@@ -8,7 +8,7 @@
 MS_UNUSED static const char *const MS_PRIMITIVE_TYPES[] = {"Bool",   "Int",    "Float",   "Int8",    "Int16",   "Int32",
                                                            "Int64",  "UInt8",  "UInt16",  "UInt32",  "UInt64",  "UInt",   "Float32",
                                                            "Float64", "String", "Void",    "Never"};
-MS_UNUSED static const char *const MS_PRELUDE_TYPES[] = {"Equal", "Stringable", "Comparable", "Hashable", "Clonable",
+MS_UNUSED static const char *const MS_PRELUDE_TYPES[] = {"Equal", "Stringable", "Comparable", "Hashable", "Clonable", "Callable",
                                                          "Nullable", "Result", "Error", "List", "Map", "Set",
                                                          "ListEntry", "MapEntry"};
 

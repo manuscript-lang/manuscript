@@ -45,7 +45,7 @@ struct MsTypeRef {
   MsTypeRefs args;    /* named */
   MsParams params;    /* fn */
   MsTypeRef *result;  /* fn result, or array element type */
-  uint32_t array_len; /* MS_TYPE_ARRAY: fixed length N in `[N]T` */
+  uint32_t array_len; /* MS_TYPE_ARRAY: fixed length N in `Array[T, N]` */
   bool is_ref;        /* written `&T`: a reference to a value owned elsewhere (`&T?` marks the payload) */
 };
 

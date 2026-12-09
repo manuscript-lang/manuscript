@@ -25,8 +25,6 @@ static const char TEXT_PLAIN_BRACE[] =
 
 static bool is_binary_digit(uint8_t byte) { return byte == '0' || byte == '1'; }
 static int last_kind(const Scanner *s) { return s->tokens.len == 0 ? -1 : s->tokens.ptr[s->tokens.len - 1].kind; }
-static uint8_t open_char(uint8_t d) { return d == 'B' ? '{' : d; }
-static uint8_t closer_of(uint8_t open) { return open == '(' ? ')' : open == '[' ? ']' : '}'; }
 
 /* ---- errors and cursor ---- */
 
@@ -73,21 +71,12 @@ static bool fail_char(Scanner *s, MsSpan message, const char *replacement) {
 }
 
 static MsSpan quote_rune(Scanner *s, uint32_t c) {
+  static const char *const Q_ESC[] = {"\\0", "\\t", "\\r", "\\n", "\\\\", "\\'"};
   MsStrBuild b = ms_strbuild_new();
   ms_strbuild_append_byte(&b, '\'');
-  static const struct {
-    uint32_t ch;
-    const char *esc;
-  } simple[] = {{0, "\\0"}, {'\t', "\\t"}, {'\r', "\\r"}, {'\n', "\\n"}, {'\\', "\\\\"}, {'\'', "\\'"}};
-  const char *esc = NULL;
-  for (size_t i = 0; i < MS_COUNT_OF(simple); i++) {
-    if (c == simple[i].ch) {
-      esc = simple[i].esc;
-      break;
-    }
-  }
-  if (esc != NULL) {
-    ms_strbuild_append_text(&b, esc);
+  size_t qi = 0;
+  if (c < 0x80 && ms_span_find_byte(ms_span_of((const uint8_t *)"\0\t\r\n\\'", 6), (uint8_t)c, &qi)) {
+    ms_strbuild_append_text(&b, Q_ESC[qi]);
   } else if (c < 0x20 || (c >= 0x7F && c <= 0xA0) || (c > 0x7F && ms_utf8_is_space(c)) || c == 0xAD ||
              (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || (c >= 0x2060 && c <= 0x206F) ||
              (c >= 0xE000 && c <= 0xF8FF) || (c >= 0xFDD0 && c <= 0xFDEF) || (c >= 0xFE00 && c <= 0xFE0F) ||
@@ -192,16 +181,14 @@ MS_NODISCARD bool lex_skip_comment(Scanner *s) {
 MS_NODISCARD bool lex_skip_block_comment(Scanner *s) {
   MsPos open = lex_pos(s);
   size_t start = s->offset;
-  lex_advance(s);
-  lex_advance(s);
+  lex_advance_n(s, 2);
   for (;;) {
     if (s->offset >= s->n) {
       return fail_at(s, open, ms_span_of_text("unterminated block comment; close it with '*/'"));
     }
     uint8_t b = s->src[s->offset];
     if (b == '*' && lex_peek(s, s->offset + 1) == '/') {
-      lex_advance(s);
-      lex_advance(s);
+      lex_advance_n(s, 2);
       lex_range_list_push(&s->blocks, ((MsByteRange){start, s->offset}));
       break;
     }
@@ -331,31 +318,6 @@ MS_NODISCARD static bool scan_number(Scanner *s, MsPos p) {
 
 /* ---- text & interpolation ---- */
 
-MS_NODISCARD static bool scan_raw_line(Scanner *s) {
-  MsPos opened = lex_pos(s);
-  lex_advance(s);
-  lex_advance(s);
-  while (s->offset < s->n) {
-    uint8_t b = lex_advance(s);
-    if (b == '"') {
-      return true;
-    }
-    if (b == '\n') {
-      return fail_at(s, opened,
-                     ms_span_of_text("unterminated raw text literal; r\"...\" must close on the same line and "
-                                     "cannot hold a quote, so add the quote or use r\"\"\" multi-line raw text"));
-    }
-    if (b < 32) {
-      return fail_text(s, "literal control characters are not allowed in text; use r\"\"\" raw text for "
-                          "tabs, or write an escape such as \\t in non-raw text");
-    }
-    if (b == 0xE2 && bidi_control_at(s, s->offset - 1)) {
-      return fail_prev(s, ms_span_of_text(TEXT_BIDI));
-    }
-  }
-  return fail_at(s, opened, ms_span_of_text("unterminated raw text literal; add the closing '\"' on the same line"));
-}
-
 static bool fail_hinted_at(Scanner *s, MsPos pos, const char *cause) {
   return fail_at(s, pos, ms_message_format(s->arena, "%s (%s)", cause, BRACE_HINT));
 }
@@ -395,7 +357,7 @@ MS_NODISCARD static bool scan_escape(Scanner *s, bool interpolating) {
     lex_advance(s);
   } else if (!interpolating && (c == '{' || c == '}')) {
     return fail_at(s, backslash, ms_span_of_text(TEXT_PLAIN_BRACE));
-  } else if (c != '"' && c != '\\' && c != 'n' && c != 'r' && c != 't' && c != '{' && c != '}') {
+  } else if (!ms_span_has_byte(ms_span_of_text("\"\\nrt{}"), c)) {
     MsSpan escape = c > 0x20 && c < 0x7f
                         ? ms_message_format(s->arena, " \\%c", c)
                         : ms_message_format(s->arena, ": a backslash followed by %S",
@@ -406,6 +368,8 @@ MS_NODISCARD static bool scan_escape(Scanner *s, bool interpolating) {
   }
   return true;
 }
+
+MS_NODISCARD static bool scan_line_string(Scanner *s, bool raw, bool interpolating);
 
 MS_NODISCARD static bool scan_interpolation(Scanner *s) {
   size_t start = s->boundary_origin + s->offset - 1;
@@ -446,7 +410,7 @@ MS_NODISCARD static bool scan_interpolation(Scanner *s) {
       continue;
     }
     if (b == 'r' && lex_peek(s, s->offset + 1) == '"' && !lex_starts_with(s, s->offset + 2, "\"\"") && !after_word) {
-      if (!scan_raw_line(s)) {
+      if (!scan_line_string(s, true, false)) {
         return false;
       }
       continue;
@@ -477,7 +441,10 @@ MS_NODISCARD static bool scan_interpolation(Scanner *s) {
 
 static bool scan_text_body_byte(Scanner *s, uint8_t b, bool allow_tab, bool raw, bool interpolating) {
   if (b < 32 && (!allow_tab || b != '\t')) {
-    return fail_text(s, TEXT_CTRL);
+    return fail_text(s, raw && !allow_tab
+                            ? "literal control characters are not allowed in text; use r\"\"\" raw text for "
+                              "tabs, or write an escape such as \\t in non-raw text"
+                            : TEXT_CTRL);
   }
   if (b == 0xE2 && bidi_control_at(s, s->offset - 1)) {
     return fail_prev(s, ms_span_of_text(TEXT_BIDI));
@@ -512,9 +479,7 @@ MS_NODISCARD static bool scan_multiline(Scanner *s, bool raw, bool interpolating
     return fail_text(s, "multi-line text cannot appear inside an interpolation; bind it to a name first "
                         "and interpolate the name");
   }
-  for (int i = 0; i < (raw ? 4 : 3); i++) {
-    lex_advance(s);
-  }
+  lex_advance_n(s, raw ? 4 : 3);
   if (s->offset == s->n || s->src[s->offset] != '\n') {
     return fail_at(s, opened,
                    ms_span_of_text("multi-line text must start on the line after its opening '\"\"\"'; add a line "
@@ -556,8 +521,7 @@ MS_NODISCARD static bool scan_multiline(Scanner *s, bool raw, bool interpolating
         }
       }
       if (!bad_indent) {
-        lex_advance(s);
-        lex_advance(s);
+        lex_advance_n(s, 2);
         ok = true;
       }
       break;
@@ -573,12 +537,9 @@ MS_NODISCARD static bool scan_multiline(Scanner *s, bool raw, bool interpolating
   return ok;
 }
 
-MS_NODISCARD bool lex_scan_string(Scanner *s, bool interpolating) {
+MS_NODISCARD static bool scan_line_string(Scanner *s, bool raw, bool interpolating) {
   size_t start = s->offset;
-  if (lex_starts_with(s, start, "\"\"\"")) {
-    return scan_multiline(s, false, interpolating);
-  }
-  if (s->cached != NULL) {
+  if (!raw && s->cached != NULL) {
     const MsByteRange *r = find_range(s->cached->strings, s->cached->nstrings, s->boundary_origin + start);
     if (r != NULL) {
       s->column += (uint32_t)(r->end - s->boundary_origin - start);
@@ -587,16 +548,21 @@ MS_NODISCARD bool lex_scan_string(Scanner *s, bool interpolating) {
     }
   }
   MsPos opened = lex_pos(s);
-  lex_advance(s);
+  lex_advance_n(s, raw ? 2 : 1);
   while (s->offset < s->n) {
     uint8_t b = lex_advance(s);
     if (b == '"') {
-      if (s->interpolations.len != 0) {
+      if (!raw && s->interpolations.len != 0) {
         lex_range_list_push(&s->strings, ((MsByteRange){s->boundary_origin + start, s->boundary_origin + s->offset}));
       }
       return true;
     }
     if (b == '\n') {
+      if (raw) {
+        return fail_at(s, opened,
+                       ms_span_of_text("unterminated raw text literal; r\"...\" must close on the same line and "
+                                       "cannot hold a quote, so add the quote or use r\"\"\" multi-line raw text"));
+      }
       if (s->interpolations.len != 0) {
         return fail_hinted_at(
             s, s->interpolations.ptr[s->interpolations.len - 1],
@@ -606,11 +572,18 @@ MS_NODISCARD bool lex_scan_string(Scanner *s, bool interpolating) {
                      ms_span_of_text("unterminated text literal; text must close with '\"' on the same line, so add "
                                      "the quote or write \\n for a line break"));
     }
-    if (!scan_text_body_byte(s, b, false, false, interpolating)) {
+    if (!scan_text_body_byte(s, b, false, raw, interpolating)) {
       return false;
     }
   }
-  return fail_at(s, opened, ms_span_of_text("unterminated text literal; add the closing '\"' on the same line"));
+  return fail_at(s, opened,
+                 ms_span_of_text(raw ? "unterminated raw text literal; add the closing '\"' on the same line"
+                                     : "unterminated text literal; add the closing '\"' on the same line"));
+}
+
+MS_NODISCARD bool lex_scan_string(Scanner *s, bool interpolating) {
+  return lex_starts_with(s, s->offset, "\"\"\"") ? scan_multiline(s, false, interpolating)
+                                                 : scan_line_string(s, false, interpolating);
 }
 
 /* ---- tokens and symbols ---- */
@@ -687,26 +660,23 @@ static bool brace_destructures(const Scanner *s) {
 }
 
 static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
+  static const struct {
+    const char *text;
+    uint8_t len, kind;
+  } multi[] = {
+      {"...", 3, MS_T_Ellipsis}, {">>>", 3, MS_T_Ushr},       {"..", 2, MS_T_DotDot},
+      {"->", 2, MS_T_Arrow},     {":=", 2, MS_T_ColonAssign},  {"==", 2, MS_T_EqEq},
+      {"=>", 2, MS_T_FatArrow},  {"!=", 2, MS_T_NotEq},       {"<=", 2, MS_T_Le},
+      {"<<", 2, MS_T_Shl},       {">=", 2, MS_T_Ge},          {">>", 2, MS_T_Shr},
+  };
   size_t len = 1;
   MsTok kind = MS_T_Eof;
-  if (b == '.' && lex_peek(s, s->offset + 1) == '.' && lex_peek(s, s->offset + 2) == '.') {
-    len = 3;
-    kind = MS_T_Ellipsis;
-  } else if (b == '>' && lex_peek(s, s->offset + 1) == '>' && lex_peek(s, s->offset + 2) == '>') {
-    len = 3;
-    kind = MS_T_Ushr;
-  } else {
-    static const struct { uint8_t a, b, kind; } ops[] = {
-        {'.', '.', MS_T_DotDot},  {'-', '>', MS_T_Arrow},   {':', '=', MS_T_ColonAssign}, {'=', '=', MS_T_EqEq},
-        {'=', '>', MS_T_FatArrow}, {'!', '=', MS_T_NotEq},  {'<', '=', MS_T_Le},          {'<', '<', MS_T_Shl},
-        {'>', '=', MS_T_Ge},      {'>', '>', MS_T_Shr}};
-    int second = lex_peek(s, s->offset + 1);
-    for (size_t i = 0; i < MS_COUNT_OF(ops); i++) {
-      if (b == ops[i].a && second == ops[i].b) {
-        len = 2;
-        kind = (MsTok)ops[i].kind;
-        break;
-      }
+  for (size_t i = 0; i < MS_COUNT_OF(multi); i++) {
+    if (b == (uint8_t)multi[i].text[0] && s->offset + multi[i].len <= s->n &&
+        __builtin_memcmp(s->src + s->offset, multi[i].text, multi[i].len) == 0) {
+      len = multi[i].len;
+      kind = (MsTok)multi[i].kind;
+      break;
     }
   }
   if (len == 1) {
@@ -750,12 +720,12 @@ static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
                                               b),
                          NULL);
       }
-      uint8_t open = open_char(s->delimiters.ptr[s->delimiters.len - 1]);
-      if ((char)b != closer_of(open)) {
+      uint8_t open = lex_open_char(s->delimiters.ptr[s->delimiters.len - 1]);
+      if ((char)b != lex_closer_of(open)) {
         MsPos opener = s->opened.ptr[s->opened.len - 1];
         fail_at(s, lex_pos(s),
                 ms_message_format(s->arena, "mismatched closing delimiter '%c'; the '%c' opened at line %u:%u needs '%c'",
-                                  b, open, opener.line, opener.column, closer_of(open)));
+                                  b, open, opener.line, opener.column, lex_closer_of(open)));
         s->diag->opener_line = opener.line;
         return false;
       }
@@ -770,9 +740,7 @@ static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
     }
   }
   size_t start = s->offset;
-  for (size_t i = 0; i < len; i++) {
-    lex_advance(s);
-  }
+  lex_advance_n(s, len);
   emit(s, kind, start, start + len, pos);
   return true;
 }
@@ -796,7 +764,7 @@ bool lex_scan_line_tokens(Scanner *s) {
                           "spaces between tokens, and line endings of LF or CRLF");
     } else if (b == 'r' && lex_peek(s, s->offset + 1) == '"') {
       size_t start = s->offset;
-      bool ok = lex_starts_with(s, start + 1, "\"\"\"") ? scan_multiline(s, true, false) : scan_raw_line(s);
+      bool ok = lex_starts_with(s, start + 1, "\"\"\"") ? scan_multiline(s, true, false) : scan_line_string(s, true, false);
       if (!ok) {
         return false;
       }

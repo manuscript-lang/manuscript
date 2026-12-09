@@ -82,7 +82,7 @@ ms_library(ms_std_bignum runtime/std
 # @std/os/system, environment, child processes, signals, and process queries.
 ms_library(ms_std_process runtime/std
   SOURCES
-    fail.c system.c process_memory.c proc.c
+    system.c process_memory.c proc.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
 # @std/fs and raw terminal natives.
@@ -94,7 +94,7 @@ ms_library(ms_std_fs runtime/std
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
-    net_rt.c net_conn.c net_net.c http_curl.c http_serve_rt.c
+    net_rt.c net_conn.c http_curl.c http_serve_rt.c
   LINK ms_base ms_values ms_std_text ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers

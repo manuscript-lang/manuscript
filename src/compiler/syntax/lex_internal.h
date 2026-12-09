@@ -2,8 +2,6 @@
 #ifndef MS_SYNTAX_LEX_INTERNAL_H
 #define MS_SYNTAX_LEX_INTERNAL_H
 
-#include <stdarg.h>
-
 #include "base/chars.h"
 #include "base/list.h"
 #include "base/message.h"
@@ -50,6 +48,11 @@ static inline bool lex_at_line_comment(const Scanner *s) {
 static inline bool lex_at_block_comment(const Scanner *s) {
   return s->src[s->offset] == '/' && lex_peek(s, s->offset + 1) == '*';
 }
+static inline uint8_t lex_open_char(uint8_t d) { return d == 'B' ? '{' : d; }
+static inline uint8_t lex_closer_of(uint8_t open) { return open == '(' ? ')' : open == '[' ? ']' : '}'; }
+
+#define LEX_COPY(arena, items, count, T)                                                                     \
+  ((T *)ms_lex_copy_out((arena), (items), (count), sizeof(T), _Alignof(T)))
 
 /* ---- syntax-internal entry points ---- */
 
@@ -67,6 +70,11 @@ void *ms_lex_copy_out(MsArena *arena, const void *items, size_t count, size_t si
 /* ---- scanner functions shared between lex.c and lex_scan.c ---- */
 
 uint8_t lex_advance(Scanner *s);
+static inline void lex_advance_n(Scanner *s, size_t count) {
+  while (count-- > 0) {
+    lex_advance(s);
+  }
+}
 MsPos lex_pos(const Scanner *s);
 bool lex_fail(Scanner *s, MsSpan message);
 MsDiag *lex_new_diag(Scanner *s, MsPos pos, MsSpan message);

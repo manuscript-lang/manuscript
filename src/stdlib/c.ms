@@ -45,7 +45,7 @@ export extern type ConstPtr[T]
 // A C function pointer: the address of a function with C's calling convention and
 // the signature `F`, such as `CFn[fn(CInt, CInt) CInt]`. It copies freely and is never
 // freed by Manuscript. A nullable function pointer is `CFn[F]?`.
-export extern type CFn[F]
+export extern type CFn[F Callable]
 
 // Reports whether both function pointers hold the same address.
 fn CFn[F].equals(other CFn[F]) Bool { ... }
@@ -64,7 +64,7 @@ fn Ptr[T].read() T { ... }
 // lives at the address; a wrong `F` is undefined, as in C. Calling the result checks
 // `F` takes and returns C values.
 // ms: effect ffi
-fn Ptr[T].to_fn[F]() CFn[F] { ... }
+fn Ptr[T].to_fn[F Callable]() CFn[F] { ... }
 
 // Widens this mutable pointer to a read-only `ConstPtr[T]`.
 fn Ptr[T].as_const() ConstPtr[T] { ... }
@@ -188,7 +188,7 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 // returns C values, and C may call it only on a thread the Manuscript runtime owns;
 // on any other thread the process aborts.
 // ms: effect ffi
-export fn c_fn[F](f F) CFn[F] { ... }
+export fn c_fn[F Callable](f F) CFn[F] { ... }
 
 // The size in bytes of C value or C struct `T` in C memory layout (`sizeof(T)`).
 export fn c_size[T]() Int { ... }

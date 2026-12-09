@@ -42,7 +42,7 @@ Every rule below closes a C memory hazard without inventing a second ownership s
 | `CLong`, `CULong`, `CChar` | distinct ints (Windows `long` is 32-bit; Linux arm64 `char` is unsigned) |
 | `Ptr[T]`, `Ptr[T]?`, `ConstPtr[T]`, `ConstPtr[T]?`, `CFn[F]`, `CFn[F]?` | pointer, one word, `null` is `0` (`Ptr[Void]` / `ConstPtr[Void]` for `void*` / `const void*`) |
 | `extern type` / `extern union` / `extern packed type` with fields | struct/union by value (≤ 16 bytes) or behind `Ptr`/`ConstPtr` (any size) |
-| `[N]T` (only in `extern type`/`union` fields) | `T x[N]` fixed-size C inline array (no general const-generics in the language) |
+| `Array[T, N]` (only in `extern type`/`union` fields) | `T x[N]` fixed-size C inline array (no general const-generics in the language) |
 | `CErrno[T]`, `CLastError[T]` (extern results only) | `T`, plus `errno` (`CInt`) or `GetLastError()` (`UInt32`) captured immediately after the call (`{ value T, code ... }`) |
 
 ## `@std/c.ms` surface
@@ -105,7 +105,7 @@ fn move Database.close() Void {
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/compiler/check`, `compiler/hir` | `ffi` gating (incl. `main`), `Ptr`/`ConstPtr` + non-null checks, call-arg-only `pointer_to`/`bytes_ptr`/`list_ptr`/`.pointer()`, `[N]T` in extern structs, varargs | `tests/diagnostics/types/c-*` |
+| `src/compiler/check`, `compiler/hir` | `ffi` gating (incl. `main`), `Ptr`/`ConstPtr` + non-null checks, call-arg-only `pointer_to`/`bytes_ptr`/`list_ptr`/`.pointer()`, `Array[T, N]` in extern structs, varargs | `tests/diagnostics/types/c-*` |
 | `src/compiler/mir`, `compiler/mir` | `mir_c_classify`/`c_classify`, `Ptr`/`ConstPtr` ops, `CErrno`/`CLastError`, `CFn` callback entry | `mir_c_abi`, `c_call_test.ms` |
 | emitters (`emit`, `emit_cl` in C and ms1) | C calls, unaligned `read`/`write`, varargs, callbacks, `errno`/`GetLastError` capture | `tests/checks/c-abi` (`c_abi_run` Debug + Release, all 6 platforms) |
 | `src/stdlib/c.ms`, `c/posix.ms`, `c/win32.ms` | `@std/c.ms` API and per-target OS bindings | conformance + clang `sizeof`/`offsetof` check on all 6 platforms |
@@ -122,7 +122,7 @@ fn move Database.close() Void {
 
 1. **Done**: C structs by value (≤ 16 bytes) across all 4 emitters and 6 platforms. Gate: `mir_c_abi`, `c_abi_run` (ms + ms1), diagnostics fixtures.
 2. Strict `ffi` gating (including `main`), non-null `Ptr[T]`/`ConstPtr[T]` + `?`, unaligned `read`/`write`/`at`/`as_const`, call-arg-only `pointer_to`/`const_pointer_to`/`bytes_ptr`/`list_ptr`. Gate: conformance + `c_abi_run`.
-3. C int aliases (`CLong`, `CChar`, `CSize`, ...), `CStr`/`CWStr`, `CMemory[T]`, fixed `[N]T` in `extern type`/`union` fields. Gate: conformance on all 6 platforms.
+3. C int aliases (`CLong`, `CChar`, `CSize`, ...), `CStr`/`CWStr`, `CMemory[T]`, fixed `Array[T, N]` in `extern type`/`union` fields. Gate: conformance on all 6 platforms.
 4. Varargs, `CFn`/`c_fn` (non-capturing + thread guard), `CErrno[T]`/`CLastError[T]`, `extern union`, `extern packed type`, `from "sym"`, `[link]` in `ms.toml`. Gate: `c_abi_run` + callback/errno tests on all 6 platforms.
 5. Per-target source file selection + `@std/c/posix.ms` and `@std/c/win32.ms` with clang `sizeof`/`offsetof` verification. Gate: all 6 platforms green.
 6. Migrate `src/runtime/std/` wrappers one module at a time onto `@std/c.ms`, leaving only `core`/`entry`/`glibc_*`/atomics in C; delete `compiler/natives/`. Gate: full test suite + `bench/perf` within noise.

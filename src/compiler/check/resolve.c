@@ -383,7 +383,7 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
 static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
   if (!resolver->allow_c_array) {
-    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]");
+    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size Array[T, N] is only allowed in extern type fields; use List[T] or CMemory[T]");
     return MS_TY_NONE;
   }
   if (type->array_len == 0) {
@@ -393,8 +393,9 @@ static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   const MsTy elem = resolver_type(resolver, type->result);
   if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) return MS_TY_NONE;
   MsStrBuild buf = ms_strbuild_new();
-  ms_strbuild_printf(&buf, "[%u]", type->array_len);
+  ms_strbuild_append_text(&buf, "Array[");
   ms_ty_show(&buf, program->names, &program->types, elem);
+  ms_strbuild_printf(&buf, ", %u]", type->array_len);
   const MsName name = ms_names_intern(program->names, ms_strbuild_span(&buf));
   ms_strbuild_free(&buf);
   uint32_t def_id = 0;

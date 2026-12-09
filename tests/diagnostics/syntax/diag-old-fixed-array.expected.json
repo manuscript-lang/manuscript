@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "phase": "parse",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "diagnostics": [
+      {
+        "code": "MS1000",
+        "phase": "parse",
+        "message": "a fixed-size array is written Array[T, N], e.g. Array[Int16, 3], and only in extern type fields; use List[T] for a growable list",
+        "position": {
+          "file": "diag-old-fixed-array.ms",
+          "line": 4,
+          "column": 10,
+          "offset": 88
+        },
+        "end": {
+          "file": "diag-old-fixed-array.ms",
+          "line": 4,
+          "column": 11,
+          "offset": 89
+        }
+      }
+    ],
+    "fmt": null,
+    "fmt_exit_code": 1
+  }
+}
