@@ -1,0 +1,10 @@
+[project]
+name = "p"
+source = "./src"
+entry = "./src/main.ms"
+
+[lint]
+deny_warnings = true
+
+[lint.rules]
+MSL999 = "off"

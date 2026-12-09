@@ -30,7 +30,7 @@ deny_warnings = true
 MSL124 = "off"
 MSL141 = "error"
 
-[lint.limits]           # defaults
+[lint.limits]           # suggested values; each limit is off until set
 project_lines = 50000
 file_lines = 600
 function_lines = 60
@@ -55,9 +55,9 @@ One site is allowed with a mandatory reason, on the line above: `// ms: allow MS
 
 | Code | Finding | Default |
 | --- | --- | --- |
-| MSL137 | file lines | 600 |
-| MSL154 | project lines (all project `.ms` files, tests included, blank and comment lines excluded) | 50,000 |
-| MSL138 | function lines (signature to closing brace) | 60 |
+| MSL137 | file lines of code | 600 |
+| MSL154 | project lines (checked `.ms` modules; lines of code) | 50,000 |
+| MSL138 | function lines of code (signature to closing brace) | 60 |
 | MSL139 | parameters | 5 |
 | MSL140 | nesting depth of blocks, loops, matches | 4 |
 | MSL141 | cyclomatic: 1 + `if`, `else if`, `for`, `while`, match arm, `and`, `or`, `?` | 10 |
@@ -107,6 +107,10 @@ Each message states the cost, for example `xs.contains is O(n) inside a loop ove
 
    One matcher (about 300 lines) binds `$name` to subtrees, checks the `where` types from the checker's `MsCheckProgram`, and emits the finding plus the `--fix` edit from the replacement. The matcher states: `$x` repeated means equal subtrees; patterns match an expression or one statement; `where` is a type guard. Rules that need use counts, siblings, source spans or control flow stay in C: MSL121, 123, 124, 127 (multi-statement), 128, 112, 103, 111, 114, 116, 143, 145, 146. Edits keep today's CRLF handling; each ported rule gets a CRLF fixture and an apply-twice test.
 4. **Measure, no promise**: report `lint*.c` lines after stage 1 and stage 4. The matcher PR lands only if the port shows a net drop. Expect 400 to 600 lines of `lint_terse_stmts.c` to stay. Files stay under 1,000 lines.
+
+### Status of the limits
+
+The suggested values flag thousands of existing functions in `tools/`, `tools/ms1` and the stdlib (measured: `make repo-check` with the limits on). So limits are opt-in: unset means off. A tree turns them on once it is clean, stdlib first (stage 6). Nothing is frozen or skipped.
 
 ## Components touched
 

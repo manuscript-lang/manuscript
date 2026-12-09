@@ -1,0 +1,7 @@
+[project]
+name = "p"
+source = "./src"
+entry = "./src/main.ms"
+
+[lint.limits]
+function_lines = 0

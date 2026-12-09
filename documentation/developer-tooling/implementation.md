@@ -171,6 +171,40 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL133 | warning | `mid := (lo + hi) // 2` compiles as `(lo + hi)` because `//` starts a comment, so the number after it is ignored. Int `/` already truncates: write `(lo + hi) / 2` |
 | MSL134 | warning | `ys := xs.sort()` binds Void and `print(xs.reverse())` prints `void`: `sort` and `reverse` change the list in place and return nothing. Call them as statements, or use `sorted()` or `reversed()` for a new list |
 | MSL135 | warning | `bytes.to_string()` renders `Bytes(104, 105)`, not the text: a WebSocket message, file or socket read holds bytes. Write `ok_or(bytes.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?` for the text |
+| MSL137 | warning | A file with more lines of code than `file_lines` (not blank, not only a `//` comment). Split it by responsibility |
+| MSL138 | warning | A function or method longer than `function_lines`. Extract a helper for each step |
+| MSL139 | warning | A function with more than `parameters` parameters. Group related ones into a record |
+| MSL140 | warning | Control flow (`if`, loops, `match`, closures) nested deeper than `nesting_depth`. Return early, use `?`, or call a helper |
+| MSL141 | warning | Cyclomatic complexity above `cyclomatic`: 1, plus one for each `if`, loop, `match` arm, `and`, `or` and `?` |
+| MSL142 | warning | Cognitive complexity above `cognitive`: each `if`, loop and `match` costs 1 plus its nesting depth, each `else` and each run of `and`/`or` costs 1 |
+| MSL154 | warning | A project with more than `project_lines` lines of code across its checked modules |
+| MSL155 | error | A `[lint.rules]` entry that names no rule, or a `// ms: allow <code>` comment with no reason |
+
+### Configure lint in ms.toml
+
+Everything below is optional. Size and complexity limits are off until `[lint.limits]` sets them; each takes a whole number of at least 1.
+
+```toml
+[lint]
+deny_warnings = true       # same as --deny-warnings
+
+[lint.rules]               # "off", "warning" or "error"
+MSL124 = "off"
+MSL141 = "error"
+
+[lint.limits]
+project_lines  = 50000
+file_lines     = 600
+function_lines = 60
+parameters     = 5
+nesting_depth  = 4
+cyclomatic     = 10
+cognitive      = 15
+```
+
+- A rule set `"off"` reports nothing; `"warning"` and `"error"` replace its severity. A code that is no rule is MSL155. Settings apply to every `.ms` file of the project, and not to `@std`.
+- To allow one finding, write `// ms: allow MSL138 <reason>` in the comment block directly above the line it points at (the `fn` line for a function). The reason is required. There is no file-wide or project-wide allowance, and the file and project limits can only be changed in `ms.toml`.
+- Limits count lines of code, not blank lines or lines holding only a `//` comment.
 
 Whitespace warnings exclude text-literal payloads. Whitespace deletion fixes are withheld while lexical boundaries are invalid or incomplete.
 

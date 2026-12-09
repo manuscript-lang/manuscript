@@ -43,7 +43,7 @@ entry = "./src/main.ms"
 - `name` names the project; `source` is its source directory.
 - `entry` is the executable entry file. Omit it for a library; an empty or invalid entry is an error. There is no default.
 - All manifest paths resolve relative to the directory containing `ms.toml`. The entry is not relative to `source`.
-- The manifest has only these tables: `[project]`, `[workspace]`, `[aliases]`, `[embed]`, `[dependencies]`, `[effects]` and `[link]`. Unknown or duplicate tables and keys are rejected.
+- The manifest has only these tables: `[project]`, `[workspace]`, `[aliases]`, `[embed]`, `[dependencies]`, `[effects]`, `[lint]` and `[link]`. Unknown or duplicate tables and keys are rejected.
 - `ms.toml` is TOML. Strings are quoted, effects are lists of strings (`["std.net.*"]`), and a dependency is a table (`{ url = "...", tag = "v1" }`, or `{ path = "..." }` for a [workspace](#workspaces) member). Quote keys that start with `@`.
 - Application modules are found by following imports from the entry, not listed in the manifest.
 - The compiler supplies the prelude and version-matched `@std` modules. To reuse other Manuscript source, use [packages](#packages).

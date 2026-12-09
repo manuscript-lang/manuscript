@@ -45,6 +45,7 @@ typedef struct Analysis {
   CheckFixList fixes;
   MsSpan root;       /* a lone file: the directory its diagnostics are relative to */
   bool no_inputs;
+  bool deny_warnings; /* an input's ms.toml sets `[lint] deny_warnings` */
 } Analysis;
 
 static bool is_option(const char *argument, const char *name) {
@@ -225,6 +226,7 @@ static bool check_input(MsArena *arena, const CheckSelection *selection, const C
   const MsLoadOptions load = {.project_sources = true};
   (void)ms_checked_input_load_with(arena, &input_checked, input->path, MS_INPUT_ANALYSIS, &load);
   const MsGraph *graph = &input_checked.graph;
+  analysis->deny_warnings = analysis->deny_warnings || graph->lint.deny_warnings;
   if (input_checked.checked && input_checked.findings.len == 0 && !graph->library && graph->project_root.len == 0) {
     ms_require_main(arena, &input_checked.program, input_checked.entry, true, &input_checked.findings);
   }
@@ -232,12 +234,12 @@ static bool check_input(MsArena *arena, const CheckSelection *selection, const C
   MsLintFindingList lint = {0};
   FindingList lint_found = {0};
   if (lint_findings && checked) {
-    ms_lint_modules(arena, &input_checked.program, &lint);
+    ms_lint_modules(arena, &input_checked.program, &graph->lint, &lint);
     finding_add_lint(&lint, &input_checked.findings);
   } else if (split_lint != NULL && checked && lint_ns != NULL && *lint_ns >= 0) {
     struct timespec l0 = {0}, l1 = {0};
     (void)timespec_get(&l0, TIME_UTC);
-    ms_lint_modules(arena, &input_checked.program, &lint);
+    ms_lint_modules(arena, &input_checked.program, &graph->lint, &lint);
     finding_add_lint(&lint, &lint_found);
     (void)timespec_get(&l1, TIME_UTC);
     *lint_ns += (int64_t)(l1.tv_sec - l0.tv_sec) * 1000000000 + (l1.tv_nsec - l0.tv_nsec);
@@ -383,11 +385,12 @@ static int render(const Analysis *analysis, const CheckOptions *options, const M
     }
     ms_strbuild_append_byte(err, '\n');
   }
-  finding_terminal_text(err, analysis->root, &analysis->findings, options->deny_warnings);
+  const bool deny = options->deny_warnings || (options->lint && analysis->deny_warnings);
+  finding_terminal_text(err, analysis->root, &analysis->findings, deny);
   if (options->json) {
     write_document(document, &analysis->findings, options, out, err);
   }
-  return analysis->no_inputs || finding_fails(&analysis->findings, options->deny_warnings) ? STATUS_FAILED : 0;
+  return analysis->no_inputs || finding_fails(&analysis->findings, deny) ? STATUS_FAILED : 0;
 }
 
 static void free_analysis(Analysis *analysis) {

@@ -865,4 +865,5 @@ void ms_manifest_free(MsManifest *manifest) {
   manifest_name_list_free(&manifest->path_dependencies);
   allowed_effects_list_free(&manifest->allowed_effects);
   manifest_span_list_free(&manifest->members);
+  lint_setting_list_free(&manifest->lint_settings);
 }

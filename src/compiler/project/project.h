@@ -11,6 +11,7 @@
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/safe.h"
+#include "compiler/project/lint_config.h"
 #include "compiler/syntax/ast.h"
 #include "compiler/syntax/pos.h"
 
@@ -121,6 +122,7 @@ typedef struct MsGraph {
   size_t package_count;
   const MsSpan *link_files; /* the manifest's [link] files for this OS: canonical paths, in link order */
   size_t link_count;
+  MsLintConfig lint;   /* the manifest's [lint] tables, or the defaults */
   bool library;        /* a manifest without an entry */
   bool deferred_parse; /* at least one module in `modules` was loaded with `imports_only` */
 } MsGraph;

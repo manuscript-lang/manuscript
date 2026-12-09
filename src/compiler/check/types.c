@@ -732,7 +732,8 @@ static void read_line(MsDirectives *d, MsSpan line, size_t offset, uint32_t line
     if (arg.len == 0) { push_bad(d, offset, line_no, rest); return; }
     ms_span_list_push(&d->declared, arg);
   } else if (!ms_span_is_text(rest, "data") && !ms_span_is_text(rest, "clonable") &&
-             !ms_span_starts_with_text(rest, "status ") && !ms_span_starts_with_text(rest, "words ")) {
+             !ms_span_starts_with_text(rest, "status ") && !ms_span_starts_with_text(rest, "words ") &&
+             !ms_span_starts_with_text(rest, "allow ")) {  /* `allow <lint code> <reason>`: read by tooling/lint_settings.c */
     push_bad(d, offset, line_no, rest);
   }
 }

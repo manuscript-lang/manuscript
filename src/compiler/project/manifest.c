@@ -459,13 +459,15 @@ static bool text_value(Reader *r, const TomlEntry *entry, MsSpan *value) {
 }
 
 typedef enum SectionKind {
-  SEC_PROJECT, SEC_ALIASES, SEC_EMBED, SEC_DEPENDENCIES, SEC_EFFECTS, SEC_WORKSPACE, SEC_LINK, SEC_LINK_OTHER, SEC_UNKNOWN
+  SEC_PROJECT, SEC_ALIASES, SEC_EMBED, SEC_DEPENDENCIES, SEC_EFFECTS, SEC_WORKSPACE, SEC_LINK, SEC_LINK_OTHER,
+  SEC_LINT, SEC_LINT_RULES, SEC_LINT_LIMITS, SEC_UNKNOWN
 } SectionKind;
 
 static SectionKind classify_table(MsSpan name) {
   static const struct { const char *name; SectionKind kind; } KNOWN[] = {
       {"project", SEC_PROJECT}, {"aliases", SEC_ALIASES}, {"embed", SEC_EMBED}, {"dependencies", SEC_DEPENDENCIES},
       {"effects", SEC_EFFECTS}, {"workspace", SEC_WORKSPACE}, {"link", SEC_LINK}, {"link." MS_PROJECT_HOST_OS, SEC_LINK},
+      {"lint", SEC_LINT}, {"lint.rules", SEC_LINT_RULES}, {"lint.limits", SEC_LINT_LIMITS},
       {"link.linux", SEC_LINK_OTHER}, {"link.macos", SEC_LINK_OTHER}, {"link.windows", SEC_LINK_OTHER},
   };
   for (size_t i = 0; i < MS_COUNT_OF(KNOWN); i++) if (ms_span_is_text(name, KNOWN[i].name)) return KNOWN[i].kind;
@@ -516,10 +518,50 @@ static bool name_entry(Reader *r, const TomlEntry *entry, bool embed) {
   return true;
 }
 
+static bool lint_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
+  MsLintConfig *lint = &r->out->lint;
+  const MsSpan key = entry->key, value = entry->text;
+  if (sec == SEC_LINT) {
+    if (!ms_span_is_text(key, "deny_warnings")) return failf(r, entry->key_at, "unknown lint key %S; [lint] accepts deny_warnings", key);
+    if (entry->kind != TOML_OTHER || !(ms_span_is_text(value, "true") || ms_span_is_text(value, "false"))) {
+      return failf(r, entry->value_at, "deny_warnings must be true or false");
+    }
+    lint->deny_warnings = ms_span_is_text(value, "true");
+    return true;
+  }
+  if (sec == SEC_LINT_RULES) {
+    bool code = key.len == 6 && ms_span_starts_with_text(key, "MSL");
+    for (size_t i = 3; code && i < key.len; i++) code = key.ptr[i] >= '0' && key.ptr[i] <= '9';
+    if (!code) return failf(r, entry->key_at, "invalid lint rule %S; write a code such as MSL141 (`ms help` lists them)", key);
+    MsLintLevel level = MS_LEVEL_OFF;
+    if (entry->kind != TOML_STRING) return failf(r, entry->value_at, "the level of %S must be a string: \"off\", \"warning\" or \"error\"", key);
+    if (ms_span_is_text(value, "warning")) level = MS_LEVEL_WARNING;
+    else if (ms_span_is_text(value, "error")) level = MS_LEVEL_ERROR;
+    else if (!ms_span_is_text(value, "off")) return failf(r, entry->value_at, "invalid level %S for %S; use \"off\", \"warning\" or \"error\"", value, key);
+    lint_setting_list_push(&r->out->lint_settings, (MsLintSetting){.code = key, .level = level, .at = entry->key_at});
+    return true;
+  }
+  size_t limit = 0;
+  while (limit < MS_LIMIT_COUNT && !ms_span_is_text(key, MS_LINT_LIMITS[limit].name)) limit++;
+  if (limit == MS_LIMIT_COUNT) {
+    return failf(r, entry->key_at, "unknown lint limit %S; [lint.limits] accepts project_lines, file_lines, function_lines, parameters, nesting_depth, cyclomatic and cognitive", key);
+  }
+  uint64_t number = 0;
+  bool digits = entry->kind == TOML_OTHER && value.len > 0 && value.len <= 9;
+  for (size_t i = 0; digits && i < value.len; i++) {
+    digits = value.ptr[i] >= '0' && value.ptr[i] <= '9';
+    number = number * 10 + (uint64_t)(value.ptr[i] - '0');
+  }
+  if (!digits || number == 0) return failf(r, entry->value_at, "%S must be a whole number of at least 1", key);
+  lint->limits[limit] = (uint32_t)number;
+  return true;
+}
+
 static bool section_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
   const MsSpan *items = NULL;
   size_t count = 0;
   if (sec == SEC_PROJECT) return project_entry(r, entry);
+  if (sec == SEC_LINT || sec == SEC_LINT_RULES || sec == SEC_LINT_LIMITS) return lint_entry(r, sec, entry);
   if (sec == SEC_ALIASES || sec == SEC_EMBED) return name_entry(r, entry, sec == SEC_EMBED);
   if (sec == SEC_DEPENDENCIES) return check_package_name(r, entry) && read_dependency(r, entry);
   if (sec == SEC_EFFECTS) {
@@ -556,7 +598,7 @@ static bool read_tables(Reader *r) {
     if (sec == SEC_UNKNOWN) {
       return failf(r, table->at,
                    "unsupported manifest table [%S]; ms.toml supports only [project], [workspace], "
-                   "[aliases], [embed], [dependencies], [effects] and [link]: %s", table->name,
+                   "[aliases], [embed], [dependencies], [effects], [lint] and [link]: %s", table->name,
                    ms_span_is_text(table->name, "package") ? "rename it to [project] with name, source, and entry" : "ms.toml has no other tables");
     }
     r->out->is_workspace = r->out->is_workspace || sec == SEC_WORKSPACE;
@@ -694,7 +736,8 @@ static bool check_project(Reader *r) {
 bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjectError *error) {
   _Static_assert(offsetof(MsDependency, name) == 0 && offsetof(MsManifestName, name) == 0 &&
                      offsetof(MsAllowedEffects, name) == 0, "name must be at offset 0");
-  *out = (MsManifest){.location = {.offset = 0, .line = 1, .column = 1}, .file = ms_path_file_name(filename)};
+  *out = (MsManifest){.location = {.offset = 0, .line = 1, .column = 1}, .file = ms_path_file_name(filename),
+                      .lint = ms_lint_config_default()};
   if (!ms_project_real_parent(arena, filename, &out->root, error) ||
       !ms_project_read_file(arena, filename, &out->configuration, error, 0)) return false;
   size_t bom = 0;
@@ -707,6 +750,8 @@ bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjec
   ms_project_sort_spans(out->dependencies.ptr, out->dependencies.len, sizeof(MsDependency));
   ms_project_sort_spans(out->path_dependencies.ptr, out->path_dependencies.len, sizeof(MsManifestName));
   ms_project_sort_spans(out->allowed_effects.ptr, out->allowed_effects.len, sizeof(MsAllowedEffects));
+  out->lint.rules = out->lint_settings.ptr;
+  out->lint.rule_count = out->lint_settings.len;
   ok = ok && check_project(&reader);
   toml_free(&doc);
   return ok;
