@@ -1,3 +1,6 @@
+// ms: allow_effect std.console.write
+// ms: allow_effect std.process.run
+
 // Emitted-copy budget (`make memcpy-check`): `ms build --emit ir --opt` prints the LLVM
 // IR the back end receives, where every
 // `llvm.memcpy` and `llvm.memmove` is a block of bytes the generated code moves between two cells. A value has one owner and
@@ -29,6 +32,34 @@ fn copies(ir String) Int {
 	return count
 }
 
+// Builds one budget line's program and compares its copy count with the budget. True
+// when it is over budget or does not build.
+fn over_budget(ms, root, program String, allowed Int) Bool {
+	out := run(
+		ms.clone(),
+		["build", "--emit", "ir", f"{root}/{program}", "--opt"],
+		RunOptions(timeout: seconds(120)),
+	).wait().get()
+
+	if out.exit_code != 0 {
+		err := (out.stderr.decode_utf8() or "").trim()
+		print(f"{program}: build failed (exit {out.exit_code}): {err}")
+		return true
+	}
+
+	found := copies(out.stdout.decode_utf8() or "")
+
+	if found > allowed {
+		print(f"{program}: {found} copies, budget {allowed}")
+		return true
+	}
+
+	if found < allowed {
+		print(f"{program}: {found} copies, budget {allowed}; lower the budget")
+	}
+	return false
+}
+
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root.clone())
@@ -45,31 +76,8 @@ fn main() Int {
 		) { continue }
 
 		columns := line.split("\t")
-		allowed := columns[0].parse_int() or 0
-		program := columns[1].clone()
-		out := run(
-			ms.clone(),
-			["build", "--emit", "ir", f"{root}/{program}", "--opt"],
-			RunOptions(timeout: seconds(120)),
-		).wait().get()
 		checked += 1
-
-		if out.exit_code != 0 {
-			failing += 1
-
-			err := (out.stderr.decode_utf8() or "").trim()
-			print(f"{program}: build failed (exit {out.exit_code}): {err}")
-			continue
-		}
-
-		found := copies(out.stdout.decode_utf8() or "")
-
-		if found > allowed {
-			failing += 1
-			print(f"{program}: {found} copies, budget {allowed}")
-		} else if found < allowed {
-			print(f"{program}: {found} copies, budget {allowed}; lower the budget")
-		}
+		if over_budget(ms, root, columns[1], columns[0].parse_int() or 0) { failing += 1 }
 	}
 
 	if checked == 0 {
