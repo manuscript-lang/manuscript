@@ -58,7 +58,6 @@ typedef enum MsPromiseProbe {
 } MsPromiseProbe;
 MsPromiseProbe ms_promise_probe(MsPromise id);
 bool ms_promise_completes_elsewhere(MsPromise id);
-bool ms_promise_is_foreign(MsPromise id);
 bool ms_promise_run_inline(MsPromise id);
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns);
 

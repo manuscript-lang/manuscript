@@ -115,8 +115,6 @@ MsPromiseProbe ms_promise_probe(MsPromise id) {
   return promise_ended_without_value(state) ? MS_PROMISE_FAILED_PROBE : MS_PROMISE_DONE_PROBE;
 }
 
-bool ms_promise_is_foreign(MsPromise id) { return promise_is_foreign(id); }
-
 bool ms_promise_completes_elsewhere(MsPromise id) {
   if (promise_is_foreign(id)) return true;
   const ptrdiff_t row = promise_row_of(id);

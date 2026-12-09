@@ -228,9 +228,6 @@ void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out) {
   ms_shape_text_of(table, value, false, out);
 }
-void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out) {
-  ms_shape_text_of(table, value, false, out);
-}
 
 typedef struct {
   void *gen, *code, *ctx;

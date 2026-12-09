@@ -292,30 +292,20 @@ void ms_promises_teardown(void) {
 
 /* ---- cross-isolate calls ---- */
 
-typedef enum PremAskOp {
-  PREM_ASK_DONE = 1,
-  PREM_ASK_WATCH_OUTCOME,
-  PREM_ASK_TAKE,
-  PREM_ASK_CANCEL,
-  PREM_ASK_LIMIT,
-  PREM_ASK_END,
-  PREM_ASK_DROP,
-  PREM_ASK_REPORT,
-  PREM_ASK_PROBE,
-  PREM_ASK_ON_CANCEL,
-  PREM_ASK_RUN,
-} PremAskOp;
-
-typedef struct PremAsk {
+/* A call that runs on the isolate that owns `id`: `run` does the work there, and `inline_ok` says whether the
+ * owner may answer it on its mail turn rather than on a fresh task (NULL: never). */
+typedef struct PremAsk PremAsk;
+struct PremAsk {
   MsPromise id;
-  PremAskOp op;
+  void (*run)(PremAsk *ask);
+  bool (*inline_ok)(const PremAsk *ask);
   int64_t argument;
   const MsTypeDesc *desc;
   uint8_t *out;
   int64_t answer;
   MsFaultText text;
   uint64_t token;
-} PremAsk;
+};
 
 static void prem_shielded_park(uint64_t token) {
   uint64_t value = 0;
@@ -342,21 +332,45 @@ static bool prem_ask_owner(PremAsk *ask) {
   return true;
 }
 
-static int64_t prem_simple(MsPromise id, PremAskOp op, int64_t argument, int64_t gone) {
-  PremAsk ask = {.id = id, .op = op, .argument = argument, .answer = gone};
+static bool prem_can_inline_cancel(const PremAsk *ask);
+static bool prem_can_inline_on_cancel(const PremAsk *ask);
+static bool prem_can_inline_drop(const PremAsk *ask);
+static bool prem_always(const PremAsk *ask) {
+  (void)ask;
+  return true;
+}
+static void answer_done(PremAsk *a) { a->answer = ms_promise_done(a->id) ? 1 : 0; }
+static void answer_watch(PremAsk *a) { a->answer = ms_promise_watch_outcome(a->id, (uint64_t)a->argument); }
+static void answer_take(PremAsk *a) { a->answer = ms_promise_take(a->id, a->desc, a->out) ? 1 : 0; }
+static void answer_cancel(PremAsk *a) { ms_promise_cancel(a->id); }
+static void answer_limit(PremAsk *a) { ms_promise_limit(a->id, a->argument); }
+static void answer_end(PremAsk *a) { a->answer = ms_promise_end(a->id) ? 1 : 0; }
+static void answer_drop(PremAsk *a) { ms_promise_drop(a->id); }
+static void answer_report(PremAsk *a) { a->text = ms_promise_fault_report(a->id); }
+static void answer_probe(PremAsk *a) { a->answer = (int64_t)ms_promise_probe(a->id); }
+static void answer_on_cancel(PremAsk *a) { ms_promise_on_cancel(a->id, a->argument); }
+static void answer_run(PremAsk *a) { a->answer = ms_promise_run_inline(a->id) ? 1 : 0; }
+
+static int64_t prem_simple(MsPromise id, void (*run)(PremAsk *), bool (*inline_ok)(const PremAsk *), int64_t argument,
+                           int64_t gone) {
+  PremAsk ask = {.id = id, .run = run, .inline_ok = inline_ok, .argument = argument, .answer = gone};
   return prem_ask_owner(&ask) ? ask.answer : gone;
 }
 
-bool ms_remote_done(MsPromise id) { return prem_simple(id, PREM_ASK_DONE, 0, 1) != 0; }
-void ms_remote_cancel(MsPromise id) { (void)prem_simple(id, PREM_ASK_CANCEL, 0, 0); }
-void ms_remote_limit(MsPromise id, int64_t timeout_ns) { (void)prem_simple(id, PREM_ASK_LIMIT, timeout_ns, 0); }
-bool ms_remote_end(MsPromise id) { return prem_simple(id, PREM_ASK_END, 0, 0) != 0; }
-void ms_remote_drop(MsPromise id) { (void)prem_simple(id, PREM_ASK_DROP, 0, 0); }
-MsPromiseProbe ms_remote_probe(MsPromise id) {
-  return (MsPromiseProbe)prem_simple(id, PREM_ASK_PROBE, 0, MS_PROMISE_GONE);
+bool ms_remote_done(MsPromise id) { return prem_simple(id, answer_done, NULL, 0, 1) != 0; }
+void ms_remote_cancel(MsPromise id) { (void)prem_simple(id, answer_cancel, prem_can_inline_cancel, 0, 0); }
+void ms_remote_limit(MsPromise id, int64_t timeout_ns) {
+  (void)prem_simple(id, answer_limit, prem_always, timeout_ns, 0);
 }
-void ms_remote_on_cancel(MsPromise id, int64_t cancel) { (void)prem_simple(id, PREM_ASK_ON_CANCEL, cancel, 0); }
-bool ms_remote_run_inline(MsPromise id) { return prem_simple(id, PREM_ASK_RUN, 0, 0) != 0; }
+bool ms_remote_end(MsPromise id) { return prem_simple(id, answer_end, NULL, 0, 0) != 0; }
+void ms_remote_drop(MsPromise id) { (void)prem_simple(id, answer_drop, prem_can_inline_drop, 0, 0); }
+MsPromiseProbe ms_remote_probe(MsPromise id) {
+  return (MsPromiseProbe)prem_simple(id, answer_probe, prem_always, 0, MS_PROMISE_GONE);
+}
+void ms_remote_on_cancel(MsPromise id, int64_t cancel) {
+  (void)prem_simple(id, answer_on_cancel, prem_can_inline_on_cancel, cancel, 0);
+}
+bool ms_remote_run_inline(MsPromise id) { return prem_simple(id, answer_run, NULL, 0, 0) != 0; }
 
 bool ms_remote_watch_post(MsPromise id, uint64_t token) {
   MsMail *const mail = ms_alloc(sizeof *mail);
@@ -369,12 +383,12 @@ bool ms_remote_watch_post(MsPromise id, uint64_t token) {
 }
 
 bool ms_remote_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out) {
-  PremAsk ask = {.id = id, .op = PREM_ASK_TAKE, .desc = desc, .out = out};
+  PremAsk ask = {.id = id, .run = answer_take, .inline_ok = prem_always, .desc = desc, .out = out};
   return prem_ask_owner(&ask) && ask.answer != 0;
 }
 
 MsFaultText ms_remote_fault_report(MsPromise id) {
-  PremAsk ask = {.id = id, .op = PREM_ASK_REPORT};
+  PremAsk ask = {.id = id, .run = answer_report, .inline_ok = prem_always};
   return prem_ask_owner(&ask) ? ask.text : (MsFaultText){0};
 }
 
@@ -383,7 +397,11 @@ int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns) {
   for (;;) {
     const uint64_t watch = ms_token_new(MS_TOKEN_REMOTE);
     if (watch == 0) return MS_PROMISE_CLOSED;
-    PremAsk ask = {.id = id, .op = PREM_ASK_WATCH_OUTCOME, .argument = (int64_t)watch, .answer = MS_PROMISE_CLOSED};
+    PremAsk ask = {.id = id,
+                   .run = answer_watch,
+                   .inline_ok = prem_always,
+                   .argument = (int64_t)watch,
+                   .answer = MS_PROMISE_CLOSED};
     if (!prem_ask_owner(&ask)) {
       (void)ms_token_free(watch);
       return MS_PROMISE_CLOSED;
@@ -407,23 +425,8 @@ int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns) {
   }
 }
 
-static void prem_answer(PremAsk *ask) {
-  switch (ask->op) {
-    case PREM_ASK_DONE: ask->answer = ms_promise_done(ask->id) ? 1 : 0; break;
-    case PREM_ASK_WATCH_OUTCOME: ask->answer = ms_promise_watch_outcome(ask->id, (uint64_t)ask->argument); break;
-    case PREM_ASK_TAKE: ask->answer = ms_promise_take(ask->id, ask->desc, ask->out) ? 1 : 0; break;
-    case PREM_ASK_CANCEL: ms_promise_cancel(ask->id); break;
-    case PREM_ASK_LIMIT: ms_promise_limit(ask->id, ask->argument); break;
-    case PREM_ASK_END: ask->answer = ms_promise_end(ask->id) ? 1 : 0; break;
-    case PREM_ASK_DROP: ms_promise_drop(ask->id); break;
-    case PREM_ASK_REPORT: ask->text = ms_promise_fault_report(ask->id); break;
-    case PREM_ASK_PROBE: ask->answer = (int64_t)ms_promise_probe(ask->id); break;
-    case PREM_ASK_ON_CANCEL: ms_promise_on_cancel(ask->id, ask->argument); break;
-    case PREM_ASK_RUN: ask->answer = ms_promise_run_inline(ask->id) ? 1 : 0; break;
-  }
-}
-
-static bool prem_can_inline_cancel(MsPromise id) {
+static bool prem_can_inline_cancel(const PremAsk *ask) {
+  const MsPromise id = ask->id;
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) return true;
   const Hot *const hot = &promise_table.hot.ptr[row];
@@ -432,8 +435,12 @@ static bool prem_can_inline_cancel(MsPromise id) {
          (cold->closure != NULL || (hot->flags & FLAG_REMOTE) != 0);
 }
 
-static bool prem_can_inline_drop(MsPromise id) {
-  const ptrdiff_t row = promise_row_of(id);
+static bool prem_can_inline_on_cancel(const PremAsk *ask) {
+  return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask);
+}
+
+static bool prem_can_inline_drop(const PremAsk *ask) {
+  const ptrdiff_t row = promise_row_of(ask->id);
   if (row < 0) return true;
   if (!promise_row_settled((size_t)row)) return false;
   Cold *const cold = &promise_table.cold.ptr[row];
@@ -443,27 +450,13 @@ static bool prem_can_inline_drop(MsPromise id) {
 }
 
 static bool prem_can_inline_ask(const PremAsk *ask) {
-  if (promise_is_foreign(ask->id)) return false;
-  switch (ask->op) {
-    case PREM_ASK_WATCH_OUTCOME:
-    case PREM_ASK_TAKE:
-    case PREM_ASK_LIMIT:
-    case PREM_ASK_REPORT:
-    case PREM_ASK_PROBE: return true;
-    case PREM_ASK_CANCEL: return prem_can_inline_cancel(ask->id);
-    case PREM_ASK_ON_CANCEL: return !ms_cancel_fired(ask->argument) || prem_can_inline_cancel(ask->id);
-    case PREM_ASK_DROP: return prem_can_inline_drop(ask->id);
-    case PREM_ASK_DONE:
-    case PREM_ASK_END:
-    case PREM_ASK_RUN: return false;
-  }
-  return false;
+  return !promise_is_foreign(ask->id) && ask->inline_ok != NULL && ask->inline_ok(ask);
 }
 
 static void prem_serve_entry(void *argument) {
   PremAsk *const ask = argument;
   const uint64_t token = ask->token;
-  prem_answer(ask);
+  ask->run(ask);
   ms_token_post_remote(token, 0);
 }
 
@@ -472,7 +465,7 @@ void ms_remote_serve(MsMail *mail) {
   ms_free(mail);
   if (prem_can_inline_ask(ask)) {
     const uint64_t token = ask->token;
-    prem_answer(ask);
+    ask->run(ask);
     ms_token_post_remote(token, 0);
     return;
   }
