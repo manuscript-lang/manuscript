@@ -195,9 +195,16 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
   }
 }
 
-void body_argument_context(Body *body, const Target *target, size_t index, MsStrBuild *context) {
-  if (target->name.len != 0) {
-    ms_check_appendf(body->program, context, "argument '%N' of %S", target_param_name(body, target, index), target->name);
+void body_context_append(Body *body, Context context, MsStrBuild *out) {
+  if (context.text != NULL) {
+    ms_check_appendf(body->program, out, " (in %s)", context.text);
+  } else if (context.target != NULL && context.target->name.len != 0) {
+    ms_check_appendf(body->program, out, " (in argument '%N' of %S)",
+                     target_param_name(body, context.target, context.index), context.target->name);
+  } else if (context.name != MS_NAME_EMPTY) {
+    ms_check_appendf(body->program, out, " (in the initializer of '%N')", context.name);
+  } else if (context.entry) {
+    ms_strbuild_printf(out, " (in entry %zu of the literal, whose entries share one type)", context.index);
   }
 }
 
@@ -279,10 +286,8 @@ void body_report_conflict(Body *body, const MsExpr *call, const Target *target, 
     if (body->program->diagnostics.ptr[i].pos.offset == arg->value->pos.offset) return;
   }
   const MsTy wanted = ms_ty_subst(&body->program->types, param, target->vars.ptr, instance->args.ptr, target->vars.len);
-  MsStrBuild ctx = ms_strbuild_new();
-  body_argument_context(body, target, instance->conflict, &ctx);
-  body_check_assignable(body, arg->value, arg_tys[instance->conflict], wanted, ms_strbuild_span(&ctx));
-  ms_strbuild_free(&ctx);
+  body_check_assignable(body, arg->value, arg_tys[instance->conflict], wanted,
+                        (Context){.target = target, .index = instance->conflict});
 }
 
 bool body_report_inference_failure(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
