@@ -247,6 +247,10 @@ static bool store_field_in_place(LowerFn *fn, const MsExpr *place, MirValue addr
     const MirValue view = mir_b_load(&fn->b, address, field_ty);
     if (!close_or_drop_replaced_field(fn, place, owns ? mir_b_move_out(&fn->b, view, field_ty) : view)) return false;
   }
+  if (fn_ty_data(fn, field_ty)->kind == MK_ARRAY) { /* the record keeps its block; the new elements move into it */
+    fn_array_move_into(fn, mir_b_load(&fn->b, address, field_ty), value, field_ty);
+    return !fn->failed;
+  }
   mir_b_store_or_put(&fn->b, address, value, owns);
   return !fn->failed;
 }

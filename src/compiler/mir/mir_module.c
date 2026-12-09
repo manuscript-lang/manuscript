@@ -310,7 +310,9 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen);
 
 static bool fields_need_drop(const MirModule *module, const MirField *fields, uint32_t count, DropSeen *seen) {
   for (uint32_t i = 0; i < count; i++) {
-    if (!fields[i].borrowed && needs_drop_in(module, fields[i].ty, seen)) return true;
+    /* An array field is a heap block the record owns, so the record frees it even when no element needs a drop. */
+    if (fields[i].borrowed) continue;
+    if (module->types.kinds.ptr[mir_ty_unscoped(fields[i].ty)]->kind == MK_ARRAY || needs_drop_in(module, fields[i].ty, seen)) return true;
   }
   return false;
 }
@@ -397,7 +399,8 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   case MK_FN: case MK_IFACE: return false;
   case MK_PTR: return allow_ptr;
   case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
-  case MK_LIST: case MK_OPT: case MK_ARRAY: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
+  case MK_ARRAY: return false; /* frame or heap storage the value only points to */
+  case MK_LIST: case MK_OPT: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
   case MK_TYPE:
     return plain_fields(module, ty, module->type_defs.ptr[data->id].fields,
                         module->type_defs.ptr[data->id].nfields, path, allow_ptr);

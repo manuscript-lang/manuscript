@@ -2,10 +2,6 @@
 // conform: phase=check
 import Ptr from "@std/c.ms"
 
-type NormalType {
-	bad Array[String, 4]
-}
-
 extern type ZeroLen {
 	empty Array[UInt8, 0]
 }

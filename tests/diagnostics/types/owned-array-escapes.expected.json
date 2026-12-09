@@ -9,30 +9,19 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "Array[String, 2] cannot be a field yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]",
-        "position": {
-          "file": "owned-array-escapes.ms",
-          "line": 4,
-          "column": 11,
-          "offset": 79
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
         "message": "Array[String, 2] cannot be held by another type yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]",
         "position": {
           "file": "owned-array-escapes.ms",
-          "line": 8,
+          "line": 4,
           "column": 19,
-          "offset": 131
+          "offset": 91
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/owned-array-escapes.ms:4:11: type: Array[String, 2] cannot be a field yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]\n   |\n 4 |     cells Array[String, 2]\n   |           ^\n<DIR>/owned-array-escapes.ms:8:19: type: Array[String, 2] cannot be held by another type yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]\n   |\n 8 |     var held List[Array[String, 2]] = []\n   |                   ^\n2 errors; fix them and re-run\n"
+      "stderr": "<DIR>/owned-array-escapes.ms:4:19: type: Array[String, 2] cannot be held by another type yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]\n   |\n 4 |     var held List[Array[String, 2]] = []\n   |                   ^\n1 error; fix them and re-run\n"
     }
   }
 }

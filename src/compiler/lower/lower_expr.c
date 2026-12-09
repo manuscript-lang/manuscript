@@ -257,6 +257,10 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   MirValue obj;
   if (fn_object_binary(fn, op, left, right, &obj)) return obj;
   const uint8_t kind = fn_ty_data(fn, operand)->kind;
+  if (kind == MK_ARRAY && (op == MS_B_EQ || op == MS_B_NE)) {
+    const MirValue same = fn_array_equal(fn, left, right, operand);
+    return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
+  }
   const bool eq = op == MS_B_EQ || op == MS_B_NE;
   const bool struct_eq = eq && (operand == MIR_VOID || kind == MK_OPT || kind == MK_TYPE || kind == MK_ALT ||
                                 kind == MK_LIST || kind == MK_BYTES || (kind == MK_OBJ && fn_ty_data(fn, operand)->obj_class == MIR_OBJ_COLLECTION));
