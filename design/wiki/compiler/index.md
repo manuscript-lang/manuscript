@@ -4,6 +4,7 @@
 
 Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 
+- [C variadic arguments are promoted once in lowering](c-variadic-arguments-are-promoted-once-in-lowering.md): `lower_extern.c` promotes; `mir_c_abi` places per ABI; Manuscript variadics are not planned.
 - [The Debug back end is Cranelift behind a shared library](the-debug-back-end-is-cranelift-behind-a-shared-library.md): Debug builds use `src/compiler/emit_cl/` when `libcranelift` is present.
 - [Large programs compile as parallel LLVM modules](large-programs-compile-as-parallel-llvm-modules.md): `emit_units.c` splits large Release modules across cores (`MS_UNITS`).
 - [Per-function MIR passes run on every core](per-function-mir-passes-run-on-every-core.md): `opt_parallel_funcs` runs `function_passes`, `simplify`, and `unwind thread` in parallel.

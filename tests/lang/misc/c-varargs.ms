@@ -60,3 +60,31 @@ test "variadic call with a literal double and no extra arguments" {
 	none := snprintf(mem.pointer(), 32, plain.pointer())
 	expect_true(none == 5)?
 }
+
+test "variadic call promotes narrow integers and Float32 like C" {
+	mem := c_memory[CChar](64)?
+	pattern := c_str("%d %d %u %u %.2f")?
+	a Int8 := -3
+	b Int16 := -300
+	c UInt8 := 250
+	d UInt16 := 65000
+	e Float32 := 1.5
+	written := snprintf(mem.pointer(), 64, pattern.pointer(), a, b, c, d, e)
+	expect_true(
+		mem.to_bytes().decode_utf8_range(0, written.to_int()) == "-3 -300 250 65000 1.50"
+	)?
+}
+
+test "variadic call passes more floats and integers than registers" {
+	mem := c_memory[CChar](256)?
+	pattern := c_str("%d %.1f %d %.1f %d %.1f %d %.1f %d %.1f %d %.1f %d %.1f %d %.1f %d %.1f %d %.1f")?
+	written := snprintf(
+		mem.pointer(), 256, pattern.pointer(),
+		1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5,
+		6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5,
+	)
+	expect_true(
+		mem.to_bytes().decode_utf8_range(0, written.to_int()) ==
+			"1 1.5 2 2.5 3 3.5 4 4.5 5 5.5 6 6.5 7 7.5 8 8.5 9 9.5 10 10.5"
+	)?
+}

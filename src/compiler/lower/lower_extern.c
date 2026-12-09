@@ -308,15 +308,44 @@ static bool optional_extern_call(LowerFn *fn, MsName name, uint32_t module, cons
 
 /* ---- runtime call entry (`extern fn`, embed/bytes decode, C errno) ---- */
 
+/* C's default argument promotions for a value passed through `...`: narrow integers become an int and a Float32 a
+ * double, so neither back end sees (or has to guess) an argument narrower than C reads. MOP_Conv between these is a
+ * leaf copy: registers already hold narrow integers sign- or zero-extended and a Float32 as a rounded double. */
+static MirTy vararg_promoted(MirTy ty) {
+  switch (ty) {
+    case MIR_INT8: case MIR_INT16: case MIR_UINT8: case MIR_UINT16: return MIR_INT32;
+    case MIR_FLOAT32: return MIR_FLOAT;
+    default: return ty;
+  }
+}
+
+static bool is_c_variadic(const MsSymbol *symbol) {
+  return symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.variadic;
+}
+
+/* The arguments of a C variadic call with every one past the declared parameters promoted; other calls pass through. */
+static const MirValue *promote_varargs(LowerFn *fn, const MsSymbol *symbol, const MirValue *args, uint32_t count) {
+  if (!is_c_variadic(symbol)) return args;
+  MirValue *promoted = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
+  const uint32_t fixed = (uint32_t)ms_ty_param_count(&fn->cx->program->types, symbol->ty);
+  for (uint32_t at = 0; at < count; at++) {
+    const MirTy ty = fn_val_ty(fn, args[at]);
+    const MirTy wide = at < fixed ? ty : vararg_promoted(ty);
+    promoted[at] = wide == ty ? args[at] : fn_emit1(fn, MOP_Conv, args[at], mir_imm_none(), wide);
+  }
+  return promoted;
+}
+
 static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret, MsTy call_ty) {
   const MsTyTable *types = &fn->cx->program->types;
-  const bool variadic = symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.variadic;
+  const bool variadic = is_c_variadic(symbol);
   const MsTy sig_ty = variadic ? call_ty : symbol->ty;
   const uint32_t count = (uint32_t)ms_ty_param_count(types, sig_ty);
   const MsTyParam *params = ms_ty_params(types, sig_ty);
   MirParam *mir_params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
-    const MirTy ty = (params[i].flags & MS_PARAM_VAR) != 0 ? MIR_PTR : fn_type(fn, params[i].ty);
+    MirTy ty = (params[i].flags & MS_PARAM_VAR) != 0 ? MIR_PTR : fn_type(fn, params[i].ty);
+    if (variadic && i >= ms_ty_param_count(types, symbol->ty)) ty = vararg_promoted(ty);
     mir_params[i] = (MirParam){ty, (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
@@ -374,6 +403,7 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
     const size_t pi = i >= extra ? i - extra : 0;
     if (ms_ty_row(types, declared_p[pi].ty)->kind == MS_TY_VARIABLE) generic.by_address |= 1u << i;
   }
+  args = promote_varargs(fn, sym, args, call->arg_count);
   fn->native_view_of = ms_own_declared_view_result(fn->cx->program, &call->callee) ? name : 0;
   const bool status = fn_status_call(fn, name, sym->module, args, call->arg_count, ret, &generic, &checked);
   fn->native_arg_moves = 0;

@@ -497,6 +497,14 @@ bool mir_c_abi_variadic_floats_in_ints(void) {
 #endif
 }
 
+MirCVarKind mir_c_vararg_kind(MirCAbi abi, MirLeaf leaf) {
+  if (leaf == MIR_LEAF_F64) return mir_c_abi_variadic_floats_in_ints() ? MIR_CVAR_FLOAT_BITS : MIR_CVAR_SCALAR;
+  if (abi != MIR_CABI_APPLE_ARM64) return MIR_CVAR_SCALAR;
+  return leaf == MIR_LEAF_N32 ? MIR_CVAR_SEXT64 : leaf == MIR_LEAF_U32 ? MIR_CVAR_ZEXT64 : MIR_CVAR_SCALAR;
+}
+
+bool mir_c_vararg_stack_only(MirCAbi abi) { return abi == MIR_CABI_APPLE_ARM64; }
+
 bool mir_is_c_struct(const MirModule *module, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty);
   return data->kind == MK_TYPE && module->type_defs.ptr[data->id].c_struct;

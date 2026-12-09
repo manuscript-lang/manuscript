@@ -178,7 +178,7 @@ static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
   cl_fn *f = cx->fb;
   cl *cl = cx->mod->cl;
   const MirCAbi abi = mir_c_abi_host();
-  const bool apple = abi == MIR_CABI_APPLE_ARM64;
+  const bool stack_only = mir_c_vararg_stack_only(abi);
   const MsSpan result = clx_leaves(cx, def->ret);
   if (!mir_rt_direct(cx->module, cx->layouts, def->ret) || result.len > 1) {
     cx->why = "variadic C function with a result that is not a scalar";
@@ -196,27 +196,26 @@ static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
       ms_free(args);
       return false;
     }
-    if (arg == def->nfixed && apple) {
+    if (arg == def->nfixed && stack_only) {
       for (; ints < 8; ints++) { cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE); args[count++] = cl_i64const(f, 0); }
       for (; floats < 8; floats++) { cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE); args[count++] = cl_f64const(f, 0.0); }
     }
     cl_val value = clx_get(cx, inst->args[arg], 0);
     if (type == MIR_PTR) { cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE); args[count++] = value; ints++; continue; }
     const MirLeaf leaf = leaves.ptr[0];
-    if (apple && arg >= def->nfixed && (leaf == MIR_LEAF_N32 || leaf == MIR_LEAF_U32)) {
+    const MirCVarKind kind = arg >= def->nfixed ? mir_c_vararg_kind(abi, leaf) : MIR_CVAR_SCALAR;
+    if (kind == MIR_CVAR_SEXT64 || kind == MIR_CVAR_ZEXT64) {
       cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
-      args[count++] = cl_cast(f, leaf == MIR_LEAF_N32 ? CL_SEXTEND : CL_UEXTEND, CL_I64, clx_c_scalar_arg(cx, leaf, value));
+      args[count++] = cl_cast(f, kind == MIR_CVAR_SEXT64 ? CL_SEXTEND : CL_UEXTEND, CL_I64, clx_c_scalar_arg(cx, leaf, value));
       ints++;
-    } else if (leaf == MIR_LEAF_F64 || (leaf == MIR_LEAF_F32 && arg >= def->nfixed)) {
-      if (arg >= def->nfixed && mir_c_abi_variadic_floats_in_ints()) {
-        cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
-        args[count++] = cl_cast(f, CL_BITCAST, CL_I64, value);
-        ints++;
-      } else {
-        cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
-        args[count++] = value;
-        floats++;
-      }
+    } else if (kind == MIR_CVAR_FLOAT_BITS) {
+      cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+      args[count++] = cl_cast(f, CL_BITCAST, CL_I64, value);
+      ints++;
+    } else if (leaf == MIR_LEAF_F64) {
+      cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
+      args[count++] = value;
+      floats++;
     } else {
       clx_c_scalar_param(cl, sig, leaf);
       args[count++] = clx_c_scalar_arg(cx, leaf, value);

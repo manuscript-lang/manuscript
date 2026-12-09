@@ -267,7 +267,7 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
       const MirTy type = def->params[arg].ty;
       const MsSpan leaves = emit_leaves(cx, type);
       const bool vararg = def->variadic && arg >= def->nfixed;
-      if (type == MIR_PTR || leaves.len == 0 || (vararg && leaves.ptr[0] == MIR_LEAF_F32)) {
+      if (type == MIR_PTR || leaves.len == 0) {
         rt_argument(cx, &args, type, inst->args[arg], area, !vararg);
       } else {
         emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
@@ -603,7 +603,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
     const bool vararg = def->variadic && arg >= def->nfixed;
     if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty)) {
       const MsSpan leaves = emit_leaves(cx, param_ty);
-      if (leaves.len == 1 && !(vararg && leaves.ptr[0] == MIR_LEAF_F32)) {
+      if (leaves.len == 1) {
         emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
         continue;
       }
