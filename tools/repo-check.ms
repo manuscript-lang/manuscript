@@ -342,25 +342,21 @@ fn parent_dir(path String) String {
 	return path.slice(0, at).clone()
 }
 
+// The non-empty path segments of `text`, `.` dropped.
+fn segments(text String) List[String] {
+	return text.split("/").filter(p => p != "" and p != ".").map(p => p.clone())
+}
+
 fn resolve_rel(base, rel String) String {
-	var parts = List[String]()
-	if base != "" {
-		for p in base.split("/") {
-			if p != "" and p != "." {
-				parts.append(p.clone())
-			}
-		}
-	}
+	var parts = segments(base)
 
-	for p in rel.split("/") {
-		if p == "" or p == "." { continue }
-
-		if p == ".." {
-			if parts.is_empty() { return "" }
-
-			void parts.pop()
-		} else {
+	for p in segments(rel) {
+		if p != ".." {
 			parts.append(p.clone())
+		} else if parts.is_empty() {
+			return ""
+		} else {
+			void parts.pop()
 		}
 	}
 
@@ -410,6 +406,29 @@ fn strip_inline_code(line String) String {
 	return out
 }
 
+// The link targets of one line of Markdown outside inline code, a title after a space
+// dropped.
+fn line_targets(clean String) List[String] {
+	var targets = List[String]()
+	var at = 0
+
+	while at < clean.length() {
+		rest := clean.slice(at, clean.length())
+		open := rest.index_of("](")
+		if open == null { break }
+
+		after_open := rest.slice(open + 2, rest.length())
+		close := after_open.index_of(")")
+		if close == null { break }
+
+		target := before_marker(after_open.slice(0, close).trim(), " ")
+		if target != "" { targets.append(target) }
+		at += open + 2 + close + 1
+	}
+
+	return targets
+}
+
 fn link_targets(text String) List[String] {
 	var targets = List[String]()
 	var in_fence = false
@@ -419,27 +438,8 @@ fn link_targets(text String) List[String] {
 
 		if trimmed.starts_with("```") or trimmed.starts_with("~~~") {
 			in_fence = not in_fence
-			continue
-		}
-
-		if in_fence { continue }
-
-		clean := strip_inline_code(raw_line.clone())
-		var at = 0
-
-		while at < clean.length() {
-			rest := clean.slice(at, clean.length())
-			open := rest.index_of("](")
-			if open == null { break }
-
-			after_open := rest.slice(open + 2, rest.length())
-			close := after_open.index_of(")")
-			if close == null { break }
-
-			raw_target := after_open.slice(0, close).trim()
-			target := before_marker(raw_target, " ")
-			if target != "" { targets.append(target) }
-			at += open + 2 + close + 1
+		} else if not in_fence {
+			targets.extend(line_targets(strip_inline_code(raw_line.clone())))
 		}
 	}
 
@@ -479,10 +479,10 @@ fn check_doc_links(path String, file_set Set[String], files List[String]) List[S
 	return issues
 }
 
-fn wiki_index_issues(files List[String]) List[String] {
-	var issues = List[String]()
-	var domains = Set[String]()
-	var domain_pages = Map[String, Set[String]]()
+// The pages of each wiki domain (the files directly below `design/wiki/<domain>/`), and
+// the domains themselves; a domain with only an index has an empty set.
+fn wiki_domains(files List[String]) Map[String, Set[String]] {
+	var pages = Map[String, Set[String]]()
 
 	for f in files {
 		if not f.starts_with(
@@ -497,18 +497,39 @@ fn wiki_index_issues(files List[String]) List[String] {
 		name := sub.slice(slash + 1, sub.length()).clone()
 		if name.contains("/") { continue }
 
-		domains.add(dom.clone())
-
-		if name != "index.md" {
-			var pages = Set[String]()
-			existing := domain_pages.get(dom.clone())
-			if existing != null { pages = existing.clone() }
-			pages.add(name)
-			domain_pages[dom] = pages
-		}
+		var found = (pages.get(dom.clone()) or Set[String]()).clone()
+		if name != "index.md" { found.add(name) }
+		pages[dom] = found
 	}
 
-	for dom in domains {
+	return pages
+}
+
+// The pages a domain index links: bare file names, other than itself.
+fn linked_pages(index_text String) Set[String] {
+	var linked = Set[String]()
+
+	for target in link_targets(index_text) {
+		if (
+			target.starts_with("http://")
+			or target.starts_with("https://")
+			or target.contains("/")
+		) { continue }
+
+		page := before_marker(target.clone(), "#")
+		if page.ends_with(
+			".md"
+		) and page != "index.md" { linked.add(page) }
+	}
+
+	return linked
+}
+
+fn wiki_index_issues(files List[String]) List[String] {
+	var issues = List[String]()
+	domains := wiki_domains(files)
+
+	for dom in domains.keys() {
 		index_path := f"design/wiki/{dom}/index.md"
 		index_text := text_of(index_path.clone())
 
@@ -517,37 +538,29 @@ fn wiki_index_issues(files List[String]) List[String] {
 			continue
 		}
 
-		var linked = Set[String]()
-
-		for target in link_targets(index_text) {
-			if (
-				target.starts_with("http://")
-				or target.starts_with("https://")
-				or target.contains("/")
-			) { continue }
-
-			page := before_marker(target.clone(), "#")
-			if page.ends_with(
-				".md"
-			) and page != "index.md" { linked.add(page) }
+		linked := linked_pages(index_text)
+		actual := domains.get(dom.clone()) or Set[String]()
+		for page in actual.filter(page => not linked.contains(page.clone())) {
+			issues.append(f"{index_path}: missing link to `{page}`")
 		}
-
-		var actual = Set[String]()
-		found := domain_pages.get(dom.clone())
-		if found != null { actual = found.clone() }
-		for page in actual {
-			if not linked.contains(page.clone()) {
-				issues.append(f"{index_path}: missing link to `{page}`")
-			}
-		}
-		for page in linked {
-			if not actual.contains(page.clone()) {
-				issues.append(f"{index_path}: links nonexistent `{page}`")
-			}
+		for page in linked.filter(page => not actual.contains(page.clone())) {
+			issues.append(f"{index_path}: links nonexistent `{page}`")
 		}
 	}
 
 	return issues
+}
+
+// The directory or file a glob of `design/wiki/index.yml` starts at.
+fn glob_prefix(glob String) String {
+	if glob.ends_with("/**") {
+		return glob.slice(0, glob.length() - 3).clone()
+	}
+	if glob.ends_with("/*") {
+		return glob.slice(0, glob.length() - 2).clone()
+	}
+
+	return glob.clone()
 }
 
 fn wiki_yml_issues(files List[String]) List[String] {
@@ -560,24 +573,9 @@ fn wiki_yml_issues(files List[String]) List[String] {
 		) or not trimmed.ends_with("\"") { continue }
 
 		glob := trimmed.slice(3, trimmed.length() - 1).clone()
-		prefix := if glob.ends_with("/**") {
-			glob.slice(0, glob.length() - 3).clone()
-		} else if glob.ends_with("/*") {
-			glob.slice(0, glob.length() - 2).clone()
-		} else {
-			glob.clone()
-		}
-		var matched = false
+		prefix := glob_prefix(glob.clone())
 		dir_prefix := f"{prefix}/"
-
-		for f in files {
-			if f == prefix or f.starts_with(dir_prefix.clone()) {
-				matched = true
-				break
-			}
-		}
-
-		if not matched {
+		if not files.any(f => f == prefix or f.starts_with(dir_prefix.clone())) {
 			issues.append(f"design/wiki/index.yml: path `{glob}` matches nothing")
 		}
 	}
