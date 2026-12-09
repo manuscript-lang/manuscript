@@ -1,4 +1,4 @@
-/* ms_rt/shape_text.h: shape-driven text formatting, structural equality, and hashing. */
+/* ms_rt/shape_text.h: shape-driven text formatting. */
 #ifndef MS_RUNTIME_STD_SHAPE_TEXT_H
 #define MS_RUNTIME_STD_SHAPE_TEXT_H
 
@@ -9,15 +9,11 @@ void ms_shape_text_of(const MsShapeTable *table, const void *value, bool repr, M
 void ms_shape_text_at(const MsShapeTable *table, uint32_t shape, const void *value, bool repr, MsString *out);
 typedef struct MsShapeBigIntOps {
   void (*text)(const void *, MsString *);
-  uint8_t (*equal)(const void *, const void *);
-  uint64_t (*hash)(const void *);
 } MsShapeBigIntOps;
 void ms_shape_set_bigint(const MsShapeBigIntOps *ops);
 void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out);
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out);
 void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out);
-uint8_t msstd_value_equals(const MsShapeTable *table, const void *a, const void *b);
-int64_t msstd_value_hash(const MsShapeTable *table, const void *value);
 
 static inline int64_t ms_shape_read_signed(const MsShape *s, const uint8_t *p) {
   return s->size == 1   ? *(const int8_t *)(const void *)p
