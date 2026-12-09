@@ -295,7 +295,7 @@ void emit_wide_alias(EmitCx *cx) {
     const MirTerm *t = &func->blocks.ptr[b].term;
     const MirValue v = t->value;
     if (t->kind == MT_RET && v != MIR_NONE && plan->held[v] && !plan->incoming[v] && plan->base[v] == 0 &&
-        cx->pool[v] != UINT32_MAX && cx->cell_bytes[cx->pool[v]] == emit_slot_bytes(cx, emit_value_type(cx, v))) {
+        cx->pool[v] != UINT32_MAX && cx->cell_bytes[cx->pool[v]] == mir_slot_bytes(cx->layouts, emit_value_type(cx, v))) {
       if (++votes[cx->pool[v]] > best) { best = votes[cx->pool[v]]; plan->ret_cell = cx->pool[v]; }
     }
   }
@@ -340,7 +340,7 @@ void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index) {
       cell_name(cx, src, from, sizeof from);
       if (cx->wide->incoming[src] || !same_place(cx, src, dst)) {
         ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
-                           to, from, emit_slot_bytes(cx, emit_value_type(cx, dst)));
+                           to, from, mir_slot_bytes(cx->layouts, emit_value_type(cx, dst)));
       }
     }
   }
@@ -356,7 +356,7 @@ bool emit_wide_return(EmitCx *cx, MirValue value) {
   char from[24];
   cell_name(cx, value, from, sizeof from);
   ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %%sret, ptr %s, i64 %u, i1 false)\n", from,
-                     emit_slot_bytes(cx, emit_value_type(cx, value)));
+                     mir_slot_bytes(cx->layouts, emit_value_type(cx, value)));
   return true;
 }
 

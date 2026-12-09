@@ -328,7 +328,7 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
   for (uint32_t p = 0; p < func->nparams; p++) {
     if (emit_is_indirect(cx, func->params[p].ty)) {
       ms_strbuild_printf(out, "%sptr nonnull readonly nocapture align 8 dereferenceable(%u)", first ? "" : ", ",
-                         emit_slot_bytes(cx, func->params[p].ty));
+                         mir_slot_bytes(cx->layouts, func->params[p].ty));
       if (define) ms_strbuild_printf(out, " %%in%u", func->blocks.ptr[0].params.ptr[p].value);
       first = false;
       continue;

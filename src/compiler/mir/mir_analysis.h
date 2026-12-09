@@ -68,6 +68,12 @@ MirPreds mir_preds(MsArena *arena, const MirFunc *func);
  * first). Returns the count; `*order` is in `arena`. */
 uint32_t mir_rpo(MsArena *arena, const MirFunc *func, MirBlock **order);
 
+/* ---- recursion ---- */
+
+/* One flag per function: true for the functions that must keep a `depth.enter` so every cycle of the call graph
+ * (indirect calls included) crosses one. The flags are in `arena`. */
+bool *mir_depth_breakers(MsArena *arena, const MirModule *module);
+
 /* The immediate dominator of every block (MIR_NONE when unreachable; the entry's is itself). `order` is
  * mir_rpo's result of `count` blocks. */
 MirBlock *mir_dominators(MsArena *arena, const MirFunc *func, const MirBlock *order, uint32_t count,

@@ -1,4 +1,5 @@
 /* compiler/mir/mir_layout.c: boxing, flattened shapes, memory layouts, C ABI struct classification, and backend layout queries. */
+#include "abi/c_layout.h"
 #include "compiler/mir/mir_c_abi.h"
 #include "compiler/mir/mir_internal.h"
 
@@ -150,16 +151,13 @@ uint32_t mir_leaf_size(MirLeaf leaf) {
 }
 
 MirMemLayout mir_mem_layout(MsSpan leaves, uint32_t *offsets) {
-  uint64_t offset = 0;
-  uint32_t align = 1;
+  AbiCAgg agg = abi_c_agg(ABI_C_STRUCT);
   for (size_t i = 0; i < leaves.len; i++) {
     const uint32_t width = mir_leaf_size(leaves.ptr[i]);
-    if (width > align) align = width;
-    offset = (offset + width - 1) / width * width;
-    if (offsets != NULL) offsets[i] = (uint32_t)offset;
-    offset += width;
+    const uint32_t offset = abi_c_field(&agg, width, width);
+    if (offsets != NULL) offsets[i] = offset;
   }
-  return (MirMemLayout){.size = (uint32_t)((offset + align - 1) / align * align), .align = align};
+  return (MirMemLayout){.size = abi_c_size(&agg), .align = agg.align};
 }
 
 void mir_layouts_init(MirLayouts *layouts, const MirModule *module) {
@@ -519,16 +517,14 @@ static MirMemLayout c_layout_at(MirLayouts *layouts, MirTy ty, uint32_t *offsets
     return layout;
   }
   const MirTypeDef *def = &module->type_defs.ptr[mir_ty_data(module, ty)->id];
-  uint32_t size = 0, align = 1;
+  AbiCAgg agg = abi_c_agg(def->c_packed ? ABI_C_PACKED : ABI_C_STRUCT);
   for (uint32_t field = 0; field < def->nfields; field++) {
     const uint32_t first = *leaf;
     const MirMemLayout inner = c_layout_at(layouts, def->fields[field].ty, offsets, leaf);
-    if (!def->c_packed) size = (size + inner.align - 1) / inner.align * inner.align;
-    if (offsets != NULL) for (uint32_t at = first; at < *leaf; at++) offsets[at] += size;
-    size += inner.size;
-    if (!def->c_packed && inner.align > align) align = inner.align;
+    const uint32_t at = abi_c_field(&agg, inner.size, inner.align);
+    if (offsets != NULL) for (uint32_t k = first; k < *leaf; k++) offsets[k] += at;
   }
-  return (MirMemLayout){.size = def->c_packed ? size : (size + align - 1) / align * align, .align = align};
+  return (MirMemLayout){.size = abi_c_size(&agg), .align = agg.align};
 }
 
 MirMemLayout mir_c_layout(MirLayouts *layouts, MirTy ty, uint32_t *offsets) {

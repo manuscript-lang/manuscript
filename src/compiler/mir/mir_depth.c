@@ -273,34 +273,100 @@ bool mir_depth_lower(MirModule *m) {
   return true;
 }
 
-typedef struct DpCursor { uint32_t block, inst; } DpCursor;
+typedef struct DpCallGraph {
+  uint32_t n;
+  uint32_t *off, *to;
+  const bool *indirect;
+  const uint32_t *itargets;
+  uint32_t nit;
+} DpCallGraph;
 
-typedef struct DpGraph {
-  const MirModule *m;
-  uint32_t *index, *low, *stack, *frame_func;
-  DpCursor *frame_next;
-  bool *on_stack, *recursive;
-  uint32_t counter;
-} DpGraph;
+static uint32_t dp_cg_nodes(const DpCallGraph *g) {
+  return g->n + (g->indirect != NULL && g->nit > 0 ? 1u : 0u);
+}
 
-static uint32_t dp_next_callee(const MirFunc *func, DpCursor *cursor) {
-  for (; cursor->block < func->blocks.len; cursor->block++, cursor->inst = 0) {
-    const MirInstList *insts = &func->blocks.ptr[cursor->block].insts;
-    while (cursor->inst < insts->len) {
-      const MirInst *inst = &insts->ptr[cursor->inst++];
-      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC) {
-        return inst->imm.a;
+static uint32_t dp_cg_degree(const DpCallGraph *g, uint32_t v) {
+  if (v == g->n) {
+    return g->nit;
+  }
+  const uint32_t direct = g->off[v + 1] - g->off[v];
+  return direct + (g->indirect != NULL && g->indirect[v] && g->nit > 0 ? 1u : 0u);
+}
+
+static uint32_t dp_cg_edge(const DpCallGraph *g, uint32_t v, uint32_t k) {
+  if (v == g->n) {
+    return g->itargets[k];
+  }
+  const uint32_t direct = g->off[v + 1] - g->off[v];
+  return k < direct ? g->to[g->off[v] + k] : g->n;
+}
+
+static uint32_t dp_direct_callee(const MirInst *inst) {
+  return inst->op == MOP_Call && inst->imm.tag == MI_FUNC ? inst->imm.a : UINT32_MAX;
+}
+
+static DpCallGraph dp_cg_direct(MsArena *arena, const MirModule *m) {
+  DpCallGraph g = {.n = (uint32_t)m->funcs.len};
+  g.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)g.n + 1);
+  for (int pass = 0; pass < 2; pass++) {
+    uint32_t total = 0;
+    for (uint32_t fi = 0; fi < g.n; fi++) {
+      g.off[fi] = total;
+      const MirFunc *f = &m->funcs.ptr[fi];
+      for (uint32_t b = 0; b < f->blocks.len; b++) {
+        for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+          const uint32_t callee = dp_direct_callee(&f->blocks.ptr[b].insts.ptr[i]);
+          if (callee != UINT32_MAX && pass == 1) g.to[total] = callee;
+          total += callee != UINT32_MAX;
+        }
+      }
+    }
+    g.off[g.n] = total;
+    if (pass == 0) g.to = MS_ARENA_NEW_ARRAY(arena, uint32_t, total ? total : 1);
+  }
+  return g;
+}
+
+static bool *dp_cg_cycle_breakers(MsArena *arena, const DpCallGraph *g, uint32_t entry) {
+  const uint32_t n = dp_cg_nodes(g);
+  uint8_t *state = MS_ARENA_NEW_ARRAY(arena, uint8_t, n);
+  bool *out = MS_ARENA_NEW_ARRAY(arena, bool, n);
+  uint32_t *sv = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
+  uint32_t *sk = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
+  const uint32_t first = entry == MIR_NONE ? 0u : 1u;
+  for (uint32_t r = 0; r < g->n + first; r++) {
+    const uint32_t root = first == 1 ? (r == 0 ? entry : r - 1) : r;
+    if (state[root] != 0) {
+      continue;
+    }
+    state[root] = 1;
+    sv[0] = root;
+    sk[0] = 0;
+    uint32_t depth = 1;
+    while (depth > 0) {
+      const uint32_t v = sv[depth - 1];
+      if (sk[depth - 1] >= dp_cg_degree(g, v)) {
+        state[v] = 2;
+        depth--;
+        continue;
+      }
+      const uint32_t w = dp_cg_edge(g, v, sk[depth - 1]++);
+      if (state[w] == 0) {
+        state[w] = 1;
+        sv[depth] = w;
+        sk[depth++] = 0;
+      } else if (state[w] == 1) {
+        out[w == g->n ? v : w] = true;
       }
     }
   }
-  return UINT32_MAX;
+  return out;
 }
 
-static bool dp_calls_indirectly(const MirModule *m, const MirFunc *func) {
-  for (uint32_t b = 0; b < func->blocks.len; b++) {
-    const MirInstList *insts = &func->blocks.ptr[b].insts;
-    for (uint32_t i = 0; i < insts->len; i++) {
-      const MirInst *inst = &insts->ptr[i];
+static bool dp_has_indirect_call(const MirModule *m, const MirFunc *f) {
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
       if (inst->op == MOP_CallInd || inst->op == MOP_CallMethod) {
         return true;
       }
@@ -313,85 +379,44 @@ static bool dp_calls_indirectly(const MirModule *m, const MirFunc *func) {
   return false;
 }
 
-static void dp_scc(DpGraph *g, uint32_t root) {
-  uint32_t depth = 1, top = 0;
-  g->frame_func[0] = root;
-  g->frame_next[0] = (DpCursor){0};
-  g->index[root] = g->low[root] = ++g->counter;
-  g->stack[top++] = root;
-  g->on_stack[root] = true;
-  while (depth > 0) {
-    const uint32_t f = g->frame_func[depth - 1];
-    const uint32_t callee = dp_next_callee(&g->m->funcs.ptr[f], &g->frame_next[depth - 1]);
-    if (callee != UINT32_MAX) {
-      if (callee == f) {
-        g->recursive[f] = true;
-      }
-      if (g->index[callee] == 0) {
-        g->index[callee] = g->low[callee] = ++g->counter;
-        g->stack[top++] = callee;
-        g->on_stack[callee] = true;
-        g->frame_func[depth] = callee;
-        g->frame_next[depth] = (DpCursor){0};
-        depth++;
-      } else if (g->on_stack[callee] && g->index[callee] < g->low[f]) {
-        g->low[f] = g->index[callee];
-      }
-      continue;
-    }
-    depth--;
-    if (depth > 0) {
-      const uint32_t parent = g->frame_func[depth - 1];
-      g->low[parent] = g->low[f] < g->low[parent] ? g->low[f] : g->low[parent];
-    }
-    if (g->low[f] != g->index[f]) {
-      continue;
-    }
-    uint32_t members = 0;
-    for (uint32_t k = top; k > 0; k--) {
-      members++;
-      if (g->stack[k - 1] == f) {
-        break;
-      }
-    }
-    for (uint32_t k = 0; k < members; k++) {
-      const uint32_t member = g->stack[--top];
-      g->on_stack[member] = false;
-      g->recursive[member] = g->recursive[member] || members > 1;
-    }
-  }
-}
-
-bool mir_depth_mark(MirModule *m) {
-  const uint32_t count = (uint32_t)m->funcs.len;
-  if (count == 0) {
-    return false;
-  }
-  MsArena scratch = ms_arena_new();
-  DpGraph g = {.m = m,
-               .index = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, count),
-               .low = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, count),
-               .stack = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, count),
-               .frame_func = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, count),
-               .frame_next = MS_ARENA_NEW_ARRAY(&scratch, DpCursor, count),
-               .on_stack = MS_ARENA_NEW_ARRAY(&scratch, bool, count),
-               .recursive = MS_ARENA_NEW_ARRAY(&scratch, bool, count)};
-  for (uint32_t f = 0; f < count; f++) {
-    if (g.index[f] == 0 && m->funcs.ptr[f].blocks.len > 0) {
-      dp_scc(&g, f);
+/* The functions that keep a `depth.enter`: one per cycle of the call graph, where indirect calls reach every function
+ * whose address is taken. A cycle then always crosses a check, so the stack stays bounded. */
+bool *mir_depth_breakers(MsArena *arena, const MirModule *m) {
+  DpCallGraph g = dp_cg_direct(arena, m);
+  uint32_t *itargets = MS_ARENA_NEW_ARRAY(arena, uint32_t, m->funcs.len + 2 * m->desc_glue.len);
+  bool *indirect = MS_ARENA_NEW_ARRAY(arena, bool, m->funcs.len);
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    indirect[i] = dp_has_indirect_call(m, &m->funcs.ptr[i]);
+    /* The entry is called once, by the runtime: no indirect call reaches it again. */
+    if (i != m->entry && (m->funcs.ptr[i].kind != MFK_NORMAL || m->funcs.ptr[i].linkage == ML_EXPORT)) {
+      itargets[g.nit++] = i;
     }
   }
   for (size_t k = 0; k < m->desc_glue.len; k++) {
-    g.recursive[m->desc_glue.ptr[k].eq] = true;
-    g.recursive[m->desc_glue.ptr[k].hash] = true;
+    itargets[g.nit++] = m->desc_glue.ptr[k].eq;
+    itargets[g.nit++] = m->desc_glue.ptr[k].hash;
+  }
+  g.indirect = indirect;
+  g.itargets = itargets;
+  return dp_cg_cycle_breakers(arena, &g, m->entry);
+}
+
+bool mir_depth_mark(MirModule *m) {
+  if (m->funcs.len == 0) {
+    return false;
+  }
+  MsArena scratch = ms_arena_new();
+  bool *checked = mir_depth_breakers(&scratch, m);
+  for (size_t k = 0; k < m->desc_glue.len; k++) {
+    checked[m->desc_glue.ptr[k].eq] = true;
+    checked[m->desc_glue.ptr[k].hash] = true;
   }
   bool changed = false;
-  for (uint32_t f = 0; f < count; f++) {
+  for (uint32_t f = 0; f < m->funcs.len; f++) {
     MirFunc *func = &m->funcs.ptr[f];
-    if (func->blocks.len == 0 || !(g.recursive[f] || dp_calls_indirectly(m, func))) {
-      continue;
+    if (func->blocks.len > 0 && checked[f]) {
+      changed = dp_insert_enter(func) || changed;
     }
-    changed = dp_insert_enter(func) || changed;
   }
   ms_arena_free(&scratch);
   return changed;

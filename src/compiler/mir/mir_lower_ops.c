@@ -492,8 +492,9 @@ bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, 
       }
     }
   } while (changed);
+  if (!mir_elaborate(module, error)) return false;
   (void)mir_depth_mark(module);
-  return mir_elaborate(module, error) && (!options->verify || verified(module, "elaborate", error));
+  return !options->verify || verified(module, "elaborate", error);
 }
 
 bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, MirData *data, MsStrBuild *error) {
