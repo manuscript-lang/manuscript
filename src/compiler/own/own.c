@@ -14,6 +14,8 @@ void ms_own_check(MsCheckProgram *program) {
     }
     program->ownership.len = 0;
   }
+  MsHeldList look_records = {0};
+  program->look_records = &look_records;
   MsClassifier classes = ms_class_new(program);
   ms_own_uses_infer(program, &classes);
   ms_own_result_borrows(program, &classes, checked_clean);
@@ -29,6 +31,8 @@ void ms_own_check(MsCheckProgram *program) {
   ms_own_closers(program, &classes);
   ms_own_unused(program); /* a clean program only: any other diagnostic leaves unread bindings unreported */
   ms_class_free(&classes);
+  program->look_records = NULL;
+  ms_held_list_free(&look_records);
 }
 
 /* ---- value classes ---- */
@@ -148,14 +152,20 @@ bool ms_own_look_field(const MsCheckProgram *program, const MsCall *call, uint32
          decl->u.type.fields.ptr[index]->ty->is_ref;
 }
 
-bool ms_own_look_record(const MsCheckProgram *program, MsTy ty) { return ms_check_look_record(program, ty); }
+bool ms_own_look_record(const MsCheckProgram *program, MsTy ty) {
+  if (program->look_records == NULL) return ms_check_look_record(program, ty);
+  MsHeldList *known = program->look_records;
+  while (known->len <= ty) ms_held_list_push(known, (MsHeld){0});
+  if (known->ptr[ty].stamp == 0) known->ptr[ty] = (MsHeld){.stamp = 1, .result = ms_check_look_record(program, ty)};
+  return known->ptr[ty].result;
+}
 
 bool ms_own_look_carrier(const MsCheckProgram *program, const MsCall *call, uint32_t index) {
   if (call->callee.kind != MS_REF_TYPE) return false;
   const MsTyRow *row = ms_ty_row(&program->types, ms_ty_result(&program->types, call->callee_ty));
   if (row->kind != MS_TY_TYPE || row->def == 0) return false;
   const MsDef *def = ms_defs_get(&program->defs, row->def);
-  return index < def->fields.len && ms_check_look_record(program, def->fields.ptr[index].ty);
+  return index < def->fields.len && ms_own_look_record(program, def->fields.ptr[index].ty);
 }
 
 bool ms_own_look_member(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *member) {
