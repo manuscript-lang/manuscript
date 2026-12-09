@@ -1,5 +1,5 @@
 /* Owns the expression rules of the terse family: longer spellings of shorter forms that mean the same thing
- * (MSL118 to MSL120, MSL127, MSL129 to MSL132, MSL134, MSL135). The statement rules are in lint_terse_stmts.c. */
+ * (MSL118, MSL127, MSL130 to MSL132, MSL134, MSL135). The statement rules are in lint_terse_stmts.c. */
 #include "tooling/lint_terse.h"
 
 #include "base/message.h"
@@ -127,41 +127,6 @@ static void terse_emptiness(const TerseScan *scan, const MsExpr *e, bool conditi
                ms_expr_start(e).offset, right->end.offset, terse_keep(scan, &text));
 }
 
-/* `m.get(k).get_or(d)` on a map is `m.get_or(k, d)`. */
-static void map_get_chain(const TerseScan *scan, const MsExpr *e) {
-  const MsExpr *inner = member_call(scan, e, "get_or", 1);
-  const MsExpr *map = inner == NULL ? NULL : member_call(scan, inner, "get", 1);
-  if (map == NULL || !terse_type_is(scan, map->id, MS_BUILTIN_Map)) {
-    return;
-  }
-  const MsArg *fallback = &e->u.call.args.ptr[0];
-  const MsArg *key = &inner->u.call.args.ptr[0];
-  if (key->has_name || fallback->has_name) {
-    return;
-  }
-  const size_t name_at = inner->u.call.callee->pos.offset;
-  MsSpan k = {0};
-  MsSpan d = {0};
-  MsSpan between = {0};
-  if (name_at == 0 || !terse_expr_text(scan, key->value, &k) || !terse_expr_text(scan, fallback->value, &d) ||
-      !terse_span(scan, name_at - 1, e->end.offset, &between) || between.ptr[0] != '.') {
-    return;
-  }
-  /* The edit replaces everything between the two calls, so a comment there would be lost. */
-  size_t at = 0;
-  if (ms_span_find(between, text_of("//"), &at) || ms_span_find(between, text_of("/*"), &at)) {
-    return;
-  }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, ".get_or(");
-  ms_strbuild_append(&text, k);
-  ms_strbuild_append_text(&text, ", ");
-  ms_strbuild_append(&text, d);
-  ms_strbuild_append_byte(&text, ')');
-  terse_report(scan, "MSL120", text_of("Use map.get_or(key, default) instead of map.get(key).get_or(default)"), e->pos,
-               name_at - 1, e->end.offset, terse_keep(scan, &text));
-}
-
 /* `xs.slice(a, b).get_or(fallback)` turns a range past the end into the fallback without a trace. */
 static void slice_fallback(const TerseScan *scan, const MsExpr *e) {
   if (e->kind != MS_E_CALL || e->u.call.callee->kind != MS_E_MEMBER ||
@@ -242,54 +207,19 @@ static void printed_result(const TerseScan *scan, const MsExpr *e) {
              e->pos);
 }
 
-/* The source offset where the chain `e` starts: the name its leftmost receiver is read from. */
-static size_t leftmost(const MsExpr *e) {
-  MsExpr *left = NULL;
-  MsExpr *index = NULL;
-  if (e->kind == MS_E_CALL) {
-    return leftmost(e->u.call.callee);
-  }
-  if (e->kind == MS_E_MEMBER) {
-    return leftmost(e->u.member.left);
-  }
-  return ms_expr_index(e, &left, &index) ? leftmost(left) : e->pos.offset;
-}
-
-/* A statement `r.get(null)` on a `Void!` is `void r`; a statement `r.get()` on a Result faults on error, so it is
- * `r?` where the function can return one. */
+/* A statement `r.get()` on a Result faults on error, so it is `r?` where the function can return one. */
 static void statement_get(const TerseScan *scan, const MsExpr *e) {
-  if (e->kind != MS_E_CALL || e->u.call.callee->kind != MS_E_MEMBER) {
-    return;
-  }
-  const MsExpr *left = e->u.call.callee->u.member.left;
-  const bool get = terse_name_is(scan, e->u.call.callee->u.member.name, "get");
-  if (!get && !terse_name_is(scan, e->u.call.callee->u.member.name, "get_or")) {
-    return;
-  }
-  const MsTyTable *types = &scan->program->types;
-  const MsTy ty = ms_facts_type(&scan->module->facts, left->id);
   MsSpan receiver = {0};
-  if (ty == MS_TY_NONE || !ms_ty_is(types, ty, MS_BUILTIN_Result) || !terse_expr_text(scan, left, &receiver)) {
+  if (e->kind != MS_E_CALL || e->u.call.callee->kind != MS_E_MEMBER || e->u.call.args.len != 0 ||
+      !terse_name_is(scan, e->u.call.callee->u.member.name, "get") ||
+      !terse_type_is(scan, e->u.call.callee->u.member.left->id, MS_BUILTIN_Result) ||
+      !terse_expr_text(scan, e->u.call.callee->u.member.left, &receiver)) {
     return;
   }
-  if (!get && e->u.call.args.len == 1) {
-    const MsArg *arg = &e->u.call.args.ptr[0];
-    MsSpan written = {0};
-    if (!arg->has_name && terse_expr_text(scan, arg->value, &written) && ms_span_is_text(written, "null") &&
-        ms_ty_arg_count(types, ty) > 0 && ms_ty_is(types, ms_ty_args(types, ty)[0], MS_BUILTIN_Void)) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "void ");
-      ms_strbuild_append(&text, receiver);
-      terse_report(scan, "MSL129",
-                   text_of("Use `void result` to ignore a Void! outcome instead of result.get_or(null)"), e->pos,
-                   leftmost(left), e->end.offset, terse_keep(scan, &text));
-    }
-  } else if (get && e->u.call.args.len == 0) {
-    terse_note(scan, "MSL130",
-               text_of("A statement `result.get()` faults when the call fails; write `call()?` in a function that "
-                       "returns a Result (`main` can return `Void!`), or `void call()` to ignore the outcome"),
-               e->pos);
-  }
+  terse_note(scan, "MSL130",
+             text_of("A statement `result.get()` faults when the call fails; write `call()?` in a function that "
+                     "returns a Result (`main` can return `Void!`), or `void call()` to ignore the outcome"),
+             e->pos);
 }
 
 /* `m[k.clone()] = m.get(k).get() op rest` on a map is `m[k] op= rest`: both fault when the key is missing, and the
@@ -373,7 +303,6 @@ void terse_expr(const TerseScan *scan, const MsExpr *e) {
   if (e->kind == MS_E_BINARY && e->op == MS_B_EQ) {
     terse_emptiness(scan, e, false);
   }
-  map_get_chain(scan, e);
   slice_fallback(scan, e);
   printed_void(scan, e);
   bytes_to_string(scan, e);
