@@ -82,16 +82,15 @@ ms_library(ms_link compiler/link
 
 ms_library(ms_check compiler/check
   SOURCES
-    import_fix.c scope_walk.c names.c effects.c
-    check.c declare.c
-    imports.c resolve.c signatures.c methods.c implements.c properties.c types.c
+    scope_walk.c effects.c check.c declare.c
+    imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_target.c call_report.c match.c
     diagnose.c externs.c mod_cache.c mod_codec.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own
   SOURCES
-    borrows.c closers.c escapes.c live.c look_stores.c moves.c overlaps.c own.c own_cache.c result_borrows.c uses.c
+    borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c
   LINK ms_base ms_syntax ms_project ms_check ms_native_sigs)
 
 ms_library(ms_opt compiler/opt
