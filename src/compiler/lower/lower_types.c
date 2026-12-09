@@ -86,14 +86,17 @@ static uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *ex
 }
 
 static MirTy lower_record(Lower *cx, MsTy ty) {
-  const MsDef *def = ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, ty)->def);
+  uint32_t len = 0;
+  MsTy elem = MS_TY_NONE;
+  const bool array = ms_ty_array(&cx->program->types, ty, &len, &elem);
+  const MsDef *def = array ? NULL : ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, ty)->def);
   const uint32_t id = mir_add_type(cx->module, mir_type_name(cx, ty));
   const MirTy result = mir_ty_type(cx->module, id);
   lower_ty_map_put(&cx->types, ty, result);
   lower_source_list_push(&cx->sources, (LowerSource){result, ty});
-  if (def->c_array_len > 0) {
+  if (array) {
     cx->module->type_defs.ptr[id].c_struct = true;
-    lower_set_uniform_fields(cx->module, id, "e", lower_type(cx, NULL, def->c_array_elem), def->c_array_len);
+    lower_set_uniform_fields(cx->module, id, "e", lower_type(cx, NULL, elem), len);
     return result;
   }
   MirField *fields = lower_fields(cx, ty, def, def->fields.ptr, def->fields.len);

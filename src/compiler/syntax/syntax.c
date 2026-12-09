@@ -273,6 +273,7 @@ static void walk_type(const MsVisitor *v, const MsTypeRef *t) {
     }
   } else if (t->kind == MS_TYPE_ARRAY) {
     walk_type(v, t->result);
+    for (uint32_t i = 0; i < t->args.len; i++) walk_type(v, t->args.ptr[i]);
   } else {
     walk_params(v, t->params, true);
     walk_type(v, t->result);

@@ -61,7 +61,7 @@ type Board {
     cells Array[Int, 9]
 }
 
-fn sum(a Array[Int, 3]) Int {
+fn sum[N](a Array[Int, N]) Int {
     var total = 0
     for x in a {
         total += x
@@ -77,7 +77,7 @@ fn main() Void {
 }
 ```
 
-`a[i]` and `a[i] = v` are bounds-checked and fault like a list; `length()` is a constant. Arrays move and borrow like other values, and `.clone()` copies. `Array[Int, 3]` and `Array[Int, 4]` are different types. For now an array outside an `extern type` holds numbers, `Bool` or other arrays; use a `List` for anything else.
+`a[i]` and `a[i] = v` are bounds-checked and fault like a list; `length()` is a constant. Arrays move and borrow like other values, and `.clone()` copies. `Array[Int, 3]` and `Array[Int, 4]` are different types, and a type parameter can stand for the length: `fn sum[N](a Array[Int, N])` takes an array of any length. For now an array outside an `extern type` holds numbers, `Bool` or other arrays; use a `List` for anything else.
 
 ## Element requirements
 

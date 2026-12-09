@@ -103,7 +103,7 @@ fn Array[T, N].view() ListView[T]             // borrowed view, length forgotten
 ## Stages
 
 0. (landed first) Lift the `extern`-only gate for plain-value elements (numbers, `Bool`, arrays); `for` over arrays; reuse the existing inline lowering. Gate: conformance, both backends.
-1. Number type arguments and `[N]` parameters in the checker; `Array` as a generic with stdlib methods; lowering to the inline MIR type; remove the `extern`-only gate. Gate: `ctest`, conformance, both backends.
+1. (landed) `N` as a type argument: a number or a type parameter, one `Array` row for checker and lowering. Next:  `Array` as a generic with stdlib methods; lowering to the inline MIR type; remove the `extern`-only gate. Gate: `ctest`, conformance, both backends.
 2. `fill:`, `clone`, `to_list`, `view`, `==`, constant-index diagnostics, docs.
 
 ## Open questions

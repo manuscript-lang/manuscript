@@ -660,6 +660,7 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty prop) {
   }
   const MsBuiltin b = ms_ty_builtin(types, ty);
   if (b == MS_BUILTIN_Decimal || b == MS_BUILTIN_Bytes) return true;
+  if (b == MS_BUILTIN_Array) return args_have(program, ty, prop);
   if (b == MS_BUILTIN_List || b == MS_BUILTIN_Map || b == MS_BUILTIN_Set) return prop != MS_PROPERTY_HASHABLE && args_have(program, ty, prop);
   if (b == MS_BUILTIN_BigInt || b == MS_BUILTIN_Regex || b == MS_BUILTIN_Timestamp) return prop == MS_PROPERTY_EQUAL && b != MS_BUILTIN_Regex;
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return false;

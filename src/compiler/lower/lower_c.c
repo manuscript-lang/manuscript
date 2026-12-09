@@ -258,14 +258,7 @@ bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark) {
 }
 
 bool fn_c_array_info(const LowerFn *fn, MsTy ty, uint32_t *len, MsTy *elem) {
-  MsTyTable *types = &fn->cx->program->types;
-  const MsTy sub = fn_subst(fn, ty);
-  const uint32_t def_id = sub != MS_TY_NONE && ms_ty_kind(types, sub) == MS_TY_TYPE ? ms_ty_row(types, sub)->def : 0;
-  const MsDef *def = def_id != 0 ? ms_defs_get(&fn->cx->program->defs, def_id) : NULL;
-  if (def == NULL || def->c_array_len == 0) return false;
-  if (len != NULL) *len = def->c_array_len;
-  if (elem != NULL) *elem = def->c_array_elem;
-  return true;
+  return ms_ty_array(&fn->cx->program->types, fn_subst(fn, ty), len, elem);
 }
 
 static MirValue c_zeroed_slot(LowerFn *fn, MirTy ty) {
