@@ -1,11 +1,14 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	BigInt,
 	WordDivision,
 	add_with_carry,
-	big_int_of_int,
 	divide_wide,
+	multiply_wide,
+	remainder_wide,
+	subtract_with_borrow from "@std/math/bits.ms",
+	BigInt,
+	big_int_of_int,
 	frexp,
 	ieee_remainder,
 	infinity,
@@ -15,13 +18,10 @@ import (
 	min_float,
 	min_int,
 	modf,
-	multiply_wide,
 	nan,
 	parse_big_int,
 	remainder,
-	remainder_wide,
-	sign_bit,
-	subtract_with_borrow from "@std/math/math.ms",
+	sign_bit from "@std/math/math.ms",
 	expect_equal,
 	expect_false,
 	expect_ok,
@@ -123,17 +123,7 @@ test "wide division distinguishes invalid divisor and quotient overflow" {
 
 test "binary float decomposition round trips normals subnormals and signed zero" {
 	for value in [
-		0.0,
-		-0.0,
-		min_float,
-		-min_float,
-		1.0,
-		-1.0,
-		8.0,
-		-8.0,
-		1e-300,
-		1e300,
-		max_float,
+		0.0, -0.0, min_float, -min_float, 1.0, -1.0, 8.0, -8.0, 1e-300, 1e300, max_float
 	] {
 		parts := frexp(value)
 		rebuilt := ldexp(parts.fraction, parts.exponent)
@@ -277,10 +267,7 @@ test "modular inverse scales to 4096 bits and retains canonical residues" {
 		expect_equal(base * inverse % modulus, one)?
 		(
 			expect_equal(
-				expect_value(
-					expect_ok(base.negate().inverse_mod(modulus))?
-				)?,
-				one,
+				expect_value(expect_ok(base.negate().inverse_mod(modulus))?)?, one
 			)?
 		)
 	}

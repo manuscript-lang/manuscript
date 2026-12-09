@@ -3,14 +3,13 @@
 import (
 	count_ones,
 	leading_zeros,
-	max_int,
-	min_int,
 	rotate_left,
 	rotate_right,
 	trailing_zeros,
 	wrapping_add,
 	wrapping_multiply,
-	wrapping_subtract from "@std/math/math.ms",
+	wrapping_subtract from "@std/math/bits.ms",
+	max_int, min_int from "@std/math/math.ms",
 	expect_equal, expect_fault from "@std/test/test.ms",
 )
 
@@ -69,16 +68,13 @@ test "rotation counts reduce modulo 64 for runtime counts" {
 		reduced := (count + 64) % 64
 		expect_equal(rotate_left(min_int + 5, count), rotate_left(min_int + 5, reduced))?
 		expect_equal(
-			rotate_right(min_int + 5, count),
-			rotate_right(min_int + 5, reduced),
+			rotate_right(min_int + 5, count), rotate_right(min_int + 5, reduced)
 		)?
 		expect_equal(
-			rotate_left(min_int + 5, 0 - count),
-			rotate_right(min_int + 5, reduced),
+			rotate_left(min_int + 5, 0 - count), rotate_right(min_int + 5, reduced)
 		)?
 		expect_equal(
-			rotate_right(min_int + 5, 0 - count),
-			rotate_left(min_int + 5, reduced),
+			rotate_right(min_int + 5, 0 - count), rotate_left(min_int + 5, reduced)
 		)?
 		count += 1
 	}

@@ -9,39 +9,39 @@ import (
 	rat_of_big_int,
 	rat_of_float,
 	rat_of_int from "@std/math/big.ms",
-	BigInt,
 	add_with_carry,
+	count_ones,
+	divide_wide,
+	leading_zeros,
+	multiply_wide,
+	remainder_wide,
+	rotate_left,
+	rotate_right,
+	subtract_with_borrow,
+	trailing_zeros,
+	wrapping_add,
+	wrapping_multiply,
+	wrapping_subtract from "@std/math/bits.ms",
+	BigInt,
 	big_int_of_int,
 	ceil,
 	copy_sign,
-	count_ones,
-	divide_wide,
 	floor,
 	fma,
 	frexp,
 	ieee_remainder,
 	is_integer,
 	ldexp,
-	leading_zeros,
 	max_int,
 	min_int,
 	modf,
-	multiply_wide,
 	next_after,
 	parse_int,
 	remainder,
-	remainder_wide,
-	rotate_left,
-	rotate_right,
 	round,
 	round_to_even,
 	sqrt,
-	subtract_with_borrow,
-	trailing_zeros,
-	truncate,
-	wrapping_add,
-	wrapping_multiply,
-	wrapping_subtract from "@std/math/math.ms",
+	truncate from "@std/math/math.ms",
 	finite_float_boundaries,
 	float_boundaries,
 	int_boundaries from "@std/test/boundary.ms",
@@ -118,20 +118,18 @@ test "rounding functions agree with exact rationals" {
 	for x in finite_float_boundaries() {
 		exact := rat_of_float(x) or rat_of_int(0)
 		expect_equal(
-			(rat_of_float(floor(x)) or rat_of_int(7)).numerator(),
-			exact.floor(),
+			(rat_of_float(floor(x)) or rat_of_int(7)).numerator(), exact.floor()
 		)?
 		expect_equal((rat_of_float(ceil(x)) or rat_of_int(7)).numerator(), exact.ceil())?
 		expect_equal(
-			(rat_of_float(truncate(x)) or rat_of_int(7)).numerator(),
-			exact.truncate(),
+			(rat_of_float(truncate(x)) or rat_of_int(7)).numerator(), exact.truncate()
 		)?
 
 		// `round` sends ties toward positive infinity, unlike `BigRat.round`, which sends them away from zero.
 		half := rat(big_int_of_int(1), big_int_of_int(2))?
 		expect_equal(
 			(rat_of_float(round(x)) or rat_of_int(7)).numerator(),
-			exact.add(half).floor(),
+			exact.add(half).floor()
 		)?
 	}
 }
@@ -335,8 +333,7 @@ test "divide_wide and remainder_wide match exact division" {
 					divisor_big := big_of_word(divisor)
 					remainder := remainder_wide(high, low, divisor)?
 					expect_equal(
-						big_of_word(remainder),
-						numerator.remainder(divisor_big)?,
+						big_of_word(remainder), numerator.remainder(divisor_big)?
 					)?
 
 					if high >= divisor {
@@ -344,14 +341,11 @@ test "divide_wide and remainder_wide match exact division" {
 					} else {
 						result := divide_wide(high, low, divisor)?
 						expect_equal(
-							big_of_word(result.quotient),
-							numerator.divide(divisor_big)?,
+							big_of_word(result.quotient), numerator.divide(divisor_big)?
 						)?
 						expect_equal(
 							big_of_word(result.remainder),
-							numerator.remainder(
-								divisor_big
-							)?,
+							numerator.remainder(divisor_big)?
 						)?
 					}
 				}
@@ -364,16 +358,13 @@ test "bit operations match BigInt two's complement" {
 	for a in int_boundaries() {
 		for b in int_boundaries() {
 			expect_equal(
-				big_int_of_int(a & b),
-				big_int_of_int(a).bit_and(big_int_of_int(b)),
+				big_int_of_int(a & b), big_int_of_int(a).bit_and(big_int_of_int(b))
 			)?
 			expect_equal(
-				big_int_of_int(a | b),
-				big_int_of_int(a).bit_or(big_int_of_int(b)),
+				big_int_of_int(a | b), big_int_of_int(a).bit_or(big_int_of_int(b))
 			)?
 			expect_equal(
-				big_int_of_int(a ^ b),
-				big_int_of_int(a).bit_xor(big_int_of_int(b)),
+				big_int_of_int(a ^ b), big_int_of_int(a).bit_xor(big_int_of_int(b))
 			)?
 		}
 
@@ -387,8 +378,7 @@ test "shifts and rotations agree with exact arithmetic at every count" {
 			shifted := wrap64(big_int_of_int(a).shift_left(count)?)?
 			expect_equal(big_int_of_int(a << count), shifted)?
 			expect_equal(
-				big_int_of_int(a >> count),
-				big_int_of_int(a).shift_right(count)?,
+				big_int_of_int(a >> count), big_int_of_int(a).shift_right(count)?
 			)?
 
 			rotated := rotate_left(rotate_right(a, count), count)
@@ -457,8 +447,7 @@ test "BigInt agrees with Int on operations that cannot overflow" {
 			// Int division faults on min_int / -1; BigInt has the exact quotient.
 			if b != 0 and not (a == min_int and b == -1) {
 				expect_equal(
-					big_int_of_int(a).divide(big_int_of_int(b))?,
-					big_int_of_int(a / b),
+					big_int_of_int(a).divide(big_int_of_int(b))?, big_int_of_int(a / b)
 				)?
 			}
 		}
@@ -501,8 +490,7 @@ test "parse_float rounds like the exact rational at the range edges" {
 		if nearest != null {
 			expect_true(
 				same_float(
-					parsed or 1.5,
-					nearest,
+					parsed or 1.5, nearest
 				) or nearest == 0.0 and (parsed or 1.5) == 0.0
 			)?
 		} else {
@@ -529,8 +517,7 @@ test "BigRat and BigFloat arithmetic is exact or correctly rounded on Float boun
 				if nearest != null {
 					expect_true(
 						same_float(
-							sum,
-							nearest,
+							sum, nearest
 						) or nearest == 0.0 and sum == 0.0
 					)?
 				}
@@ -543,8 +530,7 @@ test "BigRat and BigFloat arithmetic is exact or correctly rounded on Float boun
 				if nearest != null {
 					expect_true(
 						same_float(
-							product,
-							nearest,
+							product, nearest
 						) or nearest == 0.0 and product == 0.0
 					)?
 				}
@@ -671,7 +657,7 @@ test "to_exponential matches the exact decimal expansion" {
 				magnitude := if shown < 0 { -shown } else { shown }
 				expect_equal(
 					x.to_exponential(digits),
-					f"{sign}{mantissa}e{exponent_sign}{magnitude}",
+					f"{sign}{mantissa}e{exponent_sign}{magnitude}"
 				)?
 			}
 		}
@@ -685,21 +671,11 @@ test "Decimal arithmetic matches BigInt while the result fits 34 digits" {
 			y := b.to_decimal()
 			expect_equal(
 				(x + y).to_fixed(0),
-				Result.ok(
-					(
-						big_int_of_int(a)
-						+ big_int_of_int(b)
-					).to_string()
-				),
+				Result.ok((big_int_of_int(a) + big_int_of_int(b)).to_string())
 			)?
 			expect_equal(
 				(x - y).to_fixed(0),
-				Result.ok(
-					(
-						big_int_of_int(a)
-						- big_int_of_int(b)
-					).to_string()
-				),
+				Result.ok((big_int_of_int(a) - big_int_of_int(b)).to_string())
 			)?
 			expect_equal(x.compare(y), a.compare(b))?
 

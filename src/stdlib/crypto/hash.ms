@@ -7,7 +7,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
-	wrapping_multiply from "@std/math/math.ms",
+	wrapping_multiply from "@std/math/bits.ms",
 	secure_int from "@std/random.ms",
 )
 

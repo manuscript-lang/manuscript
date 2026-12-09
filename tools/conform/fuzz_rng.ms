@@ -1,5 +1,5 @@
 // The random stream and the checked Int arithmetic the fuzz generators share.
-import wrapping_add, wrapping_multiply, wrapping_subtract from "@std/math/math.ms"
+import wrapping_add, wrapping_multiply, wrapping_subtract from "@std/math/bits.ms"
 
 export MAX_INT Int := 9223372036854775807
 export MIN_INT Int := -9223372036854775807 - 1

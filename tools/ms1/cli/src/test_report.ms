@@ -5,7 +5,7 @@
 // do.
 import (
 	Bytes from "@std/bytes.ms",
-	wrapping_add, wrapping_multiply from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply from "@std/math/bits.ms",
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
