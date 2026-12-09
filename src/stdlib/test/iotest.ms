@@ -121,6 +121,45 @@ export fn fail_writer_after(
 	return WriteStream[Bytes](FailingSink(output, after, cause))
 }
 
+// Checks that `stream` yields `expected` bytes chunk by chunk, then stays ended.
+fn check_chunked(var stream ReadStream[Bytes], expected Int, site String) Void! {
+	var total = 0
+
+	while true {
+		chunk := stream.next()
+		if chunk.is_error() { return fail("check_reader: a read failed", site) }
+
+		piece := chunk.get()
+		if piece == null { break }
+
+		total += piece.length()
+	}
+
+	after_end := stream.next()
+	if after_end.is_error() or (after_end.get() != null) {
+		return fail(
+			"check_reader: a read after end of input must return null again", site
+		)
+	}
+	if total == expected { return ok(void) }
+
+	return fail(
+		f"check_reader: chunked reads returned {total} bytes, expected {expected}", site
+	)
+}
+
+// Fails unless `read` produced exactly `expected`; `what` names the read for the
+// message.
+fn check_content(read Bytes!, expected Bytes, what, site String) Void! {
+	if read.is_error() { return fail(f"check_reader: {what} failed", site) }
+	if read.get() == expected { return ok(void) }
+
+	return fail(
+		f"check_reader: {what} read {read.get().length()} bytes, expected {expected.length()}; content differs",
+		site,
+	)
+}
+
 // Checks that `make` builds a well-behaved `ReadStream[Bytes]` over exactly
 // `expected`: whole reads, one-byte reads, and an end of input that stays ended.
 // `make` is called once per check, so each check starts from the beginning. Fails the
@@ -130,47 +169,7 @@ export fn check_reader(
 	expected Bytes,
 	site String = caller_site()
 ) Void! {
-	all := read_all(make())
-	if all.is_error() { return fail("check_reader: reading everything failed", site) }
-	if all.get() != expected {
-		return fail(
-			f"check_reader: read {all.get().length()} bytes, expected {expected.length()}; content differs",
-			site,
-		)
-	}
-
-	slow := read_all(one_byte(make()))
-	if slow.is_error() { return fail("check_reader: one-byte reads failed", site) }
-	if slow.get() != expected {
-		return fail("check_reader: one-byte reads returned different content", site)
-	}
-
-	var again = make()
-	var total = 0
-
-	while true {
-		chunk := again.next()
-		if chunk.is_error() { return fail("check_reader: a read failed", site) }
-
-		piece := chunk.get()
-
-		if piece != null {
-			total += piece.length()
-		} else {
-			break
-		}
-	}
-
-	after_end := again.next()
-	if after_end.is_error() or (after_end.get() != null) {
-		return fail(
-			"check_reader: a read after end of input must return null again", site
-		)
-	}
-	if total != expected.length() {
-		return fail(
-			f"check_reader: chunked reads returned {total} bytes, expected {expected.length()}",
-			site,
-		)
-	}
+	check_content(read_all(make()), expected, "reading everything", site)?
+	check_content(read_all(one_byte(make())), expected, "one-byte reads", site)?
+	return check_chunked(make(), expected.length(), site)
 }

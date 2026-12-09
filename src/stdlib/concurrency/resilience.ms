@@ -72,19 +72,19 @@ export fn retry[T, E](
 
 	while true {
 		result := operation(attempt)
-		if attempt >= policy.attempts { return result }
+		if attempt >= policy.attempts or not result.is_error() { return result }
+		if not retry_wanted(retryable, result) { return result }
 
-		if result.is_error() {
-			accepts := retryable
-			if accepts != null {
-				if not accepts(result.err()) { return result }
-			}
-			void sleep(jittered(policy, attempt)).wait()
-			attempt += 1
-		} else {
-			return result
-		}
+		void sleep(jittered(policy, attempt)).wait()
+		attempt += 1
 	}
+}
+
+fn retry_wanted[T, E](retryable(fn(E) Bool)?, result T!E) Bool {
+	accepts := retryable
+	if accepts == null { return true }
+
+	return accepts(result.err())
 }
 
 fn jittered(policy RetryPolicy, attempt Int) Duration {

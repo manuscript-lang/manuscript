@@ -9,8 +9,8 @@ import (
 	stdout from "@std/io/io.ms",
 	max, min, sqrt from "@std/math/math.ms",
 	environment from "@std/os/env.ms",
-	cpu_usage from "@std/os/process.ms",
-	runtime_counts from "@std/os/system.ms",
+	CpuUsage, cpu_usage from "@std/os/process.ms",
+	RuntimeCounts, runtime_counts from "@std/os/system.ms",
 	fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
 
@@ -53,60 +53,33 @@ export fn keep[T](value T) Void {
 	msstd_bench_sink(value)
 }
 
-/*
-Runs `work` repeatedly and writes the statistics line, per operation, where each run performs `operations` operations (at least 1).
-*/
-fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
-	if operations < 1 { return fail("measure: operations must be at least 1") }
-
-	body := work
-	config := settings()
+// The iterations per sample: the configured count, or the count that fills the target
+// time. Calibrating doubles as the warmup.
+fn calibrate[F](body fn(var F) Void!, var state F, config Settings) Int! {
 	var count = max(config.iterations, 1)
+	if config.iterations != 0 { return ok(count) }
 
-	if config.iterations == 0 {
-		// Calibration doubles as the warmup.
-		while true {
-			elapsed := time_batch(body, state, count)?
-			if elapsed >= config.target_nanoseconds or count >= max_iterations { break }
-
-			count = next_count(count, elapsed, config.target_nanoseconds)
-		}
-	}
-
-	var times = List[Float](reserve: config.samples)
-	cpu_before := cpu_usage()?
-
-	for unused in 0..config.samples {
+	while true {
 		elapsed := time_batch(body, state, count)?
-		times.append(elapsed.to_float() / (count * operations).to_float())
+		if elapsed >= config.target_nanoseconds or count >= max_iterations { break }
+
+		count = next_count(count, elapsed, config.target_nanoseconds)
 	}
 
-	cpu_after := cpu_usage()?
-	cpu_micros := (
-		cpu_after.user_microseconds + cpu_after.system_microseconds
-		- cpu_before.user_microseconds - cpu_before.system_microseconds
-	)
-	cpu_ns := (
-		cpu_micros.to_float() * 1000.0
-		/ (count * config.samples * operations).to_float()
-	)
-	sorted := times.sorted(
-		(a, b) => (if a < b { -1 } else { (if a > b { 1 } else { 0 }) })
-	)
-	n := sorted.length().to_float()
-	mean := sorted.fold(0.0, (total, t) => total + t) / n
-	deviations := sorted.map(t => (t - mean) * (t - mean))
-	variance := deviations.fold(0.0, (total, d) => total + d) / n
-	last := sorted.length() - 1
-	median := (sorted[last / 2] + sorted[(last + 1) / 2]) / 2.0
+	return ok(count)
+}
 
-	// One more run, counted: the runtime's work counters do not depend on machine load,
-	// so the per-operation figures are exact and a change in them is a change in the
-	// work done.
-	before := runtime_counts()?
-	body(state)?
+// The per-operation CPU time, in nanoseconds, between two usage readings.
+fn cpu_per_operation(before, after CpuUsage, runs Int) Float {
+	micros := (
+		after.user_microseconds + after.system_microseconds - before.user_microseconds
+		- before.system_microseconds
+	)
+	return micros.to_float() * 1000.0 / runs.to_float()
+}
 
-	after := runtime_counts()?
+// The JSON fields for the runtime work counters, per operation, between two readings.
+fn counter_fields(before, after RuntimeCounts, operations Int) String {
 	ops := operations.to_float()
 	allocations := (after.allocations - before.allocations).to_float() / ops
 	allocated := (after.allocated_bytes - before.allocated_bytes).to_float() / ops
@@ -117,7 +90,53 @@ fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
 		(after.string_clone_bytes - before.string_clone_bytes).to_float() / ops
 	)
 	mir_ops := (after.operations - before.operations).to_float() / ops
-	line := f"MSBENCH \{\"iterations\":{count},\"operations\":{operations},\"samples\":{config.samples},\"min_ns\":{sorted[0]},\"median_ns\":{median},\"mean_ns\":{mean},\"max_ns\":{sorted[last]},\"stddev_ns\":{sqrt(variance)},\"cpu_ns\":{cpu_ns},\"allocations\":{allocations},\"allocated_bytes\":{allocated},\"list_copies\":{list_copies},\"list_copy_bytes\":{list_copied},\"string_clones\":{string_clones},\"string_clone_bytes\":{string_cloned},\"mir_ops\":{mir_ops}\}\n"
+	return f"\"allocations\":{allocations},\"allocated_bytes\":{allocated},\"list_copies\":{list_copies},\"list_copy_bytes\":{list_copied},\"string_clones\":{string_clones},\"string_clone_bytes\":{string_cloned},\"mir_ops\":{mir_ops}"
+}
+
+// The JSON fields for the spread of the per-operation times.
+fn stat_fields(times List[Float]) String {
+	sorted := times.sorted(
+		(a, b) => (if a < b { -1 } else { (if a > b { 1 } else { 0 }) })
+	)
+	n := sorted.length().to_float()
+	mean := sorted.fold(0.0, (total, t) => total + t) / n
+	deviations := sorted.map(t => (t - mean) * (t - mean))
+	variance := deviations.fold(0.0, (total, d) => total + d) / n
+	last := sorted.length() - 1
+	median := (sorted[last / 2] + sorted[(last + 1) / 2]) / 2.0
+	return f"\"min_ns\":{sorted[0]},\"median_ns\":{median},\"mean_ns\":{mean},\"max_ns\":{sorted[last]},\"stddev_ns\":{sqrt(variance)}"
+}
+
+/*
+Runs `work` repeatedly and writes the statistics line, per operation, where each run performs `operations` operations (at least 1).
+*/
+fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
+	if operations < 1 { return fail("measure: operations must be at least 1") }
+
+	body := work
+	config := settings()
+	count := calibrate(body, state, config)?
+	var times = List[Float](reserve: config.samples)
+	cpu_before := cpu_usage()?
+
+	for unused in 0..config.samples {
+		elapsed := time_batch(body, state, count)?
+		times.append(elapsed.to_float() / (count * operations).to_float())
+	}
+
+	cpu_ns := cpu_per_operation(
+		cpu_before, cpu_usage()?, count * config.samples * operations
+	)
+	stats := stat_fields(times)
+
+	// One more run, counted: the runtime's work counters do not depend on machine load,
+	// so the per-operation figures are exact and a change in them is a change in the
+	// work done.
+	before := runtime_counts()?
+	body(state)?
+
+	counters := counter_fields(before, runtime_counts()?, operations)
+	line := f"MSBENCH \{\"iterations\":{count},\"operations\":{operations},\"samples\":{config.samples},{stats},\"cpu_ns\":{cpu_ns},{counters}\}\n"
 	void stdout().write(line).get()
 }
 
