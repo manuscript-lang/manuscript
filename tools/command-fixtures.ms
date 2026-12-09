@@ -1,3 +1,4 @@
+// ms: allow_effect std.console.write
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
@@ -237,16 +238,17 @@ fn selected(case_dir String, prefixes List[String]) Bool {
 	return false
 }
 
-fn main() Int {
-	root := working_directory().get()
-	words := arguments().map(word => word.clone())
-	if words.is_empty() { return 64 }
+// The command line after the mode: `--only-missing`, and the case-name prefixes.
+type Selection {
+	only_missing Bool
+	prefixes List[String]
+}
 
-	mode := words[0].clone()
+fn selection_of(words List[String]) Selection {
 	var only_missing = false
 	var prefixes = List[String]()
 
-	for word in words.slice(1, words.length()).get() {
+	for word in words {
 		if word == "--only-missing" {
 			only_missing = true
 		} else {
@@ -254,6 +256,46 @@ fn main() Int {
 		}
 	}
 
+	return Selection(only_missing: only_missing, prefixes: prefixes)
+}
+
+// Whether `record --only-missing` leaves `case_dir` alone: it already has a recording.
+fn already_recorded(mode, case_dir String, only_missing Bool) Bool {
+	return (
+		mode == "record"
+		and only_missing
+		and access(f"{case_dir}/expected/status", 0).is_ok()
+	)
+}
+
+// Records or replays one case; true when it passed (a recording passes when a second
+// run gives the same answer, or the output is not deterministic).
+fn handle_case(mode, ms, root, case_dir String) Bool {
+	here := f"{root}/{case_dir}"
+	outcome := execute(f"{ms}", here)
+
+	if mode != "record" {
+		reason := difference(here, outcome)
+		if reason != "" { print(f"FAIL {case_dir}: {reason}") }
+		return reason == ""
+	}
+
+	record(here, outcome)
+
+	again := execute(ms.clone(), here)
+	if difference(here, again) == "" { return true }
+
+	print(f"NONDETERMINISTIC {case_dir}")
+	return false
+}
+
+fn main() Int {
+	root := working_directory().get()
+	words := arguments().map(word => word.clone())
+	if words.is_empty() { return 64 }
+
+	mode := words[0].clone()
+	picked := selection_of(words.slice(1, words.length()).get())
 	ms := tool_ms(root.clone())
 	base := "tests/commands"
 	var total = 0
@@ -261,40 +303,11 @@ fn main() Int {
 
 	for found in glob(base, GlobOptions(patterns: ["*/*/args"])).get_or([]) {
 		case_dir := f"{base}/{found.path.slice(0, found.path.length() - 5)}"
-		if not selected(case_dir, prefixes) { continue }
-		if (
-			mode == "record"
-			and only_missing
-			and access(f"{case_dir}/expected/status", 0).is_ok()
-		) { continue }
+		if not selected(case_dir, picked.prefixes) { continue }
+		if already_recorded(mode, case_dir, picked.only_missing) { continue }
 
 		total += 1
-
-		outcome := execute(f"{ms}", f"{root}/{case_dir}")
-
-		if mode == "record" {
-			record(f"{root}/{case_dir}", outcome)
-
-			// A second run must give the same answer, or the output is not
-			// deterministic.
-			again := execute(ms.clone(), f"{root}/{case_dir}")
-
-			if difference(f"{root}/{case_dir}", again) != "" {
-				print(f"NONDETERMINISTIC {case_dir}")
-				continue
-			}
-
-			passed += 1
-			continue
-		}
-
-		reason := difference(f"{root}/{case_dir}", outcome)
-
-		if reason == "" {
-			passed += 1
-		} else {
-			print(f"FAIL {case_dir}: {reason}")
-		}
+		if handle_case(mode, ms, root, case_dir) { passed += 1 }
 	}
 
 	void change_directory(root).get()

@@ -15,7 +15,7 @@ import (
 	tool_ms from "../lib.ms",
 	Args, number, one from "./args.ms",
 	Meta, render_meta from "./corpus.ms",
-	differing from "./diff.ms",
+	Sides, differing from "./diff.ms",
 	Generated, program, syntax_error, type_error from "./fuzz.ms",
 	filter_of, select from "./select.ms",
 	sorted_unique from "./tags.ms",
@@ -136,10 +136,12 @@ export fn fuzz(root String, args Args) Int {
 
 	chosen := select(dir, filter_of(args))
 	different := differing(
-		oracle,
-		build_type,
-		candidate,
-		build_type,
+		Sides(
+			ms_a: oracle.clone(),
+			type_a: build_type.clone(),
+			ms_b: candidate.clone(),
+			type_b: build_type.clone(),
+		),
 		chosen,
 		number(args, "jobs", system_info().cpu_count),
 	)

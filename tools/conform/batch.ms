@@ -38,21 +38,20 @@ fn plain_pass(lines List[String]) Bool {
 	)
 }
 
-// Whether `fx` recorded a plain pass: one source file, no arguments or input, exit 0,
-// quiet stderr and only the runner's own RUN and PASS lines on stdout.
-fn batchable(fx Fixture) Bool {
-	if (
-		fx.phase != "test"
-		or fx.is_dir
-		or not fx.args.is_empty()
-		or fx.stdin.length() > 0
-		or fx.timeout > 0
-	) {
-		return false
-	}
-	if not fx.inline.is_empty() { return plain_pass(fx.inline) }
-	if string_member(fx.expected, "stderr") != "" { return false }
+// Whether `fx` is one source file run with no arguments, input or timeout.
+fn plain_run(fx Fixture) Bool {
+	return (
+		fx.phase == "test"
+		and not fx.is_dir
+		and fx.args.is_empty()
+		and fx.stdin.length() == 0
+		and fx.timeout <= 0
+	)
+}
 
+// Whether the recorded `report` has exit 0 and only the runner's own RUN and PASS lines
+// on stdout.
+fn quiet_report(fx Fixture) Bool {
 	report := fx.expected.get("report")
 	if report == null or fx.expected.get(
 		"exit_code"
@@ -68,6 +67,16 @@ fn batchable(fx Fixture) Bool {
 		)
 		if not quiet { return false }
 	}
+
+	return true
+}
+
+// Whether `fx` recorded a plain pass: one source file, no arguments or input, exit 0,
+// quiet stderr and only the runner's own RUN and PASS lines on stdout.
+fn batchable(fx Fixture) Bool {
+	if not plain_run(fx) { return false }
+	if not fx.inline.is_empty() { return plain_pass(fx.inline) }
+	if string_member(fx.expected, "stderr") != "" or not quiet_report(fx) { return false }
 
 	source := read_text(fx.path)
 	for module in solitary {
