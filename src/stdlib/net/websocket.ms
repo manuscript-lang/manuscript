@@ -7,14 +7,13 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration from "@std/time.ms",
 
+	WsDecoder from "@std/internal/ws_decode.ms",
+	ws_decoder_new, ws_session_receive from "@std/internal/ws_receive.ms",
 	NativeWebSocket,
-	WsDecoder,
-	ws_decoder_new,
 	ws_session_ping,
-	ws_session_receive,
 	ws_session_send,
 	ws_session_share,
-	ws_session_subprotocol from "@std/internal/ws.ms",
+	ws_session_subprotocol from "@std/internal/ws_session.ms",
 )
 
 // The kind of a WebSocket message.

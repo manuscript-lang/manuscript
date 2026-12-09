@@ -498,10 +498,7 @@ fn Network.web_socket(
 		timeout_ns = to.to_nanoseconds()
 	}
 
-	native := ws_dial(
-		self.native, url, options.headers, options.subprotocols, options.tls,
-		options.compression, options.max_message_bytes, timeout_ns
-	)?
+	native := ws_dial(self.native, url, options, timeout_ns)?
 	return ok(web_socket_from(native))
 }
 
