@@ -20,7 +20,7 @@ enum { LIST_SEP = ':' };
 void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
-  hash_text(&ctx, "ms-c-link-manifest-v2");
+  hash_text(&ctx, "ms-c-link-manifest-v3");
   hash_span(&ctx, opts->compiler_id);
   hash_bool(&ctx, opts->is_cranelift);
   hash_span(&ctx, ms_cli_backend_binary_id(opts->is_cranelift, opts->backend_path));
@@ -50,7 +50,8 @@ void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_C
     hash_span(&ctx, m->path);
     hash_span(&ctx, m->std_name);
     hash_bool(&ctx, m->missing);
-    hash_span(&ctx, m->source);
+    /* The digest the module keys read too, so a source is hashed once per build. */
+    hash_span(&ctx, ms_span_of(ms_source_file_digest(m->file), MS_SHA256_HEX_LEN));
     hash_u32(&ctx, m->syntax.nimports);
     for (uint32_t j = 0; j < m->syntax.nimports; j++) {
       hash_u32(&ctx, m->targets != NULL ? (uint32_t)m->targets[j] : (uint32_t)MS_NO_MODULE);
