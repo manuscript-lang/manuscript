@@ -9,8 +9,8 @@ ms_library(ms_mir compiler/mir
 
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    diag.c format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c
-    parse_primary.c parse_stmt.c parse_type.c partial.c token.c walk.c
+    format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c parse_stmt.c
+    parse_type.c partial.c syntax.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
@@ -32,7 +32,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    load.c lock.c manifest.c project.c solve.c toml.c ${std_embedded} ${std_bodies}
+    load.c manifest.c project.c solve.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm

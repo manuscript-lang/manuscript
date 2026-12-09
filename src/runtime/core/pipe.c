@@ -5,7 +5,7 @@
 #include <stdatomic.h>
 
 #include "base/alloc.h"
-#include "runtime/core/fault_abi.h"
+#include "runtime/core/fault.h"
 #include "runtime/core/promise.h"
 #include "runtime/core/scheduler.h"
 #include "runtime/core/task.h"
