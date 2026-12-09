@@ -499,10 +499,33 @@ static void core_discard(MsNetCore *c) {
   ms_net_core_close(c, false);
   ms_net_core_unref(c);
 }
+#ifdef _WIN32
+/* Windows retries a refused SYN for about two seconds, even on loopback; with no retries a loopback connect to a
+ * port nobody listens on fails at once, as on POSIX, and a dial moves on to the host's next address. */
+static void refuse_fast(Sock s, const struct sockaddr *sa) {
+  const struct sockaddr_in *v4 = (const struct sockaddr_in *)(const void *)sa;
+  const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)(const void *)sa;
+  const bool loopback = (sa->sa_family == AF_INET && (ntohl(v4->sin_addr.s_addr) >> 24) == 127) ||
+                        (sa->sa_family == AF_INET6 && IN6_IS_ADDR_LOOPBACK(&v6->sin6_addr));
+  struct {
+    USHORT rtt;
+    UCHAR syn_retries;
+  } rto = {0, (UCHAR)-2}; /* TCP_INITIAL_RTO_PARAMETERS: default RTT, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS */
+  DWORD bytes = 0;
+  /* SIO_TCP_INITIAL_RTO; older Windows refuses it and keeps its retries. */
+  if (loopback) (void)WSAIoctl(s, _WSAIOW(IOC_VENDOR, 17), &rto, sizeof rto, NULL, 0, &bytes, NULL, NULL);
+}
+#else
+static void refuse_fast(Sock s, const struct sockaddr *sa) {
+  (void)s;
+  (void)sa;
+}
+#endif
 static int connect_to(const struct sockaddr *sa, socklen_t len, int64_t deadline, MsNetCore **out) {
   int code = 0;
   MsNetCore *c = core_open(MS_NET_CONNECTION, sa->sa_family, SOCK_STREAM, &code);
   if (c == NULL) return code;
+  refuse_fast(sock_of(c), sa);
   const bool edge = will_try(c, true);
   code = connect(sock_of(c), sa, len) == 0 ? 0 : sock_error();
   if ((pending(code) || code == UV_EINTR) && ms_net_core_enter(c)) {
