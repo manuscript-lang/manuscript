@@ -131,7 +131,7 @@ fn WsDecoder.check_first_two(b0, b1 Int) WsPollResult? {
 	var reasons = reserved_reasons(b0, opcode, self.deflate)
 
 	if is_control_opcode(opcode) {
-		more := control_reason(b0, b1)
+		more := control_reasons(b0, b1)
 		if not more.is_empty() { reasons = append_reason(reasons, more) }
 	} else {
 		more := self.sequence_reason(opcode)
@@ -406,12 +406,13 @@ fn reserved_reasons(b0, opcode Int, deflate Bool) String {
 	return reasons
 }
 
-// The reason a control frame with first bytes `b0`, `b1` is invalid, or empty.
-fn control_reason(b0, b1 Int) String {
-	if (b1 % 128) > WS_MAX_CONTROL { return "len > 125 for control" }
-	if (b0 / 128) % 2 == 0 { return "FIN not set on control" }
+// The reasons a control frame with first bytes `b0`, `b1` is invalid, or empty.
+fn control_reasons(b0, b1 Int) String {
+	var reasons = ""
+	if (b1 % 128) > WS_MAX_CONTROL { reasons = append_reason(reasons, "len > 125 for control") }
+	if (b0 / 128) % 2 == 0 { reasons = append_reason(reasons, "FIN not set on control") }
 
-	return ""
+	return reasons
 }
 
 // The number of extended length bytes a 7-bit length announces.
