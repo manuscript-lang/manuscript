@@ -129,8 +129,10 @@ static bool is_c_module_wrapper(const Body *body, MsTy ty, MsTy *inner_out) {
 
 bool body_is_c_struct(const Body *body, MsTy ty) {
   const MsDef *def = body_def(body, ty);
+  uint32_t len = 0;
+  if (ms_ty_array(&body->program->types, ty, &len, NULL)) return len > 0;
   return def != NULL && ms_ty_kind(&body->program->types, ty) == MS_TY_TYPE &&
-         (def->c_array_len > 0 || (def->symbol != 0 && ms_check_decl_is_c_struct(body->program->symbols.ptr[def->symbol].decl)));
+         def->symbol != 0 && ms_check_decl_is_c_struct(body->program->symbols.ptr[def->symbol].decl);
 }
 
 static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within *up) {
@@ -144,15 +146,17 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
     return *align;
   }
   const MsDef *def = body_def(body, ty);
-  for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return 0;
-  const Within here = {def, up};
-  if (def->c_array_len > 0) {
+  uint32_t len = 0;
+  MsTy elem = MS_TY_NONE;
+  if (ms_ty_array(&body->program->types, ty, &len, &elem)) {
     uint32_t ea = 1;
-    const uint32_t eb = c_size(body, def->c_array_elem, &ea, &here);
+    const uint32_t eb = c_size(body, elem, &ea, up);
     if (eb == 0) return 0;
     *align = ea;
-    return eb * def->c_array_len;
+    return eb * len;
   }
+  for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return 0;
+  const Within here = {def, up};
   const MsDecl *decl = def->symbol != 0 ? body->program->symbols.ptr[def->symbol].decl : NULL;
   const bool is_union = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union;
   const bool is_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
@@ -171,21 +175,18 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
 
 static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const Within *up) {
   const MsDef *def = body_def(body, ty);
+  MsTy elem = MS_TY_NONE;
+  if (ms_ty_array(&body->program->types, ty, NULL, &elem)) return c_struct_holds(body, elem, target, up);
   if (def == NULL || !body_is_c_struct(body, ty)) return false;
   if (def == target) return true;
   for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return false;
   const Within here = {def, up};
-  if (def->c_array_len > 0) return c_struct_holds(body, def->c_array_elem, target, &here);
   for (size_t i = 0; i < def->fields.len; i++) if (c_struct_holds(body, def->fields.ptr[i].ty, target, &here)) return true;
   return false;
 }
 
 bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem) {
-  const MsDef *def = body_def(body, ty);
-  if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE || def->c_array_len == 0) return false;
-  if (len != NULL) *len = def->c_array_len;
-  if (elem != NULL) *elem = def->c_array_elem;
-  return true;
+  return ms_ty_array(&body->program->types, ty, len, elem);
 }
 
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {

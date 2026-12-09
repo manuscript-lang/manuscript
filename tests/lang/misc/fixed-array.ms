@@ -61,3 +61,22 @@ test "an index past the length faults" {
 	message := expect_fault(() => print(a[i]))?
 	expect_equal(message.contains("out of range"), true)?
 }
+
+fn sum[N](a Array[Int, N]) Int {
+	var total = 0
+	for x in a {
+		total += x
+	}
+	return total
+}
+
+fn first[T, N](a Array[T, N]) T => a[0]
+
+test "a function is generic over the length and the element type" {
+	three Array[Int, 3] := [1, 2, 3]
+	five Array[Int, 5] := [1, 1, 1, 1, 1]
+	floats Array[Float, 2] := [1.5, 2.5]
+	expect_equal(sum(three), 6)?
+	expect_equal(sum(five), 5)?
+	expect_equal(first(floats), 1.5)?
+}

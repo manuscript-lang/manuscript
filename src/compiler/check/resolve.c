@@ -382,43 +382,34 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
 
 /* Outside `extern type` an array holds plain values: sized numbers, Float, Bool and other arrays. */
 static bool plain_element(const MsCheckProgram *program, MsTy elem) {
-  if (ms_ty_kind(&program->types, elem) == MS_TY_TYPE) {
-    const MsDef *def = ms_defs_get(&program->defs, ms_ty_row(&program->types, elem)->def);
-    return def->c_array_len > 0;
-  }
   const MsBuiltin b = ms_ty_builtin(&program->types, elem);
-  return ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
+  return ms_ty_array(&program->types, elem, NULL, NULL) || ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
 }
 
 static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
-  if (type->array_len == 0) {
+  if (type->args.len == 0 && type->array_len == 0) {
     if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size array length must be positive");
     return MS_TY_NONE;
   }
   const MsTy elem = resolver_type(resolver, type->result);
   if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) return MS_TY_NONE;
-  if (!resolver->allow_c_array && !plain_element(program, elem)) {
+  if (!resolver->allow_c_array && !plain_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE) {
     if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "Array[T, N] holds numbers, Bool or other arrays outside extern type fields; use List[T] for %T", elem);
     return MS_TY_NONE;
   }
-  MsStrBuild buf = ms_strbuild_new();
-  ms_strbuild_append_text(&buf, "Array[");
-  ms_ty_show(&buf, program->names, &program->types, elem);
-  ms_strbuild_printf(&buf, ", %u]", type->array_len);
-  const MsName name = ms_names_intern(program->names, ms_strbuild_span(&buf));
-  ms_strbuild_free(&buf);
-  uint32_t def_id = 0;
-  for (size_t i = 1; i < program->defs.count; i++) {
-    const MsDef *ex = program->defs.by_index[i];
-    if (ex != NULL && ex->c_array_len == type->array_len && ex->c_array_elem == elem) { def_id = (uint32_t)i; break; }
+  MsTy size = type->args.len != 0 ? resolver_type(resolver, type->args.ptr[0]) : MS_TY_NONE;
+  if (type->args.len == 0) {
+    MsStrBuild digits = ms_strbuild_new();
+    ms_strbuild_printf(&digits, "%u", type->array_len);
+    const MsName number = ms_names_intern(program->names, ms_strbuild_span(&digits));
+    ms_strbuild_free(&digits);
+    size = ms_ty_intern(&program->types, &(MsTyDesc){.name = number, .id = number, .kind = MS_TY_PRIMITIVE, .def = type->array_len});
   }
-  if (def_id == 0) {
-    def_id = ms_defs_add(&program->defs, MS_TY_TYPE, 0);
-    MsDef *d = ms_defs_get(&program->defs, def_id);
-    d->c_array_len = type->array_len; d->c_array_elem = elem;
-  }
-  return ms_ty_intern(&program->types, &(MsTyDesc){.name = name, .id = name, .kind = MS_TY_TYPE, .def = def_id});
+  if (size == MS_TY_NONE) return MS_TY_NONE;
+  const MsName array = ms_names_intern(program->names, ms_span_of_text("Array"));
+  const MsTy args[2] = {elem, size};
+  return ms_ty_intern(&program->types, &(MsTyDesc){.name = array, .id = array, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Array, .args = args, .arg_count = 2});
 }
 
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
