@@ -184,6 +184,12 @@ test "ECDSA signs and ECDH agrees" {
 	expect_true(ecdsa_verify(public, HashAlgorithm.Sha256, "m".to_bytes(), signature))?
 	expect_false(ecdsa_verify(public, HashAlgorithm.Sha256, "x".to_bytes(), signature))?
 
+	for alg in [HashAlgorithm.Md5, HashAlgorithm.Sha512, HashAlgorithm.Sha3_256] {
+		empty := ecdsa_sign(private, alg, Bytes())?
+		expect_true(ecdsa_verify(public, alg, Bytes(), empty))?
+		expect_false(ecdsa_verify(public, alg, "m".to_bytes(), empty))?
+	}
+
 	for curve in [Curve.P256, Curve.P384, Curve.X25519] {
 		a := ec_generate(curve)?
 		b := ec_generate(curve)?
