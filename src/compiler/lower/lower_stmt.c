@@ -294,18 +294,25 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) var = fn->vars[ref->local] - 1;
   else if (ref != NULL && ref->kind == MS_REF_PARAM) var = fn->param_vars[ref->local];
   else return fn_fail(fn, "an assignment does not name a local");
-  fn->nmoved_names = 0; fn->refilling_var = var + 1;
+  /* An assignment inside the value (a block arm) refills a binding of its own, so this one's state is put back. */
+  const MirVar outer_var = fn->refilling_var;
+  const MirValue outer_hole = fn->refill_hole;
+  fn->nmoved_names = 0; fn->refilling_var = var + 1; fn->refill_hole = MIR_NONE;
   MirValue adv = MIR_NONE;
   if (!fn_take_opt_field(fn, stmt, ref, assigned, var, &adv)) return false;
-  if (adv != MIR_NONE) { fn->refilling_var = 0; mir_b_def_var(&fn->b, var, adv); return !fn->failed; }
+  if (adv != MIR_NONE) { fn->refilling_var = outer_var; fn->refill_hole = outer_hole; mir_b_def_var(&fn->b, var, adv); return !fn->failed; }
   const MsExpr *stored = stmt->u.assign.value;
   const MirValue value = fn_expr(fn, stored, !var_owns(fn, var) && call_borrows_non_temp(fn, stored) ? LW_BORROW : LW_MOVE);
-  fn->refilling_var = 0;
+  const MirValue hole = fn->refill_hole;
+  fn->refilling_var = outer_var; fn->refill_hole = outer_hole;
   if (value == MIR_NONE) return false;
   if (var_owns(fn, var)) {
     const MirValue old = mir_b_use_var(&fn->b, var);
     mir_b_disown(&fn->b, value);
-    if (!fn_was_moved(fn, old) && !fn_discard_replaced(fn, ms_facts_type(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id), old)) return false;
+    if (hole != MIR_NONE) { /* a `var` parameter that left in the value: the hole, or it joined with the value */
+      if (old == hole) mir_b_forget(&fn->b, old);
+      else mir_b_drop(&fn->b, old);
+    } else if (!fn_was_moved(fn, old) && !fn_discard_replaced(fn, ms_facts_type(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id), old)) return false;
   }
   mir_b_def_var(&fn->b, var, value);
   return !fn->failed;

@@ -143,6 +143,6 @@ Why two: the object key holds the wanted set, which depends on what the callers 
 ## Stages
 
 1. This PR: Debug program builds. Gates: `conform`, `ctest`, `lint`, `count-check` unchanged, `MS_CACHE=verify`, CI on all six platforms.
-2. Tests and benches as units (a per-file test unit, the runner told its first test index at run time); then delete the Cranelift whole-program path and `ms_cli_cl_cgu_key`.
+2. Dropped: tests and benches as units was built and measured at +67 lines for 65 ms per test edit and a slower cold build ([losses](../wiki/compiler/compiler-line-cuts-that-measured-as-losses.md)). `ms test` keeps the whole-program path.
 3. Release keyed before lowering: owner decision, with the precision loss in seconds on ms1. Unlocks deleting the MIR-canonical hashing.
 4. `ms_cli_link_manifest_key` reads stored object digests instead of hashing every object (576M of 3.6G instructions on an ms1 edit).

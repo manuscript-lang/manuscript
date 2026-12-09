@@ -15,14 +15,16 @@ static uint32_t array_bytes(MirLayouts *layouts, MirTy array) {
 
 /* `fn f(..) Array[T, N]` becomes `fn f(ret ptr, ..) Void`: `ret v` copies the bits of `v` into `ret` and forgets `v`
  * (a move), and each call passes a fresh Slot that becomes the call's result. A function whose address is taken (a
- * closure, a method in a vtable) keeps the array result; the verifier reports it. */
+ * closure, a method in a vtable) keeps the array result; the verifier reports it. A function another unit calls is
+ * rewritten whatever its own unit does with it, and so is its declaration in the units that import it: the two sides
+ * must agree from the signature alone. */
 void mir_array_results(MirModule *module) {
   const size_t nfuncs = module->funcs.len;
   bool *rewrite = MS_ARENA_NEW_ARRAY(&module->arena, bool, nfuncs + 1);
   bool any = false;
   for (size_t i = 0; i < nfuncs; i++) {
     const MirFunc *f = &module->funcs.ptr[i];
-    rewrite[i] = f->kind == MFK_NORMAL && f->linkage != ML_EXPORT && f->blocks.len != 0 && mir_ty_data(module, f->ret)->kind == MK_ARRAY;
+    rewrite[i] = f->kind == MFK_NORMAL && (f->linkage != ML_INTERNAL || f->blocks.len != 0) && mir_ty_data(module, f->ret)->kind == MK_ARRAY;
     any = any || rewrite[i];
   }
   if (!any) return;
@@ -31,7 +33,7 @@ void mir_array_results(MirModule *module) {
     for (size_t bi = 0; bi < f->blocks.len; bi++) {
       for (size_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-        if (inst->imm.tag == MI_FUNC && inst->op != MOP_Call && inst->imm.a < nfuncs) rewrite[inst->imm.a] = false;
+        if (inst->imm.tag == MI_FUNC && inst->op != MOP_Call && inst->imm.a < nfuncs && module->funcs.ptr[inst->imm.a].linkage == ML_INTERNAL) rewrite[inst->imm.a] = false;
       }
     }
   }
@@ -48,6 +50,7 @@ void mir_array_results(MirModule *module) {
     f->params = params;
     f->nparams++;
     f->ret = MIR_VOID;
+    if (f->blocks.len == 0) continue; /* an import: its signature is all there is */
     MirBlockParamList entry = {0};
     const MirValue ret_ptr = mir_new_value(f, arrays[i]);
     mir_block_param_list_push(&entry, (MirBlockParam){ret_ptr, (uint8_t)MM_BORROW});

@@ -506,6 +506,7 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_IfaceData: emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0); return true;
   case MOP_IfaceTag: ms_strbuild_printf(cx->out, "  %%v%u = and i64 %%v%u.1, %d\n", inst->res, inst->args[0], TAG_MASK); return true;
+  case MOP_IfaceTable: ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u.1, 0\n", inst->res, inst->args[0]); return true;
   case MOP_Clone: {
     const MirTyData *data = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
     if (data->kind != MK_IFACE) { *handled = false; return true; }

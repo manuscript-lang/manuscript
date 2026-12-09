@@ -127,6 +127,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
   [MOP_ClosureCapAddr] = R_C, [MOP_IfaceNew] = R_C, [MOP_IfaceBorrow] = R_C, [MOP_IfaceOwn] = R1(0, MT_IFACE, MT_SAME0),
   [MOP_IfaceData] = R1(0, MT_IFACE, MT_PTR), [MOP_IfaceIs] = R_C, [MOP_IfaceTag] = R1(0, MT_IFACE, MT_INT),
+  [MOP_IfaceTable] = R1(0, MT_IFACE, MT_INT),
   [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R_C, [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
   [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
