@@ -391,6 +391,7 @@ fn var JsonReading[T].complete() T! {
 	return error(invalid_data())
 }
 
+<<<<<<< HEAD
 // Consumes one byte and reports whether it finished a value.
 fn var JsonReading[T].scan(byte UInt8) Bool! {
 	if self.mode == 0 {
@@ -443,14 +444,79 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 		}
 
 		return ok(false)
+=======
+// Starts a value at its first byte: the mode says whether it is a container (1), a
+// string (2), or a bare scalar (3) that ends at the next space.
+fn var JsonReading[T].begin(byte UInt8) Void! {
+	if is_space(byte) { return ok(void) }
+	if not starts_value(byte) { return error(Error("invalid data", kind: "EBADMSG")) }
+
+	if byte == 123 or byte == 91 {
+		self.mode = 1
+	} else if byte == 34 {
+		self.mode = 2
+	} else {
+		self.mode = 3
+>>>>>>> 0152a9b9 (Split JSON scan and screen render under lint limits)
 	}
+}
+
+// Counts `byte` against the byte limit.
+fn var JsonReading[T].count(byte UInt8) Void! {
+	limit := self.options.max_bytes
+	self.size += 1
+	if limit != null and self.size > limit {
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+	}
+}
+
+// Tracks string and escape state; reports whether `byte` closed a top-level string.
+fn var JsonReading[T].in_string_byte(byte UInt8) Bool {
+	if self.escaped {
+		self.escaped = false
+	} else if byte == 92 {
+		self.escaped = true
+	} else if byte == 34 {
+		self.in_string = false
+	}
+
+	return self.mode == 2 and not self.in_string
+}
+
+// Tracks container depth for `byte`; reports whether it closed the top-level container.
+fn var JsonReading[T].depth_byte(byte UInt8) Bool! {
+	if byte == 34 { self.in_string = true }
 
 	if byte == 125 or byte == 93 {
 		self.depth -= 1
 		return ok(self.depth == 0)
 	}
 
+	if byte != 123 and byte != 91 { return ok(false) }
+
+	self.depth += 1
+	if self.depth > (self.options.max_depth or self.depth) {
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+	}
+
 	return ok(false)
+}
+
+// Consumes one byte and reports whether it finished a value.
+fn var JsonReading[T].scan(byte UInt8) Bool! {
+	if self.mode == 0 {
+		self.begin(byte)?
+		if self.mode == 0 { return ok(false) }
+	}
+
+	if self.mode == 3 and is_space(byte) { return ok(true) }
+
+	self.count(byte)?
+	self.pending.append(byte)
+	if self.mode == 3 { return ok(false) }
+	if self.in_string { return ok(self.in_string_byte(byte)) }
+
+	return self.depth_byte(byte)
 }
 
 // Consumes one byte and returns the value it completes, if any.
