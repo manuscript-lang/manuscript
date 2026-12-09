@@ -1,3 +1,4 @@
+// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
 
@@ -44,32 +45,20 @@ type Example {
 	code String
 }
 
+// The directories whose files are scanned, with the extension of the files read there.
+SCANNED := [
+	["documentation/", ".md"],
+	["design/wiki/", ".md"],
+	["extensions/agent-skill/", ".md"],
+	["skills/", ".md"],
+	["src/stdlib/", ".ms"],
+]
+
 // Where the examples live: the book, the standard-library descriptions, the agent
 // skill, the wiki and the repository README. Design proposals are history and stay out.
 fn scanned(path String) Bool {
 	if path == "README.md" { return true }
-	if path.starts_with(
-		"documentation/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-	if path.starts_with(
-		"design/wiki/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-	if path.starts_with(
-		"extensions/agent-skill/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-	if path.starts_with(
-		"skills/"
-	) and path.ends_with(
-		".md"
-	) { return true }
-
-	return path.starts_with("src/stdlib/") and path.ends_with(".ms")
+	return SCANNED.any(where => path.starts_with(where[0]) and path.ends_with(where[1]))
 }
 
 // Whether a fence without a marker is an error in this file.
@@ -113,6 +102,71 @@ fn is_comment(line String) Bool {
 	return line.trim_start().starts_with("//")
 }
 
+// The line as written: with the slashes of a commented fence removed.
+fn raw_line(line String, commented Bool) String {
+	if commented { return uncomment(line) }
+	return line.clone()
+}
+
+// Reads the marker JSON into `example`; false when it is not valid.
+fn apply_marker(var example Example, json String) Bool {
+	if m := parse[Marker](json) {
+		example.mode = m.mode.clone()
+		example.given = (m.given or []).clone()
+		example.typed = m.given != null
+		example.snippet = example.typed or m.mode == "fragment"
+		example.context = (m.context or "").clone()
+		example.contains = (m.contains or "").clone()
+		return true
+	}
+
+	return false
+}
+
+// The example whose fence opens on line `at`, with what its marker above says.
+fn example_at(
+	path String,
+	lines List[String],
+	at Int,
+	commented Bool,
+	var problems List[String],
+) Example {
+	var example = Example(
+		file: path.clone(),
+		line: at + 1,
+		mode: "fragment",
+		given: [],
+		snippet: false,
+		typed: false,
+		context: "",
+		contains: "",
+		marked: false,
+		code: "",
+	)
+	if at == 0 { return example }
+
+	json := marker_json(raw_line(lines[at - 1], commented).trim_end())
+	if json == "" { return example }
+
+	example.marked = true
+	if not apply_marker(example, json) {
+		problems.append(f"{path}:{at}: the marker is not valid JSON with a mode")
+	}
+	return example
+}
+
+// The index of the line that closes the fence opened above `from`, or the line count.
+fn fence_end(lines List[String], from Int, commented Bool) Int {
+	var close = from
+	while (
+		close < lines.length()
+		and raw_line(lines[close], commented).trim_end() != "```"
+	) {
+		close += 1
+	}
+	return close
+}
+
 // The examples of one file. A fence written in `//` comments is read with the slashes
 // removed.
 fn examples_of(path, text String, var problems List[String]) List[Example] {
@@ -122,60 +176,17 @@ fn examples_of(path, text String, var problems List[String]) List[Example] {
 
 	while at < lines.length() {
 		commented := path.ends_with(".ms") and is_comment(lines[at])
-		var opener = lines[at].trim_end().clone()
-		if commented { opener = uncomment(lines[at]).trim_end().clone() }
 
-		if not is_open(opener) {
+		if not is_open(raw_line(lines[at], commented).trim_end()) {
 			at += 1
 			continue
 		}
 
-		var example = Example(
-			file: path.clone(),
-			line: at + 1,
-			mode: "fragment",
-			given: [],
-			snippet: false,
-			typed: false,
-			context: "",
-			contains: "",
-			marked: false,
-			code: "",
+		var example = example_at(path, lines.clone(), at, commented, problems)
+		close := fence_end(lines.clone(), at + 1, commented)
+		body := lines.drop(at + 1).take(close - at - 1).map(
+			row => raw_line(row, commented)
 		)
-
-		if at > 0 {
-			above := if commented { uncomment(lines[at - 1]) } else { lines[at - 1].clone() }
-			json := marker_json(above.trim_end())
-
-			if json != "" {
-				example.marked = true
-
-				if m := parse[Marker](json) {
-					example.mode = m.mode.clone()
-					example.given = (m.given or []).clone()
-					example.typed = m.given != null
-					example.snippet = example.typed or m.mode == "fragment"
-					example.context = (m.context or "").clone()
-					example.contains = (m.contains or "").clone()
-				} else {
-					problems.append(
-						f"{path}:{at}: the marker is not valid JSON with a mode"
-					)
-				}
-			}
-		}
-
-		var body = List[String]()
-		var close = at + 1
-
-		while close < lines.length() {
-			row := if commented { uncomment(lines[close]) } else { lines[close].clone() }
-			if row.trim_end() == "```" { break }
-
-			body.append(row)
-			close += 1
-		}
-
 		example.code = body.join("\n") + "\n"
 		if not example.marked and needs_marker(path) {
 			problems.append(
@@ -202,59 +213,59 @@ fn starts_declaration(line String) Bool {
 	return false
 }
 
+// A fragment's lines sorted by where they go in the checked source.
+type Fragment {
+	imports, declarations, statements List[String]
+}
+
+// How many brackets `line` opens more than it closes.
+fn balance(line String) Int {
+	return (
+		occurrences(line, "{")
+		+ occurrences(line, "(")
+		- occurrences(line, "}")
+		- occurrences(line, ")")
+	)
+}
+
+// The code's imports, its own declarations (when `wrap`), and the remaining statements.
+fn split_fragment(code String, wrap Bool) Fragment {
+	var parts = Fragment(imports: [], declarations: [], statements: [])
+	var open = 0
+
+	for line in code.split("\n") {
+		inside := open > 0
+
+		if not inside and line.starts_with("import ") {
+			parts.imports.append(line.clone())
+		} else if wrap and (inside or starts_declaration(line)) {
+			parts.declarations.append(line.clone())
+			open = if open + balance(line) > 0 { open + balance(line) } else { 0 }
+		} else {
+			parts.statements.append(line.clone())
+		}
+	}
+
+	return parts
+}
+
 // The source `ms` checks for a fragment: imports first, then `context`, then the
 // snippet. Wrapped, the snippet's own declarations stay at the top level and its
 // statements become the body of a function whose parameters are `given`.
 fn fragment_source(e Example, wrap Bool) String {
-	var imports = List[String]()
-	var declarations = List[String]()
-	var statements = List[String]()
-	var open = 0
-	var inside = false
-
-	for line in e.code.split("\n") {
-		if not inside and line.starts_with("import ") {
-			imports.append(line.clone())
-			continue
-		}
-
-		if wrap and not inside and starts_declaration(line) { inside = true }
-
-		if not (wrap and inside) {
-			statements.append(line.clone())
-			continue
-		}
-
-		declarations.append(line.clone())
-		open += (
-			occurrences(line, "{")
-			+ occurrences(line, "(")
-			- occurrences(line, "}")
-			- occurrences(line, ")")
-		)
-
-		if open <= 0 {
-			inside = false
-			open = 0
-		}
-	}
-
-	head := imports.join("\n") + "\n" + e.context + "\n"
+	parts := split_fragment(e.code, wrap)
+	head := parts.imports.join("\n") + "\n" + e.context + "\n"
 	if not wrap {
-		return head + statements.join("\n") + "\n"
+		return head + parts.statements.join("\n") + "\n"
 	}
 
-	var body = statements.join("\n")
-	var code_lines = 0
-	for line in statements {
-		if line.trim() != "" and not line.trim().starts_with(
-			"//"
-		) { code_lines += 1 }
-	}
-	if code_lines == 0 { body = "return ok()" }
+	silent := parts.statements.all(
+		line => (line.trim() == "" or line.trim().starts_with("//"))
+	)
+	body := if silent { "return ok()" } else { parts.statements.join("\n") }
 	return (
 		head
-		+ declarations.join("\n")
+		+ parts.declarations.join("\n")
 		+ "\nfn example_fragment("
 		+ e.given.join(", ")
 		+ ") Void! {\n"
@@ -332,55 +343,52 @@ fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
 	return wrapped
 }
 
+// The reason a fragment is stale, or empty.
+fn fragment_verdict(ms, scratch String, e Example, n Int) String {
+	result := check_snippet(ms, scratch, e, n)
+	if not e.typed and not result.text.contains(
+		"parse:"
+	) { return "" }
+	if result.code == 0 { return "" }
+
+	return first_line(result.text)
+}
+
+// The reason an example marked `error` is stale, or empty.
+fn error_verdict(ms, scratch String, e Example, n Int) String {
+	path := f"{scratch}/e{n}.ms"
+	void write_file(path.clone(), e.code).wait().get()
+
+	result := if e.snippet {
+		check_snippet(ms, scratch, e, n)
+	} else {
+		ms_run(ms, "check", path)
+	}
+	if result.code == 0 { return "the example is marked `error` but passes `ms check`" }
+	if not result.text.contains(e.contains) {
+		return f"the diagnostic does not contain `{e.contains}`: {first_line(result.text)}"
+	}
+
+	return ""
+}
+
 // The reason an example is stale, or empty.
 fn verdict(ms, scratch String, e Example, n Int) String {
-	if e.mode == "fragment" {
-		result := check_snippet(ms, scratch, e, n)
-		if not e.typed and not result.text.contains(
-			"parse:"
-		) { return "" }
-		if result.code == 0 { return "" }
+	if e.mode == "fragment" { return fragment_verdict(ms, scratch, e, n) }
+	if e.mode == "error" { return error_verdict(ms, scratch, e, n) }
 
-		return first_line(result.text)
-	}
-
-	if e.mode == "error" {
-		var result = Outcome(code: 0, text: "")
-
-		if e.snippet {
-			result = check_snippet(ms, scratch, e, n)
-		} else {
-			path := f"{scratch}/e{n}.ms"
-			void write_file(path.clone(), e.code).wait().get()
-			result = ms_run(ms, "check", path)
-		}
-
-		if result.code == 0 { return "the example is marked `error` but passes `ms check`" }
-		if not result.text.contains(
-			e.contains
-		) { return f"the diagnostic does not contain `{e.contains}`: {first_line(result.text)}" }
-
-		return ""
-	}
+	command := if e.mode == "test" { "test" } else { "check" }
+	if not ["check", "run", "bench", "test"].contains(
+		e.mode
+	) { return f"unknown mode `{e.mode}`" }
 
 	path := f"{scratch}/e{n}.ms"
 	void write_file(path.clone(), e.code).wait().get()
 
-	if e.mode == "check" or e.mode == "run" or e.mode == "bench" {
-		result := ms_run(ms, "check", path)
-		if result.code == 0 { return "" }
+	result := ms_run(ms, command, path)
+	if result.code == 0 { return "" }
 
-		return first_line(result.text)
-	}
-
-	if e.mode == "test" {
-		result := ms_run(ms, "test", path)
-		if result.code == 0 { return "" }
-
-		return first_line(result.text)
-	}
-
-	return f"unknown mode `{e.mode}`"
+	return first_line(result.text)
 }
 
 fn first_line(text String) String {
@@ -390,19 +398,21 @@ fn first_line(text String) String {
 	return "failed with no output"
 }
 
+// The files to scan: the arguments, else the tracked files that hold examples.
+fn files_to_scan() List[String] {
+	var files = arguments().map(f => f.clone())
+	if not files.is_empty() { return files }
+
+	listing := capture(env("GIT", "git"), ["ls-files"])
+	return listing.split("\n").map(
+		line => line.trim().clone()
+	).filter(line => scanned(line))
+}
+
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root.clone())
-	var files = arguments().map(f => f.clone())
-
-	if files.is_empty() {
-		listing := capture(env("GIT", "git"), ["ls-files"])
-		for line in listing.split("\n") {
-			if scanned(line.trim()) {
-				files.append(line.trim().clone())
-			}
-		}
-	}
+	files := files_to_scan()
 
 	if files.is_empty() {
 		print("no files to scan; run from the repository root with git on PATH")
@@ -422,7 +432,7 @@ fn main() Int {
 		for e in examples_of(f, text, problems) {
 			count += 1
 
-			why := verdict(ms, scratch.path(), e, count)
+			why := verdict(ms.clone(), scratch.path(), e.clone(), count)
 			if why != "" {
 				problems.append(f"{e.file}:{e.line}: [{e.mode}] {why}")
 			}
@@ -431,8 +441,7 @@ fn main() Int {
 
 	for p in problems { print(p) }
 	print(f"checked {count} examples, {problems.length()} stale")
-	if count == 0 { return 1 }
-	if not problems.is_empty() { return 1 }
+	if count == 0 or not problems.is_empty() { return 1 }
 
 	return 0
 }
