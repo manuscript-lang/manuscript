@@ -235,10 +235,10 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
                         rd->kind == MK_OPT && mir_ty_opt_boxed(cx->module, rd->elem));
 }
 
-static bool is_non_generic_user_target(const Lower *cx, const LowerTarget *target, uint32_t nargs) {
-  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 &&
-         (target->func == NULL || target->func->type_params.len == 0) &&
-         ms_check_is_user_module(cx->program, target->module) && !target->entry;
+/* Whether a unit build gives `target` to its module's unit: source code that takes no type argument. */
+static bool is_unit_function(const Lower *cx, const LowerTarget *target, uint32_t nargs) {
+  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 && !target->entry &&
+         (target->func == NULL || (target->func->type_params.len == 0 && !target->func->external && !target->func->bodiless));
 }
 
 static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs) {
@@ -270,7 +270,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
                          ms_own_result_is_borrowed(cx->program, target->module, target->node)
                          ? lower_result_view(cx, &subst, ms_ty_result(types, target->ty)) : plain_ret;
   const MirTy ret = target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
-  const bool ext_user = is_non_generic_user_target(cx, target, nargs);
+  const bool ext_user = is_unit_function(cx, target, nargs);
   MirFunc func;
   mir_func_init(cx->module, &func, ext_user ? lower_ext_func_name(cx, target) : instance_name(cx, target, args, nargs), mp, count, ret);
   func.display = lower_trace_name(cx, target->receiver, target->name);
@@ -286,6 +286,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
     if (target->module == cx->only_module) func.linkage = ML_EXPORT;
     else {
       func.linkage = ML_IMPORT;
+      ms_lower_need_list_push(cx->needs, (MsLowerNeed){target->module, target->node, (uint32_t)cx->module->funcs.len});
       mir_block_list_free(&func.blocks);
       if (ret != MIR_VOID && mir_needs_drop(cx->module, ret)) func.ret_view = true;
     }
@@ -310,7 +311,7 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
   ms_strbuild_free(&key);
   if (id < cx->instances.len) return cx->instances.ptr[id].func;
   const uint32_t func = reserve(cx, target, concrete, nargs);
-  const bool imported = is_non_generic_user_target(cx, target, nargs) && target->module != cx->only_module;
+  const bool imported = is_unit_function(cx, target, nargs) && target->module != cx->only_module;
   lower_instance_list_push(&cx->instances, (LowerInstance){*target, concrete, nargs, func, imported});
   return func;
 }

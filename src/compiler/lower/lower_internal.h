@@ -89,6 +89,7 @@ typedef struct Lower {
   LowerGlueList glues;
   LowerSourceList sources;
   MirIdList vtables, hooked, files;
+  MsLowerNeedList *needs; /* a unit: what it imports from other units */
 } Lower;
 
 typedef enum LowerWant { LW_BORROW, LW_MOVE } LowerWant;
