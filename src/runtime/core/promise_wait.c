@@ -306,38 +306,9 @@ MsPromise ms_promise_sleep(int64_t ns) {
 
 static void pwait_readiness_timed_out(MsPromise id, size_t row) {
   promise_leave_fd(id, row);
-  MsPromiseRetry retry = promise_table.cold.ptr[row].retry;
-  promise_table.cold.ptr[row].retry = NULL;
-  if (retry != NULL) {
-    (void)retry(id, promise_table.cold.ptr[row].retry_state, MS_WAIT_TIMEOUT);
-  }
   const ptrdiff_t again = promise_row_of(id);
   if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
     ms_promise_io_done_int(id, MS_WAIT_TIMEOUT);
-  }
-}
-
-enum { PWAIT_POLL_INTERVAL_NS = 2 * 1000 * 1000 };
-
-static void pwait_poll_arm(MsPromise id, Cold *cold) {
-  const int64_t at = ms_sched_now() + PWAIT_POLL_INTERVAL_NS;
-  cold->deadline = at;
-  ms_sched_arm((uint64_t)id, at);
-}
-
-static void pwait_poll_again(MsPromise id, size_t row) {
-  Cold *cold = &promise_table.cold.ptr[row];
-  const MsPromiseRetry retry = cold->retry;
-  if (retry(id, cold->retry_state, cold->events & (MS_WAIT_READ | MS_WAIT_WRITE))) {
-    const ptrdiff_t done = promise_row_of(id);
-    if (done >= 0) {
-      promise_table.cold.ptr[done].retry = NULL;
-    }
-    return;
-  }
-  const ptrdiff_t again = promise_row_of(id);
-  if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
-    pwait_poll_arm(id, &promise_table.cold.ptr[again]);
   }
 }
 
@@ -357,58 +328,44 @@ void promise_timer_fire(uint64_t id, int64_t deadline) {
     row = promise_row_of(promise);
   }
   if (row >= 0 && promise_table.hot.ptr[row].state == STATE_PENDING && promise_table.cold.ptr[row].deadline == deadline) {
-    promise_table.cold.ptr[row].deadline = NO_TIME;
-    if (promise_table.cold.ptr[row].fd >= 0) {
+    Cold *const cold = &promise_table.cold.ptr[row];
+    cold->deadline = NO_TIME;
+    if (cold->fd >= 0) {
       pwait_readiness_timed_out(promise, (size_t)row);
-    } else if (promise_table.cold.ptr[row].retry != NULL) {
-      pwait_poll_again(promise, (size_t)row);
+    } else if (cold->events != 0) {
+      ms_promise_io_done_int(promise, cold->events);
     } else {
       ms_promise_io_done_unit(promise);
     }
   }
 }
 
-bool ms_promise_io_on_ready(MsPromise id, int fd, uint32_t events, int64_t timeout_ns, MsPromiseRetry retry,
-                            uintptr_t state) {
-  const ptrdiff_t found = promise_row_of(id);
-  if (found < 0) {
-    return false;
+int64_t msrt_fd_wait(int64_t fd, int64_t events) {
+  const MsPromise id = ms_promise_new();
+  if (fd < 0) {
+    ms_promise_io_done_int(id, 0);
+    return id;
   }
-  const int armed = ms_sched_fd_wait_begin((uint64_t)id, fd, events);
+  const int armed = ms_sched_fd_wait_begin((uint64_t)id, (int)fd, (uint32_t)events);
   if (armed == MS_POLL_FAILED) {
-    return false;
-  }
-  if (armed == MS_POLL_ALWAYS) {
-    if (retry(id, state, events & (MS_WAIT_READ | MS_WAIT_WRITE))) {
-      return true;
-    }
-    const ptrdiff_t again = promise_row_of(id);
-    if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
-      Cold *const polled = &promise_table.cold.ptr[again];
-      polled->fd = -1;
-      polled->events = events;
-      polled->retry = retry;
-      polled->retry_state = state;
-      pwait_poll_arm(id, polled);
-    }
-    return true;
-  }
-  Cold *const cold = &promise_table.cold.ptr[found];
-  cold->fd = fd;
-  cold->events = events;
-  cold->retry = retry;
-  cold->retry_state = state;
-  if (timeout_ns >= 0) {
-    const int64_t at = ms_sched_now() + timeout_ns;
+    ms_promise_io_done_int(id, 0);
+  } else if (armed == MS_POLL_ALWAYS) {
+    const int64_t at = ms_sched_now() + 2 * 1000 * 1000;
+    Cold *const cold = &promise_table.cold.ptr[promise_new_row(id)];
+    cold->events = (uint32_t)events;
     cold->deadline = at;
     ms_sched_arm((uint64_t)id, at);
+  } else {
+    Cold *const cold = &promise_table.cold.ptr[promise_new_row(id)];
+    cold->fd = (int)fd;
+    cold->events = (uint32_t)events;
   }
-  return true;
+  return id;
 }
 
 bool promise_fd_ready(uint64_t id, uint32_t bits) {
   const MsPromise promise = (MsPromise)id;
-  ptrdiff_t found = promise_row_of(promise);
+  const ptrdiff_t found = promise_row_of(promise);
   if (found < 0 || promise_table.hot.ptr[found].state != STATE_PENDING) {
     return true;
   }
@@ -416,18 +373,8 @@ bool promise_fd_ready(uint64_t id, uint32_t bits) {
   if (wanted == 0) {
     return false;
   }
-  const MsPromiseRetry retry = promise_table.cold.ptr[found].retry;
-  if (retry != NULL && !retry(promise, promise_table.cold.ptr[found].retry_state, wanted)) {
-    return false;
-  }
-  found = promise_row_of(promise);
-  if (found >= 0) {
-    promise_table.cold.ptr[found].fd = -1;
-    promise_table.cold.ptr[found].retry = NULL;
-  }
-  if (retry == NULL) {
-    ms_promise_io_done_int(promise, wanted);
-  }
+  promise_table.cold.ptr[found].fd = -1;
+  ms_promise_io_done_int(promise, wanted);
   return true;
 }
 

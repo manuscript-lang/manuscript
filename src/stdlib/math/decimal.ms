@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	panic from "@std/core.ms",
 
