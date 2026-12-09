@@ -162,8 +162,7 @@ void ms_check_load_std(MsCheckProgram *program) {
     const MsStdSource *sources = ms_std_sources(&count);
     for (size_t i = 0; i < count; i++) {
       MsStrBuild path = ms_strbuild_new();
-      ms_strbuild_append_text(&path, "@std/");
-      ms_strbuild_append(&path, sources[i].name);
+      ms_std_path(&path, sources[i].name);
       (void)load_std_module(program, (MsSpan){0}, ms_strbuild_span(&path), &loaded);
       ms_strbuild_free(&path);
     }
@@ -517,8 +516,7 @@ static bool std_exports(MsCheckProgram *program, MsSpan module, MsName name) {
   if (!ms_std_source_find(module, &source)) return false;
   if (program->std_cache != NULL) {
     MsStrBuild file = ms_strbuild_new();
-    ms_strbuild_append_text(&file, "@std/");
-    ms_strbuild_append(&file, module);
+    ms_std_path(&file, module);
     tree = ms_std_cache_tree(program->std_cache, ms_names_intern(program->names, ms_strbuild_span(&file)));
     ms_strbuild_free(&file);
   }
