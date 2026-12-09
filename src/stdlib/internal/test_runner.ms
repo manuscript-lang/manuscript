@@ -149,17 +149,17 @@ export fn run_plain_file(
 // `after_all`, so a fault in a test still tears the fixture down.
 type FixtureScope[F] {
 	state F
-	after_each, after_all fn(var F) Void!
+	suite Fixture[F]
 	in_test Bool
 }
 
 fn move FixtureScope[F].close() Void! {
 	if self.in_test {
 		self.in_test = false
-		self.after_each(self.state)?
+		self.suite.after_each(self.state)?
 	}
 
-	return self.after_all(self.state)
+	return self.suite.after_all(self.state)
 }
 
 // The hooks and tests of one file that shares a fixture; lowering builds it from the
@@ -177,19 +177,14 @@ type Fixture[F] {
 export fn run_fixture_file[F](
 	move suite Fixture[F], file Int, indices, selected List[Int], results String
 ) Void {
-	var scope = FixtureScope[F](
-		state: suite.make(), after_each: suite.after_each, after_all: suite.after_all,
-		in_test: false
-	)
-	tests := suite.tests
-	before_all := suite.before_all
-	before_each := suite.before_each
+	state := suite.make()
+	var scope = FixtureScope[F](state: state, suite: suite, in_test: false)
 	started := monotonic()
 	msrt_test_deadline(true)
 
-	setup := before_all(scope.state)
+	setup := scope.suite.before_all(scope.state)
 
-	for position in 0..tests.length() {
+	for position in 0..scope.suite.tests.length() {
 		index := indices[position]
 		if not chosen(selected, index) { continue }
 
@@ -203,13 +198,13 @@ export fn run_fixture_file[F](
 		began := monotonic()
 		scope.in_test = true
 
-		var outcome = before_each(scope.state)
+		var outcome = scope.suite.before_each(scope.state)
 		if not outcome.is_error() {
-			outcome = tests[position](scope.state)
+			outcome = scope.suite.tests[position](scope.state)
 		}
 		scope.in_test = false
 
-		teardown := scope.after_each(scope.state)
+		teardown := scope.suite.after_each(scope.state)
 		if teardown.is_error() and not outcome.is_error() {
 			outcome = error(teardown.err().clone())
 		}
