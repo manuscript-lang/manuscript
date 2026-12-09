@@ -551,14 +551,14 @@ static bool own_fmt_ext(MsStrBuild *out, const MsCheckProgram *program, char ver
   return true;
 }
 
-void ms_own_appendf(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...) {
+void ms_own_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
   ms_check_appendf_va(program, out, own_fmt_ext, fmt, &ap);
   va_end(ap);
 }
 
-void ms_own_reportf(MsCheckProgram *program, uint32_t module, MsPos pos, const char *fmt, ...) {
+void ms_own_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap;
   va_start(ap, fmt);

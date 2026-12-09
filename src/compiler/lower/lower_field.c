@@ -39,6 +39,7 @@ static bool closing_cell(const LowerFn *fn, const MsExpr *place, MirValue *slot,
 bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out) {
   const MsRef *ref = fn_name_fact(fn, place);
   if (ref == NULL || fn_closing_at(fn, ref, place->u.sym) != UINT32_MAX) return false;
+  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) return false; /* C memory: read, not moved */
   if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) { *out = fn->vars[ref->local] - 1; return true; }
   if (ref->kind != MS_REF_PARAM || fn->default_call != NULL || fn->param_vars == NULL) return false;
   if (fn->lambda != NULL) {
@@ -433,6 +434,7 @@ bool fn_assign_member(LowerFn *fn, const MsStmt *stmt) {
   const MirValue value = fn_expr(fn, stmt->u.assign.value, LW_MOVE);
   if (value == MIR_NONE) return false;
   const MsExpr *target = stmt->u.assign.target;
+  if (fn_is_c_place(fn, target)) return fn_c_place_write(fn, target, value) && !fn->failed;
   MsExpr *ctr = NULL, *key = NULL;
   if (stmt->u.assign.has_compound && ms_expr_index(target, &ctr, &key)) {
     const MirValue map = fn_expr(fn, ctr, LW_BORROW);
@@ -569,7 +571,7 @@ static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *pla
   fn_scope_unwind(fn, 0);
   mir_b_ret(&fn->b, abs);
   mir_b_switch_to(&fn->b, some);
-  *out = (VarSlot){place, mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR), MIR_NONE, MIR_NONE, opt->elem, MIR_NONE, true, NULL};
+  *out = (VarSlot){place, mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR), MIR_NONE, MIR_NONE, opt->elem, MIR_NONE, true, false, NULL};
   return true;
 }
 
@@ -608,7 +610,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
   const bool owns = fn_drops(fn, opt->elem);
   const MirValue slot = mir_b_slot(&fn->b, opt->elem);
   mir_b_store_or_put(&fn->b, slot, owns ? mir_b_opt_unbox(&fn->b, taken, opt->elem) : mir_b_opt_get(&fn->b, taken, opt->elem), owns);
-  *out = (VarSlot){place, slot, record, home, opt->elem, opt_ty, false, outer};
+  *out = (VarSlot){place, slot, record, home, opt->elem, opt_ty, false, false, outer};
   return slot;
 }
 
@@ -630,6 +632,7 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
       return fn->default_args[at];
     }
   }
+  if (fn_is_c_place(fn, place)) return fn_c_place_var_slot(fn, place, out);
   if (fn_mutable_place_address(fn, place, true, true, &elem)) {
     *out = (VarSlot){.place = place, .slot = elem, .ty = MIR_NONE, .record = MIR_NONE, .home = MIR_NONE, .optional = MIR_NONE, .in_place = true};
     return elem;
@@ -660,12 +663,13 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
   if (owned == MIR_NONE) return MIR_NONE;
   if (shared && fn_val_drops(fn, owned)) owned = mir_b_move_out(&fn->b, owned, fn_val_ty(fn, owned));
   const MirTy ty = fn_val_ty(fn, owned), slot = mir_b_slot_with(&fn->b, ty, owned, fn_drops(fn, ty));
-  *out = (VarSlot){is_place ? place : NULL, slot, record, MIR_NONE, ty, MIR_NONE, false, NULL};
+  *out = (VarSlot){is_place ? place : NULL, slot, record, MIR_NONE, ty, MIR_NONE, false, false, NULL};
   return slot;
 }
 
 static bool slot_back(LowerFn *fn, VarSlot *slots, uint32_t count, uint32_t at) {
   if (slots[at].in_place) return true;
+  if (slots[at].c_memory) return fn_c_place_back(fn, &slots[at]);
   const MirValue upd = mir_b_load_or_take(&fn->b, slots[at].slot, slots[at].ty, fn_drops(fn, slots[at].ty));
   if (slots[at].optional == MIR_NONE && slots[at].place == NULL) {
     if (fn_drops(fn, slots[at].ty)) mir_b_drop(&fn->b, upd);
