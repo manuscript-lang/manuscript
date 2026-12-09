@@ -750,3 +750,177 @@ extern fn msrt_set_reserve[T Hashable](var set Set[T], extra Int) Void
 
 // Copies of the values in insertion order.
 extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]
+
+// ---- Scalar methods written as plain code ----
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn Int.compare(other Int) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn Int8.compare(other Int8) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn Int16.compare(other Int16) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn Int32.compare(other Int32) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn UInt8.compare(other UInt8) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn UInt16.compare(other UInt16) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn UInt32.compare(other UInt32) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
+fn UInt64.compare(other UInt64) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	return 0
+}
+
+// Returns the absolute value; the most negative value has none and faults like any
+// overflow.
+fn Int.abs() Int {
+	if self < 0 { return -self }
+	return self
+}
+
+// Returns -1, 0 or 1 as this value is negative, zero or positive.
+fn Int.sign() Int {
+	if self > 0 { return 1 }
+	if self < 0 { return -1 }
+	return 0
+}
+
+// Returns the absolute value; the most negative value has none and faults like any
+// overflow.
+fn Int8.abs() Int8 {
+	if self < 0 { return -self }
+	return self
+}
+
+// Returns -1, 0 or 1 as this value is negative, zero or positive.
+fn Int8.sign() Int {
+	if self > 0 { return 1 }
+	if self < 0 { return -1 }
+	return 0
+}
+
+// Returns the absolute value; the most negative value has none and faults like any
+// overflow.
+fn Int16.abs() Int16 {
+	if self < 0 { return -self }
+	return self
+}
+
+// Returns -1, 0 or 1 as this value is negative, zero or positive.
+fn Int16.sign() Int {
+	if self > 0 { return 1 }
+	if self < 0 { return -1 }
+	return 0
+}
+
+// Returns the absolute value; the most negative value has none and faults like any
+// overflow.
+fn Int32.abs() Int32 {
+	if self < 0 { return -self }
+	return self
+}
+
+// Returns -1, 0 or 1 as this value is negative, zero or positive.
+fn Int32.sign() Int {
+	if self > 0 { return 1 }
+	if self < 0 { return -1 }
+	return 0
+}
+
+// Tests whether the value is NaN.
+fn Float.is_nan() Bool {
+	return self != self
+}
+
+// Tests whether the value is neither NaN nor an infinity.
+fn Float.is_finite() Bool {
+	return self - self == 0.0
+}
+
+// Returns -1, 0 or 1 in a total order: -0.0 equals 0.0, and NaN is equal to NaN and
+// greater than every other value, including +Inf.
+fn Float.compare(other Float) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	if self != self {
+		if other != other { return 0 }
+		return 1
+	}
+	if other != other { return -1 }
+	return 0
+}
+
+// Returns -1.0 or 1.0 by sign; zeros and NaN are returned unchanged.
+fn Float.sign() Float {
+	if self > 0.0 { return 1.0 }
+	if self < 0.0 { return -1.0 }
+	return self
+}
+
+// Tests whether the value is NaN.
+fn Float32.is_nan() Bool {
+	return self != self
+}
+
+// Tests whether the value is neither NaN nor an infinity.
+fn Float32.is_finite() Bool {
+	return self - self == 0.0
+}
+
+// Returns -1, 0 or 1 in a total order: -0.0 equals 0.0, and NaN is equal to NaN and
+// greater than every other value, including +Inf.
+fn Float32.compare(other Float32) Int {
+	if self > other { return 1 }
+	if self < other { return -1 }
+	if self != self {
+		if other != other { return 0 }
+		return 1
+	}
+	if other != other { return -1 }
+	return 0
+}
+
+// Returns -1.0 or 1.0 by sign; zeros and NaN are returned unchanged.
+fn Float32.sign() Float32 {
+	if self > 0.0 { return 1.0 }
+	if self < 0.0 { return -1.0 }
+	return self
+}

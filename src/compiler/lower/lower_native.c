@@ -22,20 +22,10 @@ static bool is_float(MirTy ty) { return ty == MIR_FLOAT || ty == MIR_FLOAT32; }
 static MirValue emit1(LowerFn *fn, MirOp op, MirValue v, MirTy ty) { return fn_checked_emit(fn, op, &v, 1, (MirImm){0}, ty); }
 static MirValue typed_const(LowerFn *fn, int64_t v, MirTy ty) { return fn_emit0(fn, MOP_IConst, mir_imm_int(v), ty); }
 static MirValue as_type(LowerFn *fn, MirValue v, MirTy ty) { return ty == MIR_INT ? v : emit1(fn, MOP_Conv, v, ty); }
-static MirValue fcmp(LowerFn *fn, MirCc cc, MirValue l, MirValue r) { return mir_b_emit2(&fn->b, MOP_FCmp, l, r, mir_imm_cc(cc), MIR_BOOL); }
-static MirValue float_const(LowerFn *fn, double value, MirTy ty) {
-  MirImm imm = {.tag = MI_FLOAT};
-  __builtin_memcpy(&imm.i, &value, sizeof value);
-  return mir_b_emit0(&fn->b, MOP_FConst, imm, ty);
-}
-static MirValue order_val(LowerFn *fn, MirValue gt, MirValue lt) {
-  return mir_b_binop(&fn->b, MOP_ISub, emit1(fn, MOP_B2I, gt, MIR_INT), emit1(fn, MOP_B2I, lt, MIR_INT));
-}
 
 typedef enum {
   SK_BIT, SK_FUNARY, SK_FBITS, SK_LEN,
-  SK_FSIGN, SK_FCOMPARE, SK_FNAN, SK_FFINITE, SK_FTRUNC_INT,
-  SK_ICOMPARE, SK_ISIGN, SK_IABS, SK_SIZED_ABS,
+  SK_FTRUNC_INT,
   SK_WIDEN, SK_NARROW, SK_TO_FLOAT, SK_F32_WIDEN, SK_U64_TO_FLOAT,
 } ScalarKind;
 
@@ -52,11 +42,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
       {"bits_float", SK_FBITS, MOP_BitsF, 64},      {"float32_bits_float", SK_FBITS, MOP_BitsF, 32},
       {"list_len", SK_LEN, MOP_ListLen, 0},         {"list_is_empty", SK_LEN, MOP_ListLen, 1},
       {"str_bytes", SK_LEN, MOP_StrBytes, 0},       {"str_is_empty", SK_LEN, MOP_StrBytes, 1},
-      {"fsign", SK_FSIGN, 0, 0},              {"fcompare", SK_FCOMPARE, 0, 0},
-      {"fis_nan", SK_FNAN, 0, 0},             {"fis_finite", SK_FFINITE, 0, 0},
-      {"ftruncate_int", SK_FTRUNC_INT, 0, 0}, {"icompare", SK_ICOMPARE, 0, 0},
-      {"isign", SK_ISIGN, 0, 0},              {"iabs", SK_IABS, 0, 0},
-      {"sized_abs", SK_SIZED_ABS, 0, 0},      {"widen", SK_WIDEN, 0, 0},
+      {"ftruncate_int", SK_FTRUNC_INT, 0, 0}, {"widen", SK_WIDEN, 0, 0},
       {"narrow", SK_NARROW, 0, 0},            {"to_float", SK_TO_FLOAT, 0, 0},
       {"float_widen", SK_F32_WIDEN, 0, 0},    {"uint_to_float", SK_U64_TO_FLOAT, 0, 0},
   };
@@ -65,7 +51,6 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
   for (size_t i = 0; i < MS_COUNT_OF(TABLE); i++) if (ms_span_is_text(op, TABLE[i].name)) { hit = i; break; }
   if (hit == MS_COUNT_OF(TABLE)) return false;
   const MirTy t0 = argc >= 1 ? fn_val_ty(fn, args[0]) : MIR_NONE;
-  const MirTy t1 = argc >= 2 ? fn_val_ty(fn, args[1]) : MIR_NONE;
   const MirOp mop = TABLE[hit].op;
   const int64_t p = TABLE[hit].param;
   switch (TABLE[hit].sk) {
@@ -87,46 +72,9 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     if (p) *out = mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0));
     else *out = mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
     return true;
-  case SK_FSIGN:
-    if (argc != 1 || !is_float(t0) || ret != t0) return false;
-    { const MirValue z = float_const(fn, 0.0, t0);
-      *out = mir_b_select(&fn->b, fcmp(fn, MCC_GT, args[0], z), float_const(fn, 1.0, t0),
-                          mir_b_select(&fn->b, fcmp(fn, MCC_LT, args[0], z), float_const(fn, -1.0, t0), args[0])); }
-    return true;
-  case SK_FCOMPARE:
-    if (argc != 2 || !is_float(t0) || t1 != t0 || ret != MIR_INT) return false;
-    *out = mir_b_binop(&fn->b, MOP_IAdd, order_val(fn, fcmp(fn, MCC_GT, args[0], args[1]), fcmp(fn, MCC_LT, args[0], args[1])),
-                       order_val(fn, fcmp(fn, MCC_NE, args[0], args[0]), fcmp(fn, MCC_NE, args[1], args[1])));
-    return true;
-  case SK_FNAN:
-    if (argc != 1 || !is_float(t0) || ret != MIR_BOOL) return false;
-    *out = fcmp(fn, MCC_NE, args[0], args[0]);
-    return true;
-  case SK_FFINITE:
-    if (argc != 1 || !is_float(t0) || ret != MIR_BOOL) return false;
-    *out = fcmp(fn, MCC_EQ, mir_b_binop(&fn->b, MOP_FSub, args[0], args[0]), float_const(fn, 0.0, t0));
-    return true;
   case SK_FTRUNC_INT:
     if (argc != 1 || !is_float(t0) || fn_ty_data(fn, ret)->kind != MK_OPT || fn_ty_data(fn, ret)->elem != MIR_INT) return false;
     *out = emit1(fn, MOP_F2IOpt, args[0], ret);
-    return true;
-  case SK_ICOMPARE:
-    if (argc != 2 || !is_int(t0) || t1 != t0 || ret != MIR_INT) return false;
-    *out = order_val(fn, mir_b_icmp(&fn->b, MCC_GT, args[0], args[1]), mir_b_icmp(&fn->b, MCC_LT, args[0], args[1]));
-    return true;
-  case SK_ISIGN:
-    if (argc != 1 || !is_int(t0) || t0 == MIR_UINT64 || !is_int(ret)) return false;
-    { const MirValue z = as_type(fn, mir_b_iconst(&fn->b, 0), t0);
-      *out = as_type(fn, order_val(fn, mir_b_icmp(&fn->b, MCC_GT, args[0], z), mir_b_icmp(&fn->b, MCC_LT, args[0], z)), ret); }
-    return true;
-  case SK_IABS:
-    if (argc != 1 || t0 != MIR_INT || ret != MIR_INT) return false;
-    *out = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, args[0], mir_b_iconst(&fn->b, 0)), emit1(fn, MOP_INegChk, args[0], MIR_INT), args[0]);
-    return true;
-  case SK_SIZED_ABS:
-    if (argc != 1 || (t0 != MIR_INT8 && t0 != MIR_INT16 && t0 != MIR_INT32) || ret != t0) return false;
-    { const MirValue w = emit1(fn, MOP_Conv, args[0], MIR_INT);
-      *out = emit1(fn, MOP_NarrowChk, mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, w, mir_b_iconst(&fn->b, 0)), emit1(fn, MOP_INeg, w, MIR_INT), w), ret); }
     return true;
   case SK_WIDEN:
     if (argc != 1 || !is_int(t0) || !is_int(ret) || t0 == MIR_UINT64) return false;
@@ -156,16 +104,12 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
 
 static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   static const struct { const char *method, *op; } FLOAT_OPS[] = {
-      {"is_nan", "fis_nan"}, {"is_finite", "fis_finite"}, {"compare", "fcompare"}, {"abs", "fabs"},
-      {"sign", "fsign"},     {"to_float", "float_widen"}, {"to_float64", "float_widen"}, {"truncate_to_int", "ftruncate_int"},
+      {"abs", "fabs"}, {"to_float", "float_widen"}, {"to_float64", "float_widen"}, {"truncate_to_int", "ftruncate_int"},
   };
   static const char *const INT_CONVS[] = {"to_int", "to_int8", "to_int16", "to_int32", "to_int64", "to_uint8", "to_uint16", "to_uint32", "to_uint64"};
   if (argc == 0) return false;
   const MirTy ty = fn_val_ty(fn, args[0]);
   if (is_int(ty)) {
-    if (ms_span_is_text(op, "compare")) return fn_inline_scalar_op(fn, "icompare", args, argc, ret, out);
-    if (ms_span_is_text(op, "sign")) return fn_inline_scalar_op(fn, "isign", args, argc, ret, out);
-    if (ms_span_is_text(op, "abs")) return fn_inline_scalar_op(fn, ty == MIR_INT ? "iabs" : "sized_abs", args, argc, ret, out);
     if (ms_span_is_text(op, "to_float") || ms_span_is_text(op, "to_float32")) {
       return fn_inline_scalar_op(fn, ty == MIR_UINT64 ? "uint_to_float" : "to_float", args, argc, ret, out);
     }

@@ -41,19 +41,8 @@ interface IntegerOperations[T IntegerTypes] {
 	fn to_float() Float
 	// Converts to the exactly equal Decimal; no rounding occurs.
 	fn to_decimal() Decimal
-	// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
-	fn compare(other T) Int
 	// Converts to Float32, rounding to the nearest binary32 value.
 	fn to_float32() Float32
-}
-
-// Operations shared by the signed integer types (`Int`, `Int8`, `Int16`, `Int32`).
-interface SignedIntegerOperations[T SignedIntegerTypes] {
-	// Returns the absolute value; the most negative value has none and faults like any
-	// overflow.
-	fn abs() T
-	// Returns -1, 0 or 1 as this value is negative, zero or positive.
-	fn sign() Int
 }
 
 /*
@@ -207,17 +196,8 @@ interface FloatOperations {
 	// Returns the shortest round-trip representation, including NaN and signed
 	// infinities.
 	fn to_string() String
-	// Tests whether the value is NaN.
-	fn is_nan() Bool
-	// Tests whether the value is neither NaN nor an infinity.
-	fn is_finite() Bool
-	// Returns -1, 0 or 1 in a total order: -0.0 equals 0.0, and NaN is equal to NaN and
-	// greater than every other value, including +Inf.
-	fn compare(other Float) Int
 	// Returns the absolute value; NaN stays NaN and -0.0 becomes 0.0.
 	fn abs() Float
-	// Returns -1.0 or 1.0 by sign; zeros and NaN are returned unchanged.
-	fn sign() Float
 	// Truncates toward zero, or returns null for nonfinite values or Int overflow.
 	fn truncate_to_int() Int?
 	// Converts to Float32, rounding to the nearest binary32 value. A finite value too
@@ -303,17 +283,8 @@ interface UInt64Operations {
 // Classification and conversion operations for Float32, a binary32 floating-point
 // value.
 interface Float32Operations {
-	// Tests whether the value is NaN.
-	fn is_nan() Bool
-	// Tests whether the value is neither NaN nor an infinity.
-	fn is_finite() Bool
-	// Returns -1, 0 or 1 in a total order: -0.0 equals 0.0, and NaN is equal to NaN and
-	// greater than every other value, including +Inf.
-	fn compare(other Float32) Int
 	// Returns the absolute value; NaN stays NaN and -0.0 becomes 0.0.
 	fn abs() Float32
-	// Returns -1.0 or 1.0 by sign; zeros and NaN are returned unchanged.
-	fn sign() Float32
 	// Truncates toward zero, or returns null for nonfinite values or Int overflow.
 	fn truncate_to_int() Int?
 	fn to_float() Float  // Converts to Float; every Float32 converts exactly.
