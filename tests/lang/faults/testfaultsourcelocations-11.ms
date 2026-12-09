@@ -7,7 +7,7 @@ fn crash(value Int) Int {
 }
 
 export fn main() Int {
-	value Int!Error := ok(0)
+	value Int! := ok(0)
 	return value.map(crash).get()
 }
 // expect-exit: 134

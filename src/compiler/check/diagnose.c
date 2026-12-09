@@ -150,7 +150,7 @@ static bool assignable(const Body *body, MsTy actual, MsTy expected) {
 /* ---- mismatch hints & fixes ---- */
 
 static const char RESULT_UNWRAP_HINT[] =
-    "unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'";
+    "unwrap it with a trailing '?' inside a function that returns a Result, with 'if value := x', or with '.get()'";
 
 static bool optional_use_hint(const Body *body, MsStrBuild *out, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
@@ -162,7 +162,7 @@ static bool optional_use_hint(const Body *body, MsStrBuild *out, MsTy actual, Ms
 static bool promise_wait_fits(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   return ms_ty_is(types, actual, MS_BUILTIN_Promise) && ms_ty_arg_count(types, actual) == 1 &&
-         ms_ty_is(types, expected, MS_BUILTIN_Result) && ms_ty_arg_count(types, expected) == 2 &&
+         ms_ty_is(types, expected, MS_BUILTIN_Result) && ms_ty_arg_count(types, expected) == 1 &&
          ms_ty_args(types, actual)[0] == ms_ty_args(types, expected)[0];
 }
 

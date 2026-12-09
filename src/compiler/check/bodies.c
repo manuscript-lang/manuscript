@@ -106,7 +106,7 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
   MsTy element = MS_TY_NONE;
   if (found.len != 0) {
     MsTy res = ms_ty_result(types, found.ptr[0].ty), raw = MS_TY_NONE;
-    const MsTy ok = ms_ty_unwrap_result(types, res, NULL);
+    const MsTy ok = ms_ty_unwrap_result(types, res);
     if (ok != MS_TY_NONE) { raw = res; res = ok; }
     element = ms_ty_unwrap_nullable(types, res);
     if (element != MS_TY_NONE) *stream_result = raw;
@@ -294,7 +294,7 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
   if (stmt->u.branch.binding != NULL) {
     const MsTyTable *types = &body->program->types;
     const MsTy opt = ms_ty_unwrap_nullable(types, cond);
-    const MsTy payload = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(types, cond, NULL);
+    const MsTy payload = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(types, cond);
     if (!ms_ty_has_invalid(types, cond) && payload == MS_TY_NONE && !body->quiet) {
       ms_check_reportf(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE,
                        "an if binding requires a nullable or Result, found %T; use 'if' for a Bool condition or 'match' for other alternatives",
@@ -522,9 +522,8 @@ static void declaration(Body *body, const MsDecl *decl) {
     }
     break;
   case MS_D_TEST: {
-    const MsTy error = body_std_type(body, "Error", NULL, 0);
-    const MsTy args[2] = {body_primitive(body, MS_BUILTIN_Void), error};
-    body->result = error == MS_TY_NONE ? MS_TY_NONE : body_std_type(body, "Result", args, 2);
+    const MsTy args[1] = {body_primitive(body, MS_BUILTIN_Void)};
+    body->result = body_std_type(body, "Result", args, 1);
     const size_t mark = body_scope_mark(body);
     if (body->fixture_ty != MS_TY_NONE) {
       (void)body_declare(body, intern_s(body, "fixture"), body->fixture_ty, MS_REF_PARAM, true, decl->id, decl->pos);

@@ -12,21 +12,17 @@ type State {
 	marker String
 }
 
-type Failure {
-	code Int
-}
-
 // Cleanup runs on a moved copy, so the marker file is the only way to observe it.
 fn move State.close() Void! {
 	void write_file(self.marker, "closed", true).wait()
 }
 
-fn operation(var state State, fail Bool) Void!Failure {
+fn operation(var state State, fail Bool) Void! {
 	state.calls += 1
-	if fail { return error(Failure(42)) }
+	if fail { return error(Error("failed", kind: "E42")) }
 }
 
-fn exact(move state State, fail Bool) String!Failure {
+fn exact(move state State, fail Bool) String! {
 	resource := state
 	var work = State(resource.calls, resource.marker.clone())
 	operation(work, fail)?
@@ -36,7 +32,7 @@ fn exact(move state State, fail Bool) String!Failure {
 
 fn widened(var state State) Int! {
 	operation(state, fail: true).map_error(
-		cause => Error("failed", details: {"code": cause.code.to_string()})
+		cause => Error("widened", kind: cause.kind)
 	)?
 	return ok(0)
 }
@@ -58,23 +54,23 @@ test "standalone propagates? and cleans up before returning" {
 	marker := f"{temporary.path()}/marker"
 	failed := exact(State(0, marker.clone()), fail: true)
 	expect_false(failed.is_ok())?
-	expect_equal(failed.err().code, 42)?
+	expect_equal(failed.err().kind, "E42")?
 	expect_true(closed(marker))?
 }
 
-test "standalone converts? errors explicitly at Error boundaries" {
+test "standalone ? after map_error propagates the rewritten error" {
 	var state = State(0, "")
 	outcome := widened(state)
 	expect_false(outcome.is_ok())?
 
 	cause := outcome.err()
-	expect_equal(cause.message, "failed")?
-	expect_equal(cause.details["code"], "42")?
+	expect_equal(cause.message, "widened")?
+	expect_equal(cause.kind, "E42")?
 	expect_equal(state.calls, 1)?
 }
 
 test "standalone in? closure returns from that closure" {
-	callback := fn() Void!Failure {
+	callback := fn() Void! {
 		var inner = State(0, "")
 		if true { operation(inner, fail: true)? }
 		return ok()
@@ -82,7 +78,7 @@ test "standalone in? closure returns from that closure" {
 
 	outcome := callback()
 	expect_false(outcome.is_ok())?
-	expect_equal(outcome.err().code, 42)?
+	expect_equal(outcome.err().kind, "E42")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

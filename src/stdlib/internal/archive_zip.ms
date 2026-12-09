@@ -502,9 +502,9 @@ fn needs_utf8_flag(name Bytes) Bool {
 	n := name.length()
 
 	while at < n {
-		dec := decode_first(name, at)
+		item := decode_first(name, at).scalar()
 
-		if item := dec {
+		if item != null {
 			if item.scalar < 32 or item.scalar > 125 or item.scalar == 92 {
 				return true
 			}

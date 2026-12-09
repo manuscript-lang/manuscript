@@ -2,19 +2,15 @@ type Shape {
 	width, height Int
 }
 
-enum Failure {
-	Bad(text String)
-}
-
 fn area(shape Shape) Int {
 	return shape.width * shape.height
 }
 
-fn read_number(text String) Int!Failure {
+fn read_number(text String) Int! {
 	value := text.parse_int()
 	if value != null { return ok(value) }
 
-	return error(Failure.Bad(text.clone()))
+	return error(Error(f"not a number: {text}", kind: "EINVAL"))
 }
 
 export fn parse_total(items List[String]) Int {

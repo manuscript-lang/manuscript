@@ -2,8 +2,8 @@ import Bytes from "@std/bytes.ms"
 
 // An expected failure as a plain value: a message, a short code callers can branch on,
 // and string details. Build one like any record:
-// `Error("no such file", kind: "ENOENT", details: {"path": path})`. `T!` is
-// `Result[T, Error]`.
+// `Error("no such file", kind: "ENOENT", details: {"path": path})`. `T!` is a
+// Result: `ok` with a `T`, or `error` with an `Error`.
 export type Error {
 	// Human-readable description of the failure.
 	message String
@@ -264,13 +264,13 @@ export enum Nullable[T] {
 
 // Returns `ok` with the value, or `error` with `cause` when `value` is `null`. The
 // cause is built before the call whether or not it is used.
-export fn ok_or[T, E](move value T?, move cause E) T!E {
+export fn ok_or[T](move value T?, move cause Error) T! {
 	if value == null { return error(cause) }
 	return ok(value)
 }
 
 // Holds either a successful value (`ok`) or an expected failure (`error`).
-export enum Result[T, E] {
+export enum Result[T] {
 	// A successful result, retaining its payload without a deep copy.
 	ok(
 		// The successful value returned by unwrap, matching, or propagation.
@@ -278,13 +278,13 @@ export enum Result[T, E] {
 	)
 	// An expected failure value; it is distinct from faults and cancellation.
 	error(
-		// The original domain error, retained through compatible Result propagation.
-		cause E
+		// The error, passed on unchanged by `?`.
+		cause Error
 	)
 }
 
 // Reports whether this result contains a successful value.
-fn Result[T, E].is_ok() Bool {
+fn Result[T].is_ok() Bool {
 	match self {
 		ok(_) => return true
 		error(_) => return false
@@ -292,7 +292,7 @@ fn Result[T, E].is_ok() Bool {
 }
 
 // Reports whether this result contains an expected error.
-fn Result[T, E].is_error() Bool {
+fn Result[T].is_error() Bool {
 	match self {
 		ok(_) => return false
 		error(_) => return true
@@ -301,7 +301,7 @@ fn Result[T, E].is_error() Bool {
 
 // Returns the successful payload; an error raises a fault, so use it only when
 // failure is a bug. Prefer `?`, `if value := result:` or `get_or(default)`.
-fn hold Result[T, E].get() &T {
+fn hold Result[T].get() &T {
 	match self {
 		ok(value) => return value
 		error(cause) => panic(
@@ -312,14 +312,14 @@ fn hold Result[T, E].get() &T {
 
 // Returns the successful payload, or `default` when this is an error. The default is
 // always evaluated; use `get_or_else` when it costs work.
-fn move Result[T, E].get_or(move default T) T {
+fn move Result[T].get_or(move default T) T {
 	if value := self { return value }
 	return default
 }
 
 // Returns the error payload; check `is_error()` first, because a successful result
 // raises a fault.
-fn hold Result[T, E].err() &E {
+fn hold Result[T].err() &Error {
 	match self {
 		ok(_) => panic("called Result.err() on ok; check is_error first")
 		error(cause) => return cause
@@ -328,7 +328,7 @@ fn hold Result[T, E].err() &E {
 
 // Returns the successful payload; for an error, calls `create` once with that error
 // and returns its value.
-fn move Result[T, E].get_or_else(create fn(move E) T) T {
+fn move Result[T].get_or_else(create fn(move Error) T) T {
 	match self {
 		ok(value) => return value
 		error(cause) => return create(cause)
@@ -337,15 +337,16 @@ fn move Result[T, E].get_or_else(create fn(move E) T) T {
 
 // Returns this result when it is successful; for an error, calls `create` once with
 // that error and returns the Result it produces.
-fn move Result[T, E].or_else(create fn(move E) T!E) T!E {
+fn move Result[T].or_else(create fn(move Error) T!) T! {
 	match self {
 		ok(value) => return ok(value)
 		error(cause) => return create(cause)
 	}
 }
 
-// Transforms only an error, preserving a successful payload unchanged.
-fn move Result[T, E].map_error[F](transform fn(move E) F) T!F {
+// Transforms only an error, preserving a successful payload unchanged. Use it to add
+// context: `r.map_error(e => wrap_error("read config", e))`.
+fn move Result[T].map_error(transform fn(move Error) Error) T! {
 	match self {
 		ok(value) => return ok(value)
 		error(cause) => return error(transform(cause))
@@ -353,7 +354,7 @@ fn move Result[T, E].map_error[F](transform fn(move E) F) T!F {
 }
 
 // Transforms only a successful payload, preserving an error unchanged.
-fn move Result[T, E].map[U](transform fn(move T) U) U!E {
+fn move Result[T].map[U](transform fn(move T) U) U! {
 	match self {
 		ok(value) => return ok(transform(value))
 		error(cause) => return error(cause)
@@ -361,8 +362,8 @@ fn move Result[T, E].map[U](transform fn(move T) U) U!E {
 }
 
 // Calls `transform` only on success and returns the Result it produces; an error
-// passes through. The error type stays the same.
-fn move Result[T, E].and_then[U](transform fn(move T) U!E) U!E {
+// passes through.
+fn move Result[T].and_then[U](transform fn(move T) U!) U! {
 	match self {
 		ok(value) => return transform(value)
 		error(cause) => return error(cause)
@@ -370,7 +371,7 @@ fn move Result[T, E].and_then[U](transform fn(move T) U!E) U!E {
 }
 
 // Returns some with the original success payload, or null for an error.
-fn move Result[T, E].to_optional() T? {
+fn move Result[T].to_optional() T? {
 	match self {
 		ok(value) => return value
 		error(_cause) => return null

@@ -1,7 +1,7 @@
 # `?` and discarded results are checked in the body
 
 `?` is checked where it is written (`check_try_enclosing`): the function must
-return a Result, and its error type must be the operand's. Inside a lambda the
+return a Result (every Result fails with `Error`, so there is no error type to compare). Inside a lambda the
 result is not known yet, so nothing is reported there (`in_lambda`).
 
 A call statement is checked when it is written (`check_discarded`): `x()?` must

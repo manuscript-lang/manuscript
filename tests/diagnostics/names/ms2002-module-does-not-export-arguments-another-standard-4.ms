@@ -5,11 +5,11 @@ import (
 	arguments from "@std/os/process.ms",
 )
 
-fn write_line(text String) Result[Void, Error] {
+fn write_line(text String) Void! {
 	stdout().write(data: f"{text}\n")?
 }
 
-fn exercise() Result[Int, Error] {
+fn exercise() Int! {
 	args := arguments()
 	var index = 0
 

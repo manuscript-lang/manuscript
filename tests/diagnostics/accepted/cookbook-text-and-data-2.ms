@@ -12,7 +12,7 @@ type Config {
 	enabled Bool = true
 }
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	text := arguments().get_or(0, "{\"name\":\"Sam\"}")
 	encoded := stringify(parse[Config](text)?)?
 	stdout().write(f"{encoded}\n")?

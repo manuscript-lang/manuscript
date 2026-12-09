@@ -10,15 +10,15 @@ type Failure {
 	code Int
 }
 
-fn erase[T, E](hold r Result[T, E]) &Result[T, E] => r
+fn erase[T, E](hold r T!) &T! => r
 
 fn optional[T Clonable](r T!?) T! => (r or panic("called get() on null")).clone()
 
-fn same[T, E](hold r T!E) &T!E => r
+fn same[T, E](hold r T!) &T! => r
 
-fn both[T, E](cause E, hold r T!E) &T!E => r
+fn both[T, E](cause E, hold r T!) &T! => r
 
-fn number() Int!Failure => ok(7)
+fn number() Int! => ok(7)
 
 type Events {
 	values List[Int]
@@ -57,15 +57,15 @@ test "infer success and error types from Result arguments" {
 		expect_equal(value.err().kind, "EBADMSG")?
 	}
 
-	generic Result[Int, Failure] := error(Failure(31))
+	generic Int! := error(Failure(31))
 	failed := erase(generic)
 	expect_false(not failed.is_error())?
 	expect_equal(failed.err().code, 31)?
 }
 
 test "nested success preserves its domain and inferred errors remain exact" {
-	inner Int!Failure := error(Failure(41))
-	outer Result[Int!Failure, Failure] := ok(inner)
+	inner Int! := error(Failure(41))
+	outer Int!! := ok(inner)
 	value := erase(outer).get()
 	expect_false(not value.is_error())?
 	expect_equal(value.err().code, 41)?

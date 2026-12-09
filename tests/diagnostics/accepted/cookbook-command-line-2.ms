@@ -6,7 +6,7 @@ import (
 	arguments from "@std/os/env.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	for name in arguments() {
 		stdout().write(f"Hello, {name}!\n")?
 	}

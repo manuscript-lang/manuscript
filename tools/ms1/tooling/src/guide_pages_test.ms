@@ -41,7 +41,7 @@ test "pages a module, a declaration and a member" {
 	expect_true(module.found)?
 	expect_equal(
 		module.text,
-		"@std/box.ms: import Name from \"@std/box.ms\"\ntype Box // A growable box that holds one value.\nfn close_file(path String) Void { ... }\nfn open_file(path String) Result[String, Error] { ... }\nDetails: ms search box.<Name>\n",
+		"@std/box.ms: import Name from \"@std/box.ms\"\ntype Box // A growable box that holds one value.\nfn close_file(path String) Void { ... }\nfn open_file(path String) String! { ... }\nDetails: ms search box.<Name>\n",
 	)?
 
 	decl := guide_page(modules, "box.Box")

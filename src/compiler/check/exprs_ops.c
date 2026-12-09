@@ -368,7 +368,7 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
   } else if (op == MS_U_TRY) {
     body_check_try(body, expr, value);
     const MsTy opt = ms_ty_unwrap_nullable(types, value);
-    ty = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(types, value, NULL);
+    ty = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(types, value);
   } else if (op == MS_U_BITNOT) {
     ty = bitwise_operand(body, expr, value, "~") ? value : MS_TY_NONE;
   } else if (typeset_ok(body, value, 0)) {

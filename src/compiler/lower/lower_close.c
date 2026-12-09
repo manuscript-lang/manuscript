@@ -29,7 +29,6 @@ static bool supported(MsCheckProgram *p, MsTy ty, MsTyList *seen) {
   ms_ty_list_push(seen, ty);
   const MsTy *args = ms_ty_args(&p->types, ty);
   if (is_builtin_arity(p, ty, MS_BUILTIN_Nullable, 1) || is_builtin_arity(p, ty, MS_BUILTIN_List, 1)) return supported(p, args[0], seen);
-  if (is_builtin_arity(p, ty, MS_BUILTIN_Result, 2)) return supported(p, args[1], seen) && supported(p, args[0], seen);
   if (is_builtin_arity(p, ty, MS_BUILTIN_Map, 2)) return !ms_check_holds_resource(p, args[0]) && supported(p, args[1], seen);
   const MsDef *def = ms_check_def_of(p, ty);
   if (def != NULL && ms_ty_kind(&p->types, ty) == MS_TY_ALTERNATIVE) {
@@ -99,21 +98,21 @@ static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirT
   close_taken(b, parts, count);
 }
 
-static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, bool is_result) {
+static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty) {
   const uint32_t alt = mir_ty_data(cx->module, mir_b_ty(b, holder))->id;
   const MirAltDef *mir_alt = &cx->module->alts.ptr[alt];
-  const MsDef *def = is_result ? NULL : ms_check_def_of(cx->program, ty);
+  const MsDef *def = ms_check_def_of(cx->program, ty);
   const MirValue tag = mir_b_alt_tag(b, holder);
-  const uint32_t ncases = is_result ? 2u : (uint32_t)def->cases.len;
+  const uint32_t ncases = (uint32_t)def->cases.len;
   for (uint32_t k = 0; k < ncases; k++) {
     const MirBlock yes = mir_b_new_block(b), no = mir_b_new_block(b);
     mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, k)), yes, no);
     const MirCaseDef *mc = &mir_alt->cases[k];
     Part parts[MAX_PARTS];
     uint32_t count = 0, mask = 0;
-    const size_t nf = is_result ? (mc->nfields > 0 ? 1u : 0u) : def->cases.ptr[k].fields.len;
+    const size_t nf = def->cases.ptr[k].fields.len;
     for (size_t f = nf; f > 0; f--) {
-      const MsTy pt = is_result ? ms_ty_args(&cx->program->types, ty)[k] : ms_check_part_type(cx->program, ty, def, def->cases.ptr[k].fields.ptr[f - 1].ty);
+      const MsTy pt = ms_check_part_type(cx->program, ty, def, def->cases.ptr[k].fields.ptr[f - 1].ty);
       const uint32_t close = part_close(cx, pt);
       if (close == MIR_NONE) continue;
       const MirTy fty = mc->fields[f - 1].ty;
@@ -207,7 +206,7 @@ static uint32_t close_parts(Lower *cx, MsTy ty) {
   const MsTyTable *types = &cx->program->types;
   if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Nullable, 1)) emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);
   else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_List, 1)) emit_list(cx, &b, holder, ms_ty_args(types, ty)[0]);
-  else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Result, 2) || ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) emit_alt(cx, &b, holder, ty, is_builtin_arity(cx->program, ty, MS_BUILTIN_Result, 2));
+  else if (ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) emit_alt(cx, &b, holder, ty);
   else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Map, 2)) emit_map(cx, &b, holder, ms_ty_args(types, ty)[1]);
   else emit_record(cx, &b, holder, ty, mt);
   return lower_install_built(cx, id, &b, true, MFK_NORMAL, ML_INTERNAL) ? id : MIR_NONE;

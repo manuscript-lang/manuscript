@@ -7,7 +7,7 @@ enum Cents {
 	Invalid
 }
 
-fn total(cents Cents) Result[Int, Error] {
+fn total(cents Cents) Int! {
 	amount := match cents {
 		Valid(value) => {
 			value

@@ -7,7 +7,7 @@ import (
 	arguments from "@std/os/env.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	text := parse[String](arguments().get_or(0, "\"hello\""))?
 	stdout().write(f"{text}\n")?
 	return stdout().flush()

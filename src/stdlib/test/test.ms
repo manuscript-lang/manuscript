@@ -140,7 +140,7 @@ export fn expect_null[T](actual T?, site String = caller_site()) Void! {
 }
 
 // Fails on an error, showing it; otherwise returns the `ok` payload.
-export fn expect_ok[T, E](move actual T!E, site String = caller_site()) T! {
+export fn expect_ok[T](move actual T!, site String = caller_site()) T! {
 	if actual.is_error() {
 		return error(failure(f"expected ok, got {repr(actual)}", site))
 	}
@@ -149,8 +149,8 @@ export fn expect_ok[T, E](move actual T!E, site String = caller_site()) T! {
 	return error(failure("expected ok, got an error", site))
 }
 
-// Fails on success; otherwise returns a copy of the error's cause.
-export fn expect_error[T, E Clonable](actual T!E, site String = caller_site()) E! {
+// Fails on success; otherwise returns a copy of the error.
+export fn expect_error[T](actual T!, site String = caller_site()) Error! {
 	if actual.is_error() { return ok(actual.err().clone()) }
 	return error(failure(f"expected error, got {repr(actual)}", site))
 }

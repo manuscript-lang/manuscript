@@ -7,7 +7,7 @@ export fn first_error(cause DomainFailure) Error {
 	return Error(f"first {cause.code}")
 }
 
-fn failure(cause DomainFailure) Void!DomainFailure {
+fn failure(cause DomainFailure) Void! {
 	return error(cause)
 }
 

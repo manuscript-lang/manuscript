@@ -271,7 +271,7 @@ static const Habit HABITS[] = {
     {{"nil", "none", "None", "undefined"}, "Manuscript writes absence as null: a nullable `T?` is a `T` or null, and a present value is just the value, which converts where a nullable is expected", "null"},
     {{"Some"}, "there is no Some: a plain value converts where a nullable is expected, so pass it directly", NULL},
     {{"Ok"}, "write the lowercase ok(value) for a successful Result", "ok"},
-    {{"Err", "err", "Error"}, "write error(cause) for a failed Result, where cause has the Result's error type", "error"},
+    {{"Err", "err", "Error"}, "write error(Error(\"...\")) for a failed Result", "error"},
     {{"True"}, "booleans are lowercase: write true and false", "true"},
     {{"False"}, "booleans are lowercase: write true and false", "false"},
     {{"len"}, "there is no {}() function: call the length member, e.g. xs.length() (String length is bytes; scalar_length counts scalars)", NULL},
@@ -551,9 +551,10 @@ static bool known_name(const MsCheckProgram *program, uint32_t module, const MsF
 static bool fall_type_text(const MsCheckProgram *program, uint32_t module, const MsFunc *func, const MsTypeRef *type, MsStrBuild *out) {
   if (type->kind != MS_TYPE_NAMED || !known_name(program, module, func, type->name)) return false;
   const MsSpan name = ms_names_span(program->names, type->name);
-  if (ms_span_is_text(name, "Nullable") && type->args.len == 1) {
+  const bool result = ms_span_is_text(name, "Result");
+  if ((result || ms_span_is_text(name, "Nullable")) && type->args.len == 1) {
     if (!fall_type_text(program, module, func, type->args.ptr[0], out)) return false;
-    ms_strbuild_append_byte(out, '?');
+    ms_strbuild_append_byte(out, result ? '!' : '?');
     return true;
   }
   ms_strbuild_append(out, name);
@@ -569,7 +570,7 @@ static bool fall_is_unit(const MsCheckProgram *program, const MsTypeRef *type) {
   if (type->kind != MS_TYPE_NAMED) return false;
   const MsSpan name = ms_names_span(program->names, type->name);
   return ms_span_is_text(name, "Void") ||
-         (ms_span_is_text(name, "Result") && type->args.len == 2 && type->args.ptr[0]->kind == MS_TYPE_NAMED &&
+         (ms_span_is_text(name, "Result") && type->args.len == 1 && type->args.ptr[0]->kind == MS_TYPE_NAMED &&
           ms_span_is_text(ms_names_span(program->names, type->args.ptr[0]->name), "Void"));
 }
 

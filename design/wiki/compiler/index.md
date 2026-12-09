@@ -117,7 +117,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A local binding nothing reads is reported](a-local-binding-nothing-reads-is-reported.md): MS3000 from `Checker.local_read` site marks; patterns and payloads not covered yet.
 - [BytesBuilder is its own type with the Bytes layout](bytesbuilder-is-its-own-type-with-the-bytes-layout.md): `TY_BYTES_BUILDER`; layout tests use `is_bytes_repr` / `mir_is_bytes`.
 - [An if var entry goes back through one write-back node](an-if-var-entry-goes-back-through-one-write-back-node.md): `HK_WRITEBACK`; no shape guesses in flow or own.
-- [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
+- [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, standalone `?`, dropped Result calls.
 - [A negative list index faults: the check is one unsigned compare](a-negative-list-index-faults.md): no wrap block; a negative index is out of range.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
 - [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.

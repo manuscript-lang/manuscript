@@ -2,13 +2,17 @@
 // conform: phase=test
 import (
 	Bytes from "@std/bytes.ms",
-	Utf8Error, Utf8Scalar, decode_first, decode_last, is_valid from "@std/data/utf8.ms",
+	Utf8Decode,
+	Utf8Scalar,
+	decode_first,
+	decode_last,
+	is_valid from "@std/data/utf8.ms",
 	from_scalars from "@std/string.ms",
 	expect_contains,
 	expect_equal,
-	expect_error,
 	expect_fault,
-	expect_ok from "@std/test/test.ms",
+	expect_ok,
+	expect_value from "@std/test/test.ms",
 )
 
 test "UTF8 validity checks the complete buffer without replacement" {
@@ -23,8 +27,8 @@ test "UTF8 validity checks the complete buffer without replacement" {
 	}
 }
 
-fn expect_scalar(actual Utf8Scalar!Utf8Error, value, width UInt) Void! {
-	decoded := expect_ok(actual.clone())?
+fn expect_scalar(actual Utf8Decode, value, width UInt) Void! {
+	decoded := expect_value(actual.scalar())?
 	expect_equal(decoded.scalar, value.to_int() or 0)?
 	return expect_equal(decoded.width, width)
 }
@@ -63,8 +67,8 @@ test "UTF8 offsets count bytes and leave adjacent malformed bytes alone" {
 
 test "UTF8 distinguishes incomplete prefixes from malformed encodings" {
 	for data in [Bytes([]), Bytes([194]), Bytes([226, 130]), Bytes([240, 144, 128])] {
-		(expect_equal(expect_error(decode_first(data))?, Utf8Error.Incomplete)?)
-		(expect_equal(expect_error(decode_last(data))?, Utf8Error.Incomplete)?)
+		(expect_equal(decode_first(data), Utf8Decode.Incomplete)?)
+		(expect_equal(decode_last(data), Utf8Decode.Incomplete)?)
 	}
 
 	for data in [
@@ -72,32 +76,15 @@ test "UTF8 distinguishes incomplete prefixes from malformed encodings" {
 		Bytes([237, 160, 128]), Bytes([244, 144]), Bytes([245, 128, 128, 128]),
 		Bytes([255])
 	] {
-		(expect_equal(expect_error(decode_first(data))?, Utf8Error.InvalidData)?)
-		(expect_equal(expect_error(decode_last(data))?, Utf8Error.InvalidData)?)
+		(expect_equal(decode_first(data), Utf8Decode.InvalidData)?)
+		(expect_equal(decode_last(data), Utf8Decode.InvalidData)?)
 	}
 
-	(
-		expect_equal(
-			expect_error(decode_last(Bytes([194, 162, 128])))?, Utf8Error.InvalidData
-		)?
-	)
-	(
-		expect_equal(
-			expect_error(decode_first("🙂".to_bytes(), 1))?, Utf8Error.InvalidData
-		)?
-	)
-	(expect_equal(expect_error(decode_last("🙂".to_bytes(), 3))?, Utf8Error.Incomplete)?)
-	(
-		expect_equal(
-			expect_error(decode_last(Bytes([255, 226, 130])))?, Utf8Error.Incomplete
-		)?
-	)
-	(
-		expect_equal(
-			expect_error(decode_first(Bytes([240, 128, 128, 128])))?,
-			Utf8Error.InvalidData
-		)?
-	)
+	(expect_equal(decode_last(Bytes([194, 162, 128])), Utf8Decode.InvalidData)?)
+	(expect_equal(decode_first("🙂".to_bytes(), 1), Utf8Decode.InvalidData)?)
+	(expect_equal(decode_last("🙂".to_bytes(), 3), Utf8Decode.Incomplete)?)
+	(expect_equal(decode_last(Bytes([255, 226, 130])), Utf8Decode.Incomplete)?)
+	(expect_equal(decode_first(Bytes([240, 128, 128, 128])), Utf8Decode.InvalidData)?)
 }
 
 test "UTF8 rejects invalid offsets without negative index wrapping" {
@@ -123,12 +110,8 @@ test "UTF8 rejects invalid offsets without negative index wrapping" {
 		)
 	}
 
-	(
-		expect_equal(
-			expect_error(decode_first(data, data.length()))?, Utf8Error.Incomplete
-		)?
-	)
-	(expect_equal(expect_error(decode_last(data, 0))?, Utf8Error.Incomplete)?)
+	(expect_equal(decode_first(data, data.length()), Utf8Decode.Incomplete)?)
+	(expect_equal(decode_last(data, 0), Utf8Decode.Incomplete)?)
 }
 
 test "UTF8 supports forward and reverse walks without normalization" {
@@ -137,7 +120,7 @@ test "UTF8 supports forward and reverse walks without normalization" {
 	var position UInt = 0
 
 	while position < data.length() {
-		decoded := expect_ok(decode_first(data, position))?
+		decoded := expect_value(decode_first(data, position).scalar())?
 		forward.append(decoded.scalar)
 		position += decoded.width
 	}
@@ -147,7 +130,7 @@ test "UTF8 supports forward and reverse walks without normalization" {
 	var backward = List[Int]()
 
 	while position > 0 {
-		decoded := expect_ok(decode_last(data, position))?
+		decoded := expect_value(decode_last(data, position).scalar())?
 		backward.append(decoded.scalar)
 		position -= decoded.width
 	}

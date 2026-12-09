@@ -31,11 +31,11 @@ Run it with the compiler built from your checkout:
 1 tests, 0 failed
 ```
 
-A test follows `Result[Void, Error]` return rules; normal completion succeeds. `ms test` runs every test file at once, each in its own promise in one process. See [testing](../../../developer-tooling/testing.md) for fixtures, selection and reporting.
+A test follows `Void!` return rules; normal completion succeeds. `ms test` runs every test file at once, each in its own promise in one process. See [testing](../../../developer-tooling/testing.md) for fixtures, selection and reporting.
 
 ## Required coverage
 
 - Runtime: source-order preparation, exact heterogeneous results, domain errors, borrowed and owned captures, moves, deep copies, exclusive mutation, scope-end registration and cleanup, closed-resource aliases, cleanup faults.
-- Errors and cancellation: `?` propagates compatible Result errors from tests; cancellation arrives at waits, not CPU-loop back edges. Test cleanup on cancellation and faults separately.
+- Errors and cancellation: `?` propagates Result errors from tests; cancellation arrives at waits, not CPU-loop back edges. Test cleanup on cancellation and faults separately.
 - Modules: relative, alias, and `@std` imports; the reserved `@std` alias; standard identity independent of install path; missing imports and name collisions; canonical identity and symlink containment; visibility; cycles; aliases at whole-segment boundaries; cache invalidation on configuration change. See [project configuration](../../../developer-tooling/builds/project-configuration.md); code from another repository comes in as a [package](../../../developer-tooling/builds/project-configuration.md#packages).
 - List arguments: empty, single, and multi-element lists, existing lists, function-value calls, labeled and unlabeled calls, generic inference, contextual empty lists. Reject unknown labels, duplicates, missing or excess arguments, and incompatible types; accept function and contract-view elements. Verify left-to-right evaluation, including closure creation and resource initialization.

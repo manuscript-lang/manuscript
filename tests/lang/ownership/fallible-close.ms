@@ -14,24 +14,24 @@ fn move Gate.close() Void! {
 	if self.fails { return error(Error(f"close {self.name}")) }
 }
 
-fn use_gate(fails Bool) Result[Int, Error] {
+fn use_gate(fails Bool) Int! {
 	_gate := Gate("a", fails)
 	return ok(7)
 }
 
-fn nested(outer Bool, inner Bool) Result[Int, Error] {
+fn nested(outer Bool, inner Bool) Int! {
 	_first := Gate("first", outer)
 	_second := Gate("second", inner)
 	return ok(1)
 }
 
-fn explicit(fails Bool) Result[Int, Error] {
+fn explicit(fails Bool) Int! {
 	var gate = Gate("explicit", fails)
 	gate.close()?
 	return ok(3)
 }
 
-fn loop_exit() Result[Int, Error] {
+fn loop_exit() Int! {
 	for i in [1, 2, 3] {
 		_gate := Gate("loop", i == 2)
 		if i == 2 { break }

@@ -19,7 +19,7 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
     path := ok_or(arguments().first(), Error("missing path", kind: "EINVAL"))?
     text := (
         ok_or(read_file(path, max_bytes: 1048576).wait()?.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?
@@ -55,7 +55,7 @@ import (
     write_file from "@std/os/fs.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
     path := ok_or(arguments().first(), Error("missing path", kind: "EINVAL"))?
     return write_file(path, "saved notes\n", replace: false).wait()
 }
@@ -87,7 +87,7 @@ import (
     lines from "@std/io/steps.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
     var input = lines(stdin())
 
     while true {

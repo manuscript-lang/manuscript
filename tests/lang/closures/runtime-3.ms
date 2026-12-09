@@ -39,27 +39,16 @@ test "typed callback helper" {
 	}
 }
 
-type Code {
-	number Int
+fn describe(move outcome Int!) Int! {
+	return outcome.map_error(cause => Error(f"Error {cause.message}"))
 }
 
-fn describe(outcome Int!Code) Int! {
-	match outcome {
-		ok(value) => {
-			return ok(value)
-		}
-		error(cause) => {
-			return error(Error(f"Error {cause.number}"))
-		}
-	}
-}
-
-test "explicit error conversion" {
-	failed Int!Code := error(Code(7))
+test "map_error rewrites an error and keeps a success" {
+	failed Int! := error(Error("7"))
 	expected Int! := error(Error("Error 7"))
 	expect_equal(describe(outcome: failed), expected)?
 
-	succeeded Int!Code := ok(3)
+	succeeded Int! := ok(3)
 	unchanged Int! := ok(3)
 	expect_equal(describe(outcome: succeeded), unchanged)?
 }

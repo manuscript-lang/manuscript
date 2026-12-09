@@ -117,7 +117,7 @@ fn budget(reader Reader, depth UInt) Void! {
 
 // A dotted-key step into an existing table, honoring the rules for closed and
 // explicitly defined tables.
-fn open_table(var reader Reader, id UInt, dotted Bool) Result[UInt, Error] {
+fn open_table(var reader Reader, id UInt, dotted Bool) UInt! {
 	var state = flags(reader, id).clone()
 	if state.sealed { return error(reject(reader, "inline table is closed")) }
 	if dotted and state.explicit {
@@ -133,7 +133,7 @@ fn open_table(var reader Reader, id UInt, dotted Bool) Result[UInt, Error] {
 }
 
 // A step into the last table of a table array.
-fn last_table(reader Reader, slot UInt, dotted Bool) Result[UInt, Error] {
+fn last_table(reader Reader, slot UInt, dotted Bool) UInt! {
 	if dotted {
 		return error(reject(reader, "dotted key extends a table array"))
 	}
@@ -144,7 +144,7 @@ fn last_table(reader Reader, slot UInt, dotted Bool) Result[UInt, Error] {
 	return error(reject(reader, "table array is empty"))
 }
 
-fn existing_child(var reader Reader, node Node, dotted Bool) Result[UInt, Error] {
+fn existing_child(var reader Reader, node Node, dotted Bool) UInt! {
 	match node {
 		TableNode(id) => return open_table(reader, id, dotted)
 		TableArray(slot) => return last_table(reader, slot, dotted)
@@ -152,7 +152,7 @@ fn existing_child(var reader Reader, node Node, dotted Bool) Result[UInt, Error]
 	}
 }
 
-fn child(var reader Reader, parent UInt, key String, dotted Bool) Result[UInt, Error] {
+fn child(var reader Reader, parent UInt, key String, dotted Bool) UInt! {
 	if flags(reader, parent).sealed {
 		return error(reject(reader, "inline table is closed"))
 	}
@@ -167,9 +167,7 @@ fn child(var reader Reader, parent UInt, key String, dotted Bool) Result[UInt, E
 	return ok(created)
 }
 
-fn append_table(
-	var reader Reader, parent UInt, key String, next UInt
-) Result[Void, Error] {
+fn append_table(var reader Reader, parent UInt, key String, next UInt) Void! {
 	existing := lookup(reader, parent, key).clone()
 	node := existing
 
@@ -187,9 +185,7 @@ fn append_table(
 	put_array(reader, parent, key, next)
 }
 
-fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Result[
-	Void, Error
-] {
+fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Void! {
 	var current = parent
 	var index UInt = 0
 
@@ -206,9 +202,7 @@ fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Re
 }
 
 // Adds a key that must not exist yet to an open table.
-fn assign_one(var reader Reader, parent UInt, key String, move value Node) Result[
-	Void, Error
-] {
+fn assign_one(var reader Reader, parent UInt, key String, move value Node) Void! {
 	if flags(reader, parent).sealed {
 		return error(reject(reader, "duplicate or closed key"))
 	}

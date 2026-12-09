@@ -3,7 +3,7 @@
 // conform: origin=documentation/learn/common-tasks.md:15
 import stdout from "@std/io/io.ms"
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	stdout().write("Hello, Manuscript!\n")?
 	return stdout().flush()
 }

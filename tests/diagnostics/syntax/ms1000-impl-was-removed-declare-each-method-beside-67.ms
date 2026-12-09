@@ -6,17 +6,17 @@ type Cause {
 impl Error for Cause {
     fn message() String => self.text
 }
-fn affine(n: Int) Result[Int, Cause] {
+fn affine(n: Int) Int! {
     if n < 0 {
         return error(Cause("negative"))
     }
     return ok(n + 1)
 }
-fn wrapped(n: Int) Result[Int, Cause] {
+fn wrapped(n: Int) Int! {
     value := affine(n)?
     return ok(value)
 }
-fn twice(n: Int) Result[Int, Cause] {
+fn twice(n: Int) Int! {
     value := wrapped(n)?
     return ok(value)
 }

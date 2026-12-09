@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	Closeable from "@std/core.ms",
-	expect_contains, expect_fault from "@std/test/test.ms",
+	expect_contains, expect_equal, expect_fault from "@std/test/test.ms",
 )
 
 type Marker {
@@ -13,60 +13,41 @@ fn move Marker.close() Void! => error(Error("scalar wrapper payload closed"))
 
 fn present() Marker? => Marker(1)
 
-fn success() Marker!Int => ok(Marker(2))
-
-fn failure() Int!Marker => error(Marker(3))
+fn success() Marker! => ok(Marker(2))
 
 fn optional_cause() Void {
-	_kept := ok_or(present(), 0)
+	_kept := ok_or(present(), Error("absent"))
 }
 
 fn optional_callback() Void {
-	_kept := ok_or(present(), 0)
+	_kept := ok_or(present(), Error("absent"))
 }
 
 fn result_error_map() Void {
-	_kept := success().map_error(cause => cause + 1)
+	_kept := success().map_error(cause => Error("mapped", kind: cause.kind))
 }
 
 fn result_optional() Void {
 	_kept := success().to_optional()
 }
 
-fn result_map() Void {
-	_kept := failure().map(item => item + 1)
-}
-
-fn result_then() Void {
-	_kept := failure().and_then(item => ok(item + 1))
-}
-
 fn transformed_map() Void {
 	void success().map(item => item.id)
 }
 
-fn transformed_error() Void {
-	void failure().map_error(item => item.id)
-}
-
-fn transformed_then() Void {
-	mapped Int!Int := success().and_then(item => ok(item.id))
-	void mapped
-}
+// The callback returns a Result, so the failed close of its input becomes that Result's error.
+fn transformed_then() Int! => success().and_then(item => ok(item.id))
 
 test "scalar retained wrapper branches retain their cleanup duty" {
 	expect_contains(expect_fault(optional_cause)?, "resource could not be closed")?
 	(expect_contains(expect_fault(optional_callback)?, "resource could not be closed")?)
 	expect_contains(expect_fault(result_error_map)?, "resource could not be closed")?
 	expect_contains(expect_fault(result_optional)?, "resource could not be closed")?
-	expect_contains(expect_fault(result_map)?, "resource could not be closed")?
-	expect_contains(expect_fault(result_then)?, "resource could not be closed")?
 }
 
 test "direct transforming callbacks close their owned scalar input" {
 	expect_contains(expect_fault(transformed_map)?, "resource could not be closed")?
-	(expect_contains(expect_fault(transformed_error)?, "resource could not be closed")?)
-	expect_contains(expect_fault(transformed_then)?, "resource could not be closed")?
+	expect_equal(transformed_then().err().message, "scalar wrapper payload closed")?
 }
 
 fn optional_or_else() Void {

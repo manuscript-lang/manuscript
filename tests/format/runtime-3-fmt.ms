@@ -43,7 +43,7 @@ type Code {
 	number Int
 }
 
-fn describe(outcome Int!Code) Int! {
+fn describe(outcome Int!) Int! {
 	match outcome {
 		ok(value) => {
 			return ok(value)
@@ -55,11 +55,11 @@ fn describe(outcome Int!Code) Int! {
 }
 
 test "explicit error conversion" {
-	failed Int!Code := error(Code(7))
+	failed Int! := error(Code(7))
 	expected Int! := error(Error("Error 7"))
 	expect_equal(describe(outcome: failed), expected)?
 
-	succeeded Int!Code := ok(3)
+	succeeded Int! := ok(3)
 	unchanged Int! := ok(3)
 	expect_equal(describe(outcome: succeeded), unchanged)?
 }

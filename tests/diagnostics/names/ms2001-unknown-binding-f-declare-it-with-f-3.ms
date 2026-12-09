@@ -1,7 +1,7 @@
 // conform: tags=diagnostics
 // conform: phase=check
 type Holder[T] {
-	r Result[T, Error]
+	r T!
 }
 
 fn first() Holder[Int] => Holder(f())

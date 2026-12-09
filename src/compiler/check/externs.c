@@ -94,21 +94,6 @@ static void check_nested_ptr(Body *body, MsPos pos, MsTy ty) {
   }
 }
 
-static bool reportable_error(Body *body, MsTy error) {
-  const MsTyTable *types = &body->program->types;
-  const MsDef *def = body_def(body, error);
-  if (def == NULL || ms_ty_kind(types, error) != MS_TY_ALTERNATIVE || def->cases.len == 0) return false;
-  for (size_t i = 0; i < def->cases.len; i++) {
-    const MsTyParamList *fs = &def->cases.ptr[i].fields;
-    for (size_t at = 0; at < fs->len; at++) {
-      const MsSpan name = ms_names_span(body->program->names, fs->ptr[at].name);
-      if (!(ms_span_is_text(name, "code") && ms_ty_is(types, fs->ptr[at].ty, MS_BUILTIN_Int)) &&
-          !(ms_span_is_text(name, "message") && ms_ty_is(types, fs->ptr[at].ty, MS_BUILTIN_String))) return false;
-    }
-  }
-  return true;
-}
-
 static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
   const MsDef *def = body_def(body, ty);
   if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE) return false;
@@ -363,29 +348,27 @@ static void check_result(Body *body, const MsFunc *func, MsTy result) {
                      "extern result has non-null pointer type %T; C may return null, so write %T?", result, result);
     return;
   }
-  MsTy error = MS_TY_NONE;
-  const MsTy ok = ms_ty_unwrap_result(types, result, &error);
+  const MsTy ok = ms_ty_unwrap_result(types, result);
+  if (ok != MS_TY_NONE && ms_check_is_user_module(body->program, body->module)) {
+    /* Only the standard library's natives follow the status convention that becomes an Error. */
+    ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                     "an extern cannot return a result: C has no Error to return; return the C value (CErrno[%T] keeps "
+                     "errno) and build the Error in a Manuscript function that calls it", ok);
+    return;
+  }
   if (ok != MS_TY_NONE) {
-    MsStrBuild text = ms_strbuild_new();
     if (!ms_ty_is(types, ok, MS_BUILTIN_Void) && (!crosses_native(body, ok) || body_is_c_struct(body, ok))) {
+      MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "extern Result value has type ");
       append_c_type_name(body, &text, ok);
       ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern Result holds %s, or Void", CROSSES);
       externs_report(body, pos, text);
-    } else if (!reportable_error(body, error)) {
-      ms_strbuild_append_text(&text, "extern error type ");
-      append_c_type_name(body, &text, error);
-      ms_strbuild_append_text(&text, " must be an alternative whose cases carry nothing, `code Int`, `message String`, or "
-                                     "both; the native returns the status 1 + the case index and fills code_out and message_out");
-      externs_report(body, pos, text);
-    } else {
-      ms_strbuild_free(&text);
     }
   } else if (!ms_ty_is(types, result, MS_BUILTIN_Void) && !crosses_native(body, result)) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "extern result has type ");
     append_c_type_name(body, &text, result);
-    ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern returns %s, Void, or a Result of one", CROSSES);
+    ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern returns %s, or Void", CROSSES);
     externs_report(body, pos, text);
   } else {
     check_nested_ptr(body, pos, result);

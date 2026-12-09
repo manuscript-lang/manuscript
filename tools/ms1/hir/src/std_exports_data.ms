@@ -21,7 +21,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/collections/queue.ms	T:Queue	T:HeapEntry	T:PriorityQueue
 @std/collections/sorted.ms	T:SortedEntry	T:SortedRef	T:SortedItem	T:SortedMap	T:SortedSet
 @std/concurrency/promise.ms	T:Promise	T:Placement	T:PromiseOptions	T:Cancel	V:cancel_switch	T:Signal	V:set_options	V:complete	V:promise_when_idle	V:caller_frame	V:promise	V:wait_all	V:wait_first	V:deferred	V:adopt
-@std/concurrency/resilience.ms	T:RetryPolicy	V:retry	T:RateLimiter	V:rate_limiter	T:CircuitError	T:CircuitBreaker	V:map_concurrent	T:Throttle
+@std/concurrency/resilience.ms	T:RetryPolicy	V:retry	T:RateLimiter	V:rate_limiter	V:CIRCUIT_OPEN	T:CircuitBreaker	V:map_concurrent	T:Throttle
 @std/core.ms	T:Error	V:panic	V:print	T:Writable	T:Closeable	T:Iterator	T:Nullable	V:ok_or	T:Result	T:Equal	T:Comparable	T:Clonable	T:Data	T:Stringable	T:Hashable	V:wrap_error	V:join_errors
 @std/intrinsics.ms
 @std/string.ms	T:SplitParts	T:NormalizationForm	V:from_scalars
@@ -43,7 +43,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/data/quote.ms	V:quote_text
 @std/data/semver.ms	T:Version	V:parse
 @std/data/toml.ms	T:TomlValue	T:TomlOptions	V:parse	V:stringify
-@std/data/utf8.ms	V:is_valid	T:Utf8Scalar	T:Utf8Error	V:decode_first	V:decode_last
+@std/data/utf8.ms	V:is_valid	T:Utf8Scalar	T:Utf8Decode	V:decode_first	V:decode_last
 @std/data/uuid.ms	V:namespace_dns	V:namespace_url	V:namespace_oid	V:namespace_x500	V:uuid_v4	V:uuid_v5	V:uuid_v7	V:uuid_version
 @std/data/xml.ms	T:XmlAttribute	T:XmlNode	V:parse	V:escape_text	V:escape_attribute	V:stringify
 @std/data/yaml.ms	T:YamlValue	T:YamlOptions	V:parse	V:parse_all	V:stringify

@@ -1,10 +1,10 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn p() Result[Int, Error] {
+fn p() Int! {
 	return ok(1)
 }
 
-fn f(x Int?) Result[Void, Error] {
+fn f(x Int?) Void! {
 	match x {
 		n => {
 			p()?

@@ -1,9 +1,9 @@
 // conform: tags=diagnostics
 // conform: phase=check
-enum Result[T, E] {
+enum Result[T] {
 	ok(value T)
-	error(cause E)
+	error(cause Error)
 }
 
-fn wrong(value Result[Int, String]) Int => value.get()
+fn wrong(value Int!) Int => value.get()
 // expect-error: MS2001 3:1 declaration Result reuses a prelude name; rename it, because Result always refers to the standard declaration

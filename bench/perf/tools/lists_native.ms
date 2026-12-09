@@ -48,7 +48,7 @@ fn body(w Workload) String {
 	return text + "    return 0\n"
 }
 
-fn run(opts Map[String, String], runs Int) Result[String, Error] {
+fn run(opts Map[String, String], runs Int) String! {
 	out := absolute(opts.get_or("output", ""))
 	ensure_directory(out)
 

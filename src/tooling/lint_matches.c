@@ -82,7 +82,7 @@ static bool payload_type_has_case(const Scan *scan, MsTy scrutinee, const MsArm 
       if (field_def != NULL && field_def->kind == MS_TY_ALTERNATIVE && ms_def_find_case(field_def, name, &ci)) {
         return true;
       }
-      /* For Result[T, E] / generic enums where the payload is a type parameter, check the corresponding type argument. */
+      /* For generic enums where the payload is a type parameter, check the corresponding type argument. */
       const MsTyTable *types = &program->types;
       if (ms_ty_kind(types, field_ty) == MS_TY_VARIABLE) {
         const size_t nargs = ms_ty_arg_count(types, scrutinee);

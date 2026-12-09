@@ -6,11 +6,7 @@ import (
 	expect_equal, expect_false, expect_ok, expect_true from "@std/test/test.ms",
 )
 
-type Failure {
-	detail String
-}
-
-fn relay[T Clonable, E Clonable](result T!E, var visits List[Int]) T!E {
+fn relay[T Clonable](result T!, var visits List[Int]) T! {
 	value := result.clone()?
 	visits.append(1)
 	return ok(value)
@@ -23,35 +19,35 @@ fn text(result Int!) String! {
 
 test "try preserves empty errors and skips success effects" {
 	var visits List[Int] = []
-	expect_true(relay(Result[Int, Error].error(Error("")), visits).is_error())?
+	expect_true(relay(Result[Int].error(Error("")), visits).is_error())?
 	expect_equal(visits.length(), 0)?
-	expect_equal(relay(Result[Int, Error].ok(0), visits).get(), 0)?
+	expect_equal(relay(Result[Int].ok(0), visits).get(), 0)?
 	expect_equal(visits.length(), 1)?
 }
 
 test "try can change the success type" {
 	(
 		expect_equal(
-			text(Result[Int, Error].error(Error("failed"))).err().message,
+			text(Result[Int].error(Error("failed"))).err().message,
 			"failed",
 		)?
 	)
-	expect_equal(text(Result[Int, Error].ok(42)).get(), "42")?
+	expect_equal(text(Result[Int].ok(42)).get(), "42")?
 }
 
 test "try retains aliases and error views" {
 	var visits List[Int] = []
-	original := Failure("before")
-	exact := relay(Result[Int, Failure].error(original.clone()), visits)
-	expect_equal(exact.err().detail, "before")?
+	original := Error("before", details: {"at": "relay"})
+	exact := relay(Result[Int].error(original.clone()), visits)
+	expect_equal(exact.err(), original)?
 }
 
-fn visit[T, E](hold result T!E, var visits List[Int]) &T!E {
+fn visit[T](hold result T!, var visits List[Int]) &T! {
 	visits.append(1)
 	return result
 }
 
-fn tail[T Clonable, E Clonable](result T!E, var visits List[Int]) T!E {
+fn tail[T Clonable](result T!, var visits List[Int]) T! {
 	value := visit(result, visits).clone()?
 	return ok(value)
 }
@@ -78,11 +74,11 @@ fn function_tail(result (fn() Int)!) (fn() Int)! {
 
 test "tail Results evaluate once and retain payload identity" {
 	var visits List[Int] = []
-	original := Failure("before")
-	exact := tail(Result[Int, Failure].error(original), visits)
-	expect_equal(exact.err().detail, "before")?
-	expect_equal(tail(Result[Int, Error].ok(42), visits).get(), 42)?
-	expect_true(tail(Result[Int, Error].error(Error("")), visits).is_error())?
+	original := Error("before", details: {"at": "tail"})
+	exact := tail(Result[Int].error(original.clone()), visits)
+	expect_equal(exact.err(), original)?
+	expect_equal(tail(Result[Int].ok(42), visits).get(), 42)?
+	expect_true(tail(Result[Int].error(Error("")), visits).is_error())?
 	expect_equal(visits, [1, 1, 1])?
 }
 
@@ -94,7 +90,7 @@ test "tail Results preserve cleanup on success and failure" {
 	(
 		expect_equal(
 			tail_cleanup(
-				Result[Int, Error].ok(42),
+				Result[Int].ok(42),
 				visits,
 				first.clone(),
 			).get(),
@@ -107,7 +103,7 @@ test "tail Results preserve cleanup on success and failure" {
 	(
 		expect_true(
 			tail_cleanup(
-				Result[Int, Error].error(Error("")),
+				Result[Int].error(Error("")),
 				visits,
 				second.clone(),
 			).is_error()
@@ -119,7 +115,7 @@ test "tail Results preserve cleanup on success and failure" {
 
 test "function Result payloads keep their calling convention" {
 	original := fn() Int => 42
-	wrapped := Result[fn() Int, Error].ok(original)
+	wrapped := Result[fn() Int].ok(original)
 	value := function_tail(wrapped)?
 	expect_equal(value(), 42)?
 }

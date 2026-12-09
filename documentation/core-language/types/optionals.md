@@ -43,7 +43,7 @@ unknown := null
 wrapped String? := "Ada"
 ```
 
-`T??` collapses to `T?`, whether written directly or produced by instantiating a generic type with a nullable `T` (so `List[Int?].first()` returns `Int?`, not `Int??`). `Result[T, E]` needs both arguments determined, possibly from the expected type. See [compatibility and expected types](compatibility.md).
+`T??` collapses to `T?`, whether written directly or produced by instantiating a generic type with a nullable `T` (so `List[Int?].first()` returns `Int?`, not `Int??`). See [compatibility and expected types](compatibility.md).
 
 ## Passing optional arguments
 
@@ -171,9 +171,9 @@ Through a `:=` binding or a parameter not declared `var`, `counter?.bump()` is r
 
 ## Converting absence to a Result
 
-- `ok_or[T, E](value T?, cause E) Result[T, E]`: prelude function returning `ok` with the payload, or `error(cause)` when `value` is `null`. `cause` is evaluated eagerly; `E` may be any value type.
+- `ok_or[T](value T?, cause Error) T!`: prelude function returning `ok` with the payload, or `error(cause)` when `value` is `null`. `cause` is evaluated eagerly.
 
-Pass the error explicitly. Any function whose error type is `Error` can `?` the result:
+Pass the error explicitly. Any function that returns a result can `?` it:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

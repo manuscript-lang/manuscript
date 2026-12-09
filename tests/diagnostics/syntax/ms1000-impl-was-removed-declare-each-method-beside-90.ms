@@ -7,7 +7,7 @@ enum Failure {
 impl Error for Failure {
     fn message() String => "f"
 }
-fn classify(result: Result[Int, Failure]) Int {
+fn classify(result: Int!) Int {
     match result {
         error(NotFound) => return 1
         ok(value) => return value

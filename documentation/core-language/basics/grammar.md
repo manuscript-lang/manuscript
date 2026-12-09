@@ -121,7 +121,7 @@ ArrowFunction = (Name | "(", [ ParameterNames ], ")"), "=>", (Expression | Simpl
 ParameterNames = ParameterName, { ",", ParameterName } ;
 ParameterName = [ "var" | "move" ], Name ;
 TestDeclaration = "test", PlainStringLiteral, Block ;
-(* A test body behaves as if it returns Result[Void, Error]: completing, bare return, or `return` succeeds; a postfix `?` or return error(...) fails it. *)
+(* A test body behaves as if it returns Void!: completing, bare return, or `return` succeeds; a postfix `?` or return error(...) fails it. *)
 (* Only canonical TestHooks implementations may omit operations; missing hooks are no-ops. *)
 BenchDeclaration = "bench", PlainStringLiteral, [ "per", PositiveInteger ], Block ;
 (* `bench` is contextual: it starts a declaration only before a string literal. The body is one iteration (`per N` says it performs N operations, and `ms bench` then reports per operation), with a test body's result rules and no `fixture`; `ms bench` repeats and times it. *)
@@ -143,7 +143,7 @@ TypeArguments = "[", Type, { ",", Type }, [ "," ], "]" ;
 FunctionType  = "fn", "(", [ [ "var" ], Type, { ",", [ "var" ], Type } ], ")", Type ;
 ```
 
-- A type suffix `?` is `Nullable[T]`; `!` is `Result[T, Error]`, and `!E` with `E` directly after the bang is `Result[T, E]`. Suffixes apply left to right.
+- A type suffix `?` is `Nullable[T]`; `!` makes a result, `T` or an `Error`. Only `Error` may follow the bang directly (`T!Error` is `T!`); any other name there is rejected. Suffixes apply left to right.
 - A `type Name = Type` declares an [alias](../types/named-types.md#aliases): another name for the same type, or with `|` a [type set](../types/generics.md#type-sets) that bounds a type parameter. A `type Name { ... }` declares record fields; an `enum` declares one or more variants. Their methods are receiver methods, `fn Type.name(...)`, written beside the type; a type satisfies an interface by having methods that match it. An `interface` holds only operation signatures. A payloadless variant is `Ready`, without `()`. Names are unique per scope.
 - A result type follows the parameter list with no arrow (`fn double(value Int) Int { ... }`); `->` is rejected with the remedy. An anonymous function with untyped parameters is written `value => value * 2`, `(a, b) => a + b` or `() => 1`; typing a parameter or declaring a result keeps `fn` (`fn(value Int) Int => value * 2`). A longer body goes in braces after `value =>` or after the signature of `fn(value Int) Int`.
 - Named functions (`fn`) need explicit parameter and result types; anonymous ones may infer them ([callback inference](../functions/function-values-and-closures.md#contextual-callback-inference)).

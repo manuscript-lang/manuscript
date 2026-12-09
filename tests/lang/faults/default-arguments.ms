@@ -89,10 +89,10 @@ test "omitted and explicit defaults" {
 	(
 		expect_false(
 			(
-				propagate() != Result[Int, Error].error(
+				propagate() != Result[Int].error(
 					Error("default failure")
 				)
-				or propagate(7) != Result[Int, Error].ok(7)
+				or propagate(7) != Result[Int].ok(7)
 			)
 		)?
 	)

@@ -97,7 +97,7 @@ fn triple(values List[Float]) String {
 	return f"{low} {median(values)} {high}"
 }
 
-fn decode(before, after, out String, pairs Int) Result[Void, Error] {
+fn decode(before, after, out String, pairs Int) Void! {
 	fresh_directory(out)?
 
 	var paths = Map[String, String]()
@@ -170,7 +170,7 @@ fn decode(before, after, out String, pairs Int) Result[Void, Error] {
 	}
 }
 
-fn json_failure(before, after, out String, pairs Int) Result[Void, Error] {
+fn json_failure(before, after, out String, pairs Int) Void! {
 	fresh_directory(out)?
 
 	var paths = Map[String, String]()

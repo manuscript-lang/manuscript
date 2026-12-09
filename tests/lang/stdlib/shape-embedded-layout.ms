@@ -63,9 +63,9 @@ test "a record holds a record and an optional after a Bool" {
 }
 
 test "a Result holds a record with an optional field" {
-	result Result[Opt, Error] := ok(Opt(maybe: 80))
+	result Opt! := ok(Opt(maybe: 80))
 	expect_equal(f"{result}", "ok(Opt(maybe: some(80), name: \"\"))")?
-	flagged Result[Int?, Error] := ok(5)
+	flagged Int?! := ok(5)
 	expect_equal(f"{flagged}", "ok(some(5))")?
 }
 

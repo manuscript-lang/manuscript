@@ -242,7 +242,7 @@ test "some(...) constructor reports MS3000" {
 test "Result[T, E].ok mismatch and uninferred ok(?) inside try" {
 	src_mismatch := """
 		fn wrong() String! {
-			return Result[Int, Error].ok(value: 1)
+			return Result[Int].ok(value: 1)
 		}
 	"""
 	m_diags := diag_lines(src_mismatch)
@@ -251,7 +251,7 @@ test "Result[T, E].ok mismatch and uninferred ok(?) inside try" {
 	expect_true(m_diags[0].contains("expected String!, found Int!"))?
 
 	src_try := """
-		fn unknown() Result[Int, Error] {
+		fn unknown() Int! {
 			number Int := ok(1)?
 			return ok(number)
 		}

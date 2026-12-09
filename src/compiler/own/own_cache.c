@@ -84,14 +84,19 @@ static bool borrows_a_place(const Relays *pass, const MsExpr *call_expr, MsTy er
   return false;
 }
 
-static bool relays_borrowed_error(const Relays *pass, const MsExpr *operand) {
+/* The `Error` a Result fails with, read from the `error` case of its declaration. */
+static MsTy result_error_ty(const Relays *pass, MsTy result) {
   const MsTyTable *types = &pass->program->types;
+  const MsDef *def = ms_ty_is(types, result, MS_BUILTIN_Result) ? ms_check_def_of(pass->program, result) : NULL;
+  const MsTyParamList *cause = def != NULL && def->cases.len == 2 ? &def->cases.ptr[1].fields : NULL; /* ok, then error */
+  return cause != NULL && cause->len == 1 ? cause->ptr[0].ty : MS_TY_NONE;
+}
+
+static bool relays_borrowed_error(const Relays *pass, const MsExpr *operand) {
   const MsTy ty = ms_facts_type(pass->facts, operand->id);
-  if (ty == MS_TY_NONE || !ms_ty_is(types, ty, MS_BUILTIN_Result) || ms_ty_arg_count(types, ty) != 2 ||
-      !ms_own_is_move_ty(pass->classes, ms_ty_args(types, ty)[1])) {
-    return false;
-  }
-  return operand->kind == MS_E_CALL ? borrows_a_place(pass, operand, ms_ty_args(types, ty)[1]) : is_borrowed_param_place(pass, operand);
+  const MsTy error = ty == MS_TY_NONE ? MS_TY_NONE : result_error_ty(pass, ty);
+  if (error == MS_TY_NONE) return false;
+  return operand->kind == MS_E_CALL ? borrows_a_place(pass, operand, error) : is_borrowed_param_place(pass, operand);
 }
 
 static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr *value) {

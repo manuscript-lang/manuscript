@@ -9,25 +9,21 @@ type Counter {
 	calls Int
 }
 
-type Pending {
-	values List[Int]
-}
-
 fn counted(var counter Counter) Counter {
 	counter.calls += 1
 	return counter.clone()
 }
 
-fn require_value[T, E](cause E, value T?) T!E {
+fn require_value[T](move cause Error, move value T?) T! {
 	return ok_or(value, cause)
 }
 
-fn require_lazy[T, E](create fn() E, move value T?) T!E {
+fn require_lazy[T](create fn() Error, move value T?) T! {
 	if value != null { return ok(value) }
 	return error(create())
 }
 
-fn success_only[T, E](hold value T!E) &T? {
+fn success_only[T](hold value T!) &T? {
 	if item := value { return item }
 	return null
 }
@@ -80,30 +76,32 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 	var counter = Counter(0)
 	present Int? := 0
 	missing Int? := null
+	counted_cause := fn() Error => Error(counted(counter).calls.to_string())
 	(
 		expect_false(
 			require_value(
-				counted(counter),
+				counted_cause(),
 				present,
 			).get() != 0 or counter.calls != 1
 		)?
 	)
 
-	var cause = require_value(counter.clone(), missing).err().clone()
-	cause.calls = 2
-	expect_equal(counter.calls, 1)?
+	original := Error("absent", kind: "ENOENT")
+	var cause = require_value(original.clone(), missing).err().clone()
+	cause.message = "edited"
+	expect_equal(original.message, "absent")?
 
-	create := fn() Counter => Counter(10)
+	create := fn() Error => Error("ten")
 	expect_false(require_lazy(create, present).get() != 0 or counter.calls != 1)?
 
 	error_result := require_lazy(create, missing)
-	expect_equal(error_result.err().calls, 10)?
+	expect_equal(error_result.err().message, "ten")?
 
 	var lazy_cause = error_result.err().clone()
-	lazy_cause.calls = 4
-	expect_equal(error_result.err().calls, 10)?
+	lazy_cause.message = "four"
+	expect_equal(error_result.err().message, "ten")?
 
-	failure Counter!Pending := error(Pending([1, 2]))
+	failure Counter! := error(Error("pending", details: {"values": "1,2"}))
 	expect_true(success_only(failure) == null)?
 
 	success Counter! := ok(counter.clone())
@@ -182,11 +180,11 @@ test "Map fold uses ordered snapshots and returns independent accumulators" {
 	expect_equal(initial.length(), 0)?
 	expect_equal(untouched, ["empty copy"])?
 
-	success Int!Counter := ok(2)
+	success Int! := ok(2)
 	var chain_1 = Map[String, Int]()
 	chain_1.add("a", 3)
 
-	nested := chain_1.fold(success.clone(), (acc, k, v) => acc.map(n => (n + v)))
+	nested := chain_1.fold(success.clone(), (acc, k, v) => acc.clone().map(n => (n + v)))
 	expect_equal(nested.get(), 5)?
 	expect_true(empty_calls.is_empty())?
 }

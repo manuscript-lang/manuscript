@@ -78,7 +78,7 @@ MatchExpression = "match", Expression, ":", NEWLINE, INDENT,
 | `==`, `!=` | Same exact type satisfying Equal | Bool |
 | `not` | Bool | Bool |
 | `and`, `or` | Both Bool | Bool |
-| postfix `?` | Result[T, E], with a compatible enclosing Result error type | T on success; propagates E on failure |
+| postfix `?` | T!, in a function that returns a result | T on success; returns the Error on failure |
 
 Decimal, BigInt, Duration, Instant, and Result rows apply only to the standard declarations; a local type with the same name does not enable them.
 

@@ -22,7 +22,7 @@ fn maybe(name String, present Bool) Res? {
 	return if present { Res(name.clone()) } else { null }
 }
 
-fn make(name String) Res!Error {
+fn make(name String) Res! {
 	return ok(Res(name.clone()))
 }
 

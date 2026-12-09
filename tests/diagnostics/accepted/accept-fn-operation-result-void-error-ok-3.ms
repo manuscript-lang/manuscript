@@ -1,8 +1,8 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn operation() Result[Void, Error] => ok()
+fn operation() Void! => ok()
 
-fn caller() Result[Int, Error] {
+fn caller() Int! {
 	operation()?
 	return ok(1)
 }

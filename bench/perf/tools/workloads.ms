@@ -85,7 +85,7 @@ fn evidence(dir, name String, n Int, input String, measured Measured) Void {
 	write_text(f"{dir}/samples.json", dump(jobject(doc)))
 }
 
-fn run(work String, n Int) Result[String, Error] {
+fn run(work String, n Int) String! {
 	var rows = [header()]
 	root := "bench/agent/challenges"
 

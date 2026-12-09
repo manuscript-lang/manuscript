@@ -10,20 +10,16 @@ type Counter {
 	calls Int
 }
 
-type Pending {
-	values List[Int]
-}
-
 fn bump(var counter Counter) Int {
 	counter.calls += 1
 	return 9
 }
 
-fn map_result[T, E, U](hold value T!E, transform fn(T) U) &U!E {
+fn map_result[T, U](move value T!, transform fn(move T) U) U! {
 	return value.map(transform)
 }
 
-fn chain_result[T, E, U](hold value T!E, transform fn(T) U!E) &U!E {
+fn chain_result[T, U](move value T!, transform fn(move T) U!) U! {
 	return value.and_then(transform)
 }
 
@@ -71,21 +67,21 @@ fn unexpected_text(value Int) String {
 	return panic("transform must not run for errors")
 }
 
-fn unexpected_chain(value Int) String!Counter {
+fn unexpected_chain(value Int) String! {
 	return panic("chain must not run for errors")
 }
 
-test "Result preserves unconstrained payloads and success-only composition" {
-	counter := Counter(0)
-	failure Int!Counter := error(counter.clone())
-	success Int!Counter := ok(0)
+test "Result keeps its error and composes on success only" {
+	cause := Error("zero", kind: "EZERO")
+	failure Int! := error(cause.clone())
+	success Int! := ok(0)
 	skipped := map_result(failure.clone(), unexpected_text)
 	expect_false(not (skipped.is_error()) or skipped.is_ok())?
 
 	var skipped_cause = skipped.err().clone()
-	skipped_cause.calls = 2
-	expect_equal(counter.calls, 0)?
-	expect_equal(skipped.err().calls, 0)?
+	skipped_cause.message = "two"
+	expect_equal(cause.message, "zero")?
+	expect_equal(skipped.err().message, "zero")?
 
 	mapped := success.clone().map(value => value.to_string())
 	expect_equal(mapped.get(), "0")?
@@ -94,26 +90,24 @@ test "Result preserves unconstrained payloads and success-only composition" {
 	expect_false(not (propagated.is_error()))?
 
 	var propagated_cause = propagated.err().clone()
-	propagated_cause.calls = 4
-	expect_equal(counter.calls, 0)?
+	propagated_cause.message = "four"
+	expect_equal(cause.message, "zero")?
 
 	produced := success.clone().and_then(
-		value => Result[String, Counter].error(counter.clone())
+		value => Result[String].error(cause.clone())
 	)
 	expect_false(not (produced.is_error()))?
 
 	var produced_cause = produced.err().clone()
-	produced_cause.calls = 6
-	expect_equal(counter.calls, 0)?
-	expect_equal(produced.err().calls, 0)?
+	produced_cause.message = "six"
+	expect_equal(cause.message, "zero")?
+	expect_equal(produced.err().kind, "EZERO")?
 
-	collection_error Bool!Pending := error(Pending([1]))
-	var pending = Pending(
-		collection_error.clone().map(flag => not flag).err().values.clone()
-	)
-	pending.values.append(2)
-	expect_equal(pending.values, [1, 2])?
-	expect_equal(collection_error.err().values, [1])?
+	collection_error Bool! := error(Error("pending", details: {"first": "1"}))
+	var details = collection_error.clone().map(flag => not flag).err().details.clone()
+	details.add("second", "2")
+	expect_equal(details.length(), 2)?
+	expect_equal(collection_error.err().details.length(), 1)?
 
 	limits := JsonOptions(max_bytes: 1)
 	record JsonOptions! := ok(limits.clone())
@@ -134,23 +128,23 @@ test "Result preserves unconstrained payloads and success-only composition" {
 
 test "Result fallbacks are eager or lazy, and closures copy their receivers" {
 	var counter = Counter(0)
-	success Int!Counter := ok(0)
-	failure Int!Counter := error(counter.clone())
+	success Int! := ok(0)
+	failure Int! := error(Error("zero"))
 	expect_false(success.clone().get_or(bump(counter)) != 0 or counter.calls != 1)?
 
-	create := fn(cause Counter) Int => 12
-	unexpected := fn(cause Counter) Int => panic("fallback must stay lazy")
+	create := fn(move cause Error) Int => 12
+	unexpected := fn(move cause Error) Int => panic("fallback must stay lazy")
 
 	// `get_or_else` takes its receiver, so a reusable value states the copy.
-	lazy := fn(fallback fn(Counter) Int) Int => success.clone().get_or_else(fallback)
+	lazy := fn(fallback fn(move Error) Int) Int => success.clone().get_or_else(fallback)
 	expect_false(lazy(unexpected) != 0)?
 	expect_false(failure.clone().get_or_else(create) != 12)?
 
 	extract := failure.clone().err
 	var extracted = extract().clone()
-	extracted.calls = 3
-	expect_equal(failure.err().calls, 0)?
-	expect_equal(extracted.calls, 3)?
+	extracted.message = "three"
+	expect_equal(failure.err().message, "zero")?
+	expect_equal(extracted.message, "three")?
 	expect_equal(success.clone().map(n => n.to_string()).get(), "0")?
 	expect_equal(success.clone().and_then(n => ok(n.to_string())).get(), "0")?
 }

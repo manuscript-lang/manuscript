@@ -2,8 +2,8 @@
 // conform: phase=check
 import TextError from "@std/errors.ms"
 import panic from "@std/faults.ms"
-fn fail[T](message String) Result[T, TextError] => error(TextError(message))
-fn fail_cause[T, E Error](cause E) Result[T, E] => error(cause)
+fn fail[T](message String) T! => error(TextError(message))
+fn fail_cause[T, E Error](cause E) T! => error(cause)
 fn absent[T]() T? => null
 fn identity[T](value T) T => value
 fn convert[T, U](value T) U? => null

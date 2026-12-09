@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn both[T, E Error](cause E, r Result[T, E]) Void => return
+fn both[T, E Error](cause E, r T!) Void => return
 
 fn first(cause Error) Void => both(cause: cause, r: f())
 // expect-error: MS3000 3:14 a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'

@@ -5,7 +5,7 @@ import (
 	hex_decode,
 	hex_encode,
 	utf16_decode from "@std/data/encoding.ms",
-	Utf8Error, Utf8Scalar, decode_first, decode_last from "@std/data/utf8.ms",
+	Utf8Decode, Utf8Scalar, decode_first, decode_last from "@std/data/utf8.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
@@ -103,9 +103,9 @@ fn run_neighbor(c Case) Int! {
 	} else if which == 4 {
 		expect_equal(utf16_decode(c.data, false, 4096), c.expected_text)?
 	} else if which == 5 {
-		expect_equal(decode_first(c.scalar, 0), ok(Utf8Scalar(233, 2)))?
+		expect_equal(decode_first(c.scalar, 0), Utf8Decode.Scalar(Utf8Scalar(233, 2)))?
 	} else {
-		expect_equal(decode_last(c.scalar, 2), ok(Utf8Scalar(233, 2)))?
+		expect_equal(decode_last(c.scalar, 2), Utf8Decode.Scalar(Utf8Scalar(233, 2)))?
 	}
 
 	return ok(c.weight)

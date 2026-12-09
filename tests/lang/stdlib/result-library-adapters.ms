@@ -2,61 +2,55 @@
 // conform: phase=test
 import (
 	Bytes from "@std/bytes.ms",
+	wrap_error from "@std/core.ms",
 	expect_equal, expect_error, expect_ok from "@std/test/test.ms",
 	Duration, parse_duration from "@std/time.ms",
 )
 
-enum InputFailure {
-	Binary(cause Error)
-	Time(cause Error)
-	MissingPrefix
-	MissingKey(value UInt)
-}
-
-fn read_number(data Bytes) UInt64!InputFailure {
-	decoded := data.uvarint(0).map_error(cause => InputFailure.Binary(cause.clone()))?
+fn read_number(data Bytes) UInt64! {
+	decoded := data.uvarint(0).map_error(cause => wrap_error("read number", cause))?
 	return ok(decoded.value)
 }
 
-fn read_duration(text String) Duration!InputFailure {
-	return parse_duration(text).map_error(cause => InputFailure.Time(cause.clone()))
+fn read_duration(text String) Duration! {
+	return parse_duration(text).map_error(cause => wrap_error("read duration", cause))
 }
 
-fn read_prefixed(text String) String!InputFailure {
-	return ok_or(text.cut_prefix("name=").clone(), InputFailure.MissingPrefix)
+fn read_prefixed(text String) String! {
+	return ok_or(text.cut_prefix("name=").clone(), Error("missing prefix", kind: "ENOENT"))
 }
 
-fn sorted_index(values List[UInt], target UInt) UInt!InputFailure {
+fn sorted_index(values List[UInt], target UInt) UInt! {
 	position := values.binary_search(target)
-	if not position.found { return error(InputFailure.MissingKey(target)) }
+	if not position.found {
+		return error(Error("missing key", kind: "ENOENT", details: {"key": target.to_string()}))
+	}
 
 	return ok(position.index)
 }
 
-test "library results compose with failure values without a reporting implementation" {
+test "library errors gain context with map_error and keep their kind" {
 	number := expect_ok(read_number(Bytes([172, 2])))?
 	expect_equal(number, 300)?
-	expect_equal(
-		(expect_error(read_number(Bytes([128])))?),
-		InputFailure.Binary(Error("incomplete varint", kind: "EBADMSG"))
-	)?
+
+	binary := expect_error(read_number(Bytes([128])))?
+	expect_equal(binary.message, "read number: incomplete varint")?
+	expect_equal(binary.kind, "EBADMSG")?
 
 	duration := expect_ok(read_duration("1.5us"))?
 	expect_equal(duration.to_nanoseconds(), 1500)?
-	expect_equal(
-		(expect_error(read_duration("invalid"))?),
-		InputFailure.Time(Error("invalid data", kind: "EBADMSG"))
-	)?
+
+	time := expect_error(read_duration("invalid"))?
+	expect_equal(time.message, "read duration: invalid data")?
+	expect_equal(time.kind, "EBADMSG")?
 }
 
-test "absence adapters and sorted lookup retain an explicit failure type" {
+test "absence adapters and sorted lookup fail with a kind and details" {
 	value := expect_ok(read_prefixed("name=value"))?
 	expect_equal(value, "value")?
-	expect_equal((expect_error(read_prefixed("missing"))?), InputFailure.MissingPrefix)?
+	expect_equal((expect_error(read_prefixed("missing"))?).kind, "ENOENT")?
 	expect_equal((expect_ok(sorted_index([1, 3, 3], 3))?), 1)?
-	expect_equal(
-		(expect_error(sorted_index([1, 3, 3], 2))?), InputFailure.MissingKey(2)
-	)?
+	expect_equal((expect_error(sorted_index([1, 3, 3], 2))?).details["key"], "2")?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

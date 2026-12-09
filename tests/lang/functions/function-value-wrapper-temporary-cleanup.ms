@@ -143,7 +143,7 @@ test "function failed temporary close retains older caller owner" {
 	expect_equal(log_text(path)?, "98,99,")?
 }
 
-fn wrapped_result(path String) Result[Resource, String] {
+fn wrapped_result(path String) Resource! {
 	return ok(Resource(70, path.clone()))
 }
 
@@ -152,9 +152,9 @@ test "function Result and loop condition temporaries close each time" {
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?
 
-	result := fn(value Result[Resource, String]) Bool => value.is_ok()
+	result := fn(value Resource!) Bool => value.is_ok()
 	expect_equal(result(wrapped_result(path)), true)?
-	expect_equal(result(error("absent")), false)?
+	expect_equal(result(error(Error("absent"))), false)?
 
 	reader := fn(value Resource?) Bool => value != null
 	var count = 0

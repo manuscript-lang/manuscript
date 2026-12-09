@@ -94,7 +94,7 @@ fn mbps(r Rate) Float {
 	return r.bytes.to_float() / r.nanos.to_float() * 1000.0
 }
 
-fn run(names List[String]) Result[String, Error] {
+fn run(names List[String]) String! {
 	fetch_corpora()?
 
 	node := must("node", capture("node", ["bench/perf/json/node.js"].concat(names)))?

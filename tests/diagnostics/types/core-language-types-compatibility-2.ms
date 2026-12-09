@@ -8,11 +8,11 @@ type Input {
 
 input := Input([null, "Ada"])
 nested List[List[Int]] := [[], [1]]
-success Result[Int, Error] := ok(1)
-failure Result[Int, Error] := error(Error("unavailable"))
-// Rejected: the result error type cannot be inferred from ok's payload.
+success Int! := ok(1)
+failure Int! := error(Error("unavailable"))
+// A constant cannot hold a result built by a call.
 incomplete := ok(1)
 // expect-error: MS3070 9:10 a constant takes literals, operators, collections, and other constants; compute this value in a function
-// expect-error: MS3070 11:31 a constant takes literals, operators, collections, and other constants; compute this value in a function
-// expect-error: MS3070 12:31 a constant takes literals, operators, collections, and other constants; compute this value in a function
+// expect-error: MS3070 11:17 a constant takes literals, operators, collections, and other constants; compute this value in a function
+// expect-error: MS3070 12:17 a constant takes literals, operators, collections, and other constants; compute this value in a function
 // expect-error: MS3070 14:15 a constant takes literals, operators, collections, and other constants; compute this value in a function

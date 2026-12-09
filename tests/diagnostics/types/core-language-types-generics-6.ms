@@ -2,9 +2,9 @@
 // conform: phase=check,parse
 // conform: origin=documentation/core-language/types/generics.md:103
 
-fn fail[T](message String) Result[T, Error] => error(Error(message))
+fn fail[T](message String) T! => error(Error(message))
 
-fn first() Result[Int, Error] => fail("empty")  // T = Int
+fn first() Int! => fail("empty")  // T = Int
 
-failed Result[Int, Error] := fail("empty")
-// expect-error: MS3070 9:30 a constant takes literals, operators, collections, and other constants; compute this value in a function
+failed Int! := fail("empty")
+// expect-error: MS3070 9:16 a constant takes literals, operators, collections, and other constants; compute this value in a function

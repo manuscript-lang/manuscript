@@ -8,3 +8,5 @@ Apply when: adding a fallible native (declare `-> u8`, put `out` before `err`, s
 Rules: keep the status table in `.ms`, not in lowering. A module that words a status differently is a special case in `msstd_status_error` (filesystem not-found today); the Rust era read `// ms: words` comments instead.
 Evidence: [lower_native.c](../../../src/compiler/lower/lower_native.c), [core.ms](../../../src/stdlib/core/core.ms), [status.h](../../../src/abi/status.h).
 Verify: `BigInt.divide` by zero gives `invalid input` with kind `EINVAL`; `canonicalize("/nonexistent/file")` gives `file or directory not found: /nonexistent/file`.
+
+Verified (2026-12-09): the convention is for the standard library's natives only. A program's own `extern fn f() T!` is rejected ("an extern cannot return a result"): lowering never gave it a status call, so it would have read a C return value as a Manuscript result. The older check for a custom extern error enum (`code`/`message` cases) was removed with custom error types; it never had a lowering either. Fixture: `tests/diagnostics/types/extern-signature-rejected.ms`.

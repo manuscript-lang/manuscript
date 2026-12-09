@@ -44,12 +44,12 @@ fn ident[T](hold x T) &T {
 	return x
 }
 
-fn checked(n Int) Result[Int, Error] {
+fn checked(n Int) Int! {
 	if n < 0 { return error(Error("negative")) }
 	return ok(n + 1)
 }
 
-fn chain(n Int) Result[Int, Error] {
+fn chain(n Int) Int! {
 	v := checked(n)?
 	return ok(v)
 }

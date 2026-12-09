@@ -63,11 +63,11 @@ Runs `operation` until it succeeds, `retryable` rejects its error, or `policy.at
 `operation` receives the attempt number, starting at 1. `retryable` defaults to retrying every error.
 Waiting uses `sleep`, so cancelling the task ends the wait. The operation always runs once, so a policy with fewer than one attempt still runs it once.
 */
-export fn retry[T, E](
+export fn retry[T](
 	policy RetryPolicy,
-	operation fn(Int) T!E,
-	retryable(fn(E) Bool)? = null
-) T!E {
+	operation fn(Int) T!,
+	retryable(fn(Error) Bool)? = null
+) T! {
 	var attempt = 1
 
 	while true {
@@ -80,7 +80,7 @@ export fn retry[T, E](
 	}
 }
 
-fn retry_wanted[T, E](retryable(fn(E) Bool)?, result T!E) Bool {
+fn retry_wanted[T](retryable(fn(Error) Bool)?, result T!) Bool {
 	accepts := retryable
 	if accepts == null { return true }
 
@@ -171,20 +171,11 @@ export fn rate_limiter(count, burst Int) RateLimiter! {
 	))
 }
 
-// Why a circuit breaker call produced no result: the circuit was open, or the call
-// failed.
-export enum CircuitError[E] {
-	// The circuit is open: the call was not made.
-	Open
-	// The call ran and failed with this error.
-	Failed(
-		// The error the call returned.
-		error E
-	)
-}
+// The `kind` of the error a circuit breaker returns while its circuit is open.
+export CIRCUIT_OPEN := "ECIRCUITOPEN"
 
 /*
-Stops calling something that keeps failing. After `threshold` failures in a row the circuit opens, and calls fail at once with `Open`.
+Stops calling something that keeps failing. After `threshold` failures in a row the circuit opens, and calls fail at once with an error of kind `CIRCUIT_OPEN`.
 After `cooldown`, one call is let through: success closes the circuit, and failure opens it again.
 
 <!-- manuscript-example: {"mode":"fragment","given":["request String"]} -->
@@ -222,10 +213,12 @@ fn CircuitBreaker.is_open() Bool {
 }
 
 // Runs `operation` unless the circuit is open, and records the outcome. An open
-// circuit returns `CircuitError.Open` without calling it; a failed call returns
-// `CircuitError.Failed` with the error.
-fn var CircuitBreaker.call[T, E](operation fn() T!E) T!CircuitError[E] {
-	if self.is_open() { return error(CircuitError.Open) }
+// circuit returns an error of kind `CIRCUIT_OPEN` without calling it; a failed call
+// returns the operation's own error unchanged.
+fn var CircuitBreaker.call[T](operation fn() T!) T! {
+	if self.is_open() {
+		return error(Error("circuit breaker is open", kind: CIRCUIT_OPEN))
+	}
 
 	result := operation()
 
@@ -239,7 +232,7 @@ fn var CircuitBreaker.call[T, E](operation fn() T!E) T!CircuitError[E] {
 		}
 	}
 
-	return result.map_error(err => CircuitError.Failed(err))
+	return result
 }
 
 // Applies `work` to every item with at most `limit` running at once and returns the

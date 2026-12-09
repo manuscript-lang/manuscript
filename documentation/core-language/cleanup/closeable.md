@@ -60,7 +60,7 @@ To close one part of a holder that stays in use (a connection's output side), ta
 
 ## A close returns a Result
 
-`close()` returns `Void!`, which is `Result[Void, Error]`: releasing a resource can fail, and the failure is a value. A type whose release cannot fail returns `ok()`.
+`close()` returns `Void!`: releasing a resource can fail, and the failure is a value. A type whose release cannot fail returns `ok()`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -88,7 +88,7 @@ The scope-end close behaves like `gate.close()?`: a failed close becomes the fun
 
 - If the scope is already returning an error, that error is kept and a close error after it is dropped.
 - Call `close()` yourself to handle the failure. The call moves the binding, so the scope end does not close it again, and a failure you handled is not returned twice. Like any `Result`, the call needs `?`, `if v := x` or `void`.
-- A close with nowhere to return its error is a fault, never silently ignored: a function that does not return `Result[_, Error]`, a part of a holder, a replaced or temporary value.
+- A close with nowhere to return its error is a fault, never silently ignored: a function that does not return a result, a part of a holder, a replaced or temporary value.
 - A fault or cancellation runs each close and discards its result; the failure being reported takes precedence.
 
 A close failure does not skip other actions. After a failed release, leave the object unusable or quarantined; faults and remaining obligations go to the host.

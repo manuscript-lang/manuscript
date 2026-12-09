@@ -216,7 +216,7 @@ type ResultTokens {
 	at Int = 0
 }
 
-fn var ResultTokens.next() Result[Result[Token, Error]?, Error] {
+fn var ResultTokens.next() Token!?! {
 	self.at += 1
 	if self.at > 1 { return ok(null) }
 

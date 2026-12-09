@@ -1,10 +1,7 @@
 // expect-stdout: close 1
 // expect-stdout: close 3
 // expect-stdout: close 4
-// expect-stdout: close 5
-// expect-stdout: close 6
 // expect-stdout: close 7
-// expect-stdout: close 8
 // expect-stdout: close 9
 // expect-stdout: close 13
 // expect-stdout: close 14
@@ -20,40 +17,26 @@ fn move Marker.close() Void! {
 
 fn present(id Int) Marker? => Marker(id)
 
-fn success(id Int) Marker!Int => ok(Marker(id))
-
-fn failure(id Int) Int!Marker => error(Marker(id))
+fn success(id Int) Marker! => ok(Marker(id))
 
 fn optional_cause() Void {
-	_kept := ok_or(present(1), 0)
+	_kept := ok_or(present(1), Error("absent"))
 }
 
 fn result_error_map() Void {
-	_kept := success(3).map_error(cause => cause + 1)
+	_kept := success(3).map_error(cause => Error("mapped", kind: cause.kind))
 }
 
 fn result_optional() Void {
 	_kept := success(4).to_optional()
 }
 
-fn result_map() Void {
-	_kept := failure(5).map(item => item + 1)
-}
-
-fn result_then() Void {
-	_kept := failure(6).and_then(item => ok(item + 1))
-}
-
 fn transformed_map() Void {
 	void success(7).map(item => item.id)
 }
 
-fn transformed_error() Void {
-	void failure(8).map_error(item => item.id)
-}
-
 fn transformed_then() Void {
-	mapped Int!Int := success(9).and_then(item => ok(item.id))
+	mapped Int! := success(9).and_then(item => ok(item.id))
 	void mapped
 }
 
@@ -69,10 +52,7 @@ fn main() Void {
 	optional_cause()
 	result_error_map()
 	result_optional()
-	result_map()
-	result_then()
 	transformed_map()
-	transformed_error()
 	transformed_then()
 	optional_or_else()
 	result_or_else()

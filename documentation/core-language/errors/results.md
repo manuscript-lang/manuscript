@@ -5,7 +5,7 @@ weight = 1
 
 # Expected failures with Result
 
-Use `Result[T, E]` when an operation succeeds with `T` or fails with an expected error `E`. `E` may be any value type. Most failures use the prelude type [`Error`](#the-error-type). `Result`, `ok`, `error`, and `Error` are in the prelude.
+Write `T!` for an operation that succeeds with a `T` or fails with an expected error. The failure is always the prelude type [`Error`](#the-error-type); there is no custom error type. `ok`, `error`, and `Error` are in the prelude.
 
 Return `ok(value: ...)` for success and `error(cause: ...)` for failure. Both are ordinary values. A caller can test the Result with `is_error()`, read the success value with `if v := x`, or pass the error on with `?`. Validate runtime input with ordinary conditions before doing the work.
 
@@ -15,7 +15,7 @@ Save this as `quantity.ms` and run `ms run quantity.ms`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"Quantity: 3\nQuantity must be positive\n"} -->
 ```manuscript
-fn quantity(value Int) Result[Int, Error] {
+fn quantity(value Int) Int! {
     if value <= 0 {
         return error(Error("Quantity must be positive", kind: "EINVAL"))
     }
@@ -46,9 +46,9 @@ Quantity must be positive
 
 Both calls return normally. The second returns an error value, and `show` chooses how to present it. Use [`?`](propagation.md) when the caller should pass that error on instead.
 
-## Shorthand: `T!` and `T!E`
+## The result type is written `T!`
 
-`T!` is `Result[T, Error]` and `T!E` (with no space before `E`) is `Result[T, E]`, mirroring `T?` for optionals. Use `T!E` for a failure that is not an `Error`. `Result[T, E]` stays valid. `T!Error` says the same as `T!`, so `ms fmt` writes it as `T!`.
+`T!` mirrors `T?` for optionals. It is the only spelling: there is no `Result[...]` type to write, and nothing but `Error` may follow the `!`. `T!Error` says the same as `T!`, so `ms fmt` writes it as `T!`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -58,7 +58,9 @@ fn parse_port(text String) Int! {
 }
 ```
 
-Suffixes apply left to right: `Int?!` is `Result[Int?, Error]` and `Int!?` is an optional `Result[Int, Error]`. A function type needs parentheses first, as with `?`: `(fn() Int)!`.
+Suffixes apply left to right: `Int?!` is a result holding an optional `Int`, and `Int!?` is an optional result. A function type needs parentheses first, as with `?`: `(fn() Int)!`.
+
+Every failure is an `Error`, and an `Error` owns everything in it, so a failure never borrows from another value.
 
 ## The Error type
 
@@ -100,48 +102,38 @@ fn describe(id Int) String {
 
 Standard-library failures are `Error` values too: branch on `kind`, read `details`, and do not import a per-module error type. Two errors are equal when their three fields are equal.
 
-## Returning a domain error
+## Telling failures apart
 
-An `Error` fits most code. Use your own type as `E` when callers need typed payloads or exhaustive cases.
+Callers branch on `kind`. Give a failure of your own a kind with its own prefix, and export the kind as a constant so callers do not retype the string:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import Decimal from "@std/math/decimal.ms"
 
-enum DiscountError {
-    InvalidPrice
-    InvalidPercent
-}
+export INVALID_PRICE := "EPRICE"
+export INVALID_PERCENT := "EPERCENT"
 
-fn discount(price, percent Decimal) Result[Decimal, DiscountError] {
+fn discount(price, percent Decimal) Decimal! {
     if price < 0d {
-        return error(InvalidPrice)
+        return error(Error("price is negative", kind: INVALID_PRICE))
     }
     if percent < 0d or percent > 100d {
-        return error(InvalidPercent)
+        return error(Error("percent is outside 0 to 100", kind: INVALID_PERCENT))
     }
 
     return ok(price * (1d - percent / 100d))
 }
-```
 
-The function validates inputs, returns an explicit error for each failure, and wraps the result in `ok`.
-
-## Handling the result
-
-This continues the declarations above:
-
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
-```manuscript
 fn discount_message(price, percent Decimal) String {
-    if value := discount(price, percent) {
-        return f"Discounted price: {value}"
-    }
+    outcome := discount(price, percent)
+    if value := outcome { return f"Discounted price: {value}" }
+    if outcome.err().kind == INVALID_PERCENT { return "Use a percent from 0 to 100." }
+
     return "Discount could not be calculated."
 }
 ```
 
-This caller discards the cause. To use it, call `err()` after `is_error()`, or [propagate it with `?`](propagation.md).
+When every outcome is expected and the caller must handle each one, that is not a failure: return a plain enum and `match` it. `decode_first` in `@std/data/utf8.ms` returns `Utf8Decode`, with the cases `Scalar`, `InvalidData` and `Incomplete`, for this reason.
 
 ## Checking, extracting, and composing
 
@@ -150,18 +142,18 @@ This caller discards the cause. To use it, call `err()` after `is_error()`, or [
 | `is_ok()`, `is_error()` | Test the case, including successful zero, false, or Void values |
 | `get() T` | Return the successful payload; on an error, [fault](faults.md) |
 | `get_or(default T?) T` | Return the successful payload, or `default` on an error |
-| `err() E` | Return the error payload; fault on success |
-| `get_or_else(create fn(E) T) T` | Return the successful payload, or call `create` once with the original error on failure |
-| `or_else(create fn(move E) Result[T, E]) Result[T, E]` | Take the Result: keep a success, or hand the error to `create` once and return its Result |
-| `map_error[F](transform fn(move E) F) Result[T, F]` | Take the Result and hand an error to `transform` once; preserve a success unchanged |
-| `map[U](transform fn(move T) U) Result[U, E]` | Take the Result and hand a success to `transform` once; preserve an error unchanged |
-| `and_then[U](transform fn(move T) Result[U, E]) Result[U, E]` | Take the Result; on success, return the callback's Result; preserve an existing error |
+| `err() &Error` | Borrow the error; fault on success |
+| `get_or_else(create fn(move Error) T) T` | Return the successful payload, or call `create` once with the original error on failure |
+| `or_else(create fn(move Error) T!) T!` | Take the Result: keep a success, or hand the error to `create` once and return its Result |
+| `map_error(transform fn(move Error) Error) T!` | Take the Result and hand an error to `transform` once; preserve a success unchanged |
+| `map[U](transform fn(move T) U) U!` | Take the Result and hand a success to `transform` once; preserve an error unchanged |
+| `and_then[U](transform fn(move T) U!) U!` | Take the Result; on success, return the callback's Result; preserve an existing error |
 
-`map` wraps the callback's value in `ok`, even if it is a Result or nullable. `and_then` requires the same `E`; translate unrelated errors with ordinary functions. The four combinators move their receiver: `.clone()` a Result you still need.
+`map` wraps the callback's value in `ok`, even if it is a Result or nullable. The four combinators move their receiver: `.clone()` a Result you still need.
 
 This fragment uses `discount` above:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\nfn discount(price Decimal, percent Decimal) Decimal! {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 price := discount(price: 20d, percent: 10d).get_or(0d)
 text := discount(price: 20d, percent: 10d).map(value => value.to_string())
@@ -177,7 +169,7 @@ Callbacks run sequentially in the caller's context; faults and cancellation prop
 ```manuscript
 import Decimal from "@std/math/decimal.ms"
 
-fn successful_price(outcome Result[Decimal, Error]) Decimal? {
+fn successful_price(outcome Decimal!) Decimal? {
     return outcome.to_optional()
 }
 ```
@@ -186,30 +178,28 @@ To turn absence into an error, use [`ok_or`](../types/optionals.md#converting-ab
 
 ## Discarding a result
 
-A standalone call such as `discount(price: 20d, percent: 10d)` discards both outcomes, and the checker rejects it, including for `Result[Void, E]`. Handle it with `if v := x`, `?`, or return it. To ignore it deliberately, put `void` in front:
+A standalone call such as `discount(price: 20d, percent: 10d)` discards both outcomes, and the checker rejects it, including for `Void!`. Handle it with `if v := x`, `?`, or return it. To ignore it deliberately, put `void` in front:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\nfn discount(price Decimal, percent Decimal) Decimal! {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 void discount(price: 20d, percent: 10d)
 ```
 
 The initializer still runs and the outcome is dropped unread. Several `void` statements may share a scope. This does not handle an error or stop a fault.
 
-## Converting a domain error to Error
+## Adding context to an error
 
-`?` forwards the error type unchanged and never converts one. Translate a domain error with an ordinary function or `map_error`:
+`?` passes the error up unchanged. To change it on the way, use `map_error`:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\nfn discount(price Decimal, percent Decimal) Decimal! {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
-fn discount_error(cause DiscountError) Error {
-    return Error("discount failed", kind: "EINVAL")
-}
+import wrap_error from "@std/core.ms"
 
 fn discount_checked(price, percent Decimal) Decimal! {
-    return discount(price, percent).map_error(discount_error)
+    return discount(price, percent).map_error(cause => wrap_error("discount", cause))
 }
 ```
 
-Add context with `wrap_error(context, cause)` from `@std/core.ms`: `error(wrap_error("read config", cause))` reports `read config: <cause message>`, keeps the kind and details, and stores the original message in `details["cause"]`. `join_errors(errors)` combines several errors into one `Error` whose message holds theirs, one per line, with a `count` detail (none when the list is empty).
+`wrap_error(context, cause)` is in `@std/core.ms`: `error(wrap_error("read config", cause))` reports `read config: <cause message>`, keeps the kind and details, and stores the original message in `details["cause"]`. `join_errors(errors)` combines several errors into one `Error` whose message holds theirs, one per line, with a `count` detail (none when the list is empty).
 
 Use [nullable](../types/optionals.md) for absence and [faults](faults.md) for broken invariants.

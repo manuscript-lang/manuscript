@@ -5,7 +5,7 @@ import expect_equal, expect_false from "@std/test/test.ms"
 
 fn fail[T](move message String) T!Error => error(Error(message))
 
-fn fail_cause[T, E](move cause E) T!E => error(cause)
+fn fail_cause[T, E](move cause E) T! => error(cause)
 
 fn absent[T]() T? => null
 
@@ -80,7 +80,7 @@ test "expected generic results preserve behavior and call order" {
 // expect-formatted:
 // expect-formatted: fn fail[T](move message String) T! => error(Error(message))
 // expect-formatted:
-// expect-formatted: fn fail_cause[T, E](move cause E) T!E => error(cause)
+// expect-formatted: fn fail_cause[T, E](move cause E) T! => error(cause)
 // expect-formatted:
 // expect-formatted: fn absent[T]() T? => null
 // expect-formatted:

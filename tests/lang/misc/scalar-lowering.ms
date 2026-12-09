@@ -178,7 +178,7 @@ fn value_match_loop_try(marker String) Int! {
 test "combined lowering retains callable state and try boundaries" {
 	temporary := expect_ok(temporary("manuscript-scalar-"))?
 	dir := temporary.path()
-	expected := Result[Int, Error].error(Error("expected"))
+	expected := Result[Int].error(Error("expected"))
 	expect_equal(nested_results(f"{dir}/nested"), expected)?
 	expect_true(closed(f"{dir}/nested"))?
 	expect_equal(statement_match_try(f"{dir}/statement"), expected)?
@@ -204,11 +204,11 @@ test "cleanup remains owned by its source callable" {
 	expect_true(closed(f"{dir}/nested"))?
 	expect_equal(
 		propagate(f"{dir}/propagated"),
-		Result[Int, Error].error(Error("expected")),
+		Result[Int].error(Error("expected")),
 	)?
 	expect_true(closed(f"{dir}/propagated"))?
-	expect_equal(bare_propagate(), Result[Int, Error].error(Error("expected")))?
-	expect_equal(equality_propagate(), Result[Bool, Error].error(Error("expected")))?
+	expect_equal(bare_propagate(), Result[Int].error(Error("expected")))?
+	expect_equal(equality_propagate(), Result[Bool].error(Error("expected")))?
 
 	var index = 0
 

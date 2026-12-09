@@ -320,7 +320,7 @@ numbers List[Int] := [1, 2, 3]
 sum := total(numbers)
 ```
 
-- The target is any type expression, including function types, `T?`, `T!E` and applications such as `List[Row]`.
+- The target is any type expression, including function types, `T?`, `T!` and applications such as `List[Row]`.
 - An alias may take type parameters, written like a generic type's: `type Pairs[A Hashable, B] = List[Map[A, B]]`. Every parameter is supplied, or defaulted, where the alias is used. Bounds apply to the expansion.
 - An alias may name a type declared later in the module. A cycle (`type A = B` with `type B = A`) is rejected.
 - An exported alias must not expose a private type, as with any exported signature.

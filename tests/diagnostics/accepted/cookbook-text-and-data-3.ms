@@ -8,7 +8,7 @@ import (
 	arguments from "@std/os/env.ms",
 )
 
-fn run() Result[Void, Error] {
+fn run() Void! {
 	url := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	response := request(
 		HttpMethod.Get, url,

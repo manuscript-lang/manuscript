@@ -11,7 +11,7 @@ fn move Res.close() Void! {
 	print(f"close {self.name}")
 }
 
-fn make(move name String) Res!Error {
+fn make(move name String) Res! {
 	return ok(Res(name))
 }
 
@@ -19,7 +19,7 @@ fn keep(move r Res) Res {
 	return r
 }
 
-fn via_try() Void!Error {
+fn via_try() Void! {
 	r := make("try")?
 	print(f"body {r.name}")
 }

@@ -2,7 +2,7 @@
 
 `T?` is a nullable: a plain `T` converts, `null` is absent, there is no `some(...)`. A nullable has no methods; test it with `x == null` / `x != null` (afterwards an immutable `x` reads as its payload, and a `x == null` test that returns leaves it present for the rest of the block), give a fallback with `x or d`, and turn it into a Result with `ok_or(x, Error("what"))`. `if v := x { ... }` unwraps a Result, not a nullable. Postfix `?` unwraps a Result or a nullable and leaves the function on error or absence (`return null`, or just return in a `Void` function), so `a?.field` is `(a?).field` and needs a nullable, `Void`, or Result return that matches the operand. `m.get(k) or d` is `m.get_or(k, d)`.
 
-`T!` is `Result[T, Error]` and `T!E` uses error type E (no space; `T!Error` is written `T!`). Return `ok(value)` or `error(reason)`; a `Void!` function may fall off the end. Error is a record: `Error("message", kind: "EINVAL")`; read `.message`.
+`T!` is a `T` or an `Error`. The failure is always `Error`: no other type may follow the `!`, and there is no `Result[...]` spelling. Return `ok(value)` or `error(Error("what"))`; a `Void!` function may fall off the end. Error is a record: `Error("message", kind: "EINVAL")`; read `.message`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -36,34 +36,34 @@ fn main() Int {
 }
 ```
 
-`r?` extracts success or returns the error; the enclosing function must return a compatible Result. `if x := r { ... }` handles success only. Add else for failure; there `.err()` yields the error directly, not nullable. Calling `.err()` on success faults. `.err()` and `.get()` borrow the Result: use the error in place, or `.clone()` to keep it.
+`r?` extracts success or returns the error; the enclosing function must return a Result. `if x := r { ... }` handles success only. Add else for failure; there `.err()` yields the error directly, not nullable. Calling `.err()` on success faults. `.err()` and `.get()` borrow the Result: use the error in place, or `.clone()` to keep it.
 
 A nullable `.map(f)` does not exist; a Result's `.map`, `.map_error`, `.and_then` and `.get_or` take the Result, so `.clone()` one you still need. Never accidentally drop a Result. Panic and `get()` on an error fault; they are not catchable Results.
 
-A custom error type is any value, usually an enum with a payload per case. A function returns `String!LibraryError`, fails with `return error(LibraryError.NotFound(id))` and succeeds with `return ok(value)`. `?` needs the same error type in the enclosing function, so translate first with `map_error`; a `test` block's error type is `Error`. `Error.kind` is `String?` and any string works as a kind (`"EINVAL"`, `"ENOENT"`, `"ETIMEDOUT"`, `"ECANCELED"`): compare in place, `e.kind == "ENOENT"`.
+There are no custom error types. Tell failures apart by `kind`: export your own kinds as constants and put extra context in `details`. `?` works in any function that returns a result, and a `test` block is one. `Error.kind` is `String?` and any string works as a kind (`"EINVAL"`, `"ENOENT"`, `"ETIMEDOUT"`, `"ECANCELED"`): compare in place, `e.kind == "ENOENT"`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-enum LibraryError {
-    NotFound(id Int)
-    Closed
-}
+import wrap_error from "@std/core.ms"
 
-fn find(id Int) String!LibraryError {
-    if id < 0 { return error(LibraryError.Closed) }
-    if id > 9 { return error(LibraryError.NotFound(id)) }
+export LIBRARY_CLOSED := "ELIBCLOSED"
+
+fn find(id Int) String! {
+    if id < 0 { return error(Error("the library is closed", kind: LIBRARY_CLOSED)) }
+    if id > 9 { return error(Error(f"no book {id}", kind: "ENOENT", details: {"id": id.to_string()})) }
     return ok(f"book {id}")
 }
 
-fn describe(e LibraryError) String {
-    match e {
-        NotFound(id) => return f"no book {id}"
-        Closed => return "closed"
-    }
+fn describe(id Int) String {
+    found := find(id)
+    if found.is_ok() { return found.get() }
+    if found.err().kind == LIBRARY_CLOSED { return "closed" }
+
+    return found.err().message.clone()
 }
 
 fn title(id Int) String! {
-    return find(id).map_error(e => Error(describe(e), kind: "ENOENT"))
+    return find(id).map_error(e => wrap_error("find title", e))
 }
 
 fn first_even(xs List[Int]) Int? {
@@ -101,4 +101,4 @@ fn main() Void! {
 }
 ```
 
-In a test check outcomes with `expect_ok(r)?`, `expect_error(r)?` (returns the cause), `expect_value(x)?`, `expect_null(x)?`, `expect_true(r.is_error())?`, `expect_contains(text, part)?` from `@std/test/test.ms`. A `List[String]` error type cannot use `?` inside a test: convert with `.map_error(e => Error(e.join("; ")))` or check `.is_error()`. `r.err()` returns the enum case itself, handy for `expect_equal`. Add context with `wrap_error("read config", cause)` from `@std/core.ms`.
+In a test check outcomes with `expect_ok(r)?`, `expect_error(r)?` (returns the cause), `expect_value(x)?`, `expect_null(x)?`, `expect_true(r.is_error())?`, `expect_contains(text, part)?` from `@std/test/test.ms`. `r.err()` borrows the `Error`: compare `r.err().kind` or `r.err().message` with `expect_equal`. Add context with `wrap_error("read config", cause)` from `@std/core.ms`.

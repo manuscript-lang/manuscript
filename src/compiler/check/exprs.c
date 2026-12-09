@@ -11,6 +11,19 @@ void body_resolve_type_args(Body *body, MsTypeRef *const *refs, uint32_t count, 
   for (uint32_t i = 0; i < count; i++) ms_ty_list_push(out, resolver_type(&body->resolver, refs[i]));
 }
 
+/* The type arguments written on a type that heads a case (`Box[Int].Full(1)`). More than the type declares is an
+ * error, as it is in a written type; fewer are left for the payload to settle. */
+bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *symbol, MsTyList *out) {
+  body_resolve_type_args(body, applied->u.apply.types.ptr, applied->u.apply.types.len, out);
+  const MsDef *def = body_def(body, symbol->ty);
+  const size_t arity = def != NULL ? def->variables.len : 0;
+  if (out->len <= arity) return true;
+  if (!body->quiet)
+    ms_check_reportf(body->program, body->module, applied->pos, MS_CHECK_TYPE, "%N takes %zu type %s, found %zu; remove the extra ones",
+                     applied->u.apply.left->u.sym, arity, arity == 1 ? "argument" : "arguments", out->len);
+  return false;
+}
+
 const MsSymbol *body_find_symbol(const Body *body, MsName name) {
   const MsCheckProgram *program = body->program;
   const MsModuleInfo *module = &program->modules.ptr[body->module];
@@ -262,9 +275,10 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
   MsTy owner = symbol->ty;
   if (applied) {
     MsTyList args = {0};
-    body_resolve_type_args(body, left->u.apply.types.ptr, left->u.apply.types.len, &args);
-    owner = resolver_apply(body->program, symbol->ty, args.ptr, args.len);
+    const bool fits = body_resolve_head_args(body, left, symbol, &args);
+    if (fits) owner = resolver_apply(body->program, symbol->ty, args.ptr, args.len);
     ms_ty_list_free(&args);
+    if (!fits) { *ty = MS_TY_NONE; return true; }
     body_set_ref(body, named->id, body_symbol_ref(body, symbol));
   }
   body_set_ref(body, left->id, body_symbol_ref(body, symbol));

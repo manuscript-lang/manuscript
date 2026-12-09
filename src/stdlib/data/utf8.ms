@@ -5,7 +5,7 @@ import (
 
 /*
 Decodes one UTF-8 scalar at a byte position without decoding or copying the entire input.
-To walk forward, add each returned `width` to the position: `part := decode_first(data, position)?`.
+To walk forward, add each returned `width` to the position.
 `decode_first` and `decode_last` examine at most four input bytes; `is_valid` checks the whole buffer.
 No normalization or replacement is applied.
 */
@@ -37,13 +37,27 @@ export type Utf8Scalar {
 	width UInt
 }
 
-// Distinguishes text that needs more bytes from text that cannot form a valid scalar.
-// Example: `decode_first(Bytes([194]))` returns `Utf8Error.Incomplete`.
-export enum Utf8Error {
+// The outcome of decoding one scalar: the scalar, or why there is none. Needing more
+// bytes is an ordinary outcome of reading a stream, so this is not a Result.
+// Example: `decode_first(Bytes([194]))` returns `Utf8Decode.Incomplete`.
+export enum Utf8Decode {
+	// One scalar was decoded.
+	Scalar(
+		// The scalar and the number of bytes it took.
+		value Utf8Scalar
+	)
 	// The requested sequence is malformed, overlong, a surrogate or outside Unicode.
 	InvalidData
 	// No bytes are available, or the selected bytes are a proper prefix of one scalar.
 	Incomplete
+}
+
+// Returns the decoded scalar, or `null` when the bytes were invalid or incomplete.
+fn Utf8Decode.scalar() Utf8Scalar? {
+	match self {
+		Scalar(value) => return value
+		_ => return null
+	}
 }
 
 // Internal result codes: a scalar is nonnegative, so these cannot collide with one.
@@ -133,11 +147,11 @@ fn decode_ending(data Bytes, stop UInt) Int {
 	return if incomplete { INCOMPLETE } else { INVALID }
 }
 
-fn decoded(value Int) Utf8Scalar!Utf8Error {
-	if value == INCOMPLETE { return error(Utf8Error.Incomplete) }
-	if value < 0 { return error(Utf8Error.InvalidData) }
+fn decoded(value Int) Utf8Decode {
+	if value == INCOMPLETE { return Utf8Decode.Incomplete }
+	if value < 0 { return Utf8Decode.InvalidData }
 
-	return ok(Utf8Scalar(value, scalar_width(value)))
+	return Utf8Decode.Scalar(Utf8Scalar(value, scalar_width(value)))
 }
 
 /*
@@ -145,7 +159,7 @@ Decodes only the scalar beginning at absolute byte offset at (zero by default).
 Later malformed bytes do not invalidate an earlier scalar. End of input returns Incomplete.
 Requires at <= data.length(); an offset past the end faults.
 */
-export fn decode_first(data Bytes, at UInt = 0) Utf8Scalar!Utf8Error {
+export fn decode_first(data Bytes, at UInt = 0) Utf8Decode {
 	if at > data.length() {
 		panic("utf8.decode_first: at must be between zero and the byte length")
 	}
@@ -157,7 +171,7 @@ Decodes only the scalar ending at exclusive absolute byte offset end, or at the 
 Earlier malformed bytes do not invalidate a valid final scalar. An empty prefix returns Incomplete.
 Requires end <= data.length(); an offset past the end faults. A trailing proper prefix of a scalar returns Incomplete.
 */
-export fn decode_last(data Bytes, end UInt?) Utf8Scalar!Utf8Error {
+export fn decode_last(data Bytes, end UInt?) Utf8Decode {
 	stop := end or data.length()
 	if stop > data.length() {
 		panic("utf8.decode_last: end must be between zero and the byte length")

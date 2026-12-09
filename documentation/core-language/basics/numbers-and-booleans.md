@@ -197,7 +197,7 @@ big := big_int_of_int(2) * big_int_of_int(3) + big_int_of_int(1)
 
 #### Scale rounding and fixed places
 
-`round(places:)` yields a Decimal at a chosen scale; `to_fixed(digits:)` yields text with stable trailing zeros (`25.50d` shows as `"25.50"`). Both return `Result[..., Error]` with kind `"ERANGE"` or `"EINVAL"` and work on the exact value. Negative places round to tens, hundreds, and so on.
+`round(places:)` yields a Decimal at a chosen scale; `to_fixed(digits:)` yields text with stable trailing zeros (`25.50d` shows as `"25.50"`). Both return a result whose error has kind `"ERANGE"` or `"EINVAL"` and work on the exact value. Negative places round to tens, hundreds, and so on.
 
 The default `mode` is `RoundingMode.HalfEven`; import `RoundingMode` from `@std/math/decimal.ms` for others:
 

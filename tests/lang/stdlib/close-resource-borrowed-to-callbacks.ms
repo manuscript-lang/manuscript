@@ -20,7 +20,7 @@ fn maybe(n String) Door? {
 	return Door(n.clone())
 }
 
-fn open(n String) Door!Error {
+fn open(n String) Door! {
 	return ok(Door(n.clone()))
 }
 
@@ -36,7 +36,7 @@ fn main() Void {
 	size := open("result").map(d => d.name.length())
 	say("--fallback")
 
-	failed Door!Error := error(Error("no"))
+	failed Door! := error(Error("no"))
 	fallback := failed.get_or_else(cause => Door("fallback"))
 	say(
 		f"end {doors.length()} {(name or panic("called get() on null"))} {size.get()} {fallback.name}"
