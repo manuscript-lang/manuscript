@@ -4,7 +4,7 @@ import (
 )
 
 // An element with fewer attributes than this checks duplicate names by scanning them.
-ATTRIBUTE_SCAN_LIMIT := 16
+ATTRIBUTE_SCAN_LIMIT UInt := 16
 
 /*
 XML documents as a tree of elements, text and comments, parsed and written in Manuscript.
@@ -76,7 +76,7 @@ fn XmlNode.tag() String {
 fn hold XmlNode.attribute(name String) &String? {
 	match self {
 		XmlElement(_, attributes, _) => {
-			var i = 0
+			var i UInt = 0
 
 			while i < attributes.length() {
 				if attributes[i].name == name { return attributes[i].value }
@@ -110,7 +110,7 @@ fn XmlNode.text() String {
 fn hold XmlNode.find(name String) &XmlNode? {
 	match self {
 		XmlElement(_, _, children) => {
-			var i = 0
+			var i UInt = 0
 
 			while i < children.length() {
 				if children[i].tag() == name { return children[i] }
@@ -154,7 +154,7 @@ fn collect_text(node XmlNode, var out String) Void {
 	}
 }
 
-fn utf8_width(code Int) Int {
+fn utf8_width(code Int) UInt {
 	if code < 128 { return 1 }
 	if code < 2048 { return 2 }
 	if code < 65536 { return 3 }
@@ -167,10 +167,10 @@ fn is_space_code(code Int) Bool {
 }
 
 // A malformed-input error at byte offset `at`, with its line, column and reason.
-fn invalid_at(doc String, at Int, reason String) Error {
-	var line = 1
-	var column = 1
-	var index = 0
+fn invalid_at(doc String, at UInt, reason String) Error {
+	var line UInt = 1
+	var column UInt = 1
+	var index UInt = 0
 	limit := doc.length()
 
 	while index < at and index < limit {
@@ -199,8 +199,8 @@ fn invalid_at(doc String, at Int, reason String) Error {
 // A byte-offset cursor over the normalized document.
 type Reader {
 	text String
-	at Int
-	max_depth Int?
+	at UInt
+	max_depth UInt?
 }
 
 fn Reader.code() Int {
@@ -214,7 +214,7 @@ fn Reader.looking_at(literal String) Bool {
 }
 
 // The document text from byte `start` up to `end`.
-fn Reader.span(start, end Int) String {
+fn Reader.span(start, end UInt) String {
 	return self.text.slice(start, end)
 }
 
@@ -245,7 +245,7 @@ fn var Reader.expect(literal String) Void! {
 
 // Returns the text up to `stop` and consumes it, or fails when `stop` never appears;
 // `what` names the construct in that error, which points at `opened`, where it began.
-fn var Reader.take_until(stop, what String, opened Int) String! {
+fn var Reader.take_until(stop, what String, opened UInt) String! {
 	start := self.at
 	hit := self.text.view(start, self.text.length()).index_of(stop)
 	if hit == null {
@@ -541,7 +541,7 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 	}
 }
 
-fn var Reader.element(depth Int) XmlNode! {
+fn var Reader.element(depth UInt) XmlNode! {
 	limit := self.max_depth
 	if limit != null and depth > limit {
 		return error(Error("XML: limit exceeded", kind: "EOVERFLOW"))
@@ -713,7 +713,7 @@ fn var Reader.element(depth Int) XmlNode! {
 fn is_version(text String) Bool {
 	if not text.starts_with("1.") or text.length() <= 2 { return false }
 
-	var at = 2
+	var at UInt = 2
 	limit := text.length()
 
 	while at < limit {
@@ -728,7 +728,7 @@ fn is_version(text String) Bool {
 
 fn is_encoding_name(text String) Bool {
 	count := text.length()
-	var at = 0
+	var at UInt = 0
 
 	while at < count {
 		code := text.scalar_at(at, default: 0)
@@ -782,7 +782,7 @@ fn is_name_start(code Int) Bool {
 
 // Decodes the five predefined entities and numeric references; any other `&name;` is
 // invalid.
-fn decode(text, doc String, start Int) String! {
+fn decode(text, doc String, start UInt) String! {
 	if not text.contains("&") { return ok(text.clone()) }
 
 	var out = ""
@@ -791,7 +791,7 @@ fn decode(text, doc String, start Int) String! {
 	pieces := text.split("&")
 	out += pieces[0]
 
-	var index = 1
+	var index UInt = 1
 
 	// The byte offset in the document of the `&` that starts the current piece.
 	var ampersand = start + pieces[0].length()
@@ -855,7 +855,7 @@ fn is_xml_char(code Int) Bool {
 	)
 }
 
-fn scalar(doc String, at Int, value Int?) String! {
+fn scalar(doc String, at UInt, value Int?) String! {
 	if (value == null) or not is_xml_char(value) {
 		return error(invalid_at(doc, at, "invalid character reference"))
 	}
@@ -878,9 +878,9 @@ Its message reads `XML <line>:<column>: <reason>`, and `details` holds `line`, `
 An XML declaration is allowed only at the start, after an optional BOM. Its encoding
 name is checked for valid syntax; the String input has already been decoded.
 */
-export fn parse(text String, max_depth Int? = null) XmlNode! {
+export fn parse(text String, max_depth UInt? = null) XmlNode! {
 	limit := max_depth
-	if limit != null and limit <= 0 {
+	if limit != null and limit == 0 {
 		return error(Error("XML: invalid input", kind: "EINVAL"))
 	}
 
@@ -896,7 +896,7 @@ export fn parse(text String, max_depth Int? = null) XmlNode! {
 	}
 
 	// XML's Char production applies even to discarded comments and instructions.
-	var index = 0
+	var index UInt = 0
 	nlen := normalized.length()
 
 	while index < nlen {
@@ -950,7 +950,7 @@ export fn stringify(node XmlNode, indent String = "") String {
 	return out
 }
 
-fn write(node XmlNode, indent String, level Int, var out String) Void {
+fn write(node XmlNode, indent String, level UInt, var out String) Void {
 	pad := if indent.is_empty() {
 		""
 	} else {

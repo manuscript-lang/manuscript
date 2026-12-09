@@ -10,14 +10,16 @@ extern fn msrt_ucd_bytes() Bytes
 export extern fn msrt_string_fields(hold text String) List[&String]
 
 // Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.
-export extern fn msrt_string_reserve(var text String, bytes Int) Void
+export extern fn msrt_string_reserve(var text String, bytes UInt) Void
 
 type Utf8Rune {
-	rune, width Int
+	rune Int
+	width UInt
 }
 
 type NormRec {
-	info, offset, lengths Int
+	info Int
+	offset, lengths UInt
 }
 
 type ScalarSet {
@@ -34,11 +36,11 @@ export fn string_reverse_impl(hold text String) String {
 	out.reserve(n)
 
 	if n == text.scalar_length() {
-		var i = n - 1
+		var i = n
 
-		while i >= 0 {
-			out.append(raw[i])
+		while i > 0 {
 			i -= 1
+			out.append(raw[i])
 		}
 	} else {
 		var end = n
@@ -60,7 +62,7 @@ export fn string_scalar_values_impl(hold text String) List[Int] {
 	raw := text.view_bytes()
 	n := raw.length()
 	var out = List[Int](reserve: text.scalar_length())
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := raw[at].to_int()
@@ -98,7 +100,7 @@ export fn string_replace_first_impl(hold text, old, rep String) String {
 	return out
 }
 
-fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
+fn decode_rune(bytes Bytes, at, n UInt) Utf8Rune {
 	b0 := bytes[at].to_int()
 	if b0 < 0x80 { return Utf8Rune(b0, 1) }
 
@@ -155,7 +157,7 @@ fn decode_rune(bytes Bytes, at, n Int) Utf8Rune {
 	return Utf8Rune(0xFFFD, 1)
 }
 
-fn decode_rune_last(bytes Bytes, begin, end Int) Utf8Rune {
+fn decode_rune_last(bytes Bytes, begin, end UInt) Utf8Rune {
 	b := bytes[end - 1].to_int()
 	if b < 0x80 { return Utf8Rune(b, 1) }
 
@@ -221,7 +223,7 @@ fn build_scalar_set(members Bytes) ScalarSet {
 	var m1 = 0
 	var m2 = 0
 	var wide = List[Int]()
-	var at = 0
+	var at UInt = 0
 	n := members.length()
 
 	while at < n {
@@ -259,14 +261,14 @@ fn set_has(s ScalarSet, scalar Int) Bool {
 }
 
 // Byte offset of the first scalar of `text` that occurs in `set`, or null.
-export fn msrt_string_index_any(text, set String) Int? {
+export fn msrt_string_index_any(text, set String) UInt? {
 	if text.is_empty() or set.is_empty() { return null }
 
 	tb := text.view_bytes()
 	sb := set.view_bytes()
 	ss := build_scalar_set(sb)
 	n := tb.length()
-	var at = 0
+	var at UInt = 0
 
 	if ss.wide.is_empty() {
 		while at < n {
@@ -303,8 +305,8 @@ export fn msrt_string_trim_chars(text, set String, from_start, from_end Bool) St
 
 	tb := text.view_bytes()
 	ss := build_scalar_set(set.view_bytes())
-	var begin = 0
-	var end = tb.length()
+	var begin UInt = 0
+	var end UInt = tb.length()
 
 	while from_start and begin < end {
 		b := tb[begin].to_int()
@@ -340,16 +342,17 @@ export fn msrt_string_trim_chars(text, set String, from_start, from_end Bool) St
 }
 
 fn ucd_norm(ucd Bytes, scalar Int) NormRec {
-	top := ucd[92550 + scalar / 512].to_int()
-	mid_at := top * 32 + ((scalar / 16) % 32)
-	mid := ucd.uint16_le(14952 + mid_at * 2).get_or(0).to_int()
-	leaf_at := mid * 16 + (scalar % 16)
-	idx := ucd.uint16_le(19752 + leaf_at * 2).get_or(0).to_int()
+	code := scalar.to_uint64() or 0
+	top := ucd[92550 + code / 512].to_uint64()
+	mid_at := top * 32 + ((code / 16) % 32)
+	mid := ucd.uint16_le(14952 + mid_at * 2).get_or(0).to_uint64()
+	leaf_at := mid * 16 + (code % 16)
+	idx := ucd.uint16_le(19752 + leaf_at * 2).get_or(0).to_uint64()
 	base := 40200 + idx * 6
 	return NormRec(
 		ucd.uint16_le(base).get_or(0).to_int(),
-		ucd.uint16_le(base + 2).get_or(0).to_int(),
-		ucd.uint16_le(base + 4).get_or(0).to_int()
+		ucd.uint16_le(base + 2).get_or(0).to_uint64(),
+		ucd.uint16_le(base + 4).get_or(0).to_uint64()
 	)
 }
 
@@ -375,8 +378,8 @@ fn compose_pair(ucd Bytes, first, second Int) Int {
 	}
 
 	key := (first.to_uint64() or 0) * 2097152 + (second.to_uint64() or 0)
-	var low = 0
-	var high = 961
+	var low UInt = 0
+	var high UInt = 961
 
 	while low < high {
 		mid := low + (high - low) / 2
@@ -396,13 +399,13 @@ fn compose_pair(ucd Bytes, first, second Int) Int {
 	return 0
 }
 
-fn sort_marks(var scalars, infos List[Int], from, to Int) Void {
+fn sort_marks(var scalars, infos List[Int], from, to UInt) Void {
 	if to - from <= 32 {
 		for i in from + 1..to {
 			sc := scalars[i]
 			inf := infos[i]
 			ccc := inf % 256
-			var at = i
+			var at UInt = i
 
 			while at > from and (infos[at - 1] % 256) > ccc {
 				scalars[at] = scalars[at - 1]
@@ -426,20 +429,20 @@ fn sort_marks(var scalars, infos List[Int], from, to Int) Void {
 		copy_i.append(infos[i])
 	}
 
-	var starts = List[Int](reserve: 257)
+	var starts = List[UInt](reserve: 257)
 	for _i in 0..257 { starts.append(0) }
 
 	for i in 0..count {
-		k := (copy_i[i] % 256) + 1
+		k := ((copy_i[i] % 256).to_uint64() or 0) + 1
 		starts[k] += 1
 	}
 
-	for c in 0..256 {
+	for c in 0..starts.length() - 1 {
 		starts[c + 1] = starts[c + 1] + starts[c]
 	}
 
 	for i in 0..count {
-		c := copy_i[i] % 256
+		c := (copy_i[i] % 256).to_uint64() or 0
 		place := starts[c]
 		starts[c] = place + 1
 		scalars[from + place] = copy_s[i]
@@ -448,7 +451,7 @@ fn sort_marks(var scalars, infos List[Int], from, to Int) Void {
 }
 
 fn reorder_segment(var scalars, infos List[Int]) Void {
-	var at = 0
+	var at UInt = 0
 	n := scalars.length()
 
 	while at < n {
@@ -465,8 +468,9 @@ fn reorder_segment(var scalars, infos List[Int]) Void {
 }
 
 fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
-	var written = 0
-	var starter = -1
+	var written UInt = 0
+	var starter UInt = 0
+	var has_starter = false
 	var last_class = 0
 
 	for read in 0..scalars.length() {
@@ -475,7 +479,7 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 		cls := inf % 256
 
 		if (
-			starter >= 0 and (last_class < cls or last_class == 0)
+			has_starter and (last_class < cls or last_class == 0)
 			and (infos[starter] & 4096) != 0 and (inf & 8192) != 0
 		) {
 			comp := compose_pair(ucd, scalars[starter], sc)
@@ -487,7 +491,11 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 			}
 		}
 
-		if cls == 0 { starter = written }
+		if cls == 0 {
+			starter = written
+			has_starter = true
+		}
+
 		last_class = cls
 		scalars[written] = sc
 		infos[written] = inf
@@ -499,7 +507,7 @@ fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
 }
 
 fn flush_segment(
-	ucd Bytes, compose_mode Bool, limit Int, var scalars, infos List[Int],
+	ucd Bytes, compose_mode Bool, limit UInt, var scalars, infos List[Int],
 	var out BytesBuilder
 ) Bool {
 	if scalars.length() > 1 {
@@ -518,14 +526,10 @@ fn flush_segment(
 }
 
 // Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
-export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) String! {
-	if max_bytes != null and max_bytes < 0 {
-		return error(invalid_input())
-	}
-
+export fn msrt_string_normalize_kind(text String, kind Int, max_bytes UInt?) String! {
 	tb := text.view_bytes()
 	n := tb.length()
-	var ascii_end = 0
+	var ascii_end UInt = 0
 	while ascii_end < n and tb[ascii_end] < 128 { ascii_end += 1 }
 
 	if ascii_end == n {
@@ -548,7 +552,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 		512
 	}
 	var prev = 0
-	var at = ascii_end
+	var at UInt = ascii_end
 	var already = true
 
 	while at < n {
@@ -584,7 +588,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 		return ok(text.clone())
 	}
 
-	var limit = 1073741824
+	var limit UInt = 1073741824
 	if max_bytes != null and max_bytes < limit {
 		limit = max_bytes
 	}
@@ -665,7 +669,7 @@ export fn msrt_string_normalize_kind(text String, kind Int, max_bytes Int?) Stri
 			continue
 		}
 
-		var ui = 0
+		var ui UInt = 0
 
 		while ui < units {
 			var unit = ucd.uint16_le(63558 + (off + ui) * 2).get_or(0).to_int()

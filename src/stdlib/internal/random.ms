@@ -27,14 +27,14 @@ fn source_failed() Error {
 
 // The operating system's entropy: exactly `count` bytes, `count` from 0 through 16 MiB.
 // ms: effect std.random.read
-export fn os_bytes(count Int) Bytes! {
-	if count < 0 or count > 16777216 { return error(invalid_input()) }
+export fn os_bytes(count UInt) Bytes! {
+	if count > 16777216 { return error(invalid_input()) }
 	if count == 0 { return ok(Bytes([])) }
 
-	raw := malloc(count.to_uint64() or 0)
+	raw := malloc(count)
 	if raw == null { return error(source_failed()) }
 
-	c_len := count.to_int32() or 0
+	c_len := (count.to_int() or 0).to_int32() or 0
 
 	if RAND_bytes(raw, c_len) != 1 {
 		free(raw)
@@ -95,13 +95,15 @@ fn hex_byte(value Int) UInt8 {
 	return if value < 10 { (48 + value).to_uint8() or 0 } else { (87 + value).to_uint8() or 0 }
 }
 
+UUID_BYTES UInt := 16
+
 // A version-4 UUID.
 // ms: effect std.random.read
 export fn draw_uuid() String! {
-	data := os_bytes(16)?
+	data := os_bytes(UUID_BYTES)?
 	var out = BytesBuilder()
 
-	for i in 0..16 {
+	for i in 0..UUID_BYTES {
 		var byte = data.get(i).to_int()
 		if i == 6 {
 			byte = (byte & 15) | 64
@@ -130,14 +132,20 @@ export fn draw_float() Float! {
 // ms: effect std.random.read
 export fn draw_shuffle[T](move values List[T]) List[T]! {
 	var out = values
-	var index = out.length() - 1
+	var remaining = out.length()
 
-	while index > 0 {
-		out.swap(index, draw_below(0, index + 1)?)
-		index -= 1
+	while remaining > 1 {
+		out.swap(remaining - 1, draw_index(remaining)?)
+		remaining -= 1
 	}
 
 	return ok(out)
+}
+
+// A uniformly chosen position below `count`.
+fn draw_index(count UInt) UInt! {
+	drawn := draw_below(0, count.to_int() or 0)?
+	return ok(drawn.to_uint64() or 0)
 }
 
 // A uniformly chosen item, or null for an empty list.
@@ -145,6 +153,6 @@ export fn draw_shuffle[T](move values List[T]) List[T]! {
 export fn draw_choice[T](hold values List[T]) &T?! {
 	if values.is_empty() { return ok(null) }
 
-	at := draw_below(0, values.length())?
+	at := draw_index(values.length())?
 	return ok(values[at])
 }

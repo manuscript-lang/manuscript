@@ -19,7 +19,7 @@ export fn main() Int {
 	i3 := ((i2 + (1 - 187487)) - i2)
 	say(f"i3 = {i3}")
 
-	_bad := say
+	bad := say
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 22:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

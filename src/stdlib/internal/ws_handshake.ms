@@ -38,7 +38,7 @@ extern fn free(ptr Ptr[Void]) Void
 extern fn ms_serve_realtime_seconds() Int
 
 fn starts_with_ci(s, prefix Bytes) Bool {
-	n := prefix.length()
+	n UInt := prefix.length()
 	if s.length() < n { return false }
 
 	return header_eq_ci_range(s, 0, n, prefix)
@@ -55,8 +55,8 @@ fn is_authority_byte(b Int) Bool {
 }
 
 fn valid_authority(value Bytes) Bool {
-	var i = 0
-	n := value.length()
+	var i UInt = 0
+	n UInt := value.length()
 
 	while i < n {
 		if not is_authority_byte(value.get(i).to_int()) { return false }
@@ -100,7 +100,7 @@ fn valid_challenge_key(text Bytes) Bool {
 		return false
 	}
 
-	var i = 0
+	var i UInt = 0
 
 	while i < 22 {
 		b := text.get(i).to_int()
@@ -116,30 +116,30 @@ fn valid_challenge_key(text Bytes) Bool {
 	return true
 }
 
-fn skip_space_at(s Bytes, start Int) Int {
-	var i = start
-	n := s.length()
+fn skip_space_at(s Bytes, start UInt) UInt {
+	var i UInt = start
+	n UInt := s.length()
 	while i < n and (s.get(i).to_int() == 32 or s.get(i).to_int() == 9) {
 		i += 1
 	}
 	return i
 }
 
-fn next_token_end(s Bytes, start Int) Int {
-	var i = start
-	n := s.length()
+fn next_token_end(s Bytes, start UInt) UInt {
+	var i UInt = start
+	n UInt := s.length()
 	while i < n and header_token_byte(s.get(i).to_int()) {
 		i += 1
 	}
 	return i
 }
 
-fn skip_token_or_quoted(s Bytes, start Int) Int {
-	n := s.length()
+fn skip_token_or_quoted(s Bytes, start UInt) UInt {
+	n UInt := s.length()
 	if start >= n or s.get(start).to_int() != 34 { return next_token_end(s, start) }
 
 	var escape = false
-	var i = start + 1
+	var i UInt = start + 1
 
 	while i < n {
 		b := s.get(i).to_int()
@@ -159,12 +159,12 @@ fn skip_token_or_quoted(s Bytes, start Int) Int {
 }
 
 fn line_has_token(line, value Bytes) Bool {
-	n := line.length()
-	var pos = 0
+	n UInt := line.length()
+	var pos UInt = 0
 
 	while true {
-		tstart := skip_space_at(line, pos)
-		tend := next_token_end(line, tstart)
+		tstart UInt := skip_space_at(line, pos)
+		tend UInt := next_token_end(line, tstart)
 		pos = skip_space_at(line, tend)
 		if tend == tstart or (pos < n and line.get(pos).to_int() != 44) {
 			return false
@@ -193,12 +193,12 @@ type DeflateOffer {
 
 fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
 	var out = offer
-	n := line.length()
-	var pos = 0
+	n UInt := line.length()
+	var pos UInt = 0
 
 	while true {
-		nstart := skip_space_at(line, pos)
-		nend := next_token_end(line, nstart)
+		nstart UInt := skip_space_at(line, pos)
+		nend UInt := next_token_end(line, nstart)
 		if nend == nstart { return out }
 
 		pos = skip_space_at(line, nend)
@@ -207,11 +207,11 @@ fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
 		var cli = false
 
 		while pos < n and line.get(pos).to_int() == 59 {
-			kstart := skip_space_at(line, pos + 1)
-			kend := next_token_end(line, kstart)
+			kstart UInt := skip_space_at(line, pos + 1)
+			kend UInt := next_token_end(line, kstart)
 			if kend == kstart { return out }
 
-			var after = skip_space_at(line, kend)
+			var after UInt = skip_space_at(line, kend)
 
 			if after < n and line.get(after).to_int() == 61 {
 				vstart := skip_space_at(line, after + 1)
@@ -264,9 +264,9 @@ fn find_deflate(fields HttpHeaders) DeflateOffer {
 }
 
 fn trim_ows(s Bytes) Bytes {
-	n := s.length()
-	start := skip_space_at(s, 0)
-	var stop = n
+	n UInt := s.length()
+	start UInt := skip_space_at(s, 0)
+	var stop UInt = n
 	while (
 		stop > start
 		and (s.get(stop - 1).to_int() == 32 or s.get(stop - 1).to_int() == 9)
@@ -283,13 +283,13 @@ fn select_subprotocol(fields HttpHeaders, offered List[String]) String {
 	if lines == null or lines.is_empty() { return "" }
 
 	line := trim_ows(lines[0])
-	n := line.length()
+	n UInt := line.length()
 	if n == 0 { return "" }
 
 	for proto in offered {
 		pbytes := proto.view_bytes()
-		var start = 0
-		var j = 0
+		var start UInt = 0
+		var j UInt = 0
 
 		while j <= n {
 			if j == n or line.get(j).to_int() == 44 {
@@ -485,8 +485,8 @@ type SendField {
 
 fn clean_header_value(value Bytes) Bytes {
 	var out = BytesBuilder()
-	var i = 0
-	n := value.length()
+	var i UInt = 0
+	n UInt := value.length()
 
 	while i < n {
 		b := value.get(i).to_int()
@@ -500,7 +500,7 @@ fn clean_header_value(value Bytes) Bytes {
 
 fn join_subprotocols(subprotocols List[String]) Bytes {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < subprotocols.length() {
 		if i > 0 { out.append_bytes(", ".view_bytes()) }
@@ -556,11 +556,11 @@ export fn ws_build_client_request(
 	}
 
 	// Insertion sort pairs by name bytewise (stable).
-	var i = 1
+	var i UInt = 1
 
 	while i < pairs.length() {
 		moved := pairs[i].clone()
-		var at = i
+		var at UInt = i
 
 		while at > 0 and pairs[at - 1].name > moved.name {
 			pairs[at] = pairs[at - 1].clone()
@@ -592,12 +592,12 @@ export fn ws_build_client_request(
 export type ParsedHead {
 	kind, status Int
 	fields HttpHeaders
-	used Int
+	used UInt
 }
 
-fn find_crlf(buf Bytes, start Int) Int? {
-	n := buf.length()
-	var i = start
+fn find_crlf(buf Bytes, start UInt) UInt? {
+	n UInt := buf.length()
+	var i UInt = start
 
 	while i + 1 < n {
 		if buf.get(i).to_int() == 13 and buf.get(i + 1).to_int() == 10 { return i }
@@ -617,7 +617,7 @@ fn parse_status_line(line Bytes) Int? {
 	}
 
 	var value = 0
-	var i = 9
+	var i UInt = 9
 
 	while i < 12 {
 		b := line.get(i).to_int()
@@ -632,7 +632,7 @@ fn parse_status_line(line Bytes) Int? {
 	return value
 }
 
-export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
+export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
 	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null {
 		return ParsedHead(
@@ -647,7 +647,7 @@ export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
 	}
 
 	var parsed = headers()
-	var pos = first_crlf + 2
+	var pos UInt = first_crlf + 2
 
 	while true {
 		crlf := find_crlf(buf, pos)

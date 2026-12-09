@@ -86,10 +86,10 @@ fn table(runs List[Run], title String, key fn(Run) String) String {
 		} else {
 			fmt_g(spent / ok.length().to_float(), 3)
 		}
-		out += f"| {k} | {n} | {rate(ok.length(), n)} | {mean_text(ok.map(r => r.builds.to_float()), 3)} "
+		out += f"| {k} | {n} | {rate(ok.length().to_int() or 0, n.to_int() or 0)} | {mean_text(ok.map(r => r.builds.to_float()), 3)} "
 		out += f"| {mean_text(ok.map(r => r.usage.turns.to_float()), 3)} | {mean_text(ok.map(tokens_of), 3)} "
 		out += f"| {mean_text(ok.map(r => r.wall_s), 3)} | {mean_text(ok.map(r => r.usage.cost_usd), 3)} | {per_pass} "
-		out += f"| {rate(first_ok, built.length())} | {rate(fixed_ok, built.length())} |\n"
+		out += f"| {rate(first_ok.to_int() or 0, built.length().to_int() or 0)} | {rate(fixed_ok.to_int() or 0, built.length().to_int() or 0)} |\n"
 	}
 
 	return out
@@ -130,7 +130,9 @@ fn codes_table(runs List[Run], lang String) String {
 	out += "| code | occurrences | runs | turns in those runs | builds in those runs |\n|---|---:|---:|---:|---:|\n"
 
 	all := mine.flat_map(r => r.build_codes.clone())
-	stats := all.distinct().map(c => CodeStat(c.clone(), all.count(x => x == c)))
+	stats := all.distinct().map(
+		c => CodeStat(c.clone(), all.count(x => x == c).to_int() or 0)
+	)
 	ranked := stats.sorted_by_key(s => 0 - s.count)
 
 	for entry in ranked.take(15) {
@@ -144,7 +146,7 @@ fn codes_table(runs List[Run], lang String) String {
 	return out
 }
 
-fn cut(text String, limit Int) String {
+fn cut(text String, limit UInt) String {
 	if text.length() <= limit { return text.clone() }
 	return text.slice(0, limit)
 }
@@ -162,7 +164,9 @@ fn errors_table(runs List[Run], lang String) String {
 			).get_or(e.clone())
 		)
 	)
-	stats := all.distinct().map(m => CodeStat(m.clone(), all.count(x => x == m)))
+	stats := all.distinct().map(
+		m => CodeStat(m.clone(), all.count(x => x == m).to_int() or 0)
+	)
 	var out = f"\n### {lang}: most common first error line of failed builds\n\n"
 	out += "| message | occurrences |\n|---|---:|\n"
 	for entry in stats.sorted_by_key(s => 0 - s.count).take(15) {

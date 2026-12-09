@@ -19,10 +19,10 @@ MS_STATUS_OK := 0
 MS_STATUS_INVALID_INPUT := 1
 MS_STATUS_LIMIT_EXCEEDED := 3
 MS_STATUS_INVALID_DATA := 4
-JSON_DEPTH_CEILING := 100000
-JSON_INDENT_CEILING := 10
+JSON_DEPTH_CEILING UInt := 100000
+JSON_INDENT_CEILING UInt := 10
 MAX_DEPTH := 200000
-STRING_MAX_LENGTH := 2147483647
+STRING_MAX_LENGTH UInt := 2147483647
 WRITTEN := 0
 NO_FORM := -1
 PUSHED := 1
@@ -69,14 +69,14 @@ extern fn msstd_sh_read_str(value ConstPtr[Void]) String
 
 extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
 
-extern fn msstd_sh_text_at(table ConstPtr[Void], idx Int, value ConstPtr[Void]) String
+extern fn msstd_sh_text_at(table ConstPtr[Void], idx UInt, value ConstPtr[Void]) String
 
 extern fn msstd_sh_object_text(
-	table ConstPtr[Void], idx Int, value ConstPtr[Void], found Ptr[CInt]
+	table ConstPtr[Void], idx UInt, value ConstPtr[Void], found Ptr[CInt]
 ) String
 
 extern fn msstd_sh_json_hook(
-	table ConstPtr[Void], idx Int, slot ConstPtr[Void], limit, width, base_depth Int,
+	table ConstPtr[Void], idx UInt, slot ConstPtr[Void], limit, width, base_depth UInt,
 	html_safe UInt8, rc_out Ptr[CInt], status_out, lost_out Ptr[UInt8]
 ) String
 
@@ -87,23 +87,28 @@ fn sh_read_u8(p ConstPtr[Void]) UInt8 {
 	return q.read()
 }
 
-fn sh_u32(p ConstPtr[Void], off Int) Int {
-	q ConstPtr[UInt32] := msstd_sh_add(p, off)
+// The address `off` bytes past `base`.
+fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
+	return msstd_sh_add(base, off.to_int() or 0)
+}
+
+fn sh_u32(p ConstPtr[Void], off UInt) UInt {
+	q ConstPtr[UInt32] := sh_at(p, off)
+	return q.read().to_uint64()
+}
+
+fn sh_i32(p ConstPtr[Void], off UInt) Int {
+	q ConstPtr[Int32] := sh_at(p, off)
 	return q.read().to_int()
 }
 
-fn sh_i32(p ConstPtr[Void], off Int) Int {
-	q ConstPtr[Int32] := msstd_sh_add(p, off)
-	return q.read().to_int()
-}
-
-fn sh_cptr(p ConstPtr[Void], off Int) ConstPtr[Void] {
-	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off)
+fn sh_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void] {
+	q ConstPtr[ConstPtr[Void]?] := sh_at(p, off)
 	return q.read() or p
 }
 
-fn sh_opt_cptr(p ConstPtr[Void], off Int) ConstPtr[Void]? {
-	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off)
+fn sh_opt_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void]? {
+	q ConstPtr[ConstPtr[Void]?] := sh_at(p, off)
 	return q.read()
 }
 
@@ -111,44 +116,44 @@ fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
 	return sh_cptr(table, 0)
 }
 
-fn sh_root(table ConstPtr[Void]) Int {
+fn sh_root(table ConstPtr[Void]) UInt {
 	return sh_u32(sh_img(table), 28)
 }
 
-fn sh_shape_ptr(table ConstPtr[Void], idx Int) ConstPtr[Void] {
+fn sh_shape_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	img := sh_img(table)
-	return msstd_sh_add(img, sh_u32(img, 4) + idx * 32)
+	return sh_at(img, sh_u32(img, 4) + idx * 32)
 }
 
-fn sh_member_ptr(table ConstPtr[Void], idx Int) ConstPtr[Void] {
+fn sh_member_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	img := sh_img(table)
-	return msstd_sh_add(img, sh_u32(img, 12) + idx * 32)
+	return sh_at(img, sh_u32(img, 12) + idx * 32)
 }
 
-fn sh_shape(table ConstPtr[Void], idx Int, var out List[UInt32]) Void {
+fn sh_shape(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
 	void memcpy(list_ptr(out), sh_shape_ptr(table, idx), 32)
 }
 
-fn sh_member(table ConstPtr[Void], idx Int, var out List[UInt32]) Void {
+fn sh_member(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
 	void memcpy(list_ptr(out), sh_member_ptr(table, idx), 32)
 }
 
-fn sh_str_at(table ConstPtr[Void], name_off Int) String {
-	if name_off == 4294967295 or name_off < 0 { return "" }
+fn sh_str_at(table ConstPtr[Void], name_off UInt) String {
+	if name_off == 4294967295 { return "" }
 
 	img := sh_img(table)
-	cstr ConstPtr[CChar] := msstd_sh_add(img, sh_u32(img, 20) + name_off)
+	cstr ConstPtr[CChar] := sh_at(img, sh_u32(img, 20) + name_off)
 	return cstr.decode_utf8() or ""
 }
 
-fn sh_resolve(table ConstPtr[Void], idx Int, slot ConstPtr[Void]) ConstPtr[Void] {
+fn sh_resolve(table ConstPtr[Void], idx UInt, slot ConstPtr[Void]) ConstPtr[Void] {
 	flags := (sh_u32(sh_shape_ptr(table, idx), 0) >>> 8) & 255
 	if (flags & 1) != 0 { return sh_cptr(slot, 0) }
 
 	return slot
 }
 
-fn sh_some(table ConstPtr[Void], idx Int, val ConstPtr[Void]) ConstPtr[Void]? {
+fn sh_some(table ConstPtr[Void], idx UInt, val ConstPtr[Void]) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
 	flags := (sh_u32(sp, 0) >>> 8) & 255
 	if (flags & 32) != 0 { return sh_opt_cptr(val, 0) }
@@ -163,14 +168,14 @@ fn sh_some(table ConstPtr[Void], idx Int, val ConstPtr[Void]) ConstPtr[Void]? {
 	return msstd_sh_add(val, sh_i32(sp, 28))
 }
 
-fn sh_active_case(table ConstPtr[Void], idx Int, base ConstPtr[Void]) Int {
+fn sh_active_case(table ConstPtr[Void], idx UInt, base ConstPtr[Void]) UInt {
 	sp := sh_shape_ptr(table, idx)
 	flags := (sh_u32(sp, 0) >>> 8) & 255
 	first := sh_u32(sp, 12)
 	cnt := sh_u32(sp, 16)
-	tp := msstd_sh_add(base, sh_u32(sp, 28))
-	tag := if (flags & 2) != 0 { sh_read_u8(tp).to_int() } else { sh_read_i64(tp, 8) }
-	var k = 0
+	tp := sh_at(base, sh_u32(sp, 28))
+	tag := if (flags & 2) != 0 { sh_read_u8(tp).to_uint64() } else { sh_read_u64(tp, 8) }
+	var k UInt = 0
 
 	while k < cnt {
 		if sh_u32(sh_member_ptr(table, first + k), 12) == tag { return first + k }
@@ -181,20 +186,20 @@ fn sh_active_case(table ConstPtr[Void], idx Int, base ConstPtr[Void]) Int {
 	return first
 }
 
-fn align_up(n, a Int) Int {
+fn align_up(n, a UInt) UInt {
 	return ((n + a - 1) / a) * a
 }
 
 fn sh_map_view(
-	table ConstPtr[Void], idx Int, val ConstPtr[Void], var out4 List[Int]
+	table ConstPtr[Void], idx UInt, val ConstPtr[Void], var out4 List[UInt]
 ) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
-	kind := sh_u32(sp, 0) & 255
+	kind := (sh_u32(sp, 0) & 255).to_int() or 0
 	k_sp := sh_shape_ptr(table, sh_u32(sp, 20))
 	k_sz := sh_u32(k_sp, 4)
 	k_al := (sh_u32(k_sp, 0) >>> 16) & 65535
-	var v_sz = 0
-	var v_al = 1
+	var v_sz UInt = 0
+	var v_al UInt = 1
 
 	if kind == SH_MAP {
 		v_sp := sh_shape_ptr(table, sh_u32(sp, 24))
@@ -202,20 +207,24 @@ fn sh_map_view(
 		v_al = (sh_u32(v_sp, 0) >>> 16) & 65535
 	}
 
-	ka := if k_al > 8 { k_al } else { 8 }
+	var ka = k_al
+	if ka < 8 { ka = 8 }
+
 	key_off := align_up(8, ka)
-	va := if v_al < 1 { 1 } else { v_al }
+	var va = v_al
+	if va < 1 { va = 1 }
+
 	val_off := align_up(key_off + k_sz, va)
-	sa0 := if ka > va { ka } else { va }
-	sa := if sa0 > 8 { sa0 } else { 8 }
-	out4[0] = sh_read_i64(msstd_sh_add(val, 24), 8)
+	var sa = if ka > va { ka } else { va }
+	if sa < 8 { sa = 8 }
+	out4[0] = sh_read_u64(sh_at(val, 24), 8)
 	out4[1] = align_up(val_off + v_sz, sa)
 	out4[2] = key_off
 	out4[3] = val_off
 	return sh_opt_cptr(val, 0)
 }
 
-fn sh_read_i64(p ConstPtr[Void], size Int) Int {
+fn sh_read_i64(p ConstPtr[Void], size UInt) Int {
 	if size == 1 {
 		q ConstPtr[Int8] := p
 		return q.read().to_int()
@@ -235,7 +244,7 @@ fn sh_read_i64(p ConstPtr[Void], size Int) Int {
 	return q.read()
 }
 
-fn sh_read_u64(p ConstPtr[Void], size Int) UInt64 {
+fn sh_read_u64(p ConstPtr[Void], size UInt) UInt64 {
 	if size == 1 {
 		q ConstPtr[UInt8] := p
 		return q.read().to_int().to_uint64() or 0
@@ -276,13 +285,14 @@ fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
 }
 
 type JsonLevel {
-	count, undo_length, undo_count Int
+	count, undo_length, undo_count UInt
 }
 
 type JsonWriter {
 	out BytesBuilder
 	levels List[JsonLevel]
-	limit, width, base_depth, status Int
+	limit, width, base_depth UInt
+	status Int
 	html_safe, lost Bool
 }
 
@@ -318,7 +328,7 @@ fn w_byte(var w JsonWriter, b Int) Void {
 	w.out.append(b.to_uint8() or 0)
 }
 
-fn w_newline(var w JsonWriter, level Int) Void {
+fn w_newline(var w JsonWriter, level UInt) Void {
 	if w.width == 0 or w.status != MS_STATUS_OK { return }
 
 	w_byte(w, 10)
@@ -334,7 +344,8 @@ fn w_newline(var w JsonWriter, level Int) Void {
 	sp := SPACES.view_bytes()
 
 	while spaces > 0 and w.status == MS_STATUS_OK {
-		chunk := if spaces > 64 { 64 } else { spaces }
+		var chunk = spaces
+		if chunk > 64 { chunk = 64 }
 		w.out.append_bytes(sp.view(0, chunk))
 		spaces -= chunk
 	}
@@ -396,7 +407,7 @@ fn w_undo(var w JsonWriter) Void {
 	)
 }
 
-fn is_special_byte(raw Bytes, n, i Int, html_safe Bool) Bool {
+fn is_special_byte(raw Bytes, n, i UInt, html_safe Bool) Bool {
 	c := raw.get(i).to_int()
 	if c < 32 or c == 34 or c == 92 { return true }
 	if not html_safe { return false }
@@ -410,7 +421,7 @@ fn is_special_byte(raw Bytes, n, i Int, html_safe Bool) Bool {
 	return false
 }
 
-fn find_special(raw Bytes, n, start Int, html_safe Bool) Int {
+fn find_special(raw Bytes, n, start UInt, html_safe Bool) UInt {
 	var i = start
 
 	while i < n {
@@ -430,7 +441,8 @@ fn w_quoted(var w JsonWriter, text String, with_colon Bool) Void {
 	if first == n {
 		if w.status != MS_STATUS_OK { return }
 
-		total := n + if with_colon { 3 } else { 2 }
+		var total = n + 2
+		if with_colon { total += 1 }
 
 		if total > w.limit - w.out.length() {
 			w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
@@ -447,13 +459,13 @@ fn w_quoted(var w JsonWriter, text String, with_colon Bool) Void {
 	hex := HEX_DIGITS.view_bytes()
 	w_byte(w, 34)
 
-	var run = 0
+	var run UInt = 0
 	var at = first
 
 	while at < n and w.status == MS_STATUS_OK {
 		if at > run { w_put_bytes(w, raw.view(run, at)) }
 
-		c := raw.get(at).to_int()
+		c := raw.get(at).to_uint64()
 		run = at + 1
 
 		if c == 34 {
@@ -471,13 +483,13 @@ fn w_quoted(var w JsonWriter, text String, with_colon Bool) Void {
 		} else if c == 9 {
 			w_put(w, "\\t")
 		} else if c == 0xE2 {
-			b2 := raw.get(at + 2).to_int()
+			b2 := raw.get(at + 2).to_uint64()
 			w_put(w, "\\u202")
 			w_byte(w, hex.get(b2 & 15).to_int())
 			run = at + 3
 		} else {
 			w_put(w, "\\u00")
-			w_byte(w, hex.get((c >>> 4) & 15).to_int())
+			w_byte(w, hex.get((c >> 4) & 15).to_int())
 			w_byte(w, hex.get(c & 15).to_int())
 		}
 
@@ -500,7 +512,7 @@ fn w_key(var w JsonWriter, key String) Void {
 fn valid_json_number(text String) Bool {
 	raw := text.view_bytes()
 	n := raw.length()
-	var i = 0
+	var i UInt = 0
 	if i < n and raw.get(i).to_int() == 45 { i += 1 }
 	if i >= n { return false }
 
@@ -571,11 +583,11 @@ fn member_offset(raw UInt32) Int {
 }
 
 fn is_plain_alt(
-	table ConstPtr[Void], kind, first, count Int, var mem_buf List[UInt32]
+	table ConstPtr[Void], kind Int, first, count UInt, var mem_buf List[UInt32]
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < count {
 		sh_member(table, first + i, mem_buf)
@@ -588,15 +600,15 @@ fn is_plain_alt(
 }
 
 fn is_keyable(
-	table ConstPtr[Void], key_idx Int, var sh_buf, mem_buf List[UInt32]
+	table ConstPtr[Void], key_idx UInt, var sh_buf, mem_buf List[UInt32]
 ) Bool {
 	sh_shape(table, key_idx, sh_buf)
 
 	w0 := sh_buf[0].to_int()
 	k_kind := w0 & 255
 	k_flags := (w0 >>> 8) & 255
-	k_first := sh_buf[3].to_int()
-	k_count := sh_buf[4].to_int()
+	k_first := sh_buf[3].to_uint64()
+	k_count := sh_buf[4].to_uint64()
 	if (
 		k_kind == SH_STRING or k_kind == SH_INT or k_kind == SH_UINT
 		or k_kind == SH_BOOL or k_kind == SH_FLOAT or k_kind == SH_DECIMAL
@@ -609,12 +621,14 @@ fn is_keyable(
 }
 
 type EncodeFrame {
-	kind, index, count, first, stride, key_off, val_off, elem_shape, val_shape, k_kind, depth Int
+	kind Int
+	index, count, first, stride, key_off, val_off, elem_shape, val_shape UInt
+	k_kind, depth Int
 	k_plain, close_twice Bool
 	ptr ConstPtr[Void]
 }
 
-fn frame_with_index(f EncodeFrame, next Int) EncodeFrame {
+fn frame_with_index(f EncodeFrame, next UInt) EncodeFrame {
 	return EncodeFrame(
 		kind: f.kind, index: next, count: f.count, first: f.first, stride: f.stride,
 		key_off: f.key_off, val_off: f.val_off, elem_shape: f.elem_shape,
@@ -625,20 +639,20 @@ fn frame_with_index(f EncodeFrame, next Int) EncodeFrame {
 
 fn open_list(
 	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame],
-	list_shape Int, value ConstPtr[Void], depth Int, var sh_buf List[UInt32]
+	list_shape UInt, value ConstPtr[Void], depth Int, var sh_buf List[UInt32]
 ) Int {
 	sh_shape(table, list_shape, sh_buf)
 
-	elem_idx := sh_buf[5].to_int()
+	elem_idx := sh_buf[5].to_uint64()
 	sh_shape(table, elem_idx, sh_buf)
 
-	elem_size := sh_buf[1].to_int()
+	elem_size := sh_buf[1].to_uint64()
 	ptr := sh_opt_cptr(value, 0)
-	n := sh_read_i64(msstd_sh_add(value, 8), 8)
+	n := sh_read_u64(sh_at(value, 8), 8)
 	w_open(w, 91)
 	if w.status != MS_STATUS_OK { return WRITTEN }
 
-	if ptr == null or n <= 0 {
+	if ptr == null or n == 0 {
 		w_close(w, 93)
 		return WRITTEN
 	}
@@ -653,7 +667,7 @@ fn open_list(
 
 fn open_set(
 	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame], set_shape,
-	elem_idx Int, value ConstPtr[Void], depth Int, var map_buf List[Int]
+	elem_idx UInt, value ConstPtr[Void], depth Int, var map_buf List[UInt]
 ) Int {
 	slots := sh_map_view(table, set_shape, value, map_buf)
 	used := map_buf[0]
@@ -662,7 +676,7 @@ fn open_set(
 	w_open(w, 91)
 	if w.status != MS_STATUS_OK { return WRITTEN }
 
-	if slots == null or used <= 0 {
+	if slots == null or used == 0 {
 		w_close(w, 93)
 		return WRITTEN
 	}
@@ -676,22 +690,22 @@ fn open_set(
 }
 
 fn open_map(
-	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame], map_shape Int,
-	value ConstPtr[Void], depth Int, var sh_buf, mem_buf List[UInt32],
-	var map_buf List[Int]
+	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame],
+	map_shape UInt, value ConstPtr[Void], depth Int, var sh_buf, mem_buf List[UInt32],
+	var map_buf List[UInt]
 ) Int {
 	sh_shape(table, map_shape, sh_buf)
 
-	elem_idx := sh_buf[5].to_int()
-	val_idx := sh_buf[6].to_int()
+	elem_idx := sh_buf[5].to_uint64()
+	val_idx := sh_buf[6].to_uint64()
 	if not is_keyable(table, elem_idx, sh_buf, mem_buf) { return no_form(w) }
 
 	sh_shape(table, elem_idx, sh_buf)
 
 	w0 := sh_buf[0].to_int()
 	k_kind := w0 & 255
-	k_first := sh_buf[3].to_int()
-	k_count := sh_buf[4].to_int()
+	k_first := sh_buf[3].to_uint64()
+	k_count := sh_buf[4].to_uint64()
 	k_plain := is_plain_alt(table, k_kind, k_first, k_count, mem_buf)
 	slots := sh_map_view(table, map_shape, value, map_buf)
 	used := map_buf[0]
@@ -701,7 +715,7 @@ fn open_map(
 	w_open(w, 123)
 	if w.status != MS_STATUS_OK { return WRITTEN }
 
-	if slots == null or used <= 0 {
+	if slots == null or used == 0 {
 		w_close(w, 125)
 		return WRITTEN
 	}
@@ -716,8 +730,8 @@ fn open_map(
 
 fn encode_value(
 	var w JsonWriter, table ConstPtr[Void], var frames List[EncodeFrame],
-	start_shape Int, start_slot ConstPtr[Void], start_depth Int, var sh_buf,
-	mem_buf List[UInt32], var map_buf List[Int]
+	start_shape UInt, start_slot ConstPtr[Void], start_depth Int, var sh_buf,
+	mem_buf List[UInt32], var map_buf List[UInt]
 ) Int {
 	var shape_idx = start_shape
 	var slot = start_slot
@@ -732,9 +746,9 @@ fn encode_value(
 		w0 := sh_buf[0].to_int()
 		s_kind := w0 & 255
 		s_flags := (w0 >>> 8) & 255
-		s_size := sh_buf[1].to_int()
-		s_first := sh_buf[3].to_int()
-		s_elem := sh_buf[5].to_int()
+		s_size := sh_buf[1].to_uint64()
+		s_first := sh_buf[3].to_uint64()
+		s_elem := sh_buf[5].to_uint64()
 
 		if (s_flags & SH_FLAG_JSON_FORM) != 0 {
 			rem := if w.status == MS_STATUS_OK { w.limit - w.out.length() } else { 0 }
@@ -769,10 +783,10 @@ fn encode_value(
 
 			sh_member(table, which_idx, mem_buf)
 
-			which_first := mem_buf[4].to_int()
+			which_first := mem_buf[4].to_uint64()
 			sh_member(table, which_first, mem_buf)
 
-			f_shape := mem_buf[1].to_int()
+			f_shape := mem_buf[1].to_uint64()
 			f_off := member_offset(mem_buf[2])
 			payload := msstd_sh_add(base, f_off)
 
@@ -881,11 +895,11 @@ fn encode_value(
 
 		if s_kind == SH_RECORD {
 			rec_first := s_first
-			rec_count := sh_buf[4].to_int()
+			rec_count := sh_buf[4].to_uint64()
 			w_open(w, 123)
 			if w.status != MS_STATUS_OK { return WRITTEN }
 
-			if rec_count <= 0 {
+			if rec_count == 0 {
 				w_close(w, 125)
 				return WRITTEN
 			}
@@ -902,9 +916,9 @@ fn encode_value(
 			case_idx := sh_active_case(table, shape_idx, value)
 			sh_member(table, case_idx, mem_buf)
 
-			c_name := mem_buf[0].to_int()
-			c_first := mem_buf[4].to_int()
-			c_count := mem_buf[5].to_int()
+			c_name := mem_buf[0].to_uint64()
+			c_first := mem_buf[4].to_uint64()
+			c_count := mem_buf[5].to_uint64()
 			cname := sh_str_at(table, c_name)
 
 			if c_count == 0 {
@@ -952,21 +966,21 @@ fn cb_json_write(
 ) UInt8 {
 	var init_status = MS_STATUS_OK
 	var limit = STRING_MAX_LENGTH
-	mb := max_bytes.to_int()
+	mb := max_bytes.to_uint64()
 
 	if has_max != 0 {
-		if mb < 0 {
+		if mb == null {
 			init_status = MS_STATUS_INVALID_INPUT
 		} else if mb < STRING_MAX_LENGTH {
 			limit = mb
 		}
 	}
 
-	var width = 0
-	ind := indent.to_int()
+	var width UInt = 0
+	ind := indent.to_uint64()
 
 	if has_indent != 0 {
-		if ind < 0 {
+		if ind == null {
 			if init_status == MS_STATUS_OK { init_status = MS_STATUS_INVALID_INPUT }
 		} else if ind > JSON_INDENT_CEILING {
 			width = JSON_INDENT_CEILING
@@ -977,12 +991,12 @@ fn cb_json_write(
 
 	var w = JsonWriter(
 		out: BytesBuilder(), levels: [], limit: limit, width: width,
-		base_depth: base_depth.to_int(), status: init_status, html_safe: html_safe != 0,
-		lost: false
+		base_depth: base_depth.to_uint64() or 0, status: init_status,
+		html_safe: html_safe != 0, lost: false
 	)
 	var sh_buf List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
 	var mem_buf List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
-	var map_buf List[Int] = [0, 0, 0, 0]
+	var map_buf List[UInt] = [0, 0, 0, 0]
 	var frames = List[EncodeFrame]()
 	root_res := encode_value(
 		w, table, frames, sh_root(table), value, 0, sh_buf, mem_buf, map_buf
@@ -1001,7 +1015,7 @@ fn cb_json_write(
 				continue
 			}
 
-			item_slot := msstd_sh_add(f.ptr, f.index * f.stride)
+			item_slot := sh_at(f.ptr, f.index * f.stride)
 			elem_shape := f.elem_shape
 			child_depth := f.depth + 1
 			frames.append(frame_with_index(f, f.index + 1))
@@ -1022,10 +1036,10 @@ fn cb_json_write(
 			var live_slot = f.ptr
 
 			while idx < f.count {
-				entry := msstd_sh_add(f.ptr, idx * f.stride)
+				entry := sh_at(f.ptr, idx * f.stride)
 
 				if sh_map_live(entry) {
-					live_slot = msstd_sh_add(entry, f.key_off)
+					live_slot = sh_at(entry, f.key_off)
 					break
 				}
 
@@ -1057,7 +1071,7 @@ fn cb_json_write(
 			var live_entry = f.ptr
 
 			while idx < f.count {
-				entry := msstd_sh_add(f.ptr, idx * f.stride)
+				entry := sh_at(f.ptr, idx * f.stride)
 
 				if sh_map_live(entry) {
 					live_entry = entry
@@ -1072,7 +1086,7 @@ fn cb_json_write(
 				continue
 			}
 
-			key_ptr := msstd_sh_add(live_entry, f.key_off)
+			key_ptr := sh_at(live_entry, f.key_off)
 			var k_str = ""
 
 			if f.k_kind == SH_STRING {
@@ -1081,13 +1095,13 @@ fn cb_json_write(
 				k_val := sh_resolve(table, f.elem_shape, key_ptr)
 				case_idx := sh_active_case(table, f.elem_shape, k_val)
 				sh_member(table, case_idx, mem_buf)
-				k_str = sh_str_at(table, mem_buf[0].to_int())
+				k_str = sh_str_at(table, mem_buf[0].to_uint64())
 			} else {
 				k_str = msstd_sh_text_at(table, f.elem_shape, key_ptr)
 			}
 
 			val_shape := f.val_shape
-			val_slot := msstd_sh_add(live_entry, f.val_off)
+			val_slot := sh_at(live_entry, f.val_off)
 			child_depth := f.depth + 1
 			frames.append(frame_with_index(f, idx + 1))
 			w_key(w, k_str)
@@ -1101,22 +1115,22 @@ fn cb_json_write(
 			}
 		} else {
 			var idx = f.index
-			var f_shape = 0
+			var f_shape UInt = 0
 			var f_slot = f.ptr
-			var f_name = 0
+			var f_name UInt = 0
 			var found = false
 
 			while idx < f.count {
 				sh_member(table, f.first + idx, mem_buf)
-				f_name = mem_buf[0].to_int()
-				f_shape = mem_buf[1].to_int()
+				f_name = mem_buf[0].to_uint64()
+				f_shape = mem_buf[1].to_uint64()
 				f_slot = msstd_sh_add(f.ptr, member_offset(mem_buf[2]))
 				sh_shape(table, f_shape, sh_buf)
 
 				w0 := sh_buf[0].to_int()
 				s_kind := w0 & 255
 				s_flags := (w0 >>> 8) & 255
-				s_elem := sh_buf[5].to_int()
+				s_elem := sh_buf[5].to_uint64()
 
 				if s_kind == SH_OPTIONAL and (s_flags & SH_FLAG_JSON_FORM) == 0 {
 					resolved := sh_resolve(table, f_shape, f_slot)

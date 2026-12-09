@@ -14,24 +14,25 @@ export type Filter {
 	exclude_tags List[String]
 	phases List[String]
 	ids List[String]
-	shard_index, shard_count Int
+	shard_index, shard_count UInt
 	problem String
 }
 
 // A shard written `i/n` as its index and count; the index is -1 and the count 0 when
 // the text is not of that form.
 type Shard {
-	index, count Int
+	index, count UInt
 }
 
-fn parse_shard(shard String) Shard {
-	slash := shard.index_of("/") or (-1)
-	if slash < 0 { return Shard(index: -1, count: 0) }
+fn parse_shard(shard String) Shard? {
+	slash := shard.index_of("/")
+	if slash == null { return null }
 
-	return Shard(
-		index: shard.slice(0, slash).parse_int() or (-1),
-		count: shard.slice(slash + 1, shard.length()).parse_int() or 0
-	)
+	index := (shard.slice(0, slash).parse_int() or (-1)).to_uint64()
+	count := (shard.slice(slash + 1, shard.length()).parse_int() or 0).to_uint64()
+	if index == null or count == null { return null }
+
+	return Shard(index: index, count: count)
 }
 
 export fn filter_of(args Args) Filter {
@@ -48,14 +49,12 @@ export fn filter_of(args Args) Filter {
 
 	if shard != "" {
 		parsed := parse_shard(shard)
-		index := parsed.index
-		count := parsed.count
 
-		if index < 0 or count < 1 or index >= count {
+		if parsed == null or parsed.count < 1 or parsed.index >= parsed.count {
 			filter.problem = "--shard wants i/n with 0 <= i < n"
 		} else {
-			filter.shard_index = index
-			filter.shard_count = count
+			filter.shard_index = parsed.index
+			filter.shard_count = parsed.count
 		}
 	}
 

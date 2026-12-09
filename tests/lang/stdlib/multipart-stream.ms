@@ -15,7 +15,7 @@ import (
 // Hands out the chunks in order, then ends.
 type Chunks {
 	data Bytes
-	size, at Int
+	size, at UInt
 }
 
 fn var Chunks.next() Bytes?! {
@@ -33,11 +33,11 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(data Bytes, size Int) ReadStream[Bytes] {
+fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data.clone(), size, 0))
 }
 
-fn read_parts(body Bytes, size Int, max_part_bytes Int? = null) List[Part]! {
+fn read_parts(body Bytes, size UInt, max_part_bytes UInt? = null) List[Part]! {
 	var parts = multipart_parts(chunked(body, size), "XyZ", max_part_bytes)
 	var out List[Part] = []
 
@@ -60,10 +60,8 @@ fn sample() Bytes {
 		[
 			form_part("title", "hello".to_bytes()),
 			form_part(
-				"file",
-				"line1\r\nline2\r\n--not-a-delimiter".to_bytes(),
-				filename: "a.txt",
-				content_type: "text/plain",
+				"file", "line1\r\nline2\r\n--not-a-delimiter".to_bytes(),
+				filename: "a.txt", content_type: "text/plain"
 			),
 			form_part("empty", "".to_bytes()),
 		],
@@ -118,16 +116,18 @@ test "a non-UTF-8 header block is InvalidData in both parsers" {
 
 	bytes := body.build()
 	expect_equal(parse_multipart(bytes.clone(), "XyZ").err().kind, "EBADMSG")?
-	for size in [1, 7, 200] {
+
+	size_list List[UInt] := [1, 7, 200]
+	for size in size_list {
 		expect_equal(read_parts(bytes.clone(), size).err().kind, "EBADMSG")?
 	}
 }
 
-test "an Int-max part limit does not overflow on a partial part" {
+test "an UInt-max part limit does not overflow on a partial part" {
 	body := "--XyZ\r\n\r\nx\r\n--XyZ--\r\n".to_bytes()
 
 	for size in 1..body.length() + 1 {
-		parts := read_parts(body.clone(), size, 9223372036854775807)?
+		parts := read_parts(body.clone(), size, 18446744073709551615)?
 		expect_equal(parts.length(), 1)?
 		expect_equal(parts[0].data, "x".to_bytes())?
 	}
@@ -164,7 +164,7 @@ test "padded multipart sections retain exact raw budget boundary" {
 }
 
 // Replaces the byte at `at` with `value`.
-fn with_byte(data Bytes, at, value Int) Bytes {
+fn with_byte(data Bytes, at, value UInt) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(data.slice(0, at).get_or("".to_bytes()))
 	out.append(value.to_uint8() or 0)
@@ -173,13 +173,17 @@ fn with_byte(data Bytes, at, value Int) Bytes {
 }
 
 // Compares the two parsers on one body: the same error kind, or the same parts.
-fn agree(body Bytes, size Int) String {
+fn agree(body Bytes, size UInt) String {
 	whole := parse_multipart(body.clone(), "XyZ")
 	stream := read_parts(body.clone(), size)
 
 	if whole.is_error() or stream.is_error() {
-		if whole.is_error() != stream.is_error() { return f"one failed: parse {whole.is_error()}, stream {stream.is_error()}" }
-		if whole.err().kind != stream.err().kind { return f"kinds differ: {whole.err().kind}, {stream.err().kind}" }
+		if whole.is_error() != stream.is_error() {
+			return f"one failed: parse {whole.is_error()}, stream {stream.is_error()}"
+		}
+		if whole.err().kind != stream.err().kind {
+			return f"kinds differ: {whole.err().kind}, {stream.err().kind}"
+		}
 
 		return ""
 	}
@@ -196,7 +200,8 @@ test "parts and parse_multipart agree on corrupted and truncated bodies" {
 	for at in 0..body.length() {
 		if at % 5 != 0 { continue }
 
-		for value in [13, 10, 45, 0] {
+		value_list List[UInt] := [13, 10, 45, 0]
+		for value in value_list {
 			cases.append(with_byte(body.clone(), at, value))
 		}
 	}
@@ -208,16 +213,18 @@ test "parts and parse_multipart agree on corrupted and truncated bodies" {
 	}
 
 	for index in 0..cases.length() {
-		for size in [1, 3, 64] {
+		size_list List[UInt] := [1, 3, 64]
+
+		for size in size_list {
 			verdict := agree(cases[index].clone(), size)
 			if verdict != "" { return fail(f"case {index}, chunk {size}: {verdict}") }
 		}
 	}
 }
 
-fn empty_chunks(data Bytes, size Int) List[Bytes] {
+fn empty_chunks(data Bytes, size UInt) List[Bytes] {
 	var chunks List[Bytes] = []
-	var at = 0
+	var at UInt = 0
 
 	while at < data.length() {
 		chunks.append("".to_bytes())
@@ -240,14 +247,11 @@ test "fragmented multipart bodies keep binary bytes and delimiter prefixes" {
 
 	data := payload.build()
 	body := encode_multipart(
-		[
-			form_part("binary", data.clone()),
-			form_part("end", "tail".to_bytes()),
-		],
-		"XyZ",
+		[form_part("binary", data.clone()), form_part("end", "tail".to_bytes())], "XyZ"
 	).get()
+	size_list List[UInt] := [1, 2, 5, 7, 64, 1024]
 
-	for size in [1, 2, 5, 7, 64, 1024] {
+	for size in size_list {
 		var parts = multipart_parts(from_list(empty_chunks(body, size)), "XyZ", null)
 		first := parts.next()?
 

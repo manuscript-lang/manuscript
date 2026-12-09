@@ -28,7 +28,7 @@ fn via_closure() Int {
 
 fn shrink() Int {
 	var xs = [1, 2, 3]
-	xs.truncate(-1)
+	xs.insert(9, 0)
 	return 7
 }
 

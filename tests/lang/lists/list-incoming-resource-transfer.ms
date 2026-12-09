@@ -7,10 +7,9 @@ import (
 )
 
 type Door {
-	id Int
+	id UInt
 	log String
-	closed Bool = false
-	fail Bool = false
+	closed, fail Bool = false
 }
 
 fn move Door.close() Void! {
@@ -25,7 +24,7 @@ fn events(log String) String! {
 	return ok((read_file(log).wait()?).decode_utf8() or "")
 }
 
-fn named(move log String, op Int, index Int, fail Bool = false) Void {
+fn named(move log String, op Int, index UInt, fail Bool = false) Void {
 	var items = [Door(1, log.clone(), fail: fail)]
 
 	if op == 0 {
@@ -41,7 +40,7 @@ fn named(move log String, op Int, index Int, fail Bool = false) Void {
 	}
 }
 
-fn computed(move log String, op Int, index Int, fail Bool = false) Void {
+fn computed(move log String, op Int, index UInt, fail Bool = false) Void {
 	if op == 0 {
 		[Door(1, log.clone(), fail: fail)].set(index, Door(2, log))
 	} else if op == 1 {
@@ -57,24 +56,20 @@ fn computed(move log String, op Int, index Int, fail Bool = false) Void {
 
 test "named and computed bad bounds close incoming before existing" {
 	for op in 0..3 {
-		for index in [-2, 2] {
+		index_list List[UInt] := [2]
+
+		for index in index_list {
 			tmp := temporary("list-transfer-")?
 			log := f"{tmp.path()}/log"
 			expect_contains(
-				(expect_fault(() => named(log.clone(), op, index))?),
-				"index",
+				(expect_fault(() => named(log.clone(), op, index))?), "index"
 			)?
 			expect_equal((events(log)?), "2,1,")?
 
 			temp := temporary("list-computed-transfer-")?
 			other := f"{temp.path()}/log"
 			expect_contains(
-				(
-					expect_fault(
-						() => computed(other.clone(), op, index)
-					)?
-				),
-				"index",
+				(expect_fault(() => computed(other.clone(), op, index))?), "index"
 			)?
 			expect_equal((events(other)?), "2,1,")?
 		}
@@ -104,7 +99,7 @@ fn later_fault(move log String) Void {
 	items.set(value: Door(2, log), index: panic("later operand"))
 }
 
-fn bad_index() Int! {
+fn bad_index() UInt! {
 	return error(Error("index failed"))
 }
 
@@ -150,7 +145,7 @@ fn field(move log String) Void {
 
 fn slot(log String) Void {
 	var items = [Door(1, log.clone())]
-	action := fn(index Int) => items.set(index, Door(2, log.clone()))
+	action := fn(index UInt) => items.set(index, Door(2, log.clone()))
 	action(3)
 }
 
@@ -166,7 +161,7 @@ test "field and closure-slot receivers retain cleanup on fault" {
 	expect_equal((events(other)?), "2,1,")?
 }
 
-fn optional(move log String, index Int) Void {
+fn optional(move log String, index UInt) Void {
 	var items List[Door?] = [Door(1, log.clone())]
 	items.set(index, Door(2, log))
 }
@@ -190,10 +185,13 @@ test "implicit optional payload and outgoing replacement survive cleanup faults"
 
 fn repeated(log String) Void {
 	var items List[Door] = []
-	for id in 0..40 {
+	id_end UInt := 40
+	for id in 0..id_end {
 		items.append(Door(id, log.clone()))
 	}
-	for id in 0..40 {
+
+	id_end UInt := 40
+	for id in 0..id_end {
 		_old := items.replace(id, Door(id + 40, log.clone()))
 	}
 }
@@ -204,13 +202,16 @@ test "repeated successful transfers retire only their own cleanup" {
 	repeated(log)
 
 	var expected = ""
-	for id in 0..40 { expected = f"{expected}{id}," }
-	for id in 0..40 { expected = f"{expected}{79 - id}," }
+	id_end UInt := 40
+	for id in 0..id_end { expected = f"{expected}{id}," }
+
+	id_end UInt := 40
+	for id in 0..id_end { expected = f"{expected}{79 - id}," }
 	expect_equal((events(log)?), expected)?
 }
 
 type PanicDoor {
-	id Int
+	id UInt
 	log String
 	fail Bool
 	closed Bool = false
@@ -224,15 +225,15 @@ fn move PanicDoor.close() Void! {
 	}
 }
 
-fn captured(move log String, id Int, fail Bool) fn() Int {
+fn captured(move log String, id UInt, fail Bool) fn() UInt {
 	door := PanicDoor(id, log, fail)
 	return () => door.id
 }
 
 type Envelope {
-	id Int
+	id UInt
 	log String
-	callback fn() Int
+	callback fn() UInt
 	closed Bool = false
 }
 
@@ -275,8 +276,7 @@ fn callback_places(move log String, kind Int) Void {
 		action()
 	} else {
 		[Envelope(1, log.clone(), captured(log.clone(), 3, true))].set(
-			0,
-			Envelope(2, log, () => 4),
+			0, Envelope(2, log, () => 4)
 		)
 	}
 }
@@ -291,13 +291,13 @@ test "old capture drop fault observes updated field indexed slot and computed re
 	}
 }
 
-fn owned_named(move log String, index Int) Void {
+fn owned_named(move log String, index UInt) Void {
 	var items = [Door(1, log.clone())]
 	next := Door(2, log)
 	items.insert(index, next)
 }
 
-fn valid_later() Int! => return ok(0)
+fn valid_later() UInt! => return ok(0)
 
 fn succeeding_try(move log String) Void! {
 	var items = [Door(1, log.clone())]
@@ -328,7 +328,7 @@ test "valid named owner transfers preserve single close" {
 	expect_equal((events(path)?), "1,2,")?
 }
 
-fn after_pop(var items List[Door]) Int {
+fn after_pop(var items List[Door]) UInt {
 	_removed := items.pop()
 	return 0
 }
@@ -366,8 +366,7 @@ test "computed receiver closes when payload absent or construction faults" {
 	temp := temporary("list-arg-fault-")?
 	other := f"{temp.path()}/log"
 	expect_contains(
-		(expect_fault(() => computed_arg_fault(other.clone()))?),
-		"incoming failed",
+		(expect_fault(() => computed_arg_fault(other.clone()))?), "incoming failed"
 	)?
 	expect_equal((events(other)?), "1,")?
 }

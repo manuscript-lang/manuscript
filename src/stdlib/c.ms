@@ -6,7 +6,6 @@
 // own `close`.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	panic from "@std/core.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 )
@@ -95,15 +94,11 @@ fn Ptr[T].to_string() String {
 fn ConstPtr[T].read() T { ... }
 
 // Copies `count` elements starting at this address into a new `List`. You vouch for
-// `count`: C does not record how many elements a pointer reaches. A negative `count` faults.
+// `count`: C does not record how many elements a pointer reaches.
 // ms: effect ffi
-fn ConstPtr[T].copy(count Int) List[T] {
-	if count < 0 {
-		panic(f"copy: negative count {count}")
-	}
-
+fn ConstPtr[T].copy(count UInt) List[T] {
 	var out List[T] = []
-	var i = 0
+	var i UInt = 0
 
 	while i < count {
 		out.append(const_ptr_at(self, i).read())
@@ -128,7 +123,7 @@ fn ConstPtr[T].to_string() String {
 // ms: effect ffi
 fn ConstPtr[CChar].to_bytes() Bytes {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while true {
 		b := const_ptr_at(self, i).read()
@@ -181,7 +176,7 @@ fn append_utf8(var out BytesBuilder, cp Int) Void {
 // The scalar value of the UTF-16 unit `unit` at index `i`, joining a surrogate pair
 // with the unit after it; null on an unpaired surrogate. The pair's width is 2, else 1.
 // ms: effect ffi
-fn scalar_at(wide ConstPtr[UInt16], i, unit Int) Int? {
+fn scalar_at(wide ConstPtr[UInt16], i UInt, unit Int) Int? {
 	if unit >= 0xDC00 and unit <= 0xDFFF { return null }
 	if unit < 0xD800 or unit > 0xDBFF { return unit }
 
@@ -196,7 +191,7 @@ fn scalar_at(wide ConstPtr[UInt16], i, unit Int) Int? {
 // ms: effect ffi
 fn ConstPtr[UInt16].decode_utf16() String? {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while true {
 		unit := const_ptr_at(self, i).read().to_int()
@@ -206,7 +201,8 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 		if cp == null { return null }
 
 		append_utf8(out, cp)
-		i += if cp >= 0x10000 { 2 } else { 1 }
+
+		if cp >= 0x10000 { i += 2 } else { i += 1 }
 	}
 
 	return out.build().decode_utf8()
@@ -219,10 +215,10 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 export fn c_fn[F Callable](f F) CFn[F] { ... }
 
 // The size in bytes of C value or C struct `T` in C memory layout (`sizeof(T)`).
-export fn c_size[T]() Int { ... }
+export fn c_size[T]() UInt { ... }
 
 // The alignment in bytes of C value or C struct `T` in C memory layout (`alignof(T)`).
-export fn c_align[T]() Int { ... }
+export fn c_align[T]() UInt { ... }
 
 // Passes the address of mutable C-typed `place` to an `extern fn` call. Valid only
 // as an `extern fn` call argument; writes from C are copied back into `place`.
@@ -252,7 +248,7 @@ export opaque type CStr {
 }
 
 // The byte length of this C string, excluding the trailing NUL byte.
-fn CStr.length() Int {
+fn CStr.length() UInt {
 	return self.data.length() - 1
 }
 
@@ -288,7 +284,7 @@ export opaque type CWStr {
 }
 
 // The UTF-16 code-unit length of this wide string, excluding the trailing NUL unit.
-fn CWStr.length() Int {
+fn CWStr.length() UInt {
 	return self.units.length() - 1
 }
 
@@ -307,7 +303,7 @@ export fn c_wstr(text String) CWStr! {
 	}
 
 	var units List[UInt16] = []
-	var i = 0
+	var i UInt = 0
 	n := raw.length()
 
 	while i < n {
@@ -352,7 +348,7 @@ export fn c_wstr(text String) CWStr! {
 // The read-only pointer `index` elements past `p`, with no bounds. Private to this
 // module.
 // ms: effect ffi
-fn const_ptr_at[T](p ConstPtr[T], index Int) ConstPtr[T] { ... }
+fn const_ptr_at[T](p ConstPtr[T], index UInt) ConstPtr[T] { ... }
 
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
@@ -364,23 +360,23 @@ extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size UInt64) Ptr[Void]?
 // non-`Clonable`, and freed automatically when closed or dropped.
 export opaque type CMemory[T] {
 	// The number of `T` elements allocated in this buffer.
-	len Int
+	len UInt
 	// The underlying C heap allocation, or `null` when `len` is zero.
 	raw Ptr[T]?
 }
 
 // The number of `T` elements in this buffer.
-fn CMemory[T].length() Int {
+fn CMemory[T].length() UInt {
 	return self.len
 }
 
 // Reads the element at `index`; `memory[index]` is the same read. Faults if `index`
-// is out of bounds; a negative index is out of bounds.
-fn CMemory[T].get(index Int) T { ... }
+// is out of bounds.
+fn CMemory[T].get(index UInt) T { ... }
 
 // Writes `value` at `index`; `memory[index] = value` is the same write. Faults if
 // `index` is out of bounds.
-fn var CMemory[T].set(index Int, value T) Void { ... }
+fn var CMemory[T].set(index UInt, value T) Void { ... }
 
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {
@@ -406,16 +402,13 @@ fn move CMemory[T].close() Void {
 }
 
 // Allocates a zero-initialized C buffer of `count` elements of C value or C struct `T`.
-export fn c_memory[T](count Int) CMemory[T]! {
-	if count < 0 {
-		return error(Error(f"c_memory: negative count {count}"))
-	}
+export fn c_memory[T](count UInt) CMemory[T]! {
 	if count == 0 {
 		return ok(CMemory[T](0, null))
 	}
 
 	elem := c_size[T]()
-	mem := calloc(count.to_uint64() or 0, elem.to_uint64() or 0)
+	mem := calloc(count, elem)
 	if mem == null {
 		return error(Error("c_memory: out of memory"))
 	}

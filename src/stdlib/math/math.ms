@@ -536,7 +536,7 @@ fn ascii_digit_value(b Int) Int {
 	return 36
 }
 
-fn radix_prefix(raw Bytes, at, n Int) Int {
+fn radix_prefix(raw Bytes, at, n UInt) Int {
 	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
 
 	p := raw[at + 1].to_int()
@@ -558,7 +558,7 @@ export fn parse_int(text String, radix Int = 10) Int! {
 
 	raw := text.view_bytes()
 	n := raw.length()
-	var i = 0
+	var i UInt = 0
 	var neg = false
 
 	if i < n {
@@ -1028,10 +1028,10 @@ Reports whether this value is probably prime: trial division by the primes below
 with the first `rounds` primes as bases (at most 25, the primes below 100). The default 13 rounds is exact below 3.3e24.
 Above that bound, `rounds` more bases are drawn from operating-system entropy, so a composite passes with odds at most 4^-rounds
 even when it was built to fool fixed bases; an entropy failure is a fault.
-Values below 2, including negatives, are not prime. A `rounds` below 1 is a programming fault.
+Values below 2, including negatives, are not prime. A `rounds` of 0 is a programming fault.
 */
-fn BigInt.is_probable_prime(rounds Int = 13) Bool {
-	if rounds < 1 {
+fn BigInt.is_probable_prime(rounds UInt = 13) Bool {
+	if rounds == 0 {
 		panic("is_probable_prime: rounds must be at least 1")
 	}
 	return bigint_probable_prime(self, rounds)
@@ -1055,7 +1055,7 @@ export fn big_int_of_int(value Int) BigInt {
 // and white space are not accepted. Pass `max_digits` to bound the work on untrusted
 // text. A bad digit or empty text is EBADMSG, more digits than `max_digits` is
 // EOVERFLOW, and an unsupported radix is EINVAL.
-export fn parse_big_int(text String, radix Int = 10, max_digits Int? = null) BigInt! {
+export fn parse_big_int(text String, radix Int = 10, max_digits UInt? = null) BigInt! {
 	return msstd_bigint_parse(text, radix, max_digits)
 }
 
@@ -1109,7 +1109,7 @@ fn bigint_is_even(value BigInt) Bool {
 	return (value % msstd_bigint_from_int(2)).sign() == 0
 }
 
-fn bigint_probable_prime(n BigInt, rounds Int) Bool {
+fn bigint_probable_prime(n BigInt, rounds UInt) Bool {
 	if n.compare(msstd_bigint_from_int(2)) < 0 { return false }
 
 	primes := [

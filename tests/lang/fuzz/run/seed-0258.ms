@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -45,7 +45,7 @@ export fn main() Int {
 	l4 := [19, (-11)]
 	say(f"l4 = {l4} len {l4.length()}")
 
-	i5 := s2.scalar_length()
+	i5 := (s2.scalar_length().to_int() or 0)
 	say(f"i5 = {i5}")
 
 	l6 := l4.reversed()

@@ -3,9 +3,9 @@
 import expect_equal from "@std/test/test.ms"
 
 // `slice` answers a view of the list. A consumer that takes ownership of the answer (`get_or` moves the
-// payload out, a `for` loop over a temporary consumes it) must get a copy: freeing or growing the view
-// as an owner would release the elements the source list still holds.
-fn churn() Int {
+// payload out, a `for` loop over a temporary consumes it) must get a copy: freeing or
+// growing the view as an owner would release the elements the source list still holds.
+fn churn() UInt {
 	var junk = List[String]()
 	for i in 0..200 {
 		junk.append(f"item number {i} padding padding")

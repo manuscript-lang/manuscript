@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -38,9 +38,7 @@ export fn main() Int {
 
 	i7 := ((((-6) / i1) + ((-39) % i4)) * i1)
 	say(f"i7 = {i7}")
-	say(
-		f"{l5[1]} {l3[0]} {(l5[1] < l3[0])} sum {l5[1] + l3[0]}"
-	)
+	say(f"{l5[1]} {l3[0]} {(l5[1] < l3[0])} sum {l5[1] + l3[0]}")
 
 	var acc8 = 0
 

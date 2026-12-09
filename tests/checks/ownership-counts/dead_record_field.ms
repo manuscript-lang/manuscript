@@ -27,5 +27,5 @@ export fn main() Int {
 		),
 	)
 	l := left_of(p)
-	return l.items.length() - 3
+	return (l.items.length() - 3).to_int() or 1
 }

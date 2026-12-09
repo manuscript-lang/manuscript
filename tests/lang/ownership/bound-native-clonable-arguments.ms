@@ -54,7 +54,7 @@ test "optional native adapter handles supplied and absent payloads" {
 	expect_equal(text or panic("called get() on null"), "next-2")?
 }
 
-fn invalid(value String, index Int) Void {
+fn invalid(value String, index UInt) Void {
 	var values = ["old"]
 	set := values.set
 	set(index, value.clone())
@@ -72,7 +72,7 @@ fn supplied(log String) String! {
 	return ok("supplied")
 }
 
-fn picked(log String, fail Bool) Int! {
+fn picked(log String, fail Bool) UInt! {
 	append_file(log, "index,").wait()?
 	if fail { return error(Error("index failure")) }
 
@@ -91,17 +91,13 @@ test "bound native arguments keep named effects and propagation" {
 	log := f"{tmp.path()}/log"
 	expect_equal((ordered(log, false)?), ["supplied"])?
 	expect_equal(
-		(read_file(log).wait()?).decode_utf8() or panic(
-			"called get() on null"
-		),
-		"value,index,",
+		(read_file(log).wait()?).decode_utf8() or panic("called get() on null"),
+		"value,index,"
 	)?
 	expect_equal(ordered(log, true).is_error(), true)?
 	expect_equal(
-		(read_file(log).wait()?).decode_utf8() or panic(
-			"called get() on null"
-		),
-		"value,index,value,index,",
+		(read_file(log).wait()?).decode_utf8() or panic("called get() on null"),
+		"value,index,value,index,"
 	)?
 }
 

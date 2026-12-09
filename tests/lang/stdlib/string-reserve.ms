@@ -12,7 +12,6 @@ test "String.reserve preserves empty string semantics and grows cleanly" {
 	var seen = Set[String]()
 	seen.add(out.clone())
 	expect_true(seen.contains(""))?
-
 	for i in 0..32 {
 		out += f"{i},"
 	}
@@ -36,7 +35,6 @@ test "String.reserve preserves existing ASCII and UTF-8 text" {
 
 test "String.reserve ignores non-positive and small hints and handles repeated calls" {
 	var text = "abc"
-	text.reserve(-10)
 	text.reserve(0)
 	text.reserve(8)
 	text.reserve(64)

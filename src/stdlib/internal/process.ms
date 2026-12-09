@@ -64,7 +64,7 @@ extern fn ms_sys_process_set_groups(list Ptr[Int], count CSize) CInt
 extern fn ms_sys_process_set_identity(which CInt, id UInt32) CInt
 
 extern fn msstd_process_command_run_raw(
-	program String, arguments List[String], input Bytes, limit, timeout_ns Int,
+	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
 	cwd String?, has_env Bool, env_pairs List[String]
 ) CommandOutput!
 
@@ -100,7 +100,7 @@ fn command_inputs_valid(
 		if has_nul(a) { return false }
 	}
 
-	var i = 0
+	var i UInt = 0
 
 	while i < env_names.length() {
 		name := env_names[i]
@@ -144,7 +144,7 @@ fn build_command_env(names, values List[String], inherit Bool) List[String] {
 		}
 	}
 
-	var i = 0
+	var i UInt = 0
 
 	while i < names.length() {
 		pairs.append(f"{names[i]}={values[i]}")
@@ -171,7 +171,7 @@ fn enrich_start_error[T](move res T!, program String, cwd String?) T! {
 }
 
 export fn msstd_process_command_run(
-	program String, arguments List[String], input Bytes, max_output_bytes Int?,
+	program String, arguments List[String], input Bytes, max_output_bytes UInt?,
 	timeout Duration?, cwd String?, env_names, env_values List[String]
 ) CommandOutput! {
 	if not command_inputs_valid(program, arguments, cwd, env_names, env_values) {
@@ -179,8 +179,6 @@ export fn msstd_process_command_run(
 	}
 
 	limit := max_output_bytes or 9223372036854775807
-	if limit < 0 { return einval() }
-
 	var timeout_ns = -1
 	t := timeout
 
@@ -262,8 +260,7 @@ fn finish_groups(rc CInt, raw Ptr[Int]?, count CSize, op String) List[Int]! {
 	}
 
 	if raw != null {
-		n := count.to_int() or 0
-		out := if n > 0 { raw.as_const().copy(n) } else { List[Int]() }
+		out := if count > 0 { raw.as_const().copy(count) } else { List[Int]() }
 		ms_free(raw)
 		return ok(out)
 	}
@@ -334,7 +331,7 @@ export fn msstd_process_set_groups(groups List[Int]) Void! {
 		copy.append(g)
 	}
 
-	rc := ms_sys_process_set_groups(list_ptr(copy), copy.length().to_uint64() or 0)
+	rc := ms_sys_process_set_groups(list_ptr(copy), copy.length())
 	return msstd_uv_fail(rc.to_int(), "setgroups", "")
 }
 
@@ -407,18 +404,15 @@ export fn msstd_process_replace(
 }
 
 export fn msstd_process_info() ProcessInfo! {
-	var cap = 1024
+	var cap UInt = 1024
 	var sz CSize = 0
 	var buf = c_memory[UInt8](cap)?
 	var rc CInt = 0
 
 	while true {
-		sz = cap.to_uint64() or 1024
+		sz = cap
 		rc = uv_exepath(buf.pointer(), pointer_to(sz))
-		if (
-			not msstd_uv_is_err(rc, "ENOBUFS")
-			and not (rc == 0 and (sz.to_int() or cap) >= cap - 1)
-		) {
+		if (not msstd_uv_is_err(rc, "ENOBUFS") and not (rc == 0 and sz >= cap - 1)) {
 			break
 		}
 
@@ -428,7 +422,7 @@ export fn msstd_process_info() ProcessInfo! {
 
 	msstd_uv_fail(rc.to_int(), "executable", "")?
 
-	exe := decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz.to_int() or 0)?)?
+	exe := decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz)?)?
 	sys := msstd_system_info()
 	return ok(ProcessInfo(
 		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),

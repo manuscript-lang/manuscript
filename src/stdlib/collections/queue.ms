@@ -3,17 +3,17 @@
 // means the queue grows as needed and has no limit.
 export type Queue[T] {
 	// Maximum number of items. Omitted or `null` means unbounded; a capacity of zero
-	// or below is always full.
-	capacity Int?
+	// is always full.
+	capacity UInt?
 	// Pending values from `head`; `null` marks consumed slots. Internal state: use the
 	// operations, not this field.
 	items List[T?] = []
 	// Index in `items` of the oldest value. Internal state.
-	head Int = 0
+	head UInt = 0
 }
 
 // Adds a value and returns true, or returns false when a bounded queue is full. A
-// capacity of zero or below is always full.
+// capacity of zero is always full.
 fn var Queue[T].enqueue(move value T) Bool {
 	limit := self.capacity
 	if limit != null {
@@ -58,13 +58,13 @@ fn Queue[T].is_empty() Bool {
 }
 
 // Returns the number of values currently waiting in the queue.
-fn Queue[T].length() Int {
+fn Queue[T].length() UInt {
 	return self.items.length() - self.head
 }
 
 // Returns the value `index` places after the oldest, or `null` when out of range.
-fn hold Queue[T].get(index Int) &T? {
-	if index < 0 or index >= self.length() { return null }
+fn hold Queue[T].get(index UInt) &T? {
+	if index >= self.length() { return null }
 	return self.items[self.head + index]
 }
 
@@ -89,8 +89,8 @@ export type HeapEntry[T] {
 // makes an independent queue when its elements are Clonable.
 export type PriorityQueue[T Comparable] {
 	// Maximum number of items. Omitted or `null` means unbounded; a capacity of zero
-	// or below is always full.
-	capacity Int?
+	// is always full.
+	capacity UInt?
 	// Binary heap of waiting values, each with its enqueue sequence number (the smaller
 	// breaks ties between equal priorities). One list, so the two never fall out of
 	// step. Internal state: use the operations, not this field.
@@ -100,7 +100,7 @@ export type PriorityQueue[T Comparable] {
 }
 
 // Adds a value and returns true, or returns false when a bounded queue is full. A
-// capacity of zero or below is always full.
+// capacity of zero is always full.
 fn var PriorityQueue[T].enqueue(move value T) Bool {
 	limit := self.capacity
 	if limit != null {
@@ -138,12 +138,12 @@ fn PriorityQueue[T].is_empty() Bool {
 }
 
 // Returns the number of enqueued values, independent of their priorities.
-fn PriorityQueue[T].length() Int {
+fn PriorityQueue[T].length() UInt {
 	return self.heap.length()
 }
 
 // Reports whether the entry at `a` dequeues before the entry at `b`.
-fn before[T Comparable](queue PriorityQueue[T], a, b Int) Bool {
+fn before[T Comparable](queue PriorityQueue[T], a, b UInt) Bool {
 	first := queue.heap[a]
 	second := queue.heap[b]
 	order := order(first.value, second.value)
@@ -151,13 +151,13 @@ fn before[T Comparable](queue PriorityQueue[T], a, b Int) Bool {
 }
 
 // Exchanges the heap entries at `a` and `b`.
-fn swap_entries[T Comparable](var queue PriorityQueue[T], a, b Int) Void {
+fn swap_entries[T Comparable](var queue PriorityQueue[T], a, b UInt) Void {
 	queue.heap.swap(a, b)
 }
 
 // Moves the entry at `start` up, but no higher than `floor`, while it dequeues
 // before its parent.
-fn sift_up[T Comparable](var queue PriorityQueue[T], start, floor Int) Void {
+fn sift_up[T Comparable](var queue PriorityQueue[T], start, floor UInt) Void {
 	var at = start
 
 	while at > floor {
@@ -174,12 +174,12 @@ Moves the entry at `start` down the path of earlier children to the bottom, then
 one comparison per level on the way down instead of two, since a displaced last entry usually belongs near the bottom.
 The loop runs while the entry has a left child, and the guards on `at` let the compiler prove every index in range.
 */
-fn sift_down[T Comparable](var queue PriorityQueue[T], start Int) Void {
+fn sift_down[T Comparable](var queue PriorityQueue[T], start UInt) Void {
 	size := queue.heap.length()
 	parents := size / 2
 	var at = start
 
-	while at >= 0 and at < parents {
+	while at < parents {
 		left := at * 2 + 1
 		right := left + 1
 

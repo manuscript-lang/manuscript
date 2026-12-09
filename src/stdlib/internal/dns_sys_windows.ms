@@ -64,7 +64,7 @@ fn append_c_ip(var out BytesBuilder, node WinIpAddrString) Void {
 export fn dns_host_config_text() Bytes {
 	var size UInt32 = 0
 	rc0 := GetNetworkParams(null, pointer_to(size)).to_int()
-	sz := size.to_int()
+	sz := size.to_uint64()
 	if rc0 != ERROR_BUFFER_OVERFLOW or sz < 296 { return Bytes([]) }
 
 	mem := CMemGuard(raw: malloc(to_csize(sz)))
@@ -96,11 +96,14 @@ export fn dns_host_config_text() Bytes {
 	if raw.get(132).to_int() != 0 {
 		out.append_bytes("search ".view_bytes())
 
-		for i in 132..264 {
+		var i UInt = 132
+
+		while i < 264 {
 			b := raw.get(i)
 			if b.to_int() == 0 { break }
 
 			out.append(b)
+			i += 1
 		}
 
 		out.append(10)

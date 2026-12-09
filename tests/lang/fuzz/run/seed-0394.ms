@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 394
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -26,7 +26,7 @@ fn collatz(start Int) Int {
 	return steps
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -60,7 +60,7 @@ export fn main() Int {
 	l4 := [(-3), (-28), 29]
 	say(f"l4 = {l4} len {l4.length()}")
 	say(
-		f"{(s3.scalar_length() * 23)} {(((-19) + (-4)) + (3 + 14))} {((s3.scalar_length() * 23) < (((-19) + (-4)) + (3 + 14)))} sum {(s3.scalar_length() * 23) + (((-19) + (-4)) + (3 + 14))}"
+		f"{((s3.scalar_length().to_int() or 0) * 23)} {(((-19) + (-4)) + (3 + 14))} {(((s3.scalar_length().to_int() or 0) * 23) < (((-19) + (-4)) + (3 + 14)))} sum {((s3.scalar_length().to_int() or 0) * 23) + (((-19) + (-4)) + (3 + 14))}"
 	)
 	say(
 		f"{(l4[0] + ((-35) * (-620285)))} {(-287934158770)} {((l4[0] + ((-35) * (-620285))) < (-287934158770))} sum {(l4[0] + ((-35) * (-620285))) + (-287934158770)}"
@@ -71,13 +71,12 @@ export fn main() Int {
 
 	b6 := (
 		((457.593 / 712.148) + (6.117 * 400.994)) < (
-			(0.0 - 0.0)
-			- (963.25 / 82.030)
+			(0.0 - 0.0) - (963.25 / 82.030)
 		)
 	)
 	say(f"b6 = {b6}")
 
-	i7 := (((i5 + 7) * i5) * s3.scalar_length())
+	i7 := (((i5 + 7) * i5) * (s3.scalar_length().to_int() or 0))
 	say(f"i7 = {i7}")
 
 	i8 := ((((-31) * 622531) - 37) * (((-33) - (-3)) + (i5 + 17)))

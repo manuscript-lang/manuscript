@@ -2,7 +2,7 @@
 // conform: phase=check
 type Cursor {
 	items &List[String]
-	at Int
+	at UInt
 }
 
 fn var Cursor.next() &String? {

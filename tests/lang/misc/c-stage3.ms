@@ -150,10 +150,6 @@ test "CMemory allocates zeroed buffers, supports structs and empty sentinel" {
 	expect_equal(empty.length(), 0)?
 	expect_equal(empty.to_bytes().length(), 0)?
 	expect_equal(memcmp(empty.pointer().as_const(), bytes_ptr(Bytes([])), 0), 0)?
-
-	neg := c_memory[CInt](-1)
-	expect_true(neg.is_error())?
-	expect_false(neg.is_ok())?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

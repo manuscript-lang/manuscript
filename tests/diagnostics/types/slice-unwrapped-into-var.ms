@@ -1,7 +1,7 @@
 // conform: tags=testing,tier-core
 // conform: phase=check
 // `slice(..)?` and `.get_or(..)` hand back the payload of a lent slice, so a `var` that owns it needs `.clone()`.
-export fn main() Int {
+export fn main() UInt {
 	xs := [1, 2, 3, 4]
 	var a = xs.slice(1, 3).get_or([])
 	a.append(9)

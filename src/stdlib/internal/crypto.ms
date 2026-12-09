@@ -6,7 +6,6 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	to_cint, to_csize from "@std/internal/c_int.ms",
 	auth_failed, invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
@@ -210,11 +209,19 @@ extern fn EVP_DigestVerify(
 	tbslen CSize
 ) CInt
 
-EVP_MAX_MD_SIZE := 64
-EVP_CTRL_AEAD_GET_TAG := 16
-EVP_CTRL_AEAD_SET_TAG := 17
-EVP_PKEY_ED25519 := 1087
-AES_CHUNK_MAX := 1048576
+EVP_MAX_MD_SIZE UInt := 64
+EVP_CTRL_AEAD_GET_TAG UInt := 16
+EVP_CTRL_AEAD_SET_TAG UInt := 17
+EVP_PKEY_ED25519 UInt := 1087
+AES_CHUNK_MAX UInt := 1048576
+
+fn to_csize(n UInt) CSize {
+	return n
+}
+
+fn to_cint(n UInt) CInt {
+	return (n.to_int() or 0).to_int32() or 0
+}
 
 export fn crypto_failed() Error {
 	return Error("failed", kind: "EIO")
@@ -289,7 +296,7 @@ export fn crypto_digest(alg HashAlgorithm, data Bytes) Bytes {
 		) != 0
 	) {
 		u8 Ptr[UInt8] := buf
-		out = msrt_bytes_from_ptr(u8.as_const(), n.to_int())
+		out = msrt_bytes_from_ptr(u8.as_const(), n.to_uint64())
 	}
 
 	free(buf)
@@ -322,17 +329,17 @@ export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 	}
 
 	u8 Ptr[UInt8] := buf
-	out := msrt_bytes_from_ptr(u8.as_const(), n.to_int() or 0)
+	out := msrt_bytes_from_ptr(u8.as_const(), n)
 	free(buf)
 	return ok(out)
 }
 
 export fn crypto_derive_key(
-	alg HashAlgorithm, password, salt Bytes, iterations, length Int
+	alg HashAlgorithm, password, salt Bytes, iterations, length UInt
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(unsupported()) }
-	if (iterations <= 0 or iterations > 2147483647 or length <= 0 or length > 1048576) {
+	if (iterations == 0 or iterations > 2147483647 or length == 0 or length > 1048576) {
 		return error(invalid_input())
 	}
 
@@ -357,14 +364,14 @@ export fn crypto_derive_key(
 	return ok(out)
 }
 
-export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length Int) Bytes! {
+export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) Bytes! {
 	idx := alg_index(alg)
 	md := md_of(idx)
 	name := md_name_cstr(idx)
 	if md == null or name == null { return error(unsupported()) }
 
-	size := EVP_MD_get_size(md).to_int()
-	if length <= 0 or length > 255 * size { return error(invalid_input()) }
+	size := EVP_MD_get_size(md).to_int().to_uint64() or 0
+	if length == 0 or length > 255 * size { return error(invalid_input()) }
 
 	prk_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
 	block_raw := calloc(to_csize(EVP_MAX_MD_SIZE), to_csize(1))
@@ -405,7 +412,7 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length Int) B
 	block_u8 Ptr[UInt8] := block_raw
 	var prev_block = Bytes([])
 	var out = BytesBuilder()
-	var made = 0
+	var made UInt = 0
 	var counter = 1
 	var expand_ok = true
 
@@ -429,7 +436,7 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length Int) B
 			) != null
 		)
 
-		n_int := n.to_int() or 0
+		n_int := n
 		prev_block = msrt_bytes_from_ptr(block_u8.as_const(), n_int)
 
 		rem := length - made
@@ -501,14 +508,14 @@ fn var CryptoHasher.finish() Bytes {
 	buf := malloc(to_csize(EVP_MAX_MD_SIZE))
 	if buf == null { return Bytes([]) }
 
-	var n = 0
+	var n UInt = 0
 	md_cur := self.md_cur
 	md_init := self.md_init
 
 	if md_cur != null and md_init != null {
 		var len UInt32 = 0
 		void EVP_DigestFinal_ex(md_cur, buf, pointer_to(len))
-		n = len.to_int()
+		n = len.to_uint64()
 		void EVP_MD_CTX_copy_ex(md_cur, md_init)
 	} else {
 		mac_cur := self.mac_cur
@@ -519,7 +526,7 @@ fn var CryptoHasher.finish() Bytes {
 			void EVP_MAC_final(
 				mac_cur, buf, pointer_to(out_len), to_csize(EVP_MAX_MD_SIZE)
 			)
-			n = out_len.to_int() or 0
+			n = out_len
 			self.mac_cur = null
 			EVP_MAC_CTX_free(mac_cur)
 			self.mac_cur = EVP_MAC_CTX_dup(mac_init)
@@ -608,21 +615,21 @@ fn aes_key_ok(key Bytes) Bool {
 	return klen == 16 or klen == 24 or klen == 32
 }
 
-fn aes_gcm_cipher(key_len Int) Ptr[EvpCipher]? {
+fn aes_gcm_cipher(key_len UInt) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_gcm() }
 	if key_len == 24 { return EVP_aes_192_gcm() }
 
 	return EVP_aes_256_gcm()
 }
 
-fn aes_ctr_cipher(key_len Int) Ptr[EvpCipher]? {
+fn aes_ctr_cipher(key_len UInt) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_ctr() }
 	if key_len == 24 { return EVP_aes_192_ctr() }
 
 	return EVP_aes_256_ctr()
 }
 
-fn aes_cbc_cipher(key_len Int) Ptr[EvpCipher]? {
+fn aes_cbc_cipher(key_len UInt) Ptr[EvpCipher]? {
 	if key_len == 16 { return EVP_aes_128_cbc() }
 	if key_len == 24 { return EVP_aes_192_cbc() }
 
@@ -819,7 +826,7 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 	}
 
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 
 	while is_ok and at < data_len {
 		rem := data_len - at
@@ -831,7 +838,7 @@ export fn crypto_aes_ctr(key, iv, data Bytes) Bytes! {
 			) != 0
 		)
 
-		got := n.to_int()
+		got := n.to_int().to_uint64() or 0
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -868,7 +875,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 			ctx, cipher, null, bytes_ptr(key), bytes_ptr(iv)
 		) != 0
 	)
-	var at = 0
+	var at UInt = 0
 
 	while is_ok and at < data_len {
 		rem := data_len - at
@@ -878,7 +885,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 		)
 		is_ok = ret != 0
 
-		got := n.to_int()
+		got := n.to_int().to_uint64() or 0
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -888,7 +895,7 @@ export fn crypto_aes_cbc_encrypt(key, iv, data Bytes) Bytes! {
 	if is_ok {
 		is_ok = EVP_EncryptFinal_ex(ctx, buf, pointer_to(n)) != 0
 
-		got := n.to_int()
+		got := n.to_int().to_uint64() or 0
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -930,7 +937,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 		void EVP_CIPHER_CTX_set_padding(ctx, 0)
 	}
 
-	var at = 0
+	var at UInt = 0
 
 	while is_ok and at < data_len {
 		rem := data_len - at
@@ -940,7 +947,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 		)
 		is_ok = ret != 0
 
-		got := n.to_int()
+		got := n.to_int().to_uint64() or 0
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -950,7 +957,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	if is_ok {
 		is_ok = EVP_DecryptFinal_ex(ctx, buf, pointer_to(n)) != 0
 
-		got := n.to_int()
+		got := n.to_int().to_uint64() or 0
 		if is_ok and got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}
@@ -964,12 +971,12 @@ export fn crypto_aes_cbc_decrypt(key, iv, data Bytes) Bytes! {
 	plain := out.build()
 	if plain.length() != data_len { return error(auth_failed()) }
 
-	pad := plain.get(data_len - 1).to_int()
+	pad := plain.get(data_len - 1).to_uint64()
 	var good = pad != 0 and pad <= 16 and pad <= data_len
-	var i = 0
+	var i UInt = 0
 
 	while good and i < pad {
-		if plain.get(data_len - 1 - i).to_int() != pad { good = false }
+		if plain.get(data_len - 1 - i).to_uint64() != pad { good = false }
 		i += 1
 	}
 
@@ -1016,7 +1023,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 	}
 
 	u8 Ptr[UInt8] := sig_buf
-	out := msrt_bytes_from_ptr(u8.as_const(), n.to_int() or 0)
+	out := msrt_bytes_from_ptr(u8.as_const(), n)
 	free(sig_buf)
 	return ok(out)
 }
@@ -1045,7 +1052,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 	}
 
 	u8 Ptr[UInt8] := pub_buf
-	out := msrt_bytes_from_ptr(u8.as_const(), n.to_int() or 0)
+	out := msrt_bytes_from_ptr(u8.as_const(), n)
 	free(pub_buf)
 	return ok(out)
 }

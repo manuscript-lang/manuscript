@@ -30,7 +30,7 @@ print(empty)
 print(also_empty)
 ```
 
-`reserve: n` preallocates room for `n` items so appending up to that count does not regrow the list. The list itself stays empty. A negative or `null` reserve preallocates nothing, and a count above 134217728 (2^27) is capped there; the list grows on demand past that point.
+`reserve: n` preallocates room for `n` items so appending up to that count does not regrow the list. The list itself stays empty. A `null` reserve preallocates nothing, and a count above 134217728 (2^27) is capped there; the list grows on demand past that point.
 
 The literal `[1, 2, 3]` infers `List[Int]`; an empty literal needs an annotation or expected type. Every element must match the element type (there is no implicit numeric conversion), and elements evaluate left to right. See [collections as arguments](../functions/declarations-and-calls.md#collections-as-arguments).
 
@@ -192,7 +192,7 @@ values.append(3)
 
 Clones copy nested values too. `map`, `filter`, `concat`, `sorted`, `reversed`, and set algebra return independent owned results (Bytes `reversed()` too).
 
-List `slice` returns `Result[List[T], Error]` with strict bounds `0 <= start <= end <= length()` (a negative bound is invalid); otherwise an `Error` of kind `"ERANGE"`. See the [half-open slice rules](../basics/text-and-bytes.md#half-open-slices).
+List `slice` returns `Result[List[T], Error]` with strict bounds `0 <= start <= end <= length()`; otherwise an `Error` of kind `"ERANGE"`. See the [half-open slice rules](../basics/text-and-bytes.md#half-open-slices).
 
 A collection loop or non-escaping callback borrows the receiver for the traversal. The checker rejects mutation, reassignment, or a move of that receiver while the borrow is live. To mutate the original while traversing independent data, make an explicit `.clone()` first.
 
@@ -237,15 +237,15 @@ A List keeps its identity and backing kind through generics, types, nullable, Re
 | --- | --- |
 | `List[T]()` | Empty `List[T]` |
 | `List[T](reserve Int?)` | Empty `List[T]` with room for `reserve` items |
-| `List[T]` | `length() Int`; `get_or(index Int, default T) T`; `[index] T` |
+| `List[T]` | `length() UInt`; `get_or(index UInt, default T) T`; `[index] T` |
 | `List[T]` | `append(value T) Void`; `concat(values List[T]) List[T]` |
-| `List[T]` | `set(index Int, value T) Void` (also `xs[index] = value`); `remove(index Int) Void` |
-| `List[T]` | `insert(index Int, value T) Void`; `pop() T?` |
+| `List[T]` | `set(index UInt, value T) Void` (also `xs[index] = value`); `remove(index UInt) Void` |
+| `List[T]` | `insert(index UInt, value T) Void`; `pop() T?` |
 | `List[T]` | `append_all(other List[T]) Void` moves every element of `other` to the end (no `Clonable` needed); `drain(start Int, end Int) List[T]` moves a range out |
-| `List[T]` | `clear() Void` and `truncate(length Int) Void` drop items and keep the capacity for reuse |
+| `List[T]` | `clear() Void` and `truncate(length UInt) Void` drop items and keep the capacity for reuse |
 | `Map[K, V]`, `Set[T]` | `reserve(extra Int) Void` makes room for `extra` more entries so adding them does not rehash |
 | `Map[K, V]()` | Empty `Map[K, V]` |
-| `Map[K, V]` | `length() Int`; `get(key K) V?`; `contains(key K) Bool`; `[key] V` faults with `map key not found: <key>` when absent |
+| `Map[K, V]` | `length() UInt`; `get(key K) V?`; `contains(key K) Bool`; `[key] V` faults with `map key not found: <key>` when absent |
 | `Map[K, V]` | `is_empty() Bool`; `get_or(key K, fallback V) V` |
 | `Map[K, V]` | `filter(predicate fn(K, V) Bool) Map[K, V]` |
 | `Map[K, V]` | `map[W](transform fn(K, V) W) Map[K, W]` |
@@ -259,7 +259,7 @@ A List keeps its identity and backing kind through generics, types, nullable, Re
 | `Map[K, V]` | `update(key K, initial V, change fn(V) V) Void` stores `change` applied to the stored value, or to `initial` when absent, with one lookup (`counts.update(word, 0, n => n + 1)`); needs `var m` and a cloneable key. A `change` that reads or changes `m` is rejected |
 | `Set[T]()` | Empty `Set[T]` |
 | `Set[T](values)` | `Set[T]` of the distinct elements of the `List[T]` in first-seen order; `Set([1, 2])` infers `T` |
-| `Set[T]` | `length() Int`; `contains(value T) Bool` |
+| `Set[T]` | `length() UInt`; `contains(value T) Bool` |
 | `Set[T]` | `is_empty() Bool`; `filter(predicate fn(T) Bool) Set[T]` |
 | `Set[T]` | `map[U Hashable](transform fn(T) U) Set[U]` |
 | `Set[T]` | `add(value T) Void`; `remove(value T) Void` |
@@ -269,7 +269,7 @@ A List keeps its identity and backing kind through generics, types, nullable, Re
 | `Set[T]` | `find_last` uses the same predicate and payload result, searching from the end |
 | `Set[T]` | `any(predicate fn(T) Bool) Bool`; `all` uses the same predicate |
 
-An empty constructor needs explicit type arguments or a complete expected application, and creates fresh storage. `values[index]` is the element at an index. A negative index, or one past the last element, faults. To read the last element, write `values[values.length() - 1]` or call `values.last()`. Pass a default to avoid the fault: `values.get_or(0, 0)` needs no length check. `Bytes[index]` indexes bytes the same way. A size above the maximum `Int` faults.
+An empty constructor needs explicit type arguments or a complete expected application, and creates fresh storage. `values[index]` is the element at an index. An index past the last element faults. Lengths, counts, capacities and indexes are `UInt`, so an index is never negative. To read the last element, write `values[values.length() - 1]` or call `values.last()`. Pass a default to avoid the fault: `values.get_or(0, 0)` needs no length check. `Bytes[index]` indexes bytes the same way. A size above the maximum `Int` faults.
 
 `Map.add(key, value)` inserts or replaces and returns Void. Replacing an equal map key keeps its original key and position; adding an existing set element changes nothing. Removing an entry and adding it again moves it to the end. Equality ignores insertion order.
 

@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 216
 // conform: deterministic=true
@@ -56,16 +56,14 @@ export fn main() Int {
 	say(f"acc6 = {acc6}")
 
 	f7 := (
-		((1.0e14 + 373.362) + (3.5 / 9.0e21))
-		- ((176.741 - 0.0) / (246.779 * 291.25))
+		((1.0e14 + 373.362) + (3.5 / 9.0e21)) - ((176.741 - 0.0) / (246.779 * 291.25))
 	)
 	say(f"f7 = {f7}")
 
 	i8 := i2
 	say(f"i8 = {i8}")
 
-	var l9 = l3.clone()
-	l9.append(92)
+	l9 := l3.concat([92])
 	say(f"l9 = {l9} len {l9.length()}")
 
 	s10 := s1

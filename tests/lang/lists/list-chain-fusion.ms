@@ -6,8 +6,8 @@ fn chain(xs List[Int], k Int) Int {
 	return xs.map(x => x * k).filter(x => x % 3 == 0).map(x => x + 1).sum()
 }
 
-fn counted(n Int) Int {
-	var total = 0
+fn counted(n Int) UInt {
+	var total UInt = 0
 	for r in 0..n {
 		total += (0..r).map(x => x * 2).filter(x => x % 4 == 0).length()
 	}

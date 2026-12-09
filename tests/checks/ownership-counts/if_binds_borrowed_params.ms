@@ -9,7 +9,7 @@ type Big {
 	items List[Int]
 }
 
-fn pick(c Bool, a, b Big) Int {
+fn pick(c Bool, a, b Big) UInt {
 	s := if c { a } else { b }
 	return s.items.length()
 }

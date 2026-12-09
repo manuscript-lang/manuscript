@@ -28,7 +28,7 @@ export fn main() Int {
 	s6 := (s5 + s5)
 	say(f"s6 = [{s6}]")
 
-	i7 := (l2.length() + (((-31) + i3) - i1))
+	i7 := ((l2.length().to_int() or 0) + (((-31) + i3) - i1))
 	say(f"i7 = {i7}")
 
 	big8 := -9223372036854775808

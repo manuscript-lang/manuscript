@@ -86,7 +86,6 @@ test "swap exchanges plain records and optional scalars in line" {
 test "swap faults on an index outside the list and leaves the list unchanged" {
 	var numbers = [1, 2, 3]
 	void expect_fault(() => numbers.swap(0, 3))?
-	void expect_fault(() => numbers.swap(-4, 1))?
 	void expect_fault(() => numbers.swap(5, 0))?
 	expect_equal(numbers, [1, 2, 3])?
 }
@@ -101,7 +100,6 @@ test "replace stores plain records and scalars in line" {
 test "replace of a plain value faults on an index outside the list and leaves the list unchanged" {
 	var numbers = [1, 2, 3]
 	void expect_fault(() => void numbers.replace(3, 9))?
-	void expect_fault(() => void numbers.replace(-1, 9))?
 	expect_equal(numbers, [1, 2, 3])?
 }
 

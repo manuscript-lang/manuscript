@@ -2,8 +2,7 @@
 // conform: phase=run
 type Cursor {
 	items List[String]
-	pos Int
-	seen Int
+	pos, seen UInt
 }
 
 fn advance(var hold cursor Cursor) &String {

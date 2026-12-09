@@ -3,7 +3,7 @@
 // conform: origin=design/proposals/borrowed-fields-and-looks.md
 type Cursor {
 	items &List[String]
-	at Int
+	at UInt
 }
 
 type Holder {

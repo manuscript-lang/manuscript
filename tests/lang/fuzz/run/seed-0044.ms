@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 44
 // conform: deterministic=true
@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -32,7 +32,7 @@ export fn main() Int {
 	i5 := ((17 * (49 - 730160380730)) - l4[4])
 	say(f"i5 = {i5}")
 
-	i6 := (l4.length() % l4.length())
+	i6 := ((l4.length().to_int() or 0) % (l4.length().to_int() or 0))
 	say(f"i6 = {i6}")
 	say(f"gcd(895, 147) = {gcd(895, 147)}")
 
@@ -42,7 +42,7 @@ export fn main() Int {
 	s8 := ("a" + "日本語")
 	say(f"s8 = [{s8}]")
 
-	i9 := ((49 + (i6 * 49)) - s8.scalar_length())
+	i9 := ((49 + (i6 * 49)) - (s8.scalar_length().to_int() or 0))
 	say(f"i9 = {i9}")
 	say(
 		f"{i9} {(i5 - (i9 + i9))} {(i9 < (i5 - (i9 + i9)))} sum {i9 + (i5 - (i9 + i9))}"

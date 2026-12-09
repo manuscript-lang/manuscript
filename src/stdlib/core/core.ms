@@ -186,7 +186,7 @@ extern fn msrt_native_failed(status UInt8) Void
 export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
 
 // Exchanges the elements at `i` and `j` of `list`.
-export extern fn msrt_list_swap[T](var list List[T], i, j Int) Void
+export extern fn msrt_list_swap[T](var list List[T], i, j UInt) Void
 
 // Puts `value` last in `list`, which takes it.
 export extern fn msrt_list_append[T](var list List[T], move value T) Void
@@ -197,22 +197,22 @@ export extern fn msrt_list_pop[T](var list List[T]) T?
 // Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
 // caller;
 // `msrt_list_insert_check` is called first.
-export extern fn msrt_list_insert[T](var list List[T], index Int, move value T) Void
+export extern fn msrt_list_insert[T](var list List[T], index UInt, move value T) Void
 
 // Whether `index` can take an insert into a list of `length` elements; faults when not.
-extern fn msrt_list_insert_check(length, index Int) Void
+extern fn msrt_list_insert_check(length, index UInt) Void
 
 // Replaces the element at `index` of `list` with `value`, which `list` takes.
-export extern fn msrt_list_set[T](var list List[T], index Int, move value T) Void
+export extern fn msrt_list_set[T](var list List[T], index UInt, move value T) Void
 
 // Whether `index` is inside a list of `length` elements; faults when not.
-extern fn msrt_list_set_check(length, index Int) Void
+extern fn msrt_list_set_check(length, index UInt) Void
 
 // Replaces the element at `index` of `list` with `value` and returns the old element.
-export extern fn msrt_list_replace[T](var list List[T], index Int, move value T) T
+export extern fn msrt_list_replace[T](var list List[T], index UInt, move value T) T
 
 // As `msrt_list_set_check`, for `replace`.
-extern fn msrt_list_replace_check(length, index Int) Void
+extern fn msrt_list_replace_check(length, index UInt) Void
 
 // Replaces `count` elements of `list` from `start` with those of `replacement`, which
 // the call consumes.
@@ -222,7 +222,7 @@ export extern fn msrt_list_splice[T](
 
 // Whether `count` elements fit in a list of `length` elements from `start`; faults when
 // not.
-extern fn msrt_list_splice_check(length, start, count Int) Void
+extern fn msrt_list_splice_check(length, start, count UInt) Void
 
 // Removes `count` elements of `list` from `start`, puts those of `replacement` in their
 // place and returns the removed ones in a list, for the caller to close.
@@ -232,16 +232,16 @@ export extern fn msrt_list_splice_take[T](
 
 // Removes the element of `list` at `index` and returns it in a list of one, for the
 // caller to close.
-export extern fn msrt_list_remove_take[T](var list List[T], index Int) List[T]
+export extern fn msrt_list_remove_take[T](var list List[T], index UInt) List[T]
 
 // Removes the element of `list` at `index`.
-export extern fn msrt_list_remove[T](var list List[T], index Int) Void
+export extern fn msrt_list_remove[T](var list List[T], index UInt) Void
 
 // Keeps the first `length` elements of `list`.
-export extern fn msrt_list_truncate[T](var list List[T], length Int) Void
+export extern fn msrt_list_truncate[T](var list List[T], length UInt) Void
 
 // Removes the elements of `list` from `start` up to `end` and returns them.
-export extern fn msrt_list_drain[T](var list List[T], start, end Int) List[T]
+export extern fn msrt_list_drain[T](var list List[T], start, end UInt) List[T]
 
 // Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
 // `list`, and the closure as a comparison callback with its environment.
@@ -535,8 +535,8 @@ fn String.to_string() String {
 
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
-fn String.pad_start(target_length Int, padding String = " ") String {
-	if target_length <= 0 or padding.is_empty() { return self.clone() }
+fn String.pad_start(target_length UInt, padding String = " ") String {
+	if target_length == 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
 	if target_length <= scalars { return self.clone() }
@@ -550,8 +550,8 @@ fn String.pad_start(target_length Int, padding String = " ") String {
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
-fn String.pad_end(target_length Int, padding String = " ") String {
-	if target_length <= 0 or padding.is_empty() { return self.clone() }
+fn String.pad_end(target_length UInt, padding String = " ") String {
+	if target_length == 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
 	if target_length <= scalars { return self.clone() }
@@ -564,7 +564,7 @@ fn String.pad_end(target_length Int, padding String = " ") String {
 	return self + padding_multi(padding, missing)
 }
 
-fn padding_multi(padding String, missing Int) String {
+fn padding_multi(padding String, missing UInt) String {
 	padding_scalars := padding.scalar_length()
 	copies := (missing - 1) / padding_scalars + 1
 	source := padding.repeat(copies)
@@ -578,7 +578,7 @@ fn padding_multi(padding String, missing Int) String {
 	}
 
 	var filler = ""
-	var count = 0
+	var count UInt = 0
 
 	for scalar in source.chars() {
 		if count >= missing { break }
@@ -658,17 +658,17 @@ extern fn msrt_string_starts_with(hold a, v String) Bool
 extern fn msrt_string_ends_with(hold a, v String) Bool
 
 // The number of Unicode scalars in `s`.
-extern fn msrt_string_scalar_length(hold s String) Int
+extern fn msrt_string_scalar_length(hold s String) UInt
 
 // Whether `v` occurs in `a`.
 extern fn msrt_string_contains(hold a, v String) Bool
 
 // How many times `v` occurs in `a`, without overlap.
-extern fn msrt_string_count(hold a, v String) Int
+extern fn msrt_string_count(hold a, v String) UInt
 
 // The elements of `list` from `start` up to `end`, borrowed from it; a bad range is an
 // error.
-extern fn msrt_list_slice_view[T](hold list List[T], start, end Int) &List[T]!
+extern fn msrt_list_slice_view[T](hold list List[T], start, end UInt) &List[T]!
 
 // An independent copy of `list`.
 extern fn msrt_list_clone[T](hold list List[T]) List[T]
@@ -700,10 +700,10 @@ extern fn msrt_string_trim_end(hold s String) &String
 
 // The bytes of `s` from `start` up to `end`, borrowed from `s`; a bound outside the
 // text or inside a scalar faults.
-extern fn msrt_string_view(hold s String, start, end Int) &String
+extern fn msrt_string_view(hold s String, start, end UInt) &String
 
 // The scalar at byte offset `at` of `s`, which is the start of a scalar of the text.
-extern fn msrt_string_scalar_text(hold s String, at Int) String
+extern fn msrt_string_scalar_text(hold s String, at UInt) String
 
 // The lines of `s`, each borrowed from `s`.
 extern fn msrt_string_lines(hold s String) List[&String]
@@ -715,10 +715,10 @@ extern fn msrt_string_to_bytes(hold s String) Bytes
 extern fn msrt_string_view_bytes(hold s String) &Bytes
 
 // The byte offset of the first `v` in `a`, or none.
-extern fn msrt_string_index_of(hold a, v String) Int?
+extern fn msrt_string_index_of(hold a, v String) UInt?
 
 // The byte offset of the last `v` in `a`, or none.
-extern fn msrt_string_last_index_of(hold a, v String) Int?
+extern fn msrt_string_last_index_of(hold a, v String) UInt?
 
 // `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
 extern fn msrt_int_to_string_radix(value, radix Int) String?

@@ -1,4 +1,4 @@
-// conform: tags=control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 263
 // conform: deterministic=true
@@ -12,8 +12,7 @@ fn say(text String) Void {
 export fn main() Int {
 	b1 := (
 		((319.735 + 413.006) * (848.015 + 949.226)) < (
-			(0.5 + 229.006)
-			+ (38.978 / 942.604)
+			(0.5 + 229.006) + (38.978 / 942.604)
 		)
 	)
 	say(f"b1 = {b1}")
@@ -36,7 +35,7 @@ export fn main() Int {
 	b7 := s2.is_empty()
 	say(f"b7 = {b7}")
 
-	i8 := l6.length()
+	i8 := (l6.length().to_int() or 0)
 	say(f"i8 = {i8}")
 
 	if ((822.25 == 345.057) and false) {

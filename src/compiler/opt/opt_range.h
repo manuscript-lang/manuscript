@@ -143,7 +143,20 @@ static inline uint32_t rg_class(const RgFa *fa, MirValue v) {
 
 static inline bool rg_tracked(MirTy ty) { return ty == MIR_INT || ty == MIR_BOOL || ty == MIR_UINT64; }
 
+/* The value a Int/UInt conversion reads: they are the same word, so facts about one hold for the other. */
+static inline MirValue rg_unconv(const RgFa *fa, MirValue v) {
+  for (const MirInst *d = rg_def_inst(fa, v); d != NULL && d->op == MOP_Conv && d->nargs == 1 &&
+                                              rg_tracked(fa->f->values.ptr[d->res]) &&
+                                              rg_tracked(fa->f->values.ptr[d->args[0]]);
+       d = rg_def_inst(fa, v)) {
+    v = d->args[0];
+  }
+  return v;
+}
+
 static inline bool rg_same_value(const RgFa *fa, MirValue a, MirValue b) {
+  a = rg_unconv(fa, a);
+  b = rg_unconv(fa, b);
   return a == b || (fa->lenof[a] != MIR_NONE && fa->lenof[b] == fa->lenof[a]);
 }
 

@@ -59,7 +59,7 @@ export fn main() Int {
 		say("emoji 😀".reverse())
 	}
 
-	i5 := l1.length()
+	i5 := (l1.length().to_int() or 0)
 	say(f"i5 = {i5}")
 	say(f"fib(29) = {fib(29)}")
 

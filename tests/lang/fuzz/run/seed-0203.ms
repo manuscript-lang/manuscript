@@ -40,12 +40,11 @@ export fn main() Int {
 	s6 := (f"{(791653 * 29)}:" + ("Tab\there" + (s1 + s1)))
 	say(f"s6 = [{s6}]")
 
-	i7 := l2.length()
+	i7 := (l2.length().to_int() or 0)
 	say(f"i7 = {i7}")
 
 	big8 := (
-		(((-314550) + i7) / ((-752991) / i7))
-		- (((-314550) + i7) / ((-752991) / i7))
+		(((-314550) + i7) / ((-752991) / i7)) - (((-314550) + i7) / ((-752991) / i7))
 	)
 	say(f"{(((-314550) + i7) / ((-752991) / i7)) % big8}")
 	return 0
@@ -61,4 +60,4 @@ export fn main() Int {
 // expect-stdout: s6 = [22957937:Tab\thereaa]
 // expect-stdout: i7 = 1
 // expect-stderr: remainder by zero; right must be nonzero, found 0
-// expect-stderr:   at seed-0203.ms:50 in main
+// expect-stderr:   at seed-0203.ms:49 in main

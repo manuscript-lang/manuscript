@@ -49,7 +49,10 @@ fn module_after(rest String) String {
 	dot := rest.index_of(".") or rest.length()
 	quote := rest.index_of("\"") or rest.length()
 	path := rest.slice(0, if dot < quote { dot } else { quote })
-	return path.slice((path.last_index_of("/") or (-1)) + 1, path.length()).clone()
+	slash := path.last_index_of("/")
+	var start UInt = 0
+	if slash != null { start = slash + 1 }
+	return path.slice(start, path.length()).clone()
 }
 
 // The names of the `@std/...` modules `text` imports, sorted and without repeats.
@@ -58,8 +61,8 @@ export fn imports_of(text String) List[String] {
 	var rest = text.clone()
 
 	while true {
-		at := rest.index_of("\"@std/") or (-1)
-		if at < 0 { break }
+		at := rest.index_of("\"@std/")
+		if at == null { break }
 
 		rest = rest.slice(at + 6, rest.length()).clone()
 
@@ -96,8 +99,8 @@ MUTATING_CALLS := [
 // Whether `line` assigns to a member or an element: `a.b = ...`.
 fn assigns_member(line String) Bool {
 	trimmed := line.trim_start()
-	at := trimmed.index_of(" = ") or (-1)
-	if at < 0 { return false }
+	at := trimmed.index_of(" = ")
+	if at == null { return false }
 
 	left := trimmed.slice(0, at)
 	return left.contains(".") and not left.contains(" ")
@@ -114,8 +117,8 @@ fn mutates_in_place(text String) Bool {
 // The text a `var x = v` or `x := v` line binds, or empty.
 fn bound_value(trimmed String) String {
 	mark := if trimmed.starts_with("var ") { " = " } else { " := " }
-	at := trimmed.index_of(mark) or (-1)
-	if at < 0 { return "" }
+	at := trimmed.index_of(mark)
+	if at == null { return "" }
 
 	return trimmed.slice(at + mark.length(), trimmed.length()).trim().clone()
 }
@@ -157,8 +160,8 @@ TAG_RULES List[List[String]] := [
 
 // Whether `line` has a text literal that holds a brace.
 fn has_braced_text(line String) Bool {
-	quote := line.index_of("\"") or (-1)
-	return quote >= 0 and line.slice(quote, line.length()).contains("{")
+	quote := line.index_of("\"")
+	return quote != null and line.slice(quote, line.length()).contains("{")
 }
 
 // The tags the text's shape gives: generics, destructuring and interpolation.

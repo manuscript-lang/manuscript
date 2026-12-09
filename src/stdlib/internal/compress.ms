@@ -13,7 +13,6 @@ import (
 	c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	to_cint, to_csize, to_cuint from "@std/internal/c_int.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -23,11 +22,11 @@ import (
 COMPRESS_GZIP := 0
 COMPRESS_ZLIB := 1
 COMPRESS_DEFLATE := 2
-INPUT_CHUNK := 65536
-OUTPUT_CHUNK := 16384
-OUTPUT_CALL_MAX := 1073741824
+INPUT_CHUNK UInt := 65536
+OUTPUT_CHUNK UInt := 16384
+OUTPUT_CALL_MAX UInt := 1073741824
 UNKNOWN_OS := 255
-I64_MAX := 9223372036854775807
+I64_MAX UInt := 9223372036854775807
 Z_OK := 0
 Z_STREAM_END := 1
 Z_NO_FLUSH := 0
@@ -112,6 +111,18 @@ fn failure_error(kind Int) Error {
 	return invalid_data()
 }
 
+fn to_cint(value Int) CInt {
+	return value.to_int32() or 0
+}
+
+fn to_cuint(value UInt) CUInt {
+	return value.to_uint32() or 0
+}
+
+fn to_csize(value UInt) CSize {
+	return value
+}
+
 fn window_bits_for(format Int) Int! {
 	if format == COMPRESS_GZIP { return ok(31) }
 	if format == COMPRESS_ZLIB { return ok(15) }
@@ -124,8 +135,8 @@ fn check_level(level Int) Void! {
 	if level < 0 or level > 9 { return error(invalid_input()) }
 }
 
-fn copy_input_slice(in_buf Ptr[UInt8], data Bytes, in_off, in_step Int) Void {
-	if in_step <= 0 { return }
+fn copy_input_slice(in_buf Ptr[UInt8], data Bytes, in_off, in_step UInt) Void {
+	if in_step == 0 { return }
 
 	void memcpy(
 		in_buf, bytes_ptr(data.view(in_off, in_off + in_step)), to_csize(in_step)
@@ -176,7 +187,7 @@ fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
 
 	var acc = BytesBuilder()
 	in_len := data.length()
-	var in_off = 0
+	var in_off UInt = 0
 
 	while true {
 		in_rem := in_len - in_off
@@ -196,11 +207,11 @@ fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
 			void deflate(strm, to_cint(flush))
 
 			s2 := strm.read()
-			produced := OUTPUT_CHUNK - s2.avail_out.to_int()
+			produced := OUTPUT_CHUNK - s2.avail_out.to_uint64()
 			if produced > 0 {
 				acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
 			}
-			if s2.avail_out.to_int() != 0 { break }
+			if s2.avail_out.to_uint64() != 0 { break }
 		}
 
 		in_off += in_step
@@ -280,7 +291,7 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	ret := deflateInit2_(
 		strm, to_cint(level), to_cint(Z_DEFLATED), to_cint(wbits),
 		to_cint(DEF_MEM_LEVEL), to_cint(Z_DEFAULT_STRATEGY), zlibVersion(),
-		to_cint(c_size[ZStream]())
+		to_cint(c_size[ZStream]().to_int() or 0)
 	)
 	if ret != to_cint(Z_OK) { return error(failed()) }
 
@@ -293,12 +304,7 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	return ok(enc)
 }
 
-export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
-	if max_bytes != null {
-		m := max_bytes
-		if m < 0 { return error(invalid_input()) }
-	}
-
+export fn zlib_compress(data Bytes, format, level Int, max_bytes UInt?) Bytes! {
 	if level < 0 or level > 9 { return error(invalid_input()) }
 
 	var enc = zlib_encoder_new(format, level)?
@@ -309,8 +315,8 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 
 	var acc = BytesBuilder()
 	in_len := data.length()
-	var in_off = 0
-	var total = 0
+	var in_off UInt = 0
+	var total UInt = 0
 
 	while true {
 		in_rem := in_len - in_off
@@ -330,7 +336,7 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 			void deflate(strm, to_cint(flush))
 
 			s2 := strm.read()
-			produced := OUTPUT_CHUNK - s2.avail_out.to_int()
+			produced := OUTPUT_CHUNK - s2.avail_out.to_uint64()
 			total += produced
 			if produced > 0 {
 				acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
@@ -341,7 +347,7 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 				if total > limit { return error(limit_exceeded()) }
 			}
 
-			if s2.avail_out.to_int() != 0 { break }
+			if s2.avail_out.to_uint64() != 0 { break }
 		}
 
 		in_off += in_step
@@ -353,7 +359,7 @@ export fn zlib_compress(data Bytes, format, level Int, max_bytes Int?) Bytes! {
 
 export type ZlibDecoder {
 	has_max Bool
-	max_bytes, total Int
+	max_bytes, total UInt
 	gzip, ended, done Bool
 	failure_kind Int
 	active Bool
@@ -382,12 +388,13 @@ fn move ZlibDecoder.close() Void! {
 	if strm != null { free(strm) }
 }
 
-fn ZlibDecoder.room_for(cap Int) Int {
+fn ZlibDecoder.room_for(cap UInt) UInt {
 	var want = cap
 	if want > OUTPUT_CALL_MAX { want = OUTPUT_CALL_MAX }
 
 	if self.has_max {
-		left := if self.max_bytes < self.total { 0 } else { self.max_bytes - self.total }
+		var left UInt = 0
+		if self.max_bytes >= self.total { left = self.max_bytes - self.total }
 		if left < want { want = left + 1 }
 	}
 
@@ -405,7 +412,7 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 
 	var acc = BytesBuilder()
 	in_len := data.length()
-	var in_off = 0
+	var in_off UInt = 0
 
 	while true {
 		if self.done or (self.ended and not self.gzip) {
@@ -432,7 +439,7 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 		s_in.avail_in = to_cuint(in_step)
 
 		var last_code = Z_OK
-		var avail_in_after = 0
+		var avail_in_after UInt = 0
 
 		while true {
 			out_step := self.room_for(OUTPUT_CHUNK)
@@ -442,7 +449,7 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 
 			code := inflate(strm, to_cint(Z_NO_FLUSH)).to_int()
 			s2 := strm.read()
-			produced := out_step - s2.avail_out.to_int()
+			produced := out_step - s2.avail_out.to_uint64()
 			if produced > 0 {
 				acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
 			}
@@ -463,9 +470,9 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 				return error(invalid_data())
 			}
 
-			if not (code == Z_OK and s2.avail_out.to_int() == 0) {
+			if not (code == Z_OK and s2.avail_out.to_uint64() == 0) {
 				last_code = code
-				avail_in_after = s2.avail_in.to_int()
+				avail_in_after = s2.avail_in.to_uint64()
 				break
 			}
 		}
@@ -505,7 +512,7 @@ export fn zlib_decoder_inactive() ZlibDecoder {
 	)
 }
 
-export fn zlib_decoder_new(format Int, max_bytes Int?) ZlibDecoder! {
+export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {
 	wbits := window_bits_for(format)?
 	strm_raw := calloc(1, to_csize(c_size[ZStream]()))
 	if strm_raw == null { return error(failed()) }
@@ -528,11 +535,11 @@ export fn zlib_decoder_new(format Int, max_bytes Int?) ZlibDecoder! {
 	}
 
 	out_buf Ptr[UInt8] := out_raw
-	var limit = 0
+	var limit UInt = 0
 
 	if max_bytes != null {
 		m := max_bytes
-		if m > 0 { limit = m }
+		limit = m
 	}
 
 	var dec = ZlibDecoder(
@@ -541,7 +548,7 @@ export fn zlib_decoder_new(format Int, max_bytes Int?) ZlibDecoder! {
 		active: false, strm: strm, in_buf: in_buf, out_buf: out_buf
 	)
 	ret := inflateInit2_(
-		strm, to_cint(wbits), zlibVersion(), to_cint(c_size[ZStream]())
+		strm, to_cint(wbits), zlibVersion(), to_cint(c_size[ZStream]().to_int() or 0)
 	)
 	if ret != to_cint(Z_OK) { return error(failed()) }
 
@@ -549,12 +556,7 @@ export fn zlib_decoder_new(format Int, max_bytes Int?) ZlibDecoder! {
 	return ok(dec)
 }
 
-export fn zlib_decompress(data Bytes, format Int, max_bytes Int?) Bytes! {
-	if max_bytes != null {
-		m := max_bytes
-		if m < 0 { return error(invalid_input()) }
-	}
-
+export fn zlib_decompress(data Bytes, format Int, max_bytes UInt?) Bytes! {
 	var dec = zlib_decoder_new(format, max_bytes)?
 	return dec.step(data, true)
 }
@@ -579,7 +581,7 @@ export fn zlib_ws_deflate(data Bytes) Bytes {
 	return zlib_ws_deflate_inner(data).get_or(Bytes([]))
 }
 
-export fn zlib_ws_inflate(data Bytes, max_bytes Int?) Bytes! {
+export fn zlib_ws_inflate(data Bytes, max_bytes UInt?) Bytes! {
 	var padded = BytesBuilder()
 	padded.reserve(data.length() + 9)
 	padded.append_bytes(data)

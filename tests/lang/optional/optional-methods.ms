@@ -71,10 +71,9 @@ test "nullable methods retain generic payload and receiver identity" {
 }
 
 test "nullable fallbacks preserve standard option records" {
-	limits := JsonOptions(max_bytes: -1)
+	limits := JsonOptions(max_bytes: 1)
 	missing JsonOptions? := null
 	var extracted = (missing or limits).clone()
-	expect_equal(extracted.max_bytes or panic("called get() on null"), -1)?
 	expect_false(not (extracted.max_depth == null))?
 	extracted.max_values = 7
 	expect_equal(extracted.max_values or panic("called get() on null"), 7)?

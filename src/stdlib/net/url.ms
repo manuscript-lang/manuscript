@@ -58,7 +58,7 @@ fn Url.format() String! {
 	// A bare scheme would read as an opaque URL, so an empty hierarchical part keeps
 	// `//` unless the URL was read without one.
 	if parts.host.is_empty() and parts.path.is_empty() and not parts.omit_host {
-		at := parts.scheme.length() + 1
+		at UInt := parts.scheme.length() + 1
 		return text_of(
 			sub(text, 0, at).concat("//".to_bytes()).concat(
 				sub(text, at, text.length())
@@ -181,7 +181,7 @@ fn escape(text Bytes, mode Int) Bytes {
 }
 
 // Whether the escape at `text[i..i + 3]`, already well formed, is allowed in `mode`.
-fn escape_allowed(text Bytes, i, mode Int) Bool {
+fn escape_allowed(text Bytes, i UInt, mode Int) Bool {
 	high := hex_value(text.get(i + 1).to_int())
 	percent25 := text.get(i + 1).to_int() == 50 and text.get(i + 2).to_int() == 53
 	if mode == 2 and high < 8 and not percent25 { return false }
@@ -196,7 +196,7 @@ fn escape_allowed(text Bytes, i, mode Int) Bool {
 
 // Go's unescape: null for a malformed escape or a byte the mode forbids.
 fn unescape(text Bytes, mode Int) Bytes? {
-	size := text.length()
+	size UInt := text.length()
 
 	// Nothing to validate or rewrite without `%`, a query `+` or a host byte to check.
 	if (
@@ -207,7 +207,7 @@ fn unescape(text Bytes, mode Int) Bytes? {
 	}
 
 	var rewrite = false
-	var i = 0
+	var i UInt = 0
 
 	while i < size {
 		c := text.get(i).to_int()
@@ -267,14 +267,14 @@ fn unescape(text Bytes, mode Int) Bytes? {
 }
 
 // The bytes `data[start..stop]`.
-fn sub(data Bytes, start, stop Int) Bytes {
-	if start < 0 or start > stop or stop > data.length() { return empty() }
+fn sub(data Bytes, start, stop UInt) Bytes {
+	if start > stop or stop > data.length() { return empty() }
 	return data.view(start, stop).clone()
 }
 
 // One `key=value` part of a query as a decoded entry, or null when it is malformed.
-fn query_entry(data Bytes, start, stop Int) QueryEntry? {
-	found := data.index_of_byte(61, start) or stop
+fn query_entry(data Bytes, start, stop UInt) QueryEntry? {
+	found UInt := data.index_of_byte(61, start) or stop
 	split := if found < stop { found } else { stop }
 	key := unescape(data.view(start, split), 5)
 	if key == null { return null }
@@ -311,26 +311,25 @@ fn is_alpha(c Int) Bool {
 	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
 }
 
-// The index of the last `byte` in `data`, or -1.
-fn last_index(data Bytes, byte Int) Int {
-	var i = data.length() - 1
+// The index of the last `byte` in `data`, or `null`.
+fn last_index(data Bytes, byte Int) UInt? {
+	var i = data.length()
 
-	while i >= 0 {
-		if data.get(i).to_int() == byte { return i }
-
+	while i > 0 {
 		i -= 1
+		if data.get(i).to_int() == byte { return i }
 	}
 
-	return -1
+	return null
 }
 
 fn starts_with(data Bytes, prefix String) Bool {
 	return data.starts_with(prefix.view_bytes())
 }
 
-// Go's getScheme: the length of the scheme (0 for none), or -1 for an empty scheme
+// Go's getScheme: the length of the scheme (0 for none), or `null` for an empty scheme
 // before `:`.
-fn scheme_length(raw Bytes) Int {
+fn scheme_length(raw Bytes) UInt? {
 	for i in 0..raw.length() {
 		c := raw.get(i).to_int()
 		if is_alpha(c) { continue }
@@ -341,7 +340,10 @@ fn scheme_length(raw Bytes) Int {
 			continue
 		}
 
-		if c == 58 { return if i == 0 { -1 } else { i } }
+		if c == 58 {
+			if i == 0 { return null }
+			return i
+		}
 
 		return 0
 	}
@@ -415,8 +417,8 @@ fn valid_encoded(text Bytes, mode Int) Bool {
 
 // The host with its zone unescaped by the zone rules; `close` is the index of the last
 // `]`.
-fn parse_bracketed_host(host Bytes, close Int) Bytes? {
-	var i = 0
+fn parse_bracketed_host(host Bytes, close UInt) Bytes? {
+	var i UInt = 0
 
 	while i + 3 <= close {
 		if (
@@ -440,7 +442,7 @@ fn parse_bracketed_host(host Bytes, close Int) Bytes? {
 fn parse_host(host Bytes) Bytes? {
 	if starts_with(host, "[") {
 		at := last_index(host, 93)
-		if at < 0 or not valid_optional_port(host.view(at + 1, host.length())) {
+		if at == null or not valid_optional_port(host.view(at + 1, host.length())) {
 			return null
 		}
 
@@ -448,7 +450,7 @@ fn parse_host(host Bytes) Bytes? {
 	}
 
 	colon := last_index(host, 58)
-	if colon >= 0 and not valid_optional_port(host.view(colon, host.length())) {
+	if colon != null and not valid_optional_port(host.view(colon, host.length())) {
 		return null
 	}
 
@@ -457,13 +459,14 @@ fn parse_host(host Bytes) Bytes? {
 
 fn parse_authority(authority Bytes, var url Parts) Bool {
 	at := last_index(authority, 64)
-	host := parse_host(
-		authority.view(if at >= 0 { at + 1 } else { 0 }, authority.length())
-	)
+	var host_start UInt = 0
+	if at != null { host_start = at + 1 }
+
+	host := parse_host(authority.view(host_start, authority.length()))
 	if host == null { return false }
 
 	url.host = host
-	if at < 0 { return true }
+	if at == null { return true }
 
 	userinfo := authority.view(0, at)
 	if not valid_userinfo(userinfo) { return false }
@@ -516,7 +519,7 @@ fn set_fragment(var url Parts, fragment Bytes) Bool {
 
 // The part after the scheme and query: the authority, then the path.
 fn parse_hierarchy(rest Bytes, var url Parts) Bool {
-	var path_start = 0
+	var path_start UInt = 0
 
 	if (
 		starts_with(rest, "//")
@@ -532,8 +535,8 @@ fn parse_hierarchy(rest Bytes, var url Parts) Bool {
 	return set_path(url, rest.view(path_start, rest.length()))
 }
 
-fn count_byte(data Bytes, byte Int) Int {
-	var count = 0
+fn count_byte(data Bytes, byte Int) UInt {
+	var count UInt = 0
 	for i in 0..data.length() {
 		if data.get(i).to_int() == byte { count += 1 }
 	}
@@ -545,8 +548,8 @@ fn is_star(data Bytes) Bool {
 }
 
 // 1 for ".", 2 for "..", else 0.
-fn dot_count_range(data Bytes, start, end Int) Int {
-	n := end - start
+fn dot_count_range(data Bytes, start, end UInt) UInt {
+	n UInt := end - start
 	if n == 0 or n > 2 { return 0 }
 
 	for i in start..end {
@@ -575,10 +578,12 @@ fn parse_inner(raw Bytes, var url Parts) Bool {
 	}
 
 	size := scheme_length(raw)
-	if size < 0 { return false }
+	if size == null { return false }
 
-	start := if size > 0 { size + 1 } else { 0 }
-	var stop = raw.length()
+	var start UInt = 0
+	if size > 0 { start = size + 1 }
+
+	var stop UInt = raw.length()
 	url.scheme = lower_ascii(raw.view(0, size))
 
 	if (
@@ -729,23 +734,26 @@ fn resolve_path(base, reference Bytes) Bytes {
 	if reference.is_empty() {
 		full = base.clone()
 	} else if reference.get(0).to_int() != 47 {
-		full = sub(base, 0, last_index(base, 47) + 1).concat(reference)
+		slash := last_index(base, 47)
+		var keep UInt = 0
+		if slash != null { keep = slash + 1 }
+		full = sub(base, 0, keep).concat(reference)
 	}
 
 	if full.is_empty() { return empty() }
 
-	var starts List[Int] = []
-	var ends List[Int] = []
-	var pos = 0
-	var last_dots = 0
+	var starts List[UInt] = []
+	var ends List[UInt] = []
+	var pos UInt = 0
+	var last_dots UInt = 0
 	var more = true
 
 	while more {
 		slash := full.index_of_byte(47, pos)
 		more = slash != null
 
-		seg_end := slash or full.length()
-		dots := dot_count_range(full, pos, seg_end)
+		seg_end UInt := slash or full.length()
+		dots UInt := dot_count_range(full, pos, seg_end)
 		last_dots = dots
 
 		if dots == 1 {
@@ -763,7 +771,7 @@ fn resolve_path(base, reference Bytes) Bytes {
 		pos = seg_end + 1
 	}
 
-	first_seg := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
+	first_seg UInt := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
 	var out = BytesBuilder()
 	out.append(47)
 
@@ -837,21 +845,21 @@ fn resolve_reference(base, r Parts) Parts {
 }
 
 type HostPort {
-	name_at, name_stop, port_at Int
+	name_at, name_stop, port_at UInt
 }
 
 fn split_host_port(host_port Bytes) HostPort {
-	size := host_port.length()
-	var stop = size
-	var port_at = size
+	size UInt := host_port.length()
+	var stop UInt = size
+	var port_at UInt = size
 	colon := last_index(host_port, 58)
 
-	if colon >= 0 and valid_optional_port(host_port.view(colon, size)) {
+	if colon != null and valid_optional_port(host_port.view(colon, size)) {
 		port_at = colon + 1
 		stop = colon
 	}
 
-	var at = 0
+	var at UInt = 0
 
 	if (
 		stop >= 2 and host_port.get(0).to_int() == 91
@@ -883,7 +891,7 @@ fn valid_query(query Bytes) Bool {
 }
 
 // The width of the UTF-8 sequence a lead byte starts, or 0.
-fn sequence_width(lead Int) Int {
+fn sequence_width(lead Int) UInt {
 	if lead >= 194 and lead <= 223 { return 2 }
 	if lead >= 224 and lead <= 239 { return 3 }
 	if lead >= 240 and lead <= 244 { return 4 }
@@ -895,11 +903,11 @@ fn sequence_width(lead Int) Int {
 // U+FFFD, and each scalar takes its first lowercase scalar.
 fn go_lower(data Bytes) Bytes {
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < data.length() {
 		c := data.get(i).to_int()
-		var width = if c < 128 { 1 } else { sequence_width(c) }
+		var width UInt = if c < 128 { 1 } else { sequence_width(c) }
 		scalar := if width > 1 and i + width <= data.length() {
 			data.decode_utf8_range(i, i + width)
 		} else {
@@ -924,7 +932,7 @@ fn go_lower(data Bytes) Bytes {
 // Lowercases a hostname but keeps an IPv6 zone identifier (after the first `%`), which
 // is case-sensitive.
 fn go_lower_host(host Bytes) Bytes {
-	percent := host.index_of_byte(37, 0) or host.length()
+	percent UInt := host.index_of_byte(37, 0) or host.length()
 	return go_lower(sub(host, 0, percent)).concat(sub(host, percent, host.length()))
 }
 
@@ -936,7 +944,7 @@ fn components(parts Parts) Url! {
 	}
 
 	split := split_host_port(parts.host)
-	size := parts.host.length()
+	size UInt := parts.host.length()
 	var port = 0
 
 	for i in split.port_at..size {
@@ -1088,7 +1096,7 @@ export fn decode_component(text String) String! {
 
 	data := text.view_bytes()
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < data.length() {
 		byte := data.get(i)
@@ -1115,8 +1123,8 @@ export fn decode_component(text String) String! {
 // Percent-encodes one URL component using UTF-8 bytes.
 export fn encode_component(text String) String {
 	data := text.view_bytes()
-	n := data.length()
-	var first = 0
+	n UInt := data.length()
+	var first UInt = 0
 
 	while first < n {
 		c := data.get(first).to_int()
@@ -1178,16 +1186,14 @@ export fn parse(text String) Url! {
 }
 
 // Parses a query string, preserving duplicate keys and their input order.
-export fn parse_query(text String, max_entries Int? = null) List[QueryEntry]! {
+export fn parse_query(text String, max_entries UInt? = null) List[QueryEntry]! {
 	limit := max_entries
-	if limit != null and limit < 0 { return invalid_input() }
-
 	data := text.view_bytes()
 	var entries = List[QueryEntry]()
-	var start = 0
+	var start UInt = 0
 
 	while start < data.length() {
-		stop := data.index_of_byte(38, start) or data.length()
+		stop UInt := data.index_of_byte(38, start) or data.length()
 
 		if stop > start {
 			if limit != null and entries.length() >= limit {

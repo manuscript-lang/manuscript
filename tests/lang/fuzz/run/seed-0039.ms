@@ -28,7 +28,7 @@ export fn main() Int {
 	s6 := ("emoji 😀" + "gamma").trim().replace("delta", "42")
 	say(f"s6 = [{s6}]")
 
-	i7 := ((((-37) * (-27)) + ((-38) - (-42))) + l3.length())
+	i7 := ((((-37) * (-27)) + ((-38) - (-42))) + (l3.length().to_int() or 0))
 	say(f"i7 = {i7}")
 
 	f8 := ((f5 + (3.5 / 849.052)) - f5)

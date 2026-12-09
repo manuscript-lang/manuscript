@@ -21,7 +21,7 @@ import (
 export fn stdlib_table(output String) String! {
 	cases := read_cases(output)?
 	labels := case_labels(cases.map(c => c.name.clone()))
-	var width = 4
+	var width UInt = 4
 
 	for c in cases {
 		n := labels.get_or(c.name, "").length()

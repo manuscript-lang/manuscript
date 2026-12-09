@@ -34,7 +34,7 @@ export fn main() Int {
 	s8 := ((s1 + ("42" + s1)) + s1.lower().replace(s1, "beta"))
 	say(f"s8 = [{s8}]")
 
-	i9 := ((((-31) % (-13)) + l2.length()) + ((i4 % 47) + (i4 * i4)))
+	i9 := ((((-31) % (-13)) + (l2.length().to_int() or 0)) + ((i4 % 47) + (i4 * i4)))
 	say(f"i9 = {i9}")
 
 	var acc10 = 0

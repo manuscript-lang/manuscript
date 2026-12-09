@@ -291,7 +291,7 @@ export enum Parsed {
 }
 
 // The command reached by following `path` from `from` on, or null for an unknown word.
-fn node_at(hold node Command, path List[String], from Int) &Command? {
+fn node_at(hold node Command, path List[String], from UInt) &Command? {
 	if from >= path.length() { return node }
 
 	next := node.child(path[from])
@@ -304,7 +304,8 @@ fn node_at(hold node Command, path List[String], from Int) &Command? {
 // and the persistent flags `inherited` so far; an unknown word is an error naming the
 // path reached.
 fn help_at(
-	node Command, words List[String], from Int, names List[String], inherited List[Flag]
+	node Command, words List[String], from UInt, names List[String],
+	inherited List[Flag]
 ) String! {
 	if from >= words.length() { return ok(render_help(node, names, inherited)) }
 
@@ -520,7 +521,7 @@ fn check_schema(node Command, inherited List[Flag], path List[String]) Void! {
 	}
 
 	var optional_seen = false
-	var index = 0
+	var index UInt = 0
 
 	for arg in node.args {
 		if arg.name.is_empty() or names.contains(arg.name) {
@@ -615,8 +616,8 @@ fn walk(root Command, argv List[String]) Parsed! {
 // `inherited` and the flag values `given` so far. A subcommand word continues at the
 // child.
 fn walk_from(
-	node Command, argv List[String], start Int, path List[String], inherited List[Flag],
-	given Map[String, List[String]], style UsageStyle
+	node Command, argv List[String], start UInt, path List[String],
+	inherited List[Flag], given Map[String, List[String]], style UsageStyle
 ) Parsed! {
 	var values = given.clone()
 	var words List[String] = []
@@ -729,7 +730,7 @@ fn bind(
 	node Command, words List[String], var values Map[String, List[String]],
 	path List[String]
 ) Void! {
-	var next = 0
+	var next UInt = 0
 
 	for arg in node.args {
 		if arg.rest {

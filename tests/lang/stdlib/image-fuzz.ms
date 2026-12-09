@@ -14,10 +14,10 @@ import (
 // Deterministic generator (Numerical Recipes LCG); the fuzz is reproducible from the
 // seed.
 type Rng {
-	state Int
+	state UInt
 }
 
-fn var Rng.next(limit Int) Int {
+fn var Rng.next(limit UInt) UInt {
 	self.state = (self.state * 1103515245 + 12345) % 2147483648
 	return (self.state / 65536) % limit
 }
@@ -40,7 +40,8 @@ fn mutate(data Bytes, var rng Rng) Bytes {
 	} else if kind == 2 {
 		at := rng.next(n)
 		extremes := [0, 255, 127, 128, 1]
-		for i in 0..4 {
+		i_end UInt := 4
+		for i in 0..i_end {
 			if at + i < n { values[at + i] = extremes[rng.next(5)].to_uint8() or 0 }
 		}
 	} else if kind == 3 {
@@ -76,19 +77,17 @@ fn mutate(data Bytes, var rng Rng) Bytes {
 	return Bytes(values)
 }
 
-fn be32_at(values List[UInt8], at Int) Int {
+fn be32_at(values List[UInt8], at UInt) UInt {
 	return (
-		values[at].to_int() * 16777216
-		+ values[at + 1].to_int() * 65536
-		+ values[at + 2].to_int() * 256
-		+ values[at + 3].to_int()
+		values[at].to_uint64() * 16777216 + values[at + 1].to_uint64() * 65536
+		+ values[at + 2].to_uint64() * 256 + values[at + 3].to_uint64()
 	)
 }
 
 // Rewrites every PNG chunk checksum so mutations reach the decoder past the CRC gate.
 fn fix_png_crcs(data Bytes) Bytes {
 	var values = data.values()
-	var at = 8
+	var at UInt = 8
 
 	while at + 12 <= values.length() {
 		length := be32_at(values, at)
@@ -106,7 +105,7 @@ fn fix_png_crcs(data Bytes) Bytes {
 	return Bytes(values)
 }
 
-fn min_int(a, b Int) Int {
+fn min_int(a, b UInt) UInt {
 	return if a < b { a } else { b }
 }
 
@@ -136,9 +135,9 @@ test "decoders never fault on mutated input" {
 	for round in 0..300 {
 		for index in 0..corpus.length() {
 			var mutated = mutate(corpus[index], rng)
-			if mutated.starts_with(
-				Bytes([137, 80, 78, 71])
-			) { mutated = fix_png_crcs(mutated) }
+			if mutated.starts_with(Bytes([137, 80, 78, 71])) {
+				mutated = fix_png_crcs(mutated)
+			}
 
 			// The decoder must return a value, whatever the bytes. A fault aborts this
 			// test.
@@ -152,7 +151,7 @@ test "decoders never fault on mutated input" {
 		}
 	}
 
-	expect_equal(accepted + rejected, 300 * corpus.length())?
+	expect_equal(accepted + rejected, 300 * (corpus.length().to_int() or 0))?
 	print(f"fuzz: {accepted} accepted, {rejected} rejected")
 }
 
@@ -171,12 +170,11 @@ test "hostile headers fail before allocating" {
 
 	// PNG IHDR 2^31-1 square, valid CRC, no pixel data.
 	ihdr := hex_decode(
-		"89504e470d0a1a0a0000000d494844527fffffff7fffffff0806000000",
-		null,
+		"89504e470d0a1a0a0000000d494844527fffffff7fffffff0806000000", null
 	).get()
 	expect_error(
 		fix_png_crcs(ihdr.concat(Bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))),
-		"EOVERFLOW",
+		"EOVERFLOW"
 	)?
 
 	// JPEG SOF 65535x65535 with a scan header and almost no data.

@@ -11,8 +11,7 @@ fn say(text String) Void {
 
 export fn main() Int {
 	f1 := (
-		((1.5 - 519.197) + (2.0e-9 - 8.5))
-		* ((708.795 + 679.332) + (3.0e13 * 260.137))
+		((1.5 - 519.197) + (2.0e-9 - 8.5)) * ((708.795 + 679.332) + (3.0e13 * 260.137))
 	)
 	say(f"f1 = {f1}")
 
@@ -34,8 +33,7 @@ export fn main() Int {
 		say("line\nbreak".trim())
 	}
 
-	var l6 = l5.clone()
-	l6.append(17)
+	l6 := l5.concat([17])
 	say(f"l6 = {l6} len {l6.length()}")
 
 	big7 := -9223372036854775808
@@ -51,4 +49,4 @@ export fn main() Int {
 // expect-stdout: gamma
 // expect-stdout: l6 = [-19, -17, 17] len 3
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0350.ms:42 in main
+// expect-stderr:   at seed-0350.ms:40 in main

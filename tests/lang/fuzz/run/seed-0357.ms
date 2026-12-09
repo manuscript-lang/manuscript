@@ -14,8 +14,7 @@ export fn main() Int {
 	say(f"l1 = {l1} len {l1.length()}")
 
 	s2 := (
-		("delta".lower() + "emoji 😀".lower())
-		+ (f"{(330982 + 40)}:" + ("delta" + "x"))
+		("delta".lower() + "emoji 😀".lower()) + (f"{(330982 + 40)}:" + ("delta" + "x"))
 	)
 	say(f"s2 = [{s2}]")
 	say(

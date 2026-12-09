@@ -25,7 +25,7 @@ export fn count_text(text String) Int {
 		"\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`[^`]*`|[A-Za-z_]\\w*|\\d[\\w.]*|[^\\s\\w]"
 	).get()
 	bare := comments.replace_all(text, " ", null).get_or(text.clone().clone())
-	return token.find_all(bare, null).get_or([]).length()
+	return token.find_all(bare, null).get_or([]).length().to_int() or 0
 }
 
 // Tokens over every `*suffix` file under `root`, skipping build output and the bundled

@@ -7,18 +7,18 @@ error constructors, and size checks. Use `@std/image/image.ms`; this module is i
 // or 4 (RGBA) and `pixels` holds `width * height * channels` bytes, row-major.
 export type Raster {
 	// Columns, at least 1.
-	width Int
+	width UInt
 	// Rows, at least 1.
-	height Int
+	height UInt
 	// Bytes per pixel, 1 to 4; even counts carry alpha.
-	channels Int
+	channels UInt
 	// Row-major interleaved bytes.
 	pixels List[UInt8]
 }
 
 // The largest pixel count any decoder or constructor accepts; keeps index arithmetic
 // far from overflow.
-HARD_MAX_PIXELS := 1073741824
+HARD_MAX_PIXELS UInt := 1073741824
 
 // Builds an `EBADMSG` error for malformed image data.
 export fn bad(message String) Error {
@@ -45,8 +45,8 @@ export fn byte(value Int) UInt8 {
 
 // Checks dimensions against `max_pixels` and the 2^30 hard ceiling; returns the pixel
 // count or `EBADMSG` or `EOVERFLOW`.
-export fn pixel_count(width, height Int, max_pixels Int?) Int! {
-	if width < 1 or height < 1 { return error(bad("dimensions must be positive")) }
+export fn pixel_count(width, height UInt, max_pixels UInt?) UInt! {
+	if width == 0 or height == 0 { return error(bad("dimensions must be positive")) }
 	if width > HARD_MAX_PIXELS / height {
 		return error(too_big(f"{width}x{height} is too large"))
 	}
@@ -61,17 +61,19 @@ export fn pixel_count(width, height Int, max_pixels Int?) Int! {
 	return ok(count)
 }
 
+// Returns `count` zero words.
+export fn zero_words(count UInt) List[UInt] {
+	var one List[UInt] = [0]
+	return one.repeated(count)
+}
+
 // Returns `count` zero bytes.
-export fn zeroed(count Int) List[UInt8] {
+export fn zeroed(count UInt) List[UInt8] {
 	return [(0.to_uint8() or 0)].repeated(count)
 }
 
-// Returns the larger of `a` and `b`.
-export fn max_of(a, b Int) Int {
-	return if a > b { a } else { b }
-}
-
-// Returns the smaller of `a` and `b`.
-export fn min_of(a, b Int) Int {
-	return if a < b { a } else { b }
+// Clamps an unsigned value to a byte, 255 at most.
+export fn byte_up(value UInt) UInt8 {
+	if value >= 255 { return 255.to_uint8() or 0 }
+	return value.to_uint8() or 0
 }

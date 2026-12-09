@@ -32,9 +32,9 @@ import (
 	path_host_windows from "@std/internal/path_host.ms",
 )
 
-FS_MAX_DEPTH := 1024
-COPY_CHUNK_BYTES := 65536
-export LIMIT_UNBOUNDED := 9223372036854775807
+FS_MAX_DEPTH UInt := 1024
+COPY_CHUNK_BYTES UInt := 65536
+export LIMIT_UNBOUNDED UInt := 18446744073709551615
 PREFIX_NONE := 0
 PREFIX_DISK := 1
 PREFIX_OTHER := 2
@@ -80,7 +80,7 @@ export fn lossy_utf8(raw Bytes) String {
 	if valid != null { return valid }
 
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 	n := raw.length()
 
 	while at < n {
@@ -122,7 +122,7 @@ fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
 	return b == 47 or (windows and b == 92)
 }
 
-fn element_end(path Bytes, start Int, verbatim Bool) Int {
+fn element_end(path Bytes, start UInt, verbatim Bool) UInt {
 	var at = start
 	n := path.length()
 	while at < n and not (path[at] == 92 or (not verbatim and path[at] == 47)) {
@@ -132,15 +132,16 @@ fn element_end(path Bytes, start Int, verbatim Bool) Int {
 }
 
 type ParsedPrefix {
-	kind, length Int
+	kind Int
+	length UInt
 	verbatim, physical_root, implicit_root Bool
-	body Int
+	body UInt
 }
 
 fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 	n := path.length()
 	var kind = PREFIX_NONE
-	var length = 0
+	var length UInt = 0
 	var verbatim = false
 	var implicit_root = false
 
@@ -157,7 +158,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			verbatim = true
 			kind = PREFIX_OTHER
 
-			var at = 4
+			var at UInt = 4
 			first_end := element_end(path, at, true)
 			is_unc := (
 				first_end - at == 3 and path[at] == 85 and path[at + 1] == 78
@@ -188,7 +189,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			length = element_end(path, 4, false)
 			implicit_root = true
 		} else if two_seps {
-			var at = 2
+			var at UInt = 2
 			server_end := element_end(path, at, false)
 			at = if server_end < n { server_end + 1 } else { server_end }
 			at = element_end(path, at, false)
@@ -225,7 +226,7 @@ export fn bytes_is_absolute(path Bytes) Bool {
 	return prefix_is_absolute(parse_prefix(path, windows), windows)
 }
 
-fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Bytes] {
+fn collect_raw_elements(path Bytes, start UInt, windows, verbatim Bool) List[Bytes] {
 	var elems = List[Bytes]()
 	var i = start
 	n := path.length()
@@ -249,20 +250,19 @@ fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Byte
 	return elems
 }
 
-fn clean_elements(path Bytes, drop Int) Bytes {
+fn clean_elements(path Bytes, drop UInt) Bytes {
 	windows := path_host_windows()
 	p := parse_prefix(path, windows)
 	sep UInt8 := if p.verbatim { 92 } else { 47 }
 	elems := collect_raw_elements(path, p.body, windows, p.verbatim)
 	total := elems.length()
-	keep := if drop > 0 {
-		if total > drop { total - drop } else { 0 }
-	} else {
-		total
-	}
+	var keep = total
+	if drop > 0 and total > drop { keep = total - drop }
+	if drop > 0 and total <= drop { keep = 0 }
+
 	var kept = List[Bytes]()
-	var depth = 0
-	var idx = 0
+	var depth UInt = 0
+	var idx UInt = 0
 	rooted := p.physical_root or p.implicit_root
 
 	while idx < keep {
@@ -284,7 +284,7 @@ fn clean_elements(path Bytes, drop Int) Bytes {
 	}
 
 	var out = BytesBuilder()
-	var pi = 0
+	var pi UInt = 0
 
 	while pi < p.length {
 		b := path[pi]
@@ -337,7 +337,7 @@ fn bytes_to_slashes(path Bytes) Bytes {
 	n := path.length()
 	out.reserve(n)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		b := path[i]
@@ -422,7 +422,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 	windows := path_host_windows()
 	len := raw.length()
 	var elems = List[Bytes]()
-	var i = 0
+	var i UInt = 0
 
 	if len > 0 and fs_is_sep_byte(raw[0], windows, false) {
 		elems.append(Bytes([47]))
@@ -453,7 +453,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 fn fs_relative_bytes(root, path Bytes) Bytes {
 	from := split_fs_byte_elements(bytes_clean(root))
 	to := split_fs_byte_elements(bytes_clean(path))
-	var common = 0
+	var common UInt = 0
 
 	while common < from.length() and common < to.length() {
 		if from[common] != to[common] { break }
@@ -463,7 +463,7 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 
 	var out = BytesBuilder()
 	var first = true
-	var i = common
+	var i UInt = common
 
 	while i < from.length() {
 		if not first { out.append(47) }
@@ -473,7 +473,7 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 		i += 1
 	}
 
-	var j = common
+	var j UInt = common
 
 	while j < to.length() {
 		if not first { out.append(47) }
@@ -490,8 +490,8 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 export fn compare_bytes(a, b Bytes) Int {
 	la := a.length()
 	lb := b.length()
-	n := if la < lb { la } else { lb }
-	var i = 0
+	n := la.min(lb)
+	var i UInt = 0
 
 	while i < n {
 		if a[i] != b[i] { return a[i].to_int() - b[i].to_int() }
@@ -499,7 +499,17 @@ export fn compare_bytes(a, b Bytes) Int {
 		i += 1
 	}
 
-	return la - lb
+	if la < lb { return -1 }
+	if la > lb { return 1 }
+
+	return 0
+}
+
+fn compare_counts(a, b UInt) Int {
+	if a < b { return -1 }
+	if a > b { return 1 }
+
+	return 0
 }
 
 export fn same_file(a, b FileInfo) Bool {
@@ -578,7 +588,7 @@ fn any_hit(
 
 fn has_glob_character(part String) Bool {
 	raw := part.view_bytes()
-	var i = 0
+	var i UInt = 0
 
 	while i < raw.length() {
 		b := raw[i]
@@ -599,7 +609,7 @@ fn pattern_base(root Bytes, pattern String) Bytes {
 	windows := path_host_windows()
 	pat_bytes := pattern.view_bytes()
 	var base = root.clone()
-	var scan_from = 0
+	var scan_from UInt = 0
 
 	if bytes_is_absolute(pat_bytes) {
 		p := parse_prefix(pat_bytes, windows)
@@ -651,9 +661,9 @@ fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
 
 	all.sort(
 		fn(a, b Bytes) Int {
-			if a.length() != b.length() { return a.length() - b.length() } return compare_bytes(
-				a, b
-			)
+			if a.length() != b.length() {
+				return compare_counts(a.length(), b.length())
+			} return compare_bytes(a, b)
 		}
 	)
 
@@ -677,7 +687,7 @@ fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
 
 type GlobFound {
 	entry PathEntry
-	order Int
+	order UInt
 }
 
 fn is_target_directory(path Bytes) Bool {
@@ -689,7 +699,7 @@ fn is_target_directory(path Bytes) Bool {
 
 type GlobWalk {
 	follow_links Bool
-	remaining, max_results Int
+	remaining, max_results UInt
 	patterns List[GlobPatternSpec]
 	excluded List[GlobPatternSpec]
 	root Bytes
@@ -699,7 +709,7 @@ type GlobWalk {
 
 fn var GlobWalk.walk_children(
 	path Bytes,
-	depth Int,
+	depth UInt,
 	exclude (fn(PathEntry) Bool)?,
 ) Void! {
 	children := fs_scandir_names(path)?
@@ -712,7 +722,7 @@ fn var GlobWalk.walk_children(
 
 fn var GlobWalk.enter_directory(
 	path Bytes,
-	depth Int,
+	depth UInt,
 	exclude (fn(PathEntry) Bool)?,
 ) Void! {
 	canon := msstd_fs_canonicalize(path)?
@@ -725,7 +735,11 @@ fn var GlobWalk.enter_directory(
 	return res
 }
 
-fn var GlobWalk.visit_path(path Bytes, depth Int, exclude (fn(PathEntry) Bool)?) Void! {
+fn var GlobWalk.visit_path(
+	path Bytes,
+	depth UInt,
+	exclude (fn(PathEntry) Bool)?,
+) Void! {
 	if self.remaining <= 0 or depth > FS_MAX_DEPTH {
 		return error(limit_exceeded())
 	}
@@ -791,8 +805,6 @@ fn run_glob_walk(
 ) List[PathEntry]! {
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_results := options.max_results or LIMIT_UNBOUNDED
-	if max_entries < 0 or max_results < 0 { return error(invalid_input()) }
-
 	patterns := compile_pattern_list(options.patterns)?
 	excluded := compile_pattern_list(options.exclude)?
 	if path.is_empty() { return error(invalid_input()) }
@@ -819,7 +831,7 @@ fn run_glob_walk(
 	walk.found.sort(
 		fn(a, b GlobFound) Int {
 			c := a.entry.path.compare(b.entry.path)
-			if c != 0 { return c } return a.order - b.order
+			if c != 0 { return c } return compare_counts(a.order, b.order)
 		}
 	)
 
@@ -954,7 +966,7 @@ fn copy_link(source, destination Bytes, exists, verbatim Bool) Void! {
 }
 
 type Copier {
-	entries, bytes Int
+	entries, bytes UInt
 	destination Bytes
 	ancestors List[Bytes]
 }
@@ -1044,7 +1056,7 @@ fn var Copier.copy_leaf(
 }
 
 fn var Copier.copy_directory(
-	source, destination Bytes, info FileInfo, previous FileInfo?, depth Int,
+	source, destination Bytes, info FileInfo, previous FileInfo?, depth UInt,
 	options CopyOptions
 ) Void! {
 	if not options.recursive { return error(invalid_input()) }
@@ -1080,7 +1092,7 @@ fn var Copier.copy_directory(
 }
 
 fn var Copier.copy_children(
-	source, destination Bytes, depth Int, options CopyOptions
+	source, destination Bytes, depth UInt, options CopyOptions
 ) Void! {
 	children := fs_scandir_names(source)?
 
@@ -1092,7 +1104,7 @@ fn var Copier.copy_children(
 }
 
 fn var Copier.copy_entry(
-	source, destination Bytes, depth Int, options CopyOptions
+	source, destination Bytes, depth UInt, options CopyOptions
 ) Void! {
 	if depth > FS_MAX_DEPTH or self.entries <= 0 { return error(limit_exceeded()) }
 
@@ -1135,16 +1147,6 @@ fn run_copy(source, destination String, options CopyOptions) Void! {
 
 // Copies a file or directory tree from `source` to `destination` under `options`.
 export fn fs_copy(source, destination String, options CopyOptions) Void! {
-	max_entries := options.max_entries
-	if max_entries != null and max_entries < 0 {
-		return error(invalid_input())
-	}
-
-	max_bytes := options.max_bytes
-	if max_bytes != null and max_bytes < 0 {
-		return error(invalid_input())
-	}
-
 	res := run_copy(source, destination, options)
 	if res.is_ok() { return res }
 

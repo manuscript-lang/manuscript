@@ -79,7 +79,7 @@ export fn string_member(value JsonValue, key String) String {
 	return ""
 }
 
-export fn parent_length(path String) Int {
+export fn parent_length(path String) UInt {
 	var at = path.length()
 
 	while at > 0 {
@@ -108,8 +108,8 @@ fn header_pairs(text String) List[List[String]] {
 		}
 
 		rest := trimmed.slice("// conform:".length(), trimmed.length()).trim()
-		at := rest.index_of("=") or (-1)
-		if at < 0 { continue }
+		at := rest.index_of("=")
+		if at == null { continue }
 
 		pairs.append(
 			[

@@ -3,21 +3,19 @@
 import expect_equal, expect_fault from "@std/test/test.ms"
 
 type Plain {
-	key Int
-	id Int
+	key, id Int
 }
 
 type Entry {
-	key Int
-	id Int
+	key, id Int
 	name String
 }
 
 // Keys of one input shape: sorted and reversed runs, ties, a pipe organ, a sawtooth, a
 // sorted prefix with a random tail, and plain random keys of a few sizes.
-fn keys(shape Int, count Int) List[Int] {
+fn keys(shape Int, count UInt) List[Int] {
 	var out List[Int] = []
-	var x = 12345
+	var x UInt = 12345
 
 	for i in 0..count {
 		x = (x * 1103515245 + 12345) % 2147483648
@@ -52,35 +50,32 @@ fn keys(shape Int, count Int) List[Int] {
 			}
 		}
 
-		out.append(key)
+		out.append(key.to_int() or 0)
 	}
 
 	return out
 }
 
-fn plains(shape Int, count Int) List[Plain] {
+fn plains(shape Int, count UInt) List[Plain] {
 	var out List[Plain] = []
 	for key in keys(shape, count) {
-		out.append(Plain(key: key, id: out.length()))
+		out.append(Plain(key: key, id: (out.length().to_int() or 0)))
 	}
 	return out
 }
 
-fn entries(shape Int, count Int) List[Entry] {
+fn entries(shape Int, count UInt) List[Entry] {
 	var out List[Entry] = []
 	for key in keys(shape, count) {
-		out.append(
-			Entry(
-				key: key,
-				id: out.length(),
-				name: f"entry-name-longer-than-inline-{key}",
-			)
-		)
+		out.append(Entry(
+			key: key, id: (out.length().to_int() or 0),
+			name: f"entry-name-longer-than-inline-{key}"
+		))
 	}
 	return out
 }
 
-fn plain_ok(list List[Plain], count Int) Bool {
+fn plain_ok(list List[Plain], count UInt) Bool {
 	if list.length() != count { return false }
 
 	var seen = 0
@@ -100,10 +95,10 @@ fn plain_ok(list List[Plain], count Int) Bool {
 		}
 	}
 
-	return seen == count * (count - 1) / 2
+	return seen == (((count * count - count) / 2).to_int() or 0)
 }
 
-fn entry_ok(list List[Entry], count Int) Bool {
+fn entry_ok(list List[Entry], count UInt) Bool {
 	if list.length() != count { return false }
 
 	var seen = 0
@@ -121,16 +116,18 @@ fn entry_ok(list List[Entry], count Int) Bool {
 		}
 	}
 
-	return seen == count * (count - 1) / 2
+	return seen == (((count * count - count) / 2).to_int() or 0)
 }
 
 test "plain records of every shape sort stably at sizes around the small-sort and run thresholds" {
-	for count in [
+	count_list List[UInt] := [
 		0, 1, 2, 3, 19, 20, 21, 22, 40, 63, 64, 65, 100, 129, 1000, 5000, 20000
-	] {
+	]
+
+	for count in count_list {
 		for shape in 0..10 {
 			sorted := plains(shape, count).sorted(
-				compare: fn(a Plain, b Plain) Int => (a.key - b.key)
+				compare: fn(a, b Plain) Int => (a.key - b.key)
 			)
 			expect_equal(plain_ok(sorted, count), true)?
 		}
@@ -138,26 +135,24 @@ test "plain records of every shape sort stably at sizes around the small-sort an
 }
 
 test "records that own strings of every shape sort stably, sorted and in place" {
-	for count in [0, 1, 21, 64, 65, 300, 5000, 20000] {
+	count_list List[UInt] := [0, 1, 21, 64, 65, 300, 5000, 20000]
+
+	for count in count_list {
 		for shape in 0..10 {
 			original := entries(shape, count)
-			sorted := original.sorted(
-				compare: fn(a Entry, b Entry) Int => a.key - b.key
-			)
+			sorted := original.sorted(compare: fn(a, b Entry) Int => a.key - b.key)
 			expect_equal(entry_ok(sorted, count), true)?
 			expect_equal(original.length(), count)?
 
 			var list = entries(shape, count)
-			list.sort(compare: fn(a Entry, b Entry) Int => a.key - b.key)
+			list.sort(compare: fn(a, b Entry) Int => a.key - b.key)
 			expect_equal(entry_ok(list, count), true)?
 		}
 	}
 }
 
 test "a descending comparator sorts ties in input order" {
-	sorted := plains(7, 20000).sorted(
-		compare: fn(a Plain, b Plain) Int => b.key - a.key
-	)
+	sorted := plains(7, 20000).sorted(compare: fn(a, b Plain) Int => b.key - a.key)
 	var ok = true
 
 	for i in 1..sorted.length() {
@@ -171,7 +166,7 @@ test "a descending comparator sorts ties in input order" {
 	expect_equal(ok, true)?
 }
 
-fn faulting(a Entry, b Entry) Int {
+fn faulting(a, b Entry) Int {
 	if a.id == 777 and b.id != 777 { return 1 / (a.id - 777) }
 	return a.key - b.key
 }

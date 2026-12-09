@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -67,7 +67,10 @@ export fn main() Int {
 	say(f"i5 = {i5}")
 	say(f"gcd(4724, 5000) = {gcd(4724, 5000)}")
 
-	b6 := ((l2.length() <= ((-48) + (-1012183069))) or ("日本語" + "42").is_empty())
+	b6 := (
+		((l2.length().to_int() or 0) <= ((-48) + (-1012183069)))
+		or ("日本語" + "42").is_empty()
+	)
 	say(f"b6 = {b6}")
 	say(f"fact(20) = {fact(20)}")
 

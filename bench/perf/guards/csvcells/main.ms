@@ -8,9 +8,9 @@ fn main() Void {
 		out += f"{i},region{i % 7},\"item, {i % 13}\",{i % 100},{i % 9}\n"
 	}
 
-	var cells = 0
+	var cells UInt = 0
 	var total = 0
-	count := fn(row, col Int, cell String) Void {
+	count := fn(row, col UInt, cell String) Void {
 		if col == 3 {
 			total += cell.parse_int() or 0
 		} else {

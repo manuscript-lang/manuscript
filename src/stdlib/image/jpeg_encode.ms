@@ -1,34 +1,35 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	byte, max_of, min_of, too_big from "@std/image/codec.ms",
-	jpeg_clamp,
-	jpeg_dct_matrix,
-	jpeg_zeros,
-	jpeg_zigzag from "@std/image/jpeg_tables.ms",
+	byte, byte_up, too_big, zero_words from "@std/image/codec.ms",
+	jpeg_dct_matrix, jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
 )
 
 // ---- JPEG encoder ----
 
+BLOCK UInt := 8
+HALF_BLOCK UInt := 4
+BLOCK_AREA UInt := 64
+CODE_LENGTHS UInt := 16
 // The example luminance and chrominance quantization tables from the JPEG standard
 // (Annex K), in zigzag order, followed by the standard Huffman tables as the count of
 // codes per length and the symbols in code order.
-jpeg_base_luma := [
+jpeg_base_luma List[UInt] := [
 	16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40, 26, 24, 22, 22, 24,
 	49, 35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78, 64, 68, 87, 69,
 	55, 56, 80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92,
 	101, 103, 99
 ]
-jpeg_base_chroma := [
+jpeg_base_chroma List[UInt] := [
 	17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99, 99, 99, 99, 99, 99,
 	99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
 	99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
 	99
 ]
-jpeg_dc_luma_counts := [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
-jpeg_dc_chroma_counts := [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
-jpeg_dc_values := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-jpeg_ac_luma_counts := [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125]
-jpeg_ac_luma_values := [
+jpeg_dc_luma_counts List[UInt] := [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+jpeg_dc_chroma_counts List[UInt] := [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+jpeg_dc_values List[UInt] := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+jpeg_ac_luma_counts List[UInt] := [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125]
+jpeg_ac_luma_values List[UInt] := [
 	1, 2, 3, 0, 4, 17, 5, 18, 33, 49, 65, 6, 19, 81, 97, 7, 34, 113, 20, 50, 129, 145,
 	161, 8, 35, 66, 177, 193, 21, 82, 209, 240, 36, 51, 98, 114, 130, 9, 10, 22, 23, 24,
 	25, 26, 37, 38, 39, 40, 41, 42, 52, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72,
@@ -39,8 +40,8 @@ jpeg_ac_luma_values := [
 	210, 211, 212, 213, 214, 215, 216, 217, 218, 225, 226, 227, 228, 229, 230, 231, 232,
 	233, 234, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250
 ]
-jpeg_ac_chroma_counts := [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119]
-jpeg_ac_chroma_values := [
+jpeg_ac_chroma_counts List[UInt] := [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119]
+jpeg_ac_chroma_values List[UInt] := [
 	0, 1, 2, 3, 17, 4, 5, 33, 49, 6, 18, 65, 81, 7, 97, 113, 19, 34, 50, 129, 8, 20, 66,
 	145, 161, 177, 193, 9, 35, 51, 82, 240, 21, 98, 114, 209, 10, 22, 36, 52, 225, 37,
 	241, 23, 24, 25, 26, 38, 39, 40, 41, 42, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71,
@@ -54,17 +55,17 @@ jpeg_ac_chroma_values := [
 
 // The Huffman code and its bit length for each of the 256 possible symbols.
 type JpegCodes {
-	code List[Int]
-	size List[Int]
+	code List[UInt]
+	size List[UInt]
 }
 
-fn jpeg_codes(counts, values List[Int]) JpegCodes {
-	var code = jpeg_zeros(256)
-	var size = jpeg_zeros(256)
-	var next = 0
-	var index = 0
+fn jpeg_codes(counts, values List[UInt]) JpegCodes {
+	var code = zero_words(256)
+	var size = zero_words(256)
+	var next UInt = 0
+	var index UInt = 0
 
-	for length in 1..17 {
+	for length in 1..CODE_LENGTHS + 1 {
 		for _slot in 0..counts[length - 1] {
 			code[values[index]] = next
 			size[values[index]] = length
@@ -78,35 +79,40 @@ fn jpeg_codes(counts, values List[Int]) JpegCodes {
 	return JpegCodes(code, size)
 }
 
-type JpegWriter {
-	out BytesBuilder
-	acc, count Int
+// A mask of the low `n` bits.
+fn low_bits(n UInt) UInt {
+	return ((1 << (n.to_int() or 0)) - 1).to_uint64() or 0
 }
 
-fn var JpegWriter.put(code, size Int) Void {
-	self.acc = (self.acc << size) | code
+type JpegWriter {
+	out BytesBuilder
+	acc, count UInt
+}
+
+fn var JpegWriter.put(code, size UInt) Void {
+	self.acc = (self.acc << (size.to_int() or 0)) | code
 	self.count += size
 
 	while self.count >= 8 {
-		b := (self.acc >>> (self.count - 8)) & 255
-		self.out.append(byte(b))
+		b := (self.acc >>> ((self.count - 8).to_int() or 0)) & 255
+		self.out.append(byte_up(b))
 		if b == 255 { self.out.append(byte(0)) }
 		self.count -= 8
 	}
 
-	self.acc = self.acc & ((1 << self.count) - 1)
+	self.acc = self.acc & low_bits(self.count)
 }
 
 // Pads the partial byte with 1-bits, as the format requires before a marker.
 fn var JpegWriter.align() Void {
 	if self.count > 0 {
-		self.put((1 << (8 - self.count)) - 1, 8 - self.count)
+		self.put(low_bits(8 - self.count), 8 - self.count)
 	}
 }
 
-fn bit_length(value Int) Int {
+fn bit_length(value Int) UInt {
 	var v = if value < 0 { 0 - value } else { value }
-	var n = 0
+	var n UInt = 0
 
 	while v > 0 {
 		n += 1
@@ -118,27 +124,27 @@ fn bit_length(value Int) Int {
 
 // Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
 // jpeg_zigzag order.
-fn jpeg_forward(plane List[Int], stride, x0, y0 Int, quant List[Int]) List[Int] {
+fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[UInt]) List[Int] {
 	// The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
 	// So a column's sum over eight inputs is a sum over four sums (even columns) or
 	// four differences (odd columns) of mirrored inputs, half the multiplications.
-	var tmp = jpeg_zeros(64)
-	var mirror = jpeg_zeros(8)
+	var tmp = jpeg_zeros(BLOCK_AREA)
+	var mirror = jpeg_zeros(BLOCK)
 
-	for y in 0..8 {
+	for y in 0..BLOCK {
 		row := (y0 + y) * stride + x0
 
-		for k in 0..4 {
+		for k in 0..HALF_BLOCK {
 			a := plane[row + k] - 128
 			b := plane[row + 7 - k] - 128
 			mirror[k] = a + b
 			mirror[4 + k] = a - b
 		}
 
-		for u in 0..8 {
+		for u in 0..BLOCK {
 			off := (u % 2) * 4
 			var sum = 0
-			for k in 0..4 {
+			for k in 0..HALF_BLOCK {
 				sum += jpeg_dct_matrix[k * 8 + u] * mirror[off + k]
 			}
 			tmp[y * 8 + u] = sum
@@ -146,10 +152,10 @@ fn jpeg_forward(plane List[Int], stride, x0, y0 Int, quant List[Int]) List[Int] 
 	}
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
-	var folded = jpeg_zeros(64)
+	var folded = jpeg_zeros(BLOCK_AREA)
 
-	for k in 0..4 {
-		for u in 0..8 {
+	for k in 0..HALF_BLOCK {
+		for u in 0..BLOCK {
 			a := tmp[k * 8 + u]
 			b := tmp[(7 - k) * 8 + u]
 			folded[k * 8 + u] = a + b
@@ -157,19 +163,19 @@ fn jpeg_forward(plane List[Int], stride, x0, y0 Int, quant List[Int]) List[Int] 
 		}
 	}
 
-	var levels = jpeg_zeros(64)
+	var levels = jpeg_zeros(BLOCK_AREA)
 
-	for zi in 0..64 {
+	for zi in 0..BLOCK_AREA {
 		at := jpeg_zigzag[zi]
 		v := at / 8
 		u := at % 8
 		off := (v % 2) * 32
 		var sum = 0
-		for k in 0..4 {
+		for k in 0..HALF_BLOCK {
 			sum += jpeg_dct_matrix[k * 8 + v] * folded[off + k * 8 + u]
 		}
 
-		q := quant[zi]
+		q := quant[zi].to_int() or 0
 		half := q * 8388608
 		scale := q * 16777216
 		levels[zi] = (
@@ -188,13 +194,11 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 	diff := levels[0] - previous
 	size := bit_length(diff)
 	w.put(dc.code[size], dc.size[size])
-	if size > 0 {
-		w.put(if diff >= 0 { diff } else { diff + (1 << size) - 1 }, size)
-	}
+	if size > 0 { w.put(coded_bits(diff, size), size) }
 
-	var run = 0
+	var run UInt = 0
 
-	for zi in 1..64 {
+	for zi in 1..BLOCK_AREA {
 		v := levels[zi]
 
 		if v == 0 {
@@ -208,7 +212,7 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 			n := bit_length(v)
 			symbol := run * 16 + n
 			w.put(ac.code[symbol], ac.size[symbol])
-			w.put(if v >= 0 { v } else { v + (1 << n) - 1 }, n)
+			w.put(coded_bits(v, n), n)
 			run = 0
 		}
 	}
@@ -216,37 +220,43 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 	if run > 0 { w.put(ac.code[0], ac.size[0]) }
 }
 
-fn put16_be(var out BytesBuilder, value Int) Void {
-	out.append(byte((value >>> 8) & 255))
-	out.append(byte(value & 255))
+// The `size` low bits that carry `value`: negative values store their one's complement.
+fn coded_bits(value Int, size UInt) UInt {
+	if value >= 0 { return value.to_uint64() or 0 }
+	return (value + (1 << (size.to_int() or 0)) - 1).to_uint64() or 0
 }
 
-fn jpeg_marker(var out BytesBuilder, marker Int, body Bytes) Void {
+fn put16_be(var out BytesBuilder, value UInt) Void {
+	out.append(byte_up((value >>> 8) & 255))
+	out.append(byte_up(value & 255))
+}
+
+fn jpeg_marker(var out BytesBuilder, marker UInt, body Bytes) Void {
 	out.append(byte(255))
-	out.append(byte(marker))
+	out.append(byte_up(marker))
 	put16_be(out, body.length() + 2)
 	out.append_bytes(body)
 }
 
-fn jpeg_dht(var out BytesBuilder, class_id Int, counts, values List[Int]) Void {
+fn jpeg_dht(var out BytesBuilder, class_id UInt, counts, values List[UInt]) Void {
 	var body = BytesBuilder()
-	body.append(byte(class_id))
+	body.append(byte_up(class_id))
 	for c in counts {
-		body.append(byte(c))
+		body.append(byte_up(c))
 	}
 	for v in values {
-		body.append(byte(v))
+		body.append(byte_up(v))
 	}
 	jpeg_marker(out, 196, body.build())
 }
 
 // Scales a base quantization table for `quality` (1 through 100) with the libjpeg
 // formula, keeping each entry in 1 through 255.
-fn jpeg_scaled(base List[Int], quality Int) List[Int] {
-	scale := if quality < 50 { 5000 / quality } else { 200 - quality * 2 }
-	table := (0..64).map(
-		zi => jpeg_clamp(max_of((base[zi] * scale + 50) / 100, 1), 255)
-	)
+fn jpeg_scaled(base List[UInt], quality UInt) List[UInt] {
+	var scale UInt = 200 - quality * 2
+	if quality < 50 { scale = 5000 / quality }
+
+	table := (0..BLOCK_AREA).map(zi => ((base[zi] * scale + 50) / 100).max(1).min(255))
 	return table
 }
 
@@ -256,8 +266,8 @@ fn jpeg_scaled(base List[Int], quality Int) List[Int] {
 // outside 1 through 100 and a `restart_interval` outside 0 through 65535 return EINVAL,
 // and a width or height above 65535 returns EOVERFLOW.
 export fn jpeg_encode(
-	width, height, channels Int, pixels List[UInt8], quality Int, quarter Bool,
-	restart_interval Int
+	width, height, channels UInt, pixels List[UInt8], quality UInt, quarter Bool,
+	restart_interval UInt
 ) Bytes! {
 	if channels % 2 == 0 {
 		return error(Error(
@@ -265,10 +275,10 @@ export fn jpeg_encode(
 			kind: "EINVAL"
 		))
 	}
-	if quality < 1 or quality > 100 {
+	if quality == 0 or quality > 100 {
 		return error(Error("image: JPEG quality must be 1 to 100", kind: "EINVAL"))
 	}
-	if restart_interval < 0 or restart_interval > 65535 {
+	if restart_interval > 65535 {
 		return error(
 			Error(
 				"image: JPEG restart interval must be 0 to 65535", kind: "EINVAL"
@@ -281,7 +291,9 @@ export fn jpeg_encode(
 
 	color := channels == 3
 	sub := color and quarter
-	unit_size := if sub { 16 } else { 8 }
+	var unit_size UInt = 8
+	if sub { unit_size = 16 }
+
 	mcus_x := (width + unit_size - 1) / unit_size
 	mcus_y := (height + unit_size - 1) / unit_size
 	pw := mcus_x * unit_size
@@ -289,15 +301,18 @@ export fn jpeg_encode(
 
 	// Full-resolution planes, edge-replicated to whole MCUs.
 	var luma = jpeg_zeros(pw * ph)
-	var cb = jpeg_zeros(if color { pw * ph } else { 0 })
-	var cr = jpeg_zeros(if color { pw * ph } else { 0 })
+	var chroma_area UInt = 0
+	if color { chroma_area = pw * ph }
+
+	var cb = jpeg_zeros(chroma_area)
+	var cr = jpeg_zeros(chroma_area)
 	n := channels
 
 	for y in 0..ph {
-		sy := min_of(y, height - 1)
+		sy := y.min(height - 1)
 
 		for x in 0..pw {
-			at := (sy * width + min_of(x, width - 1)) * n
+			at := (sy * width + x.min(width - 1)) * n
 
 			if color {
 				r := pixels[at].to_int()
@@ -312,7 +327,7 @@ export fn jpeg_encode(
 		}
 	}
 
-	var cw = pw
+	var cw UInt = pw
 
 	if sub {
 		cw = pw / 2
@@ -346,7 +361,7 @@ export fn jpeg_encode(
 	var table_bytes = BytesBuilder()
 	table_bytes.append(byte(0))
 	for q in q_luma {
-		table_bytes.append(byte(q))
+		table_bytes.append(byte_up(q))
 	}
 	jpeg_marker(out, 219, table_bytes.build())
 
@@ -354,7 +369,7 @@ export fn jpeg_encode(
 		var chroma_table = BytesBuilder()
 		chroma_table.append(byte(1))
 		for q in q_chroma {
-			chroma_table.append(byte(q))
+			chroma_table.append(byte_up(q))
 		}
 		jpeg_marker(out, 219, chroma_table.build())
 	}
@@ -417,20 +432,21 @@ export fn jpeg_encode(
 	var p_y = 0
 	var p_cb = 0
 	var p_cr = 0
-	var mcu = 0
+	var mcu UInt = 0
 
 	for my in 0..mcus_y {
 		for mx in 0..mcus_x {
 			if (restart_interval > 0 and mcu > 0 and mcu % restart_interval == 0) {
 				w.align()
 				w.out.append(byte(255))
-				w.out.append(byte(208 + (mcu / restart_interval - 1) % 8))
+				w.out.append(byte_up(208 + (mcu / restart_interval - 1) % 8))
 				p_y = 0
 				p_cb = 0
 				p_cr = 0
 			}
 
-			blocks_y := if sub { 2 } else { 1 }
+			var blocks_y UInt = 1
+			if sub { blocks_y = 2 }
 
 			for by in 0..blocks_y {
 				for bx in 0..blocks_y {

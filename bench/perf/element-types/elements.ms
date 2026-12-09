@@ -63,7 +63,7 @@ fn list_records() Int {
 	var t = 0
 	for r in 0..5 {
 		for e in xs {
-			if e.kind == 3 { t += e.score + e.name.length() }
+			if e.kind == 3 { t += e.score + (e.name.length().to_int() or 0) }
 		}
 	}
 	return t
@@ -135,15 +135,15 @@ fn map_groups() Int {
 		m[k].append(i)
 	}
 
-	var t = 0
+	var t UInt = 0
 	for e in m.entries() {
 		t += e.value.length()
 	}
-	return t
+	return t.to_int() or 0
 }
 
 // 5. Optional[record]: return an optional record from a lookup, 10M times.
-fn find(xs List[Event], i Int) Event? {
+fn find(xs List[Event], i UInt) Event? {
 	if i % 4 == 0 { return null }
 	return xs[i % xs.length()].clone()
 }
@@ -155,8 +155,9 @@ fn optional_records() Int {
 	}
 
 	var t = 0
+	rounds UInt := 5000000
 
-	for i in 0..5000000 {
+	for i in 0..rounds {
 		e := find(xs, i)
 		if e != null { t += e.score }
 	}
@@ -259,7 +260,7 @@ fn set_records() Int {
 		}
 	}
 
-	return t + s.length()
+	return t + (s.length().to_int() or 0)
 }
 
 // 11. Sorting records by a comparator.
@@ -298,7 +299,7 @@ fn records_of_lists() Int {
 	for r in 0..5 {
 		for o in orders {
 			for l in o.lines {
-				t += l.first * l.second + o.tags.length()
+				t += l.first * l.second + (o.tags.length().to_int() or 0)
 			}
 		}
 	}
@@ -315,26 +316,29 @@ fn nested_generics() Int {
 		m[k].append(Pair[Int, String](i, "p"))
 	}
 
-	var grid List[List[Int]] = []
-	for y in 0..1000 {
-		grid.append([0].repeated(1000))
+	side UInt := 1000
+	var grid List[List[UInt]] = []
+
+	for y in 0..side {
+		var row List[UInt] = [0]
+		grid.append(row.repeated(1000))
 	}
 
-	var t = 0
+	var t UInt = 0
 	for e in m.entries() {
 		t += e.value.length()
 	}
-	for y in 0..1000 {
-		for x in 0..1000 {
+	for y in 0..side {
+		for x in 0..side {
 			grid[y][x] = x * 3 + y
 		}
 	}
-	for y in 0..1000 {
-		for x in 0..1000 {
+	for y in 0..side {
+		for x in 0..side {
 			t += grid[y][x]
 		}
 	}
-	return t
+	return t.to_int() or 0
 }
 
 // 14. A user generic Stack[T] of records with Optional pops.

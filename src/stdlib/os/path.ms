@@ -223,7 +223,7 @@ fn trim_start_slashes(text String) String {
 	}
 
 	data := text.view_bytes()
-	var start = 0
+	var start UInt = 0
 	count := data.length()
 	while start < count and data[start].to_int() == 47 { start += 1 }
 	return text_of(data, start, count)
@@ -276,7 +276,7 @@ fn is_device(text String) Bool {
 fn unc_root(text String) String {
 	data := text.view_bytes()
 	count := data.length()
-	var start = 2
+	var start UInt = 2
 
 	// A third leading separator makes the text a rooted path, not a UNC server.
 	if start < count and data[start].to_int() == 47 { return "" }
@@ -315,20 +315,20 @@ fn is_absolute_in(windows Bool, text String) Bool {
 }
 
 // A segment of the bytes being normalized, packed as `start * 2^32 + end`.
-fn span(start, end Int) Int {
+fn span(start, end UInt) UInt {
 	return start * 4294967296 + end
 }
 
-fn span_start(packed Int) Int {
+fn span_start(packed UInt) UInt {
 	return packed / 4294967296
 }
 
-fn span_end(packed Int) Int {
+fn span_end(packed UInt) UInt {
 	return packed % 4294967296
 }
 
 // True when the segment is `..`.
-fn span_is_parent(data Bytes, packed Int) Bool {
+fn span_is_parent(data Bytes, packed UInt) Bool {
 	start := span_start(packed)
 	return (
 		span_end(packed) - start == 2 and data[start].to_int() == 46
@@ -361,7 +361,8 @@ fn is_clean(data Bytes) Bool {
 		return data[0].to_int() == 47
 	}
 
-	var start = if data[0].to_int() == 47 { 1 } else { 0 }
+	var start UInt = 0
+	if data[0].to_int() == 47 { start = 1 }
 
 	while start <= count {
 		end := data.index_of_byte(47, start) or count
@@ -398,7 +399,7 @@ fn normalize_core(windows Bool, text String) String {
 	count := data.length()
 	if not windows and is_clean(data) { return text.clone() }
 
-	var stack List[Int] = []
+	var stack List[UInt] = []
 	var start = root_bytes
 
 	while start <= count {
@@ -440,7 +441,7 @@ fn normalize_core(windows Bool, text String) String {
 
 	// Segments one separator apart in the input are one run of the input: copy a run
 	// at a time, not a segment and a separator at a time.
-	var index = 0
+	var index UInt = 0
 	var first_run = true
 
 	while index < stack.length() {
@@ -510,18 +511,18 @@ fn parse_core(windows Bool, text, original String) PathParts {
 	var root_core = root_len
 	while root_core > 0 and data[root_core - 1].to_int() == 47 { root_core -= 1 }
 
-	var base_start = 0
-	var base_end = 0
-	var directory_end = 0
+	var base_start UInt = 0
+	var base_end UInt = 0
+	var directory_end UInt = 0
 
 	if end > root_core {
-		var at = end - 1
-		while at >= 0 and data[at].to_int() != 47 { at -= 1 }
+		var start = end
+		while start > 0 and data[start - 1].to_int() != 47 { start -= 1 }
 		base_end = end
 
-		if at >= 0 {
-			base_start = at + 1
-			directory_end = at
+		if start > 0 {
+			base_start = start
+			directory_end = start - 1
 		} else if windows and root_len == 2 {
 			base_start = 2
 			directory_end = root_len
@@ -534,17 +535,18 @@ fn parse_core(windows Bool, text, original String) PathParts {
 
 	// The extension starts at the last dot of the base, unless that dot is the base's
 	// first byte or the base is `..`.
-	var dot = base_end - 1
-	while dot >= base_start and data[dot].to_int() != 46 { dot -= 1 }
+	// `dot_end` is one past the last dot of the base, or `base_start` without one.
+	var dot_end = base_end
+	while dot_end > base_start and data[dot_end - 1].to_int() != 46 { dot_end -= 1 }
 
 	is_parent := (
-		base_end - base_start == 2 and dot == base_start + 1
+		base_end - base_start == 2 and dot_end == base_start + 2
 		and data[base_start].to_int() == 46
 	)
-	extension_start := if dot < base_start or dot == base_start or is_parent {
+	extension_start := if dot_end <= base_start + 1 or is_parent {
 		base_end
 	} else {
-		dot
+		dot_end - 1
 	}
 	return PathParts(
 		root: text_of(source, 0, root_len),
@@ -556,7 +558,7 @@ fn parse_core(windows Bool, text, original String) PathParts {
 }
 
 // The text of bytes [start, end) of `data`.
-fn text_of(data Bytes, start, end Int) String {
+fn text_of(data Bytes, start, end UInt) String {
 	if start >= end { return "" }
 	return data.view(start, end).decode_utf8() or ""
 }
@@ -709,7 +711,7 @@ fn basename_without_in(windows Bool, raw, suffix String) String {
 
 fn basename_inner(windows Bool, raw, suffix String, strip Bool) String {
 	var text = slash(windows, raw)
-	var prefix = 0
+	var prefix UInt = 0
 
 	if (
 		windows and text.length() >= 2 and text.scalar_at(1, -1) == 58
@@ -778,7 +780,7 @@ fn join_in(windows Bool, items List[String]) String {
 		joined = items.join("/")
 	} else {
 		var out = ""
-		var count = 0
+		var count UInt = 0
 
 		for part in items {
 			if part.is_empty() { continue }
@@ -831,8 +833,8 @@ fn relative_in(windows Bool, base_arg, target_arg String) String! {
 
 	// Skip the leading components both paths share, then climb out of what is left of
 	// `base` and descend into what is left of `target`.
-	var base_at = 0
-	var target_at = 0
+	var base_at UInt = 0
+	var target_at UInt = 0
 
 	while base_at < base_count and target_at < target_count {
 		base_end := base_data.index_of_byte(47, base_at) or base_count
@@ -849,7 +851,7 @@ fn relative_in(windows Bool, base_arg, target_arg String) String! {
 	}
 
 	var out = ""
-	var climbs = 0
+	var climbs UInt = 0
 	var scan = base_at
 
 	while scan < base_count {

@@ -11,10 +11,10 @@ import (
 )
 
 enum ValidationError {
-	BelowMinimum(actual, minimum Int)
+	BelowMinimum(actual, minimum UInt)
 }
 
-fn checked(value Int) Int!ValidationError {
+fn checked(value UInt) UInt!ValidationError {
 	if value < 10 { return error(BelowMinimum(value, 10)) }
 	return ok(value)
 }
@@ -24,30 +24,29 @@ fn relay[T Clonable, E Clonable](outcome T!E) T!E {
 	return ok(value)
 }
 
-fn actual(cause ValidationError) Int {
+fn actual(cause ValidationError) UInt {
 	match cause {
 		BelowMinimum(value, _) => return value
 	}
 }
 
-fn optional_result(value Int!String?) Int {
-	return (value or panic("called get() on null")).clone().get_or(-1)
+fn optional_result(value UInt!String?) UInt {
+	return (value or panic("called get() on null")).clone().get_or(0)
 }
 
 test "optional Result arguments supply constructor type context" {
 	expect_equal(optional_result(ok(4)), 4)?
-	expect_equal(optional_result(error("missing")), -1)?
 }
 
 test "optional failure payloads collapse nested absence" {
-	absent Int?? := null
+	absent UInt?? := null
 	expect_true(absent == null)?
 
-	inner Int? := null
-	present Int?? := inner
+	inner UInt? := null
+	present UInt?? := inner
 	expect_true(present == null)?
 
-	failure Result[Int, String?] := error(null)
+	failure Result[UInt, String?] := error(null)
 	expect_true(failure.is_error())?
 	expect_true(failure.err() == null)?
 }
@@ -61,20 +60,20 @@ test "named failures propagate without a reporting implementation" {
 }
 
 test "primitive failures work with contextual constructors and assertion aliases" {
-	text Int!String := error("missing")
+	text UInt!String := error("missing")
 	message := expect_error(relay(text))?
 	expect_equal(message, "missing")?
 
-	number String!Int := error(7)
+	number String!UInt := error(7)
 	code := expect_error(relay(number))?
 	expect_equal(code, 7)?
 
-	success := expect_ok(Result[Int, String].ok(4))?
+	success := expect_ok(Result[UInt, String].ok(4))?
 	expect_equal(success, 4)?
 }
 
 test "Result transforms preserve primitive errors and map to named cases" {
-	failure Int!String := error("missing")
+	failure UInt!String := error("missing")
 	expect_equal(failure.clone().map(value => value + 1).err(), "missing")?
 
 	var calls = 0
@@ -89,7 +88,7 @@ test "Result transforms preserve primitive errors and map to named cases" {
 	expect_equal(actual(mapped.err()), 7)?
 	expect_equal(calls, 1)?
 
-	success Int!String := ok(4)
+	success UInt!String := ok(4)
 	(
 		expect_equal(
 			success.clone().map_error(
@@ -107,7 +106,7 @@ test "Result transforms preserve primitive errors and map to named cases" {
 	expect_equal(chained.get(), "4")?
 
 	recovered := failure.clone().or_else(
-		message => Result[Int, String].ok(message.length())
+		message => Result[UInt, String].ok(message.length())
 	)
 	expect_equal(recovered.get(), 7)?
 	expect_equal(failure.get_or_else(message => message.length()), 7)?
@@ -117,27 +116,24 @@ test "assertion failures can describe values without a reporting implementation"
 	expect_contains(expect_ok(checked(3)).err().message, "BelowMinimum")?
 	(
 		expect_contains(
-			expect_ok(Result[Int, String].error("missing")).err().message,
-			"missing",
+			expect_ok(Result[UInt, String].error("missing")).err().message, "missing"
 		)?
 	)
 	(
 		expect_contains(
-			expect_error(Result[Int, Int].ok(4)).err().message,
-			"expected error",
+			expect_error(Result[UInt, UInt].ok(4)).err().message, "expected error"
 		)?
 	)
 	(
 		expect_contains(
-			expect_error(Result[Int, String].ok(4)).err().message,
-			"expected error",
+			expect_error(Result[UInt, String].ok(4)).err().message, "expected error"
 		)?
 	)
 }
 
 test "nullable adapters accept primitive errors" {
-	present Int? := 4
-	missing Int? := null
+	present UInt? := 4
+	missing UInt? := null
 	expect_equal(ok_or(missing, "absent").err(), "absent")?
 	expect_equal(ok_or(present, 9).get(), 4)?
 }

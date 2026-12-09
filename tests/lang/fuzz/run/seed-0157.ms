@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 157
 // conform: deterministic=true
@@ -60,7 +60,7 @@ export fn main() Int {
 	f9 := (f4 - ((f3 + f6) * (f3 + 952.25)))
 	say(f"f9 = {f9}")
 	say(
-		f"{l8.length()} {((i1 - (-611610)) - (i1 - (-4)))} {(l8.length() < ((i1 - (-611610)) - (i1 - (-4))))} sum {l8.length() + ((i1 - (-611610)) - (i1 - (-4)))}"
+		f"{(l8.length().to_int() or 0)} {((i1 - (-611610)) - (i1 - (-4)))} {((l8.length().to_int() or 0) < ((i1 - (-611610)) - (i1 - (-4))))} sum {(l8.length().to_int() or 0) + ((i1 - (-611610)) - (i1 - (-4)))}"
 	)
 	say(
 		f"{((-31) + (-49))} {(((-42903) * (-16)) + i1)} {(((-31) + (-49)) < (((-42903) * (-16)) + i1))} sum {((-31) + (-49)) + (((-42903) * (-16)) + i1)}"

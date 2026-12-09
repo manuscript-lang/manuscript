@@ -17,17 +17,17 @@ import (
 type Lines {
 	input ReadStream[Bytes]
 	data Bytes
-	start Int
+	start UInt
 	ended Bool
 	pending BytesBuilder
-	pending_size Int
+	pending_size UInt
 	pending_cr Bool
-	max_bytes Int?
+	max_bytes UInt?
 }
 
 // Internal: fails with `EOVERFLOW` when a line of `size` bytes is longer than the
 // limit.
-fn Lines.check(size Int) Void! {
+fn Lines.check(size UInt) Void! {
 	limit := self.max_bytes
 	if limit != null {
 		if size > limit { return error(limit_exceeded()) }
@@ -37,7 +37,7 @@ fn Lines.check(size Int) Void! {
 // Internal: decodes the held bytes in `[start, stop)` as one line. Bytes that are not
 // UTF-8 fail with `EBADMSG` rather than becoming an empty line. The range is decoded
 // in place, without first copying the line into a `Bytes`.
-fn Lines.decode(start, stop Int) String! {
+fn Lines.decode(start, stop UInt) String! {
 	text := self.data.decode_utf8_range(start, stop)
 	if text != null { return ok(text) }
 
@@ -46,7 +46,7 @@ fn Lines.decode(start, stop Int) String! {
 
 // Internal: the line held in `[start, stop)` of the current chunk, with a trailing CR
 // dropped when `trim`; the next line starts at `resume`.
-fn var Lines.take_held(stop, resume Int, trim Bool) String! {
+fn var Lines.take_held(stop, resume UInt, trim Bool) String! {
 	var end = stop
 	if trim and end > self.start and self.data.get_or(end - 1, 0) == 13 { end -= 1 }
 	self.check(end - self.start)?
@@ -58,7 +58,7 @@ fn var Lines.take_held(stop, resume Int, trim Bool) String! {
 
 // Internal: joins only a completed line. Incomplete chunks are appended directly into
 // `pending` without intermediate slice/clone copies.
-fn var Lines.take(stop Int, terminated Bool) String! {
+fn var Lines.take(stop UInt, terminated Bool) String! {
 	resume := if terminated { stop + 1 } else { stop }
 	if self.pending_size == 0 { return self.take_held(stop, resume, terminated) }
 
@@ -96,7 +96,9 @@ fn var Lines.refill() Void! {
 	} else {
 		self.pending_cr
 	}
-	self.check(self.pending_size + rest - if cr { 1 } else { 0 })?
+	var size = self.pending_size + rest
+	if cr { size -= 1 }
+	self.check(size)?
 
 	more := self.input.next()?
 
@@ -144,7 +146,7 @@ fn move Lines.close() Void! {
 // `\n` and removes a trailing `\r`. A line longer than `max_bytes` returns
 // `EOVERFLOW`, and a line that is not valid UTF-8 returns `EBADMSG`.
 export fn lines(
-	move input ReadStream[Bytes], max_bytes Int? = null
+	move input ReadStream[Bytes], max_bytes UInt? = null
 ) ReadStream[String] {
 	return ReadStream[String](
 		Lines(
@@ -207,11 +209,11 @@ export fn filter[T](move input ReadStream[T], move keep fn(T) Bool) ReadStream[T
 // Internal: the first `left` items of another stream; it never pulls past them.
 type Taker[T] {
 	input ReadStream[T]
-	left Int
+	left UInt
 }
 
 fn var Taker[T].next() T?! {
-	if self.left <= 0 { return ok(null) }
+	if self.left == 0 { return ok(null) }
 
 	item := self.input.next()?
 	self.left -= 1
@@ -224,8 +226,8 @@ fn move Taker[T].close() Void! {
 
 // Returns a stream of at most the first `count` items of `input`, then the end. Later
 // items are never read, so `take` can end an endless stream. A failed read does not
-// count as an item. A `count` of 0 or less gives an empty stream. Closing it closes
+// count as an item. A `count` of 0 gives an empty stream. Closing it closes
 // `input`.
-export fn take[T](move input ReadStream[T], count Int) ReadStream[T] {
+export fn take[T](move input ReadStream[T], count UInt) ReadStream[T] {
 	return ReadStream[T](Taker[T](input, count))
 }

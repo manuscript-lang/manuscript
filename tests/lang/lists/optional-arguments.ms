@@ -15,12 +15,14 @@ fn nested(value Int??) Bool => value == null
 
 fn list_size(
 	value List[Int]?
-) Int => (value or panic("called get() on null")).length()
+) Int => (((value or panic("called get() on null")).length()).to_int() or 0)
 
 fn flag(value Bool?) Bool => value or panic("called get() on null")
 
-fn success(value Int!Error?) Int {
-	return (value or panic("called get() on null")).clone().get_or(-1)
+fn success(value Int!?) UInt {
+	return (
+		((value or panic("called get() on null")).clone().get_or(-1)).to_uint64() or 0
+	)
 }
 
 fn context[T](hold fallback T, hold value T?) &T {
@@ -65,22 +67,18 @@ fn next(var counter Counter) Int {
 	return counter.calls
 }
 
-fn ordered(first Int?, second Int?) Int {
+fn ordered(first, second Int?) Int {
 	return (
 		(first or panic("called get() on null")) * 10
 		+ (second or panic("called get() on null"))
 	)
 }
 
-fn invoke(
-	value (fn(Int) Int)?
-) Int => (value or panic("called get() on null"))(4)
+fn invoke(value (fn(Int) Int)?) Int => (value or panic("called get() on null"))(4)
 
 fn increment(value Int) Int => value + 1
 
-fn calls_of(
-	value Counter?
-) Int => (value or panic("called get() on null")).calls
+fn calls_of(value Counter?) Int => (value or panic("called get() on null")).calls
 
 test "plain values and explicit optionals share the call contract" {
 	expect_equal(number(4), 4)?
@@ -147,10 +145,7 @@ test "constructor fields and methods use optional arguments" {
 	expect_equal(counter.calls, 9)?
 
 	notice := Notice(Error("detail"))
-	expect_equal(
-		(notice.failure or panic("called get() on null")).message,
-		"detail",
-	)?
+	expect_equal((notice.failure or panic("called get() on null")).message, "detail")?
 }
 
 test "wrapping evaluates arguments once in written order" {
@@ -169,7 +164,7 @@ test "queue capacity accepts a plain value or omission" {
 
 	var unbounded = Queue[Int]()
 	var absent = Queue[Int]()
-	capacity Int? := 4
+	capacity UInt? := 4
 	var explicit = Queue[Int](capacity)
 
 	for value in [1, 2, 3, 4, 5] {

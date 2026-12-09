@@ -3,13 +3,13 @@
 
 fn main() Int {
 	size := 128
-	var cells = List[Int](reserve: size * size)
+	var cells = List[Int](reserve: (size * size).to_uint64())
 	for i in 0..size * size {
 		cells.append(if (i * 17 + i / size * 13) % 7 < 3 { 1 } else { 0 })
 	}
 
 	for _step in 0..50 {
-		var next = List[Int](reserve: size * size)
+		var next = List[Int](reserve: (size * size).to_uint64())
 
 		for y in 0..size {
 			for x in 0..size {

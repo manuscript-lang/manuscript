@@ -112,7 +112,7 @@ export type Route {
 	segments List[Segment]
 	// The middleware groups of the routers this route was mounted through, outermost
 	// first, as positions in `Router.groups`.
-	around List[Int]
+	around List[UInt]
 	// Runs when the route matches, with the values the pattern captured.
 	handler fn(var HttpExchange, RouteParams) Void!
 }
@@ -301,13 +301,13 @@ fn insert(var routes List[Route], route Route) Void! {
 
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted
 // router's middleware group `own` outermost, and its own groups moved up by `offset`.
-fn remount(var route Route, base String, own, offset Int) Void! {
+fn remount(var route Route, base String, own, offset UInt) Void! {
 	tail := if route.pattern == "/" { "" } else { route.pattern.clone() }
 	pattern := if not (base + tail).is_empty() { base + tail } else { "/" }
 	route.segments = parse_pattern(pattern.clone())?
 	route.pattern = pattern
 
-	var around = [own]
+	var around List[UInt] = [own]
 	for group in route.around {
 		around.append(group + offset)
 	}
@@ -414,7 +414,7 @@ type Lookup {
 	// Methods that have a route for the path, for `Allow`.
 	allow List[String]
 	// The matching route for the method, if any.
-	found Int?
+	found UInt?
 }
 
 // The lookup for a path that is not absolute (such as `*` or an empty path): no route
@@ -424,11 +424,11 @@ fn unrouted() Lookup {
 }
 
 fn lookup(routes List[Route], method String, parts List[String]) Lookup {
-	var found Int? = null
+	var found UInt? = null
 	var fallback = false
 	var params = RouteParams(names: [], values: [])
 	var allow List[String] = []
-	var index = 0
+	var index UInt = 0
 
 	while index < routes.length() {
 		route := routes[index]
@@ -552,7 +552,7 @@ fn dispatch(
 // Runs `middleware` from `at` on, then `last`.
 fn chain(
 	middleware List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
-	at Int,
+	at UInt,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
 ) Void! {
@@ -566,8 +566,8 @@ fn chain(
 // Runs the middleware groups `around` from `at` on, then `last`.
 fn chain_groups(
 	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
-	around List[Int],
-	at Int,
+	around List[UInt],
+	at UInt,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
 ) Void! {
@@ -665,11 +665,13 @@ fn TestExchange.query() String {
 	return self.request.query.clone()
 }
 
-fn var TestExchange.read(max_bytes Int?) Bytes?! {
+fn var TestExchange.read(max_bytes UInt?) Bytes?! {
 	requested := max_bytes or 65536
-	if requested <= 0 { return error(invalid_input()) }
+	if requested == 0 { return error(invalid_input()) }
 
-	max := if requested > 65536 { 65536 } else { requested }
+	var max = requested
+	if max > 65536 { max = 65536 }
+
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
 		return error(resource_closed())
@@ -683,7 +685,8 @@ fn var TestExchange.read(max_bytes Int?) Bytes?! {
 	if bytes != null {
 		if bytes.length() == 0 { return ok(null) }
 
-		n := if max < bytes.length() { max } else { bytes.length() }
+		var n = bytes.length()
+		if max < n { n = max }
 		if n < bytes.length() {
 			guard.items[0].unread = bytes.slice(n, bytes.length()).get()
 		}
@@ -729,7 +732,7 @@ fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var TestExchange.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes Int?
+	allowed_origins, subprotocols List[String], max_message_bytes UInt?
 ) WebSocket! {
 	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
 }
@@ -773,7 +776,8 @@ fn has_body(status Int) Bool {
 
 // What a wrapped exchange has sent so far.
 type TapState {
-	status, bytes Int
+	status Int
+	bytes UInt
 }
 
 // An exchange that passes everything to `inner`, adds `extra` to the headers of its
@@ -786,7 +790,7 @@ type Tap {
 
 // The body bytes the exchange transmits: null for HEAD or a status that forbids a
 // body.
-fn Tap.sent_length(status, length Int) Int {
+fn Tap.sent_length(status Int, length UInt) UInt {
 	if self.inner.method() == HttpMethod.Head or not has_body(status) { return 0 }
 	return length
 }
@@ -827,7 +831,7 @@ fn Tap.query() String {
 	return self.inner.query()
 }
 
-fn var Tap.read(max_bytes Int?) Bytes?! {
+fn var Tap.read(max_bytes UInt?) Bytes?! {
 	return self.inner.read(max_bytes)
 }
 
@@ -842,7 +846,7 @@ fn var Tap.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var Tap.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes Int?
+	allowed_origins, subprotocols List[String], max_message_bytes UInt?
 ) WebSocket! {
 	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
 }
@@ -875,7 +879,7 @@ export fn with_request_headers(
 	exchange = new_tap(exchange, headers(), request)
 }
 
-fn counted(status, bytes Int, slot Int?) Void {
+fn counted(status Int, bytes UInt, slot Int?) Void {
 	state := slot
 
 	if state != null {
@@ -953,7 +957,9 @@ fn new_id() String! {
 // One request as `access_log` writes it.
 type AccessEntry {
 	method, path, protocol String
-	status, bytes, duration_ms Int
+	status Int
+	bytes UInt
+	duration_ms Int
 }
 
 // Middleware that writes one Info record named `request` to `logger` after each

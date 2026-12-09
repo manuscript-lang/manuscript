@@ -26,11 +26,13 @@ fn main() Void {
 	)
 	var check = 0
 	for i in 0..sorted.length() {
-		check = (check * 31 + sorted[i].score + i) % 1000000007
+		check = (check * 31 + sorted[i].score + (i.to_int() or 0)) % 1000000007
 	}
 	print(f"records: {sorted.length()}")
 	print(f"checksum: {check}")
-	for i in [0, 1, 2, sorted.length() - 1] {
+
+	i_list List[UInt] := [0, 1, 2, sorted.length() - 1]
+	for i in i_list {
 		print(f"{sorted[i].name} {sorted[i].score}")
 	}
 }

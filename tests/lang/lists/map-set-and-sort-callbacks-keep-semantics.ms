@@ -3,7 +3,9 @@
 // conform: origin=tests/e2e/testdata/accept/map-set-and-sort-callbacks-keep-semantics.ms
 import expect_true from "@std/test/test.ms"
 
-fn byLength(left String, right String) Int => left.length() - right.length()
+fn byLength(
+	left, right String
+) Int => ((left.length().to_int() or 0) - (right.length().to_int() or 0))
 
 fn record(var into List[Int], value Int) Void {
 	into.append(value: value)
@@ -12,7 +14,7 @@ fn record(var into List[Int], value Int) Void {
 
 test "map callbacks" {
 	m := {"a": 1, "bb": 2, "ccc": 3}
-	sums := m.map(fn(key String, value Int) Int => key.length() + value)
+	sums := m.map(fn(key String, value Int) Int => (key.length().to_int() or 0) + value)
 	expect_true((sums.get("bb") == 4))?
 	expect_true((m.filter(fn(key String, value Int) Bool => value > 1).length() == 2))?
 	expect_true(
@@ -20,9 +22,7 @@ test "map callbacks" {
 			m.fold(
 				initial: 0,
 				step: fn(
-					accumulator Int,
-					key String,
-					value Int,
+					accumulator Int, key String, value Int
 				) Int => (accumulator + value)
 			) == 6
 		)
@@ -32,9 +32,7 @@ test "map callbacks" {
 			m.fold_right(
 				initial: 0,
 				step: fn(
-					accumulator Int,
-					key String,
-					value Int,
+					accumulator Int, key String, value Int
 				) Int => (accumulator * 10 + value)
 			) == 321
 		)
@@ -52,9 +50,8 @@ test "set callbacks" {
 		(
 			s.fold(
 				initial: 0,
-				step: fn(accumulator Int, value Int) Int => (
-					accumulator
-					+ value
+				step: fn(accumulator, value Int) Int => (
+					accumulator + value
 				)
 			) == 6
 		)
@@ -63,9 +60,8 @@ test "set callbacks" {
 		(
 			s.fold_right(
 				initial: 0,
-				step: fn(accumulator Int, value Int) Int => (
-					accumulator * 10
-					+ value
+				step: fn(accumulator, value Int) Int => (
+					accumulator * 10 + value
 				)
 			) == 321
 		)
@@ -78,9 +74,8 @@ test "sort with a comparator" {
 	expect_true((sorted[0] == "a" and sorted[2] == "ccc"))?
 
 	closure := words.sorted(
-		compare: fn(left String, right String) Int => (
-			right.length()
-			- left.length()
+		compare: fn(left, right String) Int => (
+			(right.length().to_int() or 0) - (left.length().to_int() or 0)
 		)
 	)
 	expect_true((closure[0] == "ccc"))?

@@ -7,7 +7,7 @@ import (
 	Random, seeded from "../../lib/pyrandom.ms",
 )
 
-fn count(text, ch String) Int => text.chars().count(c => c == ch)
+fn count(text, ch String) UInt => text.chars().count(c => c == ch)
 
 fn solve(s String) String {
 	var rows = s.split("\n").clone()
@@ -35,18 +35,18 @@ fn solve(s String) String {
 	h := rows.length()
 	w := rows[0].length()
 	cells := rows.map(r => r.chars().clone())
-	var start = 0
+	var start UInt = 0
 	for r in 0..h {
 		for c in 0..w {
 			if cells[r][c] == "S" { start = r * w + c }
 		}
 	}
 
-	var dist = Map[Int, Int]()
+	var dist = Map[UInt, Int]()
 	dist[start] = 0
 
 	var queue = [start]
-	var head = 0
+	var head UInt = 0
 
 	while head < queue.length() {
 		at := queue[head]
@@ -57,11 +57,14 @@ fn solve(s String) String {
 		if cells[r][c] == "E" { return f"{dist.get_or(at, 0)}\n" }
 
 		for step in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
-			nr := r + step[0]
-			nc := c + step[1]
+			ni := (r.to_int() or 0) + step[0]
+			nj := (c.to_int() or 0) + step[1]
+			nr := ni.to_uint64()
+			nc := nj.to_uint64()
+			if nr == null or nc == null { continue }
 
 			if (
-				nr >= 0 and nr < h and nc >= 0 and nc < w and cells[nr][nc] != "#"
+				nr < h and nc < w and cells[nr][nc] != "#"
 				and not dist.contains(nr * w + nc)
 			) {
 				dist[nr * w + nc] = dist.get_or(at, 0) + 1
@@ -75,7 +78,7 @@ fn solve(s String) String {
 
 fn mk(name, s String) GenCase => make_case(name, s, solve(s))
 
-fn maze(var rnd Random, h, w Int, p Float) String {
+fn maze(var rnd Random, h, w UInt, p Float) String {
 	while true {
 		var g = List[List[String]]()
 

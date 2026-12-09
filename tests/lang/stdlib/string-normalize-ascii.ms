@@ -4,8 +4,9 @@ import expect_equal from "@std/test/test.ms"
 
 test "ASCII normalization is identical under every form and byte budget" {
 	pattern := "aZ09\u{0}\t\n\u{7f}"
+	length_list List[UInt] := [0, 1, 2, 15, 16, 17, 31, 32, 128, 4096, 1048576]
 
-	for length in [0, 1, 2, 15, 16, 17, 31, 32, 128, 4096, 1048576] {
+	for length in length_list {
 		text := pattern.repeat((length + 7) / 8).slice(0, length)
 
 		for form in ["NFC", "NFD", "NFKC", "NFKD"] {
@@ -15,24 +16,21 @@ test "ASCII normalization is identical under every form and byte budget" {
 			if length > 0 {
 				expect_equal(
 					text.normalize(form, length - 1).err(),
-					Error("limit exceeded", kind: "EOVERFLOW"),
+					Error("limit exceeded", kind: "EOVERFLOW")
 				)?
 				expect_equal(
 					text.normalize(form, 0).err(),
-					Error("limit exceeded", kind: "EOVERFLOW"),
+					Error("limit exceeded", kind: "EOVERFLOW")
 				)?
 			}
-
-			expect_equal(
-				text.normalize(form, -1).err(),
-				Error("invalid input", kind: "EINVAL"),
-			)?
 		}
 	}
 }
 
 test "normalization falls back for Unicode before and after long ASCII prefixes" {
-	for length in [0, 1, 4096, 1048576] {
+	length_list List[UInt] := [0, 1, 4096, 1048576]
+
+	for length in length_list {
 		ascii := "x".repeat(length)
 
 		for form in ["NFC", "NFD", "NFKC", "NFKD"] {

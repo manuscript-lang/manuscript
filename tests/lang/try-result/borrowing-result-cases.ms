@@ -13,14 +13,14 @@ fn heap(label String, n Int) String {
 	return f"{label}-a-string-long-enough-to-live-on-the-heap-{n}-aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 
-fn by_match(value String!String) Int {
+fn by_match(value String!String) UInt {
 	match grow(value) {
 		ok(text) => return text.length()
 		error(cause) => return cause.length()
 	}
 }
 
-fn by_binding(value String!String) Int {
+fn by_binding(value String!String) UInt {
 	result := grow(value)
 
 	match result {

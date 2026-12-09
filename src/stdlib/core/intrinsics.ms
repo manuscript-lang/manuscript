@@ -63,7 +63,7 @@ values instead and scan the text. Walk characters with `chars()`.
 */
 interface StringOperations {
 	// The UTF-8 byte length, in constant time.
-	fn length() Int
+	fn length() UInt
 	// Reports whether the text contains no bytes.
 	fn is_empty() Bool
 	// Returns a list with one String for each Unicode scalar, in order. The result
@@ -79,7 +79,7 @@ interface StringOperations {
 	// Normalizes to the form named by `form`, which must be exactly `"NFC"`, `"NFD"`,
 	// `"NFKC"` or `"NFKD"`. `max_bytes` optionally bounds the UTF-8 output. An invalid
 	// form or negative bound returns `EINVAL`; exceeding the bound returns `EOVERFLOW`.
-	fn normalize(form String, max_bytes Int?) String!
+	fn normalize(form String, max_bytes UInt?) String!
 	// Concatenates text without changing either operand.
 	fn concat(other String) String
 	// Tests whether the exact text occurs, without normalization.
@@ -91,7 +91,7 @@ interface StringOperations {
 	fn lower() String
 	// Repeats the text `count` times. A count of zero or below, or empty text, gives
 	// empty text. Output beyond the string limit faults, as `concat` does.
-	fn repeat(count Int) String
+	fn repeat(count UInt) String
 	/*
     Replaces every nonoverlapping occurrence of `old`, scanning left to right; inserted text is not rescanned.
     An empty `old` matches at each scalar boundary, so `"ab".replace("", "-")` is `"-a-b-"`.
@@ -99,7 +99,7 @@ interface StringOperations {
     */
 	fn replace(old, new String) String
 	// Counts the Unicode scalar values by scanning the text.
-	fn scalar_length() Int
+	fn scalar_length() UInt
 	// Splits at every exact separator, keeping empty pieces. Empty text with a nonempty
 	// separator yields `[""]`; an empty separator splits into scalars. The pieces
 	// borrow the receiver: use them in place, or `.clone()` the result to keep it.
@@ -115,15 +115,15 @@ interface StringOperations {
 	fn upper() String
 	// Returns the Unicode scalar value that starts at byte `offset`. An offset outside
 	// the text or inside a scalar returns `default`, and without one raises a fault.
-	fn scalar_at(offset Int, default Int?) Int
+	fn scalar_at(offset UInt, default Int?) Int
 	// Counts non-overlapping occurrences; an empty part counts the scalars plus one.
-	fn count(part String) Int
+	fn count(part String) UInt
 	// Returns the byte offset of the first match, or `null`. An empty `value` matches
 	// at zero.
-	fn index_of(value String) Int?
+	fn index_of(value String) UInt?
 	// Returns the byte offset of the last match, or `null`. An empty `value` matches at
 	// `length()`.
-	fn last_index_of(value String) Int?
+	fn last_index_of(value String) UInt?
 	hold fn trim_start() &String  // Removes Unicode whitespace at the start; borrows the receiver.
 	hold fn trim_end() &String  // Removes Unicode whitespace at the end; borrows the receiver.
 	/*
@@ -132,20 +132,20 @@ interface StringOperations {
     Output beyond the string limit faults, as `concat` does.
     Example: `"7".pad_start(3, "0")` is `"007"`.
     */
-	fn pad_start(target_length Int, padding String = " ") String
+	fn pad_start(target_length UInt, padding String = " ") String
 	// Pads on the right like `pad_start`. Example: `"id".pad_end(5, ".")` is `"id..."`.
-	fn pad_end(target_length Int, padding String = " ") String
-	// Copies the bytes [start, end); negative bounds are relative to the end. Bounds
-	// outside the text clamp to it, and a start at or past the end gives `""`. A bound
-	// inside a scalar moves inward (start forward, end backward), so the result is
-	// always whole characters. The call never fails and leaves the receiver unchanged.
-	fn slice(start, end Int) String
+	fn pad_end(target_length UInt, padding String = " ") String
+	// Copies the bytes [start, end). Bounds outside the text clamp to it, and a start
+	// at or past the end gives `""`. A bound inside a scalar moves inward (start
+	// forward, end backward), so the result is always whole characters. The call never
+	// fails and leaves the receiver unchanged.
+	fn slice(start, end UInt) String
 	// Borrows the bytes [start, end) of the receiver without copying; negative bounds
 	// are relative to the end. Bounds outside 0 <= start <= end <= length(), or inside
 	// a scalar, raise a fault. Like `Bytes.view`, the result borrows the receiver,
 	// which cannot change while the view is used; `.clone()` keeps the text. Use
 	// `slice` for a copy.
-	hold fn view(start, end Int) &String
+	hold fn view(start, end UInt) &String
 	// Borrows the UTF-8 bytes of the text without copying. Like `view`, the result
 	// borrows the receiver, which cannot change while the bytes are used; `.clone()`
 	// keeps them. Use `to_bytes` for a copy.
@@ -264,6 +264,8 @@ interface Int32Operations {
 interface UInt8Operations {
 	// Converts to Int; every value fits, so no check is needed.
 	fn to_int() Int
+	// Converts to UInt64; every value fits, so no check is needed.
+	fn to_uint64() UInt64
 }
 
 // Conversion operations for UInt16, an unsigned 16-bit integer.
@@ -272,6 +274,8 @@ interface UInt16Operations {
 	fn to_int() Int
 	// Converts to UInt8, or returns null when the value is outside UInt8's range.
 	fn to_uint8() UInt8?
+	// Converts to UInt64; every value fits, so no check is needed.
+	fn to_uint64() UInt64
 }
 
 // Conversion operations for UInt32, an unsigned 32-bit integer.
@@ -282,6 +286,8 @@ interface UInt32Operations {
 	fn to_int64() Int64
 	// Converts to Int; every value fits, so no check is needed.
 	fn to_int() Int
+	// Converts to UInt64; every value fits, so no check is needed.
+	fn to_uint64() UInt64
 }
 
 // Conversion operations for UInt64, an unsigned 64-bit integer.

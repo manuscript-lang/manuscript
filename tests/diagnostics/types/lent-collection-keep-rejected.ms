@@ -18,7 +18,7 @@ fn kept_values(hold m Map[String, Int]) &List[Int] {
 	return m.values()
 }
 
-fn mutate_while_used(m Map[String, Int]) Int {
+fn mutate_while_used(m Map[String, Int]) UInt {
 	var table = m.clone()
 	names := table.keys()
 	table["x"] = 1

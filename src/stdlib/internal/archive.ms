@@ -26,7 +26,6 @@ import (
 
 ARCHIVE_TAR := 0
 ARCHIVE_ZIP := 1
-I64_MAX := 9223372036854775807
 
 fn has_bad_path_bytes(raw Bytes) Bool {
 	for i in 0..raw.length() {
@@ -37,8 +36,8 @@ fn has_bad_path_bytes(raw Bytes) Bool {
 	return false
 }
 
-fn components_valid(raw Bytes, len Int) Bool {
-	var start = 0
+fn components_valid(raw Bytes, len UInt) Bool {
+	var start UInt = 0
 
 	for i in 0..(len + 1) {
 		if i < len and raw.get(i).to_int() != 47 { continue }
@@ -69,7 +68,7 @@ fn path_valid(raw Bytes, directory Bool) Bool {
 	}
 
 	slash := raw.get(n - 1).to_int() == 47
-	var check_len = n
+	var check_len UInt = n
 
 	if directory {
 		if slash { check_len = n - 1 }
@@ -95,7 +94,7 @@ fn clean_path_string(raw Bytes, directory Bool) String? {
 }
 
 fn strip_dot_slash(raw Bytes) Bytes {
-	var at = 0
+	var at UInt = 0
 	n := raw.length()
 	while at + 1 < n and raw.get(at).to_int() == 46 and raw.get(at + 1).to_int() == 47 {
 		at += 2
@@ -123,7 +122,7 @@ fn var ArchiveNames.add(key String, directory Bool) Bool {
 fn ArchiveNames.has_conflict() Bool {
 	for key in self.kinds.keys() {
 		kbytes := key.to_bytes()
-		var i = kbytes.length()
+		var i UInt = kbytes.length()
 
 		while i > 0 {
 			i -= 1
@@ -141,9 +140,7 @@ fn ArchiveNames.has_conflict() Bool {
 	return false
 }
 
-export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) Bytes! {
-	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
-
+export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes UInt?) Bytes! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
 
 	for entry in entries {
@@ -172,7 +169,7 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 		for entry in entries {
 			cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
 			var arch = BytesBuilder()
-			arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
+			arch.reserve(cbytes.length() + 1)
 			arch.append_bytes(cbytes)
 			if entry.directory { arch.append(47) }
 
@@ -190,7 +187,7 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 		for entry in entries {
 			cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
 			var arch = BytesBuilder()
-			arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
+			arch.reserve(cbytes.length() + 1)
 			arch.append_bytes(cbytes)
 			if entry.directory { arch.append(47) }
 			if not tar_write_entry(out, arch.build(), entry.data, entry.directory) {
@@ -212,38 +209,31 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 	return ok(packed)
 }
 
-fn exceeds_entry(size Int, max_entry_bytes Int?) Bool {
+fn exceeds_entry(size UInt, max_entry_bytes UInt?) Bool {
 	if max_entry_bytes == null { return false }
 	return size > max_entry_bytes
 }
 
-fn exceeds_total(size Int, remaining_total Int?) Bool {
+fn exceeds_total(size UInt, remaining_total UInt?) Bool {
 	if remaining_total == null { return false }
 	return size > remaining_total
 }
 
-fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
+fn exceeds_u64_bound(size UInt64, limit UInt?) Bool {
 	if limit == null { return false }
-	return size > (limit.to_uint64() or 0)
+	return size > limit
 }
 
 export fn archive_unpack(
-	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes Int?
+	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes UInt?
 ) List[ArchiveEntry]! {
-	if (
-		(max_entries != null and max_entries < 0)
-		or (max_entry_bytes != null and max_entry_bytes < 0)
-		or (max_total_bytes != null and max_total_bytes < 0)
-	) {
-		return error(invalid_input())
-	}
 	if format != ARCHIVE_TAR and format != ARCHIVE_ZIP {
 		return error(unsupported())
 	}
 
 	var names = ArchiveNames(kinds: Map[String, Bool]())
 	var entries List[ArchiveEntry] = []
-	var remaining_total = max_total_bytes
+	var remaining_total UInt? = max_total_bytes
 
 	if format == ARCHIVE_TAR {
 		var reader = tar_reader_new()
@@ -328,11 +318,9 @@ export fn archive_unpack(
 			if max_entries != null and entries.length() >= max_entries {
 				return error(limit_exceeded())
 			}
-
-			clamped_size := if file.size > (I64_MAX.to_uint64() or 0) { I64_MAX } else { file.size.to_int() or 0 }
 			if (
-				exceeds_entry(clamped_size, max_entry_bytes)
-				or exceeds_total(clamped_size, remaining_total)
+				exceeds_entry(file.size, max_entry_bytes)
+				or exceeds_total(file.size, remaining_total)
 			) {
 				return error(limit_exceeded())
 			}

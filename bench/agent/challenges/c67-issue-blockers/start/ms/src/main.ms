@@ -21,21 +21,22 @@ type Fields {
 type Issue {
 	id Int
 	f Fields
-	state, created, updated Int
+	state UInt
+	created, updated Int
 	comments List[Comment] = []
 	hist_t List[Int] = []
-	hist_s List[Int] = []
+	hist_s List[UInt] = []
 }
 
 type Trans {
-	src, dst Int
+	src, dst UInt
 	guards List[String]
 }
 
 type Wf {
 	states List[String] = []
 	finals List[Bool] = []
-	initial Int = -1
+	initial UInt = 0
 	trans List[Trans] = []
 }
 
@@ -60,14 +61,14 @@ type State {
 
 type Node {
 	kind Int
-	a, b Int = -1
+	a, b UInt = 0
 	field, op Int = 0
 	vals List[String] = []
 }
 
 type Parser {
 	cs List[String]
-	pos Int = 0
+	pos UInt = 0
 	kind Int = 7
 	field, opt String = ""
 	op Int = 0
@@ -93,12 +94,16 @@ fn is_ws(c String) Bool => c == " " or c == "\t" or c == "\r" or c == "\n"
 
 fn digit(c String) Int {
 	if c.length() != 1 { return -1 }
-	return "0123456789".index_of(c) or (-1)
+
+	d := "0123456789".index_of(c)
+	if d == null { return -1 }
+
+	return d.to_int() or -1
 }
 
 fn is_lower(c String) Bool => c.length() == 1 and c >= "a" and c <= "z"
 
-fn join_range(cs List[String], a, b Int) String {
+fn join_range(cs List[String], a, b UInt) String {
 	var r = ""
 	var i = a
 
@@ -110,11 +115,11 @@ fn join_range(cs List[String], a, b Int) String {
 	return r
 }
 
-fn rest_after(s String, k Int) String {
+fn rest_after(s String, k UInt) String {
 	cs := s.chars()
 	n := cs.length()
-	var i = 0
-	var w = 0
+	var i UInt = 0
+	var w UInt = 0
 
 	while w < k {
 		while i < n and is_ws(cs[i]) {
@@ -202,7 +207,7 @@ fn tokenize(s String) List[String]! {
 	var inq = false
 	cs := s.chars()
 	n := cs.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		c := cs[i]
@@ -313,7 +318,7 @@ fn rest_after_hash(s String) String {
 
 fn apply_token(var f Fields, tok String) Void! {
 	cs := tok.chars()
-	var eq = -1
+	var eq UInt = 0
 
 	for i in 0..cs.length() {
 		if cs[i] == "=" {
@@ -499,7 +504,7 @@ fn split_query(text String) QSpec! {
 	}
 
 	// sort
-	var i = 0
+	var i UInt = 0
 
 	while i < filter_end {
 		if i == 0 or is_ws(cs[i - 1]) {
@@ -546,7 +551,10 @@ fn sort_field(s String) Int {
 		"id", "created", "updated", "priority", "points", "state", "title", "assignee",
 		"reporter", "due"
 	]
-	return names.find_index(x => x == s) or (-1)
+	i := names.find_index(x => x == s)
+	if i == null { return -1 }
+
+	return i.to_int() or -1
 }
 
 fn field_code(s String) Int {
@@ -556,7 +564,10 @@ fn field_code(s String) Int {
 	]
 	if s == "labels" { return 11 }
 
-	return names.find_index(x => x == s) or (-1)
+	i := names.find_index(x => x == s)
+	if i == null { return -1 }
+
+	return i.to_int() or -1
 }
 
 fn op_ok(field, op Int) Bool {
@@ -572,7 +583,7 @@ fn op_ok(field, op Int) Bool {
 
 fn var Parser.advance() Void! {
 	n := self.cs.length()
-	var i = self.pos
+	var i UInt = self.pos
 	while i < n and is_ws(self.cs[i]) {
 		i += 1
 	}
@@ -599,13 +610,13 @@ fn var Parser.advance() Void! {
 		return ok()
 	}
 
-	var j = i
+	var j UInt = i
 	while j < n and is_lower_or_us(self.cs[j]) {
 		j += 1
 	}
 
 	var op = -1
-	var oplen = 0
+	var oplen UInt = 0
 
 	if j > i and j < n {
 		c1 := self.cs[j]
@@ -641,7 +652,7 @@ fn var Parser.advance() Void! {
 		self.op = op
 		self.opt = join_range(self.cs, j, j + oplen)
 
-		var k = j + oplen
+		var k UInt = j + oplen
 		self.quoted = false
 
 		if k < n and self.cs[k] == "\"" {
@@ -677,7 +688,7 @@ fn var Parser.advance() Void! {
 
 			self.value = v
 		} else {
-			var s = k
+			var s UInt = k
 			while (
 				k < n and not is_ws(self.cs[k]) and self.cs[k] != "("
 				and self.cs[k] != ")"
@@ -691,7 +702,7 @@ fn var Parser.advance() Void! {
 		return ok()
 	}
 
-	var k = i
+	var k UInt = i
 	while k < n and not is_ws(self.cs[k]) and self.cs[k] != "(" and self.cs[k] != ")" {
 		k += 1
 	}
@@ -717,8 +728,8 @@ fn is_lower_or_us(c String) Bool => is_lower(c) or c == "_"
 
 fn parse_filter(
 	st State, text String, var nodes List[Node], var refs List[String]
-) Int! {
-	if text.trim() == "" { return ok(-1) }
+) UInt! {
+	if text.trim() == "" { return ok(add_node(nodes, Node(kind: 5))) }
 
 	var p = Parser(cs: text.chars().clone())
 	p.advance()?
@@ -729,12 +740,12 @@ fn parse_filter(
 	return ok(root)
 }
 
-fn add_node(var nodes List[Node], n Node) Int {
+fn add_node(var nodes List[Node], n Node) UInt {
 	nodes.append(n.clone())
 	return nodes.length() - 1
 }
 
-fn var Parser.parse_or(st State, var nodes List[Node], var refs List[String]) Int! {
+fn var Parser.parse_or(st State, var nodes List[Node], var refs List[String]) UInt! {
 	var left = self.parse_and(st, nodes, refs)?
 
 	while self.kind == 3 {
@@ -747,7 +758,7 @@ fn var Parser.parse_or(st State, var nodes List[Node], var refs List[String]) In
 	return ok(left)
 }
 
-fn var Parser.parse_and(st State, var nodes List[Node], var refs List[String]) Int! {
+fn var Parser.parse_and(st State, var nodes List[Node], var refs List[String]) UInt! {
 	var left = self.parse_not(st, nodes, refs)?
 
 	while true {
@@ -767,7 +778,7 @@ fn var Parser.parse_and(st State, var nodes List[Node], var refs List[String]) I
 	return ok(left)
 }
 
-fn var Parser.parse_not(st State, var nodes List[Node], var refs List[String]) Int! {
+fn var Parser.parse_not(st State, var nodes List[Node], var refs List[String]) UInt! {
 	if self.kind == 4 {
 		self.advance()?
 
@@ -805,7 +816,7 @@ fn var Parser.parse_not(st State, var nodes List[Node], var refs List[String]) I
 fn build_term(
 	st State, fname, opt String, op Int, value String, quoted Bool,
 	var nodes List[Node], var refs List[String]
-) Int! {
+) UInt! {
 	fc := field_code(fname)
 	if fc < 0 { return error(Error(f"query: unknown field '{fname}'")) }
 	if not op_ok(fc, op) {
@@ -887,7 +898,7 @@ fn build_term(
 	return ok(add_node(nodes, Node(kind: 0, field: fc, op: op, vals: vals)))
 }
 
-fn cmp_int(a, b Int) Int {
+fn cmp_int[T Comparable](a, b T) Int {
 	if a < b { return -1 }
 	if a > b { return 1 }
 
@@ -1008,10 +1019,9 @@ fn match_one(st State, fc, op Int, v String, iss Issue) Bool {
 	return iss.f.reporter != null
 }
 
-fn eval_node(st State, nodes List[Node], i Int, iss Issue) Bool {
-	if i < 0 { return true }
-
+fn eval_node(st State, nodes List[Node], i UInt, iss Issue) Bool {
 	n := nodes[i]
+	if n.kind == 5 { return true }
 	if n.kind == 4 { return eval_node(st, nodes, n.a, iss) }
 	if n.kind == 1 {
 		return (eval_node(st, nodes, n.a, iss) and eval_node(st, nodes, n.b, iss))
@@ -1105,11 +1115,11 @@ fn issue_line(st State, iss Issue) String {
 	return f"#{iss.id} | {st.wf.states[iss.state]} | {prio_name(iss.f.priority)} | {opt_s(iss.f.assignee)} | {opt_i(iss.f.points)} | {opt_s(iss.f.due)} | {labels_s(iss.f.labels)} | {iss.f.title}"
 }
 
-fn State.select(filter String) List[Int]! {
+fn State.select(filter String) List[UInt]! {
 	var nodes = List[Node]()
 	var refs = List[String]()
 	root := parse_filter(self, filter, nodes, refs)?
-	var out = List[Int]()
+	var out = List[UInt]()
 	for i in 0..self.issues.length() {
 		if eval_node(self, nodes, root, self.issues[i]) {
 			out.append(i)
@@ -1155,13 +1165,16 @@ fn var State.emit(s String) Void {
 	self.out.append(s.clone())
 }
 
-fn State.find(id Int) Int {
-	return self.issues.find_index(i => i.id == id) or (-1)
+fn State.has(id Int) Bool => self.issues.find_index(i => i.id == id) != null
+
+// find expects an id that `has` accepted.
+fn State.find(id Int) UInt {
+	return self.issues.find_index(i => i.id == id) or 0
 }
 
 fn State.id_arg(arg String) Int! {
 	id := parse_id_syntax(arg)?
-	if self.find(id) < 0 { return error(Error(f"no such issue #{id}")) }
+	if not self.has(id) { return error(Error(f"no such issue #{id}")) }
 
 	return ok(id)
 }
@@ -1170,7 +1183,7 @@ fn var State.add_log(id Int, detail String) Void {
 	self.log.append(Entry(self.clock, self.actor.clone(), id, detail.clone()))
 }
 
-fn State.final_check(idx Int) Void! {
+fn State.final_check(idx UInt) Void! {
 	iss := self.issues[idx]
 	if self.wf.finals[iss.state] {
 		return error(
@@ -1183,7 +1196,7 @@ fn State.final_check(idx Int) Void! {
 	return ok()
 }
 
-fn var State.commit_edit(idx Int, nf Fields) String {
+fn var State.commit_edit(idx UInt, nf Fields) String {
 	changes := diff_fields(self.issues[idx].f, nf)
 	id := self.issues[idx].id
 	if changes.is_empty() { return f"#{id} unchanged" }
@@ -1247,13 +1260,13 @@ fn var State.do_move(id Int, target, comment String) String! {
 	idx := self.find(id)
 	self.final_check(idx)?
 
-	ti := self.wf.states.find_index(x => x == target) or (-1)
-	if ti < 0 { return error(Error(f"unknown state '{target}'")) }
+	ti := self.wf.states.find_index(x => x == target)
+	if ti == null { return error(Error(f"unknown state '{target}'")) }
 
 	cur := self.issues[idx].state
 	if ti == cur { return error(Error(f"already in state '{target}'")) }
 
-	var found = -1
+	var found UInt? = null
 
 	for k in 0..self.wf.trans.length() {
 		tr := self.wf.trans[k]
@@ -1265,14 +1278,15 @@ fn var State.do_move(id Int, target, comment String) String! {
 	}
 
 	curname := self.wf.states[cur].clone()
-	if found < 0 {
+	pick := found
+	if pick == null {
 		return error(Error(f"transition '{curname} -> {target}' not allowed"))
 	}
 
 	var missing = List[String]()
 	f := self.issues[idx].f.clone()
 
-	for g in self.wf.trans[found].guards {
+	for g in self.wf.trans[pick].guards {
 		var unmet = false
 
 		if g == "assignee" {
@@ -1318,7 +1332,7 @@ fn var State.do_move(id Int, target, comment String) String! {
 // ---------- commands ----------
 
 fn var State.cmd_create(rest String) String! {
-	if self.wf.initial < 0 { return error(Error("no workflow defined")) }
+	if self.wf.states.is_empty() { return error(Error("no workflow defined")) }
 
 	toks := tokenize(rest)?
 	if toks.is_empty() { return error(Error("usage: create TITLE [field=value...]")) }
@@ -1448,9 +1462,9 @@ fn State.cmd_list(rest String) String! {
 fn var State.cmd_log(rest String) String! {
 	ws := rest.fields()
 	var id = -1
-	var tail = -1
+	var tail UInt? = null
 	usage := "usage: log [ID] [tail N]"
-	var p = 0
+	var p UInt = 0
 
 	if not ws.is_empty() and ws[0] != "tail" {
 		id = parse_id_syntax(ws[0])?
@@ -1462,7 +1476,7 @@ fn var State.cmd_log(rest String) String! {
 	if ws.length() == p + 2 and ws[p] == "tail" {
 		if not valid_int(ws[p + 1]) { return error(Error(f"bad tail '{ws[p + 1]}'")) }
 
-		tail = to_int(ws[p + 1])
+		tail = to_int(ws[p + 1]).to_uint64()
 	} else if ws.length() != p {
 		return error(Error(usage))
 	}
@@ -1474,7 +1488,10 @@ fn var State.cmd_log(rest String) String! {
 		}
 	}
 
-	start := if tail >= 0 and tail < sel.length() { sel.length() - tail } else { 0 }
+	keep := tail or sel.length()
+	var start UInt = 0
+	if keep < sel.length() { start = sel.length() - keep }
+
 	var lines = List[String]()
 	for i in start..sel.length() {
 		lines.append(sel[i].clone())
@@ -1610,13 +1627,13 @@ fn valid_view_name(s String) Bool {
 	return true
 }
 
-fn find_word(cs List[String], w String) Int {
+fn find_word(cs List[String], w String) UInt? {
 	n := cs.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		if (i == 0 or is_ws(cs[i - 1])) and not is_ws(cs[i]) {
-			var j = i
+			var j UInt = i
 			while j < n and not is_ws(cs[j]) {
 				j += 1
 			}
@@ -1628,14 +1645,14 @@ fn find_word(cs List[String], w String) Int {
 		}
 	}
 
-	return -1
+	return null
 }
 
 fn var State.cmd_bulk(rest String) String! {
 	cs := rest.chars()
 	wi := find_word(cs, "where")
 	usage := "usage: bulk ACTION... where QUERY"
-	if wi < 0 { return error(Error(usage)) }
+	if wi == null { return error(Error(usage)) }
 
 	action := join_range(cs, 0, wi)
 	query := join_range(cs, wi + 5, cs.length())
@@ -1723,7 +1740,7 @@ fn State.cmd_report(rest String) String! {
 	sub := ws[0]
 
 	if sub == "summary" {
-		var open_n = 0
+		var open_n UInt = 0
 		var unass = 0
 		var overdue = 0
 		var open_pts = 0
@@ -1736,7 +1753,9 @@ fn State.cmd_report(rest String) String! {
 
 		for iss in self.issues {
 			by_state[iss.state] += 1
-			by_prio[iss.f.priority] += 1
+
+			prio_at := iss.f.priority.to_uint64() or 0
+			by_prio[prio_at] += 1
 
 			if is_open(self, iss) {
 				open_n += 1
@@ -1788,9 +1807,9 @@ fn State.cmd_report(rest String) String! {
 
 			if a != null {
 				key := a.lower()
-				gi := groups.find_index(g => g.key == key) or (-1)
+				gi := groups.find_index(g => g.key == key)
 
-				if gi < 0 {
+				if gi == null {
 					groups.append(Grp(a.clone(), key, 1, pts))
 				} else {
 					groups[gi].n += 1
@@ -1822,9 +1841,9 @@ fn State.cmd_report(rest String) String! {
 
 		for i in idxs {
 			for l in self.issues[i].f.labels {
-				gi := counts.find_index(c => c.name == l) or (-1)
+				gi := counts.find_index(c => c.name == l)
 
-				if gi < 0 {
+				if gi == null {
 					counts.append(LC(l.clone(), 1))
 				} else {
 					counts[gi].n += 1
@@ -1879,9 +1898,9 @@ fn lc_cmp(a, b LC) Int {
 
 // ---------- workflow ----------
 
-fn reg(var states List[String], name String) Int {
-	gi := states.find_index(x => x == name) or (-1)
-	if gi >= 0 { return gi }
+fn reg(var states List[String], name String) UInt {
+	gi := states.find_index(x => x == name)
+	if gi != null { return gi }
 
 	states.append(name.clone())
 	return states.length() - 1
@@ -1889,8 +1908,8 @@ fn reg(var states List[String], name String) Int {
 
 fn parse_workflow(block List[String]) Wf! {
 	var states = List[String]()
-	var finals = List[Int]()
-	var initial = -1
+	var finals = List[UInt]()
+	var initial UInt? = null
 	var trans = List[Trans]()
 
 	for line in block {
@@ -1901,7 +1920,7 @@ fn parse_workflow(block List[String]) Wf! {
 			if not valid_state_name(name) {
 				return error(Error(f"workflow: bad state name '{name}'"))
 			}
-			if initial >= 0 {
+			if initial != null {
 				return error(Error("workflow: initial state defined twice"))
 			}
 
@@ -1962,7 +1981,8 @@ fn parse_workflow(block List[String]) Wf! {
 		}
 	}
 
-	if initial < 0 { return error(Error("workflow: initial state missing")) }
+	init := initial
+	if init == null { return error(Error("workflow: initial state missing")) }
 
 	var fl = List[Bool]()
 	for s in states {
@@ -1978,10 +1998,10 @@ fn parse_workflow(block List[String]) Wf! {
 			))
 		}
 	}
-	return ok(Wf(states, fl, initial, trans))
+	return ok(Wf(states, fl, init, trans))
 }
 
-fn rest_after_hash_n(s String, n Int) String {
+fn rest_after_hash_n(s String, n UInt) String {
 	cs := s.chars()
 	return join_range(cs, n, cs.length())
 }
@@ -1996,8 +2016,8 @@ fn var State.finish(r String!) Void {
 	}
 }
 
-fn var State.run_workflow(lines List[String], start Int) Int {
-	var i = start
+fn var State.run_workflow(lines List[String], start UInt) UInt {
+	var i UInt = start
 	var block = List[String]()
 
 	while i < lines.length() {
@@ -2087,7 +2107,7 @@ fn main() Void! {
 	text := bytes.decode_utf8() or ""
 	lines := text.lines()
 	var st = State()
-	var i = 0
+	var i UInt = 0
 
 	while i < lines.length() {
 		line := lines[i].trim_end()

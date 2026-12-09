@@ -1,8 +1,8 @@
 // expect-debug: allocs=26 alloc_bytes=2026
 // expect-release: allocs=26 alloc_bytes=2026
 // Reading list elements through `get` without cloning: the floor for get_via_clone.ms.
-fn total(names List[String]) Int {
-	var n = 0
+fn total(names List[String]) UInt {
+	var n UInt = 0
 
 	for i in 0..names.length() {
 		s := names[i]
@@ -17,5 +17,5 @@ export fn main() Int {
 	for i in 0..20 {
 		names.append(f"a name that is long enough to live on the heap {i}")
 	}
-	return total(names) - total(names)
+	return (total(names) - total(names)).to_int() or 1
 }

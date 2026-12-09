@@ -1,4 +1,4 @@
-// conform: tags=diagnostics,fuzz,layout,parser,tier-stdlib
+// conform: tags=diagnostics,fuzz,layout,parser,tier-core
 // conform: phase=parse
 // conform: origin=ms-conform fuzz-gen --kind syntax seed 105
 // conform: deterministic=true

@@ -24,7 +24,7 @@ import (
 )
 
 // The most fixtures one `ms test` builds.
-size := 12
+size UInt := 12
 // Modules whose tests depend on the process, the clock or the network and so keep a
 // process of their own.
 solitary := ["@std/os/", "@std/net/", "@std/process", "@std/time", "@std/concurrency/"]
@@ -119,13 +119,17 @@ fn slice(report JsonValue, entry String) JsonValue? {
 	}
 	fields.add(
 		"tests",
-		JsonValue.ArrayValue((0..picked.length()).map(at => reindexed(picked[at], at)))
+		JsonValue.ArrayValue(
+			(0..picked.length()).map(
+				at => reindexed(picked[at], at.to_int() or 0)
+			)
+		),
 	)
 
 	var summary = Map[String, JsonValue]()
-	summary.add("available", number(picked.length()))
-	summary.add("selected", number(picked.length()))
-	summary.add("passed", number(picked.length()))
+	summary.add("available", number(picked.length().to_int() or 0))
+	summary.add("selected", number(picked.length().to_int() or 0))
+	summary.add("passed", number(picked.length().to_int() or 0))
 	summary.add("failed", number(0))
 	summary.add("skipped", number(0))
 	summary.add("not_run", number(0))
@@ -216,7 +220,7 @@ export fn proven(ms String, chunk List[Fixture], build_type String) List[String]
 	var ids = List[String]()
 
 	for entry in directories.entries() {
-		var at = 0
+		var at UInt = 0
 
 		while at < entry.value.length() {
 			end := (at + size).min(entry.value.length())

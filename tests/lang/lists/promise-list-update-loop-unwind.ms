@@ -10,10 +10,13 @@ fn histogram(seed Int) Int! {
 	for b in 0..16 { hist.append(0) }
 
 	var x = seed
+	i_end UInt := 1000
 
-	for i in 0..1000 {
+	for i in 0..i_end {
 		x = (x * 48271) % 2147483647
-		hist[x % 16] = hist[x % 16] + 1
+
+		slot := (x % 16).to_uint64() or 0
+		hist[slot] += 1
 	}
 
 	var total = 0
@@ -21,10 +24,12 @@ fn histogram(seed Int) Int! {
 	return ok(total)
 }
 
-fn overflows_late(width Int) Int! {
+fn overflows_late(width UInt) Int! {
 	var hist List[Int] = []
 	for b in 0..8 { hist.append(0) }
-	for i in 0..100 {
+
+	i_end UInt := 100
+	for i in 0..i_end {
 		hist[i % width] = hist[i % width] + 1
 	}
 	return ok(hist[0])
@@ -39,7 +44,9 @@ test "a task that updates a list in a loop gives the same answer as a direct cal
 }
 
 test "a task that faults in the loop frees the list once" {
-	for width in [8, 20, 8, 20] {
+	width_list List[UInt] := [8, 20, 8, 20]
+
+	for width in width_list {
 		p := promise(() => overflows_late(width))
 		expect_equal(p.wait().is_ok(), width == 8)?
 	}

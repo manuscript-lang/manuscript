@@ -28,7 +28,7 @@ HEADER := """
 import Closeable, print from "@std/core.ms"
 
 type Marker {
-    id Int
+    id UInt
 }
 
 fn move Marker.close() Void! {
@@ -43,7 +43,7 @@ fn saw_opt(m Marker?) Void {
     print(f"saw-{m != null}")
 }
 
-fn mk(id Int) Marker {
+fn mk(id UInt) Marker {
     print(f"made-{id}")
     return Marker(id)
 }
@@ -379,9 +379,9 @@ fn unbalanced(made, closed, lines List[String]) Bool {
 	made_counts := count(lines, "made-")
 	return made.any(
 		id => (
-			made_counts.get_or(f"made-{id}", 0) != closed.filter(
-				c => c == id
-			).length()
+			made_counts.get_or(f"made-{id}", 0) != (
+				closed.filter(c => c == id).length().to_int() or 0
+			)
 		)
 	)
 }

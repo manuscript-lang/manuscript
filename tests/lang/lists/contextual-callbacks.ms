@@ -7,9 +7,9 @@ fn apply[T, U](value T, transform fn(T) U) U => transform(value)
 
 fn chain[T, U](first fn() T, second fn(T) U) U => second(first())
 
-fn with_result[T](transform fn() T!Error) T!Error => transform()
+fn with_result[T](transform fn() T!) T! => transform()
 
-fn checked() Int!Error => ok(3)
+fn checked() Int! => ok(3)
 
 type Box[T] {
 	value T
@@ -34,9 +34,9 @@ fn invoke(transform (fn(Int) Int)?) Int {
 
 test "contextual callbacks and inline returns" {
 	offset := 3
-	strings := [1, 2, 3].filter(
-		item => item > 1
-	).map(number => (number + offset).to_string())
+	strings := [1, 2, 3].filter(item => item > 1).map(
+		number => (number + offset).to_string()
+	)
 	expect_equal(strings.join(","), "5,6")?
 
 	result := apply(transform: item => item + offset, value: 2)
@@ -53,7 +53,7 @@ test "contextual callbacks and inline returns" {
 	functions List[fn(Int) Int] := [item => item + 4]
 	expect_equal(functions[0](2), 6)?
 
-	nested := fn(value Int) {
+	nested := fn(value UInt) {
 		inner := () => "text"
 		return value + inner().scalar_length()
 	}

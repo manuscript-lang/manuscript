@@ -57,7 +57,7 @@ export fn main() Int {
 	say(f"i9 = {i9}")
 	say(f"{l6[0]} {i9} {(l6[0] < i9)} sum {l6[0] + i9}")
 
-	i10 := ((i9 * s3.scalar_length()) + ((i9 * 46) % (50 + i9)))
+	i10 := ((i9 * (s3.scalar_length().to_int() or 0)) + ((i9 * 46) % (50 + i9)))
 	say(f"i10 = {i10}")
 
 	s11 := ("delta".replace(s3, s3).reverse() + "back\\slash".lower())

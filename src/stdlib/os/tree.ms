@@ -30,10 +30,10 @@ fn names(tree FileTree) List[String] {
 export interface FileTree {
 	// Reads a whole file; more than `max_bytes` bytes returns `EOVERFLOW`. A missing
 	// path is `ENOENT`.
-	fn read(path String, max_bytes Int?) Bytes!
+	fn read(path String, max_bytes UInt?) Bytes!
 	// Lists a directory's children, sorted by name. A missing path is `ENOENT`, a file
 	// is `EINVAL`, and more than `max_entries` children (when given) is `EOVERFLOW`.
-	fn children(path String, max_entries Int?) List[DirectoryEntry]!
+	fn children(path String, max_entries UInt?) List[DirectoryEntry]!
 }
 
 // Normalizes `path` to a clean path under the root: its parts joined by `/`, with the
@@ -78,12 +78,10 @@ fn by_name(a, b DirectoryEntry) Int {
 	return a.name.compare(b.name)
 }
 
-fn limited(move entries List[DirectoryEntry], max_entries Int?) List[DirectoryEntry]! {
-	if (max_entries != null) and max_entries < 0 { return error(invalid_input()) }
+fn limited(move entries List[DirectoryEntry], max_entries UInt?) List[DirectoryEntry]! {
 	if (max_entries != null) and entries.length() > max_entries {
 		return error(limit_exceeded())
 	}
-
 	return ok(entries)
 }
 
@@ -118,7 +116,7 @@ fn HostTree.confine(full String) Void! {
 }
 
 // Reads a file below the root from the host disk; failures are the host's `Error`.
-fn HostTree.read(path String, max_bytes Int?) Bytes! {
+fn HostTree.read(path String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
 	self.confine(full)?
@@ -126,7 +124,7 @@ fn HostTree.read(path String, max_bytes Int?) Bytes! {
 }
 
 // Lists a directory below the root from the host disk, sorted by name.
-fn HostTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
+fn HostTree.children(path String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
 	self.confine(full)?
@@ -263,7 +261,7 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 }
 
 // Reads a file held in this tree.
-fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
+fn MemoryTree.read(path String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
 	if self.directories.contains(inside) { return error(invalid_input()) }
 
@@ -279,7 +277,7 @@ fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
 }
 
 // Lists the files and directories directly under `path`, sorted by name.
-fn MemoryTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
+fn MemoryTree.children(path String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	if self.files.contains(inside) { return error(invalid_input()) }
 	if not self.directories.contains(inside) {
@@ -332,7 +330,7 @@ export type EmbeddedTree {
 }
 
 // Returns a copy of one file; the other files are not touched.
-fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
+fn EmbeddedTree.read(path String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
 	if self.directories.contains(inside) { return error(invalid_input()) }
 
@@ -351,7 +349,7 @@ fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
 }
 
 // Lists the files and directories directly under `path`, sorted by name.
-fn EmbeddedTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
+fn EmbeddedTree.children(path String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	if self.indexes.contains(inside) { return error(invalid_input()) }
 	if not self.directories.contains(inside) {
@@ -415,7 +413,7 @@ Symbolic links on a host tree appear as non-directory entries and are not follow
 number of entries found, returning `EOVERFLOW` rather than a partial list.
 */
 export fn walk(
-	tree FileTree, root String = "", max_entries Int? = null
+	tree FileTree, root String = "", max_entries UInt? = null
 ) List[WalkEntry]! {
 	start := clean(root)?
 	var found = List[WalkEntry]()

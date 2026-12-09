@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -33,7 +33,7 @@ export fn main() Int {
 	s2 := "line\nbreak"
 	say(f"s2 = [{s2}]")
 
-	s3 := s2.clone()
+	s3 := s2
 	say(f"s3 = [{s3}]")
 	say(f"collatz(955) = {collatz(955)}")
 
@@ -46,7 +46,7 @@ export fn main() Int {
 	)
 	say(f"b5 = {b5}")
 
-	i6 := (l4.length() + s3.scalar_length())
+	i6 := ((l4.length().to_int() or 0) + (s3.scalar_length().to_int() or 0))
 	say(f"i6 = {i6}")
 
 	s7 := s2.reverse().lower()

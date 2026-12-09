@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -25,7 +25,7 @@ export fn main() Int {
 	s2 := ("héllo".reverse() + "42").reverse()
 	say(f"s2 = [{s2}]")
 
-	i3 := ((-18) + (s2.scalar_length() % (41 - (-3))))
+	i3 := ((-18) + ((s2.scalar_length().to_int() or 0) % (41 - (-3))))
 	say(f"i3 = {i3}")
 
 	s4 := s2.upper()

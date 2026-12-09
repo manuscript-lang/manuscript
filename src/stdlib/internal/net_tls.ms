@@ -8,6 +8,7 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
+	signed from "@std/internal/count.ms",
 	invalid_input from "@std/internal/errors.ms",
 	NativeConnection,
 	NativeListener,
@@ -86,7 +87,7 @@ extern fn ms_net_tls_ctx_add_chain(ssl_ctx, x509 Ptr[Void]) CInt
 extern fn ms_net_tls_ctx_system_roots(ssl_ctx Ptr[Void]) CInt
 
 extern fn ms_net_tls_ctx_wrap(
-	ssl_ctx Ptr[Void], has_alpn, server UInt8, alpn ConstPtr[UInt8]?, alpn_len Int64
+	ssl_ctx Ptr[Void], has_alpn, server UInt8, alpn ConstPtr[UInt8]?, alpn_len UInt64
 ) Ptr[Void]?
 
 extern fn ms_net_tls_ctx_release(ctx Ptr[Void]?) Void
@@ -164,7 +165,7 @@ fn bio_from_text(text String) Ptr[Void]? {
 	n := raw.length()
 	if n == 0 or n > 0x7fffffff { return null }
 
-	return BIO_new_mem_buf(bytes_ptr(raw), to_cint(n))
+	return BIO_new_mem_buf(bytes_ptr(raw), to_cint(signed(n)))
 }
 
 fn add_pem_roots(ssl_ctx Ptr[Void], roots_pem String) Bool {
@@ -245,7 +246,7 @@ fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem String) Bool {
 }
 
 fn encode_alpn(names List[String]) Bytes? {
-	var total = 0
+	var total UInt = 0
 	var out = BytesBuilder()
 
 	for name in names {
@@ -360,7 +361,7 @@ fn cert_der(cert Ptr[Void]) Bytes? {
 		return null
 	}
 
-	out := msrt_bytes_from_ptr(der_nn.as_const(), n)
+	out := msrt_bytes_from_ptr(der_nn.as_const(), n.to_uint64() or 0)
 	CRYPTO_free(der_nn, null, 0)
 	return out
 }
@@ -372,7 +373,7 @@ fn tls_cipher_suite(cipher ConstPtr[Void]?) Int {
 
 fn tls_alpn(raw ConstPtr[UInt8]?, raw_len CUInt) String {
 	if raw == null or raw_len <= 0 { return "" }
-	return msrt_bytes_from_ptr(raw, raw_len.to_int()).decode_utf8() or ""
+	return msrt_bytes_from_ptr(raw, raw_len.to_uint64()).decode_utf8() or ""
 }
 
 export fn tls_info_of(handle NativeConnection) TlsInfo! {

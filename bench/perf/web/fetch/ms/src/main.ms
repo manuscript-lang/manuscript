@@ -10,19 +10,20 @@ import (
 fn worker(url String, nanos Int) Int {
 	var f = fetcher(FetcherOptions(cookies: url.contains("/cookie"))).get()
 	started := monotonic()
-	var n = 0
+	var n UInt = 0
 
 	while monotonic().difference(started).compare(nanoseconds(nanos)) < 0 {
 		if r := f.fetch(url).wait() {
 			n += r.body.length()
-			n -= r.body.length() - 1
+			n -= r.body.length()
+			n += 1
 		} else {
 			return -1000000
 		}
 	}
 
 	void f.close()
-	return n
+	return n.to_int() or 0
 }
 
 // Runs `conns` fetching promises; the runtime spreads them over its threads.

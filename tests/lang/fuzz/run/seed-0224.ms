@@ -1,4 +1,4 @@
-// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=control-flow,functions,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 224
 // conform: deterministic=true
@@ -74,7 +74,10 @@ export fn main() Int {
 		say((s3 + "Tab\there"))
 	}
 
-	i16 := (((i15 + i12) % (633373 % (-35))) * (((-28) - 21) / s7.scalar_length()))
+	i16 := (
+		((i15 + i12) % (633373 % (-35)))
+		* (((-28) - 21) / (s7.scalar_length().to_int() or 0))
+	)
 	say(f"i16 = {i16}")
 	say(f"fact(0) = {fact(0)}")
 	return 0

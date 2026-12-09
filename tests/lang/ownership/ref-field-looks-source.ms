@@ -3,10 +3,10 @@
 // conform: origin=design/proposals/borrowed-fields-and-looks.md
 type Cursor {
 	items &List[String]
-	at Int
+	at UInt
 }
 
-fn total(c Cursor) Int {
+fn total(c Cursor) UInt {
 	return c.items.length() + c.at
 }
 

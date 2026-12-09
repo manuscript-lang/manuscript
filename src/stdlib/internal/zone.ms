@@ -38,7 +38,7 @@ export type Zone {
 	// The fixed offset in seconds east of UTC.
 	fixed Int
 	data Bytes
-	count, times, time_size, indexes, types, abbrevs, abbrev_size Int
+	count, times, time_size, indexes, types, abbrevs, abbrev_size UInt
 	has_footer Bool
 	std_name String
 	std_offset Int
@@ -49,14 +49,14 @@ export type Zone {
 }
 
 // The transition time of entry `i`.
-fn Zone.time(i Int) Int {
+fn Zone.time(i UInt) Int {
 	return be_signed(self.data, self.times + i * self.time_size, self.time_size)
 }
 
 // The offset and abbreviation of local time type `t`.
-fn Zone.type_at(t Int) ZoneAt {
+fn Zone.type_at(t UInt) ZoneAt {
 	at := self.types + t * 6
-	start := self.abbrevs + self.data.get(at + 5).to_int()
+	start := self.abbrevs + self.data.get(at + 5).to_uint64()
 	limit := self.abbrevs + self.abbrev_size
 	var stop = start
 	while stop < limit and self.data.get(stop).to_int() != 0 {
@@ -110,7 +110,7 @@ fn Zone.at(unix Int) ZoneAt {
 	}
 
 	// The last transition at or before `unix`.
-	var low = 0
+	var low UInt = 0
 	var high = self.count
 
 	while high - low > 1 {
@@ -123,7 +123,7 @@ fn Zone.at(unix Int) ZoneAt {
 		}
 	}
 
-	return self.type_at(self.data.get(self.indexes + low).to_int())
+	return self.type_at(self.data.get(self.indexes + low).to_uint64())
 }
 
 // The offset that local seconds `local` (the fields read as UTC) belong to; a time
@@ -188,23 +188,25 @@ fn is_leap(year Int) Bool {
 }
 
 // An unsigned big-endian integer of `width` bytes.
-fn be(data Bytes, at, width Int) Int {
-	var n = 0
+fn be(data Bytes, at, width UInt) UInt {
+	var n UInt = 0
 	for i in 0..width {
-		n = n * 256 + data.get(at + i).to_int()
+		n = n * 256 + data.get(at + i).to_uint64()
 	}
 	return n
 }
 
-fn be_i32(data Bytes, at Int) Int {
-	n := be(data, at, 4)
-	return if n >= 2147483648 { n - 4294967296 } else { n }
+fn be_i32(data Bytes, at UInt) Int {
+	n := be(data, at, 4).to_int() or 0
+	if n >= 2147483648 { return n - 4294967296 }
+
+	return n
 }
 
 // A signed big-endian integer of `width` bytes, 4 or 8.
-fn be_signed(data Bytes, at, width Int) Int {
+fn be_signed(data Bytes, at, width UInt) Int {
 	if width == 4 { return be_i32(data, at) }
-	return be_i32(data, at) * 4294967296 + be(data, at + 4, 4)
+	return be_i32(data, at) * 4294967296 + (be(data, at + 4, 4).to_int() or 0)
 }
 
 fn is_alpha(c Int) Bool {
@@ -218,7 +220,7 @@ fn is_digit(c Int) Bool {
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
 type Scan {
 	text Bytes
-	pos Int
+	pos UInt
 	bad Bool
 }
 
@@ -407,7 +409,7 @@ fn rule_zone(footer Footer) Zone {
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
 // at `at`.
-fn read_footer(data Bytes, at Int) Footer! {
+fn read_footer(data Bytes, at UInt) Footer! {
 	size := data.length()
 	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
 
@@ -426,8 +428,8 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 	size := data.length()
 	if size < 44 or be(data, 0, 4) != 1415211366 { return error(bad_zone()) }
 
-	var base = 0
-	var width = 8
+	var base UInt = 0
+	var width UInt = 8
 
 	if whole and data.get(4).to_int() >= 50 {
 		base = (
@@ -455,10 +457,12 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 	if types < 1 or types > 256 or finish > size { return error(bad_zone()) }
 
 	for i in 0..count {
-		if data.get(indexes + i).to_int() >= types { return error(bad_zone()) }
+		if data.get(indexes + i).to_uint64() >= types { return error(bad_zone()) }
 	}
 	for t in 0..types {
-		if data.get(type_at + t * 6 + 5).to_int() >= chars { return error(bad_zone()) }
+		if data.get(type_at + t * 6 + 5).to_uint64() >= chars {
+			return error(bad_zone())
+		}
 	}
 
 	var footer = bad_footer()
@@ -511,7 +515,8 @@ fn fixed_offset(text String) Int? {
 	sign := data.get(0).to_int()
 	if sign != 43 and sign != 45 { return null }
 
-	for i in [1, 2, 4, 5] {
+	var offsets List[UInt] = [1, 2, 4, 5]
+	for i in offsets {
 		if not is_digit(data.get(i).to_int()) { return null }
 	}
 

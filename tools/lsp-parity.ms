@@ -21,11 +21,11 @@ import (
 )
 
 // One in this many fixtures is compared.
-fn every() Int {
+fn every() UInt {
 	named := arguments()
 	if named.is_empty() { return 40 }
 
-	return named[0].parse_int() or 40
+	return (named[0].parse_int() or 40).to_uint64() or 40
 }
 
 // The `file` URI of an absolute path: a drive path such as `D:/dir` takes the slash
@@ -52,7 +52,7 @@ type Reference {
 
 // The one-based `line:column` of byte `offset` of `text`, counting a tab as one column
 // as the server does.
-fn place_of(text String, offset Int) String {
+fn place_of(text String, offset UInt) String {
 	bytes := text.to_bytes()
 	var line = 1
 	var column = 1
@@ -87,7 +87,7 @@ fn reference_place(item JsonValue, path, source String) Reference? {
 
 	kind := code.as_string() or ""
 	return Reference(
-		places: [place_of(source, offset.as_int() or 0)],
+		places: [place_of(source, (offset.as_int() or 0).to_uint64() or 0)],
 		early: kind.starts_with("MS1") or kind.starts_with("MS2")
 	)
 }
@@ -201,7 +201,7 @@ fn chosen_fixtures(root String) List[List[String]] {
 	paths.sort()
 
 	var chosen = List[List[String]]()
-	var index = 0
+	var index UInt = 0
 
 	while index < paths.length() {
 		text := (read_file(paths[index]).wait().get().decode_utf8() or "").clone()
@@ -281,7 +281,7 @@ fn main() Int {
 	}
 
 	published := published_by(finished.get().stdout)
-	var failed = 0
+	var failed UInt = 0
 
 	for entry in chosen {
 		expected := reference_of(ms.clone(), entry[0].clone(), entry[1].clone())

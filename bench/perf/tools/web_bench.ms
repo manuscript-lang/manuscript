@@ -137,7 +137,7 @@ fn rss_kb(pid String) String {
 	return capture("ps", ["-o", "rss=", "-p", pid.clone()]).stdout.trim().clone()
 }
 
-fn threads(pid String) Int {
+fn threads(pid String) UInt {
 	return list(f"/proc/{pid}/task").get_or([]).length()
 }
 

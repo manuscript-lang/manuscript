@@ -205,7 +205,7 @@ fn move HttpClient.close() Void! {
 // `timeout` bounds the whole exchange (null waits without limit).
 fn HttpClient.request(
 	method HttpMethod, url String, headers HttpHeaders = headers(), body Writable = "",
-	max_response_bytes Int?, timeout Duration?
+	max_response_bytes UInt?, timeout Duration?
 ) StreamingResponse! {
 	raw := self.request_raw(
 		method, url, headers, body.as_bytes(), max_response_bytes, timeout
@@ -217,7 +217,7 @@ fn HttpClient.request(
 // whole response body with `RawResponse.read_all`.
 fn HttpClient.request_raw(
 	method HttpMethod, url String, headers HttpHeaders, body Bytes,
-	max_response_bytes Int? = null, timeout Duration? = null
+	max_response_bytes UInt? = null, timeout Duration? = null
 ) RawResponse! {
 	got := http_client_send(
 		self.native, method.to_string(), url, headers, body, max_response_bytes, timeout
@@ -229,7 +229,7 @@ fn HttpClient.request_raw(
 // not streamed, so the whole body must fit in memory.
 fn HttpClient.request_stream(
 	method HttpMethod, url String, headers HttpHeaders, move body ReadStream[Bytes],
-	max_response_bytes Int? = null, timeout Duration? = null
+	max_response_bytes UInt? = null, timeout Duration? = null
 ) StreamingResponse! {
 	data := read_all(body, null)?
 	return self.request(method, url, headers, data, max_response_bytes, timeout)
@@ -240,13 +240,13 @@ export type HttpClientOptions {
 	// Most redirects followed per request. 0 returns the redirect response itself, null
 	// sets no cap, and a negative count is rejected. Redirects that downgrade from
 	// HTTPS, leave the network's restrictions, or carry user info are refused.
-	max_redirects Int?
+	max_redirects UInt?
 	// Number of idle connections kept for reuse. Must be nonnegative; null sets no
 	// explicit cap.
-	max_idle_connections Int?
+	max_idle_connections UInt?
 	// Largest accepted size of a response header block, in bytes. Must be positive;
 	// null uses the default of 1 MiB.
-	max_header_bytes Int?
+	max_header_bytes UInt?
 	// How long an idle pooled connection is kept before it is closed. null never
 	// expires it, and a negative duration is rejected.
 	idle_timeout Duration?
@@ -287,7 +287,7 @@ export interface HttpExchange {
 	// Returns the next chunk of the request body, at most `max_bytes` and never more
 	// than 65536, or null at the end of the body. Reading past `max_body_bytes` returns
 	// an `Error` of kind `EOVERFLOW`, and a non-positive `max_bytes` returns EINVAL.
-	var fn read(max_bytes Int?) Bytes?!
+	var fn read(max_bytes UInt?) Bytes?!
 	// Sends a whole response: the status line, `headers`, and `body` with its length
 	// known, so the response carries `Content-Length` rather than chunked framing.
 	// Requests with HEAD and statuses without a body get the head alone. The rules of
@@ -308,7 +308,7 @@ export interface HttpExchange {
 	// must be positive when given. An exchange that already sent headers or upgraded
 	// returns EINVAL, and a request that is not a valid WebSocket upgrade returns EIO.
 	var fn upgrade(
-		allowed_origins, subprotocols List[String] = [], max_message_bytes Int? = null
+		allowed_origins, subprotocols List[String] = [], max_message_bytes UInt? = null
 	) WebSocket!
 	// Writes one chunk of the response body and flushes it.
 	// `send_headers` must come first, and writing beyond `max_response_bytes` returns an
@@ -351,7 +351,7 @@ fn ServerExchange.query() String {
 	return serve_exchange_query(self.addr)
 }
 
-fn var ServerExchange.read(max_bytes Int?) Bytes?! {
+fn var ServerExchange.read(max_bytes UInt?) Bytes?! {
 	return serve_exchange_read(self.addr, max_bytes)
 }
 
@@ -364,7 +364,7 @@ fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
 }
 
 fn var ServerExchange.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes Int?
+	allowed_origins, subprotocols List[String], max_message_bytes UInt?
 ) WebSocket! {
 	native := ws_server_upgrade(
 		self.addr, self.headers(), allowed_origins, subprotocols, max_message_bytes,
@@ -485,15 +485,15 @@ fn HttpServer.wait(timeout Duration? = null) Void! {
 export type HttpServerOptions {
 	// Most requests handled at once; further requests are answered with 503. Must be
 	// positive; null sets no cap.
-	max_requests Int?
+	max_requests UInt?
 	// Largest accepted request body, in bytes. Must be nonnegative; null sets no cap.
-	max_body_bytes Int?
+	max_body_bytes UInt?
 	// Most response body bytes a handler may write, in bytes. Must be nonnegative; null
 	// sets no cap.
-	max_response_bytes Int?
+	max_response_bytes UInt?
 	// Largest accepted request header block and largest response header block, in
 	// bytes. Must be positive; null uses the default of 1 MiB.
-	max_header_bytes Int?
+	max_header_bytes UInt?
 	// Per-request time budget covering reading the request, running the handler, and
 	// writing the response; an idle plain-HTTP connection waiting for its next request
 	// is also closed after it. A handler still running at the deadline is cancelled
@@ -574,7 +574,7 @@ fn response(move raw RawResponse) StreamingResponse {
 
 // Reads the rest of the request body into one value. A body over `max_body_bytes` of
 // the server's options returns EOVERFLOW; `limit` also bounds it when given.
-export fn read_body(var exchange HttpExchange, limit Int? = null) Bytes! {
+export fn read_body(var exchange HttpExchange, limit UInt? = null) Bytes! {
 	first := exchange.read()?
 	head := first
 	if head != null { return read_rest(exchange, head, limit) }
@@ -584,7 +584,7 @@ export fn read_body(var exchange HttpExchange, limit Int? = null) Bytes! {
 
 // Joins `head` with the chunks after it. A body that fits one chunk is returned without
 // copying.
-fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
+fn read_rest(var exchange HttpExchange, move head Bytes, limit UInt?) Bytes! {
 	var total = head.length()
 	if over_limit(total, limit) {
 		return error(limit_exceeded())
@@ -606,7 +606,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 }
 
 fn read_more(
-	var exchange HttpExchange, move chunks List[Bytes], total Int, limit Int?
+	var exchange HttpExchange, move chunks List[Bytes], total UInt, limit UInt?
 ) Bytes! {
 	var parts = chunks
 	var size = total
@@ -628,7 +628,7 @@ fn read_more(
 	}
 }
 
-fn over_limit(total Int, limit Int?) Bool {
+fn over_limit(total UInt, limit UInt?) Bool {
 	max := limit
 	if max != null { return total > max }
 

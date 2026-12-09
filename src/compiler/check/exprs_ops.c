@@ -386,7 +386,7 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
   if (hint != MS_TY_NONE && literal_hint(body, r, expected) != MS_TY_NONE) {
     *left = body_expr(body, l, hint);
     *right = body_expr(body, r, hint);
-  } else if ((literal_tree(body, l) != 0 && l->kind != MS_E_NUMBER && literal_tree(body, r) == 0) ||
+  } else if ((literal_tree(body, l) != 0 && literal_tree(body, r) == 0) ||
              (literal_tree(body, l) == 2 && literal_tree(body, r) != 2)) {
     *right = body_expr(body, r, MS_TY_NONE);
     *left = body_expr(body, l, literal_hint(body, l, *right));

@@ -120,7 +120,7 @@ test "an unbound resource temporary is closed at the end of its statement" {
 	expect_true(closed(dir, 40))?
 }
 
-fn pops_and_discards(move dir String) Int {
+fn pops_and_discards(move dir String) UInt {
 	var rs = [Resource(dir.clone(), 50), Resource(dir, 51)]
 	rs.pop()
 	return rs.length()

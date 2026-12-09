@@ -66,6 +66,18 @@ static bool rg_eval_unsigned(const RgFa *fa, const MirInst *inst, const RgEnv *e
   return true;
 }
 
+/* Unsigned `x / y` and `x % y` for a divisor below 2^63 that cannot be zero. */
+static bool rg_eval_udiv(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
+  RgItv x, y;
+  *out = RG_TOP;
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
+  if (y.lo < 1) return true;
+  const bool nonneg = x.lo >= 0;
+  if (inst->op == MOP_URemChk) *out = (RgItv){0, nonneg && x.hi < y.hi - 1 ? x.hi : y.hi - 1};
+  else if (nonneg) *out = (RgItv){x.lo / y.hi, x.hi / y.lo};
+  return true;
+}
+
 static bool rg_eval_div(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
@@ -207,6 +219,8 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
     return rg_eval_unsigned(fa, inst, env, out);
   case MOP_SDiv: case MOP_SDivChk: case MOP_SRem: case MOP_SRemChk:
     return rg_eval_div(fa, inst, env, out);
+  case MOP_UDivChk: case MOP_URemChk:
+    return rg_eval_udiv(fa, inst, env, out);
   case MOP_And: case MOP_Or: case MOP_Xor:
     return ty == MIR_BOOL ? rg_eval_bool_logic(fa, inst, env, out) : rg_eval_int_bits(fa, inst, env, out);
   case MOP_Not: return rg_eval_bool_logic(fa, inst, env, out);
@@ -222,6 +236,8 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
   case MOP_StrBytes: *out = len; return true;
   case MOP_Conv:
     *out = ty == MIR_INT && rg_int_range(fa->m, fa->f->values.ptr[inst->args[0]], &r) ? r : top;
+    /* Int and UInt share one word: a non-negative range carries over unchanged. */
+    if (rg_tracked(ty) && rg_tracked(fa->f->values.ptr[inst->args[0]]) && rg_get(fa, inst->args[0], env, &c) && c.lo >= 0) *out = c;
     return true;
   case MOP_ClosureCap:
     *out = top;
@@ -302,15 +318,14 @@ static RgItv rg_unsigned(MirTy ty, RgItv itv) { return ty == MIR_UINT64 && itv.l
 bool rg_get(const RgFa *fa, MirValue v, const RgEnv *env, RgItv *out) {
   if (!fa->has_base[v]) return false;
   const MirTy ty = fa->f->values.ptr[v];
-  RgItv b = rg_unsigned(ty, fa->base[v]);
+  RgItv b = fa->base[v];
   if (env->nent != 0) {
     const uint32_t at = rg_env_find(env, v);
     RgItv met;
-    if (at < env->nent && env->ent[at].v == v && rg_meet(b, rg_unsigned(ty, env->ent[at].itv), &met)) {
-      b = met;
-    }
+    /* An unsigned value's narrowed upper bound (`x < n` gives [MIN, n-1]) meets its non-negative base first. */
+    if (at < env->nent && env->ent[at].v == v && rg_meet(b, env->ent[at].itv, &met)) b = met;
   }
-  *out = b;
+  *out = rg_unsigned(ty, b);
   return true;
 }
 
@@ -481,9 +496,16 @@ static void rg_refine_ne(const RgFa *fa, RgEnv *env, MirValue a, RgItv ia, RgItv
   else if (ia.hi == ib.lo) rg_narrow_back(fa, env, a, INT64_MIN, (RgWide)ia.hi - 1);
 }
 
+/* Both sides below 2^63 make the unsigned order the signed order. */
+static MirCc rg_signed_cc(MirCc cc, RgItv ia, RgItv ib) {
+  if (cc < MCC_ULT || ia.lo < 0 || ib.lo < 0) return cc;
+  return cc == MCC_ULT ? MCC_LT : cc == MCC_ULE ? MCC_LE : cc == MCC_UGT ? MCC_GT : MCC_GE;
+}
+
 static void rg_refine_cmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *env) {
   RgItv ia, ib;
   if (!rg_get(fa, a, env, &ia) || !rg_get(fa, b, env, &ib)) return;
+  cc = rg_signed_cc(cc, ia, ib);
   if (cc >= MCC_ULT) {
     if (cc == MCC_ULT && ib.lo >= 0) rg_env_narrow(env, a, 0, (RgWide)ib.hi - 1);
     else if (cc == MCC_ULE && ib.lo >= 0) rg_env_narrow(env, a, 0, ib.hi);
@@ -517,7 +539,11 @@ void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
   const MirInst *inst = rg_def_inst(fa, cond);
   if (inst == NULL) return;
   if (inst->op == MOP_ICmp && inst->imm.tag == MI_CC) {
-    const MirCc cc = (MirCc)inst->imm.a;
+    MirCc cc = (MirCc)inst->imm.a;
+    RgItv ia, ib;
+    if (rg_get(fa, inst->args[0], env, &ia) && rg_get(fa, inst->args[1], env, &ib)) {
+      cc = rg_signed_cc(cc, ia, ib);
+    }
     int64_t k = 0;
     if (cc < MCC_ULT && rg_constant(fa, inst->args[1], &k)) {
       rg_refine_select(fa, inst->args[0], cc, k, truth, env, 4);

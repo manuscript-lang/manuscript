@@ -22,8 +22,7 @@ export fn main() Int {
 	s4 := "delta".reverse().lower().reverse()
 	say(f"s4 = [{s4}]")
 
-	var l5 = l1.clone()
-	l5.append(18)
+	l5 := l1.concat([18])
 	say(f"l5 = {l5} len {l5.length()}")
 	say(
 		f"{i3} {(899306 + l5[2])} {(i3 < (899306 + l5[2]))} sum {i3 + (899306 + l5[2])}"

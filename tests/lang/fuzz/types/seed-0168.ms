@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -16,7 +16,7 @@ export fn main() Int {
 	l2 := [1, 2, 3].take(0)
 	say(f"l2 = {l2} len {l2.length()}")
 
-	i3 := ((i1 / (-(-50))) - l2.length())
+	i3 := ((i1 / (-(-50))) - (l2.length().to_int() or 0))
 	say(f"i3 = {i3}")
 
 	f4 := 451.765
@@ -30,8 +30,7 @@ export fn main() Int {
 	say(f"i6 = {i6}")
 
 	s7 := (
-		((f"{i6}:" + "  padded  ") + "back\\slash".upper())
-		+ "quote\"d".upper().lower()
+		((f"{i6}:" + "  padded  ") + "back\\slash".upper()) + "quote\"d".upper().lower()
 	)
 	say(f"s7 = [{s7}]")
 	return 0

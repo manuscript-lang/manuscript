@@ -53,7 +53,7 @@ test "contextual callbacks and inline returns" {
 	functions List[fn(Int) Int] := [item => item + 4]
 	expect_equal(functions[0](2), 6)?
 
-	nested := fn(value Int) {
+	nested := fn(value UInt) {
 		inner := () => "text"
 		return value + inner().scalar_length()
 	}
@@ -144,7 +144,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted: \tfunctions List[fn(Int) Int] := [item => item + 4]
 // expect-formatted: \texpect_equal(functions[0](2), 6)?
 // expect-formatted:
-// expect-formatted: \tnested := fn(value Int) {
+// expect-formatted: \tnested := fn(value UInt) {
 // expect-formatted: \t\tinner := () => "text"
 // expect-formatted: \t\treturn value + inner().scalar_length()
 // expect-formatted: \t}

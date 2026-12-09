@@ -134,15 +134,15 @@ All slice operations include `start` and exclude `end`. Let `n` be the receiver'
 
 | Operation | Bounds and result |
 | --- | --- |
-| `String.slice(start:, end:)` | Add `n` to each negative bound, then clamp each to `0..n`. A start at or past the end gives `""`. A bound inside a scalar moves inward (start forward, end backward), so the result is whole characters. Returns a `String`; it never fails. |
-| `List.slice(start:, end:)` | Require `0 <= start <= end <= n`. Invalid bounds, negative ones included, return an `Error` of kind `"ERANGE"`; success is a new owned List with independent storage. |
-| `Bytes.slice(start:, end:)` | Require `0 <= start <= end <= n`. Invalid bounds, negative ones included, return an `Error` of kind `"ERANGE"`; success is an owned copy of the selected bytes. |
+| `String.slice(start:, end:)` | Bounds are `UInt`; clamp each to `0..n`. A start at or past the end gives `""`. A bound inside a scalar moves inward (start forward, end backward), so the result is whole characters. Returns a `String`; it never fails. |
+| `List.slice(start:, end:)` | Require `0 <= start <= end <= n`. Invalid bounds return an `Error` of kind `"ERANGE"`; success is a new owned List with independent storage. |
+| `Bytes.slice(start:, end:)` | Require `0 <= start <= end <= n`. Invalid bounds return an `Error` of kind `"ERANGE"`; success is an owned copy of the selected bytes. |
 
 `String.view(start, end)` takes the same byte bounds as `slice` and borrows the range without copying. `Bytes.view(start, end)` does the same for bytes. A bound outside the receiver, or inside a scalar of a String, raises a fault, not an `Error`. The receiver must stay unchanged while the view is used, and storing or returning a view is rejected. Call `.clone()` on the view to keep an independent value. Use `String.slice` when you want an owned copy that never faults.
 
 `String.view_bytes()` borrows the UTF-8 bytes of the whole text as `Bytes` without copying, where `to_bytes()` copies them. It follows the same rule as `view`: the text must stay unchanged while the bytes are used, storing or returning them is rejected, and `.clone()` keeps an independent `Bytes`. The bytes of a temporary receiver are copied, because the temporary does not outlive the call.
 
-Equal bounds give an empty range. List and Bytes bounds are never clamped or swapped: `xs.slice(start: 0, end: n + 1)` is an `"ERANGE"` error, not a fault. `String.slice` clamps instead: `"aé🙂z".slice(start: -5, end: 7)` is `"🙂"`; `slice(start: 3, end: 1)` is `""`, `slice(start: 2, end: 7)` (inside `é`) is `"🙂"`, and `slice(start: 1, end: 12)` is `"é🙂z"`. See the [String](../../standard-library/reference/prelude.md#string), [collection](../../standard-library/reference/collections/collections.ms.md), and [Bytes](../../standard-library/reference/bytes.ms.md) references.
+Equal bounds give an empty range. List and Bytes bounds are never clamped or swapped: `xs.slice(start: 0, end: n + 1)` is an `"ERANGE"` error, not a fault. `String.slice` clamps instead: `"aé🙂z".slice(start: 0, end: 7)` is `"aé🙂"`; `slice(start: 3, end: 1)` is `""`, `slice(start: 2, end: 7)` (inside `é`) is `"🙂"`, and `slice(start: 1, end: 12)` is `"é🙂z"`. See the [String](../../standard-library/reference/prelude.md#string), [collection](../../standard-library/reference/collections/collections.ms.md), and [Bytes](../../standard-library/reference/bytes.ms.md) references.
 
 ## Replacing text
 
@@ -156,7 +156,7 @@ For example, `"draft draft".replace("draft", "ready")` produces `"ready ready"`,
 | --- | --- |
 | `String` | `to_bytes() Bytes`; `parse_int() Int?`; `parse_float() Float?` |
 | `Bytes(values List[UInt8])` | Immutable bytes; `Bytes([104, 105])` types its literals as `UInt8`, so a value outside 0–255 is a compile error |
-| `Bytes` | `length() Int`; `get(index Int) UInt8`; `get_or(index Int, default UInt8?) UInt8`; `[index] UInt8`; `concat(other Bytes) Bytes` |
+| `Bytes` | `length() UInt`; `get(index UInt) UInt8`; `get_or(index UInt, default UInt8?) UInt8`; `[index] UInt8`; `concat(other Bytes) Bytes` |
 | `Bytes` | `decode_utf8() String?`; `decode_utf8_range(start Int, end Int) String?` |
 | `String`, `Bytes` | `String.into_bytes() Bytes` and `Bytes.into_string() String?` consume the receiver and reuse its buffer, so a large value is not copied; `to_bytes` and `decode_utf8` borrow and copy |
 | `Bytes` | `values() List[UInt8]`; a fresh mutable list of the bytes, one byte per element |

@@ -1,4 +1,4 @@
-// conform: tags=control-flow,fuzz,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=control-flow,fuzz,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 8
 // conform: deterministic=true

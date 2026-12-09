@@ -14,8 +14,8 @@ fn total_get(rows List[List[Int]], slot Int) Int {
 	return total
 }
 
-fn lengths(rows List[List[String]]) Int {
-	var total = 0
+fn lengths(rows List[List[String]]) UInt {
+	var total UInt = 0
 	for word in rows[1] {
 		total += word.length()
 	}

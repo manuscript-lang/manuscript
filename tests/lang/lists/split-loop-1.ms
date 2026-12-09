@@ -22,8 +22,8 @@ fn first_long(text String) String {
 	return "none"
 }
 
-fn count(text String) Int {
-	var n = 0
+fn count(text String) UInt {
+	var n UInt = 0
 
 	for p in text.split(",") {
 		if p == "skip" {
@@ -48,7 +48,7 @@ fn main() Void {
 		f"\n{first_long("a,bbbbb,cc")} {first_long("a,b")} {count("ab,skip,cde,stop,zzz")}\n"
 	)
 
-	var t = 0
+	var t UInt = 0
 	for q in "héllo wörld".split("") {
 		t += q.scalar_length()
 	}
@@ -76,26 +76,26 @@ fn main() Void {
 	say("\n")
 }
 
-fn let_form(text String) Int {
+fn let_form(text String) UInt {
 	parts := text.split(",")
-	var total = 0
+	var total UInt = 0
 	for p in parts {
 		total += p.length()
 	}
 	return total
 }
 
-fn let_kept(text String) Int {
+fn let_kept(text String) UInt {
 	parts := text.split(",")
-	var total = 0
+	var total UInt = 0
 	for p in parts {
 		total += p.length()
 	}
 	return total + parts.length()
 }
 
-fn nested(text String) Int {
-	var total = 0
+fn nested(text String) UInt {
+	var total UInt = 0
 	for line in text.split(";") {
 		for cell in line.split(",") {
 			total += cell.length()
@@ -104,15 +104,15 @@ fn nested(text String) Int {
 	return total
 }
 
-fn closure_keeps(text String) Int {
+fn closure_keeps(text String) UInt {
 	var fs = text.split(",").map(
 		p => {
 			kept := p.clone()
-			return fn() Int => return kept.length()
+			return fn() UInt => return kept.length()
 		}
 	)
 
-	var t = 0
+	var t UInt = 0
 	for f in fs {
 		t += f()
 	}

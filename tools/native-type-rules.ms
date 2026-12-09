@@ -41,7 +41,7 @@ fn is_identifier(c String) Bool {
 
 // The identifier at the start of `text`.
 fn leading_name(text String) String {
-	var end = 0
+	var end UInt = 0
 	while end < text.length() and is_identifier(text.slice(end, end + 1)) {
 		end += 1
 	}

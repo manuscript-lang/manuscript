@@ -13,8 +13,7 @@ export fn main() Int {
 	l1 := [1, 2, 3].take(0)
 	say(f"l1 = {l1} len {l1.length()}")
 
-	var l2 = l1.clone()
-	l2.append(32)
+	l2 := l1.concat([32])
 	say(f"l2 = {l2} len {l2.length()}")
 
 	b3 := (true and ("" + "MiXeD CaSe").is_empty())
@@ -29,7 +28,7 @@ export fn main() Int {
 	i5 := ((((-1) - 740659755193) - ((-35) % 36)) + 22)
 	say(f"i5 = {i5}")
 
-	i6 := (l1.length() + (-((-43) + (-40))))
+	i6 := ((l1.length().to_int() or 0) + (-((-43) + (-40))))
 	say(f"i6 = {i6}")
 
 	b7 := (not (((-18) * i5) < (i6 - i6)))
@@ -49,4 +48,4 @@ export fn main() Int {
 // expect-stdout: i6 = 83
 // expect-stdout: b7 = true
 // expect-stderr: Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-// expect-stderr:   at seed-0373.ms:39 in main
+// expect-stderr:   at seed-0373.ms:38 in main

@@ -10,17 +10,17 @@ fn body(l Line) String {
 	return l.text.trim().clone()
 }
 
-fn size(l Line) Int {
+fn size(l Line) UInt {
 	return body(l).length()
 }
 
 export fn main() Int {
-	var total = 0
+	var total UInt = 0
 
 	for i in 0..20 {
 		l := Line(f"  a line of text that is long enough to live on the heap {i}  ")
 		total += size(l)
 	}
 
-	return total - total
+	return (total - total).to_int() or 1
 }

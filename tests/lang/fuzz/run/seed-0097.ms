@@ -20,18 +20,17 @@ export fn main() Int {
 	l1 := [3, (-14)]
 	say(f"l1 = {l1} len {l1.length()}")
 
-	i2 := l1.length()
+	i2 := (l1.length().to_int() or 0)
 	say(f"i2 = {i2}")
 	say(
 		f"{((34 % i2) / i2)} {i2} {(((34 % i2) / i2) < i2)} sum {((34 % i2) / i2) + i2}"
 	)
 
-	b3 := (((i2 - (-15)) * l1.length()) > ((i2 + 36) + 16))
+	b3 := (((i2 - (-15)) * (l1.length().to_int() or 0)) > ((i2 + 36) + 16))
 	say(f"b3 = {b3}")
 
 	s4 := (
-		"ms".replace("line\nbreak", "")
-		+ (f"{(i2 + (-15))}:" + ("42" + "hello world"))
+		"ms".replace("line\nbreak", "") + (f"{(i2 + (-15))}:" + ("42" + "hello world"))
 	)
 	say(f"s4 = [{s4}]")
 

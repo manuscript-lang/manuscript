@@ -54,7 +54,7 @@ WS_OP_BINARY := 2
 WS_OP_CLOSE := 8
 WS_OP_PING := 9
 WS_OP_PONG := 10
-WS_MAX_CONTROL := 125
+WS_MAX_CONTROL UInt := 125
 WS_CLOSE_NORMAL := 1000
 WS_CLOSE_GOING_AWAY := 1001
 WS_CLOSE_PROTOCOL_ERROR := 1002
@@ -71,8 +71,8 @@ WS_CLOSE_TRY_AGAIN := 1013
 WS_CLOSE_TLS := 1015
 WS_CONTROL_WRITE_NS := 1000000000
 WS_CLOSE_WRITE_NS := 100000000
-WS_HEAD_LIMIT := 1048576
-I64_MAX := 9223372036854775807
+WS_HEAD_LIMIT UInt := 1048576
+I64_MAX UInt := 9223372036854775807
 
 fn ws_truncated_text() String {
 	return "connection closed before the exchange completed"
@@ -129,7 +129,7 @@ extern fn msrt_shield_exit() Void
 
 extern type WsQueueNode {
 	buf Ptr[UInt8]?
-	len Int
+	len UInt
 	next Ptr[WsQueueNode]?
 }
 
@@ -140,7 +140,7 @@ extern type WsShared {
 	closed, failed, reading, flushing Int
 	write_kind Int
 	write_err_ptr Ptr[UInt8]?
-	write_err_len Int
+	write_err_len UInt
 	head, tail Ptr[WsQueueNode]?
 }
 
@@ -237,7 +237,7 @@ fn move WsExchangeGuard.close() Void! {
 export type NativeWebSocket {
 	conn NativeConnection
 	client, compress, has_limit Bool
-	max_message_bytes Int
+	max_message_bytes UInt
 	subprotocol String
 	leftover Bytes
 	shared Ptr[WsShared]?
@@ -270,15 +270,17 @@ type WsPollResult {
 
 export type WsDecoder {
 	server, deflate, has_limit Bool
-	limit Int
+	limit UInt
 	input BytesBuilder
-	start, stage, opcode Int
+	start UInt
+	stage, opcode Int
 	fin, masked Bool
-	key0, key1, key2, key3, remaining, mask_pos Int
+	key0, key1, key2, key3 Int
+	remaining, mask_pos UInt
 	control BytesBuilder
 	message_phase, msg_kind Int
 	compressed Bool
-	wire_len Int
+	wire_len UInt
 	message BytesBuilder
 }
 
@@ -304,11 +306,11 @@ fn WsDecoder.in_message() Bool {
 	return self.message_phase != PHASE_NONE
 }
 
-fn WsDecoder.avail_len() Int {
+fn WsDecoder.avail_len() UInt {
 	return self.input.length() - self.start
 }
 
-fn WsDecoder.byte_at(offset Int) Int {
+fn WsDecoder.byte_at(offset UInt) Int {
 	return self.input.get(self.start + offset).to_int()
 }
 
@@ -349,7 +351,7 @@ fn WsDecoder.check_first_two(b0, b1 Int) WsPollResult? {
 	if rsv3 { reasons = append_reason(reasons, "RSV3 set") }
 
 	if is_control_opcode(opcode) {
-		if (b1 % 128) > WS_MAX_CONTROL {
+		if ((b1 % 128).to_uint64() or 0) > WS_MAX_CONTROL {
 			reasons = append_reason(reasons, "len > 125 for control")
 		}
 		if not fin { reasons = append_reason(reasons, "FIN not set on control") }
@@ -371,9 +373,12 @@ fn WsDecoder.check_first_two(b0, b1 Int) WsPollResult? {
 	return self.fail_text(reasons)
 }
 
-fn var WsDecoder.accept_data_header(opcode, length Int, compressed Bool) WsPollResult? {
+fn var WsDecoder.accept_data_header(
+	opcode Int, length UInt, compressed Bool
+) WsPollResult? {
 	starts := opcode != WS_OP_CONT
-	base := if starts { 0 } else { self.wire_len }
+	var base UInt = 0
+	if not starts { base = self.wire_len }
 	if length > self.limit or base > self.limit - length { return self.fail_limit() }
 
 	self.wire_len = base + length
@@ -398,17 +403,17 @@ fn var WsDecoder.step_header() WsPollResult? {
 
 	short_len := b1 % 128
 	masked := b1 >= 128
-	ext := if short_len == 126 {
-		2
-	} else if short_len == 127 {
-		8
-	} else {
-		0
-	}
-	total := 2 + ext + (if masked { 4 } else { 0 })
-	if avail < total { return WsPollResult(status: POLL_WAIT, event: null, err: null) }
+	var ext UInt = 0
 
-	var length = short_len
+	if short_len == 126 { ext = 2 } else if short_len == 127 { ext = 8 }
+
+	var total UInt = 2 + ext
+	if masked { total += 4 }
+	if avail < total {
+		return WsPollResult(status: POLL_WAIT, event: null, err: null)
+	}
+
+	var length UInt = short_len.to_uint64() or 0
 
 	if short_len == 126 {
 		length = (
@@ -417,12 +422,12 @@ fn var WsDecoder.step_header() WsPollResult? {
 			.view(self.start + 2, self.start + 4)
 			.uint16_be(0)
 			.get_or(0)
-		).to_int()
+		).to_uint64()
 	} else if short_len == 127 {
 		wide := self.input.view(self.start + 2, self.start + 10).int64_be(0).get_or(-1)
 		if wide < 0 { return self.fail_limit() }
 
-		length = wide
+		length = wide.to_uint64() or 0
 	}
 
 	if (short_len == 126 and length < 126) or (short_len == 127 and length < 65536) {
@@ -460,7 +465,7 @@ fn var WsDecoder.step_header() WsPollResult? {
 	return null
 }
 
-fn var WsDecoder.append_masked(take Int, to_control Bool) Void {
+fn var WsDecoder.append_masked(take UInt, to_control Bool) Void {
 	if not self.masked {
 		slice := self.input.view(self.start, self.start + take).clone()
 
@@ -474,18 +479,19 @@ fn var WsDecoder.append_masked(take Int, to_control Bool) Void {
 	}
 
 	var phase = self.mask_pos % 4
-	var i = 0
+	var i UInt = 0
 
 	while i < take {
-		kb := if phase == 0 {
-			self.key0
+		var kb = self.key3
+
+		if phase == 0 {
+			kb = self.key0
 		} else if phase == 1 {
-			self.key1
+			kb = self.key1
 		} else if phase == 2 {
-			self.key2
-		} else {
-			self.key3
+			kb = self.key2
 		}
+
 		x := (self.byte_at(i) ^ kb).to_uint8() or 0
 
 		if to_control {
@@ -560,7 +566,7 @@ fn var WsDecoder.finish_message() WsPollResult {
 	var data = self.message.drain()
 
 	if self.compressed {
-		max_opt Int? := if self.has_limit { self.limit } else { null }
+		max_opt UInt? := if self.has_limit { self.limit } else { null }
 		inf := zlib_ws_inflate(data, max_opt)
 
 		if inf.is_error() {
@@ -679,7 +685,7 @@ fn alloc_queue_node(data Bytes) Ptr[WsQueueNode]? {
 	return ptr
 }
 
-fn err_str_from_c(ptr Ptr[UInt8]?, len Int) String {
+fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
 	if ptr == null or len <= 0 { return "failed" }
 	return msrt_bytes_from_ptr(ptr.as_const(), len).decode_utf8() or "failed"
 }
@@ -868,16 +874,17 @@ fn append_frame(
 	b0 := opcode % 16 + (if fin { 128 } else { 0 }) + (if rsv1 { 64 } else { 0 })
 	mask_bit := if masked { 128 } else { 0 }
 	plen := payload.length()
+	plen_int := plen.to_int() or 0
 	out.append(b0.to_uint8() or 0)
 
 	if plen < 126 {
-		out.append((mask_bit + plen).to_uint8() or 0)
+		out.append((mask_bit + plen_int).to_uint8() or 0)
 	} else if plen <= 65535 {
 		out.append((mask_bit + 126).to_uint8() or 0)
-		out.append_uint16_be(plen.to_uint16() or 0)
+		out.append_uint16_be(plen_int.to_uint16() or 0)
 	} else {
 		out.append((mask_bit + 127).to_uint8() or 0)
-		out.append_int64_be(plen)
+		out.append_int64_be(plen_int)
 	}
 
 	if not masked {
@@ -890,7 +897,7 @@ fn append_frame(
 	out.append(k2.to_uint8() or 0)
 	out.append(k3.to_uint8() or 0)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < plen {
 		m := i % 4
@@ -1489,7 +1496,7 @@ fn time_left(start, timeout_ns Int) Duration? {
 
 fn open_session(
 	sh Ptr[WsShared], move conn NativeConnection, client, compress, has_limit Bool,
-	max_bytes Int, subprotocol String, move leftover Bytes
+	max_bytes UInt, subprotocol String, move leftover Bytes
 ) NativeWebSocket {
 	return NativeWebSocket(
 		shared: sh, conn: conn, client: client, compress: compress,
@@ -1516,9 +1523,9 @@ fn ws_dial_connect(
 
 export fn ws_dial(
 	net NativeNetwork, url String, headers HttpHeaders, subprotocols List[String],
-	tls TlsOptions, compression Bool, max_message_bytes, timeout_ns Int?
+	tls TlsOptions, compression Bool, max_message_bytes UInt?, timeout_ns Int?
 ) NativeWebSocket! {
-	if max_message_bytes != null and max_message_bytes <= 0 {
+	if max_message_bytes != null and max_message_bytes == 0 {
 		return error(invalid_input())
 	}
 	if timeout_ns != null and timeout_ns < 0 {
@@ -1630,9 +1637,9 @@ export fn ws_dial(
 
 export fn ws_server_upgrade(
 	exchange_addr Int, hdrs HttpHeaders, allowed_origins, subprotocols List[String],
-	max_message_bytes Int?, ws_ref WsExchangeRef
+	max_message_bytes UInt?, ws_ref WsExchangeRef
 ) NativeWebSocket! {
-	if max_message_bytes != null and max_message_bytes <= 0 {
+	if max_message_bytes != null and max_message_bytes == 0 {
 		return error(invalid_input())
 	}
 

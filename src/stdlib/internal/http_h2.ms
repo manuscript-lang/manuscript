@@ -38,7 +38,7 @@ H2_FRAME_WINDOW_UPDATE := 8
 H2_HCAT_REQUEST := 0
 H2_ERR_DEFERRED := -508
 H2_DATA_EOF := 1
-H2_CHUNK_MAX := 16384
+H2_CHUNK_MAX UInt := 16384
 
 export extern type NgNv {
 	name, value ConstPtr[UInt8]?
@@ -87,13 +87,13 @@ extern type NgSettingsEntry {
 
 export extern type H2NvNode {
 	name, value Ptr[UInt8]?
-	namelen, valuelen Int64
+	namelen, valuelen UInt64
 	next Ptr[H2NvNode]?
 }
 
 export extern type H2ChunkNode {
 	data Ptr[UInt8]?
-	len Int64
+	len UInt64
 	next Ptr[H2ChunkNode]?
 }
 
@@ -102,7 +102,7 @@ export extern type H2EventNode {
 	end_stream, oversized UInt8
 	error_code UInt32
 	data Ptr[UInt8]?
-	data_len Int64
+	data_len UInt64
 	fields Ptr[H2NvNode]?
 	next Ptr[H2EventNode]?
 }
@@ -126,7 +126,7 @@ export extern type NgH2State {
 }
 
 export type H2SendChunk {
-	len Int
+	len UInt
 	ok Bool
 	ptr ConstPtr[UInt8]?
 }
@@ -229,7 +229,7 @@ export fn h2_free_u8(ptr Ptr[UInt8]?) Void {
 	if ptr != null { free(ptr) }
 }
 
-export fn h2_chunk_wrap(data Ptr[UInt8]?, len Int) Ptr[H2ChunkNode]? {
+export fn h2_chunk_wrap(data Ptr[UInt8]?, len UInt) Ptr[H2ChunkNode]? {
 	raw := calloc(to_csize(1), to_csize(c_size[H2ChunkNode]()))
 	if raw == null { return null }
 
@@ -264,7 +264,7 @@ export fn h2_chunk_free_all(head Ptr[H2ChunkNode]?) Void {
 	}
 }
 
-fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
+fn copy_c_bytes(src ConstPtr[UInt8], n UInt) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
 	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }
@@ -275,7 +275,7 @@ fn copy_c_bytes(src ConstPtr[UInt8], n Int) Ptr[UInt8]? {
 	return dst
 }
 
-fn copy_bytes_slice_to_c(hold b Bytes, off, n Int) Ptr[UInt8]? {
+fn copy_bytes_slice_to_c(hold b Bytes, off, n UInt) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
 	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }
@@ -431,9 +431,9 @@ fn cb_on_header(
 	var s = st.read()
 	if s.hdr_stream != stream_id or s.hdr_oversized != 0 { return 0 }
 
-	nl := namelen.to_int() or 0
-	vl := valuelen.to_int() or 0
-	s.hdr_bytes += nl + vl + 32
+	nl := namelen
+	vl := valuelen
+	s.hdr_bytes += (nl + vl + 32).to_int() or 0
 
 	if s.max_header_bytes > 0 and s.hdr_bytes > s.max_header_bytes {
 		s.hdr_oversized = 1
@@ -479,8 +479,8 @@ fn cb_on_data_chunk(
 	sess Ptr[Void], flags UInt8, stream_id Int32, data ConstPtr[UInt8], len CSize,
 	user Ptr[Void]
 ) CInt {
-	n := len.to_int() or 0
-	if n <= 0 { return 0 }
+	n := len
+	if n == 0 { return 0 }
 
 	st Ptr[NgH2State] := user
 	dcopy := copy_c_bytes(data, n)
@@ -652,10 +652,10 @@ fn cb_read_body(
 
 	if head != null {
 		var ch = head.read()
-		cap := length.to_int() or 0
+		cap := length
 
 		if ch.len <= cap {
-			take := ch.len
+			take UInt := ch.len
 			dp := ch.data
 			if take > 0 and dp != null {
 				void memcpy(buf, dp.as_const(), to_csize(take))
@@ -669,7 +669,7 @@ fn cb_read_body(
 			if next == null and out.eof != 0 {
 				data_flags.write(to_u32(H2_DATA_EOF))
 			}
-			return take
+			return take.to_int() or 0
 		}
 
 		dp := ch.data
@@ -683,7 +683,7 @@ fn cb_read_body(
 			ch.len = rem
 		}
 
-		return cap
+		return cap.to_int() or 0
 	}
 
 	if out.eof != 0 {
@@ -827,13 +827,14 @@ export fn h2_recv(st Ptr[NgH2State], hold data Bytes) Int {
 
 export fn h2_send_next(st Ptr[NgH2State]) H2SendChunk {
 	ng := st.read().ng
-	if ng == null { return H2SendChunk(ptr: null, len: -1, ok: false) }
+	if ng == null { return H2SendChunk(ptr: null, len: 0, ok: false) }
 
 	var dp ConstPtr[UInt8]? = null
 	got := nghttp2_session_mem_send2(ng, pointer_to(dp))
-	if got < 0 { return H2SendChunk(ptr: null, len: got, ok: false) }
+	n := got.to_uint64()
+	if n == null { return H2SendChunk(ptr: null, len: 0, ok: false) }
 
-	return H2SendChunk(ptr: dp, len: got, ok: true)
+	return H2SendChunk(ptr: dp, len: n, ok: true)
 }
 
 export fn h2_want_write(st Ptr[NgH2State]) Bool {
@@ -843,7 +844,7 @@ export fn h2_want_write(st Ptr[NgH2State]) Bool {
 	return nghttp2_session_want_write(ng) != 0
 }
 
-export fn h2_consume(st Ptr[NgH2State], stream_id, n Int) Void {
+export fn h2_consume(st Ptr[NgH2State], stream_id Int, n UInt) Void {
 	ng := st.read().ng
 	if ng != null and n > 0 {
 		void nghttp2_session_consume(ng, to_i32(stream_id), to_csize(n))
@@ -859,13 +860,13 @@ export fn h2_window_available(st Ptr[NgH2State], stream_id Int) Int {
 	return if sw < cw { sw } else { cw }
 }
 
-fn lower_bytes_copy(hold src Bytes, off, len Int) Bytes {
-	if len <= 0 { return Bytes([0]) }
+fn lower_bytes_copy(hold src Bytes, off, len UInt) Bytes {
+	if len == 0 { return Bytes([0]) }
 
 	var out = BytesBuilder()
 	out.reserve(len)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < len {
 		out.append(to_u8(header_ascii_lower(src[off + i].to_int())))
@@ -877,7 +878,7 @@ fn lower_bytes_copy(hold src Bytes, off, len Int) Bytes {
 
 export fn h2_submit_head(
 	st Ptr[NgH2State], stream_id, status Int, hold hdrs HeaderStore, has_hdrs Bool,
-	content_type, date_val String, has_content_len Bool, content_len Int, nosniff,
+	content_type, date_val String, has_content_len Bool, content_len UInt, nosniff,
 	has_body Bool
 ) Bool {
 	var s = st.read()
@@ -895,23 +896,23 @@ export fn h2_submit_head(
 	}
 
 	if has_hdrs {
-		gc := hdrs.groups.length() / 4
+		gc UInt := hdrs.groups.length() / 4
 		bv := hdrs.blob.view(0, hdrs.blob.length())
-		var g = 0
+		var g UInt = 0
 
 		while g < gc {
 			gb := g * 4
-			noff := hdrs.groups[gb]
-			nlen := hdrs.groups[gb + 1]
-			vfirst := hdrs.groups[gb + 2]
-			vcount := hdrs.groups[gb + 3]
+			noff UInt := hdrs.groups[gb]
+			nlen UInt := hdrs.groups[gb + 1]
+			vfirst UInt := hdrs.groups[gb + 2]
+			vcount UInt := hdrs.groups[gb + 3]
 			lname := lower_bytes_copy(bv, noff, nlen)
-			var v = 0
+			var v UInt = 0
 
 			while v < vcount {
-				vi := (vfirst + v) * 2
-				vo := hdrs.vals[vi]
-				vl := hdrs.vals[vi + 1]
+				vi UInt := (vfirst + v) * 2
+				vo UInt := hdrs.vals[vi]
+				vl UInt := hdrs.vals[vi + 1]
 				vbytes := if vl > 0 {
 					bv.view(vo, vo + vl).clone()
 				} else {
@@ -950,11 +951,11 @@ export fn h2_submit_head(
 
 	dummy_ptr := dummy.view(0, 1).data()
 	var nva = nva_res.get()
-	var j = 0
+	var j UInt = 0
 
 	while j < nv_count {
-		nlen := name_keep[j].length()
-		vlen := val_keep[j].length()
+		nlen UInt := name_keep[j].length()
+		vlen UInt := val_keep[j].length()
 		nptr := if nlen > 0 { name_keep[j].data() } else { dummy_ptr }
 		vptr := if vlen > 0 { val_keep[j].data() } else { dummy_ptr }
 		nva.set(
@@ -1002,13 +1003,13 @@ export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data Bytes) Bool 
 	node := find_out(st, to_i32(stream_id))
 	if node == null { return false }
 
-	len := data.length()
+	len UInt := data.length()
 	var out = node.read()
-	var off = 0
+	var off UInt = 0
 
 	while off < len {
 		rem := len - off
-		take := if rem > H2_CHUNK_MAX { H2_CHUNK_MAX } else { rem }
+		take UInt := if rem > H2_CHUNK_MAX { H2_CHUNK_MAX } else { rem }
 		dp := copy_bytes_slice_to_c(data, off, take)
 		if dp == null { return false }
 

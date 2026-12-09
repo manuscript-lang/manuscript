@@ -16,14 +16,14 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
 	return gcd(b, a % b)
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 

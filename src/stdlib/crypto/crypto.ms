@@ -103,9 +103,9 @@ export fn xor_bytes(left, right Bytes) Bytes! {
 }
 
 // Derives a key of `length` bytes with PBKDF2-HMAC-SHA-256 and the given iteration
-// count. Returns EINVAL for non-positive iterations or a length outside 1 through
+// count. Returns EINVAL for zero iterations or a length outside 1 through
 // 1048576. `HashAlgorithm.derive_key` accepts other hashes.
-export fn derive_key(password, salt Bytes, iterations, length Int) Bytes! {
+export fn derive_key(password, salt Bytes, iterations, length UInt) Bytes! {
 	return HashAlgorithm.Sha256.derive_key(password, salt, iterations, length)
 }
 
@@ -319,18 +319,18 @@ fn HashAlgorithm.hmac(key, data Bytes) Bytes! {
 }
 
 // Derives a key of `length` bytes with PBKDF2-HMAC using this algorithm and the given
-// iteration count. Returns EINVAL for non-positive iterations or a length outside
+// iteration count. Returns EINVAL for zero iterations or a length outside
 // 1 through 1048576.
-fn HashAlgorithm.derive_key(password, salt Bytes, iterations, length Int) Bytes! {
+fn HashAlgorithm.derive_key(password, salt Bytes, iterations, length UInt) Bytes! {
 	return crypto_derive_key(self, password, salt, iterations, length)
 }
 
 /*
 Derives `length` bytes from `secret` with HKDF (RFC 5869) using this algorithm.
 An empty `salt` uses the algorithm's zero-filled default. Returns EINVAL when
-`length` is not positive or exceeds 255 times the digest size.
+`length` is zero or exceeds 255 times the digest size.
 */
-fn HashAlgorithm.hkdf(secret, salt, info Bytes, length Int) Bytes! {
+fn HashAlgorithm.hkdf(secret, salt, info Bytes, length UInt) Bytes! {
 	return crypto_hkdf(self, secret, salt, info, length)
 }
 

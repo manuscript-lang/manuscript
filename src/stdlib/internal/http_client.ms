@@ -49,7 +49,7 @@ import (
 )
 
 I64_MAX := 9223372036854775807
-BODY_CHUNK := 65536
+BODY_CHUNK UInt := 65536
 
 extern fn ms_sys_monotonic_ns() Int
 
@@ -57,14 +57,14 @@ fn closed_error() Error {
 	return Error("closed", kind: "EBADF")
 }
 
-fn slice_bytes(data Bytes, start, end Int) Bytes {
+fn slice_bytes(data Bytes, start, end UInt) Bytes {
 	if sliced := data.slice(start, end) { return sliced }
 	return Bytes([])
 }
 
 fn trim_ows(data Bytes) Bytes {
-	n := data.length()
-	var start = 0
+	n UInt := data.length()
+	var start UInt = 0
 
 	while start < n {
 		b := data.get(start).to_int()
@@ -73,7 +73,7 @@ fn trim_ows(data Bytes) Bytes {
 		start += 1
 	}
 
-	var end = n
+	var end UInt = n
 
 	while end > start {
 		b := data.get(end - 1).to_int()
@@ -170,11 +170,11 @@ type ParsedHead {
 
 fn decode_head(raw Bytes) ParsedHead! {
 	var records List[Bytes] = []
-	n := raw.length()
-	var at = 0
+	n UInt := raw.length()
+	var at UInt = 0
 
 	while at + 4 <= n {
-		rlen := raw.uint32_be(at).get_or(0).to_int()
+		rlen := raw.uint32_be(at).get_or(0).to_uint64()
 		at += 4
 		if at + rlen > n { return error(Error("malformed response head", kind: "EIO")) }
 
@@ -192,7 +192,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 
 	status_line := records[0]
 	sn := status_line.length()
-	var space = 0
+	var space UInt = 0
 	while space < sn and status_line.get(space).to_int() != 32 {
 		space += 1
 	}
@@ -201,7 +201,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 	ver_text := ver_bytes.decode_utf8() or ""
 	protocol := if ver_text == "HTTP/2" { "HTTP/2.0" } else { ver_text }
 	var status = 0
-	var digits = 0
+	var digits UInt = 0
 
 	while space + 1 + digits < sn {
 		d := status_line.get(space + 1 + digits).to_int()
@@ -223,7 +223,7 @@ fn decode_head(raw Bytes) ParsedHead! {
 	}
 
 	var fields List[RawField] = []
-	var i = 1
+	var i UInt = 1
 
 	while i < records.length() {
 		line := records[i]
@@ -282,8 +282,8 @@ fn find_first_field(fields List[RawField], target String) Bytes? {
 	return null
 }
 
-fn count_field(fields List[RawField], target String) Int {
-	var count = 0
+fn count_field(fields List[RawField], target String) UInt {
+	var count UInt = 0
 	for f in fields {
 		if header_eq_ci(f.name, target) { count += 1 }
 	}
@@ -324,7 +324,7 @@ fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
 
 		canon := header_canonical_name(f.name)
 		var found = false
-		var gi = 0
+		var gi UInt = 0
 
 		while gi < groups.length() {
 			if groups[gi].name == canon {
@@ -457,7 +457,7 @@ export type CurlBody {
 	transfer NativeCurlTransfer
 	head HttpResponseMetadata
 	gzip, closed Bool
-	max_response_bytes Int?
+	max_response_bytes UInt?
 }
 
 fn move CurlBody.close() Void! {
@@ -509,7 +509,7 @@ fn CurlBody.read_all() Bytes! {
 	}
 
 	var out = BytesBuilder()
-	var total = 0
+	var total UInt = 0
 
 	while true {
 		chunk := msstd_curl_transfer_read(self.transfer, BODY_CHUNK)?
@@ -530,15 +530,15 @@ export type CurlBodyReader {
 	decoder ZlibDecoder
 	decoder_init Bool
 	pending Bytes
-	pending_pos, total Int
+	pending_pos, total UInt
 	overflow, eof, closed Bool
 }
 
 fn var CurlBodyReader.emit_pending_slice() Bytes {
-	n := self.pending.length()
+	n UInt := self.pending.length()
 	rem := n - self.pending_pos
-	take := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
-	end := self.pending_pos + take
+	take UInt := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
+	end UInt := self.pending_pos + take
 	slice := slice_bytes(self.pending, self.pending_pos, end)
 	self.pending_pos = end
 
@@ -669,10 +669,7 @@ export fn http_client_open(
 	mi := options.max_idle_connections
 	mh := options.max_header_bytes
 	it := options.idle_timeout
-	if (
-		(mr != null and mr < 0) or (mi != null and mi < 0) or (mh != null and mh <= 0)
-		or (it != null and it.to_nanoseconds() < 0)
-	) {
+	if ((mh != null and mh == 0) or (it != null and it.to_nanoseconds() < 0)) {
 		return error(invalid_input())
 	}
 
@@ -705,12 +702,11 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 
 export fn http_client_send(
 	client NativeHttpClient, method, url String, fields HttpHeaders, body Bytes,
-	max_response_bytes Int?, timeout Duration?
+	max_response_bytes UInt?, timeout Duration?
 ) CurlBody! {
 	if msstd_curl_client_is_closed(client) { return error(closed_error()) }
 	if (
-		(max_response_bytes != null and max_response_bytes < 0)
-		or (timeout != null and timeout.to_nanoseconds() < 0)
+		(timeout != null and timeout.to_nanoseconds() < 0)
 		or not header_valid_name(method.view_bytes())
 		or not outgoing_headers_valid(fields)
 	) {
@@ -733,12 +729,12 @@ export fn http_client_send(
 		0
 	}
 	decompress := msstd_curl_client_decompress(client)
-	max_redirects := msstd_curl_client_max_redirects(client)
+	max_redirects := msstd_curl_client_max_redirects(client).to_uint64()
 	var current = http_url_clone(first_url)
 	var hop_method = method.clone()
 	var hop_headers = fields.clone()
 	var keep_body = true
-	var followed = 0
+	var followed UInt = 0
 
 	while true {
 		if has_deadline and ms_sys_monotonic_ns() >= deadline_ns {
@@ -782,7 +778,7 @@ export fn http_client_send(
 				))
 			}
 
-			if max_redirects >= 0 and followed >= max_redirects {
+			if max_redirects != null and followed >= max_redirects {
 				return error(Error("redirect limit exceeded", kind: "EIO"))
 			}
 			if http_url_is_https(current) and not http_url_is_https(target) {
@@ -826,7 +822,7 @@ fn move OneShotGuard.close() Void! {
 
 fn one_shot_exchange(
 	client NativeHttpClient, method, url String, fields HttpHeaders, body Bytes,
-	max_response_bytes Int?, timeout Duration?
+	max_response_bytes UInt?, timeout Duration?
 ) ClientResponse! {
 	response := http_client_send(
 		client, method, url, fields, body, max_response_bytes, timeout
@@ -838,7 +834,7 @@ fn one_shot_exchange(
 
 export fn http_one_shot_request(
 	net NativeNetwork, method, url String, fields HttpHeaders, body Bytes,
-	max_response_bytes Int?, timeout Duration?
+	max_response_bytes UInt?, timeout Duration?
 ) ClientResponse! {
 	client := msstd_curl_client_open(
 		net, true, 10, false, 0, 0, false, 0, false, false, "", "", ""

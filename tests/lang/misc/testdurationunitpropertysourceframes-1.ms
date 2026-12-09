@@ -10,7 +10,7 @@ test "negative unit overflow" {
 }
 
 test "receiver fault comes first" {
-	_impossible := (1 / "".length()).minutes()
+	_impossible := (1 / ("".length().to_int() or 0)).minutes()
 }
 
 test "continues with valid units" {

@@ -19,13 +19,13 @@ import (
 // Set the bounds when the input is untrusted.
 export type JsonOptions {
 	// Maximum UTF-8 input bytes before parsing; null adds no input-size budget.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Maximum container nesting; a root scalar has depth zero, and a root container
 	// depth one.
-	max_depth Int? = null
+	max_depth UInt? = null
 	// Maximum parsed containers and scalar values, excluding object keys; null adds no
 	// count budget.
-	max_values Int? = null
+	max_values UInt? = null
 	// True ignores object members that are not fields of `T`; false makes them return
 	// `EBADMSG`.
 	ignore_unknown_fields Bool = true
@@ -35,9 +35,9 @@ export type JsonOptions {
 // rejection of values without a JSON form.
 export type StringifyOptions {
 	// Maximum encoded UTF-8 bytes; null adds no output budget.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Spaces per indentation level; null writes compact JSON.
-	indent Int? = null
+	indent UInt? = null
 	// True makes any value without a JSON form, anywhere in the document, return
 	// `EBADMSG`.
 	strict Bool = false
@@ -124,10 +124,10 @@ fn hold JsonValue.get_in(keys List[String]) &JsonValue? {
 // Returns the array element at `index`. An
 // index out of range, or a value that is not an array, returns `null`. The result
 // borrows from the receiver.
-fn hold JsonValue.get_index(index Int) &JsonValue? {
+fn hold JsonValue.get_index(index UInt) &JsonValue? {
 	match self {
 		ArrayValue(values) => {
-			if index < 0 or index >= values.length() { return null }
+			if index >= values.length() { return null }
 			return values[index]
 		}
 		_ => return null
@@ -314,8 +314,7 @@ fail the `Data` bound at compile time. A field holding `null` is still omitted.
 
 `indent` pretty-prints with that many spaces per level, at most 10; null or 0 is compact. Empty
 containers stay `{}` and `[]`, and a space follows each colon. `max_bytes` bounds the output,
-indentation included; exceeding it returns `EOVERFLOW`. A negative bound or indent returns
-`EINVAL`.
+indentation included; exceeding it returns `EOVERFLOW`.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
@@ -342,9 +341,9 @@ export fn stringify[T Data](
 }
 
 // The member of `value` at `keys[from:]`, read one object level at a time.
-fn member_path(hold value JsonValue, keys List[String], from Int) &JsonValue? {
+fn member_path(hold value JsonValue, keys List[String], from UInt) &JsonValue? {
 	if from >= keys.length() { return null }
-	if from == keys.length() - 1 {
+	if from + 1 == keys.length() {
 		return value.get(keys[from])
 	}
 
@@ -359,7 +358,8 @@ fn member_path(hold value JsonValue, keys List[String], from Int) &JsonValue? {
 type JsonReading[T Data] {
 	options JsonOptions
 	pending BytesBuilder
-	size, depth, mode Int
+	size, depth UInt
+	mode Int
 	in_string, escaped, finished Bool
 	failure Error?
 }
@@ -520,17 +520,6 @@ fn starts_value(byte UInt8) Bool {
 	)
 }
 
-// The error a negative limit reports on the first read, or null.
-fn invalid_limits(options JsonOptions) Error? {
-	if (
-		(options.max_bytes or 0) < 0 or (options.max_depth or 0) < 0
-		or (options.max_values or 0) < 0
-	) {
-		return Error("invalid options", kind: "EINVAL")
-	}
-	return null
-}
-
 /*
 Reads a sequence of JSON values of type `T` from a byte stream, such as JSON Lines or concatenated JSON.
 
@@ -541,18 +530,17 @@ being read is buffered. `T` decodes as in `parse`; the default `JsonValue` keeps
 `options` applies to each value separately: `max_bytes` counts its UTF-8 bytes, `max_depth` its nesting, and
 `max_values` its parsed values; an exceeded limit fails the read with `EOVERFLOW`. Leave the bounds unset only for
 trusted input, because an unterminated value is otherwise buffered without bound. Malformed or truncated
-input fails the read with `EBADMSG`, and negative limits with `EINVAL`. Closing the result closes
+input fails the read with `EBADMSG`. Closing the result closes
 `input`.
 */
 export fn json_reader[T Data = JsonValue](
 	move input ReadStream[Bytes], options JsonOptions = JsonOptions()
 ) ReadStream[T] {
-	failure := invalid_limits(options)
 	return through[Bytes, T](
 		input,
 		JsonReading[T](
 			options: options.clone(), pending: BytesBuilder(), size: 0, depth: 0,
-			mode: 0, in_string: false, escaped: false, finished: false, failure: failure
+			mode: 0, in_string: false, escaped: false, finished: false, failure: null
 		),
 	)
 }
@@ -561,7 +549,7 @@ export fn json_reader[T Data = JsonValue](
 // into `output`.
 type JsonLines[T Data] {
 	output WriteStream[Bytes]
-	max_bytes Int?
+	max_bytes UInt?
 }
 
 fn var JsonLines[T].write(move value T) Void! {
@@ -583,7 +571,7 @@ single line, and ends with a line feed. `max_bytes` bounds one encoded value and
 `EOVERFLOW`. Writes delegate to `output`'s sink, which may wait. `flush().wait()` uses its completion condition; a pipe may retain up to capacity unread values. Closing closes `output`.
 */
 export fn json_writer[T Data](
-	move output WriteStream[Bytes], max_bytes Int? = null
+	move output WriteStream[Bytes], max_bytes UInt? = null
 ) WriteStream[T] {
 	return WriteStream[T](JsonLines[T](output: output, max_bytes: max_bytes))
 }

@@ -8,9 +8,11 @@ import (
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
 )
 
-RE_PATTERN_MAX := 1048576
-I64_MAX := 9223372036854775807
-STRING_MAX_LENGTH := 2147483647
+RE_PATTERN_MAX UInt := 1048576
+I64_MAX UInt := 9223372036854775807
+STRING_MAX_LENGTH UInt := 2147483647
+// A position or id that is absent.
+export NO_POS UInt := 18446744073709551615
 PCRE2_NEWLINE_LF := 2
 PCRE2_COMPILE_OPTS := 0x001A0010  // PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY | PCRE2_NEVER_BACKSLASH_C
 PCRE2_NO_UTF_CHECK := 0x40000000
@@ -25,7 +27,7 @@ PCRE2_HEAP_LIMIT := 32768
 
 extern type ReState {
 	gen, code, ctx Ptr[Void]?
-	slots Int64
+	slots UInt64
 }
 
 extern type OvPair {
@@ -42,7 +44,7 @@ extern fn msrt_refbox_put_cache(box, value Ptr[Void]) UInt8
 
 extern fn msstd_re_gen() Ptr[Void]?
 
-extern fn msstd_re_wrap(gen, code, ctx Ptr[Void], slots Int64) Regex
+extern fn msstd_re_wrap(gen, code, ctx Ptr[Void], slots UInt64) Regex
 
 extern fn pcre2_general_context_free_8(g Ptr[Void]) Void
 
@@ -86,19 +88,19 @@ fn c_u32(v Int) UInt32 {
 	return v.to_uint32() or 0
 }
 
-fn c_size_of(v Int) CSize {
-	return v.to_uint64() or 0
+fn c_size_of(v UInt) CSize {
+	return v
 }
 
 fn re_state(re Regex) ReState {
 	return msrt_refbox_ptr(re).read()
 }
 
-fn ms_re_slots(re Regex) Int {
-	return re_state(re).slots.to_int()
+fn ms_re_slots(re Regex) UInt {
+	return re_state(re).slots
 }
 
-fn msstd_re_group_name(re Regex, group Int) String {
+fn msstd_re_group_name(re Regex, group UInt) String {
 	code := re_state(re).code
 	if code == null { return "" }
 
@@ -110,8 +112,8 @@ fn msstd_re_group_name(re Regex, group Int) String {
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMEENTRYSIZE), pointer_to(size))
 	void pcre2_pattern_info_8(cptr, c_u32(PCRE2_INFO_NAMETABLE), pointer_to(tbl_raw))
 
-	n := count.to_int()
-	stride := size.to_int()
+	n := count.to_uint64()
+	stride := size.to_uint64()
 	tbl_nn := tbl_raw
 	if n == 0 or stride <= 2 or tbl_nn == null { return "" }
 
@@ -120,7 +122,7 @@ fn msstd_re_group_name(re Regex, group Int) String {
 
 	for k in 0..n {
 		at := k * stride
-		id := (bytes[at].to_int() << 8) | bytes[at + 1].to_int()
+		id := (bytes[at].to_uint64() << 8) | bytes[at + 1].to_uint64()
 		if id != group { continue }
 
 		var out = BytesBuilder()
@@ -160,11 +162,11 @@ fn borrow_guard(re Regex) ScratchGuard {
 	gen := st.gen
 	if gen == null { return ScratchGuard(re: raw, data: null) }
 
-	md := pcre2_match_data_create_8(c_u32(st.slots.to_int()), gen)
+	md := pcre2_match_data_create_8(st.slots.to_uint32() or 0, gen)
 	return ScratchGuard(re: raw, data: md)
 }
 
-fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start Int) CInt {
+fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start UInt) CInt {
 	st := re_state(re)
 	code := st.code
 	ctx := st.ctx
@@ -190,7 +192,7 @@ fn ms_re_has_match(re Regex, raw Bytes) CInt {
 }
 
 fn ms_re_step(
-	re Regex, data Ptr[Void], raw Bytes, var pos, prev_end, s_out, e_out Int
+	re Regex, data Ptr[Void], raw Bytes, var pos, prev_end, s_out, e_out UInt
 ) CInt {
 	len := raw.length()
 
@@ -200,12 +202,12 @@ fn ms_re_step(
 
 		ov_ptr ConstPtr[OvPair] := pcre2_get_ovector_pointer_8(data)
 		pair := ov_ptr.read()
-		s := pair.start.to_int()
-		e := pair.end.to_int()
+		s := pair.start.to_uint64() or NO_POS
+		e := pair.end.to_uint64() or NO_POS
 		accept := e != pos or s != prev_end
 
 		if e == pos {
-			var step = 1
+			var step UInt = 1
 			while pos + step < len and (raw.get(pos + step).to_int() & 0xC0) == 0x80 {
 				step += 1
 			}
@@ -226,17 +228,15 @@ fn ms_re_step(
 	return 0
 }
 
-fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[Int]) Void {
+fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[UInt]) Void {
 	pair_count := ms_re_slots(re)
 	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
 	ov := p.copy(pair_count * 2)
 
 	for i in 0..pair_count {
 		k := i * 2
-		s := ov[k].to_int()
-		e := ov[k + 1].to_int()
-		slots[k] = if s < 0 { -1 } else { s }
-		slots[k + 1] = if e < 0 { -1 } else { e }
+		slots[k] = ov[k].to_uint64() or NO_POS
+		slots[k + 1] = ov[k + 1].to_uint64() or NO_POS
 	}
 }
 
@@ -253,12 +253,7 @@ fn engine_error[T](rc CInt) T! {
 	return error(Error("regex match failed", kind: "EIO"))
 }
 
-fn is_negative(max Int?) Bool {
-	v := max
-	return v != null and v < 0
-}
-
-fn budget_of(max Int?) Int {
+fn budget_of(max UInt?) UInt {
 	v := max
 	if v != null { return v }
 
@@ -267,8 +262,14 @@ fn budget_of(max Int?) Int {
 
 // ---- pattern dialect screening and error columns ----
 
-fn column_of(pat Bytes, offset Int) Int {
-	var col = 1
+// `count` zero slots.
+fn zeros(count UInt) List[UInt] {
+	var one List[UInt] = [0]
+	return one.repeated(count)
+}
+
+fn column_of(pat Bytes, offset UInt) UInt {
+	var col UInt = 1
 	limit := if offset < pat.length() { offset } else { pat.length() }
 
 	for i in 0..limit {
@@ -288,7 +289,7 @@ fn is_hex(c Int) Bool {
 	return (c >= 48 and c <= 57) or (c >= 97 and c <= 102) or (c >= 65 and c <= 70)
 }
 
-fn hex_escape_ok(pat Bytes, i Int) Bool {
+fn hex_escape_ok(pat Bytes, i UInt) Bool {
 	n := pat.length()
 
 	if i + 2 < n and pat.get(i + 2) == 123 {
@@ -300,7 +301,7 @@ fn hex_escape_ok(pat Bytes, i Int) Bool {
 	return i + 2 < n and is_hex(pat.get(i + 2).to_int())
 }
 
-fn skip_posix_class(pat Bytes, start Int) Int {
+fn skip_posix_class(pat Bytes, start UInt) UInt {
 	n := pat.length()
 	q := pat.get(start + 1)
 	var j = start + 2
@@ -310,10 +311,10 @@ fn skip_posix_class(pat Bytes, start Int) Int {
 
 type ScreenRes {
 	why String
-	at, next Int
+	at, next UInt
 }
 
-fn screen_class(pat Bytes, start Int) ScreenRes {
+fn screen_class(pat Bytes, start UInt) ScreenRes {
 	n := pat.length()
 	var j = start + 1
 	if j < n and pat.get(j) == 94 { j += 1 }
@@ -368,7 +369,7 @@ fn is_flag_byte(c Int) Bool {
 	)
 }
 
-fn flag_flaw(pat Bytes, open Int) ScreenRes {
+fn flag_flaw(pat Bytes, open UInt) ScreenRes {
 	n := pat.length()
 	var seen = [false].repeated(256)
 	var negated = false
@@ -376,6 +377,7 @@ fn flag_flaw(pat Bytes, open Int) ScreenRes {
 
 	while j < n {
 		c := pat.get(j).to_int()
+		cu := pat.get(j).to_uint64()
 		if c == 41 or c == 58 { return ScreenRes(why: "", at: 0, next: open + 1) }
 
 		if c == 45 {
@@ -385,11 +387,11 @@ fn flag_flaw(pat Bytes, open Int) ScreenRes {
 
 			negated = true
 		} else if is_flag_byte(c) {
-			if seen[c] {
+			if seen[cu] {
 				return ScreenRes(why: "duplicate flag", at: j, next: j)
 			}
 
-			seen[c] = true
+			seen[cu] = true
 		} else {
 			return ScreenRes(why: "", at: 0, next: open + 1)
 		}
@@ -400,7 +402,7 @@ fn flag_flaw(pat Bytes, open Int) ScreenRes {
 	return ScreenRes(why: "", at: 0, next: open + 1)
 }
 
-fn screen_group(pat Bytes, start Int) ScreenRes {
+fn screen_group(pat Bytes, start UInt) ScreenRes {
 	n := pat.length()
 	d := if start + 1 < n {
 		pat.get(start + 1).to_int()
@@ -440,7 +442,7 @@ fn screen_group(pat Bytes, start Int) ScreenRes {
 
 fn screen_pattern(pat Bytes) ScreenRes {
 	n := pat.length()
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		b := pat.get(i).to_int()
@@ -489,11 +491,11 @@ fn screen_pattern(pat Bytes) ScreenRes {
 	return ScreenRes(why: "", at: 0, next: i)
 }
 
-fn unclosed_group(pat Bytes) Int {
+fn unclosed_group(pat Bytes) UInt {
 	n := pat.length()
-	var stack List[Int] = []
+	var stack List[UInt] = []
 	var in_class = false
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := pat.get(at).to_int()
@@ -521,11 +523,11 @@ fn unclosed_group(pat Bytes) Int {
 	return stack[stack.length() - 1]
 }
 
-fn unclosed_class(pat Bytes) Int {
+fn unclosed_class(pat Bytes) UInt {
 	n := pat.length()
-	var open = 0
+	var open UInt = 0
 	var in_class = false
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := pat.get(at).to_int()
@@ -549,10 +551,10 @@ fn unclosed_class(pat Bytes) Int {
 	return open
 }
 
-fn duplicate_name(pat Bytes) Int {
+fn duplicate_name(pat Bytes) UInt {
 	n := pat.length()
 	var seen List[Bytes] = []
-	var at = 0
+	var at UInt = 0
 
 	while at + 3 < n {
 		if pat.get(at) == 92 {
@@ -560,7 +562,7 @@ fn duplicate_name(pat Bytes) Int {
 			continue
 		}
 
-		var name = 0
+		var name UInt = 0
 
 		if (
 			pat.get(at) == 40 and pat.get(at + 1) == 63 and pat.get(at + 2) == 80
@@ -659,7 +661,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 			msg = bb.drain_string() or "invalid pattern"
 		}
 
-		col := column_of(pat, off.to_int() or 0)
+		col := column_of(pat, off)
 		return error(Error(f"invalid data: {msg} at column {col}", kind: "EBADMSG"))
 	}
 
@@ -690,7 +692,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 	void pcre2_set_match_limit_8(ctx, c_u32(PCRE2_MATCH_LIMIT))
 	void pcre2_set_depth_limit_8(ctx, c_u32(PCRE2_DEPTH_LIMIT))
 	void pcre2_set_heap_limit_8(ctx, c_u32(PCRE2_HEAP_LIMIT))
-	return ok(msstd_re_wrap(gen, code, ctx, captures.to_int() + 1))
+	return ok(msstd_re_wrap(gen, code, ctx, captures.to_uint64() + 1))
 }
 
 export fn re_compile(pattern String) Regex! {
@@ -723,25 +725,23 @@ export fn re_matches(re Regex, text String) Bool {
 	return ms_re_has_match(re, text.view_bytes()).to_int() == 1
 }
 
-export fn re_find_span(re Regex, text String) List[Int]? {
+export fn re_find_span(re Regex, text String) List[UInt]? {
 	raw := text.view_bytes()
 	guard := borrow_guard(re)
 	data := guard.data
 	if data == null { return null }
 
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc == 1 { return [s, e] }
 
 	return null
 }
 
-export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
-	if is_negative(max_matches) { return invalid_input() }
-
+export fn re_find_all(re Regex, text String, max_matches UInt?) List[String]! {
 	limit := budget_of(max_matches)
 	raw := text.view_bytes()
 	len := raw.length()
@@ -756,10 +756,10 @@ export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
 	if data == null { return limit_exceeded() }
 
 	var out List[String] = []
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 
 	while true {
 		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
@@ -773,9 +773,7 @@ export fn re_find_all(re Regex, text String, max_matches Int?) List[String]! {
 	return ok(out)
 }
 
-export fn re_find_all_spans(re Regex, text String, max_matches Int?) List[Int]! {
-	if is_negative(max_matches) { return invalid_input() }
-
+export fn re_find_all_spans(re Regex, text String, max_matches UInt?) List[UInt]! {
 	limit := budget_of(max_matches)
 	raw := text.view_bytes()
 	len := raw.length()
@@ -789,12 +787,12 @@ export fn re_find_all_spans(re Regex, text String, max_matches Int?) List[Int]! 
 	data := guard.data
 	if data == null { return limit_exceeded() }
 
-	var out List[Int] = []
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
-	var matches = 0
+	var out List[UInt] = []
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
+	var matches UInt = 0
 
 	while true {
 		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
@@ -810,9 +808,7 @@ export fn re_find_all_spans(re Regex, text String, max_matches Int?) List[Int]! 
 	return ok(out)
 }
 
-export fn re_split(re Regex, text String, max_pieces Int?) List[String]! {
-	if is_negative(max_pieces) { return invalid_input() }
-
+export fn re_split(re Regex, text String, max_pieces UInt?) List[String]! {
 	has_max := max_pieces != null
 	raw_limit := budget_of(max_pieces)
 	if has_max and raw_limit == 0 { return limit_exceeded() }
@@ -825,11 +821,11 @@ export fn re_split(re Regex, text String, max_pieces Int?) List[String]! {
 	if data == null { return limit_exceeded() }
 
 	var out List[String] = []
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
-	var piece_start = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
+	var piece_start UInt = 0
 
 	while true {
 		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
@@ -851,15 +847,15 @@ export fn re_captures(re Regex, text String) List[String] {
 	data := guard.data
 	if data == null { return [] }
 
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc != 1 { return [] }
 
 	pair_count := ms_re_slots(re)
-	var slots = [0].repeated(pair_count * 2)
+	var slots = zeros(pair_count * 2)
 	ms_re_copy_slots(re, data, slots)
 
 	var out = List[String](reserve: pair_count)
@@ -867,15 +863,15 @@ export fn re_captures(re Regex, text String) List[String] {
 	for g in 0..pair_count {
 		gs := slots[g * 2]
 		ge := slots[g * 2 + 1]
-		out.append(if gs < 0 { "" } else { text.slice(gs, ge) })
+		out.append(if gs == NO_POS { "" } else { text.slice(gs, ge) })
 	}
 
 	return out
 }
 
-export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[String]]! {
-	if is_negative(max_matches) { return invalid_input() }
-
+export fn re_captures_all(
+	re Regex, text String, max_matches UInt?
+) List[List[String]]! {
 	limit := budget_of(max_matches)
 	raw := text.view_bytes()
 	len := raw.length()
@@ -890,12 +886,12 @@ export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[Str
 	if data == null { return limit_exceeded() }
 
 	pair_count := ms_re_slots(re)
-	var slots = [0].repeated(pair_count * 2)
+	var slots = zeros(pair_count * 2)
 	var out List[List[String]] = []
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 
 	while true {
 		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
@@ -910,7 +906,7 @@ export fn re_captures_all(re Regex, text String, max_matches Int?) List[List[Str
 		for g in 0..pair_count {
 			gs := slots[g * 2]
 			ge := slots[g * 2 + 1]
-			row.append(if gs < 0 { "" } else { text.slice(gs, ge) })
+			row.append(if gs == NO_POS { "" } else { text.slice(gs, ge) })
 		}
 
 		out.append(row)
@@ -925,15 +921,15 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 	data := guard.data
 	if data == null { return [] }
 
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc != 1 { return [] }
 
 	pair_count := ms_re_slots(re)
-	var slots = [0].repeated(pair_count * 2)
+	var slots = zeros(pair_count * 2)
 	ms_re_copy_slots(re, data, slots)
 
 	var out List[String] = []
@@ -941,7 +937,7 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 	for g in 1..pair_count {
 		gs := slots[g * 2]
 		ge := slots[g * 2 + 1]
-		if gs < 0 { continue }
+		if gs == NO_POS { continue }
 
 		name := msstd_re_group_name(re, g)
 		if name.is_empty() { continue }
@@ -953,9 +949,7 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 	return out
 }
 
-export fn re_capture_spans(re Regex, text String, max_captures Int?) List[Int]! {
-	if is_negative(max_captures) { return invalid_input() }
-
+export fn re_capture_spans(re Regex, text String, max_captures UInt?) List[UInt]! {
 	limit := budget_of(max_captures)
 	pair_count := ms_re_slots(re)
 	raw := text.view_bytes()
@@ -970,28 +964,26 @@ export fn re_capture_spans(re Regex, text String, max_captures Int?) List[Int]! 
 	data := guard.data
 	if data == null { return limit_exceeded() }
 
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 	rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
 	if rc == 0 { return ok([]) }
 	if rc < 0 { return engine_error(rc) }
 
-	var slots = [0].repeated(pair_count * 2)
+	var slots = zeros(pair_count * 2)
 	ms_re_copy_slots(re, data, slots)
 
-	var out = List[Int](reserve: 1 + pair_count * 2)
+	var out = List[UInt](reserve: 1 + pair_count * 2)
 	out.append(pair_count)
 	out.extend(slots)
 	return ok(out)
 }
 
 export fn re_capture_all_spans(
-	re Regex, text String, max_matches, max_captures Int?
-) List[Int]! {
-	if is_negative(max_matches) or is_negative(max_captures) { return invalid_input() }
-
+	re Regex, text String, max_matches, max_captures UInt?
+) List[UInt]! {
 	m_limit := budget_of(max_matches)
 	c_limit := budget_of(max_captures)
 	pair_count := ms_re_slots(re)
@@ -1007,14 +999,14 @@ export fn re_capture_all_spans(
 	data := guard.data
 	if data == null { return limit_exceeded() }
 
-	var slots = [0].repeated(pair_count * 2)
-	var out List[Int] = []
-	var matches = 0
-	var used = 0
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
+	var slots = zeros(pair_count * 2)
+	var out List[UInt] = []
+	var matches UInt = 0
+	var used UInt = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
 
 	while true {
 		rc := ms_re_step(re, data, raw, pos, prev_end, s, e)
@@ -1036,7 +1028,7 @@ export fn re_capture_all_spans(
 	return ok(out)
 }
 
-fn append_bounded(var out BytesBuilder, chunk Bytes, limit Int) Bool {
+fn append_bounded(var out BytesBuilder, chunk Bytes, limit UInt) Bool {
 	add := chunk.length()
 	cur := out.length()
 	if add > limit - cur or add > STRING_MAX_LENGTH - cur { return false }
@@ -1045,7 +1037,7 @@ fn append_bounded(var out BytesBuilder, chunk Bytes, limit Int) Bool {
 	return true
 }
 
-fn append_dollar(var out BytesBuilder, limit Int) Bool {
+fn append_dollar(var out BytesBuilder, limit UInt) Bool {
 	cur := out.length()
 	if 1 > limit - cur or 1 > STRING_MAX_LENGTH - cur { return false }
 
@@ -1060,17 +1052,18 @@ fn is_name_byte(b Int) Bool {
 	)
 }
 
-fn parse_group_number(name Bytes) Int? {
-	var at = if not name.is_empty() and name.get(0) == 43 { 1 } else { 0 }
+fn parse_group_number(name Bytes) UInt? {
+	var at UInt = 0
+	if not name.is_empty() and name.get(0) == 43 { at = 1 }
 	if at == name.length() { return null }
 
-	var v = 0
+	var v UInt = 0
 
 	while at < name.length() {
-		d := name.get(at).to_int()
+		d := name.get(at)
 		if d < 48 or d > 57 { return null }
 
-		digit := d - 48
+		digit := d.to_uint64() - 48
 		if v > (I64_MAX - digit) / 10 { return null }
 
 		v = v * 10 + digit
@@ -1080,23 +1073,23 @@ fn parse_group_number(name Bytes) Int? {
 	return v
 }
 
-fn find_group_index(names List[String], group_count Int, key Bytes) Int {
+fn find_group_index(names List[String], group_count UInt, key Bytes) UInt {
 	num := parse_group_number(key)
-	if num != null { return if num < group_count { num } else { -1 } }
-	if key.is_empty() { return -1 }
+	if num != null { return if num < group_count { num } else { NO_POS } }
+	if key.is_empty() { return NO_POS }
 
 	for g in 1..group_count {
 		if names[g].view_bytes() == key { return g }
 	}
-	return -1
+	return NO_POS
 }
 
 fn expand_template(
-	var out BytesBuilder, limit Int, raw, tmpl Bytes, slots List[Int], group_count Int,
-	names List[String]
+	var out BytesBuilder, limit UInt, raw, tmpl Bytes, slots List[UInt],
+	group_count UInt, names List[String]
 ) Bool {
 	tlen := tmpl.length()
-	var at = 0
+	var at UInt = 0
 
 	while at < tlen {
 		dollar_at := tmpl.view(at, tlen).index_of_byte(36)
@@ -1122,8 +1115,8 @@ fn expand_template(
 			continue
 		}
 
-		var key_start = 0
-		var key_end = 0
+		var key_start UInt = 0
+		var key_end UInt = 0
 		var next_at = at
 		var found = false
 
@@ -1157,10 +1150,10 @@ fn expand_template(
 
 		idx := find_group_index(names, group_count, tmpl.view(key_start, key_end))
 
-		if idx >= 0 {
+		if idx != NO_POS {
 			gs := slots[idx * 2]
 			ge := slots[idx * 2 + 1]
-			if gs >= 0 and not append_bounded(out, raw.view(gs, ge), limit) {
+			if gs != NO_POS and not append_bounded(out, raw.view(gs, ge), limit) {
 				return false
 			}
 		}
@@ -1171,9 +1164,9 @@ fn expand_template(
 	return true
 }
 
-export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) String! {
-	if is_negative(max_bytes) { return invalid_input() }
-
+export fn re_replace(
+	re Regex, text, with String, expand Bool, max_bytes UInt?
+) String! {
 	limit := budget_of(max_bytes)
 	raw := text.view_bytes()
 	len := raw.length()
@@ -1185,13 +1178,13 @@ export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) S
 
 	var out = BytesBuilder()
 	var matched = false
-	var copied = 0
-	var pos = 0
-	var prev_end = -1
-	var s = 0
-	var e = 0
-	var group_count = 0
-	var slots List[Int] = []
+	var copied UInt = 0
+	var pos UInt = 0
+	var prev_end UInt = NO_POS
+	var s UInt = 0
+	var e UInt = 0
+	var group_count UInt = 0
+	var slots List[UInt] = []
 	var names List[String] = []
 
 	while true {
@@ -1205,7 +1198,7 @@ export fn re_replace(re Regex, text, with String, expand Bool, max_bytes Int?) S
 
 			if use_template {
 				group_count = ms_re_slots(re)
-				slots = [0].repeated(group_count * 2)
+				slots = zeros(group_count * 2)
 				names = List[String](reserve: group_count)
 				names.append("")
 				for g in 1..group_count {

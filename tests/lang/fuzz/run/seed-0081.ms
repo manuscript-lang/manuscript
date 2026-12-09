@@ -25,7 +25,7 @@ export fn main() Int {
 	i5 := (((i1 + i1) - (29 - (-8))) + (((-50858) - (-25)) - (-24)))
 	say(f"i5 = {i5}")
 	say(
-		f"{i5} {(i5 + l3.length())} {(i5 < (i5 + l3.length()))} sum {i5 + (i5 + l3.length())}"
+		f"{i5} {(i5 + (l3.length().to_int() or 0))} {(i5 < (i5 + (l3.length().to_int() or 0)))} sum {i5 + (i5 + (l3.length().to_int() or 0))}"
 	)
 
 	b6 := (("alpha".trim() == "MiXeD CaSe".trim()) and ((f2 < f2) and (false and true)))

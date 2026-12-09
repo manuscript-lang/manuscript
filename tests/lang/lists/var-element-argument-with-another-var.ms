@@ -37,7 +37,7 @@ type Plane {
 	steps Int
 }
 
-fn advance(var plane Plane, var total Int, at Int) Void {
+fn advance(var plane Plane, var total Int, at UInt) Void {
 	plane.cells[at] += 1
 	plane.steps += 1
 	total += plane.cells[at]
@@ -46,7 +46,8 @@ fn advance(var plane Plane, var total Int, at Int) Void {
 test "a large element changes in place with another var argument" {
 	var planes = [Plane([0].repeated(1000), 0), Plane([0].repeated(1000), 0)]
 	var total = 0
-	for i in 0..2000 {
+	count UInt := 2000
+	for i in 0..count {
 		advance(planes[i % 2], total, i % 1000)
 	}
 	expect_equal(planes[0].steps, 1000)?

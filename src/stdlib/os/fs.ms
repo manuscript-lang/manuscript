@@ -165,7 +165,7 @@ export type FileInfo {
 	// The final path component's file name only.
 	name String
 	// File length in bytes.
-	size Int
+	size UInt
 	// What the entry is. A symbolic link is `Symlink` only when links were not
 	// followed.
 	kind FileKind
@@ -263,7 +263,7 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
-fn FileHandle.read(max_bytes Int?) Bytes?! {
+fn FileHandle.read(max_bytes UInt?) Bytes?! {
 	return msstd_io_read(self.native, max_bytes)
 }
 
@@ -274,44 +274,43 @@ fn FileHandle.write(data Writable) Void! {
 	return msstd_io_write_bytes(self.native, data.as_bytes())
 }
 
-// Reads up to `max_bytes` at a nonnegative byte `offset` without moving the position.
+// Reads up to `max_bytes` at a byte `offset` without moving the position.
 // A short or empty result means the end of the file was reached.
-fn FileHandle.read_at(offset Int, max_bytes Int?) Bytes! {
+fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 	return fs_file_read_at(self.native, offset, max_bytes)
 }
 
-// Writes all of `data` (text as UTF-8) at a nonnegative offset without moving the
+// Writes all of `data` (text as UTF-8) at an offset without moving the
 // position; a handle opened for append returns EINVAL because the host would ignore
 // the offset; errors can leave a prefix.
-fn FileHandle.write_at(offset Int, data Writable) Void! {
+fn FileHandle.write_at(offset UInt, data Writable) Void! {
 	return fs_file_write_at(self.native, offset, data.as_bytes())
 }
 
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
-fn FileHandle.read_file(max_bytes Int?) Bytes! {
+fn FileHandle.read_file(max_bytes UInt?) Bytes! {
 	return msstd_fs_file_read_file(self.native, max_bytes)
 }
 
 // Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
-// obtained for each.
-// `offset` -1 reads from the current position; other offsets read without moving it. A
-// buffer is shorter than requested at end of file. A negative size or offset below -1
-// returns EINVAL.
-fn FileHandle.read_vectors(sizes List[Int], offset Int) List[Bytes]! {
+// obtained for each. A null `offset` reads from the current position; other offsets
+// read without moving it. A buffer is shorter than requested at end of file.
+fn FileHandle.read_vectors(sizes List[UInt], offset UInt?) List[Bytes]! {
 	return fs_file_read_vectors(self.native, sizes, offset)
 }
 
-// Writes every buffer; offset -1 uses the current position. A nonnegative offset on
+// Writes every buffer; a null offset uses the current position. An offset on
 // a handle opened for append returns EINVAL.
-fn FileHandle.write_vectors(buffers List[Bytes], offset Int) Void! {
+fn FileHandle.write_vectors(buffers List[Bytes], offset UInt?) Void! {
 	return fs_file_write_vectors(self.native, buffers, offset)
 }
 
 // Moves the position to `offset` bytes from `origin` and returns the new position;
 // the OS validates the resulting offset.
-fn FileHandle.seek(offset Int, origin Seek = Seek.Start) Int! {
-	return msstd_fs_file_seek(self.native, offset, seek_origin(origin))
+fn FileHandle.seek(offset Int, origin Seek = Seek.Start) UInt! {
+	position := msstd_fs_file_seek(self.native, offset, seek_origin(origin))?
+	return ok(position.to_uint64() or 0)
 }
 
 // Returns metadata for the open file.
@@ -320,8 +319,8 @@ fn FileHandle.stat() FileInfo! {
 }
 
 // Sets the file length to `size` bytes, discarding the excess or extending with
-// zero bytes. The current position is not moved. A negative size returns EINVAL.
-fn FileHandle.truncate(size Int) Void! {
+// zero bytes. The current position is not moved.
+fn FileHandle.truncate(size UInt) Void! {
 	return fs_file_truncate(self.native, size)
 }
 
@@ -389,20 +388,16 @@ fn FileHandle.set_times(accessed, modified Timestamp) Void! {
 
 // Reads from the current position to the end and returns the lines with their `\n`
 // or `\r\n` terminators removed. Invalid UTF-8 returns EBADMSG, and more bytes than
-// `max_bytes` or lines than `max_lines` returns EOVERFLOW. A negative `max_bytes`
-// or `max_lines` returns EINVAL.
-fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
-	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
-	if max_lines != null and max_lines < 0 { return error(invalid_input()) }
-
+// `max_bytes` or lines than `max_lines` returns EOVERFLOW.
+fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 	data := self.read_file(max_bytes)?
 	text := data.into_string()
 	if text == null { return error(invalid_data()) }
 
 	raw := text.view_bytes()
 	len := raw.length()
-	var line_count = 0
-	var count_at = 0
+	var line_count UInt = 0
+	var count_at UInt = 0
 	var terminated = true
 
 	while count_at < len {
@@ -422,7 +417,7 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	}
 
 	var out = List[String]()
-	var start = 0
+	var start UInt = 0
 
 	while start < len {
 		nl := raw.index_of_byte(10, start)
@@ -481,7 +476,7 @@ fn seek_origin(origin Seek) Int {
 export opaque type Directory {
 	dir_path String
 	entries List[DirectoryEntry]
-	index Int
+	index UInt
 	closed Bool
 }
 
@@ -641,10 +636,10 @@ export type CopyOptions {
 	clone CloneMode = CloneMode.Off
 	// Most files, directories, and links visited, counting the root. Exceeding it
 	// returns EOVERFLOW. null sets no limit.
-	max_entries Int? = null
+	max_entries UInt? = null
 	// Most file bytes copied in total. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Called with each source and destination path; the entry is skipped when it
 	// returns False. null copies everything.
 	filter (fn(String, String) Bool)? = null
@@ -660,9 +655,9 @@ export type WatchOptions {
 	interval Duration? = null
 	// Most paths under the root, counted when the watcher starts. Exceeding it returns
 	// EOVERFLOW. null sets no limit.
-	max_entries Int? = null
+	max_entries UInt? = null
 	// Most queued native events. Native watchers only. null sets no limit.
-	max_events Int? = null
+	max_events UInt? = null
 	// What a native watcher does when its queue overflows: exactly `rescan` (default),
 	// which drops the queued events and queues one `rescan` event for the watched root,
 	// `error` (the stream fails with EOVERFLOW), or `ignore`. Native watchers only.
@@ -689,10 +684,10 @@ export type GlobOptions {
 	follow_links Bool = false
 	// Most filesystem entries visited while searching. Exceeding it returns EOVERFLOW.
 	// null sets no limit.
-	max_entries Int? = null
+	max_entries UInt? = null
 	// Most distinct matches returned. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_results Int? = null
+	max_results UInt? = null
 }
 
 /*
@@ -766,7 +761,7 @@ export fn create_symlink(path, target String) Void! {
 // place of each invalid byte, so it no longer addresses the entry. The same holds for
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
-export fn list(path String, max_entries Int? = null) List[DirectoryEntry]! {
+export fn list(path String, max_entries UInt? = null) List[DirectoryEntry]! {
 	return fs_list(path, max_entries)
 }
 
@@ -787,7 +782,7 @@ fn move WritePermit.close() Void! {
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
-export fn read_file(path String, max_bytes Int? = null) Promise[Bytes] {
+export fn read_file(path String, max_bytes UInt? = null) Promise[Bytes] {
 	owned := path.clone()
 	return promise_when_idle(() => msstd_fs_read_file(owned, max_bytes))
 }
@@ -861,7 +856,7 @@ export fn temporary_directory(prefix String) String! {
 // ms: effect std.fs.write
 export fn write_file(path String, data Writable, replace Bool = false) Promise[Void] {
 	payload := data.as_bytes()
-	held := msstd_fs_admit(payload.length())
+	held := msstd_fs_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
@@ -892,7 +887,7 @@ export fn access(path String, mode Int) Void! {
 // ms: effect std.fs.write
 export fn append_file(path String, data Writable) Promise[Void] {
 	payload := data.as_bytes()
-	held := msstd_fs_admit(payload.length())
+	held := msstd_fs_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
 		() => append_held(owned, payload, held),
@@ -925,7 +920,7 @@ export fn chown(path String, uid, gid Int, follow_links Bool = true) Void! {
 // Sets the length of the file at `path` to `size` bytes, following a final symbolic
 // link.
 // ms: effect std.fs.write
-export fn truncate(path String, size Int) Void! {
+export fn truncate(path String, size UInt) Void! {
 	return fs_truncate(path, size)
 }
 
@@ -1027,7 +1022,7 @@ fn through_links(path String) String {
 // A sibling name for `path` that stays within the 255-byte file name limit: the file
 // name is cut to 32 characters.
 fn temporary_name(path, stamp String) String {
-	var split = 0
+	var split UInt = 0
 	slash := path.last_index_of("/")
 	if slash != null { split = slash + 1 }
 
@@ -1042,9 +1037,9 @@ fn temporary_name(path, stamp String) String {
 }
 
 // The first `count` scalars of `text`.
-fn leading_scalars(text String, count Int) String {
-	var end = 0
-	var seen = 0
+fn leading_scalars(text String, count UInt) String {
+	var end UInt = 0
+	var seen UInt = 0
 
 	for c in text.chars() {
 		if seen == count { break }

@@ -40,7 +40,7 @@ export fn main() Int {
 	if ((f2 * f2) < (f2 * 166.25)) {
 		say(s5.replace(s5, "emoji 😀"))
 	} else {
-		say((f"{s5.scalar_length()}:" + s5))
+		say((f"{(s5.scalar_length().to_int() or 0)}:" + s5))
 	}
 
 	b8 := (((f2 + f2) * (284.25 + 289.366)) > (f2 - (f2 / 67.534)))

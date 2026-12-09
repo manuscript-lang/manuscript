@@ -265,13 +265,6 @@ void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_
 }
 
 void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length) {
-  if (length < 0) {
-    MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_append_text(&msg, "List.truncate: length must be 0 or more, found ");
-    ms_strbuild_append_i64(&msg, length);
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
-    return;
-  }
   if ((uint64_t)length >= v->len) return;
   if (!ms_desc_drop_is_noop(d)) {
     for (size_t i = (size_t)length; i < v->len; i++) ms_slot_drop(d, ms_list_slot(v, d, i));
@@ -286,11 +279,11 @@ void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end,
   }
   MsStrBuild msg = ms_strbuild_new();
   ms_strbuild_append_text(&msg, "List.drain: start/end must satisfy 0 <= start <= end <= ");
-  ms_strbuild_append_i64(&msg, (int64_t)v->len);
+  ms_strbuild_append_u64(&msg, (uint64_t)v->len);
   ms_strbuild_append_text(&msg, "; found start ");
-  ms_strbuild_append_i64(&msg, start);
+  ms_strbuild_append_u64(&msg, (uint64_t)start);
   ms_strbuild_append_text(&msg, " and end ");
-  ms_strbuild_append_i64(&msg, end);
+  ms_strbuild_append_u64(&msg, (uint64_t)end);
   ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
   *out = empty_list;
 }

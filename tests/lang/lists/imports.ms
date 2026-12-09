@@ -4,8 +4,8 @@
 import expect_equal from "@std/test/test.ms"
 
 test "grouped imports" {
-	values List[Int] := [1, 2]
-	var entries = Map[String, Int]()
+	values List[UInt] := [1, 2]
+	var entries = Map[String, UInt]()
 	entries.add("count", values.length())
 	expect_equal(entries.length(), 1)?
 }

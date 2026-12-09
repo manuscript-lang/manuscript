@@ -54,7 +54,7 @@ export type JwtCheck {
 	at Int? = null
 	// Optional maximum token length in bytes accepted before any decoding; when set,
 	// larger tokens return an Error with kind `EBADMSG`. `null` imposes no limit.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 }
 
 type JwtHeader {
@@ -183,7 +183,7 @@ fn algorithm_name(algorithm JwtAlgorithm) String {
 	}
 }
 
-fn decode_json[T Data](part String, limit Int?) T! {
+fn decode_json[T Data](part String, limit UInt?) T! {
 	raw := base64_decode(part, url_safe: true, max_bytes: limit, padded: false)
 	if raw.is_error() { return error(Error("jwt: malformed token", kind: "EBADMSG")) }
 
@@ -351,10 +351,14 @@ fn date_compare(text, boundary String) Int {
 	target := boundary.view_bytes()
 	negative := bytes.get(0) == 45
 	target_negative := target.get(0) == 45
-	target_first := if target_negative { 1 } else { 0 }
-	var first = if negative { 1 } else { 0 }
+	var target_first UInt = 0
+	if target_negative { target_first = 1 }
+
+	var first UInt = 0
+	if negative { first = 1 }
+
 	var end = first
-	var before_point = 0
+	var before_point UInt = 0
 	var fraction = false
 
 	while end < bytes.length() {
@@ -370,7 +374,7 @@ fn date_compare(text, boundary String) Int {
 		end += 1
 	}
 
-	var leading_zeros = 0
+	var leading_zeros UInt = 0
 
 	while first < end {
 		byte := bytes.get(first)
@@ -391,7 +395,7 @@ fn date_compare(text, boundary String) Int {
 	// An exponent beyond token length + 21 dominates any coefficient offset
 	// and the boundary's <= 20 digits. Never construct its power of ten.
 	cap := bytes.length() + 21
-	var exponent = 0
+	var exponent UInt = 0
 	var exponent_negative = false
 	var at = end + 1
 
@@ -401,16 +405,24 @@ fn date_compare(text, boundary String) Int {
 	}
 
 	while at < bytes.length() {
-		digit := bytes.get(at).to_int() - 48
-		exponent = if exponent > (cap - digit) / 10 { cap } else { exponent * 10 + digit }
+		digit := bytes.get(at).to_uint64() - 48
+
+		if exponent > (cap - digit) / 10 {
+			exponent = cap
+		} else {
+			exponent = (exponent * 10 + digit)
+		}
+
 		at += 1
 	}
 
+	var exponent_signed = exponent.to_int() or 0
+	if exponent_negative { exponent_signed = -exponent_signed }
+
 	order := (
-		before_point - leading_zeros
-		+ (if exponent_negative { -exponent } else { exponent })
+		(before_point.to_int() or 0) - (leading_zeros.to_int() or 0) + exponent_signed
 	)
-	target_order := target.length() - target_first
+	target_order := (target.length() - target_first).to_int() or 0
 	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
 
 	if comparison == 0 {
@@ -456,10 +468,10 @@ fn includes_audience(claim JsonValue, audience String) Bool {
 }
 
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
-fn der_to_raw(der Bytes, width Int) Bytes! {
+fn der_to_raw(der Bytes, width UInt) Bytes! {
 	if der.length() < 8 or der.get(0).to_int() != 48 { return error(jwt_invalid_key()) }
 
-	var at = 2
+	var at UInt = 2
 	if der.get(1).to_int() >= 128 { at = 3 }
 
 	var out = BytesBuilder()
@@ -469,7 +481,7 @@ fn der_to_raw(der Bytes, width Int) Bytes! {
 			return error(jwt_invalid_key())
 		}
 
-		var size = der.get(at + 1).to_int()
+		var size = der.get(at + 1).to_uint64()
 		var start = at + 2
 		if start + size > der.length() or size > width + 1 {
 			return error(jwt_invalid_key())
@@ -486,20 +498,23 @@ fn der_to_raw(der Bytes, width Int) Bytes! {
 		for place in 0..size {
 			out.append(der.get(start + place))
 		}
-		at = at + 2 + der.get(at + 1).to_int()
+		at = at + 2 + der.get(at + 1).to_uint64()
 	}
 
 	return ok(out.build())
 }
 
 // Converts a fixed-width `r || s` signature to ASN.1 DER.
+// The `r` and `s` halves of an ECDSA signature.
+SIGNATURE_PIECES UInt := 2
+
 fn raw_to_der(raw Bytes) Bytes {
 	half := raw.length() / 2
 	var body = BytesBuilder()
 
-	for piece in 0..2 {
+	for piece in 0..SIGNATURE_PIECES {
 		var start = piece * half
-		while start < (piece + 1) * half - 1 and raw.get(start).to_int() == 0 {
+		while start + 1 < (piece + 1) * half and raw.get(start).to_int() == 0 {
 			start += 1
 		}
 

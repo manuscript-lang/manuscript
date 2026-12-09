@@ -120,7 +120,7 @@ export fn maximum(values List[Float]) Float {
 }
 
 // Rotates `items` left by `by` positions.
-export fn rotate[T Clonable](items List[T], by Int) List[T] {
+export fn rotate[T Clonable](items List[T], by UInt) List[T] {
 	n := items.length()
 	var out = List[T](reserve: n)
 	for i in 0..n {
@@ -145,11 +145,11 @@ export fn invalid[T](text String) T! {
 }
 
 // `text` unless it is longer than `width`; padded on the left to `width` columns.
-export fn right(text String, width Int) String {
+export fn right(text String, width UInt) String {
 	return text.pad_start(width, " ")
 }
 
-export fn left(text String, width Int) String {
+export fn left(text String, width UInt) String {
 	return text.pad_end(width, " ")
 }
 
@@ -265,7 +265,7 @@ export fn finish(result String!) Int {
 // `required` names must be present.
 export fn options(args, known, required List[String]) Map[String, String]! {
 	var found = Map[String, String]()
-	var i = 0
+	var i UInt = 0
 
 	while i < args.length() {
 		flag := args[i]

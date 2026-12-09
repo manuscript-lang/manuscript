@@ -1,6 +1,6 @@
 // conform: tags=testing,tier-core
 // conform: phase=check
-export fn main() Int {
+export fn main() UInt {
 	items := [2, 1]
 	items.sort()
 	return items.length()

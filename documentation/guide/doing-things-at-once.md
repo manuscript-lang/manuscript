@@ -14,14 +14,14 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn count_rows(text String) Int {
+fn count_rows(text String) UInt {
     return text.split("\n").filter(line => not line.is_empty()).length()
 }
 
-fn run(paths List[String]) Int! {
+fn run(paths List[String]) UInt! {
     reads := paths.map(path => read_file(path))
     files := wait_all(reads)?
-    var rows = 0
+    var rows UInt = 0
 
     for file in files {
         text := ok_or(file.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?

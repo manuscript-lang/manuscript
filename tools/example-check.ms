@@ -36,7 +36,7 @@ type Marker {
 
 type Example {
 	file String
-	line Int
+	line UInt
 	mode String
 	given List[String]
 	snippet, typed Bool
@@ -120,7 +120,7 @@ fn apply_marker(var example Example, json String) Bool {
 
 // The example whose fence opens on line `at`, with what its marker above says.
 fn example_at(
-	path String, lines List[String], at Int, commented Bool, var problems List[String]
+	path String, lines List[String], at UInt, commented Bool, var problems List[String]
 ) Example {
 	var example = Example(
 		file: path.clone(), line: at + 1, mode: "fragment", given: [], snippet: false,
@@ -139,7 +139,7 @@ fn example_at(
 }
 
 // The index of the line that closes the fence opened above `from`, or the line count.
-fn fence_end(lines List[String], from Int, commented Bool) Int {
+fn fence_end(lines List[String], from UInt, commented Bool) UInt {
 	var close = from
 	while (
 		close < lines.length() and raw_line(lines[close], commented).trim_end() != "```"
@@ -154,7 +154,7 @@ fn fence_end(lines List[String], from Int, commented Bool) Int {
 fn examples_of(path, text String, var problems List[String]) List[Example] {
 	var found = List[Example]()
 	lines := text.split("\n")
-	var at = 0
+	var at UInt = 0
 
 	while at < lines.length() {
 		commented := path.ends_with(".ms") and is_comment(lines[at])
@@ -183,7 +183,7 @@ fn examples_of(path, text String, var problems List[String]) List[Example] {
 }
 
 // How many times `mark` occurs in `line`.
-fn occurrences(line, mark String) Int {
+fn occurrences(line, mark String) UInt {
 	return line.split(mark).length() - 1
 }
 
@@ -202,10 +202,9 @@ type Fragment {
 
 // How many brackets `line` opens more than it closes.
 fn balance(line String) Int {
-	return (
-		occurrences(line, "{") + occurrences(line, "(") - occurrences(line, "}")
-		- occurrences(line, ")")
-	)
+	opened := occurrences(line, "{") + occurrences(line, "(")
+	closed := occurrences(line, "}") + occurrences(line, ")")
+	return (opened.to_int() or 0) - (closed.to_int() or 0)
 }
 
 // The code's imports, its own declarations (when `wrap`), and the remaining statements.

@@ -13,7 +13,7 @@ export fn main() Int {
 	i1 := (((-28) + (-307624)) / (-15))
 	say(f"i1 = {i1}")
 
-	_bad := say
+	bad := say
 	f2 := (((152.477 * 745.315) + (0.5 * 135.037)) - 191.102)
 	say(f"f2 = {f2}")
 
@@ -27,4 +27,4 @@ export fn main() Int {
 	say(f"l5 = {l5} len {l5.length()}")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 16:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

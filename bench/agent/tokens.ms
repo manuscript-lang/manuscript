@@ -77,7 +77,8 @@ fn main() Int {
 
 	for i in 0..names.length() {
 		row := all.slice(i * 4, i * 4 + 4).clone().get_or([])
-		for j in 0..4 { totals[j] += row[j] }
+		j_end UInt := 4
+		for j in 0..j_end { totals[j] += row[j] }
 		out = (
 			out + names[i].pad_end(26, " ")
 			+ row.map(n => f"{n}".pad_start(8, " ")).join("")

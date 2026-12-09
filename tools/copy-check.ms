@@ -57,7 +57,7 @@ fn command_for(source, absolute, binary String) List[String] {
 
 // What the sweep counted so far.
 type Tally {
-	swept, total, failing Int
+	swept, total, failing UInt
 }
 
 // Runs `command` for the file `f` with the probe on and counts what it printed.

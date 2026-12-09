@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 226
 // conform: deterministic=true
@@ -18,8 +18,7 @@ export fn main() Int {
 
 	b1 := (
 		((322.606 * 9.0e23) + (525.25 + 9.5)) > (
-			(973.309 + 4.5)
-			- (380.639 * 28.224)
+			(973.309 + 4.5) - (380.639 * 28.224)
 		)
 	)
 	say(f"b1 = {b1}")
@@ -45,7 +44,9 @@ export fn main() Int {
 
 	l7 := [10, 12, 1, 27]
 	say(f"l7 = {l7} len {l7.length()}")
-	say(f"{l7.length()} {i4} {(l7.length() < i4)} sum {l7.length() + i4}")
+	say(
+		f"{(l7.length().to_int() or 0)} {i4} {((l7.length().to_int() or 0) < i4)} sum {(l7.length().to_int() or 0) + i4}"
+	)
 
 	l8 := l7.take(0)
 	say(f"l8 = {l8} len {l8.length()}")

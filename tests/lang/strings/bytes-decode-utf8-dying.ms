@@ -9,7 +9,7 @@ fn decode_last(b Bytes) String? {
 	return b.decode_utf8()
 }
 
-fn decode_twice(b Bytes) Int {
+fn decode_twice(b Bytes) UInt {
 	first := b.decode_utf8() or ""
 	second := b.decode_utf8() or ""
 	return first.length() + second.length()
@@ -38,7 +38,7 @@ export fn main() Int {
 	)
 	print(text + "!" + text)
 
-	var total = 0
+	var total UInt = 0
 	for i in 0..1000 {
 		total += (
 			f"row {i} with enough text to leave the inline form"

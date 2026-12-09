@@ -72,7 +72,7 @@ fn digits(text String) Int {
 
 fn both(text String) Int {
 	c := text.chars()[0].clone()
-	if c == "7" { return (c.parse_int() or (-1)) + c.length() }
+	if c == "7" { return (c.parse_int() or (-1)) + (c.length().to_int() or 0) }
 
 	return -1
 }

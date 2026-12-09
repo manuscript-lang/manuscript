@@ -51,9 +51,11 @@ extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 extern fn uv_hrtime() UInt64
 
-FS_OPS_MAX_DEPTH := 4096
-FS_READ_CHUNK := 65536
-WATCH_MAX_EVENTS := 1048576
+FS_OPS_MAX_DEPTH UInt := 4096
+FS_READ_CHUNK UInt := 65536
+WATCH_MAX_EVENTS UInt := 1048576
+// A native offset the host rejects with EINVAL, for UInt values above the signed range.
+OUT_OF_RANGE_OFFSET Int := -2
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
 // `TemporaryDirectory.close()` preserves its caller's `std.fs.write` effect.
@@ -137,12 +139,12 @@ export fn fs_build_file_info(name String, raw NativeStat) FileInfo {
 		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
 	}
 	return FileInfo(
-		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
-		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
-		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
-		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
-		links: raw.links, uid: raw.uid, gid: raw.gid,
-		created: if has_created { created_ts } else { null }
+		name: name.clone(), size: raw.size.to_uint64() or 0,
+		kind: kind_of_mode(raw.mode), modified: modified, accessed: accessed,
+		changed: changed, mode: raw.mode, permissions: raw.mode % 4096,
+		block_size: raw.block_size, blocks: raw.blocks, rdev: raw.rdev, exact: exact,
+		device: raw.device, inode: raw.inode, links: raw.links, uid: raw.uid,
+		gid: raw.gid, created: if has_created { created_ts } else { null }
 	)
 }
 
@@ -185,10 +187,8 @@ fn resolve_entry(dir Bytes, raw NativeDirEntry) DirectoryEntry {
 }
 
 fn scan_directory_entries(
-	path String, max_entries Int?, sorted Bool
+	path String, max_entries UInt?, sorted Bool
 ) List[DirectoryEntry]! {
-	if max_entries != null and max_entries < 0 { return error(invalid_input()) }
-
 	raw_path := path.view_bytes()
 	if not valid_fs_bytes(raw_path) { return error(invalid_input()) }
 
@@ -212,7 +212,7 @@ fn scan_directory_entries(
 	return ok(out)
 }
 
-export fn fs_list(path String, max_entries Int?) List[DirectoryEntry]! {
+export fn fs_list(path String, max_entries UInt?) List[DirectoryEntry]! {
 	return scan_directory_entries(path, max_entries, true)
 }
 
@@ -231,7 +231,7 @@ fn is_dir_at(path Bytes) Bool {
 	return false
 }
 
-fn mkdir_recursive(path Bytes, depth Int) Void! {
+fn mkdir_recursive(path Bytes, depth UInt) Void! {
 	res := msstd_fs_path_op(0, path, empty_bytes(), 448, 0, false)
 	if res.is_ok() { return res }
 
@@ -338,7 +338,7 @@ fn removal_target(given Bytes) Bytes! {
 	return ok(joined)
 }
 
-fn remove_tree_at(path Bytes, depth Int) Void! {
+fn remove_tree_at(path Bytes, depth UInt) Void! {
 	if depth > FS_OPS_MAX_DEPTH {
 		return error(Error("remove: limit exceeded", kind: "EIO"))
 	}
@@ -442,8 +442,11 @@ export fn fs_chown(path String, uid, gid Int, follow Bool) Void! {
 	return error(wrap_fs_error(res.err(), path))
 }
 
-export fn fs_truncate(path String, size Int) Void! {
-	res := msstd_fs_path_op(8, path.view_bytes(), empty_bytes(), size, 0, false)
+export fn fs_truncate(path String, size UInt) Void! {
+	res := msstd_fs_path_op(
+		8, path.view_bytes(), empty_bytes(), size.to_int() or OUT_OF_RANGE_OFFSET, 0,
+		false
+	)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), path))
@@ -455,20 +458,18 @@ fn raw_tmpdir() String! {
 	var rc = uv_os_tmpdir(buf.pointer(), pointer_to(sz))
 
 	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
-		need := sz.to_int() or 0
-		if need <= 0 { return ok("") }
+		need := sz
+		if need == 0 { return ok("") }
 
 		buf = c_memory[UInt8](need)?
-		sz = need.to_uint64() or 0
+		sz = need
 		rc = uv_os_tmpdir(buf.pointer(), pointer_to(sz))
 	}
 
 	if rc != 0 { return ok("") }
 
 	ms_path_from_os(buf.pointer(), sz)
-
-	n := sz.to_int() or 0
-	return ok(lossy_utf8(buf.to_bytes().slice(0, n)?))
+	return ok(lossy_utf8(buf.to_bytes().slice(0, sz)?))
 }
 
 fn random_u32() Int {
@@ -548,8 +549,8 @@ export fn fs_file_chown(file NativeFile, uid, gid Int) Void! {
 	void msstd_fs_file_op(file, 6, uid, gid)?
 }
 
-export fn fs_file_truncate(file NativeFile, size Int) Void! {
-	void msstd_fs_file_op(file, 0, size, 0)?
+export fn fs_file_truncate(file NativeFile, size UInt) Void! {
+	void msstd_fs_file_op(file, 0, size.to_int() or OUT_OF_RANGE_OFFSET, 0)?
 }
 
 export fn fs_file_sync(file NativeFile) Void! {
@@ -568,12 +569,12 @@ export fn fs_file_unlock(file NativeFile) Void! {
 	void msstd_fs_file_op(file, 4, 0, 0)?
 }
 
-export fn fs_file_read_at(file NativeFile, offset Int, max_bytes Int?) Bytes! {
+export fn fs_file_read_at(file NativeFile, offset UInt, max_bytes UInt?) Bytes! {
 	var want = FS_READ_CHUNK
 	limit := max_bytes
 
 	if limit != null {
-		if limit <= 0 { return error(invalid_input()) }
+		if limit == 0 { return error(invalid_input()) }
 
 		if limit < want { want = limit }
 	}
@@ -581,24 +582,21 @@ export fn fs_file_read_at(file NativeFile, offset Int, max_bytes Int?) Bytes! {
 	return msstd_fs_file_pread(file, offset, want, true)
 }
 
-export fn fs_file_write_at(file NativeFile, offset Int, data Bytes) Void! {
+export fn fs_file_write_at(file NativeFile, offset UInt, data Bytes) Void! {
 	return msstd_fs_file_pwrite(file, offset, data, true)
 }
 
+// Reads consecutive buffers; a null `offset` reads from the current position.
 export fn fs_file_read_vectors(
-	file NativeFile, sizes List[Int], offset Int
+	file NativeFile, sizes List[UInt], offset UInt?
 ) List[Bytes]! {
-	var total = 0
-	var bad = offset < -1
+	var total UInt = 0
+	var bad = false
 
 	for sz in sizes {
-		if sz < 0 {
-			bad = true
-		} else if not bad and sz > LIMIT_UNBOUNDED - total {
-			bad = true
-		} else if not bad {
-			total += sz
-		}
+		if bad { continue }
+
+		if sz > LIMIT_UNBOUNDED - total { bad = true } else { total += sz }
 	}
 
 	if bad or sizes.is_empty() {
@@ -612,29 +610,30 @@ export fn fs_file_read_vectors(
 	var out = List[Bytes]()
 
 	for sz in sizes {
-		part := msstd_fs_file_pread(file, if cur < 0 { 0 } else { cur }, sz, cur >= 0)?
-		if cur >= 0 { cur += part.length() }
+		at := cur or 0
+		part := msstd_fs_file_pread(file, at, sz, cur != null)?
+		if cur != null { cur = at + part.length() }
 		out.append(part)
 	}
 
 	return ok(out)
 }
 
+// Writes every buffer; a null `offset` uses the current position.
 export fn fs_file_write_vectors(
-	file NativeFile, buffers List[Bytes], offset Int
+	file NativeFile, buffers List[Bytes], offset UInt?
 ) Void! {
-	if offset < -1 {
-		return msstd_fs_file_pwrite(file, -1, empty_bytes(), true)
-	}
 	if buffers.is_empty() {
-		return msstd_fs_file_pwrite(file, offset, empty_bytes(), offset >= 0)
+		at := offset or 0
+		return msstd_fs_file_pwrite(file, at, empty_bytes(), offset != null)
 	}
 
 	var cur = offset
 
 	for buf in buffers {
-		msstd_fs_file_pwrite(file, if cur < 0 { 0 } else { cur }, buf, cur >= 0)?
-		if cur >= 0 { cur += buf.length() }
+		at := cur or 0
+		msstd_fs_file_pwrite(file, at, buf, cur != null)?
+		if cur != null { cur = at + buf.length() }
 	}
 }
 
@@ -642,11 +641,12 @@ export fn fs_file_write_vectors(
 
 type SnapEntry {
 	path Bytes
-	mode, size, seconds, nanos Int
+	mode, seconds, nanos Int
+	size UInt
 }
 
 fn snapshot_visit(
-	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
+	path Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
 		return error(limit_exceeded())
@@ -666,8 +666,8 @@ fn snapshot_visit(
 
 	raw := res.get()
 	snap.append(SnapEntry(
-		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
-		nanos: raw.m_ns
+		path: path.clone(), mode: raw.mode, size: raw.size.to_uint64() or 0,
+		seconds: raw.m_sec, nanos: raw.m_ns
 	))
 	if raw.mode / 4096 != 4 or (depth > 0 and not recursive) { return ok() }
 
@@ -677,7 +677,7 @@ fn snapshot_visit(
 	}
 }
 
-fn snapshot_take(root String, recursive Bool, max Int) List[SnapEntry]! {
+fn snapshot_take(root String, recursive Bool, max UInt) List[SnapEntry]! {
 	var snap = List[SnapEntry]()
 	snapshot_visit(root.view_bytes(), 0, recursive, max, snap)?
 	if snap.length() > 1 {
@@ -699,8 +699,8 @@ fn push_event(var out List[FileEvent], path Bytes, kind String) Void {
 
 fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
 	var out = List[FileEvent]()
-	var i = 0
-	var j = 0
+	var i UInt = 0
+	var j UInt = 0
 	nb := before.length()
 	nn := now.length()
 
@@ -740,7 +740,8 @@ fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
 type PollWatchSource {
 	root String
 	recursive Bool
-	interval_ns, max_entries Int
+	interval_ns Int
+	max_entries UInt
 	before List[SnapEntry]
 	pending List[FileEvent]
 	gone, closed Bool
@@ -789,10 +790,9 @@ fn move PollWatchSource.close() Void! {
 }
 
 export fn fs_watch_poll(
-	path String, recursive Bool, interval Duration, max_entries Int?
+	path String, recursive Bool, interval Duration, max_entries UInt?
 ) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
-	if max_entries != null and max_entries < 0 { return error(invalid_input()) }
 	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
 		return error(invalid_input())
 	}
@@ -813,11 +813,10 @@ export fn fs_watch_poll(
 }
 
 export fn fs_watch_native_checked(
-	path String, recursive Bool, max_entries, max_events Int?, overflow String
+	path String, recursive Bool, max_entries, max_events UInt?, overflow String
 ) RawWatcher! {
-	if max_entries != null and max_entries < 0 { return error(invalid_input()) }
-	if max_entries != null and max_entries <= 0 { return error(invalid_input()) }
-	if max_events != null and (max_events <= 0 or max_events > WATCH_MAX_EVENTS) {
+	if max_entries != null and max_entries == 0 { return error(invalid_input()) }
+	if max_events != null and (max_events == 0 or max_events > WATCH_MAX_EVENTS) {
 		return error(invalid_input())
 	}
 	if overflow != "error" and overflow != "ignore" and overflow != "rescan" {

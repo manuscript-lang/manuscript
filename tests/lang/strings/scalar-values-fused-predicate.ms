@@ -21,7 +21,7 @@ export fn main() Int {
 	print("".scalar_values().any(c => c > 127))
 
 	limit := 100
-	var total = 0
+	var total UInt = 0
 
 	for i in 0..50 {
 		text := f"row {i} é"

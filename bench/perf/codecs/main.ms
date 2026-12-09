@@ -30,7 +30,7 @@ fn main() Int {
 	json += "]"
 
 	text := json
-	var checksum = 0
+	var checksum UInt = 0
 	start := monotonic()
 
 	for i in 0..rounds {
@@ -38,7 +38,7 @@ fn main() Int {
 		if result.is_error() { return 2 }
 
 		values := result.get()
-		if values.length() != count { return 3 }
+		if (values.length().to_int() or -1) != count { return 3 }
 
 		for value in values {
 			if value != expected { return 4 }

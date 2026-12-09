@@ -1,4 +1,4 @@
-// conform: tags=control-flow,diagnostics,fuzz,lists,numbers,tier-stdlib,types
+// conform: tags=control-flow,diagnostics,fuzz,lists,numbers,tier-core,types
 // conform: phase=check
 // conform: origin=ms-conform fuzz-gen --kind type seed 104
 // conform: deterministic=true
@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
@@ -23,10 +23,10 @@ export fn main() Int {
 	l3 := [(-23), 10, (-1), 8]
 	say(f"l3 = {l3} len {l3.length()}")
 
-	i4 := l3.length()
+	i4 := (l3.length().to_int() or 0)
 	say(f"i4 = {i4}")
 
-	i5 := (i1 - l3.length())
+	i5 := (i1 - (l3.length().to_int() or 0))
 	say(f"i5 = {i5}")
 
 	i6 := i1

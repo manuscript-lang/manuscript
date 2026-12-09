@@ -6,14 +6,14 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 export fn main() Int {
 	s1 := "x"
 	say(f"s1 = [{s1}]")
 
-	i2 := (s1.scalar_length() % s1.scalar_length())
+	i2 := ((s1.scalar_length().to_int() or 0) % (s1.scalar_length().to_int() or 0))
 	say(f"i2 = {i2}")
 
 	bad := missing_function(3)
@@ -26,7 +26,7 @@ export fn main() Int {
 	i4 := (-213307076733)
 	say(f"i4 = {i4}")
 
-	i5 := l3.length()
+	i5 := (l3.length().to_int() or 0)
 	say(f"i5 = {i5}")
 
 	if ((90.902 + 239.519) < 0.0) {

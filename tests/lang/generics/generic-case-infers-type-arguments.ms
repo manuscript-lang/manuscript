@@ -1,6 +1,7 @@
 // conform: tags=generics,tier-core
 // conform: phase=run
-// A payload-less case of a generic enum takes its type arguments from the expected type or the other arguments.
+// A payload-less case of a generic enum takes its type arguments from the expected type
+// or the other arguments.
 import stdout from "@std/io/io.ms"
 
 enum Opt[T] {
@@ -37,7 +38,7 @@ type Pair[A, B] {
 	b B
 }
 
-fn lift[T](xs List[Opt[T]]) Int {
+fn lift[T](xs List[Opt[T]]) UInt {
 	return xs.length()
 }
 
@@ -53,15 +54,22 @@ fn main() Void! {
 	r := both(Either.Neither, "s", 4)
 	var m Opt[Int] = Opt.Has(1)
 	m = Opt.None
+
 	name := pick(first(true), "none")
 	lead := [Opt.None, Opt.Has(1)]
+
 	arms := match a {
 		3 => Opt.None
 		_ => Opt.Has(a)
 	}
+
 	pair Pair[Opt[Int], Int] := Pair(a: Opt.None, b: 1)
-	stdout().write(f"{lift([Opt.None, Opt.Has(7)])} {lead.length()} {pick(arms, 0)} {pair.b} ")?
-	stdout().write(f"{a} {r} {xs.length()} {ys.length()} {pick(box.o, 5)} {pick(m, 6)} {name}\n")?
+	stdout().write(
+		f"{lift([Opt.None, Opt.Has(7)])} {lead.length()} {pick(arms, 0)} {pair.b} "
+	)?
+	stdout().write(
+		f"{a} {r} {xs.length()} {ys.length()} {pick(box.o, 5)} {pick(m, 6)} {name}\n"
+	)?
 }
 // expect-exit: 0
 // expect-stdout: 2 2 0 1 3 7 2 2 5 6 none

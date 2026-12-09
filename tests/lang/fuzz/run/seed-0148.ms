@@ -28,8 +28,7 @@ export fn main() Int {
 	s4 := (s3.replace("back\\slash", "emoji 😀") + "MiXeD CaSe".reverse())
 	say(f"s4 = [{s4}]")
 
-	var l5 = l1.clone()
-	l5.append(91)
+	l5 := l1.concat([91])
 	say(f"l5 = {l5} len {l5.length()}")
 
 	i6 := 159876752502

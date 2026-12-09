@@ -37,6 +37,11 @@ export fn below(var rng Rng, n Int) Int {
 	return (2 * (half % bound) + low) % bound
 }
 
+// A random index into a collection of `n` entries.
+export fn index_below(var rng Rng, n UInt) UInt {
+	return below(rng, n.to_int() or 0).to_uint64() or 0
+}
+
 export fn range(var rng Rng, low, high Int) Int {
 	return low + below(rng, high - low + 1)
 }
@@ -46,7 +51,7 @@ export fn chance(var rng Rng, percent Int) Bool {
 }
 
 export fn pick(var rng Rng, items List[String]) String {
-	return items[below(rng, items.length())].clone()
+	return items[index_below(rng, items.length())].clone()
 }
 
 // ---- checked arithmetic ----

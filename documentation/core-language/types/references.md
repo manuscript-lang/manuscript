@@ -45,7 +45,7 @@ fn hold Box.list() &List[Int] {
     return self.items
 }
 
-fn grow(var b Box) Int {
+fn grow(var b Box) UInt {
     var xs = b.list()
     xs.append(1)
     return b.items.length()
@@ -70,18 +70,18 @@ type Item {
 }
 
 interface Sink {
-    fn add(move item Item) Int
+    fn add(move item Item) UInt
 }
 
 type Log {
     count Int
 }
 
-fn Log.add(move item Item) Int {
+fn Log.add(move item Item) UInt {
     return item.name.length()
 }
 
-fn send(s Sink, move item Item) Int {
+fn send(s Sink, move item Item) UInt {
     return s.add(item)
 }
 ```

@@ -4,12 +4,14 @@ import (
 	invalid_data from "@std/internal/errors.ms",
 )
 
-BLOCK := 512
-NAME_FIELD := 100
-PREFIX_FIELD := 155
-MAX_SPECIAL := 1048576
-MAX_USTAR_SIZE := 8589934592
-I64_MAX := 9223372036854775807
+BLOCK UInt := 512
+CHECKSUM_START UInt := 148
+CHECKSUM_END UInt := 156
+NAME_FIELD UInt := 100
+PREFIX_FIELD UInt := 155
+MAX_SPECIAL UInt := 1048576
+MAX_USTAR_SIZE UInt := 8589934592
+I64_MAX UInt := 9223372036854775807
 export TAR_TYPE_REG_A := 0
 export TAR_TYPE_REG := 48
 TAR_TYPE_LINK := 49
@@ -28,15 +30,18 @@ FORMAT_V7 := 1
 FORMAT_USTAR_PAX := 2
 FORMAT_STAR := 3
 FORMAT_GNU := 4
+// A position or id that is absent.
+NO_POS UInt := 18446744073709551615
 
 export type TarItem {
 	name Bytes
-	typeflag, start, length, size Int
+	typeflag Int
+	start, length, size UInt
 	truncated Bool
 }
 
 export type TarReader {
-	pos, pad Int
+	pos, pad UInt
 }
 
 export fn tar_reader_new() TarReader {
@@ -48,14 +53,11 @@ type PaxRecord {
 }
 
 fn u64_max() UInt64 {
-	return (
-		(9223372036854775807.to_uint64() or 0) * (2.to_uint64() or 1)
-		+ (1.to_uint64() or 0)
-	)
+	return 18446744073709551615
 }
 
 fn i64_max_u64() UInt64 {
-	return I64_MAX.to_uint64() or 0
+	return 9223372036854775807
 }
 
 fn u64_to_i64_wrapping(x UInt64) Int {
@@ -69,22 +71,22 @@ fn is_header_only(typeflag Int) Bool {
 	return typeflag >= 49 and typeflag <= 54
 }
 
-fn padding(size Int) Int {
+fn padding(size UInt) UInt {
 	rem := size % BLOCK
 	if rem == 0 { return 0 }
 
 	return BLOCK - rem
 }
 
-fn is_zero_block(data Bytes, start Int) Bool {
+fn is_zero_block(data Bytes, start UInt) Bool {
 	for i in 0..BLOCK {
 		if data.get(start + i).to_int() != 0 { return false }
 	}
 	return true
 }
 
-fn parse_c_string(data Bytes, start, width Int) Bytes {
-	var end = start
+fn parse_c_string(data Bytes, start, width UInt) Bytes {
+	var end UInt = start
 	limit := start + width
 	while end < limit and data.get(end).to_int() != 0 {
 		end += 1
@@ -117,7 +119,7 @@ fn bytes_starts_with(s, prefix Bytes) Bool {
 	return true
 }
 
-fn spans_ascii_eq(data Bytes, start Int, expected Bytes) Bool {
+fn spans_ascii_eq(data Bytes, start UInt, expected Bytes) Bool {
 	if start + expected.length() > data.length() { return false }
 
 	for i in 0..expected.length() {
@@ -139,8 +141,8 @@ fn is_pad_byte(c Int) Bool {
 	return c == 32 or c == 0
 }
 
-fn parse_octal(data Bytes, start_pos, width Int) Int! {
-	var start = start_pos
+fn parse_octal(data Bytes, start_pos, width UInt) Int! {
+	var start UInt = start_pos
 	var end = start_pos + width
 	while start < end and is_pad_byte(data.get(start).to_int()) {
 		start += 1
@@ -167,7 +169,7 @@ fn parse_octal(data Bytes, start_pos, width Int) Int! {
 	return ok(u64_to_i64_wrapping(x))
 }
 
-fn parse_numeric(data Bytes, start, width Int) Int! {
+fn parse_numeric(data Bytes, start, width UInt) Int! {
 	if width <= 0 { return ok(0) }
 
 	lead := data.get(start).to_int()
@@ -192,7 +194,7 @@ fn parse_numeric(data Bytes, start, width Int) Int! {
 	return ok(x.to_int() or 0)
 }
 
-fn checksums_match(data Bytes, start, expected Int) Bool {
+fn checksums_match(data Bytes, start UInt, expected Int) Bool {
 	var unsigned_sum = 0
 	var signed_sum = 0
 
@@ -209,7 +211,7 @@ fn checksums_match(data Bytes, start, expected Int) Bool {
 	return expected == unsigned_sum or expected == signed_sum
 }
 
-fn block_format(data Bytes, start Int) Int {
+fn block_format(data Bytes, start UInt) Int {
 	chk_res := parse_octal(data, start + 148, 8)
 	if chk_res.is_error() { return FORMAT_UNKNOWN }
 
@@ -233,13 +235,14 @@ fn block_format(data Bytes, start Int) Int {
 	return FORMAT_V7
 }
 
-fn validate_fields(data Bytes, start, format Int) Int! {
+fn validate_fields(data Bytes, start UInt, format Int) UInt! {
 	size := parse_numeric(data, start + 124, 12)?
 	void parse_numeric(data, start + 100, 8)?
 	void parse_numeric(data, start + 108, 8)?
 	void parse_numeric(data, start + 116, 8)?
 	void parse_numeric(data, start + 136, 12)?
-	if format == FORMAT_V7 { return ok(size) }
+	if size.to_uint64() == null { return error(invalid_data()) }
+	if format == FORMAT_V7 { return ok(size.to_uint64() or 0) }
 
 	void parse_numeric(data, start + 329, 8)?
 	void parse_numeric(data, start + 337, 8)?
@@ -249,15 +252,15 @@ fn validate_fields(data Bytes, start, format Int) Int! {
 		void parse_numeric(data, start + 488, 12)?
 	}
 
-	return ok(size)
+	return ok(size.to_uint64() or 0)
 }
 
-fn times_ok(data Bytes, start, width Int) Bool {
+fn times_ok(data Bytes, start, width UInt) Bool {
 	if data.get(start).to_int() == 0 { return true }
 	return parse_numeric(data, start, width).is_ok()
 }
 
-fn header_prefix(data Bytes, start, format Int) Bytes {
+fn header_prefix(data Bytes, start UInt, format Int) Bytes {
 	if format == FORMAT_USTAR_PAX {
 		return parse_c_string(data, start + 345, PREFIX_FIELD)
 	}
@@ -275,7 +278,7 @@ fn header_prefix(data Bytes, start, format Int) Bytes {
 }
 
 fn parse_dec(s Bytes) Int! {
-	var i = 0
+	var i UInt = 0
 	var negative = false
 
 	if not s.is_empty() {
@@ -305,7 +308,7 @@ fn parse_dec(s Bytes) Int! {
 	if x > max_mag { return error(invalid_data()) }
 
 	if negative {
-		if x == max_mag { return ok(-I64_MAX - 1) }
+		if x == max_mag { return ok(-9223372036854775807 - 1) }
 		return ok(-(x.to_int() or 0))
 	}
 
@@ -326,7 +329,7 @@ fn pax_valid_record(key, value Bytes) Bool {
 
 fn parse_pax(s Bytes) List[PaxRecord]! {
 	var out List[PaxRecord] = []
-	var at = 0
+	var at UInt = 0
 	total_len := s.length()
 	var sparse_seen = 0
 
@@ -340,7 +343,7 @@ fn parse_pax(s Bytes) List[PaxRecord]! {
 		n_res := parse_dec(s.view(at, space).clone())
 		if n_res.is_error() { return error(invalid_data()) }
 
-		n := n_res.get_or(0)
+		n := n_res.get_or(0).to_uint64() or 0
 		space_rel := space - at
 		rem := total_len - at
 		if n < 5 or n > rem or n < space_rel + 1 { return error(invalid_data()) }
@@ -431,7 +434,10 @@ fn merge_record(var item TarItem, record PaxRecord) Bool {
 		parsed := parse_dec(val)
 		if parsed.is_error() { return false }
 
-		item.size = parsed.get_or(0)
+		size := parsed.get_or(0).to_uint64()
+		if size == null { return false }
+
+		item.size = size
 		return true
 	}
 
@@ -452,15 +458,15 @@ fn merge_pax(var item TarItem, records List[PaxRecord]) Bool {
 	return true
 }
 
-fn take_bytes(data Bytes, var r TarReader, n Int) Int? {
-	if n < 0 or n > data.length() - r.pos { return null }
+fn take_bytes(data Bytes, var r TarReader, n UInt) UInt? {
+	if n == NO_POS or n > data.length() - r.pos { return null }
 
 	start := r.pos
 	r.pos += n
 	return start
 }
 
-fn place_data(data Bytes, var r TarReader, var item TarItem, body_size Int) Void {
+fn place_data(data Bytes, var r TarReader, var item TarItem, body_size UInt) Void {
 	available := if r.pos < data.length() { data.length() - r.pos } else { 0 }
 	item.start = r.pos
 	item.truncated = body_size > available
@@ -522,9 +528,8 @@ export fn tar_next(data Bytes, var r TarReader) TarItem?! {
 		item.typeflag = data.get(hdr_start + 156).to_int()
 		item.size = hdr_size
 
-		declared := if is_header_only(item.typeflag) { 0 } else { item.size }
-		if declared < 0 { return error(invalid_data()) }
-
+		var declared UInt = 0
+		if not is_header_only(item.typeflag) { declared = item.size }
 		r.pad = padding(declared)
 
 		if item.typeflag == TYPE_X_HEADER or item.typeflag == TAR_TYPE_X_GLOBAL {
@@ -591,8 +596,9 @@ export fn tar_next(data Bytes, var r TarReader) TarItem?! {
 			}
 		}
 
-		body_size := if is_header_only(item.typeflag) { 0 } else { item.size }
-		if body_size < 0 or (old_sparse and format != FORMAT_GNU) {
+		var body_size UInt = 0
+		if not is_header_only(item.typeflag) { body_size = item.size }
+		if (old_sparse and format != FORMAT_GNU) {
 			return error(invalid_data())
 		}
 
@@ -613,7 +619,7 @@ fn make_zero_block() BytesBuilder {
 	return blk
 }
 
-fn put_string(var blk BytesBuilder, offset, field_length Int, s Bytes) Void {
+fn put_string(var blk BytesBuilder, offset, field_length UInt, s Bytes) Void {
 	slen := s.length()
 	n := if slen < field_length { slen } else { field_length }
 	for i in 0..n {
@@ -632,7 +638,7 @@ fn put_string(var blk BytesBuilder, offset, field_length Int, s Bytes) Void {
 	}
 }
 
-fn put_octal(var blk BytesBuilder, offset, field_length, val Int) Void {
+fn put_octal(var blk BytesBuilder, offset, field_length, val UInt) Void {
 	var digits List[UInt8] = []
 	var x = val
 
@@ -660,13 +666,13 @@ fn put_octal(var blk BytesBuilder, offset, field_length, val Int) Void {
 }
 
 fn finish_block(var blk BytesBuilder) Void {
-	for i in 148..156 {
+	for i in CHECKSUM_START..CHECKSUM_END {
 		blk.set(i, 32)
 	}
 
-	var unsigned_sum = 0
+	var unsigned_sum UInt = 0
 	for i in 0..BLOCK {
-		unsigned_sum += blk.get(i).to_int()
+		unsigned_sum += blk.get(i).to_uint64()
 	}
 	put_octal(blk, 148, 7, unsigned_sum)
 	blk.set(155, 32)
@@ -677,7 +683,7 @@ type SplitUstar {
 }
 
 fn split_ustar(name Bytes) SplitUstar? {
-	var length = name.length()
+	var length UInt = name.length()
 	if length <= NAME_FIELD or not is_ascii(name) { return null }
 
 	if length > 156 {
@@ -686,7 +692,7 @@ fn split_ustar(name Bytes) SplitUstar? {
 		length -= 1
 	}
 
-	var i = length
+	var i UInt = length
 	while i > 0 and name.get(i - 1).to_int() != 47 {
 		i -= 1
 	}
@@ -704,7 +710,7 @@ fn split_ustar(name Bytes) SplitUstar? {
 	)
 }
 
-fn append_uint_decimal(var out BytesBuilder, value Int) Void {
+fn append_uint_decimal(var out BytesBuilder, value UInt) Void {
 	text := f"{value}".to_bytes()
 	out.append_bytes(text)
 }
@@ -758,7 +764,7 @@ fn pax_header_name(name Bytes) Bytes {
 	var stack List[Bytes] = []
 
 	for part in parts {
-		var start = 0
+		var start UInt = 0
 		plen := part.length()
 
 		for i in 0..(plen + 1) {
@@ -801,9 +807,9 @@ fn pax_header_name(name Bytes) Bytes {
 	return out.build()
 }
 
-fn append_ascii(s Bytes, limit Int) Bytes {
+fn append_ascii(s Bytes, limit UInt) Bytes {
 	var out = BytesBuilder()
-	var kept = 0
+	var kept UInt = 0
 
 	for i in 0..s.length() {
 		if kept >= limit { break }
@@ -825,7 +831,7 @@ fn pad_block(var out BytesBuilder) Void {
 	}
 }
 
-fn common_fields(var blk BytesBuilder, mode, size, flag Int, devices Bool) Void {
+fn common_fields(var blk BytesBuilder, mode, size UInt, flag Int, devices Bool) Void {
 	put_octal(blk, 100, 8, mode)
 	put_octal(blk, 108, 8, 0)
 	put_octal(blk, 116, 8, 0)
@@ -859,7 +865,8 @@ fn raw_pax(var out BytesBuilder, name, data Bytes) Void {
 }
 
 export fn tar_write_entry(var out BytesBuilder, name, data Bytes, directory Bool) Bool {
-	size := if directory { 0 } else { data.length() }
+	var size UInt = 0
+	if not directory { size = data.length() }
 	if size >= MAX_USTAR_SIZE { return false }
 
 	var blk = make_zero_block()
@@ -890,7 +897,9 @@ export fn tar_write_entry(var out BytesBuilder, name, data Bytes, directory Bool
 		put_string(blk, 0, NAME_FIELD, ascii)
 	}
 
-	mode := if directory { 448 } else { 384 }
+	var mode UInt = 384
+	if directory { mode = 448 }
+
 	flag := if directory { TAR_TYPE_DIR } else { TAR_TYPE_REG }
 	common_fields(blk, mode, size, flag, true)
 	out.append_bytes(blk.build())

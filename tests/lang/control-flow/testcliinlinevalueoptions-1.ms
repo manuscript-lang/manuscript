@@ -12,7 +12,7 @@ fn write_line(text String) Void! {
 
 fn exercise() Int! {
 	args := arguments()
-	var index = 0
+	var index UInt = 0
 
 	while index < args.length() {
 		write_line(args[index])?

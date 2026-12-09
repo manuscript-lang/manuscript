@@ -4,31 +4,35 @@ import (
 	Raster,
 	bad,
 	byte,
+	byte_up,
 	pixel_count,
 	too_big,
 	unsupported,
+	zero_words,
 	zeroed from "@std/image/codec.ms",
 	CompressionFormat, compress, decompress from "@std/io/archive.ms",
 )
 
 // ---- PNG ----
 
-CHUNK_IHDR := 1229472850
-CHUNK_PLTE := 1347179589
-CHUNK_TRNS := 1951551059
-CHUNK_IDAT := 1229209940
-CHUNK_IEND := 1229278788
+RGB_CHANNELS UInt := 3
+FILTER_TYPES UInt := 5
+CHUNK_IHDR UInt := 1229472850
+CHUNK_PLTE UInt := 1347179589
+CHUNK_TRNS UInt := 1951551059
+CHUNK_IDAT UInt := 1229209940
+CHUNK_IEND UInt := 1229278788
 
-fn be32(data Bytes, at Int) Int {
+fn be32(data Bytes, at UInt) UInt {
 	return (
-		data.get(at).to_int() * 16777216 + data.get(at + 1).to_int() * 65536
-		+ data.get(at + 2).to_int() * 256 + data.get(at + 3).to_int()
+		data.get(at).to_uint64() * 16777216 + data.get(at + 1).to_uint64() * 65536
+		+ data.get(at + 2).to_uint64() * 256 + data.get(at + 3).to_uint64()
 	)
 }
 
 // The seven Adam7 passes as [x start, y start, x step, y step]; non-interlaced is one
 // pass.
-fn png_passes(interlaced Bool) List[List[Int]] {
+fn png_passes(interlaced Bool) List[List[UInt]] {
 	if not interlaced { return [[0, 0, 1, 1]] }
 	return [
 		[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4],
@@ -36,7 +40,7 @@ fn png_passes(interlaced Bool) List[List[Int]] {
 	]
 }
 
-fn png_channels(color Int) Int {
+fn png_channels(color Int) UInt {
 	if color == 0 or color == 3 { return 1 }
 	if color == 2 { return 3 }
 	if color == 4 { return 2 }
@@ -46,13 +50,13 @@ fn png_channels(color Int) Int {
 
 // The total filtered byte count of the image, summed over its passes: each row adds
 // one filter byte to its packed pixel bytes.
-fn png_raw_size(width, height, bits_per_pixel Int, interlaced Bool) Int {
-	var total = 0
+fn png_raw_size(width, height, bits_per_pixel UInt, interlaced Bool) UInt {
+	var total UInt = 0
 
 	for pass in png_passes(interlaced) {
-		pw := (width - pass[0] + pass[2] - 1) / pass[2]
-		ph := (height - pass[1] + pass[3] - 1) / pass[3]
-		if pw > 0 and ph > 0 {
+		pw := (width + pass[2] - 1 - pass[0]) / pass[2]
+		ph := (height + pass[3] - 1 - pass[1]) / pass[3]
+		if pw != 0 and ph != 0 {
 			total += ph * (1 + (pw * bits_per_pixel + 7) / 8)
 		}
 	}
@@ -60,19 +64,18 @@ fn png_raw_size(width, height, bits_per_pixel Int, interlaced Bool) Int {
 	return total
 }
 
-fn paeth(a, b, c Int) Int {
-	p := a + b - c
-	pa := abs_of(p - a)
-	pb := abs_of(p - b)
-	pc := abs_of(p - c)
+fn paeth(a, b, c UInt) UInt {
+	pa := abs_diff(b, c)
+	pb := abs_diff(a, c)
+	pc := abs_diff(a + b, 2 * c)
 	if pa <= pb and pa <= pc { return a }
 	if pb <= pc { return b }
 
 	return c
 }
 
-fn abs_of(value Int) Int {
-	return if value < 0 { 0 - value } else { value }
+fn abs_diff(a, b UInt) UInt {
+	return if a > b { a - b } else { b - a }
 }
 
 // Decodes any PNG color type, bit depth and interlacing into an 8-bit raster; 16-bit
@@ -81,27 +84,27 @@ fn abs_of(value Int) Int {
 // checksum, returns EBADMSG. An unsupported feature, such as an unknown critical chunk,
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_png(data Bytes, max_pixels Int?) Raster! {
+export fn decode_png(data Bytes, max_pixels UInt?) Raster! {
 	if data.length() < 33 { return error(bad("truncated PNG")) }
 
-	magic := [137, 80, 78, 71, 13, 10, 26, 10]
-	for i in 0..8 {
-		if data.get(i).to_int() != magic[i] { return error(bad("not a PNG signature")) }
+	magic List[UInt8] := [137, 80, 78, 71, 13, 10, 26, 10]
+	for i in 0..magic.length() {
+		if data.get(i) != magic[i] { return error(bad("not a PNG signature")) }
 	}
 
-	var width = 0
-	var height = 0
-	var depth = 0
+	var width UInt = 0
+	var height UInt = 0
+	var depth UInt = 0
 	var color = 0
 	var interlaced = false
-	var palette = List[Int]()
-	var transparency = List[Int]()
+	var palette = List[UInt]()
+	var transparency = List[UInt]()
 	var have_header = false
 	var have_end = false
 	var idat = BytesBuilder()
 	var idat_seen = false
 	var idat_closed = false
-	var at = 8
+	var at UInt = 8
 
 	while at < data.length() and not have_end {
 		if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
@@ -116,7 +119,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 		if (
 			be32(data, body + length) != crc32(
 				data.view(at + 4, body + length)
-			).to_int()
+			).to_uint64()
 		) {
 			return error(bad("PNG chunk checksum mismatch"))
 		}
@@ -131,7 +134,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 			width = be32(data, body)
 			height = be32(data, body + 4)
-			depth = data.get(body + 8).to_int()
+			depth = data.get(body + 8).to_uint64()
 			color = data.get(body + 9).to_int()
 			if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
 				return error(unsupported("PNG compression or filter method"))
@@ -154,16 +157,16 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 				return error(bad("bad PNG palette"))
 			}
 
-			palette = List[Int]()
+			palette = List[UInt]()
 			for i in 0..length {
-				palette.append(data.get(body + i).to_int())
+				palette.append(data.get(body + i).to_uint64())
 			}
 		} else if kind == CHUNK_TRNS {
 			if idat_seen { return error(bad("PNG transparency after pixel data")) }
 
-			transparency = List[Int]()
+			transparency = List[UInt]()
 			for i in 0..length {
-				transparency.append(data.get(body + i).to_int())
+				transparency.append(data.get(body + i).to_uint64())
 			}
 		} else if kind == CHUNK_IDAT {
 			if idat_closed {
@@ -225,36 +228,45 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 	// Output layout. A tRNS chunk adds alpha to gray, RGB and indexed images.
 	keyed := not transparency.is_empty()
-	var m = 4
-	if color == 0 { m = if keyed { 2 } else { 1 } }
-	if color == 2 { m = if keyed { 4 } else { 3 } }
-	if color == 3 { m = if keyed { 4 } else { 3 } }
+	var m UInt = 4
+	if color == 0 and keyed { m = 2 }
+	if color == 0 and not keyed { m = 1 }
+	if color == 2 and not keyed { m = 3 }
+	if color == 3 and not keyed { m = 3 }
 	if color == 4 { m = 2 }
 
 	var pixels = zeroed(count * m)
-	step := if bits_per_pixel < 8 { 1 } else { bits_per_pixel / 8 }
-	top := (1 << depth) - 1
-	var pos = 0
+	var step UInt = 1
+	if bits_per_pixel >= 8 { step = bits_per_pixel / 8 }
+
+	top := ((1 << (depth.to_int() or 0)).to_uint64() or 0) - 1
+	var pos UInt = 0
 
 	for pass in png_passes(interlaced) {
-		pw := (width - pass[0] + pass[2] - 1) / pass[2]
-		ph := (height - pass[1] + pass[3] - 1) / pass[3]
-		if pw < 1 or ph < 1 { continue }
+		pw := (width + pass[2] - 1 - pass[0]) / pass[2]
+		ph := (height + pass[3] - 1 - pass[1]) / pass[3]
+		if pw == 0 or ph == 0 { continue }
 
 		row_bytes := (pw * bits_per_pixel + 7) / 8
-		var prev = [0].repeated(row_bytes)
+		var prev = zero_words(row_bytes)
 
 		for row in 0..ph {
-			filter := raw.get(pos).to_int()
+			filter := raw.get(pos).to_uint64()
 			if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
 
-			var cur = [0].repeated(row_bytes)
+			var cur = zero_words(row_bytes)
 
 			for i in 0..row_bytes {
-				x := raw.get(pos + 1 + i).to_int()
-				a := if i >= step { cur[i - step] } else { 0 }
+				x := raw.get(pos + 1 + i).to_uint64()
+				var a UInt = 0
+				var c UInt = 0
+
+				if i >= step {
+					a = cur[i - step]
+					c = prev[i - step]
+				}
+
 				b := prev[i]
-				c := if i >= step { prev[i - step] } else { 0 }
 				var v = x
 
 				if filter == 1 {
@@ -278,7 +290,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 				out := (y * width + pass[0] + px * pass[2]) * m
 
 				if color == 3 or color == 0 {
-					var v = 0
+					var v UInt = 0
 
 					if depth == 16 {
 						v = cur[px * 2] * 256 + cur[px * 2 + 1]
@@ -286,7 +298,8 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 						v = cur[px]
 					} else {
 						bit := px * depth
-						v = (cur[bit / 8] >>> (8 - depth - bit % 8)) & top
+						shift := (8 - depth - bit % 8).to_int() or 0
+						v = (cur[bit / 8] >>> shift) & top
 					}
 
 					if color == 3 {
@@ -294,46 +307,48 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 							return error(bad(f"PNG palette index {v} out of range"))
 						}
 
-						pixels[out] = byte(palette[v * 3])
-						pixels[out + 1] = byte(palette[v * 3 + 1])
-						pixels[out + 2] = byte(palette[v * 3 + 2])
-						if keyed {
-							pixels[out + 3] = byte(
-								if v < transparency.length() {
-									transparency[v]
-								} else {
-									255
-								}
-							)
-						}
-					} else {
-						level := if depth == 16 {
-							v / 256
-						} else {
-							(if depth == 8 { v } else { v * 255 / top })
-						}
-						pixels[out] = byte(level)
+						pixels[out] = byte_up(palette[v * 3])
+						pixels[out + 1] = byte_up(palette[v * 3 + 1])
+						pixels[out + 2] = byte_up(palette[v * 3 + 2])
 
 						if keyed {
-							key := if transparency.length() >= 2 {
-								transparency[0] * 256 + transparency[1]
-							} else {
-								-1
+							pixels[out + 3] = byte(255)
+							if v < transparency.length() {
+								pixels[out + 3] = byte_up(transparency[v])
 							}
-							pixels[out + 1] = byte(if v == key { 0 } else { 255 })
+						}
+					} else {
+						var level = v
+						if depth == 16 { level = v / 256 }
+						if depth < 8 { level = v * 255 / top }
+						pixels[out] = byte_up(level)
+
+						if keyed {
+							opaque := if transparency.length() >= 2 {
+								v != transparency[0] * 256 + transparency[1]
+							} else {
+								true
+							}
+							pixels[out + 1] = if opaque { byte(255) } else { byte(0) }
 						}
 					}
 				} else {
 					width_bytes := depth / 8
 					for ch in 0..samples {
-						pixels[out + ch] = byte(cur[(px * samples + ch) * width_bytes])
+						pixels[out + ch] = byte_up(
+							cur[
+								(
+									px * samples + ch
+								) * width_bytes
+							]
+						)
 					}
 
 					if color == 2 and keyed {
 						var hit = transparency.length() >= 6
 
 						if hit {
-							for ch in 0..3 {
+							for ch in 0..RGB_CHANNELS {
 								sample := if depth == 16 {
 									cur[(px * 3 + ch) * 2] * 256 + cur[
 										(
@@ -365,11 +380,11 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 	return ok(Raster(width, height, m, pixels))
 }
 
-fn put_be32(var out BytesBuilder, value Int) Void {
-	out.append(byte((value >>> 24) & 255))
-	out.append(byte((value >>> 16) & 255))
-	out.append(byte((value >>> 8) & 255))
-	out.append(byte(value & 255))
+fn put_be32(var out BytesBuilder, value UInt) Void {
+	out.append(byte_up((value >>> 24) & 255))
+	out.append(byte_up((value >>> 16) & 255))
+	out.append(byte_up((value >>> 8) & 255))
+	out.append(byte_up(value & 255))
 }
 
 fn png_chunk(var out BytesBuilder, kind String, body Bytes) Void {
@@ -378,21 +393,21 @@ fn png_chunk(var out BytesBuilder, kind String, body Bytes) Void {
 	tag := kind.to_bytes()
 	out.append_bytes(tag)
 	out.append_bytes(body)
-	put_be32(out, crc32(tag.concat(body)).to_int())
+	put_be32(out, crc32(tag.concat(body)).to_uint64())
 }
 
 // The cost of a residual in the filter choice: its distance from zero modulo 256.
-fn residual_cost(residual Int) Int {
+fn residual_cost(residual UInt) UInt {
 	return if residual < 128 { residual } else { 256 - residual }
 }
 
 // Appends the row filtered with type `filter` to `out` and returns the sum of its
 // residuals' costs. Each type has its own loops: the first `step` bytes have no left
 // neighbour.
-fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
+fn filter_with(row, prev List[UInt], step, filter UInt, var out List[UInt]) UInt {
 	n := row.length()
 	first := if step < n { step } else { n }
-	var cost = 0
+	var cost UInt = 0
 
 	if filter == 0 {
 		for i in 0..n {
@@ -412,7 +427,7 @@ fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
 		}
 
 		for i in first..n {
-			r := (row[i] - row[i - step] + 256) % 256
+			r := (row[i] + 256 - (row[i - step])) % 256
 			out.append(r)
 			cost += residual_cost(r)
 		}
@@ -422,7 +437,7 @@ fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
 
 	if filter == 2 {
 		for i in 0..n {
-			r := (row[i] - prev[i] + 256) % 256
+			r := (row[i] + 256 - (prev[i])) % 256
 			out.append(r)
 			cost += residual_cost(r)
 		}
@@ -432,13 +447,13 @@ fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
 
 	if filter == 3 {
 		for i in 0..first {
-			r := (row[i] - prev[i] / 2 + 256) % 256
+			r := (row[i] + 256 - (prev[i] / 2)) % 256
 			out.append(r)
 			cost += residual_cost(r)
 		}
 
 		for i in first..n {
-			r := (row[i] - (row[i - step] + prev[i]) / 2 + 256) % 256
+			r := (row[i] + 256 - ((row[i - step] + prev[i]) / 2)) % 256
 			out.append(r)
 			cost += residual_cost(r)
 		}
@@ -447,13 +462,13 @@ fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
 	}
 
 	for i in 0..first {
-		r := (row[i] - prev[i] + 256) % 256
+		r := (row[i] + 256 - (prev[i])) % 256
 		out.append(r)
 		cost += residual_cost(r)
 	}
 
 	for i in first..n {
-		r := (row[i] - paeth(row[i - step], prev[i], prev[i - step]) + 256) % 256
+		r := (row[i] + 256 - (paeth(row[i - step], prev[i], prev[i - step]))) % 256
 		out.append(r)
 		cost += residual_cost(r)
 	}
@@ -463,17 +478,17 @@ fn filter_with(row, prev List[Int], step, filter Int, var out List[Int]) Int {
 
 // Filters one row with the type whose residuals have the smallest absolute sum (the
 // usual heuristic).
-fn filter_row(row, prev List[Int], step Int) List[Int] {
-	var best = List[Int]()
-	var best_cost = -1
+fn filter_row(row, prev List[UInt], step UInt) List[UInt] {
+	var best = List[UInt]()
+	var best_cost UInt = 18446744073709551615
 
-	for filter in 0..5 {
-		var out = List[Int](reserve: row.length() + 1)
+	for filter in 0..FILTER_TYPES {
+		var out = List[UInt](reserve: row.length() + 1)
 		out.append(filter)
 
 		cost := filter_with(row, prev, step, filter, out)
 
-		if best_cost < 0 or cost < best_cost {
+		if cost < best_cost {
 			best = out
 			best_cost = cost
 		}
@@ -485,7 +500,7 @@ fn filter_row(row, prev List[Int], step Int) List[Int] {
 // Encodes pixels as an 8-bit PNG, choosing a filter for each row. `channels` 1, 2, 3
 // and 4 write gray, gray with alpha, RGB and RGBA. A dimension past 2^31 - 1 returns
 // EOVERFLOW.
-export fn encode_png(width, height, channels Int, pixels List[UInt8]) Bytes! {
+export fn encode_png(width, height, channels UInt, pixels List[UInt8]) Bytes! {
 	if width > 2147483647 or height > 2147483647 {
 		return error(too_big("PNG dimensions too large"))
 	}
@@ -498,15 +513,15 @@ export fn encode_png(width, height, channels Int, pixels List[UInt8]) Bytes! {
 
 	var raw = BytesBuilder()
 	row_bytes := width * n
-	var prev = [0].repeated(row_bytes)
+	var prev = zero_words(row_bytes)
 
 	for y in 0..height {
-		var row = List[Int](reserve: row_bytes)
+		var row = List[UInt](reserve: row_bytes)
 		for i in 0..row_bytes {
-			row.append(pixels[y * row_bytes + i].to_int())
+			row.append(pixels[y * row_bytes + i].to_uint64())
 		}
 		for v in filter_row(row, prev, n) {
-			raw.append(byte(v))
+			raw.append(byte_up(v))
 		}
 		prev = row
 	}

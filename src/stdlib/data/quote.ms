@@ -32,7 +32,7 @@ fn any_needs_escape(bytes Bytes, escape_c1, html_safe Bool) Bool {
 // Whether the byte at `i` may belong to a character that needs an escape: a control
 // character, a quote, a backslash or DEL; for `html_safe` also `<`, `>`, `&` and the
 // lead byte of U+2028 and U+2029; for `escape_c1` the lead byte of a C1 control.
-fn may_need_escape(bytes Bytes, i Int, escape_c1, html_safe Bool) Bool {
+fn may_need_escape(bytes Bytes, i UInt, escape_c1, html_safe Bool) Bool {
 	b := bytes.get(i).to_int()
 	if b < 32 or b == 34 or b == 92 or b == 127 { return true }
 	if html_safe and (b == 60 or b == 62 or b == 38 or b == 0xE2) { return true }

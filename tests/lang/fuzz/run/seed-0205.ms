@@ -68,8 +68,8 @@ export fn main() Int {
 	i9 := (48 + i3)
 	say(f"i9 = {i9}")
 
-	big10 := l2.length() - l2.length()
-	say(f"{l2.length() / big10}")
+	big10 := (l2.length().to_int() or 0) - (l2.length().to_int() or 0)
+	say(f"{(l2.length().to_int() or 0) / big10}")
 	return 0
 }
 // expect-exit: 134

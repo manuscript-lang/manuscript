@@ -19,10 +19,10 @@ export fn main() Int {
 	s3 := ("hello world".upper() + ("quote\"d" + "  padded  ")).upper()
 	say(f"s3 = [{s3}]")
 
-	i4 := (s3.scalar_length() % (50 - ((-34) % 12)))
+	i4 := ((s3.scalar_length().to_int() or 0) % (50 - ((-34) % 12)))
 	say(f"i4 = {i4}")
 
-	i5 := (i4 + (27 - s3.scalar_length()))
+	i5 := (i4 + (27 - (s3.scalar_length().to_int() or 0)))
 	say(f"i5 = {i5}")
 
 	i6 := (((i5 * i5) / ((-667) + i5)) + (-(i5 + (-37861157045))))

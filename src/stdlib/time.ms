@@ -666,7 +666,7 @@ fn civil_from_days(days Int) CalendarDate {
 	return CalendarDate(year: year, month: month, day: day)
 }
 
-fn parse_ascii_digits(data Bytes, start, count Int) Int? {
+fn parse_ascii_digits(data Bytes, start, count UInt) Int? {
 	var total = 0
 
 	for i in 0..count {
@@ -754,7 +754,7 @@ export fn parse_duration(text String) Duration! {
 	size := data.length()
 	if size == 0 { return error(invalid_data()) }
 
-	var pos = 0
+	var pos UInt = 0
 	negative := data.get(0).to_int() == 45
 	if negative or data.get(0).to_int() == 43 { pos += 1 }
 	if pos == size { return error(invalid_data()) }

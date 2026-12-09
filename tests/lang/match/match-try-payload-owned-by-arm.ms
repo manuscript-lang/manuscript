@@ -1,8 +1,6 @@
 // conform: tags=testing,tier-core,ownership
 // conform: phase=test
-import (
-	expect_equal from "@std/test/test.ms",
-)
+import expect_equal from "@std/test/test.ms"
 
 // `match call()? { .. }` moves the payload out of the call's Result, so an arm that hands
 // its binding on moves it instead of copying it. `pass` takes its result as a borrowed
@@ -17,7 +15,7 @@ fn nothing() String?! {
 }
 
 fn take(move text String) Int {
-	return text.length()
+	return text.length().to_int() or 0
 }
 
 fn pass[T](hold result T!) &T! => result
@@ -55,7 +53,14 @@ fn many_views() Int! {
 	h := pass(result: make())?
 	i := pass(result: make())?
 	j := pass(result: make())?
-	return ok((a or "").length() + (j or "").length() + (b or "").length() + (c or "").length() + (d or "").length() + (e or "").length() + (f or "").length() + (g or "").length() + (h or "").length() + (i or "").length())
+	return ok(
+		(
+			(a or "").length() + (j or "").length() + (b or "").length()
+			+ (c or "").length() + (d or "").length() + (e or "").length()
+			+ (f or "").length() + (g or "").length() + (h or "").length()
+			+ (i or "").length()
+		).to_int() or 0
+	)
 }
 
 test "an arm over a try owns its payload and hands it on without a copy" {

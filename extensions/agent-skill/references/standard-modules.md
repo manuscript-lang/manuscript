@@ -49,7 +49,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/data/xml.ms`: XmlAttribute, XmlNode, escape_attribute, escape_text, parse, stringify
 - `@std/data/yaml.ms`: YamlOptions, YamlValue, parse, parse_all, stringify
 - `@std/image/bmp.ms`: decode_bmp, encode_bmp
-- `@std/image/codec.ms`: Raster, bad, byte, max_of, min_of, pixel_count, too_big, unsupported, zeroed
+- `@std/image/codec.ms`: Raster, bad, byte, pixel_count, too_big, unsupported, zeroed
 - `@std/image/image.ms`: Chroma, ColorMode, Image, ImageFormat, JpegOptions, Rect, Resampling, Rgba, decode_image, detect_image_format, new_image
 - `@std/image/jpeg.ms`: decode_jpeg
 - `@std/image/jpeg_encode.ms`: jpeg_encode

@@ -8,7 +8,6 @@ import (
 	Timestamp from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	to_cint, to_csize, to_cuint from "@std/internal/c_int.ms",
 	auth_failed,
 	invalid_data,
 	invalid_input,
@@ -116,6 +115,23 @@ extern fn a2i_IPADDRESS(ipasc ConstPtr[UInt8]) Ptr[Void]?
 
 extern fn ASN1_OCTET_STRING_free(a Ptr[Void]?) Void
 
+fn to_cint(v Int) CInt {
+	return v.to_int32() or 0
+}
+
+fn to_cuint(v Int) CUInt {
+	return v.to_uint32() or 0
+}
+
+fn to_csize(v UInt) CSize {
+	return v
+}
+
+// A length returned by OpenSSL as a signed int: negative values read as 0.
+fn count_of(v Int) UInt {
+	return v.to_uint64() or 0
+}
+
 // ---- PEM certificates ----
 
 fn is_ascii_space(b Int) Bool {
@@ -124,7 +140,7 @@ fn is_ascii_space(b Int) Bool {
 
 fn ascii_trim_view(s Bytes) Bytes {
 	n := s.length()
-	var start = 0
+	var start UInt = 0
 	while start < n and is_ascii_space(s.get(start).to_int()) { start += 1 }
 
 	var stop = n
@@ -132,7 +148,7 @@ fn ascii_trim_view(s Bytes) Bytes {
 	return s.view(start, stop).clone()
 }
 
-fn find_newline(s Bytes, at Int) Int {
+fn find_newline(s Bytes, at UInt) UInt {
 	n := s.length()
 	var i = at
 
@@ -145,11 +161,11 @@ fn find_newline(s Bytes, at Int) Int {
 	return n
 }
 
-fn pem_certificates(pem String, max Int) List[Bytes]! {
+fn pem_certificates(pem String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
 	raw := ascii_trim_view(pem.view_bytes())
 	n := raw.length()
-	var at = 0
+	var at UInt = 0
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
 	end_marker := "-----END CERTIFICATE-----".view_bytes()
 
@@ -194,7 +210,7 @@ fn pem_certificates(pem String, max Int) List[Bytes]! {
 
 		if der := decoded {
 			if der.is_empty() { return error(invalid_data()) }
-			if max >= 0 and ders.length() >= max { return error(limit_exceeded()) }
+			if max != null and ders.length() >= max { return error(limit_exceeded()) }
 
 			ders.append(der)
 		} else {
@@ -283,11 +299,11 @@ fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
 
 		header.append((0x80 + digits.length()).to_uint8() or 0)
 
-		var k = digits.length() - 1
+		var k = digits.length()
 
-		while k >= 0 {
-			header.append(digits[k])
+		while k > 0 {
 			k -= 1
+			header.append(digits[k])
 		}
 	}
 
@@ -360,7 +376,7 @@ fn dn_text(name ConstPtr[Void]?) String {
 		var val = Bytes([])
 
 		if uptr != null {
-			if len > 0 { val = msrt_bytes_from_ptr(uptr.as_const(), len) }
+			if len > 0 { val = msrt_bytes_from_ptr(uptr.as_const(), count_of(len)) }
 			CRYPTO_free(uptr, null, to_cint(0))
 		}
 
@@ -369,7 +385,7 @@ fn dn_text(name ConstPtr[Void]?) String {
 
 		void OBJ_obj2txt(oid_buf, to_cint(80), obj, to_cint(1))
 
-		olen := strlen(oid_buf.as_const()).to_int() or 0
+		olen := strlen(oid_buf.as_const())
 		oid_bytes := msrt_bytes_from_ptr(oid_buf.as_const(), olen)
 		oid := oid_bytes.decode_utf8() or ""
 		g := group_index_for_oid(oid)
@@ -412,10 +428,11 @@ fn dn_text(name ConstPtr[Void]?) String {
 	}
 
 	var out = BytesBuilder()
-	var idx = rdns.length() - 1
+	var idx = rdns.length()
 	var first = true
 
-	while idx >= 0 {
+	while idx > 0 {
+		idx -= 1
 		if not first { out.append(44) }
 		first = false
 
@@ -432,8 +449,6 @@ fn dn_text(name ConstPtr[Void]?) String {
 				escape_value(out, rdn.values[j])
 			}
 		}
-
-		idx -= 1
 	}
 
 	return out.drain_string() or ""
@@ -482,7 +497,7 @@ fn dns_names_of(cert ConstPtr[Void]) List[String] {
 		dptr := ASN1_STRING_get0_data(dname.as_const())
 
 		if len > 0 and dptr != null {
-			out.append(msrt_bytes_from_ptr(dptr, len).decode_utf8() or "")
+			out.append(msrt_bytes_from_ptr(dptr, count_of(len)).decode_utf8() or "")
 		} else if len == 0 {
 			out.append("")
 		}
@@ -494,7 +509,7 @@ fn dns_names_of(cert ConstPtr[Void]) List[String] {
 
 fn parse_x509_der(der Bytes) Ptr[Void]? {
 	len := der.length()
-	if len <= 0 { return null }
+	if len == 0 { return null }
 
 	raw := malloc(to_csize(len))
 	if raw == null { return null }
@@ -502,7 +517,7 @@ fn parse_x509_der(der Bytes) Ptr[Void]? {
 	void memcpy(raw, bytes_ptr(der), to_csize(len))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
-	cert := tls_d2i_x509(u8, len)
+	cert := tls_d2i_x509(u8, len.to_int() or 0)
 	free(raw)
 	return cert
 }
@@ -531,13 +546,9 @@ fn describe_der(der Bytes) CertificateInfo? {
 }
 
 export fn tls_parse_certificates(
-	pem String, max_certificates Int?
+	pem String, max_certificates UInt?
 ) List[CertificateInfo]! {
-	if max_certificates != null and max_certificates < 0 {
-		return error(invalid_input())
-	}
-
-	ders := pem_certificates(pem, max_certificates or -1)?
+	ders := pem_certificates(pem, max_certificates)?
 	var out List[CertificateInfo] = []
 
 	for der in ders {
@@ -628,10 +639,10 @@ export fn tls_verify_certificates(
 ) Void! {
 	if server_name.is_empty() { return error(invalid_input()) }
 
-	chain := pem_certificates(chain_pem, -1)?
+	chain := pem_certificates(chain_pem, null)?
 	if chain.is_empty() { return error(invalid_data()) }
 
-	roots := pem_certificates(roots_pem, -1)?
+	roots := pem_certificates(roots_pem, null)?
 	stack_guard := X509StackGuard(stack: OPENSSL_sk_new_null())
 	untrusted := stack_guard.stack
 	if untrusted == null { return error(auth_failed()) }

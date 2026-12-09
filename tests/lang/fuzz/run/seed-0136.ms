@@ -16,7 +16,7 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -71,7 +71,7 @@ export fn main() Int {
 	s8 := s4.trim().reverse()
 	say(f"s8 = [{s8}]")
 
-	i9 := ((((-36) * i5) * (i1 + (-47))) + s4.scalar_length())
+	i9 := ((((-36) * i5) * (i1 + (-47))) + (s4.scalar_length().to_int() or 0))
 	say(f"i9 = {i9}")
 
 	f10 := (931.008 + ((627.133 * 984.269) * (492.149 / 872.883)))

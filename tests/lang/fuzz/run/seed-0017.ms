@@ -16,7 +16,7 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -81,7 +81,7 @@ export fn main() Int {
 	}
 
 	say(
-		f"{(i4 / (i4 * i2))} {((i2 + 908316178682) + s5.scalar_length())} {((i4 / (i4 * i2)) < ((i2 + 908316178682) + s5.scalar_length()))} sum {(i4 / (i4 * i2)) + ((i2 + 908316178682) + s5.scalar_length())}"
+		f"{(i4 / (i4 * i2))} {((i2 + 908316178682) + (s5.scalar_length().to_int() or 0))} {((i4 / (i4 * i2)) < ((i2 + 908316178682) + (s5.scalar_length().to_int() or 0)))} sum {(i4 / (i4 * i2)) + ((i2 + 908316178682) + (s5.scalar_length().to_int() or 0))}"
 	)
 
 	i12 := l9[0]

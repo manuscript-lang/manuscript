@@ -5,9 +5,9 @@ fn crash(key String, value Int) Bool {
 	return 1 / value == 0
 }
 
-export fn main() Int {
+export fn main() Void {
 	value Map[String, Int] := {"a": 0}
-	return value.filter(crash).length()
+	void value.filter(crash).length()
 }
 // expect-exit: 134
 // expect-stderr: division by zero; right must be nonzero, found 0

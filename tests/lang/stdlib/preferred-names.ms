@@ -10,7 +10,7 @@ interface ListMutation {
 	var fn reverse() Void
 	fn reversed() List[Int]
 	var fn set(index, value Int) Void
-	var fn remove(index Int) Void
+	var fn remove(index UInt) Void
 	var fn append(value Int) Void
 }
 
@@ -27,10 +27,10 @@ fn ListAdapter.reversed() List[Int] {
 }
 
 fn var ListAdapter.set(index, value Int) Void {
-	self.items.set(index, value)
+	self.items.set(index.to_uint64() or 0, value)
 }
 
-fn var ListAdapter.remove(index Int) Void {
+fn var ListAdapter.remove(index UInt) Void {
 	self.items.remove(index)
 }
 
@@ -61,14 +61,14 @@ fn SetAdapter.values() List[Int] {
 }
 
 interface RegexReplacement {
-	fn replace_all(text, replacement String, max_bytes Int?) String!
+	fn replace_all(text, replacement String, max_bytes UInt?) String!
 }
 
 type RegexAdapter {
 	pattern Regex
 }
 
-fn RegexAdapter.replace_all(text, replacement String, max_bytes Int?) String! {
+fn RegexAdapter.replace_all(text, replacement String, max_bytes UInt?) String! {
 	return self.pattern.replace_all(text, replacement, max_bytes)
 }
 
@@ -167,8 +167,7 @@ test "explicit views and bound views preserve native mutation" {
 	view_first := text_view.replace_first
 	expect_false(
 		text_view.replace_first("a", "b") != "baaa" or view_first(
-			"a",
-			"b",
+			"a", "b"
 		) != "baaa"
 	)?
 }
@@ -192,14 +191,11 @@ test "regex replace_all preserves literal text and exact output budgets" {
 	expect_equal((pattern.replace_all("aa", "é", 4)?), "éé")?
 
 	limited String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
-	invalid String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(pattern.replace_all("aa", "é", 3), limited)?
-	expect_equal(all("a", "", -1), invalid)?
 	expect_equal((all("a", "", 0)?), "")?
 	expect_equal(pattern.replace_all("z", "b", 0), limited)?
 	expect_equal(
-		pattern.replace_all("aa", "b", null),
-		pattern.replace_all("aa", "b", null),
+		pattern.replace_all("aa", "b", null), pattern.replace_all("aa", "b", null)
 	)?
 
 	empty := compile("")?
@@ -307,8 +303,7 @@ test "byte reversal names copy across direct bound and view calls" {
 	)?
 	expect_false(
 		(
-			view.reversed() != data.reversed()
-			or view_reversed() != data.reversed()
+			view.reversed() != data.reversed() or view_reversed() != data.reversed()
 		)
 	)?
 
@@ -317,8 +312,7 @@ test "byte reversal names copy across direct bound and view calls" {
 	expect_false(data != Bytes([0, 1, 255]) or reversed() != Bytes([255, 1, 0]))?
 	expect_false(
 		(
-			not Bytes([]).reversed().is_empty()
-			or Bytes([1]).reversed() != Bytes([1])
+			not Bytes([]).reversed().is_empty() or Bytes([1]).reversed() != Bytes([1])
 		)
 	)?
 }

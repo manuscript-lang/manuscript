@@ -522,7 +522,7 @@ export type RequestOptions {
 	headers HttpHeaders = headers()
 	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
 	// sets no limit.
-	max_bytes Int? = null
+	max_bytes UInt? = null
 	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
 	// indefinitely.
 	timeout Duration? = null
@@ -531,7 +531,7 @@ export type RequestOptions {
 // Per-call settings of a DNS query: how many records to accept and a time budget.
 export type DnsOptions {
 	// More records than this returns EOVERFLOW; null sets no limit.
-	max_records Int? = null
+	max_records UInt? = null
 	// Time budget for the query; ETIMEDOUT when it elapses. null waits indefinitely.
 	timeout Duration? = null
 }

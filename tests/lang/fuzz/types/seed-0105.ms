@@ -6,7 +6,7 @@
 import stdout from "@std/io/io.ms"
 
 fn say(text String) Void {
-	written := stdout().write(f"{text}\n")
+	_written := stdout().write(f"{text}\n")
 }
 
 fn fib(n Int) Int {
@@ -39,7 +39,7 @@ export fn main() Int {
 	i2 := ((((-4) - (-15)) - (784513 - 239163325225)) % (-49))
 	say(f"i2 = {i2}")
 
-	bad := Map[Int, Int]().get_or(1, 2, 3)
+	bad := Map[Int, Int]().get(1, 2, 3)
 
 	if (("42" == "a") and false) {
 		say("a".upper())
@@ -51,4 +51,5 @@ export fn main() Int {
 	say(f"b3 = {b3}")
 	return 0
 }
-// expect-error: MS3000 42:41 too many positional arguments; every parameter is already supplied, so remove this argument
+// expect-error: MS3000 42:28-42:31 too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?
+// expect-fix: 42:28-42:31 "get_or"

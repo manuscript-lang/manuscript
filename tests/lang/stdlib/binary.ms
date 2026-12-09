@@ -71,7 +71,6 @@ test "append_bytes appends many and append one" {
 test "reads past the end or before the start are out of range" {
 	range_error8 UInt8! := error(Error("value out of range", kind: "ERANGE"))
 	range_error32 UInt32! := error(Error("value out of range", kind: "ERANGE"))
-	expect_equal(Bytes([0]).uint8(-1), range_error8)?
 	expect_equal(Bytes([0]).uint8(1), range_error8)?
 	expect_equal(Bytes([0, 0, 0]).uint32_le(0), range_error32)?
 	expect_equal(Bytes([0, 0, 0, 0]).uint32_le(1), range_error32)?

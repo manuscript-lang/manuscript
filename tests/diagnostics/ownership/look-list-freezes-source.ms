@@ -2,7 +2,7 @@
 // conform: phase=check
 type Ref {
 	name &String
-	at Int
+	at UInt
 }
 
 fn refs(hold names List[String]) List[Ref] {

@@ -20,7 +20,7 @@ enum Tok {
 fn kind(t Tok) Int {
 	match t {
 		Num(v, s) => return v.to_int64() + (s.truncate_to_int() or 0)
-		Word(text, k) => return text.length() + k.to_int64()
+		Word(text, k) => return (text.length().to_int() or 0) + k.to_int64()
 		End => return 0
 	}
 }

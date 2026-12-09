@@ -9,7 +9,7 @@ fn say(text String) Void {
 	_written := stdout().write(f"{text}\n")
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}
@@ -23,7 +23,7 @@ fn fact(n Int) Int {
 	return n * fact(n - 1)
 }
 
-fn collatz(start Int) Int {
+fn collatz(start UInt) Int {
 	var n = start
 	var steps = 0
 
@@ -56,10 +56,7 @@ export fn main() Int {
 	say(f"fact(3) = {fact(3)}")
 
 	b5 := (
-		(
-			"beta".ends_with("Tab\there")
-			and "back\\slash".ends_with("  padded  ")
-		)
+		("beta".ends_with("Tab\there") and "back\\slash".ends_with("  padded  "))
 		and (("ms" == "gamma") or false)
 	)
 	say(f"b5 = {b5}")

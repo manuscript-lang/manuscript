@@ -29,7 +29,7 @@ esc := "\u{1b}"
 
 // Each row from `from` on, its line cleared first, joined by line breaks; the cursor
 // ends on the last row.
-fn redraw(rows List[String], from Int) String {
+fn redraw(rows List[String], from UInt) String {
 	var out = ""
 
 	for i in from..rows.length() {
@@ -43,17 +43,21 @@ fn redraw(rows List[String], from Int) String {
 
 // Moves from row `at` to row `goal` and across to `column`, then ends the synchronized
 // update.
-fn park(at, goal, column Int) String {
+fn park(at, goal, column UInt) String {
 	var out = vertical(at, goal)
 	if column > 0 { out += f"{esc}[{column}C" }
 	return out + f"{esc}[?2026l"
 }
 
 // The row to move to before drawing from `diff`: the first changed row, kept on a drawn
-// one.
-fn approach_row(diff, last Int) Int {
-	target := if diff > last { last } else { diff }
-	return if target < 0 { 0 } else { target }
+// one; `drawn` is the number of rows drawn so far.
+fn approach_row(diff, drawn UInt) UInt {
+	if drawn == 0 { return 0 }
+
+	last := drawn - 1
+	if diff > last { return last }
+
+	return diff
 }
 
 // Rows drawn so far and where the cursor was left, for diffing the next draw.
@@ -61,28 +65,26 @@ export opaque type Screen {
 	// The rows drawn last.
 	previous List[String]
 	// The row, within `previous`, where the cursor was left.
-	cursor_row Int
+	cursor_row UInt
 	// Terminal height in rows, used to tell whether a changed row is still in view.
-	height Int
+	height UInt
 }
 
 // Draws `rows` on `terminal` and leaves the cursor at `cursor_row` (an index into
-// `rows`; a negative value means the first row) and `cursor_column` (0 is the left
+// `rows`) and `cursor_column` (0 is the left
 // edge).
 fn var Screen.draw(
-	terminal RawTerminal, rows List[String], cursor_row, cursor_column Int
+	terminal RawTerminal, rows List[String], cursor_row, cursor_column UInt
 ) Void! {
 	return terminal.write(self.render(rows, cursor_row, cursor_column))
 }
 
 // The bytes that turn what was drawn last into `rows`, which also become what was
 // drawn last. `draw` writes them; tests and custom outputs can use them directly.
-fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
+fn var Screen.render(rows List[String], cursor_row, cursor_column UInt) String {
 	var diff = first_difference(self.previous, rows)
-	last := self.previous.length() - 1
-	unreachable := (
-		not self.previous.is_empty() and diff < self.previous.length() - self.height
-	)
+	drawn := self.previous.length()
+	unreachable := drawn > self.height and diff < drawn - self.height
 	var out = f"{esc}[?2026h"
 	var at = self.cursor_row
 
@@ -93,11 +95,11 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 		at = 0
 		diff = 0
 	} else {
-		target := approach_row(diff, last)
+		target := approach_row(diff, drawn)
 		out += vertical(at, target)
 		at = target
 
-		if diff > last and last >= 0 and diff < rows.length() {
+		if drawn > 0 and diff >= drawn and diff < rows.length() {
 			// Only new rows: step below the last drawn one.
 			out += "\r\n"
 			at = diff
@@ -112,11 +114,9 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 	// Identical rows leave the cursor on the last drawn row; clearing from there would
 	// erase it.
 	if diff < rows.length() or diff < self.previous.length() { out += f"{esc}[J" }
-
-	goal := if cursor_row < 0 { 0 } else { cursor_row }
-	out += park(at, goal, cursor_column)
+	out += park(at, cursor_row, cursor_column)
 	self.previous = rows.clone()
-	self.cursor_row = goal
+	self.cursor_row = cursor_row
 	return out
 }
 
@@ -131,7 +131,7 @@ fn var Screen.reset() Void {
 }
 
 // Updates the terminal height after a `Resize` event.
-fn var Screen.resize(rows Int) Void {
+fn var Screen.resize(rows UInt) Void {
 	self.height = rows
 }
 
@@ -140,20 +140,21 @@ fn var Screen.resize(rows Int) Void {
 // ms: effect std.console.read
 export fn screen() Screen {
 	size := terminal_size()
-	rows := if size.is_error() { 24 } else { size.get().rows }
+	var rows UInt = 24
+	if size.is_ok() { rows = size.get().rows }
 	return Screen(previous: List[String](), cursor_row: 0, height: rows)
 }
 
-fn first_difference(before, after List[String]) Int {
+fn first_difference(before, after List[String]) UInt {
 	limit := if before.length() < after.length() { before.length() } else { after.length() }
-	var i = 0
+	var i UInt = 0
 	while i < limit and before[i] == after[i] { i += 1 }
 	return i
 }
 
 // The sequence moving the cursor from row `from` to row `to` within the block, then to
 // the line start.
-fn vertical(from, to Int) String {
+fn vertical(from, to UInt) String {
 	if from > to { return f"{esc}[{from - to}A\r" }
 	if from < to { return f"{esc}[{to - from}B\r" }
 

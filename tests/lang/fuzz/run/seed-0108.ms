@@ -16,7 +16,7 @@ export fn main() Int {
 	l2 := [0, (-1), 25, (-14), (-4)]
 	say(f"l2 = {l2} len {l2.length()}")
 	say(
-		f"{l2.length()} {(-780762)} {(l2.length() < (-780762))} sum {l2.length() + (-780762)}"
+		f"{(l2.length().to_int() or 0)} {(-780762)} {((l2.length().to_int() or 0) < (-780762))} sum {(l2.length().to_int() or 0) + (-780762)}"
 	)
 
 	f3 := 998.891
@@ -61,7 +61,7 @@ export fn main() Int {
 	l12 := l5.drop(0)
 	say(f"l12 = {l12} len {l12.length()}")
 
-	i13 := l5.length()
+	i13 := (l5.length().to_int() or 0)
 	say(f"i13 = {i13}")
 
 	var acc14 = 0

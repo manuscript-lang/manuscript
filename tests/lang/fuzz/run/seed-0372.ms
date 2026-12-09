@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-stdlib
+// conform: tags=closures,control-flow,fuzz,interpolation,lists,numbers,stdlib-io,strings,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 372
 // conform: deterministic=true
@@ -49,8 +49,7 @@ export fn main() Int {
 		f"{(l1[2] + (39 + i4))} {i4} {((l1[2] + (39 + i4)) < i4)} sum {(l1[2] + (39 + i4)) + i4}"
 	)
 
-	var l8 = l7.clone()
-	l8.append(83)
+	l8 := l7.concat([83])
 	say(f"l8 = {l8} len {l8.length()}")
 
 	l9 := l8.concat(l8)

@@ -36,13 +36,21 @@ export fn quote_ascii(text String) String {
 
 fn quote_with(text String, ascii_only Bool) String {
 	var out = "\""
-	var run_start = 0
-	var i = 0
+	var run_start UInt = 0
+	var i UInt = 0
 	total := text.length()
 
 	while i < total {
 		c := text.scalar_at(i)
-		width := if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 }
+		var width UInt = 4
+
+		if c < 128 {
+			width = 1
+		} else if c < 2048 {
+			width = 2
+		} else if c < 65536 {
+			width = 3
+		}
 
 		if c == 34 {
 			if i > run_start { out += text.view(run_start, i) }
@@ -97,7 +105,7 @@ export fn unquote(text String) String! {
 	}
 
 	var out = List[Int]()
-	var i = 1
+	var i UInt = 1
 	end := cs.length() - 1
 
 	while i < end {
@@ -170,7 +178,7 @@ type ScalarSource {
 	// The UTF-8 text, encoded once by `scalars`.
 	bytes Bytes
 	// Byte offset of the next scalar, always on a scalar boundary.
-	at Int
+	at UInt
 }
 
 // The next scalar as a one-scalar String, or null at the end.
@@ -189,7 +197,7 @@ fn move ScalarSource.close() Void! {
 }
 
 // Bytes in the scalar a lead byte starts.
-fn scalar_width(lead Int) Int {
+fn scalar_width(lead Int) UInt {
 	if lead < 128 { return 1 }
 	if lead < 224 { return 2 }
 	if lead < 240 { return 3 }

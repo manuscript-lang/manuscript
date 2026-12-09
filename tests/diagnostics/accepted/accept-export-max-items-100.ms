@@ -9,7 +9,7 @@ fn is_full(count Int) Bool {
 	return count >= LIMIT
 }
 
-fn names() Int {
+fn names() UInt {
 	return NAMES.length()
 }
 // expect-exit: 0

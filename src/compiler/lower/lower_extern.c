@@ -90,11 +90,12 @@ static bool has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
     out[1] = mir_b_slot_with(&fn->b, MIR_STR, mir_b_opt_get(&fn->b, optional, MIR_STR), false);
     return true;
   }
-  if (data->elem != MIR_INT && !is_int_wrapper(fn->cx->module, data->elem) && !is_plain_enum(fn->cx->module, data->elem)) return false;
+  if (data->elem != MIR_INT && data->elem != MIR_UINT64 && !is_int_wrapper(fn->cx->module, data->elem) && !is_plain_enum(fn->cx->module, data->elem)) return false;
   const MirValue present = mir_b_opt_is_some(&fn->b, optional);
   const MirValue payload = native_scalar(fn, mir_b_opt_get(&fn->b, optional, data->elem));
   out[0] = present;
-  out[1] = mir_b_select(&fn->b, present, payload, mir_b_iconst(&fn->b, 0));
+  const MirValue none = fn_val_ty(fn, payload) == MIR_UINT64 ? mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 0}, MIR_UINT64) : mir_b_iconst(&fn->b, 0);
+  out[1] = mir_b_select(&fn->b, present, payload, none);
   return true;
 }
 

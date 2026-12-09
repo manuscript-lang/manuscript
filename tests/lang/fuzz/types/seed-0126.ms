@@ -16,7 +16,7 @@ export fn main() Int {
 		say("quote\"d".upper())
 	}
 
-	_bad := say
+	bad := say
 	b1 := (true and ((39 * (-12)) != ((-19) - (-35))))
 	say(f"b1 = {b1}")
 
@@ -27,4 +27,4 @@ export fn main() Int {
 	say(f"i3 = {i3}")
 	return 0
 }
-// expect-exit: 0
+// expect-error: MS3000 19:5 local binding bad is never read; remove it, use it, or name it with a leading '_' to ignore it

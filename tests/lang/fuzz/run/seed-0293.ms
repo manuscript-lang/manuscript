@@ -1,4 +1,4 @@
-// conform: tags=closures,control-flow,functions,fuzz,lists,numbers,stdlib-io,tier-stdlib
+// conform: tags=closures,control-flow,functions,fuzz,lists,numbers,stdlib-io,tier-core
 // conform: phase=run
 // conform: origin=ms-conform fuzz-gen --kind run seed 293
 // conform: deterministic=true
@@ -24,7 +24,7 @@ fn fib(n Int) Int {
 	return a
 }
 
-fn gcd(a Int, b Int) Int {
+fn gcd(a, b Int) Int {
 	if b == 0 {
 		return a
 	}

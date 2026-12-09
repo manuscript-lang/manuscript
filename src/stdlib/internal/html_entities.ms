@@ -8,7 +8,9 @@ import Bytes, BytesBuilder from "@std/bytes.ms"
 // table omits). A line is the name padded with `.` to 32 bytes, then the first and the
 // second code point as five hex digits each (the second is 00000 for a single code
 // point).
-ENTITY_NAME_WIDTH := 32
+ENTITY_NAME_WIDTH UInt := 32
+NAME_KEY_BYTES UInt := 8
+CODE_DIGITS UInt := 5
 // The first 8 bytes of each row name as a big-endian integer, in table order.
 ENTITY_KEYS := [
 	4703284585816796718, 4703284585817648686, 4705505344945532462, 4705505400780107310,
@@ -572,7 +574,7 @@ ENTITY_KEYS := [
 ]
 // Table rows of the names starting with each of A to Z then a to z: letter k owns rows
 // ENTITY_BOUNDS[k] to ENTITY_BOUNDS[k + 1].
-ENTITY_BOUNDS := [
+ENTITY_BOUNDS List[UInt] := [
 	0, 27, 39, 75, 129, 159, 167, 189, 201, 230, 237, 245, 305, 314, 386, 415, 434, 439,
 	484, 524, 547, 587, 604, 609, 613, 624, 634, 703, 819, 918, 984, 1051, 1090, 1150,
 	1178, 1234, 1242, 1252, 1406, 1446, 1614, 1675, 1744, 1755, 1859, 2017, 2075, 2127,
@@ -2819,10 +2821,12 @@ CP1252 := [
 	0x017E, 0x0178
 ]
 // All entity names that do not end with `;` are at most this long.
-LONGEST_WITHOUT_SEMICOLON := 6
+LONGEST_WITHOUT_SEMICOLON UInt := 6
+NO_ROW UInt := 18446744073709551615
+NO_DIGIT UInt := 18446744073709551615
 SATURATED := 0x110000
 // A table line is the name, the two code points and a newline.
-ENTITY_STRIDE := ENTITY_NAME_WIDTH + 11
+ENTITY_STRIDE UInt := ENTITY_NAME_WIDTH + 11
 
 fn append_scalar(var out BytesBuilder, rune Int) Void {
 	c := if rune > 0x10FFFF or (rune >= 0xD800 and rune <= 0xDFFF) { 0xFFFD } else { rune }
@@ -2848,32 +2852,30 @@ fn is_alnum(c Int) Bool {
 	return (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
 }
 
-// The value of `c` as a digit in `radix`, or -1.
-fn digit_value(c, radix Int) Int {
-	var value = 99
+// The value of `c` as a digit in `radix`, or `NO_DIGIT`.
+fn digit_value(c Int, radix UInt) UInt {
+	var value UInt = 99
 
 	if c >= 48 and c <= 57 {
-		value = c - 48
+		value = (c - 48).to_uint64() or 0
 	} else if c >= 97 and c <= 102 {
-		value = c - 87
+		value = (c - 87).to_uint64() or 0
 	} else if c >= 65 and c <= 70 {
-		value = c - 55
+		value = (c - 55).to_uint64() or 0
 	}
 
-	return if value < radix { value } else { -1 }
+	if value < radix { return value }
+
+	return NO_DIGIT
 }
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
 // byte), as a big-endian integer, so names order as integers.
-fn name_key(data Bytes, at, stop Int) Int {
+fn name_key(data Bytes, at, stop UInt) Int {
 	var key = 0
 
-	for j in 0..8 {
-		c := if at + j < stop {
-			data.get(at + j).to_int()
-		} else {
-			46
-		}
+	for j in 0..NAME_KEY_BYTES {
+		c := if at + j < stop { data.get(at + j).to_int() } else { 46 }
 		key = key * 256 + c
 	}
 
@@ -2882,30 +2884,37 @@ fn name_key(data Bytes, at, stop Int) Int {
 
 // Orders the bytes of `data[at..at + size]` after the 8th against table row `row`,
 // whose first 8 bytes equal the name's key.
-fn compare_tail(table Bytes, row Int, data Bytes, at, size Int) Int {
+fn compare_tail(table Bytes, row UInt, data Bytes, at, size UInt) Int {
 	base := row * ENTITY_STRIDE
 
-	for j in 8..size {
-		left := data.get(at + j).to_int()
-		right := table.get(base + j).to_int()
+	for j in NAME_KEY_BYTES..size {
+		left := data.get(at + j)
+		right := table.get(base + j)
 		if left != right { return if left < right { -1 } else { 1 } }
 	}
 
-	return if size < ENTITY_NAME_WIDTH and table.get(base + size).to_int() != 46 {
-		-1
-	} else {
-		0
+	if size < ENTITY_NAME_WIDTH and table.get(base + size).to_int() != 46 {
+		return -1
 	}
+
+	return 0
 }
 
-// The table row of the entity called `data[at..stop]`, or -1.
-fn find_entity(table, data Bytes, at, stop Int) Int {
+// The table row of the entity called `data[at..stop]`, or `NO_ROW`.
+fn find_entity(table, data Bytes, at, stop UInt) UInt {
 	size := stop - at
-	if size > ENTITY_NAME_WIDTH or size <= 0 { return -1 }
+	if size > ENTITY_NAME_WIDTH or size == 0 { return NO_ROW }
 
 	lead := data.get(at).to_int()
-	letter := if lead >= 97 and lead <= 122 { lead - 71 } else if lead >= 65 and lead <= 90 { lead - 65 } else { -1 }
-	if letter < 0 { return -1 }
+	var letter UInt = 0
+
+	if lead >= 97 and lead <= 122 {
+		letter = (lead - 71).to_uint64() or 0
+	} else if lead >= 65 and lead <= 90 {
+		letter = (lead - 65).to_uint64() or 0
+	} else {
+		return NO_ROW
+	}
 
 	key := name_key(data, at, stop)
 	var low = ENTITY_BOUNDS[letter]
@@ -2914,35 +2923,38 @@ fn find_entity(table, data Bytes, at, stop Int) Int {
 	while low < high {
 		middle := low + (high - low) / 2
 		row_key := ENTITY_KEYS[middle]
-		order := if key < row_key {
-			-1
+		var order = 0
+
+		if key < row_key {
+			order = -1
 		} else if key > row_key {
-			1
+			order = 1
 		} else {
-			compare_tail(table, middle, data, at, size)
+			order = compare_tail(table, middle, data, at, size)
 		}
+
 		if order == 0 { return middle }
 
 		if order < 0 { high = middle } else { low = middle + 1 }
 	}
 
-	return -1
+	return NO_ROW
 }
 
 // The code point of table row `row`: the first, or the second when `second` is set (0
 // when absent).
-fn entity_code(table Bytes, row Int, second Bool) Int {
+fn entity_code(table Bytes, row UInt, second Bool) Int {
 	var at = row * ENTITY_STRIDE + ENTITY_NAME_WIDTH
 	if second { at += 5 }
 
 	var value = 0
-	for j in 0..5 {
-		value = value * 16 + digit_value(table.get(at + j).to_int(), 16)
+	for j in 0..CODE_DIGITS {
+		value = value * 16 + (digit_value(table.get(at + j).to_int(), 16).to_int() or 0)
 	}
 	return value
 }
 
-fn append_entity(var out BytesBuilder, table Bytes, row Int) Void {
+fn append_entity(var out BytesBuilder, table Bytes, row UInt) Void {
 	append_scalar(out, entity_code(table, row, false))
 
 	second := entity_code(table, row, true)
@@ -2951,20 +2963,25 @@ fn append_entity(var out BytesBuilder, table Bytes, row Int) Void {
 
 // A numeric reference at `data[at]` (`&#`): appends its code point and returns the
 // bytes consumed, or 0 for a reference without digits (the `&` stays literal).
-fn numeric_reference(data Bytes, at Int, var out BytesBuilder) Int {
+fn numeric_reference(data Bytes, at UInt, var out BytesBuilder) UInt {
 	size := data.length()
 	var i = at + 2
 	hex := i < size and (data.get(i).to_int() == 120 or data.get(i).to_int() == 88)
 	if hex { i += 1 }
 
-	radix := if hex { 16 } else { 10 }
+	var radix UInt = 10
+	if hex { radix = 16 }
+
 	digits_start := i
 
 	// Saturates above U+10FFFF so a long run of digits maps to U+FFFD.
 	var x = 0
 
-	while i < size and digit_value(data.get(i).to_int(), radix) >= 0 {
-		x = x * radix + digit_value(data.get(i).to_int(), radix)
+	while i < size {
+		digit := digit_value(data.get(i).to_int(), radix)
+		if digit == NO_DIGIT { break }
+
+		x = x * (radix.to_int() or 0) + (digit.to_int() or 0)
 		if x > SATURATED { x = SATURATED }
 		i += 1
 	}
@@ -2992,14 +3009,14 @@ fn numeric_reference(data Bytes, at Int, var out BytesBuilder) Int {
 // The longest prefix of `name` without `;` that is an entity, for text outside
 // attributes: appends it and returns the bytes it consumed after the `&`, plus one, or
 // 0.
-fn legacy_prefix(table, data Bytes, at, stop Int, var out BytesBuilder) Int {
+fn legacy_prefix(table, data Bytes, at, stop UInt, var out BytesBuilder) UInt {
 	var j = stop - at - 1
 	if j > LONGEST_WITHOUT_SEMICOLON { j = LONGEST_WITHOUT_SEMICOLON }
 
 	while j >= 2 {
 		row := find_entity(table, data, at, at + j)
 
-		if row >= 0 {
+		if row != NO_ROW {
 			append_scalar(out, entity_code(table, row, false))
 			return j + 1
 		}
@@ -3012,7 +3029,7 @@ fn legacy_prefix(table, data Bytes, at, stop Int, var out BytesBuilder) Int {
 
 // A reference at `data[at]` (`&`): appends its replacement, or the bytes unchanged, and
 // returns the bytes consumed.
-fn reference(table, data Bytes, at Int, var out BytesBuilder, attribute Bool) Int {
+fn reference(table, data Bytes, at UInt, var out BytesBuilder, attribute Bool) UInt {
 	size := data.length()
 
 	if at + 1 >= size {
@@ -3053,12 +3070,13 @@ fn reference(table, data Bytes, at Int, var out BytesBuilder, attribute Bool) In
 	) {
 		row := find_entity(table, data, at + 1, i)
 
-		if row >= 0 {
+		if row != NO_ROW {
 			append_entity(out, table, row)
 			return i - at
 		}
 
-		used := if attribute { 0 } else { legacy_prefix(table, data, at + 1, i, out) }
+		var used UInt = 0
+		if not attribute { used = legacy_prefix(table, data, at + 1, i, out) }
 		if used != 0 { return used }
 	}
 
@@ -3075,7 +3093,7 @@ export fn decode_references(text String, attribute, literal_empty_hex Bool) Stri
 
 	table := ENTITY_TABLE.view_bytes()
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < size {
 		amp := data.index_of_byte(38, i) or size
@@ -3116,7 +3134,7 @@ fn replacement(c Int) String {
 export fn escape_text(text String) String {
 	data := text.view_bytes()
 	var out = BytesBuilder()
-	var start = 0
+	var start UInt = 0
 
 	for i in 0..data.length() {
 		c := data.get(i).to_int()

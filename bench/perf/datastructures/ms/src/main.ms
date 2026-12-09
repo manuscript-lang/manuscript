@@ -33,7 +33,7 @@ fn bench_list_append(n Int) Int {
 		l.append(i)
 	}
 	report("list_append", n, t)
-	return l.length()
+	return l.length().to_int() or 0
 }
 
 fn bench_list_get(n Int) Int {
@@ -165,7 +165,7 @@ fn bench_string(n Int) Int {
 	joined := parts.join("-")
 	replaced := joined.replace("word", "w")
 	report("string_build_split_join_replace", n, t)
-	return replaced.length() + parts.length()
+	return (replaced.length() + parts.length()).to_int() or 0
 }
 
 fn bench_bytes(n Int) Int {
@@ -177,7 +177,7 @@ fn bench_bytes(n Int) Int {
 
 	b := bb.build()
 	report("bytes_append", n, t)
-	return b.length()
+	return b.length().to_int() or 0
 }
 
 fn bench_pq(n Int) Int {

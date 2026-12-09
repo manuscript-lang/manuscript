@@ -43,13 +43,13 @@ export fn main() Int {
 	l6 := [(-1), 6, (-4), 10, 5]
 	say(f"l6 = {l6} len {l6.length()}")
 	say(
-		f"{(((-27) - i2) / (-i2))} {s3.scalar_length()} {((((-27) - i2) / (-i2)) < s3.scalar_length())} sum {(((-27) - i2) / (-i2)) + s3.scalar_length()}"
+		f"{(((-27) - i2) / (-i2))} {(s3.scalar_length().to_int() or 0)} {((((-27) - i2) / (-i2)) < (s3.scalar_length().to_int() or 0))} sum {(((-27) - i2) / (-i2)) + (s3.scalar_length().to_int() or 0)}"
 	)
 
 	i7 := (i2 + ((i2 + 3) + (-i2)))
 	say(f"i7 = {i7}")
 
-	i8 := (s1.scalar_length() + ((-(-717610)) % ((-41) % 19)))
+	i8 := ((s1.scalar_length().to_int() or 0) + ((-(-717610)) % ((-41) % 19)))
 	say(f"i8 = {i8}")
 
 	i9 := (((37 + 864678) + (i7 / 48)) * ((830270 - i8) + l6[3]))

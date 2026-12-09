@@ -2,11 +2,11 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn successful_value(value Int) Int! {
+fn successful_value(value UInt) UInt! {
 	return ok(value)
 }
 
-fn consume(move key String, value Int) Int {
+fn consume(move key String, value UInt) UInt {
 	keys := [key]
 	return keys.length() + value
 }
@@ -15,7 +15,7 @@ type Box {
 	text String
 }
 
-fn Box.consume(value Int) Int {
+fn Box.consume(value UInt) UInt {
 	boxes := [self.clone()]
 	return boxes.length() + value
 }

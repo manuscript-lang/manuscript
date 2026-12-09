@@ -2,9 +2,7 @@
 
 export type JpegVector {
 	name String
-	width Int
-	height Int
-	channels Int
+	width, height, channels UInt
 	tolerance Int
 	jpeg String
 	pixels List[Int]

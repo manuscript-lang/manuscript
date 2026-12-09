@@ -15,12 +15,12 @@ fn Person.greet() String {
 	return "hello " + self.name
 }
 
-fn make_direct() fn() Int {
+fn make_direct() fn() UInt {
 	xs := ["a".repeat(20)]
 	return xs.length
 }
 
-fn make_via_binding() fn() Int {
+fn make_via_binding() fn() UInt {
 	xs := ["a".repeat(20), "b".repeat(20)]
 	f := xs.length
 	return f

@@ -26,7 +26,7 @@ fn move String.into_bytes() Bytes { ... }
 // Preallocates room for at least `bytes` total UTF-8 bytes so subsequent `+=` appends
 // avoid repeated reallocations. The text is unchanged; a non-positive or small count
 // does nothing, and large hints are capped like `List(reserve:)`.
-fn var String.reserve(bytes Int) Void {
+fn var String.reserve(bytes UInt) Void {
 	msrt_string_reserve(self, bytes)
 }
 
@@ -122,7 +122,7 @@ export enum NormalizationForm {
 // Normalizes `text` to this form, with the same budget and errors as
 // `String.normalize`. When `max_bytes` is omitted or `null` the output is not
 // bounded; a supplied bound counts UTF-8 bytes.
-fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
+fn NormalizationForm.normalize(text String, max_bytes UInt?) String! {
 	kind := match self {
 		Nfc => 0
 		Nfd => 1
@@ -134,7 +134,7 @@ fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
 }
 
 // Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
-fn String.normalize(form String, max_bytes Int?) String! {
+fn String.normalize(form String, max_bytes UInt?) String! {
 	var kind = 0
 
 	if form == "NFD" {
@@ -169,12 +169,15 @@ fn hold String.fields() List[&String] {
 // supported emoji sequences count two. This is an estimate, not a promise for every
 // font or terminal. Controls (tabs, CR/LF, ESC, C1), U+2028 and U+2029 return
 // `EBADMSG`.
-fn String.display_width() Int! {
+fn String.display_width() UInt! {
 	return unicode_display_width(self)
 }
 
 // Bytes of the UTF-8 encoding of the scalar value `code`; zero for a negative value.
-fn scalar_width(code Int) Int {
+// A `replace_each` key whose first byte has not been searched for yet.
+NOT_LOCATED UInt := 18446744073709551615
+
+fn scalar_width(code Int) UInt {
 	if code < 0 { return 0 }
 	if code < 0x80 { return 1 }
 	if code < 0x800 { return 2 }
@@ -191,24 +194,27 @@ fn String.fields_by(is_separator fn(String) Bool) List[String] {
 	// ASCII text: a scalar index is a byte offset, so each field is one copy of its run
 	// instead of a builder per field.
 	if self.length() == self.scalar_length() {
-		var start = -1
-		var i = 0
+		var start UInt? = null
+		var i UInt = 0
 
 		for c in self.chars() {
 			if is_separator(c) {
-				if start >= 0 {
-					out.append(self.view(start, i).clone())
-					start = -1
+				run_start := start or 0
+
+				if start != null {
+					out.append(self.view(run_start, i).clone())
+					start = null
 				}
-			} else if start < 0 {
+			} else if start == null {
 				start = i
 			}
 
 			i += 1
 		}
 
-		if start >= 0 {
-			out.append(self.view(start, i).clone())
+		last_start := start or 0
+		if start != null {
+			out.append(self.view(last_start, i).clone())
 		}
 		return out
 	}
@@ -248,7 +254,7 @@ fn String.equal_fold(other String) Bool {
 	var shared = left.length()
 	if right.length() < shared { shared = right.length() }
 
-	var at = 0
+	var at UInt = 0
 
 	while at < shared {
 		a := left.get(at)
@@ -296,7 +302,7 @@ fn String.contains_any(set String) Bool {
 }
 
 // Returns the byte offset of the first scalar that occurs in `set`, or `null`.
-fn String.index_any(set String) Int? {
+fn String.index_any(set String) UInt? {
 	return msrt_string_index_any(self, set)
 }
 
@@ -337,7 +343,7 @@ fn String.capitalize() String {
 fn String.title() String {
 	bytes := self.view_bytes()
 	count := bytes.length()
-	var at = 0
+	var at UInt = 0
 	while at < count and bytes.get(at) < 128 { at += 1 }
 	if at < count { return title_scalars(self) }
 
@@ -345,7 +351,7 @@ fn String.title() String {
 	// letters of words, which come from the uppercase alphabet by index.
 	lowered := self.lower()
 	var out = ""
-	var copied = 0
+	var copied UInt = 0
 	var in_word = false
 
 	for i in 0..count {
@@ -358,8 +364,7 @@ fn String.title() String {
 		if word and not in_word and ((b >= 97 and b <= 122) or (b >= 65 and b <= 90)) {
 			out += lowered.view(copied, i)
 
-			var letter = b.to_int() - 97
-			if b <= 90 { letter = b.to_int() - 65 }
+			letter := if b <= 90 { b.to_uint64() - 65 } else { b.to_uint64() - 97 }
 			out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ".view(letter, letter + 1)
 			copied = i + 1
 		}
@@ -498,8 +503,8 @@ fn String.map_chars(transform fn(String) String) String {
 
 // Returns the byte offset of the first scalar (passed as a one-scalar string) for
 // which `predicate` returns true, or `null`.
-fn String.find_char(predicate fn(String) Bool) Int? {
-	var at = 0
+fn String.find_char(predicate fn(String) Bool) UInt? {
+	var at UInt = 0
 	n := self.length()
 
 	while at < n {
@@ -522,26 +527,26 @@ fn String.replace_each(pairs Map[String, String]) String {
 	news := pairs.values()
 	bytes := self.view_bytes()
 	n := bytes.length()
-	var nexts = List[Int](reserve: keys.length())
+	var nexts = List[UInt](reserve: keys.length())
 
-	// -1 marks a key whose first byte is not located yet; an empty key never is.
+	// `NOT_LOCATED` marks a key whose first byte is not located yet; an empty key never is.
 	for key in keys {
-		nexts.append(if key.is_empty() { n } else { -1 })
+		if key.is_empty() { nexts.append(n) } else { nexts.append(NOT_LOCATED) }
 	}
 
 	var out = ""
 	out.reserve(n)
 
-	var copied = 0
-	var i = 0
+	var copied UInt = 0
+	var i UInt = 0
 	count := keys.length()
 
 	while i < n {
 		var at = n
-		var first = 0
+		var first UInt = 0
 
 		for j in 0..count {
-			if nexts[j] < i {
+			if nexts[j] < i or nexts[j] == NOT_LOCATED {
 				nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n
 			}
 
@@ -556,7 +561,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 		i = at
 
 		// The earliest key in map order whose first byte is here goes first.
-		var hit = -1
+		var hit UInt? = null
 
 		for j in first..count {
 			if nexts[j] != i { continue }
@@ -569,14 +574,16 @@ fn String.replace_each(pairs Map[String, String]) String {
 			}
 		}
 
-		if hit < 0 {
+		matched := hit or n
+
+		if hit == null {
 			i += 1
 			continue
 		}
 
 		out += self.view(copied, i)
-		out += news[hit]
-		i += keys[hit].length()
+		out += news[matched]
+		i += keys[matched].length()
 		copied = i
 	}
 

@@ -19,7 +19,7 @@ export fn main() Int {
 	s3 := "x"
 	say(f"s3 = [{s3}]")
 
-	i4 := (i1 - ((594675 - i2) * s3.scalar_length()))
+	i4 := (i1 - ((594675 - i2) * (s3.scalar_length().to_int() or 0)))
 	say(f"i4 = {i4}")
 
 	i5 := i4

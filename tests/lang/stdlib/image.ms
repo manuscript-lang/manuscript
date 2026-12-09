@@ -33,14 +33,8 @@ test "bmp round trip" {
 	img.set_pixel(4, 2, Rgba(1, 2, 3, 200))
 
 	back := decode_image(img.encode(ImageFormat.Bmp).get()).get()
-	expect_equal(
-		(back.pixel(4, 2) or panic("called get() on null")).alpha,
-		200,
-	)?
-	expect_equal(
-		(back.pixel(0, 0) or panic("called get() on null")).alpha,
-		255,
-	)?
+	expect_equal((back.pixel(4, 2) or panic("called get() on null")).alpha, 200)?
+	expect_equal((back.pixel(0, 0) or panic("called get() on null")).alpha, 255)?
 }
 
 fn expect_pixel(hex String, red, green, blue Int) Void! {
@@ -78,14 +72,8 @@ test "bmp alpha survives with explicit masks" {
 	back := decode_image(data).get()
 	expect_equal((back.pixel(0, 0) or panic("called get() on null")).alpha, 0)?
 	expect_equal((back.pixel(1, 0) or panic("called get() on null")).alpha, 1)?
-	expect_equal(
-		(back.pixel(2, 0) or panic("called get() on null")).alpha,
-		128,
-	)?
-	expect_equal(
-		(back.pixel(0, 1) or panic("called get() on null")).alpha,
-		255,
-	)?
+	expect_equal((back.pixel(2, 0) or panic("called get() on null")).alpha, 128)?
+	expect_equal((back.pixel(0, 1) or panic("called get() on null")).alpha, 255)?
 	expect_equal((back.pixel(2, 0) or panic("called get() on null")).green, 20)?
 }
 
@@ -103,8 +91,7 @@ test "bmp bit fields decode independent layouts and reject malformed masks" {
 		or panic("called get() on null")
 	)
 	expect_equal(
-		[reversed.red, reversed.green, reversed.blue, reversed.alpha],
-		[10, 20, 30, 40],
+		[reversed.red, reversed.green, reversed.blue, reversed.alpha], [10, 20, 30, 40]
 	)?
 
 	// Three masks after a 40-byte header leave the image without alpha.
@@ -153,11 +140,7 @@ test "bmp 24-bit rgb is unchanged" {
 	data := img.encode(ImageFormat.Bmp).get()
 	expect_equal(data.get(14).to_int(), 40)?
 	expect_equal(
-		(
-			decode_image(data).get().pixel(2, 1)
-			or panic("called get() on null")
-		).blue,
-		7,
+		(decode_image(data).get().pixel(2, 1) or panic("called get() on null")).blue, 7
 	)?
 }
 
@@ -195,8 +178,7 @@ test "png decodes every independent vector" {
 				at := (y * v.width + x) * 4
 				c := img.pixel(x, y) or panic("called get() on null")
 				expect_equal(
-					[c.red, c.green, c.blue, c.alpha],
-					v.rgba.slice(at, at + 4).get(),
+					[c.red, c.green, c.blue, c.alpha], v.rgba.slice(at, at + 4).get()
 				)?
 			}
 		}
@@ -207,7 +189,10 @@ test "png encode decodes back" {
 	var img = new_image(7, 5, ColorMode.Rgba).get()
 	for y in 0..5 {
 		for x in 0..7 {
-			img.set_pixel(x, y, Rgba(x * 30, y * 50, (x * y) % 256, 255 - x))
+			img.set_pixel(
+				x.to_uint64() or 0, y.to_uint64() or 0,
+				Rgba(x * 30, y * 50, (x * y) % 256, 255 - x)
+			)
 		}
 	}
 
@@ -230,7 +215,9 @@ test "jpeg decodes libjpeg vectors within tolerance" {
 			if a > worst { worst = a }
 		}
 
-		if worst > v.tolerance { fail(f"{v.name}: max error {worst} > {v.tolerance}")? }
+		if worst > v.tolerance {
+			fail(f"{v.name}: max error {worst} > {v.tolerance}")?
+		}
 	}
 }
 
@@ -238,17 +225,20 @@ test "jpeg encode round trips close to the source" {
 	var img = new_image(37, 29, ColorMode.Rgb).get()
 	for y in 0..29 {
 		for x in 0..37 {
-			img.set_pixel(x, y, Rgba(x * 6, y * 8, 128 + (x - y) * 2))
+			img.set_pixel(
+				x.to_uint64() or 0, y.to_uint64() or 0,
+				Rgba(x * 6, y * 8, 128 + (x - y) * 2)
+			)
 		}
 	}
 
 	for chroma in [Chroma.Full, Chroma.Quarter] {
-		for interval in [0, 3] {
+		intervals List[UInt] := [0, 3]
+
+		for interval in intervals {
 			data := img.encode_jpeg(
 				JpegOptions(
-					quality: 95,
-					chroma: chroma,
-					restart_interval: interval,
+					quality: 95, chroma: chroma, restart_interval: interval
 				)
 			).get()
 			back := decode_image(data).get()
@@ -270,7 +260,7 @@ test "jpeg encode round trips close to the source" {
 test "jpeg gray round trip and alpha rejection" {
 	var img = new_image(9, 9, ColorMode.Gray).get()
 	for i in 0..9 {
-		img.set_pixel(i, i, Rgba(250, 250, 250))
+		img.set_pixel(i.to_uint64() or 0, i.to_uint64() or 0, Rgba(250, 250, 250))
 	}
 
 	back := decode_image(img.encode_jpeg(JpegOptions(quality: 100)).get()).get()

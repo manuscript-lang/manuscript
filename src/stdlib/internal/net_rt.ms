@@ -186,13 +186,10 @@ export fn net_listen_plain(address String) NativeListener! {
 }
 
 export fn net_lookup_family(
-	net NativeNetwork, name String, family Int, max_records Int?, timeout Duration?
+	net NativeNetwork, name String, family Int, max_records UInt?, timeout Duration?
 ) List[String]! {
 	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
-	if (
-		name.is_empty() or name.view_bytes().index_of_byte(0) != null
-		or (max_records != null and max_records < 0)
-	) {
+	if name.is_empty() or name.view_bytes().index_of_byte(0) != null {
 		return error(invalid_input())
 	}
 	if not net_allows_host(net, name) { return error(permission_denied()) }
@@ -201,7 +198,7 @@ export fn net_lookup_family(
 }
 
 export fn net_lookup(
-	net NativeNetwork, name String, max_records Int?, timeout Duration?
+	net NativeNetwork, name String, max_records UInt?, timeout Duration?
 ) List[String]! {
 	return net_lookup_family(net, name, 0, max_records, timeout)
 }

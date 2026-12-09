@@ -7,39 +7,32 @@ import (
 
 	zlib_compress, zlib_decompress from "@std/internal/compress.ms",
 	invalid_data from "@std/internal/errors.ms",
-	msrt_bits_wrapping_add from "@std/internal/math.ms",
 )
 
-FILE_HEADER_SIG := 67324752
-DIR_HEADER_SIG := 33639248
-DIR_END_SIG := 101010256
-DIR64_END_SIG := 101075792
-DIR64_LOC_SIG := 117853008
-DATA_DESC_SIG := 134695760
-FILE_HEADER_LEN := 30
-DIR_HEADER_LEN := 46
-DIR_END_LEN := 22
-DIR64_END_LEN := 56
-DIR64_LOC_LEN := 20
-CREATOR_FAT := 0
-CREATOR_UNIX := 3
-CREATOR_NTFS := 11
-CREATOR_VFAT := 14
-CREATOR_MAC := 19
+FILE_HEADER_SIG UInt := 67324752
+DIR_HEADER_SIG UInt := 33639248
+DIR_END_SIG UInt := 101010256
+DIR64_END_SIG UInt := 101075792
+DIR64_LOC_SIG UInt := 117853008
+DATA_DESC_SIG UInt := 134695760
+FILE_HEADER_LEN UInt := 30
+DIR_HEADER_LEN UInt := 46
+DIR_END_LEN UInt := 22
+DIR64_END_LEN UInt := 56
+DIR64_LOC_LEN UInt := 20
+CREATOR_FAT UInt := 0
+CREATOR_UNIX UInt := 3
+CREATOR_NTFS UInt := 11
+CREATOR_VFAT UInt := 14
+CREATOR_MAC UInt := 19
 COMPRESS_DEFLATE := 2
 DEFLATE_LEVEL := 5
-STORE_LIMIT := 64
-DOS_DATE := 33
-UNIX_1980 := 315532800
-EXTRA_LENGTH := 9
-U16_MAX := 65535
-U32_MAX := 4294967295
-I64_MAX := 9223372036854775807
-
-fn i64_max_u64() UInt64 {
-	return I64_MAX.to_uint64() or 0
-}
-
+STORE_LIMIT UInt := 64
+DOS_DATE UInt := 33
+UNIX_1980 UInt := 315532800
+EXTRA_LENGTH UInt := 9
+U16_MAX UInt := 65535
+U32_MAX UInt := 4294967295
 DIR_OK := 0
 DIR_EOF := 1
 DIR_SHORT := 2
@@ -47,11 +40,11 @@ DIR_FORMAT := 3
 
 export type ZipFile {
 	name Bytes
-	creator, flags, method Int
+	creator, flags, method UInt
 	crc32 UInt32
 	compressed_size, size UInt64
 	attrs UInt32
-	offset Int
+	offset UInt
 }
 
 export type ZipKind {
@@ -63,32 +56,29 @@ export type ZipMember {
 	directory Bool
 }
 
-fn u16le(data Bytes, at Int) Int {
-	return data.get(at).to_int() + data.get(at + 1).to_int() * 256
+fn u16le(data Bytes, at UInt) UInt {
+	return data.uint16_le(at).get_or(0).to_uint64()
 }
 
-fn u32le_int(data Bytes, at Int) Int {
-	return (
-		data.get(at).to_int() + data.get(at + 1).to_int() * 256
-		+ data.get(at + 2).to_int() * 65536 + data.get(at + 3).to_int() * 16777216
-	)
+fn u32le(data Bytes, at UInt) UInt {
+	return data.uint32_le(at).get_or(0).to_uint64()
 }
 
-fn u32le_u32(data Bytes, at Int) UInt32 {
-	return data.uint32_le(at).get_or(0.to_uint32() or 0)
+fn u32le_u32(data Bytes, at UInt) UInt32 {
+	return data.uint32_le(at).get_or(0)
 }
 
-fn u64le_u64(data Bytes, at Int) UInt64 {
-	return data.uint64_le(at).get_or(0.to_uint64() or 0)
+fn u64le_u64(data Bytes, at UInt) UInt64 {
+	return data.uint64_le(at).get_or(0)
 }
 
-fn find_end_in(data Bytes, window Int) Int? {
+fn find_end_in(data Bytes, window UInt) UInt? {
 	size := data.length()
-	len := if window > size { size } else { window }
+	len := size.min(window)
 	base := size - len
 	if len < DIR_END_LEN { return null }
 
-	var at = len - DIR_END_LEN + 1
+	var at UInt = len - DIR_END_LEN + 1
 
 	while at > 0 {
 		at -= 1
@@ -109,7 +99,7 @@ fn find_end_in(data Bytes, window Int) Int? {
 	return null
 }
 
-fn find_end(data Bytes) Int? {
+fn find_end(data Bytes) UInt? {
 	hit := find_end_in(data, 1024)
 	if hit != null { return hit }
 	if data.length() > 1024 { return find_end_in(data, 65 * 1024) }
@@ -118,9 +108,9 @@ fn find_end(data Bytes) Int? {
 }
 
 fn apply_zip64(
-	data Bytes, start, len Int, var file ZipFile, need_s, need_cs, need_off Bool
+	data Bytes, start, len UInt, var file ZipFile, need_s, need_cs, need_off Bool
 ) Bool {
-	var pos = start
+	var pos UInt = start
 	end := start + len
 	var need_size = need_s
 	var need_csize = need_cs
@@ -158,7 +148,7 @@ fn apply_zip64(
 				if fend - fpos < 8 { return false }
 
 				raw_off := u64le_u64(data, fpos)
-				file.offset = raw_off.to_int() or -1
+				file.offset = raw_off
 				fpos += 8
 			}
 		}
@@ -168,7 +158,8 @@ fn apply_zip64(
 }
 
 type DirRead {
-	status, next_pos Int
+	status Int
+	next_pos UInt
 	file ZipFile
 }
 
@@ -179,15 +170,16 @@ fn empty_zip_file() ZipFile {
 	)
 }
 
-fn read_dir_header(data Bytes, pos, stop Int) DirRead {
-	rem := stop - pos
-	if rem <= 0 {
+fn read_dir_header(data Bytes, pos, stop UInt) DirRead {
+	if stop <= pos {
 		return DirRead(status: DIR_EOF, next_pos: pos, file: empty_zip_file())
 	}
+
+	rem := stop - pos
 	if rem < DIR_HEADER_LEN {
 		return DirRead(status: DIR_SHORT, next_pos: stop, file: empty_zip_file())
 	}
-	if u32le_int(data, pos) != DIR_HEADER_SIG {
+	if u32le(data, pos) != DIR_HEADER_SIG {
 		return DirRead(status: DIR_FORMAT, next_pos: pos + 4, file: empty_zip_file())
 	}
 
@@ -195,14 +187,14 @@ fn read_dir_header(data Bytes, pos, stop Int) DirRead {
 	extra_len := u16le(data, pos + 30)
 	comment_len := u16le(data, pos + 32)
 	total := name_len + extra_len + comment_len
-	csize32 := u32le_int(data, pos + 20)
-	size32 := u32le_int(data, pos + 24)
-	off32 := u32le_int(data, pos + 42)
+	csize32 := u32le(data, pos + 20)
+	size32 := u32le(data, pos + 24)
+	off32 := u32le(data, pos + 42)
 	var file = ZipFile(
 		name: Bytes([]), creator: u16le(data, pos + 4), flags: u16le(data, pos + 8),
 		method: u16le(data, pos + 10), crc32: u32le_u32(data, pos + 16),
-		compressed_size: csize32.to_uint64() or 0, size: size32.to_uint64() or 0,
-		attrs: u32le_u32(data, pos + 38), offset: off32
+		compressed_size: csize32, size: size32, attrs: u32le_u32(data, pos + 38),
+		offset: off32
 	)
 	rest_pos := pos + DIR_HEADER_LEN
 	rest_len := stop - rest_pos
@@ -230,33 +222,26 @@ type EndRecord {
 	records, size, offset UInt64
 }
 
-fn read_zip64_end(data Bytes, var end_offset Int, var end EndRecord) Bool {
-	u16_max_u64 := 65535.to_uint64() or 0
-	u32_max_u64 := 4294967295.to_uint64() or 0
-	if (
-		end.records != u16_max_u64 and end.size != u32_max_u64
-		and end.offset != u32_max_u64
-	) {
+fn read_zip64_end(data Bytes, var end_offset UInt, var end EndRecord) Bool {
+	if end.records != U16_MAX and end.size != U32_MAX and end.offset != U32_MAX {
 		return true
 	}
+	if end_offset < DIR64_LOC_LEN { return true }
 
 	loc := end_offset - DIR64_LOC_LEN
-	if loc < 0 { return true }
 	if loc + DIR64_LOC_LEN > data.length() { return false }
 	if (
-		u32le_int(data, loc) != DIR64_LOC_SIG or u32le_int(data, loc + 4) != 0
-		or u32le_int(data, loc + 16) != 1
+		u32le(data, loc) != DIR64_LOC_SIG or u32le(data, loc + 4) != 0
+		or u32le(data, loc + 16) != 1
 	) {
 		return true
 	}
 
-	p_u64 := u64le_u64(data, loc + 8)
-	if p_u64 > i64_max_u64() { return false }
+	p := u64le_u64(data, loc + 8)
+	if p > data.length() or data.length() - p < DIR64_END_LEN { return false }
 
-	p := p_u64.to_int() or -1
 	end_offset = p
-	if p < 0 or p > data.length() or data.length() - p < DIR64_END_LEN { return false }
-	if u32le_int(data, p) != DIR64_END_SIG { return false }
+	if u32le(data, p) != DIR64_END_SIG { return false }
 
 	end.records = u64le_u64(data, p + 32)
 	end.size = u64le_u64(data, p + 40)
@@ -264,24 +249,33 @@ fn read_zip64_end(data Bytes, var end_offset Int, var end EndRecord) Bool {
 	return true
 }
 
-fn directory_base(data Bytes, end_offset Int, end EndRecord) Int? {
-	if end.size > i64_max_u64() or end.offset > i64_max_u64() { return null }
+// The signed shift between the offsets the archive records and where its parts
+// actually are, or null when the end record points outside `data`.
+fn directory_base(data Bytes, end_offset UInt, end EndRecord) Int? {
+	if end.size > end_offset { return null }
 
-	end_size := end.size.to_int() or 0
-	end_off := end.offset.to_int() or 0
-	if end_size > end_offset { return null }
-
-	at := end_offset - end_size
+	at := end_offset - end.size
 	if at >= data.length() { return null }
 
-	var base = at - end_off
+	var base = (at.to_int() or 0) - (end.offset.to_int() or 0)
 
-	if base > 0 and end_off <= data.length() {
-		probe := read_dir_header(data, end_off, data.length())
+	if base > 0 and end.offset <= data.length() {
+		probe := read_dir_header(data, end.offset, data.length())
 		if probe.status == DIR_OK { base = 0 }
 	}
 
 	return base
+}
+
+// An offset moved by the signed `base`; an offset moved below zero becomes the largest
+// word, which no read accepts.
+fn shifted(offset UInt, base Int) UInt {
+	if base >= 0 { return offset + (base.to_uint64() or 0) }
+
+	back := (0 - base).to_uint64() or 0
+	if offset < back { return 18446744073709551615 }
+
+	return offset - back
 }
 
 export fn zip_open(data Bytes) List[ZipFile]! {
@@ -290,9 +284,8 @@ export fn zip_open(data Bytes) List[ZipFile]! {
 
 	b := end_at + 4
 	var end = EndRecord(
-		records: u16le(data, b + 6).to_uint64() or 0,
-		size: u32le_int(data, b + 8).to_uint64() or 0,
-		offset: u32le_int(data, b + 12).to_uint64() or 0
+		records: u16le(data, b + 6), size: u32le(data, b + 8),
+		offset: u32le(data, b + 12)
 	)
 	var end_offset = end_at
 	if not read_zip64_end(data, end_offset, end) { return error(invalid_data()) }
@@ -301,9 +294,9 @@ export fn zip_open(data Bytes) List[ZipFile]! {
 	if base_opt == null { return error(invalid_data()) }
 
 	base := base_opt
-	start := msrt_bits_wrapping_add(base, end.offset.to_int() or 0)
+	start := shifted(end.offset, base)
 	var files List[ZipFile] = []
-	var rd_pos = start
+	var rd_pos UInt = start
 	stop := data.length()
 
 	while true {
@@ -313,11 +306,11 @@ export fn zip_open(data Bytes) List[ZipFile]! {
 		if step.status != DIR_OK { break }
 
 		var f = step.file
-		f.offset = msrt_bits_wrapping_add(f.offset, base)
+		f.offset = shifted(f.offset, base)
 		files.append(f)
 	}
 
-	low_count := (files.length() % 65536).to_uint64() or 0
+	low_count := files.length() % 65536
 	low_rec := end.records % 65536
 	if low_count != low_rec { return error(invalid_data()) }
 
@@ -361,14 +354,11 @@ fn is_dir_name(file ZipFile) Bool {
 	)
 }
 
-fn body_offset(file ZipFile, data Bytes) Int? {
-	if (
-		file.offset < 0 or file.offset > data.length()
-		or data.length() - file.offset < FILE_HEADER_LEN
-	) {
+fn body_offset(file ZipFile, data Bytes) UInt? {
+	if (file.offset > data.length() or data.length() - file.offset < FILE_HEADER_LEN) {
 		return null
 	}
-	if u32le_int(data, file.offset) != FILE_HEADER_SIG { return null }
+	if u32le(data, file.offset) != FILE_HEADER_SIG { return null }
 
 	return (
 		file.offset + FILE_HEADER_LEN + u16le(data, file.offset + 26)
@@ -383,39 +373,38 @@ export fn zip_check_open(file ZipFile, data Bytes) Bool {
 
 fn member_bytes(file ZipFile, move stored Bytes) Bytes! {
 	if file.method == 0 {
-		if (
-			(stored.length().to_uint64() or 0) != file.compressed_size
-			or file.compressed_size > file.size
-		) {
+		if (stored.length() != file.compressed_size or file.compressed_size > file.size) {
 			return error(invalid_data())
 		}
 		return ok(stored)
 	}
 
-	room := if file.size > i64_max_u64() { I64_MAX } else { file.size.to_int() or 0 }
-	res := zlib_decompress(stored, COMPRESS_DEFLATE, room)
+	res := zlib_decompress(stored, COMPRESS_DEFLATE, file.size)
 	if res.is_error() { return error(invalid_data()) }
 
 	return res
 }
 
-fn crc_ok(file ZipFile, data Bytes, body Int, sum UInt32) Bool {
+fn crc_ok(file ZipFile, data Bytes, body UInt, sum UInt32) Bool {
 	if (file.flags & 8) == 0 {
 		return sum == file.crc32
 	}
 
-	dlen_u64 := data.length().to_uint64() or 0
-	if file.compressed_size > dlen_u64 { return false }
-
-	csize := file.compressed_size.to_int() or 0
-	if body > data.length() - csize { return false }
+	csize := file.compressed_size
+	if csize > data.length() or body > data.length() - csize { return false }
 
 	at := body + csize
 	rem := data.length() - at
-	avail := if rem < 16 { rem } else { 16 }
-	signed_desc := avail >= 4 and u32le_int(data, at) == DATA_DESC_SIG
-	crc_at := if signed_desc { 4 } else { 0 }
-	need := if signed_desc { 16 } else { 12 }
+	avail := rem.min(16)
+	signed_desc := avail >= 4 and u32le(data, at) == DATA_DESC_SIG
+	var crc_at UInt = 0
+	var need UInt = 12
+
+	if signed_desc {
+		crc_at = 4
+		need = 16
+	}
+
 	return (
 		avail >= need and u32le_u32(data, at + crc_at) == file.crc32
 		and sum == file.crc32
@@ -433,20 +422,15 @@ export fn zip_read(file ZipFile, data Bytes) Bytes! {
 		return ok(Bytes([]))
 	}
 
-	avail_len := if body <= data.length() { data.length() - body } else { 0 }
-	avail_u64 := avail_len.to_uint64() or 0
-	stored_len := if file.compressed_size < avail_u64 {
-		file.compressed_size.to_int() or 0
-	} else {
-		avail_len
-	}
-	stored := if stored_len == 0 {
-		Bytes([])
-	} else {
-		data.view(body, body + stored_len).clone()
-	}
+	var avail_len UInt = 0
+	if body <= data.length() { avail_len = data.length() - body }
+
+	stored_len := file.compressed_size.min(avail_len)
+	var stored = Bytes([])
+	if stored_len != 0 { stored = data.view(body, body + stored_len).clone() }
+
 	content := member_bytes(file, stored)?
-	if (content.length().to_uint64() or 0) != file.size { return error(invalid_data()) }
+	if content.length() != file.size { return error(invalid_data()) }
 	if not crc_ok(file, data, body, crc32(content)) { return error(invalid_data()) }
 
 	return ok(content)
@@ -454,12 +438,12 @@ export fn zip_read(file ZipFile, data Bytes) Bytes! {
 
 // ---- writing ----
 
-fn put16(var out BytesBuilder, v Int) Void {
+fn put16(var out BytesBuilder, v UInt) Void {
 	out.append((v & 255).to_uint8() or 0)
 	out.append(((v >> 8) & 255).to_uint8() or 0)
 }
 
-fn put32_int(var out BytesBuilder, v Int) Void {
+fn put32(var out BytesBuilder, v UInt) Void {
 	put16(out, v & 65535)
 	put16(out, (v >> 16) & 65535)
 }
@@ -468,11 +452,11 @@ fn put32_u32(var out BytesBuilder, v UInt32) Void {
 	out.append_uint32_le(v)
 }
 
-fn put64_int(var out BytesBuilder, v Int) Void {
-	out.append_int64_le(v)
+fn put64(var out BytesBuilder, v UInt) Void {
+	out.append_uint64_le(v)
 }
 
-fn put_zeros(var out BytesBuilder, count Int) Void {
+fn put_zeros(var out BytesBuilder, count UInt) Void {
 	for ignored in 0..count {
 		out.append(0)
 	}
@@ -482,11 +466,11 @@ fn put_extra(var out BytesBuilder) Void {
 	put16(out, 21589)
 	put16(out, 5)
 	out.append(1)
-	put32_int(out, UNIX_1980)
+	put32(out, UNIX_1980)
 }
 
 fn needs_utf8_flag(name Bytes) Bool {
-	var at = 0
+	var at UInt = 0
 	n := name.length()
 
 	while at < n {
@@ -507,14 +491,14 @@ fn needs_utf8_flag(name Bytes) Bool {
 }
 
 type ZipWriteRecord {
-	flags, method Int
+	flags, method UInt
 	crc UInt32
-	compressed_size, size, offset Int
+	compressed_size, size, offset UInt
 	attrs UInt32
 	zip64 Bool
 }
 
-fn member_body(m ZipMember, var body BytesBuilder) Int! {
+fn member_body(m ZipMember, var body BytesBuilder) UInt! {
 	if m.directory { return ok(0) }
 
 	if m.data.length() < STORE_LIMIT {
@@ -529,11 +513,13 @@ fn member_body(m ZipMember, var body BytesBuilder) Int! {
 
 fn write_member(var out BytesBuilder, m ZipMember) ZipWriteRecord! {
 	var body = BytesBuilder()
-	var flags = if needs_utf8_flag(m.name) { 2048 } else { 0 }
+	var flags UInt = 0
+	if needs_utf8_flag(m.name) { flags = 2048 }
+
 	offset := out.length()
 	method := member_body(m, body)?
 	var crc UInt32 = 0
-	var size = 0
+	var size UInt = 0
 
 	if not m.directory {
 		flags += 8
@@ -543,7 +529,7 @@ fn write_member(var out BytesBuilder, m ZipMember) ZipWriteRecord! {
 
 	compressed_size := body.length()
 	zip64 := compressed_size >= U32_MAX or size >= U32_MAX
-	put32_int(out, FILE_HEADER_SIG)
+	put32(out, FILE_HEADER_SIG)
 	put16(out, if zip64 { 45 } else { 20 })
 	put16(out, flags)
 	put16(out, method)
@@ -557,15 +543,15 @@ fn write_member(var out BytesBuilder, m ZipMember) ZipWriteRecord! {
 	out.append_bytes(body.build())
 
 	if not m.directory {
-		put32_int(out, DATA_DESC_SIG)
+		put32(out, DATA_DESC_SIG)
 		put32_u32(out, crc)
 
 		if zip64 {
-			put64_int(out, compressed_size)
-			put64_int(out, size)
+			put64(out, compressed_size)
+			put64(out, size)
 		} else {
-			put32_int(out, compressed_size)
-			put32_int(out, size)
+			put32(out, compressed_size)
+			put32(out, size)
 		}
 	}
 
@@ -580,7 +566,7 @@ fn write_member(var out BytesBuilder, m ZipMember) ZipWriteRecord! {
 
 fn write_dir_record(var out BytesBuilder, m ZipMember, r ZipWriteRecord) Void {
 	big := r.zip64 or r.offset >= U32_MAX
-	put32_int(out, DIR_HEADER_SIG)
+	put32(out, DIR_HEADER_SIG)
 	put16(out, 788)
 	put16(out, if r.zip64 { 45 } else { 20 })
 	put16(out, r.flags)
@@ -588,57 +574,60 @@ fn write_dir_record(var out BytesBuilder, m ZipMember, r ZipWriteRecord) Void {
 	put16(out, 0)
 	put16(out, DOS_DATE)
 	put32_u32(out, r.crc)
-	put32_int(out, if big { U32_MAX } else { r.compressed_size })
-	put32_int(out, if big { U32_MAX } else { r.size })
+	put32(out, if big { U32_MAX } else { r.compressed_size })
+	put32(out, if big { U32_MAX } else { r.size })
 	put16(out, m.name.length())
-	put16(out, EXTRA_LENGTH + (if big { 28 } else { 0 }))
+
+	var extra_len = EXTRA_LENGTH
+	if big { extra_len += 28 }
+	put16(out, extra_len)
 	put16(out, 0)
 	put_zeros(out, 4)
 	put32_u32(out, r.attrs)
-	put32_int(out, if r.offset > U32_MAX { U32_MAX } else { r.offset })
+	put32(out, if r.offset > U32_MAX { U32_MAX } else { r.offset })
 	out.append_bytes(m.name)
 	put_extra(out)
 
 	if big {
 		put16(out, 1)
 		put16(out, 24)
-		put64_int(out, r.size)
-		put64_int(out, r.compressed_size)
-		put64_int(out, r.offset)
+		put64(out, r.size)
+		put64(out, r.compressed_size)
+		put64(out, r.offset)
 	}
 }
 
-fn write_end(var out BytesBuilder, count, start, end_pos Int) Void {
+fn write_end(var out BytesBuilder, count, start, end_pos UInt) Void {
 	var records = count
 	var size = end_pos - start
 	var offset = start
 
 	if records >= U16_MAX or size >= U32_MAX or offset >= U32_MAX {
-		put32_int(out, DIR64_END_SIG)
-		put64_int(out, DIR64_END_LEN - 12)
+		put32(out, DIR64_END_SIG)
+		put64(out, DIR64_END_LEN - 12)
 		put16(out, 45)
 		put16(out, 45)
-		put32_int(out, 0)
-		put32_int(out, 0)
-		put64_int(out, records)
-		put64_int(out, records)
-		put64_int(out, size)
-		put64_int(out, offset)
-		put32_int(out, DIR64_LOC_SIG)
-		put32_int(out, 0)
-		put64_int(out, end_pos)
-		put32_int(out, 1)
+		put32(out, 0)
+		put32(out, 0)
+		put64(out, records)
+		put64(out, records)
+		put64(out, size)
+		put64(out, offset)
+		put32(out, DIR64_LOC_SIG)
+		put32(out, 0)
+		put64(out, end_pos)
+		put32(out, 1)
 		records = U16_MAX
 		size = U32_MAX
 		offset = U32_MAX
 	}
 
-	put32_int(out, DIR_END_SIG)
+	put32(out, DIR_END_SIG)
 	put_zeros(out, 4)
 	put16(out, records)
 	put16(out, records)
-	put32_int(out, size)
-	put32_int(out, offset)
+	put32(out, size)
+	put32(out, offset)
 	put16(out, 0)
 }
 

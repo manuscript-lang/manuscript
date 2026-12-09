@@ -23,7 +23,7 @@ test "an unterminated carriage return remains line content" {
 }
 
 test "file and memory line readers agree on endings and byte limits" {
-	limits List[Int?] := [null, 0, 1, 2, 3, 8]
+	limits List[UInt?] := [null, 0, 1, 2, 3, 8]
 	temporary := temporary("manuscript-line-parity-")?
 	path := f"{temporary.path()}/lines.txt"
 
@@ -77,8 +77,9 @@ test "lines decode in place across chunks with non-ASCII text and a final unterm
 
 test "long lines cross small chunks without changing output" {
 	text := "é日本".repeat(8192)
+	chunk_list List[UInt] := [1, 7, 64, 4096]
 
-	for chunk in [1, 7, 64, 4096] {
+	for chunk in chunk_list {
 		source := f"{text}\r\nnext\n{text}"
 		found := collect(lines(from_bytes(source.to_bytes(), chunk)), null)?
 		expect_equal(found, [text.clone(), "next", text.clone()])?

@@ -4,7 +4,7 @@ fn push(var values List[Int], value Int = 1) Void {
 	values.append(value)
 }
 
-export fn main() Int {
+export fn main() UInt {
 	var values List[Int] = []
 
 	// A function value fills defaults in a thunk that cannot also pass a var parameter.

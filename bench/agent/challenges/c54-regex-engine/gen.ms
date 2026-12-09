@@ -8,7 +8,7 @@
 // Deterministic; run: ms run bench/agent/gen.ms -- c54
 import Cases, build_oracle, write_cases from "../../lib/gen.ms"
 
-fn rep(text String, count Int) String {
+fn rep(text String, count UInt) String {
 	return text.repeat(count)
 }
 
@@ -464,7 +464,7 @@ export fn gen_c54() Void {
 		".", "", "", ""
 	]
 	var tests = ""
-	var k = 0
+	var k UInt = 0
 
 	while k < batch.length() {
 		tests += T(batch[k].clone(), batch[k + 1].clone())

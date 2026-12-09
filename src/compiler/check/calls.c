@@ -226,7 +226,8 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     body_argument_context(body, target, index, &ctx);
     MsTy wanted = expected_param(body, target, param, bound);
     if (adopts_late(target, param, arg->value)) {
-      const MsBuiltin fixed = ms_ty_builtin(types, wanted);
+      const MsTy inner = ms_ty_unwrap_nullable(types, wanted);
+      const MsBuiltin fixed = ms_ty_builtin(types, inner != MS_TY_NONE ? inner : wanted);
       wanted = ms_builtin_is_int(fixed) || ms_builtin_is_float(fixed) ? wanted : param;
     }
     bool open = mentions_vars(types, wanted, &target->vars), by_hint = false;

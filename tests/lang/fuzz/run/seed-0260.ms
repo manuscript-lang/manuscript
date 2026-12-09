@@ -37,7 +37,7 @@ export fn main() Int {
 	i6 := (468648 * 31)
 	say(f"i6 = {i6}")
 
-	i7 := (s2.scalar_length() * (i6 * i6))
+	i7 := ((s2.scalar_length().to_int() or 0) * (i6 * i6))
 	say(f"i7 = {i7}")
 
 	i8 := i6
