@@ -1,6 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	invalid_input from "@std/internal/errors.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
@@ -143,7 +144,7 @@ fn String.normalize(form String, max_bytes Int?) String! {
 	} else if form == "NFKD" {
 		kind = 3
 	} else if form != "NFC" {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	return msrt_string_normalize_kind(self, kind, max_bytes)

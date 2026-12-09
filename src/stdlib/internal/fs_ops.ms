@@ -10,6 +10,7 @@ import (
 	Duration, Timestamp from "@std/time.ms",
 
 	msstd_process_working_directory from "@std/internal/env.ms",
+	resource_closed, unsupported from "@std/internal/errors.ms",
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
@@ -153,7 +154,7 @@ export fn fs_file_stat(file NativeFile) FileInfo! {
 	raw := msstd_fs_file_stat_raw(file)?
 	base := bytes_basename(msstd_fs_file_name(file).view_bytes())
 	text := base.decode_utf8()
-	if text == null { return error(Error("operation not supported", kind: "ENOTSUP")) }
+	if text == null { return error(unsupported()) }
 
 	return ok(fs_build_file_info(text, raw))
 }
@@ -650,7 +651,7 @@ fn snapshot_visit(
 		return error(overflow_fs())
 	}
 	if path.decode_utf8() == null {
-		return error(Error("operation not supported", kind: "ENOTSUP"))
+		return error(unsupported())
 	}
 
 	res := msstd_fs_stat_raw(path, false)
@@ -749,7 +750,7 @@ fn var PollWatchSource.next() FileEvent?! {
 		queued := self.pending.pop()
 		if queued != null { return ok(queued) }
 		if self.closed {
-			return error(Error("resource is closed", kind: "EBADF"))
+			return error(resource_closed())
 		}
 		if self.gone { return ok(null) }
 

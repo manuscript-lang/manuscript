@@ -6,6 +6,7 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
 	EvpMd,
 	alg_index,
 	crypto_auth_failed,
@@ -243,14 +244,6 @@ RSA_PKCS1_PADDING := 1
 RSA_PKCS1_OAEP_PADDING := 4
 RSA_PKCS1_PSS_PADDING := 6
 RSA_PSS_SALTLEN_DIGEST := -1
-
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
-
-fn to_cint(n Int) CInt {
-	return n.to_int32() or 0
-}
 
 // ---- curve25519 DER builders ----
 

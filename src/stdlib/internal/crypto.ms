@@ -6,6 +6,8 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint, to_csize from "@std/internal/c_int.ms",
+	auth_failed, invalid_input, unsupported from "@std/internal/errors.ms",
 )
 
 export extern type EvpMd
@@ -214,20 +216,12 @@ EVP_CTRL_AEAD_SET_TAG := 17
 EVP_PKEY_ED25519 := 1087
 AES_CHUNK_MAX := 1048576
 
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
-
-fn to_cint(n Int) CInt {
-	return n.to_int32() or 0
-}
-
 export fn crypto_invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
+	return invalid_input()
 }
 
 export fn crypto_unsupported() Error {
-	return Error("operation not supported", kind: "ENOTSUP")
+	return unsupported()
 }
 
 export fn crypto_failed() Error {
@@ -235,7 +229,7 @@ export fn crypto_failed() Error {
 }
 
 export fn crypto_auth_failed() Error {
-	return Error("authentication failed", kind: "EAUTH")
+	return auth_failed()
 }
 
 export fn alg_index(alg HashAlgorithm) Int {

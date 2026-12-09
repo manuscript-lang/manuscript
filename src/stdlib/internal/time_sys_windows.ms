@@ -5,6 +5,8 @@ import (
 	CLastError, CSize, ConstPtr, Ptr, list_ptr, pointer_to from "@std/c.ms",
 	FileTime, GetSystemTimePreciseAsFileTime from "@std/c/win32.ms",
 	Timestamp from "@std/time.ms",
+
+	to_csize from "@std/internal/c_int.ms",
 )
 
 extern fn calloc(count, size CSize) Ptr[Void]?
@@ -18,10 +20,6 @@ extern fn GetEnvironmentVariableW(
 ) CLastError[UInt32]
 
 extern fn GetDynamicTimeZoneInformation(out Ptr[Void]) UInt32
-
-fn to_csize(n Int) CSize {
-	return (if n > 0 { n } else { 0 }).to_uint64() or 0
-}
 
 fn floor_div(a, b Int) Int {
 	q := a / b

@@ -2,6 +2,9 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Error from "@std/core.ms",
 	is_valid from "@std/data/utf8.ms",
+
+	to_u8 from "@std/internal/c_int.ms",
+	invalid_input from "@std/internal/errors.ms",
 )
 
 // ms: clonable
@@ -37,10 +40,6 @@ export CANON_LOWER List[UInt8] := [
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 ]
-
-fn to_u8(v Int) UInt8 {
-	return v.to_uint8() or 0
-}
 
 export fn header_token_byte(b Int) Bool {
 	return b >= 0 and b < 256 and CANON_LOWER[b] != 0
@@ -300,7 +299,7 @@ fn add_raw(var store HeaderStore, hold name, value Bytes) Void {
 export fn header_store_append(var store HeaderStore, name String, value Bytes) Void! {
 	nb := name.view_bytes()
 	if not header_valid_name(nb) {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	add_raw(store, nb, value)

@@ -11,6 +11,7 @@ import (
 	PathEntry from "@std/os/fs.ms",
 
 	msstd_process_working_directory from "@std/internal/env.ms",
+	already_exists, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	msstd_fs_canonicalize,
 	msstd_fs_file_clone_into,
 	msstd_fs_read_link,
@@ -39,15 +40,15 @@ PREFIX_DISK := 1
 PREFIX_OTHER := 2
 
 export fn invalid_fs() Error {
-	return Error("invalid input", kind: "EINVAL")
+	return invalid_input()
 }
 
 export fn overflow_fs() Error {
-	return Error("limit exceeded", kind: "EOVERFLOW")
+	return limit_exceeded()
 }
 
 export fn exists_fs() Error {
-	return Error("already exists", kind: "EEXIST")
+	return already_exists()
 }
 
 fn fs_words(kind String) String {

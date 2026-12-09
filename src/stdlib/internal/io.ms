@@ -6,6 +6,7 @@ import (
 
 	msstd_process_environment_is_set,
 	msstd_process_environment_map from "@std/internal/env.ms",
+	invalid_input from "@std/internal/errors.ms",
 	msstd_system_os, msstd_uv_fail from "@std/internal/system.ms",
 )
 
@@ -31,7 +32,7 @@ extern fn ms_sys_fs_redirect_null(which CInt) CInt
 
 export fn msstd_io_redirect_null(which Int) Void! {
 	if which < 0 or which >= 3 {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	ms_stdout_flush()

@@ -7,6 +7,7 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	to_cint from "@std/internal/c_int.ms",
 	sha1_digest from "@std/internal/crypto.ms",
 	h1_format_date, h1_status_text from "@std/internal/http_h1.ms",
 	header_canonical_name,
@@ -35,10 +36,6 @@ extern fn malloc(size CSize) Ptr[Void]?
 extern fn free(ptr Ptr[Void]) Void
 
 extern fn ms_serve_realtime_seconds() Int
-
-fn to_cint(value Int) CInt {
-	return value.to_int32() or 0
-}
 
 fn starts_with_ci(s, prefix Bytes) Bool {
 	n := prefix.length()

@@ -15,6 +15,7 @@ print(name)
 import (
 	Bytes from "@std/bytes.ms",
 
+	invalid_input from "@std/internal/errors.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path_glob.ms",
 	path_host_windows from "@std/internal/path_host.ms",
 )
@@ -181,10 +182,6 @@ fn Dialect.compile_glob(pattern String) Glob! {
 
 fn host_windows() Bool {
 	return path_host_windows()
-}
-
-fn invalid_input() Error {
-	return Error("invalid input", kind: "EINVAL")
 }
 
 fn is_letter(text String) Bool {

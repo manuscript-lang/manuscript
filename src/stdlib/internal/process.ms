@@ -20,6 +20,7 @@ import (
 	Duration from "@std/time.ms",
 
 	msrt_argv, msstd_process_environment_map from "@std/internal/env.ms",
+	invalid_input from "@std/internal/errors.ms",
 	msstd_fs_stat_raw from "@std/internal/fs.ms",
 	decode_utf8_or_enotsup,
 	msstd_system_info,
@@ -77,7 +78,7 @@ extern fn msstd_process_replace_raw(
 ) Void!
 
 fn einval[T]() T! {
-	return error(Error("invalid input", kind: "EINVAL"))
+	return error(invalid_input())
 }
 
 fn has_nul(s String) Bool {
