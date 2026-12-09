@@ -374,12 +374,6 @@ static bool dp_has_indirect_call(const MirModule *m, const MirFunc *f) {
           m->funcs.ptr[inst->imm.a].linkage == ML_IMPORT) {
         return true;
       }
-      if (inst->op == MOP_CallRt && inst->imm.tag == MI_EXT) {
-        const MirExtern *ext = &m->externs.ptr[inst->imm.a];
-        if (!ext->leaf && !ext->pure && ext->role != MR_UNWINDING) {
-          return true;
-        }
-      }
     }
   }
   return false;
@@ -393,7 +387,8 @@ bool *mir_depth_breakers(MsArena *arena, const MirModule *m) {
   bool *indirect = MS_ARENA_NEW_ARRAY(arena, bool, m->funcs.len);
   for (uint32_t i = 0; i < m->funcs.len; i++) {
     indirect[i] = dp_has_indirect_call(m, &m->funcs.ptr[i]);
-    if (m->funcs.ptr[i].kind != MFK_NORMAL || m->funcs.ptr[i].linkage == ML_EXPORT) {
+    /* The entry is called once, by the runtime: no indirect call reaches it again. */
+    if (i != m->entry && (m->funcs.ptr[i].kind != MFK_NORMAL || m->funcs.ptr[i].linkage == ML_EXPORT)) {
       itargets[g.nit++] = i;
     }
   }
