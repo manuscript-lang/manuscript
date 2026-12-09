@@ -9,6 +9,6 @@ Consolidated modules:
 - `uses.c`: use kinds from callee signatures (`uses` column) and the check that a body keeps only `move` parameters.
 - `result_borrows.c`: declared result-borrow masks, mixed-return diagnostics, and escaping closures/fn-param checks.
 - `borrows.c`: borrow lifetime checking.
-- `live.c`: backward liveness analysis (`ms_live_compute`, `ms_live_compute_queries`).
+- `live.c`: backward liveness analysis (`ms_live_compute`, `ms_live_compute_queries`). Each `(binding, field path)` gets a number per body; a live set is an array of next uses indexed by it.
 - `moves.c`: use-after-move checks and generic resource instance checks.
 - `look_stores.c`: `&T` store lifetime checks, immutable binding change checks, `Closeable` closer facts, and unused local diagnostics.

@@ -1,4 +1,4 @@
-/* cli/backend.h: the back end as one call: a checked program in, per-file CGUs (LLVM IR or Cranelift objects) out. */
+/* cli/backend.h: the back end as one call: a checked program in, its units (LLVM IR or Cranelift objects) out. */
 #ifndef MS_CLI_BACKEND_H
 #define MS_CLI_BACKEND_H
 
@@ -16,7 +16,7 @@ typedef struct BackendOptions {
   bool count_ops; /* each block counts its operations (`ms bench --ops`) */
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool poison_slots;    /* EmitOptions.poison_slots */
-  uint32_t units;       /* 0: auto-split; 1: force single-unit; >=2: force per-file CGU split */
+  uint32_t units;       /* 0: auto (Debug: a unit per module); 1: force single-unit; >=2: force per-file CGU split */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
   MsSpan cranelift;     /* the Cranelift library to write objects with (Debug), empty when LLVM writes them (Release) */
   MsSpan llvm;          /* the shared LLVM library that keys and compiles the CGUs (Release/MinSizeRel) */
@@ -51,5 +51,14 @@ bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const Backend
  * optionally runs the MIR optimizer, and prints the MIR text into `out`. */
 bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimize, bool tests, MsStrBuild *out,
                     MsStrBuild *why);
+
+/* What the unit build (cli/units.c) shares with the rest of the back end. */
+/* The passes from lowered MIR to a finished module; `data` is the caller's to free. */
+bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why);
+/* A lowering failure is a program error, unless the lowerer labelled it internal. */
+void ms_backend_advise_if_internal(MsStrBuild *why);
+/* Ends a stage that reported into `detail`: when it failed, `why` gets the detail labelled as a compiler bug. */
+bool ms_backend_internal_unless(bool ok, MsStrBuild *detail, MsStrBuild *why);
+void ms_backend_units_new(BackendProgram *out, uint32_t count);
 
 #endif

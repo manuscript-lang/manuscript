@@ -101,7 +101,8 @@ static bool poison_from_environment(void) {
 }
 
 /* `MS_UNITS=1` forces single-unit compilation; `MS_UNITS>=2` forces per-file CGUs even for small Release programs.
- * Unset (`units = 0`) uses per-file CGUs for multi-file Debug and Release programs above ~128 KiB of function IR. */
+ * Unset (`units = 0`) gives a Debug program a unit per module (cli/units.c) and uses per-file CGUs for Release programs
+ * above ~128 KiB of function IR. */
 enum { UNIT_BYTES = 64 << 10 };
 
 static void unit_limits(BackendOptions *backend) {

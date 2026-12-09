@@ -50,6 +50,9 @@ typedef struct Lookup {
 static void look_up(void *ctx, size_t worker, size_t u) {
   const Lookup *look = ctx;
   BackendUnit *unit = &look->units[u];
+  if (unit->keyed) {
+    return;
+  }
   look->backend->key(look->backend->ctx, worker, (uint32_t)u, unit->cache_key);
   unit->has_key = true;
   unit->cache_hit = look->cache->mode == MS_CACHE_ON &&

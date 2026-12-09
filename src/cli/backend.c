@@ -1,14 +1,15 @@
-/* cli/backend.c: lowering, the MIR passes, the optimiser, per-file CGU partitioning, and emission. */
+/* cli/backend.c: lowering, the MIR passes, the optimiser, CGU partitioning, and emission; cli/units.c builds a Debug
+ * program as a unit per module. */
 #define _POSIX_C_SOURCE 200809L
 
 #include "cli/backend.h"
 
 #include "base/alloc.h"
 #include "base/clock.h"
-#include "base/env.h"
 #include "base/parallel.h"
+#include "base/env.h"
 #include "cli/cache_keys.h"
-#include "cli/key_hash.h"
+#include "cli/units.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
@@ -26,7 +27,7 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
 }
 
 /* The passes from lowered MIR to a finished module; `data` is the caller's to free. */
-static bool run_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why) {
+bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why) {
   const MirPipelineOptions pipeline = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
                                        .count_ops = options->count_ops};
   return mir_pipeline_prepare(module, &pipeline, why) &&
@@ -43,7 +44,7 @@ static void append_report_advice(MsStrBuild *why) {
 }
 
 /* A lowering failure is a program error, unless the lowerer labelled it internal. */
-static void advise_if_internal(MsStrBuild *why) {
+void ms_backend_advise_if_internal(MsStrBuild *why) {
   size_t at = 0;
   if (ms_span_find(ms_strbuild_span(why), ms_span_of_text(INTERNAL_PREFIX), &at)) {
     append_report_advice(why);
@@ -51,7 +52,7 @@ static void advise_if_internal(MsStrBuild *why) {
 }
 
 /* Ends a stage that reported into `detail`: when it failed, `why` gets the detail labelled as a compiler bug. */
-static bool internal_unless(bool ok, MsStrBuild *detail, MsStrBuild *why) {
+bool ms_backend_internal_unless(bool ok, MsStrBuild *detail, MsStrBuild *why) {
   if (!ok) {
     ms_strbuild_append_text(why, INTERNAL_PREFIX);
     ms_strbuild_append(why, ms_strbuild_span(detail));
@@ -61,7 +62,7 @@ static bool internal_unless(bool ok, MsStrBuild *detail, MsStrBuild *why) {
   return ok;
 }
 
-static void units_new(BackendProgram *out, uint32_t count) {
+void ms_backend_units_new(BackendProgram *out, uint32_t count) {
   out->units = ms_alloc_zeroed((size_t)count * sizeof *out->units);
   out->nunits = count;
   for (uint32_t u = 0; u < count; u++) {
@@ -96,7 +97,7 @@ static PlanBuild *plan_build_new(MirModule *module, const MirData *data, Backend
                                  const BackendOptions *options, bool single_unit, bool llvm, const MsCache *cache) {
   mir_cgu_plan_build(module, data, &kept->tables, single_unit, llvm, &kept->plan);
   const uint32_t ncgus = kept->plan.ncgus;
-  units_new(kept, ncgus + (kept->plan.multi ? 1u : 0u));
+  ms_backend_units_new(kept, ncgus + (kept->plan.multi ? 1u : 0u));
   PlanBuild *b = ms_alloc_zeroed(sizeof *b);
   b->module = module;
   b->data = data;
@@ -143,7 +144,7 @@ static void plan_key(void *ctx, size_t worker, uint32_t u, uint8_t out_key[MS_CA
 static bool cl_begin(void *ctx, MsStrBuild *why) {
   const PlanBuild *b = ctx;
   MsStrBuild detail = ms_strbuild_new();
-  return internal_unless(cranelift_load(b->options->cranelift, &detail), &detail, why);
+  return ms_backend_internal_unless(cranelift_load(b->options->cranelift, &detail), &detail, why);
 }
 
 static bool cl_emit(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *why) {
@@ -153,7 +154,7 @@ static bool cl_emit(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *why) {
                       ? clx_emit_tables_set(b->table_symbols, u, &unit->object, &detail)
                       : clx_emit_cgu(b->module, b->data, &b->plan->cgus[u], b->plan->multi, &b->cl, &unit->object,
                                      &detail);
-  return internal_unless(ok, &detail, why);
+  return ms_backend_internal_unless(ok, &detail, why);
 }
 
 /* Cranelift writes the Debug objects; a program it cannot lower is an error, never an LLVM build. */
@@ -188,7 +189,7 @@ static bool llvm_ir(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *why) {
   }
   MsStrBuild detail = ms_strbuild_new();
   const bool ok = emit_cgu(b->module, b->data, &b->plan->cgus[u], b->plan->multi, &b->emit, &unit->ir, &detail);
-  return internal_unless(ok, &detail, why);
+  return ms_backend_internal_unless(ok, &detail, why);
 }
 
 static ObjectOptions llvm_object_options(const PlanBuild *b, uint32_t u) {
@@ -279,13 +280,13 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
   bool ok = lower_module(program, entry_module, options->tests, options->bench, module, why);
   ms_build_time_step(report, "  lower", &mark);
   if (!ok) {
-    advise_if_internal(why);
+    ms_backend_advise_if_internal(why);
   } else {
     /* A failure after lowering is a compiler bug. */
     MsStrBuild detail = ms_strbuild_new();
-    ok = run_passes(module, options, &data, &detail);
+    ok = ms_backend_passes(module, options, &data, &detail);
     ms_build_time_step(report, "  opt", &mark);
-    ok = internal_unless(ok && name_or_emit(module, &data, kept, options, single_ir, &detail), &detail, why);
+    ok = ms_backend_internal_unless(ok && name_or_emit(module, &data, kept, options, single_ir, &detail), &detail, why);
   }
   if (ok && kept != NULL) {
     ok = options->cranelift.len != 0 ? cranelift_objects(module, &data, kept, options, why)
@@ -332,178 +333,12 @@ bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const Backend
   return ok;
 }
 
-/* ---- per-file independent Debug compilation (cache-before-lower) ---- */
-
-static MsSpan pf_table_symbol(MsArena *arena, MsSpan tag) {
-  uint8_t full[MS_SHA256_HEX_LEN];
-  ms_sha256_hex(tag, full);
-  MsStrBuild buf = ms_strbuild_new();
-  ms_strbuild_append_text(&buf, "ms_tables_");
-  ms_strbuild_append(&buf, ms_span_of(full, 16));
-  const MsSpan out = ms_arena_copy(arena, ms_strbuild_span(&buf));
-  ms_strbuild_free(&buf);
-  return out;
-}
-
-/* A file's unit is keyed before it is lowered, so a hit skips lowering too. Unit `nfiles` is the `ms_tables` object. */
-typedef struct FileBuild {
-  MsCheckProgram *program;
-  const BackendOptions *options;
-  BackendUnit *units;
-  MirModule *mods; /* by file; lowered for the misses only */
-  MsSpan *tags;
-  MsSpan *table_symbols;
-  uint8_t *referenced_fns;
-  uint8_t (*dep_hashes)[32];
-  MsSpan compiler_id;
-  MsSpan cranelift_id;
-  MsSpan triple;
-  MsStrBuild opt_cfg;
-  uint32_t nfiles;
-  uint32_t entry_module;
-  bool report;
-  bool lowered;
-  int64_t mark;
-} FileBuild;
-
-static void file_key(void *ctx, size_t worker, uint32_t m, uint8_t out_key[MS_CACHE_KEY_LEN]) {
-  (void)worker;
-  const FileBuild *b = ctx;
-  if (m == b->nfiles) {
-    ms_cli_tables_set_key(b->compiler_id, b->cranelift_id, b->triple, "cl", b->table_symbols, m, out_key);
-    return;
-  }
-  const MsModuleInfo *info = &b->program->modules.ptr[m];
-  const BackendOptions *options = b->options;
-  MsSha256 hash;
-  ms_sha256_init(&hash);
-  hash_text(&hash, "ms-file-obj-v1");
-  hash_span(&hash, b->compiler_id);
-  hash_span(&hash, b->cranelift_id);
-  hash_span(&hash, b->triple);
-  ms_sha256_update(&hash, ms_span_of(info->mod_key, MS_CACHE_KEY_LEN));
-  ms_sha256_update(&hash, ms_span_of(b->dep_hashes[m], 32));
-  hash_bool(&hash, m == b->entry_module);
-  hash_bool(&hash, options->optimize);
-  hash_bool(&hash, options->unchecked);
-  hash_bool(&hash, options->count_ops);
-  hash_bool(&hash, options->poison_slots);
-  hash_u32(&hash, options->wide_leaves);
-  hash_span(&hash, ms_strbuild_span(&b->opt_cfg));
-  finish_key(&hash, out_key);
-}
-
-/* Lowers the files that missed, one after another: lowering reads and marks the checked program. */
-static bool file_begin(void *ctx, MsStrBuild *why) {
-  FileBuild *b = ctx;
-  bool ok = true;
-  for (uint32_t m = 0; ok && m < b->nfiles; m++) {
-    if (b->units[m].cache_hit) {
-      continue;
-    }
-    mir_module_init(&b->mods[m]);
-    b->mods[m].single_thread = true;
-    ok = ms_lower_file(b->program, m, m == b->entry_module, b->referenced_fns, &b->mods[m], why);
-  }
-  ms_build_time_step(b->report, "  lower", &b->mark);
-  b->lowered = true;
-  if (!ok) {
-    advise_if_internal(why);
-    return false;
-  }
-  if (!cranelift_load(b->options->cranelift, why)) {
-    return false;
-  }
-  mir_optimize_prepare_env();
-  return true;
-}
-
-static bool file_emit(void *ctx, uint32_t m, BackendUnit *unit, MsStrBuild *why) {
-  FileBuild *b = ctx;
-  MsStrBuild detail = ms_strbuild_new();
-  if (m == b->nfiles) {
-    return internal_unless(clx_emit_tables_set(b->table_symbols, m, &unit->object, &detail), &detail, why);
-  }
-  MirModule *mod = &b->mods[m];
-  MirData data = {0};
-  bool ok = run_passes(mod, b->options, &data, &detail);
-  if (ok) {
-    MirTableInfo tables = {0};
-    MsArena table_arena = ms_arena_new();
-    mir_table_info(&table_arena, mod, &tables);
-    mir_name_symbols(mod);
-    mir_data_name_symbols(mod, &data);
-    MirCguPlan plan = {0};
-    mir_cgu_plan_build_file(mod, &data, &tables, b->tags[m], m == b->entry_module, &plan);
-    const ClOptions cl = {.export_all = false, .per_file = true, .places = true,
-                          .wide_leaves = b->options->wide_leaves, .tables = &tables};
-    ok = clx_emit_cgu(mod, &data, &plan.cgus[0], true, &cl, &unit->object, &detail);
-    mir_cgu_plan_free(&plan);
-    ms_arena_free(&table_arena);
-  }
-  mir_data_free(&data);
-  mir_module_free(mod);
-  return internal_unless(ok, &detail, why);
-}
-
-static bool can_use_per_file_debug(const MsCheckProgram *program, const BackendOptions *options) {
-  if (options->cranelift.len == 0 || options->units == 1 || options->tests || options->bench) return false;
-  if (program->user_modules <= 1 || program->user_modules > program->modules.len) return false;
-  if (options->cache != NULL && options->cache->mode != MS_CACHE_OFF) {
-    for (uint32_t m = 0; m < program->user_modules; m++) {
-      if (!program->modules.ptr[m].has_mod_key) return false;
-    }
-  }
-  return true;
-}
-
-static bool compile_per_file_debug(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
-                                   BackendProgram *out, MsStrBuild *why) {
-  const uint32_t n = program->user_modules;
-  units_new(out, n + 1);
-  FileBuild b = {.program = program, .options = options, .units = out->units, .nfiles = n,
-                 .entry_module = entry_module, .report = ms_build_times_enabled(), .mark = ms_clock_ns(),
-                 .mods = ms_alloc_zeroed((size_t)n * sizeof *b.mods), .tags = ms_alloc((size_t)n * sizeof *b.tags),
-                 .table_symbols = ms_alloc((size_t)n * sizeof *b.table_symbols), .opt_cfg = ms_strbuild_new(),
-                 .referenced_fns = ms_lower_referenced_fns(program, entry_module)};
-  for (uint32_t m = 0; m < n; m++) {
-    b.tags[m] = ms_names_span(program->names, program->modules.ptr[m].id);
-    b.table_symbols[m] = pf_table_symbol(&out->arena, b.tags[m]);
-  }
-  MsCache *cache = options->cache != NULL && options->cache->mode != MS_CACHE_OFF ? options->cache : NULL;
-  if (cache != NULL) {
-    b.dep_hashes = ms_alloc_zeroed((size_t)n * sizeof *b.dep_hashes);
-    ms_lower_file_dep_hashes(program, b.referenced_fns, b.dep_hashes);
-    b.compiler_id = ms_string_span(&cache->compiler_id);
-    b.cranelift_id = ms_cli_backend_binary_id(true, options->cranelift);
-    b.triple = emit_host_triple();
-    mir_optimize_config(&b.opt_cfg);
-  }
-  const ObjectBackend backend = {.ctx = &b, .key = file_key, .begin = file_begin, .steps = {file_emit}};
-  const bool ok = ms_objects_make(&backend, cache, &out->scratch, out->units, out->nunits, why);
-  if (!b.lowered) {
-    ms_build_time_step(b.report, "  lower", &b.mark); /* every file hit: nothing was lowered */
-  } else if (ok) {
-    ms_build_time_step(b.report, "  opt+emit", &b.mark);
-  }
-  for (uint32_t m = 0; m < n; m++) {
-    mir_module_free(&b.mods[m]);
-  }
-  ms_free(b.mods);
-  ms_free(b.dep_hashes);
-  ms_free(b.referenced_fns);
-  ms_strbuild_free(&b.opt_cfg);
-  ms_free(b.table_symbols);
-  ms_free(b.tags);
-  return ok;
-}
-
 bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
                         BackendProgram *out, MsStrBuild *why) {
   *out = (BackendProgram){.arena = ms_arena_new(), .scratch = {.output = options->output, .dir = ms_string_empty()}};
   mir_module_init(&out->module);
-  if (can_use_per_file_debug(program, options)) {
-    return compile_per_file_debug(program, entry_module, options, out, why);
+  if (options->cranelift.len != 0 && options->units != 1 && !options->tests && !options->bench) {
+    return ms_units_compile(program, entry_module, options, out, why);
   }
   return compile(program, entry_module, options, &out->module, out, NULL, why);
 }

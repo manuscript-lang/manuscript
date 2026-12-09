@@ -12,6 +12,7 @@ typedef struct BackendUnit {
   MsStrBuild object; /* the object's bytes, from a backend that makes them in memory, until they are on disk */
   MsStrBuild path;   /* the object file: in the cache after a hit or a store, otherwise in the build's scratch directory */
   uint8_t cache_key[MS_CACHE_KEY_LEN];
+  bool keyed;   /* the backend keyed and looked this unit up itself: `has_key`, `cache_hit` and `path` are set */
   bool has_key;
   bool cache_hit;
   bool cache_stored;
