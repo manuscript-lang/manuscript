@@ -397,17 +397,21 @@ static bool always_known(MsSpan text) {
   return ms_is_prelude_type(text);
 }
 
-bool ms_check_is_case_name(const MsCheckProgram *program, MsName name) {
-  for (size_t m = 0; m < program->modules.len; m++) {
-    const MsModule *tree = program->modules.ptr[m].tree;
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      const MsDecl *d = tree->decls[i];
-      for (uint32_t at = 0; d->kind == MS_D_ENUM && at < d->u.enumeration.cases.len; at++) {
-        if (d->u.enumeration.cases.ptr[at]->name == name) return true;
+/* The case names are gathered once per added module, so a lookup does not scan every enum of every module. */
+bool ms_check_is_case_name(MsCheckProgram *program, MsName name) {
+  if (program->case_names_modules != program->modules.len) {
+    for (size_t m = program->case_names_modules; m < program->modules.len; m++) {
+      const MsModule *tree = program->modules.ptr[m].tree;
+      for (uint32_t i = 0; i < tree->ndecls; i++) {
+        const MsDecl *d = tree->decls[i];
+        for (uint32_t at = 0; d->kind == MS_D_ENUM && at < d->u.enumeration.cases.len; at++) {
+          *ms_name_index_slot(&program->case_names, d->u.enumeration.cases.ptr[at]->name) = 1;
+        }
       }
     }
+    program->case_names_modules = program->modules.len;
   }
-  return false;
+  return name < program->case_names.len && program->case_names.at[name] != 0;
 }
 
 static bool is_declared(const Names *pass, MsName name) {

@@ -19,21 +19,9 @@ static const MsDef *contract_def(const MsCheckProgram *program, MsTy ty) {
   return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
 }
 
-static bool same_head(const MsCheckProgram *program, MsTy form, MsTy ty) {
-  if (form == ty || ms_ty_kind(&program->types, form) == MS_TY_VARIABLE) return true;
-  const MsDef *fdef = ms_check_def_of(program, form), *tdef = ms_check_def_of(program, ty);
-  if (fdef != NULL || tdef != NULL) return fdef == tdef;
-  return ms_ty_kind(&program->types, form) == ms_ty_kind(&program->types, ty) &&
-         ms_ty_builtin(&program->types, form) == ms_ty_builtin(&program->types, ty);
-}
-
 void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
   if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return;
-  const MsMethodKeyList *named = &program->method_index.by_name;
-  for (size_t low = ms_method_key_lower_bound(named, name); low < named->len && named->ptr[low].key == name; low++) {
-    const MsMethodEntry *entry = &program->methods.ptr[named->ptr[low].entry];
-    if (entry->source != NULL && same_head(program, entry->receiver, ty)) visit(ctx, entry->module, entry->source->id);
-  }
+  ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit, ctx);
 }
 
 static void implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {

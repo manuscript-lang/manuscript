@@ -178,9 +178,7 @@ static void defer_std_bodies(MsCheckProgram *program) {
   ms_sort((uint8_t *)program->deferred_index.ptr, program->deferred_index.len, sizeof(MsMethodKey), compare_keys, NULL);
 }
 
-enum { HOOK_COUNT = MS_HOOK_COUNT, HEAD_ANY = 0 };
-typedef struct HookTarget { uint64_t head; uint32_t module, node; } HookTarget;
-MS_LIST_DEFINE(HookTargetList, hook_target_list, HookTarget)
+enum { HOOK_COUNT = MS_HOOK_COUNT };
 
 typedef struct Reach {
   MsCheckProgram *program;
@@ -189,24 +187,8 @@ typedef struct Reach {
   uint8_t *typed;
   size_t typed_len, bindings, hook_count;
   MsName hooks[HOOK_COUNT];
-  HookTargetList targets;
   bool any_done;
 } Reach;
-
-static uint64_t head_of(const MsCheckProgram *program, MsTy ty) {
-  const MsTyRow *row = ms_ty_row(&program->types, ty);
-  const bool nominal = row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_NATIVE;
-  if (nominal && row->def != 0) return (uint64_t)row->def << 1;
-  return 1u | (uint64_t)row->kind << 8 | (uint64_t)row->builtin << 24;
-}
-
-static int64_t compare_targets(uint8_t *env, const uint8_t *left, const uint8_t *right) {
-  (void)env;
-  const HookTarget *a = (const HookTarget *)(const void *)left, *b = (const HookTarget *)(const void *)right;
-  if (a->head != b->head) return a->head < b->head ? -1 : 1;
-  if (a->module != b->module) return a->module < b->module ? -1 : 1;
-  return a->node < b->node ? -1 : a->node > b->node;
-}
 
 static void reach_node(Reach *reach, uint32_t module, uint32_t node) {
   if (module < reach->program->user_modules || module >= reach->program->modules.len) return;
@@ -248,16 +230,9 @@ static void reach_type(Reach *reach, MsTy ty) {
   if (reach->typed[ty] != 0) return;
   reach->typed[ty] = 1;
   if (ms_ty_kind(&program->types, ty) != MS_TY_VARIABLE) {
-    const HookTargetList *targets = &reach->targets;
-    const uint64_t head = head_of(program, ty);
-    size_t low = 0, high = targets->len;
-    while (low < high) {
-      const size_t mid = low + (high - low) / 2;
-      if (targets->ptr[mid].head < head) low = mid + 1; else high = mid;
-    }
-    for (; low < targets->len && targets->ptr[low].head == head; low++) reach_node(reach, targets->ptr[low].module, targets->ptr[low].node);
-    for (size_t at = 0; !reach->any_done && at < targets->len && targets->ptr[at].head == HEAD_ANY; at++) {
-      reach_node(reach, targets->ptr[at].module, targets->ptr[at].node);
+    const uint32_t head = ms_check_method_head(program, ty);
+    for (size_t hook = 0; hook < reach->hook_count; hook++) {
+      ms_check_head_methods(program, reach->hooks[hook], head, !reach->any_done, reach_target, reach);
     }
     reach->any_done = true;
   }
@@ -304,18 +279,6 @@ static void restore_reached(MsCheckProgram *program) {
       }
     }
   }
-  const MsMethodKeyList *named = &program->method_index.by_name;
-  for (size_t hook = 0; hook < reach.hook_count; hook++) {
-    const uint64_t key = reach.hooks[hook];
-    for (size_t at = ms_method_key_lower_bound(named, key); at < named->len && named->ptr[at].key == key; at++) {
-      const MsMethodEntry *entry = &program->methods.ptr[named->ptr[at].entry];
-      if (entry->source == NULL) continue;
-      const bool any = ms_ty_kind(&program->types, entry->receiver) == MS_TY_VARIABLE;
-      hook_target_list_push(&reach.targets, (HookTarget){.head = any ? HEAD_ANY : head_of(program, entry->receiver),
-                                                          .module = entry->module, .node = entry->source->id});
-    }
-  }
-  ms_sort((uint8_t *)reach.targets.ptr, reach.targets.len, sizeof(HookTarget), compare_targets, NULL);
   for (uint32_t m = 0; m < program->user_modules; m++) {
     reach.module = m;
     const MsModule *tree = program->modules.ptr[m].tree;
@@ -345,7 +308,6 @@ static void restore_reached(MsCheckProgram *program) {
     for (; reach.bindings < program->bindings.len; reach.bindings++) reach_type(&reach, program->bindings.ptr[reach.bindings].ty);
   } while (queue.len > 0);
   ms_free(reach.typed);
-  hook_target_list_free(&reach.targets);
   ms_deferred_body_list_free(&queue);
 }
 

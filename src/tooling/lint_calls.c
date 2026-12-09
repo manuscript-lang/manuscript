@@ -119,56 +119,37 @@ static void flush_stmt(void *context, const MsStmt *stmt) {
   }
 }
 
-static void scan_block_resources(Scan *scan, MsStmts body);
-
-static void scan_expr_blocks(void *context, const MsExpr *expr) {
+/* Every statement list the walk reaches (bodies, branches, loops, arms, lambdas) is scanned once. */
+static void scan_block_resources(void *context, MsStmts body) {
   Scan *scan = context;
-  if (expr->kind == MS_E_LAMBDA) {
-    scan_block_resources(scan, expr->u.lambda.body);
-  } else if (expr->kind == MS_E_MATCH) {
-    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
-      scan_block_resources(scan, expr->u.match.arms.ptr[i]->body);
-    }
-  }
-}
-
-static void scan_block_resources(Scan *scan, MsStmts body) {
   for (uint32_t i = 0; i < body.len; i++) {
     const MsStmt *stmt = body.ptr[i];
-    if (stmt->kind == MS_S_IF) {
-      scan_block_resources(scan, stmt->u.branch.body);
-      scan_block_resources(scan, stmt->u.branch.else_body);
-    } else if (stmt->kind == MS_S_WHILE) {
-      scan_block_resources(scan, stmt->u.loop.body);
-    } else if (stmt->kind == MS_S_FOR) {
-      scan_block_resources(scan, stmt->u.each.body);
-    } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern != NULL &&
-               stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL) {
-      const MsName name = stmt->u.bind.pattern->u.name;
-      const MsSpan text = ms_names_span(scan->program->names, name);
-      if (ms_span_is_text(text, "_")) {
-        continue;
-      }
-      const MsTy ty = ms_facts_type(&scan->module->facts, stmt->u.bind.value->id);
-      const char *method = ty != MS_TY_NONE ? unflushed_method(scan->program, ty) : NULL;
-      if (method == NULL) {
-        continue;
-      }
-      FlushUse use = {.program = scan->program, .name = name, .satisfied = false};
-      const MsVisitor finder = {.ctx = &use, .stmt = flush_stmt, .expr = flush_expr};
-      for (uint32_t j = i + 1; j < body.len && !use.satisfied; j++) {
-        ms_walk_stmt(&finder, body.ptr[j]);
-      }
-      if (!use.satisfied) {
-        ms_lint_add(scan->findings, "MSL114", scan->file, stmt->pos,
-                    ms_message_format(scan->arena,
-                                      "Resource '%S' is closed at scope end without calling %s(); call %S.%s()? "
-                                      "before the scope ends, or close it explicitly",
-                                      text, method, text, method));
-      }
+    if (stmt->kind != MS_S_BIND || stmt->u.bind.pattern == NULL || stmt->u.bind.pattern->kind != MS_P_NAME ||
+        stmt->u.bind.value == NULL) {
+      continue;
     }
-    const MsVisitor nested = {.ctx = scan, .expr = scan_expr_blocks};
-    ms_walk_stmt(&nested, stmt);
+    const MsName name = stmt->u.bind.pattern->u.name;
+    const MsSpan text = ms_names_span(scan->program->names, name);
+    if (ms_span_is_text(text, "_")) {
+      continue;
+    }
+    const MsTy ty = ms_facts_type(&scan->module->facts, stmt->u.bind.value->id);
+    const char *method = ty != MS_TY_NONE ? unflushed_method(scan->program, ty) : NULL;
+    if (method == NULL) {
+      continue;
+    }
+    FlushUse use = {.program = scan->program, .name = name, .satisfied = false};
+    const MsVisitor finder = {.ctx = &use, .stmt = flush_stmt, .expr = flush_expr};
+    for (uint32_t j = i + 1; j < body.len && !use.satisfied; j++) {
+      ms_walk_stmt(&finder, body.ptr[j]);
+    }
+    if (!use.satisfied) {
+      ms_lint_add(scan->findings, "MSL114", scan->file, stmt->pos,
+                  ms_message_format(scan->arena,
+                                    "Resource '%S' is closed at scope end without calling %s(); call %S.%s()? "
+                                    "before the scope ends, or close it explicitly",
+                                    text, method, text, method));
+    }
   }
 }
 
@@ -186,18 +167,8 @@ void ms_lint_calls(MsArena *arena, const MsCheckProgram *program, uint32_t modul
     return;
   }
   Scan scan = {arena, program, module, ms_names_span(program->names, module->file), findings};
-  const MsVisitor visitor = {.ctx = &scan, .expr = visit};
+  const MsVisitor visitor = {.ctx = &scan, .expr = visit, .block = scan_block_resources};
   for (uint32_t i = 0; i < module->tree->ndecls; i++) {
-    const MsDecl *decl = module->tree->decls[i];
-    ms_walk_decl(&visitor, decl);
-    if (decl->kind == MS_D_FN) {
-      scan_block_resources(&scan, decl->u.fn.body);
-    } else if (decl->kind == MS_D_TEST) {
-      scan_block_resources(&scan, decl->u.test.body);
-    } else if (decl->kind == MS_D_IMPL) {
-      for (uint32_t m = 0; m < decl->u.impl.methods.len; m++) {
-        scan_block_resources(&scan, decl->u.impl.methods.ptr[m]->func.body);
-      }
-    }
+    ms_walk_decl(&visitor, module->tree->decls[i]);
   }
 }

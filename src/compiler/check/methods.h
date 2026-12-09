@@ -39,7 +39,8 @@ MS_LIST_DEFINE(MsMethodKeyList, ms_method_key_list, MsMethodKey)
 typedef struct MsMethodIndex {
   MsMethodKeyList by_name;
   MsMethodKeyList by_decl;
-  size_t indexed; /* the entries both lists cover */
+  MsMethodKeyList by_head; /* by name << 32 | ms_check_method_head of the receiver */
+  size_t indexed; /* the entries the lists cover */
 } MsMethodIndex;
 
 /* A method found for a receiver: an implemented method, or an operation of an interface. */
