@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 // Parsing and formatting of `BigInt` text in radixes 2 to 36.
 
 import (

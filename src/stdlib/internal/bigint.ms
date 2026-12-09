@@ -8,7 +8,6 @@ import (
 
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	ldexp, log2 from "@std/internal/libm.ms",
-	msrt_bigint_to_string,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
