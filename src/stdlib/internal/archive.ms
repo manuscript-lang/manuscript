@@ -8,10 +8,13 @@ import (
 	TAR_TYPE_DIR,
 	TAR_TYPE_REG,
 	TAR_TYPE_REG_A,
+	TarItem,
 	tar_finish,
 	tar_next,
 	tar_reader_new,
 	tar_write_entry from "@std/internal/archive_tar.ms",
+	ZipFile,
+	ZipKind,
 	ZipMember,
 	zip_check_open,
 	zip_kind,
@@ -120,30 +123,50 @@ fn var ArchiveNames.add(key String, directory Bool) Bool {
 	return true
 }
 
-fn ArchiveNames.has_conflict() Bool {
-	for key in self.kinds.keys() {
-		kbytes := key.to_bytes()
-		var i = kbytes.length()
+// Whether a proper prefix of `key` before a slash names a file, not a directory.
+fn ArchiveNames.under_file(key String) Bool {
+	kbytes := key.to_bytes()
 
-		while i > 0 {
-			i -= 1
+	for i in 0..kbytes.length() {
+		if kbytes.get(i).to_int() != 47 { continue }
 
-			if kbytes.get(i).to_int() == 47 {
-				anc := key.view(0, i).clone()
-				dir_val := self.kinds.get(anc)
-				if dir_val != null {
-					if not dir_val { return true }
-				}
-			}
-		}
+		dir_val := self.kinds.get(key.view(0, i).clone())
+		if dir_val != null and not dir_val { return true }
 	}
 
 	return false
 }
 
-export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) Bytes! {
-	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
+fn ArchiveNames.has_conflict() Bool {
+	for key in self.kinds.keys() {
+		if self.under_file(key) { return true }
+	}
+	return false
+}
 
+// The name of `entry` as stored: the cleaned path, with a trailing slash on
+// directories.
+fn member_name(entry ArchiveEntry) Bytes {
+	cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
+	var arch = BytesBuilder()
+	arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
+	arch.append_bytes(cbytes)
+	if entry.directory { arch.append(47) }
+	return arch.build()
+}
+
+fn known_format(format Int) Bool {
+	return format == ARCHIVE_TAR or format == ARCHIVE_ZIP
+}
+
+// Whether `size` is over `cap`, when there is one.
+fn over_cap(size Int, cap Int?) Bool {
+	if cap == null { return false }
+	return size > cap
+}
+
+// Checks every entry's path and rejects duplicates and files used as directories.
+fn pack_check(entries List[ArchiveEntry]) Void! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
 
 	for entry in entries {
@@ -159,67 +182,77 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 	}
 
 	if names.has_conflict() { return error(invalid_data()) }
-	if format != ARCHIVE_TAR and format != ARCHIVE_ZIP {
-		return error(unsupported())
+}
+
+fn pack_zip(var out BytesBuilder, entries List[ArchiveEntry]) Void! {
+	var members = List[ZipMember](reserve: entries.length())
+	var too_long = false
+
+	for entry in entries {
+		mname := member_name(entry)
+		if mname.length() > 65535 { too_long = true }
+		members.append(
+			ZipMember(
+				name: mname, data: entry.data.clone(), directory: entry.directory
+			)
+		)
 	}
+
+	if too_long { return error(invalid_input()) }
+
+	zip_pack(out, members)?
+}
+
+fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes Int?) Void! {
+	for entry in entries {
+		if not tar_write_entry(out, member_name(entry), entry.data, entry.directory) {
+			return error(limit_exceeded())
+		}
+		if over_cap(out.length(), max_bytes) { return error(limit_exceeded()) }
+	}
+
+	tar_finish(out)
+}
+
+export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) Bytes! {
+	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
+
+	pack_check(entries)?
+	if not known_format(format) { return error(unsupported()) }
 
 	var out = BytesBuilder()
 
 	if format == ARCHIVE_ZIP {
-		var members = List[ZipMember](reserve: entries.length())
-		var too_long = false
-
-		for entry in entries {
-			cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
-			var arch = BytesBuilder()
-			arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
-			arch.append_bytes(cbytes)
-			if entry.directory { arch.append(47) }
-
-			mname := arch.build()
-			if mname.length() > 65535 { too_long = true }
-			members.append(ZipMember(
-				name: mname, data: entry.data.clone(), directory: entry.directory
-			))
-		}
-
-		if too_long { return error(invalid_input()) }
-
-		zip_pack(out, members)?
+		pack_zip(out, entries)?
 	} else {
-		for entry in entries {
-			cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
-			var arch = BytesBuilder()
-			arch.reserve(cbytes.length() + (if entry.directory { 1 } else { 0 }))
-			arch.append_bytes(cbytes)
-			if entry.directory { arch.append(47) }
-			if not tar_write_entry(out, arch.build(), entry.data, entry.directory) {
-				return error(limit_exceeded())
-			}
-			if max_bytes != null and out.length() > max_bytes {
-				return error(limit_exceeded())
-			}
-		}
-
-		tar_finish(out)
+		pack_tar(out, entries, max_bytes)?
 	}
 
 	packed := out.build()
-	if max_bytes != null and packed.length() > max_bytes {
-		return error(limit_exceeded())
-	}
+	if over_cap(packed.length(), max_bytes) { return error(limit_exceeded()) }
 
 	return ok(packed)
 }
 
-fn exceeds_entry(size Int, max_entry_bytes Int?) Bool {
-	if max_entry_bytes == null { return false }
-	return size > max_entry_bytes
+// The caller's caps on an unpack: entries, bytes per entry, and the bytes still allowed
+// in total.
+type ArchiveLimits {
+	max_entries, max_entry, remaining Int?
 }
 
-fn exceeds_total(size Int, remaining_total Int?) Bool {
-	if remaining_total == null { return false }
-	return size > remaining_total
+fn ArchiveLimits.exceeds_entry(size Int) Bool {
+	if self.max_entry == null { return false }
+	return size > (self.max_entry or 0)
+}
+
+fn ArchiveLimits.exceeds_total(size Int) Bool {
+	if self.remaining == null { return false }
+	return size > (self.remaining or 0)
+}
+
+// Whether `size` is over the per-entry or the remaining total cap.
+fn ArchiveLimits.exceeds(size Int) Bool {
+	return self.exceeds_entry(size) or self.exceeds_total(size)
 }
 
 fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
@@ -227,139 +260,148 @@ fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
 	return size > (limit.to_uint64() or 0)
 }
 
+fn ArchiveLimits.is_valid() Bool {
+	if self.max_entries != null and (self.max_entries or 0) < 0 { return false }
+	if self.max_entry != null and (self.max_entry or 0) < 0 { return false }
+
+	return self.remaining == null or (self.remaining or 0) >= 0
+}
+
+fn var ArchiveLimits.spend(size Int) Void {
+	if self.remaining != null { self.remaining = (self.remaining or 0) - size }
+}
+
+// The entries read so far, the names they claimed and what is left of the caps.
+type Unpacked {
+	names ArchiveNames
+	entries List[ArchiveEntry]
+	limits ArchiveLimits
+}
+
+// Validates and claims the name of the next entry; returns its cleaned path.
+fn var Unpacked.claim(raw Bytes, directory Bool) String! {
+	if not path_valid(raw, directory) { return error(invalid_data()) }
+
+	cleaned := clean_path_string(raw, directory)
+	if cleaned == null { return error(invalid_data()) }
+	if not self.names.add(cleaned, directory) { return error(invalid_data()) }
+	if (
+		self.limits.max_entries != null
+		and self.entries.length() >= (self.limits.max_entries or 0)
+	) {
+		return error(limit_exceeded())
+	}
+
+	return ok(cleaned)
+}
+
+fn var Unpacked.push(move path String, move body Bytes, directory Bool) Void {
+	self.entries.append(ArchiveEntry(path: path, data: body, directory: directory))
+}
+
+// Rejects a member over the caps, cut short, or a directory with content.
+fn Unpacked.check_tar_sizes(item TarItem, directory Bool) Void! {
+	if self.limits.exceeds(item.size) { return error(limit_exceeded()) }
+	if item.truncated { return error(invalid_data()) }
+	if self.limits.exceeds(item.length) { return error(limit_exceeded()) }
+	if directory and item.length != 0 { return error(invalid_data()) }
+}
+
+fn tar_regular(typeflag Int) Bool {
+	return typeflag == TAR_TYPE_REG or typeflag == TAR_TYPE_REG_A
+}
+
+// Adds the tar member `item`; `.` directories are skipped.
+fn var Unpacked.add_tar(data Bytes, item TarItem) Void! {
+	directory := item.typeflag == TAR_TYPE_DIR
+	if not (directory or tar_regular(item.typeflag)) { return error(unsupported()) }
+
+	name := strip_dot_slash(item.name)
+	if directory and (name.is_empty() or is_dot_bytes(name)) { return ok(void) }
+
+	cleaned := self.claim(name, directory)?
+	self.check_tar_sizes(item, directory)?
+	self.limits.spend(item.length)
+
+	body := if item.length == 0 {
+		Bytes([])
+	} else {
+		data.view(item.start, item.start + item.length).clone()
+	}
+	self.push(cleaned, body, directory)
+}
+
+// Whether `file` is a regular file or a directory with a UTF-8 name.
+fn zip_supported(file ZipFile, kind ZipKind) Bool {
+	return is_valid(file.name) and (kind.regular or kind.directory)
+}
+
+// Adds the zip member `file`.
+fn var Unpacked.add_zip(data Bytes, file ZipFile) Void! {
+	kind := zip_kind(file)
+	if not zip_supported(file, kind) { return error(unsupported()) }
+	if (
+		exceeds_u64_bound(file.size, self.limits.max_entry)
+		or exceeds_u64_bound(file.size, self.limits.remaining)
+	) {
+		return error(limit_exceeded())
+	}
+	if not zip_check_open(file, data) { return error(invalid_data()) }
+
+	cleaned := self.claim(file.name, kind.directory)?
+	body := zip_read(file, data)?
+	if self.limits.exceeds(body.length()) { return error(limit_exceeded()) }
+	if kind.directory and not body.is_empty() { return error(invalid_data()) }
+
+	self.limits.spend(body.length())
+	self.push(cleaned, body, kind.directory)
+}
+
+fn var Unpacked.read_tar(data Bytes) Void! {
+	var reader = tar_reader_new()
+
+	while true {
+		next := tar_next(data, reader)?
+		if next == null { return ok(void) }
+
+		self.add_tar(data, next)?
+	}
+}
+
+fn var Unpacked.read_zip(data Bytes) Void! {
+	files := zip_open(data)?
+	if (
+		self.limits.max_entries != null
+		and files.length() > (self.limits.max_entries or 0)
+	) {
+		return error(limit_exceeded())
+	}
+
+	for file in files {
+		self.add_zip(data, file)?
+	}
+}
+
+// The entries, unless a file is also used as a directory.
+fn move Unpacked.finish() List[ArchiveEntry]! {
+	if self.names.has_conflict() { return error(invalid_data()) }
+	return ok(self.entries)
+}
+
 export fn archive_unpack(
 	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes Int?
 ) List[ArchiveEntry]! {
-	if (
-		(max_entries != null and max_entries < 0)
-		or (max_entry_bytes != null and max_entry_bytes < 0)
-		or (max_total_bytes != null and max_total_bytes < 0)
-	) {
-		return error(invalid_input())
-	}
-	if format != ARCHIVE_TAR and format != ARCHIVE_ZIP {
-		return error(unsupported())
-	}
+	limits := ArchiveLimits(
+		max_entries: max_entries, max_entry: max_entry_bytes, remaining: max_total_bytes
+	)
+	if not limits.is_valid() { return error(invalid_input()) }
+	if not known_format(format) { return error(unsupported()) }
 
-	var names = ArchiveNames(kinds: Map[String, Bool]())
-	var entries List[ArchiveEntry] = []
-	var remaining_total = max_total_bytes
+	var state = Unpacked(
+		names: ArchiveNames(kinds: Map[String, Bool]()), entries: [], limits: limits
+	)
 
-	if format == ARCHIVE_TAR {
-		var reader = tar_reader_new()
+	if format == ARCHIVE_TAR { state.read_tar(data)? } else { state.read_zip(data)? }
 
-		while true {
-			next := tar_next(data, reader)?
-			if next == null { break }
-
-			item := next
-			flag := item.typeflag
-			directory := flag == TAR_TYPE_DIR
-			if flag != TAR_TYPE_REG and flag != TAR_TYPE_REG_A and not directory {
-				return error(unsupported())
-			}
-
-			name := strip_dot_slash(item.name)
-			if directory and (name.is_empty() or is_dot_bytes(name)) { continue }
-			if not path_valid(name, directory) { return error(invalid_data()) }
-
-			cleaned := clean_path_string(name, directory)
-			if cleaned == null { return error(invalid_data()) }
-			if not names.add(cleaned, directory) { return error(invalid_data()) }
-			if max_entries != null and entries.length() >= max_entries {
-				return error(limit_exceeded())
-			}
-			if (
-				exceeds_entry(item.size, max_entry_bytes)
-				or exceeds_total(item.size, remaining_total)
-			) {
-				return error(limit_exceeded())
-			}
-			if item.truncated { return error(invalid_data()) }
-			if (
-				exceeds_entry(item.length, max_entry_bytes)
-				or exceeds_total(item.length, remaining_total)
-			) {
-				return error(limit_exceeded())
-			}
-			if directory and item.length != 0 { return error(invalid_data()) }
-
-			if remaining_total != null {
-				rem := remaining_total or 0
-				remaining_total = rem - item.length
-			}
-
-			body := if item.length == 0 {
-				Bytes([])
-			} else {
-				data.view(item.start, item.start + item.length).clone()
-			}
-			entries.append(
-				ArchiveEntry(
-					path: cleaned, data: body, directory: directory
-				)
-			)
-		}
-	} else {
-		files := zip_open(data)?
-		if max_entries != null and files.length() > max_entries {
-			return error(limit_exceeded())
-		}
-
-		for file in files {
-			kind := zip_kind(file)
-			if not is_valid(file.name) or (not kind.regular and not kind.directory) {
-				return error(unsupported())
-			}
-
-			directory := kind.directory
-			if (
-				exceeds_u64_bound(file.size, max_entry_bytes)
-				or exceeds_u64_bound(file.size, remaining_total)
-			) {
-				return error(limit_exceeded())
-			}
-			if not zip_check_open(file, data) { return error(invalid_data()) }
-			if not path_valid(file.name, directory) { return error(invalid_data()) }
-
-			cleaned := clean_path_string(file.name, directory)
-			if cleaned == null { return error(invalid_data()) }
-			if not names.add(cleaned, directory) { return error(invalid_data()) }
-			if max_entries != null and entries.length() >= max_entries {
-				return error(limit_exceeded())
-			}
-
-			clamped_size := if file.size > (I64_MAX.to_uint64() or 0) { I64_MAX } else { file.size.to_int() or 0 }
-			if (
-				exceeds_entry(clamped_size, max_entry_bytes)
-				or exceeds_total(clamped_size, remaining_total)
-			) {
-				return error(limit_exceeded())
-			}
-
-			body := zip_read(file, data)?
-			if (
-				exceeds_entry(body.length(), max_entry_bytes)
-				or exceeds_total(body.length(), remaining_total)
-			) {
-				return error(limit_exceeded())
-			}
-			if directory and not body.is_empty() { return error(invalid_data()) }
-
-			if remaining_total != null {
-				rem := remaining_total or 0
-				remaining_total = rem - body.length()
-			}
-
-			entries.append(
-				ArchiveEntry(
-					path: cleaned, data: body, directory: directory
-				)
-			)
-		}
-	}
-
-	if names.has_conflict() { return error(invalid_data()) }
-
-	return ok(entries)
+	return state.finish()
 }
