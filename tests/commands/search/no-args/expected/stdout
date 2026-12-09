@@ -64,11 +64,11 @@ decimal      Decimal, RoundingMode +1
 math         BigInt, BinaryFloatParts +91
 statistics   BinCounts, Regression +12
 fetch        FetchBody, FetchOptions +6
-http         ClientResponse, HttpClient +19
+http         ClientResponse, HttpClient +20
 ip           Cidr, DnsKind, DnsRecord +4
 mail         Address, Message +4
 mime         HeaderField, Headers +11
-net          Connection, ConnectionInfo +23
+net          Connection, ConnectionInfo +22
 router       Route, RouteParams, Router +4
 sse          SseEvent, SseLimits +1
 tls          CertificateInfo, TlsInfo +3

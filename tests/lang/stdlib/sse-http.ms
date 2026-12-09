@@ -34,9 +34,7 @@ fn body_events(move response StreamingResponse) ReadStream[SseEvent] {
 test "HTTP response bodies decode as SSE and close with the reader" {
 	server := serve("127.0.0.1:0", stream_events, HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
-	response := client.request(
-		HttpMethod.Get, f"http://{server.address()}/", headers()
-	)?
+	response := client.request(HttpMethod.Get, f"http://{server.address()}/")?
 	status := response.metadata.status
 	var events = body_events(response)
 	first := (events.next()?) or panic("called get() on null")
