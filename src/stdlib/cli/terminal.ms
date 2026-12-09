@@ -13,7 +13,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
-	lossy_utf8 from "@std/internal/fs_tree.ms",
+	lossy_utf8 from "@std/internal/fs_path.ms",
 	NativeRawTerminal,
 	msstd_terminal_capabilities,
 	msstd_terminal_raw_mode,
