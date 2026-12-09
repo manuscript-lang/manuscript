@@ -21,7 +21,6 @@ int64_t msrt_group_poll(int64_t group);
 int64_t msrt_group_join(int64_t group, const MsList *ids, int64_t from);
 
 void msrt_promise_cancel(int64_t id);
-/* ms-sig: msrt_promise_defer(work: *mut Closure) -> i64 @end */
 int64_t msrt_promise_defer(MsObj *work);
 uint8_t msrt_promise_done(int64_t id);
 void msrt_promise_drop(int64_t id);
@@ -38,9 +37,7 @@ int64_t msrt_promise_start_here(MsObj *work, const MsString *site);
 int64_t msrt_promise_start_idle(MsObj *work, const MsString *site);
 int64_t msrt_promise_start_spread(MsObj *work, const MsString *site);
 /* Waits for `id` without a limit and moves its value out: 0 when it ended any other way, which a wait then names. */
-/* ms-sig: msrt_promise_result(id: i64, d: ValueDesc, out: *mut u8) -> u8 */
 uint8_t msrt_promise_result(int64_t id, const MsTypeDesc *d, uint8_t *out);
-/* ms-sig: msrt_promise_take(id: i64, d: ValueDesc, out: *mut u8) -> u8 */
 uint8_t msrt_promise_take(int64_t id, const MsTypeDesc *d, uint8_t *out);
 int64_t msrt_promise_wait(int64_t id, int64_t timeout_ns);
 int64_t msrt_promise_wait_any(const MsList *ids, int64_t timeout_ns);
