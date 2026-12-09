@@ -95,324 +95,94 @@ fn shapes() List[Shape] {
 	]
 }
 
-fn c(move name, defs, body String) Construct {
-	return Construct(name, defs, body, "")
-}
+// The constructs, one row each: name | shape it is limited to (empty for every shape) |
+// declarations | body.
+CONSTRUCTS := [
+	"scope_end |  |  | x @TY@ := @M1@\n    see(x)",
+	"early_return |  |  | x @TY@ := @M1@\n    if flag() {\n        return ok()\n    }\n    see(x)",
+	"try_error |  |  | x @TY@ := @M1@\n    fail()?\n    see(x)",
+	"loop_break |  |  | for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 1 {\n            break\n        }\n        see(x)\n    }",
+	"loop_continue |  |  | for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 1 {\n            continue\n        }\n        see(x)\n    }",
+	"while_loop |  |  | var i = 0\n    while i < 2 {\n        x @TY@ := @M1@\n        see(x)\n        i += 1\n    }",
+	"loop_try_error |  |  | for i in 0..3 {\n        x @TY@ := @M1@\n        fail()?\n        see(x)\n    }",
+	"nested_scope |  |  | if flag() {\n        x @TY@ := @M1@\n        see(x)\n    }",
+	"loop_condition_try |  |  | x @TY@ := @M1@\n    var i = 0\n    while i < (fail_int()?) {\n        see(x)\n        i += 1\n    }",
+	"break_nested_arms |  |  | for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 0 {\n            if flag() {\n                break\n            }\n            continue\n        }\n        see(x)\n    }",
+	"continue_nested_arms |  |  | for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 0 {\n            if flag() {\n                continue\n            }\n            break\n        }\n        see(x)\n    }",
+	"moved_in_one_branch_back_edge |  |  | var x @TY@ = @M1@\n    for i in 0..2 {\n        if i == 0 {\n            pass(x)\n            x = @M2@\n        }\n    }\n    see(x)",
+	"moved_in_one_branch_exit |  |  | x @TY@ := @M1@\n    for i in 0..2 {\n        if i == 1 {\n            pass(x)\n            return ok()\n        }\n    }\n    see(x)",
+	"loop_return |  |  | for i in 0..2 {\n        x @TY@ := @M1@\n        if flag() {\n            return ok()\n        }\n        see(x)\n    }",
+	"two_locals_try |  |  | x @TY@ := @M1@\n    y @TY@ := @M2@\n    fail()?\n    see(x)\n    see(y)",
+	"boxed |  | type Box {\n    v @TY@\n} | b := Box(@M1@)\n    fail()?\n    see(b.v)",
+	"boxed_overwrite |  | type Box {\n    v @TY@\n} | var b = Box(@M1@)\n    b.v = @M2@\n    see(b.v)",
+	"in_list |  |  | xs List[@TY@] := [@M1@, @M2@]\n    fail()?\n    see_all(xs)",
+	"cancel_borrowed |  | fn hold(x @TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n} | x @TY@ := @M1@\n    p := promise(() => hold(x))\n    p.cancel()\n    void p.wait()",
+	"cancel_owned |  | fn hold(x @TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n} | p := promise(() => hold(@M1@))\n    p.cancel()\n    void p.wait()",
+	"cancel_local |  | fn hold() Void! {\n    x @TY@ := @M1@\n    sleep(milliseconds(60000)).wait()?\n    see(x)\n    return ok()\n} | p := promise(() => hold())\n    p.cancel()\n    void p.wait()",
+	"cancel_dropped |  | fn hold() Void! {\n    x @TY@ := @M1@\n    sleep(milliseconds(60000)).wait()?\n    see(x)\n    return ok()\n} | void promise(() => hold())",
+	"fn_value_temporary |  |  | f := see\n    f(@M1@)",
+	"fn_value_lambda |  |  | f := fn(v @TY@) Void { see(v) }\n    f(@M1@)",
+	"fn_value_named |  |  | f := see\n    x @TY@ := @M1@\n    f(x)",
+	"method_temporary |  | type Sink {\n    n Int\n}\n\nfn Sink.take(move v @TY@) Void { return }\n\nfn Sink.take_later(move v @TY@, n Int) Void { return } | Sink(0).take(@M1@)",
+	"method_later_try |  | type Sink {\n    n Int\n}\n\nfn Sink.take(move v @TY@) Void { return }\n\nfn Sink.take_later(move v @TY@, n Int) Void { return } | Sink(0).take_later(@M1@, fail_int()?)",
+	"method_bound_later_try |  | type Sink {\n    n Int\n}\n\nfn Sink.take_later(move v @TY@, n Int) Void { return } | s := Sink(0)\n    f := s.take_later\n    f(@M1@, fail_int()?)",
+	"two_resources_try |  | fn both(move a @TY@, move b @TY@, n Int) Void { return } | both(@M1@, @M2@, fail_int()?)",
+	"generic_later_try |  | fn gboth[X](move a X, n Int) Void { return } | gboth[@TY@](@M1@, fail_int()?)",
+	"generic_to_optional |  | fn opt_of[X](move x X) X? { return x } | r := opt_of[@TY@](@M1@)\n    if r != null {\n        return ok()\n    }",
+	"generic_to_optional_named |  | fn opt_of[X](move x X) X? { return x } | x @TY@ := @M1@\n    r := opt_of[@TY@](x)\n    if r != null {\n        return ok()\n    }",
+	"generic_to_list |  | fn list_of[X](move x X) List[X] { return [x] } | r := list_of[@TY@](@M1@)\n    fail()?\n    see_all(r)",
+	"generic_to_result |  | fn res_of[X](move x X) X!Error { return ok(x) } | r := res_of[@TY@](@M1@)\n    fail()?\n    if r.is_ok() {\n        return ok()\n    }",
+	"interface_param | bare | fn via(move c Closeable) Void { return } | via(@M1@)",
+	"interface_param_later_try | bare | fn via(move c Closeable, n Int) Void { return } | via(@M1@, fail_int()?)",
+	"bounded_generic | bare | fn gen[X Closeable](move x X) Void { return } | gen(@M1@)",
+	"destructure | record |  | {m} := @M1@\n    fail()?\n    see_marker(m)",
+	"match_enum_return | enum |  | x @TY@ := @M1@\n    match x {\n        Full(m) => return ok()\n        Empty => return ok()\n    }",
+	"match_enum_temporary | enum |  | match @M1@ {\n        Full(m) => see_marker(m)\n        Empty => return ok()\n    }",
+	"reassign |  |  | var x @TY@ = @M1@\n    x = @M2@\n    see(x)",
+	"reassign_branch |  |  | var x @TY@ = @M1@\n    if flag() {\n        x = @M2@\n    }\n    see(x)",
+	"argument_temporary |  |  | see(@M1@)",
+	"argument_named |  |  | x @TY@ := @M1@\n    see(x)\n    see(x)",
+	"two_arguments_try |  | fn two(move a @TY@, n Int) Void { return } | two(@M1@, fail_int()?)",
+	"returned_whole |  | fn give() @TY@ {\n    x @TY@ := @M1@\n    return x\n} | y := give()\n    see(y)",
+	"returned_conditional |  | fn give(f Bool) @TY@ {\n    x @TY@ := @M1@\n    z @TY@ := @M2@\n    if f {\n        return x\n    }\n    return z\n} | y := give(flag())\n    see(y)",
+	"returned_temporary |  | fn give() @TY@ {\n    return @M1@\n} | y := give()\n    see(y)",
+	"generic_pass_temporary |  |  | pass[@TY@](@M1@)",
+	"generic_pass_named |  |  | x @TY@ := @M1@\n    pass(x)",
+	"generic_ident_temporary |  |  | y @TY@ := ident(@M1@)\n    see(y)",
+	"generic_ident_named |  |  | x @TY@ := @M1@\n    y := ident(x)\n    see(y)",
+	"discard_underscore |  |  | _ @TY@ := @M1@",
+	"closure_borrow |  |  | x @TY@ := @M1@\n    f := () => see(x)\n    f()",
+	"closure_escape |  | fn make() fn() Void {\n    x @TY@ := @M1@\n    return () => see(x)\n} | f := make()\n    f()",
+	"closure_escape_unused |  | fn make() fn() Void {\n    x @TY@ := @M1@\n    return () => see(x)\n} | f := make()\n    f()",
+	"promise_capture |  |  | x @TY@ := @M1@\n    p := promise(() => seeok(x))\n    p.wait()?",
+	"promise_result |  | fn produce() @TY@! { return ok(@M1@) } | p := promise(() => produce())\n    y := p.wait()?\n    see(y)",
+	"promise_result_dropped |  | fn produce() @TY@! { return ok(@M1@) } | p := promise(() => produce())\n    void p.wait()",
+	"explicit_close | bare |  | var x = @M1@\n    x.close()?",
+	"explicit_close_reassign | bare |  | var x = @M1@\n    x.close()?\n    x = @M2@\n    see(x)",
+	"interface_view | bare |  | var x Closeable = @M1@\n    x.close()?",
+	"if_let | optional |  | x @TY@ := @M1@\n    if m := x {\n        see_marker(m)\n    }",
+	"match_optional | optional |  | x @TY@ := @M1@\n    match x {\n        m => see_marker(m)\n        null => return ok()\n    }",
+	"field_move | record |  | h := @M1@\n    see_marker(h.m)",
+	"field_overwrite | record |  | var h = @M1@\n    h.m = mk(2)\n    see(h)",
+	"list_for | list |  | xs := @M1@\n    for m in xs {\n        see_marker(m)\n    }",
+	"list_for_break | list |  | xs := @M1@\n    for m in xs {\n        break\n    }",
+	"result_match | result |  | r @TY@ := @M1@\n    match r {\n        ok(m) => see_marker(m)\n        error(e) => return ok()\n    }"
+]
 
-fn only(move name, shape, defs, body String) Construct {
-	return Construct(name, defs, body, shape)
+// The `index`th `|`-separated field of a table row, trimmed.
+fn field_of(row String, index Int) String {
+	return row.split("|")[index].trim().clone()
 }
 
 fn constructs() List[Construct] {
-	return [
-		c("scope_end", "", "x @TY@ := @M1@\n    see(x)"),
-		c(
-			"early_return",
-			"",
-			"x @TY@ := @M1@\n    if flag() {\n        return ok()\n    }\n    see(x)",
-		),
-		c("try_error", "", "x @TY@ := @M1@\n    fail()?\n    see(x)"),
-		c(
-			"loop_break",
-			"",
-			"for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 1 {\n            break\n        }\n        see(x)\n    }",
-		),
-		c(
-			"loop_continue",
-			"",
-			"for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 1 {\n            continue\n        }\n        see(x)\n    }",
-		),
-		c(
-			"while_loop",
-			"",
-			"var i = 0\n    while i < 2 {\n        x @TY@ := @M1@\n        see(x)\n        i += 1\n    }",
-		),
-		c(
-			"loop_try_error",
-			"",
-			"for i in 0..3 {\n        x @TY@ := @M1@\n        fail()?\n        see(x)\n    }",
-		),
-		c(
-			"nested_scope",
-			"",
-			"if flag() {\n        x @TY@ := @M1@\n        see(x)\n    }",
-		),
-		c(
-			"loop_condition_try",
-			"",
-			"x @TY@ := @M1@\n    var i = 0\n    while i < (fail_int()?) {\n        see(x)\n        i += 1\n    }",
-		),
-		c(
-			"break_nested_arms",
-			"",
-			"for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 0 {\n            if flag() {\n                break\n            }\n            continue\n        }\n        see(x)\n    }",
-		),
-		c(
-			"continue_nested_arms",
-			"",
-			"for i in 0..3 {\n        x @TY@ := @M1@\n        if i == 0 {\n            if flag() {\n                continue\n            }\n            break\n        }\n        see(x)\n    }",
-		),
-		c(
-			"moved_in_one_branch_back_edge",
-			"",
-			"var x @TY@ = @M1@\n    for i in 0..2 {\n        if i == 0 {\n            pass(x)\n            x = @M2@\n        }\n    }\n    see(x)",
-		),
-		c(
-			"moved_in_one_branch_exit",
-			"",
-			"x @TY@ := @M1@\n    for i in 0..2 {\n        if i == 1 {\n            pass(x)\n            return ok()\n        }\n    }\n    see(x)",
-		),
-		c(
-			"loop_return",
-			"",
-			"for i in 0..2 {\n        x @TY@ := @M1@\n        if flag() {\n            return ok()\n        }\n        see(x)\n    }",
-		),
-		c(
-			"two_locals_try",
-			"",
-			"x @TY@ := @M1@\n    y @TY@ := @M2@\n    fail()?\n    see(x)\n    see(y)",
-		),
-		c(
-			"boxed",
-			"type Box {\n    v @TY@\n}",
-			"b := Box(@M1@)\n    fail()?\n    see(b.v)",
-		),
-		c(
-			"boxed_overwrite",
-			"type Box {\n    v @TY@\n}",
-			"var b = Box(@M1@)\n    b.v = @M2@\n    see(b.v)",
-		),
-		c(
-			"in_list",
-			"",
-			"xs List[@TY@] := [@M1@, @M2@]\n    fail()?\n    see_all(xs)",
-		),
-		c(
-			"cancel_borrowed",
-			"fn hold(x @TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n}",
-			"x @TY@ := @M1@\n    p := promise(() => hold(x))\n    p.cancel()\n    void p.wait()",
-		),
-		c(
-			"cancel_owned",
-			"fn hold(x @TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n}",
-			"p := promise(() => hold(@M1@))\n    p.cancel()\n    void p.wait()",
-		),
-		c(
-			"cancel_local",
-			"fn hold() Void! {\n    x @TY@ := @M1@\n    sleep(milliseconds(60000)).wait()?\n    see(x)\n    return ok()\n}",
-			"p := promise(() => hold())\n    p.cancel()\n    void p.wait()",
-		),
-		c(
-			"cancel_dropped",
-			"fn hold() Void! {\n    x @TY@ := @M1@\n    sleep(milliseconds(60000)).wait()?\n    see(x)\n    return ok()\n}",
-			"void promise(() => hold())",
-		),
-		c("fn_value_temporary", "", "f := see\n    f(@M1@)"),
-		c(
-			"fn_value_lambda",
-			"",
-			"f := fn(v @TY@) Void { see(v) }\n    f(@M1@)",
-		),
-		c("fn_value_named", "", "f := see\n    x @TY@ := @M1@\n    f(x)"),
-		c(
-			"method_temporary",
-			"type Sink {\n    n Int\n}\n\nfn Sink.take(move v @TY@) Void { return }\n\nfn Sink.take_later(move v @TY@, n Int) Void { return }",
-			"Sink(0).take(@M1@)",
-		),
-		c(
-			"method_later_try",
-			"type Sink {\n    n Int\n}\n\nfn Sink.take(move v @TY@) Void { return }\n\nfn Sink.take_later(move v @TY@, n Int) Void { return }",
-			"Sink(0).take_later(@M1@, fail_int()?)",
-		),
-		c(
-			"method_bound_later_try",
-			"type Sink {\n    n Int\n}\n\nfn Sink.take_later(move v @TY@, n Int) Void { return }",
-			"s := Sink(0)\n    f := s.take_later\n    f(@M1@, fail_int()?)",
-		),
-		c(
-			"two_resources_try",
-			"fn both(move a @TY@, move b @TY@, n Int) Void { return }",
-			"both(@M1@, @M2@, fail_int()?)",
-		),
-		c(
-			"generic_later_try",
-			"fn gboth[X](move a X, n Int) Void { return }",
-			"gboth[@TY@](@M1@, fail_int()?)",
-		),
-		c(
-			"generic_to_optional",
-			"fn opt_of[X](move x X) X? { return x }",
-			"r := opt_of[@TY@](@M1@)\n    if r != null {\n        return ok()\n    }",
-		),
-		c(
-			"generic_to_optional_named",
-			"fn opt_of[X](move x X) X? { return x }",
-			"x @TY@ := @M1@\n    r := opt_of[@TY@](x)\n    if r != null {\n        return ok()\n    }",
-		),
-		c(
-			"generic_to_list",
-			"fn list_of[X](move x X) List[X] { return [x] }",
-			"r := list_of[@TY@](@M1@)\n    fail()?\n    see_all(r)",
-		),
-		c(
-			"generic_to_result",
-			"fn res_of[X](move x X) X!Error { return ok(x) }",
-			"r := res_of[@TY@](@M1@)\n    fail()?\n    if r.is_ok() {\n        return ok()\n    }",
-		),
-		only(
-			"interface_param",
-			"bare",
-			"fn via(move c Closeable) Void { return }",
-			"via(@M1@)",
-		),
-		only(
-			"interface_param_later_try",
-			"bare",
-			"fn via(move c Closeable, n Int) Void { return }",
-			"via(@M1@, fail_int()?)",
-		),
-		only(
-			"bounded_generic",
-			"bare",
-			"fn gen[X Closeable](move x X) Void { return }",
-			"gen(@M1@)",
-		),
-		only(
-			"destructure",
-			"record",
-			"",
-			"{m} := @M1@\n    fail()?\n    see_marker(m)",
-		),
-		only(
-			"match_enum_return",
-			"enum",
-			"",
-			"x @TY@ := @M1@\n    match x {\n        Full(m) => return ok()\n        Empty => return ok()\n    }",
-		),
-		only(
-			"match_enum_temporary",
-			"enum",
-			"",
-			"match @M1@ {\n        Full(m) => see_marker(m)\n        Empty => return ok()\n    }",
-		),
-		c("reassign", "", "var x @TY@ = @M1@\n    x = @M2@\n    see(x)"),
-		c(
-			"reassign_branch",
-			"",
-			"var x @TY@ = @M1@\n    if flag() {\n        x = @M2@\n    }\n    see(x)",
-		),
-		c("argument_temporary", "", "see(@M1@)"),
-		c("argument_named", "", "x @TY@ := @M1@\n    see(x)\n    see(x)"),
-		c(
-			"two_arguments_try",
-			"fn two(move a @TY@, n Int) Void { return }",
-			"two(@M1@, fail_int()?)",
-		),
-		c(
-			"returned_whole",
-			"fn give() @TY@ {\n    x @TY@ := @M1@\n    return x\n}",
-			"y := give()\n    see(y)",
-		),
-		c(
-			"returned_conditional",
-			"fn give(f Bool) @TY@ {\n    x @TY@ := @M1@\n    z @TY@ := @M2@\n    if f {\n        return x\n    }\n    return z\n}",
-			"y := give(flag())\n    see(y)",
-		),
-		c(
-			"returned_temporary",
-			"fn give() @TY@ {\n    return @M1@\n}",
-			"y := give()\n    see(y)",
-		),
-		c("generic_pass_temporary", "", "pass[@TY@](@M1@)"),
-		c("generic_pass_named", "", "x @TY@ := @M1@\n    pass(x)"),
-		c("generic_ident_temporary", "", "y @TY@ := ident(@M1@)\n    see(y)"),
-		c(
-			"generic_ident_named",
-			"",
-			"x @TY@ := @M1@\n    y := ident(x)\n    see(y)",
-		),
-		c("discard_underscore", "", "_ @TY@ := @M1@"),
-		c(
-			"closure_borrow",
-			"",
-			"x @TY@ := @M1@\n    f := () => see(x)\n    f()",
-		),
-		c(
-			"closure_escape",
-			"fn make() fn() Void {\n    x @TY@ := @M1@\n    return () => see(x)\n}",
-			"f := make()\n    f()",
-		),
-		c(
-			"closure_escape_unused",
-			"fn make() fn() Void {\n    x @TY@ := @M1@\n    return () => see(x)\n}",
-			"f := make()\n    f()",
-		),
-		c(
-			"promise_capture",
-			"",
-			"x @TY@ := @M1@\n    p := promise(() => seeok(x))\n    p.wait()?",
-		),
-		c(
-			"promise_result",
-			"fn produce() @TY@! { return ok(@M1@) }",
-			"p := promise(() => produce())\n    y := p.wait()?\n    see(y)",
-		),
-		c(
-			"promise_result_dropped",
-			"fn produce() @TY@! { return ok(@M1@) }",
-			"p := promise(() => produce())\n    void p.wait()",
-		),
-		only("explicit_close", "bare", "", "var x = @M1@\n    x.close()?"),
-		only(
-			"explicit_close_reassign",
-			"bare",
-			"",
-			"var x = @M1@\n    x.close()?\n    x = @M2@\n    see(x)",
-		),
-		only(
-			"interface_view",
-			"bare",
-			"",
-			"var x Closeable = @M1@\n    x.close()?",
-		),
-		only(
-			"if_let",
-			"optional",
-			"",
-			"x @TY@ := @M1@\n    if m := x {\n        see_marker(m)\n    }",
-		),
-		only(
-			"match_optional",
-			"optional",
-			"",
-			"x @TY@ := @M1@\n    match x {\n        m => see_marker(m)\n        null => return ok()\n    }",
-		),
-		only("field_move", "record", "", "h := @M1@\n    see_marker(h.m)"),
-		only(
-			"field_overwrite",
-			"record",
-			"",
-			"var h = @M1@\n    h.m = mk(2)\n    see(h)",
-		),
-		only(
-			"list_for",
-			"list",
-			"",
-			"xs := @M1@\n    for m in xs {\n        see_marker(m)\n    }",
-		),
-		only(
-			"list_for_break",
-			"list",
-			"",
-			"xs := @M1@\n    for m in xs {\n        break\n    }",
-		),
-		only(
-			"result_match",
-			"result",
-			"",
-			"r @TY@ := @M1@\n    match r {\n        ok(m) => see_marker(m)\n        error(e) => return ok()\n    }",
-		),
-	]
+	return CONSTRUCTS.map(
+		row => Construct(
+			name: field_of(row, 0),
+			only: field_of(row, 1),
+			defs: field_of(row, 2),
+			body: field_of(row, 3),
+		)
+	)
 }
 
 // The program for `construct` applied to `shape`.
@@ -452,10 +222,91 @@ type Tally {
 	lines List[String]
 }
 
+// The tally of one combination the checker rejected; a program that does not parse is
+// this tool's bug.
+fn rejection_of(why, name String, show Bool, filter String) Tally {
+	var tally = Tally(0, 1, 0, [])
+
+	if why.contains(": parse:") {
+		tally.failures += 1
+		tally.lines.append(f"generated: {name} does not parse: {why}\n")
+	} else if show or filter != "" {
+		tally.lines.append(f"rejected {name}: {why.split("\n")[0]}\n")
+	}
+
+	return tally
+}
+
+// Whether every resource made was closed exactly once.
+fn closed_once(lines List[String]) Bool {
+	made := count(lines, "made-")
+	closed := count(lines, "closed-")
+	if closed.length() != made.length() { return false }
+
+	return made.keys().all(
+		key => (
+			made.get_or(key.clone(), 0) == closed.get_or(
+				f"closed-{key.slice(5, key.length())}",
+				0,
+			)
+		)
+	)
+}
+
+// The tally of the accepted program run in one build type.
+fn build_tally(ms, name, file, build String) Tally {
+	var tally = Tally(1, 0, 0, [])
+	ran := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait()
+
+	if ran.is_error() {
+		tally.failures += 1
+		tally.lines.append(f"run: {name} ({build}) could not run {ms}\n")
+		return tally
+	}
+
+	child := ran.get()
+
+	if child.exit_code != 0 {
+		tally.failures += 1
+
+		why := child.stderr.decode_utf8() or ""
+		(
+			tally
+			.lines
+			.append(
+				f"exit: {name} ({build}) passed `ms check` but failed: {why}\n"
+			)
+		)
+		return tally
+	}
+
+	lines := (child.stdout.decode_utf8() or "").split("\n").map(line => line.clone())
+
+	if not closed_once(lines.clone()) {
+		tally.failures += 1
+		(
+			tally
+			.lines
+			.append(
+				f"ownership: {name} ({build}) made {count(lines.clone(), "made-").length()} ids and closed {count(lines, "closed-").length()}; each resource must close once ({file})\n"
+			)
+		)
+	}
+
+	return tally
+}
+
+// Adds `other` to `tally`.
+fn add(var tally Tally, other Tally) Void {
+	tally.checked += other.checked
+	tally.rejected += other.rejected
+	tally.failures += other.failures
+	tally.lines.extend(other.lines)
+}
+
 // Runs one combination: `ms check`, then the program in Debug and Release. Independent
 // of every other combination, so the matrix runs them concurrently.
 fn verify(ms, scratch String, cell Cell, show Bool, filter String) Tally {
-	var tally = Tally(0, 0, 0, [])
 	name := cell.name.clone()
 	file := f"{scratch}/{name}.ms"
 	void write_file(file, program(cell.shape.clone(), cell.construct.clone())).wait().get()
@@ -463,92 +314,17 @@ fn verify(ms, scratch String, cell Cell, show Bool, filter String) Tally {
 	verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
 
 	if verdict.is_error() or verdict.get().exit_code != 0 {
-		tally.rejected += 1
-
-		why := verdict.get().stderr.decode_utf8() or ""
-
-		if why.contains(": parse:") {
-			tally.failures += 1
-			tally.lines.append(f"generated: {name} does not parse: {why}\n")
-		} else if show or filter != "" {
-			tally.lines.append(f"rejected {name}: {why.split("\n")[0]}\n")
-		}
-
-		return tally
+		why := if verdict.is_ok() { verdict.get().stderr.decode_utf8() or "" } else { "" }
+		return rejection_of(why, name, show, filter)
 	}
 
-	for build in ["debug", "release"] {
-		tally.checked += 1
-
-		ran := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait()
-
-		if ran.is_error() {
-			tally.failures += 1
-			tally.lines.append(f"run: {name} ({build}) could not run {ms}\n")
-			continue
-		}
-
-		child := ran.get()
-		lines := (child.stdout.decode_utf8() or "").split("\n")
-
-		if child.exit_code != 0 {
-			tally.failures += 1
-
-			why := child.stderr.decode_utf8() or ""
-			(
-				tally
-				.lines
-				.append(
-					f"exit: {name} ({build}) passed `ms check` but failed: {why}\n"
-				)
-			)
-			continue
-		}
-
-		made := count(lines, "made-")
-		closed := count(lines, "closed-")
-		var wrong = false
-
-		for key in made.keys() {
-			id := key.slice(5, key.length())
-			if made.get_or(key.clone(), 0) != closed.get_or(
-				f"closed-{id}",
-				0,
-			) { wrong = true }
-		}
-
-		if closed.length() != made.length() { wrong = true }
-
-		if wrong {
-			tally.failures += 1
-			(
-				tally
-				.lines
-				.append(
-					f"ownership: {name} ({build}) made {made.length()} ids and closed {closed.length()}; each resource must close once ({file})\n"
-				)
-			)
-		}
-	}
-
+	var tally = Tally(0, 0, 0, [])
+	for build in ["debug", "release"] { add(tally, build_tally(ms, name, file, build)) }
 	return tally
 }
 
-fn main() Int {
-	root := working_directory().get()
-	ms := tool_ms(root)
-	scratch := temporary("ms-close-matrix-").get()
-	var filter = ""
-	var show = false
-
-	for a in arguments() {
-		if a == "rejects" {
-			show = true
-		} else {
-			filter = a.clone()
-		}
-	}
-
+// The combinations of shapes and constructs whose name contains `filter`.
+fn cells_of(filter String) List[Cell] {
 	var cells List[Cell] = []
 
 	for shape in shapes() {
@@ -556,20 +332,28 @@ fn main() Int {
 			if construct.only != "" and construct.only != shape.name { continue }
 
 			name := f"{construct.name}_{shape.name}"
-			if filter != "" and not name.contains(
-				filter
-			) { continue }
-
-			cells.append(Cell(shape.clone(), construct.clone(), name))
+			if filter == "" or name.contains(filter) {
+				cells.append(Cell(shape.clone(), construct.clone(), name))
+			}
 		}
 	}
 
+	return cells
+}
+
+fn main() Int {
+	root := working_directory().get()
+	ms := tool_ms(root)
+	scratch := temporary("ms-close-matrix-").get()
+	words := arguments().map(word => word.clone())
+	show := words.contains("rejects")
+	filter := words.filter(word => word != "rejects").last() or ""
+
 	// Each combination compiles and links two programs, so the matrix is bound by the
-	// build, not by this
-	// loop: run as many at a time as there are cores.
+	// build, not by this loop: run as many at a time as there are cores.
 	scratch_path := scratch.path()
 	tallies := map_concurrent(
-		cells,
+		cells_of(filter.clone()),
 		system_info().cpu_count,
 		cell => verify(
 			ms.clone(),
@@ -579,33 +363,23 @@ fn main() Int {
 			filter.clone(),
 		),
 	).get()
-	var checked = 0
-	var rejected = 0
-	var failures = 0
-
-	for tally in tallies {
-		checked += tally.checked
-		rejected += tally.rejected
-		failures += tally.failures
-		for line in tally.lines {
-			void stdout().write(line.clone()).get()
-		}
-	}
-
-	(
+	var total = Tally(0, 0, 0, [])
+	for tally in tallies { add(total, tally) }
+	for line in total.lines { void stdout().write(line.clone()).get() }
+	void (
 		stdout()
 		.write(
-			f"close-matrix: {checked} runs, {rejected} combinations rejected by the checker, {failures} failing\n"
+			f"close-matrix: {total.checked} runs, {total.rejected} combinations rejected by the checker, {total.failures} failing\n"
 		)
 		.get()
 	)
 
-	if checked == 0 {
+	if total.checked == 0 {
 		print("no combination ran")
 		return 1
 	}
 
-	if failures > 0 { return 1 }
+	if total.failures > 0 { return 1 }
 
 	return 0
 }
