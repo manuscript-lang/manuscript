@@ -54,30 +54,45 @@ import (
 	msstd_serve_slot_swap_bb,
 	msstd_serve_slot_swap_ints,
 	msstd_serve_slot_swap_str from "@std/internal/http.ms",
-	B_HOST_HDR,
-	B_TE_HDR,
+	h1_scan from "@std/internal/http_h1.ms",
 	H1BodyDecoder,
-	H1RawHdrs,
 	H1_BODY_CHUNKED,
 	H1_BODY_LENGTH,
 	H1_BODY_NONE,
 	H1_DEC_DONE,
 	h1_body_feed,
 	h1_body_is_done,
-	h1_body_new,
+	h1_body_new from "@std/internal/http_h1_body.ms",
+	h1_request_framing_raw from "@std/internal/http_h1_frame.ms",
+	H1RawHdrs,
+	h1_make_ints,
+	h1_raw_hdrs_remove,
+	h1_raw_hdrs_set from "@std/internal/http_h1_hdrs.ms",
+	h1_parse_request_raw from "@std/internal/http_h1_parse.ms",
+	FastSpec,
 	h1_format_date,
 	h1_format_fast_response,
-	h1_make_ints,
-	h1_parse_request_raw,
-	h1_raw_hdrs_remove,
-	h1_raw_hdrs_set,
-	h1_request_framing_raw,
-	h1_scan,
 	h1_write_chunk,
 	h1_write_header_line,
 	h1_write_header_number,
 	h1_write_header_str,
-	h1_write_status_line from "@std/internal/http_h1.ms",
+	h1_write_status_line from "@std/internal/http_h1_resp.ms",
+	H2Head,
+	h2_consume,
+	h2_drop_cb,
+	h2_ev_take_all,
+	h2_finish_out,
+	h2_ng_ptr,
+	h2_recv,
+	h2_send_next,
+	h2_session_free,
+	h2_session_new,
+	h2_submit_goaway,
+	h2_submit_head,
+	h2_submit_rst,
+	h2_want_write,
+	h2_window_available,
+	h2_write_data from "@std/internal/http_h2.ms",
 	H2ChunkNode,
 	H2EventNode,
 	H2NvNode,
@@ -90,28 +105,13 @@ import (
 	H2_EV_WINDOW,
 	H2_INTERNAL_ERROR,
 	H2_NO_ERROR,
-	NgH2State,
+	NgH2State from "@std/internal/http_h2_ffi.ms",
 	h2_chunk_free,
 	h2_chunk_free_all,
 	h2_chunk_set_next,
 	h2_chunk_wrap,
-	h2_consume,
-	h2_drop_cb,
-	h2_ev_take_all,
 	h2_event_free_node,
-	h2_finish_out,
-	h2_free_fields_list,
-	h2_ng_ptr,
-	h2_recv,
-	h2_send_next,
-	h2_session_free,
-	h2_session_new,
-	h2_submit_goaway,
-	h2_submit_head,
-	h2_submit_rst,
-	h2_want_write,
-	h2_window_available,
-	h2_write_data from "@std/internal/http_h2.ms",
+	h2_free_fields_list from "@std/internal/http_h2_nodes.ms",
 	HeaderStore,
 	header_ascii_lower,
 	header_ascii_upper,
@@ -479,7 +479,9 @@ fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) Void {
 			vi := (vf + v) * 2
 			voff := hdrs.vals[vi]
 			vlen := hdrs.vals[vi + 1]
-			h1_write_header_line(out, bv, noff, nlen, voff, vlen)
+			h1_write_header_line(
+				out, bv.view(noff, noff + nlen), bv.view(voff, voff + vlen)
+			)
 			v += 1
 		}
 
@@ -1053,10 +1055,11 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 		} else {
 			0
 		}
-		h1_format_fast_response(
-			out_buf, status, allowed, is_head, keep_alive,
-			dcache.view(0, dcache.length()), body, ct_code
+		spec := FastSpec(
+			status: status, ct_code: ct_code, allowed: allowed, is_head: is_head,
+			keep_alive: keep_alive
 		)
+		h1_format_fast_response(out_buf, spec, dcache.view(0, dcache.length()), body)
 
 		pos := out_buf.length()
 		msstd_serve_slot_swap_bb(slots, SLOT_DCACHE_BUF, dcache)
@@ -1487,7 +1490,7 @@ fn try_h1_unread(
 		}
 
 		if tres.has_host and not tres.host.is_empty() {
-			h1_raw_hdrs_set(rh, B_HOST_HDR, tres.host.view_bytes())
+			h1_raw_hdrs_set(rh, "Host".view_bytes(), tres.host.view_bytes())
 		}
 		msstd_serve_slot_swap_str(slots, SLOT_PATH, tres.path)
 		msstd_serve_slot_swap_str(slots, SLOT_QUERY, tres.query)
@@ -1514,7 +1517,7 @@ fn try_h1_unread(
 		return reject_h1_unread(rt_conn, ex_ptr, slots, 0, 503, st503)
 	}
 
-	if framing_has_te { h1_raw_hdrs_remove(rh, B_TE_HDR) }
+	if framing_has_te { h1_raw_hdrs_remove(rh, "Transfer-Encoding".view_bytes()) }
 
 	req_bv := rh.blob.view(0, rh.blob.length())
 	blob_addr := ms_serve_ptr_to_int(bytes_ptr(req_bv))
@@ -1905,8 +1908,14 @@ fn flush_h2_first(
 	)
 	has_body := not end_headers_only
 	ok_sub := h2_submit_head(
-		ng, s.stream_id, box.status, staged, true, ct_val, date_val, has_cl, length,
-		false, has_body
+		ng,
+		s.stream_id,
+		staged,
+		H2Head(
+			status: box.status, content_type: ct_val, date: date_val,
+			has_content_len: has_cl, content_len: length, nosniff: false,
+			has_body: has_body
+		),
 	)
 	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, staged)
 	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
@@ -1934,8 +1943,14 @@ fn send_h2_error(
 	dval := h2_date_value_str(sec, cached)
 	empty := header_store_new()
 	ok_sub := h2_submit_head(
-		ng, stream_id, status, empty, false, "text/plain; charset=utf-8", dval, true,
-		bb.length(), true, true
+		ng,
+		stream_id,
+		empty,
+		H2Head(
+			status: status, content_type: "text/plain; charset=utf-8", date: dval,
+			has_content_len: true, content_len: bb.length(), nosniff: true,
+			has_body: true
+		),
 	)
 
 	if ok_sub {
