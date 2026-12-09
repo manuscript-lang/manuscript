@@ -51,52 +51,63 @@ static size_t group_end(const MsLiveSet *set, uint32_t key, size_t start) {
   return end;
 }
 
-static bool same_path(MsLivePath a, MsLivePath b) {
-  if (a.len != b.len) return false;
-  for (uint32_t i = 0; i < a.len; i++) if (a.names[i] != b.names[i]) return false;
-  return true;
-}
-
 static bool related(MsLivePath a, MsLivePath b) {
   const uint32_t shared = a.len < b.len ? a.len : b.len;
   for (uint32_t i = 0; i < shared; i++) if (a.names[i] != b.names[i]) return false;
   return true;
 }
 
-static bool find_entry(const MsLiveSet *set, uint32_t key, MsLivePath path, size_t *at) {
-  const size_t start = group_start(set, key), end = group_end(set, key, start);
-  for (size_t i = start; i < end; i++) {
-    if (same_path(set->ptr[i].path, path)) { *at = i; return true; }
+/* A set is sorted by binding, then by path (name by name, a prefix first), so two sets join in one merge. */
+static int entry_order(uint32_t key, MsLivePath path, const MsLiveEntry *e) {
+  if (key != e->key) return key < e->key ? -1 : 1;
+  const uint32_t shared = path.len < e->path.len ? path.len : e->path.len;
+  for (uint32_t i = 0; i < shared; i++) {
+    if (path.names[i] != e->path.names[i]) return path.names[i] < e->path.names[i] ? -1 : 1;
   }
-  *at = end;
-  return false;
+  return path.len == e->path.len ? 0 : (path.len < e->path.len ? -1 : 1);
 }
 
-static MsLiveEntry *open_slot(MsLiveSet *set, size_t at) {
-  (void)ms_live_set_extend(set, 1);
-  for (size_t i = set->len - 1; i > at; i--) set->ptr[i] = set->ptr[i - 1];
-  return &set->ptr[at];
+static bool find_entry(const MsLiveSet *set, uint32_t key, MsLivePath path, size_t *at) {
+  size_t low = 0, high = set->len;
+  while (low < high) {
+    const size_t mid = low + (high - low) / 2;
+    const int order = entry_order(key, path, &set->ptr[mid]);
+    if (order == 0) { *at = mid; return true; }
+    if (order > 0) low = mid + 1;
+    else high = mid;
+  }
+  *at = low;
+  return false;
 }
 
 static void live_insert(MsLiveSet *set, uint32_t key, MsLivePath path, MsNode node) {
   size_t at = 0;
   if (find_entry(set, key, path, &at)) { set->ptr[at].node = node; return; }
-  *open_slot(set, at) = (MsLiveEntry){.key = key, .path = path, .node = node};
+  (void)ms_live_set_extend(set, 1);
+  __builtin_memmove(&set->ptr[at + 1], &set->ptr[at], (set->len - 1 - at) * sizeof *set->ptr);
+  set->ptr[at] = (MsLiveEntry){.key = key, .path = path, .node = node};
 }
 
+/* Adds `from` to `into`; an entry in both keeps the earlier next use. */
 static void live_join(MsLiveSet *into, const MsLiveSet *from) {
-  if (into->len == 0) {
-    MsLiveSet copy = live_clone(from);
-    ms_live_set_free(into);
-    *into = copy;
-    return;
+  if (from->len == 0) return;
+  MsLiveSet merged = {0};
+  MsLiveEntry *out = ms_live_set_extend(&merged, into->len + from->len);
+  size_t a = 0, b = 0, n = 0;
+  while (a < into->len || b < from->len) {
+    const int order = a == into->len ? 1 : b == from->len ? -1 : entry_order(into->ptr[a].key, into->ptr[a].path, &from->ptr[b]);
+    if (order < 0) out[n++] = into->ptr[a++];
+    else if (order > 0) out[n++] = from->ptr[b++];
+    else {
+      out[n] = into->ptr[a++];
+      if (from->ptr[b].node < out[n].node) out[n].node = from->ptr[b].node;
+      n++;
+      b++;
+    }
   }
-  for (size_t i = 0; i < from->len; i++) {
-    const MsLiveEntry *entry = &from->ptr[i];
-    size_t at = 0;
-    if (!find_entry(into, entry->key, entry->path, &at)) *open_slot(into, at) = *entry;
-    else if (entry->node < into->ptr[at].node) into->ptr[at].node = entry->node;
-  }
+  merged.len = n;
+  ms_live_set_free(into);
+  *into = merged;
 }
 
 static void remove_group(MsLiveSet *set, uint32_t key, const MsLivePath *prefix) {
