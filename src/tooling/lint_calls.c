@@ -35,7 +35,6 @@ static void interpolated_number(Scan *scan, const MsExpr *text) {
   }
 }
 
-/* Whether `ty` is a closeable type with a zero-argument `flush` or `commit` method returning a Result. */
 /* Which of a resource's own methods a scan has seen: a consuming `close`, and `flush` or else `commit`. */
 typedef struct Closing { const MsCheckProgram *program; bool has_close; const char *flush_name; } Closing;
 
@@ -56,7 +55,7 @@ static void note_closing(void *ctx, const MsMethodEntry *entry) {
   }
 }
 
-/* The method a resource type must have called before its scope closes it, or NULL. */
+/* For a closeable type with a zero-argument `flush` or `commit` method returning a Result: that method, else NULL. */
 static const char *unflushed_method(const MsCheckProgram *program, MsTy ty) {
   if (ms_check_def_of(program, ty) == NULL) {
     return NULL;

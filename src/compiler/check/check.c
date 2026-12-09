@@ -51,6 +51,7 @@ void ms_facts_finish(MsFacts *facts) {
     facts->calls.ptr[kept++] = facts->calls.ptr[i];
   }
   facts->calls.len = kept;
+  ms_facts_index_calls(facts);
   ms_sort((uint8_t *)(void *)facts->conversions.ptr, facts->conversions.len, sizeof(MsConversion), compare_conversions, NULL);
 }
 
@@ -64,7 +65,21 @@ void ms_facts_finish(MsFacts *facts) {
     return lo > 0 && (list)->ptr[lo - 1].node == (node) ? &(list)->ptr[lo - 1] : NULL;                     \
   } while (0)
 
-const MsCall *ms_facts_call(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->calls, node); }
+void ms_facts_index_calls(MsFacts *facts) {
+  facts->call_at = ms_realloc(facts->call_at, ((size_t)facts->node_count + 1) * sizeof *facts->call_at);
+  __builtin_memset(facts->call_at, 0, ((size_t)facts->node_count + 1) * sizeof *facts->call_at);
+  for (size_t i = 0; i < facts->calls.len; i++) {
+    if (facts->calls.ptr[i].node < facts->node_count) facts->call_at[facts->calls.ptr[i].node] = (uint32_t)i + 1;
+  }
+  facts->calls_indexed = facts->calls.len;
+}
+
+const MsCall *ms_facts_call(const MsFacts *facts, MsNode node) {
+  if (facts->call_at != NULL && facts->calls.len == facts->calls_indexed && node < facts->node_count) {
+    return facts->call_at[node] != 0 ? &facts->calls.ptr[facts->call_at[node] - 1] : NULL;
+  }
+  FIND_BY_NODE(&facts->calls, node);
+}
 const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->conversions, node); }
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->closers, node); }
 
