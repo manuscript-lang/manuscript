@@ -464,6 +464,7 @@ static bool sm_cse(MirModule *m, MirFunc *f) {
 static bool sm_known_alts(MirModule *m, MirFunc *f) {
   MsArena arena = ms_arena_new();
   const MirInst **alts = MS_ARENA_NEW_ARRAY(&arena, const MirInst *, f->values.len);
+  bool *plain_alt = MS_ARENA_NEW_ARRAY(&arena, bool, f->values.len);
   bool any = false;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
@@ -471,16 +472,15 @@ static bool sm_known_alts(MirModule *m, MirFunc *f) {
       if ((i->op != MOP_AltNew && i->op != MOP_AltView) || i->imm.tag != MI_CASE || i->res == MIR_NONE) {
         continue;
       }
-      /* A view holds its payload by borrow, so reading it back is the operand; an owner may do so only when the
-       * payload needs no drop. */
+      /* The tag of a constructor is known whatever it holds. A view holds its payload by borrow, so reading it back
+       * is the operand; an owner may do so only when the payload needs no drop. */
       bool plain = true;
       for (uint32_t k = 0; k < i->nargs && plain && i->op == MOP_AltNew; k++) {
         plain = !mir_needs_drop(m, f->values.ptr[i->args[k]]);
       }
-      if (plain) {
-        alts[i->res] = i;
-        any = true;
-      }
+      alts[i->res] = i;
+      plain_alt[i->res] = plain;
+      any = true;
     }
   }
   bool changed = false;
@@ -497,7 +497,7 @@ static bool sm_known_alts(MirModule *m, MirFunc *f) {
           i.imm = mir_imm_int((int64_t)src->imm.b);
           i.nargs = 0;
           changed = true;
-        } else if (src != NULL && i.op == MOP_AltGet && i.imm.tag == MI_ALTFIELD &&
+        } else if (src != NULL && plain_alt[i.args[0]] && i.op == MOP_AltGet && i.imm.tag == MI_ALTFIELD &&
                    i.imm.b == src->imm.b && i.res != MIR_NONE && i.imm.c < src->nargs) {
           opt_subst_set(&subst, i.res, src->args[i.imm.c]);
           changed = true;

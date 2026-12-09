@@ -4,7 +4,7 @@
 
 Verified (2026-11-25 audit): none of the first-party C `memcpy` calls (about 440, in `base`, `runtime`, and the compiler's own data) copies a value a program owns; they build buffers, grow arrays and encode bytes. The copies that matter are the `llvm.memcpy` and `llvm.memmove` the emitter writes into generated code. `ms build --emit ir --opt ` shows them; `opt -O3` removes about half, and `tools/memcpy-check.ms` keeps a per-program budget (`tools/memcpy-budget.txt`).
 
-Justified: a wide value (more leaves than `wide_leaves`) lives in a stack cell, so a move between cells is a block copy: a record into an optional or result (`alt.new`, `opt.some`), a payload out of one (`alt.take`), a block argument on an edge, a return into `%sret`, a list element in or out. Each is the physical form of a language move.
+Justified: a wide value (more leaves than `wide_leaves`) lives in a stack cell, so a move between cells is a block copy: a record into an optional or result (`alt.new`), a payload out of one (`alt.take`), a block argument on an edge, a return into `%sret`, a list element in or out. Each is the physical form of a language move.
 
 Fixed: `x.f` on a record behind a pointer (a `var` receiver) lowered to `load T p; type.get T.f`, a copy of every leaf of `T` (112 bytes for `Lines`) to read one field. `opt_fieldload` (`opt_probe.c`) turns it into `ptr.field` plus a load of the field alone, when the loaded record is read only by `type.get`, nothing writes memory in between, and the field lies in the record's image as it lies alone.
 

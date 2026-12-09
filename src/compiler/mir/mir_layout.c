@@ -222,7 +222,7 @@ static uint8_t alt_niche(MirLayouts *layouts, uint32_t alt, MirTy *elem) {
   return mir_ty_data(layouts->module, *elem)->kind == MK_STR ? MIR_NICHE_STR : MIR_NICHE_NONE;
 }
 
-static MirShape niche_shape(MirLayouts *layouts, uint32_t alt, uint8_t niche, MirTy elem) {
+static MirShape niche_shape(MirLayouts *layouts, uint8_t niche, MirTy elem) {
   const MsSpan payload = mir_leaves(layouts, elem);
   const uint32_t width = niche == MIR_NICHE_CELL ? (uint32_t)payload.len : niche == MIR_NICHE_STR ? 2u : 1u;
   uint32_t *start = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, 3);
@@ -231,7 +231,6 @@ static MirShape niche_shape(MirLayouts *layouts, uint32_t alt, uint8_t niche, Mi
   start[0] = start[1] = 0;
   start[2] = width;
   MirShape shape = {.slot_start = start, .slots = slots, .niche = niche};
-  (void)alt;
   if (niche == MIR_NICHE_CELL) {
     shape.alt = MIR_ALT_BOXED;
     shape.leaves = one_word_span();
@@ -249,7 +248,7 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   const MirAltDef *def = &layouts->module->alts.ptr[alt];
   MirTy niche_elem = 0;
   const uint8_t niche = alt_niche(layouts, alt, &niche_elem);
-  if (niche != MIR_NICHE_NONE) return niche_shape(layouts, alt, niche, niche_elem);
+  if (niche != MIR_NICHE_NONE) return niche_shape(layouts, niche, niche_elem);
   MsSpan *cases = MS_ARENA_NEW_ARRAY(&layouts->arena, MsSpan, (size_t)def->ncases + 1);
   uint32_t most[MIR_LEAF_COUNT] = {0}, total = 0, with_payload = 0;
   for (uint32_t i = 0; i < def->ncases; i++) {

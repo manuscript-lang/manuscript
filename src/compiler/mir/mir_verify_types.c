@@ -82,8 +82,8 @@ typedef enum MvtMode { MVT_UNSET = 0, MVT_TABLE = 1, MVT_CUSTOM = 2 } MvtMode;
 typedef enum MvtTy {
   MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_PTR,
   MT_STR, MT_ANY_INT, MT_ANY_FLT, MT_INT_OR_BOOL, MT_DROP,
-  MT_LIST, MT_SEQ, MT_OPT, MT_ALT, MT_IFACE,
-  MT_ARRAY, MT_SAME0, MT_ELEM, MT_OPT_ARG0, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
+  MT_LIST, MT_SEQ, MT_ALT, MT_IFACE,
+  MT_ARRAY, MT_SAME0, MT_ELEM, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
 } MvtTy;
 typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 
@@ -157,11 +157,9 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
   case MT_LIST: return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_SEQ: if (mvt_kind(c, t) == MK_BYTES) { *elem = MIR_UINT8; return true; } return mvt_elem_of(c, t, MK_LIST, elem);
-  case MT_OPT: return mvt_opt_elem(c, t, elem);
   case MT_ARRAY: return mvt_elem_of(c, t, MK_ARRAY, elem);
   case MT_ALT: return mvt_kind(c, t) == MK_ALT; case MT_IFACE: return mvt_kind(c, t) == MK_IFACE;
   case MT_SAME0: return t == mvt_t(c, 0);     case MT_ELEM: return t == *elem;
-  case MT_OPT_ARG0: return mvt_opt_elem(c, t, &inner) && inner == mvt_t(c, 0);
   case MT_OPT_INT: return mvt_opt_elem(c, t, &inner) && inner == MIR_INT;
   case MT_OPT_ANY_INT: return mvt_opt_elem(c, t, &inner) && mvt_is_int(c, inner);
   case MT_IMM_TY: return t == c->in->imm.a;
