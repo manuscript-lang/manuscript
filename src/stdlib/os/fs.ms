@@ -400,43 +400,54 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	if text == null { return error(invalid_data()) }
 
 	raw := text.view_bytes()
-	len := raw.length()
-	var line_count = 0
-	var count_at = 0
-	var terminated = true
-
-	while count_at < len {
-		nl := raw.index_of_byte(10, count_at)
-		line_count += 1
-
-		if nl == null {
-			terminated = false
-			break
-		}
-
-		count_at = nl + 1
-	}
-
-	if max_lines != null and line_count > max_lines {
+	if max_lines != null and line_total(raw) > max_lines {
 		return error(limit_exceeded())
 	}
 
+	return ok(split_lines(text, ends_with_newline(raw)))
+}
+
+// The number of lines in `raw`: one per `\n`, plus an unterminated last line.
+fn line_total(raw Bytes) Int {
+	var total = 0
+	var at = 0
+
+	while at < raw.length() {
+		total += 1
+
+		nl := raw.index_of_byte(10, at)
+		if nl == null { break }
+
+		at = nl + 1
+	}
+
+	return total
+}
+
+// Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
+fn ends_with_newline(raw Bytes) Bool {
+	return raw.is_empty() or raw[raw.length() - 1] == 10
+}
+
+// The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
+// trailing `\r`.
+fn split_lines(text String, terminated Bool) List[String] {
+	raw := text.view_bytes()
 	var out = List[String]()
 	var start = 0
 
-	while start < len {
+	while start < raw.length() {
 		nl := raw.index_of_byte(10, start)
-		at_newline := nl != null
-		i := nl or len
+		i := nl or raw.length()
 		var end = i
-		if (at_newline or terminated) and end > start and raw[end - 1] == 13 {
+		if (nl != null or terminated) and end > start and raw[end - 1] == 13 {
 			end -= 1
 		}
 		out.append(text.view(start, end).clone())
 		start = i + 1
 	}
 
-	return ok(out)
+	return out
 }
 
 // Chunks of a file from its current position, until the end.
@@ -950,14 +961,19 @@ export fn create_hard_link(source, destination String) Void! {
 
 // The runtime's mode text: `x` after the first letter makes creation exclusive.
 fn open_flags(mode OpenMode, exclusive Bool) String {
-	match mode {
-		Read => return "r"
-		ReadWrite => return "r+"
-		Write => return if exclusive { "wx" } else { "w" }
-		WriteRead => return if exclusive { "wx+" } else { "w+" }
-		Append => return if exclusive { "ax" } else { "a" }
-		AppendRead => return if exclusive { "ax+" } else { "a+" }
+	base := match mode {
+		Read => "r"
+		ReadWrite => "r+"
+		Write => "w"
+		WriteRead => "w+"
+		Append => "a"
+		AppendRead => "a+"
 	}
+
+	if not exclusive or base.starts_with("r") { return base.clone() }
+	if base.starts_with("w") { return base.replace_first("w", "wx") }
+
+	return base.replace_first("a", "ax")
 }
 
 /*
