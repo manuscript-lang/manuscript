@@ -2,12 +2,21 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	CChar,
+	CInt,
+	CSize,
+	CStr,
+	CUInt,
+	ConstPtr,
+	Ptr,
+	bytes_ptr,
+	c_str,
+	pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 	CertificateInfo from "@std/net/tls.ms",
 	Timestamp from "@std/time.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c_bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
 	auth_failed,
 	invalid_data,
@@ -28,13 +37,9 @@ extern type OpenSslGeneralName {
 
 extern fn malloc(size CSize) Ptr[Void]?
 
-extern fn calloc(count, size CSize) Ptr[Void]?
-
 extern fn free(ptr Ptr[Void]?) Void
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
-
-extern fn strlen(s ConstPtr[UInt8]) CSize
 
 extern fn X509_free(a Ptr[Void]?) Void
 
@@ -66,7 +71,7 @@ extern fn ASN1_STRING_get0_data(x ConstPtr[Void]) ConstPtr[UInt8]?
 
 extern fn ASN1_STRING_length(x ConstPtr[Void]) CInt
 
-extern fn OBJ_obj2txt(buf Ptr[UInt8], buf_len CInt, a ConstPtr[Void], no_name CInt) CInt
+extern fn OBJ_obj2txt(buf Ptr[Void], buf_len CInt, a ConstPtr[Void], no_name CInt) CInt
 
 extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
@@ -105,14 +110,14 @@ extern fn X509_VERIFY_PARAM_set_purpose(param Ptr[Void], purpose CInt) CInt
 extern fn X509_VERIFY_PARAM_set_hostflags(param Ptr[Void], flags CUInt) Void
 
 extern fn X509_VERIFY_PARAM_set1_host(
-	param Ptr[Void], name ConstPtr[UInt8], namelen CSize
+	param Ptr[Void], name ConstPtr[CChar], namelen CSize
 ) CInt
 
-extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[Void], ipasc ConstPtr[UInt8]) CInt
+extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[Void], ipasc ConstPtr[CChar]) CInt
 
 extern fn X509_verify_cert(ctx Ptr[Void]) CInt
 
-extern fn a2i_IPADDRESS(ipasc ConstPtr[UInt8]) Ptr[Void]?
+extern fn a2i_IPADDRESS(ipasc ConstPtr[CChar]) Ptr[Void]?
 
 extern fn ASN1_OCTET_STRING_free(a Ptr[Void]?) Void
 
@@ -368,13 +373,14 @@ fn entry_value(data ConstPtr[Void]) Bytes? {
 	return val
 }
 
-// The dotted text of an attribute type, read through the 80-byte buffer `oid_buf`.
-fn entry_oid(oid_buf Ptr[UInt8], obj ConstPtr[Void]) String {
-	void OBJ_obj2txt(oid_buf, to_cint(80), obj, to_cint(1))
+// The dotted text of an attribute type.
+fn entry_oid(obj ConstPtr[Void]) String {
+	oid := scratch(80)
+	n := OBJ_obj2txt(oid.pointer(), to_cint(80), obj, to_cint(1)).to_int()
+	if n <= 0 { return "" }
 
-	olen := strlen(oid_buf.as_const())
-	oid_bytes := msrt_bytes_from_ptr(oid_buf.as_const(), olen)
-	return oid_bytes.decode_utf8() or ""
+	// OBJ_obj2txt returns the full length and truncates the text to fit with its NUL.
+	return memory_prefix(oid, count_of(if n < 80 { n } else { 79 })).decode_utf8() or ""
 }
 
 // Attribute values of a name, split by the RFC 2253 order of their types.
@@ -403,7 +409,7 @@ fn var DnParts.add(move oid String, move val Bytes) Void {
 	}
 }
 
-fn var DnParts.add_entry(oid_buf Ptr[UInt8], entry ConstPtr[Void]) Void {
+fn var DnParts.add_entry(entry ConstPtr[Void]) Void {
 	data := X509_NAME_ENTRY_get_data(entry)
 	if data == null { return }
 
@@ -413,7 +419,7 @@ fn var DnParts.add_entry(oid_buf Ptr[UInt8], entry ConstPtr[Void]) Void {
 	obj := X509_NAME_ENTRY_get_object(entry)
 	if obj == null { return }
 
-	self.add(entry_oid(oid_buf, obj), val)
+	self.add(entry_oid(obj), val)
 }
 
 // The relative names in encounter order: unknown attributes, the grouped types, the
@@ -462,19 +468,13 @@ fn append_rdn(var out BytesBuilder, rdn DnRdn) Void {
 fn dn_text(name ConstPtr[Void]?) String {
 	if name == null { return "" }
 
-	oid_raw := calloc(1, to_csize(80))
-	if oid_raw == null { return "" }
-
-	oid_buf Ptr[UInt8] := oid_raw
 	var parts = DnParts()
 	count := X509_NAME_entry_count(name).to_int()
 
 	for i in 0..count {
 		entry := X509_NAME_get_entry(name, to_cint(i))
-		if entry != null { parts.add_entry(oid_buf, entry) }
+		if entry != null { parts.add_entry(entry) }
 	}
-
-	free(oid_raw)
 
 	rdns := parts.rdns()
 	var out = BytesBuilder()
@@ -631,42 +631,33 @@ fn move VerifyGuard.close() Void! {
 }
 
 fn set_verify_name(param Ptr[Void], server_name String) Bool {
-	raw := server_name.view_bytes()
-	host := (
-		if raw.length() >= 2 and raw.get(0).to_int() == 91 and raw.get(
-			raw.length() - 1
-		).to_int() == 93 {
-			raw.view(1, raw.length() - 1).clone()
-		} else {
-			raw.clone()
-		}
+	bracketed := (
+		server_name.length() >= 2 and server_name.starts_with("[")
+		and server_name.ends_with("]")
 	)
-	n := host.length()
-	buf := calloc(1, to_csize(n + 1))
-	if buf == null { return false }
+	trim UInt := if bracketed { 1 } else { 0 }
+	name := server_name.slice(trim, server_name.length() - trim)
+	if host := c_str(name) { return set_verify_host(param, host) }
 
-	if n > 0 { void memcpy(buf, bytes_ptr(host), to_csize(n)) }
+	return false
+}
 
-	u8 Ptr[UInt8] := buf
-	ip_str := a2i_IPADDRESS(u8.as_const())
-	var ok = false
+fn set_verify_host(param Ptr[Void], host CStr) Bool {
+	ip := a2i_IPADDRESS(host.pointer())
 
-	if ip_str != null {
-		ASN1_OCTET_STRING_free(ip_str)
-		ok = X509_VERIFY_PARAM_set1_ip_asc(param, u8.as_const()).to_int() == 1
-	} else {
-		X509_VERIFY_PARAM_set_hostflags(
-			param, to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT)
-		)
-		ok = (
-			X509_VERIFY_PARAM_set1_host(
-				param, u8.as_const(), to_csize(n)
-			).to_int() == 1
-		)
+	if ip != null {
+		ASN1_OCTET_STRING_free(ip)
+		return X509_VERIFY_PARAM_set1_ip_asc(param, host.pointer()).to_int() == 1
 	}
 
-	free(buf)
-	return ok
+	X509_VERIFY_PARAM_set_hostflags(
+		param, to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT)
+	)
+	return (
+		X509_VERIFY_PARAM_set1_host(
+			param, host.pointer(), to_csize(host.length())
+		).to_int() == 1
+	)
 }
 
 // Parses and pushes every certificate of `chain` onto `stack`; the first is the leaf,

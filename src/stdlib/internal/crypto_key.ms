@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	msrt_bytes_from_ptr, scratch from "@std/internal/c_bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
 	bytes_match_25519_pkcs8,
 	bytes_match_25519_spki,
@@ -254,34 +254,19 @@ fn no_key() ParsedKey {
 }
 
 fn ec_kind(key Ptr[EvpPkey]) Int {
-	buf := malloc(32)
-	if buf == null { return K_NONE }
-
-	if EVP_PKEY_get_group_name(key, buf, 32, null) != 1 {
-		free(buf)
-		return K_NONE
+	name := scratch(32)
+	if EVP_PKEY_get_group_name(key, name.pointer(), 32, null) != 1 { return K_NONE }
+	if memcmp(name.pointer(), bytes_ptr("prime256v1\u{0000}".view_bytes()), 11) == 0 {
+		return K_P256
+	}
+	if memcmp(name.pointer(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10) == 0 {
+		return K_P384
+	}
+	if memcmp(name.pointer(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10) == 0 {
+		return K_P521
 	}
 
-	var kind = K_NONE
-
-	if memcmp(buf.as_const(), bytes_ptr("prime256v1\u{0000}".view_bytes()), 11) == 0 {
-		kind = K_P256
-	} else if (
-		memcmp(
-			buf.as_const(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10
-		) == 0
-	) {
-		kind = K_P384
-	} else if (
-		memcmp(
-			buf.as_const(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10
-		) == 0
-	) {
-		kind = K_P521
-	}
-
-	free(buf)
-	return kind
+	return K_NONE
 }
 
 fn der_equal(enc Ptr[UInt8]?, enc_len UInt, der Bytes, len UInt, clear Bool) Bool {

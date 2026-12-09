@@ -3,19 +3,15 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, Ptr, pointer_to from "@std/c.ms",
+	CInt, Ptr, pointer_to from "@std/c.ms",
 	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
 	max_int, min_int from "@std/math/math.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	scratch from "@std/internal/c_bytes.ms",
 	invalid_input from "@std/internal/errors.ms",
 )
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
-
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]) Void
 
 // The stamp `millis * 4096 + sequence` of the next version-7 UUID made at `millis`,
 // strictly greater than every earlier one. A new millisecond starts the sequence at
@@ -32,20 +28,12 @@ export fn os_bytes(count UInt) Bytes! {
 	if count > 16777216 { return error(invalid_input()) }
 	if count == 0 { return ok(Bytes([])) }
 
-	raw := malloc(count)
-	if raw == null { return error(source_failed()) }
-
-	c_len := (count.to_int() or 0).to_int32() or 0
-
-	if RAND_bytes(raw, c_len) != 1 {
-		free(raw)
+	buf := scratch(count)
+	if RAND_bytes(buf.pointer(), (count.to_int() or 0).to_int32() or 0) != 1 {
 		return error(source_failed())
 	}
 
-	u8 Ptr[UInt8] := raw
-	out := msrt_bytes_from_ptr(u8.as_const(), count)
-	free(raw)
-	return ok(out)
+	return ok(buf.to_bytes())
 }
 
 // 64 bits of operating system entropy without heap allocation.

@@ -6,7 +6,7 @@ import (
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	scratch from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
 	dns_host_config_text from "@std/internal/dns_sys.ms",
 	invalid_input,
@@ -47,10 +47,6 @@ import (
 
 DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS := 5000000000
-
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]?) Void
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
@@ -103,18 +99,10 @@ fn turn_ns(deadline Int) Int {
 }
 
 fn random_u16() UInt {
-	raw := malloc(to_csize(2))
-	if raw == null { return 0 }
+	buf := scratch(2)
+	if RAND_bytes(buf.pointer(), to_cint(2)) != to_cint(1) { return 0 }
 
-	if RAND_bytes(raw, to_cint(2)) != to_cint(1) {
-		free(raw)
-		return 0
-	}
-
-	u8 Ptr[UInt8] := raw
-	b := msrt_bytes_from_ptr(u8.as_const(), 2)
-	free(raw)
-	return get_u16(b, 0)
+	return get_u16(buf.to_bytes(), 0)
 }
 
 fn same_peer(sender, server String) Bool {

@@ -5,14 +5,13 @@ import (
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c_bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c_int.ms",
 	alg_index,
-	crypto_bytes_from,
 	crypto_digest,
 	curve_index,
-	free_opt,
-	md_of from "@std/internal/crypto.ms",
+	md_of,
+	secret_memory from "@std/internal/crypto.ms",
 	append_pkcs8_25519_prefix,
 	append_spki_25519_prefix from "@std/internal/crypto_asn1.ms",
 	EvpPkey,
@@ -29,12 +28,6 @@ import (
 )
 
 extern type EvpPkeyCtx
-
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]) Void
-
-extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
 
 extern fn CRYPTO_free(ptr Ptr[Void]?, file ConstPtr[Void]?, line CInt) Void
 
@@ -215,79 +208,51 @@ fn is_all_zero(data Bytes) Bool {
 
 // A PKCS#8 X25519 private key of 32 random bytes.
 fn generate_x25519() Bytes! {
-	k_raw := malloc(32)
-	if k_raw == null { return error(invalid_input()) }
-
-	if RAND_bytes(k_raw, 32) != 1 {
-		free(k_raw)
-		return error(invalid_input())
-	}
-
-	k_bytes := crypto_bytes_from(k_raw, 32)
-	OPENSSL_cleanse(k_raw, 32)
-	free(k_raw)
+	key := secret_memory(32)
+	if RAND_bytes(key.memory.pointer(), 32) != 1 { return error(invalid_input()) }
 
 	var out = BytesBuilder()
 	append_pkcs8_25519_prefix(out, 0x6e)
-	out.append_bytes(k_bytes)
+	out.append_bytes(memory_prefix(key.memory, 32))
 	return ok(out.build())
 }
 
 // The SubjectPublicKeyInfo of a Curve25519 private `key` (released here) of `kind`.
 fn public_der_25519(key Ptr[EvpPkey], kind Int) Bytes! {
-	pub_raw := malloc(32)
-
-	if pub_raw == null {
-		EVP_PKEY_free(key)
-		return error(invalid_input())
-	}
-
+	buf := scratch(32)
 	var n CSize = 32
-	is_ok := EVP_PKEY_get_raw_public_key(key, pub_raw, pointer_to(n)) == 1
+	is_ok := EVP_PKEY_get_raw_public_key(key, buf.pointer(), pointer_to(n)) == 1
 	EVP_PKEY_free(key)
-
-	if not is_ok {
-		free(pub_raw)
-		return error(invalid_input())
-	}
-
-	pub_bytes := crypto_bytes_from(pub_raw, n)
-	free(pub_raw)
+	if not is_ok { return error(invalid_input()) }
 
 	var out = BytesBuilder()
 	append_spki_25519_prefix(out, if kind == K_X25519 { 0x6e } else { 0x70 })
-	out.append_bytes(pub_bytes)
+	out.append_bytes(memory_prefix(buf, n))
 	return ok(out.build())
 }
 
 // The ECDSA signature of `digest` under `key`, which stays the caller's.
 fn ec_sign_digest(key Ptr[EvpPkey], digest Bytes) Bytes! {
-	sig_buf := malloc(to_csize(EC_SIG_MAX))
 	ctx := EVP_PKEY_CTX_new(key, null)
 
-	if digest.is_empty() or sig_buf == null or ctx == null {
+	if digest.is_empty() or ctx == null {
 		EVP_PKEY_CTX_free(ctx)
-		free_opt(sig_buf)
 		return error(invalid_input())
 	}
 
+	buf := scratch(EC_SIG_MAX)
 	var sn CSize = to_csize(EC_SIG_MAX)
 	is_ok := (
 		EVP_PKEY_sign_init(ctx) == 1
 		and EVP_PKEY_sign(
-			ctx, sig_buf, pointer_to(sn), bytes_ptr(digest), to_csize(digest.length())
+			ctx, buf.pointer(), pointer_to(sn), bytes_ptr(digest),
+			to_csize(digest.length())
 		) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
+	if not is_ok { return error(invalid_input()) }
 
-	if not is_ok {
-		free(sig_buf)
-		return error(invalid_input())
-	}
-
-	out := crypto_bytes_from(sig_buf, sn)
-	free(sig_buf)
-	return ok(out)
+	return ok(memory_prefix(buf, sn))
 }
 
 fn ec_verify_digest(key Ptr[EvpPkey], digest, signature Bytes) Bool {
@@ -311,34 +276,24 @@ fn ec_verify_digest(key Ptr[EvpPkey], digest, signature Bytes) Bool {
 
 // The shared secret of `a` and `b`, both released here.
 fn ecdh_derive(a, b Ptr[EvpPkey]) Bytes! {
-	secret_buf := malloc(to_csize(ECDH_SECRET_MAX))
 	ctx := EVP_PKEY_CTX_new(a, null)
 
-	if secret_buf == null or ctx == null {
-		EVP_PKEY_CTX_free(ctx)
+	if ctx == null {
 		EVP_PKEY_free(a)
 		EVP_PKEY_free(b)
-		free_opt(secret_buf)
 		return error(invalid_input())
 	}
 
+	secret := secret_memory(ECDH_SECRET_MAX)
 	var n CSize = to_csize(ECDH_SECRET_MAX)
 	is_ok := (
 		EVP_PKEY_derive_init(ctx) == 1 and EVP_PKEY_derive_set_peer(ctx, b) == 1
-		and EVP_PKEY_derive(ctx, secret_buf, pointer_to(n)) == 1
+		and EVP_PKEY_derive(ctx, secret.memory.pointer(), pointer_to(n)) == 1
 	)
 	EVP_PKEY_CTX_free(ctx)
 	EVP_PKEY_free(a)
 	EVP_PKEY_free(b)
+	if not is_ok { return error(invalid_input()) }
 
-	if not is_ok {
-		OPENSSL_cleanse(secret_buf, to_csize(ECDH_SECRET_MAX))
-		free(secret_buf)
-		return error(invalid_input())
-	}
-
-	out := crypto_bytes_from(secret_buf, n)
-	OPENSSL_cleanse(secret_buf, to_csize(ECDH_SECRET_MAX))
-	free(secret_buf)
-	return ok(out)
+	return ok(memory_prefix(secret.memory, n))
 }
