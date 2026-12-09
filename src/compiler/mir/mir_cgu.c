@@ -74,6 +74,7 @@ static void cgu_scratch_ensure(CguScratch *sc, uint32_t nfuncs, uint32_t nextern
   sparse_init(&sc->ref_fn, nfuncs); sparse_init(&sc->ref_ext, nexterns);
   sparse_init(&sc->ref_dat, ndata); sparse_init(&sc->ref_file, nfiles);
   sc->ext_fn_buf = ms_alloc(((size_t)nfuncs + 1) * sizeof *sc->ext_fn_buf);
+  sc->avail_buf = ms_alloc(((size_t)nfuncs + 1) * sizeof *sc->avail_buf);
   sc->ready = true;
 }
 
@@ -83,6 +84,7 @@ static void cgu_scratch_free(CguScratch *sc) {
   ms_free(sc->avail_stamp);
   sparse_free(&sc->ref_fn); sparse_free(&sc->ref_ext); sparse_free(&sc->ref_dat); sparse_free(&sc->ref_file);
   ms_free(sc->ext_fn_buf);
+  ms_free(sc->avail_buf);
   sc->ready = false;
 }
 
