@@ -41,5 +41,14 @@ test "a range ends early at a huge bound" {
 
 	expect_equal(seen, 3)?
 }
+
+test "a range crossing 2^63 from just below it runs every step" {
+	start UInt := 9223372036854775806
+	var n UInt = 0
+	for i in start..start + 3 {
+		n += i - start + 1
+	}
+	expect_equal(n, 6)?
+}
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0

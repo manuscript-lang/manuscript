@@ -346,7 +346,9 @@ void msrt_string_trim(const MsString *s, MsString *out) { trim_view(s, true, tru
 void msrt_string_trim_start(const MsString *s, MsString *out) { trim_view(s, true, false, out); }
 void msrt_string_trim_end(const MsString *s, MsString *out) { trim_view(s, false, true, out); }
 
-static bool is_boundary(MsSpan text, size_t index) { return index == text.len || !ms_utf8_is_continuation(text.ptr[index]); }
+static bool is_boundary(MsSpan text, size_t index) {
+  return index == text.len || !ms_utf8_is_continuation(text.ptr[index]);
+}
 /* Bounds are UInt positions passed as int64_t words: a word that reads negative is a UInt past
  * Int's maximum, so it is past the end of any text. */
 static size_t clamp_to_text(int64_t off, int64_t len) { return off < 0 || off > len ? (size_t)len : (size_t)off; }
