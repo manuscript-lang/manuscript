@@ -460,6 +460,12 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
   }
   case MOP_ConstView: {
     const uint32_t id = (uint32_t)inst->imm.i;
+    if (h->data != NULL && id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
+      /* The image's name is a hash of its bytes and what they point at, strings included: the recipe's own words
+       * hold string ids, which mean different text in another module. */
+      hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
+      return;
+    }
     if (id < h->module->list_consts.len) {
       const uint32_t start = h->module->list_consts.ptr[id].start;
       const uint32_t words = h->module->list_consts.ptr[id].words;
@@ -467,9 +473,6 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
       for (uint32_t k = 0; k < words && (size_t)start + k < h->module->list_const_values.len; k++) {
         hash_u64(h->ctx, (uint64_t)h->module->list_const_values.ptr[start + k]);
       }
-    }
-    if (h->data != NULL && id < h->data->list_consts.len) {
-      hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
     }
     return;
   }
