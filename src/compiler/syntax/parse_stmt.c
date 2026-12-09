@@ -222,7 +222,7 @@ MS_NODISCARD static bool binding_group(Parser *p, MsToken keyword, MsStmts *out)
       if (!parse_need(p, MS_T_RParen))
         return false;
     } else if (t.pos.column != indent + 4) {
-      return parse_fail(p, t,
+      return parse_fail_code(p, t, MS_CODE(1002, 0),
                         parse_fmt(p, "binding group entries are indented four spaces past the '%s' line, to column %u",
                                   kw, indent + 4));
     }

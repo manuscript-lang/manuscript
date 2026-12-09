@@ -2,7 +2,7 @@
 
 # Diagnostics are `<cause>; <fix>`, and tools key on the cause
 
-Verified: diagnostics read `<cause>; <fix>` because rule classification keys on the text before `; `, and editor recovery matches prefixes on EOF/unterminated-delimiter messages. Remedies must name accepted Manuscript syntax (`promise(() => ...)`, `[T Bound]`, `() => ok(value)`), never removed colon syntax or `nullable` methods.
+Verified: diagnostics read `<cause>; <fix>`, and editor recovery matches prefixes on EOF/unterminated-delimiter messages. The code is not read from the text: each report site passes it (`MS_CODE(3000, 2)` is `MS3000.2`, `src/compiler/syntax/pos.h`), and a site that passes none gets its phase's default, so rewording a message never changes its code and a new cause needs its code written at the site. Remedies must name accepted Manuscript syntax (`promise(() => ...)`, `[T Bound]`, `() => ok(value)`), never removed colon syntax or `nullable` methods.
 
 - **UTF-8 & bounds:** Forgiving editor scanning must advance by whole Unicode scalars and report UTF-8 boundary offsets; guard empty pointer lists before sorting/scanning (`UBSan`).
 - **Token boundaries & paths:** Word-operator fixes (`&&` -> `and`) insert spaces when adjacent to identifiers; print absolute paths as-is rather than prepending root; keep `ms.toml` key checks ahead of value-type checks and report `ms.toml` paths distinctly.

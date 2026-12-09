@@ -35,8 +35,9 @@ static inline size_t ms_method_key_lower_bound(const MsMethodKeyList *keys, uint
 
 /* ---- implements.c ---- */
 MS_NODISCARD bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variable, MsTy arg, const MsTy *vars,
-                                            const MsTy *args, size_t count, const char *alternative, MsString *why);
-void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out);
+                                            const MsTy *args, size_t count, const char *alternative, MsString *why, MsCode *code);
+/* Appends why `ty` does not meet `bound` and returns the diagnostic's code. */
+MsCode ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out);
 
 /* ---- declare.c ---- */
 void ms_check_constants(MsCheckProgram *program, uint32_t module);
@@ -92,7 +93,7 @@ void ms_check_shadowing(MsCheckProgram *program, uint32_t module);
 
 /* ---- mod_cache.c / mod_codec.c ---- */
 enum {
-  MS_MOD_VERSION = 2,
+  MS_MOD_VERSION = 3,
   MS_MOD_TY_NONE = 0,
   MS_MOD_TY_INVALID = 1,
   MS_MOD_TY_PRIMITIVE = 2,

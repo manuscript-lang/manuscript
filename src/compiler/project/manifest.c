@@ -372,6 +372,15 @@ static const char *const DEPENDENCY_SHAPE =
 
 enum { F_URL = 1u << 0, F_TAG = 1u << 1, F_SHA = 1u << 2, F_VER = 1u << 3, F_PATH = 1u << 4 };
 
+/* Marks a failed step as an error about a module, import, path or alias: MS2002, not the MS2001 default. */
+static bool as_import(Reader *r, bool ok) {
+  if (!ok) r->error->code = MS_CODE(2002, 0);
+  return ok;
+}
+#define import_failf(r, ...) as_import((r), failf((r), __VA_ARGS__))
+#define import_dep_fail(r, ...) as_import((r), dep_fail((r), __VA_ARGS__))
+#define import_resolve_named(r, ...) as_import((r), resolve_named((r), __VA_ARGS__))
+
 static bool dep_fail(Reader *r, const TomlEntry *entry, MsSpan why) {
   return fail_prefixed(r, entry->value_at, ms_message_format(r->arena, "dependency %S", entry->key), why);
 }
@@ -399,9 +408,9 @@ static bool read_dependency(Reader *r, const TomlEntry *entry) {
   if ((has & F_PATH) != 0) {
     MsSpan real = {0};
     MsProjectError cause = {0};
-    if ((has & ~F_PATH) != 0 || vals[4].len == 0) return dep_fail(r, entry, ms_span_of_text("a path dependency has only path = \"../member\""));
+    if ((has & ~F_PATH) != 0 || vals[4].len == 0) return import_dep_fail(r, entry, ms_span_of_text("a path dependency has only path = \"../member\""));
     if (!ms_project_real_path(r->arena, ms_project_join(r->arena, r->out->root, vals[4]), &real, &cause)) {
-      return dep_fail(r, entry, ms_message_format(r->arena, "path %S cannot be resolved: %S",
+      return import_dep_fail(r, entry, ms_message_format(r->arena, "path %S cannot be resolved: %S",
                       ms_project_quote(r->arena, vals[4]), ms_project_error_text(r->arena, &cause)));
     }
     manifest_name_list_push(&r->out->path_dependencies, (MsManifestName){.name = entry->key, .target = real});
@@ -486,14 +495,14 @@ static bool name_entry(Reader *r, const TomlEntry *entry, bool embed) {
     const MsSpan candidate = ms_message_format(r->arena, "@%S", key);
     const MsSpan hint = !ms_span_is_text(key, "std") && ms_project_valid_alias(candidate)
                             ? ms_message_format(r->arena, " (did you mean %S?)", candidate) : (MsSpan){0};
-    return failf(r, entry->key_at,
+    return import_failf(r, entry->key_at,
                  "invalid or reserved alias %S%S; aliases look like @lib (start with @, "
                  "letters/digits/underscore), cannot be @std, and must map to a path, not another alias", key, hint);
   }
   MsSpan value = {0};
   if (!text_value(r, entry, &value)) return false;
   if (value.len > 0 && value.ptr[0] == '@') {
-    return failf(r, entry->value_at,
+    return import_failf(r, entry->value_at,
                  embed ? "invalid embed target %S; map it to a project-local directory, not an alias"
                        : "invalid alias target %S; map it to a project-local path, not another alias", value);
   }
@@ -601,7 +610,7 @@ static bool manifest_check_packages(Reader *r) {
       const MsSpan name = round == 0 ? m->dependencies.ptr[i].name : m->path_dependencies.ptr[i].name;
       MsSpan unused = {0};
       if (ms_manifest_find(&m->aliases, name, &unused) || ms_manifest_find(&m->embeds, name, &unused)) {
-        return failf(r, find_entry(r, "dependencies", name)->key_at,
+        return import_failf(r, find_entry(r, "dependencies", name)->key_at,
                      "%S is declared in [dependencies] and also as an alias or embed; rename one so an import names a single thing", name);
       }
     }
@@ -632,7 +641,7 @@ static MsSpan manifest_path_message(Reader *r, const MsProjectError *cause) {
 static bool resolve_proj(Reader *r, MsPos at, MsSpan *target) {
   MsProjectError cause = {0};
   return ms_project_source_path(r->arena, r->out->root, *target, NULL, target, &cause) ||
-         fail_at(r, at, manifest_path_message(r, &cause));
+         as_import(r, fail_at(r, at, manifest_path_message(r, &cause)));
 }
 
 static bool resolve_named(Reader *r, MsPos at, MsSpan name, MsSpan *target, const char *fmt) {
@@ -688,7 +697,7 @@ static bool check_project(Reader *r) {
   }
   for (size_t i = 0; i < m->aliases.len; i++) {
     MsManifestName *a = &m->aliases.ptr[i];
-    if (!resolve_named(r, find_entry(r, "aliases", a->name)->value_at, a->name, &a->target,
+    if (!import_resolve_named(r, find_entry(r, "aliases", a->name)->value_at, a->name, &a->target,
                        "alias %S target cannot be resolved: %S; an alias points at a file or directory inside "
                        "this project root; to use code from another repository, add it under [dependencies]")) return false;
   }
@@ -698,7 +707,7 @@ static bool check_project(Reader *r) {
     MsManifestName *e = &m->embeds.ptr[i];
     const TomlEntry *entry = find_entry(r, "embed", e->name);
     if (ms_manifest_find(&m->aliases, e->name, &unused)) {
-      return failf(r, entry->key_at, "%S is declared in both [aliases] and [embed]; rename one so an import names a single thing", e->name);
+      return import_failf(r, entry->key_at, "%S is declared in both [aliases] and [embed]; rename one so an import names a single thing", e->name);
     }
     if (!resolve_named(r, entry->value_at, e->name, &e->target,
                        "embed %S target cannot be resolved: %S; keep embedded directories inside the project root")) return false;

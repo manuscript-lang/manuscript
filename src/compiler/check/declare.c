@@ -267,7 +267,7 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
                        "declaration %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", name, name);
     }
     if (user && (ms_is_prelude_type(text) || ms_span_is_text(text, "print") || ms_span_is_text(text, "ok_or"))) {
-      ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+      ms_check_reportf(program, module, decl->pos, MS_CODE(2001, 5),
                        "declaration %N reuses a prelude name; rename it, because %N always refers to the standard declaration", name, name);
       continue;
     }
@@ -374,7 +374,7 @@ static const MsSymbol *find_const_symbol(const Constants *pass, MsName name) {
 }
 
 static void reject_const(Constants *pass, MsPos pos) {
-  ms_check_reportf(pass->program, pass->module, pos, MS_CHECK_TYPE,
+  ms_check_reportf(pass->program, pass->module, pos, MS_CODE(3070, 0),
                    "a constant takes literals, operators, collections, and other constants; compute this value in a function");
 }
 

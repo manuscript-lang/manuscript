@@ -293,7 +293,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   const MsParams params = func->params;
   const uint64_t declared = declared_mask(pass, func, method), holds = declared & ~MS_RESULT_BORROWED;
   if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
-    ms_own_reportf(pass->program, module, pos, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
     return;
   }
   const Reached reached = *found;
@@ -309,27 +309,27 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
       if (index >= params.len) return;
       param_name = ms_names_span(pass->program->names, params.ptr[index]->name);
     }
-    ms_own_reportf(pass->program, module, pos,
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
                    "the result is a part of `%S`, so the signature must say `hold` for it; write `hold` before it and `&` before the result type so the caller borrows it, or build a new value",
                    param_name);
     return;
   }
   if ((declared & MS_RESULT_BORROWED) == 0 && (used & holds) != 0 &&
       !holds_interface(&pass->program->types, written_type(pass, func->result))) {
-    ms_own_reportf(pass->program, module, pos,
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
                    "the result is a part of a `hold` argument but its type is an owned value; write `&` before the "
                    "result type to return the part as a borrow, or build a new value");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && used == 0 && !reached.all.owned) return;
   if ((declared & MS_RESULT_BORROWED) != 0 && reached.mixed && (used & holds) != 0) {
-    ms_own_reportf(pass->program, module, pos,
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
                    "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns "
                    "into the result; keep only parts of the held argument in the result, or return a new value built from them");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && (used & holds) == 0) {
-    ms_own_reportf(pass->program, module, pos,
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
                    "a `&` result must be a part of a `hold` argument, but this body returns a new value; "
                    "remove the `&` or return a part of the held argument");
   }
@@ -337,7 +337,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
 
 static bool report_mixed(Pass *pass, uint32_t module, MsNode node, Reached reached) {
   if (!reached.known || reached.borrowed == NULL || reached.fresh == NULL) return false;
-  ms_own_reportf(pass->program, module, reached.fresh->pos,
+  ms_own_reportf(pass->program, module, reached.fresh->pos, MS_CHECK_TYPE,
                  "this function returns a reference into its arguments at %u:%u but a new value here; return "
                  "a new value on every path, or a borrow on every path (`&` result)",
                  reached.borrowed->pos.line, reached.borrowed->pos.column);
@@ -371,13 +371,13 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   }
   used &= ~handed & ~MS_RESULT_BORROWED;
   if ((used & CAPTURED) != 0) {
-    ms_own_reportf(pass->program, pass->self_module, expr->pos,
+    ms_own_reportf(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE,
                    "the closure's result is a part of a value it captures, but a closure returns a new value; build one from the part, or use the part in place without returning it");
     return;
   }
   for (uint32_t i = 0; i < params.len && i < 63; i++) {
     if (!ms_own_bit(used, i)) continue;
-    ms_own_reportf(pass->program, pass->self_module, expr->pos,
+    ms_own_reportf(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE,
                    returns_ref ? "the closure's result is a part of `%N`, which is not marked `hold`; mark the parameter `hold` so the result borrows it"
                                : "the closure's result is a part of `%N`, but a closure returns a new value; build one from the part, or use the part in place",
                    params.ptr[i]->name);
@@ -798,7 +798,7 @@ static void esc_report_kept_fn_params(const Escapes *p, uint32_t mod) {
         continue;
       }
       if ((st->flags[param->id] & (EF_KEPT | EF_HELD)) == 0) continue;
-      ms_own_reportf(p->program, mod, param->pos,
+      ms_own_reportf(p->program, mod, param->pos, MS_CHECK_TYPE,
                      "the body keeps `%N`, so the signature must say so: write `move %N fn(...) Type`",
                      param->name, param->name);
     }
@@ -825,7 +825,7 @@ void ms_own_escapes(MsCheckProgram *program, uint32_t m) {
         !ms_own_method_mutates(program, facts, expr, false)) {
       continue;
     }
-    ms_own_reportf(program, m, expr->pos,
+    ms_own_reportf(program, m, expr->pos, MS_CODE(3000, 18),
                    "this method value changes `%E`, so it cannot be returned, stored or passed to a moving parameter; keep "
                    "it local, or write a closure that returns a new value instead of changing `%E`",
                    expr->u.member.left, expr->u.member.left);

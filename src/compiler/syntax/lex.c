@@ -312,7 +312,7 @@ bool ms_lex_source_ok(MsSpan source, uint32_t base_offset, uint32_t base_line, M
     at.line += b == '\n';
     at.column = b == '\n' ? 1u : at.column + (leading && b == '\t' ? 4u : 1u);
   }
-  *diag = (MsDiag){.pos = at, .message = ms_span_of_text("source must be valid UTF-8; re-save the file with UTF-8 encoding")};
+  *diag = (MsDiag){.pos = at, .message = ms_span_of_text("source must be valid UTF-8; re-save the file with UTF-8 encoding"), .code = MS_CODE(1001, 0)};
   return false;
 }
 

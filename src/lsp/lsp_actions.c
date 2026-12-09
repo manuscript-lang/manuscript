@@ -115,7 +115,7 @@ static void checker_fixes(Actions *actions, LspAnalysis *analysis) {
     const MsSpan file = lsp_absolute_file(analysis->arena, analysis->checked.graph.source_root, finding->file);
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path))) continue;
     const MsDiag *diag = &finding->diag;
-    const MsSpan code = ms_span_of_text(finding_code(finding));
+    const MsSpan code = ms_span_of_text(finding_code(finding, (char[MS_CODE_TEXT]){0}));
     const bool prelude = ms_span_is_text(code, "MS2003");
     if (!prelude && ms_span_starts_with_text(diag->replacement, "import ")) continue; /* its own action */
     LspRange shown;
@@ -516,7 +516,7 @@ static void add_imports(Actions *actions, LspAnalysis *analysis, const MsModule 
       ms_strbuild_append(&title, statements.ptr[k]);
       ms_strbuild_append_byte(&title, '`');
       append_edit(&edits, (LspRange){at, at}, ms_strbuild_span(&text));
-      append_diagnostic(&diagnostic, shown, finding->diag.message, ms_span_of_text(finding_code(finding)), "manuscript");
+      append_diagnostic(&diagnostic, shown, finding->diag.message, ms_span_of_text(finding_code(finding, (char[MS_CODE_TEXT]){0})), "manuscript");
       emit_with(actions, ms_strbuild_span(&title), "quickfix", ms_strbuild_span(&edits), ms_strbuild_span(&diagnostic), k == 0);
       ms_strbuild_free(&title);
       ms_strbuild_free(&edits);

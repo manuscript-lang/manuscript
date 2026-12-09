@@ -349,11 +349,11 @@ bool body_resolve_target(Body *body, const MsExpr *callee, MsTy expected, Target
 void body_deny_opaque_build(Body *body, const MsExpr *call, const Target *target) {
   if (target->nominal == MS_TY_NONE) return;
   if (target->ref.kind != MS_REF_CASE) {
-    (void)body_opaque_deniedf(body, call->pos, target->nominal, "it cannot be constructed here");
+    (void)body_opaque_deniedf(body, call->pos, target->nominal, MS_CODE(3000, 9), "it cannot be constructed here");
     return;
   }
   const MsExpr *callee = call->u.call.callee;
-  (void)body_opaque_deniedf(body, call->pos, target->nominal, "case %N cannot be built here",
+  (void)body_opaque_deniedf(body, call->pos, target->nominal, MS_CHECK_TYPE, "case %N cannot be built here",
                             callee->kind == MS_E_MEMBER ? callee->u.member.name : callee->u.sym);
 }
 
@@ -366,8 +366,9 @@ void ms_instance_free(MsInstance *instance) {
   *instance = (MsInstance){.message = ms_string_empty(), .conflict = SIZE_MAX};
 }
 
-static bool fail_instance(MsInstance *out, MsStrBuild *text) {
+static bool fail_instance(MsInstance *out, MsCode code, MsStrBuild *text) {
   out->message = ms_strbuild_finish(text);
+  out->code = code;
   return false;
 }
 
@@ -408,7 +409,7 @@ void ms_check_missing_message(MsCheckProgram *program, MsSpan name, const MsTy *
                    missing == 1 ? "an explicit type for" : "explicit types for", ms_strbuild_span(&list));
   ms_strbuild_free(&list);
   ms_strbuild_free(&parts);
-  (void)fail_instance(out, &text);
+  (void)fail_instance(out, MS_CODE(3080, 1), &text);
 }
 
 static bool is_own(const MsTy *vars, size_t count, MsTy ty) {
@@ -425,7 +426,7 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
     MsStrBuild text = ms_strbuild_new();
     if (nvars == 0) ms_check_appendf(program, &text, "nongeneric function cannot take type arguments; remove the [...] after %S", name);
     else ms_check_appendf(program, &text, "generic arity mismatch; expected %zu type arguments, found %zu", nvars, nexplicit);
-    return fail_instance(out, &text);
+    return fail_instance(out, nvars == 0 ? MS_CHECK_TYPE : MS_CODE(3080, 0), &text);
   }
   for (size_t i = 0; i < nexplicit; i++) bound[i] = ms_ty_is_invalid(types, explicit_args[i]) ? MS_TY_NONE : explicit_args[i];
   const size_t nparams = ms_ty_param_count(types, callee);
@@ -448,7 +449,7 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
                                      "parameter, so make them the same type or give type arguments explicitly, e.g. f[Int](...)");
       out->conflict = idx;
       for (size_t i = 0; i < nvars; i++) ms_ty_list_push(&out->args, bound[i]);
-      return fail_instance(out, &text);
+      return fail_instance(out, MS_CODE(3080, 0), &text);
     }
   }
   const MsTy result = ms_ty_result(types, callee);
@@ -498,7 +499,7 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
   for (size_t i = 0; i < nvars; i++) {
     MsString why = ms_string_empty();
     if (!ms_check_bounds_hold_with(program, variables[i], bound[i], variables, bound, nvars,
-                                   i < nexplicit ? "use a type that implements it" : "pass a type that already implements it", &why)) {
+                                   i < nexplicit ? "use a type that implements it" : "pass a type that already implements it", &why, &out->code)) {
       out->message = why;
       return false;
     }

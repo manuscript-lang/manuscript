@@ -398,7 +398,7 @@ static void note_keep(Borrows *pass, const MsExpr *kept) {
     keep_list_push(&pass->keeps, keep);
   } else if (call != NULL && ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, call->id)->callee) &&
              borrows_temporary(pass, call)) {
-    ms_own_reportf(pass->program, pass->module, call->pos,
+    ms_own_reportf(pass->program, pass->module, call->pos, MS_CHECK_TYPE,
                    "`%E` borrows a temporary value that is gone when this statement ends; bind the owner to a name first and borrow from that name, or build the value you keep directly",
                    call);
   }
@@ -473,7 +473,8 @@ static bool returned_view(const Borrows *pass, const MsExpr *value, MsName *loca
   return true;
 }
 
-static bool describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *text) {
+/* Appends why returning `value` is refused and returns the diagnostic's code, or 0 when it is allowed. */
+static MsCode describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *text) {
   MsName local = 0;
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   const MsNativeGet get = ty == MS_TY_NONE ? MS_NATIVE_GET_NONE : ms_own_native_get(pass->program, pass->facts, value);
@@ -482,7 +483,7 @@ static bool describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *te
     ms_own_appendf(pass->program, text,
                    "cannot return a view of `%S`: a returned `%s` is owned and a view only borrows `%S`; return the owner itself (`move` it at its last use), build the result directly, or return the view with a `hold` parameter and `&` result so the caller borrows it too",
                    name, ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) ? "Bytes" : "String", name);
-    return true;
+    return MS_CHECK_TYPE;
   }
   if (!pass->ref_result && value->kind == MS_E_CALL && value->u.call.callee->kind == MS_E_MEMBER &&
       (ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) || ms_ty_is(&pass->program->types, ty, MS_BUILTIN_String)) &&
@@ -490,7 +491,7 @@ static bool describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *te
     ms_own_appendf(pass->program, text,
                    "`%E` borrows a temporary value that is gone when this function returns; return the owner itself or build the result directly, or declare the result `&` with a `hold` parameter so the caller keeps the owner",
                    value);
-    return true;
+    return MS_CHECK_TYPE;
   }
   const bool ref_read = ms_own_call_receiver(value) != NULL && ms_facts_call(pass->facts, value->id) != NULL &&
                         ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, value->id)->callee);
@@ -499,7 +500,7 @@ static bool describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *te
     ms_own_appendf(pass->program, text,
                    "`%E` reads an element that `%E` keeps, and this position would close it a second time; use it in place",
                    value, receiver);
-    return true;
+    return MS_CHECK_TYPE;
   }
   const bool nullable_or = value->kind == MS_E_BINARY && value->op == MS_B_OR &&
                            ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Nullable);
@@ -509,9 +510,9 @@ static bool describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *te
     ms_own_appendf(pass->program, text,
                    "cannot move `%E%s` out: it is read in place from `%E`, which keeps it; it has one owner and no `clone`, so use it in place or move `%E` itself",
                    nullable_or ? receiver : value, nullable_or ? " or .." : "", receiver, receiver);
-    return true;
+    return MS_CODE(3000, 11);
   }
-  return false;
+  return 0;
 }
 
 static bool lends_collection(const Borrows *pass, const MsExpr *call) {
@@ -535,7 +536,7 @@ static void note_return(Borrows *pass, const MsStmt *stmt) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
-  if (describe_returned(pass, stmt->u.expr, &text)) keep_list_push(&pass->keeps, (Keep){.kept = stmt->u.expr, .returned = true});
+  if (describe_returned(pass, stmt->u.expr, &text) != 0) keep_list_push(&pass->keeps, (Keep){.kept = stmt->u.expr, .returned = true});
   else {
     const MsExpr *call = kept_call(stmt->u.expr);
     if (call != NULL && lends_collection(pass, call)) note_keep(pass, stmt->u.expr);
@@ -609,7 +610,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
       if (part != MS_TY_NONE && owner != MS_TY_NONE && part != owner &&
           ms_own_close_method(pass->program, owner, close) != NULL &&
           ms_check_holds_resource(pass->program, part) && !ms_check_property(pass->program, part, MS_PROPERTY_CLONABLE)) {
-        ms_own_reportf(pass->program, pass->module, call->pos,
+        ms_own_reportf(pass->program, pass->module, call->pos, MS_CHECK_TYPE,
                        "`%E` borrows a part of a temporary that closes when this statement ends; bind the owner first and borrow from it",
                        call);
       }
@@ -671,13 +672,13 @@ static MsName call_name(const MsExpr *call) {
 static void report_keep(Borrows *pass, const Keep *keep) {
   if (keep->returned) {
     MsStrBuild text = ms_strbuild_new();
-    if (describe_returned(pass, keep->kept, &text)) {
-      ms_check_report(pass->program, pass->module, keep->kept->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-    } else ms_strbuild_free(&text);
+    const MsCode code = describe_returned(pass, keep->kept, &text);
+    if (code != 0) ms_check_report(pass->program, pass->module, keep->kept->pos, code, ms_strbuild_finish(&text));
+    else ms_strbuild_free(&text);
     return;
   }
   if (!lends_collection(pass, keep->source.call) && ms_own_native_get(pass->program, pass->facts, keep->kept) != MS_NATIVE_GET_NONE) {
-    ms_own_reportf(pass->program, pass->module, keep->kept->pos,
+    ms_own_reportf(pass->program, pass->module, keep->kept->pos, MS_CHECK_TYPE,
                    "`%E` reads an element that `%E` keeps, and this position would own it too; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort",
                    keep->kept, keep->kept->u.call.callee->u.member.left);
     return;
@@ -685,7 +686,7 @@ static void report_keep(Borrows *pass, const Keep *keep) {
   const MsExpr *base = keep->source.call;
   const MsCall *fact = ms_facts_call(pass->facts, base->id);
   const bool native = fact != NULL && !ms_own_is_fn_or_method(fact->callee.kind);
-  ms_own_reportf(pass->program, pass->module, keep->kept->pos,
+  ms_own_reportf(pass->program, pass->module, keep->kept->pos, MS_CHECK_TYPE,
                  native ? "`%N` borrows `%S`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort"
                         : "`%N` returns a reference into `%S`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort",
                  native ? call_name(base) : call_name(keep->kept), ms_own_place_text(pass->source, keep->source.place));
@@ -695,9 +696,10 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
   const MsPos start = change->pos;
   if (change->end <= start.offset || change->end > pass->source.len) return;
   const char *verb = change->assign ? "reassign" : change->moved ? "move" : "change";
+  const MsCode moving = !change->assign && change->moved ? MS_CODE(3000, 11) : MS_CHECK_TYPE;
   const MsSpan written = {pass->source.ptr + start.offset, change->end - start.offset};
   if (borrow->loop) {
-    ms_own_reportf(pass->program, pass->module, at,
+    ms_own_reportf(pass->program, pass->module, at, moving,
                    "cannot %s `%S` while the loop at %u:%u iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`); a `.clone()` to loop over copies everything",
                    verb, written, borrow->at.line, borrow->at.column);
     return;
@@ -707,7 +709,7 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
                      : borrow->mutable_ ? "borrows it (mutable borrow, at"
                                         : "borrows it (binding of a part of it, at";
   const char *tail = (borrow->captured || borrow->method_value) ? "" : "; end its initializer with `.clone()` only if it needs its own value";
-  ms_own_reportf(pass->program, pass->module, at,
+  ms_own_reportf(pass->program, pass->module, at, moving,
                  "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or reorder so the change comes after its last use%s",
                  verb, written, borrow->name, role, borrow->at.line, borrow->at.column, borrow->name, tail);
 }
@@ -727,7 +729,7 @@ static void borrows_judge(Borrows *pass, MsStmts body) {
     for (size_t at = 0; change->lambda != NULL && at < pass->kept.len; at++) {
       if (pass->kept.ptr[at] == change->lambda && !res && change->end > change->pos.offset && change->end <= pass->source.len) {
         const MsSpan span = {pass->source.ptr + change->pos.offset, change->end - change->pos.offset};
-        ms_own_reportf(pass->program, pass->module, change->at,
+        ms_own_reportf(pass->program, pass->module, change->at, MS_CHECK_TYPE,
                        "this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `%S`; send changes through a pipe to one owner, or build the changed value inside the closure and return it",
                        span);
         break;

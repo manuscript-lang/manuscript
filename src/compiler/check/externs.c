@@ -70,8 +70,8 @@ static bool crosses_native(const Body *body, MsTy ty) {
   return crosses_element(body, ty);
 }
 
-static void externs_report(Body *body, MsPos pos, MsStrBuild text) {
-  ms_check_report(body->program, body->module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+static void externs_report(Body *body, MsPos pos, MsCode code, MsStrBuild text) {
+  ms_check_report(body->program, body->module, pos, code, ms_strbuild_finish(&text));
 }
 
 static void append_c_type_name(Body *body, MsStrBuild *out, MsTy ty) {
@@ -217,7 +217,7 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
     const MsLocal *local = root != NULL && root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
     if (local != NULL && !local->is_var) {
       const MsSpan lname = ms_names_span(body->program->names, local->name);
-      ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, call->pos, MS_CODE(3060, 0),
                        "cannot assign through immutable binding %S; declare it with 'var %S = ...'", lname, lname);
     } else if (local == NULL) {
       ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
@@ -300,7 +300,7 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
       append_c_type_name(body, &text, checked);
       ms_strbuild_append_text(&text, ", which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr "
                                      "and other C structs (extern types with fields)");
-      externs_report(body, af->pos, text);
+      externs_report(body, af->pos, MS_CHECK_TYPE, text);
     }
   }
 }
@@ -320,7 +320,7 @@ static void check_c_struct_bytes(Body *body, MsPos pos, MsName fn_name, MsTy ty,
                             "one goes through a Ptr[", bytes, MAX_C_STRUCT_BYTES);
   append_c_type_name(body, &text, ty);
   ms_strbuild_append_byte(&text, ']');
-  externs_report(body, pos, text);
+  externs_report(body, pos, pname.len != 0 ? MS_CODE(3000, 18) : MS_CHECK_TYPE, text);
 }
 
 static void check_result(Body *body, const MsFunc *func, MsTy result) {
@@ -362,14 +362,14 @@ static void check_result(Body *body, const MsFunc *func, MsTy result) {
       ms_strbuild_append_text(&text, "extern Result value has type ");
       append_c_type_name(body, &text, ok);
       ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern Result holds %s, or Void", CROSSES);
-      externs_report(body, pos, text);
+      externs_report(body, pos, MS_CHECK_TYPE, text);
     }
   } else if (!ms_ty_is(types, result, MS_BUILTIN_Void) && !crosses_native(body, result)) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "extern result has type ");
     append_c_type_name(body, &text, result);
     ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern returns %s, or Void", CROSSES);
-    externs_report(body, pos, text);
+    externs_report(body, pos, MS_CHECK_TYPE, text);
   } else {
     check_nested_ptr(body, pos, result);
   }
@@ -395,7 +395,7 @@ static void check_c_function(Body *body, const MsFunc *func, MsTy fn_ty) {
                        func->name, pname);
       append_c_type_name(body, &text, ty);
       ms_strbuild_append_text(&text, ", which C cannot take; a C function takes sized numbers, Int, Float, Bool, Ptr and C structs (extern types with fields)");
-      externs_report(body, func->params.ptr[i]->pos, text);
+      externs_report(body, func->params.ptr[i]->pos, MS_CODE(3000, 18), text);
     }
   }
   if (func->result != NULL) {
@@ -407,7 +407,7 @@ static void check_c_function(Body *body, const MsFunc *func, MsTy fn_ty) {
                        func->name);
       append_c_type_name(body, &text, result);
       ms_strbuild_append_text(&text, ", which C cannot take; a C function takes sized numbers, Int, Float, Bool, Ptr and C structs (extern types with fields)");
-      externs_report(body, func->result->pos, text);
+      externs_report(body, func->result->pos, MS_CHECK_TYPE, text);
     }
   }
 }
@@ -436,13 +436,13 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
     const MsTy ty = ms_ty_params(types, fn_ty)[i].ty;
     const MsSpan pname = ms_names_span(body->program->names, p->name);
     if (p->is_mutable) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE(3000, 18),
                        "extern parameter %S cannot be var; a native borrows its arguments", pname);
     } else if ((p->moving && (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION)) || p->holding) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE(3000, 18),
                        "extern parameter %S cannot be %s; a native borrows its arguments", pname, p->moving ? "move" : "hold");
     } else if (p->def != NULL && !p->implied_default) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE(3000, 18),
                        "extern parameter %S cannot have a default; the native symbol takes every argument", pname);
     } else if (ty != MS_TY_NONE && ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
       const MsTy r = ms_ty_row(types, ty)->result;
@@ -450,7 +450,7 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
                 (r == MS_TY_NONE || ms_ty_is(types, r, MS_BUILTIN_Void) || (crosses_element(body, r) && !user_extern(body, r)));
       for (size_t a = 0; ok && a < ms_ty_param_count(types, ty); a++) ok = crosses_element(body, ms_ty_params(types, ty)[a].ty);
       if (!ok) {
-        ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, p->pos, MS_CODE(3000, 18),
                          "extern parameter %S has type %T, which cannot cross the native boundary; a function an extern takes has at most %zu parameters of sized numbers, Bool, String, Bytes or extern types this program declares, and returns a number, Bool, String, Bytes or Void",
                          pname, ty, (size_t)MAX_CALLBACK_PARAMS);
       }
@@ -462,7 +462,7 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
       append_c_type_name(body, &text, ty);
       ms_strbuild_append_text(&text, ", which cannot cross the native boundary; an extern takes sized numbers, Bool, "
                                      "String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them");
-      externs_report(body, p->pos, text);
+      externs_report(body, p->pos, MS_CODE(3000, 18), text);
     } else if (ty != MS_TY_NONE) {
       check_nested_ptr(body, p->pos, ty);
     }
@@ -574,7 +574,7 @@ void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty)
   const MsTyParam *params = ms_ty_params(types, fn_ty);
   for (size_t i = 0; i < ms_ty_param_count(types, fn_ty); i++) {
     if (!ms_ty_has_invalid(types, params[i].ty) && !c_value(body, params[i].ty)) {
-      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, pos, MS_CODE(3000, 18),
                        "`%s` parameter type %T is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)", name, params[i].ty);
     }
   }

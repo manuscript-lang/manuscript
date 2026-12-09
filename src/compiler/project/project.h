@@ -33,6 +33,7 @@ typedef struct MsProjectError {
   MsSpan message;  /* MS_PERR_MESSAGE, and the cause of MS_PERR_MANIFEST */
   MsSpan file;     /* MS_PERR_MANIFEST: where it was found */
   MsPos position;  /* MS_PERR_MANIFEST */
+  MsCode code;     /* the diagnostic code when it is not the resolution default */
 } MsProjectError;
 
 /* The text of the error, in the arena. */
