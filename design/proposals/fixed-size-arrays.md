@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-08, checked against `7c750833`). Skeptical review 1 rejected the "list with fixed length" form (no `N` parameter, two layouts under one name); this revision follows it.
 * Authors: Claude for [Chinmay](https://github.com/chinmaymk)
-* Implementation: not yet implemented
+* Implementation: stage 2 first cut (locals and parameters of `String` and record elements) in the owned-array PR; results and record fields follow
 * Direction (Chinmay, 2026-12-08): "this should be a real thing we can use everywhere, c ffi just happens to use it"; "arrays should not have heap allocating, that defeats the purpose". Spelling `Array[T, N]` chosen in #8613.
 
 ## Summary

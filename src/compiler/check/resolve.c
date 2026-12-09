@@ -363,6 +363,25 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
 
 enum { MAX_DECLARED_PARAMS = 32, MAX_FUNCTION_TYPE_PARAMS = 16 };
 
+/* Outside `extern type` an array holds plain values: sized numbers, Float, Bool and other arrays. */
+static bool plain_element(const MsCheckProgram *program, MsTy elem) {
+  const MsBuiltin b = ms_ty_builtin(&program->types, elem);
+  return ms_ty_array(&program->types, elem, NULL, NULL) || ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
+}
+
+/* An array of Strings or records is a pointer to frame storage until holders carry it inline, so it may not escape its frame. */
+static bool owned_array(const MsCheckProgram *program, MsTy ty) {
+  MsTy elem = MS_TY_NONE;
+  return ms_ty_array(&program->types, ty, NULL, &elem) && !plain_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE;
+}
+
+static void reject_escaping_array(Resolver *resolver, MsPos pos, MsTy ty, const char *where) {
+  if (resolver->report && owned_array(resolver->program, ty)) {
+    ms_check_reportf(resolver->program, resolver->module, pos, MS_CHECK_TYPE,
+                     "%T cannot be %s yet: its storage lives in the frame that made it; pass it as a parameter or use List[T]", ty, where);
+  }
+}
+
 MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result) {
   MsCheckProgram *program = resolver->program;
   if (resolver->report && params.len > MAX_DECLARED_PARAMS) {
@@ -372,18 +391,13 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
   MsTyParamList list = {0};
   resolver_params(resolver, params, &list);
   const MsTy returns = result != NULL ? resolver_type(resolver, result) : resolver_primitive(program, MS_BUILTIN_Void);
+  if (result != NULL) reject_escaping_array(resolver, result->pos, returns, "returned");
   const MsName fn = ms_names_intern(program->names, ms_span_of_text("fn"));
   const MsTy function = ms_ty_intern(&program->types, &(MsTyDesc){
       .name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = list.ptr, .param_count = (uint32_t)list.len,
       .result = returns, .result_ref = result != NULL && result->is_ref});
   ms_ty_param_list_free(&list);
   return function;
-}
-
-/* Outside `extern type` an array holds plain values: sized numbers, Float, Bool and other arrays. */
-static bool plain_element(const MsCheckProgram *program, MsTy elem) {
-  const MsBuiltin b = ms_ty_builtin(&program->types, elem);
-  return ms_ty_array(&program->types, elem, NULL, NULL) || ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
 }
 
 static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
@@ -416,6 +430,10 @@ static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
   const MsTy resolved = type->kind == MS_TYPE_FN ? resolver_function(resolver, type->params, type->result)
                         : type->kind == MS_TYPE_ARRAY ? resolver_array(resolver, type) : named_type(resolver, type);
+  const MsTy *args = ms_ty_args(&resolver->program->types, resolved);
+  for (uint32_t i = 0; resolved != MS_TY_NONE && !ms_ty_array(&resolver->program->types, resolved, NULL, NULL) && i < ms_ty_arg_count(&resolver->program->types, resolved) && i < type->args.len; i++) {
+    reject_escaping_array(resolver, type->args.ptr[i]->pos, args[i], "held by another type");
+  }
   if (resolver->module < resolver->program->user_modules) {
     ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){.module = resolver->module, .node = type->id, .ty = resolved});
   }
@@ -564,6 +582,9 @@ static void resolve_symbol(Resolver *resolver, MsSymbol *symbol) {
     resolver->allow_c_array = decl->u.type.external;
     resolver_params(resolver, decl->u.type.fields, &def->fields);
     resolver->allow_c_array = prev_arr;
+    for (uint32_t i = 0; !decl->u.type.external && i < def->fields.len && i < decl->u.type.fields.len; i++) {
+      if (decl->u.type.fields.ptr[i]->ty != NULL) reject_escaping_array(resolver, decl->u.type.fields.ptr[i]->ty->pos, def->fields.ptr[i].ty, "a field");
+    }
     break;
   }
   case MS_D_ENUM:
