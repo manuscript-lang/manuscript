@@ -52,6 +52,8 @@ void ms_ctx_switch(uintptr_t *save, uintptr_t next, const uintptr_t *teb) MS_NON
 void ms_ctx_call_on_stack(uintptr_t top, void (*function)(void *), void *argument, uintptr_t *save,
                           const uintptr_t *teb) MS_NONNULL_ARGS(2, 4);
 uintptr_t ms_ctx_initial_sp(uint8_t *top, MsCtxEntry entry) MS_NONNULL;
+/* Runs `function(argument)` on the committed stack slot at `base` (MS_STACK_SLOT long) and returns to this stack. */
+void ms_ctx_run_on_slot(uint8_t *base, void (*function)(void *), void *argument) MS_NONNULL_ARGS(1, 2);
 void ms_ctx_teb_stack(uintptr_t out[MS_CTX_TEB_WORDS]) MS_NONNULL;
 
 typedef struct MsStackEntry {
@@ -242,6 +244,7 @@ typedef struct MsSched {
 
   MsStacks stacks;
   uint8_t *zombie_stack; /* the finished task's stack, released once its successor runs */
+  uint8_t *poll_stack;   /* a slot the I/O poll runs on, so a parked task's stack keeps only its own frames */
   size_t zombie_stack_length;
   MsTask *zombie_task;   /* the finished task's record, freed the same way */
   MsTask *spare_tasks;   /* finished records kept for the next task, chained through `argument`; their lists keep their buffers */

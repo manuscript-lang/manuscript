@@ -92,8 +92,8 @@ test('move and hold are keywords only as ownership modes', () => {
 });
 
 test('all compiler keywords have scopes; contextual and retired words stay identifiers', () => {
-  const table = fs.readFileSync(path.join(root, 'src/compiler/syntax/token.c'), 'utf8');
-  const keywords = [...table.matchAll(/KW\("(\w+)", MS_T_/g)].map(match => match[1]).filter(word => word !== '_');
+  const table = fs.readFileSync(path.join(root, 'src/compiler/syntax/token.h'), 'utf8');
+  const keywords = [...table.matchAll(/X\(\w+, "([a-z]+)"/g)].map(match => match[1]);
   assert.ok(keywords.length >= 25, 'Read the current compiler keyword inventory');
   for (const word of keywords) {
     assertScopes(word, [[word, ['true', 'false', 'void'].includes(word) ? 'kc' : 'k']]);

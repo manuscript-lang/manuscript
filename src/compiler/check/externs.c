@@ -468,7 +468,8 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   if (!body_is_raw_ptr(types, receiver)) return;
   const MsSpan op = ms_names_span(body->program->names, callee->u.member.name);
   const MsTy elem = ms_ty_args(types, receiver)[0];
-  if ((!ms_span_is_text(op, "read") && !ms_span_is_text(op, "copy")) || c_pointee_ok(body, elem) ||
+  const bool moves_value = ms_span_is_text(op, "read") || ms_span_is_text(op, "write") || ms_span_is_text(op, "copy");
+  if (!moves_value || c_pointee_ok(body, elem) ||
       (is_std_c_module(body, body->module) && ms_ty_kind(types, elem) == MS_TY_VARIABLE)) return;
   ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_TYPE,
                    "%s.%S needs a pointer to a C value or C struct (sized number, Int, Float, Bool, nullable Ptr/ConstPtr, or C struct), but %T points at %T",

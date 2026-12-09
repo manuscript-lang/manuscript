@@ -53,7 +53,8 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_BIND) ms_walk_pattern(stmt->u.bind.pattern, declare_name, s);
   else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) ms_walk_pattern(stmt->u.branch.binding, declare_name, s);
   else if (stmt->kind == MS_S_FOR && ref != NULL && ref->local < s->fn->nvars) s->declared[ref->local] = 1;
-  else if (stmt->kind == MS_S_ASSIGN) {
+  else if (stmt->kind == MS_S_ASSIGN && !(stmt->u.assign.target != NULL && fn_is_c_place(s->fn, stmt->u.assign.target))) {
+    /* a write into a captured `CMemory` changes its C memory, not the capture */
     const MsExpr *root = fn_place_root(stmt->u.assign.target, true, false);
     const MsRef *tref = ms_facts_ref(s->fn->facts, root != NULL && root->kind == MS_E_NAME ? root->id : stmt->id);
     push_mut(s, tref, root != NULL && root->kind == MS_E_NAME ? root->u.sym : (stmt->u.assign.member_target ? 0 : stmt->u.assign.name));
@@ -80,7 +81,9 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
     }
     for (uint32_t i = 0; call != NULL && i < call->arg_count; i++) {
       if ((call->args[i].flags & MS_PARAM_VAR) == 0 || call->args[i].source != MS_ARG_WRITTEN) continue;
-      const MsExpr *root = fn_place_root(fn_written_arg(expr, call->args[i].node.node), true, true);
+      const MsExpr *written = fn_written_arg(expr, call->args[i].node.node);
+      if (written != NULL && fn_is_c_place(s->fn, written)) continue; /* C memory changes, not the capture */
+      const MsExpr *root = fn_place_root(written, true, true);
       if (root != NULL && root->kind == MS_E_NAME) push_mut(s, ms_facts_ref(s->fn->facts, root->id), root->u.sym);
     }
   }
@@ -105,7 +108,7 @@ static void find_captures(LowerFn *fn, const MsExpr *lambda, LowerCapture **out,
     for (uint32_t k = 0; ref->kind == MS_REF_PARAM && !bound && k < s.ninner; k++) bound = is_own_param(s.inner[k], sym, ref);
     bool dup = false;
     for (uint32_t k = 0; !bound && k < used; k++) dup |= caps[k].kind == ref->kind && caps[k].index == ref->local && caps[k].name == sym;
-    if (!bound && !dup) caps[used++] = (LowerCapture){(uint8_t)ref->kind, false, false, ref->local, sym, s.uses[i].expr, MIR_VOID, MIR_VOID};
+    if (!bound && !dup) caps[used++] = (LowerCapture){(uint8_t)ref->kind, false, false, MIR_VOID, ref->local, sym, s.uses[i].expr, MIR_VOID, MIR_VOID};
   }
   bool *chg = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, (size_t)used + 1);
   for (uint32_t m = 0; m < s.nmuts; m++) {
@@ -176,6 +179,8 @@ MirValue fn_lambda(LowerFn *fn, const MsExpr *expr) {
   bool borrows = false;
   uint32_t nclosers = 0;
   for (uint32_t i = 0; i < count; i++) {
+    caps[i].c_view = caps[i].kind == MS_REF_LOCAL && caps[i].index < fn->nvars ? fn->c_view[caps[i].index] : MIR_VOID;
+    if (caps[i].c_view != MIR_VOID) { caps[i].ty = MIR_PTR; values[i] = mir_b_use_var(&fn->b, fn->vars[caps[i].index] - 1); continue; }
     if (changed[i] && !escapes) {
       const uint32_t at = caps[i].kind == MS_REF_LOCAL ? caps[i].index : fn->nvars + caps[i].index;
       const bool in_range = caps[i].kind == MS_REF_LOCAL ? caps[i].index < fn->nvars : caps[i].index < LOWER_MAX_CLOSING_PARAMS;
@@ -272,6 +277,7 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
       if (c->kind == MS_REF_LOCAL) {
         if (c->index >= fn.nvars) { ok = fn_fail(&fn, "a captured local is outside the function's locals"); break; }
         fn.vars[c->index] = fn.cap_vars[i] + 1;
+        fn.c_view[c->index] = c->c_view;
       }
     }
   }
