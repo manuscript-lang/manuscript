@@ -8,10 +8,12 @@ import (
 	h1_ensure_ints,
 	h1_group_add_value,
 	h1_group_insert,
-	h1_group_search,
 	h1_push_value,
 	has_token_ci from "@std/internal/http_h1_hdrs.ms",
-	CANON_LOWER, CANON_UPPER, header_eq_ci_range from "@std/internal/http_headers.ms",
+	CANON_LOWER,
+	CANON_UPPER,
+	header_eq_ci_range,
+	header_search from "@std/internal/http_headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -451,7 +453,7 @@ fn var RawScan.header_line(hold raw Bytes, var rh H1RawHdrs) Void {
 	}
 
 	nlen := colon - self.pos
-	g := h1_group_search(rh, raw, raw.view(self.pos, colon), self.all_canon)
+	g := header_search(rh.groups, rh.gc, raw, raw.view(self.pos, colon), self.all_canon)
 
 	if g.found {
 		h1_group_add_value(rh, g.at, vpos, vend - vpos)

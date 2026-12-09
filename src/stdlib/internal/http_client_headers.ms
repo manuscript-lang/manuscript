@@ -8,11 +8,8 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ascii_eq_fold,
-	ascii_str_eq_fold,
-	slice_bytes,
-	trim_ows,
-	valid_header_name from "@std/internal/http_client_util.ms",
+	slice_bytes, trim_ows from "@std/internal/http_client_util.ms",
+	header_eq_ci, header_valid_name from "@std/internal/http_headers.ms",
 	HttpUrl,
 	http_url_host,
 	http_url_is_https,
@@ -31,7 +28,9 @@ export type CurlHeaderPlan {
 // curl sets itself.
 export fn outgoing_headers_valid(fields HttpHeaders) Bool {
 	for name in fields.names() {
-		if not valid_header_name(name) or is_reserved_header(name) { return false }
+		if not header_valid_name(name.view_bytes()) or is_reserved_header(name) {
+			return false
+		}
 		if not values_valid(fields, name) { return false }
 	}
 
@@ -101,8 +100,9 @@ fn valid_header_value(value Bytes) Bool {
 
 fn is_reserved_header(name String) Bool {
 	return (
-		ascii_str_eq_fold(name, "Host") or ascii_str_eq_fold(name, "Content-Length")
-		or ascii_str_eq_fold(name, "Transfer-Encoding")
+		header_eq_ci(name.view_bytes(), "Host")
+		or header_eq_ci(name.view_bytes(), "Content-Length")
+		or header_eq_ci(name.view_bytes(), "Transfer-Encoding")
 	)
 }
 
@@ -118,7 +118,7 @@ fn values_valid(fields HttpHeaders, name String) Bool {
 
 fn has_header(fields HttpHeaders, target String) Bool {
 	for name in fields.names() {
-		if ascii_str_eq_fold(name, target) { return true }
+		if header_eq_ci(name.view_bytes(), target) { return true }
 	}
 	return false
 }
@@ -156,7 +156,7 @@ fn copy_values(var out HttpHeaders, hop HttpHeaders, name String) Void {
 }
 
 fn domain_or_subdomain(sub, parent String) Bool {
-	if ascii_str_eq_fold(sub, parent) { return true }
+	if header_eq_ci(sub.view_bytes(), parent) { return true }
 	if ip_parse(sub.view_bytes()) != null or ip_parse(parent.view_bytes()) != null {
 		return false
 	}
@@ -166,35 +166,37 @@ fn domain_or_subdomain(sub, parent String) Bool {
 	if sn <= pn or sub.view_bytes().get(sn - pn - 1).to_int() != 46 { return false }
 
 	tail := slice_bytes(sub.view_bytes(), sn - pn, sn)
-	return ascii_eq_fold(tail, parent.view_bytes())
+	return header_eq_ci(tail, parent)
 }
 
 fn describes_body(name String) Bool {
 	return (
-		ascii_str_eq_fold(name, "Content-Type")
-		or ascii_str_eq_fold(name, "Content-Encoding")
-		or ascii_str_eq_fold(name, "Content-Language")
-		or ascii_str_eq_fold(name, "Content-Location")
+		header_eq_ci(name.view_bytes(), "Content-Type")
+		or header_eq_ci(name.view_bytes(), "Content-Encoding")
+		or header_eq_ci(name.view_bytes(), "Content-Language")
+		or header_eq_ci(name.view_bytes(), "Content-Location")
 	)
 }
 
 fn is_credential(name String) Bool {
 	return (
-		ascii_str_eq_fold(name, "Authorization")
-		or ascii_str_eq_fold(name, "Www-Authenticate")
-		or ascii_str_eq_fold(name, "Cookie") or ascii_str_eq_fold(name, "Cookie2")
+		header_eq_ci(name.view_bytes(), "Authorization")
+		or header_eq_ci(name.view_bytes(), "Www-Authenticate")
+		or header_eq_ci(name.view_bytes(), "Cookie")
+		or header_eq_ci(name.view_bytes(), "Cookie2")
 	)
 }
 
 fn is_origin_credential(name String) Bool {
 	return (
-		ascii_str_eq_fold(name, "Authorization") or ascii_str_eq_fold(name, "Cookie")
-		or ascii_str_eq_fold(name, "Proxy-Authorization")
+		header_eq_ci(name.view_bytes(), "Authorization")
+		or header_eq_ci(name.view_bytes(), "Cookie")
+		or header_eq_ci(name.view_bytes(), "Proxy-Authorization")
 	)
 }
 
 fn redirect_drops(name String, keep_body, sub, same Bool) Bool {
-	if ascii_str_eq_fold(name, "Referer") { return true }
+	if header_eq_ci(name.view_bytes(), "Referer") { return true }
 	return (
 		(not keep_body and describes_body(name)) or (not sub and is_credential(name))
 		or (not same and is_origin_credential(name))
