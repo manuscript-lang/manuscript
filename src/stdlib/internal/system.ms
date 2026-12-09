@@ -2,7 +2,15 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CSize, CUInt, ConstPtr, Ptr, c_memory, pointer_to from "@std/c.ms",
+	CChar,
+	CInt,
+	CMemory,
+	CSize,
+	CUInt,
+	ConstPtr,
+	Ptr,
+	c_memory,
+	pointer_to from "@std/c.ms",
 	CpuInfo,
 	MemoryUsage,
 	NetworkInterface,
@@ -83,31 +91,32 @@ fn clamp_i64(v UInt64) Int {
 	return v.to_int() or 9223372036854775807
 }
 
+// Fills `buf` with the home directory or the host name, `sz` holding its capacity in
+// and the length out; returns libuv's status.
+fn fill_uv_text(homedir Bool, buf CMemory[UInt8], var sz CSize) CInt {
+	if homedir { return uv_os_homedir(buf.pointer(), pointer_to(sz)) }
+	return uv_os_gethostname(buf.pointer(), pointer_to(sz))
+}
+
 fn query_uv_text(homedir Bool) String! {
 	var sz CSize = 1024
 	var buf = c_memory[UInt8](1024)?
-	var rc = if homedir {
-		uv_os_homedir(buf.pointer(), pointer_to(sz))
-	} else {
-		uv_os_gethostname(buf.pointer(), pointer_to(sz))
-	}
+	var rc = fill_uv_text(homedir, buf, sz)
 
 	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
 		need := sz.to_int() or 2048
 		buf = c_memory[UInt8](need)?
 		sz = need.to_uint64() or 2048
-		rc = if homedir {
-			uv_os_homedir(buf.pointer(), pointer_to(sz))
-		} else {
-			uv_os_gethostname(buf.pointer(), pointer_to(sz))
-		}
+		rc = fill_uv_text(homedir, buf, sz)
 	}
 
 	if rc < 0 { msstd_uv_fail(rc.to_int(), "sys", "")? }
+	return decode_utf8_or_enotsup(until_nul(buf.to_bytes())?)
+}
 
-	raw := buf.to_bytes()
+fn until_nul(raw Bytes) Bytes! {
 	end := raw.index_of_byte(0) or raw.length()
-	return decode_utf8_or_enotsup(raw.slice(0, end)?)
+	return raw.slice(0, end)
 }
 
 export fn msstd_system_metrics() MetricsSnapshot! {

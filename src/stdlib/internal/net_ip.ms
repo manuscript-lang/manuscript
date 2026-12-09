@@ -147,6 +147,14 @@ fn read_groups(text Bytes, start, limit Int) GroupsResult {
 	return GroupsResult(groups: groups, next: at, ended_v4: false)
 }
 
+// Whether the bytes at `at` are `::`.
+fn is_double_colon(text Bytes, at Int) Bool {
+	return (
+		at + 1 < text.length() and text.get(at).to_int() == 58
+		and text.get(at + 1).to_int() == 58
+	)
+}
+
 fn parse_v6(text Bytes) ParsedIp? {
 	n := text.length()
 	head := read_groups(text, 0, 8)
@@ -158,12 +166,7 @@ fn parse_v6(text Bytes) ParsedIp? {
 	var at = head.next
 
 	if head.groups.length() < 8 {
-		if (
-			head.ended_v4 or at + 1 >= n or text.get(at).to_int() != 58
-			or text.get(at + 1).to_int() != 58
-		) {
-			return null
-		}
+		if head.ended_v4 or not is_double_colon(text, at) { return null }
 
 		at += 2
 
@@ -311,18 +314,24 @@ fn split_bracketed(raw Bytes) HostPort? {
 	return HostPort(host: host.decode_utf8() or "", port: port.decode_utf8() or "")
 }
 
+// The index after the last `:` of `raw`, or 0 when it has none.
+fn after_last_colon(raw Bytes) Int {
+	var colon = raw.length()
+	while colon > 0 and raw.get(colon - 1).to_int() != 58 { colon -= 1 }
+	return colon
+}
+
 export fn split_host_port(text String) HostPort? {
 	raw := text.view_bytes()
 	if raw.is_empty() { return null }
 	if raw.get(0).to_int() == 91 { return split_bracketed(raw) }
 
-	var colon = raw.length()
-	while colon > 0 and raw.get(colon - 1).to_int() != 58 { colon -= 1 }
+	colon := after_last_colon(raw)
 	if colon == 0 { return null }
 
 	host := raw.view(0, colon - 1)
 	port := raw.view(colon, raw.length())
-	if (host.index_of_byte(58) != null or has_bracket(host) or has_bracket(port)) {
+	if host.index_of_byte(58) != null or has_bracket(host) or has_bracket(port) {
 		return null
 	}
 

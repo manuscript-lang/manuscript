@@ -27,6 +27,35 @@ import RawTerminal, terminal_size from "@std/cli/terminal.ms"
 
 esc := "\u{1b}"
 
+// Each row from `from` on, its line cleared first, joined by line breaks; the cursor
+// ends on the last row.
+fn redraw(rows List[String], from Int) String {
+	var out = ""
+
+	for i in from..rows.length() {
+		if i > from { out += "\r\n" }
+		out += f"{esc}[2K"
+		out += rows[i]
+	}
+
+	return out
+}
+
+// Moves from row `at` to row `goal` and across to `column`, then ends the synchronized
+// update.
+fn park(at, goal, column Int) String {
+	var out = vertical(at, goal)
+	if column > 0 { out += f"{esc}[{column}C" }
+	return out + f"{esc}[?2026l"
+}
+
+// The row to move to before drawing from `diff`: the first changed row, kept on a drawn
+// one.
+fn approach_row(diff, last Int) Int {
+	target := if diff > last { last } else { diff }
+	return if target < 0 { 0 } else { target }
+}
+
 // Rows drawn so far and where the cursor was left, for diffing the next draw.
 export opaque type Screen {
 	// The rows drawn last.
@@ -64,10 +93,9 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 		at = 0
 		diff = 0
 	} else {
-		target := if diff > last { last } else { diff }
-		target_row := if target < 0 { 0 } else { target }
-		out += vertical(at, target_row)
-		at = target_row
+		target := approach_row(diff, last)
+		out += vertical(at, target)
+		at = target
 
 		if diff > last and last >= 0 and diff < rows.length() {
 			// Only new rows: step below the last drawn one.
@@ -76,19 +104,9 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 		}
 	}
 
-	var i = diff
-
-	while i < rows.length() {
-		out += f"{esc}[2K"
-		out += rows[i]
-		at = i
-
-		if i < rows.length() - 1 {
-			out += "\r\n"
-			at = i + 1
-		}
-
-		i += 1
+	if diff < rows.length() {
+		out += redraw(rows, diff)
+		at = rows.length() - 1
 	}
 
 	// Identical rows leave the cursor on the last drawn row; clearing from there would
@@ -96,9 +114,7 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 	if diff < rows.length() or diff < self.previous.length() { out += f"{esc}[J" }
 
 	goal := if cursor_row < 0 { 0 } else { cursor_row }
-	out += vertical(at, goal)
-	if cursor_column > 0 { out += f"{esc}[{cursor_column}C" }
-	out += f"{esc}[?2026l"
+	out += park(at, goal, cursor_column)
 	self.previous = rows.clone()
 	self.cursor_row = goal
 	return out

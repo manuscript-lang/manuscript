@@ -412,12 +412,9 @@ fn var List[T Clonable].fill(move value T, start, end Int) Void {
 	self.set(end - 1, value)
 }
 
-// Copies the elements in [start, end) to begin at index `target`, in place. The
-// list never grows: copying stops at the end of the list. Source bounds must
-// satisfy 0 <= start <= end <= length() and a target must be within 0 through
-// length(); otherwise the call faults.
-fn var List[T Clonable].copy_within(target, start, end Int) Void {
-	n := self.length()
+// Faults unless [start, end) lies within a list of length `n` and `target` is an index
+// in it.
+fn check_copy_bounds(n, target, start, end Int) Void {
 	if start < 0 or end < start or end > n {
 		panic(
 			f"List.copy_within: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
@@ -426,6 +423,15 @@ fn var List[T Clonable].copy_within(target, start, end Int) Void {
 	if target < 0 or target > n {
 		panic(f"List.copy_within: target must be between 0 and {n}, found {target}")
 	}
+}
+
+// Copies the elements in [start, end) to begin at index `target`, in place. The
+// list never grows: copying stops at the end of the list. Source bounds must
+// satisfy 0 <= start <= end <= length() and a target must be within 0 through
+// length(); otherwise the call faults.
+fn var List[T Clonable].copy_within(target, start, end Int) Void {
+	n := self.length()
+	check_copy_bounds(n, target, start, end)
 	if start == end or target == n { return }
 
 	wanted := end - start

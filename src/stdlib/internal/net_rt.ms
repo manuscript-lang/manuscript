@@ -20,6 +20,7 @@ import (
 	msstd_net_network_lookup_sys,
 	msstd_net_network_restrict,
 	msstd_net_network_with_resolver from "@std/internal/net.ms",
+	HostPort,
 	ParsedIp,
 	cidr_parse,
 	fold_host,
@@ -102,34 +103,20 @@ type BindSpec {
 	v6, any_host Bool
 }
 
-fn parse_bind_target(net NativeNetwork, address String) BindSpec! {
-	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
-
-	hp := split_host_port(address)
-
-	if hp == null {
-		if msstd_net_network_is_restricted(net) { return error(permission_denied()) }
-		return error(invalid_input())
+// The bind target on a restricted network: only an allowed, named address listens.
+fn restricted_bind(net NativeNetwork, hp HostPort, port Int?) BindSpec! {
+	if not msstd_net_network_allow_listen(net) or hp.host.is_empty() or port == null {
+		return error(permission_denied())
 	}
 
-	port := parse_port(hp.port)
+	ip := ip_parse(hp.host.view_bytes())
+	if ip == null or not net_allows_ip(net, ip) { return error(permission_denied()) }
 
-	if msstd_net_network_is_restricted(net) {
-		if (
-			not msstd_net_network_allow_listen(net) or hp.host.is_empty()
-			or port == null
-		) {
-			return error(permission_denied())
-		}
+	return ok(BindSpec(ip: ip_text(ip), port: port, v6: ip.v6, any_host: false))
+}
 
-		ip := ip_parse(hp.host.view_bytes())
-		if ip == null or not net_allows_ip(net, ip) {
-			return error(permission_denied())
-		}
-
-		return ok(BindSpec(ip: ip_text(ip), port: port, v6: ip.v6, any_host: false))
-	}
-
+// The bind target on an unrestricted network: an empty host listens on every address.
+fn open_bind(hp HostPort, port Int?) BindSpec! {
 	if port == null { return error(invalid_input()) }
 	if hp.host.is_empty() {
 		return ok(BindSpec(ip: "::", port: port, v6: true, any_host: true))
@@ -139,6 +126,23 @@ fn parse_bind_target(net NativeNetwork, address String) BindSpec! {
 	if ip == null { return error(invalid_input()) }
 
 	return ok(BindSpec(ip: ip_text(ip), port: port, v6: ip.v6, any_host: false))
+}
+
+fn parse_bind_target(net NativeNetwork, address String) BindSpec! {
+	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
+
+	hp := split_host_port(address)
+	restricted := msstd_net_network_is_restricted(net)
+
+	if hp == null {
+		if restricted { return error(permission_denied()) }
+		return error(invalid_input())
+	}
+
+	port := parse_port(hp.port)
+	if restricted { return restricted_bind(net, hp, port) }
+
+	return open_bind(hp, port)
 }
 
 fn bind_flags(v6, any_host, datagram Bool) UInt8 {
