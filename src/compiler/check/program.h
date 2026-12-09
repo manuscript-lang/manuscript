@@ -315,6 +315,10 @@ bool ms_check_import_fix(const MsModule *tree, uint32_t index, MsSpan source, co
                          const bool *removed, MsImportFix *fix);
 
 /* Binds each import of `module` to the exported symbol it names (declare must have run on every module). */
+
+/* Whether `module` is one of the bundled modules whose prelude names every module sees without an import. */
+bool ms_check_is_prelude_module(const MsCheckProgram *program, uint32_t module);
+
 /* Whether `name` declared in the bundled module `file` (`@std/core.ms`) is a prelude name. */
 bool ms_check_is_prelude_declaration(MsSpan file, MsSpan name);
 /* Whether `symbol` is a prelude declaration, which every module sees under its own name. */

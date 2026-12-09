@@ -385,6 +385,7 @@ LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved
                 .update_thunk = MIR_NONE};
   mir_b_init(&fn.b, cx->module, reserved->name, reserved->params, reserved->nparams, reserved->ret);
   fn.b.func.kind = (uint8_t)kind;
+  fn.b.func.display = reserved->display; /* what its closures are named after: a unit function's own name ends in a hash */
   fn.b.func.ret_borrowed = reserved->ret_borrowed;
   fn.b.func.captures = reserved->captures;
   fn.b.func.ncaptures = reserved->ncaptures;

@@ -222,7 +222,7 @@ static MsSymbolId prelude_symbol_elsewhere(MsCheckProgram *program, uint32_t tar
   return 0;
 }
 
-static bool is_prelude_module(const MsCheckProgram *program, uint32_t module) {
+bool ms_check_is_prelude_module(const MsCheckProgram *program, uint32_t module) {
   const MsSpan id = ms_names_span(program->names, program->modules.ptr[module].id);
   for (size_t i = 0; i < MS_COUNT_OF(PRELUDE_MODULES); i++) {
     if (ms_span_is_text(id, PRELUDE_MODULES[i])) return true;
@@ -239,7 +239,7 @@ void ms_check_bind_imports(MsCheckProgram *program, uint32_t module) {
     if (import_target(program, module, i, true, &target)) {
       const MsSymbolId *found = ms_scope_get(&program->modules.ptr[target].scope, import->name);
       if (found != NULL && program->symbols.ptr[*found].module == target && program->symbols.ptr[*found].exported) symbol = *found;
-      if (symbol == 0 && is_prelude_module(program, target)) symbol = prelude_symbol_elsewhere(program, target, import->name);
+      if (symbol == 0 && ms_check_is_prelude_module(program, target)) symbol = prelude_symbol_elsewhere(program, target, import->name);
     }
     const MsSymbolId *earlier = ms_scope_get(&program->modules.ptr[module].imports, import->local);
     if (earlier != NULL && ms_check_is_user_module(program, module)) report_collision(program, module, import, *earlier);

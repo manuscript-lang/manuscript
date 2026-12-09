@@ -1,4 +1,4 @@
-/* compiler/lower/lower_file.c: per-file lowering, deterministic module-qualified hashes, dependency hashes, and test/bench entries. */
+/* compiler/lower/lower_file.c: lowering one module as a unit, deterministic module-qualified hashes, dependency hashes, and test/bench entries. */
 #include "compiler/lower/lower_internal.h"
 
 #include "base/alloc.h"
@@ -66,26 +66,32 @@ uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver) {
   return id != 0 ? id : 1;
 }
 
-MsName lower_ext_func_name(const Lower *cx, const LowerTarget *target) {
+/* The linker name of a unit function: its own name and a hash of its module, receiver and name, so it is the same
+ * in every unit and every build, whatever else the module holds. */
+static void ext_func_name(const MsCheckProgram *program, uint32_t module, MsTy receiver, MsName name, MsStrBuild *out) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   ms_sha256_update(&ctx, ms_span_of_text("ms-ext-fn-v1"));
-  hash_module_id(cx->program, target->module, &ctx);
-  hash_qual_type(cx->program, target->receiver, &ctx);
-  const MsSpan base = ms_names_span(cx->program->names, target->name);
+  hash_module_id(program, module, &ctx);
+  hash_qual_type(program, receiver, &ctx);
+  const MsSpan base = ms_names_span(program->names, name);
   ms_sha256_span(&ctx, base);
   uint8_t hex[MS_SHA256_HEX_LEN];
   ms_sha256_finish_hex(&ctx, hex);
+  ms_strbuild_append(out, base);
+  ms_strbuild_append_byte(out, '.');
+  ms_strbuild_append(out, ms_span_of(hex, 16));
+}
+
+MsName lower_ext_func_name(const Lower *cx, const LowerTarget *target) {
   MsStrBuild name = ms_strbuild_new();
-  ms_strbuild_append(&name, base);
-  ms_strbuild_append_byte(&name, '.');
-  ms_strbuild_append(&name, ms_span_of(hex, 16));
+  ext_func_name(cx->program, target->module, target->receiver, target->name, &name);
   const MsName out = mir_name(cx->module, ms_strbuild_span(&name));
   ms_strbuild_free(&name);
   return out;
 }
 
-/* ---- per-file lowering ---- */
+/* ---- lowering one module as a unit ---- */
 
 static MsSpan file_stem(MsSpan path) {
   MsSpan stem = path;
@@ -96,8 +102,48 @@ static MsSpan file_stem(MsSpan path) {
   return stem;
 }
 
+/* A function its module's unit can define: source that takes no type argument and that the checker has checked. */
 static bool is_seedable_func(const MsFunc *f) {
-  return f != NULL && !f->external && !f->bodiless && !f->deferred && f->body.len != 0 && f->type_params.len == 0;
+  return f != NULL && !f->external && !f->bodiless && !f->deferred && f->type_params.len == 0;
+}
+
+static bool unit_function(const MsCheckProgram *program, uint32_t module, MsSymbolId sid) {
+  const MsSymbol *sym = &program->symbols.ptr[sid];
+  return sym->module == module && sym->kind == MS_SYMBOL_FN && sym->native == MS_NATIVE_SOURCE && sym->var_count == 0 &&
+         sym->decl != NULL && sym->decl->kind == MS_D_FN && is_seedable_func(&sym->decl->u.fn);
+}
+
+static bool unit_method(const MsMethodEntry *e, uint32_t module) {
+  return e->module == module && e->variables.len == 0 && e->source != NULL && is_seedable_func(&e->source->func);
+}
+
+static int64_t compare_exports(uint8_t *env, const uint8_t *left, const uint8_t *right) {
+  (void)env;
+  MsLowerExport a, b;
+  __builtin_memcpy(&a, left, sizeof a);
+  __builtin_memcpy(&b, right, sizeof b);
+  return ms_span_compare(a.name, b.name);
+}
+
+void ms_lower_unit_exports(MsCheckProgram *program, uint32_t module, MsArena *arena, MsLowerExportList *out) {
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  MsStrBuild name = ms_strbuild_new();
+  for (uint32_t sid = info->symbols_from; sid < info->symbols_to && sid < program->symbols.len; sid++) {
+    if (!unit_function(program, module, sid)) continue;
+    ms_strbuild_clear(&name);
+    ext_func_name(program, module, MS_TY_NONE, program->symbols.ptr[sid].name, &name);
+    ms_lower_export_list_push(out, (MsLowerExport){ms_arena_copy(arena, ms_strbuild_span(&name)), program->symbols.ptr[sid].decl->id});
+  }
+  for (size_t i = 0; i < program->methods.len; i++) {
+    const MsMethodEntry *e = &program->methods.ptr[i];
+    if (!unit_method(e, module)) continue;
+    const LowerTarget target = lower_method_target(e);
+    ms_strbuild_clear(&name);
+    ext_func_name(program, module, target.receiver, target.name, &name);
+    ms_lower_export_list_push(out, (MsLowerExport){ms_arena_copy(arena, ms_strbuild_span(&name)), target.node});
+  }
+  ms_strbuild_free(&name);
+  if (out->len > 1) ms_sort((uint8_t *)out->ptr, out->len, sizeof *out->ptr, compare_exports, NULL);
 }
 
 static MsSymbolId find_scope_symbol(const MsCheckProgram *program, uint32_t module, const char *name) {
@@ -107,35 +153,23 @@ static MsSymbolId find_scope_symbol(const MsCheckProgram *program, uint32_t modu
   return found != NULL ? *found : 0;
 }
 
-uint8_t *ms_lower_referenced_fns(MsCheckProgram *program, uint32_t entry_module) {
-  uint8_t *ref = ms_alloc_zeroed(program->symbols.len + 1);
-  if (entry_module < program->modules.len) {
-    const MsSymbolId main_id = find_scope_symbol(program, entry_module, "main");
-    if (main_id != 0 && main_id < program->symbols.len) ref[main_id] = 1;
+static bool is_wanted(const uint32_t *wanted, size_t nwanted, uint32_t node) {
+  size_t low = 0, high = nwanted;
+  while (low < high) {
+    const size_t mid = low + (high - low) / 2;
+    if (wanted[mid] < node) low = mid + 1;
+    else high = mid;
   }
-  for (uint32_t m = 0; m < program->modules.len; m++) {
-    const MsFacts *f = &program->modules.ptr[m].facts;
-    for (uint32_t i = 0; i < f->node_count; i++) {
-      const MsCall *c = ms_facts_call(f, i);
-      const MsRef *r = ms_facts_ref(f, i);
-      const MsRef *refs[2] = {c != NULL ? &c->callee : NULL, r};
-      for (int k = 0; k < 2; k++) {
-        if (refs[k] != NULL && refs[k]->kind == MS_REF_FUNCTION) {
-          const MsSymbolId sid = ms_check_decl_symbol(program, refs[k]->decl.module, refs[k]->decl.node);
-          if (sid != 0 && sid < program->symbols.len) ref[sid] = 1;
-        }
-      }
-    }
-  }
-  return ref;
+  return low < nwanted && wanted[low] == node;
 }
 
-bool ms_lower_file(MsCheckProgram *program, uint32_t only_module, bool is_entry, const uint8_t *referenced_fns,
-                   MirModule *module, MsStrBuild *error) {
+bool ms_lower_unit(MsCheckProgram *program, uint32_t only_module, bool is_entry, const uint32_t *wanted, size_t nwanted,
+                   MirModule *module, MsLowerNeedList *needs, MsStrBuild *error) {
   Lower cx;
   lower_init(&cx, program, module, error);
   cx.per_file = true;
   cx.only_module = only_module;
+  cx.needs = needs;
   const MsModuleInfo *info = &program->modules.ptr[only_module];
   module->name = mir_name(module, file_stem(ms_names_span(program->names, info->file)));
   MsSymbolId entry_sym = 0;
@@ -151,15 +185,14 @@ bool ms_lower_file(MsCheckProgram *program, uint32_t only_module, bool is_entry,
     }
   }
   for (uint32_t sid = info->symbols_from; ok && sid < info->symbols_to && sid < program->symbols.len; sid++) {
-    if (sid == entry_sym || (referenced_fns != NULL && !referenced_fns[sid])) continue;
-    const MsSymbol *sym = &program->symbols.ptr[sid];
-    if (sym->kind != MS_SYMBOL_FN || sym->native != MS_NATIVE_SOURCE || sym->var_count != 0) continue;
+    if (sid == entry_sym || !unit_function(program, only_module, sid) ||
+        !is_wanted(wanted, nwanted, program->symbols.ptr[sid].decl->id)) continue;
     const LowerTarget target = lower_symbol_target(&cx, sid);
-    if (is_seedable_func(target.func)) ok = lower_instance(&cx, &target, NULL, 0, NULL) != MIR_NONE;
+    ok = lower_instance(&cx, &target, NULL, 0, NULL) != MIR_NONE;
   }
   for (size_t i = 0; ok && i < program->methods.len; i++) {
     const MsMethodEntry *e = &program->methods.ptr[i];
-    if (e->module != only_module || e->variables.len != 0 || e->source == NULL || !is_seedable_func(&e->source->func)) continue;
+    if (!unit_method(e, only_module) || !is_wanted(wanted, nwanted, e->source->id)) continue;
     const LowerTarget target = lower_method_target(e);
     ok = lower_instance(&cx, &target, NULL, 0, NULL) != MIR_NONE;
   }
@@ -261,7 +294,7 @@ static void add_dep_edge(MirIdList *targets, uint32_t *mark, uint32_t gen, uint3
   if (t < n && mark[t] != gen) { mark[t] = gen; mir_idlist_push(targets, t); }
 }
 
-void ms_lower_file_dep_hashes(MsCheckProgram *program, const uint8_t *referenced_fns, uint8_t (*out_hashes)[32]) {
+void ms_lower_unit_dep_hashes(MsCheckProgram *program, uint8_t (*out_hashes)[32]) {
   const uint32_t n = program->user_modules < program->modules.len ? program->user_modules : (uint32_t)program->modules.len;
   if (n == 0) return;
   uint8_t (*self_hash)[MS_SHA256_HEX_LEN] = ms_alloc_zeroed(n * sizeof *self_hash);
@@ -316,12 +349,6 @@ void ms_lower_file_dep_hashes(MsCheckProgram *program, const uint8_t *referenced
     for (size_t i = 0; i < nclosure; i++) {
       ms_sha256_span(&ctx, by_id[i].id);
       ms_sha256_update(&ctx, ms_span_of(self_hash[by_id[i].module], MS_SHA256_HEX_LEN));
-    }
-    if (referenced_fns != NULL) {
-      const MsModuleInfo *mi = &program->modules.ptr[m];
-      for (uint32_t sid = mi->symbols_from; sid < mi->symbols_to && sid < program->symbols.len; sid++) {
-        if (referenced_fns[sid]) ms_sha256_span(&ctx, ms_names_span(program->names, program->symbols.ptr[sid].name));
-      }
     }
     uint8_t full[MS_SHA256_HEX_LEN];
     ms_sha256_finish_hex(&ctx, full);

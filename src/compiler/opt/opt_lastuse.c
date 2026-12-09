@@ -226,14 +226,18 @@ static void lu_apply(LuCtx *x) {
       total += p->g[gi].n;
     }
     MirInst *out = MS_ARENA_NEW_ARRAY(x->arena, MirInst, total);
+    /* A drop at the start of the function still follows its `depth.enter`, which stays first. */
+    const uint32_t lead = bi == 0 ? mir_entry_insert_at(f) : 0;
     uint32_t n = 0, gi = 0;
-    if (gi < p->n && p->g[gi].anchor == 0) {
+    if (lead != 0) {
+      out[n++] = b->insts.ptr[0];
+    }
+    for (; gi < p->n && p->g[gi].anchor <= lead; gi++) {
       for (uint32_t d = 0; d < p->g[gi].n; d++) {
         out[n++] = lu_drop_inst(m, p->g[gi].v[d], b->term_loc);
       }
-      gi++;
     }
-    for (uint32_t k = 0; k < b->insts.len; k++) {
+    for (uint32_t k = lead; k < b->insts.len; k++) {
       const MirInst inst = b->insts.ptr[k];
       if (!x->blk[bi].removed[k]) {
         out[n++] = inst;
