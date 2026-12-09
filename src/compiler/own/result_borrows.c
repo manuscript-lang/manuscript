@@ -787,9 +787,6 @@ static void esc_settle(Escapes *p, uint32_t mod, EscScan *scan) {
         facts->escape_held[c->id] |= UINT64_C(1) << pos;
         p->signatures++;
       }
-      if ((pf & EF_HELD) != 0 && i < 64 && facts->taken != NULL && c->id < facts->node_count) {
-        facts->taken[c->id] |= UINT64_C(1) << i;
-      }
     }
   }
 }

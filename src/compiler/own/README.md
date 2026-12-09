@@ -4,10 +4,10 @@ Ownership and borrow checking (`own.h`). Allowed includes: see `src/layers.txt`.
 
 Consolidated modules:
 - `own.h`, `own_internal.h`: public lowering query API (`ms_own_*`), inline AST/ref predicates, and internal subpass/liveness declarations.
-- `own.c`: pass entry (`ms_own_check`), value classification (`MsClassifier`), look/entry/borrow/taken query APIs, and shared helpers.
-- `own_cache.c`: per-module `.msmod` cache (`MSOW` v2), call operand overlap checks, and borrowed error relays.
-- `uses.c`: use-kind inference (`uses` column) and `taken` parameter analysis/diagnostics.
-- `result_borrows.c`: result-borrow mask fixpoint, mixed-return diagnostics, and escaping closures/fn-param checks.
+- `own.c`: pass entry (`ms_own_check`), value classification (`MsClassifier`), look/entry/borrow/held-callback query APIs, and shared helpers.
+- `own_cache.c`: per-module `.msmod` cache (`MSOW` v3), call operand overlap checks, and borrowed error relays.
+- `uses.c`: use kinds from callee signatures (`uses` column) and the check that a body keeps only `move` parameters.
+- `result_borrows.c`: declared result-borrow masks, mixed-return diagnostics, and escaping closures/fn-param checks.
 - `borrows.c`: borrow lifetime checking.
 - `live.c`: backward liveness analysis (`ms_live_compute`, `ms_live_compute_queries`).
 - `moves.c`: use-after-move checks and generic resource instance checks.
