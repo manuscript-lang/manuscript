@@ -95,7 +95,6 @@ typedef struct MirDescPlan {
 } MirDescPlan;
 
 MirDescPlan mir_desc_plan(const MirModule *module, MirLayouts *layouts, MirTy key);
-void mir_desc_glue(MirModule *module);
 
 typedef enum MirGlueKind {
   MG_DROP, MG_CLONE, MG_CLOSURE_DROP, MG_CLOSURE_DROP_FRAMED, MG_CLOSURE_CLONE,

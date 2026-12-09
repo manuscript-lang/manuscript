@@ -321,9 +321,11 @@ static bool ensure(Lower *cx, MirTy ty) {
   if (data->kind == MK_OPT) { added = ensure(cx, data->elem); data = mir_ty_data(cx->module, ty); }
   if (data->kind == MK_OBJ) {
     for (uint32_t at = 0; at < data->nargs; at++) added = ensure(cx, mir_ty_data(cx->module, ty)->args[at]) || added;
+    if (mir_ty_data(cx->module, ty)->obj_class != MIR_OBJ_VALUE) return added;
+  } else if (data->kind != MK_TYPE && data->kind != MK_ALT && data->kind != MK_OPT) {
     return added;
   }
-  if ((data->kind != MK_TYPE && data->kind != MK_ALT && data->kind != MK_OPT) || has_glue(cx, ty)) return added;
+  if (has_glue(cx, ty)) return added;
   const uint32_t eq = lower_ptr_reserve(cx, "eq", 2, MIR_BOOL);
   const uint32_t hash = lower_ptr_reserve(cx, "hash", 1, MIR_INT);
   lower_glue_list_push(&cx->glues, (LowerGlue){ty, eq, hash, false});
@@ -355,6 +357,7 @@ static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next) {
 
 static MirValue hash_composite(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTyData *d = fn_ty_data(fn, ty);
+  if (d->kind == MK_OBJ) return fn_rt_cstr1(fn, "msstd_bigint_hash", value, MIR_INT);
   if (d->kind == MK_OPT) {
     LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, value), MIR_INT, MM_BORROW);
     lower_pick_else(&fn->b, &pick, combine_hash(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, mir_b_opt_get(&fn->b, value, d->elem))));
