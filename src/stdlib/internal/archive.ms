@@ -234,6 +234,11 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 	return ok(packed)
 }
 
+fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
+	if limit == null { return false }
+	return size > (limit.to_uint64() or 0)
+}
+
 // The caller's caps on an unpack: entries, bytes per entry, and the bytes still allowed
 // in total.
 type ArchiveLimits {
@@ -255,11 +260,6 @@ fn ArchiveLimits.exceeds(size Int) Bool {
 	return self.exceeds_entry(size) or self.exceeds_total(size)
 }
 
-fn exceeds_u64_bound(size UInt64, limit Int?) Bool {
-	if limit == null { return false }
-	return size > (limit.to_uint64() or 0)
-}
-
 fn ArchiveLimits.is_valid() Bool {
 	if self.max_entries != null and (self.max_entries or 0) < 0 { return false }
 	if self.max_entry != null and (self.max_entry or 0) < 0 { return false }
@@ -269,6 +269,15 @@ fn ArchiveLimits.is_valid() Bool {
 
 fn var ArchiveLimits.spend(size Int) Void {
 	if self.remaining != null { self.remaining = (self.remaining or 0) - size }
+}
+
+fn tar_regular(typeflag Int) Bool {
+	return typeflag == TAR_TYPE_REG or typeflag == TAR_TYPE_REG_A
+}
+
+// Whether `file` is a regular file or a directory with a UTF-8 name.
+fn zip_supported(file ZipFile, kind ZipKind) Bool {
+	return is_valid(file.name) and (kind.regular or kind.directory)
 }
 
 // The entries read so far, the names they claimed and what is left of the caps.
@@ -307,10 +316,6 @@ fn Unpacked.check_tar_sizes(item TarItem, directory Bool) Void! {
 	if directory and item.length != 0 { return error(invalid_data()) }
 }
 
-fn tar_regular(typeflag Int) Bool {
-	return typeflag == TAR_TYPE_REG or typeflag == TAR_TYPE_REG_A
-}
-
 // Adds the tar member `item`; `.` directories are skipped.
 fn var Unpacked.add_tar(data Bytes, item TarItem) Void! {
 	directory := item.typeflag == TAR_TYPE_DIR
@@ -329,11 +334,6 @@ fn var Unpacked.add_tar(data Bytes, item TarItem) Void! {
 		data.view(item.start, item.start + item.length).clone()
 	}
 	self.push(cleaned, body, directory)
-}
-
-// Whether `file` is a regular file or a directory with a UTF-8 name.
-fn zip_supported(file ZipFile, kind ZipKind) Bool {
-	return is_valid(file.name) and (kind.regular or kind.directory)
 }
 
 // Adds the zip member `file`.
