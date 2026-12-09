@@ -14,6 +14,8 @@ import (
 	list_ptr,
 	pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
+
+	append_utf8 from "@std/internal/utf8.ms",
 )
 
 MS_STATUS_OK := 0
@@ -448,24 +450,6 @@ fn find_special_str(raw Bytes, n, start Int) Int {
 	return -1
 }
 
-fn append_utf8_scalar(var out BytesBuilder, cp Int) Void {
-	if cp < 0x80 {
-		out.append(cp.to_uint8() or 0)
-	} else if cp < 0x800 {
-		out.append((0xC0 | (cp >>> 6)).to_uint8() or 0)
-		out.append((0x80 | (cp & 0x3F)).to_uint8() or 0)
-	} else if cp < 0x10000 {
-		out.append((0xE0 | (cp >>> 12)).to_uint8() or 0)
-		out.append((0x80 | ((cp >>> 6) & 0x3F)).to_uint8() or 0)
-		out.append((0x80 | (cp & 0x3F)).to_uint8() or 0)
-	} else {
-		out.append((0xF0 | (cp >>> 18)).to_uint8() or 0)
-		out.append((0x80 | ((cp >>> 12) & 0x3F)).to_uint8() or 0)
-		out.append((0x80 | ((cp >>> 6) & 0x3F)).to_uint8() or 0)
-		out.append((0x80 | (cp & 0x3F)).to_uint8() or 0)
-	}
-}
-
 fn read_string(text String, raw Bytes, var sc Scanner) StrRead {
 	start := sc.pos + 1
 	end := find_special_str(raw, sc.n, start)
@@ -520,7 +504,7 @@ fn read_string(text String, raw Bytes, var sc Scanner) StrRead {
 			if next_i < 0 { return StrRead(ok: false, value: "") }
 
 			sc.pos = next_i + 1
-			append_utf8_scalar(out, cp_tmp[0])
+			append_utf8(out, cp_tmp[0])
 		} else {
 			return StrRead(ok: false, value: "")
 		}

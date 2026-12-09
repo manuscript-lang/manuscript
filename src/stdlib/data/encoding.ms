@@ -3,6 +3,7 @@ import (
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
+	append_utf8 from "@std/internal/utf8.ms",
 )
 
 /*
@@ -553,24 +554,6 @@ fn byte_of(n Int) UInt8 {
 	return n.to_uint8() or 0
 }
 
-fn append_utf8_scalar(var out BytesBuilder, scalar Int) Void {
-	if scalar < 128 {
-		out.append(byte_of(scalar))
-	} else if scalar < 2048 {
-		out.append(byte_of(192 + scalar / 64))
-		out.append(byte_of(128 + scalar % 64))
-	} else if scalar < 65536 {
-		out.append(byte_of(224 + scalar / 4096))
-		out.append(byte_of(128 + scalar / 64 % 64))
-		out.append(byte_of(128 + scalar % 64))
-	} else {
-		out.append(byte_of(240 + scalar / 262144))
-		out.append(byte_of(128 + scalar / 4096 % 64))
-		out.append(byte_of(128 + scalar / 64 % 64))
-		out.append(byte_of(128 + scalar % 64))
-	}
-}
-
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
 // an unpaired surrogate returns `EBADMSG`; a negative `max_bytes` returns `EINVAL`, and
 // decoded text longer than `max_bytes` UTF-8 bytes returns `EOVERFLOW`.
@@ -619,7 +602,7 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 			reserved = true
 		}
 
-		append_utf8_scalar(out, scalar)
+		append_utf8(out, scalar)
 	}
 
 	return ok(out.build().decode_utf8() or "")

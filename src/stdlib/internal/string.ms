@@ -3,6 +3,7 @@ import (
 	panic from "@std/core.ms",
 
 	invalid_input, limit_exceeded from "@std/internal/errors.ms",
+	append_utf8 from "@std/internal/utf8.ms",
 )
 
 extern fn msrt_ucd_bytes() Bytes
@@ -171,31 +172,6 @@ fn decode_rune_last(bytes Bytes, begin, end Int) Utf8Rune {
 	if start + r.width != end { return Utf8Rune(0xFFFD, 1) }
 
 	return r
-}
-
-fn append_utf8(var out BytesBuilder, scalar Int) Void {
-	if scalar < 0x80 {
-		out.append(scalar.to_uint8() or 0)
-		return
-	}
-
-	if scalar < 0x800 {
-		out.append((0xC0 + scalar / 64).to_uint8() or 0)
-		out.append((0x80 + scalar % 64).to_uint8() or 0)
-		return
-	}
-
-	if scalar < 0x10000 {
-		out.append((0xE0 + scalar / 4096).to_uint8() or 0)
-		out.append((0x80 + (scalar / 64) % 64).to_uint8() or 0)
-		out.append((0x80 + scalar % 64).to_uint8() or 0)
-		return
-	}
-
-	out.append((0xF0 + scalar / 262144).to_uint8() or 0)
-	out.append((0x80 + (scalar / 4096) % 64).to_uint8() or 0)
-	out.append((0x80 + (scalar / 64) % 64).to_uint8() or 0)
-	out.append((0x80 + scalar % 64).to_uint8() or 0)
 }
 
 export fn msrt_string_from_scalars(values List[Int]) String! {
