@@ -3,6 +3,10 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	days_from_civil,
+	floor_div,
+	floor_mod,
+	is_leap,
 	time_system_zone,
 	time_system_zone_file,
 	time_zone_data from "@std/internal/time.ms",
@@ -148,29 +152,6 @@ fn unknown_zone() Error {
 	return Error("unknown zone", kind: "EINVAL")
 }
 
-// Division and remainder that round toward negative infinity.
-fn floor_div(a, b Int) Int {
-	q := a / b
-	if a % b != 0 and (a < 0) != (b < 0) { return q - 1 }
-
-	return q
-}
-
-fn floor_mod(a, b Int) Int {
-	return a - floor_div(a, b) * b
-}
-
-// Days since 1970-01-01 of a proleptic Gregorian date.
-fn days_from_civil(year, month, day Int) Int {
-	y := if month <= 2 { year - 1 } else { year }
-	era := floor_div(y, 400)
-	yoe := y - era * 400
-	shifted := if month > 2 { month - 3 } else { month + 9 }
-	doy := (153 * shifted + 2) / 5 + day - 1
-	doe := yoe * 365 + yoe / 4 - yoe / 100 + doy
-	return era * 146097 + doe - 719468
-}
-
 // The year of a day count since 1970-01-01.
 fn year_of_days(days Int) Int {
 	z := days + 719468
@@ -181,10 +162,6 @@ fn year_of_days(days Int) Int {
 	mp := (5 * doy + 2) / 153
 	month := if mp < 10 { mp + 3 } else { mp - 9 }
 	return yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
-}
-
-fn is_leap(year Int) Bool {
-	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 }
 
 // An unsigned big-endian integer of `width` bytes.

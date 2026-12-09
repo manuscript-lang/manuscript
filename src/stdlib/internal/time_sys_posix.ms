@@ -1,32 +1,18 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-	CChar, CInt, CSSize, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	Bytes from "@std/bytes.ms",
+	CChar, CSSize, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	CLOCK_REALTIME, Timespec, clock_gettime from "@std/c/posix.ms",
 	Timestamp from "@std/time.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	to_csize from "@std/internal/c_int.ms",
+	c_read_file, memory_prefix, scratch from "@std/internal/c_bytes.ms",
+	count_of, to_csize from "@std/internal/c_int.ms",
 )
-
-extern type CFile
-
-extern fn malloc(size CSize) Ptr[Void]?
-
-extern fn free(ptr Ptr[Void]) Void
 
 extern fn getenv(name ConstPtr[Void]) ConstPtr[CChar]?
 
 extern fn readlink(path ConstPtr[Void], buf Ptr[Void], bufsiz CSize) CSSize
-
-extern fn fopen(path, mode ConstPtr[Void]) Ptr[CFile]?
-
-extern fn fread(ptr Ptr[Void], size, nmemb CSize, stream Ptr[CFile]) CSize
-
-extern fn ferror(stream Ptr[CFile]) CInt
-
-extern fn fclose(stream Ptr[CFile]) CInt
 
 // Current UTC wall clock time via POSIX clock_gettime.
 export fn sys_wall_clock_now() Timestamp {
@@ -45,20 +31,13 @@ export fn sys_env_tz() Bytes? {
 
 // Raw symlink target of `/etc/localtime`, or null if missing/unreadable.
 export fn sys_localtime_link() Bytes? {
-	raw := malloc(to_csize(4096))
-	if raw == null { return null }
+	buf := scratch(4096)
+	n := readlink(
+		bytes_ptr("/etc/localtime\u{0000}".view_bytes()), buf.pointer(), to_csize(4095)
+	).to_int()
+	if n <= 0 { return null }
 
-	n := readlink(bytes_ptr("/etc/localtime\u{0000}".view_bytes()), raw, to_csize(4095)).to_int()
-
-	if n <= 0 {
-		free(raw)
-		return null
-	}
-
-	u8 Ptr[UInt8] := raw
-	out := msrt_bytes_from_ptr(u8.as_const(), n.to_uint64() or 0)
-	free(raw)
-	return out
+	return memory_prefix(buf, count_of(n))
 }
 
 // Windows registry timezone key name (empty on POSIX).
@@ -68,38 +47,5 @@ export fn sys_windows_zone() String {
 
 // Contents of `/etc/localtime`, or empty `Bytes` on missing/unreadable files.
 export fn sys_localtime_file() Bytes {
-	fp := fopen(
-		bytes_ptr("/etc/localtime\u{0000}".view_bytes()),
-		bytes_ptr("rb\u{0000}".view_bytes())
-	)
-	if fp == null { return Bytes([]) }
-
-	raw := malloc(to_csize(4096))
-
-	if raw == null {
-		void fclose(fp)
-		return Bytes([])
-	}
-
-	u8 Ptr[UInt8] := raw
-	var out = BytesBuilder()
-	var failed = false
-
-	while true {
-		n := fread(raw, to_csize(1), to_csize(4096), fp)
-		if n > 0 {
-			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), n))
-		}
-
-		if n < 4096 {
-			if ferror(fp) != 0 { failed = true }
-			break
-		}
-	}
-
-	free(raw)
-	void fclose(fp)
-	if failed { return Bytes([]) }
-
-	return out.build()
+	return c_read_file("/etc/localtime")
 }
