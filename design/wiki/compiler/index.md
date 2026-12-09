@@ -169,6 +169,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Closing a name bound to a field view is rejected](closing-a-name-bound-to-a-field-view-is-rejected.md): `inner := h.inner` is a view; `inner.close()` would close the field twice.
 - [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)
 - [A foreign keyword or reserved word says what to write](a-foreign-keyword-or-reserved-word-says-what-to-write.md)
+- [Every backend's objects go through one loop](every-backends-objects-go-through-one-loop.md): `ms_objects_make` keys, looks up, makes and stores units; a backend is a key and steps; LLVM's tables object is made last.
 - [Per-file CGUs need order-independent symbols and keys](per-file-cgus-need-order-independent-symbols-and-keys.md): canonical symbols/boxing, `canonical_source_path` buckets, `Span(0,0,0)` filtering, cross-CGU exports, `--build-id=sha1`, and non-optional `EmitCtx.plan`.
 - [`bench --ops` counts follow each compiler's MIR shape](mir-ops-counts-follow-the-mir-shape-of-each-compiler.md): C counts SSA MIR, ms1 counts slot-form MIR; not comparable across compilers.
 - [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.

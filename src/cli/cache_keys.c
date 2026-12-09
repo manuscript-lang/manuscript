@@ -2,50 +2,10 @@
 #include "cli/cache_keys.h"
 
 #include "base/alloc.h"
-#include "base/sha256.h"
-
-/* Little-endian fixed-width helpers and length-prefixed spans prevent concatenation ambiguity. */
-static void hash_u8(MsSha256 *ctx, uint8_t value) {
-  ms_sha256_update(ctx, ms_span_of(&value, 1));
-}
-
-static void hash_bool(MsSha256 *ctx, bool value) {
-  hash_u8(ctx, value ? 1 : 0);
-}
-
-static void hash_u32(MsSha256 *ctx, uint32_t value) {
-  uint8_t buf[4];
-  for (unsigned i = 0; i < 4; i++) {
-    buf[i] = (uint8_t)(value >> (8 * i));
-  }
-  ms_sha256_update(ctx, ms_span_of(buf, sizeof buf));
-}
-
-static void hash_u64(MsSha256 *ctx, uint64_t value) {
-  uint8_t buf[8];
-  for (unsigned i = 0; i < 8; i++) {
-    buf[i] = (uint8_t)(value >> (8 * i));
-  }
-  ms_sha256_update(ctx, ms_span_of(buf, sizeof buf));
-}
-
-static void hash_span(MsSha256 *ctx, MsSpan span) {
-  hash_u64(ctx, (uint64_t)span.len);
-  ms_sha256_update(ctx, span);
-}
-
-static void hash_text(MsSha256 *ctx, const char *text) {
-  hash_span(ctx, ms_span_of_text(text));
-}
+#include "cli/key_hash.h"
 
 static void hash_name(MsSha256 *ctx, const MsNames *names, MsName name) {
   hash_span(ctx, ms_names_span(names, name));
-}
-
-static void finish_key(MsSha256 *ctx, uint8_t out_key[MS_CACHE_KEY_LEN]) {
-  uint8_t full[MS_SHA256_HEX_LEN];
-  ms_sha256_finish_hex(ctx, full);
-  __builtin_memcpy(out_key, full, MS_CACHE_KEY_LEN);
 }
 
 /* Caches a shared library's 16-hex build ID across invocations in one process (main thread only). */
