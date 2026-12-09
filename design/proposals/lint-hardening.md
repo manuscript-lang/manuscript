@@ -1,13 +1,13 @@
 # Harden and shrink the linter
 
-* Status: **Proposed** (2026-12-09, main at `claude/project-thread-s68pwh` base; skeptical review: pending)
+* Status: **Proposed** (2026-12-09, main at `claude/project-thread-s68pwh` base; skeptical review: done, changes applied)
 * Authors: [Chinmay](https://github.com/chinmaymk)
 * Implementation: not yet implemented
 * Direction: "harden the linter, bring the best lint from other languages; configurable in ms.toml; size limits on files and functions and measures of complexity we should keep low"; "drastically reduce the code required to perform lint" (2026-12-08)
 
 ## Summary
 
-- Problem: lint has 34 rules in 3,245 lines of C (`src/tooling/lint*.c`), no configuration, no size or complexity limits, no performance rules, and a hand-rolled tree walk in most rule files.
+- Problem: lint has 31 rules in 3,116 lines of C (`src/tooling/lint*.c`, headers excluded), no configuration, no size or complexity limits, no performance rules, and a hand-rolled tree walk in most rule files.
 - Change: `[lint]` in `ms.toml`; size, complexity and performance rules; and a rewrite that makes rules small data plus one shared walk, targeting at most half today's C.
 - Decision requested: the rule picks (Detailed design 3), the defaults (2), and the declarative rewrite table (4).
 
@@ -16,7 +16,8 @@
 - Nothing limits a `.ms` file or function: `src/stdlib/data/html.ms` is 5,657 lines (measured, `wc -l`).
 - Severity and thresholds cannot change per project. `ms.toml` rejects every table but seven (`manifest.c` `classify_table`).
 - Four rules never fire (MSL110, MSL120, MSL122, MSL129; the type error stops the check first, see the tooling checklist) yet still carry code.
-- Walks are written by hand in `lint_recursion.c` (`visit_always`), `lint_unreachable.c` and `lint_imports.c`, though `compiler/syntax/walk.h` has `MsVisitor`. Each of the nine rule files has its own scan struct.
+- `lint_recursion.c` hand-writes its walk (`visit_always`) though `walk.h` has `MsVisitor`; the other files use the visitor but each has its own scan struct and expression/statement `switch`.
+- `ms_lint_modules` skips `@std`, and runs semantic rules only when the program has no diagnostics, so the editor loses semantic lint on any type error.
 - Each new rule today costs 50 to 150 lines of C plus a table row and a doc row.
 
 ## Proposed solution
@@ -45,7 +46,8 @@ One site is allowed with a mandatory reason, on the line above: `// ms: allow MS
 ### 1. Configuration
 
 - `MsManifest` gains `MsLintConfig {deny_warnings, severity[rule], limit[6]}`; `classify_table` accepts `lint` and `lint.rules`/`lint.limits`. An unknown rule code or limit is a manifest error naming the valid ones.
-- `ms_lint_modules(arena, program, findings)` takes the config. Severity comes from `config.severity` or the rule's default; `off` drops findings before they are stored. Config applies to project files only, never `@std`.
+- `ms_lint_modules(arena, program, findings)` takes the config. Severity comes from `config.severity` or the rule's default; `off` drops findings before they are stored. Config applies to project files. `ms check --only lint --std` is new: it lints `@std` with the default config, and `deny_warnings` never fails it, so stage 6 can see stdlib hits.
+- Callers of `ms_lint_modules` (`check_command.c` twice, `lsp_analysis.c`, `lsp_actions.c`) pass the config from the project root. `// ms: allow CODE reason` shares MSL136's directive parser.
 - `ms check --only lint` on a file target uses the nearest `ms.toml`, as for imports. `ms help MSL141` prints the active value.
 
 ### 2. Size and complexity rules (new, warnings by default)
@@ -92,17 +94,17 @@ Each message states the cost, for example `xs.contains is O(n) inside a loop ove
 
 ### 4. Shrinking the code
 
-1. **Delete what never fires**: MSL110, MSL120, MSL122, MSL129 and their tests, docs and table rows.
+1. **Delete what never fires**: MSL110, MSL120, MSL122, MSL129 (`lint_calls.c:24`, `lint_terse.c:161,283`, `lint_terse_stmts.c:434`) with tests, docs and rows. A test first proves each cannot fire after the type error.
 2. **One shared walk**: a single `ms_walk_decl` pass per function replaces the hand-rolled switches in `lint_recursion.c`, `lint_unreachable.c` and `lint_imports.c`. Rule files register hooks on one `LintScan`; the `TerseScan` and `Scan` structs merge into it.
-3. **Declarative rewrites**: the pure-rewrite rules (MSL118, 120, 125, 126, 127, 129, 130, 131, 132, 134, 135, 143, 145, 146, 152) become rows in one embedded table, parsed by the existing Manuscript parser:
+3. **Declarative rewrites**: the pure-rewrite rules (MSL118, 130, 131, 132, 134, 135 and the one-expression forms of 125 and 126) become rows in one embedded table, parsed by the existing Manuscript parser:
 
    ```text
    MSL118  $x.length() == 0   =>  $x.is_empty()      where $x: String | List | Map | Set
    MSL127  $m[$k.clone()] = $m.get($k).get() - $v  =>  $m[$k] -= $v
    ```
 
-   One matcher (about 300 lines) binds `$name` to subtrees, checks the `where` types from the checker's `MsCheckProgram`, and emits the finding plus the `--fix` edit from the replacement. Rules that need control flow (MSL112, MSL103, MSL111, MSL114, MSL116) stay in C.
-4. **Targets** (hypothesis; measured at each stage): `src/tooling/lint*.c` from 3,245 lines to at most 1,600, with all new rules included. Every file stays under 1,000 lines.
+   One matcher (about 300 lines) binds `$name` to subtrees, checks the `where` types from the checker's `MsCheckProgram`, and emits the finding plus the `--fix` edit from the replacement. The matcher states: `$x` repeated means equal subtrees; patterns match an expression or one statement; `where` is a type guard. Rules that need use counts, siblings, source spans or control flow stay in C: MSL121, 123, 124, 127 (multi-statement), 128, 112, 103, 111, 114, 116, 143, 145, 146. Edits keep today's CRLF handling; each ported rule gets a CRLF fixture and an apply-twice test.
+4. **Measure, no promise**: report `lint*.c` lines after stage 1 and stage 4. The matcher PR lands only if the port shows a net drop. Expect 400 to 600 lines of `lint_terse_stmts.c` to stay. Files stay under 1,000 lines.
 
 ## Components touched
 
@@ -117,6 +119,7 @@ Each message states the cost, for example `xs.contains is O(n) inside a loop ove
 
 ## Alternatives considered
 
+- **Split**: config and limits (stages 2, 3) and the borrowed rules (stage 5) are separate PRs; the rewrite table (stage 4) is separate and optional.
 - **Do nothing**: the stdlib keeps 5,000-line files and no project can tune lint.
 - **Baseline file of existing hits**: rejected; it freezes violations, which the project rules forbid. Hits are fixed in the stdlib or reported.
 - **Rules written in Manuscript** (as in `tools/ms1/tooling`): rejected for now; the shipping linter is C, and the table keeps the dependency-free build. The table format could move to `.ms` later.
