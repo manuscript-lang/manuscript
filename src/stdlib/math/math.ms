@@ -2,6 +2,7 @@
 // ms: allow_effect std.random.read
 
 import (
+	Bytes from "@std/bytes.ms",
 	CInt, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
 	random_bytes from "@std/random.ms",
@@ -77,7 +78,6 @@ import (
 	msrt_bits_wrapping_multiply,
 	msrt_bits_wrapping_subtract,
 	msrt_numbers_parse_float,
-	msrt_numbers_parse_int,
 	msstd_bigint_equal,
 	msstd_math_ceil,
 	msstd_math_floor,
@@ -528,12 +528,79 @@ export fn parse_float(text String) Float! {
 	return msrt_numbers_parse_float(text)
 }
 
+fn ascii_digit_value(b Int) Int {
+	if b >= 48 and b <= 57 { return b - 48 }
+	if b >= 65 and b <= 90 { return b - 55 }
+	if b >= 97 and b <= 122 { return b - 87 }
+	return 36
+}
+
+fn radix_prefix(raw Bytes, at, n Int) Int {
+	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
+	p := raw[at + 1].to_int()
+	if p == 120 or p == 88 { return 16 }
+	if p == 111 or p == 79 { return 8 }
+	if p == 98 or p == 66 { return 2 }
+	return 0
+}
+
 // Parses an integer with an optional sign in a radix from 2 through 36; `_` separators
 // and white space are not accepted. Radix 0 reads a `0x`, `0o` or `0b` prefix and
 // otherwise uses 10. A bad digit is EBADMSG, an overflow ERANGE and an unsupported
 // radix EINVAL.
 export fn parse_int(text String, radix Int = 10) Int! {
-	return msrt_numbers_parse_int(text, radix)
+	if radix != 0 and (radix < 2 or radix > 36) {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+
+	raw := text.view_bytes()
+	n := raw.length()
+	var i = 0
+	var neg = false
+	if i < n {
+		c0 := raw[i].to_int()
+		if c0 == 45 or c0 == 43 {
+			neg = c0 == 45
+			i += 1
+		}
+	}
+
+	var base = radix
+	if radix == 0 {
+		prefixed := radix_prefix(raw, i, n)
+		if prefixed != 0 {
+			base = prefixed
+			i += 2
+		} else {
+			base = 10
+		}
+	}
+
+	if i >= n { return error(Error("invalid data", kind: "EBADMSG")) }
+
+	var check = i
+	while check < n {
+		if ascii_digit_value(raw[check].to_int()) >= base {
+			return error(Error("invalid data", kind: "EBADMSG"))
+		}
+		check += 1
+	}
+
+	limit := if neg { min_int } else { -max_int }
+	cutoff := limit / base
+	cutlim := -(limit % base)
+	var acc = 0
+	while i < n {
+		d := ascii_digit_value(raw[i].to_int())
+		if acc < cutoff or (acc == cutoff and d > cutlim) {
+			return error(Error("value out of range", kind: "ERANGE"))
+		}
+		acc = acc * base - d
+		i += 1
+	}
+
+	if neg { return ok(acc) }
+	return ok(-acc)
 }
 
 // Rotates the 64-bit pattern toward the high end; any `count` is reduced modulo 64.

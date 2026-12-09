@@ -16,7 +16,6 @@
 #include "base/strbuild.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/map.h"
-#include "runtime/core/num.h"
 #include "runtime/core/string.h"
 #include "runtime/std/shape_text.h"
 

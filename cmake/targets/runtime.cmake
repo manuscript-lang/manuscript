@@ -44,7 +44,7 @@ add_custom_command(
 # Value natives of the runtime core: strings, bytes, lists, maps, numbers and text formatting.
 ms_library(ms_values runtime/core
   SOURCES
-    bytes.c list.c map.c num.c string.c string_split.c ${ucd_c}
+    list.c map.c string.c ${ucd_c}
   LINK ms_base)
 
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
