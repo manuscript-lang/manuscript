@@ -63,17 +63,17 @@ extern fn memset(dst Ptr[UInt8], c CInt, n CSize) Ptr[UInt8]?
 
 MAX_BITS := 16777216
 I64_MAX := 9223372036854775807
-DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
+export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
 
-fn einval[T]() T! {
+export fn einval[T]() T! {
 	return error(invalid_input())
 }
 
-fn eoverflow[T]() T! {
+export fn eoverflow[T]() T! {
 	return error(limit_exceeded())
 }
 
-fn ebadmsg[T]() T! {
+export fn ebadmsg[T]() T! {
 	return error(invalid_data())
 }
 
@@ -113,21 +113,21 @@ fn big_clone(a BigInt) BigInt {
 	return msstd_big_wrap(bn_dup_ptr(p))
 }
 
-fn msstd_big_sign(hold a BigInt) Int {
+export fn msstd_big_sign(hold a BigInt) Int {
 	p := msstd_big_bn(a)
 	if p == null { return 0 }
 
 	return if BN_is_negative(p).to_int() != 0 { -1 } else { 1 }
 }
 
-fn msstd_big_bits(hold a BigInt) Int {
+export fn msstd_big_bits(hold a BigInt) Int {
 	p := msstd_big_bn(a)
 	if p != null { return BN_num_bits(p).to_int() }
 
 	return 0
 }
 
-fn msstd_big_abs(a BigInt) BigInt {
+export fn msstd_big_abs(a BigInt) BigInt {
 	p := msstd_big_bn(a)
 	if p != null and BN_is_negative(p).to_int() != 0 { return msstd_bigint_negate(a) }
 
@@ -168,7 +168,7 @@ fn msstd_big_rshift_mag(a BigInt, count Int) BigInt {
 	return msstd_big_wrap(r)
 }
 
-fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len Int) Int {
+export fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len Int) Int {
 	if len <= 0 { return 0 }
 
 	p := msstd_big_bn(a)
@@ -184,7 +184,7 @@ fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len Int) Int {
 	return 0
 }
 
-fn msstd_big_from_le(neg UInt8, src Bytes, len Int) BigInt {
+export fn msstd_big_from_le(neg UInt8, src Bytes, len Int) BigInt {
 	if len <= 0 { return msstd_big_wrap(null) }
 
 	bn := BN_lebin2bn(bytes_ptr(src), len.to_int32() or 0, null)
@@ -465,47 +465,46 @@ export fn msstd_bigint_to_int(hold a BigInt) Int? {
 	return mag.to_int()
 }
 
+// Whether any of the lowest `count` bits of the little-endian bytes `raw` is set.
+fn low_bits_set(raw List[UInt8], count Int) Bool {
+	full := count / 8
+	for k in 0..full {
+		if raw[k] != 0 { return true }
+	}
+
+	rem := count % 8
+	return rem > 0 and (raw[full].to_int() & ((1 << rem) - 1)) != 0
+}
+
+// The 64 bits of `a` from bit `shift` up, as an unsigned word.
+fn word_at(hold a BigInt, shift Int) UInt64 {
+	zero UInt8 := 0
+	var buf = [zero].repeated(8)
+	void msstd_big_to_le(msstd_big_rshift_mag(a, shift), buf, 8)
+	return u64_word_from_le(buf, 8)
+}
+
 export fn msstd_bigint_to_float(hold a BigInt) Float {
 	s := msstd_big_sign(a)
 	if s == 0 { return 0.0 }
 
 	bits := msstd_big_bits(a)
-	zero UInt8 := 0
 
 	if bits <= 64 {
-		var buf = [zero].repeated(8)
-		void msstd_big_to_le(a, buf, 8)
-
-		mag := u64_word_from_le(buf, 8).to_float()
+		mag := word_at(a, 0).to_float()
 		return if s < 0 { -mag } else { mag }
 	}
 
+	// Keep the top 64 bits; the bits below only break ties, so one sticky bit stands
+	// in.
 	shift := bits - 64
-	top := msstd_big_rshift_mag(a, shift)
-	var tbuf = [zero].repeated(8)
-	void msstd_big_to_le(top, tbuf, 8)
-
-	var word = u64_word_from_le(tbuf, 8)
+	var word = word_at(a, shift)
+	zero UInt8 := 0
 	nbytes := (bits + 7) / 8
 	var raw = [zero].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
 
-	full := shift / 8
-	var sticky = false
-
-	for k in 0..full {
-		if raw[k] != zero {
-			sticky = true
-			break
-		}
-	}
-
-	rem := shift % 8
-	if not sticky and rem > 0 and (raw[full].to_int() & ((1 << rem) - 1)) != 0 {
-		sticky = true
-	}
-
-	if sticky {
+	if low_bits_set(raw, shift) {
 		w1 UInt64 := 1
 		word = word | w1
 	}
@@ -519,12 +518,7 @@ fn exceeds_log2_limit(hold a BigInt, bits, exponent Int) Bool {
 	if bits - 1 >= (MAX_BITS + exponent - 1) / exponent { return true }
 
 	shift := if bits > 64 { bits - 64 } else { 0 }
-	top := msstd_big_rshift_mag(a, shift)
-	zero UInt8 := 0
-	var buf = [zero].repeated(8)
-	void msstd_big_to_le(top, buf, 8)
-
-	top_f := u64_word_from_le(buf, 8).to_float()
+	top_f := word_at(a, shift).to_float()
 	if top_f <= 0.0 { return false }
 
 	return (
@@ -539,51 +533,51 @@ export fn msstd_bigint_pow(hold a BigInt, exponent Int) BigInt! {
 	if exponent == 0 { return ok(msstd_bigint_from_int(1)) }
 
 	bits := msstd_big_bits(a)
-
-	if exponent == 1 {
-		if bits > MAX_BITS { return eoverflow() }
-		return ok(
-			msstd_big_abs(a) * msstd_bigint_from_int(
-				if msstd_big_sign(a) < 0 { -1 } else { 1 }
-			)
-		)
-	}
-
-	if bits == 0 { return ok(msstd_bigint_from_int(0)) }
-
-	s := msstd_big_sign(a)
-	odd := (exponent & 1) != 0
-	if bits == 1 {
-		return ok(msstd_bigint_from_int(if s < 0 and odd { -1 } else { 1 }))
-	}
-
-	if msstd_big_is_pow2(a) != 0 {
-		k := bits - 1
-		if exponent > (MAX_BITS - 1) / k { return eoverflow() }
-
-		mag := msstd_big_lshift(msstd_bigint_from_int(1), k * exponent)
-		return ok(if s < 0 and odd { -mag } else { mag })
-	}
-
+	if exponent == 1 or bits <= 1 { return pow_degenerate(a, bits, exponent) }
+	if msstd_big_is_pow2(a) != 0 { return pow_of_two(a, bits, exponent) }
 	if exceeds_log2_limit(a, bits, exponent) { return eoverflow() }
 
+	res := pow_by_squaring(a, exponent)
+	if msstd_big_bits(res) > MAX_BITS { return eoverflow() }
+
+	return ok(res)
+}
+
+// `a` to the `exponent` by repeated squaring.
+fn pow_by_squaring(hold a BigInt, exponent Int) BigInt {
 	var base = a.clone()
 	var res = msstd_bigint_from_int(1)
 	var exp = exponent
 
 	while exp > 0 {
-		if (exp & 1) != 0 {
-			res *= base
-		}
+		if (exp & 1) != 0 { res *= base }
 		exp = exp >>> 1
-		if exp > 0 {
-			base *= base
-		}
+		if exp > 0 { base *= base }
 	}
 
-	if msstd_big_bits(res) > MAX_BITS { return eoverflow() }
+	return res
+}
 
-	return ok(res)
+// `a` to the `exponent` when `a` is 0, 1 or -1 or the exponent is 1.
+fn pow_degenerate(hold a BigInt, bits, exponent Int) BigInt! {
+	if exponent == 1 {
+		if bits > MAX_BITS { return eoverflow() }
+		return ok(a.clone())
+	}
+
+	if bits == 0 { return ok(msstd_bigint_from_int(0)) }
+
+	odd := (exponent & 1) != 0
+	return ok(msstd_bigint_from_int(if msstd_big_sign(a) < 0 and odd { -1 } else { 1 }))
+}
+
+// `a` to the `exponent` when `a` is a power of two: a shift.
+fn pow_of_two(hold a BigInt, bits, exponent Int) BigInt! {
+	k := bits - 1
+	if exponent > (MAX_BITS - 1) / k { return eoverflow() }
+
+	mag := msstd_big_lshift(msstd_bigint_from_int(1), k * exponent)
+	return ok(if msstd_big_sign(a) < 0 and (exponent & 1) != 0 { -mag } else { mag })
 }
 
 export fn msstd_bigint_shift_left(hold a BigInt, count Int) BigInt! {
@@ -614,22 +608,7 @@ export fn msstd_bigint_shift_right(hold a BigInt, count Int) BigInt! {
 	nbytes := (bits + 7) / 8
 	var raw = [zero].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
-
-	full := count / 8
-	var dropped = false
-
-	for k in 0..full {
-		if raw[k] != zero {
-			dropped = true
-			break
-		}
-	}
-
-	rem := count % 8
-	if not dropped and rem > 0 and (raw[full].to_int() & ((1 << rem) - 1)) != 0 {
-		dropped = true
-	}
-	if dropped { return ok(-mag - msstd_bigint_from_int(1)) }
+	if low_bits_set(raw, count) { return ok(-mag - msstd_bigint_from_int(1)) }
 
 	return ok(-mag)
 }
@@ -698,267 +677,4 @@ export fn msstd_bigint_bit_or(hold a, b BigInt) BigInt {
 
 export fn msstd_bigint_bit_xor(hold a, b BigInt) BigInt {
 	return bitwise_op(a, b, 2)
-}
-
-fn digit_of(byte Int) Int {
-	if byte >= 48 and byte <= 57 { return byte - 48 }
-	if byte >= 97 and byte <= 122 { return byte - 87 }
-	if byte >= 65 and byte <= 90 { return byte - 55 }
-
-	return 255
-}
-
-fn chunk_spec(radix Int) List[Int] {
-	var k = 0
-	var p = 1
-	limit := 1152921504606846976 / radix
-
-	while p <= limit {
-		p *= radix
-		k += 1
-	}
-
-	return [k, p]
-}
-
-fn parse_linear(raw Bytes, start, end, radix, chunk, chunk_pow Int) BigInt {
-	var acc = msstd_bigint_from_int(0)
-	c_big := msstd_bigint_from_int(chunk_pow)
-	var at = start
-
-	while at < end {
-		take := if end - at < chunk { end - at } else { chunk }
-		var word = 0
-		var sc = 1
-
-		for i in 0..take {
-			word = word * radix + digit_of(raw.get(at + i).to_int())
-			sc *= radix
-		}
-
-		mul_b := if take == chunk { c_big.clone() } else { msstd_bigint_from_int(sc) }
-		acc = acc * mul_b + msstd_bigint_from_int(word)
-		at += take
-	}
-
-	return acc
-}
-
-fn parse_dc(
-	raw Bytes, start, end, radix, chunk, chunk_pow Int, powers List[BigInt], max_lvl Int
-) BigInt {
-	if end - start <= chunk * 8 {
-		return parse_linear(raw, start, end, radix, chunk, chunk_pow)
-	}
-
-	var lvl = 0
-	while lvl + 1 < max_lvl and (chunk << (lvl + 1)) < end - start {
-		lvl += 1
-	}
-
-	lo_len := chunk << lvl
-	if lo_len >= end - start {
-		return parse_linear(raw, start, end, radix, chunk, chunk_pow)
-	}
-
-	mid := end - lo_len
-	hi := parse_dc(raw, start, mid, radix, chunk, chunk_pow, powers, lvl)
-	lo := parse_dc(raw, mid, end, radix, chunk, chunk_pow, powers, lvl)
-	return hi * powers[lvl] + lo
-}
-
-export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
-	lim := max_digits or I64_MAX
-	if radix < 2 or radix > 36 or lim < 0 { return einval() }
-
-	raw := text.view_bytes()
-	total := raw.length()
-	var start = 0
-	var neg = false
-
-	if total > 0 {
-		first := raw.get(0).to_int()
-
-		if first == 45 or first == 43 {
-			neg = first == 45
-			start = 1
-		}
-	}
-
-	len := total - start
-	if len > lim { return eoverflow() }
-	if len == 0 { return ebadmsg() }
-
-	for i in start..total {
-		if digit_of(raw.get(i).to_int()) >= radix { return ebadmsg() }
-	}
-
-	if (radix & (radix - 1)) == 0 {
-		var bpd = 1
-		while (1 << bpd) < radix { bpd += 1 }
-
-		nbytes := (len * bpd + 7) / 8 + 1
-		zero UInt8 := 0
-		var mag = [zero].repeated(nbytes)
-
-		for i in 0..len {
-			v := digit_of(raw.get(total - 1 - i).to_int())
-			base_bit := i * bpd
-
-			for k in 0..bpd {
-				if ((v >>> k) & 1) != 0 {
-					bit := base_bit + k
-					byte_idx := bit / 8
-					bit_idx := bit % 8
-					mag[byte_idx] = (
-						(mag[byte_idx].to_int() | (1 << bit_idx)).to_uint8() or zero
-					)
-				}
-			}
-		}
-
-		mb := Bytes(mag)
-		return ok(msstd_big_from_le(if neg { 1 } else { 0 }, mb, nbytes))
-	}
-
-	spec := chunk_spec(radix)
-	chunk := spec[0]
-	cpow := spec[1]
-	var val = msstd_bigint_from_int(0)
-
-	if len <= chunk * 8 {
-		val = parse_linear(raw, start, total, radix, chunk, cpow)
-	} else {
-		var powers = [msstd_bigint_from_int(cpow)]
-		var step = chunk
-
-		while step * 2 < len {
-			last := powers[powers.length() - 1].clone()
-			powers.append(last * last)
-			step *= 2
-		}
-
-		val = parse_dc(raw, start, total, radix, chunk, cpow, powers, powers.length())
-	}
-
-	return ok(if neg { -val } else { val })
-}
-
-fn format_pow2(hold a BigInt, radix Int, neg Bool) String {
-	var bpd = 1
-	while (1 << bpd) < radix { bpd += 1 }
-
-	bits := msstd_big_bits(a)
-	count := if bits == 0 { 1 } else { (bits + bpd - 1) / bpd }
-	nbytes := (count * bpd) / 8 + 1
-	zero UInt8 := 0
-	var mag = [zero].repeated(nbytes)
-	void msstd_big_to_le(a, mag, nbytes)
-
-	dbytes := DIGITS.view_bytes()
-	var out = BytesBuilder()
-	if neg { out.append(45) }
-
-	var i = count - 1
-
-	while i >= 0 {
-		var dig = 0
-		base_bit := i * bpd
-
-		for k in 0..bpd {
-			bit := base_bit + k
-			byte_v := mag[bit / 8].to_int()
-			dig = dig | (((byte_v >>> (bit % 8)) & 1) << k)
-		}
-
-		out.append(dbytes.get(dig))
-		i -= 1
-	}
-
-	return out.drain_string() or ""
-}
-
-fn format_leaf(val, radix, pad Int, var out BytesBuilder) Void {
-	dbytes := DIGITS.view_bytes()
-	var tmp List[UInt8] = []
-	var v = val
-
-	while v > 0 {
-		tmp.append(dbytes.get(v % radix))
-		v /= radix
-	}
-
-	while tmp.length() < pad {
-		tmp.append(48)
-	}
-
-	if tmp.is_empty() and pad == 0 {
-		out.append(48)
-		return
-	}
-
-	var i = tmp.length() - 1
-
-	while i >= 0 {
-		out.append(tmp[i])
-		i -= 1
-	}
-}
-
-fn format_dc(
-	hold a BigInt, radix, chunk Int, powers List[BigInt], lvl, pad Int,
-	var out BytesBuilder
-) Void {
-	if lvl == 0 {
-		v := msstd_bigint_to_int(a) or 0
-		format_leaf(v, radix, pad, out)
-		return
-	}
-
-	lo_digits := chunk << (lvl - 1)
-
-	if a.compare(powers[lvl - 1]) < 0 {
-		if pad > lo_digits {
-			zeros := pad - lo_digits
-			for _z in 0..zeros { out.append(48) }
-			format_dc(a, radix, chunk, powers, lvl - 1, lo_digits, out)
-		} else {
-			format_dc(a, radix, chunk, powers, lvl - 1, pad, out)
-		}
-
-		return
-	}
-
-	q := a / powers[lvl - 1]
-	r := a % powers[lvl - 1]
-	hi_pad := if pad > lo_digits { pad - lo_digits } else { 0 }
-	format_dc(q, radix, chunk, powers, lvl - 1, hi_pad, out)
-	format_dc(r, radix, chunk, powers, lvl - 1, lo_digits, out)
-}
-
-export fn msstd_bigint_to_string_radix(hold a BigInt, radix Int) String {
-	if radix < 2 or radix > 36 {
-		panic(f"BigInt.to_string_radix: radix must be between 2 and 36, found {radix}")
-	}
-
-	s := msstd_big_sign(a)
-	if s == 0 { return "0" }
-	if radix == 10 { return msrt_bigint_to_string(a) }
-	if (radix & (radix - 1)) == 0 { return format_pow2(a, radix, s < 0) }
-
-	abs_a := msstd_big_abs(a)
-	spec := chunk_spec(radix)
-	chunk := spec[0]
-	cpow := spec[1]
-	var powers = [msstd_bigint_from_int(cpow)]
-
-	while powers[powers.length() - 1].compare(abs_a) <= 0 {
-		last := powers[powers.length() - 1].clone()
-		powers.append(last * last)
-	}
-
-	var out = BytesBuilder()
-	if s < 0 { out.append(45) }
-	format_dc(abs_a, radix, chunk, powers, powers.length(), 0, out)
-	return out.drain_string() or ""
 }
