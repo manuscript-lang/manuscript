@@ -293,14 +293,14 @@ fn reserved_word(lower String) Bool {
 }
 
 // Whether `key` can be written without quotes: it reads back as the same string.
-export fn is_plain_key(key String) Bool {
+fn is_plain_key(key String) Bool {
 	if key.is_empty() or not bare_chars(key) { return false }
 	return key.length() > 5 or not reserved_word(key.lower())
 }
 
 // Whether `text` is a plain decimal integer, which resolves to itself with no parse. A
 // lone sign is not.
-export fn plain_integer(text String) Bool {
+fn plain_integer(text String) Bool {
 	count := text.length()
 	if text.is_empty() { return false }
 
