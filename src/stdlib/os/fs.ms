@@ -36,11 +36,6 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
 
-	already_exists,
-	invalid_data,
-	invalid_input,
-	limit_exceeded,
-	resource_closed from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
 	msstd_fs_admit,
@@ -62,6 +57,7 @@ import (
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_copy from "@std/internal/fs_copy.ms",
 	fs_access,
 	fs_chmod,
 	fs_chown,
@@ -89,10 +85,9 @@ import (
 	fs_temporary_directory,
 	fs_temporary_remove,
 	fs_temporary_root,
-	fs_truncate,
-	fs_watch_native_checked,
-	fs_watch_poll from "@std/internal/fs_ops.ms",
-	fs_copy, fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_truncate from "@std/internal/fs_ops.ms",
+	fs_glob_entries from "@std/internal/fs_tree.ms",
+	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs_watch.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -358,7 +353,9 @@ fn FileHandle.lock(exclusive Bool, timeout Duration?) Bool! {
 
 		limit := timeout
 		if limit != null {
-			if monotonic().difference(started).compare(limit) >= 0 { return ok(false) }
+			if monotonic().difference(
+				started
+			).compare(limit) >= 0 { return ok(false) }
 		}
 		sleep(milliseconds(5)).wait()?
 	}
@@ -397,57 +394,46 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 
 	data := self.read_file(max_bytes)?
 	text := data.into_string()
-	if text == null { return error(invalid_data()) }
+	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	raw := text.view_bytes()
-	if max_lines != null and line_total(raw) > max_lines {
-		return error(limit_exceeded())
+	len := raw.length()
+	var line_count = 0
+	var count_at = 0
+	var terminated = true
+
+	while count_at < len {
+		nl := raw.index_of_byte(10, count_at)
+		line_count += 1
+
+		if nl == null {
+			terminated = false
+			break
+		}
+
+		count_at = nl + 1
 	}
 
-	return ok(split_lines(text, ends_with_newline(raw)))
-}
-
-// The number of lines in `raw`: one per `\n`, plus an unterminated last line.
-fn line_total(raw Bytes) Int {
-	var total = 0
-	var at = 0
-
-	while at < raw.length() {
-		total += 1
-
-		nl := raw.index_of_byte(10, at)
-		if nl == null { break }
-
-		at = nl + 1
+	if max_lines != null and line_count > max_lines {
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
-	return total
-}
-
-// Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
-fn ends_with_newline(raw Bytes) Bool {
-	return raw.is_empty() or raw[raw.length() - 1] == 10
-}
-
-// The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
-// trailing `\r`.
-fn split_lines(text String, terminated Bool) List[String] {
-	raw := text.view_bytes()
 	var out = List[String]()
 	var start = 0
 
-	while start < raw.length() {
+	while start < len {
 		nl := raw.index_of_byte(10, start)
-		i := nl or raw.length()
+		at_newline := nl != null
+		i := nl or len
 		var end = i
-		if (nl != null or terminated) and end > start and raw[end - 1] == 13 {
+		if (at_newline or terminated) and end > start and raw[end - 1] == 13 {
 			end -= 1
 		}
 		out.append(text.view(start, end).clone())
 		start = i + 1
 	}
 
-	return out
+	return ok(out)
 }
 
 // Chunks of a file from its current position, until the end.
@@ -512,7 +498,7 @@ fn Directory.path() String {
 // `... | filter(...) | collect(null)`. Closing the stream closes the directory.
 fn var Directory.next() DirectoryEntry?! {
 	if self.closed {
-		return error(resource_closed())
+		return error(Error("resource is closed", kind: "EBADF"))
 	}
 	if self.index >= self.entries.length() { return ok(null) }
 
@@ -795,6 +781,14 @@ fn move WritePermit.close() Void! {
 	}
 }
 
+fn already_exists() Error {
+	return Error("already exists", kind: "EEXIST")
+}
+
+fn invalid_input() Error {
+	return Error("invalid input", kind: "EINVAL")
+}
+
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
@@ -876,7 +870,7 @@ export fn write_file(path String, data Writable, replace Bool = false) Promise[V
 	owned := path.clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
-		options: PromiseOptions(placement: Placement.Here)
+		options: PromiseOptions(placement: Placement.Here),
 	)
 }
 
@@ -907,7 +901,7 @@ export fn append_file(path String, data Writable) Promise[Void] {
 	owned := path.clone()
 	return promise(
 		() => append_held(owned, payload, held),
-		options: PromiseOptions(placement: Placement.Here)
+		options: PromiseOptions(placement: Placement.Here),
 	)
 }
 
@@ -945,10 +939,16 @@ export fn truncate(path String, size Int) Void! {
 // host lacks it, such as Windows.
 // ms: effect std.fs.write
 export fn set_times(
-	path String, accessed, modified Timestamp, follow_links Bool = true
+	path String,
+	accessed,
+	modified Timestamp,
+	follow_links Bool = true,
 ) Void! {
 	return msstd_fs_set_times(
-		path.view_bytes(), accessed, modified, follow: follow_links
+		path.view_bytes(),
+		accessed,
+		modified,
+		follow: follow_links,
 	)
 }
 
@@ -961,19 +961,14 @@ export fn create_hard_link(source, destination String) Void! {
 
 // The runtime's mode text: `x` after the first letter makes creation exclusive.
 fn open_flags(mode OpenMode, exclusive Bool) String {
-	base := match mode {
-		Read => "r"
-		ReadWrite => "r+"
-		Write => "w"
-		WriteRead => "w+"
-		Append => "a"
-		AppendRead => "a+"
+	match mode {
+		Read => return "r"
+		ReadWrite => return "r+"
+		Write => return if exclusive { "wx" } else { "w" }
+		WriteRead => return if exclusive { "wx+" } else { "w+" }
+		Append => return if exclusive { "ax" } else { "a" }
+		AppendRead => return if exclusive { "ax+" } else { "a+" }
 	}
-
-	if not exclusive or base.starts_with("r") { return base.clone() }
-	if base.starts_with("w") { return base.replace_first("w", "wx") }
-
-	return base.replace_first("a", "ax")
 }
 
 /*
@@ -991,10 +986,14 @@ file.close()?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(
-	path String, mode OpenMode = OpenMode.Read, options OpenOptions = OpenOptions()
+	path String,
+	mode OpenMode = OpenMode.Read,
+	options OpenOptions = OpenOptions(),
 ) FileHandle! {
 	native := fs_open_raw(
-		path.view_bytes(), open_flags(mode, options.exclusive), options.permissions
+		path.view_bytes(),
+		open_flags(mode, options.exclusive),
+		options.permissions,
 	)?
 	return ok(FileHandle(native: native))
 }
@@ -1008,7 +1007,10 @@ export fn open_directory(path String) Directory! {
 	entries := fs_open_directory_entries(path)?
 	return ok(
 		Directory(
-			dir_path: path.clone(), entries: entries, index: 0, closed: false
+			dir_path: path.clone(),
+			entries: entries,
+			index: 0,
+			closed: false,
 		)
 	)
 }
@@ -1026,7 +1028,7 @@ export fn write_atomic(path String, data Writable) Promise[Void] {
 	owned := path.clone()
 	return promise(
 		() => replace_atomically(owned, payload),
-		options: PromiseOptions(placement: Placement.Here)
+		options: PromiseOptions(placement: Placement.Here),
 	)
 }
 
@@ -1083,17 +1085,23 @@ fn replace_atomically(link String, data Bytes) Void! {
 
 	while attempt < 16 {
 		temporary := temporary_name(
-			path, f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}"
+			path,
+			f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}",
 		)
 		attempt += 1
 
 		opened := open(
-			temporary, OpenMode.Write, OpenOptions(exclusive: true, permissions: mode)
+			temporary,
+			OpenMode.Write,
+			OpenOptions(exclusive: true, permissions: mode),
 		)
 		if opened.is_ok() {
 			return finish_atomic(
-				opened.get(), temporary, path, data,
-				if existing.is_ok() { mode } else { null }
+				opened.get(),
+				temporary,
+				path,
+				data,
+				if existing.is_ok() { mode } else { null },
 			)
 		}
 		if opened.err().kind != "EEXIST" { return error(opened.err().clone()) }
@@ -1105,7 +1113,11 @@ fn replace_atomically(link String, data Bytes) Void! {
 // Writes, syncs, closes and renames the temporary file, removing it when any step
 // fails.
 fn finish_atomic(
-	move file FileHandle, temporary, path String, data Bytes, mode Int?
+	move file FileHandle,
+	temporary,
+	path String,
+	data Bytes,
+	mode Int?,
 ) Void! {
 	var out = file
 	var prepared = out.write(data)
@@ -1156,12 +1168,12 @@ export fn move(source, destination String) Void! {
 fn move_by_copy(source, destination String, cause Error) Void! {
 	info := stat(source, follow_links: false)
 	if info.is_error() { return error(cause.clone()) }
-	if stat(destination, follow_links: false).is_ok() {
-		return error(already_exists())
-	}
+	if stat(destination, follow_links: false).is_ok() { return error(already_exists()) }
 
 	copied := copy(
-		source, destination, CopyOptions(recursive: info.get().is_directory())
+		source,
+		destination,
+		CopyOptions(recursive: info.get().is_directory()),
 	)
 
 	if copied.is_error() {
@@ -1192,7 +1204,9 @@ watcher.close()?
 */
 // ms: effect std.fs.read
 export fn watch(
-	path String, recursive Bool = false, options WatchOptions = WatchOptions()
+	path String,
+	recursive Bool = false,
+	options WatchOptions = WatchOptions(),
 ) ReadStream[FileEvent]! {
 	interval := options.interval
 
@@ -1203,12 +1217,17 @@ export fn watch(
 		return fs_watch_poll(path, recursive, interval, options.max_entries)
 	}
 
-	return ok(watch_stream(
-		fs_watch_native_checked(
-			path, recursive, options.max_entries, options.max_events,
-			options.overflow or "rescan"
-		)?
-	))
+	return ok(
+		watch_stream(
+			fs_watch_native_checked(
+				path,
+				recursive,
+				options.max_entries,
+				options.max_events,
+				options.overflow or "rescan",
+			)?
+		)
+	)
 }
 
 // Creates a new temporary directory that is removed, with its contents, when it is

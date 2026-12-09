@@ -2,18 +2,12 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CInt, CSize, Ptr, c_memory, pointer_to from "@std/c.ms",
-	ReadStream from "@std/io/io.ms",
+	CInt, CMemory, CSize, Ptr, c_memory, pointer_to from "@std/c.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
-	DirectoryEntry, FileEvent, FileInfo, FileKind, RawWatcher from "@std/os/fs.ms",
-	normalize from "@std/os/path.ms",
-	Duration, Timestamp from "@std/time.ms",
+	DirectoryEntry, FileInfo, FileKind from "@std/os/fs.ms",
+	Timestamp from "@std/time.ms",
 
 	msstd_process_working_directory from "@std/internal/env.ms",
-	invalid_input,
-	limit_exceeded,
-	resource_closed,
-	unsupported from "@std/internal/errors.ms",
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
@@ -26,19 +20,18 @@ import (
 	msstd_fs_open,
 	msstd_fs_path_op,
 	msstd_fs_scandir_typed,
-	msstd_fs_stat_raw,
-	msstd_fs_wait_tick,
-	msstd_fs_watch_native from "@std/internal/fs.ms",
+	msstd_fs_stat_raw from "@std/internal/fs.ms",
 	LIMIT_UNBOUNDED,
 	bytes_basename,
 	bytes_clean,
 	bytes_dirname,
 	bytes_is_absolute,
 	bytes_join,
-	compare_bytes,
+	invalid_fs,
 	lossy_utf8,
+	overflow_fs,
 	valid_fs_bytes,
-	wrap_fs_error from "@std/internal/fs_tree.ms",
+	wrap_fs_error from "@std/internal/fs_path.ms",
 	path_host_windows from "@std/internal/path_host.ms",
 	msstd_uv_is_err from "@std/internal/system.ms",
 )
@@ -51,9 +44,9 @@ extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 extern fn uv_hrtime() UInt64
 
-FS_OPS_MAX_DEPTH := 4096
+export FS_OPS_MAX_DEPTH := 4096
 FS_READ_CHUNK := 65536
-WATCH_MAX_EVENTS := 1048576
+FS_OPEN_FLAGS := ["r", "r+", "w", "wx", "w+", "wx+", "a", "ax", "a+", "ax+"]
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
 // `TemporaryDirectory.close()` preserves its caller's `std.fs.write` effect.
@@ -73,17 +66,9 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 }
 
 export fn fs_open_mode_code(flags String) Int {
-	if flags == "r" { return 0 }
-	if flags == "r+" { return 1 }
-	if flags == "w" { return 2 }
-	if flags == "wx" { return 3 }
-	if flags == "w+" { return 4 }
-	if flags == "wx+" { return 5 }
-	if flags == "a" { return 6 }
-	if flags == "ax" { return 7 }
-	if flags == "a+" { return 8 }
-	if flags == "ax+" { return 9 }
-
+	for i in 0..FS_OPEN_FLAGS.length() {
+		if FS_OPEN_FLAGS[i] == flags { return i }
+	}
 	return -1
 }
 
@@ -126,23 +111,49 @@ export fn fs_build_file_info(name String, raw NativeStat) FileInfo {
 		Timestamp(0, 0)
 	}
 	exact := {
-		"size": big_int_of_int(raw.size), "mode": big_int_of_int(raw.mode),
-		"device": bigint_from_u64(raw.device), "inode": bigint_from_u64(raw.inode),
-		"links": bigint_from_u64(raw.links), "uid": bigint_from_u64(raw.uid),
-		"gid": bigint_from_u64(raw.gid), "block_size": big_int_of_int(raw.block_size),
-		"blocks": big_int_of_int(raw.blocks), "rdev": bigint_from_u64(raw.rdev),
-		"accessed_ns": bigint_from_seconds_nanos(accessed.seconds, accessed.nanos),
-		"modified_ns": bigint_from_seconds_nanos(modified.seconds, modified.nanos),
+		"size": big_int_of_int(raw.size),
+		"mode": big_int_of_int(raw.mode),
+		"device": bigint_from_u64(raw.device),
+		"inode": bigint_from_u64(raw.inode),
+		"links": bigint_from_u64(raw.links),
+		"uid": bigint_from_u64(raw.uid),
+		"gid": bigint_from_u64(raw.gid),
+		"block_size": big_int_of_int(raw.block_size),
+		"blocks": big_int_of_int(raw.blocks),
+		"rdev": bigint_from_u64(raw.rdev),
+		"accessed_ns": bigint_from_seconds_nanos(
+			accessed.seconds,
+			accessed.nanos,
+		),
+		"modified_ns": bigint_from_seconds_nanos(
+			modified.seconds,
+			modified.nanos,
+		),
 		"changed_ns": bigint_from_seconds_nanos(changed.seconds, changed.nanos),
-		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
+		"created_ns": bigint_from_seconds_nanos(
+			created_ts.seconds,
+			created_ts.nanos,
+		)
 	}
 	return FileInfo(
-		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
-		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
-		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
-		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
-		links: raw.links, uid: raw.uid, gid: raw.gid,
-		created: if has_created { created_ts } else { null }
+		name: name.clone(),
+		size: raw.size,
+		kind: kind_of_mode(raw.mode),
+		modified: modified,
+		accessed: accessed,
+		changed: changed,
+		mode: raw.mode,
+		permissions: raw.mode % 4096,
+		block_size: raw.block_size,
+		blocks: raw.blocks,
+		rdev: raw.rdev,
+		exact: exact,
+		device: raw.device,
+		inode: raw.inode,
+		links: raw.links,
+		uid: raw.uid,
+		gid: raw.gid,
+		created: if has_created { created_ts } else { null },
 	)
 }
 
@@ -155,7 +166,7 @@ export fn fs_file_stat(file NativeFile) FileInfo! {
 	raw := msstd_fs_file_stat_raw(file)?
 	base := bytes_basename(msstd_fs_file_name(file).view_bytes())
 	text := base.decode_utf8()
-	if text == null { return error(unsupported()) }
+	if text == null { return error(Error("operation not supported", kind: "ENOTSUP")) }
 
 	return ok(fs_build_file_info(text, raw))
 }
@@ -180,29 +191,33 @@ fn resolve_entry(dir Bytes, raw NativeDirEntry) DirectoryEntry {
 	}
 
 	return DirectoryEntry(
-		name: lossy_utf8(raw.name), directory: is_dir, symlink: is_link
+		name: lossy_utf8(raw.name),
+		directory: is_dir,
+		symlink: is_link,
 	)
 }
 
 fn scan_directory_entries(
-	path String, max_entries Int?, sorted Bool
+	path String,
+	max_entries Int?,
+	sorted Bool,
 ) List[DirectoryEntry]! {
-	if max_entries != null and max_entries < 0 { return error(invalid_input()) }
+	if max_entries != null and max_entries < 0 { return error(invalid_fs()) }
 
 	raw_path := path.view_bytes()
-	if not valid_fs_bytes(raw_path) { return error(invalid_input()) }
+	if not valid_fs_bytes(raw_path) { return error(invalid_fs()) }
 
 	st := msstd_fs_stat_raw(raw_path, true)
 	if st.is_error() {
 		return error(wrap_fs_error(st.err(), path))
 	}
 	if st.get().mode / 4096 != 4 {
-		return error(wrap_fs_error(invalid_input(), path))
+		return error(wrap_fs_error(invalid_fs(), path))
 	}
 
 	raw_entries := msstd_fs_scandir_typed(raw_path)?
 	if max_entries != null and raw_entries.length() > max_entries {
-		return error(wrap_fs_error(limit_exceeded(), path))
+		return error(wrap_fs_error(overflow_fs(), path))
 	}
 
 	var out = raw_entries.map(item => resolve_entry(raw_path, item))
@@ -231,8 +246,23 @@ fn is_dir_at(path Bytes) Bool {
 	return false
 }
 
+fn mkdir_one(path Bytes) Void! {
+	return msstd_fs_path_op(0, path, empty_bytes(), 448, 0, false)
+}
+
+// Retries creating `path` after its parent was created.
+fn mkdir_after_parent(path Bytes) Void! {
+	retry := mkdir_one(path)
+	if retry.is_ok() { return retry }
+
+	rkind := retry.err().kind.clone() or ""
+	if rkind != "ENOENT" and is_dir_at(path) { return ok() }
+
+	return retry
+}
+
 fn mkdir_recursive(path Bytes, depth Int) Void! {
-	res := msstd_fs_path_op(0, path, empty_bytes(), 448, 0, false)
+	res := mkdir_one(path)
 	if res.is_ok() { return res }
 
 	kind := res.err().kind.clone() or ""
@@ -242,14 +272,7 @@ fn mkdir_recursive(path Bytes, depth Int) Void! {
 
 		if up.length() > 0 and up != path {
 			mkdir_recursive(up, depth + 1)?
-
-			retry := msstd_fs_path_op(0, path, empty_bytes(), 448, 0, false)
-			if retry.is_ok() { return retry }
-
-			rkind := retry.err().kind.clone() or ""
-			if rkind != "ENOENT" and is_dir_at(path) { return ok() }
-
-			return retry
+			return mkdir_after_parent(path)
 		}
 	}
 
@@ -259,7 +282,7 @@ fn mkdir_recursive(path Bytes, depth Int) Void! {
 }
 
 export fn fs_create_directory(path Bytes, recursive Bool) Void! {
-	if not valid_fs_bytes(path) { return error(invalid_input()) }
+	if not valid_fs_bytes(path) { return error(invalid_fs()) }
 
 	res := if recursive {
 		mkdir_recursive(path, 0)
@@ -291,7 +314,7 @@ fn refuse_ancestors(target NativeStat, start Bytes) Void! {
 	while true {
 		up_raw := msstd_fs_stat_raw(ancestor, true)?
 		if target.device == up_raw.device and target.inode == up_raw.inode {
-			return error(invalid_input())
+			return error(invalid_fs())
 		}
 
 		next := bytes_dirname(ancestor)
@@ -301,15 +324,31 @@ fn refuse_ancestors(target NativeStat, start Bytes) Void! {
 	}
 }
 
-fn removal_target(given Bytes) Bytes! {
-	base := bytes_basename(given)
-	base_str := lossy_utf8(base)
-	if not valid_fs_bytes(given) or base_str == "." or base_str == ".." {
-		return error(invalid_input())
+fn invalid_removal_name(given Bytes) Bool {
+	base_str := lossy_utf8(bytes_basename(given))
+	return not valid_fs_bytes(given) or base_str == "." or base_str == ".."
+}
+
+// Refuses removing a directory that contains the working directory.
+fn check_removal_target(joined, canon_cwd Bytes) Void! {
+	target_res := msstd_fs_stat_raw(joined, false)
+
+	if target_res.is_ok() {
+		raw := target_res.get()
+		if raw.mode / 4096 == 4 { return refuse_ancestors(raw, canon_cwd) }
+
+		return ok()
 	}
 
+	kind := target_res.err().kind.clone() or ""
+	if kind != "ENOENT" { return error(target_res.err().clone()) }
+}
+
+fn removal_target(given Bytes) Bytes! {
+	if invalid_removal_name(given) { return error(invalid_fs()) }
+
 	cwd_res := msstd_process_working_directory()
-	if cwd_res.is_error() { return error(invalid_input()) }
+	if cwd_res.is_error() { return error(invalid_fs()) }
 
 	cwd := cwd_res.get().view_bytes()
 	joined := trim_trailing_seps(
@@ -320,22 +359,27 @@ fn removal_target(given Bytes) Bytes! {
 		}
 	)
 	cleaned := bytes_clean(joined)
-	if bytes_dirname(cleaned) == cleaned { return error(invalid_input()) }
+	if bytes_dirname(cleaned) == cleaned { return error(invalid_fs()) }
 
 	canon_cwd := msstd_fs_canonicalize(cwd)?
-	target_res := msstd_fs_stat_raw(joined, false)
+	check_removal_target(joined, canon_cwd)?
+	return ok(joined)
+}
 
-	if target_res.is_ok() {
-		raw := target_res.get()
-		if raw.mode / 4096 == 4 {
-			refuse_ancestors(raw, canon_cwd)?
-		}
-	} else {
-		kind := target_res.err().kind.clone() or ""
-		if kind != "ENOENT" { return error(target_res.err().clone()) }
+fn remove_leaf(path Bytes) Void! {
+	return msstd_fs_path_op(1, path, empty_bytes(), 0, 0, false)
+}
+
+fn remove_child(child Bytes, depth Int) Void! {
+	st := msstd_fs_stat_raw(child, false)
+
+	if st.is_ok() {
+		if st.get().mode / 4096 == 4 { return remove_tree_at(child, depth + 1) }
+		return remove_leaf(child)
 	}
 
-	return ok(joined)
+	kind := st.err().kind.clone() or ""
+	if kind != "ENOENT" { return remove_leaf(child) }
 }
 
 fn remove_tree_at(path Bytes, depth Int) Void! {
@@ -344,26 +388,10 @@ fn remove_tree_at(path Bytes, depth Int) Void! {
 	}
 
 	entries := msstd_fs_scandir_typed(path)?
-
 	for entry in entries {
-		child := bytes_join(path, entry.name)
-		st := msstd_fs_stat_raw(child, false)
-
-		if st.is_ok() {
-			if st.get().mode / 4096 == 4 {
-				remove_tree_at(child, depth + 1)?
-			} else {
-				msstd_fs_path_op(1, child, empty_bytes(), 0, 0, false)?
-			}
-		} else {
-			kind := st.err().kind.clone() or ""
-			if kind != "ENOENT" {
-				msstd_fs_path_op(1, child, empty_bytes(), 0, 0, false)?
-			}
-		}
+		remove_child(bytes_join(path, entry.name), depth)?
 	}
-
-	return msstd_fs_path_op(1, path, empty_bytes(), 0, 0, false)
+	return remove_leaf(path)
 }
 
 fn remove_tree(path Bytes) Void! {
@@ -401,7 +429,12 @@ export fn fs_temporary_remove(path String) Void! {
 
 export fn fs_rename(source, destination String) Void! {
 	res := msstd_fs_path_op(
-		2, source.view_bytes(), destination.view_bytes(), 0, 0, false
+		2,
+		source.view_bytes(),
+		destination.view_bytes(),
+		0,
+		0,
+		false,
 	)
 	if res.is_ok() { return res }
 
@@ -410,7 +443,12 @@ export fn fs_rename(source, destination String) Void! {
 
 export fn fs_hard_link(source, destination String) Void! {
 	return msstd_fs_path_op(
-		3, source.view_bytes(), destination.view_bytes(), 0, 0, false
+		3,
+		source.view_bytes(),
+		destination.view_bytes(),
+		0,
+		0,
+		false,
 	)
 }
 
@@ -449,32 +487,46 @@ export fn fs_truncate(path String, size Int) Void! {
 	return error(wrap_fs_error(res.err(), path))
 }
 
-fn raw_tmpdir() String! {
-	var sz CSize = 1024
-	var buf = c_memory[UInt8](1024)?
-	var rc = uv_os_tmpdir(buf.pointer(), pointer_to(sz))
-
-	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
-		need := sz.to_int() or 0
-		if need <= 0 { return ok("") }
-
-		buf = c_memory[UInt8](need)?
-		sz = need.to_uint64() or 0
-		rc = uv_os_tmpdir(buf.pointer(), pointer_to(sz))
-	}
-
-	if rc != 0 { return ok("") }
-
+fn tmpdir_text(buf CMemory[UInt8], sz CSize) String! {
 	ms_path_from_os(buf.pointer(), sz)
 
 	n := sz.to_int() or 0
 	return ok(lossy_utf8(buf.to_bytes().slice(0, n)?))
 }
 
+// Retries `uv_os_tmpdir` with the buffer size it asked for.
+fn tmpdir_grown(need Int) String! {
+	var sz CSize = need.to_uint64() or 0
+	buf := c_memory[UInt8](need)?
+	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
+	if rc != 0 { return ok("") }
+
+	return tmpdir_text(buf, sz)
+}
+
+fn raw_tmpdir() String! {
+	var sz CSize = 1024
+	buf := c_memory[UInt8](1024)?
+	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
+
+	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
+		need := sz.to_int() or 0
+		if need <= 0 { return ok("") }
+
+		return tmpdir_grown(need)
+	}
+
+	if rc != 0 { return ok("") }
+
+	return tmpdir_text(buf, sz)
+}
+
 fn random_u32() Int {
 	if buf := c_memory[UInt8](4) {
 		if RAND_bytes(buf.pointer(), 4) == 1 {
-			if v := buf.to_bytes().uint32_le(0) { return v.to_int() }
+			if v := buf.to_bytes().uint32_le(
+				0
+			) { return v.to_int() }
 		}
 	}
 
@@ -500,13 +552,14 @@ fn valid_temp_prefix(prefix String) Bool {
 	if raw.is_empty() { return false }
 
 	return (
-		raw.index_of_byte(47) == null and raw.index_of_byte(92) == null
+		raw.index_of_byte(47) == null
+		and raw.index_of_byte(92) == null
 		and raw.index_of_byte(0) == null
 	)
 }
 
 export fn fs_temporary_directory(pattern String) String! {
-	if not valid_temp_prefix(pattern) { return error(invalid_input()) }
+	if not valid_temp_prefix(pattern) { return error(invalid_fs()) }
 
 	root := fs_temporary_root()
 	if root.is_empty() { return error(Error("service unavailable", kind: "EAGAIN")) }
@@ -520,7 +573,9 @@ export fn fs_temporary_directory(pattern String) String! {
 		suffix = pattern.slice(star + 1, pattern.length())
 	}
 
-	sep := if root.ends_with("/") or root.ends_with("\\") { "" } else { "/" }
+	sep := if root.ends_with(
+		"/"
+	) or root.ends_with("\\") { "" } else { "/" }
 	var tries = 0
 
 	while tries < 10000 {
@@ -529,7 +584,12 @@ export fn fs_temporary_directory(pattern String) String! {
 		digits := random_u32()
 		candidate := f"{root}{sep}{prefix}{digits}{suffix}"
 		made := msstd_fs_path_op(
-			0, candidate.view_bytes(), empty_bytes(), 448, 0, false
+			0,
+			candidate.view_bytes(),
+			empty_bytes(),
+			448,
+			0,
+			false,
 		)
 		if made.is_ok() { return ok(candidate) }
 
@@ -573,7 +633,7 @@ export fn fs_file_read_at(file NativeFile, offset Int, max_bytes Int?) Bytes! {
 	limit := max_bytes
 
 	if limit != null {
-		if limit <= 0 { return error(invalid_input()) }
+		if limit <= 0 { return error(invalid_fs()) }
 
 		if limit < want { want = limit }
 	}
@@ -585,29 +645,22 @@ export fn fs_file_write_at(file NativeFile, offset Int, data Bytes) Void! {
 	return msstd_fs_file_pwrite(file, offset, data, true)
 }
 
-export fn fs_file_read_vectors(
-	file NativeFile, sizes List[Int], offset Int
-) List[Bytes]! {
+// Whether the offset or sizes cannot describe a vectored read.
+fn vectors_invalid(sizes List[Int], offset Int) Bool {
+	if offset < -1 { return true }
+
 	var total = 0
-	var bad = offset < -1
 
 	for sz in sizes {
-		if sz < 0 {
-			bad = true
-		} else if not bad and sz > LIMIT_UNBOUNDED - total {
-			bad = true
-		} else if not bad {
-			total += sz
-		}
+		if sz < 0 or sz > LIMIT_UNBOUNDED - total { return true }
+
+		total += sz
 	}
 
-	if bad or sizes.is_empty() {
-		void msstd_fs_file_pread(file, 0, 0, false)?
-		if bad { return error(invalid_input()) }
+	return false
+}
 
-		return ok([])
-	}
-
+fn read_each(file NativeFile, sizes List[Int], offset Int) List[Bytes]! {
 	var cur = offset
 	var out = List[Bytes]()
 
@@ -620,8 +673,27 @@ export fn fs_file_read_vectors(
 	return ok(out)
 }
 
+export fn fs_file_read_vectors(
+	file NativeFile,
+	sizes List[Int],
+	offset Int,
+) List[Bytes]! {
+	bad := vectors_invalid(sizes, offset)
+
+	if bad or sizes.is_empty() {
+		void msstd_fs_file_pread(file, 0, 0, false)?
+		if bad { return error(invalid_fs()) }
+
+		return ok([])
+	}
+
+	return read_each(file, sizes, offset)
+}
+
 export fn fs_file_write_vectors(
-	file NativeFile, buffers List[Bytes], offset Int
+	file NativeFile,
+	buffers List[Bytes],
+	offset Int,
 ) Void! {
 	if offset < -1 {
 		return msstd_fs_file_pwrite(file, -1, empty_bytes(), true)
@@ -636,202 +708,4 @@ export fn fs_file_write_vectors(
 		msstd_fs_file_pwrite(file, if cur < 0 { 0 } else { cur }, buf, cur >= 0)?
 		if cur >= 0 { cur += buf.length() }
 	}
-}
-
-// ---- Snapshots and polling watcher ----
-
-type SnapEntry {
-	path Bytes
-	mode, size, seconds, nanos Int
-}
-
-fn snapshot_visit(
-	path Bytes, depth Int, recursive Bool, max Int, var snap List[SnapEntry]
-) Void! {
-	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
-		return error(limit_exceeded())
-	}
-	if path.decode_utf8() == null {
-		return error(unsupported())
-	}
-
-	res := msstd_fs_stat_raw(path, false)
-
-	if res.is_error() {
-		kind := res.err().kind.clone() or ""
-		if depth > 0 and kind == "ENOENT" { return ok() }
-
-		return error(res.err().clone())
-	}
-
-	raw := res.get()
-	snap.append(SnapEntry(
-		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
-		nanos: raw.m_ns
-	))
-	if raw.mode / 4096 != 4 or (depth > 0 and not recursive) { return ok() }
-
-	entries := msstd_fs_scandir_typed(path)?
-	for entry in entries {
-		snapshot_visit(bytes_join(path, entry.name), depth + 1, recursive, max, snap)?
-	}
-}
-
-fn snapshot_take(root String, recursive Bool, max Int) List[SnapEntry]! {
-	var snap = List[SnapEntry]()
-	snapshot_visit(root.view_bytes(), 0, recursive, max, snap)?
-	if snap.length() > 1 {
-		snap.sort((a, b) => compare_bytes(a.path, b.path))
-	}
-	return ok(snap)
-}
-
-fn same_snap(a, b SnapEntry) Bool {
-	return (
-		a.mode == b.mode and a.size == b.size and a.seconds == b.seconds
-		and a.nanos == b.nanos
-	)
-}
-
-fn push_event(var out List[FileEvent], path Bytes, kind String) Void {
-	out.append(FileEvent(normalize(lossy_utf8(path)), kind.clone()))
-}
-
-fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
-	var out = List[FileEvent]()
-	var i = 0
-	var j = 0
-	nb := before.length()
-	nn := now.length()
-
-	while i < nb and j < nn {
-		old := before[i]
-		fresh := now[j]
-		ord := compare_bytes(old.path, fresh.path)
-
-		if ord < 0 {
-			push_event(out, old.path, "rename")
-			i += 1
-		} else if ord > 0 {
-			push_event(out, fresh.path, "rename")
-			j += 1
-		} else {
-			if not same_snap(old, fresh) {
-				push_event(out, fresh.path, "change")
-			}
-			i += 1
-			j += 1
-		}
-	}
-
-	while i < nb {
-		push_event(out, before[i].path, "rename")
-		i += 1
-	}
-
-	while j < nn {
-		push_event(out, now[j].path, "rename")
-		j += 1
-	}
-
-	return out
-}
-
-type PollWatchSource {
-	root String
-	recursive Bool
-	interval_ns, max_entries Int
-	before List[SnapEntry]
-	pending List[FileEvent]
-	gone, closed Bool
-}
-
-fn var PollWatchSource.next() FileEvent?! {
-	while true {
-		queued := self.pending.pop()
-		if queued != null { return ok(queued) }
-		if self.closed {
-			return error(resource_closed())
-		}
-		if self.gone { return ok(null) }
-
-		msstd_fs_wait_tick(self.interval_ns)?
-
-		var fresh = List[SnapEntry]()
-		taken := snapshot_take(self.root, self.recursive, self.max_entries)
-
-		if taken.is_ok() {
-			fresh = taken.get()
-		} else {
-			cause := taken.err()
-			kind := cause.kind.clone() or ""
-			if kind != "ENOENT" { return error(cause.clone()) }
-
-			self.gone = true
-		}
-
-		var events = snapshot_diff(self.before, fresh)
-		self.before = fresh
-
-		if not events.is_empty() {
-			events.reverse()
-			self.pending = events
-		} else if self.gone {
-			return ok(null)
-		}
-	}
-}
-
-fn move PollWatchSource.close() Void! {
-	self.closed = true
-	self.pending = []
-	self.before = []
-}
-
-export fn fs_watch_poll(
-	path String, recursive Bool, interval Duration, max_entries Int?
-) ReadStream[FileEvent]! {
-	ns := interval.to_nanoseconds()
-	if max_entries != null and max_entries < 0 { return error(invalid_input()) }
-	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
-		return error(invalid_input())
-	}
-
-	limit := max_entries or LIMIT_UNBOUNDED
-	snap_res := snapshot_take(path, recursive, limit)
-	if snap_res.is_error() {
-		return error(wrap_fs_error(snap_res.err(), path))
-	}
-
-	return ok(
-		ReadStream[FileEvent](PollWatchSource(
-			root: path.clone(), recursive: recursive, interval_ns: ns,
-			max_entries: limit, before: snap_res.get(), pending: [], gone: false,
-			closed: false
-		))
-	)
-}
-
-export fn fs_watch_native_checked(
-	path String, recursive Bool, max_entries, max_events Int?, overflow String
-) RawWatcher! {
-	if max_entries != null and max_entries < 0 { return error(invalid_input()) }
-	if max_entries != null and max_entries <= 0 { return error(invalid_input()) }
-	if max_events != null and (max_events <= 0 or max_events > WATCH_MAX_EVENTS) {
-		return error(invalid_input())
-	}
-	if overflow != "error" and overflow != "ignore" and overflow != "rescan" {
-		return error(invalid_input())
-	}
-	if path.is_empty() or path.view_bytes().index_of_byte(0) != null {
-		return error(invalid_input())
-	}
-
-	limit := max_entries or LIMIT_UNBOUNDED
-	snap_res := snapshot_take(path, recursive, limit)
-	if snap_res.is_error() {
-		return error(wrap_fs_error(snap_res.err(), path))
-	}
-
-	return msstd_fs_watch_native(path, recursive, max_events, overflow)
 }

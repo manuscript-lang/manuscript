@@ -8,11 +8,6 @@ import (
 	Timestamp from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	to_cint, to_csize, to_cuint from "@std/internal/c_int.ms",
-	auth_failed,
-	invalid_data,
-	invalid_input,
-	limit_exceeded from "@std/internal/errors.ms",
 	tls_d2i_x509, tls_trust_system from "@std/internal/tls_sys.ms",
 )
 
@@ -105,7 +100,9 @@ extern fn X509_VERIFY_PARAM_set_purpose(param Ptr[Void], purpose CInt) CInt
 extern fn X509_VERIFY_PARAM_set_hostflags(param Ptr[Void], flags CUInt) Void
 
 extern fn X509_VERIFY_PARAM_set1_host(
-	param Ptr[Void], name ConstPtr[UInt8], namelen CSize
+	param Ptr[Void],
+	name ConstPtr[UInt8],
+	namelen CSize,
 ) CInt
 
 extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[Void], ipasc ConstPtr[UInt8]) CInt
@@ -115,6 +112,34 @@ extern fn X509_verify_cert(ctx Ptr[Void]) CInt
 extern fn a2i_IPADDRESS(ipasc ConstPtr[UInt8]) Ptr[Void]?
 
 extern fn ASN1_OCTET_STRING_free(a Ptr[Void]?) Void
+
+fn to_cint(v Int) CInt {
+	return v.to_int32() or 0
+}
+
+fn to_cuint(v Int) CUInt {
+	return v.to_uint32() or 0
+}
+
+fn to_csize(v Int) CSize {
+	return (if v > 0 { v } else { 0 }).to_uint64() or 0
+}
+
+fn invalid_input() Error {
+	return Error("invalid input", kind: "EINVAL")
+}
+
+fn invalid_data() Error {
+	return Error("invalid data", kind: "EBADMSG")
+}
+
+fn limit_exceeded() Error {
+	return Error("limit exceeded", kind: "EOVERFLOW")
+}
+
+fn auth_failed() Error {
+	return Error("authentication failed", kind: "EAUTH")
+}
 
 // ---- PEM certificates ----
 
@@ -145,61 +170,77 @@ fn find_newline(s Bytes, at Int) Int {
 	return n
 }
 
+// A read position in trimmed PEM text.
+type PemCursor {
+	raw Bytes
+	at Int = 0
+}
+
+fn var PemCursor.skip_space() Void {
+	n := self.raw.length()
+	while self.at < n and is_ascii_space(self.raw.get(self.at).to_int()) { self.at += 1 }
+}
+
+fn PemCursor.done() Bool {
+	return self.at >= self.raw.length()
+}
+
+// The next line, trimmed; the cursor moves past its newline.
+fn var PemCursor.next_line() Bytes {
+	n := self.raw.length()
+	nl := find_newline(self.raw, self.at)
+	line := ascii_trim_view(self.raw.view(self.at, nl))
+	self.at = if nl < n { nl + 1 } else { nl }
+	return line
+}
+
+// The base64 text up to the END marker, with whitespace removed; empty when the block
+// is unterminated, holds a header line, or has no text.
+fn var PemCursor.read_body(end_marker Bytes) String {
+	var body = BytesBuilder()
+
+	while not self.done() {
+		line := self.next_line()
+		if line == end_marker { return body.drain_string() or "" }
+		if line.index_of_byte(58) != null { return "" }
+
+		for i in 0..line.length() {
+			b := line.get(i)
+			if not is_ascii_space(b.to_int()) { body.append(b) }
+		}
+	}
+
+	return ""
+}
+
+fn decode_certificate(encoded String) Bytes! {
+	if encoded.is_empty() { return error(invalid_data()) }
+
+	decoded := base64_decode(encoded, url_safe: false, max_bytes: null)
+
+	if der := decoded {
+		if der.is_empty() { return error(invalid_data()) }
+		return ok(der)
+	}
+
+	return error(invalid_data())
+}
+
 fn pem_certificates(pem String, max Int) List[Bytes]! {
 	var ders List[Bytes] = []
-	raw := ascii_trim_view(pem.view_bytes())
-	n := raw.length()
-	var at = 0
+	var cursor = PemCursor(raw: ascii_trim_view(pem.view_bytes()))
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
 	end_marker := "-----END CERTIFICATE-----".view_bytes()
 
-	while at < n {
-		while at < n and is_ascii_space(raw.get(at).to_int()) { at += 1 }
-		if at >= n { break }
+	while true {
+		cursor.skip_space()
+		if cursor.done() { break }
+		if cursor.next_line() != begin_marker { return error(invalid_data()) }
 
-		nl := find_newline(raw, at)
-		first_line := ascii_trim_view(raw.view(at, nl))
-		at = if nl < n { nl + 1 } else { nl }
-		if first_line != begin_marker { return error(invalid_data()) }
+		der := decode_certificate(cursor.read_body(end_marker))?
+		if max >= 0 and ders.length() >= max { return error(limit_exceeded()) }
 
-		var body = BytesBuilder()
-		var closed = false
-
-		while at < n {
-			next_nl := find_newline(raw, at)
-			line := ascii_trim_view(raw.view(at, next_nl))
-			at = if next_nl < n { next_nl + 1 } else { next_nl }
-
-			if line == end_marker {
-				closed = true
-				break
-			}
-
-			if line.index_of_byte(58) != null { break }
-
-			for i in 0..line.length() {
-				b := line.get(i)
-				if not is_ascii_space(b.to_int()) {
-					body.append(b)
-				}
-			}
-		}
-
-		if not closed { return error(invalid_data()) }
-
-		encoded := body.drain_string() or ""
-		if encoded.is_empty() { return error(invalid_data()) }
-
-		decoded := base64_decode(encoded, url_safe: false, max_bytes: null)
-
-		if der := decoded {
-			if der.is_empty() { return error(invalid_data()) }
-			if max >= 0 and ders.length() >= max { return error(limit_exceeded()) }
-
-			ders.append(der)
-		} else {
-			return error(invalid_data())
-		}
+		ders.append(der)
 	}
 
 	return ok(ders)
@@ -238,10 +279,7 @@ fn is_printable(c Int) Bool {
 	if (c >= 48 and c <= 57) or (c >= 97 and c <= 122) or (c >= 65 and c <= 90) {
 		return true
 	}
-	return (
-		c == 32 or c == 39 or c == 40 or c == 41 or c == 43 or c == 44 or c == 45
-		or c == 46 or c == 47 or c == 58 or c == 61 or c == 63
-	)
+	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8() or 0) != null
 }
 
 fn hex_nibble(n Int) UInt8 {
@@ -254,42 +292,44 @@ fn append_hex_byte(var out BytesBuilder, b Int) Void {
 	out.append(hex_nibble(b % 16))
 }
 
-fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
-	val := extra.value
-	var plain = true
-
+fn is_plain_text(val Bytes) Bool {
 	for i in 0..val.length() {
-		if not is_printable(val.get(i).to_int()) {
-			plain = false
-			break
-		}
+		if not is_printable(val.get(i).to_int()) { return false }
 	}
+	return true
+}
 
-	var header = BytesBuilder()
-	header.append((if plain { 0x13 } else { 0x0c }).to_uint8() or 0)
-
-	n := val.length()
-
+// Appends the DER length octets of `n`.
+fn append_der_length(var header BytesBuilder, n Int) Void {
 	if n < 128 {
 		header.append(n.to_uint8() or 0)
-	} else {
-		var digits List[UInt8] = []
-		var rem = n
-
-		while rem > 0 {
-			digits.append((rem % 256).to_uint8() or 0)
-			rem /= 256
-		}
-
-		header.append((0x80 + digits.length()).to_uint8() or 0)
-
-		var k = digits.length() - 1
-
-		while k >= 0 {
-			header.append(digits[k])
-			k -= 1
-		}
+		return
 	}
+
+	var digits List[UInt8] = []
+	var rem = n
+
+	while rem > 0 {
+		digits.append((rem % 256).to_uint8() or 0)
+		rem /= 256
+	}
+
+	header.append((0x80 + digits.length()).to_uint8() or 0)
+
+	var k = digits.length() - 1
+
+	while k >= 0 {
+		header.append(digits[k])
+		k -= 1
+	}
+}
+
+fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
+	val := extra.value
+	n := val.length()
+	var header = BytesBuilder()
+	header.append((if is_plain_text(val) { 0x13 } else { 0x0c }).to_uint8() or 0)
+	append_der_length(header, n)
 
 	hbytes := header.build()
 	out.append_bytes(extra.oid.view_bytes())
@@ -326,6 +366,131 @@ fn group_label(index Int) String {
 	return "OU"
 }
 
+// The UTF-8 text of an attribute value, or null when OpenSSL cannot convert it.
+fn entry_value(data ConstPtr[Void]) Bytes? {
+	var utf8 Ptr[UInt8]? = null
+	len := ASN1_STRING_to_UTF8(pointer_to(utf8), data).to_int()
+	uptr := utf8
+
+	if len < 0 {
+		if uptr != null { CRYPTO_free(uptr, null, to_cint(0)) }
+		return null
+	}
+
+	var val = Bytes([])
+
+	if uptr != null {
+		if len > 0 { val = msrt_bytes_from_ptr(uptr.as_const(), len) }
+		CRYPTO_free(uptr, null, to_cint(0))
+	}
+
+	return val
+}
+
+// The dotted text of an attribute type, read through the 80-byte buffer `oid_buf`.
+fn entry_oid(oid_buf Ptr[UInt8], obj ConstPtr[Void]) String {
+	void OBJ_obj2txt(oid_buf, to_cint(80), obj, to_cint(1))
+
+	olen := strlen(oid_buf.as_const()).to_int() or 0
+	oid_bytes := msrt_bytes_from_ptr(oid_buf.as_const(), olen)
+	return oid_bytes.decode_utf8() or ""
+}
+
+// Attribute values of a name, split by the RFC 2253 order of their types.
+type DnParts {
+	groups List[List[Bytes]] = [[], [], [], [], [], [], []]
+	common Bytes = Bytes([])
+	has_common Bool = false
+	serial Bytes = Bytes([])
+	has_serial Bool = false
+	extras List[DnExtra] = []
+}
+
+fn var DnParts.add(move oid String, move val Bytes) Void {
+	g := group_index_for_oid(oid)
+
+	if g >= 0 {
+		self.groups[g].append(val)
+	} else if oid == "2.5.4.3" {
+		self.common = val
+		self.has_common = true
+	} else if oid == "2.5.4.5" {
+		self.serial = val
+		self.has_serial = true
+	} else {
+		self.extras.append(DnExtra(oid: oid, value: val))
+	}
+}
+
+fn var DnParts.add_entry(oid_buf Ptr[UInt8], entry ConstPtr[Void]) Void {
+	data := X509_NAME_ENTRY_get_data(entry)
+	if data == null { return }
+
+	val := entry_value(data)
+	if val == null { return }
+
+	obj := X509_NAME_ENTRY_get_object(entry)
+	if obj == null { return }
+
+	self.add(entry_oid(oid_buf, obj), val)
+}
+
+// The relative names in encounter order: unknown attributes, the grouped types, the
+// common name, then the serial number.
+fn DnParts.rdns() List[DnRdn] {
+	var rdns = self.extras.map(
+		e => DnRdn(is_extra: true, label: "", values: [], extra: e.clone())
+	)
+	for g in 0..7 {
+		if not self.groups[g].is_empty() {
+			rdns.append(
+				DnRdn(
+					is_extra: false,
+					label: group_label(g),
+					values: self.groups[g].clone(),
+					extra: null,
+				)
+			)
+		}
+	}
+	if self.has_common {
+		rdns.append(
+			DnRdn(
+				is_extra: false,
+				label: "CN",
+				values: [self.common.clone()],
+				extra: null,
+			)
+		)
+	}
+	if self.has_serial {
+		rdns.append(
+			DnRdn(
+				is_extra: false,
+				label: "SERIALNUMBER",
+				values: [self.serial.clone()],
+				extra: null,
+			)
+		)
+	}
+	return rdns
+}
+
+fn append_rdn(var out BytesBuilder, rdn DnRdn) Void {
+	if rdn.is_extra {
+		ex := rdn.extra
+		if ex != null { append_unknown_attribute(out, ex) }
+		return
+	}
+
+	for j in 0..rdn.values.length() {
+		if j > 0 { out.append(43) }
+		out.append_bytes(rdn.label.view_bytes())
+		out.append(61)
+		escape_value(out, rdn.values[j])
+	}
+}
+
 fn dn_text(name ConstPtr[Void]?) String {
 	if name == null { return "" }
 
@@ -333,106 +498,23 @@ fn dn_text(name ConstPtr[Void]?) String {
 	if oid_raw == null { return "" }
 
 	oid_buf Ptr[UInt8] := oid_raw
-	var groups List[List[Bytes]] = [[], [], [], [], [], [], []]
-	var common = Bytes([])
-	var has_common = false
-	var serial = Bytes([])
-	var has_serial = false
-	var extras List[DnExtra] = []
+	var parts = DnParts()
 	count := X509_NAME_entry_count(name).to_int()
 
 	for i in 0..count {
 		entry := X509_NAME_get_entry(name, to_cint(i))
-		if entry == null { continue }
-
-		data := X509_NAME_ENTRY_get_data(entry)
-		if data == null { continue }
-
-		var utf8 Ptr[UInt8]? = null
-		len := ASN1_STRING_to_UTF8(pointer_to(utf8), data).to_int()
-		uptr := utf8
-
-		if len < 0 {
-			if uptr != null { CRYPTO_free(uptr, null, to_cint(0)) }
-			continue
-		}
-
-		var val = Bytes([])
-
-		if uptr != null {
-			if len > 0 { val = msrt_bytes_from_ptr(uptr.as_const(), len) }
-			CRYPTO_free(uptr, null, to_cint(0))
-		}
-
-		obj := X509_NAME_ENTRY_get_object(entry)
-		if obj == null { continue }
-
-		void OBJ_obj2txt(oid_buf, to_cint(80), obj, to_cint(1))
-
-		olen := strlen(oid_buf.as_const()).to_int() or 0
-		oid_bytes := msrt_bytes_from_ptr(oid_buf.as_const(), olen)
-		oid := oid_bytes.decode_utf8() or ""
-		g := group_index_for_oid(oid)
-
-		if g >= 0 {
-			groups[g].append(val)
-		} else if oid == "2.5.4.3" {
-			common = val
-			has_common = true
-		} else if oid == "2.5.4.5" {
-			serial = val
-			has_serial = true
-		} else {
-			extras.append(DnExtra(oid: oid, value: val))
-		}
+		if entry != null { parts.add_entry(oid_buf, entry) }
 	}
 
 	free(oid_raw)
 
-	var rdns = extras.map(
-		e => DnRdn(is_extra: true, label: "", values: [], extra: e.clone())
-	)
-	for g in 0..7 {
-		if not groups[g].is_empty() {
-			rdns.append(DnRdn(
-				is_extra: false, label: group_label(g), values: groups[g].clone(),
-				extra: null
-			))
-		}
-	}
-	if has_common {
-		rdns.append(DnRdn(is_extra: false, label: "CN", values: [common], extra: null))
-	}
-	if has_serial {
-		rdns.append(
-			DnRdn(
-				is_extra: false, label: "SERIALNUMBER", values: [serial], extra: null
-			)
-		)
-	}
-
+	rdns := parts.rdns()
 	var out = BytesBuilder()
 	var idx = rdns.length() - 1
-	var first = true
 
 	while idx >= 0 {
-		if not first { out.append(44) }
-		first = false
-
-		rdn := rdns[idx].clone()
-
-		if rdn.is_extra {
-			ex := rdn.extra
-			if ex != null { append_unknown_attribute(out, ex) }
-		} else {
-			for j in 0..rdn.values.length() {
-				if j > 0 { out.append(43) }
-				out.append_bytes(rdn.label.view_bytes())
-				out.append(61)
-				escape_value(out, rdn.values[j])
-			}
-		}
-
+		if idx < rdns.length() - 1 { out.append(44) }
+		append_rdn(out, rdns[idx])
 		idx -= 1
 	}
 
@@ -451,7 +533,10 @@ fn asn1_time_seconds(time ConstPtr[Void]?) Int? {
 	var secs CInt = 0
 	ok := (
 		ASN1_TIME_diff(
-			pointer_to(days), pointer_to(secs), epoch.as_const(), time
+			pointer_to(days),
+			pointer_to(secs),
+			epoch.as_const(),
+			time,
 		).to_int() == 1
 	)
 	ASN1_TIME_free(epoch)
@@ -524,14 +609,18 @@ fn describe_der(der Bytes) CertificateInfo? {
 	dns_names := dns_names_of(cert.as_const())
 	X509_free(cert)
 	return CertificateInfo(
-		subject: subject, issuer: issuer, dns_names: dns_names,
+		subject: subject,
+		issuer: issuer,
+		dns_names: dns_names,
 		not_before: Timestamp(seconds: from, nanos: 0),
-		not_after: Timestamp(seconds: to, nanos: 0), der: der.clone()
+		not_after: Timestamp(seconds: to, nanos: 0),
+		der: der.clone(),
 	)
 }
 
 export fn tls_parse_certificates(
-	pem String, max_certificates Int?
+	pem String,
+	max_certificates Int?,
 ) List[CertificateInfo]! {
 	if max_certificates != null and max_certificates < 0 {
 		return error(invalid_input())
@@ -610,11 +699,14 @@ fn set_verify_name(param Ptr[Void], server_name String) Bool {
 		ok = X509_VERIFY_PARAM_set1_ip_asc(param, u8.as_const()).to_int() == 1
 	} else {
 		X509_VERIFY_PARAM_set_hostflags(
-			param, to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT)
+			param,
+			to_cuint(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT),
 		)
 		ok = (
 			X509_VERIFY_PARAM_set1_host(
-				param, u8.as_const(), to_csize(n)
+				param,
+				u8.as_const(),
+				to_csize(n),
 			).to_int() == 1
 		)
 	}
@@ -623,8 +715,68 @@ fn set_verify_name(param Ptr[Void], server_name String) Bool {
 	return ok
 }
 
+// Parses and pushes every certificate of `chain` onto `stack`; the first is the leaf,
+// returned. Null when the stack is missing or any certificate fails to parse.
+fn push_chain(stack Ptr[Void]?, chain List[Bytes]) Ptr[Void]? {
+	if stack == null { return null }
+
+	var leaf Ptr[Void]? = null
+
+	for i in 0..chain.length() {
+		cert := parse_x509_der(chain[i])
+		if cert == null { return null }
+
+		if i == 0 { leaf = cert }
+		void OPENSSL_sk_push(stack, cert)
+	}
+
+	return leaf
+}
+
+// Adds the trust anchors to `store`, or the system roots when there are none.
+fn load_roots(store Ptr[Void]?, roots List[Bytes]) Bool {
+	if store == null { return false }
+
+	for root_der in roots {
+		anchor := parse_x509_der(root_der)
+		if anchor == null { return false }
+
+		added := X509_STORE_add_cert(store, anchor).to_int() == 1
+		X509_free(anchor)
+		if not added { return false }
+	}
+
+	if roots.is_empty() { tls_trust_system(store) }
+	return true
+}
+
+fn run_verify(
+	guard VerifyGuard,
+	leaf,
+	untrusted Ptr[Void],
+	now Timestamp,
+	server_name String,
+) Bool {
+	ctx := guard.ctx
+	store := guard.store
+	if store == null or ctx == null { return false }
+	if X509_STORE_CTX_init(ctx, store, leaf, untrusted).to_int() != 1 { return false }
+
+	param := X509_STORE_CTX_get0_param(ctx)
+	if param == null { return false }
+
+	X509_VERIFY_PARAM_set_time(param, now.seconds)
+	void X509_VERIFY_PARAM_set_purpose(param, to_cint(X509_PURPOSE_SSL_SERVER))
+	if not set_verify_name(param, server_name) { return false }
+
+	return X509_verify_cert(ctx).to_int() == 1
+}
+
 export fn tls_verify_certificates(
-	chain_pem, roots_pem, server_name String, now Timestamp
+	chain_pem,
+	roots_pem,
+	server_name String,
+	now Timestamp,
 ) Void! {
 	if server_name.is_empty() { return error(invalid_input()) }
 
@@ -634,45 +786,12 @@ export fn tls_verify_certificates(
 	roots := pem_certificates(roots_pem, -1)?
 	stack_guard := X509StackGuard(stack: OPENSSL_sk_new_null())
 	untrusted := stack_guard.stack
-	if untrusted == null { return error(auth_failed()) }
-
-	var leaf Ptr[Void]? = null
-
-	for i in 0..chain.length() {
-		cert := parse_x509_der(chain[i])
-		if cert == null { return error(auth_failed()) }
-
-		if i == 0 { leaf = cert }
-		void OPENSSL_sk_push(untrusted, cert)
-	}
-
-	leaf_cert := leaf
-	if leaf_cert == null { return error(auth_failed()) }
+	leaf := push_chain(untrusted, chain)
+	if leaf == null or untrusted == null { return error(auth_failed()) }
 
 	verify_guard := VerifyGuard(ctx: X509_STORE_CTX_new(), store: X509_STORE_new())
-	store := verify_guard.store
-	ctx := verify_guard.ctx
-	if store == null or ctx == null { return error(auth_failed()) }
-
-	for root_der in roots {
-		anchor := parse_x509_der(root_der)
-		if anchor == null { return error(auth_failed()) }
-
-		added := X509_STORE_add_cert(store, anchor).to_int() == 1
-		X509_free(anchor)
-		if not added { return error(auth_failed()) }
-	}
-
-	if roots.is_empty() { tls_trust_system(store) }
-	if X509_STORE_CTX_init(ctx, store, leaf_cert, untrusted).to_int() != 1 {
+	if not load_roots(verify_guard.store, roots) { return error(auth_failed()) }
+	if not run_verify(verify_guard, leaf, untrusted, now, server_name) {
 		return error(auth_failed())
 	}
-
-	param := X509_STORE_CTX_get0_param(ctx)
-	if param == null { return error(auth_failed()) }
-
-	X509_VERIFY_PARAM_set_time(param, now.seconds)
-	void X509_VERIFY_PARAM_set_purpose(param, to_cint(X509_PURPOSE_SSL_SERVER))
-	if not set_verify_name(param, server_name) { return error(auth_failed()) }
-	if X509_verify_cert(ctx).to_int() != 1 { return error(auth_failed()) }
 }
