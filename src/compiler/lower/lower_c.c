@@ -279,11 +279,13 @@ static MirValue owned_array_lit(LowerFn *fn, const MsExpr *expr, MirTy ty, MirTy
   const uint32_t stride = mir_type_mem(&layouts, elem_ty).size, len = fn_ty_data(fn, ty)->id;
   mir_layouts_free(&layouts);
   const MirValue slot = fn_emit0(fn, MOP_Slot, mir_imm_int((int64_t)stride * len), ty);
+  MirValue *items = MS_ARENA_NEW_ARRAY(&fn->cx->program->arena, MirValue, (size_t)expr->u.list.len + 1);
   for (uint32_t i = 0; i < expr->u.list.len; i++) {
-    const MirValue item = fn_expr(fn, expr->u.list.ptr[i], LW_MOVE);
-    if (item == MIR_NONE) return MIR_NONE;
-    mir_b_store_or_put(&fn->b, ptr_offset(fn, slot, i * stride), item, fn_drops(fn, elem_ty));
+    items[i] = fn_expr(fn, expr->u.list.ptr[i], LW_MOVE);
+    if (items[i] == MIR_NONE) return MIR_NONE;
+    if (fn_drops(fn, elem_ty) && !fn_fresh_owner(fn, items[i])) items[i] = fn_implicit_clone(fn, items[i], false);
   }
+  for (uint32_t i = 0; i < expr->u.list.len; i++) mir_b_store_or_put(&fn->b, ptr_offset(fn, slot, i * stride), items[i], fn_drops(fn, elem_ty));
   return slot;
 }
 
