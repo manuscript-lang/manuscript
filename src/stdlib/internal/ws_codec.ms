@@ -409,9 +409,12 @@ fn reserved_reasons(b0, opcode Int, deflate Bool) String {
 // The reasons a control frame with first bytes `b0`, `b1` is invalid, or empty.
 fn control_reasons(b0, b1 Int) String {
 	var reasons = ""
-	if (b1 % 128) > WS_MAX_CONTROL { reasons = append_reason(reasons, "len > 125 for control") }
-	if (b0 / 128) % 2 == 0 { reasons = append_reason(reasons, "FIN not set on control") }
-
+	if (b1 % 128) > WS_MAX_CONTROL {
+		reasons = append_reason(reasons, "len > 125 for control")
+	}
+	if (b0 / 128) % 2 == 0 {
+		reasons = append_reason(reasons, "FIN not set on control")
+	}
 	return reasons
 }
 
