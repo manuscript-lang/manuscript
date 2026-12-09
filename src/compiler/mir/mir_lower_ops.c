@@ -431,6 +431,7 @@ static bool verified(const MirModule *module, const char *pass, MsStrBuild *erro
 
 bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, MsStrBuild *error) {
   module->drops_cached = true;
+  mir_array_results(module);
   bool changed;
   do {
     changed = false;

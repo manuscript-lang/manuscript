@@ -391,7 +391,6 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
   MsTyParamList list = {0};
   resolver_params(resolver, params, &list);
   const MsTy returns = result != NULL ? resolver_type(resolver, result) : resolver_primitive(program, MS_BUILTIN_Void);
-  if (result != NULL) reject_escaping_array(resolver, result->pos, returns, "returned");
   const MsName fn = ms_names_intern(program->names, ms_span_of_text("fn"));
   const MsTy function = ms_ty_intern(&program->types, &(MsTyDesc){
       .name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = list.ptr, .param_count = (uint32_t)list.len,

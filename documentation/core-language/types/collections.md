@@ -87,7 +87,7 @@ fn main() Void {
 }
 ```
 
-For now such an array may be a local or a parameter, but not a function result, a field, or a type argument (`List[Array[String, 2]]`): its storage lives in the frame that made it. The compiler says so; use a `List` there.
+For now such an array may be a local, a parameter or a function result, but not a field or a type argument (`List[Array[String, 2]]`), and a closure may not return one: its storage lives in the frame that made it. The compiler says so; use a `List` there.
 
 ## Element requirements
 

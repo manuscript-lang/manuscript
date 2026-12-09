@@ -30,6 +30,24 @@ test "an array of records replaces an element and drops the old one" {
 	expect_equal(ps[1].n, 2)?
 }
 
+fn make(n Int) Array[String, 2] {
+	return [n.to_string() + "a", n.to_string() + "b"]
+}
+
+fn pass_on(n Int) Array[String, 2] {
+	a := make(n)
+	return a
+}
+
+fn pairs() Array[Pair, 2] => [Pair(name: "p" + "1", n: 1), Pair(name: "q" + "2", n: 2)]
+
+test "a function returns an array into the caller's storage" {
+	m := pass_on(7)
+	expect_equal(m[0], "7a")?
+	expect_equal(m[1], "7b")?
+	expect_equal(pairs()[1].name, "q2")?
+}
+
 test "an index past the length faults" {
 	a Array[String, 2] := ["a" + "1", "b" + "2"]
 	i := 2
