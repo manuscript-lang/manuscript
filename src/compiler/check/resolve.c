@@ -7,19 +7,20 @@
 
 /* ---- prelude & written type resolution ---- */
 
-static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms"};
+static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/collections/map.ms", "@std/collections/set.ms"};
 
 void ms_check_index_prelude(MsCheckProgram *program) {
-  const MsName core_file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[0]));
-  const MsName coll_file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[1]));
-  const MsModuleInfo *mods[2] = {NULL, NULL};
-  for (uint32_t i = 0; i < program->modules.len; i++) {
-    if (program->modules.ptr[i].id == core_file) mods[0] = &program->modules.ptr[i];
-    else if (program->modules.ptr[i].id == coll_file) mods[1] = &program->modules.ptr[i];
+  const size_t count = MS_COUNT_OF(PRELUDE_MODULES);
+  const MsModuleInfo *mods[4] = {NULL, NULL, NULL, NULL};
+  for (size_t at = 0; at < count; at++) {
+    const MsName file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[at]));
+    for (uint32_t i = 0; i < program->modules.len; i++) {
+      if (program->modules.ptr[i].id == file) mods[at] = &program->modules.ptr[i];
+    }
   }
   for (size_t i = 0; i < MS_PRELUDE_TYPE_COUNT; i++) {
     const MsName name = ms_names_intern(program->names, ms_span_of_text(MS_PRELUDE_TYPES[i]));
-    for (size_t at = 0; at < 2; at++) {
+    for (size_t at = 0; at < count; at++) {
       if (mods[at] == NULL) continue;
       const MsSymbolId *sym = ms_scope_get(&mods[at]->scope, name);
       if (sym != NULL) { ms_scope_put(&program->prelude_types, name, *sym); break; }

@@ -131,7 +131,7 @@ static bool load_std_module(MsCheckProgram *program, MsSpan importer, MsSpan req
   return true;
 }
 
-static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/intrinsics.ms", "@std/collections/ordering.ms"};
+static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/intrinsics.ms", "@std/collections/ordering.ms", "@std/collections/map.ms", "@std/collections/set.ms"};
 
 static void scan_test_needs(const MsCheckProgram *program, bool *tests, bool *bench, bool *fixture) {
   *tests = *bench = *fixture = false;
@@ -626,7 +626,8 @@ static MsString export_message(const ImportView *view, uint32_t target) {
 }
 
 bool ms_check_is_prelude_declaration(MsSpan file, MsSpan name) {
-  return (ms_span_is_text(file, "@std/core.ms") || ms_span_is_text(file, "@std/collections/collections.ms")) &&
+  return (ms_span_is_text(file, "@std/core.ms") || ms_span_is_text(file, "@std/collections/collections.ms") ||
+          ms_span_is_text(file, "@std/collections/map.ms") || ms_span_is_text(file, "@std/collections/set.ms")) &&
          ms_is_prelude_type(name);
 }
 
