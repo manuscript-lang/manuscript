@@ -414,6 +414,16 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1) : mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
   const MirVar index = mir_b_declare_var(&fn->b, index_ty, MM_BORROW);
   mir_b_def_var(&fn->b, index, src.start);
+  /* A counter never reaches 2^63 (it would need 2^63 steps), so for a start below 2^63 an unsigned bound of
+     2^63 or more ends the loop where INT64_MAX does. The clamp tells the back end the bound is non-negative,
+     the same trip count an `Int` range has, instead of a full 64-bit word with extra induction variables. */
+  if (src.range && index_ty == MIR_UINT64) {
+    const MirValue top = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = INT64_MAX}, MIR_UINT64);
+    const MirValue past = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = INT64_MIN}, MIR_UINT64);
+    const MirValue small_start = mir_b_icmp(&fn->b, MCC_ULT, src.start, past);
+    const MirValue clamped = mir_b_select(&fn->b, small_start, top, src.len);
+    src.len = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_ULT, src.len, past), src.len, clamped);
+  }
   const MirBlock head = mir_b_new_block(&fn->b), probe = map_ok ? mir_b_new_block(&fn->b) : 0;
   const MirBlock body = mir_b_new_block(&fn->b), step = mir_b_new_block(&fn->b), exit = mir_b_new_block(&fn->b);
   mir_b_jmp(&fn->b, head);
