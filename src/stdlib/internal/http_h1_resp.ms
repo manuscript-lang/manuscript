@@ -6,7 +6,7 @@ import (
 
 	to_u8 from "@std/internal/c_int.ms",
 	header_store_append_canonical from "@std/internal/http_headers.ms",
-	http_content_type_str from "@std/internal/http_wire.ms",
+	http_content_type_append from "@std/internal/http_wire.ms",
 )
 
 DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
@@ -276,7 +276,7 @@ fn put_body_head(var out BytesBuilder, ct_code Int, keep_alive Bool) Void {
 		out.append_bytes("\r\nContent-Type: text/plain; charset=utf-8".view_bytes())
 	} else {
 		out.append_bytes("\r\nContent-Type: ".view_bytes())
-		out.append_bytes(http_content_type_str(ct_code).view_bytes())
+		http_content_type_append(ct_code, out)
 	}
 
 	put_head_end(out, keep_alive)

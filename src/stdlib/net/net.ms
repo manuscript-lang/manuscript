@@ -36,7 +36,7 @@ import (
 	CurlRequest,
 	http_client_open,
 	http_one_shot_request from "@std/internal/http_client.ms",
-	http_serving_new from "@std/internal/http_serve.ms",
+	ServeConfig, http_serving_new from "@std/internal/http_serve.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -77,7 +77,7 @@ import (
 	tls_info_of,
 	tls_listen,
 	tls_start from "@std/internal/net_tls.ms",
-	ws_dial from "@std/internal/ws.ms",
+	WsDialOptions, ws_dial from "@std/internal/ws_open.ms",
 )
 
 type ConnectionSource {
@@ -502,10 +502,12 @@ fn Network.web_socket(
 		timeout_ns = to.to_nanoseconds()
 	}
 
-	native := ws_dial(
-		self.native, url, options.headers, options.subprotocols, options.tls,
-		options.compression, options.max_message_bytes, timeout_ns
-	)?
+	dial := WsDialOptions(
+		headers: options.headers.clone(), subprotocols: options.subprotocols.clone(),
+		tls: options.tls.clone(), compression: options.compression,
+		max_message_bytes: options.max_message_bytes, timeout_ns: timeout_ns
+	)
+	native := ws_dial(self.native, url, dial)?
 	return ok(web_socket_from(native))
 }
 
@@ -692,11 +694,13 @@ export fn serve(
 	move handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
-	serving := http_serving_new(
-		address, options.max_requests, options.max_body_bytes,
-		options.max_response_bytes, options.max_header_bytes, options.timeout,
-		options.grace, options.tls, native_handler(handler)
-	)?
+	config := ServeConfig(
+		max_requests: options.max_requests, max_body_bytes: options.max_body_bytes,
+		max_response_bytes: options.max_response_bytes,
+		max_header_bytes: options.max_header_bytes, timeout: options.timeout.clone(),
+		grace: options.grace.clone(), tls: options.tls.clone()
+	)
+	serving := http_serving_new(address, config, native_handler(handler))?
 	bound := msstd_serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
 

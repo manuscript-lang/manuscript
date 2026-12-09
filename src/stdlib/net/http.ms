@@ -33,12 +33,12 @@ import (
 	serve_exchange_read,
 	serve_exchange_send,
 	serve_exchange_send_headers,
-	serve_exchange_write_bytes from "@std/internal/http_serve.ms",
+	serve_exchange_write_bytes from "@std/internal/http_serve_ex.ms",
 	WsExchangeRef,
 	ws_guard_close_now,
 	ws_guard_new,
-	ws_guard_ptr,
-	ws_server_upgrade from "@std/internal/ws.ms",
+	ws_guard_ptr from "@std/internal/ws.ms",
+	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws_open.ms",
 )
 
 /*
@@ -373,10 +373,11 @@ fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
 fn var ServerExchange.upgrade(
 	allowed_origins, subprotocols List[String], max_message_bytes Int?
 ) WebSocket! {
-	native := ws_server_upgrade(
-		self.addr, self.headers(), allowed_origins, subprotocols, max_message_bytes,
-		self.ws_ref
-	)?
+	options := WsUpgradeOptions(
+		headers: self.headers(), allowed_origins: allowed_origins.clone(),
+		subprotocols: subprotocols.clone(), max_message_bytes: max_message_bytes
+	)
+	native := ws_server_upgrade(self.addr, self.ws_ref, options)?
 	return ok(web_socket_from(native))
 }
 

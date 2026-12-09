@@ -258,9 +258,18 @@ export fn http_detect_content_type_code(hold data Bytes) Int {
 	return 0
 }
 
+fn content_type_index(code Int) Int {
+	if code < 0 or code >= CONTENT_TYPES.length() { return 1 }
+	return code
+}
+
+// Appends the media type of a content type code to `out`.
+export fn http_content_type_append(code Int, var out BytesBuilder) Void {
+	out.append_bytes(CONTENT_TYPES[content_type_index(code)].view_bytes())
+}
+
 export fn http_content_type_str(code Int) String {
-	if code < 0 or code >= CONTENT_TYPES.length() { return "application/octet-stream" }
-	return CONTENT_TYPES[code].clone()
+	return CONTENT_TYPES[content_type_index(code)].clone()
 }
 
 export fn http_detect_content_type(data Bytes) String {
