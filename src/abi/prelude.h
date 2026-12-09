@@ -17,11 +17,8 @@ MS_UNUSED static const char *const MS_PRELUDE_TYPES[] = {"Equal",    "Stringable
 
 /* Whether `name` is one of the prelude's own type names (not a primitive). */
 MS_UNUSED static inline bool ms_is_prelude_type(MsSpan name) {
-  for (size_t i = 0; i < MS_PRELUDE_TYPE_COUNT; i++) {
-    if (ms_span_is_text(name, MS_PRELUDE_TYPES[i])) {
-      return true;
-    }
-  }
+  for (size_t i = 0; i < MS_PRELUDE_TYPE_COUNT; i++)
+    if (ms_span_is_text(name, MS_PRELUDE_TYPES[i])) return true;
   return false;
 }
 

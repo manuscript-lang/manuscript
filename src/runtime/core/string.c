@@ -491,9 +491,8 @@ void msrt_string_view_bytes(const MsString *s, MsList *out) {
 
 int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_default, int64_t fallback) {
   const MsSpan text = msrt_text(s);
-  if (offset >= 0 && (uint64_t)offset < text.len && !ms_utf8_is_continuation(text.ptr[offset])) {
+  if (offset >= 0 && (uint64_t)offset < text.len && !ms_utf8_is_continuation(text.ptr[offset]))
     return (int64_t)ms_utf8_decode(text.ptr + offset, text.len - (size_t)offset).rune;
-  }
   if (has_default != 0) return fallback;
   MsStrBuild msg = ms_strbuild_new();
   ms_strbuild_append_text(&msg, "String.scalar_at: offset ");

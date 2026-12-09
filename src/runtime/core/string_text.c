@@ -80,9 +80,8 @@ static uint64_t head_word(const uint8_t *p, size_t n) {
 
 static bool has_flip(MsSpan text, bool to_upper) {
   if (text.len < 8) return flip_mask(head_word(text.ptr, text.len), to_upper) != 0;
-  for (size_t at = 0; at + 8 <= text.len; at += 8) {
+  for (size_t at = 0; at + 8 <= text.len; at += 8)
     if (flip_mask(ms_load64(text.ptr + at), to_upper) != 0) return true;
-  }
   return flip_mask(ms_load64(text.ptr + text.len - 8), to_upper) != 0;
 }
 
@@ -141,9 +140,9 @@ static MsString map_case(const MsString *s, bool to_upper) {
     const MsRune r = ms_utf8_decode_multi(text.ptr + at, text.len - at);
     const UcdCase rec = ucd_case_of(r.rune);
     const int32_t field = to_upper ? rec.upper : rec.lower;
-    if (!to_upper && r.rune == SIGMA) {
+    if (!to_upper && r.rune == SIGMA)
       ms_strbuild_append_utf8(&out, scan_cased(text, at, false) && !scan_cased(text, at + 2, true) ? 0x3C2u : 0x3C3u);
-    } else if (field == 0)
+    else if (field == 0)
       ms_strbuild_append(&out, ms_span_of(text.ptr + at, r.width));
     else if (field < UCD_CASE_SPECIAL)
       ms_strbuild_append_utf8(&out, (uint32_t)((int32_t)r.rune + field));
@@ -250,9 +249,8 @@ void msrt_string_split(const MsString *s, const MsString *sep, MsList *out) {
     (void)split_byte(text, sb, &sink);
   } else {
     const MsNeedle needle = ms_needle_for(separator, text.len);
-    if (text.len <= SPLIT_COUNT_TEXT_MAX) {
+    if (text.len <= SPLIT_COUNT_TEXT_MAX)
       ms_string_list_reserve(&list, ms_count(text.ptr, text.len, separator.ptr, separator.len) + 1);
-    }
     for (size_t pstart = 0;;) {
       const size_t hit = ms_needle_find(&needle, msrt_string_between(text, pstart, text.len));
       if (hit == SIZE_MAX) {

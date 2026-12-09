@@ -28,9 +28,7 @@ static void compress_portable_block(uint32_t state[8], const uint8_t block[64]) 
     w[i] = w[i - 16] + s0 + w[i - 7] + s1;
   }
   uint32_t v[8];
-  for (size_t i = 0; i < 8; i++) {
-    v[i] = state[i];
-  }
+  for (size_t i = 0; i < 8; i++) v[i] = state[i];
   for (size_t i = 0; i < 64; i++) {
     const uint32_t s1 = rotr(v[4], 6) ^ rotr(v[4], 11) ^ rotr(v[4], 25);
     const uint32_t choose = (v[4] & v[5]) ^ (~v[4] & v[6]);
@@ -47,15 +45,11 @@ static void compress_portable_block(uint32_t state[8], const uint8_t block[64]) 
     v[1] = v[0];
     v[0] = t1 + t2;
   }
-  for (size_t i = 0; i < 8; i++) {
-    state[i] += v[i];
-  }
+  for (size_t i = 0; i < 8; i++) state[i] += v[i];
 }
 
 static void compress_portable(uint32_t state[8], const uint8_t *blocks, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    compress_portable_block(state, blocks + i * 64);
-  }
+  for (size_t i = 0; i < count; i++) compress_portable_block(state, blocks + i * 64);
 }
 
 /* The compression of `count` whole blocks: the processor's SHA-256 instructions when it has them (sha256_hw.c), else
@@ -83,32 +77,24 @@ void ms_sha256_set_portable(bool portable) { atomic_store_explicit(&force_portab
 /* The final one or two blocks: the unconsumed tail, a 0x80 byte, zeros and the bit length. */
 static void finish(uint32_t state[8], const uint8_t *tail, size_t tail_len, uint64_t total) {
   uint8_t block[128] = {0};
-  for (size_t i = 0; i < tail_len; i++) {
-    block[i] = tail[i];
-  }
+  for (size_t i = 0; i < tail_len; i++) block[i] = tail[i];
   block[tail_len] = 0x80;
   const size_t used = tail_len + 1 + 8 > 64 ? 128 : 64;
   const uint64_t bits = total * 8;
-  for (size_t i = 0; i < 8; i++) {
-    block[used - 1 - i] = (uint8_t)(bits >> (8 * i));
-  }
+  for (size_t i = 0; i < 8; i++) block[used - 1 - i] = (uint8_t)(bits >> (8 * i));
   compress(state, block, used / 64);
 }
 
 void ms_sha256_init(MsSha256 *ctx) {
   static const uint32_t initial[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                       0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-  for (size_t i = 0; i < 8; i++) {
-    ctx->state[i] = initial[i];
-  }
+  for (size_t i = 0; i < 8; i++) ctx->state[i] = initial[i];
   ctx->buffered = 0;
   ctx->total = 0;
 }
 
 void ms_sha256_update(MsSha256 *ctx, MsSpan data) {
-  if (data.len == 0) {
-    return;
-  }
+  if (data.len == 0) return;
   ctx->total += data.len;
   size_t offset = 0;
   if (ctx->buffered > 0) {

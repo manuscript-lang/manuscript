@@ -34,18 +34,15 @@ typedef struct Literal {
 /* The number of digits in the run that starts at `at`. */
 static size_t digit_run(MsSpan text, size_t at) {
   size_t end = at;
-  while (end < text.len && ms_ascii_is_digit(text.ptr[end])) {
-    end++;
-  }
+  while (end < text.len && ms_ascii_is_digit(text.ptr[end])) end++;
   return end - at;
 }
 
 static void add_digits(Literal *literal, MsSpan text, size_t at, size_t count) {
   for (size_t i = 0; i < count; i++) {
     literal->digits++;
-    if (literal->digits <= MS_FAST_DIGITS) {
+    if (literal->digits <= MS_FAST_DIGITS)
       literal->mantissa = literal->mantissa * 10 + (uint64_t)(text.ptr[at + i] - '0');
-    }
   }
 }
 
@@ -57,17 +54,13 @@ static bool scan(MsSpan text, Literal *literal) {
     at++;
   }
   size_t count = digit_run(text, at);
-  if (count == 0) {
-    return false;
-  }
+  if (count == 0) return false;
   add_digits(literal, text, at, count);
   at += count;
   if (at < text.len && text.ptr[at] == '.') {
     at++;
     count = digit_run(text, at);
-    if (count == 0) {
-      return false;
-    }
+    if (count == 0) return false;
     add_digits(literal, text, at, count);
     literal->exponent -= (int64_t)count;
     at += count;
@@ -75,17 +68,11 @@ static bool scan(MsSpan text, Literal *literal) {
   if (at < text.len && (text.ptr[at] == 'e' || text.ptr[at] == 'E')) {
     at++;
     const bool down = at < text.len && text.ptr[at] == '-';
-    if (at < text.len && (text.ptr[at] == '+' || text.ptr[at] == '-')) {
-      at++;
-    }
+    if (at < text.len && (text.ptr[at] == '+' || text.ptr[at] == '-')) at++;
     count = digit_run(text, at);
-    if (count == 0) {
-      return false;
-    }
+    if (count == 0) return false;
     int64_t written = 0;
-    for (size_t i = 0; i < count && written < MS_EXPONENT_CAP; i++) {
-      written = written * 10 + (text.ptr[at + i] - '0');
-    }
+    for (size_t i = 0; i < count && written < MS_EXPONENT_CAP; i++) written = written * 10 + (text.ptr[at + i] - '0');
     literal->exponent += down ? -written : written;
     at += count;
   }
@@ -107,15 +94,14 @@ static double fast_value(const Literal *literal) {
 
 /* NaN, Infinity, +Infinity and -Infinity; false for any other text. */
 static bool named_value(MsSpan text, double *value) {
-  if (ms_span_is_text(text, "NaN")) {
+  if (ms_span_is_text(text, "NaN"))
     *value = __builtin_nan("");
-  } else if (ms_span_is_text(text, "Infinity") || ms_span_is_text(text, "+Infinity")) {
+  else if (ms_span_is_text(text, "Infinity") || ms_span_is_text(text, "+Infinity"))
     *value = __builtin_inf();
-  } else if (ms_span_is_text(text, "-Infinity")) {
+  else if (ms_span_is_text(text, "-Infinity"))
     *value = -__builtin_inf();
-  } else {
+  else
     return false;
-  }
   return true;
 }
 
@@ -126,28 +112,20 @@ static double slow_value(MsSpan text) {
   __builtin_memcpy(copy, text.ptr, text.len);
   copy[text.len] = 0;
   const double value = strtod((const char *)copy, NULL);
-  if (copy != stack) {
-    ms_free(copy);
-  }
+  if (copy != stack) ms_free(copy);
   return value;
 }
 
 MsParseFloat ms_parse_float(MsSpan text, double *out) {
-  if (named_value(text, out)) {
-    return MS_PARSE_FLOAT_OK;
-  }
+  if (named_value(text, out)) return MS_PARSE_FLOAT_OK;
   Literal literal = {0};
-  if (!scan(text, &literal)) {
-    return MS_PARSE_FLOAT_INVALID;
-  }
+  if (!scan(text, &literal)) return MS_PARSE_FLOAT_INVALID;
   if (fast_path(&literal)) {
     *out = fast_value(&literal);
     return MS_PARSE_FLOAT_OK;
   }
   const double value = slow_value(text);
-  if (__builtin_isinf(value)) {
-    return MS_PARSE_FLOAT_OUT_OF_RANGE;
-  }
+  if (__builtin_isinf(value)) return MS_PARSE_FLOAT_OUT_OF_RANGE;
   *out = value;
   return MS_PARSE_FLOAT_OK;
 }

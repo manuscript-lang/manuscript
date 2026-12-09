@@ -98,9 +98,7 @@ void ms_slot_copy_general(const MsTypeDesc *desc, const uint8_t *src, uint8_t *d
 
 /* Frees what the value in `slot` owns. */
 static inline void ms_slot_drop(const MsTypeDesc *desc, uint8_t *slot) {
-  if (desc->kind <= MS_KIND_BOOL || desc->kind == MS_KIND_POD) {
-    return;
-  }
+  if (desc->kind <= MS_KIND_BOOL || desc->kind == MS_KIND_POD) return;
   ms_slot_drop_owned(desc, slot);
 }
 

@@ -228,9 +228,8 @@ static void splice_raw(MsList *v, const MsTypeDesc *d, size_t from, size_t remov
   }
   if (new_len > v->cap) ms_list_reserve(v, d->size, new_len - v->len);
   const size_t tail = v->len - from - removed;
-  if (tail != 0) {
+  if (tail != 0)
     __builtin_memmove(ms_list_slot(v, d, from + rep_len), ms_list_slot(v, d, from + removed), tail * d->size);
-  }
   if (rep_len != 0) __builtin_memcpy(ms_list_slot(v, d, from), rep->ptr, rep_len * d->size);
   v->len = new_len;
   if (rep != NULL) ms_list_free(rep);
@@ -273,9 +272,8 @@ void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length) {
     return;
   }
   if ((uint64_t)length >= v->len) return;
-  if (!ms_desc_drop_is_noop(d)) {
+  if (!ms_desc_drop_is_noop(d))
     for (size_t i = (size_t)length; i < v->len; i++) ms_slot_drop(d, ms_list_slot(v, d, i));
-  }
   v->len = (size_t)length;
 }
 

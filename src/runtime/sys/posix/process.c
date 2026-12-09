@@ -213,9 +213,8 @@ static struct sigaction previous[MS_SYS_SIGNAL_MAX + 1];
 static atomic_flag slots_ready = ATOMIC_FLAG_INIT;
 
 static void ensure_slots(void) {
-  if (!atomic_flag_test_and_set(&slots_ready)) {
+  if (!atomic_flag_test_and_set(&slots_ready))
     for (int i = 0; i < SLOTS; i++) atomic_store(&write_fd[i], -1);
-  }
 }
 
 static void on_signal(int sig, siginfo_t *info, void *ctx) {
@@ -245,10 +244,9 @@ static int install(int sig) {
 }
 
 static void uninstall_below(uint64_t mask, int before) {
-  for (int s = 1; s < before; s++) {
+  for (int s = 1; s < before; s++)
     if ((mask & (UINT64_C(1) << (s - 1))) != 0 && atomic_fetch_sub(&observers[s], 1) == 1)
       (void)sigaction(s, &previous[s], NULL);
-  }
 }
 
 bool ms_sys_signal_valid(int64_t sig) {

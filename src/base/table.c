@@ -14,9 +14,7 @@ static size_t next_power_of_two(size_t n) {
 
 static size_t checked_bytes(size_t count, size_t size) {
   size_t bytes = 0;
-  if (!ms_size_mul(count, size, &bytes)) {
-    ms_fatal(MS_FATAL_OVERFLOW, "map size overflow");
-  }
+  if (!ms_size_mul(count, size, &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "map size overflow");
   return bytes;
 }
 
@@ -37,13 +35,9 @@ static void rebuild_index(MsMap *map, const MsMapLayout *layout, size_t index_si
   const uint8_t *entry = map->slots;
   for (size_t number = 0; number < used; number++, entry += stride) {
     const uint64_t hash = ms_table_entry_hash(entry);
-    if ((hash & MS_MAP_LIVE) == 0) {
-      continue;
-    }
+    if ((hash & MS_MAP_LIVE) == 0) continue;
     size_t pos = ((size_t)hash ^ (size_t)(hash >> 32)) & mask;
-    while (index[pos] != 0) {
-      pos = (pos + 1) & mask;
-    }
+    while (index[pos] != 0) pos = (pos + 1) & mask;
     index[pos] = ms_table_index_word(hash, number);
   }
 }
@@ -61,20 +55,14 @@ static void compact(MsMap *map, const MsMapLayout *layout) {
   size_t kept = 0;
   for (size_t number = 0; number < map->used; number++) {
     const uint8_t *entry = ms_table_entry(map, layout, number);
-    if (!ms_table_entry_is_live(entry)) {
-      continue;
-    }
-    if (kept != number) {
-      __builtin_memmove(ms_table_entry(map, layout, kept), entry, layout->stride);
-    }
+    if (!ms_table_entry_is_live(entry)) continue;
+    if (kept != number) __builtin_memmove(ms_table_entry(map, layout, kept), entry, layout->stride);
     kept++;
   }
   map->used = kept;
   size_t capacity = next_power_of_two(map->len * 2);
   capacity = capacity < MS_TABLE_MIN_CAPACITY ? MS_TABLE_MIN_CAPACITY : capacity;
-  if (capacity <= map->cap / 4) {
-    resize_slots(map, layout, capacity);
-  }
+  if (capacity <= map->cap / 4) resize_slots(map, layout, capacity);
   rebuild_index(map, layout, map->cap * 2);
 }
 
@@ -84,17 +72,13 @@ void ms_table_grow(MsMap *map, const MsMapLayout *layout) {
     return;
   }
   const size_t capacity = map->cap == 0 ? MS_TABLE_MIN_CAPACITY : map->cap * 2;
-  if (capacity > MS_MAP_MAX_CAP) {
-    ms_fatal(MS_FATAL_OVERFLOW, "map size overflow");
-  }
+  if (capacity > MS_MAP_MAX_CAP) ms_fatal(MS_FATAL_OVERFLOW, "map size overflow");
   resize_slots(map, layout, capacity);
   rebuild_index(map, layout, capacity * 2);
 }
 
 void ms_table_reserve(MsMap *map, const MsMapLayout *layout, size_t count) {
-  if (count <= map->cap || count > MS_MAP_MAX_CAP) {
-    return;
-  }
+  if (count <= map->cap || count > MS_MAP_MAX_CAP) return;
   size_t capacity = next_power_of_two(count);
   capacity = capacity < 2 ? 2 : capacity;
   resize_slots(map, layout, capacity);
@@ -103,15 +87,11 @@ void ms_table_reserve(MsMap *map, const MsMapLayout *layout, size_t count) {
 
 void ms_table_unlink(MsMap *map, const MsMapLayout *layout, uint64_t hash, size_t number) {
   size_t pos = ms_table_home(map, hash);
-  while (map->index[pos] != ms_table_index_word(hash, number)) {
-    pos = (pos + 1) & map->mask;
-  }
+  while (map->index[pos] != ms_table_index_word(hash, number)) pos = (pos + 1) & map->mask;
   map->index[pos] = MS_MAP_INDEX_REMOVED;
   ms_store64(ms_table_entry(map, layout, number), 0);
   map->len--;
-  if (map->used > MS_TABLE_COMPACT_MIN_USED && map->len < map->used / 2) {
-    compact(map, layout);
-  }
+  if (map->used > MS_TABLE_COMPACT_MIN_USED && map->len < map->used / 2) compact(map, layout);
 }
 
 void ms_table_free(MsMap *map) {
@@ -128,9 +108,8 @@ void ms_table_copy_shape(const MsMap *source, const MsMapLayout *layout, MsMap *
     resize_slots(&copy, layout, capacity);
     for (size_t number = 0; number < source->used; number++) {
       const uint8_t *from = ms_table_entry(source, layout, number);
-      if (ms_table_entry_is_live(from)) {
+      if (ms_table_entry_is_live(from))
         __builtin_memcpy(ms_table_entry(&copy, layout, copy.used++), from, layout->stride);
-      }
     }
     copy.len = copy.used;
     rebuild_index(&copy, layout, copy.cap * 2);

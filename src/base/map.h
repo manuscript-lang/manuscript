@@ -101,9 +101,7 @@ void ms_table_reserve(MsMap *map, const MsMapLayout *layout, size_t count);
 /* The room for one more entry, growing when full: the address where the caller writes hash, key and value
  * before calling ms_table_publish. */
 static inline uint8_t *ms_table_next_entry(MsMap *map, const MsMapLayout *layout) {
-  if (map->used == map->cap) {
-    ms_table_grow(map, layout);
-  }
+  if (map->used == map->cap) ms_table_grow(map, layout);
   return ms_table_entry(map, layout, map->used);
 }
 
@@ -126,9 +124,7 @@ static inline void ms_table_publish_at(MsMap *map, uint64_t hash, size_t slot) {
     return;
   }
   size_t pos = ms_table_home(map, hash);
-  while (map->index[pos] != 0 && map->index[pos] != MS_MAP_INDEX_REMOVED) {
-    pos = (pos + 1) & map->mask;
-  }
+  while (map->index[pos] != 0 && map->index[pos] != MS_MAP_INDEX_REMOVED) pos = (pos + 1) & map->mask;
   map->index[pos] = ms_table_index_word(hash, map->used);
   map->used++;
   map->len++;
@@ -183,9 +179,7 @@ static inline MS_ALWAYS_INLINE size_t ms_table_find_slot(const MsKeyOps *ops, co
       return MS_MAP_NO_ENTRY;
     }
     if (word == MS_MAP_INDEX_REMOVED) {
-      if (first_free == SIZE_MAX) {
-        first_free = pos;
-      }
+      if (first_free == SIZE_MAX) first_free = pos;
     } else if (((word ^ hash) >> 32) == 0) {
       const size_t number = (size_t)((uint32_t)word - 1U);
       const uint8_t *entry = ms_table_entry(map, layout, number);
@@ -201,17 +195,13 @@ static inline MS_ALWAYS_INLINE size_t ms_table_find_slot(const MsKeyOps *ops, co
 /* The number of the entry holding `key` (whose stored hash is `hash`), or MS_MAP_NO_ENTRY. */
 static inline MS_ALWAYS_INLINE size_t ms_table_find(const MsKeyOps *ops, const void *context, const MsMap *map,
                                                     const MsMapLayout *layout, const uint8_t *key, uint64_t hash) {
-  if (map->len == 0) {
-    return MS_MAP_NO_ENTRY;
-  }
+  if (map->len == 0) return MS_MAP_NO_ENTRY;
   const uint64_t *const index = map->index;
   const size_t mask = map->mask;
   size_t pos = ms_table_home(map, hash);
   for (;;) {
     const uint64_t word = index[pos];
-    if (word == 0) {
-      return MS_MAP_NO_ENTRY;
-    }
+    if (word == 0) return MS_MAP_NO_ENTRY;
     if (((word ^ hash) >> 32) == 0) {
       const size_t number = (size_t)((uint32_t)word - 1U);
       const uint8_t *entry = ms_table_entry(map, layout, number);

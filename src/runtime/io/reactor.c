@@ -610,12 +610,11 @@ void ms_io_unwatch(int fd) {
 static size_t drain_events(MsIoReactor *r, MsIoReady *out, size_t cap) {
   size_t n = 0;
   MsIoReady ready;
-  while (n < cap && ring_pop(&r->ring, &ready)) {
+  while (n < cap && ring_pop(&r->ring, &ready))
     if (n > 0 && out[n - 1].fd == ready.fd)
       out[n - 1].bits |= ready.bits;
     else
       out[n++] = ready;
-  }
   return n;
 }
 

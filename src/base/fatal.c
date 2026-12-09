@@ -9,9 +9,7 @@ static MsFatalHandler installed_handler = NULL;
 
 static MS_NORETURN void default_handler(MsFatalKind kind, MsSpan message) {
   (void)fwrite("fatal: ", 1, 7, stderr);
-  if (message.len != 0) {
-    (void)fwrite(message.ptr, 1, message.len, stderr);
-  }
+  if (message.len != 0) (void)fwrite(message.ptr, 1, message.len, stderr);
   (void)fwrite("\n", 1, 1, stderr);
   exit(kind == MS_FATAL_OUT_OF_MEMORY ? MS_EXIT_RESOURCE : MS_EXIT_FAULT);
 }

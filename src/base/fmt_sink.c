@@ -74,11 +74,10 @@ static inline void write_u32_backwards(uint8_t *dst, size_t pos, uint32_t value)
     pos -= 2;
     write_pair(dst + pos, r);
   }
-  if (value >= 10u) {
+  if (value >= 10u)
     write_pair(dst, value);
-  } else {
+  else
     dst[0] = (uint8_t)('0' + value);
-  }
 }
 
 size_t ms_fmt_write_decimal_unchecked(uint8_t *dst, uint64_t value) {
@@ -100,9 +99,7 @@ size_t ms_fmt_write_decimal_unchecked(uint8_t *dst, uint64_t value) {
  * the digit count and each step removes the digits it writes. */
 MS_NODISCARD bool ms_fmt_write_decimal(MsSpanMut room, uint64_t value, size_t *written) {
   const size_t length = ms_fmt_decimal_length(value);
-  if (room.ptr == NULL || length > room.len) {
-    return false;
-  }
+  if (room.ptr == NULL || length > room.len) return false;
   size_t pos = length;
   while (value >= UINT64_C(100000000)) {
     const uint64_t q = value / UINT64_C(100000000);
@@ -119,9 +116,7 @@ MS_NODISCARD bool ms_fmt_write_decimal(MsSpanMut room, uint64_t value, size_t *w
 /* The room left in the sink's buffer. */
 static MsSpanMut sink_room(const MsFmtSink *sink) {
   MsSpanMut room = {0};
-  if (!ms_span_mut_slice(sink->buffer, sink->length, sink->buffer.len, &room)) {
-    return ms_span_mut_of(NULL, 0);
-  }
+  if (!ms_span_mut_slice(sink->buffer, sink->length, sink->buffer.len, &room)) return ms_span_mut_of(NULL, 0);
   return room;
 }
 
@@ -135,9 +130,7 @@ void ms_fmt_sink_put_unsigned(MsFmtSink *sink, uint64_t value) {
 }
 
 void ms_fmt_sink_put_signed(MsFmtSink *sink, int64_t value) {
-  if (value < 0) {
-    ms_fmt_sink_put_byte(sink, '-');
-  }
+  if (value < 0) ms_fmt_sink_put_byte(sink, '-');
   /* The magnitude of INT64_MIN is 2^63, which only the unsigned negation represents. */
   ms_fmt_sink_put_unsigned(sink, value < 0 ? UINT64_C(0) - (uint64_t)value : (uint64_t)value);
 }
