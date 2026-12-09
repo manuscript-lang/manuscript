@@ -23,7 +23,7 @@ static int64_t pwait_earliest(int64_t a, int64_t b) { return a < b ? a : b; }
 void ms_promise_watch(MsPromise id, uint64_t token) {
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) {
-    ms_token_post_remote(token, 0);
+    ms_token_post_remote(token);
     return;
   }
   watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
@@ -115,8 +115,6 @@ MsPromiseProbe ms_promise_probe(MsPromise id) {
   return promise_ended_without_value(state) ? MS_PROMISE_FAILED_PROBE : MS_PROMISE_DONE_PROBE;
 }
 
-bool ms_promise_is_foreign(MsPromise id) { return promise_is_foreign(id); }
-
 bool ms_promise_completes_elsewhere(MsPromise id) {
   if (promise_is_foreign(id)) return true;
   const ptrdiff_t row = promise_row_of(id);
@@ -198,16 +196,14 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
       return 0;
     }
     if (!pwait_set_tokens(ids, count, 0, token)) {
-      (void)ms_token_free(token);
+      ms_token_free(token);
       return 0;
     }
     for (size_t at = 0; mixed && at < count; at++)
       if (promise_is_foreign(ids[at])) (void)ms_remote_watch_post(ids[at], token);
-    uint64_t value = 0;
-    uint32_t result = 0;
-    (void)ms_token_park_at(token, deadline == NO_TIME ? -1 : deadline, &value, &result);
+    const uint32_t result = ms_token_park_at(token, deadline == NO_TIME ? -1 : deadline);
     (void)pwait_set_tokens(ids, count, token, 0);
-    (void)ms_token_free(token);
+    ms_token_free(token);
     if (result == MS_WAIT_CANCELLED) return MS_WAITER_CANCELLED;
     done = pwait_first_done(ids, count);
     if (done < 0 && result == MS_WAIT_TIMEOUT) return -1;

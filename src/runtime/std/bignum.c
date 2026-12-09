@@ -13,20 +13,6 @@
 #include "runtime/core/fault.h"
 #include "runtime/std/shape_text.h"
 
-const void *msstd_big_bn(const MsObj *a);
-MsObj *msstd_big_wrap(void *bn);
-void *msstd_bn_ctx(void);
-void msstd_bn_must(int32_t ok);
-uint8_t msstd_bn_is_no_inverse(void);
-uint8_t msstd_bigint_equal(const MsObj *a, const MsObj *b);
-void msrt_bigint_to_string(const MsObj *a, MsString *out);
-uint64_t msstd_bigint_hash(const MsObj *a);
-uint8_t msstd_bigint_parse_dec(const MsString *text, MsObj **out);
-void msstd_decimal_parts(const MsDecimal *d, uint64_t *lo, int64_t *hi, int64_t *exp);
-void msstd_decimal_make(uint64_t lo, int64_t hi, int64_t exp, MsDecimal *out);
-uint8_t msstd_decimal_parse(const MsString *text, MsDecimal *out);
-void msstd_decimal_from_int(int64_t n, MsDecimal *out);
-void msstd_decimal_from_uint(int64_t n, MsDecimal *out);
 #define TO_DEC(n, f)                                   \
   void msrt_##n##_to_decimal(int64_t v, MsDecimal *o); \
   void msrt_##n##_to_decimal(int64_t v, MsDecimal *o) { f(v, o); }
@@ -39,6 +25,17 @@ static void bn_must(int ok) {
                 reason == BN_R_BIGNUM_TOO_LONG ? "bignum: result exceeds limit" : "bignum: out of memory");
 }
 static const BIGNUM *bn_of(const MsObj *a) { return msrt_refbox_ptr(a); }
+void msrt_bigint_to_string(const MsObj *a, MsString *out) {
+  const BIGNUM *bn = bn_of(a);
+  if (bn == NULL) {
+    *out = ms_string_from_span(ms_span_of_text("0"));
+    return;
+  }
+  char *s = BN_bn2dec(bn);
+  bn_must(s != NULL);
+  *out = ms_string_from_span(ms_span_of_text(s));
+  OPENSSL_free(s);
+}
 static void cell_text(const void *c, MsString *out) { msrt_bigint_to_string(c, out); }
 static const MsShapeBigIntOps big_ops = {cell_text};
 static void bn_drop(void *p, void *c) {
@@ -73,17 +70,6 @@ uint8_t msstd_bn_is_no_inverse(void) {
 uint8_t msstd_bigint_equal(const MsObj *a, const MsObj *b) {
   const BIGNUM *x = bn_of(a), *y = bn_of(b);
   return (x == NULL || y == NULL) ? x == y : BN_cmp(x, y) == 0;
-}
-void msrt_bigint_to_string(const MsObj *a, MsString *out) {
-  const BIGNUM *bn = bn_of(a);
-  if (bn == NULL) {
-    *out = ms_string_from_span(ms_span_of_text("0"));
-    return;
-  }
-  char *s = BN_bn2dec(bn);
-  bn_must(s != NULL);
-  *out = ms_string_from_span(ms_span_of_text(s));
-  OPENSSL_free(s);
 }
 uint64_t msstd_bigint_hash(const MsObj *a) {
   const BIGNUM *bn = bn_of(a);

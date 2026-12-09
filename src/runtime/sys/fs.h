@@ -25,6 +25,4 @@ bool ms_sys_fs_watch_names_self(void);
 bool ms_sys_fs_watch_drops_batches(void);
 const char *ms_sys_fs_watch_ready_prefix(void);
 
-int ms_sys_fs_redirect_null(int which);
-
 #endif

@@ -179,10 +179,10 @@ uint64_t ms_isolate_resting(uint64_t *live) {
   return atomic_load(&iso_asleep) & *live;
 }
 
-void ms_token_post_remote(uint64_t token, uint64_t value) {
+void ms_token_post_remote(uint64_t token) {
   const uint32_t target = (uint32_t)(token >> MS_TOKEN_ISOLATE_SHIFT);
   MsMail *const mail = ms_alloc(sizeof *mail);
-  *mail = (MsMail){.kind = MS_MAIL_TOKEN, .a = token, .b = value};
+  *mail = (MsMail){.kind = MS_MAIL_TOKEN, .a = token};
   if (!ms_isolate_post(target, mail)) ms_free(mail);
 }
 
@@ -390,26 +390,23 @@ uint32_t ms_workers_limit(void) { return atomic_load_explicit(&wrk_limit_cache, 
 static void wrk_root_entry(void *argument) {
   (void)argument;
   const uint64_t token = ms_token_new(0);
-  uint64_t value = 0;
-  uint32_t result = 0;
   for (;;) {
     ms_stats_park_internal(true);
-    const MsTokenStatus status = token != 0 ? ms_token_park(token, -1, &value, &result) : MS_TOKEN_NO_SUCH_TOKEN;
-    if (status != MS_TOKEN_OK || result == MS_WAIT_CANCELLED) break;
+    const uint32_t result = token != 0 ? ms_token_park(token, -1) : MS_WAIT_FAILED;
+    if (result == MS_WAIT_FAILED || result == MS_WAIT_CANCELLED) break;
     ms_stats_park_internal(false);
   }
 }
 
 static void wrk_main(void *argument) {
   WrkWorker *const self = argument;
-  MsPollOps poll = {0};
   MsWakeFn wake = NULL;
   void *wake_argument = NULL;
-  if (!wrk_config.setup(&poll, &wake, &wake_argument)) {
+  if (!wrk_config.setup(&wake, &wake_argument)) {
     atomic_store(&self->failed, 1);
     return;
   }
-  ms_sched_set_hooks(&wrk_config.hooks, &poll);
+  ms_sched_set_hooks(&wrk_config.hooks);
   const uint32_t index = ms_sched_attach(wake, wake_argument);
   if (index == MS_NO_ISOLATE) {
     atomic_store(&self->failed, 1);

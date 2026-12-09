@@ -368,13 +368,8 @@ void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *o
   const bool ascii = msrt_string_is_known_ascii(s);
   if (first < 0 || last < first || last > length ||
       (!ascii && (!is_boundary(text, (size_t)first) || !is_boundary(text, (size_t)last)))) {
-    MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_append_text(&msg, "String.view: bounds ");
-    ms_strbuild_append_i64(&msg, start);
-    ms_strbuild_append_text(&msg, "..");
-    ms_strbuild_append_i64(&msg, end);
-    ms_strbuild_append_text(&msg, " are outside the text or inside a scalar");
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+    ms_fault_postf(MS_FAULT_KIND_FAULT, "String.view: bounds %lld..%lld are outside the text or inside a scalar",
+                   (long long)start, (long long)end);
     return;
   }
   *out =
@@ -494,13 +489,9 @@ int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_def
   if (offset >= 0 && (uint64_t)offset < text.len && !ms_utf8_is_continuation(text.ptr[offset]))
     return (int64_t)ms_utf8_decode(text.ptr + offset, text.len - (size_t)offset).rune;
   if (has_default != 0) return fallback;
-  MsStrBuild msg = ms_strbuild_new();
-  ms_strbuild_append_text(&msg, "String.scalar_at: offset ");
-  ms_strbuild_append_i64(&msg, offset);
-  ms_strbuild_append_text(&msg, " does not start a scalar of the ");
-  ms_strbuild_append_u64(&msg, text.len);
-  ms_strbuild_append_text(&msg, " byte text; pass a default");
-  ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+  ms_fault_postf(MS_FAULT_KIND_FAULT,
+                 "String.scalar_at: offset %lld does not start a scalar of the %zu byte text; pass a default",
+                 (long long)offset, text.len);
   return 0;
 }
 

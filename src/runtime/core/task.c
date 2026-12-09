@@ -36,10 +36,10 @@ MsSched *ms_sched_create(void) {
   return ms_thread_sched;
 }
 
-void ms_sched_set_hooks(const MsSchedHooks *hooks, const MsPollOps *poll) {
+void ms_sched_set_hooks(const MsSchedHooks *hooks) {
   MsSched *const sched = ms_sched();
   sched->hooks = *hooks;
-  sched->poll = *poll;
+  sched->polled = true;
 }
 
 uint32_t ms_sched_attach(MsWakeFn wake, void *argument) {
@@ -383,14 +383,14 @@ static void tsk_main(void) {
   MsTask *const task = sched->current;
   tsk_run_entry(sched, task);
   tsk_finish(sched, task);
-  sched->hooks.fault(MS_FAULT_KIND_FAULT, "runtime invariant: a finished task was resumed");
+  ms_fault_text(MS_FAULT_KIND_FAULT, "runtime invariant: a finished task was resumed");
   for (;;) {
   }
 }
 
 /* ---- spawning ---- */
 
-MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t stack_bytes, MsTaskStatus *status) {
+MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t stack_bytes) {
   MsSched *const sched = ms_sched();
   MsTask *const spawner = ms_task_running();
   const uint64_t capture = spawner->capture;
@@ -398,13 +398,9 @@ MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t 
   const size_t length = stack_bytes == MS_TASK_ROOT_STACK ? MS_STACK_REGION : MS_STACK_SLOT;
   uint8_t *base = NULL;
   MsStackBounds bounds = {0};
-  if (!ms_stacks_acquire(&sched->stacks, length, &base)) {
-    *status = MS_TASK_NO_STACK;
-    return 0;
-  }
+  if (!ms_stacks_acquire(&sched->stacks, length, &base)) return 0;
   if (!ms_stack_prepare(base, length, tsk_main, &bounds)) {
     ms_stacks_release(&sched->stacks, base, length);
-    *status = MS_TASK_NO_STACK;
     return 0;
   }
   MsTask *const task = tsk_new(sched);
@@ -427,7 +423,6 @@ MsTaskHandle ms_task_spawn(MsTaskEntry entry, void *arg, uint32_t flags, size_t 
     tsk_enqueue_front(sched, task);
   else
     ms_task_enqueue(sched, task);
-  *status = MS_TASK_OK;
   return task->handle;
 }
 
@@ -568,13 +563,12 @@ void ms_task_unwind_others(void) {
 MsTaskStatus ms_task_run_main(MsTaskEntry entry, void *arg, uint32_t flags, uint8_t *outcome, MsFaultText *message) {
   MsSched *const sched = ms_sched();
   (void)ms_task_running();
-  MsTaskStatus status = MS_TASK_OK;
-  const MsTaskHandle handle = ms_task_spawn(entry, arg, flags, MS_TASK_ROOT_STACK, &status);
-  if (handle == 0) return status;
+  const MsTaskHandle handle = ms_task_spawn(entry, arg, flags, MS_TASK_ROOT_STACK);
+  if (handle == 0) return MS_TASK_NO_STACK;
   sched->main_task = ms_task_lookup(sched, handle);
   ms_shield_enter();
   sched->waiting_roots++;
-  status = ms_task_join(handle, outcome, message);
+  const MsTaskStatus status = ms_task_join(handle, outcome, message);
   sched->waiting_roots--;
   ms_shield_exit();
   return status;

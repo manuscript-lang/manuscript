@@ -532,22 +532,15 @@ void msrt_bool_to_string(uint8_t v, MsString *out) {
 }
 
 static void precision_out(double v, uint8_t format, int64_t digits, int64_t minimum, const char *name, MsString *out) {
-  MsStrBuild msg = ms_strbuild_new();
   if (digits < minimum || digits > 100) {
-    ms_strbuild_append_text(&msg, name);
-    ms_strbuild_append_text(&msg, ": digits must be at least ");
-    ms_strbuild_append_i64(&msg, minimum);
-    ms_strbuild_append_text(&msg, " and at most 100, found ");
-    ms_strbuild_append_i64(&msg, digits);
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+    ms_fault_postf(MS_FAULT_KIND_FAULT, "%s: digits must be at least %lld and at most 100, found %lld", name,
+                   (long long)minimum, (long long)digits);
     return;
   }
   uint8_t buf[MS_FMT_PRECISION_CAPACITY];
   size_t len = 0;
   if (!ms_fmt_float_precision(v, format, digits, buf, sizeof buf, &len)) {
-    ms_strbuild_append_text(&msg, name);
-    ms_strbuild_append_text(&msg, ": formatting buffer too small");
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &msg);
+    ms_fault_postf(MS_FAULT_KIND_FAULT, "%s: formatting buffer too small", name);
     return;
   }
   *out = msrt_string_make(ms_span_of(buf, len));

@@ -55,15 +55,6 @@ void ms_io_stop_end(void);
 void ms_stdout_flush(void);
 void ms_stdout_release(void);
 int32_t ms_stdout_error(void);
-void msrt_io_write_stdout(const MsString *text);
-void msrt_io_write_stdout_end(const MsString *text, const MsString *end);
 void msrt_io_write_stderr(const MsString *text);
-void msrt_io_write_bytes_stdout(const MsList *bytes);
-void msrt_io_write_bytes_stderr(const MsList *bytes);
-int64_t msrt_test_capture_new(void);
-void msrt_test_capture_set(int64_t id);
-int64_t msrt_test_capture_current(void);
-void msrt_test_capture_take(int64_t id, MsString *out_text);
-void msrt_test_capture_free(int64_t id);
 
 #endif

@@ -1,5 +1,6 @@
 /* park.c: waiting on descriptors/timers/tokens, timer binary heaps, and idle loop. */
 #include "runtime/core/scheduler.h"
+#include "runtime/io/io.h"
 
 #include "base/alloc.h"
 #include "runtime/core/alloc.h"
@@ -142,18 +143,18 @@ void ms_park_rearm(MsSched *sched, int fd) {
       edge &= events;
     }
   }
-  (void)sched->poll.watch(fd, (asked != 0 ? asked : MS_WAIT_READ) | edge);
+  (void)ms_io_watch(fd, (asked != 0 ? asked : MS_WAIT_READ) | edge);
 }
 
 bool ms_park_watch(MsSched *sched, MsTask *task, int fd, uint32_t events, bool *ready_now) {
   MsFdQueue *const queue = prk_queue_of(sched, fd);
   *ready_now = false;
-  const int armed = sched->poll.watch(fd, prk_combined_events(sched, queue, events));
-  if (armed == MS_POLL_ALWAYS) {
+  const MsIoWatch armed = ms_io_watch(fd, prk_combined_events(sched, queue, events));
+  if (armed == MS_IO_WATCH_ALWAYS) {
     *ready_now = true;
     return true;
   }
-  if (armed != MS_POLL_ARMED) return false;
+  if (armed != MS_IO_WATCH_ARMED) return false;
   const MsNode node = prk_node_alloc(sched);
   sched->waiters.ptr[node - 1] = (MsWaiter){.owner = task->handle, .events = events, .fd = fd};
   prk_append_node(sched, queue, node);
@@ -170,7 +171,7 @@ static void prk_leave_node(MsSched *sched, int fd, MsNode node) {
   prk_node_free(sched, node);
   sched->fd_waiting--;
   if (queue->oldest == 0)
-    sched->poll.unwatch(fd);
+    ms_io_unwatch(fd);
   else
     ms_park_rearm(sched, fd);
 }
@@ -295,10 +296,11 @@ typedef struct PrkPoll {
 static void prk_poll_here(void *argument) {
   const PrkPoll *const poll = argument;
   MsSched *const sched = poll->sched;
-  MsPollReady ready[PRK_READY_BATCH];
-  const long count = sched->poll.wait(poll->timeout_ns, ready, MS_COUNT_OF(ready));
+  MsIoReady ready[PRK_READY_BATCH];
+  size_t count = 0;
+  if (!ms_io_wait(poll->timeout_ns, ready, MS_COUNT_OF(ready), &count)) count = 0;
   ms_watch_turn();
-  for (long i = 0; i < count; i++)
+  for (size_t i = 0; i < count; i++)
     if (ready[i].fd < sched->fd_queues.len) prk_deliver(sched, (int)ready[i].fd, ready[i].bits);
 }
 
@@ -314,7 +316,7 @@ void ms_park_poll(MsSched *sched, int64_t timeout_ns) {
   if (sched->poll_stack == NULL) {
     uint8_t *slot = NULL;
     if (!ms_stacks_acquire(&sched->stacks, MS_STACK_SLOT, &slot) || !ms_stack_commit_top(slot, MS_STACK_SLOT)) {
-      sched->hooks.fault(MS_FAULT_KIND_OUT_OF_MEMORY, "out of memory: cannot map the scheduler's poll stack");
+      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "out of memory: cannot map the scheduler's poll stack");
       return;
     }
     sched->poll_stack = slot;
@@ -355,7 +357,7 @@ bool ms_park_drain_mail(MsSched *sched) {
   while (mail != NULL) {
     MsMail *const next = mail->next;
     if (mail->kind == MS_MAIL_TOKEN) {
-      ms_token_post(mail->a, mail->b);
+      ms_token_post(mail->a);
       ms_free(mail);
     } else if (mail->kind == MS_MAIL_STOP) {
       ms_sched_stop((uint8_t)mail->a);
@@ -380,8 +382,7 @@ void ms_sched_drain_mail(void) { (void)ms_park_drain_mail(ms_sched()); }
 bool ms_sched_can_park(void) {
   if (ms_isolate_self() == MS_NO_ISOLATE) return false;
   const MsSched *const sched = ms_sched();
-  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->poll.wait != NULL &&
-         !sched->draining_mail;
+  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->polled && !sched->draining_mail;
 }
 
 static void prk_idle_until_ready(MsSched *sched) {
@@ -398,7 +399,7 @@ static void prk_idle_until_ready(MsSched *sched) {
     if (wait_ns >= 0 && (timeout_ns < 0 || wait_ns < timeout_ns)) timeout_ns = wait_ns;
     if (timeout_ns < 0 && sched->fd_waiting == 0 && sched->remote_tokens == 0 && !sched->hooks.service) {
       prk_abandon_wait(sched);
-      sched->hooks.fault(MS_FAULT_KIND_DEADLOCK, prk_deadlock_message);
+      ms_fault_text(MS_FAULT_KIND_DEADLOCK, prk_deadlock_message);
     }
     ms_stacks_trim(&sched->stacks, PRK_IDLE_TRIM_WARM);
     if (sched->hooks.flush_output != NULL) sched->hooks.flush_output();
@@ -542,9 +543,8 @@ uint64_t ms_token_new(uint32_t flags) {
   return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 | (uint64_t)(index + 1);
 }
 
-static bool prk_take_post(MsToken *token, uint64_t *value) {
+static bool prk_take_post(MsToken *token) {
   if (!token->has_post) return false;
-  if (value != NULL) *value = token->value;
   token->has_post = false;
   return true;
 }
@@ -558,38 +558,30 @@ static bool prk_watch_begin(const MsTask *task, uint64_t word, bool *watched) {
   return false;
 }
 
-MsTokenStatus ms_token_park_at(uint64_t id, int64_t at_ns, uint64_t *value, uint32_t *result) {
+uint32_t ms_token_park_at(uint64_t id, int64_t at_ns) {
   MsSched *const sched = ms_sched();
   MsTask *const task = ms_task_running();
   MsToken *token = prk_token_find(sched, id);
-  if (token == NULL) return MS_TOKEN_NO_SUCH_TOKEN;
-  *result = 0;
-  if (prk_take_post(token, value)) return MS_TOKEN_OK;
-  if (ms_cancel_flag() != 0 || ms_stats_park()) {
-    *result = MS_WAIT_CANCELLED;
-    return MS_TOKEN_OK;
-  }
-  if (token->waiter != 0) return MS_TOKEN_BUSY;
+  if (token == NULL) return MS_WAIT_FAILED;
+  if (prk_take_post(token)) return 0;
+  if (ms_cancel_flag() != 0 || ms_stats_park()) return MS_WAIT_CANCELLED;
+  if (token->waiter != 0) return MS_WAIT_FAILED;
   bool watched = false;
-  if (prk_watch_begin(task, id, &watched)) {
-    *result = MS_WAIT_CANCELLED;
-    return MS_TOKEN_OK;
-  }
+  if (prk_watch_begin(task, id, &watched)) return MS_WAIT_CANCELLED;
   token->waiter = task->handle;
   task->wait_token = id;
   task->wait_events = 0;
   ms_park_set_deadline(sched, task, at_ns);
   task->state = MS_STATE_WAITING;
   ms_task_switch_away(sched);
-  *result = task->wait_result;
+  const uint32_t result = task->wait_result;
   token = prk_token_find(sched, id);
-  if (*result == 0 && (token == NULL || !prk_take_post(token, value))) return MS_TOKEN_NO_SUCH_TOKEN;
-  if (watched && ms_group_park_end()) *result = MS_WAIT_CANCELLED;
-  return MS_TOKEN_OK;
+  if (result == 0 && (token == NULL || !prk_take_post(token))) return MS_WAIT_FAILED;
+  return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
-MsTokenStatus ms_token_park(uint64_t id, int64_t timeout_ns, uint64_t *value, uint32_t *result) {
-  return ms_token_park_at(id, ms_sched_deadline_after(timeout_ns), value, result);
+uint32_t ms_token_park(uint64_t id, int64_t timeout_ns) {
+  return ms_token_park_at(id, ms_sched_deadline_after(timeout_ns));
 }
 
 uint64_t ms_task_wait_word(void) { return PRK_WORD_TASK | ms_task_running()->handle; }
@@ -612,7 +604,7 @@ uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
-void ms_token_post(uint64_t id, uint64_t value) {
+void ms_token_post(uint64_t id) {
   MsSched *const sched = ms_sched();
   (void)ms_task_running();
   if ((id & PRK_WORD_TASK) != 0) {
@@ -623,27 +615,44 @@ void ms_token_post(uint64_t id, uint64_t value) {
   MsToken *const token = prk_token_find(sched, id);
   if (token == NULL || token->has_post) return;
   token->has_post = true;
-  token->value = value;
   if (token->waiter != 0) {
     MsTask *const waiter = ms_task_lookup(sched, token->waiter);
     if (waiter != NULL) ms_park_wake(sched, waiter, 0);
   }
 }
 
-MsTokenStatus ms_token_free(uint64_t id) {
+void ms_token_free(uint64_t id) {
   MsSched *const sched = ms_sched_if_any();
-  if (sched == NULL) return MS_TOKEN_OK;
+  if (sched == NULL) return;
   (void)ms_task_running();
   MsToken *const token = prk_token_find(sched, id);
-  if (token == NULL) return MS_TOKEN_OK;
-  if (token->waiter != 0) return MS_TOKEN_WAITED_ON;
+  if (token == NULL || token->waiter != 0) return;
   token->live = false;
   token->has_post = false;
   if (token->remote) sched->remote_tokens--;
   token->remote = false;
   if (token->generation < MS_TOKEN_GENERATION_MASK)
     ms_index_list_push(&sched->free_tokens, (uint32_t)((id & 0xffffffffu) - 1));
-  return MS_TOKEN_OK;
+}
+
+void ms_token_park_shielded(uint64_t id) {
+  ms_shield_enter();
+  for (uint32_t result = 1; result != 0 && result != MS_WAIT_FAILED;) result = ms_token_park(id, -1);
+  ms_shield_exit();
+}
+
+uint64_t ms_wake_slot_arm(_Atomic(uint64_t) *slot) {
+  const uint64_t token = ms_token_new(MS_TOKEN_REMOTE);
+  atomic_store(slot, token);
+  return token;
+}
+void ms_wake_slot_wake(_Atomic(uint64_t) *slot) {
+  const uint64_t token = atomic_exchange(slot, 0);
+  if (token != 0) ms_token_post_remote(token);
+}
+void ms_wake_slot_disarm(_Atomic(uint64_t) *slot, uint64_t token) {
+  atomic_store(slot, 0);
+  ms_token_free(token);
 }
 
 void ms_token_free_all(MsSched *sched) {

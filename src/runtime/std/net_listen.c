@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "runtime/core/isolate.h"
@@ -18,27 +19,6 @@
 #include "runtime/core/unwind.h"
 #include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
-
-MsObj *msstd_net_network(void);
-void msstd_net_network_close(const MsObj *net);
-uint8_t msstd_net_network_is_open(const MsObj *net);
-uint8_t msstd_net_network_is_restricted(const MsObj *net);
-uint8_t msstd_net_network_allow_listen(const MsObj *net);
-void msstd_net_network_resolver(const MsObj *net, MsString *out);
-uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *fh, uint8_t is_ip, uint8_t v6,
-                                      const MsBytes *b);
-uint8_t msstd_net_network_allows_ip(const MsObj *net, uint8_t v6, const MsBytes *b);
-uint8_t msstd_net_network_restrict(const MsObj *net, const MsList *fh, const MsBytes *cidrs, uint8_t allow_listen,
-                                   MsObj **out, MsString *err);
-uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *addr, MsObj **out, MsString *err);
-uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to,
-                               MsObj **out, MsString *err);
-uint8_t msstd_net_network_bind_listener(const MsObj *net, const MsString *target, int64_t port, uint8_t flags,
-                                        MsObj **out, MsString *err);
-uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                                     MsString *err);
-uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
-                                     uint8_t has_to, int64_t to, MsList *out, MsString *err);
 
 /* ---- Network handle, membership, and system DNS lookup ---- */
 typedef struct Member {
@@ -264,7 +244,7 @@ static void lookup_run(void *data) {
 }
 int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline, MsList *addresses) {
   Lookup *l = ms_alloc_zeroed(sizeof *l);
-  l->name = ms_net_cstr(ms_span_of_text(name));
+  l->name = ms_cstr_from_span(ms_span_of_text(name));
   l->family = family;
   if (port != 0) (void)snprintf(l->service, sizeof l->service, "%u", (unsigned)port);
   const int64_t left = deadline == MS_NO_DEADLINE ? -1 : deadline - ms_sched_now();
@@ -286,7 +266,7 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   *err = ms_string_empty();
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
-  char *host = ms_net_cstr(text);
+  char *host = ms_cstr_from_span(text);
   MsList found = {0};
   int code = ms_net_resolve(host, fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
                             ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);

@@ -58,16 +58,6 @@ typedef struct {
 static _Atomic(MsTerminal *) active_term = NULL;
 static atomic_flag exit_reg = ATOMIC_FLAG_INIT;
 
-int64_t msstd_terminal_tty_bits(void);
-uint8_t msstd_terminal_size(MsTerminalSize *out);
-uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err);
-MsObj *msstd_terminal_raw_terminal_share(const MsObj *handle);
-void msstd_terminal_raw_terminal_close(const MsObj *handle);
-void msstd_terminal_raw_terminal_set_restore(const MsObj *handle, const MsString *text);
-uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out);
-uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err);
-uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *handle, uint8_t quick, MsBytes *out);
-
 static bool is_tty(int fd) { return uv_guess_handle(fd) == UV_TTY; }
 static bool fd_nb(int fd) {
   bool on = false;
@@ -230,12 +220,15 @@ void msstd_terminal_raw_terminal_set_restore(const MsObj *h, const MsString *tex
   ms_strbuild_clear(&t->restore);
   ms_strbuild_append(&t->restore, ms_string_span(text));
 }
+// Delivers a pending cancel to the running task; true when there was one.
+static bool cancelled(void) {
+  if (!ms_fail_cancel_requested()) return false;
+  ms_cancel_deliver();
+  return true;
+}
 uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
-  if (ms_fail_cancel_requested()) {
-    ms_cancel_deliver();
-    return MS_STATUS_CANCELLED;
-  }
+  if (cancelled()) return MS_STATUS_CANCELLED;
   MsTerminal *t = of(h);
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   int cols = 0, rows = 0;
@@ -246,17 +239,11 @@ uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
 }
 uint8_t msstd_terminal_raw_terminal_write(const MsObj *h, const MsString *text, MsString *err) {
   *err = ms_string_empty();
-  if (ms_fail_cancel_requested()) {
-    ms_cancel_deliver();
-    return MS_STATUS_CANCELLED;
-  }
+  if (cancelled()) return MS_STATUS_CANCELLED;
   MsTerminal *t = of(h);
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   if (write_all(t, ms_string_span(text), true)) return MS_STATUS_OK;
-  if (ms_fail_cancel_requested()) {
-    ms_cancel_deliver();
-    return MS_STATUS_CANCELLED;
-  }
+  if (cancelled()) return MS_STATUS_CANCELLED;
   *err = ms_string_from_span(ms_span_of_text("cannot write to the terminal"));
   return MS_STATUS_FAILED;
 }
@@ -307,10 +294,7 @@ static void read_free(void *p) {
 }
 uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *h, uint8_t quick, MsBytes *out) {
   *out = (MsBytes){0};
-  if (ms_fail_cancel_requested()) {
-    ms_cancel_deliver();
-    return MS_STATUS_CANCELLED;
-  }
+  if (cancelled()) return MS_STATUS_CANCELLED;
   MsTerminal *t = of(h);
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   ReadWait *w = ms_alloc_zeroed(sizeof *w);
@@ -332,10 +316,9 @@ uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *h, uint8_t quick, Ms
   else
     *out = ms_bytes_from_span(ms_span_of(w->buf, w->len));
   read_free(w);
-  if (ms_fail_cancel_requested()) {
+  if (cancelled()) {
     ms_bytes_free(out);
     *out = (MsBytes){0};
-    ms_cancel_deliver();
     return MS_STATUS_CANCELLED;
   }
   return st;

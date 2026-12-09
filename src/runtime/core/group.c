@@ -148,11 +148,11 @@ void ms_group_finished(MsPromise id, bool failed) {
     group->failed = true;
     const uint64_t interrupt = group->interrupt;
     group->interrupt = 0;
-    if (interrupt != 0) ms_token_post(interrupt, 0);
+    if (interrupt != 0) ms_token_post(interrupt);
   }
   const uint64_t token = group->token;
   group->token = 0;
-  if (token != 0) ms_token_post(token, 1);
+  if (token != 0) ms_token_post(token);
 }
 
 void ms_group_member_remote(MsPromise id) {
@@ -173,12 +173,10 @@ int64_t ms_group_next(int64_t group_id) {
       return 0;
     }
     group->token = token;
-    uint64_t value = 0;
-    uint32_t result = 0;
-    (void)ms_token_park(token, -1, &value, &result);
+    const uint32_t result = ms_token_park(token, -1);
     GrpGroup *const after = grp_find(group_id);
     if (after != NULL) after->token = 0;
-    (void)ms_token_free(token);
+    ms_token_free(token);
     if (result == MS_WAIT_CANCELLED) return MS_WAITER_CANCELLED;
   }
 }

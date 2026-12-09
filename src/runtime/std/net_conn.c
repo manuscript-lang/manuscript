@@ -21,6 +21,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 #endif
+#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "runtime/core/isolate.h"
@@ -29,20 +30,10 @@
 #include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
 
-uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                  MsBytes *out, MsString *err);
-uint8_t msstd_net_connection_is_closed(const MsObj *h);
-void msstd_net_connection_peer_address(const MsObj *h, MsString *out);
-uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, MsObj **out, MsString *err);
-uint8_t msstd_net_listener_accept(const MsObj *h, uint8_t has_to, int64_t to, MsObj **out, MsString *err);
 typedef struct MsDatagramWire {
   MsBytes data;
   MsString sender;
 } MsDatagramWire;
-uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                   MsDatagramWire *out, MsString *err);
-uint8_t msstd_net_datagram_send_ip(const MsObj *h, const MsBytes *d, const MsString *ip, int64_t port, uint8_t v6,
-                                   uint8_t has_to, int64_t to, MsString *err);
 
 enum { READ_DEFAULT = 64 * 1024, BACKLOG = 511 };
 static _Thread_local uint8_t scratch[READ_DEFAULT];
@@ -190,7 +181,7 @@ static void release_socket(MsNetCore *c) {
   const uint64_t token = c->close_token;
   c->close_token = 0;
   ms_spin_unlock(&c->lock);
-  if (token != 0) ms_token_post_remote(token, 1);
+  if (token != 0) ms_token_post_remote(token);
 }
 bool ms_net_core_enter(MsNetCore *c) {
   atomic_fetch_add(&c->references, 1);
@@ -217,17 +208,15 @@ void ms_net_core_close(MsNetCore *c, bool wait) {
   if (first) c->close_token = token;
   ms_spin_unlock(&c->lock);
   if (!first) {
-    if (token != 0) (void)ms_token_free(token);
+    if (token != 0) ms_token_free(token);
     return;
   }
   wake_waiters(c);
   atomic_fetch_add(&c->references, 1);
   if (atomic_load(&c->users) == 0) release_socket(c);
   if (token != 0) {
-    uint64_t value = 0;
-    uint32_t result = 0;
-    (void)ms_token_park(token, -1, &value, &result);
-    (void)ms_token_free(token);
+    (void)ms_token_park(token, -1);
+    ms_token_free(token);
   }
   ms_net_core_unref(c);
 }
@@ -366,7 +355,7 @@ static void turn_give(MsNetCore *c) {
   else
     c->writers = next->next;
   ms_spin_unlock(&c->lock);
-  if (token != 0) ms_token_post_remote(token, 1);
+  if (token != 0) ms_token_post_remote(token);
 }
 static int turn_take(MsNetCore *c, int64_t deadline) {
   ms_spin_lock(&c->lock);
@@ -380,9 +369,7 @@ static int turn_take(MsNetCore *c, int64_t deadline) {
   while (*end != NULL) end = &(*end)->next;
   *end = &me;
   ms_spin_unlock(&c->lock);
-  uint64_t value = 0;
-  uint32_t result = 0;
-  (void)ms_token_park_at(me.token, deadline, &value, &result);
+  const uint32_t result = ms_token_park_at(me.token, deadline);
   if (result != 0) {
     ms_spin_lock(&c->lock);
     Turn **at = &c->writers;
@@ -392,8 +379,10 @@ static int turn_take(MsNetCore *c, int64_t deadline) {
     ms_spin_unlock(&c->lock);
     if (!queued) turn_give(c);
   }
-  (void)ms_token_free(me.token);
-  return result == 0 ? 0 : ((result & MS_WAIT_CANCELLED) != 0 ? MS_NET_CANCELLED : MS_NET_TIMED_OUT);
+  ms_token_free(me.token);
+  if ((result & MS_WAIT_CANCELLED) != 0) return MS_NET_CANCELLED;
+  if ((result & MS_WAIT_TIMEOUT) != 0) return MS_NET_TIMED_OUT;
+  return result == 0 ? 0 : MS_NET_CLOSED;
 }
 static int64_t write_once(MsNetCore *c, MsSpan data, bool shutting, bool *reads) {
   *reads = false;
@@ -560,7 +549,7 @@ uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t ti
     last = unix_address(target, &addr, &len) ? connect_to((struct sockaddr *)(void *)&addr, len, deadline, &c)
                                              : UV_ENAMETOOLONG;
   } else {
-    char *host = ms_net_cstr(target);
+    char *host = ms_cstr_from_span(target);
     MsList found = {0};
     last = ms_net_resolve(host, AF_UNSPEC, (uint16_t)port, deadline, &found);
     ms_free(host);
@@ -612,7 +601,7 @@ uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsS
   if (port < 0) {
     if (!unix_address(target, &addr, &len)) return MS_STATUS_INVALID_INPUT;
     code = bind_core((struct sockaddr *)(void *)&addr, len, false, &c);
-    if (code == 0) c->path = ms_net_cstr(target);
+    if (code == 0) c->path = ms_cstr_from_span(target);
   } else {
     if (port > 65535 || !ms_net_sockaddr_from_ip(target, (uint16_t)port, (flags & 1) != 0, &addr))
       return MS_STATUS_INVALID_INPUT;

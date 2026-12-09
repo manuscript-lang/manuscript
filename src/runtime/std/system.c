@@ -143,20 +143,6 @@ typedef struct {
 _Static_assert(sizeof(MsUserRow) == 64 && sizeof(MsCpuRow) == 64 && sizeof(MsIfRow) == 88, "row layout");
 static _Atomic int64_t last_stamp;
 
-int64_t msstd_random_v7_next(int64_t millis, int64_t seed);
-int64_t msstd_sys_platform_bits(void);
-int64_t msstd_sys_cpu_count(void);
-uint8_t msstd_sys_uname_field(int64_t kind, MsString *out, MsString *err);
-uint8_t msstd_uv_fail(int64_t rc, const MsString *op, const MsString *name, MsString *err);
-void msstd_system_constants(MsMap *out);
-uint8_t msstd_system_user_info(MsUserRow *out, MsString *err);
-uint8_t msstd_system_cpus(MsBytes *out, MsString *err);
-uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsString *err);
-uint8_t msstd_process_environment_map(MsMap *out, MsString *err);
-uint8_t msstd_process_send_signal(int64_t pid, int64_t signal, MsString *err);
-uint8_t msstd_process_kill(int64_t pid, int64_t signal, MsString *err);
-uint8_t msstd_process_resource_usage(MsProcessResources *out, MsString *err);
-
 static MsSpan no_span(void) { return ms_span_of(NULL, 0); }
 static bool text_ok(const char *t) {
   const MsSpan s = ms_span_of_text(t);

@@ -13,3 +13,4 @@ Cleanup, CI, releases, Pages, and Windows targets.
 - [Pull request CI has a ten-minute budget](pull-request-ci-has-a-ten-minute-budget.md): two Linux jobs per PR under 600 s (`ctest`, `lint`, `repo-check`, `docs-check`, `conform`, `count-check`), no sharding.
 - [Fixes address the root cause, not a name or shape](fixes-address-the-root-cause-not-a-name-or-shape.md): no special case keyed on a name, op shape, or benchmark; fix the general layer.
 - [C line counts are one statement per line](c-line-counts-are-one-statement-per-line.md): C is written and counted one statement per line within 120 columns (`src/.clang-format`, `format-check`).
+- [Runtime natives are declared once, in the stdlib](runtime-natives-are-declared-once-in-the-stdlib.md): no C prototype for a Manuscript-only native; lint `native-entry` replaces `-Wmissing-prototypes` in `src/runtime`.

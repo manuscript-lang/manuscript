@@ -54,6 +54,13 @@ static size_t append_verb(MsStrBuild *builder, const char *format, va_list *args
 void ms_strbuild_printf(MsStrBuild *builder, const char *format, ...) {
   va_list args;
   va_start(args, format);
+  ms_strbuild_vprintf(builder, format, args);
+  va_end(args);
+}
+
+void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) {
+  va_list copy;
+  va_copy(copy, args);
   while (*format != '\0') {
     if (*format != '%') {
       const char *run = format;
@@ -67,7 +74,7 @@ void ms_strbuild_printf(MsStrBuild *builder, const char *format, ...) {
       format++;
       continue;
     }
-    format += append_verb(builder, format, &args);
+    format += append_verb(builder, format, &copy);
   }
-  va_end(args);
+  va_end(copy);
 }

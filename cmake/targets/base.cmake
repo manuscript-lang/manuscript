@@ -13,6 +13,6 @@ endforeach()
 
 # The loader's unit test loads this shared library by absolute path.
 add_library(dylib_probe SHARED src/base/dylib_probe.c)
-ms_target_defaults(dylib_probe)
+ms_target_defaults(dylib_probe base)
 ms_executable(dylib_unit base SOURCES dylib_unit.c LINK ms_base)
 add_test(NAME base_dylib COMMAND dylib_unit $<TARGET_FILE:dylib_probe> ms_dylib_probe_add)

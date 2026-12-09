@@ -58,7 +58,6 @@ typedef enum MsPromiseProbe {
 } MsPromiseProbe;
 MsPromiseProbe ms_promise_probe(MsPromise id);
 bool ms_promise_completes_elsewhere(MsPromise id);
-bool ms_promise_is_foreign(MsPromise id);
 bool ms_promise_run_inline(MsPromise id);
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns);
 
@@ -128,38 +127,5 @@ bool ms_cancel_register(int64_t id, MsPromise promise);
 void ms_cancel_unregister(int64_t id, MsPromise promise);
 void ms_cancel_serve(MsMail *mail);
 void ms_cancel_teardown(void);
-
-/* ---- exported program ABI (promise_wait.c) ---- */
-
-int64_t msrt_cancel_new(void);
-void msrt_cancel_fire(int64_t id);
-uint8_t msrt_cancel_fired(int64_t id);
-void msrt_cancel_free(int64_t id);
-
-int64_t msrt_group_new(void);
-void msrt_group_free(int64_t group);
-int64_t msrt_group_next(int64_t group);
-int64_t msrt_group_poll(int64_t group);
-int64_t msrt_group_join(int64_t group, const MsList *ids, int64_t from);
-
-void msrt_promise_cancel(int64_t id);
-int64_t msrt_promise_defer(MsObj *work);
-uint8_t msrt_promise_done(int64_t id);
-void msrt_promise_drop(int64_t id);
-uint8_t msrt_promise_close(int64_t id);
-void msrt_promise_fault_report(int64_t id, MsString *out);
-void msrt_promise_limit(int64_t id, int64_t timeout_ns);
-void msrt_promise_on_cancel(int64_t id, int64_t cancel);
-void msrt_promise_put(int64_t id, uint8_t *value, const MsTypeDesc *d, int64_t failed);
-int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, int64_t from);
-int64_t msrt_promise_sleep(int64_t ns);
-int64_t msrt_promise_start(MsObj *work, const MsString *site);
-int64_t msrt_promise_start_here(MsObj *work, const MsString *site);
-int64_t msrt_promise_start_idle(MsObj *work, const MsString *site);
-int64_t msrt_promise_start_spread(MsObj *work, const MsString *site);
-uint8_t msrt_promise_result(int64_t id, const MsTypeDesc *d, uint8_t *out);
-uint8_t msrt_promise_take(int64_t id, const MsTypeDesc *d, uint8_t *out);
-int64_t msrt_promise_wait(int64_t id, int64_t timeout_ns);
-int64_t msrt_promise_wait_any(const MsList *ids, int64_t timeout_ns);
 
 #endif

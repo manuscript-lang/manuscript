@@ -72,7 +72,7 @@ static inline MS_ALWAYS_INLINE void prm_wake_row(size_t row) {
   }
   const uint64_t token = hot->token;
   hot->token = 0;
-  if (token != 0) ms_token_post(token, 1);
+  if (token != 0) ms_token_post(token);
   if ((hot->flags & FLAG_WATCHED) != 0 && hot->state != STATE_PENDING) promise_post_watches(row);
 }
 
@@ -409,10 +409,9 @@ static bool prm_start_task(MsPromise id, MsObj *closure, const MsString *site) {
   cold->started_at = ms_started_next();
   prm_keep_started(cold, site);
   prm_link_started(row);
-  MsTaskStatus status = MS_TASK_OK;
   void *const argument =
       (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
-  const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
+  const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
   if (task == 0) {
     prm_unlink_started(row, cold->creator);
     cold->closure = NULL;
@@ -441,13 +440,11 @@ static inline MS_ALWAYS_INLINE bool prm_queue_work(MsPromise id, MsObj *closure,
   cold->started_at = ms_started_next();
   prm_keep_started(cold, site);
   prm_link_started(row);
-  if (single) {
-    hot->flags |= FLAG_DEFERRED | FLAG_QUEUED;
+  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | (single ? 0 : FLAG_REMOTE_WAKE);
+  if (single)
     ms_sched_note_queued();
-    return true;
-  }
-  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | FLAG_REMOTE_WAKE;
-  ms_workers_nudge();
+  else
+    ms_workers_nudge();
   return true;
 }
 
@@ -633,8 +630,7 @@ static void prm_taken_entry(void *argument) {
 bool promise_run_taken(MsPromise id, MsObj *closure) {
   PrmTaken *const taken = ms_alloc(sizeof *taken);
   *taken = (PrmTaken){.work = {.id = id, .closure = closure}};
-  MsTaskStatus status = MS_TASK_OK;
-  if (ms_task_spawn(prm_taken_entry, taken, MS_SPAWN_DETACHED, 0, &status) != 0) return true;
+  if (ms_task_spawn(prm_taken_entry, taken, MS_SPAWN_DETACHED, 0) != 0) return true;
   static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
   MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
   __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
@@ -650,10 +646,9 @@ bool promise_run_own(MsPromise id) {
   const size_t row = (size_t)found;
   Cold *const cold = &promise_table.cold.ptr[row];
   promise_table.hot.ptr[row].flags &= (uint16_t) ~(FLAG_DEFERRED | FLAG_QUEUED);
-  MsTaskStatus status = MS_TASK_OK;
   void *const argument =
       (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
-  cold->task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
+  cold->task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
   return cold->task != 0;
 }
 

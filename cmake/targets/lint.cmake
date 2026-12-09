@@ -1,4 +1,4 @@
-ms_executable(ms_lint lint SOURCES main.c rules.c layers.c repo.c text.c)
+ms_executable(ms_lint lint SOURCES main.c rules.c layers.c repo.c text.c natives.c)
 
 # `cmake --build <dir> --target lint`: lists the repository's files, then runs ms_lint.
 add_custom_target(lint
