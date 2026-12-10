@@ -1,4 +1,5 @@
 // ms: allow_effect ffi
+
 import (
 	Ptr from "@std/c.ms",
 

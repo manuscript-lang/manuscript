@@ -909,14 +909,6 @@ fn var List[&T].extend(other List[&T]) Void {
 	}
 }
 
-// Returns the same borrows in reverse order. No value is copied.
-fn hold List[&T].reversed() List[&T] {
-	var out List[&T] = []
-	out.extend(self)
-	out.reverse()
-	return out
-}
-
 // Returns the same borrows ordered by `compare`, stably. No value is copied.
 fn hold List[&T].sorted(compare fn(T, T) Int) List[&T] {
 	var out List[&T] = []
@@ -928,13 +920,4 @@ fn hold List[&T].sorted(compare fn(T, T) Int) List[&T] {
 // Returns the same borrows in ascending natural order, stably. No value is copied.
 fn hold List[&T Comparable].sorted() List[&T] {
 	return self.sorted((a, b) => a.compare(b))
-}
-
-// Returns the borrow of the first of each group of equal values, in order.
-fn hold List[&T Equal].distinct() List[&T] {
-	var out List[&T] = []
-	for item in self {
-		if not out.contains(item) { out.append(item) }
-	}
-	return out
 }
