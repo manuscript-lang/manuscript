@@ -164,7 +164,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   if (pat->kind != MS_P_NAME) return bind_pattern(fn, stmt);
   const MsRef *pat_ref = ms_facts_ref(fn->facts, pat->id);
   if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && fn_bind_c_view(fn, pat_ref->local, stmt->u.bind.value)) return !fn->failed;
-  if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && fn_bind_var_field(fn, stmt, pat_ref->local)) return !fn->failed;
+  if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && (fn_bind_place_call(fn, stmt, pat_ref->local) || fn_bind_var_field(fn, stmt, pat_ref->local) || fn_bind_place_alias(fn, stmt, pat_ref->local))) return !fn->failed;
   if (fn->failed) return false;
   MsExpr *ctr = NULL, *key = NULL;
   const MirTy entry = fn_node_ty(fn, pat->id);
@@ -542,6 +542,13 @@ static bool lower_block(LowerFn *fn, MsStmts stmts) {
 
 static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
   MirValue val = MIR_NONE;
+  if (fn->place) {
+    if (stmt->u.expr == NULL || !fn_borrow_address(fn, stmt->u.expr, &val)) return fn_fail(fn, "a place form returns a part that has no address");
+    fn_scope_unwind(fn, 0);
+    mir_b_ret(&fn->b, val);
+    fn->terminated = true;
+    return !fn->failed;
+  }
   if (stmt->u.expr != NULL && fn_returns_view(fn) && fn_return_view(fn, stmt->u.expr, &val)) {
     if (fn->terminated || val == MIR_NONE) return !fn->failed;
     mir_b_disown(&fn->b, val);

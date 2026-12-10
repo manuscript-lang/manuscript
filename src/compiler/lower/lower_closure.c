@@ -47,7 +47,7 @@ static void push_use(Scan *s, const MsExpr *expr, const MsRef *ref, MsName sym) 
   if (ref != NULL) FN_PUSH(s->fn, s->uses, s->nuses, s->cuses, ((ScanUse){expr, ref, sym}));
 }
 
-/* A `var` that borrows a field may change it, so the capture it borrows from is a changed capture. */
+/* A `var` bound to a place call may change the part, so the captures it is held from are changed captures. */
 static void push_owner_mut(void *ctx, const MsExpr *root) {
   Scan *s = ctx;
   push_mut(s, ms_facts_ref(s->fn->facts, root->id), root->u.sym);
@@ -56,6 +56,7 @@ static void push_owner_mut(void *ctx, const MsExpr *root) {
 static void scan_stmt(void *ctx, const MsStmt *stmt) {
   Scan *s = ctx;
   const MsRef *ref = ms_facts_ref(s->fn->facts, stmt->id);
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable) fn_place_call_owners(s->fn, stmt->u.bind.value, push_owner_mut, s);
   if (fn_borrows_var_field(s->fn, stmt)) push_owner_mut(s, fn_member_root(stmt->u.bind.value));
   if (stmt->kind == MS_S_BIND) ms_walk_pattern(stmt->u.bind.pattern, declare_name, s);
   else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) ms_walk_pattern(stmt->u.branch.binding, declare_name, s);
