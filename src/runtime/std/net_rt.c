@@ -330,8 +330,8 @@ bool ms_net_sockaddr_from_ip(MsSpan ip, uint16_t port, bool is_v6, struct sockad
   return (is_v6 ? uv_ip6_addr(text, port, (struct sockaddr_in6 *)(void *)out)
                 : uv_ip4_addr(text, port, (struct sockaddr_in *)(void *)out)) == 0;
 }
-uint8_t ms_net_finish(int status, const char *operation, MsString *err) {
-  *err = ms_string_empty();
+uint8_t ms_net_finish(int status, const char *operation, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   switch (status) {
     case 0: return MS_STATUS_OK;
     case MS_NET_CANCELLED: return MS_STATUS_CANCELLED;
@@ -613,8 +613,8 @@ MsSpan ms_net_tls_alpn(const MsNetTls *tls) {
   return ms_span_of(n, l);
 }
 /* Runs the handshake on the calling task, waiting on the socket between steps; a failure closes the socket. */
-static uint8_t upgrade(MsNetCore *core, MsNetTlsCtx *ctx, MsSpan host, int64_t timeout_ns, MsString *err) {
-  *err = ms_string_empty();
+static uint8_t upgrade(MsNetCore *core, MsNetTlsCtx *ctx, MsSpan host, int64_t timeout_ns, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   MsNetTls *tls = tls_new(ctx, host, core->sock);
   if (tls == NULL) return MS_STATUS_INVALID_INPUT;
   ms_spin_lock(&core->lock);
@@ -643,18 +643,18 @@ static uint8_t upgrade(MsNetCore *core, MsNetTlsCtx *ctx, MsSpan host, int64_t t
   (void)ms_net_core_leave(core, 0);
   const uint8_t status = ms_net_finish(code, "tls handshake", err);
   if (code == UV_EPROTO) {
-    ms_string_release(err);
-    *err = ms_string_from_span(ms_span_of_text(tls->error));
+    ms_err_release(err);
+    ms_err_set(err, ms_string_from_span(ms_span_of_text(tls->error)));
   }
   if (status != MS_STATUS_OK) ms_net_core_close(core, false);
   return status;
 }
-uint8_t ms_net_tls_serve(MsNetCore *core, int64_t to, MsString *err) {
+uint8_t ms_net_tls_serve(MsNetCore *core, int64_t to, MsErr *err) {
   return upgrade(core, core->tls_ctx, ms_span_of(NULL, 0), to, err);
 }
 uint8_t msstd_net_tls_upgrade(const MsObj *h, void *ctx_ptr, const MsString *server_name, uint8_t consume_old,
-                              uint8_t has_to, int64_t to, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+                              uint8_t has_to, int64_t to, MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (ctx_ptr == NULL) return MS_STATUS_INVALID_INPUT;
   const uint8_t st =
       upgrade(ms_net_handle_core(h), ctx_ptr, ms_string_span(server_name), ms_net_timeout(has_to, to), err);

@@ -2,6 +2,7 @@
 #ifndef MS_RUNTIME_STD_FAIL_H
 #define MS_RUNTIME_STD_FAIL_H
 
+#include "abi/err_text.h"
 #include "abi/status.h"
 #include "base/string.h"
 
@@ -17,11 +18,11 @@ void ms_fail_status(MsFail *fail, uint8_t status);
 void ms_fail_text(MsFail *fail, const char *text);
 void ms_fail_uv(MsFail *fail, int code, const char *operation, MsSpan name);
 void ms_fail_uv_text(MsFail *fail, int code, const char *operation, MsSpan name);
-uint8_t ms_fail_kill(int code, MsString *err);
+uint8_t ms_fail_kill(int code, MsErr *err);
 bool ms_fail_cancel_requested(void);
 bool ms_fail_poll_cancel(MsFail *fail);
-uint8_t ms_fail_finish(MsFail *fail, MsString *err);
-uint8_t ms_fail_finish_at(MsFail *fail, MsSpan detail, MsString *err);
-uint8_t ms_fail_finish_with(uint8_t status, MsString *text, MsString *err);
+uint8_t ms_fail_finish(MsFail *fail, MsErr *err);
+uint8_t ms_fail_finish_at(MsFail *fail, MsSpan detail, MsErr *err);
+uint8_t ms_fail_finish_with(uint8_t status, MsString *text, MsErr *err);
 
 #endif

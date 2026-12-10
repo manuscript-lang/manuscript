@@ -57,7 +57,7 @@ ms_library(ms_entry runtime/entry
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    shape.c
+    shape.c err_text.c
   LINK ms_base ms_values ms_core pcre2)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).

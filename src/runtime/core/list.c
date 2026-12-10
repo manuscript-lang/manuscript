@@ -1,6 +1,7 @@
 /* runtime/core/list.c: consolidated List, sort, index fault, Bytes, and BytesBuilder natives. */
 #include "runtime/core/list.h"
 
+#include "abi/err_text.h"
 #include "base/alloc.h"
 #include "base/hash.h"
 #include "base/index.h"
@@ -261,20 +262,20 @@ void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end,
 
 /* ---- derived lists & string join fast path ---- */
 
-static bool slice_bounds(const MsList *v, int64_t start, int64_t end, MsString *err, size_t *from, size_t *to) {
-  if (err != NULL) *err = ms_string_empty();
+static bool slice_bounds(const MsList *v, int64_t start, int64_t end, MsErr *err, size_t *from, size_t *to) {
+  if (err != NULL) ms_err_set(err, ms_string_empty());
   if (ms_resolve_bounds(v->len, start, end, from, to)) return true;
   if (err != NULL) {
     MsStrBuild msg = ms_strbuild_new();
     ms_strbuild_printf(&msg,
                        "slice(%lld, %lld) of a list with %zu items: bounds must satisfy 0 <= start <= end <= length",
                        (long long)start, (long long)end, v->len);
-    *err = ms_strbuild_finish(&msg);
+    ms_err_set(err, ms_strbuild_finish(&msg));
   }
   return false;
 }
 
-uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out, MsString *err) {
+uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out, MsErr *err) {
   size_t from = 0, to = 0;
   if (!slice_bounds(v, start, end, err, &from, &to)) return MS_STATUS_OUT_OF_RANGE;
   const size_t n = to - from;
@@ -284,7 +285,7 @@ uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int
 }
 
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
-                             MsString *err) {
+                             MsErr *err) {
   size_t from = 0, to = 0;
   if (!slice_bounds(v, start, end, err, &from, &to)) return MS_STATUS_OUT_OF_RANGE;
   const size_t n = to - from;

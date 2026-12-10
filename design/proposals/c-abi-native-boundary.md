@@ -75,5 +75,5 @@ fn net_handle_address(handle &NativeHandle) String {
 
 ## Open questions
 
-- Whether `T!` natives return the error text through a buffer or through a thread-local last-error read by a second plain C call. Slice 2 decides with the measured cost.
+- Decided in slice 2: `T!` natives fill a plain `MsErr {text, len}` (malloc'd bytes) through the last out parameter; Manuscript reads the length, takes the bytes into an exact-size buffer and builds the `String` and `Error` (`err_said`). No thread-local, no guessed buffer size. tools/ms1 reads the slot as an owned string (same two words), so it needs no change; its build is already broken on main for unrelated type errors.
 - Whether handle wrapping (slice 4) can drop the `NativeHandle` extern type entirely.

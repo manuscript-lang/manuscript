@@ -21,7 +21,7 @@
 {"jsonrpc":"2.0","id":19,"result":[{"uri":"manuscript-stdlib:///collections/collections.ms","range":{"start":{"line":85,"character":22},"end":{"line":85,"character":31}}}]}
 {"jsonrpc":"2.0","id":20,"result":{"contents":{"kind":"markdown","value":"```manuscript\npredicate fn(&T) Bool\n```"},"range":{"start":{"line":87,"character":5},"end":{"line":87,"character":14}}}}
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"manuscript-stdlib:///core.ms","version":1,"diagnostics":[]}}
-{"jsonrpc":"2.0","id":21,"result":[{"uri":"manuscript-stdlib:///core.ms","range":{"start":{"line":293,"character":5},"end":{"line":293,"character":10}}}]}
-{"jsonrpc":"2.0","id":22,"result":{"contents":{"kind":"markdown","value":"```manuscript\nvalue T\n```"},"range":{"start":{"line":293,"character":5},"end":{"line":293,"character":10}}}}
-{"jsonrpc":"2.0","id":23,"result":[{"uri":"manuscript-stdlib:///core.ms","range":{"start":{"line":293,"character":5},"end":{"line":293,"character":10}}}]}
-{"jsonrpc":"2.0","id":24,"result":{"contents":{"kind":"markdown","value":"```manuscript\nvalue T\n```"},"range":{"start":{"line":293,"character":22},"end":{"line":293,"character":27}}}}
+{"jsonrpc":"2.0","id":21,"result":[{"uri":"manuscript-stdlib:///core.ms","range":{"start":{"line":300,"character":5},"end":{"line":300,"character":10}}}]}
+{"jsonrpc":"2.0","id":22,"result":{"contents":{"kind":"markdown","value":"```manuscript\nvalue T\n```"},"range":{"start":{"line":300,"character":5},"end":{"line":300,"character":10}}}}
+{"jsonrpc":"2.0","id":23,"result":[{"uri":"manuscript-stdlib:///core.ms","range":{"start":{"line":300,"character":5},"end":{"line":300,"character":10}}}]}
+{"jsonrpc":"2.0","id":24,"result":{"contents":{"kind":"markdown","value":"```manuscript\nvalue T\n```"},"range":{"start":{"line":300,"character":22},"end":{"line":300,"character":27}}}}

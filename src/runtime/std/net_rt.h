@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <uv.h>
+#include "abi/err_text.h"
 #include "abi/status.h"
 #include "base/bytes.h"
 #include "base/desc.h"
@@ -95,7 +96,7 @@ MsObj *ms_net_handle_upgraded(const MsObj *handle);
 void ms_net_core_close(MsNetCore *core, bool wait);
 void ms_net_address_text(const struct sockaddr *address, MsString *out);
 bool ms_net_sockaddr_from_ip(MsSpan ip, uint16_t port, bool is_v6, struct sockaddr_storage *out);
-uint8_t ms_net_finish(int status, const char *operation, MsString *err);
+uint8_t ms_net_finish(int status, const char *operation, MsErr *err);
 /* What a wait is for. Only a DATA wait (a stream read) can be ended by a steal or a rouse. */
 typedef enum { MS_NET_FOR_READ, MS_NET_FOR_WRITE, MS_NET_FOR_DATA } MsNetWaitFor;
 int ms_net_wait(MsNetCore *core, MsNetWaitFor want, bool edge, int64_t deadline);
@@ -103,16 +104,15 @@ bool ms_net_core_enter(MsNetCore *core);
 int ms_net_core_leave(MsNetCore *core, int status);
 bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out);
 void ms_net_core_rouse_reader(MsNetCore *core);
-uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsString *err);
-uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsBytes *out, MsString *err);
-uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *data, uint8_t has_to, int64_t to,
-                                         MsString *err);
-uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsString *err);
+uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsErr *err);
+uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsBytes *out, MsErr *err);
+uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *data, uint8_t has_to, int64_t to, MsErr *err);
+uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsErr *err);
 void msstd_net_connection_close(const MsObj *h);
 MsObj *msstd_net_connection_alias(const MsObj *h);
-uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsString *err);
+uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsErr *err);
 void msstd_net_pending_release(int64_t raw);
-uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to, int64_t *out, MsString *err);
+uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to, int64_t *out, MsErr *err);
 void msstd_net_listener_address(const MsObj *h, MsString *out);
 void msstd_net_listener_close(const MsObj *h);
 MsObj *msstd_net_listener_share(const MsObj *h);
@@ -122,7 +122,7 @@ void ms_net_network_forget_client(const MsObj *net, MsObj *client);
 bool ms_http_client_handle_closed(const MsObj *handle);
 void msstd_http_client_close(const MsObj *c);
 
-uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsString *err);
-uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsString *err);
+uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsErr *err);
+uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsErr *err);
 
 #endif

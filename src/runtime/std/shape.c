@@ -355,6 +355,8 @@ void msstd_sh_set_str(void *d, const MsString *s) {
   const MsString c = ms_string_clone(s);
   memcpy(d, &c, sizeof c);
 }
+/* The failure text of a JSON read (an `MsErr` slot, abi/err_text.h), not a string slot. */
+void msstd_sh_set_err(void *d, const MsString *s) { ms_err_set(d, ms_string_clone(s)); }
 void msstd_sh_set_bytes(void *d, const MsBytes *b) {
   const MsBytes c = ms_bytes_from_span(ms_bytes_span(b));
   memcpy(d, &c, sizeof c);
@@ -519,8 +521,8 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
 }
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes, int64_t max_bytes,
                              uint8_t has_indent, int64_t indent, uint8_t strict, uint8_t html_safe, MsString *out,
-                             MsString *err) {
-  if (err != NULL) *err = ms_string_empty();
+                             MsErr *err) {
+  if (err != NULL) ms_err_set(err, ms_string_empty());
   const JsonWriteCb cb = (JsonWriteCb)atomic_load_explicit(&g_w_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   uint8_t lost = 0, ok_w = 0;
@@ -539,8 +541,8 @@ uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8
 }
 uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d, int64_t max_d,
                               uint8_t has_v, int64_t max_v, const MsTypeDesc *desc, JsonCtorFn ctor, uint8_t *out,
-                              MsString *err) {
-  if (err != NULL) *err = ms_string_empty();
+                              MsErr *err) {
+  if (err != NULL) ms_err_set(err, ms_string_empty());
   const JsonTreeCb cb = (JsonTreeCb)atomic_load_explicit(&g_tree_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   const JsonReadReq req = {.text = text,
@@ -557,9 +559,8 @@ uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_b, int64_t max_b
   return cb(&req);
 }
 uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d,
-                          int64_t max_d, uint8_t has_v, int64_t max_v, uint8_t ignore_unknown, void *out,
-                          MsString *err) {
-  if (err != NULL) *err = ms_string_empty();
+                          int64_t max_d, uint8_t has_v, int64_t max_v, uint8_t ignore_unknown, void *out, MsErr *err) {
+  if (err != NULL) ms_err_set(err, ms_string_empty());
   const MsShape *root = ms_shape_at(table, table->image->root);
   const MsShapeHook *hook = ms_shape_hook(table, table->image->root);
   if ((root->flags & MS_SHAPE_JSON_TREE) != 0 && root->kind == MS_SHAPE_ALTERNATIVE && hook != NULL &&

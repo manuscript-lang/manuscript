@@ -54,6 +54,9 @@ export extern fn msstd_sh_add(base ConstPtr[Void], off Int) Ptr[Void]
 
 export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
 
+// Stores `s` as the failure text of a JSON read: `dst` is the native's `MsErr` slot.
+export extern fn msstd_sh_set_err(dst Ptr[Void], s String) Void
+
 export extern fn msstd_sh_set_bytes(dst Ptr[Void], b Bytes) Void
 
 export extern fn msstd_json_read_ready() CInt

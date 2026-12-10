@@ -153,8 +153,8 @@ static MsObj *new_handle(MsTerminal *t) {
   return &h->header;
 }
 
-uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t msstd_terminal_raw_mode(MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
   if (atomic_load(&active_term) != NULL) return MS_STATUS_BUSY;
   MsTerminal *t = ms_alloc_zeroed(sizeof *t);
@@ -164,7 +164,7 @@ uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
   t->restore = ms_strbuild_new();
   if (uv_mutex_init(&t->read_lock) < 0) {
     ms_free(t);
-    *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode"));
+    ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
     return MS_STATUS_FAILED;
   }
   t->in_nb = fd_nb(0);
@@ -193,7 +193,7 @@ uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err) {
   if (rc >= 0) rc = uv_tty_set_mode(&t->input, UV_TTY_MODE_RAW);
   if (rc < 0) {
     term_release(t);
-    *err = ms_string_from_span(ms_span_of_text("cannot enter raw mode"));
+    ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
     return MS_STATUS_FAILED;
   }
   t->parts |= P_RAW;
@@ -236,14 +236,14 @@ uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
   *out = (MsTerminalSize){cols, rows};
   return MS_STATUS_OK;
 }
-uint8_t msstd_terminal_raw_terminal_write(const MsObj *h, const MsString *text, MsString *err) {
-  *err = ms_string_empty();
+uint8_t msstd_terminal_raw_terminal_write(const MsObj *h, const MsString *text, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (cancelled()) return MS_STATUS_CANCELLED;
   MsTerminal *t = of(h);
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   if (write_all(t, ms_string_span(text), true)) return MS_STATUS_OK;
   if (cancelled()) return MS_STATUS_CANCELLED;
-  *err = ms_string_from_span(ms_span_of_text("cannot write to the terminal"));
+  ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot write to the terminal")));
   return MS_STATUS_FAILED;
 }
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {

@@ -173,25 +173,25 @@ uint8_t msstd_net_network_allows_ip(const MsObj *net, uint8_t v6, const MsBytes 
   return ms_net_filter_ip_allowed(network_of(net)->filter, v6, raw) ? 1 : 0;
 }
 uint8_t msstd_net_network_restrict(const MsObj *net, const MsList *fh, const MsBytes *cidrs, uint8_t allow_listen,
-                                   MsObj **out, MsString *err) {
+                                   MsObj **out, MsErr *err) {
   Network *n = network_of(net);
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   *out = derive_network(n, ms_net_filter_narrow(n->filter, fh, cidrs), n->allow_listen && allow_listen != 0,
                         ms_string_clone(&n->resolver));
   return MS_STATUS_OK;
 }
-uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *addr, MsObj **out, MsString *err) {
+uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *addr, MsObj **out, MsErr *err) {
   Network *n = network_of(net);
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   *out = derive_network(n, ms_net_filter_retain(n->filter), n->allow_listen, ms_string_clone(addr));
   return MS_STATUS_OK;
 }
 uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to,
-                               MsObj **out, MsString *err) {
+                               MsObj **out, MsErr *err) {
   Network *n = network_of(net);
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (port < 0 && n->filter != NULL) return MS_STATUS_PERMISSION_DENIED;
   if (port > 65535) return MS_STATUS_INVALID_INPUT;
@@ -200,9 +200,9 @@ uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t
   return adopt_socket(n, st, socket, out);
 }
 static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                        MsString *err) {
+                        MsErr *err) {
   Network *n = network_of(net);
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (port < 0 && n->filter != NULL) return MS_STATUS_PERMISSION_DENIED;
   if (port >= 0 && n->filter != NULL && !n->allow_listen) return MS_STATUS_PERMISSION_DENIED;
@@ -212,15 +212,15 @@ static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, 
   return adopt_socket(n, st, socket, out);
 }
 uint8_t msstd_net_network_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                               MsString *err) {
+                               MsErr *err) {
   return net_bind(net, target, port, flags, out, err);
 }
 uint8_t msstd_net_network_bind_listener(const MsObj *net, const MsString *target, int64_t port, uint8_t flags,
-                                        MsObj **out, MsString *err) {
+                                        MsObj **out, MsErr *err) {
   return msstd_net_network_bind(net, target, port, flags, out, err);
 }
 uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                                     MsString *err) {
+                                     MsErr *err) {
   return msstd_net_network_bind(net, target, port, flags, out, err);
 }
 
@@ -272,10 +272,10 @@ int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline
   return code;
 }
 uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
-                                     uint8_t has_to, int64_t to, MsList *out, MsString *err) {
+                                     uint8_t has_to, int64_t to, MsList *out, MsErr *err) {
   Network *n = network_of(net);
   const MsSpan text = ms_string_span(name);
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
   char *host = ms_cstr_from_span(text);

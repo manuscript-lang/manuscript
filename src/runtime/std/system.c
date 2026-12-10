@@ -84,7 +84,7 @@ void ms_fail_uv(MsFail *f, int code, const char *op, MsSpan name) {
     }
   ms_fail_uv_text(f, code, op, name);
 }
-uint8_t ms_fail_kill(int code, MsString *err) {
+uint8_t ms_fail_kill(int code, MsErr *err) {
   MsFail f = ms_fail_new();
   if (code == UV_ESRCH)
     ms_fail_status(&f, MS_STATUS_NOT_FOUND);
@@ -98,22 +98,22 @@ bool ms_fail_poll_cancel(MsFail *f) {
   ms_fail_text(f, "cancelled");
   return true;
 }
-uint8_t ms_fail_finish_at(MsFail *f, MsSpan detail, MsString *err) {
+uint8_t ms_fail_finish_at(MsFail *f, MsSpan detail, MsErr *err) {
   const uint8_t st = f->status;
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (st != MS_STATUS_OK && ms_fail_cancel_requested()) {
     ms_fail_free(f);
     return MS_STATUS_CANCELLED;
   }
   if (st == MS_STATUS_FAILED) {
-    *err = f->message;
+    ms_err_set(err, f->message);
     f->message = ms_string_empty();
   } else if (st != MS_STATUS_OK)
-    *err = ms_string_from_span(detail);
+    ms_err_set(err, ms_string_from_span(detail));
   return st;
 }
-uint8_t ms_fail_finish(MsFail *f, MsString *err) { return ms_fail_finish_at(f, ms_span_of(NULL, 0), err); }
-uint8_t ms_fail_finish_with(uint8_t st, MsString *text, MsString *err) {
+uint8_t ms_fail_finish(MsFail *f, MsErr *err) { return ms_fail_finish_at(f, ms_span_of(NULL, 0), err); }
+uint8_t ms_fail_finish_with(uint8_t st, MsString *text, MsErr *err) {
   MsFail f = {.status = st, .message = *text};
   *text = ms_string_empty();
   return ms_fail_finish(&f, err);
@@ -149,12 +149,12 @@ static bool text_ok(const char *t) {
   return ms_utf8_is_valid(s.ptr, s.len);
 }
 static MsString text_str(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }
-static uint8_t ret_status(uint8_t st, MsString *err) {
+static uint8_t ret_status(uint8_t st, MsErr *err) {
   MsFail f = ms_fail_new();
   ms_fail_status(&f, st);
   return ms_fail_finish(&f, err);
 }
-static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsString *err) {
+static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsErr *err) {
   MsFail f = ms_fail_new();
   if (rc != 0) ms_fail_uv(&f, rc, op, name);
   return ms_fail_finish(&f, err);
@@ -169,7 +169,7 @@ int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
       !atomic_compare_exchange_weak_explicit(&last_stamp, &last, next, memory_order_relaxed, memory_order_relaxed));
   return next;
 }
-uint8_t msstd_uv_fail(int64_t rc, const MsString *op, const MsString *name, MsString *err) {
+uint8_t msstd_uv_fail(int64_t rc, const MsString *op, const MsString *name, MsErr *err) {
   MsFail f = ms_fail_new();
   if (rc != 0) {
     const MsSpan os = ms_string_span(op);
@@ -216,7 +216,7 @@ void msstd_system_constants(MsMap *out) {
   }
 #endif
 }
-uint8_t msstd_system_user_info(MsUserRow *out, MsString *err) {
+uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_passwd_t p;
   const int rc = uv_os_get_passwd(&p);
   if (rc < 0) return ret_uv(rc, "user", no_span(), err);
@@ -228,7 +228,7 @@ uint8_t msstd_system_user_info(MsUserRow *out, MsString *err) {
   uv_os_free_passwd(&p);
   return ret_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
 }
-uint8_t msstd_system_cpus(MsBytes *out, MsString *err) {
+uint8_t msstd_system_cpus(MsBytes *out, MsErr *err) {
   uv_cpu_info_t *cpus = NULL;
   int n = 0;
   const int rc = uv_cpu_info(&cpus, &n);
@@ -255,7 +255,7 @@ static bool ip_str(const uv_interface_address_t *it, bool mask, char *b, size_t 
   return sa->sa_family == AF_INET6 ? uv_ip6_name(mask ? &it->netmask.netmask6 : &it->address.address6, b, n) == 0
                                    : uv_ip4_name(mask ? &it->netmask.netmask4 : &it->address.address4, b, n) == 0;
 }
-uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsString *err) {
+uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsErr *err) {
   uv_interface_address_t *items = NULL;
   int count = 0;
   const int rc = uv_interface_addresses(&items, &count);
@@ -299,7 +299,7 @@ uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsString *err) {
   }
   return ret_status(MS_STATUS_OK, err);
 }
-uint8_t msstd_process_environment_map(MsMap *out, MsString *err) {
+uint8_t msstd_process_environment_map(MsMap *out, MsErr *err) {
   *out = (MsMap){0};
   uv_env_item_t *items = NULL;
   int n = 0;
@@ -319,11 +319,11 @@ static bool raise_self(int64_t pid, int sig) {
   ms_sys_signal_raise(sig);
   return true;
 }
-uint8_t msstd_process_send_signal(int64_t pid, int64_t sig, MsString *err) {
+uint8_t msstd_process_send_signal(int64_t pid, int64_t sig, MsErr *err) {
   if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig > MAX_SIG) return ret_status(MS_STATUS_INVALID_INPUT, err);
   return raise_self(pid, (int)sig) ? ret_status(MS_STATUS_OK, err) : ms_fail_kill(uv_kill((int)pid, (int)sig), err);
 }
-uint8_t msstd_process_kill(int64_t pid, int64_t sig, MsString *err) {
+uint8_t msstd_process_kill(int64_t pid, int64_t sig, MsErr *err) {
   if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig >= MS_SYS_KILL_COUNT)
     return ret_status(MS_STATUS_INVALID_INPUT, err);
   const int own = sig == MS_SYS_KILL_INTERRUPT ? 2 : (sig == MS_SYS_KILL_TERMINATE ? 15 : 0);
@@ -331,7 +331,7 @@ uint8_t msstd_process_kill(int64_t pid, int64_t sig, MsString *err) {
                                             : ms_fail_kill(ms_sys_kill_send(pid, (MsSysKill)sig), err);
 }
 static int64_t usecs(uv_timeval_t t) { return (int64_t)t.tv_sec * 1000000 + (int64_t)t.tv_usec; }
-uint8_t msstd_process_resource_usage(MsProcessResources *out, MsString *err) {
+uint8_t msstd_process_resource_usage(MsProcessResources *out, MsErr *err) {
   uv_rusage_t u;
   const int rc = uv_getrusage(&u);
   if (rc != 0) return ret_uv(rc, "getrusage", no_span(), err);

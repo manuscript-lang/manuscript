@@ -335,7 +335,7 @@ static void native_wait_ready(MsFsWatcher *w, MsSpan root) {
   ms_strbuild_free(&name);
 }
 uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t has_events, int64_t events,
-                              const MsString *overflow, MsObj **out, MsString *err) {
+                              const MsString *overflow, MsObj **out, MsErr *err) {
   MsFail fail = ms_fail_new();
   const MsSpan root = ms_string_span(path), ov = ms_string_span(overflow);
   const int64_t cap = has_events != 0 ? events : DEFAULT_EVENT_CAPACITY;
@@ -387,7 +387,7 @@ uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t h
     *out = &w->header;
   return ms_fail_finish_at(&fail, root, err);
 }
-uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err) {
+uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsErr *err) {
   MsFsWatcher *w = (MsFsWatcher *)handle;
   MsFail fail = ms_fail_new();
   for (;;) {
@@ -422,13 +422,13 @@ uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err) {
           .kind = ms_string_from_span(ms_span_of_text(ev.rescan ? "rescan" : (ev.rename ? "rename" : "change")))};
       ms_list_push(out, sizeof item, &item);
       ms_fail_free(&fail);
-      *err = ms_string_empty();
+      ms_err_set(err, ms_string_empty());
       return MS_STATUS_OK;
     }
     if (w->ended) {
       uv_mutex_unlock(&w->lock);
       ms_fail_free(&fail);
-      *err = ms_string_empty();
+      ms_err_set(err, ms_string_empty());
       return MS_STATUS_NONE;
     }
     const uint64_t tok = ms_wake_slot_arm(&w->token);
