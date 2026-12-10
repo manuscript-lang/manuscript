@@ -249,8 +249,13 @@ static bool try_map_source(LowerFn *fn, const MsStmt *stmt, const MsRef *binding
 /* ---- counted, map, and iterator loop bodies ---- */
 
 static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirValue one) {
-  if (src->map_kind == MAP_ITER_KEYS) return mir_b_load(&fn->b, mir_b_load(&fn->b, src->kp, MIR_PTR), src->map_key_ty);
-  if (src->map_kind == MAP_ITER_VALUES) return mir_b_load(&fn->b, mir_b_load(&fn->b, src->vp, MIR_PTR), src->map_val_ty);
+  if (src->map_kind == MAP_ITER_KEYS || src->map_kind == MAP_ITER_VALUES) {
+    const bool keys = src->map_kind == MAP_ITER_KEYS;
+    const MirValue at = mir_b_load(&fn->b, keys ? src->kp : src->vp, MIR_PTR);
+    /* Where the list would hold borrows, the element is the entry's own address. */
+    if (fn_ty_data(fn, src->elem)->kind == MK_REF) return mir_b_emit1(&fn->b, MOP_Conv, at, mir_imm_none(), src->elem);
+    return mir_b_load(&fn->b, at, keys ? src->map_key_ty : src->map_val_ty);
+  }
   if (src->map_kind == MAP_ITER_ENTRIES) {
     const uint32_t eid = fn_ty_data(fn, src->elem)->id;
     mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 0), mir_b_load(&fn->b, mir_b_load(&fn->b, src->kp, MIR_PTR), src->map_key_ty));

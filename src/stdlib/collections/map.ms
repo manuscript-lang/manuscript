@@ -266,7 +266,7 @@ Keeps only the entries for which `keep(key, value)` is true, in place, like `Lis
 Example: `cache.retain((key, hits) => hits > 0)` evicts unused entries.
 */
 fn var Map[T Hashable & Clonable, U].retain(keep fn(T, U) Bool) Void {
-	doomed := self.keys().filter(key => not keep(key, self[key]))
+	doomed := self.keys().filter(key => not keep(key, self[key])).clone()
 	for key in doomed {
 		self.remove(key)
 	}

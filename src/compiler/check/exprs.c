@@ -690,7 +690,9 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   return ty;
 }
 
-MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected) {
+MsTy body_expr(Body *body, const MsExpr *expr, MsTy stored) {
+  /* Where a borrow is expected, the expression is typed as the value a borrow is taken of. */
+  const MsTy expected = ms_ty_unref(&body->program->types, stored);
   MsTy ty = MS_TY_NONE;
   switch ((MsExprKind)expr->kind) {
   case MS_E_NUMBER: case MS_E_BOOL: case MS_E_VOID: case MS_E_TEXT: ty = body_literal(body, expr, expected); break;
@@ -723,6 +725,6 @@ MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected) {
     if (expr->kind != MS_E_NAME || !body_use_is_narrowed(body, expr)) body_set_type(body, expr->id, read);
     ty = read;
   }
-  body_convert(body, expr, ty, expected);
+  body_convert(body, expr, ty, stored);
   return ty;
 }

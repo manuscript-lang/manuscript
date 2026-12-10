@@ -74,12 +74,19 @@ bool fn_try_place_changeable(LowerFn *fn, const MsExpr *place) {
   return base != NULL && base->kind == MS_E_UNARY && base->op == MS_U_TRY && fn_try_place_changeable(fn, base->u.bin.left);
 }
 
+/* Whether `expr` reads through a stored borrow here: what it names lives at the borrow's address, not in the
+ * record or list the expression is written on (`fn_stored_place_address`). */
+static bool through_borrow(LowerFn *fn, const MsExpr *expr) {
+  const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
+  return read != NULL && fn_ty_data(fn, fn_type(fn, read->from))->kind == MK_REF;
+}
+
 static bool field_path(LowerFn *fn, const MsExpr *place, const MsExpr **fields, uint32_t *count, const MsExpr **root, bool allow_elem_root) {
   const MsExpr *chain[FIELD_PATH_MAX], *at = place;
   uint32_t len = 0;
   for (;;) {
     const MsRef *ref = at->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, at->id) : NULL;
-    if (ref == NULL || ref->kind != MS_REF_FIELD || len == FIELD_PATH_MAX) return false;
+    if (ref == NULL || ref->kind != MS_REF_FIELD || len == FIELD_PATH_MAX || through_borrow(fn, at) || through_borrow(fn, at->u.member.left)) return false;
     chain[len++] = at;
     const MsExpr *base = at->u.member.left;
     MirVar var; MirValue slot; MirTy ty; MsExpr *ctr = NULL, *key = NULL;
