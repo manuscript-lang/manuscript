@@ -17,11 +17,11 @@ import (
 	serve_exchange_reject_upgrade,
 	serve_exchange_take_leftover,
 	serve_exchange_upgrade_flags from "@std/internal/http_serve_ex.ms",
-	NativeConnection,
+	NativeHandle,
 	NativeNetwork,
-	msstd_net_connection_close,
 	msstd_net_connection_read,
-	msstd_net_connection_write_bytes from "@std/internal/net.ms",
+	msstd_net_connection_write_bytes,
+	msstd_net_handle_close from "@std/internal/net.ms",
 	net_connect from "@std/internal/net_rt.ms",
 	tls_connect from "@std/internal/net_tls.ms",
 	NativeWebSocket,
@@ -67,7 +67,7 @@ fn time_left(start UInt, timeout_ns Int?) Duration? {
 
 fn connect(
 	net NativeNetwork, parsed ParsedWsUrl, tls TlsOptions, wait Duration?
-) NativeConnection! {
+) NativeHandle! {
 	if not parsed.secure { return net_connect(net, parsed.dial_address, wait) }
 
 	tls_cfg := TlsOptions(
@@ -109,7 +109,7 @@ type ResponseHead {
 	leftover Bytes
 }
 
-fn read_response_head(conn NativeConnection, start UInt, budget Int?) ResponseHead! {
+fn read_response_head(conn NativeHandle, start UInt, budget Int?) ResponseHead! {
 	var buf = BytesBuilder()
 
 	while true {
@@ -145,7 +145,7 @@ type Handshaken {
 
 // Sends the upgrade request over `conn` and checks the server's answer.
 fn client_handshake(
-	conn NativeConnection, parsed ParsedWsUrl, options WsDialOptions, start UInt
+	conn NativeHandle, parsed ParsedWsUrl, options WsDialOptions, start UInt
 ) Handshaken! {
 	budget := options.timeout_ns
 	key := ws_generate_key()?
@@ -175,14 +175,14 @@ export fn ws_dial(
 	shaken := client_handshake(conn, parsed, options, start)
 
 	if shaken.is_error() {
-		msstd_net_connection_close(conn)
+		msstd_net_handle_close(conn)
 		return error(shaken.err().clone())
 	}
 
 	sh := ws_shared_new(true)
 
 	if sh == null {
-		msstd_net_connection_close(conn)
+		msstd_net_handle_close(conn)
 		return error(Error("out of memory", kind: "EIO"))
 	}
 
@@ -231,7 +231,7 @@ export fn ws_server_upgrade(
 	sh := ws_shared_new(false)
 
 	if sh == null {
-		msstd_net_connection_close(conn)
+		msstd_net_handle_close(conn)
 		return error(Error("out of memory", kind: "EIO"))
 	}
 

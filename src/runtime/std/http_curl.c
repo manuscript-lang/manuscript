@@ -464,6 +464,12 @@ int64_t msstd_curl_client_max_redirects(const MsObj *c) {
 }
 uint8_t msstd_curl_client_decompress(const MsObj *c) { return client_cell(c)->client->decompress ? 1 : 0; }
 
+/* `which`: 0 closed, 1 decompresses, 2 redirect limit (CLIENT_* in internal/http.ms). */
+int64_t msstd_curl_client_get(const MsObj *c, int64_t which) {
+  if (which == 0) return msstd_curl_client_is_closed(c);
+  return which == 1 ? msstd_curl_client_decompress(c) : msstd_curl_client_max_redirects(c);
+}
+
 static MsString static_text(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }
 static MsString os_text(long eno) {
   MsStrBuild t = ms_strbuild_new(), lo = ms_strbuild_new();

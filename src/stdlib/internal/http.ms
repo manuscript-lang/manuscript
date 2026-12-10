@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
-	NativeConnection, NativeListener, NativeNetwork from "@std/internal/net.ms",
+	NativeHandle, NativeNetwork from "@std/internal/net.ms",
 )
 
 export extern type NativeHttpClient
@@ -29,15 +29,29 @@ export extern fn msstd_curl_client_open(
 
 export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient) Void
 
-export extern fn msstd_curl_client_is_closed(c NativeHttpClient) Bool
+// A property of the client: `which` is CLIENT_CLOSED, CLIENT_DECOMPRESS (both 0 or 1)
+// or CLIENT_MAX_REDIRECTS (-1 for no limit).
+extern fn msstd_curl_client_get(c NativeHttpClient, which Int) Int
+
+export CLIENT_CLOSED Int := 0
+export CLIENT_DECOMPRESS Int := 1
+export CLIENT_MAX_REDIRECTS Int := 2
+
+export fn client_is_closed(c NativeHttpClient) Bool {
+	return msstd_curl_client_get(c, CLIENT_CLOSED) != 0
+}
+
+export fn client_decompress(c NativeHttpClient) Bool {
+	return msstd_curl_client_get(c, CLIENT_DECOMPRESS) != 0
+}
+
+export fn client_max_redirects(c NativeHttpClient) Int {
+	return msstd_curl_client_get(c, CLIENT_MAX_REDIRECTS)
+}
 
 export extern fn msstd_curl_client_host_allowed(
 	c NativeHttpClient, folded_host String, is_ip, ip_v6 Bool, ip_bytes Bytes
 ) Bool
-
-export extern fn msstd_curl_client_max_redirects(c NativeHttpClient) Int
-
-export extern fn msstd_curl_client_decompress(c NativeHttpClient) Bool
 
 export extern fn msstd_curl_transfer_start(
 	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
@@ -53,7 +67,7 @@ export extern fn msstd_curl_transfer_discard(t NativeCurlTransfer) Void
 export extern fn msstd_curl_transfer_close(t NativeCurlTransfer) Void
 
 export extern fn msstd_serve_rt_new(
-	listener NativeListener,
+	listener NativeHandle,
 	max_requests,
 	max_body,
 	max_response,
@@ -82,9 +96,9 @@ export extern fn msstd_serve_rt_worker_close(worker NativeWorker) Void
 
 export extern fn msstd_serve_rt_release(serving NativeServing) Void
 
-export extern fn msstd_serve_rt_conn_hijack(conn Int) NativeConnection
+export extern fn msstd_serve_rt_conn_hijack(conn Int) NativeHandle
 
-export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeConnection?!
+export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeHandle?!
 
 export extern fn ms_serve_realtime_seconds() Int
 

@@ -6,11 +6,9 @@ import (
 	Duration from "@std/time.ms",
 )
 
-export extern type NativeConnection
-
-export extern type NativeDatagramSocket
-
-export extern type NativeListener
+// A socket handle: one native type for a connection, a datagram socket and a listener,
+// so each handle operation (`msstd_net_handle_*`) is one native.
+export extern type NativeHandle
 
 // ms: clonable
 export extern type NativeNetwork
@@ -25,65 +23,54 @@ export extern fn msstd_net_cidr_bytes(obj Cidr) Bytes
 
 export extern fn msstd_net_network() NativeNetwork
 
-export extern fn msstd_net_connection_share(handle NativeConnection) NativeConnection
+export extern fn msstd_net_handle_share(handle NativeHandle) NativeHandle
 
-export extern fn msstd_net_connection_alias(handle NativeConnection) NativeConnection
+// Another handle on the same socket that does not count as an end: dropping it leaves
+// the socket open.
+export extern fn msstd_net_handle_alias(handle NativeHandle) NativeHandle
 
-export extern fn msstd_net_connection_close(handle NativeConnection) Void
+export extern fn msstd_net_handle_close(handle NativeHandle) Void
 
-export extern fn msstd_net_connection_is_closed(handle NativeConnection) Bool
+export extern fn msstd_net_handle_close_if_last(handle NativeHandle) Void
 
-export extern fn msstd_net_connection_close_if_last(handle NativeConnection) Void
+export extern fn msstd_net_handle_address(handle NativeHandle) String
 
-export extern fn msstd_net_connection_local_address(handle NativeConnection) String
+export extern fn msstd_net_connection_is_closed(handle NativeHandle) Bool
 
-export extern fn msstd_net_connection_peer_address(handle NativeConnection) String
+export extern fn msstd_net_connection_peer_address(handle NativeHandle) String
 
 export extern fn msstd_net_connection_read(
-	handle NativeConnection, max_bytes UInt?, timeout Duration?
+	handle NativeHandle, max_bytes UInt?, timeout Duration?
 ) Bytes?!
 
-export extern fn msstd_net_connection_shutdown_write(handle NativeConnection) Void!
+export extern fn msstd_net_connection_shutdown_write(handle NativeHandle) Void!
 
 export extern fn msstd_net_connection_write_bytes(
-	handle NativeConnection, data Bytes, timeout Duration?
+	handle NativeHandle, data Bytes, timeout Duration?
 ) Void!
 
-export extern fn msstd_net_datagram_address(handle NativeDatagramSocket) String
-
-export extern fn msstd_net_datagram_share(
-	handle NativeDatagramSocket
-) NativeDatagramSocket
-
-export extern fn msstd_net_datagram_close(handle NativeDatagramSocket) Void
-
-export extern fn msstd_net_datagram_close_if_last(handle NativeDatagramSocket) Void
-
 export extern fn msstd_net_datagram_receive(
-	handle NativeDatagramSocket, max_bytes UInt?, timeout Duration?
+	handle NativeHandle, max_bytes UInt?, timeout Duration?
 ) Datagram!
 
 export extern fn msstd_net_datagram_send_ip(
-	handle NativeDatagramSocket, data Bytes, ip String, port Int, is_v6 Bool,
-	timeout Duration?
+	handle NativeHandle, data Bytes, ip String, port Int, is_v6 Bool, timeout Duration?
 ) Void!
 
 export extern fn msstd_net_listen_ip(
 	ip String, port Int, is_v6, any_host Bool
-) NativeListener!
+) NativeHandle!
 
 export extern fn msstd_net_listener_accept(
-	handle NativeListener, timeout Duration?
-) NativeConnection!
+	handle NativeHandle, timeout Duration?
+) NativeHandle!
 
 // Another handle on the same listener, for a promise that accepts on it; dropping it
 // leaves the listener open.
-export extern fn msstd_net_listener_share(handle NativeListener) NativeListener
-
 // Waits for the next connection and returns its socket handle without wrapping it, for
 // `msstd_net_connection_adopt` on any thread. A TLS listener fails.
 export extern fn msstd_net_listener_accept_raw(
-	handle NativeListener, timeout Duration?
+	handle NativeHandle, timeout Duration?
 ) Int!
 
 // Closes a socket handle `accept_raw` returned that was never adopted.
@@ -91,19 +78,29 @@ export extern fn msstd_net_pending_release(raw Int) Void
 
 // Wraps a socket handle `accept_raw` returned as a connection owned by the calling
 // thread.
-export extern fn msstd_net_connection_adopt(raw Int) NativeConnection!
-
-export extern fn msstd_net_listener_address(handle NativeListener) String
-
-export extern fn msstd_net_listener_close(handle NativeListener) Void
+export extern fn msstd_net_connection_adopt(raw Int) NativeHandle!
 
 export extern fn msstd_net_network_close(net NativeNetwork) Void
 
-export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
+// A flag of the network: `which` is NETWORK_OPEN, NETWORK_RESTRICTED or
+// NETWORK_ALLOW_LISTEN.
+extern fn msstd_net_network_flag(net NativeNetwork, which Int) Bool
 
-export extern fn msstd_net_network_is_restricted(net NativeNetwork) Bool
+export NETWORK_OPEN Int := 0
+export NETWORK_RESTRICTED Int := 1
+export NETWORK_ALLOW_LISTEN Int := 2
 
-export extern fn msstd_net_network_allow_listen(net NativeNetwork) Bool
+export fn network_is_open(net NativeNetwork) Bool {
+	return msstd_net_network_flag(net, NETWORK_OPEN)
+}
+
+export fn network_is_restricted(net NativeNetwork) Bool {
+	return msstd_net_network_flag(net, NETWORK_RESTRICTED)
+}
+
+export fn network_allows_listen(net NativeNetwork) Bool {
+	return msstd_net_network_flag(net, NETWORK_ALLOW_LISTEN)
+}
 
 export extern fn msstd_net_network_resolver(net NativeNetwork) String
 
@@ -125,21 +122,18 @@ export extern fn msstd_net_network_with_resolver(
 
 export extern fn msstd_net_network_dial(
 	net NativeNetwork, target String, port Int, timeout Duration?
-) NativeConnection!
+) NativeHandle!
 
-export extern fn msstd_net_network_bind_listener(
+// Binds a listener or, with the datagram bit of `flags`, a datagram socket.
+export extern fn msstd_net_network_bind(
 	net NativeNetwork, target String, port Int, flags UInt8
-) NativeListener!
-
-export extern fn msstd_net_network_bind_dgram(
-	net NativeNetwork, target String, port Int, flags UInt8
-) NativeDatagramSocket!
+) NativeHandle!
 
 export extern fn msstd_net_network_lookup_sys(
 	net NativeNetwork, name String, family Int, max_records UInt?, timeout Duration?
 ) List[String]!
 
 export extern fn msstd_net_tls_upgrade(
-	handle NativeConnection, ctx Ptr[Void], server_name String, consume_old Bool,
+	handle NativeHandle, ctx Ptr[Void], server_name String, consume_old Bool,
 	timeout Duration?
-) NativeConnection!
+) NativeHandle!
