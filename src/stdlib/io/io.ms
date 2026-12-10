@@ -6,8 +6,8 @@ import (
 	adopt from "@std/concurrency/promise.ms",
 	Duration, monotonic from "@std/time.ms",
 
-	resource_closed from "@std/internal/errors.ms",
-	msstd_io_redirect_null, msstd_io_stdout_status from "@std/internal/io.ms",
+	resource_closed from "@std/internal/runtime/errors.ms",
+	msstd_io_redirect_null, msstd_io_stdout_status from "@std/internal/runtime/io.ms",
 	msrt_fd_close,
 	msrt_fd_prep,
 	msrt_fd_read_step,
@@ -32,7 +32,7 @@ import (
 	msrt_task_read_limit_restore,
 	msrt_task_reads_whole,
 	pipe_close_reader,
-	pipe_close_writer from "@std/internal/promises.ms",
+	pipe_close_writer from "@std/internal/runtime/promises.ms",
 )
 
 // ---- Streams ------------------------------------------------------------------------------------------------------

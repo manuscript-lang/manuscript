@@ -866,7 +866,7 @@ export fn flatten[T Clonable](lists &List[List[T]]) List[T] {
 
 import (
 	check_copy_bounds, msrt_list_distinct, msrt_list_join_fast, reverse_span
-) from "@std/internal/collections.ms"
+) from "@std/internal/runtime/collections.ms"
 
 // The integer types a range counts over.
 type RangeInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64

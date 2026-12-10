@@ -127,17 +127,17 @@ test "user-defined caller_site function is not hijacked" {
 
 test "msstd_test_repr lowers as generic extern call even on resource types" {
 	internal_src := "export extern fn msstd_test_repr[T](value T) String\n"
-	test_src := "import msstd_test_repr from \"@std/internal/test.ms\"\nexport fn repr[T](value T) String {\n\treturn msstd_test_repr(value)\n}\n"
+	test_src := "import msstd_test_repr from \"@std/internal/test/test.ms\"\nexport fn repr[T](value T) String {\n\treturn msstd_test_repr(value)\n}\n"
 	main_src := "import repr from \"@std/test/test.ms\"\ntype Token {\n\tid Int\n}\nfn move Token.close() Void {\n\treturn\n}\nfn main() String {\n\tt := Token(1)\n\treturn repr(t)\n}\n"
 	var main_deps = Map[String, UInt32]()
 	main_deps["@std/test/test.ms"] = 2
 
 	var test_deps = Map[String, UInt32]()
-	test_deps["@std/internal/test.ms"] = 1
+	test_deps["@std/internal/test/test.ms"] = 1
 
 	var path_to_id = Map[String, UInt32]()
 	path_to_id["main.ms"] = 0
-	path_to_id["internal/test.ms"] = 1
+	path_to_id["internal/test/test.ms"] = 1
 	path_to_id["test/test.ms"] = 2
 
 	graph := ProjectGraph(
@@ -148,7 +148,7 @@ test "msstd_test_repr lowers as generic extern call even on resource types" {
 				is_stdlib: false
 			),
 			Module(
-				id: 1, path: "internal/test.ms", source: internal_src.clone(),
+				id: 1, path: "internal/test/test.ms", source: internal_src.clone(),
 				ast: parse(1, internal_src), deps: [],
 				spec_to_dep: Map[String, UInt32](), is_stdlib: true
 			),

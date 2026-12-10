@@ -30,7 +30,7 @@ import (
 	msrt_promise_spawn,
 	msrt_promise_take,
 	msrt_promise_wait,
-	msrt_promise_wait_any from "@std/internal/promises.ms",
+	msrt_promise_wait_any from "@std/internal/runtime/promises.ms",
 )
 
 // Promises: operations whose results are taken once with `wait()`.

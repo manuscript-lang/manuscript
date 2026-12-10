@@ -3,8 +3,8 @@ import (
 
 	msrt_bytes_find_from,
 	msrt_bytes_rare,
-	msrt_bytes_rfind from "@std/internal/bytes.ms",
-	invalid_input from "@std/internal/errors.ms",
+	msrt_bytes_rfind from "@std/internal/runtime/bytes.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
@@ -14,8 +14,8 @@ import (
 	msrt_string_trim_chars,
 	string_replace_first_impl,
 	string_reverse_impl,
-	string_scalar_values_impl from "@std/internal/string.ms",
-	unicode_display_width, unicode_is_alphanumeric from "@std/internal/unicode.ms",
+	string_scalar_values_impl from "@std/internal/text/string.ms",
+	unicode_display_width, unicode_is_alphanumeric from "@std/internal/text/unicode.ms",
 )
 
 // The UTF-8 encoding of the text.

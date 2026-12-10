@@ -4,7 +4,7 @@ import (
 	Bytes, join from "@std/bytes.ms",
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 
-	Reader, csv_reader from "@std/internal/csv_reader.ms",
+	Reader, csv_reader from "@std/internal/encoding/csv_reader.ms",
 )
 
 // A position or id that is absent.

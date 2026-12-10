@@ -37,7 +37,7 @@ Implemented, 2026-11-19 (reviewed by an independent skeptical reviewer; changes 
 ## Alternatives
 
 - Do nothing: the job stays at 388 to 638 s against a 600 s limit; a bump is refused.
-- Trim the runner's IR: 190 of 10,900 lines saved by a source change; the bulk is inlined string, map and promise fast paths in `stdlib/internal/test_runner.ms`.
+- Trim the runner's IR: 190 of 10,900 lines saved by a source change; the bulk is inlined string, map and promise fast paths in `stdlib/internal/test/runner.ms`.
 - Cache the compiled test-runner module by content: removes the runner cost without batching, but the wiki prefers removing caches to adding them.
 - Lower the LLVM opt level for tests: saves under 8% and weakens what the LLVM corpus proves.
 - Merge yaml fixtures by hand: about 9 CPU-s, under 1%, and it changes the corpus.

@@ -802,7 +802,7 @@ fn check_project_hir_opts(
 
 	if include_tests {
 		for mi in 0..graph.modules.length() {
-			if not graph.modules[mi].path.ends_with("/internal/test_runner.ms") {
+			if not graph.modules[mi].path.ends_with("/internal/test/runner.ms") {
 				continue
 			}
 

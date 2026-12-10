@@ -3,7 +3,7 @@
 * Status: **Approved** in direction (2026-12-09, main `84b879ef`; Release numbers on top of PR 8681). Stage 1 is implemented
   here; later stages are not. Skeptical review: sound with changes; its eight findings are applied below.
 * Authors: [chinmaymk](https://github.com/chinmaymk)
-* Implementation: stage 1 in this PR (`src/stdlib/internal/raw.ms`, `internal/list.ms`)
+* Implementation: stage 1 in this PR (`src/stdlib/internal/runtime/raw.ms`, `internal/runtime/list.ms`)
 * Direction: Chinmay, 2026-12-09: raw memory in stdlib internals is fine; a std file that allows `ffi` hides it;
   a signature is self-sufficient and `move` is mandatory; MIR stays small and explicit; no special-casing; no perf loss.
   "Indexed is basically an interface? Yeah, that works." "We don't have vec, we have list."
@@ -20,7 +20,7 @@
   `MOP_List|MK_LIST|MIR_LIST_|MS_BUILTIN_List`), plus `src/runtime/core/list.c` (673).
 - `xs[i]`, `[a, b]` and borrowed `for` work only for `List`, `Map`, `Bytes`, `CMemory` (`check/exprs.c index_expr`).
 
-Measured (callgrind instructions; `StdList[T]` in `@std/internal/list.ms` is the stand-in until the switch):
+Measured (callgrind instructions; `StdList[T]` in `@std/internal/runtime/list.ms` is the stand-in until the switch):
 
 | Program | Built-in List | StdList, main | StdList, with PR 8681 |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ Rules the spike does not yet follow: a value with `cap` 0 and `len` above 0 is a
 `append` and `set` on it copy into a fresh buffer first, as `base/list.c:35` does, `grow` passes null to realloc when
 `cap` is 0, and `drop` neither drops its elements nor frees. Growth checks the byte size for overflow.
 
-### Std-internal primitives (`@std/internal/raw.ms`, effect `ffi`, each one plain MIR op)
+### Std-internal primitives (`@std/internal/runtime/raw.ms`, effect `ffi`, each one plain MIR op)
 
 | Primitive | MIR |
 | --- | --- |
@@ -136,7 +136,7 @@ the native bodies of `collections.ms`). Counts are by reading; earlier estimates
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/stdlib/internal/raw.ms`, `core/list.ms` | primitives, `List[T]` | conform, count-check, parity harness |
+| `src/stdlib/internal/runtime/raw.ms`, `core/list.ms` | primitives, `List[T]` | conform, count-check, parity harness |
 | `src/compiler/check` | interfaces for index, literal, `for`, `Drop` | accept and reject fixtures per interface |
 | `src/compiler/lower` | primitive lowering (stage 1); index places through `slot` | `tests/lang/lists/std-list-raw.ms` |
 | `src/compiler/check/call_target.c` | a written type argument is the instance (found by `raw_take[T]` in a `T?` result) | `tests/lang/generics/explicit-type-argument-wins.ms` |

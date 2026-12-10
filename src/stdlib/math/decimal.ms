@@ -15,8 +15,8 @@ import (
 	msstd_decimal_to_fixed,
 	msstd_decimal_to_float,
 	msstd_decimal_to_string,
-	msstd_decimal_truncate_to_int from "@std/internal/decimal.ms",
-	invalid_input from "@std/internal/errors.ms",
+	msstd_decimal_truncate_to_int from "@std/internal/bigint/decimal.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 // How a Decimal rounds to a multiple of the requested power of ten.

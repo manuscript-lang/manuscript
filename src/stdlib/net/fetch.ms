@@ -21,10 +21,10 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
-	within from "@std/internal/count.ms",
-	NativeHttpClient, msstd_http_client_share from "@std/internal/http.ms",
-	CurlRequest, http_client_send from "@std/internal/http_client.ms",
-	CurlBody from "@std/internal/http_client_body.ms",
+	CurlRequest, http_client_send from "@std/internal/http/client.ms",
+	CurlBody from "@std/internal/http/client_body.ms",
+	NativeHttpClient, msstd_http_client_share from "@std/internal/http/http.ms",
+	within from "@std/internal/runtime/count.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default

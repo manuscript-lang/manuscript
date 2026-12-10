@@ -2,7 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
 
-	utf8_width from "@std/internal/utf8.ms",
+	utf8_width from "@std/internal/text/utf8.ms",
 )
 
 /*

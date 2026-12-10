@@ -7,7 +7,7 @@ import (
 	c_memory from "@std/c.ms",
 	expect_equal from "@std/test/test.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 )
 
 test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently" {

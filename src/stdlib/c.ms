@@ -7,8 +7,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	append_utf8 from "@std/internal/utf8.ms",
+	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
+	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
 // C `int` (32-bit signed integer on all supported targets).

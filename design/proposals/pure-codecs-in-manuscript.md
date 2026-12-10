@@ -37,7 +37,7 @@
 | Component | Change | Test |
 | --- | --- | --- |
 | `src/stdlib/net/url.ms`, later `data/*.ms` | the port | recorded corpus replay, existing suites |
-| `src/stdlib/internal/net.ms` etc. | externs removed | `ms check`, `docs-check` |
+| `src/stdlib/internal/net/net.ms` etc. | externs removed | `ms check`, `docs-check` |
 | `src/runtime/std/url*.c` etc. | deleted | `ctest`, `lint`, `conform` |
 | `bench/perf/pure-utilities/` | dated section per stage | before/after median |
 | compiler (`lower`, `opt`) | only for root-cause perf fixes found by a stage | `conform`, perf run |

@@ -24,7 +24,7 @@ import (
 	new_tap,
 	release_slot,
 	snapshot,
-	test_exchange from "@std/internal/router_exchange.ms",
+	test_exchange from "@std/internal/http/router_exchange.ms",
 )
 
 // Owns a slot: the scope that holds it releases the slot however the scope ends.

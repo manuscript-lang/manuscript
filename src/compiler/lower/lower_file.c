@@ -490,7 +490,7 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
   static const MsHook HOOKS[4] = {MS_HOOK_BEFORE_ALL, MS_HOOK_BEFORE_EACH, MS_HOOK_AFTER_EACH, MS_HOOK_AFTER_ALL};
   Lower *cx = run->cx;
   const MsTy fixture = ms_ty_result(&cx->program->types, cx->program->symbols.ptr[factory].ty);
-  const uint32_t f_run = lower_sym_inst(cx, module_symbol(cx->program, "internal/test_runner.ms", "run_fixture_file"), &fixture, 1);
+  const uint32_t f_run = lower_sym_inst(cx, module_symbol(cx->program, "internal/test/runner.ms", "run_fixture_file"), &fixture, 1);
   if (f_run == MIR_NONE) return MIR_NONE;
   const MirParam *rp = cx->module->funcs.ptr[f_run].params;
   const MirTyData *record = mir_ty_data(cx->module, rp[0].ty);
@@ -563,8 +563,8 @@ static bool lower_blocks(MsCheckProgram *program, MirModule *module, MsStrBuild 
   Lower cx;
   lower_init(&cx, program, module, error);
   TestRun run = {.cx = &cx, .bench = bench};
-  const MsSymbolId p_sym = module_symbol(program, "internal/test_runner.ms", "run_plain_file");
-  const MsSymbolId f_sym = module_symbol(program, "internal/test_runner.ms", "run_test_files");
+  const MsSymbolId p_sym = module_symbol(program, "internal/test/runner.ms", "run_plain_file");
+  const MsSymbolId f_sym = module_symbol(program, "internal/test/runner.ms", "run_test_files");
   run.plain = p_sym != 0 ? lower_sym_inst(&cx, p_sym, NULL, 0)
                          : ((void)lower_fail(&cx, "the test runner `run_plain_file` is not loaded"), MIR_NONE);
   run.run_files = run.plain == MIR_NONE ? MIR_NONE

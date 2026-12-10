@@ -153,7 +153,7 @@ void ms_check_load_std(MsCheckProgram *program) {
   bool need_tests = false, need_bench = false, need_fixture = false;
   scan_test_needs(program, &need_tests, &need_bench, &need_fixture);
   if (need_tests) {
-    (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/internal/test_runner.ms"), &loaded);
+    (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/internal/test/runner.ms"), &loaded);
     if (need_bench) (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/test/bench.ms"), &loaded);
     if (need_fixture) (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/test/test.ms"), &loaded);
   }

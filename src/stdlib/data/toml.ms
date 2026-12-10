@@ -3,9 +3,9 @@
 import (
 	quote_text from "@std/data/quote.ms",
 
-	within from "@std/internal/count.ms",
-	Document, Node, limit_exceeded, read_document from "@std/internal/toml_read.ms",
-	Scalar, datetime_valid from "@std/internal/toml_scalar.ms",
+	within from "@std/internal/runtime/count.ms",
+	Document, Node, limit_exceeded, read_document from "@std/internal/toml/read.ms",
+	Scalar, datetime_valid from "@std/internal/toml/scalar.ms",
 )
 
 // A TOML value. Date and time values retain their original TOML text.

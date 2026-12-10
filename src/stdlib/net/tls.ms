@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Timestamp from "@std/time.ms",
 
-	tls_parse_certificates, tls_verify_certificates from "@std/internal/tls_cert.ms",
+	tls_parse_certificates, tls_verify_certificates from "@std/internal/tls/cert.ms",
 )
 
 // Parsed certificate identity, validity range, and original DER bytes.

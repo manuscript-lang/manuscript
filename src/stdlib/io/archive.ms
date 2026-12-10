@@ -5,7 +5,7 @@ import (
 	Bytes, BytesBuilder, join from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	archive_pack, archive_unpack from "@std/internal/archive.ms",
+	archive_pack, archive_unpack from "@std/internal/archive/archive.ms",
 	ZlibDecoder,
 	ZlibEncoder,
 	zlib_compress,
@@ -13,9 +13,9 @@ import (
 	zlib_decoder_new,
 	zlib_decompress,
 	zlib_encoder_inactive,
-	zlib_encoder_new from "@std/internal/compress.ms",
-	within from "@std/internal/count.ms",
-	limit_exceeded from "@std/internal/errors.ms",
+	zlib_encoder_new from "@std/internal/archive/compress.ms",
+	within from "@std/internal/runtime/count.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // A position or id that is absent.

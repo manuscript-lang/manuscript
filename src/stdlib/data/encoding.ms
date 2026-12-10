@@ -1,10 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_read_word from "@std/internal/bytes.ms",
-	to_u8 from "@std/internal/c_int.ms",
-	signed from "@std/internal/count.ms",
-	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
+	to_u8 from "@std/internal/c/int.ms",
+	msrt_bytes_builder_with_capacity from "@std/internal/encoding/encoding.ms",
 	ASCII85_VALUES,
 	BASE32_HEX_SYMBOLS,
 	BASE32_HEX_VALUES,
@@ -15,8 +13,10 @@ import (
 	BASE64_URL_VALUES,
 	BASE64_VALUES,
 	HEX_SYMBOLS,
-	HEX_VALUES from "@std/internal/encoding_tables.ms",
-	append_utf8, utf8_width from "@std/internal/utf8.ms",
+	HEX_VALUES from "@std/internal/encoding/tables.ms",
+	msrt_bytes_read_word from "@std/internal/runtime/bytes.ms",
+	signed from "@std/internal/runtime/count.ms",
+	append_utf8, utf8_width from "@std/internal/text/utf8.ms",
 )
 
 /*

@@ -44,12 +44,12 @@ fn net_handle_address(handle &NativeHandle) String {
 }
 ```
 
-`text_from_c` (`internal/c_text.ms`) allocates a 64-byte C buffer, calls `fill`, and calls it again with a larger buffer when the returned length exceeds the first. It decodes the bytes into a `String`; bytes that are not UTF-8 (a Unix socket path may hold any byte) come back with every byte above 127 as `?`, where the old native stored the raw bytes in the `String`. File names go through `bytes_from_c` and stay `Bytes`, so `fs_file_stat` keeps its `ENOTSUP` for a name that is not text. Plain-prefix C names (`ms_*`) are C ABI: the compiler passes no descriptor or shape table (`lower_extern.c`, `c_abi = !starts_with msrt_/msstd_`).
+`text_from_c` (`internal/c/text.ms`) allocates a 64-byte C buffer, calls `fill`, and calls it again with a larger buffer when the returned length exceeds the first. It decodes the bytes into a `String`; bytes that are not UTF-8 (a Unix socket path may hold any byte) come back with every byte above 127 as `?`, where the old native stored the raw bytes in the `String`. File names go through `bytes_from_c` and stay `Bytes`, so `fs_file_stat` keeps its `ENOTSUP` for a name that is not text. Plain-prefix C names (`ms_*`) are C ABI: the compiler passes no descriptor or shape table (`lower_extern.c`, `c_abi = !starts_with msrt_/msstd_`).
 
 ### Slices
 
 1. Text and bytes getters whose value C already holds (this PR): net address, peer address, resolver, ip and cidr bytes, fs file name, serve address.
-2. `T!` natives: C returns a status code (`UInt8`) and, on failure, copies the error text into a buffer; Manuscript builds the `Error` from the status. Needs one shared `error_from_c` helper; the status-to-error mapping already lives in `internal/errors.ms`.
+2. `T!` natives: C returns a status code (`UInt8`) and, on failure, copies the error text into a buffer; Manuscript builds the `Error` from the status. Needs one shared `error_from_c` helper; the status-to-error mapping already lives in `internal/runtime/errors.ms`.
 3. Bytes results (`read`, `pread`, `read_file`): C writes into a caller buffer, Manuscript wraps it with `CMemory.to_bytes`. The hot paths (`msstd_net_connection_read`, `msstd_io_read`) are measured against main before moving.
 4. Handle results: C returns a `Ptr[Void]`; Manuscript wraps it in a record that closes it. This needs the drop of `NativeHandle` expressed in Manuscript, so it waits for slice 2.
 
@@ -69,7 +69,7 @@ fn net_handle_address(handle &NativeHandle) String {
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/stdlib/internal/c_text.ms` | `text_from_c` helper | `net`, `fs`, `http` suites through ctest |
+| `src/stdlib/internal/c/text.ms` | `text_from_c` helper | `net`, `fs`, `http` suites through ctest |
 | `src/stdlib/internal/{net,fs,http}.ms` | seven wrappers over plain C functions; five unused `msstd_*` C bodies deleted | existing net, fs and serve tests |
 | `src/runtime/std/{net_conn,net_rt,net_listen,fs_stream,http_serve_rt}.c` | seven plain C functions | same |
 

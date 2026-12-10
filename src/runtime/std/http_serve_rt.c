@@ -775,7 +775,7 @@ int32_t ms_serve_h2_submit_response(void *ng, int32_t sid, const void *nva, size
   return (int32_t)nghttp2_submit_response2((nghttp2_session *)ng, sid, (const nghttp2_nv *)nva, nvlen, &prd);
 }
 /* The per-connection values a request keeps between calls: bytes cells 0..4, string cells 5..7 and header cells
- * 8..9 (SLOT_* in http_serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. A header
+ * 8..9 (SLOT_* in http/serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. A header
  * cell holds an HttpHeaders and remembers its descriptor, which frees it. */
 enum { SLOT_BYTES = 5, SLOT_STRS = 3, SLOT_HDRS = 2, SLOT_CELLS = SLOT_BYTES + SLOT_STRS + SLOT_HDRS, HDR_MAX = 64 };
 typedef union {

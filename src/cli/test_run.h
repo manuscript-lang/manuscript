@@ -1,5 +1,5 @@
 /* cli/test_run.h: running the test executable and reading its records. The protocol is documented in
- * src/stdlib/internal/test_runner.ms. */
+ * src/stdlib/internal/test/runner.ms. */
 #ifndef MS_CLI_TEST_RUN_H
 #define MS_CLI_TEST_RUN_H
 

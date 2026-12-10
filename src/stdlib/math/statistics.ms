@@ -2,7 +2,7 @@ import (
 	BigRat, rat_of_float, rat_of_int from "@std/math/big.ms",
 	frexp, ldexp, sqrt from "@std/math/math.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 /*

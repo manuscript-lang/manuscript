@@ -5,8 +5,8 @@ import (
 	join_errors from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 
-	limit_exceeded from "@std/internal/errors.ms",
-	msrt_task_read_whole from "@std/internal/promises.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
+	msrt_task_read_whole from "@std/internal/runtime/promises.ms",
 )
 
 // Builds streams from values and drains them into values: `from_list`, `from_bytes`,

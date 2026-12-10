@@ -36,7 +36,8 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
-	invalid_input, limit_exceeded from "@std/internal/errors.ms",
+	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/atomic.ms",
+	fs_copy from "@std/internal/fs/copy.ms",
 	NativeFile,
 	NativeWatcher,
 	fs_canonicalize,
@@ -57,9 +58,7 @@ import (
 	msstd_fs_write_file,
 	msstd_io_close,
 	msstd_io_read,
-	msstd_io_write_bytes from "@std/internal/fs.ms",
-	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs_atomic.ms",
-	fs_copy from "@std/internal/fs_copy.ms",
+	msstd_io_write_bytes from "@std/internal/fs/fs.ms",
 	fs_access,
 	fs_chmod,
 	fs_chown,
@@ -88,11 +87,12 @@ import (
 	fs_temporary_directory,
 	fs_temporary_remove,
 	fs_temporary_root,
-	fs_truncate from "@std/internal/fs_ops.ms",
-	fs_file_reader, fs_file_writer from "@std/internal/fs_streams.ms",
-	fs_ends_with_newline, fs_line_total, fs_split_lines from "@std/internal/fs_text.ms",
-	fs_glob_entries from "@std/internal/fs_tree.ms",
-	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs_watch.ms",
+	fs_truncate from "@std/internal/fs/ops.ms",
+	fs_file_reader, fs_file_writer from "@std/internal/fs/streams.ms",
+	fs_ends_with_newline, fs_line_total, fs_split_lines from "@std/internal/fs/text.ms",
+	fs_glob_entries from "@std/internal/fs/tree.ms",
+	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/watch.ms",
+	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
