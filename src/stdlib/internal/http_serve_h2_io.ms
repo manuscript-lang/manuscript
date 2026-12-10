@@ -138,7 +138,7 @@ fn copy_h2_chunk(dp Ptr[UInt8]?, chunk_len, pos, take UInt) Bytes {
 
 // Moves the stream past `take` bytes of its first inbox chunk, freeing the chunk once
 // it is used up, and gives the window back to the peer.
-fn consume_h2_inbox(var s H2Stream, head Ptr[H2ChunkNode], take UInt) Void {
+fn consume_h2_inbox(var s &H2Stream, head Ptr[H2ChunkNode], take UInt) Void {
 	ch := head.read()
 	s.inbox_pos += take
 
@@ -259,7 +259,7 @@ type H2HeadValues {
 
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
-	var box ServeEx, slots Ptr[Void], hold staged &HttpHeaders, hold first &Bytes,
+	var box &ServeEx, slots Ptr[Void], hold staged &HttpHeaders, hold first &Bytes,
 	length UInt?
 ) H2HeadValues {
 	allowed := body_allowed(box.status)
@@ -310,7 +310,7 @@ export fn flush_h2_first(
 }
 
 export fn send_h2_error(
-	cptr Ptr[H2Conn], var cache H2DateCache, stream_id, status Int, reason &String
+	cptr Ptr[H2Conn], var cache &H2DateCache, stream_id, status Int, reason &String
 ) Void {
 	ng := cptr.read().ng
 	if ng == null { return }

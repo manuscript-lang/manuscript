@@ -38,7 +38,7 @@ import (
 )
 
 // Writes each header in insertion order, one line per value.
-export fn write_h1_headers(var out BytesBuilder, hold fields &HttpHeaders) Void {
+export fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void {
 	for name in fields.names() {
 		for value in fields.get_all_bytes(name) or [] {
 			h1_write_header_line(out, name.view_bytes(), value)
@@ -213,7 +213,7 @@ export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 
 // Writes the headers that tell how long the body is and what it holds.
 fn put_h1_content_headers(
-	var out BytesBuilder, hold staged &HttpHeaders, hold first &Bytes, length UInt?
+	var out &BytesBuilder, hold staged &HttpHeaders, hold first &Bytes, length UInt?
 ) Void {
 	if length != null and not staged.contains("Content-Length") {
 		h1_write_header_number(out, "Content-Length", length)
@@ -226,7 +226,7 @@ fn put_h1_content_headers(
 // Writes the headers after the date, up to the empty line ending the head. Returns
 // whether the body is chunked.
 fn put_h1_head(
-	var out BytesBuilder, box &ServeEx, hold staged &HttpHeaders, hold first &Bytes,
+	var out &BytesBuilder, box &ServeEx, hold staged &HttpHeaders, hold first &Bytes,
 	length UInt?
 ) Bool {
 	allowed := body_allowed(box.status)

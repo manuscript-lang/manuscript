@@ -128,7 +128,7 @@ export fn header_ascii_lower_text(text &String) String {
 }
 
 export fn header_append_canonical(
-	var out BytesBuilder, hold src &Bytes, off, len UInt
+	var out &BytesBuilder, hold src &Bytes, off, len UInt
 ) Void {
 	if len == 0 or off + len > src.length() { return }
 
@@ -195,7 +195,7 @@ export fn header_search(
 // Inserts at group index `at`, which has room, the group named `noff`/`nlen` whose one
 // value is value `n.vc`.
 export fn header_insert_group(
-	var groups List[UInt], n &HeaderCounts, at, noff, nlen UInt
+	var groups &List[UInt], n &HeaderCounts, at, noff, nlen UInt
 ) Void {
 	var mg = n.gc
 
@@ -213,7 +213,7 @@ export fn header_insert_group(
 }
 
 // Removes group `g` of the `gc` groups; the caller drops its values.
-export fn header_remove_group(var groups List[UInt], gc, g UInt) Void {
+export fn header_remove_group(var groups &List[UInt], gc, g UInt) Void {
 	for j in g..gc - 1 {
 		for k in 0..GROUP_WIDTH {
 			groups[j * GROUP_WIDTH + k] = groups[(j + 1) * GROUP_WIDTH + k]
@@ -224,7 +224,7 @@ export fn header_remove_group(var groups List[UInt], gc, g UInt) Void {
 // Moves the values from index `at` up one slot, which the caller made room for, and the
 // starts of the groups other than `g` with them.
 export fn header_open_value(
-	var groups, vals List[UInt], n &HeaderCounts, g, at UInt
+	var groups, vals &List[UInt], n &HeaderCounts, g, at UInt
 ) Void {
 	var mv = n.vc
 
@@ -243,7 +243,7 @@ export fn header_open_value(
 // Removes `count` values from index `from`; the starts of the groups after them move
 // down.
 export fn header_drop_values(
-	var groups, vals List[UInt], n &HeaderCounts, from, count UInt
+	var groups, vals &List[UInt], n &HeaderCounts, from, count UInt
 ) Void {
 	for mv in from..n.vc - count {
 		vals[mv * 2] = vals[(mv + count) * 2]

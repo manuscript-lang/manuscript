@@ -174,7 +174,7 @@ export fn slot_clone_headers(slots Ptr[Void], idx Int) HttpHeaders {
 	return copy
 }
 
-export fn swap_dec(var box ServeEx, slots Ptr[Void], var dec H1BodyDecoder) Void {
+export fn swap_dec(var box &ServeEx, slots Ptr[Void], var dec &H1BodyDecoder) Void {
 	box.dec_mode = dec.mode
 	box.dec_state = dec.state
 	box.dec_remaining = dec.remaining
@@ -194,7 +194,7 @@ export fn load_dec(box &ServeEx, slots Ptr[Void]) H1BodyDecoder {
 }
 
 export fn refresh_dcache(
-	slots Ptr[Void], var dcache_sec Int64, var dcache BytesBuilder
+	slots Ptr[Void], var dcache_sec &Int64, var dcache &BytesBuilder
 ) Void {
 	now := ms_serve_realtime_seconds()
 	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, dcache)
@@ -209,7 +209,7 @@ export fn refresh_dcache(
 }
 
 export fn append_cached_date(
-	slots Ptr[Void], var dcache_sec Int64, var out BytesBuilder
+	slots Ptr[Void], var dcache_sec &Int64, var out &BytesBuilder
 ) Void {
 	var db = BytesBuilder()
 	refresh_dcache(slots, dcache_sec, db)
@@ -217,7 +217,7 @@ export fn append_cached_date(
 	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, db)
 }
 
-export fn date_value_str(slots Ptr[Void], var dcache_sec Int64) String {
+export fn date_value_str(slots Ptr[Void], var dcache_sec &Int64) String {
 	var db = BytesBuilder()
 	refresh_dcache(slots, dcache_sec, db)
 
@@ -236,7 +236,7 @@ export type H2DateCache {
 	cached String
 }
 
-export fn h2_date_value_str(var cache H2DateCache) String {
+export fn h2_date_value_str(var cache &H2DateCache) String {
 	now := ms_serve_realtime_seconds()
 
 	if cache.sec != now or cache.cached.is_empty() {
@@ -275,11 +275,11 @@ export fn method_name_from_code(code Int) String {
 	return ""
 }
 
-export fn swap_staged(slots Ptr[Void], var h HttpHeaders) Void {
+export fn swap_staged(slots Ptr[Void], var h &HttpHeaders) Void {
 	msrt_serve_slot_swap(slots, SLOT_STAGED_HDRS, h)
 }
 
-export fn swap_request_hdrs(slots Ptr[Void], var h HttpHeaders) Void {
+export fn swap_request_hdrs(slots Ptr[Void], var h &HttpHeaders) Void {
 	msrt_serve_slot_swap(slots, SLOT_REQ_HDRS, h)
 }
 

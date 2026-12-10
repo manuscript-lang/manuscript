@@ -232,7 +232,7 @@ test "legacy Expires removes a cookie before the next request" {
 }
 
 // The names a request carried that start with `x-`, in the order and case received.
-fn custom_names(var exchange HttpExchange) Void! {
+fn custom_names(var exchange &HttpExchange) Void! {
 	var names List[String] = []
 	for name in exchange.headers().names() {
 		if name.starts_with("x-") { names.append(name) }
