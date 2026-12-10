@@ -76,7 +76,11 @@ fn var TestExchange.close() Void {
 }
 
 fn TestExchange.headers() HttpHeaders {
-	return self.request.headers.clone()
+	return self.request.headers()
+}
+
+fn TestExchange.served_handle() Int {
+	return 0
 }
 
 fn TestExchange.method() HttpMethod {
@@ -247,6 +251,10 @@ fn var Tap.close() Void {
 
 fn Tap.headers() HttpHeaders {
 	return self.request.clone()
+}
+
+fn Tap.served_handle() Int {
+	return 0
 }
 
 fn Tap.method() HttpMethod {

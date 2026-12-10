@@ -69,7 +69,7 @@ fn request(method &HttpMethod, path, body &String) HttpRequest {
         method: method.clone(),
         path: path.clone(),
         query: "",
-        headers: headers(),
+        fields: headers(),
         body: body.to_bytes(),
     )
 }
