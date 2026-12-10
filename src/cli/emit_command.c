@@ -15,7 +15,7 @@
 enum { STATUS_FAILED = 1 };
 
 static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation, bool ir, bool optimize, bool tests,
-                        bool faults, MsSpan only) {
+                        bool faults, bool lean, MsSpan only) {
   MsStrBuild out = ms_strbuild_new();
   MsStrBuild why = ms_strbuild_new();
   /* With --opt the options are a Release build's, so the IR shown is what `opt` receives. */
@@ -23,7 +23,8 @@ static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation,
   BackendOptions options = optimize ? ms_pipeline_backend_options(&release)
                                     : (BackendOptions){.tests = tests};
   options.verify = true; /* `ms build --emit mir` shows what the passes make, so it checks each step */
-  const bool ok = faults ? ms_backend_faults(&checked->program, checked->entry, tests, only, &out, &why)
+  const bool ok = lean ? ms_backend_lean(&checked->program, checked->entry, tests, only, &out, &why)
+                  : faults ? ms_backend_faults(&checked->program, checked->entry, tests, only, &out, &why)
                   : ir ? ms_backend_ir(&checked->program, checked->entry, &options, &out, &why)
                      : ms_backend_mir(&checked->program, checked->entry, optimize, tests, &out, &why);
   int status = STATUS_FAILED;
@@ -43,6 +44,7 @@ int ms_emit_command(int argc, char **argv) {
   bool optimize = false;
   bool tests = false;
   bool faults = false;
+  bool lean = false;
   MsSpan only = {0};
   int kept = 0;
   for (int index = 0; index < argc; index++) {
@@ -52,6 +54,8 @@ int ms_emit_command(int argc, char **argv) {
       tests = true;
     } else if (ms_cstr_equal(argv[index], "--faults")) {
       faults = true;
+    } else if (ms_cstr_equal(argv[index], "--lean")) {
+      lean = true;
     } else if (ms_cstr_equal(argv[index], "--in")) {
       if (index + 1 >= argc) {
         (void)fprintf(stderr, "ms build: --in needs the text a source path contains\n");
@@ -70,7 +74,7 @@ int ms_emit_command(int argc, char **argv) {
   if (status == 0) {
     MsCheckedInput checked = {0};
     if (ms_checked_input_load(&arena, &checked, invocation.filename, tests ? MS_INPUT_TESTS : MS_INPUT_PROGRAM)) {
-      status = emit_program(&checked, &invocation, ir, optimize, tests, faults, only);
+      status = emit_program(&checked, &invocation, ir, optimize, tests, faults, lean, only);
     } else {
       status = invocation.json ? ms_checked_input_report_json(&checked) : ms_checked_input_report(&checked);
     }

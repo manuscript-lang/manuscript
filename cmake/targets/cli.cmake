@@ -1,6 +1,6 @@
 ms_executable(ms cli
   SOURCES
-    install_layout.c pipeline.c backend.c command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c
+    install_layout.c pipeline.c backend.c lean_export.c command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c
     fault_record.c main.c check_command.c check_all_command.c fmt_command.c
     check_fix.c check_selection.c display.c files.c fmt_targets.c fmt_labels.c init_command.c
     invocation.c invocation_rules.c build_type.c build_command.c run_command.c test_command.c test_document.c

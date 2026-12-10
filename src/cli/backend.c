@@ -323,6 +323,13 @@ bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimiz
   return ok;
 }
 
+/* Lowers the program and runs the preparation passes (the form `--emit mir` prints before optimizing). */
+bool ms_backend_lower_prepared(MsCheckProgram *program, uint32_t entry_module, bool tests, MirModule *module,
+                               MsStrBuild *why) {
+  const MirPipelineOptions pipeline = {.verify = true, .checks = true};
+  return lower_module(program, entry_module, tests, false, module, why) && mir_pipeline_prepare(module, &pipeline, why);
+}
+
 /* A division whose divisor is a constant other than 0 (and -1 for signed) cannot fault; the back end folds the check. */
 static bool divisor_constant_safe(const MirFunc *func, const MirInst *inst) {
   if (inst->op != MOP_UDivChk && inst->op != MOP_URemChk && inst->op != MOP_SDivChk && inst->op != MOP_SRemChk) {

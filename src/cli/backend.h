@@ -57,6 +57,12 @@ bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimiz
 bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool tests, MsSpan only, MsStrBuild *out,
                        MsStrBuild *why);
 
+bool ms_backend_lower_prepared(MsCheckProgram *program, uint32_t entry_module, bool tests, MirModule *module,
+                               MsStrBuild *why);
+/* Spike: writes the optimized MIR of the functions under `only` as Lean definitions (`ms build --emit lean`). */
+bool ms_backend_lean(MsCheckProgram *program, uint32_t entry_module, bool tests, MsSpan only, MsStrBuild *out,
+                     MsStrBuild *why);
+
 /* What the unit build (cli/units.c) shares with the rest of the back end. */
 /* The passes from lowered MIR to a finished module; `data` is the caller's to free. */
 bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why);
