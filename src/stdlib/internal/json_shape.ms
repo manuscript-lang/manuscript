@@ -52,7 +52,7 @@ export fn sh_read_u8(p ConstPtr[Void]) UInt8 {
 }
 
 // The address `off` bytes past `base`.
-fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
+export fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
 	return msstd_sh_add(base, off.to_int() or 0)
 }
 

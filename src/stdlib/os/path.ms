@@ -195,10 +195,6 @@ fn Dialect.compile_glob(pattern &String) Glob! {
 	return ok(Glob(compiled: compile_glob_raw(self.windows, pattern)?))
 }
 
-fn host_windows() Bool {
-	return path_host_windows()
-}
-
 fn parse_in(windows Bool, original &String) PathParts {
 	if windows { return parse_core(true, slash(true, original), original) }
 	return parse_core(false, original, original)
@@ -318,58 +314,58 @@ export fn windows() PathOperations {
 
 // Returns the final path component, excluding trailing separators.
 export fn basename(path &String) String {
-	return basename_in(host_windows(), path)
+	return basename_in(path_host_windows(), path)
 }
 
 // Returns the basename with `suffix` removed when it matches exactly. A suffix equal to
 // the whole basename is not removed.
 export fn basename_without(path, suffix &String) String {
-	return basename_without_in(host_windows(), path, suffix)
+	return basename_without_in(path_host_windows(), path, suffix)
 }
 
 // Returns the directory portion of a path, or `.` when it has none.
 export fn dirname(path &String) String {
-	return dirname_in(host_windows(), path)
+	return dirname_in(path_host_windows(), path)
 }
 
 // Returns the final extension, including its leading dot, or an empty string.
 export fn extension(path &String) String {
-	return extension_in(host_windows(), path)
+	return extension_in(path_host_windows(), path)
 }
 
 // Reports whether a path is absolute according to the host path rules.
 export fn is_absolute(path &String) Bool {
-	return is_absolute_in(host_windows(), path)
+	return is_absolute_in(path_host_windows(), path)
 }
 
 // Joins path parts using the host separator and normalizes the result.
 export fn join(parts &List[String]) String {
-	return join_in(host_windows(), parts)
+	return join_in(path_host_windows(), parts)
 }
 
 // Normalizes separators and dot segments without accessing the filesystem.
 export fn normalize(path &String) String {
-	return normalize_in(host_windows(), path)
+	return normalize_in(path_host_windows(), path)
 }
 
 // Computes a relative path from `base` to `target` using host path rules.
 export fn relative(base, target &String) String! {
-	return relative_in(host_windows(), base, target)
+	return relative_in(path_host_windows(), base, target)
 }
 
 // Resolves path parts against a base using host path conventions.
 export fn resolve(base &String, parts &List[String]) String! {
-	return resolve_in(host_windows(), base, parts)
+	return resolve_in(path_host_windows(), base, parts)
 }
 
 // Splits a path into its root, directory, base, extension, and name.
 export fn parse(path &String) PathParts {
-	return parse_in(host_windows(), path)
+	return parse_in(path_host_windows(), path)
 }
 
 // Formats parsed path components as a path string.
 export fn format(parts &PathParts) String {
-	return format_in(host_windows(), parts)
+	return format_in(path_host_windows(), parts)
 }
 
 // Returns the final component without its extension: `stem("a/b.tar.gz")` is `"b.tar"`
@@ -394,24 +390,24 @@ export fn with_extension(path, extension &String) String {
 
 // Returns the host's path separator.
 export fn separator() String {
-	return if host_windows() { "\\" } else { "/" }
+	return if path_host_windows() { "\\" } else { "/" }
 }
 
 // Returns the host's path-list delimiter.
 export fn delimiter() String {
-	return if host_windows() { ";" } else { ":" }
+	return if path_host_windows() { ";" } else { ":" }
 }
 
 // On Windows, returns the `\\?\` namespaced form of an absolute path; elsewhere, and
 // for other paths, returns the path unchanged.
 export fn to_namespaced_path(path &String) String {
-	return namespaced_in(host_windows(), path)
+	return namespaced_in(path_host_windows(), path)
 }
 
 // Tests a path against a glob pattern. To test many paths against one pattern, compile
 // it once with `compile_glob`.
 export fn matches_glob(path, pattern &String) Bool! {
-	return glob_in(host_windows(), path, pattern)
+	return glob_in(path_host_windows(), path, pattern)
 }
 
 // A compiled glob pattern that can be reused across paths. It matches `*`, `?`, `[...]`
@@ -430,5 +426,5 @@ fn Glob.matches(path &String) Bool! {
 
 // Compiles a glob pattern under the host path rules. Malformed patterns return EINVAL.
 export fn compile_glob(pattern &String) Glob! {
-	return ok(Glob(compiled: compile_glob_raw(host_windows(), pattern)?))
+	return ok(Glob(compiled: compile_glob_raw(path_host_windows(), pattern)?))
 }

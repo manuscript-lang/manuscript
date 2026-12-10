@@ -182,9 +182,7 @@ fn Duration.to_hours() Float {
 
 // An instant on a monotonic clock; it is not a calendar timestamp.
 export type Instant {
-	// The clock the reading belongs to; instants from different domains do not compare.
-	domain Int
-	// Nanoseconds on that clock.
+	// Nanoseconds on the monotonic clock.
 	tick Int
 }
 
@@ -200,7 +198,7 @@ fn Instant.difference(other &Instant) Duration {
 }
 
 // Returns -1 when this instant is earlier than `other`, 0 when equal and 1 when
-// later. Instants from different clock domains fault.
+// later.
 fn Instant.compare(other &Instant) Int {
 	return time_instant_compare(self, other)
 }

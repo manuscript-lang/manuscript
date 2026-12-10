@@ -452,11 +452,6 @@ fn complex_byte(b UInt8) Bool {
 	return b == 35 or b == 34 or b == 39 or b == 91 or b == 93 or b == 123 or b == 125
 }
 
-// Whether the byte at `at` is a colon followed by a space or the end of the line.
-fn key_colon(data &Bytes, at, end UInt) Bool {
-	return data.get(at) == 58 and (at + 1 == end or data.get(at + 1) == 32)
-}
-
 // Whether the byte at `at` starts a sequence entry: a dash followed by a space or the
 // end.
 fn dash_start(data &Bytes, at, end UInt) Bool {

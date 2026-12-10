@@ -264,7 +264,7 @@ Interpolation and direct `to_string()` conversion use the forms below, independe
 | Interface view | Conversion of its underlying receiver |
 | Function | `[function]`, including bound methods; the function is not called |
 | Duration | Human-readable units, such as `2s`, `250ms`, or `0s` |
-| Instant | A type displaying its clock `domain` and nanosecond `tick` |
+| Instant | A type displaying its nanosecond `tick` |
 | BigInt | Base-ten integer digits |
 | Timestamp | UTC RFC 3339 text with fractional seconds as needed |
 | Regex | Pattern text |

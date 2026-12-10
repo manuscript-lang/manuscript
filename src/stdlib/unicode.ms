@@ -62,19 +62,15 @@ export fn is_digit(scalar Int) Bool {
 
 // Reports whether the scalar is punctuation (general category P).
 export fn is_punctuation(scalar Int) Bool {
-	return in_category(scalar, "P")
+	return unicode_in_category(scalar, "P")
 }
 
 // Reports whether the scalar is a symbol (general category S).
 export fn is_symbol(scalar Int) Bool {
-	return in_category(scalar, "S")
+	return unicode_in_category(scalar, "S")
 }
 
 // Reports whether the scalar is a combining mark (general category M).
 export fn is_mark(scalar Int) Bool {
-	return in_category(scalar, "M")
-}
-
-fn in_category(scalar Int, category &String) Bool {
-	return unicode_in_category(scalar, category)
+	return unicode_in_category(scalar, "M")
 }

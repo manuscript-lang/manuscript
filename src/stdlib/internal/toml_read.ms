@@ -96,7 +96,7 @@ fn reject(reader &Reader, reason &String) Error {
 	return invalid(reader.lex, reason)
 }
 
-fn limit_exceeded() Error {
+export fn limit_exceeded() Error {
 	return Error("TOML limit exceeded", kind: "EOVERFLOW")
 }
 

@@ -24,19 +24,16 @@ MAX_TRAILER_BYTES UInt := 8192
 export type H1BodyFeedResult {
 	ok, progress Bool
 	used UInt
-	error_text String
 }
 
 // The result of feeding `used` bytes without a fault.
 fn fed(progress Bool, used UInt) H1BodyFeedResult {
-	return H1BodyFeedResult(ok: true, progress: progress, used: used, error_text: "")
+	return H1BodyFeedResult(ok: true, progress: progress, used: used)
 }
 
 // The result of a fault found after reading `used` bytes.
-fn faulted(used UInt, text &String) H1BodyFeedResult {
-	return H1BodyFeedResult(
-		ok: false, progress: true, used: used, error_text: text.clone()
-	)
+fn faulted(used UInt) H1BodyFeedResult {
+	return H1BodyFeedResult(ok: false, progress: true, used: used)
 }
 
 fn u8(hold b &Bytes, i UInt) Int {
@@ -103,25 +100,24 @@ fn var H1BodyDecoder.reset_line() Void {
 
 // Reads a byte of a chunk-size or trailer line other than its end; returns the fault,
 // or empty.
-fn var H1BodyDecoder.add_line_byte(b Int) String {
+fn var H1BodyDecoder.add_line_byte(b Int) Bool {
 	if self.state == H1_DEC_SIZE {
 		self.size_len += 1
-		if self.size_len > MAX_CHUNK_LINE { return "chunk header too large" }
+		if self.size_len > MAX_CHUNK_LINE { return false }
 	} else {
 		self.trailer_len += 1
-		if self.trailer_len > MAX_TRAILER_BYTES { return "chunk trailers too large" }
+		if self.trailer_len > MAX_TRAILER_BYTES { return false }
 	}
 
 	self.line.append(to_u8(b))
-	return ""
+	return true
 }
 
-// Ends a chunk-size line of `clean_len` bytes (without CRLF); returns the fault, or
-// empty.
-fn var H1BodyDecoder.end_size_line(clean_len UInt) String {
+// Ends a chunk-size line of `clean_len` bytes (without CRLF); returns false on a fault.
+fn var H1BodyDecoder.end_size_line(clean_len UInt) Bool {
 	size := parse_chunk_size_slice(self.line.view(0, clean_len))
 	self.reset_line()
-	if size < 0 { return "invalid chunk size" }
+	if size < 0 { return false }
 
 	if size == 0 {
 		self.state = H1_DEC_TRAILER
@@ -130,41 +126,37 @@ fn var H1BodyDecoder.end_size_line(clean_len UInt) String {
 		self.state = H1_DEC_DATA
 	}
 
-	return ""
+	return true
 }
 
 // Ends a trailer line of `clean_len` bytes; an empty one ends the body.
-fn var H1BodyDecoder.end_trailer_line(clean_len UInt) String {
+fn var H1BodyDecoder.end_trailer_line(clean_len UInt) Bool {
 	if clean_len == 0 {
 		self.line.clear()
 		self.state = H1_DEC_DONE
-		return ""
+		return true
 	}
 
 	valid := valid_trailer_slice(self.line.view(0, clean_len))
 	self.line.clear()
-	return if valid { "" } else { "invalid chunk trailer" }
+	return valid
 }
 
-// Ends the line being read at its `\n`; returns the fault, or empty.
-fn var H1BodyDecoder.end_line() String {
+// Ends the line being read at its `\n`; returns false on a fault.
+fn var H1BodyDecoder.end_line() Bool {
 	size_state := self.state == H1_DEC_SIZE
 	ll := self.line.length()
 
 	if ll == 0 or self.line.get(ll - 1).to_int() != 13 {
 		self.reset_line()
-		return if size_state {
-			"chunk size line must end with CRLF"
-		} else {
-			"trailer line must end with CRLF"
-		}
+		return false
 	}
 
 	clean_len := ll - 1
 
 	if has_bare_cr(self.line.view(0, clean_len)) {
 		self.reset_line()
-		return if size_state { "bare CR in chunk size line" } else { "bare CR in trailer" }
+		return false
 	}
 
 	if size_state { return self.end_size_line(clean_len) }
@@ -172,24 +164,24 @@ fn var H1BodyDecoder.end_line() String {
 	return self.end_trailer_line(clean_len)
 }
 
-// Reads the byte after chunk data, which has to be CRLF; returns the fault, or empty.
-fn var H1BodyDecoder.data_end_byte(b Int) String {
+// Reads the byte after chunk data, which has to be CRLF; returns false on a fault.
+fn var H1BodyDecoder.data_end_byte(b Int) Bool {
 	if self.size_len == 0 {
-		if b != 13 { return "invalid chunk ending" }
+		if b != 13 { return false }
 
 		self.size_len = 1
-		return ""
+		return true
 	}
 
-	if b != 10 { return "invalid chunk ending" }
+	if b != 10 { return false }
 
 	self.state = H1_DEC_SIZE
 	self.size_len = 0
-	return ""
+	return true
 }
 
-// Reads one byte that is not chunk data; returns the fault, or empty.
-fn var H1BodyDecoder.control_byte(b Int) String {
+// Reads one byte that is not chunk data; returns false on a fault.
+fn var H1BodyDecoder.control_byte(b Int) Bool {
 	if self.state == H1_DEC_DATA_END { return self.data_end_byte(b) }
 	if b == 10 { return self.end_line() }
 
@@ -232,9 +224,7 @@ fn var H1BodyDecoder.feed_chunked(
 		b := u8(raw, used)
 		used += 1
 		progress = true
-
-		fault := self.control_byte(b)
-		if not fault.is_empty() { return faulted(used, fault) }
+		if not self.control_byte(b) { return faulted(used) }
 	}
 
 	return fed(progress, used)
