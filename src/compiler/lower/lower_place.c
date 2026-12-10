@@ -30,22 +30,15 @@ static bool names_place(LowerFn *fn, const MsExpr *expr) {
 static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
   const MsExpr *callee = fn_call_callee(expr);
-  LowerTarget target = {0};
-  const bool operation = call->callee.kind == MS_REF_OPERATION && callee->kind == MS_E_MEMBER;
-  if (call->arg_count > LOWER_MAX_ARGS || (!operation && !fn_callee_target(fn, call, &target))) return false;
+  LowerTarget target;
+  if (call->arg_count > LOWER_MAX_ARGS || !fn_callee_target(fn, call, &target)) return false;
   target.place = true;
   MirValue args[LOWER_MAX_ARGS];
-  const bool recv = (call->callee.kind == MS_REF_METHOD || operation) && callee->kind == MS_E_MEMBER;
-  /* An interface value is its own address: it holds the address of what is behind it. */
-  const bool dynamic = operation && fn_ty_data(fn, fn_type(fn, fn_read_type(fn, callee->u.member.left)))->kind == MK_IFACE;
+  const bool recv = call->callee.kind == MS_REF_METHOD && callee->kind == MS_E_MEMBER;
   for (uint32_t at = 0; at < call->arg_count; at++) {
     const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
     if (written == NULL && recv && at == 0) written = callee->u.member.left;
     if (written == NULL) return false;
-    if (dynamic && (at == 0 || fn_ty_data(fn, fn_type(fn, fn_read_type(fn, written)))->kind == MK_IFACE)) {
-      if ((args[at] = fn_expr(fn, written, LW_BORROW)) == MIR_NONE) return false;
-      continue;
-    }
     /* The function takes every parameter it does not consume by address. A `var` or held argument gives its own
      * address, so a change through the result reaches it; any other argument is a value put in a slot here. */
     const uint8_t flags = call->args[at].flags;
@@ -56,22 +49,7 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
     if (value == MIR_NONE) return false;
     args[at] = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
   }
-  if (dynamic) {
-    const MirTyData *iface = fn_ty_data(fn, fn_val_ty(fn, args[0]));
-    const uint32_t index = fn_operation_index(fn, callee, call->callee.index);
-    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-    *addr = fn_emit(fn, MOP_Call, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = iface->id, .b = index}, MIR_PTR);
-    fn_unwind_site(fn, *addr);
-    return !fn->failed;
-  }
-  uint32_t func = MIR_NONE;
-  if (operation) {
-    /* The operation of a type known here: the address form of the method that type has for it. */
-    func = lower_operation_method(fn->cx, fn_subst(fn, fn_read_type(fn, callee->u.member.left)), callee->u.member.name, NULL, 0, fn_subst(fn, call->callee_ty), true);
-    if (func != MIR_NONE && fn->cx->module->funcs.ptr[func].ret != MIR_PTR) func = MIR_NONE;
-  } else {
-    func = fn_target_instance(fn, expr, call, &target);
-  }
+  const uint32_t func = fn_target_instance(fn, expr, call, &target);
   if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, args)) return false;
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   *addr = mir_b_call(&fn->b, func, args, call->arg_count);

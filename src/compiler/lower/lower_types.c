@@ -218,17 +218,6 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].ret_borrowed = declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
                               mir_needs_drop(cx->module, methods[i].ret);
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
-    if (ms_own_written_place(cx->program, fn, written) != MS_PLACE_NONE) {
-      /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
-       * not consume by address. */
-      methods[i].ret = MIR_PTR;
-      methods[i].ret_borrowed = false;
-      /* An interface value already holds the address of what is behind it. */
-      for (size_t p = 0; p < count; p++) {
-        if ((params[p].flags & MS_PARAM_MOVE) == 0 && mir_ty_data(cx->module, methods[i].params[p])->kind != MK_IFACE) methods[i].params[p] = MIR_PTR;
-      }
-      continue;
-    }
     if (ms_own_written_ok_is_ref(cx->program, written)) {
       const MirTy variant = lower_result_view(cx, &subst, ms_ty_result(&cx->program->types, fn));
       if (variant != methods[i].ret) {
@@ -674,7 +663,7 @@ static const MsMethodEntry *resolve_operation(Lower *cx, MsTy receiver, MsName n
 }
 
 static uint32_t method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs,
-                                MsTy instantiated, bool place) {
+                                MsTy instantiated) {
   MsTy bound[16] = {0};
   const size_t count = entry->variables.len;
   if (count > 16 || !ms_check_unify(&cx->program->types, entry->receiver, receiver, entry->variables.ptr, count, bound))
@@ -685,23 +674,22 @@ static uint32_t method_function(Lower *cx, const MsMethodEntry *entry, MsTy rece
     (void)ms_check_unify(&cx->program->types, params[at].ty, args[at], entry->variables.ptr, count, bound);
   if (instantiated != MS_TY_NONE)
     (void)ms_check_unify(&cx->program->types, entry->ty, instantiated, entry->variables.ptr, count, bound);
-  LowerTarget target = lower_method_target(entry);
-  target.place = place && lower_target_place(cx, &target) != MS_PLACE_NONE;
+  const LowerTarget target = lower_method_target(entry);
   return lower_instance(cx, &target, bound, (uint32_t)count, NULL);
 }
 
 uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs,
-                                MsTy instantiated, bool place) {
+                                MsTy instantiated) {
   const MsMethodEntry *entry = resolve_operation(cx, receiver, name);
   return entry != NULL && ms_func_has_body(&entry->source->func)
-             ? method_function(cx, entry, receiver, args, nargs, instantiated, place)
+             ? method_function(cx, entry, receiver, args, nargs, instantiated)
              : MIR_NONE;
 }
 
 uint32_t lower_named_method(Lower *cx, MsTy receiver, MsHook hook) {
   MsName name = MS_NAME_EMPTY;
   if (!ms_names_find(cx->program->names, ms_span_of_text(ms_hook_name(hook)), &name)) return MIR_NONE;
-  return lower_operation_method(cx, receiver, name, NULL, 0, MS_TY_NONE, false);
+  return lower_operation_method(cx, receiver, name, NULL, 0, MS_TY_NONE);
 }
 
 uint32_t lower_own_method(Lower *cx, MsTy receiver, MsProperty property) {
@@ -726,8 +714,7 @@ static void unwrap_iface_self(MirBuilder *b, MirValue *args, uint32_t at, MirTy 
   else
     mir_b_unreachable(b);
   mir_b_switch_to(b, yes);
-  const MirValue data = mir_b_emit1(b, MOP_Leaf, args[at], mir_imm_kind(MWD_DATA), MIR_PTR);
-  args[at] = target_ty == MIR_PTR ? data : mir_b_load(b, data, target_ty);
+  args[at] = mir_b_load(b, mir_b_emit1(b, MOP_Leaf, args[at], mir_imm_kind(MWD_DATA), MIR_PTR), target_ty);
 }
 
 static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName name, bool changes_receiver,
@@ -748,13 +735,11 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&b, args, target.nparams);
   const MirValue block = args[0];
-  /* A function that returns the address of a part takes its receiver by address, as the table hands it over. */
-  const bool by_address = changes_receiver || (target.ret == MIR_PTR && sig->ret == MIR_PTR && target.params[0].ty == MIR_PTR);
-  if (!by_address) args[0] = mir_b_load_or_take(&b, args[0], data_ty, target.params[0].mode == MM_MOVE);
+  if (!changes_receiver) args[0] = mir_b_load_or_take(&b, args[0], data_ty, target.params[0].mode == MM_MOVE);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++)
     if (params[i].ty != target.params[i].ty) unwrap_iface_self(&b, args, i, target.params[i].ty, own, target.ret);
   const MirValue result = mir_b_call(&b, method, args, target.nparams);
-  if (!by_address && target.params[0].mode == MM_MOVE)
+  if (!changes_receiver && target.params[0].mode == MM_MOVE)
     (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   mir_b_ret(&b, result);
   return lower_b_finish(&b);
@@ -815,7 +800,7 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, 
           native_thunk(cx, receiver, operation, sig, recv_ty,
                        lower_fmt_name(cx, "%.*s.native.%zu", (int)base.len, (const char *)base.ptr, i), iface_ty, own);
     } else {
-      methods[i] = method_function(cx, entry, receiver, NULL, 0, MS_TY_NONE, sig->ret == MIR_PTR);
+      methods[i] = method_function(cx, entry, receiver, NULL, 0, MS_TY_NONE);
       if (methods[i] != MIR_NONE) {
         const MsSpan mname = ms_names_span(&cx->module->names, cx->module->funcs.ptr[methods[i]].name);
         methods[i] = method_thunk(cx, methods[i], recv_ty,
@@ -844,43 +829,6 @@ uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy if
   const uint32_t vtable = build_vtable(cx, subst, receiver, iface, name);
   cx->vtables.ptr[id] = vtable;
   return vtable;
-}
-
-/* The reader of an interface operation that returns an address, as a function has one (lower_func.c): it takes
- * the interface value and each argument by value, calls the operation with their addresses, and loads the part as
- * a borrowed value. A call that only reads the result goes through it. */
-uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params, uint32_t nparams, MirTy ret) {
-  const MirTyData *data = mir_ty_data(cx->module, iface_ty);
-  const MirMethodSig *sig = &cx->module->ifaces.ptr[data->id].methods[index];
-  const MsSpan iface = ms_names_span(&cx->module->names, cx->module->ifaces.ptr[data->id].name);
-  const MsSpan op = ms_names_span(&cx->module->names, sig->name);
-  MsStrBuild key = ms_strbuild_new();
-  ms_strbuild_printf(&key, "%.*s.%.*s.read", (int)iface.len, (const char *)iface.ptr, (int)op.len, (const char *)op.ptr);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&key));
-  const MsName id = ms_names_intern(&cx->vtable_keys, ms_strbuild_span(&key));
-  ms_strbuild_free(&key);
-  if (id < cx->vtables.len) return cx->vtables.ptr[id];
-  mir_idlist_push(&cx->vtables, MIR_NONE);
-  if (nparams > LOWER_MAX_ARGS) return (void)lower_fail(cx, "an interface operation takes too many arguments"), MIR_NONE;
-  MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
-  for (uint32_t i = 0; i < nparams; i++) mp[i] = (MirParam){params[i], (uint8_t)(i > 0 && mir_owns(sig->owned, i - 1) ? MM_MOVE : MM_BORROW)};
-  const MirFunc stub = {.name = name, .params = mp, .nparams = nparams, .ret = ret, .ret_borrowed = mir_needs_drop(cx->module, ret)};
-  LowerFn fn = lower_fn_begin(cx, 0, &stub, MFK_NORMAL, 0, false);
-  fn.b.func.linkage = ML_INTERNAL;
-  fn.b.func.loc.file = MIR_NONE;
-  MirValue args[LOWER_MAX_ARGS];
-  mir_b_params(&fn.b, args, nparams);
-  for (uint32_t i = 1; i < nparams; i++) {
-    if (i - 1 < sig->nparams && sig->params[i - 1] == MIR_PTR && params[i] != MIR_PTR) args[i] = mir_b_ptr_of(&fn.b, args[i]);
-  }
-  const MirValue addr = mir_b_emit(&fn.b, MOP_Call, args, nparams, (MirImm){.tag = MI_METHOD, .a = data->id, .b = index}, MIR_PTR);
-  fn_unwind_site(&fn, addr); /* a fault inside leaves no address to read */
-  const MirValue part = nullable ? lower_opt_view_at(&fn.b, addr, ret)
-                        : mir_ty_data(cx->module, ret)->kind == MK_VOID ? mir_b_unit(&fn.b) : mir_b_load(&fn.b, addr, ret);
-  mir_b_ret(&fn.b, part);
-  const uint32_t func = lower_b_finish(&fn.b);
-  cx->vtables.ptr[id] = func;
-  return func;
 }
 
 static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConversion *conv, MirValue value) {

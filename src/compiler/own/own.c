@@ -357,11 +357,6 @@ static const MsMethod *find_method(const MsCheckProgram *program, const MsRef *r
   return entry != NULL ? entry->source : find_iface_method(program, ref);
 }
 
-const MsFunc *ms_own_operation_func(const MsCheckProgram *program, const MsRef *ref) {
-  const MsMethod *op = find_method(program, ref);
-  return op != NULL ? &op->func : NULL;
-}
-
 static bool has_ref(const MsTypeRef *t) {
   if (t == NULL) return false;
   if (t->is_ref) return true;

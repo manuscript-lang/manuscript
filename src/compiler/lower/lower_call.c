@@ -434,7 +434,7 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
   MsTy written[16] = {0};
   const uint32_t nwritten = expr->u.call.args.len < 16 ? (uint32_t)expr->u.call.args.len : 16;
   for (uint32_t at = 0; at < nwritten; at++) written[at] = fn_subst(fn, fn_read_type(fn, expr->u.call.args.ptr[at].value));
-  const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, written, nwritten, fn_subst(fn, call->callee_ty), false);
+  const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, written, nwritten, fn_subst(fn, call->callee_ty));
   if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) {
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);
     fn_own_result(fn, result);
@@ -467,15 +467,6 @@ static MirValue call_operation(LowerFn *fn, const MsExpr *expr, const MsCall *ca
   const uint32_t index = fn_operation_index(fn, fn_call_callee(expr), call->callee.index);
   const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[data->id];
   const MirTy declared = index < iface->nmethods ? iface->methods[index].ret : ret;
-  const MsPlaceResult place = index < iface->nmethods ? ms_own_call_place(fn->cx->program, fn->facts, expr) : MS_PLACE_NONE;
-  if (place != MS_PLACE_NONE) {
-    /* The operation returns the address of a part: a call that only reads it goes through the operation's reader. */
-    MirTy given[LOWER_MAX_ARGS];
-    if (call->arg_count > LOWER_MAX_ARGS) return fn_fail_val(fn, "an interface operation takes too many arguments");
-    for (uint32_t at = 0; at < call->arg_count; at++) given[at] = fn_val_ty(fn, args[at]);
-    const uint32_t reader = lower_operation_reader(fn->cx, fn_val_ty(fn, args[0]), index, place == MS_PLACE_NULLABLE, given, call->arg_count, ret);
-    return reader == MIR_NONE ? fn_fail_val(fn, "an interface operation's reader could not be built") : mir_b_call(&fn->b, reader, args, call->arg_count);
-  }
   const MirValue result = fn_emit(fn, MOP_Call, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = data->id, .b = index}, declared);
   return declared == ret ? result : fn_view_as_plain(fn, result, ret);
 }
