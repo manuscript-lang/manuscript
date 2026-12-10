@@ -9,6 +9,7 @@ import (
 	parse_int from "@std/math/math.ms",
 
 	signed from "@std/internal/runtime/count.ms",
+	greater, lesser from "@std/internal/runtime/order.ms",
 )
 
 /*
@@ -91,14 +92,12 @@ fn BigRat.compare(other &BigRat) Int {
 
 // Returns the lesser value, or this value when they compare equal.
 fn BigRat.min(other &BigRat) BigRat {
-	if other.compare(self) < 0 { return other.clone() }
-	return self.clone()
+	return lesser(self, other).clone()
 }
 
 // Returns the greater value, or this value when they compare equal.
 fn BigRat.max(other &BigRat) BigRat {
-	if other.compare(self) > 0 { return other.clone() }
-	return self.clone()
+	return greater(self, other).clone()
 }
 
 // Returns the exact power. A negative exponent returns the reciprocal power, so zero
@@ -455,14 +454,12 @@ fn BigFloat.compare(other &BigFloat) Int {
 
 // Returns the lesser value, or this value when they compare equal.
 fn BigFloat.min(other &BigFloat) BigFloat {
-	if other.compare(self) < 0 { return other.clone() }
-	return self.clone()
+	return lesser(self, other).clone()
 }
 
 // Returns the greater value, or this value when they compare equal.
 fn BigFloat.max(other &BigFloat) BigFloat {
-	if other.compare(self) > 0 { return other.clone() }
-	return self.clone()
+	return greater(self, other).clone()
 }
 
 // Returns the exact value as a fraction.

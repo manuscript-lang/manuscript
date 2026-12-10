@@ -10,6 +10,7 @@ import (
 	ReadStream from "@std/io/io.ms",
 
 	out_of_range from "@std/internal/runtime/errors.ms",
+	clamped, greater, lesser from "@std/internal/runtime/order.ms",
 	msrt_promise_sleep from "@std/internal/runtime/promises.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	LocalFields,
@@ -106,27 +107,19 @@ fn Duration.compare(other &Duration) Int {
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
 fn hold Duration.min(hold other &Duration) &Duration {
-	if other.compare(self) < 0 { return other }
-	return self
+	return lesser(self, other)
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
 fn hold Duration.max(hold other &Duration) &Duration {
-	if other.compare(self) > 0 { return other }
-	return self
+	return greater(self, other)
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
 fn hold Duration.clamp(hold low, high &Duration) &Duration {
-	if low.compare(high) > 0 {
-		panic("clamp: low must not be greater than high")
-	}
-	if self.compare(low) < 0 { return low }
-	if self.compare(high) > 0 { return high }
-
-	return self
+	return clamped(self, low, high)
 }
 
 // Converts this duration to an integer number of nanoseconds.
@@ -208,27 +201,19 @@ fn Instant.compare(other &Instant) Int {
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
 fn hold Instant.min(hold other &Instant) &Instant {
-	if other.compare(self) < 0 { return other }
-	return self
+	return lesser(self, other)
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
 fn hold Instant.max(hold other &Instant) &Instant {
-	if other.compare(self) > 0 { return other }
-	return self
+	return greater(self, other)
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
 fn hold Instant.clamp(hold low, high &Instant) &Instant {
-	if low.compare(high) > 0 {
-		panic("clamp: low must not be greater than high")
-	}
-	if self.compare(low) < 0 { return low }
-	if self.compare(high) > 0 { return high }
-
-	return self
+	return clamped(self, low, high)
 }
 
 // Whole seconds and a nanosecond remainder of a nanosecond count, which may lie
@@ -403,27 +388,19 @@ fn Timestamp.compare(other &Timestamp) Int {
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
 fn hold Timestamp.min(hold other &Timestamp) &Timestamp {
-	if other.compare(self) < 0 { return other }
-	return self
+	return lesser(self, other)
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
 fn hold Timestamp.max(hold other &Timestamp) &Timestamp {
-	if other.compare(self) > 0 { return other }
-	return self
+	return greater(self, other)
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
 fn hold Timestamp.clamp(hold low, high &Timestamp) &Timestamp {
-	if low.compare(high) > 0 {
-		panic("clamp: low must not be greater than high")
-	}
-	if self.compare(low) < 0 { return low }
-	if self.compare(high) > 0 { return high }
-
-	return self
+	return clamped(self, low, high)
 }
 
 // Breaks this timestamp into calendar fields in a time zone: `"UTC"`, `"Local"`, an

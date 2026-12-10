@@ -1,4 +1,4 @@
-import panic from "@std/core.ms"
+import clamped, greater, lesser from "@std/internal/runtime/order.ms"
 
 // Ordering methods for the built-in scalars and String: `a.min(b)`, `a.max(b)` and
 // `a.clamp(low, high)`. Each is written once over `compare` on the `Ordered` set and
@@ -22,24 +22,4 @@ fn Ordered.max(other &Self) Self {
 // a programming fault. Example: `(15).clamp(0, 10)` is `10`.
 fn Ordered.clamp(low, high &Self) Self {
 	return clamped(self, low, high).clone()
-}
-
-fn lesser[T Comparable](hold left, right &T) &T {
-	if right.compare(left) < 0 { return right }
-	return left
-}
-
-fn greater[T Comparable](hold left, right &T) &T {
-	if right.compare(left) > 0 { return right }
-	return left
-}
-
-fn clamped[T Comparable](hold value, low, high &T) &T {
-	if low.compare(high) > 0 {
-		panic("clamp: low must not be greater than high")
-	}
-	if value.compare(low) < 0 { return low }
-	if value.compare(high) > 0 { return high }
-
-	return value
 }

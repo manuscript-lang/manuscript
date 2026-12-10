@@ -5,6 +5,7 @@ import (
 	msrt_bytes_rare,
 	msrt_bytes_rfind from "@std/internal/runtime/bytes.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
@@ -260,7 +261,7 @@ fn String.equal_fold(other &String) Bool {
 		a := left.get(at)
 		b := right.get(at)
 		if a >= 128 or b >= 128 { return fold_key(self) == fold_key(other) }
-		if ascii_lower(a) != ascii_lower(b) { return false }
+		if ascii_lower(a.to_int()) != ascii_lower(b.to_int()) { return false }
 
 		at += 1
 	}
@@ -268,10 +269,6 @@ fn String.equal_fold(other &String) Bool {
 	// A longer text keeps scalars the shorter one lacks, and no case mapping erases a
 	// scalar, so the keys differ in length.
 	return left.length() == right.length()
-}
-
-fn ascii_lower(b UInt8) UInt8 {
-	return if b >= 65 and b <= 90 { b + 32 } else { b }
 }
 
 // Capital sharp s (U+1E9E) uppercases to itself but is the capital form of "ß", so it
@@ -349,10 +346,6 @@ fn String.title() String {
 	return title_ascii(self, bytes)
 }
 
-fn is_ascii_letter(b UInt8) Bool {
-	return (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
-}
-
 // `title` for ASCII text: lowercase it once and copy the lowercase runs between the
 // first letters of words, which come from the uppercase alphabet by index.
 fn title_ascii(text &String, bytes &Bytes) String {
@@ -363,9 +356,9 @@ fn title_ascii(text &String, bytes &Bytes) String {
 
 	for i in 0..bytes.length() {
 		b := bytes.get(i)
-		word := is_ascii_letter(b) or (b >= 48 and b <= 57) or b == 39
+		word := ascii_letter(b.to_int()) or (b >= 48 and b <= 57) or b == 39
 
-		if word and not in_word and is_ascii_letter(b) {
+		if word and not in_word and ascii_letter(b.to_int()) {
 			out += lowered.view(copied, i)
 
 			letter := if b <= 90 { b.to_uint64() - 65 } else { b.to_uint64() - 97 }

@@ -48,3 +48,12 @@ export fn ascii_lower(c Int) Int {
 export fn ascii_upper(c Int) Int {
 	return if c >= 97 and c <= 122 { c - 32 } else { c }
 }
+
+// The value of `c` as a digit in bases up to 36 (`0`-`9`, then `a`-`z` either case),
+// or 36 when it is not one.
+export fn radix_digit(c Int) Int {
+	if ascii_digit(c) { return c - 48 }
+	if ascii_letter(c) { return ascii_lower(c) - 87 }
+
+	return 36
+}

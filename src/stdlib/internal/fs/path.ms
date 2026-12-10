@@ -7,6 +7,7 @@ import (
 
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
+	ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 )
 
 export FS_MAX_DEPTH UInt := 1024
@@ -79,15 +80,6 @@ export fn has_nul_text(text &String) Bool {
 	return text.view_bytes().index_of_byte(0) != null
 }
 
-fn ascii_lower_byte(b UInt8) UInt8 {
-	if b >= 65 and b <= 90 { return b + 32 }
-	return b
-}
-
-fn is_ascii_letter(b UInt8) Bool {
-	return (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
-}
-
 fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
 	if verbatim { return b == 92 }
 	return b == 47 or (windows and b == 92)
@@ -136,7 +128,7 @@ fn starts_device(path &Bytes) Bool {
 }
 
 fn starts_disk(path &Bytes) Bool {
-	return path.length() >= 2 and is_ascii_letter(path[0]) and path[1] == 58
+	return path.length() >= 2 and ascii_letter(path[0].to_int()) and path[1] == 58
 }
 
 // Skips the server and share elements of a UNC path that starts at `start`.
@@ -154,7 +146,9 @@ fn is_verbatim_unc(path &Bytes, at, first_end UInt) Bool {
 }
 
 fn is_verbatim_disk(path &Bytes, at, first_end UInt) Bool {
-	return first_end - at == 2 and is_ascii_letter(path[at]) and path[at + 1] == 58
+	return (
+		first_end - at == 2 and ascii_letter(path[at].to_int()) and path[at + 1] == 58
+	)
 }
 
 fn verbatim_prefix(path &Bytes) ParsedPrefix {
@@ -357,7 +351,7 @@ fn is_same_disk(first, second &Bytes, head, tail &ParsedPrefix) Bool {
 	return (
 		head.kind == PREFIX_DISK and tail.kind == PREFIX_DISK and head.length == 2
 		and tail.length == 2
-		and ascii_lower_byte(first[0]) == ascii_lower_byte(second[0])
+		and ascii_lower(first[0].to_int()) == ascii_lower(second[0].to_int())
 	)
 }
 
