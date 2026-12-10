@@ -7,11 +7,11 @@ type Box[T] {
 	value T
 }
 
-fn unwrap[T](hold box Box[T]) &T {
+fn unwrap[T](hold box &Box[T]) &T {
 	return box.value
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
 	return left == right
 }
 

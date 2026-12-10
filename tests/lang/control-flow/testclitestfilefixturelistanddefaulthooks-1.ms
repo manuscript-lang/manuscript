@@ -6,7 +6,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn println(message String) Void {
+fn println(message &String) Void {
 	void stdout().write(f"{message}\n").get()
 }
 

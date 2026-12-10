@@ -61,7 +61,7 @@ type Board {
     cells Array[Int, 9]
 }
 
-fn sum[N](a Array[Int, N]) Int {
+fn sum[N](a &Array[Int, N]) Int {
     var total = 0
     for x in a {
         total += x
@@ -330,7 +330,7 @@ Set `union`, `intersection`, `difference`, and `symmetric_difference` (values in
 ```manuscript
 import panic from "@std/core.ms"
 
-fn positives(values List[Int]) List[Int] {
+fn positives(values &List[Int]) List[Int] {
     result := values.filter(value => value > 0)
     return result
 }
@@ -370,7 +370,7 @@ Callbacks run sequentially in the caller's context, and faults and cancellation 
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn increment_scores(scores Map[String, Int]) Map[String, Int] {
+fn increment_scores(scores &Map[String, Int]) Map[String, Int] {
     return scores.map((name, score) => score + 1)
 }
 ```

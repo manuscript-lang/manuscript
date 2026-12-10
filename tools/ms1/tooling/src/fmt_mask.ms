@@ -20,7 +20,7 @@ import (
 
 // --- Tab expansion & literal/block-comment masking ---
 
-export fn fmt_expand_indent_tabs(text String, lexed FmtLexed) String {
+export fn fmt_expand_indent_tabs(text &String, lexed &FmtLexed) String {
 	var str_ranges = List[ByteRange]()
 	var i = 0
 
@@ -91,7 +91,7 @@ export fn fmt_expand_indent_tabs(text String, lexed FmtLexed) String {
 	return parts.join("")
 }
 
-fn strip_columns(line String, columns Int) String? {
+fn strip_columns(line &String, columns Int) String? {
 	bs := line.view_bytes()
 	var taken = 0
 	var at = 0
@@ -125,7 +125,7 @@ fn strip_columns(line String, columns Int) String? {
 	return null
 }
 
-fn shift_lines(text String, before, after Int) String {
+fn shift_lines(text &String, before, after Int) String {
 	lines := fmt_split_lines(text)
 	var out = List[String]()
 	var i = 0
@@ -154,7 +154,7 @@ fn shift_lines(text String, before, after Int) String {
 	return out.join("\n")
 }
 
-export fn fmt_find_marker(text String) String {
+export fn fmt_find_marker(text &String) String {
 	var cp = 0xE000
 
 	while cp <= 0xF8FF {
@@ -181,7 +181,7 @@ export fn fmt_find_marker(text String) String {
 	return base
 }
 
-fn has_code_after_on_line(src String, offset Int) Bool {
+fn has_code_after_on_line(src &String, offset Int) Bool {
 	bs := src.view_bytes()
 	n := bs.length()
 	var i = offset
@@ -228,7 +228,7 @@ fn has_code_after_on_line(src String, offset Int) Bool {
 	return false
 }
 
-export fn fmt_placeholder(marker String, index Int, kind UInt8) String {
+export fn fmt_placeholder(marker &String, index Int, kind UInt8) String {
 	if kind == LIT_BLOCK_LINE {
 		return f"//{marker}{index}{marker}"
 	}
@@ -239,7 +239,7 @@ export fn fmt_placeholder(marker String, index Int, kind UInt8) String {
 	return f"\"{marker}{index}\""
 }
 
-export fn fmt_collect_lit_spans(src String, lexed FmtLexed) List[LitSpan] {
+export fn fmt_collect_lit_spans(src &String, lexed &FmtLexed) List[LitSpan] {
 	var spans = List[LitSpan]()
 	var i = 0
 
@@ -294,7 +294,7 @@ export fn fmt_collect_lit_spans(src String, lexed FmtLexed) List[LitSpan] {
 	return spans
 }
 
-export fn fmt_mask_spans(src, marker String, spans List[LitSpan]) String {
+export fn fmt_mask_spans(src, marker &String, spans &List[LitSpan]) String {
 	var parts = List[String]()
 	var copied = 0
 	var i = 0
@@ -317,7 +317,7 @@ export fn fmt_mask_spans(src, marker String, spans List[LitSpan]) String {
 }
 
 // The offset of the start of the line that ends at `before`.
-fn line_start_before(bs Bytes, before Int) Int {
+fn line_start_before(bs &Bytes, before Int) Int {
 	var i = before
 
 	while i > 0 {
@@ -328,7 +328,9 @@ fn line_start_before(bs Bytes, before Int) Int {
 	return 0
 }
 
-export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) String {
+export fn fmt_unmask_spans(
+	src, formatted, marker &String, spans &List[LitSpan]
+) String {
 	src_bs := src.view_bytes()
 	var acc = ""
 	var copied = 0

@@ -4,13 +4,13 @@ type Person {
 	label String
 }
 
-fn borrowed(hold items List[Person]) &String {
+fn borrowed(hold items &List[Person]) &String {
 	local := [Person(label: "x")]
 	p := local[0]
 	return p.label
 }
 
-fn direct(hold items List[Person]) &String {
+fn direct(hold items &List[Person]) &String {
 	local := [Person(label: "x")]
 	return local[0].label
 }

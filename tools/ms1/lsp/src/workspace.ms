@@ -30,7 +30,7 @@ export type Open {
 }
 
 // The text of the file at `path`: the open document's, else the file's.
-export fn text_of_file(docs List[Open], path String) String? {
+export fn text_of_file(docs &List[Open], path &String) String? {
 	for doc in docs {
 		if doc.path == path { return doc.text.clone() }
 	}
@@ -42,7 +42,7 @@ export fn text_of_file(docs List[Open], path String) String? {
 }
 
 // The uri of the file at `path`: the open document's, else the file uri.
-export fn uri_of_file(docs List[Open], path String) String {
+export fn uri_of_file(docs &List[Open], path &String) String {
 	for doc in docs {
 		if doc.path == path { return doc.uri.clone() }
 	}
@@ -50,7 +50,7 @@ export fn uri_of_file(docs List[Open], path String) String {
 }
 
 // The version of the open document at `path`, or -1 when it is not open.
-export fn version_of(docs List[Open], path String) Int {
+export fn version_of(docs &List[Open], path &String) Int {
 	for doc in docs {
 		if doc.path == path { return doc.version }
 	}
@@ -58,7 +58,7 @@ export fn version_of(docs List[Open], path String) Int {
 }
 
 // The nearest ancestor of `dir` holding `ms.toml`, or `dir`.
-export fn project_root(dir String) String {
+export fn project_root(dir &String) String {
 	manifest := find_enclosing_manifest(dir)
 	if manifest == null { return dir.clone() }
 
@@ -66,7 +66,7 @@ export fn project_root(dir String) String {
 }
 
 // Whether any part of the relative path is hidden or a dependency folder.
-fn skipped(relative String) Bool {
+fn skipped(relative &String) Bool {
 	for part in relative.split("/") {
 		if part.starts_with(".") or part == "node_modules" or part == "vendor" {
 			return true
@@ -76,7 +76,7 @@ fn skipped(relative String) Bool {
 }
 
 // The `.ms` files below `root`, sorted.
-fn files_below(root String) List[String] {
+fn files_below(root &String) List[String] {
 	found := glob(root, GlobOptions(patterns: ["**/*.ms"]))
 	if found.is_error() { return [] }
 
@@ -94,7 +94,7 @@ fn files_below(root String) List[String] {
 
 // The files of every project the open documents and the roots belong to, sorted, each
 // once.
-export fn workspace_files(docs List[Open], roots List[String]) List[String] {
+export fn workspace_files(docs &List[Open], roots &List[String]) List[String] {
 	var unique = Set[String]()
 	var out = List[String]()
 	var projects = docs.map(d => project_root(dirname(d.path)))
@@ -123,7 +123,7 @@ type Symbol {
 }
 
 fn mentions(
-	text, needle String
+	text, needle &String
 ) Bool => (needle.is_empty() or text.lower().contains(needle.lower()))
 
 fn kind_of(tag UInt8) Int {
@@ -135,7 +135,7 @@ fn kind_of(tag UInt8) Int {
 	return 12
 }
 
-fn compare_symbol(a, b Symbol) Int {
+fn compare_symbol(a, b &Symbol) Int {
 	if a.kind != b.kind { return a.kind - b.kind }
 	if a.uri != b.uri { return if a.uri < b.uri { -1 } else { 1 } }
 	if a.line != b.line { return a.line - b.line }
@@ -145,7 +145,7 @@ fn compare_symbol(a, b Symbol) Int {
 	return 0
 }
 
-fn symbol_of(item Symbol) SymbolInformation => SymbolInformation(
+fn symbol_of(item &Symbol) SymbolInformation => SymbolInformation(
 	item.name.clone(),
 	item.kind,
 	Location(
@@ -155,7 +155,9 @@ fn symbol_of(item Symbol) SymbolInformation => SymbolInformation(
 )
 
 // The `workspace/symbol` result.
-export fn workspace_symbols(docs List[Open], roots List[String], query String) String {
+export fn workspace_symbols(
+	docs &List[Open], roots &List[String], query &String
+) String {
 	var found = List[Symbol]()
 
 	for path in workspace_files(docs, roots) {

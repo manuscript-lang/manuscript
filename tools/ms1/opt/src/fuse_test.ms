@@ -102,7 +102,7 @@ fn build_then_sum(read_twice, reuse_step Bool) MirFunc {
 	return f
 }
 
-fn count_ops(f MirFunc, op UInt8) Int {
+fn count_ops(f &MirFunc, op UInt8) Int {
 	var n = 0
 	for blk in f.blocks {
 		for id in blk.insts {

@@ -16,12 +16,12 @@ fn move Marker.close() Void! {
 	self.path = "closed"
 }
 
-fn log_text(path String) String! {
+fn log_text(path &String) String! {
 	bytes := read_file(path).wait()?
 	return ok(expect_value(bytes.decode_utf8())?)
 }
 
-fn default_resource(path String) Int {
+fn default_resource(path &String) Int {
 	fallback := Marker(5, path.clone())
 	missing Marker? := null
 	return (missing or fallback).id

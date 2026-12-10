@@ -14,7 +14,7 @@ export type Fold {
 
 // Whether the last code on `line` is `{`: the line opens a block, whatever a trailing
 // comment says.
-fn line_opens_suite(line String) Bool {
+fn line_opens_suite(line &String) Bool {
 	bytes := line.view_bytes()
 	var in_text = false
 	var last = 0
@@ -44,7 +44,7 @@ fn line_opens_suite(line String) Bool {
 	return last == 123
 }
 
-fn indent_columns(line String) Int {
+fn indent_columns(line &String) Int {
 	bytes := line.view_bytes()
 	var columns = 0
 
@@ -63,10 +63,10 @@ fn indent_columns(line String) Int {
 	return columns
 }
 
-fn is_blank(line String) Bool => line.trim().is_empty()
+fn is_blank(line &String) Bool => line.trim().is_empty()
 
 // Source that does not lex keeps forgiving folding by indentation.
-fn fold_by_indentation(source String) List[Fold] {
+fn fold_by_indentation(source &String) List[Fold] {
 	lines := source.split("\n")
 	var folds = List[Fold]()
 
@@ -94,7 +94,7 @@ fn fold_by_indentation(source String) List[Fold] {
 }
 
 // The folding ranges of `source`, ordered by start and then end.
-export fn folding_ranges(source String) List[Fold] {
+export fn folding_ranges(source &String) List[Fold] {
 	lexed := build_fmt_tokens(source)
 	var folds = List[Fold]()
 

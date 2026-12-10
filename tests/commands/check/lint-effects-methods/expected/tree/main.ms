@@ -11,7 +11,7 @@ fn Challenge.spec() Bytes {
 	return read_file(f"{self.dir}/spec.md").wait().get()
 }
 
-fn load(c Challenge) UInt {
+fn load(c &Challenge) UInt {
 	return c.spec().length()
 }
 

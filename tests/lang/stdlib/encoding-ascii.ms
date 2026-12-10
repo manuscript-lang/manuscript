@@ -48,7 +48,7 @@ test "ASCII decoding preserves large offset views and rejects high byte tails" {
 	expected := "Az09 \n\u{0}\u{7f}".repeat(4096)
 	padded := ("é" + expected + "é").to_bytes()
 	data := padded.slice(2, 2 + expected.length())?
-	decode fn(Bytes) String! := ascii_decode
+	decode fn(&Bytes) String! := ascii_decode
 	expect_equal(decode(data)?, expected)?
 	expect_equal(decode(data)?, data.decode_utf8() or panic("called get() on null"))?
 	expect_equal(data.length(), expected.length())?

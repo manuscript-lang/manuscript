@@ -31,7 +31,7 @@ import (
 
 // The name a declared function is written with: the checker prefixes it with its module
 // (`m0__area`) and suffixes an instance with its arguments (`__M3`).
-export fn written_name(name String) String {
+export fn written_name(name &String) String {
 	var shown = name.clone()
 
 	if shown.starts_with("m") {
@@ -112,7 +112,7 @@ export type Parsed {
 	file GuideFile
 }
 
-fn line_of(source String, offset Int) Int {
+fn line_of(source &String, offset Int) Int {
 	bytes := source.view_bytes()
 	var line = 1
 	for i in 0..offset {
@@ -132,10 +132,10 @@ fn is_data_decl(tag UInt8) Bool {
 	return tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
 }
 
-export fn fact_key(file, kind, name String) String => f"{file}#{kind}#{name}"
+export fn fact_key(file, kind, name &String) String => f"{file}#{kind}#{name}"
 
 // The names a written type mentions, in the order it spells them.
-fn type_names(file GuideFile, node UInt32, var out List[String]) Void {
+fn type_names(file &GuideFile, node UInt32, var out List[String]) Void {
 	if node == AST_NONE { return }
 
 	ast := file.ast
@@ -167,15 +167,15 @@ fn type_names(file GuideFile, node UInt32, var out List[String]) Void {
 	}
 }
 
-fn field_slot(file GuideFile, f FieldRef) MapSlot {
+fn field_slot(file &GuideFile, f &FieldRef) MapSlot {
 	return MapSlot(name_of(file.ast, f.name), type_text(file, f.type_node, Receiver()))
 }
 
-fn field_text(file GuideFile, f FieldRef) String {
+fn field_text(file &GuideFile, f &FieldRef) String {
 	return f"{name_of(file.ast, f.name)}: {type_text(file, f.type_node, Receiver())}"
 }
 
-fn data_slots(file GuideFile, decl UInt32) List[MapSlot] {
+fn data_slots(file &GuideFile, decl UInt32) List[MapSlot] {
 	ast := file.ast
 	tag := ast.tag(decl)
 	if tag == NK_TYPE_DECL {
@@ -197,7 +197,7 @@ fn data_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	return interface_methods(file, decl).map(m => operation_slot(file, m))
 }
 
-fn operation_slot(file GuideFile, m UInt32) MapSlot {
+fn operation_slot(file &GuideFile, m UInt32) MapSlot {
 	ast := file.ast
 	ex := ast.rhs(m).to_int()
 	count := ast.extra[ex + 2].to_int()
@@ -211,7 +211,7 @@ fn operation_slot(file GuideFile, m UInt32) MapSlot {
 }
 
 // The type nodes a declaration's slots hold, one list per slot.
-fn slot_types(file GuideFile, decl UInt32) List[List[UInt32]] {
+fn slot_types(file &GuideFile, decl UInt32) List[List[UInt32]] {
 	ast := file.ast
 	tag := ast.tag(decl)
 	if tag == NK_TYPE_DECL {
@@ -232,7 +232,7 @@ fn slot_types(file GuideFile, decl UInt32) List[List[UInt32]] {
 	)
 }
 
-fn directory(path String) String {
+fn directory(path &String) String {
 	cut := path.last_index_of("/")
 	if cut == null { return "" }
 
@@ -240,7 +240,7 @@ fn directory(path String) String {
 }
 
 // `./shapes.ms` imported from `src/main.ms` names `src/shapes.ms`.
-fn resolve_path(from, path String) String {
+fn resolve_path(from, path &String) String {
 	var parts = List[String]()
 
 	for p in (directory(from) + path).split("/") {
@@ -256,7 +256,7 @@ fn resolve_path(from, path String) String {
 	return parts.join("/")
 }
 
-fn sorted_unique(paths List[String]) List[String] {
+fn sorted_unique(paths &List[String]) List[String] {
 	sorted := paths.sorted()
 	firsts := (0..sorted.length()).filter(i => i == 0 or sorted[i] != sorted[i - 1])
 	return firsts.map(i => sorted[i].clone())
@@ -264,7 +264,7 @@ fn sorted_unique(paths List[String]) List[String] {
 
 // The key of the project type `name` names inside `file`: one it declares, or one it
 // imports from another project file.
-fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) String {
+fn resolve_name(files &List[Parsed], at Int, name &String, known &Set[String]) String {
 	own := fact_key(files[at].path, "type", name)
 	if known.contains(own) { return own }
 
@@ -289,7 +289,7 @@ fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) Stri
 }
 
 // `T!` as the checker shows it: `T!`.
-fn shown_type(text String) String {
+fn shown_type(text &String) String {
 	if not text.starts_with("Result[") or not text.ends_with(", Error]") {
 		return text.clone()
 	}
@@ -306,7 +306,7 @@ fn shown_type(text String) String {
 	return f"{inner}!"
 }
 
-fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
+fn param_slots(file &GuideFile, decl UInt32) List[MapSlot] {
 	ast := file.ast
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 2].to_int()
@@ -320,7 +320,7 @@ fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 }
 
 // The error type a written result carries: `T!E`, `T!` (`Error`) or `Result[T, E]`.
-fn error_of(file GuideFile, node UInt32) String {
+fn error_of(file &GuideFile, node UInt32) String {
 	if node == AST_NONE or file.ast.tag(node) != NK_TYPE_REF { return "" }
 
 	ast := file.ast
@@ -339,7 +339,7 @@ fn error_of(file GuideFile, node UInt32) String {
 }
 
 // How many `?` the declaration spanning `from` to `to` holds.
-fn count_tries(ast Ast, from, to Int) Int {
+fn count_tries(ast &Ast, from, to Int) Int {
 	var count = 0
 
 	for n in 1..ast.tags.length() {
@@ -353,7 +353,7 @@ fn count_tries(ast Ast, from, to Int) Int {
 }
 
 // A function, method or test: its parameters, result and receiver.
-fn callable_fact(parsed Parsed, decl UInt32) MapFact {
+fn callable_fact(parsed &Parsed, decl UInt32) MapFact {
 	file := parsed.file
 	ast := file.ast
 	span := ast.span(decl)
@@ -399,7 +399,7 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 	)
 }
 
-fn declared_facts(parsed Parsed) List[MapFact] {
+fn declared_facts(parsed &Parsed) List[MapFact] {
 	file := parsed.file
 	ast := file.ast
 	var out = List[MapFact]()
@@ -437,14 +437,14 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 }
 
 // The position of the fact `key` names, or none.
-export fn fact_at(model MapModel, key String) Int? {
+export fn fact_at(model &MapModel, key &String) Int? {
 	for i in 0..model.facts.length() {
 		if model.facts[i].key == key { return i }
 	}
 	return null
 }
 
-fn fact_index(facts List[MapFact], key String) Int {
+fn fact_index(facts &List[MapFact], key &String) Int {
 	for i in 0..facts.length() {
 		if facts[i].key == key { return i }
 	}
@@ -454,7 +454,7 @@ fn fact_index(facts List[MapFact], key String) Int {
 // The keys of the project types the written types `nodes` name, in the order they
 // appear.
 fn refs_of(
-	files List[Parsed], at Int, nodes List[UInt32], known Set[String]
+	files &List[Parsed], at Int, nodes &List[UInt32], known &Set[String]
 ) List[String] {
 	var names = List[String]()
 	for node in nodes {
@@ -474,7 +474,7 @@ fn refs_of(
 }
 
 // The key of the function or method fact of `decl`.
-fn callable_key(parsed Parsed, decl UInt32) String {
+fn callable_key(parsed &Parsed, decl UInt32) String {
 	ast := parsed.file.ast
 	name := decl_name(ast, decl)
 	if not is_method(ast, decl) { return fact_key(parsed.path, "fn", name) }
@@ -482,7 +482,7 @@ fn callable_key(parsed Parsed, decl UInt32) String {
 	return fact_key(parsed.path, "method", f"{name_of(ast, recv_of(ast, decl))}.{name}")
 }
 
-fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
+fn attach_refs(files &List[Parsed], var facts List[MapFact]) Void {
 	var known = Set[String]()
 	for f in facts {
 		known.add(f.key.clone())
@@ -524,7 +524,7 @@ fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
 }
 
 // The facts of parsed project files, sorted by key, and what each file imports.
-export fn map_facts_of(files List[Parsed]) MapModel {
+export fn map_facts_of(files &List[Parsed]) MapModel {
 	var facts = List[MapFact]()
 	var imports = List[ModuleImports]()
 
@@ -542,7 +542,7 @@ export fn map_facts_of(files List[Parsed]) MapModel {
 }
 
 // The facts of the project's files. A file that does not parse contributes nothing.
-export fn map_facts(sources List[MapSource]) MapModel {
+export fn map_facts(sources &List[MapSource]) MapModel {
 	var files = List[Parsed]()
 
 	for s in sources {

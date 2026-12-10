@@ -12,7 +12,7 @@ import (
 	milliseconds, nanoseconds, sleep from "@std/time.ms",
 )
 
-fn report(reason Error) String {
+fn report(reason &Error) String {
 	if reason.kind == "EIO" {
 		return reason.details["report"].split("\n")[0].clone()
 	}
@@ -177,7 +177,7 @@ test "one Cancel switch cancels every promise made with its signal" {
 	expect_equal(reason.message, "cancelled")?
 }
 
-fn finish_with(options PromiseOptions) Int {
+fn finish_with(options &PromiseOptions) Int {
 	done := promise(() => ok(2), options: options)
 	return done.wait().get_or(0)
 }
@@ -242,7 +242,7 @@ test "a replacement cancel signal detaches the previous switch" {
 	expect_equal(reason.kind, "ECANCELED")?
 }
 
-fn ignore_inner(inner Promise[Int]) Int! {
+fn ignore_inner(inner &Promise[Int]) Int! {
 	return ok(1)
 }
 

@@ -14,7 +14,7 @@ fn move Res.close() Void! {
 	print(f"close {self.id}")
 }
 
-fn consume(res Res) Void! {
+fn consume(res &Res) Void! {
 	res.close()?
 }
 // expect-error: MS3000 17:12 the body keeps `res`, so the signature must say so: write `move res Type` so the caller hands it over at its last use

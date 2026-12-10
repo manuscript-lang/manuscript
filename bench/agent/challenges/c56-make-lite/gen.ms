@@ -13,7 +13,7 @@ CFILES := ["main.c", "10", "util.c", "12", "util.h", "5"]
 
 // The oracle input: the makefile (with `<T>` standing for a tab), the file times as a
 // flat list of name and mtime, and the requests.
-fn mk(makefile String, files, reqs List[String]) String {
+fn mk(makefile &String, files, reqs &List[String]) String {
 	mf := strip_nl(makefile.replace("<T>", "\t"))
 	var file_lines = ""
 	var k UInt = 0
@@ -26,7 +26,7 @@ fn mk(makefile String, files, reqs List[String]) String {
 	return mf + "====\n" + file_lines + "====\n" + reqs.join("\n") + "\n"
 }
 
-fn strip_nl(text String) String {
+fn strip_nl(text &String) String {
 	var chars = text.chars().clone()
 	var start UInt = 0
 	var end = chars.length()
@@ -39,7 +39,7 @@ fn strip_nl(text String) String {
 	return chars.slice(start, end).clone().get_or([]).join("") + "\n"
 }
 
-fn add(var cs Cases, name, makefile String, files, reqs List[String]) Void {
+fn add(var cs Cases, name, makefile &String, files, reqs &List[String]) Void {
 	cs.push(name, mk(makefile, files, reqs))
 }
 

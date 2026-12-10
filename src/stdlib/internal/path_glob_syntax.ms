@@ -30,7 +30,7 @@ export type GlobSeq {
 	atoms List[GlobAtom]
 }
 
-fn class_end(chars List[Int], start, limit UInt) UInt? {
+fn class_end(chars &List[Int], start, limit UInt) UInt? {
 	var escaped = false
 
 	for i in (start + 1)..limit {
@@ -53,7 +53,7 @@ type ClassMember {
 	next UInt
 }
 
-fn parse_class_member(chars List[Int], pos, tok_end UInt) ClassMember? {
+fn parse_class_member(chars &List[Int], pos, tok_end UInt) ClassMember? {
 	if pos >= tok_end { return null }
 
 	first := chars[pos]
@@ -83,7 +83,7 @@ type ParsedRange {
 	next UInt
 }
 
-fn parse_class_range(chars List[Int], pos, tok_end UInt) ParsedRange? {
+fn parse_class_range(chars &List[Int], pos, tok_end UInt) ParsedRange? {
 	low_m := parse_class_member(chars, pos, tok_end)
 	if low_m == null { return null }
 	if low_m.next >= tok_end or chars[low_m.next] != 45 {
@@ -100,7 +100,7 @@ fn parse_class_range(chars List[Int], pos, tok_end UInt) ParsedRange? {
 	)
 }
 
-fn parse_class(chars List[Int], start, limit UInt) ParsedAtom! {
+fn parse_class(chars &List[Int], start, limit UInt) ParsedAtom! {
 	end_idx := class_end(chars, start, limit)
 	if end_idx == null { return error(invalid_input()) }
 
@@ -127,7 +127,7 @@ fn parse_class(chars List[Int], start, limit UInt) ParsedAtom! {
 	))
 }
 
-fn is_group_start(chars List[Int], at, limit UInt) Bool {
+fn is_group_start(chars &List[Int], at, limit UInt) Bool {
 	if at + 1 >= limit { return false }
 
 	c := chars[at]
@@ -135,7 +135,7 @@ fn is_group_start(chars List[Int], at, limit UInt) Bool {
 	return kind and chars[at + 1] == 40
 }
 
-fn group_end(chars List[Int], start, limit UInt) UInt? {
+fn group_end(chars &List[Int], start, limit UInt) UInt? {
 	var depth = 1
 
 	for i in start..limit {
@@ -152,7 +152,7 @@ fn group_end(chars List[Int], start, limit UInt) UInt? {
 	return null
 }
 
-fn parse_group(chars List[Int], start, limit UInt, depth Int) ParsedAtom! {
+fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	if depth >= MAX_NESTING { return error(invalid_input()) }
 
 	end_idx := group_end(chars, start + 2, limit)
@@ -184,7 +184,7 @@ fn parse_group(chars List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	))
 }
 
-fn parse_atom(chars List[Int], start, limit UInt, depth Int) ParsedAtom! {
+fn parse_atom(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	if is_group_start(chars, start, limit) {
 		return parse_group(chars, start, limit, depth)
 	}
@@ -204,7 +204,7 @@ fn parse_atom(chars List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	return ok(ParsedAtom(atom: GlobAtom(kind: AtomKind.Literal, literal: c), used: 1))
 }
 
-export fn parse_sequence(chars List[Int], start, end_idx UInt, depth Int) GlobSeq! {
+export fn parse_sequence(chars &List[Int], start, end_idx UInt, depth Int) GlobSeq! {
 	var atoms = List[GlobAtom]()
 	var at UInt = start
 
@@ -227,7 +227,7 @@ fn utf8_width(lead UInt8) UInt {
 	return 1
 }
 
-export fn decode_chars(text Bytes) List[Int] {
+export fn decode_chars(text &Bytes) List[Int] {
 	len := text.length()
 	if len == 0 { return [] }
 

@@ -3,7 +3,7 @@
 // conform: origin=documentation/core-language/errors/faults.md:14
 import panic from "@std/core.ms"
 
-fn discount_validated(price Decimal, percent Decimal) Decimal {
+fn discount_validated(price &Decimal, percent &Decimal) Decimal {
 	if price <= 0d {
 		return panic("Price must be positive")
 	}
@@ -16,7 +16,7 @@ fn discount_validated(price Decimal, percent Decimal) Decimal {
 // expect-format: rewritten
 // expect-formatted: import panic from "@std/core.ms"
 // expect-formatted:
-// expect-formatted: fn discount_validated(price, percent Decimal) Decimal {
+// expect-formatted: fn discount_validated(price, percent &Decimal) Decimal {
 // expect-formatted: \tif price <= 0d {
 // expect-formatted: \t\treturn panic("Price must be positive")
 // expect-formatted: \t}

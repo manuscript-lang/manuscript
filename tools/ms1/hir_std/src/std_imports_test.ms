@@ -9,7 +9,7 @@ import (
 	TY_BYTES, TY_UINT8 from "@hir/types.ms",
 )
 
-fn messages(hir HirModule) List[String] => hir.diags.map(d => d.message.clone())
+fn messages(hir &HirModule) List[String] => hir.diags.map(d => d.message.clone())
 
 test "emit_slice_result normalizes negative bounds for Bytes.slice" {
 	src := """

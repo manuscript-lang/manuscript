@@ -393,13 +393,13 @@ export fn mir_is_result(
 	ty UInt32
 ) Bool => ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE
 
-export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
+export fn is_boxed_opt(m &MirModule, ty UInt32) Bool {
 	return (
 		ty >= MIR_TY_NULLABLE_BASE and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
 	)
 }
 
-export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
+export fn mir_result_ok(m &MirModule, ty UInt32) UInt32 {
 	if mir_is_result(ty) {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
 		if idx < m.result_oks.length() { return m.result_oks[idx] }
@@ -408,7 +408,7 @@ export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
 	return MIR_TY_VOID
 }
 
-export fn mir_result_err(m MirModule, ty UInt32) UInt32 {
+export fn mir_result_err(m &MirModule, ty UInt32) UInt32 {
 	if mir_is_result(ty) {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
 		if idx < m.result_errs.length() { return m.result_errs[idx] }
@@ -432,7 +432,7 @@ export fn mir_ty_of(ty UInt32) UInt32 {
 }
 
 export fn mir_func_new(
-	move name String, exported Bool, param_count UInt32, move local_types List[UInt32],
+	name String, exported Bool, param_count UInt32, local_types List[UInt32],
 	ret_type UInt32
 ) MirFunc {
 	var f = MirFunc(
@@ -468,13 +468,13 @@ fn var MirFunc.add_int(value Int) UInt32 {
 	return id
 }
 
-fn var MirFunc.add_list_const(move values List[Int]) UInt32 {
+fn var MirFunc.add_list_const(values List[Int]) UInt32 {
 	id := self.list_consts.length().to_uint32() or 0
 	self.list_consts.append(values)
 	return id
 }
 
-fn var MirFunc.add_string(move value String) UInt32 {
+fn var MirFunc.add_string(value String) UInt32 {
 	id := self.strings.length().to_uint32() or 0
 	self.strings.append(value)
 	return id
@@ -486,7 +486,7 @@ fn var MirFunc.push_extra(val UInt32) UInt32 {
 	return idx
 }
 
-fn var MirFunc.emit(blk UInt32, op UInt8, ty, a, b UInt32, move span Span) UInt32 {
+fn var MirFunc.emit(blk UInt32, op UInt8, ty, a, b UInt32, span Span) UInt32 {
 	id := self.ops.length().to_uint32() or 0
 	self.ops.append(op)
 	self.tys.append(mir_ty_of(ty))
@@ -497,7 +497,7 @@ fn var MirFunc.emit(blk UInt32, op UInt8, ty, a, b UInt32, move span Span) UInt3
 	return id
 }
 
-fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void {
+fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, span Span) Void {
 	if self.blocks[blk.to_int()].term != MIR_NONE { return }
 
 	// A condition that never returns (`if panic("x") { .. }`) has no value to branch
@@ -516,7 +516,7 @@ fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void
 	self.blocks[blk.to_int()].term = id
 }
 
-export fn mir_scope_of(f MirFunc, id UInt32) UInt32 {
+export fn mir_scope_of(f &MirFunc, id UInt32) UInt32 {
 	i := id.to_int()
 	if i < f.inst_scopes.length() { return f.inst_scopes[i] }
 
@@ -537,7 +537,7 @@ export THUNK_MARK String := "__iface"
 
 // Whether a function is a vtable thunk: its name is its method's and `__iface` and the
 // interface's number.
-export fn is_iface_thunk(name String) Bool {
+export fn is_iface_thunk(name &String) Bool {
 	at := name.last_index_of(THUNK_MARK) or -1
 	if at < 0 { return false }
 
@@ -570,12 +570,12 @@ export fn kill_inst(var f MirFunc, i Int) Void {
 
 // The values the edge of terminator `term` passes (`edge` 0 for a jump or the then
 // edge, 1 for the else edge).
-export fn edge_args_of(f MirFunc, term UInt32, edge Int) List[UInt32] {
+export fn edge_args_of(f &MirFunc, term UInt32, edge Int) List[UInt32] {
 	if f.edge_args.is_empty() { return [] }
 	return (f.edge_args.get(term * 2 + (edge.to_uint32() or 0)) or []).clone()
 }
 
-fn var MirFunc.set_edge_args(term UInt32, edge Int, move args List[UInt32]) Void {
+fn var MirFunc.set_edge_args(term UInt32, edge Int, args List[UInt32]) Void {
 	key := term * 2 + (edge.to_uint32() or 0)
 
 	if args.is_empty() {
@@ -587,7 +587,7 @@ fn var MirFunc.set_edge_args(term UInt32, edge Int, move args List[UInt32]) Void
 }
 
 // The target blocks of terminator `term`, in edge order.
-export fn term_targets(f MirFunc, term UInt32) List[UInt32] {
+export fn term_targets(f &MirFunc, term UInt32) List[UInt32] {
 	if term == MIR_NONE { return [] }
 
 	i := term.to_int()
@@ -599,7 +599,7 @@ export fn term_targets(f MirFunc, term UInt32) List[UInt32] {
 }
 
 // The number of block parameters of block `blk`: they come first.
-export fn block_param_count(f MirFunc, blk UInt32) Int {
+export fn block_param_count(f &MirFunc, blk UInt32) Int {
 	var n = 0
 
 	for id in f.blocks[blk.to_int()].insts {

@@ -16,11 +16,11 @@ fn move Door.close() Void! {
 	print(f"closed {self.name}")
 }
 
-fn ignore(move d Door) Int {
+fn ignore(d Door) Int {
 	return 1
 }
 
-fn read(move d Door) UInt {
+fn read(d Door) UInt {
 	return d.name.length()
 }
 
@@ -28,19 +28,19 @@ fn move Door.consume() Int {
 	return 2
 }
 
-fn ignore_view(move c Closeable) Int {
+fn ignore_view(c Closeable) Int {
 	return 3
 }
 
-fn ignore_generic[T](move x T) Int {
+fn ignore_generic[T](x T) Int {
 	return 4
 }
 
-fn identity[T](move x T) T {
+fn identity[T](x T) T {
 	return x
 }
 
-fn second[T](move x, y T) T {
+fn second[T](x, y T) T {
 	return y
 }
 

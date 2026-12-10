@@ -21,7 +21,7 @@ fn mix_indexes(step UInt) List[UInt] {
 }
 
 // One BLAKE2b mixing step on state words `idx` with message words `x` and `y`.
-fn mix64(var v List[Int], idx List[UInt], x, y Int) Void {
+fn mix64(var v List[Int], idx &List[UInt], x, y Int) Void {
 	var va = v[idx[0]]
 	var vb = v[idx[1]]
 	var vc = v[idx[2]]
@@ -41,7 +41,7 @@ fn mix64(var v List[Int], idx List[UInt], x, y Int) Void {
 }
 
 // One BLAKE2s mixing step.
-fn mix32(var v List[Int], idx List[UInt], x, y Int) Void {
+fn mix32(var v List[Int], idx &List[UInt], x, y Int) Void {
 	var va = v[idx[0]]
 	var vb = v[idx[1]]
 	var vc = v[idx[2]]
@@ -61,14 +61,14 @@ fn mix32(var v List[Int], idx List[UInt], x, y Int) Void {
 }
 
 // Folds the working state `v` into the chaining value `h`.
-fn fold(var h List[Int], v List[Int]) Void {
+fn fold(var h List[Int], v &List[Int]) Void {
 	for index in 0..STATE_WORDS {
 		h.set(index, h[index] ^ v[index] ^ v[index + STATE_WORDS])
 	}
 }
 
 // The first `length` bytes of `h`, each word little-endian `width` bytes wide.
-fn digest(h List[Int], length, width UInt) Bytes {
+fn digest(h &List[Int], length, width UInt) Bytes {
 	var out = BytesBuilder()
 
 	for index in 0..length {
@@ -84,7 +84,7 @@ fn digest(h List[Int], length, width UInt) Bytes {
 }
 
 // The starting state: the chaining value followed by the initial vector.
-fn start_state(h, iv List[Int]) List[Int] {
+fn start_state(h, iv &List[Int]) List[Int] {
 	var v = h.clone()
 	for index in 0..STATE_WORDS {
 		v.append(iv[index])
@@ -93,7 +93,7 @@ fn start_state(h, iv List[Int]) List[Int] {
 }
 
 // One BLAKE2b compression of message words `m` with `counted` bytes so far.
-fn compress64(var h List[Int], iv, m List[Int], counted UInt, last Bool) Void {
+fn compress64(var h List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
 	schedule := sigma()
 	var v = start_state(h, iv)
 	v.set(12, v[12] ^ (counted.to_int() or 0))
@@ -110,7 +110,7 @@ fn compress64(var h List[Int], iv, m List[Int], counted UInt, last Bool) Void {
 }
 
 // One BLAKE2s compression.
-fn compress32(var h List[Int], iv, m List[Int], counted UInt, last Bool) Void {
+fn compress32(var h List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
 	schedule := sigma()
 	var v = start_state(h, iv)
 	signed_count := counted.to_int() or 0
@@ -133,7 +133,7 @@ Returns the BLAKE2b digest (RFC 7693) of `data`, `length` bytes long (default 64
 `length` must be 1 through 64 and `key` at most 64 bytes, or the call faults.
 `blake2b("abc".to_bytes())` begins with the bytes ba80a53f981c4d0d.
 */
-export fn blake2b(data Bytes, key Bytes = Bytes([]), length UInt = 64) Bytes {
+export fn blake2b(data &Bytes, key &Bytes = Bytes([]), length UInt = 64) Bytes {
 	check(length, key, 64)
 
 	iv := [
@@ -176,7 +176,7 @@ Returns the BLAKE2s digest (RFC 7693) of `data`, `length` bytes long (default 32
 `length` must be 1 through 32 and `key` at most 32 bytes, or the call faults.
 `blake2s("abc".to_bytes())` begins with the bytes 508c5e8c327c14e2.
 */
-export fn blake2s(data Bytes, key Bytes = Bytes([]), length UInt = 32) Bytes {
+export fn blake2s(data &Bytes, key &Bytes = Bytes([]), length UInt = 32) Bytes {
 	check(length, key, 32)
 
 	iv := [
@@ -222,7 +222,7 @@ fn sigma() List[List[UInt]] {
 
 // Reads a little-endian word of `width` bytes at `at`, zero padding past the end of
 // `data`.
-fn word(data Bytes, at, width UInt) Int {
+fn word(data &Bytes, at, width UInt) Int {
 	var value = 0
 
 	for offset in 0..width {
@@ -237,7 +237,7 @@ fn word(data Bytes, at, width UInt) Int {
 
 // The padded input: the key block (if any) followed by the data, zero filled to a whole
 // number of blocks (at least one).
-fn padded(key, data Bytes, block UInt) Bytes {
+fn padded(key, data &Bytes, block UInt) Bytes {
 	var out = BytesBuilder()
 
 	if not key.is_empty() {
@@ -262,7 +262,7 @@ fn padded(key, data Bytes, block UInt) Bytes {
 	return out.build()
 }
 
-fn check(length UInt, key Bytes, max UInt) Void {
+fn check(length UInt, key &Bytes, max UInt) Void {
 	if length < 1 or length > max {
 		panic(f"blake2: digest length must be 1 through {max}")
 	}

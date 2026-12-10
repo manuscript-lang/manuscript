@@ -1,4 +1,4 @@
-fn total(items List[Int]) UInt {
+fn total(items &List[Int]) UInt {
 	print(items.length())
 	return items.length()
 }

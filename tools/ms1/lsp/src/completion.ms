@@ -81,7 +81,7 @@ type Completer {
 }
 
 fn var Completer.add(
-	name String, kind Int, detail String, priority Int, insert, docs String
+	name &String, kind Int, detail &String, priority Int, insert, docs &String
 ) Void {
 	if not name_matches(name, self.prefix) or name.starts_with(MARKER) { return }
 	if self.seen.contains(name) { return }
@@ -100,7 +100,7 @@ fn var Completer.add(
 // The text a callable inserts: with placeholders for the parameters that have no
 // default, when snippets are supported.
 // Offers `item`, a name another module exports, with the edit that imports it.
-fn var Completer.offer(item Importable, source String) Void {
+fn var Completer.offer(item &Importable, source &String) Void {
 	name := item.name
 	if not name_matches(name, self.prefix) or self.seen.contains(name) { return }
 	if self.type_context and not item.is_type { return }
@@ -121,7 +121,7 @@ fn var Completer.offer(item Importable, source String) Void {
 // Offers the names the bundled library and the project's other files export, which the
 // document does not import yet.
 fn var Completer.add_offers(
-	path, source String, std StdIndex, docs List[Open], roots List[String]
+	path, source &String, std &StdIndex, docs &List[Open], roots &List[String]
 ) Void {
 	for item in std.importable { self.offer(item, source) }
 
@@ -143,7 +143,7 @@ fn var Completer.add_offers(
 }
 
 fn var Completer.add_function(
-	source String, ast Ast, decl UInt32, at Int, name, docs String, priority Int
+	source &String, ast &Ast, decl UInt32, at Int, name, docs &String, priority Int
 ) Void {
 	insert := if self.snippets { function_snippet(ast, decl, name) } else { name.clone() }
 	self.add(
@@ -152,7 +152,7 @@ fn var Completer.add_function(
 }
 
 // The text before `start` on its line is blank.
-fn blank_before(source String, start Int) Bool {
+fn blank_before(source &String, start Int) Bool {
 	var at = start
 
 	while at > 0 and source.slice(at - 1, at) != "\n" {
@@ -165,7 +165,7 @@ fn blank_before(source String, start Int) Bool {
 	return true
 }
 
-fn keyword_template(word String) String? {
+fn keyword_template(word &String) String? {
 	if word == "interface" {
 		return "interface ${1:Name} {\n    ${0:fn operation() Void}\n}"
 	}
@@ -180,7 +180,7 @@ fn keyword_template(word String) String? {
 	return null
 }
 
-fn var Completer.add_keywords(source String, start Int, bound List[String]) Void {
+fn var Completer.add_keywords(source &String, start Int, bound &List[String]) Void {
 	if blank_before(source, start) {
 		top := start == 0 or source.slice(start - 1, start) == "\n"
 		words := if top { TOP_WORDS.clone() } else { STATEMENT_WORDS.clone() }
@@ -215,7 +215,7 @@ fn var Completer.add_keywords(source String, start Int, bound List[String]) Void
 }
 
 // The cases of the enum declared at `decl`, offered as members or as names.
-fn var Completer.add_cases(source String, ast Ast, decl UInt32, priority Int) Void {
+fn var Completer.add_cases(source &String, ast &Ast, decl UInt32, priority Int) Void {
 	owner := ast.strings.get(ast.lhs(decl)).clone()
 	ex := ast.rhs(decl).to_int()
 	var at = ex + 2
@@ -246,13 +246,13 @@ fn var Completer.add_cases(source String, ast Ast, decl UInt32, priority Int) Vo
 	}
 }
 
-fn type_detail(ast Ast, decl UInt32) String {
+fn type_detail(ast &Ast, decl UInt32) String {
 	name := ast.strings.get(ast.lhs(decl)).clone()
 	params := ast.type_params(decl)
 	return if params.is_empty() { name } else { f"{name}[{params.join(", ")}]" }
 }
 
-fn var Completer.add_type(ast Ast, decl UInt32, docs String) Void {
+fn var Completer.add_type(ast &Ast, decl UInt32, docs &String) Void {
 	name := ast.strings.get(ast.lhs(decl)).clone()
 	params := ast.type_params(decl)
 	var insert = name.clone()
@@ -279,7 +279,7 @@ fn is_type_decl(tag UInt8) Bool {
 }
 
 // The top-level declaration of `ast` whose name is written at `at`.
-fn declared_at(source String, ast Ast, at Int) UInt32 {
+fn declared_at(source &String, ast &Ast, at Int) UInt32 {
 	for decl in ast.decls {
 		if ast.lhs(decl) == 0 { continue }
 		if ast.span(decl).start.to_int() > at or ast.span(decl).end.to_int() <= at {
@@ -293,7 +293,7 @@ fn declared_at(source String, ast Ast, at Int) UInt32 {
 }
 
 // Offers declaration `decl` of `ast`, which is written in `source`.
-fn var Completer.add_declaration(source String, ast Ast, decl UInt32, at Int) Void {
+fn var Completer.add_declaration(source &String, ast &Ast, decl UInt32, at Int) Void {
 	tag := ast.tag(decl)
 	name := ast.strings.get(ast.lhs(decl)).clone()
 
@@ -315,8 +315,8 @@ fn var Completer.add_declaration(source String, ast Ast, decl UInt32, at Int) Vo
 }
 
 fn var Completer.add_scope(
-	path, source String, overlay Map[String, String], ast Ast, found List[Occurrence],
-	done Checked?
+	path, source &String, overlay &Map[String, String], ast &Ast,
+	found &List[Occurrence], done &Checked?
 ) Void {
 	for hit in found {
 		if hit.kind == OCC_PARAM or hit.kind == OCC_LOCAL {
@@ -340,7 +340,7 @@ fn var Completer.add_scope(
 
 // Whether the cursor is where a type is written: after a function header's `)`, or in
 // the braces' head of a declaration.
-fn in_type_position(source String, start Int) Bool {
+fn in_type_position(source &String, start Int) Bool {
 	var at = start
 	while (
 		at > 0 and (source.slice(at - 1, at) == " " or source.slice(at - 1, at) == "\t")
@@ -381,7 +381,7 @@ fn in_type_position(source String, start Int) Bool {
 
 // The members of the value written before the marked member name.
 fn var Completer.add_members(
-	source String, ast Ast, done Checked, std StdIndex, target UInt32
+	source &String, ast &Ast, done &Checked, std &StdIndex, target UInt32
 ) Void {
 	span := ast.span(target)
 	ty := receiver_type(done.hir, done.file, span.start, span.end)
@@ -423,7 +423,7 @@ fn var Completer.add_members(
 }
 
 // The cases of the enum named by `target`, when it names one.
-fn var Completer.add_enum_cases(source String, ast Ast, target UInt32) Bool {
+fn var Completer.add_enum_cases(source &String, ast &Ast, target UInt32) Bool {
 	if ast.tag(target) != NK_IDENT { return false }
 
 	name := ast.strings.get(ast.lhs(target))
@@ -441,7 +441,7 @@ fn var Completer.add_enum_cases(source String, ast Ast, target UInt32) Bool {
 }
 
 // `clone` and `to_string`, which a record or enum has without declaring either.
-fn var Completer.add_derived(shown String) Void {
+fn var Completer.add_derived(shown &String) Void {
 	for name in ["clone", "to_string"] {
 		result := if name == "clone" { shown.clone() } else { "String" }
 		insert := if self.snippets { f"{name}()$0" } else { name.clone() }
@@ -450,7 +450,7 @@ fn var Completer.add_derived(shown String) Void {
 }
 
 // The marked member name of `ast`: the value written before it.
-fn marked_target(ast Ast) UInt32 {
+fn marked_target(ast &Ast) UInt32 {
 	for id in 1..ast.tags.length() {
 		node := id.to_uint32() or 0
 		if ast.tag(node) != NK_MEMBER { continue }
@@ -462,7 +462,7 @@ fn marked_target(ast Ast) UInt32 {
 
 // Whether `offset` is inside a comment or a string literal of its line: 1 for a
 // comment, 2 for a string, else 0.
-fn literal_at(source String, offset Int) Int {
+fn literal_at(source &String, offset Int) Int {
 	var from = offset
 	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
 
@@ -495,8 +495,8 @@ fn literal_at(source String, offset Int) Int {
 
 // The `textDocument/completion` result.
 export fn completion(
-	path, source String, overlay Map[String, String], std StdIndex, position Position,
-	snippets Bool, docs List[Open], roots List[String]
+	path, source &String, overlay &Map[String, String], std &StdIndex,
+	position &Position, snippets Bool, docs &List[Open], roots &List[String]
 ) String {
 	offset := offset_at(source, position, false)
 	if offset == null or literal_at(source, offset) != 0 { return "[]" }

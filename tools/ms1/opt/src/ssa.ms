@@ -34,7 +34,7 @@ import (
 
 // The locals that can be values: a register type that nothing addresses, passes by
 // reference, or drops.
-fn promotable(f MirFunc) List[Bool] {
+fn promotable(f &MirFunc) List[Bool] {
 	n := f.local_types.length()
 	var ok = f.local_types.map(ty => is_register_ty(ty))
 	for p in 0..f.param_is_var.length() {
@@ -79,7 +79,7 @@ type Uses {
 	crosses List[Bool]
 }
 
-fn find_uses(f MirFunc, ok List[Bool], order List[Int]) Uses {
+fn find_uses(f &MirFunc, ok &List[Bool], order &List[Int]) Uses {
 	n := f.local_types.length()
 	var stores = (0..n).map(_l => List[Int]())
 	var crosses = [false].repeated(n)
@@ -107,7 +107,7 @@ fn find_uses(f MirFunc, ok List[Bool], order List[Int]) Uses {
 }
 
 // The dominance frontier of every block.
-fn frontiers(preds List[List[Int]], idom List[Int]) List[List[Int]] {
+fn frontiers(preds &List[List[Int]], idom &List[Int]) List[List[Int]] {
 	var df = (0..preds.length()).map(_b => List[Int]())
 
 	for b in 0..preds.length() {
@@ -241,8 +241,8 @@ export fn promote_locals(var f MirFunc) Void {
 
 // One walk down the dominator tree, with the value each local has at that point.
 fn rename(
-	var f MirFunc, ok List[Bool], idom, order List[Int], phi_locals List[List[Int]],
-	phi_val List[List[UInt32]]
+	var f MirFunc, ok &List[Bool], idom, order &List[Int], phi_locals &List[List[Int]],
+	phi_val &List[List[UInt32]]
 ) Void {
 	n := f.local_types.length()
 	nb := f.blocks.length()
@@ -538,7 +538,7 @@ fn prune_pass(var f MirFunc) Bool {
 
 // Takes parameter `k` out of block `b` and the argument for it out of every edge into
 // the block.
-fn remove_param(var f MirFunc, b, k Int, edges List[List[Int]]) Void {
+fn remove_param(var f MirFunc, b, k Int, edges &List[List[Int]]) Void {
 	for edge in edges {
 		term := edge[0].to_uint32() or 0
 		args := edge_args_of(f, term, edge[1])

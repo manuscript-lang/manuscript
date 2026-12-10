@@ -6,18 +6,18 @@ import (
 )
 
 // `value` as compact JSON.
-export fn json_compact[T Data](value T) String! {
+export fn json_compact[T Data](value &T) String! {
 	return stringify(value, StringifyOptions(html_safe: true))
 }
 
 // `value` as JSON indented by two spaces.
-export fn json_pretty[T Data](value T) String! {
+export fn json_pretty[T Data](value &T) String! {
 	return stringify(value, StringifyOptions(indent: 2, html_safe: true))
 }
 
 // `value` as indented JSON for a place `depth` levels deep: every line after the first
 // is indented by two spaces for each level, so it can sit inside a larger document.
-export fn json_nested[T Data](value T, depth Int) String! {
+export fn json_nested[T Data](value &T, depth Int) String! {
 	pad := "  ".repeat(depth)
 	return ok(json_pretty(value)?.replace("\n", "\n" + pad))
 }
@@ -26,7 +26,7 @@ export fn json_nested[T Data](value T, depth Int) String! {
 // place for. A typed record writes its fields in declaration order, and a required
 // field cannot follow an optional one, so a document whose members have a fixed order
 // that puts an optional first (the `ms test --json` of C) states that order here.
-export fn json_pretty_ordered[T Data](value T, order List[String]) String! {
+export fn json_pretty_ordered[T Data](value &T, order &List[String]) String! {
 	text := json_pretty(value)?
 	parsed := parse(text)?
 
@@ -36,7 +36,7 @@ export fn json_pretty_ordered[T Data](value T, order List[String]) String! {
 	}
 }
 
-fn in_order(values Map[String, JsonValue], order List[String]) JsonValue {
+fn in_order(values &Map[String, JsonValue], order &List[String]) JsonValue {
 	var members = Map[String, JsonValue]()
 
 	for key in order {
@@ -56,14 +56,14 @@ fn diagnostic_order() List[String] {
 	return ["code", "subcode", "severity", "phase", "message", "position", "end", "fix"]
 }
 
-fn ordered_diagnostic(entry JsonValue) JsonValue {
+fn ordered_diagnostic(entry &JsonValue) JsonValue {
 	return match entry {
 		ObjectValue(values) => in_order(values, diagnostic_order())
 		_ => entry.clone()
 	}
 }
 
-fn ordered_diagnostics(list JsonValue) JsonValue {
+fn ordered_diagnostics(list &JsonValue) JsonValue {
 	return match list {
 		ArrayValue(entries) => ArrayValue(
 			entries.map(entry => ordered_diagnostic(entry))
@@ -75,7 +75,7 @@ fn ordered_diagnostics(list JsonValue) JsonValue {
 // `value` as indented JSON whose `diagnostics` entries list their members in the order
 // of the C commands. A typed record writes fields in declaration order and cannot put
 // an optional field before a required one, so the order is stated here.
-export fn json_pretty_diagnostics[T Data](value T) String! {
+export fn json_pretty_diagnostics[T Data](value &T) String! {
 	text := json_pretty(value)?
 	parsed := parse(text)?
 
@@ -85,7 +85,7 @@ export fn json_pretty_diagnostics[T Data](value T) String! {
 	}
 }
 
-fn with_ordered_diagnostics(values Map[String, JsonValue]) JsonValue {
+fn with_ordered_diagnostics(values &Map[String, JsonValue]) JsonValue {
 	var members = Map[String, JsonValue]()
 
 	for key in values.keys() {

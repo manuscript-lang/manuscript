@@ -6,15 +6,15 @@ import (
 )
 
 // `ok(value)` into a `T?` field builds a new `some(value)` once `T` is known; it is not a view of `value`.
-fn lifted[T](move value T) T?! {
+fn lifted[T](value T) T?! {
 	return ok(value)
 }
 
-fn passed[T](move value T?) T?! {
+fn passed[T](value T?) T?! {
 	return ok(value)
 }
 
-fn lifted_text(move value String) String?! {
+fn lifted_text(value String) String?! {
 	return ok(value)
 }
 

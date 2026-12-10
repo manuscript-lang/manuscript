@@ -72,11 +72,11 @@ A function that changes its caller's variable declares the parameter `var`, and 
 - A function that only reads a parameter may be used where one that may change it is expected. `apply(fn(xs List[Int]): void, values)` is accepted, and the callee's `var` argument is passed to it as a plain read.
 - The other direction is an error: a function that changes its parameter cannot stand in for one that only reads it.
 
-A function that takes ownership of a parameter says so in its type: `fn keep(move item Item) Int` has type `fn(move Item) Int`. A call through the value hands the argument over, so the caller's name is dead after it.
+A function that takes ownership of a parameter says so in its type: `fn keep(item Item) Int` has type `fn(Item) Int`; `fn peek(item &Item) Int` has type `fn(&Item) Int`. A call through the value hands the argument over, so the caller's name is dead after it.
 
-- **Anonymous functions** take `move` from the expected type, or declare it as `(move item) => ...`. They then own the argument and may keep it, even a resource. One that only reads it drops the argument (closing a resource) when it returns.
-- **Reading is accepted where `move` is expected.** A function that only reads a parameter may stand in for `fn(move T)`: the call drops the argument when it returns.
-- **Keeping is not accepted where borrowing is expected.** A named function that keeps a parameter, used where the function type borrows it (`fn(T)`), would need a hidden copy of every argument. Write the copy in a closure instead: `x => keep(x.clone())`.
+- **Anonymous functions** take their modes from the expected type. Without one, a parameter is borrowed; `(move item) => ...` takes it. They then own the argument and may keep it, even a resource. One that only reads it drops the argument (closing a resource) when it returns.
+- **Reading is accepted where a by-value parameter is expected.** A function that only reads a parameter (`&T`) may stand in for `fn(T)`: the call drops the argument when it returns.
+- **Keeping is not accepted where borrowing is expected.** A named function that keeps a parameter, used where the function type borrows it (`fn(&T)`), would need a hidden copy of every argument. Write the copy in a closure instead: `x => keep(x.clone())`.
 
 See [moving into a function](../types/references.md#moving-into-a-function).
 
@@ -132,7 +132,7 @@ A closure that is called only in the function that made it (including a callback
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn total(values List[Int]) Int {
+fn total(values &List[Int]) Int {
     var sum = 0
     values.for_each(
         value => {
@@ -159,7 +159,7 @@ type Counter {
     read fn() UInt
 }
 
-fn counter(move values List[Int]) Counter {
+fn counter(values List[Int]) Counter {
     return Counter(read: () => values.length())
 }
 
@@ -181,7 +181,7 @@ import (
     open from "@std/os/fs.ms",
 )
 
-fn notes_reader(move path String) fn() Bytes! {
+fn notes_reader(path String) fn() Bytes! {
     return () => {
         file := open(path: path)?
         return file.read_file(max_bytes: 1048576)

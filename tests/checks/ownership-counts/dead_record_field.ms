@@ -12,7 +12,7 @@ type Pair {
 	left, right Big
 }
 
-fn left_of(p Pair) Big {
+fn left_of(p &Pair) Big {
 	l := p.left.clone()
 	return l
 }

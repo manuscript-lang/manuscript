@@ -20,7 +20,7 @@ export type ModuleFindings {
 // The findings of every project (non-standard) module, in module order.
 // `packages` are the ones the project attached, whose manifests cap their effects.
 export fn lint_project(
-	graph ProjectGraph, hir HirModule, packages List[Package] = []
+	graph &ProjectGraph, hir &HirModule, packages &List[Package] = []
 ) List[ModuleFindings] {
 	meta := type_meta(hir)
 	reached := lint_project_effects(graph, hir, packages)

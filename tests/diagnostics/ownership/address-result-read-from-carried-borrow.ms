@@ -17,16 +17,16 @@ fn hold Person.tag_list() &List[String] => self.tags
 
 fn hold Person.tags_ref() TagsRef => TagsRef(self.tags)
 
-fn through_value(f fn(hold Person) &List[String], hold p Person) &List[String] {
+fn through_value(f fn(hold &Person) &List[String], hold p &Person) &List[String] {
 	return f(p)
 }
 
-fn through_carrier(hold p Person) &List[String] {
+fn through_carrier(hold p &Person) &List[String] {
 	carried := p.tags_ref()
 	return carried.tags
 }
 
-fn by_name(hold p Person) &List[String] {
+fn by_name(hold p &Person) &List[String] {
 	return p.tag_list()
 }
 

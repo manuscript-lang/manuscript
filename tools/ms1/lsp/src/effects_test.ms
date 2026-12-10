@@ -7,7 +7,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn first_fn_flags(ast Ast) UInt32 {
+fn first_fn_flags(ast &Ast) UInt32 {
 	decl := ast.decls[0]
 	return ast.extra[ast.rhs(decl).to_int() + 1]
 }

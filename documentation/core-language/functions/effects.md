@@ -9,7 +9,7 @@ A function is pure unless a comment permits what it reaches. `ms check --only li
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn total(prices List[Int]) Int {
+fn total(prices &List[Int]) Int {
     print(f"summing {prices.length()} prices")
 
     sum := prices.sum()
@@ -40,7 +40,7 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn load(path String) Bytes! {
+fn load(path &String) Bytes! {
     return read_file(path).wait()
 }
 
@@ -67,7 +67,7 @@ A function that is handed an interface value does not need a permission to use i
 <!-- manuscript-example: {"mode":"run","stdout":"> summing 2 prices\n5\n"} -->
 ```manuscript
 interface Logger {
-    fn info(message String) Void
+    fn info(message &String) Void
 }
 
 type ConsoleLogger {
@@ -75,11 +75,11 @@ type ConsoleLogger {
 }
 
 // ms: allow_effect std.console.write
-fn ConsoleLogger.info(message String) Void {
+fn ConsoleLogger.info(message &String) Void {
     print(f"{self.prefix}{message}")
 }
 
-fn total(log Logger, prices List[Int]) Int {
+fn total(log &Logger, prices &List[Int]) Int {
     log.info(f"summing {prices.length()} prices")
 
     sum := prices.sum()
@@ -103,7 +103,7 @@ import write_file from "@std/os/fs.ms"
 
 // ms: effect db.write
 // ms: allow_effect std.fs.write
-fn save(order String) Void! {
+fn save(order &String) Void! {
     return write_file("orders.log", order).wait()
 }
 

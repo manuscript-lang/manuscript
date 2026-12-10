@@ -27,7 +27,7 @@ export type DataBlocker {
 	what, fix, path String
 }
 
-fn blocker(part UInt32, what, fix, path String) DataBlocker {
+fn blocker(part UInt32, what, fix, path &String) DataBlocker {
 	return DataBlocker(
 		part: part, what: what.clone(), fix: fix.clone(), path: path.clone()
 	)
@@ -35,8 +35,8 @@ fn blocker(part UInt32, what, fix, path String) DataBlocker {
 
 // Walks the fields `types` (named `names`, joined to `path` with dots) of an owner.
 fn blocked_field(
-	var cx Checker, types List[UInt32], names List[String], path String,
-	seen List[UInt32]
+	var cx Checker, types &List[UInt32], names &List[String], path &String,
+	seen &List[UInt32]
 ) DataBlocker? {
 	for i in 0..types.length() {
 		below := if path.is_empty() { names[i].clone() } else { f"{path}.{names[i]}" }
@@ -47,7 +47,7 @@ fn blocked_field(
 	return null
 }
 
-fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBlocker? {
+fn data_walk(var cx Checker, ty UInt32, path &String, seen &List[UInt32]) DataBlocker? {
 	if cx.has_error_ty(ty) { return null }
 	if cx.is_free_type_variable(ty) {
 		return blocker(ty, "a type parameter with no Data bound", "", path)
@@ -146,7 +146,7 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 }
 
 // Whether `ty` declares `method` itself.
-fn has_own_method(var cx Checker, ty UInt32, method String) Bool {
+fn has_own_method(var cx Checker, ty UInt32, method &String) Bool {
 	shown := type_show(cx.hir, ty)
 	return cx.fn_names().any(k => k.ends_with(f"{shown}__{method}"))
 }
@@ -157,7 +157,7 @@ export fn data_blocker(var cx Checker, ty UInt32) DataBlocker? {
 }
 
 // "X does not satisfy Data; ..." for the blocker of `ty`.
-export fn data_message(var cx Checker, ty UInt32, why DataBlocker) String {
+export fn data_message(var cx Checker, ty UInt32, why &DataBlocker) String {
 	shown := type_show(cx.hir, ty)
 	part := type_show(cx.hir, why.part)
 	where := if why.path.is_empty() {

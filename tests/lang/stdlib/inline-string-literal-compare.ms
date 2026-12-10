@@ -25,8 +25,8 @@ test "a short literal differs from a long string and matches at the inline limit
 test "a captured short literal is found in a list" {
 	needle := "k2"
 	words := ["k1", "k2", "k3"]
-	expect_equal(words.any(fn(w String) Bool => w == needle), true)?
-	expect_equal(words.find_index(fn(w String) Bool => w == "k3"), 2)?
+	expect_equal(words.any(fn(w &String) Bool => w == needle), true)?
+	expect_equal(words.find_index(fn(w &String) Bool => w == "k3"), 2)?
 	expect_equal(words.contains("k1"), true)?
 	expect_equal(words.contains("k4"), false)?
 	expect_equal("héllo".scalar_length(), 5)?

@@ -25,7 +25,7 @@ import (
 )
 
 // `fn <name>(x <ty>) <ty> => <callee>(x)`: one call, then return its result.
-fn forwarding(name String, ty, callee UInt32) MirFunc {
+fn forwarding(name &String, ty, callee UInt32) MirFunc {
 	var f = mir_func_new(name.clone(), false, 1, [ty], ty)
 	b := f.new_block()
 	x := f.emit(b, MOP_LOCAL_LOAD, ty, 0, 0, span_none())
@@ -38,7 +38,7 @@ fn forwarding(name String, ty, callee UInt32) MirFunc {
 }
 
 // A function with one local of type `ty`: its frame holds that type.
-fn sized_frame(name String, ty UInt32) MirFunc {
+fn sized_frame(name &String, ty UInt32) MirFunc {
 	var f = mir_func_new(name.clone(), false, 0, [ty], MIR_TY_INT)
 	b := f.new_block()
 	zero := f.add_int(0)

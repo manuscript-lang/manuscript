@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/if-let.ms
 import expect_true, fail from "@std/test/test.ms"
 
-fn describe(name String?) String {
+fn describe(name &String?) String {
 	value := name
 
 	if value != null {
@@ -13,7 +13,7 @@ fn describe(name String?) String {
 	}
 }
 
-fn total(items List[Int?]) Int {
+fn total(items &List[Int?]) Int {
 	var sum = 0
 
 	for item in items {
@@ -26,7 +26,7 @@ fn total(items List[Int?]) Int {
 	return sum
 }
 
-fn check(value Bool, message String) Void! {
+fn check(value Bool, message &String) Void! {
 	expect_true(value)?
 }
 
@@ -52,7 +52,7 @@ test "if let takes else when absent and keeps falsy payloads" {
 	if value != null { return fail(message: f"unexpected {value}") }
 }
 
-fn parse(text String) UInt! {
+fn parse(text &String) UInt! {
 	if text == "" { return error(Error("empty")) }
 	return ok(text.length())
 }

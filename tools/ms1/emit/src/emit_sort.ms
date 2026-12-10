@@ -10,12 +10,12 @@ INSERTION_LIMIT Int := 12
 // The frame pointer a fault trace walks through, as every function of the program has.
 FP String := "nounwind uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
 
-fn slot_size(ety String) String {
+fn slot_size(ety &String) String {
 	return f"ptrtoint (ptr getelementptr ({ety}, ptr null, i32 1) to i64)"
 }
 
 // `less`, `stop` and the insertion sort of one run.
-fn emit_run_helpers(k, ety, gsym String, var lines List[String]) Void {
+fn emit_run_helpers(k, ety, gsym &String, var lines List[String]) Void {
 	lines.append(
 		f"define internal i1 @.sless.{k}(ptr %env, ptr %pa, ptr %pb) alwaysinline \{"
 	)
@@ -78,7 +78,7 @@ fn emit_run_helpers(k, ety, gsym String, var lines List[String]) Void {
 }
 
 // The copy of one slot: `dst[di] = src[si]`.
-fn copy_slot(ety, tag, dst, di, src, si String, var lines List[String]) Void {
+fn copy_slot(ety, tag, dst, di, src, si &String, var lines List[String]) Void {
 	lines.append(f"  %{tag}s = getelementptr inbounds {ety}, ptr {src}, i64 {si}")
 	lines.append(f"  %{tag}d = getelementptr inbounds {ety}, ptr {dst}, i64 {di}")
 	lines.append(f"  %{tag}v = load {ety}, ptr %{tag}s")
@@ -87,7 +87,7 @@ fn copy_slot(ety, tag, dst, di, src, si String, var lines List[String]) Void {
 
 // Merges the sorted halves `items[0..mid)` and `items[mid..count)` from both ends at
 // once through `buf`.
-fn emit_merge_halves(k, ety String, var lines List[String]) Void {
+fn emit_merge_halves(k, ety &String, var lines List[String]) Void {
 	size := slot_size(ety)
 	lines.append(
 		f"define internal void @.smh.{k}(ptr %items, ptr %buf, i64 %count, i64 %mid, ptr %env, ptr %ubp) {FP} \{"
@@ -188,7 +188,7 @@ fn emit_merge_halves(k, ety String, var lines List[String]) Void {
 }
 
 // The recursive merge sort of `count` slots, and the entry `@.sort.<k>(list, env)`.
-fn emit_merge_sort(k, ety String, var lines List[String]) Void {
+fn emit_merge_sort(k, ety &String, var lines List[String]) Void {
 	lines.append(
 		f"define internal void @.sms.{k}(ptr %items, ptr %buf, i64 %count, ptr %env, ptr %ubp) {FP} \{"
 	)
@@ -240,7 +240,7 @@ fn emit_merge_sort(k, ety String, var lines List[String]) Void {
 // allocator `alloc` and goes back to `release`: the module's own, so one heap serves
 // it.
 export fn emit_sort_functions(
-	k, ety, gsym String, entry_prelude List[String], alloc, release String,
+	k, ety, gsym &String, entry_prelude &List[String], alloc, release &String,
 	var lines List[String]
 ) Void {
 	emit_run_helpers(k, ety, gsym, lines)

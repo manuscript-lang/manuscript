@@ -11,7 +11,7 @@ import (
 	monotonic from "@std/time.ms",
 )
 
-fn children(node HtmlNode) List[HtmlNode] {
+fn children(node &HtmlNode) List[HtmlNode] {
 	match node {
 		Document(items) => return items.clone()
 		Element(_, _, _, items) => return items.clone()
@@ -19,7 +19,7 @@ fn children(node HtmlNode) List[HtmlNode] {
 	}
 }
 
-fn text_content(node HtmlNode) String {
+fn text_content(node &HtmlNode) String {
 	match node {
 		Text(text) => return text.clone()
 		Document(items) => {
@@ -36,7 +36,7 @@ fn text_content(node HtmlNode) String {
 	}
 }
 
-fn body_nodes(node HtmlNode) List[HtmlNode] {
+fn body_nodes(node &HtmlNode) List[HtmlNode] {
 	html := children(node)[0].clone()
 	return children(children(html)[1])
 }

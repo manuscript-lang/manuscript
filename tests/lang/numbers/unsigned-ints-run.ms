@@ -9,7 +9,7 @@ type Pixel {
 	x UInt32
 }
 
-fn total(values List[UInt8]) UInt8 {
+fn total(values &List[UInt8]) UInt8 {
 	var sum UInt8 = 0
 	for v in values {
 		sum += v

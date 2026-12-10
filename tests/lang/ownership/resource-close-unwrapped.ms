@@ -11,11 +11,11 @@ fn move Res.close() Void! {
 	print(f"close {self.name}")
 }
 
-fn make(move name String) Res! {
+fn make(name String) Res! {
 	return ok(Res(name))
 }
 
-fn keep(move r Res) Res {
+fn keep(r Res) Res {
 	return r
 }
 

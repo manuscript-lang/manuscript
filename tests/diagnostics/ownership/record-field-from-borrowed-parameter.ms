@@ -6,11 +6,11 @@ type Box {
 	items List[Int]
 }
 
-fn wrap(xs List[Int]) Box {
+fn wrap(xs &List[Int]) Box {
 	return Box(xs)
 }
 
 fn main() Void {
 	print(wrap([1, 2]).items.length())
 }
-// expect-error: MS3000 10:16 `xs` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 10:16 `xs` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `xs` a by-value parameter here

@@ -3,18 +3,18 @@ import (
 	panic, print from "@std/core.ms",
 )
 
-fn empties(xs List[Int], m Map[String, Int], text String) Bool {
+fn empties(xs &List[Int], m &Map[String, Int], text &String) Bool {
 	if xs.length() == 0 { return true }
 	if m.length() > 0 { return false }
 
 	return text.length() == 0
 }
 
-fn first(xs List[Int]) Int {
+fn first(xs &List[Int]) Int {
 	return xs[0]
 }
 
-fn counts(var m Map[String, Int], k String) Void {
+fn counts(var m Map[String, Int], k &String) Void {
 	var total = 0
 	total = m.get(k) or 0
 	m[k.clone()] = (m.get(k) or panic("called get() on null")) + 1
@@ -34,7 +34,7 @@ fn done(n Int) Int {
 	return r
 }
 
-fn loop(xs List[Int]) Int {
+fn loop(xs &List[Int]) Int {
 	var i = 0
 	var sum = 0
 
@@ -65,12 +65,12 @@ fn nothing() Void! {
 	return ok()
 }
 
-fn bytes_text(b Bytes) String {
+fn bytes_text(b &Bytes) String {
 	return b.to_string()
 }
 
 // Bytes is indexed, not iterated, so its index loop stays.
-fn byte_sum(b Bytes) Int {
+fn byte_sum(b &Bytes) Int {
 	var sum = 0
 	for i in 0..b.length() {
 		sum += b[i].to_int()
@@ -78,7 +78,7 @@ fn byte_sum(b Bytes) Int {
 	return sum
 }
 
-fn parse(text String) Int! {
+fn parse(text &String) Int! {
 	return ok(1)
 }
 
@@ -86,7 +86,7 @@ fn unit() Void! {
 	return ok()
 }
 
-fn slices(xs List[Int]) List[Int] {
+fn slices(xs &List[Int]) List[Int] {
 	return xs.clone().slice(1, 3).get_or([])
 }
 

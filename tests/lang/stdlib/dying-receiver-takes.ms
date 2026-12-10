@@ -8,7 +8,7 @@ import (
 // A text edit or decode of a value that dies at the call reuses its buffer
 // (`opt_bytetake`); a value that is still read afterwards, or viewed, keeps its own.
 
-fn padded(word String, times UInt) String {
+fn padded(word &String, times UInt) String {
 	return "  " + word.repeat(times) + "  "
 }
 

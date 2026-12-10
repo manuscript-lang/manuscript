@@ -86,7 +86,7 @@ test "List distinct keeps the first equal element in order" {
 	expect_false(not (empty.is_empty()))?
 }
 
-fn unique_count[T Equal & Clonable](values List[T]) UInt {
+fn unique_count[T Equal & Clonable](values &List[T]) UInt {
 	return values.distinct().length()
 }
 

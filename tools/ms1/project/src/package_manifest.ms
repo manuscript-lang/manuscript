@@ -74,9 +74,9 @@ export type PackageManifest {
 
 DEPENDENCY_SHAPE := "write { url = \"https://github.com/acme/pg.git\", version = \"1.0\" }, or tag = \"v1.0.0\" or sha = \"<40-digit commit>\" in place of version"
 
-fn quote(text String) String => f"\"{text}\""
+fn quote(text &String) String => f"\"{text}\""
 
-fn valid_alias(key String) Bool {
+fn valid_alias(key &String) Bool {
 	if key.length() < 2 or not key.starts_with("@") { return false }
 
 	bytes := key.view_bytes()
@@ -91,7 +91,7 @@ fn valid_alias(key String) Bool {
 	return true
 }
 
-fn has_control(text String) Bool {
+fn has_control(text &String) Bool {
 	bytes := text.view_bytes()
 
 	for i in 0..bytes.length() {
@@ -104,7 +104,7 @@ fn has_control(text String) Bool {
 
 // The elements of a string list, or the message naming what it wants.
 fn string_list(
-	entry TomlEntry, noun, plural, example, sample String, spaces Bool
+	entry &TomlEntry, noun, plural, example, sample &String, spaces Bool
 ) List[String]! {
 	shape := f"{plural} are a list of strings: {example}"
 	if entry.kind != TomlKind.Array { return error(Error(shape)) }
@@ -143,24 +143,24 @@ fn string_list(
 }
 
 // `prefix: why`, placed at `at`.
-fn fail(at Pos, prefix String, why Error) Error {
+fn fail(at &Pos, prefix &String, why &Error) Error {
 	return error_at(at, f"{prefix}: {why.message}")
 }
 
 // The entries under the table `name`, in document order.
-fn entries_of(document TomlDocument, name String) List[TomlEntry] {
+fn entries_of(document &TomlDocument, name &String) List[TomlEntry] {
 	return document.entries.filter(
 		entry => entry.table >= 0 and document.tables[entry.table].name == name
 	)
 }
 
-fn has_table(document TomlDocument, name String) Bool {
+fn has_table(document &TomlDocument, name &String) Bool {
 	return document.tables.any(table => table.name == name)
 }
 
-fn shaped(head, middle String) String => f"{head}{middle}{DEPENDENCY_SHAPE}"
+fn shaped(head, middle &String) String => f"{head}{middle}{DEPENDENCY_SHAPE}"
 
-fn read_git_source(fields Map[String, String], name String) Dependency! {
+fn read_git_source(fields &Map[String, String], name &String) Dependency! {
 	url := fields.get("url")
 	if url == null { return error(Error(shaped("url is missing", "; "))) }
 
@@ -205,7 +205,7 @@ fn read_git_source(fields Map[String, String], name String) Dependency! {
 }
 
 fn read_dependency(
-	root String, entry TomlEntry, var found List[Dependency],
+	root &String, entry &TomlEntry, var found List[Dependency],
 	var paths Map[String, String]
 ) Void! {
 	var fields = Map[String, String]()
@@ -251,7 +251,7 @@ fn read_dependency(
 }
 
 // The error for a package name that cannot name a package, at its key.
-fn invalid_package_name(entry TomlEntry) Error {
+fn invalid_package_name(entry &TomlEntry) Error {
 	return error_at(
 		entry.key_at,
 		f"invalid or reserved package name {entry.key}; names look like @pg (start with @, letters/digits/underscore) and cannot be @std",
@@ -259,7 +259,7 @@ fn invalid_package_name(entry TomlEntry) Error {
 }
 
 // Reads and validates the manifest at `file`.
-export fn read_manifest(file String) PackageManifest! {
+export fn read_manifest(file &String) PackageManifest! {
 	root := canonicalize(dirname(file.clone())).map_error(
 		cause => Error(f"lstat {dirname(file.clone())}: {cause.message}")
 	)?
@@ -490,7 +490,7 @@ export fn read_manifest(file String) PackageManifest! {
 	return ok(manifest)
 }
 
-fn project_with(manifest String) String! {
+fn project_with(manifest &String) String! {
 	directory := temporary_directory("manifest-")?
 	create_directory(join([directory.clone(), "src"]))?
 	write_file(join([directory.clone(), "ms.toml"]), manifest).wait()?
@@ -529,7 +529,7 @@ test "a dependency that names two sources is rejected" {
 }
 
 // The message of the error `manifest` fails with.
-fn failure_of(manifest String) String! {
+fn failure_of(manifest &String) String! {
 	directory := project_with(manifest)?
 	failure := read_manifest(join([directory.clone(), "ms.toml"]))
 	remove(directory, true)?

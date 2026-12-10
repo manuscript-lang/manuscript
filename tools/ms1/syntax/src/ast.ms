@@ -146,7 +146,7 @@ export fn ast_new() Ast {
 	return ast
 }
 
-fn var Ast.add_type_params(decl UInt32, params TypeParamList) Void {
+fn var Ast.add_type_params(decl UInt32, params &TypeParamList) Void {
 	if params.names.is_empty() { return }
 
 	start := self.tparam_names.length().to_uint32() or 0
@@ -376,7 +376,7 @@ fn Ast.type_params(decl UInt32) List[String] {
 	return out
 }
 
-fn var Ast.add_node(tag UInt8, a, b UInt32, move span Span) UInt32 {
+fn var Ast.add_node(tag UInt8, a, b UInt32, span Span) UInt32 {
 	id := self.tags.length().to_uint32() or 0
 	self.tags.append(tag)
 	self.a.append(a)
@@ -501,7 +501,7 @@ fn Ast.lambda_has_default(node UInt32) Bool {
 // Removes the opening line break, closing-line indentation, and up to that many
 // leading spaces or tabs from each line of a triple-quoted text literal body
 // (matching C `src/compiler/syntax/parse_text.c`).
-export fn dedent_multiline(body String) String {
+export fn dedent_multiline(body &String) String {
 	bytes := body.view_bytes()
 	n := bytes.length()
 	var last = 0

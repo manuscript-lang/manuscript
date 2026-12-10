@@ -49,7 +49,7 @@ import (
 // import PromiseOptions, promise from "@std/concurrency/promise.ms"
 // import read_file from "@std/os/fs.ms"
 //
-// fn count_words(text String) UInt! {
+// fn count_words(text &String) UInt! {
 //     return ok(text.split(" ").length())
 // }
 //
@@ -91,7 +91,7 @@ fn Promise[T].wait() T! {
 // `read_file(path).with(options: PromiseOptions(timeout: 5.seconds())).wait()` bounds
 // the read. The timeout counts from now. A provided cancel signal replaces the previous
 // one.
-fn hold Promise[T].with(options PromiseOptions = PromiseOptions()) &Promise[T] {
+fn hold Promise[T].with(options &PromiseOptions = PromiseOptions()) &Promise[T] {
 	limit(self.id, options)
 	return self
 }
@@ -189,7 +189,7 @@ fn Signal.cancelled() Bool {
 
 // Internal: a limit in nanoseconds, or -1 for none. A negative duration means no time
 // at all, not "none".
-fn nanos(limit Duration?) Int {
+fn nanos(limit &Duration?) Int {
 	own := limit
 
 	if own != null {
@@ -214,7 +214,7 @@ fn outcome(id, code Int) Error {
 }
 
 // Internal: applies `options` to the promise `id`.
-fn limit(id Int, options PromiseOptions) Void {
+fn limit(id Int, options &PromiseOptions) Void {
 	if options.timeout != null {
 		msrt_promise_limit(id, nanos(options.timeout))
 	}
@@ -229,7 +229,7 @@ fn limit(id Int, options PromiseOptions) Void {
 // as a server's accept loop). The timeout counts from now, and a provided cancel
 // signal replaces the previous one. `with` is the chaining form.
 export fn set_options[T](
-	target Promise[T], options PromiseOptions = PromiseOptions()
+	target &Promise[T], options &PromiseOptions = PromiseOptions()
 ) Void {
 	limit(target.id, options)
 }
@@ -260,7 +260,7 @@ fn no_result(id Int) Error {
 }
 
 // Stores how the work ended (its result or error) in the promise `id`.
-export fn complete[U](id Int, move result U!) Void {
+export fn complete[U](id Int, result U!) Void {
 	if result.is_error() {
 		msrt_promise_put(id, result.err().clone(), 1)
 		return
@@ -275,7 +275,7 @@ export fn complete[U](id Int, move result U!) Void {
 // file. The work follows the capture rules of `promise`.
 export fn promise_when_idle[U](
 	move entry fn() U!,
-	site String = caller_frame()
+	site &String = caller_frame()
 ) Promise[U] {
 	id := msrt_promise_spawn(id => complete(id, entry()), site, SPAWN_IDLE)
 	return Promise[U](id: id)
@@ -300,8 +300,8 @@ export fn caller_frame() String {
 // caller takes `site: String = caller_frame()` itself and passes it on.
 export fn promise[U](
 	move entry fn() U!,
-	options PromiseOptions = PromiseOptions(),
-	site String = caller_frame()
+	options &PromiseOptions = PromiseOptions(),
+	site &String = caller_frame()
 ) Promise[U] {
 	how := match options.placement {
 		Placement.Any => SPAWN_ANY
@@ -328,7 +328,7 @@ fn move WaitSet.close() Void! {
 // Internal: the error `wait_all` reports when the run of the promise at `head` ended
 // in a failure: the error of the first promise of the set to fail.
 fn first_failure[T](
-	set Int, pending List[Promise[T]], taken List[Bool], head UInt
+	set Int, pending &List[Promise[T]], taken &List[Bool], head UInt
 ) Error {
 	while true {
 		at := msrt_group_poll(set).to_uint64()
@@ -435,7 +435,7 @@ fn var WaitAll[T].step(set Int) Void! {
 // Waits for every promise and returns the results in order. The first promise to fail,
 // in time rather than list order, ends the wait: the promises still running are
 // cancelled and waited for before `wait_all` returns that error.
-export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
+export fn wait_all[T](promises List[Promise[T]]) List[T]! {
 	count := promises.length()
 	var state = WaitAll[T](
 		pending: promises, slots: [], taken: [], members: [], head: 0, tried: null,
@@ -473,7 +473,7 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 // Waits for the first promise to finish and returns its result; the others are
 // cancelled and waited for. Errors are those of `wait`, and an empty list is an
 // error.
-export fn wait_first[T](move promises List[Promise[T]]) T! {
+export fn wait_first[T](promises List[Promise[T]]) T! {
 	var pending = promises
 	if pending.is_empty() { return error(Error("nothing to wait for")) }
 

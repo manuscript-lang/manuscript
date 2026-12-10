@@ -28,13 +28,13 @@ test "JSON exact numbers Unicode and nested roundtrip" {
 	expect_equal((stringify(parse("null")?, StringifyOptions(max_bytes: 4))?), "null")?
 }
 
-fn expect_syntax_error[T](actual T!) Void! {
+fn expect_syntax_error[T](actual &T!) Void! {
 	cause := expect_error(actual)?
 	expect_equal(cause.kind, "EBADMSG")?
 	expect_contains(cause.message, "invalid data: line ")?
 }
 
-fn expect_invalid_data[T](actual T!) Void! {
+fn expect_invalid_data[T](actual &T!) Void! {
 	cause := expect_error(actual)?
 	expect_equal(cause.kind, "EBADMSG")?
 	expect_contains(cause.message, "invalid data")?
@@ -140,7 +140,7 @@ type Node {
 	next Node?
 }
 
-fn encoded[T Data](item T) String! {
+fn encoded[T Data](item &T) String! {
 	return stringify(item)
 }
 
@@ -309,7 +309,7 @@ fn Event.to_json() JsonValue {
 	}
 }
 
-fn tagged(kind String, id Int) JsonValue {
+fn tagged(kind &String, id Int) JsonValue {
 	var fields = Map[String, JsonValue]()
 	fields.add("type", JsonValue.StringValue(kind.clone()))
 	fields.add("id", JsonValue.NumberValue(f"{id}"))
@@ -363,7 +363,7 @@ type Price {
 	cents BigInt
 }
 
-fn decoded[T Data](text String) T! {
+fn decoded[T Data](text &String) T! {
 	return parse[T](text)
 }
 
@@ -474,12 +474,12 @@ test "JSON parse inverts stringify and works in generic code" {
 	expect_equal(shapesBack[1], Shape.Rect(3, 4))?
 }
 
-fn load_profile(text String) Profile! {
+fn load_profile(text &String) Profile! {
 	profile := parse[Profile](text)?
 	return ok(profile)
 }
 
-fn load_default(text String) JsonValue! {
+fn load_default(text &String) JsonValue! {
 	return parse(text)
 }
 

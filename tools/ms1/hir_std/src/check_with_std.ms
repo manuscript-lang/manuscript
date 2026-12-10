@@ -17,7 +17,7 @@ import (
 // overlay: nothing is written. A failed load comes back as a module with one `load`
 // diagnostic.
 // ms: allow_effect std.system.read
-export fn check_source_with_std(source String) HirModule {
+export fn check_source_with_std(source &String) HirModule {
 	cwd := working_directory().get_or(".")
 	path := normalize(join([cwd.clone(), "__hir_test_source.ms"]))
 	graph := load_project_overlay(path, {path.clone(): source.clone()})

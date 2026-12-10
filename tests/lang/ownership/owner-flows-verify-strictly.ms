@@ -11,9 +11,9 @@ type Lang {
 	context List[String]
 }
 
-fn identity[T](hold result T!) &T! => result
+fn identity[T](hold result &T!) &T! => result
 
-fn unreadable(path String) String {
+fn unreadable(path &String) String {
 	read := read_file(path).wait()
 
 	if bytes := read {
@@ -23,7 +23,7 @@ fn unreadable(path String) String {
 	}
 }
 
-fn languages(ids List[String], names List[String]) List[Lang] {
+fn languages(ids &List[String], names &List[String]) List[Lang] {
 	var out = List[Lang]()
 	var known = List[String]()
 
@@ -41,7 +41,7 @@ fn languages(ids List[String], names List[String]) List[Lang] {
 	return out
 }
 
-fn parsed(lines List[String]) List[String] {
+fn parsed(lines &List[String]) List[String] {
 	var out = List[String]()
 
 	for line in lines {
@@ -54,7 +54,7 @@ fn parsed(lines List[String]) List[String] {
 	return out
 }
 
-fn opened(path String) Void! {
+fn opened(path &String) Void! {
 	var file = identity(open(path, OpenMode.ReadWrite, OpenOptions(permissions: 384)))?
 	file.close()?
 }

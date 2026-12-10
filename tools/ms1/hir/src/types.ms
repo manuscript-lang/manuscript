@@ -88,7 +88,7 @@ export TYK_BORROW UInt8 := 7
 export TYK_FN UInt8 := 8
 export TYK_NOMINAL UInt8 := 9
 
-export fn resolve_primitive_type(name String) UInt32 {
+export fn resolve_primitive_type(name &String) UInt32 {
 	if name == "Void" { return TY_VOID }
 	if name == "Bool" { return TY_BOOL }
 	if name == "Int" or name == "Int64" { return TY_INT }
@@ -174,9 +174,7 @@ export fn type_pool_new() TypePool {
 	return p
 }
 
-fn var TypePool.intern_compound(
-	kind UInt8, a, b UInt32, move key, label String
-) UInt32 {
+fn var TypePool.intern_compound(kind UInt8, a, b UInt32, key, label String) UInt32 {
 	existing := self.intern.get(key)
 	if existing != null { return existing }
 
@@ -218,7 +216,7 @@ fn var TypePool.borrow(inner UInt32) UInt32 => self.intern_compound(
 	TYK_BORROW, inner, 0, f"&{inner}", f"&{self.display(inner)}"
 )
 
-fn var TypePool.nominal(mod_id UInt32, name String) UInt32 => self.intern_compound(
+fn var TypePool.nominal(mod_id UInt32, name &String) UInt32 => self.intern_compound(
 	TYK_NOMINAL, mod_id, 0, f"N{mod_id}:{name}", name.clone()
 )
 

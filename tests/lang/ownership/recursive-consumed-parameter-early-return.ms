@@ -11,7 +11,7 @@ enum Expr {
 
 // `Keep` moves its payload out, so `eval` consumes `e`. The recursive calls pass the
 // payloads on; an early `?` return from the second one must not drop it again.
-fn eval(e Expr) UInt! {
+fn eval(e &Expr) UInt! {
 	match e {
 		Num(n) => return ok(n)
 		Var(name) => return error(Error(f"unbound {name}"))

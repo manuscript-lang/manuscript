@@ -2,19 +2,19 @@
 // conform: phase=check
 // A function that returns a borrow of its argument is not a function value whose result
 // is owned: wrap it in a closure that returns `.clone()` of the call.
-fn identity(hold s String) &String {
+fn identity(hold s &String) &String {
 	return s
 }
 
-fn apply(f fn(String) String, s String) String {
+fn apply(f fn(&String) String, s &String) String {
 	return f(s)
 }
 
-fn named(s String) String {
+fn named(s &String) String {
 	return apply(identity, s)
 }
 
-fn wrapped(s String) String {
+fn wrapped(s &String) String {
 	return apply(text => identity(text).clone(), s)
 }
-// expect-error: MS3001 14:18 expected fn(String) String, found fn(hold String) &String (in argument 'f' of apply)
+// expect-error: MS3001 14:18 expected fn(&String) String, found fn(hold &String) &String (in argument 'f' of apply)

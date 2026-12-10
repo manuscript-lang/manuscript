@@ -44,7 +44,7 @@ fn make(n Int) Counter! {
 	return ok(counter(n))
 }
 
-fn total(counters List[Counter], scale Int = 1) Int {
+fn total(counters &List[Counter], scale Int = 1) Int {
 	var sum = 0
 	for c in counters { sum += c.read() * scale }
 	return sum

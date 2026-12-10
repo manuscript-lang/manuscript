@@ -24,7 +24,7 @@ type Shard {
 	index, count UInt
 }
 
-fn parse_shard(shard String) Shard? {
+fn parse_shard(shard &String) Shard? {
 	slash := shard.index_of("/")
 	if slash == null { return null }
 
@@ -35,7 +35,7 @@ fn parse_shard(shard String) Shard? {
 	return Shard(index: index, count: count)
 }
 
-export fn filter_of(args Args) Filter {
+export fn filter_of(args &Args) Filter {
 	var filter = Filter(
 		tags: many(args, "tag"), exclude_tags: many(args, "exclude-tag"),
 		phases: many(args, "phase"), ids: many(args, "id"), shard_index: 0,
@@ -61,7 +61,7 @@ export fn filter_of(args Args) Filter {
 	return filter
 }
 
-fn wanted(fx Fixture, filter Filter) Bool {
+fn wanted(fx &Fixture, filter &Filter) Bool {
 	if not filter.tags.is_empty() {
 		var any = false
 		for tag in fx.tags {
@@ -77,7 +77,7 @@ fn wanted(fx Fixture, filter Filter) Bool {
 }
 
 // The fixtures under `root` that `filter` selects, in id order.
-export fn select(root String, filter Filter) List[Fixture] {
+export fn select(root &String, filter &Filter) List[Fixture] {
 	var phases = filter.phases.clone()
 	if phases.is_empty() { phases = PHASES.clone() }
 

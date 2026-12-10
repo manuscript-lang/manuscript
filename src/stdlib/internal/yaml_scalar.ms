@@ -55,7 +55,7 @@ fn folded_break(var flow Flow, escaped Bool) String {
 }
 
 // The text of a `\x`, `\u` or `\U` escape, whose letter has been consumed.
-fn hex_escape(var flow Flow, letter String) String! {
+fn hex_escape(var flow Flow, letter &String) String! {
 	var digits = if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
 	var hex = ""
 
@@ -77,7 +77,7 @@ fn hex_escape(var flow Flow, letter String) String! {
 }
 
 // Appends the text of the escape `letter`, which follows a backslash.
-fn escape_into(var flow Flow, var result String, letter String) Void! {
+fn escape_into(var flow Flow, var result String, letter &String) Void! {
 	if letter == "" { return error(flow_invalid(flow, "invalid string escape")) }
 
 	at := escape_letters.index_of(letter)
@@ -114,7 +114,7 @@ fn quoted_escape(var flow Flow, var result String) Void! {
 
 // Handles a quote character inside a quoted scalar and reports whether it closes the
 // scalar: a doubled single quote is one literal quote.
-fn close_quote(var flow Flow, quote String, var result, whitespace String) Bool {
+fn close_quote(var flow Flow, quote &String, var result, whitespace String) Bool {
 	result += whitespace
 	whitespace = ""
 
@@ -130,7 +130,7 @@ fn close_quote(var flow Flow, quote String, var result, whitespace String) Bool 
 // Reads one source character of a quoted scalar into `result`, holding blanks back in
 // `whitespace` until a later character shows they are not trailing. Reports whether the
 // closing quote was read.
-fn quoted_char(var flow Flow, quote String, var result, whitespace String) Bool! {
+fn quoted_char(var flow Flow, quote &String, var result, whitespace String) Bool! {
 	c := advance(flow)
 	if c == "" { return error(flow_invalid(flow, "unterminated string")) }
 	if c == quote { return ok(close_quote(flow, quote, result, whitespace)) }
@@ -171,7 +171,7 @@ export fn quoted(var flow Flow) String! {
 // The byte offset of the scalar at position `index` of `text`; the length when the
 // position is past the end. The parser counts source columns in scalars and slices text
 // by bytes.
-export fn byte_at_scalar(text String, index UInt) UInt {
+export fn byte_at_scalar(text &String, index UInt) UInt {
 	var at UInt = 0
 	var seen UInt = 0
 
@@ -185,7 +185,7 @@ export fn byte_at_scalar(text String, index UInt) UInt {
 	return at
 }
 
-fn digit_text(text String) Bool {
+fn digit_text(text &String) Bool {
 	if text == "" { return false }
 
 	for code in text.scalar_values() {
@@ -194,12 +194,12 @@ fn digit_text(text String) Bool {
 	return true
 }
 
-fn spelled(text, lower, title, upper String) Bool {
+fn spelled(text, lower, title, upper &String) Bool {
 	return text == lower or text == title or text == upper
 }
 
 // `text` without one leading sign, borrowed from `text`.
-fn signed_rest(hold text String) &String {
+fn signed_rest(hold text &String) &String {
 	if text.starts_with("+") or text.starts_with("-") {
 		return text.view(1, text.length())
 	}
@@ -207,7 +207,7 @@ fn signed_rest(hold text String) &String {
 }
 
 // An optionally signed run of digits.
-fn signed_digits(text String) Bool {
+fn signed_digits(text &String) Bool {
 	return digit_text(signed_rest(text))
 }
 
@@ -217,14 +217,14 @@ fn number_start(first Int) Bool {
 }
 
 // The `.inf` spellings, which take a sign, and the `.nan` spellings, which do not.
-fn nonfinite(text, clean String) Bool {
+fn nonfinite(text, clean &String) Bool {
 	return (
 		spelled(clean, ".inf", ".Inf", ".INF") or spelled(text, ".nan", ".NaN", ".NAN")
 	)
 }
 
 // An unsigned `0x` or `0o` integer.
-fn based_number(clean, text String) Bool {
+fn based_number(clean, text &String) Bool {
 	if clean != text { return false }
 
 	alphabet := if clean.starts_with(
@@ -240,7 +240,7 @@ fn based_number(clean, text String) Bool {
 }
 
 // Digits with an optional fraction, as in `12`, `1.5`, `.5` or `1.`.
-fn mantissa_number(text String) Bool {
+fn mantissa_number(text &String) Bool {
 	parts := text.split(".")
 	if parts.length() > 2 { return false }
 	if parts.length() == 1 { return digit_text(parts[0]) }
@@ -255,7 +255,7 @@ fn mantissa_number(text String) Bool {
 }
 
 // A decimal mantissa with an optional exponent.
-fn decimal_number(clean String) Bool {
+fn decimal_number(clean &String) Bool {
 	exponent := clean.lower().split("e")
 	if exponent.length() > 2 { return false }
 	if exponent.length() == 2 and not signed_digits(exponent[1]) { return false }
@@ -263,7 +263,7 @@ fn decimal_number(clean String) Bool {
 	return mantissa_number(exponent[0])
 }
 
-fn numeric(text String) Bool {
+fn numeric(text &String) Bool {
 	if not number_start(text.scalar_at(0, default: 0)) { return false }
 
 	clean := signed_rest(text)
@@ -284,7 +284,7 @@ fn keyword_start(first Int) Bool {
 }
 
 // The null or boolean `text` spells, or a text kind when it spells neither.
-fn keyword_kind(text String) ScalarKind {
+fn keyword_kind(text &String) ScalarKind {
 	if text == "~" or spelled(text, "null", "Null", "NULL") { return ScalarKind.Null }
 	if spelled(text, "true", "True", "TRUE") { return ScalarKind.True }
 	if spelled(text, "false", "False", "FALSE") { return ScalarKind.False }
@@ -293,7 +293,7 @@ fn keyword_kind(text String) ScalarKind {
 }
 
 // How the plain scalar `text` resolves: null, a boolean, a number or a string.
-export fn plain_kind(text String) ScalarKind {
+export fn plain_kind(text &String) ScalarKind {
 	if text == "" { return ScalarKind.Null }
 
 	if keyword_start(text.scalar_at(0, default: 0)) {
@@ -307,13 +307,13 @@ export fn plain_kind(text String) ScalarKind {
 }
 
 // Whether a tag makes a scalar a string whatever its spelling.
-export fn string_tag(tag String) Bool {
+export fn string_tag(tag &String) Bool {
 	return tag == "!" or tag == "tag:yaml.org,2002:str"
 }
 
 // Folds a plain scalar that continues across lines: a single line break becomes one
 // space, and each blank line becomes a newline.
-export fn fold_plain(text String) String {
+export fn fold_plain(text &String) String {
 	if not text.contains("\n") { return text.clone() }
 
 	var result = ""
@@ -375,7 +375,7 @@ fn verbatim_tag(var flow Flow) String! {
 }
 
 // The tag `name` after its first `!`, expanded through the declared handles.
-fn tag_name(flow Flow, handles Map[String, String], name String) String! {
+fn tag_name(flow &Flow, handles &Map[String, String], name &String) String! {
 	// `!!name` and `!handle!name` expand through the declared prefixes.
 	if name.starts_with("!") {
 		var prefix = "tag:yaml.org,2002:"
@@ -396,7 +396,9 @@ fn tag_name(flow Flow, handles Map[String, String], name String) String! {
 }
 
 // The tag `!handle!rest`, whose handle ends at byte offset `bang` of `name`.
-fn handle_tag(flow Flow, handles Map[String, String], name String, bang UInt) String! {
+fn handle_tag(
+	flow &Flow, handles &Map[String, String], name &String, bang UInt
+) String! {
 	prefix := handles.get(f"!{name.slice(0, bang + 1)}")
 	if prefix != null { return ok(f"{prefix}{name.slice(bang + 1, name.length())}") }
 
@@ -406,7 +408,7 @@ fn handle_tag(flow Flow, handles Map[String, String], name String, bang UInt) St
 // The resolved tag at the cursor, which sits on `!`: a verbatim `!<uri>`, `!!name` (the
 // core schema unless a `%TAG` directive redeclares `!!`), `!handle!name` for a declared
 // handle, `!` alone (the non-specific tag), or a local `!name`.
-export fn tag_token(var flow Flow, handles Map[String, String]) String! {
+export fn tag_token(var flow Flow, handles &Map[String, String]) String! {
 	advance(flow)
 	if peek(flow) == "<" { return verbatim_tag(flow) }
 
@@ -419,7 +421,7 @@ export fn tag_token(var flow Flow, handles Map[String, String]) String! {
 
 // A plain scalar cannot start with one of `]`, `}`, `,`, `%`, `@` or a backtick, nor
 // with `-` or `?` followed by a space, tab or the end.
-export fn plain_may_start(text String) Bool {
+export fn plain_may_start(text &String) Bool {
 	first := text.scalar_at(0, default: 0)
 	if first == 0 { return true }
 	if reserved_start(first) { return false }
@@ -441,12 +443,12 @@ fn reserved_start(first Int) Bool {
 
 // A mapping key may be a lone `-` or `?`: the colon that follows makes it a key, so no
 // space follows the indicator (`-: 1`).
-export fn plain_key_may_start(text String) Bool {
+export fn plain_key_may_start(text &String) Bool {
 	return text == "-" or text == "?" or plain_may_start(text)
 }
 
 // Whether the cursor sits on a flow `?` that opens an explicit key.
-export fn explicit_start(flow Flow) Bool {
+export fn explicit_start(flow &Flow) Bool {
 	return (
 		cur(flow) == 63
 		and separates_colon(flow.text.scalar_at(flow.pos + 1, default: 0), true)
@@ -473,7 +475,7 @@ fn plain_end(var flow Flow, stop UInt, key, pair Bool) Void! {
 }
 
 // Checks the text of a plain leaf that began at byte offset `start`.
-fn check_plain_leaf(flow Flow, text String, start UInt, key Bool) Void! {
+fn check_plain_leaf(flow &Flow, text &String, start UInt, key Bool) Void! {
 	if text == "?" or text.starts_with("? ") or text.starts_with("?\t") {
 		return error(yaml_unsupported(
 			line: flow_position(flow, start).line,

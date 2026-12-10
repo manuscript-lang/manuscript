@@ -159,7 +159,7 @@ export fn token_text(var p Parser) String {
 
 // Fills the current token fields from the tokenizer's last token.
 // The atom of the tag name, reusing the one the tokenizer found for a start tag.
-fn token_atom(p Parser, known Int) Int {
+fn token_atom(p &Parser, known Int) Int {
 	if known >= 0 { return known }
 	return atom_of_range(p.src, p.data_start, p.data_end)
 }

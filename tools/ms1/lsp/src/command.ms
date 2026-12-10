@@ -18,7 +18,7 @@ import (
 )
 
 // `version` is the `.msversion` text the server reports in `serverInfo`.
-export fn lsp_command(version String) Command {
+export fn lsp_command(version &String) Command {
 	own := version.clone()
 
 	return Command(

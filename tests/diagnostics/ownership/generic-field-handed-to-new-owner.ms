@@ -5,15 +5,15 @@ type Pair[A, B] {
 	second B
 }
 
-fn swap[A, B](pair Pair[A, B]) Pair[B, A] {
+fn swap[A, B](pair &Pair[A, B]) Pair[B, A] {
 	return Pair(pair.second, pair.first)
 }
 
-fn wrap[T](pair Pair[List[T], Int]) Pair[List[T], Int] {
+fn wrap[T](pair &Pair[List[T], Int]) Pair[List[T], Int] {
 	return Pair(pair.first, pair.second)
 }
 
-fn take[A, B](move pair Pair[A, B]) Pair[A, Int] {
+fn take[A, B](pair Pair[A, B]) Pair[A, Int] {
 	return Pair(pair.first, 1)
 }
 // expect-error: MS3000 9:22 `pair.second` belongs to `pair`, so a new owner would get a hidden copy; use it in place

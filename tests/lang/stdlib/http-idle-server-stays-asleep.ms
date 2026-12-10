@@ -21,7 +21,7 @@ import (
 	recv, send from "./support/conn.ms",
 )
 
-fn handle(request HttpRequest) HttpResponse {
+fn handle(request &HttpRequest) HttpResponse {
 	return HttpResponse(200, f"ok {request.path} done\n".to_bytes())
 }
 

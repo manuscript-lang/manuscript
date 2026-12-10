@@ -7,11 +7,11 @@ type Point {
 	y Int
 }
 
-fn Point.equals(other Point) Bool {
+fn Point.equals(other &Point) Bool {
 	return self.x == other.x
 }
 
-fn contains_generic[T Equal](values List[T], value T) Bool {
+fn contains_generic[T Equal](values &List[T], value &T) Bool {
 	return values.contains(value)
 }
 

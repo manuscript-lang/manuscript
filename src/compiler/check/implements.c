@@ -72,10 +72,11 @@ static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild 
     const MsTyParam *p = &ms_ty_params(types, ty)[i];
     ms_strbuild_append_text(out, i > 0 ? ", " : "");
     ms_strbuild_append_text(out, (p->flags & MS_PARAM_HOLD) != 0 ? "hold " : "");
-    ms_strbuild_append_text(out, (p->flags & MS_PARAM_MOVE) != 0 ? "move " : "");
+    ms_strbuild_append_text(out, ms_ty_kind(types, p->ty) == MS_TY_FUNCTION && (p->flags & MS_PARAM_MOVE) != 0 ? "move " : "");
     ms_strbuild_append_text(out, (p->flags & MS_PARAM_VAR) != 0 ? "var " : "");
     ms_strbuild_append(out, ms_names_span(program->names, p->name));
     ms_strbuild_append_byte(out, ' ');
+    ms_strbuild_append_text(out, ms_ty_param_borrows(types, p->flags, p->ty) ? "&" : "");
     ms_ty_show(out, program->names, types, p->ty);
   }
   ms_strbuild_append_text(out, ") ");

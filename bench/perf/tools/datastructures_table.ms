@@ -29,14 +29,14 @@ export fn versions() List[String] {
 }
 
 // Go has no sorted-map producer; all other rows are required in every version.
-fn required(version String) List[String] {
+fn required(version &String) List[String] {
 	names := operations().map(o => o.name.clone())
 	if version == "go" { return names.filter(n => n != "sorted_map_add_contains") }
 
 	return names
 }
 
-fn count_of(name String) Int {
+fn count_of(name &String) Int {
 	for op in operations() {
 		if op.name == name { return op.count }
 	}
@@ -57,7 +57,7 @@ fn cell(value Float?) String {
 	return right("-", 9)
 }
 
-export fn summarize(lines List[String], repeats Int) String! {
+export fn summarize(lines &List[String], repeats Int) String! {
 	rows := read_trials(lines, versions(), required, repeats)?
 	var best = Map[String, Float]()
 

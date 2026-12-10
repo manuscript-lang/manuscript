@@ -18,7 +18,7 @@ extern type Small {
 	vals Array[Int32, 4]
 }
 
-fn bad_param(x Array[String, 4]) Void {
+fn bad_param(x &Array[String, 4]) Void {
 	_x := x
 }
 

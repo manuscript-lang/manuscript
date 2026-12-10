@@ -9,11 +9,11 @@ type Options {
 	harness, tag String
 }
 
-fn measure(name String) UInt? {
+fn measure(name &String) UInt? {
 	return name.length()
 }
 
-fn owned_options(options Options, oracle Bool) UInt {
+fn owned_options(options &Options, oracle Bool) UInt {
 	var local = options.clone()
 	return (
 		measure(if oracle { "oracle" } else { local.harness })
@@ -21,7 +21,7 @@ fn owned_options(options Options, oracle Bool) UInt {
 	)
 }
 
-fn consumed_options(options Options, oracle Bool) UInt {
+fn consumed_options(options &Options, oracle Bool) UInt {
 	return (
 		measure(if oracle { "oracle" } else { options.harness })
 		or panic("called get() on null")

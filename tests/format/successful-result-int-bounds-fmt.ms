@@ -107,7 +107,7 @@ fn move BoundedResultCleanup.close() Void! {
 	self.visits.append(7)
 }
 
-fn cleanup(move visits List[Int]) Int {
+fn cleanup(visits List[Int]) Int {
 	_resource := BoundedResultCleanup(visits)
 	return total(true)
 }
@@ -160,7 +160,7 @@ test "Result bounds preserve argument effects and cleanup" {
 	expect_equal(cleanup(visits), 500498)?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-format: unchanged

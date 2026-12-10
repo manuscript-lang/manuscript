@@ -11,7 +11,7 @@ fn Tag.clone() Tag {
 	return Tag(name: self.name.clone())
 }
 
-fn Tag.equals(other Tag) Bool {
+fn Tag.equals(other &Tag) Bool {
 	return self.name == other.name
 }
 
@@ -19,7 +19,7 @@ fn Tag.hash() Int {
 	return self.name.hash()
 }
 
-fn append_length(xs List[Int]) List[Int] {
+fn append_length(xs &List[Int]) List[Int] {
 	var out = xs.clone()
 	out.append(xs.length().to_int() or 0)
 	return out

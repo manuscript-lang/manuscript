@@ -49,7 +49,7 @@ type Bound {
 	value UInt32
 }
 
-fn mutable_bound(scan Scan, id UInt32) Bound? {
+fn mutable_bound(scan &Scan, id UInt32) Bound? {
 	ast := scan.ast
 	tag := ast.tag(id)
 	if tag == NK_VAR { return Bound(name_of(scan, ast.lhs(id)), ast.rhs(id)) }
@@ -65,7 +65,7 @@ fn mutable_bound(scan Scan, id UInt32) Bound? {
 }
 
 // How many times `name` is read below `id`.
-fn reads_of(scan Scan, id UInt32, name String) Int {
+fn reads_of(scan &Scan, id UInt32, name &String) Int {
 	var total = if is_ident(scan, id, name) { 1 } else { 0 }
 	if scan.ast.tag(id) == NK_FSTR_LIT {
 		total += interpolation_words(scan.ast.strings.get(scan.ast.lhs(id)).clone()).filter(
@@ -80,7 +80,7 @@ fn reads_of(scan Scan, id UInt32, name String) Int {
 
 // Whether a `?` can leave the function from inside `id`: such a loop is no `map`, which
 // cannot return early.
-fn has_probe(scan Scan, id UInt32) Bool {
+fn has_probe(scan &Scan, id UInt32) Bool {
 	if scan.ast.tag(id) == NK_TRY { return true }
 
 	for child in children(scan.ast, id) {
@@ -90,7 +90,7 @@ fn has_probe(scan Scan, id UInt32) Bool {
 }
 
 // The call of a statement `name.append(x)`: its argument, or 0.
-fn appended(scan Scan, stmt UInt32, name String) UInt32 {
+fn appended(scan &Scan, stmt UInt32, name &String) UInt32 {
 	ast := scan.ast
 	if ast.tag(stmt) != NK_EXPR_STMT { return 0 }
 
@@ -102,23 +102,25 @@ fn appended(scan Scan, stmt UInt32, name String) UInt32 {
 }
 
 // Whether `id` is a range `a..b`.
-fn is_range(scan Scan, id UInt32) Bool {
+fn is_range(scan &Scan, id UInt32) Bool {
 	return scan.ast.tag(id) == NK_BINARY and scan.ast.lhs(id) == BOP_RANGE
 }
 
 fn body_of(
-	scan Scan, loop UInt32
+	scan &Scan, loop UInt32
 ) UInt32 => (scan.ast.extra[scan.ast.rhs(loop).to_int() + 1])
 
-fn iter_of(scan Scan, loop UInt32) UInt32 => scan.ast.extra[scan.ast.rhs(loop).to_int()]
+fn iter_of(
+	scan &Scan, loop UInt32
+) UInt32 => (scan.ast.extra[scan.ast.rhs(loop).to_int()])
 
 // How often `pattern` occurs in `text`, without overlaps.
-fn count_in(text, pattern String) Int {
+fn count_in(text, pattern &String) Int {
 	return text.split(pattern).length() - 1
 }
 
 // `for i in 0..xs.length() { ... }` that only reads `xs[i]` is `for x in xs { ... }`.
-fn index_loop(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
+fn index_loop(scan &Scan, stmt UInt32, var findings List[LintFinding]) Void {
 	ast := scan.ast
 	if ast.tag(stmt) != NK_FOR { return }
 
@@ -150,7 +152,7 @@ fn index_loop(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
 }
 
 // `for x in xs: out.append(x)` is `out.extend(xs)`.
-fn append_all(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
+fn append_all(scan &Scan, stmt UInt32, var findings List[LintFinding]) Void {
 	ast := scan.ast
 	if ast.tag(stmt) != NK_FOR { return }
 
@@ -178,7 +180,7 @@ fn append_all(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
 }
 
 // Whether `value` is `[]` or `List[T]()`.
-fn empty_list(scan Scan, value UInt32) Bool {
+fn empty_list(scan &Scan, value UInt32) Bool {
 	ast := scan.ast
 	if ast.tag(value) == NK_LIST_LIT {
 		return ast.rhs(value) == 0
@@ -192,7 +194,7 @@ fn empty_list(scan Scan, value UInt32) Bool {
 }
 
 // Whether the statement text at `id` is a compound `name += ...`.
-fn adds_in_place(scan Scan, stmt UInt32, name String) Bool {
+fn adds_in_place(scan &Scan, stmt UInt32, name &String) Bool {
 	start := start_of(scan, stmt).to_int()
 	rest := (
 		scan.source.view_bytes().view(
@@ -209,7 +211,7 @@ fn adds_in_place(scan Scan, stmt UInt32, name String) Bool {
 // A loop whose whole body appends one value to, or adds one value into, a fresh
 // accumulator.
 fn accumulate_loop(
-	scan Scan, body List[UInt32], at Int, var findings List[LintFinding]
+	scan &Scan, body &List[UInt32], at Int, var findings List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -262,7 +264,7 @@ fn accumulate_loop(
 
 // `x := e` directly followed by `return x` is `return e`.
 fn temp_return(
-	scan Scan, body List[UInt32], at Int, var findings List[LintFinding]
+	scan &Scan, body &List[UInt32], at Int, var findings List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -296,7 +298,7 @@ fn temp_return(
 }
 
 // How many times `name` is assigned below `id`.
-fn writes_to(scan Scan, id UInt32, name String) Int {
+fn writes_to(scan &Scan, id UInt32, name &String) Int {
 	var total = if scan.ast.tag(id) == NK_ASSIGN and name_of(scan, scan.ast.lhs(id)) == name {
 		1
 	} else {
@@ -310,7 +312,7 @@ fn writes_to(scan Scan, id UInt32, name String) Int {
 
 // A literal a name can be defaulted to: a number, a boolean or text without
 // interpolation.
-fn is_simple_literal(scan Scan, id UInt32) Bool {
+fn is_simple_literal(scan &Scan, id UInt32) Bool {
 	tag := scan.ast.tag(id)
 	return (
 		tag == NK_INT_LIT or tag == NK_FLOAT_LIT or tag == NK_BOOL_LIT
@@ -320,7 +322,7 @@ fn is_simple_literal(scan Scan, id UInt32) Bool {
 
 // `var x = a` then `if c { x = b }` is `x := if c { b } else { a }`.
 fn default_then_reassign(
-	scan Scan, body List[UInt32], at Int, var findings List[LintFinding]
+	scan &Scan, body &List[UInt32], at Int, var findings List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -382,7 +384,7 @@ fn default_then_reassign(
 }
 
 // `ok()` or `ok(void)`.
-fn ok_unit(scan Scan, id UInt32) Bool {
+fn ok_unit(scan &Scan, id UInt32) Bool {
 	ast := scan.ast
 	if ast.tag(id) != NK_CALL or name_of(scan, ast.lhs(id)) != "ok" { return false }
 
@@ -393,7 +395,7 @@ fn ok_unit(scan Scan, id UInt32) Bool {
 
 // A final `return ok(unit)` in a `Void!` function, or `return` in a `Void` one: the end
 // of the body already returns it.
-fn trailing_return(scan Scan, decl UInt32, var findings List[LintFinding]) Void {
+fn trailing_return(scan &Scan, decl UInt32, var findings List[LintFinding]) Void {
 	ast := scan.ast
 	at := ast.rhs(decl).to_int()
 	if name_of_str(scan, ast.extra[at]) != "Void" { return }
@@ -434,10 +436,10 @@ fn trailing_return(scan Scan, decl UInt32, var findings List[LintFinding]) Void 
 	))
 }
 
-fn name_of_str(scan Scan, id UInt32) String => scan.ast.strings.get(id).clone()
+fn name_of_str(scan &Scan, id UInt32) String => scan.ast.strings.get(id).clone()
 
 // Every statement list below `id`.
-fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
+fn lint_blocks(scan &Scan, id UInt32, var findings List[LintFinding]) Void {
 	if scan.ast.tag(id) == NK_BLOCK {
 		body := stmts_of(scan, id)
 
@@ -456,7 +458,7 @@ fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
 }
 
 // The statement rules (MSL123 to MSL126, MSL128) of a file.
-export fn lint_terse(source String) List[LintFinding] {
+export fn lint_terse(source &String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	loaded := scan_of(source)
 	if loaded == null { return findings }

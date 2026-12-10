@@ -1,6 +1,6 @@
 // conform: tags=ownership,sets
 // conform: phase=check
-fn first_of(hold s Set[String]) &String? {
+fn first_of(hold s &Set[String]) &String? {
 	return s.values().first()
 }
 

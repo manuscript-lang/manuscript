@@ -28,7 +28,7 @@ import (
 )
 
 // The text after `prefix` on every line that starts with it.
-fn after(text, prefix String) List[String] {
+fn after(text, prefix &String) List[String] {
 	found := text.split("\n").filter(line => line.starts_with(prefix)).map(
 		line => (line.slice(prefix.length(), line.length()).clone())
 	)
@@ -40,7 +40,7 @@ type Tally {
 	checked, failures Int
 }
 
-fn say(move text String) Void {
+fn say(text String) Void {
 	void stdout().write(text)
 }
 
@@ -59,7 +59,7 @@ fn fixtures() List[String] {
 
 // The `key=value` pairs of the `// expect-<build>:` headers of `source` that the
 // runtime's counts line `counts` lacks.
-fn check_counts(var tally Tally, f, build, source, counts String) Void {
+fn check_counts(var tally Tally, f, build, source, counts &String) Void {
 	have := counts.split(" ")
 
 	for header in after(source, f"// expect-{build}: ") {
@@ -82,7 +82,7 @@ type Case {
 
 // The problem of a fixture run that is not a clean exit, or empty: the run did not
 // start, or it exited nonzero.
-fn failed_run(case Case, build String, ran CommandOutput!) String {
+fn failed_run(case &Case, build &String, ran &CommandOutput!) String {
 	if ran.is_error() {
 		cause := ran.err().message.clone()
 		return f"run: {case.f} ({build}) could not run {case.ms}: {cause}; check MS and the fixture's process/output limits\n"
@@ -97,7 +97,7 @@ fn failed_run(case Case, build String, ran CommandOutput!) String {
 
 // The checks on what a clean run printed: no live blocks, the expected counts and
 // stdout.
-fn check_output(var tally Tally, case Case, build String, child CommandOutput) Void {
+fn check_output(var tally Tally, case &Case, build &String, child &CommandOutput) Void {
 	out := child.stdout.decode_utf8() or ""
 	err := child.stderr.decode_utf8() or ""
 	counts := after(err, "ms-rt counts: ")
@@ -127,7 +127,7 @@ fn check_output(var tally Tally, case Case, build String, child CommandOutput) V
 }
 
 // One fixture in one build: it must exit zero, leak nothing and meet its headers.
-fn check_build(var tally Tally, case Case, build String) Void {
+fn check_build(var tally Tally, case &Case, build &String) Void {
 	ran := run(
 		case.ms.clone(), ["run", case.path.clone(), "--build-type", build.clone()]
 	).wait()

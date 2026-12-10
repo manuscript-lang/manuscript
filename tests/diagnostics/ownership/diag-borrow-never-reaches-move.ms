@@ -13,23 +13,23 @@ fn hold Item.label() &String {
 	return self.name
 }
 
-fn take_text(move text String) UInt {
+fn take_text(text String) UInt {
 	return text.length()
 }
 
-fn take_item(move item Item) UInt {
+fn take_item(item Item) UInt {
 	return item.name.length()
 }
 
-fn through_param(text String) UInt {
+fn through_param(text &String) UInt {
 	return take_text(text)
 }
 
-fn through_field(view View) UInt {
+fn through_field(view &View) UInt {
 	return take_item(view.item)
 }
 
-fn through_local(item Item) UInt {
+fn through_local(item &Item) UInt {
 	view := View(item)
 	return take_item(view.item)
 }
@@ -40,6 +40,6 @@ fn main() Void {
 	print(through_field(View(item)))
 	print(through_local(item))
 }
-// expect-error: MS3000 25:22 `text` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 25:22 `text` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `text` a by-value parameter here
 // expect-error: MS3000 29:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner would need a copy; use it in place, or make the field owned by dropping the `&`
 // expect-error: MS3000 34:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner would need a copy; use it in place, or make the field owned by dropping the `&`

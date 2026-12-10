@@ -75,7 +75,7 @@ fn to_hex_lower(val Int) String {
 	return out
 }
 
-export fn is_bidi_control(bytes Bytes, i Int) Bool {
+export fn is_bidi_control(bytes &Bytes, i Int) Bool {
 	if i + 3 > bytes.length() { return false }
 
 	b0 := bytes.get(i)
@@ -89,7 +89,7 @@ export fn is_bidi_control(bytes Bytes, i Int) Bool {
 }
 
 // Returns the byte offset of the first invalid UTF-8 byte, or bytes.length() if valid.
-export fn utf8_invalid_at(bytes Bytes) Int {
+export fn utf8_invalid_at(bytes &Bytes) Int {
 	n := bytes.length()
 	var i = 0
 
@@ -146,7 +146,7 @@ export fn utf8_invalid_at(bytes Bytes) Int {
 	return n
 }
 
-export fn decode_utf8_scalar(bytes Bytes, i Int) Int {
+export fn decode_utf8_scalar(bytes &Bytes, i Int) Int {
 	n := bytes.length()
 	if i >= n { return 0 }
 
@@ -196,7 +196,7 @@ fn is_debug_escaped_scalar(scalar Int) Bool {
 }
 
 // Formats a single byte or UTF-8 rune at `bytes[i]` in Rust `{:?}` style (`'x'`).
-export fn quote_rune_at(bytes Bytes, source String, i Int) String {
+export fn quote_rune_at(bytes &Bytes, source &String, i Int) String {
 	scalar := decode_utf8_scalar(bytes, i)
 	if scalar == 0 { return "'\\0'" }
 	if scalar == 9 { return "'\\t'" }
@@ -225,7 +225,7 @@ export INVALID_UTF8 String := "source must be valid UTF-8; re-save the file with
 
 // `s` with every invalid UTF-8 byte replaced by U+FFFD, by the rules `utf8_invalid_at`
 // applies.
-export fn lossy_utf8(s Bytes) String {
+export fn lossy_utf8(s &Bytes) String {
 	var out = BytesBuilder()
 	var at = 0
 	n := s.length()

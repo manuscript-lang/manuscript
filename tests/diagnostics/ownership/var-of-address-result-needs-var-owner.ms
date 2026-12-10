@@ -24,7 +24,7 @@ fn hold Box.list() &List[Int] {
 	return self.items
 }
 
-fn items_of(hold b Box) &List[Int] {
+fn items_of(hold b &Box) &List[Int] {
 	return b.items
 }
 
@@ -32,7 +32,7 @@ fn bump(var xs List[Int]) Void {
 	xs.append(1)
 }
 
-fn frozen_parameter(bx Box) Void {
+fn frozen_parameter(bx &Box) Void {
 	var m = bx.pick()
 	m.n += 5
 }
@@ -49,7 +49,7 @@ fn Box.frozen_receiver() Void {
 	xs.append(2)
 }
 
-fn frozen_chain(b Box) Void {
+fn frozen_chain(b &Box) Void {
 	var xs = items_of(b)
 	bump(xs)
 }

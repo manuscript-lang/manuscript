@@ -7,7 +7,7 @@ type Pair {
 	right List[Int]
 }
 
-fn twice[T Clonable](move value T) List[T] {
+fn twice[T Clonable](value T) List[T] {
 	return [value.clone(), value]
 }
 
@@ -18,7 +18,7 @@ test "a Clonable bound allows clone on a type parameter" {
 	expect_equal(twice(Pair(left: "x", right: [1]))[0].right, [1])?
 }
 
-fn keep[T Clonable](value T) T {
+fn keep[T Clonable](value &T) T {
 	copy T := value.clone()
 	return copy
 }
@@ -35,7 +35,7 @@ fn Token.duplicate() Token {
 	return Token(id: self.id)
 }
 
-fn duplicated[T Duplicator](value T) T {
+fn duplicated[T Duplicator](value &T) T {
 	return value.duplicate()
 }
 

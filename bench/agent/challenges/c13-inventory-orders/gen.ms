@@ -15,11 +15,11 @@ NUM := "[0-9]{1,7}"
 
 fn money(c Int) String => f"{c / 100}.{f"{c % 100}".pad_start(2, "0")}"
 
-fn qty_ok(s String) Bool => (
+fn qty_ok(s &String) Bool => (
 	full_match(NUM, s) and (s.parse_int() or 0) >= 1 and (s.parse_int() or 0) <= 100000
 )
 
-fn arity(c String) UInt {
+fn arity(c &String) UInt {
 	if c == "stock" or c == "price" { return 3 }
 	if c == "cancel" or c == "ship" { return 2 }
 	if c == "report" { return 1 }
@@ -32,7 +32,7 @@ type Item {
 	qty Int
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var lines = s.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1] == "" { lines.pop() }
 
@@ -231,7 +231,7 @@ fn solve(s String) String {
 	return out.map(x => x + "\n").join("")
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
 export fn gen_c13() Void {
 	var rnd = seeded(13)

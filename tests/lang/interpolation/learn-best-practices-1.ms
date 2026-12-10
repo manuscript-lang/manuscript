@@ -10,7 +10,7 @@ type Config {
 	port Int = 8080
 }
 
-fn port_of(text String) Int! {
+fn port_of(text &String) Int! {
 	return ok(parse[Config](text)?.port)
 }
 

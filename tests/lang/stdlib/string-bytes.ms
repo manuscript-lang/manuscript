@@ -7,7 +7,7 @@ import (
 )
 
 // Fails unless `result` is an error of `kind` whose message starts with `prefix`.
-fn expect_failure(result String!, kind, prefix String) Void! {
+fn expect_failure(result &String!, kind, prefix &String) Void! {
 	if value := result { return error(Error(f"expected {kind}, got ok({value})")) }
 
 	cause := result.err()

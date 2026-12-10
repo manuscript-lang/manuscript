@@ -34,14 +34,14 @@ fn var Node.rename(delta Int) Void {
 	self.key += delta
 }
 
-fn count(node Node?) Int {
+fn count(node &Node?) Int {
 	if node == null { return 0 }
 
 	n := node
 	return 1 + count(n.left) + count(n.right)
 }
 
-fn keys(var out List[Int], node Node?) Void {
+fn keys(var out List[Int], node &Node?) Void {
 	if node == null { return }
 
 	n := node
@@ -55,7 +55,7 @@ type Tag {
 	next Tag?
 }
 
-fn var Tag.append_label(s String) Void {
+fn var Tag.append_label(s &String) Void {
 	self.label += s
 }
 
@@ -64,7 +64,7 @@ fn var Node.rename_left(delta Int) Void {
 	self.key += 1000
 }
 
-fn var Tag.label_next(s String) Void {
+fn var Tag.label_next(s &String) Void {
 	self.next?.append_label(s)
 }
 

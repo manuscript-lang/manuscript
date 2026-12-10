@@ -50,7 +50,7 @@ SHAPES := [["http-request-small", "http-request", "small"]]
 TIGHT := ["guard-http-request", "guard-http-request-small"]
 COUNTS := "bench/perf/counts.txt"
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone()).get()
 }
 
@@ -58,7 +58,7 @@ fn say(text String) Void {
 // line with `==pid==`. A program that forks a child (the http-request guards) also
 // reports the child's count, and the child exits first: the count wanted is the one of
 // the process valgrind started, the first to print.
-fn collected(report String) Int {
+fn collected(report &String) Int {
 	lines := report.split("\n")
 	var prefix = ""
 
@@ -82,7 +82,7 @@ fn collected(report String) Int {
 }
 
 // Instructions `program` executed under callgrind, or -1 when it did not run.
-fn count(program, out_file String, own_path Bool, shape String) Int {
+fn count(program, out_file &String, own_path Bool, shape &String) Int {
 	var command = [
 		"--tool=callgrind", f"--callgrind-out-file={out_file}", program.clone()
 	]
@@ -100,7 +100,7 @@ fn count(program, out_file String, own_path Bool, shape String) Int {
 }
 
 // The committed counts: one `name instructions` pair per line.
-fn committed(path String) Map[String, Int] {
+fn committed(path &String) Map[String, Int] {
 	var known = Map[String, Int]()
 	text := read_file(path).wait().get_or("".to_bytes()).decode_utf8() or ""
 
@@ -115,7 +115,7 @@ fn committed(path String) Map[String, Int] {
 }
 
 // Every program to count: name, source file, shape argument.
-fn targets(root String) List[List[String]] {
+fn targets(root &String) List[List[String]] {
 	var all List[List[String]] = PROGRAMS.map(
 		name => [name.clone(), f"{root}/bench/perf/suite/{name}/main.ms", ""]
 	)
@@ -142,7 +142,7 @@ type Gate {
 }
 
 // Compares `now` with the committed count of `name`, printing the verdict.
-fn compare(var gate Gate, name String, now, before Int) Void {
+fn compare(var gate Gate, name &String, now, before Int) Void {
 	if before == 0 {
 		say(f"{name}: {now} (no committed count)\n")
 		if not gate.update { gate.failures += 1 }
@@ -165,7 +165,7 @@ fn compare(var gate Gate, name String, now, before Int) Void {
 
 // Builds and counts one target, then compares it.
 fn check_target(
-	var gate Gate, ms, scratch String, target List[String], known Map[String, Int]
+	var gate Gate, ms, scratch &String, target &List[String], known &Map[String, Int]
 ) Void {
 	name := target[0].clone()
 	binary := f"{scratch}/{name}"

@@ -17,14 +17,14 @@ fn used_after() String {
 	return out
 }
 
-fn borrowed_param(taken List[Slot]) String {
+fn borrowed_param(taken &List[Slot]) String {
 	for s in taken {
 		return s.value
 	}
 	return ""
 }
 
-fn inside_outer_loop(move taken List[Slot], cond Bool) String {
+fn inside_outer_loop(taken List[Slot], cond Bool) String {
 	var i = 0
 
 	while i < 2 {

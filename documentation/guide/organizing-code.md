@@ -30,7 +30,7 @@ fn Subscription.cents() Int {
     return self.months * 900
 }
 
-fn total(items List[Priced]) Int {
+fn total(items &List[Priced]) Int {
     var sum = 0
     for item in items {
         sum += item.cents()
@@ -38,7 +38,7 @@ fn total(items List[Priced]) Int {
     return sum
 }
 
-fn largest[T Clonable](items List[T], score fn(T) Int) T? {
+fn largest[T Clonable](items &List[T], score fn(&T) Int) T? {
     var best T? = null
     var best_score = 0
 

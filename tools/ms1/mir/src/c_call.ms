@@ -87,7 +87,7 @@ export type CSig {
 // takes a free register, but a back end assigns registers and stack slots in
 // parameter order; so every operand that is not `memory` goes first, then the
 // fillers, then the `memory` ones in order.
-export fn c_operand_order(sig CSig) List[Int] {
+export fn c_operand_order(sig &CSig) List[Int] {
 	count := sig.params.length()
 	var order = (0..count).filter(p => not sig.params[p].memory)
 	if order.length() == count { return order }
@@ -99,11 +99,11 @@ export fn c_operand_order(sig CSig) List[Int] {
 
 // The bytes of the copy area a struct needs: its size rounded up to 16, so every
 // part can read whole.
-export fn c_area_bytes(arg CArg) Int => (arg.size + 15) / 16 * 16
+export fn c_area_bytes(arg &CArg) Int => (arg.size + 15) / 16 * 16
 
 // Whether `ty` is a C struct: an `extern type` with fields, whose fields the checker
 // holds to C values, pointers and C structs.
-export fn is_c_struct(m MirModule, ty UInt32) Bool {
+export fn is_c_struct(m &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_NULLABLE_BASE { return false }
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
@@ -112,7 +112,7 @@ export fn is_c_struct(m MirModule, ty UInt32) Bool {
 
 // Whether `ty` is a nullable one-word C pointer (`Ptr[T]?`/`ConstPtr[T]?`): crosses C
 // as one 64-bit word where `0` is `null`.
-export fn is_nullable_word_struct(m MirModule, ty UInt32) Bool {
+export fn is_nullable_word_struct(m &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_NULLABLE_BASE { return false }
 
 	inner := ty - MIR_TY_NULLABLE_BASE
@@ -137,7 +137,7 @@ fn scalar_part(ty UInt32) Int {
 fn align_up(n, to Int) Int => (n + to - 1) / to * to
 
 // Lays out `ty` from offset 0, appending its leaves to `out`; returns (size, align).
-fn layout_into(m MirModule, ty UInt32, var out CLayout) CLayout {
+fn layout_into(m &MirModule, ty UInt32, var out CLayout) CLayout {
 	if not is_c_struct(m, ty) {
 		kind := scalar_part(ty)
 		size := c_part_size(kind)
@@ -172,7 +172,7 @@ fn layout_into(m MirModule, ty UInt32, var out CLayout) CLayout {
 
 // The C layout of `ty`: each field at its natural alignment in declaration order, a
 // nested struct aligned and padded as a whole.
-export fn c_layout(m MirModule, ty UInt32) CLayout {
+export fn c_layout(m &MirModule, ty UInt32) CLayout {
 	var out = CLayout(0, 1, [], [])
 	whole := layout_into(m, ty, out)
 	out.size = whole.size
@@ -211,7 +211,7 @@ fn add_part(var arg CArg, kind, offset Int) Void {
 
 // A struct that no longer fits the registers left goes whole to the stack, in
 // eightbytes.
-fn to_memory(s CLayout, var arg CArg) Void {
+fn to_memory(s &CLayout, var arg CArg) Void {
 	words := (s.size + 7) / 8
 	arg.pass = C_PASS_PARTS
 	arg.memory = true
@@ -221,7 +221,7 @@ fn to_memory(s CLayout, var arg CArg) Void {
 
 // System V x86-64: up to two eightbytes, each INTEGER when any integer leaf falls in
 // it, else SSE.
-fn sysv(s CLayout, var arg CArg, var regs Regs, result Bool) Void {
+fn sysv(s &CLayout, var arg CArg, var regs Regs, result Bool) Void {
 	var ints = 0
 	var floats = 0
 
@@ -268,7 +268,7 @@ fn sysv(s CLayout, var arg CArg, var regs Regs, result Bool) Void {
 // AAPCS64: a homogeneous float aggregate of one to four members goes in float
 // registers, another struct in one or two integer registers. One that does not fit
 // the registers left goes to the stack, and those registers stay unused.
-fn aapcs64(s CLayout, var arg CArg, var regs Regs, result, apple Bool) Void {
+fn aapcs64(s &CLayout, var arg CArg, var regs Regs, result, apple Bool) Void {
 	count := s.leaves.length()
 	var hfa = count >= 1 and count <= 4 and is_float_part(s.leaves[0])
 	for at in 1..count {
@@ -308,7 +308,7 @@ fn aapcs64(s CLayout, var arg CArg, var regs Regs, result, apple Bool) Void {
 
 // Win64: a struct of 1, 2, 4 or 8 bytes passes as an integer of that size; any other
 // by the address of a copy, or as a result through a hidden pointer.
-fn win64(s CLayout, var arg CArg, result Bool) Void {
+fn win64(s &CLayout, var arg CArg, result Bool) Void {
 	if s.size == 1 or s.size == 2 or s.size == 4 or s.size == 8 {
 		arg.pass = C_PASS_PARTS
 		add_part(arg, int_part(s.size), 0)
@@ -318,7 +318,7 @@ fn win64(s CLayout, var arg CArg, result Bool) Void {
 	arg.pass = if result { C_PASS_SRET } else { C_PASS_ADDRESS }
 }
 
-fn classify_struct(m MirModule, ty UInt32, abi Int, var regs Regs, result Bool) CArg {
+fn classify_struct(m &MirModule, ty UInt32, abi Int, var regs Regs, result Bool) CArg {
 	s := c_layout(m, ty)
 	var arg = CArg(size: s.size, align: s.align)
 
@@ -352,7 +352,7 @@ fn take_plain(ty UInt32, var regs Regs) Bool {
 
 // Whether a call of `f` passes or returns a C struct by value under the C ABI: only
 // then does it take the path `c_classify` describes.
-export fn c_sig_needed(m MirModule, f MirFunc) Bool {
+export fn c_sig_needed(m &MirModule, f &MirFunc) Bool {
 	// A call through a `CFn[F]` has no symbol to declare: it states its signature.
 	if f.c_indirect { return true }
 	if not f.c_abi { return false }
@@ -369,7 +369,7 @@ export fn c_sig_needed(m MirModule, f MirFunc) Bool {
 }
 
 // Classifies the parameters and the result of extern `f` under `abi`.
-export fn c_classify(m MirModule, f MirFunc, abi Int) CSig {
+export fn c_classify(m &MirModule, f &MirFunc, abi Int) CSig {
 	all := if abi == C_ABI_SYSV { Regs(6, 8) } else { Regs(8, 8) }
 	var regs = all.clone()
 	var ret = CArg()

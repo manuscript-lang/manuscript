@@ -5,7 +5,7 @@ import (
 	inline_lines, render, render_phase, with_lines from "./expect.ms",
 )
 
-fn observed(text String) JsonValue {
+fn observed(text &String) JsonValue {
 	return parse(text).get_or(JsonValue.Null)
 }
 

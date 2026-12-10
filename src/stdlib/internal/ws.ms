@@ -121,7 +121,7 @@ fn move NativeWebSocket.close() Void! {
 	if sh != null { ws_shared_release_handle(sh, self.conn) }
 }
 
-fn ws_shared_release_handle(sh Ptr[WsShared], conn NativeHandle) Void {
+fn ws_shared_release_handle(sh Ptr[WsShared], conn &NativeHandle) Void {
 	if ws_shared_drop_handle(sh) { ws_close_session(sh, conn) }
 	ws_shared_release(sh)
 }
@@ -136,11 +136,11 @@ export fn ws_guard_new(exchange_addr Int) WsExchangeGuard {
 	return WsExchangeGuard(exchange_addr: exchange_addr)
 }
 
-export fn ws_guard_ptr(guard WsExchangeGuard) WsExchangeRef {
+export fn ws_guard_ptr(guard &WsExchangeGuard) WsExchangeRef {
 	return WsExchangeRef(exchange_addr: guard.exchange_addr)
 }
 
-export fn ws_guard_close_now(ws_ref WsExchangeRef, exchange_addr Int) Void {
+export fn ws_guard_close_now(ws_ref &WsExchangeRef, exchange_addr Int) Void {
 	if exchange_addr == 0 { return }
 
 	sh_addr := serve_exchange_ws_shared(exchange_addr)
@@ -151,7 +151,7 @@ export fn ws_guard_close_now(ws_ref WsExchangeRef, exchange_addr Int) Void {
 }
 
 // Ties the shared state to the exchange so closing the exchange closes the session.
-export fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
+export fn ws_guard_attach(ws_ref &WsExchangeRef, sh Ptr[WsShared]) Void {
 	addr := ws_ref.exchange_addr
 	if addr == 0 { return }
 
@@ -162,7 +162,8 @@ export fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
 // Writes `wire` to the connection, or queues it behind the task that is already
 // writing. A write that fails is remembered and fails every later write.
 export fn ws_session_write(
-	sh Ptr[WsShared], conn NativeHandle, wire Bytes, timeout_ns Int, on_timeout String
+	sh Ptr[WsShared], conn &NativeHandle, wire &Bytes, timeout_ns Int,
+	on_timeout &String
 ) Void! {
 	busy := ws_shared_enqueue(sh, wire)?
 	if busy { return ok() }
@@ -189,18 +190,18 @@ export fn ws_session_write(
 	}
 }
 
-fn ws_session_ended(sh Ptr[WsShared], conn NativeHandle) Bool {
+fn ws_session_ended(sh Ptr[WsShared], conn &NativeHandle) Bool {
 	s := sh.read()
 	return s.closed != 0 or s.failed != 0 or msstd_net_connection_is_closed(conn)
 }
 
-fn ws_session_fail(sh Ptr[WsShared], conn NativeHandle) Void {
+fn ws_session_fail(sh Ptr[WsShared], conn &NativeHandle) Void {
 	ws_shared_mark_failed(sh)
 	msstd_net_handle_close(conn)
 }
 
 // Sends the normal close frame, if the connection is still open.
-fn send_goodbye(sh Ptr[WsShared], conn NativeHandle) Void {
+fn send_goodbye(sh Ptr[WsShared], conn &NativeHandle) Void {
 	if msstd_net_connection_is_closed(conn) { return }
 
 	payload := ws_format_close(WS_CLOSE_NORMAL, Bytes([]))
@@ -211,7 +212,7 @@ fn send_goodbye(sh Ptr[WsShared], conn NativeHandle) Void {
 	ws_mark_close_sent(sh)
 }
 
-fn ws_close_session(sh Ptr[WsShared], conn NativeHandle) Void {
+fn ws_close_session(sh Ptr[WsShared], conn &NativeHandle) Void {
 	if not ws_shared_mark_closed(sh) { return }
 
 	shield := ws_shield_enter()
@@ -220,7 +221,8 @@ fn ws_close_session(sh Ptr[WsShared], conn NativeHandle) Void {
 }
 
 fn ws_session_control(
-	native NativeWebSocket, opcode Int, payload Bytes, timeout_ns Int, on_timeout String
+	native &NativeWebSocket, opcode Int, payload &Bytes, timeout_ns Int,
+	on_timeout &String
 ) Void! {
 	sh := native.shared
 	if sh == null { return error(resource_closed()) }
@@ -232,12 +234,14 @@ fn ws_session_control(
 	if opcode == WS_OP_CLOSE { ws_mark_close_sent(sh) }
 }
 
-fn ws_send_close(native NativeWebSocket, code Int, reason Bytes, timeout_ns Int) Void {
+fn ws_send_close(
+	native &NativeWebSocket, code Int, reason &Bytes, timeout_ns Int
+) Void {
 	payload := ws_format_close(code, reason)
 	void ws_session_control(native, WS_OP_CLOSE, payload, timeout_ns, "")
 }
 
-export fn ws_decoder_new(native NativeWebSocket) WsDecoder {
+export fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
 	limit := if native.has_limit { native.max_message_bytes } else { I64_MAX }
 	var dec = new_ws_decoder(
 		not native.client, native.compress, native.has_limit, limit
@@ -246,11 +250,11 @@ export fn ws_decoder_new(native NativeWebSocket) WsDecoder {
 	return dec
 }
 
-export fn ws_session_subprotocol(native NativeWebSocket) String {
+export fn ws_session_subprotocol(native &NativeWebSocket) String {
 	return native.subprotocol.clone()
 }
 
-export fn ws_session_share(native NativeWebSocket) NativeWebSocket {
+export fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	sh := native.shared
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
 	return NativeWebSocket(
@@ -261,7 +265,7 @@ export fn ws_session_share(native NativeWebSocket) NativeWebSocket {
 	)
 }
 
-export fn ws_session_send(native NativeWebSocket, data Bytes, text Bool) Void! {
+export fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
@@ -282,7 +286,7 @@ export fn ws_session_send(native NativeWebSocket, data Bytes, text Bool) Void! {
 	return ws_session_write(sh, native.conn, wire, -1, "")
 }
 
-export fn ws_session_ping(native NativeWebSocket, data Bytes) Void! {
+export fn ws_session_ping(native &NativeWebSocket, data &Bytes) Void! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
@@ -295,7 +299,7 @@ export fn ws_session_ping(native NativeWebSocket, data Bytes) Void! {
 
 // Ends a receive that failed with `cause`; a session this side already closed reports
 // closed instead.
-fn finish_receive(native NativeWebSocket, move cause Error) Error {
+fn finish_receive(native &NativeWebSocket, cause Error) Error {
 	sh := native.shared
 	if sh == null { return resource_closed() }
 
@@ -307,7 +311,7 @@ fn finish_receive(native NativeWebSocket, move cause Error) Error {
 }
 
 // The text of an I/O failure while receiving: truncation inside a message.
-fn io_failure(native NativeWebSocket, cause Error, body Bool) Error {
+fn io_failure(native &NativeWebSocket, cause &Error, body Bool) Error {
 	if cause.kind != "EIO" {
 		return finish_receive(native, Error(ws_truncated_text(), kind: "EIO"))
 	}
@@ -316,7 +320,7 @@ fn io_failure(native NativeWebSocket, cause Error, body Bool) Error {
 	return finish_receive(native, Error(msg, kind: "EIO"))
 }
 
-fn answer_ping(native NativeWebSocket, body Bool, payload Bytes) Void! {
+fn answer_ping(native &NativeWebSocket, body Bool, payload &Bytes) Void! {
 	res := ws_session_control(native, WS_OP_PONG, payload, WS_CONTROL_WRITE_NS, "")
 	if res.is_ok() { return ok() }
 
@@ -330,7 +334,7 @@ fn answer_ping(native NativeWebSocket, body Bool, payload Bytes) Void! {
 }
 
 // Replies to a protocol or limit failure the decoder found, and builds the error.
-fn handle_decode_error(native NativeWebSocket, derr WsDecError) Error {
+fn handle_decode_error(native &NativeWebSocket, derr &WsDecError) Error {
 	if derr.kind == DEC_ERR_PROTOCOL {
 		payload := ws_protocol_error_payload(derr.text)
 		void ws_session_control(native, WS_OP_CLOSE, payload, WS_CONTROL_WRITE_NS, "")
@@ -367,7 +371,7 @@ fn truncated() Error {
 }
 
 // Reads more bytes into the decoder, or fails the session.
-fn read_more(native NativeWebSocket, var decoder WsDecoder) Void! {
+fn read_more(native &NativeWebSocket, var decoder WsDecoder) Void! {
 	body := decoder.in_message()
 	got := msstd_net_connection_read(native.conn, null, null)
 
@@ -395,7 +399,7 @@ fn read_more(native NativeWebSocket, var decoder WsDecoder) Void! {
 }
 
 // A received message that is not valid text fails the session.
-fn reject_invalid_text(native NativeWebSocket) Error {
+fn reject_invalid_text(native &NativeWebSocket) Error {
 	sh := native.shared
 	if sh != null { ws_shared_mark_failed(sh) }
 	ws_send_close(native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CLOSE_WRITE_NS)
@@ -414,7 +418,7 @@ fn read_on() ReceiveStep {
 	return ReceiveStep(done: false, message: null)
 }
 
-fn on_close(native NativeWebSocket, ev WsEvent, in_body Bool) ReceiveStep! {
+fn on_close(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep! {
 	ws_send_close(native, ev.code, Bytes([]), WS_CONTROL_WRITE_NS)
 
 	clean := ev.code == WS_CLOSE_NORMAL or ev.code == WS_CLOSE_GOING_AWAY
@@ -433,7 +437,7 @@ fn on_close(native NativeWebSocket, ev WsEvent, in_body Bool) ReceiveStep! {
 	return error(finish_receive(native, Error(msg, kind: "EIO")))
 }
 
-fn handle_event(native NativeWebSocket, ev WsEvent, in_body Bool) ReceiveStep! {
+fn handle_event(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep! {
 	if ev.kind == EV_MESSAGE {
 		if ev.text and not is_valid(ev.data) {
 			return error(reject_invalid_text(native))
@@ -454,7 +458,7 @@ fn handle_event(native NativeWebSocket, ev WsEvent, in_body Bool) ReceiveStep! {
 }
 
 fn handle_polled(
-	native NativeWebSocket, polled WsPollResult, in_body Bool
+	native &NativeWebSocket, polled &WsPollResult, in_body Bool
 ) ReceiveStep! {
 	if polled.status == POLL_ERROR {
 		derr := polled.err
@@ -469,7 +473,7 @@ fn handle_polled(
 	return handle_event(native, ev, in_body)
 }
 
-fn receive_loop(native NativeWebSocket, var decoder WsDecoder) RawWebSocketMessage?! {
+fn receive_loop(native &NativeWebSocket, var decoder WsDecoder) RawWebSocketMessage?! {
 	while true {
 		polled := decoder.poll()
 
@@ -484,7 +488,7 @@ fn receive_loop(native NativeWebSocket, var decoder WsDecoder) RawWebSocketMessa
 }
 
 export fn ws_session_receive(
-	native NativeWebSocket, var decoder WsDecoder
+	native &NativeWebSocket, var decoder WsDecoder
 ) RawWebSocketMessage?! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {

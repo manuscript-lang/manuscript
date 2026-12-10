@@ -7,8 +7,8 @@ type Bag {
 }
 
 interface Picker[T] {
-	fn pick[K Comparable](key fn(T) K) T?
-	fn mapped[U](transform fn(T) U) List[U]
+	fn pick[K Comparable](key fn(&T) K) T?
+	fn mapped[U](transform fn(&T) U) List[U]
 }
 
 fn Bag.pick[K Comparable](key fn(Int) K) Int? {
@@ -34,12 +34,12 @@ fn Bag.mapped[U](transform fn(Int) U) List[U] {
 	return out
 }
 
-fn Bag.paired[U Clonable](other U) List[U] {
+fn Bag.paired[U Clonable](other &U) List[U] {
 	var out = self.items.map(item => other.clone())
 	return out
 }
 
-fn pick_with[B Picker[Int]](bag B) Int? {
+fn pick_with[B Picker[Int]](bag &B) Int? {
 	return bag.pick(fn(x Int) Int => 0 - x)
 }
 
@@ -61,8 +61,8 @@ test "an inherent method takes type parameters of its own" {
 
 test "List max_by and min_by are source methods" {
 	words := ["bb", "a", "ccc", "dd"]
-	expect_equal(words.max_by(fn(w String) UInt => w.length()), "ccc")?
-	expect_equal(words.min_by(fn(w String) UInt => w.length()), "a")?
+	expect_equal(words.max_by(fn(w &String) UInt => w.length()), "ccc")?
+	expect_equal(words.min_by(fn(w &String) UInt => w.length()), "a")?
 }
 
 fn main() Void {

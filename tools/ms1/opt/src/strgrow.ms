@@ -39,7 +39,7 @@ fn names_local(op UInt8) Bool {
 }
 
 // The first operand of the concatenation or join `id`, or MIR_NONE.
-fn first_part(f MirFunc, id UInt32) UInt32 {
+fn first_part(f &MirFunc, id UInt32) UInt32 {
 	i := id.to_int()
 	if f.ops[i] == MOP_STR_CONCAT { return f.a[i] }
 	if f.ops[i] == MOP_STR_JOIN and f.extra[f.b[i].to_int()] > 0 {
@@ -51,7 +51,7 @@ fn first_part(f MirFunc, id UInt32) UInt32 {
 
 // The position in `insts` of the drop of local `l` that follows position `from`, with
 // nothing between that names `l`, or -1.
-fn drop_after(f MirFunc, insts List[UInt32], from, l Int) Int {
+fn drop_after(f &MirFunc, insts &List[UInt32], from, l Int) Int {
 	for k in (from + 1)..insts.length() {
 		i := insts[k].to_int()
 		if not names_local(f.ops[i]) or f.a[i].to_int() != l { continue }
@@ -64,7 +64,7 @@ fn drop_after(f MirFunc, insts List[UInt32], from, l Int) Int {
 }
 
 // Whether anything in block `b` from position `from` up to `to` names local `l`.
-fn block_names(f MirFunc, b, from, to, l Int) Bool {
+fn block_names(f &MirFunc, b, from, to, l Int) Bool {
 	insts := f.blocks[b].insts
 
 	for k in from..to {
@@ -76,7 +76,7 @@ fn block_names(f MirFunc, b, from, to, l Int) Bool {
 }
 
 // The blocks that can be reached from `start` by going on, marked.
-fn reach(f MirFunc, edges List[List[Int]], start Int) List[Bool] {
+fn reach(f &MirFunc, edges &List[List[Int]], start Int) List[Bool] {
 	var seen = f.blocks.map(b => false)
 	var work = [start]
 
@@ -98,7 +98,9 @@ fn reach(f MirFunc, edges List[List[Int]], start Int) List[Bool] {
 // position `p` of block `bj` names local `l`: the instructions after the load in its
 // block, the ones before the join in its own, and every block between them. (Where
 // both are one block, only what lies between the two.)
-fn untouched_between(f MirFunc, fwd, back List[List[Int]], bv, pv, bj, p, l Int) Bool {
+fn untouched_between(
+	f &MirFunc, fwd, back &List[List[Int]], bv, pv, bj, p, l Int
+) Bool {
 	if bv == bj { return not block_names(f, bv, pv + 1, p, l) }
 	if block_names(f, bv, pv + 1, f.blocks[bv].insts.length(), l) { return false }
 	if block_names(f, bj, 0, p, l) { return false }

@@ -21,7 +21,7 @@ import (
     lines from "@std/io/steps.ms",
 )
 
-fn count_errors(move input ReadStream[Bytes]) Int! {
+fn count_errors(input ReadStream[Bytes]) Int! {
     var errors = 0
     for line in lines(input) {  // each step may wait for the source
         if line.contains("ERROR") {
@@ -47,7 +47,7 @@ fn count_errors(move input ReadStream[Bytes]) Int! {
 ```manuscript
 import WriteStream from "@std/io/io.ms"
 
-fn dump(rows List[String], var out WriteStream[String]) Void! {
+fn dump(rows &List[String], var out WriteStream[String]) Void! {
     for row in rows {
         out.write(f"{row}\n")?
     }
@@ -69,7 +69,7 @@ import (
     expect_equal from "@std/test/test.ms",
 )
 
-fn line_lengths(move input ReadStream[Bytes]) ReadStream[UInt] {
+fn line_lengths(input ReadStream[Bytes]) ReadStream[UInt] {
     return (
         map(filter(lines(input), line => line != ""), line => line.length())
     )
@@ -117,7 +117,7 @@ fn send_numbers(var out WriteStream[Int]) Void! {
     }
 }
 
-fn start_producer(move out WriteStream[Int]) Promise[Void] {
+fn start_producer(out WriteStream[Int]) Promise[Void] {
     return promise(() => send_numbers(out))
 }
 

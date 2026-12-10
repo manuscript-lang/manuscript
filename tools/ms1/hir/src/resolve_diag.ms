@@ -30,7 +30,7 @@ type BindingHabit {
 	edit String?
 }
 
-fn lookup_binding_habit(name String) BindingHabit? {
+fn lookup_binding_habit(name &String) BindingHabit? {
 	if name == "range" {
 		return BindingHabit(
 			"there is no range function: write start..end for the integers from start up to but excluding end, and count with a while loop for a step",
@@ -137,7 +137,7 @@ fn lookup_binding_habit(name String) BindingHabit? {
 	return null
 }
 
-fn lookup_type_habit(name String) String? {
+fn lookup_type_habit(name &String) String? {
 	if (
 		name == "Integer" or name == "long" or name == "Long" or name == "i64"
 		or name == "int64" or name == "number" or name == "Number"
@@ -173,8 +173,8 @@ fn lookup_type_habit(name String) String? {
 }
 
 export fn emit_point_resolution(
-	var cx Checker, file, off UInt32, code, message String, has_fix Bool, fix_span Span,
-	fix_rep String
+	var cx Checker, file, off UInt32, code, message &String, has_fix Bool,
+	fix_span &Span, fix_rep &String
 ) Void {
 	cx.hir.diags.append(Diagnostic(
 		"resolution", Span(file, off, off), message.clone(), code: code.clone(),
@@ -183,7 +183,7 @@ export fn emit_point_resolution(
 	))
 }
 
-export fn report_ambiguous_case(var cx Checker, move span Span, name String) Void {
+export fn report_ambiguous_case(var cx Checker, span Span, name &String) Void {
 	emit_point_resolution(
 		cx,
 		span.file,
@@ -196,7 +196,7 @@ export fn report_ambiguous_case(var cx Checker, move span Span, name String) Voi
 	)
 }
 
-export fn report_unknown_binding(var cx Checker, move span Span, name String) Void {
+export fn report_unknown_binding(var cx Checker, span Span, name &String) Void {
 	file := span.file
 	off := span.start
 	nlen := name.length().to_uint32() or 0
@@ -343,7 +343,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	)
 }
 
-export fn report_unknown_type(var cx Checker, move span Span, name String) Void {
+export fn report_unknown_type(var cx Checker, span Span, name &String) Void {
 	file := span.file
 	off := span.start
 	ensure_std_exports(cx.std_exports)
@@ -436,7 +436,7 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 	)
 }
 
-fn is_known_type_name(cx Checker, name String) Bool {
+fn is_known_type_name(cx &Checker, name &String) Bool {
 	if (
 		name == "Int" or name == "Int8" or name == "Int16" or name == "Int32"
 		or name == "Int64" or name == "UInt8" or name == "UInt16" or name == "UInt32"
@@ -455,7 +455,7 @@ fn is_known_type_name(cx Checker, name String) Bool {
 	return false
 }
 
-export fn check_type_node_unknowns(var cx Checker, ast Ast, ty_node UInt32) Void {
+export fn check_type_node_unknowns(var cx Checker, ast &Ast, ty_node UInt32) Void {
 	if ty_node == AST_NONE { return }
 
 	tag := ast.tag(ty_node)
@@ -509,7 +509,7 @@ export fn check_type_node_unknowns(var cx Checker, ast Ast, ty_node UInt32) Void
 
 // Point span of the `idx`-th comma-separated type parameter in `[...]` after
 // `after_end`.
-export fn type_param_span_at(source String, after_end, file UInt32, idx Int) Span {
+export fn type_param_span_at(source &String, after_end, file UInt32, idx Int) Span {
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var i = after_end.to_int()
@@ -557,7 +557,7 @@ export fn type_param_span_at(source String, after_end, file UInt32, idx Int) Spa
 
 // Reports any non-defaulted type parameter that follows a defaulted one.
 export fn check_default_type_param_order(
-	var cx Checker, source String, ast Ast, decl UInt32, skip Int
+	var cx Checker, source &String, ast &Ast, decl UInt32, skip Int
 ) Void {
 	infos := ast.type_param_info_after(decl, skip)
 	if infos.is_empty() { return }
@@ -582,7 +582,7 @@ export fn check_default_type_param_order(
 }
 
 // Reports any type set (union type alias) used in a value-type position.
-export fn check_type_node_value_types(var cx Checker, ast Ast, ty_node UInt32) Void {
+export fn check_type_node_value_types(var cx Checker, ast &Ast, ty_node UInt32) Void {
 	if ty_node == AST_NONE { return }
 
 	tag := ast.tag(ty_node)
@@ -643,7 +643,7 @@ export fn check_type_node_value_types(var cx Checker, ast Ast, ty_node UInt32) V
 	}
 }
 
-fn unmangle_name(mangled String) String {
+fn unmangle_name(mangled &String) String {
 	at := mangled.index_of("__")
 	if at == null { return mangled.clone() }
 
@@ -654,7 +654,7 @@ fn unmangle_name(mangled String) String {
 	return rest
 }
 
-fn find_word_in_range(source String, start, end Int, word String) Int {
+fn find_word_in_range(source &String, start, end Int, word &String) Int {
 	bytes := source.view_bytes()
 	wlen := word.length()
 	var i = start
@@ -681,7 +681,7 @@ fn is_word_ch(b UInt8) Bool {
 	)
 }
 
-fn collect_module_exports(ast Ast) List[String] {
+fn collect_module_exports(ast &Ast) List[String] {
 	var out = List[String]()
 
 	for decl in ast.decls {
@@ -720,7 +720,7 @@ fn collect_module_exports(ast Ast) List[String] {
 	return out
 }
 
-fn collect_module_private_decls(ast Ast) Map[String, Bool] {
+fn collect_module_private_decls(ast &Ast) Map[String, Bool] {
 	var out = Map[String, Bool]()
 
 	for decl in ast.decls {
@@ -748,7 +748,7 @@ fn collect_module_private_decls(ast Ast) Map[String, Bool] {
 	return out
 }
 
-fn path_stem(path String) String {
+fn path_stem(path &String) String {
 	bytes := path.view_bytes()
 	var start = 0
 	for i in 0..bytes.length() {
@@ -761,7 +761,7 @@ fn path_stem(path String) String {
 	return base
 }
 
-export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void {
+export fn check_module_imports(var cx Checker, graph &ProjectGraph, mi Int) Void {
 	mod := graph.modules[mi]
 	if mod.is_stdlib { return }
 
@@ -1019,8 +1019,8 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 }
 
 fn check_private_type_name(
-	var cx Checker, ast Ast, name String, decl_pos Span, private_types Set[String],
-	private_aliases Map[String, UInt32], tparams Set[String], var reported,
+	var cx Checker, ast &Ast, name &String, decl_pos &Span, private_types &Set[String],
+	private_aliases &Map[String, UInt32], tparams &Set[String], var reported,
 	visited_aliases Set[String]
 ) Void {
 	if tparams.contains(name) { return }
@@ -1051,9 +1051,9 @@ fn check_private_type_name(
 }
 
 fn walk_public_type(
-	var cx Checker, ast Ast, ty_node UInt32, decl_pos Span, private_types Set[String],
-	private_aliases Map[String, UInt32], tparams Set[String], var reported,
-	visited_aliases Set[String]
+	var cx Checker, ast &Ast, ty_node UInt32, decl_pos &Span,
+	private_types &Set[String], private_aliases &Map[String, UInt32],
+	tparams &Set[String], var reported, visited_aliases Set[String]
 ) Void {
 	if ty_node == AST_NONE { return }
 
@@ -1127,8 +1127,9 @@ fn walk_public_type(
 }
 
 fn check_public_fn_sig(
-	var cx Checker, ast Ast, fn_decl UInt32, decl_pos Span, private_types Set[String],
-	private_aliases Map[String, UInt32], parent_tparams Set[String]
+	var cx Checker, ast &Ast, fn_decl UInt32, decl_pos &Span,
+	private_types &Set[String], private_aliases &Map[String, UInt32],
+	parent_tparams &Set[String]
 ) Void {
 	ex := ast.rhs(fn_decl).to_int()
 	pcount := ast.extra[ex + 2].to_int()
@@ -1168,8 +1169,9 @@ fn check_public_fn_sig(
 }
 
 fn check_public_site(
-	var cx Checker, ast Ast, ty_node UInt32, decl_pos Span, private_types Set[String],
-	private_aliases Map[String, UInt32], tparams Set[String]
+	var cx Checker, ast &Ast, ty_node UInt32, decl_pos &Span,
+	private_types &Set[String], private_aliases &Map[String, UInt32],
+	tparams &Set[String]
 ) Void {
 	var reported = Set[String]()
 	var visited_aliases = Set[String]()
@@ -1181,7 +1183,7 @@ fn check_public_site(
 
 // A public declaration's signature must not name a private type of its own module.
 // Ports src/compiler/check/exports.c.
-fn check_module_public_exports(var cx Checker, mod Module) Void {
+fn check_module_public_exports(var cx Checker, mod &Module) Void {
 	ast := mod.ast
 	var exported_aliases = Set[UInt32]()
 	for ea in ast.exported_aliases {

@@ -8,17 +8,17 @@ export type Quiet {
 }
 
 fn Quiet.run(
-	program String,
-	arguments List[String],
-	options RunOptions = RunOptions(),
+	program &String,
+	arguments &List[String],
+	options &RunOptions = RunOptions(),
 ) CommandOutput! {
 	return ok(CommandOutput(self.code, options.input.clone(), "".to_bytes(), 0))
 }
 
 fn Quiet.spawn(
-	program String,
-	arguments List[String],
-	options SpawnOptions,
+	program &String,
+	arguments &List[String],
+	options &SpawnOptions,
 ) Subprocess! {
 	return error(Error("service unavailable", kind: "EAGAIN"))
 }

@@ -14,7 +14,7 @@ type Payload {
 	time Int
 }
 
-export fn emit(logger Logger) Void! {
+export fn emit(logger &Logger) Void! {
 	child := logger.child(Request("req-1"))?
 	fields := Payload(
 		count: 9007199254740993,

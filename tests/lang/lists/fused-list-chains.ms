@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn weighted(xs List[Int], k Int) Int {
+fn weighted(xs &List[Int], k Int) Int {
 	return xs.filter(x => x % 3 == 0).map(x => x * k).sum()
 }
 

@@ -11,7 +11,7 @@ enum Expr {
 	Neg(inner Expr)
 }
 
-fn evaluate(expr Expr) Int {
+fn evaluate(expr &Expr) Int {
 	match expr {
 		Num(value) => return value
 		Add(left, right) => return evaluate(left) + evaluate(right)
@@ -49,7 +49,7 @@ type Link {
 	next Link?
 }
 
-fn Link.equals(other Link) Bool {
+fn Link.equals(other &Link) Bool {
 	return self.value == other.value
 }
 

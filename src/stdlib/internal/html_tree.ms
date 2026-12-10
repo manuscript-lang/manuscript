@@ -72,11 +72,11 @@ export fn add_child(var p Parser, n UInt) Void {
 	}
 }
 
-export fn should_foster_parent(p Parser) Bool {
+export fn should_foster_parent(p &Parser) Bool {
 	return p.foster_parenting and is_table_context(top_atom(p))
 }
 
-export fn oe_last_atom(p Parser, atom Int) UInt {
+export fn oe_last_atom(p &Parser, atom Int) UInt {
 	var i UInt = p.oe.length()
 
 	while i > 0 {
@@ -88,7 +88,7 @@ export fn oe_last_atom(p Parser, atom Int) UInt {
 }
 
 // The open template that takes foster-parented nodes instead of the table, or `NONE`.
-fn foster_template(p Parser, table_i UInt) UInt {
+fn foster_template(p &Parser, table_i UInt) UInt {
 	template_j := oe_last_atom(p, A_TEMPLATE)
 	if template_j != NONE and (table_i == NONE or template_j > table_i) {
 		return p.oe[template_j]
@@ -99,7 +99,7 @@ fn foster_template(p Parser, table_i UInt) UInt {
 
 // The parent that foster-parented nodes go under, for the table at open-element index
 // `table_i`.
-fn foster_parent_of(p Parser, table, table_i UInt) UInt {
+fn foster_parent_of(p &Parser, table, table_i UInt) UInt {
 	if table == NONE { return p.oe[0] }
 	if p.parent[table] != NONE { return p.parent[table] }
 
@@ -131,7 +131,7 @@ export fn foster_parent(var p Parser, n UInt) Void {
 	insert_before(p, parent, n, table)
 }
 
-export fn add_text(var p Parser, text String) Void {
+export fn add_text(var p Parser, text &String) Void {
 	if text == "" { return }
 
 	if should_foster_parent(p) {
@@ -184,7 +184,7 @@ export fn add_element(var p Parser) Void {
 
 // Whether node `n` and the current token have the same attributes (name, namespace and
 // value), in any order.
-export fn same_attributes(p Parser, n UInt) Bool {
+export fn same_attributes(p &Parser, n UInt) Bool {
 	count := p.attr_count[n]
 	if count != p.tok_n { return false }
 
@@ -281,7 +281,7 @@ RESET_MODES := [
 
 // The insertion mode for a select open element: in a table unless a template
 // intervenes.
-fn select_mode(p Parser, n UInt) Int {
+fn select_mode(p &Parser, n UInt) Int {
 	first := p.oe[0]
 	var ancestor UInt = n
 
@@ -301,7 +301,7 @@ fn select_mode(p Parser, n UInt) Int {
 
 // The insertion mode for an open template: its own, or in body without one; -1 for
 // foreign.
-fn template_mode(p Parser, n UInt) Int {
+fn template_mode(p &Parser, n UInt) Int {
 	if p.ns[n] != NS_HTML { return -1 }
 	if p.template_stack.is_empty() { return IM_IN_BODY }
 
@@ -309,7 +309,7 @@ fn template_mode(p Parser, n UInt) Int {
 }
 
 // The insertion mode the open element at index `i` selects, or -1 to keep looking.
-fn mode_of_open_element(p Parser, i UInt) Int {
+fn mode_of_open_element(p &Parser, i UInt) Int {
 	n := p.oe[i]
 	a := p.atom[n]
 	if a == A_SELECT and i > 0 { return select_mode(p, n) }
@@ -387,7 +387,7 @@ export fn copy_attributes(var p Parser, dst UInt) Void {
 	}
 }
 
-export fn tok_attr_is_hidden_input(p Parser) Bool {
+export fn tok_attr_is_hidden_input(p &Parser) Bool {
 	for i in 0..p.tok_n {
 		if p.tok_keys[i] == "type" and ascii_equal_fold(p.tok_vals[i], "hidden") {
 			return true
@@ -435,7 +435,7 @@ export fn set_template_top(var p Parser, im Int) Void {
 }
 
 // The whitespace of the current text token; the framesets keep only that.
-export fn tok_whitespace_only(p Parser) String {
+export fn tok_whitespace_only(p &Parser) String {
 	var out = ""
 	for c in p.tok_data.chars() {
 		if c == " " or c == "\t" or c == "\n" or c == "\u{C}" or c == "\r" { out += c }

@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn walk(text String) List[Int] {
+fn walk(text &String) List[Int] {
 	var codes List[Int] = []
 	var offset UInt = 0
 

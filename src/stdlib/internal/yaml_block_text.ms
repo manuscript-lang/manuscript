@@ -62,7 +62,7 @@ fn bad_header(line UInt, column Int) Error {
 }
 
 // Reads the indicators after the `|` or `>` of a block scalar header.
-fn block_header(header String, line UInt, column Int) BlockHeader! {
+fn block_header(header &String, line UInt, column Int) BlockHeader! {
 	var mode = ""
 	var explicit = 0
 	var offset UInt = 0
@@ -83,14 +83,14 @@ fn block_header(header String, line UInt, column Int) BlockHeader! {
 }
 
 // Whether a line holds nothing after its leading spaces.
-fn only_spaces(line String) Bool {
+fn only_spaces(line &String) Bool {
 	return line.slice(count_of(indent(line)), line.length()) == ""
 }
 
 // The content indentation of a block scalar with no indentation indicator: that of its
 // first nonblank line, or of the most indented leading blank line when none is deeper
 // than `base`.
-fn detect_indent(context Context, base Int) Int! {
+fn detect_indent(context &Context, base Int) Int! {
 	var blank_indent = base + 1
 	var blank_line UInt = context.index
 	var probe UInt = context.index
@@ -151,13 +151,13 @@ fn block_lines(var context Context, content_indent Int) List[String]! {
 	return ok(parts)
 }
 
-fn indented(line String) Bool {
+fn indented(line &String) Bool {
 	return line.starts_with(" ") or line.starts_with("\t")
 }
 
 // What follows line `index` of a folded scalar: a space when the next line continues
 // the paragraph, nothing across blank lines, and a line break around indented lines.
-fn fold_separator(parts List[String], index UInt) String {
+fn fold_separator(parts &List[String], index UInt) String {
 	part := parts[index]
 	if part == "" or indented(part) or index + 1 >= parts.length() { return "\n" }
 
@@ -169,7 +169,7 @@ fn fold_separator(parts List[String], index UInt) String {
 }
 
 // Joins the lines of a block scalar, folding for `>` scalars.
-fn join_parts(context Context, parts List[String], folded Bool) String {
+fn join_parts(context &Context, parts &List[String], folded Bool) String {
 	var builder = ""
 	var index UInt = 0
 
@@ -191,7 +191,7 @@ fn join_parts(context Context, parts List[String], folded Bool) String {
 	return builder
 }
 
-fn has_content(parts List[String]) Bool {
+fn has_content(parts &List[String]) Bool {
 	for part in parts {
 		if part != "" { return true }
 	}
@@ -200,7 +200,7 @@ fn has_content(parts List[String]) Bool {
 
 // Applies the chomping indicator: `-` strips every final line break, `+` keeps them
 // all, and the default keeps one.
-fn chomp(text, mode String, content Bool) String {
+fn chomp(text, mode &String, content Bool) String {
 	if mode == "+" { return text.clone() }
 
 	// Count the final run of line feeds once: trimming one scalar at a time is
@@ -224,7 +224,7 @@ fn chomp(text, mode String, content Bool) String {
 // The text of the block scalar whose `|` or `>` header is `header`. A root block scalar
 // may start at column zero; an indentation indicator still counts from column zero.
 export fn block_string(
-	var context Context, header String, base Int, header_line UInt, header_column Int
+	var context Context, header &String, base Int, header_line UInt, header_column Int
 ) String! {
 	h := block_header(header, header_line, header_column)?
 	var content_indent = base
@@ -240,7 +240,7 @@ export fn block_string(
 
 // Whether a plain scalar may continue on a following line: false when the next
 // non-blank line is already known to sit at or left of `base`.
-fn may_continue(context Context, base Int) Bool {
+fn may_continue(context &Context, base Int) Bool {
 	var probe UInt = context.index
 
 	while probe < context.lines.length() {
@@ -256,7 +256,7 @@ fn may_continue(context Context, base Int) Bool {
 }
 
 // Checks that the continuation line `next`, at `context.index`, is not a collection.
-fn check_continuation(context Context, next String) Void! {
+fn check_continuation(context &Context, next &String) Void! {
 	void indentation(context, next)?
 	if boundary(next, colon: true) != null {
 		return error(invalid(context, "unexpected indented collection"))
@@ -272,7 +272,7 @@ fn join_separator(blanks UInt) String {
 
 // A plain scalar's text with the more-indented lines that continue it, joined by the
 // folding rules. The caller has checked that a continuation is possible.
-fn plain_continuation(var context Context, remainder String, base Int) String! {
+fn plain_continuation(var context Context, remainder &String, base Int) String! {
 	var joined = remainder.clone()
 	var probe UInt = context.index
 	var blanks UInt = 0
@@ -312,7 +312,7 @@ fn plain_continuation(var context Context, remainder String, base Int) String! {
 // lines that continue it. An inline comment ends a nonempty plain scalar, even when the
 // next line would otherwise have continuation indentation. Simple lines contain no
 // comments.
-export fn plain_remainder(var context Context, text String, base Int) String! {
+export fn plain_remainder(var context Context, text &String, base Int) String! {
 	remainder := blank_trim_end(text)
 	ended := (
 		not context.simple[context.index - 1]
@@ -324,7 +324,7 @@ export fn plain_remainder(var context Context, text String, base Int) String! {
 }
 
 // Whether `text` is a single-line plain scalar with no structure to scan.
-export fn plain_only(text String) Bool {
+export fn plain_only(text &String) Bool {
 	if text == "" or structured_lead(text.scalar_at(0, default: 0), blank: true) {
 		return false
 	}
@@ -342,7 +342,7 @@ export fn plain_only(text String) Bool {
 // Whether a continuation line of a node inside a collection is indented past that
 // collection; the common `key: [` layout may still close the bracket at the parent's
 // column.
-fn check_flow_indent(context Context, state StructureState, parent Int) Void! {
+fn check_flow_indent(context &Context, state &StructureState, parent Int) Void! {
 	row := context.lines[context.index]
 	if parent < 0 or blank_trim_view(row) == "" { return ok() }
 
@@ -361,7 +361,7 @@ fn check_flow_indent(context Context, state StructureState, parent Int) Void! {
 }
 
 // Whether the text before `context.index` starts a quote, bracket, brace or anchor.
-fn opens_structure(text String) Bool {
+fn opens_structure(text &String) Bool {
 	return (
 		text.starts_with("[") or text.starts_with("{") or text.starts_with("\"")
 		or text.starts_with("'") or text.starts_with("&")
@@ -394,7 +394,7 @@ fn join_line(
 // plain text. `parent` is the column continuation lines must pass, or -1. The cursor
 // starts at the text's first byte.
 export fn flow_source(
-	var context Context, text String, props NodeProps, parent Int
+	var context Context, text &String, props &NodeProps, parent Int
 ) Flow! {
 	var joined = text.clone()
 	var stops List[UInt] = []
@@ -434,7 +434,7 @@ export fn flow_source(
 
 // Reads the anchor and tag before a node's content, in either order. `column` is where
 // `text`, the rest of the line before `context.index`, starts.
-export fn node_props(context Context, text String, column Int) NodeProps! {
+export fn node_props(context &Context, text &String, column Int) NodeProps! {
 	line := source_line(context, context.index - 1)
 	origin := source_column(context, context.index - 1, column)
 	var remainder = blank_trim_start(text)

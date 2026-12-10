@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
-fn append_generic[T](var values List[T?], value T) Void {
+fn append_generic[T](var values List[T?], value &T) Void {
 	values.append(value)
 }
 
@@ -117,7 +117,7 @@ test "direct calls capture receiver and arguments in written order" {
 	)?
 }
 
-fn present[T](value T) T? {
+fn present[T](value &T) T? {
 	return value
 }
 // expect-format: unchanged

@@ -16,7 +16,7 @@ fn mk(id UInt) Marker {
 	return Marker(id)
 }
 
-fn show(m Marker) Void {
+fn show(m &Marker) Void {
 	print(f"saw-{m.id}")
 }
 

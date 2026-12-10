@@ -10,7 +10,7 @@ type Key {
 	payload List[Int]
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 
@@ -18,16 +18,16 @@ fn Key.hash() Int {
 	return 0
 }
 
-fn supplied(var log List[String], hold data Bytes) &Bytes {
+fn supplied(var log List[String], hold data &Bytes) &Bytes {
 	log.append("data")
 	return data
 }
 
-fn size(data Bytes) UInt {
+fn size(data &Bytes) UInt {
 	return data.length()
 }
 
-fn take(move items List[Int]) UInt {
+fn take(items List[Int]) UInt {
 	return items.length()
 }
 

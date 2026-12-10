@@ -10,7 +10,7 @@ To load a file straight into the environment use `load_environment` from `@std/o
 
 Example: `parse_dotenv("PORT=8080\nNAME='my app' # label")` holds `PORT` as `"8080"` and `NAME` as `"my app"`.
 */
-export fn parse_dotenv(text String) Map[String, String]! {
+export fn parse_dotenv(text &String) Map[String, String]! {
 	var out = Map[String, String]()
 
 	// Split on LF alone: a CR before it stays until the parser knows it is outside a
@@ -62,7 +62,7 @@ Parses INI text into sections of settings, both in file order. Keys before the f
 
 Example: `parse_ini("[db]\nhost = localhost\nport: 5432")` holds `ini["db"]["port"]` as `"5432"`.
 */
-export fn parse_ini(text String) Map[String, Map[String, String]]! {
+export fn parse_ini(text &String) Map[String, Map[String, String]]! {
 	var sections = Map[String, Map[String, String]]()
 	sections.add("", Map[String, String]())
 
@@ -94,7 +94,7 @@ export fn parse_ini(text String) Map[String, Map[String, String]]! {
 
 // The text before an inline comment: a `#` at the start or after a space or tab. Other
 // `#` characters belong to the value.
-fn bare_value(value String) String {
+fn bare_value(value &String) String {
 	var previous = " "
 	var at UInt = 0
 
@@ -110,7 +110,7 @@ fn bare_value(value String) String {
 	return value.trim().clone()
 }
 
-fn valid_name(name String) Bool {
+fn valid_name(name &String) Bool {
 	if name.is_empty() { return false }
 
 	var position = 0
@@ -149,7 +149,7 @@ type Quoted {
 // Reads a quoted value that opens on `number` and may span lines. Only the newest line
 // is searched for the closing quote, so a long value stays linear.
 fn read_quoted(
-	lines List[String], start UInt, value, quote String, number UInt
+	lines &List[String], start UInt, value, quote &String, number UInt
 ) Quoted! {
 	var index = start
 	var parts = [value.view(1, value.length()).clone()]
@@ -176,7 +176,7 @@ fn read_quoted(
 	return ok(Quoted(value: body.view(0, end).clone(), next: index))
 }
 
-fn section_name(entry String, number UInt) String! {
+fn section_name(entry &String, number UInt) String! {
 	if not entry.ends_with("]") {
 		return error(config_error(number, "unterminated section header"))
 	}
@@ -187,7 +187,7 @@ type IniPair {
 	key, value String
 }
 
-fn ini_pair(entry String, number UInt) IniPair! {
+fn ini_pair(entry &String, number UInt) IniPair! {
 	split := first_assignment(entry)
 	if split == null { return error(config_error(number, "expected key = value")) }
 
@@ -199,7 +199,7 @@ fn ini_pair(entry String, number UInt) IniPair! {
 	))
 }
 
-fn first_assignment(entry String) UInt? {
+fn first_assignment(entry &String) UInt? {
 	eq := entry.index_of("=")
 	colon := entry.index_of(":")
 	if eq == null { return colon }
@@ -208,7 +208,7 @@ fn first_assignment(entry String) UInt? {
 	return (eq).min(colon)
 }
 
-fn ini_value(value String) String {
+fn ini_value(value &String) String {
 	trimmed := value.trim()
 
 	// The quote is one ASCII byte; any other first scalar is not a quote.
@@ -237,7 +237,7 @@ fn ini_value(value String) String {
 
 // The quoted text when a closing quote is followed only by whitespace and a ` #` or
 // ` ;` comment.
-fn before_comment_quote(trimmed, quote String) String? {
+fn before_comment_quote(trimmed, quote &String) String? {
 	closing := trimmed.view(1, trimmed.length()).index_of(quote)
 	if closing == null { return null }
 
@@ -255,7 +255,7 @@ fn before_comment_quote(trimmed, quote String) String? {
 
 // Builds the error for a malformed line: `config: line <n>: <reason>`, with the line in
 // `details`.
-fn config_error(line UInt, reason String) Error {
+fn config_error(line UInt, reason &String) Error {
 	return Error(
 		f"config: line {line}: {reason}", kind: "EBADMSG", details: {"line": f"{line}"}
 	)

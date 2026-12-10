@@ -39,7 +39,7 @@ fn scalar_copies(ty UInt32) Bool {
 	return ty == TY_FLOAT32 or ty == TY_FLOAT64
 }
 
-fn type_copies_depth(hir HirModule, ty UInt32, depth Int) Bool {
+fn type_copies_depth(hir &HirModule, ty UInt32, depth Int) Bool {
 	if depth > 16 { return false }
 	if is_nullable_ty(ty) {
 		return type_copies_depth(hir, nullable_inner(ty), depth + 1)
@@ -73,13 +73,13 @@ fn type_copies_depth(hir HirModule, ty UInt32, depth Int) Bool {
 	return scalar_copies(ty)
 }
 
-export fn type_copies(hir HirModule, ty UInt32) Bool {
+export fn type_copies(hir &HirModule, ty UInt32) Bool {
 	return type_copies_depth(hir, ty, 0)
 }
 
 // A type that holds a `&` field (or a list of them): a value of it looks at what it was
 // built from.
-export fn type_looks(hir HirModule, ty UInt32) Bool {
+export fn type_looks(hir &HirModule, ty UInt32) Bool {
 	if is_list_ty(ty) { return type_looks(hir, hir.list_elems[list_idx(ty)]) }
 	if not is_struct_ty(ty) { return false }
 
@@ -90,7 +90,7 @@ export fn type_looks(hir HirModule, ty UInt32) Bool {
 }
 
 // Struct IDs in `hir` that define a single-receiver `close()` method.
-export fn close_structs(hir HirModule) Set[UInt32] {
+export fn close_structs(hir &HirModule) Set[UInt32] {
 	var close_names = Set[String]()
 	for f in hir.funcs {
 		if f.name.ends_with("__close") and f.param_types.length() == 1 {
@@ -112,7 +112,7 @@ export fn close_structs(hir HirModule) Set[UInt32] {
 // Whether a value of `ty` owns a resource with a `close()` method (directly or inside
 // a record, enum, list, map, nullable, or result).
 export fn type_has_close(
-	hir HirModule, close_st Set[UInt32], ty UInt32, depth Int
+	hir &HirModule, close_st &Set[UInt32], ty UInt32, depth Int
 ) Bool {
 	if close_st.is_empty() or depth >= 8 { return false }
 

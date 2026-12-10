@@ -27,7 +27,7 @@ import (
 // The `closure` instruction behind `value`: `value` itself, or the one a borrow marker
 // wraps (a closure that borrows its captures is marked, and the marker changes who
 // frees the environment, not what a call runs), else MIR_NONE.
-fn closure_behind(f MirFunc, value UInt32) UInt32 {
+fn closure_behind(f &MirFunc, value UInt32) UInt32 {
 	if value == MIR_NONE { return MIR_NONE }
 
 	vi := value.to_int()
@@ -43,7 +43,7 @@ fn closure_behind(f MirFunc, value UInt32) UInt32 {
 // parameter, has its address taken, or is stored twice binds no known closure. The
 // language gives every other local one initialising store that reaches each load, so
 // the load always sees that closure.
-fn bound_closures(f MirFunc) List[UInt32] {
+fn bound_closures(f &MirFunc) List[UInt32] {
 	locals := f.local_types.length()
 	addr_taken := collect_addr_taken(f)
 	var stores = [0].repeated(locals)
@@ -73,7 +73,7 @@ fn bound_closures(f MirFunc) List[UInt32] {
 }
 
 // The `closure` instruction that `callee` always holds, or MIR_NONE.
-fn known_closure(f MirFunc, bound List[UInt32], callee UInt32) UInt32 {
+fn known_closure(f &MirFunc, bound &List[UInt32], callee UInt32) UInt32 {
 	if callee == MIR_NONE { return MIR_NONE }
 
 	ci := callee.to_int()
@@ -89,7 +89,7 @@ fn known_closure(f MirFunc, bound List[UInt32], callee UInt32) UInt32 {
 
 // What the closure's body takes: its environment first when it has one, then the call's
 // own arguments. Null when the body does not take exactly these, by count and type.
-fn direct_args(f MirFunc, call_id, env UInt32, body MirFunc) List[UInt32]? {
+fn direct_args(f &MirFunc, call_id, env UInt32, body &MirFunc) List[UInt32]? {
 	ci := call_id.to_int()
 	if body.is_extern or body.blocks.is_empty() { return null }
 	if f.tys[ci] != body.ret_type { return null }
@@ -124,7 +124,7 @@ fn emit_before(var f MirFunc, blk, pos Int, op UInt8, ty, a, b, call UInt32) UIn
 // by
 // address: every lifted body does, a plain integer it never reads. The call passes a
 // zero for it.
-fn takes_dummy_env(body MirFunc) Bool {
+fn takes_dummy_env(body &MirFunc) Bool {
 	return (
 		not body.local_types.is_empty() and body.local_types[0] == MIR_TY_INT
 		and not body.param_is_var.is_empty() and body.param_is_var[0]
@@ -132,7 +132,7 @@ fn takes_dummy_env(body MirFunc) Bool {
 }
 
 // Whether the body's first parameter, its environment, is passed by address.
-fn takes_env_by_address(body MirFunc) Bool {
+fn takes_env_by_address(body &MirFunc) Bool {
 	return not body.param_is_var.is_empty() and body.param_is_var[0]
 }
 
@@ -149,7 +149,7 @@ fn makes_address(op UInt8) Bool {
 // `target` with `args`. A `var` first parameter takes the environment by address: the
 // call gets a local that holds it, and the inlined body then reads that local.
 fn call_directly(
-	var f MirFunc, blk, pos, target Int, args List[UInt32], env_by_address Bool
+	var f MirFunc, blk, pos, target Int, args &List[UInt32], env_by_address Bool
 ) Int {
 	i := f.blocks[blk].insts[pos].to_int()
 	var passed = args.clone()
@@ -232,7 +232,7 @@ SPECIALISE_MAX_SIZE Int := 1500
 // The calls inside `body` of the closure parameter `k`, as instruction ids, or null
 // when the parameter is used any other way: stored over, addressed, dropped, or read
 // for anything but the callee of a call.
-fn closure_param_calls(body MirFunc, k Int) List[UInt32]? {
+fn closure_param_calls(body &MirFunc, k Int) List[UInt32]? {
 	if body.is_extern or body.blocks.is_empty() { return null }
 	if k < body.param_is_var.length() and body.param_is_var[k] { return null }
 
@@ -288,7 +288,7 @@ fn closure_param_calls(body MirFunc, k Int) List[UInt32]? {
 // to function `lam` directly. `env_ty` is the closure's environment type, or MIR_NONE
 // when it has none.
 fn lam_takes(
-	body MirFunc, call_id UInt32, args List[UInt32], lam MirFunc, env_ty UInt32
+	body &MirFunc, call_id UInt32, args &List[UInt32], lam &MirFunc, env_ty UInt32
 ) Bool {
 	if lam.is_extern or lam.blocks.is_empty() { return false }
 	if body.tys[call_id.to_int()] != lam.ret_type { return false }
@@ -308,13 +308,13 @@ fn lam_takes(
 }
 
 // The arguments of the call instruction `c` of `f`.
-fn call_args(f MirFunc, c Int) List[UInt32] {
+fn call_args(f &MirFunc, c Int) List[UInt32] {
 	ex := f.b[c].to_int()
 	return (0..f.extra[ex].to_int()).map(j => f.extra[ex + 1 + j])
 }
 
 // Makes the instruction at `pos` of block `blk` the call of `target` with `args`.
-fn set_call(var f MirFunc, blk, pos, target Int, args List[UInt32]) Void {
+fn set_call(var f MirFunc, blk, pos, target Int, args &List[UInt32]) Void {
 	i := f.blocks[blk].insts[pos].to_int()
 	ex := f.push_extra(args.length().to_uint32() or 0)
 	for arg in args { void f.push_extra(arg) }
@@ -324,7 +324,7 @@ fn set_call(var f MirFunc, blk, pos, target Int, args List[UInt32]) Void {
 }
 
 // Where the instruction `id` of `f` stands, as block and position.
-fn find_inst(f MirFunc, id UInt32) Cursor {
+fn find_inst(f &MirFunc, id UInt32) Cursor {
 	for b in 0..f.blocks.length() {
 		for p in 0..f.blocks[b].insts.length() {
 			if f.blocks[b].insts[p] == id { return Cursor(b, p) }
@@ -341,7 +341,7 @@ type Cursor {
 // `lam` (or nothing when it has none), and whose calls of it go to `lam` directly. Null
 // when `base` does anything else with the parameter or `lam` does not fit its calls.
 fn specialise(
-	base MirFunc, k Int, lam MirFunc, target Int, env_ty UInt32, name String
+	base &MirFunc, k Int, lam &MirFunc, target Int, env_ty UInt32, name &String
 ) MirFunc? {
 	if count_insts(base) > SPECIALISE_MAX_SIZE { return null }
 
@@ -397,7 +397,7 @@ fn specialise(
 	return copy
 }
 
-fn count_insts(f MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
+fn count_insts(f &MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
 
 // Gives each call that passes a known closure to a function that only calls it a
 // private copy of that function, which calls the closure's body directly and so inlines
@@ -438,7 +438,7 @@ export fn specialise_closure_args(var module MirModule) Void {
 // Specialises the call at `pos` of block `b` of function `fi` for its first known
 // closure argument; how many positions to move on.
 fn specialise_call(
-	var module MirModule, fi, b, start Int, bound List[UInt32],
+	var module MirModule, fi, b, start Int, bound &List[UInt32],
 	var made Map[String, Int]
 ) Int {
 	var pos = start

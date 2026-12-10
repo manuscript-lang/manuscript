@@ -30,7 +30,7 @@ fn sym_num(n Int) Sym => Sym(2, n)
 // -1, 0 or 1 as `l` is before, equal to or after `r`, given the ordering of the two
 // arguments (`first` before, equal to or after `second`), or nothing for values that
 // cannot be told apart.
-fn sym_order(l, r Sym, first Int) Int? {
+fn sym_order(l, r &Sym, first Int) Int? {
 	if l.kind == 2 and r.kind == 2 {
 		if l.n < r.n { return -1 }
 		if l.n > r.n { return 1 }
@@ -59,7 +59,7 @@ fn is_cmp(op UInt8) Bool => op >= MOP_CMP_EQ and op <= MOP_CMP_GE
 
 // What `f` answers when called with `args` and its two `Int` arguments ordered as
 // `first`, or nothing when it does something this evaluation does not follow.
-fn answer(module MirModule, f MirFunc, args List[Sym], first, depth Int) Sym? {
+fn answer(module &MirModule, f &MirFunc, args &List[Sym], first, depth Int) Sym? {
 	var locals = (0..f.local_types.length()).map(k => sym_none())
 	for k in 0..args.length() {
 		locals[k] = args[k].clone()
@@ -157,7 +157,7 @@ fn answer(module MirModule, f MirFunc, args List[Sym], first, depth Int) Sym? {
 
 // 1 when comparator function `g` (environment, then two `Int`s) puts the smaller first,
 // -1 when it puts the larger first, 0 for any other comparator.
-fn int_order(module MirModule, g MirFunc) Int {
+fn int_order(module &MirModule, g &MirFunc) Int {
 	if g.is_extern or g.blocks.is_empty() or g.param_count != 3 { return 0 }
 	if g.local_types[1] != MIR_TY_INT or g.local_types[2] != MIR_TY_INT { return 0 }
 

@@ -9,12 +9,12 @@ fn move Handle.close() Void! {
 	print(f"closed {self.id}")
 }
 
-fn from_list(xs List[Handle]) Int {
+fn from_list(xs &List[Handle]) Int {
 	h := xs[0]
 	return h.id
 }
 
-fn from_map(m Map[String, Handle], key String) Int {
+fn from_map(m &Map[String, Handle], key &String) Int {
 	found := m.get(key)
 	if found != null { return 1 }
 

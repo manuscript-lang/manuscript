@@ -117,7 +117,7 @@ type Walk {
 	report FiniteReport = FiniteReport()
 }
 
-fn shape_of(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
+fn shape_of(ast &Ast, node UInt32, scope &ModuleScope, owner &Owner) Shape {
 	if node == AST_NONE { return Shape("", []) }
 
 	if ast.tag(node) == NK_TYPE_FN {
@@ -136,7 +136,7 @@ fn shape_of(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 }
 
 // A written `Name`, `Name[Args]`, `T?`, `T!` or `A | B`.
-fn reference_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
+fn reference_shape(ast &Ast, node UInt32, scope &ModuleScope, owner &Owner) Shape {
 	name_id := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
 	has_extra := ex + 1 < ast.extra.length()
@@ -169,7 +169,7 @@ fn reference_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 	return Shape(head_of(name, scope, owner), args)
 }
 
-fn head_of(name String, scope ModuleScope, owner Owner) String {
+fn head_of(name &String, scope &ModuleScope, owner &Owner) String {
 	if owner.params.contains(name) { return f"param:{owner.key}.{name}" }
 
 	sid := scope.structs.get(name)
@@ -181,7 +181,7 @@ fn head_of(name String, scope ModuleScope, owner Owner) String {
 	return name.clone()
 }
 
-fn expr_type_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
+fn expr_type_shape(ast &Ast, node UInt32, scope &ModuleScope, owner &Owner) Shape {
 	if node == AST_NONE { return Shape("", []) }
 
 	tag := ast.tag(node)
@@ -197,13 +197,13 @@ fn expr_type_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 	return shape_of(ast, node, scope, owner)
 }
 
-fn shown(shape Shape) String {
+fn shown(shape &Shape) String {
 	if shape.args.is_empty() { return shape.head.clone() }
 	return f"{shape.head}[{shape.args.map(a => shown(a)).join(",")}]"
 }
 
 // `shape` with each parameter of `params` replaced by the argument in its position.
-fn substitute(shape Shape, owner Owner, with List[Shape]) Shape {
+fn substitute(shape &Shape, owner &Owner, with &List[Shape]) Shape {
 	prefix := f"param:{owner.key}."
 
 	if shape.head.starts_with(prefix) {
@@ -220,8 +220,8 @@ fn substitute(shape Shape, owner Owner, with List[Shape]) Shape {
 
 // A mention for every declaration `shape` names, nested arguments included.
 fn collect(
-	var walk Walk, owner Int, shape Shape, pos Span, member String,
-	by_key Map[String, Int]
+	var walk Walk, owner Int, shape &Shape, pos &Span, member &String,
+	by_key &Map[String, Int]
 ) Void {
 	at := by_key.get(shape.head)
 	if at != null {
@@ -235,13 +235,13 @@ fn collect(
 }
 
 // Where the name of a member starts: its offset in the file, as the parser kept it.
-fn name_span(file, start UInt32, name String) Span {
+fn name_span(file, start UInt32, name &String) Span {
 	return Span(file, start, start + (name.length().to_uint32() or 0))
 }
 
 fn collect_fields(
-	var walk Walk, owner Int, ast Ast, decl UInt32, scope ModuleScope, file UInt32,
-	by_key Map[String, Int]
+	var walk Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope, file UInt32,
+	by_key &Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 1].to_int()
@@ -257,8 +257,8 @@ fn collect_fields(
 }
 
 fn collect_cases(
-	var walk Walk, owner Int, ast Ast, decl UInt32, scope ModuleScope, file UInt32,
-	by_key Map[String, Int]
+	var walk Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope, file UInt32,
+	by_key &Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
 	cases := ast.extra[ex + 1].to_int()
@@ -291,8 +291,8 @@ fn collect_cases(
 }
 
 fn collect_operations(
-	var walk Walk, owner Int, ast Ast, decl UInt32, scope ModuleScope,
-	by_key Map[String, Int]
+	var walk Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope,
+	by_key &Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 1].to_int()
@@ -343,7 +343,7 @@ fn mark_recursive(var walk Walk) Void {
 	}
 }
 
-fn report_mention(var walk Walk, owner Int, mention Mention, target Int) Void {
+fn report_mention(var walk Walk, owner Int, mention &Mention, target Int) Void {
 	site := f"{mention.pos.file}:{mention.pos.start}"
 	if walk.reported.contains(site) { return }
 
@@ -370,7 +370,7 @@ fn report_mention(var walk Walk, owner Int, mention Mention, target Int) Void {
 
 // Follows the application of node `id` to `args`, comparing every mention of a
 // declaration that is being followed with the application followed for it.
-fn visit(var walk Walk, id Int, args List[Shape]) Void {
+fn visit(var walk Walk, id Int, args &List[Shape]) Void {
 	shown_args := args.map(a => shown(a))
 	application := f"{walk.nodes[id].key}[{shown_args.join(",")}]"
 	if walk.visited.contains(application) { return }
@@ -405,7 +405,7 @@ fn visit(var walk Walk, id Int, args List[Shape]) Void {
 	walk.nodes[id].active = []
 }
 
-fn key_of(ast Ast, decl UInt32, scope ModuleScope) String {
+fn key_of(ast &Ast, decl UInt32, scope &ModuleScope) String {
 	name := ast.strings.get(ast.lhs(decl)).clone()
 	if ast.tag(decl) == NK_ENUM_DECL { return f"E{scope.enums.get(name) or 0}" }
 
@@ -415,7 +415,7 @@ fn key_of(ast Ast, decl UInt32, scope ModuleScope) String {
 // Checks the declarations of the user modules (`user[m]`) `asts[m]`, whose names
 // `scopes[m]` give, and reports each mention that makes a recursive application grow.
 export fn check_finite_types(
-	asts List[Ast], scopes List[ModuleScope], user List[Bool]
+	asts &List[Ast], scopes &List[ModuleScope], user &List[Bool]
 ) FiniteReport {
 	var walk = Walk(nodes: [])
 	var by_key = Map[String, Int]()
@@ -485,7 +485,7 @@ export fn check_finite_types(
 // Reports each growing mention in the user modules (`user[m]`) of the checker, and
 // keeps the declarations on its cycle from being instantiated. The names of each module
 // are the scopes the checker holds.
-export fn report_finite_types(var cx Checker, user List[Bool]) Void {
+export fn report_finite_types(var cx Checker, user &List[Bool]) Void {
 	found := check_finite_types(cx.mod_asts, cx.scopes, user)
 	for f in found.findings {
 		cx.report(f.span.clone(), "MS3040", f.message.clone())
@@ -502,7 +502,9 @@ type GenericSig {
 	param_shapes List[Shape]
 }
 
-fn unify_shape(pattern, actual Shape, owner Owner, var bound Map[String, Shape]) Void {
+fn unify_shape(
+	pattern, actual &Shape, owner &Owner, var bound Map[String, Shape]
+) Void {
 	if actual.head.is_empty() { return }
 
 	prefix := f"param:{owner.key}."
@@ -528,8 +530,8 @@ fn unify_shape(pattern, actual Shape, owner Owner, var bound Map[String, Shape])
 }
 
 fn expr_shape(
-	ast Ast, expr UInt32, env Map[String, Shape], sigs List[GenericSig],
-	by_name Map[String, Int]
+	ast &Ast, expr UInt32, env &Map[String, Shape], sigs &List[GenericSig],
+	by_name &Map[String, Int]
 ) Shape {
 	if expr == AST_NONE { return Shape("", []) }
 
@@ -579,8 +581,8 @@ fn expr_shape(
 }
 
 fn infer_call_shapes(
-	ast Ast, ex Int, sig GenericSig, env Map[String, Shape], sigs List[GenericSig],
-	by_name Map[String, Int]
+	ast &Ast, ex Int, sig &GenericSig, env &Map[String, Shape], sigs &List[GenericSig],
+	by_name &Map[String, Int]
 ) List[Shape]? {
 	argc := ast.extra[ex].to_int()
 	var bound = Map[String, Shape]()
@@ -618,8 +620,9 @@ fn infer_call_shapes(
 }
 
 fn scan_expr_mentions(
-	var walk Walk, owner_id Int, owner Owner, ast Ast, expr UInt32, scope ModuleScope,
-	var env Map[String, Shape], sigs List[GenericSig], by_name Map[String, Int]
+	var walk Walk, owner_id Int, owner &Owner, ast &Ast, expr UInt32,
+	scope &ModuleScope, var env Map[String, Shape], sigs &List[GenericSig],
+	by_name &Map[String, Int]
 ) Void {
 	if expr == AST_NONE { return }
 
@@ -870,7 +873,7 @@ fn scan_expr_mentions(
 // applications through calls in function bodies, parameter defaults, and field
 // defaults.
 export fn check_finite_functions(
-	asts List[Ast], scopes List[ModuleScope], user List[Bool]
+	asts &List[Ast], scopes &List[ModuleScope], user &List[Bool]
 ) FiniteReport {
 	var walk = Walk(nodes: [])
 	var sigs = List[GenericSig]()
@@ -1005,7 +1008,7 @@ export fn check_finite_functions(
 }
 
 // Reports growing recursive generic function/type applications in user modules.
-export fn report_finite_functions(var cx Checker, user List[Bool]) Void {
+export fn report_finite_functions(var cx Checker, user &List[Bool]) Void {
 	found := check_finite_functions(cx.mod_asts, cx.scopes, user)
 
 	for f in found.findings {

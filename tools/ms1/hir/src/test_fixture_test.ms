@@ -10,7 +10,7 @@ import (
 
 TEST_RUNNER_STUB String := "export fn run_test_files(files List[fn(List[Int], String) Void]) Int {\n\treturn 0\n}\nexport fn run_plain_file(file Int, tests List[fn() Void!], indices, selected List[Int], results String) Void {\n\treturn\n}\nexport fn run_fixture_file[F](file Int, make fn() F, before_all, before_each fn(var F) Void!, move after_each, after_all fn(var F) Void!, tests List[fn(var F) Void!], indices, selected List[Int], results String) Void {\n\tvar state = make()\n\tvoid before_all(state)\n\tvoid before_each(state)\n\tfor t in tests {\n\t\tvoid t(state)\n\t}\n\tvoid after_each(state)\n\tvoid after_all(state)\n}\n"
 
-fn check_test_graph(src String, include_tests Bool) HirModule {
+fn check_test_graph(src &String, include_tests Bool) HirModule {
 	runner_path := "@std/internal/test_runner.ms"
 	graph := ProjectGraph(
 		modules: [

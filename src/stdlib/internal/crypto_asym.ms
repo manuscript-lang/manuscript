@@ -84,7 +84,7 @@ export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 	return export_generated(key, gen_ok)
 }
 
-export fn crypto_public_key_der(private_key Bytes) Bytes! {
+export fn crypto_public_key_der(private_key &Bytes) Bytes! {
 	parsed := parse_private(private_key)
 	key := parsed.key
 	if key == null { return error(invalid_input()) }
@@ -108,7 +108,7 @@ export fn crypto_public_key_der(private_key Bytes) Bytes! {
 	return ok(out)
 }
 
-export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) Bytes! {
+export fn crypto_ecdsa_sign(private_key &Bytes, alg HashAlgorithm, data &Bytes) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(unsupported()) }
 
@@ -126,7 +126,7 @@ export fn crypto_ecdsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) By
 }
 
 export fn crypto_ecdsa_verify(
-	public_key Bytes, alg HashAlgorithm, data, signature Bytes
+	public_key &Bytes, alg HashAlgorithm, data, signature &Bytes
 ) Bool {
 	md := md_of(alg_index(alg))
 	if md == null { return false }
@@ -144,7 +144,7 @@ export fn crypto_ecdsa_verify(
 	return is_ok
 }
 
-export fn crypto_ecdh_shared_secret(private_key, peer_public_key Bytes) Bytes! {
+export fn crypto_ecdh_shared_secret(private_key, peer_public_key &Bytes) Bytes! {
 	mine := parse_private(private_key)
 	theirs := parse_public(peer_public_key)
 	a := mine.key
@@ -183,7 +183,7 @@ fn ec_curve_nid(cidx Int) Int {
 	}
 }
 
-fn is_all_zero(data Bytes) Bool {
+fn is_all_zero(data &Bytes) Bool {
 	for i in 0..data.length() {
 		if data.get(i).to_int() != 0 { return false }
 	}

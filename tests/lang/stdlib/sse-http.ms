@@ -27,7 +27,7 @@ fn stream_events(var exchange HttpExchange) Void! {
 }
 
 // Takes the response apart: the body leaves the record at its last use.
-fn body_events(move response StreamingResponse) ReadStream[SseEvent] {
+fn body_events(response StreamingResponse) ReadStream[SseEvent] {
 	return sse_events(response.body)
 }
 

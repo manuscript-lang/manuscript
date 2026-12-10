@@ -3,7 +3,7 @@ type Link {
 	next Link?
 }
 
-fn first(l Link?) Int {
+fn first(l &Link?) Int {
 	x := l
 	if x != null { return x.value }
 	return 0

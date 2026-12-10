@@ -76,7 +76,7 @@ fn is_scalar_ty(ty UInt32) Bool {
 }
 
 // The operands of the terminator `t`.
-fn term_operands(f MirFunc, t UInt32) List[UInt32] {
+fn term_operands(f &MirFunc, t UInt32) List[UInt32] {
 	if t == MIR_NONE { return [] }
 
 	op := f.ops[t.to_int()]
@@ -97,7 +97,7 @@ type Facts {
 	preds List[List[Int]]
 }
 
-fn gather(f MirFunc) Facts {
+fn gather(f &MirFunc) Facts {
 	var users = f.ops.map(o => List[UInt32]())
 	var stores = f.local_types.map(t => List[UInt32]())
 	var loads = f.local_types.map(t => List[UInt32]())
@@ -136,7 +136,7 @@ fn gather(f MirFunc) Facts {
 // The blocks reached from `start` without passing `stop`, or null when one of them
 // leaves the set a way other than into `stop` (a return, or a block without a
 // terminator).
-fn region(f MirFunc, start, stop Int) List[Int]? {
+fn region(f &MirFunc, start, stop Int) List[Int]? {
 	var seen = f.blocks.map(b => false)
 	var order = List[Int]()
 	var work = [start]
@@ -160,10 +160,10 @@ fn region(f MirFunc, start, stop Int) List[Int]? {
 	return order
 }
 
-fn contains_block(blocks List[Int], b Int) Bool => blocks.contains(b)
+fn contains_block(blocks &List[Int], b Int) Bool => blocks.contains(b)
 
 // The instruction among `of` that is in block `blk` (by position scan), or -1.
-fn pos_in(f MirFunc, blk Int, id UInt32) Int {
+fn pos_in(f &MirFunc, blk Int, id UInt32) Int {
 	insts := f.blocks[blk].insts
 	for k in 0..insts.length() {
 		if insts[k] == id { return k }
@@ -172,7 +172,7 @@ fn pos_in(f MirFunc, blk Int, id UInt32) Int {
 }
 
 // The block that holds instruction `id`, or -1.
-fn block_of(f MirFunc, id UInt32) Int {
+fn block_of(f &MirFunc, id UInt32) Int {
 	for b in 0..f.blocks.length() {
 		if pos_in(f, b, id) >= 0 { return b }
 	}
@@ -184,7 +184,7 @@ type Touch {
 	reads, writes List[Bool]
 }
 
-fn touched(f MirFunc, facts Facts, blocks, skip List[Int]) Touch {
+fn touched(f &MirFunc, facts &Facts, blocks, skip &List[Int]) Touch {
 	var reads = f.local_types.map(t => false)
 	var writes = f.local_types.map(t => false)
 
@@ -215,7 +215,7 @@ fn touched(f MirFunc, facts Facts, blocks, skip List[Int]) Touch {
 	return Touch(reads, writes)
 }
 
-fn overlap(a, b List[Bool]) Bool {
+fn overlap(a, b &List[Bool]) Bool {
 	for k in 0..a.length() {
 		if a[k] and b[k] { return true }
 	}
@@ -224,7 +224,7 @@ fn overlap(a, b List[Bool]) Bool {
 
 // Whether every instruction of the blocks is one a fused loop may hold, and every
 // terminator a jump or a branch.
-fn all_fusable(f MirFunc, blocks List[Int]) Bool {
+fn all_fusable(f &MirFunc, blocks &List[Int]) Bool {
 	for b in blocks {
 		for id in f.blocks[b].insts {
 			if not is_fusable_op(f.ops[id.to_int()]) { return false }
@@ -241,14 +241,14 @@ fn all_fusable(f MirFunc, blocks List[Int]) Bool {
 }
 
 // The instruction of `loc`'s only store, or MIR_NONE when it has none or several.
-fn only_store(facts Facts, loc Int) UInt32 {
+fn only_store(facts &Facts, loc Int) UInt32 {
 	if facts.stores[loc].length() != 1 { return MIR_NONE }
 	return facts.stores[loc][0]
 }
 
 // Tries to fuse the pair whose builder appends to local `target`, via the append
 // instruction `app`. Returns whether the function changed.
-fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool {
+fn fuse_pair(var f MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) Bool {
 	ai := app.to_int()
 	addr := f.a[ai]
 	if f.ops[addr.to_int()] != MOP_LOCAL_ADDR { return false }
@@ -701,7 +701,7 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 }
 
 // Rewrites the operands of block `b` through `subst`.
-fn rewrite_block(var f MirFunc, b Int, subst List[UInt32]) Void {
+fn rewrite_block(var f MirFunc, b Int, subst &List[UInt32]) Void {
 	for id in f.blocks[b].insts.clone() {
 		rewrite_inst_operands(f, id, subst)
 	}
@@ -709,7 +709,7 @@ fn rewrite_block(var f MirFunc, b Int, subst List[UInt32]) Void {
 }
 
 // `first` ahead of the rest of `insts`.
-fn put_first(insts, first List[UInt32]) List[UInt32] {
+fn put_first(insts, first &List[UInt32]) List[UInt32] {
 	var out = first.clone()
 	out.extend(insts.filter(id => not first.contains(id)))
 	return out
@@ -760,7 +760,7 @@ fn fuse_once(var f MirFunc) Bool {
 
 // Fuses every pair it can, one at a time, so a chain fuses from its first stage on.
 // Each fusion removes one list, so the loop ends.
-export fn fuse_lists(var f MirFunc, enums List[MirEnum]) Bool {
+export fn fuse_lists(var f MirFunc, enums &List[MirEnum]) Bool {
 	var changed = false
 
 	while fuse_once(f) {

@@ -14,32 +14,32 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 
 fn Key.hash() Int => 0
 
-fn map_values[K Hashable, V, W](values Map[K, V], transform fn(K, V) W) Map[K, W] {
+fn map_values[K Hashable, V, W](values &Map[K, V], transform fn(&K, &V) W) Map[K, W] {
 	return values.map[W](transform)
 }
 
 fn map_keys[K Hashable, V Clonable, W Hashable](
-	values Map[K, V],
-	transform fn(K, V) W
+	values &Map[K, V],
+	transform fn(&K, &V) W
 ) Map[W, V] {
 	return values.map_keys[W](transform)
 }
 
 fn reverse_map[K Hashable, V, A Clonable](
-	values Map[K, V],
-	initial A,
-	step fn(A, K, V) A
+	values &Map[K, V],
+	initial &A,
+	step fn(&A, &K, &V) A
 ) A {
 	return values.fold_right[A](initial.clone(), step)
 }
 
-fn reverse_set[T Hashable, A Clonable](values Set[T], initial A, step fn(A, T) A) A {
+fn reverse_set[T Hashable, A Clonable](values &Set[T], initial &A, step fn(&A, &T) A) A {
 	return values.fold_right(initial.clone(), step)
 }
 

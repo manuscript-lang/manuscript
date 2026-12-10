@@ -22,7 +22,7 @@ fn Bracketer.visit(n Int) String {
 	return f"{self.open}{n}>"
 }
 
-fn run[R](v Visitor[R], n Int) R {
+fn run[R](v &Visitor[R], n Int) R {
 	return v.visit(n)
 }
 

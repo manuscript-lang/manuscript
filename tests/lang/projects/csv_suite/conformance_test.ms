@@ -11,12 +11,12 @@ import (
 // CSV row names the fields. A case outside `expect-fail.txt` must match; a listed case
 // must still fail, so the list only ever shrinks.
 
-fn read(tree FileTree, path String) String {
+fn read(tree &FileTree, path &String) String {
 	return tree.read(path, null).get_or("".to_bytes()).decode_utf8() or ""
 }
 
 // Whether the parser agrees with the suite on one case.
-fn passes(tree FileTree, name String) Bool {
+fn passes(tree &FileTree, name &String) Bool {
 	rows := parse(read(tree, f"{name}.csv"))
 	want := records(read(tree, f"{name}.json"))
 	if rows.is_error() or want.is_error() { return false }

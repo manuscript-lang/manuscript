@@ -19,7 +19,7 @@ import (
 // writes bounded output.
 
 // Whether the comparison `op` holds for the ordering of two values (2: unordered).
-fn ordered_op(op String, order Int) Bool {
+fn ordered_op(op &String, order Int) Bool {
 	if op == "<" { return order < 0 }
 	if op == "<=" { return order <= 0 }
 	if op == ">" { return order > 0 and order != 2 }
@@ -27,7 +27,7 @@ fn ordered_op(op String, order Int) Bool {
 	return order >= 0 and order != 2
 }
 
-fn compare_op(op String, left, right JsonValue) Bool {
+fn compare_op(op &String, left, right &JsonValue) Bool {
 	if op == "==" { return equal(left, right) }
 	if op == "!=" { return not equal(left, right) }
 
@@ -43,7 +43,7 @@ export type Run {
 	limit, max_depth UInt?
 }
 
-fn var Run.write(text String) Void! {
+fn var Run.write(text &String) Void! {
 	self.written += text.length()
 
 	limit := self.limit
@@ -54,7 +54,7 @@ fn var Run.write(text String) Void! {
 	self.out += text
 }
 
-fn Run.lookup(parts List[String]) JsonValue? {
+fn Run.lookup(parts &List[String]) JsonValue? {
 	var i = self.frames.length()
 
 	while i > 0 {
@@ -71,7 +71,7 @@ fn Run.lookup(parts List[String]) JsonValue? {
 	return null
 }
 
-fn Run.eval(expr Expr, strict Bool) JsonValue! {
+fn Run.eval(expr &Expr, strict Bool) JsonValue! {
 	match expr {
 		Literal(value) => return ok(value.clone())
 		Path(parts) => return self.path_value(parts, strict)
@@ -80,7 +80,7 @@ fn Run.eval(expr Expr, strict Bool) JsonValue! {
 	}
 }
 
-fn Run.path_value(parts List[String], strict Bool) JsonValue! {
+fn Run.path_value(parts &List[String], strict Bool) JsonValue! {
 	found := self.lookup(parts)
 	if found != null { return ok(found) }
 	if strict { return error(missing_value_error(path: parts.join("."))) }
@@ -89,7 +89,7 @@ fn Run.path_value(parts List[String], strict Bool) JsonValue! {
 }
 
 // `and` / `or`: the right operand is evaluated only when the left does not decide.
-fn Run.logical(op String, left JsonValue, right_expr Expr) JsonValue! {
+fn Run.logical(op &String, left &JsonValue, right_expr &Expr) JsonValue! {
 	decided := if op == "and" { not truthy(left) } else { truthy(left) }
 	if decided { return ok(JsonValue.BoolValue(op == "or")) }
 
@@ -97,7 +97,7 @@ fn Run.logical(op String, left JsonValue, right_expr Expr) JsonValue! {
 	return ok(JsonValue.BoolValue(truthy(right)))
 }
 
-fn Run.operator(op String, args List[Expr]) JsonValue! {
+fn Run.operator(op &String, args &List[Expr]) JsonValue! {
 	left := self.eval(args[0], false)?
 	if op == "not" { return ok(JsonValue.BoolValue(not truthy(left))) }
 	if op == "and" or op == "or" { return self.logical(op, left, args[1]) }
@@ -106,7 +106,7 @@ fn Run.operator(op String, args List[Expr]) JsonValue! {
 	return ok(JsonValue.BoolValue(compare_op(op, left, right)))
 }
 
-fn Run.call(name String, args List[Expr], strict Bool) JsonValue! {
+fn Run.call(name &String, args &List[Expr], strict Bool) JsonValue! {
 	if name == "default" {
 		input := self.eval(args[0], false)?
 		if truthy(input) { return ok(input) }
@@ -129,13 +129,13 @@ fn Run.call(name String, args List[Expr], strict Bool) JsonValue! {
 	return apply_filter(name.clone(), input, values)
 }
 
-fn var Run.nodes(items List[Node], depth UInt) Void! {
+fn var Run.nodes(items &List[Node], depth UInt) Void! {
 	for node in items {
 		self.node(node, depth)?
 	}
 }
 
-fn var Run.node(node Node, depth UInt) Void! {
+fn var Run.node(node &Node, depth UInt) Void! {
 	match node {
 		Text(text) => return self.write(text)
 		Emit(expr, escape_output) => return self.emit(expr, escape_output)
@@ -148,7 +148,7 @@ fn var Run.node(node Node, depth UInt) Void! {
 	}
 }
 
-fn var Run.emit(expr Expr, escape_output Bool) Void! {
+fn var Run.emit(expr &Expr, escape_output Bool) Void! {
 	value := self.eval(expr, self.strict)?
 	text := to_text(value)
 	if escape_output { return self.write(escape(text)) }
@@ -156,7 +156,7 @@ fn var Run.emit(expr Expr, escape_output Bool) Void! {
 	return self.write(text)
 }
 
-fn var Run.branch(branches List[Branch], otherwise List[Node], depth UInt) Void! {
+fn var Run.branch(branches &List[Branch], otherwise &List[Node], depth UInt) Void! {
 	for branch in branches {
 		verdict := self.eval(branch.cond, false)?
 		if truthy(verdict) {
@@ -168,7 +168,7 @@ fn var Run.branch(branches List[Branch], otherwise List[Node], depth UInt) Void!
 }
 
 fn var Run.each(
-	names LoopNames, source Expr, body, otherwise List[Node], depth UInt
+	names &LoopNames, source &Expr, body, otherwise &List[Node], depth UInt
 ) Void! {
 	collection := self.eval(source, false)?
 	var rows = loop_rows(collection)
@@ -187,7 +187,7 @@ fn var Run.each(
 	}
 }
 
-fn var Run.include(name Expr, depth UInt) Void! {
+fn var Run.include(name &Expr, depth UInt) Void! {
 	key := to_text(self.eval(name, true)?)
 	limit := self.max_depth
 	if limit != null and depth > limit {
@@ -220,7 +220,7 @@ fn LoopRows.count() UInt {
 
 // Binds the variables of iteration `i` into `frame`, moving the element out of the
 // rows.
-fn var LoopRows.bind(var frame Map[String, JsonValue], names LoopNames, i UInt) Void {
+fn var LoopRows.bind(var frame Map[String, JsonValue], names &LoopNames, i UInt) Void {
 	item := self.items.pop() or JsonValue.Null
 
 	if self.keys.is_empty() {
@@ -230,7 +230,7 @@ fn var LoopRows.bind(var frame Map[String, JsonValue], names LoopNames, i UInt) 
 	}
 }
 
-fn loop_rows(collection JsonValue) LoopRows {
+fn loop_rows(collection &JsonValue) LoopRows {
 	found := collection.as_list()
 
 	if found != null {
@@ -265,7 +265,7 @@ fn loop_info(index, length UInt) JsonValue {
 
 // Binds a list item: just the item, or its position and the item.
 fn bind_item(
-	var frame Map[String, JsonValue], names LoopNames, i UInt, move item JsonValue
+	var frame Map[String, JsonValue], names &LoopNames, i UInt, item JsonValue
 ) Void {
 	if names.second.is_empty() {
 		frame.add(names.first.clone(), item)
@@ -278,7 +278,7 @@ fn bind_item(
 
 // Binds an object entry: `{key, value}` under one name, or the key and the value.
 fn bind_entry(
-	var frame Map[String, JsonValue], names LoopNames, key String, move value JsonValue
+	var frame Map[String, JsonValue], names &LoopNames, key &String, value JsonValue
 ) Void {
 	if names.second.is_empty() {
 		var pair = Map[String, JsonValue]()

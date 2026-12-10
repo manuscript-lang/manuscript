@@ -251,14 +251,14 @@ export fn log2(value Float) Float {
 
 // Returns the greater of two values, or `left` when they compare equal. Float orders
 // NaN above every other value, so a NaN operand makes the result NaN.
-export fn max[T Comparable](hold left, right T) &T {
+export fn max[T Comparable](hold left, right &T) &T {
 	if right.compare(left) > 0 { return right }
 	return left
 }
 
 // Returns the lesser of two values, or `left` when they compare equal. Float orders NaN
 // above every other value, so `min` ignores a NaN operand unless both are NaN.
-export fn min[T Comparable](hold left, right T) &T {
+export fn min[T Comparable](hold left, right &T) &T {
 	if right.compare(left) < 0 { return right }
 	return left
 }
@@ -516,7 +516,7 @@ export sqrt_half Float := 0.7071067811865476
 
 // Parses a decimal floating-point number using Manuscript's numeric syntax, plus `NaN`,
 // `Infinity`, `+Infinity` and `-Infinity`.
-export fn parse_float(text String) Float! {
+export fn parse_float(text &String) Float! {
 	return msrt_numbers_parse_float(text)
 }
 
@@ -528,7 +528,7 @@ fn ascii_digit_value(b Int) Int {
 	return 36
 }
 
-fn radix_prefix(raw Bytes, at, n UInt) Int {
+fn radix_prefix(raw &Bytes, at, n UInt) Int {
 	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
 
 	p := raw[at + 1].to_int()
@@ -540,7 +540,7 @@ fn radix_prefix(raw Bytes, at, n UInt) Int {
 }
 
 // Returns 1 when `raw` starts with a `+` or `-` sign, else 0.
-fn sign_width(raw Bytes) UInt {
+fn sign_width(raw &Bytes) UInt {
 	if raw.length() == 0 { return 0 }
 
 	first := raw[0].to_int()
@@ -549,7 +549,7 @@ fn sign_width(raw Bytes) UInt {
 	return 0
 }
 
-fn digits_below(raw Bytes, from UInt, base Int) Bool {
+fn digits_below(raw &Bytes, from UInt, base Int) Bool {
 	var at = from
 
 	while at < raw.length() {
@@ -574,7 +574,7 @@ fn radix_for(radix, prefixed Int) Int {
 
 // Accumulates the digits as a negative value, which holds every Int including
 // min_int, and reports ERANGE past the limit for the sign.
-fn accumulate_negative(raw Bytes, from UInt, base Int, neg Bool) Int! {
+fn accumulate_negative(raw &Bytes, from UInt, base Int, neg Bool) Int! {
 	limit := if neg { min_int } else { -max_int }
 	cutoff := limit / base
 	cutlim := -(limit % base)
@@ -598,7 +598,7 @@ fn accumulate_negative(raw Bytes, from UInt, base Int, neg Bool) Int! {
 // and white space are not accepted. Radix 0 reads a `0x`, `0o` or `0b` prefix and
 // otherwise uses 10. A bad digit is EBADMSG, an overflow ERANGE and an unsupported
 // radix EINVAL.
-export fn parse_int(text String, radix Int = 10) Int! {
+export fn parse_int(text &String, radix Int = 10) Int! {
 	if not valid_radix(radix) { return error(invalid_input()) }
 
 	raw := text.view_bytes()
@@ -631,30 +631,30 @@ fn BigInt.clone() BigInt {
 }
 
 // Returns the exact sum; arbitrary precision means it cannot overflow.
-fn BigInt.add(other BigInt) BigInt {
+fn BigInt.add(other &BigInt) BigInt {
 	return msstd_bigint_add(self, other)
 }
 
 // Returns the exact difference `self - other`; it cannot overflow.
-fn BigInt.subtract(other BigInt) BigInt {
+fn BigInt.subtract(other &BigInt) BigInt {
 	return msstd_bigint_subtract(self, other)
 }
 
 // Returns the exact product; it cannot overflow, though very large operands take
 // proportionally longer.
-fn BigInt.multiply(other BigInt) BigInt {
+fn BigInt.multiply(other &BigInt) BigInt {
 	return msstd_bigint_multiply(self, other)
 }
 
 // Returns the non-negative greatest common divisor; gcd(0, 0) is zero.
 // Example: `big_int_of_int(-12).gcd(big_int_of_int(18))` is `big_int_of_int(6)`.
-fn BigInt.gcd(other BigInt) BigInt {
+fn BigInt.gcd(other &BigInt) BigInt {
 	return msstd_bigint_gcd(self, other)
 }
 
 // Returns the non-negative least common multiple, or zero when either operand is
 // zero.
-fn BigInt.lcm(other BigInt) BigInt {
+fn BigInt.lcm(other &BigInt) BigInt {
 	return msstd_bigint_lcm(self, other)
 }
 
@@ -669,14 +669,14 @@ Returns `self` raised to a non-negative BigInt exponent modulo a positive modulu
 A negative exponent or non-positive modulus returns EINVAL. A zero exponent gives 1 modulo modulus, including 0^0.
 Reduces during exponentiation instead of constructing the full power. Variable-time; unsuitable for secret exponents.
 */
-fn BigInt.pow_mod(exponent, modulus BigInt) BigInt! {
+fn BigInt.pow_mod(exponent, modulus &BigInt) BigInt! {
 	return msstd_bigint_pow_mod(self, exponent, modulus)
 }
 
 // Returns the multiplicative inverse modulo a positive modulus, in 0 through
 // modulus - 1; a non-positive modulus returns EINVAL. No inverse gives ok(null);
 // modulus 1 gives zero. Variable-time; unsuitable for secret operands.
-fn BigInt.inverse_mod(modulus BigInt) BigInt?! {
+fn BigInt.inverse_mod(modulus &BigInt) BigInt?! {
 	if modulus.sign() <= 0 {
 		return error(invalid_input())
 	}
@@ -685,56 +685,56 @@ fn BigInt.inverse_mod(modulus BigInt) BigInt?! {
 
 // Returns the quotient truncated toward zero, so -7 divided by 2 is -3.
 // A zero divisor returns EINVAL.
-fn BigInt.divide(other BigInt) BigInt! {
+fn BigInt.divide(other &BigInt) BigInt! {
 	return msstd_bigint_divide(self, other)
 }
 
 // Returns the remainder whose sign follows the dividend, so -7 remainder 2 is -1.
 // A zero divisor returns EINVAL.
-fn BigInt.remainder(other BigInt) BigInt! {
+fn BigInt.remainder(other &BigInt) BigInt! {
 	return msstd_bigint_remainder(self, other)
 }
 
 // Returns the quotient truncated toward zero; the `/` operator. A zero divisor is a
 // programming fault; use `divide` to receive an error instead.
-fn BigInt.quotient(other BigInt) BigInt {
+fn BigInt.quotient(other &BigInt) BigInt {
 	return msstd_bigint_quotient(self, other)
 }
 
 // Returns the remainder whose sign follows the dividend; the `%` operator. A zero
 // divisor is a programming fault; use `remainder` to receive an error instead.
-fn BigInt.modulo(other BigInt) BigInt {
+fn BigInt.modulo(other &BigInt) BigInt {
 	return msstd_bigint_modulo(self, other)
 }
 
 // Reports whether both values are equal; the `==` operator.
-fn BigInt.equal(other BigInt) Bool {
+fn BigInt.equal(other &BigInt) Bool {
 	return msstd_bigint_equal(self, other)
 }
 
 // Returns -1 when this value is less than `other`, 0 when equal, and 1 when
 // greater.
-fn BigInt.compare(other BigInt) Int {
+fn BigInt.compare(other &BigInt) Int {
 	return msstd_bigint_compare(self, other)
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold BigInt.min(hold other BigInt) &BigInt {
+fn hold BigInt.min(hold other &BigInt) &BigInt {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold BigInt.max(hold other BigInt) &BigInt {
+fn hold BigInt.max(hold other &BigInt) &BigInt {
 	if other.compare(self) > 0 { return other }
 	return self
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
-fn hold BigInt.clamp(hold low, high BigInt) &BigInt {
+fn hold BigInt.clamp(hold low, high &BigInt) &BigInt {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
@@ -746,19 +746,19 @@ fn hold BigInt.clamp(hold low, high BigInt) &BigInt {
 
 // Returns the bitwise AND using infinite-width two's-complement semantics, so
 // negative operands behave as if sign-extended.
-fn BigInt.bit_and(other BigInt) BigInt {
+fn BigInt.bit_and(other &BigInt) BigInt {
 	return msstd_bigint_bit_and(self, other)
 }
 
 // Returns the bitwise OR using infinite-width two's-complement semantics, so
 // negative operands behave as if sign-extended.
-fn BigInt.bit_or(other BigInt) BigInt {
+fn BigInt.bit_or(other &BigInt) BigInt {
 	return msstd_bigint_bit_or(self, other)
 }
 
 // Returns the bitwise XOR using infinite-width two's-complement semantics, so
 // negative operands behave as if sign-extended.
-fn BigInt.bit_xor(other BigInt) BigInt {
+fn BigInt.bit_xor(other &BigInt) BigInt {
 	return msstd_bigint_bit_xor(self, other)
 }
 
@@ -852,7 +852,7 @@ Returns a square root of this value modulo the odd prime `modulus`, in 0 through
 The other root is `modulus` minus the result. A modulus below 3, an even modulus, or one that is not prime returns EINVAL.
 A composite modulus is not reliably detected: the call may return EINVAL, null, or a valid root, so only a prime modulus gives a trustworthy null.
 */
-fn BigInt.mod_sqrt(modulus BigInt) BigInt?! {
+fn BigInt.mod_sqrt(modulus &BigInt) BigInt?! {
 	return bigint_mod_sqrt(self, modulus)
 }
 
@@ -865,7 +865,7 @@ export fn big_int_of_int(value Int) BigInt {
 // and white space are not accepted. Pass `max_digits` to bound the work on untrusted
 // text. A bad digit or empty text is EBADMSG, more digits than `max_digits` is
 // EOVERFLOW, and an unsupported radix is EINVAL.
-export fn parse_big_int(text String, radix Int = 10, max_digits UInt? = null) BigInt! {
+export fn parse_big_int(text &String, radix Int = 10, max_digits UInt? = null) BigInt! {
 	return msstd_bigint_parse(text, radix, max_digits)
 }
 

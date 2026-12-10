@@ -51,7 +51,7 @@ export interface Source[T] {
 export interface Sink[T] {
 	// Accepts `value` and returns any write failure. Waits while the sink is full, so a
 	// writer cannot outrun it.
-	var fn write(move value T) Void!
+	var fn write(value T) Void!
 	// Returns once everything written has drained. A descriptor sink drains its pending
 	// bytes; a pipe waits until its queue is at most its capacity or its reader closes.
 	var fn flush() Void!
@@ -77,7 +77,7 @@ export type ReadStream[T] {
 // its error. With `timeout`, a read that waits that long in total (a stalled socket)
 // fails with `ETIMEDOUT`. The source may be left mid-item, so close the stream
 // afterwards.
-fn var ReadStream[T].next(timeout Duration? = null) T?! {
+fn var ReadStream[T].next(timeout &Duration? = null) T?! {
 	if self.closed { return ok(null) }
 
 	bound := timeout
@@ -106,7 +106,7 @@ fn var ReadStream[T].end() Void! {
 }
 
 // Internal: one read of `source` that waits at most `bound` in total.
-fn read_bounded[T](var source Source[T], bound Duration) T?! {
+fn read_bounded[T](var source Source[T], bound &Duration) T?! {
 	var nanos = bound.to_nanoseconds()
 	if nanos < 0 { nanos = 0 }
 
@@ -144,7 +144,7 @@ export type WriteStream[T] {
 
 // Sends `value` to the sink, which may wait; returns sink errors, including `EBADF`
 // for a closed pipe reader.
-fn var WriteStream[T].write(move value T) Void! {
+fn var WriteStream[T].write(value T) Void! {
 	return self.sink.write(value)
 }
 
@@ -172,7 +172,7 @@ type ClosedSink[T] {
 	done Bool = true
 }
 
-fn var ClosedSink[T].write(move value T) Void! {
+fn var ClosedSink[T].write(value T) Void! {
 	return error(resource_closed())
 }
 
@@ -351,7 +351,7 @@ export type DescriptorSink {
 // that leaves more than `HIGH_WATER` bytes queued waits until the descriptor has taken
 // them, so a slow reader slows the writer. An OS write failure returns `EIO`, and
 // later writes and flushes keep returning it until the descriptor closes.
-fn var DescriptorSink.write(move value Bytes) Void! {
+fn var DescriptorSink.write(value Bytes) Void! {
 	if self.closed or self.id < 0 {
 		return error(Error("stream: closed", kind: "EBADF"))
 	}
@@ -415,7 +415,7 @@ type StdoutText {
 	unused Bool = false
 }
 
-fn var StdoutText.write(move value String) Void! {
+fn var StdoutText.write(value String) Void! {
 	msrt_io_write_stdout(value)
 	return msstd_io_stdout_status(false)
 }
@@ -432,7 +432,7 @@ type StdoutBytes {
 	unused Bool = false
 }
 
-fn var StdoutBytes.write(move value Bytes) Void! {
+fn var StdoutBytes.write(value Bytes) Void! {
 	msrt_io_write_bytes_stdout(value)
 	return msstd_io_stdout_status(false)
 }
@@ -450,7 +450,7 @@ type StderrText {
 	unused Bool = false
 }
 
-fn var StderrText.write(move value String) Void! {
+fn var StderrText.write(value String) Void! {
 	msrt_io_write_stderr(value)
 }
 
@@ -466,7 +466,7 @@ type StderrBytes {
 	unused Bool = false
 }
 
-fn var StderrBytes.write(move value Bytes) Void! {
+fn var StderrBytes.write(value Bytes) Void! {
 	msrt_io_write_bytes_stderr(value)
 }
 
@@ -550,7 +550,7 @@ type PipeSink[T] {
 	capacity UInt
 }
 
-fn var PipeSink[T].write(move value T) Void! {
+fn var PipeSink[T].write(value T) Void! {
 	status := msrt_pipe_write[T](self.id, value)
 	if status == 1 { return error(Error("the reader is gone", kind: "EBADF")) }
 
@@ -636,7 +636,7 @@ export fn pipe[T](capacity UInt) Pipe[T] {
 export interface Transform[A, B] {
 	// Takes one input item and appends to `out` the output items it completes, possibly
 	// null.
-	var fn step(move value A, var out List[B]) Void!
+	var fn step(value A, var out List[B]) Void!
 	// Called once at the end of the input; appends any held-back items to `out`.
 	var fn finish(var out List[B]) Void!
 }
@@ -683,9 +683,7 @@ fn move Through[A, B].close() Void! {
 }
 
 // Returns a stream of `transform`'s output over `input`. Closing it closes `input`.
-export fn through[A, B](
-	move input ReadStream[A], move transform Transform[A, B]
-) ReadStream[B] {
+export fn through[A, B](input ReadStream[A], transform Transform[A, B]) ReadStream[B] {
 	return ReadStream[B](Through[A, B](input, transform, [], false))
 }
 

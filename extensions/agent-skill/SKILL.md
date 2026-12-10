@@ -11,17 +11,17 @@ Manuscript is small, explicit and value-oriented: records and enums hold data, f
 
 ## Compile on the first build
 
-Nearly every failed first build is an ownership slip. The model is small: **borrow by default, `move` is the only slot that owns, `.clone()` is the only copy.** Nothing copies behind your back, so the compiler tells you where an owner is missing.
+Nearly every failed first build is an ownership slip. The model is small: **a parameter moves its argument unless it is written `&T` (borrow) or `var` (change in place); `.clone()` is the only copy.** Nothing copies behind your back, so the compiler tells you where an owner is missing.
 
-1. **Pass values plainly; the signature says how they are used.** A parameter borrows its argument: reading, comparing and calling methods need nothing. A function that changes its argument declares `var p T`; a function that keeps, stores or returns its argument declares `move p T`. Call sites never write `var` or `move`: `add_gift(cart)`, `archive(cart, history)`.
-2. **A value moves at its last use.** Storing it in a field, a collection or a `move` parameter takes it; after that the old name is dead ("moved here but used again"). Do not use `.clone()` to silence an ownership error: it allocates and hides a design flaw. Borrow (read in place, index instead of holding a piece), then move at the last use, then keep a view (`&` result, `Bytes.view`). A loop variable, `split` piece, element read or non-`move` parameter is a borrow, so storing one needs an owner: declare the parameter `move`, keep an index, or restructure. Int, Float, Bool and payload-free enums copy and never need it.
-3. **A result that is part of an argument says so.** `fn hold User.name() &String => self.name` returns a borrow of the receiver; `fn first(hold xs List[T]) &T?` of the argument. `hold` marks the argument the result keeps using, `&` marks the result, written with no space (`&List[Int]`; bounds like `Hashable & Clonable` keep spaces). While such a result is alive, the owner cannot change. A result without `&` is a new value: prefer a `&` result with `hold`; build or clone a new value only when the caller must own it. A parameter of function type takes no `move`, `hold` or `&`.
+1. **Pass values plainly; the signature says how they are used.** A parameter `p T` takes its argument (the caller's name is dead afterwards); `p &T` only reads it and the caller keeps it; `var p T` changes it in place. A scalar (`Int`, `Float`, `Bool`, payload-free enum) copies and takes no `&`. Call sites never write `&`, `var` or `move`: `show(&cart)` is wrong, `show(cart)` and `archive(cart, history)` are right.
+2. **A value moves at its last use.** Storing it in a field, a collection or a `move` parameter takes it; after that the old name is dead ("moved here but used again"). Do not use `.clone()` to silence an ownership error: it allocates and hides a design flaw. Borrow (read in place, index instead of holding a piece), then move at the last use, then keep a view (`&` result, `Bytes.view`). A loop variable, `split` piece, element read or `&T` parameter is a borrow, so storing one needs an owner: take the parameter by value (`p T`), keep an index, or restructure. Int, Float, Bool and payload-free enums copy and never need it.
+3. **A result that is part of an argument says so.** `fn hold User.name() &String => self.name` returns a borrow of the receiver; `fn first(hold xs List[T]) &T?` of the argument. `hold` marks the argument the result keeps using, `&` marks the result, written with no space (`&List[Int]`; bounds like `Hashable & Clonable` keep spaces). While such a result is alive, the owner cannot change. A result without `&` is a new value: prefer a `&` result with `hold`; build or clone a new value only when the caller must own it. A parameter of function type takes no `hold` or `&`; it says `move` only when the callee stores or returns the callback.
 4. **Mutation is declared.** A local you change is `var`; `x := e` is immutable and cannot be assigned, appended to or have a `fn var` method called. A method that changes `self` is `fn var Type.m`; a function that changes a parameter takes `var p T`. `var y = x.part` borrows `x.part` exclusively, so changes reach `x`; `var y = x.part.clone()` is independent.
 5. **Absence and failure.** `T?` is tested with `x == null` / `x != null` (an `if v := x` unwraps a Result, never a nullable), defaulted with `x or d`, turned into an error with `ok_or(x, Error("what"))?`. `T!` is a `T` or an `Error` (nothing else may follow the `!`, and there is no `Result[...]` spelling); return `ok(v)` or `error(Error("what"))`; `?` unwraps or returns early.
 6. **Shapes.** Every `fn` has a result type (`Void` if none); a block is never empty (no `pass`); comments are `//`; `not x`, `==`, `} else if c {`. An empty `[]` or `{}` needs a type from context: `xs List[Int] := []`, `Map[String, Int]()`.
 
 ```manuscript
-fn tally(lines List[String]) Map[String, Int] {
+fn tally(lines &List[String]) Map[String, Int] {
     var counts = Map[String, Int]()
 
     for line in lines {
@@ -65,7 +65,7 @@ fn hold Counter.name() &String => self.label
 
 fn Counter.value() Int => self.n
 
-fn relabel(var counter Counter, move label String) Void {
+fn relabel(var counter Counter, label String) Void {
     counter.label = label
 }
 

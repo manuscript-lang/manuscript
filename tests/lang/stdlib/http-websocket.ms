@@ -160,7 +160,7 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 	)
 }
 
-fn upgrade_status(address, version, extra String) String! {
+fn upgrade_status(address, version, extra &String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait()?
 	key := "dGhlIHNhbXBsZSBub25jZQ=="
 	request := (

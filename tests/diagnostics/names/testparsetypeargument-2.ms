@@ -5,7 +5,7 @@ type Request {
 	model String
 }
 
-fn f(text String) Request! {
+fn f(text &String) Request! {
 	return parse[Request](text)
 }
 // expect-error: MS2001 9:12 unknown binding parse; add: import parse from "@std/data/csv.ms"

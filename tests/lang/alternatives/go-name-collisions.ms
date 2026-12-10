@@ -108,7 +108,7 @@ type Counter_Tally {
 	other Int
 }
 
-fn clone_Tally(tally Tally) Int {
+fn clone_Tally(tally &Tally) Int {
 	return tally.total + 1
 }
 

@@ -4,7 +4,7 @@
 // lambda.
 import MOP_CLOSURE, MirFunc, is_iface_thunk from "./mir.ms"
 
-export fn is_number(text String) Bool {
+export fn is_number(text &String) Bool {
 	if text.is_empty() { return false }
 
 	for c in text.chars() {
@@ -15,7 +15,7 @@ export fn is_number(text String) Bool {
 
 // Whether `text` is `M<digits>` or `M<digits>_<digits>...`, the mark of a generic
 // instance.
-fn is_instance_mark(text String) Bool {
+fn is_instance_mark(text &String) Bool {
 	if not text.starts_with("M") { return false }
 
 	parts := text.slice(1, text.length()).split("_")
@@ -25,7 +25,7 @@ fn is_instance_mark(text String) Bool {
 // Whether `name` is a compiler-generated adapter wrapper (`__fnref_*` for function
 // values, `__bm_*` for bound method values) that must not appear as its own frame in
 // fault traces.
-export fn is_trace_hidden_adapter(name String) Bool => (
+export fn is_trace_hidden_adapter(name &String) Bool => (
 	name.starts_with("__fnref_") or name.starts_with("__bm_")
 )
 
@@ -36,7 +36,7 @@ COUNTED_FN_PREFIXES List[String] := [
 	"__lam_", "__idrop_", "__icopy_", "__ibcopy_", "__itext_", "__default_"
 ]
 
-export fn display_fn_name(name String) String {
+export fn display_fn_name(name &String) String {
 	for prefix in COUNTED_FN_PREFIXES {
 		if not name.starts_with(prefix) { continue }
 

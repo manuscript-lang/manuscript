@@ -64,7 +64,7 @@ test "a field of a list element changes where it lies" {
 }
 
 test "a function value fills an omitted parameter without copying a given one" {
-	label := fn(name String = "none") String => f"<{name}>"
+	label := fn(name &String = "none") String => f"<{name}>"
 	expect_equal(label(), "<none>")?
 	expect_equal(label("given"), "<given>")?
 	expect_equal(label(name: "named"), "<named>")?

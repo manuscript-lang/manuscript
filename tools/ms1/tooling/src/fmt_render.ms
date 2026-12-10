@@ -37,14 +37,14 @@ import (
 
 // --- Rendering helpers (src/compiler/syntax/format_render.c) ---
 
-fn lay_optional_dot(nodes List[LayNode], index Int) Bool {
+fn lay_optional_dot(nodes &List[LayNode], index Int) Bool {
 	return (
 		nodes[index].tok.kind == TK_DOT and index > 0
 		and nodes[index - 1].tok.kind == TK_QUESTION
 	)
 }
 
-fn lay_flat(l Layout, nodes List[LayNode]) String {
+fn lay_flat(l &Layout, nodes &List[LayNode]) String {
 	var parts = List[String]()
 	var has_output = false
 	var i = 0
@@ -90,7 +90,7 @@ fn lay_sep_matches(k, sep UInt8) Bool {
 	return k == sep
 }
 
-fn slice_nodes(nodes List[LayNode], lo, hi Int) List[LayNode] {
+fn slice_nodes(nodes &List[LayNode], lo, hi Int) List[LayNode] {
 	var out = List[LayNode]()
 	var i = lo
 
@@ -102,7 +102,7 @@ fn slice_nodes(nodes List[LayNode], lo, hi Int) List[LayNode] {
 	return out
 }
 
-fn lay_split(nodes List[LayNode], sep UInt8) List[List[LayNode]] {
+fn lay_split(nodes &List[LayNode], sep UInt8) List[List[LayNode]] {
 	var parts = List[List[LayNode]]()
 	var start = 0
 	var i = 0
@@ -144,7 +144,7 @@ fn lay_split(nodes List[LayNode], sep UInt8) List[List[LayNode]] {
 	return parts
 }
 
-fn lay_simple_items(parts List[List[LayNode]]) Bool {
+fn lay_simple_items(parts &List[List[LayNode]]) Bool {
 	if parts.length() <= 1 {
 		return false
 	}
@@ -181,7 +181,7 @@ fn lay_simple_items(parts List[List[LayNode]]) Bool {
 	return true
 }
 
-fn lay_signature_tail(tail String) String {
+fn lay_signature_tail(tail &String) String {
 	bs := tail.view_bytes()
 	var depth = 0
 	var i = 0
@@ -207,7 +207,7 @@ fn lay_signature_tail(tail String) String {
 	return tail.clone()
 }
 
-fn lay_trim_trailing_comma(nodes List[LayNode]) List[LayNode] {
+fn lay_trim_trailing_comma(nodes &List[LayNode]) List[LayNode] {
 	var last = nodes.length() - 1
 	while last >= 0 and is_layout_token(nodes[last].tok.kind) {
 		last -= 1
@@ -229,7 +229,7 @@ fn lay_trim_trailing_comma(nodes List[LayNode]) List[LayNode] {
 	return slice_nodes(nodes, 0, last)
 }
 
-fn lay_precedence(nodes List[LayNode], index Int) Int? {
+fn lay_precedence(nodes &List[LayNode], index Int) Int? {
 	k := nodes[index].tok.kind
 	if k == TK_OR { return 0 }
 	if k == TK_AND { return 1 }
@@ -252,7 +252,7 @@ type OpPick {
 	kind UInt8?
 }
 
-fn lay_layout_operators(nodes List[LayNode]) OpPick {
+fn lay_layout_operators(nodes &List[LayNode]) OpPick {
 	var selected UInt8? = null
 	var level = 6
 	var count = 0
@@ -287,7 +287,7 @@ fn lay_layout_operators(nodes List[LayNode]) OpPick {
 	return OpPick(count, selected)
 }
 
-fn lay_has_comment(nodes List[LayNode]) Bool {
+fn lay_has_comment(nodes &List[LayNode]) Bool {
 	var i = 0
 
 	while i < nodes.length() {
@@ -301,7 +301,7 @@ fn lay_has_comment(nodes List[LayNode]) Bool {
 	return false
 }
 
-fn lay_following_width(l Layout, nodes List[LayNode], from Int, clause Bool) Int {
+fn lay_following_width(l &Layout, nodes &List[LayNode], from Int, clause Bool) Int {
 	var tail = List[LayNode]()
 	var i = from
 
@@ -336,7 +336,7 @@ fn lay_following_width(l Layout, nodes List[LayNode], from Int, clause Bool) Int
 	return following
 }
 
-fn lay_suffix_width(l Layout, g LayGroup, following Int) Int {
+fn lay_suffix_width(l &Layout, g &LayGroup, following Int) Int {
 	if not g.parameters {
 		return following
 	}
@@ -356,7 +356,7 @@ fn lay_suffix_width(l Layout, g LayGroup, following Int) Int {
 	return fmt_chars(lay_signature_tail(fmt_slice(line, from, llen)))
 }
 
-fn lay_packed(l Layout, g LayGroup, parts List[List[LayNode]], indent Int) String {
+fn lay_packed(l &Layout, g &LayGroup, parts &List[List[LayNode]], indent Int) String {
 	var out = List[String]()
 	out.append(lay_tok_text(l, g.open))
 
@@ -387,7 +387,7 @@ fn lay_packed(l Layout, g LayGroup, parts List[List[LayNode]], indent Int) Strin
 	return out.join("")
 }
 
-fn lay_item(l Layout, nodes List[LayNode], indent Int) String {
+fn lay_item(l &Layout, nodes &List[LayNode], indent Int) String {
 	pick := lay_layout_operators(nodes)
 	if pick.kind == null {
 		return lay_sequence(l, nodes, indent, indent, true)
@@ -431,7 +431,7 @@ fn lay_item(l Layout, nodes List[LayNode], indent Int) String {
 }
 
 fn lay_group_items(
-	l Layout, g LayGroup, nodes List[LayNode], parts List[List[LayNode]],
+	l &Layout, g &LayGroup, nodes &List[LayNode], parts &List[List[LayNode]],
 	trailing_in Bool, indent Int
 ) String {
 	var trailing = trailing_in
@@ -481,7 +481,7 @@ fn lay_group_items(
 	return out.join("")
 }
 
-export fn lay_group(l Layout, gid, indent, column, following Int) String {
+export fn lay_group(l &Layout, gid, indent, column, following Int) String {
 	g := l.groups[gid]
 	nodes := lay_trim_trailing_comma(g.nodes)
 	open_text := lay_tok_text(l, g.open)
@@ -554,7 +554,7 @@ export fn lay_group(l Layout, gid, indent, column, following Int) String {
 	return out.join("")
 }
 
-fn measure_tail_col(text String, cur_col Int) Int {
+fn measure_tail_col(text &String, cur_col Int) Int {
 	nl := text.last_index_of("\n")
 	if nl != null {
 		return fmt_chars(fmt_slice(text, nl + 1, text.length()))
@@ -563,7 +563,7 @@ fn measure_tail_col(text String, cur_col Int) Int {
 	return cur_col + fmt_chars(text)
 }
 
-fn measure_tail_indent(text String, cur_indent Int) Int {
+fn measure_tail_indent(text &String, cur_indent Int) Int {
 	nl := text.last_index_of("\n")
 	if nl != null {
 		return fmt_indent_of(fmt_slice(text, nl + 1, text.length()))
@@ -573,7 +573,7 @@ fn measure_tail_indent(text String, cur_indent Int) Int {
 }
 
 fn lay_sequence(
-	l Layout, nodes List[LayNode], indent, start_col Int, prefix Bool
+	l &Layout, nodes &List[LayNode], indent, start_col Int, prefix Bool
 ) String {
 	var out = List[String]()
 	var empty = true
@@ -687,7 +687,7 @@ fn lay_sequence(
 }
 
 export fn lay_is_import_clauses(
-	l Layout, nodes List[LayNode], index Int, g LayGroup
+	l &Layout, nodes &List[LayNode], index Int, g &LayGroup
 ) Bool {
 	if g.open.kind != TK_LPAREN or index < 1 or nodes[index - 1].tok.kind != TK_IMPORT {
 		return false
@@ -707,7 +707,7 @@ export fn lay_is_import_clauses(
 }
 
 export fn lay_group_following(
-	l Layout, text String, nodes List[LayNode], index Int, g LayGroup
+	l &Layout, text &String, nodes &List[LayNode], index Int, g &LayGroup
 ) Int {
 	if g.open.kind != TK_LPAREN {
 		return 0

@@ -21,7 +21,7 @@ fn move Door.close() Void! {
 	}
 }
 
-fn logged(path String) String {
+fn logged(path &String) String {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.decode_utf8() or "" }
 
@@ -34,7 +34,7 @@ fn next(var calls Int) Int {
 	return selected
 }
 
-fn replacement(move log String, var events List[Int]) Door {
+fn replacement(log String, var events List[Int]) Door {
 	events.append(2)
 	return Door(9, log)
 }
@@ -44,7 +44,7 @@ fn select(var events List[Int]) Int {
 	return 0
 }
 
-fn replace(move log String, var calls Int) Void {
+fn replace(log String, var calls Int) Void {
 	var rows = [[Door(1, log.clone())], [Door(2, log.clone())]]
 	rows[next(calls)].set(0, Door(9, log))
 }
@@ -58,7 +58,7 @@ test "resource replacement closes and changes the same selected owner" {
 	expect_equal(logged(log), "1,2,9,")?
 }
 
-fn ordered(move log String, var events List[Int]) Void {
+fn ordered(log String, var events List[Int]) Void {
 	var rows = [[Door(1, log.clone())]]
 	rows[select(events)].set(0, replacement(log, events))
 }
@@ -72,7 +72,7 @@ test "a resource receiver is selected before its replacement argument" {
 	expect_equal(logged(log), "1,9,")?
 }
 
-fn clear_map(move log String, var calls Int) Void {
+fn clear_map(log String, var calls Int) Void {
 	var maps = [{"a": Door(1, log.clone())}, {"a": Door(2, log)}]
 	maps[next(calls)].clear()
 }
@@ -86,7 +86,7 @@ test "resource map clear retains its selection across entry cleanup" {
 	expect_equal(logged(log), "1,2,")?
 }
 
-fn remove_and_splice(move log String, var calls Int) Void {
+fn remove_and_splice(log String, var calls Int) Void {
 	var rows = [[Door(1, log.clone()), Door(3, log.clone())], [Door(2, log.clone())]]
 	rows[next(calls)].remove(0)
 	rows[next(calls)].splice(0, 1, [Door(9, log)])
@@ -101,7 +101,7 @@ test "resource remove and splice each select the owner once" {
 	expect_equal(logged(log), "1,2,9,3,")?
 }
 
-fn add_and_remove(move log String, var calls Int) Void {
+fn add_and_remove(log String, var calls Int) Void {
 	var maps = [{"a": Door(1, log.clone())}, {"a": Door(2, log.clone())}]
 	maps[next(calls)].add("a", Door(9, log))
 	maps[next(calls)].remove("a")
@@ -121,7 +121,7 @@ fn failed_argument(var events List[Int]) UInt! {
 	return error(Error("stop"))
 }
 
-fn propagate(move log String, var events List[Int]) Void! {
+fn propagate(log String, var events List[Int]) Void! {
 	var rows = [[Door(1, log)]]
 	rows[select(events)].remove(failed_argument(events)?)
 }
@@ -135,7 +135,7 @@ test "a propagated resource argument preserves receiver effects and cleanup" {
 	expect_equal(logged(log), "1,")?
 }
 
-fn failing_remove(move log String, var calls Int) Void {
+fn failing_remove(log String, var calls Int) Void {
 	var rows = [
 		[Door(1, log.clone(), fail: true), Door(2, log.clone())], [Door(3, log)]
 	]

@@ -26,7 +26,7 @@ type Pair {
 	b Door
 }
 
-fn maybe(n String) Door? {
+fn maybe(n &String) Door? {
 	return Door(n.clone())
 }
 
@@ -38,7 +38,7 @@ fn pair() Pair {
 	return Pair(Door("pa"), Door("pb"))
 }
 
-fn show(l Labeled) String {
+fn show(l &Labeled) String {
 	return l.label()
 }
 

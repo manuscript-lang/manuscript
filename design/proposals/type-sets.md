@@ -41,7 +41,7 @@ fn List[T Numeric].sum() T {
 ```manuscript
 type Rows = List[Row]
 
-fn count(rows Rows) Int {
+fn count(rows &Rows) Int {
     return rows.length()
 }
 

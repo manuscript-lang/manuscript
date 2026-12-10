@@ -8,7 +8,7 @@ fn lower_byte(b UInt8) UInt8 {
 
 // Case-insensitive Levenshtein distance (returns -1 when either string exceeds 64
 // bytes).
-export fn edit_distance(a, b String) Int {
+export fn edit_distance(a, b &String) Int {
 	ab := a.view_bytes()
 	bb := b.view_bytes()
 	m := ab.length()
@@ -44,7 +44,7 @@ export fn edit_distance(a, b String) Int {
 }
 
 // Returns the closest candidate to `name` within C suggest.c thresholds, or null.
-export fn suggest_closest(name String, candidates List[String]) String? {
+export fn suggest_closest(name &String, candidates &List[String]) String? {
 	nlen := name.length()
 	if nlen < 3 { return null }
 
@@ -93,7 +93,7 @@ export fn suggest_closest(name String, candidates List[String]) String? {
 }
 
 // Deduplicates, sorts, and formats up to `limit` names separated by ", ".
-export fn suggest_list(names List[String], limit Int) String {
+export fn suggest_list(names &List[String], limit Int) String {
 	var unique = List[String]()
 	var seen = Map[String, Bool]()
 

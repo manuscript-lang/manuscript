@@ -6,14 +6,14 @@ type Command {
 	kids List[Command]
 }
 
-fn hold Command.child(name String) &Command? {
+fn hold Command.child(name &String) &Command? {
 	for kid in self.kids {
 		if kid.name == name { return kid }
 	}
 	return null
 }
 
-fn node_at(hold node Command, path List[String], from UInt) Command? {
+fn node_at(hold node &Command, path &List[String], from UInt) Command? {
 	if from >= path.length() { return node }
 
 	next := node.child(path[from])

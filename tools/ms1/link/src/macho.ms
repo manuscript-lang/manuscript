@@ -18,7 +18,7 @@ fn within(length, at, size Int) Bool {
 	return at >= 0 and size >= 0 and at <= length and size <= length - at
 }
 
-fn read_u32_le(data Bytes, at Int) Int {
+fn read_u32_le(data &Bytes, at Int) Int {
 	b0 := data[at].to_int()
 	b1 := data[at + 1].to_int()
 	b2 := data[at + 2].to_int()
@@ -26,14 +26,14 @@ fn read_u32_le(data Bytes, at Int) Int {
 	return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
 }
 
-fn is_zero_u64(data Bytes, at Int) Bool {
+fn is_zero_u64(data &Bytes, at Int) Bool {
 	for i in 0..8 {
 		if data[at + i] != 0 { return false }
 	}
 	return true
 }
 
-fn matches_debug_info_name(data Bytes, at Int) Bool {
+fn matches_debug_info_name(data &Bytes, at Int) Bool {
 	// "__debug_info\0" (13 bytes)
 	expected := "__debug_info".to_bytes()
 	for i in 0..12 {
@@ -42,7 +42,9 @@ fn matches_debug_info_name(data Bytes, at Int) Bool {
 	return data[at + 12] == 0
 }
 
-fn note_debug_sections(data Bytes, base, command, size Int, var out MachoSymbols) Void {
+fn note_debug_sections(
+	data &Bytes, base, command, size Int, var out MachoSymbols
+) Void {
 	// LC_SEGMENT_64: nsects at offset 64, header size 72, section_64 size 80.
 	sections := read_u32_le(data, base + command + 64)
 
@@ -57,7 +59,7 @@ fn note_debug_sections(data Bytes, base, command, size Int, var out MachoSymbols
 }
 
 fn note_symbol(
-	data Bytes, base, entry, strings, string_size Int, var out MachoSymbols
+	data &Bytes, base, entry, strings, string_size Int, var out MachoSymbols
 ) Void {
 	name := read_u32_le(data, base + entry)
 	sym_type := data[base + entry + 4].to_int()
@@ -86,7 +88,9 @@ fn note_symbol(
 	}
 }
 
-fn note_symbol_table(data Bytes, base, length, command Int, var out MachoSymbols) Void {
+fn note_symbol_table(
+	data &Bytes, base, length, command Int, var out MachoSymbols
+) Void {
 	sym_off := read_u32_le(data, base + command + 8)
 	sym_count := read_u32_le(data, base + command + 12)
 	str_off := read_u32_le(data, base + command + 16)
@@ -103,7 +107,7 @@ fn note_symbol_table(data Bytes, base, length, command Int, var out MachoSymbols
 	}
 }
 
-fn read_macho_object(data Bytes, base, length Int, var out MachoSymbols) Void {
+fn read_macho_object(data &Bytes, base, length Int, var out MachoSymbols) Void {
 	// MH_MAGIC_64 = 0xfeedfacf = 4277009103; header size = 32
 	if length < 32 or read_u32_le(data, base) != 4277009103 { return }
 
@@ -127,7 +131,7 @@ fn read_macho_object(data Bytes, base, length Int, var out MachoSymbols) Void {
 	}
 }
 
-fn parse_decimal(data Bytes, start, count Int) Int {
+fn parse_decimal(data &Bytes, start, count Int) Int {
 	var value = 0
 
 	for i in 0..count {
@@ -140,7 +144,7 @@ fn parse_decimal(data Bytes, start, count Int) Int {
 	return value
 }
 
-fn starts_with_bytes_at(data Bytes, at Int, prefix Bytes) Bool {
+fn starts_with_bytes_at(data &Bytes, at Int, prefix &Bytes) Bool {
 	plen := prefix.length()
 	if not within(data.length(), at, plen) { return false }
 
@@ -152,7 +156,7 @@ fn starts_with_bytes_at(data Bytes, at Int, prefix Bytes) Bool {
 
 // Scans a 64-bit Mach-O object or BSD archive (`!<arch>\n`) and appends global defined
 // and undefined symbols (and `__debug_info` presence) to `out`.
-export fn collect_macho_symbols(data Bytes, var out MachoSymbols) Void {
+export fn collect_macho_symbols(data &Bytes, var out MachoSymbols) Void {
 	magic := "!<arch>\n".to_bytes()
 
 	if not data.starts_with(magic) {

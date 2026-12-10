@@ -54,7 +54,7 @@ fn Shape.area() Int {
 	}
 }
 
-fn check(ok Bool, name String) Void {
+fn check(ok Bool, name &String) Void {
 	if not ok {
 		return panic(message: name)
 	}

@@ -26,7 +26,7 @@ fn drain(var xs List[Int]) Void {
 	push(8)
 }
 
-fn each(f fn(move Int) Void) Void {
+fn each(f fn(Int) Void) Void {
 	f(100)
 }
 

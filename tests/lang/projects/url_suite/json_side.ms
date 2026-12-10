@@ -8,7 +8,7 @@ export type Case {
 	expected Map[String, List[String]]
 }
 
-export fn cases(source String, table String) List[Case]! {
+export fn cases(source &String, table &String) List[Case]! {
 	root := parse(source)?
 	var out List[Case] = []
 	items := (root.get(table).clone() or JsonValue.Null).as_list() or []

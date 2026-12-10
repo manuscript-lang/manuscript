@@ -321,7 +321,7 @@ fn var Parser.enter_panic() Bool {
 	return self.pos == 0 or self.tokens.kinds[self.pos - 1] != TK_INVALID
 }
 
-fn var Parser.error(message String) Void {
+fn var Parser.error(message &String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
@@ -330,7 +330,7 @@ fn var Parser.error(message String) Void {
 	))
 }
 
-fn var Parser.error_at(move sp Span, message String) Void {
+fn var Parser.error_at(sp Span, message &String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
@@ -339,14 +339,14 @@ fn var Parser.error_at(move sp Span, message String) Void {
 	)
 }
 
-fn var Parser.error_point(move sp Span, message String) Void {
+fn var Parser.error_point(sp Span, message &String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
 	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), code: "MS1000"))
 }
 
-fn var Parser.error_fix(move sp Span, message, rep String) Void {
+fn var Parser.error_fix(sp Span, message, rep &String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
@@ -356,7 +356,7 @@ fn var Parser.error_fix(move sp Span, message, rep String) Void {
 	))
 }
 
-fn var Parser.error_word_op(first_idx, last_idx Int, message, word String) Void {
+fn var Parser.error_word_op(first_idx, last_idx Int, message, word &String) Void {
 	if self.has_error() { return }
 
 	lo := self.tokens.starts[first_idx].to_int()
@@ -388,7 +388,7 @@ fn var Parser.error_word_op(first_idx, last_idx Int, message, word String) Void 
 	self.error_fix(sp, message, rep)
 }
 
-fn var Parser.expect(kind UInt8, _what String) Bool {
+fn var Parser.expect(kind UInt8, _what &String) Bool {
 	if self.peek() == kind {
 		self.pos += 1
 		return true
@@ -611,7 +611,7 @@ fn Parser.starts_binding_target(k UInt8) Bool {
 	)
 }
 
-fn is_mode_word(w String) Bool => w == "var" or w == "move" or w == "hold"
+fn is_mode_word(w &String) Bool => w == "var" or w == "move" or w == "hold"
 
 fn is_assign_op(k UInt8) Bool {
 	return (
@@ -841,7 +841,7 @@ fn Parser.is_plain_type_name(node UInt32) Bool {
 
 // The name ids a written type mentions, each once, so a receiver pattern can declare
 // them as type parameters.
-fn type_names(ast Ast, node UInt32, var out List[UInt32]) Void {
+fn type_names(ast &Ast, node UInt32, var out List[UInt32]) Void {
 	if node == AST_NONE { return }
 
 	if ast.tag(node) == NK_TYPE_FN {
@@ -1559,7 +1559,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 }
 
 // `[T, U]` for a declaration's type parameters, or nothing.
-fn Parser.type_param_suffix(tparams TypeParamList) String {
+fn Parser.type_param_suffix(tparams &TypeParamList) String {
 	if tparams.names.is_empty() { return "" }
 
 	names := tparams.names.map(id => self.ast.strings.get(id).clone())
@@ -3262,7 +3262,7 @@ fn var Parser.parse_primary() UInt32 {
 	return AST_NONE
 }
 
-fn parse_int_literal(raw String) Int {
+fn parse_int_literal(raw &String) Int {
 	if raw.starts_with("0x") or raw.starts_with("0X") {
 		return parse_radix(raw.slice(2, raw.length()), 16)
 	}
@@ -3295,7 +3295,7 @@ fn parse_int_literal(raw String) Int {
 	return 0
 }
 
-fn parse_radix(digits String, base Int) Int {
+fn parse_radix(digits &String, base Int) Int {
 	bytes := digits.view_bytes()
 	limb := 4294967296
 	half := 2147483648
@@ -4079,7 +4079,7 @@ fn var Parser.report_bad_top_level() Void {
 
 // `const NAME = v` (or `const NAME: Type = v`) on one line: rewrites from the keyword
 // through `=` to `<NAME...> :=` (port of src/compiler/syntax/parse_decl_item.c).
-fn var Parser.try_report_constant_fix(message String) Bool {
+fn var Parser.try_report_constant_fix(message &String) Bool {
 	if self.peek_at(1) != TK_IDENT { return false }
 
 	name_start := self.tok_span(self.pos + 1).start.to_int()
@@ -4116,11 +4116,11 @@ fn var Parser.try_report_constant_fix(message String) Bool {
 	}
 }
 
-fn shift_span(sp Span, delta UInt32) Span {
+fn shift_span(sp &Span, delta UInt32) Span {
 	return Span(sp.file, sp.start + delta, sp.end + delta)
 }
 
-fn shift_diag(d Diagnostic, base_offset Int) Diagnostic {
+fn shift_diag(d &Diagnostic, base_offset Int) Diagnostic {
 	if base_offset == 0 { return d.clone() }
 
 	delta := base_offset.to_uint32() or 0
@@ -4130,7 +4130,7 @@ fn shift_diag(d Diagnostic, base_offset Int) Diagnostic {
 	return out
 }
 
-export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) Ast {
+export fn parse_chunk(file UInt32, source &String, base_offset, base_line Int) Ast {
 	lexed := lex_strict(file, source, base_line)
 	var ast = ast_new()
 
@@ -4277,7 +4277,7 @@ fn Parser.line_starts() List[Int] {
 	return starts
 }
 
-fn line_number(lines List[Int], offset Int) Int {
+fn line_number(lines &List[Int], offset Int) Int {
 	var n = 0
 	while n < lines.length() and lines[n] <= offset {
 		n += 1
@@ -4285,7 +4285,7 @@ fn line_number(lines List[Int], offset Int) Int {
 	return if n == 0 { 1 } else { n }
 }
 
-fn Parser.indent_of(lines List[Int], line Int) Int {
+fn Parser.indent_of(lines &List[Int], line Int) Int {
 	if line < 1 or line > lines.length() { return 0 }
 
 	bytes := self.source.view_bytes()
@@ -4300,7 +4300,7 @@ fn Parser.indent_of(lines List[Int], line Int) Int {
 	return width
 }
 
-fn opener_line_in_diag(msg String) Int {
+fn opener_line_in_diag(msg &String) Int {
 	opened := msg.index_of("opened at line ")
 	if opened == null { return 0 }
 
@@ -4312,7 +4312,9 @@ fn opener_line_in_diag(msg String) Int {
 // Reconciles recovery diagnostics with the strict full-file parse: one unclosed
 // delimiter is reported once at EOF (where the strict parse found it) instead of
 // at the next declaration where recovery noticed it.
-fn reconcile_partial_diags(first Diagnostic, diags List[Diagnostic]) List[Diagnostic] {
+fn reconcile_partial_diags(
+	first &Diagnostic, diags &List[Diagnostic]
+) List[Diagnostic] {
 	first_opener := opener_line_in_diag(first.message)
 	var out = List[Diagnostic]()
 	var covered = false
@@ -4342,7 +4344,7 @@ fn reconcile_partial_diags(first Diagnostic, diags List[Diagnostic]) List[Diagno
 	return out.sorted((a, b) => a.span.start.compare(b.span.start))
 }
 
-export fn parse(file UInt32, source String) Ast {
+export fn parse(file UInt32, source &String) Ast {
 	fast := parse_chunk(file, source, 0, 1)
 	if fast.diags.is_empty() or unlexable_source(source) { return fast }
 
@@ -4351,7 +4353,7 @@ export fn parse(file UInt32, source String) Ast {
 	return ast
 }
 
-export fn parse_expr_source(source String) Ast {
+export fn parse_expr_source(source &String) Ast {
 	lexed := lex(0, source)
 	var ast = ast_new()
 	ast.diags.append_all(lexed.diags.clone())

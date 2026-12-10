@@ -13,7 +13,7 @@ fn grow(var list List[Int], value Int) Int {
 	return value
 }
 
-fn nested(items List[Int]) List[Int] {
+fn nested(items &List[Int]) List[Int] {
 	return items.map(
 		fn(value Int) Int => (
 			items.map(fn(inner Int) Int => inner + value).length()
@@ -91,7 +91,7 @@ test "list callbacks" {
 // expect-formatted: \treturn value
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn nested(items List[Int]) List[Int] {
+// expect-formatted: fn nested(items &List[Int]) List[Int] {
 // expect-formatted: \treturn items.map(
 // expect-formatted: \t\tfn(value Int) Int => (
 // expect-formatted: \t\t\titems.map(fn(inner Int) Int => inner + value).length()

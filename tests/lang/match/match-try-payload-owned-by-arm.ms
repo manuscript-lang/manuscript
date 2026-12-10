@@ -14,11 +14,11 @@ fn nothing() String?! {
 	return ok(null)
 }
 
-fn take(move text String) Int {
+fn take(text String) Int {
 	return text.length().to_int() or 0
 }
 
-fn pass[T](hold result T!) &T! => result
+fn pass[T](hold result &T!) &T! => result
 
 fn arm_length() Int! {
 	match make()? {

@@ -14,7 +14,7 @@ fn over_quota() Int! {
 	return error(Error("quota exceeded", kind: QUOTA))
 }
 
-fn shown(label String?) Bool => label != null
+fn shown(label &String?) Bool => label != null
 
 test "a constant moves into a nullable field, an error kind and a list" {
 	held := Labelled(label: QUOTA)

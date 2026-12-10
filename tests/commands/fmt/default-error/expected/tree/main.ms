@@ -1,4 +1,4 @@
-fn parse(text String) Int! {
+fn parse(text &String) Int! {
 	return 1
 }
 

@@ -268,7 +268,7 @@ test "emit_cranelift_object emits valid object for aggregates and runtime" {
 	expect_equal(obj.get(3), 70)?
 }
 
-fn bytes_contains_ascii(hay Bytes, needle String) Bool {
+fn bytes_contains_ascii(hay &Bytes, needle &String) Bool {
 	nb := needle.view_bytes()
 	nlen := nb.length()
 	hlen := hay.length()

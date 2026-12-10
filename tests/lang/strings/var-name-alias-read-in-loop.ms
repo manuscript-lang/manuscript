@@ -1,6 +1,6 @@
 // conform: tags=strings,tier-core
 // conform: phase=run
-fn size(text String) UInt {
+fn size(text &String) UInt {
 	return text.length()
 }
 

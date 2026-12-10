@@ -3,7 +3,7 @@
 type Item {
     value Int
 }
-fn text(value Item) String {
+fn text(value &Item) String {
     return value.|
 }
 // expect-error: MS1000 7:18-7:19 expected a name, found '|'

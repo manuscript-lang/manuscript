@@ -53,7 +53,7 @@ import (
 )
 
 // The two's-complement 64-bit wrap of an exact integer.
-fn wrap64(value BigInt) BigInt! {
+fn wrap64(value &BigInt) BigInt! {
 	modulus := big_int_of_int(1).shift_left(64)?
 	var reduced = value.remainder(modulus)?
 	if reduced.sign() < 0 {

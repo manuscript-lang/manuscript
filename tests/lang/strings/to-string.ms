@@ -25,19 +25,19 @@ fn Person.title() String {
 	return self.name.clone()
 }
 
-fn stringify[T](value T) String {
+fn stringify[T](value &T) String {
 	return value.to_string()
 }
 
-fn interpolate[T](value T) String {
+fn interpolate[T](value &T) String {
 	return f"{value}"
 }
 
-fn bound_stringify[T Named](value T) String {
+fn bound_stringify[T Named](value &T) String {
 	return value.to_string()
 }
 
-fn check(value String, expected String) Void! {
+fn check(value &String, expected &String) Void! {
 	if value != expected {
 		return fail(message: f"expected {expected}, received {value}")
 	}

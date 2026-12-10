@@ -5,7 +5,7 @@
 // Returns the path relative to a standard-library root (`src/stdlib/` in a
 // checkout or `lib/ms/stdlib/` in an installed package), or `null` for
 // non-stdlib paths.
-fn stdlib_relative_path(norm String) String? {
+fn stdlib_relative_path(norm &String) String? {
 	for prefix in ["src/stdlib/", "lib/ms/stdlib/"] {
 		if norm.starts_with(prefix) {
 			return norm.slice(prefix.length(), norm.length())
@@ -26,7 +26,7 @@ fn stdlib_relative_path(norm String) String? {
 // `@std/...`, flattening the implicit prelude `core/` directory as
 // `cmake/EmbedStdlib.cmake` bundles it) and strips directory prefixes for user
 // files.
-export fn display_source_file(path String) String {
+export fn display_source_file(path &String) String {
 	if path.starts_with("@std/core/") {
 		return f"@std/{path.slice(10, path.length())}"
 	}

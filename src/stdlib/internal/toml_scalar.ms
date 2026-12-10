@@ -16,7 +16,7 @@ export enum Scalar {
 	DateScalar(text String)
 }
 
-export fn digits(text, alphabet String) Bool {
+export fn digits(text, alphabet &String) Bool {
 	if text == "" { return false }
 
 	var previous = false
@@ -36,18 +36,18 @@ export fn digits(text, alphabet String) Bool {
 	return previous
 }
 
-fn decimal_digits(text String) Bool {
+fn decimal_digits(text &String) Bool {
 	return digits(text, "0123456789")
 }
 
-fn decimal_part(text String) Bool {
+fn decimal_part(text &String) Bool {
 	if not decimal_digits(text) { return false }
 
 	clean := text.replace("_", "")
 	return clean == "0" or not clean.starts_with("0")
 }
 
-fn date_number(text String, minimum, maximum Int) Bool {
+fn date_number(text &String, minimum, maximum Int) Bool {
 	if not digits(text, "0123456789") or text.contains("_") { return false }
 	if value := parse_int(text, 10) { return value >= minimum and value <= maximum }
 
@@ -65,14 +65,14 @@ fn days_in_month(year, month Int) Int {
 	return 31
 }
 
-fn date_shape(text String) Bool {
+fn date_shape(text &String) Bool {
 	return (
 		text.length() == 10 and text.scalar_length() == 10 and text.view(4, 5) == "-"
 		and text.view(7, 8) == "-"
 	)
 }
 
-export fn date_valid(text String) Bool {
+export fn date_valid(text &String) Bool {
 	if not date_shape(text) { return false }
 
 	year := text.slice(0, 4)
@@ -86,14 +86,14 @@ export fn date_valid(text String) Bool {
 	return date_number(day, 1, maximum)
 }
 
-fn time_shape(text String) Bool {
+fn time_shape(text &String) Bool {
 	return (
 		text.length() >= 8 and text.scalar_length() == text.length()
 		and text.view(2, 3) == ":" and text.view(5, 6) == ":"
 	)
 }
 
-fn time_valid(text String) Bool {
+fn time_valid(text &String) Bool {
 	if not time_shape(text) { return false }
 	if not date_number(text.slice(0, 2), 0, 23) { return false }
 	if not date_number(text.slice(3, 5), 0, 59) { return false }
@@ -107,7 +107,7 @@ fn time_valid(text String) Bool {
 	)
 }
 
-fn zone_valid(zone String) Bool {
+fn zone_valid(zone &String) Bool {
 	if zone.length() != 5 or zone.view(2, 3) != ":" { return false }
 	if not date_number(zone.slice(0, 2), 0, 23) { return false }
 
@@ -115,7 +115,7 @@ fn zone_valid(zone String) Bool {
 }
 
 // A time of day with an optional `Z` or numeric offset.
-fn zoned_time_valid(rest String) Bool {
+fn zoned_time_valid(rest &String) Bool {
 	if rest.ends_with("Z") or rest.ends_with("z") {
 		return time_valid(rest.slice(0, rest.length() - 1))
 	}
@@ -127,7 +127,7 @@ fn zoned_time_valid(rest String) Bool {
 	return time_valid(rest.slice(0, index))
 }
 
-export fn datetime_valid(text String) Bool {
+export fn datetime_valid(text &String) Bool {
 	if date_valid(text) or time_valid(text) { return true }
 	if (
 		text.length() < 19 or text.scalar_length() != text.length()
@@ -143,7 +143,7 @@ export fn datetime_valid(text String) Bool {
 }
 
 // The radix a `0x`, `0o` or `0b` prefix selects; 10 without one.
-fn radix_of(clean String) Int {
+fn radix_of(clean &String) Int {
 	if clean.starts_with("0x") { return 16 }
 	if clean.starts_with("0o") { return 8 }
 	if clean.starts_with("0b") { return 2 }
@@ -160,7 +160,7 @@ fn alphabet_of(radix Int) String {
 }
 
 // A prefixed integer such as `0xFF`; `clean` has no sign, which these may not carry.
-fn prefixed_int(lex Lexer, clean String, signed Bool, at UInt) Scalar! {
+fn prefixed_int(lex &Lexer, clean &String, signed Bool, at UInt) Scalar! {
 	radix := radix_of(clean)
 	body := clean.slice(2, clean.length())
 	if signed or not digits(body, alphabet_of(radix)) {
@@ -173,7 +173,7 @@ fn prefixed_int(lex Lexer, clean String, signed Bool, at UInt) Scalar! {
 	return error(invalid_at(lex, at, "integer out of range"))
 }
 
-fn check_exponent(lex Lexer, exponent String, at UInt) Void! {
+fn check_exponent(lex &Lexer, exponent &String, at UInt) Void! {
 	var digits_text = exponent.clone()
 	if digits_text.starts_with("+") or digits_text.starts_with("-") {
 		digits_text = digits_text.slice(1, digits_text.length())
@@ -183,7 +183,7 @@ fn check_exponent(lex Lexer, exponent String, at UInt) Void! {
 	}
 }
 
-fn check_mantissa(lex Lexer, mantissa String, at UInt) Void! {
+fn check_mantissa(lex &Lexer, mantissa &String, at UInt) Void! {
 	fraction := mantissa.split(".")
 	if fraction.length() > 2 or not decimal_part(fraction.first().clone() or "") {
 		return error(invalid_at(lex, at, "invalid float"))
@@ -194,7 +194,7 @@ fn check_mantissa(lex Lexer, mantissa String, at UInt) Void! {
 }
 
 // Checks the shape of a float token that is not `inf` or `nan`.
-fn check_float(lex Lexer, clean String, at UInt) Void! {
+fn check_float(lex &Lexer, clean &String, at UInt) Void! {
 	parts := clean.lower().split("e")
 	if parts.length() > 2 { return error(invalid_at(lex, at, "invalid float")) }
 
@@ -202,7 +202,7 @@ fn check_float(lex Lexer, clean String, at UInt) Void! {
 	return check_mantissa(lex, parts.first().clone() or "", at)
 }
 
-fn float_scalar(lex Lexer, text, clean String, at UInt) Scalar! {
+fn float_scalar(lex &Lexer, text, clean &String, at UInt) Scalar! {
 	if clean == "inf" {
 		var infinity = -log(0.0)
 		if text.starts_with("-") { infinity = -infinity }
@@ -219,7 +219,7 @@ fn float_scalar(lex Lexer, text, clean String, at UInt) Scalar! {
 	return error(invalid_at(lex, at, "float out of range"))
 }
 
-fn is_float_text(clean String) Bool {
+fn is_float_text(clean &String) Bool {
 	return (
 		clean == "inf" or clean == "nan" or clean.contains(".") or clean.contains("e")
 		or clean.contains("E")
@@ -227,14 +227,14 @@ fn is_float_text(clean String) Bool {
 }
 
 // Bare words such as True, yes, or abc are not numbers, even when they contain an e.
-fn number_start(clean String) Bool {
+fn number_start(clean &String) Bool {
 	if clean == "inf" or clean == "nan" { return true }
 
 	first := clean.scalar_at(0, -1)
 	return first >= 48 and first <= 57
 }
 
-fn decimal_int(lex Lexer, text, clean String, at UInt) Scalar! {
+fn decimal_int(lex &Lexer, text, clean &String, at UInt) Scalar! {
 	if not decimal_part(clean) { return error(invalid_at(lex, at, "invalid value")) }
 	if value := parse_int(text.replace("_", ""), 10) {
 		return ok(Scalar.IntScalar(value))
@@ -244,7 +244,7 @@ fn decimal_int(lex Lexer, text, clean String, at UInt) Scalar! {
 }
 
 // Classifies a bare token. Errors are reported at byte offset `at`.
-export fn classify(lex Lexer, text String, at UInt) Scalar! {
+export fn classify(lex &Lexer, text &String, at UInt) Scalar! {
 	if text == "true" { return ok(Scalar.BoolScalar(true)) }
 	if text == "false" { return ok(Scalar.BoolScalar(false)) }
 	if datetime_valid(text) { return ok(Scalar.DateScalar(text.clone())) }

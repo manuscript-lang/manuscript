@@ -207,7 +207,7 @@ fn singleton(var values List[Int]) List[Int] {
 
 fn default_length() UInt {
 	var values List[Int] = []
-	callback := fn(value List[Int] = singleton(values)) UInt => value.length()
+	callback := fn(value &List[Int] = singleton(values)) UInt => value.length()
 	void callback()
 	return values.length()
 }
@@ -248,7 +248,7 @@ test "constant length keeps its local valid through partial polling chunks" {
 	expect_equal(literal_length_sum(), 963)?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-exit: 0

@@ -14,7 +14,7 @@ interface Lister {
 
 fn hold Box.list() &List[Int] => self.items
 
-fn read_only(l Lister) Void {
+fn read_only(l &Lister) Void {
 	var xs = l.list()
 	xs.append(1)
 }

@@ -17,7 +17,7 @@ enum Chain {
 	At(next Chain, point Pt)
 }
 
-fn total(c Chain) Int {
+fn total(c &Chain) Int {
 	match c {
 		End => {
 			return 0

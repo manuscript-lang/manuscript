@@ -42,7 +42,7 @@ fn move Whole.close() Void! {
 	return ok()
 }
 
-fn count_events(data Bytes) Int {
+fn count_events(data &Bytes) Int {
 	var events = sse_events(ReadStream[Bytes](Whole(data.clone(), false)))
 	var count = 0
 

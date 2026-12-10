@@ -6,7 +6,7 @@ enum Shape {
 	Square(side Int)
 }
 
-fn describe(shape Shape) String {
+fn describe(shape &Shape) String {
 	return f"{shape}"
 }
 

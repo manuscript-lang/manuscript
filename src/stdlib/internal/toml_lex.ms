@@ -32,22 +32,22 @@ export type Lexer {
 }
 
 // The byte at `pos` as an Int, or -1 past either end of the document.
-export fn byte_at(data Bytes, pos UInt) Int {
+export fn byte_at(data &Bytes, pos UInt) Int {
 	if pos >= data.length() { return -1 }
 	return data.get(pos).to_int()
 }
 
 // The cursor as its own value, which stays valid while the lexer moves.
-export fn cursor(lex Lexer) UInt {
+export fn cursor(lex &Lexer) UInt {
 	return lex.pos
 }
 
 // The byte at the cursor, or -1 at the end of the document.
-export fn peek(lex Lexer) Int {
+export fn peek(lex &Lexer) Int {
 	return byte_at(lex.data, lex.pos)
 }
 
-export fn ahead(lex Lexer, offset UInt) Int {
+export fn ahead(lex &Lexer, offset UInt) Int {
 	return byte_at(lex.data, lex.pos + offset)
 }
 
@@ -59,7 +59,7 @@ export fn advance(var lex Lexer) Int {
 }
 
 // The 1-based line and scalar column of the byte offset.
-export fn locate(data Bytes, pos UInt) List[Int] {
+export fn locate(data &Bytes, pos UInt) List[Int] {
 	var line = 1
 	var column = 1
 
@@ -78,24 +78,24 @@ export fn locate(data Bytes, pos UInt) List[Int] {
 }
 
 // A malformed-input error at a one-based source position.
-export fn toml_invalid(line, column Int, reason String) Error {
+export fn toml_invalid(line, column Int, reason &String) Error {
 	return Error(
 		f"TOML {line}:{column}: {reason}", kind: "EBADMSG",
 		details: {"line": line.to_string(), "column": column.to_string()}
 	)
 }
 
-export fn invalid_at(lex Lexer, pos UInt, reason String) Error {
+export fn invalid_at(lex &Lexer, pos UInt, reason &String) Error {
 	place := locate(lex.data, pos)
 	return toml_invalid(line: place[0], column: place[1], reason: reason)
 }
 
-export fn invalid(lex Lexer, reason String) Error {
+export fn invalid(lex &Lexer, reason &String) Error {
 	return invalid_at(lex, lex.pos, reason)
 }
 
 // The text between two byte offsets of the document.
-export fn slice_text(lex Lexer, start, end UInt) String {
+export fn slice_text(lex &Lexer, start, end UInt) String {
 	return lex.data.decode_utf8_range(start, end) or ""
 }
 

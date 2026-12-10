@@ -83,11 +83,11 @@ export extern fn msstd_system_user_info() UserRow!
 
 export extern fn msstd_system_cpus() List[CpuInfo]!
 
-export fn msstd_uv_is_err(rc CInt, name String) Bool {
+export fn msstd_uv_is_err(rc CInt, name &String) Bool {
 	return (uv_err_name(rc).decode_utf8() or "") == name
 }
 
-export fn decode_utf8_or_enotsup(raw Bytes) String! {
+export fn decode_utf8_or_enotsup(raw &Bytes) String! {
 	text := raw.decode_utf8()
 	if text != null { return ok(text) }
 
@@ -96,7 +96,7 @@ export fn decode_utf8_or_enotsup(raw Bytes) String! {
 
 // Fills `buf` with the home directory or the host name, `sz` holding its capacity in
 // and the length out; returns libuv's status.
-fn fill_uv_text(homedir Bool, buf CMemory[UInt8], var sz CSize) CInt {
+fn fill_uv_text(homedir Bool, buf &CMemory[UInt8], var sz CSize) CInt {
 	if homedir { return uv_os_homedir(buf.pointer(), pointer_to(sz)) }
 	return uv_os_gethostname(buf.pointer(), pointer_to(sz))
 }
@@ -117,7 +117,7 @@ fn query_uv_text(homedir Bool) String! {
 	return decode_utf8_or_enotsup(until_nul(buf.to_bytes())?)
 }
 
-fn until_nul(raw Bytes) Bytes! {
+fn until_nul(raw &Bytes) Bytes! {
 	end := raw.index_of_byte(0) or raw.length()
 	return raw.slice(0, end)
 }

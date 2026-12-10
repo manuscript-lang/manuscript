@@ -21,7 +21,7 @@
 ## Proposed solution
 
 ```manuscript
-fn firsts(hold names List[String]) List[&String] {
+fn firsts(hold names &List[String]) List[&String] {
 	var out List[&String] = []
 	for name in names {
 		out.append(name)   // stores a shallow copy; names stays the owner

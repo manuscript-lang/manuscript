@@ -54,7 +54,7 @@ fn SortedMap[K, V].is_empty() Bool {
 }
 
 // Reports whether an equal key is present.
-fn SortedMap[K, V].contains(key K) Bool {
+fn SortedMap[K, V].contains(key &K) Bool {
 	if self.size == 0 { return false }
 
 	c := chunk_for(self, key)
@@ -66,7 +66,7 @@ fn SortedMap[K, V].contains(key K) Bool {
 
 // Returns the value stored for an equal key as a view of this map, or `null` when
 // absent.
-fn hold SortedMap[K, V].get(key K) &V? {
+fn hold SortedMap[K, V].get(key &K) &V? {
 	if self.size == 0 { return null }
 
 	c := chunk_for(self, key)
@@ -80,13 +80,13 @@ fn hold SortedMap[K, V].get(key K) &V? {
 
 // Returns the value stored for an equal key, or `fallback` when absent, as a view of
 // whichever it is.
-fn hold SortedMap[K, V].get_or(key K, hold fallback V) &V {
+fn hold SortedMap[K, V].get_or(key &K, hold fallback &V) &V {
 	return self.get(key) or fallback
 }
 
 // Inserts a key or replaces the value of an equal key, which keeps its original
 // key.
-fn var SortedMap[K, V].add(move key K, move value V) Void {
+fn var SortedMap[K, V].add(key K, value V) Void {
 	if self.size == 0 {
 		self.key_chunks = [[key]]
 		self.value_chunks = [[value]]
@@ -111,7 +111,7 @@ fn var SortedMap[K, V].add(move key K, move value V) Void {
 }
 
 // Removes an equal key; an absent key changes nothing.
-fn var SortedMap[K, V].remove(key K) Void {
+fn var SortedMap[K, V].remove(key &K) Void {
 	if self.size == 0 { return }
 
 	c := chunk_for(self, key)
@@ -162,7 +162,7 @@ fn var SortedMap[K, V].pop_last() SortedEntry[K, V]? {
 
 // Returns the entry with the smallest key that is at least `key` as a view of this map,
 // or `null`.
-fn hold SortedMap[K, V].ceiling(key K) SortedRef[K, V]? {
+fn hold SortedMap[K, V].ceiling(key &K) SortedRef[K, V]? {
 	spot := ceiling_spot(self, key)
 	if spot == null { return null }
 
@@ -173,7 +173,7 @@ fn hold SortedMap[K, V].ceiling(key K) SortedRef[K, V]? {
 
 // Returns the entry with the largest key that is at most `key` as a view of this map,
 // or `null`.
-fn hold SortedMap[K, V].floor(key K) SortedRef[K, V]? {
+fn hold SortedMap[K, V].floor(key &K) SortedRef[K, V]? {
 	spot := floor_spot(self, key)
 	if spot == null { return null }
 
@@ -184,7 +184,7 @@ fn hold SortedMap[K, V].floor(key K) SortedRef[K, V]? {
 
 // Returns the entries with `low` <= key < `high`, in ascending order, as views of this
 // map: the list is new, the keys and values are not copied.
-fn hold SortedMap[K, V].range(low, high K) List[SortedRef[K, V]] {
+fn hold SortedMap[K, V].range(low, high &K) List[SortedRef[K, V]] {
 	var out List[SortedRef[K, V]] = []
 	if self.size == 0 { return out }
 
@@ -259,7 +259,7 @@ fn hold SortedMap[K, V].entries() List[SortedRef[K, V]] {
 
 // Calls `operation(key, value)` for each entry in ascending key order. `operation`
 // reads the entries in place, so it cannot change the map it is called on.
-fn SortedMap[K Comparable, V].for_each(operation fn(K, V) Void) Void {
+fn SortedMap[K Comparable, V].for_each(operation fn(&K, &V) Void) Void {
 	for c in 0..self.key_chunks.length() {
 		for at in 0..self.key_chunks[c].length() {
 			operation(self.key_chunks[c][at], self.value_chunks[c][at])
@@ -273,7 +273,7 @@ type Spot {
 }
 
 // Internal: the spot of the smallest key that is at least `key`, or `null`.
-fn ceiling_spot[K Comparable, V](map SortedMap[K, V], key K) Spot? {
+fn ceiling_spot[K Comparable, V](map &SortedMap[K, V], key &K) Spot? {
 	if map.size == 0 { return null }
 
 	c := chunk_for(map, key)
@@ -284,7 +284,7 @@ fn ceiling_spot[K Comparable, V](map SortedMap[K, V], key K) Spot? {
 }
 
 // Internal: the spot of the largest key that is at most `key`, or `null`.
-fn floor_spot[K Comparable, V](map SortedMap[K, V], key K) Spot? {
+fn floor_spot[K Comparable, V](map &SortedMap[K, V], key &K) Spot? {
 	if map.size == 0 { return null }
 
 	var c = chunk_for(map, key)
@@ -305,7 +305,7 @@ fn floor_spot[K Comparable, V](map SortedMap[K, V], key K) Spot? {
 
 // Returns the index of the first chunk whose last key is not below `key`, or the last
 // chunk when every key is below it.
-fn chunk_for[K Comparable, V](map SortedMap[K, V], key K) UInt {
+fn chunk_for[K Comparable, V](map &SortedMap[K, V], key &K) UInt {
 	var low UInt = 0
 	var high = map.key_chunks.length() - 1
 
@@ -325,7 +325,7 @@ fn chunk_for[K Comparable, V](map SortedMap[K, V], key K) UInt {
 
 // Returns the index of the first key in chunk `c` that is not below `key`, or the chunk
 // length when there is none.
-fn lower_bound[K Comparable, V](map SortedMap[K, V], c UInt, key K) UInt {
+fn lower_bound[K Comparable, V](map &SortedMap[K, V], c UInt, key &K) UInt {
 	chunk := map.key_chunks[c]
 	var low UInt = 0
 	var high = chunk.length()
@@ -421,19 +421,19 @@ fn SortedSet[T].is_empty() Bool {
 }
 
 // Reports whether an equal member is present.
-fn SortedSet[T].contains(value T) Bool {
+fn SortedSet[T].contains(value &T) Bool {
 	return self.members.contains(value)
 }
 
 // Adds a member; an equal member already present is kept.
-fn var SortedSet[T].add(move value T) Void {
+fn var SortedSet[T].add(value T) Void {
 	if not self.members.contains(value) {
 		self.members.add(value, true)
 	}
 }
 
 // Removes an equal member; an absent value changes nothing.
-fn var SortedSet[T].remove(value T) Void {
+fn var SortedSet[T].remove(value &T) Void {
 	self.members.remove(value)
 }
 
@@ -470,7 +470,7 @@ fn var SortedSet[T].pop_last() T? {
 
 // Returns the smallest member that is at least `value` as a view of this set, or
 // `null`.
-fn hold SortedSet[T].ceiling(value T) &T? {
+fn hold SortedSet[T].ceiling(value &T) &T? {
 	spot := ceiling_spot(self.members, value)
 	if spot == null { return null }
 
@@ -478,7 +478,7 @@ fn hold SortedSet[T].ceiling(value T) &T? {
 }
 
 // Returns the largest member that is at most `value` as a view of this set, or `null`.
-fn hold SortedSet[T].floor(value T) &T? {
+fn hold SortedSet[T].floor(value &T) &T? {
 	spot := floor_spot(self.members, value)
 	if spot == null { return null }
 
@@ -487,7 +487,7 @@ fn hold SortedSet[T].floor(value T) &T? {
 
 // Returns the members with `low` <= member < `high`, in ascending order, as views of
 // this set. Read each member as `item.value`.
-fn hold SortedSet[T].range(low, high T) List[SortedItem[T]] {
+fn hold SortedSet[T].range(low, high &T) List[SortedItem[T]] {
 	var out List[SortedItem[T]] = []
 	var found = self.members.range(low, high)
 	for entry in found {
@@ -505,6 +505,6 @@ fn hold SortedSet[T].values() List[SortedItem[T]] {
 // Internal: orders two keys: negative when `left` sorts first, zero when equal,
 // positive when
 // `right` sorts first.
-fn order[T Comparable](left, right T) Int {
+fn order[T Comparable](left, right &T) Int {
 	return left.compare(right)
 }

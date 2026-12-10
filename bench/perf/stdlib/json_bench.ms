@@ -13,13 +13,13 @@ fn json_doc(count Int) String {
 	return sb
 }
 
-fn encoded_length(value JsonValue) UInt {
+fn encoded_length(value &JsonValue) UInt {
 	if text := stringify(value) { return text.length() }
 	return 0
 }
 
 // Reads three nested fields of one row in place, without copying any subtree.
-fn row_weight(tree JsonValue, index UInt) UInt {
+fn row_weight(tree &JsonValue, index UInt) UInt {
 	row := tree.get_index(index)
 
 	if row != null {

@@ -23,7 +23,7 @@ export fn is_word(b UInt8) Bool {
 fn lower(b UInt8) UInt8 => if b >= 65 and b <= 90 { b + 32 } else { b }
 
 // Whether the letters of `query` appear in `name` in order, ignoring case.
-export fn name_matches(name, query String) Bool {
+export fn name_matches(name, query &String) Bool {
 	q := query.view_bytes()
 	var at = 0
 	for b in name.to_bytes().values() {
@@ -33,7 +33,7 @@ export fn name_matches(name, query String) Bool {
 }
 
 export fn call_text(
-	name String, variables, labels List[String], skip List[Bool]
+	name &String, variables, labels &List[String], skip &List[Bool]
 ) String {
 	var out = name.clone()
 
@@ -70,7 +70,7 @@ export fn call_text(
 
 // The text a call of function `decl` inserts, with a placeholder for each parameter
 // that has no default.
-export fn function_snippet(ast Ast, decl UInt32, name String) String {
+export fn function_snippet(ast &Ast, decl UInt32, name &String) String {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 2].to_int()
 	var labels = List[String]()
@@ -85,7 +85,7 @@ export fn function_snippet(ast Ast, decl UInt32, name String) String {
 }
 
 // By sort text, then detail.
-export fn item_order(a, b Item) Int {
+export fn item_order(a, b &Item) Int {
 	if a.sort != b.sort { return if a.sort < b.sort { -1 } else { 1 } }
 	if a.detail != b.detail { return if a.detail < b.detail { -1 } else { 1 } }
 
@@ -93,7 +93,7 @@ export fn item_order(a, b Item) Int {
 }
 
 // `item` as the protocol's completion item, replacing `range` with its text.
-export fn completion_item(item Item, range Range) CompletionItem => CompletionItem(
+export fn completion_item(item &Item, range &Range) CompletionItem => CompletionItem(
 	item.label.clone(),
 	item.kind,
 	item.sort.clone(),

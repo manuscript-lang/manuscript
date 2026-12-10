@@ -12,19 +12,19 @@ type Box {
 	gate Gate
 }
 
-fn bad_direct(g Gate) Void {
+fn bad_direct(g &Gate) Void {
 	void g.clone()
 }
 
-fn bad_box(b Box) Void {
+fn bad_box(b &Box) Void {
 	void b.clone()
 }
 
-fn bad_list(xs List[Gate]) Void {
+fn bad_list(xs &List[Gate]) Void {
 	void xs.clone()
 }
 
-fn bad_opt(x Gate?) Void {
+fn bad_opt(x &Gate?) Void {
 	void x.clone()
 }
 

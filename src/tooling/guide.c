@@ -157,8 +157,9 @@ static void type_text(const Guide *g, MsStrBuild *out, const MsTypeRef *t) {
     for (uint32_t i = 0; i < t->params.len; i++) {
       const MsParam *p = t->params.ptr[i];
       ms_strbuild_append_text(out, i > 0 ? ", " : "");
-      ms_strbuild_append_text(out, p->moving ? "move " : "");
+      ms_strbuild_append_text(out, p->moving && p->ty != NULL && p->ty->kind == MS_TYPE_FN ? "move " : "");
       ms_strbuild_append_text(out, p->is_mutable ? "var " : "");
+      ms_strbuild_append_text(out, p->borrowing ? "&" : "");
       if (p->ty != NULL) {
         type_text(g, out, p->ty);
       }
@@ -291,10 +292,11 @@ static void parameters(Guide *g, StdFile *file, MsStrBuild *out, const MsParams 
   for (uint32_t i = 0; i < params->len; i++) {
     const MsParam *p = params->ptr[i];
     ms_strbuild_append_text(out, i > 0 ? ", " : "");
-    ms_strbuild_append_text(out, p->moving ? "move " : "");
+    ms_strbuild_append_text(out, p->moving && p->ty != NULL && p->ty->kind == MS_TYPE_FN ? "move " : "");
     ms_strbuild_append_text(out, p->is_mutable ? "var " : "");
     ms_strbuild_append(out, name_text(g, p->name));
     ms_strbuild_append_byte(out, ' ');
+    ms_strbuild_append_text(out, p->borrowing ? "&" : "");
     if (p->ty != NULL) {
       type_text(g, out, p->ty);
     }

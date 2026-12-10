@@ -22,7 +22,7 @@ fn make_text(n Int) String {
 	return sb
 }
 
-fn walk(v JsonValue) UInt {
+fn walk(v &JsonValue) UInt {
 	match v {
 		Null => return 1
 		BoolValue(_) => return 1

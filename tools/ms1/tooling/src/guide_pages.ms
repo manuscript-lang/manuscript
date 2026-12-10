@@ -14,7 +14,7 @@ INDEX_BUDGET Int := 3400
 
 // ---- text helpers ----
 
-export fn short_name(path String) String {
+export fn short_name(path &String) String {
 	var rest = path.clone()
 	if rest.starts_with("@std/") {
 		rest = rest.slice(5, rest.length())
@@ -29,7 +29,7 @@ export fn short_name(path String) String {
 	return rest.slice(cut + 1, rest.length())
 }
 
-fn package_name(path String) String {
+fn package_name(path &String) String {
 	var rest = path.clone()
 	if rest.starts_with("@std/") {
 		rest = rest.slice(5, rest.length())
@@ -39,17 +39,17 @@ fn package_name(path String) String {
 }
 
 // Drops a generic parameter list: `group_by[K Hashable]` becomes `group_by`.
-fn bare(name String) String {
+fn bare(name &String) String {
 	cut := name.index_of("[")
 	if cut == null { return name.clone() }
 
 	return name.slice(0, cut)
 }
 
-fn std_path(module, name String) String => f"{short_name(module)}.{bare(name)}"
+fn std_path(module, name &String) String => f"{short_name(module)}.{bare(name)}"
 
 // The first `count` Unicode scalars of `text`.
-fn scalar_prefix(text String, count Int) String {
+fn scalar_prefix(text &String, count Int) String {
 	var out = ""
 	var seen = 0
 
@@ -65,7 +65,7 @@ fn scalar_prefix(text String, count Int) String {
 
 fn is_blank_byte(b UInt8) Bool => b == 32 or b == 9 or b == 10 or b == 13
 
-fn trimmed(text String) String {
+fn trimmed(text &String) String {
 	bytes := text.view_bytes()
 	var from = 0
 	var to = bytes.length()
@@ -79,7 +79,7 @@ fn trimmed(text String) String {
 }
 
 // The first non-empty line of a doc, cut at a word boundary.
-export fn first_line(doc String, limit Int) String {
+export fn first_line(doc &String, limit Int) String {
 	for raw in doc.split("\n") {
 		line := one_spaced(raw)
 		if line.is_empty() { continue }
@@ -108,7 +108,7 @@ export fn first_line(doc String, limit Int) String {
 }
 
 // Collapses a signature to one line of at most `limit` characters.
-fn one_line(text String, limit Int) String {
+fn one_line(text &String, limit Int) String {
 	var joined = one_spaced(text)
 	if joined.ends_with(":") {
 		joined = joined.slice(0, joined.length() - 1)
@@ -120,7 +120,7 @@ fn one_line(text String, limit Int) String {
 }
 
 // Limits a full doc to `limit` bytes without cutting a character.
-fn cap_doc(doc String, limit Int) String {
+fn cap_doc(doc &String, limit Int) String {
 	text := trimmed(doc)
 	if text.length() <= limit { return text }
 
@@ -136,14 +136,14 @@ fn cap_doc(doc String, limit Int) String {
 }
 
 // The text with lines beyond `limit` replaced by `...`.
-fn clip_lines(text String, limit Int) String {
+fn clip_lines(text &String, limit Int) String {
 	lines := text.split("\n")
 	if lines.length() <= limit { return text.clone() }
 
 	return lines.take(limit).join("\n") + "\n..."
 }
 
-fn trim_newlines_end(text String) String {
+fn trim_newlines_end(text &String) String {
 	var to = text.length()
 	bytes := text.view_bytes()
 	while to > 0 and bytes[to - 1] == 10 {
@@ -153,7 +153,7 @@ fn trim_newlines_end(text String) String {
 }
 
 // Keeps the head and tail of long text, where errors and summaries usually sit.
-fn clip_text(s String, limit Int) String {
+fn clip_text(s &String, limit Int) String {
 	bytes := s.view_bytes()
 	if bytes.length() <= limit { return s.clone() }
 
@@ -168,12 +168,12 @@ fn clip_text(s String, limit Int) String {
 
 // ---- the index and pages ----
 
-fn pad_to(text String, width Int) String {
+fn pad_to(text &String, width Int) String {
 	pad := width - text.scalar_length()
 	return if pad > 0 { text + " ".repeat(pad) } else { text.clone() }
 }
 
-fn index_lines(modules List[ApiModule], width Int) String {
+fn index_lines(modules &List[ApiModule], width Int) String {
 	var out = ""
 
 	for m in modules {
@@ -200,7 +200,7 @@ fn index_lines(modules List[ApiModule], width Int) String {
 }
 
 // `ms search` with no words: every module with a few of its names.
-export fn guide_index(modules List[ApiModule]) String {
+export fn guide_index(modules &List[ApiModule]) String {
 	header := "Standard modules (prelude needs no import).\n`ms search <module>` lists one, `ms search <module>.<Name>` shows a declaration, `ms search <words>` searches.\n\n"
 	var width = 84
 
@@ -214,12 +214,12 @@ export fn guide_index(modules List[ApiModule]) String {
 	}
 }
 
-fn import_line(m ApiModule) String {
+fn import_line(m &ApiModule) String {
 	if m.path == "prelude" { return "available in every module; no import" }
 	return f"import Name from \"{m.path}\""
 }
 
-fn module_page(m ApiModule) String {
+fn module_page(m &ApiModule) String {
 	var out = f"{m.path}: {import_line(m)}\n"
 
 	for i in 0..m.decls.length() {
@@ -247,7 +247,7 @@ fn module_page(m ApiModule) String {
 	return clip_text(out, PAGE_BUDGET)
 }
 
-fn declaration_page(m ApiModule, d ApiDecl) String {
+fn declaration_page(m &ApiModule, d &ApiDecl) String {
 	var out = if d.opaque { "opaque " } else { "" }
 	out += f"{d.kind} {d.name} ({m.path})\n"
 	if m.path != "prelude" { out += f"import {bare(d.name)} from \"{m.path}\"\n" }
@@ -284,7 +284,7 @@ type MemberPage {
 	page, error String = ""
 }
 
-fn member_page(m ApiModule, d ApiDecl, name String) MemberPage {
+fn member_page(m &ApiModule, d &ApiDecl, name &String) MemberPage {
 	var out = ""
 	var count = 0
 
@@ -312,7 +312,7 @@ fn member_page(m ApiModule, d ApiDecl, name String) MemberPage {
 
 // The dot-separated parts of a path, at most three; a leading `@std/` and `.ms` are
 // accepted.
-fn split_path(raw String) List[String] {
+fn split_path(raw &String) List[String] {
 	var path = trimmed(raw)
 
 	if path.starts_with("@std/") {
@@ -344,7 +344,7 @@ fn split_path(raw String) List[String] {
 	return parts
 }
 
-fn find_module(modules List[ApiModule], name String) Int {
+fn find_module(modules &List[ApiModule], name &String) Int {
 	for i in 0..modules.length() {
 		if short_name(modules[i].path) == name or package_name(modules[i].path) == name {
 			return i
@@ -361,7 +361,7 @@ export type GuidePage {
 
 // The page of a module (`json`), a declaration (`json.parse`) or a member
 // (`prelude.List.sorted`).
-export fn guide_page(modules List[ApiModule], path String) GuidePage {
+export fn guide_page(modules &List[ApiModule], path &String) GuidePage {
 	parts := split_path(path)
 	at := find_module(modules, parts[0])
 

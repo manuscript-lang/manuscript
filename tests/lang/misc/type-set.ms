@@ -4,7 +4,7 @@ import expect_contains, expect_equal, expect_fault from "@std/test/test.ms"
 
 type Number = Int | Int8 | Float | Float32
 
-fn total[T Number](values List[T]) T {
+fn total[T Number](values &List[T]) T {
 	var sum T = 0
 	for v in values {
 		sum += v
@@ -12,7 +12,7 @@ fn total[T Number](values List[T]) T {
 	return sum
 }
 
-fn largest[T Number](values List[T]) T {
+fn largest[T Number](values &List[T]) T {
 	var best T = 0
 	for v in values {
 		if v > best { best = v }

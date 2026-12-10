@@ -45,7 +45,7 @@ fn move Bytes.into_string() String? {
 }
 
 // Tests whether `value` occurs as a byte subsequence.
-fn Bytes.contains(value Bytes) Bool {
+fn Bytes.contains(value &Bytes) Bool {
 	return msrt_bytes_find_from(self, value, 0, -1) >= 0
 }
 
@@ -54,7 +54,7 @@ Splits at every occurrence of `separator` and returns the parts as a new list.
 Empty parts are kept, so empty data with a nonempty separator yields one empty Bytes.
 An empty separator yields one Bytes per byte, and no parts for empty data.
 */
-fn Bytes.split(separator Bytes) List[Bytes] {
+fn Bytes.split(separator &Bytes) List[Bytes] {
 	n := self.length()
 	sep_len := separator.length()
 
@@ -126,7 +126,7 @@ fn Bytes.get_or(index UInt, default UInt8) UInt8 {
 }
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
-fn Bytes.index_of(value Bytes) UInt? {
+fn Bytes.index_of(value &Bytes) UInt? {
 	return msrt_bytes_find_from(self, value, 0, -1).to_uint64()
 }
 
@@ -138,20 +138,20 @@ fn Bytes.index_of_byte(value UInt8, start UInt = 0) UInt? {
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
-fn Bytes.last_index_of(value Bytes) UInt? {
+fn Bytes.last_index_of(value &Bytes) UInt? {
 	return msrt_bytes_rfind(self, value).to_uint64()
 }
 
 // Tests whether the receiver begins with these bytes.
 // ms: allow_effect ffi
-fn Bytes.starts_with(prefix Bytes) Bool {
+fn Bytes.starts_with(prefix &Bytes) Bool {
 	n := prefix.length()
 	return n <= self.length() and memcmp(self.data(), prefix.data(), n) == 0
 }
 
 // Tests whether the receiver ends with these bytes.
 // ms: allow_effect ffi
-fn Bytes.ends_with(suffix Bytes) Bool {
+fn Bytes.ends_with(suffix &Bytes) Bool {
 	n := suffix.length()
 	return (
 		n <= self.length()
@@ -194,7 +194,7 @@ fn Bytes.values() List[UInt8] {
 }
 
 // Returns concatenated bytes without changing either operand.
-fn Bytes.concat(other Bytes) Bytes {
+fn Bytes.concat(other &Bytes) Bytes {
 	return msrt_bytes_concat(self, other)
 }
 
@@ -387,7 +387,7 @@ fn Bytes.float64_be(at UInt) Float! {
 
 // Joins the parts end to end into one new Bytes; an empty list gives empty bytes.
 // It allocates once and copies each part once, unlike repeated `concat`.
-export fn join(parts List[Bytes]) Bytes {
+export fn join(parts &List[Bytes]) Bytes {
 	total := parts.map(part => part.length()).sum()
 	var out = BytesBuilder()
 	out.reserve(total)
@@ -404,10 +404,10 @@ export extern type BytesBuilder
 fn var BytesBuilder.append(value UInt8) Void { ... }
 
 // Appends all supplied bytes in order; the input is unchanged.
-fn var BytesBuilder.append_bytes(values Bytes) Void { ... }
+fn var BytesBuilder.append_bytes(values &Bytes) Void { ... }
 
 // Appends every byte of `values` in order, like `List.extend`.
-fn var BytesBuilder.extend(values List[UInt8]) Void {
+fn var BytesBuilder.extend(values &List[UInt8]) Void {
 	for value in values {
 		self.append(value)
 	}
@@ -603,7 +603,7 @@ fn unsigned_word(raw Int) UInt64 {
 }
 
 // Reads the full word and preserves its unsigned upper half.
-fn read_uint64(data Bytes, at UInt, little Bool) UInt64! {
+fn read_uint64(data &Bytes, at UInt, little Bool) UInt64! {
 	if data.length() < 8 or at > data.length() - 8 {
 		return error(Error("out of range", kind: "ERANGE"))
 	}

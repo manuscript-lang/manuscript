@@ -78,7 +78,7 @@ fn i32(n Int) Int32 => n.to_int32() or 0
 
 // A C pointer (`Ptr[T]`/`ConstPtr[T]`, an `extern type`): one word in a one-field
 // struct.
-fn is_word_struct(module MirModule, ty UInt32) Bool {
+fn is_word_struct(module &MirModule, ty UInt32) Bool {
 	if (
 		ty < MIR_TY_STRUCT_BASE or is_c_struct(module, ty)
 		or is_nullable_word_struct(module, ty)
@@ -91,7 +91,7 @@ fn is_word_struct(module MirModule, ty UInt32) Bool {
 }
 
 // The Cranelift type of a scalar C operand or leaf.
-fn scalar_ty(module MirModule, ty UInt32) UInt32 {
+fn scalar_ty(module &MirModule, ty UInt32) UInt32 {
 	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) {
 		return CL_I64
 	}
@@ -123,7 +123,7 @@ type Leaf {
 }
 
 // The leaves of C struct `ty` in field order, as `c_layout` lists their C offsets.
-fn leaves_of(module MirModule, ty UInt32, base Int, var out List[Leaf]) Void {
+fn leaves_of(module &MirModule, ty UInt32, base Int, var out List[Leaf]) Void {
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
 	lay := type_layout(module, ty)
 
@@ -153,7 +153,7 @@ fn area(b UInt64, bytes Int) UInt32 {
 }
 
 // Copies Manuscript struct `value` (an address) of type `ty` into C layout at `to`.
-fn to_c(b UInt64, module MirModule, ty, value, to UInt32) Void {
+fn to_c(b UInt64, module &MirModule, ty, value, to UInt32) Void {
 	layout := c_layout(module, ty)
 	var leaves List[Leaf] = []
 	leaves_of(module, ty, 0, leaves)
@@ -170,7 +170,7 @@ fn to_c(b UInt64, module MirModule, ty, value, to UInt32) Void {
 }
 
 // Copies a struct of type `ty` from C layout at `from` into Manuscript value `value`.
-fn from_c(b UInt64, module MirModule, ty, from, value UInt32) Void {
+fn from_c(b UInt64, module &MirModule, ty, from, value UInt32) Void {
 	layout := c_layout(module, ty)
 	var leaves List[Leaf] = []
 	leaves_of(module, ty, 0, leaves)
@@ -199,7 +199,7 @@ export fn cl_c_data_ptr(b UInt64, val UInt32) UInt32 {
 }
 
 export fn cl_c_load_struct_or_opt(
-	b UInt64, module MirModule, ty, addr, out UInt32
+	b UInt64, module &MirModule, ty, addr, out UInt32
 ) Void {
 	if is_c_struct(module, ty) {
 		from_c(b, module, ty, addr, out)
@@ -211,7 +211,7 @@ export fn cl_c_load_struct_or_opt(
 }
 
 export fn cl_c_store_struct_or_opt(
-	b UInt64, module MirModule, ty, val, addr UInt32
+	b UInt64, module &MirModule, ty, val, addr UInt32
 ) Void {
 	if is_c_struct(module, ty) {
 		to_c(b, module, ty, val, addr)
@@ -223,7 +223,7 @@ export fn cl_c_store_struct_or_opt(
 }
 
 // The signature of extern `f` when it passes or returns a C struct by value.
-export fn declare_c_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
+export fn declare_c_sig(c UInt64, module &MirModule, f &MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
 	csig := c_classify(module, f, module.c_abi)
 
@@ -266,7 +266,7 @@ export fn declare_c_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 
 // The arguments a struct classified as `arg` passes, its C copy written first.
 fn struct_args(
-	b UInt64, module MirModule, ty UInt32, arg CArg, value UInt32
+	b UInt64, module &MirModule, ty UInt32, arg &CArg, value UInt32
 ) List[UInt32] {
 	copy := area(b, c_area_bytes(arg))
 	to_c(b, module, ty, value, copy)
@@ -286,8 +286,8 @@ fn struct_args(
 // a `CFn` has `indirect_addr` (a nonzero value) and the `indirect_sig` it states.
 // Returns the scalar result, or 0.
 export fn emit_c_call(
-	b UInt64, module MirModule, callee MirFunc, callee_id UInt32, args List[UInt32], ty,
-	out, indirect_sig, indirect_addr UInt32
+	b UInt64, module &MirModule, callee &MirFunc, callee_id UInt32, args &List[UInt32],
+	ty, out, indirect_sig, indirect_addr UInt32
 ) UInt32 {
 	sig := c_classify(module, callee, module.c_abi)
 	var cargs List[UInt32] = []
@@ -369,8 +369,8 @@ export fn emit_c_call(
 // stack, each widened to 8 bytes. Win64's callee reads a variadic double from its
 // integer slot. Returns the scalar result, or 0 (a pointer result is stored to `out`).
 export fn emit_variadic_call(
-	b, c UInt64, module MirModule, callee MirFunc, callee_id UInt32, args List[UInt32],
-	ty, out UInt32
+	b, c UInt64, module &MirModule, callee &MirFunc, callee_id UInt32,
+	args &List[UInt32], ty, out UInt32
 ) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_variadic(c, sig)

@@ -27,7 +27,7 @@ fn median_ns(body fn() Int, budget, runs Int) Int {
 	return sorted[sorted.length() / 2]
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
@@ -52,7 +52,7 @@ fn row_list() List[Row] {
 	return rows
 }
 
-fn records_body(move rows List[Row]) fn() Int {
+fn records_body(rows List[Row]) fn() Int {
 	return fn() Int {
 		if out := stringify(rows) { return out.length().to_int() or 0 }
 		return 0
@@ -66,7 +66,7 @@ fn bench_records(budget, runs Int) Void {
 	say(f"records\tstringify\t{s}\t{size}\n")
 }
 
-fn bench_one(name, op String, budget, runs Int) Void {
+fn bench_one(name, op &String, budget, runs Int) Void {
 	if name == "records" {
 		bench_records(budget, runs)
 		return
@@ -87,7 +87,7 @@ fn bench_one(name, op String, budget, runs Int) Void {
 	}
 }
 
-fn bench_text(name, op, text String, size, budget, runs Int) Void {
+fn bench_text(name, op, text &String, size, budget, runs Int) Void {
 	if tree := parse(text) {
 		if op == "doc" {
 			d := median_ns(doc_body(text.clone()), budget, runs)
@@ -114,21 +114,21 @@ type Nothing {
 	placeholder Int? = null
 }
 
-fn doc_body(move text String) fn() Int {
+fn doc_body(text String) fn() Int {
 	return fn() Int {
 		if parse[Nothing](text).is_ok() { return 1 }
 		return 0
 	}
 }
 
-fn parse_body(move text String) fn() Int {
+fn parse_body(text String) fn() Int {
 	return fn() Int {
 		if parse(text).is_ok() { return 1 }
 		return 0
 	}
 }
 
-fn stringify_body(move tree JsonValue) fn() Int {
+fn stringify_body(tree JsonValue) fn() Int {
 	return fn() Int {
 		if out := stringify(tree) { return out.length().to_int() or 0 }
 		return 0

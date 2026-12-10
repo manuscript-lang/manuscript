@@ -18,11 +18,11 @@ fn Offset.apply(value Int) Int {
     return value + self.delta
 }
 
-fn use(value Int, operation Apply) Int {
+fn use(value Int, operation &Apply) Int {
     return operation.apply(value)
 }
 
-fn identity[T](move value T) T => value
+fn identity[T](value T) T => value
 
 enum Choice {
     Empty

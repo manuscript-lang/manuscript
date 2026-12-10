@@ -45,7 +45,7 @@ export fn apply(op UInt32, a, b Int) Int? {
 	return a % b
 }
 
-export fn eval_const_int(ast Ast, node UInt32) Int? {
+export fn eval_const_int(ast &Ast, node UInt32) Int? {
 	if node == AST_NONE { return null }
 	if ast.tag(node) == NK_INT_LIT { return ast.ints[ast.lhs(node).to_int()] }
 

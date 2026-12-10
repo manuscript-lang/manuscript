@@ -66,7 +66,7 @@ Rules the spike does not yet follow: a value with `cap` 0 and `len` above 0 is a
 | `msrt_alloc`, `msrt_realloc`, `msrt_free` | `extern fn` (exist in the runtime) |
 
 ```manuscript
-fn var StdList[T].append(move value T) Void {
+fn var StdList[T].append(value T) Void {
 	if self.len == self.cap { grow(self) }             // 4, then double: today's policy
 	raw_put[T](raw_at[T](self.ptr, self.len), value)
 	self.len += 1      // checked today; stage 2 needs an unchecked UInt add (len < cap)

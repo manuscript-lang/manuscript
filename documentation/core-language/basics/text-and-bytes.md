@@ -83,7 +83,7 @@ Every value has a built-in `to_string() String`, needing no import or bound. A b
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn text[T](value T) String {
+fn text[T](value &T) String {
     return value.to_string()
 }
 
@@ -208,7 +208,7 @@ test "explicit byte conversion" {
 ```manuscript
 import expect_equal from "@std/test/test.ms"
 
-fn row(name String, amount Float) String {
+fn row(name &String, amount Float) String {
     return name.pad_end(8, " ") + amount.to_fixed(2).pad_start(8, " ")
 }
 

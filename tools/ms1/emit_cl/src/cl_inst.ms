@@ -428,7 +428,7 @@ export fn release_copies(var cx ClFnCx, upto Int) Void {
 
 // A slot for the copy made by instruction `i`: one given back by a value no longer
 // read, or a new one.
-fn copy_slot(var cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32) UInt32 {
+fn copy_slot(var cx ClFnCx, b UInt64, module &MirModule, i Int, ty UInt32) UInt32 {
 	if i >= cx.read_end.length() or cx.read_end[i] < 0 {
 		return alloc_slot_addr(b, module, ty)
 	}
@@ -458,14 +458,14 @@ export fn unwinding_address(b UInt64) UInt32 {
 	return ms_cl_binary(b, CL_IADD, header, ms_cl_iconst(b, CL_I64, MS_HDR_UNWINDING))
 }
 
-export fn alloc_slot_addr(b UInt64, module MirModule, ty UInt32) UInt32 {
+export fn alloc_slot_addr(b UInt64, module &MirModule, ty UInt32) UInt32 {
 	lay := type_layout(module, ty)
 	sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
 	slot := ms_cl_stack_slot(b, sz, align_shift(lay.align))
 	return ms_cl_stack_addr(b, slot, 0)
 }
 
-export fn zero_val(b UInt64, module MirModule, ty UInt32) UInt32 {
+export fn zero_val(b UInt64, module &MirModule, ty UInt32) UInt32 {
 	if ty == MIR_TY_VOID { return 0 }
 	if ty == MIR_TY_FLOAT32 { return ms_cl_f32const(b, 0.0) }
 	if ty == MIR_TY_FLOAT64 { return ms_cl_f64const(b, 0.0) }
@@ -477,14 +477,14 @@ export fn zero_val(b UInt64, module MirModule, ty UInt32) UInt32 {
 	return addr
 }
 
-fn alloc_dest_zero(cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32) UInt32 {
+fn alloc_dest_zero(cx &ClFnCx, b UInt64, module &MirModule, i Int, ty UInt32) UInt32 {
 	return alloc_dest(cx, b, module, i, ty, true)
 }
 
 // The destination of instruction `i`; `zero` fills it with zeros first, which a build
 // that writes every byte itself can skip.
 fn alloc_dest(
-	cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32, zero Bool
+	cx &ClFnCx, b UInt64, module &MirModule, i Int, ty UInt32, zero Bool
 ) UInt32 {
 	dst_lid := cx.sret_dst.get(i) or -2
 	out := if dst_lid == -1 {
@@ -509,7 +509,7 @@ fn ptr_add_const(b UInt64, ptr, off UInt32) UInt32 {
 // Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
 // borrowed field of a record, or the address of a local, which is what the field holds
 // once the optimizer has folded the read away.
-fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
+fn cl_is_borrowed_field_get(module &MirModule, f &MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
 
 	if vi > 0 and vi < f.ops.length() {
@@ -537,12 +537,12 @@ fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 
 // Where the tag and fields of an enum value are: the value itself, or for a boxed enum
 // the block its word points to.
-fn enum_block_addr(b UInt64, module MirModule, ty, val UInt32) UInt32 {
+fn enum_block_addr(b UInt64, module &MirModule, ty, val UInt32) UInt32 {
 	if not is_boxed_enum(module, ty) { return val }
 	return ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, val, 0)
 }
 
-export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
+export fn load_val(b UInt64, module &MirModule, ty, ptr, off UInt32) UInt32 {
 	if ty == MIR_TY_VOID { return 0 }
 
 	src := ptr_add_const(b, ptr, off)
@@ -559,7 +559,7 @@ export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
 // `load_val` into the value of instruction `i`, whose copy takes a slot that is given back
 // after the value's last read.
 fn load_into(
-	var cx ClFnCx, b UInt64, module MirModule, i Int, ty, ptr, off UInt32
+	var cx ClFnCx, b UInt64, module &MirModule, i Int, ty, ptr, off UInt32
 ) Void {
 	if ty == MIR_TY_VOID {
 		cx.vals[i] = 0
@@ -578,7 +578,7 @@ fn load_into(
 	cx.vals[i] = dst
 }
 
-export fn store_val(b UInt64, module MirModule, ty, val, ptr, off UInt32) Void {
+export fn store_val(b UInt64, module &MirModule, ty, val, ptr, off UInt32) Void {
 	if ty == MIR_TY_VOID { return }
 
 	dst := ptr_add_const(b, ptr, off)
@@ -595,7 +595,7 @@ export fn store_val(b UInt64, module MirModule, ty, val, ptr, off UInt32) Void {
 // Stores `payload` of the inner type of the boxed optional `opt_ty` in a new heap block
 // and the block's address in the one-word slot `out`.
 fn store_boxed_some(
-	b UInt64, module MirModule, var rt ClRt, opt_ty, payload, out UInt32
+	b UInt64, module &MirModule, var rt ClRt, opt_ty, payload, out UInt32
 ) Void {
 	inner := opt_ty - MIR_TY_NULLABLE_BASE
 	size := type_layout(module, inner).size.to_int()
@@ -606,7 +606,7 @@ fn store_boxed_some(
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, blk, out, 0)
 }
 
-fn spill_to_ptr(b UInt64, module MirModule, ty, val UInt32) UInt32 {
+fn spill_to_ptr(b UInt64, module &MirModule, ty, val UInt32) UInt32 {
 	if not is_scalar_ty(ty) { return val }
 
 	addr := alloc_slot_addr(b, module, ty)
@@ -827,7 +827,7 @@ fn emit_cmp_op(b UInt64, var rt ClRt, op UInt8, op_ty, lhs, rhs UInt32) UInt32 {
 }
 
 fn emit_str_bytes_op(
-	module MirModule, f MirFunc, var cx ClFnCx, var rt ClRt, i Int, op UInt8, ty, a,
+	module &MirModule, f &MirFunc, var cx ClFnCx, var rt ClRt, i Int, op UInt8, ty, a,
 	bv UInt32
 ) Bool {
 	b := cx.b
@@ -1182,7 +1182,7 @@ fn emit_str_bytes_op(
 	return false
 }
 
-fn list_elem_ty(module MirModule, list_ty UInt32) UInt32 {
+fn list_elem_ty(module &MirModule, list_ty UInt32) UInt32 {
 	if mir_is_bytes(list_ty) { return MIR_TY_UINT8 }
 
 	if list_ty >= MIR_TY_LIST_BASE and list_ty < MIR_TY_MAP_BASE {
@@ -1194,7 +1194,7 @@ fn list_elem_ty(module MirModule, list_ty UInt32) UInt32 {
 }
 
 fn emit_list_elem_ptr(
-	b UInt64, module MirModule, var rt ClRt, list_ptr, idx_val, elem_ty UInt32
+	b UInt64, module &MirModule, var rt ClRt, list_ptr, idx_val, elem_ty UInt32
 ) UInt32 {
 	len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
 
@@ -1216,7 +1216,7 @@ fn emit_list_elem_ptr(
 }
 
 fn emit_list_op(
-	module MirModule, f MirFunc, var cx ClFnCx, dt ClDataTable, var rt ClRt, i Int,
+	module &MirModule, f &MirFunc, var cx ClFnCx, dt &ClDataTable, var rt ClRt, i Int,
 	op UInt8, ty, a, bv UInt32
 ) Bool {
 	b := cx.b
@@ -1686,7 +1686,7 @@ fn emit_list_op(
 	return false
 }
 
-fn map_kv_types(module MirModule, map_ty UInt32) List[UInt32] {
+fn map_kv_types(module &MirModule, map_ty UInt32) List[UInt32] {
 	if map_ty >= MIR_TY_MAP_BASE {
 		idx := map_or_set_idx(map_ty)
 		if idx < module.map_keys.length() {
@@ -1698,7 +1698,7 @@ fn map_kv_types(module MirModule, map_ty UInt32) List[UInt32] {
 }
 
 fn emit_map_op(
-	module MirModule, f MirFunc, var cx ClFnCx, dt ClDataTable, var rt ClRt, i Int,
+	module &MirModule, f &MirFunc, var cx ClFnCx, dt &ClDataTable, var rt ClRt, i Int,
 	op UInt8, ty, a, bv UInt32
 ) Bool {
 	b := cx.b
@@ -1929,7 +1929,7 @@ fn zero_slot(b UInt64) UInt32 {
 // the code that runs it) and the closure pair, which the runtime frees through the
 // hook.
 fn emit_native_closure(
-	b UInt64, module MirModule, var rt ClRt, closure, fn_ty UInt32
+	b UInt64, module &MirModule, var rt ClRt, closure, fn_ty UInt32
 ) UInt32 {
 	obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, 40)], 1)[0]
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 0)
@@ -1952,7 +1952,7 @@ fn emit_native_closure(
 }
 
 fn emit_native_opt_closure(
-	b UInt64, module MirModule, rt ClRt, opt_ptr, opt_ty, inner_ty UInt32
+	b UInt64, module &MirModule, rt &ClRt, opt_ptr, opt_ty, inner_ty UInt32
 ) UInt32 {
 	lay := type_layout(module, opt_ty)
 	has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, opt_ptr, 0)
@@ -1986,7 +1986,7 @@ fn emit_native_opt_closure(
 
 // The import of a native, declared where it is first called with the signature of that
 // call. Every instance of a generic native is the one runtime function.
-fn extern_id(module MirModule, var rt ClRt, callee MirFunc, described Bool) UInt32 {
+fn extern_id(module &MirModule, var rt ClRt, callee &MirFunc, described Bool) UInt32 {
 	symbol := if described { native_symbol(callee.name) } else { callee.name.clone() }
 	cached := rt.funcs.get(symbol)
 	if cached != null { return cached }
@@ -2005,8 +2005,8 @@ fn extern_id(module MirModule, var rt ClRt, callee MirFunc, described Bool) UInt
 // signature is the first instance's, so each call states its own signature and goes
 // through the address.
 fn call_native(
-	b UInt64, module MirModule, rt ClRt, callee MirFunc, callee_id UInt32,
-	described Bool, args List[UInt32], nrets UInt32
+	b UInt64, module &MirModule, rt &ClRt, callee &MirFunc, callee_id UInt32,
+	described Bool, args &List[UInt32], nrets UInt32
 ) List[UInt32] {
 	if not described { return ms_cl_call(b, callee_id, args, nrets) }
 
@@ -2015,7 +2015,7 @@ fn call_native(
 }
 
 fn append_raw_nullable_arg(
-	b UInt64, module MirModule, nty, ptr UInt32, var cargs List[UInt32]
+	b UInt64, module &MirModule, nty, ptr UInt32, var cargs List[UInt32]
 ) Void {
 	inner_id := nty - MIR_TY_NULLABLE_BASE
 	lay := type_layout(module, nty)
@@ -2036,8 +2036,8 @@ fn append_raw_nullable_arg(
 }
 
 fn emit_extern_call(
-	module MirModule, f MirFunc, var cx ClFnCx, dt ClDataTable, var rt ClRt, i Int, ty,
-	a, bv UInt32
+	module &MirModule, f &MirFunc, var cx ClFnCx, dt &ClDataTable, var rt ClRt, i Int,
+	ty, a, bv UInt32
 ) Void {
 	b := cx.b
 	callee := module.funcs[a.to_int()]
@@ -2343,7 +2343,7 @@ fn emit_extern_call(
 }
 
 fn emit_internal_call(
-	module MirModule, f MirFunc, var cx ClFnCx, i Int, ty, a, bv UInt32
+	module &MirModule, f &MirFunc, var cx ClFnCx, i Int, ty, a, bv UInt32
 ) Void {
 	b := cx.b
 	callee := module.funcs[a.to_int()]
@@ -2393,7 +2393,7 @@ fn emit_internal_call(
 // arguments, as in the lifted function's own signature.
 // Calls the closure `closure` ({ fn, env }) with the one value `arg` of type `ty` and
 // returns what it returns, of the same type.
-fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
+fn call_change(module &MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
 	fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
 	env_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
 	env_ptr := ms_cl_binary(b, CL_BAND, env_raw, ms_cl_iconst(b, CL_I64, -2))
@@ -2430,7 +2430,7 @@ fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
 
 // Defines the compare thunk of each element type sorted through a closure: it loads the
 // two elements and calls the closure `{ fn, env }` it is given as its environment.
-export fn emit_sort_thunk_bodies(b UInt64, module MirModule, rt ClRt) String? {
+export fn emit_sort_thunk_bodies(b UInt64, module &MirModule, rt &ClRt) String? {
 	for e in rt.sort_thunks.entries() {
 		ms_cl_fn_begin(b, e.value)
 
@@ -2468,7 +2468,7 @@ export fn emit_sort_thunk_bodies(b UInt64, module MirModule, rt ClRt) String? {
 }
 
 fn emit_indirect_call(
-	module MirModule, f MirFunc, var cx ClFnCx, c UInt64, i Int, ty, a, bv UInt32
+	module &MirModule, f &MirFunc, var cx ClFnCx, c UInt64, i Int, ty, a, bv UInt32
 ) Void {
 	b := cx.b
 	closure := cx.vals[a.to_int()]
@@ -2525,7 +2525,8 @@ fn emit_indirect_call(
 }
 
 export fn emit_inst(
-	module MirModule, f MirFunc, var cx ClFnCx, dt ClDataTable, var rt ClRt, id UInt32
+	module &MirModule, f &MirFunc, var cx ClFnCx, dt &ClDataTable, var rt ClRt,
+	id UInt32
 ) Void {
 	b := cx.b
 	i := id.to_int()
@@ -3588,11 +3589,11 @@ export fn emit_inst(
 }
 
 // The Cranelift values an edge of terminator `term` passes to its target's parameters.
-fn edge_values(f MirFunc, cx ClFnCx, term UInt32, edge Int) List[UInt32] {
+fn edge_values(f &MirFunc, cx &ClFnCx, term UInt32, edge Int) List[UInt32] {
 	return edge_args_of(f, term, edge).map(v => cx.vals[v.to_int()])
 }
 
-export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void {
+export fn emit_term(module &MirModule, f &MirFunc, cx &ClFnCx, term_id UInt32) Void {
 	b := cx.b
 	empty List[UInt32] := []
 
@@ -3660,7 +3661,7 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 }
 
 fn emit_cl_drop(
-	b UInt64, module MirModule, dt ClDataTable, var rt ClRt, cx ClFnCx, ty, lid,
+	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, cx &ClFnCx, ty, lid,
 	flag_id UInt32
 ) Void {
 	// A value that owns nothing (a number, a C pointer) has nothing to drop.
@@ -3687,7 +3688,7 @@ fn emit_cl_drop(
 }
 
 fn emit_cl_drop_slot(
-	b UInt64, module MirModule, dt ClDataTable, var rt ClRt, ty, slot UInt32
+	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, ty, slot UInt32
 ) Void {
 	if ty == MIR_TY_STRING {
 		fn_id := rt_declare(rt, "msrt_string_free", [CL_I64], CL_NO_RET)
@@ -3766,7 +3767,7 @@ fn emit_scalar_op(b UInt64, op UInt8, x, y UInt32) UInt32 {
 }
 
 fn emit_str_join(
-	b UInt64, var rt ClRt, f MirFunc, cx ClFnCx, bv UInt32, grow Bool
+	b UInt64, var rt ClRt, f &MirFunc, cx &ClFnCx, bv UInt32, grow Bool
 ) UInt32 {
 	ex := bv.to_int()
 	n := f.extra[ex].to_int()

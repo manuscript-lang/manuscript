@@ -18,7 +18,7 @@ fn area(shape Shape) Int {
 	return -1
 }
 
-fn first_positive(values List[Int?]) Int {
+fn first_positive(values &List[Int?]) Int {
 	var index UInt = 0
 
 	while index < values.length() {
@@ -36,7 +36,7 @@ fn first_positive(values List[Int?]) Int {
 	return -1
 }
 
-fn nested(rows List[List[Int?]]) Int {
+fn nested(rows &List[List[Int?]]) Int {
 	var total = 0
 
 	for row in rows {

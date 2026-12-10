@@ -15,15 +15,15 @@ fn Tag.label() String {
 	return f"{self.name}-{self.n}"
 }
 
-fn describe(x Named) String {
+fn describe(x &Named) String {
 	return x.label()
 }
 
-fn twice(x Named) String {
+fn twice(x &Named) String {
 	return f"{x.label()}{x.label()}"
 }
 
-fn keep(hold x Named) &Named {
+fn keep(hold x &Named) &Named {
 	return x
 }
 

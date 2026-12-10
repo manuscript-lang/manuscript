@@ -14,7 +14,7 @@ extern fn GetProcAddress(handle Ptr[Void], name ConstPtr[CChar]) CLastError[Ptr[
 extern fn FreeLibrary(handle Ptr[Void]) Int32
 
 // Opens the library at `path`, or the running program itself when `path` is `null`.
-export fn sys_open(path String?) Ptr[Void]! {
+export fn sys_open(path &String?) Ptr[Void]! {
 	if path == null {
 		// Flag 0 takes a reference, so `sys_close` balances it.
 		var handle Ptr[Void]? = null
@@ -38,7 +38,7 @@ export fn sys_open(path String?) Ptr[Void]! {
 }
 
 // The address of `name` in `handle`.
-export fn sys_symbol(handle Ptr[Void], name String) Ptr[Void]! {
+export fn sys_symbol(handle Ptr[Void], name &String) Ptr[Void]! {
 	text := c_str(name)?
 	result := GetProcAddress(handle, text.pointer())
 	address := result.value

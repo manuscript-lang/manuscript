@@ -50,13 +50,13 @@ max_iterations := 100000000
 // Keeps `value` in the program, so the work that computed it is not optimized away.
 // `ms bench` calls it with the last value of a bench body; a bench may call it on a
 // value it computes before the end.
-export fn keep[T](value T) Void {
+export fn keep[T](value &T) Void {
 	msstd_bench_sink(value)
 }
 
 // The iterations per sample: the configured count, or the count that fills the target
 // time. Calibrating doubles as the warmup.
-fn calibrate[F](body fn(var F) Void!, var state F, config Settings) Int! {
+fn calibrate[F](body fn(var F) Void!, var state F, config &Settings) Int! {
 	var count = max(config.iterations, 1)
 	if config.iterations != 0 { return ok(count) }
 
@@ -71,7 +71,7 @@ fn calibrate[F](body fn(var F) Void!, var state F, config Settings) Int! {
 }
 
 // The per-operation CPU time, in nanoseconds, between two usage readings.
-fn cpu_per_operation(before, after CpuUsage, runs Int) Float {
+fn cpu_per_operation(before, after &CpuUsage, runs Int) Float {
 	micros := (
 		after.user_microseconds + after.system_microseconds - before.user_microseconds
 		- before.system_microseconds
@@ -80,7 +80,7 @@ fn cpu_per_operation(before, after CpuUsage, runs Int) Float {
 }
 
 // The JSON fields for the runtime work counters, per operation, between two readings.
-fn counter_fields(before, after RuntimeCounts, operations Int) String {
+fn counter_fields(before, after &RuntimeCounts, operations Int) String {
 	ops := operations.to_float()
 	allocations := (after.allocations - before.allocations).to_float() / ops
 	allocated := (after.allocated_bytes - before.allocated_bytes).to_float() / ops
@@ -95,7 +95,7 @@ fn counter_fields(before, after RuntimeCounts, operations Int) String {
 }
 
 // The JSON fields for the spread of the per-operation times.
-fn stat_fields(times List[Float]) String {
+fn stat_fields(times &List[Float]) String {
 	sorted := times.sorted(
 		(a, b) => (if a < b { -1 } else { (if a > b { 1 } else { 0 }) })
 	)

@@ -20,13 +20,13 @@ type Outer {
 	title String
 }
 
-fn var Inner.bump(key String) Void! {
+fn var Inner.bump(key &String) Void! {
 	tick()?
 	self.tags.append(key.clone())
 	self.weights[key.clone()] = (self.weights.get(key) or 0) + 1
 }
 
-fn var Outer.touch(key String) Void! {
+fn var Outer.touch(key &String) Void! {
 	self.inner.bump(key)?
 	tick()?
 	self.history.append(
@@ -36,7 +36,7 @@ fn var Outer.touch(key String) Void! {
 	)
 }
 
-fn fresh(title String) Outer {
+fn fresh(title &String) Outer {
 	return Outer(
 		inner: Inner(tags: [], weights: Map[String, UInt]()), history: [],
 		title: title.clone()
@@ -51,7 +51,7 @@ test "nested var methods through two levels of fields" {
 	expect_equal(o.history.length(), 3)?
 }
 
-fn consume(move o Outer) UInt! {
+fn consume(o Outer) UInt! {
 	tick()?
 
 	var n = o.history.length()

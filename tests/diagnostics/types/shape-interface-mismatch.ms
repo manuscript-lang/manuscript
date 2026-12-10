@@ -15,7 +15,7 @@ fn move Counted.close() Void! {
 	return ok()
 }
 
-fn drain(s Source[Int]) Int {
+fn drain(s &Source[Int]) Int {
 	return 1
 }
 

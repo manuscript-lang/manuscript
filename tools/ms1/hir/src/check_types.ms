@@ -78,7 +78,7 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-export fn targs_key(targs List[UInt32]) String => targs.map(
+export fn targs_key(targs &List[UInt32]) String => targs.map(
 	t => f"{t.to_int()}"
 ).join("_")
 
@@ -87,10 +87,10 @@ export fn intern_set_ty(var cx Checker, elem UInt32) UInt32 {
 	return TY_SET_BASE + (map_idx(mty).to_uint32() or 0)
 }
 
-export fn set_elem(cx Checker, sty UInt32) UInt32 => cx.hir.map_keys[set_idx(sty)]
+export fn set_elem(cx &Checker, sty UInt32) UInt32 => cx.hir.map_keys[set_idx(sty)]
 
 // The type arguments of a built-in generic: `List[T]` has one, `Map[K, V]` two.
-export fn builtin_type_args(cx Checker, ty UInt32) List[UInt32] {
+export fn builtin_type_args(cx &Checker, ty UInt32) List[UInt32] {
 	if is_list_ty(ty) { return [cx.hir.list_elems[list_idx(ty)]] }
 	if is_set_ty(ty) { return [set_elem(cx, ty)] }
 	if is_map_ty(ty) {
@@ -103,7 +103,7 @@ export fn builtin_type_args(cx Checker, ty UInt32) List[UInt32] {
 // Whether `node` names a primitive type outright (no type parameter, no arguments) that
 // is not `actual`.
 fn concrete_part_differs(
-	var cx Checker, pt_ast Ast, node, actual UInt32, tparam_set Map[String, Bool]
+	var cx Checker, pt_ast &Ast, node, actual UInt32, tparam_set &Map[String, Bool]
 ) Bool {
 	if node == AST_NONE or pt_ast.tag(node) != NK_TYPE_REF { return false }
 	if actual == TY_ERROR or pt_ast.lhs(node) == 0 { return false }
@@ -123,7 +123,7 @@ fn concrete_part_differs(
 	return resolved != TY_ERROR and resolved != actual
 }
 
-fn type_node_has_tparam(ast Ast, node UInt32, tparam_set Map[String, Bool]) Bool {
+fn type_node_has_tparam(ast &Ast, node UInt32, tparam_set &Map[String, Bool]) Bool {
 	if node == AST_NONE { return false }
 
 	tag := ast.tag(node)
@@ -169,7 +169,7 @@ fn type_node_has_tparam(ast Ast, node UInt32, tparam_set Map[String, Bool]) Bool
 }
 
 export fn generic_arg_shape_mismatch(
-	pt_ast Ast, pt_node, actual_ty UInt32, tparam_set Map[String, Bool]
+	pt_ast &Ast, pt_node, actual_ty UInt32, tparam_set &Map[String, Bool]
 ) Bool {
 	if pt_node == AST_NONE or actual_ty == TY_ERROR or actual_ty == TY_NEVER {
 		return false
@@ -196,8 +196,8 @@ export fn generic_arg_shape_mismatch(
 }
 
 export fn infer_type_bindings(
-	var cx Checker, pt_ast Ast, pt_mod Int, pt_node, actual_ty UInt32,
-	tparam_set Map[String, Bool], var inferred Map[String, UInt32]
+	var cx Checker, pt_ast &Ast, pt_mod Int, pt_node, actual_ty UInt32,
+	tparam_set &Map[String, Bool], var inferred Map[String, UInt32]
 ) Bool {
 	if pt_node == AST_NONE or actual_ty == TY_ERROR { return false }
 
@@ -458,7 +458,7 @@ fn bind_iface_self(ty, contract, receiver UInt32) UInt32 {
 	return ty
 }
 
-fn builtin_has_method(cx Checker, actual UInt32, mname String) Bool {
+fn builtin_has_method(cx &Checker, actual UInt32, mname &String) Bool {
 	head := if is_list_ty(actual) {
 		"List"
 	} else if is_map_ty(actual) {
@@ -599,7 +599,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 	return true
 }
 
-export fn raw_literal_text(cx Checker, span Span) String {
+export fn raw_literal_text(cx &Checker, span &Span) String {
 	f := span.file.to_int()
 	if f < 0 or f >= cx.sources.length() { return "" }
 
@@ -611,7 +611,7 @@ export fn raw_literal_text(cx Checker, span Span) String {
 	return src.slice(s, e).replace("_", "").trim().clone()
 }
 
-fn strip_leading_zeros(s String) String {
+fn strip_leading_zeros(s &String) String {
 	var i = 0
 	while i + 1 < s.length() and s.slice(i, i + 1) == "0" {
 		i += 1
@@ -619,7 +619,7 @@ fn strip_leading_zeros(s String) String {
 	return s.slice(i, s.length())
 }
 
-fn unsigned_str_gt(a, b String) Bool {
+fn unsigned_str_gt(a, b &String) Bool {
 	na := strip_leading_zeros(a)
 	nb := strip_leading_zeros(b)
 	if na.length() != nb.length() { return na.length() > nb.length() }
@@ -627,7 +627,7 @@ fn unsigned_str_gt(a, b String) Bool {
 	return na > nb
 }
 
-export fn int_lit_exceeds_i64(raw String) Bool {
+export fn int_lit_exceeds_i64(raw &String) Bool {
 	if raw.is_empty() or raw.starts_with("-") { return false }
 
 	if raw.starts_with("0x") or raw.starts_with("0X") {
@@ -649,7 +649,7 @@ export fn int_lit_exceeds_i64(raw String) Bool {
 	return unsigned_str_gt(raw, "9223372036854775807")
 }
 
-fn int_lit_exceeds_u64(raw String) Bool {
+fn int_lit_exceeds_u64(raw &String) Bool {
 	if raw.is_empty() or raw.starts_with("-") { return false }
 	if raw.starts_with("0x") or raw.starts_with("0X") {
 		return strip_leading_zeros(raw.slice(2, raw.length())).length() > 16
@@ -671,7 +671,7 @@ fn int_lit_exceeds_u64(raw String) Bool {
 // Removes a provisional signed 64-bit range diagnostic at `lit_span` once the
 // literal is coerced to `UInt64`, so `check_int_lit_range` judges it against
 // `UInt64` bounds.
-fn cancel_i64_range_diag(var cx Checker, lit_span Span) Void {
+fn cancel_i64_range_diag(var cx Checker, lit_span &Span) Void {
 	var i = cx.hir.diags.length() - 1
 
 	while i >= 0 {
@@ -687,7 +687,7 @@ fn cancel_i64_range_diag(var cx Checker, lit_span Span) Void {
 	}
 }
 
-export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span) Void {
+export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span &Span) Void {
 	if expected == TY_INT { return }
 
 	if expected == TY_UINT64 {
@@ -756,7 +756,7 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 	}
 }
 
-export fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
+export fn check_float32_lit_range(var cx Checker, text &String, span &Span) Void {
 	var clean = text.replace("_", "")
 	if clean.starts_with("+") {
 		clean = clean.slice(1, clean.length())
@@ -772,7 +772,7 @@ export fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
 	}
 }
 
-export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UInt32 {
+export fn coerce_expr(var cx Checker, node, expected UInt32, span Span) UInt32 {
 	if node == HIR_NONE or expected == TY_ERROR { return node }
 
 	ety := cx.hir.ty(node)
@@ -966,7 +966,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 // Wraps a function value whose plain parameters stand where `var`, `move` or `hold`
 // parameters are expected; a `move` parameter is closed when the wrapper returns.
-fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) UInt32 {
+fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, span Span) UInt32 {
 	ai := fn_ty_idx(ety)
 	ei := fn_ty_idx(expected)
 	ap := cx.hir.fn_sig_params[ai].clone()

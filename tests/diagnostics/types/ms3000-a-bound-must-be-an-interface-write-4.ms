@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn same[T, E Error](first T!, second T!) Void => return
+fn same[T, E Error](first &T!, second &T!) Void => return
 
 fn first() Void => same(first: f(), second: other())
 // expect-error: MS3000 3:14 a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'

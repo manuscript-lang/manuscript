@@ -164,7 +164,7 @@ fn drops_enabled() Bool => (
 	environment().get_or(Map[String, String]()).get("MS_DROPS") != "0"
 )
 
-fn note(msg String) Void {
+fn note(msg &String) Void {
 	void stderr().write(f"{msg}\n").get()
 }
 
@@ -189,7 +189,7 @@ fn host_triple() String {
 	return f"{cpu}-unknown-linux-gnu"
 }
 
-fn read_source(path String) String! {
+fn read_source(path &String) String! {
 	raw := read_file(path).wait()?
 	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
 }
@@ -198,7 +198,7 @@ fn read_source(path String) String! {
 // is not empty. `opt` runs the optimizer first, so the text is what the back end
 // receives; `tests` lowers the test executable instead of main.
 fn compile_to_object(
-	path String, opt Bool, emit_kind String, tests Bool, out_file String
+	path &String, opt Bool, emit_kind &String, tests Bool, out_file &String
 ) Int {
 	hir_res := load_hir_for(path, tests)
 
@@ -285,7 +285,7 @@ fn move ScratchDir.close() Void! {
 	return remove(self.path.clone(), recursive: true)
 }
 
-fn scratch_dir(prefix String) ScratchDir! {
+fn scratch_dir(prefix &String) ScratchDir! {
 	return ok(ScratchDir(temporary_directory(prefix)?))
 }
 
@@ -301,7 +301,7 @@ type LoadedUnit {
 }
 
 // The unit to build from a clean check.
-fn unit_of(move input CheckedInput) LoadedUnit {
+fn unit_of(input CheckedInput) LoadedUnit {
 	return LoadedUnit(
 		hir: (input.hir or panic("a clean check has facts")).clone(),
 		own: input.own.clone(), dwarf_dir: input.dir.clone(),
@@ -312,7 +312,7 @@ fn unit_of(move input CheckedInput) LoadedUnit {
 
 // The unit of `path`, checked once; a failed check is the error, worded as `ms check`
 // words it.
-fn load_unit_for(path String) LoadedUnit! {
+fn load_unit_for(path &String) LoadedUnit! {
 	if path != "/dev/stdin" {
 		input := check_input_entry(path)
 
@@ -331,7 +331,7 @@ fn load_unit_for(path String) LoadedUnit! {
 	))
 }
 
-fn load_hir_for(path String, tests Bool) HirModule! {
+fn load_hir_for(path &String, tests Bool) HirModule! {
 	if tests {
 		var graph = load_input_cached(path, true, false)?
 		graph.c_char_unsigned = (
@@ -355,13 +355,14 @@ fn force_split_enabled() Bool => (
 	(environment().get_or(Map[String, String]()).get("MS_CGU_SPLIT") or "") == "1"
 )
 
-fn backend_lib_path(files Layout, level String) String {
+fn backend_lib_path(files &Layout, level &String) String {
 	if level == "debug" { return files.cranelift.clone() }
 	return files.llvm.clone()
 }
 
 fn compute_link_key(
-	cache Cache, files Layout, graph ProjectGraph, level String, tests, need_main Bool
+	cache &Cache, files &Layout, graph &ProjectGraph, level &String, tests,
+	need_main Bool
 ) String {
 	if (
 		cache.mode == CacheMode.Off or not graph.problems.is_empty()
@@ -380,7 +381,7 @@ fn compute_link_key(
 }
 
 fn resolve_extra_libs(
-	uses_runtime Bool, link_libs List[String], files Layout
+	uses_runtime Bool, link_libs &List[String], files &Layout
 ) List[String]! {
 	var extra_libs = List[String]()
 	extra_libs.extend(link_libs)
@@ -418,8 +419,8 @@ fn resolve_extra_libs(
 // Probes `.mslink` and every referenced `.o` file in `obj/`; on a full hit links
 // straight via `lld` and returns `ok(true)`, bypassing check/own/lower/opt/emit.
 fn try_link_from_manifest(
-	cache Cache, prog_key, output, level String, link_libs, mod_keys List[String],
-	wrote_mods Bool, files Layout, report Bool, var mark Instant
+	cache &Cache, prog_key, output, level &String, link_libs, mod_keys &List[String],
+	wrote_mods Bool, files &Layout, report Bool, var mark Instant
 ) Bool! {
 	if cache.mode != CacheMode.On or prog_key.is_empty() { return ok(false) }
 
@@ -452,8 +453,8 @@ fn try_link_from_manifest(
 // Verifies (in `CacheMode.Verify`) and stores `.mslink` (when every `.o` is cached
 // and the cache is writable), then prunes `.ms-cache/` pinning all active keys.
 fn finish_link_manifest(
-	var cache Cache, link_key String, uses_runtime Bool, obj_keys,
-	mod_keys List[String], all_objs_cached Bool
+	var cache Cache, link_key &String, uses_runtime Bool, obj_keys,
+	mod_keys &List[String], all_objs_cached Bool
 ) Void! {
 	if cache.mode == CacheMode.Off { return ok(void) }
 
@@ -471,7 +472,7 @@ fn finish_link_manifest(
 }
 
 // Builds `path` into the executable `output`; the error says why it could not.
-fn build_file(path, output, level String, link_libs List[String]) Void! {
+fn build_file(path, output, level &String, link_libs &List[String]) Void! {
 	report := build_times_enabled()
 	var mark = monotonic()
 
@@ -517,7 +518,9 @@ fn build_file(path, output, level String, link_libs List[String]) Void! {
 
 // Like `build_file`, preserving structured `CheckedInput` diagnostics for `--json`
 // commands (`ms build --json`, `ms run --json`).
-fn build_file_json(path, output, level String, link_libs List[String]) JsonBuildResult {
+fn build_file_json(
+	path, output, level &String, link_libs &List[String]
+) JsonBuildResult {
 	report := build_times_enabled()
 	var mark = monotonic()
 	tests := path.ends_with("ms.toml")
@@ -564,8 +567,8 @@ fn build_file_json(path, output, level String, link_libs List[String]) JsonBuild
 }
 
 fn build_hir(
-	move hir HirModule, path, output, level String, link_libs List[String],
-	count_ops Bool = false, move own OwnResult? = null
+	hir HirModule, path, output, level &String, link_libs &List[String],
+	count_ops Bool = false, own OwnResult? = null
 ) Void! {
 	fpaths := hir.source_files.clone()
 	return build_unit(
@@ -582,12 +585,12 @@ fn build_hir(
 }
 
 // The runtime archives for the chosen libc: `runtime-static` sits beside `runtime`.
-fn runtime_directory(runtime String, static Bool) String {
+fn runtime_directory(runtime &String, static Bool) String {
 	if not static or runtime.is_empty() { return runtime.clone() }
 	return join([dirname(runtime), "runtime-static"])
 }
 
-fn open_build_cache(path String) Cache {
+fn open_build_cache(path &String) Cache {
 	mode := cache_mode_from_env()
 	if mode == CacheMode.Off {
 		return open_cache("", "", CacheMode.Off, 0)
@@ -600,7 +603,7 @@ fn open_build_cache(path String) Cache {
 }
 
 fn prune_build_cache(
-	cache Cache, obj_keys, mod_keys List[String], link_key String
+	cache &Cache, obj_keys, mod_keys &List[String], link_key &String
 ) Void {
 	if mod_keys.is_empty() and link_key.is_empty() {
 		cache_prune(cache, obj_keys)
@@ -613,14 +616,15 @@ fn prune_build_cache(
 	cache_prune(cache, keep)
 }
 
-fn check_ownership_parallel(hir HirModule) OwnResult {
+fn check_ownership_parallel(hir &HirModule) OwnResult {
 	m_res := metrics()
 	workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
 	return check_ownership(hir, [], [], workers)
 }
 
 fn build_unit(
-	unit LoadedUnit, path, output, level String, link_libs List[String], link_key String
+	unit &LoadedUnit, path, output, level &String, link_libs &List[String],
+	link_key &String
 ) Void! {
 	report := build_times_enabled()
 	var mark = monotonic()
@@ -1313,7 +1317,7 @@ type LlvmMissItem {
 }
 
 fn emit_llvm_worker_batch(
-	shared LlvmCguShared, mir MirModule, positions List[Int], cgus List[MirCgu]
+	shared &LlvmCguShared, mir &MirModule, positions &List[Int], cgus &List[MirCgu]
 ) List[LlvmMissItem] {
 	var out = List[LlvmMissItem](reserve: positions.length())
 	for k in 0..positions.length() {
@@ -1325,7 +1329,7 @@ fn emit_llvm_worker_batch(
 }
 
 fn emit_llvm_worker_misses(
-	shared LlvmCguShared, mir MirModule, plan MirCguPlan, miss_ci List[Int]
+	shared &LlvmCguShared, mir &MirModule, plan &MirCguPlan, miss_ci &List[Int]
 ) List[String]! {
 	n := miss_ci.length()
 	m_res := metrics()
@@ -1402,8 +1406,8 @@ type ClMissItem {
 }
 
 fn compile_cl_cgu_worker_batch(
-	cl_lib String, mir MirModule, plan MirCguPlan, positions, cgu_indices List[Int],
-	dwarf_dir String, file_paths, file_sources List[String]
+	cl_lib &String, mir &MirModule, plan &MirCguPlan, positions, cgu_indices &List[Int],
+	dwarf_dir &String, file_paths, file_sources &List[String]
 ) List[ClMissItem]! {
 	var out = List[ClMissItem]()
 
@@ -1418,8 +1422,8 @@ fn compile_cl_cgu_worker_batch(
 }
 
 fn compile_cl_cgu_misses(
-	cl_lib String, mir MirModule, plan MirCguPlan, miss_ci List[Int], dwarf_dir String,
-	file_paths, file_sources List[String]
+	cl_lib &String, mir &MirModule, plan &MirCguPlan, miss_ci &List[Int],
+	dwarf_dir &String, file_paths, file_sources &List[String]
 ) List[Bytes]! {
 	n := miss_ci.length()
 	m_res := metrics()
@@ -1486,7 +1490,7 @@ fn compile_cl_cgu_misses(
 	return ok(results)
 }
 
-fn write_temp_obj(var tmp_dir String, idx Int, data Bytes) String! {
+fn write_temp_obj(var tmp_dir String, idx Int, data &Bytes) String! {
 	if tmp_dir.is_empty() {
 		d := temporary_directory("ms1-objs-")
 		if d.is_error() {
@@ -1503,12 +1507,12 @@ fn write_temp_obj(var tmp_dir String, idx Int, data Bytes) String! {
 	return ok(p)
 }
 
-fn cleanup_temp_objs(paths List[String], tmp_dir String) Void {
+fn cleanup_temp_objs(paths &List[String], tmp_dir &String) Void {
 	for p in paths { void remove(p) }
 	if not tmp_dir.is_empty() { void remove(tmp_dir, recursive: true) }
 }
 
-fn parse_dir(root String) Int {
+fn parse_dir(root &String) Int {
 	tree := host_tree(root)
 	entries_res := walk(tree)
 
@@ -1579,7 +1583,7 @@ type RunFlags {
 	args List[String]
 }
 
-fn cmd_load(file String) Int {
+fn cmd_load(file &String) Int {
 	graph_res := load_input_cached(file, false, build_times_enabled())
 
 	if graph_res.is_error() {
@@ -1606,7 +1610,7 @@ fn cmd_load(file String) Int {
 	return if graph.diags.is_empty() { 0 } else { 1 }
 }
 
-fn cmd_check_file(file String, json_mode, with_text Bool) Int {
+fn cmd_check_file(file &String, json_mode, with_text Bool) Int {
 	report := check_file_report(file, json_mode, with_text)
 
 	if json_mode {
@@ -1621,7 +1625,7 @@ fn cmd_check_file(file String, json_mode, with_text Bool) Int {
 	return report.code
 }
 
-fn cmd_check(file String, json_mode, with_text Bool) Int {
+fn cmd_check(file &String, json_mode, with_text Bool) Int {
 	if file.ends_with("ms.toml") and not json_mode {
 		graph_res := load_input_cached(file, false, build_times_enabled())
 
@@ -1650,19 +1654,19 @@ fn cmd_check(file String, json_mode, with_text Bool) Int {
 
 // The build type in the spelling the compiler uses (`debug`, `release`, `minsizerel`),
 // or null for another word.
-fn level_of(text String) String? {
+fn level_of(text &String) String? {
 	level := text.lower()
 	if level == "debug" or level == "release" or level == "minsizerel" { return level }
 
 	return null
 }
 
-fn bad_build_type(text String) Int {
+fn bad_build_type(text &String) Int {
 	note(f"unknown build type \"{text}\"; expected Debug, Release, or MinSizeRel")
 	return 2
 }
 
-fn cmd_build(options BuildOptions) Int {
+fn cmd_build(options &BuildOptions) Int {
 	if static_unsupported(options.static) { return 2 }
 
 	level := level_of(options.build_type) or ""
@@ -1742,7 +1746,7 @@ fn cmd_build(options BuildOptions) Int {
 }
 
 // The diagnostics of a build that failed with `message`, none for one that did not.
-fn build_problems(file, message String) List[JsonDiag] {
+fn build_problems(file, message &String) List[JsonDiag] {
 	if message.is_empty() { return [] }
 	return [JsonDiag(
 		"MSN001", "build", message.clone(),
@@ -1751,10 +1755,10 @@ fn build_problems(file, message String) List[JsonDiag] {
 }
 
 // The directory of the file or manifest a test run was asked for.
-fn source_root(file String) String => dirname(absolute_path(file))
+fn source_root(file &String) String => dirname(absolute_path(file))
 
 // The project directory of a file, else the directory of the file.
-fn project_root(file String) String {
+fn project_root(file &String) String {
 	absolute := absolute_path(file)
 	manifest := find_enclosing_manifest(dirname(absolute))
 	if manifest == null { return dirname(absolute) }
@@ -1763,7 +1767,7 @@ fn project_root(file String) String {
 }
 
 // The path made absolute against the working directory.
-fn absolute_path(path String) String {
+fn absolute_path(path &String) String {
 	if path.starts_with("/") or path.contains(":") { return path.clone() }
 
 	here := working_directory().get_or(".")
@@ -1771,7 +1775,7 @@ fn absolute_path(path String) String {
 }
 
 // The build type as the C `ms` names it.
-fn build_type_name(level String) String {
+fn build_type_name(level &String) String {
 	if level == "debug" { return "Debug" }
 	if level == "minsizerel" { return "MinSizeRel" }
 
@@ -1779,13 +1783,13 @@ fn build_type_name(level String) String {
 }
 
 // The `<output>.ms-build.json` file beside a built executable.
-fn write_build_metadata(output, level String) Bool {
+fn write_build_metadata(output, level &String) Bool {
 	text := f"{render(BuildMetadata(1, MS_VERSION.clone(), "llvm", build_type_name(level)))}\n"
 	return not write_file(f"{output}.ms-build.json", text, replace: true).wait().is_error()
 }
 
 // What became of a build artifact: made now, left from before, or absent.
-fn artifact_state(path String, built Bool) String {
+fn artifact_state(path &String, built Bool) String {
 	if built { return "verified" }
 	return if exists(path).get_or(false) { "preserved" } else { "missing" }
 }
@@ -1793,7 +1797,7 @@ fn artifact_state(path String, built Bool) String {
 // The `ms build --json` document: the artifact inventory, or the reason the build
 // failed.
 fn say_build_json(
-	options BuildOptions, output, level, reason String, diagnostics List[JsonDiag]
+	options &BuildOptions, output, level, reason &String, diagnostics &List[JsonDiag]
 ) Int {
 	root := project_root(options.file)
 	done := reason.is_empty()
@@ -1827,8 +1831,8 @@ fn say_build_json(
 
 // The `ms run --json` document; `reason` is empty for a program that ran.
 fn say_run_json(
-	file String, code Int, out, err, reason String, diagnostics List[JsonDiag],
-	fault JsonValue? = null
+	file &String, code Int, out, err, reason &String, diagnostics &List[JsonDiag],
+	fault &JsonValue? = null
 ) Int {
 	root := project_root(file)
 	document := render_run(RunDocument(
@@ -1846,12 +1850,12 @@ fn say_run_json(
 
 // The path a run builds its program to inside the scratch directory `dir`; Windows only
 // runs a file named `.exe`.
-fn scratch_program(dir String) String {
+fn scratch_program(dir &String) String {
 	if os() == Os.Windows { return f"{dir}/prog.exe" }
 	return f"{dir}/prog"
 }
 
-fn cmd_run(options RunFlags) Int {
+fn cmd_run(options &RunFlags) Int {
 	code := cmd_run_inner(options)
 	if code < 0 or code > 125 {
 		exit(code.to_uint32() or 1)
@@ -1859,7 +1863,7 @@ fn cmd_run(options RunFlags) Int {
 	return code
 }
 
-fn cmd_run_inner(options RunFlags) Int {
+fn cmd_run_inner(options &RunFlags) Int {
 	if static_unsupported(options.static) { return 2 }
 
 	chosen := if options.build_type.is_empty() {
@@ -1959,7 +1963,7 @@ fn cmd_run_inner(options RunFlags) Int {
 	)
 }
 
-fn build_type_flag(fallback String) Flag {
+fn build_type_flag(fallback &String) Flag {
 	return Flag(
 		"build-type", FlagKind.String, default: fallback.clone(),
 		help: f"Debug (Cranelift), Release or MinSizeRel (LLVM); default {fallback}"
@@ -1998,7 +2002,7 @@ fn static_flag() Flag {
 
 // The project's `[link]` files, then the `--link` files, plus the `--static` marker
 // `link_objects` reads to choose musl.
-fn link_inputs(file String, link List[String], static Bool) List[String] {
+fn link_inputs(file &String, link &List[String], static Bool) List[String] {
 	var inputs = project_link_files(file)
 	inputs.extend(link.clone())
 	if static { inputs.append("--static") }
@@ -2274,7 +2278,7 @@ fn main() Int {
 // The words after the first file, split where the command line had `--`: the files
 // before it join the first as roots of the test program, the words after it go to the
 // program.
-fn split_test_words(words, raw List[String]) List[List[String]] {
+fn split_test_words(words, raw &List[String]) List[List[String]] {
 	cut := raw.index_of("--") or raw.length() - 1
 	after := raw.length() - cut - 1
 	head := (words.length() - after).max(0)
@@ -2285,14 +2289,14 @@ fn split_test_words(words, raw List[String]) List[List[String]] {
 // on the command line as further roots.
 // A helper, not an `if` expression bound to a name: the C `ms` that builds ms1 treats
 // `.get()` of such a Result as a borrow and the program double frees (issue 8417).
-fn load_test_graph(file String, more_files List[String]) ProjectGraph! {
+fn load_test_graph(file &String, more_files &List[String]) ProjectGraph! {
 	if more_files.is_empty() {
 		return load_input_cached(file, true, build_times_enabled())
 	}
 	return load_project_files_with_tests(file, more_files)
 }
 
-fn cmd_test(given TestOptions) Int {
+fn cmd_test(given &TestOptions) Int {
 	parts := split_test_words(given.args, arguments())
 	var options = given.clone()
 	options.args = parts[1].clone()
@@ -2512,7 +2516,7 @@ fn cmd_test(given TestOptions) Int {
 }
 
 // The directory a bench runs in: the project directory, or the file's.
-fn working_directory_of(file String) String {
+fn working_directory_of(file &String) String {
 	absolute := absolute_path(file)
 	if absolute.ends_with("ms.toml") { return dirname(absolute) }
 
@@ -2524,7 +2528,7 @@ fn working_directory_of(file String) String {
 
 // `ms1 bench`: builds the bench entry once, then runs each selected bench in its own
 // process and prints its statistics.
-fn cmd_bench(options BenchOptions) Int {
+fn cmd_bench(options &BenchOptions) Int {
 	if static_unsupported(options.static) { return 2 }
 
 	level := level_of(options.build_type) or ""
@@ -2714,7 +2718,7 @@ fn cmd_bench(options BenchOptions) Int {
 }
 
 // A bench input that does not check: the diagnostics as text, or in the JSON document.
-fn failed_bench_check(options BenchOptions, checked CheckedInput, root String) Int {
+fn failed_bench_check(options &BenchOptions, checked &CheckedInput, root &String) Int {
 	report := render_input(checked, options.json, false)
 
 	if not options.json {
@@ -2734,7 +2738,7 @@ fn failed_bench_check(options BenchOptions, checked CheckedInput, root String) I
 
 // A run that stopped before any bench ran, in `phase` ("build" or "execution"): the
 // message on standard error, and in the JSON document as its one diagnostic.
-fn failed_bench_early(options BenchOptions, root, phase, message String) Int {
+fn failed_bench_early(options &BenchOptions, root, phase, message &String) Int {
 	note(message)
 	if options.json {
 		print(
@@ -2750,7 +2754,7 @@ fn failed_bench_early(options BenchOptions, root, phase, message String) Int {
 }
 
 // One line of a run: printed as it happens, or kept for the JSON document.
-fn say_line(options BenchOptions, var out String, line String) Void {
+fn say_line(options &BenchOptions, var out String, line &String) Void {
 	if options.json {
 		out = f"{out}{line}"
 		return
@@ -2760,7 +2764,7 @@ fn say_line(options BenchOptions, var out String, line String) Void {
 }
 
 // Prints what a bench run wrote, as text or as its JSON document.
-fn say_bench(options BenchOptions, report BenchReport, text String, status Int) Int {
+fn say_bench(options &BenchOptions, report &BenchReport, text &String, status Int) Int {
 	if options.json {
 		var finished = report.clone()
 		finished.exit_code = status
@@ -2775,7 +2779,7 @@ fn say_bench(options BenchOptions, report BenchReport, text String, status Int) 
 
 // Runs bench `planned` in its own process, which reports only its own statistics.
 fn run_one_bench(
-	options BenchOptions, bin, folder String, planned, round Int
+	options &BenchOptions, bin, folder &String, planned, round Int
 ) BenchOutcome {
 	records := f"{folder}/bench-results-{round}"
 	var env = Map[String, String]()

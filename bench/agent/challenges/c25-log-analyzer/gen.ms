@@ -10,7 +10,7 @@ import (
 LEVELS := ["DEBUG", "INFO", "WARN", "ERROR"]
 METHODS := ["DELETE", "GET", "POST", "PUT"]
 
-fn digits(s String) Bool => (
+fn digits(s &String) Bool => (
 	not s.is_empty() and s.chars().all(c => "0123456789".contains(c))
 )
 
@@ -20,7 +20,7 @@ type Entry {
 	method, ts String
 }
 
-fn parse(line String) Entry? {
+fn parse(line &String) Entry? {
 	f := line.split(" ")
 	if f.length() != 6 { return null }
 	if f[0].is_empty() or not LEVELS.contains(f[1]) or not METHODS.contains(f[2]) {
@@ -37,7 +37,7 @@ fn parse(line String) Entry? {
 	)
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var valid = 0
 	var bad = 0
 	var classes = [0, 0, 0, 0, 0]
@@ -110,7 +110,7 @@ fn solve(s String) String {
 	return out.map(o => o + "\n").join("")
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
 fn good(var rnd Random, i Int) String {
 	level := rnd.choice(LEVELS)
@@ -127,7 +127,7 @@ fn good(var rnd Random, i Int) String {
 	return f"2024-05-01T10:{f"{i / 60 % 60}".pad_start(2, "0")}:{f"{i % 60}".pad_start(2, "0")} {level} {method} {path} {statuses[pick]} {lat}"
 }
 
-fn mangle(var rnd Random, l String) String {
+fn mangle(var rnd Random, l &String) String {
 	var f = l.split(" ").clone()
 	k := rnd.randrange(0, 9)
 

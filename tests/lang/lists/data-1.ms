@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/data-1.ms
 import expect_equal from "@std/test/test.ms"
 
-fn positives(values List[Int]) List[Int] {
+fn positives(values &List[Int]) List[Int] {
 	var result = values.filter(value => value > 0)
 	return result
 }

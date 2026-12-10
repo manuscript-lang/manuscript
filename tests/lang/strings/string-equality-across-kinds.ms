@@ -2,11 +2,11 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn same(a String, b String) Bool {
+fn same(a &String, b &String) Bool {
 	return a == b
 }
 
-fn built(parts List[String]) String {
+fn built(parts &List[String]) String {
 	var s = ""
 	for p in parts {
 		s += p

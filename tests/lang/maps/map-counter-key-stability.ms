@@ -82,7 +82,7 @@ test "already nullable counter keys retain their representation" {
 	expect_equal(values.length(), 1)?
 }
 
-fn consume_text(move key String) Int {
+fn consume_text(key String) Int {
 	values := [key]
 	return (values.length().to_int() or 0) + 4
 }
@@ -108,7 +108,7 @@ test "a map add default retains its key while its source is consumed" {
 	expect_equal(values["long-dynamic-map-key-1"], 5)?
 }
 
-fn consume_keys(move keys List[String]) UInt {
+fn consume_keys(keys List[String]) UInt {
 	nested := [keys]
 	return nested.length() + 4
 }
@@ -155,7 +155,7 @@ fn failed_value() Int! {
 	return error(Error("expected map value failure"))
 }
 
-fn add_failed_value(var values Map[String, Int], key String) Void! {
+fn add_failed_value(var values Map[String, Int], key &String) Void! {
 	values.add(key.clone(), failed_value()?)
 }
 

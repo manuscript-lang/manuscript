@@ -14,11 +14,11 @@ import (
 // renders the tree as `D[..]` documents, `E<name>,<namespace>{attributes}[..]`
 // elements, and `T`, `C` and `Y` text, comment and doctype nodes, all hex-encoded.
 
-fn hx(text String) String {
+fn hx(text &String) String {
 	return hex_encode(text.to_bytes())
 }
 
-fn unhex(token String) String {
+fn unhex(token &String) String {
 	h := token.view(1, token.length()).clone()
 	if h == "" { return "" }
 	if bytes := hex_decode(h, null) { return bytes.decode_utf8() or "" }
@@ -26,12 +26,12 @@ fn unhex(token String) String {
 	return ""
 }
 
-fn limit(token String) UInt? {
+fn limit(token &String) UInt? {
 	if token == "-" { return null }
 	return token.parse_int()?.to_uint64()
 }
 
-fn dump(node HtmlNode, var out String) Void {
+fn dump(node &HtmlNode, var out String) Void {
 	match node {
 		Document(children) => {
 			out += "D["
@@ -55,7 +55,7 @@ fn dump(node HtmlNode, var out String) Void {
 	}
 }
 
-fn render(result HtmlNode!) String {
+fn render(result &HtmlNode!) String {
 	if value := result {
 		var sb = ""
 		dump(value, sb)
@@ -120,6 +120,6 @@ test "parse trees keep their size and checksum for the recorded large documents"
 	expect_equal(cases, 4)?
 }
 
-fn checksum_hex(text String) String {
+fn checksum_hex(text &String) String {
 	return crc32(text.to_bytes()).to_hex()
 }

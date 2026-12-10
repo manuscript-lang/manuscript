@@ -15,7 +15,7 @@ fn FaultKey.hash() Int {
 	return self.id
 }
 
-fn FaultKey.equals(other FaultKey) Bool {
+fn FaultKey.equals(other &FaultKey) Bool {
 	if self.boom_equals or other.boom_equals { panic("equals boom") }
 	return self.id == other.id
 }

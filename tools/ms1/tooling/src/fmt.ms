@@ -52,7 +52,7 @@ type LineStepResult {
 	text String
 }
 
-fn fmt_code_line(src, line String, parts List[FmtTok]) String {
+fn fmt_code_line(src, line &String, parts &List[FmtTok]) String {
 	has_inline_block := line.contains("/*")
 	var out = List[String]()
 	var line_start = 0
@@ -146,14 +146,14 @@ fn fmt_code_line(src, line String, parts List[FmtTok]) String {
 	return formatted
 }
 
-fn fmt_comment_line(line String) String {
+fn fmt_comment_line(line &String) String {
 	stripped := fmt_trim_start_spaces(line)
 	ind := fmt_indent_of(line)
 	snapped := (ind / 4) * 4
 	return fmt_spaces(snapped) + fmt_trim_end_ws(stripped)
 }
 
-fn format_lines_step(source String) LineStepResult {
+fn format_lines_step(source &String) LineStepResult {
 	normalized := fmt_normalize_crlf(source)
 	var lines = fmt_split_lines(normalized)
 	ast := parse(0, normalized)
@@ -299,7 +299,7 @@ fn format_lines_step(source String) LineStepResult {
 	return LineStepResult(1, laid)
 }
 
-fn fmt_lines(source String) String? {
+fn fmt_lines(source &String) String? {
 	var cur = source.clone()
 	var steps = 0
 
@@ -319,7 +319,7 @@ fn fmt_lines(source String) String? {
 	return cur
 }
 
-fn fmt_once(source String) String? {
+fn fmt_once(source &String) String? {
 	if not parse(0, source).diags.is_empty() {
 		return null
 	}
@@ -367,7 +367,7 @@ fn fmt_once(source String) String? {
 	return unmasked
 }
 
-export fn format_source(src String) FormatResult {
+export fn format_source(src &String) FormatResult {
 	initial := parse(0, src)
 	if not initial.diags.is_empty() {
 		return FormatResult(false, "", initial.diags[0].clone())

@@ -14,7 +14,7 @@ type Forwarder[T] {
 	task Promise[Int]
 }
 
-fn var Forwarder[T].write(move value T) Void! {
+fn var Forwarder[T].write(value T) Void! {
 	return self.inbox.write(value)
 }
 
@@ -47,7 +47,7 @@ fn pump[T](var mail ReadStream[T], var out WriteStream[T]) Int! {
 // `capacity` values, and a task on this thread copies them to `out`, so a state owner on
 // another thread can push to it. Closing the writer ends the copy and then closes
 // `out`.
-export fn forward[T](move out WriteStream[T], capacity UInt = 16) WriteStream[T] {
+export fn forward[T](out WriteStream[T], capacity UInt = 16) WriteStream[T] {
 	var queue = pipe[T](capacity)
 	var mail = queue.reader()
 	inbox := queue.writer()

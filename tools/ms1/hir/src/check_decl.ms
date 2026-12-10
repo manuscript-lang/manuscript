@@ -51,7 +51,7 @@ import (
 )
 
 export fn bind_non_int_const(
-	var cx Checker, ast Ast, decl UInt32, bind_name String
+	var cx Checker, ast &Ast, decl UInt32, bind_name &String
 ) UInt32 {
 	if cx.locals.get(bind_name) != null { return HIR_NONE }
 
@@ -76,7 +76,7 @@ export fn bind_non_int_const(
 }
 
 export fn prepend_const_defs(
-	var cx Checker, const_defs List[UInt32], body_hir UInt32
+	var cx Checker, const_defs &List[UInt32], body_hir UInt32
 ) UInt32 {
 	if const_defs.is_empty() or body_hir == HIR_NONE { return body_hir }
 
@@ -95,7 +95,7 @@ export fn prepend_const_defs(
 	return cx.emit_block_expr(cx.hir.ty(body_hir), stmts, cx.hir.span(body_hir).clone())
 }
 
-export fn check_ast_impl(ast Ast) HirModule {
+export fn check_ast_impl(ast &Ast) HirModule {
 	var cx = checker_new()
 	cx.hir.diags.append_all(ast.diags.clone())
 	check_constants(cx, ast)

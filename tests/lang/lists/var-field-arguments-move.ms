@@ -39,7 +39,7 @@ fn move_word(var from, to List[String]) Void {
 }
 
 fn tally(
-	var from List[String], var count UInt, var to List[String], seen List[String]
+	var from List[String], var count UInt, var to List[String], seen &List[String]
 ) Void {
 	count += seen.length()
 

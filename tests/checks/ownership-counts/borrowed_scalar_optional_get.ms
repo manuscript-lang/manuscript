@@ -13,7 +13,7 @@ fn move Marker.close() Void! {
 	print(f"close {self.id}")
 }
 
-fn inspect(value Marker?) Void {
+fn inspect(value &Marker?) Void {
 	print(f"value {(value or panic("called get() on null")).id}")
 	print(f"still present {(value != null)}")
 }

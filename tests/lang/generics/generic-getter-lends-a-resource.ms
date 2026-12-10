@@ -18,7 +18,7 @@ fn hold Cell[T].get() &T {
 	return self.v
 }
 
-fn size(cell Cell[Res]) UInt {
+fn size(cell &Cell[Res]) UInt {
 	return cell.get().name.length()
 }
 

@@ -2,11 +2,11 @@
 // conform: phase=test
 import expect_contains, expect_equal, expect_fault from "@std/test/test.ms"
 
-fn ascending(xs List[Int]) List[Int] {
+fn ascending(xs &List[Int]) List[Int] {
 	return xs.sorted(compare: fn(left, right Int) Int => return left - right)
 }
 
-fn descending(xs List[Int]) List[Int] {
+fn descending(xs &List[Int]) List[Int] {
 	return xs.sorted(compare: fn(left, right Int) Int => return right - left)
 }
 

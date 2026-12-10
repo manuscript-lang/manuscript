@@ -5,7 +5,7 @@ type Selection {
 	values Set[Int]
 }
 
-fn keep[T Hashable](var values Set[T], value T) Set[T] {
+fn keep[T Hashable](var values Set[T], value &T) Set[T] {
 	values.add(value)
 	return values.clone()
 }

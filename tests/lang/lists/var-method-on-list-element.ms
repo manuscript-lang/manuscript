@@ -8,7 +8,7 @@ type Bucket {
 	size Int = 0
 }
 
-fn var Bucket.add(key Int, name String) Void {
+fn var Bucket.add(key Int, name &String) Void {
 	self.keys.append(key)
 	self.names.append(name.clone())
 	self.size += 1

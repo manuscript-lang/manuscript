@@ -51,7 +51,7 @@ export enum FetchBody {
 
 // Encodes `value` as a JSON request body, sent as `application/json` unless a
 // `Content-Type` is given.
-export fn json_body[T Data](value T) FetchBody! {
+export fn json_body[T Data](value &T) FetchBody! {
 	text := stringify(value)?
 	return ok(FetchBody.JsonText(text))
 }
@@ -142,7 +142,7 @@ export opaque type Fetcher {
 // A `Raw` or `Text` body is resent on redirects that keep it. Requests started
 // together are in flight together.
 fn Fetcher.fetch(
-	url String, options FetchOptions = FetchOptions()
+	url &String, options &FetchOptions = FetchOptions()
 ) Promise[FetchResponse] {
 	native := msstd_http_client_share(self.client.native)
 	owned_url := url.clone()
@@ -156,7 +156,7 @@ fn Fetcher.fetch(
 // Sends the request and returns the response with its body as a stream. The default
 // `options.timeout` is a whole-exchange deadline, so set it to null for long streams.
 fn Fetcher.stream(
-	url String, options FetchOptions = FetchOptions()
+	url &String, options &FetchOptions = FetchOptions()
 ) StreamingResponse! {
 	sent := outgoing(options)
 	return self.client.request(
@@ -177,7 +177,7 @@ fn move Fetcher.close() Void! {
 }
 
 // Reads the body to its end within the options' size limit, then closes it.
-fn drain(move body CurlBody, options FetchOptions, started Instant) FetchResponse! {
+fn drain(body CurlBody, options &FetchOptions, started &Instant) FetchResponse! {
 	open := body
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
@@ -190,7 +190,7 @@ fn drain(move body CurlBody, options FetchOptions, started Instant) FetchRespons
 
 // Maps a body read failure to a fetch error, reporting ETIMEDOUT once the deadline has
 // passed.
-fn read_failure(cause Error, options FetchOptions, started Instant) Error {
+fn read_failure(cause &Error, options &FetchOptions, started &Instant) Error {
 	if expired(started, options.timeout) {
 		return Error("operation timed out", kind: "ETIMEDOUT")
 	}
@@ -202,7 +202,7 @@ type Outgoing {
 	body Bytes
 }
 
-fn expired(started Instant, timeout Duration?) Bool {
+fn expired(started &Instant, timeout &Duration?) Bool {
 	limit := timeout
 	if limit != null {
 		return monotonic().difference(started).compare(limit) >= 0
@@ -212,7 +212,7 @@ fn expired(started Instant, timeout Duration?) Bool {
 }
 
 // Copies the caller's headers and adds a default `Content-Type` for the body.
-fn outgoing(options FetchOptions) Outgoing {
+fn outgoing(options &FetchOptions) Outgoing {
 	var fields = headers()
 	given := options.headers
 	if given != null {
@@ -248,7 +248,7 @@ fn outgoing(options FetchOptions) Outgoing {
 // redirect; null uses the host network.
 // ms: effect std.net.connect
 export fn fetcher(
-	options FetcherOptions = FetcherOptions(), net Network? = null
+	options &FetcherOptions = FetcherOptions(), net &Network? = null
 ) Fetcher! {
 	settings := HttpClientOptions(
 		max_redirects: options.max_redirects, decompress: options.decompress,
@@ -272,7 +272,7 @@ export fn fetcher(
 // and other client settings, use a `Fetcher`.
 // ms: effect std.net.connect
 export fn fetch(
-	url String, options FetchOptions = FetchOptions()
+	url &String, options &FetchOptions = FetchOptions()
 ) Promise[FetchResponse] {
 	owned_url := url.clone()
 	owned_options := options.clone()
@@ -282,13 +282,13 @@ export fn fetch(
 	)
 }
 
-fn fetched(url String, options FetchOptions) FetchResponse! {
+fn fetched(url &String, options &FetchOptions) FetchResponse! {
 	client := fetcher()?
 	return sent(client.client.native, url, options)
 }
 
 // Sends the request on the pooled client behind `native` and buffers the response body.
-fn sent(native NativeHttpClient, url String, options FetchOptions) FetchResponse! {
+fn sent(native &NativeHttpClient, url &String, options &FetchOptions) FetchResponse! {
 	started := monotonic()
 	outbound := outgoing(options)
 	request := CurlRequest(

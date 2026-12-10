@@ -36,7 +36,7 @@ type LeakCheckOptions {
 // The live block counts the runtime printed on standard error; a program that starts
 // child processes prints one per process, and their sum is what leaked. Empty when none
 // was printed.
-fn live_blocks(text String) List[Int] {
+fn live_blocks(text &String) List[Int] {
 	var counts = List[Int]()
 
 	for line in text.split("\n") {
@@ -52,7 +52,7 @@ fn live_blocks(text String) List[Int] {
 // The tests of one `ms test` run that left live blocks, as "name: count" lines: each
 // test prints RUN before it starts, and the runtime prints its count as the process
 // exits or after the test.
-fn leaking_tests(text String) List[String] {
+fn leaking_tests(text &String) List[String] {
 	var leaks = List[String]()
 	var current = ""
 
@@ -68,11 +68,11 @@ fn leaking_tests(text String) List[String] {
 	return leaks
 }
 
-fn has_tests(source String) Bool {
+fn has_tests(source &String) Bool {
 	return source.starts_with("test \"") or source.contains("\ntest \"")
 }
 
-fn discover_files(dir String) List[String] {
+fn discover_files(dir &String) List[String] {
 	var files = List[String]()
 	var seen = Set[String]()
 
@@ -94,7 +94,7 @@ fn discover_files(dir String) List[String] {
 	return files
 }
 
-fn resolve_build_types(explicit String?) List[String]! {
+fn resolve_build_types(explicit &String?) List[String]! {
 	var raw = (explicit or env("LEAK_BUILD_TYPE", "Debug")).clone()
 	if raw.is_empty() { raw = "Debug" }
 
@@ -110,7 +110,7 @@ fn resolve_build_types(explicit String?) List[String]! {
 	}
 }
 
-fn classify_test_output(absolute, build_type, stderr String) List[String] {
+fn classify_test_output(absolute, build_type, stderr &String) List[String] {
 	if live_blocks(stderr).is_empty() { return List[String]() }
 
 	var lines = List[String]()
@@ -125,13 +125,13 @@ fn classify_test_output(absolute, build_type, stderr String) List[String] {
 
 // A path as an absolute one: those that already are (a leading `/`, or a drive colon)
 // stay.
-fn absolute_path(root, f String) String {
+fn absolute_path(root, f &String) String {
 	if f.starts_with("/") or f.contains(":") { return f.clone() }
 	return f"{root}/{f}"
 }
 
 // The lines for a file with tests: the leaking tests of one `ms test --verbose` run.
-fn sweep_tests(ms, absolute, build_type String) List[String] {
+fn sweep_tests(ms, absolute, build_type &String) List[String] {
 	out := run(
 		ms.clone(),
 		["test", absolute.clone(), "--verbose", "--build-type", build_type.clone()],
@@ -145,7 +145,7 @@ fn sweep_tests(ms, absolute, build_type String) List[String] {
 
 // The lines for a program: `swept` once it reported its live blocks, then a leak
 // report.
-fn sweep_program(ms, absolute, build_type String) List[String] {
+fn sweep_program(ms, absolute, build_type &String) List[String] {
 	out := run(
 		ms.clone(), ["run", absolute.clone(), "--build-type", build_type.clone()],
 		RunOptions(timeout: seconds(60))
@@ -165,7 +165,7 @@ fn sweep_program(ms, absolute, build_type String) List[String] {
 
 // Sweeps `files` for one `build_type` and returns one line per swept program (`swept`),
 // followed by one report per leak that starts with `leak:`.
-fn sweep(ms, root, build_type String, files List[String]) List[String] {
+fn sweep(ms, root, build_type &String, files &List[String]) List[String] {
 	var lines = List[String]()
 
 	for f in files {
@@ -185,7 +185,7 @@ fn sweep(ms, root, build_type String, files List[String]) List[String] {
 	return lines
 }
 
-fn sweep_build_type(ms, root, build_type String, files List[String], jobs UInt) Bool {
+fn sweep_build_type(ms, root, build_type &String, files &List[String], jobs UInt) Bool {
 	// A promise reads its captures until it is dropped, so the chunks outlive the loop
 	// that starts them.
 	var chunks = List[List[String]]()
@@ -231,7 +231,7 @@ fn sweep_build_type(ms, root, build_type String, files List[String], jobs UInt) 
 	return leaks == 0
 }
 
-fn run_leak_check(options LeakCheckOptions) Int! {
+fn run_leak_check(options &LeakCheckOptions) Int! {
 	build_types := resolve_build_types(options.build_type)?
 	code := use_stats_runtime()
 	if code != 0 { return ok(code) }

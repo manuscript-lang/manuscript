@@ -1,17 +1,17 @@
 // conform: tags=diagnostics
 // conform: phase=check
 import TextError from "@std/errors.ms"
-fn apply[T, U](value T, transform fn(T) U) U => transform(value)
-fn chain[T, U](first fn() T, second fn(T) U) U => second(first())
+fn apply[T, U](value &T, transform fn(&T) U) U => transform(value)
+fn chain[T, U](first fn() T, second fn(&T) U) U => second(first())
 fn result[T](transform fn() T!) T! => transform()
 fn checked() Int! => ok(3)
 fn choose[T](first fn() T, second fn() T) T => second()
-fn optional(transform (fn(Int) Int)? = null) Void => return
+fn optional(transform &(fn(Int) Int)? = null) Void => return
 type Box[T] {
     value T
 }
 type Callback[T, U] {
-    transform fn(T) U
+    transform fn(&T) U
 }
 enum Choice[T] {
     Payload(value T)

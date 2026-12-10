@@ -8,7 +8,7 @@ import (
 	MachoSymbols from "./macho.ms",
 )
 
-fn library_index(name String) Int {
+fn library_index(name &String) Int {
 	if name.starts_with("_Sec") or name.starts_with("_kSec") { return 1 }
 	if name.starts_with("_CF") or name.starts_with("_kCF") { return 2 }
 	if name.starts_with("_SC") or name.starts_with("_kSC") { return 3 }
@@ -16,14 +16,14 @@ fn library_index(name String) Int {
 	return 0
 }
 
-fn append_unique(var list List[String], var seen Map[String, Bool], name String) Void {
+fn append_unique(var list List[String], var seen Map[String, Bool], name &String) Void {
 	if seen.get(name) != null { return }
 
 	seen[name.clone()] = true
 	list.append(name.clone())
 }
 
-export fn format_tbd_stub(arch, install_name String, symbols List[String]) String {
+export fn format_tbd_stub(arch, install_name &String, symbols &List[String]) String {
 	var parts = List[String]()
 	parts.append(
 		f"--- !tapi-tbd\ntbd-version: 4\ntargets: [ {arch}-macos ]\ninstall-name: '{install_name}'\ncurrent-version: 1\nexports:\n  - targets: [ {arch}-macos ]\n    symbols: ["
@@ -47,7 +47,7 @@ export fn format_tbd_stub(arch, install_name String, symbols List[String]) Strin
 }
 
 fn write_one_stub(
-	sdk_dir, rel_file, arch, install_name String, symbols List[String]
+	sdk_dir, rel_file, arch, install_name &String, symbols &List[String]
 ) Void! {
 	path := join([sdk_dir.clone(), rel_file.clone()])
 	text := format_tbd_stub(arch, install_name, symbols)
@@ -56,7 +56,7 @@ fn write_one_stub(
 
 // Writes TBD v4 stubs for libSystem, Security, CoreFoundation, and SystemConfiguration
 // under `sdk_dir` for all undefined symbols not defined by the linked inputs.
-export fn write_sdk_stubs(sdk_dir, arch String, symbols MachoSymbols) Void! {
+export fn write_sdk_stubs(sdk_dir, arch &String, symbols &MachoSymbols) Void! {
 	var defined = Map[String, Bool]()
 	for name in symbols.defined {
 		defined[name.clone()] = true

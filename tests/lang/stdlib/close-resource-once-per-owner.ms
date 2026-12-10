@@ -16,7 +16,7 @@ type Pair {
 	door Door
 }
 
-fn say(s String) Void {
+fn say(s &String) Void {
 	print(f"{s}")
 }
 
@@ -26,7 +26,7 @@ fn doors() Map[String, Door] {
 	return m
 }
 
-fn open(n String) Door! {
+fn open(n &String) Door! {
 	return ok(Door(n.clone()))
 }
 

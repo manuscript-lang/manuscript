@@ -15,7 +15,7 @@ import (
 	expect_equal, expect_error, expect_ok, expect_true from "@std/test/test.ms",
 )
 
-fn expect_limit(outcome Void!) Void! {
+fn expect_limit(outcome &Void!) Void! {
 	cause := expect_error(outcome)?
 	expect_equal(cause.kind, "EOVERFLOW")?
 	if not cause.message.starts_with("limit exceeded") {
@@ -23,34 +23,34 @@ fn expect_limit(outcome Void!) Void! {
 	}
 }
 
-fn generic_write(path, data String) Void! {
+fn generic_write(path, data &String) Void! {
 	return write_file(path, data).wait()
 }
 
-fn generic_copy(source, destination String) Void! {
+fn generic_copy(source, destination &String) Void! {
 	return copy(source, destination)
 }
 
-fn generic_tree(source, destination String) Void! {
+fn generic_tree(source, destination &String) Void! {
 	return copy(source, destination, CopyOptions(recursive: true))
 }
 
-fn generic_directory(path String) Void! {
+fn generic_directory(path &String) Void! {
 	return create_directory(path)
 }
 
-fn generic_remove(path String) Void! {
+fn generic_remove(path &String) Void! {
 	return remove(path)
 }
 
-fn rejected(result Void!) Void! {
+fn rejected(result &Void!) Void! {
 	match result {
 		error(_) => return ok()
 		ok(_) => return error(Error("exclusive or nonrecursive operation succeeded"))
 	}
 }
 
-fn text(path String) String! {
+fn text(path &String) String! {
 	return ok(
 		(
 			(expect_ok(read_file(path).wait())?).decode_utf8()
@@ -59,7 +59,7 @@ fn text(path String) String! {
 	)
 }
 
-fn argument(var log List[String], mark String, hold path String) &String {
+fn argument(var log List[String], mark &String, hold path &String) &String {
 	log.append(mark.clone())
 	return path
 }
@@ -177,7 +177,7 @@ test "filesystem tree copies reject empty and disjoint existing directories" {
 	copy(
 		source,
 		destination,
-		CopyOptions(recursive: true, filter: fn(s, d String) Bool => false),
+		CopyOptions(recursive: true, filter: fn(s, d &String) Bool => false),
 	)?
 	expect_equal((list(destination)?).length(), 1)?
 	copy(source, destination, CopyOptions(recursive: true, replace: true))?

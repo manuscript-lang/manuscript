@@ -23,24 +23,24 @@ enum Shape {
 	Tri(b Int)
 }
 
-fn got_line(input ReadStream) Bool {
+fn got_line(input &ReadStream) Bool {
 	if line := read_line(input) { return line.is_some() }
 	return false
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	_ignored := stdout().write(text)
 }
 
-fn since(started Instant) Int {
+fn since(started &Instant) Int {
 	return monotonic().difference(started).to_nanoseconds()
 }
 
-fn report(name String, ops Int, started Instant) Void {
+fn report(name &String, ops Int, started &Instant) Void {
 	say(f"{name} {ops} {since(started)}\n")
 }
 
-fn ident[T](x T) T {
+fn ident[T](x &T) T {
 	return x
 }
 
@@ -54,7 +54,7 @@ fn chain(n Int) Int! {
 	return ok(v)
 }
 
-fn area(s Shape) Int {
+fn area(s &Shape) Int {
 	var out = 0
 
 	match s {

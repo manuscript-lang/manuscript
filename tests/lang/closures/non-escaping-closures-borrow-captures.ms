@@ -12,7 +12,7 @@ type Matrix {
 	label String
 }
 
-fn total(m Matrix, f fn(UInt) UInt) UInt {
+fn total(m &Matrix, f fn(UInt) UInt) UInt {
 	var sum UInt = 0
 	for x in m.data {
 		sum += f(x)
@@ -20,11 +20,11 @@ fn total(m Matrix, f fn(UInt) UInt) UInt {
 	return sum
 }
 
-fn scaled(m Matrix) UInt {
+fn scaled(m &Matrix) UInt {
 	return total(m, x => x + m.data.length())
 }
 
-fn nested(m Matrix, names List[String]) UInt {
+fn nested(m &Matrix, names &List[String]) UInt {
 	outer := fn(x UInt) UInt {
 		inner := fn(y UInt) UInt {
 			return y + m.data.length() + names.length()
@@ -61,7 +61,7 @@ type Box {
 	f fn() UInt
 }
 
-fn lit(text String) UInt {
+fn lit(text &String) UInt {
 	var t UInt = 0
 
 	for p in text.split(",").clone() {
@@ -72,7 +72,7 @@ fn lit(text String) UInt {
 	return t
 }
 
-fn keep_rec(text String) List[Box] {
+fn keep_rec(text &String) List[Box] {
 	var out List[Box] = []
 	for p in text.split(",").clone() {
 		out.append(Box(f: fn() UInt => return p.length()))
@@ -80,7 +80,7 @@ fn keep_rec(text String) List[Box] {
 	return out
 }
 
-fn keep_map(text String) UInt {
+fn keep_map(text &String) UInt {
 	var m Map[UInt, fn() UInt] = {}
 	var i UInt = 0
 
@@ -96,7 +96,7 @@ fn keep_map(text String) UInt {
 	return t
 }
 
-fn keep_opt(text String) UInt {
+fn keep_opt(text &String) UInt {
 	var os List[(fn() UInt)?] = []
 	for p in text.split(",").clone() {
 		os.append((fn() UInt => return p.length()))
@@ -113,7 +113,7 @@ fn store(var fs List[fn() UInt], move f fn() UInt) Void {
 	fs.append(f)
 }
 
-fn keep_user(text String) UInt {
+fn keep_user(text &String) UInt {
 	var fs List[fn() UInt] = []
 	for p in text.split(",").clone() {
 		store(fs, fn() UInt => return p.length())
@@ -126,7 +126,7 @@ fn keep_user(text String) UInt {
 	return t
 }
 
-fn stored_total(text String) UInt {
+fn stored_total(text &String) UInt {
 	var t = lit(text)
 	for b in keep_rec(text) {
 		t += b.f()

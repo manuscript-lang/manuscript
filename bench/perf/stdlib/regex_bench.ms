@@ -7,7 +7,7 @@ import (
 
 // The helpers take what the fixture built, so the timing covers the regex work and its
 // checks only.
-fn captures_run(re Regex, text String, count UInt) UInt! {
+fn captures_run(re &Regex, text &String, count UInt) UInt! {
 	expected_row := ["word123", "word", "123"]
 	rows := re.capture_all(text)?
 	var checksum UInt = 0
@@ -23,13 +23,13 @@ fn captures_run(re Regex, text String, count UInt) UInt! {
 	return ok(checksum)
 }
 
-fn template_run(re Regex, text, expected, template String) UInt! {
+fn template_run(re &Regex, text, expected, template &String) UInt! {
 	out := re.replace_template(text, template)?
 	expect_equal(out, expected)?
 	return ok(out.length())
 }
 
-fn named_run(re Regex, expected Map[String, String]) UInt {
+fn named_run(re &Regex, expected &Map[String, String]) UInt {
 	out := re.capture_named("abcdefgh")
 	expect_equal(out, expected).get()
 	return out.length()

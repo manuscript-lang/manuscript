@@ -67,7 +67,7 @@ fn digit_value(byte, radix Int) Int {
 }
 
 fn read_number(
-	text Bytes, start UInt, radix Int, max_digits UInt, limit Int
+	text &Bytes, start UInt, radix Int, max_digits UInt, limit Int
 ) NumResult? {
 	var value = 0
 	var count UInt = 0
@@ -91,7 +91,7 @@ fn read_number(
 	return NumResult(value: value, next: at)
 }
 
-fn read_v4(text Bytes, start UInt) V4Result? {
+fn read_v4(text &Bytes, start UInt) V4Result? {
 	var at = start
 	var out List[Int] = []
 	n := text.length()
@@ -113,7 +113,7 @@ fn read_v4(text Bytes, start UInt) V4Result? {
 	return V4Result(bytes: out, next: at)
 }
 
-fn read_groups(text Bytes, start, limit UInt) GroupsResult {
+fn read_groups(text &Bytes, start, limit UInt) GroupsResult {
 	var groups List[Int] = []
 	var at = start
 	n := text.length()
@@ -152,14 +152,14 @@ fn read_groups(text Bytes, start, limit UInt) GroupsResult {
 }
 
 // Whether the bytes at `at` are `::`.
-fn is_double_colon(text Bytes, at UInt) Bool {
+fn is_double_colon(text &Bytes, at UInt) Bool {
 	return (
 		at + 1 < text.length() and text.get(at).to_int() == 58
 		and text.get(at + 1).to_int() == 58
 	)
 }
 
-fn parse_v6(text Bytes) ParsedIp? {
+fn parse_v6(text &Bytes) ParsedIp? {
 	n := text.length()
 	head := read_groups(text, 0, GROUPS)
 	var groups = [0].repeated(GROUPS)
@@ -192,7 +192,7 @@ fn parse_v6(text Bytes) ParsedIp? {
 	return ParsedIp(v6: true, bytes: out.build())
 }
 
-export fn ip_parse(text Bytes) ParsedIp? {
+export fn ip_parse(text &Bytes) ParsedIp? {
 	v4 := read_v4(text, 0)
 
 	if v4 != null {
@@ -208,14 +208,14 @@ export fn ip_parse(text Bytes) ParsedIp? {
 	return parse_v6(text)
 }
 
-fn is_mapped(b Bytes) Bool {
+fn is_mapped(b &Bytes) Bool {
 	for i in 0..MAPPED_PREFIX {
 		if b.get(i).to_int() != 0 { return false }
 	}
 	return b.get(10).to_int() == 255 and b.get(11).to_int() == 255
 }
 
-export fn ip_normalize(ip ParsedIp) ParsedIp {
+export fn ip_normalize(ip &ParsedIp) ParsedIp {
 	if ip.v6 and is_mapped(ip.bytes) {
 		return ParsedIp(v6: false, bytes: ip.bytes.view(12, 16).clone())
 	}
@@ -248,14 +248,14 @@ fn append_u16_hex(var out BytesBuilder, value Int) Void {
 	}
 }
 
-fn append_groups_text(var out BytesBuilder, groups List[Int], from, to UInt) Void {
+fn append_groups_text(var out BytesBuilder, groups &List[Int], from, to UInt) Void {
 	for i in from..to {
 		if i > from { out.append(58) }
 		append_u16_hex(out, groups[i])
 	}
 }
 
-export fn ip_text(ip ParsedIp) String {
+export fn ip_text(ip &ParsedIp) String {
 	b := ip.bytes
 	if not ip.v6 {
 		return f"{b.get(0)}.{b.get(1)}.{b.get(2)}.{b.get(3)}"
@@ -294,11 +294,11 @@ export fn ip_text(ip ParsedIp) String {
 	return out.drain_string() or ""
 }
 
-fn has_bracket(text Bytes) Bool {
+fn has_bracket(text &Bytes) Bool {
 	return text.index_of_byte(91) != null or text.index_of_byte(93) != null
 }
 
-fn split_bracketed(raw Bytes) HostPort? {
+fn split_bracketed(raw &Bytes) HostPort? {
 	close := raw.index_of_byte(93)
 	if close == null or close < 1 { return null }
 	if close + 1 >= raw.length() or raw.get(close + 1).to_int() != 58 {
@@ -318,13 +318,13 @@ fn split_bracketed(raw Bytes) HostPort? {
 }
 
 // The index after the last `:` of `raw`, or 0 when it has none.
-fn after_last_colon(raw Bytes) UInt {
+fn after_last_colon(raw &Bytes) UInt {
 	var colon = raw.length()
 	while colon > 0 and raw.get(colon - 1).to_int() != 58 { colon -= 1 }
 	return colon
 }
 
-export fn split_host_port(text String) HostPort? {
+export fn split_host_port(text &String) HostPort? {
 	raw := text.view_bytes()
 	if raw.is_empty() { return null }
 	if raw.get(0).to_int() == 91 { return split_bracketed(raw) }
@@ -341,7 +341,7 @@ export fn split_host_port(text String) HostPort? {
 	return HostPort(host: host.decode_utf8() or "", port: port.decode_utf8() or "")
 }
 
-export fn parse_port(text String) Int? {
+export fn parse_port(text &String) Int? {
 	raw := text.view_bytes()
 	n := raw.length()
 	if n == 0 or n > 5 { return null }
@@ -360,12 +360,12 @@ export fn parse_port(text String) Int? {
 	return value
 }
 
-export fn join_host_port(host String, port Int) String {
+export fn join_host_port(host &String, port Int) String {
 	if host.view_bytes().index_of_byte(58) != null { return f"[{host}]:{port}" }
 	return f"{host}:{port}"
 }
 
-export fn ip_mask(ip ParsedIp, bits Int) ParsedIp {
+export fn ip_mask(ip &ParsedIp, bits Int) ParsedIp {
 	var size UInt = 4
 	if ip.v6 { size = 16 }
 
@@ -398,7 +398,7 @@ export fn ip_mask(ip ParsedIp, bits Int) ParsedIp {
 	return ParsedIp(v6: ip.v6, bytes: out.build())
 }
 
-export fn cidr_parse(text Bytes) ParsedCidr? {
+export fn cidr_parse(text &Bytes) ParsedCidr? {
 	slash := text.index_of_byte(47)
 	if slash == null { return null }
 
@@ -416,18 +416,18 @@ export fn cidr_parse(text Bytes) ParsedCidr? {
 	return ParsedCidr(addr: ip_mask(ip, bits_num.value), bits: bits_num.value)
 }
 
-export fn cidr_text(cidr ParsedCidr) String {
+export fn cidr_text(cidr &ParsedCidr) String {
 	return f"{ip_text(cidr.addr)}/{cidr.bits}"
 }
 
-export fn cidr_contains(cidr ParsedCidr, ip ParsedIp) Bool {
+export fn cidr_contains(cidr &ParsedCidr, ip &ParsedIp) Bool {
 	if cidr.addr.v6 != ip.v6 { return false }
 
 	masked := ip_mask(ip, cidr.bits)
 	return masked.bytes == cidr.addr.bytes
 }
 
-export fn fold_host(host String) String {
+export fn fold_host(host &String) String {
 	raw := host.view_bytes()
 	var len = raw.length()
 	if len > 0 and raw.get(len - 1).to_int() == 46 { len -= 1 }
@@ -443,14 +443,14 @@ export fn fold_host(host String) String {
 	return out.drain_string() or ""
 }
 
-export fn pad_ip16(ip ParsedIp) Bytes {
+export fn pad_ip16(ip &ParsedIp) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(ip.bytes)
 	while out.length() < 16 { out.append(0) }
 	return out.build()
 }
 
-export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes Bytes) Bytes {
+export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes &Bytes) Bytes {
 	var out = BytesBuilder()
 	out.append((if v6 { 1 } else { 0 }).to_uint8() or 0)
 	out.append(bits.to_uint8() or 0)
@@ -463,14 +463,14 @@ export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes Bytes) Bytes {
 	return out.build()
 }
 
-export fn unpack_ip(raw Bytes) ParsedIp {
+export fn unpack_ip(raw &Bytes) ParsedIp {
 	v6 := raw.get(0).to_int() != 0
 	var end UInt = 6
 	if v6 { end = 18 }
 	return ParsedIp(v6: v6, bytes: raw.view(2, end).clone())
 }
 
-export fn unpack_cidr(raw Bytes) ParsedCidr {
+export fn unpack_cidr(raw &Bytes) ParsedCidr {
 	v6 := raw.get(0).to_int() != 0
 	bits := raw.get(1).to_int()
 	var end UInt = 6

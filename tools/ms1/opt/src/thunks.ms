@@ -8,7 +8,7 @@ import (
 	THUNK_MARK, mir_func_new
 ) from "@mir/mir.ms"
 
-fn short_name(full String) String {
+fn short_name(full &String) String {
 	sep := full.last_index_of("__") or -1
 	if sep >= 0 { return full.slice(sep + 2, full.length()) }
 
@@ -19,7 +19,7 @@ fn short_name(full String) String {
 // not fit the slot exactly: a `var` receiver (the inliner never folds those), another
 // parameter or result type, or a parameter taken by address.
 fn build_thunk(
-	module MirModule, cty UInt32, isid Int, slot MirFunc, method_id Int
+	module &MirModule, cty UInt32, isid Int, slot &MirFunc, method_id Int
 ) MirFunc? {
 	m := module.funcs[method_id]
 	n := m.param_count.to_int()

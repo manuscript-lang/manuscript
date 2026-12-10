@@ -13,7 +13,7 @@ import (
 	sleep from "@std/time.ms",
 )
 
-fn rss(label String) Void {
+fn rss(label &String) Void {
 	text := (
 		read_file("/proc/self/status", null).wait().get().decode_utf8()
 		or panic("called Optional.get() on null")

@@ -7,14 +7,14 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn check_src(src String) List[String] {
+fn check_src(src &String) List[String] {
 	hir := check_ast(parse(0, src))
 	tables := [build_line_table(src)]
 	own := check_ownership(hir, tables, [src.clone()])
 	return own.diags.map(d => d.message.clone())
 }
 
-fn check_spans(src String) List[String] {
+fn check_spans(src &String) List[String] {
 	hir := check_ast(parse(0, src))
 	tables := [build_line_table(src)]
 	own := check_ownership(hir, tables, [src.clone()])

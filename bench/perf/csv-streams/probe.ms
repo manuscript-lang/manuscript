@@ -38,7 +38,7 @@ type Case {
 	malformed Bool = false
 }
 
-fn read(item Case) UInt! {
+fn read(item &Case) UInt! {
 	var rows = csv_rows(ReadStream[Bytes](Chunks(item.data.clone(), item.chunk)))
 	first := rows.next()
 
@@ -59,7 +59,7 @@ fn read(item Case) UInt! {
 	return ok(row[0].length())
 }
 
-fn measure(item Case) Void! {
+fn measure(item &Case) Void! {
 	length := if item.malformed { item.data.length() } else { item.expected.length() }
 
 	for sample in 0..6 {

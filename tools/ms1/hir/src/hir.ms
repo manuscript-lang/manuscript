@@ -413,7 +413,7 @@ export fn hir_module_new() HirModule {
 	return m
 }
 
-fn var HirModule.add_node(tag UInt8, ty, a, b UInt32, move span Span) UInt32 {
+fn var HirModule.add_node(tag UInt8, ty, a, b UInt32, span Span) UInt32 {
 	id := self.tags.length().to_uint32() or 0
 	self.tags.append(tag)
 	self.tys.append(ty)

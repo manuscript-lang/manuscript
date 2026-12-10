@@ -10,7 +10,7 @@ type Rule {
 	name String
 }
 
-fn rule(pattern String) Rule {
+fn rule(pattern &String) Rule {
 	return Rule(compile(pattern).get(), pattern.clone())
 }
 

@@ -2,18 +2,18 @@ type Shape {
 	width, height Int
 }
 
-fn area(shape Shape) Int {
+fn area(shape &Shape) Int {
 	return shape.width * shape.height
 }
 
-fn read_number(text String) Int! {
+fn read_number(text &String) Int! {
 	value := text.parse_int()
 	if value != null { return ok(value) }
 
 	return error(Error(f"not a number: {text}", kind: "EINVAL"))
 }
 
-export fn parse_total(items List[String]) Int {
+export fn parse_total(items &List[String]) Int {
 	var total = 0
 	for item in items {
 		total += read_number(item).get_or(0)

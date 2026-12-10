@@ -49,7 +49,7 @@ export type ReachViolation {
 	package_cap Bool
 }
 
-fn permitted(scope ReachScope, effect String) Bool {
+fn permitted(scope &ReachScope, effect &String) Bool {
 	if not scope.present { return true }
 
 	for pattern in scope.patterns {
@@ -60,7 +60,7 @@ fn permitted(scope ReachScope, effect String) Bool {
 
 // Whether the reach of `effect` into `node` is outside every scope that applies to it,
 // and whether the package cap is what blocks it.
-fn unpermitted(node ReachNode, effect String) Int {
+fn unpermitted(node &ReachNode, effect &String) Int {
 	if node.cap.present and not permitted(node.cap, effect) { return 2 }
 	if not node.allow_fn.present and not node.allow_file.present { return 1 }
 	if permitted(node.allow_fn, effect) and permitted(node.allow_file, effect) {
@@ -73,7 +73,7 @@ fn unpermitted(node ReachNode, effect String) Int {
 // The shortest chain of labels from `start` to a node that declares `effect`, through
 // callees that show it, ties broken by label; `start` alone when none is found.
 fn path_to(
-	nodes List[ReachNode], shown List[Set[String]], start Int, effect String
+	nodes &List[ReachNode], shown &List[Set[String]], start Int, effect &String
 ) List[String] {
 	var parent = (0..nodes.length()).map(i => -2 + i * 0)
 	var queue = [start]
@@ -121,7 +121,7 @@ fn path_to(
 }
 
 // The violations, in node order, then effect order.
-export fn reach_violations(nodes List[ReachNode]) List[ReachViolation] {
+export fn reach_violations(nodes &List[ReachNode]) List[ReachViolation] {
 	var names = Set[String]()
 	for node in nodes {
 		for effect in node.declared {
@@ -222,7 +222,7 @@ export fn reach_violations(nodes List[ReachNode]) List[ReachViolation] {
 }
 
 // The text of one violation as `ms check --only lint` words it, without file position.
-export fn reach_message(violation ReachViolation) String {
+export fn reach_message(violation &ReachViolation) String {
 	label := violation.path[0]
 	var text = f"`{label}` reaches {violation.effect}"
 

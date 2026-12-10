@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,formatter,generics,tier-core
 // conform: phase=check,parse
 // conform: origin=pkg/checker/checker_test.go:33 TestOmittedLabelPreservesSourceAST
-fn identity[T](hold value T) &T {
+fn identity[T](hold value &T) &T {
 	return value
 }
 

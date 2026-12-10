@@ -8,7 +8,7 @@ import (
 
 // Takes the lines for good, then faults when `at` is past the end: the lines are
 // released here.
-fn longer(move lines List[String], at UInt) List[String] {
+fn longer(lines List[String], at UInt) List[String] {
 	head := lines[at].clone()
 	var more = lines
 	more.append(head)
@@ -43,7 +43,7 @@ type Wrap {
 fn Wrap.sides() Int { return self.inner.sides() + self.extra }
 
 // Takes the shape for good, then faults when `n` is zero.
-fn grow(move shape Shape, n Int) Shape {
+fn grow(shape Shape, n Int) Shape {
 	return Wrap(inner: shape, extra: 10 / n)
 }
 

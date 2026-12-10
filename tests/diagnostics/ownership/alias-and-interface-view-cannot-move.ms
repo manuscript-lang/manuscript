@@ -32,7 +32,7 @@ fn bad_iface_struct() Box {
 	return Box(g: g)
 }
 
-fn bad_iface_param(g Greeter) Box {
+fn bad_iface_param(g &Greeter) Box {
 	return Box(g: g)
 }
 
@@ -43,7 +43,7 @@ fn bad_alias_move() List[List[String]] {
 	print(p[0])
 	return r
 }
-// expect-error: MS3000 26:12 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 32:19 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 36:19 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 42:11 `q` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 26:12 `g` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `g` a by-value parameter here
+// expect-error: MS3000 32:19 `g` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `g` a by-value parameter here
+// expect-error: MS3000 36:19 `g` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `g` a by-value parameter here
+// expect-error: MS3000 42:11 `q` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `q` a by-value parameter here

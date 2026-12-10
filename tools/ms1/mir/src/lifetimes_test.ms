@@ -34,7 +34,7 @@ fn two_loads(keep Bool) MirFunc {
 	return f
 }
 
-fn load_ids(f MirFunc) List[Int] {
+fn load_ids(f &MirFunc) List[Int] {
 	return (0..f.ops.length()).filter(i => f.ops[i] == MOP_LOCAL_LOAD)
 }
 

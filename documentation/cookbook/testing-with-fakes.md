@@ -16,10 +16,10 @@ Save as `notify_test.ms` and run `ms test notify_test.ms`. `notify_all` depends 
 import expect_equal from "@std/test/test.ms"
 
 interface Mailer {
-    fn send(to, subject String) Void!
+    fn send(to, subject &String) Void!
 }
 
-fn notify_all(mailer Mailer, users List[String]) List[String] {
+fn notify_all(mailer &Mailer, users &List[String]) List[String] {
     var failed List[String] = []
     for user in users {
         if mailer.send(user, "Welcome").is_error() {
@@ -33,7 +33,7 @@ type FakeMailer {
     broken Set[String] = Set[String]()
 }
 
-fn FakeMailer.send(to, subject String) Void! {
+fn FakeMailer.send(to, subject &String) Void! {
     if self.broken.contains(to) {
         return error(Error("mailbox full", kind: "EDQUOT"))
     }

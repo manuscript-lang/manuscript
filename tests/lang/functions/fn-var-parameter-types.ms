@@ -87,7 +87,7 @@ test "a var parameter is passed on through another function value" {
 
 test "a var parameter of a one-owner value is not copied" {
 	var words = ["a"]
-	extend := fn(var xs List[String], more List[String]) {
+	extend := fn(var xs List[String], more &List[String]) {
 		xs.extend(more)
 	}
 	extend(words, ["b", "c"])

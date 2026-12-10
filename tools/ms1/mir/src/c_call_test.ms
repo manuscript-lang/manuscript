@@ -45,11 +45,11 @@ test "a C callee gets narrow integers and Bool widened by the caller" {
 	expect_equal(c_ext(MIR_TY_INT), C_EXT_NONE)?
 }
 
-fn c_struct(move name String, move fields List[UInt32]) MirStruct {
+fn c_struct(name String, fields List[UInt32]) MirStruct {
 	return MirStruct(name: name, field_types: fields, c_struct: true)
 }
 
-fn extern_fn(move params List[UInt32], ret UInt32) MirFunc {
+fn extern_fn(params List[UInt32], ret UInt32) MirFunc {
 	var f = mir_func_new("f", false, params.length().to_uint32() or 0, params, ret)
 	f.is_extern = true
 	f.c_abi = true

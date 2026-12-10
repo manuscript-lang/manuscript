@@ -10,7 +10,7 @@ type Node {
 	kids List[Node]
 }
 
-fn wrap(move n Node, i Int) Node {
+fn wrap(n Node, i Int) Node {
 	return Node(i, [n])
 }
 

@@ -29,7 +29,7 @@ type ResultMethod {
 	owner, name String
 }
 
-fn result_method(hir HirModule, func HirFunc) ResultMethod? {
+fn result_method(hir &HirModule, func &HirFunc) ResultMethod? {
 	if (
 		func.param_types.length() != 1
 		or not type_show(hir, func.ret_type).ends_with("!")
@@ -49,7 +49,7 @@ fn result_method(hir HirModule, func HirFunc) ResultMethod? {
 
 // The type names (without type arguments) that a `move` method `close()` returning a
 // Result ends.
-export fn closer_types(hir HirModule) Set[String] {
+export fn closer_types(hir &HirModule) Set[String] {
 	var closers = Set[String]()
 
 	for func in hir.funcs {
@@ -62,7 +62,7 @@ export fn closer_types(hir HirModule) Set[String] {
 	return closers
 }
 
-fn unflushed_methods(hir HirModule) Map[String, String] {
+fn unflushed_methods(hir &HirModule) Map[String, String] {
 	var methods = Map[String, String]()
 
 	for func in hir.funcs {
@@ -87,7 +87,7 @@ fn unflushed_methods(hir HirModule) Map[String, String] {
 }
 
 // Project-wide type metadata built once from the checked HIR.
-export fn type_meta(hir HirModule) TypeMeta {
+export fn type_meta(hir &HirModule) TypeMeta {
 	var cases = Map[String, List[String]]()
 	var payloads = Map[String, List[List[String]]]()
 	var type_names = Set[String]()
@@ -119,7 +119,7 @@ export fn type_meta(hir HirModule) TypeMeta {
 
 // The type of AST node `node` in `file` as the checker shows it, or "" when none was
 // recorded.
-export fn type_of_node(hir HirModule, file, node UInt32) String {
+export fn type_of_node(hir &HirModule, file, node UInt32) String {
 	ty := hir.type_of_ast(file, node)
 	if ty == TY_ERROR { return "" }
 
@@ -128,22 +128,22 @@ export fn type_of_node(hir HirModule, file, node UInt32) String {
 
 // The checker's type id of AST node `node` in `file`, or `TY_ERROR` when none was
 // recorded.
-export fn type_id_of_node(hir HirModule, file, node UInt32) UInt32 {
+export fn type_id_of_node(hir &HirModule, file, node UInt32) UInt32 {
 	ty := hir.type_of_ast(file, node)
 	return if ty == 0 { TY_ERROR } else { ty }
 }
 
 // The HIR tag of AST node `node` in `file`, or 0 when none was recorded.
-export fn tag_of_node(hir HirModule, file, node UInt32) UInt8 {
+export fn tag_of_node(hir &HirModule, file, node UInt32) UInt8 {
 	return hir.tag_of_ast(file, node)
 }
 
 // The function the call AST node `node` in `file` calls, or `null`.
-export fn callee_of_node(hir HirModule, file, node UInt32) UInt32? {
+export fn callee_of_node(hir &HirModule, file, node UInt32) UInt32? {
 	return hir.callee_of_ast(file, node)
 }
 
 // The function declared by AST node `decl` in `file`, or `null`.
-export fn decl_of_node(hir HirModule, file, decl UInt32) UInt32? {
+export fn decl_of_node(hir &HirModule, file, decl UInt32) UInt32? {
 	return hir.decl_of_ast(file, decl)
 }

@@ -31,13 +31,13 @@ test "inlined callbacks" {
 
 	evens := items.filter(fn(v Int) Bool => v % 2 == 0)
 	expect_true((evens.length() == 3))?
-	expect_true((points.filter(fn(p Point) Bool => p.x > 2).length() == 2))?
+	expect_true((points.filter(fn(p &Point) Bool => p.x > 2).length() == 2))?
 	expect_true((items.fold(initial: 0, step: fn(a, v Int) Int => a + v) == 10))?
 	expect_true(
 		(
 			items.fold(
 				initial: "",
-				step: fn(a String, v Int) String => (a + f"{v}")
+				step: fn(a &String, v Int) String => (a + f"{v}")
 			) == "01234"
 		)
 	)?

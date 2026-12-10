@@ -68,7 +68,7 @@ export fn blank(code Int) Bool {
 }
 
 // `text` without leading spaces and tabs, borrowed from `text`.
-export fn blank_trim_start_view(hold text String) &String {
+export fn blank_trim_start_view(hold text &String) &String {
 	count := text.length()
 	var from UInt = 0
 	while from < count and blank(text.scalar_at(from, default: 0)) {
@@ -78,7 +78,7 @@ export fn blank_trim_start_view(hold text String) &String {
 }
 
 // `text` without trailing spaces and tabs, borrowed from `text`.
-export fn blank_trim_end_view(hold text String) &String {
+export fn blank_trim_end_view(hold text &String) &String {
 	var end = text.length()
 	while end > 0 and blank(text.scalar_at(end - 1, default: 0)) {
 		end -= 1
@@ -87,7 +87,7 @@ export fn blank_trim_end_view(hold text String) &String {
 }
 
 // `text` without leading and trailing spaces and tabs, borrowed from `text`.
-export fn blank_trim_view(hold text String) &String {
+export fn blank_trim_view(hold text &String) &String {
 	count := text.length()
 	var from UInt = 0
 	while from < count and blank(text.scalar_at(from, default: 0)) {
@@ -102,17 +102,17 @@ export fn blank_trim_view(hold text String) &String {
 }
 
 // `text` without leading spaces and tabs.
-export fn blank_trim_start(text String) String {
+export fn blank_trim_start(text &String) String {
 	return blank_trim_start_view(text).clone()
 }
 
 // `text` without trailing spaces and tabs.
-export fn blank_trim_end(text String) String {
+export fn blank_trim_end(text &String) String {
 	return blank_trim_end_view(text).clone()
 }
 
 // `text` without leading and trailing spaces and tabs.
-export fn blank_trim(text String) String {
+export fn blank_trim(text &String) String {
 	return blank_trim_view(text).clone()
 }
 
@@ -134,12 +134,12 @@ export fn count(var context Context, depth UInt) Void! {
 	if not within(context.values, context.max_values) { return error(exceeded()) }
 }
 
-export fn source_line(context Context, row UInt) UInt {
+export fn source_line(context &Context, row UInt) UInt {
 	if context.split_line != NO_ROW and row > context.split_line { return row }
 	return row + 1
 }
 
-export fn source_column(context Context, row UInt, column Int) Int {
+export fn source_column(context &Context, row UInt, column Int) Int {
 	var result = column
 	if context.split_line != NO_ROW and row == context.split_line + 1 { result += 4 }
 	if row == context.shift_row { result += context.shift_column }
@@ -147,7 +147,7 @@ export fn source_column(context Context, row UInt, column Int) Int {
 }
 
 // A malformed-input error at a one-based source position.
-export fn yaml_invalid(line UInt, column Int, reason String) Error {
+export fn yaml_invalid(line UInt, column Int, reason &String) Error {
 	return Error(
 		f"YAML {line}:{column}: {reason}",
 		kind: "EBADMSG",
@@ -159,7 +159,7 @@ export fn yaml_invalid(line UInt, column Int, reason String) Error {
 }
 
 // An error for syntax this configuration parser does not support.
-export fn yaml_unsupported(line UInt, reason String) Error {
+export fn yaml_unsupported(line UInt, reason &String) Error {
 	return Error(
 		f"YAML {line}: {reason}", kind: "ENOTSUP",
 		details: {"line": line.to_string(), "reason": reason.clone()}
@@ -171,7 +171,7 @@ export fn collection_key(line UInt) Error {
 	return yaml_unsupported(line, "mapping keys must be scalars, not a collection")
 }
 
-export fn invalid(context Context, reason String) Error {
+export fn invalid(context &Context, reason &String) Error {
 	return yaml_invalid(
 		line: source_line(context, context.index),
 		column: source_column(context, context.index, 1), reason: reason
@@ -183,7 +183,7 @@ export fn col_of(position UInt) Int {
 	return position.to_int() or 0
 }
 
-export fn peek(flow Flow) String {
+export fn peek(flow &Flow) String {
 	if flow.pos >= flow.text.length() { return "" }
 
 	code := flow.text.scalar_at(flow.pos, default: 0)
@@ -200,7 +200,7 @@ export fn advance(var flow Flow) String {
 }
 
 // The scalar value at the cursor, or 0 at the end.
-export fn cur(flow Flow) Int {
+export fn cur(flow &Flow) Int {
 	if flow.pos >= flow.text.length() { return 0 }
 	return flow.text.scalar_at(flow.pos, default: 0)
 }
@@ -224,7 +224,7 @@ export fn flow_space(var flow Flow) Void {
 
 // The source line and column of byte offset `cursor` in `text`, which starts at `line`
 // and `column`. Called only to build errors, so valid input needs no position scan.
-export fn cursor_position(text String, cursor, line UInt, column Int) SourcePosition {
+export fn cursor_position(text &String, cursor, line UInt, column Int) SourcePosition {
 	var breaks UInt = 0
 	var width UInt = 0
 	var at UInt = 0
@@ -249,11 +249,11 @@ export fn cursor_position(text String, cursor, line UInt, column Int) SourcePosi
 	)
 }
 
-export fn flow_position(flow Flow, cursor UInt) SourcePosition {
+export fn flow_position(flow &Flow, cursor UInt) SourcePosition {
 	return cursor_position(flow.text, cursor, flow.line, flow.column)
 }
 
-export fn flow_invalid(flow Flow, reason String, cursor UInt? = null) Error {
+export fn flow_invalid(flow &Flow, reason &String, cursor UInt? = null) Error {
 	position := flow_position(flow, cursor or flow.pos)
 	return yaml_invalid(line: position.line, column: position.column, reason: reason)
 }
@@ -286,7 +286,7 @@ export type StructureState {
 }
 
 // The number of spaces, tabs and line feeds just before the cursor.
-export fn blank_before(flow Flow) UInt {
+export fn blank_before(flow &Flow) UInt {
 	var trailing UInt = 0
 
 	while trailing < flow.pos {

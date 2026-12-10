@@ -21,7 +21,7 @@ type Box {
 	d Door
 }
 
-fn keep(move d Door) Void {
+fn keep(d Door) Void {
 	print(d.id)
 }
 

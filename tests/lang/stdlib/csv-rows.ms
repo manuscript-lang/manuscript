@@ -30,19 +30,19 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(move data Bytes, size UInt) ReadStream[Bytes] {
+fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data, size, 0))
 }
 
 fn read_rows(
-	text String, size UInt, options CsvOptions = CsvOptions(),
+	text &String, size UInt, options &CsvOptions = CsvOptions(),
 	max_record_bytes UInt? = null
 ) List[List[String]]! {
 	return read_raw(text.to_bytes(), size, options, max_record_bytes)
 }
 
 fn read_raw(
-	data Bytes, size UInt, options CsvOptions = CsvOptions(),
+	data &Bytes, size UInt, options &CsvOptions = CsvOptions(),
 	max_record_bytes UInt? = null
 ) List[List[String]]! {
 	var rows = csv_rows(chunked(data.clone(), size), options, max_record_bytes)
@@ -242,7 +242,7 @@ test "row and cell budgets bound parse only, never depending on chunk size" {
 }
 
 // The rows joined for comparison, or the error kind.
-fn csv_outcome(result List[List[String]]!) String {
+fn csv_outcome(result &List[List[String]]!) String {
 	if result.is_error() { return result.err().kind.clone() or "none" }
 
 	var text = "ok"

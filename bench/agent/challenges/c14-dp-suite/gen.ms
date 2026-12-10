@@ -10,7 +10,7 @@ import (
 
 NUM := "[0-9]{1,6}"
 
-fn lcs(a, b String) Int {
+fn lcs(a, b &String) Int {
 	ys := b.chars()
 	var prev = List[Int]()
 	for _j in 0..ys.length() + 1 { prev.append(0) }
@@ -31,7 +31,7 @@ fn lcs(a, b String) Int {
 	return prev[prev.length() - 1]
 }
 
-fn edit(a, b String) Int {
+fn edit(a, b &String) Int {
 	ys := b.chars()
 	var prev = List[UInt]()
 	for j in 0..ys.length() + 1 { prev.append(j) }
@@ -63,7 +63,7 @@ type Thing {
 	value Int
 }
 
-fn knap(cap UInt, items List[Thing]) Int {
+fn knap(cap UInt, items &List[Thing]) Int {
 	var best = List[Int]()
 	for _c in 0..cap + 1 { best.append(0) }
 
@@ -80,7 +80,7 @@ fn knap(cap UInt, items List[Thing]) Int {
 	return best[cap]
 }
 
-fn coins(amount UInt, cs List[UInt]) String {
+fn coins(amount UInt, cs &List[UInt]) String {
 	inf := 1000000000
 	var best = [0]
 	for _a in 0..amount { best.append(inf) }
@@ -92,7 +92,7 @@ fn coins(amount UInt, cs List[UInt]) String {
 	return if best[amount] >= inf { "impossible" } else { f"{best[amount]}" }
 }
 
-fn solve_line(line String) String {
+fn solve_line(line &String) String {
 	t := line.split(" ")
 	bad := "error: bad command"
 	cmd := t[0].clone()
@@ -143,7 +143,7 @@ fn solve_line(line String) String {
 	return bad
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var lines = s.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1] == "" { lines.pop() }
 	return lines.filter(l => l.replace(" ", "") != "").map(
@@ -151,9 +151,9 @@ fn solve(s String) String {
 	).join("")
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn word(var rnd Random, n Int, alpha List[String]) String {
+fn word(var rnd Random, n Int, alpha &List[String]) String {
 	var out = ""
 	for _i in 0..n { out += rnd.choice(alpha) }
 	return out

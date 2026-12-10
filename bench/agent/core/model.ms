@@ -48,14 +48,14 @@ fn Challenge.spec() String => (
 )
 
 // `which` is `examples` (visible to the agent) or `hidden`.
-fn Challenge.cases(which String) List[Case] {
+fn Challenge.cases(which &String) List[Case] {
 	text := (
 		read_file(f"{self.dir}/{which}/cases.json").wait().get().decode_utf8() or ""
 	)
 	return parse[List[Case]](text).get_or([])
 }
 
-fn Challenge.solution(lang String) String => f"{self.dir}/solutions/{lang}"
+fn Challenge.solution(lang &String) String => f"{self.dir}/solutions/{lang}"
 
 // A language the benchmark can be solved in, as `languages.json` describes it.
 export type Lang {
@@ -84,11 +84,11 @@ fn Lang.suffix() String {
 // The file name of the reference solution, such as `main.ms.ref`.
 fn Lang.reference() String => f"{(self.solution.split("/").last() or "")}.ref"
 
-fn text_of(file String) String {
+fn text_of(file &String) String {
 	return read_file(file).wait().get().decode_utf8() or ""
 }
 
-fn field(doc JsonValue, key String) String {
+fn field(doc &JsonValue, key &String) String {
 	value := doc.get(key)
 	if value != null { return (value.as_string() or "").clone() }
 
@@ -97,7 +97,7 @@ fn field(doc JsonValue, key String) String {
 
 // Challenges whose id equals, or starts with, one of `ids` (all when `ids` is empty),
 // in id order.
-export fn load_challenges(ids List[String]) List[Challenge] {
+export fn load_challenges(ids &List[String]) List[Challenge] {
 	var out = List[Challenge]()
 	var names = List[String]()
 	for entry in list(f"{root()}/challenges").get_or([]) {
@@ -128,7 +128,7 @@ export fn load_challenges(ids List[String]) List[Challenge] {
 
 // Languages named in `ids` (all when empty), in file order; an unknown id stops the
 // program.
-export fn load_languages(ids List[String]) List[Lang] {
+export fn load_languages(ids &List[String]) List[Lang] {
 	doc := parse(text_of(f"{root()}/languages.json")).get_or(JsonValue.Null)
 	var out = List[Lang]()
 	var known = List[String]()
@@ -162,7 +162,7 @@ export fn load_languages(ids List[String]) List[Lang] {
 }
 
 // Estimated USD from `pricing.json`; `tokens_in` excludes cached tokens.
-export fn cost_from_tokens(tokens_in, cached, tokens_out Int, model String) Float {
+export fn cost_from_tokens(tokens_in, cached, tokens_out Int, model &String) Float {
 	table := parse(text_of(f"{root()}/pricing.json")).get_or(JsonValue.Null)
 	var p = (table.get("default") or JsonValue.Null).clone()
 	own := table.get(model)

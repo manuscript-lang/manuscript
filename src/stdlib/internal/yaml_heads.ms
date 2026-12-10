@@ -50,7 +50,7 @@ export type SeqHead {
 }
 
 // Columns of the nested sequence levels opened by consecutive compact `- ` indicators.
-fn nested_columns(line String, base Int) List[UInt] {
+fn nested_columns(line &String, base Int) List[UInt] {
 	chars := line.split("")
 	var columns List[UInt] = []
 	var marker UInt = count_of(base)
@@ -72,7 +72,7 @@ fn nested_columns(line String, base Int) List[UInt] {
 
 // The facts about the entry whose line is `line` and whose text after the indicator is
 // `item`. Only a compact entry needs the line itself.
-fn seq_head(line String, move item String, fast, compact Bool, base Int) SeqHead {
+fn seq_head(line &String, item String, fast, compact Bool, base Int) SeqHead {
 	var chain List[UInt] = []
 	if item.starts_with("-") { chain = nested_columns(line, base) }
 
@@ -83,7 +83,7 @@ fn seq_head(line String, move item String, fast, compact Bool, base Int) SeqHead
 	)
 }
 
-fn fast_seq_head(context Context, base Int) SeqHead {
+fn fast_seq_head(context &Context, base Int) SeqHead {
 	line_indent := context.ind[context.index]
 	if line_indent != base or not context.dash[context.index] { return SeqHead() }
 
@@ -93,7 +93,7 @@ fn fast_seq_head(context Context, base Int) SeqHead {
 	return seq_head(line, item, true, compact, base)
 }
 
-fn slow_seq_head(context Context, base Int) SeqHead! {
+fn slow_seq_head(context &Context, base Int) SeqHead! {
 	line := uncomment(context.lines[context.index])
 	line_indent := indentation(context, line)?
 	if line_indent < base { return ok(SeqHead()) }
@@ -128,7 +128,7 @@ export fn sequence_head(var context Context, base Int) SeqHead! {
 // Counts the levels a run of compact sequence indicators (`- - x`) opens and rewrites
 // the line once, keeping its comments in the virtual line so plain continuation can see
 // them.
-export fn chain_open(var context Context, chain List[UInt], depth UInt) Void! {
+export fn chain_open(var context Context, chain &List[UInt], depth UInt) Void! {
 	var level UInt = 1
 
 	while level <= chain.length() {
@@ -157,7 +157,7 @@ fn note_shift(var context Context, shift Int) Void {
 }
 
 // Updates the per-line facts of a simple line whose entry moves to `column`.
-fn move_facts(var context Context, item String, column, shift Int) Void {
+fn move_facts(var context Context, item &String, column, shift Int) Void {
 	if context.col[context.index] >= 0 {
 		context.col.set(context.index, context.col[context.index] + shift)
 	}
@@ -168,7 +168,7 @@ fn move_facts(var context Context, item String, column, shift Int) Void {
 
 // Treats a compact mapping or sequence as a virtual indented first line. Its column
 // follows the indicator, so extra spaces move the nested base. Returns that column.
-export fn compact_open(var context Context, head SeqHead, base Int) Int {
+export fn compact_open(var context Context, head &SeqHead, base Int) Int {
 	marker := blank_trim_start(head.line).slice(1, blank_trim_start(head.line).length())
 	var gap = indent(marker)
 	if gap == 0 { gap = 1 }
@@ -195,7 +195,7 @@ export type BlockLead {
 	sequence, colon Bool = false
 }
 
-export fn block_lead(context Context) BlockLead! {
+export fn block_lead(context &Context) BlockLead! {
 	var lead = BlockLead()
 
 	if context.simple[context.index] {
@@ -232,7 +232,7 @@ export type MappingHead {
 	column Int = 1
 }
 
-fn fast_mapping_head(context Context, base Int) MappingHead {
+fn fast_mapping_head(context &Context, base Int) MappingHead {
 	line_indent := context.ind[context.index]
 	colon_col := context.col[context.index]
 	if line_indent != base or context.dash[context.index] or colon_col < 0 {
@@ -249,7 +249,7 @@ fn fast_mapping_head(context Context, base Int) MappingHead {
 	)
 }
 
-fn slow_mapping_head(context Context, base Int) MappingHead! {
+fn slow_mapping_head(context &Context, base Int) MappingHead! {
 	line := uncomment(context.lines[context.index])
 	line_indent := indentation(context, line)?
 	content := blank_trim_start_view(line)
@@ -267,13 +267,13 @@ fn slow_mapping_head(context Context, base Int) MappingHead! {
 }
 
 // The `key: value` line at `context.index` when it is at column `base`.
-export fn mapping_head(context Context, base Int) MappingHead! {
+export fn mapping_head(context &Context, base Int) MappingHead! {
 	if context.simple[context.index] { return ok(fast_mapping_head(context, base)) }
 	return slow_mapping_head(context, base)
 }
 
 // Whether the line at `context.index` is an explicit `?` key or `:` value at `base`.
-export fn explicit_at(context Context, base Int) Bool {
+export fn explicit_at(context &Context, base Int) Bool {
 	row := context.lines[context.index]
 	marker := blank_trim_start_view(row)
 	return indent(row) == base and (indicator(marker, 63) or indicator(marker, 58))
@@ -287,7 +287,7 @@ type KeyProps {
 }
 
 // The offset of the first scalar of `name` that is a space or tab, or its length.
-fn word_end(name String) UInt {
+fn word_end(name &String) UInt {
 	var at UInt = 0
 
 	while at < name.scalar_length() {
@@ -301,7 +301,7 @@ fn word_end(name String) UInt {
 }
 
 // Removes the node properties before a key: a tag is dropped, an anchor names the key.
-fn key_props(text String) KeyProps {
+fn key_props(text &String) KeyProps {
 	var props = KeyProps(
 		name: text.clone(), anchor: "", start: text.scalar_at(0, default: 0), had: false
 	)
@@ -325,7 +325,7 @@ export type KeyHead {
 }
 
 // The decoded text of the quoted key `name`, which sits on the line at `context.index`.
-fn quoted_key(context Context, name String, line_indent Int) String! {
+fn quoted_key(context &Context, name &String, line_indent Int) String! {
 	var flow = Flow(
 		text: name.clone(), pos: 0, line: source_line(context, context.index),
 		column: source_column(context, context.index, line_indent + 1), delimited: false
@@ -338,13 +338,13 @@ fn quoted_key(context Context, name String, line_indent Int) String! {
 	return ok(text)
 }
 
-fn quoted_head(context Context, name, anchor String, indent Int) KeyHead! {
+fn quoted_head(context &Context, name, anchor &String, indent Int) KeyHead! {
 	text := quoted_key(context, name, indent)?
 	return ok(KeyHead(name: text, anchor: anchor.clone(), alias: false, quoted: true))
 }
 
 // An alias key names the scalar it stands for, which the caller resolves.
-fn alias_head(context Context, name, anchor String, had Bool) KeyHead! {
+fn alias_head(context &Context, name, anchor &String, had Bool) KeyHead! {
 	if had { return error(invalid(context, "an alias cannot have node properties")) }
 	return ok(KeyHead(
 		name: name.slice(1, name.length()), anchor: anchor.clone(), alias: true,
@@ -352,7 +352,7 @@ fn alias_head(context Context, name, anchor String, had Bool) KeyHead! {
 	))
 }
 
-fn plain_head(context Context, name, anchor String) KeyHead! {
+fn plain_head(context &Context, name, anchor &String) KeyHead! {
 	start := name.scalar_at(0, default: 0)
 	if name != "" and (not plain_key_may_start(name) or start == 124 or start == 62) {
 		return error(invalid(
@@ -368,7 +368,7 @@ fn plain_head(context Context, name, anchor String) KeyHead! {
 }
 
 // The key `name` with its node properties already removed, and the anchor among them.
-fn key_kind(context Context, name, anchor String, had Bool, indent Int) KeyHead! {
+fn key_kind(context &Context, name, anchor &String, had Bool, indent Int) KeyHead! {
 	start := name.scalar_at(0, default: 0)
 	if start == 34 or start == 39 { return quoted_head(context, name, anchor, indent) }
 	if start == 91 or start == 123 {
@@ -380,7 +380,7 @@ fn key_kind(context Context, name, anchor String, had Bool, indent Int) KeyHead!
 }
 
 // Splits the key text of a block mapping line into its name, anchor and kind.
-export fn key_head(context Context, head MappingHead) KeyHead! {
+export fn key_head(context &Context, head &MappingHead) KeyHead! {
 	start := head.name.scalar_at(0, default: 0)
 	if start != 33 and start != 38 {
 		return key_kind(context, head.name, "", false, head.indent)
@@ -399,7 +399,7 @@ export type ExplicitPart {
 
 // The key text of an explicit `? key` line at `context.index`, not found for a line
 // that starts with `:`.
-export fn explicit_key_part(context Context) ExplicitPart! {
+export fn explicit_key_part(context &Context) ExplicitPart! {
 	start := context.lines[context.index]
 	lead := blank_trim_start_view(start)
 	if lead.scalar_at(0, default: 0) != 63 { return ok(ExplicitPart()) }
@@ -416,7 +416,7 @@ export fn explicit_key_part(context Context) ExplicitPart! {
 
 // The value text of an explicit `: value` line at column `base`, with whether a
 // collection starts on the indicator's line, as in `: - one`.
-export fn explicit_value_part(context Context, base Int) ExplicitPart {
+export fn explicit_value_part(context &Context, base Int) ExplicitPart {
 	if context.index >= context.lines.length() { return ExplicitPart() }
 
 	row := context.lines[context.index]
@@ -437,7 +437,7 @@ export fn explicit_value_part(context Context, base Int) ExplicitPart {
 
 // Rewrites an explicit value line whose collection starts after the indicator as a
 // virtual line at that column, and returns the column.
-export fn explicit_rewrite(var context Context, part ExplicitPart) Int {
+export fn explicit_rewrite(var context Context, part &ExplicitPart) Int {
 	context.simple.set(context.index, false)
 
 	content := part.column - 1
@@ -447,13 +447,13 @@ export fn explicit_rewrite(var context Context, part ExplicitPart) Int {
 
 // Whether a line at `next_indent` is nested under a node whose parent sits at `parent`:
 // indented past it, or a sequence at the parent's own column under a mapping key.
-fn nests(next_indent, parent Int, content String, slot Slot) Bool {
+fn nests(next_indent, parent Int, content &String, slot &Slot) Bool {
 	if next_indent > parent { return true }
 	return slot.indentless and next_indent == parent and sequence(content)
 }
 
 // Whether `content`, the line after a node, starts a second line of properties for it.
-fn repeats_properties(props NodeProps, content String) Bool {
+fn repeats_properties(props &NodeProps, content &String) Bool {
 	lead := content.scalar_at(0, default: 0)
 	if (props.anchor == "" or lead != 38) and (not props.tagged or lead != 33) {
 		return false
@@ -465,7 +465,7 @@ fn repeats_properties(props NodeProps, content String) Bool {
 // The indentation of the block that follows a node with no content of its own on the
 // line, or -1 when none does. Properties on a line of their own bind the node after
 // them, which only has to be indented past the parent.
-export fn nested_indent(var context Context, props NodeProps, slot Slot) Int! {
+export fn nested_indent(var context Context, props &NodeProps, slot &Slot) Int! {
 	skip(context)
 	if context.index >= context.lines.length() { return ok(-1) }
 
@@ -482,14 +482,16 @@ export fn nested_indent(var context Context, props NodeProps, slot Slot) Int! {
 	return ok(next_indent)
 }
 
-fn at_directive(context Context) Bool {
+fn at_directive(context &Context) Bool {
 	return (
 		context.index < context.lines.length()
 		and context.lines[context.index].starts_with("%")
 	)
 }
 
-fn version_directive(context Context, words List[String], seen Bool, line UInt) Void! {
+fn version_directive(
+	context &Context, words &List[String], seen Bool, line UInt
+) Void! {
 	if seen { return error(invalid(context, "duplicate %YAML directive")) }
 
 	var parts List[String] = []
@@ -508,14 +510,14 @@ fn version_directive(context Context, words List[String], seen Bool, line UInt) 
 }
 
 // Whether `handle` is `!`, `!!` or a named handle `!name!`.
-fn tag_handle(handle String) Bool {
+fn tag_handle(handle &String) Bool {
 	return (
 		handle == "!" or handle == "!!"
 		or (handle.length() > 2 and handle.starts_with("!") and handle.ends_with("!"))
 	)
 }
 
-fn tag_directive(var context Context, words List[String]) Void! {
+fn tag_directive(var context Context, words &List[String]) Void! {
 	if words.length() != 3 { return error(invalid(context, "invalid %TAG directive")) }
 
 	handle := words[1]
@@ -552,7 +554,7 @@ fn directives(var context Context) Void! {
 }
 
 // Rejects a control character other than tab, line feed and NEL.
-fn check_controls(text String) Void! {
+fn check_controls(text &String) Void! {
 	var at UInt = 0
 	limit := text.length()
 
@@ -576,7 +578,7 @@ fn check_controls(text String) Void! {
 
 // The parser context of the stream `text`: line endings normalized, a byte order mark
 // dropped and per-line facts classified.
-export fn open_text(text String, max_depth, max_values UInt?) Context! {
+export fn open_text(text &String, max_depth, max_values UInt?) Context! {
 	var normalized = text.replace("\r\n", "\n").replace("\r", "\n")
 	if normalized.starts_with("\u{feff}") {
 		normalized = normalized.slice(3, normalized.length())
@@ -611,7 +613,7 @@ fn split_inline_start(var context Context) Void {
 }
 
 // Whether the current line is the marker text `marker` once its comment is removed.
-fn at_marker(context Context, marker String) Bool {
+fn at_marker(context &Context, marker &String) Bool {
 	return (
 		context.index < context.lines.length()
 		and uncomment(context.lines[context.index]) == marker
@@ -652,7 +654,7 @@ export fn open_document(var context Context) Bool! {
 }
 
 // Whether the document has content before its end marker.
-export fn has_body(context Context) Bool {
+export fn has_body(context &Context) Bool {
 	return (
 		context.index < context.lines.length() and not at_marker(context, "...")
 		and not document_marker(context.lines[context.index])
@@ -672,7 +674,7 @@ export fn close_document(var context Context, marked, body Bool) Void {
 }
 
 // Whether the line after a document starts the next one.
-export fn next_starts(context Context) Bool {
+export fn next_starts(context &Context) Bool {
 	line := uncomment(context.lines[context.index])
 	return (
 		context.explicit_end or line == "---"

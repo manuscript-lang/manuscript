@@ -31,24 +31,24 @@ fn Pet.checked() String! {
 	return ok(self.name.clone())
 }
 
-fn text_of[T Label](item T) String {
+fn text_of[T Label](item &T) String {
 	return item.text()
 }
 
-fn first_text[T Label](items List[T]) String {
+fn first_text[T Label](items &List[T]) String {
 	return items[0].text()
 }
 
-fn tag_count[T Label](item T) UInt {
+fn tag_count[T Label](item &T) UInt {
 	tags := item.tags()
 	return tags.length()
 }
 
-fn nick_of[T Label](item T) String? {
+fn nick_of[T Label](item &T) String? {
 	return item.nick()
 }
 
-fn checked_of[T Label](item T) String! {
+fn checked_of[T Label](item &T) String! {
 	return item.checked()
 }
 

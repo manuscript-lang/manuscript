@@ -8,7 +8,7 @@ fn over(n Int) Int {
 	return n * 4611686018427387904 * 4
 }
 
-fn idx(xs List[Int], i Int) Int {
+fn idx(xs &List[Int], i Int) Int {
 	return xs[i] + 1
 }
 
@@ -32,7 +32,7 @@ fn shrink() Int {
 	return 7
 }
 
-fn run(label String, move body fn() Int!) Void {
+fn run(label &String, move body fn() Int!) Void {
 	r := promise(body).wait()
 	print(f"{label} ok={r.is_ok()}")
 }

@@ -44,7 +44,7 @@ export extern fn msstd_fs_file_read_file(file NativeFile, max_bytes UInt?) Bytes
 
 export FILE_OP_SEEK Int := 7
 
-export fn fs_file_seek(file NativeFile, offset, origin Int) Int! {
+export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)
 }
 
@@ -72,13 +72,13 @@ extern fn msstd_fs_path_text(path Bytes, which Int) Bytes!
 export PATH_REALPATH Int := 0
 export PATH_READLINK Int := 1
 
-export fn fs_canonicalize(path Bytes) Bytes! {
+export fn fs_canonicalize(path &Bytes) Bytes! {
 	return msstd_fs_path_text(path, PATH_REALPATH)
 }
 
 export extern fn msstd_fs_read_file(path String, max_bytes UInt?) Bytes!
 
-export fn fs_read_link(path Bytes) Bytes! {
+export fn fs_read_link(path &Bytes) Bytes! {
 	return msstd_fs_path_text(path, PATH_READLINK)
 }
 

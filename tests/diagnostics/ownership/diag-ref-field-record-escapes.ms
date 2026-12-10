@@ -10,15 +10,15 @@ type Holder {
 	cursor Cursor
 }
 
-fn make(names List[String]) Cursor {
+fn make(names &List[String]) Cursor {
 	return Cursor(names, 0)
 }
 
-fn keep(hold names List[String]) Holder {
+fn keep(hold names &List[String]) Holder {
 	return Holder(Cursor(names, 0))
 }
 
-fn copy(hold names List[String]) Cursor {
+fn copy(hold names &List[String]) Cursor {
 	c := Cursor(names, 0)
 	return c.clone()
 }

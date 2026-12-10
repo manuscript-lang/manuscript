@@ -85,14 +85,14 @@ fn feed_frames(
 	}
 }
 
-fn json_member(obj JsonValue, key String) JsonValue? {
+fn json_member(obj &JsonValue, key &String) JsonValue? {
 	match obj {
 		JsonValue.ObjectValue(entries) => return entries.get(key).clone()
 		_ => return null
 	}
 }
 
-fn json_string(val JsonValue?) String? {
+fn json_string(val &JsonValue?) String? {
 	if val == null { return null }
 
 	match val {
@@ -101,7 +101,7 @@ fn json_string(val JsonValue?) String? {
 	}
 }
 
-fn json_int(val JsonValue?) Int? {
+fn json_int(val &JsonValue?) Int? {
 	if val == null { return null }
 
 	match val {
@@ -110,7 +110,7 @@ fn json_int(val JsonValue?) Int? {
 	}
 }
 
-fn id_key_and_json(id JsonValue?) List[String] {
+fn id_key_and_json(id &JsonValue?) List[String] {
 	if id == null { return [] }
 
 	match id {
@@ -126,7 +126,7 @@ fn id_key_and_json(id JsonValue?) List[String] {
 	}
 }
 
-fn utf16_offset(text String, line, character Int) Int {
+fn utf16_offset(text &String, line, character Int) Int {
 	var pos = 0
 	var cur_line = 0
 	bytes := text.as_bytes()
@@ -162,7 +162,7 @@ fn utf16_offset(text String, line, character Int) Int {
 	return if pos > n { n } else { pos }
 }
 
-fn apply_change(text String, change JsonValue) String {
+fn apply_change(text &String, change &JsonValue) String {
 	new_text := json_string(json_member(change, "text")) or ""
 	range_val := json_member(change, "range")
 	if range_val == null { return new_text }
@@ -182,7 +182,7 @@ fn apply_change(text String, change JsonValue) String {
 	return f"{head}{new_text}{tail}"
 }
 
-fn sync_did_change(var docs Map[String, OpenDoc], params JsonValue?) Void {
+fn sync_did_change(var docs Map[String, OpenDoc], params &JsonValue?) Void {
 	if params == null { return }
 
 	td := json_member(params, "textDocument")
@@ -212,7 +212,7 @@ fn sync_did_change(var docs Map[String, OpenDoc], params JsonValue?) Void {
 	docs[uri.clone()] = OpenDoc(uri: uri, version: version, text: text)
 }
 
-fn sync_did_open(var docs Map[String, OpenDoc], params JsonValue?) Void {
+fn sync_did_open(var docs Map[String, OpenDoc], params &JsonValue?) Void {
 	if params == null { return }
 
 	td := json_member(params, "textDocument")
@@ -226,7 +226,7 @@ fn sync_did_open(var docs Map[String, OpenDoc], params JsonValue?) Void {
 	docs[uri.clone()] = OpenDoc(uri: uri, version: version, text: text)
 }
 
-fn sync_did_close(var docs Map[String, OpenDoc], params JsonValue?) Void {
+fn sync_did_close(var docs Map[String, OpenDoc], params &JsonValue?) Void {
 	if params == null { return }
 
 	td := json_member(params, "textDocument")
@@ -236,7 +236,7 @@ fn sync_did_close(var docs Map[String, OpenDoc], params JsonValue?) Void {
 	if uri != null { docs.remove(uri) }
 }
 
-fn make_replay_initialize(raw String) String {
+fn make_replay_initialize(raw &String) String {
 	parsed := parse[JsonValue](raw)
 	if parsed.is_error() { return raw.clone() }
 
@@ -250,13 +250,13 @@ fn make_replay_initialize(raw String) String {
 	}
 }
 
-fn write_frame(var out WriteStream[Bytes], body String) Void {
+fn write_frame(var out WriteStream[Bytes], body &String) Void {
 	void out.write(frame(body).to_bytes())
 	void out.flush()
 }
 
 fn start_worker(
-	var state SupervisorState, events Pipe[Event], var readers List[Promise[Void]]
+	var state SupervisorState, events &Pipe[Event], var readers List[Promise[Void]]
 ) Subprocess! {
 	options := SpawnOptions(stderr: Stdio.Inherit, env: {"MS_LSP_WORKER": "1"})
 	child := spawn(state.exe.clone(), ["lsp"], options)?
@@ -296,7 +296,7 @@ fn replay_state(var state SupervisorState, var to_worker WriteStream[Bytes]) Voi
 }
 
 fn on_client(
-	var state SupervisorState, body String, var worker_in List[WriteStream[Bytes]]
+	var state SupervisorState, body &String, var worker_in List[WriteStream[Bytes]]
 ) Void {
 	parsed := parse[JsonValue](body)
 
@@ -332,7 +332,7 @@ fn on_client(
 }
 
 fn on_worker(
-	var state SupervisorState, body String, var client_out WriteStream[Bytes]
+	var state SupervisorState, body &String, var client_out WriteStream[Bytes]
 ) Void {
 	parsed := parse[JsonValue](body)
 

@@ -5,7 +5,7 @@ type Ref {
 	at UInt
 }
 
-fn refs(names List[String]) List[Ref] {
+fn refs(names &List[String]) List[Ref] {
 	var out = List[Ref]()
 	for i in 0..names.length() {
 		out.append(Ref(names[i], i))

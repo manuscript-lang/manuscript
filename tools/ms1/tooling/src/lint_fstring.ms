@@ -8,12 +8,12 @@ import (
 
 fn is_digit(b UInt8) Bool => b >= 48 and b <= 57
 
-fn message(digits String) String {
+fn message(digits &String) String {
 	return f"`\{{digits}\}` interpolates the number {digits}, not a literal brace; write `\\\{{digits}\\\}` for braces (a regex quantifier), or use `r\"...\"` raw text"
 }
 
 // The `{digits}` interpolations of the f-string text `raw` that starts at `start`.
-fn quantifiers(raw String, start UInt32, var findings List[LintFinding]) Void {
+fn quantifiers(raw &String, start UInt32, var findings List[LintFinding]) Void {
 	bytes := raw.view_bytes()
 	var i = 0
 
@@ -55,7 +55,7 @@ fn quantifiers(raw String, start UInt32, var findings List[LintFinding]) Void {
 }
 
 // Every such interpolation in `source`.
-export fn lint_fstrings(source String) List[LintFinding] {
+export fn lint_fstrings(source &String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	loaded := scan_of(source)
 	if loaded == null { return findings }

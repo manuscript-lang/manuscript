@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn crash(key String, value Int) Bool {
+fn crash(key &String, value Int) Bool {
 	return 1 / value == 0
 }
 

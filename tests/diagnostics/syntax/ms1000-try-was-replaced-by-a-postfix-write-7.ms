@@ -1,7 +1,7 @@
 // conform: tags=diagnostics
 // conform: phase=check
 import TextError from "@std/errors.ms"
-fn tail(value Int!) Int! {
+fn tail(value &Int!) Int! {
     output := try value
     return ok(output)
 }

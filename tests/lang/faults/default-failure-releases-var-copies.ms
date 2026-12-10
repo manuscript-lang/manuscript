@@ -19,7 +19,7 @@ test "a failed default releases its earlier var copy" {
 	expect_equal(call_default().is_error(), true)?
 }
 
-fn default_count(values List[Int]) UInt! {
+fn default_count(values &List[Int]) UInt! {
 	if values.length() > 1 { return error(Error("default-error")) }
 	return ok(values.length())
 }

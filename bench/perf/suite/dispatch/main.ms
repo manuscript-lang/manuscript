@@ -86,7 +86,7 @@ type Stack[T] {
 	items List[T] = []
 }
 
-fn var Stack[T].push(v T) Void {
+fn var Stack[T].push(v &T) Void {
 	self.items.append(v)
 }
 
@@ -94,7 +94,7 @@ fn var Stack[T].pop() T? {
 	return self.items.pop()
 }
 
-fn fold_with[T](xs List[T], init Int, step fn(Int, T) Int) Int {
+fn fold_with[T](xs &List[T], init Int, step fn(Int, &T) Int) Int {
 	var acc = init
 	for x in xs {
 		acc = step(acc, x)

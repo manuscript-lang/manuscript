@@ -53,17 +53,17 @@ SCANNED := [
 
 // Where the examples live: the book, the standard-library descriptions, the agent
 // skill, the wiki and the repository README. Design proposals are history and stay out.
-fn scanned(path String) Bool {
+fn scanned(path &String) Bool {
 	if path == "README.md" { return true }
 	return SCANNED.any(where => path.starts_with(where[0]) and path.ends_with(where[1]))
 }
 
 // Whether a fence without a marker is an error in this file.
-fn needs_marker(path String) Bool {
+fn needs_marker(path &String) Bool {
 	return path.starts_with("documentation/") or path.starts_with("src/stdlib/")
 }
 
-fn is_open(line String) Bool {
+fn is_open(line &String) Bool {
 	for tag in ["```manuscript", "```ms"] {
 		if line == tag or line.starts_with(tag + " ") or line.starts_with(tag + "{") {
 			return true
@@ -73,7 +73,7 @@ fn is_open(line String) Bool {
 }
 
 // The marker JSON on a `<!-- manuscript-example: {...} -->` line, or empty.
-fn marker_json(line String) String {
+fn marker_json(line &String) String {
 	head := "<!-- manuscript-example: "
 	if not line.starts_with(head) or not line.ends_with(" -->") { return "" }
 
@@ -82,7 +82,7 @@ fn marker_json(line String) String {
 
 // A `//` line comment's text, without the slashes and the one space after them; a line
 // that is not a comment is returned unchanged.
-fn uncomment(line String) String {
+fn uncomment(line &String) String {
 	text := line.trim_start()
 	if text == "//" { return "" }
 	if text.starts_with("// ") {
@@ -93,18 +93,18 @@ fn uncomment(line String) String {
 }
 
 // Whether `line` is a `//` line comment.
-fn is_comment(line String) Bool {
+fn is_comment(line &String) Bool {
 	return line.trim_start().starts_with("//")
 }
 
 // The line as written: with the slashes of a commented fence removed.
-fn raw_line(line String, commented Bool) String {
+fn raw_line(line &String, commented Bool) String {
 	if commented { return uncomment(line) }
 	return line.clone()
 }
 
 // Reads the marker JSON into `example`; false when it is not valid.
-fn apply_marker(var example Example, json String) Bool {
+fn apply_marker(var example Example, json &String) Bool {
 	if m := parse[Marker](json) {
 		example.mode = m.mode.clone()
 		example.given = (m.given or []).clone()
@@ -120,7 +120,8 @@ fn apply_marker(var example Example, json String) Bool {
 
 // The example whose fence opens on line `at`, with what its marker above says.
 fn example_at(
-	path String, lines List[String], at UInt, commented Bool, var problems List[String]
+	path &String, lines &List[String], at UInt, commented Bool,
+	var problems List[String]
 ) Example {
 	var example = Example(
 		file: path.clone(), line: at + 1, mode: "fragment", given: [], snippet: false,
@@ -139,7 +140,7 @@ fn example_at(
 }
 
 // The index of the line that closes the fence opened above `from`, or the line count.
-fn fence_end(lines List[String], from UInt, commented Bool) UInt {
+fn fence_end(lines &List[String], from UInt, commented Bool) UInt {
 	var close = from
 	while (
 		close < lines.length() and raw_line(lines[close], commented).trim_end() != "```"
@@ -151,7 +152,7 @@ fn fence_end(lines List[String], from UInt, commented Bool) UInt {
 
 // The examples of one file. A fence written in `//` comments is read with the slashes
 // removed.
-fn examples_of(path, text String, var problems List[String]) List[Example] {
+fn examples_of(path, text &String, var problems List[String]) List[Example] {
 	var found = List[Example]()
 	lines := text.split("\n")
 	var at UInt = 0
@@ -183,12 +184,12 @@ fn examples_of(path, text String, var problems List[String]) List[Example] {
 }
 
 // How many times `mark` occurs in `line`.
-fn occurrences(line, mark String) UInt {
+fn occurrences(line, mark &String) UInt {
 	return line.split(mark).length() - 1
 }
 
 // Whether `line` starts a top-level declaration.
-fn starts_declaration(line String) Bool {
+fn starts_declaration(line &String) Bool {
 	for word in ["type ", "enum ", "interface ", "fn ", "export ", "test "] {
 		if line.starts_with(word) { return true }
 	}
@@ -201,14 +202,14 @@ type Fragment {
 }
 
 // How many brackets `line` opens more than it closes.
-fn balance(line String) Int {
+fn balance(line &String) Int {
 	opened := occurrences(line, "{") + occurrences(line, "(")
 	closed := occurrences(line, "}") + occurrences(line, ")")
 	return (opened.to_int() or 0) - (closed.to_int() or 0)
 }
 
 // The code's imports, its own declarations (when `wrap`), and the remaining statements.
-fn split_fragment(code String, wrap Bool) Fragment {
+fn split_fragment(code &String, wrap Bool) Fragment {
 	var parts = Fragment(imports: [], declarations: [], statements: [])
 	var open = 0
 
@@ -231,7 +232,7 @@ fn split_fragment(code String, wrap Bool) Fragment {
 // The source `ms` checks for a fragment: imports first, then `context`, then the
 // snippet. Wrapped, the snippet's own declarations stay at the top level and its
 // statements become the body of a function whose parameters are `given`.
-fn fragment_source(e Example, wrap Bool) String {
+fn fragment_source(e &Example, wrap Bool) String {
 	parts := split_fragment(e.code, wrap)
 	head := parts.imports.join("\n") + "\n" + e.context + "\n"
 	if not wrap {
@@ -255,7 +256,7 @@ type Outcome {
 
 // The diagnostics of `text` that matter to a snippet: a name it only introduces to show
 // a form is allowed to go unread.
-fn real_errors(text String) List[String] {
+fn real_errors(text &String) List[String] {
 	var found = List[String]()
 
 	for line in text.split("\n") {
@@ -270,7 +271,7 @@ fn real_errors(text String) List[String] {
 
 // Runs `ms <command> <file>` (`check` means `check --only types`) and returns the exit
 // code and what it printed.
-fn ms_run(ms, command, path String) Outcome {
+fn ms_run(ms, command, path &String) Outcome {
 	args := if command == "check" {
 		["check".clone(), "--only".clone(), "types".clone(), path.clone()]
 	} else {
@@ -290,7 +291,7 @@ fn ms_run(ms, command, path String) Outcome {
 // Checks a snippet. One that names its `given` parameters is a function body, wrapped;
 // one that does not is parsed as a module first, since it may hold only declarations,
 // and wrapped when that fails to parse.
-fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
+fn check_snippet(ms, scratch &String, e &Example, n Int) Outcome {
 	if not e.typed {
 		path := f"{scratch}/e{n}.ms"
 		void write_file(path.clone(), fragment_source(e, false)).wait().get()
@@ -311,7 +312,7 @@ fn check_snippet(ms, scratch String, e Example, n Int) Outcome {
 }
 
 // The reason a fragment is stale, or empty.
-fn fragment_verdict(ms, scratch String, e Example, n Int) String {
+fn fragment_verdict(ms, scratch &String, e &Example, n Int) String {
 	result := check_snippet(ms, scratch, e, n)
 	if not e.typed and not result.text.contains("parse:") { return "" }
 	if result.code == 0 { return "" }
@@ -320,7 +321,7 @@ fn fragment_verdict(ms, scratch String, e Example, n Int) String {
 }
 
 // The reason an example marked `error` is stale, or empty.
-fn error_verdict(ms, scratch String, e Example, n Int) String {
+fn error_verdict(ms, scratch &String, e &Example, n Int) String {
 	path := f"{scratch}/e{n}.ms"
 	void write_file(path.clone(), e.code).wait().get()
 
@@ -340,7 +341,7 @@ fn error_verdict(ms, scratch String, e Example, n Int) String {
 }
 
 // The reason an example is stale, or empty.
-fn verdict(ms, scratch String, e Example, n Int) String {
+fn verdict(ms, scratch &String, e &Example, n Int) String {
 	if e.mode == "fragment" { return fragment_verdict(ms, scratch, e, n) }
 	if e.mode == "error" { return error_verdict(ms, scratch, e, n) }
 
@@ -358,7 +359,7 @@ fn verdict(ms, scratch String, e Example, n Int) String {
 	return first_line(result.text)
 }
 
-fn first_line(text String) String {
+fn first_line(text &String) String {
 	for line in text.split("\n") {
 		if line.trim() != "" { return line.clone() }
 	}

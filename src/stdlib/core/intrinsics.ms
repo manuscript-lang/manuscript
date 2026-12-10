@@ -42,7 +42,7 @@ interface IntegerOperations[T IntegerTypes] {
 	// Converts to the exactly equal Decimal; no rounding occurs.
 	fn to_decimal() Decimal
 	// Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
-	fn compare(other T) Int
+	fn compare(other &T) Int
 	// Converts to Float32, rounding to the nearest binary32 value.
 	fn to_float32() Float32
 }
@@ -70,7 +70,7 @@ interface StringOperations {
 	// borrows the receiver: use it in place, or `.clone()` it to keep it.
 	hold fn chars() List[&String]
 	// Returns -1, 0 or 1 in lexical scalar order, without locale or normalization.
-	fn compare(other String) Int
+	fn compare(other &String) Int
 	// Splits at LF and CRLF, keeping interior empty lines and any standalone CR.
 	// Text that ends in a newline yields no extra empty item, and empty text returns
 	// an empty list. The result borrows the receiver: use it in place, or `.clone()`
@@ -79,13 +79,13 @@ interface StringOperations {
 	// Normalizes to the form named by `form`, which must be exactly `"NFC"`, `"NFD"`,
 	// `"NFKC"` or `"NFKD"`. `max_bytes` optionally bounds the UTF-8 output. An invalid
 	// form or negative bound returns `EINVAL`; exceeding the bound returns `EOVERFLOW`.
-	fn normalize(form String, max_bytes UInt?) String!
+	fn normalize(form &String, max_bytes UInt?) String!
 	// Concatenates text without changing either operand.
-	fn concat(other String) String
+	fn concat(other &String) String
 	// Tests whether the exact text occurs, without normalization.
-	fn contains(value String) Bool
+	fn contains(value &String) Bool
 	// Tests whether the receiver ends with this exact suffix.
-	fn ends_with(suffix String) Bool
+	fn ends_with(suffix &String) Bool
 	// Returns the text in full Unicode lowercase, independent of locale. The scalar
 	// length can change.
 	fn lower() String
@@ -97,15 +97,15 @@ interface StringOperations {
     An empty `old` matches at each scalar boundary, so `"ab".replace("", "-")` is `"-a-b-"`.
     Output beyond the string limit faults, as `concat` does; use `Regex.replace_all` for a bounded replacement.
     */
-	fn replace(old, new String) String
+	fn replace(old, new &String) String
 	// Counts the Unicode scalar values by scanning the text.
 	fn scalar_length() UInt
 	// Splits at every exact separator, keeping empty pieces. Empty text with a nonempty
 	// separator yields `[""]`; an empty separator splits into scalars. The pieces
 	// borrow the receiver: use them in place, or `.clone()` the result to keep it.
-	hold fn split(separator String) List[&String]
+	hold fn split(separator &String) List[&String]
 	// Tests whether the receiver begins with this exact prefix.
-	fn starts_with(prefix String) Bool
+	fn starts_with(prefix &String) Bool
 	// Returns the text in full Unicode uppercase, independent of locale. The scalar
 	// length can change.
 	fn upper() String
@@ -118,9 +118,9 @@ interface StringOperations {
     Output beyond the string limit faults, as `concat` does.
     Example: `"7".pad_start(3, "0")` is `"007"`.
     */
-	fn pad_start(target_length UInt, padding String = " ") String
+	fn pad_start(target_length UInt, padding &String = " ") String
 	// Pads on the right like `pad_start`. Example: `"id".pad_end(5, ".")` is `"id..."`.
-	fn pad_end(target_length UInt, padding String = " ") String
+	fn pad_end(target_length UInt, padding &String = " ") String
 	// Copies the bytes [start, end). Bounds outside the text clamp to it, and a start
 	// at or past the end gives `""`. A bound inside a scalar moves inward (start
 	// forward, end backward), so the result is always whole characters. The call never

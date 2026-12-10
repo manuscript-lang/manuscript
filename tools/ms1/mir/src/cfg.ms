@@ -14,7 +14,7 @@ export type Cfg {
 
 // Reverse post-order by depth-first search, then the dominators by Cooper, Harvey and
 // Kennedy.
-export fn build_cfg(f MirFunc) Cfg {
+export fn build_cfg(f &MirFunc) Cfg {
 	n := f.blocks.length()
 	var idom = [-1].repeated(n)
 	var rank = [-1].repeated(n)
@@ -99,7 +99,7 @@ export fn build_cfg(f MirFunc) Cfg {
 
 // Every block, each after the blocks that dominate it, then the unreachable ones: the
 // order a back end that needs a definition before its uses emits them in.
-export fn dominance_order(f MirFunc) List[Int] {
+export fn dominance_order(f &MirFunc) List[Int] {
 	var order = build_cfg(f).order
 	var seen = [false].repeated(f.blocks.length())
 	for b in order { seen[b] = true }

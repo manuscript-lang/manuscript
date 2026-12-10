@@ -10,7 +10,7 @@ import (
 // `if` that follows, belongs to the scope outside the statement. It used to be registered in the
 // statement's own scope, so the value was released when the statement ended and read
 // afterwards.
-fn read_text(path String) String {
+fn read_text(path &String) String {
 	data := read_file(path).wait().to_optional()
 	if data != null { return (data.decode_utf8() or "") }
 

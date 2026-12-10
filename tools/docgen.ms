@@ -46,7 +46,7 @@ type Snapshot {
 
 // ---- rendering ----
 
-fn kind_label(d Declaration) String {
+fn kind_label(d &Declaration) String {
 	// A native type with receiver signatures keeps its source kind, a type.
 	if d.kind == "interface" and d.declaration.starts_with("type ") {
 		return "Native type"
@@ -61,11 +61,11 @@ fn kind_label(d Declaration) String {
 	return d.kind.clone()
 }
 
-fn quote(text String) String {
+fn quote(text &String) String {
 	return stringify(text).get_or("\"\"")
 }
 
-fn introduction(path String) String {
+fn introduction(path &String) String {
 	if path == "prelude" {
 		return "Names available in every module; no import required.\n\n"
 	}
@@ -84,13 +84,13 @@ fn introduction(path String) String {
 	return ""
 }
 
-fn member_title(d Declaration, m Member) String {
+fn member_title(d &Declaration, m &Member) String {
 	if m.contract == "" { return f"{d.name}.{m.name}" }
 	return f"{d.name}.{m.contract}.{m.name}"
 }
 
 // One module as Markdown; `site` tags each heading with its kind for the book.
-fn render(module Module, site Bool) String {
+fn render(module &Module, site Bool) String {
 	var b = f"# {module.path}\n\n{introduction(module.path.clone())}"
 
 	for d in module.declarations {
@@ -120,7 +120,7 @@ fn render(module Module, site Bool) String {
 	return b
 }
 
-fn full_markdown(modules List[Module]) String {
+fn full_markdown(modules &List[Module]) String {
 	var b = "# Manuscript implemented standard library\n\nGenerated from the bundled standard-library declarations.\n\n"
 	for module in modules {
 		b += render(module.clone(), false)
@@ -131,7 +131,7 @@ fn full_markdown(modules List[Module]) String {
 // ---- the book's tree ----
 
 // `core.ms` and its siblings live in src/stdlib/core; everything else mirrors its import path.
-fn source_of(path, source_path String) String {
+fn source_of(path, source_path &String) String {
 	if path == "prelude" { return "src/stdlib/core/core.ms" }
 	if (
 		source_path == "core.ms" or source_path == "intrinsics.ms"
@@ -147,7 +147,7 @@ packages := ["collections", "concurrency", "data", "io", "math", "net", "os"]
 
 // The dashed name the page had before the reference mirrored source paths, for its
 // redirect.
-fn old_stem(module_path String) String {
+fn old_stem(module_path &String) String {
 	var path = module_path.clone()
 	if path.starts_with("@std/") {
 		path = path.slice(5, path.length()).clone()
@@ -167,7 +167,7 @@ fn old_stem(module_path String) String {
 	return path.replace("/", "-")
 }
 
-fn last_part(path String) String {
+fn last_part(path &String) String {
 	return (path.split("/").last() or "").clone()
 }
 
@@ -183,13 +183,13 @@ type Tree {
 // Adds a page, taking the two collections it changes rather than the whole tree so a
 // caller can walk another part of the tree meanwhile.
 fn put_page(
-	var files Map[String, String], var order List[String], path, body String
+	var files Map[String, String], var order List[String], path, body &String
 ) Void {
 	if not files.contains(path) { order.append(path.clone()) }
 	files[path.clone()] = body.clone()
 }
 
-fn var Tree.link(parent, line String) Void {
+fn var Tree.link(parent, line &String) Void {
 	if parent == "" {
 		self.index += line
 		return
@@ -201,7 +201,7 @@ fn var Tree.link(parent, line String) Void {
 
 // Registers the directories above a module path that the tree does not hold yet and
 // returns the deepest one.
-fn add_directories(var tree Tree, parts List[String]) String {
+fn add_directories(var tree Tree, parts &List[String]) String {
 	var parent = ""
 
 	for at in 0..parts.length() - 1 {
@@ -220,7 +220,7 @@ fn add_directories(var tree Tree, parts List[String]) String {
 	return parent
 }
 
-fn site_tree(modules List[Module]) Tree {
+fn site_tree(modules &List[Module]) Tree {
 	var tree = Tree(
 		files: Map[String, String](),
 		order: [],
@@ -284,22 +284,22 @@ placeholders := [
 ]
 ignored_words := "a an the this that these those it its s of for to from with without and or in on at by as is are be can may will field member method function operation case type declaration public exported native standard api value data object property describes describing represents returns holds provides gets sets has about information description documentation named called contains containing stores stored storing reports whether behavior behaviour contract fn record interface int int64 float float64 bool void never string bytes optional result list map set payload"
 
-fn is_upper(c String) Bool {
+fn is_upper(c &String) Bool {
 	return c >= "A" and c <= "Z"
 }
 
-fn is_lower(c String) Bool {
+fn is_lower(c &String) Bool {
 	return c >= "a" and c <= "z"
 }
 
-fn is_word(c String) Bool {
+fn is_word(c &String) Bool {
 	return (
 		is_upper(c.clone()) or is_lower(c.clone()) or (c >= "0" and c <= "9") or c > "~"
 	)
 }
 
 // Lowercase words of prose, camel-case names and snake_case names.
-fn description_words(text String) List[String] {
+fn description_words(text &String) List[String] {
 	var words = List[String]()
 	var current = ""
 	var previous = ""
@@ -325,7 +325,7 @@ fn description_words(text String) List[String] {
 }
 
 // `text` without its leading markup characters.
-fn without_markup(text String) String {
+fn without_markup(text &String) String {
 	var trimmed = text.clone()
 	while (
 		trimmed.starts_with("#") or trimmed.starts_with(" ") or trimmed.starts_with("`")
@@ -337,7 +337,7 @@ fn without_markup(text String) String {
 }
 
 // Whether every word of `words` is one of the entry's own name or a filler word.
-fn only_restates(entry Entry, words List[String]) Bool {
+fn only_restates(entry &Entry, words &List[String]) Bool {
 	var skipped = Set[String]()
 	for word in description_words(f"{entry.name} {entry.declaration}") {
 		skipped.add(word.clone())
@@ -351,7 +351,7 @@ fn only_restates(entry Entry, words List[String]) Bool {
 	return true
 }
 
-fn description_problem(entry Entry, doc String) String {
+fn description_problem(entry &Entry, doc &String) String {
 	raw := doc.trim()
 	text := raw.lower()
 	if text == "" { return "missing description" }
@@ -371,7 +371,7 @@ fn description_problem(entry Entry, doc String) String {
 }
 
 // `draft` with its description judged against `doc`.
-fn judged(draft Entry, doc String) Entry {
+fn judged(draft &Entry, doc &String) Entry {
 	problem := description_problem(draft.clone(), doc)
 	return Entry(
 		module: draft.module.clone(), declaration: draft.declaration.clone(),
@@ -381,7 +381,7 @@ fn judged(draft Entry, doc String) Entry {
 	)
 }
 
-fn draft_of(module, declaration, kind, name, contract String) Entry {
+fn draft_of(module, declaration, kind, name, contract &String) Entry {
 	return Entry(
 		module: module.clone(), declaration: declaration.clone(), kind: kind.clone(),
 		name: name.clone(), contract: contract.clone(), described: false,
@@ -389,7 +389,7 @@ fn draft_of(module, declaration, kind, name, contract String) Entry {
 	)
 }
 
-fn inventory(modules List[Module]) List[Entry] {
+fn inventory(modules &List[Module]) List[Entry] {
 	var entries = List[Entry]()
 
 	for module in modules {
@@ -416,7 +416,7 @@ fn inventory(modules List[Module]) List[Entry] {
 	return entries
 }
 
-fn description_key(e Entry) String {
+fn description_key(e &Entry) String {
 	return [
 		e.module.clone(), e.declaration.clone(), e.kind.clone(), e.name.clone(),
 		e.contract.clone()
@@ -425,7 +425,7 @@ fn description_key(e Entry) String {
 
 // Problems of the entries: every declaration and member must have a description passing
 // structural checks.
-fn check_descriptions(entries List[Entry]) List[String] {
+fn check_descriptions(entries &List[Entry]) List[String] {
 	var problems = List[String]()
 
 	for e in entries {
@@ -457,21 +457,21 @@ type Coverage {
 	declarations, members Counts
 }
 
-fn counts_of(entries List[Entry]) Counts {
+fn counts_of(entries &List[Entry]) Counts {
 	return Counts(
 		total: entries.length(), described: entries.filter(e => e.described).length(),
 		qualified: entries.filter(e => e.qualified).length()
 	)
 }
 
-fn coverage_of(entries List[Entry]) Coverage {
+fn coverage_of(entries &List[Entry]) Coverage {
 	return Coverage(
 		declarations: counts_of(entries.filter(e => e.kind == "declaration")),
 		members: counts_of(entries.filter(e => e.kind != "declaration"))
 	)
 }
 
-fn coverage_row(e Entry) String {
+fn coverage_row(e &Entry) String {
 	var row = f"    \{\n      \"module\": {quote(e.module.clone())},\n      \"declaration\": {quote(e.declaration.clone())},\n      \"kind\": {quote(e.kind.clone())},\n      \"name\": {quote(e.name.clone())}"
 	if e.contract != "" { row += f",\n      \"contract\": {quote(e.contract.clone())}" }
 	row += f",\n      \"described\": {flag(e.described)},\n      \"qualified\": {flag(e.qualified)}"
@@ -479,7 +479,7 @@ fn coverage_row(e Entry) String {
 	return f"{row}\n    \}"
 }
 
-fn coverage_json(entries List[Entry]) String {
+fn coverage_json(entries &List[Entry]) String {
 	c := coverage_of(entries.clone())
 	prelude := entries.any(e => e.module == "prelude")
 	listing := entries.map(e => coverage_row(e)).join(",\n")
@@ -488,14 +488,14 @@ fn coverage_json(entries List[Entry]) String {
 
 // ---- files ----
 
-fn parent_of(path String) String {
+fn parent_of(path &String) String {
 	parts := path.split("/")
 	if parts.length() < 2 { return "" }
 
 	return parts.slice(0, parts.length() - 1).get().join("/")
 }
 
-fn write_text(path, text String) Void! {
+fn write_text(path, text &String) Void! {
 	folder := parent_of(path.clone())
 	if folder != "" { create_directory(folder, recursive: true)? }
 	write_file(path, text, replace: true).wait()?
@@ -508,7 +508,7 @@ type Options {
 	static_dir String = "website/static"
 }
 
-fn options_of(words List[String]) Options! {
+fn options_of(words &List[String]) Options! {
 	var o = Options()
 	var at UInt = 0
 
@@ -543,7 +543,7 @@ fn options_of(words List[String]) Options! {
 }
 
 // Prints the coverage summary and fails when an entry lacks a qualified description.
-fn report_descriptions(entries List[Entry]) Void! {
+fn report_descriptions(entries &List[Entry]) Void! {
 	c := coverage_of(entries.clone())
 	note(
 		f"API descriptions: {c.declarations.described}/{c.declarations.total} declarations, {c.members.described}/{c.members.total} members (including prelude aliases)"
@@ -562,14 +562,14 @@ fn report_descriptions(entries List[Entry]) Void! {
 }
 
 // Writes the coverage report when one is asked for.
-fn write_coverage(o Options, entries List[Entry]) Void! {
+fn write_coverage(o &Options, entries &List[Entry]) Void! {
 	if o.coverage == "" { return ok(void) }
 
 	write_text(o.coverage.clone(), coverage_json(entries))?
 }
 
 // Rebuilds the book Markdown, a tree disposable so that removed routes are retired.
-fn write_site(o Options, modules List[Module], entries List[Entry]) Void! {
+fn write_site(o &Options, modules &List[Module], entries &List[Entry]) Void! {
 	if not o.downloads and exists(o.artifacts.clone()).get_or(false) {
 		remove(o.artifacts.clone(), recursive: true)?
 	}
@@ -587,20 +587,20 @@ fn write_site(o Options, modules List[Module], entries List[Entry]) Void! {
 }
 
 // The whole standard library as one Markdown file and as the JSON snapshot.
-fn write_downloads(o Options, modules List[Module], snapshot_text String) Void! {
+fn write_downloads(o &Options, modules &List[Module], snapshot_text &String) Void! {
 	write_text(f"{o.static_dir}/stdlib.md", full_markdown(modules.clone()))?
 	write_text(f"{o.static_dir}/stdlib.json", snapshot_text)?
 }
 
 // The JSON that `ms dev doc` prints.
-fn doc_snapshot(ms String) String! {
+fn doc_snapshot(ms &String) String! {
 	ran := run(ms.clone(), ["dev", "doc"]).wait()?
 	if ran.exit_code != 0 { return error(Error(f"{ms} doc failed")) }
 
 	return ok((ran.stdout.decode_utf8() or "").clone())
 }
 
-fn generate(ms String, o Options) Void! {
+fn generate(ms &String, o &Options) Void! {
 	snapshot_text := doc_snapshot(ms)?
 	snapshot := parse[Snapshot](snapshot_text.clone())?
 	modules := snapshot.modules.clone()

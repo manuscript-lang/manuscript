@@ -11,12 +11,12 @@ fn wrap(x Int) Int {
 	return m
 }
 
-fn cat(s String, i UInt) Int {
+fn cat(s &String, i UInt) Int {
 	if i >= s.length() { return -1 }
 	return s.scalar_at(i, default: -1)
 }
 
-fn sub(s String, a, b UInt) String {
+fn sub(s &String, a, b UInt) String {
 	if b <= a { return "" }
 	return s.view(a, b).clone()
 }
@@ -31,7 +31,7 @@ fn is_word(c Int) Bool => is_ident_start(c) or is_digit(c) or c == 46
 
 fn is_ws(c Int) Bool => c == 32 or c == 9 or c == 13
 
-fn is_ident(t String) Bool {
+fn is_ident(t &String) Bool {
 	if t.length() == 0 { return false }
 	if not is_ident_start(cat(t, 0)) { return false }
 
@@ -41,7 +41,7 @@ fn is_ident(t String) Bool {
 	return true
 }
 
-fn reg_index(t String) UInt? {
+fn reg_index(t &String) UInt? {
 	if t == "sp" { return 8 }
 	if t == "bp" { return 9 }
 
@@ -53,7 +53,7 @@ fn reg_index(t String) UInt? {
 	return null
 }
 
-fn char_lit_len(s String, i UInt) UInt {
+fn char_lit_len(s &String, i UInt) UInt {
 	c1 := cat(s, i + 1)
 	if c1 == 92 and cat(s, i + 3) == 39 { return 4 }
 	if c1 != -1 and c1 != 92 and c1 != 39 and cat(s, i + 2) == 39 { return 3 }
@@ -61,7 +61,7 @@ fn char_lit_len(s String, i UInt) UInt {
 	return 1
 }
 
-fn strip_comment(s String) String {
+fn strip_comment(s &String) String {
 	n := s.length()
 	var i UInt = 0
 
@@ -100,7 +100,7 @@ fn strip_comment(s String) String {
 	return s.clone()
 }
 
-fn split_ops(args String) List[String] {
+fn split_ops(args &String) List[String] {
 	var out = List[String]()
 	if args == "" { return out }
 
@@ -163,9 +163,9 @@ type Sym {
 	state Int
 }
 
-fn bad_op(t String) Error => Error(f"invalid operand '{t}'")
+fn bad_op(t &String) Error => Error(f"invalid operand '{t}'")
 
-fn split_terms(inner String) List[Term] {
+fn split_terms(inner &String) List[Term] {
 	var out = List[Term]()
 	n := inner.length()
 	var start UInt = 0
@@ -193,7 +193,7 @@ fn split_terms(inner String) List[Term] {
 	return out
 }
 
-fn parse_operand(t String) Opnd! {
+fn parse_operand(t &String) Opnd! {
 	if t == "" { return error(bad_op(t)) }
 
 	r := reg_index(t)
@@ -232,7 +232,7 @@ fn parse_operand(t String) Opnd! {
 	return ok(Opnd(kind: 1, reg: null, text: t.clone(), terms: List[Term]()))
 }
 
-fn mnemonic(name String) Int {
+fn mnemonic(name &String) Int {
 	names := [
 		"mov", "add", "sub", "mul", "div", "mod", "and", "or", "xor", "shl", "shr",
 		"sar", "cmp", "neg", "not", "inc", "dec", "lea", "push", "pop", "jmp", "je",
@@ -255,7 +255,7 @@ fn expected_count(op Int) UInt {
 	return 1
 }
 
-fn classes_ok(op Int, a, b Opnd) Bool {
+fn classes_ok(op Int, a, b &Opnd) Bool {
 	if op == 0 {
 		if a.kind == 0 { return true }
 		if a.kind == 2 { return b.kind != 2 }
@@ -274,7 +274,7 @@ fn classes_ok(op Int, a, b Opnd) Bool {
 	return true
 }
 
-fn parse_digits(t String) Int {
+fn parse_digits(t &String) Int {
 	if t == "" { return -1 }
 
 	var v = 0
@@ -300,7 +300,7 @@ type Asm {
 	cur_line UInt = 0
 }
 
-fn var Asm.define(name String, sym Sym) Void! {
+fn var Asm.define(name &String, sym &Sym) Void! {
 	if reg_index(name) != null { return error(Error(f"reserved name '{name}'")) }
 	if self.syms.get(name) != null {
 		return error(Error(f"duplicate symbol '{name}'"))
@@ -309,9 +309,9 @@ fn var Asm.define(name String, sym Sym) Void! {
 	self.syms[name.clone()] = sym.clone()
 }
 
-fn inval(disp String) Error => Error(f"invalid expression '{disp}'")
+fn inval(disp &String) Error => Error(f"invalid expression '{disp}'")
 
-fn var Asm.sym_value(name String) Int! {
+fn var Asm.sym_value(name &String) Int! {
 	var found = false
 	var is_equ = false
 	var state = 0
@@ -343,7 +343,7 @@ fn var Asm.sym_value(name String) Int! {
 	return ok(v)
 }
 
-fn var Asm.word_value(word, disp String) Int! {
+fn var Asm.word_value(word, disp &String) Int! {
 	c := cat(word, 0)
 
 	if is_digit(c) {
@@ -387,7 +387,7 @@ fn var Asm.word_value(word, disp String) Int! {
 	return error(inval(disp))
 }
 
-fn var Asm.eval(text0, disp String) Int! {
+fn var Asm.eval(text0, disp &String) Int! {
 	text := text0.trim()
 	n := text.length()
 	var i UInt = 0
@@ -468,7 +468,7 @@ fn var Asm.eval(text0, disp String) Int! {
 	return ok(acc)
 }
 
-fn var Asm.eval_mem(o Opnd) Int! {
+fn var Asm.eval_mem(o &Opnd) Int! {
 	var sum = 0
 
 	for t in o.terms {
@@ -484,7 +484,7 @@ fn var Asm.eval_mem(o Opnd) Int! {
 	return ok(sum)
 }
 
-fn parse_string(t String) List[Int]! {
+fn parse_string(t &String) List[Int]! {
 	n := t.length()
 	if n < 2 or cat(t, 0) != 34 or cat(t, n - 1) != 34 {
 		return error(Error("invalid string"))
@@ -536,7 +536,7 @@ fn var Asm.add_data(count UInt, value Int) Void! {
 	return ok()
 }
 
-fn var Asm.directive(line UInt, word, args String) Void! {
+fn var Asm.directive(line UInt, word, args &String) Void! {
 	if word == ".text" or word == ".data" {
 		if args != "" { return error(bad_op(args)) }
 
@@ -621,7 +621,7 @@ fn var Asm.directive(line UInt, word, args String) Void! {
 	return error(Error(f"unknown directive '{word}'"))
 }
 
-fn var Asm.line(line UInt, raw String) Void! {
+fn var Asm.line(line UInt, raw &String) Void! {
 	s := strip_comment(raw)
 	n := s.length()
 	var pos UInt = 0
@@ -766,7 +766,7 @@ type Vm {
 	wrote Bool = false
 }
 
-fn var Vm.fail(move msg String) Void {
+fn var Vm.fail(msg String) Void {
 	if self.trap == "" { self.trap = msg }
 }
 
@@ -828,7 +828,7 @@ fn var Vm.pop() Int {
 	return v
 }
 
-fn var Vm.emit(s String, lastc Int) Void {
+fn var Vm.emit(s &String, lastc Int) Void {
 	self.out += s
 	self.last = lastc
 	self.wrote = true
@@ -993,7 +993,7 @@ fn var Vm.step() Void {
 	self.pc = next
 }
 
-fn parse_input(lines List[String]) List[Int] {
+fn parse_input(lines &List[String]) List[Int] {
 	var out = List[Int]()
 
 	for ln in lines {

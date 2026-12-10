@@ -101,10 +101,33 @@ MsTy ms_ty_intern(MsTyTable *table, const MsTyDesc *desc) {
   return row;
 }
 
+uint8_t ms_ty_param_flags(const MsTyTable *table, uint8_t flags, MsTy ty) {
+  const bool plain = (flags & MS_PARAM_MOVE) != 0 && ty != MS_TY_NONE && ms_ty_kind(table, ty) != MS_TY_FUNCTION &&
+                     ms_ty_is_plain_scalar(table, ty);
+  return plain ? (uint8_t)(flags & ~MS_PARAM_MOVE) : flags;
+}
+
+static bool takes_plain_value(const MsTyTable *table, const MsTyParam *param) {
+  return ms_ty_param_flags(table, param->flags, param->ty) != param->flags;
+}
+
 MsTy ms_ty_function(MsTyTable *table, MsNames *names, const MsTyParam *params, uint32_t param_count, MsTy result, bool result_ref) {
   const MsName fn = ms_names_intern(names, ms_span_of_text("fn"));
-  return ms_ty_intern(table, &(MsTyDesc){.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params,
-                                         .param_count = param_count, .result = result, .result_ref = result_ref});
+  bool plain = false;
+  for (uint32_t i = 0; i < param_count; i++) plain = plain || takes_plain_value(table, &params[i]);
+  MsTyParamList normal = {0};
+  if (plain) {
+    for (uint32_t i = 0; i < param_count; i++) {
+      MsTyParam entry = params[i];
+      entry.flags = ms_ty_param_flags(table, entry.flags, entry.ty);
+      ms_ty_param_list_push(&normal, entry);
+    }
+    params = normal.ptr;
+  }
+  const MsTy ty = ms_ty_intern(table, &(MsTyDesc){.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params,
+                                                  .param_count = param_count, .result = result, .result_ref = result_ref});
+  ms_ty_param_list_free(&normal);
+  return ty;
 }
 
 MsTy ms_ty_shape(MsTyTable *table, MsTy ty) {
@@ -227,6 +250,28 @@ enum { SHOW_NODE_BUDGET = 64 };
 typedef struct Show { int budget; bool sugar; } Show;
 static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty, Show *show);
 
+bool ms_ty_is_plain_scalar(const MsTyTable *table, MsTy ty) {
+  if (ms_ty_is(table, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(table, ty) == 1)
+    return ms_ty_is_plain_scalar(table, ms_ty_args(table, ty)[0]);
+  const MsTyKind kind = ms_ty_kind(table, ty);
+  if (kind == MS_TY_PRIMITIVE) return !ms_ty_is(table, ty, MS_BUILTIN_String);
+  return kind == MS_TY_NATIVE && (ms_ty_is(table, ty, MS_BUILTIN_Decimal) || ms_ty_is(table, ty, MS_BUILTIN_Ptr) ||
+                                  ms_ty_is(table, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(table, ty, MS_BUILTIN_CFn));
+}
+
+bool ms_ty_param_borrows(const MsTyTable *table, uint8_t flags, MsTy ty) {
+  return ty != MS_TY_NONE && ms_ty_kind(table, ty) != MS_TY_FUNCTION && (flags & (MS_PARAM_MOVE | MS_PARAM_VAR)) == 0 &&
+         !ms_ty_is_plain_scalar(table, ty);
+}
+
+void ms_ty_show_param_mode(MsStrBuild *out, const MsTyTable *table, uint8_t flags, MsTy ty) {
+  const bool callback = ty != MS_TY_NONE && ms_ty_kind(table, ty) == MS_TY_FUNCTION;
+  ms_strbuild_append_text(out, (flags & MS_PARAM_HOLD) != 0 ? "hold " : "");
+  ms_strbuild_append_text(out, callback && (flags & MS_PARAM_MOVE) != 0 ? "move " : "");
+  ms_strbuild_append_text(out, (flags & MS_PARAM_VAR) != 0 ? "var " : "");
+  ms_strbuild_append_text(out, ms_ty_param_borrows(table, flags, ty) ? "&" : "");
+}
+
 static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty, Show *show) {
   if (show->budget == 0) { ms_strbuild_append_utf8(out, 0x2026); return; }
   show->budget--;
@@ -236,9 +281,7 @@ static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *ta
     const MsTyParam *params = ms_ty_params(table, ty);
     for (size_t i = 0; i < ms_ty_param_count(table, ty); i++) {
       if (i > 0) ms_strbuild_append_text(out, ", ");
-      ms_strbuild_append_text(out, (params[i].flags & MS_PARAM_HOLD) != 0 ? "hold " : "");
-      ms_strbuild_append_text(out, (params[i].flags & MS_PARAM_MOVE) != 0 ? "move " : "");
-      ms_strbuild_append_text(out, (params[i].flags & MS_PARAM_VAR) != 0 ? "var " : "");
+      ms_ty_show_param_mode(out, table, params[i].flags, params[i].ty);
       show_node(out, names, table, params[i].ty, show);
     }
     ms_strbuild_append_text(out, ") ");
@@ -292,6 +335,7 @@ static MsTy substitute(MsTyTable *table, MsTy ty, const Binding *binding) {
     const MsTy after = substitute(table, p.ty, binding);
     changed = changed || after != p.ty;
     p.ty = after;
+    p.flags = ms_ty_param_flags(table, p.flags, after);
     ms_ty_param_list_push(&table->param_scratch, p);
   }
   const MsTy result = row.result == MS_TY_NONE ? MS_TY_NONE : substitute(table, row.result, binding);

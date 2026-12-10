@@ -1,6 +1,6 @@
 // conform: tags=optional,ownership
 // conform: phase=run
-fn take(input String?) UInt {
+fn take(input &String?) UInt {
 	return (input or "").length()
 }
 

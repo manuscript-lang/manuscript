@@ -17,11 +17,11 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn checked(src String) HirModule {
+fn checked(src &String) HirModule {
 	return check_ast(parse(0, src))
 }
 
-fn local(hir HirModule, func Int, name String) UInt32 {
+fn local(hir &HirModule, func Int, name &String) UInt32 {
 	for i in 0..hir.funcs[func].local_names.length() {
 		if hir.funcs[func].local_names[i] == name { return i.to_uint32() or 0 }
 	}
@@ -29,7 +29,7 @@ fn local(hir HirModule, func Int, name String) UInt32 {
 }
 
 // The state of `place` after the events of every block that returns, joined.
-fn state_at_exit(flow Flow, place UInt32) UInt8 {
+fn state_at_exit(flow &Flow, place UInt32) UInt8 {
 	facts := analyze(flow)
 	var joined = ST_MOVED
 	var first = true

@@ -14,7 +14,7 @@ import (
 // For each function of `hir` by index, the effects it reaches, sorted. Only functions
 // of the standard library are followed; a project function's own effects are the map
 // facts'.
-export fn std_effects(graph ProjectGraph, hir HirModule) List[List[String]] {
+export fn std_effects(graph &ProjectGraph, hir &HirModule) List[List[String]] {
 	roots := roots_by_file(hir, graph.modules.length())
 	var reached = hir.funcs.map(_f => List[String]())
 	var edges = hir.funcs.map(_f => List[Int]())

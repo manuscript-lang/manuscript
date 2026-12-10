@@ -2,7 +2,7 @@
 // conform: phase=run
 import print from "@std/core.ms"
 
-fn tally(text String) UInt {
+fn tally(text &String) UInt {
 	var total UInt = 0
 
 	for c in text.chars() {

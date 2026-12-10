@@ -9,7 +9,7 @@ import (
 
 extern fn snprintf(buf Ptr[CChar], size CSize, fmt ConstPtr[CChar], ...) CInt
 
-fn format_int(fmt String, value CInt) String! {
+fn format_int(fmt &String, value CInt) String! {
 	mem := c_memory[CChar](64)?
 	pattern := c_str(fmt)?
 	written := snprintf(mem.pointer(), 64, pattern.pointer(), value)

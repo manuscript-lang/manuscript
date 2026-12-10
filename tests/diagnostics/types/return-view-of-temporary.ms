@@ -4,7 +4,7 @@
 // function returns; returning that view would hand the caller freed memory. Copy it
 // with
 // `.clone()`.
-fn header(source String) String {
+fn header(source &String) String {
 	for line in source.lines() {
 		if line.starts_with("// removed") {
 			return line.slice(3, line.length()).trim()

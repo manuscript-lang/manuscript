@@ -27,13 +27,13 @@ import (
 	run_trials from "./trials.ms",
 )
 
-fn build_c(source, out String, flags List[String]) Void! {
+fn build_c(source, out &String, flags &List[String]) Void! {
 	var args = ["-O2", "-std=c11", "-ffp-contract=off"].concat(flags)
 	args = args.concat([source.clone(), "-o", out.clone()])
 	void must(f"cc {source}", capture(env("CC", "cc"), args))?
 }
 
-fn run(suite String, n Int, work String) String! {
+fn run(suite &String, n Int, work &String) String! {
 	here := f"bench/perf/{suite}"
 	for dir in ["go", "ms", "rust"] {
 		copy(

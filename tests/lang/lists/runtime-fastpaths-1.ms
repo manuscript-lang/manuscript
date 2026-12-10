@@ -13,7 +13,7 @@ fn compare(left, right Int) Int {
 	return 0
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 

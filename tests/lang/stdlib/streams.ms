@@ -8,7 +8,7 @@ import (
 	expect_equal, expect_error, expect_ok from "@std/test/test.ms",
 )
 
-fn upper(chunk Bytes) Bytes {
+fn upper(chunk &Bytes) Bytes {
 	return (chunk.decode_utf8() or "").upper().to_bytes()
 }
 

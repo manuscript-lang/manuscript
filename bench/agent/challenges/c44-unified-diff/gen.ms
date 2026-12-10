@@ -13,7 +13,7 @@ type Op {
 	mark, text String
 }
 
-fn script(a, b List[String]) List[Op] {
+fn script(a, b &List[String]) List[Op] {
 	n := a.length()
 	m := b.length()
 	var table = List[List[UInt]]()
@@ -75,7 +75,7 @@ fn rng(start, ln UInt) String {
 	return if ln == 1 { f"{s}" } else { f"{s},{ln}" }
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var lines = s.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1] == "" { lines.pop() }
 
@@ -130,14 +130,14 @@ fn solve(s String) String {
 	return out.map(x => x + "\n").join("")
 }
 
-fn mk(a, b List[String], c Int, na, nb String) String {
+fn mk(a, b &List[String], c Int, na, nb &String) String {
 	return (
 		f"{na} {nb} {c} {a.length()} {b.length()}\n"
 		+ a.concat(b).map(x => x + "\n").join("")
 	)
 }
 
-fn case3(name String, a, b List[String], c Int) GenCase {
+fn case3(name &String, a, b &List[String], c Int) GenCase {
 	s := mk(a, b, c, "a.txt", "b.txt")
 	return make_case(name, s, solve(s))
 }
@@ -157,7 +157,7 @@ fn doc(var rnd Random, n Int) List[String] {
 	return out
 }
 
-fn edit(var rnd Random, a List[String], k UInt) List[String] {
+fn edit(var rnd Random, a &List[String], k UInt) List[String] {
 	var b = a.clone()
 	pool := words_pool()
 
@@ -184,7 +184,7 @@ fn edit(var rnd Random, a List[String], k UInt) List[String] {
 }
 
 // `base` with the lines at `changes[k].0` replaced by `changes[k].1`.
-fn at(base List[String], places List[UInt], values List[String]) List[String] {
+fn at(base &List[String], places &List[UInt], values &List[String]) List[String] {
 	var out = base.clone()
 	for k in 0..places.length() { out[places[k]] = values[k].clone() }
 	return out

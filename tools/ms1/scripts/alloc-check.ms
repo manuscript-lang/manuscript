@@ -30,7 +30,7 @@ solitary := ["@std/os/", "@std/net/", "@std/process", "@std/time", "@std/concurr
 reports := ["double free", "free(): ", "corrupted", "invalid pointer", "malloc(): "]
 
 // Whether `source` is a fixture that records a plain passing `test` run.
-fn plain_test(source String) Bool {
+fn plain_test(source &String) Bool {
 	if not source.contains("conform: phase=test") { return false }
 	if not source.contains("expect-exit: 0") { return false }
 
@@ -41,7 +41,7 @@ fn plain_test(source String) Bool {
 }
 
 // The fixtures of `dir` (paths relative to the working directory).
-fn fixtures(dir String) List[String] {
+fn fixtures(dir &String) List[String] {
 	var files = List[String]()
 
 	for f in glob(dir.clone(), GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
@@ -59,7 +59,7 @@ fn fixtures(dir String) List[String] {
 
 // The memory-corruption lines `ms1 test files` printed, or one line for a run that
 // timed out (a program hung at exit).
-fn sweep(ms1 String, files List[String]) List[String] {
+fn sweep(ms1 &String, files &List[String]) List[String] {
 	var found = List[String]()
 	names := files.join(" ")
 	var args = ["test"]

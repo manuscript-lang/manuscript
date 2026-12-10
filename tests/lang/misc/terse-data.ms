@@ -7,11 +7,11 @@ import (
 
 fn subtract(amount Int, deduction Int = 1) Int => amount - deduction
 
-fn first[T](hold left T, right T) &T => left
+fn first[T](hold left &T, right &T) &T => left
 
-fn size(values Map[String, Int]) UInt => values.length()
+fn size(values &Map[String, Int]) UInt => values.length()
 
-fn optional_size(values Map[String, Int]?) UInt => (
+fn optional_size(values &Map[String, Int]?) UInt => (
 	values or panic("called get() on null")
 ).length()
 
@@ -69,7 +69,7 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 

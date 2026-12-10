@@ -55,7 +55,7 @@ fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], ulen, deadline Int) Bo
 
 // Reads and serves the next request. Returns whether the connection can serve another.
 fn serve_next_h1_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim H1Limits, var rh H1RawHdrs
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim &H1Limits, var rh H1RawHdrs
 ) Bool {
 	var req_deadline = -1
 

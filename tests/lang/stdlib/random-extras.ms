@@ -56,7 +56,7 @@ test "seeded weighted_choice follows the weights" {
 	expect_true(heavy > 140)?
 }
 
-fn discard[T](value T) Void {
+fn discard[T](value &T) Void {
 	return
 }
 

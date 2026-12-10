@@ -1,6 +1,6 @@
 // conform: tags=ownership
 // conform: phase=run
-fn r(hold s String) &String {
+fn r(hold s &String) &String {
 	return s
 }
 

@@ -10,11 +10,11 @@ interface Taken {
 	move fn take() UInt
 }
 
-fn sink(move s Name) UInt => s.text.length()
+fn sink(s Name) UInt => s.text.length()
 
 fn move Name.take() UInt => sink(self)
 
-fn took(move x Taken) UInt => x.take()
+fn took(x Taken) UInt => x.take()
 
 fn main() Void {
 	print(

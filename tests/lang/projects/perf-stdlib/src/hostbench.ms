@@ -55,7 +55,7 @@ fn bench_archive() Void {
 	}
 }
 
-fn bench_unpack(packed Bytes) Void {
+fn bench_unpack(packed &Bytes) Void {
 	bench(
 		"archive.zip_unpack",
 		2000,
@@ -87,7 +87,7 @@ fn move Whole.close() Void! {
 	return ok()
 }
 
-fn count_events(data Bytes) Int {
+fn count_events(data &Bytes) Int {
 	var events = sse_events(ReadStream[Bytes](Whole(data, false)))
 	var count = 0
 

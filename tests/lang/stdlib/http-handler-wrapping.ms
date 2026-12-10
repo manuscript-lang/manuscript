@@ -12,7 +12,7 @@ import (
 	expect_ok from "@std/test/test.ms",
 )
 
-fn echo(request HttpRequest) HttpResponse {
+fn echo(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: request.path.to_bytes())
 }
 
@@ -29,7 +29,7 @@ fn routed() fn(var HttpExchange) Void! {
 	}
 }
 
-fn get(url String) String! {
+fn get(url &String) String! {
 	response := expect_ok(request(method: HttpMethod.Get, url: url))?
 	text := response.body.decode_utf8()
 	if text != null { return ok(text) }

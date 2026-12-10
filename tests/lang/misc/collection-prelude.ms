@@ -15,9 +15,9 @@ type Point {
 
 fn roll(i Int) Int! => ok(i)
 
-fn count(values List[String]) Int => (values.length().to_int() or 0)
+fn count(values &List[String]) Int => (values.length().to_int() or 0)
 
-fn update[K Hashable, V Clonable](var values Map[K, V], key K, value V) Map[K, V] {
+fn update[K Hashable, V Clonable](var values Map[K, V], key &K, value &V) Map[K, V] {
 	values.add(key, value)
 	return values.clone()
 }
@@ -136,7 +136,7 @@ test "map add captures receivers and arguments in written order" {
 	expect_false(order != 2 or original[6] != 7)?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-exit: 0

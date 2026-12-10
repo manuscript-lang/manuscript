@@ -8,7 +8,7 @@ interface Read[V] {
 }
 
 interface Same[V Equal] {
-	fn same(other V) Bool
+	fn same(other &V) Bool
 }
 
 type Box[T Clonable] {
@@ -19,7 +19,7 @@ fn Box[T].get() T {
 	return self.value.clone()
 }
 
-fn Box[T Equal].same(other T) Bool {
+fn Box[T Equal].same(other &T) Bool {
 	return self.value == other
 }
 
@@ -27,7 +27,7 @@ type Matching[T Equal] {
 	value T
 }
 
-fn Matching[T Equal].same(other T) Bool {
+fn Matching[T Equal].same(other &T) Bool {
 	return self.value == other
 }
 
@@ -44,7 +44,7 @@ fn identity(value Int) Int {
 	return value
 }
 
-fn read[T Clonable](box Box[T]) T {
+fn read[T Clonable](box &Box[T]) T {
 	return box.get()
 }
 

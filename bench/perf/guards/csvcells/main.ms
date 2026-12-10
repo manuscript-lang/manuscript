@@ -10,7 +10,7 @@ fn main() Void {
 
 	var cells UInt = 0
 	var total = 0
-	count := fn(row, col UInt, cell String) Void {
+	count := fn(row, col UInt, cell &String) Void {
 		if col == 3 {
 			total += cell.parse_int() or 0
 		} else {

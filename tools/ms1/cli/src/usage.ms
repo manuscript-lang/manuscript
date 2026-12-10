@@ -16,7 +16,7 @@ export type UsageProblem {
 }
 
 // What a flag that takes a value asks for when it is last.
-fn value_hint(flag String) String {
+fn value_hint(flag &String) String {
 	if flag == "update" or flag == "as" { return "a package name such as @pg" }
 	if flag == "version" { return "a requirement such as 1.2" }
 	if flag == "tag" { return "a tag" }
@@ -25,12 +25,12 @@ fn value_hint(flag String) String {
 	return "a value"
 }
 
-fn problem(text String, status Int) UsageProblem? {
+fn problem(text &String, status Int) UsageProblem? {
 	return UsageProblem(f"{text}\n", status, false)
 }
 
 // `ms install`, `ms add` and `ms remove`: "ms X: ..." wording.
-fn package_problem(command Command, args List[String]) UsageProblem? {
+fn package_problem(command &Command, args &List[String]) UsageProblem? {
 	name := command.name.clone()
 	var count = 0
 	var at = 0
@@ -79,7 +79,7 @@ fn package_problem(command Command, args List[String]) UsageProblem? {
 	return null
 }
 
-fn init_problem(command Command, args List[String]) UsageProblem? {
+fn init_problem(command &Command, args &List[String]) UsageProblem? {
 	var directories = 0
 
 	for arg in args {
@@ -99,7 +99,7 @@ fn init_problem(command Command, args List[String]) UsageProblem? {
 	return null
 }
 
-fn dev_problem(args List[String]) UsageProblem? {
+fn dev_problem(args &List[String]) UsageProblem? {
 	if args.is_empty() { return UsageProblem(help_page_text("dev"), 0, true) }
 	if args[0] == "doc" and args.length() > 1 {
 		return problem(
@@ -113,7 +113,7 @@ fn dev_problem(args List[String]) UsageProblem? {
 
 // The usage error for command line `all` (command first), or null when the command
 // parses it itself.
-export fn usage_problem(root Command, all List[String]) UsageProblem? {
+export fn usage_problem(root &Command, all &List[String]) UsageProblem? {
 	if all.is_empty() { return null }
 
 	found := child_of(root, all[0])

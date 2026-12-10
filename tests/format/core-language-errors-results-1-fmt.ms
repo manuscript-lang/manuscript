@@ -8,7 +8,7 @@ enum DiscountError {
 	InvalidPercent
 }
 
-fn discount(price Decimal, percent Decimal) Decimal! {
+fn discount(price &Decimal, percent &Decimal) Decimal! {
 	if price < 0d {
 		return error(InvalidPrice)
 	}
@@ -26,7 +26,7 @@ fn discount(price Decimal, percent Decimal) Decimal! {
 // expect-formatted: \tInvalidPercent
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn discount(price, percent Decimal) Decimal! {
+// expect-formatted: fn discount(price, percent &Decimal) Decimal! {
 // expect-formatted: \tif price < 0d {
 // expect-formatted: \t\treturn error(InvalidPrice)
 // expect-formatted: \t}

@@ -11,7 +11,7 @@ type Holder {
 	label String
 }
 
-fn make(hold names List[String]) Holder {
+fn make(hold names &List[String]) Holder {
 	return Holder(Cursor(names, 1), "x")
 }
 

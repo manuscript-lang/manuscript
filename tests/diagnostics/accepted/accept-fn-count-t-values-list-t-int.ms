@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn count[T](values List[T]) UInt => return values.length()
+fn count[T](values &List[T]) UInt => return values.length()
 
 fn probe() UInt {
 	values := [1, 2, 3]

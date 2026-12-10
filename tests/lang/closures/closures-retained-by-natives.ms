@@ -17,16 +17,16 @@ fn churn(n UInt) UInt {
 	return t
 }
 
-fn dflt(move s String, move o (fn() String)?) fn() String {
+fn dflt(s String, o (fn() String)?) fn() String {
 	return o or (() => s + "d")
 }
 
-fn mk(move s String, move o (fn() String)?) Box {
+fn mk(s String, o (fn() String)?) Box {
 	h := o or (() => s + "x")
 	return Box(f: h)
 }
 
-fn mk2(m Map[UInt, fn() String], move s String) List[fn() String] {
+fn mk2(m &Map[UInt, fn() String], s String) List[fn() String] {
 	var out = List[fn() String]()
 	if m.get(7) == null { out.append(() => s + "y") }
 	return out

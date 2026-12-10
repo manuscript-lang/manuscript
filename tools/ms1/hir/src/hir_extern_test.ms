@@ -8,7 +8,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn check_single(src String) HirModule {
+fn check_single(src &String) HirModule {
 	graph := ProjectGraph(
 		modules: [Module(
 			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],

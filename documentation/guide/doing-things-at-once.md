@@ -14,11 +14,11 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn count_rows(text String) UInt {
+fn count_rows(text &String) UInt {
     return text.split("\n").filter(line => not line.is_empty()).length()
 }
 
-fn run(paths List[String]) UInt! {
+fn run(paths &List[String]) UInt! {
     reads := paths.map(path => read_file(path))
     files := wait_all(reads)?
     var rows UInt = 0

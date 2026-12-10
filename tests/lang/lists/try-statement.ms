@@ -32,7 +32,7 @@ fn discarded(n Int) Int! {
 	return ok(7)
 }
 
-fn code(r Int!) Int {
+fn code(r &Int!) Int {
 	return r.clone().get_or(-1)
 }
 
@@ -46,7 +46,7 @@ fn chained(n Int) Int! {
 	return ok(b)
 }
 
-fn in_loop(values List[Int]) Int! {
+fn in_loop(values &List[Int]) Int! {
 	var sum = 0
 	for v in values {
 		sum += parse(v)?

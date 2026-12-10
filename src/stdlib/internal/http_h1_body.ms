@@ -33,13 +33,13 @@ fn fed(progress Bool, used UInt) H1BodyFeedResult {
 }
 
 // The result of a fault found after reading `used` bytes.
-fn faulted(used UInt, text String) H1BodyFeedResult {
+fn faulted(used UInt, text &String) H1BodyFeedResult {
 	return H1BodyFeedResult(
 		ok: false, progress: true, used: used, error_text: text.clone()
 	)
 }
 
-fn u8(hold b Bytes, i UInt) Int {
+fn u8(hold b &Bytes, i UInt) Int {
 	return b[i].to_int()
 }
 
@@ -49,7 +49,7 @@ fn is_blank(b Int) Bool {
 
 // The size in a chunk-size line, ignoring extensions and blanks around the digits, or
 // -1.
-fn parse_chunk_size_slice(hold bv Bytes) Int {
+fn parse_chunk_size_slice(hold bv &Bytes) Int {
 	var end UInt = bv.index_of_byte(59, 0) or bv.length()
 	var start UInt = 0
 	while start < end and is_blank(u8(bv, start)) { start += 1 }
@@ -68,12 +68,12 @@ fn parse_chunk_size_slice(hold bv Bytes) Int {
 	return val
 }
 
-fn has_bare_cr(hold bv Bytes) Bool {
+fn has_bare_cr(hold bv &Bytes) Bool {
 	return bv.index_of_byte(13, 0) != null
 }
 
 // Whether a trailer line is `token: value` with a plain value.
-fn valid_trailer_slice(hold bv Bytes) Bool {
+fn valid_trailer_slice(hold bv &Bytes) Bool {
 	colon := bv.index_of_byte(58, 0) or 0
 	if colon == 0 { return false }
 
@@ -197,7 +197,7 @@ fn var H1BodyDecoder.control_byte(b Int) String {
 }
 
 // Moves chunk data from `raw[used..]` to `out`; returns how many bytes it took.
-fn var H1BodyDecoder.take_data(hold raw Bytes, used UInt, var out BytesBuilder) UInt {
+fn var H1BodyDecoder.take_data(hold raw &Bytes, used UInt, var out BytesBuilder) UInt {
 	avail := raw.length() - used
 	take := if avail < self.remaining { avail } else { self.remaining }
 
@@ -216,7 +216,7 @@ fn var H1BodyDecoder.take_data(hold raw Bytes, used UInt, var out BytesBuilder) 
 
 // Feeds chunked input to the decoder.
 fn var H1BodyDecoder.feed_chunked(
-	hold raw Bytes, var out BytesBuilder
+	hold raw &Bytes, var out BytesBuilder
 ) H1BodyFeedResult {
 	var used UInt = 0
 	var progress = false
@@ -248,7 +248,7 @@ export fn h1_body_new(mode Int, remaining UInt) H1BodyDecoder {
 	)
 }
 
-export fn h1_body_is_done(hold dec H1BodyDecoder) Bool {
+export fn h1_body_is_done(hold dec &H1BodyDecoder) Bool {
 	if dec.mode == H1_BODY_NONE { return true }
 	if dec.mode == H1_BODY_LENGTH { return dec.remaining == 0 }
 	if dec.mode == H1_BODY_CHUNKED { return dec.state == H1_DEC_DONE }
@@ -257,7 +257,7 @@ export fn h1_body_is_done(hold dec H1BodyDecoder) Bool {
 }
 
 export fn h1_body_feed(
-	var dec H1BodyDecoder, hold raw Bytes, var out BytesBuilder
+	var dec H1BodyDecoder, hold raw &Bytes, var out BytesBuilder
 ) H1BodyFeedResult {
 	in_len := raw.length()
 	if dec.mode == H1_BODY_NONE { return fed(false, 0) }

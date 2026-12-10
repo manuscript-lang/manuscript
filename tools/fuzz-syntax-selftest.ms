@@ -13,11 +13,11 @@ import (
 	tool_ms from "./lib.ms",
 )
 
-fn output_text(stdout, stderr Bytes) String {
+fn output_text(stdout, stderr &Bytes) String {
 	return (stderr.decode_utf8() or "") + (stdout.decode_utf8() or "")
 }
 
-fn check_file(ms, dir, name, source String) String! {
+fn check_file(ms, dir, name, source &String) String! {
 	path := f"{dir}/{name}"
 	void write_file(path.clone(), source).wait()?
 

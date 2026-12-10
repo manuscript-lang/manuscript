@@ -17,7 +17,7 @@ import (
 	span_none from "@syntax/span.ms",
 )
 
-fn const_fn(move name String, exported Bool, val Int) MirFunc {
+fn const_fn(name String, exported Bool, val Int) MirFunc {
 	var f = mir_func_new(name, exported, 0, [], MIR_TY_INT)
 	b := f.new_block()
 	c := f.add_int(val)
@@ -26,7 +26,7 @@ fn const_fn(move name String, exported Bool, val Int) MirFunc {
 	return f
 }
 
-fn call_fn(move name String, exported Bool, callee Int) MirFunc {
+fn call_fn(name String, exported Bool, callee Int) MirFunc {
 	var f = mir_func_new(name, exported, 0, [], MIR_TY_VOID)
 	b := f.new_block()
 	ex := f.push_extra(0)

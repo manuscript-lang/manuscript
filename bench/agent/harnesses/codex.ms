@@ -11,7 +11,7 @@ export type Codex {
 
 fn Codex.name() String => "codex"
 
-fn Codex.command(prompt, workspace String, model String?) List[String] {
+fn Codex.command(prompt, workspace &String, model &String?) List[String] {
 	var cmd = [
 		"codex", "exec", "--json", "--dangerously-bypass-approvals-and-sandbox",
 		"--skip-git-repo-check", "-C", workspace.clone()
@@ -24,7 +24,7 @@ fn Codex.command(prompt, workspace String, model String?) List[String] {
 }
 
 // Codex reports no cost; the runner estimates it from pricing.json.
-fn Codex.parse(transcript String) Usage {
+fn Codex.parse(transcript &String) Usage {
 	var u = Usage()
 
 	for ev in events(transcript) {

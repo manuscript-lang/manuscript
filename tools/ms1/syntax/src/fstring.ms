@@ -15,7 +15,7 @@ export type FstrExpr {
 
 // The body of the f-text token `token`: what lies between its quotes, dedented for a
 // multi-line one.
-export fn fstr_body(token String) String {
+export fn fstr_body(token &String) String {
 	if (
 		token.starts_with("f\"\"\"") and token.ends_with("\"\"\"")
 		and token.length() >= 7
@@ -31,7 +31,7 @@ export fn fstr_body(token String) String {
 
 // The interpolations of `body`, in order. `\u{..}` is one escape: its braces start no
 // interpolation.
-export fn fstr_interpolations(body String) List[FstrExpr] {
+export fn fstr_interpolations(body &String) List[FstrExpr] {
 	bytes := body.view_bytes()
 	n := bytes.length()
 	var found = List[FstrExpr]()
@@ -68,7 +68,7 @@ export fn fstr_interpolations(body String) List[FstrExpr] {
 // The tree of one interpolation, its spans placed where the expression is written in
 // the file: past the `f"` of the token that starts at `token_start`, and the text
 // before it.
-export fn fstr_expression(body String, found FstrExpr, file, token_start UInt32) Ast {
+export fn fstr_expression(body &String, found &FstrExpr, file, token_start UInt32) Ast {
 	var ast = parse_expr_source(body.slice(found.open + 1, found.close))
 	base := token_start + ((found.open + 3).to_uint32() or 0)
 
@@ -83,7 +83,7 @@ export fn fstr_expression(body String, found FstrExpr, file, token_start UInt32)
 // The index of the `}` that closes the interpolation whose `{` is at `open`, or the
 // length of `bytes` when none does. A text literal inside the expression
 // (`f"{m["}"]}"`) hides its braces, as the lexer reads it.
-fn interpolation_close(bytes Bytes, open Int) Int {
+fn interpolation_close(bytes &Bytes, open Int) Int {
 	n := bytes.length()
 	var depth = 1
 	var j = open + 1
@@ -111,7 +111,7 @@ fn interpolation_close(bytes Bytes, open Int) Int {
 
 // The index just past the text literal whose opening `"` is at `at`. A raw literal has
 // no escapes; an `f` literal's own interpolations may hold literals too.
-fn skip_text_literal(bytes Bytes, at Int) Int {
+fn skip_text_literal(bytes &Bytes, at Int) Int {
 	n := bytes.length()
 	prefix := if at > 0 and (at < 2 or not is_ident_byte(bytes.get(at - 2).to_int())) {
 		bytes.get(at - 1).to_int()

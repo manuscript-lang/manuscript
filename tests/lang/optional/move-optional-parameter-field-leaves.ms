@@ -6,7 +6,7 @@ type Slot {
 	other List[Int]
 }
 
-fn take(move taken Slot?) String {
+fn take(taken Slot?) String {
 	if taken != null {
 		return taken.value
 	}

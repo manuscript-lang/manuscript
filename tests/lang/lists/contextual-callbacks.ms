@@ -3,9 +3,9 @@
 // conform: origin=tests/e2e/testdata/accept/contextual-callbacks.ms
 import expect_equal, expect_false from "@std/test/test.ms"
 
-fn apply[T, U](value T, transform fn(T) U) U => transform(value)
+fn apply[T, U](value &T, transform fn(&T) U) U => transform(value)
 
-fn chain[T, U](first fn() T, second fn(T) U) U => second(first())
+fn chain[T, U](first fn() T, second fn(&T) U) U => second(first())
 
 fn with_result[T](transform fn() T!) T! => transform()
 
@@ -16,7 +16,7 @@ type Box[T] {
 }
 
 type Callback[T, U] {
-	transform fn(T) U
+	transform fn(&T) U
 }
 
 interface Read {
@@ -25,7 +25,7 @@ interface Read {
 
 fn Box[Int].get() Int => self.value
 
-fn invoke(transform (fn(Int) Int)?) Int {
+fn invoke(transform &(fn(Int) Int)?) Int {
 	callback := transform
 	if callback != null { return callback(4) }
 

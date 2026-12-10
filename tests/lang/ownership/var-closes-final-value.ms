@@ -17,14 +17,14 @@ fn move Counter.close() Void! {
 	void append_file(self.log, f"{self.value},").wait()
 }
 
-fn logged(path String) String {
+fn logged(path &String) String {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.decode_utf8() or "" }
 
 	return ""
 }
 
-fn count_then_wait(log String) Int {
+fn count_then_wait(log &String) Int {
 	var counter = Counter(value: 0, log: log.clone())
 	counter.value = 7
 	void sleep(nanoseconds(5000000000)).wait()
@@ -41,7 +41,7 @@ test "a var binding closes the value it ended with" {
 	expect_equal(logged(log.clone()), "5,")?
 }
 
-fn cancel_counter(log String) Void {
+fn cancel_counter(log &String) Void {
 	work := promise(() => ok(count_then_wait(log.clone())))
 	void work.with(
 		options: PromiseOptions(timeout: nanoseconds(20000000))

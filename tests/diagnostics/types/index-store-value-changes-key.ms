@@ -5,7 +5,7 @@ fn bump(var s String) Int {
 	return 1
 }
 
-fn run(w String) Map[String, Int] {
+fn run(w &String) Map[String, Int] {
 	var m = Map[String, Int]()
 	var k = w.clone()
 	m[k] = bump(k)

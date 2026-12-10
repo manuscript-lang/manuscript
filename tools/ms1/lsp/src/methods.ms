@@ -26,7 +26,7 @@ export type MethodItem {
 }
 
 // A method's receiver split into its name and top-level type arguments.
-fn split_type(text String) List[String] {
+fn split_type(text &String) List[String] {
 	open := text.index_of("[")
 	if open == null { return [text.clone()] }
 
@@ -51,7 +51,7 @@ fn split_type(text String) List[String] {
 
 // Whether the receiver written as `pattern`, whose own type parameters are `params`,
 // takes a value of type `shown`.
-fn unify(pattern, shown String, params List[String]) Bool {
+fn unify(pattern, shown &String, params &List[String]) Bool {
 	p := pattern.trim().clone()
 	s := shown.trim().clone()
 	if params.contains(p) { return true }
@@ -74,7 +74,7 @@ fn unify(pattern, shown String, params List[String]) Bool {
 }
 
 // The receiver written before the name of the method declared at `at`: `List[T]`.
-fn receiver_text(source String, ast Ast, decl UInt32, at Int) String {
+fn receiver_text(source &String, ast &Ast, decl UInt32, at Int) String {
 	start := ast.span(decl).start.to_int()
 	var head = source.slice(start, at).trim().clone()
 	for word in ["export ", "fn ", "var ", "hold "] {
@@ -90,7 +90,7 @@ fn receiver_text(source String, ast Ast, decl UInt32, at Int) String {
 }
 
 // Whether method `decl` takes a value of type `shown`.
-fn fits(source String, ast Ast, decl UInt32, at Int, shown String) Bool {
+fn fits(source &String, ast &Ast, decl UInt32, at Int, shown &String) Bool {
 	pattern := receiver_text(source, ast, decl, at)
 	if not pattern.contains("[") { return true }
 
@@ -100,7 +100,7 @@ fn fits(source String, ast Ast, decl UInt32, at Int, shown String) Bool {
 	return unify(pattern, shown, params)
 }
 
-fn item_of(source String, ast Ast, decl UInt32, at Int, name String) MethodItem {
+fn item_of(source &String, ast &Ast, decl UInt32, at Int, name &String) MethodItem {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 2].to_int()
 	var labels = List[String]()
@@ -130,7 +130,7 @@ type Parsed {
 // The method written at `site`: an operation is a member of an interface, any other a
 // function declaration. `null` when the type does not take it.
 fn site_item(
-	var files Map[String, Parsed], site MethodSite, name, shown String
+	var files Map[String, Parsed], site &MethodSite, name, shown &String
 ) MethodItem? {
 	if not files.contains(site.path) {
 		raw := read_file(site.path).wait()
@@ -187,7 +187,9 @@ fn site_item(
 }
 
 // The methods of a value of type `shown`, the project's first.
-export fn methods_of(graph ProjectGraph, std StdIndex, shown String) List[MethodItem] {
+export fn methods_of(
+	graph &ProjectGraph, std &StdIndex, shown &String
+) List[MethodItem] {
 	base := receiver_name(shown)
 	var out = List[MethodItem]()
 	var seen = Set[String]()

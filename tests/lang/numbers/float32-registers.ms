@@ -6,11 +6,11 @@ type Pair {
 	left, right Float32
 }
 
-fn sum_pair(p Pair) Float32 {
+fn sum_pair(p &Pair) Float32 {
 	return p.left + p.right
 }
 
-fn dot(a, b List[Float32]) Float32 {
+fn dot(a, b &List[Float32]) Float32 {
 	var acc Float32 = 0.0
 	var i UInt = 0
 

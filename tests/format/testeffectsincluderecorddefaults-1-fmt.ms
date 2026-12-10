@@ -15,7 +15,7 @@ type Options {
 	count Int = increment(state)
 }
 
-fn construct(state State) Options {
+fn construct(state &State) Options {
 	return Options(state: state)
 }
 // expect-format: unchanged

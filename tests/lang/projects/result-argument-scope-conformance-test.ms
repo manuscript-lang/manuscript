@@ -9,7 +9,7 @@ import (
 	second, second_generic from "./second.ms",
 )
 
-fn describe(r Int!) String {
+fn describe(r &Int!) String {
 	match r {
 		ok(_) => return "unexpected success"
 		error(cause) => {

@@ -5,7 +5,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn messages(src String) List[String] {
+fn messages(src &String) List[String] {
 	hir := check_ast(parse(0, src))
 	return hir.diags.map(d => d.message.clone())
 }

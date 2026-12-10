@@ -16,8 +16,8 @@ export type Row {
 // one of `versions`. `required(version)` names the cases a trial of that version holds.
 export fn read_trials(
 	lines,
-	versions List[String],
-	required fn(String) List[String],
+	versions &List[String],
+	required fn(&String) List[String],
 	repeats Int
 ) List[Row]! {
 	if repeats < 1 { return invalid("repeats must be positive") }
@@ -88,8 +88,8 @@ export fn read_trials(
 // version always goes first, and returns each output line prefixed with its version and
 // followed by that version's `# end` line.
 export fn run_trials(
-	versions List[String],
-	exe fn(String) String,
+	versions &List[String],
+	exe fn(&String) String,
 	n Int
 ) List[String]! {
 	var raw = List[String]()

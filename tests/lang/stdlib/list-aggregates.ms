@@ -10,14 +10,14 @@ type Version {
 	label String
 }
 
-fn Version.compare(other Version) Int {
+fn Version.compare(other &Version) Int {
 	if self.major < other.major { return -1 }
 	if self.major > other.major { return 1 }
 
 	return 0
 }
 
-fn ordered[T Comparable & Clonable](values List[T]) List[T] {
+fn ordered[T Comparable & Clonable](values &List[T]) List[T] {
 	return values.sorted()
 }
 

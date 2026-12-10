@@ -70,12 +70,12 @@ fn var BodyChecker.pop_scope() Void {
 	}
 }
 
-fn var BodyChecker.define(move name String, is_mut Bool) Void {
+fn var BodyChecker.define(name String, is_mut Bool) Void {
 	top := self.scopes.length() - 1
 	self.scopes[top].add(name, is_mut)
 }
 
-fn BodyChecker.lookup_mut(name String) Bool? {
+fn BodyChecker.lookup_mut(name &String) Bool? {
 	var i = self.scopes.length() - 1
 
 	while i >= 0 {
@@ -88,7 +88,7 @@ fn BodyChecker.lookup_mut(name String) Bool? {
 	return null
 }
 
-fn var BodyChecker.error(node UInt32, msg String) Void {
+fn var BodyChecker.error(node UInt32, msg &String) Void {
 	sp := self.ast.span(node)
 	self.diags.append(f"{self.path}:{sp.start}: {msg}")
 }
@@ -278,7 +278,7 @@ fn var BodyChecker.check_fn(decl UInt32) Void {
 	self.pop_scope()
 }
 
-fn check_module_worker(move mod Module, move syms ModuleSymbols) ModuleCheckOut! {
+fn check_module_worker(mod Module, syms ModuleSymbols) ModuleCheckOut! {
 	var checker = BodyChecker(
 		path: mod.path.clone(), ast: mod.ast, syms: syms, scopes: [Map[String, Bool]()],
 		loop_depth: 0, diags: List[String]()
@@ -324,7 +324,7 @@ fn check_module_worker(move mod Module, move syms ModuleSymbols) ModuleCheckOut!
 	))
 }
 
-export fn check_workspace(graph ProjectGraph) WorkspaceReport! {
+export fn check_workspace(graph &ProjectGraph) WorkspaceReport! {
 	index := build_workspace_index(graph)
 	var diags = graph.diags.clone()
 	diags.extend(index.diags)

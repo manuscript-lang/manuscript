@@ -50,7 +50,7 @@ fn put_u64(var blob List[UInt8], at, v Int) Void {
 	put_u32(blob, at + 4, v / 4294967296)
 }
 
-fn line_of(module MirModule, file, offset UInt32) Int {
+fn line_of(module &MirModule, file, offset UInt32) Int {
 	fi := file.to_int()
 	if fi < 0 or fi >= module.source_line_starts.length() { return 1 }
 
@@ -69,7 +69,7 @@ fn line_of(module MirModule, file, offset UInt32) Int {
 	return lo + 1
 }
 
-fn intern(var strings List[UInt8], text String) Int {
+fn intern(var strings List[UInt8], text &String) Int {
 	at := strings.length()
 	raw := text.view_bytes()
 	for k in 0..raw.length() {
@@ -90,9 +90,9 @@ export type ClTablesBlob {
 }
 
 export fn build_tables_blob_for(
-	module MirModule, defined List[Int], fn_ids List[UInt32], data_id UInt32,
-	sizes List[Int], ranges List[List[UInt32]], use_file_map Bool,
-	local_files List[Int], file_map Map[Int, Int]
+	module &MirModule, defined &List[Int], fn_ids &List[UInt32], data_id UInt32,
+	sizes &List[Int], ranges &List[List[UInt32]], use_file_map Bool,
+	local_files &List[Int], file_map &Map[Int, Int]
 ) ClTablesBlob {
 	var strings = List[UInt8]()
 	files := if use_file_map {
@@ -309,8 +309,8 @@ export fn build_tables_blob_for(
 }
 
 export fn build_tables_blob(
-	module MirModule, defined List[Int], fn_ids List[UInt32], data_id UInt32,
-	sizes List[Int], ranges List[List[UInt32]]
+	module &MirModule, defined &List[Int], fn_ids &List[UInt32], data_id UInt32,
+	sizes &List[Int], ranges &List[List[UInt32]]
 ) ClTablesBlob => build_tables_blob_for(
 	module, defined, fn_ids, data_id, sizes, ranges, false, [], Map[Int, Int]()
 )
@@ -319,14 +319,14 @@ export fn build_tables_blob(
 // declarations, and compiler-generated `__fnref_*`/`__bm_*` adapters. Stack-check
 // stubs (`tail_callee >= 0`) stay in the table with line 0 so deep recursion skips
 // them via `spend_step` instead of exhausting `MS_FRAMES_NATIVE_MAX`.
-export fn include_in_fault_tables(f MirFunc) Bool => (
+export fn include_in_fault_tables(f &MirFunc) Bool => (
 	not f.is_extern and not f.blocks.is_empty() and not is_trace_hidden_adapter(f.name)
 )
 
 // Declared before the entry wrapper that points at it, defined once every function is
 // compiled.
 export fn define_tables(
-	c UInt64, module MirModule, fn_ids List[UInt32], data_id UInt32
+	c UInt64, module &MirModule, fn_ids &List[UInt32], data_id UInt32
 ) Void {
 	void ms_cl_wait(c)
 
@@ -352,7 +352,7 @@ export fn define_tables(
 
 // Defines the exported per-CGU `MsTables` blob using CGU-local file indices.
 export fn define_tables_for(
-	c UInt64, module MirModule, cgu MirCgu, fn_ids List[UInt32], data_id UInt32
+	c UInt64, module &MirModule, cgu &MirCgu, fn_ids &List[UInt32], data_id UInt32
 ) Void {
 	void ms_cl_wait(c)
 
@@ -379,7 +379,7 @@ export fn define_tables_for(
 
 // Emits a tiny object file exporting `ms_tables` (ABI 4 `MsTableSet`) referencing
 // every CGU's exported `ms_tables_<cgu_id>` symbol.
-export fn emit_cl_tables_set(library String, table_syms List[String]) Bytes! {
+export fn emit_cl_tables_set(library &String, table_syms &List[String]) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
 	}

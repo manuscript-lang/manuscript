@@ -63,12 +63,12 @@ type H2Head {
 	raw BytesBuilder
 }
 
-fn var H2Head.fail(status Int, move reason String) Void {
+fn var H2Head.fail(status Int, reason String) Void {
 	self.status = status
 	self.reason = reason
 }
 
-fn var H2Head.set_method(hold vb Bytes) Void {
+fn var H2Head.set_method(hold vb &Bytes) Void {
 	vlen := vb.length()
 
 	if self.has_method or vlen <= 0 or not header_valid_name_range(vb, 0, vlen) {
@@ -80,7 +80,7 @@ fn var H2Head.set_method(hold vb Bytes) Void {
 	self.method = vb.decode_utf8() or ""
 }
 
-fn var H2Head.set_path(hold vb Bytes) Void {
+fn var H2Head.set_path(hold vb &Bytes) Void {
 	if self.has_path or vb.length() <= 0 {
 		self.fail(400, "invalid :path")
 		return
@@ -90,7 +90,7 @@ fn var H2Head.set_path(hold vb Bytes) Void {
 	self.target = vb.clone()
 }
 
-fn var H2Head.set_scheme(hold vb Bytes) Void {
+fn var H2Head.set_scheme(hold vb &Bytes) Void {
 	if self.has_scheme or vb.length() <= 0 {
 		self.fail(400, "invalid :scheme")
 		return
@@ -99,7 +99,7 @@ fn var H2Head.set_scheme(hold vb Bytes) Void {
 	self.has_scheme = true
 }
 
-fn var H2Head.set_authority(hold vb Bytes) Void {
+fn var H2Head.set_authority(hold vb &Bytes) Void {
 	if self.has_auth or not http_valid_authority(vb, 0, vb.length()) {
 		self.fail(400, "invalid :authority")
 		return
@@ -111,7 +111,7 @@ fn var H2Head.set_authority(hold vb Bytes) Void {
 
 // Checks the pseudo-header `kind` (1 :method, 2 :path, 3 :scheme, 4 :authority) and
 // remembers its value.
-fn var H2Head.pseudo(kind Int, hold vb Bytes) Void {
+fn var H2Head.pseudo(kind Int, hold vb &Bytes) Void {
 	if kind == 1 { return self.set_method(vb) }
 	if kind == 2 { return self.set_path(vb) }
 	if kind == 3 { return self.set_scheme(vb) }
@@ -120,7 +120,7 @@ fn var H2Head.pseudo(kind Int, hold vb Bytes) Void {
 }
 
 // Checks a `content-length` field against the others and the body limit.
-fn var H2Head.content_length(hold vb Bytes, max_body Int) Void {
+fn var H2Head.content_length(hold vb &Bytes, max_body Int) Void {
 	cv := parse_h2_length(vb)
 
 	if cv < 0 {
@@ -134,7 +134,7 @@ fn var H2Head.content_length(hold vb Bytes, max_body Int) Void {
 	if self.cl_val < 0 { self.cl_val = cv }
 }
 
-fn var H2Head.regular(hold nb, vb Bytes, max_body Int) Void {
+fn var H2Head.regular(hold nb, vb &Bytes, max_body Int) Void {
 	self.saw_regular = true
 
 	problem := regular_field_problem(nb, vb)
@@ -158,7 +158,7 @@ fn var H2Head.regular(hold nb, vb Bytes, max_body Int) Void {
 	self.fcount += 1
 }
 
-fn var H2Head.field(hold nb, vb Bytes, max_body Int) Void {
+fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 	if nb.is_empty() or nb[0] != 58 {
 		self.regular(nb, vb, max_body)
 		return
@@ -204,7 +204,7 @@ fn new_h2_head() H2Head {
 }
 
 // The decimal value of a `content-length` field, or -1.
-fn parse_h2_length(hold vb Bytes) Int {
+fn parse_h2_length(hold vb &Bytes) Int {
 	if vb.is_empty() { return -1 }
 
 	var cv = 0
@@ -219,14 +219,14 @@ fn parse_h2_length(hold vb Bytes) Int {
 	return cv
 }
 
-fn has_uppercase(hold nb Bytes) Bool {
+fn has_uppercase(hold nb &Bytes) Bool {
 	for b in nb.values() {
 		if b >= 65 and b <= 90 { return true }
 	}
 	return false
 }
 
-fn is_connection_header(hold nb Bytes) Bool {
+fn is_connection_header(hold nb &Bytes) Bool {
 	for name in CONNECTION_HEADERS {
 		if header_eq_ci_range(nb, 0, nb.length(), name.view_bytes()) { return true }
 	}
@@ -234,7 +234,7 @@ fn is_connection_header(hold nb Bytes) Bool {
 }
 
 // Whether a regular field is valid in HTTP/2; the reason it is not, or empty.
-fn regular_field_problem(hold nb, vb Bytes) String {
+fn regular_field_problem(hold nb, vb &Bytes) String {
 	nlen := nb.length()
 	if has_uppercase(nb) or not header_valid_name_range(nb, 0, nlen) {
 		return "invalid HTTP/2 header"
@@ -253,7 +253,7 @@ fn regular_field_problem(hold nb, vb Bytes) String {
 }
 
 // Which pseudo-header the name is (see `H2Head.pseudo`), or 0.
-fn pseudo_kind(hold nb Bytes) Int {
+fn pseudo_kind(hold nb &Bytes) Int {
 	var k UInt = 0
 
 	while k < PSEUDO_HEADERS.length() {
@@ -288,7 +288,7 @@ type H2Request {
 	hdrs HeaderStore
 }
 
-fn refused_h2_request(status Int, move reason String) H2Request {
+fn refused_h2_request(status Int, reason String) H2Request {
 	return H2Request(
 		status: status, reason: reason, method: "", path: "", query: "",
 		hdrs: header_store_new()

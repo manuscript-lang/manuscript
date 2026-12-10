@@ -19,7 +19,7 @@ interface Source {
 }
 
 interface Lookup {
-	hold fn get(key String) &Big?
+	hold fn get(key &String) &Big?
 }
 
 interface Part[K] {
@@ -49,11 +49,11 @@ fn hold Owner.part() &Big => self.inner
 
 fn hold Named.part() &String => self.name
 
-fn through(hold s Source) &List[Int] => s.items()
+fn through(hold s &Source) &List[Int] => s.items()
 
-fn generic[T Source](hold s T) &Big => s.big()
+fn generic[T Source](hold s &T) &Big => s.big()
 
-fn part_of[K](hold p Part[K]) &K => p.part()
+fn part_of[K](hold p &Part[K]) &K => p.part()
 
 fn grow(var s Source) Void {
 	var xs = s.items()

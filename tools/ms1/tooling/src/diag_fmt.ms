@@ -57,7 +57,7 @@ type WindowSlice {
 
 // --- UTF-8 helpers ---
 
-fn utf8_decode(bs Bytes, at Int) Utf8Rune {
+fn utf8_decode(bs &Bytes, at Int) Utf8Rune {
 	n := bs.length()
 	if at >= n {
 		return Utf8Rune(RUNE_ERROR, 1)
@@ -115,7 +115,7 @@ export fn utf8_encode_scalar(cp UInt32) String {
 	return from_scalars([cp.to_int()]).get_or("")
 }
 
-fn repeat_char(ch String, count Int) String {
+fn repeat_char(ch &String, count Int) String {
 	if count <= 0 {
 		return ""
 	}
@@ -135,7 +135,7 @@ fn repeat_char(ch String, count Int) String {
 
 // The position of a lint finding: every column counts one byte-wide character, a
 // leading tab included (src/tooling/lint.c).
-export fn plain_pos(src String, offset UInt32) SourcePos {
+export fn plain_pos(src &String, offset UInt32) SourcePos {
 	bs := src.view_bytes()
 	var target = offset.to_int()
 	if target > bs.length() { target = bs.length() }
@@ -157,7 +157,7 @@ export fn plain_pos(src String, offset UInt32) SourcePos {
 
 // The position of `offset` for the kind of diagnostic `d` is: source-text findings
 // count plain columns, errors and semantic findings use the lexer's rule.
-fn pos_for(d PrintableDiag, src String, offset UInt32) SourcePos {
+fn pos_for(d &PrintableDiag, src &String, offset UInt32) SourcePos {
 	return if d.phase.is_empty() and not d.semantic {
 		plain_pos(src, offset)
 	} else {
@@ -165,7 +165,7 @@ fn pos_for(d PrintableDiag, src String, offset UInt32) SourcePos {
 	}
 }
 
-export fn offset_to_pos(src String, offset UInt32) SourcePos {
+export fn offset_to_pos(src &String, offset UInt32) SourcePos {
 	bs := src.view_bytes()
 	n := bs.length()
 	var target = offset.to_int()
@@ -204,7 +204,7 @@ export fn offset_to_pos(src String, offset UInt32) SourcePos {
 
 // --- Terminal snippet rendering (src/tooling/snippet.c) ---
 
-fn byte_index_of_col(line Bytes, column UInt32) Int {
+fn byte_index_of_col(line &Bytes, column UInt32) Int {
 	target := if column == 0 { 0 } else { (column - 1).to_int() }
 	var cols = 0
 	var leading = true
@@ -251,7 +251,7 @@ fn cell_width(c UInt32) Int {
 	return 1
 }
 
-fn text_width(bs Bytes, lo, hi Int) Int {
+fn text_width(bs &Bytes, lo, hi Int) Int {
 	var w = 0
 	var at = lo
 
@@ -264,7 +264,7 @@ fn text_width(bs Bytes, lo, hi Int) Int {
 	return w
 }
 
-fn expand_line(line Bytes) String {
+fn expand_line(line &Bytes) String {
 	var parts = List[String]()
 	var at = 0
 
@@ -290,7 +290,7 @@ fn expand_line(line Bytes) String {
 	return parts.join("")
 }
 
-fn slice_cells(text String, first, limit Int) WindowSlice {
+fn slice_cells(text &String, first, limit Int) WindowSlice {
 	bs := text.view_bytes()
 	var cells = 0
 	var at = 0
@@ -319,7 +319,7 @@ fn slice_cells(text String, first, limit Int) WindowSlice {
 	return WindowSlice(parts.join(""), from, at >= bs.length())
 }
 
-fn line_bytes_of(src Bytes, line_num UInt32) Bytes? {
+fn line_bytes_of(src &Bytes, line_num UInt32) Bytes? {
 	if line_num == 0 {
 		return null
 	}
@@ -349,7 +349,7 @@ fn line_bytes_of(src Bytes, line_num UInt32) Bytes? {
 }
 
 export fn render_snippet(
-	src String, pos SourcePos, has_end Bool, end_pos SourcePos
+	src &String, pos &SourcePos, has_end Bool, end_pos &SourcePos
 ) String {
 	line := line_bytes_of(src.to_bytes(), pos.line)
 	if line == null {
@@ -415,7 +415,7 @@ export fn render_snippet(
 }
 
 export fn render_diag_with_notes(
-	d Diagnostic, notes List[DiagNote], src, path String
+	d &Diagnostic, notes &List[DiagNote], src, path &String
 ) String {
 	pos := offset_to_pos(src, d.span.start)
 	has_end := d.span.end > d.span.start
@@ -455,11 +455,11 @@ export fn render_diag_with_notes(
 	return out.join("")
 }
 
-export fn render_diag_terminal(d Diagnostic, src, path String) String {
+export fn render_diag_terminal(d &Diagnostic, src, path &String) String {
 	return render_diag_with_notes(d, List[DiagNote](), src, path)
 }
 
-fn format_display_path(root, file String) String {
+fn format_display_path(root, file &String) String {
 	if root.is_empty() {
 		return file.clone()
 	}
@@ -477,7 +477,7 @@ fn format_display_path(root, file String) String {
 }
 
 export fn render_findings_terminal(
-	root String, diags List[PrintableDiag], sources Map[String, String],
+	root &String, diags &List[PrintableDiag], sources &Map[String, String],
 	deny_warnings Bool
 ) String {
 	var out = List[String]()
@@ -549,13 +549,13 @@ export fn render_findings_terminal(
 
 // --- JSON documents (src/compiler/syntax/diag_json.c) ---
 
-fn json_position(file String, pos SourcePos) JsonPos {
+fn json_position(file &String, pos &SourcePos) JsonPos {
 	return JsonPos(
 		file.clone(), pos.line.to_int(), pos.column.to_int(), pos.offset.to_int()
 	)
 }
 
-fn json_fix(file String, fix TextFix, src String, plain Bool) JsonFix {
+fn json_fix(file &String, fix &TextFix, src &String, plain Bool) JsonFix {
 	start := if plain { plain_pos(src, fix.start) } else { offset_to_pos(src, fix.start) }
 	end := if plain { plain_pos(src, fix.end) } else { offset_to_pos(src, fix.end) }
 	return JsonFix(
@@ -565,8 +565,8 @@ fn json_fix(file String, fix TextFix, src String, plain Bool) JsonFix {
 
 // A diagnostic of a phase, its code and subcode classified from the message.
 export fn phase_entry(
-	file, phase, message String, pos SourcePos, has_end Bool, end_pos SourcePos,
-	fix TextFix?, src String
+	file, phase, message &String, pos &SourcePos, has_end Bool, end_pos &SourcePos,
+	fix &TextFix?, src &String
 ) JsonEntry {
 	family := classify_diag(phase, message)
 	var entry = JsonEntry(family.clone(), message.clone(), json_position(file, pos))
@@ -578,14 +578,14 @@ export fn phase_entry(
 }
 
 // A diagnostic of a given code at the top of `file`.
-export fn plain_entry(code, phase, message, file String) JsonEntry {
+export fn plain_entry(code, phase, message, file &String) JsonEntry {
 	var entry = JsonEntry(code.clone(), message.clone(), JsonPos(file.clone(), 1, 1, 0))
 	entry.phase = phase.clone()
 	return entry
 }
 
 // One finding or diagnostic of `ms check` and `ms lint`.
-export fn finding_entry(d PrintableDiag, src String) JsonEntry {
+export fn finding_entry(d &PrintableDiag, src &String) JsonEntry {
 	pos := pos_for(d, src, d.span.start)
 	has_end := d.has_end and d.span.end > d.span.start
 	end_pos := if has_end {
@@ -614,7 +614,7 @@ export fn finding_entry(d PrintableDiag, src String) JsonEntry {
 	return entry
 }
 
-export fn diags_document(diags List[Diagnostic]) FindingsDocument {
+export fn diags_document(diags &List[Diagnostic]) FindingsDocument {
 	entries := diags.map(
 		d => phase_entry(
 			"", d.phase, d.message, SourcePos(1, 1, d.span.start),
@@ -625,7 +625,7 @@ export fn diags_document(diags List[Diagnostic]) FindingsDocument {
 }
 
 export fn findings_document(
-	diags List[PrintableDiag], sources Map[String, String], text JsonText? = null
+	diags &List[PrintableDiag], sources &Map[String, String], text &JsonText? = null
 ) FindingsDocument {
 	entries := diags.map(d => finding_entry(d, sources.get(d.file) or ""))
 	return FindingsDocument(1, entries, text.clone())

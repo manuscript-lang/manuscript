@@ -17,7 +17,7 @@ import (
 	text_headers from "./support/http.ms",
 )
 
-fn write_bytes_flush(var connection Connection, data Bytes) Void! {
+fn write_bytes_flush(var connection Connection, data &Bytes) Void! {
 	connection.output.write(data.clone())?
 	return connection.output.flush()
 }
@@ -39,7 +39,7 @@ fn append_u32_be(var out BytesBuilder, v Int) Void {
 	out.append((x & 255).to_uint8() or 0)
 }
 
-fn sha1_bytes(msg Bytes) Bytes {
+fn sha1_bytes(msg &Bytes) Bytes {
 	var padded = BytesBuilder()
 	padded.append_bytes(msg)
 	padded.append(128)
@@ -126,7 +126,7 @@ fn sha1_bytes(msg Bytes) Bytes {
 	return out.build()
 }
 
-fn accept_for_key(key String) String {
+fn accept_for_key(key &String) String {
 	joined := (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").to_bytes()
 	return base64_encode(sha1_bytes(joined))
 }
@@ -144,7 +144,7 @@ type AcceptedRaw {
 }
 
 fn append_server_frame(
-	var out BytesBuilder, opcode Int, fin, rsv1 Bool, payload Bytes
+	var out BytesBuilder, opcode Int, fin, rsv1 Bool, payload &Bytes
 ) Void {
 	b0 := opcode % 16 + (if fin { 128 } else { 0 }) + (if rsv1 { 64 } else { 0 })
 	out.append(b0.to_uint8() or 0)
@@ -162,7 +162,7 @@ fn append_server_frame(
 	out.append_bytes(payload)
 }
 
-fn server_frame_bytes(opcode Int, fin, rsv1 Bool, payload Bytes) Bytes {
+fn server_frame_bytes(opcode Int, fin, rsv1 Bool, payload &Bytes) Bytes {
 	var out = BytesBuilder()
 	append_server_frame(out, opcode, fin, rsv1, payload)
 	return out.build()
@@ -189,7 +189,7 @@ fn read_until_head(var conn Connection, var buf BytesBuilder) String! {
 	}
 }
 
-fn find_head_end(b Bytes) UInt? {
+fn find_head_end(b &Bytes) UInt? {
 	var i UInt = 0
 
 	while i + 3 < b.length() {
@@ -259,7 +259,7 @@ fn read_client_frame(var conn Connection, var buf BytesBuilder) RawFrame! {
 	))
 }
 
-fn header_value(head, target String) String {
+fn header_value(head, target &String) String {
 	lines := head.split("\r\n")
 
 	for line in lines {
@@ -276,7 +276,7 @@ fn header_value(head, target String) String {
 	return ""
 }
 
-fn raw_ws_accept(listener Listener, extra_resp String) AcceptedRaw! {
+fn raw_ws_accept(listener &Listener, extra_resp &String) AcceptedRaw! {
 	var conn = listener.accept(2.seconds()).wait()?
 	var buf = BytesBuilder()
 	head := read_until_head(conn, buf)?
@@ -304,7 +304,7 @@ fn reject_exchange_handler(var exchange HttpExchange) Void! {
 	void exchange.upgrade(allowed_origins: [], subprotocols: ["chat", "json"])?
 }
 
-fn send_raw_upgrade(address, method, extra String) String! {
+fn send_raw_upgrade(address, method, extra &String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait()?
 	req := (
 		f"{method} /sub HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n"

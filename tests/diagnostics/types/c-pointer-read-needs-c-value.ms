@@ -6,15 +6,15 @@ extern type CFile
 
 extern fn tmpfile() Ptr[CFile]?
 
-fn first[T](items ConstPtr[T]) List[T] {
+fn first[T](items &ConstPtr[T]) List[T] {
 	return items.copy(1)
 }
 
-fn bad_copy(s ConstPtr[String]) List[String] {
+fn bad_copy(s &ConstPtr[String]) List[String] {
 	return s.copy(1)
 }
 
-fn bad_write(s Ptr[String]) Void {
+fn bad_write(s &Ptr[String]) Void {
 	s.write("text")
 }
 

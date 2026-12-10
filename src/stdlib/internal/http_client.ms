@@ -56,7 +56,7 @@ export type CurlRequest {
 }
 
 export fn http_client_open(
-	net NativeNetwork, options HttpClientOptions
+	net &NativeNetwork, options &HttpClientOptions
 ) NativeHttpClient! {
 	if not client_limits_valid(options) { return error(invalid_input()) }
 
@@ -77,8 +77,8 @@ export fn http_client_open(
 }
 
 export fn http_client_send(
-	client NativeHttpClient, url String, request CurlRequest, fields HttpHeaders,
-	body Bytes
+	client &NativeHttpClient, url &String, request &CurlRequest, fields &HttpHeaders,
+	body &Bytes
 ) CurlBody! {
 	if client_is_closed(client) { return error(closed_error()) }
 	if not request_valid(request, fields) { return error(invalid_input()) }
@@ -115,7 +115,8 @@ fn move OneShotGuard.close() Void! {
 }
 
 export fn http_one_shot_request(
-	net NativeNetwork, url String, request CurlRequest, fields HttpHeaders, body Bytes
+	net &NativeNetwork, url &String, request &CurlRequest, fields &HttpHeaders,
+	body &Bytes
 ) ClientResponse! {
 	client := msstd_curl_client_open(
 		net, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
@@ -158,7 +159,7 @@ type Redirect {
 	location Bytes
 }
 
-fn client_limits_valid(options HttpClientOptions) Bool {
+fn client_limits_valid(options &HttpClientOptions) Bool {
 	mh := options.max_header_bytes
 	it := options.idle_timeout
 	if mh != null and mh == 0 { return false }
@@ -166,12 +167,12 @@ fn client_limits_valid(options HttpClientOptions) Bool {
 	return it == null or it.to_nanoseconds() >= 0
 }
 
-fn duration_ns_or_zero(d Duration?) Int {
+fn duration_ns_or_zero(d &Duration?) Int {
 	if d != null { return d.to_nanoseconds() }
 	return 0
 }
 
-fn request_valid(request CurlRequest, fields HttpHeaders) Bool {
+fn request_valid(request &CurlRequest, fields &HttpHeaders) Bool {
 	timeout := request.timeout
 	if timeout != null and timeout.to_nanoseconds() < 0 { return false }
 
@@ -181,7 +182,7 @@ fn request_valid(request CurlRequest, fields HttpHeaders) Bool {
 	)
 }
 
-fn curl_host_allowed(client NativeHttpClient, host String) Bool {
+fn curl_host_allowed(client &NativeHttpClient, host &String) Bool {
 	folded := fold_host(host)
 	parsed := ip_parse(folded.view_bytes())
 
@@ -197,7 +198,7 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 
 // The monotonic time, in nanoseconds, by which a request with `timeout` must be
 // answered.
-fn deadline_of(timeout Duration?) UInt? {
+fn deadline_of(timeout &Duration?) UInt? {
 	if timeout == null { return null }
 	return monotonic_ns() + (timeout.to_nanoseconds().to_uint64() or 0)
 }
@@ -206,7 +207,7 @@ fn deadline_passed(deadline UInt?) Bool {
 	return deadline != null and monotonic_ns() >= deadline
 }
 
-fn redirect_action(status Int, method String) RedirectAction? {
+fn redirect_action(status Int, method &String) RedirectAction? {
 	if status >= 301 and status <= 303 {
 		next := if method == "HEAD" { "HEAD" } else { "GET" }
 		return RedirectAction(method: next.clone(), keep_body: false)
@@ -219,7 +220,7 @@ fn redirect_action(status Int, method String) RedirectAction? {
 	return null
 }
 
-fn hop_sends_body(hop HopState, body Bytes) Bool {
+fn hop_sends_body(hop &HopState, body &Bytes) Bool {
 	if hop.followed != 0 and not hop.keep_body { return false }
 	return (
 		not body.is_empty() or hop.method == "POST" or hop.method == "PUT"
@@ -229,7 +230,7 @@ fn hop_sends_body(hop HopState, body Bytes) Bool {
 
 // Starts the transfer for the current hop and reads its head.
 fn send_hop(
-	client NativeHttpClient, hop HopState, body Bytes, deadline UInt?
+	client &NativeHttpClient, hop &HopState, body &Bytes, deadline UInt?
 ) SentHop! {
 	send_body := hop_sends_body(hop, body)
 	plan := build_curl_header_lines(hop.headers, client_decompress(client), send_body)
@@ -252,7 +253,7 @@ fn send_hop(
 // The URL a redirect to `loc` leads to from the current hop, or the error that stops
 // it.
 fn redirect_target(
-	client NativeHttpClient, hop HopState, loc Bytes, max_redirects UInt?
+	client &NativeHttpClient, hop &HopState, loc &Bytes, max_redirects UInt?
 ) HttpUrl! {
 	target := http_url_resolve(hop.current, loc)
 
@@ -279,7 +280,7 @@ fn redirect_target(
 
 // The redirect an answered hop asks for: the method and body rule of its next hop, and
 // where it leads.
-fn redirect_of(sent SentHop, method String) Redirect? {
+fn redirect_of(sent &SentHop, method &String) Redirect? {
 	action := redirect_action(sent.head.status, method)
 	if action == null { return null }
 
@@ -294,8 +295,8 @@ fn redirect_of(sent SentHop, method String) Redirect? {
 // Moves `hop` to the redirect the answered hop asked for. False, with `hop` unchanged,
 // when it is a final answer.
 fn follow_redirect(
-	client NativeHttpClient, var hop HopState, first_url HttpUrl, fields HttpHeaders,
-	sent SentHop
+	client &NativeHttpClient, var hop HopState, first_url &HttpUrl, fields &HttpHeaders,
+	sent &SentHop
 ) Bool! {
 	max_redirects := client_max_redirects(client).to_uint64()
 	if max_redirects == 0 { return ok(false) }
@@ -320,7 +321,7 @@ fn follow_redirect(
 }
 
 // The body of a final answer, with the headers handed to the caller.
-fn open_body(move sent SentHop, method String, max_response_bytes UInt?) CurlBody! {
+fn open_body(sent SentHop, method &String, max_response_bytes UInt?) CurlBody! {
 	gzip := is_decodes_gzip(sent.plan.add_gzip, method, sent.head.fields)
 	delivered_headers := finish_headers(sent.head.fields, gzip)?
 	meta := HttpResponseMetadata(
@@ -334,8 +335,8 @@ fn open_body(move sent SentHop, method String, max_response_bytes UInt?) CurlBod
 }
 
 fn one_shot_exchange(
-	client NativeHttpClient, url String, request CurlRequest, fields HttpHeaders,
-	body Bytes
+	client &NativeHttpClient, url &String, request &CurlRequest, fields &HttpHeaders,
+	body &Bytes
 ) ClientResponse! {
 	response := http_client_send(client, url, request, fields, body)?
 	meta := response.metadata()

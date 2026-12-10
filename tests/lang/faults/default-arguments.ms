@@ -14,7 +14,7 @@ fn combine(second Int, first Int = 2, third Int = first + second) Int {
 	return first + second + third
 }
 
-fn identity[T](value T, fallback T = value) T {
+fn identity[T](value &T, fallback &T = value) T {
 	return fallback
 }
 
@@ -60,14 +60,14 @@ fn Offset.add(value Int = self.value) Int {
 }
 
 interface Read[T] {
-	fn read(value T) T
+	fn read(value &T) T
 }
 
 type Box[T Clonable] {
 	value T
 }
 
-fn Box[T].read(value T = self.value.clone()) T {
+fn Box[T].read(value &T = self.value.clone()) T {
 	return value
 }
 

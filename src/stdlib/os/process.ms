@@ -103,7 +103,7 @@ export interface Commands {
     `options.cwd` is the child's working directory (null inherits the caller's); `options.env` adds or replaces variables on top of the inherited environment, and a name that is empty or holds `=`, or a NUL byte anywhere, returns EINVAL. A `cwd` that does not exist returns ENOENT. Neither touches the caller's own directory or environment, so concurrent tasks can run children in different directories.
     */
 	fn run(
-		program String, arguments List[String], options RunOptions = RunOptions()
+		program &String, arguments &List[String], options &RunOptions = RunOptions()
 	) CommandOutput!
 	// Starts `program` directly, without a shell, searching the PATH, and returns a
 	// live Subprocess that its scope closes. `arguments` follow the program name;
@@ -114,7 +114,7 @@ export interface Commands {
 	// kills the child's process group.
 	// `options.cwd` and `options.env` behave as in `run`.
 	fn spawn(
-		program String, arguments List[String], options SpawnOptions = SpawnOptions()
+		program &String, arguments &List[String], options &SpawnOptions = SpawnOptions()
 	) Subprocess!
 }
 
@@ -161,7 +161,7 @@ fn Subprocess.stderr() ReadStream[Bytes] {
 // Waits for the child to exit and returns its exit status, or -1 for a child ended by a
 // signal on Unix. Returns ETIMEDOUT if `timeout` elapses first, leaving the child
 // running.
-fn Subprocess.wait(timeout Duration? = null) Int! {
+fn Subprocess.wait(timeout &Duration? = null) Int! {
 	return msstd_process_subprocess_wait(self.native, timeout)
 }
 
@@ -301,18 +301,18 @@ fn move SignalSource.close() Void! {
 }
 
 // The names of an environment map, in the order of its values.
-fn environment_names(environment Map[String, String]) List[String] {
+fn environment_names(environment &Map[String, String]) List[String] {
 	return environment.keys().clone()
 }
 
 // The values of an environment map, in the order of its names.
-fn environment_values(environment Map[String, String]) List[String] {
+fn environment_values(environment &Map[String, String]) List[String] {
 	return environment.values().clone()
 }
 
 // The work of `run`.
 fn run_command(
-	program String, arguments List[String], options RunOptions
+	program &String, arguments &List[String], options &RunOptions
 ) CommandOutput! {
 	spec := CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
@@ -331,7 +331,7 @@ Output beyond `options.max_output_bytes` in total across both streams returns EO
 */
 // ms: effect std.process.run
 export fn run(
-	program String, arguments List[String] = [], options RunOptions = RunOptions()
+	program &String, arguments &List[String] = [], options &RunOptions = RunOptions()
 ) Promise[CommandOutput] {
 	owned_program := program.clone()
 	owned_arguments := arguments.clone()
@@ -352,7 +352,8 @@ export fn run(
 // `options.cwd` and `options.env` behave as in `run`.
 // ms: effect std.process.run
 export fn spawn(
-	program String, arguments List[String] = [], options SpawnOptions = SpawnOptions()
+	program &String, arguments &List[String] = [],
+	options &SpawnOptions = SpawnOptions()
 ) Subprocess! {
 	spec := CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
@@ -373,7 +374,7 @@ Each read yields the next signal number; the stream never ends on its own. Dropp
 Use scope-owned `Closeable` resources for shutdown cleanup, since cancellation may prevent code after a read from running.
 */
 // ms: effect std.process.signal
-export fn watch_signals(signals List[Int], capacity Int?) ReadStream[Int]! {
+export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
 	native := msstd_process_watch_signals(signals, capacity)?
 	return ok(ReadStream[Int](SignalSource(native)))
 }
@@ -389,7 +390,7 @@ export fn title() String! {
 // returns EINVAL, and platforms that cannot rename a process return ENOTSUP. On Linux
 // and macOS a title longer than the program's original command line is cut to fit.
 // ms: effect std.process.write
-export fn set_title(title String) Void! {
+export fn set_title(title &String) Void! {
 	return msstd_process_set_title(title)
 }
 
@@ -398,7 +399,7 @@ export fn set_title(title String) Void! {
 // `gid` outside 0 through 2147483647 returns EINVAL, and a lack of privilege returns
 // EACCES.
 // ms: effect std.process.write
-export fn initialize_groups(username String, gid UInt) Void! {
+export fn initialize_groups(username &String, gid UInt) Void! {
 	return msstd_process_initialize_groups(username, gid)
 }
 
@@ -410,7 +411,7 @@ export fn initialize_groups(username String, gid UInt) Void! {
 // Windows.
 // ms: effect std.process.run
 export fn replace(
-	program String, arguments List[String], environment Map[String, String]
+	program &String, arguments &List[String], environment &Map[String, String]
 ) Void! {
 	var names List[String] = []
 	var values List[String] = []
@@ -487,7 +488,7 @@ export fn set_identity(kind IdentityKind, id UInt) Void! {
 // 2147483647. Requires privilege. Invalid ids return EINVAL, a lack of privilege
 // returns EACCES, and Windows returns ENOTSUP.
 // ms: effect std.process.write
-export fn set_groups(groups List[UInt]) Void! {
+export fn set_groups(groups &List[UInt]) Void! {
 	return msstd_process_set_groups(groups)
 }
 

@@ -50,12 +50,12 @@ export fn h2_flush_writer(cptr Ptr[H2Conn]) Void {
 
 // Whether the writer has nothing left to do: the connection was handed off or the
 // reader stopped.
-fn writer_stopped(rc Ptr[Void], c H2Conn) Bool {
+fn writer_stopped(rc Ptr[Void], c &H2Conn) Bool {
 	return ms_serve_rt_conn_get(rc, CONN_H2_HANDED) != 0 or c.pump_dead != 0
 }
 
 // Writes one chunk of session output; closes the connection when that fails.
-fn write_h2_chunk(rc Ptr[Void], c H2Conn, chunk H2SendChunk) Bool {
+fn write_h2_chunk(rc Ptr[Void], c &H2Conn, chunk &H2SendChunk) Bool {
 	dl := serve_deadline_after(c.write_timeout_ns)
 	wst := ms_serve_rt_conn_write_ptr(rc, chunk.ptr, chunk.len, dl).to_int()
 	if wst == MS_STATUS_OK { return true }
@@ -107,7 +107,7 @@ export type H2Out {
 }
 
 // The stream, connection and session of the exchange, or null when any is gone.
-fn h2_out_of(box ServeEx) H2Out? {
+fn h2_out_of(box &ServeEx) H2Out? {
 	sp := box.h2_stream
 	slots := box.slots
 	if sp == null or slots == null { return null }
@@ -208,7 +208,7 @@ export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 // Sends as much of `data[sent..]` as the peer's window allows, or waits for the window
 // to open. Returns the bytes sent.
 fn send_h2_window(
-	box_ptr Ptr[ServeEx], o H2Out, hold data Bytes, sent UInt, end_now Bool
+	box_ptr Ptr[ServeEx], o &H2Out, hold data &Bytes, sent UInt, end_now Bool
 ) UInt! {
 	var box = box_ptr.read()
 	s := o.sp.read()
@@ -234,7 +234,7 @@ fn send_h2_window(
 	return ok(chunk)
 }
 
-export fn write_h2_body(box_ptr Ptr[ServeEx], hold data Bytes, end_now Bool) Void! {
+export fn write_h2_body(box_ptr Ptr[ServeEx], hold data &Bytes, end_now Bool) Void! {
 	box := box_ptr.read()
 	out := h2_out_of(box)
 	if out == null { return error(Error("closed", kind: "EBADF")) }
@@ -261,7 +261,7 @@ type H2HeadValues {
 
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
-	var box ServeEx, slots Ptr[Void], hold staged HeaderStore, hold first Bytes,
+	var box ServeEx, slots Ptr[Void], hold staged &HeaderStore, hold first &Bytes,
 	length UInt?
 ) H2HeadValues {
 	allowed := body_allowed(box.status)
@@ -283,7 +283,7 @@ fn h2_head_values(
 }
 
 export fn flush_h2_first(
-	box_ptr Ptr[ServeEx], hold first Bytes, length UInt?, end_now Bool
+	box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?, end_now Bool
 ) Void! {
 	var box = box_ptr.read()
 	out := h2_out_of(box)
@@ -313,7 +313,7 @@ export fn flush_h2_first(
 }
 
 export fn send_h2_error(
-	cptr Ptr[H2Conn], var cache H2DateCache, stream_id, status Int, reason String
+	cptr Ptr[H2Conn], var cache H2DateCache, stream_id, status Int, reason &String
 ) Void {
 	ng := cptr.read().ng
 	if ng == null { return }

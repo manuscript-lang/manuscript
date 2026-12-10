@@ -24,7 +24,7 @@ import (
 
 // The name a declared type is written with: the checker prefixes it with its module
 // (`m0__Box`) and suffixes an instance with its arguments (`__M3`).
-export fn declared_name(name String) String {
+export fn declared_name(name &String) String {
 	var shown = name.clone()
 
 	if shown.starts_with("m") {
@@ -43,7 +43,7 @@ export fn declared_name(name String) String {
 
 // A declared type with the arguments of its instance: `Box__M3_4` is
 // `Box[Int, String]`.
-fn instance_show(hir HirModule, name String) String {
+fn instance_show(hir &HirModule, name &String) String {
 	shown := declared_name(name)
 	cut := name.index_of("__M")
 	if cut == null { return shown }
@@ -60,7 +60,7 @@ fn instance_show(hir HirModule, name String) String {
 	return f"{shown}[{args.join(", ")}]"
 }
 
-export fn type_show(hir HirModule, ty UInt32) String {
+export fn type_show(hir &HirModule, ty UInt32) String {
 	if is_result_ty(ty) {
 		ri := result_idx(ty)
 

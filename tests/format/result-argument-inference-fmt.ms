@@ -10,13 +10,13 @@ type Failure {
 	code Int
 }
 
-fn erase[T, E](hold r T!) &T! => r
+fn erase[T, E](hold r &T!) &T! => r
 
-fn optional[T Clonable](r T!?) T! => (r or panic("called get() on null")).clone()
+fn optional[T Clonable](r &T!?) T! => (r or panic("called get() on null")).clone()
 
-fn same[T, E](hold r T!) &T! => r
+fn same[T, E](hold r &T!) &T! => r
 
-fn both[T, E](cause E, hold r T!) &T! => r
+fn both[T, E](cause &E, hold r &T!) &T! => r
 
 fn number() Int! => ok(7)
 
@@ -35,7 +35,7 @@ fn default_value(var events Events) Int {
 }
 
 fn ordered[T](
-	hold first T!, second T!, var events Events, last Int = default_value(events)
+	hold first &T!, second &T!, var events Events, last Int = default_value(events)
 ) &T! {
 	events.values.append(4)
 	return first

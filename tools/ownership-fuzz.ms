@@ -137,11 +137,11 @@ type Gen {
 }
 
 // Adds one statement.
-fn var Gen.emit(move line String) Void {
+fn var Gen.emit(line String) Void {
 	self.lines.append(line)
 }
 
-fn var Gen.fresh(prefix String) String {
+fn var Gen.fresh(prefix &String) String {
 	self.serial += 1
 	return f"{prefix}{self.serial}"
 }
@@ -187,7 +187,7 @@ fn var Gen.moved() String {
 	return name
 }
 
-fn var Gen.text(prefix, letters String) String {
+fn var Gen.text(prefix, letters &String) String {
 	self.serial += 1
 	return f"f\"{prefix}\{{self.serial}\}-{letters.repeat(30)}\""
 }
@@ -198,12 +198,12 @@ type Names {
 }
 
 // Whether `ok` holds and the name exists.
-fn when(ok Bool, name String) Bool {
+fn when(ok Bool, name &String) Bool {
 	return ok and name != ""
 }
 
 // Statements picked by numbers 0..6 of the chain: true when one was added.
-fn var Gen.declare(pick Int, n Names) Bool {
+fn var Gen.declare(pick Int, n &Names) Bool {
 	s := n.s.clone()
 	p := n.p.clone()
 
@@ -265,7 +265,7 @@ fn var Gen.declare(pick Int, n Names) Bool {
 }
 
 // Statements picked by numbers 7..13 of the chain: true when one was added.
-fn var Gen.borrow(pick Int, n Names) Bool {
+fn var Gen.borrow(pick Int, n &Names) Bool {
 	s := n.s.clone()
 	l := n.l.clone()
 	w := n.w.clone()
@@ -318,7 +318,7 @@ fn var Gen.borrow(pick Int, n Names) Bool {
 }
 
 // Statements picked by numbers 14..20 of the chain: true when one was added.
-fn var Gen.consume(pick Int, n Names) Bool {
+fn var Gen.consume(pick Int, n &Names) Bool {
 	l := n.l.clone()
 	p := n.p.clone()
 	w := n.w.clone()
@@ -372,7 +372,7 @@ fn var Gen.consume(pick Int, n Names) Bool {
 }
 
 // Statements picked by numbers 21..27 of the chain: true when one was added.
-fn var Gen.capture(pick Int, n Names) Bool {
+fn var Gen.capture(pick Int, n &Names) Bool {
 	s := n.s.clone()
 	l := n.l.clone()
 	p := n.p.clone()
@@ -426,7 +426,7 @@ fn var Gen.capture(pick Int, n Names) Bool {
 }
 
 // Statements picked by numbers 28..34 of the chain: true when one was added.
-fn var Gen.special(pick Int, n Names) Bool {
+fn var Gen.special(pick Int, n &Names) Bool {
 	s := n.s.clone()
 	l := n.l.clone()
 	p := n.p.clone()
@@ -512,7 +512,7 @@ fn var Gen.step() Void {
 }
 
 // One use of the temporary expression `body`: printed, bound, cloned, listed or passed.
-fn var Gen.temporary(body String) Void {
+fn var Gen.temporary(body &String) Void {
 	use := self.rng.int(0, 5)
 	l := self.any(1)
 
@@ -564,7 +564,7 @@ fn program(seed Int) String {
 }
 
 // Whether `line` has the shape every value prints with.
-fn well_formed(line String) Bool {
+fn well_formed(line &String) Bool {
 	if line == "" { return true }
 	if line.parse_int() != null { return true }
 
@@ -584,7 +584,7 @@ type Tally {
 
 // The first thing wrong with a run: a nonzero exit, a printed line of the wrong shape,
 // or a block left live at exit (the last such line wins); empty when nothing is.
-fn problem_of(child CommandOutput) String {
+fn problem_of(child &CommandOutput) String {
 	var problem = ""
 	if child.exit_code != 0 { problem = f"exit {child.exit_code}" }
 	for line in (child.stdout.decode_utf8() or "").split("\n") {
@@ -601,7 +601,7 @@ fn problem_of(child CommandOutput) String {
 }
 
 // Runs the accepted program in one build type; returns what it printed.
-fn run_build(var tally Tally, ms, name, file, build String) String {
+fn run_build(var tally Tally, ms, name, file, build &String) String {
 	tally.ran += 1
 
 	child := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait().get()
@@ -617,7 +617,7 @@ fn run_build(var tally Tally, ms, name, file, build String) String {
 
 // Whether the checker accepts the program; a rejection is counted, and a program that
 // does not parse is this tool's bug.
-fn accepted(var tally Tally, ms, name, file String) Bool {
+fn accepted(var tally Tally, ms, name, file &String) Bool {
 	verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
 	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
 
@@ -635,7 +635,7 @@ fn accepted(var tally Tally, ms, name, file String) Bool {
 
 // One generated program: checked, then run in Debug and Release, whose output must
 // agree.
-fn fuzz_one(var tally Tally, ms, scratch String, seed, index Int) Void {
+fn fuzz_one(var tally Tally, ms, scratch &String, seed, index Int) Void {
 	name := f"p{seed}_{index}"
 	file := f"{scratch}/{name}.ms"
 	void write_file(file, program(seed * 100000 + index)).wait().get()

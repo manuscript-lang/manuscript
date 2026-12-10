@@ -32,7 +32,7 @@ fn discarded(n Int) Int!Error {
 	return ok(7)
 }
 
-fn code(r Int!Error) Int {
+fn code(r &Int!Error) Int {
 	return r.clone().get_or(-1)
 }
 
@@ -46,7 +46,7 @@ fn chained(n Int) Int!Error {
 	return ok(b)
 }
 
-fn in_loop(values List[Int]) Int!Error {
+fn in_loop(values &List[Int]) Int!Error {
 	var sum = 0
 	for v in values {
 		sum += parse(v)?
@@ -118,7 +118,7 @@ test "in? loops and lambdas" {
 // expect-formatted: \treturn ok(7)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn code(r Int!) Int {
+// expect-formatted: fn code(r &Int!) Int {
 // expect-formatted: \treturn r.clone().get_or(-1)
 // expect-formatted: }
 // expect-formatted:
@@ -132,7 +132,7 @@ test "in? loops and lambdas" {
 // expect-formatted: \treturn ok(b)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn in_loop(values List[Int]) Int! {
+// expect-formatted: fn in_loop(values &List[Int]) Int! {
 // expect-formatted: \tvar sum = 0
 // expect-formatted: \tfor v in values {
 // expect-formatted: \t\tsum += parse(v)?

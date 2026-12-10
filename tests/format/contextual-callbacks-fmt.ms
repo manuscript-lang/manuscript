@@ -3,9 +3,9 @@
 // conform: origin=tests/e2e/testdata/accept/contextual-callbacks.ms
 import expect_equal, expect_false from "@std/test/test.ms"
 
-fn apply[T, U](value T, transform fn(T) U) U => transform(value)
+fn apply[T, U](value &T, transform fn(&T) U) U => transform(value)
 
-fn chain[T, U](first fn() T, second fn(T) U) U => second(first())
+fn chain[T, U](first fn() T, second fn(&T) U) U => second(first())
 
 fn with_result[T](transform fn() T!Error) T!Error => transform()
 
@@ -16,7 +16,7 @@ type Box[T] {
 }
 
 type Callback[T, U] {
-	transform fn(T) U
+	transform fn(&T) U
 }
 
 interface Read {
@@ -25,7 +25,7 @@ interface Read {
 
 fn Box[Int].get() Int => self.value
 
-fn invoke(transform (fn(Int) Int)?) Int {
+fn invoke(transform &(fn(Int) Int)?) Int {
 	callback := transform
 	if callback != null { return callback(4) }
 
@@ -94,9 +94,9 @@ test "contextual callbacks and inline returns" {
 // expect-format: rewritten
 // expect-formatted: import expect_equal, expect_false from "@std/test/test.ms"
 // expect-formatted:
-// expect-formatted: fn apply[T, U](value T, transform fn(T) U) U => transform(value)
+// expect-formatted: fn apply[T, U](value &T, transform fn(&T) U) U => transform(value)
 // expect-formatted:
-// expect-formatted: fn chain[T, U](first fn() T, second fn(T) U) U => second(first())
+// expect-formatted: fn chain[T, U](first fn() T, second fn(&T) U) U => second(first())
 // expect-formatted:
 // expect-formatted: fn with_result[T](transform fn() T!) T! => transform()
 // expect-formatted:
@@ -107,7 +107,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: type Callback[T, U] {
-// expect-formatted: \ttransform fn(T) U
+// expect-formatted: \ttransform fn(&T) U
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: interface Read {
@@ -116,7 +116,7 @@ test "contextual callbacks and inline returns" {
 // expect-formatted:
 // expect-formatted: fn Box[Int].get() Int => self.value
 // expect-formatted:
-// expect-formatted: fn invoke(transform (fn(Int) Int)?) Int {
+// expect-formatted: fn invoke(transform &(fn(Int) Int)?) Int {
 // expect-formatted: \tcallback := transform
 // expect-formatted: \tif callback != null { return callback(4) }
 // expect-formatted:

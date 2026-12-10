@@ -4,7 +4,7 @@ import (
 	bench, words from "./harness.ms",
 )
 
-fn run(re Regex) Void {
+fn run(re &Regex) Void {
 	text := words(2000).join(" ")
 
 	bench(

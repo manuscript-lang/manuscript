@@ -50,7 +50,7 @@ GROUP_CONSTANT UInt8 := 1
 GROUP_ALIAS UInt8 := 2
 GROUP_IMPORT UInt8 := 3
 
-fn build_line_starts(src String) List[Int] {
+fn build_line_starts(src &String) List[Int] {
 	bs := src.view_bytes()
 	var starts = List[Int]()
 	starts.append(0)
@@ -67,7 +67,7 @@ fn build_line_starts(src String) List[Int] {
 	return starts
 }
 
-fn line_of_offset(starts List[Int], offset Int) Int {
+fn line_of_offset(starts &List[Int], offset Int) Int {
 	var lo = 0
 	var hi = starts.length()
 
@@ -84,7 +84,7 @@ fn line_of_offset(starts List[Int], offset Int) Int {
 	return lo + 1
 }
 
-fn para_before(lines List[String], line_in Int, var breaks List[Bool]) Void {
+fn para_before(lines &List[String], line_in Int, var breaks List[Bool]) Void {
 	if line_in < 1 or line_in > lines.length() {
 		return
 	}
@@ -113,7 +113,7 @@ fn para_before(lines List[String], line_in Int, var breaks List[Bool]) Void {
 	}
 }
 
-fn para_leading_comment(lines List[String], line Int) Bool {
+fn para_leading_comment(lines &List[String], line Int) Bool {
 	if line < 2 or line > lines.length() {
 		return false
 	}
@@ -137,7 +137,7 @@ fn para_leading_comment(lines List[String], line Int) Bool {
 }
 
 // Whether `id` is the block the parser makes for a `var (...)` binding group.
-fn is_var_group_block(ast Ast, id UInt32) Bool {
+fn is_var_group_block(ast &Ast, id UInt32) Bool {
 	if ast.tag(id) != NK_BLOCK or ast.rhs(id) == 0 {
 		return false
 	}
@@ -149,7 +149,7 @@ fn is_var_group_block(ast Ast, id UInt32) Bool {
 	return true
 }
 
-fn para_is_binding(ast Ast, id UInt32) Bool {
+fn para_is_binding(ast &Ast, id UInt32) Bool {
 	tag := ast.tag(id)
 	if is_var_group_block(ast, id) {
 		return true
@@ -167,7 +167,7 @@ fn para_is_binding(ast Ast, id UInt32) Bool {
 	return false
 }
 
-fn para_stmt_value(ast Ast, id UInt32) UInt32 {
+fn para_stmt_value(ast &Ast, id UInt32) UInt32 {
 	tag := ast.tag(id)
 	if tag == NK_LET or tag == NK_VAR or tag == NK_ASSIGN or tag == NK_ASSIGN_TARGET {
 		return ast.rhs(id)
@@ -190,13 +190,13 @@ fn para_stmt_value(ast Ast, id UInt32) UInt32 {
 
 // Whether `id` is the bare `void` marker: the parser leaves the voided expression as
 // the next statement, where the formatter reads one statement (`void value`).
-fn is_void_marker(ast Ast, id UInt32) Bool {
+fn is_void_marker(ast &Ast, id UInt32) Bool {
 	return ast.tag(id) == NK_VOID_STMT and ast.lhs(id) == AST_NONE
 }
 
 // The statements of a block that the formatter counts: a `void` marker and the
 // expression it voids are one statement.
-fn block_stmt_count(ast Ast, blk UInt32) Int {
+fn block_stmt_count(ast &Ast, blk UInt32) Int {
 	if blk == AST_NONE {
 		return 0
 	}
@@ -214,7 +214,7 @@ fn block_stmt_count(ast Ast, blk UInt32) Int {
 	return count
 }
 
-fn block_first_stmt(ast Ast, blk UInt32) UInt32 {
+fn block_first_stmt(ast &Ast, blk UInt32) UInt32 {
 	if blk == AST_NONE {
 		return AST_NONE
 	}
@@ -229,7 +229,7 @@ fn block_first_stmt(ast Ast, blk UInt32) UInt32 {
 	return AST_NONE
 }
 
-fn para_guard_stmt(ast Ast, raw_id UInt32) Bool {
+fn para_guard_stmt(ast &Ast, raw_id UInt32) Bool {
 	id := if ast.tag(raw_id) == NK_EXPR_STMT { ast.lhs(raw_id) } else { raw_id }
 	if ast.tag(id) != NK_IF {
 		return false
@@ -251,7 +251,7 @@ fn para_guard_stmt(ast Ast, raw_id UInt32) Bool {
 	return k == NK_RETURN or k == NK_BREAK or k == NK_CONTINUE
 }
 
-fn para_block(ast Ast, raw_id UInt32) Bool {
+fn para_block(ast &Ast, raw_id UInt32) Bool {
 	id := if ast.tag(raw_id) == NK_EXPR_STMT { ast.lhs(raw_id) } else { raw_id }
 	var val = para_stmt_value(ast, raw_id)
 
@@ -347,7 +347,7 @@ fn para_block(ast Ast, raw_id UInt32) Bool {
 	return false
 }
 
-fn find_var_group_lines(tokens List[FmtTok]) Map[Int, Int] {
+fn find_var_group_lines(tokens &List[FmtTok]) Map[Int, Int] {
 	// Maps each binding line inside `var (...)` to the `var` keyword line.
 	var mapping = Map[Int, Int]()
 	var i = 0
@@ -388,7 +388,7 @@ fn find_var_group_lines(tokens List[FmtTok]) Map[Int, Int] {
 	return mapping
 }
 
-fn stmt_line_of(ast Ast, starts List[Int], var_groups Map[Int, Int], id UInt32) Int {
+fn stmt_line_of(ast &Ast, starts &List[Int], var_groups &Map[Int, Int], id UInt32) Int {
 	ln := line_of_offset(starts, ast.span(id).start.to_int())
 	tag := ast.tag(id)
 
@@ -403,7 +403,7 @@ fn stmt_line_of(ast Ast, starts List[Int], var_groups Map[Int, Int], id UInt32) 
 }
 
 fn para_import_clauses(
-	src String, lines List[String], tokens List[FmtTok], var breaks List[Bool]
+	src &String, lines &List[String], tokens &List[FmtTok], var breaks List[Bool]
 ) Void {
 	// Separate clauses of a grouped `import (...)` when their section changes.
 	var i = 0
@@ -466,7 +466,7 @@ fn para_import_clauses(
 }
 
 export fn fmt_paragraph_breaks(
-	ast Ast, src String, lines List[String], tokens List[FmtTok]
+	ast &Ast, src &String, lines &List[String], tokens &List[FmtTok]
 ) List[Bool] {
 	nlines := lines.length()
 	var breaks = List[Bool]()

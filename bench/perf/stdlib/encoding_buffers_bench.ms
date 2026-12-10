@@ -32,7 +32,7 @@ type Case {
 	limit UInt?
 }
 
-fn plain(data Bytes) Case {
+fn plain(data &Bytes) Case {
 	return Case(
 		data: data.clone(), text: "", expected_text: "", expected: ok(Bytes([])),
 		limit: null, hex: false, padded: false, url: false, weight: 0
@@ -140,13 +140,13 @@ fn prep_whitespace(bounded Bool) Case {
 	return c
 }
 
-fn run_unpadded(c Case) UInt! {
+fn run_unpadded(c &Case) UInt! {
 	actual := base64_encode(c.data, c.url, false)
 	expect_equal(actual, c.expected_text)?
 	return ok(actual.length())
 }
 
-fn run_base32(c Case) UInt! {
+fn run_base32(c &Case) UInt! {
 	actual := base32_encode(
 		c.data, Base32Options(hex_alphabet: c.hex, padded: c.padded)
 	)
@@ -154,7 +154,7 @@ fn run_base32(c Case) UInt! {
 	return ok(actual.length())
 }
 
-fn run_decode32(c Case) Int! {
+fn run_decode32(c &Case) Int! {
 	actual := base32_decode(
 		c.text, Base32Options(hex_alphabet: c.hex, padded: c.padded), c.limit
 	)
@@ -162,13 +162,13 @@ fn run_decode32(c Case) Int! {
 	return ok(c.weight)
 }
 
-fn run_encode85(c Case) UInt! {
+fn run_encode85(c &Case) UInt! {
 	actual := ascii85_encode(c.data)
 	expect_equal(actual, c.expected_text)?
 	return ok(actual.length())
 }
 
-fn run_decode85(c Case) Int! {
+fn run_decode85(c &Case) Int! {
 	actual := ascii85_decode(c.text, c.limit)
 	expect_equal(actual, c.expected)?
 	return ok(c.weight)

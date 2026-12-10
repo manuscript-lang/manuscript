@@ -9,10 +9,10 @@ import (
 )
 
 // `value` as JSON text; `null` for a value with no JSON form.
-export fn encode[T Data](value T) String => stringify(value).get_or("null")
+export fn encode[T Data](value &T) String => stringify(value).get_or("null")
 
 // JSON text read back as a value to place inside another record.
-export fn raw(text String) JsonValue {
+export fn raw(text &String) JsonValue {
 	found := parse[JsonValue](text)
 	if found.is_error() { return parse[JsonValue]("null").get() }
 
@@ -84,7 +84,7 @@ export type VersionedDocument {
 	version JsonValue
 }
 
-export fn versioned(uri String, version Int?) VersionedDocument => VersionedDocument(
+export fn versioned(uri &String, version Int?) VersionedDocument => VersionedDocument(
 	uri.clone(), raw(if version == null { "null" } else { f"{version or 0}" })
 )
 
@@ -107,7 +107,7 @@ export type Hover {
 }
 
 // The hover result showing `text` for bytes `start` to `end` of `source`.
-export fn hover_result(source String, start, end Int, text String) String => encode(
+export fn hover_result(source &String, start, end Int, text &String) String => encode(
 	Hover(
 		Markup("markdown", text.clone()),
 		range_between(source, line_starts(source), start, end)
@@ -237,14 +237,14 @@ export type Initialized {
 	serverInfo ServerInfo
 }
 
-export fn reply(move id, result JsonValue) Reply => Reply("2.0", id, result)
+export fn reply(id, result JsonValue) Reply => Reply("2.0", id, result)
 
-export fn failure(move id JsonValue, code Int, message String) Failure => Failure(
+export fn failure(id JsonValue, code Int, message &String) Failure => Failure(
 	"2.0", id, Fault(code, message.clone())
 )
 
 export fn publish(
-	uri String, version Int?, move diagnostics List[Diagnostic]
+	uri &String, version Int?, diagnostics List[Diagnostic]
 ) Publish => Publish(
 	"2.0", "textDocument/publishDiagnostics",
 	PublishParams(uri.clone(), version, diagnostics)
@@ -252,7 +252,7 @@ export fn publish(
 
 // What the server offers: the token types it names, and its own version.
 export fn initialized(
-	token_types List[String], version String
+	token_types &List[String], version &String
 ) Initialized => Initialized(
 	Capabilities(
 		2,

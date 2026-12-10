@@ -7,17 +7,17 @@ import (
 
 ANY_INDENT Int := -1
 
-fn strip_cr(line String) String {
+fn strip_cr(line &String) String {
 	if line.ends_with("\r") { return fmt_slice(line, 0, line.length() - 1) }
 	return line.clone()
 }
 
-fn drop_prefix(text String, n Int) String => fmt_slice(text, n, text.length())
+fn drop_prefix(text &String, n Int) String => fmt_slice(text, n, text.length())
 
 // The text of a block comment given as whole lines (top to bottom): markers removed,
 // the common indentation of the interior lines removed, and the blank lines next to the
 // markers dropped.
-fn block_text(lines List[String]) String {
+fn block_text(lines &List[String]) String {
 	count := lines.length()
 	first0 := lines[0].trim_start()
 	first := if first0.starts_with("/*") { drop_prefix(first0, 2) } else { "" }
@@ -80,7 +80,7 @@ fn block_text(lines List[String]) String {
 
 // The comment block directly above line `line` (0-based) of `lines`; a nonnegative
 // `indent` keeps only comments at that indentation.
-fn comments_above(lines List[String], line, indent Int) String {
+fn comments_above(lines &List[String], line, indent Int) String {
 	var blocks = List[String]()
 	var j = line - 1
 
@@ -121,7 +121,7 @@ fn comments_above(lines List[String], line, indent Int) String {
 
 // The end of the text literal that opens at `start` of `line` (a quote, or `f"`), or 0
 // when it never closes.
-fn quoted_end(line String, start Int) Int {
+fn quoted_end(line &String, start Int) Int {
 	bs := line.view_bytes()
 	var i = start
 	if bs[i] == 102 { i += 1 }
@@ -146,7 +146,7 @@ fn is_word_byte(b UInt8) Bool => (
 )
 
 // The `//` comment that follows code on `line`; text literals on the line are skipped.
-fn trailing_comment(line_text String) String {
+fn trailing_comment(line_text &String) String {
 	line := strip_cr(line_text)
 	bs := line.view_bytes()
 	var i = 0
@@ -177,7 +177,7 @@ fn trailing_comment(line_text String) String {
 	return ""
 }
 
-fn words_among(prefix String, words List[String]) Bool {
+fn words_among(prefix &String, words &List[String]) Bool {
 	for word in prefix.split(" ") {
 		w := word.trim()
 		if not w.is_empty() and not words.contains(w) { return false }
@@ -187,10 +187,10 @@ fn words_among(prefix String, words List[String]) Bool {
 }
 
 // The 0-based line of byte `offset`, and the offset where that line starts.
-fn position_in(lines SourceLines, offset Int) Int => line_of_offset(lines, offset) - 1
+fn position_in(lines &SourceLines, offset Int) Int => line_of_offset(lines, offset) - 1
 
 // The comment text above the declaration containing `offset`, or empty.
-export fn leading_comment_in(lines SourceLines, offset Int) String {
+export fn leading_comment_in(lines &SourceLines, offset Int) String {
 	if offset > lines.length { return "" }
 
 	line := position_in(lines, offset)
@@ -217,7 +217,7 @@ export fn leading_comment_in(lines SourceLines, offset Int) String {
 
 // The names on `// ms: effect NAME` lines in the comment block directly above the
 // declaration at `offset`.
-export fn declared_effects_in(lines SourceLines, offset Int) List[String] {
+export fn declared_effects_in(lines &SourceLines, offset Int) List[String] {
 	if offset > lines.length { return [] }
 
 	var found = List[String]()
@@ -239,7 +239,7 @@ export fn declared_effects_in(lines SourceLines, offset Int) List[String] {
 // The documentation of the declaration that starts at `offset` (on `line`, 1-based):
 // the comment block directly above its line at any indentation, else its trailing
 // comment; trimmed.
-export fn declaration_comment_in(lines SourceLines, offset, line Int) String {
+export fn declaration_comment_in(lines &SourceLines, offset, line Int) String {
 	if line <= 1 or offset > lines.length { return "" }
 
 	at_line := position_in(lines, offset)
@@ -264,14 +264,14 @@ export fn declaration_comment_in(lines SourceLines, offset, line Int) String {
 
 // The same, for code that reads one declaration of `source`; a loop over a file's
 // declarations splits it once with `source_lines` and calls the `_in` forms.
-export fn leading_comment(source String, offset Int) String => leading_comment_in(
+export fn leading_comment(source &String, offset Int) String => leading_comment_in(
 	source_lines(source), offset
 )
 
 export fn declared_effects(
-	source String, offset Int
+	source &String, offset Int
 ) List[String] => declared_effects_in(source_lines(source), offset)
 
 export fn declaration_comment(
-	source String, offset, line Int
+	source &String, offset, line Int
 ) String => declaration_comment_in(source_lines(source), offset, line)

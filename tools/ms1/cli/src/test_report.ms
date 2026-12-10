@@ -50,7 +50,7 @@ fn document_order() List[String] {
 }
 
 // The JSON result of a run (format 1).
-fn TestReport.json(file String, repeat, exit_code Int) String {
+fn TestReport.json(file &String, repeat, exit_code Int) String {
 	return json_pretty_ordered(
 		TestDocument(
 			1,
@@ -73,7 +73,7 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 }
 
 // The indices of the tests the options select, in order.
-export fn select_tests(names List[String], options TestOptions) List[Int]! {
+export fn select_tests(names &List[String], options &TestOptions) List[Int]! {
 	return select_names(
 		names, options.test, options.filter, options.match, options.exclude, "test"
 	)
@@ -83,7 +83,7 @@ export fn select_tests(names List[String], options TestOptions) List[Int]! {
 // is a substring, and `pattern` and `exclude` are regular expressions. `noun` words the
 // error for an exact name that does not exist.
 export fn select_names(
-	names, only List[String], filter, pattern, exclude, noun String
+	names, only &List[String], filter, pattern, exclude, noun &String
 ) List[Int]! {
 	var out = List[Int]()
 	for wanted in only {
@@ -110,7 +110,7 @@ export fn select_names(
 
 // The first option of `options` whose value is unusable, as the message `ms test`
 // refuses it with.
-export fn option_problem(options TestOptions) String? {
+export fn option_problem(options &TestOptions) String? {
 	if not options.timeout.is_empty() and parse_duration(options.timeout).is_error() {
 		return f"invalid --timeout \"{options.timeout}\"; use a duration such as 30s or 2m, or 0 to disable"
 	}
@@ -141,7 +141,7 @@ export fn option_problem(options TestOptions) String? {
 // The variables the test runner reads: the selection, the timeout (60s unless fuzzing
 // or given; 0 disables), and the property-test settings.
 export fn test_environment(
-	options TestOptions, narrowed Bool, selected List[Int]
+	options &TestOptions, narrowed Bool, selected &List[Int]
 ) Map[String, String]! {
 	var env = Map[String, String]()
 	if narrowed {
@@ -169,7 +169,7 @@ export fn test_environment(
 	return ok(env)
 }
 
-fn test_json(index Int, name String, nanos Int, status, failure String) TestEntry {
+fn test_json(index Int, name &String, nanos Int, status, failure &String) TestEntry {
 	return TestEntry(
 		index, nanos, name.clone(), status.clone(),
 		if failure.is_empty() { null } else { failure.clone() }
@@ -181,7 +181,7 @@ fn test_json(index Int, name String, nanos Int, status, failure String) TestEntr
 // output. With `fail_fast` the report stops at the first failure and the rest count as
 // not run.
 export fn report_tests(
-	names List[String], selected List[Int], run_text, printed String, verbose,
+	names &List[String], selected &List[Int], run_text, printed &String, verbose,
 	fail_fast Bool
 ) TestReport {
 	outcomes := parse_test_records(run_text, names.length())
@@ -279,7 +279,7 @@ export fn report_tests(
 
 // The plan order under `--shuffle seed`: the same seeded shuffle as
 // src/cli/test_document.c.
-export fn shuffle_plan(plan List[Int], seed Int) List[Int] {
+export fn shuffle_plan(plan &List[Int], seed Int) List[Int] {
 	var order = plan.clone()
 	var state = seed ^ (-7046029254386353131)
 	var i = order.length() - 1
@@ -307,7 +307,7 @@ export fn shuffle_plan(plan List[Int], seed Int) List[Int] {
 
 // The records of a run, by test index: records separate fields with U+0001, so a test's
 // `MSTEST` header is followed by its message and its site.
-fn parse_test_records(text String, count Int) List[TestOutcome] {
+fn parse_test_records(text &String, count Int) List[TestOutcome] {
 	var outcomes = (0..count).map(
 		_i => TestOutcome(status: "", message: "", site: "", nanos: 0)
 	)
@@ -334,7 +334,7 @@ fn parse_test_records(text String, count Int) List[TestOutcome] {
 }
 
 // Maps each test index to the file index reported by `MSSTART <index> <file>`, or -1.
-fn parse_test_starts(text String, count Int) List[Int] {
+fn parse_test_starts(text &String, count Int) List[Int] {
 	var started = (0..count).map(_i => -1)
 	pieces := text.split("\u{1}")
 
@@ -355,7 +355,7 @@ fn parse_test_starts(text String, count Int) List[Int] {
 }
 
 // Maps each faulted file index from `MSFAULT <file>\x01<message>` to its fault message.
-fn parse_file_faults(text String) Map[Int, String] {
+fn parse_file_faults(text &String) Map[Int, String] {
 	var faults = Map[Int, String]()
 	pieces := text.split("\u{1}")
 
@@ -379,7 +379,7 @@ fn parse_file_faults(text String) Map[Int, String] {
 // The message of the first fault a run recorded (`MSFAULT`), or null: what `ms bench`
 // says of a bench that faulted before it reported statistics. A bench runs in a process
 // of its own, so there is one faulting file at most.
-export fn first_fault(raw Bytes) String? {
+export fn first_fault(raw &Bytes) String? {
 	faults := parse_file_faults(decode_test_records(raw))
 	for entry in faults { return entry.value.clone() }
 	return null
@@ -406,7 +406,7 @@ export fn no_match_report(available Int) TestReport {
 }
 
 // The result of `--list`: the selected tests, none run.
-export fn listing_report(names List[String], selected List[Int]) TestReport {
+export fn listing_report(names &List[String], selected &List[Int]) TestReport {
 	listing := selected.map(k => f"{names[k]}\n").join("")
 	entries := (0..selected.length()).map(
 		i => test_json(i, names[selected[i]], 0, "not_run", "")
@@ -419,7 +419,7 @@ export fn listing_report(names List[String], selected List[Int]) TestReport {
 }
 
 // The result of a selection that names a test that does not exist.
-export fn unknown_test_report(message String) TestReport {
+export fn unknown_test_report(message &String) TestReport {
 	problem := JsonDiag("MST001", "execution", message.clone(), JsonPos("", 0, 0, 0))
 	return TestReport(
 		text: "", summary: "", reason: "no_match", completed: false,
@@ -429,7 +429,7 @@ export fn unknown_test_report(message String) TestReport {
 }
 
 // The result of a program that did not compile: no test ran.
-export fn compile_failed_report(problems List[JsonDiag]) TestReport {
+export fn compile_failed_report(problems &List[JsonDiag]) TestReport {
 	return TestReport(
 		text: "", summary: "", reason: "compile_error", completed: false,
 		problems: problems.clone(), entries: [], failed: 0, total: 0, passed: 0,
@@ -440,7 +440,7 @@ export fn compile_failed_report(problems List[JsonDiag]) TestReport {
 // Decodes the control lines (`MSTEST`, `MSFAULT`, `MSSTART`) from `MS_TEST_RESULTS`,
 // skipping the raw byte payloads of `MSOUT <key> <bytes>` records so binary test
 // stdout does not invalidate UTF-8 decoding of the rest of the file.
-export fn decode_test_records(raw Bytes) String {
+export fn decode_test_records(raw &Bytes) String {
 	var lines = List[String]()
 	n := raw.length()
 	var pos = 0

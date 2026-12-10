@@ -13,7 +13,7 @@ ALLOWANCE String := "// manuscript:allow-nested-match "
 MESSAGE String := "Nested match obscures control flow; bind the outer payload with an early exit, use a compatible trailing '?', or call a small helper"
 
 // The offsets of the matches nested in another match, in walk order.
-fn nested_matches(ast Ast, id UInt32, depth Int, var out List[UInt32]) Void {
+fn nested_matches(ast &Ast, id UInt32, depth Int, var out List[UInt32]) Void {
 	if id == AST_NONE { return }
 
 	is_match := ast.tag(id) == NK_MATCH
@@ -27,11 +27,11 @@ fn nested_matches(ast Ast, id UInt32, depth Int, var out List[UInt32]) Void {
 	}
 }
 
-fn trim_both(text String) String => text.trim().clone()
+fn trim_both(text &String) String => text.trim().clone()
 
 // Whether the line before `line` (1-based) of `lines` carries the allowance with a
 // reason.
-fn allowed(lines List[String], line Int) Bool {
+fn allowed(lines &List[String], line Int) Bool {
 	if line < 2 or line - 2 >= lines.length() { return false }
 
 	before := trim_both(lines[line - 2])
@@ -45,7 +45,7 @@ fn allowed(lines List[String], line Int) Bool {
 }
 
 // The 1-based line of byte `offset` in `source`.
-fn line_at(source String, offset Int) Int {
+fn line_at(source &String, offset Int) Int {
 	bs := source.view_bytes()
 	var line = 1
 	for i in 0..offset {
@@ -55,7 +55,7 @@ fn line_at(source String, offset Int) Int {
 }
 
 // The offsets of the nested matches of one parsed unit, or none when it does not parse.
-fn nested_offsets(source String) List[UInt32] {
+fn nested_offsets(source &String) List[UInt32] {
 	ast := parse(0, source)
 	var out = List[UInt32]()
 	if not ast.diags.is_empty() { return out }
@@ -67,7 +67,7 @@ fn nested_offsets(source String) List[UInt32] {
 }
 
 // The leading spaces and tabs of `line`.
-fn indent_of(line String) Int {
+fn indent_of(line &String) Int {
 	bs := line.view_bytes()
 	var n = 0
 	while n < bs.length() and (bs[n] == 32 or bs[n] == 9) {
@@ -79,7 +79,7 @@ fn indent_of(line String) Int {
 // The offsets (in `code`) of the nested matches of one unit of code. Code that declares
 // nothing is the body of a
 // function: every line is indented once so its statements parse, and offsets map back to `code`.
-fn unit_offsets(code String) List[UInt32] {
+fn unit_offsets(code &String) List[UInt32] {
 	ast := parse(0, code)
 	if ast.diags.is_empty() and not ast.decls.is_empty() { return nested_offsets(code) }
 
@@ -113,7 +113,7 @@ fn unit_offsets(code String) List[UInt32] {
 
 // The offset in the unwrapped code of byte `offset` of the wrapped `text`; `starts` and
 // `skips` give, per code line, its offset in the code and the indent dropped from it.
-fn unmap(text String, offset Int, starts, skips List[Int]) UInt32 {
+fn unmap(text &String, offset Int, starts, skips &List[Int]) UInt32 {
 	bs := text.view_bytes()
 	var line = 0
 	var line_start = 0
@@ -135,7 +135,7 @@ fn unmap(text String, offset Int, starts, skips List[Int]) UInt32 {
 
 // The nested matches (MSL107) of one unit of code, allowed ones left out; offsets are
 // those of `code`.
-fn unit_findings(code String, base Int) List[LintFinding] {
+fn unit_findings(code &String, base Int) List[LintFinding] {
 	lines := fmt_split_lines(code)
 	var findings = List[LintFinding]()
 
@@ -149,11 +149,11 @@ fn unit_findings(code String, base Int) List[LintFinding] {
 	return findings
 }
 
-fn is_code_fence(line String) Bool => line == "```manuscript" or line == "```ms"
+fn is_code_fence(line &String) Bool => line == "```manuscript" or line == "```ms"
 
 // The nested matches of the ```ms and ```manuscript fences of a Markdown file, each a
 // unit.
-fn fence_findings(source String) List[LintFinding] {
+fn fence_findings(source &String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	bs := source.view_bytes()
 	var offset = 0
@@ -189,7 +189,7 @@ fn fence_findings(source String) List[LintFinding] {
 
 // The nested matches (MSL107) of a source file, which needs no type checking; a `.md`
 // source is its code fences.
-export fn lint_matches(file, source String) List[LintFinding] {
+export fn lint_matches(file, source &String) List[LintFinding] {
 	if file.ends_with(".md") { return fence_findings(source) }
 	return unit_findings(source, 0)
 }

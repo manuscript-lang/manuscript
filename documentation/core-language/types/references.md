@@ -55,7 +55,7 @@ The standard library writes the same marks: `List.first`, `List.last`, and `Map.
 
 ## Moving into a function
 
-A signature says how a function treats each argument, and the body is checked against it; a caller never reads the body. A parameter borrows its argument unless the signature says `move` (the callee takes it) or `hold` (the result keeps using it). A body that stores, returns, or hands on a parameter without `move` is an error: write `move`, or keep `.clone()` of it. A `move` parameter is taken from the caller, and the caller's name is dead after the call:
+A signature says how a function treats each argument, and the body is checked against it; a caller never reads the body. A parameter takes its argument: `item Item` moves it, and the caller's name is dead after the call. Write `&` to borrow instead: `item &Item` reads the argument in place and the caller keeps it. `var item Item` changes it in place, and `hold item &Item` says the result keeps using it. A plain value (`Int`, `Float`, `Bool`, a payload-free enum) copies, so it takes no `&`. Passing a value where a `&T` is expected is fine; passing a borrow where the callee takes ownership is an error, so a function that only has a borrow must be written with a `&` parameter, or keep `.clone()` of it. `move` is spelled only on a method that consumes its receiver (`fn move Item.close()`), on a callback parameter that the callee stores or returns, and on a bundled `extern fn` parameter:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -64,27 +64,27 @@ type Item {
 }
 
 interface Sink {
-    fn add(move item Item) UInt
+    fn add(item Item) UInt
 }
 
 type Log {
     count Int
 }
 
-fn Log.add(move item Item) UInt {
+fn Log.add(item Item) UInt {
     return item.name.length()
 }
 
-fn send(s Sink, move item Item) UInt {
+fn send(s &Sink, item Item) UInt {
     return s.add(item)
 }
 ```
 
-- `move name Type` says the callee takes the argument; `fn move Type.name` takes the receiver (`move fn name` in an interface). A caller writes nothing: the argument moves at its last use, and using it afterwards is an error.
-- `move` may be written on any function. A `move` parameter the body only reads is dropped when the body ends.
-- A type meets an interface operation only when its method writes `move` exactly where the operation does, as with `var` parameters.
-- A function type carries `move`, `hold` and `&` for its own parameters and result: `fn(move Item) Int` and `fn(Item) Int` are different types, and an anonymous function takes its modes from the expected type. A plain parameter of function type borrows its callback (the callee calls it without storing or returning it); a callee that stores or returns a callback writes `move` on that parameter (so closures passed there own their captures, while top-level functions pass freely to either). `&fn` does not exist, so function-typed parameters take no `hold`.
-- The standard collections declare what they keep: `fn var List[T].append(move value T)`, `Map.add(move key T, move value U)`, `fn move BytesBuilder.build()`. A method value has the same modes as the call, so `xs.append` is a `fn(move T) Void` and `append(name)` takes `name` just as `xs.append(name)` does.
+- `name Type` says the callee takes the argument; `name &Type` borrows it; `fn move Type.name` takes the receiver (`move fn name` in an interface). A caller writes nothing: the argument moves at its last use, and using it afterwards is an error.
+- A by-value parameter the body only reads is dropped when the body ends.
+- A type meets an interface operation only when its method writes `&` exactly where the operation does, as with `var` parameters.
+- A function type carries `&`, `hold` and `var` for its own parameters and result: `fn(Item) Int` (takes it) and `fn(&Item) Int` (borrows it) are different types, and an anonymous function takes its modes from the expected type. A parameter of function type borrows its callback (the callee calls it without storing or returning it); a callee that stores or returns a callback writes `move` on that parameter (so closures passed there own their captures, while top-level functions pass freely to either). `&fn` does not exist, so function-typed parameters take no `hold`.
+- The standard collections declare what they keep: `fn var List[T].append(value T)`, `Map.add(key T, value U)`, `fn move BytesBuilder.build()`. A method value has the same modes as the call, so `xs.append` is a `fn(T) Void` and `append(name)` takes `name` just as `xs.append(name)` does.
 - A result is a new value unless the signature writes `hold` and `&`. An implementation meets an interface operation only when it writes `hold` and `&` exactly where the operation does.
 - `move` and `var` do not combine on one parameter.
 

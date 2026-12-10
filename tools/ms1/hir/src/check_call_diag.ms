@@ -16,7 +16,7 @@ import (
 
 // What follows `unknown argument NAME`: the closest parameter, else the parameters,
 // else that the call takes none.
-fn unknown_hint(name, callee String, params List[String]) String {
+fn unknown_hint(name, callee &String, params &List[String]) String {
 	near := suggest_closest(name, params)
 	if near != null { return f"; did you mean '{near}'?" }
 	if params.is_empty() { return "; this call takes no arguments" }
@@ -26,21 +26,21 @@ fn unknown_hint(name, callee String, params List[String]) String {
 }
 
 export fn report_unknown_argument(
-	var cx Checker, move at Span, name, callee String, params List[String]
+	var cx Checker, at Span, name, callee &String, params &List[String]
 ) Void {
 	cx.report(
 		at, "MS3004", f"unknown argument {name}{unknown_hint(name, callee, params)}"
 	)
 }
 
-export fn report_duplicate_argument(var cx Checker, move at Span, name String) Void {
+export fn report_duplicate_argument(var cx Checker, at Span, name &String) Void {
 	cx.report(at, "MS3002", f"duplicate argument {name}; pass each argument once")
 }
 
 // Where an expression starts: a binary, member, call, index, range or `?` node is
 // placed at its operator or dot, so this follows the left operand down to the first
 // thing written.
-fn expression_start(ast Ast, node UInt32) Span {
+fn expression_start(ast &Ast, node UInt32) Span {
 	tag := ast.tag(node)
 	if tag == NK_BINARY {
 		return expression_start(ast, ast.extra[ast.rhs(node).to_int()])
@@ -54,7 +54,7 @@ fn expression_start(ast Ast, node UInt32) Span {
 	return ast.span(node).clone()
 }
 
-export fn report_extra_argument(var cx Checker, ast Ast, node UInt32) Void {
+export fn report_extra_argument(var cx Checker, ast &Ast, node UInt32) Void {
 	cx.report(
 		expression_start(ast, node),
 		"MS3000",
@@ -64,7 +64,7 @@ export fn report_extra_argument(var cx Checker, ast Ast, node UInt32) Void {
 
 // A parameter of type `shown` that the call at `at` leaves out.
 export fn report_missing_argument(
-	var cx Checker, move at Span, name, shown, callee String
+	var cx Checker, at Span, name, shown, callee &String
 ) Void {
 	to := if callee.is_empty() { "" } else { f" in call to {callee}" }
 	cx.report(
@@ -75,7 +75,7 @@ export fn report_missing_argument(
 // A positional parameter (of a function value, which has no names) that the call at
 // `at` leaves out.
 export fn report_missing_positional(
-	var cx Checker, move at Span, index Int, shown, callee String
+	var cx Checker, at Span, index Int, shown, callee &String
 ) Void {
 	to := if callee.is_empty() { "" } else { f" in call to {callee}" }
 	cx.report(

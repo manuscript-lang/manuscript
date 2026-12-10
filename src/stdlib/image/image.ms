@@ -104,7 +104,7 @@ fn Image.pixel(x, y UInt) Rgba? {
 
 // Writes `color` at `(x, y)`, converting to the image's mode (gray modes store Rec. 601
 // luma of the color). Returns false, and changes nothing, outside the image.
-fn var Image.set_pixel(x, y UInt, color Rgba) Bool {
+fn var Image.set_pixel(x, y UInt, color &Rgba) Bool {
 	if x >= self.width or y >= self.height {
 		return false
 	}
@@ -139,7 +139,7 @@ fn var Image.set_pixel(x, y UInt, color Rgba) Bool {
 
 // Returns a copy of the pixels inside `area`. An `area` that is empty or leaves
 // the image returns ERANGE.
-fn Image.crop(area Rect) Image! {
+fn Image.crop(area &Rect) Image! {
 	if area.width == 0 or area.height == 0 {
 		return error(Error("image: crop area is empty", kind: "ERANGE"))
 	}
@@ -387,7 +387,7 @@ fn Image.encode(format ImageFormat) Bytes! {
 // resolution. Alpha images, a `quality` outside 1 through 100, and a
 // `restart_interval` outside 0 through 65535 return EINVAL; convert or composite alpha
 // images first. A width or height above 65535 returns EOVERFLOW.
-fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
+fn Image.encode_jpeg(options &JpegOptions = JpegOptions()) Bytes! {
 	return jpeg_encode(
 		self.width,
 		self.height,
@@ -402,7 +402,7 @@ fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
 
 // Reports whether `image` has consistent dimensions for a rotation. Public fields allow
 // malformed images, so the check divides instead of multiplying unchecked sizes.
-fn rotation_shape(image Image, channels UInt) Bool {
+fn rotation_shape(image &Image, channels UInt) Bool {
 	if image.width < 1 or image.height < 1 { return false }
 	if image.pixels.length() % channels != 0 { return false }
 
@@ -484,7 +484,7 @@ export fn new_image(
 
 // Names the format of `data` from its leading bytes, or null when it is not JPEG, PNG,
 // BMP or binary PPM/PGM (P5 or P6).
-export fn detect_image_format(data Bytes) ImageFormat? {
+export fn detect_image_format(data &Bytes) ImageFormat? {
 	if data.length() < 2 { return null }
 	return format_of_magic(data.get(0).to_int(), data.get(1).to_int())
 }
@@ -507,7 +507,7 @@ fn color_mode(channels UInt) ColorMode {
 	return ColorMode.Rgba
 }
 
-fn image_of(move raster Raster) Image {
+fn image_of(raster Raster) Image {
 	return Image(
 		raster.width, raster.height, color_mode(raster.channels), raster.pixels
 	)
@@ -516,7 +516,7 @@ fn image_of(move raster Raster) Image {
 // Decodes any supported format, detected from the leading bytes with
 // `detect_image_format`; an unrecognized format returns ENOTSUP. `max_pixels` rejects
 // larger images with EOVERFLOW before any allocation.
-export fn decode_image(data Bytes, max_pixels UInt? = null) Image! {
+export fn decode_image(data &Bytes, max_pixels UInt? = null) Image! {
 	format := detect_image_format(data)
 	f := format
 

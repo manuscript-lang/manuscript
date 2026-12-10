@@ -11,14 +11,14 @@ import (
 TEST_RUNNER_STUB String := "export fn run_test_files(files List[fn(List[Int], String) Void]) Int {\n\treturn 0\n}\nexport fn run_plain_file(file Int, tests List[fn() Void!], indices, selected List[Int], results String) Void {\n\treturn\n}\nexport fn run_fixture_file[F](file Int, make fn() F, before_all, before_each fn(var F) Void!, move after_each, after_all fn(var F) Void!, tests List[fn(var F) Void!], indices, selected List[Int], results String) Void {\n\tvar state = make()\n\tvoid before_all(state)\n\tfor t in tests {\n\t\tvoid t(state)\n\t}\n}\n"
 BENCH_STUB String := "export fn keep[T](value T) Void {\n\treturn\n}\nexport fn run_bench_block(body fn() Void!, operations Int) Void! {\n\treturn body()\n}\nexport fn run_bench_fixture[F](body fn(var F) Void!, operations Int, var state F) Void! {\n\treturn body(state)\n}\n"
 
-fn module(id UInt32, path, source String, stdlib Bool) Module {
+fn module(id UInt32, path, source &String, stdlib Bool) Module {
 	return Module(
 		id: id, path: path.clone(), source: source.clone(), ast: parse(id, source),
 		deps: [], spec_to_dep: Map[String, UInt32](), is_stdlib: stdlib
 	)
 }
 
-fn graph_of(src String) ProjectGraph {
+fn graph_of(src &String) ProjectGraph {
 	return ProjectGraph(
 		modules: [
 			module(0, "@std/internal/test_runner.ms", TEST_RUNNER_STUB, true),

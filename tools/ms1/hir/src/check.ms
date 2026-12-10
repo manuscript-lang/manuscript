@@ -5,4 +5,4 @@ import (
 	Ast from "@syntax/ast.ms",
 )
 
-export fn check_ast(ast Ast) HirModule => check_ast_impl(ast)
+export fn check_ast(ast &Ast) HirModule => check_ast_impl(ast)

@@ -10,7 +10,7 @@ type CustomerKey {
 	label String
 }
 
-fn CustomerKey.equals(other CustomerKey) Bool {
+fn CustomerKey.equals(other &CustomerKey) Bool {
 	return self.id == other.id
 }
 
@@ -20,27 +20,27 @@ type Version {
 	major Int
 }
 
-fn Version.compare(other Version) Int {
+fn Version.compare(other &Version) Int {
 	return self.major - other.major
 }
 
 interface Merge {
-	fn merge(other Self) Int
+	fn merge(other &Self) Int
 }
 
-fn Version.merge(other Version) Int {
+fn Version.merge(other &Version) Int {
 	return self.major + other.major
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
 	return left.equals(right)
 }
 
-fn lower[T Comparable](left T, right T) Bool {
+fn lower[T Comparable](left &T, right &T) Bool {
 	return left.compare(right) < 0
 }
 
-fn total[T Merge](left T, right T) Int {
+fn total[T Merge](left &T, right &T) Int {
 	return left.merge(right)
 }
 

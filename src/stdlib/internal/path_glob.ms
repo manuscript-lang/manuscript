@@ -30,7 +30,7 @@ export type CompiledGlob {
 	alternatives List[GlobAlternative]
 }
 
-fn parse_segment(text Bytes) GlobSegment! {
+fn parse_segment(text &Bytes) GlobSegment! {
 	len := text.length()
 	double_star := len == 2 and text[0] == 42 and text[1] == 42
 	leading_dot := len != 0 and text[0] == 46
@@ -47,7 +47,7 @@ fn parse_segment(text Bytes) GlobSegment! {
 	return ok(GlobSegment(double_star: false, leading_dot: leading_dot, seq: seq))
 }
 
-fn parse_alternative(text Bytes) GlobAlternative! {
+fn parse_alternative(text &Bytes) GlobAlternative! {
 	var segments = List[GlobSegment]()
 	var start UInt = 0
 	len := text.length()
@@ -63,7 +63,7 @@ fn parse_alternative(text Bytes) GlobAlternative! {
 }
 
 // Compiles a glob pattern under the chosen dialect's separator rules.
-export fn compile_glob_raw(windows Bool, pattern String) CompiledGlob! {
+export fn compile_glob_raw(windows Bool, pattern &String) CompiledGlob! {
 	if (
 		pattern.view_bytes().length() > MAX_PATTERN_BYTES
 		or has_nul_byte(pattern.view_bytes())
@@ -86,7 +86,7 @@ type PathParts {
 	ends List[UInt]
 }
 
-fn split_parts(text Bytes) PathParts {
+fn split_parts(text &Bytes) PathParts {
 	chars := decode_chars(text)
 	var starts = List[UInt]()
 	var ends = List[UInt]()
@@ -105,12 +105,12 @@ fn split_parts(text Bytes) PathParts {
 	return PathParts(chars: chars, starts: starts, ends: ends)
 }
 
-fn part_is_dotted(parts PathParts, j UInt) Bool {
+fn part_is_dotted(parts &PathParts, j UInt) Bool {
 	start := parts.starts[j - 1]
 	return start < parts.ends[j - 1] and parts.chars[start] == 46
 }
 
-fn step_double_star(parts PathParts, previous Positions, var next Positions) Void {
+fn step_double_star(parts &PathParts, previous &Positions, var next Positions) Void {
 	n := parts.starts.length()
 	if previous.has(0) { next.insert(0) }
 	for j in 1..(n + 1) {
@@ -121,7 +121,7 @@ fn step_double_star(parts PathParts, previous Positions, var next Positions) Voi
 }
 
 fn segment_matches(
-	parts PathParts, segment GlobSegment, previous Positions, j UInt
+	parts &PathParts, segment &GlobSegment, previous &Positions, j UInt
 ) Bool {
 	if not previous.has(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }
@@ -132,7 +132,7 @@ fn segment_matches(
 }
 
 fn step_segment(
-	parts PathParts, segment GlobSegment, previous Positions, var next Positions
+	parts &PathParts, segment &GlobSegment, previous &Positions, var next Positions
 ) Void {
 	if segment.double_star {
 		step_double_star(parts, previous, next)
@@ -146,7 +146,7 @@ fn step_segment(
 	}
 }
 
-fn match_alternative(parts PathParts, alternative GlobAlternative) Bool {
+fn match_alternative(parts &PathParts, alternative &GlobAlternative) Bool {
 	n := parts.starts.length()
 	var first = positions_new(n)
 	var second = positions_new(n)
@@ -172,7 +172,7 @@ fn match_alternative(parts PathParts, alternative GlobAlternative) Bool {
 }
 
 // Tests one lexical path against a compiled glob pattern.
-export fn match_glob_raw(compiled CompiledGlob, path String) Bool! {
+export fn match_glob_raw(compiled &CompiledGlob, path &String) Bool! {
 	if has_nul_byte(path.view_bytes()) { return error(invalid_input()) }
 
 	normalized := slash_bytes(path, compiled.windows)

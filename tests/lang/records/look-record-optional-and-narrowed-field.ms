@@ -9,12 +9,12 @@ type View {
 	text &String
 }
 
-fn pick_view(hold s String, present Bool) View? {
+fn pick_view(hold s &String, present Bool) View? {
 	if not present { return null }
 	return View(text: s)
 }
 
-fn unwrap_view(hold s String, present Bool) &String? {
+fn unwrap_view(hold s &String, present Bool) &String? {
 	v := pick_view(s, present)
 	if v != null { return v.text }
 

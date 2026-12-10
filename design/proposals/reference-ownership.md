@@ -71,7 +71,7 @@ Lost changes:
 Proposed behavior (unchecked: rejected at `a0f61d32`):
 
 ```manuscript
-fn label(r Row) String {
+fn label(r &Row) String {
     return r.name  // lends from `r`
 }
 

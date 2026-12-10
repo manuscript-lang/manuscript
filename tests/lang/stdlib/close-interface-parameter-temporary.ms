@@ -18,11 +18,11 @@ fn fails() Int! {
 	return error(Error("later argument"))
 }
 
-fn look(c Closeable) Void {
+fn look(c &Closeable) Void {
 	return
 }
 
-fn look_later(c Closeable, n Int) Void {
+fn look_later(c &Closeable, n Int) Void {
 	return
 }
 

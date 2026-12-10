@@ -9,7 +9,7 @@ import (
 // Library failures are plain Error values: callers branch on `kind`, not on a domain
 // type.
 
-fn describe_error(cause Error) String {
+fn describe_error(cause &Error) String {
 	if cause.kind == "EINVAL" { return "bad limits" }
 	if cause.kind == "EBADMSG" { return "malformed input" }
 	if cause.kind == "EOVERFLOW" { return "bound exceeded" }

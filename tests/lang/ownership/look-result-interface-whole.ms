@@ -20,7 +20,7 @@ fn hold Whole.pick() &String! {
 	return self.held
 }
 
-fn show(look Look) Void! {
+fn show(look &Look) Void! {
 	print(look.pick()?)
 }
 

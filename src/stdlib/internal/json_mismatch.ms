@@ -29,7 +29,7 @@ export fn kind_word(k Int) String {
 	return "value"
 }
 
-export fn mismatch(var d JsonDoc, id UInt, code Int, txt String) Bool {
+export fn mismatch(var d JsonDoc, id UInt, code Int, txt &String) Bool {
 	d.has_err = true
 	d.err_node = id
 	d.err_code = code
@@ -44,7 +44,7 @@ export fn expect_kind(var d JsonDoc, id UInt, k Int) Bool {
 
 // Fills `stk` with the path from the root to the node that failed; false when that
 // node is not in the document.
-fn find_err_path(d JsonDoc, var stk List[DfsFrame]) Bool {
+fn find_err_path(d &JsonDoc, var stk List[DfsFrame]) Bool {
 	if d.root == d.err_node { return true }
 
 	stk.append(DfsFrame(nd: d.root, next: 0))
@@ -69,7 +69,7 @@ fn find_err_path(d JsonDoc, var stk List[DfsFrame]) Bool {
 	return false
 }
 
-fn path_text(d JsonDoc, stk List[DfsFrame]) String {
+fn path_text(d &JsonDoc, stk &List[DfsFrame]) String {
 	var path = "invalid data: at $"
 	var lv UInt = 0
 
@@ -88,7 +88,7 @@ fn path_text(d JsonDoc, stk List[DfsFrame]) String {
 	return path
 }
 
-export fn format_mismatch(d JsonDoc) String {
+export fn format_mismatch(d &JsonDoc) String {
 	var stk List[DfsFrame] = []
 	found := find_err_path(d, stk)
 	if not d.has_err or not found { return "invalid data" }

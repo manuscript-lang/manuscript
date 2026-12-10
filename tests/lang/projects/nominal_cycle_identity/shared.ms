@@ -6,10 +6,10 @@ type Pair[T] {
 }
 
 export fn exercise_shared(
-	first String,
-	second String,
-	third String,
-	fourth String,
+	first &String,
+	second &String,
+	third &String,
+	fourth &String,
 ) Void {
 	held := Pair(
 		Pair(Door(first.clone().clone()), Door(second.clone())),

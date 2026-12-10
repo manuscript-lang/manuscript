@@ -6,7 +6,7 @@ type Board {
 	cells Array[Int, 9]
 }
 
-fn total(a Array[Int, 3]) Int {
+fn total(a &Array[Int, 3]) Int {
 	return a[0] + a[1] + a[2]
 }
 
@@ -62,7 +62,7 @@ test "an index past the length faults" {
 	expect_equal(message.contains("out of range"), true)?
 }
 
-fn sum[N](a Array[Int, N]) Int {
+fn sum[N](a &Array[Int, N]) Int {
 	var total = 0
 	for x in a {
 		total += x
@@ -70,7 +70,7 @@ fn sum[N](a Array[Int, N]) Int {
 	return total
 }
 
-fn first[T, N](a Array[T, N]) T => a[0]
+fn first[T, N](a &Array[T, N]) T => a[0]
 
 test "a function is generic over the length and the element type" {
 	three Array[Int, 3] := [1, 2, 3]

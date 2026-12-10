@@ -6,7 +6,7 @@ import (
 	read from "./extension.ms",
 )
 
-fn use(value Box) Int {
+fn use(value &Box) Int {
 	return value.value
 }
 // expect-error: MS2002 4:1 cannot find module ./domain.ms (looked for domain.ms); check the spelling, make sure the file exists, and that the path is relative to the importing file

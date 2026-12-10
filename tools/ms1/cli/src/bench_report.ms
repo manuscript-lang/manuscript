@@ -36,7 +36,7 @@ WORK_COUNTERS List[String] := [
 
 // The first option of `options` whose value is unusable, as the message `ms bench`
 // refuses it with.
-export fn bench_problem(options BenchOptions) String? {
+export fn bench_problem(options &BenchOptions) String? {
 	if not options.timeout.is_empty() and parse_duration(options.timeout).is_error() {
 		return f"invalid --timeout \"{options.timeout}\"; use a duration such as 30s or 2m, or 0 to disable"
 	}
@@ -64,12 +64,12 @@ export fn bench_problem(options BenchOptions) String? {
 	)
 }
 
-fn positive_problem(flag, value String) String? {
+fn positive_problem(flag, value &String) String? {
 	if value.is_empty() or (value.parse_int() or 0) >= 1 { return null }
 	return f"invalid {flag}; use a positive integer"
 }
 
-fn selection_problem(flag, pattern String) String? {
+fn selection_problem(flag, pattern &String) String? {
 	if pattern.is_empty() { return null }
 
 	compiled := compile(pattern)
@@ -79,7 +79,7 @@ fn selection_problem(flag, pattern String) String? {
 }
 
 // The rise over a baseline a work count may have, in percent (default 3).
-export fn fail_over_of(options BenchOptions) Float? {
+export fn fail_over_of(options &BenchOptions) Float? {
 	if options.fail_over.is_empty() { return 3.0 }
 
 	text := options.fail_over.cut_suffix("%") or options.fail_over.clone()
@@ -103,7 +103,7 @@ fn count_text(value Float) String {
 	return value.to_fixed(2)
 }
 
-fn number_of(object JsonValue, key String) Float {
+fn number_of(object &JsonValue, key &String) Float {
 	found := object.get(key)
 	if found == null { return nan() }
 
@@ -111,19 +111,19 @@ fn number_of(object JsonValue, key String) Float {
 }
 
 // The text of a number, or one that does not parse.
-fn number_text(value JsonValue) String {
+fn number_text(value &JsonValue) String {
 	match value {
 		NumberValue(text) => return text.clone()
 		_ => return "NaN"
 	}
 }
 
-fn has_member(object JsonValue, key String) Bool => object.get(key) != null
+fn has_member(object &JsonValue, key &String) Bool => object.get(key) != null
 
 fn nan() Float => 0.0 / 0.0
 
 // The one-line summary of a bench's statistics.
-export fn describe_stats(stats JsonValue) String {
+export fn describe_stats(stats &JsonValue) String {
 	var text = f"{format_ns(number_of(stats, "median_ns"))}/op median (min {format_ns(number_of(stats, "min_ns"))}, mean {format_ns(number_of(stats, "mean_ns"))}, max {format_ns(number_of(stats, "max_ns"))}, stddev {format_ns(number_of(stats, "stddev_ns"))}; "
 	text = f"{text}{number_of(stats, "iterations").to_fixed(0)} iterations x {number_of(stats, "samples").to_fixed(0)} samples; cpu {format_ns(number_of(stats, "cpu_ns"))}/op"
 
@@ -137,7 +137,7 @@ export fn describe_stats(stats JsonValue) String {
 
 // The statistics of the last `MSBENCH` line the bench's records hold, or null. The
 // records hold raw output bytes, so each line is read on its own.
-export fn measurement(raw Bytes) JsonValue? {
+export fn measurement(raw &Bytes) JsonValue? {
 	var found String? = null
 	n := raw.length()
 	var pos = 0
@@ -246,7 +246,7 @@ fn BenchReport.json() String {
 
 // The `benches` array of the `--baseline` result in `text`, by name, or the reason it
 // cannot be used.
-export fn read_baseline(text, path String) Map[String, JsonValue]! {
+export fn read_baseline(text, path &String) Map[String, JsonValue]! {
 	parsed := parse(text)
 	if parsed.is_error() {
 		return error(
@@ -278,14 +278,14 @@ export fn read_baseline(text, path String) Map[String, JsonValue]! {
 	return ok(out)
 }
 
-fn is_array(value JsonValue) Bool {
+fn is_array(value &JsonValue) Bool {
 	match value {
 		ArrayValue(_) => return true
 		_ => return false
 	}
 }
 
-fn add_rows(benches JsonValue, var out Map[String, JsonValue]) Void {
+fn add_rows(benches &JsonValue, var out Map[String, JsonValue]) Void {
 	match benches {
 		ArrayValue(items) => {
 			for item in items { add_row(item, out) }
@@ -294,7 +294,7 @@ fn add_rows(benches JsonValue, var out Map[String, JsonValue]) Void {
 	}
 }
 
-fn add_row(row JsonValue, var out Map[String, JsonValue]) Void {
+fn add_row(row &JsonValue, var out Map[String, JsonValue]) Void {
 	name := row.get("name")
 	stats := row.get("stats")
 	if name == null or stats == null { return }
@@ -304,7 +304,7 @@ fn add_row(row JsonValue, var out Map[String, JsonValue]) Void {
 }
 
 // The text of a string value, or null for another kind.
-fn text_of(value JsonValue) String? {
+fn text_of(value &JsonValue) String? {
 	match value {
 		StringValue(text) => return text.clone()
 		_ => return null
@@ -321,7 +321,7 @@ export type BaselineCheck {
 // `NEW` for a bench it lacks and `REGRESSED` for a count that rose by more than `bound`
 // percent.
 export fn compare_baseline(
-	rows List[BenchRun], earlier Map[String, JsonValue], bound Float
+	rows &List[BenchRun], earlier &Map[String, JsonValue], bound Float
 ) BaselineCheck {
 	var lines = List[String]()
 	var regressed = false
@@ -363,7 +363,7 @@ export fn compare_baseline(
 	return BaselineCheck(lines, regressed)
 }
 
-export fn unknown_bench_problem(message, phase, file String) JsonDiag {
+export fn unknown_bench_problem(message, phase, file &String) JsonDiag {
 	at := if file.is_empty() {
 		JsonPos("", 0, 0, 0)
 	} else {

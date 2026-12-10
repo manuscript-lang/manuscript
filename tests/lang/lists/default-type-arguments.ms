@@ -8,7 +8,7 @@ type Box[T, U = T] {
 	second U
 }
 
-fn pick[T = Int](values List[T]) UInt {
+fn pick[T = Int](values &List[T]) UInt {
 	return values.length()
 }
 
@@ -16,7 +16,7 @@ fn make[T = String]() T? {
 	return null
 }
 
-fn pair[A, B = A](first A, move second B) Box[A, B] {
+fn pair[A, B = A](first &A, second B) Box[A, B] {
 	return Box[A, B](first, second)
 }
 

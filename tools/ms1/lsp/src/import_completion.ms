@@ -60,7 +60,7 @@ fn is_type_tag(tag UInt8) Bool {
 
 // The exported, non-method names of module `text`, without the prelude types a bundled
 // module declares for every program.
-fn exports_of(text String, prelude_module Bool) List[Export] {
+fn exports_of(text &String, prelude_module Bool) List[Export] {
 	ast := parse(0, text)
 	var out = List[Export]()
 
@@ -90,7 +90,7 @@ fn exports_of(text String, prelude_module Bool) List[Export] {
 	return out
 }
 
-fn is_prelude_file(path String) Bool {
+fn is_prelude_file(path &String) Bool {
 	return path == "@std/core.ms" or path == "@std/collections/collections.ms"
 }
 
@@ -129,10 +129,10 @@ fn bundled_modules() List[Bundled] {
 	return out
 }
 
-fn text_between(source String, a, b Int) String => source.slice(a, b).clone()
+fn text_between(source &String, a, b Int) String => source.slice(a, b).clone()
 
 // The offset where the line holding `at` starts.
-fn line_start(source String, at Int) Int {
+fn line_start(source &String, at Int) Int {
 	bytes := source.view_bytes()
 	var i = at
 	while i > 0 and bytes.get(i - 1) != 10 { i -= 1 }
@@ -140,25 +140,25 @@ fn line_start(source String, at Int) Int {
 }
 
 // The offset where the line holding `at` ends.
-fn line_end(source String, at Int) Int {
+fn line_end(source &String, at Int) Int {
 	bytes := source.view_bytes()
 	var i = at
 	while i < bytes.length() and bytes.get(i) != 10 { i += 1 }
 	return i
 }
 
-fn starts_import(line String) Bool {
+fn starts_import(line &String) Bool {
 	t := line.trim()
 	return t == "import" or t.starts_with("import ") or t.starts_with("import(")
 }
 
-fn opens_group(line String) Bool {
+fn opens_group(line &String) Bool {
 	rest := line.trim().slice(6, line.trim().length()).trim()
 	return rest.starts_with("(") and not rest.contains(")")
 }
 
 // Whether the line begins something that cannot be inside an import group.
-fn leaves_group(line String) Bool {
+fn leaves_group(line &String) Bool {
 	t := line.trim()
 	if t.starts_with(")") { return true }
 
@@ -171,7 +171,7 @@ fn leaves_group(line String) Bool {
 }
 
 // The import declaration holding `offset`, or `null`.
-fn import_site(source String, offset Int) Site? {
+fn import_site(source &String, offset Int) Site? {
 	here := line_start(source, offset)
 	line := source.slice(here, line_end(source, offset))
 
@@ -202,7 +202,7 @@ fn import_site(source String, offset Int) Site? {
 
 // The text of the quote-delimited path being written at `offset` on its line, or `null`
 // when the cursor is not inside a string.
-fn path_start(source String, offset Int) Int? {
+fn path_start(source &String, offset Int) Int? {
 	here := line_start(source, offset)
 	bytes := source.view_bytes()
 	var open Int? = null
@@ -214,14 +214,14 @@ fn path_start(source String, offset Int) Int? {
 	return open
 }
 
-fn path_item(path String) Item {
+fn path_item(path &String) Item {
 	return Item(
 		label: path.clone(), detail: path.clone(), documentation: "",
 		sort: path.clone(), insert: path.clone(), kind: KIND_MODULE, format: 1
 	)
 }
 
-fn bundled_paths(prefix String) List[Item] {
+fn bundled_paths(prefix &String) List[Item] {
 	var out = List[Item]()
 
 	for module in bundled_modules() {
@@ -238,7 +238,7 @@ fn bundled_paths(prefix String) List[Item] {
 
 // The `.ms` files and directories of `dir` whose path, written after `shown`, starts
 // with `prefix`.
-fn directory_items(dir, root, shown, prefix String) List[Item] {
+fn directory_items(dir, root, shown, prefix &String) List[Item] {
 	var out = List[Item]()
 	if not normalize(dir).starts_with(root) { return out }
 
@@ -260,7 +260,7 @@ fn directory_items(dir, root, shown, prefix String) List[Item] {
 }
 
 // The module paths that start with `prefix`.
-fn path_items(path, prefix String) List[Item] {
+fn path_items(path, prefix &String) List[Item] {
 	var out = bundled_paths(prefix)
 	dir := dirname(path)
 	slash := prefix.last_index_of("/") or -1
@@ -293,7 +293,7 @@ fn path_items(path, prefix String) List[Item] {
 }
 
 // The module path of the `from "..."` after `from` on the same line, or `null`.
-fn following_path(source String, at Int) String? {
+fn following_path(source &String, at Int) String? {
 	rest := source.slice(at, line_end(source, at))
 	parts := rest.split_once("from \"")
 	if parts == null { return null }
@@ -305,7 +305,7 @@ fn following_path(source String, at Int) String? {
 }
 
 // The names an import declaration already lists, except the word under the cursor.
-fn imported_names(source String, offset, start, end Int, grouped Bool) Set[String] {
+fn imported_names(source &String, offset, start, end Int, grouped Bool) Set[String] {
 	var out = Set[String]()
 	var from = line_start(source, offset)
 
@@ -357,7 +357,7 @@ fn imported_names(source String, offset, start, end Int, grouped Bool) Set[Strin
 	return out
 }
 
-fn name_item(name String, kind Int, path, insert String) Item {
+fn name_item(name &String, kind Int, path, insert &String) Item {
 	return Item(
 		label: name.clone(), detail: path.clone(), documentation: "",
 		sort: name.clone(), insert: insert.clone(), kind: kind, format: 1
@@ -367,8 +367,8 @@ fn name_item(name String, kind Int, path, insert String) Item {
 // The exports of the module `text` (imported as `path`) that match `prefix` and are not
 // listed yet.
 fn export_items(
-	text, path, prefix String, prelude_module, known, with_from Bool,
-	imported Set[String]
+	text, path, prefix &String, prelude_module, known, with_from Bool,
+	imported &Set[String]
 ) List[Item] {
 	var out = List[Item]()
 
@@ -388,7 +388,7 @@ fn export_items(
 
 // The text of the module a relative or dependency `spec` names, read from the open
 // documents before the disk.
-fn module_text(path, spec String, overlay Map[String, String]) String? {
+fn module_text(path, spec &String, overlay &Map[String, String]) String? {
 	var file String? = null
 
 	if spec.starts_with(".") {
@@ -429,7 +429,7 @@ fn module_text(path, spec String, overlay Map[String, String]) String? {
 }
 
 fn module_items(
-	path, spec, prefix String, overlay Map[String, String], imported Set[String]
+	path, spec, prefix &String, overlay &Map[String, String], imported &Set[String]
 ) List[Item] {
 	if spec.starts_with("@std/") {
 		for module in bundled_modules() {
@@ -451,7 +451,7 @@ fn module_items(
 // The items of an import declaration at `position` of the document at `path`, or `null`
 // when the cursor is not inside one.
 export fn import_completion(
-	path, source String, overlay Map[String, String], position Position
+	path, source &String, overlay &Map[String, String], position &Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }

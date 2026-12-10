@@ -34,7 +34,7 @@ test "closure append" {
 
 test "closure default passes a captured variable" {
 	var values List[UInt] = []
-	callback := fn(value List[UInt] = singleton(values)) UInt => value.length()
+	callback := fn(value &List[UInt] = singleton(values)) UInt => value.length()
 	expect_equal(callback(), 1)?
 	expect_equal(values.length(), 1)?
 }

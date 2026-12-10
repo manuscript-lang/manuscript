@@ -5,7 +5,7 @@ import (
 )
 
 // Exact MS_PRELUDE_TYPES list from src/abi/prelude.h.
-export fn is_prelude_type_name(name String) Bool {
+export fn is_prelude_type_name(name &String) Bool {
 	return (
 		name == "Equal" or name == "Stringable" or name == "Comparable"
 		or name == "Hashable" or name == "Clonable" or name == "Nullable"
@@ -14,7 +14,7 @@ export fn is_prelude_type_name(name String) Bool {
 	)
 }
 
-export fn is_intrinsic_name(name String) Bool {
+export fn is_intrinsic_name(name &String) Bool {
 	return (
 		name == "Bool" or name == "Int" or name == "Float" or name == "Int8"
 		or name == "Int16" or name == "Int32" or name == "Int64" or name == "UInt8"
@@ -23,7 +23,7 @@ export fn is_intrinsic_name(name String) Bool {
 	)
 }
 
-export fn report_intrinsic_reuse(var cx Checker, move span Span, name String) Void {
+export fn report_intrinsic_reuse(var cx Checker, span Span, name &String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(Diagnostic(
 		"resolution",
@@ -34,11 +34,11 @@ export fn report_intrinsic_reuse(var cx Checker, move span Span, name String) Vo
 }
 
 // The prelude's constructor names: a declaration cannot reuse one.
-export fn is_prelude_constructor_name(name String) Bool {
+export fn is_prelude_constructor_name(name &String) Bool {
 	return name == "some" or name == "null" or name == "ok" or name == "error"
 }
 
-export fn report_constructor_reuse(var cx Checker, move span Span, name String) Void {
+export fn report_constructor_reuse(var cx Checker, span Span, name &String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(Diagnostic(
 		"resolution",
@@ -48,7 +48,7 @@ export fn report_constructor_reuse(var cx Checker, move span Span, name String) 
 	))
 }
 
-export fn report_prelude_reuse(var cx Checker, move span Span, name String) Void {
+export fn report_prelude_reuse(var cx Checker, span Span, name &String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(Diagnostic(
 		"resolution",

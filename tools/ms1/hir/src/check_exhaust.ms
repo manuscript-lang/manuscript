@@ -26,7 +26,7 @@ import (
 
 // The name an arm's pattern writes: the case in `Shape.Circle`, `Circle` and
 // `Circle(radius)`, or the binding of a bare name.
-fn pattern_name(ast Ast, pattern UInt32) String {
+fn pattern_name(ast &Ast, pattern UInt32) String {
 	tag := ast.tag(pattern)
 	if tag == NK_MEMBER {
 		return ast.strings.get(ast.rhs(pattern)).clone()
@@ -48,7 +48,7 @@ fn pattern_name(ast Ast, pattern UInt32) String {
 }
 
 // `'Add(left, right) => ...'`: the arm that matches case `i` of `en`.
-fn arm_text(en HirEnum, i Int) String {
+fn arm_text(en &HirEnum, i Int) String {
 	count := en.case_field_types[i].length()
 	if count == 0 { return f"'{en.case_names[i]} => ...'" }
 
@@ -58,9 +58,7 @@ fn arm_text(en HirEnum, i Int) String {
 }
 
 // MS3050: the missing cases sorted, and up to 12 arms that would cover them.
-fn report_missing_arms(
-	var cx Checker, move span Span, missing, arms List[String]
-) Void {
+fn report_missing_arms(var cx Checker, span Span, missing, arms &List[String]) Void {
 	more := if arms.length() > 12 { ", ..." } else { "" }
 	cx.report(
 		span,
@@ -69,7 +67,7 @@ fn report_missing_arms(
 	)
 }
 
-fn is_wildcard_pattern(ast Ast, pattern UInt32) Bool {
+fn is_wildcard_pattern(ast &Ast, pattern UInt32) Bool {
 	return (
 		ast.tag(pattern) == NK_IDENT
 		and (ast.lhs(pattern) == 0 or pattern_name(ast, pattern) == "_")
@@ -77,7 +75,7 @@ fn is_wildcard_pattern(ast Ast, pattern UInt32) Bool {
 }
 
 export fn check_match_exhaustiveness(
-	var cx Checker, ast Ast, scrut_ty, match_node UInt32, move span Span
+	var cx Checker, ast &Ast, scrut_ty, match_node UInt32, span Span
 ) Void {
 	ex := ast.rhs(match_node).to_int()
 	arm_count := ast.extra[ex].to_int()

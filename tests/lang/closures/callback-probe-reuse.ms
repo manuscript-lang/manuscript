@@ -5,18 +5,18 @@ import (
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
-fn apply[T, U](value T, transform fn(T) U) U => transform(value)
+fn apply[T, U](value &T, transform fn(&T) U) U => transform(value)
 
 fn choose[T](first fn() T, second fn() T) T => first()
 
-fn optional[T, U](value T, transform (fn(T) U)?) U {
+fn optional[T, U](value &T, transform &(fn(&T) U)?) U {
 	return (transform or panic("called get() on null"))(value)
 }
 
 fn with_result[T](transform fn() T!) T! => transform()
 
 type Callback[T, U] {
-	transform fn(T) U
+	transform fn(&T) U
 }
 
 type Failure[T] {

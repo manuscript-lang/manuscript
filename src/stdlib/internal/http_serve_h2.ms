@@ -70,7 +70,7 @@ import (
 )
 
 // Starts the task of a new stream from its request head.
-fn spawn_h2_stream(cptr Ptr[H2Conn], ev H2EventNode) Void {
+fn spawn_h2_stream(cptr Ptr[H2Conn], ev &H2EventNode) Void {
 	var c = cptr.read()
 	rc := c.rt_conn
 	ng := c.ng
@@ -117,7 +117,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev H2EventNode) Void {
 
 // A request head arrived: serve it, or answer that it was too large. Returns whether
 // the caller still owns the event's payload.
-fn on_h2_head(cptr Ptr[H2Conn], ev H2EventNode, var cache H2DateCache) Bool {
+fn on_h2_head(cptr Ptr[H2Conn], ev &H2EventNode, var cache H2DateCache) Bool {
 	if ev.oversized != 0 {
 		send_h2_error(
 			cptr, cache, ev.stream_id.to_int(), 431, "request header fields too large"
@@ -140,7 +140,7 @@ fn send_goaway(cptr Ptr[H2Conn], ng Ptr[NgH2State]) Void {
 
 // Handles one session event. Returns whether the caller still owns the event's payload.
 fn handle_h2_event(
-	cptr Ptr[H2Conn], ng Ptr[NgH2State], ev H2EventNode, var cache H2DateCache
+	cptr Ptr[H2Conn], ng Ptr[NgH2State], ev &H2EventNode, var cache H2DateCache
 ) Bool {
 	kind := ev.kind.to_int()
 	sid := ev.stream_id.to_int()

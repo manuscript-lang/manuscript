@@ -10,18 +10,18 @@ import (
 export interface Build[V] {
 	fn null_value() V
 	// The value a plain scalar of this kind and spelling resolves to.
-	fn scalar(kind ScalarKind, move text String) V
-	fn text(move text String) V
-	fn array(move items List[V]) V
-	fn object(move entries Map[String, V]) V
+	fn scalar(kind ScalarKind, text String) V
+	fn text(text String) V
+	fn array(items List[V]) V
+	fn object(entries Map[String, V]) V
 	// The mapping key a scalar node stands for; null for a collection.
-	fn key_text(value V) String?
+	fn key_text(value &V) String?
 	// The entries a `<<` merge of `value` brings in: those of the mapping, or of each
 	// mapping in the sequence, the first of a repeated key winning.
-	fn merge_source(line UInt, column Int, value V) Map[String, V]!
+	fn merge_source(line UInt, column Int, value &V) Map[String, V]!
 	// Number of containers and leaves in a value, excluding keys.
-	fn size(value V) UInt
-	fn is_null(value V) Bool
+	fn size(value &V) UInt
+	fn is_null(value &V) Bool
 }
 
 // The document being parsed: the line context, the value builder and the anchors
@@ -35,7 +35,7 @@ export type Parser[V Clonable, B Build[V]] {
 // Records an anchor and the size of its value so aliases can be charged before they are
 // copied.
 export fn define_anchor[V Clonable, B Build[V]](
-	var p Parser[V, B], name String, value V
+	var p Parser[V, B], name &String, value &V
 ) Void {
 	p.anchors.add(name.clone(), value.clone())
 	p.ctx.sizes.add(name.clone(), p.build.size(value))
@@ -43,7 +43,7 @@ export fn define_anchor[V Clonable, B Build[V]](
 
 // Adds the entries a `<<` merge of `value` brings in to `target`, unless it has them.
 export fn merge_into[V Clonable, B Build[V]](
-	p Parser[V, B], line UInt, column Int, var target Map[String, V], value V
+	p &Parser[V, B], line UInt, column Int, var target Map[String, V], value &V
 ) Void! {
 	source := p.build.merge_source(line, column, value)?
 	for entry in source {

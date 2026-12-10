@@ -13,11 +13,11 @@ fn move Handle.close() Void! {
 	print(f"close {self.id}")
 }
 
-fn take(move o Handle?) Handle {
+fn take(o Handle?) Handle {
 	return o or panic("called get() on null")
 }
 
-fn first[T](move value T?) T {
+fn first[T](value T?) T {
 	return value or panic("called get() on null")
 }
 

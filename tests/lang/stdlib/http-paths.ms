@@ -19,7 +19,7 @@ import (
 	http_result, list_headers, text_headers from "./support/http.ms",
 )
 
-fn route(request HttpRequest) HttpResponse {
+fn route(request &HttpRequest) HttpResponse {
 	var cookies = Map[String, String]()
 	cookies.add("Set-Cookie", "a=1")
 	cookies.add("set-cookie", "b=2")
@@ -44,7 +44,7 @@ fn stream_route(var exchange HttpExchange) Void! {
 	void (http_result(exchange.write(f"{exchange.path()}|{exchange.query()}"))?)
 }
 
-fn check_route(url, expected String) Void! {
+fn check_route(url, expected &String) Void! {
 	response := (
 		expect_ok(request(
 			method: HttpMethod.Get,
@@ -62,7 +62,7 @@ fn check_route(url, expected String) Void! {
 	}
 }
 
-fn check_rejected(url String) Void! {
+fn check_rejected(url &String) Void! {
 	response := (
 		expect_ok(request(
 			method: HttpMethod.Get,
@@ -77,7 +77,7 @@ fn check_rejected(url String) Void! {
 	}
 }
 
-fn check_paths(base String) Void! {
+fn check_paths(base &String) Void! {
 	(check_route(url: f"{base}/a%20b", expected: "/a b|")?)
 	(check_route(url: f"{base}/%2e%2e/x?y=%2F", expected: "/x|y=%2F")?)
 	(check_route(url: f"{base}/a/../b/", expected: "/b/|")?)
@@ -102,7 +102,7 @@ test "streaming routes validate original input and decode once" {
 	(check_paths(f"http://{server.address()}")?)
 }
 
-fn expect_http_error[T](outcome T!) Void! {
+fn expect_http_error[T](outcome &T!) Void! {
 	match outcome {
 		ok(_) => return error(Error("invalid URL succeeded"))
 		error(cause) => {

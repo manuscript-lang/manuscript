@@ -60,7 +60,7 @@ type LabelWalker {
 
 fn span_key(start, end UInt32) String => f"{start}:{end}"
 
-fn build_hir_call_index(hir HirModule) Map[String, UInt32] {
+fn build_hir_call_index(hir &HirModule) Map[String, UInt32] {
 	var index = Map[String, UInt32]()
 	var file0 = Map[String, Bool]()
 	n := hir.tags.length()
@@ -91,7 +91,7 @@ fn build_hir_call_index(hir HirModule) Map[String, UInt32] {
 	return index
 }
 
-fn LabelWalker.is_shadowed(name String) Bool {
+fn LabelWalker.is_shadowed(name &String) Bool {
 	var si = self.scopes.length()
 
 	while si > 0 {
@@ -122,7 +122,7 @@ fn var LabelWalker.pop_scope() Void {
 	}
 }
 
-fn var LabelWalker.define(name String) Void {
+fn var LabelWalker.define(name &String) Void {
 	if name.is_empty() or name == "_" or self.scopes.is_empty() {
 		return
 	}
@@ -130,7 +130,7 @@ fn var LabelWalker.define(name String) Void {
 	self.scopes[self.scopes.length() - 1].append(name.clone())
 }
 
-fn LabelWalker.resolve_callee_params(hir HirModule, call_id UInt32) List[String]? {
+fn LabelWalker.resolve_callee_params(hir &HirModule, call_id UInt32) List[String]? {
 	tag := self.trees[self.tree].tag(call_id)
 	var has_recv = false
 	var bare_name = ""
@@ -254,7 +254,7 @@ fn LabelWalker.resolve_callee_params(hir HirModule, call_id UInt32) List[String]
 }
 
 fn LabelWalker.resolve_generic_method_params(
-	hir HirModule, call_id, member_id UInt32
+	hir &HirModule, call_id, member_id UInt32
 ) List[String]? {
 	call_sp := self.trees[self.tree].span(call_id)
 	recv_ast := self.trees[self.tree].lhs(member_id)
@@ -358,7 +358,7 @@ fn LabelWalker.resolve_generic_method_params(
 	return null
 }
 
-fn drop_label_cuts(src String, from, to, name_len Int, var edits List[FmtEdit]) Void {
+fn drop_label_cuts(src &String, from, to, name_len Int, var edits List[FmtEdit]) Void {
 	gap := fmt_slice(src, from, to)
 
 	if not gap.contains("//") and not gap.contains("/*") {
@@ -409,7 +409,7 @@ fn drop_label_cuts(src String, from, to, name_len Int, var edits List[FmtEdit]) 
 	edits.append(FmtEdit(from + colon, from + spaces, ""))
 }
 
-fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
+fn var LabelWalker.check_call(hir &HirModule, call_id UInt32) Void {
 	params := self.resolve_callee_params(hir, call_id)
 	if params == null or params.length() > MAX_PARAMS {
 		return
@@ -465,7 +465,7 @@ fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
 	}
 }
 
-fn var LabelWalker.walk_block(hir HirModule, id UInt32) Void {
+fn var LabelWalker.walk_block(hir &HirModule, id UInt32) Void {
 	if id == AST_NONE {
 		return
 	}
@@ -489,7 +489,7 @@ fn var LabelWalker.walk_block(hir HirModule, id UInt32) Void {
 	self.pop_scope()
 }
 
-fn var LabelWalker.walk_stmt(hir HirModule, id UInt32) Void {
+fn var LabelWalker.walk_stmt(hir &HirModule, id UInt32) Void {
 	if id == AST_NONE {
 		return
 	}
@@ -541,7 +541,7 @@ fn var LabelWalker.walk_stmt(hir HirModule, id UInt32) Void {
 	}
 }
 
-fn var LabelWalker.walk_expr(hir HirModule, id UInt32) Void {
+fn var LabelWalker.walk_expr(hir &HirModule, id UInt32) Void {
 	if id == AST_NONE {
 		return
 	}
@@ -637,7 +637,7 @@ fn var LabelWalker.walk_expr(hir HirModule, id UInt32) Void {
 
 // The calls inside the `{expression}`s of an f-text literal, read from the literal's
 // text as the checker reads it.
-fn var LabelWalker.walk_interpolations(hir HirModule, id UInt32) Void {
+fn var LabelWalker.walk_interpolations(hir &HirModule, id UInt32) Void {
 	at := self.trees[self.tree].span(id).clone()
 	body := fstr_body(self.src.slice(at.start.to_int(), at.end.to_int()))
 	outer := self.tree
@@ -653,7 +653,7 @@ fn var LabelWalker.walk_interpolations(hir HirModule, id UInt32) Void {
 	self.tree = outer
 }
 
-fn var LabelWalker.walk_fn(hir HirModule, decl UInt32) Void {
+fn var LabelWalker.walk_fn(hir &HirModule, decl UInt32) Void {
 	ex := self.trees[self.tree].rhs(decl).to_int()
 	pc := self.trees[self.tree].extra[ex + 2].to_int()
 	body := self.trees[self.tree].extra[ex + 3 + pc * 2]
@@ -678,7 +678,7 @@ fn var LabelWalker.walk_fn(hir HirModule, decl UInt32) Void {
 	self.pop_scope()
 }
 
-export fn drop_redundant_labels(hir HirModule, src String) String {
+export fn drop_redundant_labels(hir &HirModule, src &String) String {
 	ast := parse(0, src)
 	if not ast.diags.is_empty() {
 		return src.clone()
@@ -727,7 +727,9 @@ export fn drop_redundant_labels(hir HirModule, src String) String {
 
 // Formats the error message when `--drop-labels` is invoked on source that fails type
 // checking.
-export fn format_drop_labels_error(display, src String, diags List[Diagnostic]) String {
+export fn format_drop_labels_error(
+	display, src &String, diags &List[Diagnostic]
+) String {
 	if diags.is_empty() {
 		return f"{display}: --drop-labels needs source that checks"
 	}

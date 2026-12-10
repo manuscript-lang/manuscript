@@ -16,11 +16,11 @@ fn move Tracked.close() Void! {
 	void append_file(self.log, f"{self.id},").wait()
 }
 
-fn track(move log String, id Int) Tracked {
+fn track(log String, id Int) Tracked {
 	return Tracked(log, id)
 }
 
-fn closed(log String) String {
+fn closed(log &String) String {
 	if bytes := read_file(log).wait() { return bytes.decode_utf8() or "" }
 	return ""
 }
@@ -29,25 +29,25 @@ type Pair {
 	first, second Tracked
 }
 
-fn replaces_field(move log String) Int {
+fn replaces_field(log String) Int {
 	var p = Pair(track(log.clone(), 1), track(log.clone(), 2))
 	p.first = track(log, 3)
 	return p.first.id
 }
 
-fn replaces_element(move log String) UInt {
+fn replaces_element(log String) UInt {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2)]
 	xs.set(0, track(log, 3))
 	return xs.length()
 }
 
-fn replaces_last(move log String) UInt {
+fn replaces_last(log String) UInt {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2)]
 	xs.set(xs.length() - 1, track(log, 3))
 	return xs.length()
 }
 
-fn removes_element(move log String) UInt {
+fn removes_element(log String) UInt {
 	var xs = [track(log.clone(), 1), track(log.clone(), 2), track(log, 3)]
 	xs.remove(1)
 	return xs.length()
@@ -81,7 +81,7 @@ test "remove closes the element it drops" {
 	expect_equal(closed(log), "2,3,1,")?
 }
 
-fn replaces_map_value(move log String) UInt {
+fn replaces_map_value(log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log.clone(), 2))
@@ -89,14 +89,14 @@ fn replaces_map_value(move log String) UInt {
 	return m.length()
 }
 
-fn adds_new_map_key(move log String) UInt {
+fn adds_new_map_key(log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
 	return m.length()
 }
 
-fn removes_map_value(move log String) UInt {
+fn removes_map_value(log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
@@ -105,7 +105,7 @@ fn removes_map_value(move log String) UInt {
 	return m.length()
 }
 
-fn clears_map(move log String) UInt {
+fn clears_map(log String) UInt {
 	var m = Map[String, Tracked]()
 	m.add("a", track(log.clone(), 1))
 	m.add("b", track(log, 2))
@@ -141,7 +141,7 @@ test "clear closes every value, last inserted first" {
 	expect_equal(closed(log), "2,1,")?
 }
 
-fn splices_elements(move log String) UInt {
+fn splices_elements(log String) UInt {
 	var xs = [
 		track(log.clone(), 1), track(log.clone(), 2), track(log.clone(), 3),
 		track(log.clone(), 4)
@@ -150,7 +150,7 @@ fn splices_elements(move log String) UInt {
 	return xs.length()
 }
 
-fn pops_into_ignored(move log String) UInt {
+fn pops_into_ignored(log String) UInt {
 	var xs = [track(log.clone(), 1), track(log, 2)]
 	_last := xs.pop()
 	return xs.length()

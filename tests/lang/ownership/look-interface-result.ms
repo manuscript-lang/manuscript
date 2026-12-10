@@ -12,7 +12,7 @@ fn hold Bag.items() &List[String] {
 	return self.names
 }
 
-fn first(hold s Source) &String {
+fn first(hold s &Source) &String {
 	return s.items()[0]
 }
 

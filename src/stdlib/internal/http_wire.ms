@@ -71,11 +71,11 @@ export type HttpTargetResult {
 	path, query, host, reason String
 }
 
-fn u8(hold data Bytes, i UInt) Int {
+fn u8(hold data &Bytes, i UInt) Int {
 	return data[i].to_int()
 }
 
-fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
+fn eq_lit_ci(hold data &Bytes, off, end UInt, lit &String) Bool {
 	lb := lit.view_bytes()
 	ln UInt := lb.length()
 	if end > data.length() or off + ln > end { return false }
@@ -93,7 +93,7 @@ fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
 	return true
 }
 
-fn eq_str_exact(hold data Bytes, off, end UInt, lit String) Bool {
+fn eq_str_exact(hold data &Bytes, off, end UInt, lit &String) Bool {
 	lb := lit.view_bytes()
 	ln UInt := lb.length()
 	if end > data.length() or off + ln > end { return false }
@@ -113,7 +113,7 @@ fn is_ws_sniff(b Int) Bool {
 	return b == 9 or b == 10 or b == 12 or b == 13 or b == 32
 }
 
-fn is_html_tag(hold data Bytes, off, end UInt, tag String) Bool {
+fn is_html_tag(hold data &Bytes, off, end UInt, tag &String) Bool {
 	if not eq_lit_ci(data, off, end, tag) { return false }
 
 	tag_end UInt := off + tag.view_bytes().length()
@@ -123,7 +123,7 @@ fn is_html_tag(hold data Bytes, off, end UInt, tag String) Bool {
 	return b == 62 or is_ws_sniff(b)
 }
 
-fn is_mp4(hold data Bytes, len UInt) Bool {
+fn is_mp4(hold data &Bytes, len UInt) Bool {
 	if len < 12 or len > data.length() { return false }
 
 	size := data.uint32_be(0).get_or(0).to_uint64()
@@ -143,7 +143,7 @@ fn is_mp4(hold data Bytes, len UInt) Bool {
 }
 
 // Returns 2 for XML, 3 for HTML, or -1 when the data does not start like either.
-fn match_html_or_xml(hold data Bytes, len UInt) Int {
+fn match_html_or_xml(hold data &Bytes, len UInt) Int {
 	if len > data.length() { return -1 }
 
 	var i UInt = 0
@@ -161,7 +161,7 @@ fn match_html_or_xml(hold data Bytes, len UInt) Int {
 }
 
 // Whether every part of the signature record at `at` matches the data.
-fn signature_matches(hold data Bytes, len, at UInt) Bool {
+fn signature_matches(hold data &Bytes, len, at UInt) Bool {
 	var p UInt = at + 3
 	var k UInt = 0
 
@@ -186,7 +186,7 @@ fn signature_matches(hold data Bytes, len, at UInt) Bool {
 }
 
 // The content type code of the first matching signature, or -1.
-fn match_signature(hold data Bytes, len UInt) Int {
+fn match_signature(hold data &Bytes, len UInt) Int {
 	var at UInt = 0
 
 	while at < SIGNATURES.length() {
@@ -203,7 +203,7 @@ fn is_binary_byte(b Int) Bool {
 }
 
 // Whether the first `n` bytes include a control byte that text never has.
-fn has_binary_byte(hold data Bytes, n UInt) Bool {
+fn has_binary_byte(hold data &Bytes, n UInt) Bool {
 	var i UInt = 0
 	while (
 		i + 4 <= n and data[i] >= 32 and data[i + 1] >= 32 and data[i + 2] >= 32
@@ -221,7 +221,7 @@ fn has_binary_byte(hold data Bytes, n UInt) Bool {
 	return false
 }
 
-fn is_byte_order_mark(hold data Bytes, len UInt) Bool {
+fn is_byte_order_mark(hold data &Bytes, len UInt) Bool {
 	b0 := u8(data, 0)
 	if len >= 2 and ((b0 == 254 and data[1] == 255) or (b0 == 255 and data[1] == 254)) {
 		return true
@@ -231,7 +231,7 @@ fn is_byte_order_mark(hold data Bytes, len UInt) Bool {
 }
 
 // The content type code of data whose first byte may start a signature, or -1.
-fn sniff_signature(hold data Bytes, len UInt) Int {
+fn sniff_signature(hold data &Bytes, len UInt) Int {
 	if is_byte_order_mark(data, len) { return 0 }
 
 	html := match_html_or_xml(data, len)
@@ -245,7 +245,7 @@ fn sniff_signature(hold data Bytes, len UInt) Int {
 }
 
 // The content type code of the data: 0 text, 1 binary, or a code from CONTENT_TYPES.
-export fn http_detect_content_type_code(hold data Bytes) Int {
+export fn http_detect_content_type_code(hold data &Bytes) Int {
 	total UInt := data.length()
 	len UInt := if total > SNIFF_LEN { SNIFF_LEN } else { total }
 	if len == 0 { return 0 }
@@ -274,11 +274,11 @@ export fn http_content_type_str(code Int) String {
 	return CONTENT_TYPES[content_type_index(code)].clone()
 }
 
-export fn http_detect_content_type(data Bytes) String {
+export fn http_detect_content_type(data &Bytes) String {
 	return http_content_type_str(http_detect_content_type_code(data))
 }
 
-fn valid_port_digits_bytes(hold data Bytes, start, end UInt) Bool {
+fn valid_port_digits_bytes(hold data &Bytes, start, end UInt) Bool {
 	if start >= end or end > data.length() { return false }
 
 	var i UInt = start
@@ -294,7 +294,7 @@ fn valid_port_digits_bytes(hold data Bytes, start, end UInt) Bool {
 
 // The index of the `]` closing the bracketed authority at `data[off]`, or `NO_POS` when
 // none closes it before a byte that cannot appear inside.
-fn bracket_close(hold data Bytes, off, end UInt) UInt {
+fn bracket_close(hold data &Bytes, off, end UInt) UInt {
 	var i UInt = off + 1
 
 	while i < end {
@@ -309,7 +309,7 @@ fn bracket_close(hold data Bytes, off, end UInt) UInt {
 }
 
 // An authority in brackets (`[::1]` or `[::1]:80`).
-fn valid_bracket_authority(hold data Bytes, off, end UInt) Bool {
+fn valid_bracket_authority(hold data &Bytes, off, end UInt) Bool {
 	close := bracket_close(data, off, end)
 	if close == NO_POS or close <= off + 1 { return false }
 	if close + 1 == end { return true }
@@ -318,7 +318,7 @@ fn valid_bracket_authority(hold data Bytes, off, end UInt) Bool {
 }
 
 // A `host` or `host:port` authority.
-fn valid_plain_authority(hold data Bytes, off, end UInt) Bool {
+fn valid_plain_authority(hold data &Bytes, off, end UInt) Bool {
 	var colon UInt = NO_POS
 	var i UInt = off
 
@@ -342,7 +342,7 @@ fn valid_plain_authority(hold data Bytes, off, end UInt) Bool {
 	return true
 }
 
-export fn http_valid_authority(hold data Bytes, off, len UInt) Bool {
+export fn http_valid_authority(hold data &Bytes, off, len UInt) Bool {
 	if len == 0 or off + len > data.length() { return false }
 	if data[off] == 91 { return valid_bracket_authority(data, off, off + len) }
 
@@ -350,7 +350,7 @@ export fn http_valid_authority(hold data Bytes, off, len UInt) Bool {
 }
 
 // Whether `data[start..stop]` is the path segment `.` or `..`.
-fn is_dot_segment(hold data Bytes, start, stop UInt) Bool {
+fn is_dot_segment(hold data &Bytes, start, stop UInt) Bool {
 	n := stop - start
 	if n == 1 { return data[start] == 46 }
 
@@ -359,7 +359,7 @@ fn is_dot_segment(hold data Bytes, start, stop UInt) Bool {
 
 // Whether byte `b` at `i`, in the segment starting at `seg`, keeps a path plain: no
 // percent escapes and no empty or dot segment before a slash.
-fn path_byte_ok(hold data Bytes, b Int, seg, i UInt) Bool {
+fn path_byte_ok(hold data &Bytes, b Int, seg, i UInt) Bool {
 	if b == 37 { return false }
 	if b != 47 { return true }
 
@@ -368,7 +368,7 @@ fn path_byte_ok(hold data Bytes, b Int, seg, i UInt) Bool {
 
 // Whether a path needs no decoding or cleaning: it starts with `/`, has no percent
 // escapes, and no empty or dot segments (a trailing slash is fine).
-fn is_plain_clean_path(hold data Bytes, off, len UInt) Bool {
+fn is_plain_clean_path(hold data &Bytes, off, len UInt) Bool {
 	if len == 0 or off + len > data.length() or data[off] != 47 {
 		return false
 	}
@@ -395,7 +395,7 @@ type PathSegs {
 	rooted Bool
 }
 
-fn var PathSegs.ends_in_dotdot(hold raw Bytes) Bool {
+fn var PathSegs.ends_in_dotdot(hold raw &Bytes) Bool {
 	last := self.starts.length() - 1
 	return (
 		is_dot_segment(raw, self.starts[last], self.ends[last])
@@ -403,7 +403,7 @@ fn var PathSegs.ends_in_dotdot(hold raw Bytes) Bool {
 	)
 }
 
-fn var PathSegs.add(hold raw Bytes, s, e UInt) Void {
+fn var PathSegs.add(hold raw &Bytes, s, e UInt) Void {
 	if e - s == 1 and u8(raw, s) == 46 { return }
 
 	if is_dot_segment(raw, s, e) {
@@ -422,7 +422,7 @@ fn var PathSegs.add(hold raw Bytes, s, e UInt) Void {
 	self.ends.append(e)
 }
 
-fn var PathSegs.join(hold raw Bytes) BytesBuilder {
+fn var PathSegs.join(hold raw &Bytes) BytesBuilder {
 	var out = BytesBuilder()
 	if self.rooted { out.append(47) }
 
@@ -438,7 +438,7 @@ fn var PathSegs.join(hold raw Bytes) BytesBuilder {
 	return out
 }
 
-fn var PathSegs.render(hold raw Bytes, trailing Bool) String {
+fn var PathSegs.render(hold raw &Bytes, trailing Bool) String {
 	var out = self.join(raw)
 	if trailing and not (out.length() == 1 and out.get(0) == 47) { out.append(47) }
 	if out.length() == 0 { return "/" }
@@ -446,7 +446,7 @@ fn var PathSegs.render(hold raw Bytes, trailing Bool) String {
 	return out.drain_string() or "/"
 }
 
-fn clean_posix_path(raw Bytes) String {
+fn clean_posix_path(raw &Bytes) String {
 	len UInt := raw.length()
 	if len == 0 { return "/" }
 
@@ -468,13 +468,13 @@ fn clean_posix_path(raw Bytes) String {
 	return segs.render(raw, u8(raw, len - 1) == 47)
 }
 
-fn bad_target(move reason String) HttpTargetResult {
+fn bad_target(reason String) HttpTargetResult {
 	return HttpTargetResult(
 		ok: false, has_host: false, path: "", query: "", host: "", reason: reason
 	)
 }
 
-fn good_target(move path, query, host String, has_host Bool) HttpTargetResult {
+fn good_target(path, query, host String, has_host Bool) HttpTargetResult {
 	return HttpTargetResult(
 		ok: true, has_host: has_host, path: path, query: query, host: host, reason: ""
 	)
@@ -482,7 +482,7 @@ fn good_target(move path, query, host String, has_host Bool) HttpTargetResult {
 
 // Decodes percent escapes of the path into `out`. Returns null for a malformed escape,
 // 1 when an escape (or a raw byte) is NUL or `/`, else 0.
-fn percent_decode_path(hold data Bytes, off, len UInt, var out BytesBuilder) UInt? {
+fn percent_decode_path(hold data &Bytes, off, len UInt, var out BytesBuilder) UInt? {
 	var reserved UInt = 0
 	var i UInt = 0
 
@@ -512,7 +512,7 @@ fn percent_decode_path(hold data Bytes, off, len UInt, var out BytesBuilder) UIn
 }
 
 // The cleaned, decoded path of the target; `ok` is false with a reason otherwise.
-fn decode_target_path(hold data Bytes, off, len UInt) HttpTargetResult {
+fn decode_target_path(hold data &Bytes, off, len UInt) HttpTargetResult {
 	if len == 1 and u8(data, off) == 42 { return good_target("*", "", "", false) }
 
 	if is_plain_clean_path(data, off, len) {
@@ -526,7 +526,7 @@ fn decode_target_path(hold data Bytes, off, len UInt) HttpTargetResult {
 }
 
 // Decodes and cleans a path that has escapes or dot segments.
-fn decode_escaped_path(hold data Bytes, off, len UInt) HttpTargetResult {
+fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTargetResult {
 	var decoded = BytesBuilder()
 	decoded.reserve(len)
 
@@ -546,7 +546,7 @@ fn decode_escaped_path(hold data Bytes, off, len UInt) HttpTargetResult {
 }
 
 // The index of the first `byte` in `data[from..to]`, or null.
-fn find_byte(hold data Bytes, byte UInt8, from, to UInt) UInt? {
+fn find_byte(hold data &Bytes, byte UInt8, from, to UInt) UInt? {
 	var i = from
 
 	while i < to {
@@ -560,7 +560,7 @@ fn find_byte(hold data Bytes, byte UInt8, from, to UInt) UInt? {
 
 // Parses the path and query of the target part `data[from..end]` (a fragment is
 // dropped).
-fn parse_path_query(hold data Bytes, from, end UInt, has_host Bool, move host String) HttpTargetResult {
+fn parse_path_query(hold data &Bytes, from, end UInt, has_host Bool, host String) HttpTargetResult {
 	frag := find_byte(data, 35, from, end)
 	rest_end UInt := frag or end
 	q := find_byte(data, 63, from, rest_end)
@@ -602,7 +602,7 @@ fn is_unscannable_byte(b Int) Bool {
 
 // Checks the path part of an origin-form target, which ends at `?` or `end`. Returns
 // where it ends, or null when the path is not plain printable ASCII.
-fn scan_path_part(hold data Bytes, off, end UInt) UInt? {
+fn scan_path_part(hold data &Bytes, off, end UInt) UInt? {
 	var seg UInt = off + 1
 	var i = seg
 
@@ -618,7 +618,7 @@ fn scan_path_part(hold data Bytes, off, end UInt) UInt? {
 	return if is_dot_segment(data, seg, end) { null } else { end }
 }
 
-fn is_scannable_query(hold data Bytes, from, end UInt) Bool {
+fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
 	var i = from
 
 	while i < end {
@@ -632,7 +632,7 @@ fn is_scannable_query(hold data Bytes, from, end UInt) Bool {
 
 // Scans an origin-form target: clean when it is printable ASCII with a plain path (see
 // `is_plain_clean_path`) and no fragment.
-export fn http_target_scan_fast(hold data Bytes, off, len UInt) HttpTargetScan {
+export fn http_target_scan_fast(hold data &Bytes, off, len UInt) HttpTargetScan {
 	if len == 0 or off + len > data.length() or data[off] != 47 {
 		return unclean_scan()
 	}
@@ -656,14 +656,14 @@ export fn http_target_scan_fast(hold data Bytes, off, len UInt) HttpTargetScan {
 }
 
 // The length of an `http://` or `https://` prefix, or null.
-fn scheme_len(hold data Bytes, off, end UInt) UInt? {
+fn scheme_len(hold data &Bytes, off, end UInt) UInt? {
 	if eq_str_exact(data, off, end, "http://") { return 7 }
 	if eq_str_exact(data, off, end, "https://") { return 8 }
 
 	return null
 }
 
-fn has_control_byte(hold data Bytes, off, end UInt) Bool {
+fn has_control_byte(hold data &Bytes, off, end UInt) Bool {
 	var i = off
 
 	while i < end {
@@ -676,7 +676,7 @@ fn has_control_byte(hold data Bytes, off, end UInt) Bool {
 }
 
 // The index of the byte ending the authority: `/`, `?`, `#`, or `end`.
-fn authority_end(hold data Bytes, from, end UInt) UInt {
+fn authority_end(hold data &Bytes, from, end UInt) UInt {
 	var i = from
 	while i < end and data[i] != 47 and data[i] != 63 and data[i] != 35 {
 		i += 1
@@ -685,7 +685,7 @@ fn authority_end(hold data Bytes, from, end UInt) UInt {
 }
 
 // Parses an absolute-form target (`http://host/path?query`).
-fn parse_absolute_target(hold data Bytes, off, end UInt) HttpTargetResult {
+fn parse_absolute_target(hold data &Bytes, off, end UInt) HttpTargetResult {
 	slen0 := scheme_len(data, off, end)
 	if slen0 == null { return bad_target("invalid request target") }
 
@@ -699,7 +699,7 @@ fn parse_absolute_target(hold data Bytes, off, end UInt) HttpTargetResult {
 	return parse_path_query(data, auth_end, end, true, host)
 }
 
-export fn http_target_parse(hold data Bytes, off, len UInt) HttpTargetResult {
+export fn http_target_parse(hold data &Bytes, off, len UInt) HttpTargetResult {
 	if len == 0 or off + len > data.length() {
 		return bad_target("invalid request target")
 	}

@@ -4,7 +4,7 @@ import (
 )
 
 // Whether the atom is flagged in a membership table indexed by atom.
-fn in_set(flags List[Int], atom Int) Bool {
+fn in_set(flags &List[Int], atom Int) Bool {
 	if atom <= 0 { return false }
 
 	at := atom.to_uint64() or 0

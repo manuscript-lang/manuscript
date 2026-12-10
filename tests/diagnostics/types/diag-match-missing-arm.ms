@@ -6,7 +6,7 @@ enum S {
 	B(x Int)
 }
 
-fn f(s S) Int {
+fn f(s &S) Int {
 	match s {
 		A => {
 			return 1

@@ -34,14 +34,14 @@ import (
 )
 
 // A method named where its result is wanted.
-fn uncalled_function(cx Checker, actual, expected UInt32) Bool {
+fn uncalled_function(cx &Checker, actual, expected UInt32) Bool {
 	if not is_fn_ty(actual) or is_fn_ty(expected) { return false }
 
 	i := fn_ty_idx(actual)
 	return cx.hir.fn_sig_params[i].is_empty() and cx.hir.fn_sig_rets[i] == expected
 }
 
-fn is_error_struct(cx Checker, ty UInt32) Bool {
+fn is_error_struct(cx &Checker, ty UInt32) Bool {
 	if ty == TY_ERROR_VAL { return true }
 	if not is_struct_ty(ty) { return false }
 
@@ -52,7 +52,7 @@ fn is_error_struct(cx Checker, ty UInt32) Bool {
 	)
 }
 
-fn conversion_hint(cx Checker, actual, expected UInt32) String? {
+fn conversion_hint(cx &Checker, actual, expected UInt32) String? {
 	if actual == TY_INT and expected == TY_FLOAT64 {
 		return "Int does not convert to Float implicitly; write a Float literal such as 3.0, or call to_float() on an Int value"
 	}
@@ -69,7 +69,7 @@ fn conversion_hint(cx Checker, actual, expected UInt32) String? {
 	return null
 }
 
-fn promise_hint(cx Checker, actual, expected UInt32) String? {
+fn promise_hint(cx &Checker, actual, expected UInt32) String? {
 	if not is_promise_ty(actual) { return null }
 	if is_result_ty(expected) and cx.promise_inner(actual) == cx.result_ok(expected) {
 		return "a call that waits returns a Promise; call wait() on it to get the result"
@@ -82,7 +82,7 @@ fn promise_hint(cx Checker, actual, expected UInt32) String? {
 }
 
 // Whether `contract` declares an operation with type parameters of its own.
-fn has_generic_operation(cx Checker, contract UInt32) Bool {
+fn has_generic_operation(cx &Checker, contract UInt32) Bool {
 	if not is_struct_ty(contract) { return false }
 
 	sid := struct_idx(contract)
@@ -112,7 +112,7 @@ fn has_generic_operation(cx Checker, contract UInt32) Bool {
 	return false
 }
 
-fn is_source_concrete(cx Checker, ty UInt32) Bool {
+fn is_source_concrete(cx &Checker, ty UInt32) Bool {
 	if is_struct_ty(ty) {
 		if cx.iface_types.contains(ty) or cx.is_free_type_variable(ty) { return false }
 
@@ -142,7 +142,7 @@ fn bind_self(ty, contract, receiver UInt32) UInt32 {
 
 // The first operation of `contract` that `receiver` does not meet by its own methods,
 // worded as C's `ms_check_shape_gap`; null when every operation is met.
-export fn shape_gap(cx Checker, receiver, contract UInt32) String? {
+export fn shape_gap(cx &Checker, receiver, contract UInt32) String? {
 	if not is_struct_ty(contract) { return null }
 
 	sid := struct_idx(contract)
@@ -200,7 +200,7 @@ export fn shape_gap(cx Checker, receiver, contract UInt32) String? {
 
 // The hint for an expected interface that the value does not satisfy (C:
 // `interface_hint` in `check/mismatch.c`).
-export fn interface_hint(cx Checker, actual, expected UInt32) String {
+export fn interface_hint(cx &Checker, actual, expected UInt32) String {
 	exp_s := type_show(cx.hir, expected)
 	if has_generic_operation(cx, expected) {
 		return f"; {exp_s} declares an operation with type parameters of its own, so it bounds a type parameter (`fn f[T {exp_s}](x T)`) but cannot type a value"
@@ -219,7 +219,7 @@ export fn interface_hint(cx Checker, actual, expected UInt32) String {
 }
 
 // The text after the head of the message: the first hint that applies.
-fn hints(cx Checker, actual, expected UInt32) String {
+fn hints(cx &Checker, actual, expected UInt32) String {
 	out := if is_result_ty(actual) and cx.result_ok(actual) == expected {
 		"; unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'"
 	} else {
@@ -274,7 +274,7 @@ fn hints(cx Checker, actual, expected UInt32) String {
 	return f"{out}{extra}"
 }
 
-fn is_atomic(ast Ast, node UInt32) Bool {
+fn is_atomic(ast &Ast, node UInt32) Bool {
 	tag := ast.tag(node)
 	return (
 		tag == NK_IDENT or tag == NK_MEMBER or tag == NK_CALL or tag == NK_CALL_EXPR
@@ -284,7 +284,7 @@ fn is_atomic(ast Ast, node UInt32) Bool {
 
 // Reports `expr` of type `actual` where `expected` is wanted, in the named context.
 export fn report_mismatch(
-	var cx Checker, ast Ast, expr, expected, actual UInt32, context String
+	var cx Checker, ast &Ast, expr, expected, actual UInt32, context &String
 ) Void {
 	at := cx.hir.diags.length()
 	ctx_part := if context.is_empty() { "" } else { f" (in {context})" }

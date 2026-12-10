@@ -2,7 +2,7 @@
 // expect-release: allocs=3 alloc_bytes=155
 // `trim`, `trim_start` and `trim_end` borrow the receiver, so measuring or comparing a trimmed
 // text copies nothing: the three allocations are the one padded text, built once.
-fn width(s String) UInt {
+fn width(s &String) UInt {
 	return s.trim().length() + s.trim_start().length() + s.trim_end().length()
 }
 

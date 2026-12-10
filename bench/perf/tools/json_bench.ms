@@ -77,7 +77,7 @@ type Rate {
 }
 
 // Maps `<doc>\t<op>\t<ns>\t<bytes>` lines to rates.
-fn load(text String) Map[String, Rate] {
+fn load(text &String) Map[String, Rate] {
 	var rows = Map[String, Rate]()
 
 	for line in text.split("\n") {
@@ -90,11 +90,11 @@ fn load(text String) Map[String, Rate] {
 	return rows
 }
 
-fn mbps(r Rate) Float {
+fn mbps(r &Rate) Float {
 	return r.bytes.to_float() / r.nanos.to_float() * 1000.0
 }
 
-fn run(names List[String]) String! {
+fn run(names &List[String]) String! {
 	fetch_corpora()?
 
 	node := must("node", capture("node", ["bench/perf/json/node.js"].concat(names)))?

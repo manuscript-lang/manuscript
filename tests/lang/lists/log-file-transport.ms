@@ -15,7 +15,7 @@ type Request {
 	request Int
 }
 
-fn lines(path String) String! {
+fn lines(path &String) String! {
 	data := read_file(path).wait()?
 	return ok(data.decode_utf8() or "")
 }

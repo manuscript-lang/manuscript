@@ -4,7 +4,7 @@ type Job {
 	name String
 }
 
-fn work(move j Job) UInt {
+fn work(j Job) UInt {
 	return j.name.length()
 }
 

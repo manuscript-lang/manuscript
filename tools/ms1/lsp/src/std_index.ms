@@ -51,7 +51,7 @@ export type StdIndex {
 }
 
 // The path a bundled module is imported by, or `null` for an internal one.
-fn module_spec(relative String) String? {
+fn module_spec(relative &String) String? {
 	if relative.starts_with("internal/") { return null }
 
 	name := if relative.starts_with("core/") {
@@ -62,12 +62,12 @@ fn module_spec(relative String) String? {
 	return f"@std/{name}"
 }
 
-fn is_prelude_module(spec String) Bool {
+fn is_prelude_module(spec &String) Bool {
 	return spec == "@std/core.ms" or spec == "@std/collections/collections.ms"
 }
 
 // The exported names of module `text`, imported as `spec`.
-export fn importables(ast Ast, text, spec String) List[Importable] {
+export fn importables(ast &Ast, text, spec &String) List[Importable] {
 	var out = List[Importable]()
 	starts := line_starts(text)
 
@@ -108,10 +108,10 @@ export fn importables(ast Ast, text, spec String) List[Importable] {
 }
 
 // The receiver written before the method name of fn declaration `decl`, or empty.
-export fn receiver_of(ast Ast, decl UInt32) String => fn_receiver(ast, decl)
+export fn receiver_of(ast &Ast, decl UInt32) String => fn_receiver(ast, decl)
 
 // The receivers an operations interface describes: `*` for every type.
-fn operation_receivers(name String) List[String] {
+fn operation_receivers(name &String) List[String] {
 	if name == "ValueOperations" or name == "CloneOperations" { return ["*"] }
 
 	integers := ["Int", "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "UInt64"]
@@ -125,19 +125,19 @@ fn operation_receivers(name String) List[String] {
 }
 
 // Whether the bundled module at `path` is loaded into every program.
-export fn prelude_path(path String) Bool {
+export fn prelude_path(path &String) Bool {
 	return (
 		path.contains("/stdlib/core/") or path.ends_with("/collections/collections.ms")
 	)
 }
 
 fn is_exported_at(
-	text String, start Int
+	text &String, start Int
 ) Bool => (start >= 7 and text.slice(start - 7, start) == "export ")
 
 // The types each alias of a union (`type Ordered = Int | String`) of the module stands
 // for.
-fn union_members(ast Ast, text String) Map[String, List[String]] {
+fn union_members(ast &Ast, text &String) Map[String, List[String]] {
 	var found = Map[String, List[String]]()
 
 	for decl in ast.decls {
@@ -248,7 +248,7 @@ export fn std_index_build() StdIndex {
 }
 
 // The hover text of the declaration at `site`; `receiver` is the type it is shown for.
-export fn site_declaration(site MethodSite, receiver String) String? {
+export fn site_declaration(site &MethodSite, receiver &String) String? {
 	raw := read_file(site.path).wait()
 	if raw.is_error() { return null }
 

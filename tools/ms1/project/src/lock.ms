@@ -34,7 +34,7 @@ MAX_PACKAGE_BYTES := 67108864
 // `github.com/acme/wire` for any spelling of the repository URL: the scheme is dropped,
 // the host is lowercase, and a trailing `/` and `.git` are removed. A `file://` URL
 // keeps its path as `file/path`.
-export fn repo_key(url String) String {
+export fn repo_key(url &String) String {
 	var rest = url.clone()
 	var local = false
 	scheme := url.index_of("://")
@@ -64,10 +64,10 @@ export fn repo_key(url String) String {
 
 // The id of the copy of `url` fetched at `reference`, the tag as the repository spells
 // it or the commit: `github.com/acme/wire@v1.4.2`.
-export fn copy_id(url, reference String) String => f"{repo_key(url)}@{reference}"
+export fn copy_id(url, reference &String) String => f"{repo_key(url)}@{reference}"
 
 // The id a `url#reference` spec names; null when it has no `#`.
-export fn id_of_spec(spec String) String? {
+export fn id_of_spec(spec &String) String? {
 	cut := spec.split_once("#")
 	if cut == null { return null }
 
@@ -75,7 +75,7 @@ export fn id_of_spec(spec String) String? {
 }
 
 // The version a lock entry's tag names, if it is a version tag.
-export fn entry_version(entry LockEntry) Version? {
+export fn entry_version(entry &LockEntry) Version? {
 	cut := entry.spec.split_once("#")
 	if cut == null { return null }
 
@@ -83,7 +83,7 @@ export fn entry_version(entry LockEntry) Version? {
 }
 
 // Whether `text` is `len` lowercase hexadecimal digits.
-export fn is_hex(text String, len Int) Bool {
+export fn is_hex(text &String, len Int) Bool {
 	if text.length() != len { return false }
 
 	bytes := text.view_bytes()
@@ -96,9 +96,9 @@ export fn is_hex(text String, len Int) Bool {
 	return true
 }
 
-fn quote(text String) String => f"\"{text}\""
+fn quote(text &String) String => f"\"{text}\""
 
-fn has_byte(text, set String) Bool {
+fn has_byte(text, set &String) Bool {
 	bytes := text.view_bytes()
 	members := set.view_bytes()
 	for i in 0..bytes.length() {
@@ -109,7 +109,7 @@ fn has_byte(text, set String) Bool {
 	return false
 }
 
-fn has_space_or_control(text String) Bool {
+fn has_space_or_control(text &String) Bool {
 	bytes := text.view_bytes()
 
 	for i in 0..bytes.length() {
@@ -123,7 +123,7 @@ fn has_space_or_control(text String) Bool {
 // A dependency value is `url#tag`: an `https://` or `file://` URL, never one that
 // starts with `-` or names another git transport, and a tag or commit that is not an
 // option or a path. Returns the reason it is not.
-export fn check_spec(spec String) String? {
+export fn check_spec(spec &String) String? {
 	invalid := f"invalid dependency {quote(spec)}; write \"<git url>#<tag or commit>\", for example \"https://github.com/acme/pg.git#v1.0.0\""
 	cut := spec.split_once("#")
 	if cut == null { return invalid }
@@ -144,11 +144,11 @@ export fn check_spec(spec String) String? {
 	return null
 }
 
-fn trim_line(text String) String => text.trim_chars(" \t\r")
+fn trim_line(text &String) String => text.trim_chars(" \t\r")
 
-fn unquoted(text String) String => text.trim_chars("\"")
+fn unquoted(text &String) String => text.trim_chars("\"")
 
-fn clean_key(key String) Bool {
+fn clean_key(key &String) Bool {
 	if key.is_empty() { return false }
 
 	bytes := key.view_bytes()
@@ -163,7 +163,7 @@ fn clean_key(key String) Bool {
 
 fn redo(number Int) String => f"ms.lock line {number}"
 
-fn parse_line(number Int, raw String) LockEntry! {
+fn parse_line(number Int, raw &String) LockEntry! {
 	again := "delete ms.lock and run ms install to pin again"
 	cut := raw.split_once("=")
 	if cut == null {
@@ -203,7 +203,7 @@ fn parse_line(number Int, raw String) LockEntry! {
 }
 
 // Parses `<root>/ms.lock` into entries sorted by id. A missing file is an empty lock.
-export fn read_lock(root String) List[LockEntry]! {
+export fn read_lock(root &String) List[LockEntry]! {
 	path := join([root.clone(), "ms.lock"])
 	var entries = List[LockEntry]()
 	if not exists(path.clone()).get_or(false) { return ok(entries) }
@@ -238,7 +238,7 @@ export fn read_lock(root String) List[LockEntry]! {
 }
 
 // The text of ms.lock for entries sorted by id.
-export fn lock_text(entries List[LockEntry]) String {
+export fn lock_text(entries &List[LockEntry]) String {
 	var lines = List[String]()
 	lines.append(
 		"# Written by `ms install`. Commit it: it pins each package to a commit and a content hash.\n"
@@ -251,7 +251,7 @@ export fn lock_text(entries List[LockEntry]) String {
 	return lines.join("")
 }
 
-fn env_text(variables Map[String, String], name String) String? {
+fn env_text(variables &Map[String, String], name &String) String? {
 	value := variables.get(name)
 	if value == null or value.is_empty() { return null }
 
@@ -280,10 +280,10 @@ export fn cache_dir() String {
 
 // `<cache>/<hash>.index`, where the index of a package is stored beside its directory.
 export fn index_path(
-	cache, hash String
+	cache, hash &String
 ) String => f"{join([cache.clone(), hash.clone()])}.index"
 
-fn collect(directory, prefix String, var files List[String]) Void! {
+fn collect(directory, prefix &String, var files List[String]) Void! {
 	entries := list(directory.clone()).map_error(
 		cause => Error(f"read directory {directory}: cannot list it")
 	)?
@@ -313,7 +313,7 @@ fn collect(directory, prefix String, var files List[String]) Void! {
 // file in byte order of its `/` path, holding the path, a zero byte and the SHA-256 of
 // its bytes. Its own SHA-256 is the package hash.
 // ms: allow_effect std.fs.read
-export fn index_tree(directory String) String! {
+export fn index_tree(directory &String) String! {
 	var files = List[String]()
 	collect(directory, "", files)?
 
@@ -340,7 +340,7 @@ export fn index_tree(directory String) String! {
 }
 
 // The package hash: the SHA-256 of the index, as 64 hexadecimal digits.
-export fn hash_index(index String) String => hex_encode(sha256(index.to_bytes()))
+export fn hash_index(index &String) String => hex_encode(sha256(index.to_bytes()))
 
 test "repository keys drop the scheme, lowercase the host and trim the end" {
 	expect_equal(repo_key("https://GitHub.com/Acme/wire.git/"), "github.com/Acme/wire")?

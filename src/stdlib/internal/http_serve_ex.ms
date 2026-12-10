@@ -63,7 +63,7 @@ import (
 // A position that is absent; as a limit, no limit.
 NO_POS UInt := 18446744073709551615
 
-export fn is_reserved_header_name(hold bv Bytes, off, n UInt) Bool {
+export fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
 	if header_eq_ci_range(bv, off, n, "Content-Length".view_bytes()) {
 		return true
 	}
@@ -77,7 +77,7 @@ export fn is_reserved_header_name(hold bv Bytes, off, n UInt) Bool {
 	return false
 }
 
-export fn check_response_headers(hold store HeaderStore, limit UInt) Int {
+export fn check_response_headers(hold store &HeaderStore, limit UInt) Int {
 	gcount UInt := store.groups.length() / 4
 	if gcount == 0 { return 0 }
 
@@ -248,7 +248,7 @@ export fn serve_exchange_upgrade_flags(addr Int) Int {
 	return flags
 }
 
-export fn serve_exchange_reject_upgrade(addr Int, response Bytes) Void {
+export fn serve_exchange_reject_upgrade(addr Int, response &Bytes) Void {
 	p := box_from_addr(addr)
 	var box = p.read()
 	if (
@@ -273,7 +273,7 @@ export fn serve_exchange_reject_upgrade(addr Int, response Bytes) Void {
 	}
 }
 
-export fn serve_exchange_hijack(addr Int, response Bytes) NativeHandle! {
+export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 	p := box_from_addr(addr)
 	var box = p.read()
 	rc := box.rt_conn
@@ -338,7 +338,7 @@ fn valid_read_max(max_bytes UInt?) Bool {
 }
 
 // Whether the request has no body bytes to read.
-fn has_no_body(box ServeEx) Bool {
+fn has_no_body(box &ServeEx) Bool {
 	return (
 		box.dec_mode == H1_BODY_NONE and box.expect_continue == 0
 		and box.decoded_pos == 0
@@ -362,25 +362,25 @@ export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
 }
 
 // The header limit of the exchange; a negative value means no limit.
-fn header_limit(box ServeEx) UInt {
+fn header_limit(box &ServeEx) UInt {
 	return box.max_header.to_uint64() or NO_POS
 }
 
 // Checks the response headers against the exchange's header limit.
-fn validate_headers(hold headers HeaderStore, limit UInt) Void! {
+fn validate_headers(hold headers &HeaderStore, limit UInt) Void! {
 	chk := check_response_headers(headers, limit)
 	if chk == 1 { return error(invalid_input()) }
 	if chk == 2 { return error(limit_exceeded()) }
 }
 
-fn exchange_writable(box ServeEx) Bool {
+fn exchange_writable(box &ServeEx) Bool {
 	return (
 		box.response_closed == 0 and box.headers_sent == 0 and box.upgraded == 0
 		and box.slots != null
 	)
 }
 
-export fn serve_exchange_send_headers(addr, status Int, headers HeaderStore) Void! {
+export fn serve_exchange_send_headers(addr, status Int, headers &HeaderStore) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
 	box_ptr := box_from_addr(addr)
@@ -418,7 +418,7 @@ fn check_body_write(box_ptr Ptr[ServeEx], dlen UInt) Void! {
 	if not body_allowed(box.status) { return error(invalid_input()) }
 }
 
-export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
+export fn serve_exchange_write_bytes(addr Int, data &Bytes) Void! {
 	box_ptr := box_from_addr(addr)
 	check_body_write(box_ptr, data.length())?
 
@@ -433,7 +433,7 @@ export fn serve_exchange_write_bytes(addr Int, data Bytes) Void! {
 // Starts the response with `first` as the start of its body, `length` bytes in all
 // (null when unknown).
 fn flush_first(
-	box_ptr Ptr[ServeEx], hold first Bytes, length UInt?, end_now Bool
+	box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?, end_now Bool
 ) Void! {
 	if box_ptr.read().is_h2 != 0 {
 		return flush_h2_first(box_ptr, first, length, end_now)
@@ -443,7 +443,7 @@ fn flush_first(
 
 // Sends a response with no extra headers in one write.
 fn send_fast_h1(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, hold body Bytes
+	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, hold body &Bytes
 ) Void! {
 	var fast = box_ptr.read()
 	blen UInt := body.length()
@@ -494,7 +494,7 @@ fn note_oversized(box_ptr Ptr[ServeEx], blen UInt) Bool {
 
 // The length a HEAD-style response advertises; fills Content-Length and
 // Content-Type when it advertises a body that is not sent.
-fn head_only_length(advertises Bool, hold body Bytes, var headers HeaderStore) UInt {
+fn head_only_length(advertises Bool, hold body &Bytes, var headers HeaderStore) UInt {
 	blen UInt := body.length()
 	if not advertises or blen == 0 { return 0 }
 
@@ -507,8 +507,8 @@ fn head_only_length(advertises Bool, hold body Bytes, var headers HeaderStore) U
 
 // Sends a response whose status, headers and body are all given.
 fn send_staged(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, headers HeaderStore,
-	hold body Bytes
+	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, headers &HeaderStore,
+	hold body &Bytes
 ) Void! {
 	blen UInt := body.length()
 	validate_headers(headers, header_limit(box_ptr.read()))?
@@ -537,7 +537,9 @@ fn send_staged(
 	done.response_closed = 1
 }
 
-export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes) Void! {
+export fn serve_exchange_send(
+	addr, status Int, headers &HeaderStore, body &Bytes
+) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
 	box_ptr := box_from_addr(addr)

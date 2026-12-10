@@ -26,7 +26,7 @@ export type CurlHeaderPlan {
 
 // Whether every header of `fields` has a valid name and valid values, and none is one
 // curl sets itself.
-export fn outgoing_headers_valid(fields HttpHeaders) Bool {
+export fn outgoing_headers_valid(fields &HttpHeaders) Bool {
 	for name in fields.names() {
 		if not header_valid_name(name.view_bytes()) or is_reserved_header(name) {
 			return false
@@ -38,7 +38,7 @@ export fn outgoing_headers_valid(fields HttpHeaders) Bool {
 }
 
 export fn build_curl_header_lines(
-	fields HttpHeaders, decompress, wants_body Bool
+	fields &HttpHeaders, decompress, wants_body Bool
 ) CurlHeaderPlan {
 	var lines = field_lines(fields)
 	add_gzip := decompress and not has_header(fields, "Accept-Encoding")
@@ -58,7 +58,7 @@ export fn build_curl_header_lines(
 // their scope. `first` is the URL of the original request and `current` the one that
 // redirected to `next`.
 export fn redirect_hop_headers(
-	hop HttpHeaders, first, current, next HttpUrl, keep_body Bool
+	hop &HttpHeaders, first, current, next &HttpUrl, keep_body Bool
 ) HttpHeaders {
 	sub := domain_or_subdomain(http_url_host(next), http_url_host(first))
 	same := http_url_same_origin(next, current)
@@ -76,7 +76,7 @@ export fn redirect_hop_headers(
 // Adds the Referer of a redirect to `out`: the one `initial` set, or else the
 // redirecting URL when both URLs share an origin. An HTTPS to HTTP hop carries none.
 export fn add_referer(
-	var out HttpHeaders, initial HttpHeaders, current, next HttpUrl
+	var out HttpHeaders, initial &HttpHeaders, current, next &HttpUrl
 ) Void {
 	if http_url_is_https(current) and not http_url_is_https(next) { return }
 
@@ -89,7 +89,7 @@ export fn add_referer(
 	}
 }
 
-fn valid_header_value(value Bytes) Bool {
+fn valid_header_value(value &Bytes) Bool {
 	for i in 0..value.length() {
 		b := value.get(i).to_int()
 		if (b < 32 and b != 9) or b == 127 { return false }
@@ -98,7 +98,7 @@ fn valid_header_value(value Bytes) Bool {
 	return is_valid(value)
 }
 
-fn is_reserved_header(name String) Bool {
+fn is_reserved_header(name &String) Bool {
 	return (
 		header_eq_ci(name.view_bytes(), "Host")
 		or header_eq_ci(name.view_bytes(), "Content-Length")
@@ -106,7 +106,7 @@ fn is_reserved_header(name String) Bool {
 	)
 }
 
-fn values_valid(fields HttpHeaders, name String) Bool {
+fn values_valid(fields &HttpHeaders, name &String) Bool {
 	vals := fields.get_all_bytes(name)
 	if vals == null { return true }
 
@@ -116,14 +116,14 @@ fn values_valid(fields HttpHeaders, name String) Bool {
 	return true
 }
 
-fn has_header(fields HttpHeaders, target String) Bool {
+fn has_header(fields &HttpHeaders, target &String) Bool {
 	for name in fields.names() {
 		if header_eq_ci(name.view_bytes(), target) { return true }
 	}
 	return false
 }
 
-fn field_lines(fields HttpHeaders) List[String] {
+fn field_lines(fields &HttpHeaders) List[String] {
 	var lines List[String] = []
 	for name in fields.names() {
 		append_field_lines(lines, fields, name)
@@ -131,7 +131,7 @@ fn field_lines(fields HttpHeaders) List[String] {
 	return lines
 }
 
-fn append_field_lines(var lines List[String], fields HttpHeaders, name String) Void {
+fn append_field_lines(var lines List[String], fields &HttpHeaders, name &String) Void {
 	vals := fields.get_all_bytes(name)
 	if vals == null { return }
 
@@ -146,7 +146,7 @@ fn append_field_lines(var lines List[String], fields HttpHeaders, name String) V
 	}
 }
 
-fn copy_values(var out HttpHeaders, hop HttpHeaders, name String) Void {
+fn copy_values(var out HttpHeaders, hop &HttpHeaders, name &String) Void {
 	vals := hop.get_all_bytes(name)
 	if vals == null { return }
 
@@ -155,7 +155,7 @@ fn copy_values(var out HttpHeaders, hop HttpHeaders, name String) Void {
 	}
 }
 
-fn domain_or_subdomain(sub, parent String) Bool {
+fn domain_or_subdomain(sub, parent &String) Bool {
 	if header_eq_ci(sub.view_bytes(), parent) { return true }
 	if ip_parse(sub.view_bytes()) != null or ip_parse(parent.view_bytes()) != null {
 		return false
@@ -169,7 +169,7 @@ fn domain_or_subdomain(sub, parent String) Bool {
 	return header_eq_ci(tail, parent)
 }
 
-fn describes_body(name String) Bool {
+fn describes_body(name &String) Bool {
 	return (
 		header_eq_ci(name.view_bytes(), "Content-Type")
 		or header_eq_ci(name.view_bytes(), "Content-Encoding")
@@ -178,7 +178,7 @@ fn describes_body(name String) Bool {
 	)
 }
 
-fn is_credential(name String) Bool {
+fn is_credential(name &String) Bool {
 	return (
 		header_eq_ci(name.view_bytes(), "Authorization")
 		or header_eq_ci(name.view_bytes(), "Www-Authenticate")
@@ -187,7 +187,7 @@ fn is_credential(name String) Bool {
 	)
 }
 
-fn is_origin_credential(name String) Bool {
+fn is_origin_credential(name &String) Bool {
 	return (
 		header_eq_ci(name.view_bytes(), "Authorization")
 		or header_eq_ci(name.view_bytes(), "Cookie")
@@ -195,7 +195,7 @@ fn is_origin_credential(name String) Bool {
 	)
 }
 
-fn redirect_drops(name String, keep_body, sub, same Bool) Bool {
+fn redirect_drops(name &String, keep_body, sub, same Bool) Bool {
 	if header_eq_ci(name.view_bytes(), "Referer") { return true }
 	return (
 		(not keep_body and describes_body(name)) or (not sub and is_credential(name))

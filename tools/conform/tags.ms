@@ -22,12 +22,12 @@ HOSTILE_IMPORTS List[String] := [
 // Modules that read or write the host; they put a fixture in the `io` tier.
 IO_IMPORTS List[String] := ["fs", "path", "log", "system"]
 
-export fn tag_allowed(tag String) Bool {
+export fn tag_allowed(tag &String) Bool {
 	if TAGS.contains(tag) { return true }
 	return tag.starts_with("stdlib-") and tag.length() > "stdlib-".length()
 }
 
-export fn hostile(text String) Bool {
+export fn hostile(text &String) Bool {
 	for name in imports_of(text) {
 		if HOSTILE_IMPORTS.contains(name) { return true }
 	}
@@ -35,7 +35,7 @@ export fn hostile(text String) Bool {
 }
 
 // Whether `name` is a module name: lowercase letters and digits only.
-fn is_module_name(name String) Bool {
+fn is_module_name(name &String) Bool {
 	return (
 		name != ""
 		and name.chars().all(c => ((c >= "a" and c <= "z") or (c >= "0" and c <= "9")))
@@ -45,7 +45,7 @@ fn is_module_name(name String) Bool {
 // The module name at the start of `rest`, the text after `"@std/`: what follows the
 // last
 // `/` of the path up to the first `.` or closing quote.
-fn module_after(rest String) String {
+fn module_after(rest &String) String {
 	dot := rest.index_of(".") or rest.length()
 	quote := rest.index_of("\"") or rest.length()
 	path := rest.slice(0, if dot < quote { dot } else { quote })
@@ -56,7 +56,7 @@ fn module_after(rest String) String {
 }
 
 // The names of the `@std/...` modules `text` imports, sorted and without repeats.
-export fn imports_of(text String) List[String] {
+export fn imports_of(text &String) List[String] {
 	var found = List[String]()
 	var rest = text.clone()
 
@@ -78,7 +78,7 @@ export fn imports_of(text String) List[String] {
 
 // The milestone tier of a program: stdout and the test harness are part of the core
 // language experience, so `io` and `testing` do not raise it.
-export fn tier_of(imports List[String]) String {
+export fn tier_of(imports &List[String]) String {
 	others := imports.filter(name => name != "io" and name != "testing").map(
 		name => name.clone()
 	)
@@ -97,7 +97,7 @@ MUTATING_CALLS := [
 ]
 
 // Whether `line` assigns to a member or an element: `a.b = ...`.
-fn assigns_member(line String) Bool {
+fn assigns_member(line &String) Bool {
 	trimmed := line.trim_start()
 	at := trimmed.index_of(" = ")
 	if at == null { return false }
@@ -107,7 +107,7 @@ fn assigns_member(line String) Bool {
 }
 
 // Whether the text changes a value in place.
-fn mutates_in_place(text String) Bool {
+fn mutates_in_place(text &String) Bool {
 	if MUTATING_CALLS.any(call => text.contains(call)) { return true }
 	if text.contains("[0] = ") or text.contains("] = ") { return true }
 
@@ -115,7 +115,7 @@ fn mutates_in_place(text String) Bool {
 }
 
 // The text a `var x = v` or `x := v` line binds, or empty.
-fn bound_value(trimmed String) String {
+fn bound_value(trimmed &String) String {
 	mark := if trimmed.starts_with("var ") { " = " } else { " := " }
 	at := trimmed.index_of(mark)
 	if at == null { return "" }
@@ -124,7 +124,7 @@ fn bound_value(trimmed String) String {
 }
 
 // Whether `text` is only a name or a path of names.
-fn is_plain(right String) Bool {
+fn is_plain(right &String) Bool {
 	return right.chars().all(
 		c => (
 			(c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
@@ -135,7 +135,7 @@ fn is_plain(right String) Bool {
 
 // Programs whose answer can depend on assignment sharing: explicit `.clone()`, or a
 // binding of one name to another next to an in-place mutation. Over-tagging is safe.
-export fn aliasing_dependent(text String) Bool {
+export fn aliasing_dependent(text &String) Bool {
 	if text.contains(".clone()") { return true }
 	if not mutates_in_place(text) { return false }
 
@@ -159,13 +159,13 @@ TAG_RULES List[List[String]] := [
 ]
 
 // Whether `line` has a text literal that holds a brace.
-fn has_braced_text(line String) Bool {
+fn has_braced_text(line &String) Bool {
 	quote := line.index_of("\"")
 	return quote != null and line.slice(quote, line.length()).contains("{")
 }
 
 // The tags the text's shape gives: generics, destructuring and interpolation.
-fn shape_tags(text String) List[String] {
+fn shape_tags(text &String) List[String] {
 	var tags = List[String]()
 	if text.contains("fn ") and text.contains("[T") {
 		tags.append("generics")
@@ -178,7 +178,7 @@ fn shape_tags(text String) List[String] {
 }
 
 // The tag a fixture gets from the phase it runs in.
-fn phase_tag(phase String) String {
+fn phase_tag(phase &String) String {
 	if phase == "parse" { return "parser" }
 	if phase == "check" { return "diagnostics" }
 	if phase == "test" { return "testing" }
@@ -187,7 +187,7 @@ fn phase_tag(phase String) String {
 }
 
 // Feature tags from the source text (conservative keyword rules).
-export fn tags_for(text, phase String) List[String] {
+export fn tags_for(text, phase &String) List[String] {
 	var tags = TAG_RULES.filter(rule => text.contains(rule[0])).map(
 		rule => rule[1].clone()
 	)
@@ -206,7 +206,7 @@ export fn tags_for(text, phase String) List[String] {
 	return sorted_unique(tags)
 }
 
-export fn sorted_unique(items List[String]) List[String] {
+export fn sorted_unique(items &List[String]) List[String] {
 	var out = List[String]()
 	var ordered = items.clone()
 	ordered.sort()
@@ -219,7 +219,7 @@ export fn sorted_unique(items List[String]) List[String] {
 }
 
 // A lowercase ASCII slug of `text`, at most 60 characters.
-export fn slugify(text String) String {
+export fn slugify(text &String) String {
 	var out = ""
 	var dash = true
 

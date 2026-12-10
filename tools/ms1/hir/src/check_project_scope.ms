@@ -6,7 +6,7 @@ import (
 )
 
 export fn module_fn_scope(
-	graph ProjectGraph, mi Int, mod_fns List[Map[String, UInt32]]
+	graph &ProjectGraph, mi Int, mod_fns &List[Map[String, UInt32]]
 ) Map[String, UInt32] {
 	var out = mod_fns[mi].clone()
 
@@ -25,11 +25,11 @@ export fn module_fn_scope(
 // own structs, enums and constants, and the ones it imports under the names it gives
 // them. Every module has a scope, built once; checking a module only picks its scope.
 export fn module_scope(
-	error_ty UInt32, graph ProjectGraph, mi Int, mod_structs,
-	mod_enums List[Map[String, UInt32]], mod_consts List[Map[String, Int]],
-	mod_const_types List[Map[String, UInt32]],
-	mod_const_exprs List[Map[String, ConstDeclRef]],
-	mod_aliases List[Map[String, UInt32]]
+	error_ty UInt32, graph &ProjectGraph, mi Int, mod_structs,
+	mod_enums &List[Map[String, UInt32]], mod_consts &List[Map[String, Int]],
+	mod_const_types &List[Map[String, UInt32]],
+	mod_const_exprs &List[Map[String, ConstDeclRef]],
+	mod_aliases &List[Map[String, UInt32]]
 ) ModuleScope {
 	mod := graph.modules[mi]
 	var scope = ModuleScope(
@@ -94,7 +94,7 @@ export fn module_scope(
 }
 
 export fn load_import_structs(
-	graph ProjectGraph, mi Int, mod_structs List[Map[String, UInt32]]
+	graph &ProjectGraph, mi Int, mod_structs &List[Map[String, UInt32]]
 ) Map[String, UInt32] {
 	var out = mod_structs[mi].clone()
 	mod := graph.modules[mi]

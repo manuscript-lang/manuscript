@@ -22,7 +22,7 @@ enum Gate {
 	Empty
 }
 
-fn back_of(move g Gate, take Bool) Door? {
+fn back_of(g Gate, take Bool) Door? {
 	match g {
 		Shut(y) => {
 			if take {

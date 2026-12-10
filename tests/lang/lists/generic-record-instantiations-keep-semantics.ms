@@ -13,15 +13,15 @@ type Pair[A, B] {
 	second B
 }
 
-fn wrap[T](value T) Box[T] {
+fn wrap[T](value &T) Box[T] {
 	return Box[T](v: value, n: 1)
 }
 
-fn unwrap[T](hold b Box[T]) &T {
+fn unwrap[T](hold b &Box[T]) &T {
 	return b.v
 }
 
-fn bump(b Box[Int]) Int {
+fn bump(b &Box[Int]) Int {
 	return b.v + b.n
 }
 

@@ -75,7 +75,7 @@ type WrapScan {
 	wrappable Bool
 }
 
-fn match_delimiter_pairs(tokens List[FmtTok]) List[Int?] {
+fn match_delimiter_pairs(tokens &List[FmtTok]) List[Int?] {
 	n := tokens.length()
 	var pairs = List[Int?]()
 	var z = 0
@@ -105,7 +105,7 @@ fn match_delimiter_pairs(tokens List[FmtTok]) List[Int?] {
 	return pairs
 }
 
-fn group_start_of(tokens List[FmtTok], offset Int) Int? {
+fn group_start_of(tokens &List[FmtTok], offset Int) Int? {
 	var lo = 0
 	var hi = tokens.length()
 
@@ -126,7 +126,7 @@ fn group_start_of(tokens List[FmtTok], offset Int) Int? {
 	return lo - 1
 }
 
-fn group_flat_text(src String, tokens List[FmtTok], from, to Int) String {
+fn group_flat_text(src &String, tokens &List[FmtTok], from, to Int) String {
 	var parts = List[String]()
 	var code = List[FmtTok]()
 	var i = from
@@ -153,7 +153,7 @@ fn group_flat_text(src String, tokens List[FmtTok], from, to Int) String {
 }
 
 fn group_unwrap_chain(
-	src String, tokens List[FmtTok], pairs List[Int?], start Int,
+	src &String, tokens &List[FmtTok], pairs &List[Int?], start Int,
 	var remove List[FmtEdit]
 ) Void {
 	close := pairs[start]
@@ -222,7 +222,7 @@ fn group_unwrap_chain(
 	}
 }
 
-fn group_scan(tokens List[FmtTok], pairs List[Int?], start, limit Int) WrapScan {
+fn group_scan(tokens &List[FmtTok], pairs &List[Int?], start, limit Int) WrapScan {
 	var end = start
 	var booleans = 0
 	var dots = 0
@@ -261,7 +261,7 @@ fn group_scan(tokens List[FmtTok], pairs List[Int?], start, limit Int) WrapScan 
 	return WrapScan(end, booleans, dots, operators, calls, true)
 }
 
-fn group_hugs(tokens List[FmtTok], start, column Int, calls List[CallSpan]) Bool {
+fn group_hugs(tokens &List[FmtTok], start, column Int, calls &List[CallSpan]) Bool {
 	var c = 0
 
 	while c < calls.length() {
@@ -296,7 +296,7 @@ fn group_hugs(tokens List[FmtTok], start, column Int, calls List[CallSpan]) Bool
 }
 
 fn group_wrap(
-	src String, tokens List[FmtTok], pairs List[Int?], start, limit Int,
+	src &String, tokens &List[FmtTok], pairs &List[Int?], start, limit Int,
 	var inserts List[InsertOp]
 ) Void {
 	if start < 0 or start >= tokens.length() {
@@ -335,7 +335,7 @@ fn group_wrap(
 }
 
 fn group_value_start(
-	tokens List[FmtTok], pairs List[Int?], tag UInt8, start, end_offset Int
+	tokens &List[FmtTok], pairs &List[Int?], tag UInt8, start, end_offset Int
 ) Int {
 	var at = start
 	ntok := tokens.length()
@@ -407,7 +407,7 @@ fn group_value_start(
 	return at
 }
 
-fn stmt_value_node(ast Ast, id UInt32) UInt32 {
+fn stmt_value_node(ast &Ast, id UInt32) UInt32 {
 	tag := ast.tag(id)
 	if tag == NK_LET or tag == NK_VAR or tag == NK_ASSIGN or tag == NK_ASSIGN_TARGET {
 		return ast.rhs(id)
@@ -428,7 +428,7 @@ fn stmt_value_node(ast Ast, id UInt32) UInt32 {
 	return AST_NONE
 }
 
-fn apply_group_inserts(src String, inserts List[InsertOp]) String {
+fn apply_group_inserts(src &String, inserts &List[InsertOp]) String {
 	if inserts.is_empty() {
 		return src.clone()
 	}
@@ -499,7 +499,7 @@ fn apply_group_inserts(src String, inserts List[InsertOp]) String {
 	return fmt_apply_edits(src, edits)
 }
 
-export fn fmt_group_statement_expressions(src String, strip Bool) String? {
+export fn fmt_group_statement_expressions(src &String, strip Bool) String? {
 	ast := parse(0, src)
 	if not ast.diags.is_empty() {
 		return null
@@ -582,7 +582,7 @@ export fn fmt_group_statement_expressions(src String, strip Bool) String? {
 	return apply_group_inserts(src, inserts)
 }
 
-export fn fmt_expression_layout(source String) String? {
+export fn fmt_expression_layout(source &String) String? {
 	stripped := fmt_group_statement_expressions(source, true)
 	if stripped == null {
 		return null

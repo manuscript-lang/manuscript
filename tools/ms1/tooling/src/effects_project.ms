@@ -35,7 +35,7 @@ export type ProjectFinding {
 
 // Where the instance suffix `__M<ids>` starts in `name`, if it has one: the checker
 // writes the type arguments' ids after `__M`, so a name like `parse__Mode` has none.
-fn instance_cut(name String) Int? {
+fn instance_cut(name &String) Int? {
 	cut := name.index_of("__M")
 	if cut == null { return null }
 
@@ -46,7 +46,7 @@ fn instance_cut(name String) Int? {
 	return cut
 }
 
-fn is_key_byte(bytes Bytes, at Int) Bool {
+fn is_key_byte(bytes &Bytes, at Int) Bool {
 	c := bytes.get(at).to_int()
 	if c >= 48 and c <= 57 { return true }
 
@@ -59,7 +59,7 @@ fn is_key_byte(bytes Bytes, at Int) Bool {
 // The name a declaration is written with: the checker prefixes it with its module
 // (`m0__area`) and suffixes an instance with its arguments (`__M3`); a method reads
 // `Type.name`.
-export fn written_name(name String) String {
+export fn written_name(name &String) String {
 	var shown = name.clone()
 
 	if shown.starts_with("m") {
@@ -87,15 +87,15 @@ export fn written_name(name String) String {
 	return shown.replace("__", ".")
 }
 
-fn scope_of(found Directives) ReachScope {
+fn scope_of(found &Directives) ReachScope {
 	return ReachScope(found.has_allow, found.allow.clone())
 }
 
 // The offset a violation's `--fix` inserts at: the start of the declaration's line,
 // with the line's indentation and ending.
 fn allow_fix(
-	source String, lines SourceLines, decl_pos UInt32, effect, code String, pos UInt32,
-	message String
+	source &String, lines &SourceLines, decl_pos UInt32, effect, code &String,
+	pos UInt32, message &String
 ) LintFinding {
 	line := line_of_offset(lines, decl_pos.to_int()) - 1
 	at := lines.starts[line]
@@ -123,7 +123,9 @@ type Site {
 // The node of the callable whose body made HIR node `n`, or -1 for a node outside every
 // project body (a constant, a standard-library body). `bodies` are the functions by the
 // first node of their bodies.
-fn owner_of(hir HirModule, n Int, bodies List[HirFunc], by_func Map[UInt32, Int]) Int {
+fn owner_of(
+	hir &HirModule, n Int, bodies &List[HirFunc], by_func &Map[UInt32, Int]
+) Int {
 	var low = 0
 	var high = bodies.length()
 
@@ -148,7 +150,7 @@ fn owner_of(hir HirModule, n Int, bodies List[HirFunc], by_func Map[UInt32, Int]
 // The callable node `call` (a call, an interface call or a `print`) reaches, added to
 // `nodes` for `print`.
 fn target_of(
-	hir HirModule, call Int, by_func Map[UInt32, Int], var nodes List[ReachNode],
+	hir &HirModule, call Int, by_func &Map[UInt32, Int], var nodes List[ReachNode],
 	var print_node Int
 ) Int {
 	if hir.tags[call] == HK_IFACE_CALL {
@@ -173,7 +175,7 @@ fn target_of(
 // omitted arguments' defaults make, which run in the caller's frame. `seen` holds the
 // defaults already followed, so mutually recursive defaults end.
 fn add_call_edges(
-	hir HirModule, call, owner Int, pos UInt32, by_func Map[UInt32, Int],
+	hir &HirModule, call, owner Int, pos UInt32, by_func &Map[UInt32, Int],
 	var nodes List[ReachNode], var print_node Int, var seen Set[Int]
 ) Void {
 	target := target_of(hir, call, by_func, nodes, print_node)
@@ -202,7 +204,7 @@ fn add_call_edges(
 
 // Replaces each edge to a generic's instance, in a callable that is not one, by the
 // edges of the instance, written where the call is.
-fn splice_instances(var nodes List[ReachNode], instances Set[Int]) Void {
+fn splice_instances(var nodes List[ReachNode], instances &Set[Int]) Void {
 	if instances.is_empty() { return }
 
 	for i in 0..nodes.length() {
@@ -220,7 +222,7 @@ fn splice_instances(var nodes List[ReachNode], instances Set[Int]) Void {
 }
 
 fn splice_edge(
-	nodes List[ReachNode], instances Set[Int], callee Int, pos UInt32,
+	nodes &List[ReachNode], instances &Set[Int], callee Int, pos UInt32,
 	var seen Set[Int], var out List[ReachEdge]
 ) Void {
 	if not instances.contains(callee) {
@@ -242,7 +244,7 @@ fn splice_edge(
 // Every MSL116 finding of the project modules of `graph`.
 // The effects the fetched package holding `path` declares, or an absent scope for a
 // file of the project itself or of a workspace member.
-fn package_cap(packages List[Package], path String) ReachScope {
+fn package_cap(packages &List[Package], path &String) ReachScope {
 	for package in packages {
 		if not package.member and path.starts_with(f"{package.root}/") {
 			return ReachScope(true, package.manifest.effects.clone())
@@ -254,7 +256,7 @@ fn package_cap(packages List[Package], path String) ReachScope {
 // `packages` are the ones the project attached: a callable of a fetched package may
 // reach only the effects that package's manifest declares.
 export fn lint_project_effects(
-	graph ProjectGraph, hir HirModule, packages List[Package] = []
+	graph &ProjectGraph, hir &HirModule, packages &List[Package] = []
 ) List[ProjectFinding] {
 	var lines = List[SourceLines]()
 	var headers = List[Directives]()

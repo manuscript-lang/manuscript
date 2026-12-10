@@ -6,7 +6,7 @@ import network from "@std/net/net.ms"
 type ApiFixture {
     server HttpServer
 }
-fn handle(request HttpRequest) HttpResponse {
+fn handle(request &HttpRequest) HttpResponse {
     return HttpResponse(status: 200, headers: headers(), body: "shared".to_bytes())
 }
 fn make_fixture() ApiFixture {

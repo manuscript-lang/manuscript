@@ -4,7 +4,7 @@
 // a capture, an empty source, a stage that keeps nothing, a chain over a list built
 // by a loop, a stage that prints (the prints keep their order), and a list that is
 // read twice or leaves the function (neither is fused).
-fn chain(xs List[Int], k Int) Int {
+fn chain(xs &List[Int], k Int) Int {
 	return xs.map(x => x + k).filter(x => x % 3 == 0).sum()
 }
 
@@ -17,12 +17,12 @@ fn doubled(n Int) Int {
 	return t
 }
 
-fn twice(xs List[Int]) Int {
+fn twice(xs &List[Int]) Int {
 	ys := xs.map(x => x * 3)
 	return ys.sum() + (ys.length().to_int() or 0)
 }
 
-fn loud(xs List[Int]) Int {
+fn loud(xs &List[Int]) Int {
 	return xs.map(
 		x => {
 			print(f"map {x}")

@@ -166,7 +166,7 @@ fn year_of_days(days Int) Int {
 }
 
 // An unsigned big-endian integer of `width` bytes.
-fn be(data Bytes, at, width UInt) UInt {
+fn be(data &Bytes, at, width UInt) UInt {
 	var n UInt = 0
 	for i in 0..width {
 		n = n * 256 + data.get(at + i).to_uint64()
@@ -174,7 +174,7 @@ fn be(data Bytes, at, width UInt) UInt {
 	return n
 }
 
-fn be_i32(data Bytes, at UInt) Int {
+fn be_i32(data &Bytes, at UInt) Int {
 	n := be(data, at, 4).to_int() or 0
 	if n >= 2147483648 { return n - 4294967296 }
 
@@ -182,7 +182,7 @@ fn be_i32(data Bytes, at UInt) Int {
 }
 
 // A signed big-endian integer of `width` bytes, 4 or 8.
-fn be_signed(data Bytes, at, width UInt) Int {
+fn be_signed(data &Bytes, at, width UInt) Int {
 	if width == 4 { return be_i32(data, at) }
 	return be_i32(data, at) * 4294967296 + (be(data, at + 4, 4).to_int() or 0)
 }
@@ -340,7 +340,7 @@ fn bad_footer() Footer {
 	)
 }
 
-fn parse_rule(text Bytes) Footer {
+fn parse_rule(text &Bytes) Footer {
 	var scan = Scan(text: text.clone(), pos: 0, bad: false)
 	std_name := scan.name()
 	std_offset := -scan.clock()
@@ -370,7 +370,7 @@ fn parse_rule(text Bytes) Footer {
 }
 
 // A zone with no transition table.
-fn plain_zone(kind Int, move name String, fixed Int) Zone {
+fn plain_zone(kind Int, name String, fixed Int) Zone {
 	empty := no_rule()
 	return Zone(
 		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
@@ -381,7 +381,7 @@ fn plain_zone(kind Int, move name String, fixed Int) Zone {
 }
 
 // A zone that is only a POSIX rule, such as `EST5EDT,M3.2.0,M11.1.0` from a TZ setting.
-fn rule_zone(footer Footer) Zone {
+fn rule_zone(footer &Footer) Zone {
 	return Zone(
 		kind: 2, name: "", fixed: 0, data: "".to_bytes(), count: 0, times: 0,
 		time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
@@ -394,7 +394,7 @@ fn rule_zone(footer Footer) Zone {
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
 // at `at`.
-fn read_footer(data Bytes, at UInt) Footer! {
+fn read_footer(data &Bytes, at UInt) Footer! {
 	size := data.length()
 	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
 
@@ -410,7 +410,7 @@ fn read_footer(data Bytes, at UInt) Footer! {
 // Reads TZif data: the 64-bit block of the bundled database, or, when `whole` is set, a
 // whole file with its 32-bit block first (the system's own zone file).
 // Whether the `n` bytes of `data` from `first`, `stride` apart, are all below `limit`.
-fn bytes_below(data Bytes, first, stride, n, limit UInt) Bool {
+fn bytes_below(data &Bytes, first, stride, n, limit UInt) Bool {
 	for i in 0..n {
 		if data.get(first + i * stride).to_uint64() >= limit { return false }
 	}
@@ -418,7 +418,7 @@ fn bytes_below(data Bytes, first, stride, n, limit UInt) Bool {
 }
 
 // Bytes per transition time: 4 in the 32-bit block of an old file read whole, else 8.
-fn tzif_width(data Bytes, whole Bool) UInt {
+fn tzif_width(data &Bytes, whole Bool) UInt {
 	if whole and data.get(4).to_int() < 50 { return 4 }
 	return 8
 }
@@ -430,7 +430,7 @@ fn tzif_counts_ok(types, finish, size UInt) Bool {
 
 // Where the data block to read starts: 0, or the second, 64-bit block of a version 2 or
 // later file when `whole` says to read the whole file.
-fn tzif_base(data Bytes, whole Bool) UInt! {
+fn tzif_base(data &Bytes, whole Bool) UInt! {
 	if not whole or data.get(4).to_int() < 50 { return ok(0) }
 
 	base := (
@@ -444,7 +444,7 @@ fn tzif_base(data Bytes, whole Bool) UInt! {
 	return ok(base)
 }
 
-fn from_tzif(name String, data Bytes, whole Bool) Zone! {
+fn from_tzif(name &String, data &Bytes, whole Bool) Zone! {
 	size := data.length()
 	if size < 44 or be(data, 0, 4) != 1415211366 { return error(bad_zone()) }
 
@@ -483,7 +483,7 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 
 // Seconds since the epoch of a rule's transition in `year`, in the local time the rule
 // is written in.
-fn rule_seconds(rule Rule, year Int) Int {
+fn rule_seconds(rule &Rule, year Int) Int {
 	var day = 0
 
 	if rule.kind == 0 {
@@ -510,7 +510,7 @@ fn rule_seconds(rule Rule, year Int) Int {
 }
 
 // `[+-]hh:mm` as seconds east of UTC, or null.
-fn fixed_offset(text String) Int? {
+fn fixed_offset(text &String) Int? {
 	data := text.view_bytes()
 	if data.length() != 6 or data.get(3).to_int() != 58 { return null }
 
@@ -531,7 +531,7 @@ fn fixed_offset(text String) Int? {
 }
 
 // An IANA zone from the bundled database; `windows/` entries are not zones.
-fn named(name String) Zone! {
+fn named(name &String) Zone! {
 	if name.is_empty() or name.starts_with("windows/") { return error(unknown_zone()) }
 
 	data := time_zone_data(name)
@@ -542,7 +542,7 @@ fn named(name String) Zone! {
 
 // The host's zone from the system's setting; UTC when it cannot be told. The zone of a
 // `windows:` spec, which names a Windows zone the bundled data maps to IANA.
-fn windows_host_zone(spec String) Zone {
+fn windows_host_zone(spec &String) Zone {
 	iana := time_zone_data(f"windows/{spec.view(8, spec.length())}").decode_utf8() or ""
 	if zone := named(iana) { return zone }
 
@@ -551,7 +551,7 @@ fn windows_host_zone(spec String) Zone {
 
 // The zone of a `tz:` spec: an IANA name or a POSIX rule such as
 // `EST5EDT,M3.2.0,M11.1.0`.
-fn tz_host_zone(spec String) Zone {
+fn tz_host_zone(spec &String) Zone {
 	var text = spec.view(3, spec.length()).clone()
 	if text.starts_with(":") { text = text.view(1, text.length()).clone() }
 	if zone := named(text) { return zone }
@@ -584,7 +584,7 @@ fn host_zone() Zone {
 
 // Resolves `UTC`, the empty string, `Local`, a fixed offset such as `+05:30` or an IANA
 // name; any other name returns `EINVAL`.
-export fn load(name String) Zone! {
+export fn load(name &String) Zone! {
 	if name == "UTC" or name.is_empty() { return ok(plain_zone(0, "UTC", 0)) }
 	if name == "Local" { return ok(host_zone()) }
 

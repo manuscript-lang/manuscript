@@ -45,7 +45,7 @@ fn move CMemGuard.close() Void! {
 	if p != null { free(p) }
 }
 
-fn append_c_ip(var out BytesBuilder, node WinIpAddrString) Void {
+fn append_c_ip(var out BytesBuilder, node &WinIpAddrString) Void {
 	bytes := [
 		node.b0, node.b1, node.b2, node.b3, node.b4, node.b5, node.b6, node.b7, node.b8,
 		node.b9, node.b10, node.b11, node.b12, node.b13, node.b14, node.b15

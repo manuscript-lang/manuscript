@@ -3,7 +3,7 @@
 // A joined text evaluates its pieces left to right, and a `?` that returns early drops
 // the pieces already built once and runs none of the later ones.
 
-fn note(s String, n Int) String {
+fn note(s &String, n Int) String {
 	print(f"eval {s}")
 	return f"{s}{n}"
 }

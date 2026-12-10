@@ -13,33 +13,33 @@ type Marker {
 
 fn move Marker.close() Void! => append_file(self.log, f"{self.id},").wait()
 
-fn optional_cause(move log String) Void {
+fn optional_cause(log String) Void {
 	value Marker? := Marker(1, log)
 	_kept := ok_or(value, Error("failure"))
 }
 
-fn optional_callback(move log String) Void {
+fn optional_callback(log String) Void {
 	value Marker? := Marker(2, log)
 	_kept := ok_or(value, Error("failure"))
 }
 
-fn result_error_map(move log String) Void {
+fn result_error_map(log String) Void {
 	value Marker! := ok(Marker(3, log))
 	_kept := value.map_error(cause => Error("mapped", details: cause.details))
 }
 
-fn result_optional(move log String) Void {
+fn result_optional(log String) Void {
 	value Marker! := ok(Marker(4, log))
 	_kept := value.to_optional()
 }
 
-fn transformed_success(log String) Void! {
+fn transformed_success(log &String) Void! {
 	value Marker! := ok(Marker(8, log.clone()))
 	mapped := value.map(item => Marker(item.id + 1, log.clone()))
 	expect_equal(mapped.get().id, 9)?
 }
 
-fn transformed_then(log String) Void! {
+fn transformed_then(log &String) Void! {
 	value Marker! := ok(Marker(12, log.clone()))
 	mapped Marker! := value.and_then(item => ok(Marker(item.id + 1, log.clone())))
 	expect_equal(mapped.get().id, 13)?
@@ -60,7 +60,7 @@ test "preserved resource payloads transfer exactly once" {
 }
 
 // `map` takes the Result; its callback reads the resource, which closes after the call.
-fn transform_once(log String) Void! {
+fn transform_once(log &String) Void! {
 	value Marker! := ok(Marker(20, log.clone()))
 	mapped := value.map(item => Marker(item.id + 1, log.clone()))
 	expect_equal(mapped.get().id, 21)?
@@ -93,12 +93,12 @@ test "empty and transformed branches do not manufacture retained payloads" {
 	expect_equal(success.and_then(item => ok(item + 2)).get(), 7)?
 }
 
-fn specialized_optional[T](create fn() Error, move value T?) T! {
+fn specialized_optional[T](create fn() Error, value T?) T! {
 	if value != null { return ok(value) }
 	return error(create())
 }
 
-fn specialized_transfers(move log String) Void {
+fn specialized_transfers(log String) Void {
 	present Marker? := Marker(60, log.clone())
 	_first := specialized_optional(() => Error("absent"), present)
 }
@@ -115,9 +115,9 @@ type Box {
 	items List[Int]
 }
 
-fn hold Box.read[T](_tag T) &List[Int] => self.items
+fn hold Box.read[T](_tag &T) &List[Int] => self.items
 
-fn var Box.change[T](_tag T) UInt {
+fn var Box.change[T](_tag &T) UInt {
 	self.items.append(3)
 	return self.items.length()
 }

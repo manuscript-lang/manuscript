@@ -32,12 +32,12 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunks(move parts List[Bytes]) ReadStream[Bytes] {
+fn chunks(parts List[Bytes]) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(parts, 0, null))
 }
 
 // Splits at every byte boundary, one boundary at a time, plus one byte per chunk.
-fn splits(source Bytes) List[List[Bytes]] {
+fn splits(source &Bytes) List[List[Bytes]] {
 	var all = List[List[Bytes]]()
 	size := source.length()
 	for cut in 0..size + 1 {
@@ -53,7 +53,7 @@ fn splits(source Bytes) List[List[Bytes]] {
 }
 
 // Reads every event, or the first error.
-fn decode(move parts List[Bytes], limits SseLimits = SseLimits()) List[SseEvent]! {
+fn decode(parts List[Bytes], limits &SseLimits = SseLimits()) List[SseEvent]! {
 	var events = sse_events(chunks(parts), limits)
 	var out = List[SseEvent]()
 
@@ -71,13 +71,13 @@ fn decode(move parts List[Bytes], limits SseLimits = SseLimits()) List[SseEvent]
 	return ok(out)
 }
 
-fn summary(events List[SseEvent]) String {
+fn summary(events &List[SseEvent]) String {
 	return events.map(
 		event => f"{event.event}|{event.data}|{(event.id or "-")}"
 	).join(";")
 }
 
-fn expect(source, want String) Void! {
+fn expect(source, want &String) Void! {
 	for parts in splits(source.to_bytes()) {
 		got := summary(decode(parts)?)
 		if got != want {

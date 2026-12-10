@@ -72,7 +72,7 @@ export type Drawn[T] {
 // Draws an integer from 0 through `max`, both included, and returns it with the
 // advanced source; `max` must not be negative. Fresh draws favor the two ends.
 // Shrinking lowers each draw toward 0, so 0 is the simplest outcome.
-export fn draw(move source Source, max Int) Drawn[Int] {
+export fn draw(source Source, max Int) Drawn[Int] {
 	var s = source
 	var value = 0
 
@@ -110,32 +110,32 @@ export fn draw(move source Source, max Int) Drawn[Int] {
 // with `check`.
 export type Gen[T] {
 	// Reads draws from the source and builds a value.
-	make fn(move Source) Drawn[T]
+	make fn(Source) Drawn[T]
 }
 
 // Returns a generator that applies `transform` to every generated value.
-fn Gen[T].map[B](move transform fn(T) B) Gen[B] {
+fn Gen[T].map[B](move transform fn(&T) B) Gen[B] {
 	source := self.clone()
 	return Gen[B](s => map_draw(source, transform, s))
 }
 
 // Generates a value, then generates again with the generator that `next` returns for
 // it (dependent generation).
-fn Gen[T].flat_map[B](move next fn(T) Gen[B]) Gen[B] {
+fn Gen[T].flat_map[B](move next fn(&T) Gen[B]) Gen[B] {
 	source := self.clone()
 	return Gen[B](s => flat_map_draw(source, next, s))
 }
 
 // Keeps only the values for which `keep` is true. After 50 consecutive rejections the
 // case is marked invalid and discarded.
-fn Gen[T].filter(move keep fn(T) Bool) Gen[T] {
+fn Gen[T].filter(move keep fn(&T) Bool) Gen[T] {
 	source := self.clone()
 	return Gen[T](s => filter_draw(source, keep, s))
 }
 
 // Generates one value from this generator and one from `other`, and combines them
 // with `combine`.
-fn Gen[T].zip[B, C](other Gen[B], move combine fn(T, B) C) Gen[C] {
+fn Gen[T].zip[B, C](other &Gen[B], move combine fn(&T, &B) C) Gen[C] {
 	owner := self.clone()
 	partner := other.clone()
 	return Gen[C](s => zip_draw(owner, partner, combine, s))
@@ -148,7 +148,7 @@ export fn ints(low, high Int) Gen[Int] {
 	return Gen[Int](s => ints_draw(s, low, high))
 }
 
-fn ints_draw(move s Source, low, high Int) Drawn[Int] {
+fn ints_draw(s Source, low, high Int) Drawn[Int] {
 	if low >= 0 {
 		drawn := draw(s, high - low)
 		value := drawn.value
@@ -180,7 +180,7 @@ export fn bools() Gen[Bool] {
 	return Gen[Bool](s => bool_draw(s))
 }
 
-fn bool_draw(move s Source) Drawn[Bool] {
+fn bool_draw(s Source) Drawn[Bool] {
 	drawn := draw(s, 1)
 	value := drawn.value
 	return Drawn(value == 1, drawn.source)
@@ -192,7 +192,7 @@ export fn floats(low, high Float) Gen[Float] {
 	return Gen[Float](s => float_draw(s, low, high))
 }
 
-fn float_draw(move s Source, low, high Float) Drawn[Float] {
+fn float_draw(s Source, low, high Float) Drawn[Float] {
 	drawn := draw(s, 9007199254740992)
 	value := drawn.value
 	fraction := value.to_float() / 9007199254740992.0
@@ -207,18 +207,18 @@ fn float_draw(move s Source, low, high Float) Drawn[Float] {
 }
 
 // Always generates a copy of `value`, consuming no draws, so it never shrinks.
-export fn constant[T Clonable](value T) Gen[T] {
+export fn constant[T Clonable](value &T) Gen[T] {
 	own := value.clone()
 	return Gen[T](s => Drawn(own.clone(), s))
 }
 
 // Generates one of `values`, shrinking toward the first. `values` must not be empty.
-export fn element_of[T Clonable](values List[T]) Gen[T] {
+export fn element_of[T Clonable](values &List[T]) Gen[T] {
 	own := values.clone()
 	return Gen[T](s => element_draw(own, s))
 }
 
-fn element_draw[T Clonable](values List[T], move s Source) Drawn[T] {
+fn element_draw[T Clonable](values &List[T], s Source) Drawn[T] {
 	drawn := draw(s, signed(values.length()) - 1)
 	value := drawn.value
 	return Drawn(values[value.to_uint64() or 0].clone(), drawn.source)
@@ -226,28 +226,28 @@ fn element_draw[T Clonable](values List[T], move s Source) Drawn[T] {
 
 // Generates by picking one of `gens`, shrinking toward the first. `gens` must not be
 // empty.
-export fn one_of[T](gens List[Gen[T]]) Gen[T] {
+export fn one_of[T](gens &List[Gen[T]]) Gen[T] {
 	own := gens.clone()
 	return Gen[T](s => one_draw(own, s))
 }
 
-fn one_draw[T](gens List[Gen[T]], move s Source) Drawn[T] {
+fn one_draw[T](gens &List[Gen[T]], s Source) Drawn[T] {
 	drawn := draw(s, signed(gens.length()) - 1)
 	value := drawn.value
 	return gens[value.to_uint64() or 0].make(drawn.source)
 }
 
-fn map_draw[A, B](gen Gen[A], transform fn(A) B, move s Source) Drawn[B] {
+fn map_draw[A, B](gen &Gen[A], transform fn(&A) B, s Source) Drawn[B] {
 	drawn := gen.make(s)
 	return Drawn(transform(drawn.value), drawn.source)
 }
 
-fn flat_map_draw[A, B](gen Gen[A], next fn(A) Gen[B], move s Source) Drawn[B] {
+fn flat_map_draw[A, B](gen &Gen[A], next fn(&A) Gen[B], s Source) Drawn[B] {
 	drawn := gen.make(s)
 	return next(drawn.value).make(drawn.source)
 }
 
-fn filter_draw[T](gen Gen[T], keep fn(T) Bool, move s Source) Drawn[T] {
+fn filter_draw[T](gen &Gen[T], keep fn(&T) Bool, s Source) Drawn[T] {
 	var cursor = s
 	var tries = 0
 
@@ -267,10 +267,10 @@ fn filter_draw[T](gen Gen[T], keep fn(T) Bool, move s Source) Drawn[T] {
 }
 
 fn zip_draw[A, B, C](
-	first Gen[A],
-	second Gen[B],
-	combine fn(A, B) C,
-	move s Source
+	first &Gen[A],
+	second &Gen[B],
+	combine fn(&A, &B) C,
+	s Source
 ) Drawn[C] {
 	drawn := first.make(s)
 
@@ -281,11 +281,11 @@ fn zip_draw[A, B, C](
 }
 
 // Generates a value or `null`, shrinking toward `null`.
-export fn optionals[T](move gen Gen[T]) Gen[T?] {
+export fn optionals[T](gen Gen[T]) Gen[T?] {
 	return Gen[T?](s => optional_draw(gen, s))
 }
 
-fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
+fn optional_draw[T](gen &Gen[T], s Source) Drawn[T?] {
 	drawn := draw(s, 3)
 	flag := drawn.value
 	if flag == 0 { return Drawn(null, drawn.source) }
@@ -296,13 +296,11 @@ fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
 
 // Generates lists of `min_length` through `max_length` elements, shrinking toward fewer
 // and simpler elements.
-export fn lists[T](
-	move gen Gen[T], min_length UInt = 0, max_length UInt = 20
-) Gen[List[T]] {
+export fn lists[T](gen Gen[T], min_length UInt = 0, max_length UInt = 20) Gen[List[T]] {
 	return Gen[List[T]](s => list_draw(gen, min_length, max_length, s))
 }
 
-fn list_draw[T](gen Gen[T], min_length, max_length UInt, move s Source) Drawn[List[T]] {
+fn list_draw[T](gen &Gen[T], min_length, max_length UInt, s Source) Drawn[List[T]] {
 	var items = List[T]()
 	var cursor = s
 
@@ -334,7 +332,7 @@ fn list_draw[T](gen Gen[T], min_length, max_length UInt, move s Source) Drawn[Li
 // Generates strings of up to `max_length` characters drawn from `alphabet`, shrinking
 // toward shorter text of its first characters. `alphabet` must not be empty.
 export fn strings(
-	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ", max_length UInt = 20
+	alphabet &String = "abcdefghijklmnopqrstuvwxyz0123456789 ", max_length UInt = 20
 ) Gen[String] {
 	var letters = List[String]()
 	letters.extend(alphabet.chars())
@@ -342,7 +340,7 @@ export fn strings(
 }
 
 // Generates a 2-element `Pair`.
-export fn pairs[A, B](move first Gen[A], move second Gen[B]) Gen[Pair[A, B]] {
+export fn pairs[A, B](first Gen[A], second Gen[B]) Gen[Pair[A, B]] {
 	return first.zip(second, (a, b) => Pair(a, b))
 }
 
@@ -387,7 +385,7 @@ type Outcome {
 	failure Error?
 }
 
-fn run_case[T](gen Gen[T], property fn(T) Void!, move s Source) Outcome {
+fn run_case[T](gen &Gen[T], property fn(&T) Void!, s Source) Outcome {
 	drawn := gen.make(s)
 	value := drawn.value
 	if drawn.source.invalid { return Outcome(drawn.source, null) }
@@ -414,7 +412,7 @@ fn run_case[T](gen Gen[T], property fn(T) Void!, move s Source) Outcome {
 
 property_failed := "property returned an error"
 
-fn run_property[T](property fn(T) Void!, value T) Void {
+fn run_property[T](property fn(&T) Void!, value &T) Void {
 	if property(value).is_error() {
 		panic(property_failed)
 	}
@@ -422,7 +420,7 @@ fn run_property[T](property fn(T) Void!, value T) Void {
 
 // Internal: the order that guarantees shrinking terminates: fewer draws first, then
 // lexicographically smaller.
-fn simpler(candidate, current List[Int]) Bool {
+fn simpler(candidate, current &List[Int]) Bool {
 	if candidate.length() != current.length() {
 		return candidate.length() < current.length()
 	}
@@ -433,17 +431,17 @@ fn simpler(candidate, current List[Int]) Bool {
 	return false
 }
 
-fn replay[T](gen Gen[T], property fn(T) Void!, choices List[Int]) Outcome {
+fn replay[T](gen &Gen[T], property fn(&T) Void!, choices &List[Int]) Outcome {
 	return run_case(gen, property, Source(choices.clone(), 0, 0, false, false))
 }
 
 // Tries `candidate`; returns the used draws when it still fails and is simpler than
 // `current`.
 fn attempt[T](
-	gen Gen[T],
-	property fn(T) Void!,
+	gen &Gen[T],
+	property fn(&T) Void!,
 	candidate,
-	current List[Int]
+	current &List[Int]
 ) List[Int]? {
 	outcome := replay(gen, property, candidate)
 	if outcome.failure == null { return null }
@@ -463,7 +461,7 @@ type Shrinker[T] {
 }
 
 // Replays `candidate` and keeps it when it still fails with simpler choices.
-fn var Shrinker[T].try(gen Gen[T], property fn(T) Void!, candidate List[Int]) Void {
+fn var Shrinker[T].try(gen &Gen[T], property fn(&T) Void!, candidate &List[Int]) Void {
 	self.spent += 1
 
 	used := attempt(gen, property, candidate, self.best)
@@ -479,7 +477,7 @@ fn Shrinker[T].has_budget() Bool {
 }
 
 // Tries deleting each span of `size` choices, from the end.
-fn var Shrinker[T].delete_spans(gen Gen[T], property fn(T) Void!, size UInt) Void {
+fn var Shrinker[T].delete_spans(gen &Gen[T], property fn(&T) Void!, size UInt) Void {
 	if self.best.length() < size { return }
 
 	// Counts down from the last start without going below zero.
@@ -496,7 +494,7 @@ fn var Shrinker[T].delete_spans(gen Gen[T], property fn(T) Void!, size UInt) Voi
 }
 
 // Tries lowering the choice at `index` to zero, half, and one less.
-fn var Shrinker[T].lower(gen Gen[T], property fn(T) Void!, index UInt) Void {
+fn var Shrinker[T].lower(gen &Gen[T], property fn(&T) Void!, index UInt) Void {
 	current := self.best[index]
 
 	for target in [0, current / 2, current - 1] {
@@ -513,9 +511,9 @@ fn var Shrinker[T].lower(gen Gen[T], property fn(T) Void!, index UInt) Void {
 // Shrinks failing `choices`: deletes spans, then lowers values, until a full pass makes
 // no progress or `budget` replays run.
 fn shrink[T](
-	gen Gen[T],
-	property fn(T) Void!,
-	choices List[Int],
+	gen &Gen[T],
+	property fn(&T) Void!,
+	choices &List[Int],
 	budget Int
 ) List[Int] {
 	var run = Shrinker[T](
@@ -543,7 +541,7 @@ fn shrink[T](
 
 // The first seed of a run: the option, else the command line's, else a fresh random
 // one.
-fn base_seed(options PropertyOptions, config Settings) Int! {
+fn base_seed(options &PropertyOptions, config &Settings) Int! {
 	given := options.seed or config.seed
 	if given != null { return ok(given) }
 
@@ -565,10 +563,10 @@ A property returns a `Result`, like a test assertion; write it with `expect_*` c
 A fault (`panic`) inside a property counts as a failing case and shrinks like an error.
 */
 export fn check[T](
-	name String,
-	gen Gen[T],
-	property fn(T) Void!,
-	options PropertyOptions = PropertyOptions()
+	name &String,
+	gen &Gen[T],
+	property fn(&T) Void!,
+	options &PropertyOptions = PropertyOptions()
 ) Void! {
 	config := settings(options.runs)
 	base := base_seed(options, config)?
@@ -633,7 +631,7 @@ type Failure {
 	seed, executed Int
 }
 
-fn report[T](name String, gen Gen[T], property fn(T) Void!, found Failure) Void! {
+fn report[T](name &String, gen &Gen[T], property fn(&T) Void!, found &Failure) Void! {
 	failing := found.source
 	seed := found.seed
 	executed := found.executed

@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn first_copy[T Clonable](xs List[T]) T? {
+fn first_copy[T Clonable](xs &List[T]) T? {
 	return xs[0].clone()
 }
 

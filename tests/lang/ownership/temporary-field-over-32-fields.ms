@@ -10,9 +10,9 @@ type Wide {
 	f18, f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31, f32, f33, f34, f35 String
 }
 
-fn s(tag String, n Int) String => f"{tag}-{n}"
+fn s(tag &String, n Int) String => f"{tag}-{n}"
 
-fn make_wide(tag String) Wide {
+fn make_wide(tag &String) Wide {
 	return Wide(
 		s(tag, 0),
 		s(tag, 1),

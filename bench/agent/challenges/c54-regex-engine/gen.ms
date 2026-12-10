@@ -8,11 +8,11 @@
 // Deterministic; run: ms run bench/agent/gen.ms -- c54
 import Cases, build_oracle, write_cases from "../../lib/gen.ms"
 
-fn rep(text String, count UInt) String {
+fn rep(text &String, count UInt) String {
 	return text.repeat(count)
 }
 
-fn line(cmd, pat String, subj String = "", repl String? = null) String {
+fn line(cmd, pat &String, subj &String = "", repl &String? = null) String {
 	var fields = [cmd.clone(), pat.clone(), subj.clone()]
 	r := repl
 	if r != null {
@@ -21,27 +21,27 @@ fn line(cmd, pat String, subj String = "", repl String? = null) String {
 	return fields.join("\t") + "\n"
 }
 
-fn M(pat, subj String) String {
+fn M(pat, subj &String) String {
 	return line("match", pat, subj)
 }
 
-fn T(pat, subj String) String {
+fn T(pat, subj &String) String {
 	return line("test", pat, subj)
 }
 
-fn F(pat, subj String) String {
+fn F(pat, subj &String) String {
 	return line("full", pat, subj)
 }
 
-fn A(pat, subj String) String {
+fn A(pat, subj &String) String {
 	return line("find-all", pat, subj)
 }
 
-fn R(pat, subj, repl String) String {
+fn R(pat, subj, repl &String) String {
 	return line("replace", pat, subj, repl)
 }
 
-fn S(pat, subj String) String {
+fn S(pat, subj &String) String {
 	return line("split", pat, subj)
 }
 

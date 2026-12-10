@@ -13,11 +13,11 @@ import (
 	Ast, NK_CONST_DECL, NK_ENUM_DECL, NK_FN_DECL, NK_TYPE_DECL from "@syntax/ast.ms",
 )
 
-fn bad_message(text String) String {
+fn bad_message(text &String) String {
 	return f"unknown or incomplete `// ms:` directive `{text}`; use `// ms: allow_effect <pattern>` or `// ms: effect <name>`"
 }
 
-fn record_bad(found Directives, var findings List[LintFinding]) Void {
+fn record_bad(found &Directives, var findings List[LintFinding]) Void {
 	for bad in found.bad {
 		findings.append(lint_finding("MSL136", bad.offset, bad_message(bad.text)))
 	}
@@ -26,7 +26,7 @@ fn record_bad(found Directives, var findings List[LintFinding]) Void {
 // The issues of the directives above the declaration at `offset` and, for the first
 // declaration only, of the file header.
 fn declaration_issues(
-	lines SourceLines, offset UInt32, first Bool, var findings List[LintFinding]
+	lines &SourceLines, offset UInt32, first Bool, var findings List[LintFinding]
 ) Void {
 	if first { record_bad(directives_header(lines), findings) }
 
@@ -45,7 +45,7 @@ fn declaration_issues(
 
 // Where the effects scan places a declaration: a method at its name, the rest at their
 // first keyword.
-fn declaration_pos(source String, ast Ast, decl UInt32) UInt32 {
+fn declaration_pos(source &String, ast &Ast, decl UInt32) UInt32 {
 	start := ast.span(decl).start
 	if not is_method(ast, decl) { return start }
 
@@ -55,7 +55,7 @@ fn declaration_pos(source String, ast Ast, decl UInt32) UInt32 {
 
 // Every MSL136 finding of `source`: functions first, then types and constants, as the
 // effects scan visits them.
-export fn lint_effect_directives(source String) List[LintFinding] {
+export fn lint_effect_directives(source &String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	loaded := scan_of(source)
 	if loaded == null { return findings }

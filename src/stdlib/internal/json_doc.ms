@@ -64,7 +64,7 @@ export fn empty_doc() JsonDoc {
 	)
 }
 
-fn doc_add(var d JsonDoc, move node JsonNode) Int {
+fn doc_add(var d JsonDoc, node JsonNode) Int {
 	if d.nodes.length() >= 2147483647 { return MS_STATUS_LIMIT_EXCEEDED }
 
 	id := d.nodes.length()
@@ -89,7 +89,7 @@ fn doc_add(var d JsonDoc, move node JsonNode) Int {
 	return MS_STATUS_OK
 }
 
-fn dup_keys_small(d JsonDoc, start, cnt UInt) Bool {
+fn dup_keys_small(d &JsonDoc, start, cnt UInt) Bool {
 	var i UInt = 1
 
 	while i < cnt {
@@ -107,7 +107,7 @@ fn dup_keys_small(d JsonDoc, start, cnt UInt) Bool {
 	return false
 }
 
-fn dup_keys_set(d JsonDoc, start, cnt UInt) Bool {
+fn dup_keys_set(d &JsonDoc, start, cnt UInt) Bool {
 	var seen = Set[String]()
 	var i UInt = 0
 
@@ -122,7 +122,7 @@ fn dup_keys_set(d JsonDoc, start, cnt UInt) Bool {
 	return false
 }
 
-fn has_dup_keys(d JsonDoc, start, cnt UInt) Bool {
+fn has_dup_keys(d &JsonDoc, start, cnt UInt) Bool {
 	if cnt <= 8 { return dup_keys_small(d, start, cnt) }
 	return dup_keys_set(d, start, cnt)
 }
@@ -132,7 +132,7 @@ fn doc_open(var d JsonDoc, arr Bool) Void {
 	d.frames.append(JsonFrame(arr: arr, start: st))
 }
 
-fn close_array(var d JsonDoc, fr JsonFrame) Int {
+fn close_array(var d JsonDoc, fr &JsonFrame) Int {
 	n := d.pending.length() - fr.start
 	first := d.items.length()
 	var i UInt = 0
@@ -146,7 +146,7 @@ fn close_array(var d JsonDoc, fr JsonFrame) Int {
 	return doc_add(d, JsonNode(kind: KIND_ARRAY, first: first, count: n, text: ""))
 }
 
-fn close_object(var d JsonDoc, fr JsonFrame) Int {
+fn close_object(var d JsonDoc, fr &JsonFrame) Int {
 	n := d.open_m.length() - fr.start
 	if has_dup_keys(d, fr.start, n) { return MS_STATUS_INVALID_DATA }
 
@@ -164,12 +164,12 @@ fn doc_close(var d JsonDoc, arr Bool) Int {
 	return close_object(d, fr)
 }
 
-fn byte_at(raw Bytes, sc Scanner) Int {
+fn byte_at(raw &Bytes, sc &Scanner) Int {
 	if sc.pos >= sc.n { return -1 }
 	return raw.get(sc.pos).to_int()
 }
 
-fn scan_member_key(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
+fn scan_member_key(text &String, raw &Bytes, var sc Scanner, var d JsonDoc) Int {
 	skip_space(raw, sc)
 	if sc.pos >= sc.n or raw.get(sc.pos).to_int() != 34 {
 		return MS_STATUS_INVALID_DATA
@@ -190,7 +190,7 @@ fn scan_member_key(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 
 // Opens the container whose opening byte `c` is at `sc.pos`. An empty container is
 // closed at once; otherwise `SCAN_OPENED` says its members follow.
-fn scan_open(text String, raw Bytes, var sc Scanner, var d JsonDoc, c Int) Int {
+fn scan_open(text &String, raw &Bytes, var sc Scanner, var d JsonDoc, c Int) Int {
 	if sc.open.length() + 1 > sc.max_depth {
 		sc.limit_hit = true
 		return MS_STATUS_LIMIT_EXCEEDED
@@ -218,7 +218,7 @@ fn scan_open(text String, raw Bytes, var sc Scanner, var d JsonDoc, c Int) Int {
 	return SCAN_OPENED
 }
 
-fn scan_literal(raw Bytes, var sc Scanner, var d JsonDoc, c Int) Int {
+fn scan_literal(raw &Bytes, var sc Scanner, var d JsonDoc, c Int) Int {
 	lit := if c == 110 { "null" } else if c == 116 { "true" } else { "false" }
 	if not starts_with_bytes(raw, sc.n, sc.pos, lit) { return MS_STATUS_INVALID_DATA }
 
@@ -240,7 +240,7 @@ fn is_number_start(c Int) Bool {
 }
 
 // Scans the value that starts at `sc.pos`, returning a status or `SCAN_OPENED`.
-fn scan_value(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
+fn scan_value(text &String, raw &Bytes, var sc Scanner, var d JsonDoc) Int {
 	c := raw.get(sc.pos).to_int()
 	if c == 91 or c == 123 { return scan_open(text, raw, sc, d, c) }
 	if is_literal_start(c) { return scan_literal(raw, sc, d, c) }
@@ -279,7 +279,7 @@ fn close_top(var sc Scanner, var d JsonDoc, opener Int) Int {
 
 // Consumes `,` and `]`/`}` separators after a completed value until the next value
 // starts or the outermost container closes.
-fn scan_separators(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
+fn scan_separators(text &String, raw &Bytes, var sc Scanner, var d JsonDoc) Int {
 	while not sc.open.is_empty() {
 		opener := sc.open[sc.open.length() - 1]
 		skip_space(raw, sc)
@@ -304,7 +304,7 @@ fn scan_separators(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
 	return MS_STATUS_OK
 }
 
-fn scan_doc(text String, raw Bytes, var sc Scanner, var d JsonDoc) Int {
+fn scan_doc(text &String, raw &Bytes, var sc Scanner, var d JsonDoc) Int {
 	while true {
 		sc.count += 1
 
@@ -335,7 +335,7 @@ fn hex4_upper(cp UInt) String {
 	return out.drain_string() or "0000"
 }
 
-fn is_continuation(raw Bytes, i UInt) Bool {
+fn is_continuation(raw &Bytes, i UInt) Bool {
 	return (raw.get(i).to_int() & 0xC0) == 0x80
 }
 
@@ -348,7 +348,7 @@ fn utf8_width(b0 Int) UInt {
 }
 
 // A 1-based line and column (counted in characters) for byte offset `at`.
-fn line_column(raw Bytes, at UInt) String {
+fn line_column(raw &Bytes, at UInt) String {
 	var nl UInt = 0
 	var ls UInt = 0
 	var i UInt = 0
@@ -374,7 +374,7 @@ fn line_column(raw Bytes, at UInt) String {
 }
 
 // `stop_at` clamped to the input, moved back to the start of the character it is inside.
-fn char_start(raw Bytes, stop_at UInt) UInt {
+fn char_start(raw &Bytes, stop_at UInt) UInt {
 	n := raw.length()
 	var at = if stop_at < n { stop_at } else { n }
 	while at > 0 and at < n and is_continuation(raw, at) {
@@ -383,7 +383,7 @@ fn char_start(raw Bytes, stop_at UInt) UInt {
 	return at
 }
 
-fn json_explain(text String, raw Bytes, stop_at UInt, duplicate Bool) String {
+fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 	n := raw.length()
 	at := char_start(raw, stop_at)
 	pos := line_column(raw, at)
@@ -400,7 +400,7 @@ fn json_explain(text String, raw Bytes, stop_at UInt, duplicate Bool) String {
 }
 
 export fn scan_into_doc(
-	text String, max_depth, max_values UInt, var d JsonDoc, err Ptr[Void]?
+	text &String, max_depth, max_values UInt, var d JsonDoc, err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()
 	var sc = Scanner(
@@ -425,11 +425,11 @@ export fn scan_into_doc(
 	return MS_STATUS_INVALID_DATA
 }
 
-export fn doc_child(d JsonDoc, id, idx UInt) UInt {
+export fn doc_child(d &JsonDoc, id, idx UInt) UInt {
 	if d.nodes[id].kind == KIND_ARRAY { return d.items[d.nodes[id].first + idx] }
 	return d.members[d.nodes[id].first + idx].val
 }
 
-export fn doc_key(d JsonDoc, id, idx UInt) String {
+export fn doc_key(d &JsonDoc, id, idx UInt) String {
 	return d.members[d.nodes[id].first + idx].key.clone()
 }

@@ -4,7 +4,7 @@
 import MOP_CALL, MOP_CLOSURE, MirModule from "./mir.ms"
 
 // The display names of the stubs reachable from the program's entry points.
-export fn reachable_stubs(module MirModule) List[String] {
+export fn reachable_stubs(module &MirModule) List[String] {
 	n := module.funcs.length()
 	var seen = module.funcs.map(f => false)
 	var queue = List[Int]()

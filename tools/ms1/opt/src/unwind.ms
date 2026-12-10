@@ -37,7 +37,7 @@ export type Unwind {
 }
 
 // The facts of `module`; the quiet types are those of its `DROP`s.
-export fn unwind_facts(module MirModule) Unwind {
+export fn unwind_facts(module &MirModule) Unwind {
 	var quiet = Set[UInt32]()
 	var seen = Set[UInt32]()
 
@@ -59,7 +59,7 @@ export fn unwind_facts(module MirModule) Unwind {
 }
 
 // Whether position `k` of `insts` holds an `unwinding` test.
-fn is_test_at(f MirFunc, insts List[UInt32], k Int) Bool {
+fn is_test_at(f &MirFunc, insts &List[UInt32], k Int) Bool {
 	return k < insts.length() and f.ops[insts[k].to_int()] == MOP_UNWINDING
 }
 
@@ -67,7 +67,9 @@ fn is_test_at(f MirFunc, insts List[UInt32], k Int) Bool {
 // it: a call whose callee may park/fault, an indirect or interface call, an operation
 // that runs a callback or drops a value through its glue, a bounds-checked list access
 // or mutator that posts a fault and falls through to `after_call`, or a wait.
-fn may_set_unwinding(f MirFunc, id Int, uw Unwind, safe List[Bool], tested Bool) Bool {
+fn may_set_unwinding(
+	f &MirFunc, id Int, uw &Unwind, safe &List[Bool], tested Bool
+) Bool {
 	parks := uw.parks
 	op := f.ops[id]
 
@@ -94,7 +96,7 @@ fn may_set_unwinding(f MirFunc, id Int, uw Unwind, safe List[Bool], tested Bool)
 }
 
 // The blocks a block can go to.
-export fn successors(f MirFunc, b Int) List[Int] {
+export fn successors(f &MirFunc, b Int) List[Int] {
 	term := f.blocks[b].term
 	if term == MIR_NONE { return [] }
 
@@ -108,7 +110,7 @@ export fn successors(f MirFunc, b Int) List[Int] {
 
 // Whether the byte may be set at the end of block `b`, given whether it may be at its
 // start.
-fn set_at_end(f MirFunc, b Int, entry Bool, uw Unwind, safe List[Bool]) Bool {
+fn set_at_end(f &MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) Bool {
 	var pending = entry
 	insts := f.blocks[b].insts
 
@@ -127,7 +129,7 @@ fn set_at_end(f MirFunc, b Int, entry Bool, uw Unwind, safe List[Bool]) Bool {
 
 // Makes each test of block `b` that is reached with the byte clear the constant false;
 // whether any was.
-fn clear_tests(var f MirFunc, b Int, entry Bool, uw Unwind, safe List[Bool]) Bool {
+fn clear_tests(var f MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) Bool {
 	var pending = entry
 	var changed = false
 	insts := f.blocks[b].insts.clone()
@@ -153,12 +155,12 @@ fn clear_tests(var f MirFunc, b Int, entry Bool, uw Unwind, safe List[Bool]) Boo
 }
 
 // Rewrites the tests of `f` that cannot see the byte set; whether any was.
-export fn prune_unwind_tests(var f MirFunc, uw Unwind) Bool {
+export fn prune_unwind_tests(var f MirFunc, uw &Unwind) Bool {
 	return prune_unwind_tests_with(f, uw, [])
 }
 
 // The same, where the reads `safe` marks (by instruction id) are known not to fault.
-export fn prune_unwind_tests_with(var f MirFunc, uw Unwind, safe List[Bool]) Bool {
+export fn prune_unwind_tests_with(var f MirFunc, uw &Unwind, safe &List[Bool]) Bool {
 	if not f.ops.contains(MOP_UNWINDING) { return false }
 
 	n := f.blocks.length()

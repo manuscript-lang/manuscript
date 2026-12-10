@@ -31,11 +31,11 @@ export type Fetched {
 // What the resolver needs from the network and the cache.
 export type Remote {
 	// The tag names of the repository at `url`.
-	tags fn(String) List[String]!
+	tags fn(&String) List[String]!
 	// Downloads `url` at `reference` (a tag or a 40-digit commit) and reads its
 	// manifest. With a lock entry, fetches exactly that revision and checks its hash.
 	// The flag limits the transport to `https`.
-	fetch fn(String, String, LockEntry?, Bool) Fetched!
+	fetch fn(&String, &String, &LockEntry?, Bool) Fetched!
 }
 
 // A manifest and the name diagnostics call its asker: `the project` or a workspace
@@ -122,7 +122,7 @@ type Solver {
 	tag_sets List[TagSet] = []
 }
 
-fn group_equal(a, b Group) Bool {
+fn group_equal(a, b &Group) Bool {
 	return (
 		a.repo == b.repo and a.has_bucket == b.has_bucket
 		and (not a.has_bucket or bucket_equal(a.bucket, b.bucket))
@@ -131,10 +131,10 @@ fn group_equal(a, b Group) Bool {
 
 fn number_order(a, b Int) Int => if a < b { -1 } else if a > b { 1 } else { 0 }
 
-fn choice_id(choice Choice) String => copy_id(choice.url, choice.reference)
+fn choice_id(choice &Choice) String => copy_id(choice.url, choice.reference)
 
 // The source as a person would write it: `v1.0.0`, a commit, or `^1.2`.
-export fn describe_dependency(dependency Dependency) String {
+export fn describe_dependency(dependency &Dependency) String {
 	if dependency.kind != SourceKind.Version { return dependency.reference.clone() }
 
 	requirement := dependency.requirement
@@ -143,10 +143,10 @@ export fn describe_dependency(dependency Dependency) String {
 	return requirement_text(requirement.clone())
 }
 
-fn version_text(version Version) String => version.to_string()
+fn version_text(version &Version) String => version.to_string()
 
 // A requirement that names the release before `v`, as a hint in an error.
-fn earlier(v Version) String {
+fn earlier(v &Version) String {
 	if v.patch > 0 { return f"{v.major}.{v.minor}.{v.patch - 1}" }
 	if v.minor > 0 { return f"{v.major}.{v.minor - 1}" }
 
@@ -156,7 +156,7 @@ fn earlier(v Version) String {
 // A tagged release whose manifest names another version is a mistake in the repository
 // that blocks every user of it, so the error says how to get past it. `what` is
 // `package` or `dependency`.
-export fn check_version(what, url, reference String, manifest PackageManifest) Void! {
+export fn check_version(what, url, reference &String, manifest &PackageManifest) Void! {
 	tagged := version_of_tag(reference)
 	declared := manifest.version
 	if tagged == null or declared == null or tagged.compare(declared) == 0 {
@@ -169,7 +169,7 @@ export fn check_version(what, url, reference String, manifest PackageManifest) V
 }
 
 fn add_asks(
-	var asks List[Ask], asker String, manifest PackageManifest, nested Bool
+	var asks List[Ask], asker &String, manifest &PackageManifest, nested Bool
 ) Void {
 	for dep in manifest.dependencies {
 		asks.append(
@@ -180,7 +180,7 @@ fn add_asks(
 	}
 }
 
-fn find_download(downloads List[Download], url, reference String) Download? {
+fn find_download(downloads &List[Download], url, reference &String) Download? {
 	for entry in downloads {
 		if entry.url == url and entry.reference == reference { return entry.clone() }
 	}
@@ -223,7 +223,7 @@ fn var Solver.collect() Void {
 	)
 }
 
-fn choices_equal(a, b List[Choice]) Bool {
+fn choices_equal(a, b &List[Choice]) Bool {
 	if a.length() != b.length() { return false }
 
 	for i in 0..a.length() {
@@ -237,14 +237,14 @@ fn choices_equal(a, b List[Choice]) Bool {
 	return true
 }
 
-fn satisfies(dep Dependency, version Version) Bool {
+fn satisfies(dep &Dependency, version &Version) Bool {
 	requirement := dep.requirement
 	if dep.kind != SourceKind.Version or requirement == null { return false }
 
 	return requirement_matches(requirement.clone(), version.clone())
 }
 
-fn tag_satisfies(members List[Ask], tag String) Bool {
+fn tag_satisfies(members &List[Ask], tag &String) Bool {
 	version := version_of_tag(tag)
 	if version == null { return false }
 
@@ -254,7 +254,7 @@ fn tag_satisfies(members List[Ask], tag String) Bool {
 	return true
 }
 
-fn var Solver.tags_of(url String) TagSet! {
+fn var Solver.tags_of(url &String) TagSet! {
 	repo := repo_key(url)
 	for set in self.tag_sets {
 		if set.repo == repo { return ok(set.clone()) }
@@ -291,7 +291,7 @@ fn var Solver.tags_of(url String) TagSet! {
 	return ok(set)
 }
 
-fn fail_no_tag(repo String, members List[Ask], listed TagSet, bucket Bucket) Error {
+fn fail_no_tag(repo &String, members &List[Ask], listed &TagSet, bucket &Bucket) Error {
 	var asked = List[String]()
 	var by_one = false
 
@@ -326,7 +326,7 @@ fn fail_no_tag(repo String, members List[Ask], listed TagSet, bucket Bucket) Err
 }
 
 // The highest tag in `bucket` that satisfies every requirement.
-fn best(repo String, bucket Bucket, members List[Ask], listed TagSet) String! {
+fn best(repo &String, bucket &Bucket, members &List[Ask], listed &TagSet) String! {
 	var i = listed.tags.length()
 
 	while i > 0 {
@@ -346,7 +346,7 @@ fn best(repo String, bucket Bucket, members List[Ask], listed TagSet) String! {
 	return error(fail_no_tag(repo, members, listed, bucket))
 }
 
-fn locked_for(old List[LockEntry], url, reference String) LockEntry? {
+fn locked_for(old &List[LockEntry], url, reference &String) LockEntry? {
 	spec := f"{url}#{reference}"
 	for entry in old {
 		if entry.spec == spec { return entry.clone() }
@@ -354,13 +354,13 @@ fn locked_for(old List[LockEntry], url, reference String) LockEntry? {
 	return null
 }
 
-fn var Solver.download(url, reference String, locked LockEntry?, nested Bool) Void! {
+fn var Solver.download(url, reference &String, locked &LockEntry?, nested Bool) Void! {
 	fetched := (self.remote.fetch)(url.clone(), reference.clone(), locked, nested)?
 	check_version("package", url, reference, fetched.manifest)?
 	self.downloads.append(Download(url.clone(), reference.clone(), fetched))
 }
 
-fn var Solver.nested_ask_of(repo String) Bool {
+fn var Solver.nested_ask_of(repo &String) Bool {
 	for ask in self.asks {
 		if ask.nested and repo_key(ask.dep.url) == repo { return true }
 	}
@@ -368,7 +368,7 @@ fn var Solver.nested_ask_of(repo String) Bool {
 }
 
 // Every choice is downloaded, and its manifest agrees with its tag.
-fn var Solver.download_choices(next List[Choice]) Void! {
+fn var Solver.download_choices(next &List[Choice]) Void! {
 	for choice in next {
 		if find_download(self.downloads, choice.url, choice.reference) != null {
 			continue
@@ -380,7 +380,7 @@ fn var Solver.download_choices(next List[Choice]) Void! {
 	}
 }
 
-fn better_name(current, candidate String) Bool {
+fn better_name(current, candidate &String) Bool {
 	// Rust compares (is_commit(current), candidate) > (is_commit(candidate), current).
 	a := is_hex(current, 40)
 	b := is_hex(candidate, 40)
@@ -389,19 +389,19 @@ fn better_name(current, candidate String) Bool {
 	return candidate > current
 }
 
-fn var Solver.locked_pin(ask Ask) LockEntry? {
+fn var Solver.locked_pin(ask &Ask) LockEntry? {
 	if self.request.update.contains(ask.alias) { return null }
 	return locked_for(self.request.old, ask.dep.url, ask.dep.reference)
 }
 
-fn pin_conflict(repo String, first, ask Ask) Error {
+fn pin_conflict(repo &String, first, ask &Ask) Error {
 	return Error(
 		f"{repo} is pinned to {describe_dependency(first.dep.clone())} by {first.asker} and to {describe_dependency(ask.dep.clone())} by {ask.asker}, which are different commits; pin one"
 	)
 }
 
 // One copy for all pins of a repository, which must name one commit.
-fn var Solver.pick_pin(repo String, pins List[Ask]) Choice! {
+fn var Solver.pick_pin(repo &String, pins &List[Ask]) Choice! {
 	var by = pins[0].clone()
 	var commit = ""
 	var out = Choice(Group(repo.clone(), false, Bucket(0, 0)), "", "")
@@ -447,7 +447,7 @@ fn var Solver.pick_pin(repo String, pins List[Ask]) Choice! {
 	return ok(out)
 }
 
-fn check_nested_https(list List[Ask]) Void! {
+fn check_nested_https(list &List[Ask]) Void! {
 	for ask in list {
 		if ask.nested and not ask.dep.url.starts_with("https://") {
 			return error(Error(
@@ -457,7 +457,7 @@ fn check_nested_https(list List[Ask]) Void! {
 	}
 }
 
-fn var Solver.locked_tag(repo String, bucket Bucket, members List[Ask]) String? {
+fn var Solver.locked_tag(repo &String, bucket &Bucket, members &List[Ask]) String? {
 	prefix := f"{repo}@"
 
 	for entry in self.request.old {
@@ -481,7 +481,7 @@ fn var Solver.locked_tag(repo String, bucket Bucket, members List[Ask]) String? 
 }
 
 fn var Solver.pick_bucket(
-	repo String, bucket Bucket, wants List[Ask], var next List[Choice]
+	repo &String, bucket &Bucket, wants &List[Ask], var next List[Choice]
 ) Void! {
 	var members = List[Ask]()
 	var updating = false
@@ -514,7 +514,9 @@ fn var Solver.pick_bucket(
 	next.append(Choice(Group(repo.clone(), true, bucket.clone()), url, reference))
 }
 
-fn var Solver.pick_buckets(repo String, wants List[Ask], var next List[Choice]) Void! {
+fn var Solver.pick_buckets(
+	repo &String, wants &List[Ask], var next List[Choice]
+) Void! {
 	var seen = List[Bucket]()
 
 	for want in wants {
@@ -539,7 +541,7 @@ fn var Solver.pick_buckets(repo String, wants List[Ask], var next List[Choice]) 
 	}
 }
 
-fn var Solver.pick_repo(repo String, list List[Ask], var next List[Choice]) Void! {
+fn var Solver.pick_repo(repo &String, list &List[Ask], var next List[Choice]) Void! {
 	check_nested_https(list.clone())?
 
 	var pins = List[Ask]()
@@ -586,7 +588,7 @@ fn var Solver.choose() List[Choice]! {
 
 // ---- the result ----
 
-fn Solver.choice_of(ask Ask) Choice? {
+fn Solver.choice_of(ask &Ask) Choice? {
 	requirement := ask.dep.requirement
 	var bucket = Bucket(0, 0)
 	var has_bucket = false
@@ -644,7 +646,7 @@ fn Solver.finish() Resolved! {
 }
 
 // Resolves the dependencies of the roots.
-export fn resolve(request ResolveRequest, remote Remote) Resolved! {
+export fn resolve(request &ResolveRequest, remote &Remote) Resolved! {
 	var solver = Solver(request.clone(), remote.clone())
 
 	for _round in 0..MAX_ROUNDS {
@@ -673,7 +675,7 @@ export fn resolve(request ResolveRequest, remote Remote) Resolved! {
 HASH := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 COMMIT := "0123456789abcdef0123456789abcdef01234567"
 
-fn version_dep(name, url, requirement String) Dependency! {
+fn version_dep(name, url, requirement &String) Dependency! {
 	return ok(Dependency(
 		name.clone(), url.clone(), SourceKind.Version, "",
 		parse_requirement(requirement)?

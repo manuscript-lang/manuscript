@@ -1,7 +1,7 @@
 // conform: tags=control-flow,diagnostics,formatter,generics,lists,mutation,tier-core
 // conform: phase=check,parse
 // conform: origin=pkg/compiler/list_bounds_test.go:64 TestClosedIntListGenericAndLambdaIsolation
-fn count[T](values List[T]) UInt => return values.length()
+fn count[T](values &List[T]) UInt => return values.length()
 
 fn probe() UInt {
 	values := [1, 2, 3]

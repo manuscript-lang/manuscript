@@ -95,7 +95,7 @@ fn Cidr.to_json() JsonValue {
 // address written `::ffff:1.2.3.4` is normalized to IPv4, so an IPv4 range contains it
 // and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
 // IPv4 address.
-fn Cidr.contains(address IpAddress) Bool {
+fn Cidr.contains(address &IpAddress) Bool {
 	cidr := unpack_cidr(msstd_net_cidr_bytes(self))
 	ip := unpack_ip(msstd_net_ip_bytes(address))
 	return cidr_contains(cidr, ip)
@@ -120,7 +120,7 @@ export type DnsRecord {
 
 // Validates and canonicalizes an IPv4 or IPv6 CIDR range: host bits are cleared, so
 // `10.1.2.3/8` is `10.0.0.0/8`, and the prefix length has no sign or leading zero.
-export fn parse_cidr(text String) Cidr! {
+export fn parse_cidr(text &String) Cidr! {
 	parsed := cidr_parse(text.view_bytes())
 	if parsed == null { return error(invalid_data()) }
 
@@ -130,7 +130,7 @@ export fn parse_cidr(text String) Cidr! {
 }
 
 // Validates and canonicalizes an IPv4 or IPv6 address.
-export fn parse_ip(text String) IpAddress! {
+export fn parse_ip(text &String) IpAddress! {
 	parsed := ip_parse(text.view_bytes())
 	if parsed == null { return error(invalid_data()) }
 

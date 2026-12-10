@@ -10,7 +10,7 @@ fn g(x Int) Int {
 	return if x > 1 { x } else { 0 }
 }
 
-fn h(xs List[Int]) List[Int] {
+fn h(xs &List[Int]) List[Int] {
 	return xs.map(x => if x > 1 { x } else { 0 })
 }
 

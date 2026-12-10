@@ -13,7 +13,7 @@ export fn is_space_code(code Int) Bool {
 }
 
 // A malformed-input error at byte offset `at`, with its line, column and reason.
-export fn invalid_at(doc String, at UInt, reason String) Error {
+export fn invalid_at(doc &String, at UInt, reason &String) Error {
 	var line UInt = 1
 	var column UInt = 1
 	var index UInt = 0
@@ -47,7 +47,7 @@ fn within(code, low, high Int) Bool {
 }
 
 // XML 1.0 processes other 1.x versions using the same grammar (section 2.8).
-export fn is_version(text String) Bool {
+export fn is_version(text &String) Bool {
 	if not text.starts_with("1.") or text.length() <= 2 { return false }
 
 	var at UInt = 2
@@ -69,7 +69,7 @@ fn is_encoding_char(code Int, first Bool) Bool {
 	return ascii_digit(code) or code == 0x2e or code == 0x5f or code == 0x2d
 }
 
-export fn is_encoding_name(text String) Bool {
+export fn is_encoding_name(text &String) Bool {
 	count := text.length()
 	var at UInt = 0
 
@@ -143,7 +143,7 @@ export fn is_xml_char(code Int) Bool {
 
 // The value of a character reference's digits, or null for an empty run, a sign, or any
 // non-digit.
-fn digits(text String, radix Int) Int? {
+fn digits(text &String, radix Int) Int? {
 	if text.is_empty() or text.starts_with("+") or text.starts_with("-") { return null }
 
 	value := parse_int(text, radix)
@@ -152,7 +152,7 @@ fn digits(text String, radix Int) Int? {
 	return value.get_or(0)
 }
 
-fn scalar(doc String, at UInt, value Int?) String! {
+fn scalar(doc &String, at UInt, value Int?) String! {
 	if (value == null) or not is_xml_char(value) {
 		return error(invalid_at(doc, at, "invalid character reference"))
 	}
@@ -165,7 +165,7 @@ fn scalar(doc String, at UInt, value Int?) String! {
 	return ok(text.get())
 }
 
-fn predefined_entity(entity String) String? {
+fn predefined_entity(entity &String) String? {
 	if entity == "lt" { return "<" }
 	if entity == "gt" { return ">" }
 	if entity == "amp" { return "&" }
@@ -176,7 +176,7 @@ fn predefined_entity(entity String) String? {
 }
 
 // The text a reference body (the part between `&` and `;`) stands for.
-fn entity_text(entity, doc String, here UInt) String! {
+fn entity_text(entity, doc &String, here UInt) String! {
 	predefined := predefined_entity(entity)
 	if predefined != null { return ok(predefined) }
 	if entity.starts_with("#x") {
@@ -191,7 +191,7 @@ fn entity_text(entity, doc String, here UInt) String! {
 
 // Decodes the five predefined entities and numeric references; any other `&name;` is
 // invalid.
-export fn decode(text, doc String, start UInt) String! {
+export fn decode(text, doc &String, start UInt) String! {
 	if not text.contains("&") { return ok(text.clone()) }
 
 	var out = ""

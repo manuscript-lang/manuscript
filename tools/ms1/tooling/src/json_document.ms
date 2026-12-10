@@ -41,6 +41,6 @@ export type FindingsDocument {
 }
 
 // `value` as indented JSON, the layout every command document uses.
-export fn render[T Data](value T) String {
+export fn render[T Data](value &T) String {
 	return json_pretty_diagnostics(value).get()
 }

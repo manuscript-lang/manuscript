@@ -26,7 +26,7 @@ export type SourceLines {
 	length Int
 }
 
-export fn source_lines(source String) SourceLines {
+export fn source_lines(source &String) SourceLines {
 	var texts = List[String]()
 	var starts = List[Int]()
 	var at = 0
@@ -47,7 +47,7 @@ export fn source_lines(source String) SourceLines {
 }
 
 // The 1-based line of `offset`.
-export fn line_of_offset(lines SourceLines, offset Int) Int {
+export fn line_of_offset(lines &SourceLines, offset Int) Int {
 	var low = 0
 	var high = lines.starts.length()
 
@@ -64,19 +64,19 @@ export fn line_of_offset(lines SourceLines, offset Int) Int {
 	return low
 }
 
-fn known_internal(rest String) Bool {
+fn known_internal(rest &String) Bool {
 	return (
 		rest == "data" or rest == "clonable" or rest.starts_with("status ")
 		or rest.starts_with("words ")
 	)
 }
 
-fn after(text, prefix String) String {
+fn after(text, prefix &String) String {
 	return text.slice(prefix.length(), text.length()).clone().trim().clone()
 }
 
 // Records the directive on one comment line, if it is one.
-fn read_line(var found Directives, line String, offset Int) Void {
+fn read_line(var found Directives, line &String, offset Int) Void {
 	text := line.trim().clone()
 	if not text.starts_with("// ms:") { return }
 
@@ -106,12 +106,12 @@ fn read_line(var found Directives, line String, offset Int) Void {
 	}
 }
 
-fn is_comment(line String) Bool => line.trim().starts_with("//")
+fn is_comment(line &String) Bool => line.trim().starts_with("//")
 
 // The directives of the file header: `//` lines at the top of the file ended by a blank
 // line. A comment block that runs straight into code belongs to that declaration, not
 // to the file.
-export fn directives_header(lines SourceLines) Directives {
+export fn directives_header(lines &SourceLines) Directives {
 	var found = Directives()
 	var end = 0
 	while end < lines.texts.length() and is_comment(lines.texts[end]) {
@@ -128,7 +128,7 @@ export fn directives_header(lines SourceLines) Directives {
 
 // The directives in the `//` lines directly above the 1-based `line`, up to a blank or
 // code line, nearest first.
-export fn directives_above(lines SourceLines, line Int) Directives {
+export fn directives_above(lines &SourceLines, line Int) Directives {
 	var found = Directives()
 	var i = line - 2
 
@@ -141,7 +141,7 @@ export fn directives_above(lines SourceLines, line Int) Directives {
 }
 
 // Whether `effect` matches `pattern`.
-export fn effect_matches(pattern, effect String) Bool {
+export fn effect_matches(pattern, effect &String) Bool {
 	if pattern == "*" { return true }
 
 	if pattern.ends_with(".*") {

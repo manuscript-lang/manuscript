@@ -1,7 +1,7 @@
 import HttpHeaders, headers from "@std/net/http.ms"
 
 // Explicit fixture migration from the old text maps; no runtime coercion.
-export fn text_headers(fields Map[String, String]) HttpHeaders! {
+export fn text_headers(fields &Map[String, String]) HttpHeaders! {
 	var result = headers()
 	for name in fields.keys() {
 		void result.append(name, fields[name])?
@@ -9,7 +9,7 @@ export fn text_headers(fields Map[String, String]) HttpHeaders! {
 	return ok(result)
 }
 
-export fn list_headers(fields Map[String, List[String]]) HttpHeaders! {
+export fn list_headers(fields &Map[String, List[String]]) HttpHeaders! {
 	var result = headers()
 	for name in fields.keys() {
 		for item in fields[name] {
@@ -21,7 +21,7 @@ export fn list_headers(fields Map[String, List[String]]) HttpHeaders! {
 
 // Streaming callbacks must fail with a Failed Error; retain the diagnostic text of
 // another operation.
-export fn http_result[T](move outcome T!) T! {
+export fn http_result[T](outcome T!) T! {
 	match outcome {
 		ok(found) => return ok(found)
 		error(cause) => return error(Error(cause.message.clone(), kind: "EIO"))

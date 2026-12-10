@@ -6,7 +6,7 @@ import (
 	CompressionFormat from "@std/io/archive.ms",
 )
 
-fn choose(algorithm HashAlgorithm) Void {
+fn choose(algorithm &HashAlgorithm) Void {
 	return
 }
 

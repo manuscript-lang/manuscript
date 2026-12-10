@@ -27,7 +27,7 @@ fn Rect.area(scale Int) Int => self.w * self.h * scale
 
 fn Tri.area(scale Int) Int => self.b * self.h * scale / 2
 
-fn measure(shape Shape, scale Int) Int => shape.area(scale: scale)
+fn measure(shape &Shape, scale Int) Int => shape.area(scale: scale)
 
 test "three receiver types alternate at one site" {
 	shapes List[Shape] := [Sq(side: 3), Rect(w: 2, h: 5), Tri(b: 4, h: 5)]

@@ -6,7 +6,7 @@ export type Customer {
 	active Bool
 }
 
-export fn welcome(customer Customer) String {
+export fn welcome(customer &Customer) String {
 	if customer.active {
 		return f"Welcome, {customer.name}!"
 	}

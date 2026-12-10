@@ -14,7 +14,7 @@ type Holder {
 	inner Inner
 }
 
-fn consume(move h Holder) Void! {
+fn consume(h Holder) Void! {
 	inner := h.inner
 	inner.close()?
 }

@@ -1,7 +1,7 @@
 // conform: tags=ownership,tier-core
 // conform: phase=run
 // `v := xs.first() or d` views the element or a default its scope keeps: nothing is copied.
-fn show(xs List[String]) UInt {
+fn show(xs &List[String]) UInt {
 	v := xs.first() or "default-long-string-value"
 	print(v)
 

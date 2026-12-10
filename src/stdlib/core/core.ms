@@ -74,7 +74,7 @@ fn status_words(status Int) String {
 // `// ms: words NUMBER TEXT` lines of the file that declares the native, one per line, and takes the place of
 // the status's usual words. Lowering calls this for every `extern fn` that returns
 // `T!`.
-fn msstd_status_error(status UInt8, move said String, overrides String) Error {
+fn msstd_status_error(status UInt8, said String, overrides &String) Error {
 	number := status.to_int()
 
 	// A native never ends a cancelled task itself: it frees what it holds and returns a
@@ -87,7 +87,7 @@ fn msstd_status_error(status UInt8, move said String, overrides String) Error {
 }
 
 // The words `overrides` gives `number`, if any.
-fn override_words(overrides String, number Int) String? {
+fn override_words(overrides &String, number Int) String? {
 	if overrides.is_empty() { return null }
 
 	prefix := f"{number} "
@@ -100,7 +100,7 @@ fn override_words(overrides String, number Int) String? {
 	return null
 }
 
-fn status_error_text(words String, move kind, said String) Error {
+fn status_error_text(words &String, kind, said String) Error {
 	if words == "-" {
 		if not said.is_empty() { return Error(said, kind: kind) }
 		return Error("failed", kind: kind)
@@ -113,7 +113,7 @@ fn status_error_text(words String, move kind, said String) Error {
 }
 
 // Raises a programming fault with the supplied message and stops the current operation.
-export fn panic(message String) Never { ... }
+export fn panic(message &String) Never { ... }
 
 // The process-wide output buffer; standard output is flushed at exit
 // (`msrt_io_*` natives).
@@ -174,11 +174,11 @@ export extern fn msrt_list_drain[T](var list List[T], start, end UInt) List[T]
 
 // Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
 // `list`, and the closure as a comparison callback with its environment.
-export extern fn msrt_list_sort[T](var list List[T], compare fn(T, T) Int) Void
+export extern fn msrt_list_sort[T](var list List[T], compare fn(&T, &T) Int) Void
 
 // A new list of the elements of `list` ordered stably by `compare`; passed like
 // `msrt_list_sort`.
-export extern fn msrt_list_sorted[T](hold list List[T], compare fn(T, T) Int) List[T]
+export extern fn msrt_list_sorted[T](hold list List[T], compare fn(&T, &T) Int) List[T]
 
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
@@ -193,7 +193,7 @@ print(order)
 ```
 */
 // ms: effect std.console.write
-export fn print[T](value T, end String = "\n") Void {
+export fn print[T](value &T, end &String = "\n") Void {
 	msrt_io_write_stdout_end(value.to_string(), end)
 }
 
@@ -252,7 +252,7 @@ export enum Nullable[T] {
 
 // Returns `ok` with the value, or `error` with `cause` when `value` is `null`. The
 // cause is built before the call whether or not it is used.
-export fn ok_or[T](move value T?, move cause Error) T! {
+export fn ok_or[T](value T?, cause Error) T! {
 	if value == null { return error(cause) }
 	return ok(value)
 }
@@ -300,7 +300,7 @@ fn hold Result[T].get() &T {
 
 // Returns the successful payload, or `default` when this is an error. The default is
 // always evaluated; use `get_or_else` when it costs work.
-fn move Result[T].get_or(move default T) T {
+fn move Result[T].get_or(default T) T {
 	if value := self { return value }
 	return default
 }
@@ -316,7 +316,7 @@ fn hold Result[T].err() &Error {
 
 // Returns the successful payload; for an error, calls `create` once with that error
 // and returns its value.
-fn move Result[T].get_or_else(create fn(move Error) T) T {
+fn move Result[T].get_or_else(create fn(Error) T) T {
 	match self {
 		ok(value) => return value
 		error(cause) => return create(cause)
@@ -325,7 +325,7 @@ fn move Result[T].get_or_else(create fn(move Error) T) T {
 
 // Returns this result when it is successful; for an error, calls `create` once with
 // that error and returns the Result it produces.
-fn move Result[T].or_else(create fn(move Error) T!) T! {
+fn move Result[T].or_else(create fn(Error) T!) T! {
 	match self {
 		ok(value) => return ok(value)
 		error(cause) => return create(cause)
@@ -334,7 +334,7 @@ fn move Result[T].or_else(create fn(move Error) T!) T! {
 
 // Transforms only an error, preserving a successful payload unchanged. Use it to add
 // context: `r.map_error(e => wrap_error("read config", e))`.
-fn move Result[T].map_error(transform fn(move Error) Error) T! {
+fn move Result[T].map_error(transform fn(Error) Error) T! {
 	match self {
 		ok(value) => return ok(value)
 		error(cause) => return error(transform(cause))
@@ -342,7 +342,7 @@ fn move Result[T].map_error(transform fn(move Error) Error) T! {
 }
 
 // Transforms only a successful payload, preserving an error unchanged.
-fn move Result[T].map[U](transform fn(move T) U) U! {
+fn move Result[T].map[U](transform fn(T) U) U! {
 	match self {
 		ok(value) => return ok(transform(value))
 		error(cause) => return error(cause)
@@ -351,7 +351,7 @@ fn move Result[T].map[U](transform fn(move T) U) U! {
 
 // Calls `transform` only on success and returns the Result it produces; an error
 // passes through.
-fn move Result[T].and_then[U](transform fn(move T) U!) U! {
+fn move Result[T].and_then[U](transform fn(T) U!) U! {
 	match self {
 		ok(value) => return transform(value)
 		error(cause) => return error(cause)
@@ -370,14 +370,14 @@ fn move Result[T].to_optional() T? {
 // semantics; an explicit implementation chooses what counts as the same value.
 export interface Equal {
 	// Compares this value with another value of the same type.
-	fn equals(other Self) Bool
+	fn equals(other &Self) Bool
 }
 
 // A type with a total order; `compare` agrees with `equals` when both are implemented.
 export interface Comparable {
 	// Orders this value against another of the same type: negative when it sorts
 	// before, zero when neither sorts first, positive when it sorts after.
-	fn compare(other Self) Int
+	fn compare(other &Self) Int
 }
 
 // A type whose values can be duplicated. Plain data is Clonable; resource handles,
@@ -427,7 +427,7 @@ Returns a copy of `cause` with `context` in front of its message, as in
 `error(wrap_error("read config", cause))`. The kind and details are kept, and the original message is
 added to `details["cause"]`.
 */
-export fn wrap_error(context String, cause Error) Error {
+export fn wrap_error(context &String, cause &Error) Error {
 	var details = cause.details.clone()
 	details.add("cause", cause.message.clone())
 	return Error(context + ": " + cause.message, cause.kind.clone(), details)
@@ -435,7 +435,7 @@ export fn wrap_error(context String, cause Error) Error {
 
 // Combines `errors` into one error whose message holds theirs, one per line, and whose
 // `count` detail is how many there were. Returns null when the list is empty.
-export fn join_errors(errors List[Error]) Error? {
+export fn join_errors(errors &List[Error]) Error? {
 	if errors.is_empty() { return null }
 
 	var text = ""
@@ -465,7 +465,7 @@ fn String.to_string() String {
 
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
-fn String.pad_start(target_length UInt, padding String = " ") String {
+fn String.pad_start(target_length UInt, padding &String = " ") String {
 	if target_length == 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
@@ -480,7 +480,7 @@ fn String.pad_start(target_length UInt, padding String = " ") String {
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
-fn String.pad_end(target_length UInt, padding String = " ") String {
+fn String.pad_end(target_length UInt, padding &String = " ") String {
 	if target_length == 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
@@ -494,7 +494,7 @@ fn String.pad_end(target_length UInt, padding String = " ") String {
 	return self + padding_multi(padding, missing)
 }
 
-fn padding_multi(padding String, missing UInt) String {
+fn padding_multi(padding &String, missing UInt) String {
 	padding_scalars := padding.scalar_length()
 	copies := (missing - 1) / padding_scalars + 1
 	source := padding.repeat(copies)
@@ -681,7 +681,7 @@ extern fn msrt_map_update[K Hashable, V](
 	var map Map[K, V],
 	key K,
 	move initial V,
-	change fn(V) V
+	change fn(&V) V
 ) Void
 
 // Copies every entry of `other` into `map`.

@@ -32,7 +32,7 @@ import (
 	span_none from "@syntax/span.ms",
 )
 
-fn count_op(f MirFunc, op UInt8) Int {
+fn count_op(f &MirFunc, op UInt8) Int {
 	var n = 0
 	for o in f.ops {
 		if o == op { n += 1 }

@@ -26,7 +26,7 @@ fn operation(var state State, fail Bool) Void! {
 	if fail { return error(Failure(42)) }
 }
 
-fn exact(move state State, fail Bool) String! {
+fn exact(state State, fail Bool) String! {
 	resource := state
 	var work = State(resource.calls, resource.marker.clone())
 	operation(work, fail)?
@@ -41,7 +41,7 @@ fn widened(var state State) Int! {
 	return ok(0)
 }
 
-fn closed(marker String) Bool {
+fn closed(marker &String) Bool {
 	return read_file(marker).wait().is_ok()
 }
 

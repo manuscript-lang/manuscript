@@ -26,7 +26,7 @@ type IndexedFunc {
 	func MirFunc
 }
 
-fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], uw Unwind) Void {
+fn optimize_func_in_place(var f MirFunc, enums &List[MirEnum], uw &Unwind) Void {
 	forward_fold(f, enums)
 
 	if dead_code_sweep(f) {
@@ -41,7 +41,7 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], uw Unwind) Void {
 }
 
 fn optimize_batch(
-	batch List[IndexedFunc], enums List[MirEnum], uw Unwind
+	batch &List[IndexedFunc], enums &List[MirEnum], uw &Unwind
 ) List[IndexedFunc]! {
 	var out = List[IndexedFunc](reserve: batch.length())
 
@@ -148,7 +148,7 @@ export fn optimize_mir_in_place(
 	}
 }
 
-export fn optimize_mir(mir MirModule) MirModule! {
+export fn optimize_mir(mir &MirModule) MirModule! {
 	var copy = mir.clone()
 	optimize_mir_in_place(copy)?
 	return ok(copy)

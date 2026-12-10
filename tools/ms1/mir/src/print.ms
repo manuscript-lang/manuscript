@@ -123,7 +123,7 @@ fn op_name(op UInt8) String {
 	return "op"
 }
 
-fn format_inst(module MirModule, f MirFunc, id UInt32) String {
+fn format_inst(module &MirModule, f &MirFunc, id UInt32) String {
 	i := id.to_int()
 	op := f.ops[i]
 	a := f.a[i]
@@ -148,12 +148,12 @@ fn format_inst(module MirModule, f MirFunc, id UInt32) String {
 }
 
 // The values an edge passes, as `(v1, v2)`; nothing when it passes none.
-fn format_args(args List[UInt32]) String {
+fn format_args(args &List[UInt32]) String {
 	if args.is_empty() { return "" }
 	return f"({args.map(v => f"v{v}").join(", ")})"
 }
 
-export fn print_mir(module MirModule) String {
+export fn print_mir(module &MirModule) String {
 	var lines = List[String]()
 
 	for f in module.funcs {

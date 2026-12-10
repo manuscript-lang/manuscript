@@ -7,7 +7,7 @@ import (
 
 // The module name below `@std/` without its package folder and extension: `net/http.ms`
 // is `http`.
-fn module_stem(name String) String {
+fn module_stem(name &String) String {
 	path := if name.ends_with(".ms") {
 		name.slice(0, name.length() - 3)
 	} else {
@@ -25,7 +25,7 @@ fn module_stem(name String) String {
 	return path
 }
 
-fn after_last_slash(text String) String {
+fn after_last_slash(text &String) String {
 	at := text.last_index_of("/")
 	if at == null { return text.clone() }
 
@@ -35,7 +35,7 @@ fn after_last_slash(text String) String {
 // The bundled module a missing module path most likely meant: the same file under
 // another folder, else the one whose stem is closest. `written` is the path below
 // `@std/`.
-fn suggest_module(cx Checker, written String) String? {
+fn suggest_module(cx &Checker, written &String) String? {
 	names := cx.std_exports.modules.map(sm => sm.slice(5, sm.length()).clone())
 	stems := names.map(n => module_stem(n))
 	closest := suggest_closest(module_stem(written), stems)
@@ -53,7 +53,7 @@ fn suggest_module(cx Checker, written String) String? {
 
 // What follows "unknown standard module" for a path no bundled module has, when `name`
 // was imported from it: the module that fits it, else the one that exports `name`.
-export fn unknown_module_hint(cx Checker, spec, name String) String {
+export fn unknown_module_hint(cx &Checker, spec, name &String) String {
 	written := if spec.starts_with("@std/") {
 		spec.slice(5, spec.length())
 	} else {
@@ -76,7 +76,7 @@ export fn unknown_module_hint(cx Checker, spec, name String) String {
 	return ""
 }
 
-export fn import_point(source String) Int {
+export fn import_point(source &String) Int {
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var offset = 0

@@ -169,6 +169,17 @@ static inline bool ms_ty_is(const MsTyTable *table, MsTy ty, MsBuiltin builtin) 
   return ms_ty_row(table, ty)->builtin == (uint8_t)builtin;
 }
 
+/* A value that copies and owns nothing: a number, Bool, Void, a raw pointer, a C function or an optional of one. It has
+ * no mode, since nothing can be taken or lent (`ms_class_of` in own/ builds on this). */
+bool ms_ty_is_plain_scalar(const MsTyTable *table, MsTy ty);
+/* A plain value is copied whether the callee takes or borrows it, so a parameter of one never records `move`. */
+uint8_t ms_ty_param_flags(const MsTyTable *table, uint8_t flags, MsTy ty);
+
+/* Writes a parameter's mode as a signature shows it: `hold `, `move ` (a callback), `var `, then `&` for a borrowed one. */
+void ms_ty_show_param_mode(MsStrBuild *out, const MsTyTable *table, uint8_t flags, MsTy ty);
+/* True when a parameter written with `flags` and type `ty` is shown with `&`: it borrows a value that owns something. */
+bool ms_ty_param_borrows(const MsTyTable *table, uint8_t flags, MsTy ty);
+
 static inline bool ms_ty_is_invalid(const MsTyTable *table, MsTy ty) {
   return ms_ty_kind(table, ty) == MS_TY_INVALID;
 }

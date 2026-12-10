@@ -73,7 +73,7 @@ fn msstd_decimal_split(value Decimal, var exp Int) BigInt {
 
 // Stores the nonnegative `trimmed` coefficient, negated when `neg`, with exponent `exp`
 // in `out`; 2 when memory for the conversion is unavailable.
-fn store_coeff(hold trimmed BigInt, neg Bool, exp Int, var out Decimal) UInt8 {
+fn store_coeff(hold trimmed &BigInt, neg Bool, exp Int, var out Decimal) UInt8 {
 	p := msstd_big_bn(trimmed)
 	buf := c_memory[UInt8](16)
 
@@ -104,7 +104,7 @@ fn store_coeff(hold trimmed BigInt, neg Bool, exp Int, var out Decimal) UInt8 {
 	return 0
 }
 
-fn msstd_decimal_from_big(hold coeff BigInt, exp Int, var out Decimal) UInt8 {
+fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out Decimal) UInt8 {
 	s := coeff.sign()
 
 	if s == 0 {
@@ -136,7 +136,7 @@ DEC_MIN_Q := -6176
 
 // `dig` (`n` digits, no trailing zeros) as a plain decimal with adjusted exponent
 // `adj_exp`.
-fn plain_notation(prefix, dig String, n UInt, adj_exp Int) String {
+fn plain_notation(prefix, dig &String, n UInt, adj_exp Int) String {
 	pt := adj_exp + 1
 	if pt <= 0 { return prefix + "0." + "0".repeat((-pt).to_uint64() or 0) + dig }
 
@@ -222,7 +222,7 @@ export fn msstd_decimal_compare(left, right Decimal) Int {
 	return ca.compare(cb * pow10(eb - ea))
 }
 
-fn ov_fault(op String, left, right Decimal) Void {
+fn ov_fault(op &String, left, right Decimal) Void {
 	lt := msstd_decimal_to_string(left)
 	rt := msstd_decimal_to_string(right)
 	msrt_post_fault(
@@ -231,7 +231,7 @@ fn ov_fault(op String, left, right Decimal) Void {
 	)
 }
 
-fn round_dec_big(hold coeff BigInt, exp Int, var out Decimal) Bool {
+fn round_dec_big(hold coeff &BigInt, exp Int, var out Decimal) Bool {
 	s := coeff.sign()
 
 	if s == 0 {
@@ -278,7 +278,7 @@ type Scaled {
 // The exact sum of `ca` * 10^`ea` and `cb` * 10^`eb`, or, when the exponents are over
 // 38 digits apart, a sum that keeps only the sign of the smaller term, which rounds the
 // same.
-fn aligned_sum(hold ca BigInt, ea Int, hold cb BigInt, eb Int) Scaled {
+fn aligned_sum(hold ca &BigInt, ea Int, hold cb &BigInt, eb Int) Scaled {
 	if ea == eb { return Scaled(coeff: ca + cb, exp: ea) }
 
 	top_a := ea + signed(ca.abs().to_string().length()) - 1
@@ -392,7 +392,7 @@ fn rounds_up(mode RoundingMode, rem_cmp_half Int, odd, neg Bool) Bool {
 	}
 }
 
-fn rounded_scaled(hold coeff BigInt, drop Int, mode RoundingMode) BigInt {
+fn rounded_scaled(hold coeff &BigInt, drop Int, mode RoundingMode) BigInt {
 	neg := coeff.sign() < 0
 
 	if drop > 34 {

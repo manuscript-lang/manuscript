@@ -50,7 +50,7 @@ export fn header_token_byte(b Int) Bool {
 	return b >= 0 and b < 256 and CANON_LOWER[b] != 0
 }
 
-export fn header_valid_name_range(hold b Bytes, off, len UInt) Bool {
+export fn header_valid_name_range(hold b &Bytes, off, len UInt) Bool {
 	if len == 0 or off + len > b.length() { return false }
 
 	var i UInt = off
@@ -65,11 +65,11 @@ export fn header_valid_name_range(hold b Bytes, off, len UInt) Bool {
 	return true
 }
 
-export fn header_valid_name(hold b Bytes) Bool {
+export fn header_valid_name(hold b &Bytes) Bool {
 	return header_valid_name_range(b, 0, b.length())
 }
 
-export fn header_valid_value_range(hold b Bytes, off, len UInt) Bool {
+export fn header_valid_value_range(hold b &Bytes, off, len UInt) Bool {
 	if len == 0 { return true }
 	if off + len > b.length() { return false }
 
@@ -86,7 +86,7 @@ export fn header_valid_value_range(hold b Bytes, off, len UInt) Bool {
 	return true
 }
 
-export fn header_eq_ci_range(hold a Bytes, aoff, alen UInt, hold b Bytes) Bool {
+export fn header_eq_ci_range(hold a &Bytes, aoff, alen UInt, hold b &Bytes) Bool {
 	blen UInt := b.length()
 	if alen != blen or aoff + alen > a.length() { return false }
 
@@ -106,18 +106,18 @@ export fn header_eq_ci_range(hold a Bytes, aoff, alen UInt, hold b Bytes) Bool {
 	return true
 }
 
-export fn header_eq_ci(hold a Bytes, b String) Bool {
+export fn header_eq_ci(hold a &Bytes, b &String) Bool {
 	return header_eq_ci_range(a, 0, a.length(), b.view_bytes())
 }
 
 // Header values must be free of control bytes and valid UTF-8.
-export fn header_valid_text(hold value Bytes) Bool {
+export fn header_valid_text(hold value &Bytes) Bool {
 	return header_valid_value_range(value, 0, value.length()) and is_valid(value)
 }
 
 // Title-cases a token name (`content-type` -> `Content-Type`); other names pass
 // through.
-export fn header_canonical_name(name Bytes) String {
+export fn header_canonical_name(name &Bytes) String {
 	if not header_valid_name(name) { return name.decode_utf8() or "" }
 
 	var out = BytesBuilder()
@@ -126,7 +126,7 @@ export fn header_canonical_name(name Bytes) String {
 	return out.build().decode_utf8() or ""
 }
 
-export fn header_ascii_lower_text(text String) String {
+export fn header_ascii_lower_text(text &String) String {
 	raw := text.view_bytes()
 	var out = BytesBuilder()
 	out.reserve(raw.length())
@@ -137,7 +137,7 @@ export fn header_ascii_lower_text(text String) String {
 }
 
 export fn header_store_append_canonical(
-	var out BytesBuilder, hold src Bytes, off, len UInt
+	var out BytesBuilder, hold src &Bytes, off, len UInt
 ) Void {
 	if len == 0 or off + len > src.length() { return }
 
@@ -178,7 +178,7 @@ export fn header_store_reset(var store HeaderStore) Void {
 	store.vals.clear()
 }
 
-export fn header_store_clone(hold store HeaderStore) HeaderStore {
+export fn header_store_clone(hold store &HeaderStore) HeaderStore {
 	var blob = BytesBuilder()
 	blen UInt := store.blob.length()
 
@@ -192,7 +192,7 @@ export fn header_store_clone(hold store HeaderStore) HeaderStore {
 	)
 }
 
-export fn header_store_find_group(hold store HeaderStore, hold name Bytes) UInt {
+export fn header_store_find_group(hold store &HeaderStore, hold name &Bytes) UInt {
 	gcount UInt := store.groups.length() / 4
 	nlen UInt := name.length()
 	if gcount == 0 { return NO_POS }
@@ -227,7 +227,7 @@ fn append_val_pair(var store HeaderStore, g, voff, vlen UInt) Void {
 	store.groups[g * 4 + 3] = store.groups[g * 4 + 3] + 1
 }
 
-fn add_raw(var store HeaderStore, hold name, value Bytes) Void {
+fn add_raw(var store HeaderStore, hold name, value &Bytes) Void {
 	g UInt := header_store_find_group(store, name)
 
 	if g != NO_POS {
@@ -252,7 +252,7 @@ fn add_raw(var store HeaderStore, hold name, value Bytes) Void {
 	store.groups.append(1)
 }
 
-export fn header_store_append(var store HeaderStore, name String, value Bytes) Void! {
+export fn header_store_append(var store HeaderStore, name &String, value &Bytes) Void! {
 	nb := name.view_bytes()
 	if not header_valid_name(nb) {
 		return error(invalid_input())
@@ -261,7 +261,7 @@ export fn header_store_append(var store HeaderStore, name String, value Bytes) V
 	add_raw(store, nb, value)
 }
 
-export fn header_store_remove(var store HeaderStore, name String) Bool {
+export fn header_store_remove(var store HeaderStore, name &String) Bool {
 	nb := name.view_bytes()
 	g UInt := header_store_find_group(store, nb)
 	if g == NO_POS { return false }
@@ -279,7 +279,7 @@ export fn header_store_remove(var store HeaderStore, name String) Bool {
 	return true
 }
 
-export fn header_store_set(var store HeaderStore, name, value String) Void {
+export fn header_store_set(var store HeaderStore, name, value &String) Void {
 	nb := name.view_bytes()
 	vb := value.view_bytes()
 	g UInt := header_store_find_group(store, nb)
@@ -308,11 +308,11 @@ export fn header_store_set(var store HeaderStore, name, value String) Void {
 	}
 }
 
-export fn header_store_contains(hold store HeaderStore, name String) Bool {
+export fn header_store_contains(hold store &HeaderStore, name &String) Bool {
 	return header_store_find_group(store, name.view_bytes()) != NO_POS
 }
 
-export fn header_store_first_utf8(hold store HeaderStore, name String) String? {
+export fn header_store_first_utf8(hold store &HeaderStore, name &String) String? {
 	g UInt := header_store_find_group(store, name.view_bytes())
 	if g == NO_POS { return null }
 
@@ -335,7 +335,7 @@ export fn header_store_first_utf8(hold store HeaderStore, name String) String? {
 	return null
 }
 
-export fn header_store_values(hold store HeaderStore, name String) List[Bytes]? {
+export fn header_store_values(hold store &HeaderStore, name &String) List[Bytes]? {
 	g UInt := header_store_find_group(store, name.view_bytes())
 	if g == NO_POS { return null }
 
@@ -357,7 +357,7 @@ export fn header_store_values(hold store HeaderStore, name String) List[Bytes]? 
 	return out
 }
 
-export fn header_store_names(hold store HeaderStore) List[String] {
+export fn header_store_names(hold store &HeaderStore) List[String] {
 	gcount UInt := store.groups.length() / 4
 	var out List[String] = []
 	if gcount == 0 { return out }
@@ -384,7 +384,7 @@ fn append_zeros(var list List[UInt], n UInt) Void {
 }
 
 export fn header_store_from_spans(
-	hold raw Bytes, spans List[UInt], count UInt, var store HeaderStore
+	hold raw &Bytes, spans &List[UInt], count UInt, var store HeaderStore
 ) Void {
 	header_store_reset(store)
 	if count == 0 { return }
@@ -439,7 +439,7 @@ export fn header_store_from_spans(
 	store.vals.truncate(vc * 2)
 }
 
-export fn header_store_is_text(hold store HeaderStore) Bool {
+export fn header_store_is_text(hold store &HeaderStore) Bool {
 	blen UInt := store.blob.length()
 	if blen == 0 { return true }
 
@@ -490,7 +490,7 @@ export type HeaderCounts {
 // live in `src`. `canon` says the probe and every group name are already in canonical
 // case; otherwise both compare as if they were.
 export fn header_search(
-	hold groups List[UInt], gc UInt, hold src, probe Bytes, canon Bool
+	hold groups &List[UInt], gc UInt, hold src, probe &Bytes, canon Bool
 ) GroupSearch {
 	var low UInt = 0
 	var high = gc
@@ -511,7 +511,7 @@ export fn header_search(
 // Inserts at group index `at`, which has room, the group named `noff`/`nlen` whose one
 // value is value `n.vc`.
 export fn header_insert_group(
-	var groups List[UInt], n HeaderCounts, at, noff, nlen UInt
+	var groups List[UInt], n &HeaderCounts, at, noff, nlen UInt
 ) Void {
 	var mg = n.gc
 
@@ -540,7 +540,7 @@ export fn header_remove_group(var groups List[UInt], gc, g UInt) Void {
 // Moves the values from index `at` up one slot, which the caller made room for, and the
 // starts of the groups other than `g` with them.
 export fn header_open_value(
-	var groups, vals List[UInt], n HeaderCounts, g, at UInt
+	var groups, vals List[UInt], n &HeaderCounts, g, at UInt
 ) Void {
 	var mv = n.vc
 
@@ -559,7 +559,7 @@ export fn header_open_value(
 // Removes `count` values from index `from`; the starts of the groups after them move
 // down.
 export fn header_drop_values(
-	var groups, vals List[UInt], n HeaderCounts, from, count UInt
+	var groups, vals List[UInt], n &HeaderCounts, from, count UInt
 ) Void {
 	for mv in from..n.vc - count {
 		vals[mv * 2] = vals[(mv + count) * 2]
@@ -577,7 +577,7 @@ fn cmp_len(alen, blen UInt) Int {
 	return if alen < blen { -1 } else { 1 }
 }
 
-fn cmp_exact(hold a, b Bytes) Int {
+fn cmp_exact(hold a, b &Bytes) Int {
 	n := if a.length() < b.length() { a.length() } else { b.length() }
 
 	for i in 0..n {
@@ -590,7 +590,7 @@ fn cmp_exact(hold a, b Bytes) Int {
 
 // Compares as if both names were in canonical case ("content-type" equals
 // "Content-Type").
-fn cmp_canon(hold a, b Bytes) Int {
+fn cmp_canon(hold a, b &Bytes) Int {
 	n := if a.length() < b.length() { a.length() } else { b.length() }
 	var a_up = true
 	var b_up = true

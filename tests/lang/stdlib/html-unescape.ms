@@ -51,13 +51,13 @@ test "HTML numeric references use replacement rules" {
 	expect_equal(unescape("&#x10FFFF;"), "\u{10ffff}")?
 }
 
-fn apply[T, U](text T, operation fn(T) U) U {
+fn apply[T, U](text &T, operation fn(&T) U) U {
 	return operation(text)
 }
 
 test "HTML unescape stored and generic calls preserve labels" {
 	convert := unescape
-	typed fn(String) String := unescape
+	typed fn(&String) String := unescape
 	expect_false(convert("&lt;") != "<" or typed("&gt;") != ">")?
 	expect_equal(apply[String, String]("&amp;", unescape), "&")?
 }

@@ -32,7 +32,7 @@ type Yard {
 	front, back Gate
 }
 
-fn pick(move y Yard) Gate {
+fn pick(y Yard) Gate {
 	return y.back
 }
 
@@ -46,7 +46,7 @@ fn swapped() Yard {
 	return Yard(y.back, y.front)
 }
 
-fn keep_gate(move g Gate) Void {
+fn keep_gate(g Gate) Void {
 	void g.id
 }
 
@@ -67,13 +67,13 @@ fn narrowed() Gate {
 	return Gate(0)
 }
 
-fn both(move r Room) List[Door] {
+fn both(r Room) List[Door] {
 	var xs List[Door] = []
 	xs.append(r.second)
 	return xs
 }
 
-fn branch(move r Room, flag Bool) List[Door] {
+fn branch(r Room, flag Bool) List[Door] {
 	var xs List[Door] = []
 	if flag {
 		xs.append(r.first)

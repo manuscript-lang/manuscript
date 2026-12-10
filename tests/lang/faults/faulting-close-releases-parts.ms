@@ -23,12 +23,12 @@ fn move Holder.close() Void! {
 	}
 }
 
-fn hold_then_break(move label String) Void {
+fn hold_then_break(label String) Void {
 	holder := Holder(label, true)
 	void holder.breaks
 }
 
-fn hold_fault_and_break(move label String) Void {
+fn hold_fault_and_break(label String) Void {
 	holder := Holder(label, true)
 	panic("body fault")
 	void holder.breaks
@@ -44,7 +44,7 @@ fn move Door.close() Void! {
 	if self.fail { panic("capture close panic") }
 }
 
-fn captured(move label String) fn() UInt {
+fn captured(label String) fn() UInt {
 	door := Door(label, true)
 	return () => door.label.length()
 }
@@ -54,17 +54,17 @@ type Envelope {
 	callback fn() UInt
 }
 
-fn replace_old_capture(move label String) Void {
+fn replace_old_capture(label String) Void {
 	var items = [Envelope(label.clone(), captured(label.clone()))]
 	items.set(0, Envelope(label, () => 4))
 }
 
-fn drop_capture(move label String) Void {
+fn drop_capture(label String) Void {
 	action := captured(label)
 	void action()
 }
 
-fn temporary_list(move label String) Void {
+fn temporary_list(label String) Void {
 	_old := [Door(label.clone(), false)].replace(0, Door(label, true))
 }
 
@@ -77,17 +77,17 @@ enum Choice {
 	Empty
 }
 
-fn shelf_close(move label String) Void {
+fn shelf_close(label String) Void {
 	shelf := Shelf(Holder(label, true))
 	void shelf.slot
 }
 
-fn choice_close(label String) Void {
+fn choice_close(label &String) Void {
 	choice := Choice.Held(Holder(label.clone(), true), f"{label} and a note")
 	void choice
 }
 
-fn optional_close_during_fault(move label String) Void {
+fn optional_close_during_fault(label String) Void {
 	var held Holder? = Holder(label, true)
 	panic("body fault")
 	void held
@@ -151,7 +151,7 @@ test "a faulting optional close during a pending fault releases the payload" {
 	))?
 }
 
-fn remove_out_of_range(move label String) Void {
+fn remove_out_of_range(label String) Void {
 	var items = [Envelope(label, () => 1)]
 	items.remove(5)
 }
@@ -166,7 +166,7 @@ test "an index fault of an in-place list edit releases the list" {
 	)?
 }
 
-fn set_out_of_range(move label String) Void {
+fn set_out_of_range(label String) Void {
 	var items = [Envelope(label.clone(), () => 1)]
 	items.set(5, Envelope(label, () => 2))
 }
@@ -175,7 +175,7 @@ test "an index fault of set releases the incoming element" {
 	expect_true(faults(() => set_out_of_range("a set label that needs a heap block")))?
 }
 
-fn insert_out_of_range(move label String) Void {
+fn insert_out_of_range(label String) Void {
 	var items = [Envelope(label.clone(), () => 1)]
 	items.insert(5, Envelope(label, () => 2))
 }
@@ -190,7 +190,7 @@ test "an index fault of insert releases the incoming element" {
 	)?
 }
 
-fn replace_out_of_range(move label String) Void {
+fn replace_out_of_range(label String) Void {
 	var items = [label.clone()]
 	void items.replace(5, label)
 }
@@ -205,7 +205,7 @@ test "an index fault of replace releases the incoming element" {
 	)?
 }
 
-fn splice_out_of_range(move label String) Void {
+fn splice_out_of_range(label String) Void {
 	var items = [label.clone()]
 	items.splice(5, 0, [label])
 }
@@ -220,7 +220,7 @@ test "a range fault of splice releases the replacement" {
 	)?
 }
 
-fn fill_out_of_range(move label String) Void {
+fn fill_out_of_range(label String) Void {
 	var items = [label.clone()]
 	items.fill(label, 0, 9)
 }
@@ -229,7 +229,7 @@ test "a range fault of fill releases the value" {
 	expect_true(faults(() => fill_out_of_range("a fill label that needs a heap block")))?
 }
 
-fn fill_empty_range(move label String) Void {
+fn fill_empty_range(label String) Void {
 	var items = [label.clone()]
 	items.fill(label, 0, 0)
 }

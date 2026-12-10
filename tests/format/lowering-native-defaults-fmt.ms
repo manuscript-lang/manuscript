@@ -10,21 +10,21 @@ import (
 	Duration from "@std/time.ms",
 )
 
-fn direct_explicit(data Bytes) String => base64_encode(data, false)
+fn direct_explicit(data &Bytes) String => base64_encode(data, false)
 
-fn direct_omitted(data Bytes) String => base64_encode(data)
+fn direct_omitted(data &Bytes) String => base64_encode(data)
 
-fn bound_explicit(data Bytes) String {
+fn bound_explicit(data &Bytes) String {
 	encode := base64_encode
 	return encode(data, false)
 }
 
-fn bound_omitted(data Bytes) String {
+fn bound_omitted(data &Bytes) String {
 	encode := base64_encode
 	return encode(data)
 }
 
-fn encode_bind() fn(Bytes, Bool, Bool) String => base64_encode
+fn encode_bind() fn(&Bytes, Bool, Bool) String => base64_encode
 
 fn csv_explicit() CsvOptions => CsvOptions(",", "\n")
 
@@ -38,19 +38,19 @@ fn command_omitted() CommandOutput! {
 	return run("", []).wait()
 }
 
-fn command_bind() fn(String, List[String], Bytes, Int?, Duration?) CommandOutput! {
+fn command_bind() fn(&String, &List[String], &Bytes, Int?, &Duration?) CommandOutput! {
 	return run
 }
 
-fn filesystem_explicit(data Bytes) Void! {
+fn filesystem_explicit(data &Bytes) Void! {
 	return write_file_bytes("", data, false).wait()
 }
 
-fn filesystem_omitted(data Bytes) Void! {
+fn filesystem_omitted(data &Bytes) Void! {
 	return write_file_bytes("", data).wait()
 }
 
-fn filesystem_bind() fn(String, Bytes, Bool) Void! {
+fn filesystem_bind() fn(&String, &Bytes, Bool) Void! {
 	return fs.write_file
 }
 // expect-format: unchanged

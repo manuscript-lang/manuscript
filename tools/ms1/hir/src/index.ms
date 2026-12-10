@@ -47,7 +47,7 @@ export type WorkspaceIndex {
 	diags List[String]
 }
 
-fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
+fn collect_module_symbols(mod &Module, var pool TypePool) ModuleSymbols {
 	ast := mod.ast
 	var decls = Map[String, SymbolEntry]()
 	var methods = Map[String, List[String]]()
@@ -183,7 +183,7 @@ fn collect_module_symbols(mod Module, var pool TypePool) ModuleSymbols {
 	)
 }
 
-fn find_enum_case_owner(syms ModuleSymbols, case_name String) Bool {
+fn find_enum_case_owner(syms &ModuleSymbols, case_name &String) Bool {
 	for entry in syms.enum_cases.entries() {
 		for c in entry.value {
 			if c == case_name { return true }
@@ -192,7 +192,7 @@ fn find_enum_case_owner(syms ModuleSymbols, case_name String) Bool {
 	return false
 }
 
-export fn build_workspace_index(graph ProjectGraph) WorkspaceIndex {
+export fn build_workspace_index(graph &ProjectGraph) WorkspaceIndex {
 	var pool = type_pool_new()
 	var mods = List[ModuleSymbols]()
 	var diags = List[String]()

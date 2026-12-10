@@ -27,7 +27,7 @@ test "UTF8 validity checks the complete buffer without replacement" {
 	}
 }
 
-fn expect_scalar(actual Utf8Decode, value, width UInt) Void! {
+fn expect_scalar(actual &Utf8Decode, value, width UInt) Void! {
 	decoded := expect_value(actual.scalar())?
 	expect_equal(decoded.scalar, value.to_int() or 0)?
 	return expect_equal(decoded.width, width)
