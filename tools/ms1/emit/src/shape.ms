@@ -72,7 +72,7 @@ export type EmitCtx {
 export fn emit_ctx_single() EmitCtx => EmitCtx(multi: false, plan: empty_cgu_plan())
 
 export fn emit_ctx_single_indexed(
-	move fn_name_to_idx Map[String, Int], move boxed_ifaces Set[Int]
+	fn_name_to_idx Map[String, Int], boxed_ifaces Set[Int]
 ) EmitCtx => EmitCtx(
 	multi: false,
 	plan: MirCguPlan(
@@ -85,7 +85,7 @@ export fn emit_ctx_single_indexed(
 	has_fn_index: true,
 )
 
-export fn emit_ctx_multi(plan MirCguPlan) EmitCtx => EmitCtx(
+export fn emit_ctx_multi(plan &MirCguPlan) EmitCtx => EmitCtx(
 	multi: true,
 	plan: MirCguPlan(
 		multi: plan.multi, cgus: [], fn_symbols: plan.fn_symbols.clone(),
@@ -98,7 +98,7 @@ export fn emit_ctx_multi(plan MirCguPlan) EmitCtx => EmitCtx(
 )
 
 export fn emit_ctx_multi_indexed(
-	plan MirCguPlan, move boxed_ifaces Set[Int]
+	plan &MirCguPlan, boxed_ifaces Set[Int]
 ) EmitCtx => EmitCtx(
 	multi: true,
 	plan: MirCguPlan(
@@ -113,21 +113,21 @@ export fn emit_ctx_multi_indexed(
 	has_fn_index: true,
 )
 
-export fn ctx_struct_name(ctx EmitCtx, module MirModule, si Int) String {
+export fn ctx_struct_name(ctx &EmitCtx, module &MirModule, si Int) String {
 	if ctx.multi and si >= 0 and si < ctx.plan.struct_ir_names.length() {
 		return ctx.plan.struct_ir_names[si].clone()
 	}
 	return module.structs[si].name.clone()
 }
 
-export fn ctx_enum_name(ctx EmitCtx, module MirModule, ei Int) String {
+export fn ctx_enum_name(ctx &EmitCtx, module &MirModule, ei Int) String {
 	if ctx.multi and ei >= 0 and ei < ctx.plan.enum_ir_names.length() {
 		return ctx.plan.enum_ir_names[ei].clone()
 	}
 	return module.enums[ei].name.clone()
 }
 
-export fn ctx_fn_sym(ctx EmitCtx, module MirModule, f_idx Int) String {
+export fn ctx_fn_sym(ctx &EmitCtx, module &MirModule, f_idx Int) String {
 	if ctx.multi and f_idx >= 0 and f_idx < ctx.plan.fn_symbols.length() {
 		sym := ctx.plan.fn_symbols[f_idx]
 		if not sym.is_empty() { return f"@{sym}" }
@@ -136,7 +136,7 @@ export fn ctx_fn_sym(ctx EmitCtx, module MirModule, f_idx Int) String {
 	return f"@ms_fn_{module.funcs[f_idx].name}"
 }
 
-export fn ctx_fn_sym_by_name(ctx EmitCtx, name String) String {
+export fn ctx_fn_sym_by_name(ctx &EmitCtx, name &String) String {
 	if ctx.multi {
 		found := cgu_fn_symbol_by_name(ctx.plan, name)
 		if found != null and not found.is_empty() { return f"@{found}" }
@@ -145,27 +145,27 @@ export fn ctx_fn_sym_by_name(ctx EmitCtx, name String) String {
 	return f"@ms_fn_{name}"
 }
 
-export fn ctx_vtable_sym(ctx EmitCtx, module MirModule, cty, isid UInt32) String {
+export fn ctx_vtable_sym(ctx &EmitCtx, module &MirModule, cty, isid UInt32) String {
 	if ctx.multi { return f"@{cgu_vtable_sym(module, ctx.plan, cty, isid)}" }
 	return f"@.vtable.{cty}.{isid}"
 }
 
-export fn ctx_shape_sym(ctx EmitCtx, module MirModule, st UInt32) String {
+export fn ctx_shape_sym(ctx &EmitCtx, module &MirModule, st UInt32) String {
 	if ctx.multi { return f"@{cgu_shape_sym(module, ctx.plan, st)}" }
 	return f"@.shape.{st}"
 }
 
-export fn ctx_enum_unit_sym(ctx EmitCtx, ei, ci Int) String {
+export fn ctx_enum_unit_sym(ctx &EmitCtx, ei, ci Int) String {
 	if ctx.multi { return f"@{cgu_enum_unit_sym(ctx.plan, ei, ci)}" }
 	return f"@.enum_unit.{ei}.{ci}"
 }
 
-export fn ctx_sort_cmp_sym(ctx EmitCtx, module MirModule, et UInt32) String {
+export fn ctx_sort_cmp_sym(ctx &EmitCtx, module &MirModule, et UInt32) String {
 	if ctx.multi { return f"@{cgu_sort_cmp_sym(module, ctx.plan, et)}" }
 	return f"@.sortcmp.{et}"
 }
 
-export fn ctx_sort_key(ctx EmitCtx, module MirModule, et UInt32, g_idx Int) String {
+export fn ctx_sort_key(ctx &EmitCtx, module &MirModule, et UInt32, g_idx Int) String {
 	if ctx.multi {
 		sc := cgu_sort_cmp_sym(module, ctx.plan, et)
 		eh := if sc.length() > 9 {
@@ -184,12 +184,12 @@ export fn ctx_sort_key(ctx EmitCtx, module MirModule, et UInt32, g_idx Int) Stri
 	return f"{et}.{g_idx}"
 }
 
-export fn ctx_drop_struct_sym(ctx EmitCtx, si Int) String {
+export fn ctx_drop_struct_sym(ctx &EmitCtx, si Int) String {
 	if ctx.multi { return f"@{cgu_drop_struct_sym(ctx.plan, si)}" }
 	return f"@.drop_struct.{si}"
 }
 
-export fn ctx_drop_enum_sym(ctx EmitCtx, ei Int) String {
+export fn ctx_drop_enum_sym(ctx &EmitCtx, ei Int) String {
 	if ctx.multi { return f"@{cgu_drop_enum_sym(ctx.plan, ei)}" }
 	return f"@.drop_enum.{ei}"
 }
@@ -229,12 +229,12 @@ export fn type_desc_sym(ty UInt32) String {
 	return f"@.desc_t.{ty}"
 }
 
-export fn ctx_type_desc_sym(ctx EmitCtx, module MirModule, ty UInt32) String {
+export fn ctx_type_desc_sym(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 	if ctx.multi { return f"@{cgu_type_desc_sym(module, ctx.plan, ty)}" }
 	return type_desc_sym(ty)
 }
 
-export fn ctx_tree_ctor_sym(ctx EmitCtx, module MirModule, ty UInt32) String {
+export fn ctx_tree_ctor_sym(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 	if ctx.multi { return f"@{cgu_tree_ctor_sym(module, ctx.plan, ty)}" }
 	return f"@.json_tree_ctor.{ty}"
 }
@@ -242,7 +242,7 @@ export fn ctx_tree_ctor_sym(ctx EmitCtx, module MirModule, ty UInt32) String {
 // `@.json_tree_ctor.N` (or canonical `@ms_jtc_<hash>` in multi-CGU): moves the payload
 // the runtime parsed into the case `kind` of the value at `out`.
 export fn tree_ctor_ir(
-	module MirModule, ty UInt32, ctx EmitCtx, var lines List[String]
+	module &MirModule, ty UInt32, ctx &EmitCtx, var lines List[String]
 ) Void {
 	ei := (ty - MIR_TY_ENUM_BASE).to_int()
 	en := module.enums[ei]
@@ -288,7 +288,7 @@ export fn tree_ctor_ir(
 	lines.append("}")
 }
 
-export fn llvm_ty_ctx(ctx EmitCtx, module MirModule, ty UInt32) String {
+export fn llvm_ty_ctx(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 	if is_boxed_opt(module, ty) { return "ptr" }
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -353,11 +353,11 @@ export fn llvm_ty_ctx(ctx EmitCtx, module MirModule, ty UInt32) String {
 	return "i64"
 }
 
-export fn llvm_ty(module MirModule, ty UInt32) String => llvm_ty_ctx(
+export fn llvm_ty(module &MirModule, ty UInt32) String => llvm_ty_ctx(
 	emit_ctx_single(), module, ty
 )
 
-fn bytes_literal(bytes List[Int]) String {
+fn bytes_literal(bytes &List[Int]) String {
 	digits := "0123456789ABCDEF"
 	parts := bytes.map(
 		v => f"\\{digits.slice(v / 16, v / 16 + 1)}{digits.slice(v % 16, v % 16 + 1)}"
@@ -369,7 +369,7 @@ fn bytes_literal(bytes List[Int]) String {
 // the table. In multi-CGU mode, emits with external linkage under `ctx_shape_sym` and
 // uses canonical `ctx_type_desc_sym` for all descriptors.
 export fn shape_table_ir_ctx(
-	ctx EmitCtx, module MirModule, ty UInt32, var opts Map[UInt32, Layout],
+	ctx &EmitCtx, module &MirModule, ty UInt32, var opts Map[UInt32, Layout],
 	var ctors Map[UInt32, Bool], var wrappers Set[String], var lines List[String]
 ) Void {
 	var b = ShapeBuild()
@@ -486,7 +486,7 @@ export fn shape_table_ir_ctx(
 }
 
 export fn shape_table_ir(
-	module MirModule, ty UInt32, var opts Map[UInt32, Layout],
+	module &MirModule, ty UInt32, var opts Map[UInt32, Layout],
 	var ctors Map[UInt32, Bool], var lines List[String]
 ) Void {
 	var wrappers = Set[String]()

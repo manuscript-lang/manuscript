@@ -68,7 +68,7 @@ export fn copy_c_bytes(src ConstPtr[UInt8], n UInt) Ptr[UInt8]? {
 	return dst
 }
 
-export fn copy_bytes_slice_to_c(hold b Bytes, off, n UInt) Ptr[UInt8]? {
+export fn copy_bytes_slice_to_c(hold b &Bytes, off, n UInt) Ptr[UInt8]? {
 	alloc_sz := if n > 0 { n } else { 1 }
 	raw := malloc(to_csize(alloc_sz))
 	if raw == null { return null }
@@ -129,7 +129,7 @@ export fn h2_event_free_node(node Ptr[H2EventNode], free_payload Bool) Void {
 	free(node)
 }
 
-export fn push_event(st Ptr[NgH2State], ev H2EventNode) CInt {
+export fn push_event(st Ptr[NgH2State], ev &H2EventNode) CInt {
 	raw := calloc(to_csize(1), to_csize(c_size[H2EventNode]()))
 	if raw == null { return -1 }
 

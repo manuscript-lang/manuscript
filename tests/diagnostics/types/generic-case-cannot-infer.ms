@@ -6,7 +6,7 @@ enum Opt[T] {
 	None
 }
 
-fn count[T](o Opt[T]) Int {
+fn count[T](o &Opt[T]) Int {
 	return 1
 }
 

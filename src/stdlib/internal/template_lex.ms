@@ -13,12 +13,12 @@ export type Tok {
 	kind, text String
 }
 
-fn count_lines(text String) UInt {
+fn count_lines(text &String) UInt {
 	return text.count("\n")
 }
 
 // Whether the scalar that starts at byte `at` is a space, tab or line break.
-fn is_blank_at(text String, at UInt) Bool {
+fn is_blank_at(text &String, at UInt) Bool {
 	code := text.scalar_at(at, -1)
 	return code == 32 or code == 9 or code == 10 or code == 13
 }
@@ -30,7 +30,7 @@ type ActionText {
 	closed Bool
 }
 
-fn read_action(pieces List[String], var index UInt) ActionText {
+fn read_action(pieces &List[String], var index UInt) ActionText {
 	var chunks = List[String]()
 
 	while index < pieces.length() {
@@ -59,7 +59,7 @@ type Trimmed {
 	before, after Bool
 }
 
-fn trim_markers(raw String) Trimmed {
+fn trim_markers(raw &String) Trimmed {
 	var body = raw.clone()
 	var before = false
 	var after = false
@@ -80,7 +80,7 @@ fn trim_markers(raw String) Trimmed {
 	return Trimmed(body: body, before: before, after: after)
 }
 
-export fn tokenize(source String) List[Token]! {
+export fn tokenize(source &String) List[Token]! {
 	var tokens = List[Token]()
 
 	// Splitting once keeps lexing linear: each piece starts right after an opening
@@ -126,15 +126,15 @@ export fn tokenize(source String) List[Token]! {
 	return ok(tokens)
 }
 
-fn is_blank(c String) Bool {
+fn is_blank(c &String) Bool {
 	return c == " " or c == "\t" or c == "\n" or c == "\r"
 }
 
-export fn is_word_start(c String) Bool {
+export fn is_word_start(c &String) Bool {
 	return c == "_" or (c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
 }
 
-fn is_digit(c String) Bool {
+fn is_digit(c &String) Bool {
 	return c >= "0" and c <= "9"
 }
 
@@ -144,7 +144,7 @@ type Lexed {
 	next UInt
 }
 
-fn lex_symbol(chars List[String], i UInt) Lexed? {
+fn lex_symbol(chars &List[String], i UInt) Lexed? {
 	c := chars[i]
 	two := i + 1 < chars.length() and chars[i + 1] == "="
 	if two and "=!<>".contains(c) {
@@ -157,14 +157,14 @@ fn lex_symbol(chars List[String], i UInt) Lexed? {
 	return null
 }
 
-fn unescaped(e String) String {
+fn unescaped(e &String) String {
 	if e == "n" { return "\n" }
 	if e == "t" { return "\t" }
 
 	return e.clone()
 }
 
-fn lex_string(chars List[String], start, line UInt) Lexed! {
+fn lex_string(chars &List[String], start, line UInt) Lexed! {
 	var out = ""
 	var i UInt = start + 1
 
@@ -185,14 +185,14 @@ fn lex_string(chars List[String], start, line UInt) Lexed! {
 	return error(syntax_error(line: line, reason: "unterminated string"))
 }
 
-fn continues_token(kind, c String) Bool {
+fn continues_token(kind, c &String) Bool {
 	if kind == "num" { return is_digit(c) or c == "." }
 	return is_word_start(c) or is_digit(c) or c == "."
 }
 
 // A number or word token: its first character, then every character `kind` continues
 // with.
-fn lex_span(chars List[String], start UInt, move kind String) Lexed {
+fn lex_span(chars &List[String], start UInt, kind String) Lexed {
 	var out = chars[start].clone()
 	var i UInt = start + 1
 
@@ -204,12 +204,12 @@ fn lex_span(chars List[String], start UInt, move kind String) Lexed {
 	return Lexed(tok: Tok(kind: kind, text: out), next: i)
 }
 
-fn starts_number(chars List[String], i UInt) Bool {
+fn starts_number(chars &List[String], i UInt) Bool {
 	if is_digit(chars[i]) { return true }
 	return chars[i] == "-" and i + 1 < chars.length() and is_digit(chars[i + 1])
 }
 
-fn lex_token(chars List[String], i, line UInt) Lexed! {
+fn lex_token(chars &List[String], i, line UInt) Lexed! {
 	symbol := lex_symbol(chars, i)
 	if symbol != null { return ok(symbol) }
 	if chars[i] == "\"" { return lex_string(chars, i, line) }
@@ -219,7 +219,7 @@ fn lex_token(chars List[String], i, line UInt) Lexed! {
 	return error(syntax_error(line: line, reason: "unexpected character"))
 }
 
-export fn lex(text String, line UInt) List[Tok]! {
+export fn lex(text &String, line UInt) List[Tok]! {
 	var toks = List[Tok]()
 	chars := text.chars()
 	var i UInt = 0

@@ -15,7 +15,7 @@ fn sample(width, height UInt, mode ColorMode) Image {
 	return image
 }
 
-fn check_equal(a, b Image) Void! {
+fn check_equal(a, b &Image) Void! {
 	if (
 		a.width != b.width or a.height != b.height or a.mode != b.mode
 		or a.pixels != b.pixels

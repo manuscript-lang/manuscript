@@ -36,14 +36,14 @@ import (
 	tool_ms from "./lib.ms",
 )
 
-fn text_of(data Bytes) String {
+fn text_of(data &Bytes) String {
 	return (data.decode_utf8() or "").clone()
 }
 
 // Replaces the working directory, spelled as the runtime names it or with
 // forward slashes as ms prints it on Windows, with <DIR> and the digits after
 // `"duration_ns": ` with 0, the only value that varies between runs.
-fn normalize(text, dir String) String {
+fn normalize(text, dir &String) String {
 	marker := "\"duration_ns\": "
 	slashed := dir.replace("\\", "/")
 	parts := text.replace(dir, "<DIR>").replace(slashed, "<DIR>").split(marker)
@@ -65,7 +65,7 @@ fn normalize(text, dir String) String {
 }
 
 // Every file under `root` as relative path then normalized content.
-fn tree_of(root, dir String, ignored List[String]) Map[String, String] {
+fn tree_of(root, dir &String, ignored &List[String]) Map[String, String] {
 	var files = Map[String, String]()
 
 	for found in glob(root, GlobOptions(patterns: ["**/*", "**/.*", "**/.*/**"])).get_or(
@@ -93,7 +93,7 @@ fn tree_of(root, dir String, ignored List[String]) Map[String, String] {
 	return files
 }
 
-fn write_text(path, text String) Void {
+fn write_text(path, text &String) Void {
 	void write_file(path, text, replace: true).wait().get()
 }
 
@@ -104,7 +104,7 @@ type Outcome {
 	files Map[String, String]
 }
 
-fn execute(ms, case_dir String) Outcome {
+fn execute(ms, case_dir &String) Outcome {
 	scratch := temporary("ms-cmd-").get()
 	void create_directory(f"{scratch.path()}/work").get()
 
@@ -144,7 +144,7 @@ fn execute(ms, case_dir String) Outcome {
 	)
 }
 
-fn record(case_dir String, outcome Outcome) Void {
+fn record(case_dir &String, outcome &Outcome) Void {
 	expected := f"{case_dir}/expected"
 	void create_directory(f"{expected}/tree", recursive: true).get()
 	write_text(f"{expected}/stdout", outcome.stdout)
@@ -165,14 +165,14 @@ fn record(case_dir String, outcome Outcome) Void {
 	}
 }
 
-fn expected_text(case_dir, name String) String {
+fn expected_text(case_dir, name &String) String {
 	return text_of(
 		read_file(f"{case_dir}/expected/{name}").wait().get_or("".to_bytes())
 	)
 }
 
 // `text` on one line, cut to 400 bytes, for a failure message.
-fn brief(text String) String {
+fn brief(text &String) String {
 	flat := text.replace("\n", "\\n").replace("\r", "\\r")
 	if flat.length() <= 400 { return flat }
 
@@ -180,12 +180,12 @@ fn brief(text String) String {
 }
 
 // A failure message naming the stream and showing both texts.
-fn stream_difference(stream, expected, observed String) String {
+fn stream_difference(stream, expected, observed &String) String {
 	return f"{stream} differs\n  expected: {brief(expected)}\n  observed: {brief(observed)}"
 }
 
 // The first difference between the recorded and the observed outcome, or "".
-fn difference(case_dir String, outcome Outcome) String {
+fn difference(case_dir &String, outcome &Outcome) String {
 	stdout := expected_text(case_dir, "stdout")
 	if stdout != outcome.stdout {
 		return (
@@ -229,7 +229,7 @@ fn difference(case_dir String, outcome Outcome) String {
 	return ""
 }
 
-fn selected(case_dir String, prefixes List[String]) Bool {
+fn selected(case_dir &String, prefixes &List[String]) Bool {
 	if prefixes.is_empty() { return true }
 
 	for prefix in prefixes {
@@ -244,7 +244,7 @@ type Selection {
 	prefixes List[String]
 }
 
-fn selection_of(words List[String]) Selection {
+fn selection_of(words &List[String]) Selection {
 	var only_missing = false
 	var prefixes = List[String]()
 
@@ -260,7 +260,7 @@ fn selection_of(words List[String]) Selection {
 }
 
 // Whether `record --only-missing` leaves `case_dir` alone: it already has a recording.
-fn already_recorded(mode, case_dir String, only_missing Bool) Bool {
+fn already_recorded(mode, case_dir &String, only_missing Bool) Bool {
 	return (
 		mode == "record" and only_missing
 		and access(f"{case_dir}/expected/status", 0).is_ok()
@@ -269,7 +269,7 @@ fn already_recorded(mode, case_dir String, only_missing Bool) Bool {
 
 // Records or replays one case; true when it passed (a recording passes when a second
 // run gives the same answer, or the output is not deterministic).
-fn handle_case(mode, ms, root, case_dir String) Bool {
+fn handle_case(mode, ms, root, case_dir &String) Bool {
 	here := f"{root}/{case_dir}"
 	outcome := execute(f"{ms}", here)
 

@@ -61,7 +61,7 @@ fn clear_decoded(slots Ptr[Void]) Void {
 NO_POS UInt := 18446744073709551615
 
 // Whether the whole request body has been decoded.
-fn body_complete(box ServeEx) Bool {
+fn body_complete(box &ServeEx) Bool {
 	if box.dec_mode == H1_BODY_LENGTH { return box.dec_remaining == 0 }
 	return box.dec_mode == H1_BODY_CHUNKED and box.dec_state == H1_DEC_DONE
 }
@@ -199,7 +199,7 @@ fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[Void]) Bool {
 }
 
 // Ends a chunked response. Returns whether the write worked.
-fn write_last_chunk(box ServeEx, conn Ptr[Void]) Bool {
+fn write_last_chunk(box &ServeEx, conn Ptr[Void]) Bool {
 	end_chunk := "0\r\n\r\n".view_bytes()
 	st := ms_serve_rt_conn_write_ptr(
 		conn, bytes_ptr(end_chunk), end_chunk.length(), box.deadline_ns

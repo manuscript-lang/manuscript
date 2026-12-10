@@ -24,7 +24,7 @@ type Greeting {
 	name String
 }
 
-fn route(request HttpRequest) HttpResponse {
+fn route(request &HttpRequest) HttpResponse {
 	if request.path == "/missing" {
 		return HttpResponse(status: 404, headers: headers(), body: "nope".to_bytes())
 	}
@@ -70,7 +70,7 @@ fn route(request HttpRequest) HttpResponse {
 	)
 }
 
-fn try_append(var fields HttpHeaders, name, value String) Void {
+fn try_append(var fields HttpHeaders, name, value &String) Void {
 	void fields.append(name, value)
 }
 
@@ -102,7 +102,7 @@ test "fetch decodes JSON" {
 	expect_equal(greeting.name, "ada")?
 }
 
-fn json_route(request HttpRequest) HttpResponse {
+fn json_route(request &HttpRequest) HttpResponse {
 	return HttpResponse(
 		status: 200,
 		headers: headers(),

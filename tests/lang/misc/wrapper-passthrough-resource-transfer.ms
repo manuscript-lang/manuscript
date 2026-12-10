@@ -19,25 +19,25 @@ fn move Marker.close() Void! {
 	}
 }
 
-fn result(id Int, log String) Marker! => ok(Marker(id, log.clone()))
+fn result(id Int, log &String) Marker! => ok(Marker(id, log.clone()))
 
-fn optional(id Int, log String) Marker? => Marker(id, log.clone())
+fn optional(id Int, log &String) Marker? => Marker(id, log.clone())
 
-fn transfer_result_local(log String) Void {
+fn transfer_result_local(log &String) Void {
 	original := result(1, log)
 	_kept := original.or_else(cause => error(cause))
 }
 
-fn transfer_result_temporary(log String) Void {
+fn transfer_result_temporary(log &String) Void {
 	_kept := result(2, log).or_else(cause => error(cause))
 }
 
-fn transfer_optional_local(log String) Void {
+fn transfer_optional_local(log &String) Void {
 	original := optional(3, log)
 	_kept := original or null
 }
 
-fn transfer_optional_temporary(log String) Void {
+fn transfer_optional_temporary(log &String) Void {
 	_kept := optional(4, log) or null
 }
 
@@ -58,25 +58,25 @@ fn optional_callback(fail Bool) (fn() Marker?)! {
 	return ok(() => null)
 }
 
-fn result_callback(fail Bool) (fn(move Error) Marker!)! {
+fn result_callback(fail Bool) (fn(Error) Marker!)! {
 	if fail { return error(Error("callback unavailable")) }
 	return ok(cause => error(cause))
 }
 
-fn held_result_temporary(id Int, log String, fail Bool) Void! {
+fn held_result_temporary(id Int, log &String, fail Bool) Void! {
 	_kept := result(id, log).or_else(result_callback(fail)?)
 }
 
-fn held_result_local(id Int, log String, fail Bool) Void! {
+fn held_result_local(id Int, log &String, fail Bool) Void! {
 	original := result(id, log)
 	_kept := original.or_else(result_callback(fail)?)
 }
 
-fn held_optional_temporary(id Int, log String, fail Bool) Void! {
+fn held_optional_temporary(id Int, log &String, fail Bool) Void! {
 	_kept := optional(id, log) or (optional_callback(fail)?)()
 }
 
-fn held_optional_local(id Int, log String, fail Bool) Void! {
+fn held_optional_local(id Int, log &String, fail Bool) Void! {
 	original := optional(id, log)
 	_kept := original or (optional_callback(fail)?)()
 }

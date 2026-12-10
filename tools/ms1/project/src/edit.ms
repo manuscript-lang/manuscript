@@ -28,20 +28,20 @@ type Items {
 	starts List[Int]
 }
 
-fn blank_or_comment(line String) Bool {
+fn blank_or_comment(line &String) Bool {
 	trimmed := line.trim_chars(" \t")
 	return trimmed.is_empty() or trimmed.starts_with("#")
 }
 
 // The first line of the notes directly above `line`, no earlier than `floor`.
-fn prefix_start(lines List[String], line, floor Int) Int {
+fn prefix_start(lines &List[String], line, floor Int) Int {
 	var at = line
 	while at > floor and blank_or_comment(lines[at - 1]) { at -= 1 }
 	return at
 }
 
 // The name of the table a header line opens, or null for any other line.
-fn header_name(line String) String? {
+fn header_name(line &String) String? {
 	trimmed := line.trim_chars(" \t")
 	if not trimmed.starts_with("[") { return null }
 	if trimmed.starts_with("[[") { return "[[" }
@@ -53,7 +53,7 @@ fn header_name(line String) String? {
 }
 
 // The key an entry line starts, or null for any other line.
-fn key_of(line String) String? {
+fn key_of(line &String) String? {
 	trimmed := line.trim_chars(" \t")
 	if trimmed.is_empty() or trimmed.starts_with("#") or trimmed.starts_with("[") {
 		return null
@@ -92,7 +92,7 @@ fn key_of(line String) String? {
 	return key
 }
 
-fn find_header(lines List[String], name String) Int? {
+fn find_header(lines &List[String], name &String) Int? {
 	for i in 0..lines.length() {
 		if header_name(lines[i]) == name { return i }
 	}
@@ -100,7 +100,7 @@ fn find_header(lines List[String], name String) Int? {
 }
 
 // The line ranges of the table `name`, or null when the table is missing.
-fn table_items(lines List[String], name String) Items? {
+fn table_items(lines &List[String], name &String) Items? {
 	header := find_header(lines, name)
 	if header == null { return null }
 
@@ -131,7 +131,7 @@ fn table_items(lines List[String], name String) Items? {
 	return Items(header, keys, bound, starts)
 }
 
-fn key_index(items Items, key String) Int? {
+fn key_index(items &Items, key &String) Int? {
 	for k in 0..items.keys.length() {
 		if items.keys[k] == key { return k + 1 }
 	}
@@ -139,10 +139,10 @@ fn key_index(items Items, key String) Int? {
 }
 
 fn quoted(
-	text String
+	text &String
 ) String => f"\"{text.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
-fn joined(lines List[String], from, to Int) String {
+fn joined(lines &List[String], from, to Int) String {
 	var out = ""
 	for i in from..to {
 		out = f"{out}{lines[i]}\n"
@@ -151,17 +151,17 @@ fn joined(lines List[String], from, to Int) String {
 }
 
 // The text with `with` inserted before line `at`.
-fn insert_lines(lines List[String], at Int, with String) String {
+fn insert_lines(lines &List[String], at Int, with &String) String {
 	return f"{joined(lines, 0, at)}{with}{joined(lines, at, lines.length())}"
 }
 
 // The text with lines [from, to) replaced by `with`.
-fn replace_lines(lines List[String], from, to Int, with String) String {
+fn replace_lines(lines &List[String], from, to Int, with &String) String {
 	return f"{joined(lines, 0, from)}{with}{joined(lines, to, lines.length())}"
 }
 
 // The text with `entry` added to table `name`, creating the table when it is missing.
-fn add_entry(lines List[String], name, entry String) String {
+fn add_entry(lines &List[String], name, entry &String) String {
 	items := table_items(lines, name)
 	if items != null {
 		return insert_lines(lines, items.bound[items.bound.length() - 1], entry)
@@ -172,10 +172,10 @@ fn add_entry(lines List[String], name, entry String) String {
 	return f"{body}{gap}[{name}]\n{entry}"
 }
 
-fn entry_text(name, value String) String => f"{quoted(name)} = {value}\n"
+fn entry_text(name, value &String) String => f"{quoted(name)} = {value}\n"
 
 // Whether `key` is a valid package name: `@` and letters, digits and underscores.
-fn valid_alias(key String) Bool {
+fn valid_alias(key &String) Bool {
 	if key.length() < 2 or not key.starts_with("@") { return false }
 
 	bytes := key.view_bytes()
@@ -193,7 +193,7 @@ fn valid_alias(key String) Bool {
 // The name `ms add` gives a repository URL: its last path segment without `.git` and
 // without a leading `ms-`, so `https://github.com/acme/ms-pg.git` is `@pg`. Null when
 // that is not a valid name.
-export fn default_name(url String) String? {
+export fn default_name(url &String) String? {
 	var trimmed = url.clone()
 	while trimmed.ends_with("/") {
 		trimmed = trimmed.slice(0, trimmed.length() - 1)
@@ -220,7 +220,7 @@ export fn default_name(url String) String? {
 	return if valid_alias(name) { name } else { null }
 }
 
-fn kind_key(kind SourceKind) String {
+fn kind_key(kind &SourceKind) String {
 	if kind == SourceKind.Tag { return "tag" }
 	if kind == SourceKind.Sha { return "sha" }
 
@@ -233,7 +233,7 @@ type Document {
 	crlf Bool
 }
 
-fn read_document(text String) Document! {
+fn read_document(text &String) Document! {
 	var body = text.clone()
 	if body.starts_with("\u{FEFF}") {
 		body = body.slice(3, body.length())
@@ -254,14 +254,14 @@ fn read_document(text String) Document! {
 	return ok(Document(lines, crlf))
 }
 
-fn restored(edited String, crlf Bool) String => if crlf {
+fn restored(edited &String, crlf Bool) String => if crlf {
 	edited.replace("\n", "\r\n")
 } else {
 	edited.clone()
 }
 
 // `text` with the dependency under `[dependencies]`.
-export fn add_dependency(text String, dependency DependencyEdit) String! {
+export fn add_dependency(text &String, dependency &DependencyEdit) String! {
 	document := read_document(text)?
 	items := table_items(document.lines.clone(), "dependencies")
 	if items != null and key_index(items.clone(), dependency.name) != null {
@@ -278,7 +278,7 @@ export fn add_dependency(text String, dependency DependencyEdit) String! {
 }
 
 // `text` allowing `name` the `effects` it declares, under `[effects]`.
-export fn allow_effects(text, name String, effects List[String]) String! {
+export fn allow_effects(text, name &String, effects &List[String]) String! {
 	document := read_document(text)?
 	value := f"[{effects.map(effect => quoted(effect)).join(", ")}]"
 	entry := entry_text(name, value)
@@ -305,7 +305,9 @@ export fn allow_effects(text, name String, effects List[String]) String! {
 
 // Marks the lines of `name` in table `table_name` to drop, when it is there; the table
 // goes too when that empties it.
-fn mark_removal(lines List[String], table_name, name String, var drop List[Bool]) Bool {
+fn mark_removal(
+	lines &List[String], table_name, name &String, var drop List[Bool]
+) Bool {
 	items := table_items(lines, table_name)
 	if items == null { return false }
 
@@ -322,7 +324,7 @@ fn mark_removal(lines List[String], table_name, name String, var drop List[Bool]
 
 // `text` without `name` in `[dependencies]` and `[effects]`; an error when it was not a
 // dependency.
-export fn remove_dependency(text, name String) String! {
+export fn remove_dependency(text, name &String) String! {
 	document := read_document(text)?
 	var drop = document.lines.map(line => false)
 	if not mark_removal(document.lines.clone(), "dependencies", name, drop) {

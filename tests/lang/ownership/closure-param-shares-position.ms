@@ -12,10 +12,10 @@ type Drawn[T] {
 }
 
 type Gen[T] {
-	make fn(move Cursor) Drawn[T]
+	make fn(Cursor) Drawn[T]
 }
 
-fn constant[T Clonable](value T) Gen[T] {
+fn constant[T Clonable](value &T) Gen[T] {
 	own := value.clone()
 	return Gen[T](c => Drawn(own.clone(), c))
 }

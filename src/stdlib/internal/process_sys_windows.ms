@@ -20,6 +20,6 @@ export fn sys_groups() List[UInt]! {
 	return ok([])
 }
 
-export fn sys_set_groups(groups List[UInt]) Void! {
+export fn sys_set_groups(groups &List[UInt]) Void! {
 	return msstd_uv_fail(ENOTSUP, "setgroups", "")
 }

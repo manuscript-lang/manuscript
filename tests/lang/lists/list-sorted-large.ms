@@ -8,7 +8,7 @@ type Entry {
 	label String
 }
 
-fn by_key(left Entry, right Entry) Int {
+fn by_key(left &Entry, right &Entry) Int {
 	return left.key - right.key
 }
 
@@ -16,7 +16,7 @@ fn ascending(left Int, right Int) Int {
 	return left - right
 }
 
-fn alphabetical(left String, right String) Int {
+fn alphabetical(left &String, right &String) Int {
 	if left < right { return -1 }
 	if left > right { return 1 }
 

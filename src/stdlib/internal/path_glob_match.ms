@@ -97,7 +97,7 @@ fn Positions.first() UInt? {
 	return null
 }
 
-fn var Positions.merge(other Positions) Void {
+fn var Positions.merge(other &Positions) Void {
 	if self.words > 0 and other.words > 0 {
 		self.word0 = self.word0 | other.word0
 	}
@@ -115,7 +115,7 @@ fn var Positions.merge(other Positions) Void {
 	}
 }
 
-fn var Positions.assign(other Positions) Void {
+fn var Positions.assign(other &Positions) Void {
 	self.clear()
 	self.merge(other)
 }
@@ -125,7 +125,7 @@ export type Frame {
 	start, len UInt
 }
 
-fn class_matches(atom GlobAtom, c Int) Bool {
+fn class_matches(atom &GlobAtom, c Int) Bool {
 	var inside = false
 
 	for r in atom.ranges {
@@ -139,7 +139,7 @@ fn class_matches(atom GlobAtom, c Int) Bool {
 }
 
 fn step_character(
-	chars List[Int], frame Frame, atom GlobAtom, from Positions, var next Positions
+	chars &List[Int], frame &Frame, atom &GlobAtom, from &Positions, var next Positions
 ) Void {
 	for at in 0..frame.len {
 		if not from.has(at) { continue }
@@ -177,7 +177,8 @@ fn var RepeatState.push(e UInt) Void {
 }
 
 fn repeat_alternative(
-	chars List[Int], frame Frame, alt GlobSeq, var state RepeatState, var next Positions
+	chars &List[Int], frame &Frame, alt &GlobSeq, var state RepeatState,
+	var next Positions
 ) Void {
 	state.reached.clear()
 	seq_ends(chars, frame, alt, state.pos, state.reached)
@@ -191,7 +192,7 @@ fn repeat_alternative(
 }
 
 fn repeat_group(
-	chars List[Int], frame Frame, atom GlobAtom, scratch GroupScratch,
+	chars &List[Int], frame &Frame, atom &GlobAtom, scratch &GroupScratch,
 	var next Positions
 ) Void {
 	n := frame.len
@@ -216,7 +217,7 @@ fn repeat_group(
 }
 
 fn group_accepted(
-	chars List[Int], frame Frame, atom GlobAtom, var scratch GroupScratch
+	chars &List[Int], frame &Frame, atom &GlobAtom, var scratch GroupScratch
 ) Void {
 	scratch.accepted.clear()
 
@@ -228,7 +229,7 @@ fn group_accepted(
 }
 
 fn apply_group(
-	chars List[Int], frame Frame, atom GlobAtom, scratch GroupScratch,
+	chars &List[Int], frame &Frame, atom &GlobAtom, scratch &GroupScratch,
 	var next Positions
 ) Void {
 	if atom.group_kind == 33 {
@@ -248,7 +249,7 @@ fn apply_group(
 }
 
 fn step_group(
-	chars List[Int], frame Frame, atom GlobAtom, from Positions, var next Positions
+	chars &List[Int], frame &Frame, atom &GlobAtom, from &Positions, var next Positions
 ) Void {
 	var scratch = group_scratch_new(frame.len)
 
@@ -261,7 +262,7 @@ fn step_group(
 	}
 }
 
-fn step_star(len UInt, from Positions, var next Positions) Void {
+fn step_star(len UInt, from &Positions, var next Positions) Void {
 	first := from.first()
 	if first == null { return }
 
@@ -271,7 +272,7 @@ fn step_star(len UInt, from Positions, var next Positions) Void {
 }
 
 fn step_atom(
-	chars List[Int], frame Frame, atom GlobAtom, from Positions, var next Positions
+	chars &List[Int], frame &Frame, atom &GlobAtom, from &Positions, var next Positions
 ) Void {
 	match atom.kind {
 		Star => step_star(frame.len, from, next)
@@ -283,7 +284,7 @@ fn step_atom(
 }
 
 fn seq_ends(
-	chars List[Int], frame Frame, seq GlobSeq, from_pos UInt, var out Positions
+	chars &List[Int], frame &Frame, seq &GlobSeq, from_pos UInt, var out Positions
 ) Void {
 	var first = positions_new(frame.len)
 	var second = positions_new(frame.len)
@@ -314,7 +315,7 @@ fn seq_ends(
 	}
 }
 
-export fn matches_whole(chars List[Int], frame Frame, seq GlobSeq) Bool {
+export fn matches_whole(chars &List[Int], frame &Frame, seq &GlobSeq) Bool {
 	var ends = positions_new(frame.len)
 	seq_ends(chars, frame, seq, 0, ends)
 	return ends.has(frame.len)

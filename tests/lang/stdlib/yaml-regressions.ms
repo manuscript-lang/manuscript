@@ -7,7 +7,7 @@ import (
 
 // Regressions: block key.
 
-fn invalid_block_key(source String) Void! {
+fn invalid_block_key(source &String) Void! {
 	cause := expect_error(parse(source))?
 	if cause.kind == "EBADMSG" { return ok() }
 
@@ -52,7 +52,7 @@ test "YAML collection mapping keys remain unsupported" {
 
 // Regressions: colon.
 
-fn object(keys List[String], values List[YamlValue]) YamlValue {
+fn object(keys &List[String], values &List[YamlValue]) YamlValue {
 	var result = Map[String, YamlValue]()
 	for i in 0..keys.length() {
 		result.add(keys[i].clone(), values[i].clone())
@@ -104,7 +104,7 @@ test "YAML flow colon separators retain quoted and empty values" {
 	expect_true(parse("{a:]}").is_error())?
 }
 
-fn invalid_colon(source String) Void! {
+fn invalid_colon(source &String) Void! {
 	cause := expect_error(parse(source))?
 	if cause.kind != "EBADMSG" { return fail(f"expected malformed YAML, got {cause}") }
 
@@ -148,7 +148,7 @@ test "YAML block scalar rejects a separator before a folded paragraph break" {
 
 // Regressions: comment continuation.
 
-fn rejects_continuation(text String) Void! {
+fn rejects_continuation(text &String) Void! {
 	cause := expect_error(parse(text))?
 	if cause.kind != "EBADMSG" { return fail(f"expected InvalidData, got {cause}") }
 
@@ -262,7 +262,7 @@ test "YAML quoted and flow hashes retain their scalar behavior" {
 	)
 }
 
-fn rejects_flow_continuation(text, reason String) Void! {
+fn rejects_flow_continuation(text, reason &String) Void! {
 	cause := expect_error(parse(text))?
 	if cause.kind != "EBADMSG" { return fail(f"expected InvalidData, got {cause}") }
 
@@ -397,7 +397,7 @@ test "YAML flow mappings retain existing empty-key forms" {
 
 // Regressions: error location.
 
-fn error_at(text String, line, column Int) Void! {
+fn error_at(text &String, line, column Int) Void! {
 	cause := expect_error(parse(text))?
 	if cause.kind != "EBADMSG" { return fail(f"expected InvalidData, got {cause}") }
 
@@ -447,7 +447,7 @@ test "YAML compact tab rewrites retain original scalar columns" {
 	error_at("-\t\tkey: ok\n- key: [one", 2, 12)?
 }
 
-fn unsupported_at(text String, line Int) Void! {
+fn unsupported_at(text &String, line Int) Void! {
 	cause := expect_error(parse(text))?
 	if cause.kind != "ENOTSUP" {
 		return fail(f"expected UnsupportedFeature, got {cause}")
@@ -724,11 +724,11 @@ test "YAML flow comment offsets remain scalar based" {
 
 // Regressions: block indentation.
 
-fn text(source, expected String) Void! {
+fn text(source, expected &String) Void! {
 	expect_equal((parse(source)?), YamlValue.StringValue(expected.clone()))?
 }
 
-fn field(source, expected String) Void! {
+fn field(source, expected &String) Void! {
 	want := YamlValue.ObjectValue({"value": YamlValue.StringValue(expected.clone())})
 	expect_equal((parse(source)?), want)?
 }
@@ -981,7 +981,7 @@ test "YAML scalar keys become their text and collection keys are rejected" {
 	unsupported_at("a: 1\n{b: c}: d", 2)?
 }
 
-fn count(text String, want UInt) Void! {
+fn count(text &String, want UInt) Void! {
 	docs := parse_all(text)?
 	expect_equal(docs.length(), want)?
 }

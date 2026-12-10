@@ -20,7 +20,7 @@ type Pair {
 	second Gate
 }
 
-fn shut(move gate Gate) Void! {
+fn shut(gate Gate) Void! {
 	return gate.close()
 }
 

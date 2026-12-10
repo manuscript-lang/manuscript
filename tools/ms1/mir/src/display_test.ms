@@ -8,7 +8,7 @@ import (
 )
 
 // A function `name` that builds the closure function `inner` (or none when -1).
-fn builder(name String, inner Int) MirFunc {
+fn builder(name &String, inner Int) MirFunc {
 	var f = mir_func_new(name.clone(), false, 0, [], MIR_TY_INT)
 	b := f.new_block()
 	var made UInt32 = 0

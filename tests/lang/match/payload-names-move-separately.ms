@@ -10,7 +10,7 @@ type Box {
 	s String
 }
 
-fn show(e Ev) Void {
+fn show(e &Ev) Void {
 	match e {
 		Ev.Named(s, xs) => {
 			print(s)

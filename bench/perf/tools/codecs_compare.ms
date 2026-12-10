@@ -85,19 +85,19 @@ fn failure_cases() List[Failure] {
 	return out
 }
 
-fn stats_line(label String, values List[Float]) String {
+fn stats_line(label &String, values &List[Float]) String {
 	low := values.fold(values[0], fn(a, v Float) Float => if v < a { v } else { a })
 	high := values.fold(values[0], fn(a, v Float) Float => if v > a { v } else { a })
 	return f"{label} [{low.to_fixed(3)},{high.to_fixed(3)}] {median(values).to_fixed(3)}"
 }
 
-fn triple(values List[Float]) String {
+fn triple(values &List[Float]) String {
 	low := values.fold(values[0], fn(a, v Float) Float => if v < a { v } else { a })
 	high := values.fold(values[0], fn(a, v Float) Float => if v > a { v } else { a })
 	return f"{low} {median(values)} {high}"
 }
 
-fn decode(before, after, out String, pairs Int) Void! {
+fn decode(before, after, out &String, pairs Int) Void! {
 	fresh_directory(out)?
 
 	var paths = Map[String, String]()
@@ -170,7 +170,7 @@ fn decode(before, after, out String, pairs Int) Void! {
 	}
 }
 
-fn json_failure(before, after, out String, pairs Int) Void! {
+fn json_failure(before, after, out &String, pairs Int) Void! {
 	fresh_directory(out)?
 
 	var paths = Map[String, String]()

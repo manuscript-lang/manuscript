@@ -38,7 +38,7 @@ THURSDAY := 4
 MONOTONIC_DOMAIN := 1
 ZONE_NAME_MAX UInt := 4096
 
-fn overflow_fault(op_name, left_label, right_label String, left, right Int) Void {
+fn overflow_fault(op_name, left_label, right_label &String, left, right Int) Void {
 	scale := right_label == "factor" or right_label == "divisor"
 	unit := if scale { "" } else { " (nanoseconds)" }
 	panic(
@@ -46,13 +46,13 @@ fn overflow_fault(op_name, left_label, right_label String, left, right Int) Void
 	)
 }
 
-fn range_fault(operation String, value Int) Void {
+fn range_fault(operation &String, value Int) Void {
 	panic(
 		f"{operation}: value (nanoseconds) must be between -9223372036854775807 and {max_int}, found {value}"
 	)
 }
 
-fn checked_add(op_name, left_label, right_label String, left, right Int) Int {
+fn checked_add(op_name, left_label, right_label &String, left, right Int) Int {
 	if (
 		(right > 0 and left > max_int - right) or (right < 0 and left < min_int - right)
 	) {
@@ -63,7 +63,7 @@ fn checked_add(op_name, left_label, right_label String, left, right Int) Int {
 	return left + right
 }
 
-fn checked_subtract(op_name, left_label, right_label String, left, right Int) Int {
+fn checked_subtract(op_name, left_label, right_label &String, left, right Int) Int {
 	if (
 		(right < 0 and left > max_int + right) or (right > 0 and left < min_int + right)
 	) {
@@ -156,25 +156,25 @@ export fn time_duration_to_hours(value Int) Float {
 	return value.to_float() / 3.6e12
 }
 
-fn check_same_clock(a, b Instant) Void {
+fn check_same_clock(a, b &Instant) Void {
 	if a.domain != b.domain {
 		panic("instants belong to different clock domains")
 	}
 }
 
-export fn time_instant_shift(value Instant, duration Int) Instant {
+export fn time_instant_shift(value &Instant, duration Int) Instant {
 	tick := checked_add("Instant.shift", "value", "duration", value.tick, duration)
 	return Instant(domain: value.domain, tick: tick)
 }
 
-export fn time_instant_difference(left, other Instant) Int {
+export fn time_instant_difference(left, other &Instant) Int {
 	check_same_clock(left, other)
 	return checked_subtract(
 		"Instant.difference", "value", "other", left.tick, other.tick
 	)
 }
 
-export fn time_instant_compare(left, other Instant) Int {
+export fn time_instant_compare(left, other &Instant) Int {
 	check_same_clock(left, other)
 	if left.tick > other.tick { return 1 }
 	if left.tick < other.tick { return -1 }
@@ -253,7 +253,7 @@ export type LocalFields {
 	year, month, day, hour, minute, second, nanosecond Int
 }
 
-fn local_seconds(f LocalFields) Int {
+fn local_seconds(f &LocalFields) Int {
 	return (
 		days_from_civil(f.year, f.month, f.day) * SECONDS_PER_DAY + f.hour * 3600
 		+ f.minute * 60 + f.second
@@ -261,20 +261,20 @@ fn local_seconds(f LocalFields) Int {
 }
 
 // Whether the fields name a real date of years 1 through 9999.
-fn date_valid(f LocalFields) Bool {
+fn date_valid(f &LocalFields) Bool {
 	if f.year < 1 or f.year > 9999 or f.month < 1 or f.month > 12 { return false }
 	return f.day >= 1 and f.day <= days_in_month(f.year, f.month)
 }
 
 // Whether the fields name a real time of day.
-fn time_valid(f LocalFields) Bool {
+fn time_valid(f &LocalFields) Bool {
 	if f.hour < 0 or f.hour > 23 or f.minute < 0 or f.minute > 59 { return false }
 	if f.second < 0 or f.second > 59 { return false }
 
 	return f.nanosecond >= 0 and f.nanosecond < NANOS_PER_SECOND
 }
 
-fn fields_valid(f LocalFields) Bool {
+fn fields_valid(f &LocalFields) Bool {
 	return date_valid(f) and time_valid(f)
 }
 
@@ -311,7 +311,7 @@ fn append_padded_digits_list(number Int, width UInt) List[UInt8] {
 	return b.build().values()
 }
 
-fn parse_digits(bytes Bytes, start, stop UInt) Int {
+fn parse_digits(bytes &Bytes, start, stop UInt) Int {
 	var result = 0
 	var i UInt = start
 
@@ -333,7 +333,7 @@ type Fraction {
 }
 
 // Reads the optional `.fraction` of one to nine digits at `at`.
-fn parse_fraction(bytes Bytes, at UInt) Fraction! {
+fn parse_fraction(bytes &Bytes, at UInt) Fraction! {
 	if bytes.get(at).to_int() != 46 { return ok(Fraction(nanos: 0, end: at)) }
 
 	fstart := at + 1
@@ -351,7 +351,7 @@ fn parse_fraction(bytes Bytes, at UInt) Fraction! {
 }
 
 // Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.
-fn parse_offset(bytes Bytes, at UInt) Int! {
+fn parse_offset(bytes &Bytes, at UInt) Int! {
 	rem := bytes.length() - at
 	if rem == 1 and bytes.get(at).to_int() == 90 { return ok(0) }
 	if rem != 6 or bytes.get(at + 3).to_int() != 58 { return error(invalid_data()) }
@@ -363,7 +363,7 @@ fn parse_offset(bytes Bytes, at UInt) Int! {
 }
 
 // Reads the `hh:mm` of an offset at `bytes[at + 1..at + 6]`, in seconds.
-fn parse_clock_offset(bytes Bytes, at UInt, negative Bool) Int! {
+fn parse_clock_offset(bytes &Bytes, at UInt, negative Bool) Int! {
 	off_h := parse_digits(bytes, at + 1, at + 3)
 	off_m := parse_digits(bytes, at + 4, at + 6)
 	if off_h < 0 or off_h > 23 or off_m < 0 or off_m > 59 {
@@ -375,14 +375,14 @@ fn parse_clock_offset(bytes Bytes, at UInt, negative Bool) Int! {
 }
 
 // Whether the punctuation of `YYYY-MM-DDThh:mm:ss` is in place.
-fn has_timestamp_shape(bytes Bytes) Bool {
+fn has_timestamp_shape(bytes &Bytes) Bool {
 	if bytes.get(4).to_int() != 45 or bytes.get(7).to_int() != 45 { return false }
 	if bytes.get(10).to_int() != 84 or bytes.get(13).to_int() != 58 { return false }
 
 	return bytes.get(16).to_int() == 58
 }
 
-export fn time_parse_timestamp(text String) Timestamp! {
+export fn time_parse_timestamp(text &String) Timestamp! {
 	bytes := text.view_bytes()
 	if bytes.length() < 20 or bytes.length() > 35 { return error(invalid_data()) }
 	if not has_timestamp_shape(bytes) { return error(invalid_data()) }
@@ -403,7 +403,7 @@ export fn time_parse_timestamp(text String) Timestamp! {
 	return ok(Timestamp(seconds: unix, nanos: fraction.nanos))
 }
 
-export fn time_timestamp_to_string(value Timestamp) String {
+export fn time_timestamp_to_string(value &Timestamp) String {
 	c := civil_of(value.seconds, value.nanos)
 	var out = BytesBuilder()
 	append_padded(out, c.year, 4)
@@ -445,7 +445,7 @@ fn saturating_local(seconds, offset Int) Int {
 	return seconds + offset
 }
 
-export fn time_timestamp_calendar(value Timestamp, offset Int, zone String) Date {
+export fn time_timestamp_calendar(value &Timestamp, offset Int, zone &String) Date {
 	local := saturating_local(value.seconds, offset)
 	c := civil_of(local, value.nanos)
 	return Date(
@@ -455,7 +455,7 @@ export fn time_timestamp_calendar(value Timestamp, offset Int, zone String) Date
 	)
 }
 
-fn starts_with_ascii(bytes Bytes, at UInt, token Bytes) Bool {
+fn starts_with_ascii(bytes &Bytes, at UInt, token &Bytes) Bool {
 	tlen := token.length()
 	if bytes.length() - at < tlen { return false }
 
@@ -486,7 +486,7 @@ fn append_offset(var out BytesBuilder, offset_seconds Int) Void {
 DATE_TOKENS := ["YYYY", "MM", "DD", "HH", "mm", "ss"]
 
 // The value of the date token `index` of `DATE_TOKENS` in `c`.
-fn date_token_value(c Civil, index UInt) Int {
+fn date_token_value(c &Civil, index UInt) Int {
 	values := [c.year, c.month, c.day, c.hour, c.minute, c.second]
 	return values[index]
 }
@@ -501,7 +501,7 @@ type Rendering {
 }
 
 // Writes the pattern token at `p[at]` and returns how many pattern bytes it covers.
-fn var Rendering.token(p Bytes, at UInt) UInt {
+fn var Rendering.token(p &Bytes, at UInt) UInt {
 	for index in 0..DATE_TOKENS.length() {
 		token := DATE_TOKENS[index].view_bytes()
 		if not starts_with_ascii(p, at, token) { continue }
@@ -532,7 +532,7 @@ fn var Rendering.token(p Bytes, at UInt) UInt {
 }
 
 export fn time_timestamp_format(
-	value Timestamp, pattern String, offset Int, zone String
+	value &Timestamp, pattern &String, offset Int, zone &String
 ) String {
 	var run = Rendering(
 		out: BytesBuilder(),
@@ -545,7 +545,7 @@ export fn time_timestamp_format(
 	return run.out.build().decode_utf8() or ""
 }
 
-export fn time_local_from_calendar(fields LocalFields) Int! {
+export fn time_local_from_calendar(fields &LocalFields) Int! {
 	if not fields_valid(fields) { return error(out_of_range()) }
 	return ok(local_seconds(fields))
 }
@@ -598,7 +598,7 @@ fn zone_payload(data_at, total UInt) Bytes {
 }
 
 // Whether the zone entry at `at` of the embedded database is named `wanted`.
-fn zone_entry_named(at, length UInt, wanted Bytes) Bool {
+fn zone_entry_named(at, length UInt, wanted &Bytes) Bool {
 	if length != wanted.length() { return false }
 	if length == 0 { return true }
 
@@ -609,7 +609,7 @@ fn zone_entry_named(at, length UInt, wanted Bytes) Bool {
 	)
 }
 
-export fn time_zone_data(name String) Bytes {
+export fn time_zone_data(name &String) Bytes {
 	total := ms_tzdata_len()
 	if total < 12 { return Bytes([]) }
 
@@ -635,7 +635,7 @@ export fn time_zone_data(name String) Bytes {
 	return Bytes([])
 }
 
-fn after_zoneinfo(data Bytes, start UInt) UInt? {
+fn after_zoneinfo(data &Bytes, start UInt) UInt? {
 	marker := "zoneinfo/".view_bytes()
 	mlen := marker.length()
 	n := data.length()
@@ -654,7 +654,7 @@ fn after_zoneinfo(data Bytes, start UInt) UInt? {
 	return found
 }
 
-fn finish_prefixed_zone(prefix String, bytes Bytes) String {
+fn finish_prefixed_zone(prefix &String, bytes &Bytes) String {
 	if not is_valid(bytes) { return "" }
 
 	name := bytes.decode_utf8()
@@ -663,7 +663,7 @@ fn finish_prefixed_zone(prefix String, bytes Bytes) String {
 	return prefix + name
 }
 
-fn prefixed_zone(prefix String, bytes Bytes, start UInt) String {
+fn prefixed_zone(prefix &String, bytes &Bytes, start UInt) String {
 	len := bytes.length() - start
 	if len > ZONE_NAME_MAX { return "" }
 	if start == 0 { return finish_prefixed_zone(prefix, bytes) }
@@ -675,7 +675,7 @@ fn prefixed_zone(prefix String, bytes Bytes, start UInt) String {
 }
 
 // The zone named by the `TZ` setting `tz`.
-fn zone_from_env(tz Bytes) String {
+fn zone_from_env(tz &Bytes) String {
 	var start UInt = 0
 	if not tz.is_empty() and tz.get(0).to_int() == 58 { start = 1 }
 	if tz.length() - start > ZONE_NAME_MAX { return "" }
@@ -687,7 +687,7 @@ fn zone_from_env(tz Bytes) String {
 }
 
 // The zone named by the Windows zone setting `wzone`.
-fn zone_from_windows(wzone String) String {
+fn zone_from_windows(wzone &String) String {
 	wbytes := wzone.view_bytes()
 	if wbytes.length() > ZONE_NAME_MAX or not is_valid(wbytes) { return "" }
 

@@ -1,6 +1,6 @@
 // conform: tags=diagnostics,types,generics,functions,tier-core
 // conform: phase=check,parse
-fn size[T Equal](value T) Int {
+fn size[T Equal](value &T) Int {
 	return value.length()
 }
 

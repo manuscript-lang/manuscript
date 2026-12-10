@@ -13,7 +13,7 @@ import (
 	wild from "./gate.ms",
 )
 
-fn show[T](value T) String {
+fn show[T](value &T) String {
 	return f"{value}"
 }
 

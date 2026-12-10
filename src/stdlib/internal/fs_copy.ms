@@ -38,7 +38,7 @@ import (
 
 COPY_CHUNK_BYTES UInt := 65536
 
-fn remove_ignoring_missing(path Bytes) Void! {
+fn remove_ignoring_missing(path &Bytes) Void! {
 	if not valid_fs_bytes(path) { return error(invalid_input()) }
 
 	res := fs_remove(path, false)
@@ -49,7 +49,7 @@ fn remove_ignoring_missing(path Bytes) Void! {
 	}
 }
 
-fn canonical_by_parent(path Bytes) Bytes! {
+fn canonical_by_parent(path &Bytes) Bytes! {
 	if not valid_fs_bytes(path) { return error(invalid_input()) }
 
 	parent := bytes_dirname(path)
@@ -59,7 +59,7 @@ fn canonical_by_parent(path Bytes) Bytes! {
 	return ok(bytes_join(real_parent, bytes_basename(path)))
 }
 
-fn source_canonical(source Bytes, dereference Bool) Bytes! {
+fn source_canonical(source &Bytes, dereference Bool) Bytes! {
 	if not valid_fs_bytes(source) { return error(invalid_input()) }
 
 	if not dereference {
@@ -72,7 +72,7 @@ fn source_canonical(source Bytes, dereference Bool) Bytes! {
 	return msstd_fs_canonicalize(source)
 }
 
-fn resolve_ancestor(ancestor Bytes) Bytes! {
+fn resolve_ancestor(ancestor &Bytes) Bytes! {
 	real := msstd_fs_canonicalize(ancestor)
 	if real.is_ok() { return real }
 
@@ -85,7 +85,7 @@ fn resolve_ancestor(ancestor Bytes) Bytes! {
 	return error(cause.clone())
 }
 
-fn resolve_destination(destination Bytes) Bytes! {
+fn resolve_destination(destination &Bytes) Bytes! {
 	if not valid_fs_bytes(destination) { return error(invalid_input()) }
 
 	var ancestor = destination.clone()
@@ -114,7 +114,7 @@ fn resolve_destination(destination Bytes) Bytes! {
 	return ok(bytes_join(resolved, suffix))
 }
 
-fn destination_state(destination Bytes) FileInfo?! {
+fn destination_state(destination &Bytes) FileInfo?! {
 	if not valid_fs_bytes(destination) { return error(invalid_input()) }
 
 	st := fs_stat(destination, false)
@@ -126,7 +126,7 @@ fn destination_state(destination Bytes) FileInfo?! {
 	return error(cause.clone())
 }
 
-fn copy_link(source, destination Bytes, exists, verbatim Bool) Void! {
+fn copy_link(source, destination &Bytes, exists, verbatim Bool) Void! {
 	target := msstd_fs_read_link(source)?
 	var link = target
 
@@ -144,7 +144,7 @@ type CopyStat {
 	previous FileInfo?
 }
 
-fn open_source(source Bytes, info FileInfo) NativeFile! {
+fn open_source(source &Bytes, info &FileInfo) NativeFile! {
 	input := fs_open_raw(source, "r", 0)?
 	acquired := fs_file_stat(input)?
 
@@ -156,21 +156,21 @@ fn open_source(source Bytes, info FileInfo) NativeFile! {
 	return ok(input)
 }
 
-fn is_filtered_out(source, destination Bytes, options CopyOptions) Bool {
+fn is_filtered_out(source, destination &Bytes, options &CopyOptions) Bool {
 	filter := options.filter
 	if filter == null { return false }
 
 	return not filter(lossy_utf8(source), lossy_utf8(destination))
 }
 
-fn source_info(source Bytes, dereference Bool) FileInfo! {
+fn source_info(source &Bytes, dereference Bool) FileInfo! {
 	info := fs_stat(source, false)?
 	if not dereference { return ok(info) }
 
 	return fs_stat(source, true)
 }
 
-fn is_same_entry(info FileInfo, previous FileInfo?) Bool {
+fn is_same_entry(info &FileInfo, previous &FileInfo?) Bool {
 	return previous != null and same_file(info, previous)
 }
 
@@ -183,7 +183,7 @@ type Copier {
 // Clones `input` into `output` when the file system supports it. Returns false
 // after closing and removing `output` when the copy should fall back to reading.
 fn var Copier.try_clone(
-	output, input NativeFile, destination Bytes, info FileInfo, require Bool
+	output, input &NativeFile, destination &Bytes, info &FileInfo, require Bool
 ) Bool! {
 	cl_res := msstd_fs_file_clone_into(output, input)
 
@@ -211,7 +211,7 @@ fn var Copier.try_clone(
 	return ok(false)
 }
 
-fn var Copier.copy_stream(output, input NativeFile) Void! {
+fn var Copier.copy_stream(output, input &NativeFile) Void! {
 	while true {
 		room := self.bytes
 		want := if room < COPY_CHUNK_BYTES { room + 1 } else { COPY_CHUNK_BYTES }
@@ -230,7 +230,7 @@ fn var Copier.copy_stream(output, input NativeFile) Void! {
 }
 
 fn var Copier.fill_output(
-	move output NativeFile, input NativeFile, destination Bytes, info FileInfo,
+	output NativeFile, input &NativeFile, destination &Bytes, info &FileInfo,
 	clone CloneMode
 ) NativeFile! {
 	if clone == CloneMode.Off {
@@ -250,7 +250,7 @@ fn var Copier.fill_output(
 }
 
 fn var Copier.copy_file_bytes(
-	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
+	source, destination &Bytes, info &FileInfo, exists Bool, options &CopyOptions
 ) Void! {
 	input := open_source(source, info)?
 	if exists { remove_ignoring_missing(destination)? }
@@ -266,7 +266,7 @@ fn var Copier.copy_file_bytes(
 }
 
 fn var Copier.copy_leaf(
-	source, destination Bytes, info FileInfo, exists Bool, options CopyOptions
+	source, destination &Bytes, info &FileInfo, exists Bool, options &CopyOptions
 ) Void! {
 	if exists and not options.replace { return error(already_exists()) }
 	if info.is_symlink() {
@@ -279,7 +279,7 @@ fn var Copier.copy_leaf(
 }
 
 fn var Copier.check_directory(
-	source Bytes, previous FileInfo?, options CopyOptions
+	source &Bytes, previous &FileInfo?, options &CopyOptions
 ) Bytes! {
 	if not options.recursive { return error(invalid_input()) }
 	if previous != null and not previous.is_directory() {
@@ -297,7 +297,7 @@ fn var Copier.check_directory(
 }
 
 fn var Copier.finish_directory(
-	destination Bytes, info FileInfo, exists, preserve_timestamps Bool
+	destination &Bytes, info &FileInfo, exists, preserve_timestamps Bool
 ) Void! {
 	if not exists { fs_chmod(destination, info.permissions, true)? }
 	if preserve_timestamps {
@@ -306,7 +306,7 @@ fn var Copier.finish_directory(
 }
 
 fn var Copier.copy_directory(
-	source, destination Bytes, stat CopyStat, depth UInt, options CopyOptions
+	source, destination &Bytes, stat &CopyStat, depth UInt, options &CopyOptions
 ) Void! {
 	canon := self.check_directory(source, stat.previous, options)?
 	exists := stat.previous != null
@@ -329,7 +329,7 @@ fn var Copier.copy_directory(
 }
 
 fn var Copier.copy_children(
-	source, destination Bytes, depth UInt, options CopyOptions
+	source, destination &Bytes, depth UInt, options &CopyOptions
 ) Void! {
 	children := fs_scandir_names(source)?
 
@@ -341,7 +341,7 @@ fn var Copier.copy_children(
 }
 
 fn var Copier.copy_entry(
-	source, destination Bytes, depth UInt, options CopyOptions
+	source, destination &Bytes, depth UInt, options &CopyOptions
 ) Void! {
 	if depth > FS_MAX_DEPTH or self.entries == 0 { return error(limit_exceeded()) }
 
@@ -361,7 +361,7 @@ fn var Copier.copy_entry(
 	return self.copy_leaf(source, destination, info, previous != null, options)
 }
 
-fn run_copy(source, destination String, options CopyOptions) Void! {
+fn run_copy(source, destination &String, options &CopyOptions) Void! {
 	src_bytes := source.view_bytes().clone()
 	dst_bytes := destination.view_bytes().clone()
 	canon_src := source_canonical(src_bytes, options.dereference)?
@@ -377,7 +377,7 @@ fn run_copy(source, destination String, options CopyOptions) Void! {
 }
 
 // Copies a file or directory tree from `source` to `destination` under `options`.
-export fn fs_copy(source, destination String, options CopyOptions) Void! {
+export fn fs_copy(source, destination &String, options &CopyOptions) Void! {
 	res := run_copy(source, destination, options)
 	if res.is_ok() { return res }
 

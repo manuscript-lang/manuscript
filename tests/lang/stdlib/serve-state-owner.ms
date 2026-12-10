@@ -19,7 +19,7 @@ fn tally(var hits ReadStream[String]) Map[String, Int]! {
 }
 
 // One handler call: tell the owner which path was hit, then answer.
-fn record(events Pipe[String], path String) HttpResponse {
+fn record(events &Pipe[String], path &String) HttpResponse {
 	var out = events.writer()
 	if out.write(path.clone()).is_error() { return text(503, "busy") }
 

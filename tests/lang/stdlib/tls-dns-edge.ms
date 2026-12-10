@@ -36,7 +36,7 @@ EDGE_PEM := (
 	+ "GvGiORNtLJbCCXIXdzk8AlrOjCpwi0t/\n" + "-----END CERTIFICATE-----\n"
 )
 
-fn u16(b Bytes, at UInt) UInt {
+fn u16(b &Bytes, at UInt) UInt {
 	return b.get(at).to_uint64() * 256 + b.get(at + 1).to_uint64()
 }
 
@@ -57,7 +57,7 @@ type ParsedQuestion {
 	qtype, qend UInt
 }
 
-fn parse_question(req Bytes) ParsedQuestion {
+fn parse_question(req &Bytes) ParsedQuestion {
 	var pos UInt = 12
 	var parts List[String] = []
 	n := req.length()
@@ -75,7 +75,7 @@ fn parse_question(req Bytes) ParsedQuestion {
 	return ParsedQuestion(qname: parts.join("."), qtype: qtype, qend: pos + 4)
 }
 
-fn encode_dns_name(name String) Bytes {
+fn encode_dns_name(name &String) Bytes {
 	var out = BytesBuilder()
 
 	for label in name.split(".") {
@@ -90,7 +90,7 @@ fn encode_dns_name(name String) Bytes {
 	return out.build()
 }
 
-fn append_rr(var out BytesBuilder, rtype UInt, rdata Bytes) Void {
+fn append_rr(var out BytesBuilder, rtype UInt, rdata &Bytes) Void {
 	// Compression pointer to question QNAME at byte 12 (0xC00C)
 	out.append(0xC0)
 	out.append(0x0C)
@@ -101,7 +101,7 @@ fn append_rr(var out BytesBuilder, rtype UInt, rdata Bytes) Void {
 	out.append_bytes(rdata)
 }
 
-fn build_dns_reply(req Bytes, via_tcp Bool) Bytes {
+fn build_dns_reply(req &Bytes, via_tcp Bool) Bytes {
 	q := parse_question(req)
 	id := u16(req, 0)
 	var out = BytesBuilder()
@@ -249,7 +249,7 @@ fn read_exact_tcp(var conn Connection, var buf BytesBuilder, need UInt) Bytes?! 
 }
 
 // ms: allow_effect std.clock.read
-fn serve_tcp_loop(listener Listener) Void! {
+fn serve_tcp_loop(listener &Listener) Void! {
 	while true {
 		var conn = listener.accept(null).wait()?
 		var buf = BytesBuilder()
@@ -322,7 +322,7 @@ test "TLS certificate parsing and verification edge cases" {
 // ms: allow_effect std.net.resolve
 // ms: allow_effect std.net.connect
 // ms: allow_effect std.clock.read
-fn run_dns_queries_inner(server_addr String) Void! {
+fn run_dns_queries_inner(server_addr &String) Void! {
 	var net = with_resolver(server_addr)?
 
 	// A, AAAA, CNAME, NS, MX, TXT, PTR (v4 + v6), SRV
@@ -406,7 +406,7 @@ fn run_dns_queries_inner(server_addr String) Void! {
 // ms: allow_effect std.net.resolve
 // ms: allow_effect std.net.connect
 // ms: allow_effect std.clock.read
-fn run_dns_queries(server_addr String) Void! {
+fn run_dns_queries(server_addr &String) Void! {
 	res := run_dns_queries_inner(server_addr)
 	stopper := with_resolver(server_addr)
 

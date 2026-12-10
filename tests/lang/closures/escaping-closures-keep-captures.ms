@@ -34,9 +34,9 @@ fn mk(move f fn() UInt) Box {
 	return Box(f: f)
 }
 
-fn c1(move text String) UInt {
+fn c1(text String) UInt {
 	var out = text.split(",").map(
-		fn(move p String) => mk(fn() UInt => return p.length())
+		fn(p String) => mk(fn() UInt => return p.length())
 	)
 	var t UInt = 0
 	for b in out {
@@ -45,7 +45,7 @@ fn c1(move text String) UInt {
 	return t
 }
 
-fn c2(text String) UInt {
+fn c2(text &String) UInt {
 	var m Map[UInt, fn() UInt] = {}
 	var i UInt = 0
 
@@ -61,7 +61,7 @@ fn c2(text String) UInt {
 	return t
 }
 
-fn c3(text String) UInt {
+fn c3(text &String) UInt {
 	var g fn() UInt = fn() UInt => 0
 	for p in text.split(",").clone() {
 		g = fn() UInt => return p.length()
@@ -69,7 +69,7 @@ fn c3(text String) UInt {
 	return g()
 }
 
-fn c4(text String) UInt {
+fn c4(text &String) UInt {
 	var b = Box(f: fn() UInt => 0)
 	for p in text.split(",").clone() {
 		b.f = fn() UInt => return p.length()
@@ -77,7 +77,7 @@ fn c4(text String) UInt {
 	return b.f()
 }
 
-fn c5(text String) UInt {
+fn c5(text &String) UInt {
 	var sink = ListSink(fs: [])
 	for p in text.split(",").clone() {
 		sink.put(fn() UInt => return p.length())
@@ -85,17 +85,17 @@ fn c5(text String) UInt {
 	return sink.total()
 }
 
-fn outer(move text String) fn() UInt {
+fn outer(text String) fn() UInt {
 	var held = text.split(",").length()
 	inner := fn() UInt => return held + text.length()
 	return fn() UInt => return inner()
 }
 
-fn c6(move text String) UInt {
+fn c6(text String) UInt {
 	return outer(text)()
 }
 
-fn c7(text String) UInt {
+fn c7(text &String) UInt {
 	var fs List[fn() UInt] = []
 
 	for p in text.split(",").clone() {
@@ -110,18 +110,18 @@ fn c7(text String) UInt {
 	return t
 }
 
-fn maker(move text String) fn() fn() UInt {
+fn maker(text String) fn() fn() UInt {
 	return fn() fn() UInt {
 		n := text.length()
 		return fn() UInt => return n + n
 	}
 }
 
-fn c8(move text String) UInt {
+fn c8(text String) UInt {
 	return maker(text)()()
 }
 
-fn c9(text String) (fn() UInt)? {
+fn c9(text &String) (fn() UInt)? {
 	var r (fn() UInt)? = null
 	for p in text.split(",").clone() {
 		r = fn() UInt => return p.length()

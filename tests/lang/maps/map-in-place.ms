@@ -7,7 +7,7 @@ type Order {
 	items List[String]
 }
 
-fn count_placed(orders Map[String, Order]) UInt {
+fn count_placed(orders &Map[String, Order]) UInt {
 	var n UInt = 0
 	for e in orders.entries() {
 		if e.value.status == "placed" {
@@ -17,7 +17,7 @@ fn count_placed(orders Map[String, Order]) UInt {
 	return n
 }
 
-fn ship(var orders Map[String, Order], id String) Bool {
+fn ship(var orders Map[String, Order], id &String) Bool {
 	if var o = orders[id]? {
 		o.status = "shipped"
 		o.items.append("label")

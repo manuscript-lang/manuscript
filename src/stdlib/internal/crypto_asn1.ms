@@ -8,7 +8,7 @@ V_ASN1_SEQUENCE := 48
 
 // The length of the DER SEQUENCE at the start of `der` (header included), or 0 when it
 // is not well formed.
-export fn first_element(der Bytes) UInt {
+export fn first_element(der &Bytes) UInt {
 	n := der.length()
 	if n < 2 or der.get(0).to_int() != V_ASN1_SEQUENCE { return 0 }
 
@@ -41,7 +41,7 @@ export type DerTlv {
 	content_start, content_len, next UInt
 }
 
-fn read_der_tlv(bytes Bytes, start, limit UInt) DerTlv {
+fn read_der_tlv(bytes &Bytes, start, limit UInt) DerTlv {
 	bad := DerTlv(ok: false, tag: 0, content_start: 0, content_len: 0, next: 0)
 	if start + 2 > limit { return bad }
 
@@ -72,14 +72,14 @@ fn read_der_tlv(bytes Bytes, start, limit UInt) DerTlv {
 	)
 }
 
-fn ver_is_one(ibytes Bytes, ver DerTlv) Bool {
+fn ver_is_one(ibytes &Bytes, ver &DerTlv) Bool {
 	return (
 		ver.ok and ver.tag == V_ASN1_INTEGER and ver.content_len == 1
 		and ibytes.get(ver.content_start).to_int() == 1
 	)
 }
 
-fn scalar_in_range(scalar DerTlv) Bool {
+fn scalar_in_range(scalar &DerTlv) Bool {
 	return (
 		scalar.ok and scalar.tag == V_ASN1_OCTET_STRING and scalar.content_len != 0
 		and scalar.content_len <= 66
@@ -88,7 +88,7 @@ fn scalar_in_range(scalar DerTlv) Bool {
 
 // The private scalar element of an ECPrivateKey DER of `inner_len` bytes, or a TLV that
 // is not ok.
-export fn ec_scalar_tlv(ibytes Bytes, inner_len UInt) DerTlv {
+export fn ec_scalar_tlv(ibytes &Bytes, inner_len UInt) DerTlv {
 	bad := DerTlv(ok: false, tag: 0, content_start: 0, content_len: 0, next: 0)
 	if first_element(ibytes) != inner_len { return bad }
 
@@ -142,7 +142,7 @@ export fn append_spki_25519_prefix(var out BytesBuilder, last_oid Int) Void {
 PKCS8_25519_PREFIX UInt := 16
 SPKI_25519_PREFIX UInt := 12
 
-export fn bytes_match_25519_pkcs8(der Bytes, last_oid Int) Bool {
+export fn bytes_match_25519_pkcs8(der &Bytes, last_oid Int) Bool {
 	if der.length() < PKCS8_25519_PREFIX { return false }
 
 	var want = BytesBuilder()
@@ -155,7 +155,7 @@ export fn bytes_match_25519_pkcs8(der Bytes, last_oid Int) Bool {
 	return true
 }
 
-export fn bytes_match_25519_spki(der Bytes, last_oid Int) Bool {
+export fn bytes_match_25519_spki(der &Bytes, last_oid Int) Bool {
 	if der.length() < SPKI_25519_PREFIX { return false }
 
 	var want = BytesBuilder()

@@ -242,7 +242,7 @@ bool parse_take_word(Parser *p, const char *word, const MsTok *nexts, size_t n) 
 MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, bool *moving, bool *is_mutable,
                                     bool *holding) {
   static const MsTok move_toks[] = {MS_T_Var, MS_T_Name, MS_T_Fn};
-  static const MsTok hold_toks[] = {MS_T_Name, MS_T_Fn};
+  static const MsTok hold_toks[] = {MS_T_Name, MS_T_Fn, MS_T_Amp};
   bool m = parse_take_word(p, "move", move_toks, allow_fn ? 3 : 2), v = parse_take(p, MS_T_Var);
   if (m && v)
     return parse_fail(p, parse_previous(p),
@@ -250,7 +250,7 @@ MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, b
                                           ? "a method either takes its receiver with `move` or changes it with `var`, not both"
                                           : "a parameter is either `move` (the callee takes it) or `var` (the callee "
                                             "changes it in place), not both"));
-  bool h = parse_take_word(p, "hold", hold_toks, allow_fn ? 2 : 1);
+  bool h = parse_take_word(p, "hold", hold_toks, allow_fn ? 3 : 1);
   if (h && m)
     return parse_fail(p, parse_previous(p),
                       ms_span_of_text(method_msg
@@ -264,6 +264,49 @@ MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, b
   return true;
 }
 
+/* A parameter's mode is written on the parameter: `var x T` changes the caller's value in place, `x &T` borrows it (the
+ * caller keeps it) and a bare `x T` takes it. `&` is the mode, not part of the type, so it comes off the type here;
+ * `x &T?` and `x &T!` borrow the optional and the result. Two exceptions keep `move`: a function-typed parameter borrows its
+ * callback unless written `move` (a closure is not an owned value), and a bundled runtime `extern fn` borrows what C is
+ * given unless written `move`. Returns false when the parameter takes its argument. */
+static bool take_borrow_mark(Parser *p, MsTypeRef *ty) {
+  while (ty != NULL && !ty->is_ref && ty->kind == MS_TYPE_NAMED && ty->args.len == 1 &&
+         (ty->name == parse_intern(p, "Nullable") || ty->name == parse_intern(p, "Result"))) {
+    if (ty->args.ptr[0]->is_ref) {
+      ty->args.ptr[0]->is_ref = false;
+      return true;
+    }
+    ty = ty->args.ptr[0];
+  }
+  if (ty == NULL || !ty->is_ref) return false;
+  ty->is_ref = false;
+  return true;
+}
+
+/* The mode of one parameter. `takes` is false where a parameter has no mode (case payloads) or where the callee is C
+ * (an extern fn never takes ownership). */
+static bool param_mode(Parser *p, MsToken at, MsTypeRef *ty, bool written_move, bool is_mutable, bool holding, bool takes,
+                       bool *moving, bool *borrowing) {
+  const bool borrows = take_borrow_mark(p, ty);
+  *borrowing = borrows;
+  const bool callback = ty != NULL && ty->kind == MS_TYPE_FN;
+  *moving = false;
+  if (callback || (written_move && p->extern_params)) {
+    *moving = written_move;
+    return true;
+  }
+  if (written_move)
+    return parse_fail(p, at, ms_span_of_text("a parameter takes its argument unless it is `&T` (borrowed) or `var` (changed in place), so delete `move`; `move` stays on a method that consumes its receiver"));
+  if (borrows && !takes)
+    return parse_fail(p, at, ms_span_of_text("only a function parameter is written `&T`; a field or case payload holds its value"));
+  if (borrows && is_mutable)
+    return parse_fail(p, at, ms_span_of_text("`var` already lends the argument to be changed; write `var x T`, not `var x &T`"));
+  if (holding && takes && !borrows && !is_mutable)
+    return parse_fail(p, at, ms_span_of_text("`hold` keeps a borrowed argument in the result; write `hold x &T`"));
+  *moving = takes && ty != NULL && !is_mutable && !borrows;
+  return true;
+}
+
 MS_NODISCARD static bool fn_type(Parser *p, MsToken first, MsTypeRef **out) {
   MsParams params = {NULL, 0};
   p->at++;
@@ -272,12 +315,15 @@ MS_NODISCARD static bool fn_type(Parser *p, MsToken first, MsTypeRef **out) {
   if (!parse_take(p, MS_T_RParen)) {
     size_t m = parse_mark(p);
     for (uint32_t count = 0;; count++) {
-      bool moving = false, is_mutable = false, holding = false;
+      bool moving = false, is_mutable = false, holding = false, borrowing = false;
       MsTypeRef *ty = NULL;
-      if (!parse_param_modes(p, true, false, &moving, &is_mutable, &holding) || !parse_typ(p, &ty))
+      const MsToken at = parse_peek(p);
+      if (!parse_param_modes(p, true, false, &moving, &is_mutable, &holding) || !parse_typ(p, &ty) ||
+          !param_mode(p, at, ty, moving, is_mutable, holding, true, &moving, &borrowing))
         return false;
       MsParam *fp = parse_mk_param(p, ty->pos, parse_numbered_name(p, "_", count), ty, NULL, is_mutable, moving);
       fp->holding = holding;
+      fp->borrowing = borrowing;
       parse_push_ptr(p, fp);
       if (parse_list_stop(p, MS_T_RParen))
         break;
@@ -392,7 +438,8 @@ MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out) {
 
 MS_NODISCARD bool parse_member_name(Parser *p, MsToken *out) {
   MsToken t = parse_peek(p);
-  if (ms_tok_is_contextual((MsTok)t.kind) && parse_starts_type((MsTok)parse_ahead(p, 1).kind) &&
+  if (ms_tok_is_contextual((MsTok)t.kind) &&
+      (parse_starts_type((MsTok)parse_ahead(p, 1).kind) || parse_ahead(p, 1).kind == MS_T_Amp) &&
       parse_ahead(p, 1).pos.line == t.pos.line) {
     p->at++;
     *out = t;
@@ -415,7 +462,8 @@ MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out) {
     if (t.kind == MS_T_Comma || t.kind == MS_T_RParen)
       return parse_fail(p, name,
                         parse_fmt(p, "parameter '%S' has no type; every parameter is written name Type, e.g. %S Int", n, n));
-    if (!parse_starts_type((MsTok)t.kind) && !(t.kind == MS_T_LBracket && parse_ahead(p, 1).kind == MS_T_Number))
+    if (!parse_starts_type((MsTok)t.kind) && t.kind != MS_T_Amp &&
+        !(t.kind == MS_T_LBracket && parse_ahead(p, 1).kind == MS_T_Number))
       return parse_fail(p, t, parse_fmt(p, "expected the type of '%S' after its name, e.g. %S Int", n, n));
   }
   return parse_typ(p, out);
@@ -428,7 +476,7 @@ MS_NODISCARD bool parse_group_names(Parser *p, MsToken *names, size_t *n) {
     j += 2;
   const MsTok k = (MsTok)parse_ahead(p, j).kind;
   if (!(j > 0 && k != MS_T_Comma &&
-        (parse_starts_type(k) || (k == MS_T_LBracket && parse_ahead(p, j + 1).kind == MS_T_Number))))
+        (parse_starts_type(k) || k == MS_T_Amp || (k == MS_T_LBracket && parse_ahead(p, j + 1).kind == MS_T_Number))))
     return true;
   while (parse_take(p, MS_T_Comma)) {
     if (*n == MS_GROUP_MAX)
@@ -439,8 +487,9 @@ MS_NODISCARD bool parse_group_names(Parser *p, MsToken *names, size_t *n) {
 }
 
 MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
-  bool moving = false, is_mutable = false, holding = false;
+  bool moving = false, is_mutable = false, holding = false, borrowing = false;
   MsToken name = {0};
+  const MsToken at = parse_peek(p);
   if (!parse_param_modes(p, false, false, &moving, &is_mutable, &holding) || !parse_member_name(p, &name))
     return false;
   if (parse_text_is(p, name, "ref") && parse_kind(p) == MS_T_Name && parse_starts_type((MsTok)parse_ahead(p, 1).kind) &&
@@ -459,8 +508,10 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
   MsTypeRef *ty = NULL;
   MsExpr *def = NULL;
   bool implied = false;
-  if ((!inferred || parse_kind(p) == MS_T_Colon || parse_starts_type(parse_kind(p))) &&
+  if ((!inferred || parse_kind(p) == MS_T_Colon || parse_kind(p) == MS_T_Amp || parse_starts_type(parse_kind(p))) &&
       !parse_name_type(p, names[nnames - 1], &ty))
+    return false;
+  if (!param_mode(p, at, ty, moving, is_mutable, holding, defaults && !p->extern_params, &moving, &borrowing))
     return false;
   const size_t def_at = p->at;
   const bool has_default = parse_kind(p) == MS_T_Assign;
@@ -494,6 +545,7 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
     MsParam *param = parse_mk_param(p, names[i].pos, parse_sym(p, names[i]), own_ty, own_def, is_mutable, moving);
     param->implied_default = own_implied;
     param->holding = holding;
+    param->borrowing = borrowing;
     parse_push_ptr(p, param);
   }
   p->at = end;

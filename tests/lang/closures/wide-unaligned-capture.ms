@@ -10,7 +10,7 @@ fn call_local(f fn() Int32) Int32 {
 	return f()
 }
 
-fn make_escaping(prefix Int32, move wide NineI32) fn() Int32 {
+fn make_escaping(prefix Int32, wide NineI32) fn() Int32 {
 	return fn() Int32 => return prefix + wide.a + wide.i
 }
 

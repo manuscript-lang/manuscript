@@ -21,17 +21,17 @@ export type Raster {
 HARD_MAX_PIXELS UInt := 1073741824
 
 // Builds an `EBADMSG` error for malformed image data.
-export fn bad(message String) Error {
+export fn bad(message &String) Error {
 	return Error(f"image: {message}", kind: "EBADMSG")
 }
 
 // Builds an `ENOTSUP` error for a valid but unsupported image feature.
-export fn unsupported(message String) Error {
+export fn unsupported(message &String) Error {
 	return Error(f"image: {message}", kind: "ENOTSUP")
 }
 
 // Builds an `EOVERFLOW` error for dimensions past a limit.
-export fn too_big(message String) Error {
+export fn too_big(message &String) Error {
 	return Error(f"image: {message}", kind: "EOVERFLOW")
 }
 

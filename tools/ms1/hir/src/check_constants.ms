@@ -196,7 +196,7 @@ fn Walker.references(node UInt32) List[String] {
 	return []
 }
 
-fn var Walker.visit(var cx Checker, name String) Void {
+fn var Walker.visit(var cx Checker, name &String) Void {
 	if self.state.get(name) == 1 {
 		if self.reported.contains(name) { return }
 
@@ -220,7 +220,7 @@ fn var Walker.visit(var cx Checker, name String) Void {
 	self.state[name.clone()] = 2
 }
 
-export fn check_constants(var cx Checker, ast Ast) Void {
+export fn check_constants(var cx Checker, ast &Ast) Void {
 	var walker = Walker(
 		ast: ast.clone(), kinds: Map[String, UInt8](), values: Map[String, UInt32](),
 		decls: Map[String, UInt32]()

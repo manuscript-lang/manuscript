@@ -31,7 +31,7 @@ type TreeEnv {
 	elem_size UInt
 }
 
-fn abort_frame(fr TreeFrame, desc ConstPtr[Void]) Void {
+fn abort_frame(fr &TreeFrame, desc ConstPtr[Void]) Void {
 	if fr.is_arr {
 		void msstd_jr_tree_arr_op(2, fr.container, desc, fr.idx, 0, null)
 		return
@@ -50,7 +50,7 @@ fn abort_tree(var frames List[TreeFrame], desc ConstPtr[Void]) Void {
 	}
 }
 
-fn open_tree_frame(d JsonDoc, node_id UInt, env TreeEnv, target Ptr[Void]) TreeFrame {
+fn open_tree_frame(d &JsonDoc, node_id UInt, env &TreeEnv, target Ptr[Void]) TreeFrame {
 	nd := d.nodes[node_id]
 	if nd.kind == KIND_ARRAY {
 		return TreeFrame(
@@ -79,7 +79,7 @@ fn open_tree_frame(d JsonDoc, node_id UInt, env TreeEnv, target Ptr[Void]) TreeF
 	)
 }
 
-fn put_prim(env TreeEnv, nd JsonNode, dst Ptr[Void]) Void {
+fn put_prim(env &TreeEnv, nd &JsonNode, dst Ptr[Void]) Void {
 	msstd_jr_ctor_prim(
 		env.ctor, nd.kind, if nd.first != 0 { 1 } else { 0 }, nd.text, dst
 	)
@@ -87,14 +87,14 @@ fn put_prim(env TreeEnv, nd JsonNode, dst Ptr[Void]) Void {
 
 // Inserts the finished value in `val` under the key at `fr.idx` of the object frame
 // `fr`.
-fn insert_member(d JsonDoc, desc ConstPtr[Void], fr TreeFrame, val Ptr[Void]) Bool {
+fn insert_member(d &JsonDoc, desc ConstPtr[Void], fr &TreeFrame, val Ptr[Void]) Bool {
 	k := doc_key(d, fr.node_id, fr.idx)
 	return msstd_jr_tree_map_op(1, fr.container, desc, k, 0, val) != null
 }
 
 // Handles the next child of the frame at `top_idx`: a scalar is stored at once, a
 // container opens a new frame.
-fn tree_child(d JsonDoc, env TreeEnv, var frames List[TreeFrame], top_idx UInt) Bool {
+fn tree_child(d &JsonDoc, env &TreeEnv, var frames List[TreeFrame], top_idx UInt) Bool {
 	fr := frames[top_idx]
 	cid := doc_child(d, fr.node_id, fr.idx)
 	cnd := d.nodes[cid]
@@ -127,7 +127,7 @@ fn tree_child(d JsonDoc, env TreeEnv, var frames List[TreeFrame], top_idx UInt) 
 	return true
 }
 
-fn close_frame(env TreeEnv, done TreeFrame) Void {
+fn close_frame(env &TreeEnv, done &TreeFrame) Void {
 	if done.is_arr {
 		void msstd_jr_tree_arr_op(
 			1, done.container, env.ctor, done.count, 0, done.target
@@ -142,7 +142,7 @@ fn close_frame(env TreeEnv, done TreeFrame) Void {
 }
 
 // Closes the finished top frame and advances its parent past it.
-fn tree_finish(d JsonDoc, env TreeEnv, var frames List[TreeFrame]) Bool {
+fn tree_finish(d &JsonDoc, env &TreeEnv, var frames List[TreeFrame]) Bool {
 	done := frames.pop()
 	if done != null { close_frame(env, done) }
 	if frames.is_empty() { return true }
@@ -160,7 +160,7 @@ fn tree_finish(d JsonDoc, env TreeEnv, var frames List[TreeFrame]) Bool {
 }
 
 export fn build_tree(
-	d JsonDoc, root_id UInt, desc, ctor ConstPtr[Void], out Ptr[Void]
+	d &JsonDoc, root_id UInt, desc, ctor ConstPtr[Void], out Ptr[Void]
 ) Bool {
 	env := TreeEnv(desc: desc, ctor: ctor, elem_size: jr_desc_size(desc))
 	root_nd := d.nodes[root_id]

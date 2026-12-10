@@ -5,11 +5,11 @@ type Box[T] {
 	value T
 }
 
-fn identity[T](value T) T {
+fn identity[T](value &T) T {
 	return value
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
 	return left == right
 }
 
@@ -21,11 +21,11 @@ inferred := identity(1)
 // expect-formatted: \tvalue T
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn identity[T](value T) T {
+// expect-formatted: fn identity[T](value &T) T {
 // expect-formatted: \treturn value
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn same[T Equal](left, right T) Bool {
+// expect-formatted: fn same[T Equal](left, right &T) Bool {
 // expect-formatted: \treturn left == right
 // expect-formatted: }
 // expect-formatted:

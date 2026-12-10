@@ -10,7 +10,7 @@ fn limit() Int {
 	return 1 / ("".length().to_int() or 0)
 }
 
-fn probe(input ReadStream[Bytes]) Bool {
+fn probe(input &ReadStream[Bytes]) Bool {
 	line := read_line(input, limit())
 	if line != null { return not line.is_empty() }
 
@@ -22,7 +22,7 @@ export fn main() Int {
 	return 0
 }
 
-fn read_line(input ReadStream[Bytes], max_bytes Int) String? {
+fn read_line(input &ReadStream[Bytes], max_bytes Int) String? {
 	return null
 }
 // expect-exit: 134

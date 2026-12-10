@@ -12,9 +12,9 @@ export type Interval {
 
 export fn iv_top() Interval => Interval(INT64_MIN, INT64_MAX)
 
-export fn iv_is_top(iv Interval) Bool => iv.lo == INT64_MIN and iv.hi == INT64_MAX
+export fn iv_is_top(iv &Interval) Bool => iv.lo == INT64_MIN and iv.hi == INT64_MAX
 
-export fn iv_join(a, b Interval) Interval {
+export fn iv_join(a, b &Interval) Interval {
 	lo := if a.lo < b.lo { a.lo } else { b.lo }
 	hi := if a.hi > b.hi { a.hi } else { b.hi }
 	return Interval(lo, hi)
@@ -59,7 +59,7 @@ export fn safe_mul(a, b Int) Int? {
 	return a * b
 }
 
-export fn iv_add(a, b Interval) Interval? {
+export fn iv_add(a, b &Interval) Interval? {
 	lo := safe_add(a.lo, b.lo)
 	hi := safe_add(a.hi, b.hi)
 	if lo == null or hi == null { return null }
@@ -67,7 +67,7 @@ export fn iv_add(a, b Interval) Interval? {
 	return Interval(lo, hi)
 }
 
-export fn iv_sub(a, b Interval) Interval? {
+export fn iv_sub(a, b &Interval) Interval? {
 	lo := safe_sub(a.lo, b.hi)
 	hi := safe_sub(a.hi, b.lo)
 	if lo == null or hi == null { return null }
@@ -75,7 +75,7 @@ export fn iv_sub(a, b Interval) Interval? {
 	return Interval(lo, hi)
 }
 
-export fn iv_mul(a, b Interval) Interval? {
+export fn iv_mul(a, b &Interval) Interval? {
 	p0 := safe_mul(a.lo, b.lo)
 	p1 := safe_mul(a.lo, b.hi)
 	p2 := safe_mul(a.hi, b.lo)
@@ -95,10 +95,10 @@ export fn iv_mul(a, b Interval) Interval? {
 
 export fn iv_bot() Interval => Interval(INT64_MAX, INT64_MIN)
 
-export fn iv_is_bot(iv Interval) Bool => iv.lo > iv.hi
+export fn iv_is_bot(iv &Interval) Bool => iv.lo > iv.hi
 
 // The values in both; empty (`iv_is_bot`) when there are none.
-export fn iv_meet(a, b Interval) Interval {
+export fn iv_meet(a, b &Interval) Interval {
 	lo := if a.lo > b.lo { a.lo } else { b.lo }
 	hi := if a.hi < b.hi { a.hi } else { b.hi }
 	return Interval(lo, hi)
@@ -115,7 +115,7 @@ export fn swap_cmp(op UInt8) UInt8 {
 }
 
 // The values `x` can take on one edge of `x <op> rhs`.
-export fn refine_from_cmp(op UInt8, is_then Bool, rhs Interval) Interval? {
+export fn refine_from_cmp(op UInt8, is_then Bool, rhs &Interval) Interval? {
 	if op == MOP_CMP_LT {
 		if is_then {
 			hi := safe_sub(rhs.hi, 1)

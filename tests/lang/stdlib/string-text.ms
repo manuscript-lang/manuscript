@@ -73,7 +73,7 @@ test "replace_each scans bytes with map order, multibyte keys and unmatched runs
 }
 
 // The reference walks every scalar, so it shares nothing with the windowed scans.
-fn reference_start(text, set String) UInt {
+fn reference_start(text, set &String) UInt {
 	var count UInt = 0
 
 	for c in text.chars() {
@@ -85,7 +85,7 @@ fn reference_start(text, set String) UInt {
 	return count
 }
 
-fn reference_end(text, set String) UInt {
+fn reference_end(text, set &String) UInt {
 	cs := text.chars()
 	var n = text.length()
 	var i = cs.length()

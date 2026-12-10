@@ -36,7 +36,7 @@ export fn dns_type_of_kind(kind DnsKind) UInt {
 	return DNS_SRV
 }
 
-export fn get_u16(b Bytes, at UInt) UInt {
+export fn get_u16(b &Bytes, at UInt) UInt {
 	return b.uint16_be(at).get_or(0).to_uint64()
 }
 
@@ -44,14 +44,14 @@ export fn append_u16(var out BytesBuilder, v UInt) Void {
 	out.append_uint16_be((v.to_int() or 0).to_uint16() or 0)
 }
 
-fn query_name_length(raw Bytes) UInt {
+fn query_name_length(raw &Bytes) UInt {
 	n := raw.length()
 	if n > 0 and raw.get(n - 1).to_int() == 46 { return n - 1 }
 
 	return n
 }
 
-fn append_labels(var out BytesBuilder, raw Bytes, length UInt) Bool {
+fn append_labels(var out BytesBuilder, raw &Bytes, length UInt) Bool {
 	var start UInt = 0
 
 	while length > 0 and start <= length {
@@ -71,7 +71,7 @@ fn append_labels(var out BytesBuilder, raw Bytes, length UInt) Bool {
 	return true
 }
 
-export fn build_query(id UInt, name String, qtype UInt) Bytes? {
+export fn build_query(id UInt, name &String, qtype UInt) Bytes? {
 	raw := name.view_bytes()
 	length := query_name_length(raw)
 	if length > DNS_NAME_LIMIT { return null }
@@ -97,7 +97,7 @@ type ReadNameResult {
 	next UInt
 }
 
-fn append_label_bytes(var out BytesBuilder, msg Bytes, at, label UInt) Void {
+fn append_label_bytes(var out BytesBuilder, msg &Bytes, at, label UInt) Void {
 	for i in 0..label {
 		b := msg.get(at + 1 + i)
 
@@ -122,7 +122,7 @@ fn name_result(var out BytesBuilder, used, end, at UInt) ReadNameResult {
 	)
 }
 
-fn read_name(msg Bytes, start UInt) ReadNameResult? {
+fn read_name(msg &Bytes, start UInt) ReadNameResult? {
 	var out = BytesBuilder()
 	var at = start
 	var end UInt = 0
@@ -164,11 +164,11 @@ type ReadRecordOutcome {
 	record DnsRecord
 }
 
-fn outcome(ok, keep Bool, move record DnsRecord) ReadRecordOutcome {
+fn outcome(ok, keep Bool, record DnsRecord) ReadRecordOutcome {
 	return ReadRecordOutcome(ok: ok, keep: keep, record: record)
 }
 
-fn plain_record(kind DnsKind, move value String) DnsRecord {
+fn plain_record(kind DnsKind, value String) DnsRecord {
 	return DnsRecord(kind: kind, value: value, priority: 0, weight: 0, port: 0)
 }
 
@@ -180,12 +180,12 @@ fn bad_record(kind DnsKind) ReadRecordOutcome {
 	return outcome(false, false, plain_record(kind, ""))
 }
 
-fn kept_record(move record DnsRecord) ReadRecordOutcome {
+fn kept_record(record DnsRecord) ReadRecordOutcome {
 	return outcome(true, true, record)
 }
 
 fn read_address(
-	msg Bytes, qtype UInt, kind DnsKind, data, length UInt
+	msg &Bytes, qtype UInt, kind DnsKind, data, length UInt
 ) ReadRecordOutcome {
 	v6 := qtype == DNS_AAAA
 	want UInt := if v6 { 16 } else { 4 }
@@ -195,14 +195,14 @@ fn read_address(
 	return kept_record(plain_record(kind, addr))
 }
 
-fn read_target(msg Bytes, kind DnsKind, data UInt) ReadRecordOutcome {
+fn read_target(msg &Bytes, kind DnsKind, data UInt) ReadRecordOutcome {
 	rn := read_name(msg, data)
 	if rn == null { return bad_record(kind) }
 
 	return kept_record(plain_record(kind, rn.text))
 }
 
-fn read_mx(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
+fn read_mx(msg &Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 	if length < 3 { return skip_record(kind) }
 
 	prio := msg.uint16_be(data).get_or(0)
@@ -216,7 +216,7 @@ fn read_mx(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 	)
 }
 
-fn read_srv(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
+fn read_srv(msg &Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 	if length < 7 { return skip_record(kind) }
 
 	prio := msg.uint16_be(data).get_or(0)
@@ -231,7 +231,7 @@ fn read_srv(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 }
 
 // TXT: length-prefixed chunks, joined then decoded as lossy UTF-8.
-fn read_txt(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
+fn read_txt(msg &Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 	var joined = BytesBuilder()
 	var i UInt = 0
 
@@ -247,7 +247,7 @@ fn read_txt(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 }
 
 fn read_record(
-	msg Bytes, qtype UInt, kind DnsKind, data, length UInt
+	msg &Bytes, qtype UInt, kind DnsKind, data, length UInt
 ) ReadRecordOutcome {
 	if qtype == DNS_A or qtype == DNS_AAAA {
 		return read_address(msg, qtype, kind, data, length)
@@ -268,7 +268,7 @@ export type DnsAnswer {
 	records List[DnsRecord]
 }
 
-fn skip_questions(msg Bytes, count, start UInt) UInt? {
+fn skip_questions(msg &Bytes, count, start UInt) UInt? {
 	var at = start
 
 	for _q in 0..count {
@@ -284,7 +284,7 @@ fn skip_questions(msg Bytes, count, start UInt) UInt? {
 // Reads one answer starting at `at`; returns the offset after it, or null when
 // the message is malformed.
 fn read_answer(
-	msg Bytes, qtype UInt, kind DnsKind, at UInt, var records List[DnsRecord]
+	msg &Bytes, qtype UInt, kind DnsKind, at UInt, var records List[DnsRecord]
 ) UInt? {
 	n := msg.length()
 	named := read_name(msg, at)
@@ -304,7 +304,7 @@ fn read_answer(
 	return data + length
 }
 
-export fn parse_response(msg Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
+export fn parse_response(msg &Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 	if msg.length() < DNS_HEADER { return null }
 
 	flags := get_u16(msg, 2)
@@ -329,7 +329,7 @@ export fn parse_response(msg Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 	)
 }
 
-fn reverse_v4(ip ParsedIp) String {
+fn reverse_v4(ip &ParsedIp) String {
 	var out = BytesBuilder()
 	for k in 0..IPV4_LAST + 1 {
 		out.append_bytes(f"{ip.bytes.get(IPV4_LAST - k)}.".view_bytes())
@@ -338,7 +338,7 @@ fn reverse_v4(ip ParsedIp) String {
 	return out.drain_string() or ""
 }
 
-fn reverse_v6(ip ParsedIp) String {
+fn reverse_v6(ip &ParsedIp) String {
 	var out = BytesBuilder()
 
 	for k in 0..IPV6_LAST + 1 {
@@ -353,7 +353,7 @@ fn reverse_v6(ip ParsedIp) String {
 	return out.drain_string() or ""
 }
 
-export fn reverse_name(text String) String? {
+export fn reverse_name(text &String) String? {
 	parsed := ip_parse(text.view_bytes())
 	if parsed == null { return null }
 

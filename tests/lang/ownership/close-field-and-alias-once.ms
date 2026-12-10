@@ -15,11 +15,11 @@ type Holder {
 	inner Inner
 }
 
-fn through_path(move h Holder) Void! {
+fn through_path(h Holder) Void! {
 	h.inner.close()?
 }
 
-fn through_alias(move i Inner) Void! {
+fn through_alias(i Inner) Void! {
 	j := i
 	j.close()?
 }

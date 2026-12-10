@@ -6,11 +6,11 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn normalize(form NormalizationForm, text String) String! {
+fn normalize(form NormalizationForm, text &String) String! {
 	return form.normalize(text)
 }
 
-fn call[T](operation fn(String, UInt?) T, text String) T {
+fn call[T](operation fn(&String, UInt?) T, text &String) T {
 	return operation(text, null)
 }
 

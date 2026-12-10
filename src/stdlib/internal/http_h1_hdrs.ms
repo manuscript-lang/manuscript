@@ -52,7 +52,7 @@ export fn h1_ensure_ints(var buf List[UInt], need UInt) Void {
 }
 
 // The group index of a canonical-case header name, or `NO_POS`.
-export fn find_raw_group_exact(hold rh H1RawHdrs, hold canon_name Bytes) UInt {
+export fn find_raw_group_exact(hold rh &H1RawHdrs, hold canon_name &Bytes) UInt {
 	bv := rh.blob.view(0, rh.blob.length())
 	g := header_search(rh.groups, rh.gc, bv, canon_name, true)
 	if not g.found { return NO_POS }
@@ -92,7 +92,7 @@ export fn h1_group_add_value(var rh H1RawHdrs, g, voff, vlen UInt) Void {
 	rh.groups[base + 3] = count + 1
 }
 
-export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name Bytes) Void {
+export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name &Bytes) Void {
 	g := find_raw_group_exact(rh, canon_name)
 	if g == NO_POS { return }
 
@@ -107,7 +107,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name Bytes) Void {
 }
 
 // Replaces every value of a header with `val`, adding the header when absent.
-export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val Bytes) Void {
+export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val &Bytes) Void {
 	g := find_raw_group_exact(rh, canon_name)
 	vlen := val.length()
 
@@ -148,7 +148,7 @@ export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val Bytes) Void {
 
 // Whether the comma or space separated list at `bv[off..off+len]` has `target` as a
 // token, ignoring case.
-export fn has_token_ci(hold bv Bytes, off, len UInt, target String) Bool {
+export fn has_token_ci(hold bv &Bytes, off, len UInt, target &String) Bool {
 	tb := target.view_bytes()
 	var i UInt = 0
 

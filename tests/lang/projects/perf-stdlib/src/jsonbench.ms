@@ -17,7 +17,7 @@ fn json_doc(count Int) String {
 	return sb
 }
 
-fn encoded_length(value JsonValue) Int {
+fn encoded_length(value &JsonValue) Int {
 	if text := stringify(value) {
 		return text.length()
 	}

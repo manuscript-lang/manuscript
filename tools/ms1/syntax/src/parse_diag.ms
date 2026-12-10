@@ -156,7 +156,7 @@ export fn tok_spelling(kind UInt8) String {
 	return "NAME"
 }
 
-export fn describe_token(kind UInt8, text String) String {
+export fn describe_token(kind UInt8, text &String) String {
 	if kind == TK_NEWLINE { return "end of line" }
 	if kind == TK_EOF { return "end of file" }
 	if kind == TK_RBRACE { return "'}'" }
@@ -183,14 +183,14 @@ export fn describe_expected_kind(kind UInt8) String {
 	return f"'{sp}'"
 }
 
-fn is_ascii_alpha(s String) Bool {
+fn is_ascii_alpha(s &String) Bool {
 	if s.is_empty() { return false }
 
 	b := s.view_bytes().get(0)
 	return (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 }
 
-export fn need_name_hint(found_kind UInt8, found_text String) String {
+export fn need_name_hint(found_kind UInt8, found_text &String) String {
 	if found_kind == TK_SELF {
 		return "; 'self' is reserved: a method's receiver is implicit, so leave it out of the parameter list and write self.field in the body; a method that changes it is declared fn var Type.name(...)"
 	}
@@ -210,7 +210,7 @@ export fn need_name_hint(found_kind UInt8, found_text String) String {
 }
 
 export fn need_token_hint(
-	expected_kind, prev_kind, found_kind UInt8, found_text String
+	expected_kind, prev_kind, found_kind UInt8, found_text &String
 ) String {
 	if prev_kind == TK_QUESTION and found_kind != TK_NEWLINE and found_kind != TK_EOF {
 		return TERNARY_HINT.clone()
@@ -266,7 +266,7 @@ export fn need_token_hint(
 	return ""
 }
 
-export fn foreign_decl_advice(kind UInt8, word String) ForeignDeclAdvice? {
+export fn foreign_decl_advice(kind UInt8, word &String) ForeignDeclAdvice? {
 	if kind == TK_VAR {
 		return ForeignDeclAdvice(
 			"module level holds only constants (NAME := value); keep mutable state in a 'var' inside a fn, or in a field of a type",
@@ -355,7 +355,7 @@ FAILURES_ADVICE := "is not a keyword; failures are values; return error(...) fro
 
 // How to say in Manuscript a keyword of another language written as a statement, or
 // null when the name is no such keyword.
-export fn foreign_keyword_advice(word String) String? {
+export fn foreign_keyword_advice(word &String) String? {
 	if (
 		word == "throw" or word == "raise" or word == "catch" or word == "except"
 		or word == "finally"
@@ -429,7 +429,7 @@ export CLOSURE_TYPED_MSG String := "a closure with parameter types is written wi
 // The advice after "expected end of statement" for the token `found_kind` that followed
 // it; `after_question` and `prev` describe the token before it.
 export fn end_hint(
-	after_question Bool, prev String, found_kind UInt8, found_text String
+	after_question Bool, prev &String, found_kind UInt8, found_text &String
 ) String {
 	if prev == "def" and found_kind == TK_IDENT {
 		return "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'"
@@ -463,7 +463,7 @@ export fn end_hint(
 
 // What to say about a token `found_kind` that cannot start an expression; `before` is
 // the token ahead of it.
-export fn expression_hint(found_kind, before UInt8, word String) String {
+export fn expression_hint(found_kind, before UInt8, word &String) String {
 	// Words that read as names (`type`, `test`) are the ones written as variables.
 	if found_kind == TK_TYPE or found_kind == TK_TEST or found_kind == TK_FIXTURE {
 		return f"'{word}' is a reserved word and cannot be used as a name: pick another name for the variable, field or parameter"

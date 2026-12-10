@@ -9,7 +9,7 @@ import (
 )
 
 // `CODE line:column` of a finding at `offset` of `source`; a tab counts four columns.
-fn placed(source, code String, offset UInt32) String {
+fn placed(source, code &String, offset UInt32) String {
 	bytes := source.to_bytes()
 	var line = 1
 	var column = 1

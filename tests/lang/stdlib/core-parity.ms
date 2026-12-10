@@ -15,25 +15,25 @@ fn bump(var counter Counter) Int {
 	return 9
 }
 
-fn map_result[T, U](move value T!, transform fn(move T) U) U! {
+fn map_result[T, U](value T!, transform fn(T) U) U! {
 	return value.map(transform)
 }
 
-fn chain_result[T, U](move value T!, transform fn(move T) U!) U! {
+fn chain_result[T, U](value T!, transform fn(T) U!) U! {
 	return value.and_then(transform)
 }
 
-fn map_optional[T, U](transform fn(T) U, value T?) U? {
+fn map_optional[T, U](transform fn(&T) U, value &T?) U? {
 	if value == null { return null }
 	return transform(value)
 }
 
-fn then_optional[T, U](transform fn(T) U?, value T?) U? {
+fn then_optional[T, U](transform fn(&T) U?, value &T?) U? {
 	if value == null { return null }
 	return transform(value)
 }
 
-fn map_set[T Hashable, U Hashable](values Set[T], transform fn(T) U) Set[U] {
+fn map_set[T Hashable, U Hashable](values &Set[T], transform fn(&T) U) Set[U] {
 	return values.map[U](transform)
 }
 
@@ -132,11 +132,11 @@ test "Result fallbacks are eager or lazy, and closures copy their receivers" {
 	failure Int! := error(Error("zero"))
 	expect_false(success.clone().get_or(bump(counter)) != 0 or counter.calls != 1)?
 
-	create := fn(move cause Error) Int => 12
-	unexpected := fn(move cause Error) Int => panic("fallback must stay lazy")
+	create := fn(cause Error) Int => 12
+	unexpected := fn(cause Error) Int => panic("fallback must stay lazy")
 
 	// `get_or_else` takes its receiver, so a reusable value states the copy.
-	lazy := fn(fallback fn(move Error) Int) Int => success.clone().get_or_else(fallback)
+	lazy := fn(fallback fn(Error) Int) Int => success.clone().get_or_else(fallback)
 	expect_false(lazy(unexpected) != 0)?
 	expect_false(failure.clone().get_or_else(create) != 12)?
 
@@ -153,10 +153,10 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	counter := Counter(0)
 	present Counter? := counter.clone()
 	missing Counter? := null
-	transform := fn(value Counter) Counter {
+	transform := fn(value &Counter) Counter {
 		return Counter(value.calls + 1)
 	}
-	unexpected := fn(value Counter) Counter => panic("map must not run for none")
+	unexpected := fn(value &Counter) Counter => panic("map must not run for none")
 	expect_false(not (map_optional(unexpected, missing.clone()) == null))?
 
 	mapped := map_optional(transform, present.clone())
@@ -168,12 +168,12 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	expect_equal((mapped or panic("called get() on null")).calls, 1)?
 
 	chained := then_optional(
-		fn(value Counter) Counter? => value.clone(),
+		fn(value &Counter) Counter? => value.clone(),
 		present.clone()
 	)
 	expect_equal((chained or panic("called get() on null")).calls, 0)?
 
-	absent := then_optional(fn(unused Counter) Int? => null, present.clone())
+	absent := then_optional(fn(unused &Counter) Int? => null, present.clone())
 	expect_false(not (absent == null))?
 
 	create := fn() Counter? => Counter(5)
@@ -188,7 +188,7 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	fallback := missing.clone() or create()
 	expect_equal((fallback or panic("called get() on null")).calls, 5)?
 
-	nested := map_optional(fn(unused Counter) Int? => null, present.clone())
+	nested := map_optional(fn(unused &Counter) Int? => null, present.clone())
 	expect_true(nested == null)?
 	expect_equal(
 		map_optional(value => value.calls.to_string(), mapped.clone()) or panic(
@@ -199,7 +199,7 @@ test "nullable composition keeps nesting identity and lazy callback counts" {
 	expect_false(
 		not (
 			then_optional(
-				fn(unused Counter) String? => "unexpected",
+				fn(unused &Counter) String? => "unexpected",
 				missing.clone()
 			) == null
 		)
@@ -252,7 +252,7 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 

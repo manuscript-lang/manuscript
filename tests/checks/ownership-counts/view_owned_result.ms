@@ -5,11 +5,11 @@ type Line {
 	text String
 }
 
-fn body(l Line) String {
+fn body(l &Line) String {
 	return l.text.trim().clone()
 }
 
-fn size(l Line) UInt {
+fn size(l &Line) UInt {
 	return body(l).length()
 }
 

@@ -49,7 +49,7 @@ type LogRow {
 
 // Creates `dest` with the language template, spec, examples and `check.sh`. Returns the
 // agent prompt.
-export fn make_workspace(ch Challenge, lang Lang, dest String) String {
+export fn make_workspace(ch &Challenge, lang &Lang, dest &String) String {
 	create_directory(dest, recursive: true).get()
 	copy(
 		f"{root()}/templates/{lang.template}", dest,
@@ -114,7 +114,7 @@ export fn make_workspace(ch Challenge, lang Lang, dest String) String {
 }
 
 // Reads the build and check counts the workspace's `./check.sh` logged.
-export fn read_log(ws String) BuildLog {
+export fn read_log(ws &String) BuildLog {
 	var rows = List[LogRow]()
 
 	for line in read_text(f"{ws}/.bench/log.jsonl").split("\n") {
@@ -156,7 +156,7 @@ export fn read_log(ws String) BuildLog {
 }
 
 // Builds the workspace's solution and runs the hidden cases.
-export fn grade(ch Challenge, lang Lang, ws String) Grade {
+export fn grade(ch &Challenge, lang &Lang, ws &String) Grade {
 	cases := ch.cases("hidden")
 	tokens := count_workspace(ws, lang.suffix())
 	built := bash(lang.build, ws, 600, "")

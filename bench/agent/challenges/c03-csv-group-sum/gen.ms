@@ -9,7 +9,7 @@ import (
 
 // The amount in cents, or none when `amt` is not digits with an optional fraction of
 // one or two digits.
-fn cents(amt String) Int? {
+fn cents(amt &String) Int? {
 	parts := amt.split(".")
 	if parts.length() > 2 { return null }
 
@@ -40,7 +40,7 @@ type Row {
 	cents Int
 }
 
-fn parse_line(line String) Row? {
+fn parse_line(line &String) Row? {
 	var cat = ""
 	var amt = ""
 
@@ -69,7 +69,7 @@ fn parse_line(line String) Row? {
 	return null
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var totals = Map[String, Int]()
 	var order = List[String]()
 	var bad = 0
@@ -105,7 +105,7 @@ fn solve(s String) String {
 	return out
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
 export fn gen_c03() Void {
 	var rnd = seeded(3)

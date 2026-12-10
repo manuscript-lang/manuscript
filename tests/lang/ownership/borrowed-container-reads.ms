@@ -25,7 +25,7 @@ type Node {
 	next Node?
 }
 
-fn order(move id String, n Int) Order {
+fn order(id String, n Int) Order {
 	var items = List[Item]()
 	for i in 0..n {
 		items.append(Item(sku: f"{id}-{i}", qty: i + 1))
@@ -33,7 +33,7 @@ fn order(move id String, n Int) Order {
 	return Order(id: id, items: items, status: "placed")
 }
 
-fn by_binding(orders Map[String, Order], id String) UInt {
+fn by_binding(orders &Map[String, Order], id &String) UInt {
 	found := orders.get(id)
 	if found == null { return 0 }
 
@@ -41,26 +41,26 @@ fn by_binding(orders Map[String, Order], id String) UInt {
 	return o.items.length() + o.status.length()
 }
 
-fn by_if_let(orders Map[String, Order], id String) UInt {
+fn by_if_let(orders &Map[String, Order], id &String) UInt {
 	o := orders.get(id)
 	if o != null { return o.items.length() + o.status.length() }
 
 	return 0
 }
 
-fn by_chain(orders Map[String, Order], id String) UInt {
+fn by_chain(orders &Map[String, Order], id &String) UInt {
 	if orders.get(id) == null { return 0 }
 
 	o := orders[id]
 	return o.items.length() + o.status.length()
 }
 
-fn returned(orders Map[String, Order], id String) Order? {
+fn returned(orders &Map[String, Order], id &String) Order? {
 	found := orders.get(id)
 	return found.clone()
 }
 
-fn take_optional(o Order?) UInt? {
+fn take_optional(o &Order?) UInt? {
 	v := o
 	if v != null { return v.items.length() }
 

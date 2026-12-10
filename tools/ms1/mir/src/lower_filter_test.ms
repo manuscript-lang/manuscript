@@ -22,7 +22,7 @@ import (
 	span_none from "@syntax/span.ms",
 )
 
-fn build_filter_hir(elem_ty UInt32, move structs List[HirStruct]) HirModule {
+fn build_filter_hir(elem_ty UInt32, structs List[HirStruct]) HirModule {
 	var hir = hir_module_new()
 	hir.structs = structs
 	hir.list_elems.append(elem_ty)
@@ -44,7 +44,7 @@ fn build_filter_hir(elem_ty UInt32, move structs List[HirStruct]) HirModule {
 	return hir
 }
 
-fn count_op(f MirFunc, op UInt8) Int {
+fn count_op(f &MirFunc, op UInt8) Int {
 	var n = 0
 	for o in f.ops {
 		if o == op { n += 1 }
@@ -52,7 +52,7 @@ fn count_op(f MirFunc, op UInt8) Int {
 	return n
 }
 
-fn has_copied_list_append(f MirFunc) Bool {
+fn has_copied_list_append(f &MirFunc) Bool {
 	for i in 0..f.ops.length() {
 		if f.ops[i] != MOP_LIST_APPEND { continue }
 

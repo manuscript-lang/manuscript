@@ -71,7 +71,7 @@ export opaque type Template {
 
 // Renders the template with `data` and the settings in `options`. When `data` is an
 // object, its members supply the root names.
-fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) String! {
+fn Template.render(data &JsonValue, options &RenderOptions = RenderOptions()) String! {
 	var frames = List[Map[String, JsonValue]]()
 	frames.append(root_names(data))
 
@@ -88,8 +88,8 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 // keeps `output` and closes it. A failed render writes nothing; a failed write returns
 // the stream's error.
 fn Template.render_to(
-	data JsonValue, var output WriteStream[String],
-	options RenderOptions = RenderOptions()
+	data &JsonValue, var output WriteStream[String],
+	options &RenderOptions = RenderOptions()
 ) Void! {
 	text := self.render(data, options)?
 	return output.write(text)
@@ -97,7 +97,7 @@ fn Template.render_to(
 
 // Compiles template source. With `html: true`, printed values are HTML-escaped unless
 // the action ends in `| raw`.
-export fn compile(source String, html Bool = false) Template! {
+export fn compile(source &String, html Bool = false) Template! {
 	tokens := tokenize(source)?
 	var builder = Builder(tokens: tokens, at: 0, html: html)
 	done := builder.block(0)?
@@ -110,14 +110,14 @@ export fn compile(source String, html Bool = false) Template! {
 
 // Compiles and renders in one call, with default `RenderOptions`. Use `compile` when
 // rendering more than once.
-export fn render(source String, data JsonValue, html Bool = false) String! {
+export fn render(source &String, data &JsonValue, html Bool = false) String! {
 	template := compile(source, html: html)?
 	return template.render(data)
 }
 
 // Converts any `Data` value (records, lists, scalars) to the `JsonValue` that a
 // template reads.
-export fn to_data[T Data](value T) JsonValue! {
+export fn to_data[T Data](value &T) JsonValue! {
 	text := stringify(value: value)
 	if text.is_error() {
 		return error(Error("template: data is not JSON", kind: "EBADMSG"))
@@ -144,7 +144,7 @@ export type RenderOptions {
 	max_depth UInt? = 64
 }
 
-fn partial_nodes(partials Map[String, Template]) Map[String, List[Node]] {
+fn partial_nodes(partials &Map[String, Template]) Map[String, List[Node]] {
 	var out = Map[String, List[Node]]()
 	for entry in partials {
 		out.add(entry.key.clone(), entry.value.nodes.clone())
@@ -152,7 +152,7 @@ fn partial_nodes(partials Map[String, Template]) Map[String, List[Node]] {
 	return out
 }
 
-fn root_names(data JsonValue) Map[String, JsonValue] {
+fn root_names(data &JsonValue) Map[String, JsonValue] {
 	members := data.as_map()
 	if members != null { return members.clone() }
 

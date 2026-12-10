@@ -70,29 +70,29 @@ fn new_table(var reader Reader, explicit, dotted Bool) UInt {
 	return reader.tables.length() - 1
 }
 
-fn flags(hold reader Reader, id UInt) &Table {
+fn flags(hold reader &Reader, id UInt) &Table {
 	return reader.tables[id]
 }
 
-fn store_flags(var reader Reader, id UInt, move flags Table) Void {
+fn store_flags(var reader Reader, id UInt, flags Table) Void {
 	reader.tables.set(id, flags)
 }
 
-fn lookup(hold reader Reader, id UInt, hold key String) &Node? {
+fn lookup(hold reader &Reader, id UInt, hold key &String) &Node? {
 	return reader.doc.entries[id].get(key)
 }
 
 // Adds an entry to the table's map in place.
-fn put(var reader Reader, id UInt, move key String, move node Node) Void {
+fn put(var reader Reader, id UInt, key String, node Node) Void {
 	reader.doc.entries[id].add(key, node)
 }
 
-fn put_array(var reader Reader, id UInt, key String, first UInt) Void {
+fn put_array(var reader Reader, id UInt, key &String, first UInt) Void {
 	reader.doc.arrays.append([first])
 	put(reader, id, key.clone(), Node.TableArray(reader.doc.arrays.length() - 1))
 }
 
-fn reject(reader Reader, reason String) Error {
+fn reject(reader &Reader, reason &String) Error {
 	return invalid(reader.lex, reason)
 }
 
@@ -105,7 +105,7 @@ fn allocate(var reader Reader) Void! {
 	if not within(reader.values, reader.max_values) { return error(limit_exceeded()) }
 }
 
-fn budget(reader Reader, depth UInt) Void! {
+fn budget(reader &Reader, depth UInt) Void! {
 	if not within(depth, reader.max_depth) { return error(limit_exceeded()) }
 }
 
@@ -127,7 +127,7 @@ fn open_table(var reader Reader, id UInt, dotted Bool) UInt! {
 }
 
 // A step into the last table of a table array.
-fn last_table(reader Reader, slot UInt, dotted Bool) UInt! {
+fn last_table(reader &Reader, slot UInt, dotted Bool) UInt! {
 	if dotted {
 		return error(reject(reader, "dotted key extends a table array"))
 	}
@@ -138,7 +138,7 @@ fn last_table(reader Reader, slot UInt, dotted Bool) UInt! {
 	return error(reject(reader, "table array is empty"))
 }
 
-fn existing_child(var reader Reader, node Node, dotted Bool) UInt! {
+fn existing_child(var reader Reader, node &Node, dotted Bool) UInt! {
 	match node {
 		TableNode(id) => return open_table(reader, id, dotted)
 		TableArray(slot) => return last_table(reader, slot, dotted)
@@ -146,7 +146,7 @@ fn existing_child(var reader Reader, node Node, dotted Bool) UInt! {
 	}
 }
 
-fn child(var reader Reader, parent UInt, key String, dotted Bool) UInt! {
+fn child(var reader Reader, parent UInt, key &String, dotted Bool) UInt! {
 	if flags(reader, parent).sealed {
 		return error(reject(reader, "inline table is closed"))
 	}
@@ -161,7 +161,7 @@ fn child(var reader Reader, parent UInt, key String, dotted Bool) UInt! {
 	return ok(created)
 }
 
-fn append_table(var reader Reader, parent UInt, key String, next UInt) Void! {
+fn append_table(var reader Reader, parent UInt, key &String, next UInt) Void! {
 	existing := lookup(reader, parent, key).clone()
 	node := existing
 
@@ -179,7 +179,7 @@ fn append_table(var reader Reader, parent UInt, key String, next UInt) Void! {
 	put_array(reader, parent, key, next)
 }
 
-fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Void! {
+fn assign(var reader Reader, parent UInt, keys &List[String], value Node) Void! {
 	var current = parent
 	var index UInt = 0
 
@@ -196,7 +196,7 @@ fn assign(var reader Reader, parent UInt, keys List[String], move value Node) Vo
 }
 
 // Adds a key that must not exist yet to an open table.
-fn assign_one(var reader Reader, parent UInt, key String, move value Node) Void! {
+fn assign_one(var reader Reader, parent UInt, key &String, value Node) Void! {
 	if flags(reader, parent).sealed {
 		return error(reject(reader, "duplicate or closed key"))
 	}
@@ -250,7 +250,7 @@ fn key_value(var reader Reader, table, depth UInt) Void! {
 	return assign(reader: reader, parent: table, keys: keys, value: value)
 }
 
-fn seal(var reader Reader, value Node) Void {
+fn seal(var reader Reader, value &Node) Void {
 	match value {
 		TableNode(id) => {
 			var state = flags(reader, id).clone()
@@ -270,7 +270,7 @@ fn seal(var reader Reader, value Node) Void {
 }
 
 // The byte offset after `count` scalars from the cursor.
-fn scalar_offset(lex Lexer, count UInt) UInt {
+fn scalar_offset(lex &Lexer, count UInt) UInt {
 	var pos = cursor(lex)
 	var left = count
 
@@ -333,7 +333,7 @@ fn read_inline_table(var reader Reader, depth UInt) Node! {
 
 // The value of a short plain decimal integer without sign, the common scalar, or null
 // when the token is anything else.
-fn small_decimal(data Bytes, start, end, sign UInt) Int? {
+fn small_decimal(data &Bytes, start, end, sign UInt) Int? {
 	if end < start + sign { return null }
 
 	width := end - start - sign
@@ -355,7 +355,7 @@ fn small_decimal(data Bytes, start, end, sign UInt) Int? {
 }
 
 // A space may separate date and time, but otherwise ends the token.
-fn date_continues(lex Lexer, text String) Bool {
+fn date_continues(lex &Lexer, text &String) Bool {
 	return (
 		date_valid(text) and peek(lex) == SPACE
 		and byte_at(lex.data, scalar_offset(lex, 3)) == 58
@@ -411,7 +411,7 @@ fn read_value(var reader Reader, depth UInt) Node! {
 
 // Returns the byte offset of the first ASCII control character other than tab and
 // newline, or null if none occur.
-fn find_control_byte(data Bytes) UInt? {
+fn find_control_byte(data &Bytes) UInt? {
 	for i in 0..data.length() {
 		b := data[i]
 		if (b <= 8) or (b >= 11 and b <= 31) or b == 127 { return i }
@@ -422,7 +422,7 @@ fn find_control_byte(data Bytes) UInt? {
 
 // TOML permits CR only as part of CRLF. Reports the first offending scalar at its own
 // line and column.
-fn check_control_bytes(data Bytes) Void! {
+fn check_control_bytes(data &Bytes) Void! {
 	bad := find_control_byte(data)
 	if bad == null { return ok() }
 
@@ -432,7 +432,7 @@ fn check_control_bytes(data Bytes) Void! {
 }
 
 // Descends through the intermediate tables of a header path.
-fn descend(var reader Reader, root UInt, keys List[String]) UInt! {
+fn descend(var reader Reader, root UInt, keys &List[String]) UInt! {
 	var parent = root
 	var index UInt = 0
 
@@ -447,7 +447,7 @@ fn descend(var reader Reader, root UInt, keys List[String]) UInt! {
 }
 
 // The new table that `[[key]]` appends to the table array under `parent`.
-fn array_header(var reader Reader, parent UInt, key String) UInt! {
+fn array_header(var reader Reader, parent UInt, key &String) UInt! {
 	allocate(reader)?
 
 	next := new_table(reader, explicit: true, dotted: false)
@@ -456,7 +456,7 @@ fn array_header(var reader Reader, parent UInt, key String) UInt! {
 }
 
 // The table `[key]` opens under `parent`, which must not have been defined before.
-fn table_header(var reader Reader, parent UInt, key String) UInt! {
+fn table_header(var reader Reader, parent UInt, key &String) UInt! {
 	current := child(reader: reader, parent: parent, key: key.clone(), dotted: false)?
 	var state = flags(reader, current).clone()
 	if state.explicit or state.dotted {
@@ -502,7 +502,7 @@ fn close_header(var reader Reader, array Bool) Void! {
 }
 
 // Creates the table or array element a header names; an array element is one deeper.
-fn open_header_table(var reader Reader, parent UInt, key String, array Bool) UInt! {
+fn open_header_table(var reader Reader, parent UInt, key &String, array Bool) UInt! {
 	if not array { return table_header(reader, parent, key) }
 
 	table := array_header(reader, parent, key)?
@@ -523,13 +523,13 @@ fn end_of_line(var reader Reader) Void! {
 	}
 }
 
-fn finish(move reader Reader) Document {
+fn finish(reader Reader) Document {
 	return reader.doc
 }
 
 // Reads a whole document whose CRLF line endings are already normalized. A null limit
 // adds no budget.
-export fn read_document(move data Bytes, max_depth, max_values UInt?) Document! {
+export fn read_document(data Bytes, max_depth, max_values UInt?) Document! {
 	check_control_bytes(data)?
 
 	var reader = Reader(

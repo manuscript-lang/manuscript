@@ -27,7 +27,7 @@ fn Rect.area(scale Int) Int => self.w * self.h * scale
 
 fn Tri.area(scale Int) Int => self.b * self.h * scale / 2
 
-fn measure(shape Shape, scale Int) Int => shape.area(scale: scale)
+fn measure(shape &Shape, scale Int) Int => shape.area(scale: scale)
 
 test "three receiver types alternate at one site" {
 	shapes List[Shape] := [Sq(side: 3), Rect(w: 2, h: 5), Tri(b: 4, h: 5)]
@@ -72,7 +72,7 @@ test "three receiver types alternate at one site" {
 // expect-formatted:
 // expect-formatted: fn Tri.area(scale Int) Int => self.b * self.h * scale / 2
 // expect-formatted:
-// expect-formatted: fn measure(shape Shape, scale Int) Int => shape.area(scale: scale)
+// expect-formatted: fn measure(shape &Shape, scale Int) Int => shape.area(scale: scale)
 // expect-formatted:
 // expect-formatted: test "three receiver types alternate at one site" {
 // expect-formatted: \tshapes List[Shape] := [Sq(side: 3), Rect(w: 2, h: 5), Tri(b: 4, h: 5)]

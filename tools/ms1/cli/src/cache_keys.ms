@@ -69,39 +69,39 @@ fn push_i64(var b BytesBuilder, v Int) Void {
 	b.append_int64_le(v)
 }
 
-fn push_str(var b BytesBuilder, s String) Void {
+fn push_str(var b BytesBuilder, s &String) Void {
 	raw := s.view_bytes()
 	push_u32(b, raw.length())
 	b.append_bytes(raw)
 }
 
-fn push_u32_list(var b BytesBuilder, xs List[UInt32]) Void {
+fn push_u32_list(var b BytesBuilder, xs &List[UInt32]) Void {
 	push_u32(b, xs.length())
 	for x in xs { b.append_uint32_le(x) }
 }
 
-fn push_bool_list(var b BytesBuilder, xs List[Bool]) Void {
+fn push_bool_list(var b BytesBuilder, xs &List[Bool]) Void {
 	push_u32(b, xs.length())
 	for x in xs { push_bool(b, x) }
 }
 
-fn push_str_list(var b BytesBuilder, xs List[String]) Void {
+fn push_str_list(var b BytesBuilder, xs &List[String]) Void {
 	push_u32(b, xs.length())
 	for x in xs { push_str(b, x) }
 }
 
-export fn resolve_lib_identity(path String) String {
+export fn resolve_lib_identity(path &String) String {
 	id := binary_id(path)
 	if id != null { return id }
 
 	return sha256_hex_prefix(path.view_bytes(), 16)
 }
 
-fn lib_identity(path String) String => resolve_lib_identity(path)
+fn lib_identity(path &String) String => resolve_lib_identity(path)
 
 // Computes the 32-hex cache key for one LLVM object using a pre-resolved `llvm_lib_id`.
 export fn llvm_object_key_with_id(
-	compiler_id, llvm_lib_id, triple, pipeline String, opt_level Int, ir String
+	compiler_id, llvm_lib_id, triple, pipeline &String, opt_level Int, ir &String
 ) String {
 	var b = BytesBuilder()
 	push_str(b, "ms1-llvm-obj-v1")
@@ -116,7 +116,7 @@ export fn llvm_object_key_with_id(
 
 // Computes the 32-hex cache key for one LLVM object compiled from `ir`.
 export fn llvm_object_key(
-	compiler_id, llvm_lib, triple, pipeline String, opt_level Int, ir String
+	compiler_id, llvm_lib, triple, pipeline &String, opt_level Int, ir &String
 ) String => llvm_object_key_with_id(
 	compiler_id, lib_identity(llvm_lib), triple, pipeline, opt_level, ir
 )
@@ -124,7 +124,7 @@ export fn llvm_object_key(
 // Computes the 32-hex cache key for the tiny ABI 4 `MsTableSet` aggregator object using
 // a pre-resolved `backend_lib_id`.
 export fn tables_set_key_with_id(
-	compiler_id, backend_lib_id, triple, backend_tag String, table_syms List[String]
+	compiler_id, backend_lib_id, triple, backend_tag &String, table_syms &List[String]
 ) String {
 	var b = BytesBuilder()
 	push_str(b, "ms1-tables-set-v1")
@@ -138,12 +138,12 @@ export fn tables_set_key_with_id(
 
 // Computes the 32-hex cache key for the tiny ABI 4 `MsTableSet` aggregator object.
 export fn tables_set_key(
-	compiler_id, backend_lib, triple, backend_tag String, table_syms List[String]
+	compiler_id, backend_lib, triple, backend_tag &String, table_syms &List[String]
 ) String => tables_set_key_with_id(
 	compiler_id, lib_identity(backend_lib), triple, backend_tag, table_syms
 )
 
-fn push_struct(var b BytesBuilder, st MirStruct) Void {
+fn push_struct(var b BytesBuilder, st &MirStruct) Void {
 	push_str(b, st.name)
 	push_u32_list(b, st.field_types)
 	push_str_list(b, st.field_names)
@@ -164,7 +164,7 @@ fn push_struct(var b BytesBuilder, st MirStruct) Void {
 	b.append_uint32_le(st.hash_hook_fn)
 }
 
-fn push_enum(var b BytesBuilder, en MirEnum) Void {
+fn push_enum(var b BytesBuilder, en &MirEnum) Void {
 	push_str(b, en.name)
 	push_u32_list(b, en.flat_field_types)
 	push_u32_list(b, en.case_flat_offsets)
@@ -177,7 +177,7 @@ fn push_enum(var b BytesBuilder, en MirEnum) Void {
 	b.append_uint32_le(en.hash_hook_fn)
 }
 
-fn push_block(var b BytesBuilder, blk MirBlock) Void {
+fn push_block(var b BytesBuilder, blk &MirBlock) Void {
 	push_u32_list(b, blk.insts)
 	b.append_uint32_le(blk.term)
 	push_bool(b, blk.cold)
@@ -185,8 +185,8 @@ fn push_block(var b BytesBuilder, blk MirBlock) Void {
 }
 
 fn push_scope(
-	var b BytesBuilder, idx CguKeyIndex, mir MirModule, file_map Map[Int, Int],
-	sc MirScope
+	var b BytesBuilder, idx &CguKeyIndex, mir &MirModule, file_map &Map[Int, Int],
+	sc &MirScope
 ) Void {
 	push_str(b, sc.name)
 	b.append_uint32_le(sc.file)
@@ -195,8 +195,8 @@ fn push_scope(
 }
 
 fn push_func(
-	var b BytesBuilder, idx CguKeyIndex, mir MirModule, file_map Map[Int, Int],
-	f MirFunc
+	var b BytesBuilder, idx &CguKeyIndex, mir &MirModule, file_map &Map[Int, Int],
+	f &MirFunc
 ) Void {
 	push_str(b, f.name)
 	push_bool(b, f.exported)
@@ -248,8 +248,8 @@ fn push_func(
 
 // Computes the 32-hex cache key for one Cranelift Debug object compiled from `mir`.
 export fn cranelift_object_key(
-	compiler_id, cl_lib, triple String, mir MirModule, dwarf_dir String, file_paths,
-	file_sources List[String]
+	compiler_id, cl_lib, triple &String, mir &MirModule, dwarf_dir &String, file_paths,
+	file_sources &List[String]
 ) String {
 	var b = BytesBuilder()
 	var idx = CguKeyIndex(cl_lib_id: "")
@@ -325,7 +325,7 @@ export fn cranelift_object_key(
 // and extra descriptor sets (without hashing function bodies) so pure body edits
 // cache-hit `__ms_common`.
 export fn cranelift_common_key_indexed(
-	var idx CguKeyIndex, compiler_id, triple String, mir MirModule, plan MirCguPlan
+	var idx CguKeyIndex, compiler_id, triple &String, mir &MirModule, plan &MirCguPlan
 ) String {
 	var b = BytesBuilder()
 	push_str(b, "ms1-cl-common-v1")
@@ -476,7 +476,7 @@ export fn cranelift_common_key_indexed(
 }
 
 export fn cranelift_common_key(
-	compiler_id, cl_lib, triple String, mir MirModule, plan MirCguPlan
+	compiler_id, cl_lib, triple &String, mir &MirModule, plan &MirCguPlan
 ) String {
 	var idx = build_cgu_key_index(mir, plan, lib_identity(cl_lib))
 	return cranelift_common_key_indexed(idx, compiler_id, triple, mir, plan)
@@ -497,7 +497,7 @@ export type CguKeyIndex {
 fn iface_pair_key(cty, isid UInt32) Int => cty.to_int() * 4294967296 + isid.to_int()
 
 export fn build_cgu_key_index(
-	mir MirModule, plan MirCguPlan, cl_lib_id String
+	mir &MirModule, plan &MirCguPlan, cl_lib_id &String
 ) CguKeyIndex {
 	var boxed = Set[Int]()
 
@@ -517,7 +517,7 @@ export fn build_cgu_key_index(
 }
 
 fn push_ty_key_indexed(
-	var b BytesBuilder, var idx CguKeyIndex, mir MirModule, plan MirCguPlan, ty UInt32
+	var b BytesBuilder, var idx CguKeyIndex, mir &MirModule, plan &MirCguPlan, ty UInt32
 ) Void {
 	cached := idx.ty_keys.get(ty)
 
@@ -542,7 +542,7 @@ fn push_ty_key_indexed(
 // order-independent across unrelated module reorderings.
 fn push_ty_interned(
 	var b BytesBuilder, var idx CguKeyIndex, var local_tys Map[UInt32, UInt32],
-	mir MirModule, plan MirCguPlan, ty UInt32
+	mir &MirModule, plan &MirCguPlan, ty UInt32
 ) Void {
 	existing := local_tys.get(ty)
 
@@ -558,7 +558,7 @@ fn push_ty_interned(
 	push_ty_key_indexed(b, idx, mir, plan, ty)
 }
 
-fn push_vtable_thunks(var b BytesBuilder, mir MirModule, plan MirCguPlan) Void {
+fn push_vtable_thunks(var b BytesBuilder, mir &MirModule, plan &MirCguPlan) Void {
 	var vt_keys = mir.vtable_thunks.keys().map(k => k.clone())
 	vt_keys.sort((x, y) => x.compare(y))
 	push_u32(b, vt_keys.length())
@@ -582,7 +582,8 @@ fn push_vtable_thunks(var b BytesBuilder, mir MirModule, plan MirCguPlan) Void {
 }
 
 fn push_fn_sig_indexed(
-	var b BytesBuilder, var idx CguKeyIndex, mir MirModule, plan MirCguPlan, f MirFunc
+	var b BytesBuilder, var idx CguKeyIndex, mir &MirModule, plan &MirCguPlan,
+	f &MirFunc
 ) Void {
 	push_bool(b, f.is_extern)
 	push_bool(b, f.c_abi)
@@ -598,7 +599,7 @@ fn push_fn_sig_indexed(
 
 fn push_fn_sig_interned(
 	var b BytesBuilder, var idx CguKeyIndex, var local_tys Map[UInt32, UInt32],
-	mir MirModule, plan MirCguPlan, f MirFunc
+	mir &MirModule, plan &MirCguPlan, f &MirFunc
 ) Void {
 	push_bool(b, f.is_extern)
 	push_bool(b, f.c_abi)
@@ -614,7 +615,7 @@ fn push_fn_sig_interned(
 
 // The line starts the Cranelift emitter reads for one file: its source's own table when
 // the source is given (`emit_cranelift_object_cgu`), else `mir.source_line_starts`.
-fn note_emit_starts(var idx CguKeyIndex, gfi Int, source String) Void {
+fn note_emit_starts(var idx CguKeyIndex, gfi Int, source &String) Void {
 	if idx.emit_starts.contains(gfi) { return }
 
 	idx.emit_starts[gfi] = build_line_table(source).starts
@@ -622,7 +623,7 @@ fn note_emit_starts(var idx CguKeyIndex, gfi Int, source String) Void {
 
 // The 1-based line of `offset`; 0 when the file has no table (callers then fall back to
 // 1).
-fn line_in(starts List[UInt32], offset UInt32) Int {
+fn line_in(starts &List[UInt32], offset UInt32) Int {
 	if starts.is_empty() { return 0 }
 
 	var lo = 0
@@ -637,13 +638,15 @@ fn line_in(starts List[UInt32], offset UInt32) Int {
 	return lo + 1
 }
 
-fn mir_line(mir MirModule, fi Int, offset UInt32) Int {
+fn mir_line(mir &MirModule, fi Int, offset UInt32) Int {
 	if fi < 0 or fi >= mir.source_line_starts.length() { return 0 }
 	return line_in(mir.source_line_starts[fi], offset)
 }
 
 // The line the emitter writes for a span: its table's, for a file the CGU owns.
-fn emit_table_line(idx CguKeyIndex, mir MirModule, fi, mapped Int, offset UInt32) Int {
+fn emit_table_line(
+	idx &CguKeyIndex, mir &MirModule, fi, mapped Int, offset UInt32
+) Int {
 	table := idx.emit_starts.get(fi)
 	if mapped >= 0 and table != null { return line_in(table, offset) }
 
@@ -655,7 +658,8 @@ fn emit_table_line(idx CguKeyIndex, mir MirModule, fi, mapped Int, offset UInt32
 // byte offsets or the file text) keeps a comment, a longer line or an edit elsewhere in
 // the file from invalidating objects whose code sits on the same lines.
 fn push_span_lines(
-	var b BytesBuilder, idx CguKeyIndex, mir MirModule, sp Span, file_map Map[Int, Int]
+	var b BytesBuilder, idx &CguKeyIndex, mir &MirModule, sp &Span,
+	file_map &Map[Int, Int]
 ) Void {
 	if sp.file == 0 and sp.start == 0 and sp.end == 0 {
 		b.append_uint32_le(4294967295)
@@ -677,7 +681,8 @@ fn push_span_lines(
 // The debug file a function, scope or span names when the CGU does not own it: LLVM
 // writes its name into the module, so the name is part of the key (once per file).
 fn push_unmapped_file(
-	var b BytesBuilder, mir MirModule, var seen Set[Int], fi Int, file_map Map[Int, Int]
+	var b BytesBuilder, mir &MirModule, var seen Set[Int], fi Int,
+	file_map &Map[Int, Int]
 ) Void {
 	if file_map.contains(fi) or seen.contains(fi) { return }
 
@@ -691,8 +696,8 @@ fn push_unmapped_file(
 }
 
 fn push_unmapped_span_file(
-	var b BytesBuilder, mir MirModule, var seen Set[Int], sp Span,
-	file_map Map[Int, Int]
+	var b BytesBuilder, mir &MirModule, var seen Set[Int], sp &Span,
+	file_map &Map[Int, Int]
 ) Void {
 	if sp.file == 0 and sp.start == 0 and sp.end == 0 { return }
 
@@ -701,7 +706,7 @@ fn push_unmapped_span_file(
 
 fn push_cgu_func_bodies_interned(
 	var b BytesBuilder, var idx CguKeyIndex, var local_tys Map[UInt32, UInt32],
-	mir MirModule, plan MirCguPlan, cgu MirCgu, hash_unmapped_dbg Bool
+	mir &MirModule, plan &MirCguPlan, cgu &MirCgu, hash_unmapped_dbg Bool
 ) Void {
 	// Owned functions (canonicalized bodies, zero global IDs).
 	push_u32(b, cgu.func_indices.length())
@@ -917,8 +922,8 @@ fn push_cgu_func_bodies_interned(
 // Computes the canonical, order-independent 32-hex cache key for one worker CGU object
 // emitted by `emit_cl_cgu`, using a shared `CguKeyIndex`.
 export fn cranelift_cgu_key_indexed(
-	var idx CguKeyIndex, compiler_id, triple String, mir MirModule, plan MirCguPlan,
-	cgu MirCgu, dwarf_dir String, file_paths, file_sources List[String]
+	var idx CguKeyIndex, compiler_id, triple &String, mir &MirModule, plan &MirCguPlan,
+	cgu &MirCgu, dwarf_dir &String, file_paths, file_sources &List[String]
 ) String {
 	var b = BytesBuilder()
 	var local_tys = Map[UInt32, UInt32]()
@@ -1017,8 +1022,8 @@ export fn cranelift_cgu_key_indexed(
 // Computes the canonical, order-independent 32-hex cache key for one worker CGU object
 // emitted by `emit_cl_cgu`.
 export fn cranelift_cgu_key(
-	compiler_id, cl_lib, triple String, mir MirModule, plan MirCguPlan, cgu MirCgu,
-	dwarf_dir String, file_paths, file_sources List[String]
+	compiler_id, cl_lib, triple &String, mir &MirModule, plan &MirCguPlan, cgu &MirCgu,
+	dwarf_dir &String, file_paths, file_sources &List[String]
 ) String {
 	var idx = build_cgu_key_index(mir, plan, lib_identity(cl_lib))
 	return cranelift_cgu_key_indexed(
@@ -1032,8 +1037,8 @@ export fn cranelift_cgu_key(
 // descriptors, vtables, shapes, or tree constructors cache-hit `__ms_common` without
 // emitting any LLVM IR.
 export fn llvm_common_key_indexed(
-	var idx CguKeyIndex, compiler_id, llvm_lib_id, triple, pipeline String,
-	opt_level Int, mir MirModule, plan MirCguPlan
+	var idx CguKeyIndex, compiler_id, llvm_lib_id, triple, pipeline &String,
+	opt_level Int, mir &MirModule, plan &MirCguPlan
 ) String {
 	var b = BytesBuilder()
 	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
@@ -1179,8 +1184,8 @@ export fn llvm_common_key_indexed(
 }
 
 export fn llvm_common_key(
-	compiler_id, llvm_lib, triple, pipeline String, opt_level Int, mir MirModule,
-	plan MirCguPlan
+	compiler_id, llvm_lib, triple, pipeline &String, opt_level Int, mir &MirModule,
+	plan &MirCguPlan
 ) String {
 	llvm_lib_id := lib_identity(llvm_lib)
 	var idx = build_cgu_key_index(mir, plan, llvm_lib_id)
@@ -1194,8 +1199,8 @@ export fn llvm_common_key(
 // `.ms-cache/obj/` with this key before emitting LLVM IR lets Release builds skip both
 // IR emission and LLVM compilation for unchanged CGUs.
 export fn llvm_cgu_key_indexed(
-	var idx CguKeyIndex, compiler_id, llvm_lib_id, triple, pipeline String,
-	opt_level Int, mir MirModule, plan MirCguPlan, cgu MirCgu
+	var idx CguKeyIndex, compiler_id, llvm_lib_id, triple, pipeline &String,
+	opt_level Int, mir &MirModule, plan &MirCguPlan, cgu &MirCgu
 ) String {
 	var b = BytesBuilder()
 	var local_tys = Map[UInt32, UInt32]()
@@ -1292,8 +1297,8 @@ export fn llvm_cgu_key_indexed(
 }
 
 export fn llvm_cgu_key(
-	compiler_id, llvm_lib, triple, pipeline String, opt_level Int, mir MirModule,
-	plan MirCguPlan, cgu MirCgu
+	compiler_id, llvm_lib, triple, pipeline &String, opt_level Int, mir &MirModule,
+	plan &MirCguPlan, cgu &MirCgu
 ) String {
 	llvm_lib_id := lib_identity(llvm_lib)
 	var idx = build_cgu_key_index(mir, plan, llvm_lib_id)
@@ -1309,14 +1314,14 @@ export type LinkManifest {
 	obj_keys List[String]
 }
 
-fn strip_cr(s String) String {
+fn strip_cr(s &String) String {
 	if s.ends_with("\r") { return s.view(0, s.length() - 1).clone() }
 	return s.clone()
 }
 
 // Encodes a `.mslink` manifest payload: `MSLK1 <0|1> <count>\n` followed by `<count>`
 // 32-hex object keys in exact linker order.
-export fn encode_link_manifest(uses_runtime Bool, obj_keys List[String]) Bytes {
+export fn encode_link_manifest(uses_runtime Bool, obj_keys &List[String]) Bytes {
 	var b = BytesBuilder()
 	rt := if uses_runtime { "1" } else { "0" }
 	b.append_bytes(f"MSLK1 {rt} {obj_keys.length()}\n".view_bytes())
@@ -1332,7 +1337,7 @@ export fn encode_link_manifest(uses_runtime Bool, obj_keys List[String]) Bytes {
 // Strictly decodes a `.mslink` manifest payload. Strips at most one trailing `\r` per
 // line (Windows line endings) and rejects truncated payloads, `count <= 0`, non-32-hex
 // keys, or extra lines so any corruption degrades cleanly to a miss.
-export fn decode_link_manifest(data Bytes) LinkManifest? {
+export fn decode_link_manifest(data &Bytes) LinkManifest? {
 	text := data.decode_utf8()
 	if text == null or not text.ends_with("\n") { return null }
 
@@ -1364,8 +1369,8 @@ export fn decode_link_manifest(data Bytes) LinkManifest? {
 // mode, hashing every byte that influences checking, lowering, optimization, or `.o`
 // emission.
 export fn link_manifest_key(
-	compiler_id, backend_lib_id, triple, level String, tests, need_main, drops,
-	force_split Bool, graph ProjectGraph
+	compiler_id, backend_lib_id, triple, level &String, tests, need_main, drops,
+	force_split Bool, graph &ProjectGraph
 ) String {
 	var b = BytesBuilder()
 	push_str(b, "ms1-link-manifest-v1")

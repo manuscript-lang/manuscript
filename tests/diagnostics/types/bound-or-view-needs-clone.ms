@@ -5,8 +5,8 @@ type Box {
 	s String
 }
 
-fn first_box(xs List[String]) Box {
+fn first_box(xs &List[String]) Box {
 	v := xs.first() or "none"
 	return Box(v)
 }
-// expect-error: MS3000 10:16 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 10:16 `v` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `v` a by-value parameter here

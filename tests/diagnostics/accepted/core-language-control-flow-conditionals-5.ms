@@ -2,7 +2,7 @@
 // conform: phase=check,parse
 // conform: origin=documentation/core-language/control-flow/conditionals.md:59
 
-fn port(lookup Int!) Int {
+fn port(lookup &Int!) Int {
 	if value := lookup {
 		return value
 	}

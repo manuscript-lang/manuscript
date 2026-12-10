@@ -18,7 +18,7 @@ fn hold Box.via(i UInt) &String! {
 	return ok(s)
 }
 
-fn length_of(b Box, i UInt) UInt! {
+fn length_of(b &Box, i UInt) UInt! {
 	s := b.pick(i)?
 	return ok(s.length())
 }

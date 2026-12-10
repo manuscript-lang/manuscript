@@ -19,7 +19,7 @@ fn Set[T].is_empty() Bool {
 // Returns a new set of copies of the elements for which `predicate` is true, in
 // insertion order. The callback borrows the receiver, so changing the set during the
 // traversal is rejected.
-fn Set[T Hashable & Clonable].filter(predicate fn(T) Bool) Set[T] {
+fn Set[T Hashable & Clonable].filter(predicate fn(&T) Bool) Set[T] {
 	var out = Set[T]()
 	for value in self.values() {
 		if predicate(value) { out.add(value.clone()) }
@@ -29,7 +29,7 @@ fn Set[T Hashable & Clonable].filter(predicate fn(T) Bool) Set[T] {
 
 // Returns a new set of `transform(element)` for each element; when results are
 // equal, the first is kept.
-fn Set[T].map[U Hashable](transform fn(T) U) Set[U] {
+fn Set[T].map[U Hashable](transform fn(&T) U) Set[U] {
 	var out = Set[U]()
 	for value in self.values() {
 		out.add(transform(value))
@@ -38,7 +38,7 @@ fn Set[T].map[U Hashable](transform fn(T) U) Set[U] {
 }
 
 // Combines the elements in insertion order with `step`, starting with `initial`.
-fn Set[T].fold[A](move initial A, step fn(A, T) A) A {
+fn Set[T].fold[A](initial A, step fn(&A, &T) A) A {
 	var acc = initial
 	for value in self.values() {
 		acc = step(acc, value)
@@ -48,7 +48,7 @@ fn Set[T].fold[A](move initial A, step fn(A, T) A) A {
 
 // Combines the elements in reverse insertion order with `step`, starting with
 // `initial`.
-fn Set[T].fold_right[A](move initial A, step fn(A, T) A) A {
+fn Set[T].fold_right[A](initial A, step fn(&A, &T) A) A {
 	var acc = initial
 	values := self.values()
 	var i = values.length()
@@ -62,7 +62,7 @@ fn Set[T].fold_right[A](move initial A, step fn(A, T) A) A {
 }
 
 // Returns a copy of the first element for which `predicate` is true, or `null`.
-fn Set[T Hashable & Clonable].find(predicate fn(T) Bool) T? {
+fn Set[T Hashable & Clonable].find(predicate fn(&T) Bool) T? {
 	for value in self.values() {
 		if predicate(value) { return value.clone() }
 	}
@@ -71,7 +71,7 @@ fn Set[T Hashable & Clonable].find(predicate fn(T) Bool) T? {
 
 // Searches from the end and returns a copy of the last element for which `predicate` is
 // true, or `null`.
-fn Set[T Hashable & Clonable].find_last(predicate fn(T) Bool) T? {
+fn Set[T Hashable & Clonable].find_last(predicate fn(&T) Bool) T? {
 	values := self.values()
 	var i = values.length()
 
@@ -85,7 +85,7 @@ fn Set[T Hashable & Clonable].find_last(predicate fn(T) Bool) T? {
 
 // Reports whether any element satisfies `predicate`, stopping at the first match. An
 // empty set returns false.
-fn Set[T].any(predicate fn(T) Bool) Bool {
+fn Set[T].any(predicate fn(&T) Bool) Bool {
 	for value in self.values() {
 		if predicate(value) { return true }
 	}
@@ -94,7 +94,7 @@ fn Set[T].any(predicate fn(T) Bool) Bool {
 
 // Reports whether every element satisfies `predicate`, stopping at the first one
 // that does not. An empty set returns true.
-fn Set[T].all(predicate fn(T) Bool) Bool {
+fn Set[T].all(predicate fn(&T) Bool) Bool {
 	for value in self.values() {
 		if not predicate(value) { return false }
 	}
@@ -103,7 +103,7 @@ fn Set[T].all(predicate fn(T) Bool) Bool {
 
 // Returns a new set with this set's values followed by the values only in `other`,
 // in insertion order.
-fn Set[T].union(other Set[T]) Set[T] {
+fn Set[T].union(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	out.reserve(self.length() + other.length())
 
@@ -132,7 +132,7 @@ fn Set[T].union(other Set[T]) Set[T] {
 
 // Returns a new set of this set's values that are also in `other`, in this set's
 // insertion order.
-fn Set[T].intersection(other Set[T]) Set[T] {
+fn Set[T].intersection(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	if other.is_empty() { return out }
 
@@ -151,7 +151,7 @@ fn Set[T].intersection(other Set[T]) Set[T] {
 
 // Returns a new set of this set's values that are not in `other`, in this set's
 // insertion order.
-fn Set[T].difference(other Set[T]) Set[T] {
+fn Set[T].difference(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	var left = self.values()
 	left.reverse()
@@ -168,7 +168,7 @@ fn Set[T].difference(other Set[T]) Set[T] {
 
 // Returns a new set of the values that are in exactly one of the two sets. Neither
 // set changes.
-fn Set[T].symmetric_difference(other Set[T]) Set[T] {
+fn Set[T].symmetric_difference(other &Set[T]) Set[T] {
 	var out = self.difference(other)
 	var right = other.values()
 	right.reverse()
@@ -184,18 +184,18 @@ fn Set[T].symmetric_difference(other Set[T]) Set[T] {
 }
 
 // Reports whether every value of this set is also in `other`.
-fn Set[T].is_subset_of(other Set[T]) Bool {
+fn Set[T].is_subset_of(other &Set[T]) Bool {
 	if self.length() > other.length() { return false }
 	return self.all(v => other.contains(v))
 }
 
 // Reports whether every value of `other` is also in this set.
-fn Set[T].is_superset_of(other Set[T]) Bool {
+fn Set[T].is_superset_of(other &Set[T]) Bool {
 	return other.is_subset_of(self)
 }
 
 // Reports whether the two sets have no value in common.
-fn Set[T].is_disjoint_from(other Set[T]) Bool {
+fn Set[T].is_disjoint_from(other &Set[T]) Bool {
 	if self.is_empty() or other.is_empty() { return true }
 	if self.length() <= other.length() { return self.all(v => not other.contains(v)) }
 
@@ -213,7 +213,7 @@ fn var Set[T].reserve(extra UInt) Void { ... }
 fn Set[T].values() List[T] { ... }
 
 // Calls `operation(value)` for each value in insertion order.
-fn Set[T].for_each(operation fn(T) Void) Void {
+fn Set[T].for_each(operation fn(&T) Void) Void {
 	for value in self.values() {
 		operation(value)
 	}
@@ -221,21 +221,21 @@ fn Set[T].for_each(operation fn(T) Void) Void {
 
 // Reports whether an equal value is present, using the element's `Hashable`
 // implementation.
-fn Set[T].contains(value T) Bool { ... }
+fn Set[T].contains(value &T) Bool { ... }
 
 // Returns the number of distinct values currently stored.
 fn Set[T].length() UInt { ... }
 
 // Adds a value in place. If an equal value is already present, it keeps its original
 // value and position.
-fn var Set[T].add(move value T) Void { ... }
+fn var Set[T].add(value T) Void { ... }
 
 // Removes an equal value in place; an absent value changes nothing.
-fn var Set[T].remove(value T) Void { ... }
+fn var Set[T].remove(value &T) Void { ... }
 
 // Keeps only the values for which `keep` is true, in place, like `List.retain`. The
 // rest keep their insertion order. Example: `seen.retain(n => n >= 0)`.
-fn var Set[T Hashable & Clonable].retain(keep fn(T) Bool) Void {
+fn var Set[T Hashable & Clonable].retain(keep fn(&T) Bool) Void {
 	var doomed = List[T]()
 	self.for_each(
 		value => {

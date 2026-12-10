@@ -17,38 +17,38 @@ import (
 // text is `x` followed by the hex of its UTF-8 bytes, `-` is a missing value, and an
 // error is `err` and its kind.
 
-fn hex(value String) String {
+fn hex(value &String) String {
 	return f"x{hex_encode(value.to_bytes())}"
 }
 
-fn text(token String) String {
+fn text(token &String) String {
 	digits := token.view(1, token.length())
 	bytes := hex_decode(digits, null).get_or("".to_bytes())
 	return bytes.decode_utf8() or ""
 }
 
-fn opt(value String?) String {
+fn opt(value &String?) String {
 	if value == null { return "-" }
 	return hex(value)
 }
 
-fn fault(cause Error) String {
+fn fault(cause &Error) String {
 	return f"err {cause.kind}"
 }
 
-fn url_text(u Url) String {
+fn url_text(u &Url) String {
 	port := if u.port == null { "-" } else { f"{u.port or 0}" }
 	return f"ok {hex(u.scheme)} {hex(u.host)} {hex(u.path)} {hex(u.fragment)} {opt(u.query)} {port} {u.omit_host}"
 }
 
-fn parsed(input String) String {
+fn parsed(input &String) String {
 	outcome := parse(input)
 	if outcome.is_error() { return fault(outcome.err()) }
 
 	return url_text(outcome.get_or(Url("", "", "", "", null, null)))
 }
 
-fn formatted(input String) String {
+fn formatted(input &String) String {
 	outcome := parse(input)
 	if outcome.is_error() { return fault(outcome.err()) }
 
@@ -58,7 +58,7 @@ fn formatted(input String) String {
 	return f"ok {hex(rendered.get_or(""))}"
 }
 
-fn resolved(base, reference String) String {
+fn resolved(base, reference &String) String {
 	outcome := parse(base)
 	if outcome.is_error() { return fault(outcome.err()) }
 
@@ -68,14 +68,14 @@ fn resolved(base, reference String) String {
 	return url_text(joined.get_or(Url("", "", "", "", null, null)))
 }
 
-fn decoded(input String) String {
+fn decoded(input &String) String {
 	outcome := decode_component(input)
 	if outcome.is_error() { return fault(outcome.err()) }
 
 	return f"ok {hex(outcome.get_or(""))}"
 }
 
-fn queried(input String) String {
+fn queried(input &String) String {
 	outcome := parse_query(input, null)
 	if outcome.is_error() { return fault(outcome.err()) }
 
@@ -83,14 +83,14 @@ fn queried(input String) String {
 	return f"ok {entries.map(e => f"{hex(e.key)}={hex(e.value)}").join(",")}"
 }
 
-fn requeried(input String) String {
+fn requeried(input &String) String {
 	outcome := parse_query(input, null)
 	if outcome.is_error() { return fault(outcome.err()) }
 
 	return f"ok {hex(format_query(outcome.get_or(List[QueryEntry]())))}"
 }
 
-fn answer(f List[String]) String {
+fn answer(f &List[String]) String {
 	op := f[0]
 	if op == "parse" { return parsed(text(f[1])) }
 	if op == "format" { return formatted(text(f[1])) }

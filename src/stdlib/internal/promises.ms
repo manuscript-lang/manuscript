@@ -169,7 +169,7 @@ export extern fn msrt_promise_defer(work fn(Int) Void) Int
 // at exit.
 extern fn msrt_io_write_stdout_end(text, end String) Void
 
-export fn msrt_io_write_stdout(text String) Void {
+export fn msrt_io_write_stdout(text &String) Void {
 	msrt_io_write_stdout_end(text, "")
 }
 

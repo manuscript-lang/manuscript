@@ -6,7 +6,7 @@ import (
 
 // The input is built by the fixture; each operation includes the source's owned body
 // copy.
-fn consume(body Bytes, chunk, count, size UInt) UInt! {
+fn consume(body &Bytes, chunk, count, size UInt) UInt! {
 	var parts = multipart_parts(from_bytes(body.clone(), chunk), "XyZ", null)
 	var seen UInt = 0
 	var bytes UInt = 0

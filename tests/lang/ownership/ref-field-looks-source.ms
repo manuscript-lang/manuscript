@@ -6,7 +6,7 @@ type Cursor {
 	at UInt
 }
 
-fn total(c Cursor) UInt {
+fn total(c &Cursor) UInt {
 	return c.items.length() + c.at
 }
 

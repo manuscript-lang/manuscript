@@ -54,15 +54,15 @@ export fn c_u32(v Int) UInt32 {
 	return v.to_uint32() or 0
 }
 
-fn re_state(re Regex) ReState {
+fn re_state(re &Regex) ReState {
 	return msrt_refbox_ptr(re).read()
 }
 
-export fn ms_re_slots(re Regex) UInt {
+export fn ms_re_slots(re &Regex) UInt {
 	return re_state(re).slots
 }
 
-export fn msstd_re_group_name(re Regex, group UInt) String {
+export fn msstd_re_group_name(re &Regex, group UInt) String {
 	code := re_state(re).code
 	if code == null { return "" }
 
@@ -91,7 +91,7 @@ export fn msstd_re_group_name(re Regex, group UInt) String {
 	return ""
 }
 
-fn name_at(bytes List[UInt8], from, limit UInt) String {
+fn name_at(bytes &List[UInt8], from, limit UInt) String {
 	var out = BytesBuilder()
 	var p = from
 
@@ -117,7 +117,7 @@ fn move ScratchGuard.close() Void! {
 	}
 }
 
-export fn borrow_guard(re Regex) ScratchGuard {
+export fn borrow_guard(re &Regex) ScratchGuard {
 	raw := msrt_refbox_raw(re)
 	cached := msrt_refbox_take_cache(raw)
 	if cached != null { return ScratchGuard(re: raw, data: cached) }
@@ -134,7 +134,7 @@ fn is_budget_fault(rc CInt) Bool {
 	return rc == -47 or rc == -53 or rc == -63 or rc == -48
 }
 
-fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start UInt) CInt {
+fn run_pcre2_match(re &Regex, md Ptr[Void], raw &Bytes, start UInt) CInt {
 	st := re_state(re)
 	code := st.code
 	ctx := st.ctx
@@ -151,7 +151,7 @@ fn run_pcre2_match(re Regex, md Ptr[Void], raw Bytes, start UInt) CInt {
 	return -2
 }
 
-export fn ms_re_has_match(re Regex, raw Bytes) CInt {
+export fn ms_re_has_match(re &Regex, raw &Bytes) CInt {
 	guard := borrow_guard(re)
 	md := guard.data
 	if md == null { return -1 }
@@ -163,7 +163,7 @@ export fn new_scan() Scan {
 	return Scan(pos: 0, prev_end: NO_POS, s: 0, e: 0)
 }
 
-fn char_end(raw Bytes, pos UInt) UInt {
+fn char_end(raw &Bytes, pos UInt) UInt {
 	len := raw.length()
 	var step UInt = 1
 	while pos + step < len and (raw.get(pos + step).to_int() & 0xC0) == 0x80 {
@@ -180,7 +180,7 @@ export type Scan {
 
 // Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
 // negative engine status. An empty match directly after the previous match is skipped.
-fn var Scan.step(re Regex, data Ptr[Void], raw Bytes) CInt {
+fn var Scan.step(re &Regex, data Ptr[Void], raw &Bytes) CInt {
 	len := raw.length()
 
 	while self.pos <= len {
@@ -205,7 +205,7 @@ fn var Scan.step(re Regex, data Ptr[Void], raw Bytes) CInt {
 	return 0
 }
 
-export fn ms_re_copy_slots(re Regex, data Ptr[Void], var slots List[UInt]) Void {
+export fn ms_re_copy_slots(re &Regex, data Ptr[Void], var slots List[UInt]) Void {
 	pair_count := ms_re_slots(re)
 	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
 	ov := p.copy(pair_count * 2)
@@ -238,6 +238,6 @@ export fn budget_of(max UInt?) UInt {
 }
 
 // A zero budget accepts only a subject with no match at all.
-export fn zero_budget(re Regex, raw Bytes) Void! {
+export fn zero_budget(re &Regex, raw &Bytes) Void! {
 	if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
 }

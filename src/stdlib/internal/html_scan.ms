@@ -145,7 +145,7 @@ export fn read_comment(var p Parser) Void {
 
 // How many trailing bytes of an unterminated comment body (`-`, `--` or `--!`) are not
 // data.
-fn abrupt_trailer_len(p Parser, body UInt) UInt {
+fn abrupt_trailer_len(p &Parser, body UInt) UInt {
 	last := byte_at(p, p.raw_end - 1)
 	prior := byte_at(p, p.raw_end - 2)
 	before := byte_at(p, p.raw_end - 3)
@@ -156,7 +156,7 @@ fn abrupt_trailer_len(p Parser, body UInt) UInt {
 	return 0
 }
 
-export fn abrupt_comment_data_end(p Parser) UInt {
+export fn abrupt_comment_data_end(p &Parser) UInt {
 	length := p.raw_end - p.raw_start
 
 	// A comment cut off by the end of input drops a trailing `-`, `--` or `--!`
@@ -167,7 +167,7 @@ export fn abrupt_comment_data_end(p Parser) UInt {
 	return p.raw_end - abrupt_trailer_len(p, length - 4)
 }
 
-export fn byte_at(p Parser, pos UInt) Int {
+export fn byte_at(p &Parser, pos UInt) Int {
 	if pos >= p.size { return -1 }
 	return p.src.get(pos).to_int()
 }

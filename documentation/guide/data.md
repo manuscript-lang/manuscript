@@ -22,7 +22,7 @@ enum Status {
     Cancelled(reason String)
 }
 
-fn label(status Status) String {
+fn label(status &Status) String {
     match status {
         Open => {
             return "waiting to ship"

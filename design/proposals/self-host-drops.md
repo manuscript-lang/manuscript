@@ -18,7 +18,7 @@ Every owned temporary, local and overwritten value leaks. `compiler/own` compute
 ## Proposed solution
 
 ```ms
-fn load(path String) String! {
+fn load(path &String) String! {
 	text := read(path)?       // owner: Owned
 	if text.is_empty() { return error(Error("empty")) }   // edge exit: drop(text)
 	return ok(text)           // consuming use: Moved; no drop on this exit

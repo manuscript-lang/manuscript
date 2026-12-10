@@ -88,7 +88,7 @@ fn Url.format() String! {
 }
 
 // Resolves a relative reference against this base URL.
-fn Url.resolve(reference String) Url! {
+fn Url.resolve(reference &String) Url! {
 	var built = new_parts()
 	if go_url(self, built) == null { return invalid_input() }
 
@@ -108,7 +108,7 @@ fn invalid_input[T]() T! {
 	return error(Error("URL: invalid input", kind: "EINVAL"))
 }
 
-fn text_of(data Bytes) String! {
+fn text_of(data &Bytes) String! {
 	text := data.decode_utf8()
 	if text == null { return invalid_data() }
 
@@ -116,7 +116,7 @@ fn text_of(data Bytes) String! {
 }
 
 // One `key=value` part of a query as a decoded entry, or null when it is malformed.
-fn query_entry(data Bytes, start, stop UInt) QueryEntry? {
+fn query_entry(data &Bytes, start, stop UInt) QueryEntry? {
 	found UInt := data.index_of_byte(61, start) or stop
 	split := if found < stop { found } else { stop }
 	key := unescape(data.view(start, split), 5)
@@ -136,7 +136,7 @@ type HostPort {
 	name_at, name_stop, port_at UInt
 }
 
-fn split_host_port(host_port Bytes) HostPort {
+fn split_host_port(host_port &Bytes) HostPort {
 	size UInt := host_port.length()
 	var stop UInt = size
 	var port_at UInt = size
@@ -162,7 +162,7 @@ fn split_host_port(host_port Bytes) HostPort {
 
 // Go's strings.ToLower for text that may hold invalid UTF-8: each bad byte becomes
 // U+FFFD, and each scalar takes its first lowercase scalar.
-fn go_lower(data Bytes) Bytes {
+fn go_lower(data &Bytes) Bytes {
 	var out = BytesBuilder()
 	var i UInt = 0
 
@@ -192,14 +192,14 @@ fn go_lower(data Bytes) Bytes {
 
 // Lowercases a hostname but keeps an IPv6 zone identifier (after the first `%`), which
 // is case-sensitive.
-fn go_lower_host(host Bytes) Bytes {
+fn go_lower_host(host &Bytes) Bytes {
 	percent UInt := host.index_of_byte(37, 0) or host.length()
 	return go_lower(sub(host, 0, percent)).concat(sub(host, percent, host.length()))
 }
 
 // The record for `parts`, or EBADMSG for user information, an opaque URL, no scheme, a
 // bad port or bad text.
-fn components(parts Parts) Url! {
+fn components(parts &Parts) Url! {
 	split := split_host_port(parts.host)
 	port := check_parts(parts, split)?
 	name := parts.host.view(split.name_at, split.name_stop)
@@ -220,7 +220,7 @@ fn components(parts Parts) Url! {
 // Checks that `parts` can be a record and returns its port number: no user information,
 // opaque part or missing scheme, a port in range, UTF-8 path text, a valid query, and a
 // colon in the host only inside brackets.
-fn check_parts(parts Parts, split HostPort) UInt16! {
+fn check_parts(parts &Parts, split &HostPort) UInt16! {
 	if parts.has_user or not parts.opaque.is_empty() or parts.scheme.is_empty() {
 		return invalid_data()
 	}
@@ -239,7 +239,7 @@ fn check_parts(parts Parts, split HostPort) UInt16! {
 }
 
 // The port in the digits `host[from..]`, or EBADMSG when it passes 65535.
-fn port_number(host Bytes, from UInt) UInt16! {
+fn port_number(host &Bytes, from UInt) UInt16! {
 	var port UInt = 0
 
 	for i in from..host.length() {
@@ -255,7 +255,7 @@ fn port_number(host Bytes, from UInt) UInt16! {
 
 // The `Parts` of a record once its cheap checks pass (Go's JoinHostPort, path unescape,
 // query and host validity); null rejects it.
-fn build_parts(v Url, var url Parts) Bool {
+fn build_parts(v &Url, var url Parts) Bool {
 	joined := join_host_port(v)
 	raw := v.path.to_bytes()
 	if not rooted_or_hosted(joined, raw) { return false }
@@ -279,13 +279,13 @@ fn build_parts(v Url, var url Parts) Bool {
 
 // Whether a path can follow `host`: without a host it has to be empty or start with
 // `/`.
-fn rooted_or_hosted(host, path Bytes) Bool {
+fn rooted_or_hosted(host, path &Bytes) Bool {
 	return not host.is_empty() or path.is_empty() or path.get(0).to_int() == 47
 }
 
 // Go's JoinHostPort for a record: the host in brackets when it holds a colon, then the
 // port.
-fn join_host_port(v Url) Bytes {
+fn join_host_port(v &Url) Bytes {
 	host := v.host.to_bytes()
 	var joined = if host.index_of_byte(58, 0) != null {
 		"[".to_bytes().concat(host).concat("]".to_bytes())
@@ -300,7 +300,7 @@ fn join_host_port(v Url) Bytes {
 
 // Whether the host and port of a joined address, before any zone, hold none of the
 // bytes that would end or change a URL authority.
-fn valid_address(joined Bytes) Bool {
+fn valid_address(joined &Bytes) Bool {
 	address := joined.view(0, joined.index_of_byte(37, 0) or joined.length())
 	for byte in " <>\"".view_bytes().values() {
 		if address.index_of_byte(byte, 0) != null { return false }
@@ -318,7 +318,7 @@ fn name_byte(c Int) Bool {
 
 // Whether every byte of `data` is a scheme byte (`name` false) or a plain host-name
 // byte (`name` true).
-fn all_bytes(data Bytes, name Bool) Bool {
+fn all_bytes(data &Bytes, name Bool) Bool {
 	for i in 0..data.length() {
 		c := data.get(i).to_int()
 		if not (if name { name_byte(c) } else { scheme_byte(c) }) { return false }
@@ -330,7 +330,7 @@ fn all_bytes(data Bytes, name Bool) Bool {
 // Whether rendering `u` is known to read back as a URL with the same scheme and no user
 // information, without parsing it: a valid scheme, a plain host name, and a path that
 // cannot be re-read as an authority.
-fn reads_back_plain(u Parts) Bool {
+fn reads_back_plain(u &Parts) Bool {
 	scheme_ok := (
 		not u.scheme.is_empty() and ascii_letter(u.scheme.get(0).to_int())
 		and all_bytes(u.scheme, false)
@@ -351,7 +351,7 @@ fn reads_back_plain(u Parts) Bool {
 
 // The reference check: parse what was rendered and require a hierarchical URL with the
 // same scheme, no user information and no host byte that would change the authority.
-fn reparses(u Parts, rendered Bytes) Bool {
+fn reparses(u &Parts, rendered &Bytes) Bool {
 	var parsed = new_parts()
 	if not parse_parts(rendered, parsed) { return false }
 	if parsed.scheme.is_empty() or lower_ascii(parsed.scheme) != lower_ascii(u.scheme) {
@@ -367,7 +367,7 @@ fn reparses(u Parts, rendered Bytes) Bool {
 
 // Rebuilds a URL from `v` into `parts` and returns its text, rejecting anything that
 // would not parse back.
-fn go_url(v Url, var parts Parts) Bytes? {
+fn go_url(v &Url, var parts Parts) Bytes? {
 	if not build_parts(v, parts) { return null }
 
 	text := render(parts)
@@ -377,7 +377,7 @@ fn go_url(v Url, var parts Parts) Bytes? {
 }
 
 // Decodes one percent-encoded URL component. `+` is not treated as a space.
-export fn decode_component(text String) String! {
+export fn decode_component(text &String) String! {
 	if not text.contains("%") { return ok(text.clone()) }
 
 	data := text.view_bytes()
@@ -407,7 +407,7 @@ export fn decode_component(text String) String! {
 }
 
 // Percent-encodes one URL component using UTF-8 bytes.
-export fn encode_component(text String) String {
+export fn encode_component(text &String) String {
 	data := text.view_bytes()
 	var first UInt = 0
 	while first < data.length() and name_byte(data.get(first).to_int()) {
@@ -436,7 +436,7 @@ export fn encode_component(text String) String {
 }
 
 // Encodes query entries as a query string.
-export fn format_query(entries List[QueryEntry]) String {
+export fn format_query(entries &List[QueryEntry]) String {
 	var out = BytesBuilder()
 
 	for index in 0..entries.length() {
@@ -452,7 +452,7 @@ export fn format_query(entries List[QueryEntry]) String {
 }
 
 // Parses an absolute URL into its components.
-export fn parse(text String) Url! {
+export fn parse(text &String) Url! {
 	var parts = new_parts()
 	if (
 		not parse_parts(text.view_bytes(), parts) or parts.scheme.is_empty()
@@ -465,7 +465,7 @@ export fn parse(text String) Url! {
 }
 
 // Parses a query string, preserving duplicate keys and their input order.
-export fn parse_query(text String, max_entries UInt? = null) List[QueryEntry]! {
+export fn parse_query(text &String, max_entries UInt? = null) List[QueryEntry]! {
 	limit := max_entries
 	data := text.view_bytes()
 	var entries = List[QueryEntry]()

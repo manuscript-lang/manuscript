@@ -26,11 +26,11 @@ export type GlibcExport {
 	alias_of String
 }
 
-fn is_arm64(arch String) Bool {
+fn is_arm64(arch &String) Bool {
 	return arch == "arm64" or arch == "aarch64"
 }
 
-export fn glibc_libraries(arch String) List[String] {
+export fn glibc_libraries(arch &String) List[String] {
 	loader := if is_arm64(arch) { "ld-linux-aarch64.so.1" } else { "ld-linux-x86-64.so.2" }
 	return [
 		"libpthread.so.0", "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1",
@@ -38,7 +38,7 @@ export fn glibc_libraries(arch String) List[String] {
 	]
 }
 
-fn split_fields(line String) List[String] {
+fn split_fields(line &String) List[String] {
 	var out = List[String]()
 	raw := line.to_bytes()
 	n := raw.length()
@@ -71,7 +71,7 @@ fn hex_digit_value(b UInt8) Int {
 	return -1
 }
 
-fn parse_hex(digits String) Int {
+fn parse_hex(digits &String) Int {
 	raw := digits.to_bytes()
 	n := raw.length()
 	var i = 0
@@ -92,7 +92,7 @@ fn parse_hex(digits String) Int {
 	return value
 }
 
-export fn parse_glibc_table(text String) List[GlibcExport] {
+export fn parse_glibc_table(text &String) List[GlibcExport] {
 	var out = List[GlibcExport]()
 
 	for line in text.lines() {
@@ -181,7 +181,9 @@ fn push_shdr64(
 // exports for `soname` (`EM_X86_64` or `EM_AARCH64`). Function exports point to a `ret`
 // stub in `.text`; data exports occupy 8-byte-aligned slots in `.bss`, and data aliases
 // share their target's exact `.bss` offset and size.
-export fn build_glibc_stub_elf64(exports List[GlibcExport], soname, arch String) Bytes {
+export fn build_glibc_stub_elf64(
+	exports &List[GlibcExport], soname, arch &String
+) Bytes {
 	arm64 := is_arm64(arch)
 	machine := if arm64 { 183 } else { 62 }
 	text_size := if arm64 { 4 } else { 1 }
@@ -327,7 +329,9 @@ export fn build_glibc_stub_elf64(exports List[GlibcExport], soname, arch String)
 	return out.build()
 }
 
-export fn build_glibc_version_script(exports List[GlibcExport], soname String) String {
+export fn build_glibc_version_script(
+	exports &List[GlibcExport], soname &String
+) String {
 	var versions = List[String]()
 	var seen = Map[String, Bool]()
 
@@ -355,7 +359,7 @@ export fn build_glibc_version_script(exports List[GlibcExport], soname String) S
 	return parts.join("")
 }
 
-fn build_one_stub(lld, stage, arch, soname String, exports List[GlibcExport]) Void! {
+fn build_one_stub(lld, stage, arch, soname &String, exports &List[GlibcExport]) Void! {
 	obj_path := join([stage.clone(), f"{soname}.o"])
 	script_path := join([stage.clone(), f"{soname}.map"])
 	lib_path := join([stage.clone(), soname.clone()])
@@ -380,7 +384,7 @@ fn build_one_stub(lld, stage, arch, soname String, exports List[GlibcExport]) Vo
 	}
 }
 
-fn create_stage_dir(files_dir String) String! {
+fn create_stage_dir(files_dir &String) String! {
 	var pid = 0
 	info := process_info()
 	if info.is_ok() { pid = info.get().pid }
@@ -397,7 +401,7 @@ fn create_stage_dir(files_dir String) String! {
 
 // Ensures `<files_dir>/glibc` contains the 6 glibc 2.28 stub libraries.
 // Fast path: returns immediately when `<files_dir>/glibc/.ok` already exists.
-export fn ensure_glibc_stubs(lld, files_dir, arch String) String! {
+export fn ensure_glibc_stubs(lld, files_dir, arch &String) String! {
 	target := join([files_dir.clone(), "glibc"])
 	done := join([target.clone(), ".ok"])
 	if exists(done).get_or(false) { return ok(target) }

@@ -359,8 +359,9 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
         break;
       }
     }
+    const MsTy ty = p->ty != NULL ? resolver_type(resolver, p->ty) : MS_TY_NONE;
     const uint8_t flags = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
-    ms_ty_param_list_push(out, (MsTyParam){.name = p->name, .ty = p->ty != NULL ? resolver_type(resolver, p->ty) : MS_TY_NONE, .flags = flags});
+    ms_ty_param_list_push(out, (MsTyParam){.name = p->name, .ty = ty, .flags = ms_ty_param_flags(&resolver->program->types, flags, ty)});
   }
 }
 

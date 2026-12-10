@@ -100,7 +100,7 @@ fn is_ident_byte(b UInt8) Bool => (
 
 // Finds the span of parameter `pname` inside `fn_span`'s parameter list, falling
 // back to `fn_span` when source text is unavailable.
-export fn param_span(sources List[String], fn_span Span, pname String) Span {
+export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 	file_idx := fn_span.file.to_int()
 	if file_idx >= sources.length() or pname.is_empty() { return fn_span.clone() }
 

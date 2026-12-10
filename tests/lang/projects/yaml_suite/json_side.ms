@@ -5,7 +5,7 @@ import (
 
 // The canonical texts of the JSON values in a stream of whitespace-separated values:
 // numbers by value, object members sorted.
-export fn canon_json_stream(text String) List[String]! {
+export fn canon_json_stream(text &String) List[String]! {
 	var out List[String] = []
 	for item in split_values(text) {
 		out.append(canon(parse(item)?))
@@ -14,7 +14,7 @@ export fn canon_json_stream(text String) List[String]! {
 }
 
 // The top-level values of a JSON stream, found by tracking depth and strings.
-fn split_values(text String) List[String] {
+fn split_values(text &String) List[String] {
 	var values List[String] = []
 	var current = ""
 	var depth = 0
@@ -78,7 +78,7 @@ fn split_values(text String) List[String] {
 	return values
 }
 
-fn canon(value JsonValue) String {
+fn canon(value &JsonValue) String {
 	match value {
 		Null => return "n"
 		BoolValue(flag) => return if flag { "t" } else { "f" }

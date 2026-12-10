@@ -46,19 +46,19 @@ test "set and map any and all" {
 	expect_false(set.all(fn(x Int) Bool => x < 3))?
 
 	map := {"a": 1, "b": 2}
-	expect_true(map.any(fn(k String, v Int) Bool => v == 2))?
-	expect_true(map.all(fn(k String, v Int) Bool => v > 0))?
+	expect_true(map.any(fn(k &String, v Int) Bool => v == 2))?
+	expect_true(map.all(fn(k &String, v Int) Bool => v > 0))?
 }
 
 test "max_by and min_by pick the first of ties and call key once per element" {
 	empty List[Person] := []
-	expect_true(empty.max_by(fn(p Person) Int => p.age) == null)?
-	expect_true(empty.min_by(fn(p Person) Int => p.age) == null)?
+	expect_true(empty.max_by(fn(p &Person) Int => p.age) == null)?
+	expect_true(empty.min_by(fn(p &Person) Int => p.age) == null)?
 
 	var calls = 0
 
 	oldest := people().max_by(
-		fn(p Person) Int {
+		fn(p &Person) Int {
 			calls += 1
 			return p.age
 		}
@@ -68,15 +68,15 @@ test "max_by and min_by pick the first of ties and call key once per element" {
 	expect_true(oldest != null)?
 	if oldest != null { expect_equal(oldest.name, "ann")? }
 
-	youngest := people().min_by(fn(p Person) Int => p.age)
+	youngest := people().min_by(fn(p &Person) Int => p.age)
 	expect_true(youngest != null)?
 	if youngest != null { expect_equal(youngest.name, "bob")? }
 }
 
 test "max_by supports owned String keys" {
 	words := ["pear", "fig", "banana", "kiwi"]
-	expect_equal(words.max_by(fn(w String) String => w.clone()), "pear")?
-	expect_equal(words.min_by(fn(w String) String => w.clone()), "banana")?
+	expect_equal(words.max_by(fn(w &String) String => w.clone()), "pear")?
+	expect_equal(words.min_by(fn(w &String) String => w.clone()), "banana")?
 }
 
 test "max_by and min_by with extreme Int and Float keys" {
@@ -89,8 +89,8 @@ test "max_by and min_by with extreme Int and Float keys" {
 	expect_equal(floats.min_by(fn(x Float) Float => x), -2.5)?
 
 	ties := ["b", "a", "c"]
-	expect_equal(ties.max_by(fn(w String) Int => 0), "b")?
-	expect_equal(ties.min_by(fn(w String) Int => 0), "b")?
+	expect_equal(ties.max_by(fn(w &String) Int => 0), "b")?
+	expect_equal(ties.min_by(fn(w &String) Int => 0), "b")?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

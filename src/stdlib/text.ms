@@ -26,13 +26,13 @@ Quotes text as a double-quoted literal, using the escapes of Manuscript string l
 Printable Unicode stays as is; controls, bidi controls and U+2028/U+2029 become `\u{..}`.
 Braces stay as they are, because plain `"..."` text never interpolates. The result is valid source text for the same string.
 */
-export fn quote(text String) String {
+export fn quote(text &String) String {
 	return quote_with(text, false)
 }
 
 // Like `quote`, but every non-ASCII scalar is written as `\u{..}`, so the result is
 // pure ASCII.
-export fn quote_ascii(text String) String {
+export fn quote_ascii(text &String) String {
 	return quote_with(text, true)
 }
 
@@ -57,7 +57,7 @@ fn quote_escape(c Int, ascii_only Bool) String? {
 	return null
 }
 
-fn quote_with(text String, ascii_only Bool) String {
+fn quote_with(text &String, ascii_only Bool) String {
 	var out = "\""
 	var run_start UInt = 0
 	var i UInt = 0
@@ -100,7 +100,7 @@ type UnicodeEscape {
 }
 
 // Reads the 1 to 6 hex digits at `from` up to the closing `}` before `end`.
-fn unicode_escape(cs List[Int], from, end UInt) UnicodeEscape! {
+fn unicode_escape(cs &List[Int], from, end UInt) UnicodeEscape! {
 	var j = from
 	var hex = List[Int]()
 
@@ -122,7 +122,7 @@ fn unicode_escape(cs List[Int], from, end UInt) UnicodeEscape! {
 }
 
 // Reads the escape whose backslash is at `at`, before the closing quote at `end`.
-fn read_escape(cs List[Int], at, end UInt) UnicodeEscape! {
+fn read_escape(cs &List[Int], at, end UInt) UnicodeEscape! {
 	if at + 1 >= end { return error(invalid_input()) }
 
 	simple := simple_escape(cs[at + 1])
@@ -140,7 +140,7 @@ Supported escapes are `\"`, `\\`, `\n`, `\r`, `\t`, `\0`, `\u{hex}` with 1 to 6 
 and `\{` and `\}` (the escaped braces of `f"..."` text, which `quote` never writes).
 Any other escape, or text that is not fully quoted, returns `EINVAL`.
 */
-export fn unquote(text String) String! {
+export fn unquote(text &String) String! {
 	cs := text.scalar_values()
 	if cs.length() < 2 or cs[0] != 34 or cs[cs.length() - 1] != 34 {
 		return error(invalid_input())
@@ -203,6 +203,6 @@ fn scalar_width(lead Int) UInt {
 // A stream of the text's scalars, each as a one-scalar String. Unlike `get(index)`,
 // which walks from the start every time, the stream decodes the next scalar where it
 // stopped, so scanning long non-ASCII text is linear.
-export fn scalars(text String) ReadStream[String] {
+export fn scalars(text &String) ReadStream[String] {
 	return ReadStream[String](ScalarSource(text.to_bytes(), 0))
 }

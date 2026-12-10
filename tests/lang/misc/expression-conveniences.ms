@@ -20,11 +20,11 @@ fn move Resource.close() Void! {
 	_written := write_file(self.marker, "closed", true).wait()
 }
 
-fn closed(marker String) Bool => read_file(marker).wait().is_ok()
+fn closed(marker &String) Bool => read_file(marker).wait().is_ok()
 
-fn identity[T](value T) T => return value
+fn identity[T](value &T) T => return value
 
-fn amount(text, marker String) Int! {
+fn amount(text, marker &String) Int! {
 	_resource := Resource(marker: marker.clone())
 
 	cents := match text.parse_int() {
@@ -113,7 +113,7 @@ test "string concatenation and scalar ordering" {
 	expect_true("\u{e000}" < "\u{10000}")?
 
 	sorted := ["z", "a", "b"].sorted(
-		fn(left, right String) Int {
+		fn(left, right &String) Int {
 			if left < right { return -1 } if left > right { return 1 } return 0
 		}
 	)
@@ -252,7 +252,7 @@ fn returned_argument(var counter Counter) Int! {
 
 fn combine(first, second Int) Int => return first + second
 
-fn propagated(text String) Int! {
+fn propagated(text &String) Int! {
 	result := match text.parse_int() {
 		value => {
 			ok(value: value)?

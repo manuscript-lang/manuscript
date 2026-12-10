@@ -13,7 +13,7 @@ import (
 DIGITS := "0123456789"
 LETTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-fn shift(text String, keys List[Int], fixed Int, use_keys Bool, sign Int) String {
+fn shift(text &String, keys &List[Int], fixed Int, use_keys Bool, sign Int) String {
 	var out = List[Int]()
 	var i UInt = 0
 
@@ -34,7 +34,7 @@ fn shift(text String, keys List[Int], fixed Int, use_keys Bool, sign Int) String
 }
 
 // A caesar key: an optional minus sign and one to seven digits.
-fn caesar_key(key String) Bool {
+fn caesar_key(key &String) Bool {
 	digits := if key.starts_with("-") {
 		key.slice(1, key.length())
 	} else {
@@ -46,7 +46,7 @@ fn caesar_key(key String) Bool {
 	)
 }
 
-fn solve_line(line String) String {
+fn solve_line(line &String) String {
 	parts := split_max(line, " ", 3)
 	if parts.length() < 4 or parts[3].is_empty() { return "error: bad command" }
 
@@ -72,7 +72,7 @@ fn solve_line(line String) String {
 	return shift(text, ks, 0, true, sign)
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var lines = s.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1] == "" { lines.pop() }
 	return lines.filter(l => l.replace(" ", "") != "").map(
@@ -80,7 +80,7 @@ fn solve(s String) String {
 	).join("")
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
 export fn gen_c09() Void {
 	var rnd = seeded(9)

@@ -128,7 +128,7 @@ fn check_level(level Int) Void! {
 // Copies the next `in_step` bytes of `data` into the C input buffer and points the
 // stream at them.
 fn load_input(
-	strm Ptr[ZStream], in_buf Ptr[UInt8], data Bytes, in_off, in_step UInt
+	strm Ptr[ZStream], in_buf Ptr[UInt8], data &Bytes, in_off, in_step UInt
 ) Void {
 	if in_step > 0 {
 		void memcpy(
@@ -209,7 +209,7 @@ fn move ZlibEncoder.close() Void! {
 
 // Compresses `data` and ends it with `flush_code`; more than `max_bytes` of output is
 // an error.
-fn var ZlibEncoder.deflate_all(data Bytes, flush_code Int, max_bytes UInt?) Bytes! {
+fn var ZlibEncoder.deflate_all(data &Bytes, flush_code Int, max_bytes UInt?) Bytes! {
 	if not self.active or self.finished { return ok(Bytes([])) }
 
 	strm := self.strm
@@ -238,11 +238,11 @@ fn var ZlibEncoder.deflate_all(data Bytes, flush_code Int, max_bytes UInt?) Byte
 	return ok(acc.build())
 }
 
-fn var ZlibEncoder.encode_bytes(data Bytes, flush_code Int) Bytes {
+fn var ZlibEncoder.encode_bytes(data &Bytes, flush_code Int) Bytes {
 	return self.deflate_all(data, flush_code, null).get_or(Bytes([]))
 }
 
-fn var ZlibEncoder.push(data Bytes) Bytes {
+fn var ZlibEncoder.push(data &Bytes) Bytes {
 	if data.is_empty() or not self.active or self.finished { return Bytes([]) }
 	return self.encode_bytes(data, Z_NO_FLUSH)
 }
@@ -325,7 +325,7 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	return ok(enc)
 }
 
-export fn zlib_compress(data Bytes, format, level Int, max_bytes UInt?) Bytes! {
+export fn zlib_compress(data &Bytes, format, level Int, max_bytes UInt?) Bytes! {
 	var enc = zlib_encoder_new(format, level)?
 	return enc.deflate_all(data, Z_FINISH, max_bytes)
 }
@@ -442,7 +442,7 @@ fn var ZlibDecoder.at_end(strm Ptr[ZStream], consumed Bool) Bool! {
 }
 
 fn var ZlibDecoder.drive(
-	strm Ptr[ZStream], in_buf, out_buf Ptr[UInt8], data Bytes, eof Bool
+	strm Ptr[ZStream], in_buf, out_buf Ptr[UInt8], data &Bytes, eof Bool
 ) Bytes! {
 	var acc = BytesBuilder()
 	in_len := data.length()
@@ -472,7 +472,7 @@ fn var ZlibDecoder.drive(
 	return ok(acc.build())
 }
 
-fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
+fn var ZlibDecoder.step(data &Bytes, eof Bool) Bytes! {
 	if self.failure_kind != 0 { return error(failure_error(self.failure_kind)) }
 	if not self.active { return ok(Bytes([])) }
 
@@ -484,7 +484,7 @@ fn var ZlibDecoder.step(data Bytes, eof Bool) Bytes! {
 	return self.drive(strm, in_buf, out_buf, data, eof)
 }
 
-fn var ZlibDecoder.push(data Bytes) Bytes! {
+fn var ZlibDecoder.push(data &Bytes) Bytes! {
 	return self.step(data, false)
 }
 
@@ -543,12 +543,12 @@ export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {
 	return ok(dec)
 }
 
-export fn zlib_decompress(data Bytes, format Int, max_bytes UInt?) Bytes! {
+export fn zlib_decompress(data &Bytes, format Int, max_bytes UInt?) Bytes! {
 	var dec = zlib_decoder_new(format, max_bytes)?
 	return dec.step(data, true)
 }
 
-fn zlib_ws_deflate_inner(data Bytes) Bytes! {
+fn zlib_ws_deflate_inner(data &Bytes) Bytes! {
 	var enc = zlib_encoder_new(COMPRESS_DEFLATE, WS_DEFLATE_LEVEL)?
 	raw := enc.encode_bytes(data, Z_SYNC_FLUSH)
 	n := raw.length()
@@ -564,11 +564,11 @@ fn zlib_ws_deflate_inner(data Bytes) Bytes! {
 	return ok(raw)
 }
 
-export fn zlib_ws_deflate(data Bytes) Bytes {
+export fn zlib_ws_deflate(data &Bytes) Bytes {
 	return zlib_ws_deflate_inner(data).get_or(Bytes([]))
 }
 
-export fn zlib_ws_inflate(data Bytes, max_bytes UInt?) Bytes! {
+export fn zlib_ws_inflate(data &Bytes, max_bytes UInt?) Bytes! {
 	var padded = BytesBuilder()
 	padded.reserve(data.length() + 9)
 	padded.append_bytes(data)

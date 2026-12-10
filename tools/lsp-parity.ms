@@ -30,12 +30,12 @@ fn every() UInt {
 
 // The `file` URI of an absolute path: a drive path such as `D:/dir` takes the slash
 // that makes it a URI path.
-fn file_uri(path String) String {
+fn file_uri(path &String) String {
 	if path.starts_with("/") { return f"file://{path}" }
 	return f"file:///{path}"
 }
 
-fn is_plain(text String) Bool {
+fn is_plain(text &String) Bool {
 	bytes := text.to_bytes()
 	for index in 0..bytes.length() {
 		if bytes.get(index) >= 128 or bytes.get(index) == 13 { return false }
@@ -52,7 +52,7 @@ type Reference {
 
 // The one-based `line:column` of byte `offset` of `text`, counting a tab as one column
 // as the server does.
-fn place_of(text String, offset UInt) String {
+fn place_of(text &String, offset UInt) String {
 	bytes := text.to_bytes()
 	var line = 1
 	var column = 1
@@ -78,7 +78,7 @@ fn unsigned(value Int) UInt {
 
 // The place of one diagnostic of `ms check --json` that is in the file at `path`, and
 // whether its code is a syntax or import error (MS1xx or MS2xx).
-fn reference_place(item JsonValue, path, source String) Reference? {
+fn reference_place(item &JsonValue, path, source &String) Reference? {
 	where := item.get("position")
 	code := item.get("code")
 	if where == null or code == null { return null }
@@ -97,7 +97,7 @@ fn reference_place(item JsonValue, path, source String) Reference? {
 	)
 }
 
-fn reference_of(ms, path, source String) Reference {
+fn reference_of(ms, path, source &String) Reference {
 	var found = Reference(places: List[String](), early: false)
 	finished := run(
 		ms, ["check", "--only", "types", path.clone(), "--json"],
@@ -124,7 +124,7 @@ fn reference_of(ms, path, source String) Reference {
 
 // The place of a diagnostic of the server as `line:column` (one-based), when the server
 // is `manuscript`.
-fn published_place(item JsonValue) String? {
+fn published_place(item &JsonValue) String? {
 	source := item.get("source")
 	if source == null or (source.as_string() or "") != "manuscript" { return null }
 
@@ -138,7 +138,7 @@ fn published_place(item JsonValue) String? {
 	return f"{(line.as_int() or 0) + 1}:{(character.as_int() or 0) + 1}"
 }
 
-fn is_publish(doc JsonValue) Bool {
+fn is_publish(doc &JsonValue) Bool {
 	method := doc.get("method")
 	return (
 		method != null
@@ -147,7 +147,7 @@ fn is_publish(doc JsonValue) Bool {
 }
 
 // The uri and places of a `publishDiagnostics` message, or null for another message.
-fn published_in(doc JsonValue) Published? {
+fn published_in(doc &JsonValue) Published? {
 	if not is_publish(doc) { return null }
 
 	params := doc.get("params")
@@ -169,7 +169,7 @@ fn published_in(doc JsonValue) Published? {
 
 // The diagnostics the server published for each document, as `line:column` places
 // (one-based), by uri; the first message of a document wins.
-fn published_by(output Bytes) Map[String, List[String]] {
+fn published_by(output &Bytes) Map[String, List[String]] {
 	var found = Map[String, List[String]]()
 
 	for doc in json_frames(output) {
@@ -189,7 +189,7 @@ type Published {
 }
 
 // The fixtures compared: every `every()`th plain-text one, with its text.
-fn chosen_fixtures(root String) List[List[String]] {
+fn chosen_fixtures(root &String) List[List[String]] {
 	var paths = List[String]()
 
 	for dir in ["lang", "diagnostics", "format"] {
@@ -220,7 +220,7 @@ fn chosen_fixtures(root String) List[List[String]] {
 }
 
 // The messages that open and close every chosen document.
-fn lsp_input(root String, chosen List[List[String]]) String {
+fn lsp_input(root &String, chosen &List[List[String]]) String {
 	var parts = List[String]()
 	parts.append(lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
@@ -251,7 +251,7 @@ fn lsp_input(root String, chosen List[List[String]]) String {
 
 // The differences between what `ms check` reports and what the server published for one
 // document.
-fn differences(name String, expected Reference, got List[String]?) List[String] {
+fn differences(name &String, expected &Reference, got &List[String]?) List[String] {
 	if got == null { return [f"NO REPLY {name}"] }
 
 	var found = expected.places.filter(place => not got.contains(place)).map(

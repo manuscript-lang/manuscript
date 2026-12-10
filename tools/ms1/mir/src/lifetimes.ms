@@ -43,7 +43,7 @@ fn is_call_op(op UInt8) Bool {
 // For each instruction, the position in its block after which neither its value nor a
 // view of it is read, or -1 when it may be read later or elsewhere (by a terminator,
 // another block, or an operation that keeps the memory it is given).
-export fn read_ends(f MirFunc) List[Int] {
+export fn read_ends(f &MirFunc) List[Int] {
 	n := f.ops.length()
 	var ends = [-1].repeated(n)
 	if n == 0 { return ends }
@@ -91,8 +91,8 @@ export fn read_ends(f MirFunc) List[Int] {
 // The position of the last read of instruction `v`'s value and of the views of it, or
 // -1.
 fn last_read(
-	f MirFunc, users List[List[UInt32]], block_of, pos_of List[Int], var memo List[Int],
-	v Int
+	f &MirFunc, users &List[List[UInt32]], block_of, pos_of &List[Int],
+	var memo List[Int], v Int
 ) Int {
 	if memo[v] != -2 { return memo[v] }
 
@@ -106,8 +106,8 @@ fn last_read(
 }
 
 fn last_read_of(
-	f MirFunc, users List[List[UInt32]], block_of, pos_of List[Int], var memo List[Int],
-	v Int
+	f &MirFunc, users &List[List[UInt32]], block_of, pos_of &List[Int],
+	var memo List[Int], v Int
 ) Int {
 	b := block_of[v]
 	var last = pos_of[v]

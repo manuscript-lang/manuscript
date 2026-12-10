@@ -3,23 +3,23 @@
 // conform: origin=tests/e2e/testdata/accept/contextual-generics.ms
 import expect_equal, expect_false from "@std/test/test.ms"
 
-fn fail[T](move message String) T!Error => error(Error(message))
+fn fail[T](message String) T!Error => error(Error(message))
 
-fn fail_cause[T, E](move cause E) T! => error(cause)
+fn fail_cause[T, E](cause E) T! => error(cause)
 
 fn absent[T]() T? => null
 
-fn identity[T](hold value T) &T => value
+fn identity[T](hold value &T) &T => value
 
 fn from_callback[T](factory fn() T) T => factory()
 
-fn transform[T, U](callback fn(T) U) fn(T) U => callback
+fn transform[T, U](callback fn(&T) U) fn(&T) U => callback
 
 type Failure {
 	detail String
 }
 
-fn failure_error(cause Failure) Error => Error(cause.detail.clone())
+fn failure_error(cause &Failure) Error => Error(cause.detail.clone())
 
 fn first() List[Int]!Error => fail("empty")
 
@@ -38,7 +38,7 @@ fn record[T](var events Events, value Int) T? {
 	return null
 }
 
-fn combine[T](var events Events, hold first T?, second T?) &T? {
+fn combine[T](var events Events, hold first &T?, second &T?) &T? {
 	events.values.append(3)
 	return first
 }
@@ -78,23 +78,23 @@ test "expected generic results preserve behavior and call order" {
 // expect-format: rewritten
 // expect-formatted: import expect_equal, expect_false from "@std/test/test.ms"
 // expect-formatted:
-// expect-formatted: fn fail[T](move message String) T! => error(Error(message))
+// expect-formatted: fn fail[T](message String) T! => error(Error(message))
 // expect-formatted:
-// expect-formatted: fn fail_cause[T, E](move cause E) T! => error(cause)
+// expect-formatted: fn fail_cause[T, E](cause E) T! => error(cause)
 // expect-formatted:
 // expect-formatted: fn absent[T]() T? => null
 // expect-formatted:
-// expect-formatted: fn identity[T](hold value T) &T => value
+// expect-formatted: fn identity[T](hold value &T) &T => value
 // expect-formatted:
 // expect-formatted: fn from_callback[T](factory fn() T) T => factory()
 // expect-formatted:
-// expect-formatted: fn transform[T, U](callback fn(T) U) fn(T) U => callback
+// expect-formatted: fn transform[T, U](callback fn(&T) U) fn(&T) U => callback
 // expect-formatted:
 // expect-formatted: type Failure {
 // expect-formatted: \tdetail String
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn failure_error(cause Failure) Error => Error(cause.detail.clone())
+// expect-formatted: fn failure_error(cause &Failure) Error => Error(cause.detail.clone())
 // expect-formatted:
 // expect-formatted: fn first() List[Int]! => fail("empty")
 // expect-formatted:
@@ -113,7 +113,7 @@ test "expected generic results preserve behavior and call order" {
 // expect-formatted: \treturn null
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn combine[T](var events Events, hold first T?, second T?) &T? {
+// expect-formatted: fn combine[T](var events Events, hold first &T?, second &T?) &T? {
 // expect-formatted: \tevents.values.append(3)
 // expect-formatted: \treturn first
 // expect-formatted: }

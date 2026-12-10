@@ -101,7 +101,7 @@ extern fn ms_net_listener_set_tls(listener NativeHandle, ctx Ptr[Void]?) Void
 
 extern fn msstd_net_handle_close(handle NativeHandle) Void
 
-fn usable_name(name String) Bool {
+fn usable_name(name &String) Bool {
 	raw := name.view_bytes()
 	return not raw.is_empty() and raw.index_of_byte(0) == null
 }
@@ -159,7 +159,7 @@ fn move TlsConnGuard.close() Void! {
 	}
 }
 
-fn bio_from_text(text String) Ptr[Void]? {
+fn bio_from_text(text &String) Ptr[Void]? {
 	raw := text.view_bytes()
 	n := raw.length()
 	if n == 0 or n > 0x7fffffff { return null }
@@ -167,7 +167,7 @@ fn bio_from_text(text String) Ptr[Void]? {
 	return BIO_new_mem_buf(bytes_ptr(raw), to_cint(signed(n)))
 }
 
-fn add_pem_roots(ssl_ctx Ptr[Void], roots_pem String) Bool {
+fn add_pem_roots(ssl_ctx Ptr[Void], roots_pem &String) Bool {
 	store := SSL_CTX_get_cert_store(ssl_ctx)
 	if store == null { return false }
 
@@ -226,7 +226,7 @@ fn use_private_key(ssl_ctx, key_bio Ptr[Void]) Bool {
 	return key_ok
 }
 
-fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem String) Bool {
+fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem &String) Bool {
 	cert_bg := BioGuard(bio: bio_from_text(cert_pem))
 	key_bg := BioGuard(bio: bio_from_text(key_pem))
 	cert_bio := cert_bg.bio
@@ -249,7 +249,7 @@ fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem String) Bool {
 	return use_private_key(ssl_ctx, key_bio)
 }
 
-fn encode_alpn(names List[String]) Bytes? {
+fn encode_alpn(names &List[String]) Bytes? {
 	var total UInt = 0
 	var out = BytesBuilder()
 
@@ -267,7 +267,7 @@ fn encode_alpn(names List[String]) Bytes? {
 }
 
 // Loads the trust roots: `options.roots_pem` when given, else the system roots.
-fn use_roots(ssl_ctx Ptr[Void], options TlsOptions) Bool {
+fn use_roots(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
 	if options.roots_pem.is_empty() {
 		return ms_net_tls_ctx_system_roots(ssl_ctx).to_int() == 1
 	}
@@ -276,7 +276,7 @@ fn use_roots(ssl_ctx Ptr[Void], options TlsOptions) Bool {
 
 // A server's certificate, and the roots it checks client certificates against when it
 // asks for them.
-fn configure_server(ssl_ctx Ptr[Void], options TlsOptions) Bool {
+fn configure_server(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
 	if not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem) {
 		return false
 	}
@@ -295,7 +295,7 @@ fn configure_server(ssl_ctx Ptr[Void], options TlsOptions) Bool {
 }
 
 // A client's optional certificate, and the roots it checks the server against.
-fn configure_client(ssl_ctx Ptr[Void], options TlsOptions) Bool {
+fn configure_client(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
 	if (
 		not options.certificate_pem.is_empty()
 		and not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem)
@@ -306,7 +306,7 @@ fn configure_client(ssl_ctx Ptr[Void], options TlsOptions) Bool {
 }
 
 // The wire form of the ALPN names, empty for none, or null when a name is unusable.
-fn alpn_wire(options TlsOptions) Bytes? {
+fn alpn_wire(options &TlsOptions) Bytes? {
 	if options.alpn.is_empty() { return Bytes() }
 	return encode_alpn(options.alpn)
 }
@@ -316,12 +316,12 @@ fn flag_byte(on Bool) UInt8 {
 }
 
 // Applies the certificates, roots and verification for the side `server` selects.
-fn configure_ctx(ssl_ctx Ptr[Void], server Bool, options TlsOptions) Bool {
+fn configure_ctx(ssl_ctx Ptr[Void], server Bool, options &TlsOptions) Bool {
 	if server { return configure_server(ssl_ctx, options) }
 	return configure_client(ssl_ctx, options)
 }
 
-export fn tls_build_ctx(server Bool, options TlsOptions) Ptr[Void]? {
+export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[Void]? {
 	if not server and options.require_client_certificate { return null }
 
 	meth := if server { TLS_server_method() } else { TLS_client_method() }
@@ -416,7 +416,7 @@ fn peer_certificates(leaf Ptr[Void]?, chain ConstPtr[Void]?) List[Bytes] {
 	return out
 }
 
-export fn tls_info_of(handle NativeHandle) TlsInfo! {
+export fn tls_info_of(handle &NativeHandle) TlsInfo! {
 	ssl := ms_net_conn_ssl(handle)
 	if ssl == null { return error(invalid_input()) }
 
@@ -440,7 +440,7 @@ export fn tls_info_of(handle NativeHandle) TlsInfo! {
 }
 
 export fn tls_start(
-	handle NativeHandle, options TlsOptions, timeout Duration?
+	handle &NativeHandle, options &TlsOptions, timeout &Duration?
 ) NativeHandle! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
@@ -452,7 +452,7 @@ export fn tls_start(
 }
 
 export fn tls_accept(
-	handle NativeHandle, options TlsOptions, timeout Duration?
+	handle &NativeHandle, options &TlsOptions, timeout &Duration?
 ) NativeHandle! {
 	guard := TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	ctx := guard.ctx
@@ -462,7 +462,7 @@ export fn tls_accept(
 }
 
 export fn tls_connect(
-	net NativeNetwork, address String, options TlsOptions, timeout Duration?
+	net &NativeNetwork, address &String, options &TlsOptions, timeout &Duration?
 ) NativeHandle! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
@@ -493,7 +493,7 @@ export fn tls_connect(
 }
 
 export fn tls_listen(
-	net NativeNetwork, address String, options TlsOptions
+	net &NativeNetwork, address &String, options &TlsOptions
 ) NativeHandle! {
 	var guard = TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	if guard.ctx == null { return error(invalid_input()) }

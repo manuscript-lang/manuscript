@@ -74,7 +74,7 @@ MAX_CALLBACK_PARAMS Int := 6
 MAX_FUNCTION_PARAMS Int := 32
 MAX_FUNCTION_TYPE_PARAMS Int := 16
 
-fn method_name_start(source String, recv_start UInt32) UInt32 {
+fn method_name_start(source &String, recv_start UInt32) UInt32 {
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var i = recv_start.to_int()
@@ -99,7 +99,7 @@ fn method_name_start(source String, recv_start UInt32) UInt32 {
 	return recv_start
 }
 
-fn type_node_has_nested_self(ast Ast, node UInt32, top_level Bool) Bool {
+fn type_node_has_nested_self(ast &Ast, node UInt32, top_level Bool) Bool {
 	if node == AST_NONE { return false }
 
 	tag := ast.tag(node)
@@ -146,7 +146,7 @@ fn type_node_has_nested_self(ast Ast, node UInt32, top_level Bool) Bool {
 	return false
 }
 
-fn declares_nominal_name(ast Ast, name String) Bool {
+fn declares_nominal_name(ast &Ast, name &String) Bool {
 	for d in ast.decls {
 		t := ast.tag(d)
 		if (
@@ -160,7 +160,7 @@ fn declares_nominal_name(ast Ast, name String) Bool {
 	return false
 }
 
-fn receiver_decl_tparams(cx Checker, graph ProjectGraph, rty UInt32) List[String] {
+fn receiver_decl_tparams(cx &Checker, graph &ProjectGraph, rty UInt32) List[String] {
 	if is_struct_ty(rty) {
 		sid := struct_idx(rty)
 
@@ -187,14 +187,14 @@ fn receiver_decl_tparams(cx Checker, graph ProjectGraph, rty UInt32) List[String
 	return []
 }
 
-fn receiver_arg_count(ast Ast, decl UInt32) Int {
+fn receiver_arg_count(ast &Ast, decl UInt32) Int {
 	args := ast.receiver_args(decl)
 	if not args.is_empty() { return args.length() }
 
 	return ast.receiver_type_param_count(decl)
 }
 
-fn is_concrete_type_name(cx Checker, name String) Bool {
+fn is_concrete_type_name(cx &Checker, name &String) Bool {
 	return (
 		is_intrinsic_name(name) or is_prelude_type_name(name)
 		or cx.struct_id(name) != null or cx.enum_id(name) != null
@@ -202,7 +202,7 @@ fn is_concrete_type_name(cx Checker, name String) Bool {
 	)
 }
 
-fn receiver_node_shape(cx Checker, ast Ast, node UInt32) String {
+fn receiver_node_shape(cx &Checker, ast &Ast, node UInt32) String {
 	if node == AST_NONE or ast.tag(node) != NK_TYPE_REF { return "VAR" }
 
 	name_id := ast.lhs(node)
@@ -238,7 +238,7 @@ fn receiver_node_shape(cx Checker, ast Ast, node UInt32) String {
 	return out
 }
 
-fn receiver_slot_shapes(cx Checker, ast Ast, decl UInt32) List[String] {
+fn receiver_slot_shapes(cx &Checker, ast &Ast, decl UInt32) List[String] {
 	args := ast.receiver_args(decl)
 	if not args.is_empty() {
 		return args.map(n => receiver_node_shape(cx, ast, n))
@@ -259,7 +259,7 @@ fn receiver_slot_shapes(cx Checker, ast Ast, decl UInt32) List[String] {
 	return out
 }
 
-fn receiver_slot_bounds(ast Ast, decl UInt32, slot Int) String {
+fn receiver_slot_bounds(ast &Ast, decl UInt32, slot Int) String {
 	infos := ast.type_param_info(decl)
 	if slot < 0 or slot >= infos.length() { return "" }
 
@@ -270,7 +270,7 @@ fn receiver_slot_bounds(ast Ast, decl UInt32, slot Int) String {
 	return names.join("+")
 }
 
-fn forms_overlap(cx Checker, ast Ast, decl, prev UInt32) Bool {
+fn forms_overlap(cx &Checker, ast &Ast, decl, prev UInt32) Bool {
 	a := receiver_slot_shapes(cx, ast, decl)
 	b := receiver_slot_shapes(cx, ast, prev)
 	if a.length() != b.length() or a.is_empty() { return false }
@@ -297,7 +297,7 @@ fn forms_overlap(cx Checker, ast Ast, decl, prev UInt32) Bool {
 }
 
 fn check_fn_decl_limits(
-	var cx Checker, mod Module, decl UInt32, pcount Int, is_method Bool
+	var cx Checker, mod &Module, decl UInt32, pcount Int, is_method Bool
 ) Void {
 	if pcount > MAX_FUNCTION_PARAMS {
 		pstart := mod.ast.fn_param_start(decl, MAX_FUNCTION_PARAMS)
@@ -337,8 +337,8 @@ fn check_fn_decl_limits(
 }
 
 fn check_same_module_method(
-	var cx Checker, graph ProjectGraph, mod Module, decl, rty UInt32, recv_base,
-	raw_name String, var seen_methods Map[String, List[UInt32]]
+	var cx Checker, graph &ProjectGraph, mod &Module, decl, rty UInt32, recv_base,
+	raw_name &String, var seen_methods Map[String, List[UInt32]]
 ) Void {
 	expected_tp := receiver_decl_tparams(cx, graph, rty)
 	got_args := receiver_arg_count(mod.ast, decl)
@@ -379,7 +379,7 @@ fn check_same_module_method(
 	seen_methods[mkey] = next_prevs
 }
 
-fn is_user_extern(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+fn is_user_extern(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
 
 	sid := struct_idx(ty)
@@ -404,7 +404,7 @@ fn is_user_extern(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	)
 }
 
-fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+fn crosses_element(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 	return (
 		is_numeric_type(ty) or ty == TY_BOOL or ty == TY_STRING or is_bytes_repr(ty)
 		or is_c_pointer(cx, ty) or is_nullable_c_pointer(cx, ty)
@@ -412,7 +412,7 @@ fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	)
 }
 
-fn crosses_native(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+fn crosses_native(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 	// A C struct passes by value, as C passes a struct.
 	if is_c_struct(cx, ty) { return true }
 	if is_list_ty(ty) { return crosses_element(cx, graph, cx.list_elem(ty)) }
@@ -420,7 +420,7 @@ fn crosses_native(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	return crosses_element(cx, graph, ty)
 }
 
-fn crosses_callback(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+fn crosses_callback(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 	fi := fn_ty_idx(ty)
 	params := cx.hir.fn_sig_params[fi]
 	ret := cx.hir.fn_sig_rets[fi]
@@ -438,7 +438,7 @@ fn crosses_callback(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 
 // What C itself can take or return: a C value, a C struct, an opaque C type, or (as
 // a result) Void.
-fn c_type(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+fn c_type(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 	return (
 		is_c_value(cx, ty) or is_c_struct(cx, ty) or is_user_extern(cx, graph, ty)
 		or ty == TY_VOID
@@ -448,9 +448,9 @@ fn c_type(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 // An extern that passes a C struct is a C function: every parameter and its result
 // are C types.
 fn check_c_function(
-	var cx Checker, graph ProjectGraph, ast Ast, decl UInt32, ex Int, raw_name String,
-	file UInt32, pnames List[String], ptypes List[UInt32], poff, pcount Int, ret_node,
-	ret_ty UInt32
+	var cx Checker, graph &ProjectGraph, ast &Ast, decl UInt32, ex Int,
+	raw_name &String, file UInt32, pnames &List[String], ptypes &List[UInt32], poff,
+	pcount Int, ret_node, ret_ty UInt32
 ) Void {
 	errno_inner := c_errno_inner(cx, ret_ty)
 	eff_ret := if errno_inner != TY_ERROR { errno_inner } else { ret_ty }
@@ -495,7 +495,7 @@ fn check_c_function(
 	}
 }
 
-fn reportable_extern_error(cx Checker, err_ty UInt32) Bool {
+fn reportable_extern_error(cx &Checker, err_ty UInt32) Bool {
 	if not is_enum_ty(err_ty) { return false }
 
 	eid := enum_idx(err_ty)
@@ -519,7 +519,7 @@ fn reportable_extern_error(cx Checker, err_ty UInt32) Bool {
 	return true
 }
 
-fn extern_type_name(hir HirModule, ty UInt32) String {
+fn extern_type_name(hir &HirModule, ty UInt32) String {
 	if is_nullable_ty(ty) {
 		inner := nullable_inner(ty)
 		if is_struct_ty(inner) and hir.structs[struct_idx(inner)].is_c_ptr {
@@ -548,7 +548,7 @@ fn extern_type_name(hir HirModule, ty UInt32) String {
 	return type_display(ty)
 }
 
-fn type_param_ref_name(ast Ast, node UInt32, tparam_set Set[String]) String {
+fn type_param_ref_name(ast &Ast, node UInt32, tparam_set &Set[String]) String {
 	if tparam_set.is_empty() or node == AST_NONE { return "" }
 	if ast.tag(node) != NK_TYPE_REF { return "" }
 
@@ -562,7 +562,7 @@ fn type_param_ref_name(ast Ast, node UInt32, tparam_set Set[String]) String {
 }
 
 fn check_extern_result(
-	var cx Checker, graph ProjectGraph, move span Span, ret_ty UInt32
+	var cx Checker, graph &ProjectGraph, span Span, ret_ty UInt32
 ) Void {
 	errno_inner := c_errno_inner(cx, ret_ty)
 
@@ -662,9 +662,9 @@ fn check_extern_result(
 }
 
 fn validate_extern_fn(
-	var cx Checker, graph ProjectGraph, mi Int, decl UInt32, raw_name String, ex,
-	pcount Int, has_recv Bool, pnames List[String], ptypes List[UInt32],
-	pvars List[Bool], pmodes List[UInt32], ret_node, ret_ty UInt32
+	var cx Checker, graph &ProjectGraph, mi Int, decl UInt32, raw_name &String, ex,
+	pcount Int, has_recv Bool, pnames &List[String], ptypes &List[UInt32],
+	pvars &List[Bool], pmodes &List[UInt32], ret_node, ret_ty UInt32
 ) Void {
 	mod := graph.modules[mi]
 	decl_span := extern_decl_span(mod.source, mod.ast.span(decl))
@@ -775,8 +775,8 @@ fn validate_extern_fn(
 }
 
 export fn register_project_funcs(
-	var cx Checker, graph ProjectGraph, mod_structs,
-	mod_enums List[Map[String, UInt32]], var mod_fns List[Map[String, UInt32]]
+	var cx Checker, graph &ProjectGraph, mod_structs,
+	mod_enums &List[Map[String, UInt32]], var mod_fns List[Map[String, UInt32]]
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()

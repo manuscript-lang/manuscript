@@ -40,12 +40,12 @@ type Total {
     total Int
 }
 
-fn greet(var exchange HttpExchange, params RouteParams) Void! {
+fn greet(var exchange HttpExchange, params &RouteParams) Void! {
     name := params.get_or("name", "world")
     return reply(exchange, json(200, Greeting(message: f"Hello, {name}!"))?)
 }
 
-fn sum(var exchange HttpExchange, params RouteParams) Void! {
+fn sum(var exchange HttpExchange, params &RouteParams) Void! {
     body := read_body(exchange)?
     numbers := parse[Numbers](
         ok_or(body.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?
@@ -64,7 +64,7 @@ fn api() Router {
     return router
 }
 
-fn request(method HttpMethod, path, body String) HttpRequest {
+fn request(method &HttpMethod, path, body &String) HttpRequest {
     return HttpRequest(
         method: method.clone(),
         path: path.clone(),
@@ -74,7 +74,7 @@ fn request(method HttpMethod, path, body String) HttpRequest {
     )
 }
 
-fn body_of(response HttpResponse) String {
+fn body_of(response &HttpResponse) String {
     return response.body.decode_utf8() or ""
 }
 

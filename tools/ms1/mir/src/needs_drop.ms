@@ -10,13 +10,13 @@ import (
 ) from "./mir.ms"
 
 // Whether field `fi` is stored by address or only looks at a value another owner drops.
-export fn struct_field_unowned(st MirStruct, fi Int) Bool {
+export fn struct_field_unowned(st &MirStruct, fi Int) Bool {
 	if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { return true }
 	return fi < st.field_looks.length() and st.field_looks[fi]
 }
 
 // `ty` owns under the answers so far for records and enums.
-fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
+fn owns_under(module &MirModule, structs, enums &List[Bool], ty UInt32) Bool {
 	if ty == MIR_TY_STRING or mir_is_bytes(ty) { return true }
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE { return true }
 	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE { return true }
@@ -48,7 +48,7 @@ fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 	return false
 }
 
-fn struct_owns(module MirModule, structs, enums List[Bool], si Int) Bool {
+fn struct_owns(module &MirModule, structs, enums &List[Bool], si Int) Bool {
 	st := module.structs[si]
 	if st.is_iface { return true }
 	if st.is_word { return not st.is_foreign }
@@ -61,7 +61,7 @@ fn struct_owns(module MirModule, structs, enums List[Bool], si Int) Bool {
 	return false
 }
 
-fn enum_owns(module MirModule, structs, enums List[Bool], ei Int) Bool {
+fn enum_owns(module &MirModule, structs, enums &List[Bool], ei Int) Bool {
 	en := module.enums[ei]
 	if en.boxed { return true }
 
@@ -101,7 +101,7 @@ export fn mark_owners(var module MirModule) Void {
 }
 
 // Whether the answers in `module` cover every record and enum.
-export fn owners_marked(module MirModule) Bool {
+export fn owners_marked(module &MirModule) Bool {
 	return (
 		module.owns_structs.length() == module.structs.length()
 		and module.owns_enums.length() == module.enums.length()
@@ -110,7 +110,7 @@ export fn owners_marked(module MirModule) Bool {
 
 // Whether a value of `ty` owns heap data. A module whose answers were not marked is
 // worked out here, which is correct but repeats the search on every call.
-export fn type_needs_drop(module MirModule, ty UInt32) Bool {
+export fn type_needs_drop(module &MirModule, ty UInt32) Bool {
 	if owners_marked(module) {
 		return owns_under(module, module.owns_structs, module.owns_enums, ty)
 	}
@@ -125,18 +125,18 @@ export fn type_needs_drop(module MirModule, ty UInt32) Bool {
 }
 
 // Whether a record owns heap data.
-export fn struct_needs_drop(module MirModule, si Int) Bool {
+export fn struct_needs_drop(module &MirModule, si Int) Bool {
 	if si < 0 or si >= module.structs.length() { return false }
 	return type_needs_drop(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0))
 }
 
 // Whether an enum owns heap data.
-export fn enum_needs_drop(module MirModule, ei Int) Bool {
+export fn enum_needs_drop(module &MirModule, ei Int) Bool {
 	if ei < 0 or ei >= module.enums.length() { return false }
 	return type_needs_drop(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
 }
 
-fn push_type_children(module MirModule, ty UInt32, var work List[UInt32]) Void {
+fn push_type_children(module &MirModule, ty UInt32, var work List[UInt32]) Void {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 
@@ -194,7 +194,7 @@ fn push_type_children(module MirModule, ty UInt32, var work List[UInt32]) Void {
 // Whether `start_ty` reaches itself through owned fields, variants, collections,
 // optionals, or results. Recursive drop/copy glue needs stack-growth checks so deep
 // trees or linked chains do not overflow a promise task's stack segment.
-export fn type_is_recursive(module MirModule, start_ty UInt32) Bool {
+export fn type_is_recursive(module &MirModule, start_ty UInt32) Bool {
 	var work = List[UInt32]()
 	var seen = Set[UInt32]()
 	push_type_children(module, start_ty, work)
@@ -215,7 +215,7 @@ export fn type_is_recursive(module MirModule, start_ty UInt32) Bool {
 // closure's captures, a promise, or an interface box (its glue calls the held value's
 // `close`) anywhere inside it. Any other drop only frees memory, so it cannot park or
 // fault.
-export fn drop_runs_user_code(module MirModule, ty UInt32) Bool {
+export fn drop_runs_user_code(module &MirModule, ty UInt32) Bool {
 	var work = [ty]
 	var seen = Set[UInt32]()
 

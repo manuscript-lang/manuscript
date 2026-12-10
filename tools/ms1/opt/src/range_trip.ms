@@ -33,13 +33,13 @@ import (
 )
 
 // The stores to tracked local `t` inside the loop body.
-fn body_stores(fr Frame, body List[Bool], t Int) List[Int] {
+fn body_stores(fr &Frame, body &List[Bool], t Int) List[Int] {
 	return fr.stores_of[t].filter(id => body[fr.blk_of[id.to_int()]])
 }
 
 // Whether the store in block `s` runs on every trip round the loop: no path from the
 // head back to the head avoids it.
-fn on_every_cycle(cfg Cfg, body List[Bool], h, s Int) Bool {
+fn on_every_cycle(cfg &Cfg, body &List[Bool], h, s Int) Bool {
 	if s == h { return true }
 
 	var seen = (0..cfg.succ.length()).map(_i => false)
@@ -62,7 +62,7 @@ fn on_every_cycle(cfg Cfg, body List[Bool], h, s Int) Bool {
 }
 
 // Whether the loop at `h` contains another loop that holds block `s`.
-fn in_inner_loop(cfg Cfg, bodies List[List[Bool]], h, s Int) Bool {
+fn in_inner_loop(cfg &Cfg, bodies &List[List[Bool]], h, s Int) Bool {
 	for h2 in 0..bodies.length() {
 		if h2 == h or bodies[h2].is_empty() or not bodies[h][h2] { continue }
 		if bodies[h2][s] { return true }
@@ -73,7 +73,7 @@ fn in_inner_loop(cfg Cfg, bodies List[List[Bool]], h, s Int) Bool {
 
 // How much the store at `st` changes its local: the step of `x = x + y` or `x = x - y`,
 // where the `x` read is a load of the same local in the same block.
-fn step_of(f MirFunc, fr Frame, vals List[Interval], st, loc Int) Interval? {
+fn step_of(f &MirFunc, fr &Frame, vals &List[Interval], st, loc Int) Interval? {
 	v := f.b[st]
 	if v == MIR_NONE { return null }
 
@@ -114,7 +114,7 @@ fn step_of(f MirFunc, fr Frame, vals List[Interval], st, loc Int) Interval? {
 
 // What tracked local `t` holds when control reaches loop head `h` from outside the
 // loop.
-fn start_of(cfg Cfg, sol Solved, body List[Bool], h, t Int) Interval {
+fn start_of(cfg &Cfg, sol &Solved, body &List[Bool], h, t Int) Interval {
 	var start = iv_bot()
 
 	for p in cfg.pred[h] {
@@ -130,7 +130,7 @@ fn start_of(cfg Cfg, sol Solved, body List[Bool], h, t Int) Interval {
 // `c <= b` and stays in the loop on true, `c` grows by at least one on every trip round,
 // and `b` does not change inside the loop.
 fn trip_count(
-	f MirFunc, cfg Cfg, fr Frame, sol Solved, bodies List[List[Bool]], h Int
+	f &MirFunc, cfg &Cfg, fr &Frame, sol &Solved, bodies &List[List[Bool]], h Int
 ) Int? {
 	body := bodies[h]
 	term := f.blocks[h].term
@@ -192,14 +192,14 @@ fn moved(start, step, trips Int) Int? {
 }
 
 // The bounds `trips` rounds of `step` allow a local that starts in `start`.
-fn grown(start, step Interval, trips Int) Interval {
+fn grown(start, step &Interval, trips Int) Interval {
 	hi := if step.hi > 0 { moved(start.hi, step.hi, trips) or INT64_MAX } else { start.hi }
 	lo := if step.lo < 0 { moved(start.lo, step.lo, trips) or INT64_MIN } else { start.lo }
 	return Interval(lo, hi)
 }
 
 // The caps for each loop head, from a first fixpoint `sol` that has none.
-export fn loop_caps(f MirFunc, cfg Cfg, fr Frame, sol Solved) List[List[Cap]] {
+export fn loop_caps(f &MirFunc, cfg &Cfg, fr &Frame, sol &Solved) List[List[Cap]] {
 	nb := cfg.succ.length()
 	var caps = (0..nb).map(_i => List[Cap]())
 	bodies := (0..nb).map(

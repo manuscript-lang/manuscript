@@ -12,7 +12,7 @@ interface Get {
 
 fn item.get() Int => self.n
 
-fn read(value Get) Int {
+fn read(value &Get) Int {
 	match value {
 		item(receiver) => return receiver.n
 		_ => return 0

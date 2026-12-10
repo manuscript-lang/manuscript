@@ -19,7 +19,7 @@ type Log {
 	events String
 }
 
-fn mark(var log Log, event String, value Int) Int {
+fn mark(var log Log, event &String, value Int) Int {
 	log.events += event
 	return value
 }
@@ -35,7 +35,7 @@ fn wrap[T](move operation fn() T) Read[T] {
 	return Reader[T](operation)
 }
 
-fn invoke[T Read[Int]](value T) Int {
+fn invoke[T Read[Int]](value &T) Int {
 	return value.read()
 }
 
@@ -138,7 +138,7 @@ test "match receiver side effects and callable body remain ordered" {
 	expect_equal(view.read(), 9)?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-exit: 0

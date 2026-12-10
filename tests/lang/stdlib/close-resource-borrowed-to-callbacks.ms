@@ -12,15 +12,15 @@ fn move Door.close() Void! {
 	print(f"closed {self.name}")
 }
 
-fn say(s String) Void {
+fn say(s &String) Void {
 	print(f"{s}")
 }
 
-fn maybe(n String) Door? {
+fn maybe(n &String) Door? {
 	return Door(n.clone())
 }
 
-fn open(n String) Door! {
+fn open(n &String) Door! {
 	return ok(Door(n.clone()))
 }
 

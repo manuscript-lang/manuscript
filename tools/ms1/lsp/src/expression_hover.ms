@@ -27,13 +27,13 @@ fn is_literal(kind UInt8) Bool {
 	)
 }
 
-fn result(source String, start, end Int, shown, ty String) String {
+fn result(source &String, start, end Int, shown, ty &String) String {
 	return hover_result(source, start, end, f"```manuscript\n{shown} {ty}\n```")
 }
 
 // The type of the smallest checked expression that spans the operator at `a..b` and
 // the operands around it.
-export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
+export fn enclosing_type(hir &HirModule, file UInt32, a, b Int) UInt32? {
 	var best UInt32? = null
 	var width = 0
 
@@ -57,7 +57,7 @@ export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
 
 // The hover of the literal, `self`, `not` or binary operator at `offset`, or `null`.
 export fn expression_hover(
-	hir HirModule, file UInt32, ast Ast, source String, offset Int
+	hir &HirModule, file UInt32, ast &Ast, source &String, offset Int
 ) String? {
 	tokens := lex(0, source).tokens
 

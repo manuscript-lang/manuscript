@@ -8,7 +8,7 @@ fn yaml_doc(count Int) String {
 	return sb
 }
 
-fn yaml_length(value YamlValue) UInt {
+fn yaml_length(value &YamlValue) UInt {
 	if text := stringify(value) { return text.length() }
 	return 0
 }

@@ -13,7 +13,7 @@ fn hold Box.read() &String {
 	return self.label
 }
 
-fn message(value Reader) String {
+fn message(value &Reader) String {
 	return value.read()
 }
 

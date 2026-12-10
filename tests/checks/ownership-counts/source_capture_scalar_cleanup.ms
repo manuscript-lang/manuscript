@@ -24,7 +24,7 @@ fn Marker.status() Int => self.id
 
 fn Marker.with_default(offset Int = 10) Int => self.id + offset
 
-fn Marker.generic[T](_tag T) Int => self.id
+fn Marker.generic[T](_tag &T) Int => self.id
 
 fn var Marker.bump(delta Int = 1) Int {
 	self.id += delta
@@ -51,7 +51,7 @@ fn generic() Int {
 	return first + read(20)
 }
 
-fn borrow(value Marker) Int {
+fn borrow(value &Marker) Int {
 	read := value.status
 	first := read()
 	return first + read()

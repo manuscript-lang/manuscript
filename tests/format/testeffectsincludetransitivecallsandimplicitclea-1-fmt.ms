@@ -18,17 +18,17 @@ fn pure() Int {
 	return 1
 }
 
-fn direct(move resource Resource) Void {
+fn direct(resource Resource) Void {
 	_item := resource
 	return
 }
 
-fn transitive(move resource Resource) Void {
+fn transitive(resource Resource) Void {
 	direct(resource: resource)
 }
 
-fn nested(move resource Resource) Void {
-	callback := fn(item Resource) Void {
+fn nested(resource Resource) Void {
+	callback := fn(item &Resource) Void {
 		_held := item
 		return
 	}

@@ -7,9 +7,9 @@ import (
 	Random, seeded from "../../lib/pyrandom.ms",
 )
 
-fn count(text, ch String) UInt => text.chars().count(c => c == ch)
+fn count(text, ch &String) UInt => text.chars().count(c => c == ch)
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var rows = s.split("\n").clone()
 	while not rows.is_empty() and rows[rows.length() - 1] == "" { rows.pop() }
 
@@ -76,7 +76,7 @@ fn solve(s String) String {
 	return "no path\n"
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
 fn maze(var rnd Random, h, w UInt, p Float) String {
 	while true {

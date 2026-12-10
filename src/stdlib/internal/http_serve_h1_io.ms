@@ -40,7 +40,7 @@ import (
 	http_detect_content_type from "@std/internal/http_wire.ms",
 )
 
-export fn cmp_canonical(hold bv Bytes, aoff, alen, boff, blen UInt) Int {
+export fn cmp_canonical(hold bv &Bytes, aoff, alen, boff, blen UInt) Int {
 	n := alen.min(blen)
 	var a_up = true
 	var b_up = true
@@ -64,7 +64,7 @@ export fn cmp_canonical(hold bv Bytes, aoff, alen, boff, blen UInt) Int {
 	return 0
 }
 
-export fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) Void {
+export fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs &HeaderStore) Void {
 	gcount := hdrs.groups.length() / 4
 	if gcount == 0 { return }
 
@@ -208,7 +208,7 @@ export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 }
 
 // Whether decoded body bytes are waiting to be read.
-fn has_decoded(hold box ServeEx, slots Ptr[Void]) Bool {
+fn has_decoded(hold box &ServeEx, slots Ptr[Void]) Bool {
 	var decoded = BytesBuilder()
 	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 
@@ -217,7 +217,7 @@ fn has_decoded(hold box ServeEx, slots Ptr[Void]) Bool {
 	return waiting
 }
 
-fn body_is_finished(hold box ServeEx, slots Ptr[Void]) Bool {
+fn body_is_finished(hold box &ServeEx, slots Ptr[Void]) Bool {
 	var dec = load_dec(box, slots)
 	done := h1_body_is_done(dec)
 	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
@@ -267,7 +267,7 @@ fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void]) Bool! {
 }
 
 // The bytes a poll found, or null when the body ended.
-fn poll_bytes(p H1Poll) Bytes? {
+fn poll_bytes(p &H1Poll) Bytes? {
 	if p.kind == 1 { return p.data.clone() }
 	return null
 }
@@ -291,7 +291,7 @@ export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 
 // Writes the headers that tell how long the body is and what it holds.
 fn put_h1_content_headers(
-	var out BytesBuilder, hold staged HeaderStore, hold first Bytes, length UInt?
+	var out BytesBuilder, hold staged &HeaderStore, hold first &Bytes, length UInt?
 ) Void {
 	if length != null and not header_store_contains(staged, "Content-Length") {
 		h1_write_header_number(out, "Content-Length", length)
@@ -304,7 +304,7 @@ fn put_h1_content_headers(
 // Writes the headers after the date, up to the empty line ending the head. Returns
 // whether the body is chunked.
 fn put_h1_head(
-	var out BytesBuilder, box ServeEx, hold staged HeaderStore, hold first Bytes,
+	var out BytesBuilder, box &ServeEx, hold staged &HeaderStore, hold first &Bytes,
 	length UInt?
 ) Bool {
 	allowed := body_allowed(box.status)
@@ -317,7 +317,7 @@ fn put_h1_head(
 	return chunked
 }
 
-export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length UInt?) Void! {
+export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?) Void! {
 	var box = box_ptr.read()
 	slots := box.slots
 	if box.response_started != 0 or slots == null { return ok() }
@@ -356,7 +356,7 @@ export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length UInt?) V
 
 // Writes a plain-text error response; returns whether it was written.
 export fn try_write_h1_error(
-	ex_ptr Ptr[ServeEx], status Int, reason String, close Bool
+	ex_ptr Ptr[ServeEx], status Int, reason &String, close Bool
 ) Bool {
 	var bx = ex_ptr.read()
 	slots := bx.slots
@@ -382,7 +382,7 @@ export fn try_write_h1_error(
 }
 
 // Writes `data` as the next part of the response body.
-export fn write_h1_body(box_ptr Ptr[ServeEx], hold data Bytes) Void! {
+export fn write_h1_body(box_ptr Ptr[ServeEx], hold data &Bytes) Void! {
 	var box = box_ptr.read()
 	slots := box.slots
 	if slots == null { return error(Error("closed", kind: "EBADF")) }

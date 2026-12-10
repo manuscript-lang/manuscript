@@ -16,7 +16,7 @@ export type StandardSource {
 	path, text String
 }
 
-export fn standard_library_source(module String) StandardSource? {
+export fn standard_library_source(module &String) StandardSource? {
 	root := find_stdlib_root(working_directory().get_or("."))
 	if root == null { return null }
 
@@ -34,7 +34,7 @@ export fn standard_library_source(module String) StandardSource? {
 
 // The `manuscript-stdlib:` URI of the bundled module read from `path`, or `null` for a
 // file that is not one.
-export fn standard_uri(path String) String? {
+export fn standard_uri(path &String) String? {
 	root := find_stdlib_root(working_directory().get_or("."))
 	if root == null { return null }
 

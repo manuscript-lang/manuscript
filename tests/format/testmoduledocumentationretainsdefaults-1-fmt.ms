@@ -8,7 +8,7 @@ fn helper(left Int, right Int) Int {
 export fn defaults(
 	first Int = -3,
 	second Int = helper(left: first, right: 2),
-	text String = "literal, )",
+	text &String = "literal, )",
 	callback fn(Int) Int = (
 		fn(value Int) Int {
 			return value + 1
@@ -25,7 +25,7 @@ export fn defaults(
 // expect-formatted: export fn defaults(
 // expect-formatted: \tfirst Int = -3,
 // expect-formatted: \tsecond Int = helper(left: first, right: 2),
-// expect-formatted: \ttext String = "literal, )",
+// expect-formatted: \ttext &String = "literal, )",
 // expect-formatted: \tcallback fn(Int) Int = (
 // expect-formatted: \t\tfn(value Int) Int {
 // expect-formatted: \t\t\treturn value + 1

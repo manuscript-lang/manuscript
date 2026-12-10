@@ -10,14 +10,14 @@ import (
 	Os, os, system_info from "@std/os/system.ms",
 )
 
-fn existing_canon(path String) String? {
+fn existing_canon(path &String) String? {
 	if not exists(path).get_or(false) { return null }
 	return canonicalize(path).get_or(normalize(path))
 }
 
 // Finds the textual stdlib root containing `bytes.ms` (`MS_STDLIB_DIR` or upward
 // search).
-export fn find_stdlib_root(start_dir String) String? {
+export fn find_stdlib_root(start_dir &String) String? {
 	override := environment().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
 	if override != null and exists(join([override.clone(), "bytes.ms"])).get_or(false) {
 		return existing_canon(override)
@@ -43,7 +43,7 @@ export fn find_stdlib_root(start_dir String) String? {
 // The module an import of `path` loads on this target: `name_<os>_<arch>.ms`,
 // `name_<os>.ms`,
 // `name_posix.ms` (Linux and macOS), then `name.ms` itself, whichever exists first.
-export fn target_file(path String) String {
+export fn target_file(path &String) String {
 	if not path.ends_with(".ms") { return path.clone() }
 
 	stem := path.slice(0, path.length() - 3)
@@ -71,7 +71,7 @@ export fn target_file(path String) String {
 
 // Resolves `@std/...` against `stdlib_root` (direct, `core/<file>`, or
 // `<stem>/<file>`).
-export fn resolve_stdlib_import(stdlib_root, spec String) String? {
+export fn resolve_stdlib_import(stdlib_root, spec &String) String? {
 	if not spec.starts_with("@std/") { return null }
 
 	rel := spec.slice(5, spec.length())

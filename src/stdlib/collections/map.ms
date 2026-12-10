@@ -13,7 +13,7 @@ fn Map[T, U].is_empty() Bool {
 
 // Returns a new map with the same keys, each paired with `transform(key, value)`, in
 // insertion order. Keys are copied into the new map.
-fn Map[T Clonable, U].map[W](transform fn(T, U) W) Map[T, W] {
+fn Map[T Clonable, U].map[W](transform fn(&T, &U) W) Map[T, W] {
 	var out = Map[T, W]()
 	for key in self.keys() {
 		out.add(key.clone(), transform(key, self[key]))
@@ -22,7 +22,7 @@ fn Map[T Clonable, U].map[W](transform fn(T, U) W) Map[T, W] {
 }
 
 // Combines the entries in insertion order with `step`, starting with `initial`.
-fn Map[T, U].fold[A](move initial A, step fn(A, T, U) A) A {
+fn Map[T, U].fold[A](initial A, step fn(&A, &T, &U) A) A {
 	var acc = initial
 	for key in self.keys() {
 		acc = step(acc, key, self[key])
@@ -32,7 +32,7 @@ fn Map[T, U].fold[A](move initial A, step fn(A, T, U) A) A {
 
 // Combines the entries in reverse insertion order with `step`, starting with
 // `initial`.
-fn Map[T, U].fold_right[A](move initial A, step fn(A, T, U) A) A {
+fn Map[T, U].fold_right[A](initial A, step fn(&A, &T, &U) A) A {
 	var acc = initial
 	keys := self.keys()
 	var i = keys.length()
@@ -47,7 +47,7 @@ fn Map[T, U].fold_right[A](move initial A, step fn(A, T, U) A) A {
 
 // Reports whether any entry satisfies `predicate`, stopping at the first match. An
 // empty map returns false.
-fn Map[T, U].any(predicate fn(T, U) Bool) Bool {
+fn Map[T, U].any(predicate fn(&T, &U) Bool) Bool {
 	for key in self.keys() {
 		if predicate(key, self[key]) { return true }
 	}
@@ -56,7 +56,7 @@ fn Map[T, U].any(predicate fn(T, U) Bool) Bool {
 
 // Reports whether every entry satisfies `predicate`, stopping at the first entry
 // that does not. An empty map returns true.
-fn Map[T, U].all(predicate fn(T, U) Bool) Bool {
+fn Map[T, U].all(predicate fn(&T, &U) Bool) Bool {
 	for key in self.keys() {
 		if not predicate(key, self[key]) { return false }
 	}
@@ -65,11 +65,11 @@ fn Map[T, U].all(predicate fn(T, U) Bool) Bool {
 
 // Inserts `value` only when the key is absent. The argument is evaluated even when
 // the key already exists.
-fn var Map[T, U].add_default(move key T, move value U) Void { ... }
+fn var Map[T, U].add_default(key T, value U) Void { ... }
 
 // Inserts `create(key)` only when the key is absent, calling `create` once. An
 // existing key keeps its value and position, and `create` is not called.
-fn var Map[T, U].add_default_from(move key T, create fn(T) U) Void {
+fn var Map[T, U].add_default_from(key T, create fn(&T) U) Void {
 	if self.contains(key) { return }
 
 	value := create(key)
@@ -86,7 +86,7 @@ fn hold Map[T, U].keys() List[&T] { ... }
 // Calls `operation(key, value)` for each entry in insertion order.
 // A callback that takes `value` as `var` changes it in place, and the receiver must
 // then be `var`.
-fn Map[T Hashable, U].for_each(operation fn(T, var U) Void) Void {
+fn Map[T Hashable, U].for_each(operation fn(&T, var U) Void) Void {
 	for key in self.keys() {
 		operation(key, self[key])
 	}
@@ -94,21 +94,21 @@ fn Map[T Hashable, U].for_each(operation fn(T, var U) Void) Void {
 
 // Reports whether an equal key is present, using the key type's `Hashable`
 // implementation.
-fn Map[T, U].contains(key T) Bool { ... }
+fn Map[T, U].contains(key &T) Bool { ... }
 
 // Returns the value stored for an equal key, or `null` when the key is absent.
-fn hold Map[T, U].get(key T) &U? { ... }
+fn hold Map[T, U].get(key &T) &U? { ... }
 
 // Returns the number of entries.
 fn Map[T, U].length() UInt { ... }
 
 // Inserts or replaces a value; replacement keeps the original key and insertion
 // position.
-fn var Map[T, U].add(move key T, move value U) Void { ... }
+fn var Map[T, U].add(key T, value U) Void { ... }
 
 // Removes an equal key in place; the remaining entries keep their insertion order.
 // An absent key changes nothing.
-fn var Map[T, U].remove(key T) Void { ... }
+fn var Map[T, U].remove(key &T) Void { ... }
 
 // Returns a deep copy with independent map and nested value storage.
 fn Map[T Hashable & Clonable, U Clonable].clone() Map[T, U] {
@@ -122,7 +122,7 @@ fn Map[T Hashable & Clonable, U Clonable].clone() Map[T, U] {
 // Returns a new map of copies of the entries for which `predicate` is true, in
 // insertion order. The callback borrows the receiver, so changing the map during
 // the traversal is rejected.
-fn Map[T Hashable & Clonable, U Clonable].filter(predicate fn(T, U) Bool) Map[T, U] {
+fn Map[T Hashable & Clonable, U Clonable].filter(predicate fn(&T, &U) Bool) Map[T, U] {
 	var out = Map[T, U]()
 
 	for key in self.keys() {
@@ -137,7 +137,7 @@ fn Map[T Hashable & Clonable, U Clonable].filter(predicate fn(T, U) Bool) Map[T,
 // order, and the values copied. When two entries produce equal keys, the result keeps
 // the first position and the last value.
 fn Map[T Hashable & Clonable, U Clonable].map_keys[W Hashable](
-	transform fn(T, U) W
+	transform fn(&T, &U) W
 ) Map[W, U] {
 	var out = Map[W, U]()
 
@@ -152,14 +152,14 @@ fn Map[T Hashable & Clonable, U Clonable].map_keys[W Hashable](
 // Returns the stored value, or `fallback` when the key is absent, as a view of
 // whichever it is. The fallback is always evaluated, and the map is not changed. Use
 // `.clone()` to keep the result.
-fn hold Map[T Hashable, U].get_or(key T, hold fallback U) &U {
+fn hold Map[T Hashable, U].get_or(key &T, hold fallback &U) &U {
 	return self.get(key) or fallback
 }
 
 // Returns the first entry for which `predicate` is true as a new `MapEntry` holding
 // copies of the key and value, or `null`.
 fn Map[T Hashable & Clonable, U Clonable].find(
-	predicate fn(T, U) Bool
+	predicate fn(&T, &U) Bool
 ) MapEntry[T, U]? {
 	for key in self.keys() {
 		value := self[key]
@@ -172,7 +172,7 @@ fn Map[T Hashable & Clonable, U Clonable].find(
 // Searches from the end and returns the last entry for which `predicate` is true as
 // a new `MapEntry` holding copies of the key and value, or `null`.
 fn Map[T Hashable & Clonable, U Clonable].find_last(
-	predicate fn(T, U) Bool
+	predicate fn(&T, &U) Bool
 ) MapEntry[T, U]? {
 	keys := self.keys()
 	var i = keys.length()
@@ -212,16 +212,16 @@ fn Map[T Hashable & Clonable, U Clonable].entries() List[MapEntry[T, U]] {
 // Copies every entry of `other` into this map in place. Existing keys keep their
 // position and key but take the value from `other`; new keys append in `other`
 // order. `other` is unchanged.
-fn var Map[T Hashable, U Clonable].merge(other Map[T, U]) Void { ... }
+fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void { ... }
 
 // Stores `change` applied to the value for `key`, or to `initial` when the key is
 // absent. The key is probed once, `initial` is always evaluated, and `change` runs once
 // and must not use this map. The key is copied only when it is absent. Example:
 // `counts.update(word, 0, n => n + 1)` counts occurrences.
 fn var Map[T Hashable & Clonable, U].update(
-	key T,
-	move initial U,
-	change fn(U) U
+	key &T,
+	initial U,
+	change fn(&U) U
 ) Void { ... }
 
 /*
@@ -229,7 +229,7 @@ Keeps only the entries for which `keep(key, value)` is true, in place, like `Lis
 `keep` is called once per entry in insertion order, before any removal.
 Example: `cache.retain((key, hits) => hits > 0)` evicts unused entries.
 */
-fn var Map[T Hashable & Clonable, U].retain(keep fn(T, U) Bool) Void {
+fn var Map[T Hashable & Clonable, U].retain(keep fn(&T, &U) Bool) Void {
 	doomed := self.keys().filter(key => not keep(key, self[key]))
 	for key in doomed {
 		self.remove(key)

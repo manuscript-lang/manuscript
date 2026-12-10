@@ -8,7 +8,7 @@ import (
 	reach_violations from "./effects_reach.ms",
 )
 
-fn node(label String, declared List[String], callees List[Int]) ReachNode {
+fn node(label &String, declared &List[String], callees &List[Int]) ReachNode {
 	return ReachNode(
 		label: label.clone(), file: "main.ms", pos: 10, project: true, entry: false,
 		declared: declared.clone(),
@@ -16,7 +16,7 @@ fn node(label String, declared List[String], callees List[Int]) ReachNode {
 	)
 }
 
-fn only(patterns List[String]) ReachScope => ReachScope(true, patterns.clone())
+fn only(patterns &List[String]) ReachScope => ReachScope(true, patterns.clone())
 
 test "a callable reaches the effect a callee declares" {
 	nodes := [

@@ -10,7 +10,7 @@ fn move Handle.close() Void! {
 	print(f"closed {self.id}")
 }
 
-fn read(m Map[String, Handle]) Int {
+fn read(m &Map[String, Handle]) Int {
 	found := m.get("a")
 	if found != null { return found.id }
 

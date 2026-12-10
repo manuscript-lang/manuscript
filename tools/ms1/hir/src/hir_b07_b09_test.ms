@@ -13,7 +13,7 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-fn check_decls(src String) HirModule {
+fn check_decls(src &String) HirModule {
 	ast := parse(0, src)
 	graph := ProjectGraph(
 		modules: [Module(
@@ -42,7 +42,7 @@ fn check_decls(src String) HirModule {
 	return cx.hir
 }
 
-fn line_starts(src String) List[UInt32] {
+fn line_starts(src &String) List[UInt32] {
 	var starts = List[UInt32]()
 	starts.append(0)
 

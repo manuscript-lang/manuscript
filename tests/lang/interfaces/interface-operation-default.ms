@@ -7,18 +7,18 @@ type Opts {
 }
 
 interface Svc {
-	fn run(program String, options Opts = Opts()) Int
+	fn run(program &String, options &Opts = Opts()) Int
 }
 
 type Cap {
 	tag Int
 }
 
-fn Cap.run(program String, options Opts = Opts()) Int {
+fn Cap.run(program &String, options &Opts = Opts()) Int {
 	return options.n + 1
 }
 
-fn generic_run[T Svc](service T) Int {
+fn generic_run[T Svc](service &T) Int {
 	return service.run("fake")
 }
 

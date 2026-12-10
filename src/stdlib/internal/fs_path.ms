@@ -29,14 +29,14 @@ FS_ERROR_WORDS := [
 	"authentication failed"
 ]
 
-fn fs_words(kind String) String? {
+fn fs_words(kind &String) String? {
 	for i in 0..FS_ERROR_KINDS.length() {
 		if FS_ERROR_KINDS[i] == kind { return FS_ERROR_WORDS[i].clone() }
 	}
 	return null
 }
 
-export fn wrap_fs_error(cause Error, detail String) Error {
+export fn wrap_fs_error(cause &Error, detail &String) Error {
 	kind := cause.kind.clone() or ""
 	if kind == "EIO" or kind.is_empty() or detail.is_empty() { return cause.clone() }
 
@@ -46,7 +46,7 @@ export fn wrap_fs_error(cause Error, detail String) Error {
 	return Error(f"{words}: {detail}", kind: kind)
 }
 
-export fn lossy_utf8(raw Bytes) String {
+export fn lossy_utf8(raw &Bytes) String {
 	valid := raw.decode_utf8()
 	if valid != null { return valid }
 
@@ -71,11 +71,11 @@ export fn lossy_utf8(raw Bytes) String {
 	return out.drain_string() or ""
 }
 
-export fn valid_fs_bytes(raw Bytes) Bool {
+export fn valid_fs_bytes(raw &Bytes) Bool {
 	return not raw.is_empty() and raw.index_of_byte(0) == null
 }
 
-export fn has_nul_text(text String) Bool {
+export fn has_nul_text(text &String) Bool {
 	return text.view_bytes().index_of_byte(0) != null
 }
 
@@ -93,7 +93,7 @@ fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
 	return b == 47 or (windows and b == 92)
 }
 
-fn element_end(path Bytes, start UInt, verbatim Bool) UInt {
+fn element_end(path &Bytes, start UInt, verbatim Bool) UInt {
 	var at = start
 	n := path.length()
 	while at < n and not (path[at] == 92 or (not verbatim and path[at] == 47)) {
@@ -124,40 +124,40 @@ fn prefix_span(kind Int, length UInt, verbatim, implicit_root Bool) ParsedPrefix
 	)
 }
 
-fn starts_verbatim(path Bytes) Bool {
+fn starts_verbatim(path &Bytes) Bool {
 	return (
 		path.length() >= 4 and path[0] == 92 and path[1] == 92 and path[2] == 63
 		and path[3] == 92
 	)
 }
 
-fn starts_device(path Bytes) Bool {
+fn starts_device(path &Bytes) Bool {
 	return path.length() >= 4 and is_any_sep(path[3]) and path[2] == 46
 }
 
-fn starts_disk(path Bytes) Bool {
+fn starts_disk(path &Bytes) Bool {
 	return path.length() >= 2 and is_ascii_letter(path[0]) and path[1] == 58
 }
 
 // Skips the server and share elements of a UNC path that starts at `start`.
-fn unc_end(path Bytes, start UInt, verbatim Bool) UInt {
+fn unc_end(path &Bytes, start UInt, verbatim Bool) UInt {
 	n := path.length()
 	server_end := element_end(path, start, verbatim)
 	return element_end(path, after_element(server_end, n), verbatim)
 }
 
-fn is_verbatim_unc(path Bytes, at, first_end UInt) Bool {
+fn is_verbatim_unc(path &Bytes, at, first_end UInt) Bool {
 	return (
 		first_end - at == 3 and path[at] == 85 and path[at + 1] == 78
 		and path[at + 2] == 67
 	)
 }
 
-fn is_verbatim_disk(path Bytes, at, first_end UInt) Bool {
+fn is_verbatim_disk(path &Bytes, at, first_end UInt) Bool {
 	return first_end - at == 2 and is_ascii_letter(path[at]) and path[at + 1] == 58
 }
 
-fn verbatim_prefix(path Bytes) ParsedPrefix {
+fn verbatim_prefix(path &Bytes) ParsedPrefix {
 	first_end := element_end(path, 4, true)
 
 	if is_verbatim_unc(path, 4, first_end) {
@@ -172,7 +172,7 @@ fn verbatim_prefix(path Bytes) ParsedPrefix {
 	return prefix_span(PREFIX_OTHER, first_end, true, true)
 }
 
-fn windows_prefix(path Bytes) ParsedPrefix {
+fn windows_prefix(path &Bytes) ParsedPrefix {
 	two_seps := (path.length() >= 2 and is_any_sep(path[0]) and is_any_sep(path[1]))
 	if two_seps and starts_verbatim(path) { return verbatim_prefix(path) }
 	if two_seps and starts_device(path) {
@@ -186,7 +186,7 @@ fn windows_prefix(path Bytes) ParsedPrefix {
 	return prefix_span(PREFIX_NONE, 0, false, false)
 }
 
-export fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
+export fn parse_prefix(path &Bytes, windows Bool) ParsedPrefix {
 	span := if windows {
 		windows_prefix(path)
 	} else {
@@ -203,17 +203,17 @@ export fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 	)
 }
 
-fn prefix_is_absolute(p ParsedPrefix, windows Bool) Bool {
+fn prefix_is_absolute(p &ParsedPrefix, windows Bool) Bool {
 	if not windows { return p.physical_root }
 	return p.kind != PREFIX_NONE and (p.physical_root or p.implicit_root)
 }
 
-export fn bytes_is_absolute(path Bytes) Bool {
+export fn bytes_is_absolute(path &Bytes) Bool {
 	windows := path_host_windows()
 	return prefix_is_absolute(parse_prefix(path, windows), windows)
 }
 
-fn collect_raw_elements(path Bytes, start UInt, windows, verbatim Bool) List[Bytes] {
+fn collect_raw_elements(path &Bytes, start UInt, windows, verbatim Bool) List[Bytes] {
 	var elems = List[Bytes]()
 	var i = start
 	n := path.length()
@@ -242,13 +242,13 @@ fn kept_count(total, drop UInt) UInt {
 	return if total > drop { total - drop } else { 0 }
 }
 
-fn is_parent_element(elem Bytes) Bool {
+fn is_parent_element(elem &Bytes) Bool {
 	return elem.length() == 2 and elem[0] == 46 and elem[1] == 46
 }
 
 // Resolves `..` against the preceding elements, keeping leading ones unless the
 // path is rooted.
-fn fold_elements(elems List[Bytes], keep UInt, rooted Bool) List[Bytes] {
+fn fold_elements(elems &List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 	var kept = List[Bytes]()
 	var depth UInt = 0
 	var idx UInt = 0
@@ -274,7 +274,7 @@ fn fold_elements(elems List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 	return kept
 }
 
-fn append_prefix_bytes(var out BytesBuilder, path Bytes, p ParsedPrefix) Void {
+fn append_prefix_bytes(var out BytesBuilder, path &Bytes, p &ParsedPrefix) Void {
 	var pi UInt = 0
 
 	while pi < p.length {
@@ -284,7 +284,9 @@ fn append_prefix_bytes(var out BytesBuilder, path Bytes, p ParsedPrefix) Void {
 	}
 }
 
-fn append_kept(var out BytesBuilder, kept List[Bytes], p ParsedPrefix, sep UInt8) Void {
+fn append_kept(
+	var out BytesBuilder, kept &List[Bytes], p &ParsedPrefix, sep UInt8
+) Void {
 	for elem in kept {
 		cur_len := out.length()
 		bare_disk := p.kind == PREFIX_DISK and cur_len == p.length
@@ -295,7 +297,7 @@ fn append_kept(var out BytesBuilder, kept List[Bytes], p ParsedPrefix, sep UInt8
 	}
 }
 
-export fn clean_elements(path Bytes, drop UInt) Bytes {
+export fn clean_elements(path &Bytes, drop UInt) Bytes {
 	windows := path_host_windows()
 	p := parse_prefix(path, windows)
 	sep UInt8 := if p.verbatim { 92 } else { 47 }
@@ -310,15 +312,15 @@ export fn clean_elements(path Bytes, drop UInt) Bytes {
 	return out.build()
 }
 
-export fn bytes_clean(path Bytes) Bytes {
+export fn bytes_clean(path &Bytes) Bytes {
 	return clean_elements(path, 0)
 }
 
-export fn bytes_dirname(path Bytes) Bytes {
+export fn bytes_dirname(path &Bytes) Bytes {
 	return clean_elements(path, 1)
 }
 
-export fn bytes_basename(path Bytes) Bytes {
+export fn bytes_basename(path &Bytes) Bytes {
 	windows := path_host_windows()
 	p := parse_prefix(path, windows)
 	elems := collect_raw_elements(path, p.body, windows, p.verbatim)
@@ -331,7 +333,7 @@ export fn bytes_basename(path Bytes) Bytes {
 	return Bytes([46])
 }
 
-export fn bytes_to_slashes(path Bytes) Bytes {
+export fn bytes_to_slashes(path &Bytes) Bytes {
 	if not path_host_windows() or path.index_of_byte(92) == null {
 		return path.clone()
 	}
@@ -351,7 +353,7 @@ export fn bytes_to_slashes(path Bytes) Bytes {
 	return out.build()
 }
 
-fn is_same_disk(first, second Bytes, head, tail ParsedPrefix) Bool {
+fn is_same_disk(first, second &Bytes, head, tail &ParsedPrefix) Bool {
 	return (
 		head.kind == PREFIX_DISK and tail.kind == PREFIX_DISK and head.length == 2
 		and tail.length == 2
@@ -360,13 +362,13 @@ fn is_same_disk(first, second Bytes, head, tail ParsedPrefix) Bool {
 }
 
 // Whether `second` stands on its own instead of extending `first`.
-fn replaces_head(tail ParsedPrefix, same_disk, windows Bool) Bool {
+fn replaces_head(tail &ParsedPrefix, same_disk, windows Bool) Bool {
 	if prefix_is_absolute(tail, windows) { return true }
 	return tail.kind != PREFIX_NONE and not tail.physical_root and not same_disk
 }
 
 fn append_first_with_separator(
-	var joined BytesBuilder, first Bytes, head ParsedPrefix, windows Bool
+	var joined BytesBuilder, first &Bytes, head &ParsedPrefix, windows Bool
 ) Void {
 	last := first[first.length() - 1]
 	bare_disk := windows and head.kind == PREFIX_DISK and first.length() == head.length
@@ -376,7 +378,7 @@ fn append_first_with_separator(
 	}
 }
 
-export fn bytes_join(first, second Bytes) Bytes {
+export fn bytes_join(first, second &Bytes) Bytes {
 	if first.is_empty() {
 		if second.is_empty() { return Bytes([]) }
 		return bytes_clean(second)
@@ -403,7 +405,7 @@ export fn bytes_join(first, second Bytes) Bytes {
 	return bytes_clean(joined.build())
 }
 
-export fn fs_absolute_bytes(path Bytes) Bytes {
+export fn fs_absolute_bytes(path &Bytes) Bytes {
 	if bytes_is_absolute(path) { return bytes_clean(path) }
 
 	cwd := msstd_process_working_directory()
@@ -414,7 +416,7 @@ export fn fs_absolute_bytes(path Bytes) Bytes {
 	return path.clone()
 }
 
-export fn bytes_within_path(source, target Bytes) Bool {
+export fn bytes_within_path(source, target &Bytes) Bool {
 	prefix := bytes_clean(source)
 	whole := bytes_clean(target)
 	if not whole.starts_with(prefix) { return false }
@@ -430,7 +432,7 @@ export fn bytes_within_path(source, target Bytes) Bool {
 	return fs_is_sep_byte(whole[p_len], windows, false)
 }
 
-fn scan_run(raw Bytes, from UInt, windows, separators Bool) UInt {
+fn scan_run(raw &Bytes, from UInt, windows, separators Bool) UInt {
 	var at = from
 	len := raw.length()
 	while at < len and fs_is_sep_byte(raw[at], windows, false) == separators {
@@ -439,11 +441,11 @@ fn scan_run(raw Bytes, from UInt, windows, separators Bool) UInt {
 	return at
 }
 
-fn is_dot_element(part Bytes) Bool {
+fn is_dot_element(part &Bytes) Bool {
 	return part.length() == 1 and part[0] == 46
 }
 
-fn split_fs_byte_elements(raw Bytes) List[Bytes] {
+fn split_fs_byte_elements(raw &Bytes) List[Bytes] {
 	windows := path_host_windows()
 	len := raw.length()
 	var elems = List[Bytes]()
@@ -467,7 +469,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 	return elems
 }
 
-export fn fs_relative_bytes(root, path Bytes) Bytes {
+export fn fs_relative_bytes(root, path &Bytes) Bytes {
 	from := split_fs_byte_elements(bytes_clean(root))
 	to := split_fs_byte_elements(bytes_clean(path))
 	var common UInt = 0
@@ -504,7 +506,7 @@ export fn fs_relative_bytes(root, path Bytes) Bytes {
 	return out.build()
 }
 
-export fn compare_bytes(a, b Bytes) Int {
+export fn compare_bytes(a, b &Bytes) Int {
 	la := a.length()
 	lb := b.length()
 	n := la.min(lb)
@@ -522,6 +524,6 @@ export fn compare_bytes(a, b Bytes) Int {
 	return 0
 }
 
-export fn same_file(a, b FileInfo) Bool {
+export fn same_file(a, b &FileInfo) Bool {
 	return a.device == b.device and a.inode == b.inode
 }

@@ -12,14 +12,14 @@ export type Pi {
 
 fn Pi.name() String => "pi"
 
-fn Pi.command(prompt, workspace String, model String?) List[String] {
+fn Pi.command(prompt, workspace &String, model &String?) List[String] {
 	var cmd = ["pi", "--mode", "json", "-p", prompt.clone()]
 	m := model
 	if m != null { cmd = cmd.concat(["--model", m.clone()]) }
 	return cmd
 }
 
-fn Pi.parse(transcript String) Usage {
+fn Pi.parse(transcript &String) Usage {
 	var u = Usage()
 
 	for ev in events(transcript) {

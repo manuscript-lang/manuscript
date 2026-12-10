@@ -18,7 +18,7 @@ enum Tree {
 	Held(index Index)
 }
 
-fn size(t Tree) UInt {
+fn size(t &Tree) UInt {
 	match t {
 		Leaf(v) => {
 			return v

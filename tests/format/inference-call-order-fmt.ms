@@ -3,13 +3,13 @@
 // conform: origin=tests/e2e/testdata/accept/inference-call-order.ms
 import expect_equal from "@std/test/test.ms"
 
-fn identity[T](hold value T) &T => value
+fn identity[T](hold value &T) &T => value
 
-fn first[T](hold left T, right T) &T => left
+fn first[T](hold left &T, right &T) &T => left
 
-fn optional[T](move value T?, fallback T) T => value or fallback
+fn optional[T](value T?, fallback &T) T => value or fallback
 
-fn describe[T](value T, hold cause Error) &String => cause.message
+fn describe[T](value &T, hold cause &Error) &String => cause.message
 
 type Events {
 	values List[Int]
@@ -19,13 +19,13 @@ type Failure {
 	detail String
 }
 
-fn failure_error(cause Failure) Error => Error(cause.detail.clone())
+fn failure_error(cause &Failure) Error => Error(cause.detail.clone())
 
 type GenericFailure[T] {
 	detail T
 }
 
-fn generic_failure_error[T](cause GenericFailure[T]) Error => Error(
+fn generic_failure_error[T](cause &GenericFailure[T]) Error => Error(
 	cause.detail.to_string()
 )
 

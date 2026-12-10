@@ -54,7 +54,7 @@ extern fn pcre2_set_heap_limit_8(mc Ptr[Void], limit UInt32) CInt
 
 extern fn pcre2_get_error_message_8(code CInt, buf Ptr[UInt8], len CSize) CInt
 
-fn data_error(why String, col UInt) Error {
+fn data_error(why &String, col UInt) Error {
 	return Error(f"invalid data: {why} at column {col}", kind: "EBADMSG")
 }
 
@@ -76,7 +76,7 @@ fn engine_message(ce CInt) String {
 }
 
 // Maps a PCRE2 compile failure to the dialect's error, with the column of the cause.
-fn compile_failure(pat Bytes, ce CInt, off CSize) Error {
+fn compile_failure(pat &Bytes, ce CInt, off CSize) Error {
 	code_i := ce.to_int()
 	if code_i == 114 {
 		return data_error("unclosed group", column_of(pat, unclosed_group(pat)))
@@ -127,7 +127,7 @@ fn wrap_compiled(gen, code Ptr[Void]) Regex! {
 	return ok(msstd_re_wrap(gen, code, ctx, captures.to_int() + 1))
 }
 
-fn compile_pcre2(pat Bytes) Regex! {
+fn compile_pcre2(pat &Bytes) Regex! {
 	gen := msstd_re_gen()
 	if gen == null { return error(oom_error()) }
 
@@ -156,7 +156,7 @@ fn compile_pcre2(pat Bytes) Regex! {
 	return wrap_compiled(gen, code)
 }
 
-export fn re_compile(pattern String) Regex! {
+export fn re_compile(pattern &String) Regex! {
 	pat := pattern.view_bytes()
 	if pat.length() > RE_PATTERN_MAX {
 		return error(data_error("pattern is too long", 1))

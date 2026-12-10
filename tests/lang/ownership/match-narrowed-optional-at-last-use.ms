@@ -8,21 +8,21 @@ enum Js {
 	Arr(items List[Js])
 }
 
-fn member(j Js) Js? {
+fn member(j &Js) Js? {
 	match j {
 		Js.Arr(items) => return Js.Arr(items: items.clone())
 		_ => return null
 	}
 }
 
-fn value(j Js) Int {
+fn value(j &Js) Int {
 	match j {
 		Js.Num(n) => return n
 		_ => return 0
 	}
 }
 
-fn total(j Js) Int {
+fn total(j &Js) Int {
 	changes := member(j)
 	var count = 0
 

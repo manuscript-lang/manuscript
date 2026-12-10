@@ -24,7 +24,7 @@ type Kind {
 	name, dir, phase String
 }
 
-fn kind_of(args Args) Kind {
+fn kind_of(args &Args) Kind {
 	name := one(args, "kind", "run")
 	if name == "type" { return Kind(name: "type", dir: "fuzz/types", phase: "check") }
 	if name == "syntax" {
@@ -34,7 +34,7 @@ fn kind_of(args Args) Kind {
 	return Kind(name: name.clone(), dir: "fuzz/run", phase: "run")
 }
 
-fn generate(kind Kind, seed Int) Generated {
+fn generate(kind &Kind, seed Int) Generated {
 	if kind.name == "type" { return type_error(seed) }
 	if kind.name == "syntax" { return syntax_error(seed) }
 
@@ -42,7 +42,7 @@ fn generate(kind Kind, seed Int) Generated {
 }
 
 // `A..B` as the half-open seed range; (0, 0) with a problem when it does not parse.
-fn seed_range(args Args) List[Int] {
+fn seed_range(args &Args) List[Int] {
 	text := one(args, "seeds", "0..100")
 	at := text.index_of("..")
 	if at == null { return [-1, -1] }
@@ -60,7 +60,7 @@ fn padded(seed Int) String {
 }
 
 // Writes `seed-NNNN.ms` for each seed into `dir`; returns how many.
-fn write_generated(dir String, kind Kind, low, high Int) Int {
+fn write_generated(dir &String, kind &Kind, low, high Int) Int {
 	void create_directory(dir.clone(), recursive: true).get()
 
 	var written = 0
@@ -88,7 +88,7 @@ fn write_generated(dir String, kind Kind, low, high Int) Int {
 	return written
 }
 
-export fn fuzz_gen(root, corpus String, args Args) Int {
+export fn fuzz_gen(root, corpus &String, args &Args) Int {
 	kind := kind_of(args)
 	range := seed_range(args)
 
@@ -105,7 +105,7 @@ export fn fuzz_gen(root, corpus String, args Args) Int {
 	return 0
 }
 
-export fn fuzz(root String, args Args) Int {
+export fn fuzz(root &String, args &Args) Int {
 	kind := kind_of(args)
 	range := seed_range(args)
 

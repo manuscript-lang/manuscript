@@ -5,7 +5,7 @@
 // counts only when it is not empty. Each walk equals the list the same call builds.
 import stdout from "@std/io/io.ms"
 
-fn walked(text String) String {
+fn walked(text &String) String {
 	var out = ""
 
 	for line in text.lines() {
@@ -15,7 +15,7 @@ fn walked(text String) String {
 	return out
 }
 
-fn listed(text String) String {
+fn listed(text &String) String {
 	var out = ""
 	lines := text.lines()
 
@@ -26,7 +26,7 @@ fn listed(text String) String {
 	return out
 }
 
-fn show(text String) Void {
+fn show(text &String) Void {
 	a := walked(text)
 	b := listed(text)
 	void stdout().write(f"{a} {a == b}\n")

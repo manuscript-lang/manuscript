@@ -15,7 +15,7 @@ fn halve(n Int) Int? {
 	return (n / 2)
 }
 
-fn describe(key Point, m Map[Point, String]) String {
+fn describe(key &Point, m &Map[Point, String]) String {
 	match m.get(key: key) {
 		v => {
 			return f"found {v}"

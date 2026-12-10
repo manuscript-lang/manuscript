@@ -16,15 +16,15 @@ type Holder {
 	s Shape
 }
 
-fn describe(s Shape) String {
+fn describe(s &Shape) String {
 	return s.label()
 }
 
-fn count(items List[Shape]) UInt {
+fn count(items &List[Shape]) UInt {
 	return items.length()
 }
 
-fn through[T Shape](x T) String {
+fn through[T Shape](x &T) String {
 	return describe(x)
 }
 

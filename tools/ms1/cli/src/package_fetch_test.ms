@@ -15,14 +15,14 @@ import (
 	is_hex from "@project/lock.ms",
 )
 
-fn commit(repository String, args List[String]) Void! {
+fn commit(repository &String, args &List[String]) Void! {
 	var full = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
 	full.extend(args.clone())
 	void git_run(repository.clone(), "file", full)?
 }
 
 // A repository with one library at the tag v1.0.0.
-fn make_repository(root String) String! {
+fn make_repository(root &String) String! {
 	repository := join([root.clone(), "pg"])
 	create_directory(join([repository.clone(), "src"]), true)?
 	write_file(

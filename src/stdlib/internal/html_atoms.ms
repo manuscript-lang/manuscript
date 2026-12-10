@@ -11,7 +11,7 @@ import (
 
 // The atom of the lower-cased name `src[start, end)`, or 0 when it is not a known tag
 // name.
-export fn atom_of_range(src Bytes, start, end UInt) Int {
+export fn atom_of_range(src &Bytes, start, end UInt) Int {
 	length := end - start
 	if length == 0 { return 0 }
 
@@ -41,7 +41,7 @@ export fn atom_of_range(src Bytes, start, end UInt) Int {
 }
 
 // The atom of a name that is already a string; only a few mixed-case names matter.
-export fn atom_of_text(name String) Int {
+export fn atom_of_text(name &String) Int {
 	if name == "foreignObject" { return A_FOREIGNOBJECT }
 	return 0
 }
@@ -176,7 +176,7 @@ export fn atom_name(atom Int) String {
 
 // The atom stored for `key` in an open-addressing table: linear probing from
 // `key % size`, with key 0 marking an empty slot. Returns 0 when absent.
-fn lookup(keys, ids List[Int], key Int) Int {
+fn lookup(keys, ids &List[Int], key Int) Int {
 	size := keys.length()
 	var at UInt = (key.to_uint64() or 0) % size
 

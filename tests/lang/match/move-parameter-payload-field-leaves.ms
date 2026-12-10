@@ -7,14 +7,14 @@ type Slot[V] {
 	other List[Int]
 }
 
-fn take(move taken Slot[String]?) String {
+fn take(taken Slot[String]?) String {
 	match taken {
 		null => return "none"
 		slot => return slot.value
 	}
 }
 
-fn take_ok[V](move taken Slot[V]?) V! {
+fn take_ok[V](taken Slot[V]?) V! {
 	match taken {
 		null => return error(Error("gone"))
 		slot => return ok(slot.value)

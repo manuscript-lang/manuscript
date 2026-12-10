@@ -3,7 +3,7 @@
 // A `&` result owns its error, so a function that hands on the whole result of a
 // parameter it only borrows gives the caller a copy of the error, and the caller's own
 // error stays whole.
-fn forward(hold source Int!) &Int! {
+fn forward(hold source &Int!) &Int! {
 	return source
 }
 

@@ -2,11 +2,11 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn row[T](hold rows List[List[T]], at Int) &List[T] {
+fn row[T](hold rows &List[List[T]], at Int) &List[T] {
 	return rows[at]
 }
 
-fn first_row(hold rows List[List[Int]]) &List[Int] {
+fn first_row(hold rows &List[List[Int]]) &List[Int] {
 	return rows[0]
 }
 
@@ -18,7 +18,7 @@ fn hold Grid.first() &List[Int] {
 	return self.rows[0]
 }
 
-fn total(rows List[List[Int]]) Int {
+fn total(rows &List[List[Int]]) Int {
 	var sum = row(rows, 0).sum()
 	return sum
 }

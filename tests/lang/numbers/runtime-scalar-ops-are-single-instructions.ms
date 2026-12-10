@@ -16,7 +16,7 @@ import (
 	ceil, floor, sqrt, truncate from "@std/math/math.ms",
 )
 
-fn show(label String, value Int) Void {
+fn show(label &String, value Int) Void {
 	print(f"{label} {value}\n")
 }
 

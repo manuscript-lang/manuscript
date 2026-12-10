@@ -60,7 +60,7 @@ fn hex_nibble(n Int) UInt8 {
 }
 
 // Content-addressed 32-hex `.msmod` key for one file's parsed `Ast`.
-export fn ast_mod_cache_key(compiler_id, source String) String {
+export fn ast_mod_cache_key(compiler_id, source &String) String {
 	var b = BytesBuilder()
 	b.append_bytes("ms1-ast-v1".view_bytes())
 	b.append(0)
@@ -82,18 +82,18 @@ export fn ast_mod_cache_key(compiler_id, source String) String {
 	return hex.build().decode_utf8() or ""
 }
 
-fn existing_canon(path String) String? {
+fn existing_canon(path &String) String? {
 	if not exists(path).get_or(false) { return null }
 	return canonicalize(path).get_or(normalize(path))
 }
 
-fn fail_parse(id UInt32, move path, msg String) ParsedFile! => ok(
+fn fail_parse(id UInt32, path, msg String) ParsedFile! => ok(
 	ParsedFile(id: id, path: path, source: "", ast: ast_new(), read_error: msg)
 )
 
 // A file that is not UTF-8: its text with U+FFFD in place of the bad bytes, and the one
 // parse diagnostic at the first bad byte.
-fn not_utf8_file(id UInt32, move path String, data Bytes, bad Int) ParsedFile {
+fn not_utf8_file(id UInt32, path String, data &Bytes, bad Int) ParsedFile {
 	var ast = ast_new()
 	at := bad.to_uint32() or 0
 	ast.diags.append(
@@ -149,7 +149,7 @@ fn retag_ast_file(var ast Ast, file_id UInt32) Void {
 	}
 }
 
-fn load_cached_std_file(path String, id UInt32, std_cache StdParseCache) ParsedFile {
+fn load_cached_std_file(path &String, id UInt32, std_cache &StdParseCache) ParsedFile {
 	hit := std_cache.entries.get(path)
 	if hit == null {
 		return ParsedFile(
@@ -165,7 +165,7 @@ fn load_cached_std_file(path String, id UInt32, std_cache StdParseCache) ParsedF
 }
 
 fn finish_parsed_module(
-	move pf ParsedFile, is_std, effective_defer Bool, var mod_log ModCacheLog
+	pf ParsedFile, is_std, effective_defer Bool, var mod_log ModCacheLog
 ) Module {
 	m_id := pf.id
 	m_path := pf.path.clone()
@@ -193,7 +193,7 @@ fn finish_parsed_module(
 	)
 }
 
-fn collect_intrinsic_specs(ast Ast, intrinsic_mods Map[String, String]) List[String] {
+fn collect_intrinsic_specs(ast &Ast, intrinsic_mods &Map[String, String]) List[String] {
 	var out = List[String]()
 	var seen = Set[String]()
 
@@ -211,7 +211,7 @@ fn collect_intrinsic_specs(ast Ast, intrinsic_mods Map[String, String]) List[Str
 	return out
 }
 
-fn try_read_cached_msmod(mod_dir, key String) Bytes? {
+fn try_read_cached_msmod(mod_dir, key &String) Bytes? {
 	if key.length() < 2 { return null }
 
 	mod_path := join([mod_dir.clone(), key.view(0, 2).clone(), f"{key}.msmod"])
@@ -228,7 +228,7 @@ fn try_read_cached_msmod(mod_dir, key String) Bytes? {
 }
 
 fn parse_file_worker(
-	id UInt32, move path String, open_text String?, mod_dir, compiler_id String,
+	id UInt32, path String, open_text &String?, mod_dir, compiler_id &String,
 	read_enabled, defer_ast Bool
 ) ParsedFile! {
 	if open_text != null {
@@ -292,7 +292,7 @@ fn parse_file_worker(
 	))
 }
 
-fn collect_ms_files(dir_path String, include_tests Bool, var out List[String]) Void! {
+fn collect_ms_files(dir_path &String, include_tests Bool, var out List[String]) Void! {
 	entries := list(dir_path)?
 	var is_dir = Map[String, Bool]()
 	for entry in entries {
@@ -325,7 +325,7 @@ type LoadState {
 }
 
 // The manifest of `file` with the dependencies its packages add.
-fn with_scope(manifest Manifest, scope Map[String, String]) Manifest {
+fn with_scope(manifest &Manifest, scope &Map[String, String]) Manifest {
 	var scoped = manifest.clone()
 	for entry in scope.entries() {
 		scoped.deps.add(entry.key.clone(), entry.value.clone())
@@ -333,7 +333,7 @@ fn with_scope(manifest Manifest, scope Map[String, String]) Manifest {
 	return scoped
 }
 
-fn relativize_to_cwd(path String) String {
+fn relativize_to_cwd(path &String) String {
 	cwd := working_directory().get_or("")
 	if not cwd.is_empty() and path.starts_with(f"{cwd}/") {
 		return path.slice(cwd.length() + 1, path.length())
@@ -344,7 +344,7 @@ fn relativize_to_cwd(path String) String {
 
 // The problem a manifest error is, placed where the error says: an error with a byte
 // offset in its details names the entry, and any other starts at the file.
-fn manifest_problem(file String, why Error) ManifestProblem {
+fn manifest_problem(file &String, why &Error) ManifestProblem {
 	offset := why.details.get("offset")
 	reason := why.details.get("reason")
 	if offset == null or reason == null {
@@ -377,7 +377,7 @@ fn manifest_problem(file String, why Error) ManifestProblem {
 
 // Attaches the packages the project of `file` reaches and records a manifest for the
 // project and each package.
-fn attach_project(file String, var state LoadState) Void {
+fn attach_project(file &String, var state LoadState) Void {
 	project := read_manifest(file)
 
 	if project.is_error() {
@@ -405,7 +405,7 @@ fn attach_project(file String, var state LoadState) Void {
 }
 
 // The problem with a file of an attached package that does not match the lock, or null.
-fn package_problem(packages List[Package], path, source String) String? {
+fn package_problem(packages &List[Package], path, source &String) String? {
 	for package in packages {
 		if not path.starts_with(f"{package.root}/") { continue }
 
@@ -417,7 +417,7 @@ fn package_problem(packages List[Package], path, source String) String? {
 	return null
 }
 
-fn manifest_for_file(file_path String, var state LoadState) Manifest? {
+fn manifest_for_file(file_path &String, var state LoadState) Manifest? {
 	mpath := find_enclosing_manifest(dirname(file_path))
 	if mpath == null { return null }
 
@@ -438,7 +438,7 @@ fn manifest_for_file(file_path String, var state LoadState) Manifest? {
 }
 
 fn resolve_import_spec(
-	from_path, spec, stdlib_root String, var state LoadState
+	from_path, spec, stdlib_root &String, var state LoadState
 ) String? {
 	if spec.starts_with("@std/") {
 		if stdlib_root.is_empty() { return null }
@@ -498,13 +498,13 @@ fn resolve_import_spec(
 	return existing_canon(target_file(normalize(join([dep_root.clone(), rest]))))
 }
 
-fn dep_source_dir(dm Manifest?) String {
+fn dep_source_dir(dm &Manifest?) String {
 	if dm == null or dm.source.is_empty() { return "src" }
 	return dm.source.clone()
 }
 
 fn collect_manifest_seeds(
-	manifest Manifest, include_tests Bool, var seeds List[String]
+	manifest &Manifest, include_tests Bool, var seeds List[String]
 ) Void! {
 	if manifest.is_workspace {
 		for mpath in manifest.workspace_members {
@@ -548,7 +548,7 @@ fn collect_manifest_seeds(
 }
 
 fn topo_visit(
-	u Int, modules List[Module], var seen List[Bool], var order List[UInt32]
+	u Int, modules &List[Module], var seen List[Bool], var order List[UInt32]
 ) Void {
 	seen[u] = true
 
@@ -564,7 +564,7 @@ fn topo_visit(
 // its packages cannot be attached (loading reports that).
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn attached_packages(target_path String) List[Package] {
+export fn attached_packages(target_path &String) List[Package] {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	manifest := if canon.ends_with("ms.toml") {
 		canon.clone()
@@ -582,7 +582,7 @@ export fn attached_packages(target_path String) List[Package] {
 	return attached.get().packages.clone()
 }
 
-export fn load_project(target_path String) ProjectGraph! {
+export fn load_project(target_path &String) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
 	return load_project_opts(
@@ -594,7 +594,7 @@ export fn load_project(target_path String) ProjectGraph! {
 // Loads `target_path` with its tests, and the files in `more_roots` as further roots of
 // the same program (`ms test a_test.ms b_test.ms`).
 export fn load_project_files_with_tests(
-	target_path String, more_roots List[String]
+	target_path &String, more_roots &List[String]
 ) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
@@ -604,7 +604,7 @@ export fn load_project_files_with_tests(
 	)
 }
 
-export fn load_project_with_tests(target_path String) ProjectGraph! {
+export fn load_project_with_tests(target_path &String) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
 	return load_project_opts(
@@ -616,7 +616,7 @@ export fn load_project_with_tests(target_path String) ProjectGraph! {
 // Loads a project reusing decoded `.msmod` ASTs from `mod_cfg.mod_dir` when available
 // and recording hits/misses in `mod_log` for the caller to verify, store, and prune.
 export fn load_project_cached(
-	target_path String, include_tests Bool, mod_cfg ModCacheConfig,
+	target_path &String, include_tests Bool, mod_cfg &ModCacheConfig,
 	var mod_log ModCacheLog
 ) ProjectGraph! {
 	var unused = StdParseCache()
@@ -630,7 +630,7 @@ export fn load_project_cached(
 // path) takes its text from there instead of the disk: the unsaved documents of an
 // editor.
 export fn load_project_overlay(
-	target_path String, overlay Map[String, String]
+	target_path &String, overlay &Map[String, String]
 ) ProjectGraph! {
 	var unused = StdParseCache()
 	var unused_log = ModCacheLog()
@@ -644,7 +644,7 @@ export fn load_project_overlay(
 // `@std/*` modules so repeated LSP analyses do not re-read or re-parse the standard
 // library.
 export fn load_project_overlay_cached(
-	target_path String, overlay Map[String, String], var std_cache StdParseCache
+	target_path &String, overlay &Map[String, String], var std_cache StdParseCache
 ) ProjectGraph! {
 	var unused_log = ModCacheLog()
 	return load_project_opts(
@@ -653,7 +653,7 @@ export fn load_project_overlay_cached(
 	)
 }
 
-fn is_under_stdlib(path, stdlib_root String) Bool {
+fn is_under_stdlib(path, stdlib_root &String) Bool {
 	if stdlib_root.is_empty() or not path.starts_with(stdlib_root) { return false }
 	if path.length() == stdlib_root.length() { return true }
 
@@ -662,9 +662,9 @@ fn is_under_stdlib(path, stdlib_root String) Bool {
 }
 
 fn load_project_opts(
-	target_path String, include_tests Bool, overlay Map[String, String],
-	var std_cache StdParseCache, use_std_cache Bool, mod_cfg ModCacheConfig,
-	var mod_log ModCacheLog, more_roots List[String]
+	target_path &String, include_tests Bool, overlay &Map[String, String],
+	var std_cache StdParseCache, use_std_cache Bool, mod_cfg &ModCacheConfig,
+	var mod_log ModCacheLog, more_roots &List[String]
 ) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
@@ -967,14 +967,14 @@ fn load_project_opts(
 // The directory a program's file names are relative to: the project directory of a
 // manifest, or of the manifest that governs the file, else the file's directory. Files
 // named beside the first widen it until it holds them all.
-fn manifest_dir_above(start String) String? {
+fn manifest_dir_above(start &String) String? {
 	found := find_enclosing_manifest(start)
 	if found == null { return null }
 
 	return dirname(found)
 }
 
-fn source_root_of(canon String, more_roots List[String]) String {
+fn source_root_of(canon &String, more_roots &List[String]) String {
 	var root = if canon.ends_with("ms.toml") {
 		dirname(canon)
 	} else if exists(join([canon.clone(), "ms.toml"])).get_or(false) {
@@ -997,7 +997,7 @@ fn source_root_of(canon String, more_roots List[String]) String {
 	return root
 }
 
-fn spec_basename(spec String) String {
+fn spec_basename(spec &String) String {
 	bytes := spec.view_bytes()
 	var last_slash = -1
 	for i in 0..bytes.length() {
@@ -1013,7 +1013,7 @@ fn spec_basename(spec String) String {
 // The first part of `spec`, written from the importing file's directory, that does
 // not exist, as C words it: relative to the working directory when it lies inside,
 // otherwise absolute.
-fn looked_for(importer, spec String) String {
+fn looked_for(importer, spec &String) String {
 	full := normalize(join([dirname(importer), spec.clone()]))
 	var reached = if full.starts_with("/") { "/" } else { "" }
 	var missing = full.clone()
@@ -1036,7 +1036,7 @@ fn looked_for(importer, spec String) String {
 	return relativize_to_cwd(missing)
 }
 
-fn unresolved_import_message(importer, spec String) String {
+fn unresolved_import_message(importer, spec &String) String {
 	if spec.starts_with("@") {
 		slash := spec.find_char(c => c == "/")
 		if slash == null {
@@ -1055,7 +1055,7 @@ fn unresolved_import_message(importer, spec String) String {
 	return f"cannot find module {spec} (looked for {base}); check the spelling, make sure the file exists, and that the path is relative to the importing file"
 }
 
-fn find_import_span_for_dep(mod Module, dep_id UInt32) UInt32 {
+fn find_import_span_for_dep(mod &Module, dep_id UInt32) UInt32 {
 	for decl in mod.ast.decls {
 		if mod.ast.tag(decl) != NK_IMPORT_DECL { continue }
 
@@ -1085,7 +1085,7 @@ fn find_import_span_for_dep(mod Module, dep_id UInt32) UInt32 {
 }
 
 fn dfs_cycles(
-	u Int, graph ProjectGraph, var state, stack List[Int], var out List[Diagnostic]
+	u Int, graph &ProjectGraph, var state, stack List[Int], var out List[Diagnostic]
 ) Bool {
 	state[u] = 1
 	stack.append(u)
@@ -1135,7 +1135,7 @@ fn dfs_cycles(
 	return false
 }
 
-export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
+export fn collect_graph_diags(graph &ProjectGraph) List[Diagnostic] {
 	var out = List[Diagnostic]()
 
 	// C stops loading at the first module it cannot find, so only that import is
@@ -1224,7 +1224,7 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 	return out
 }
 
-fn dfs_has_cycle(u Int, graph ProjectGraph, var state List[Int]) Bool {
+fn dfs_has_cycle(u Int, graph &ProjectGraph, var state List[Int]) Bool {
 	state[u] = 1
 
 	for dep_u in graph.modules[u].deps {
@@ -1241,7 +1241,7 @@ fn dfs_has_cycle(u Int, graph ProjectGraph, var state List[Int]) Bool {
 
 // Pure `m.deps` cycle check matching `dfs_cycles`'s exact `is_stdlib` filtering,
 // without touching any `m.ast`.
-export fn has_module_cycle(graph ProjectGraph) Bool {
+export fn has_module_cycle(graph &ProjectGraph) Bool {
 	var state = graph.modules.map(_m => 0)
 	for i in 0..graph.modules.length() {
 		if not graph.modules[i].is_stdlib and state[i] == 0 {
@@ -1264,7 +1264,7 @@ type HydrateBatchOut {
 	ok_flags List[Bool]
 }
 
-fn hydrate_batch(items List[HydrateItem]) HydrateBatchOut {
+fn hydrate_batch(items &List[HydrateItem]) HydrateBatchOut {
 	var mod_indices = List[Int](reserve: items.length())
 	var asts = List[Ast](reserve: items.length())
 	var ok_flags = List[Bool](reserve: items.length())
@@ -1304,7 +1304,7 @@ fn apply_hydrated_batch(var graph ProjectGraph, var batch HydrateBatchOut) Void 
 // Returns `true` if any deferred module was hydrated.
 export fn hydrate_deferred_asts(
 	var graph ProjectGraph, var deferred_raw List[Bytes],
-	deferred_headers List[AstHeader], max_workers Int = 8
+	deferred_headers &List[AstHeader], max_workers Int = 8
 ) Bool {
 	var pending = List[Int]()
 	limit := if deferred_raw.length() < graph.modules.length() {

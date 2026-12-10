@@ -4,14 +4,14 @@ type Person {
 	name String
 }
 
-fn non_hold_param(p Person) String {
-	f := fn(q Person) &String => q.name
+fn non_hold_param(p &Person) String {
+	f := fn(q &Person) &String => q.name
 	return f(p).clone()
 }
 
-fn captured_borrow(p Person) String {
+fn captured_borrow(p &Person) String {
 	outer := Person(name: "captured")
-	f := fn(hold q Person) &String => outer.name
+	f := fn(hold q &Person) &String => outer.name
 	return f(p).clone()
 }
 // expect-error: MS3000 8:10 the closure's result is a part of `q`, which is not marked `hold`; mark the parameter `hold` so the result borrows it

@@ -9,11 +9,11 @@ import (
 // ns per item for stream pipelines against the loops they replace. One line per case:
 // `name ns checksum`.
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn report(name String, n Int, start Instant, sum Int) Void {
+fn report(name &String, n Int, start &Instant, sum Int) Void {
 	ns := monotonic().difference(start).to_nanoseconds()
 	say(f"{name} {ns.to_float() / n.to_float()} {sum}\n")
 }
@@ -53,7 +53,7 @@ fn move MapSource.close() Void! {
 	return self.up.close()
 }
 
-fn plain(xs List[Int]) Int {
+fn plain(xs &List[Int]) Int {
 	var total = 0
 	for x in xs {
 		total += x + 1
@@ -61,7 +61,7 @@ fn plain(xs List[Int]) Int {
 	return total
 }
 
-fn drain(move source Source[Int]) Int! {
+fn drain(source Source[Int]) Int! {
 	var s = source
 	var total = 0
 
@@ -78,7 +78,7 @@ fn drain(move source Source[Int]) Int! {
 	return ok(total)
 }
 
-fn stdlib_map(move xs List[Int]) Int! {
+fn stdlib_map(xs List[Int]) Int! {
 	var total = 0
 	for item in map(from_list(xs), x => x + 1) {
 		total += item
@@ -86,7 +86,7 @@ fn stdlib_map(move xs List[Int]) Int! {
 	return ok(total)
 }
 
-fn stdlib_map3(move xs List[Int]) Int! {
+fn stdlib_map3(xs List[Int]) Int! {
 	var total = 0
 	for item in (map(map(map(from_list(xs), x => x + 1), x => x * 3), x => x - 2)) {
 		total += item
@@ -94,12 +94,12 @@ fn stdlib_map3(move xs List[Int]) Int! {
 	return ok(total)
 }
 
-fn stdlib_collect(move xs List[Int]) Int! {
+fn stdlib_collect(xs List[Int]) Int! {
 	all := collect(map(from_list(xs), x => x + 1), null)?
 	return ok(all.length().to_int() or 0)
 }
 
-fn plain_filter(xs List[Int]) Int {
+fn plain_filter(xs &List[Int]) Int {
 	var total = 0
 	for x in xs {
 		if x % 2 == 0 {
@@ -109,7 +109,7 @@ fn plain_filter(xs List[Int]) Int {
 	return total
 }
 
-fn stdlib_filter(move xs List[Int]) Int! {
+fn stdlib_filter(xs List[Int]) Int! {
 	var total = 0
 	for item in filter(from_list(xs), x => x % 2 == 0) {
 		total += item
@@ -117,7 +117,7 @@ fn stdlib_filter(move xs List[Int]) Int! {
 	return ok(total)
 }
 
-fn plain_take(xs List[Int], count UInt) Int {
+fn plain_take(xs &List[Int], count UInt) Int {
 	var total = 0
 	var seen UInt = 0
 
@@ -131,7 +131,7 @@ fn plain_take(xs List[Int], count UInt) Int {
 	return total
 }
 
-fn stdlib_take(move xs List[Int], count UInt) Int! {
+fn stdlib_take(xs List[Int], count UInt) Int! {
 	var total = 0
 	for item in take(from_list(xs), count) {
 		total += item
@@ -139,11 +139,11 @@ fn stdlib_take(move xs List[Int], count UInt) Int! {
 	return ok(total)
 }
 
-fn stdlib_fold(move xs List[Int]) Int! {
+fn stdlib_fold(xs List[Int]) Int! {
 	return fold(from_list(xs), 0, (total, x) => total + x)
 }
 
-fn hand_lines(data Bytes) Int! {
+fn hand_lines(data &Bytes) Int! {
 	var count UInt = 0
 	var at UInt = 0
 
@@ -163,7 +163,7 @@ fn hand_lines(data Bytes) Int! {
 	return ok(count.to_int() or 0)
 }
 
-fn stdlib_lines(data Bytes) Int! {
+fn stdlib_lines(data &Bytes) Int! {
 	var count UInt = 0
 	for line in lines(from_bytes(data.clone())) {
 		count += line.length()

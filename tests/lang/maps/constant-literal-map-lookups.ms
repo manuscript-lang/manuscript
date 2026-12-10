@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn arity(name String) Int {
+fn arity(name &String) Int {
 	return {"stock": 3, "price": 3, "cancel": 2, "ship": 2, "report": 1, "stock": 9}.get_or(
 		name,
 		0,

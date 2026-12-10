@@ -15,11 +15,11 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn digest(algorithm HashAlgorithm, data Bytes) Bytes {
+fn digest(algorithm HashAlgorithm, data &Bytes) Bytes {
 	return algorithm.digest(data)
 }
 
-fn call_digest[T](operation fn(Bytes) T, data Bytes) T {
+fn call_digest[T](operation fn(&Bytes) T, data &Bytes) T {
 	return operation(data)
 }
 

@@ -5,7 +5,7 @@ enum Shape {
     Square
 }
 
-fn size(shape Shape) Int {
+fn size(shape &Shape) Int {
     if let Circle(radius) = shape { return radius }
     return 0
 }

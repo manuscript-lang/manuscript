@@ -14,7 +14,7 @@ type Walk {
 	seen_structs, seen_enums List[Bool]
 }
 
-fn var Walk.reaches_enum(module MirModule, idx Int) Bool {
+fn var Walk.reaches_enum(module &MirModule, idx Int) Bool {
 	if idx == self.target { return true }
 	if self.boxed[idx] or self.seen_enums[idx] { return false }
 
@@ -22,7 +22,7 @@ fn var Walk.reaches_enum(module MirModule, idx Int) Bool {
 	return self.reaches_all(module, module.enums[idx].flat_field_types)
 }
 
-fn var Walk.reaches_all(module MirModule, types List[UInt32]) Bool {
+fn var Walk.reaches_all(module &MirModule, types &List[UInt32]) Bool {
 	for ty in types {
 		if self.reaches(module, ty) { return true }
 	}
@@ -31,7 +31,7 @@ fn var Walk.reaches_all(module MirModule, types List[UInt32]) Bool {
 
 // Whether the value of `ty` holds the target inline. Lists, maps, strings, functions
 // and promises keep their own storage, so the search stops at them.
-fn var Walk.reaches(module MirModule, ty UInt32) Bool {
+fn var Walk.reaches(module &MirModule, ty UInt32) Bool {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return self.reaches(module, ty - MIR_TY_NULLABLE_BASE)
 	}
@@ -69,7 +69,7 @@ fn var Walk.reaches(module MirModule, ty UInt32) Bool {
 
 // Resolves any leading `m<mi>__` module-index prefix to `<source_file>::<rest>` so
 // boxing decisions are independent of module load order.
-fn canonical_type_sort_key(module MirModule, name String) String {
+fn canonical_type_sort_key(module &MirModule, name &String) String {
 	if name.starts_with("m") {
 		sep := name.index_of("__")
 
@@ -89,7 +89,7 @@ fn canonical_type_sort_key(module MirModule, name String) String {
 // For each enum of `module`, whether it contains itself by value. Decided in canonical
 // alphabetical order so mutually recursive enums break on the same edge regardless of
 // declaration or module order.
-export fn boxed_enums(module MirModule) List[Bool] {
+export fn boxed_enums(module &MirModule) List[Bool] {
 	var boxed = module.enums.map(_e => false)
 	var order = (0..module.enums.length()).map(i => i)
 	keys := module.enums.map(e => canonical_type_sort_key(module, e.name))
@@ -123,7 +123,7 @@ type OptWalk {
 	seen_structs, seen_enums List[Bool]
 }
 
-fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
+fn var OptWalk.reaches(module &MirModule, ty UInt32) Bool {
 	if ty == self.target { return true }
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -171,7 +171,7 @@ fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
 
 // Whether the optional of `inner` contains itself by value, given the optionals decided
 // boxed so far.
-fn opt_contains_itself(module MirModule, inner UInt32, decided List[UInt32]) Bool {
+fn opt_contains_itself(module &MirModule, inner UInt32, decided &List[UInt32]) Bool {
 	var walk = OptWalk(
 		target: MIR_TY_NULLABLE_BASE + inner, decided: decided.clone(),
 		seen_structs: module.structs.map(_s => false),
@@ -183,7 +183,7 @@ fn opt_contains_itself(module MirModule, inner UInt32, decided List[UInt32]) Boo
 // The inner types whose optional contains itself by value, tried structs first and then
 // enums, in canonical alphabetical order. When two optionals reach each other, the
 // first in canonical order is boxed regardless of declaration or module order.
-export fn boxed_opts(module MirModule) List[UInt32] {
+export fn boxed_opts(module &MirModule) List[UInt32] {
 	var decided = List[UInt32]()
 	var sorder = (0..module.structs.length()).map(i => i)
 	skeys := module.structs.map(s => canonical_type_sort_key(module, s.name))

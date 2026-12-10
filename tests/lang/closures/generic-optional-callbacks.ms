@@ -5,28 +5,28 @@ import (
 	expect_equal, expect_false, expect_fault, expect_true from "@std/test/test.ms",
 )
 
-fn every[T](values List[T], predicate fn(T) Bool) Bool {
+fn every[T](values &List[T], predicate fn(&T) Bool) Bool {
 	return values.all(value => predicate(value))
 }
 
-fn every_value[T](values Map[String, T], predicate fn(T) Bool) Bool {
+fn every_value[T](values &Map[String, T], predicate fn(&T) Bool) Bool {
 	return values.all((key, value) => predicate(value))
 }
 
-fn nested[T](value T, predicate fn(T) Bool) Bool {
+fn nested[T](value &T, predicate fn(&T) Bool) Bool {
 	outer := () => {
-		inner := fn(item T) Bool => predicate(item)
+		inner := fn(item &T) Bool => predicate(item)
 		return inner(value)
 	}
 
 	return outer()
 }
 
-fn defaulted[T Clonable](move fallback T, supplied T, move equal fn(T, T) Bool) Bool {
-	choose := fn(value T = fallback.clone()) Bool => equal(value, fallback)
+fn defaulted[T Clonable](fallback T, supplied &T, move equal fn(&T, &T) Bool) Bool {
+	choose := fn(value &T = fallback.clone()) Bool => equal(value, fallback)
 	omitted := choose()
 	supplied_result := choose(supplied)
-	required fn(T) Bool := choose
+	required fn(&T) Bool := choose
 	return omitted and supplied_result and required(supplied)
 }
 
@@ -39,11 +39,11 @@ fn same_optional(left, right Int?) Bool {
 
 fn optional_default(value Int? = 7) Int => value or (-1)
 
-fn bound_missing[T Clonable](cause Error, value T?) T! {
+fn bound_missing[T Clonable](cause &Error, value &T?) T! {
 	return ok_or(value.clone(), cause.clone())
 }
 
-fn nested_bound_missing[T Clonable](cause Error, value T?) T! {
+fn nested_bound_missing[T Clonable](cause &Error, value &T?) T! {
 	convert := () => ok_or(value.clone(), cause.clone())
 	return convert()
 }

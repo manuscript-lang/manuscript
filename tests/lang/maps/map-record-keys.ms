@@ -26,7 +26,7 @@ fn Folded.hash() Int {
 	return 0
 }
 
-fn Folded.equals(other Folded) Bool {
+fn Folded.equals(other &Folded) Bool {
 	return true
 }
 

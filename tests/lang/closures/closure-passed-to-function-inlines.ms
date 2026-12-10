@@ -11,7 +11,7 @@ fn apply_all(n Int, f fn(Int) Int) Int {
 	return t
 }
 
-fn fold(xs List[Int], init Int, step fn(Int, Int) Int) Int {
+fn fold(xs &List[Int], init Int, step fn(Int, Int) Int) Int {
 	var acc = init
 	for x in xs {
 		acc = step(acc, x)

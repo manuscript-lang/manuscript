@@ -6,7 +6,7 @@ enum Expr {
 	Add(left Expr, right Expr)
 }
 
-fn value(expr Expr) Int {
+fn value(expr &Expr) Int {
 	match expr {
 		Num(value) => return value
 	}
@@ -17,7 +17,7 @@ fn value(expr Expr) Int {
 // expect-formatted: \tAdd(left, right Expr)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn value(expr Expr) Int {
+// expect-formatted: fn value(expr &Expr) Int {
 // expect-formatted: \tmatch expr {
 // expect-formatted: \t\tNum(value) => return value
 // expect-formatted: \t}

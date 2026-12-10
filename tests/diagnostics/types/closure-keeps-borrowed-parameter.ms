@@ -8,7 +8,7 @@ type Big {
 	items List[Int]
 }
 
-fn size_reader(big Big) fn() UInt {
+fn size_reader(big &Big) fn() UInt {
 	return () => big.items.length()
 }
 

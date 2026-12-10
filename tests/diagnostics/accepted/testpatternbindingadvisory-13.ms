@@ -6,14 +6,14 @@ enum Failure {
 	Denied(reason String)
 }
 
-fn failure_code(cause Failure) Int {
+fn failure_code(cause &Failure) Int {
 	match cause {
 		NotFound => return 1
 		Denied(_) => return 2
 	}
 }
 
-fn classify(result Int!) Int {
+fn classify(result &Int!) Int {
 	match result {
 		error(_) => return failure_code(Failure.NotFound)
 		ok(value) => return value

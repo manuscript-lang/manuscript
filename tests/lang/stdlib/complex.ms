@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 
-fn near(left, right Complex) Bool {
+fn near(left, right &Complex) Bool {
 	return left.subtract(right).abs() < 1e-12
 }
 

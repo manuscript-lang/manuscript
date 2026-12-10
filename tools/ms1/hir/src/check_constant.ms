@@ -46,7 +46,7 @@ fn int_bounds(ty UInt32) Bounds? {
 // The value of an integer expression built from literals and `+ - * / %`, or null when
 // an operand is not constant, a division is by zero, or an intermediate leaves the
 // range.
-fn fold(ast Ast, node UInt32, range Bounds) Int? {
+fn fold(ast &Ast, node UInt32, range &Bounds) Int? {
 	tag := ast.tag(node)
 
 	if tag == NK_INT_LIT {
@@ -93,7 +93,7 @@ fn operator_text(op UInt32) String {
 
 // Reports a division by a constant zero, or a constant result that leaves `ty`.
 export fn report_constant_arithmetic(
-	var cx Checker, ast Ast, node, ty UInt32, move at Span
+	var cx Checker, ast &Ast, node, ty UInt32, at Span
 ) Void {
 	range := int_bounds(ty)
 	if range == null { return }

@@ -13,7 +13,7 @@ fn churn() UInt {
 	return junk.length()
 }
 
-fn rest_of(versions List[String]) List[String] {
+fn rest_of(versions &List[String]) List[String] {
 	tail := versions.slice(1, versions.length()).clone().get_or([])
 	return tail.clone()
 }

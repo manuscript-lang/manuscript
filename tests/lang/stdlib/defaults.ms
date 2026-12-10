@@ -13,29 +13,29 @@ import (
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
-fn forward[T](hold item T) &T => item
+fn forward[T](hold item &T) &T => item
 
 type Capture {
 	tag Bytes
 }
 
 fn Capture.run(
-	program String,
-	arguments List[String],
-	options RunOptions = RunOptions(),
+	program &String,
+	arguments &List[String],
+	options &RunOptions = RunOptions(),
 ) CommandOutput! {
 	return ok(CommandOutput(0, options.input.clone(), "".to_bytes(), 0))
 }
 
 fn Capture.spawn(
-	program String,
-	arguments List[String],
-	options SpawnOptions,
+	program &String,
+	arguments &List[String],
+	options &SpawnOptions,
 ) Subprocess! {
 	return error(Error("service unavailable", kind: "EAGAIN"))
 }
 
-fn generic_run[T Commands](service T) Bytes! {
+fn generic_run[T Commands](service &T) Bytes! {
 	return ok((service.run("fake", [])?).stdout.clone())
 }
 
@@ -44,17 +44,17 @@ type Override {
 }
 
 fn Override.run(
-	program String,
-	arguments List[String],
-	options RunOptions = RunOptions(input: self.input.clone()),
+	program &String,
+	arguments &List[String],
+	options &RunOptions = RunOptions(input: self.input.clone()),
 ) CommandOutput! {
 	return ok(CommandOutput(0, options.input.clone(), "".to_bytes(), 0))
 }
 
 fn Override.spawn(
-	program String,
-	arguments List[String],
-	options SpawnOptions,
+	program &String,
+	arguments &List[String],
+	options &SpawnOptions,
 ) Subprocess! {
 	return error(Error("service unavailable", kind: "EAGAIN"))
 }
@@ -128,7 +128,7 @@ test "Base64 defaults support stored functions and explicit alphabets" {
 	copied := base64_encode
 	expect_equal(copied(bytes), "/w==")?
 
-	typed fn(Bytes, Bool, Bool) String := encode
+	typed fn(&Bytes, Bool, Bool) String := encode
 	expect_equal(typed(bytes, false, true), "/w==")?
 	expect_false(
 		(

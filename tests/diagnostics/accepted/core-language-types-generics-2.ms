@@ -5,11 +5,11 @@ type Key {
 	id Int
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return true
 }
 
-fn accepts(value Equal) Void {
+fn accepts(value &Equal) Void {
 	return
 }
 

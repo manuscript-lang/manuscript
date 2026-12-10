@@ -132,7 +132,7 @@ fn is_ascii_space(b Int) Bool {
 	return b == 32 or (b >= 9 and b <= 13)
 }
 
-fn ascii_trim_view(s Bytes) Bytes {
+fn ascii_trim_view(s &Bytes) Bytes {
 	n := s.length()
 	var start UInt = 0
 	while start < n and is_ascii_space(s.get(start).to_int()) { start += 1 }
@@ -142,7 +142,7 @@ fn ascii_trim_view(s Bytes) Bytes {
 	return s.view(start, stop).clone()
 }
 
-fn find_newline(s Bytes, at UInt) UInt {
+fn find_newline(s &Bytes, at UInt) UInt {
 	n := s.length()
 	var i = at
 
@@ -183,7 +183,7 @@ fn var PemCursor.next_line() Bytes {
 
 // The base64 text up to the END marker, with whitespace removed; empty when the block
 // is unterminated, holds a header line, or has no text.
-fn var PemCursor.read_body(end_marker Bytes) String {
+fn var PemCursor.read_body(end_marker &Bytes) String {
 	var body = BytesBuilder()
 
 	while not self.done() {
@@ -200,7 +200,7 @@ fn var PemCursor.read_body(end_marker Bytes) String {
 	return ""
 }
 
-fn decode_certificate(encoded String) Bytes! {
+fn decode_certificate(encoded &String) Bytes! {
 	if encoded.is_empty() { return error(invalid_data()) }
 
 	decoded := base64_decode(encoded, url_safe: false, max_bytes: null)
@@ -213,7 +213,7 @@ fn decode_certificate(encoded String) Bytes! {
 	return error(invalid_data())
 }
 
-fn pem_certificates(pem String, max UInt?) List[Bytes]! {
+fn pem_certificates(pem &String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
 	var cursor = PemCursor(raw: ascii_trim_view(pem.view_bytes()))
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
@@ -251,7 +251,7 @@ fn needs_escape(c Int) Bool {
 	return (c == 44 or c == 43 or c == 34 or c == 92 or c == 60 or c == 62 or c == 59)
 }
 
-fn escape_value(var out BytesBuilder, value Bytes) Void {
+fn escape_value(var out BytesBuilder, value &Bytes) Void {
 	n := value.length()
 
 	for i in 0..n {
@@ -274,7 +274,7 @@ fn append_hex_byte(var out BytesBuilder, b Int) Void {
 	out.append(hex_lower_char(b % 16))
 }
 
-fn is_plain_text(val Bytes) Bool {
+fn is_plain_text(val &Bytes) Bool {
 	for i in 0..val.length() {
 		if not is_printable(val.get(i).to_int()) { return false }
 	}
@@ -306,7 +306,7 @@ fn append_der_length(var header BytesBuilder, n UInt) Void {
 	}
 }
 
-fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
+fn append_unknown_attribute(var out BytesBuilder, extra &DnExtra) Void {
 	val := extra.value
 	n := val.length()
 	var header = BytesBuilder()
@@ -325,7 +325,7 @@ fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
 	}
 }
 
-fn group_index_for_oid(oid String) Int {
+fn group_index_for_oid(oid &String) Int {
 	if oid == "2.5.4.6" { return 0 }
 	if oid == "2.5.4.8" { return 1 }
 	if oid == "2.5.4.7" { return 2 }
@@ -389,7 +389,7 @@ type DnParts {
 	extras List[DnExtra] = []
 }
 
-fn var DnParts.add(move oid String, move val Bytes) Void {
+fn var DnParts.add(oid String, val Bytes) Void {
 	g := group_index_for_oid(oid)
 
 	if g >= 0 {
@@ -446,7 +446,7 @@ fn DnParts.rdns() List[DnRdn] {
 	return rdns
 }
 
-fn append_rdn(var out BytesBuilder, rdn DnRdn) Void {
+fn append_rdn(var out BytesBuilder, rdn &DnRdn) Void {
 	if rdn.is_extra {
 		ex := rdn.extra
 		if ex != null { append_unknown_attribute(out, ex) }
@@ -538,7 +538,7 @@ fn dns_names_of(cert ConstPtr[Void]) List[String] {
 	return out
 }
 
-fn parse_x509_der(der Bytes) Ptr[Void]? {
+fn parse_x509_der(der &Bytes) Ptr[Void]? {
 	len := der.length()
 	if len == 0 { return null }
 
@@ -553,7 +553,7 @@ fn parse_x509_der(der Bytes) Ptr[Void]? {
 	return cert
 }
 
-fn describe_der(der Bytes) CertificateInfo? {
+fn describe_der(der &Bytes) CertificateInfo? {
 	cert := parse_x509_der(der)
 	if cert == null { return null }
 
@@ -577,7 +577,7 @@ fn describe_der(der Bytes) CertificateInfo? {
 }
 
 export fn tls_parse_certificates(
-	pem String, max_certificates UInt?
+	pem &String, max_certificates UInt?
 ) List[CertificateInfo]! {
 	ders := pem_certificates(pem, max_certificates)?
 	var out List[CertificateInfo] = []
@@ -626,7 +626,7 @@ fn move VerifyGuard.close() Void! {
 	if store != null { X509_STORE_free(store) }
 }
 
-fn set_verify_name(param Ptr[Void], server_name String) Bool {
+fn set_verify_name(param Ptr[Void], server_name &String) Bool {
 	bracketed := (
 		server_name.length() >= 2 and server_name.starts_with("[")
 		and server_name.ends_with("]")
@@ -638,7 +638,7 @@ fn set_verify_name(param Ptr[Void], server_name String) Bool {
 	return false
 }
 
-fn set_verify_host(param Ptr[Void], host CStr) Bool {
+fn set_verify_host(param Ptr[Void], host &CStr) Bool {
 	ip := a2i_IPADDRESS(host.pointer())
 
 	if ip != null {
@@ -658,7 +658,7 @@ fn set_verify_host(param Ptr[Void], host CStr) Bool {
 
 // Parses and pushes every certificate of `chain` onto `stack`; the first is the leaf,
 // returned. Null when the stack is missing or any certificate fails to parse.
-fn push_chain(stack Ptr[Void]?, chain List[Bytes]) Ptr[Void]? {
+fn push_chain(stack Ptr[Void]?, chain &List[Bytes]) Ptr[Void]? {
 	if stack == null { return null }
 
 	var leaf Ptr[Void]? = null
@@ -675,7 +675,7 @@ fn push_chain(stack Ptr[Void]?, chain List[Bytes]) Ptr[Void]? {
 }
 
 // Adds the trust anchors to `store`, or the system roots when there are none.
-fn load_roots(store Ptr[Void]?, roots List[Bytes]) Bool {
+fn load_roots(store Ptr[Void]?, roots &List[Bytes]) Bool {
 	if store == null { return false }
 
 	for root_der in roots {
@@ -692,7 +692,7 @@ fn load_roots(store Ptr[Void]?, roots List[Bytes]) Bool {
 }
 
 fn run_verify(
-	guard VerifyGuard, leaf, untrusted Ptr[Void], now Timestamp, server_name String
+	guard &VerifyGuard, leaf, untrusted Ptr[Void], now &Timestamp, server_name &String
 ) Bool {
 	ctx := guard.ctx
 	store := guard.store
@@ -710,7 +710,7 @@ fn run_verify(
 }
 
 export fn tls_verify_certificates(
-	chain_pem, roots_pem, server_name String, now Timestamp
+	chain_pem, roots_pem, server_name &String, now &Timestamp
 ) Void! {
 	if server_name.is_empty() { return error(invalid_input()) }
 

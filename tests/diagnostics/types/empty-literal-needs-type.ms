@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,types,tier-core
 // conform: phase=check
 // conform: origin=empty literal types
-fn count[T](values List[T]) UInt {
+fn count[T](values &List[T]) UInt {
 	return values.length()
 }
 

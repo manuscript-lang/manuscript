@@ -38,7 +38,7 @@ type Counted {
 // The tests of one `ms test` run with the parks they made and the blocks left live:
 // each test prints RUN before it starts, then the runtime prints both counts as it
 // ends.
-fn counted(text String) List[Counted] {
+fn counted(text &String) List[Counted] {
 	var found = List[Counted]()
 	var name = ""
 	var parks = 0
@@ -75,11 +75,11 @@ fn counted(text String) List[Counted] {
 	return found
 }
 
-fn has_tests(source String) Bool {
+fn has_tests(source &String) Bool {
 	return source.starts_with("test \"") or source.contains("\ntest \"")
 }
 
-fn test_run(ms, file, filter String, cancel_at, threads Int) List[Counted] {
+fn test_run(ms, file, filter &String, cancel_at, threads Int) List[Counted] {
 	var settings = Map[String, String]()
 	settings["MS_UNDER_TEST"] = ms.clone()
 	settings["MS_PARK_COUNT"] = "1"
@@ -104,7 +104,7 @@ fn test_run(ms, file, filter String, cancel_at, threads Int) List[Counted] {
 }
 
 // The names of the tests in `file`, as `ms test --list` prints them.
-fn test_names(ms, file String) List[String] {
+fn test_names(ms, file &String) List[String] {
 	var names = List[String]()
 	if out := run(
 		ms.clone(), ["test", file.clone(), "--list"], RunOptions(timeout: seconds(120))
@@ -128,7 +128,7 @@ type Baseline {
 
 // The live-block counts the uncancelled run shows on any of five runs: normal for the
 // test.
-fn normal_counts(ms, file String, base Counted) List[Int] {
+fn normal_counts(ms, file &String, base &Counted) List[Int] {
 	var normal_live = [base.live]
 	for repeat in 0..4 {
 		for r in test_run(ms.clone(), file.clone(), base.name.clone(), 0, 0) {
@@ -140,7 +140,7 @@ fn normal_counts(ms, file String, base Counted) List[Int] {
 
 // Runs the test cancelled at park `k` again, up to twice, while its live count is a
 // hit; returns the last live count and whether it is still not normal.
-fn reproduce(ms String, base Baseline, k, first Int) Int {
+fn reproduce(ms &String, base &Baseline, k, first Int) Int {
 	var live = first
 	var bad_live = not base.normal_live.contains(live)
 	var tries = 0
@@ -160,7 +160,7 @@ fn reproduce(ms String, base Baseline, k, first Int) Int {
 
 // The report lines of the test cancelled at park `k`: "swept" per run, `leak:` for a
 // hit.
-fn cancelled_at(ms String, base Baseline, k Int) List[String] {
+fn cancelled_at(ms &String, base &Baseline, k Int) List[String] {
 	var lines = List[String]()
 
 	for hit in test_run(ms.clone(), base.file.clone(), base.name.clone(), k, 0) {
@@ -185,7 +185,7 @@ fn cancelled_at(ms String, base Baseline, k Int) List[String] {
 }
 
 // One test, cancelled at each of its first `most` parks.
-fn sweep_test(ms, root, f, name String, most Int) List[String] {
+fn sweep_test(ms, root, f, name &String, most Int) List[String] {
 	var lines = List[String]()
 	file := f"{root}/{f}"
 	found := test_run(ms.clone(), file.clone(), name.clone(), 0, 0)
@@ -207,7 +207,7 @@ fn sweep_test(ms, root, f, name String, most Int) List[String] {
 // Sweeps `files`: one line per cancelled run (`swept`), then one `leak:` report per run
 // that left live blocks. A file's tests share one process, so each test is counted in a
 // run of its own.
-fn sweep(ms, root String, files List[String], most Int) List[String] {
+fn sweep(ms, root &String, files &List[String], most Int) List[String] {
 	var lines = List[String]()
 	for f in files {
 		for name in test_names(ms.clone(), f"{root}/{f}") {
@@ -233,12 +233,12 @@ fn sweep_files() List[String] {
 }
 
 // The number in the environment variable `name`, or `fallback`.
-fn env_int(name String, fallback Int) Int {
+fn env_int(name &String, fallback Int) Int {
 	return env(name, "").parse_int() or fallback
 }
 
 // `files` dealt to `jobs` workers round-robin.
-fn deal(files List[String], jobs UInt) List[List[String]] {
+fn deal(files &List[String], jobs UInt) List[List[String]] {
 	return (0..jobs).map(
 		worker => (0..files.length()).filter(i => i % jobs == worker).map(
 			i => files[i].clone()

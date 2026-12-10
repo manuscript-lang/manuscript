@@ -59,7 +59,7 @@ type JpegCodes {
 	size List[UInt]
 }
 
-fn jpeg_codes(counts, values List[UInt]) JpegCodes {
+fn jpeg_codes(counts, values &List[UInt]) JpegCodes {
 	var code = zero_words(256)
 	var size = zero_words(256)
 	var next UInt = 0
@@ -127,7 +127,7 @@ fn bit_length(value Int) UInt {
 // The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
 // So a column's sum over eight inputs is a sum over four sums (even columns) or
 // four differences (odd columns) of mirrored inputs, half the multiplications.
-fn jpeg_rows(plane List[Int], stride, x0, y0 UInt) List[Int] {
+fn jpeg_rows(plane &List[Int], stride, x0, y0 UInt) List[Int] {
 	var tmp = jpeg_zeros(64)
 	var mirror = jpeg_zeros(8)
 
@@ -156,7 +156,7 @@ fn jpeg_rows(plane List[Int], stride, x0, y0 UInt) List[Int] {
 
 // Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
 // jpeg_zigzag order.
-fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[UInt]) List[Int] {
+fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[Int] {
 	tmp := jpeg_rows(plane, stride, x0, y0)
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
@@ -198,7 +198,9 @@ fn jpeg_forward(plane List[Int], stride, x0, y0 UInt, quant List[UInt]) List[Int
 	return levels
 }
 
-fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes) Void {
+fn jpeg_emit(
+	var w JpegWriter, levels &List[Int], previous Int, dc, ac &JpegCodes
+) Void {
 	diff := levels[0] - previous
 	size := bit_length(diff)
 	w.put(dc.code[size], dc.size[size])
@@ -239,14 +241,14 @@ fn put16_be(var out BytesBuilder, value UInt) Void {
 	out.append(byte_up(value & 255))
 }
 
-fn jpeg_marker(var out BytesBuilder, marker UInt, body Bytes) Void {
+fn jpeg_marker(var out BytesBuilder, marker UInt, body &Bytes) Void {
 	out.append(byte(255))
 	out.append(byte_up(marker))
 	put16_be(out, body.length() + 2)
 	out.append_bytes(body)
 }
 
-fn jpeg_dht(var out BytesBuilder, class_id UInt, counts, values List[UInt]) Void {
+fn jpeg_dht(var out BytesBuilder, class_id UInt, counts, values &List[UInt]) Void {
 	var body = BytesBuilder()
 	body.append(byte_up(class_id))
 	for c in counts {
@@ -260,7 +262,7 @@ fn jpeg_dht(var out BytesBuilder, class_id UInt, counts, values List[UInt]) Void
 
 // Scales a base quantization table for `quality` (1 through 100) with the libjpeg
 // formula, keeping each entry in 1 through 255.
-fn jpeg_scaled(base List[UInt], quality UInt) List[UInt] {
+fn jpeg_scaled(base &List[UInt], quality UInt) List[UInt] {
 	var scale UInt = 200 - quality * 2
 	if quality < 50 { scale = 5000 / quality }
 
@@ -289,7 +291,7 @@ type JpegPlanes {
 
 // Stores the pixel at `at` of `pixels` as luma (and chroma for color) at plane index
 // `i`.
-fn var JpegPlanes.set_pixel(pixels List[UInt8], at, i UInt) Void {
+fn var JpegPlanes.set_pixel(pixels &List[UInt8], at, i UInt) Void {
 	if not self.color {
 		self.luma[i] = pixels[at].to_int()
 		return
@@ -303,7 +305,7 @@ fn var JpegPlanes.set_pixel(pixels List[UInt8], at, i UInt) Void {
 	self.cr[i] = (32768 * r - 27439 * g - 5329 * b + 8421376) >> 16
 }
 
-fn jpeg_check(width, height, channels UInt, settings JpegSettings) Void! {
+fn jpeg_check(width, height, channels UInt, settings &JpegSettings) Void! {
 	if channels % 2 == 0 {
 		return error(Error(
 			"image: JPEG cannot store alpha; convert to Rgb or Gray first",
@@ -326,7 +328,7 @@ fn jpeg_check(width, height, channels UInt, settings JpegSettings) Void! {
 }
 
 // Averages each 2x2 block of the full-resolution chroma `plane` (`pw` wide, `ph` tall).
-fn jpeg_halved(plane List[Int], pw, ph UInt) List[Int] {
+fn jpeg_halved(plane &List[Int], pw, ph UInt) List[Int] {
 	cw := pw / 2
 	var small = jpeg_zeros(cw * (ph / 2))
 
@@ -345,7 +347,7 @@ fn jpeg_halved(plane List[Int], pw, ph UInt) List[Int] {
 // Splits the pixels into luma and chroma planes, edge-replicated to whole MCUs, and
 // halves the chroma when subsampling.
 fn jpeg_planes(
-	width, height, channels UInt, pixels List[UInt8], quarter Bool
+	width, height, channels UInt, pixels &List[UInt8], quarter Bool
 ) JpegPlanes {
 	color := channels == 3
 	sub := color and quarter
@@ -383,7 +385,7 @@ fn jpeg_planes(
 }
 
 // A quantization table marker: `id` 0 for luma, 1 for chroma.
-fn jpeg_table_marker(var out BytesBuilder, id UInt, table List[UInt]) Void {
+fn jpeg_table_marker(var out BytesBuilder, id UInt, table &List[UInt]) Void {
 	var body = BytesBuilder()
 	body.append(byte_up(id))
 	for q in table {
@@ -393,7 +395,7 @@ fn jpeg_table_marker(var out BytesBuilder, id UInt, table List[UInt]) Void {
 }
 
 // The start-of-frame marker: 8-bit samples, the size, and each component's sampling.
-fn jpeg_frame_marker(var out BytesBuilder, planes JpegPlanes) Void {
+fn jpeg_frame_marker(var out BytesBuilder, planes &JpegPlanes) Void {
 	var frame = BytesBuilder()
 	frame.append(byte(8))
 	put16_be(frame, planes.height)
@@ -435,7 +437,7 @@ fn jpeg_scan_marker(var out BytesBuilder, color Bool) Void {
 }
 
 // Everything before the entropy-coded data: signature, tables, frame and scan headers.
-fn jpeg_headers(var out BytesBuilder, planes JpegPlanes, settings JpegSettings) Void {
+fn jpeg_headers(var out BytesBuilder, planes &JpegPlanes, settings &JpegSettings) Void {
 	out.append(byte(255))
 	out.append(byte(216))
 	jpeg_marker(out, 224, Bytes([74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
@@ -482,7 +484,7 @@ fn var JpegScan.restart(n UInt) Void {
 }
 
 // Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.
-fn var JpegScan.mcu(planes JpegPlanes, mx, my UInt) Void {
+fn var JpegScan.mcu(planes &JpegPlanes, mx, my UInt) Void {
 	var blocks UInt = 1
 	if planes.sub { blocks = 2 }
 
@@ -508,7 +510,7 @@ fn var JpegScan.mcu(planes JpegPlanes, mx, my UInt) Void {
 	self.p_cr = lr[0]
 }
 
-fn jpeg_scan(move out BytesBuilder, quality UInt) JpegScan {
+fn jpeg_scan(out BytesBuilder, quality UInt) JpegScan {
 	return JpegScan(
 		w: JpegWriter(out, 0, 0), p_y: 0, p_cb: 0, p_cr: 0,
 		q_luma: jpeg_scaled(jpeg_base_luma, quality),
@@ -526,7 +528,7 @@ fn jpeg_scan(move out BytesBuilder, quality UInt) JpegScan {
 // outside 1 through 100 and a `restart_interval` outside 0 through 65535 return EINVAL,
 // and a width or height above 65535 returns EOVERFLOW.
 export fn jpeg_encode(
-	width, height, channels UInt, pixels List[UInt8], settings JpegSettings
+	width, height, channels UInt, pixels &List[UInt8], settings &JpegSettings
 ) Bytes! {
 	jpeg_check(width, height, channels, settings)?
 

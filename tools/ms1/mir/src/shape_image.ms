@@ -56,7 +56,7 @@ export SHAPE_MAGIC Int := 1213486925
 // The untyped JSON value: an alternative named `JsonValue` of six cases, `Null` and
 // five with one payload (Bool, String, String, List, Map). The runtime builds it
 // through a constructor thunk instead of reading its shape.
-export fn is_json_tree(module MirModule, ty UInt32) Bool {
+export fn is_json_tree(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
@@ -81,7 +81,7 @@ fn align_up(n, a Int) Int => (n + a - 1) / a * a
 
 // The offsets of consecutive `tys` laid out from `start`, then the whole size and
 // alignment, as LLVM lays out `{ tys... }` after `start` bytes of header.
-fn place(module MirModule, tys List[UInt32], start, start_align Int) Layout {
+fn place(module &MirModule, tys &List[UInt32], start, start_align Int) Layout {
 	var at = start
 	var align = start_align
 
@@ -94,7 +94,7 @@ fn place(module MirModule, tys List[UInt32], start, start_align Int) Layout {
 	return Layout(align_up(at, align), align)
 }
 
-fn offsets_of(module MirModule, tys List[UInt32], start Int) List[Int] {
+fn offsets_of(module &MirModule, tys &List[UInt32], start Int) List[Int] {
 	var at = start
 	var out = List[Int]()
 
@@ -112,7 +112,7 @@ fn slot_ty(ty UInt32) UInt32 => if ty == MIR_TY_VOID { MIR_TY_UINT8 } else { ty 
 
 // The tag and every case's fields, as `%enum.T` lays them out: the value of an inline
 // enum, and the heap block a boxed enum points to.
-export fn enum_block_layout(module MirModule, en MirEnum) Layout {
+export fn enum_block_layout(module &MirModule, en &MirEnum) Layout {
 	if not en.boxed {
 		return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
 	}
@@ -127,14 +127,14 @@ export fn enum_block_layout(module MirModule, en MirEnum) Layout {
 	return Layout(size, 8)
 }
 
-fn case_stop(en MirEnum, ci Int) Int {
+fn case_stop(en &MirEnum, ci Int) Int {
 	if ci + 1 < en.case_flat_offsets.length() {
 		return en.case_flat_offsets[ci + 1].to_int()
 	}
 	return en.flat_field_types.length()
 }
 
-fn case_field_types(en MirEnum, ci Int) List[UInt32] {
+fn case_field_types(en &MirEnum, ci Int) List[UInt32] {
 	return (en.case_flat_offsets[ci].to_int()..case_stop(en, ci)).map(
 		fi => slot_ty(en.flat_field_types[fi])
 	)
@@ -143,7 +143,7 @@ fn case_field_types(en MirEnum, ci Int) List[UInt32] {
 // A boxed enum's block holds the tag, then only the fields of the case it is, so the
 // cases share the space after the tag and a block is as big as its case needs. These
 // are the byte offsets of every flat field, in the case that owns it.
-export fn boxed_field_offsets(module MirModule, en MirEnum) List[Int] {
+export fn boxed_field_offsets(module &MirModule, en &MirEnum) List[Int] {
 	var out = List[Int]()
 	for ci in 0..en.case_names.length() {
 		out.extend(offsets_of(module, case_field_types(en, ci), 8))
@@ -152,12 +152,12 @@ export fn boxed_field_offsets(module MirModule, en MirEnum) List[Int] {
 }
 
 // The bytes of a block of case `ci` of a boxed enum.
-export fn boxed_case_size(module MirModule, en MirEnum, ci Int) Int {
+export fn boxed_case_size(module &MirModule, en &MirEnum, ci Int) Int {
 	return place(module, case_field_types(en, ci), 8, 8).size
 }
 
 // Whether `ty` is an enum stored as one pointer to a heap block.
-export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
+export fn is_boxed_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
@@ -165,7 +165,7 @@ export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
 }
 
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.
-export fn layout_of(module MirModule, ty UInt32) Layout {
+export fn layout_of(module &MirModule, ty UInt32) Layout {
 	if is_boxed_opt(module, ty) { return Layout(8, 8) }
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return place(module, [MIR_TY_BOOL, slot_ty(ty - MIR_TY_NULLABLE_BASE)], 0, 1)
@@ -239,7 +239,7 @@ export type ShapeBuild {
 	index Map[Int, Int] = Map[Int, Int]()
 }
 
-fn add_name(var b ShapeBuild, text String) Int {
+fn add_name(var b ShapeBuild, text &String) Int {
 	known := b.names.get(text)
 	if known != null { return known }
 
@@ -279,7 +279,7 @@ fn scalar_shape(ty UInt32) Shape? {
 export fn is_scalar_kind(kind Int) Bool => kind <= SK_BYTES
 
 // The shape number of `ty`, building it (and what it holds) on first use.
-export fn shape_of(module MirModule, var b ShapeBuild, ty UInt32) Int {
+export fn shape_of(module &MirModule, var b ShapeBuild, ty UInt32) Int {
 	known := b.index.get(ty.to_int())
 	if known != null { return known }
 
@@ -293,7 +293,7 @@ export fn shape_of(module MirModule, var b ShapeBuild, ty UInt32) Int {
 	return at
 }
 
-fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
+fn build_shape(module &MirModule, var b ShapeBuild, ty UInt32) Shape {
 	simple := scalar_shape(ty)
 	if simple != null { return simple }
 
@@ -348,7 +348,7 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 	return s
 }
 
-fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape {
+fn record_shape(module &MirModule, var b ShapeBuild, ty UInt32, base &Shape) Shape {
 	var s = base.clone()
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].clone()
 	s.name = add_name(b, display_fn_name(st.name))
@@ -398,7 +398,7 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	return s
 }
 
-fn result_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape {
+fn result_shape(module &MirModule, var b ShapeBuild, ty UInt32, base &Shape) Shape {
 	var s = base.clone()
 	s.kind = SK_ALTERNATIVE
 	s.flags = 2
@@ -441,7 +441,9 @@ fn result_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	return s
 }
 
-fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape {
+fn alternative_shape(
+	module &MirModule, var b ShapeBuild, ty UInt32, base &Shape
+) Shape {
 	var s = base.clone()
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].clone()
 	s.kind = SK_ALTERNATIVE
@@ -512,7 +514,7 @@ fn put32(var out List[Int], v Int) Void {
 	}
 }
 
-export fn image_bytes(b ShapeBuild, root Int) List[Int] {
+export fn image_bytes(b &ShapeBuild, root Int) List[Int] {
 	shapes_at := 32
 	members_at := shapes_at + b.shapes.length() * 32
 	strings_at := members_at + b.members.length() * 32
@@ -557,7 +559,7 @@ export fn image_bytes(b ShapeBuild, root Int) List[Int] {
 
 // The descriptor symbol of a shape that needs one (a collection, or a non-scalar a
 // collection, record or alternative holds), `desc_sym` for the types that have one.
-export fn wants_descriptor(b ShapeBuild, at Int) Bool {
+export fn wants_descriptor(b &ShapeBuild, at Int) Bool {
 	for s in b.shapes {
 		if s.kind == SK_LIST or s.kind == SK_SET or s.kind == SK_MAP {
 			if s.elem == at or s.value == at { return true }
@@ -577,7 +579,7 @@ export fn wants_descriptor(b ShapeBuild, at Int) Bool {
 }
 
 // 1-based index of the `to_text` shape hook function for `ty` in `module.funcs`, or 0.
-export fn shape_text_hook(module MirModule, ty UInt32) UInt32 {
+export fn shape_text_hook(module &MirModule, ty UInt32) UInt32 {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		if si < module.structs.length() { return module.structs[si].text_hook_fn }
@@ -591,7 +593,7 @@ export fn shape_text_hook(module MirModule, ty UInt32) UInt32 {
 
 // 1-based index of the `json_encode` shape hook function for `ty` in `module.funcs`, or
 // 0.
-export fn shape_json_hook(module MirModule, ty UInt32) UInt32 {
+export fn shape_json_hook(module &MirModule, ty UInt32) UInt32 {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		if si < module.structs.length() { return module.structs[si].json_hook_fn }

@@ -112,7 +112,7 @@ To accept a variable number of values, declare an ordinary list parameter:
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-fn sum(values List[Int]) Int {
+fn sum(values &List[Int]) Int {
     total := values.sum()
     return total
 }

@@ -6,15 +6,15 @@ import (
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
-fn erase[T](hold r T!) &T! => r
+fn erase[T](hold r &T!) &T! => r
 
 fn optional[T Clonable](
-	r T!?
+	r &T!?
 ) T! => (r or panic("called get() on null")).clone()
 
-fn same[T](hold r T!) &T! => r
+fn same[T](hold r &T!) &T! => r
 
-fn both[T](cause Error, hold r T!) &T! => r
+fn both[T](cause &Error, hold r &T!) &T! => r
 
 fn number() Int! => ok(7)
 
@@ -33,8 +33,8 @@ fn default_value(var events Events) Int {
 }
 
 fn ordered[T](
-	hold first T!,
-	second T!,
+	hold first &T!,
+	second &T!,
 	var events Events,
 	last Int = default_value(events),
 ) &T! {

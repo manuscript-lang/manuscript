@@ -190,7 +190,7 @@ fn begin_nonempty(var w JsonWriter, opener, closer Int, empty Bool) Bool {
 	return true
 }
 
-fn push_frame(var e Encoder, move f EncodeFrame) Int {
+fn push_frame(var e Encoder, f EncodeFrame) Int {
 	e.frames.append(f)
 	return PUSHED
 }
@@ -491,7 +491,7 @@ fn encode_value(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Int {
 	}
 }
 
-fn push_next(var e Encoder, f EncodeFrame, next UInt) Void {
+fn push_next(var e Encoder, f &EncodeFrame, next UInt) Void {
 	var g = f
 	g.index = next
 	e.frames.append(g)
@@ -510,14 +510,14 @@ fn emit_element(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void 
 
 // An object member: a value without a JSON form drops the whole member.
 fn emit_member(
-	var e Encoder, key String, shape UInt, slot ConstPtr[Void], depth Int
+	var e Encoder, key &String, shape UInt, slot ConstPtr[Void], depth Int
 ) Void {
 	w_key(e.w, key)
 	if encode_value(e, shape, slot, depth) == NO_FORM { w_undo(e.w) }
 }
 
 // The index of the first live slot of a set or map frame at or after its position.
-fn next_live(f EncodeFrame) UInt {
+fn next_live(f &EncodeFrame) UInt {
 	var idx = f.index
 
 	while idx < f.count {
@@ -529,7 +529,7 @@ fn next_live(f EncodeFrame) UInt {
 	return idx
 }
 
-fn step_list(var e Encoder, f EncodeFrame) Void {
+fn step_list(var e Encoder, f &EncodeFrame) Void {
 	if f.index >= f.count {
 		w_close(e.w, 93)
 		return
@@ -540,7 +540,7 @@ fn step_list(var e Encoder, f EncodeFrame) Void {
 	emit_element(e, f.elem_shape, item, f.depth + 1)
 }
 
-fn step_set(var e Encoder, f EncodeFrame) Void {
+fn step_set(var e Encoder, f &EncodeFrame) Void {
 	idx := next_live(f)
 
 	if idx >= f.count {
@@ -553,7 +553,7 @@ fn step_set(var e Encoder, f EncodeFrame) Void {
 	emit_element(e, f.elem_shape, elem, f.depth + 1)
 }
 
-fn map_key_text(var e Encoder, f EncodeFrame, key_ptr ConstPtr[Void]) String {
+fn map_key_text(var e Encoder, f &EncodeFrame, key_ptr ConstPtr[Void]) String {
 	if f.k_kind == SH_STRING { return msstd_sh_read_str(key_ptr) }
 
 	if f.k_plain {
@@ -566,7 +566,7 @@ fn map_key_text(var e Encoder, f EncodeFrame, key_ptr ConstPtr[Void]) String {
 	return msstd_sh_text_at(e.table, f.elem_shape, key_ptr)
 }
 
-fn step_map(var e Encoder, f EncodeFrame) Void {
+fn step_map(var e Encoder, f &EncodeFrame) Void {
 	idx := next_live(f)
 
 	if idx >= f.count {
@@ -583,7 +583,7 @@ fn step_map(var e Encoder, f EncodeFrame) Void {
 
 // Loads member `idx` of the frame into `cur_*`; false when it is an absent optional,
 // which an object leaves out.
-fn load_member(var e Encoder, f EncodeFrame, idx UInt) Bool {
+fn load_member(var e Encoder, f &EncodeFrame, idx UInt) Bool {
 	sh_member(e.table, f.first + idx, e.mem_buf)
 	e.cur_name = e.mem_buf[0].to_uint64()
 	e.cur_shape = e.mem_buf[1].to_uint64()
@@ -603,7 +603,7 @@ fn load_member(var e Encoder, f EncodeFrame, idx UInt) Bool {
 	return true
 }
 
-fn step_members(var e Encoder, f EncodeFrame) Void {
+fn step_members(var e Encoder, f &EncodeFrame) Void {
 	var idx = f.index
 	while idx < f.count and not load_member(e, f, idx) {
 		idx += 1
@@ -619,7 +619,7 @@ fn step_members(var e Encoder, f EncodeFrame) Void {
 	emit_member(e, sh_str_at(e.table, e.cur_name), e.cur_shape, e.cur_slot, f.depth + 1)
 }
 
-fn step_frame(var e Encoder, f EncodeFrame) Void {
+fn step_frame(var e Encoder, f &EncodeFrame) Void {
 	if f.kind == FRAME_LIST {
 		step_list(e, f)
 	} else if f.kind == FRAME_SET {
@@ -671,7 +671,7 @@ fn new_writer(limit, width UInt?, base_depth Int, html_safe Bool) JsonWriter {
 	)
 }
 
-fn result_status(w JsonWriter, written Int, strict Bool) Int {
+fn result_status(w &JsonWriter, written Int, strict Bool) Int {
 	if written == NO_FORM or (strict and w.lost) { return MS_STATUS_INVALID_DATA }
 	if w.status != MS_STATUS_OK { return w.status }
 	if not w.levels.is_empty() { return MS_STATUS_INVALID_DATA }

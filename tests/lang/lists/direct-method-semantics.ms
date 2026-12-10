@@ -60,16 +60,16 @@ fn Sign.grow(depth Int) Int {
 	return depth
 }
 
-fn through(shape Shape) Int {
+fn through(shape &Shape) Int {
 	return shape.scaled(by: 2)
 }
 
-fn tried(rect Rect, limit Int) Int! {
+fn tried(rect &Rect, limit Int) Int! {
 	first := rect.checked(limit: limit)?
 	return ok(value: first + (rect.checked(limit: limit + 100)?))
 }
 
-fn order(rect Rect, var log List[String]) Int {
+fn order(rect &Rect, var log List[String]) Int {
 	log.append(value: "receiver")
 	return rect.scaled(by: id(log: log))
 }

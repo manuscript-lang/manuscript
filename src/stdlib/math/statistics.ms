@@ -33,7 +33,7 @@ export type Regression {
 
 // Returns the arithmetic mean, or null for an empty list.
 // Example: `mean([1.0, 2.0, 6.0])` is `3.0`.
-export fn mean(values List[Float]) Float? {
+export fn mean(values &List[Float]) Float? {
 	if values.is_empty() { return null }
 
 	sum := values.sum()
@@ -70,7 +70,7 @@ export fn mean(values List[Float]) Float? {
 
 // Returns the median, the middle value of the sorted list or the mean of the two middle
 // values, or null for an empty list. Example: `median([5.0, 1.0, 3.0, 2.0])` is `2.5`.
-export fn median(values List[Float]) Float? {
+export fn median(values &List[Float]) Float? {
 	if values.is_empty() { return null }
 
 	ordered := values.sorted()
@@ -93,7 +93,7 @@ export fn median(values List[Float]) Float? {
 // Returns the most frequent value, or null for an empty list. When several values are
 // equally frequent the least one wins. Example: `mode([2.0, 1.0, 2.0, 1.0, 3.0])` is
 // `1.0`.
-export fn mode(values List[Float]) Float? {
+export fn mode(values &List[Float]) Float? {
 	if values.is_empty() { return null }
 
 	ordered := values.sorted()
@@ -126,7 +126,7 @@ type Moments {
 // nonfinite value (which then follows plain Float rules). Values are scaled by a power
 // of two to at most 1 in magnitude and shifted by the first value, then summed with
 // compensation, so a large common offset keeps its variation.
-fn centered_moments(values List[Float]) Moments? {
+fn centered_moments(values &List[Float]) Moments? {
 	if values.is_empty() { return null }
 
 	var scale = 0.0
@@ -159,7 +159,7 @@ fn centered_moments(values List[Float]) Moments? {
 
 // Returns the sum of squared distances from the mean divided by `divisor`, or null for
 // an empty list.
-fn spread_variance(values List[Float], divisor UInt) Float? {
+fn spread_variance(values &List[Float], divisor UInt) Float? {
 	moments := centered_moments(values)
 
 	if moments != null {
@@ -180,19 +180,19 @@ fn spread_variance(values List[Float], divisor UInt) Float? {
 
 // Returns the population variance (divide by n), or null for an empty list.
 // Example: `population_variance([1.0, 2.0, 3.0, 4.0])` is `1.25`.
-export fn population_variance(values List[Float]) Float? {
+export fn population_variance(values &List[Float]) Float? {
 	return spread_variance(values, values.length())
 }
 
 // Returns the sample variance (divide by n - 1), or null when the list has fewer than
 // two values. Example: `variance([1.0, 2.0, 3.0, 4.0])` is `1.6666666666666667`.
-export fn variance(values List[Float]) Float? {
+export fn variance(values &List[Float]) Float? {
 	if values.length() < 2 { return null }
 	return spread_variance(values, values.length() - 1)
 }
 
 // Returns the population standard deviation, or null for an empty list.
-export fn population_stdev(values List[Float]) Float? {
+export fn population_stdev(values &List[Float]) Float? {
 	spread_squared := population_variance(values)
 	if spread_squared != null {
 		return deviation_from_variance(values, spread_squared, 0)
@@ -203,7 +203,7 @@ export fn population_stdev(values List[Float]) Float? {
 
 // Returns the sample standard deviation, or null when the list has fewer than two
 // values. Example: `stdev([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0])` is about `2.138`.
-export fn stdev(values List[Float]) Float? {
+export fn stdev(values &List[Float]) Float? {
 	spread_squared := variance(values)
 	if spread_squared != null {
 		return deviation_from_variance(values, spread_squared, 1)
@@ -213,7 +213,7 @@ export fn stdev(values List[Float]) Float? {
 }
 
 // The greatest absolute value, or null when any value is not finite.
-fn greatest_finite_magnitude(values List[Float]) Float? {
+fn greatest_finite_magnitude(values &List[Float]) Float? {
 	var scale = 0.0
 
 	for value in values {
@@ -227,7 +227,7 @@ fn greatest_finite_magnitude(values List[Float]) Float? {
 
 // The deviation of `values` after scaling them by 2^-exponent so squares cannot
 // underflow.
-fn scaled_deviation(values List[Float], exponent Int, correction UInt) Float {
+fn scaled_deviation(values &List[Float], exponent Int, correction UInt) Float {
 	origin := ldexp(values[0], -exponent)
 	var total = DeviationSum()
 	for value in values {
@@ -248,7 +248,7 @@ fn scaled_deviation(values List[Float], exponent Int, correction UInt) Float {
 // Preserve ordinary rounding; avoid requiring the squared result to fit for extreme
 // finite inputs.
 fn deviation_from_variance(
-	values List[Float], spread_squared Float, correction UInt
+	values &List[Float], spread_squared Float, correction UInt
 ) Float {
 	ordinary := sqrt(spread_squared)
 	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
@@ -277,7 +277,7 @@ fn deviation_from_variance(
 	return result
 }
 
-fn sample_deviation_overflows(values List[Float]) Bool {
+fn sample_deviation_overflows(values &List[Float]) Bool {
 	var total = rat_of_int(0)
 	var squares = rat_of_int(0)
 
@@ -337,7 +337,7 @@ Returns the value `percent` percent of the way through the sorted list, interpol
 `percent` runs from 0.0 (the least value) to 100.0 (the greatest).
 Example: `percentile([1.0, 2.0, 3.0, 4.0, 5.0], 25.0)` is `2.0`.
 */
-export fn percentile(values List[Float], percent Float) Float? {
+export fn percentile(values &List[Float], percent Float) Float? {
 	if not (percent >= 0.0 and percent <= 100.0) { return null }
 	if values.is_empty() { return null }
 
@@ -347,14 +347,14 @@ export fn percentile(values List[Float], percent Float) Float? {
 // Interpolates the percentile of an already sorted, non-empty list. The rank is
 // `percent * (n - 1) / 100`, so an integer percent at an exact rank is not displaced by
 // an earlier rounding of `percent / 100`.
-fn percentile_sorted(ordered List[Float], percent Float) Float {
+fn percentile_sorted(ordered &List[Float], percent Float) Float {
 	position := percent * (ordered.length() - 1).to_float() / 100.0
 	below := (position.truncate_to_int() or 0).to_uint64() or 0
 	return interpolate_sorted(ordered, below, position - below.to_float())
 }
 
 // Blends the neighbours at `below` and `below + 1` by `fraction` in 0 through 1.
-fn interpolate_sorted(ordered List[Float], below UInt, fraction Float) Float {
+fn interpolate_sorted(ordered &List[Float], below UInt, fraction Float) Float {
 	if below + 1 >= ordered.length() { return ordered[ordered.length() - 1] }
 
 	low := ordered[below]
@@ -384,7 +384,7 @@ Returns the `parts - 1` cut points that divide the sorted values into `parts` gr
 An empty list, or a `parts` below 2, gives an empty list.
 Example: `quantiles([1.0, 2.0, 3.0, 4.0, 5.0], 4)` is `[2.0, 3.0, 4.0]`.
 */
-export fn quantiles(values List[Float], parts UInt) List[Float] {
+export fn quantiles(values &List[Float], parts UInt) List[Float] {
 	var cuts List[Float] = []
 	if values.is_empty() or parts < 2 { return cuts }
 
@@ -411,7 +411,7 @@ Values equal to the greatest value fall in the last bin, so an infinite greatest
 When the range is infinite, the finite values fall in the first bin.
 Example: `if bins := bin_counts([1.0, 2.0, 2.0, 3.0], 2): print(bins.counts)` prints `[1, 3]`.
 */
-export fn bin_counts(values List[Float], bins UInt) BinCounts? {
+export fn bin_counts(values &List[Float], bins UInt) BinCounts? {
 	if bins < 1 or values.is_empty() { return null }
 
 	low := values.min() or 0.0
@@ -429,7 +429,7 @@ export fn bin_counts(values List[Float], bins UInt) BinCounts? {
 
 // Whether the bin width is so small it is subnormal, so floating-point binning would
 // lose boundaries: only a finite range of finite values qualifies.
-fn needs_exact_bins(values List[Float], low, high Float, bins UInt) Bool {
+fn needs_exact_bins(values &List[Float], low, high Float, bins UInt) Bool {
 	if low >= high or not low.is_finite() or not high.is_finite() { return false }
 
 	// A range beyond the Float maximum is measured in halves so the width stays finite.
@@ -462,7 +462,7 @@ fn bin_of(value, low, high, width Float, bins UInt) UInt {
 	return bin
 }
 
-fn float_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
+fn float_bin_counts(values &List[Float], low, high Float, bins UInt) List[Int] {
 	width := bin_width(low, high, bins)
 	var counts = [0].repeated(bins)
 
@@ -475,7 +475,7 @@ fn float_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
 }
 
 // A subnormal width loses bin boundaries. Classify exact binary64 inputs instead.
-fn exact_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
+fn exact_bin_counts(values &List[Float], low, high Float, bins UInt) List[Int] {
 	origin := finite_bin_rat(low)
 	span := finite_bin_rat(high).subtract(origin)
 	var counts = [0].repeated(bins)
@@ -493,7 +493,7 @@ fn exact_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
 }
 
 // The bin of one value; an index too large for Int belongs in the last bin.
-fn exact_bin_of(value, high Float, origin, multiplier BigRat, bins UInt) UInt {
+fn exact_bin_of(value, high Float, origin, multiplier &BigRat, bins UInt) UInt {
 	if value >= high { return bins - 1 }
 
 	position := finite_bin_rat(value).subtract(origin).multiply(multiplier)
@@ -515,7 +515,7 @@ type Spread {
 
 // Returns the `Spread` of two lists, or null when their lengths differ or there are
 // fewer than two pairs.
-fn spread(xs, ys List[Float]) Spread? {
+fn spread(xs, ys &List[Float]) Spread? {
 	if xs.length() != ys.length() or xs.length() < 2 { return null }
 
 	mean_x := mean(xs) or 0.0
@@ -540,7 +540,7 @@ Returns the Pearson correlation of paired values, from -1.0 to 1.0, or null when
 Lists of different lengths return null.
 Example: `correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0])` is `1.0`.
 */
-export fn correlation(xs, ys List[Float]) Float? {
+export fn correlation(xs, ys &List[Float]) Float? {
 	// Correlation is unchanged by scaling each list, so power-of-two scaling keeps
 	// every square and product in range.
 	s := spread(unit_scaled(xs), unit_scaled(ys))
@@ -565,7 +565,7 @@ export fn correlation(xs, ys List[Float]) Float? {
 
 // Returns the values multiplied by the power of two that brings the greatest magnitude
 // into [0.5, 1); lists with a nonfinite value or only zeros are unchanged.
-fn unit_scaled(values List[Float]) List[Float] {
+fn unit_scaled(values &List[Float]) List[Float] {
 	var scale = 0.0
 
 	for value in values {
@@ -585,7 +585,7 @@ Returns the least-squares line through paired values, or null when there are few
 Lists of different lengths return null.
 Example: `linear_regression([1.0, 2.0, 3.0], [3.0, 5.0, 7.0])` has slope `2.0` and intercept `1.0`.
 */
-export fn linear_regression(xs, ys List[Float]) Regression? {
+export fn linear_regression(xs, ys &List[Float]) Regression? {
 	s := spread(xs, ys)
 
 	if s != null {
@@ -630,7 +630,7 @@ fn well_conditioned(mean, squares Float, count UInt, allow_flat Bool) Bool {
 
 // The exponent that brings the greatest magnitude into [0.5, 1), or null when a value
 // is not finite; zeros give 0.
-fn unit_exponent(values List[Float]) Int? {
+fn unit_exponent(values &List[Float]) Int? {
 	var scale = 0.0
 
 	for value in values {
@@ -651,7 +651,7 @@ type Centered {
 	deviations List[Float]
 }
 
-fn centered(values List[Float], exponent Int) Centered {
+fn centered(values &List[Float], exponent Int) Centered {
 	origin := ldexp(values[0], -exponent)
 	var total = DeviationSum()
 	for value in values {
@@ -667,7 +667,7 @@ fn centered(values List[Float], exponent Int) Centered {
 Each list is scaled by its own power of two and measured from its first value, so squares and products stay in range and a large common
 offset keeps its variation; the deviations are then scaled again, summed with compensation, and the units are restored at the end.
 */
-fn finite_regression(xs, ys List[Float], x_exponent, y_exponent Int) Regression? {
+fn finite_regression(xs, ys &List[Float], x_exponent, y_exponent Int) Regression? {
 	x := centered(xs, x_exponent)
 	y := centered(ys, y_exponent)
 	x_unit := unit_exponent(x.deviations) or 0

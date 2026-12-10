@@ -6,7 +6,7 @@ import (
 	RenderOptions, Template, compile, render, to_data from "@std/text/template.ms",
 )
 
-fn data(text String) JsonValue {
+fn data(text &String) JsonValue {
 	return parse(text).get()
 }
 

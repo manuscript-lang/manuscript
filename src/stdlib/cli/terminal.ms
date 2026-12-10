@@ -113,11 +113,11 @@ type Parsed {
 	event TerminalEvent?
 }
 
-fn key(name String, ctrl, alt, shift Bool) TerminalEvent {
+fn key(name &String, ctrl, alt, shift Bool) TerminalEvent {
 	return TerminalEvent.Key(name.clone(), ctrl, alt, shift)
 }
 
-fn plain(name String) TerminalEvent {
+fn plain(name &String) TerminalEvent {
 	return key(name, false, false, false)
 }
 
@@ -132,7 +132,7 @@ fn control(b Int, alt Bool) TerminalEvent {
 }
 
 // The character at byte `index` of the ASCII `table`, or `fallback` outside it.
-fn ascii_at(table String, index Int, fallback String) String {
+fn ascii_at(table &String, index Int, fallback &String) String {
 	at := index.to_uint64()
 	if at == null or at >= table.length() { return fallback.clone() }
 
@@ -167,7 +167,7 @@ fn letter_key(c Int) String {
 }
 
 // Applies an xterm modifier parameter (1 plus shift 1, alt 2, ctrl 4) to a key event.
-fn with_modifiers(event TerminalEvent, modifier Int) TerminalEvent {
+fn with_modifiers(event &TerminalEvent, modifier Int) TerminalEvent {
 	if modifier <= 1 { return event.clone() }
 
 	bits := modifier - 1
@@ -202,14 +202,14 @@ fn code_key(code Int) TerminalEvent? {
 }
 
 // The first colon-separated sub-parameter of a CSI parameter, as a number.
-fn first_number(part String) Int {
+fn first_number(part &String) Int {
 	head := part.split(":")[0].clone()
 	return head.parse_int() or 0
 }
 
 // The key a CSI sequence with parameters `params` and final byte `last` reports, if
 // any.
-fn csi_key(params String, last Int) TerminalEvent? {
+fn csi_key(params &String, last Int) TerminalEvent? {
 	numbers := params.split(";").map(first_number)
 	modifier := numbers.get_or(1, 1)
 
@@ -243,18 +243,18 @@ fn parsed(kind Int, used UInt) Parsed {
 	return Parsed(kind: kind, event: null, used: used)
 }
 
-fn decoded(move event TerminalEvent, used UInt) Parsed {
+fn decoded(event TerminalEvent, used UInt) Parsed {
 	return Parsed(kind: 1, event: event, used: used)
 }
 
 // The scalar value of a one-scalar string.
-fn code_of(c String) Int {
+fn code_of(c &String) Int {
 	return c.scalar_at(0, -1)
 }
 
 // Concatenates `parts` in order. Pairwise merging keeps the cost of a long paste close
 // to linear without a string builder, which would make this module import a cycle.
-fn concat_all(parts List[String]) String {
+fn concat_all(parts &List[String]) String {
 	var level = parts.clone()
 
 	while level.length() > 1 {
@@ -277,7 +277,7 @@ fn concat_all(parts List[String]) String {
 
 // A CSI sequence whose final byte `c` is at `j`: a bracketed-paste start, a key, or an
 // unknown sequence to skip.
-fn csi_final(buf List[String], at, j UInt, c Int) Parsed {
+fn csi_final(buf &List[String], at, j UInt, c Int) Parsed {
 	params := concat_all(buf.slice(at + 2, j).clone().get_or(List[String]()))
 	if c == 126 and params == "200" { return parsed(4, j + 1 - at) }
 
@@ -288,7 +288,7 @@ fn csi_final(buf List[String], at, j UInt, c Int) Parsed {
 }
 
 // Reads the CSI sequence starting at `at` (`ESC [`).
-fn csi_at(buf List[String], at UInt) Parsed {
+fn csi_at(buf &List[String], at UInt) Parsed {
 	start := at + 2
 	var j UInt = start
 
@@ -306,7 +306,7 @@ fn csi_at(buf List[String], at UInt) Parsed {
 }
 
 // Reads the escape sequence starting at `at`, which holds ESC.
-fn escape_at(buf List[String], at UInt) Parsed {
+fn escape_at(buf &List[String], at UInt) Parsed {
 	if at + 1 >= buf.length() { return parsed(0, 0) }
 
 	c := code_of(buf[at + 1])
@@ -332,7 +332,7 @@ fn escape_at(buf List[String], at UInt) Parsed {
 max_paste UInt := 16777216
 
 // Paste text with CRLF and lone CR line breaks turned into LF.
-fn normalise_paste(body List[String]) String {
+fn normalise_paste(body &List[String]) String {
 	var out = List[String](reserve: body.length())
 	var i UInt = 0
 
@@ -397,7 +397,7 @@ fn var TerminalDecoder.flush() List[TerminalEvent] {
 
 // Takes pasted characters from `buf` at `at`; returns where ordinary input resumes.
 fn var TerminalDecoder.take_paste(
-	buf List[String], at UInt, var out List[TerminalEvent]
+	buf &List[String], at UInt, var out List[TerminalEvent]
 ) UInt {
 	old := self.paste.length()
 	var taken = at
@@ -448,7 +448,7 @@ fn var TerminalDecoder.skip_discarded(b Int, i UInt) UInt {
 // Reads the escape sequence at `i`; returns where reading resumes, or `null` when it
 // is incomplete and was kept for the next call.
 fn var TerminalDecoder.take_escape(
-	buf List[String], i UInt, var out List[TerminalEvent]
+	buf &List[String], i UInt, var out List[TerminalEvent]
 ) UInt? {
 	r := escape_at(buf, i)
 
@@ -471,7 +471,7 @@ fn var TerminalDecoder.take_escape(
 
 // Handles the character at `i`; returns where reading resumes, or `null` to stop.
 fn var TerminalDecoder.step(
-	buf List[String], i UInt, var run List[String], var out List[TerminalEvent]
+	buf &List[String], i UInt, var run List[String], var out List[TerminalEvent]
 ) UInt? {
 	b := code_of(buf[i])
 	if self.pasting { return self.take_paste(buf, i, out) }
@@ -493,7 +493,7 @@ fn var TerminalDecoder.step(
 }
 
 // Decodes input text into events.
-fn var TerminalDecoder.decode(text String) List[TerminalEvent] {
+fn var TerminalDecoder.decode(text &String) List[TerminalEvent] {
 	buf := self.pending.concat(text.chars())
 	self.pending = List[String]()
 
@@ -520,14 +520,14 @@ export fn terminal_decoder() TerminalDecoder {
 	)
 }
 
-fn read_size(handle NativeRawTerminal) TerminalSize? {
+fn read_size(handle &NativeRawTerminal) TerminalSize? {
 	if raw := msstd_terminal_raw_terminal_size(handle) {
 		return TerminalSize(columns: raw.columns, rows: raw.rows)
 	}
 	return null
 }
 
-fn resized(now TerminalSize, before TerminalSize?) Bool {
+fn resized(now &TerminalSize, before &TerminalSize?) Bool {
 	last := before
 	if last != null { return last.columns != now.columns or last.rows != now.rows }
 
@@ -543,7 +543,7 @@ fn scalar_width(lead UInt8) UInt {
 	return 1
 }
 
-fn incomplete_tail(raw Bytes) UInt {
+fn incomplete_tail(raw &Bytes) UInt {
 	n := raw.length()
 	limit := n.min(3)
 	var back UInt = 1
@@ -679,7 +679,7 @@ fn RawTerminal.size() TerminalSize! {
 
 // Writes text or escape sequences to the terminal, after any buffered program
 // output. Fails with `EBADF` after close.
-fn RawTerminal.write(text String) Void! {
+fn RawTerminal.write(text &String) Void! {
 	return msstd_terminal_raw_terminal_write(self.handle.native, text)
 }
 
@@ -748,7 +748,7 @@ fn RawTerminal.clear() Void! {
 
 // Sets the window title. BEL, ESC, and U+009C are removed first, so the text cannot end
 // the title early or start another escape sequence.
-fn RawTerminal.set_title(title String) Void! {
+fn RawTerminal.set_title(title &String) Void! {
 	clean := title.replace("\u{7}", "").replace(esc, "").replace("\u{9c}", "")
 	return self.write(f"{esc}]2;{clean}\u{7}")
 }

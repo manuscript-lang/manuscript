@@ -10,20 +10,20 @@ type Row {
 	tags List[String]
 }
 
-fn first_tag(hold r Row) &String? {
+fn first_tag(hold r &Row) &String? {
 	return r.tags[0]
 }
 
-fn named(r Row) String! {
+fn named(r &Row) String! {
 	return ok(r.name.clone())
 }
 
-fn relay(hold result Row!, var visits List[Int]) &Row! {
+fn relay(hold result &Row!, var visits List[Int]) &Row! {
 	visits.append(1)
 	return result
 }
 
-fn tail(result Row!, var visits List[Int]) String! {
+fn tail(result &Row!, var visits List[Int]) String! {
 	row := relay(result, visits).clone()?
 	return ok(row.name.clone())
 }

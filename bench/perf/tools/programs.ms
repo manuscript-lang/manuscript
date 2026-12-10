@@ -31,7 +31,7 @@ fn orders() List[List[String]] {
 	]
 }
 
-fn run(work String, n Int) String! {
+fn run(work &String, n Int) String! {
 	here := "bench/perf/programs"
 	for dir in ["go", "ms", "rust"] {
 		copy(

@@ -19,16 +19,16 @@ export type GenCase {
 	name, stdin, stdout String
 }
 
-export fn make_case(name, stdin, stdout String) GenCase {
+export fn make_case(name, stdin, stdout &String) GenCase {
 	return GenCase(name.clone(), stdin.clone(), stdout.clone())
 }
 
 // The directory of challenge `id`.
-export fn dir(id String) String => f"{root()}/challenges/{id}"
+export fn dir(id &String) String => f"{root()}/challenges/{id}"
 
 // Writes examples/cases.json and hidden/cases.json for challenge `id` as
 // `json.dumps(cases, indent=1)` does.
-export fn write_cases(id String, examples, hidden List[GenCase]) Void {
+export fn write_cases(id &String, examples, hidden &List[GenCase]) Void {
 	names := hidden.map(c => c.name.clone())
 	if names.distinct().length() != names.length() { panic("duplicate case names") }
 	write_text(f"{dir(id)}/examples/cases.json", dumps_data(examples, 1) + "\n")
@@ -37,7 +37,7 @@ export fn write_cases(id String, examples, hidden List[GenCase]) Void {
 
 // The Go oracle of a large challenge, built from `oracle/*.ref`; returns the path of
 // the executable.
-export fn build_oracle(id String) String {
+export fn build_oracle(id &String) String {
 	tmp := temporary_directory("msbench-oracle-").get()
 	sources := bash("ls oracle/*.ref", dir(id), 10, "").out.trim().split("\n")
 
@@ -57,7 +57,7 @@ export fn build_oracle(id String) String {
 }
 
 // The oracle's output for `stdin`.
-export fn solve_with(oracle, stdin String) String {
+export fn solve_with(oracle, stdin &String) String {
 	ran := bash(f"\"{oracle}\"", ".", 120, stdin)
 	if ran.code != 0 {
 		panic(f"oracle failed (exit {ran.code}): {ran.err.slice(0, 500)}")
@@ -73,11 +73,11 @@ export type Cases {
 }
 
 // Appends a case whose expected output is the oracle's answer for `stdin`.
-fn var Cases.push(name, stdin String) Void {
+fn var Cases.push(name, stdin &String) Void {
 	self.list.append(make_case(name, stdin, solve_with(self.oracle, stdin)))
 }
 
 // The case made from `stdin` without recording it, for the example lists.
-fn Cases.make(name, stdin String) GenCase {
+fn Cases.make(name, stdin &String) GenCase {
 	return make_case(name, stdin, solve_with(self.oracle, stdin))
 }

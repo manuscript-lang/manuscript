@@ -7,7 +7,7 @@ type Note {
 	message String
 }
 
-fn text(words String, domain String, move said String) Note {
+fn text(words &String, domain &String, said String) Note {
 	if words == "-" {
 		if said.length() > 0 {
 			return Note(said)

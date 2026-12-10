@@ -265,7 +265,7 @@ export type FlowContext {
 }
 
 export fn flow_context_new(
-	hir HirModule, move cloned List[Bool], fn_takes List[List[Bool]] = []
+	hir &HirModule, cloned List[Bool], fn_takes &List[List[Bool]] = []
 ) FlowContext {
 	return FlowContext(
 		cloned: cloned, closes: closes_of(hir), close_of: close_map(hir),
@@ -465,7 +465,7 @@ fn is_arith_bin_tag(tag UInt8) Bool {
 }
 
 // Visits an operand: a named place is read, taken or changed, anything else is
-fn is_iface_or_opt_iface(hir HirModule, ty UInt32) Bool {
+fn is_iface_or_opt_iface(hir &HirModule, ty UInt32) Bool {
 	t := if is_nullable_ty(ty) { nullable_inner(ty) } else { ty }
 	return is_struct_ty(t) and hir.structs[struct_idx(t)].is_iface
 }
@@ -2677,7 +2677,7 @@ fn var Builder.run(value UInt32) Void {
 
 // The closure environment fields (`ENV_SELF` for the environment itself) this closure
 // body changes: what running it changes of what it captured.
-export fn captures_changed(flow Flow) List[UInt32] {
+export fn captures_changed(flow &Flow) List[UInt32] {
 	var changed = List[UInt32]()
 
 	for block in flow.blocks {
@@ -3087,7 +3087,7 @@ fn move Builder.finish() Flow {
 	return self.flow
 }
 
-fn close_map(hir HirModule) Map[UInt32, UInt32] {
+fn close_map(hir &HirModule) Map[UInt32, UInt32] {
 	var found = Map[UInt32, UInt32]()
 	for i in 0..hir.scope_closes.length() {
 		found[hir.scope_closes[i]] = hir.scope_close_locals[i]
@@ -3096,7 +3096,7 @@ fn close_map(hir HirModule) Map[UInt32, UInt32] {
 }
 
 // The statements that close a resource at the end of its scope, by node.
-fn closes_of(hir HirModule) List[Bool] {
+fn closes_of(hir &HirModule) List[Bool] {
 	var closes = hir.tags.map(t => false)
 	for node in hir.scope_closes {
 		closes[node.to_int()] = true
@@ -3105,7 +3105,7 @@ fn closes_of(hir HirModule) List[Bool] {
 }
 
 // A parameter the caller keeps: borrowed, not `var`, not a function value.
-fn is_kept_param(func HirFunc, i Int) Bool {
+fn is_kept_param(func &HirFunc, i Int) Bool {
 	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
 
 	is_var := i < func.param_is_var.length() and func.param_is_var[i]
@@ -3113,14 +3113,14 @@ fn is_kept_param(func HirFunc, i Int) Bool {
 	return not is_var and mode != 1 and not is_fn_ty(func.param_types[i])
 }
 
-fn keeps_parts(func HirFunc, i Int) Bool {
+fn keeps_parts(func &HirFunc, i Int) Bool {
 	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
 
 	mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
 	return mode != 1 and not is_fn_ty(func.param_types[i])
 }
 
-fn is_promise_struct_ty(hir HirModule, ty UInt32) Bool {
+fn is_promise_struct_ty(hir &HirModule, ty UInt32) Bool {
 	if is_promise_ty(ty) { return true }
 	if not is_struct_ty(ty) { return false }
 
@@ -3131,7 +3131,7 @@ fn is_promise_struct_ty(hir HirModule, ty UInt32) Bool {
 	)
 }
 
-fn unwrap_promise_hk_call(hir HirModule, node UInt32) UInt32 {
+fn unwrap_promise_hk_call(hir &HirModule, node UInt32) UInt32 {
 	var cur = node
 	var steps = 0
 
@@ -3167,7 +3167,7 @@ fn unwrap_promise_hk_call(hir HirModule, node UInt32) UInt32 {
 	return HIR_NONE
 }
 
-fn mark_local_if_get(hir HirModule, node UInt32, var escaped Set[UInt32]) Void {
+fn mark_local_if_get(hir &HirModule, node UInt32, var escaped Set[UInt32]) Void {
 	if node == HIR_NONE { return }
 
 	tag := hir.tag(node)
@@ -3182,7 +3182,7 @@ fn mark_local_if_get(hir HirModule, node UInt32, var escaped Set[UInt32]) Void {
 	}
 }
 
-fn collect_loop_declared_locals(hir HirModule, root UInt32, var out Set[UInt32]) Void {
+fn collect_loop_declared_locals(hir &HirModule, root UInt32, var out Set[UInt32]) Void {
 	if root == HIR_NONE { return }
 
 	var stack = [root]
@@ -3276,7 +3276,7 @@ fn collect_loop_declared_locals(hir HirModule, root UInt32, var out Set[UInt32])
 }
 
 fn resolve_promise_closure_arg(
-	hir HirModule, pcall UInt32, closure_defs Map[UInt32, UInt32]
+	hir &HirModule, pcall UInt32, closure_defs &Map[UInt32, UInt32]
 ) UInt32 {
 	ex := hir.rhs(pcall).to_int()
 	if hir.extra[ex].to_int() == 0 { return HIR_NONE }
@@ -3314,8 +3314,8 @@ fn resolve_promise_closure_arg(
 }
 
 fn promise_captures_any(
-	hir HirModule, pcall UInt32, loop_locals Set[UInt32], copies List[Bool],
-	closure_defs Map[UInt32, UInt32]
+	hir &HirModule, pcall UInt32, loop_locals &Set[UInt32], copies &List[Bool],
+	closure_defs &Map[UInt32, UInt32]
 ) Bool {
 	arg := resolve_promise_closure_arg(hir, pcall, closure_defs)
 	if arg == HIR_NONE { return false }
@@ -3344,7 +3344,7 @@ fn promise_captures_any(
 }
 
 fn mark_loop_captured_promises(
-	hir HirModule, id UInt32, loop_locals Set[UInt32], copies List[Bool],
+	hir &HirModule, id UInt32, loop_locals &Set[UInt32], copies &List[Bool],
 	var closure_defs Map[UInt32, UInt32], var bad Set[UInt32]
 ) Void {
 	if id == HIR_NONE { return }
@@ -3529,7 +3529,7 @@ fn mark_loop_captured_promises(
 }
 
 fn local_promise_calls(
-	hir HirModule, func HirFunc, copies List[Bool], var local_closures Set[UInt32]
+	hir &HirModule, func &HirFunc, copies &List[Bool], var local_closures Set[UInt32]
 ) Set[UInt32] {
 	var out = Set[UInt32]()
 	if func.body == HIR_NONE { return out }
@@ -3828,7 +3828,7 @@ fn local_promise_calls(
 
 // Collects local IDs that have an explicit scope-close statement inside `func`.
 fn func_closed_locals(
-	hir HirModule, func HirFunc, close_of Map[UInt32, UInt32]
+	hir &HirModule, func &HirFunc, close_of &Map[UInt32, UInt32]
 ) Set[UInt32] {
 	var out = Set[UInt32]()
 	if func.body == HIR_NONE or close_of.is_empty() { return out }
@@ -3882,7 +3882,7 @@ fn func_closed_locals(
 
 // The graph of `func` using a precomputed whole-program `FlowContext`.
 export fn build_with_context(
-	hir HirModule, func HirFunc, ctx FlowContext, mutates Map[UInt32, List[UInt32]],
+	hir &HirModule, func &HirFunc, ctx &FlowContext, mutates &Map[UInt32, List[UInt32]],
 	closure_at UInt32
 ) Flow {
 	var kept = (0..func.local_types.length()).map(
@@ -3960,15 +3960,16 @@ export fn build_with_context(
 
 // The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
 export fn build(
-	hir HirModule, func HirFunc, move cloned List[Bool],
-	mutates Map[UInt32, List[UInt32]], closure_at UInt32, fn_takes List[List[Bool]] = []
+	hir &HirModule, func &HirFunc, cloned List[Bool],
+	mutates &Map[UInt32, List[UInt32]], closure_at UInt32,
+	fn_takes &List[List[Bool]] = []
 ) Flow {
 	ctx := flow_context_new(hir, cloned, fn_takes)
 	return build_with_context(hir, func, ctx, mutates, closure_at)
 }
 
 // The nodes an explicit `.clone()` copies, by node: reading one copies the value.
-export fn cloned_of(hir HirModule) List[Bool] {
+export fn cloned_of(hir &HirModule) List[Bool] {
 	var cloned = hir.tags.map(t => false)
 	for node in hir.cloned_nodes {
 		cloned[node.to_int()] = true

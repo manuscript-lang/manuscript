@@ -17,7 +17,7 @@ type Frame {
 // than `Tables` has alone and the field cannot be addressed where it lies. The bind
 // still takes the field out of the record: the assignment after it drops the hole, not
 // what the bound name holds.
-fn rebuild(move tables Tables) Tables {
+fn rebuild(tables Tables) Tables {
 	var frame = Frame([1], 0, tables: tables)
 	frame.tables.ids.append(7)
 

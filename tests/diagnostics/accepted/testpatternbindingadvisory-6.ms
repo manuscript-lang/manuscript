@@ -6,7 +6,7 @@ enum Failure[T] {
 	Denied(reason T)
 }
 
-fn use[T](value Int!) Int {
+fn use[T](value &Int!) Int {
 	match value {
 		error(_) => return 1
 		ok(inner) => return inner

@@ -4,7 +4,7 @@ type Person {
 	name String
 }
 
-fn mutate_while_borrowed(f fn(hold Person) &String) Void {
+fn mutate_while_borrowed(f fn(hold &Person) &String) Void {
 	var p = Person(name: "alice")
 	v := f(p)
 	p.name = "bob"

@@ -39,11 +39,11 @@ type Key {
     id Int
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
     return self.id == other.id
 }
 
-fn same_key(left, right Equal) Bool {
+fn same_key(left, right &Equal) Bool {
     return left.equals(right)
 }
 
@@ -69,11 +69,11 @@ type Box[T] {
     value T
 }
 
-fn identity[T](move value T) T {
+fn identity[T](value T) T {
     return value
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
     return left == right
 }
 
@@ -101,7 +101,7 @@ type Pair[A, B = A] {
     second B
 }
 
-fn parse[T = String](text String) T? {
+fn parse[T = String](text &String) T? {
     return null
 }
 
@@ -118,7 +118,7 @@ A call may omit type arguments when its arguments and expected result uniquely d
 
 <!-- manuscript-example: {"mode":"error","contains":"expected Int","given":[]} -->
 ```manuscript
-fn choose[T](first, second T) T {
+fn choose[T](first, second &T) T {
     return first
 }
 
@@ -131,7 +131,7 @@ The expected result (return type, annotation, field, argument, or callback) fill
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-fn fail[T](move message String) T! => error(Error(message))
+fn fail[T](message String) T! => error(Error(message))
 
 fn first() Int! => fail("empty")  // T = Int
 failed Int! := fail("empty")
@@ -161,7 +161,7 @@ A generic body is checked once against its declared bounds, which expose only th
 <!-- manuscript-example: {"mode":"error","contains":"equality requires Equal","given":[]} -->
 ```manuscript
 // Rejected at declaration: missing Equal bound.
-fn unchecked_same[T](left, right T) Bool {
+fn unchecked_same[T](left, right &T) Bool {
     return left == right
 }
 
@@ -184,11 +184,11 @@ Generic function calls and specialized function values follow the same rule acro
 
 <!-- manuscript-example: {"mode":"error","contains":"recursive generic"} -->
 ```manuscript
-fn repeat[T](value T) Never {
+fn repeat[T](value &T) Never {
     return repeat[T](value)  // Regular specialization; allowed.
 }
 
-fn grow[T](value T) Never {
+fn grow[T](value &T) Never {
     return grow[List[T]]([value])  // Rejected: expanding specialization.
 }
 ```
@@ -207,7 +207,7 @@ The check also covers mutual recursion, function values such as `grow[List[T]]`,
 ```manuscript
 type Number = Int | Int8 | Float | Float32
 
-fn total[T Number](values List[T]) T {
+fn total[T Number](values &List[T]) T {
     var sum T = 0
     for v in values {
         sum += v

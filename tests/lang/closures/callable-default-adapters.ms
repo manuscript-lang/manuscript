@@ -11,7 +11,7 @@ fn replacement(value UInt) UInt => value + 2
 
 fn original_float(value Float = 7.0) Float => value
 
-fn choose[T](left T, hold right T) &T => right
+fn choose[T](left &T, hold right &T) &T => right
 
 type Offset {
 	base UInt
@@ -58,13 +58,13 @@ test "required bound methods replace defaulted callable values" {
 	expect_equal(callback(3), 6)?
 }
 
-fn original_text(value String = "default") UInt => value.length()
+fn original_text(value &String = "default") UInt => value.length()
 
-fn original_predicate(value String = "default") Bool => false
+fn original_predicate(value &String = "default") Bool => false
 
 test "required lambda adapters retain supplied owned payloads" {
 	var callback = original_text
-	callback = fn(value String) => value.length()
+	callback = fn(value &String) => value.length()
 
 	text := "a sufficiently long string payload".clone()
 	expect_equal(callback(text), 34)?

@@ -86,7 +86,7 @@ print(session.sub)
 ```
 */
 export fn sign_token[T Data](
-	claims T, key Bytes, algorithm JwtAlgorithm = JwtAlgorithm.Hs256
+	claims &T, key &Bytes, algorithm JwtAlgorithm = JwtAlgorithm.Hs256
 ) String! {
 	header := stringify(JwtHeader(alg: algorithm_name(algorithm), typ: "JWT"))
 	payload := stringify(claims)
@@ -117,7 +117,7 @@ When present, `exp` and `nbf` (seconds since the Unix epoch, fractions allowed) 
 A failure returns an `Error` that says which check failed. Show callers one generic message, because the specific cause helps an attacker.
 */
 export fn verify_token[T Data = JsonValue](
-	token String, key Bytes, check JwtCheck = JwtCheck()
+	token &String, key &Bytes, check &JwtCheck = JwtCheck()
 ) T! {
 	check_shape(token, check.max_bytes)?
 
@@ -145,7 +145,7 @@ export fn verify_token[T Data = JsonValue](
 }
 
 // Rejects a token longer than `limit` or without exactly three dot-separated parts.
-fn check_shape(token String, limit UInt?) Void! {
+fn check_shape(token &String, limit UInt?) Void! {
 	if limit != null and token.length() > limit {
 		return error(Error("jwt: malformed token", kind: "EBADMSG"))
 	}
@@ -156,7 +156,7 @@ fn check_shape(token String, limit UInt?) Void! {
 
 // Rejects a header that names another algorithm, a critical extension or an unencoded
 // payload.
-fn check_header(header JsonValue, check JwtCheck) Void! {
+fn check_header(header &JsonValue, check &JwtCheck) Void! {
 	if not header_algorithm_matches(
 		header.get("alg").clone() or JsonValue.Null, check.algorithm
 	) {
@@ -176,7 +176,7 @@ fn check_header(header JsonValue, check JwtCheck) Void! {
 	}
 }
 
-fn header_algorithm_matches(value JsonValue, algorithm JwtAlgorithm) Bool {
+fn header_algorithm_matches(value &JsonValue, algorithm JwtAlgorithm) Bool {
 	match value {
 		StringValue(name) => return name == algorithm_name(algorithm)
 		_ => return false
@@ -194,7 +194,7 @@ fn algorithm_name(algorithm JwtAlgorithm) String {
 	}
 }
 
-fn decode_json[T Data](part String, limit UInt?) T! {
+fn decode_json[T Data](part &String, limit UInt?) T! {
 	raw := base64_decode(part, url_safe: true, max_bytes: limit, padded: false)
 	if raw.is_error() { return error(Error("jwt: malformed token", kind: "EBADMSG")) }
 
@@ -216,7 +216,7 @@ fn hmac_hash(algorithm JwtAlgorithm) HashAlgorithm? {
 	}
 }
 
-fn sign_bytes(algorithm JwtAlgorithm, key, data Bytes) Bytes! {
+fn sign_bytes(algorithm JwtAlgorithm, key, data &Bytes) Bytes! {
 	hash := hmac_hash(algorithm)
 
 	if hash != null {
@@ -246,7 +246,7 @@ fn sign_bytes(algorithm JwtAlgorithm, key, data Bytes) Bytes! {
 	return error(jwt_invalid_key())
 }
 
-fn verify_bytes(algorithm JwtAlgorithm, key, data, signature Bytes) Bool! {
+fn verify_bytes(algorithm JwtAlgorithm, key, data, signature &Bytes) Bool! {
 	hash := hmac_hash(algorithm)
 
 	if hash != null {
@@ -270,7 +270,7 @@ fn verify_bytes(algorithm JwtAlgorithm, key, data, signature Bytes) Bool! {
 	return ok(verify(key, data, signature))
 }
 
-fn check_claims(claims JsonValue, check JwtCheck) Void! {
+fn check_claims(claims &JsonValue, check &JwtCheck) Void! {
 	match claims {
 		ObjectValue(_) => void
 		_ => return error(Error("jwt: claims must be an object", kind: "EBADMSG"))
@@ -284,7 +284,7 @@ fn check_claims(claims JsonValue, check JwtCheck) Void! {
 }
 
 // Rejects an expired token or one not yet valid at `moment`, allowing `leeway` seconds.
-fn check_times(claims JsonValue, moment, leeway Int) Void! {
+fn check_times(claims &JsonValue, moment, leeway Int) Void! {
 	exp := claims.get("exp")
 
 	if exp != null {
@@ -306,7 +306,7 @@ fn check_times(claims JsonValue, moment, leeway Int) Void! {
 	}
 }
 
-fn check_issuer(claims JsonValue, issuer String?) Void! {
+fn check_issuer(claims &JsonValue, issuer &String?) Void! {
 	if issuer != null {
 		actual := (claims.get("iss").clone() or JsonValue.Null).as_string()
 		if (actual == null) or (actual) != issuer {
@@ -316,7 +316,7 @@ fn check_issuer(claims JsonValue, issuer String?) Void! {
 }
 
 // An `aud` claim is a string or a list of strings.
-fn check_audience_shape(aud JsonValue) Void! {
+fn check_audience_shape(aud &JsonValue) Void! {
 	if aud.as_string() == null {
 		many := aud.as_list()
 		if many == null {
@@ -334,7 +334,7 @@ fn check_audience_shape(aud JsonValue) Void! {
 
 // Rejects a malformed `aud` claim, and one that lacks the `audience` the caller
 // requires.
-fn check_audience(claims JsonValue, audience String?) Void! {
+fn check_audience(claims &JsonValue, audience &String?) Void! {
 	aud := claims.get("aud")
 	if aud != null { check_audience_shape(aud)? }
 	if audience != null {
@@ -346,7 +346,7 @@ fn check_audience(claims JsonValue, audience String?) Void! {
 
 // A present `exp` or `nbf` is a JSON number (RFC 7519 NumericDate); anything else is
 // malformed.
-fn numeric_date(hold claim JsonValue, name String) String! {
+fn numeric_date(hold claim &JsonValue, name &String) String! {
 	match claim {
 		NumberValue(text) => return ok(text.clone())
 		_ => void
@@ -357,7 +357,7 @@ fn numeric_date(hold claim JsonValue, name String) String! {
 
 // Both inputs come from validated JSON or an exact integer conversion. The
 // boundary is moment +/- leeway: at most 20 magnitude digits, even at Int limits.
-fn date_compare(text, boundary String) Int {
+fn date_compare(text, boundary &String) Int {
 	bytes := text.view_bytes()
 	target := boundary.view_bytes()
 	negative := bytes.get(0) == 45
@@ -399,7 +399,7 @@ fn compare_signs(zero, negative, target_zero, target_negative Bool) Int? {
 
 // The offset where the mantissa of the number at `start` ends: at its exponent mark or
 // the end of the text.
-fn mantissa_end(bytes Bytes, start UInt) UInt {
+fn mantissa_end(bytes &Bytes, start UInt) UInt {
 	var end = start
 
 	while end < bytes.length() {
@@ -413,7 +413,7 @@ fn mantissa_end(bytes Bytes, start UInt) UInt {
 }
 
 // The count of mantissa bytes before the decimal point.
-fn digits_before_point(bytes Bytes, start, end UInt) UInt {
+fn digits_before_point(bytes &Bytes, start, end UInt) UInt {
 	for at in start..end {
 		if bytes.get(at) == 46 { return at - start }
 	}
@@ -426,7 +426,7 @@ type ZeroRun {
 	first, zeros UInt
 }
 
-fn skip_zero_run(bytes Bytes, start, end UInt) ZeroRun {
+fn skip_zero_run(bytes &Bytes, start, end UInt) ZeroRun {
 	var first = start
 	var zeros UInt = 0
 
@@ -445,7 +445,7 @@ fn skip_zero_run(bytes Bytes, start, end UInt) ZeroRun {
 // comparison shortcut, not a limit on accepted dates: an exponent beyond token length +
 // 21 dominates any coefficient offset and the boundary's <= 20 digits, so its power of
 // ten is never constructed.
-fn exponent_of(bytes Bytes, end UInt) Int {
+fn exponent_of(bytes &Bytes, end UInt) Int {
 	cap := bytes.length() + 21
 	var exponent UInt = 0
 	var at = end + 1
@@ -471,7 +471,7 @@ fn exponent_of(bytes Bytes, end UInt) Int {
 
 // Compares the mantissa digits in `first..end` with those of `target`, both of equal
 // order: a missing digit is zero.
-fn compare_digits(bytes Bytes, first, end UInt, target Bytes, target_first UInt) Int {
+fn compare_digits(bytes &Bytes, first, end UInt, target &Bytes, target_first UInt) Int {
 	var digit_at = target_first
 
 	for at in first..end {
@@ -490,7 +490,7 @@ fn compare_digits(bytes Bytes, first, end UInt, target Bytes, target_first UInt)
 	return 0
 }
 
-fn includes_audience(claim JsonValue, audience String) Bool {
+fn includes_audience(claim &JsonValue, audience &String) Bool {
 	single := claim.as_string()
 	if single != null { return single == audience }
 
@@ -502,7 +502,7 @@ fn includes_audience(claim JsonValue, audience String) Bool {
 
 // Appends the DER INTEGER at `at` to `out` as a `width`-byte big-endian number and
 // returns the offset after it.
-fn append_der_integer(der Bytes, at, width UInt, var out BytesBuilder) UInt! {
+fn append_der_integer(der &Bytes, at, width UInt, var out BytesBuilder) UInt! {
 	if at + 2 > der.length() or der.get(at).to_int() != 2 {
 		return error(jwt_invalid_key())
 	}
@@ -528,7 +528,7 @@ fn append_der_integer(der Bytes, at, width UInt, var out BytesBuilder) UInt! {
 }
 
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
-fn der_to_raw(der Bytes, width UInt) Bytes! {
+fn der_to_raw(der &Bytes, width UInt) Bytes! {
 	if der.length() < 8 or der.get(0).to_int() != 48 { return error(jwt_invalid_key()) }
 
 	var at UInt = 2
@@ -545,7 +545,7 @@ fn der_to_raw(der Bytes, width UInt) Bytes! {
 // The `r` and `s` halves of an ECDSA signature.
 SIGNATURE_PIECES UInt := 2
 
-fn raw_to_der(raw Bytes) Bytes {
+fn raw_to_der(raw &Bytes) Bytes {
 	half := raw.length() / 2
 	var body = BytesBuilder()
 

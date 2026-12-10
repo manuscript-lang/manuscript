@@ -60,7 +60,7 @@ import (
 	span_none from "@syntax/span.ms",
 )
 
-fn has_op(f MirFunc, target_op UInt8) Bool {
+fn has_op(f &MirFunc, target_op UInt8) Bool {
 	for blk in f.blocks {
 		for id in blk.insts {
 			if f.ops[id.to_int()] == target_op { return true }
@@ -69,7 +69,7 @@ fn has_op(f MirFunc, target_op UInt8) Bool {
 	return false
 }
 
-fn find_func(m MirModule, name String) Int {
+fn find_func(m &MirModule, name &String) Int {
 	for i in 0..m.funcs.length() {
 		if m.funcs[i].name == name { return i }
 	}

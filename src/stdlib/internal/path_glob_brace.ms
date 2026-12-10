@@ -11,18 +11,18 @@ RANGE_LIMIT := 100000
 // A position that is absent.
 NO_POS UInt := 18446744073709551615
 
-export fn slice_bytes(data Bytes, start, end UInt) Bytes {
+export fn slice_bytes(data &Bytes, start, end UInt) Bytes {
 	clamped := if end < data.length() { end } else { data.length() }
 	if start >= clamped { return Bytes([]) }
 
 	return data.view(start, clamped).clone()
 }
 
-export fn has_nul_byte(data Bytes) Bool {
+export fn has_nul_byte(data &Bytes) Bool {
 	return data.index_of_byte(0, 0) != null
 }
 
-export fn slash_bytes(text String, windows Bool) Bytes {
+export fn slash_bytes(text &String, windows Bool) Bytes {
 	raw := text.view_bytes()
 	if not windows { return raw.clone() }
 
@@ -90,7 +90,7 @@ fn var BraceScan.step(byte UInt8) Bool {
 	return true
 }
 
-fn find_open_brace(pattern Bytes, from UInt) UInt {
+fn find_open_brace(pattern &Bytes, from UInt) UInt {
 	var scan = BraceScan()
 
 	for i in from..pattern.length() {
@@ -101,7 +101,7 @@ fn find_open_brace(pattern Bytes, from UInt) UInt {
 	return NO_POS
 }
 
-fn find_close_brace(pattern Bytes, open UInt) UInt? {
+fn find_close_brace(pattern &Bytes, open UInt) UInt? {
 	var depth = 1
 	var scan = BraceScan()
 
@@ -120,7 +120,7 @@ fn find_close_brace(pattern Bytes, open UInt) UInt? {
 	return null
 }
 
-fn split_brace_parts(inside Bytes) List[Bytes] {
+fn split_brace_parts(inside &Bytes) List[Bytes] {
 	var parts = List[Bytes]()
 	var scan = BraceScan()
 	var nested = 0
@@ -145,7 +145,7 @@ fn split_brace_parts(inside Bytes) List[Bytes] {
 	return parts
 }
 
-fn contains_dots(inside Bytes) Bool {
+fn contains_dots(inside &Bytes) Bool {
 	len := inside.length()
 	if len < 2 { return false }
 
@@ -155,7 +155,7 @@ fn contains_dots(inside Bytes) Bool {
 	return false
 }
 
-fn split_dots(inside Bytes) List[Bytes] {
+fn split_dots(inside &Bytes) List[Bytes] {
 	var fields = List[Bytes]()
 	var start UInt = 0
 	var i UInt = 0
@@ -182,7 +182,7 @@ type ParsedInt64 {
 	magnitude UInt64
 }
 
-fn parse_magnitude(text Bytes, from UInt, max_mag UInt64) UInt64? {
+fn parse_magnitude(text &Bytes, from UInt, max_mag UInt64) UInt64? {
 	var magnitude UInt64 = 0
 	i64_max UInt64 := 9223372036854775807
 	u64_max := i64_max * 2 + 1
@@ -202,7 +202,7 @@ fn parse_magnitude(text Bytes, from UInt, max_mag UInt64) UInt64? {
 	return magnitude
 }
 
-fn parse_uint64_int(text Bytes) ParsedInt64? {
+fn parse_uint64_int(text &Bytes) ParsedInt64? {
 	len := text.length()
 	if len == 0 { return null }
 
@@ -219,7 +219,7 @@ fn parse_uint64_int(text Bytes) ParsedInt64? {
 	return ParsedInt64(negative: negative, magnitude: magnitude)
 }
 
-fn parse_bounded_int(text Bytes) Int? {
+fn parse_bounded_int(text &Bytes) Int? {
 	parsed := parse_uint64_int(text)
 	if parsed == null { return null }
 	if parsed.magnitude > 9223372036854775807 { return null }
@@ -239,7 +239,7 @@ type RangeSpec {
 	width UInt
 }
 
-fn pad_width(endpoint Bytes, current UInt) UInt {
+fn pad_width(endpoint &Bytes, current UInt) UInt {
 	len := endpoint.length()
 	skip UInt := if len != 0 and endpoint[0] == 45 { 1 } else { 0 }
 	tail := len - skip
@@ -253,7 +253,7 @@ type RangeEnds {
 	alphabetic Bool
 }
 
-fn range_step(fields List[Bytes]) UInt64? {
+fn range_step(fields &List[Bytes]) UInt64? {
 	if fields.length() != 3 { return 1 }
 
 	parsed := parse_uint64_int(fields[2])
@@ -262,7 +262,7 @@ fn range_step(fields List[Bytes]) UInt64? {
 	return parsed.magnitude
 }
 
-fn range_ends(first, second Bytes) RangeEnds? {
+fn range_ends(first, second &Bytes) RangeEnds? {
 	first_int := parse_bounded_int(first)
 	second_int := parse_bounded_int(second)
 	if first_int != null and second_int != null {
@@ -278,7 +278,7 @@ fn in_range_limit(n Int) Bool {
 	return n >= (-RANGE_LIMIT) and n <= RANGE_LIMIT
 }
 
-fn parse_range(fields List[Bytes]) RangeSpec? {
+fn parse_range(fields &List[Bytes]) RangeSpec? {
 	step := range_step(fields)
 	if step == null { return null }
 
@@ -300,7 +300,7 @@ fn parse_range(fields List[Bytes]) RangeSpec? {
 	)
 }
 
-fn format_range_element(spec RangeSpec, n Int) Bytes {
+fn format_range_element(spec &RangeSpec, n Int) Bytes {
 	if spec.alphabetic { return Bytes([n.to_uint8() or 0]) }
 
 	var digits = List[UInt8]()
@@ -328,7 +328,7 @@ fn format_range_element(spec RangeSpec, n Int) Bytes {
 	return out.build()
 }
 
-fn concat3(prefix, middle, suffix Bytes) Bytes {
+fn concat3(prefix, middle, suffix &Bytes) Bytes {
 	var out = BytesBuilder()
 	out.reserve(prefix.length() + middle.length() + suffix.length())
 	out.append_bytes(prefix)
@@ -338,7 +338,7 @@ fn concat3(prefix, middle, suffix Bytes) Bytes {
 }
 
 fn expand_alternative(
-	prefix, middle, suffix Bytes, depth Int, var out List[Bytes]
+	prefix, middle, suffix &Bytes, depth Int, var out List[Bytes]
 ) Void! {
 	whole := concat3(prefix, middle, suffix)
 	expanded := expand_braces(whole, depth + 1)?
@@ -349,7 +349,7 @@ fn expand_alternative(
 	out.extend(expanded)
 }
 
-fn next_range_value(spec RangeSpec, n Int) Int? {
+fn next_range_value(spec &RangeSpec, n Int) Int? {
 	direction := if spec.low > spec.high { -1 } else { 1 }
 	remaining := if direction > 0 { spec.high - n } else { n - spec.high }
 	rem_u64 UInt64 := remaining.to_uint64() or 0
@@ -359,7 +359,7 @@ fn next_range_value(spec RangeSpec, n Int) Int? {
 	return n + direction * step_i
 }
 
-fn expand_range(pattern Bytes, open, close UInt, depth Int) List[Bytes]! {
+fn expand_range(pattern &Bytes, open, close UInt, depth Int) List[Bytes]! {
 	inside := slice_bytes(pattern, open + 1, close)
 	fields := split_dots(inside)
 	if fields.length() < 2 or fields.length() > 3 { return error(invalid_input()) }
@@ -384,7 +384,7 @@ fn expand_range(pattern Bytes, open, close UInt, depth Int) List[Bytes]! {
 }
 
 fn expand_parts(
-	pattern Bytes, open, close UInt, depth Int, parts List[Bytes]
+	pattern &Bytes, open, close UInt, depth Int, parts &List[Bytes]
 ) List[Bytes]! {
 	prefix := slice_bytes(pattern, 0, open)
 	suffix := slice_bytes(pattern, close + 1, pattern.length())
@@ -395,7 +395,7 @@ fn expand_parts(
 	return ok(out)
 }
 
-export fn expand_braces(pattern Bytes, depth Int) List[Bytes]! {
+export fn expand_braces(pattern &Bytes, depth Int) List[Bytes]! {
 	if depth > MAX_NESTING { return error(invalid_input()) }
 
 	var from UInt = 0

@@ -121,7 +121,7 @@ fn generators() Map[String, fn(Int) String] {
 }
 
 // Source of `shape` with `n` units; empty for a shape that is not known.
-fn generate(shape String, n Int) String {
+fn generate(shape &String, n Int) String {
 	make := generators().get(shape)
 	if make == null { return "" }
 
@@ -144,7 +144,7 @@ SHAPES := [
 // time is one regime. A test shape has one size and only has to pass: its test holds
 // hundreds of owners live across calls and branches, which overflowed the test's task
 // stack when every block registered every live owner (#3979), and linear code fits.
-fn sizes(shape String) List[Int] {
+fn sizes(shape &String) List[Int] {
 	if shape == "test_owners" or shape == "test_branches" { return [400] }
 	if shape == "release_loopfree" or shape == "release_map_adds" {
 		return [800, 1600, 6400]
@@ -154,7 +154,7 @@ fn sizes(shape String) List[Int] {
 }
 
 // The commands that measure a shape, each with its arguments after the file.
-fn commands(shape String) List[List[String]] {
+fn commands(shape &String) List[List[String]] {
 	if shape == "release_loopfree" or shape == "release_map_adds" {
 		return [["build", "--build-type", "Release", "-o", "OUT"]]
 	}
@@ -163,7 +163,7 @@ fn commands(shape String) List[List[String]] {
 
 // Seconds `ms <command> <file> [extra]` took, or -1.0 when it failed or hit the
 // timeout.
-fn measure(ms, command, file String, extra List[String], limit Int) Float {
+fn measure(ms, command, file &String, extra &List[String], limit Int) Float {
 	var args = [command.clone(), file.clone()]
 
 	for e in extra {
@@ -192,7 +192,7 @@ fn growth(base, mid, big, floor Float) Float {
 	return (big - base) / denominator
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone()).get()
 }
 
@@ -213,7 +213,7 @@ type Job {
 	limit Int
 }
 
-fn time_of(job Job, index Int) Float {
+fn time_of(job &Job, index Int) Float {
 	return measure(
 		job.ms.clone(), job.command.clone(), job.files[index].clone(),
 		job.extra.clone(), job.limit
@@ -221,7 +221,7 @@ fn time_of(job Job, index Int) Float {
 }
 
 // A test shape has one size and only has to pass.
-fn check_test_shape(var tally Tally, job Job, shape String, units Int) Void {
+fn check_test_shape(var tally Tally, job &Job, shape &String, units Int) Void {
 	took := measure(job.ms.clone(), "test", job.files[0].clone(), [], job.limit)
 	tally.checked += 1
 
@@ -239,7 +239,7 @@ fn check_test_shape(var tally Tally, job Job, shape String, units Int) Void {
 // The growth ratio of the job, measured again up to RETRIES times while it is over
 // `shape_bound` (a wall-clock ratio just over the bound is usually runner noise; a
 // quadratic pass is near 100x), keeping the best so only a ratio that stays high fails.
-fn settled_ratio(job Job, small, mid, big, shape_bound Float) Float {
+fn settled_ratio(job &Job, small, mid, big, shape_bound Float) Float {
 	var ratio = growth(small, mid, big, 0.05)
 
 	for attempt in 0..RETRIES {
@@ -259,7 +259,7 @@ fn settled_ratio(job Job, small, mid, big, shape_bound Float) Float {
 
 // One command on one shape: time three sizes and compare their growth with the bound.
 fn check_command(
-	var tally Tally, job Job, shape String, sizes_of List[Int], bound Float
+	var tally Tally, job &Job, shape &String, sizes_of &List[Int], bound Float
 ) Void {
 	// The smallest input is the fixed cost, and its first run pays for starting the
 	// tools a build uses: take the faster of two.
@@ -307,7 +307,7 @@ type Settings {
 }
 
 // One shape: write its inputs, then time each command that measures it.
-fn check_shape(var tally Tally, cfg Settings, shape String) Void {
+fn check_shape(var tally Tally, cfg &Settings, shape &String) Void {
 	var files = List[String]()
 	sizes_of := sizes(shape.clone())
 
@@ -338,7 +338,7 @@ fn check_shape(var tally Tally, cfg Settings, shape String) Void {
 
 // The container program's phases at 10k and 100k: each phase's growth must stay in
 // bound.
-fn check_containers(var tally Tally, ms, root String, bound Float, limit Int) Void {
+fn check_containers(var tally Tally, ms, root &String, bound Float, limit Int) Void {
 	program := f"{root}/tests/checks/scaling/containers.ms"
 	mid := run_phases(ms.clone(), program.clone(), 10000, limit)
 	big := run_phases(ms.clone(), program.clone(), 100000, limit)
@@ -396,7 +396,7 @@ fn main() Int {
 
 // Phase name to nanoseconds from one run of the container program at size `n`; empty
 // when it failed.
-fn run_phases(ms, program String, n, limit Int) Map[String, Int] {
+fn run_phases(ms, program &String, n, limit Int) Map[String, Int] {
 	var phases = Map[String, Int]()
 	ran := run(
 		ms.clone(), ["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],

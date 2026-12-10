@@ -18,7 +18,7 @@ import (
 	NK_VAR from "@syntax/ast.ms",
 )
 
-fn is_name(scan Scan, id UInt32, name String) Bool {
+fn is_name(scan &Scan, id UInt32, name &String) Bool {
 	return (
 		id != 0 and scan.ast.tag(id) == NK_IDENT
 		and name_of(scan, scan.ast.lhs(id)) == name
@@ -26,7 +26,7 @@ fn is_name(scan Scan, id UInt32, name String) Bool {
 }
 
 // Whether `id` or anything below it flushes, closes, hands off or captures `name`.
-fn uses(scan Scan, id UInt32, name String) Bool {
+fn uses(scan &Scan, id UInt32, name &String) Bool {
 	ast := scan.ast
 	tag := ast.tag(id)
 	if tag == NK_LAMBDA { return true }
@@ -67,7 +67,7 @@ fn uses(scan Scan, id UInt32, name String) Bool {
 }
 
 // The binding a statement makes: its name and initial value, or "" and 0.
-fn binding(scan Scan, id UInt32) String {
+fn binding(scan &Scan, id UInt32) String {
 	ast := scan.ast
 	tag := ast.tag(id)
 	if tag == NK_LET or tag == NK_VAR or tag == NK_TYPED_BIND {
@@ -77,21 +77,21 @@ fn binding(scan Scan, id UInt32) String {
 	return ""
 }
 
-fn initial(scan Scan, id UInt32) UInt32 {
+fn initial(scan &Scan, id UInt32) UInt32 {
 	ast := scan.ast
 	if ast.tag(id) == NK_TYPED_BIND { return ast.extra[ast.rhs(id).to_int() + 2] }
 
 	return ast.rhs(id)
 }
 
-fn base_name(ty String) String {
+fn base_name(ty &String) String {
 	cut := ty.index_of("[") or ty.length()
 	return ty.slice(0, cut).clone()
 }
 
 // Every unflushed resource bound directly in block `id`.
 export fn lint_resources(
-	scan Scan, hir HirModule, file UInt32, meta TypeMeta, id UInt32,
+	scan &Scan, hir &HirModule, file UInt32, meta &TypeMeta, id UInt32,
 	var findings List[LintFinding]
 ) Void {
 	ast := scan.ast

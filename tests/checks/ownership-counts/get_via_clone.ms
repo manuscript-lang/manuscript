@@ -2,7 +2,7 @@
 // expect-release: allocs=26 alloc_bytes=2026
 // Reading list elements through `get` and cloning each; get_via_ref.ms lends them. The
 // floor for elision.
-fn total(names List[String]) UInt {
+fn total(names &List[String]) UInt {
 	var n UInt = 0
 
 	for i in 0..names.length() {

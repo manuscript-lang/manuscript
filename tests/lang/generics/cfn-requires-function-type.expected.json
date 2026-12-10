@@ -13,8 +13,8 @@
         "position": {
           "file": "cfn-requires-function-type.ms",
           "line": 7,
-          "column": 26,
-          "offset": 181
+          "column": 27,
+          "offset": 183
         }
       },
       {
@@ -24,15 +24,15 @@
         "position": {
           "file": "cfn-requires-function-type.ms",
           "line": 9,
-          "column": 27,
-          "offset": 231
+          "column": 28,
+          "offset": 234
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/cfn-requires-function-type.ms:7:26: type: Int does not satisfy Callable; write a function type, such as fn(Int) Int\n   |\n 7 | fn rejected_int(callback CFn[Int]) Void { ... }\n   |                          ^\n<DIR>/cfn-requires-function-type.ms:9:27: type: String does not satisfy Callable; write a function type, such as fn(Int) Int\n   |\n 9 | fn rejected_text(callback CFn[String]) Void { ... }\n   |                           ^\n2 errors; fix them and re-run\n"
+      "stderr": "<DIR>/cfn-requires-function-type.ms:7:27: type: Int does not satisfy Callable; write a function type, such as fn(Int) Int\n   |\n 7 | fn rejected_int(callback &CFn[Int]) Void { ... }\n   |                           ^\n<DIR>/cfn-requires-function-type.ms:9:28: type: String does not satisfy Callable; write a function type, such as fn(Int) Int\n   |\n 9 | fn rejected_text(callback &CFn[String]) Void { ... }\n   |                            ^\n2 errors; fix them and re-run\n"
     }
   }
 }

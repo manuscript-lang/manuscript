@@ -4,11 +4,11 @@ type Person {
 	label String
 }
 
-fn first_label(hold items List[Person]) &String {
+fn first_label(hold items &List[Person]) &String {
 	return items[0].label
 }
 
-fn first_label_bound(hold items List[Person]) &String {
+fn first_label_bound(hold items &List[Person]) &String {
 	p := items[0]
 	return p.label
 }

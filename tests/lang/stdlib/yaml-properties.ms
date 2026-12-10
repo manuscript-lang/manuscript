@@ -36,14 +36,14 @@ fn generated(var rng Rng, depth Int) YamlValue {
 	return YamlValue.ObjectValue(entries)
 }
 
-fn check_round_trip(seed UInt, original YamlValue) Void! {
+fn check_round_trip(seed UInt, original &YamlValue) Void! {
 	rendered := stringify(original)?
 	if (parse(rendered)?) != original {
 		return fail(f"seed {seed}: changed\n{rendered}")
 	}
 }
 
-fn check_stable(seed UInt, mutated String, first YamlValue) Void! {
+fn check_stable(seed UInt, mutated &String, first &YamlValue) Void! {
 	again := stringify(first)?
 	if (parse(again)?) != first {
 		return fail(f"seed {seed}: reparsed value changed\n{mutated}\n---\n{again}")

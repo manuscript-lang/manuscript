@@ -46,7 +46,7 @@ type Statement {
 	at, last Int
 }
 
-fn all_space(source String, from, to Int) Bool {
+fn all_space(source &String, from, to Int) Bool {
 	if from > to { return false }
 
 	bytes := source.view_bytes()
@@ -62,14 +62,14 @@ fn all_space(source String, from, to Int) Bool {
 	return true
 }
 
-fn has_comment(source String, from, to Int) Bool {
+fn has_comment(source &String, from, to Int) Bool {
 	if from > to { return false }
 
 	trivia := source.slice(from, to)
 	return trivia.contains("//") or trivia.contains("/*")
 }
 
-fn kept_comments(source String, from, to Int) String {
+fn kept_comments(source &String, from, to Int) String {
 	return if has_comment(source, from, to) {
 		source.slice(from, to).clone()
 	} else {
@@ -77,7 +77,7 @@ fn kept_comments(source String, from, to Int) String {
 	}
 }
 
-fn has_newline(source String, from, to Int) Bool {
+fn has_newline(source &String, from, to Int) Bool {
 	if from > to { return false }
 	return source.slice(from, to).contains("\n")
 }
@@ -303,7 +303,7 @@ fn Statement.take_line(end Int) Int {
 
 // The edit that removes `item` from the statement, or null when its tokens do not
 // show where.
-export fn import_fix(source String, item ImportItem) ImportFix {
+export fn import_fix(source &String, item &ImportItem) ImportFix {
 	lexed := lex(item.file, source)
 	var tokens = TokenList([], [], [])
 

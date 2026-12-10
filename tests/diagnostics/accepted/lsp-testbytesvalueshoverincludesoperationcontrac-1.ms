@@ -3,7 +3,7 @@
 // conform: origin=pkg/tooling/lsp/features_test.go:242 TestBytesValuesHoverIncludesOperationContract
 import Bytes from "@std/bytes.ms"
 
-fn extract(data Bytes) List[UInt8] {
+fn extract(data &Bytes) List[UInt8] {
 	bound fn() List[UInt8] := data.values
 	void bound
 	return data.values()

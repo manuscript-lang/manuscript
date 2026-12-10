@@ -146,7 +146,7 @@ export fn h2_ng_ptr(st Ptr[NgH2State]) Ptr[Void]? {
 	return st.read().ng
 }
 
-export fn h2_recv(st Ptr[NgH2State], hold data Bytes) Int {
+export fn h2_recv(st Ptr[NgH2State], hold data &Bytes) Int {
 	ng := st.read().ng
 	if ng == null or data.length() <= 0 { return 0 }
 
@@ -188,7 +188,7 @@ export fn h2_window_available(st Ptr[NgH2State], stream_id Int) Int {
 	return if sw < cw { sw } else { cw }
 }
 
-fn lower_bytes_copy(hold src Bytes, off, len UInt) Bytes {
+fn lower_bytes_copy(hold src &Bytes, off, len UInt) Bytes {
 	if len == 0 { return Bytes([0]) }
 
 	var out = BytesBuilder()
@@ -218,12 +218,12 @@ type H2Fields {
 	names, values List[Bytes]
 }
 
-fn add_field(var fields H2Fields, name String, move value Bytes) Void {
+fn add_field(var fields H2Fields, name &String, value Bytes) Void {
 	fields.names.append(name.to_bytes())
 	fields.values.append(value)
 }
 
-fn add_group(var fields H2Fields, hold hdrs HeaderStore, hold bv Bytes, g UInt) Void {
+fn add_group(var fields H2Fields, hold hdrs &HeaderStore, hold bv &Bytes, g UInt) Void {
 	gb := g * 4
 	lname := lower_bytes_copy(bv, hdrs.groups[gb], hdrs.groups[gb + 1])
 	vfirst := hdrs.groups[gb + 2]
@@ -244,7 +244,7 @@ fn add_group(var fields H2Fields, hold hdrs HeaderStore, hold bv Bytes, g UInt) 
 	}
 }
 
-fn head_fields(hold hdrs HeaderStore, head H2Head) H2Fields {
+fn head_fields(hold hdrs &HeaderStore, head &H2Head) H2Fields {
 	var fields = H2Fields(names: [], values: [])
 	add_field(fields, ":status", f"{head.status}".to_bytes())
 	if not head.content_type.is_empty() {
@@ -270,7 +270,7 @@ fn head_fields(hold hdrs HeaderStore, head H2Head) H2Fields {
 }
 
 // Points each nghttp2 name and value at the field bytes; empty ones point at `dummy`.
-fn fill_nva(var nva CMemory[NgNv], hold fields H2Fields, dummy ConstPtr[UInt8]) Void {
+fn fill_nva(var nva CMemory[NgNv], hold fields &H2Fields, dummy ConstPtr[UInt8]) Void {
 	var j UInt = 0
 
 	while j < fields.names.length() {
@@ -303,13 +303,13 @@ fn new_out(st Ptr[NgH2State], stream_id Int32) Ptr[NgH2Out]? {
 }
 
 export fn h2_submit_head(
-	st Ptr[NgH2State], stream_id Int, hold hdrs HeaderStore, head H2Head
+	st Ptr[NgH2State], stream_id Int, hold hdrs &HeaderStore, head &H2Head
 ) Bool {
 	return submit_head(st, stream_id, hdrs, head).get_or(false)
 }
 
 fn submit_head(
-	st Ptr[NgH2State], stream_id Int, hold hdrs HeaderStore, head H2Head
+	st Ptr[NgH2State], stream_id Int, hold hdrs &HeaderStore, head &H2Head
 ) Bool! {
 	ng := st.read().ng
 	if ng == null { return ok(false) }
@@ -344,7 +344,7 @@ fn submit_head(
 	return ok(true)
 }
 
-export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data Bytes) Bool {
+export fn h2_write_data(st Ptr[NgH2State], stream_id Int, hold data &Bytes) Bool {
 	node := find_out(st, to_i32(stream_id))
 	if node == null { return false }
 

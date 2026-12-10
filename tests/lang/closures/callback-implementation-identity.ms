@@ -29,9 +29,9 @@ fn increment(var value Int) Int {
 	return value
 }
 
-fn forward[T Forward](value T) Int => value.forward()
+fn forward[T Forward](value &T) Int => value.forward()
 
-fn reverse[T Reverse](value T) Int => value.reverse()
+fn reverse[T Reverse](value &T) Int => value.reverse()
 
 test "callback modes select their exact implementation in either declaration order" {
 	plain := Box[fn(Int) Int](identity)

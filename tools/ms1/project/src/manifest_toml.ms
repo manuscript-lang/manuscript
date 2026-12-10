@@ -60,7 +60,7 @@ export type TomlDocument {
 // The error for `why` at `at`. The message starts with the line and column. The
 // details hold them, the byte offset and `why` alone, for a reader that places the
 // error itself.
-export fn error_at(at Pos, why String) Error {
+export fn error_at(at &Pos, why &String) Error {
 	return Error(
 		f"{at.line}:{at.column}: {why}",
 		details: {
@@ -113,7 +113,7 @@ type Scanner {
 	document TomlDocument
 }
 
-fn byte_at(scanner Scanner, at Int) Int {
+fn byte_at(scanner &Scanner, at Int) Int {
 	if at < 0 or at >= scanner.data.length() { return -1 }
 	return scanner.data.get(at).to_int()
 }
@@ -127,7 +127,7 @@ fn is_bare(b Int) Bool {
 	)
 }
 
-fn text_between(scanner Scanner, start, end Int) String {
+fn text_between(scanner &Scanner, start, end Int) String {
 	return scanner.data.decode_utf8_range(start, end) or ""
 }
 
@@ -155,12 +155,12 @@ fn position_at(var scanner Scanner, offset Int) Pos {
 	)
 }
 
-fn fail(var scanner Scanner, offset Int, why String) Error {
+fn fail(var scanner Scanner, offset Int, why &String) Error {
 	return error_at(position_at(scanner, offset), f"invalid ms.toml: {why}")
 }
 
 // The offset of the newline that ends the line holding `at`, or the end of the text.
-fn line_end_of(scanner Scanner, at Int) Int {
+fn line_end_of(scanner &Scanner, at Int) Int {
 	var end = at
 	while end < scanner.data.length() and byte_at(scanner, end) != NEWLINE {
 		end += 1
@@ -168,7 +168,7 @@ fn line_end_of(scanner Scanner, at Int) Int {
 	return end
 }
 
-fn skip_blank(scanner Scanner, at, end Int) Int {
+fn skip_blank(scanner &Scanner, at, end Int) Int {
 	var i = at
 	while i < end and is_blank(byte_at(scanner, i)) {
 		i += 1
@@ -177,7 +177,7 @@ fn skip_blank(scanner Scanner, at, end Int) Int {
 }
 
 // Skips blanks and, in an array, line breaks and comments.
-fn skip_space(scanner Scanner, at Int, lines Bool) Int {
+fn skip_space(scanner &Scanner, at Int, lines Bool) Int {
 	var i = at
 
 	while i < scanner.data.length() {
@@ -195,14 +195,14 @@ fn skip_space(scanner Scanner, at Int, lines Bool) Int {
 	return i
 }
 
-fn only_comment(scanner Scanner, at, end Int) Bool {
+fn only_comment(scanner &Scanner, at, end Int) Bool {
 	i := skip_blank(scanner, at, end)
 	return i == end or byte_at(scanner, i) == HASH
 }
 
 // The end of the content of a line: before a `#` comment that is not inside a string,
 // without trailing blanks.
-fn content_end(scanner Scanner, from, end Int) Int {
+fn content_end(scanner &Scanner, from, end Int) Int {
 	var quote = 0
 	var i = from
 
@@ -286,7 +286,7 @@ fn read_key(var scanner Scanner, at, end Int) Piece! {
 
 // The index of the entry `key` of `table` that holds a table's fields, made when
 // missing; -1 when `key` is taken by another kind of value.
-fn table_entry(var scanner Scanner, table Int, key String, key_at Pos) Int {
+fn table_entry(var scanner Scanner, table Int, key &String, key_at &Pos) Int {
 	for i in 0..scanner.document.entries.length() {
 		entry := scanner.document.entries[i]
 		if entry.table == table and entry.key == key {
@@ -597,7 +597,7 @@ fn read_line(var scanner Scanner, end Int) Void! {
 }
 
 // Reads `text`, the contents of an `ms.toml`. A syntax error names its line and column.
-export fn parse_manifest(text String) TomlDocument! {
+export fn parse_manifest(text &String) TomlDocument! {
 	bom := if text.starts_with("\u{FEFF}") { 3 } else { 0 }
 	raw := text.view_bytes()
 	data := raw.slice(bom, raw.length())?

@@ -96,7 +96,7 @@ export fn bench_numbers() Void {
 	)
 }
 
-fn unpacked_length(data Bytes) Int {
+fn unpacked_length(data &Bytes) Int {
 	if b := decompress(data, "gzip") { return b.length() }
 	return 0
 }

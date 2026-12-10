@@ -6,7 +6,7 @@ type Pair {
 	b String
 }
 
-fn take(move p Pair) String {
+fn take(p Pair) String {
 	{a} := p
 	var keep = a
 	keep = keep + "!"

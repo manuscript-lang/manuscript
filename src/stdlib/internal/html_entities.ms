@@ -244,7 +244,7 @@ fn digit_value(c Int, radix UInt) UInt {
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
 // byte), as a big-endian integer, so names order as integers.
-fn name_key(data Bytes, at, stop UInt) Int {
+fn name_key(data &Bytes, at, stop UInt) Int {
 	var key = 0
 
 	for j in 0..NAME_KEY_BYTES {
@@ -257,7 +257,7 @@ fn name_key(data Bytes, at, stop UInt) Int {
 
 // Orders the bytes of `data[at..at + size]` after the 8th against table row `row`,
 // whose first 8 bytes equal the name's key.
-fn compare_tail(row UInt, data Bytes, at, size UInt) Int {
+fn compare_tail(row UInt, data &Bytes, at, size UInt) Int {
 	chunk := ENTITY_CHUNKS[row / ENTITY_ROWS_PER_CHUNK].view_bytes()
 	base := row % ENTITY_ROWS_PER_CHUNK * ENTITY_STRIDE
 
@@ -293,7 +293,7 @@ fn letter_index(lead Int) UInt {
 }
 
 // The table row of the entity called `data[at..stop]`, or `NO_ROW`.
-fn find_entity(data Bytes, at, stop UInt) UInt {
+fn find_entity(data &Bytes, at, stop UInt) UInt {
 	size := stop - at
 	if size > ENTITY_NAME_WIDTH or size == 0 { return NO_ROW }
 
@@ -345,7 +345,7 @@ type NumberRun {
 
 // Reads the digits of `radix` from `start`. The value saturates above U+10FFFF so a
 // long run of digits maps to U+FFFD.
-fn scan_number(data Bytes, start, radix UInt) NumberRun {
+fn scan_number(data &Bytes, start, radix UInt) NumberRun {
 	var i = start
 	var x = 0
 
@@ -372,7 +372,7 @@ fn numeric_rune(x Int) Int {
 
 // A numeric reference at `data[at]` (`&#`): appends its code point and returns the
 // bytes consumed, or 0 for a reference without digits (the `&` stays literal).
-fn numeric_reference(data Bytes, at UInt, var out BytesBuilder) UInt {
+fn numeric_reference(data &Bytes, at UInt, var out BytesBuilder) UInt {
 	hex_at := at + 2
 	hex := (
 		hex_at < data.length()
@@ -403,7 +403,7 @@ fn numeric_reference(data Bytes, at UInt, var out BytesBuilder) UInt {
 // The longest prefix of `name` without `;` that is an entity, for text outside
 // attributes: appends it and returns the bytes it consumed after the `&`, plus one, or
 // 0.
-fn legacy_prefix(data Bytes, at, stop UInt, var out BytesBuilder) UInt {
+fn legacy_prefix(data &Bytes, at, stop UInt, var out BytesBuilder) UInt {
 	var j = stop - at - 1
 	if j > LONGEST_WITHOUT_SEMICOLON { j = LONGEST_WITHOUT_SEMICOLON }
 
@@ -423,7 +423,7 @@ fn legacy_prefix(data Bytes, at, stop UInt, var out BytesBuilder) UInt {
 
 // The end of the name after `&` at `from`: past its letters and digits and a closing
 // `;`.
-fn name_end(data Bytes, from UInt) UInt {
+fn name_end(data &Bytes, from UInt) UInt {
 	var i = from
 
 	while i < data.length() {
@@ -440,7 +440,7 @@ fn name_end(data Bytes, from UInt) UInt {
 
 // A numeric reference at `data[at]`, or a literal `&` when it has no digits; returns
 // the bytes consumed.
-fn numeric_or_literal(data Bytes, at UInt, var out BytesBuilder) UInt {
+fn numeric_or_literal(data &Bytes, at UInt, var out BytesBuilder) UInt {
 	used := numeric_reference(data, at, out)
 	if used != 0 { return used }
 
@@ -452,7 +452,7 @@ fn numeric_or_literal(data Bytes, at UInt, var out BytesBuilder) UInt {
 // or 0 when the text is not one. In an attribute, a name without `;` before `=` stays
 // literal.
 fn named_reference(
-	data Bytes, at, end UInt, var out BytesBuilder, attribute Bool
+	data &Bytes, at, end UInt, var out BytesBuilder, attribute Bool
 ) UInt {
 	length := end - at - 1
 	if length == 0 { return 0 }
@@ -473,7 +473,7 @@ fn named_reference(
 
 // A reference at `data[at]` (`&`): appends its replacement, or the bytes unchanged, and
 // returns the bytes consumed.
-fn reference(data Bytes, at UInt, var out BytesBuilder, attribute Bool) UInt {
+fn reference(data &Bytes, at UInt, var out BytesBuilder, attribute Bool) UInt {
 	if at + 1 >= data.length() {
 		out.append(38)
 		return 1
@@ -490,7 +490,7 @@ fn reference(data Bytes, at UInt, var out BytesBuilder, attribute Bool) UInt {
 }
 
 // True when `data[i..]` is `&#x;` or `&#X;`.
-fn is_empty_hex(data Bytes, i UInt) Bool {
+fn is_empty_hex(data &Bytes, i UInt) Bool {
 	if data.length() - i < 4 or data.get(i + 1).to_int() != 35 { return false }
 	if data.get(i + 3).to_int() != 59 { return false }
 
@@ -498,7 +498,7 @@ fn is_empty_hex(data Bytes, i UInt) Bool {
 }
 
 // `text` with its character references decoded. `literal_empty_hex` keeps `&#x;` literal (the string form).
-export fn decode_references(text String, attribute, literal_empty_hex Bool) String {
+export fn decode_references(text &String, attribute, literal_empty_hex Bool) String {
 	data := text.view_bytes()
 	size := data.length()
 	first := data.index_of_byte(38, 0)
@@ -537,7 +537,7 @@ fn replacement(c Int) String {
 }
 
 // `text` safe for an HTML text or quoted attribute context.
-export fn escape_text(text String) String {
+export fn escape_text(text &String) String {
 	data := text.view_bytes()
 	var out = BytesBuilder()
 	var start UInt = 0

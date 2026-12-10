@@ -10,7 +10,7 @@ fn move Gate.close() Void! {
 	print(f"close {self.name}")
 }
 
-fn open(n String) Gate {
+fn open(n &String) Gate {
 	return Gate(name: n.clone())
 }
 
@@ -20,7 +20,7 @@ fn run(f fn() UInt) UInt {
 	return h() + g()
 }
 
-fn counter(move g Gate) fn() UInt {
+fn counter(g Gate) fn() UInt {
 	return () => g.name.length()
 }
 

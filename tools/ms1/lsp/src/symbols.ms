@@ -42,7 +42,7 @@ fn is_word(b UInt8) Bool {
 
 // The offset of the first whole-word `name` on the line holding `from`, at or after
 // `from`.
-fn Outline.name_at(from Int, name String) Int? {
+fn Outline.name_at(from Int, name &String) Int? {
 	bytes := self.source.view_bytes()
 	want := name.view_bytes()
 	if want.length() == 0 { return null }
@@ -75,7 +75,7 @@ fn Outline.range(start, end Int) Range => range_between(
 )
 
 // The range of `name` on the line of `offset`, else an empty range at the offset.
-fn Outline.selection(offset Int, name String) Range {
+fn Outline.selection(offset Int, name &String) Range {
 	at := self.name_at(offset, name)
 	if at == null { return self.range(offset, offset) }
 
@@ -110,7 +110,7 @@ fn Outline.line_end(offset Int) Int {
 
 // The parameters and result of the function declared at `offset`, as written after its
 // name.
-fn Outline.fn_detail(offset Int, name String) String {
+fn Outline.fn_detail(offset Int, name &String) String {
 	at := self.name_at(offset, name)
 	if at == null { return "" }
 
@@ -143,7 +143,7 @@ fn Outline.fn_detail(offset Int, name String) String {
 
 // The type of a constant written as a literal; others have none until the checker names
 // it.
-fn const_detail(ast Ast, decl UInt32) String {
+fn const_detail(ast &Ast, decl UInt32) String {
 	ex := ast.rhs(decl).to_int()
 	init := ast.extra[ex + 2]
 	if init == 0 { return "" }
@@ -156,18 +156,18 @@ fn const_detail(ast Ast, decl UInt32) String {
 }
 
 fn symbol(
-	name, detail String, kind Int, range, selection Range, children List[JsonValue]
+	name, detail &String, kind Int, range, selection &Range, children &List[JsonValue]
 ) DocumentSymbol => DocumentSymbol(
 	name.clone(), detail.clone(), kind, range.clone(), selection.clone(),
 	if children.is_empty() { null } else { children.clone() }
 )
 
 // A member of the symbol above it, without detail text.
-fn child(name String, kind Int, range, selection Range) JsonValue => raw(
+fn child(name &String, kind Int, range, selection &Range) JsonValue => raw(
 	encode(Member(name.clone(), kind, range.clone(), selection.clone()))
 )
 
-fn method_child(o Outline, name String, from, end Int) JsonValue {
+fn method_child(o &Outline, name &String, from, end Int) JsonValue {
 	at := o.name_at(from, name) or from
 	stop := if end > at { end } else { at }
 	return raw(encode(Method(
@@ -175,7 +175,7 @@ fn method_child(o Outline, name String, from, end Int) JsonValue {
 	)))
 }
 
-fn receiver_of(ast Ast, decl UInt32) String {
+fn receiver_of(ast &Ast, decl UInt32) String {
 	ex := ast.rhs(decl).to_int()
 	pc := ast.extra[ex + 2].to_int()
 	at := ex + 3 + pc * 2 + 1
@@ -185,7 +185,7 @@ fn receiver_of(ast Ast, decl UInt32) String {
 	return if id == 0 { "" } else { ast.strings.get(id).clone() }
 }
 
-fn declaration(o Outline, ast Ast, decl UInt32, end Int) DocumentSymbol {
+fn declaration(o &Outline, ast &Ast, decl UInt32, end Int) DocumentSymbol {
 	tag := ast.tag(decl)
 	start := ast.span(decl).start.to_int()
 	name := ast.strings.get(ast.lhs(decl)).clone()
@@ -284,7 +284,7 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) DocumentSymbol {
 }
 
 // The first whole-word `name` at or after `from`, across lines.
-fn Outline.find_after(from Int, name String) Int? {
+fn Outline.find_after(from Int, name &String) Int? {
 	bytes := self.source.view_bytes()
 	var line = from
 
@@ -301,7 +301,7 @@ fn Outline.find_after(from Int, name String) Int? {
 }
 
 // The outline of `source` as the elements of a JSON array.
-export fn document_symbols(source String) String {
+export fn document_symbols(source &String) String {
 	ast := parse(0, source)
 	o := Outline(source: source.clone(), starts: line_starts(source))
 	var out = List[DocumentSymbol]()

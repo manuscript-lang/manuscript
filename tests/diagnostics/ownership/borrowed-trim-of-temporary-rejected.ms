@@ -2,7 +2,7 @@
 // conform: phase=check
 // A trim borrows its receiver, and the receiver here is built by `slice` and dropped at the end
 // of the statement, so the list would keep a view of freed text.
-fn firsts(lines List[String]) List[String] {
+fn firsts(lines &List[String]) List[String] {
 	var out = List[String]()
 
 	for line in lines {

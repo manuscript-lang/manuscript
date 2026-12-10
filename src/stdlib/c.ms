@@ -50,7 +50,7 @@ export extern type ConstPtr[T]
 export extern type CFn[F Callable]
 
 // Reports whether both function pointers hold the same address.
-fn CFn[F].equals(other CFn[F]) Bool { ... }
+fn CFn[F].equals(other &CFn[F]) Bool { ... }
 
 // The address as a number, as C's `uintptr_t`. There is no way back: a number
 // never becomes a function pointer.
@@ -66,7 +66,7 @@ fn Ptr[T].read() T { ... }
 // Replaces the C value or C struct at this address with `value` (unaligned). Writing
 // through a dangling pointer is undefined, as in C.
 // ms: effect ffi
-fn Ptr[T].write(value T) Void { ... }
+fn Ptr[T].write(value &T) Void { ... }
 
 // Reinterprets this address as a C function pointer with signature `F`, as C casts the
 // `void*` that `dlsym` returns. The caller vouches that a function of that signature
@@ -79,7 +79,7 @@ fn Ptr[T].to_fn[F Callable]() CFn[F] { ... }
 fn Ptr[T].as_const() ConstPtr[T] { ... }
 
 // Reports whether both pointers hold the same address.
-fn Ptr[T].equals(other Ptr[T]) Bool { ... }
+fn Ptr[T].equals(other &Ptr[T]) Bool { ... }
 
 // The address as a number, as C's `uintptr_t`. There is no way back: a number
 // never becomes a pointer.
@@ -110,7 +110,7 @@ fn ConstPtr[T].copy(count UInt) List[T] {
 }
 
 // Reports whether both pointers hold the same address.
-fn ConstPtr[T].equals(other ConstPtr[T]) Bool { ... }
+fn ConstPtr[T].equals(other &ConstPtr[T]) Bool { ... }
 
 // The address as a number, as C's `uintptr_t`.
 fn ConstPtr[T].address() UInt64 { ... }
@@ -187,7 +187,7 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 // returns C values, and C may call it only on a thread the Manuscript runtime owns;
 // on any other thread the process aborts.
 // ms: effect ffi
-export fn c_fn[F Callable](f F) CFn[F] { ... }
+export fn c_fn[F Callable](f &F) CFn[F] { ... }
 
 // The size in bytes of C value or C struct `T` in C memory layout (`sizeof(T)`).
 export fn c_size[T]() UInt { ... }
@@ -203,12 +203,12 @@ export fn pointer_to[T](var place T) Ptr[T] { ... }
 // Passes the read-only address of C-typed `place` to an `extern fn` call. Valid
 // only as an `extern fn` call argument.
 // ms: effect ffi
-export fn const_pointer_to[T](place T) ConstPtr[T] { ... }
+export fn const_pointer_to[T](place &T) ConstPtr[T] { ... }
 
 // Passes a read-only pointer to the bytes of `bytes` to an `extern fn` call. Valid
 // only as an `extern fn` call argument; empty `Bytes` yields a non-null sentinel.
 // ms: effect ffi
-export fn bytes_ptr(bytes Bytes) ConstPtr[UInt8] { ... }
+export fn bytes_ptr(bytes &Bytes) ConstPtr[UInt8] { ... }
 
 // Passes a mutable pointer to the elements of `list` (`T` must be a C value) to an
 // `extern fn` call. Valid only as an `extern fn` call argument; an empty list
@@ -239,7 +239,7 @@ fn CStr.to_bytes() Bytes {
 fn CStr.pointer() ConstPtr[CChar] { ... }
 
 // Encodes `text` as a NUL-terminated C string, rejecting embedded NUL bytes.
-export fn c_str(text String) CStr! {
+export fn c_str(text &String) CStr! {
 	raw := text.to_bytes()
 	nul := raw.index_of_byte(0)
 	if nul != null {
@@ -270,7 +270,7 @@ fn CWStr.pointer() ConstPtr[UInt16] { ... }
 
 // Encodes `text` as a NUL-terminated UTF-16LE wide string, rejecting embedded NUL
 // bytes.
-export fn c_wstr(text String) CWStr! {
+export fn c_wstr(text &String) CWStr! {
 	raw := text.to_bytes()
 	nul := raw.index_of_byte(0)
 	if nul != null {
@@ -323,7 +323,7 @@ export fn c_wstr(text String) CWStr! {
 // The read-only pointer `index` elements past `p`, with no bounds. Private to this
 // module.
 // ms: effect ffi
-fn const_ptr_at[T](p ConstPtr[T], index UInt) ConstPtr[T] { ... }
+fn const_ptr_at[T](p &ConstPtr[T], index UInt) ConstPtr[T] { ... }
 
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
@@ -351,7 +351,7 @@ fn CMemory[T].get(index UInt) T { ... }
 
 // Writes `value` at `index`; `memory[index] = value` is the same write. Faults if
 // `index` is out of bounds.
-fn var CMemory[T].set(index UInt, value T) Void { ... }
+fn var CMemory[T].set(index UInt, value &T) Void { ... }
 
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {

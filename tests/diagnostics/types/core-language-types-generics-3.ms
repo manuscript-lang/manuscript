@@ -5,11 +5,11 @@ type Box[T] {
 	value T
 }
 
-fn identity[T](value T) T {
+fn identity[T](value &T) T {
 	return value
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
 	return left == right
 }
 

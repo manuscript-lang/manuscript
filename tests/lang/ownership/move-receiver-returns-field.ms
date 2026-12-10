@@ -29,7 +29,7 @@ fn move Yard.first() Door? {
 	return null
 }
 
-fn swap(move y Yard) Yard {
+fn swap(y Yard) Yard {
 	return Yard(y.back, y.front)
 }
 
@@ -51,17 +51,17 @@ fn main() Void {
 	print(f"none {none == null}")
 	swapped := swap(Yard(Door(6), Door(7)))
 	print(f"swapped {swapped.front.id}")
-	back := fn(move y Yard) Door => y.back
+	back := fn(y Yard) Door => y.back
 	kept := back(Yard(Door(8), Door(9)))
 	print(f"lambda {kept.id}")
-	pick := fn(move y Yard, keep Bool) Door? {
+	pick := fn(y Yard, keep Bool) Door? {
 		if keep {
 			return y.front
 		}
 		return null
 	}
 	print(f"lambda none {pick(Yard(Door(10), Door(11)), false) == null}")
-	turn := fn(move y Yard) Yard => Yard(y.back, y.front)
+	turn := fn(y Yard) Yard => Yard(y.back, y.front)
 	turned := turn(Yard(Door(12), Door(13)))
 	print(f"lambda swapped {turned.front.id}")
 }

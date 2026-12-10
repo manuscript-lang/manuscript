@@ -30,7 +30,7 @@ type FmtOptions {
 }
 
 // A path as the report shows it: relative to the working directory when it is below it.
-export fn display_of(path, cwd String) String {
+export fn display_of(path, cwd &String) String {
 	prefix := f"{cwd}/"
 	if path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length())
@@ -39,7 +39,7 @@ export fn display_of(path, cwd String) String {
 	return path.clone()
 }
 
-fn not_found(target String) Error {
+fn not_found(target &String) Error {
 	return Error(
 		f"file not found: {target}; check the path and run from the directory that contains it"
 	)
@@ -48,7 +48,7 @@ fn not_found(target String) Error {
 // The manifests a target stands for: the members of a workspace root (a manifest with
 // `[workspace]` and no `[project]` name), else the target's own manifest; null when the
 // target is not a manifest or a project directory.
-export fn manifests_of(target String, directory Bool) List[Manifest]! {
+export fn manifests_of(target &String, directory Bool) List[Manifest]! {
 	manifest := if directory { join([target.clone(), "ms.toml"]) } else { target.clone() }
 	var found = List[Manifest]()
 	if not manifest.ends_with("ms.toml") or not exists(manifest).get_or(false) {
@@ -69,7 +69,7 @@ export fn manifests_of(target String, directory Bool) List[Manifest]! {
 }
 
 // The `.ms` files one target names, as absolute paths, or why it names none.
-fn target_files(target String) List[String]! {
+fn target_files(target &String) List[String]! {
 	info := stat(target).map_error(cause => not_found(target))?
 	var found = List[String]()
 
@@ -98,11 +98,11 @@ fn target_files(target String) List[String]! {
 	return ok(found)
 }
 
-fn unreadable(message, path String) JsonEntry {
+fn unreadable(message, path &String) JsonEntry {
 	return plain_entry("MSF002", "format", message, path)
 }
 
-fn failed(display, message String) FmtFileOutcome {
+fn failed(display, message &String) FmtFileOutcome {
 	return FmtFileOutcome(
 		display.clone(), "error", true, message.clone(), unreadable(message, display)
 	)
@@ -110,7 +110,7 @@ fn failed(display, message String) FmtFileOutcome {
 
 // The source with its redundant argument labels dropped, or the message saying why that
 // needs checked source.
-fn dropped_labels(path, display, source String) String! {
+fn dropped_labels(path, display, source &String) String! {
 	graph := load_project(path)
 	if graph.is_error() { return error(Error(f"{display}: {graph.err().message}")) }
 
@@ -122,7 +122,7 @@ fn dropped_labels(path, display, source String) String! {
 	return ok(drop_redundant_labels(hir, source))
 }
 
-fn fmt_one(path, display String, check, drop_labels Bool) FmtFileOutcome {
+fn fmt_one(path, display &String, check, drop_labels Bool) FmtFileOutcome {
 	raw := read_file(path).wait()
 	if raw.is_error() { return failed(display, f"ms fmt: cannot read {display}") }
 
@@ -148,7 +148,7 @@ fn fmt_one(path, display String, check, drop_labels Bool) FmtFileOutcome {
 }
 
 // A usage error: the message on stderr and status 2, as the C `ms fmt` reports it.
-fn usage(message String) Int! {
+fn usage(message &String) Int! {
 	void stderr().write(f"{message}\n").get()
 	return ok(2)
 }
@@ -156,7 +156,7 @@ fn usage(message String) Int! {
 // Formats, or with `check` only inspects, the files the targets name; one outcome per
 // file, and one per target that names none.
 export fn fmt_outcomes(
-	targets List[String], check, drop_labels Bool
+	targets &List[String], check, drop_labels Bool
 ) List[FmtFileOutcome]! {
 	cwd := working_directory()?
 	var seen = Set[String]()
@@ -185,7 +185,7 @@ export fn fmt_outcomes(
 	return ok(outcomes)
 }
 
-fn run_fmt(options FmtOptions) Int! {
+fn run_fmt(options &FmtOptions) Int! {
 	var targets = options.targets.clone()
 	if targets.is_empty() and exists("ms.toml").get_or(false) {
 		targets.append("ms.toml")

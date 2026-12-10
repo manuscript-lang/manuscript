@@ -23,7 +23,7 @@ fn rune_size(b UInt8) Int {
 }
 
 // The UTF-16 units of the rune at `at` of `bytes`, and its size in bytes.
-fn rune_width(bytes Bytes, at Int) Position {
+fn rune_width(bytes &Bytes, at Int) Position {
 	size := rune_size(bytes.get(at))
 	if at + size > bytes.length() { return Position(1, 1) }
 	if size == 4 { return Position(2, 4) }
@@ -32,7 +32,7 @@ fn rune_width(bytes Bytes, at Int) Position {
 }
 
 // The UTF-16 length of `source[start, end)`.
-fn utf16_length(source String, start, end Int) Int {
+fn utf16_length(source &String, start, end Int) Int {
 	bytes := source.view_bytes()
 	var length = 0
 	var at = start
@@ -47,7 +47,7 @@ fn utf16_length(source String, start, end Int) Int {
 }
 
 // The line start offsets of `source`.
-export fn line_starts(source String) List[Int] {
+export fn line_starts(source &String) List[Int] {
 	bytes := source.view_bytes()
 	var starts = [0]
 	for i in 0..bytes.length() {
@@ -57,12 +57,12 @@ export fn line_starts(source String) List[Int] {
 }
 
 // The range of bytes `start` to `end` of `source`.
-export fn range_between(source String, starts List[Int], start, end Int) Range => Range(
-	position_at(source, starts, start), position_at(source, starts, end)
-)
+export fn range_between(
+	source &String, starts &List[Int], start, end Int
+) Range => Range(position_at(source, starts, start), position_at(source, starts, end))
 
 // The position of byte `offset` of `source`; an offset past the end is the end.
-export fn position_at(source String, starts List[Int], offset Int) Position {
+export fn position_at(source &String, starts &List[Int], offset Int) Position {
 	at := if offset > source.view_bytes().length() { source.view_bytes().length() } else { offset }
 	var low = 0
 	var high = starts.length()
@@ -83,7 +83,7 @@ export fn position_at(source String, starts List[Int], offset Int) Position {
 // The byte offset of `position` in `source`. With `clamp`, a line past the end is the
 // end and a column past the line's end is the line's end; without it, such a position
 // is `null`.
-export fn offset_at(source String, position Position, clamp Bool) Int? {
+export fn offset_at(source &String, position &Position, clamp Bool) Int? {
 	bytes := source.view_bytes()
 	var at = 0
 
@@ -125,7 +125,7 @@ export fn offset_at(source String, position Position, clamp Bool) Int? {
 }
 
 // `source` with `range` replaced by `text`, or `null` for a range that does not fit the text.
-export fn apply_edit(source String, range Range, text String) String? {
+export fn apply_edit(source &String, range &Range, text &String) String? {
 	start := offset_at(source, range.start, true)
 	end := offset_at(source, range.end, true)
 	if start == null or end == null or end < start { return null }

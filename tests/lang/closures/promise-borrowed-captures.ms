@@ -5,11 +5,11 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn total(xs List[Int]) UInt! {
+fn total(xs &List[Int]) UInt! {
 	return ok(xs.length())
 }
 
-fn run(xs List[Int], name String) UInt! {
+fn run(xs &List[Int], name &String) UInt! {
 	p := promise(() => total(xs))
 	q := promise(() => ok(name.length()))
 	return ok(p.wait()? + q.wait()?)

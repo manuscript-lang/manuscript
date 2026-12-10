@@ -30,7 +30,7 @@ export fn w_fail(var w JsonWriter, code Int) Void {
 	if w.status == MS_STATUS_OK { w.status = code }
 }
 
-export fn w_put_bytes(var w JsonWriter, data Bytes) Void {
+export fn w_put_bytes(var w JsonWriter, data &Bytes) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	n := data.length()
@@ -43,7 +43,7 @@ export fn w_put_bytes(var w JsonWriter, data Bytes) Void {
 	if n > 0 { w.out.append_bytes(data) }
 }
 
-export fn w_put(var w JsonWriter, text String) Void {
+export fn w_put(var w JsonWriter, text &String) Void {
 	w_put_bytes(w, text.view_bytes())
 }
 
@@ -136,7 +136,7 @@ export fn w_undo(var w JsonWriter) Void {
 	)
 }
 
-fn is_line_separator(raw Bytes, n, i UInt) Bool {
+fn is_line_separator(raw &Bytes, n, i UInt) Bool {
 	if raw.get(i).to_int() != 0xE2 or i + 2 >= n { return false }
 	if raw.get(i + 1).to_int() != 0x80 { return false }
 
@@ -144,12 +144,12 @@ fn is_line_separator(raw Bytes, n, i UInt) Bool {
 	return b2 == 0xA8 or b2 == 0xA9
 }
 
-fn is_html_special(raw Bytes, n, i UInt, c Int) Bool {
+fn is_html_special(raw &Bytes, n, i UInt, c Int) Bool {
 	if c == 60 or c == 62 or c == 38 { return true }
 	return is_line_separator(raw, n, i)
 }
 
-fn is_special_byte(raw Bytes, n, i UInt, html_safe Bool) Bool {
+fn is_special_byte(raw &Bytes, n, i UInt, html_safe Bool) Bool {
 	c := raw.get(i).to_int()
 	if c < 32 or c == 34 or c == 92 { return true }
 	if not html_safe { return false }
@@ -157,7 +157,7 @@ fn is_special_byte(raw Bytes, n, i UInt, html_safe Bool) Bool {
 	return is_html_special(raw, n, i, c)
 }
 
-fn find_special(raw Bytes, n, start UInt, html_safe Bool) UInt {
+fn find_special(raw &Bytes, n, start UInt, html_safe Bool) UInt {
 	var i = start
 
 	while i < n {
@@ -185,7 +185,7 @@ fn short_escape(c Int) String {
 
 // Writes the escape for the special byte at `at` and returns where the next plain run
 // starts.
-fn w_escape(var w JsonWriter, raw Bytes, at UInt) UInt {
+fn w_escape(var w JsonWriter, raw &Bytes, at UInt) UInt {
 	c := raw.get(at).to_int()
 	short := short_escape(c)
 
@@ -209,7 +209,7 @@ fn w_escape(var w JsonWriter, raw Bytes, at UInt) UInt {
 }
 
 // A string with nothing to escape is copied whole.
-fn w_quote_plain(var w JsonWriter, raw Bytes, with_colon Bool) Void {
+fn w_quote_plain(var w JsonWriter, raw &Bytes, with_colon Bool) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	n := raw.length()
@@ -227,7 +227,7 @@ fn w_quote_plain(var w JsonWriter, raw Bytes, with_colon Bool) Void {
 	if with_colon { w.out.append(58) }
 }
 
-fn w_quote_escaped(var w JsonWriter, raw Bytes, first UInt, with_colon Bool) Void {
+fn w_quote_escaped(var w JsonWriter, raw &Bytes, first UInt, with_colon Bool) Void {
 	n := raw.length()
 	w_byte(w, 34)
 
@@ -245,7 +245,7 @@ fn w_quote_escaped(var w JsonWriter, raw Bytes, first UInt, with_colon Bool) Voi
 	if with_colon { w_byte(w, 58) }
 }
 
-export fn w_quoted(var w JsonWriter, text String, with_colon Bool) Void {
+export fn w_quoted(var w JsonWriter, text &String, with_colon Bool) Void {
 	raw := text.view_bytes()
 	first := find_special(raw, raw.length(), 0, w.html_safe)
 
@@ -257,7 +257,7 @@ export fn w_quoted(var w JsonWriter, text String, with_colon Bool) Void {
 	w_quote_escaped(w, raw, first, with_colon)
 }
 
-export fn w_key(var w JsonWriter, key String) Void {
+export fn w_key(var w JsonWriter, key &String) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	w_separate(w)
@@ -266,7 +266,7 @@ export fn w_key(var w JsonWriter, key String) Void {
 }
 
 // The end of the run of ASCII digits starting at `i`.
-fn digits_end(raw Bytes, n, i UInt) UInt {
+fn digits_end(raw &Bytes, n, i UInt) UInt {
 	var j = i
 	while j < n and raw.get(j).to_int() >= 48 and raw.get(j).to_int() <= 57 {
 		j += 1
@@ -275,7 +275,7 @@ fn digits_end(raw Bytes, n, i UInt) UInt {
 }
 
 // The end of the integer part, or `NO_POS` when there is none.
-fn number_int_end(raw Bytes, n, i UInt) UInt {
+fn number_int_end(raw &Bytes, n, i UInt) UInt {
 	if i >= n { return NO_POS }
 	if raw.get(i).to_int() == 48 { return i + 1 }
 
@@ -284,7 +284,7 @@ fn number_int_end(raw Bytes, n, i UInt) UInt {
 }
 
 // The end of the optional `.digits` part, or `NO_POS` when the dot has no digits.
-fn number_frac_end(raw Bytes, n, i UInt) UInt {
+fn number_frac_end(raw &Bytes, n, i UInt) UInt {
 	if i >= n or raw.get(i).to_int() != 46 { return i }
 
 	end := digits_end(raw, n, i + 1)
@@ -292,7 +292,7 @@ fn number_frac_end(raw Bytes, n, i UInt) UInt {
 }
 
 // The end of the optional exponent, or `NO_POS` when it has no digits.
-fn number_exp_end(raw Bytes, n, i UInt) UInt {
+fn number_exp_end(raw &Bytes, n, i UInt) UInt {
 	if i >= n { return i }
 
 	e := raw.get(i).to_int()
@@ -309,7 +309,7 @@ fn number_exp_end(raw Bytes, n, i UInt) UInt {
 	return if end == start { NO_POS } else { end }
 }
 
-fn valid_json_number(text String) Bool {
+fn valid_json_number(text &String) Bool {
 	raw := text.view_bytes()
 	n := raw.length()
 	var i UInt = 0
@@ -324,7 +324,7 @@ fn valid_json_number(text String) Bool {
 	return i == n
 }
 
-export fn w_number_text(var w JsonWriter, s String) Void {
+export fn w_number_text(var w JsonWriter, s &String) Void {
 	if not valid_json_number(s) {
 		w_fail(w, MS_STATUS_INVALID_DATA)
 		return

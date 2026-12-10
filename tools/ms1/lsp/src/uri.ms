@@ -9,7 +9,7 @@ fn hex_value(b UInt8) Int {
 	return -1
 }
 
-fn unescape(text String) String? {
+fn unescape(text &String) String? {
 	bytes := text.view_bytes()
 	var out = BytesBuilder()
 	var at = 0
@@ -37,10 +37,10 @@ fn unescape(text String) String? {
 }
 
 // Whether `uri` uses the `manuscript-stdlib:` scheme of the bundled modules.
-export fn is_standard_library(uri String) Bool => uri.starts_with("manuscript-stdlib:")
+export fn is_standard_library(uri &String) Bool => uri.starts_with("manuscript-stdlib:")
 
 // The path a `file:` URI names, or `null` for another scheme or a bad escape.
-export fn uri_to_path(uri String) String? {
+export fn uri_to_path(uri &String) String? {
 	if not uri.lower().starts_with("file:") { return null }
 
 	var rest = uri.slice(5, uri.length())
@@ -92,7 +92,7 @@ fn hex_byte(b UInt8) String {
 }
 
 // The `file:` URI of `path`.
-export fn path_to_uri(path String) String {
+export fn path_to_uri(path &String) String {
 	bytes := path.view_bytes()
 	var out = BytesBuilder()
 	out.append_bytes("file://".to_bytes())
@@ -115,7 +115,7 @@ export fn path_to_uri(path String) String {
 
 // The module name of a `manuscript-stdlib:` URI (`manuscript-stdlib:///bytes.ms` names
 // `bytes.ms`), or `null` for another scheme or a malformed URI.
-export fn standard_module(uri String) String? {
+export fn standard_module(uri &String) String? {
 	scheme := "manuscript-stdlib:"
 	if not uri.starts_with(scheme) { return null }
 

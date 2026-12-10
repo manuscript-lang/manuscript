@@ -33,11 +33,11 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
+fn chunked(data &Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data.clone(), size, 0))
 }
 
-fn read_parts(body Bytes, size UInt, max_part_bytes UInt? = null) List[Part]! {
+fn read_parts(body &Bytes, size UInt, max_part_bytes UInt? = null) List[Part]! {
 	var parts = multipart_parts(chunked(body, size), "XyZ", max_part_bytes)
 	var out List[Part] = []
 
@@ -164,7 +164,7 @@ test "padded multipart sections retain exact raw budget boundary" {
 }
 
 // Replaces the byte at `at` with `value`.
-fn with_byte(data Bytes, at, value UInt) Bytes {
+fn with_byte(data &Bytes, at, value UInt) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(data.slice(0, at).get_or("".to_bytes()))
 	out.append(value.to_uint8() or 0)
@@ -173,7 +173,7 @@ fn with_byte(data Bytes, at, value UInt) Bytes {
 }
 
 // Compares the two parsers on one body: the same error kind, or the same parts.
-fn agree(body Bytes, size UInt) String {
+fn agree(body &Bytes, size UInt) String {
 	whole := parse_multipart(body.clone(), "XyZ")
 	stream := read_parts(body.clone(), size)
 
@@ -222,7 +222,7 @@ test "parts and parse_multipart agree on corrupted and truncated bodies" {
 	}
 }
 
-fn empty_chunks(data Bytes, size UInt) List[Bytes] {
+fn empty_chunks(data &Bytes, size UInt) List[Bytes] {
 	var chunks List[Bytes] = []
 	var at UInt = 0
 

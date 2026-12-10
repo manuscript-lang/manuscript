@@ -5,9 +5,9 @@
 // of `==` or `!=`.
 fn fail() Int! => error(Error("no"))
 
-fn generic[T](move cause Error) T! => error(cause)
+fn generic[T](cause Error) T! => error(cause)
 
-fn take(r Int!) Bool => r.is_ok()
+fn take(r &Int!) Bool => r.is_ok()
 
 fn main() Void {
 	r Int! := error(Error("x"))

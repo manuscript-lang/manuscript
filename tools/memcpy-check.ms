@@ -19,7 +19,7 @@ import (
 )
 
 // The copies in one module of IR text.
-fn copies(ir String) Int {
+fn copies(ir &String) Int {
 	var count = 0
 	for line in ir.split("\n") {
 		if (
@@ -34,7 +34,7 @@ fn copies(ir String) Int {
 
 // Builds one budget line's program and compares its copy count with the budget. True
 // when it is over budget or does not build.
-fn over_budget(ms, root, program String, allowed Int) Bool {
+fn over_budget(ms, root, program &String, allowed Int) Bool {
 	out := run(
 		ms.clone(), ["build", "--emit", "ir", f"{root}/{program}", "--opt"],
 		RunOptions(timeout: seconds(120))

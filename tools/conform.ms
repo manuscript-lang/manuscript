@@ -60,22 +60,22 @@ selection (list, stats, diff):
   --jobs N   parallel fixtures (default: every processor, at most 8)
 """
 
-fn corpus_of(root String, args Args) String {
+fn corpus_of(root &String, args &Args) String {
 	return one(args, "corpus", f"{root}/tests")
 }
 
-fn list_command(corpus String, filter Filter) Int {
+fn list_command(corpus &String, filter &Filter) Int {
 	for fx in select(corpus, filter) {
 		print(f"{fx.id}\t{fx.phase}\t{fx.tags.join(",")}")
 	}
 	return 0
 }
 
-fn count_of(counts Map[String, Int], key String) Int {
+fn count_of(counts &Map[String, Int], key &String) Int {
 	return counts.get(key) or 0
 }
 
-fn stats_command(corpus String, filter Filter) Int {
+fn stats_command(corpus &String, filter &Filter) Int {
 	chosen := select(corpus, filter)
 	phases := ["parse", "check", "run", "test"]
 	var by_phase = Map[String, Int]()
@@ -121,7 +121,7 @@ fn stats_command(corpus String, filter Filter) Int {
 }
 
 // The problems of one fixture's tags and its recorded expectation.
-fn fixture_problems(fx Fixture) List[String] {
+fn fixture_problems(fx &Fixture) List[String] {
 	var problems = List[String]()
 	if fx.tags.is_empty() {
 		problems.append(f"{fx.id}: no tags")
@@ -139,7 +139,7 @@ fn fixture_problems(fx Fixture) List[String] {
 }
 
 // The problems of the sidecar a fixture records its expectation in.
-fn expectation_problems(fx Fixture) List[String] {
+fn expectation_problems(fx &Fixture) List[String] {
 	text := read_text(fx.sidecar)
 	if text == "" { return [f"{fx.id}: no recorded expectation at {fx.sidecar}"] }
 
@@ -158,7 +158,7 @@ fn expectation_problems(fx Fixture) List[String] {
 }
 
 // The `duplicate id` problems: two fixtures with the same id and phase.
-fn duplicate_problems(fixtures List[Fixture]) List[String] {
+fn duplicate_problems(fixtures &List[Fixture]) List[String] {
 	var seen = Set[String]()
 	var problems = List[String]()
 
@@ -172,7 +172,7 @@ fn duplicate_problems(fixtures List[Fixture]) List[String] {
 }
 
 // Expectation files that no fixture owns (outside project directories).
-fn orphan_problems(corpus String, sidecars List[String]) List[String] {
+fn orphan_problems(corpus &String, sidecars &List[String]) List[String] {
 	roots := project_roots(corpus)
 	var problems = List[String]()
 
@@ -189,7 +189,7 @@ fn orphan_problems(corpus String, sidecars List[String]) List[String] {
 }
 
 // Problems with fixture metadata and expectation files, one per line.
-fn lint_command(corpus String) Int {
+fn lint_command(corpus &String) Int {
 	everything := select(corpus, filter_of(parse_args([])))
 	var problems = duplicate_problems(everything.clone())
 	for fx in everything {
@@ -213,7 +213,7 @@ fn lint_command(corpus String) Int {
 }
 
 // The text of a project directory's sources, for its import tier.
-fn project_text(dir String) String {
+fn project_text(dir &String) String {
 	var text = ""
 	for entry in glob(dir, GlobOptions(patterns: ["**/*.ms", "ms.toml"])).get_or([]) {
 		text += read_text(f"{dir}/{entry.path}") + "\n"
@@ -222,7 +222,7 @@ fn project_text(dir String) String {
 }
 
 // Rewrites the tier tag of one fixture from its imports; false when it already has it.
-fn retag_one(fx Fixture) Bool {
+fn retag_one(fx &Fixture) Bool {
 	meta_path := if fx.is_dir { f"{fx.path}/conform.meta" } else { fx.path.clone() }
 	source := read_text(meta_path)
 	if source == "" { return false }
@@ -254,7 +254,7 @@ fn retag_one(fx Fixture) Bool {
 	return true
 }
 
-fn retag_command(corpus String) Int {
+fn retag_command(corpus &String) Int {
 	changed := select(corpus, filter_of(parse_args([]))).filter(
 		fx => retag_one(fx.clone())
 	).length()
@@ -264,7 +264,7 @@ fn retag_command(corpus String) Int {
 
 // What the command line asked for, or why it cannot be run: the exit status to stop
 // with.
-fn parse_command(words List[String]) Int? {
+fn parse_command(words &List[String]) Int? {
 	if words.is_empty() {
 		print(USAGE)
 		return 64
@@ -279,7 +279,7 @@ fn parse_command(words List[String]) Int? {
 }
 
 // Runs the corpus command `command`.
-fn run_command(command, root, corpus String, filter Filter, args Args) Int {
+fn run_command(command, root, corpus &String, filter &Filter, args &Args) Int {
 	if command == "list" { return list_command(corpus, filter) }
 	if command == "stats" { return stats_command(corpus, filter) }
 	if command == "lint" { return lint_command(corpus) }

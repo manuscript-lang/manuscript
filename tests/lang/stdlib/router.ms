@@ -26,32 +26,32 @@ import (
 	read_to_end from "./support/conn.ms",
 )
 
-fn get(path String) HttpRequest {
+fn get(path &String) HttpRequest {
 	return request(HttpMethod.Get, path)
 }
 
-fn request(method HttpMethod, path String) HttpRequest {
+fn request(method &HttpMethod, path &String) HttpRequest {
 	return HttpRequest(
 		method: method.clone(), path: path.clone(), query: "", headers: headers(),
 		body: "".to_bytes()
 	)
 }
 
-fn say(move label String) fn(var HttpExchange, RouteParams) Void! {
+fn say(label String) fn(var HttpExchange, &RouteParams) Void! {
 	return (var exchange, params) => reply(exchange, text(200, label.clone()))
 }
 
-fn show(var exchange HttpExchange, params RouteParams) Void! {
+fn show(var exchange HttpExchange, params &RouteParams) Void! {
 	id := params.get_or("id", "-")
 	rest := params.get_or("rest", "-")
 	return reply(exchange, text(200, f"{id}|{rest}"))
 }
 
-fn body_of(response HttpResponse) String {
+fn body_of(response &HttpResponse) String {
 	return response.body.decode_utf8() or ""
 }
 
-fn allow_of(response HttpResponse) String {
+fn allow_of(response &HttpResponse) String {
 	values := response.headers.get_all("Allow")
 	return values.join(",")
 }
@@ -111,7 +111,7 @@ test "HEAD is answered from the GET route without a body" {
 	expect_equal(response.body.length(), 0)?
 }
 
-fn stream_parts(var exchange HttpExchange, params RouteParams) Void! {
+fn stream_parts(var exchange HttpExchange, params &RouteParams) Void! {
 	exchange.send_headers(200, headers())?
 	exchange.write("one")?
 	exchange.write("two")?
@@ -142,7 +142,7 @@ test "the first matching route wins" {
 	expect_equal(body_of(r.call(get("/a/b"))?), "param")?
 }
 
-fn head_reply(var exchange HttpExchange, params RouteParams) Void! {
+fn head_reply(var exchange HttpExchange, params &RouteParams) Void! {
 	return reply(exchange, text(202, "head"))
 }
 
@@ -170,12 +170,12 @@ test "invalid and duplicate patterns are rejected" {
 	r.post("/a/:y", say("y")).get()
 }
 
-fn tag(move label String) fn(var HttpExchange, fn(var HttpExchange) Void!) Void! {
+fn tag(label String) fn(var HttpExchange, fn(var HttpExchange) Void!) Void! {
 	return (var exchange, next) => tagged(label.clone(), exchange, next)
 }
 
 fn tagged(
-	label String,
+	label &String,
 	var exchange HttpExchange,
 	next fn(var HttpExchange) Void!
 ) Void! {
@@ -185,7 +185,7 @@ fn tagged(
 	return next(exchange)
 }
 
-fn trail(var exchange HttpExchange, params RouteParams) Void! {
+fn trail(var exchange HttpExchange, params &RouteParams) Void! {
 	values := exchange.headers().get_all("X-Trail")
 	return reply(exchange, text(200, values.join(">")))
 }
@@ -217,7 +217,7 @@ test "middleware may answer without calling the rest" {
 	expect_equal(response.status, 401)?
 }
 
-fn fail(var exchange HttpExchange, params RouteParams) Void! {
+fn fail(var exchange HttpExchange, params &RouteParams) Void! {
 	return error(Error("boom", kind: "EIO"))
 }
 
@@ -233,7 +233,7 @@ test "a handler that sends nothing answers 204" {
 	expect_equal((r.call(get("/n"))?).status, 204)?
 }
 
-fn whole_response(var exchange HttpExchange, params RouteParams) Void! {
+fn whole_response(var exchange HttpExchange, params &RouteParams) Void! {
 	body := if exchange.path() == "/empty" { "" } else { "done" }
 	whole := text(200, body)
 	exchange.send(whole.status, whole.headers, whole.body)?
@@ -257,7 +257,7 @@ test "a whole in-process response rejects subsequent writes" {
 	expect_equal(body_of(r.call(get("/empty"))?), "")?
 }
 
-fn small_reads(var exchange HttpExchange, params RouteParams) Void! {
+fn small_reads(var exchange HttpExchange, params &RouteParams) Void! {
 	first := exchange.read(1)?
 	second := exchange.read(2)?
 	end := exchange.read(1)?
@@ -277,7 +277,7 @@ test "in-process reads retain the unread body after a bounded chunk" {
 	expect_equal(body_of(response), "a|bc|true")?
 }
 
-fn read_sizes(var exchange HttpExchange, params RouteParams) Void! {
+fn read_sizes(var exchange HttpExchange, params &RouteParams) Void! {
 	limit UInt? := if params.get_or("mode", "") == "default" { null } else { 100000 }
 	first := exchange.read(limit)?
 	second := exchange.read(limit)?
@@ -300,7 +300,7 @@ test "in-process reads cap default and explicit chunks at 65536 bytes" {
 	}
 }
 
-fn read_empty(var exchange HttpExchange, params RouteParams) Void! {
+fn read_empty(var exchange HttpExchange, params &RouteParams) Void! {
 	first := exchange.read()?
 	second := exchange.read()?
 	return reply(exchange, text(200, f"{(first == null)}|{(second == null)}"))
@@ -312,7 +312,7 @@ test "in-process reads report EOF immediately for an empty body" {
 	expect_equal(body_of(r.call(get("/"))?), "true|true")?
 }
 
-fn invalid_reads(var exchange HttpExchange, params RouteParams) Void! {
+fn invalid_reads(var exchange HttpExchange, params &RouteParams) Void! {
 	limit_list List[UInt] := [0]
 
 	for limit in limit_list {
@@ -408,11 +408,11 @@ type Answer {
 	count Int
 }
 
-fn answer(var exchange HttpExchange, params RouteParams) Void! {
+fn answer(var exchange HttpExchange, params &RouteParams) Void! {
 	return reply(exchange, json(201, Answer(name: "ok", count: 2))?)
 }
 
-fn moved(var exchange HttpExchange, params RouteParams) Void! {
+fn moved(var exchange HttpExchange, params &RouteParams) Void! {
 	return reply(exchange, redirect("/elsewhere")?)
 }
 
@@ -431,12 +431,12 @@ test "json and redirect build responses" {
 	expect_equal(moved_to.headers.get_all("Location").join(","), "/elsewhere")?
 }
 
-fn echo_id(var exchange HttpExchange, params RouteParams) Void! {
+fn echo_id(var exchange HttpExchange, params &RouteParams) Void! {
 	seen := exchange.headers().get_all("X-Request-Id")
 	return reply(exchange, text(200, seen.join(",")))
 }
 
-fn id_of(response HttpResponse) String {
+fn id_of(response &HttpResponse) String {
 	return response.headers.get_all("X-Request-Id").join(",")
 }
 
@@ -466,11 +466,11 @@ type Sink {
 	path String
 }
 
-fn Sink.write(data String) Void! {
+fn Sink.write(data &String) Void! {
 	return append_file(self.path, data).wait()
 }
 
-fn Sink.write_bytes(data Bytes) Void! {
+fn Sink.write_bytes(data &Bytes) Void! {
 	return self.write(data.decode_utf8() or "")
 }
 
@@ -484,7 +484,7 @@ fn Sink.duplicate() Transport! {
 
 fn move Sink.close() Void! { return ok() }
 
-fn logged(path String) String {
+fn logged(path &String) String {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.decode_utf8() or "" }
 
@@ -509,7 +509,7 @@ test "access_log writes one record per request" {
 	expect_equal(text_out.lines().length(), 2)?
 }
 
-fn no_content(var exchange HttpExchange, params RouteParams) Void! {
+fn no_content(var exchange HttpExchange, params &RouteParams) Void! {
 	return exchange.send(204, headers(), "ignored".to_bytes())
 }
 

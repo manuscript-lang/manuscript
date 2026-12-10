@@ -10,19 +10,19 @@ type Counter {
 }
 
 interface Defaults {
-	var fn add_default(move key String, value UInt) Void
-	var fn add_default_from(move key String, create fn(String) UInt) Void
+	var fn add_default(key String, value UInt) Void
+	var fn add_default_from(key String, create fn(&String) UInt) Void
 }
 
 type DefaultAdapter {
 	values Map[String, UInt]
 }
 
-fn var DefaultAdapter.add_default(move key String, value UInt) Void {
+fn var DefaultAdapter.add_default(key String, value UInt) Void {
 	self.values.add_default(key, value)
 }
 
-fn var DefaultAdapter.add_default_from(move key String, create fn(String) UInt) Void {
+fn var DefaultAdapter.add_default_from(key String, create fn(&String) UInt) Void {
 	self.values.add_default_from(key, create)
 }
 
@@ -31,7 +31,7 @@ fn eager(var counter Counter) UInt {
 	return 99
 }
 
-fn key_length(key String) UInt => key.length()
+fn key_length(key &String) UInt => key.length()
 
 test "default insertion keeps eager and lazy calls and receiver identity" {
 	var values = Map[String, UInt]()
@@ -43,7 +43,7 @@ test "default insertion keeps eager and lazy calls and receiver identity" {
 	values.add("b", 2)
 	expect_equal(values.keys(), ["a", "b"])?
 
-	lazy fn(move String, fn(String) UInt) Void := values.add_default_from
+	lazy fn(String, fn(&String) UInt) Void := values.add_default_from
 	lazy("a", key_length)
 	lazy("ccc", key_length)
 	values.add_default("d", 4)
@@ -58,7 +58,7 @@ test "default insertion keeps eager and lazy calls and receiver identity" {
 	expect_false(values.contains("copy") or not copy.contains("copy"))?
 	expect_equal(values.keys(), ["a", "b", "ccc", "d"])?
 
-	legacy fn(move String, move UInt) Void := values.add_default
+	legacy fn(String, UInt) Void := values.add_default
 	legacy("a", 100)
 	values.add_default_from("ff", key_length)
 	expect_false(counter.calls != 1 or values.get("a") != 1)?
@@ -70,7 +70,7 @@ test "byte builders keep Void mutation function types" {
 	append_byte fn(UInt8) Void := bytes.append
 	append_byte(65)
 
-	concat_bytes fn(Bytes) Void := bytes.append_bytes
+	concat_bytes fn(&Bytes) Void := bytes.append_bytes
 	concat_bytes("B".to_bytes())
 	expect_false(bytes.build() != "AB".to_bytes())?
 }

@@ -458,7 +458,10 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
   MsParams params = {0};
   MsTypeRef *result = NULL;
   bool variadic = false;
-  if (!parse_need(p, MS_T_Fn) || !fn_header(p, true, true, &name, &tps, &params, &result, &variadic))
+  p->extern_params = true;
+  const bool header = parse_need(p, MS_T_Fn) && fn_header(p, true, true, &name, &tps, &params, &result, &variadic);
+  p->extern_params = false;
+  if (!header)
     return false;
   if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "from"))
     return parse_fail(p, parse_peek(p),

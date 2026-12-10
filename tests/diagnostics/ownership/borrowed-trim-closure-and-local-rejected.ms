@@ -2,7 +2,7 @@
 // conform: phase=check
 // A trimmed text borrows its receiver: a closure cannot answer one for `map` to store, and a
 // function cannot return one of its own local, which dies at the return.
-fn of_closure(lines List[String]) List[String] {
+fn of_closure(lines &List[String]) List[String] {
 	return lines.map(line => line.trim())
 }
 

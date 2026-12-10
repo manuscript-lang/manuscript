@@ -35,11 +35,11 @@ fn repeated_headers() HttpHeaders! {
 	return ok(fields)
 }
 
-fn header_failure(message String) HttpResponse {
+fn header_failure(message &String) HttpResponse {
 	return HttpResponse(status: 500, headers: headers(), body: message.to_bytes())
 }
 
-fn handle_headers(request HttpRequest) HttpResponse {
+fn handle_headers(request &HttpRequest) HttpResponse {
 	if request.method != HttpMethod.Get {
 		return header_failure("typed request method")
 	}
@@ -201,7 +201,7 @@ fn cookie_handler(var exchange HttpExchange) Void! {
 	return exchange.send(200, fields, cookie.to_bytes())
 }
 
-fn echoed_cookie(client HttpClient, url String) String! {
+fn echoed_cookie(client &HttpClient, url &String) String! {
 	var response = client.request(
 		HttpMethod.Get, url, options: RequestOptions(timeout: 3.seconds())
 	)?

@@ -3,7 +3,7 @@
 // conform: origin=type-aliases
 type Bad[T] = List[T]
 
-fn f(x Bad) Int {
+fn f(x &Bad) Int {
 	return 0
 }
-// expect-error: MS3000 6:8 alias Bad takes 1 type arguments, found 0; write Bad[T1]
+// expect-error: MS3000 6:9 alias Bad takes 1 type arguments, found 0; write Bad[T1]

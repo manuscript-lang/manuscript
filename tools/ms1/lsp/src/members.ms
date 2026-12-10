@@ -25,7 +25,7 @@ export type MemberHit {
 }
 
 // The member name written at `offset`.
-export fn member_at(ast Ast, source String, offset Int) MemberHit? {
+export fn member_at(ast &Ast, source &String, offset Int) MemberHit? {
 	for id in 1..ast.tags.length() {
 		node := id.to_uint32() or 0
 		if ast.tag(node) != NK_MEMBER { continue }
@@ -55,7 +55,7 @@ export fn member_at(ast Ast, source String, offset Int) MemberHit? {
 }
 
 // The type of `self` in the method around bytes `a..b`: its first parameter.
-export fn receiver_type_at(hir HirModule, file UInt32, a, b Int) UInt32? {
+export fn receiver_type_at(hir &HirModule, file UInt32, a, b Int) UInt32? {
 	var best UInt32? = null
 	var width = 0
 
@@ -78,7 +78,7 @@ export fn receiver_type_at(hir HirModule, file UInt32, a, b Int) UInt32? {
 }
 
 // The first checked expression written exactly over `start..end`, its type.
-export fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
+export fn type_over(hir &HirModule, file, start, end UInt32) UInt32? {
 	for id in 1..hir.tags.length() {
 		span := hir.spans[id]
 		if span.file == file and span.start == start and span.end == end {
@@ -91,7 +91,7 @@ export fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
 
 // The type of the value written over `start..end` that a member is taken from: a
 // nullable value has been tested by then, so it is the type inside.
-export fn receiver_type(hir HirModule, file, start, end UInt32) UInt32? {
+export fn receiver_type(hir &HirModule, file, start, end UInt32) UInt32? {
 	ty := type_over(hir, file, start, end)
 	if ty == null { return null }
 
@@ -99,7 +99,7 @@ export fn receiver_type(hir HirModule, file, start, end UInt32) UInt32? {
 }
 
 // `List[Int]?` is received by `List`, and `Int!` by `Result`.
-export fn receiver_name(shown String) String {
+export fn receiver_name(shown &String) String {
 	var name = shown.clone()
 	while name.ends_with("?") {
 		name = name.slice(0, name.length() - 1).clone()
@@ -113,7 +113,7 @@ export fn receiver_name(shown String) String {
 
 // The declaration of a bundled method, with the effects of one the standard library
 // writes in Manuscript.
-fn bundled_method(site MethodSite, receiver String) String? {
+fn bundled_method(site &MethodSite, receiver &String) String? {
 	shown := site_declaration(site, receiver)
 	if shown == null or site.operation { return shown }
 
@@ -125,7 +125,7 @@ fn bundled_method(site MethodSite, receiver String) String? {
 
 // The declaration of method `receiver.name` in a module of the project or in the
 // bundled modules.
-fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? {
+fn method_text(graph &ProjectGraph, std &StdIndex, receiver, name &String) String? {
 	for module in graph.modules {
 		for decl in module.ast.decls {
 			if module.ast.tag(decl) != NK_FN_DECL { continue }
@@ -148,7 +148,9 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.
 // The type of the value in front of the member `hit`.
-export fn member_receiver(hir HirModule, file UInt32, ast Ast, hit MemberHit) UInt32? {
+export fn member_receiver(
+	hir &HirModule, file UInt32, ast &Ast, hit &MemberHit
+) UInt32? {
 	target := ast.span(ast.lhs(hit.node))
 	found := receiver_type(hir, file, target.start, target.end)
 	if found != null { return found }
@@ -163,7 +165,8 @@ export fn member_receiver(hir HirModule, file UInt32, ast Ast, hit MemberHit) UI
 }
 
 export fn member_text(
-	graph ProjectGraph, hir HirModule, std StdIndex, file UInt32, ast Ast, hit MemberHit
+	graph &ProjectGraph, hir &HirModule, std &StdIndex, file UInt32, ast &Ast,
+	hit &MemberHit
 ) String? {
 	ty := member_receiver(hir, file, ast, hit)
 	if ty == null { return null }

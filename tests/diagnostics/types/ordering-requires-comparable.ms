@@ -9,7 +9,7 @@ enum Color {
 	Blue
 }
 
-fn later[T](left, right T) Bool {
+fn later[T](left, right &T) Bool {
 	return left > right
 }
 

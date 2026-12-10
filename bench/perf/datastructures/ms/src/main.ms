@@ -10,15 +10,15 @@ type Rec {
 	key, id Int
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn since(started Instant) Int {
+fn since(started &Instant) Int {
 	return monotonic().difference(started).to_nanoseconds()
 }
 
-fn report(name String, ops Int, started Instant) Void {
+fn report(name &String, ops Int, started &Instant) Void {
 	say(f"{name} {ops} {since(started)}\n")
 }
 
@@ -80,7 +80,7 @@ fn bench_list_sort_cmp(n Int) Int {
 	}
 
 	t := monotonic()
-	s := l.sorted(compare: fn(a, b Rec) Int => a.key - b.key)
+	s := l.sorted(compare: fn(a, b &Rec) Int => a.key - b.key)
 	report("list_sort_cmp", n, t)
 	return s[0].id
 }

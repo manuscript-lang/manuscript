@@ -51,7 +51,7 @@ fn names_local_unsafely(op UInt8) Bool {
 	)
 }
 
-fn count_uses(f MirFunc) SplitUses {
+fn count_uses(f &MirFunc) SplitUses {
 	var u = SplitUses(
 		reads: f.ops.map(o => 0), others: f.ops.map(o => 0),
 		stored_to: f.ops.map(o => -1), stored: f.ops.map(o => 0),
@@ -128,7 +128,7 @@ fn count_uses(f MirFunc) SplitUses {
 
 // Whether local `l` holds only the list `v`, and everything that loads it only reads
 // it.
-fn local_only_read(f MirFunc, u SplitUses, l Int, v UInt32) Bool {
+fn local_only_read(f &MirFunc, u &SplitUses, l Int, v UInt32) Bool {
 	if u.pinned[l] or u.stores[l] != 1 or u.stored[v.to_int()] != 1 { return false }
 	if l < f.local_is_ptr.length() and f.local_is_ptr[l] { return false }
 
@@ -137,7 +137,7 @@ fn local_only_read(f MirFunc, u SplitUses, l Int, v UInt32) Bool {
 
 // Whether the source string `src` stays alive and unmodified for the entire function,
 // so zero-copy view pieces returned by `msrt_string_split_view_into` cannot dangle.
-fn source_outlives_split(f MirFunc, u SplitUses, src UInt32) Bool {
+fn source_outlives_split(f &MirFunc, u &SplitUses, src UInt32) Bool {
 	if src == MIR_NONE { return false }
 
 	si := src.to_int()

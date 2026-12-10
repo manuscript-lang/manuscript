@@ -165,7 +165,7 @@ fn var DurationScan.component() Void! {
 // `EBADMSG`, a value outside the `Int` range `ERANGE`.
 // Where the components of duration text start, after an optional sign; text with no
 // components is invalid.
-fn digits_start(data Bytes) UInt! {
+fn digits_start(data &Bytes) UInt! {
 	if data.is_empty() { return error(invalid_data()) }
 
 	first := data.get(0).to_int()
@@ -175,7 +175,7 @@ fn digits_start(data Bytes) UInt! {
 	return ok(pos)
 }
 
-export fn parse_duration_nanos(text String) Int! {
+export fn parse_duration_nanos(text &String) Int! {
 	data := text.to_bytes()
 	size := data.length()
 	pos := digits_start(data)?

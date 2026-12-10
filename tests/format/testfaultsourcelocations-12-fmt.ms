@@ -2,7 +2,7 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/fault_locations_test.go:111 TestFaultSourceLocations
 
-fn crash(cause Error) UInt {
+fn crash(cause &Error) UInt {
 	return 1 / "".length()
 }
 
@@ -12,7 +12,7 @@ export fn main() Int {
 }
 // expect-format: rewritten
 // expect-formatted:
-// expect-formatted: fn crash(cause Error) UInt {
+// expect-formatted: fn crash(cause &Error) UInt {
 // expect-formatted: \treturn 1 / "".length()
 // expect-formatted: }
 // expect-formatted:

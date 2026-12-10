@@ -3,7 +3,7 @@
 // conform: origin=bitwise operators: & | ^ ~ << >> >>> over every integer type
 // Precedence puts shifts below `+` and above `&`, then `^`, then `|`, so a mask test needs no parentheses.
 // A shift by 64 or more leaves 0 (or the sign for `>>`); a sized type wraps what it shifts out.
-fn show(label String, value Int) Void {
+fn show(label &String, value Int) Void {
 	print(f"{label} {value}\n")
 }
 

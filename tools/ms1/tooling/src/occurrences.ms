@@ -49,7 +49,7 @@ export type ImportName {
 }
 
 // The names the imports of `ast` bind, in source order.
-export fn import_names(ast Ast, source String) List[ImportName] {
+export fn import_names(ast &Ast, source &String) List[ImportName] {
 	var out = List[ImportName]()
 	var from = 0
 
@@ -126,11 +126,11 @@ fn is_word(b UInt8) Bool {
 
 // The offset of the first identifier token spelled `name` at or after `from`, or -1:
 // unlike `find_name`, it does not stop at the name in a comment or string.
-export fn find_identifier(source String, from Int, name String) Int {
+export fn find_identifier(source &String, from Int, name &String) Int {
 	return identifier_in(lex(0, source).tokens, source, from, name)
 }
 
-fn identifier_in(tokens TokenList, source String, from Int, name String) Int {
+fn identifier_in(tokens &TokenList, source &String, from Int, name &String) Int {
 	for i in 0..tokens.kinds.length() {
 		a := tokens.starts[i].to_int()
 		if a < from or tokens.kinds[i] != TK_IDENT { continue }
@@ -141,7 +141,7 @@ fn identifier_in(tokens TokenList, source String, from Int, name String) Int {
 }
 
 // The offset of the first whole-word `name` at or after `from`, or -1.
-export fn find_name(source String, from Int, name String) Int {
+export fn find_name(source &String, from Int, name &String) Int {
 	bytes := source.view_bytes()
 	want := name.view_bytes()
 	if want.length() == 0 { return -1 }
@@ -186,7 +186,7 @@ type Resolver {
 	visible List[Occurrence] = []
 }
 
-fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
+fn var Resolver.declare(name &String, start, end Int, kind UInt8) Void {
 	self.out.append(Occurrence(
 		start: start, end: end, name: name.clone(), def_start: start, def_end: end,
 		kind: kind
@@ -216,7 +216,7 @@ fn var Resolver.see() Void {
 	}
 }
 
-fn var Resolver.use(name String, start, end Int) Void {
+fn var Resolver.use(name &String, start, end Int) Void {
 	if not self.probe.is_empty() and name == self.probe { self.see() }
 
 	var i = self.scopes.length() - 1
@@ -411,7 +411,7 @@ fn var Resolver.walk_types() Void {
 // A use of type `name` written at `at` inside top-level declaration `decl` (or 0): a
 // type parameter of it, a top-level or imported name, or a name nothing declares here
 // (a built-in type; its `def_start` is -1).
-fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
+fn var Resolver.type_use(name &String, at Int, decl UInt32) Void {
 	if not self.probe.is_empty() and name == self.probe { self.see() }
 
 	end := at + name.view_bytes().length()
@@ -454,7 +454,7 @@ fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
 
 // Where the type declared in this file gives the parameter that method `decl` names
 // `name` in its receiver (`fn Box[T].keep()` for `type Box[T]`), or -1.
-fn Resolver.receiver_param(decl UInt32, name String) Int {
+fn Resolver.receiver_param(decl UInt32, name &String) Int {
 	if self.ast.tag(decl) != NK_FN_DECL { return -1 }
 
 	ex := self.ast.rhs(decl).to_int()
@@ -603,17 +603,17 @@ fn var Resolver.walk_fn(decl UInt32) Void {
 
 // Every occurrence of a name in `ast` (parsed from `source`), in source order of
 // discovery.
-export fn occurrences(ast Ast, source String) List[Occurrence] {
+export fn occurrences(ast &Ast, source &String) List[Occurrence] {
 	return resolve(ast, source, "").out.clone()
 }
 
 // The bindings in scope where the name `probe` is used, innermost first; each stands
 // for its own declaration.
-export fn visible_at(ast Ast, source, probe String) List[Occurrence] {
+export fn visible_at(ast &Ast, source, probe &String) List[Occurrence] {
 	return resolve(ast, source, probe).visible.clone()
 }
 
-fn resolve(ast Ast, source, probe String) Resolver {
+fn resolve(ast &Ast, source, probe &String) Resolver {
 	var r = Resolver(
 		ast: ast.clone(), source: source.clone(), tokens: lex(0, source).tokens,
 		scopes: [Map[String, Binding]()], out: [], probe: probe.clone()

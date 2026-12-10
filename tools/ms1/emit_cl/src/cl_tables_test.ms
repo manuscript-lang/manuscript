@@ -13,7 +13,7 @@ TABLE_SCOPE Int := 16
 NO_FILE_U32 UInt32 := 4294967295
 NO_FILE_INT Int := 4294967295
 
-fn read_u32(blob List[UInt8], at Int) Int {
+fn read_u32(blob &List[UInt8], at Int) Int {
 	var out = 0
 	var shift = 1
 

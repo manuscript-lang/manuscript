@@ -28,17 +28,17 @@ import (
 // The child of the pipe round trip: echoes every chunk it reads.
 ECHO := "import stdin, stdout_bytes from \"@std/io/io.ms\"\n\nfn main() Void:\n\tvar input = stdin()\n\tvar output = stdout_bytes()\n\twhile true:\n\t\tchunk := input.next().get()\n\t\tif data := chunk:\n\t\t\toutput.write(data).get()\n\t\telse:\n\t\t\treturn\n"
 
-fn report(name String, best_ns, ops Int) Void {
+fn report(name &String, best_ns, ops Int) Void {
 	print(f"{host()} {name} {best_ns / ops} ns/op ({ops} ops)")
 }
 
-fn write_files(dir String, n Int) Void! {
+fn write_files(dir &String, n Int) Void! {
 	for i in 0..n {
 		write_file(f"{dir}/f{i}.txt", f"file {i}\n", true).wait()?
 	}
 }
 
-fn read_files(dir String, n Int) UInt! {
+fn read_files(dir &String, n Int) UInt! {
 	var total UInt = 0
 
 	for i in 0..n {
@@ -49,13 +49,13 @@ fn read_files(dir String, n Int) UInt! {
 	return ok(total)
 }
 
-fn rename_files(dir String, n Int) Void! {
+fn rename_files(dir &String, n Int) Void! {
 	for i in 0..n {
 		rename(f"{dir}/f{i}.txt", f"{dir}/g{i}.txt")?
 	}
 }
 
-fn walk(dir String) Int! {
+fn walk(dir &String) Int! {
 	var found = 0
 
 	for entry in list(dir)? {
@@ -103,7 +103,7 @@ fn files(n Int) Void! {
 	remove(root, true)?
 }
 
-fn spawns(program String, n Int) Void! {
+fn spawns(program &String, n Int) Void! {
 	var best = 1000000000000
 
 	for round in 0..3 {
@@ -118,7 +118,7 @@ fn spawns(program String, n Int) Void! {
 }
 
 // One request and reply over a child's stdin and stdout, `n` times.
-fn round_trips(program String, n Int) Void! {
+fn round_trips(program &String, n Int) Void! {
 	var child = spawn(program, [], SpawnOptions())?
 	var input = child.stdin()
 	var output = child.stdout()

@@ -7,26 +7,26 @@ import (
 	invalid_input from "@std/internal/errors.ms",
 )
 
-fn is_letter(text String) Bool {
+fn is_letter(text &String) Bool {
 	code := text.scalar_at(0, -1)
 	return (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
 }
 
 // The path with every backslash read as a slash under Windows rules; POSIX text is
 // unchanged.
-export fn slash(windows Bool, text String) String {
+export fn slash(windows Bool, text &String) String {
 	if windows { return text.replace("\\", "/") }
 	return text.clone()
 }
 
 // The path with slashes written as the dialect's separator.
-export fn native(windows Bool, text String) String {
+export fn native(windows Bool, text &String) String {
 	if windows { return text.replace("/", "\\") }
 	return text.clone()
 }
 
 // Removes every trailing slash.
-export fn trim_end_slashes(text String) String {
+export fn trim_end_slashes(text &String) String {
 	if not text.ends_with("/") { return text.clone() }
 	if not text.ends_with("//") {
 		return text.view(0, text.length() - 1).clone()
@@ -39,7 +39,7 @@ export fn trim_end_slashes(text String) String {
 }
 
 // Removes every leading slash.
-fn trim_start_slashes(text String) String {
+fn trim_start_slashes(text &String) String {
 	if not text.starts_with("/") { return text.clone() }
 	if not text.starts_with("//") {
 		return text.view(1, text.length()).clone()
@@ -54,13 +54,13 @@ fn trim_start_slashes(text String) String {
 
 // Whether a slash-normalized Windows path starts with a `//?/` or `//./` namespace
 // prefix.
-fn is_device(text String) Bool {
+fn is_device(text &String) Bool {
 	return text.starts_with("//?/") or text.starts_with("//./")
 }
 
 // The `//server/share` root of a slash-normalized UNC path, or empty when the text is
 // not one.
-fn unc_root(text String) String {
+fn unc_root(text &String) String {
 	data := text.view_bytes()
 	count := data.length()
 	var start UInt = 2
@@ -83,7 +83,7 @@ fn unc_root(text String) String {
 
 // A `//server//share/` root with its repeated separators collapsed to `//server/share`
 // plus the trailing separator the root already had.
-fn canonical_unc_root(root String) String {
+fn canonical_unc_root(root &String) String {
 	parts := root.split("/").filter(part => not part.is_empty())
 	joined := "//" + parts.join("/")
 	if root.ends_with("/") { return joined + "/" }
@@ -105,7 +105,7 @@ fn span_end(packed UInt) UInt {
 }
 
 // True when the segment is `..`.
-fn span_is_parent(data Bytes, packed UInt) Bool {
+fn span_is_parent(data &Bytes, packed UInt) Bool {
 	start := span_start(packed)
 	return (
 		span_end(packed) - start == 2 and data[start].to_int() == 46
@@ -115,7 +115,7 @@ fn span_is_parent(data Bytes, packed UInt) Bool {
 
 // The final extension of a basename that holds no slash: a leading dot alone and `..`
 // have none.
-export fn extension_of_base(base String) String {
+export fn extension_of_base(base &String) String {
 	dot := base.last_index_of(".")
 	if dot == null { return "" }
 
@@ -126,12 +126,12 @@ export fn extension_of_base(base String) String {
 }
 
 // The text of bytes [start, end) of `data`.
-export fn text_of(data Bytes, start, end UInt) String {
+export fn text_of(data &Bytes, start, end UInt) String {
 	if start >= end { return "" }
 	return data.view(start, end).decode_utf8() or ""
 }
 
-fn equal_fold(left, right String) Bool {
+fn equal_fold(left, right &String) Bool {
 	if left == right { return true }
 	return lowercase_path(left) == lowercase_path(right)
 }
@@ -139,19 +139,19 @@ fn equal_fold(left, right String) Bool {
 // Path comparisons retain the original per-scalar lowercase mapping. Whole-string
 // lowercasing makes a capital sigma contextual (Σ -> ς at word end), unlike that
 // mapping (Σ -> σ).
-fn lowercase_path(text String) String {
+fn lowercase_path(text &String) String {
 	if text.contains("Σ") { return text.replace("Σ", "σ").lower() }
 	return text.lower()
 }
 
-export fn resolve_in(windows Bool, base String, parts List[String]) String! {
+export fn resolve_in(windows Bool, base &String, parts &List[String]) String! {
 	value := resolve_inner(windows, base, parts)
 	if value != null { return ok(value) }
 
 	return error(invalid_input())
 }
 
-export fn dirname_in(windows Bool, original String) String {
+export fn dirname_in(windows Bool, original &String) String {
 	text := slash(windows, original)
 	root := root_of(windows, text)
 	trimmed := trim_end_slashes(text)
@@ -169,12 +169,12 @@ export fn dirname_in(windows Bool, original String) String {
 	return original.view(0, at).clone()
 }
 
-fn same_text(windows Bool, left, right String) Bool {
+fn same_text(windows Bool, left, right &String) Bool {
 	if windows { return equal_fold(left, right) }
 	return left == right
 }
 
-export fn namespaced_in(windows Bool, text String) String {
+export fn namespaced_in(windows Bool, text &String) String {
 	root := root_in(windows, text)
 	if (
 		not windows or not is_absolute_in(true, text) or root == "/"
@@ -194,18 +194,18 @@ export fn namespaced_in(windows Bool, text String) String {
 	return f"\\\\?\\{value}"
 }
 
-export fn root_in(windows Bool, text String) String {
+export fn root_in(windows Bool, text &String) String {
 	if not windows { return root_of(false, text) }
 	return root_of(true, slash(true, text))
 }
 
-export fn is_absolute_in(windows Bool, text String) Bool {
+export fn is_absolute_in(windows Bool, text &String) Bool {
 	root := root_in(windows, text)
 	return root.ends_with("/") or (windows and root.starts_with("//"))
 }
 
 // The drive root of a slash-normalized Windows path (`C:` or `C:/`), or empty.
-fn drive_root(text String) String {
+fn drive_root(text &String) String {
 	if text.length() < 2 or not is_letter(text) or text.scalar_at(1, -1) != 58 {
 		return ""
 	}
@@ -218,14 +218,14 @@ fn drive_root(text String) String {
 
 // Whether the text after a `//?/` or `//./` prefix leaves the prefix alone: `.`, `..`
 // and nothing end the root at the prefix.
-fn leaves_device_prefix(rest String) Bool {
+fn leaves_device_prefix(rest &String) Bool {
 	if rest.is_empty() or rest == "." or rest == ".." { return true }
 	return rest.starts_with("./") or rest.starts_with("../")
 }
 
 // The `//?/` or `//./` namespace prefix root: the first segment after the prefix
 // belongs to the root, unless `leaves_device_prefix`.
-fn device_root(text String) String {
+fn device_root(text &String) String {
 	if not is_device(text) { return "" }
 	if leaves_device_prefix(text.view(4, text.length())) {
 		return text.view(0, 4).clone()
@@ -236,7 +236,7 @@ fn device_root(text String) String {
 
 // The root a Windows path has beyond a lone `/`: a drive, namespace prefix, or UNC
 // share; empty when none.
-fn windows_root(text String) String {
+fn windows_root(text &String) String {
 	drive := drive_root(text)
 	if drive != "" { return drive }
 
@@ -249,7 +249,7 @@ fn windows_root(text String) String {
 
 // The root of an already slash-normalized path: a Windows drive or UNC share, `/`, or
 // empty.
-export fn root_of(windows Bool, text String) String {
+export fn root_of(windows Bool, text &String) String {
 	if windows {
 		root := windows_root(text)
 		if root != "" { return root }
@@ -261,7 +261,7 @@ export fn root_of(windows Bool, text String) String {
 }
 
 // Whether the segment [start, end) of `data` is empty, `.` or `..`.
-fn is_special_segment(data Bytes, start, end UInt) Bool {
+fn is_special_segment(data &Bytes, start, end UInt) Bool {
 	size := end - start
 	if size == 0 { return true }
 	if size == 1 { return data[start].to_int() == 46 }
@@ -272,7 +272,7 @@ fn is_special_segment(data Bytes, start, end UInt) Bool {
 // A POSIX path that normalizing would leave unchanged: no empty, `.` or `..` segment
 // and no trailing separator (the root alone is clean). One scan, so already-clean paths
 // skip the span list and the rebuild.
-fn is_clean(data Bytes) Bool {
+fn is_clean(data &Bytes) Bool {
 	count := data.length()
 	if count == 1 {
 		return data[0].to_int() == 47
@@ -294,7 +294,7 @@ fn is_clean(data Bytes) Bool {
 // segments vanish, `..` removes the previous segment unless that is itself `..`, and a
 // leading `..` survives only under a relative root.
 fn push_segment(
-	var stack List[UInt], data Bytes, start, end UInt, root_ends_slash Bool
+	var stack List[UInt], data &Bytes, start, end UInt, root_ends_slash Bool
 ) Void {
 	size := end - start
 	dot := size == 1 and data[start].to_int() == 46
@@ -319,7 +319,7 @@ fn push_segment(
 
 // One pass over the bytes after the root: segments are spans into `data`, never copied
 // until written.
-fn segment_stack(data Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] {
+fn segment_stack(data &Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] {
 	count := data.length()
 	var stack List[UInt] = []
 	var start = root_bytes
@@ -336,7 +336,7 @@ fn segment_stack(data Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] {
 // Appends the kept segments, copied as views of valid text. Segments one separator
 // apart in the input are one run of the input: copy a run at a time, not a segment and
 // a separator at a time.
-fn append_runs(var out String, text String, stack List[UInt]) Void {
+fn append_runs(var out String, text &String, stack &List[UInt]) Void {
 	var index UInt = 0
 	var first_run = true
 
@@ -357,7 +357,7 @@ fn append_runs(var out String, text String, stack List[UInt]) Void {
 }
 
 // The Windows-only fixes to a normalized path, then its native separators.
-fn windows_normal(value, root String, stack List[UInt], data Bytes) String {
+fn windows_normal(value, root &String, stack &List[UInt], data &Bytes) String {
 	if root.length() == 2 and stack.is_empty() { return native(true, f"{root}.") }
 	if not root.is_empty() or stack.is_empty() { return native(true, value) }
 
@@ -370,18 +370,18 @@ fn windows_normal(value, root String, stack List[UInt], data Bytes) String {
 	return native(true, value)
 }
 
-fn is_unc_root(root String) Bool {
+fn is_unc_root(root &String) Bool {
 	return root.starts_with("//") and not is_device(root)
 }
 
 // Whether a trailing separator of the input survives: unless the result already ends
 // with one.
-fn keeps_trailing_slash(text String, stack List[UInt], root_ends_slash Bool) Bool {
+fn keeps_trailing_slash(text &String, stack &List[UInt], root_ends_slash Bool) Bool {
 	return text.ends_with("/") and not (stack.is_empty() and root_ends_slash)
 }
 
 // The root as written to the result; a UNC root without a trailing separator gets one.
-fn root_head(text, root String, unc Bool) String {
+fn root_head(text, root &String, unc Bool) String {
 	if unc and root.ends_with("/") { return canonical_unc_root(root) }
 	if unc { return canonical_unc_root(root) + "/" }
 
@@ -389,7 +389,7 @@ fn root_head(text, root String, unc Bool) String {
 }
 
 // `text` already reads backslashes as slashes under Windows rules.
-fn normalize_core(windows Bool, text String) String {
+fn normalize_core(windows Bool, text &String) String {
 	if text.is_empty() { return "." }
 
 	root := root_of(windows, text)
@@ -408,7 +408,7 @@ fn normalize_core(windows Bool, text String) String {
 	return windows_normal(out, root, stack, data)
 }
 
-export fn normalize_in(windows Bool, raw String) String {
+export fn normalize_in(windows Bool, raw &String) String {
 	if windows {
 		text := slash(true, raw)
 		if is_device(text) and text.view(4, text.length()).starts_with("/") {
@@ -432,7 +432,7 @@ type WindowsResolve {
 }
 
 // Folds one nonempty slash-normalized component in; true once the result is fixed.
-fn var WindowsResolve.add(part String) Bool {
+fn var WindowsResolve.add(part &String) Bool {
 	root := root_of(true, part)
 	part_device := root.cut_suffix("/") or root.clone()
 
@@ -452,7 +452,7 @@ fn var WindowsResolve.add(part String) Bool {
 	return self.absolute and not self.device.is_empty()
 }
 
-fn resolve_windows(base String, parts List[String]) String? {
+fn resolve_windows(base &String, parts &List[String]) String? {
 	var state = WindowsResolve(device: "", tail: "")
 	var components = [base.clone()]
 	components.extend(parts)
@@ -473,7 +473,7 @@ fn resolve_windows(base String, parts List[String]) String? {
 }
 
 // Appends the nonempty `parts` from `start` to `anchor`, one separator apart.
-fn append_tails(anchor String, parts List[String], start UInt) String {
+fn append_tails(anchor &String, parts &List[String], start UInt) String {
 	var out = ""
 	out += anchor
 
@@ -492,7 +492,7 @@ fn append_tails(anchor String, parts List[String], start UInt) String {
 }
 
 // Only the last absolute part and its following tails survive resolution.
-fn resolve_posix(base String, parts List[String]) String {
+fn resolve_posix(base &String, parts &List[String]) String {
 	var start = parts.length()
 	var has_tail = false
 
@@ -510,7 +510,7 @@ fn resolve_posix(base String, parts List[String]) String {
 	return append_tails(anchor, parts, start)
 }
 
-fn has_nul(parts List[String]) Bool {
+fn has_nul(parts &List[String]) Bool {
 	for part in parts {
 		if part.contains("\u{0}") { return true }
 	}
@@ -519,7 +519,7 @@ fn has_nul(parts List[String]) Bool {
 
 // Resolves `parts` against the absolute `base`; null when `base` is not absolute or any
 // text holds NUL.
-export fn resolve_inner(windows Bool, base String, parts List[String]) String? {
+export fn resolve_inner(windows Bool, base &String, parts &List[String]) String? {
 	if not is_absolute_in(windows, base) or base.contains("\u{0}") { return null }
 	if has_nul(parts) { return null }
 
@@ -547,7 +547,7 @@ export fn resolve_inner(windows Bool, base String, parts List[String]) String? {
 }
 
 // The length of a Windows drive prefix (`C:`) on a slash-normalized path, else 0.
-fn drive_prefix(windows Bool, text String) UInt {
+fn drive_prefix(windows Bool, text &String) UInt {
 	if not windows or text.length() < 2 { return 0 }
 	if text.scalar_at(1, -1) != 58 or not is_letter(text) { return 0 }
 
@@ -556,7 +556,7 @@ fn drive_prefix(windows Bool, text String) UInt {
 
 // The basename with `suffix` removed, for a nonempty `suffix` no longer than `raw`;
 // null when the basename stays as it is.
-fn strip_suffix(raw, suffix, base String, prefix UInt) String? {
+fn strip_suffix(raw, suffix, base &String, prefix UInt) String? {
 	if raw == suffix { return "" }
 	if base.is_empty() {
 		return raw.view(prefix, raw.length()).clone()
@@ -569,7 +569,7 @@ fn strip_suffix(raw, suffix, base String, prefix UInt) String? {
 	return stripped.clone()
 }
 
-fn basename_inner(windows Bool, raw, suffix String, strip Bool) String {
+fn basename_inner(windows Bool, raw, suffix &String, strip Bool) String {
 	text := slash(windows, raw)
 	prefix := drive_prefix(windows, text)
 	var base = trim_end_slashes(text.view(prefix, text.length()))
@@ -587,7 +587,7 @@ fn basename_inner(windows Bool, raw, suffix String, strip Bool) String {
 	return base
 }
 
-fn first_nonempty(items List[String]) String {
+fn first_nonempty(items &List[String]) String {
 	for part in items {
 		if not part.is_empty() { return part.clone() }
 	}
@@ -595,7 +595,7 @@ fn first_nonempty(items List[String]) String {
 }
 
 // The nonempty parts joined by `/`.
-fn join_nonempty(items List[String]) String {
+fn join_nonempty(items &List[String]) String {
 	var has_empty = false
 
 	for part in items {
@@ -624,14 +624,14 @@ fn join_nonempty(items List[String]) String {
 
 // Whether the first nonempty part is itself a UNC server path (`//server...`, not a
 // third separator).
-fn starts_with_unc_server(items List[String]) Bool {
+fn starts_with_unc_server(items &List[String]) Bool {
 	first := slash(true, first_nonempty(items))
 	return (
 		first.length() > 2 and first.starts_with("//") and first.scalar_at(2, -1) != 47
 	)
 }
 
-export fn join_in(windows Bool, items List[String]) String {
+export fn join_in(windows Bool, items &List[String]) String {
 	var joined = join_nonempty(items)
 
 	// Windows text joined to a `//` start stays UNC only when the first part is a UNC
@@ -646,7 +646,7 @@ export fn join_in(windows Bool, items List[String]) String {
 }
 
 // How many leading bytes of `path` the root `root` takes.
-fn root_bytes_of(path, root String) UInt {
+fn root_bytes_of(path, root &String) UInt {
 	if path.starts_with(root) { return root.length() }
 	return 0
 }
@@ -656,7 +656,7 @@ type SharedPrefix {
 	base_at, target_at UInt
 }
 
-fn shared_prefix(windows Bool, base_rest, target_rest String) SharedPrefix {
+fn shared_prefix(windows Bool, base_rest, target_rest &String) SharedPrefix {
 	base_data := base_rest.view_bytes()
 	target_data := target_rest.view_bytes()
 	base_count := base_rest.length()
@@ -682,7 +682,7 @@ fn shared_prefix(windows Bool, base_rest, target_rest String) SharedPrefix {
 }
 
 // How many components of `rest` start at or after byte `from`.
-fn component_count(rest String, from UInt) UInt {
+fn component_count(rest &String, from UInt) UInt {
 	data := rest.view_bytes()
 	count := rest.length()
 	var climbs UInt = 0
@@ -698,7 +698,7 @@ fn component_count(rest String, from UInt) UInt {
 
 // Climbs out of what is left of `base_rest` and descends into what is left of
 // `target_rest`, after their shared leading components.
-fn climb_and_descend(base_rest, target_rest String, shared SharedPrefix) String {
+fn climb_and_descend(base_rest, target_rest &String, shared &SharedPrefix) String {
 	climbs := component_count(base_rest, shared.base_at)
 	var out = ""
 
@@ -715,7 +715,7 @@ fn climb_and_descend(base_rest, target_rest String, shared SharedPrefix) String 
 	return out
 }
 
-export fn relative_in(windows Bool, base_arg, target_arg String) String! {
+export fn relative_in(windows Bool, base_arg, target_arg &String) String! {
 	base_resolved := resolve_inner(windows, base_arg, [])
 	target_resolved := resolve_inner(windows, target_arg, [])
 	if (base_resolved == null) or (target_resolved == null) {
@@ -737,16 +737,16 @@ export fn relative_in(windows Bool, base_arg, target_arg String) String! {
 }
 
 // The end of `data` after dropping slashes that trail the first `end` bytes.
-export fn trim_slash_end(data Bytes, end UInt) UInt {
+export fn trim_slash_end(data &Bytes, end UInt) UInt {
 	var at = end
 	while at > 0 and data[at - 1].to_int() == 47 { at -= 1 }
 	return at
 }
 
-export fn basename_in(windows Bool, raw String) String {
+export fn basename_in(windows Bool, raw &String) String {
 	return basename_inner(windows, raw, "", false)
 }
 
-export fn basename_without_in(windows Bool, raw, suffix String) String {
+export fn basename_without_in(windows Bool, raw, suffix &String) String {
 	return basename_inner(windows, raw, suffix, true)
 }

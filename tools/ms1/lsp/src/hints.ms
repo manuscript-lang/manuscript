@@ -21,7 +21,7 @@ type Hint {
 
 // Whether the text after a binding's name starts a plain binding (`:=` or `=`), which
 // has no written type.
-fn binds_inferred(source String, end Int) Bool {
+fn binds_inferred(source &String, end Int) Bool {
 	bytes := source.view_bytes()
 	var at = end
 	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) {
@@ -39,17 +39,17 @@ fn binds_inferred(source String, end Int) Bool {
 	return bytes.get(at) == 61 and next != 61
 }
 
-fn after(line, character Int, than Position) Bool {
+fn after(line, character Int, than &Position) Bool {
 	return line > than.line or (line == than.line and character >= than.character)
 }
 
-fn hint_of(item Hint) InlayHint => InlayHint(
+fn hint_of(item &Hint) InlayHint => InlayHint(
 	Position(item.line, item.character), item.label.clone(), 1, false, false
 )
 
 // The `textDocument/inlayHint` result for the bindings inside `from..to`.
 export fn inlay_hints(
-	path, source String, overlay Map[String, String], from, to Position
+	path, source &String, overlay &Map[String, String], from, to &Position
 ) String {
 	ast := parse(0, source)
 	done := checked(path, overlay)
@@ -87,7 +87,7 @@ export fn inlay_hints(
 // The `textDocument/typeDefinition` result: where the type of the binding under the
 // cursor is declared in this file.
 export fn type_definition(
-	uri, path, source String, overlay Map[String, String], position Position
+	uri, path, source &String, overlay &Map[String, String], position &Position
 ) String {
 	offset := offset_at(source, position, true) or 0
 	ast := parse(0, source)

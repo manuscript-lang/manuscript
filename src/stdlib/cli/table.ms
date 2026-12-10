@@ -8,12 +8,12 @@ export enum Align {
 	Center  // Splits unused space, putting an odd extra space after the cell.
 }
 
-fn table_invalid(message String) Error {
+fn table_invalid(message &String) Error {
 	return Error(f"table: {message}", kind: "EBADMSG")
 }
 
 // The index of the last non-empty cell in `row`, or null when all are empty.
-fn last_filled(row List[String]) UInt? {
+fn last_filled(row &List[String]) UInt? {
 	var end = row.length()
 	while end > 0 and row[end - 1].is_empty() { end -= 1 }
 	if end == 0 { return null }
@@ -60,7 +60,7 @@ export type Table {
 
 // Appends a row of exactly one cell per column. A wrong cell count or a cell with
 // controls returns EBADMSG.
-fn var Table.add(row List[String]) Void! {
+fn var Table.add(row &List[String]) Void! {
 	count := self.columns.length()
 	if row.length() != count {
 		return error(table_invalid(f"row has {row.length()} cells, expected {count}"))
@@ -83,7 +83,7 @@ fn var Table.add(row List[String]) Void! {
 }
 
 // One laid-out row: cells up to `last`, aligned per column, no trailing padding.
-fn Table.render_row(index, last UInt, lead, gap String) String {
+fn Table.render_row(index, last UInt, lead, gap &String) String {
 	row := self.rows[index]
 	var out = ""
 	out += lead

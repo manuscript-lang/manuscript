@@ -48,7 +48,7 @@ type Room {
 	first, second Door
 }
 
-fn say(s String) Void {
+fn say(s &String) Void {
 	stdout().write(f"{s}\n").get()
 }
 
@@ -57,7 +57,7 @@ fn check(fail Bool) Int! {
 	return ok(1)
 }
 
-fn after_move(move r Room, fail Bool) List[Door]! {
+fn after_move(r Room, fail Bool) List[Door]! {
 	var xs List[Door] = []
 	xs.append(r.first)
 	void check(fail)?
@@ -65,7 +65,7 @@ fn after_move(move r Room, fail Bool) List[Door]! {
 	return ok(xs)
 }
 
-fn before_move(move r Room, fail Bool) List[Door]! {
+fn before_move(r Room, fail Bool) List[Door]! {
 	void check(fail)?
 
 	var xs List[Door] = []
@@ -73,7 +73,7 @@ fn before_move(move r Room, fail Bool) List[Door]! {
 	return ok(xs)
 }
 
-fn both_cond(move r Room, a, b Bool) List[Door] {
+fn both_cond(r Room, a, b Bool) List[Door] {
 	var xs List[Door] = []
 	if a {
 		xs.append(r.first)
@@ -85,7 +85,7 @@ fn both_cond(move r Room, a, b Bool) List[Door] {
 	return xs
 }
 
-fn whole_or_part(move r Room, flag Bool) List[Door] {
+fn whole_or_part(r Room, flag Bool) List[Door] {
 	var xs List[Door] = []
 
 	if flag {

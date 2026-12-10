@@ -16,45 +16,45 @@ fn move Resource.close() Void! {
 	self.path = "closed"
 }
 
-fn present(path String, id Int) Resource? => Resource(id, path.clone())
+fn present(path &String, id Int) Resource? => Resource(id, path.clone())
 
-fn observed(value Resource?) Bool => value != null
+fn observed(value &Resource?) Bool => value != null
 
 // Reads the payload in place: `map` would take the resource.
-fn mapped(value Resource?) Int? {
+fn mapped(value &Resource?) Int? {
 	if value != null { return value.id }
 	return null
 }
 
-fn generic_map[T, U](transform fn(T) U, value T?) U? {
+fn generic_map[T, U](transform fn(&T) U, value &T?) U? {
 	if value == null { return null }
 	return transform(value)
 }
 
-fn generic_then[T, U](transform fn(T) U?, value T?) U? {
+fn generic_then[T, U](transform fn(&T) U?, value &T?) U? {
 	if value == null { return null }
 	return transform(value)
 }
 
-fn identity[T](hold value T) &T => value
+fn identity[T](hold value &T) &T => value
 
-fn checked(value Resource?) Int! {
+fn checked(value &Resource?) Int! {
 	if value != null { return error(Error("expected failure")) }
 	return ok(0)
 }
 
-fn broken(value Resource?) Void {
+fn broken(value &Resource?) Void {
 	if value != null {
 		void [1][past_end()]
 	}
 }
 
-fn log_text(path String) String! {
+fn log_text(path &String) String! {
 	bytes := read_file(path).wait()?
 	return ok(expect_value(bytes.decode_utf8())?)
 }
 
-fn retained(path String) Void! {
+fn retained(path &String) Void! {
 	value := identity(present(path, 7))
 	expect_equal(log_text(path)?, "")?
 	expect_equal(mapped(value), 7)?
@@ -62,7 +62,7 @@ fn retained(path String) Void! {
 	expect_equal(log_text(path)?, "")?
 }
 
-fn error_exit(path String) Void! {
+fn error_exit(path &String) Void! {
 	void checked(present(path, 8))?
 }
 
@@ -73,7 +73,7 @@ test "borrowed source helpers close intact owned wrapper temporaries once" {
 	expect_equal(observed(present(path, 1)), true)?
 	expect_equal(mapped(present(path, 2)), 2)?
 	expect_equal(generic_map(item => item.id, present(path, 3)), 3)?
-	expect_equal(generic_then(fn(item Resource) Int? => item.id, present(path, 4)), 4)?
+	expect_equal(generic_then(fn(item &Resource) Int? => item.id, present(path, 4)), 4)?
 	expect_equal(generic_map(item => item.id, present(path, 5)), 5)?
 	expect_equal(observed(null), false)?
 	expect_equal(log_text(path)?, "1,2,3,4,5,")?
@@ -97,16 +97,16 @@ test "borrowed wrapper temporaries close on expected errors and source faults" {
 	expect_equal(log_text(path)?, "8,9,")?
 }
 
-fn pick(move first Resource?, second Resource?) Resource? {
+fn pick(first Resource?, second &Resource?) Resource? {
 	if second != null { return first }
 	return first
 }
 
-fn transferred_then_faulted(path String) Void {
+fn transferred_then_faulted(path &String) Void {
 	broken(pick(present(path, 10), present(path, 11)))
 }
 
-fn transfer_first(path String) Void! {
+fn transfer_first(path &String) Void! {
 	value := pick(present(path, 12), present(path, 13))
 	expect_equal(mapped(value), 12)?
 	expect_equal(log_text(path)?, "13,")?
@@ -124,7 +124,7 @@ test "whole transfer keeps newer argument cleanups active until statement end" {
 	expect_equal(log_text(path)?, "13,12,")?
 }
 
-fn resource_path(value Resource?) String => (
+fn resource_path(value &Resource?) String => (
 	value
 	or panic("called get() on null")
 ).path.clone()
@@ -139,11 +139,11 @@ test "borrowed parts are copied before their temporary owner closes" {
 	expect_equal(log_text(path)?, "14,")?
 }
 
-fn success(path String, id Int) Resource! => ok(Resource(id, path.clone()))
+fn success(path &String, id Int) Resource! => ok(Resource(id, path.clone()))
 
-fn result_observed(value Resource!) Bool => value.is_ok()
+fn result_observed(value &Resource!) Bool => value.is_ok()
 
-fn branched_transfers(path String) Void! {
+fn branched_transfers(path &String) Void! {
 	for i in 0..3 {
 		if i == 1 {
 			expect_equal(mapped(identity(identity(present(path, 20 + i)))), 20 + i)?
@@ -170,7 +170,7 @@ fn move ScalarResource.close() Void! => error(Error("scalar resource closed"))
 
 fn scalar_present() ScalarResource? => ScalarResource(1)
 
-fn scalar_observed(value ScalarResource?) Bool => value != null
+fn scalar_observed(value &ScalarResource?) Bool => value != null
 
 fn scalar_observer() Void {
 	void scalar_observed(scalar_present())
@@ -180,7 +180,7 @@ test "scalar wrapper payloads retain their source-call close obligation" {
 	void expect_fault(scalar_observer)?
 }
 
-fn extra(other Int, value Resource?) Bool => (value != null) and other == 1
+fn extra(other Int, value &Resource?) Bool => (value != null) and other == 1
 
 fn number() Int! => ok(1)
 
@@ -192,7 +192,7 @@ test "later successful try preserves source temporary ownership" {
 	expect_equal(log_text(path)?, "30,")?
 }
 
-fn named_transferred_fault(path String) Void {
+fn named_transferred_fault(path &String) Void {
 	held := identity(present(path, 40))
 	broken(held)
 }
@@ -206,11 +206,11 @@ test "whole transferred locals retain their fault cleanup" {
 	expect_equal(log_text(path)?, "40,")?
 }
 
-fn fresh_owner(value Resource?) Resource? {
+fn fresh_owner(value &Resource?) Resource? {
 	return Resource(51, (value or panic("called get() on null")).path.clone())
 }
 
-fn fresh_then_faulted(path String) Void {
+fn fresh_then_faulted(path &String) Void {
 	held := fresh_owner(present(path, 50))
 	broken(held)
 }
@@ -243,21 +243,21 @@ test "source-reader temporaries finish on each loop condition and short circuit"
 
 fn number_failure() Int! => error(Error("expected operand error"))
 
-fn later_try_fails(path String) Void! {
+fn later_try_fails(path &String) Void! {
 	void extra(value: present(path, 70), other: number_failure()?)
 }
 
-fn pair_observed(first, second Resource?) Bool {
+fn pair_observed(first, second &Resource?) Bool {
 	return (first != null) and (second != null)
 }
 
 fn bad_default() Int => [1][past_end()]
 
-fn observes_with_default(value Resource?, count Int = bad_default()) Bool {
+fn observes_with_default(value &Resource?, count Int = bad_default()) Bool {
 	return (value != null) and count > 0
 }
 
-fn default_fault(path String) Void {
+fn default_fault(path &String) Void {
 	void observes_with_default(present(path, 82))
 }
 
@@ -292,11 +292,11 @@ fn move FaultyResource.close() Void! {
 	return error(Error("expected close failure"))
 }
 
-fn faulty_present(path String) FaultyResource? => FaultyResource(path.clone())
+fn faulty_present(path &String) FaultyResource? => FaultyResource(path.clone())
 
-fn faulty_observed(value FaultyResource?) Bool => value != null
+fn faulty_observed(value &FaultyResource?) Bool => value != null
 
-fn close_fault(path String) Void {
+fn close_fault(path &String) Void {
 	_outer := Resource(99, path.clone())
 	void faulty_observed(faulty_present(path))
 }
@@ -310,11 +310,11 @@ test "a failed temporary close leaves older lexical cleanup registered" {
 	expect_equal(log_text(path)?, "98,99,")?
 }
 
-fn pair(first, second Resource?) Bool {
+fn pair(first, second &Resource?) Bool {
 	return (first != null) or (second != null)
 }
 
-fn with_default(value Resource?, tail Int = 1) Bool {
+fn with_default(value &Resource?, tail Int = 1) Bool {
 	return (value != null) or tail > 0
 }
 
@@ -322,9 +322,9 @@ type Observer {
 	tag Int
 }
 
-fn Observer.sees(value Resource?) Bool => value != null
+fn Observer.sees(value &Resource?) Bool => value != null
 
-fn borrowed_conversion_calls(path String) Void! {
+fn borrowed_conversion_calls(path &String) Void! {
 	named := Resource(120, path.clone())
 	expect_equal(observed(named), true)?
 	expect_equal(mapped(named), 120)?
@@ -348,12 +348,12 @@ test "borrowed payload optional conversions do not acquire close duty" {
 
 fn no_resource() Resource?! => error(Error("expected"))
 
-fn borrowed_conversion_error(path String) Void! {
+fn borrowed_conversion_error(path &String) Void! {
 	named := Resource(123, path.clone())
 	void pair(named, no_resource()?)
 }
 
-fn borrowed_conversion_fault(path String) Void {
+fn borrowed_conversion_fault(path &String) Void {
 	named := Resource(124, path.clone())
 	void pair(named, present(path, [1][past_end()]))
 }
@@ -368,29 +368,29 @@ test "borrowed optional transport copies leave fault cleanup with original owner
 	expect_equal(log_text(path)?, "123,124,")?
 }
 
-fn optional_identity(move value Resource?) Resource? => value
+fn optional_identity(value Resource?) Resource? => value
 
-fn with_borrowed_default(value Resource?, same Bool = observed(value)) Bool {
+fn with_borrowed_default(value &Resource?, same Bool = observed(value)) Bool {
 	return (value != null) or same
 }
 
-fn with_faulting_default(value Resource?, tail Int = [1][past_end()]) Bool {
+fn with_faulting_default(value &Resource?, tail Int = [1][past_end()]) Bool {
 	return (value != null) or tail > 0
 }
 
-fn retained_conversion(path String) Void! {
+fn retained_conversion(path &String) Void! {
 	named := Resource(130, path.clone())
 	retained := optional_identity(named)
 	expect_equal(observed(retained), true)?
 	expect_equal(log_text(path)?, "")?
 }
 
-fn borrowed_default_fault(path String) Void {
+fn borrowed_default_fault(path &String) Void {
 	named := Resource(131, path.clone())
 	void with_faulting_default(named)
 }
 
-fn named_default_reads(path String) Void! {
+fn named_default_reads(path &String) Void! {
 	named := Resource(132, path.clone())
 	expect_equal(with_borrowed_default(named), true)?
 	expect_equal(with_borrowed_default(named), true)?

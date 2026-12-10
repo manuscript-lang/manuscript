@@ -13,7 +13,7 @@ fn floor_log2_pow10(e Int) Int {
 	return -bit_length(n.subtract(big_int_of_int(1)))
 }
 
-fn bit_length(value BigInt) Int {
+fn bit_length(value &BigInt) Int {
 	return value.to_binary().length().to_int() or 0
 }
 
@@ -37,7 +37,7 @@ fn entry(k Int) BigInt {
 	return whole.add(big_int_of_int(1))
 }
 
-fn hex16(value BigInt) String {
+fn hex16(value &BigInt) String {
 	return f"0x{value.to_hex().pad_start(16, "0")}"
 }
 

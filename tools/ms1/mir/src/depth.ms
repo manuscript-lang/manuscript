@@ -58,10 +58,10 @@ type Cursor {
 
 fn id32(n Int) UInt32 => n.to_uint32() or 0
 
-fn has_body(f MirFunc) Bool => not f.is_extern and not f.blocks.is_empty()
+fn has_body(f &MirFunc) Bool => not f.is_extern and not f.blocks.is_empty()
 
 // The next function `f` calls directly from `cur` on, or -1 when there is none.
-fn next_callee(f MirFunc, var cur Cursor) Int {
+fn next_callee(f &MirFunc, var cur Cursor) Int {
 	while cur.block < f.blocks.length() {
 		insts := f.blocks[cur.block].insts
 
@@ -79,7 +79,7 @@ fn next_callee(f MirFunc, var cur Cursor) Int {
 }
 
 // Whether `f` runs code that can reach any function through a pointer.
-fn calls_indirectly(f MirFunc) Bool {
+fn calls_indirectly(f &MirFunc) Bool {
 	for blk in f.blocks {
 		for id in blk.insts {
 			op := f.ops[id.to_int()]
@@ -93,7 +93,7 @@ fn calls_indirectly(f MirFunc) Bool {
 // Strongly connected components over direct calls (Tarjan, without recursion of its
 // own: the compiler must not overflow on the call graph it checks). A function in a
 // component of two or more, or calling itself, is recursive.
-fn recursive_funcs(funcs List[MirFunc]) List[Bool] {
+fn recursive_funcs(funcs &List[MirFunc]) List[Bool] {
 	n := funcs.length()
 	var recursive = [false].repeated(n)
 	var index = [0].repeated(n)
@@ -171,7 +171,7 @@ fn recursive_funcs(funcs List[MirFunc]) List[Bool] {
 // The record the shim of `f` fills: its parameters, then its result. Records with the
 // same field types and var flags are shared, so a program makes one per signature, not
 // one per function.
-fn frame_struct(var mod MirModule, f MirFunc, var made Map[String, UInt32]) UInt32 {
+fn frame_struct(var mod MirModule, f &MirFunc, var made Map[String, UInt32]) UInt32 {
 	var key = f"{f.ret_type}"
 	var types = List[UInt32]()
 	var ptrs = List[Bool]()
@@ -205,14 +205,14 @@ fn frame_struct(var mod MirModule, f MirFunc, var made Map[String, UInt32]) UInt
 	return ty
 }
 
-fn shown_name(f MirFunc) String {
+fn shown_name(f &MirFunc) String {
 	if f.display.is_empty() { return display_fn_name(f.name) }
 	return f.display.clone()
 }
 
 // The function `<name>.grow(frame)`: runs `f` on the parameters in `frame` and stores
 // the result.
-fn make_shim(f MirFunc, fid Int, frame UInt32) MirFunc {
+fn make_shim(f &MirFunc, fid Int, frame UInt32) MirFunc {
 	var shim = mir_func_new(f"{f.name}.grow", false, 1, [frame], MIR_TY_VOID)
 
 	// Named by what `f` shows (`main.closure`), not its internal name: a lambda's
@@ -269,7 +269,7 @@ fn shift_blocks(var f MirFunc) Void {
 	f.blocks = shifted
 }
 
-fn first_body_span(f MirFunc) Span {
+fn first_body_span(f &MirFunc) Span {
 	for blk in f.blocks {
 		for id in blk.insts {
 			idx := id.to_int()
@@ -288,7 +288,7 @@ fn first_body_span(f MirFunc) Span {
 
 // Puts the check first in `f`: the new block 0 asks `stack.low` and either runs the old
 // entry, now block 1, or the cold grow path, which runs `shim` on a new segment.
-fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, move body_span Span) Void {
+fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, body_span Span) Void {
 	argc := f.param_count.to_int()
 	shift_blocks(f)
 
@@ -338,7 +338,7 @@ fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, move body_span Span
 
 // `f` becomes the check and the grow path; its code is the new function `<name>.body`, which
 // the check calls when the stack has room. Returns the stub.
-fn split_body(var mod MirModule, f MirFunc) MirFunc {
+fn split_body(var mod MirModule, f &MirFunc) MirFunc {
 	var body = f.clone()
 	body.name = f"{f.name}.body"
 	body.exported = false

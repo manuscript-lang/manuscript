@@ -14,7 +14,7 @@
           "file": "c-fn-checks.ms",
           "line": 14,
           "column": 19,
-          "offset": 310
+          "offset": 313
         }
       },
       {
@@ -25,7 +25,7 @@
           "file": "c-fn-checks.ms",
           "line": 15,
           "column": 20,
-          "offset": 343
+          "offset": 346
         }
       },
       {
@@ -36,14 +36,14 @@
           "file": "c-fn-checks.ms",
           "line": 17,
           "column": 17,
-          "offset": 391
+          "offset": 394
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/c-fn-checks.ms:14:19: type: `c_fn` parameter type String is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)\n    |\n 14 |     _bad_param := c_fn(takes_text)\n    |                   ^\n<DIR>/c-fn-checks.ms:15:20: type: `c_fn` result type String is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)\n    |\n 15 |     _bad_result := c_fn(returns_text)\n    |                    ^\n<DIR>/c-fn-checks.ms:17:17: type: `c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass state through a `Ptr[Void]` argument\n    |\n 17 |     _closure := c_fn(fn(a CInt) CInt => a + base)\n    |                 ^\n3 errors; fix them and re-run\n"
+      "stderr": "<DIR>/c-fn-checks.ms:14:19: type: `c_fn` parameter type String is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)\n    |\n 14 |     _bad_param := c_fn(takes_text)\n    |                   ^\n<DIR>/c-fn-checks.ms:15:20: type: `c_fn` result type String is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)\n    |\n 15 |     _bad_result := c_fn(returns_text)\n    |                    ^\n<DIR>/c-fn-checks.ms:17:17: type: `c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass state through a `Ptr[Void]` argument\n    |\n 17 |     _closure := c_fn(fn(a &CInt) CInt => a + base)\n    |                 ^\n3 errors; fix them and re-run\n"
     }
   }
 }

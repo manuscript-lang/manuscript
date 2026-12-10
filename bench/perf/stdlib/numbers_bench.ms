@@ -7,7 +7,7 @@ import (
 	parse_timestamp from "@std/time.ms",
 )
 
-fn unpacked_length(data Bytes) UInt {
+fn unpacked_length(data &Bytes) UInt {
 	if b := decompress(data, CompressionFormat.Gzip) { return b.length() }
 	return 0
 }

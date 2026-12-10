@@ -28,13 +28,13 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(move data Bytes, size UInt) ReadStream[Bytes] {
+fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data, size, 0))
 }
 
 // Reads every value as text, or the first error.
 fn decode(
-	move input Bytes, size UInt, limits JsonOptions = JsonOptions()
+	input Bytes, size UInt, limits &JsonOptions = JsonOptions()
 ) List[String]! {
 	var values = json_reader[JsonValue](chunked(input, size), limits)
 	var out List[String] = []

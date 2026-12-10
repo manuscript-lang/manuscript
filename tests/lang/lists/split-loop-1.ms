@@ -3,17 +3,17 @@
 // conform: origin=perf: split loops yield pieces one at a time; a kept piece must stay intact
 import stdout from "@std/io/io.ms"
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn keep(text String) List[String] {
+fn keep(text &String) List[String] {
 	var out List[String] = []
 	out.extend(text.split(","))
 	return out
 }
 
-fn first_long(text String) String {
+fn first_long(text &String) String {
 	for p in text.split(",") {
 		if p.length() > 3 {
 			return p.clone()
@@ -22,7 +22,7 @@ fn first_long(text String) String {
 	return "none"
 }
 
-fn count(text String) UInt {
+fn count(text &String) UInt {
 	var n UInt = 0
 
 	for p in text.split(",") {
@@ -76,7 +76,7 @@ fn main() Void {
 	say("\n")
 }
 
-fn let_form(text String) UInt {
+fn let_form(text &String) UInt {
 	parts := text.split(",")
 	var total UInt = 0
 	for p in parts {
@@ -85,7 +85,7 @@ fn let_form(text String) UInt {
 	return total
 }
 
-fn let_kept(text String) UInt {
+fn let_kept(text &String) UInt {
 	parts := text.split(",")
 	var total UInt = 0
 	for p in parts {
@@ -94,7 +94,7 @@ fn let_kept(text String) UInt {
 	return total + parts.length()
 }
 
-fn nested(text String) UInt {
+fn nested(text &String) UInt {
 	var total UInt = 0
 	for line in text.split(";") {
 		for cell in line.split(",") {
@@ -104,7 +104,7 @@ fn nested(text String) UInt {
 	return total
 }
 
-fn closure_keeps(text String) UInt {
+fn closure_keeps(text &String) UInt {
 	var fs = text.split(",").map(
 		p => {
 			kept := p.clone()

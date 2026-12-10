@@ -26,7 +26,7 @@ fn owned() Int! {
 	return error(Error("original body", kind: "EBODY", details: {"id": "body"}))
 }
 
-fn borrowed(cause Error) Int! {
+fn borrowed(cause &Error) Int! {
 	_resource := Token(3)
 	return error(cause.clone())
 }

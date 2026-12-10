@@ -21,7 +21,7 @@ enum Opt[T] {
 	None
 }
 
-fn show(o Opt[String]) Int {
+fn show(o &Opt[String]) Int {
 	return match o {
 		Opt.Has(v) => v.length()
 		Opt.None => 0

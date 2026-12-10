@@ -39,7 +39,7 @@ fn move OneByte.close() Void! {
 
 // Returns `input` limited to one byte per read. This exposes code that assumes a read
 // fills its buffer.
-export fn one_byte(move input ReadStream[Bytes]) ReadStream[Bytes] {
+export fn one_byte(input ReadStream[Bytes]) ReadStream[Bytes] {
 	return ReadStream[Bytes](OneByte(input, "".to_bytes(), 0))
 }
 
@@ -76,7 +76,7 @@ fn move FailAfter.close() Void! {
 // with `cause`, even if `input` has ended. Use it to check that a parser reports a
 // truncated or broken source instead of treating it as a clean end of input.
 export fn fail_after(
-	move input ReadStream[Bytes], after UInt, move cause Error
+	input ReadStream[Bytes], after UInt, cause Error
 ) ReadStream[Bytes] {
 	return ReadStream[Bytes](FailAfter(input, after, cause))
 }
@@ -87,7 +87,7 @@ type FailingSink {
 	cause Error
 }
 
-fn var FailingSink.write(move value Bytes) Void! {
+fn var FailingSink.write(value Bytes) Void! {
 	size := value.length()
 
 	if size <= self.remaining {
@@ -116,13 +116,13 @@ fn move FailingSink.close() Void! {
 // the write that fits under the limit, and then fails that write and every later one
 // with `cause`. Use it to check error handling on a full disk or closed pipe.
 export fn fail_writer_after(
-	move output WriteStream[Bytes], after UInt, move cause Error
+	output WriteStream[Bytes], after UInt, cause Error
 ) WriteStream[Bytes] {
 	return WriteStream[Bytes](FailingSink(output, after, cause))
 }
 
 // Checks that `stream` yields `expected` bytes chunk by chunk, then stays ended.
-fn check_chunked(var stream ReadStream[Bytes], expected UInt, site String) Void! {
+fn check_chunked(var stream ReadStream[Bytes], expected UInt, site &String) Void! {
 	var total UInt = 0
 
 	while true {
@@ -150,7 +150,7 @@ fn check_chunked(var stream ReadStream[Bytes], expected UInt, site String) Void!
 
 // Fails unless `read` produced exactly `expected`; `what` names the read for the
 // message.
-fn check_content(read Bytes!, expected Bytes, what, site String) Void! {
+fn check_content(read &Bytes!, expected &Bytes, what, site &String) Void! {
 	if read.is_error() { return fail(f"check_reader: {what} failed", site) }
 	if read.get() == expected { return ok(void) }
 
@@ -166,8 +166,8 @@ fn check_content(read Bytes!, expected Bytes, what, site String) Void! {
 // test if any check does not hold.
 export fn check_reader(
 	make fn() ReadStream[Bytes],
-	expected Bytes,
-	site String = caller_site()
+	expected &Bytes,
+	site &String = caller_site()
 ) Void! {
 	check_content(read_all(make()), expected, "reading everything", site)?
 	check_content(read_all(one_byte(make())), expected, "one-byte reads", site)?

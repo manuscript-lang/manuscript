@@ -15,7 +15,7 @@ fn bytes() Bytes => Bytes([1])
 
 fn build() List[Int] => List[Int]()
 
-fn text_error(message String) Error => Error(message)
+fn text_error(message &String) Error => Error(message)
 // expect-error: MS2003 6:5-6:14 redundant prelude import ListEntry; remove ListEntry from this import and use its prelude declaration directly
 // expect-fix: 6:1-7:1 ""
 // expect-error: MS2003 7:5-7:13 redundant prelude import MapEntry; remove MapEntry from this import and use its prelude declaration directly

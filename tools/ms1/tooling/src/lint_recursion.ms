@@ -43,7 +43,7 @@ type Walk {
 
 // The subexpressions of `id` that are always evaluated, `id` first: not the right side
 // of `and` or `or`, a lambda body, or a match arm.
-fn always(walk Walk, id UInt32, var out List[UInt32]) Void {
+fn always(walk &Walk, id UInt32, var out List[UInt32]) Void {
 	ast := walk.scan.ast
 	tag := ast.tag(id)
 	out.append(id)
@@ -64,7 +64,7 @@ fn always(walk Walk, id UInt32, var out List[UInt32]) Void {
 
 // Whether evaluating `id` can leave the function without returning normally: a `?`, or
 // a call that never completes.
-fn exits(walk Walk, hir HirModule, id UInt32) Bool {
+fn exits(walk &Walk, hir &HirModule, id UInt32) Bool {
 	var nodes = List[UInt32]()
 	always(walk, id, nodes)
 
@@ -83,7 +83,7 @@ fn exits(walk Walk, hir HirModule, id UInt32) Bool {
 }
 
 // Whether evaluating `id` unconditionally calls this function.
-fn reaches_call(walk Walk, hir HirModule, id UInt32) Bool {
+fn reaches_call(walk &Walk, hir &HirModule, id UInt32) Bool {
 	var nodes = List[UInt32]()
 	always(walk, id, nodes)
 
@@ -99,7 +99,7 @@ fn reaches_call(walk Walk, hir HirModule, id UInt32) Bool {
 }
 
 // Branches taken one at a time: any exit is an exit, all recursing is recursing.
-fn branches(outcomes List[Outcome]) Outcome {
+fn branches(outcomes &List[Outcome]) Outcome {
 	var all_recursed = true
 
 	for outcome in outcomes {
@@ -112,7 +112,7 @@ fn branches(outcomes List[Outcome]) Outcome {
 }
 
 // A match arm: a block, or an expression that is the arm's value.
-fn arm(walk Walk, hir HirModule, body UInt32, returned Bool) Outcome {
+fn arm(walk &Walk, hir &HirModule, body UInt32, returned Bool) Outcome {
 	if walk.scan.ast.tag(body) != NK_BLOCK { return value(walk, hir, body, returned) }
 
 	outcome := stmt(walk, hir, body)
@@ -122,7 +122,7 @@ fn arm(walk Walk, hir HirModule, body UInt32, returned Bool) Outcome {
 }
 
 // The outcome of evaluating `id`; `returned` when its value is the function's result.
-fn value(walk Walk, hir HirModule, id UInt32, returned Bool) Outcome {
+fn value(walk &Walk, hir &HirModule, id UInt32, returned Bool) Outcome {
 	if exits(walk, hir, id) { return Outcome.Escaped }
 
 	ast := walk.scan.ast
@@ -143,7 +143,7 @@ fn value(walk Walk, hir HirModule, id UInt32, returned Bool) Outcome {
 }
 
 // A loop may run zero times, so only an exit inside it counts.
-fn looped(walk Walk, hir HirModule, head, body UInt32) Outcome {
+fn looped(walk &Walk, hir &HirModule, head, body UInt32) Outcome {
 	outcome := value(walk, hir, head, false)
 	if outcome == Outcome.Continues and stmt(walk, hir, body) == Outcome.Escaped {
 		return Outcome.Escaped
@@ -152,7 +152,7 @@ fn looped(walk Walk, hir HirModule, head, body UInt32) Outcome {
 	return outcome
 }
 
-fn stmt(walk Walk, hir HirModule, id UInt32) Outcome {
+fn stmt(walk &Walk, hir &HirModule, id UInt32) Outcome {
 	if id == 0 { return Outcome.Continues }
 
 	ast := walk.scan.ast
@@ -200,7 +200,7 @@ fn stmt(walk Walk, hir HirModule, id UInt32) Outcome {
 
 // The module-level functions of the file `scan` reads that call themselves on every
 // path, given the checker's facts for it.
-export fn lint_recursion(scan Scan, hir HirModule, file UInt32) List[LintFinding] {
+export fn lint_recursion(scan &Scan, hir &HirModule, file UInt32) List[LintFinding] {
 	var findings = List[LintFinding]()
 	ast := scan.ast
 	var walk = Walk(scan.clone(), file)

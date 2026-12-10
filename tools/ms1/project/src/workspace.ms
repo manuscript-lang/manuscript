@@ -33,10 +33,10 @@ export type Workspace {
 	members List[Member] = []
 }
 
-fn quote(text String) String => f"\"{text}\""
+fn quote(text &String) String => f"\"{text}\""
 
 // Whether `dir` is `root` or below it.
-fn within(root, dir String) Bool {
+fn within(root, dir &String) Bool {
 	if not dir.starts_with(root) { return false }
 	return (
 		dir.length() == root.length()
@@ -45,7 +45,7 @@ fn within(root, dir String) Bool {
 }
 
 // `dir` relative to `root`, or `dir` itself for the root.
-fn relative_or(root, dir String) String {
+fn relative_or(root, dir &String) String {
 	if dir == root or not within(root, dir) { return dir.clone() }
 
 	rest := dir.slice(root.length(), dir.length())
@@ -56,19 +56,19 @@ fn relative_or(root, dir String) String {
 	}
 }
 
-fn member_error(pattern, why String) Error {
+fn member_error(pattern, why &String) Error {
 	return Error(
 		f"workspace member {quote(pattern)} {why}; write a directory below the workspace root such as \"app\" or \"libs/*\""
 	)
 }
 
-fn escapes(path String) Bool {
+fn escapes(path &String) Bool {
 	return normalize(path).starts_with("..") or path.starts_with("/")
 }
 
 // The child directories of `parent` holding an ms.toml, canonical, sorted; hidden ones
 // are never members.
-fn wildcard_members(root, parent String) List[String]! {
+fn wildcard_members(root, parent &String) List[String]! {
 	var found = List[String]()
 	entries := list(parent.clone()).map_error(
 		cause => Error(f"read directory {parent}: {cause.message}")
@@ -90,7 +90,7 @@ fn wildcard_members(root, parent String) List[String]! {
 }
 
 // The directories one member pattern names.
-fn expand_member(root, pattern String) List[String]! {
+fn expand_member(root, pattern &String) List[String]! {
 	wildcard := pattern.ends_with("/*")
 	base := if wildcard {
 		pattern.slice(0, pattern.length() - 2)
@@ -117,7 +117,7 @@ fn expand_member(root, pattern String) List[String]! {
 }
 
 // Reads one member's manifest and checks what a member must be.
-fn read_member(root, dir String, seen List[Member]) PackageManifest! {
+fn read_member(root, dir &String, seen &List[Member]) PackageManifest! {
 	shown := relative_or(root, dir)
 	project := read_manifest(join([dir.clone(), "ms.toml"])).map_error(
 		cause => Error(f"workspace member {shown}: {cause.message}")
@@ -144,7 +144,7 @@ fn read_member(root, dir String, seen List[Member]) PackageManifest! {
 }
 
 // Expands and checks the members of a parsed workspace root.
-fn read_workspace(root_project PackageManifest) Workspace! {
+fn read_workspace(root_project &PackageManifest) Workspace! {
 	root := root_project.root.clone()
 	var dirs = List[String]()
 
@@ -174,7 +174,7 @@ fn read_workspace(root_project PackageManifest) Workspace! {
 }
 
 // The member whose directory is `dir`, or null.
-export fn member_at(workspace Workspace, dir String) Member? {
+export fn member_at(workspace &Workspace, dir &String) Member? {
 	for member in workspace.members {
 		if member.root == dir { return member.clone() }
 	}
@@ -183,13 +183,13 @@ export fn member_at(workspace Workspace, dir String) Member? {
 
 // The manifest file of `member`.
 export fn member_manifest(
-	member Member
+	member &Member
 ) String => join([member.root.clone(), "ms.toml"])
 
 // The workspace that contains the project whose `ms.toml` is `manifest`: the manifest
 // itself when it has [workspace], else the nearest ancestor manifest that lists this
 // directory. Null for a project outside any workspace.
-export fn find_workspace(manifest String) Workspace?! {
+export fn find_workspace(manifest &String) Workspace?! {
 	here := canonicalize(dirname(manifest.clone())).map_error(
 		cause => Error(f"lstat {dirname(manifest.clone())}: {cause.message}")
 	)?
@@ -221,7 +221,7 @@ export fn find_workspace(manifest String) Workspace?! {
 	return ok(null)
 }
 
-fn write_project(directory, name, extra String) Void! {
+fn write_project(directory, name, extra &String) Void! {
 	create_directory(join([directory.clone(), "src"]), true)?
 	write_file(
 		join([directory.clone(), "ms.toml"]),

@@ -11,7 +11,7 @@ fn is_space(b Int) Bool {
 
 // The offset of the first byte at or after `start` that is not whitespace or inside a
 // `#` comment.
-fn skip_blanks(data Bytes, start UInt) UInt {
+fn skip_blanks(data &Bytes, start UInt) UInt {
 	var at UInt = start
 
 	while at < data.length() {
@@ -29,7 +29,7 @@ fn skip_blanks(data Bytes, start UInt) UInt {
 	return at
 }
 
-fn comment_end(data Bytes, start UInt) UInt {
+fn comment_end(data &Bytes, start UInt) UInt {
 	var at UInt = start
 	while at < data.length() and data.get(at).to_int() != 10 { at += 1 }
 	return at
@@ -37,7 +37,7 @@ fn comment_end(data Bytes, start UInt) UInt {
 
 // Reads one header integer at `start`, skipping whitespace and `#` comments; returns
 // `[value, next offset]`.
-fn ppm_number(data Bytes, start UInt) List[UInt]! {
+fn ppm_number(data &Bytes, start UInt) List[UInt]! {
 	var at = skip_blanks(data, start)
 	var value UInt = 0
 	var digits UInt = 0
@@ -60,7 +60,7 @@ fn ppm_number(data Bytes, start UInt) List[UInt]! {
 
 // One sample of the raster at `at` (two bytes, big-endian, when `sample` is 2), scaled
 // from `maxval` to 8 bits.
-fn ppm_sample(data Bytes, at, sample, maxval UInt) UInt8 {
+fn ppm_sample(data &Bytes, at, sample, maxval UInt) UInt8 {
 	var raw = data.get(at).to_uint64()
 	if sample == 2 { raw = raw * 256 + data.get(at + 1).to_uint64() }
 	if maxval == 255 { return byte_up(raw) }
@@ -69,7 +69,7 @@ fn ppm_sample(data Bytes, at, sample, maxval UInt) UInt8 {
 }
 
 // Checks the two-byte magic of a binary PGM or PPM and returns its channel count.
-fn ppm_channels(data Bytes) UInt! {
+fn ppm_channels(data &Bytes) UInt! {
 	if data.length() < 2 { return error(bad("truncated PNM header")) }
 
 	kind := data.get(1).to_int()
@@ -88,7 +88,7 @@ type PpmHeader {
 	width, height, maxval, channels, start UInt
 }
 
-fn ppm_header(data Bytes) PpmHeader! {
+fn ppm_header(data &Bytes) PpmHeader! {
 	n := ppm_channels(data)?
 	wide := ppm_number(data, 2)?
 	tall := ppm_number(data, wide[1])?
@@ -112,7 +112,7 @@ fn ppm_header(data Bytes) PpmHeader! {
 // is accepted, and samples are scaled to 8 bits. Malformed data returns EBADMSG, and
 // dimensions past `max_pixels` or the hard ceiling return EOVERFLOW. Data that does not
 // start with `P5` or `P6` returns EBADMSG.
-export fn decode_ppm(data Bytes, max_pixels UInt?) Raster! {
+export fn decode_ppm(data &Bytes, max_pixels UInt?) Raster! {
 	head := ppm_header(data)?
 	count := pixel_count(head.width, head.height, max_pixels)?
 	var sample UInt = 1
@@ -133,7 +133,7 @@ export fn decode_ppm(data Bytes, max_pixels UInt?) Raster! {
 
 // Encodes gray or RGB pixels as 8-bit binary P5 or P6. Pixels with alpha (an even
 // `channels`) return EINVAL.
-export fn encode_ppm(width, height, channels UInt, pixels List[UInt8]) Bytes! {
+export fn encode_ppm(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	if channels % 2 == 0 {
 		return error(Error(
 			"image: PNM cannot store alpha; convert to Rgb or Gray first",

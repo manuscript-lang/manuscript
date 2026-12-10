@@ -11,7 +11,7 @@ fn move Marker.close() Void! {
 	void stdout().write(f"closed {self.name}\n")
 }
 
-fn total(xs List[Int], upto Int) Int {
+fn total(xs &List[Int], upto Int) Int {
 	marker := Marker("sum")
 	var t = 0
 	var i = 0

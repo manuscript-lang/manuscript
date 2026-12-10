@@ -6,7 +6,7 @@ import (
 	lint_is_error, lint_rule, lint_rules from "./lint_rules.ms",
 )
 
-fn codes(file, source String) List[String] {
+fn codes(file, source &String) List[String] {
 	return lint_source(file, source).map(f => f.code.clone())
 }
 
@@ -66,7 +66,7 @@ test "findings print with their rule severity" {
 	expect_equal(printable.code, "MSL001")?
 }
 
-fn apply(source String, finding LintFinding) String {
+fn apply(source &String, finding &LintFinding) String {
 	bs := source.to_bytes()
 	head := bs.view(0, finding.fix_start.to_int()).decode_utf8() or ""
 	tail := bs.view(finding.fix_end.to_int(), bs.length()).decode_utf8() or ""

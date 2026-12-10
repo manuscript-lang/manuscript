@@ -8,7 +8,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn check_project_src(src String) HirModule {
+fn check_project_src(src &String) HirModule {
 	graph := ProjectGraph(
 		modules: [Module(
 			id: 0, path: "main.ms", source: src.clone(), ast: parse(0, src), deps: [],
@@ -22,7 +22,7 @@ fn check_project_src(src String) HirModule {
 	return check_project_hir(graph)
 }
 
-fn check_with_source(src String) List[String] {
+fn check_with_source(src &String) List[String] {
 	hir := check_project_src(src)
 	return hir.diags.map(d => f"{d.code}: {d.message}")
 }

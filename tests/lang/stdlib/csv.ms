@@ -82,7 +82,7 @@ test "CSV quotes delimiters multiline cells and line endings" {
 	expect_equal((stringify([["a", "b"]], windows)?), "a;b\r\n")?
 }
 
-fn malformed(line, column Int, reason String) List[List[String]]! {
+fn malformed(line, column Int, reason &String) List[List[String]]! {
 	return error(Error(
 		f"CSV {line}:{column}: {reason}",
 		kind: "EBADMSG",

@@ -12,7 +12,7 @@ fn Bag.items() List[String] {
 	return self.names.clone()
 }
 
-fn first(hold s Source) &String {
+fn first(hold s &Source) &String {
 	return s.items()[0]
 }
 

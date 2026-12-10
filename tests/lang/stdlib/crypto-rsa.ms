@@ -14,15 +14,15 @@ import (
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
 
-fn widened_sign(key Bytes) Bytes! {
+fn widened_sign(key &Bytes) Bytes! {
 	return rsa_sign(key, HashAlgorithm.Sha256, "message".to_bytes())
 }
 
-fn widened_decrypt(key, data Bytes) Bytes! {
+fn widened_decrypt(key, data &Bytes) Bytes! {
 	return rsa_decrypt(key, HashAlgorithm.Sha256, data)
 }
 
-fn marked(var calls List[Int], marker Int, hold data Bytes) &Bytes {
+fn marked(var calls List[Int], marker Int, hold data &Bytes) &Bytes {
 	calls.append(marker)
 	return data
 }

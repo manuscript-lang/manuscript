@@ -7,7 +7,7 @@ import (
 )
 
 // The values of a view list, each cloned: the list a caller keeps when the map changes.
-fn copied[T Clonable](items List[SortedItem[T]]) List[T] {
+fn copied[T Clonable](items &List[SortedItem[T]]) List[T] {
 	var out = List[T]()
 	for item in items {
 		out.append(item.value.clone())

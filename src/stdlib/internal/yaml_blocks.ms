@@ -43,7 +43,7 @@ import (
 // A single-line or flow value. A plain scalar needs no character scan: only its trimmed
 // text and a count.
 fn inline_value[V Clonable, B Build[V]](
-	var p Parser[V, B], text String, depth UInt, props NodeProps, parent Int
+	var p Parser[V, B], text &String, depth UInt, props &NodeProps, parent Int
 ) V! {
 	if plain_only(text) {
 		count(p.ctx, depth)?
@@ -65,7 +65,7 @@ fn inline_value[V Clonable, B Build[V]](
 // The value of a node with no content on its own line: the block nested under it, or
 // null (an empty string for a `!!str` node).
 fn nested_node[V Clonable, B Build[V]](
-	var p Parser[V, B], props NodeProps, slot Slot
+	var p Parser[V, B], props &NodeProps, slot &Slot
 ) V! {
 	next := nested_indent(p.ctx, props, slot)?
 	if next >= 0 {
@@ -83,7 +83,7 @@ fn nested_node[V Clonable, B Build[V]](
 // nested block. Standalone plain scalars may continue at their header column, but block
 // scalars measure content from their containing collection (column zero at the root).
 fn node_content[V Clonable, B Build[V]](
-	var p Parser[V, B], props NodeProps, slot Slot
+	var p Parser[V, B], props &NodeProps, slot &Slot
 ) V! {
 	if props.lead == 124 or props.lead == 62 {
 		count(p.ctx, slot.depth)?
@@ -104,7 +104,9 @@ fn node_content[V Clonable, B Build[V]](
 	return inline_value(p, text, slot.depth, props, slot.base)
 }
 
-fn block_value[V Clonable, B Build[V]](var p Parser[V, B], text String, slot Slot) V! {
+fn block_value[V Clonable, B Build[V]](
+	var p Parser[V, B], text &String, slot &Slot
+) V! {
 	props := node_props(p.ctx, text, slot.column)?
 	result := node_content(p, props, slot)?
 	if props.anchor != "" { define_anchor(p, props.anchor, result.clone()) }
@@ -136,7 +138,7 @@ fn sequence_items[V Clonable, B Build[V]](
 // The value of a run of compact sequence indicators (`- - x`): one nested sequence per
 // indicator, each holding the one inside it first.
 fn nested_sequences[V Clonable, B Build[V]](
-	var p Parser[V, B], chain List[UInt], depth UInt
+	var p Parser[V, B], chain &List[UInt], depth UInt
 ) V! {
 	chain_open(p.ctx, chain, depth)?
 
@@ -165,7 +167,7 @@ type ExplicitEntry[V] {
 // The name an explicit `? key` line gives its entry: the scalar text, or empty when the
 // key is absent. The key must be a scalar.
 fn explicit_name[V Clonable, B Build[V]](
-	var p Parser[V, B], key ExplicitPart, base Int, depth UInt
+	var p Parser[V, B], key &ExplicitPart, base Int, depth UInt
 ) String! {
 	p.ctx.index += 1
 
@@ -213,7 +215,7 @@ fn explicit_entry[V Clonable, B Build[V]](
 }
 
 // The scalar an alias key stands for.
-fn alias_key[V Clonable, B Build[V]](p Parser[V, B], name String) String! {
+fn alias_key[V Clonable, B Build[V]](p &Parser[V, B], name &String) String! {
 	aliased := p.anchors.get(name)
 	if aliased == null { return error(invalid(p.ctx, "unknown anchor")) }
 
@@ -226,7 +228,7 @@ fn alias_key[V Clonable, B Build[V]](p Parser[V, B], name String) String! {
 // Reads one `key: value` line of a block mapping into `values`.
 fn mapping_entry[V Clonable, B Build[V]](
 	var p Parser[V, B], var values Map[String, V], var seen Set[String],
-	head MappingHead, depth UInt
+	head &MappingHead, depth UInt
 ) Void! {
 	key := key_head(p.ctx, head)?
 	quoted := key.quoted

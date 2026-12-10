@@ -10,7 +10,7 @@ import (
 // `close` frees the socket, so its port can be bound again while the handle is still held and
 // after a cancelled `accept` or `read` ran its `with` cleanup.
 
-fn accept_one(address String) Int {
+fn accept_one(address &String) Int {
 	listener := listen(address).get()
 	accepted := listener.accept(nanoseconds(10000000000)).wait()
 	if accepted.is_ok() { return 1 }
@@ -18,7 +18,7 @@ fn accept_one(address String) Int {
 	return 0
 }
 
-fn read_one(address String) UInt? {
+fn read_one(address &String) UInt? {
 	var client = connect(address, timeout: nanoseconds(2000000000)).wait().get()
 	got := client.input.next()
 
@@ -31,7 +31,7 @@ fn read_one(address String) UInt? {
 	}
 }
 
-fn receive_one(address String) Int {
+fn receive_one(address &String) Int {
 	var socket = bind_datagram(address).get()
 	got := socket.input.next()
 	if got.is_ok() { return 1 }
@@ -39,7 +39,7 @@ fn receive_one(address String) Int {
 	return 0
 }
 
-fn rebound_datagram(address String) Int {
+fn rebound_datagram(address &String) Int {
 	match bind_datagram(address) {
 		ok(bound) => {
 			var again = bound
@@ -50,7 +50,7 @@ fn rebound_datagram(address String) Int {
 	}
 }
 
-fn rebound(address String) Int {
+fn rebound(address &String) Int {
 	match listen(address) {
 		ok(bound) => {
 			var again = bound
@@ -61,27 +61,27 @@ fn rebound(address String) Int {
 	}
 }
 
-fn cancel_accept(address String) Void {
+fn cancel_accept(address &String) Void {
 	work := promise(() => ok(accept_one(address.clone())))
 	void work.with(options: PromiseOptions(timeout: nanoseconds(2000000))).wait()
 }
 
-fn cancel_read(address String) Void {
+fn cancel_read(address &String) Void {
 	work := promise(() => ok(read_one(address.clone())))
 	void work.with(options: PromiseOptions(timeout: nanoseconds(2000000))).wait()
 }
 
-fn cancel_receive(address String) Void {
+fn cancel_receive(address &String) Void {
 	work := promise(() => ok(receive_one(address.clone())))
 	void work.with(options: PromiseOptions(timeout: nanoseconds(2000000))).wait()
 }
 
-fn cancel_receive_within(address String, ns Int) Void {
+fn cancel_receive_within(address &String, ns Int) Void {
 	work := promise(() => ok(receive_one(address.clone())))
 	void work.with(options: PromiseOptions(timeout: nanoseconds(ns))).wait()
 }
 
-fn cancel_accept_within(address String, ns Int) Void {
+fn cancel_accept_within(address &String, ns Int) Void {
 	work := promise(() => ok(accept_one(address.clone())))
 	void work.with(options: PromiseOptions(timeout: nanoseconds(ns))).wait()
 }
@@ -91,7 +91,7 @@ fn cancel_accept_within(address String, ns Int) Void {
 // TCP and the datagram checks each use an address of their own, taken from the kernel
 // for that protocol: a port the datagram bind got may be one of the client ports an
 // earlier connection left in TIME_WAIT, which no TCP listener can bind.
-fn rebinds_lost_to_early_cancels(datagram_address, stream_address String) Int {
+fn rebinds_lost_to_early_cancels(datagram_address, stream_address &String) Int {
 	var lost = 0
 
 	for round in 0..300 {

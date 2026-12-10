@@ -59,7 +59,7 @@ fn Pass.label() String {
 }
 
 // The ids of the fixtures `phase` fails with `ms1`, and the line that counts them.
-fn failures(ms, ms1 String, pass Pass) List[String] {
+fn failures(ms, ms1 &String, pass &Pass) List[String] {
 	void set_environment("MS", ms1.clone())
 	void set_environment("CONFORM_BUILD_TYPE", pass.build_type.clone())
 
@@ -80,7 +80,7 @@ fn failures(ms, ms1 String, pass Pass) List[String] {
 
 // The ids of the command fixtures (tests/commands) ms1 fails, as
 // `commands <command>/<name>`.
-fn command_failures(ms, ms1 String) List[String] {
+fn command_failures(ms, ms1 &String) List[String] {
 	void set_environment("MS", ms1.clone())
 
 	out := run(ms, ["run", "tools/command-fixtures.ms", "--", "check"]).wait()
@@ -99,7 +99,7 @@ fn command_failures(ms, ms1 String) List[String] {
 
 // Whether ms1 passes C structs by value as C does, with both backends: the
 // tests/checks/c-abi program against its C file, as `c_abi_run` checks the C ms.
-fn c_abi_passes(root, ms1 String) Bool {
+fn c_abi_passes(root, ms1 &String) Bool {
 	status := run_program(
 		"cmake",
 		[

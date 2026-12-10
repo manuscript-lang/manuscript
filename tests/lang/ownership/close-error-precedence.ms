@@ -30,12 +30,12 @@ fn move Failing.close() Void! {
 	}
 }
 
-fn events(log String) String {
+fn events(log &String) String {
 	if bytes := read_file(log).wait() { return bytes.decode_utf8() or "" }
 	return ""
 }
 
-fn work(log String, fail Bool) Int! {
+fn work(log &String, fail Bool) Int! {
 	_first := Failing(log.clone(), 1)
 	_second := Failing(log.clone(), 2)
 	if fail {
@@ -55,29 +55,29 @@ fn failure() Int! {
 	return error(Error("original try error", kind: "ETRY", details: {"id": "try"}))
 }
 
-fn propagated(log String) Int! {
+fn propagated(log &String) Int! {
 	_first := Failing(log.clone(), 1)
 	_second := Failing(log.clone(), 2)
 	return ok(failure()?)
 }
 
-fn borrowed(log String, move cause Error) Int! {
+fn borrowed(log &String, cause Error) Int! {
 	_first := Failing(log.clone(), 1)
 	return error(cause)
 }
 
-fn handled(log String) Int! {
+fn handled(log &String) Int! {
 	var first = Failing(log.clone(), 1)
 	void first.close()
 	return ok(77)
 }
 
-fn nested_success(log String) Int!! {
+fn nested_success(log &String) Int!! {
 	_first := Failing(log.clone(), 1)
 	return ok(error(Error("inner error", kind: "EINNER")))
 }
 
-fn break_scope(log String) Int! {
+fn break_scope(log &String) Int! {
 	for n in 0..2 {
 		_first := Failing(log.clone(), n)
 		break
@@ -86,7 +86,7 @@ fn break_scope(log String) Int! {
 	return ok(77)
 }
 
-fn infallible(log String) Int {
+fn infallible(log &String) Int {
 	_first := Failing(log.clone(), 1)
 	return 77
 }
@@ -166,43 +166,43 @@ test "a close error still faults when the function cannot return Error" {
 	expect_equal(events(log), "close 1\n")?
 }
 
-fn borrowed_ok(log, payload String, fail Bool) String! {
+fn borrowed_ok(log, payload &String, fail Bool) String! {
 	_resource := Failing(log.clone(), 1, fail: fail)
 	return ok(payload.clone())
 }
 
-fn forward_ok(log, payload String, fail Bool) String! {
+fn forward_ok(log, payload &String, fail Bool) String! {
 	return borrowed_ok(log, payload, fail)
 }
 
-fn mixed_error(source Int!) String! {
+fn mixed_error(source &Int!) String! {
 	void source.clone()?
 	return ok("fresh success")
 }
 
-fn forward_error(log String, source Int!) String! {
+fn forward_error(log &String, source &Int!) String! {
 	_resource := Failing(log.clone(), 1)
 	return mixed_error(source)
 }
 
-fn generic_error(log String, move cause Error) Int! {
+fn generic_error(log &String, cause Error) Int! {
 	_resource := Failing(log.clone(), 1)
 	return error(cause)
 }
 
-fn inner_close(log String, cause Error) Int! {
+fn inner_close(log &String, cause &Error) Int! {
 	if true {
 		_resource := Failing(log.clone(), 1)
 	}
 	return error(cause.clone())
 }
 
-fn consume(move value Failing) Int {
+fn consume(value Failing) Int {
 	_values := [value]
 	return 1
 }
 
-fn consumed_parameter(move value Failing, payload String, take Bool) String! {
+fn consumed_parameter(value Failing, payload &String, take Bool) String! {
 	if take {
 		void consume(value)
 	}
@@ -274,7 +274,7 @@ test "a consumed parameter closes on its retained path before borrowed success" 
 	expect_equal(events(log), "close 1\n")?
 }
 
-fn whole_result(log String, hold source Int!, fail Bool) &Int! {
+fn whole_result(log &String, hold source &Int!, fail Bool) &Int! {
 	_resource := Failing(log.clone(), 1, fail: fail)
 	return source
 }
@@ -283,12 +283,12 @@ type Holder {
 	resource Failing
 }
 
-fn holder_result[T](log String, hold source T!) &T! {
+fn holder_result[T](log &String, hold source &T!) &T! {
 	_holder := Holder(Failing(log.clone(), 1, fail: false))
 	return source
 }
 
-fn overlapping(log, value String, cause Error, fail Bool) String! {
+fn overlapping(log, value &String, cause &Error, fail Bool) String! {
 	_resource := Failing(log.clone(), 1, fail: false)
 	if fail { return error(cause.clone()) }
 
@@ -357,12 +357,12 @@ fn move OwnHolder.close() Void! {
 	return ok()
 }
 
-fn own_holder_result[T](log String, hold source T!) &T! {
+fn own_holder_result[T](log &String, hold source &T!) &T! {
 	_holder := OwnHolder(Failing(log.clone(), 1, fail: false))
 	return source
 }
 
-fn generic_whole[T](log String, hold source T!) &T! {
+fn generic_whole[T](log &String, hold source &T!) &T! {
 	_resource := Failing(log.clone(), 1, fail: false)
 	return source
 }
@@ -386,19 +386,19 @@ test "a generic propagating closer consumes its whole Result without a forbidden
 	expect_equal(events(log), "close 1\n")?
 }
 
-fn moved_holder_result[T](log String, hold source T!) &T! {
+fn moved_holder_result[T](log &String, hold source &T!) &T! {
 	resource := Failing(log.clone(), 1, fail: false)
 	_holder := Holder(resource)
 	return source
 }
 
-fn handled_result[T](log String, hold source T!) &T! {
+fn handled_result[T](log &String, hold source &T!) &T! {
 	var resource = Failing(log.clone(), 1)
 	void resource.close()
 	return source
 }
 
-fn nested_closure_result[T](log String, hold source T!) &T! {
+fn nested_closure_result[T](log &String, hold source &T!) &T! {
 	void () => {
 		_resource := Failing(log.clone(), 1)
 		return
@@ -443,14 +443,14 @@ test "an uncalled closure cannot contribute an outer close error" {
 	expect_equal(events(log), "")?
 }
 
-fn replaced_handled_result[T](log String, hold source T!) &T! {
+fn replaced_handled_result[T](log &String, hold source &T!) &T! {
 	var resource = Failing(log.clone(), 1, fail: false)
 	resource = Failing(log.clone(), 2)
 	void resource.close()
 	return source
 }
 
-fn replaced_unhandled_result(log String, hold source Int!) &Int! {
+fn replaced_unhandled_result(log &String, hold source &Int!) &Int! {
 	var resource = Failing(log.clone(), 1, fail: false)
 	void resource.close()
 	resource = Failing(log.clone(), 2)
@@ -461,14 +461,14 @@ fn failing_replacement() Failing! {
 	return error(Error("replacement", kind: "EREPLACE"))
 }
 
-fn replacement_exit(log String) Int! {
+fn replacement_exit(log &String) Int! {
 	var resource = Failing(log.clone(), 1)
 	resource = failing_replacement()?
 	void resource.close()
 	return ok(7)
 }
 
-fn captured_result[T](log String, hold source T!) &T! {
+fn captured_result[T](log &String, hold source &T!) &T! {
 	resource := Failing(log.clone(), 1, fail: false)
 	callbacks List[fn() Int] := [() => resource.id]
 	void callbacks

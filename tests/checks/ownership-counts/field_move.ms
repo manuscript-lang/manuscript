@@ -19,33 +19,33 @@ type Wrap {
 	tag Int
 }
 
-fn items_of(hold b Big) &List[UInt] {
+fn items_of(hold b &Big) &List[UInt] {
 	return b.items
 }
 
-fn size(xs List[UInt]) UInt {
+fn size(xs &List[UInt]) UInt {
 	ys := xs
 	return ys.length()
 }
 
-fn both(b Big) UInt {
+fn both(b &Big) UInt {
 	n := size(b.items)
 	return n + b.name.length()
 }
 
-fn branch(b Big, flag Bool) UInt {
+fn branch(b &Big, flag Bool) UInt {
 	if flag { return size(b.items) }
 	return b.name.length() + b.items.length()
 }
 
-fn reinit(b Big) UInt {
+fn reinit(b &Big) UInt {
 	var c = b.clone()
 	n := size(c.items)
 	c.items = [n, n]
 	return c.items.length()
 }
 
-fn nested(hold w Wrap) &List[UInt] {
+fn nested(hold w &Wrap) &List[UInt] {
 	return w.inner.items
 }
 

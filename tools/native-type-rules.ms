@@ -25,14 +25,14 @@ type NativeSchema {
 	intrinsics List[Intrinsic]
 }
 
-fn text_of(path String) String {
+fn text_of(path &String) String {
 	if bytes := read_file(path).wait() {
 		return (bytes.decode_utf8() or "").replace("\r\n", "\n")
 	}
 	return ""
 }
 
-fn is_identifier(c String) Bool {
+fn is_identifier(c &String) Bool {
 	return (
 		(c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9")
 		or c == "_"
@@ -40,7 +40,7 @@ fn is_identifier(c String) Bool {
 }
 
 // The identifier at the start of `text`.
-fn leading_name(text String) String {
+fn leading_name(text &String) String {
 	var end UInt = 0
 	while end < text.length() and is_identifier(text.slice(end, end + 1)) {
 		end += 1
@@ -50,7 +50,7 @@ fn leading_name(text String) String {
 
 // The `{"Type", "repr"}` entries of `native_reprs` in the lowering's table, as
 // `Type repr` strings.
-fn table_reprs(text String) List[String] {
+fn table_reprs(text &String) List[String] {
 	var out = List[String]()
 	var inside = false
 
@@ -73,7 +73,7 @@ fn table_reprs(text String) List[String] {
 }
 
 // The names of the declarations that follow a `// ms: data` line.
-fn data_names(text String) List[String] {
+fn data_names(text &String) List[String] {
 	var out = List[String]()
 	lines := text.lines()
 
@@ -106,7 +106,7 @@ type Sets {
 
 // What the sources say: the representations `native_reprs` lists in lower_intrinsics.c,
 // and the `// ms: data` names in the standard library.
-fn comment_sets(files List[String]) Sets {
+fn comment_sets(files &List[String]) Sets {
 	var found = Sets(reprs: Set[String](), data: Set[String]())
 
 	for path in files {
@@ -126,7 +126,7 @@ fn comment_sets(files List[String]) Sets {
 }
 
 // What the schema says.
-fn schema_sets(schema NativeSchema) Sets {
+fn schema_sets(schema &NativeSchema) Sets {
 	var found = Sets(reprs: Set[String](), data: Set[String]())
 
 	for t in schema.types {
@@ -142,7 +142,7 @@ fn schema_sets(schema NativeSchema) Sets {
 }
 
 // The disagreements between the schema and the sources, both ways.
-fn disagreements(schema, comments Sets) List[String] {
+fn disagreements(schema, comments &Sets) List[String] {
 	var issues = schema.reprs.values().filter(
 		pair => not comments.reprs.contains(pair)
 	).map(
@@ -180,7 +180,7 @@ fn disagreements(schema, comments Sets) List[String] {
 
 // What `files` (the repository's tracked files) say about native types, set against the
 // schema.
-export fn native_type_issues(files List[String]) List[String] {
+export fn native_type_issues(files &List[String]) List[String] {
 	parsed := parse[NativeSchema](text_of("src/abi/native_types.json"))
 	if parsed.is_error() {
 		return [

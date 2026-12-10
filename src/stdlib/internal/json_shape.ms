@@ -273,7 +273,7 @@ export fn sh_store_u8(p ConstPtr[Void], off Int, v UInt8) Void {
 	sh_set_u8(q, v)
 }
 
-export fn sh_store_str(p ConstPtr[Void], off Int, s String) Void {
+export fn sh_store_str(p ConstPtr[Void], off Int, s &String) Void {
 	dst := sh_ptr_field(p, off)
 	if dst != null { msstd_sh_set_str(dst, s) }
 }

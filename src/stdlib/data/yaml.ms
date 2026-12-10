@@ -78,7 +78,7 @@ fn Maker.null_value() YamlValue {
 	return YamlValue.Null
 }
 
-fn Maker.scalar(kind ScalarKind, move text String) YamlValue {
+fn Maker.scalar(kind ScalarKind, text String) YamlValue {
 	match kind {
 		Null => return YamlValue.Null
 		True => return YamlValue.BoolValue(true)
@@ -88,20 +88,20 @@ fn Maker.scalar(kind ScalarKind, move text String) YamlValue {
 	}
 }
 
-fn Maker.text(move text String) YamlValue {
+fn Maker.text(text String) YamlValue {
 	return YamlValue.StringValue(text)
 }
 
-fn Maker.array(move items List[YamlValue]) YamlValue {
+fn Maker.array(items List[YamlValue]) YamlValue {
 	return YamlValue.ArrayValue(items)
 }
 
-fn Maker.object(move entries Map[String, YamlValue]) YamlValue {
+fn Maker.object(entries Map[String, YamlValue]) YamlValue {
 	return YamlValue.ObjectValue(entries)
 }
 
 // The mapping key a scalar node stands for: its text. A collection cannot be a key.
-fn Maker.key_text(value YamlValue) String? {
+fn Maker.key_text(value &YamlValue) String? {
 	match value {
 		StringValue(text) => return text.clone()
 		NumberValue(text) => return text.clone()
@@ -114,22 +114,22 @@ fn Maker.key_text(value YamlValue) String? {
 	}
 }
 
-fn Maker.merge_source(line UInt, column Int, value YamlValue) Map[String, YamlValue]! {
+fn Maker.merge_source(line UInt, column Int, value &YamlValue) Map[String, YamlValue]! {
 	var target = Map[String, YamlValue]()
 	merge(line: line, column: column, target: target, value: value)?
 	return ok(target)
 }
 
-fn Maker.size(value YamlValue) UInt {
+fn Maker.size(value &YamlValue) UInt {
 	return tree_size(value)
 }
 
-fn Maker.is_null(value YamlValue) Bool {
+fn Maker.is_null(value &YamlValue) Bool {
 	return value == YamlValue.Null
 }
 
 // Number of containers and leaves in a value, excluding keys.
-fn tree_size(value YamlValue) UInt {
+fn tree_size(value &YamlValue) UInt {
 	var total UInt = 1
 
 	match value {
@@ -146,7 +146,7 @@ fn tree_size(value YamlValue) UInt {
 }
 
 fn merge(
-	line UInt, column Int, var target Map[String, YamlValue], value YamlValue
+	line UInt, column Int, var target Map[String, YamlValue], value &YamlValue
 ) Void! {
 	values := match value {
 		ObjectValue(entries) => {
@@ -177,7 +177,7 @@ fn merge(
 	}
 }
 
-fn validate(var context Context, value YamlValue, depth UInt) Void! {
+fn validate(var context Context, value &YamlValue, depth UInt) Void! {
 	count(context, depth)?
 
 	match value {
@@ -193,7 +193,7 @@ fn validate(var context Context, value YamlValue, depth UInt) Void! {
 
 // Reads one document, from its directives and `---` marker to its body and optional
 // `...` marker. Anchors, tag handles and the value budget belong to a single document.
-fn document(var p Parser[YamlValue, Maker], options YamlOptions) YamlValue! {
+fn document(var p Parser[YamlValue, Maker], options &YamlOptions) YamlValue! {
 	p.anchors = Map[String, YamlValue]()
 
 	marked := open_document(p.ctx)?
@@ -216,7 +216,7 @@ fn document(var p Parser[YamlValue, Maker], options YamlOptions) YamlValue! {
 	return ok(result)
 }
 
-fn open_stream(text String, options YamlOptions) Context! {
+fn open_stream(text &String, options &YamlOptions) Context! {
 	if not within(text.length(), options.max_bytes) {
 		return error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
 	}
@@ -226,7 +226,7 @@ fn open_stream(text String, options YamlOptions) Context! {
 // Parses a single YAML document. A stream of several documents is an error; use
 // `parse_all` for it. Invalid input returns `EBADMSG` and unsupported YAML syntax returns
 // `ENOTSUP`; both errors include the source location.
-export fn parse(text String, options YamlOptions = YamlOptions()) YamlValue! {
+export fn parse(text &String, options &YamlOptions = YamlOptions()) YamlValue! {
 	var p = Parser[YamlValue, Maker](ctx: open_stream(text, options)?, build: Maker())
 	result := document(p, options)?
 	if p.ctx.index != p.ctx.lines.length() {
@@ -240,7 +240,9 @@ export fn parse(text String, options YamlOptions = YamlOptions()) YamlValue! {
 // value per document in order. A document with no content is null; input with no
 // document at all is an empty list. Anchors, tag handles and limits apply to each
 // document on its own.
-export fn parse_all(text String, options YamlOptions = YamlOptions()) List[YamlValue]! {
+export fn parse_all(
+	text &String, options &YamlOptions = YamlOptions()
+) List[YamlValue]! {
 	var p = Parser[YamlValue, Maker](ctx: open_stream(text, options)?, build: Maker())
 	var documents List[YamlValue] = []
 
@@ -266,7 +268,7 @@ fn is_word(code Int) Bool {
 
 // Whether every scalar of `key` is a letter, digit, `_` or `-`, and the first is a
 // letter or `_`.
-fn bare_chars(key String) Bool {
+fn bare_chars(key &String) Bool {
 	var at UInt = 0
 
 	while at < key.length() {
@@ -281,7 +283,7 @@ fn bare_chars(key String) Bool {
 }
 
 // Whether a lowercase word reads back as null or a boolean in some YAML schema.
-fn reserved_word(lower String) Bool {
+fn reserved_word(lower &String) Bool {
 	return (
 		lower == "null" or lower == "true" or lower == "false" or lower == "yes"
 		or lower == "no" or lower == "on" or lower == "off" or lower == "y"
@@ -290,14 +292,14 @@ fn reserved_word(lower String) Bool {
 }
 
 // Whether `key` can be written without quotes: it reads back as the same string.
-fn is_plain_key(key String) Bool {
+fn is_plain_key(key &String) Bool {
 	if key.is_empty() or not bare_chars(key) { return false }
 	return key.length() > 5 or not reserved_word(key.lower())
 }
 
 // Whether `text` is a plain decimal integer, which resolves to itself with no parse. A
 // lone sign is not.
-fn plain_integer(text String) Bool {
+fn plain_integer(text &String) Bool {
 	count := text.length()
 	if text.is_empty() { return false }
 
@@ -315,7 +317,7 @@ fn plain_integer(text String) Bool {
 	return count > 1 or text.scalar_at(0, default: 0) >= 48
 }
 
-fn emit_key(var out String, key String) Void {
+fn emit_key(var out String, key &String) Void {
 	if is_plain_key(key) {
 		out += key
 		return
@@ -325,7 +327,7 @@ fn emit_key(var out String, key String) Void {
 }
 
 // A number keeps its original token, so it must resolve back to a number.
-fn valid_number(text String) Bool {
+fn valid_number(text &String) Bool {
 	// Plain decimal integers resolve to themselves; anything else goes through the
 	// parser.
 	if plain_integer(text) { return true }
@@ -335,7 +337,7 @@ fn valid_number(text String) Bool {
 }
 
 // "[]" or "{}" for an empty collection, and no text for anything else.
-fn empty_collection(value YamlValue) String {
+fn empty_collection(value &YamlValue) String {
 	match value {
 		ArrayValue(values) => return if values.is_empty() { "[]" } else { "" }
 		ObjectValue(values) => return if values.is_empty() { "{}" } else { "" }
@@ -343,7 +345,7 @@ fn empty_collection(value YamlValue) String {
 	}
 }
 
-fn emit_scalar(var out String, value YamlValue) Void! {
+fn emit_scalar(var out String, value &YamlValue) Void! {
 	match value {
 		Null => out += "null"
 		BoolValue(flag) => out += if flag { "true" } else { "false" }
@@ -359,7 +361,7 @@ fn emit_scalar(var out String, value YamlValue) Void! {
 	}
 }
 
-fn is_block(value YamlValue) Bool {
+fn is_block(value &YamlValue) Bool {
 	match value {
 		ArrayValue(values) => return not values.is_empty()
 		ObjectValue(values) => return not values.is_empty()
@@ -368,7 +370,7 @@ fn is_block(value YamlValue) Bool {
 }
 
 // Writes the entries of a nonempty sequence, one `-` line each.
-fn emit_array(var out String, value YamlValue, indent String) Void! {
+fn emit_array(var out String, value &YamlValue, indent &String) Void! {
 	child_indent := indent + "  "
 
 	match value {
@@ -391,7 +393,7 @@ fn emit_array(var out String, value YamlValue, indent String) Void! {
 }
 
 // Writes the entries of a nonempty mapping, one `key:` line each.
-fn emit_object(var out String, value YamlValue, indent String) Void! {
+fn emit_object(var out String, value &YamlValue, indent &String) Void! {
 	child_indent := indent + "  "
 
 	match value {
@@ -414,7 +416,7 @@ fn emit_object(var out String, value YamlValue, indent String) Void! {
 	}
 }
 
-fn emit_block(var out String, value YamlValue, indent String) Void! {
+fn emit_block(var out String, value &YamlValue, indent &String) Void! {
 	match value {
 		ArrayValue(_) => return emit_array(out, value, indent)
 		ObjectValue(_) => return emit_object(out, value, indent)
@@ -424,7 +426,7 @@ fn emit_block(var out String, value YamlValue, indent String) Void! {
 
 // Writes a YAML value in block style with double-quoted strings. Output longer than
 // `max_bytes` returns `EOVERFLOW`.
-export fn stringify(value YamlValue, max_bytes UInt? = null) String! {
+export fn stringify(value &YamlValue, max_bytes UInt? = null) String! {
 	var out = ""
 
 	if is_block(value) {

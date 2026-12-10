@@ -9,24 +9,24 @@ fn hold Person.name_of() &String {
 	return self.name
 }
 
-fn var hold Person.rename(move value String) Void {
+fn var hold Person.rename(value String) Void {
 	self.name = value
 }
 
-fn pick(hold a Person, b Person) &String {
+fn pick(hold a &Person, b &Person) &String {
 	return a.name
 }
 
-fn apply(f fn(hold Person) String, p Person) String {
+fn apply(f fn(hold &Person) String, p &Person) String {
 	return f(p)
 }
 
 interface Named {
 	hold fn name() String
-	var hold fn rename(v String) Void
+	var hold fn rename(v &String) Void
 }
 
-fn first_of(hold xs List[Int]) &Int? {
+fn first_of(hold xs &List[Int]) &Int? {
 	return xs.first()
 }
 

@@ -8,7 +8,7 @@ type Slot {
 	other List[Int]
 }
 
-fn take_move(move taken List[Slot]) String {
+fn take_move(taken List[Slot]) String {
 	for s in taken {
 		return s.value
 	}
@@ -44,7 +44,7 @@ fn take_all_var() List[String] {
 	return out
 }
 
-fn take_ok(move taken List[Slot]) String! {
+fn take_ok(taken List[Slot]) String! {
 	for s in taken {
 		return ok(s.value)
 	}

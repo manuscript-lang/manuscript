@@ -38,7 +38,7 @@ type Statement {
 	grouped Bool
 }
 
-fn word(bs Bytes, tokens TokenList, i Int) String {
+fn word(bs &Bytes, tokens &TokenList, i Int) String {
 	return (
 		bs.view(tokens.starts[i].to_int(), tokens.ends[i].to_int()).decode_utf8() or ""
 	)
@@ -46,7 +46,7 @@ fn word(bs Bytes, tokens TokenList, i Int) String {
 
 // Parses one clause `a, b as c from "path"` starting at token `at`; returns the index
 // after it.
-fn parse_clause(bs Bytes, tokens TokenList, at Int, var clauses List[Clause]) Int {
+fn parse_clause(bs &Bytes, tokens &TokenList, at Int, var clauses List[Clause]) Int {
 	var i = at
 	var bindings = List[Binding]()
 	n := tokens.kinds.length()
@@ -105,7 +105,7 @@ fn parse_clause(bs Bytes, tokens TokenList, at Int, var clauses List[Clause]) In
 
 // Whether a word `from` is written between token `open` and `close`: the grouped form
 // `import (a from "p", ...)`.
-fn has_from(bs Bytes, tokens TokenList, open, close Int) Bool {
+fn has_from(bs &Bytes, tokens &TokenList, open, close Int) Bool {
 	for i in open..close {
 		if word(bs, tokens, i) == "from" { return true }
 	}
@@ -113,7 +113,7 @@ fn has_from(bs Bytes, tokens TokenList, open, close Int) Bool {
 }
 
 // The import statements of a file.
-fn statements(bs Bytes, tokens TokenList) List[Statement] {
+fn statements(bs &Bytes, tokens &TokenList) List[Statement] {
 	var out = List[Statement]()
 	n := tokens.kinds.length()
 	var i = 0
@@ -182,7 +182,7 @@ fn statements(bs Bytes, tokens TokenList) List[Statement] {
 
 // The words written outside import statements.
 fn used_words(
-	source String, bs Bytes, tokens TokenList, imports List[Statement]
+	source &String, bs &Bytes, tokens &TokenList, imports &List[Statement]
 ) Set[String] {
 	var used = Set[String]()
 	var inside = Set[UInt32]()
@@ -217,7 +217,7 @@ fn is_space(
 	b UInt8
 ) Bool => (b == 32 or b == 9 or b == 10 or b == 13 or b == 11 or b == 12)
 
-fn skip_blank(bs Bytes, at Int) Int {
+fn skip_blank(bs &Bytes, at Int) Int {
 	var i = at
 	while i < bs.length() and is_blank(bs[i]) {
 		i += 1
@@ -225,7 +225,7 @@ fn skip_blank(bs Bytes, at Int) Int {
 	return i
 }
 
-fn line_start_of(bs Bytes, at Int) Int {
+fn line_start_of(bs &Bytes, at Int) Int {
 	var i = at
 	while i > 0 and bs[i - 1] != 10 {
 		i -= 1
@@ -233,7 +233,7 @@ fn line_start_of(bs Bytes, at Int) Int {
 	return i
 }
 
-fn line_end_of(bs Bytes, at Int) Int {
+fn line_end_of(bs &Bytes, at Int) Int {
 	var i = at
 	while i < bs.length() and bs[i] != 10 {
 		i += 1
@@ -241,7 +241,7 @@ fn line_end_of(bs Bytes, at Int) Int {
 	return i
 }
 
-fn all_space(bs Bytes, from, to Int) Bool {
+fn all_space(bs &Bytes, from, to Int) Bool {
 	for i in from..to {
 		if not is_space(bs[i]) { return false }
 	}
@@ -254,7 +254,7 @@ type Removal {
 }
 
 // The whole lines of [start, end) when nothing else is on them, else the range itself.
-fn line_removal(bs Bytes, start, end Int) Removal {
+fn line_removal(bs &Bytes, start, end Int) Removal {
 	line_start := line_start_of(bs, start)
 	line_end := line_end_of(bs, end)
 	if all_space(bs, line_start, start) and all_space(bs, end, line_end) {
@@ -268,7 +268,7 @@ fn line_removal(bs Bytes, start, end Int) Removal {
 
 // Deletes one clause, or the whole parenthesized statement, of a grouped import.
 fn group_removal(
-	bs Bytes, statement Statement, clause Clause, whole_statement Bool
+	bs &Bytes, statement &Statement, clause &Clause, whole_statement Bool
 ) Removal {
 	if whole_statement {
 		return line_removal(bs, statement.start.to_int(), statement.close.to_int())
@@ -280,7 +280,7 @@ fn group_removal(
 }
 
 // Deletes the whole `import ... from "path"` statement, with its line break.
-fn statement_removal(bs Bytes, tokens TokenList, statement Statement) Removal? {
+fn statement_removal(bs &Bytes, tokens &TokenList, statement &Statement) Removal? {
 	var path = 0
 	while (
 		path < tokens.kinds.length()
@@ -300,7 +300,7 @@ fn statement_removal(bs Bytes, tokens TokenList, statement Statement) Removal? {
 }
 
 // Deletes one name and its separator from an import list that keeps other names.
-fn name_removal(bs Bytes, binding Binding) Removal? {
+fn name_removal(bs &Bytes, binding &Binding) Removal? {
 	start := binding.name_start.to_int()
 	end := binding.local_end.to_int()
 	after := skip_blank(bs, end)
@@ -332,7 +332,7 @@ fn name_removal(bs Bytes, binding Binding) Removal? {
 	return Removal(before - 1, end)
 }
 
-fn with_fix(finding LintFinding, removal Removal?) LintFinding {
+fn with_fix(finding &LintFinding, removal &Removal?) LintFinding {
 	if removal == null { return finding.clone() }
 	return LintFinding(
 		code: finding.code.clone(), message: finding.message.clone(),
@@ -342,11 +342,11 @@ fn with_fix(finding LintFinding, removal Removal?) LintFinding {
 }
 
 fn is_literal_import(
-	name String
+	name &String
 ) Bool => (name == "List" or name == "Map" or name == "Decimal")
 
 // The unused imports (MSL102) of a file, each with the edit that removes it.
-export fn lint_imports(source String) List[LintFinding] {
+export fn lint_imports(source &String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	bs := source.view_bytes()
 	tokens := lex(0, source).tokens

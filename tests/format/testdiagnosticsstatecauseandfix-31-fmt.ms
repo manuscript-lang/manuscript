@@ -5,7 +5,7 @@ import PriorityQueue from "@std/collections/queue.ms"
 
 fn f() Int {
 	var q = PriorityQueue(
-		compare: fn(left HttpMethod, right HttpMethod) Int => return 0
+		compare: fn(left &HttpMethod, right &HttpMethod) Int => return 0
 	)
 	return 0
 }
@@ -13,6 +13,6 @@ fn f() Int {
 // expect-formatted: import PriorityQueue from "@std/collections/queue.ms"
 // expect-formatted:
 // expect-formatted: fn f() Int {
-// expect-formatted: \tvar q = PriorityQueue(compare: fn(left, right HttpMethod) Int => return 0)
+// expect-formatted: \tvar q = PriorityQueue(compare: fn(left, right &HttpMethod) Int => return 0)
 // expect-formatted: \treturn 0
 // expect-formatted: }

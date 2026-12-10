@@ -19,11 +19,11 @@ fn deep(var fs List[fn() UInt], move f fn() UInt, n UInt) Void {
 	deep(fs, f, n - 1)
 }
 
-fn keep[T](var xs List[T], move x T) Void {
+fn keep[T](var xs List[T], x T) Void {
 	xs.append(x)
 }
 
-fn sum(fs List[fn() UInt]) UInt {
+fn sum(fs &List[fn() UInt]) UInt {
 	var t UInt = 0
 	for f in fs {
 		t += f()
@@ -31,7 +31,7 @@ fn sum(fs List[fn() UInt]) UInt {
 	return t
 }
 
-fn d1(text String) UInt {
+fn d1(text &String) UInt {
 	var fs List[fn() UInt] = []
 	for p in text.split(",").clone() {
 		relay(fs, fn() UInt => return p.length())
@@ -39,7 +39,7 @@ fn d1(text String) UInt {
 	return sum(fs)
 }
 
-fn d2(text String) UInt {
+fn d2(text &String) UInt {
 	var fs List[fn() UInt] = []
 	for p in text.split(",").clone() {
 		deep(fs, fn() UInt => return p.length(), 3)
@@ -47,7 +47,7 @@ fn d2(text String) UInt {
 	return sum(fs)
 }
 
-fn d3(text String) UInt {
+fn d3(text &String) UInt {
 	var fs List[fn() UInt] = []
 	for p in text.split(",").clone() {
 		keep(fs, fn() UInt => return p.length())
@@ -55,7 +55,7 @@ fn d3(text String) UInt {
 	return sum(fs)
 }
 
-fn d4(text String) UInt {
+fn d4(text &String) UInt {
 	var fs List[fn() UInt] = []
 	var i UInt = 0
 
@@ -70,7 +70,7 @@ fn d4(text String) UInt {
 	return sum(fs)
 }
 
-fn d5(text String) UInt {
+fn d5(text &String) UInt {
 	var fs List[fn() UInt] = []
 
 	for p in text.split(",").clone() {

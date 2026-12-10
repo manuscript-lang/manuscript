@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn chain(xs List[Int], k Int) Int {
+fn chain(xs &List[Int], k Int) Int {
 	return xs.map(x => x * k).filter(x => x % 3 == 0).map(x => x + 1).sum()
 }
 

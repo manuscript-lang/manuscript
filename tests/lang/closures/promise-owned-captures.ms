@@ -15,15 +15,15 @@ fn move Door.close() Void! {
 	append_file(self.log, "closed " + self.name + ";").wait()?
 }
 
-fn size(door Door) UInt! {
+fn size(door &Door) UInt! {
 	return ok(door.name.length())
 }
 
-fn slow(door Door) UInt! {
+fn slow(door &Door) UInt! {
 	return ok(door.name.length())
 }
 
-fn run_with_door(log String) UInt! {
+fn run_with_door(log &String) UInt! {
 	door := Door(name: "front", log: log.clone())
 	p := promise(() => size(door))
 	return p.wait()

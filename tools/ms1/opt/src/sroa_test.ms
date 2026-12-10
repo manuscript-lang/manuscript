@@ -48,7 +48,7 @@ fn pair_module(escapes Bool) MirModule {
 	return MirModule(funcs: [f], structs: [MirStruct("Pair", [MIR_TY_INT, MIR_TY_INT])])
 }
 
-fn count_op(f MirFunc, op UInt8) Int {
+fn count_op(f &MirFunc, op UInt8) Int {
 	var n = 0
 	for blk in f.blocks {
 		for id in blk.insts {

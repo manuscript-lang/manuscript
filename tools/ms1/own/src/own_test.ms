@@ -443,7 +443,7 @@ test "a return ends the path: its field and the views of its value are fine" {
 }
 
 // The index of the function called `name`.
-fn with_name(hir HirModule, name String) Int {
+fn with_name(hir &HirModule, name &String) Int {
 	for f in hir.funcs {
 		if f.name == name { return f.id.to_int() }
 	}

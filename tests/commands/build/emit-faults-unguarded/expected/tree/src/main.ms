@@ -1,4 +1,4 @@
-fn pick(items List[Int], index Int) Int {
+fn pick(items &List[Int], index Int) Int {
 	return items[index]
 }
 

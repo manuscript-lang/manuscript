@@ -6,9 +6,9 @@ type Pair {
 	right List[Int]
 }
 
-fn id(hold p Pair) &Pair => p
+fn id(hold p &Pair) &Pair => p
 
-fn keep(move xs List[Int]) UInt => xs.length()
+fn keep(xs List[Int]) UInt => xs.length()
 
 fn main() Void {
 	p := Pair(left: [1], right: [2])

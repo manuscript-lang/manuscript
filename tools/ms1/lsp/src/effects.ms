@@ -11,7 +11,7 @@ import (
 )
 
 // The names a file permits in its leading `// ms: allow_effect NAME` comments.
-fn permitted(source String) List[String] {
+fn permitted(source &String) List[String] {
 	var out = List[String]()
 
 	for line in source.split("\n") {
@@ -28,7 +28,7 @@ fn permitted(source String) List[String] {
 	return out
 }
 
-fn relative(root, path String) String {
+fn relative(root, path &String) String {
 	prefix := if root.ends_with("/") { root.clone() } else { root + "/" }
 	if path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length()).clone()
@@ -37,7 +37,7 @@ fn relative(root, path String) String {
 	return path.clone()
 }
 
-fn is_extern_function(ast Ast, at Int) Bool {
+fn is_extern_function(ast &Ast, at Int) Bool {
 	for decl in ast.decls {
 		span := ast.span(decl)
 		if ast.tag(decl) != NK_FN_DECL or at < span.start.to_int() { continue }
@@ -52,7 +52,7 @@ fn is_extern_function(ast Ast, at Int) Bool {
 }
 
 // The start of the function declared around `at`, or -1.
-fn function_start(ast Ast, at Int) Int {
+fn function_start(ast &Ast, at Int) Int {
 	for decl in ast.decls {
 		span := ast.span(decl)
 		if ast.tag(decl) != NK_FN_DECL { continue }
@@ -67,7 +67,7 @@ fn function_start(ast Ast, at Int) Int {
 // The effects of the function declared at `at` of the module `path`: the lines the
 // hover shows below its signature, or empty for a declaration that is not a function.
 export fn effects_block(
-	graph ProjectGraph, hir HirModule, root, path, source String, ast Ast, at Int
+	graph &ProjectGraph, hir &HirModule, root, path, source &String, ast &Ast, at Int
 ) String {
 	start := function_start(ast, at)
 	if start < 0 { return "" }
@@ -101,7 +101,7 @@ export fn effects_block(
 
 // The effects block of the bundled function declared at `at`, read from its comments;
 // empty for a function the runtime provides (`extern`, or written `{ ... }`).
-export fn bundled_effects(source String, ast Ast, at Int) String {
+export fn bundled_effects(source &String, ast &Ast, at Int) String {
 	start := function_start(ast, at)
 	if start < 0 or is_extern_function(ast, at) { return "" }
 
@@ -109,7 +109,7 @@ export fn bundled_effects(source String, ast Ast, at Int) String {
 }
 
 // The effects block of a function of `source` that declares or reaches `names`.
-fn render(names List[String], source String) String {
+fn render(names &List[String], source &String) String {
 	var out = (
 		"effects: "
 		+ (
@@ -127,7 +127,7 @@ fn render(names List[String], source String) String {
 
 // `text` (a declaration's hover) with the effects block between its signature and its
 // documentation.
-export fn with_effects(text, block String) String {
+export fn with_effects(text, block &String) String {
 	if block.is_empty() { return text.clone() }
 
 	open := text.slice(3, text.length()).index_of("\n```")

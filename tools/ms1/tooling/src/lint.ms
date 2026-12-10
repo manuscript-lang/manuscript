@@ -16,7 +16,7 @@ import (
 // Every finding of `source` (the contents of `file`) that needs no type checking: the
 // lexical rules, then nested matches, ordered by position (the sort is stable, so ties
 // keep the order the rules ran in).
-export fn lint_source(file, source String) List[LintFinding] {
+export fn lint_source(file, source &String) List[LintFinding] {
 	// A Markdown file is only its code fences.
 	if file.ends_with(".md") { return lint_matches(file, source) }
 
@@ -32,7 +32,7 @@ export fn lint_source(file, source String) List[LintFinding] {
 
 // The finding as the printable diagnostic `render_findings_terminal` and
 // `render_findings_json` take.
-export fn lint_printable(file String, finding LintFinding) PrintableDiag {
+export fn lint_printable(file &String, finding &LintFinding) PrintableDiag {
 	fix TextFix? := if finding.has_fix {
 		TextFix(finding.fix_start, finding.fix_end, finding.replacement.clone())
 	} else {

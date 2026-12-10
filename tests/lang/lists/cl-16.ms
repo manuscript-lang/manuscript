@@ -7,7 +7,7 @@ type Input {
 	names List[String?]
 }
 
-fn outcome_value(move outcome Int!) Int {
+fn outcome_value(outcome Int!) Int {
 	return outcome.get_or(-1)
 }
 
@@ -31,7 +31,7 @@ type Request {
 	box Box[Int?]
 }
 
-fn select[T](hold first T, second T) &T {
+fn select[T](hold first &T, second &T) &T {
 	return first
 }
 

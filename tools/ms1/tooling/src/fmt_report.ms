@@ -14,7 +14,7 @@ export type FmtFileOutcome {
 }
 
 export fn format_file_outcome(
-	display, src String, check Bool, dropped_src, drop_err String?
+	display, src &String, check Bool, dropped_src, drop_err &String?
 ) FmtFileOutcome {
 	if drop_err != null {
 		entry := plain_entry("MSF002", "format", drop_err, display)
@@ -79,7 +79,7 @@ export type FmtDocument {
 	diagnostics List[JsonEntry]
 }
 
-export fn fmt_document(outcomes List[FmtFileOutcome]) FmtDocument {
+export fn fmt_document(outcomes &List[FmtFileOutcome]) FmtDocument {
 	sorted := outcomes.sorted((a, b) => a.display.compare(b.display))
 	files := sorted.filter(o => o.listed).map(
 		o => FmtFile(o.display.clone(), o.status.clone())

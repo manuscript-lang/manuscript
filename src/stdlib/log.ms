@@ -39,9 +39,9 @@ export interface Transport {
 	// error can follow a partial write to the destination, which is not rolled back.
 	// Each logger owns its transport (see `duplicate`), so an implementation needs no
 	// locking.
-	fn write(data String) Void!
+	fn write(data &String) Void!
 	// Accepts one encoded record as bytes, with the same rules as `write`.
-	fn write_bytes(data Bytes) Void!
+	fn write_bytes(data &Bytes) Void!
 	// Flushes the destination; what that guarantees depends on the destination.
 	fn flush() Void!
 	// Returns a new transport onto the same destination with its own handle. Each
@@ -83,7 +83,7 @@ fn now_ms() Int {
 }
 
 // Encodes `fields` as JSON text. Anything `stringify` rejects is `EBADMSG`.
-fn encode_fields[F Data](fields F) String! {
+fn encode_fields[F Data](fields &F) String! {
 	text := stringify(fields)
 	if text.is_error() { return error(Error("logging: invalid data", kind: "EBADMSG")) }
 
@@ -93,7 +93,7 @@ fn encode_fields[F Data](fields F) String! {
 // The context of a child: the parent's object members with the child's added, or the
 // child's text alone when either side is not an object. This runs once per child, never
 // per record.
-fn merge_context(child String, parent String?) String! {
+fn merge_context(child &String, parent &String?) String! {
 	base := parent.clone() or ""
 	if base == "" { return ok(child.clone()) }
 
@@ -118,7 +118,7 @@ fn merge_context(child String, parent String?) String! {
 	return ok(text.get())
 }
 
-fn encode_error(cause Error) Error {
+fn encode_error(cause &Error) Error {
 	if cause.kind == "EOVERFLOW" {
 		return Error("logging: limit exceeded", kind: "EOVERFLOW")
 	}
@@ -132,11 +132,11 @@ type FileTransport {
 	closed Bool
 }
 
-fn FileTransport.write(data String) Void! {
+fn FileTransport.write(data &String) Void! {
 	return self.write_bytes(data.to_bytes())
 }
 
-fn FileTransport.write_bytes(data Bytes) Void! {
+fn FileTransport.write_bytes(data &Bytes) Void! {
 	if self.closed { return error(log_closed()) }
 	return self.file.write(data)
 }
@@ -164,12 +164,12 @@ type StdoutTransport {
 	closed Bool
 }
 
-fn StdoutTransport.write(data String) Void! {
+fn StdoutTransport.write(data &String) Void! {
 	if self.closed { return error(log_closed()) }
 	return stdout().write(data.clone())
 }
 
-fn StdoutTransport.write_bytes(data Bytes) Void! {
+fn StdoutTransport.write_bytes(data &Bytes) Void! {
 	if self.closed { return error(log_closed()) }
 	return stdout_bytes().write(data.clone())
 }
@@ -219,7 +219,7 @@ such as a cyclic one, returns `EBADMSG`; encoding happens only when the level is
 The fields of `child` loggers are written under `context`. `Silent` is a threshold, not a
 record level, and returns `EINVAL`.
 */
-fn Logger.log[F Data = Void](level LogLevel, message String, fields F? = null) Void! {
+fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F? = null) Void! {
 	if level == LogLevel.Silent {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
@@ -238,37 +238,37 @@ fn Logger.log[F Data = Void](level LogLevel, message String, fields F? = null) V
 // Logs at Trace, the most detailed level, when enabled. A filtered call returns ok
 // without encoding the fields or touching the transport. Fields are encoded as in
 // `log`.
-fn Logger.trace[F Data = Void](message String, fields F? = null) Void! {
+fn Logger.trace[F Data = Void](message &String, fields &F? = null) Void! {
 	return self.log(LogLevel.Trace, message, fields)
 }
 
 // Logs at Debug when enabled, for development diagnostics. Fields are encoded as in
 // `log`.
-fn Logger.debug[F Data = Void](message String, fields F? = null) Void! {
+fn Logger.debug[F Data = Void](message &String, fields &F? = null) Void! {
 	return self.log(LogLevel.Debug, message, fields)
 }
 
 // Logs at Info when enabled. Ordinary operational records. Fields are encoded as in
 // `log`.
-fn Logger.info[F Data = Void](message String, fields F? = null) Void! {
+fn Logger.info[F Data = Void](message &String, fields &F? = null) Void! {
 	return self.log(LogLevel.Info, message, fields)
 }
 
 // Logs at Warn when enabled. Returns encoding, size-limit and transport errors
 // unchanged. Fields are encoded as in `log`.
-fn Logger.warn[F Data = Void](message String, fields F? = null) Void! {
+fn Logger.warn[F Data = Void](message &String, fields &F? = null) Void! {
 	return self.log(LogLevel.Warn, message, fields)
 }
 
 // Logs at Error when enabled. This records a failure for diagnosis; it does not
 // raise a fault. Fields are encoded as in `log`.
-fn Logger.error[F Data = Void](message String, fields F? = null) Void! {
+fn Logger.error[F Data = Void](message &String, fields &F? = null) Void! {
 	return self.log(LogLevel.Error, message, fields)
 }
 
 // Logs at Fatal when enabled. Logging does not stop the process; the caller must
 // do that. Fields are encoded as in `log`.
-fn Logger.fatal[F Data = Void](message String, fields F? = null) Void! {
+fn Logger.fatal[F Data = Void](message &String, fields &F? = null) Void! {
 	return self.log(LogLevel.Fatal, message, fields)
 }
 
@@ -277,7 +277,7 @@ Returns a logger that writes `fields` under `context` in each record. A child of
 object members, and the newer value wins on a clash; if either side is not an object, the newer
 value replaces the older one. A value that cannot be encoded returns `EBADMSG`.
 */
-fn Logger.child[F Data](fields F) Logger! {
+fn Logger.child[F Data](fields &F) Logger! {
 	text := encode_fields(fields)?
 	context := merge_context(text, self.context)?
 	own := self.transport.duplicate()?
@@ -313,7 +313,7 @@ fn move Logger.close() Void! {
 }
 
 // Writes one record at a level number. `data` is JSON text attached as is.
-fn emit(logger Logger, level Int, message String, data String?) Void! {
+fn emit(logger &Logger, level Int, message &String, data &String?) Void! {
 	msg := stringify(message)
 	if msg.is_error() { return error(encode_error(msg.err())) }
 
@@ -350,7 +350,7 @@ export type LoggerOptions {
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
 // settings in `options`.
 export fn create(
-	move transport Transport, options LoggerOptions = LoggerOptions()
+	transport Transport, options &LoggerOptions = LoggerOptions()
 ) Logger! {
 	return ok(Logger(
 		level_value(options.level), options.timestamp, transport, options.max_bytes,
@@ -366,13 +366,13 @@ export fn stdout_transport() Transport {
 
 // Appends log records to an open file. The transport owns `file`; closing the transport
 // closes it.
-export fn handle_transport(move file FileHandle) Transport {
+export fn handle_transport(file FileHandle) Transport {
 	return FileTransport(file: file, closed: false)
 }
 
 // Appends log records to a file at `path`.
 // ms: effect std.fs.write
-export fn file_transport(path String) Transport! {
+export fn file_transport(path &String) Transport! {
 	file := open(path, OpenMode.Append, OpenOptions(permissions: 420))?
 	return ok(handle_transport(file))
 }
@@ -386,11 +386,11 @@ type RotatingTransport {
 	closed Bool
 }
 
-fn RotatingTransport.write(data String) Void! {
+fn RotatingTransport.write(data &String) Void! {
 	return self.write_bytes(data.to_bytes())
 }
 
-fn RotatingTransport.write_bytes(data Bytes) Void! {
+fn RotatingTransport.write_bytes(data &Bytes) Void! {
 	if self.closed { return error(log_closed()) }
 
 	var size UInt = 0
@@ -423,7 +423,7 @@ fn move RotatingTransport.close() Void! {
 
 // Shifts `path.1` to `path.2` and so on (dropping the oldest), then moves `path` to
 // `path.1`.
-fn rotate(path String, keep UInt) Void {
+fn rotate(path &String, keep UInt) Void {
 	void remove(f"{path}.{keep}", recursive: false)
 
 	var index = keep
@@ -450,7 +450,7 @@ An existing file is appended to, and its current size counts toward `max_bytes`.
 Example: `create(rotating_file_transport("app.log", max_bytes: 1048576, keep: 5))`.
 */
 // ms: effect std.fs.write
-export fn rotating_file_transport(path String, max_bytes, keep UInt) Transport! {
+export fn rotating_file_transport(path &String, max_bytes, keep UInt) Transport! {
 	if max_bytes == 0 {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}

@@ -15,7 +15,7 @@ import (
 )
 
 // The value of environment variable `name`, or `fallback`.
-export fn env(name, fallback String) String {
+export fn env(name, fallback &String) String {
 	all := environment().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
@@ -24,7 +24,7 @@ export fn env(name, fallback String) String {
 }
 
 // The text of the file at `path`; empty when it cannot be read.
-export fn read_text(path String) String {
+export fn read_text(path &String) String {
 	data := read_file(path).wait().to_optional()
 	if data != null { return (data.decode_utf8() or "") }
 
@@ -32,25 +32,25 @@ export fn read_text(path String) String {
 }
 
 // The text of the file at `path`; a missing file stops the program.
-export fn must_read(path String) String {
+export fn must_read(path &String) String {
 	return read_file(path).wait().get().decode_utf8() or ""
 }
 
 // Replaces the file at `path`, creating its directory first.
-export fn write_text(path, text String) Void {
+export fn write_text(path, text &String) Void {
 	create_directory(dirname(path), recursive: true).get()
 	write_file(path, text, replace: true).wait().get()
 }
 
 // Trailing whitespace removed from every line and from the whole text, as the graders
 // compare output.
-export fn norm(text String) String {
+export fn norm(text &String) String {
 	if text.trim().is_empty() { return "" }
 	return text.trim_end().split("\n").map(line => line.trim_end().clone()).join("\n")
 }
 
 // The nonblank lines of `text`.
-export fn nonblank_lines(text String) List[String] {
+export fn nonblank_lines(text &String) List[String] {
 	return text.split("\n").filter(l => not l.trim().is_empty())
 }
 
@@ -64,7 +64,7 @@ export type Ran {
 // Runs `command` with `bash -c` in directory `cwd`, feeding it `input`. A command still
 // running after
 // `timeout_s` seconds is killed and reports status 124 with "timeout" on standard error.
-export fn bash(command, cwd String, timeout_s Int, input String) Ran {
+export fn bash(command, cwd &String, timeout_s Int, input &String) Ran {
 	return run_in(
 		"bash", ["-c", f"cd \"$0\" && {command}", cwd.clone()], timeout_s, input
 	)
@@ -72,7 +72,7 @@ export fn bash(command, cwd String, timeout_s Int, input String) Ran {
 
 // Runs `program` with `arguments` and the same timeout rule as `bash`.
 export fn run_in(
-	program String, arguments List[String], timeout_s Int, input String
+	program &String, arguments &List[String], timeout_s Int, input &String
 ) Ran {
 	start := monotonic()
 	result := run(
@@ -93,7 +93,7 @@ export fn run_in(
 }
 
 // `text.split(separator, maxsplit)` as Python defines it: at most `splits` splits, the rest stays in the last piece.
-export fn split_max(text, separator String, splits UInt) List[String] {
+export fn split_max(text, separator &String, splits UInt) List[String] {
 	var out = List[String]()
 	var rest = text.clone()
 
@@ -110,7 +110,7 @@ export fn split_max(text, separator String, splits UInt) List[String] {
 }
 
 // `text.strip(" ")`: the spaces at both ends removed.
-export fn strip_spaces(text String) String {
+export fn strip_spaces(text &String) String {
 	var start UInt = 0
 	var end = text.length()
 	while start < end and text.scalar_at(start, -1) == 32 { start += 1 }
@@ -120,7 +120,7 @@ export fn strip_spaces(text String) String {
 
 // Whether the regular expression `pattern` matches all of `text`, as Python's
 // `re.fullmatch`.
-export fn full_match(pattern, text String) Bool {
+export fn full_match(pattern, text &String) Bool {
 	re := compile(f"^(?:{pattern})$").to_optional()
 	if re != null { return re.matches(text) }
 
@@ -128,7 +128,7 @@ export fn full_match(pattern, text String) Bool {
 }
 
 // `text.split()`: the words between runs of whitespace.
-export fn words(text String) List[String] {
+export fn words(text &String) List[String] {
 	var out = List[String]()
 	var current = ""
 

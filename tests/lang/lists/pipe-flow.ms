@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/pipe-flow.ms
 import expect_equal, expect_false from "@std/test/test.ms"
 
-fn parse(text String) UInt! {
+fn parse(text &String) UInt! {
 	if text == "-" {
 		return error(Error("n"))
 	}
@@ -25,16 +25,16 @@ fn check(n UInt) UInt! {
 	return ok(n)
 }
 
-fn flow(text String) UInt! {
+fn flow(text &String) UInt! {
 	n := check(add(double(parse(text)?), 3))?
 	return ok(n)
 }
 
-fn bare(text String) UInt! {
+fn bare(text &String) UInt! {
 	return ok(check(double(parse(text)?))?)
 }
 
-fn describe(text String) String! {
+fn describe(text &String) String! {
 	label := add(check(parse(text)?)?, 1).to_string()
 	return ok(label)
 }
@@ -43,12 +43,12 @@ fn order(var log List[String]) UInt {
 	return (double(add(trace(log, "a"), trace(log, "b"))))
 }
 
-fn trace(var log List[String], move name String) UInt {
+fn trace(var log List[String], name String) UInt {
 	log.append(name)
 	return 1
 }
 
-fn code(r UInt!) UInt {
+fn code(r &UInt!) UInt {
 	if v := r {
 		return v
 	}

@@ -13,7 +13,7 @@ fn build(depth Int) Expr {
 	return Add(build(depth - 1), Mul(build(depth - 1), Num(depth)))
 }
 
-fn eval(e Expr) Int {
+fn eval(e &Expr) Int {
 	return match e {
 		Num(value) => value
 		Add(left, right) => eval(left) + eval(right)

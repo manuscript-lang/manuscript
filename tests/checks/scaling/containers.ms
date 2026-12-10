@@ -9,11 +9,11 @@ import (
 	Instant, monotonic from "@std/time.ms",
 )
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn report(name String, started Instant) Void {
+fn report(name &String, started &Instant) Void {
 	say(f"{name} {monotonic().difference(started).to_nanoseconds()}\n")
 }
 

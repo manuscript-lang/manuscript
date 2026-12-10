@@ -6,11 +6,11 @@ type Rows = List[Int]
 type Handler = fn(Int) Int
 type Maybe[T] = T?
 
-fn total(rows Rows) Int {
+fn total(rows &Rows) Int {
 	return rows.fold(0, (sum, x) => sum + x)
 }
 
-fn twice(step Handler, x Int) Int {
+fn twice(step &Handler, x Int) Int {
 	return step(step(x))
 }
 

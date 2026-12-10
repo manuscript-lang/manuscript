@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn read(values List[Int], index UInt) Int {
+fn read(values &List[Int], index UInt) Int {
 	result := match values.take(index).first() {
 		number => {
 			doubled := number * 2

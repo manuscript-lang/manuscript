@@ -18,7 +18,7 @@ interface Adder {
 
 fn Counter.add(amount Int, extra Int) Int => self.total + amount + extra
 
-fn use(map Int, key Int, y Int, x Int, counter Counter) Int { ... }
+fn use(map Int, key Int, y Int, x Int, counter &Counter) Int { ... }
 // expect-format: rewritten
 // expect-formatted: type Point {
 // expect-formatted: \tx, y Int
@@ -36,4 +36,4 @@ fn use(map Int, key Int, y Int, x Int, counter Counter) Int { ... }
 // expect-formatted:
 // expect-formatted: fn Counter.add(amount, extra Int) Int => self.total + amount + extra
 // expect-formatted:
-// expect-formatted: fn use(map, key, y, x Int, counter Counter) Int { ... }
+// expect-formatted: fn use(map, key, y, x Int, counter &Counter) Int { ... }

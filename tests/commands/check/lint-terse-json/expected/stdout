@@ -9,20 +9,20 @@
         "file": "main.ms",
         "line": 7,
         "column": 20,
-        "offset": 157
+        "offset": 160
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 7,
           "column": 5,
-          "offset": 145
+          "offset": 148
         },
         "end": {
           "file": "main.ms",
           "line": 7,
           "column": 21,
-          "offset": 161
+          "offset": 164
         },
         "replacement": "xs.is_empty()"
       }
@@ -35,20 +35,20 @@
         "file": "main.ms",
         "line": 8,
         "column": 19,
-        "offset": 193
+        "offset": 196
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 8,
           "column": 5,
-          "offset": 182
+          "offset": 185
         },
         "end": {
           "file": "main.ms",
           "line": 8,
           "column": 19,
-          "offset": 196
+          "offset": 199
         },
         "replacement": "not m.is_empty()"
       }
@@ -61,20 +61,20 @@
         "file": "main.ms",
         "line": 10,
         "column": 26,
-        "offset": 237
+        "offset": 240
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 10,
           "column": 9,
-          "offset": 223
+          "offset": 226
         },
         "end": {
           "file": "main.ms",
           "line": 10,
           "column": 27,
-          "offset": 241
+          "offset": 244
         },
         "replacement": "text.is_empty()"
       }
@@ -87,20 +87,20 @@
         "file": "main.ms",
         "line": 21,
         "column": 5,
-        "offset": 445
+        "offset": 450
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 17,
           "column": 1,
-          "offset": 291
+          "offset": 295
         },
         "end": {
           "file": "main.ms",
           "line": 17,
           "column": 1,
-          "offset": 291
+          "offset": 295
         },
         "replacement": "// ms: allow_effect std.console.write\n"
       }
@@ -113,20 +113,20 @@
         "file": "main.ms",
         "line": 25,
         "column": 5,
-        "offset": 487
+        "offset": 492
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 25,
           "column": 2,
-          "offset": 487
+          "offset": 492
         },
         "end": {
           "file": "main.ms",
           "line": 28,
           "column": 3,
-          "offset": 518
+          "offset": 523
         },
         "replacement": "x := if flag { 2 } else { 1 }"
       }
@@ -139,20 +139,20 @@
         "file": "main.ms",
         "line": 33,
         "column": 5,
-        "offset": 554
+        "offset": 559
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 33,
           "column": 2,
-          "offset": 554
+          "offset": 559
         },
         "end": {
           "file": "main.ms",
           "line": 34,
           "column": 10,
-          "offset": 574
+          "offset": 579
         },
         "replacement": "return n + 1"
       }
@@ -165,7 +165,7 @@
         "file": "main.ms",
         "line": 46,
         "column": 5,
-        "offset": 672
+        "offset": 678
       }
     },
     {
@@ -176,7 +176,7 @@
         "file": "main.ms",
         "line": 50,
         "column": 5,
-        "offset": 718
+        "offset": 724
       }
     },
     {
@@ -187,7 +187,7 @@
         "file": "main.ms",
         "line": 51,
         "column": 5,
-        "offset": 742
+        "offset": 748
       }
     },
     {
@@ -198,7 +198,7 @@
         "file": "main.ms",
         "line": 58,
         "column": 14,
-        "offset": 835
+        "offset": 841
       }
     },
     {
@@ -209,20 +209,20 @@
         "file": "main.ms",
         "line": 59,
         "column": 5,
-        "offset": 843
+        "offset": 849
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 57,
           "column": 1,
-          "offset": 790
+          "offset": 796
         },
         "end": {
           "file": "main.ms",
           "line": 57,
           "column": 1,
-          "offset": 790
+          "offset": 796
         },
         "replacement": "// ms: allow_effect std.console.write\n"
       }
@@ -235,7 +235,7 @@
         "file": "main.ms",
         "line": 59,
         "column": 14,
-        "offset": 852
+        "offset": 858
       }
     },
     {
@@ -246,20 +246,20 @@
         "file": "main.ms",
         "line": 64,
         "column": 5,
-        "offset": 899
+        "offset": 905
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 63,
           "column": 1,
-          "offset": 877
+          "offset": 883
         },
         "end": {
           "file": "main.ms",
           "line": 63,
           "column": 1,
-          "offset": 877
+          "offset": 883
         },
         "replacement": "// ms: allow_effect std.console.write\n"
       }
@@ -272,20 +272,20 @@
         "file": "main.ms",
         "line": 65,
         "column": 5,
-        "offset": 911
+        "offset": 917
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 65,
           "column": 1,
-          "offset": 910
+          "offset": 916
         },
         "end": {
           "file": "main.ms",
           "line": 66,
           "column": 1,
-          "offset": 923
+          "offset": 929
         },
         "replacement": ""
       }
@@ -298,7 +298,7 @@
         "file": "main.ms",
         "line": 69,
         "column": 14,
-        "offset": 968
+        "offset": 975
       }
     },
     {
@@ -309,7 +309,7 @@
         "file": "main.ms",
         "line": 81,
         "column": 35,
-        "offset": 1130
+        "offset": 1139
       }
     },
     {
@@ -320,7 +320,7 @@
         "file": "main.ms",
         "line": 86,
         "column": 7,
-        "offset": 1181
+        "offset": 1190
       }
     },
     {
@@ -331,20 +331,20 @@
         "file": "main.ms",
         "line": 87,
         "column": 5,
-        "offset": 1188
+        "offset": 1197
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 84,
           "column": 1,
-          "offset": 1144
+          "offset": 1153
         },
         "end": {
           "file": "main.ms",
           "line": 84,
           "column": 1,
-          "offset": 1144
+          "offset": 1153
         },
         "replacement": "// ms: allow_effect std.console.write\n"
       }
@@ -357,7 +357,7 @@
         "file": "main.ms",
         "line": 87,
         "column": 5,
-        "offset": 1188
+        "offset": 1197
       }
     },
     {
@@ -368,20 +368,20 @@
         "file": "main.ms",
         "line": 89,
         "column": 5,
-        "offset": 1232
+        "offset": 1241
       },
       "fix": {
         "position": {
           "file": "main.ms",
           "line": 89,
           "column": 1,
-          "offset": 1231
+          "offset": 1240
         },
         "end": {
           "file": "main.ms",
           "line": 90,
           "column": 1,
-          "offset": 1244
+          "offset": 1253
         },
         "replacement": ""
       }

@@ -16,7 +16,7 @@ fn checked(n Int) Int! {
 	return ok(n + 1)
 }
 
-fn run(step Step) Void! {
+fn run(step &Step) Void! {
 	match step {
 		Show(text) => {
 			print(text)

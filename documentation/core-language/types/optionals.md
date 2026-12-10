@@ -11,7 +11,7 @@ Save as `greeting.ms` and run `ms run greeting.ms`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"Hello, Ada!\nHello, guest!\n"} -->
 ```manuscript
-fn greeting(name String?) String {
+fn greeting(name &String?) String {
     return f"Hello, {name or "guest"}!"
 }
 
@@ -82,7 +82,7 @@ Fallback for routine absence:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn display_name(move name String?) String {
+fn display_name(name String?) String {
     return name or "Anonymous"
 }
 ```
@@ -91,7 +91,7 @@ The right side of `or` is evaluated only when the left is `null`, so a fallback 
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn display_name(create fn() String, move name String?) String {
+fn display_name(create fn() String, name String?) String {
     return name or create()
 }
 ```
@@ -102,7 +102,7 @@ After `if v != null`, an immutable binding or parameter `v` reads as its payload
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn greet(name String?) String {
+fn greet(name &String?) String {
     if name != null {
         return "Hello, " + name
     }
@@ -114,7 +114,7 @@ To test a value that is produced by a call, bind it first:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn first_number(text String?) Int? {
+fn first_number(text &String?) Int? {
     if text == null { return null }
     return text.trim().parse_int()
 }
@@ -140,7 +140,7 @@ type User {
     address Address?
 }
 
-fn city_length(user User?) UInt? {
+fn city_length(user &User?) UInt? {
     return user?.address?.city?.length()
 }
 ```
@@ -177,7 +177,7 @@ Pass the error explicitly. Any function that returns a result can `?` it:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn port_number(text String) Int! {
+fn port_number(text &String) Int! {
     port := ok_or(text.parse_int(), Error("missing port"))?
     return ok(port)
 }

@@ -24,7 +24,7 @@ fn loop_depth(n, rounds Int) Int {
 	return total
 }
 
-fn status(label String) Void {
+fn status(label &String) Void {
 	text := (
 		read_file("/proc/self/status", null).wait().get().decode_utf8()
 		or panic("called Optional.get() on null")

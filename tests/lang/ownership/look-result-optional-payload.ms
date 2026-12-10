@@ -8,7 +8,7 @@ fn hold Row.name_of() &String?! {
 	return ok(self.name)
 }
 
-fn hold Row.whole(hold held String?!) &String?! {
+fn hold Row.whole(hold held &String?!) &String?! {
 	return held
 }
 

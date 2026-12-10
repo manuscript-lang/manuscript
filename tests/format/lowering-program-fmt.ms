@@ -20,7 +20,7 @@ fn calls(limit Int) Int {
 	return total
 }
 
-fn items(values List[Int], limit Int) Int {
+fn items(values &List[Int], limit Int) Int {
 	var total = 0
 	for index in 0..limit {
 		total += values[index]
@@ -47,7 +47,7 @@ fn items(values List[Int], limit Int) Int {
 // expect-formatted: \treturn total
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn items(values List[Int], limit Int) Int {
+// expect-formatted: fn items(values &List[Int], limit Int) Int {
 // expect-formatted: \tvar total = 0
 // expect-formatted: \tfor index in 0..limit {
 // expect-formatted: \t\ttotal += values[index]

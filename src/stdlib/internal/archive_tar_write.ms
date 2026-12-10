@@ -27,7 +27,7 @@ fn make_zero_block() BytesBuilder {
 	return blk
 }
 
-fn put_string(var blk BytesBuilder, offset, field_length UInt, s Bytes) Void {
+fn put_string(var blk BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 	slen := s.length()
 	n := if slen < field_length { slen } else { field_length }
 	for i in 0..n {
@@ -92,7 +92,7 @@ type SplitUstar {
 
 // The index of the slash where `name` splits into a ustar prefix and name, or null. The
 // prefix may hold 155 bytes, so the split is the last slash within the first 156.
-fn ustar_slash(name Bytes) UInt? {
+fn ustar_slash(name &Bytes) UInt? {
 	var length UInt = name.length()
 
 	if length > 156 {
@@ -110,7 +110,7 @@ fn ustar_slash(name Bytes) UInt? {
 	return i - 1
 }
 
-fn split_ustar(name Bytes) SplitUstar? {
+fn split_ustar(name &Bytes) SplitUstar? {
 	if name.length() <= NAME_FIELD or not is_ascii(name) { return null }
 
 	slash := ustar_slash(name)
@@ -132,7 +132,7 @@ fn append_uint_decimal(var out BytesBuilder, value UInt) Void {
 	out.append_bytes(text)
 }
 
-fn append_pax_record(var out BytesBuilder, key, value Bytes) Void {
+fn append_pax_record(var out BytesBuilder, key, value &Bytes) Void {
 	base := key.length() + value.length() + 3
 	base_digits := f"{base}".to_bytes().length()
 	var size = base + base_digits
@@ -155,7 +155,7 @@ fn append_pax_record(var out BytesBuilder, key, value Bytes) Void {
 }
 
 // Whether `seg` is `count` dots: `.` or `..`.
-fn is_dots(seg Bytes, count UInt) Bool {
+fn is_dots(seg &Bytes, count UInt) Bool {
 	if seg.length() != count { return false }
 
 	for i in 0..count {
@@ -166,7 +166,7 @@ fn is_dots(seg Bytes, count UInt) Bool {
 
 // Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the
 // one before it unless that is a `..` itself.
-fn push_segment(var stack List[Bytes], seg Bytes) Void {
+fn push_segment(var stack List[Bytes], seg &Bytes) Void {
 	if seg.is_empty() or is_dots(seg, 1) { return }
 
 	if (
@@ -181,7 +181,7 @@ fn push_segment(var stack List[Bytes], seg Bytes) Void {
 }
 
 // Adds the segments of the slash-separated `part` to `stack`.
-fn push_segments(var stack List[Bytes], part Bytes) Void {
+fn push_segments(var stack List[Bytes], part &Bytes) Void {
 	var start UInt = 0
 
 	for i in 0..(part.length() + 1) {
@@ -192,7 +192,7 @@ fn push_segments(var stack List[Bytes], part Bytes) Void {
 	}
 }
 
-fn pax_header_name(name Bytes) Bytes {
+fn pax_header_name(name &Bytes) Bytes {
 	var slash = name.length()
 	var k = name.length()
 
@@ -228,7 +228,7 @@ fn pax_header_name(name Bytes) Bytes {
 	return out.build()
 }
 
-fn append_ascii(s Bytes, limit UInt) Bytes {
+fn append_ascii(s &Bytes, limit UInt) Bytes {
 	var out = BytesBuilder()
 	var kept UInt = 0
 
@@ -276,7 +276,7 @@ fn common_fields(var blk BytesBuilder, mode, size UInt, flag Int, devices Bool) 
 	finish_block(blk)
 }
 
-fn raw_pax(var out BytesBuilder, name, data Bytes) Void {
+fn raw_pax(var out BytesBuilder, name, data &Bytes) Void {
 	var blk = make_zero_block()
 	put_string(blk, 0, NAME_FIELD, name)
 	common_fields(blk, 0, data.length(), TYPE_X_HEADER, false)
@@ -287,7 +287,7 @@ fn raw_pax(var out BytesBuilder, name, data Bytes) Void {
 
 // Names the entry in `blk`: as ustar prefix and name when they fit, else as a name with
 // a PAX header (written to `out` first) that holds the full path.
-fn put_name(var out, blk BytesBuilder, name Bytes) Void {
+fn put_name(var out, blk BytesBuilder, name &Bytes) Void {
 	split := split_ustar(name)
 
 	if split != null {
@@ -308,7 +308,7 @@ fn put_name(var out, blk BytesBuilder, name Bytes) Void {
 }
 
 // The name of the PAX header member for `name`, without trailing slashes.
-fn pax_member_name(name Bytes) Bytes {
+fn pax_member_name(name &Bytes) Bytes {
 	var pax_name = append_ascii(pax_header_name(name), NAME_FIELD)
 	while not pax_name.is_empty() and pax_name.get(
 		pax_name.length() - 1
@@ -318,7 +318,9 @@ fn pax_member_name(name Bytes) Bytes {
 	return pax_name
 }
 
-export fn tar_write_entry(var out BytesBuilder, name, data Bytes, directory Bool) Bool {
+export fn tar_write_entry(
+	var out BytesBuilder, name, data &Bytes, directory Bool
+) Bool {
 	var size UInt = 0
 	if not directory { size = data.length() }
 	if size >= MAX_USTAR_SIZE { return false }

@@ -1,6 +1,6 @@
 // conform: tags=closures,lists,tier-core
 // conform: phase=run
-fn each(f fn(move Int) Void) Void {
+fn each(f fn(Int) Void) Void {
 	f(100)
 }
 

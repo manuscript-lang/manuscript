@@ -16,16 +16,16 @@ fn move Resource.close() Void! {
 }
 
 interface Observer {
-	fn observe(value Resource?) Bool
+	fn observe(value &Resource?) Bool
 }
 
 type Reader {
 	tag Int
 }
 
-fn Reader.observe(value Resource?) Bool => value != null
+fn Reader.observe(value &Resource?) Bool => value != null
 
-fn log_text(path String) String! {
+fn log_text(path &String) String! {
 	bytes := read_file(path).wait()?
 	return ok(expect_value(bytes.decode_utf8())?)
 }

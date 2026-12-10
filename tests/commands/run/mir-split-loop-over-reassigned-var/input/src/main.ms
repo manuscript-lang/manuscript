@@ -1,7 +1,7 @@
 // `ms build --emit mir` verifies after elaboration: a `var` one branch reassigns and a loop only
 // reads keeps one value through the loop, so `split` and `chars` read the live value
 // (#7284).
-fn pieces(rest String) UInt {
+fn pieces(rest &String) UInt {
 	var query = ""
 	mark := rest.index_of("?")
 	if mark != null {

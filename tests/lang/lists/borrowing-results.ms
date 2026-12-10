@@ -14,29 +14,29 @@ type Team {
 }
 
 // Every path returns a part of an argument: the result is a reference into it.
-fn first_tag(hold p Person) &String {
+fn first_tag(hold p &Person) &String {
 	return p.tags[0]
 }
 
-fn pick(hold a Person, hold b Person, left Bool) &String {
+fn pick(hold a &Person, hold b &Person, left Bool) &String {
 	if left { return a.name }
 	return b.name
 }
 
-fn head(hold rows List[List[Int]]) &List[Int] {
+fn head(hold rows &List[List[Int]]) &List[Int] {
 	h := rows[0]
 	return h
 }
 
-fn deep(hold t Team) &String {
+fn deep(hold t &Team) &String {
 	return first_tag(t.members[0])
 }
 
-fn members(hold t Team) &List[Person] {
+fn members(hold t &Team) &List[Person] {
 	return t.members
 }
 
-fn recurse(hold value String, count Int) &String {
+fn recurse(hold value &String, count Int) &String {
 	if count == 0 { return value }
 	return recurse(value: value, count: count - 1)
 }

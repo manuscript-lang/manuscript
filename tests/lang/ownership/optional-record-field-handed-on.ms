@@ -30,7 +30,7 @@ fn make(n Int) Named? {
 	return Named("named".repeat(2), Door(n), Door(n + 1))
 }
 
-fn back_of(move y Yard?, take Bool) Door? {
+fn back_of(y Yard?, take Bool) Door? {
 	if y != null {
 		if take {
 			return y.back
@@ -39,7 +39,7 @@ fn back_of(move y Yard?, take Bool) Door? {
 	return null
 }
 
-fn named_back(move y Named?, take Bool) Door? {
+fn named_back(y Named?, take Bool) Door? {
 	if y != null {
 		if take {
 			return y.back

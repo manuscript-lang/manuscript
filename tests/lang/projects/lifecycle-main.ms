@@ -26,7 +26,7 @@ type Pair {
 	first, second Int
 }
 
-fn report(var output WriteStream[String], label String, value Int) Int {
+fn report(var output WriteStream[String], label &String, value Int) Int {
 	void output.write(value: f"{label}\n")
 	return value
 }
@@ -50,7 +50,7 @@ fn failure() Int! {
 	return error(Error("expected"))
 }
 
-fn propagate(move output WriteStream[String]) Int! {
+fn propagate(output WriteStream[String]) Int! {
 	_resource := Resource(label: "propagation", output: output)
 	number := failure()?
 	return ok(number)

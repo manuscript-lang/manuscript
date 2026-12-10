@@ -24,7 +24,7 @@ fn var Rng.next(limit UInt) UInt {
 
 // One random mutation of `data`: byte flips, truncation, extreme field values, or a
 // spliced range.
-fn mutate(data Bytes, var rng Rng) Bytes {
+fn mutate(data &Bytes, var rng Rng) Bytes {
 	n := data.length()
 	if n == 0 { return data.clone() }
 
@@ -77,7 +77,7 @@ fn mutate(data Bytes, var rng Rng) Bytes {
 	return Bytes(values)
 }
 
-fn be32_at(values List[UInt8], at UInt) UInt {
+fn be32_at(values &List[UInt8], at UInt) UInt {
 	return (
 		values[at].to_uint64() * 16777216 + values[at + 1].to_uint64() * 65536
 		+ values[at + 2].to_uint64() * 256 + values[at + 3].to_uint64()
@@ -85,7 +85,7 @@ fn be32_at(values List[UInt8], at UInt) UInt {
 }
 
 // Rewrites every PNG chunk checksum so mutations reach the decoder past the CRC gate.
-fn fix_png_crcs(data Bytes) Bytes {
+fn fix_png_crcs(data &Bytes) Bytes {
 	var values = data.values()
 	var at UInt = 8
 
@@ -155,7 +155,7 @@ test "decoders never fault on mutated input" {
 	print(f"fuzz: {accepted} accepted, {rejected} rejected")
 }
 
-fn expect_error(data Bytes, kind String) Void! {
+fn expect_error(data &Bytes, kind &String) Void! {
 	result := decode_image(data)
 	if result.is_ok() { return fail(f"expected {kind}, decoded an image") }
 

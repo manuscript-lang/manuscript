@@ -135,7 +135,7 @@ test "cranelift_cgu_key is invariant under unrelated file edits and module reord
 }
 
 fn key_with_sources(
-	m MirModule, plan MirCguPlan, cgu Int, sources List[String]
+	m &MirModule, plan &MirCguPlan, cgu Int, sources &List[String]
 ) String {
 	return cranelift_cgu_key(
 		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m, plan,
@@ -164,7 +164,7 @@ test "cranelift_cgu_key follows the lines of a CGU's spans, not its file text" {
 	expect_true(k_base != k_shifted)?
 }
 
-fn object_key_with_sources(m MirModule, sources List[String]) String {
+fn object_key_with_sources(m &MirModule, sources &List[String]) String {
 	return cranelift_object_key(
 		"cid", "/nonexistent/cl.so", "x86_64-unknown-linux-gnu", m, "/work",
 		m.source_files, sources
@@ -267,7 +267,7 @@ test "encode_link_manifest and decode_link_manifest validate strictly" {
 	)?
 }
 
-fn sample_project_graph(src, path, stdlib_root, intrinsic_src String) ProjectGraph {
+fn sample_project_graph(src, path, stdlib_root, intrinsic_src &String) ProjectGraph {
 	var spec_map = Map[String, UInt32]()
 	spec_map["./b.ms"] = 1
 

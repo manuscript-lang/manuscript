@@ -29,7 +29,7 @@ fixtures := "tests/lang/stdlib"
 
 // Whether `ms test` is the fixture's own phase: a file declaring another phase (parse,
 // check, run) is not meant to pass `ms test`.
-fn has_tests(source String) Bool {
+fn has_tests(source &String) Bool {
 	if source.contains("// conform: phase=") {
 		return source.contains("// conform: phase=test\n")
 	}
@@ -37,7 +37,7 @@ fn has_tests(source String) Bool {
 }
 
 // One `ms test` run of `file`: its exit status and the last lines of its output.
-fn test_run(ms, file String, stress Bool) Int {
+fn test_run(ms, file &String, stress Bool) Int {
 	var settings = Map[String, String]()
 	if stress { settings["MS_SCHED_STRESS"] = "1" }
 
@@ -50,7 +50,7 @@ fn test_run(ms, file String, stress Bool) Int {
 }
 
 // Runs each file under stress; answers one report line per failure.
-fn sweep(ms String, files List[String]) List[String] {
+fn sweep(ms &String, files &List[String]) List[String] {
 	var lines = List[String]()
 
 	for f in files {
@@ -70,7 +70,7 @@ fn sweep(ms String, files List[String]) List[String] {
 }
 
 // The e2e stdlib test files changed since `since`.
-fn changed(since String) List[String] {
+fn changed(since &String) List[String] {
 	var found = List[String]()
 	text := capture(
 		"git",
@@ -103,7 +103,7 @@ fn files_to_stress() List[String] {
 }
 
 // The files among `files` that hold at least one test.
-fn with_tests(files List[String]) List[String] {
+fn with_tests(files &List[String]) List[String] {
 	var tests = List[String]()
 
 	for path in files {
@@ -124,7 +124,9 @@ fn job_count() Int {
 }
 
 // Starts one sweep per worker, each over every `jobs`-th test.
-fn start_sweeps(ms String, tests List[String], jobs UInt) List[Promise[List[String]]] {
+fn start_sweeps(
+	ms &String, tests &List[String], jobs UInt
+) List[Promise[List[String]]] {
 	var tasks = List[Promise[List[String]]]()
 
 	for worker in 0..jobs {

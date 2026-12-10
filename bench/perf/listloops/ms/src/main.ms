@@ -3,54 +3,54 @@ import (
 	monotonic from "@std/time.ms",
 )
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn k_fma(a, b List[Float32], var out List[Float32], n UInt) Void {
+fn k_fma(a, b &List[Float32], var out List[Float32], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] * b[i] + 1.5
 	}
 }
 
-fn k_scale64(a List[Float], var out List[Float], n UInt) Void {
+fn k_scale64(a &List[Float], var out List[Float], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] * 2.0
 	}
 }
 
-fn k_intadd(a, b List[Int], var out List[Int], n UInt) Void {
+fn k_intadd(a, b &List[Int], var out List[Int], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] + b[i]
 	}
 }
 
-fn k_stencil(a List[Float32], var out List[Float32], n UInt) Void {
+fn k_stencil(a &List[Float32], var out List[Float32], n UInt) Void {
 	for i in 0..n - 1 {
 		out[i] = a[i] + a[i + 1]
 	}
 }
 
-fn k_base(w, x List[Float32], var out List[Float32], base, n UInt) Void {
+fn k_base(w, x &List[Float32], var out List[Float32], base, n UInt) Void {
 	for i in 0..n {
 		out[i] = w[base + i] * x[i]
 	}
 }
 
-fn k_clamp(a List[Float32], var out List[Float32], n UInt) Void {
+fn k_clamp(a &List[Float32], var out List[Float32], n UInt) Void {
 	for i in 0..n {
 		v := a[i]
 		out[i] = if v < 0.0 { 0.0 } else { (if v > 1.0 { 1.0 } else { v }) }
 	}
 }
 
-fn k_conv(a List[Int], var out List[Float], n UInt) Void {
+fn k_conv(a &List[Int], var out List[Float], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i].to_float() * 0.5
 	}
 }
 
-fn k_dot(a, b List[Float32], n UInt) Float32 {
+fn k_dot(a, b &List[Float32], n UInt) Float32 {
 	var acc Float32 = 0.0
 	for i in 0..n {
 		acc += a[i] * b[i]
@@ -58,7 +58,7 @@ fn k_dot(a, b List[Float32], n UInt) Float32 {
 	return acc
 }
 
-fn k_wrap32(code List[UInt32], n UInt) Int {
+fn k_wrap32(code &List[UInt32], n UInt) Int {
 	var acc = 0
 	for round in 0..4 {
 		for i in 0..n {
@@ -68,7 +68,7 @@ fn k_wrap32(code List[UInt32], n UInt) Int {
 	return acc
 }
 
-fn report(name String, flops, reps UInt, t Int) Void {
+fn report(name &String, flops, reps UInt, t Int) Void {
 	say(f"{name} {(flops * reps).to_float() / t.to_float()}\n")
 }
 

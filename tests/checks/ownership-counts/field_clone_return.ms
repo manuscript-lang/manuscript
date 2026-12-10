@@ -7,7 +7,7 @@ type Big {
 	items List[Int]
 }
 
-fn take(b Big) List[Int] {
+fn take(b &Big) List[Int] {
 	return b.items.clone()
 }
 

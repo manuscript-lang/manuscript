@@ -7,7 +7,7 @@ import (
 	expect_equal, expect_ok, expect_true from "@std/test/test.ms",
 )
 
-fn linear_search[T Comparable](values List[T], target T) SearchResult {
+fn linear_search[T Comparable](values &List[T], target &T) SearchResult {
 	for i in 0..values.length() {
 		order := values[i].compare(target)
 		if order >= 0 { return SearchResult(i, order == 0) }
@@ -16,7 +16,7 @@ fn linear_search[T Comparable](values List[T], target T) SearchResult {
 	return SearchResult(values.length(), false)
 }
 
-fn check_search[T Comparable](values List[T], target T) Void! {
+fn check_search[T Comparable](values &List[T], target &T) Void! {
 	expected := linear_search(values, target)
 	actual := values.binary_search(target)
 	expect_equal(actual.index, expected.index)?
@@ -29,7 +29,7 @@ type Key {
 	label String
 }
 
-fn Key.compare(other Key) Int {
+fn Key.compare(other &Key) Int {
 	return self.value.compare(other.value)
 }
 
@@ -38,7 +38,7 @@ type Counted {
 	comparisons String
 }
 
-fn Counted.compare(other Counted) Int {
+fn Counted.compare(other &Counted) Int {
 	void append_file(self.comparisons, "x").wait()
 	return self.value.compare(other.value)
 }
@@ -127,7 +127,7 @@ test "binary search matches sorted Float ordering including NaN and signed zero"
 	check_search(narrow, narrow_nan)?
 }
 
-fn count(path String) UInt {
+fn count(path &String) UInt {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.length() }
 

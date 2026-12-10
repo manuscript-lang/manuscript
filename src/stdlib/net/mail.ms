@@ -54,7 +54,7 @@ export type Message {
 // Parses one mailbox: `addr`, `<addr>`, `Name <addr>` or `"Quoted, Name" <addr>`.
 // Encoded words in the name are decoded. Comments are not supported. Text that is not
 // a valid mailbox returns `EBADMSG`.
-export fn parse_address(text String) Address! {
+export fn parse_address(text &String) Address! {
 	trimmed := text.trim()
 	if trimmed.is_empty() {
 		return error(Error("mail: invalid address", kind: "EBADMSG"))
@@ -92,7 +92,7 @@ export fn parse_address(text String) Address! {
 	return ok(Address(name: decode_words(name), address: address))
 }
 
-fn valid_address(address String) Bool {
+fn valid_address(address &String) Bool {
 	at := address.last_index_of("@")
 	if at == null { return false }
 
@@ -113,14 +113,14 @@ type AddressSplit {
 }
 
 // Follows quotes and angle brackets: a comma inside either does not split.
-fn var AddressSplit.track(c String) Void {
+fn var AddressSplit.track(c &String) Void {
 	if c == "\"" { self.quoted = not self.quoted }
 	if not self.quoted and c == "<" { self.depth += 1 }
 	if not self.quoted and c == ">" { self.depth -= 1 }
 }
 
 // Reads the next character of the list.
-fn var AddressSplit.step(c String) Void {
+fn var AddressSplit.step(c &String) Void {
 	if self.escaped {
 		self.escaped = false
 		self.current += c
@@ -146,7 +146,7 @@ fn var AddressSplit.step(c String) Void {
 // Parses a comma-separated address list, honoring quoted names and angle brackets.
 // Empty items (a trailing comma) are skipped, and empty text gives an empty list. An
 // invalid item returns `EBADMSG`.
-export fn parse_address_list(text String) List[Address]! {
+export fn parse_address_list(text &String) List[Address]! {
 	var split = AddressSplit(
 		pieces: List[String](), current: "", quoted: false, escaped: false, depth: 0
 	)
@@ -175,7 +175,7 @@ type HeaderEnd {
 
 // The first blank line ends the headers, whatever line ending each line uses, so a body
 // is never taken for header text after a mix of `\n` and `\r\n`.
-fn header_end(data Bytes) HeaderEnd {
+fn header_end(data &Bytes) HeaderEnd {
 	size := data.length()
 	var line UInt = 0
 
@@ -203,7 +203,7 @@ fn header_end(data Bytes) HeaderEnd {
 // Splits a raw message at the first blank line into headers and body. Both CRLF and LF
 // line endings are accepted; a message without a blank line has an empty body. Empty
 // text or an invalid header block returns `EBADMSG`.
-export fn parse_message(raw String) Message! {
+export fn parse_message(raw &String) Message! {
 	if raw.trim().is_empty() {
 		return error(Error("mail: invalid message", kind: "EBADMSG"))
 	}
@@ -227,7 +227,7 @@ export fn parse_message(raw String) Message! {
 }
 
 // The decoded word at the fields after `index`, or null when they are not a word.
-fn encoded_word(fields List[String], index UInt) String? {
+fn encoded_word(fields &List[String], index UInt) String? {
 	if index + 4 >= fields.length() or not fields[index + 4].starts_with("=") {
 		return null
 	}
@@ -243,12 +243,12 @@ type WordScan {
 
 // Whether the segment is plain text: the last field, or one that does not end a word
 // start with `=`.
-fn WordScan.is_plain(fields List[String]) Bool {
+fn WordScan.is_plain(fields &List[String]) Bool {
 	return self.index == fields.length() - 1 or not self.seg.ends_with("=")
 }
 
 // Takes a plain segment; true after the last field.
-fn var WordScan.take_plain(fields List[String]) Bool {
+fn var WordScan.take_plain(fields &List[String]) Bool {
 	self.head += self.seg
 	if self.index == fields.length() - 1 { return true }
 
@@ -260,7 +260,7 @@ fn var WordScan.take_plain(fields List[String]) Bool {
 
 // Takes a segment that ends in `=`: an encoded word when the next fields form one,
 // else the `=?` as written.
-fn var WordScan.take_word(fields List[String]) Void {
+fn var WordScan.take_word(fields &List[String]) Void {
 	self.head += self.seg.view(0, self.seg.length() - 1)
 
 	literal := self.head
@@ -290,7 +290,7 @@ fn var WordScan.take_word(fields List[String]) Void {
 // Decodes RFC 2047 encoded words (`=?utf-8?B?...?=` and `=?utf-8?Q?...?=`) in header
 // text. Only UTF-8, US-ASCII and ISO-8859-1 charsets are decoded; any other word is
 // left as written.
-export fn decode_words(text String) String {
+export fn decode_words(text &String) String {
 	if not text.contains("=?") { return text.clone() }
 
 	// Splitting at `?` once keeps decoding linear. A word starts where a field ends in
@@ -312,7 +312,7 @@ export fn decode_words(text String) String {
 	return scan.out + scan.head
 }
 
-fn decode_word(charset, encoding, payload String) String? {
+fn decode_word(charset, encoding, payload &String) String? {
 	set := charset.lower()
 	kind := encoding.upper()
 	var bytes = "".to_bytes()
@@ -334,7 +334,7 @@ fn decode_word(charset, encoding, payload String) String? {
 	return null
 }
 
-fn q_decode(payload String) Bytes {
+fn q_decode(payload &String) Bytes {
 	var out = BytesBuilder()
 	chars := payload.chars()
 	var i UInt = 0

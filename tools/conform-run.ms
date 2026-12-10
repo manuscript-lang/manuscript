@@ -42,7 +42,7 @@ import (
 )
 
 // Observes each fixture of `chunk`: one `ok` or `FAIL <id>` line apiece.
-fn sweep(ms, build_type String, chunk List[Fixture], detail Bool) List[String] {
+fn sweep(ms, build_type &String, chunk &List[Fixture], detail Bool) List[String] {
 	var lines = List[String]()
 	cleared := proven(ms, chunk, build_type)
 
@@ -70,19 +70,19 @@ fn sweep(ms, build_type String, chunk List[Fixture], detail Bool) List[String] {
 
 // Whether `observed` is what `fx` expects: the expectation lines of its header, or its
 // recorded sidecar.
-fn matches(fx Fixture, observed JsonValue) Bool {
+fn matches(fx &Fixture, observed &JsonValue) Bool {
 	if fx.secondary { return stringify(observed).get() == "{\"clean\":true}" }
 	if fx.inline.is_empty() { return same(fx.expected, recorded_form(observed)) }
 
 	return render_phase(fx.phase, observed) == fx.inline
 }
 
-fn wanted(fx Fixture) String {
+fn wanted(fx &Fixture) String {
 	if fx.inline.is_empty() { return clipped(fx.expected) }
 	return fx.inline.join("\n          ")
 }
 
-fn seen(fx Fixture, observed JsonValue) String {
+fn seen(fx &Fixture, observed &JsonValue) String {
 	if fx.inline.is_empty() { return clipped(observed) }
 
 	var lines = render_phase(fx.phase, observed)
@@ -92,7 +92,7 @@ fn seen(fx Fixture, observed JsonValue) String {
 
 // The name and failure text of each failed test of an observed `ms test`, so a report
 // names the test and the cause.
-fn failures(observed JsonValue) List[String] {
+fn failures(observed &JsonValue) List[String] {
 	report := observed.get("report") or JsonValue.Null
 	var lines = List[String]()
 
@@ -108,12 +108,12 @@ fn failures(observed JsonValue) List[String] {
 }
 
 // An observation as a sidecar records it: `unchanged` is only for inline expectations.
-fn recorded_form(observed JsonValue) JsonValue {
+fn recorded_form(observed &JsonValue) JsonValue {
 	return without_member(observed, "unchanged")
 }
 
 // The first 2500 characters of a value, for `CONFORM_DIFF=1` failure reports.
-fn clipped(value JsonValue) String {
+fn clipped(value &JsonValue) String {
 	text := stringify(value).get()
 	if text.length() <= 2500 { return text.clone() }
 
@@ -121,7 +121,7 @@ fn clipped(value JsonValue) String {
 }
 
 // The text of `ms --version`, stored in each expectation for provenance.
-fn oracle_version(ms String) String {
+fn oracle_version(ms &String) String {
 	result := run(ms, ["--version"], RunOptions(timeout: seconds(30))).wait()
 	if out := result { return text_of(out.stdout).trim().clone() }
 
@@ -129,7 +129,7 @@ fn oracle_version(ms String) String {
 }
 
 // Why `observed` cannot be recorded, or "".
-fn unrecordable(observed JsonValue) String {
+fn unrecordable(observed &JsonValue) String {
 	for key in ["harness_error", "spawn_error", "timed_out", "unparsable_json"] {
 		if observed.get(key) != null { return f"observation has {key}" }
 	}
@@ -149,7 +149,7 @@ type Recording {
 }
 
 // Whether `fx` keeps its recorded expectation.
-fn is_kept(rec Recording, fx Fixture) Bool {
+fn is_kept(rec &Recording, fx &Fixture) Bool {
 	if fx.secondary { return true }
 	return (
 		rec.only_missing and (not fx.inline.is_empty() or access(fx.sidecar, 0).is_ok())
@@ -158,7 +158,7 @@ fn is_kept(rec Recording, fx Fixture) Bool {
 
 // Why `fx` cannot be recorded from `first`, or "": a failed observation, or one that
 // differs from the next.
-fn rejection(rec Recording, fx Fixture, first JsonValue) String {
+fn rejection(rec &Recording, fx &Fixture, first &JsonValue) String {
 	why := unrecordable(first)
 	if why != "" { return why }
 	if (
@@ -174,7 +174,7 @@ fn rejection(rec Recording, fx Fixture, first JsonValue) String {
 // Writes the expectation into the fixture's own header (`conform.meta` for a
 // directory), observing a parse or check expectation again until lines added after the
 // program no longer move a diagnostic reported at the end of the file.
-fn record_inline(rec Recording, fx Fixture, first JsonValue) String {
+fn record_inline(rec &Recording, fx &Fixture, first &JsonValue) String {
 	target := if fx.is_dir { f"{fx.path}/conform.meta" } else { fx.path.clone() }
 	var expectation = render_phase(fx.phase, first)
 	current := read_text(target)
@@ -201,7 +201,7 @@ fn record_inline(rec Recording, fx Fixture, first JsonValue) String {
 }
 
 // Writes the expectation into the sidecar beside the fixture.
-fn record_sidecar(rec Recording, fx Fixture, first JsonValue) String {
+fn record_sidecar(rec &Recording, fx &Fixture, first &JsonValue) String {
 	var document = Map[String, JsonValue]()
 	document.add("format", number(1))
 	document.add("phase", text_value(fx.phase))
@@ -219,7 +219,7 @@ fn record_sidecar(rec Recording, fx Fixture, first JsonValue) String {
 }
 
 // The report line of recording `fx`: `wrote`, `same`, `kept` or `REJECT <id>: <why>`.
-fn record_one(rec Recording, fx Fixture) String {
+fn record_one(rec &Recording, fx &Fixture) String {
 	if is_kept(rec, fx) { return "kept" }
 
 	first := observe(rec.ms, fx, rec.build_type)
@@ -238,7 +238,7 @@ fn record_one(rec Recording, fx Fixture) String {
 
 // Records each fixture of `chunk`: one `wrote`, `same`, `kept` or `REJECT <id>: <why>`
 // line apiece.
-fn record_chunk(rec Recording, chunk List[Fixture]) List[String] {
+fn record_chunk(rec &Recording, chunk &List[Fixture]) List[String] {
 	return chunk.map(fx => record_one(rec, fx))
 }
 
@@ -251,7 +251,7 @@ type Request {
 }
 
 // Sets the flag `word` names; false when it is not a flag.
-fn apply_flag(var request Request, word String) Bool {
+fn apply_flag(var request Request, word &String) Bool {
 	if word == "--record" { request.recording = true }
 	else if word == "--only-missing" { request.only_missing = true }
 	else if word == "--no-stable-check" { request.stable = false }
@@ -262,7 +262,7 @@ fn apply_flag(var request Request, word String) Bool {
 	return true
 }
 
-fn parse_request(words List[String], cpus UInt) Request {
+fn parse_request(words &List[String], cpus UInt) Request {
 	var request = Request(
 		phase: "parse", jobs: if cpus > 8 { 8 } else { cpus }, recording: false,
 		only_missing: false, stable: true, prune: false, inline: false, filters: []
@@ -292,7 +292,7 @@ fn parse_request(words List[String], cpus UInt) Request {
 
 // `items` dealt to `count` chunks round-robin. A promise reads its captures until it is
 // dropped, so the chunks outlive the loop that starts them.
-fn dealt(items List[Fixture], count UInt) List[List[Fixture]] {
+fn dealt(items &List[Fixture], count UInt) List[List[Fixture]] {
 	return (0..count).map(
 		worker => (0..items.length()).filter(
 			index => index % count == worker
@@ -301,7 +301,7 @@ fn dealt(items List[Fixture], count UInt) List[List[Fixture]] {
 }
 
 // Counts a record line under its outcome; a rejection is printed too.
-fn count_line(var counts Map[String, Int], line String) Void {
+fn count_line(var counts Map[String, Int], line &String) Void {
 	key := if line.starts_with("REJECT") { "rejected" } else { line.clone() }
 	if key == "rejected" { print(line) }
 	counts.add(key.clone(), (counts.get(key) or 0) + 1)
@@ -309,7 +309,7 @@ fn count_line(var counts Map[String, Int], line String) Void {
 
 // Records `chunks` in parallel and prints the counts; nonzero when a fixture is
 // rejected.
-fn record_all(rec Recording, chunks List[List[Fixture]], phase String) Int {
+fn record_all(rec &Recording, chunks &List[List[Fixture]], phase &String) Int {
 	// A promise keeps what it captures, so each one gets its own copy.
 	var recorders = List[Promise[List[String]]]()
 
@@ -331,7 +331,7 @@ fn record_all(rec Recording, chunks List[List[Fixture]], phase String) Int {
 
 // Replays `chunks` in parallel and prints each failure; the number of fixtures that
 // pass.
-fn replay_all(ms, build_type String, chunks List[List[Fixture]], detail Bool) UInt {
+fn replay_all(ms, build_type &String, chunks &List[List[Fixture]], detail Bool) UInt {
 	var tasks = List[Promise[List[String]]]()
 
 	for chunk in chunks {

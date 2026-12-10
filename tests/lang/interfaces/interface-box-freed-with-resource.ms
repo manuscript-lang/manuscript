@@ -22,11 +22,11 @@ fn Door.label() String {
 	return self.name.clone()
 }
 
-fn use(move c Closeable) Int {
+fn use(c Closeable) Int {
 	return 1
 }
 
-fn show(l Labeled) String {
+fn show(l &Labeled) String {
 	return l.label()
 }
 

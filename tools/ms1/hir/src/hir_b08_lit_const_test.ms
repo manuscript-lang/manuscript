@@ -13,7 +13,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn b08_graph_for(source String) ProjectGraph {
+fn b08_graph_for(source &String) ProjectGraph {
 	mod := Module(
 		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source), deps: [],
 		spec_to_dep: Map[String, UInt32](), is_stdlib: false

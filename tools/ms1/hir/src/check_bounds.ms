@@ -32,7 +32,7 @@ import (
 
 // Whether `ty` is the prelude interface stand-in `name` used when specialising a
 // bounded type parameter (`[T Hashable]` -> `Hashable`).
-fn is_bound_iface(cx Checker, ty UInt32, name String) Bool {
+fn is_bound_iface(cx &Checker, ty UInt32, name &String) Bool {
 	if not is_struct_ty(ty) or cx.is_free_type_variable(ty) { return false }
 
 	sid := struct_idx(ty)
@@ -45,7 +45,7 @@ fn is_bound_iface(cx Checker, ty UInt32, name String) Bool {
 // Whether `ty` is a synthetic type variable created for a bounded type parameter
 // (`[T Equal]`, `[T Hashable & Clonable]`, `[T Comparable]`) when its bound was not
 // resolved to a concrete interface struct.
-export fn is_bounded_type_var(cx Checker, ty UInt32) Bool {
+export fn is_bounded_type_var(cx &Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) or cx.is_free_type_variable(ty) { return false }
 
 	sid := struct_idx(ty)
@@ -58,7 +58,9 @@ export fn is_bounded_type_var(cx Checker, ty UInt32) Bool {
 	)
 }
 
-fn append_param_bounds(ast Ast, decl UInt32, target String, var out List[String]) Void {
+fn append_param_bounds(
+	ast &Ast, decl UInt32, target &String, var out List[String]
+) Void {
 	for info in ast.type_param_info(decl) {
 		if info.name != target { continue }
 
@@ -72,7 +74,7 @@ fn append_param_bounds(ast Ast, decl UInt32, target String, var out List[String]
 }
 
 fn append_struct_bounds(
-	cx Checker, rsid Int, ty UInt32, tname String, var out List[String]
+	cx &Checker, rsid Int, ty UInt32, tname &String, var out List[String]
 ) Void {
 	if rsid < 0 or rsid >= cx.hir.structs.length() { return }
 
@@ -105,7 +107,7 @@ fn append_struct_bounds(
 }
 
 fn append_fn_bounds(
-	cx Checker, fi Int, ty UInt32, tname String, var out List[String]
+	cx &Checker, fi Int, ty UInt32, tname &String, var out List[String]
 ) Void {
 	if fi < 0 or fi >= cx.fn_decl_nodes.length() { return }
 
@@ -129,7 +131,7 @@ fn append_fn_bounds(
 // Collects the declared bound names (`Equal`, `Hashable`, `Clonable`, `Comparable`,
 // ...) of a bounded type variable `ty` from its enclosing function, receiver type, or
 // active generic instantiation.
-export fn bounded_var_bounds(cx Checker, ty UInt32) List[String] {
+export fn bounded_var_bounds(cx &Checker, ty UInt32) List[String] {
 	var out = List[String]()
 	if not is_bounded_type_var(cx, ty) { return out }
 
@@ -218,7 +220,7 @@ export fn bounded_var_bounds(cx Checker, ty UInt32) List[String] {
 	return out
 }
 
-fn bound_implies(declared, wanted String) Bool {
+fn bound_implies(declared, wanted &String) Bool {
 	if declared == wanted { return true }
 	if wanted == "Equal" and declared == "Hashable" { return true }
 	if wanted == "Clonable" and (declared == "Data" or declared == "Hashable") {
@@ -230,7 +232,7 @@ fn bound_implies(declared, wanted String) Bool {
 
 // Whether every part of `ty` is Hashable. A type under test is not: a recursive value
 // has no finite hash.
-fn hashable_in(var cx Checker, ty UInt32, seen List[UInt32]) Bool {
+fn hashable_in(var cx Checker, ty UInt32, seen &List[UInt32]) Bool {
 	if is_bound_iface(cx, ty, "Hashable") { return true }
 	if is_bounded_type_var(cx, ty) {
 		return bounded_var_bounds(cx, ty).any(b => bound_implies(b, "Hashable"))
@@ -268,7 +270,7 @@ fn hashable_in(var cx Checker, ty UInt32, seen List[UInt32]) Bool {
 export fn hashable(var cx Checker, ty UInt32) Bool => hashable_in(cx, ty, [])
 
 // C's words for a type that is not Hashable.
-export fn not_hashable(var cx Checker, ty UInt32, alternative String) String {
+export fn not_hashable(var cx Checker, ty UInt32, alternative &String) String {
 	shown := type_show(cx.hir, ty)
 	lead := f"{shown} does not satisfy Hashable; "
 	if ty == TY_FLOAT32 or ty == TY_FLOAT64 {
@@ -290,7 +292,7 @@ export fn not_hashable(var cx Checker, ty UInt32, alternative String) String {
 	return f"{lead}{alternative}"
 }
 
-export fn cached_type_set(var cx Checker, name String) List[String] {
+export fn cached_type_set(var cx Checker, name &String) List[String] {
 	found := cx.type_sets.get(name)
 	if found != null { return found.clone() }
 
@@ -300,19 +302,19 @@ export fn cached_type_set(var cx Checker, name String) List[String] {
 }
 
 // Whether `ty` is a member of the type set `name` (`Numeric`).
-fn in_type_set(var cx Checker, ty UInt32, name String) Bool {
+fn in_type_set(var cx Checker, ty UInt32, name &String) Bool {
 	return cached_type_set(cx, name).contains(type_show(cx.hir, ty))
 }
 
 // Whether a type has an operation of its own: `compare` for Comparable.
-fn declares(var cx Checker, ty UInt32, method String) Bool {
+fn declares(var cx Checker, ty UInt32, method &String) Bool {
 	shown := declared_name(type_show(cx.hir, ty))
 	return cx.fn_names().any(k => k.ends_with(f"{shown}__{method}"))
 }
 
 // Whether `ty` satisfies the bound written `bound`. A bound this does not know (an
 // interface) is not decided here and counts as met.
-export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
+export fn satisfies(var cx Checker, ty UInt32, bound &String) Bool {
 	if cx.has_error_ty(ty) { return true }
 	if bound == "Hashable" { return hashable(cx, ty) }
 
@@ -373,7 +375,7 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 // Whether `ty` has every operation of the interface `bound` names by its own
 // methods; a bound that names no interface, or a type whose operations are not
 // listed here (a collection), counts as met.
-fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
+fn meets_interface(var cx Checker, ty UInt32, bound &String) Bool {
 	iface := cx.resolve_type(bound)
 	if iface == TY_ERROR or not cx.iface_types.contains(iface) { return true }
 	if ty == iface { return true }
@@ -416,7 +418,7 @@ fn holds_function(var cx Checker, ty UInt32) Bool {
 }
 
 // C's words for a type that does not meet `bound`.
-export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
+export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative &String) String {
 	shown := type_show(cx.hir, ty)
 	ts_members := cached_type_set(cx, bound)
 
@@ -459,7 +461,7 @@ export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) Stri
 // element it holds fails the bound the method declares: "sum requires String to be
 // Numeric[...]; ...". Null when the method applies or declares no bound.
 export fn unmet_member_bound(
-	var cx Checker, recv UInt32, member String, argc Int
+	var cx Checker, recv UInt32, member &String, argc Int
 ) String? {
 	if is_struct_ty(recv) {
 		sid := struct_idx(recv)
@@ -559,7 +561,7 @@ export fn unmet_member_bound(
 }
 
 // Whether `c` can be part of a written name.
-fn is_word_char(c String) Bool {
+fn is_word_char(c &String) Bool {
 	return (
 		(c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9")
 		or c == "_"
@@ -567,7 +569,7 @@ fn is_word_char(c String) Bool {
 }
 
 // `text` with the name `word` replaced by `with` wherever it stands alone.
-fn substitute_word(text, word, with String) String {
+fn substitute_word(text, word, with &String) String {
 	var out = ""
 	var i = 0
 	n := text.length()
@@ -602,7 +604,7 @@ fn substitute_word(text, word, with String) String {
 // `sort()` on a list of a type with no `compare` is missing `compare`. The name and the
 // type shown for this list, tab separated; null otherwise.
 export fn missing_member_parameter(
-	var cx Checker, recv UInt32, member String, argc Int
+	var cx Checker, recv UInt32, member &String, argc Int
 ) String? {
 	if unmet_member_bound(cx, recv, member, argc) == null { return null }
 
@@ -649,8 +651,8 @@ export fn unmet_clone(var cx Checker, ty UInt32) String? {
 // parameter declares (`fn twice[T Clonable]` called with a resource), and answers
 // whether one did.
 export fn report_unmet_type_bounds(
-	var cx Checker, callee_ast Ast, infos List[TypeParamInfo], targs List[UInt32],
-	move span Span
+	var cx Checker, callee_ast &Ast, infos &List[TypeParamInfo], targs &List[UInt32],
+	span Span
 ) Bool {
 	for k in 0..infos.length() {
 		if k >= targs.length() or targs[k] == TY_ERROR { continue }
@@ -676,7 +678,7 @@ export fn report_unmet_type_bounds(
 
 // Whether `name` is a primitive or reserved intrinsic interface that cannot be used as
 // a type parameter name (C: `check/typevars.c`).
-export fn is_intrinsic_type_param(name String) Bool {
+export fn is_intrinsic_type_param(name &String) Bool {
 	return (
 		name == "Int" or name == "Int8" or name == "Int16" or name == "Int32"
 		or name == "Int64" or name == "UInt8" or name == "UInt16" or name == "UInt32"
@@ -690,7 +692,7 @@ export fn is_intrinsic_type_param(name String) Bool {
 // Finds the byte span of the `target_index`-th type parameter named `name` inside the
 // `[...]` list following `after` in `source`.
 export fn type_param_span(
-	source String, after, file UInt32, target_index Int, name String
+	source &String, after, file UInt32, target_index Int, name &String
 ) Span {
 	bytes := source.view_bytes()
 	n := bytes.length()
@@ -744,7 +746,7 @@ export fn type_param_span(
 }
 
 // Reports a user interface declared with zero operations (`interface Marker { ... }`).
-export fn check_empty_interface(var cx Checker, ast Ast, decl UInt32) Void {
+export fn check_empty_interface(var cx Checker, ast &Ast, decl UInt32) Void {
 	ex := ast.rhs(decl).to_int()
 	if ex + 1 >= ast.extra.length() { return }
 	if ast.extra[ex + 1] != 0 { return }
@@ -759,7 +761,7 @@ export fn check_empty_interface(var cx Checker, ast Ast, decl UInt32) Void {
 // Reports when a type parameter's default type argument (`[T Named = Int]`) does not
 // satisfy one of its bounds.
 export fn check_default_type_arg_bounds(
-	var cx Checker, ast Ast, info TypeParamInfo, def_ty UInt32
+	var cx Checker, ast &Ast, info &TypeParamInfo, def_ty UInt32
 ) Void {
 	if def_ty == TY_ERROR or cx.has_error_ty(def_ty) { return }
 
@@ -783,8 +785,8 @@ export fn check_default_type_arg_bounds(
 // Reports each type argument of an applied generic type (`MapEntry[List[Int], Int]`)
 // that fails a bound declared on its target type parameter.
 export fn report_unmet_type_arg_bounds(
-	var cx Checker, target_ast Ast, infos List[TypeParamInfo], targs List[UInt32],
-	arg_spans List[Span]
+	var cx Checker, target_ast &Ast, infos &List[TypeParamInfo], targs &List[UInt32],
+	arg_spans &List[Span]
 ) Void {
 	for k in 0..infos.length() {
 		if k >= targs.length() or k >= arg_spans.length() { break }

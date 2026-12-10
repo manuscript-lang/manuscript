@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn run(held Int!) Bool {
+fn run(held &Int!) Bool {
 	f := held.map
 	return f(m => m + 1).is_ok()
 }

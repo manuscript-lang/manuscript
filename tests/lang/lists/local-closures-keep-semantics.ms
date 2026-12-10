@@ -38,7 +38,7 @@ fn lookup(limit Int) Int {
 	return total
 }
 
-fn parse(text String) Int! {
+fn parse(text &String) Int! {
 	guard := fn(number Int) Int! {
 		if number < 0 {
 			return error(Error("negative"))
@@ -50,8 +50,8 @@ fn parse(text String) Int! {
 	return ok(checked + 1)
 }
 
-fn labels(prefix String) String {
-	join := fn(left, right String) String => f"{prefix}{left}-{right}"
+fn labels(prefix &String) String {
+	join := fn(left, right &String) String => f"{prefix}{left}-{right}"
 	return join(left: "a", right: "b")
 }
 

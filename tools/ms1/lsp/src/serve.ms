@@ -15,7 +15,7 @@ import (
 	server_new from "./server.ms",
 )
 
-export fn serve(version String) Int {
+export fn serve(version &String) Int {
 	var input = stdin()
 	var output = stdout_bytes()
 	var reader = FrameReader()
@@ -54,7 +54,7 @@ export fn serve(version String) Int {
 	}
 }
 
-fn fail(text String) Int {
+fn fail(text &String) Int {
 	stderr().write(f"ms-lsp: {text}\n").get_or(void)
 	return 1
 }

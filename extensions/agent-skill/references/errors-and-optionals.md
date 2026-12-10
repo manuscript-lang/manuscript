@@ -6,11 +6,11 @@
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn parse(text String) Int! {
+fn parse(text &String) Int! {
     return ok_or(text.parse_int(), Error("expected an integer"))
 }
 
-fn twice(text String) Int! {
+fn twice(text &String) Int! {
     value := parse(text)?
     return ok(value * 2)
 }
@@ -66,19 +66,19 @@ fn title(id Int) String! {
     return find(id).map_error(e => wrap_error("find title", e))
 }
 
-fn first_even(xs List[Int]) Int? {
+fn first_even(xs &List[Int]) Int? {
     for x in xs {
         if x % 2 == 0 { return x }
     }
     return null
 }
 
-fn doubled_first_even(xs List[Int]) Int? {
+fn doubled_first_even(xs &List[Int]) Int? {
     n := first_even(xs)?
     return n * 2
 }
 
-fn is_missing(e Error) Bool => e.kind == "ENOENT"
+fn is_missing(e &Error) Bool => e.kind == "ENOENT"
 
 fn main() Void! {
     print(title(3)?)

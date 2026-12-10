@@ -16,7 +16,7 @@ export type Customer {
     active Bool
 }
 
-export fn welcome(customer Customer) String {
+export fn welcome(customer &Customer) String {
     if customer.active {
         return f"Welcome, {customer.name}!"
     }
@@ -56,7 +56,7 @@ Manuscript favors one idea per line and the standard form for each task:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn check(rows List[String], limit UInt) String {
+fn check(rows &List[String], limit UInt) String {
     if rows.is_empty() { return "empty" }
     if rows.any(r => r.length() > limit) { return "too long" }
 

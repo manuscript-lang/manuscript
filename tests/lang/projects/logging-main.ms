@@ -15,7 +15,7 @@ import (
 	emit from "./records.ms",
 )
 
-fn exercise(mode String, path String) Void! {
+fn exercise(mode &String, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
 		var root = create(file_transport(path)?, timestamp: false)?
 		logger := root.child_json("{\"service\":\"api\"}")?

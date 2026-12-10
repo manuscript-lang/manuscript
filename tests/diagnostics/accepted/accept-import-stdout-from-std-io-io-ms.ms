@@ -2,7 +2,7 @@
 // conform: phase=check
 import stdout from "@std/io/io.ms"
 
-fn say(text String) Void! {
+fn say(text &String) Void! {
 	stdout().write(f"{text}\n")?
 	return stdout().flush()
 }

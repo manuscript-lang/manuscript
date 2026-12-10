@@ -117,7 +117,7 @@ fn Parser.divide(start, end, max_lvl UInt) BigInt {
 }
 
 // Parses digits of a power-of-two radix by placing each digit's bits directly.
-fn parse_pow2(raw Bytes, start UInt, radix Int, neg Bool) BigInt {
+fn parse_pow2(raw &Bytes, start UInt, radix Int, neg Bool) BigInt {
 	total := raw.length()
 	len := total - start
 	bpd := bits_per_digit(radix).to_uint64() or 0
@@ -142,7 +142,7 @@ fn parse_pow2(raw Bytes, start UInt, radix Int, neg Bool) BigInt {
 }
 
 // Parses digits of any other radix by chunks, halving long runs.
-fn parse_chunked(raw Bytes, start UInt, radix Int) BigInt {
+fn parse_chunked(raw &Bytes, start UInt, radix Int) BigInt {
 	total := raw.length()
 	chunks := chunks_of(radix)
 	var powers = [msstd_bigint_from_int(chunks.chunk_pow)]
@@ -169,14 +169,14 @@ fn digit_limit(radix Int, max_digits UInt?) UInt! {
 }
 
 // Whether every byte of `raw[start..]` is a digit of `radix`.
-fn all_digits(raw Bytes, start UInt, radix Int) Bool {
+fn all_digits(raw &Bytes, start UInt, radix Int) Bool {
 	for i in start..raw.length() {
 		if digit_of(raw.get(i).to_int()) >= radix { return false }
 	}
 	return true
 }
 
-export fn msstd_bigint_parse(text String, radix Int, max_digits UInt?) BigInt! {
+export fn msstd_bigint_parse(text &String, radix Int, max_digits UInt?) BigInt! {
 	lim := digit_limit(radix, max_digits)?
 	raw := text.view_bytes()
 	total := raw.length()
@@ -195,7 +195,7 @@ export fn msstd_bigint_parse(text String, radix Int, max_digits UInt?) BigInt! {
 }
 
 // The digit `i` of the little-endian magnitude `mag`, `bpd` bits wide.
-fn pow2_digit(mag List[UInt8], i, bpd UInt) UInt {
+fn pow2_digit(mag &List[UInt8], i, bpd UInt) UInt {
 	var dig = 0
 
 	for k in 0..bpd {
@@ -208,7 +208,7 @@ fn pow2_digit(mag List[UInt8], i, bpd UInt) UInt {
 }
 
 // Formats the magnitude of `a` in a power-of-two radix by reading digit bits directly.
-fn format_pow2(hold a BigInt, radix Int, neg Bool) String {
+fn format_pow2(hold a &BigInt, radix Int, neg Bool) String {
 	bpd := bits_per_digit(radix).to_uint64() or 0
 	bits := msstd_big_bits(a).to_uint64() or 0
 	var count UInt = 1
@@ -267,7 +267,7 @@ type Writer {
 }
 
 // Writes `a` in `pad` digits or more, splitting at the power for level `lvl`.
-fn Writer.emit(hold a BigInt, lvl, pad UInt, var out BytesBuilder) Void {
+fn Writer.emit(hold a &BigInt, lvl, pad UInt, var out BytesBuilder) Void {
 	if lvl == 0 {
 		v := msstd_bigint_to_int(a) or 0
 		format_leaf(v, self.chunks.radix, pad, out)
@@ -293,7 +293,7 @@ fn Writer.zeros(count UInt, var out BytesBuilder) Void {
 	for _z in 0..count { out.append(48) }
 }
 
-export fn msstd_bigint_to_string_radix(hold a BigInt, radix Int) String {
+export fn msstd_bigint_to_string_radix(hold a &BigInt, radix Int) String {
 	if radix < 2 or radix > 36 {
 		panic(f"BigInt.to_string_radix: radix must be between 2 and 36, found {radix}")
 	}

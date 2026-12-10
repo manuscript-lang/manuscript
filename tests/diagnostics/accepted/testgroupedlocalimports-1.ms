@@ -5,7 +5,7 @@ export type Value {
 	value Int
 }
 
-export fn read(value Value) Int {
+export fn read(value &Value) Int {
 	return value.value
 }
 

@@ -19,7 +19,7 @@ import (
 LANGS := ["ts", "rust", "go", "ms"]
 
 // Token counts of `paths` from one tiktoken process; none when tiktoken is unavailable.
-fn count_tokens(paths List[String]) List[Int]? {
+fn count_tokens(paths &List[String]) List[Int]? {
 	program := "import sys, tiktoken; e = tiktoken.get_encoding('o200k_base'); [print(len(e.encode(open(p, encoding='utf-8').read()))) for p in sys.argv[1:]]"
 	quoted := paths.map(p => f"'{p}'").join(" ")
 	ran := bash(f"python3 -c \"{program}\" {quoted}", ".", 600, "")

@@ -29,7 +29,7 @@ type Adopt {
 
 // Close the most recent open element named by a tag the way an end tag does, stopping
 // at special elements.
-export fn in_body_end_tag_other(var p Parser, tag_atom Int, tag_text String) Void {
+export fn in_body_end_tag_other(var p Parser, tag_atom Int, tag_text &String) Void {
 	var i UInt = p.oe.length()
 
 	while i > 0 {
@@ -47,7 +47,7 @@ export fn in_body_end_tag_other(var p Parser, tag_atom Int, tag_text String) Voi
 }
 
 // The latest formatting element after the last marker with this tag, or `NONE`.
-fn adopt_find_formatting(p Parser, tag_atom Int) UInt {
+fn adopt_find_formatting(p &Parser, tag_atom Int) UInt {
 	var j UInt = p.afe.length()
 
 	while j > 0 {
@@ -63,7 +63,7 @@ fn adopt_find_formatting(p Parser, tag_atom Int) UInt {
 
 // The topmost special element at or below the formatting element's stack index, or
 // `NONE`.
-fn adopt_find_furthest(p Parser, fe_index UInt) UInt {
+fn adopt_find_furthest(p &Parser, fe_index UInt) UInt {
 	for k in fe_index..p.oe.length() {
 		if is_special_element(p, p.oe[k]) { return p.oe[k] }
 	}
@@ -142,7 +142,7 @@ fn adopt_place_last(var p Parser, common_ancestor, last_node UInt) Void {
 }
 
 // Give the furthest block a clone of the formatting element and put it at the bookmark.
-fn adopt_finish(var p Parser, s Adopt) Void {
+fn adopt_finish(var p Parser, s &Adopt) Void {
 	formatting := s.formatting
 	furthest := s.furthest
 	var bookmark UInt = s.bookmark
@@ -166,7 +166,7 @@ fn adopt_finish(var p Parser, s Adopt) Void {
 }
 
 // Run one outer-loop round; true means another round is needed.
-fn adopt_round(var p Parser, tag_atom Int, tag_text String) Bool {
+fn adopt_round(var p Parser, tag_atom Int, tag_text &String) Bool {
 	formatting := adopt_find_formatting(p, tag_atom)
 
 	if formatting == NONE {
@@ -202,7 +202,9 @@ fn adopt_round(var p Parser, tag_atom Int, tag_text String) Bool {
 }
 
 // The adoption agency algorithm.
-export fn in_body_end_tag_formatting(var p Parser, tag_atom Int, tag_text String) Void {
+export fn in_body_end_tag_formatting(
+	var p Parser, tag_atom Int, tag_text &String
+) Void {
 	current := oe_top(p)
 
 	if (

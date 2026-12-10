@@ -15,7 +15,7 @@ type Declared {
 	name, value String
 }
 
-fn public_id_char(c String) Bool {
+fn public_id_char(c &String) Bool {
 	code := c.scalar_at(0)
 	alphanumeric := (
 		(code >= 0x41 and code <= 0x5a) or (code >= 0x61 and code <= 0x7a)
@@ -24,7 +24,7 @@ fn public_id_char(c String) Bool {
 	return alphanumeric or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
 }
 
-fn public_id_valid(text String) Bool {
+fn public_id_valid(text &String) Bool {
 	for c in text.chars() {
 		if not public_id_char(c) { return false }
 	}
@@ -43,7 +43,7 @@ fn Reader.code() Int {
 	return self.text.scalar_at(self.at, default: -1)
 }
 
-fn Reader.looking_at(literal String) Bool {
+fn Reader.looking_at(literal &String) Bool {
 	if self.at + literal.length() > self.text.length() { return false }
 	return self.text.view(self.at, self.text.length()).starts_with(literal)
 }
@@ -58,7 +58,7 @@ fn Reader.done() Bool {
 }
 
 // A malformed-input error at the cursor.
-fn Reader.invalid(reason String) Error {
+fn Reader.invalid(reason &String) Error {
 	return invalid_at(self.text, self.at, reason)
 }
 
@@ -70,7 +70,7 @@ fn var Reader.skip_space() Void {
 }
 
 // Consumes `literal` or fails.
-fn var Reader.expect(literal String) Void! {
+fn var Reader.expect(literal &String) Void! {
 	if not self.looking_at(literal) {
 		return error(self.invalid(f"expected `{literal}`"))
 	}
@@ -80,7 +80,7 @@ fn var Reader.expect(literal String) Void! {
 
 // Returns the text up to `stop` and consumes it, or fails when `stop` never appears;
 // `what` names the construct in that error, which points at `opened`, where it began.
-fn var Reader.take_until(stop, what String, opened UInt) String! {
+fn var Reader.take_until(stop, what &String, opened UInt) String! {
 	start := self.at
 	hit := self.text.view(start, self.text.length()).index_of(stop)
 	if hit == null {

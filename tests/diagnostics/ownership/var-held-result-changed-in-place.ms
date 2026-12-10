@@ -24,7 +24,7 @@ fn hold Box.list() &List[Int] {
 	return self.items
 }
 
-fn items_of(hold b Box) &List[Int] {
+fn items_of(hold b &Box) &List[Int] {
 	return b.items
 }
 
@@ -33,7 +33,7 @@ fn through_record(var bx Box) Void {
 	m.n += 5
 }
 
-fn through_value(var b Box, f fn(hold Box) &List[Int]) Void {
+fn through_value(var b Box, f fn(hold &Box) &List[Int]) Void {
 	var xs = f(b)
 	xs.append(1)
 }
@@ -53,7 +53,7 @@ fn through_if(var grid List[Item]) Void {
 	}
 }
 
-fn reassign(a, b Box) UInt {
+fn reassign(a, b &Box) UInt {
 	var xs = a.list()
 	xs = b.list()
 	return xs.length()

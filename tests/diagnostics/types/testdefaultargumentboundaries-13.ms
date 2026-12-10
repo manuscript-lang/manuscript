@@ -5,7 +5,7 @@ fn f(value Int = 1) Int {
 	return value
 }
 
-fn forward[T](value T) T {
+fn forward[T](value &T) T {
 	return value
 }
 

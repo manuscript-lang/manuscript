@@ -41,7 +41,7 @@ fn is_scheme_tail(c Int) Bool {
 
 // Go's getScheme: the length of the scheme (0 for none), or null for an empty scheme
 // before `:`.
-fn scheme_length(raw Bytes) UInt? {
+fn scheme_length(raw &Bytes) UInt? {
 	if raw.is_empty() { return 0 }
 
 	first := raw.get(0).to_int()
@@ -59,7 +59,7 @@ fn scheme_length(raw Bytes) UInt? {
 
 // The host with its zone unescaped by the zone rules; `close` is the index of the last
 // `]`.
-fn parse_bracketed_host(host Bytes, close UInt) Bytes? {
+fn parse_bracketed_host(host &Bytes, close UInt) Bytes? {
 	var i UInt = 0
 
 	while i + 3 <= close {
@@ -81,7 +81,7 @@ fn parse_bracketed_host(host Bytes, close UInt) Bytes? {
 	return unescape(host, 2)
 }
 
-fn parse_host(host Bytes) Bytes? {
+fn parse_host(host &Bytes) Bytes? {
 	if starts_with(host, "[") {
 		at := last_index(host, 93)
 		if at == null or not valid_optional_port(host.view(at + 1, host.length())) {
@@ -99,7 +99,7 @@ fn parse_host(host Bytes) Bytes? {
 	return unescape(host, 2)
 }
 
-fn parse_authority(authority Bytes, var url Parts) Bool {
+fn parse_authority(authority &Bytes, var url Parts) Bool {
 	at := last_index(authority, 64)
 	var host_start UInt = 0
 	if at != null { host_start = at + 1 }
@@ -130,7 +130,7 @@ fn parse_authority(authority Bytes, var url Parts) Bool {
 	return true
 }
 
-fn set_path(var url Parts, path Bytes) Bool {
+fn set_path(var url Parts, path &Bytes) Bool {
 	if is_canonical(path, 0) {
 		url.path = path.clone()
 		url.raw_path = empty()
@@ -145,7 +145,7 @@ fn set_path(var url Parts, path Bytes) Bool {
 	return true
 }
 
-fn set_fragment(var url Parts, fragment Bytes) Bool {
+fn set_fragment(var url Parts, fragment &Bytes) Bool {
 	if is_canonical(fragment, 6) {
 		url.fragment = fragment.clone()
 		return true
@@ -160,7 +160,7 @@ fn set_fragment(var url Parts, fragment Bytes) Bool {
 }
 
 // The part after the scheme and query: the authority, then the path.
-fn parse_hierarchy(rest Bytes, var url Parts) Bool {
+fn parse_hierarchy(rest &Bytes, var url Parts) Bool {
 	var path_start UInt = 0
 
 	if (
@@ -179,7 +179,7 @@ fn parse_hierarchy(rest Bytes, var url Parts) Bool {
 
 // Takes the query off `raw[start..]`: sets the query fields of `url` and returns where
 // the rest ends. A lone trailing `?` forces an empty query.
-fn split_query(raw Bytes, start UInt, var url Parts) UInt {
+fn split_query(raw &Bytes, start UInt, var url Parts) UInt {
 	stop := raw.length()
 	lone_mark := (
 		stop > start and raw.get(stop - 1).to_int() == 63
@@ -198,7 +198,7 @@ fn split_query(raw Bytes, start UInt, var url Parts) UInt {
 	return start + mark
 }
 
-fn parse_inner(raw Bytes, var url Parts) Bool {
+fn parse_inner(raw &Bytes, var url Parts) Bool {
 	if has_control(raw) { return false }
 
 	if is_star(raw) {
@@ -229,7 +229,7 @@ fn parse_inner(raw Bytes, var url Parts) Bool {
 }
 
 // Go's url.Parse; null when the text is malformed.
-export fn parse_parts(raw Bytes, var url Parts) Bool {
+export fn parse_parts(raw &Bytes, var url Parts) Bool {
 	hash := raw.index_of_byte(35, 0) or raw.length()
 	if not parse_inner(raw.view(0, hash), url) { return false }
 
@@ -238,7 +238,7 @@ export fn parse_parts(raw Bytes, var url Parts) Bool {
 	)
 }
 
-fn user_text(url Parts) Bytes {
+fn user_text(url &Parts) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(escape(url.username, 4))
 
@@ -251,21 +251,21 @@ fn user_text(url Parts) Bytes {
 }
 
 // Whether `raw` is a non-empty valid encoding of exactly `plain` in `mode`.
-fn raw_matches(raw, plain Bytes, mode Int) Bool {
+fn raw_matches(raw, plain &Bytes, mode Int) Bool {
 	if raw.is_empty() or not valid_encoded(raw, mode) { return false }
 
 	decoded := unescape(raw, mode)
 	return decoded != null and decoded == plain
 }
 
-export fn escaped_path(url Parts) Bytes {
+export fn escaped_path(url &Parts) Bytes {
 	if raw_matches(url.raw_path, url.path, 0) { return url.raw_path.clone() }
 	if is_star(url.path) { return url.path.clone() }
 
 	return escape(url.path, 0)
 }
 
-fn escaped_fragment(url Parts) Bytes {
+fn escaped_fragment(url &Parts) Bytes {
 	if raw_matches(url.raw_fragment, url.fragment, 6) {
 		return url.raw_fragment.clone()
 	}
@@ -273,7 +273,7 @@ fn escaped_fragment(url Parts) Bytes {
 }
 
 // Go's URL.String.
-export fn render(url Parts) Bytes {
+export fn render(url &Parts) Bytes {
 	var out = BytesBuilder()
 
 	if not url.scheme.is_empty() {
@@ -301,7 +301,7 @@ export fn render(url Parts) Bytes {
 }
 
 // Whether a hierarchical URL is written with `//` and an authority.
-fn has_authority_head(url Parts) Bool {
+fn has_authority_head(url &Parts) Bool {
 	host_empty := url.host.is_empty()
 	if not (not url.scheme.is_empty() or not host_empty or url.has_user) {
 		return false
@@ -312,7 +312,7 @@ fn has_authority_head(url Parts) Bool {
 }
 
 // Appends `//`, the user information and the host of `url` to `out`.
-fn write_authority(url Parts, var out BytesBuilder) Void {
+fn write_authority(url &Parts, var out BytesBuilder) Void {
 	out.append(47)
 	out.append(47)
 
@@ -325,7 +325,7 @@ fn write_authority(url Parts, var out BytesBuilder) Void {
 }
 
 // Appends the authority and path of a hierarchical URL to `out`.
-fn render_hierarchy(url Parts, var out BytesBuilder) Void {
+fn render_hierarchy(url &Parts, var out BytesBuilder) Void {
 	has_head := has_authority_head(url)
 	if has_head { write_authority(url, out) }
 
@@ -353,7 +353,7 @@ type Segments {
 }
 
 // The reference path made absolute against the base path.
-fn joined_path(base, reference Bytes) Bytes {
+fn joined_path(base, reference &Bytes) Bytes {
 	if reference.is_empty() { return base.clone() }
 	if reference.get(0).to_int() == 47 { return reference.clone() }
 
@@ -364,7 +364,7 @@ fn joined_path(base, reference Bytes) Bytes {
 }
 
 // Splits `full` at slashes and drops `.` segments, letting `..` remove the one before.
-fn dot_segments(full Bytes) Segments {
+fn dot_segments(full &Bytes) Segments {
 	var result = Segments(starts: [], ends: [], last_dots: 0)
 	var pos UInt = 0
 	var more = true
@@ -392,7 +392,7 @@ fn dot_segments(full Bytes) Segments {
 }
 
 // Go's resolvePath: `base` and `reference` are escaped paths.
-fn resolve_path(base, reference Bytes) Bytes {
+fn resolve_path(base, reference &Bytes) Bytes {
 	full := joined_path(base, reference)
 	if full.is_empty() { return empty() }
 
@@ -412,7 +412,7 @@ fn resolve_path(base, reference Bytes) Bytes {
 	return out.build()
 }
 
-fn set_resolved(var url Parts, base, reference Bytes) Void {
+fn set_resolved(var url Parts, base, reference &Bytes) Void {
 	set_path(url, resolve_path(base, reference))
 }
 
@@ -425,7 +425,7 @@ fn clear_authority(var url Parts) Void {
 	url.path = empty()
 }
 
-fn copy_parts(p Parts) Parts {
+fn copy_parts(p &Parts) Parts {
 	return Parts(
 		p.scheme.clone(), p.opaque.clone(), p.host.clone(), p.path.clone(),
 		p.raw_path.clone(), p.raw_query.clone(), p.fragment.clone(),
@@ -435,7 +435,7 @@ fn copy_parts(p Parts) Parts {
 }
 
 // Go's ResolveReference.
-export fn resolve_reference(base, r Parts) Parts {
+export fn resolve_reference(base, r &Parts) Parts {
 	var url = copy_parts(r)
 	reference_path := escaped_path(r)
 	if r.scheme.is_empty() { url.scheme = base.scheme.clone() }
@@ -453,7 +453,7 @@ export fn resolve_reference(base, r Parts) Parts {
 
 // Resolves a reference with no scheme, host or opaque part: it takes the base's query,
 // fragment, authority and directory as its own where it leaves them out.
-fn resolve_relative(var url Parts, base, r Parts, reference_path Bytes) Void {
+fn resolve_relative(var url Parts, base, r &Parts, reference_path &Bytes) Void {
 	if r.path.is_empty() and not r.force_query and r.raw_query.is_empty() {
 		url.raw_query = base.raw_query.clone()
 

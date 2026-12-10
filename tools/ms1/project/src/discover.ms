@@ -9,25 +9,25 @@ import (
 	join, normalize from "@std/os/path.ms",
 )
 
-fn is_test_name(name String) Bool {
+fn is_test_name(name &String) Bool {
 	return (
 		name == "test.ms" or name.ends_with("_test.ms") or name == "bench.ms"
 		or name.ends_with("_bench.ms")
 	)
 }
 
-fn skips_name(name String) Bool {
+fn skips_name(name &String) Bool {
 	return name.starts_with(".") or name == "vendor" or name == "node_modules"
 }
 
-fn is_nested_project(dir String) Bool {
+fn is_nested_project(dir &String) Bool {
 	return exists(join([dir.clone(), "ms.toml"])).get_or(false)
 }
 
 // The directories below `dir` that hold their own ms.toml, as paths relative to the
 // walk's start (`prefix`), without descending into one. Hidden, vendored and linked
 // directories are not entered.
-fn collect_nested(dir, prefix String, var found List[String]) Void {
+fn collect_nested(dir, prefix &String, var found List[String]) Void {
 	entries := list(dir).get_or([])
 
 	for entry in entries.sorted(
@@ -52,7 +52,7 @@ fn collect_nested(dir, prefix String, var found List[String]) Void {
 
 // What to add after "no .ms files found in <dir>" when `dir` holds projects of its own:
 // the first few of them and what to do about it, or "" when it holds none.
-export fn nested_projects_hint(dir String) String {
+export fn nested_projects_hint(dir &String) String {
 	var found = List[String]()
 	collect_nested(dir, "", found)
 	if found.is_empty() { return "" }
@@ -66,7 +66,7 @@ export fn nested_projects_hint(dir String) String {
 // benchmark files. The scan root, and the project root, are always entered; with
 // `include_source` the source directory is left to its own full scan.
 fn scan(
-	dir, root, source String, include_source, all, first Bool, var found List[String]
+	dir, root, source &String, include_source, all, first Bool, var found List[String]
 ) Void! {
 	entries := list(dir)?
 
@@ -90,7 +90,7 @@ fn scan(
 // The files of the project at `root` whose sources live in `source`: all `.ms` files
 // below `source` and the test files below `root`; with `include_source` false, only the
 // files below `root` by the same rule as a directory scan.
-export fn discover_files(root, source String, include_source Bool) List[String]! {
+export fn discover_files(root, source &String, include_source Bool) List[String]! {
 	var found = List[String]()
 	start := normalize(root)
 	src := normalize(source)

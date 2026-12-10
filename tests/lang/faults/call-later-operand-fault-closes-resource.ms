@@ -16,37 +16,37 @@ fn move Item.close() Void! {
 }
 
 interface Sink {
-	fn put(item Item, n Int) Int
+	fn put(item &Item, n Int) Int
 }
 
 type Counter {
 	base Int
 }
 
-fn Counter.put(item Item, n Int) Int => n + self.base
+fn Counter.put(item &Item, n Int) Int => n + self.base
 
-fn keep(item Item, n Int) Int => n + item.id
+fn keep(item &Item, n Int) Int => n + item.id
 
-fn pass(item Item, n Int) Item => Item(item.id + n, item.log.clone())
+fn pass(item &Item, n Int) Item => Item(item.id + n, item.log.clone())
 
-fn failing(log String) Int {
+fn failing(log &String) Int {
 	panic("operand failed")
 }
 
-fn events(log String) String! {
+fn events(log &String) String! {
 	bytes := read_file(log).wait()?
 	return ok(bytes.decode_utf8() or "")
 }
 
-fn borrowed_call(log String) Void {
+fn borrowed_call(log &String) Void {
 	void keep(Item(2, log.clone()), failing(log))
 }
 
-fn consuming_call(log String) Void {
+fn consuming_call(log &String) Void {
 	_kept := pass(Item(3, log.clone()), failing(log))
 }
 
-fn interface_call(log String) Void {
+fn interface_call(log &String) Void {
 	sink Sink := Counter(1)
 	void sink.put(Item(4, log.clone()), failing(log))
 }

@@ -236,7 +236,7 @@ file(WRITE "${SHIFT_WORK}/src/lib.ms"
   "export type Pair { label String }\n"
   "export type Handle { id Int }\n"
   "export fn bump(n Int) Int {\n  return n + 1\n}\n"
-  "export fn first_label(hold p Pair) &String {\n  return p.label\n}\n"
+  "export fn first_label(hold p &Pair) &String {\n  return p.label\n}\n"
   "fn move Handle.close() Void! {\n  print(f\"closed:{self.id}\")\n}\n")
 file(WRITE "${SHIFT_WORK}/src/main.ms"
   "import Pair, Handle, bump, first_label from \"./lib.ms\"\n"
@@ -251,7 +251,7 @@ file(WRITE "${SHIFT_WORK}/src/lib.ms"
   "export type Pair { label String }\n"
   "export type Handle { id Int }\n"
   "export fn bump(n Int) Int {\n  var t = n\n  t = t + 1\n  return t + 1\n}\n"
-  "export fn first_label(hold p Pair) &String {\n  return p.label\n}\n"
+  "export fn first_label(hold p &Pair) &String {\n  return p.label\n}\n"
   "fn move Handle.close() Void! {\n  print(f\"closed:{self.id}\")\n}\n")
 run_checked("shift_probe node-shift edit" "${MS_C}" build "${SHIFT_WORK}/ms.toml" --build-type Debug -o "${SHIFT_WORK}/s2${exe_suffix}")
 if(NOT LAST_ERR MATCHES "mod cache: 1 hit, 1 miss")
@@ -481,7 +481,7 @@ set(OWN_WORK "${WORK}/own_probe")
 file(MAKE_DIRECTORY "${OWN_WORK}/src")
 file(WRITE "${OWN_WORK}/ms.toml" "[project]\nname = \"own_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) UInt {\n  return xs.length()\n}\n")
+  "export fn use_list(xs &List[Int]) UInt {\n  return xs.length()\n}\n")
 file(WRITE "${OWN_WORK}/src/main.ms"
   "import use_list from \"./b.ms\"\n"
   "fn main() Void {\n  xs := [1, 2, 3]\n  a := use_list(xs)\n  b := xs.length()\n  print(f\"{a + b}\")\n}\n")
@@ -491,7 +491,7 @@ if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
   message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) UInt {\n  bag := [xs]\n  return bag.length()\n}\n")
+  "export fn use_list(xs &List[Int]) UInt {\n  bag := [xs]\n  return bag.length()\n}\n")
 execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
   RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
 if(own_status EQUAL 0)
@@ -501,14 +501,14 @@ endif()
 # Ownership facts are stored under the module key, so a signature edit that changes only ownership (a parameter
 # becomes `move`) must re-run the importer's ownership: a stale hit would hide the use after the move.
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(xs List[Int]) UInt {\n  return xs.length()\n}\n")
+  "export fn use_list(xs &List[Int]) UInt {\n  return xs.length()\n}\n")
 run_checked("own signature cold" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
 run_checked("own signature warm" "${MS_C}" check --only types "${OWN_WORK}/ms.toml")
 if(NOT LAST_ERR MATCHES "own cache: 2 hit, 0 miss")
   message(FATAL_ERROR "expected warm own_probe to hit own cache (2 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 file(WRITE "${OWN_WORK}/src/b.ms"
-  "export fn use_list(move xs List[Int]) UInt {\n  return xs.length()\n}\n")
+  "export fn use_list(xs List[Int]) UInt {\n  return xs.length()\n}\n")
 execute_process(COMMAND "${MS_C}" check --only types "${OWN_WORK}/ms.toml" WORKING_DIRECTORY "${OWN_WORK}"
   RESULT_VARIABLE own_status OUTPUT_VARIABLE own_out ERROR_VARIABLE own_err)
 if(own_status EQUAL 0)
@@ -528,7 +528,7 @@ set(REF_WORK "${WORK}/ref_probe")
 file(MAKE_DIRECTORY "${REF_WORK}/src")
 file(WRITE "${REF_WORK}/ms.toml" "[project]\nname = \"ref_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
 file(WRITE "${REF_WORK}/src/b.ms"
-  "export fn first(hold xs List[Error]) Error! {\n  if xs.length() == 0 { return error(Error(\"empty\")) }\n  return ok(xs[0].clone())\n}\n")
+  "export fn first(hold xs &List[Error]) Error! {\n  if xs.length() == 0 { return error(Error(\"empty\")) }\n  return ok(xs[0].clone())\n}\n")
 file(WRITE "${REF_WORK}/src/main.ms"
   "import first from \"./b.ms\"\n"
   "fn pick(failures List[Error]) String! {\n  failure := first(failures)?\n  return ok(failure.message.clone())\n}\n"
@@ -536,7 +536,7 @@ file(WRITE "${REF_WORK}/src/main.ms"
 run_checked("result ref cold" "${MS_C}" check --only types "${REF_WORK}/ms.toml")
 run_checked("result ref warm" "${MS_C}" check --only types "${REF_WORK}/ms.toml")
 file(WRITE "${REF_WORK}/src/b.ms"
-  "export fn first(hold xs List[Error]) &Error! {\n  if xs.length() == 0 { return error(Error(\"empty\")) }\n  return ok(xs[0])\n}\n")
+  "export fn first(hold xs &List[Error]) &Error! {\n  if xs.length() == 0 { return error(Error(\"empty\")) }\n  return ok(xs[0])\n}\n")
 expect_own_error("a result that became `&Error!`" "${REF_WORK}")
 
 set(FIELD_WORK "${WORK}/field_probe")
@@ -560,7 +560,7 @@ file(WRITE "${GATE_WORK}/src/a.ms"
   "type Counter {\n  n Int\n}\n\nfn var Counter.inc() Int {\n  self.n = self.n + 1\n  return self.n\n}\n\n"
   "export fn bad() fn() Int {\n  var c = Counter(0)\n  return c.inc\n}\n")
 file(WRITE "${GATE_WORK}/src/b.ms"
-  "export fn relay(v Int!) Int! {\n  x := v?\n  return ok(x)\n}\n")
+  "export fn relay(v &Int!) Int! {\n  x := v?\n  return ok(x)\n}\n")
 file(WRITE "${GATE_WORK}/src/main.ms"
   "import bad from \"./a.ms\"\nimport relay from \"./b.ms\"\n"
   "fn main() Void {\n  f := bad()\n  print(f\"{f()}\")\n  print(f\"{relay(ok(1)).get_or(0)}\")\n}\n")

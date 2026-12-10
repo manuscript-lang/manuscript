@@ -10,18 +10,18 @@ import (
 )
 
 // The manifest of directory `path`, written as it was named.
-fn manifest_of(path String) String {
+fn manifest_of(path &String) String {
 	return if path.ends_with("/") { f"{path}ms.toml" } else { f"{path}/ms.toml" }
 }
 
-fn needs_default(args List[String]) Bool {
+fn needs_default(args &List[String]) Bool {
 	return args.is_empty() or args[0].starts_with("-")
 }
 
 // The arguments with the file first: the first argument that is not an option or its
 // value, or ./ms.toml when there is none and it exists.
 // ms: allow_effect std.fs.read
-fn with_default_target(command Command, args List[String]) List[String] {
+fn with_default_target(command &Command, args &List[String]) List[String] {
 	var first = -1
 	var at = 0
 
@@ -52,7 +52,7 @@ fn with_default_target(command Command, args List[String]) List[String] {
 }
 
 // ms: allow_effect std.fs.read
-fn is_directory(path String) Bool {
+fn is_directory(path &String) Bool {
 	info := stat(path)
 	if info.is_error() { return false }
 
@@ -62,7 +62,7 @@ fn is_directory(path String) Bool {
 // `ms check` takes its target as given, except that a directory stands for its manifest
 // and an empty target is refused.
 // ms: allow_effect std.fs.read
-fn resolve_check_target(command Command, all List[String]) List[String]! {
+fn resolve_check_target(command &Command, all &List[String]) List[String]! {
 	var at = 1
 
 	while at < all.length() {
@@ -79,7 +79,7 @@ fn resolve_check_target(command Command, all List[String]) List[String]! {
 }
 
 // ms: allow_effect std.fs.read
-fn resolve_check_target_at(all List[String], at Int) List[String]! {
+fn resolve_check_target_at(all &List[String], at Int) List[String]! {
 	target := all[at]
 	if target.is_empty() {
 		return error(Error(
@@ -103,7 +103,7 @@ fn resolve_check_target_at(all List[String], at Int) List[String]! {
 // The command line `all` with the file resolved, or the usage error to print. A command
 // takes a file when `root` declares its first argument as `file`.
 // ms: allow_effect std.fs.read
-export fn resolve_invocation(root Command, all List[String]) List[String]! {
+export fn resolve_invocation(root &Command, all &List[String]) List[String]! {
 	if all.is_empty() { return ok(all.clone()) }
 
 	found := child_of(root, all[0])

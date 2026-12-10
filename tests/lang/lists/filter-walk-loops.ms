@@ -18,7 +18,7 @@ fn orders() List[Order] {
 	]
 }
 
-fn placed_ids(os List[Order]) List[Int] {
+fn placed_ids(os &List[Order]) List[Int] {
 	var ids List[Int] = []
 	for o in os.filter(o => o.status == "placed") {
 		ids.append(o.id)
@@ -51,7 +51,7 @@ test "two filters, a captured value, break and continue" {
 	expect_equal(first, [1, 4])?
 }
 
-fn first_with_items(os List[Order]) Int {
+fn first_with_items(os &List[Order]) Int {
 	for o in os.filter(o => not o.items.is_empty()) {
 		if o.id > 3 { return o.id }
 	}

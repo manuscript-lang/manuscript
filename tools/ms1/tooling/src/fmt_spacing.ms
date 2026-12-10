@@ -43,7 +43,7 @@ import (
 
 // --- Token spacing (src/compiler/syntax/format_spacing.c:204-336) ---
 
-fn closes_parameter_list(tokens List[FmtTok], count Int) Int {
+fn closes_parameter_list(tokens &List[FmtTok], count Int) Int {
 	var depth = 0
 	var found = false
 	var at = 0
@@ -99,7 +99,7 @@ fn closes_parameter_list(tokens List[FmtTok], count Int) Int {
 	return 0
 }
 
-fn minus_is_unary(tokens List[FmtTok], at Int) Bool {
+fn minus_is_unary(tokens &List[FmtTok], at Int) Bool {
 	if at == 1 {
 		return true
 	}
@@ -121,7 +121,7 @@ fn minus_is_unary(tokens List[FmtTok], at Int) Bool {
 	return true
 }
 
-export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
+export fn fmt_token_space(tokens &List[FmtTok], at Int) Bool {
 	cur := tokens[at].kind
 	prev := tokens[at - 1].kind
 	if prev == TK_BANG and cur == TK_IDENT and tokens[at].lo == tokens[at - 1].hi {
@@ -208,7 +208,7 @@ fn is_ascii_space(b UInt8) Bool {
 	return b == 32 or b == 9 or b == 10 or b == 13
 }
 
-fn is_directive_key(body String) Bool {
+fn is_directive_key(body &String) Bool {
 	bs := body.view_bytes()
 	var start = 0
 	while start < bs.length() and is_ascii_space(bs[start]) {
@@ -242,7 +242,7 @@ fn is_directive_key(body String) Bool {
 	return true
 }
 
-fn is_pua_start(bs Bytes) Bool {
+fn is_pua_start(bs &Bytes) Bool {
 	// U+E000..U+F8FF in UTF-8: 0xEE 0x80 0x80 .. 0xEF 0xA3 0xBF
 	if bs.length() < 3 {
 		return false
@@ -261,7 +261,7 @@ fn is_pua_start(bs Bytes) Bool {
 	return false
 }
 
-fn prose_comment_body(line String) String? {
+fn prose_comment_body(line &String) String? {
 	trimmed := fmt_trim_start_spaces(line)
 	if not trimmed.starts_with("// ") {
 		return null
@@ -313,7 +313,7 @@ fn prose_comment_body(line String) String? {
 	return body
 }
 
-fn append_comment_words(text String, var words List[String]) Void {
+fn append_comment_words(text &String, var words List[String]) Void {
 	bs := text.view_bytes()
 	n := bs.length()
 	var open = false
@@ -359,7 +359,7 @@ fn append_comment_words(text String, var words List[String]) Void {
 }
 
 fn refill_paragraph(
-	lines List[String], start, end, indent Int, first String, var out List[String]
+	lines &List[String], start, end, indent Int, first &String, var out List[String]
 ) Void {
 	prefix := fmt_spaces(indent) + "// "
 	prefix_chars := fmt_chars(prefix)
@@ -399,7 +399,7 @@ fn refill_paragraph(
 	out.append(prefix + row)
 }
 
-export fn fmt_wrap_comments(lines List[String]) List[String] {
+export fn fmt_wrap_comments(lines &List[String]) List[String] {
 	var out = List[String]()
 	var fenced = false
 	var i = 0
@@ -462,7 +462,7 @@ export fn fmt_wrap_comments(lines List[String]) List[String] {
 // --- Suite header alignment (src/compiler/syntax/format_spacing.c:342-419) ---
 
 export fn fmt_align_suite_headers(
-	lines List[String], tokens List[FmtTok]
+	lines &List[String], tokens &List[FmtTok]
 ) List[String]? {
 	nlines := lines.length()
 	var shift = List[Int]()

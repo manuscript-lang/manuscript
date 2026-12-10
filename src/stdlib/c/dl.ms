@@ -19,7 +19,7 @@ export type Library {
 // The function named `name` in this library, as a C function pointer of signature `F`.
 // The caller vouches for `F`: the loader knows a name, not a signature, so a wrong `F`
 // is undefined as in C.
-fn Library.symbol[F Callable](name String) CFn[F]! {
+fn Library.symbol[F Callable](name &String) CFn[F]! {
 	return ok(sys_symbol(self.handle, name)?.to_fn[F]())
 }
 
@@ -30,7 +30,7 @@ fn move Library.close() Void! {
 
 // Loads the shared library at `path`. A bare name such as `libm.so.6` is searched by
 // the system loader; the error carries the loader's own message.
-export fn open_library(path String) Library! {
+export fn open_library(path &String) Library! {
 	return ok(Library(sys_open(path)?))
 }
 

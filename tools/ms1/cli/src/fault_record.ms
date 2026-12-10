@@ -93,7 +93,7 @@ fn exit_status(kind Int) Int {
 
 // The fault the record `bytes` holds, or null for anything that is not a version 2
 // record or is cut short.
-export fn read_fault_record(bytes Bytes) FaultRecord? {
+export fn read_fault_record(bytes &Bytes) FaultRecord? {
 	if bytes.length() < 5 or bytes.decode_utf8_range(0, 4) != "MSFR" { return null }
 
 	var reader = Reader(bytes.clone())
@@ -145,7 +145,7 @@ export fn read_fault_record(bytes Bytes) FaultRecord? {
 }
 
 // The nested `fault` object of a run document for the record `bytes`, or null.
-export fn read_fault_value(bytes Bytes) JsonValue? {
+export fn read_fault_value(bytes &Bytes) JsonValue? {
 	fault := read_fault_record(bytes)
 	if fault == null { return null }
 

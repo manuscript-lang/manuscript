@@ -70,13 +70,13 @@ type Typed {
 }
 
 // The type of AST node `id` as the checker shows it, or "".
-fn type_of(typed Typed, hir HirModule, id UInt32) String {
+fn type_of(typed &Typed, hir &HirModule, id UInt32) String {
 	if id == 0 { return "" }
 	return type_of_node(hir, typed.file, id)
 }
 
 // The checker's type id of AST node `id`, or `TY_ERROR`.
-fn type_id_of(typed Typed, hir HirModule, id UInt32) UInt32 {
+fn type_id_of(typed &Typed, hir &HirModule, id UInt32) UInt32 {
 	if id == 0 { return TY_ERROR }
 	return type_id_of_node(hir, typed.file, id)
 }
@@ -86,16 +86,16 @@ fn is_collection(ty UInt32) Bool {
 }
 
 // The single-line source text of node `id`, or "".
-fn text_of(scan Scan, id UInt32) String {
+fn text_of(scan &Scan, id UInt32) String {
 	text := text_between(scan, first_start(scan, id), last_end(scan, id))
 	return if balanced_line(text) { text } else { "" }
 }
 
 // The position C reports for a member call: the name after the dot.
-fn call_pos(scan Scan, id UInt32) UInt32 => start_of(scan, scan.ast.lhs(id))
+fn call_pos(scan &Scan, id UInt32) UInt32 => start_of(scan, scan.ast.lhs(id))
 
 // `recv.length()` on a String, List, Map or Set as its receiver node, or 0.
-fn length_of(typed Typed, hir HirModule, id UInt32) UInt32 {
+fn length_of(typed &Typed, hir &HirModule, id UInt32) UInt32 {
 	receiver := member_call(typed.scan, id, "length", 0)
 	if receiver == 0 or not is_collection(type_id_of(typed, hir, receiver)) { return 0 }
 
@@ -104,7 +104,7 @@ fn length_of(typed Typed, hir HirModule, id UInt32) UInt32 {
 
 // `x.length() == 0` and, in a condition, `x.length() != 0` and `> 0`.
 fn emptiness(
-	typed Typed, hir HirModule, id UInt32, condition Bool,
+	typed &Typed, hir &HirModule, id UInt32, condition Bool,
 	var findings List[LintFinding]
 ) Void {
 	scan := typed.scan
@@ -146,7 +146,7 @@ fn emptiness(
 // can return one. (`r.get_or(null)` on a `Void!`, which the C lint calls MSL129, is a
 // type error before lint runs.)
 fn statement_get(
-	typed Typed, hir HirModule, call UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, call UInt32, var findings List[LintFinding]
 ) Void {
 	receiver := member_call(typed.scan, call, "get", 0)
 	if receiver == 0 or not is_result_ty(type_id_of(typed, hir, receiver)) { return }
@@ -159,7 +159,7 @@ fn statement_get(
 }
 
 // `print(x)` as its single argument node, or 0.
-fn printed(scan Scan, id UInt32) UInt32 {
+fn printed(scan &Scan, id UInt32) UInt32 {
 	ast := scan.ast
 	if ast.tag(id) != NK_CALL or name_of(scan, ast.lhs(id)) != "print" { return 0 }
 
@@ -170,7 +170,7 @@ fn printed(scan Scan, id UInt32) UInt32 {
 // `print(call())` on a Result prints the wrapper, so the call's success value is what was
 // meant.
 fn printed_result(
-	typed Typed, hir HirModule, call UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, call UInt32, var findings List[LintFinding]
 ) Void {
 	arg := printed(typed.scan, call)
 	if arg == 0 or not is_result_ty(type_id_of(typed, hir, arg)) { return }
@@ -185,7 +185,7 @@ fn printed_result(
 // `xs.slice(a, b).get_or(fallback)` turns a range past the end into the fallback without
 // a trace.
 fn slice_fallback(
-	typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
 ) Void {
 	inner := member_call(typed.scan, id, "get_or", 1)
 	if inner == 0 or member_call(typed.scan, inner, "slice", 2) == 0 { return }
@@ -198,7 +198,7 @@ fn slice_fallback(
 	))
 }
 
-fn is_void_call(typed Typed, hir HirModule, id UInt32) Bool {
+fn is_void_call(typed &Typed, hir &HirModule, id UInt32) Bool {
 	tag := typed.scan.ast.tag(id)
 	return (
 		(tag == NK_CALL or tag == NK_CALL_EXPR)
@@ -208,7 +208,7 @@ fn is_void_call(typed Typed, hir HirModule, id UInt32) Bool {
 
 // `print(xs.sort())` prints `void` instead of the changed list.
 fn printed_void(
-	typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
 ) Void {
 	arg := printed(typed.scan, id)
 	if arg == 0 or not is_void_call(typed, hir, arg) { return }
@@ -223,7 +223,7 @@ fn printed_void(
 // `ys := xs.sort()` binds Void: `sort` and `reverse` change the receiver in place and
 // return nothing.
 fn bound_void(
-	typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
 ) Void {
 	scan := typed.scan
 	name := name_of(scan, scan.ast.lhs(id))
@@ -240,7 +240,7 @@ fn bound_void(
 // `bytes.to_string()` renders `Bytes(104, 105)`, not the text; `decode_utf8()` reads the
 // text.
 fn bytes_to_string(
-	typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
 ) Void {
 	left := member_call(typed.scan, id, "to_string", 0)
 	if left == 0 or type_id_of(typed, hir, left) != TY_BYTES { return }
@@ -253,7 +253,7 @@ fn bytes_to_string(
 }
 
 // The final written segment of an arm pattern: `ok` for `ok(v)` and `Result.ok(v)`.
-fn pattern_name(scan Scan, id UInt32) String {
+fn pattern_name(scan &Scan, id UInt32) String {
 	ast := scan.ast
 	tag := ast.tag(id)
 	if tag == NK_NULL_LIT { return "null" }
@@ -266,7 +266,9 @@ fn pattern_name(scan Scan, id UInt32) String {
 
 // A match of a nullable or Result with exactly its two cases reads better as the
 // method or `?` the message names.
-fn two_arm(typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]) Void {
+fn two_arm(
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
+) Void {
 	scan := typed.scan
 	ast := scan.ast
 	at := ast.rhs(id).to_int()
@@ -311,7 +313,7 @@ fn two_arm(typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
 }
 
 // Whether the module imports the promise library, so its loops are checked.
-fn imports_promises(scan Scan) Bool {
+fn imports_promises(scan &Scan) Bool {
 	ast := scan.ast
 
 	for decl in ast.decls {
@@ -342,7 +344,7 @@ fn is_core(ty UInt32) Bool {
 
 // A call that runs to completion without waiting: a constructor, or a method of a
 // primitive or a core collection.
-fn local_call(typed Typed, hir HirModule, call UInt32) Bool {
+fn local_call(typed &Typed, hir &HirModule, call UInt32) Bool {
 	scan := typed.scan
 	built := tag_of_node(hir, typed.file, call)
 	if built == HK_STRUCT_INIT or built == HK_ENUM_INIT { return true }
@@ -358,7 +360,7 @@ fn local_call(typed Typed, hir HirModule, call UInt32) Bool {
 
 // Whether a loop body can wait or leave: a `break`, a `return`, a call that may wait, a
 // closure or a match.
-fn may_wait_or_exit(typed Typed, hir HirModule, id UInt32) Bool {
+fn may_wait_or_exit(typed &Typed, hir &HirModule, id UInt32) Bool {
 	tag := typed.scan.ast.tag(id)
 	if tag == NK_BREAK or tag == NK_RETURN or tag == NK_LAMBDA or tag == NK_MATCH {
 		return true
@@ -375,7 +377,7 @@ fn may_wait_or_exit(typed Typed, hir HirModule, id UInt32) Bool {
 
 // `while true` that never waits or exits keeps other tasks from running.
 fn forever_loop(
-	typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
 ) Void {
 	ast := typed.scan.ast
 	cond := ast.lhs(id)
@@ -390,7 +392,7 @@ fn forever_loop(
 	))
 }
 
-fn is_promise(typed Typed, hir HirModule, id UInt32) Bool {
+fn is_promise(typed &Typed, hir &HirModule, id UInt32) Bool {
 	ty := type_id_of(typed, hir, id)
 	return is_promise_ty(ty) or typed.meta.promises.contains(ty)
 }
@@ -398,7 +400,7 @@ fn is_promise(typed Typed, hir HirModule, id UInt32) Bool {
 // A promise dropped the moment it is made is cancelled: a statement of one, or
 // `_ := p`.
 fn dropped_promise(
-	typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]
+	typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]
 ) Void {
 	scan := typed.scan
 	ast := scan.ast
@@ -443,7 +445,7 @@ fn dropped_promise(
 }
 
 // Every rule at node `id` and below.
-fn visit(typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]) Void {
+fn visit(typed &Typed, hir &HirModule, id UInt32, var findings List[LintFinding]) Void {
 	ast := typed.scan.ast
 	tag := ast.tag(id)
 	if tag == NK_BINARY and ast.lhs(id) == BOP_EQ {
@@ -488,7 +490,7 @@ fn visit(typed Typed, hir HirModule, id UInt32, var findings List[LintFinding]) 
 // The findings of `source` (with checked `ast`) that need the checker's types:
 // `index` is that module's `type_indexes` entry.
 export fn lint_typed(
-	source String, ast Ast, hir HirModule, file UInt32, meta TypeMeta
+	source &String, ast &Ast, hir &HirModule, file UInt32, meta &TypeMeta
 ) List[LintFinding] {
 	var findings = List[LintFinding]()
 	loaded := scan_of_ast(source, ast)

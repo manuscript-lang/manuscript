@@ -14,7 +14,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn echo(request HttpRequest) HttpResponse {
+fn echo(request &HttpRequest) HttpResponse {
 	return text(201, f"{request.path}:{(request.body.decode_utf8() or "")}")
 }
 
@@ -50,7 +50,7 @@ test "read_body bounds the body by its limit" {
 	expect_equal(large.metadata.status, 500)?
 }
 
-fn bare(request HttpRequest) HttpResponse {
+fn bare(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, body: "bare".to_bytes())
 }
 

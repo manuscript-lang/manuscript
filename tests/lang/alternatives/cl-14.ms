@@ -15,7 +15,7 @@ fn doubled(value Int) Int! {
 	return ok(accepted * 2)
 }
 
-fn summarize(outcome Int!) Int {
+fn summarize(outcome &Int!) Int {
 	return outcome.clone().get_or(-1)
 }
 

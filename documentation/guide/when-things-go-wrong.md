@@ -14,7 +14,7 @@ type Line {
     quantity, cents Int
 }
 
-fn parse_line(text String) Line! {
+fn parse_line(text &String) Line! {
     parts := text.split(",")
     if parts.length() != 3 {
         return error(Error(f"expected name,quantity,cents: {text}", kind: "EBADMSG"))
@@ -35,7 +35,7 @@ fn parse_line(text String) Line! {
     return ok(Line(parts[0].clone(), quantity, cents))
 }
 
-fn total(lines List[String]) Int! {
+fn total(lines &List[String]) Int! {
     var sum = 0
 
     for text in lines {

@@ -49,7 +49,7 @@ fn grow[T](var list StdList[T]) Void {
 }
 
 // Adds `value` after the last one.
-fn var StdList[T].append(move value T) Void {
+fn var StdList[T].append(value T) Void {
 	if self.len == self.cap { grow(self) }
 	raw_put[T](raw_at[T](self.ptr, self.len), value)
 	self.len += 1
@@ -61,7 +61,7 @@ fn hold StdList[T].at(index UInt) &T {
 }
 
 // Replaces the value at `index`, dropping the old one. Faults like `at`.
-fn var StdList[T].set(index UInt, move value T) Void {
+fn var StdList[T].set(index UInt, value T) Void {
 	slot := raw_at[T](self.ptr, raw_index(index, self.len))
 	old := raw_take[T](slot)
 	raw_put[T](slot, value)
@@ -110,7 +110,7 @@ fn StdList[T Clonable].clone() StdList[T] {
 }
 
 // Reports whether both lists hold equal values in the same order.
-fn StdList[T Equal].equals(other StdList[T]) Bool {
+fn StdList[T Equal].equals(other &StdList[T]) Bool {
 	if self.len != other.len { return false }
 
 	var at UInt = 0

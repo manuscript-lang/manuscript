@@ -9,7 +9,7 @@ import (
 
 // A reader over `text` in chunks of `chunk` bytes, so line and scalar boundaries fall
 // inside reads.
-export fn memory(text String, chunk UInt = 3) ReadStream[Bytes] {
+export fn memory(text &String, chunk UInt = 3) ReadStream[Bytes] {
 	return from_bytes(text.to_bytes(), chunk)
 }
 

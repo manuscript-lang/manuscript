@@ -78,7 +78,7 @@ import (
 // Records the checked type of each constant `mod` declares: the one written, else the
 // type of its value, and the target of each alias without parameters. Checking a value
 // again adds nothing the program uses, so the diagnostics it repeats are dropped.
-fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void {
+fn record_decl_types(var cx Checker, mod &Module, known &Map[String, UInt32]) Void {
 	ast := mod.ast
 	diags := cx.hir.diags.length()
 	cx.locals.clear()
@@ -128,7 +128,7 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 
 // Checks applied generic type arguments (`MapEntry[List[Int], Int]`) inside a written
 // type node against the bounds declared on its target type parameters.
-fn check_type_ref_arg_bounds(var cx Checker, ast Ast, node UInt32) Void {
+fn check_type_ref_arg_bounds(var cx Checker, ast &Ast, node UInt32) Void {
 	if node == AST_NONE { return }
 
 	tag := ast.tag(node)
@@ -190,7 +190,7 @@ fn check_type_ref_arg_bounds(var cx Checker, ast Ast, node UInt32) Void {
 // declaration, a record, or a built-in. Unknown names are reported where types are.
 // Also validates duplicate/intrinsic type parameter names, default type argument
 // bounds, empty user interfaces, and applied generic type argument bounds in decls.
-fn check_bounds(var cx Checker, mod Module) Void {
+fn check_bounds(var cx Checker, mod &Module) Void {
 	for decl in mod.ast.decls {
 		tag := mod.ast.tag(decl)
 		if tag == NK_INTERFACE_DECL {
@@ -330,7 +330,7 @@ fn check_bounds(var cx Checker, mod Module) Void {
 
 // Whether the constant walker already rejected a part of the value at `span`
 // (MS3070), which C reports without checking the value's names.
-fn rejected_as_constant(cx Checker, span Span) Bool {
+fn rejected_as_constant(cx &Checker, span &Span) Bool {
 	for d in cx.hir.diags {
 		if (
 			d.code == "MS3070" and d.span.file == span.file
@@ -343,7 +343,7 @@ fn rejected_as_constant(cx Checker, span Span) Bool {
 }
 
 // A constant's value has the type written for it (`A Int := "x"` is a mismatch).
-fn check_const_values(var cx Checker, mod Module) Void {
+fn check_const_values(var cx Checker, mod &Module) Void {
 	for decl in mod.ast.decls {
 		if mod.ast.tag(decl) != NK_CONST_DECL or mod.ast.lhs(decl) == 0 { continue }
 
@@ -403,8 +403,8 @@ fn check_const_values(var cx Checker, mod Module) Void {
 }
 
 fn check_all_defaults(
-	var cx Checker, graph ProjectGraph, mod_structs,
-	mod_const_types List[Map[String, UInt32]]
+	var cx Checker, graph &ProjectGraph, mod_structs,
+	mod_const_types &List[Map[String, UInt32]]
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
@@ -658,35 +658,35 @@ fn check_all_defaults(
 	}
 }
 
-export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_opts(
+export fn check_project_hir(graph &ProjectGraph) HirModule => check_project_hir_opts(
 	graph, false, false, -1, false
 )
 
 // As `check_project_hir`, but checks every bundled standard-library body, not only
 // those the program reaches.
-export fn check_project_hir_std(graph ProjectGraph) HirModule => check_project_hir_opts(
-	graph, false, true, -1, false
-)
+export fn check_project_hir_std(
+	graph &ProjectGraph
+) HirModule => check_project_hir_opts(graph, false, true, -1, false)
 
 // As the two above (`all_std` for the standard library), and the generics of module
 // `focus` that nothing instantiates are checked too, for tooling that reads types in
 // them. Diagnostics from those bodies are dropped.
 export fn check_project_hir_focus(
-	graph ProjectGraph, all_std Bool, focus Int
+	graph &ProjectGraph, all_std Bool, focus Int
 ) HirModule => check_project_hir_opts(graph, false, all_std, focus, false)
 
 export fn check_project_hir_tests(
-	graph ProjectGraph
+	graph &ProjectGraph
 ) HirModule => check_project_hir_opts(graph, true, false, -1, false)
 
 // As `check_project_hir_tests`, but the entry runs the `bench` blocks, each timed by
 // the standard bench driver, instead of the `test` blocks.
 export fn check_project_hir_bench(
-	graph ProjectGraph
+	graph &ProjectGraph
 ) HirModule => check_project_hir_opts(graph, true, false, -1, true)
 
 fn report_declared_name(
-	var cx Checker, move span Span, name String, var declared Map[String, Bool]
+	var cx Checker, span Span, name &String, var declared Map[String, Bool]
 ) Void {
 	if is_prelude_constructor_name(name) {
 		report_constructor_reuse(cx, span.clone(), name)
@@ -704,7 +704,7 @@ fn report_declared_name(
 }
 
 fn check_project_hir_opts(
-	graph ProjectGraph, include_tests, all_std Bool, focus Int, bench Bool
+	graph &ProjectGraph, include_tests, all_std Bool, focus Int, bench Bool
 ) HirModule {
 	var cx = checker_new()
 	cx.source_root = graph.source_root.clone()

@@ -288,14 +288,14 @@ fn is_binary_check_tag(tag UInt8) Bool {
 	)
 }
 
-fn var OwnChecker.err(node UInt32, move msg String) Void {
+fn var OwnChecker.err(node UInt32, msg String) Void {
 	self.diags.append(Diagnostic(
 		phase: "ownership", span: self.hir.span(node).clone(), message: msg,
 		code: "MS3000"
 	))
 }
 
-fn var OwnChecker.move_err(node UInt32, move msg String) Void {
+fn var OwnChecker.move_err(node UInt32, msg String) Void {
 	self.move_diags.append(Diagnostic(
 		phase: "ownership", span: self.hir.span(node).clone(), message: msg,
 		code: "MS3000"
@@ -303,7 +303,7 @@ fn var OwnChecker.move_err(node UInt32, move msg String) Void {
 }
 
 // `line:column` of `node`, or empty when the module's line table is not at hand.
-fn where(hir HirModule, tables List[LineTable], node UInt32) String {
+fn where(hir &HirModule, tables &List[LineTable], node UInt32) String {
 	span := hir.span(node)
 	file := span.file.to_int()
 	if file >= tables.length() { return "" }
@@ -312,7 +312,7 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 	return f"{at.line}:{at.column}"
 }
 
-fn where_span(tables List[LineTable], span Span) String {
+fn where_span(tables &List[LineTable], span &Span) String {
 	file := span.file.to_int()
 	if file >= tables.length() { return "" }
 
@@ -1145,7 +1145,7 @@ fn OwnChecker.reachable_after(c Int) Bool {
 // Whether the field path `key` is read after the current visit, on a path the
 // current statement can still reach: inside a block that ends in `return` or `break`,
 // only the reads up to it count (and, after a `break`, the reads past the loop).
-fn OwnChecker.field_read_after(key String) Bool {
+fn OwnChecker.field_read_after(key &String) Bool {
 	if self.exit_clock < 0 { return (self.field_last.get(key) or 0) > self.clock }
 
 	uses := self.field_uses_prev.get(key) or List[Int]()
@@ -1727,7 +1727,7 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 // of a call: passing it alongside (or calling it with) an overlapping operand is an
 // error.
 fn OwnChecker.collect_expr_writes(
-	node UInt32, cmap Map[Int, UInt32], var out List[Int]
+	node UInt32, cmap &Map[Int, UInt32], var out List[Int]
 ) Void {
 	if node == HIR_NONE { return }
 
@@ -1881,7 +1881,7 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 }
 
 fn var OwnChecker.check_ops_overlaps(
-	id UInt32, ops List[UInt32], callee_name String, is_indirect, is_method Bool
+	id UInt32, ops &List[UInt32], callee_name &String, is_indirect, is_method Bool
 ) Void {
 	if ops.length() < 2 { return }
 
@@ -2306,7 +2306,7 @@ fn OwnChecker.block_local_init(block, local UInt32) UInt32 {
 
 // If `node` is a synthetic block whose first statement binds a compiler temporary
 // with `prefix`, returns its initializer; else HIR_NONE.
-fn OwnChecker.block_first_temp_init(node UInt32, prefix String) UInt32 {
+fn OwnChecker.block_first_temp_init(node UInt32, prefix &String) UInt32 {
 	if node == HIR_NONE or self.hir.tag(node) != HK_BLOCK { return HIR_NONE }
 	if self.hir.rhs(node) == 0 { return HIR_NONE }
 
@@ -2373,7 +2373,7 @@ fn OwnChecker.native_view_op(node UInt32) String {
 	return ""
 }
 
-fn is_lent_collection_op(op String) Bool => (
+fn is_lent_collection_op(op &String) Bool => (
 	op == "slice" or op == "keys" or op == "values" or op == "split" or op == "lines"
 	or op == "chars"
 )
@@ -2472,7 +2472,7 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 	return HIR_NONE
 }
 
-fn callee_short_name(cf HirFunc) String {
+fn callee_short_name(cf &HirFunc) String {
 	raw_fn := cf.name
 	var shown = declared_name(raw_fn)
 	is_method := (
@@ -4158,10 +4158,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 }
 
 fn own_checker_new(
-	hold hir HirModule, hold cloned, resources List[Bool], hold tables List[LineTable],
-	hold sources List[String], hold func HirFunc, hold cf ClosureFacts, move last_use,
-	last_by List[Int], move field_last Map[String, Int], move whole_last List[Int],
-	move loop_end Map[UInt32, Int], closure_at UInt32
+	hold hir &HirModule, hold cloned, resources &List[Bool],
+	hold tables &List[LineTable], hold sources &List[String], hold func &HirFunc,
+	hold cf &ClosureFacts, last_use, last_by List[Int], field_last Map[String, Int],
+	whole_last List[Int], loop_end Map[UInt32, Int], closure_at UInt32
 ) OwnChecker {
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var views = func.local_types.map(t => false)
@@ -4202,10 +4202,10 @@ fn own_checker_new(
 }
 
 fn check_func_ownership(
-	hir HirModule, func HirFunc, var diags, move_diags List[Diagnostic],
-	tables List[LineTable], sources List[String], cloned List[Bool],
-	closures Map[UInt32, UInt32], resources List[Bool], cf ClosureFacts,
-	captured_vars Set[UInt32], parks List[Bool], flow_ctx FlowContext
+	hir &HirModule, func &HirFunc, var diags, move_diags List[Diagnostic],
+	tables &List[LineTable], sources &List[String], cloned &List[Bool],
+	closures &Map[UInt32, UInt32], resources &List[Bool], cf &ClosureFacts,
+	captured_vars &Set[UInt32], parks &List[Bool], flow_ctx &FlowContext
 ) FnOwnFacts {
 	if (
 		func.is_extern or func.abstract_self
@@ -4409,7 +4409,7 @@ fn check_func_ownership(
 
 // Records which environment fields of each closure capture a `var` binding (including
 // transitively through enclosing closures).
-fn collect_captured_vars(hir HirModule) Map[UInt32, Set[UInt32]] {
+fn collect_captured_vars(hir &HirModule) Map[UInt32, Set[UInt32]] {
 	var by_fn = Map[UInt32, Set[UInt32]]()
 	var owner_fn = Map[UInt32, UInt32]()
 
@@ -4460,7 +4460,7 @@ fn collect_captured_vars(hir HirModule) Map[UInt32, Set[UInt32]] {
 	return by_fn
 }
 
-fn find_env_field(hir HirModule, block, local UInt32) Int {
+fn find_env_field(hir &HirModule, block, local UInt32) Int {
 	if block == HIR_NONE or hir.tag(block) != HK_BLOCK { return -1 }
 
 	ex := hir.lhs(block).to_int()
@@ -4483,7 +4483,7 @@ fn find_env_field(hir HirModule, block, local UInt32) Int {
 }
 
 fn mark_closure_owners(
-	hir HirModule, id, fid UInt32, var owner_fn Map[UInt32, UInt32]
+	hir &HirModule, id, fid UInt32, var owner_fn Map[UInt32, UInt32]
 ) Void {
 	if id == HIR_NONE { return }
 
@@ -4566,7 +4566,7 @@ fn mark_closure_owners(
 OWN_MAX_WORKERS Int := 8
 OWN_MIN_PARALLEL Int := 32
 
-fn u32_list_eq(a, b List[UInt32]) Bool {
+fn u32_list_eq(a, b &List[UInt32]) Bool {
 	if a.length() != b.length() { return false }
 
 	for i in 0..a.length() {
@@ -4589,15 +4589,13 @@ type OwnBatchResult {
 	abs_move_diags List[IndexedDiag]
 }
 
-fn append_indexed_diags(
-	fi Int, move src List[Diagnostic], var dst List[IndexedDiag]
-) Void {
+fn append_indexed_diags(fi Int, src List[Diagnostic], var dst List[IndexedDiag]) Void {
 	for i in 0..src.length() {
 		dst.append(IndexedDiag(idx: fi, ord: i, diag: src[i].clone()))
 	}
 }
 
-fn sort_and_collect_diags(move items List[IndexedDiag], var out List[Diagnostic]) Void {
+fn sort_and_collect_diags(items List[IndexedDiag], var out List[Diagnostic]) Void {
 	if items.is_empty() { return }
 
 	var sorted = items
@@ -4614,10 +4612,10 @@ fn sort_and_collect_diags(move items List[IndexedDiag], var out List[Diagnostic]
 }
 
 fn check_own_batch(
-	hir HirModule, tables List[LineTable], sources List[String],
-	closures Map[UInt32, UInt32], resources List[Bool], cf ClosureFacts,
-	captured_vars_by_fn Map[UInt32, Set[UInt32]], parks List[Bool],
-	flow_ctx FlowContext, start, stride Int
+	hir &HirModule, tables &List[LineTable], sources &List[String],
+	closures &Map[UInt32, UInt32], resources &List[Bool], cf &ClosureFacts,
+	captured_vars_by_fn &Map[UInt32, Set[UInt32]], parks &List[Bool],
+	flow_ctx &FlowContext, start, stride Int
 ) OwnBatchResult {
 	n := hir.funcs.length()
 	cap := (n - start + stride - 1) / stride
@@ -4701,7 +4699,7 @@ fn merge_own_batch(
 
 // `tables` are the line tables of the modules, by file; messages that name a position need them.
 export fn check_ownership(
-	hir HirModule, tables List[LineTable] = [], sources List[String] = [],
+	hir &HirModule, tables &List[LineTable] = [], sources &List[String] = [],
 	max_workers Int = 1
 ) OwnResult {
 	var diags = List[Diagnostic]()

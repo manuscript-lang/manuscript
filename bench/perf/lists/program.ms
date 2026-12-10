@@ -6,7 +6,7 @@ fn build(count Int) List[Int] {
 	return values
 }
 
-fn index(values List[Int], count UInt) Int {
+fn index(values &List[Int], count UInt) Int {
 	var total = 0
 	for i in 0..count {
 		total += values[i % values.length()]
@@ -14,7 +14,7 @@ fn index(values List[Int], count UInt) Int {
 	return total
 }
 
-fn iterate(values List[Int]) Int {
+fn iterate(values &List[Int]) Int {
 	var total = 0
 	for value in values {
 		total += value
@@ -26,7 +26,7 @@ type Total {
 	value Int
 }
 
-fn callbacks(values List[Int]) Int {
+fn callbacks(values &List[Int]) Int {
 	var total = Total(0)
 	values.for_each(
 		value => {
@@ -36,7 +36,7 @@ fn callbacks(values List[Int]) Int {
 	return total.value
 }
 
-fn sorted(values List[Int]) List[Int] {
+fn sorted(values &List[Int]) List[Int] {
 	return values.sorted(compare)
 }
 

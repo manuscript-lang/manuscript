@@ -80,7 +80,7 @@ type Ranked {
 	rank Int
 }
 
-fn Ranked.compare(other Ranked) Int {
+fn Ranked.compare(other &Ranked) Int {
 	if self.rank < other.rank { return -9223372036854775808 }
 	if self.rank > other.rank { return 9223372036854775807 }
 

@@ -18,7 +18,7 @@ fn flaky(attempt Int) Int! {
 	return ok(attempt)
 }
 
-fn never_retry(failure Error) Bool {
+fn never_retry(failure &Error) Bool {
 	return false
 }
 

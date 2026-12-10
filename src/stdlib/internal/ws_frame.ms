@@ -65,7 +65,7 @@ fn close_name(code Int) String {
 	return CLOSE_NAMES[i].clone()
 }
 
-export fn ws_close_error_text(code Int, reason Bytes) String {
+export fn ws_close_error_text(code Int, reason &Bytes) String {
 	cname := close_name(code)
 	base := f"websocket: close {code}{cname}"
 	if reason.is_empty() { return base }
@@ -74,7 +74,7 @@ export fn ws_close_error_text(code Int, reason Bytes) String {
 	return f"{base}: {rtext}"
 }
 
-export fn ws_format_close(code Int, reason Bytes) Bytes {
+export fn ws_format_close(code Int, reason &Bytes) Bytes {
 	if code == WS_CLOSE_NO_STATUS { return Bytes([]) }
 
 	var out = BytesBuilder()
@@ -83,7 +83,7 @@ export fn ws_format_close(code Int, reason Bytes) Bytes {
 	return out.build()
 }
 
-export fn ws_protocol_error_payload(message String) Bytes {
+export fn ws_protocol_error_payload(message &String) Bytes {
 	raw := ws_format_close(WS_CLOSE_PROTOCOL_ERROR, message.view_bytes())
 	if raw.length() > WS_MAX_CONTROL {
 		return raw.view(0, WS_MAX_CONTROL).clone()
@@ -129,7 +129,7 @@ fn append_length(var out BytesBuilder, mask_bit Int, plen UInt) Void {
 
 // Writes a final frame; `key` masks the payload when it is set.
 fn append_frame(
-	var out BytesBuilder, opcode Int, rsv1 Bool, hold payload Bytes, key MaskKey?
+	var out BytesBuilder, opcode Int, rsv1 Bool, hold payload &Bytes, key &MaskKey?
 ) Void {
 	out.append((opcode % 16 + 128 + (if rsv1 { 64 } else { 0 })).to_uint8() or 0)
 	append_length(out, if key == null { 0 } else { 128 }, payload.length())
@@ -161,7 +161,7 @@ fn frame_key(masked Bool) MaskKey?! {
 	return ok(key)
 }
 
-export fn ws_encode_control(opcode Int, payload Bytes, masked Bool) Bytes? {
+export fn ws_encode_control(opcode Int, payload &Bytes, masked Bool) Bytes? {
 	if payload.length() > WS_MAX_CONTROL { return null }
 
 	keyed := frame_key(masked)
@@ -172,7 +172,7 @@ export fn ws_encode_control(opcode Int, payload Bytes, masked Bool) Bytes? {
 	return out.build()
 }
 
-export fn ws_encode_message(opcode Int, payload Bytes, masked, compress Bool) Bytes? {
+export fn ws_encode_message(opcode Int, payload &Bytes, masked, compress Bool) Bytes? {
 	body := if compress { zlib_ws_deflate(payload) } else { payload.clone() }
 	keyed := frame_key(masked)
 	if keyed.is_error() { return null }

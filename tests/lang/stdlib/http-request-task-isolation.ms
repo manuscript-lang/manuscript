@@ -16,7 +16,7 @@ import (
 	recv, send from "./support/conn.ms",
 )
 
-fn route(request HttpRequest) HttpResponse {
+fn route(request &HttpRequest) HttpResponse {
 	if request.path == "/big" {
 		return HttpResponse(
 			status: 200,
@@ -27,7 +27,7 @@ fn route(request HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
 }
 
-fn get(address, path String) String! {
+fn get(address, path &String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait()?
 	send(client, f"GET {path} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")?
 
@@ -83,7 +83,7 @@ test "closing in the turn a request task was started ends it and returns" {
 	}
 }
 
-fn fault_or_ok(request HttpRequest) HttpResponse {
+fn fault_or_ok(request &HttpRequest) HttpResponse {
 	if request.path == "/fault" {
 		panic("boom")
 	}
@@ -93,7 +93,7 @@ fn fault_or_ok(request HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
 }
 
-fn read_until(var client Connection, marker String) String! {
+fn read_until(var client Connection, marker &String) String! {
 	var text = ""
 
 	while not text.contains(marker) {

@@ -32,7 +32,7 @@ A test's standard output comes before its result as `\u{1}MSOUT <index> <bytes>`
 the output and a newline; a faulted file's last output as `\u{1}MSOUT f<file> <bytes>` and
 its fault record (`ms_rt_abi::record`) as `\u{1}MSOUT r<file> <bytes>`.
 */
-export fn run_test_files(files List[fn(List[Int], String) Void]) Int {
+export fn run_test_files(files &List[fn(&List[Int], &String) Void]) Int {
 	environment := msstd_process_environment_map().get_or(Map[String, String]())
 	results := environment.get_or("MS_TEST_RESULTS", "")
 	selected := environment.get_or("MS_TEST_SELECT", "").split(",").filter(
@@ -54,11 +54,11 @@ export fn run_test_files(files List[fn(List[Int], String) Void]) Int {
 // promise reads its captures in place, and every one ends before the frame that made
 // it.
 fn run_range(
-	files List[fn(List[Int], String) Void],
+	files &List[fn(&List[Int], &String) Void],
 	low,
 	high UInt,
-	selected List[Int],
-	results String,
+	selected &List[Int],
+	results &String,
 ) Void {
 	if high <= low { return }
 
@@ -78,10 +78,10 @@ fn run_range(
 
 // Runs one file's tests in a promise, so a fault ends only that file.
 fn run_file(
-	files List[fn(List[Int], String) Void],
+	files &List[fn(&List[Int], &String) Void],
 	position UInt,
-	selected List[Int],
-	results String,
+	selected &List[Int],
+	results &String,
 ) Void {
 	capture := msrt_test_capture_new()
 	result := promise(
@@ -100,10 +100,10 @@ fn run_file(
 
 // Runs file `position` with its standard output, and its promises', going to `capture`.
 fn run_captured(
-	files List[fn(List[Int], String) Void],
+	files &List[fn(&List[Int], &String) Void],
 	position UInt,
-	selected List[Int],
-	results String,
+	selected &List[Int],
+	results &String,
 	capture Int,
 ) Void! {
 	msrt_test_capture_set(capture)
@@ -112,7 +112,7 @@ fn run_captured(
 
 // The fault report (message and the test's frames, without the runner's) on one record
 // line: newlines become U+0002.
-fn fault_message(cause Error) String {
+fn fault_message(cause &Error) String {
 	report := cause.details.get_or("report", cause.message)
 	var kept = List[String]()
 
@@ -128,10 +128,10 @@ fn fault_message(cause Error) String {
 // Runs a file's tests without a fixture.
 export fn run_plain_file(
 	file Int,
-	tests List[fn() Void!],
+	tests &List[fn() Void!],
 	indices,
-	selected List[Int],
-	results String,
+	selected &List[Int],
+	results &String,
 ) Void {
 	for position in 0..tests.length() {
 		index := indices[position]
@@ -175,7 +175,7 @@ type Fixture[F] {
 // `after_each` around each test, then `after_all`. A hook's error fails (or, kind ESKIP,
 // skips) the tests it guards.
 export fn run_fixture_file[F](
-	move suite Fixture[F], file Int, indices, selected List[Int], results String
+	suite Fixture[F], file Int, indices, selected &List[Int], results &String
 ) Void {
 	state := suite.make()
 	var scope = FixtureScope[F](state: state, suite: suite, in_test: false)
@@ -214,16 +214,16 @@ export fn run_fixture_file[F](
 	msrt_test_deadline(true)
 }
 
-fn chosen(selected List[Int], index Int) Bool {
+fn chosen(selected &List[Int], index Int) Bool {
 	return selected.is_empty() or selected.contains(index)
 }
 
-fn start(results String, file, index Int) Void {
+fn start(results &String, file, index Int) Void {
 	record(results, f"\u{1}MSSTART {index} {file}\n")
 	msrt_test_deadline(true)
 }
 
-fn report(results String, index Int, started Instant, outcome Void!) Void {
+fn report(results &String, index Int, started &Instant, outcome &Void!) Void {
 	msrt_test_deadline(false)
 	output(results, f"{index}", test_capture_take(msrt_test_capture_current()))
 
@@ -248,17 +248,17 @@ fn report(results String, index Int, started Instant, outcome Void!) Void {
 }
 
 // Records one result line: `head` is `<index> <status> <nanos>`.
-fn line(results, head, message, site String) Void {
+fn line(results, head, message, site &String) Void {
 	record(results, f"\u{1}MSTEST {head}\u{1}{message}\u{1}{site}\n")
 }
 
 // Records `text` as the output of `key` (a test index, or `f` and a file number).
-fn output(results, key, text String) Void {
+fn output(results, key, text &String) Void {
 	if text.is_empty() { return }
 
 	record(results, f"\u{1}MSOUT {key} {text.length()}\n{text}\n")
 }
 
-fn record(results, text String) Void {
+fn record(results, text &String) Void {
 	msrt_test_record(results, text)
 }

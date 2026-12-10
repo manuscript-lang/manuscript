@@ -8,7 +8,7 @@ type P {
 	name String
 }
 
-fn last_name(ps List[P]) String {
+fn last_name(ps &List[P]) String {
 	var best = ""
 	for p in ps {
 		best = p.name
@@ -16,7 +16,7 @@ fn last_name(ps List[P]) String {
 	return best
 }
 
-fn first_name(ps List[P]) String {
+fn first_name(ps &List[P]) String {
 	for p in ps {
 		var n = p.name
 		return n
@@ -25,12 +25,12 @@ fn first_name(ps List[P]) String {
 	return ""
 }
 
-fn rename(ps List[P]) Void {
+fn rename(ps &List[P]) Void {
 	var first = ps[0]
 	first.name = "z"
 }
 
-fn assigned(q P) String {
+fn assigned(q &P) String {
 	var n = ""
 	n = q.name
 	return n
@@ -43,13 +43,13 @@ fn local_owner() String {
 	return ps[0].name.clone()
 }
 
-fn whole_param(ps List[P]) UInt {
+fn whole_param(ps &List[P]) UInt {
 	var mine = ps
 	mine.append(P("b"))
 	return mine.length()
 }
 
-fn whole_element(ps List[P]) String {
+fn whole_element(ps &List[P]) String {
 	for p in ps {
 		var mine = p
 		mine.name = "z"
@@ -63,7 +63,7 @@ type Point {
 	x Float
 }
 
-fn plain_record(at Point) Float {
+fn plain_record(at &Point) Float {
 	var moved = at
 	moved.x += 1.0
 	return moved.x
@@ -78,7 +78,7 @@ type Box {
 	s String
 }
 
-fn payload(s Shape) Box {
+fn payload(s &Shape) Box {
 	match s {
 		named(label) => {
 			var mine = label
@@ -94,7 +94,7 @@ type Holder {
 	items List[String]
 }
 
-fn field_payload(h Holder) Box {
+fn field_payload(h &Holder) Box {
 	match h.shape {
 		named(label) => return Box(label)
 		circle(r) => return Box(f"{r}")
@@ -107,7 +107,7 @@ fn bound_element() Box {
 	return Box(x)
 }
 
-fn first_or(h Holder) Box {
+fn first_or(h &Holder) Box {
 	return Box(h.items.first() or "none")
 }
 // expect-error: MS3000 111:24 `first` returns a reference into `h.items`, which this position would keep; use it in place, or `move` the owner instead
@@ -118,6 +118,6 @@ fn first_or(h Holder) Box {
 // expect-error: MS3000 47:16 `var mine` cannot take `ps`: the caller keeps it, and a `var` is a value of its own; use `ps` in place, change it in place through `ps`
 // expect-error: MS3000 54:20 `var mine` cannot take `p`: it is borrowed, and a `var` is a value of its own; use `p` in place
 // expect-error: MS3000 84:24 `var mine` cannot take `label`: it is borrowed, and a `var` is a value of its own; use `label` in place
-// expect-error: MS3000 86:24 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 99:36 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 107:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 86:24 `label` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `label` a by-value parameter here
+// expect-error: MS3000 99:36 `label` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `label` a by-value parameter here
+// expect-error: MS3000 107:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here

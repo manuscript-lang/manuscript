@@ -17,7 +17,7 @@ enum Payment {
     Pending(reference String)
 }
 
-fn describe(payment Payment) String {
+fn describe(payment &Payment) String {
     match payment {
         Paid(receipt) => {
             return f"Paid: {receipt}"
@@ -135,7 +135,7 @@ Arms never fall through, and a missing case is a compile error. `_ =>` is the wi
 
 <!-- manuscript-example: {"mode":"fragment","context":"enum Payment {\n    Paid(receipt String)\n    Declined(reason String)\n}","given":[]} -->
 ```manuscript
-fn paid(payment Payment) Bool {
+fn paid(payment &Payment) Bool {
     match payment {
         Paid(_) => {
             return true
@@ -169,7 +169,7 @@ type Square {
 
 fn Square.area() Int => return self.side * self.side
 
-fn describe(shape Shape) String {
+fn describe(shape &Shape) String {
     match shape {
         Square(square) => return f"square {square.side}"
         _ => {

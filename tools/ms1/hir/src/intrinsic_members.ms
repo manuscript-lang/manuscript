@@ -7,7 +7,7 @@ import (
 )
 
 // Whether the interface `name` describes the operations of `receiver`.
-fn describes(name, receiver String) Bool {
+fn describes(name, receiver &String) Bool {
 	if name == "ValueOperations" or name == "CloneOperations" { return true }
 	if name == "IntegerOperations" {
 		return receiver.starts_with("Int") or receiver.starts_with("UInt")
@@ -24,7 +24,7 @@ fn describes(name, receiver String) Bool {
 
 // The receiver written before the name of the function declared at `decl`
 // (`Ordered` in `fn Ordered.max`), or "" for a plain function.
-export fn fn_receiver(ast Ast, decl UInt32) String {
+export fn fn_receiver(ast &Ast, decl UInt32) String {
 	ex := ast.rhs(decl).to_int()
 	idx := ex + 4 + ast.extra[ex + 2].to_int() * 2
 	if idx >= ast.extra.length() or ast.extra[idx] == 0 { return "" }
@@ -33,13 +33,13 @@ export fn fn_receiver(ast Ast, decl UInt32) String {
 }
 
 // The source of the bundled module `rel`, if supplied by the project loader.
-fn bundled_source(stdlib_sources Map[String, String], rel String) String {
+fn bundled_source(stdlib_sources &Map[String, String], rel &String) String {
 	return (stdlib_sources.get(rel) or "").clone()
 }
 
 // Whether `receiver` is a member of `Ordered` in `collections/ordering.ms`: the
 // integers, the floats and String.
-fn is_ordered(receiver String) Bool {
+fn is_ordered(receiver &String) Bool {
 	return (
 		receiver.starts_with("Int") or receiver.starts_with("UInt")
 		or receiver.starts_with("Float") or receiver == "String"
@@ -49,7 +49,7 @@ fn is_ordered(receiver String) Bool {
 // The names of the functions the prelude's core module declares on the generic type
 // `head` (`Result`, `nullable`): `fn Result[T, E].get_or`.
 export fn declared_methods(
-	stdlib_sources Map[String, String], head String
+	stdlib_sources &Map[String, String], head &String
 ) List[String] {
 	var names = List[String]()
 	text := bundled_source(stdlib_sources, "core/core.ms")
@@ -76,7 +76,7 @@ export fn declared_methods(
 // functions `collections/ordering.ms` writes once for every ordered type. Empty when
 // the standard library sources are not supplied.
 export fn intrinsic_members(
-	stdlib_sources Map[String, String], receiver String
+	stdlib_sources &Map[String, String], receiver &String
 ) List[String] {
 	var names = List[String]()
 	text := bundled_source(stdlib_sources, "core/intrinsics.ms")
@@ -115,7 +115,7 @@ export fn intrinsic_members(
 // parameter of its receiver, by `Head.method`: `fn List[T Comparable].max` gives
 // `List.max/0` -> `Comparable` (the count is of parameters after the receiver, as
 // `sort` has a form with and one without a bound). A method with no bound is absent.
-export fn receiver_bounds(stdlib_sources Map[String, String]) Map[String, String] {
+export fn receiver_bounds(stdlib_sources &Map[String, String]) Map[String, String] {
 	var out = Map[String, String]()
 	text := bundled_source(stdlib_sources, "collections/collections.ms")
 	if text.is_empty() { return out }
@@ -143,7 +143,7 @@ export fn receiver_bounds(stdlib_sources Map[String, String]) Map[String, String
 
 // `text` without the closing parenthesis a type's span takes from the parameter list
 // around it.
-fn without_stray_close(text String) String {
+fn without_stray_close(text &String) String {
 	var depth = 0
 
 	for i in 0..text.length() {
@@ -164,7 +164,7 @@ fn without_stray_close(text String) String {
 // parameter, tab separated: `fn var List[T].sort(compare fn(T, T) Int)` gives
 // `List.sort/1` -> `compare\tfn(T, T) Int\tT`.
 export fn receiver_first_params(
-	stdlib_sources Map[String, String]
+	stdlib_sources &Map[String, String]
 ) Map[String, String] {
 	var out = Map[String, String]()
 	text := bundled_source(stdlib_sources, "collections/collections.ms")
@@ -198,7 +198,7 @@ export fn receiver_first_params(
 // The types a type set declared in `collections/collections.ms` admits (`Numeric`), in
 // order.
 export fn type_set_members(
-	stdlib_sources Map[String, String], name String
+	stdlib_sources &Map[String, String], name &String
 ) List[String] {
 	var members = List[String]()
 

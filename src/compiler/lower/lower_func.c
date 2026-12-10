@@ -96,12 +96,17 @@ MsName lower_trace_name(Lower *cx, MsTy receiver, MsName declared_name) {
 
 enum { LOWER_MAX_PARAMS = 33 };
 
-static uint32_t target_params(const Lower *cx, const LowerTarget *target, MsTyParam *out) {
-  const MsTyTable *types = &cx->program->types;
+/* The parameters of `target` as this instance has them: a generic `value T` takes nothing of an Int, as a plain method does not. */
+static uint32_t target_params(const Lower *cx, const LowerTarget *target, const LowerSubst *subst, MsTyParam *out) {
+  MsTyTable *types = &cx->program->types;
   uint32_t count = 0;
   if (target->receiver != MS_TY_NONE) out[count++] = (MsTyParam){0, target->receiver, target->receiver_flags};
   const uint32_t declared = (uint32_t)ms_ty_param_count(types, target->ty);
-  for (uint32_t i = 0; i < declared && count < LOWER_MAX_PARAMS; i++) out[count++] = ms_ty_params(types, target->ty)[i];
+  for (uint32_t i = 0; i < declared && count < LOWER_MAX_PARAMS; i++) {
+    MsTyParam p = ms_ty_params(types, target->ty)[i];
+    p.flags = ms_ty_param_flags(types, p.flags, ms_ty_subst(types, p.ty, subst->vars, subst->args, subst->count));
+    out[count++] = p;
+  }
   return count;
 }
 
@@ -255,7 +260,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   const LowerSubst subst = {vars, args, nargs};
   const MsTyTable *types = &cx->program->types;
   MsTyParam params[LOWER_MAX_PARAMS];
-  const uint32_t count = target_params(cx, target, params);
+  const uint32_t count = target_params(cx, target, &subst, params);
   if (count != (target->receiver != MS_TY_NONE ? 1u : 0u) + (uint32_t)ms_ty_param_count(types, target->ty)) {
     const MsSpan file = cx->module->files.ptr[lower_file(cx, target->module)];
     (void)lower_user_fail(cx, "%.*s: a function takes at most %u parameters; pass a record instead", (int)file.len, (const char *)file.ptr, (unsigned)LOWER_MAX_PARAMS);
@@ -469,7 +474,7 @@ void fn_finish_body(LowerFn *fn, bool unit_result) {
 
 static void bind_params(LowerFn *fn, const LowerTarget *target) {
   MsTyParam params[LOWER_MAX_PARAMS];
-  const uint32_t count = target_params(fn->cx, target, params), offset = target->receiver != MS_TY_NONE ? 1 : 0;
+  const uint32_t count = target_params(fn->cx, target, &fn->subst, params), offset = target->receiver != MS_TY_NONE ? 1 : 0;
   MirValue *values = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
   mir_b_params(&fn->b, values, count);
   fn->param_vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)count + 1);

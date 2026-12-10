@@ -8,7 +8,7 @@ type Box[T] {
 	value T
 }
 
-fn width[T](box Box[T]) Int => 1
+fn width[T](box &Box[T]) Int => 1
 
 test "infers the type argument of a record argument" {
 	expect_equal(width(Box[String]("a")), 1)?

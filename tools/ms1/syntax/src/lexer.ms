@@ -141,7 +141,7 @@ fn is_simple_escape(b UInt8) Bool {
 }
 
 // Keywords are at most nine bytes, so the word's length picks the few it can be.
-fn keyword_kind(word String) UInt8 {
+fn keyword_kind(word &String) UInt8 {
 	n := word.length()
 	if n > 9 { return TK_IDENT }
 
@@ -223,7 +223,7 @@ fn var Lexer.advance() UInt8 {
 	return b
 }
 
-fn var Lexer.fail_at(offset Int, message String, code String = "MS1000") Void {
+fn var Lexer.fail_at(offset Int, message &String, code &String = "MS1000") Void {
 	if self.failed { return }
 
 	off := offset.to_uint32() or 0
@@ -233,12 +233,12 @@ fn var Lexer.fail_at(offset Int, message String, code String = "MS1000") Void {
 	self.failed = true
 }
 
-fn var Lexer.fail(message String, code String = "MS1000") Void {
+fn var Lexer.fail(message &String, code &String = "MS1000") Void {
 	self.fail_at(self.pos, message, code)
 }
 
 fn var Lexer.fail_char(
-	offset Int, message String, fix_rep String?, code String = "MS1000"
+	offset Int, message &String, fix_rep &String?, code &String = "MS1000"
 ) Void {
 	if self.failed { return }
 
@@ -262,7 +262,7 @@ fn var Lexer.fail_char(
 	self.failed = true
 }
 
-fn var Lexer.fail_range(start, end Int, message String, code String = "MS1000") Void {
+fn var Lexer.fail_range(start, end Int, message &String, code &String = "MS1000") Void {
 	if self.failed { return }
 
 	lo := start.to_uint32() or 0
@@ -577,7 +577,7 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 	return true
 }
 
-fn is_blank_slice(bytes Bytes, start, end Int) Bool {
+fn is_blank_slice(bytes &Bytes, start, end Int) Bool {
 	var i = start
 
 	while i < end {
@@ -1168,24 +1168,24 @@ type LexRunResult {
 	open_at_end Bool
 }
 
-export fn lex(file UInt32, source String) LexResult {
+export fn lex(file UInt32, source &String) LexResult {
 	r := lex_run(file, source, 1, false, false)
 	return LexResult(r.tokens.clone(), r.diags.clone())
 }
 
-export fn lex_strict(file UInt32, source String, base_line Int) LexResult {
+export fn lex_strict(file UInt32, source &String, base_line Int) LexResult {
 	r := lex_run(file, source, base_line, true, false)
 	return LexResult(r.tokens.clone(), r.diags.clone())
 }
 
-export fn lex_ends_open(source String) Bool {
+export fn lex_ends_open(source &String) Bool {
 	r := lex_run(0, source, 1, false, true)
 	return r.open_at_end
 }
 
 // Whether `source` cannot be lexed at all: it starts with a byte-order mark or is not
 // UTF-8. Its one diagnostic is the whole story; recovering past it only adds noise.
-export fn unlexable_source(source String) Bool {
+export fn unlexable_source(source &String) Bool {
 	bytes := source.view_bytes()
 	return (
 		(
@@ -1197,7 +1197,7 @@ export fn unlexable_source(source String) Bool {
 }
 
 fn lex_run(
-	file UInt32, source String, base_line Int, strict, tolerant Bool
+	file UInt32, source &String, base_line Int, strict, tolerant Bool
 ) LexRunResult {
 	bytes := source.view_bytes()
 	n := bytes.length()
@@ -1477,7 +1477,7 @@ fn lex_run(
 	return LexRunResult(lx.tokens.clone(), lx.diags.clone(), lx.open_at_end)
 }
 
-fn cont_starts_with(bytes Bytes, at Int, needle String) Bool {
+fn cont_starts_with(bytes &Bytes, at Int, needle &String) Bool {
 	nb := needle.view_bytes()
 	if at + nb.length() > bytes.length() { return false }
 
@@ -1487,14 +1487,14 @@ fn cont_starts_with(bytes Bytes, at Int, needle String) Bool {
 	return true
 }
 
-fn cont_prefixes_text(bytes Bytes, at Int, prefix String) Bool {
+fn cont_prefixes_text(bytes &Bytes, at Int, prefix &String) Bool {
 	if not cont_starts_with(bytes, at, prefix) { return false }
 	return at == 0 or not is_ident_cont(bytes.get(at - 1))
 }
 
 // Which physical lines lie inside a multi-line comment or text literal that began on an
 // earlier line (port of src/compiler/syntax/lex_continue.c ms_lex_continuations).
-export fn lex_continuations(source String, roots List[Bool]) List[Bool] {
+export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var count = 1

@@ -14,13 +14,13 @@ export type Group {
 KINDS := ["time", "count", "probe"]
 OWN := ["README.md", "groups.txt", "results.md", "tools"]
 
-fn field(text String) String {
+fn field(text &String) String {
 	return text.trim().clone()
 }
 
 // The groups of a groups.txt text. A line is `name | area | kind | command | results`;
 // `-` leaves a field empty; lines starting with `#` and blank lines are skipped.
-export fn parse_groups(text String) List[Group]! {
+export fn parse_groups(text &String) List[Group]! {
 	var groups = List[Group]()
 	var seen = Set[String]()
 
@@ -58,7 +58,7 @@ export fn parse_groups(text String) List[Group]! {
 
 // The commands of a group, in order (` ;; ` separates several): each is a program and
 // arguments, where `ms` is `binary` and `{n}` is `samples`.
-export fn commands(group Group, binary String, samples Int) List[List[String]] {
+export fn commands(group &Group, binary &String, samples Int) List[List[String]] {
 	var all = List[List[String]]()
 
 	for text in group.command.split(" ;; ") {
@@ -81,14 +81,14 @@ export fn commands(group Group, binary String, samples Int) List[List[String]] {
 }
 
 // The first path component of a results entry, or "" for none.
-export fn top(path String) String {
+export fn top(path &String) String {
 	if path == "" or path.starts_with("../") { return "" }
 	return path.split("#")[0].split("/")[0].clone()
 }
 
 // What is wrong with the layout: `entries` are the names directly under bench/perf.
 // Every entry is a group's directory or page, or one of the suite's own files.
-export fn layout_problems(groups List[Group], entries List[String]) List[String] {
+export fn layout_problems(groups &List[Group], entries &List[String]) List[String] {
 	var problems = List[String]()
 	var known = Set[String]()
 

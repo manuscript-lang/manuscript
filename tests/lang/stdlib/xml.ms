@@ -8,7 +8,7 @@ import (
 )
 
 // A malformed document is EBADMSG with a position and a reason.
-fn expect_malformed(result XmlNode!) Void! {
+fn expect_malformed(result &XmlNode!) Void! {
 	cause := expect_error(result)?
 	expect_equal(cause.kind, "EBADMSG")?
 	expect_true(cause.details.contains("line") and cause.details.contains("column"))?
@@ -16,7 +16,7 @@ fn expect_malformed(result XmlNode!) Void! {
 }
 
 // A malformed document fails at this line and column with this reason.
-fn expect_error_at(text String, line, column Int, reason String) Void! {
+fn expect_error_at(text &String, line, column Int, reason &String) Void! {
 	cause := expect_error(parse(text))?
 	expect_equal(cause.kind, "EBADMSG")?
 	expect_equal(cause.details["line"], line.to_string())?

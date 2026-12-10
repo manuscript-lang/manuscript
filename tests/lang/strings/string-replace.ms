@@ -37,14 +37,14 @@ test "replace_first handles early and late matches across output sizes" {
 	expect_equal("abcdefghijklmno".replace_first("missing", "世界"), "abcdefghijklmno")?
 }
 
-fn forward[T](hold value T) &T => value
+fn forward[T](hold value &T) &T => value
 
 test "bound typed and generic calls keep the all-versus-first split" {
 	text := "aaaa"
 	replace := text.replace
 	expect_equal(replace("a", "b"), "bbbb")?
 
-	typed fn(String, String) String := text.replace_first
+	typed fn(&String, &String) String := text.replace_first
 	expect_equal(typed("a", "b"), "baaa")?
 
 	generic := forward(text.replace)

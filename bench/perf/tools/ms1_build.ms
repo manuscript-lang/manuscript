@@ -39,7 +39,7 @@ LEAF String := "tools/ms1/cli/src/version.ms"
 SHARED String := "tools/ms1/syntax/src/token.ms"
 
 // Seconds one `compiler build` of the project takes.
-fn build(compiler, build_type, output String) Float! {
+fn build(compiler, build_type, output &String) Float! {
 	shims := ".artifacts/build/ci/src/compiler"
 	start := now_ns()
 	void must(
@@ -59,7 +59,7 @@ fn build(compiler, build_type, output String) Float! {
 }
 
 // One build after appending a function to `file`; the file is restored afterwards.
-fn edited(compiler, build_type, output, file String) Float! {
+fn edited(compiler, build_type, output, file &String) Float! {
 	original := read_text(file)
 	write_text(file, original + "\nfn bench_edit_probe() Int {\n\treturn 1\n}\n")
 
@@ -68,7 +68,7 @@ fn edited(compiler, build_type, output, file String) Float! {
 	return seconds
 }
 
-fn sample(compiler, build_type, output String) List[Float]! {
+fn sample(compiler, build_type, output &String) List[Float]! {
 	void remove("tools/ms1/.ms-cache", recursive: true)
 	void remove("tools/ms1/cli/.ms-cache", recursive: true)
 

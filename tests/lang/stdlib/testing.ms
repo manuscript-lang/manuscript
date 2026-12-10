@@ -15,7 +15,7 @@ import (
 	fail
 ) from "@std/test/test.ms"
 
-fn identity[T](hold value T) &T {
+fn identity[T](hold value &T) &T {
 	return value
 }
 
@@ -59,7 +59,7 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 

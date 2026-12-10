@@ -7,7 +7,7 @@ import (
 	monotonic, nanoseconds from "@std/time.ms",
 )
 
-fn worker(url String, nanos Int) Int {
+fn worker(url &String, nanos Int) Int {
 	var f = fetcher(FetcherOptions(cookies: url.contains("/cookie"))).get()
 	started := monotonic()
 	var n UInt = 0

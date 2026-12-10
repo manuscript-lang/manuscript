@@ -29,7 +29,7 @@ hello /orders
 
 ## Ownership without GC or lifetimes
 
-- **One owner per value, no refcounting, no GC.** Parameters borrow by default, `.clone()` is the only copy, scalars copy, and `var` marks exclusive mutation. Returning a borrowed part marks the source with `hold` and `&` instead of named lifetime parameters.
+- **One owner per value, no refcounting, no GC.** Parameters move unless written `&T`, `.clone()` is the only copy, scalars copy, and `var` marks exclusive mutation. Returning a borrowed part marks the source with `hold` and `&` instead of named lifetime parameters.
 - **Use-after-move is a compile error** naming both lines.
 - **Deterministic cleanup.** Any `Closeable` closes on every exit: `return`, `?`, a fault, or cancellation.
 - **Checked arithmetic and isolated faults.** Integer overflow traps instead of wrapping. A fault inside a `promise` ends only that promise (`wait` returns `EIO` and the fault report); the process keeps running.
@@ -112,7 +112,7 @@ import write_file from "@std/os/fs.ms"
 
 // ms: effect db.write
 // ms: allow_effect std.fs.write
-fn save(order String) Void! {
+fn save(order &String) Void! {
     return write_file("orders.log", order).wait()
 }
 fn audit(total Int) Void! {

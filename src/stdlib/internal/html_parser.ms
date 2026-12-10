@@ -76,7 +76,7 @@ export type Parser {
 }
 
 // The name of an element node.
-export fn tag_name(p Parser, n UInt) String {
+export fn tag_name(p &Parser, n UInt) String {
 	a := p.atom[n]
 	if a != 0 { return atom_name(a) }
 
@@ -84,12 +84,12 @@ export fn tag_name(p Parser, n UInt) String {
 }
 
 // The name of the current tag token.
-export fn tok_name(p Parser) String {
+export fn tok_name(p &Parser) String {
 	if p.tok_atom != 0 { return atom_name(p.tok_atom) }
 	return p.tok_data.clone()
 }
 
-export fn alloc(var p Parser, kind, atom Int, data String) UInt {
+export fn alloc(var p Parser, kind, atom Int, data &String) UInt {
 	id := p.kind.length()
 	p.kind.append(kind)
 	p.atom.append(atom)
@@ -177,25 +177,25 @@ export fn clone_node(var p Parser, n UInt) UInt {
 	return id
 }
 
-export fn oe_top(p Parser) UInt {
+export fn oe_top(p &Parser) UInt {
 	n := p.oe.length()
 	if n == 0 { return NONE }
 
 	return p.oe[n - 1]
 }
 
-export fn top(p Parser) UInt {
+export fn top(p &Parser) UInt {
 	n := p.oe.length()
 	if n == 0 { return 1 }
 
 	return p.oe[n - 1]
 }
 
-export fn top_atom(p Parser) Int {
+export fn top_atom(p &Parser) Int {
 	return p.atom[top(p)]
 }
 
-export fn oe_top_atom(p Parser) Int {
+export fn oe_top_atom(p &Parser) Int {
 	n := p.oe.length()
 	if n == 0 { return 0 }
 
@@ -281,7 +281,7 @@ export fn oe_remove(var p Parser, n UInt) Void {
 }
 
 // The position of the last occurrence of `n` in the open elements, or `NONE`.
-export fn oe_index(p Parser, n UInt) UInt {
+export fn oe_index(p &Parser, n UInt) UInt {
 	var i UInt = p.oe.length()
 
 	while i > 0 {
@@ -292,7 +292,7 @@ export fn oe_index(p Parser, n UInt) UInt {
 	return NONE
 }
 
-export fn afe_index(p Parser, n UInt) UInt {
+export fn afe_index(p &Parser, n UInt) UInt {
 	var i UInt = p.afe.length()
 
 	while i > 0 {
@@ -314,14 +314,14 @@ export fn afe_truncate_pop(var p Parser) UInt {
 }
 
 // Whether an HTML element with the atom is open.
-export fn oe_contains(p Parser, atom Int) Bool {
+export fn oe_contains(p &Parser, atom Int) Bool {
 	for n in p.oe {
 		if p.atom[n] == atom and p.ns[n] == NS_HTML { return true }
 	}
 	return false
 }
 
-export fn is_special_element(p Parser, n UInt) Bool {
+export fn is_special_element(p &Parser, n UInt) Bool {
 	a := p.atom[n]
 	v := p.ns[n]
 	if v == NS_HTML { return is_special_atom(a) }

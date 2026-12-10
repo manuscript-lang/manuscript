@@ -26,7 +26,7 @@ test "bound list mutators take their arguments, so a caller keeps a clone" {
 	expect_equal(values, ["new-1", "new-1", "new-1"])?
 }
 
-fn fill[T Clonable](var target List[T], item T) Void {
+fn fill[T Clonable](var target List[T], item &T) Void {
 	append := target.append
 	append(item.clone())
 	append(item.clone())
@@ -54,7 +54,7 @@ test "optional native adapter handles supplied and absent payloads" {
 	expect_equal(text or panic("called get() on null"), "next-2")?
 }
 
-fn invalid(value String, index UInt) Void {
+fn invalid(value &String, index UInt) Void {
 	var values = ["old"]
 	set := values.set
 	set(index, value.clone())
@@ -67,19 +67,19 @@ test "invalid bound mutation of a clone leaves the caller payload" {
 	expect_equal(text, "survives-3")?
 }
 
-fn supplied(log String) String! {
+fn supplied(log &String) String! {
 	append_file(log, "value,").wait()?
 	return ok("supplied")
 }
 
-fn picked(log String, fail Bool) UInt! {
+fn picked(log &String, fail Bool) UInt! {
 	append_file(log, "index,").wait()?
 	if fail { return error(Error("index failure")) }
 
 	return ok(0)
 }
 
-fn ordered(log String, fail Bool) List[String]! {
+fn ordered(log &String, fail Bool) List[String]! {
 	var values = ["old"]
 	set := values.set
 	set(value: supplied(log)?, index: picked(log, fail)?)

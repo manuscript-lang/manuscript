@@ -6,7 +6,7 @@ type Box {
 	name String
 }
 
-fn name_of(b Box) String {
+fn name_of(b &Box) String {
 	return b.name.clone()
 }
 

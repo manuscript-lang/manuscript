@@ -47,7 +47,7 @@ type LabelUse {
 	name, callee, case_name String
 }
 
-fn callee_of(ast Ast, call UInt32) LabelUse? {
+fn callee_of(ast &Ast, call UInt32) LabelUse? {
 	if ast.tag(call) == NK_CALL {
 		return LabelUse(
 			name: "", callee: ast.strings.get(ast.lhs(call)).clone(), case_name: ""
@@ -73,7 +73,7 @@ fn callee_of(ast Ast, call UInt32) LabelUse? {
 }
 
 // The label under `offset` of a call and where its call goes.
-fn label_use(ast Ast, source String, offset Int) LabelUse? {
+fn label_use(ast &Ast, source &String, offset Int) LabelUse? {
 	for id in 1..ast.tags.length() {
 		call := id.to_uint32() or 0
 		tag := ast.tag(call)
@@ -103,7 +103,7 @@ fn label_use(ast Ast, source String, offset Int) LabelUse? {
 }
 
 // The site in `text` of the member `use.name` of the declaration named `use.callee`.
-fn site_in(path, text String, use LabelUse) LabelSite? {
+fn site_in(path, text &String, use &LabelUse) LabelSite? {
 	ast := parse(0, text)
 
 	for decl in ast.decls {
@@ -143,7 +143,7 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 
 // The parameter or field the label written at `offset` of the document names.
 export fn label_site(
-	docs List[Open], std StdIndex, path, source String, offset Int
+	docs &List[Open], std &StdIndex, path, source &String, offset Int
 ) LabelSite? {
 	ast := parse(0, source)
 	use := label_use(ast, source, offset)
@@ -175,7 +175,7 @@ export fn label_site(
 }
 
 // The label of a call of a type or function every program loads (`Error(kind: ...)`).
-fn prelude_site(std StdIndex, use LabelUse) LabelSite? {
+fn prelude_site(std &StdIndex, use &LabelUse) LabelSite? {
 	found := std.methods.get(f"type {use.callee}")
 	function := std.methods.get(f"fn {use.callee}")
 	var file String? = null
@@ -196,7 +196,7 @@ fn prelude_site(std StdIndex, use LabelUse) LabelSite? {
 
 // The `textDocument/definition` result for a label written at `position`, or `null`.
 export fn label_definition(
-	docs List[Open], std StdIndex, path, source String, position Position
+	docs &List[Open], std &StdIndex, path, source &String, position &Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
@@ -214,7 +214,7 @@ export fn label_definition(
 }
 
 // The hover text of the parameter or field `name` declared at `site`.
-fn label_text(site LabelSite, name String) String? {
+fn label_text(site &LabelSite, name &String) String? {
 	declared := parse(0, site.text)
 	if not site.is_param {
 		return member_declaration_text(site.text, declared, site.start, name, false)
@@ -228,7 +228,7 @@ fn label_text(site LabelSite, name String) String? {
 
 // The `textDocument/hover` result for a label written at `position`, or `null`.
 export fn label_hover(
-	docs List[Open], std StdIndex, path, source String, position Position
+	docs &List[Open], std &StdIndex, path, source &String, position &Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
@@ -250,7 +250,7 @@ type CaseUse {
 	at, start, end Int
 }
 
-fn case_use(ast Ast, source String, offset Int) CaseUse? {
+fn case_use(ast &Ast, source &String, offset Int) CaseUse? {
 	bytes := source.view_bytes()
 	var start = offset
 	while start > 0 and is_word(bytes.get(start - 1)) { start -= 1 }
@@ -283,7 +283,7 @@ fn case_use(ast Ast, source String, offset Int) CaseUse? {
 }
 
 // The `textDocument/definition` result for a case written in a pattern.
-export fn case_definition(uri, source String, position Position) String? {
+export fn case_definition(uri, source &String, position &Position) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
 
@@ -294,7 +294,7 @@ export fn case_definition(uri, source String, position Position) String? {
 }
 
 // The `textDocument/hover` result for a case written in a pattern.
-export fn case_hover(source String, position Position) String? {
+export fn case_hover(source &String, position &Position) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
 
@@ -308,7 +308,7 @@ export fn case_hover(source String, position Position) String? {
 
 // The `textDocument/hover` result for the name of a function an interface lists: the
 // line as written, with the comment above it.
-export fn interface_member_hover(source String, position Position) String? {
+export fn interface_member_hover(source &String, position &Position) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
 

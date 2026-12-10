@@ -59,7 +59,7 @@ import (
 	Span, span_none from "@syntax/span.ms",
 )
 
-fn find_func_id(module MirModule, name String) Int {
+fn find_func_id(module &MirModule, name &String) Int {
 	for i in 0..module.funcs.length() {
 		if module.funcs[i].name == name and not module.funcs[i].is_extern { return i }
 	}
@@ -102,7 +102,7 @@ fn make_iface_slot_copy(si Int) MirFunc {
 	return f
 }
 
-fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
+fn make_iface_box_drop(module &MirModule, cty UInt32) MirFunc {
 	sp := span_none()
 	var f = mir_func_new(f"__idrop_{cty}", true, 1, [cty], MIR_TY_VOID)
 	f.param_is_var = [true]
@@ -156,7 +156,7 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 
 // Whether `ty` is completely consumed (moved and dropped) by its close hook, leaving
 // no remaining unclosed fields or container storage to free.
-fn type_fully_moved_by_close(module MirModule, ty UInt32) Bool {
+fn type_fully_moved_by_close(module &MirModule, ty UInt32) Bool {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		return si < module.structs.length() and module.structs[si].close_moves_self
@@ -173,7 +173,7 @@ fn type_fully_moved_by_close(module MirModule, ty UInt32) Bool {
 // Whether `ty` (or any owned field/element inside it) has a `fn move T.close()` hook,
 // meaning a plain `MOP_DROP` after `__struct_close_*` would double-free moved
 // resources.
-fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
+fn type_has_move_close(module &MirModule, ty UInt32, depth Int) Bool {
 	if depth >= 8 { return false }
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
@@ -237,7 +237,7 @@ fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
 // by a direct or synthesized `__struct_close_{sid}` call. Returns the active basic
 // block.
 fn emit_drop_unclosed(
-	module MirModule, var f MirFunc, bb_in, ty, val UInt32, move sp Span
+	module &MirModule, var f MirFunc, bb_in, ty, val UInt32, sp Span
 ) UInt32 {
 	var bb = bb_in
 
@@ -435,7 +435,7 @@ fn make_closure_env_free() MirFunc {
 }
 
 // Whether `ty` (or any owned struct field inside it) has a `close()` hook.
-fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
+fn type_has_close_hook(module &MirModule, ty UInt32, depth Int) Bool {
 	if depth >= 8 { return false }
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
@@ -477,7 +477,7 @@ fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
 // storage. Used by closure environment drop helpers, whose synthetic env records do not
 // carry HIR-synthesized `__struct_close_*` wrappers.
 fn emit_close_and_drop_val(
-	module MirModule, var f MirFunc, bb_in, ty, val UInt32, move sp Span
+	module &MirModule, var f MirFunc, bb_in, ty, val UInt32, sp Span
 ) UInt32 {
 	var bb = bb_in
 
@@ -630,7 +630,7 @@ fn emit_close_and_drop_val(
 	return bb
 }
 
-fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
+fn make_closure_env_drop(module &MirModule, env_ty UInt32) MirFunc {
 	sp := span_none()
 	var f = mir_func_new(f"__env_drop_{env_ty}", true, 1, [MIR_TY_INT], MIR_TY_VOID)
 	f.param_is_var = [true]

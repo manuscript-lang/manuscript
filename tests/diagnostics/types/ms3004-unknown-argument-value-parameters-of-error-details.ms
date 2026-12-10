@@ -4,7 +4,7 @@ type Impostor {
 	detail String
 }
 
-fn wrong(value Impostor) Error {
+fn wrong(value &Impostor) Error {
 	return Error(value: value)
 }
 // expect-error: MS3004 8:18 unknown argument value; parameters of Error: details, kind, message

@@ -9,7 +9,7 @@ fn two(left Int, right Int) Int {
 fn zero() Void {
     return
 }
-fn identity[T](value T) T {
+fn identity[T](value &T) T {
     return value
 }
 fn apply(transform fn(Int) Int) Int {

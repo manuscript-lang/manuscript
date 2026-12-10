@@ -12,7 +12,7 @@ type Item {
 	dist, node UInt
 }
 
-fn Item.compare(other Item) Int {
+fn Item.compare(other &Item) Int {
 	if self.dist != other.dist { return if self.dist < other.dist { -1 } else { 1 } }
 	if self.node != other.node { return if self.node < other.node { -1 } else { 1 } }
 
@@ -48,7 +48,7 @@ fn build(n, m UInt) List[List[Edge]] {
 	return adj
 }
 
-fn bfs(adj List[List[Edge]], start UInt) Int {
+fn bfs(adj &List[List[Edge]], start UInt) Int {
 	var level = List[Int]()
 	for i in 0..adj.length() {
 		level.append(-1)
@@ -80,7 +80,7 @@ fn bfs(adj List[List[Edge]], start UInt) Int {
 	return reached * 1000 + depth_sum % 1000
 }
 
-fn dijkstra(adj List[List[Edge]], start UInt) UInt {
+fn dijkstra(adj &List[List[Edge]], start UInt) UInt {
 	var dist = List[UInt]()
 	for i in 0..adj.length() {
 		dist.append(1000000000)
@@ -120,7 +120,7 @@ fn dijkstra(adj List[List[Edge]], start UInt) UInt {
 	return total % 1000003 * 1000 + far
 }
 
-fn find(parent List[UInt], x UInt) UInt {
+fn find(parent &List[UInt], x UInt) UInt {
 	var r = x
 	while parent[r] != r {
 		r = parent[r]

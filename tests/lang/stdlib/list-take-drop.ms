@@ -59,7 +59,7 @@ test "List take and drop copy payloads before changing them" {
 	expect_false(nested != [1] or lists[0] != nested or copied[0] != [1, 2])?
 }
 
-fn copy_window[T Clonable](values List[T], first, skip UInt) List[T] {
+fn copy_window[T Clonable](values &List[T], first, skip UInt) List[T] {
 	return values.take(first).drop(skip)
 }
 

@@ -16,11 +16,11 @@ These interfaces are in the prelude; importing them explicitly is rejected.
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
 interface Equal {
-    fn equals(other Self) Bool
+    fn equals(other &Self) Bool
 }
 
 interface Comparable {
-    fn compare(other Self) Int
+    fn compare(other &Self) Int
 }
 
 interface Hashable {
@@ -67,7 +67,7 @@ type CustomerKey {
     label String
 }
 
-fn CustomerKey.equals(other CustomerKey) Bool {
+fn CustomerKey.equals(other &CustomerKey) Bool {
     return self.id == other.id
 }
 

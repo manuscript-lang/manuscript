@@ -23,7 +23,7 @@ enum Status {
     Cancelled(reason String)
 }
 
-fn label(status Status) String {
+fn label(status &Status) String {
     match status {
         Open => {
             return "waiting"
@@ -37,7 +37,7 @@ fn label(status Status) String {
     }
 }
 
-fn is_open(order Order) Bool {
+fn is_open(order &Order) Bool {
     match order.status {
         Open => {
             return true
@@ -48,7 +48,7 @@ fn is_open(order Order) Bool {
     }
 }
 
-fn spent_by_customer(orders List[Order]) Map[String, Int] {
+fn spent_by_customer(orders &List[Order]) Map[String, Int] {
     var spent = Map[String, Int]()
 
     for order in orders {
@@ -96,7 +96,7 @@ fn money(cents Int) String {
     return f"{cents / 100}.{pad}{rest}"
 }
 
-fn parse_sale(line String) Sale? {
+fn parse_sale(line &String) Sale? {
     parts := line.split(",")
     if parts.length() != 2 {
         return null
@@ -108,7 +108,7 @@ fn parse_sale(line String) Sale? {
     return Sale(parts[0].clone(), cents)
 }
 
-fn totals_by_region(sales List[Sale]) Map[String, Int] {
+fn totals_by_region(sales &List[Sale]) Map[String, Int] {
     var totals = Map[String, Int]()
     for sale in sales {
         totals.add(sale.region.clone(), totals.get_or(sale.region, 0) + sale.cents)
@@ -116,7 +116,7 @@ fn totals_by_region(sales List[Sale]) Map[String, Int] {
     return totals
 }
 
-fn report(totals Map[String, Int]) List[String] {
+fn report(totals &Map[String, Int]) List[String] {
     regions := totals.keys().sorted((a, b) => a.compare(b))
     return regions.map(region => f"{region}: {money(totals.get_or(region, 0))}")
 }
@@ -152,7 +152,7 @@ type Line {
     quantity, cents Int
 }
 
-fn parse_line(text String) Line! {
+fn parse_line(text &String) Line! {
     parts := text.split(",")
     if parts.length() != 3 {
         return error(Error(f"expected name,quantity,cents: {text}", kind: "EBADMSG"))
@@ -173,7 +173,7 @@ fn parse_line(text String) Line! {
     return ok(Line(parts[0].clone(), quantity, cents))
 }
 
-fn total(lines List[String]) Int! {
+fn total(lines &List[String]) Int! {
     var sum = 0
 
     for text in lines {
@@ -199,7 +199,7 @@ fn main() Void {
 
 ## 4. One owner: borrow, `var` to change, `move` to keep, clone to copy
 
-Borrowing is the default: a plain parameter reads its argument in place and the caller keeps it. A function that changes its argument says `var` (`fn add_gift(var cart Cart)`); one that stores it says `move` (`fn archive(move cart Cart, ...)`). Calls write neither: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy and a last resort: each one allocates, so prefer a borrow, a move at the last use or a view.
+A parameter takes its argument by default (`fn archive(cart Cart, ...)`); write `&` to borrow it (`fn summary(cart &Cart)`, the caller keeps it). A function that changes its argument says `var` (`fn add_gift(var cart Cart)`). Calls write none of these: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy and a last resort: each one allocates, so prefer a borrow, a move at the last use or a view.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -208,7 +208,7 @@ type Cart {
     items List[String]
 }
 
-fn summary(cart Cart) String {
+fn summary(cart &Cart) String {
     return f"{cart.owner} has {cart.items.length()} items"
 }
 
@@ -216,7 +216,7 @@ fn add_gift(var cart Cart) Void {
     cart.items.append("gift card")
 }
 
-fn archive(move cart Cart, var history List[Cart]) Void {
+fn archive(cart Cart, var history List[Cart]) Void {
     history.append(cart)
 }
 
@@ -251,7 +251,7 @@ enum Expr {
     Neg(inner Expr)
 }
 
-fn eval(expr Expr) Int {
+fn eval(expr &Expr) Int {
     match expr {
         Num(value) => {
             return value
@@ -273,7 +273,7 @@ type Parser {
     pos UInt
 }
 
-fn Parser.at(text String) Bool {
+fn Parser.at(text &String) Bool {
     return self.pos < self.chars.length() and self.chars[self.pos] == text
 }
 
@@ -358,7 +358,7 @@ fn var Parser.sum() Expr! {
     return ok(left)
 }
 
-fn calculate(text String) Int! {
+fn calculate(text &String) Int! {
     var parser = Parser(text.chars().clone(), 0)
     expr := parser.sum()?
     return ok(eval(expr))
@@ -390,7 +390,7 @@ type Point {
     row, col Int
 }
 
-fn neighbors(grid List[String], at Point) List[Point] {
+fn neighbors(grid &List[String], at &Point) List[Point] {
     var found = List[Point]()
 
     for step in [Point(-1, 0), Point(1, 0), Point(0, -1), Point(0, 1)] {
@@ -407,7 +407,7 @@ fn neighbors(grid List[String], at Point) List[Point] {
     return found
 }
 
-fn shortest(grid List[String], start, goal Point) Int? {
+fn shortest(grid &List[String], start, goal &Point) Int? {
     var distance = Map[String, Int]()
     var queue = [start.clone()]
     var head UInt = 0
@@ -464,13 +464,13 @@ type Shop {
     log List[String]
 }
 
-fn var Shop.add(sku String, qty Int) String {
+fn var Shop.add(sku &String, qty Int) String {
     total := self.stock.get_or(sku, 0) + qty
     self.stock.add(sku.clone(), total)
     return f"ok {sku} stock={total}"
 }
 
-fn var Shop.take(sku String, qty Int) String {
+fn var Shop.take(sku &String, qty Int) String {
     have := self.stock.get_or(sku, 0)
     if qty > have {
         return f"error: only {have} of {sku}"
@@ -480,7 +480,7 @@ fn var Shop.take(sku String, qty Int) String {
     return f"ok {sku} stock={have - qty}"
 }
 
-fn run_command(var shop Shop, line String) String {
+fn run_command(var shop Shop, line &String) String {
     words := line.split(" ")
     qty := words.get_or(2, "").parse_int()
     if words.length() != 3 or qty == null {
@@ -539,7 +539,7 @@ fn Circle.area() Float => 3.0 * self.radius * self.radius
 
 fn Circle.name() String => "circle"
 
-fn largest[T](hold items List[T], score fn(T) Float) &T? {
+fn largest[T](hold items &List[T], score fn(&T) Float) &T? {
     var best_at UInt? = null
     var best_score = -1.0
 
@@ -559,7 +559,7 @@ fn largest[T](hold items List[T], score fn(T) Float) &T? {
     return items[best_at or 0]
 }
 
-fn describe(shape Shape) String {
+fn describe(shape &Shape) String {
     return f"{shape.name()} with area {shape.area()}"
 }
 
@@ -587,7 +587,7 @@ import (
     collect from "@std/io/streams.ms",
 )
 
-fn word_counts(text List[String]) Map[String, Int] {
+fn word_counts(text &List[String]) Map[String, Int] {
     var counts = Map[String, Int]()
     for line in text {
         for word in line.split(" ").filter(w => not w.is_empty()) {
@@ -626,7 +626,7 @@ type Config {
 }
 
 // ms: allow_effect std.fs.read
-fn load(path String) Config! {
+fn load(path &String) Config! {
     bytes := read_file(path, max_bytes: 65536).wait()?
     text := ok_or(bytes.decode_utf8(), Error(f"{path} is not UTF-8", kind: "EBADMSG"))?
     return parse[Config](text)
@@ -658,7 +658,7 @@ import (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.clock.read
-fn count_orders(path String) UInt! {
+fn count_orders(path &String) UInt! {
     file := open(path)?
     rows := collect(lines(file.reader()?))?
     if rows.is_empty() {
@@ -685,12 +685,12 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn count_rows(text String) UInt {
+fn count_rows(text &String) UInt {
     return text.split("\n").filter(line => not line.is_empty()).length()
 }
 
 // ms: allow_effect std.fs.read
-fn run(paths List[String]) UInt! {
+fn run(paths &List[String]) UInt! {
     reads := paths.map(path => read_file(path))
     files := wait_all(reads)?
     var rows UInt = 0
@@ -724,7 +724,7 @@ fn shipping(subtotal Int) Int {
     return 500
 }
 
-fn order_total(prices List[Int]) Int {
+fn order_total(prices &List[Int]) Int {
     subtotal := prices.sum()
     return subtotal + shipping(subtotal)
 }

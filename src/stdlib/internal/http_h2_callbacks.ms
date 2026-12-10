@@ -209,7 +209,7 @@ fn queue_head(st Ptr[NgH2State], stream_id Int32, has_end Bool) CInt {
 }
 
 fn on_headers_frame(
-	st Ptr[NgH2State], frame Ptr[Void], hd NgFrameHd, has_end Bool
+	st Ptr[NgH2State], frame Ptr[Void], hd &NgFrameHd, has_end Bool
 ) CInt {
 	hp Ptr[NgHeaders] := frame
 	cat := hp.read().cat.to_int()

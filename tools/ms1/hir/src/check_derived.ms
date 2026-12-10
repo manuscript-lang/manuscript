@@ -34,7 +34,7 @@ type CheckerFn {
 }
 
 // Writes the body of a derived function: `params` are its parameter locals, in order.
-export type DeriveBody = fn(var Checker, UInt32, List[UInt32], Span) UInt32
+export type DeriveBody = fn(var Checker, UInt32, &List[UInt32], &Span) UInt32
 
 fn leave_fn(var cx Checker) CheckerFn {
 	saved := CheckerFn(
@@ -66,7 +66,7 @@ fn leave_fn(var cx Checker) CheckerFn {
 	return saved
 }
 
-fn return_to_fn(var cx Checker, move saved CheckerFn) Void {
+fn return_to_fn(var cx Checker, saved CheckerFn) Void {
 	cx.locals = saved.locals
 	cx.local_names = saved.local_names
 	cx.local_sites = saved.local_sites
@@ -89,8 +89,8 @@ fn return_to_fn(var cx Checker, move saved CheckerFn) Void {
 // node the call owns); `ret` is its result type, `param_names` name its parameters.
 // `body` writes the function the first time `ty` asks for `kind`.
 export fn derived_call(
-	var cx Checker, kind String, ty, ret UInt32, param_names List[String],
-	body DeriveBody, args List[UInt32], move span Span
+	var cx Checker, kind &String, ty, ret UInt32, param_names &List[String],
+	body &DeriveBody, args &List[UInt32], span Span
 ) UInt32 {
 	name := f"__derive_{kind}_{ty}"
 	known := cx.method_fns.get(name)
@@ -109,8 +109,8 @@ export fn derived_call(
 }
 
 export fn derive_fn(
-	var cx Checker, name String, ty, ret UInt32, param_names List[String],
-	body DeriveBody, move span Span
+	var cx Checker, name &String, ty, ret UInt32, param_names &List[String],
+	body &DeriveBody, span Span
 ) UInt32 {
 	fid := cx.hir.funcs.length().to_uint32() or 0
 	ptypes := param_names.map(_n => ty)

@@ -49,7 +49,7 @@ PARAMETER Int := 8
 ENUM_MEMBER Int := 9
 TYPE_PARAMETER Int := 10
 
-fn is_capitalized(name String) Bool {
+fn is_capitalized(name &String) Bool {
 	first := name.view_bytes().get(0)
 	return first >= 65 and first <= 90
 }
@@ -58,20 +58,20 @@ fn is_keyword(kind UInt8) Bool {
 	return kind >= 10 and kind <= 37 and kind != TK_FROM and kind != TK_NULL
 }
 
-fn word(source String, tokens TokenList, i Int) String {
+fn word(source &String, tokens &TokenList, i Int) String {
 	if i < 0 or i >= tokens.kinds.length() { return "" }
 	return source.slice(tokens.starts[i].to_int(), tokens.ends[i].to_int())
 }
 
 // The first token after `i` that is not a line break, or -1.
-fn next_token(tokens TokenList, i Int) Int {
+fn next_token(tokens &TokenList, i Int) Int {
 	var at = i + 1
 	while at < tokens.kinds.length() and tokens.kinds[at] == TK_NEWLINE { at += 1 }
 	return if at < tokens.kinds.length() { at } else { -1 }
 }
 
 // What a top-level declaration written at `at` is: a function, a constant or a type.
-fn top_kind(ast Ast, at Int) Int {
+fn top_kind(ast &Ast, at Int) Int {
 	for decl in ast.decls {
 		span := ast.span(decl)
 		if at < span.start.to_int() or at >= span.end.to_int() { continue }
@@ -88,7 +88,7 @@ fn top_kind(ast Ast, at Int) Int {
 
 // Whether the name at token `i` of `fn [mode] Name` is a receiver: `.` or type
 // parameters and then `.` follow it.
-fn is_receiver(source String, tokens TokenList, i Int) Bool {
+fn is_receiver(source &String, tokens &TokenList, i Int) Bool {
 	var at = next_token(tokens, i)
 
 	if at >= 0 and tokens.kinds[at] == TK_LBRACKET {
@@ -106,7 +106,7 @@ fn is_receiver(source String, tokens TokenList, i Int) Bool {
 }
 
 // Whether token `i` follows `fn`, with a mode word between at most.
-fn follows_fn(source String, tokens TokenList, i Int) Bool {
+fn follows_fn(source &String, tokens &TokenList, i Int) Bool {
 	if i >= 1 and tokens.kinds[i - 1] == TK_FN { return true }
 
 	if i >= 2 and tokens.kinds[i - 2] == TK_FN {
@@ -118,7 +118,7 @@ fn follows_fn(source String, tokens TokenList, i Int) Bool {
 }
 
 // `move` and `hold` are keywords only before a name, `var` or `fn`.
-fn is_mode_keyword(source String, tokens TokenList, i Int) Bool {
+fn is_mode_keyword(source &String, tokens &TokenList, i Int) Bool {
 	text := word(source, tokens, i)
 	if text != "move" and text != "hold" and text != "opaque" { return false }
 
@@ -138,7 +138,7 @@ fn is_mode_keyword(source String, tokens TokenList, i Int) Bool {
 
 // The legend index of the name at token `i`.
 fn name_kind(
-	source String, tokens TokenList, i Int, ast Ast, known Map[Int, Occurrence]
+	source &String, tokens &TokenList, i Int, ast &Ast, known &Map[Int, Occurrence]
 ) Int {
 	name := word(source, tokens, i)
 	at := tokens.starts[i].to_int()
@@ -199,7 +199,7 @@ fn name_kind(
 }
 
 // The `textDocument/semanticTokens/full` result.
-export fn semantic_tokens(source String) String {
+export fn semantic_tokens(source &String) String {
 	tokens := lex(0, source).tokens
 	ast := parse(0, source)
 	var known = Map[Int, Occurrence]()

@@ -6,11 +6,11 @@ type Src {
 	choices List[Int]
 }
 
-fn step(move s Src) Src {
+fn step(s Src) Src {
 	return s
 }
 
-fn grow(move s Src, extra Int) Src {
+fn grow(s Src, extra Int) Src {
 	var next = s.choices.clone()
 	next.append(extra)
 	return Src(next)

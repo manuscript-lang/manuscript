@@ -18,13 +18,13 @@ fn mk(n UInt) Big {
 	return Big("a name that is long enough to live on the heap", xs)
 }
 
-fn id(hold b Big) &Big => b
+fn id(hold b &Big) &Big => b
 
-fn pass[T](hold x T) &T => x
+fn pass[T](hold x &T) &T => x
 
 fn hold Big.me() &Big => return self
 
-fn first_of(b Big) UInt {
+fn first_of(b &Big) UInt {
 	return b.items[0]
 }
 

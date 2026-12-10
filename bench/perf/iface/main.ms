@@ -8,11 +8,11 @@ import (
 
 // ns per interface call. One line per case: `name ns checksum`.
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn report(name String, n Int, start Instant, sum Int) Void {
+fn report(name &String, n Int, start &Instant, sum Int) Void {
 	ns := monotonic().difference(start).to_nanoseconds()
 	say(f"{name} {ns.to_float() / n.to_float()} {sum}\n")
 }
@@ -45,7 +45,7 @@ fn make_scale(k Int) Step {
 	return Scale(k: k)
 }
 
-fn run_through(s Step, n Int) Int {
+fn run_through(s &Step, n Int) Int {
 	var total = 0
 	for i in 0..n {
 		total += s.apply(i)

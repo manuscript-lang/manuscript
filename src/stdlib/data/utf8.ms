@@ -15,7 +15,7 @@ No normalization or replacement is applied.
 // Tests the entire byte sequence for strict, shortest UTF-8 without allocating decoded
 // text. Empty bytes are valid. Surrogates, overlong sequences, out-of-range scalars and
 // incomplete sequences are invalid.
-export fn is_valid(data Bytes) Bool {
+export fn is_valid(data &Bytes) Bool {
 	n := data.length()
 	var at UInt = 0
 
@@ -84,7 +84,7 @@ fn second_high(lead Int) Int {
 
 // Decodes the scalar starting at start using only bytes before stop.
 // Returns the scalar, INCOMPLETE when the bytes seen are a proper prefix, or INVALID.
-fn decode_at(data Bytes, start, stop UInt) Int {
+fn decode_at(data &Bytes, start, stop UInt) Int {
 	if start >= stop { return INCOMPLETE }
 
 	lead := data.get(start).to_int()
@@ -127,7 +127,7 @@ fn continuation_ok(byte, lead Int, step UInt) Bool {
 
 // Finds the scalar that ends at stop by trying each possible start, shortest suffix
 // first.
-fn decode_ending(data Bytes, stop UInt) Int {
+fn decode_ending(data &Bytes, stop UInt) Int {
 	var incomplete = stop == 0
 
 	for width in 1..(stop.min(4) + 1) {
@@ -153,7 +153,7 @@ Decodes only the scalar beginning at absolute byte offset at (zero by default).
 Later malformed bytes do not invalidate an earlier scalar. End of input returns Incomplete.
 Requires at <= data.length(); an offset past the end faults.
 */
-export fn decode_first(data Bytes, at UInt = 0) Utf8Decode {
+export fn decode_first(data &Bytes, at UInt = 0) Utf8Decode {
 	if at > data.length() {
 		panic("utf8.decode_first: at must be between zero and the byte length")
 	}
@@ -165,7 +165,7 @@ Decodes only the scalar ending at exclusive absolute byte offset end, or at the 
 Earlier malformed bytes do not invalidate a valid final scalar. An empty prefix returns Incomplete.
 Requires end <= data.length(); an offset past the end faults. A trailing proper prefix of a scalar returns Incomplete.
 */
-export fn decode_last(data Bytes, end UInt?) Utf8Decode {
+export fn decode_last(data &Bytes, end UInt?) Utf8Decode {
 	stop := end or data.length()
 	if stop > data.length() {
 		panic("utf8.decode_last: end must be between zero and the byte length")

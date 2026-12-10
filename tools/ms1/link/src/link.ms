@@ -43,7 +43,7 @@ export type LinkTuning {
 	strip, quick Bool = false
 }
 
-export fn link_tuning(level String) LinkTuning {
+export fn link_tuning(level &String) LinkTuning {
 	return LinkTuning(strip: level == "minsizerel", quick: level == "debug")
 }
 
@@ -54,34 +54,34 @@ export type LinkRequest {
 	temporary Bool = false
 }
 
-fn is_arm64(arch String) Bool {
+fn is_arm64(arch &String) Bool {
 	return arch == "arm64" or arch == "aarch64"
 }
 
-fn darwin_arch_name(arch String) String {
+fn darwin_arch_name(arch &String) String {
 	if is_arm64(arch) { return "arm64" }
 	return "x86_64"
 }
 
-fn directory_with_separator(path String) String {
+fn directory_with_separator(path &String) String {
 	slash := path.last_index_of("/")
 	if slash == null { return "" }
 
 	return path.view(0, slash + 1).clone()
 }
 
-fn has_extension(path String) Bool {
+fn has_extension(path &String) Bool {
 	name := basename(path)
 	return name.index_of(".") != null
 }
 
-fn is_runtime_symbol(name String) Bool {
+fn is_runtime_symbol(name &String) Bool {
 	return name.starts_with("msrt_") or name.starts_with("msstd_")
 }
 
 // Formats actionable linker failure advice from `lld` output (mirrors link_job.c &
 // link_linux.c).
-export fn format_link_advice(detail String, is_linux, musl Bool) String {
+export fn format_link_advice(detail &String, is_linux, musl Bool) String {
 	marker := "undefined symbol: "
 	marker_len := marker.length()
 	var pos = 0
@@ -128,7 +128,7 @@ export fn format_link_advice(detail String, is_linux, musl Bool) String {
 
 // Builds `lld` argument vector for Linux amd64/arm64 (glibc 2.28 stubs or static musl).
 export fn build_linux_args(
-	options LinkOptions, req LinkRequest, arch, stubs_dir String
+	options &LinkOptions, req &LinkRequest, arch, stubs_dir &String
 ) List[String] {
 	var args = [
 		"-flavor", "gnu", "--gc-sections", "--eh-frame-hdr", "--build-id=sha1", "-o",
@@ -183,7 +183,7 @@ export fn build_linux_args(
 }
 
 // Checks whether all object inputs live in the same parent directory.
-export fn objects_single_dir(req LinkRequest) Bool {
+export fn objects_single_dir(req &LinkRequest) Bool {
 	first := directory_with_separator(req.object)
 	for input in req.inputs {
 		if input.ends_with(".o") and directory_with_separator(input) != first {
@@ -195,7 +195,7 @@ export fn objects_single_dir(req LinkRequest) Bool {
 
 // Builds `lld` argument vector for macOS amd64/arm64 using generated TBD v4 SDK stubs.
 export fn build_macos_args(
-	options LinkOptions, req LinkRequest, arch, scratch_dir String
+	options &LinkOptions, req &LinkRequest, arch, scratch_dir &String
 ) List[String] {
 	var args = [
 		"-flavor", "darwin", "-arch", darwin_arch_name(arch), "-platform_version",
@@ -242,7 +242,7 @@ fn windows_libraries() List[String] {
 // Builds `lld` argument vector for Windows amd64/arm64 over mingw-w64 CRT and import
 // libs.
 export fn build_windows_args(
-	options LinkOptions, req LinkRequest, arch String
+	options &LinkOptions, req &LinkRequest, arch &String
 ) List[String] {
 	machine := if is_arm64(arch) { "arm64pe" } else { "i386pep" }
 	var args = [
@@ -264,7 +264,7 @@ export fn build_windows_args(
 }
 
 // Quotes one argument for lld's response-file parser (Windows vs POSIX rules).
-export fn quote_rsp_arg(arg String, windows Bool) String {
+export fn quote_rsp_arg(arg &String, windows Bool) String {
 	raw := arg.to_bytes()
 	var out = BytesBuilder()
 	out.append(34)
@@ -303,7 +303,7 @@ export fn quote_rsp_arg(arg String, windows Bool) String {
 	return out.build().decode_utf8() or arg.clone()
 }
 
-fn run_lld(lld String, args List[String], output String, is_linux, musl Bool) Void! {
+fn run_lld(lld &String, args &List[String], output &String, is_linux, musl Bool) Void! {
 	var run_args = args.clone()
 	var rsp_path = ""
 	total_bytes := args.map(a => a.length() + 1).sum()
@@ -339,7 +339,7 @@ fn run_lld(lld String, args List[String], output String, is_linux, musl Bool) Vo
 	)
 }
 
-fn absolute_posix(path String) String {
+fn absolute_posix(path &String) String {
 	if path.starts_with("/") { return path.clone() }
 
 	cwd := canonicalize(".").get_or(".")
@@ -348,7 +348,7 @@ fn absolute_posix(path String) String {
 
 // Copies `path` into `dir` under the hash of its bytes, so the same object has the same
 // name wherever it was built.
-fn stage_object(dir, path String) String! {
+fn stage_object(dir, path &String) String! {
 	bytes := read_file(path).wait()?
 	staged := join([dir.clone(), f"{hex_encode(sha256(bytes))}.o"])
 	write_file(staged, bytes, replace: true).wait()?
@@ -360,7 +360,7 @@ fn stage_object(dir, path String) String! {
 // the binary differ between two builds of the same program. Staging them in one
 // directory under content names lets `-oso_prefix` leave only those names in the
 // binary.
-fn stage_debug_objects(scratch String, req LinkRequest) LinkRequest! {
+fn stage_debug_objects(scratch &String, req &LinkRequest) LinkRequest! {
 	dir := join([scratch.clone(), "objects"])
 	create_directory(dir, recursive: true)?
 
@@ -381,7 +381,7 @@ fn stage_debug_objects(scratch String, req LinkRequest) LinkRequest! {
 	))
 }
 
-fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
+fn link_macos(options &LinkOptions, req &LinkRequest, arch &String) Void! {
 	scratch := temporary_directory("ms-sdk-")?
 	var symbols = new_macho_symbols()
 	obj_bytes := read_file(req.object).wait()
@@ -458,7 +458,7 @@ fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 	void remove(scratch, recursive: true)
 }
 
-fn link_windows(options LinkOptions, req LinkRequest, arch String) Void! {
+fn link_windows(options &LinkOptions, req &LinkRequest, arch &String) Void! {
 	args := build_windows_args(options, req, arch)
 	run_lld(options.lld, args, req.output, false, false)?
 
@@ -475,7 +475,7 @@ fn link_windows(options LinkOptions, req LinkRequest, arch String) Void! {
 }
 
 // Links `req.object` and `req.inputs` into `req.output` using child `lld`.
-export fn link_executable(options LinkOptions, req LinkRequest) Void! {
+export fn link_executable(options &LinkOptions, req &LinkRequest) Void! {
 	target_os := options.target_os or os()
 	target_arch := options.target_arch.clone() or system_info().architecture
 	if target_os == Os.Macos {
@@ -495,7 +495,7 @@ export fn link_executable(options LinkOptions, req LinkRequest) Void! {
 }
 
 // Reads `<runtime_dir>/archives` and returns runtime archive paths for `lld`.
-export fn runtime_link_args(runtime_dir String) List[String]! {
+export fn runtime_link_args(runtime_dir &String) List[String]! {
 	manifest := join([runtime_dir.clone(), "archives"])
 	if not exists(manifest).get_or(false) {
 		return error(Error(f"runtime archives manifest not found: {manifest}"))
@@ -520,7 +520,7 @@ fn lld_filename() String {
 	return "lld"
 }
 
-fn upward_ms_root(start String) String? {
+fn upward_ms_root(start &String) String? {
 	var dir = canonicalize(start).get_or(start.clone())
 
 	for _step in 0..32 {
@@ -555,7 +555,7 @@ fn discover_ms_root() String? {
 	return upward_ms_root(".")
 }
 
-fn resolve_lld(lld_path String) String {
+fn resolve_lld(lld_path &String) String {
 	if not lld_path.is_empty() {
 		if os() == Os.Windows and not exists(lld_path).get_or(false) {
 			with_exe := f"{lld_path}.exe"
@@ -575,7 +575,7 @@ fn resolve_lld(lld_path String) String {
 	return lld_filename()
 }
 
-fn resolve_files_dir(lld String, inputs List[String]) String {
+fn resolve_files_dir(lld &String, inputs &List[String]) String {
 	if lld.contains("/") or lld.contains("\\") {
 		from_lld := join([dirname(dirname(lld)), "files"])
 		if exists(from_lld).get_or(false) { return from_lld }
@@ -594,7 +594,7 @@ fn resolve_files_dir(lld String, inputs List[String]) String {
 	return ""
 }
 
-fn has_glibc_compat(inputs List[String]) Bool {
+fn has_glibc_compat(inputs &List[String]) Bool {
 	for item in inputs {
 		if item.ends_with("libms_glibc_compat.a") { return true }
 	}
@@ -604,8 +604,8 @@ fn has_glibc_compat(inputs List[String]) Bool {
 // Links one or more object files already on disk (such as cached `.o` entries) into
 // `output`.
 export fn link_object_files(
-	objects List[String], output, lld_path String, extra_libs List[String],
-	tuning LinkTuning
+	objects &List[String], output, lld_path &String, extra_libs &List[String],
+	tuning &LinkTuning
 ) Void! {
 	if objects.is_empty() {
 		return error(Error("link_object_files: at least one object file is required"))
@@ -652,7 +652,7 @@ export fn link_object_files(
 // Backwards-compatible wrapper called by `tools/ms1/cli/src/main.ms`. `extra_libs`
 // holds the files to link, plus the `--static` marker that chooses musl.
 export fn link_objects(
-	obj Bytes, output, lld_path String, extra_libs List[String], tuning LinkTuning
+	obj &Bytes, output, lld_path &String, extra_libs &List[String], tuning &LinkTuning
 ) Void! {
 	obj_path := f"{output}.o"
 	write_file(obj_path, obj, replace: true).wait()?
@@ -662,6 +662,6 @@ export fn link_objects(
 	return res
 }
 
-export fn link_object(obj Bytes, output, lld_path String) Void! => link_objects(
+export fn link_object(obj &Bytes, output, lld_path &String) Void! => link_objects(
 	obj, output, lld_path, List[String](), LinkTuning()
 )

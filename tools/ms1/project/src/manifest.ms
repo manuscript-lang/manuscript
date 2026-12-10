@@ -19,7 +19,7 @@ export type Manifest {
 	link_files List[String] = []
 }
 
-export fn as_str(v TomlValue?) String? {
+export fn as_str(v &TomlValue?) String? {
 	if v == null { return null }
 
 	match v {
@@ -28,7 +28,7 @@ export fn as_str(v TomlValue?) String? {
 	}
 }
 
-export fn as_table(v TomlValue?) Map[String, TomlValue]? {
+export fn as_table(v &TomlValue?) Map[String, TomlValue]? {
 	if v == null { return null }
 
 	match v {
@@ -37,7 +37,7 @@ export fn as_table(v TomlValue?) Map[String, TomlValue]? {
 	}
 }
 
-fn as_str_list(v TomlValue?) List[String] {
+fn as_str_list(v &TomlValue?) List[String] {
 	var out = List[String]()
 	if v == null { return out }
 
@@ -54,11 +54,11 @@ fn as_str_list(v TomlValue?) List[String] {
 	return out
 }
 
-fn canon_path(path String) String => canonicalize(path).get_or(normalize(path))
+fn canon_path(path &String) String => canonicalize(path).get_or(normalize(path))
 
 // The member manifests one `members` entry names: a directory, or every subdirectory
 // with an `ms.toml` for `dir/*`.
-fn member_manifests(root, pattern String) List[String] {
+fn member_manifests(root, pattern &String) List[String] {
 	if not pattern.ends_with("/*") {
 		return [normalize(join([root.clone(), pattern.clone(), "ms.toml"]))]
 	}
@@ -76,7 +76,7 @@ fn member_manifests(root, pattern String) List[String] {
 	return found
 }
 
-export fn load_manifest(manifest_path String) Manifest! {
+export fn load_manifest(manifest_path &String) Manifest! {
 	canon := canon_path(manifest_path)
 	root := dirname(canon)
 	raw := read_file(canon).wait()?
@@ -142,7 +142,7 @@ export fn load_manifest(manifest_path String) Manifest! {
 }
 
 // Walks upward from `start_dir` to find the nearest enclosing `ms.toml`.
-export fn find_enclosing_manifest(start_dir String) String? {
+export fn find_enclosing_manifest(start_dir &String) String? {
 	var cur = canon_path(start_dir)
 
 	for _step in 0..32 {
@@ -160,7 +160,7 @@ export fn find_enclosing_manifest(start_dir String) String? {
 
 // The native files the project that holds `file` (an `ms.toml`, a directory, or a
 // source file) links in; empty without a manifest.
-export fn project_link_files(file String) List[String] {
+export fn project_link_files(file &String) List[String] {
 	absolute := canon_path(file)
 	candidate := if absolute.ends_with("ms.toml") {
 		absolute

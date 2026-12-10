@@ -12,7 +12,7 @@ import (
 // test the watch is registered, reads events until `last` shows up, tells the test
 // again (a `rescan` event also counts, since a full queue reports the root
 // instead of the events it dropped), then waits for more inside the native watcher.
-fn follow(root, last String, move seen WriteStream[Int]) Void! {
+fn follow(root, last &String, seen WriteStream[Int]) Void! {
 	var events = watch(root, recursive: true, options: WatchOptions(max_events: 4096))?
 	var out = seen
 	out.write(0)?

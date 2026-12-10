@@ -4,23 +4,23 @@ import expect_equal from "@std/test/test.ms"
 
 // A function that relays the error of a borrowed Result copies it with `.clone()`: the
 // argument stays with its owner and the result is owned.
-fn grow(value String!) String! {
+fn grow(value &String!) String! {
 	output := value.clone()?
 	return ok(output + "x")
 }
 
-fn heap(label String, n Int) String {
+fn heap(label &String, n Int) String {
 	return f"{label}-a-string-long-enough-to-live-on-the-heap-{n}-aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 
-fn by_match(value String!) UInt {
+fn by_match(value &String!) UInt {
 	match grow(value) {
 		ok(text) => return text.length()
 		error(cause) => return cause.message.length()
 	}
 }
 
-fn by_binding(value String!) UInt {
+fn by_binding(value &String!) UInt {
 	result := grow(value)
 
 	match result {
@@ -29,17 +29,17 @@ fn by_binding(value String!) UInt {
 	}
 }
 
-fn relay(value String!) String! {
+fn relay(value &String!) String! {
 	text := grow(value)?
 	return ok(text + "y")
 }
 
-fn pass_on(value String!) String! {
+fn pass_on(value &String!) String! {
 	text := grow(value)?
 	return ok(text)
 }
 
-fn describe(value String!) String {
+fn describe(value &String!) String {
 	return f"{grow(value)}"
 }
 

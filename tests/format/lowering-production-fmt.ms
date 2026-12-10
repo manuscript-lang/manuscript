@@ -11,12 +11,12 @@ fn Resource.close() Void! => return ok()
 
 fn empty(value Int) Int => value
 
-fn kept(resource Resource) Int {
+fn kept(resource &Resource) Int {
 	void resource
 	return 1
 }
 
-fn ints(left, right, limit Int, resource Resource) Int {
+fn ints(left, right, limit Int, resource &Resource) Int {
 	void resource
 
 	var count = 0
@@ -26,7 +26,7 @@ fn ints(left, right, limit Int, resource Resource) Int {
 	return count
 }
 
-fn floats(left, right Float, limit Int, resource Resource) Int {
+fn floats(left, right Float, limit Int, resource &Resource) Int {
 	void resource
 
 	var count = 0
@@ -36,7 +36,7 @@ fn floats(left, right Float, limit Int, resource Resource) Int {
 	return count
 }
 
-fn bools(left, right Bool, limit Int, resource Resource) Int {
+fn bools(left, right Bool, limit Int, resource &Resource) Int {
 	void resource
 
 	var count = 0
@@ -46,7 +46,7 @@ fn bools(left, right Bool, limit Int, resource Resource) Int {
 	return count
 }
 
-fn strings(left, right String, limit Int, resource Resource) Int {
+fn strings(left, right &String, limit Int, resource &Resource) Int {
 	void resource
 
 	var count = 0

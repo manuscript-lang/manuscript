@@ -18,7 +18,7 @@ import (
 	recv, send from "./support/conn.ms",
 )
 
-fn handle(request HttpRequest) HttpResponse {
+fn handle(request &HttpRequest) HttpResponse {
 	if request.path == "/hold" {
 		started := monotonic()
 		while monotonic().difference(started).to_milliseconds() < 400 {
@@ -29,7 +29,7 @@ fn handle(request HttpRequest) HttpResponse {
 	return HttpResponse(200, f"ok {request.path} done\n".to_bytes())
 }
 
-fn ask(var conn Connection, path String) Void! {
+fn ask(var conn Connection, path &String) Void! {
 	return send(conn, f"GET {path} HTTP/1.1\r\nHost: t\r\n\r\n")
 }
 

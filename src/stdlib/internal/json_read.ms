@@ -43,7 +43,7 @@ type Bounds {
 	max_b, max_d, max_v Int
 }
 
-fn negative_bound(b Bounds) Bool {
+fn negative_bound(b &Bounds) Bool {
 	if b.has_b and b.max_b < 0 { return true }
 	if b.has_d and b.max_d < 0 { return true }
 
@@ -51,11 +51,11 @@ fn negative_bound(b Bounds) Bool {
 }
 
 // Whether a text of `len` bytes exceeds the length limit or the caller's bound.
-fn too_long(len UInt, b Bounds) Bool {
+fn too_long(len UInt, b &Bounds) Bool {
 	return len > STRING_MAX_LENGTH or (b.has_b and len > (b.max_b.to_uint64() or 0))
 }
 
-fn check_limits(len UInt, b Bounds) LimitsResult {
+fn check_limits(len UInt, b &Bounds) LimitsResult {
 	if negative_bound(b) {
 		return LimitsResult(
 			status: MS_STATUS_INVALID_INPUT, max_depth: 0, max_values: 0

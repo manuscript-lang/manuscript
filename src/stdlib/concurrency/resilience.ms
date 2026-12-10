@@ -64,9 +64,9 @@ Runs `operation` until it succeeds, `retryable` rejects its error, or `policy.at
 Waiting uses `sleep`, so cancelling the task ends the wait. The operation always runs once, so a policy with fewer than one attempt still runs it once.
 */
 export fn retry[T](
-	policy RetryPolicy,
+	policy &RetryPolicy,
 	operation fn(Int) T!,
-	retryable(fn(Error) Bool)? = null
+	retryable & (fn(&Error) Bool)? = null
 ) T! {
 	var attempt = 1
 
@@ -80,14 +80,14 @@ export fn retry[T](
 	}
 }
 
-fn retry_wanted[T](retryable(fn(Error) Bool)?, result T!) Bool {
+fn retry_wanted[T](retryable & (fn(&Error) Bool)?, result &T!) Bool {
 	accepts := retryable
 	if accepts == null { return true }
 
 	return accepts(result.err())
 }
 
-fn jittered(policy RetryPolicy, attempt Int) Duration {
+fn jittered(policy &RetryPolicy, attempt Int) Duration {
 	wait := policy.wait_after(attempt)
 	if not policy.jitter { return wait }
 
@@ -248,10 +248,10 @@ fn var CircuitBreaker.call[T](operation fn() T!) T! {
 // print(doubled.length())
 // ```
 export fn map_concurrent[T, U](
-	items List[T],
+	items &List[T],
 	limit UInt,
-	move work fn(T) U,
-	site String = caller_frame()
+	move work fn(&T) U,
+	site &String = caller_frame()
 ) List[U]! {
 	if limit == 0 {
 		return error(Error(
@@ -290,7 +290,7 @@ export fn map_concurrent[T, U](
 }
 
 // Internal: the results of `work` for a single worker's items.
-fn stripe_results[T, U](items List[T], work fn(T) U) List[U]! {
+fn stripe_results[T, U](items &List[T], work fn(&T) U) List[U]! {
 	var out = List[U](reserve: items.length())
 	for item in items {
 		out.append(work(item))

@@ -210,7 +210,7 @@ fn fold_int_op(
 }
 
 fn fold_cmp_op(
-	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, ints Map[UInt32, Int],
+	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, ints &Map[UInt32, Int],
 	var bools Map[UInt32, Int]
 ) Void {
 	l_ty := f.tys[la.to_int()]
@@ -289,7 +289,7 @@ fn fold_bool_op(
 }
 
 fn fold_wrapper_and_agg(
-	var f MirFunc, enums List[MirEnum], id UInt32, op UInt8, la, rb UInt32, var ints,
+	var f MirFunc, enums &List[MirEnum], id UInt32, op UInt8, la, rb UInt32, var ints,
 	bools Map[UInt32, Int], var subst List[UInt32]
 ) Void {
 	if la == MIR_NONE { return }
@@ -384,7 +384,7 @@ fn fold_wrapper_and_agg(
 }
 
 fn fold_inst(
-	var f MirFunc, enums List[MirEnum], id UInt32, cur_blk Int, addr_taken List[Bool],
+	var f MirFunc, enums &List[MirEnum], id UInt32, cur_blk Int, addr_taken &List[Bool],
 	var last_store List[UInt32], var last_store_blk List[Int], var ints,
 	bools Map[UInt32, Int], var subst List[UInt32]
 ) Void {
@@ -496,7 +496,7 @@ fn fold_inst(
 	}
 }
 
-export fn collect_addr_taken(f MirFunc) List[Bool] {
+export fn collect_addr_taken(f &MirFunc) List[Bool] {
 	n := f.local_types.length()
 	var addr_taken = f.local_types.map(t => false)
 	for p in 0..f.param_is_var.length() {
@@ -518,7 +518,7 @@ export fn collect_addr_taken(f MirFunc) List[Bool] {
 	return addr_taken
 }
 
-export fn forward_fold(var f MirFunc, enums List[MirEnum]) Void {
+export fn forward_fold(var f MirFunc, enums &List[MirEnum]) Void {
 	if f.blocks.is_empty() { return }
 
 	addr_taken := collect_addr_taken(f)

@@ -9,7 +9,7 @@ type Page {
 	names List[String]
 }
 
-fn total(xs List[Int]) Int {
+fn total(xs &List[Int]) Int {
 	var s = 0
 	for x in xs {
 		s += x
@@ -17,15 +17,15 @@ fn total(xs List[Int]) Int {
 	return s
 }
 
-fn window(xs List[Int], a, b UInt) Int {
+fn window(xs &List[Int], a, b UInt) Int {
 	return total(xs.slice(a, b).get())
 }
 
-fn keep_window(xs List[Int], a, b UInt) List[Int] {
+fn keep_window(xs &List[Int], a, b UInt) List[Int] {
 	return xs.slice(a, b).get().clone()
 }
 
-fn names_of(m Map[String, Int]) List[String] {
+fn names_of(m &Map[String, Int]) List[String] {
 	return m.keys().clone()
 }
 

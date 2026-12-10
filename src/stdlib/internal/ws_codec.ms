@@ -75,7 +75,7 @@ export type WsDecoder {
 	message BytesBuilder
 }
 
-fn var WsDecoder.push(data Bytes) Void {
+fn var WsDecoder.push(data &Bytes) Void {
 	n := self.input.length()
 
 	if self.start > 0 and self.start == n {
@@ -105,7 +105,7 @@ fn WsDecoder.byte_at(offset UInt) Int {
 	return self.input.get(self.start + offset).to_int()
 }
 
-fn WsDecoder.fail_text(text String) WsPollResult {
+fn WsDecoder.fail_text(text &String) WsPollResult {
 	return error_result(WsDecError(
 		kind: DEC_ERR_PROTOCOL, text: text.clone(), body: self.in_message(),
 		reply_close: false
@@ -285,7 +285,7 @@ fn var WsDecoder.append_payload(take UInt, to_control Bool) Void {
 	}
 }
 
-fn var WsDecoder.close_event(payload Bytes) WsPollResult {
+fn var WsDecoder.close_event(payload &Bytes) WsPollResult {
 	plen := payload.length()
 	if plen == 0 {
 		return event_result(WsEvent(
@@ -391,15 +391,15 @@ fn waiting() WsPollResult {
 	return WsPollResult(status: POLL_WAIT, event: null, err: null)
 }
 
-fn event_result(move event WsEvent) WsPollResult {
+fn event_result(event WsEvent) WsPollResult {
 	return WsPollResult(status: POLL_EVENT, event: event, err: null)
 }
 
-fn error_result(move err WsDecError) WsPollResult {
+fn error_result(err WsDecError) WsPollResult {
 	return WsPollResult(status: POLL_ERROR, event: null, err: err)
 }
 
-fn append_reason(existing, addition String) String {
+fn append_reason(existing, addition &String) String {
 	if existing.is_empty() { return addition.clone() }
 	return f"{existing}, {addition}"
 }

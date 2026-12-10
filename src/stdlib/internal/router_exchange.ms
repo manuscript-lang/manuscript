@@ -126,7 +126,7 @@ fn var TestExchange.read(max_bytes UInt?) Bytes?! {
 	return ok(null)
 }
 
-fn var TestExchange.send_headers(status Int, headers HttpHeaders) Void! {
+fn var TestExchange.send_headers(status Int, headers &HttpHeaders) Void! {
 	if status < 200 or status > 599 {
 		return error(invalid_input())
 	}
@@ -151,7 +151,7 @@ fn var TestExchange.send_headers(status Int, headers HttpHeaders) Void! {
 	guard.items[0].sent = true
 }
 
-fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
+fn var TestExchange.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
 	self.send_headers(status, headers)?
 
 	var guard = hold[TestState](self.state)
@@ -162,16 +162,16 @@ fn var TestExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
 }
 
 fn var TestExchange.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes UInt?
+	allowed_origins, subprotocols &List[String], max_message_bytes UInt?
 ) WebSocket! {
 	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
 }
 
-fn var TestExchange.write(data String) Void! {
+fn var TestExchange.write(data &String) Void! {
 	return self.write_bytes(data.to_bytes())
 }
 
-fn var TestExchange.write_bytes(data Bytes) Void! {
+fn var TestExchange.write_bytes(data &Bytes) Void! {
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
 		return error(resource_closed())
@@ -269,29 +269,29 @@ fn var Tap.read(max_bytes UInt?) Bytes?! {
 	return self.inner.read(max_bytes)
 }
 
-fn var Tap.send_headers(status Int, headers HttpHeaders) Void! {
+fn var Tap.send_headers(status Int, headers &HttpHeaders) Void! {
 	self.inner.send_headers(status, with_extra(headers, self.extra))?
 	counted(status, 0, self.state)
 }
 
-fn var Tap.send(status Int, headers HttpHeaders, body Bytes) Void! {
+fn var Tap.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
 	self.inner.send(status, with_extra(headers, self.extra), body)?
 	counted(status, self.sent_length(status, body.length()), self.state)
 }
 
 fn var Tap.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes UInt?
+	allowed_origins, subprotocols &List[String], max_message_bytes UInt?
 ) WebSocket! {
 	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
 }
 
-fn var Tap.write(data String) Void! {
+fn var Tap.write(data &String) Void! {
 	sent := data.length()
 	self.inner.write(data)?
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
 }
 
-fn var Tap.write_bytes(data Bytes) Void! {
+fn var Tap.write_bytes(data &Bytes) Void! {
 	sent := data.length()
 	self.inner.write_bytes(data)?
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
@@ -299,13 +299,13 @@ fn var Tap.write_bytes(data Bytes) Void! {
 
 // `state` is a slot counting what is sent, which the caller made and reads afterwards.
 export fn new_tap(
-	move inner HttpExchange, move extra, request HttpHeaders, state Int? = null
+	inner HttpExchange, extra, request HttpHeaders, state Int? = null
 ) HttpExchange {
 	return Tap(inner: inner, extra: extra, request: request, state: state)
 }
 
 // An in-process exchange for `request` whose responses collect in the slot `state`.
-export fn test_exchange(move request HttpRequest, state Int) HttpExchange {
+export fn test_exchange(request HttpRequest, state Int) HttpExchange {
 	return TestExchange(request: request, state: state)
 }
 
@@ -326,7 +326,7 @@ export fn snapshot(state Int) TapState {
 }
 
 // `sent` plus the `extra` headers it does not already have.
-fn with_extra(sent, extra HttpHeaders) HttpHeaders {
+fn with_extra(sent, extra &HttpHeaders) HttpHeaders {
 	var all = sent.clone()
 	for name in extra.names() {
 		if not all.contains(name) {
@@ -344,7 +344,7 @@ fn with_extra(sent, extra HttpHeaders) HttpHeaders {
 // replaces the exchange with a wrapper of its own type, so the value that comes back
 // from a handler is not the one that was handed in; the slot is what both sides can
 // reach.
-export fn new_slot[T](move value T) Int {
+export fn new_slot[T](value T) Int {
 	pipe := msrt_pipe_new(1)
 	void msrt_pipe_write(pipe, value)
 	return pipe
@@ -359,7 +359,7 @@ fn take_slot[T](slot Int) T {
 	return value
 }
 
-fn put_slot[T](slot Int, move value T) Void {
+fn put_slot[T](slot Int, value T) Void {
 	void msrt_pipe_write(slot, value)
 }
 

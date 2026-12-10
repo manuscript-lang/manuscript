@@ -32,7 +32,7 @@ fn work(k Int) Int! {
 	return ok(spin(2000000) + k)
 }
 
-fn after(first Promise[Int]) Int! {
+fn after(first &Promise[Int]) Int! {
 	return ok(first.wait()? + 1)
 }
 

@@ -60,7 +60,7 @@ import (
 
 export extern fn my_crc32(init CSize, buf ConstPtr[UInt8], len CSize) CSize
 
-export fn crc32_bytes(data Bytes) Int {
+export fn crc32_bytes(data &Bytes) Int {
 	len := data.length().to_uint64() or 0
 	return my_crc32(0, bytes_ptr(data), len).to_int() or 0
 }

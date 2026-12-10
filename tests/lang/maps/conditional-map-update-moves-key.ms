@@ -4,7 +4,7 @@ import expect_equal from "@std/test/test.ms"
 
 // A `String` key that `Map.update` takes on one branch only: the path that skips the
 // call still owns the key and releases it, and the path that takes it releases it once.
-fn count(lines List[String]) Map[String, Int] {
+fn count(lines &List[String]) Map[String, Int] {
 	var counts Map[String, Int] = {}
 
 	for line in lines {
@@ -17,7 +17,7 @@ fn count(lines List[String]) Map[String, Int] {
 	return counts
 }
 
-fn count_or_keep(lines List[String]) Map[String, Int] {
+fn count_or_keep(lines &List[String]) Map[String, Int] {
 	var counts Map[String, Int] = {}
 
 	for line in lines {

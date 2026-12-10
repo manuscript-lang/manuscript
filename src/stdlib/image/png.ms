@@ -23,7 +23,7 @@ CHUNK_TRNS UInt := 1951551059
 CHUNK_IDAT UInt := 1229209940
 CHUNK_IEND UInt := 1229278788
 
-fn be32(data Bytes, at UInt) UInt {
+fn be32(data &Bytes, at UInt) UInt {
 	return (
 		data.get(at).to_uint64() * 16777216 + data.get(at + 1).to_uint64() * 65536
 		+ data.get(at + 2).to_uint64() * 256 + data.get(at + 3).to_uint64()
@@ -103,7 +103,7 @@ fn png_info() PngInfo {
 	)
 }
 
-fn png_signature(data Bytes) Void! {
+fn png_signature(data &Bytes) Void! {
 	if data.length() < 33 { return error(bad("truncated PNG")) }
 
 	magic List[UInt8] := [137, 80, 78, 71, 13, 10, 26, 10]
@@ -112,7 +112,7 @@ fn png_signature(data Bytes) Void! {
 	}
 }
 
-fn png_bytes(data Bytes, chunk Chunk) List[UInt] {
+fn png_bytes(data &Bytes, chunk &Chunk) List[UInt] {
 	return (0..chunk.length).map(i => data.get(chunk.body + i).to_uint64())
 }
 
@@ -121,7 +121,9 @@ fn png_dimensions_ok(width, height UInt) Bool {
 }
 
 // Reads the `IHDR` chunk into `info`.
-fn png_header_chunk(var info PngInfo, data Bytes, chunk Chunk, max_pixels UInt?) Void! {
+fn png_header_chunk(
+	var info PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?
+) Void! {
 	body := chunk.body
 	if info.have_header or chunk.length != 13 {
 		return error(bad("bad PNG header chunk"))
@@ -149,7 +151,7 @@ fn png_header_chunk(var info PngInfo, data Bytes, chunk Chunk, max_pixels UInt?)
 }
 
 // Takes the palette, transparency or pixel-data chunk into `info`.
-fn png_data_chunk(var info PngInfo, data Bytes, chunk Chunk) Void! {
+fn png_data_chunk(var info PngInfo, data &Bytes, chunk &Chunk) Void! {
 	if chunk.kind == CHUNK_PLTE {
 		if (
 			info.idat_seen or chunk.length % 3 != 0 or chunk.length == 0
@@ -178,7 +180,7 @@ fn png_data_chunk(var info PngInfo, data Bytes, chunk Chunk) Void! {
 }
 
 // Takes one chunk into `info`; an unknown critical chunk is unsupported.
-fn png_apply(var info PngInfo, data Bytes, chunk Chunk, max_pixels UInt?) Void! {
+fn png_apply(var info PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?) Void! {
 	kind := chunk.kind
 	if kind == CHUNK_IHDR { return png_header_chunk(info, data, chunk, max_pixels) }
 	if kind == CHUNK_PLTE or kind == CHUNK_TRNS or kind == CHUNK_IDAT {
@@ -194,7 +196,7 @@ fn png_apply(var info PngInfo, data Bytes, chunk Chunk, max_pixels UInt?) Void! 
 
 // Reads the chunk at `at`, checks its frame and checksum, applies it, and returns where
 // the next chunk starts.
-fn png_chunk_step(var info PngInfo, data Bytes, at UInt, max_pixels UInt?) UInt! {
+fn png_chunk_step(var info PngInfo, data &Bytes, at UInt, max_pixels UInt?) UInt! {
 	if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
 
 	length := be32(data, at)
@@ -226,7 +228,7 @@ fn png_depths(color Int) List[UInt] {
 }
 
 // Checks that the chunks of `info` form a complete, consistent image.
-fn png_check(info PngInfo) Void! {
+fn png_check(info &PngInfo) Void! {
 	if not info.have_end or not info.idat_seen {
 		return error(bad("truncated PNG: missing IDAT or IEND"))
 	}
@@ -246,7 +248,7 @@ fn png_check(info PngInfo) Void! {
 }
 
 // Walks every chunk and checks that the file is complete and consistent.
-fn png_read(data Bytes, max_pixels UInt?) PngInfo! {
+fn png_read(data &Bytes, max_pixels UInt?) PngInfo! {
 	png_signature(data)?
 
 	var info = png_info()
@@ -268,7 +270,7 @@ fn png_out_channels(color Int, keyed Bool) UInt {
 }
 
 // Undoes the row filter: `raw` holds the filtered row after its filter byte at `pos`.
-fn png_unfilter(raw Bytes, pos UInt, prev List[UInt], step UInt) List[UInt]! {
+fn png_unfilter(raw &Bytes, pos UInt, prev &List[UInt], step UInt) List[UInt]! {
 	filter := raw.get(pos).to_uint64()
 	if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
 
@@ -301,7 +303,7 @@ fn depth_top(depth UInt) UInt {
 }
 
 // The palette or gray sample at pixel `px` of a row of packed samples.
-fn png_sample(cur List[UInt], px, depth UInt) UInt {
+fn png_sample(cur &List[UInt], px, depth UInt) UInt {
 	if depth == 16 { return cur[px * 2] * 256 + cur[px * 2 + 1] }
 	if depth == 8 { return cur[px] }
 
@@ -311,7 +313,7 @@ fn png_sample(cur List[UInt], px, depth UInt) UInt {
 }
 
 // Writes the palette entry `v` (and its alpha) at `out`.
-fn png_indexed_pixel(info PngInfo, v, out UInt, var pixels List[UInt8]) Void! {
+fn png_indexed_pixel(info &PngInfo, v, out UInt, var pixels List[UInt8]) Void! {
 	if v * 3 + 2 >= info.palette.length() {
 		return error(bad(f"PNG palette index {v} out of range"))
 	}
@@ -327,7 +329,7 @@ fn png_indexed_pixel(info PngInfo, v, out UInt, var pixels List[UInt8]) Void! {
 }
 
 // Writes the gray sample `v` (and the alpha a `tRNS` color key gives) at `out`.
-fn png_gray_pixel(info PngInfo, v, out UInt, var pixels List[UInt8]) Void {
+fn png_gray_pixel(info &PngInfo, v, out UInt, var pixels List[UInt8]) Void {
 	top := depth_top(info.depth)
 	pixels[out] = byte_up(
 		if info.depth == 16 { v / 256 } else if info.depth == 8 { v } else { v * 255 / top }
@@ -344,7 +346,7 @@ fn png_gray_pixel(info PngInfo, v, out UInt, var pixels List[UInt8]) Void {
 
 // Writes a gray+alpha, RGB or RGBA pixel, taking the high byte of 16-bit samples.
 fn png_color_pixel(
-	info PngInfo, cur List[UInt], px, out UInt, var pixels List[UInt8]
+	info &PngInfo, cur &List[UInt], px, out UInt, var pixels List[UInt8]
 ) Void {
 	samples := png_channels(info.color)
 	width_bytes := info.depth / 8
@@ -357,7 +359,7 @@ fn png_color_pixel(
 }
 
 // Whether the RGB pixel `px` equals the `tRNS` color key.
-fn png_keyed_out(info PngInfo, cur List[UInt], px UInt) Bool {
+fn png_keyed_out(info &PngInfo, cur &List[UInt], px UInt) Bool {
 	if info.transparency.length() < 6 { return false }
 
 	for ch in 0..RGB_CHANNELS {
@@ -376,7 +378,9 @@ fn png_keyed_out(info PngInfo, cur List[UInt], px UInt) Bool {
 }
 
 // Writes pixel `px` of the unfiltered row `cur` at `out`.
-fn png_pixel(info PngInfo, cur List[UInt], px, out UInt, var pixels List[UInt8]) Void! {
+fn png_pixel(
+	info &PngInfo, cur &List[UInt], px, out UInt, var pixels List[UInt8]
+) Void! {
 	if info.color == 3 {
 		return png_indexed_pixel(info, png_sample(cur, px, info.depth), out, pixels)
 	}
@@ -398,7 +402,7 @@ type PngOutput {
 }
 
 // Decodes one interlace pass `[x start, y start, x step, y step]` into the pixels.
-fn var PngOutput.pass(info PngInfo, pass List[UInt]) Void! {
+fn var PngOutput.pass(info &PngInfo, pass &List[UInt]) Void! {
 	pw := (info.width + pass[2] - 1 - pass[0]) / pass[2]
 	ph := (info.height + pass[3] - 1 - pass[1]) / pass[3]
 	if pw == 0 or ph == 0 { return ok(void) }
@@ -436,7 +440,7 @@ fn move PngOutput.take_pixels() List[UInt8] {
 // checksum, returns EBADMSG. An unsupported feature, such as an unknown critical chunk,
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_png(data Bytes, max_pixels UInt?) Raster! {
+export fn decode_png(data &Bytes, max_pixels UInt?) Raster! {
 	var info = png_read(data, max_pixels)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bits_per_pixel := png_channels(info.color) * info.depth
@@ -467,7 +471,7 @@ fn put_be32(var out BytesBuilder, value UInt) Void {
 	out.append(byte_up(value & 255))
 }
 
-fn png_chunk(var out BytesBuilder, kind String, body Bytes) Void {
+fn png_chunk(var out BytesBuilder, kind &String, body &Bytes) Void {
 	put_be32(out, body.length())
 
 	tag := kind.to_bytes()
@@ -483,7 +487,7 @@ fn residual_cost(residual UInt) UInt {
 
 // Appends the row filtered with type `filter` to `out` and returns the sum of its
 // residuals' costs. The first `step` bytes have no left neighbour.
-fn filter_with(row, prev List[UInt], step, filter UInt, var out List[UInt]) UInt {
+fn filter_with(row, prev &List[UInt], step, filter UInt, var out List[UInt]) UInt {
 	var cost UInt = 0
 
 	for i in 0..row.length() {
@@ -505,7 +509,7 @@ fn filter_with(row, prev List[UInt], step, filter UInt, var out List[UInt]) UInt
 
 // Filters one row with the type whose residuals have the smallest absolute sum (the
 // usual heuristic).
-fn filter_row(row, prev List[UInt], step UInt) List[UInt] {
+fn filter_row(row, prev &List[UInt], step UInt) List[UInt] {
 	var best = List[UInt]()
 	var best_cost UInt = 18446744073709551615
 
@@ -527,7 +531,7 @@ fn filter_row(row, prev List[UInt], step UInt) List[UInt] {
 // Encodes pixels as an 8-bit PNG, choosing a filter for each row. `channels` 1, 2, 3
 // and 4 write gray, gray with alpha, RGB and RGBA. A dimension past 2^31 - 1 returns
 // EOVERFLOW.
-export fn encode_png(width, height, channels UInt, pixels List[UInt8]) Bytes! {
+export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	if width > 2147483647 or height > 2147483647 {
 		return error(too_big("PNG dimensions too large"))
 	}

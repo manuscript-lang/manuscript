@@ -10,7 +10,7 @@ export type H1Scan {
 	has_close, has_keep_alive, expect_continue, has_upgrade, text Bool
 }
 
-export fn h1_scan(hdrs HeaderStore) H1Scan {
+export fn h1_scan(hdrs &HeaderStore) H1Scan {
 	var res = partial_raw()
 	bv := hdrs.blob.view(0, hdrs.blob.length())
 	var g UInt = 0

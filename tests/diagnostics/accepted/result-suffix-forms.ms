@@ -3,21 +3,21 @@
 // The suffix composes with `?`, with itself, with function types and with type arguments.
 import Promise from "@std/concurrency/promise.ms"
 
-fn nested(move value Int!!) Int! => value?
+fn nested(value Int!!) Int! => value?
 
-fn maybe(move value (Int!)?) Int! {
+fn maybe(value (Int!)?) Int! {
 	if value != null { return value }
 	return ok(0)
 }
 
-fn call(move make (fn() Int)!) Int! {
+fn call(make (fn() Int)!) Int! {
 	run := make?
 	return ok(run())
 }
 
-fn waited(pending Promise[Int!]) Int! => pending.wait()?
+fn waited(pending &Promise[Int!]) Int! => pending.wait()?
 
-fn matched(value Int!) String {
+fn matched(value &Int!) String {
 	match value {
 		ok(number) => return number.to_string()
 		error(cause) => return cause.message.clone()

@@ -27,7 +27,7 @@ import (
 // The file a write to `path` replaces: the target of a symbolic link, so the link
 // stays, else `path`. A link that cannot be resolved (a dangling one) is replaced
 // itself.
-fn through_links(path String) String {
+fn through_links(path &String) String {
 	link := stat(path, follow_links: false)
 	if link.is_error() or not link.get().is_symlink() { return path.clone() }
 
@@ -36,7 +36,7 @@ fn through_links(path String) String {
 
 // A sibling name for `path` that stays within the 255-byte file name limit: the file
 // name is cut to 32 characters.
-fn temporary_name(path, stamp String) String {
+fn temporary_name(path, stamp &String) String {
 	var split UInt = 0
 	slash := path.last_index_of("/")
 	if slash != null { split = slash + 1 }
@@ -52,7 +52,7 @@ fn temporary_name(path, stamp String) String {
 }
 
 // The first `count` scalars of `text`.
-fn leading_scalars(text String, count UInt) String {
+fn leading_scalars(text &String, count UInt) String {
 	var end UInt = 0
 	var seen UInt = 0
 
@@ -66,7 +66,7 @@ fn leading_scalars(text String, count UInt) String {
 	return text.view(0, end).clone()
 }
 
-export fn fs_replace_atomically(link String, data Bytes) Void! {
+export fn fs_replace_atomically(link &String, data &Bytes) Void! {
 	path := through_links(link)
 	existing := stat(path)
 	var mode UInt = 420
@@ -99,7 +99,7 @@ export fn fs_replace_atomically(link String, data Bytes) Void! {
 // Writes, syncs, closes and renames the temporary file, removing it when any step
 // fails.
 fn finish_atomic(
-	move file FileHandle, temporary, path String, data Bytes, mode UInt?
+	file FileHandle, temporary, path &String, data &Bytes, mode UInt?
 ) Void! {
 	var out = file
 	var prepared = out.write(data)
@@ -131,7 +131,7 @@ fn finish_atomic(
 	return moved
 }
 
-export fn fs_move_by_copy(source, destination String, cause Error) Void! {
+export fn fs_move_by_copy(source, destination &String, cause &Error) Void! {
 	info := stat(source, follow_links: false)
 	if info.is_error() { return error(cause.clone()) }
 	if stat(destination, follow_links: false).is_ok() {

@@ -22,7 +22,7 @@ fn Sign.scaled(by Int) Int {
 }
 
 // An enum passed as an interface runs its own methods.
-fn through(shape Shape) Int {
+fn through(shape &Shape) Int {
 	return shape.scaled(by: 2)
 }
 

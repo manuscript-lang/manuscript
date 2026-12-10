@@ -25,7 +25,7 @@ export fn wilson(ok, n Int) Interval {
 
 // The sample mean with its 95% interval (normal approximation; a zero-width interval
 // when there are fewer than two values).
-export fn mean_ci(values List[Float]) Interval {
+export fn mean_ci(values &List[Float]) Interval {
 	n := values.length()
 	if n == 0 { return Interval(0.0, 0.0, 0.0) }
 

@@ -8,7 +8,7 @@ import (
 
 // Whether `[a, b)` lies inside the text on scalar boundaries, so `view` accepts it and
 // equals `slice`.
-fn whole_range(text String, a, b UInt) Bool {
+fn whole_range(text &String, a, b UInt) Bool {
 	n := text.length()
 	if b < a or b > n { return false }
 

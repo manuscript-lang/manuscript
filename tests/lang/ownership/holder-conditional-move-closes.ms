@@ -15,7 +15,7 @@ fn move Door.close() Void! {
 	void append_file(self.log, f"{self.id},").wait()
 }
 
-fn logged(path String) String {
+fn logged(path &String) String {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.decode_utf8() or "" }
 
@@ -29,7 +29,7 @@ test "a list moved on one path closes on the path that keeps it" {
 	expect_equal(logged(log.clone()), "1,")?
 }
 
-fn block(log String, id Int) Void {
+fn block(log &String, id Int) Void {
 	doors := [Door(id, log.clone())]
 	var moved List[Door]? = null
 	if doors.is_empty() {
@@ -45,7 +45,7 @@ test "an optional resource reassigned after a conditional move closes the new va
 	expect_equal(logged(log.clone()), "1,2,")?
 }
 
-fn reassign(log String) Void {
+fn reassign(log &String) Void {
 	var held Door? = Door(1, log.clone())
 	door := held
 	if door != null {
@@ -55,7 +55,7 @@ fn reassign(log String) Void {
 	if held == null { return }
 }
 
-fn walk(log String, stop Int) Void {
+fn walk(log &String, stop Int) Void {
 	doors := [Door(1, log.clone()), Door(2, log.clone()), Door(3, log.clone())]
 	var kept = List[Door]()
 
@@ -82,7 +82,7 @@ test "a break closes the elements the loop never reached" {
 	expect_equal(logged(log.clone()), "1,2,3,")?
 }
 
-fn wrap(move door Door, log String) List[Door] {
+fn wrap(door Door, log &String) List[Door] {
 	var doors = [Door(9, log.clone())]
 	doors.append(door)
 	return doors
@@ -95,7 +95,7 @@ test "a binding built from a call that consumes a resource closes it" {
 	expect_equal(logged(log.clone()), "1,9,")?
 }
 
-fn block_wrap(log String) Void {
+fn block_wrap(log &String) Void {
 	made := wrap(Door(1, log.clone()), log.clone())
 	if made.is_empty() { return }
 }
@@ -105,7 +105,7 @@ enum Shape {
 	Empty
 }
 
-fn shape(log String) Shape {
+fn shape(log &String) Shape {
 	return Shape.Circle(Door(5, log.clone()))
 }
 

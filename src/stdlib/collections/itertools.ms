@@ -17,7 +17,7 @@ export type Run[K, T] {
 
 // Pairs each item with the one after it; a list with fewer than two items gives an
 // empty list. Example: `pairwise([1, 2, 3])` holds the pairs `(1, 2)` and `(2, 3)`.
-export fn pairwise[T Clonable](values List[T]) List[Pair[T, T]] {
+export fn pairwise[T Clonable](values &List[T]) List[Pair[T, T]] {
 	count := values.length()
 	if count < 2 { return [] }
 
@@ -33,7 +33,7 @@ Returns the running results of folding `step` over the items: the first item, th
 The result has as many items as the input, so an empty list gives an empty list.
 Example: `accumulate([1, 2, 3, 4], (a, b) => a + b)` is `[1, 3, 6, 10]`.
 */
-export fn accumulate[T Clonable](values List[T], step fn(T, T) T) List[T] {
+export fn accumulate[T Clonable](values &List[T], step fn(&T, &T) T) List[T] {
 	var out = List[T](reserve: values.length())
 
 	for i in 0..values.length() {
@@ -51,7 +51,7 @@ export fn accumulate[T Clonable](values List[T], step fn(T, T) T) List[T] {
 // as the longer list. Example: `zip_longest([1, 2, 3], ["a"])` pairs `(1, "a")`,
 // `(2, null)` and `(3, null)`.
 export fn zip_longest[A Clonable, B Clonable](
-	left List[A], right List[B]
+	left &List[A], right &List[B]
 ) List[Pair[A?, B?]] {
 	longest := left.length().max(right.length())
 	var out = List[Pair[A?, B?]](reserve: longest)
@@ -77,8 +77,8 @@ Items with the same key that are not adjacent form separate runs; sort first to 
 Example: `group_runs([1, 1, 2, 1], n => n)` has the runs `1 1`, `2` and `1`.
 */
 export fn group_runs[T Clonable, K Equal & Clonable](
-	values List[T],
-	key fn(T) K
+	values &List[T],
+	key fn(&T) K
 ) List[Run[K, T]] {
 	var out List[Run[K, T]] = []
 
@@ -101,7 +101,7 @@ Returns every ordering of `size` items chosen from the list, in lexicographic or
 Omit `size` for full-length orderings. A `size` above the list length has no orderings and gives an empty list.
 Example: `permutations([1, 2, 3], 2)` is `[[1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2]]`.
 */
-export fn permutations[T Clonable](values List[T], size UInt? = null) List[List[T]] {
+export fn permutations[T Clonable](values &List[T], size UInt? = null) List[List[T]] {
 	n := values.length()
 	k := size or n
 	if k == 0 { return [[]] }
@@ -115,7 +115,7 @@ export fn permutations[T Clonable](values List[T], size UInt? = null) List[List[
 }
 
 fn extend_permutations[T Clonable](
-	values List[T], k UInt, var used List[Bool], var chosen List[UInt],
+	values &List[T], k UInt, var used List[Bool], var chosen List[UInt],
 	var out List[List[T]]
 ) Void {
 	if chosen.length() == k {
@@ -139,7 +139,7 @@ Returns every selection of `size` items, each in its original order, in lexicogr
 A `size` above the list length has no selections and gives an empty list.
 Example: `combinations([1, 2, 3], 2)` is `[[1, 2], [1, 3], [2, 3]]`.
 */
-export fn combinations[T Clonable](values List[T], size UInt) List[List[T]] {
+export fn combinations[T Clonable](values &List[T], size UInt) List[List[T]] {
 	if size > values.length() { return [] }
 
 	var out List[List[T]] = []
@@ -168,7 +168,7 @@ Returns the Cartesian product: one list for each way of taking one item from eac
 No input lists gives one empty combination; any empty input list gives an empty result.
 Example: `product([[1, 2], [3, 4]])` is `[[1, 3], [1, 4], [2, 3], [2, 4]]`.
 */
-export fn product[T Clonable](lists List[List[T]]) List[List[T]] {
+export fn product[T Clonable](lists &List[List[T]]) List[List[T]] {
 	// An empty factor empties the product, so no prefix is built before it is found.
 	for choices in lists {
 		if choices.is_empty() { return [] }

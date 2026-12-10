@@ -38,7 +38,7 @@ fn lookup(limit Int) Int {
 	return total
 }
 
-fn parse(text String) Int!Error {
+fn parse(text &String) Int!Error {
 	guard := fn(number Int) Int!Error {
 		if number < 0 {
 			return error(Error("negative"))
@@ -50,8 +50,8 @@ fn parse(text String) Int!Error {
 	return ok(checked + 1)
 }
 
-fn labels(prefix String) String {
-	join := fn(left String, right String) String => f"{prefix}{left}-{right}"
+fn labels(prefix &String) String {
+	join := fn(left &String, right &String) String => f"{prefix}{left}-{right}"
 	return join(left: "a", right: "b")
 }
 
@@ -118,7 +118,7 @@ test "local closures" {
 // expect-formatted: \treturn total
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn parse(text String) Int! {
+// expect-formatted: fn parse(text &String) Int! {
 // expect-formatted: \tguard := fn(number Int) Int! {
 // expect-formatted: \t\tif number < 0 {
 // expect-formatted: \t\t\treturn error(Error("negative"))
@@ -130,8 +130,8 @@ test "local closures" {
 // expect-formatted: \treturn ok(checked + 1)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn labels(prefix String) String {
-// expect-formatted: \tjoin := fn(left, right String) String => f"{prefix}{left}-{right}"
+// expect-formatted: fn labels(prefix &String) String {
+// expect-formatted: \tjoin := fn(left, right &String) String => f"{prefix}{left}-{right}"
 // expect-formatted: \treturn join(left: "a", right: "b")
 // expect-formatted: }
 // expect-formatted:

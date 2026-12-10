@@ -46,7 +46,7 @@ test "each writer is its own end like dup: the reader ends after the last one cl
 	expect_equal(seen, ["a", "b", "c"])?
 }
 
-fn fill(p Pipe[Int], count Int) Void! {
+fn fill(p &Pipe[Int], count Int) Void! {
 	var out = p.writer()
 	for i in 0..count {
 		out.write(i)?
@@ -110,7 +110,7 @@ test "a promise that owns a pipe writes to it through a writer of its own" {
 	expect_equal(drain(input)?, [0, 1, 2, 3, 4])?
 }
 
-fn produce(p Pipe[Int], count Int) Void! {
+fn produce(p &Pipe[Int], count Int) Void! {
 	var out = p.writer()
 	for i in 0..count {
 		out.write(i)?
@@ -125,7 +125,7 @@ fn send_range(var out WriteStream[Int], base Int) Void! {
 	return out.flush()
 }
 
-fn send_from(move out WriteStream[Int], base Int) Promise[Void] {
+fn send_from(out WriteStream[Int], base Int) Promise[Void] {
 	return promise(() => send_range(out, base))
 }
 
@@ -148,7 +148,7 @@ test "several promises each move a writer of their own into a fan-in" {
 	expect_equal(seen[14], 204)?
 }
 
-fn start_sender(p Pipe[Int]) Promise[Void] {
+fn start_sender(p &Pipe[Int]) Promise[Void] {
 	var w = p.writer()
 	return promise(() => send_range(w, 0))
 }
@@ -172,7 +172,7 @@ fn send_many(var out WriteStream[Int], from Int, count Int) Void! {
 	return out.flush()
 }
 
-fn send_many_from(move out WriteStream[Int], from Int, count Int) Promise[Void] {
+fn send_many_from(out WriteStream[Int], from Int, count Int) Promise[Void] {
 	return promise(() => send_many(out, from, count))
 }
 
@@ -249,7 +249,7 @@ fn room(var inbox ReadStream[Join]) Void! {
 	return ok()
 }
 
-fn join_room(p Pipe[Join], id Int, replies Pipe[String]) Void! {
+fn join_room(p &Pipe[Join], id Int, replies &Pipe[String]) Void! {
 	var cmds = p.writer()
 	cmds.write(Join(id, replies.writer()))?
 	return cmds.close()

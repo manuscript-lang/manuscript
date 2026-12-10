@@ -25,7 +25,7 @@ fn nibble(c UInt) UInt {
 	return c - 87
 }
 
-fn raw(token String) Bytes {
+fn raw(token &String) Bytes {
 	if token == "-" { return "".to_bytes() }
 
 	digits := token.to_bytes()
@@ -45,11 +45,11 @@ fn raw(token String) Bytes {
 	return out.build()
 }
 
-fn text(token String) String {
+fn text(token &String) String {
 	return raw(token).decode_utf8() or ""
 }
 
-fn hex(value Bytes) String {
+fn hex(value &Bytes) String {
 	digits := "0123456789abcdef"
 	var out = "x"
 
@@ -62,17 +62,17 @@ fn hex(value Bytes) String {
 	return out
 }
 
-fn limit(token String) UInt? {
+fn limit(token &String) UInt? {
 	if token == "-" { return null }
 	return token.parse_int()?.to_uint64()
 }
 
-fn outcome(result Bytes!) String {
+fn outcome(result &Bytes!) String {
 	if result.is_error() { return f"err {result.err().kind}" }
 	return f"ok {hex(result.clone().get_or("".to_bytes()))}"
 }
 
-fn answer(f List[String]) String {
+fn answer(f &List[String]) String {
 	op := f[0]
 
 	if op == "enc64" {

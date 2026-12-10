@@ -20,7 +20,7 @@ export type Measured {
 	expected String
 }
 
-fn best(samples List[Sample], version String) Float {
+fn best(samples &List[Sample], version &String) Float {
 	var low = 0
 	for s in samples {
 		if s.version == version and (low == 0 or s.elapsed_ns < low) {
@@ -31,7 +31,7 @@ fn best(samples List[Sample], version String) Float {
 }
 
 // `run(version)` executes one program with the workload's input and returns its standard output, or an error when it fails.
-export fn measure(repeats Int, name String, run fn(String) String!) Measured! {
+export fn measure(repeats Int, name &String, run fn(&String) String!) Measured! {
 	if repeats < 1 { return invalid("repeats must be positive") }
 
 	// One untimed run of each version warms executable and input pages. The Go
@@ -64,7 +64,7 @@ export fn measure(repeats Int, name String, run fn(String) String!) Measured! {
 	return ok(Measured(samples, expected))
 }
 
-export fn row(name String, samples List[Sample]) String {
+export fn row(name &String, samples &List[Sample]) String {
 	m := best(samples, "ms")
 	g := best(samples, "go")
 	r := best(samples, "rs")

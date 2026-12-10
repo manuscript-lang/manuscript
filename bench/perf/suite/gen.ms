@@ -17,7 +17,7 @@ fn var Rng.next(limit Int) Int {
 	return (self.state / 65536) % limit
 }
 
-fn save(dir, name, text String) Void {
+fn save(dir, name, text &String) Void {
 	write_file(f"{dir}/{name}", text, replace: true).wait().get()
 }
 
@@ -100,7 +100,7 @@ fn records(n Int) String {
 }
 
 // A tree of 20 directories with 100 log files each, 200 lines per file at scale 1.
-fn tree(dir String, scale Int) Void {
+fn tree(dir &String, scale Int) Void {
 	for d in 0..20 {
 		sub := f"{dir}/tree/d{d}"
 		create_directory(sub, recursive: true).get()

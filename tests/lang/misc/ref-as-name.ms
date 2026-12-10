@@ -6,7 +6,7 @@ type Link {
 	ref Int
 }
 
-fn follow(ref Link) Int {
+fn follow(ref &Link) Int {
 	return ref.ref
 }
 

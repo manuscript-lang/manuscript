@@ -64,7 +64,7 @@ test "copy honors CloneMode.Prefer and cleans up failed CloneMode.Require" {
 	}
 }
 
-fn counts_entries(path String) Int! {
+fn counts_entries(path &String) Int! {
 	var cursor = open_directory(path)?
 	var seen = 0
 

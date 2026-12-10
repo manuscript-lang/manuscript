@@ -14,11 +14,11 @@ interface Part[K] {
 
 fn hold Box.part() &String => self.name
 
-fn put[K](var at K, move v K) Void {
+fn put[K](var at K, v K) Void {
 	at = v
 }
 
-fn set_part[K](var p Part[K], move v K) Void {
+fn set_part[K](var p Part[K], v K) Void {
 	var k = p.part()
 	put(k, v)
 }

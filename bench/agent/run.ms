@@ -61,13 +61,13 @@ type Options {
 	out String = f"{root()}/results/runs.jsonl"
 }
 
-fn split_ids(text String) List[String] {
+fn split_ids(text &String) List[String] {
 	return text.split(",").filter(x => not x.is_empty())
 }
 
 // Source size in LLM tokens (tiktoken o200k_base, a proxy for Claude's tokenizer); none
 // without tiktoken.
-fn llm_tokens(path String) Int? {
+fn llm_tokens(path &String) Int? {
 	program := "import sys, tiktoken; print(len(tiktoken.get_encoding('o200k_base').encode(open(sys.argv[1], errors='replace').read(), disallowed_special=())))"
 	ran := bash(f"python3 -c \"{program}\" \"{path}\"", ".", 60, "")
 	if ran.code != 0 { return null }
@@ -75,14 +75,14 @@ fn llm_tokens(path String) Int? {
 	return ran.out.trim().parse_int()
 }
 
-fn reference_for(ch Challenge, lang Lang) String {
+fn reference_for(ch &Challenge, lang &Lang) String {
 	return f"{ch.solution(lang.template)}/{lang.reference()}"
 }
 
 // Whether a trial hit a compiler crash. Such a trial keeps its whole workspace,
 // so the crash has a reproducer: the transcript, the last build output, or the
 // grading build mentions an internal error or a Rust panic.
-fn keep_ice(said, ws String, g Grade) Bool {
+fn keep_ice(said, ws &String, g &Grade) Bool {
 	last := read_text(f"{ws}/.bench/build.out")
 	text := f"{said}\n{last}\n{(g.error or "")}"
 	return (
@@ -92,8 +92,8 @@ fn keep_ice(said, ws String, g Grade) Bool {
 }
 
 fn run_one(
-	ch Challenge, lang Lang, h Harness, timeout_s Int, keep Bool, out_file, tag String,
-	model String?
+	ch &Challenge, lang &Lang, h &Harness, timeout_s Int, keep Bool, out_file,
+	tag &String, model &String?
 ) RunRecord {
 	run_id := uuid_v4().get_or("").replace("-", "").view(0, 10).clone()
 	base := temporary_directory("agent-bench-").get()
@@ -199,7 +199,7 @@ type Job {
 }
 
 // Runs every job in `items`, printing one verdict line each; returns how many failed.
-fn work(items List[Job], harness String, o Options, tag String) Int {
+fn work(items &List[Job], harness &String, o &Options, tag &String) Int {
 	h := find(harness) or panic("called Optional.get() on null")
 	var bad = 0
 
@@ -216,7 +216,7 @@ fn work(items List[Job], harness String, o Options, tag String) Int {
 	return bad
 }
 
-fn cmd_list(o Options) Int! {
+fn cmd_list(o &Options) Int! {
 	for c in load_challenges([]) {
 		(
 			stdout()
@@ -237,7 +237,7 @@ fn cmd_list(o Options) Int! {
 	return ok(0)
 }
 
-fn cmd_run(opts Options, oracle Bool) Int! {
+fn cmd_run(opts &Options, oracle Bool) Int! {
 	var o = opts.clone()
 
 	if oracle {
@@ -293,9 +293,7 @@ fn cmd_run(opts Options, oracle Bool) Int! {
 	return ok(if bad > 0 and oracle { 1 } else { 0 })
 }
 
-fn spawn(
-	move mine List[Job], move me String, move own Options, move label String
-) Promise[Int] {
+fn spawn(mine List[Job], me String, own Options, label String) Promise[Int] {
 	return promise(() => ok(work(mine, me, own, label)))
 }
 

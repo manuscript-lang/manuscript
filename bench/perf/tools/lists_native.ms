@@ -39,7 +39,7 @@ type Workload {
 	n Int
 }
 
-fn body(w Workload) String {
+fn body(w &Workload) String {
 	last := (w.n - 1) * 7919 % 100003
 	var text = f"export fn main() Int:\n    values := build({w.n})\n    if values.length() != {w.n}: return 1\n    if values.first().get() != 0: return 2\n    if values.last().get() != {last}: return 3\n"
 	if w.name == "sort" {
@@ -48,7 +48,7 @@ fn body(w Workload) String {
 	return text + "    return 0\n"
 }
 
-fn run(opts Map[String, String], runs Int) String! {
+fn run(opts &Map[String, String], runs Int) String! {
 	out := absolute(opts.get_or("output", ""))
 	ensure_directory(out)
 

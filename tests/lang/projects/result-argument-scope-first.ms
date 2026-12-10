@@ -6,7 +6,7 @@ import (
 	erase, forward from "./helper.ms",
 )
 
-fn first_error(cause Cause[Int]) Error => Error(f"first {cause.value}")
+fn first_error(cause &Cause[Int]) Error => Error(f"first {cause.value}")
 
 export fn first() Int! => erase(error(make()).map_error(first_error))
 

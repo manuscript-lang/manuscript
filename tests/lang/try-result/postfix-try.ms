@@ -5,12 +5,12 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 
-fn double(text String) Int! {
+fn double(text &String) Int! {
 	value := parse_int(text, 10)?
 	return ok(value * 2)
 }
 
-fn label(text String) String! {
+fn label(text &String) String! {
 	return ok(stringify(double(text)?))
 }
 
@@ -22,7 +22,7 @@ fn check_positive(value Int) Void! {
 	if value < 0 { return error(Error("negative")) }
 }
 
-fn both(text String) Int! {
+fn both(text &String) Int! {
 	value := parse_int(text, 10)?
 	check_positive(value)?
 	return ok(value)

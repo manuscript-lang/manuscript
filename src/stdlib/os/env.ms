@@ -36,7 +36,7 @@ Example: `if path := which("git"): print(path)` prints the executable found on t
 */
 // ms: effect std.env.read
 // ms: effect std.fs.read
-export fn which(name String) String? {
+export fn which(name &String) String? {
 	if name == "" { return null }
 
 	windows := os() == Os.Windows
@@ -61,7 +61,7 @@ export fn which(name String) String? {
 
 // The entries of the path-list variable `key` (`:`-separated, `;` on Windows), looked
 // up case-insensitively on Windows; empty when it is unset.
-fn env_list(key String, windows Bool) List[String] {
+fn env_list(key &String, windows Bool) List[String] {
 	env := environment()
 	if env.is_error() { return [] }
 
@@ -89,7 +89,9 @@ fn path_extensions(windows Bool) List[String] {
 }
 
 // `candidate` itself, or with an extension, whichever is runnable; null when none is.
-fn runnable_candidate(candidate String, extensions List[String], windows Bool) String? {
+fn runnable_candidate(
+	candidate &String, extensions &List[String], windows Bool
+) String? {
 	if runnable(candidate, windows) { return candidate.clone() }
 
 	for extension in extensions {
@@ -102,7 +104,7 @@ fn runnable_candidate(candidate String, extensions List[String], windows Bool) S
 	return null
 }
 
-fn runnable(path String, windows Bool) Bool {
+fn runnable(path &String, windows Bool) Bool {
 	info := stat(path)
 	if info.is_error() or not info.get().is_file() { return false }
 	if windows { return true }
@@ -121,7 +123,7 @@ export fn environment() Map[String, String]! {
 // `value` is null. An empty name, or a name or value with `=` or NUL, returns EINVAL.
 // The change is visible to child processes started afterwards.
 // ms: effect std.env.write
-export fn set_environment(name String, value String?) Void! {
+export fn set_environment(name &String, value &String?) Void! {
 	return msstd_process_set_environment(name, value)
 }
 
@@ -135,7 +137,7 @@ export fn set_environment(name String, value String?) Void! {
 // directory returns EINVAL, as for `read_file`.
 // ms: effect std.env.write
 // ms: effect std.fs.read
-export fn load_environment(path String, max_bytes UInt? = null) Void! {
+export fn load_environment(path &String, max_bytes UInt? = null) Void! {
 	data := msstd_fs_read_file(path, max_bytes)?
 	text := data.decode_utf8()
 	if text == null {
@@ -162,7 +164,7 @@ export fn working_directory() String! {
 // everywhere. A missing path returns ENOENT, a path containing NUL returns EINVAL, and
 // a denied path returns EACCES.
 // ms: effect std.env.write
-export fn change_directory(path String) Void! {
+export fn change_directory(path &String) Void! {
 	return msstd_process_change_directory(path)
 }
 

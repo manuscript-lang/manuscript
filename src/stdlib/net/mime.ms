@@ -57,7 +57,7 @@ export type Headers {
 }
 
 // Returns the first value for `name` as a view, ignoring case, or null.
-fn hold Headers.get(name String) &String? {
+fn hold Headers.get(name &String) &String? {
 	wanted := name.lower()
 	for field in self.fields {
 		if field.name.lower() == wanted { return field.value }
@@ -66,7 +66,7 @@ fn hold Headers.get(name String) &String? {
 }
 
 // Returns every value for `name`, ignoring case, in order.
-fn Headers.get_all(name String) List[String] {
+fn Headers.get_all(name &String) List[String] {
 	wanted := name.lower()
 	return self.fields.filter(field => field.name.lower() == wanted).map(
 		field => (field.value.clone())
@@ -136,7 +136,7 @@ ttf=font/ttf
 // Returns the media type for a file extension, with or without the leading dot and in
 // any case, or null when unknown. Text types include `charset=utf-8`, as in
 // `text/html; charset=utf-8`.
-export fn media_type_for_extension(extension String) String? {
+export fn media_type_for_extension(extension &String) String? {
 	lowered := extension.lower()
 	key := lowered.cut_prefix(".") or lowered
 
@@ -150,7 +150,7 @@ export fn media_type_for_extension(extension String) String? {
 
 // Returns the first extension, with its dot, registered for a media type (parameters
 // ignored), or null.
-export fn extension_for_media_type(media_type String) String? {
+export fn extension_for_media_type(media_type &String) String? {
 	wanted := media_type.split(";")[0].trim().lower()
 
 	for line in MEDIA_TYPES.lines() {
@@ -165,7 +165,7 @@ export fn extension_for_media_type(media_type String) String? {
 // Parses `type/subtype; name=value; name="quoted value"`. Names and the essence are
 // lower-cased. A missing slash, an empty part, a parameter without `=`, or an
 // unterminated quote returns `EBADMSG`.
-export fn parse_media_type(text String) MediaType! {
+export fn parse_media_type(text &String) MediaType! {
 	pieces := split_params(text)
 	essence := pieces[0].trim().lower()
 	parts := essence.split("/")
@@ -205,7 +205,7 @@ export fn parse_media_type(text String) MediaType! {
 }
 
 // Splits on `;` outside double quotes.
-fn split_params(text String) List[String] {
+fn split_params(text &String) List[String] {
 	var pieces = List[String]()
 	var current = ""
 	var quoted = false
@@ -235,7 +235,7 @@ fn split_params(text String) List[String] {
 
 // Returns the unquoted value, or null unless an unescaped quote closes it at the very
 // end.
-fn unquote(raw String) String? {
+fn unquote(raw &String) String? {
 	if not raw.starts_with("\"") { return raw.clone() }
 
 	var out = ""
@@ -262,7 +262,7 @@ fn unquote(raw String) String? {
 	return out
 }
 
-fn is_token(value String) Bool {
+fn is_token(value &String) Bool {
 	if value.is_empty() { return false }
 	return not value.contains_any(" \t\"(),/:;<=>?@[\\]{}")
 }
@@ -270,7 +270,7 @@ fn is_token(value String) Bool {
 // Line breaks cannot appear in a header value, so they are written as `%0D` and `%0A`,
 // as browsers do for form field and file names. Without this a name carrying a line
 // break would inject header lines into the part.
-fn quote_value(value String) String {
+fn quote_value(value &String) String {
 	safe := value.replace("\r", "%0D").replace("\n", "%0A")
 	if is_token(safe) { return safe }
 
@@ -281,7 +281,7 @@ fn quote_value(value String) String {
 // A form field or file name as browsers write it in Content-Disposition: always quoted,
 // a quote, CR and LF as
 // `%22`, `%0D` and `%0A`, everything else, a backslash included, as it is. `parse_multipart` reads it back.
-fn form_value(value String) String {
+fn form_value(value &String) String {
 	safe := value.replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22")
 	return f"\"{safe}\""
 }
@@ -289,7 +289,7 @@ fn form_value(value String) String {
 // Parses a header block (up to the first blank line). Continuation lines starting with
 // space or tab join the previous value with one space. A line without a colon, or a
 // fold before any field, returns `EBADMSG`.
-export fn parse_headers(text String) Headers! {
+export fn parse_headers(text &String) Headers! {
 	var fields = List[HeaderField]()
 
 	for raw in text.lines() {
@@ -324,7 +324,7 @@ export fn parse_headers(text String) Headers! {
 }
 
 // Returns the boundary parameter of a `multipart/*` Content-Type value, or null.
-export fn multipart_boundary(content_type String) String? {
+export fn multipart_boundary(content_type &String) String? {
 	parsed := parse_media_type(content_type)
 	if not parsed.is_ok() { return null }
 
@@ -339,7 +339,7 @@ Splits a multipart body into parts using `boundary`. Text before the first delim
 closing delimiter is ignored. Parts keep their body bytes exactly; headers are parsed as `Headers`.
 A part may be only headers, or empty. A body without a closing delimiter returns `EBADMSG`.
 */
-export fn parse_multipart(body Bytes, boundary String) List[Part]! {
+export fn parse_multipart(body &Bytes, boundary &String) List[Part]! {
 	if boundary.is_empty() {
 		return error(Error("MIME: invalid multipart body", kind: "EBADMSG"))
 	}
@@ -366,7 +366,7 @@ bounds one part's headers and body and fails the read with `EOVERFLOW`. A body t
 delimiter fails with `EBADMSG`. Closing the result closes `body`.
 */
 export fn multipart_parts(
-	move body ReadStream[Bytes], boundary String, max_part_bytes UInt? = null
+	body ReadStream[Bytes], boundary &String, max_part_bytes UInt? = null
 ) ReadStream[Part] {
 	return through[Bytes, Part](
 		body,
@@ -383,7 +383,7 @@ export fn multipart_parts(
 // or header value holding CR, LF or NUL would start a new line in the body, so it
 // returns
 // `EINVAL` instead.
-export fn encode_multipart(parts List[Part], boundary String) Bytes! {
+export fn encode_multipart(parts &List[Part], boundary &String) Bytes! {
 	if has_line_break(boundary) { return error(invalid_multipart()) }
 
 	var out = BytesBuilder()
@@ -403,7 +403,7 @@ export fn encode_multipart(parts List[Part], boundary String) Bytes! {
 	return ok(out.build())
 }
 
-fn has_line_break(text String) Bool {
+fn has_line_break(text &String) Bool {
 	return text.contains("\r") or text.contains("\n") or text.contains("\u{0}")
 }
 
@@ -413,7 +413,7 @@ fn invalid_multipart() Error {
 
 // Builds a form-data part for a field; pass `filename` to mark an upload.
 export fn form_part(
-	name String, move data Bytes, filename, content_type String = ""
+	name &String, data Bytes, filename, content_type &String = ""
 ) Part {
 	var disposition = f"form-data; name={form_value(name)}"
 	if not filename.is_empty() {

@@ -49,7 +49,7 @@ fn is_open(
 ) Bool => (kind == TK_LPAREN or kind == TK_LBRACKET or kind == TK_LBRACE)
 
 // The index of the opener matching the closer at token `close`, or `close`.
-fn matching_opener(tokens TokenList, close Int) Int {
+fn matching_opener(tokens &TokenList, close Int) Int {
 	var depth = 0
 	var i = close
 
@@ -71,7 +71,7 @@ fn matching_opener(tokens TokenList, close Int) Int {
 // The callee of the `(` at token `at` when it directly follows a name (`f(`), a name
 // with type arguments (`first[Int](`), through `.` chains whose receiver may be
 // parenthesised.
-fn callee_of(tokens TokenList, at Int) Call? {
+fn callee_of(tokens &TokenList, at Int) Call? {
 	var name = at - 1
 	var after = at
 
@@ -112,7 +112,7 @@ fn callee_of(tokens TokenList, at Int) Call? {
 
 // The innermost call still open at `offset`, when the cursor is directly inside its
 // parentheses.
-fn open_call(tokens TokenList, offset Int) Call? {
+fn open_call(tokens &TokenList, offset Int) Call? {
 	var stack = List[Call?]()
 
 	for i in 0..tokens.kinds.length() {
@@ -137,7 +137,7 @@ fn open_call(tokens TokenList, offset Int) Call? {
 // The argument the cursor is in: the position among the commas of the call, or the
 // parameter a `name:` label names.
 fn active_parameter(
-	tokens TokenList, source String, call Call, offset Int, names List[String]
+	tokens &TokenList, source &String, call &Call, offset Int, names &List[String]
 ) Int {
 	var depth = 0
 	var index = 0
@@ -174,7 +174,7 @@ fn active_parameter(
 // One label per parameter of `list` (`(a, b Int) Int`): the list split at its top-level
 // commas, where a bare name shares the next segment's label (`low, high Int` labels
 // both).
-fn parameter_labels(list String, count Int) List[String] {
+fn parameter_labels(list &String, count Int) List[String] {
 	var labels = List[String]()
 	var group_start = 1
 	var group_size = 0
@@ -214,7 +214,7 @@ fn parameter_labels(list String, count Int) List[String] {
 }
 
 // What follows the type parameters at the start of `detail`.
-fn parameter_list(detail String) String {
+fn parameter_list(detail &String) String {
 	if not detail.starts_with("[") { return detail.clone() }
 
 	close := detail.index_of("]") or 0
@@ -222,11 +222,11 @@ fn parameter_list(detail String) String {
 }
 
 // The documentation, or `null` written out when there is none.
-fn documentation_of(docs String) JsonValue => raw(
+fn documentation_of(docs &String) JsonValue => raw(
 	if docs.is_empty() { "null" } else { encode(Markup("markdown", docs.clone())) }
 )
 
-fn result_json(label String, labels List[String], docs String, active Int) String {
+fn result_json(label &String, labels &List[String], docs &String, active Int) String {
 	return encode(SignatureHelp(
 		[SignatureInformation(
 			label.clone(), labels.map(l => ParameterInformation(l.clone())),
@@ -239,7 +239,7 @@ fn result_json(label String, labels List[String], docs String, active Int) Strin
 
 // The declaration `name` names in `ast`: a function, or a record type (constructed with
 // its fields).
-fn declared(ast Ast, name String) UInt32 {
+fn declared(ast &Ast, name &String) UInt32 {
 	for decl in ast.decls {
 		if ast.lhs(decl) == 0 or ast.strings.get(ast.lhs(decl)) != name { continue }
 
@@ -252,7 +252,7 @@ fn declared(ast Ast, name String) UInt32 {
 
 // The `textDocument/signatureHelp` result.
 export fn signature_help(
-	path, source String, overlay Map[String, String], position Position
+	path, source &String, overlay &Map[String, String], position &Position
 ) String {
 	offset := offset_at(source, position, false)
 	if offset == null { return "null" }

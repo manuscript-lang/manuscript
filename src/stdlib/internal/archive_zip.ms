@@ -56,23 +56,23 @@ export type ZipMember {
 	directory Bool
 }
 
-fn u16le(data Bytes, at UInt) UInt {
+fn u16le(data &Bytes, at UInt) UInt {
 	return data.uint16_le(at).get_or(0).to_uint64()
 }
 
-fn u32le(data Bytes, at UInt) UInt {
+fn u32le(data &Bytes, at UInt) UInt {
 	return data.uint32_le(at).get_or(0).to_uint64()
 }
 
-fn u32le_u32(data Bytes, at UInt) UInt32 {
+fn u32le_u32(data &Bytes, at UInt) UInt32 {
 	return data.uint32_le(at).get_or(0)
 }
 
-fn u64le_u64(data Bytes, at UInt) UInt64 {
+fn u64le_u64(data &Bytes, at UInt) UInt64 {
 	return data.uint64_le(at).get_or(0)
 }
 
-fn find_end_in(data Bytes, window UInt) UInt? {
+fn find_end_in(data &Bytes, window UInt) UInt? {
 	size := data.length()
 	len := size.min(window)
 	base := size - len
@@ -99,7 +99,7 @@ fn find_end_in(data Bytes, window UInt) UInt? {
 	return null
 }
 
-fn find_end(data Bytes) UInt? {
+fn find_end(data &Bytes) UInt? {
 	hit := find_end_in(data, 1024)
 	if hit != null { return hit }
 	if data.length() > 1024 { return find_end_in(data, 65 * 1024) }
@@ -119,7 +119,7 @@ type Span {
 
 // Reads the 8-byte values of one zip64 extra field into `file`, in the order size,
 // compressed size, offset, for those still needed.
-fn apply_field(data Bytes, field Span, var file ZipFile, var need Zip64Need) Bool {
+fn apply_field(data &Bytes, field &Span, var file ZipFile, var need Zip64Need) Bool {
 	var at UInt = field.start
 
 	if need.size {
@@ -149,7 +149,7 @@ fn apply_field(data Bytes, field Span, var file ZipFile, var need Zip64Need) Boo
 }
 
 // Applies the zip64 extra fields in `extra`; false when a needed value is missing.
-fn apply_zip64(data Bytes, extra Span, var file ZipFile, need Zip64Need) Bool {
+fn apply_zip64(data &Bytes, extra &Span, var file ZipFile, need &Zip64Need) Bool {
 	var pos UInt = extra.start
 	var left = need
 
@@ -180,7 +180,7 @@ fn empty_zip_file() ZipFile {
 	)
 }
 
-fn read_dir_header(data Bytes, pos, stop UInt) DirRead {
+fn read_dir_header(data &Bytes, pos, stop UInt) DirRead {
 	if stop <= pos {
 		return DirRead(status: DIR_EOF, next_pos: pos, file: empty_zip_file())
 	}
@@ -235,21 +235,21 @@ type EndRecord {
 }
 
 // True when the end record holds a value too large for it, which the zip64 end holds.
-fn needs_zip64(end EndRecord) Bool {
+fn needs_zip64(end &EndRecord) Bool {
 	return end.records == U16_MAX or end.size == U32_MAX or end.offset == U32_MAX
 }
 
-fn is_zip64_locator(data Bytes, loc UInt) Bool {
+fn is_zip64_locator(data &Bytes, loc UInt) Bool {
 	if u32le(data, loc) != DIR64_LOC_SIG { return false }
 	return u32le(data, loc + 4) == 0 and u32le(data, loc + 16) == 1
 }
 
-fn is_zip64_end(data Bytes, p UInt) Bool {
+fn is_zip64_end(data &Bytes, p UInt) Bool {
 	if p > data.length() or data.length() - p < DIR64_END_LEN { return false }
 	return u32le(data, p) == DIR64_END_SIG
 }
 
-fn read_zip64_end(data Bytes, var end_offset UInt, var end EndRecord) Bool {
+fn read_zip64_end(data &Bytes, var end_offset UInt, var end EndRecord) Bool {
 	if not needs_zip64(end) { return true }
 	if end_offset < DIR64_LOC_LEN { return true }
 
@@ -271,7 +271,7 @@ fn read_zip64_end(data Bytes, var end_offset UInt, var end EndRecord) Bool {
 
 // The signed shift between the offsets the archive records and where its parts
 // actually are, or null when the end record points outside `data`.
-fn directory_base(data Bytes, end_offset UInt, end EndRecord) Int? {
+fn directory_base(data &Bytes, end_offset UInt, end &EndRecord) Int? {
 	if end.size > end_offset { return null }
 
 	at := end_offset - end.size
@@ -288,7 +288,7 @@ fn directory_base(data Bytes, end_offset UInt, end EndRecord) Int? {
 }
 
 // The counts of the end-of-directory record whose fields start at `b`.
-fn end_record(data Bytes, b UInt) EndRecord {
+fn end_record(data &Bytes, b UInt) EndRecord {
 	return EndRecord(
 		records: u16le(data, b + 6), size: u32le(data, b + 8),
 		offset: u32le(data, b + 12)
@@ -307,7 +307,7 @@ fn shifted(offset UInt, base Int) UInt {
 }
 
 // The members of the central directory at `start`, with offsets moved by `base`.
-fn read_directory(data Bytes, start UInt, base Int) List[ZipFile]! {
+fn read_directory(data &Bytes, start UInt, base Int) List[ZipFile]! {
 	var files List[ZipFile] = []
 	var rd_pos UInt = start
 
@@ -325,7 +325,7 @@ fn read_directory(data Bytes, start UInt, base Int) List[ZipFile]! {
 	return ok(files)
 }
 
-export fn zip_open(data Bytes) List[ZipFile]! {
+export fn zip_open(data &Bytes) List[ZipFile]! {
 	end_at := find_end(data)
 	if end_at == null { return error(invalid_data()) }
 
@@ -356,7 +356,7 @@ fn is_unix_creator(creator UInt) Bool {
 	return creator == CREATOR_UNIX or creator == CREATOR_MAC
 }
 
-export fn zip_kind(file ZipFile) ZipKind {
+export fn zip_kind(file &ZipFile) ZipKind {
 	var is_dir = false
 	var irregular = false
 	creator := file.creator / 256
@@ -375,14 +375,14 @@ export fn zip_kind(file ZipFile) ZipKind {
 	return ZipKind(regular: not directory and not irregular, directory: directory)
 }
 
-fn is_dir_name(file ZipFile) Bool {
+fn is_dir_name(file &ZipFile) Bool {
 	return (
 		not file.name.is_empty()
 		and file.name.get(file.name.length() - 1).to_int() == 47
 	)
 }
 
-fn body_offset(file ZipFile, data Bytes) UInt? {
+fn body_offset(file &ZipFile, data &Bytes) UInt? {
 	if (file.offset > data.length() or data.length() - file.offset < FILE_HEADER_LEN) {
 		return null
 	}
@@ -394,12 +394,12 @@ fn body_offset(file ZipFile, data Bytes) UInt? {
 	)
 }
 
-export fn zip_check_open(file ZipFile, data Bytes) Bool {
+export fn zip_check_open(file &ZipFile, data &Bytes) Bool {
 	if body_offset(file, data) == null { return false }
 	return is_dir_name(file) or file.method == 0 or file.method == 8
 }
 
-fn member_bytes(file ZipFile, move stored Bytes) Bytes! {
+fn member_bytes(file &ZipFile, stored Bytes) Bytes! {
 	if file.method == 0 {
 		if (stored.length() != file.compressed_size or file.compressed_size > file.size) {
 			return error(invalid_data())
@@ -414,7 +414,7 @@ fn member_bytes(file ZipFile, move stored Bytes) Bytes! {
 }
 
 // Checks the CRC a data descriptor after the member's `body` records.
-fn descriptor_crc_ok(file ZipFile, data Bytes, body UInt, sum UInt32) Bool {
+fn descriptor_crc_ok(file &ZipFile, data &Bytes, body UInt, sum UInt32) Bool {
 	csize := file.compressed_size
 	if csize > data.length() or body > data.length() - csize { return false }
 
@@ -429,13 +429,13 @@ fn descriptor_crc_ok(file ZipFile, data Bytes, body UInt, sum UInt32) Bool {
 	)
 }
 
-fn crc_ok(file ZipFile, data Bytes, body UInt, sum UInt32) Bool {
+fn crc_ok(file &ZipFile, data &Bytes, body UInt, sum UInt32) Bool {
 	if (file.flags & 8) == 0 { return sum == file.crc32 }
 	return descriptor_crc_ok(file, data, body, sum)
 }
 
 // The member's stored bytes, cut short at the end of the archive.
-fn stored_bytes(file ZipFile, data Bytes, body UInt) Bytes {
+fn stored_bytes(file &ZipFile, data &Bytes, body UInt) Bytes {
 	var avail_len UInt = 0
 	if body <= data.length() { avail_len = data.length() - body }
 
@@ -445,7 +445,7 @@ fn stored_bytes(file ZipFile, data Bytes, body UInt) Bytes {
 	return data.view(body, body + stored_len).clone()
 }
 
-export fn zip_read(file ZipFile, data Bytes) Bytes! {
+export fn zip_read(file &ZipFile, data &Bytes) Bytes! {
 	body_opt := body_offset(file, data)
 	if body_opt == null { return error(invalid_data()) }
 
@@ -497,7 +497,7 @@ fn put_extra(var out BytesBuilder) Void {
 	put32(out, UNIX_1980)
 }
 
-fn needs_utf8_flag(name Bytes) Bool {
+fn needs_utf8_flag(name &Bytes) Bool {
 	var at UInt = 0
 	n := name.length()
 
@@ -526,7 +526,7 @@ type ZipWriteRecord {
 	zip64 Bool
 }
 
-fn member_body(m ZipMember, var body BytesBuilder) UInt! {
+fn member_body(m &ZipMember, var body BytesBuilder) UInt! {
 	if m.directory { return ok(0) }
 
 	if m.data.length() < STORE_LIMIT {
@@ -555,7 +555,7 @@ fn put_descriptor(
 	}
 }
 
-fn write_member(var out BytesBuilder, m ZipMember) ZipWriteRecord! {
+fn write_member(var out BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	var body = BytesBuilder()
 	var flags UInt = 0
 	if needs_utf8_flag(m.name) { flags = 2048 }
@@ -596,7 +596,7 @@ fn write_member(var out BytesBuilder, m ZipMember) ZipWriteRecord! {
 	))
 }
 
-fn write_dir_record(var out BytesBuilder, m ZipMember, r ZipWriteRecord) Void {
+fn write_dir_record(var out BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void {
 	big := r.zip64 or r.offset >= U32_MAX
 	put32(out, DIR_HEADER_SIG)
 	put16(out, 788)
@@ -663,7 +663,7 @@ fn write_end(var out BytesBuilder, count, start, end_pos UInt) Void {
 	put16(out, 0)
 }
 
-export fn zip_pack(var out BytesBuilder, members List[ZipMember]) Void! {
+export fn zip_pack(var out BytesBuilder, members &List[ZipMember]) Void! {
 	var records = List[ZipWriteRecord](reserve: members.length())
 	for m in members {
 		records.append(write_member(out, m)?)

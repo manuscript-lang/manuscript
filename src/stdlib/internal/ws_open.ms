@@ -66,7 +66,7 @@ fn time_left(start UInt, timeout_ns Int?) Duration? {
 }
 
 fn connect(
-	net NativeNetwork, parsed ParsedWsUrl, tls TlsOptions, wait Duration?
+	net &NativeNetwork, parsed &ParsedWsUrl, tls &TlsOptions, wait &Duration?
 ) NativeHandle! {
 	if not parsed.secure { return net_connect(net, parsed.dial_address, wait) }
 
@@ -79,7 +79,7 @@ fn connect(
 	return tls_connect(net, parsed.dial_address, tls_cfg, wait)
 }
 
-fn valid_subprotocols(subprotocols List[String]) Bool {
+fn valid_subprotocols(subprotocols &List[String]) Bool {
 	for proto in subprotocols {
 		if not header_valid_name(proto.view_bytes()) { return false }
 	}
@@ -91,7 +91,7 @@ fn valid_limit(max_message_bytes UInt?) Bool {
 }
 
 // The URL the options dial, once the options are checked.
-fn checked_url(url String, options WsDialOptions) ParsedWsUrl? {
+fn checked_url(url &String, options &WsDialOptions) ParsedWsUrl? {
 	if not valid_limit(options.max_message_bytes) { return null }
 
 	timeout := options.timeout_ns
@@ -109,7 +109,7 @@ type ResponseHead {
 	leftover Bytes
 }
 
-fn read_response_head(conn NativeHandle, start UInt, budget Int?) ResponseHead! {
+fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead! {
 	var buf = BytesBuilder()
 
 	while true {
@@ -145,7 +145,7 @@ type Handshaken {
 
 // Sends the upgrade request over `conn` and checks the server's answer.
 fn client_handshake(
-	conn NativeHandle, parsed ParsedWsUrl, options WsDialOptions, start UInt
+	conn &NativeHandle, parsed &ParsedWsUrl, options &WsDialOptions, start UInt
 ) Handshaken! {
 	budget := options.timeout_ns
 	key := ws_generate_key()?
@@ -165,7 +165,7 @@ fn client_handshake(
 }
 
 export fn ws_dial(
-	net NativeNetwork, url String, options WsDialOptions
+	net &NativeNetwork, url &String, options &WsDialOptions
 ) NativeWebSocket! {
 	parsed := checked_url(url, options)
 	if parsed == null { return error(invalid_input()) }
@@ -195,7 +195,7 @@ export fn ws_dial(
 	))
 }
 
-fn upgrade_facts(exchange_addr, flags Int, hdrs HttpHeaders) WsRequestFacts {
+fn upgrade_facts(exchange_addr, flags Int, hdrs &HttpHeaders) WsRequestFacts {
 	hosts := hdrs.get_all("Host")
 	return WsRequestFacts(
 		method: serve_exchange_method(exchange_addr),
@@ -205,7 +205,7 @@ fn upgrade_facts(exchange_addr, flags Int, hdrs HttpHeaders) WsRequestFacts {
 }
 
 export fn ws_server_upgrade(
-	exchange_addr Int, ws_ref WsExchangeRef, options WsUpgradeOptions
+	exchange_addr Int, ws_ref &WsExchangeRef, options &WsUpgradeOptions
 ) NativeWebSocket! {
 	if not valid_limit(options.max_message_bytes) { return error(invalid_input()) }
 

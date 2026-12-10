@@ -2,14 +2,14 @@
 // src/compiler/check/order.c).
 import Diagnostic from "@syntax/span.ms"
 
-fn diag_compare(a, b Diagnostic) Int {
+fn diag_compare(a, b &Diagnostic) Int {
 	by_file := a.span.file.compare(b.span.file)
 	if by_file != 0 { return by_file }
 
 	return a.span.start.compare(b.span.start)
 }
 
-fn diag_same(a, b Diagnostic) Bool {
+fn diag_same(a, b &Diagnostic) Bool {
 	return (
 		a.span.file == b.span.file and a.span.start == b.span.start
 		and a.phase == b.phase and a.message == b.message
@@ -27,7 +27,7 @@ type Placed {
 	order Int
 }
 
-fn placed_compare(a, b Placed) Int {
+fn placed_compare(a, b &Placed) Int {
 	by_file := a.diag.span.file.compare(b.diag.span.file)
 	if by_file != 0 { return by_file }
 	if a.rank != b.rank { return a.rank - b.rank }
@@ -47,7 +47,7 @@ fn placed_compare(a, b Placed) Int {
 // fallthrough is reported at its function's name, before the body: it belongs to the
 // first body that ends after it. Final-stage recursion diagnostics (`MS3040`) are
 // listed after bodies in their emission order (C: `MS_STAGE_FINAL` in `check/order.c`).
-fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
+fn place(diag &Diagnostic, order Int, bodies &List[UInt32]) Placed {
 	if diag.code == "MS3040" {
 		return Placed(diag.clone(), 2, 0, false, order)
 	}
@@ -79,7 +79,9 @@ fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
 }
 
 // Sorts diagnostics stably (see `Placed`) and removes exact duplicates.
-export fn order_diagnostics(var diags List[Diagnostic], bodies List[UInt32] = []) Void {
+export fn order_diagnostics(
+	var diags List[Diagnostic], bodies &List[UInt32] = []
+) Void {
 	n := diags.length()
 	if n <= 1 { return }
 

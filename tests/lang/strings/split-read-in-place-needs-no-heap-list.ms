@@ -3,7 +3,7 @@
 // A split that is only read in place keeps its pieces in the frame (up to eight) or
 // finds only the first piece; longer results, longer texts, other separators and kept
 // lists behave the same.
-fn fields(line, sep String) UInt {
+fn fields(line, sep &String) UInt {
 	f := line.split(sep)
 	var n UInt = 0
 	for p in f {
@@ -12,11 +12,11 @@ fn fields(line, sep String) UInt {
 	return f.length() * 1000 + n
 }
 
-fn first(line, sep String) String {
+fn first(line, sep &String) String {
 	return line.split(sep)[0].clone()
 }
 
-fn kept(line String) List[String] {
+fn kept(line &String) List[String] {
 	var last List[String] = []
 
 	for i in 0..3 {

@@ -11,7 +11,7 @@ import (
 )
 
 // `line:column` of `offset` in `source`; a tab counts four columns.
-fn placed(source String, offset UInt32) String {
+fn placed(source &String, offset UInt32) String {
 	bytes := source.to_bytes()
 	var line = 1
 	var column = 1
@@ -33,7 +33,7 @@ fn placed(source String, offset UInt32) String {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.env.read
 // ms: allow_effect std.system.read
-fn reached(fixture String) List[String]! {
+fn reached(fixture &String) List[String]! {
 	path := canonicalize(f"../../../tests/commands/check/{fixture}/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)

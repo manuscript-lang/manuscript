@@ -11,64 +11,64 @@ fn maybe() String? => null
 
 fn make_key() String => "k"
 
-fn or_right(fallback String) Box => Box(maybe() or fallback)
+fn or_right(fallback &String) Box => Box(maybe() or fallback)
 
-fn if_branch(cond Bool, a String) Box => Box(if cond { a } else { "default" })
+fn if_branch(cond Bool, a &String) Box => Box(if cond { a } else { "default" })
 
-fn match_branch(n Int, a String) Box => Box(
+fn match_branch(n Int, a &String) Box => Box(
 	match n {
 		0 => a
 		_ => "default"
 	}
 )
 
-fn assign_if(cond Bool, a String) String {
+fn assign_if(cond Bool, a &String) String {
 	var out = ""
 	out = if cond { a } else { "x" }
 	return out
 }
 
-fn map_get_call_arg(m Map[String, String]) Box {
+fn map_get_call_arg(m &Map[String, String]) Box {
 	v := m.get(make_key()) or "d"
 	return Box(v)
 }
 
-fn rebind_param(a String) Box {
+fn rebind_param(a &String) Box {
 	x := a
 	return Box(x)
 }
 
-fn rebind_param_var(a String) String {
+fn rebind_param_var(a &String) String {
 	x := a
 	var y = x
 	y += "!"
 	return y
 }
 
-fn match_first(xs List[String]) Box {
+fn match_first(xs &List[String]) Box {
 	match xs.first() {
 		s => return Box(s)
 		null => return Box("none")
 	}
 }
 
-fn var_first_or(xs List[String]) String {
+fn var_first_or(xs &List[String]) String {
 	var x = xs.first() or "d"
 	x += "!"
 	return x
 }
 
-fn return_view(xs List[String]) String {
+fn return_view(xs &List[String]) String {
 	v := xs.first() or "d"
 	return v
 }
 // expect-error: MS3000 56:16 `first` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 14:52 `fallback` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 16:56 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 20:14 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 27:21 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 33:16 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 38:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 14:53 `fallback` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `fallback` a by-value parameter here
+// expect-error: MS3000 16:57 `a` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `a` a by-value parameter here
+// expect-error: MS3000 20:14 `a` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `a` a by-value parameter here
+// expect-error: MS3000 27:21 `a` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `a` a by-value parameter here
+// expect-error: MS3000 33:16 `v` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `v` a by-value parameter here
+// expect-error: MS3000 38:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here
 // expect-error: MS3000 43:13 `var y` cannot take `x`: it is borrowed, and a `var` is a value of its own; use `x` in place
-// expect-error: MS3000 50:25 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 63:12 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 50:25 `s` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `s` a by-value parameter here
+// expect-error: MS3000 63:12 `v` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `v` a by-value parameter here

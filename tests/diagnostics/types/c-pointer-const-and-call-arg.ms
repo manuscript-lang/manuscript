@@ -5,7 +5,7 @@ import (
 	ConstPtr, Ptr, bytes_ptr, const_pointer_to, list_ptr, pointer_to from "@std/c.ms",
 )
 
-fn check_const(p ConstPtr[Int32]) Void {
+fn check_const(p &ConstPtr[Int32]) Void {
 	p.write(1)
 }
 

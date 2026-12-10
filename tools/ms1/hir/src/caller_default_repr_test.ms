@@ -10,7 +10,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn has_str_lit_prefix(hir HirModule, prefix String) Bool {
+fn has_str_lit_prefix(hir &HirModule, prefix &String) Bool {
 	for i in 0..hir.tags.length() {
 		if hir.tags[i] == HK_STR_LIT {
 			if hir.strings.get(hir.lhs(i.to_uint32() or 0)).starts_with(prefix) {
@@ -21,7 +21,7 @@ fn has_str_lit_prefix(hir HirModule, prefix String) Bool {
 	return false
 }
 
-fn has_call_to(hir HirModule, suffix String) Bool {
+fn has_call_to(hir &HirModule, suffix &String) Bool {
 	for i in 0..hir.tags.length() {
 		if hir.tags[i] != HK_CALL { continue }
 

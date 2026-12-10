@@ -23,7 +23,7 @@ import (
 	expect_equal, expect_false, expect_ok, fail from "@std/test/test.ms",
 )
 
-fn expect_fs_error[T](outcome T!, expected Error) Void! {
+fn expect_fs_error[T](outcome &T!, expected &Error) Void! {
 	match outcome {
 		ok(_) => return error(Error("filesystem misuse succeeded"))
 		error(cause) => {
@@ -75,7 +75,7 @@ test "glob queries reuse patterns without changing hidden paths limits or callba
 				path: root,
 				options: options.clone(),
 				exclude: fn(
-					entry PathEntry
+					entry &PathEntry
 				) Bool => entry.path == "missing.txt"
 			)
 		)?

@@ -3,7 +3,7 @@ import signed from "@std/internal/count.ms"
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
 // equal.
-fn compare_prerelease(left, right List[String]) Int {
+fn compare_prerelease(left, right &List[String]) Int {
 	if left.is_empty() and right.is_empty() { return 0 }
 	if left.is_empty() { return 1 }
 	if right.is_empty() { return -1 }
@@ -35,7 +35,7 @@ export type Version {
 
 // Compares two versions by SemVer precedence, returning -1, 0 or 1. Build metadata is
 // ignored, and a pre-release sorts before its release (`1.0.0-rc.1` before `1.0.0`).
-fn Version.compare(other Version) Int {
+fn Version.compare(other &Version) Int {
 	for pair in [
 		[self.major, other.major], [self.minor, other.minor], [self.patch, other.patch]
 	] {
@@ -64,7 +64,7 @@ type Core {
 	out_of_range Bool
 }
 
-fn parse_core(core String) Core! {
+fn parse_core(core &String) Core! {
 	numbers := core.split(".")
 	if numbers.length() != 3 { return error(malformed()) }
 
@@ -86,7 +86,7 @@ fn parse_core(core String) Core! {
 
 // The dot-separated identifiers of `text`; a pre-release one may not be a number with a
 // leading zero.
-fn parse_identifiers(text String, prerelease Bool) List[String]! {
+fn parse_identifiers(text &String, prerelease Bool) List[String]! {
 	var identifiers = List[String]()
 
 	for identifier in text.split(".") {
@@ -105,7 +105,7 @@ fn parse_identifiers(text String, prerelease Bool) List[String]! {
 // Parses strict Semantic Versioning 2.0.0 text. A leading `v` or surrounding space is
 // rejected with kind `EBADMSG`, like any other malformed text. A numeric part too large
 // for `Int` returns kind `ERANGE`.
-export fn parse(text String) Version! {
+export fn parse(text &String) Version! {
 	build_parts := split_first(text, "+")
 	core_and_pre := split_first(build_parts[0].clone(), "-")
 	core := parse_core(core_and_pre[0].clone())?
@@ -130,7 +130,7 @@ export fn parse(text String) Version! {
 }
 
 // Splits at the first separator only, keeping the rest in the second piece.
-fn split_first(text, separator String) List[String] {
+fn split_first(text, separator &String) List[String] {
 	at := text.index_of(separator)
 	if at != null {
 		return [text.view(0, at).clone(), text.view(at + 1, text.length()).clone()]
@@ -148,7 +148,7 @@ fn compare_ints(left, right Int) Int {
 
 // Digits only, at least one; the caller has already rejected non-ASCII through scalar
 // values.
-fn all_digits(scalars List[Int]) Bool {
+fn all_digits(scalars &List[Int]) Bool {
 	if scalars.is_empty() { return false }
 
 	for scalar in scalars {
@@ -157,12 +157,12 @@ fn all_digits(scalars List[Int]) Bool {
 	return true
 }
 
-fn has_leading_zero(scalars List[Int]) Bool {
+fn has_leading_zero(scalars &List[Int]) Bool {
 	return scalars.length() > 1 and scalars[0] == 48
 }
 
 // ASCII letters, digits and hyphen, at least one.
-fn valid_identifier(scalars List[Int]) Bool {
+fn valid_identifier(scalars &List[Int]) Bool {
 	if scalars.is_empty() { return false }
 
 	for scalar in scalars {
@@ -177,7 +177,7 @@ fn valid_identifier(scalars List[Int]) Bool {
 
 // Numeric identifiers sort numerically and before alphanumeric ones; others sort
 // bytewise.
-fn compare_identifier(left, right String) Int {
+fn compare_identifier(left, right &String) Int {
 	left_numeric := all_digits(left.scalar_values())
 	right_numeric := all_digits(right.scalar_values())
 

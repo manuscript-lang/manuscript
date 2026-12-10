@@ -39,7 +39,7 @@ type HeaderGroup {
 	values List[Bytes]
 }
 
-export fn decode_head(raw Bytes) ParsedHead! {
+export fn decode_head(raw &Bytes) ParsedHead! {
 	records := head_records(raw)?
 	status_line := parse_status_line(records[0])?
 	fields := head_fields(records)?
@@ -49,7 +49,7 @@ export fn decode_head(raw Bytes) ParsedHead! {
 }
 
 // Whether the Content-Length fields of a response are all well formed and agree.
-export fn content_lengths_valid(fields List[RawField]) Bool {
+export fn content_lengths_valid(fields &List[RawField]) Bool {
 	var has_first = false
 	var first = Bytes([])
 
@@ -68,7 +68,7 @@ export fn content_lengths_valid(fields List[RawField]) Bool {
 	return true
 }
 
-export fn find_first_field(fields List[RawField], target String) Bytes? {
+export fn find_first_field(fields &List[RawField], target &String) Bytes? {
 	for f in fields {
 		if header_eq_ci(f.name, target) { return f.value.clone() }
 	}
@@ -77,7 +77,7 @@ export fn find_first_field(fields List[RawField], target String) Bytes? {
 
 // Whether the client asked for gzip and the response is a body it decodes: a lone gzip
 // Content-Encoding.
-export fn is_decodes_gzip(add_gzip Bool, method String, fields List[RawField]) Bool {
+export fn is_decodes_gzip(add_gzip Bool, method &String, fields &List[RawField]) Bool {
 	if not add_gzip or method == "HEAD" { return false }
 	if count_field(fields, "Content-Encoding") != 1 { return false }
 
@@ -89,7 +89,7 @@ export fn is_decodes_gzip(add_gzip Bool, method String, fields List[RawField]) B
 
 // The headers of the response handed to the caller, grouped by canonical name and
 // sorted. A gzip body the client decodes loses its Content-Encoding and Content-Length.
-export fn finish_headers(fields List[RawField], strip_gzip Bool) HttpHeaders! {
+export fn finish_headers(fields &List[RawField], strip_gzip Bool) HttpHeaders! {
 	var groups List[HeaderGroup] = []
 
 	for f in fields {
@@ -111,7 +111,7 @@ fn invalid_status_line() Error {
 
 // The length-prefixed records of a raw head: the status line, then one per header
 // field.
-fn head_records(raw Bytes) List[Bytes]! {
+fn head_records(raw &Bytes) List[Bytes]! {
 	var records List[Bytes] = []
 	n UInt := raw.length()
 	var at UInt = 0
@@ -130,7 +130,7 @@ fn head_records(raw Bytes) List[Bytes]! {
 	return ok(records)
 }
 
-fn first_space(line Bytes) UInt {
+fn first_space(line &Bytes) UInt {
 	var space UInt = 0
 	while space < line.length() and line.get(space).to_int() != 32 {
 		space += 1
@@ -138,7 +138,7 @@ fn first_space(line Bytes) UInt {
 	return space
 }
 
-fn read_digits(line Bytes, from UInt) DigitRun {
+fn read_digits(line &Bytes, from UInt) DigitRun {
 	var value = 0
 	var digits UInt = 0
 
@@ -153,7 +153,7 @@ fn read_digits(line Bytes, from UInt) DigitRun {
 	return DigitRun(value: value, digits: digits)
 }
 
-fn parse_status_line(line Bytes) StatusLine! {
+fn parse_status_line(line &Bytes) StatusLine! {
 	space := first_space(line)
 	version := line.slice(0, space)?.decode_utf8() or ""
 	protocol := if version == "HTTP/2" { "HTTP/2.0" } else { version }
@@ -167,7 +167,7 @@ fn parse_status_line(line Bytes) StatusLine! {
 
 // The header fields among `records` (all but the status line); a record without a name
 // is skipped.
-fn head_fields(records List[Bytes]) List[RawField]! {
+fn head_fields(records &List[Bytes]) List[RawField]! {
 	var fields List[RawField] = []
 	var i UInt = 1
 
@@ -187,7 +187,7 @@ fn head_fields(records List[Bytes]) List[RawField]! {
 	return ok(fields)
 }
 
-fn valid_content_length(val Bytes) Bool {
+fn valid_content_length(val &Bytes) Bool {
 	if val.is_empty() { return false }
 
 	var size = 0
@@ -202,7 +202,7 @@ fn valid_content_length(val Bytes) Bool {
 	return true
 }
 
-fn count_field(fields List[RawField], target String) UInt {
+fn count_field(fields &List[RawField], target &String) UInt {
 	var count UInt = 0
 	for f in fields {
 		if header_eq_ci(f.name, target) { count += 1 }
@@ -210,13 +210,13 @@ fn count_field(fields List[RawField], target String) UInt {
 	return count
 }
 
-fn is_gzip_framing(name Bytes) Bool {
+fn is_gzip_framing(name &Bytes) Bool {
 	return (
 		header_eq_ci(name, "Content-Encoding") or header_eq_ci(name, "Content-Length")
 	)
 }
 
-fn add_to_group(var groups List[HeaderGroup], canon String, value Bytes) Void {
+fn add_to_group(var groups List[HeaderGroup], canon &String, value &Bytes) Void {
 	var gi UInt = 0
 
 	while gi < groups.length() {
@@ -233,7 +233,7 @@ fn add_to_group(var groups List[HeaderGroup], canon String, value Bytes) Void {
 	groups.append(HeaderGroup(name: canon.clone(), values: [value.clone()]))
 }
 
-fn grouped_headers(groups List[HeaderGroup]) HttpHeaders! {
+fn grouped_headers(groups &List[HeaderGroup]) HttpHeaders! {
 	var out = headers()
 
 	for g in groups {

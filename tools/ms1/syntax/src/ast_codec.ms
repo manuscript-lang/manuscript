@@ -45,7 +45,7 @@ fn put_vu32(var b BytesBuilder, val UInt32) Void {
 	b.append(v.to_uint8() or 0)
 }
 
-fn put_span_rel(var b BytesBuilder, sp Span) Void {
+fn put_span_rel(var b BytesBuilder, sp &Span) Void {
 	put_vu32(b, sp.start)
 
 	if sp.end >= sp.start {
@@ -63,23 +63,23 @@ fn put_span_rel(var b BytesBuilder, sp Span) Void {
 	put_vu32(b, sp.end)
 }
 
-fn put_str(var b BytesBuilder, s String) Void {
+fn put_str(var b BytesBuilder, s &String) Void {
 	raw := s.view_bytes()
 	put_vu32(b, raw.length().to_uint32() or 0)
 	b.append_bytes(raw)
 }
 
-fn put_str_list(var b BytesBuilder, xs List[String]) Void {
+fn put_str_list(var b BytesBuilder, xs &List[String]) Void {
 	put_vu32(b, xs.length().to_uint32() or 0)
 	for x in xs { put_str(b, x) }
 }
 
-fn put_u32_list(var b BytesBuilder, xs List[UInt32]) Void {
+fn put_u32_list(var b BytesBuilder, xs &List[UInt32]) Void {
 	put_vu32(b, xs.length().to_uint32() or 0)
 	for x in xs { put_vu32(b, x) }
 }
 
-fn put_span_map(var b BytesBuilder, m Map[UInt32, Span]) Void {
+fn put_span_map(var b BytesBuilder, m &Map[UInt32, Span]) Void {
 	var keys = m.keys().map(k => k)
 	keys.sort((x, y) => x.to_int() - y.to_int())
 	put_vu32(b, keys.length().to_uint32() or 0)
@@ -95,7 +95,7 @@ fn put_span_map(var b BytesBuilder, m Map[UInt32, Span]) Void {
 // Encodes `ast` deterministically into an uncompressed binary `.msmod` v4 payload
 // prefixed with its graph header (`has_diags`, verbatim `import_paths`, and
 // caller-supplied `intrinsic_specs`) and followed by an 8-byte SHA-256 trailer.
-export fn encode_ast(ast Ast, intrinsic_specs List[String] = []) Bytes {
+export fn encode_ast(ast &Ast, intrinsic_specs &List[String] = []) Bytes {
 	var b = BytesBuilder()
 	b.append_bytes("MSMA".view_bytes())
 	b.append_uint32_le(AST_CODEC_VERSION)
@@ -217,14 +217,14 @@ type AstReader {
 	ok Bool = true
 }
 
-fn rem_allows(data Bytes, r AstReader, count, min_bytes Int) Bool {
+fn rem_allows(data &Bytes, r &AstReader, count, min_bytes Int) Bool {
 	if not r.ok or count < 0 { return false }
 
 	rem := data.length() - r.at
 	return count <= rem / min_bytes
 }
 
-fn get_u8(data Bytes, var r AstReader) UInt8 {
+fn get_u8(data &Bytes, var r AstReader) UInt8 {
 	if not r.ok or r.at >= data.length() {
 		r.ok = false
 		return 0
@@ -235,7 +235,7 @@ fn get_u8(data Bytes, var r AstReader) UInt8 {
 	return v
 }
 
-fn get_u32_le(data Bytes, var r AstReader) UInt32 {
+fn get_u32_le(data &Bytes, var r AstReader) UInt32 {
 	if not r.ok or r.at + 4 > data.length() {
 		r.ok = false
 		return 0
@@ -249,7 +249,7 @@ fn get_u32_le(data Bytes, var r AstReader) UInt32 {
 	return (b0 + b1 * 256 + b2 * 65536 + b3 * 16777216).to_uint32() or 0
 }
 
-fn get_i64_le(data Bytes, var r AstReader) Int {
+fn get_i64_le(data &Bytes, var r AstReader) Int {
 	if not r.ok or r.at + 8 > data.length() {
 		r.ok = false
 		return 0
@@ -266,7 +266,7 @@ fn get_i64_le(data Bytes, var r AstReader) Int {
 	return v.get()
 }
 
-fn get_vu32(data Bytes, var r AstReader) UInt32 {
+fn get_vu32(data &Bytes, var r AstReader) UInt32 {
 	if not r.ok or r.at >= data.length() {
 		r.ok = false
 		return 0
@@ -306,7 +306,7 @@ fn get_vu32(data Bytes, var r AstReader) UInt32 {
 	return 0
 }
 
-fn get_str(data Bytes, var r AstReader) String {
+fn get_str(data &Bytes, var r AstReader) String {
 	slen := get_vu32(data, r).to_int()
 
 	if not r.ok or slen < 0 or slen > data.length() - r.at {
@@ -327,7 +327,7 @@ fn get_str(data Bytes, var r AstReader) String {
 	return text
 }
 
-fn get_u32_list(data Bytes, var r AstReader) List[UInt32] {
+fn get_u32_list(data &Bytes, var r AstReader) List[UInt32] {
 	n := get_vu32(data, r).to_int()
 
 	if not rem_allows(data, r, n, 1) {
@@ -345,7 +345,7 @@ fn get_u32_list(data Bytes, var r AstReader) List[UInt32] {
 	return out
 }
 
-fn get_span_rel(data Bytes, var r AstReader, file_id UInt32) Span {
+fn get_span_rel(data &Bytes, var r AstReader, file_id UInt32) Span {
 	start := get_vu32(data, r)
 	code := get_vu32(data, r).to_int()
 	if not r.ok { return span_none() }
@@ -372,7 +372,7 @@ fn get_span_rel(data Bytes, var r AstReader, file_id UInt32) Span {
 	return Span(file_id, start, start + (len.to_uint32() or 0))
 }
 
-fn get_span_map(data Bytes, var r AstReader, file_id UInt32) Map[UInt32, Span] {
+fn get_span_map(data &Bytes, var r AstReader, file_id UInt32) Map[UInt32, Span] {
 	n := get_vu32(data, r).to_int()
 
 	if not rem_allows(data, r, n, 3) {
@@ -393,7 +393,7 @@ fn get_span_map(data Bytes, var r AstReader, file_id UInt32) Map[UInt32, Span] {
 	return out
 }
 
-fn get_str_list(data Bytes, var r AstReader) List[String] {
+fn get_str_list(data &Bytes, var r AstReader) List[String] {
 	n := get_vu32(data, r).to_int()
 
 	if not r.ok or not rem_allows(data, r, n, 1) {
@@ -416,7 +416,7 @@ fn get_str_list(data Bytes, var r AstReader) List[String] {
 // Verifies magic, `.msmod` v4 version, and the trailing 8-byte SHA-256 checksum, then
 // decodes only the leading graph header (`has_diags`, `import_paths`,
 // `intrinsic_specs`, and `body_offset`) without decoding the AST body.
-export fn decode_ast_header(raw Bytes) AstHeader? {
+export fn decode_ast_header(raw &Bytes) AstHeader? {
 	if raw.length() < 12 + AST_TRAILER_LEN { return null }
 	if (raw.get(0) != 77 or raw.get(1) != 83 or raw.get(2) != 77 or raw.get(3) != 65) {
 		return null
@@ -451,7 +451,7 @@ export fn decode_ast_header(raw Bytes) AstHeader? {
 // Decodes the AST body from a `.msmod` v4 payload whose magic, version, and SHA-256
 // trailer were already verified by `decode_ast_header`, avoiding a redundant SHA-256
 // pass on `.mslink` misses.
-export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? {
+export fn decode_ast_verified(raw &Bytes, file_id UInt32, header &AstHeader) Ast? {
 	if raw.length() < 12 + AST_TRAILER_LEN { return null }
 
 	payload_len := raw.length() - AST_TRAILER_LEN
@@ -655,7 +655,7 @@ export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? 
 }
 
 // Verifies and decodes both the `.msmod` v4 header and `Ast` in a single SHA-256 pass.
-export fn decode_ast_with_header(raw Bytes, file_id UInt32) DecodedAst? {
+export fn decode_ast_with_header(raw &Bytes, file_id UInt32) DecodedAst? {
 	header := decode_ast_header(raw)
 	if header == null { return null }
 
@@ -668,7 +668,7 @@ export fn decode_ast_with_header(raw Bytes, file_id UInt32) DecodedAst? {
 // Decodes a binary `.msmod` payload into an `Ast` stamped with `file_id`, or returns
 // `null` if the payload is truncated, checksum-mismatched, version-mismatched, or
 // structurally invalid.
-export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
+export fn decode_ast(raw &Bytes, file_id UInt32) Ast? {
 	decoded := decode_ast_with_header(raw, file_id)
 	if decoded == null { return null }
 

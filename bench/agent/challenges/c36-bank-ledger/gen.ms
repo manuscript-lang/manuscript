@@ -10,11 +10,11 @@ import (
 
 FEE := 5
 
-fn digits(t String) Bool => (
+fn digits(t &String) Bool => (
 	not t.is_empty() and t.chars().all(c => "0123456789".contains(c))
 )
 
-fn arity(c String) UInt {
+fn arity(c &String) UInt {
 	if c == "open" or c == "deposit" or c == "withdraw" { return 3 }
 	if c == "transfer" { return 4 }
 	if c == "freeze" or c == "unfreeze" { return 2 }
@@ -23,7 +23,7 @@ fn arity(c String) UInt {
 	return 0
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var out = List[String]()
 	var fees = 0
 	var bal = Map[String, Int]()
@@ -177,9 +177,9 @@ fn solve(s String) String {
 	return out.map(o => o + "\n").join("")
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn rand_script(var rnd Random, n Int, ids List[String]) String {
+fn rand_script(var rnd Random, n Int, ids &List[String]) String {
 	var lines = List[String]()
 
 	for i in ids {

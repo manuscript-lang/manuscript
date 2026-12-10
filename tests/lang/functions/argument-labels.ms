@@ -9,11 +9,11 @@ fn increment(value Int) Int {
 	return value + 1
 }
 
-fn identity[T](hold value T) &T {
+fn identity[T](hold value &T) &T {
 	return value
 }
 
-fn sum(values List[Int]) Int {
+fn sum(values &List[Int]) Int {
 	var total = 0
 	for value in values {
 		total += value

@@ -1,7 +1,7 @@
 // conform: tags=mutation,diagnostics,tier-core
 // conform: phase=check
 // A result that may be any of two held arguments keeps both unchangeable, not only the first.
-fn pick(hold a String, hold b String, first Bool) &String {
+fn pick(hold a &String, hold b &String, first Bool) &String {
 	if first {
 		return a
 	}

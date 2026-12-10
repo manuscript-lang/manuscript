@@ -31,12 +31,12 @@ import (
 	Fetched, Remote from "@project/solve.ms",
 )
 
-fn protocols_for(url String, nested Bool) String {
+fn protocols_for(url &String, nested Bool) String {
 	if nested or url.starts_with("https://") { return "https" }
 	return "https:file"
 }
 
-fn tag_of(line String) String? {
+fn tag_of(line &String) String? {
 	cut := line.split_once("\trefs/tags/")
 	if cut == null { return null }
 
@@ -44,7 +44,7 @@ fn tag_of(line String) String? {
 }
 
 // The tag names of the repository at `url`.
-fn git_tags(url String) List[String]! {
+fn git_tags(url &String) List[String]! {
 	listing := git_run(
 		null, protocols_for(url, false),
 		["ls-remote", "--tags", "--refs", "--", url.clone()]
@@ -61,7 +61,7 @@ fn git_tags(url String) List[String]! {
 
 // Whether the cache holds the package with `hash` exactly as it was stored: its index
 // is the one the hash names and its files are the ones the index lists.
-fn cached_intact(cache, hash String) Bool {
+fn cached_intact(cache, hash &String) Bool {
 	stored := read_file(index_path(cache.clone(), hash.clone())).wait()
 	if stored.is_error() { return false }
 
@@ -74,7 +74,7 @@ fn cached_intact(cache, hash String) Bool {
 
 // Stores the checked package in `temporary` as `<cache>/<hash>`. The index goes first
 // and atomically, so a directory that exists is complete beside its index.
-fn store(cache, hash, index, temporary String) Void! {
+fn store(cache, hash, index, temporary &String) Void! {
 	if cached_intact(cache, hash) { return ok(void) }
 
 	index_file := index_path(cache.clone(), hash.clone())
@@ -104,7 +104,7 @@ fn store(cache, hash, index, temporary String) Void! {
 	protect(destination)
 }
 
-fn exists_at(path String) Bool => exists(path.clone()).get_or(false)
+fn exists_at(path &String) Bool => exists(path.clone()).get_or(false)
 
 // One package being downloaded.
 type Download {
@@ -114,11 +114,11 @@ type Download {
 	pinned_revision, pinned_hash String
 }
 
-fn Download.git(args List[String]) String! {
+fn Download.git(args &List[String]) String! {
 	return git_run(self.temporary.clone(), self.protocols.clone(), args)
 }
 
-fn Download.git_quiet(args List[String]) Void! {
+fn Download.git_quiet(args &List[String]) Void! {
 	void self.git(args)?
 }
 
@@ -182,7 +182,7 @@ fn Download.run() LockEntry! {
 }
 
 // Downloads into a fresh directory under the cache, which is removed afterwards.
-fn download(url, reference String, locked LockEntry?, nested Bool) LockEntry! {
+fn download(url, reference &String, locked &LockEntry?, nested Bool) LockEntry! {
 	cache := cache_dir()
 	create_directory(cache.clone(), true).map_error(
 		cause => Error(
@@ -205,7 +205,7 @@ fn download(url, reference String, locked LockEntry?, nested Bool) LockEntry! {
 	return entry
 }
 
-fn git_fetch(url, reference String, locked LockEntry?, nested Bool) Fetched! {
+fn git_fetch(url, reference &String, locked &LockEntry?, nested Bool) Fetched! {
 	cache := cache_dir()
 	var entry = LockEntry("", "", "", "")
 

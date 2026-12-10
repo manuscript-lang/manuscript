@@ -6,7 +6,7 @@ fn successful_value(value UInt) UInt! {
 	return ok(value)
 }
 
-fn consume(move key String, value UInt) UInt {
+fn consume(key String, value UInt) UInt {
 	keys := [key]
 	return keys.length() + value
 }

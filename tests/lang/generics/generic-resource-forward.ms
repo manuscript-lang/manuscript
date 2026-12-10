@@ -44,7 +44,7 @@ fn var Forward[T].next() T!? {
 	return ok(result.get() or panic("called get() on null"))
 }
 
-fn first_body(log String) Void! {
+fn first_body(log &String) Void! {
 	for item in Forward[Token](Tokens(log.clone())) {
 		token := item?
 		append_file(log, f"body {token.id}\n").wait()?
@@ -52,7 +52,7 @@ fn first_body(log String) Void! {
 	}
 }
 
-fn events(log String) String {
+fn events(log &String) String {
 	if bytes := read_file(log).wait() { return bytes.decode_utf8() or "" }
 	return ""
 }

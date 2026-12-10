@@ -4,7 +4,7 @@ type Val {
 	val Int
 }
 
-fn work(value Val) Void {
+fn work(value &Val) Void {
 	callback := fn() Void {
 		value.val += 1
 	}

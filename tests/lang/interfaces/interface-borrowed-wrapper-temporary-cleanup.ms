@@ -19,32 +19,32 @@ fn move Resource.close() Void! {
 }
 
 interface Observer {
-	fn observe(first Resource?, second Resource?, tail Int? = null) Bool
-	fn reject(value Resource?) Void!
-	fn broken(value Resource?) Void
-	fn create(path String, value Resource?) Resource
+	fn observe(first &Resource?, second &Resource?, tail Int? = null) Bool
+	fn reject(value &Resource?) Void!
+	fn broken(value &Resource?) Void
+	fn create(path &String, value &Resource?) Resource
 	fn change(var value Resource) Void
 	fn fault_with_var(var value Resource) Void
-	fn result(value Resource!) Bool
+	fn result(value &Resource!) Bool
 }
 
 type Reader {
 	tag Int
 }
 
-fn Reader.observe(first Resource?, second Resource?, tail Int? = null) Bool {
+fn Reader.observe(first &Resource?, second &Resource?, tail Int? = null) Bool {
 	return (first != null) or (second != null) or (tail or 0) > 0
 }
 
-fn Reader.reject(value Resource?) Void! {
+fn Reader.reject(value &Resource?) Void! {
 	if value != null { return error(Error("expected")) }
 }
 
-fn Reader.broken(value Resource?) Void {
+fn Reader.broken(value &Resource?) Void {
 	if value != null { void [1][past_end()] }
 }
 
-fn Reader.create(path String, value Resource?) Resource {
+fn Reader.create(path &String, value &Resource?) Resource {
 	if value != null { return Resource(50, path.clone()) }
 	return Resource(51, path.clone())
 }
@@ -57,11 +57,11 @@ fn Reader.fault_with_var(var value Resource) Void {
 	void [value.id][past_end()]
 }
 
-fn Reader.result(value Resource!) Bool => value.is_ok()
+fn Reader.result(value &Resource!) Bool => value.is_ok()
 
-fn present(path String, id Int) Resource? => Resource(id, path.clone())
+fn present(path &String, id Int) Resource? => Resource(id, path.clone())
 
-fn log_text(path String) String! {
+fn log_text(path &String) String! {
 	bytes := read_file(path).wait()?
 	return ok(expect_value(bytes.decode_utf8())?)
 }
@@ -72,24 +72,24 @@ fn accepted() Int! => ok(1)
 
 fn faulted() Int => [1][past_end()]
 
-fn later_error(reader Observer, path String) Void! {
+fn later_error(reader &Observer, path &String) Void! {
 	void reader.observe(present(path, 10), present(path, 11), rejected()?)
 }
 
-fn later_success(reader Observer, path String) Void! {
+fn later_success(reader &Observer, path &String) Void! {
 	void reader.observe(present(path, 12), present(path, 13), accepted()?)
 }
 
-fn later_fault(reader Observer, path String) Void {
+fn later_fault(reader &Observer, path &String) Void {
 	void reader.observe(present(path, 14), present(path, 15), faulted())
 }
 
-fn new_owner_fault(reader Observer, path String) Void {
+fn new_owner_fault(reader &Observer, path &String) Void {
 	owner := reader.create(path, present(path, 49))
 	void owner.id + faulted()
 }
 
-fn failed_close(reader Observer, path String) Void {
+fn failed_close(reader &Observer, path &String) Void {
 	owner := Resource(99, path.clone())
 	void reader.observe(present(path, 98), null)
 	void owner.id
@@ -163,12 +163,12 @@ test "interface failed temporary close leaves older owner registered" {
 	expect_equal(log_text(path)?, "98,99,")?
 }
 
-fn named_var_fault(reader Observer, path String) Void {
+fn named_var_fault(reader &Observer, path &String) Void {
 	var value = Resource(60, path.clone())
 	reader.fault_with_var(value)
 }
 
-fn wrapped_result(path String) Resource! {
+fn wrapped_result(path &String) Resource! {
 	return ok(Resource(70, path.clone()))
 }
 

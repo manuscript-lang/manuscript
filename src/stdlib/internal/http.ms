@@ -37,15 +37,15 @@ export CLIENT_CLOSED Int := 0
 export CLIENT_DECOMPRESS Int := 1
 export CLIENT_MAX_REDIRECTS Int := 2
 
-export fn client_is_closed(c NativeHttpClient) Bool {
+export fn client_is_closed(c &NativeHttpClient) Bool {
 	return msstd_curl_client_get(c, CLIENT_CLOSED) != 0
 }
 
-export fn client_decompress(c NativeHttpClient) Bool {
+export fn client_decompress(c &NativeHttpClient) Bool {
 	return msstd_curl_client_get(c, CLIENT_DECOMPRESS) != 0
 }
 
-export fn client_max_redirects(c NativeHttpClient) Int {
+export fn client_max_redirects(c &NativeHttpClient) Int {
 	return msstd_curl_client_get(c, CLIENT_MAX_REDIRECTS)
 }
 

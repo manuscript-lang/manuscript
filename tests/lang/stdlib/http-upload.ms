@@ -56,7 +56,7 @@ fn var Chunks.next() Bytes?! {
 	return ok(chunk.to_bytes())
 }
 
-fn echo(request HttpRequest) HttpResponse {
+fn echo(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: request.body.clone())
 }
 

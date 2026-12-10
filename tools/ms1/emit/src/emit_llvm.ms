@@ -270,16 +270,16 @@ STATIC_STR_TAG Int := -9223372036854775807 - 1
 
 // The allocator of boxed values: the runtime's, so a block is freed by the allocator
 // that made it (mimalloc), not by libc; a program with no runtime has only libc.
-fn alloc_fn(module MirModule) String {
+fn alloc_fn(module &MirModule) String {
 	return if module.uses_runtime { "msrt_alloc" } else { "malloc" }
 }
 
-fn free_fn(module MirModule) String {
+fn free_fn(module &MirModule) String {
 	return if module.uses_runtime { "msrt_free" } else { "free" }
 }
 
 // The element type of a list type; Bytes is a list of UInt8.
-fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
+fn list_elem_ty(module &MirModule, lty UInt32) UInt32 {
 	if mir_is_bytes(lty) { return MIR_TY_UINT8 }
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 }
@@ -289,7 +289,7 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 // The optional `name` of type `opt_ty` that holds `payload` (an LLVM value of type
 // `pty`). A boxed optional is the address of a heap block holding the payload.
 fn emit_some(
-	ctx EmitCtx, module MirModule, opt_ty UInt32, pty, payload, name String,
+	ctx &EmitCtx, module &MirModule, opt_ty UInt32, pty, payload, name &String,
 	var lines List[String]
 ) Void {
 	oty := llvm_ty_ctx(ctx, module, opt_ty)
@@ -313,13 +313,13 @@ fn emit_some(
 	lines.append(f"  {name} = insertvalue {oty} {name}_h, {pty} {payload}, 1")
 }
 
-fn field_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
+fn field_ty(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
 	return llvm_ty_ctx(ctx, module, ty)
 }
 
 // The `(has, value)` LLVM parameter types of one optional.
-fn raw_pair_types(ctx EmitCtx, module MirModule, pty UInt32) List[String] {
+fn raw_pair_types(ctx &EmitCtx, module &MirModule, pty UInt32) List[String] {
 	inner := pty - MIR_TY_NULLABLE_BASE
 	if is_extern_direct(inner) {
 		return [
@@ -340,7 +340,7 @@ fn raw_pair_types(ctx EmitCtx, module MirModule, pty UInt32) List[String] {
 
 // The type a shape-reading native's table describes: its first parameter's, else the
 // payload of its result.
-fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
+fn shape_type_of(module &MirModule, callee &MirFunc, ret UInt32) UInt32 {
 	addr_idx := shape_addr_in_param(described_kinds(module, callee.name))
 	if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
 		return callee.local_types[addr_idx]
@@ -349,11 +349,11 @@ fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
 	return described_type(module, false, MIR_TY_VOID, ret)
 }
 
-fn takes_shape(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
+fn takes_shape(kinds &List[Int]) Bool => kinds.contains(NS_SHAPE)
 
 // The type a generic native's descriptor stands for: the last value passed by address,
 // else the payload of its optional or result.
-fn described_type(module MirModule, has_addressed Bool, addressed, ret UInt32) UInt32 {
+fn described_type(module &MirModule, has_addressed Bool, addressed, ret UInt32) UInt32 {
 	if has_addressed { return addressed }
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
 	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
@@ -364,7 +364,7 @@ fn described_type(module MirModule, has_addressed Bool, addressed, ret UInt32) U
 // Whether `ty` is a runtime object held as one word (BigInt): natives take and return
 // it by value, not through a pointer. Opaque or multi-field structs (such as Decimal)
 // are passed and returned through a pointer instead of extracting field 0.
-fn is_word(module MirModule, ty UInt32) Bool {
+fn is_word(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
 
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
@@ -373,7 +373,7 @@ fn is_word(module MirModule, ty UInt32) Bool {
 
 // A payload-less enum (`Stdio`, `DnsKind`, ...): natives take its discriminant as
 // `i64`.
-fn is_unit_enum(module MirModule, ty UInt32) Bool {
+fn is_unit_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
@@ -386,7 +386,7 @@ fn is_unit_enum(module MirModule, ty UInt32) Bool {
 
 // Parses a decimal float literal directly to IEEE 754 binary32 once (avoiding
 // binary64 -> binary32 double-rounding) and returns its 32-bit bit pattern.
-fn float32_literal_bits(text String) UInt32 {
+fn float32_literal_bits(text &String) UInt32 {
 	var s = text.replace("_", "")
 	if s.starts_with("+") { s = s.slice(1, s.length()) }
 
@@ -398,7 +398,7 @@ fn float32_literal_bits(text String) UInt32 {
 
 // A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
 // optional.
-fn is_int_record(module MirModule, ty UInt32) Bool {
+fn is_int_record(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
 
 	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
@@ -408,7 +408,7 @@ fn is_int_record(module MirModule, ty UInt32) Bool {
 // Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
 // borrowed field of a record, or the address of a local, which is what the field holds
 // once the optimizer has folded the read away.
-fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
+fn is_borrowed_field_get(module &MirModule, f &MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
 
 	if vi > 0 and vi < f.ops.length() {
@@ -462,7 +462,7 @@ fn is_unsigned(ty UInt32) Bool => ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64
 
 fn hex_digit(n Int) String => "0123456789ABCDEF".slice(n, n + 1)
 
-fn llvm_escape_bytes(text String) String {
+fn llvm_escape_bytes(text &String) String {
 	raw := text.view_bytes()
 	var parts = List[String]()
 
@@ -511,13 +511,13 @@ fn emit_unwinding_address(var lines List[String]) Void {
 // The instruction that leaves the function from a trap path: the fault is posted, so
 // the function returns an undefined value and its caller, which tests `unwinding` after
 // the call, leaves too.
-fn leave_text(ctx EmitCtx, module MirModule, f MirFunc) String {
+fn leave_text(ctx &EmitCtx, module &MirModule, f &MirFunc) String {
 	if f.ret_type == MIR_TY_VOID { return "  ret void" }
 	return f"  ret {llvm_ty_ctx(ctx, module, f.ret_type)} zeroinitializer"
 }
 
 fn emit_checked_binop(
-	uses_runtime Bool, leave, op_name String, ty, id, a, b UInt32,
+	uses_runtime Bool, leave, op_name &String, ty, id, a, b UInt32,
 	var lines List[String]
 ) Void {
 	bits := int_bits(ty)
@@ -549,7 +549,7 @@ fn emit_checked_binop(
 // The parts of a `MOP_STR_JOIN` in one allocation: each string's length and each
 // integer's digits are found first, the result is opened at the total, and every part
 // is written after the one before.
-fn emit_str_join(f MirFunc, id, b UInt32, grow Bool, var lines List[String]) Void {
+fn emit_str_join(f &MirFunc, id, b UInt32, grow Bool, var lines List[String]) Void {
 	ex := b.to_int()
 	n := f.extra[ex].to_int()
 	var total = "0"
@@ -629,7 +629,7 @@ fn emit_str_join(f MirFunc, id, b UInt32, grow Bool, var lines List[String]) Voi
 	lines.append(f"  %v{id} = load %MsString, ptr %jr{id}")
 }
 
-fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
+fn emit_str_op(f &MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
 	if op == MOP_STR_JOIN or op == MOP_STR_JOIN_GROW {
 		emit_str_join(f, id, b, op == MOP_STR_JOIN_GROW, lines)
 		return true
@@ -1090,7 +1090,7 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 // The block a checked access can leave for when it faults: the exit the test that
 // follows it branches to. That test must be the last instruction of the block and the
 // one its branch reads; otherwise -1.
-fn unwind_exit_after(f MirFunc, insts List[UInt32], term UInt32, ii Int) Int {
+fn unwind_exit_after(f &MirFunc, insts &List[UInt32], term UInt32, ii Int) Int {
 	if ii + 2 != insts.length() or term == MIR_NONE { return -1 }
 	if f.ops[insts[ii + 1].to_int()] != MOP_UNWINDING { return -1 }
 	if f.ops[term.to_int()] != MOP_BRIF or f.a[term.to_int()] != insts[ii + 1] {
@@ -1114,7 +1114,7 @@ fn unwind_exit_after(f MirFunc, insts List[UInt32], term UInt32, ii Int) Int {
 // and one still outside the list faults. Leaves `%ri<id>` the index to use and the
 // access's `ok<id>` block open. `idx` is the index operand, `ln` the list's length.
 fn emit_index_check(
-	ctx EmitCtx, module MirModule, f MirFunc, id UInt32, idx, ln String,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, id UInt32, idx, ln &String,
 	var lines List[String], fall_done Bool = false, exit_block, mutator Int = -1
 ) Void {
 	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
@@ -1161,7 +1161,7 @@ fn emit_index_check(
 }
 
 fn emit_list_op(
-	ctx EmitCtx, module MirModule, f MirFunc, op UInt8, ty, id, a, b UInt32,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, op UInt8, ty, id, a, b UInt32,
 	var lines List[String], next_is_unwind Bool = false, exit_block Int = -1
 ) Bool {
 	if op == MOP_LIST_NEW {
@@ -1589,7 +1589,7 @@ fn emit_list_op(
 }
 
 fn emit_map_op(
-	ctx EmitCtx, module MirModule, f MirFunc, op UInt8, ty, id, a, b UInt32,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, op UInt8, ty, id, a, b UInt32,
 	var lines List[String]
 ) Bool {
 	if op == MOP_MAP_NEW {
@@ -1881,7 +1881,7 @@ fn emit_map_op(
 // `String.scalar_at`: an in-range ASCII byte is read in line; the runtime answers the rest
 // and posts the fault of an offset that starts no scalar when no default is written.
 fn emit_scalar_at(
-	ctx EmitCtx, module MirModule, f MirFunc, id, a, b UInt32, var lines List[String]
+	ctx &EmitCtx, module &MirModule, f &MirFunc, id, a, b UInt32, var lines List[String]
 ) Void {
 	ex := b.to_int()
 	off_id := f.extra[ex]
@@ -1951,7 +1951,7 @@ fn emit_scalar_at(
 }
 
 fn emit_iface_box_op(
-	ctx EmitCtx, module MirModule, f MirFunc, op UInt8, ty, id, a, b UInt32,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, op UInt8, ty, id, a, b UInt32,
 	var lines List[String]
 ) Bool {
 	if op == MOP_IFACE_BOX {
@@ -2266,8 +2266,8 @@ fn emit_iface_box_op(
 }
 
 fn emit_scalar_enum_res_op(
-	ctx EmitCtx, module MirModule, f MirFunc, f_idx Int, op UInt8, ty, id, a, b UInt32,
-	var lines List[String]
+	ctx &EmitCtx, module &MirModule, f &MirFunc, f_idx Int, op UInt8, ty, id, a,
+	b UInt32, var lines List[String]
 ) Bool {
 	if op == MOP_INT_TO_U32 {
 		lines.append(f"  %u_ok{id} = icmp ule i64 %v{a}, 4294967295")
@@ -2624,8 +2624,8 @@ fn emit_scalar_enum_res_op(
 }
 
 fn emit_struct_local_op(
-	ctx EmitCtx, module MirModule, f MirFunc, f_idx Int, op UInt8, ty, id, a, b UInt32,
-	var lines List[String]
+	ctx &EmitCtx, module &MirModule, f &MirFunc, f_idx Int, op UInt8, ty, id, a,
+	b UInt32, var lines List[String]
 ) Bool {
 	if op == MOP_STRUCT_INIT {
 		st := module.structs[a.to_int()]
@@ -2910,7 +2910,7 @@ fn emit_struct_local_op(
 }
 
 fn emit_closure_arith_op(
-	ctx EmitCtx, module MirModule, f MirFunc, op UInt8, ty, id, a, b UInt32,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, op UInt8, ty, id, a, b UInt32,
 	var lines List[String]
 ) Bool {
 	if op == MOP_CLOSURE {
@@ -3193,7 +3193,7 @@ fn emit_closure_arith_op(
 // How a call names `callee`: `@symbol`, or for a C variadic function its type (the
 // declared parameters, then `...`) before the symbol.
 fn callee_symbol_ref(
-	ctx EmitCtx, module MirModule, callee MirFunc, kinds List[Int], symbol String
+	ctx &EmitCtx, module &MirModule, callee &MirFunc, kinds &List[Int], symbol &String
 ) String {
 	if not callee.variadic { return f"@{symbol}" }
 
@@ -3203,7 +3203,7 @@ fn callee_symbol_ref(
 }
 
 fn emit_call_op(
-	ctx EmitCtx, module MirModule, f MirFunc, ty, id, a, b UInt32,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, ty, id, a, b UInt32,
 	var lines List[String], next_is_unwind Bool
 ) Void {
 	callee := module.funcs[a.to_int()]
@@ -3697,14 +3697,14 @@ fn emit_call_op(
 
 // The LLVM type of a list item: a `void` item takes the byte a `void` takes inside a
 // `Result` or an optional.
-fn llvm_item_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
+fn llvm_item_ty(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
 	return llvm_ty_ctx(ctx, module, ty)
 }
 
 // The operand text of a list item: a `void` value has no register (or none at all),
 // its byte is 0.
-fn item_operand(f MirFunc, v UInt32, ety String) String {
+fn item_operand(f &MirFunc, v UInt32, ety &String) String {
 	if ety == "i8" and (v == MIR_NONE or f.tys[v.to_int()] == MIR_TY_VOID) {
 		return "0"
 	}
@@ -3712,7 +3712,7 @@ fn item_operand(f MirFunc, v UInt32, ety String) String {
 }
 
 fn emit_inst(
-	ctx EmitCtx, module MirModule, f MirFunc, f_idx Int, id UInt32,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, f_idx Int, id UInt32,
 	var lines List[String], next_is_unwind Bool = false, exit_block Int = -1
 ) Void {
 	i := id.to_int()
@@ -3871,7 +3871,7 @@ fn emit_inst(
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
 }
 
-fn build_fn_name_to_idx(module MirModule) Map[String, Int] {
+fn build_fn_name_to_idx(module &MirModule) Map[String, Int] {
 	var out = Map[String, Int]()
 
 	for fi in 0..module.funcs.length() {
@@ -3884,7 +3884,7 @@ fn build_fn_name_to_idx(module MirModule) Map[String, Int] {
 	return out
 }
 
-fn find_concrete_method(module MirModule, name String) Int {
+fn find_concrete_method(module &MirModule, name &String) Int {
 	for fi in 0..module.funcs.length() {
 		f := module.funcs[fi]
 		if not f.is_extern and not f.blocks.is_empty() and f.name == name {
@@ -3895,7 +3895,7 @@ fn find_concrete_method(module MirModule, name String) Int {
 	return -1
 }
 
-fn ctx_find_concrete_method(ctx EmitCtx, module MirModule, name String) Int {
+fn ctx_find_concrete_method(ctx &EmitCtx, module &MirModule, name &String) Int {
 	if ctx.has_fn_index {
 		return ctx.plan.fn_name_to_idx.get(name) or -1
 	}
@@ -3906,7 +3906,7 @@ fn ctx_find_concrete_method(ctx EmitCtx, module MirModule, name String) Int {
 // it to a register and where a loop does not grow the stack with each pass.
 // The label the next instruction of the function goes under: a block can be several
 // LLVM blocks, and an edge leaves from the last of them.
-fn current_label(lines List[String], b_idx Int) String {
+fn current_label(lines &List[String], b_idx Int) String {
 	var k = lines.length() - 1
 
 	while k >= 0 {
@@ -3926,7 +3926,7 @@ fn current_label(lines List[String], b_idx Int) String {
 // Records what the edges of terminator `term` pass, each as `[ %v, %label ]` for the
 // target's phi.
 fn note_edges(
-	f MirFunc, term UInt32, label String, var incoming List[List[List[String]]]
+	f &MirFunc, term UInt32, label &String, var incoming List[List[List[String]]]
 ) Void {
 	targets := term_targets(f, term)
 	for e in 0..targets.length() {
@@ -3936,7 +3936,7 @@ fn note_edges(
 
 // Records what edge `e` of `term` passes when it is taken from the LLVM block `label`.
 fn note_edge(
-	f MirFunc, term UInt32, e Int, label String, var incoming List[List[List[String]]]
+	f &MirFunc, term UInt32, e Int, label &String, var incoming List[List[List[String]]]
 ) Void {
 	t := term_targets(f, term)[e].to_int()
 	args := edge_args_of(f, term, e)
@@ -3952,8 +3952,8 @@ fn note_edge(
 // The `phi` of every block parameter, at the head of its block. A parameter nothing
 // reaches is poison.
 fn emit_phis(
-	ctx EmitCtx, module MirModule, f MirFunc, phi_at List[Int],
-	incoming List[List[List[String]]], var lines List[String]
+	ctx &EmitCtx, module &MirModule, f &MirFunc, phi_at &List[Int],
+	incoming &List[List[List[String]]], var lines List[String]
 ) Void {
 	var b_idx = f.blocks.length() - 1
 
@@ -4019,7 +4019,7 @@ fn hoist_allocas(var lines List[String], at, from Int) Void {
 	}
 }
 
-fn has_mir_func(module MirModule, name String) Bool {
+fn has_mir_func(module &MirModule, name &String) Bool {
 	for f in module.funcs {
 		if f.name == name and not f.is_extern and not f.blocks.is_empty() {
 			return true
@@ -4028,7 +4028,7 @@ fn has_mir_func(module MirModule, name String) Bool {
 	return false
 }
 
-fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
+fn has_boxed_vtable(module &MirModule, cty, isid UInt32) Bool {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -4045,14 +4045,14 @@ fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
 	return false
 }
 
-fn ctx_has_mir_func(ctx EmitCtx, module MirModule, name String) Bool {
+fn ctx_has_mir_func(ctx &EmitCtx, module &MirModule, name &String) Bool {
 	if ctx.has_fn_index {
 		return ctx.plan.fn_name_to_idx.contains(name)
 	}
 	return has_mir_func(module, name)
 }
 
-fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Void {
+fn emit_iface_vtables(ctx &EmitCtx, module &MirModule, var lines List[String]) Void {
 	var seen = Map[String, Bool]()
 
 	for f in module.funcs {
@@ -4368,7 +4368,7 @@ type DebugMeta {
 	file_str_offs Map[Int, UInt32] = Map[Int, UInt32]()
 }
 
-fn span_line(module MirModule, file_id, offset UInt32) Int {
+fn span_line(module &MirModule, file_id, offset UInt32) Int {
 	fi := file_id.to_int()
 	if fi < 0 or fi >= module.source_line_starts.length() { return 1 }
 
@@ -4391,9 +4391,9 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
-fn dbg_quote(text String) String => text.replace("\\", "\\\\").replace("\"", "\\\"")
+fn dbg_quote(text &String) String => text.replace("\\", "\\\\").replace("\"", "\\\"")
 
-fn var DebugMeta.intern_str(text String) UInt32 {
+fn var DebugMeta.intern_str(text &String) UInt32 {
 	found := self.str_offsets.get(text)
 	if found != null { return found }
 
@@ -4405,7 +4405,7 @@ fn var DebugMeta.intern_str(text String) UInt32 {
 	return off
 }
 
-fn var DebugMeta.intern_source_file(module MirModule, fi Int) UInt32 {
+fn var DebugMeta.intern_source_file(module &MirModule, fi Int) UInt32 {
 	cached := self.file_str_offs.get(fi)
 	if cached != null { return cached }
 
@@ -4415,7 +4415,7 @@ fn var DebugMeta.intern_source_file(module MirModule, fi Int) UInt32 {
 }
 
 // An instruction line that calls: a plain, value-returning or `notail` call.
-fn is_call_line(ln String) Bool {
+fn is_call_line(ln &String) Bool {
 	return (
 		ln.starts_with("  call ") or ln.starts_with("  notail call ")
 		or ln.starts_with("  musttail call ") or ln.contains(" = call ")
@@ -4423,7 +4423,7 @@ fn is_call_line(ln String) Bool {
 	)
 }
 
-fn is_non_intrinsic_call(ln String) Bool {
+fn is_non_intrinsic_call(ln &String) Bool {
 	if not is_call_line(ln) { return false }
 	if ln.contains("@llvm.") { return false }
 	if (
@@ -4445,7 +4445,7 @@ fn is_synthetic_span(
 ) Bool => (file == 0 and start == 0 and end == 0)
 
 fn var DebugMeta.alloc_sp(
-	module MirModule, name, fn_sym, shown String, file_id, offset UInt32, has_scopes,
+	module &MirModule, name, fn_sym, shown &String, file_id, offset UInt32, has_scopes,
 	is_stub Bool
 ) UInt32 {
 	if not self.enabled { return 0 }
@@ -4519,7 +4519,7 @@ fn var DebugMeta.loc_suffix(sp_id UInt32, line Int) String {
 // Registers the inlined bodies of `f`, skipping compiler-generated adapter scopes
 // (`__fnref_*`, `__bm_*`) so they never appear in fault traces. Returns a map from
 // 1-based local scope id (0 = `f` itself) to module-wide 1-based scope id.
-fn var DebugMeta.add_scopes(module MirModule, f MirFunc) List[Int] {
+fn var DebugMeta.add_scopes(module &MirModule, f &MirFunc) List[Int] {
 	var scope_map = [0]
 	in_adapter := is_trace_hidden_adapter(f.name)
 
@@ -4582,13 +4582,13 @@ fn var DebugMeta.add_scopes(module MirModule, f MirFunc) List[Int] {
 }
 
 // One line entry, with the scope of the instruction it names.
-fn var DebugMeta.add_line(move entry String, scope Int) Void {
+fn var DebugMeta.add_line(entry String, scope Int) Void {
 	self.line_entries.append(entry)
 	self.line_scopes.append(scope)
 }
 
 fn emit_func_with_dbg(
-	ctx EmitCtx, module MirModule, f MirFunc, f_idx, str_idx Int, var dbg DebugMeta,
+	ctx &EmitCtx, module &MirModule, f &MirFunc, f_idx, str_idx Int, var dbg DebugMeta,
 	var lines List[String]
 ) Void {
 	params := (0..f.param_count.to_int()).map(
@@ -5034,7 +5034,7 @@ fn build_prelude_table(uses_runtime Bool) List[PreludeEntry] {
 // Emits only the prelude type definitions and referenced `@symbol` declarations for a
 // multi-CGU unit so per-file units do not repeat ~130 unused runtime `declare`s.
 fn emit_llvm_prelude_decls_from_syms(
-	table List[PreludeEntry], syms IrSymIndex, var lines List[String]
+	table &List[PreludeEntry], syms &IrSymIndex, var lines List[String]
 ) Void {
 	for entry in table {
 		if entry.sym.is_empty() or syms.all.contains(entry.sym) {
@@ -5044,7 +5044,7 @@ fn emit_llvm_prelude_decls_from_syms(
 }
 
 fn emit_native_closure_helpers(
-	syms IrSymIndex, always Bool, var lines List[String]
+	syms &IrSymIndex, always Bool, var lines List[String]
 ) Void {
 	if (
 		not always and not syms.has_native_closure
@@ -5182,7 +5182,7 @@ fn runtime_declared_set() Map[String, Bool] {
 // The LLVM parameter types of extern `f` from its first `count` parameters (every one
 // for a function that is not variadic), then the descriptors a native takes after them.
 fn extern_param_types(
-	ctx EmitCtx, module MirModule, f MirFunc, kinds List[Int], count Int
+	ctx &EmitCtx, module &MirModule, f &MirFunc, kinds &List[Int], count Int
 ) List[String] {
 	var ptys = List[String]()
 	limit := described_count(kinds, f.ret_type)
@@ -5264,7 +5264,7 @@ fn extern_param_types(
 }
 
 fn emit_extern_func_decl(
-	ctx EmitCtx, module MirModule, f MirFunc, base_declared Map[String, Bool],
+	ctx &EmitCtx, module &MirModule, f &MirFunc, base_declared &Map[String, Bool],
 	var declared Map[String, Bool], var lines List[String]
 ) Void {
 	if f.c_indirect { return }
@@ -5331,7 +5331,7 @@ fn emit_extern_func_decl(
 }
 
 fn emit_mir_func_decl(
-	ctx EmitCtx, module MirModule, f_idx Int, var lines List[String]
+	ctx &EmitCtx, module &MirModule, f_idx Int, var lines List[String]
 ) Void {
 	f := module.funcs[f_idx]
 	params := (0..f.param_count.to_int()).map(
@@ -5347,7 +5347,8 @@ fn emit_mir_func_decl(
 }
 
 fn emit_entry_point(
-	ctx EmitCtx, module MirModule, main_ret UInt32, dbg_on Bool, var lines List[String]
+	ctx &EmitCtx, module &MirModule, main_ret UInt32, dbg_on Bool,
+	var lines List[String]
 ) Void {
 	if module.uses_runtime {
 		lines.append("define internal i64 @ms_entry_thunk() {")
@@ -5453,8 +5454,8 @@ fn emit_entry_point(
 }
 
 fn emit_debug_tables_and_cu(
-	module MirModule, var dbg DebugMeta, table_sym String, emit_single_set Bool,
-	local_files List[Int], fallback_cu_file String, var lines List[String]
+	module &MirModule, var dbg DebugMeta, table_sym &String, emit_single_set Bool,
+	local_files &List[Int], fallback_cu_file &String, var lines List[String]
 ) Void {
 	if dbg.str_len == 0 {
 		void dbg.intern_str("")
@@ -5559,7 +5560,7 @@ fn emit_debug_tables_and_cu(
 	lines.append_all(dbg.nodes.clone())
 }
 
-export fn emit_llvm_ir(module MirModule) String {
+export fn emit_llvm_ir(module &MirModule) String {
 	ctx := emit_ctx_single_indexed(
 		build_fn_name_to_idx(module), collect_boxed_ifaces(module)
 	)
@@ -5965,7 +5966,7 @@ type IrSymIndex {
 	has_cmp, has_sortcmp, has_native_closure Bool = false
 }
 
-fn var IrSymIndex.scan_line(ln String) Void {
+fn var IrSymIndex.scan_line(ln &String) Void {
 	raw := ln.view_bytes()
 	n := raw.length()
 	var i = 0
@@ -6022,20 +6023,20 @@ fn var IrSymIndex.scan_line(ln String) Void {
 	}
 }
 
-fn var IrSymIndex.scan_lines(lines List[String], from Int) Void {
+fn var IrSymIndex.scan_lines(lines &List[String], from Int) Void {
 	for k in from..lines.length() {
 		self.scan_line(lines[k])
 	}
 }
 
-fn sorted_set(s Set[String]) List[String] {
+fn sorted_set(s &Set[String]) List[String] {
 	var out = s.values()
 	out.sort((a, b) => a.compare(b))
 	return out
 }
 
 fn register_td_candidate(
-	module MirModule, plan MirCguPlan, ty UInt32, var sym_to_ty Map[String, UInt32],
+	module &MirModule, plan &MirCguPlan, ty UInt32, var sym_to_ty Map[String, UInt32],
 	var visited Set[UInt32]
 ) Void {
 	if visited.contains(ty) { return }
@@ -6142,7 +6143,7 @@ fn register_td_candidate(
 }
 
 fn emit_cgu_type_defs(
-	ctx EmitCtx, module MirModule, struct_indices, enum_indices List[Int],
+	ctx &EmitCtx, module &MirModule, struct_indices, enum_indices &List[Int],
 	var lines List[String]
 ) Void {
 	var seen_s = Set[String]()
@@ -6184,8 +6185,8 @@ fn emit_cgu_type_defs(
 }
 
 fn emit_worker_cgu_ir(
-	ctx EmitCtx, module MirModule, cgu MirCgu, sym_to_fidx Map[String, Int],
-	prelude_table List[PreludeEntry], base_declared Map[String, Bool], dbg_on Bool
+	ctx &EmitCtx, module &MirModule, cgu &MirCgu, sym_to_fidx &Map[String, Int],
+	prelude_table &List[PreludeEntry], base_declared &Map[String, Bool], dbg_on Bool
 ) String {
 	var dbg = DebugMeta(
 		enabled: dbg_on, next_id: (5 + cgu.local_files.length()).to_uint32() or 5,
@@ -6359,7 +6360,7 @@ type WorkerTdItem {
 }
 
 fn add_worker_td(
-	module MirModule, plan MirCguPlan, ty UInt32, var seen Set[String],
+	module &MirModule, plan &MirCguPlan, ty UInt32, var seen Set[String],
 	var out List[WorkerTdItem]
 ) Void {
 	sym := cgu_type_desc_sym(module, plan, ty)
@@ -6374,7 +6375,7 @@ fn add_worker_td(
 // extern `MOP_CALL`s), sorted canonically by descriptor symbol. Shared by
 // `emit_common_cgu_ir` and `llvm_common_key_indexed` so `__ms_common` stays decoupled
 // from worker emission with zero key/emitter drift.
-export fn collect_worker_td_types(module MirModule, plan MirCguPlan) List[UInt32] {
+export fn collect_worker_td_types(module &MirModule, plan &MirCguPlan) List[UInt32] {
 	if not module.uses_runtime { return [] }
 
 	var seen = Set[String]()
@@ -6515,8 +6516,8 @@ export fn collect_worker_td_types(module MirModule, plan MirCguPlan) List[UInt32
 }
 
 fn emit_common_cgu_ir(
-	ctx EmitCtx, module MirModule, plan MirCguPlan, common_cgu MirCgu,
-	sym_to_fidx Map[String, Int], prelude_table List[PreludeEntry], dbg_on Bool
+	ctx &EmitCtx, module &MirModule, plan &MirCguPlan, common_cgu &MirCgu,
+	sym_to_fidx &Map[String, Int], prelude_table &List[PreludeEntry], dbg_on Bool
 ) String {
 	var dbg = DebugMeta(
 		enabled: dbg_on, next_id: 5, nodes: [], loc_cache: Map[String, UInt32](),
@@ -7106,7 +7107,7 @@ export type LlvmCguShared {
 	sym_to_fidx Map[String, Int]
 }
 
-fn collect_boxed_ifaces(module MirModule) Set[Int] {
+fn collect_boxed_ifaces(module &MirModule) Set[Int] {
 	var boxed = Set[Int]()
 
 	for mf in module.funcs {
@@ -7124,7 +7125,7 @@ fn collect_boxed_ifaces(module MirModule) Set[Int] {
 	return boxed
 }
 
-export fn prepare_llvm_cgu_shared(module MirModule, plan MirCguPlan) LlvmCguShared {
+export fn prepare_llvm_cgu_shared(module &MirModule, plan &MirCguPlan) LlvmCguShared {
 	ctx := emit_ctx_multi_indexed(plan, collect_boxed_ifaces(module))
 	dbg_on := module.uses_runtime and not module.source_files.is_empty()
 	prelude_table := build_prelude_table(module.uses_runtime)
@@ -7145,20 +7146,20 @@ export fn prepare_llvm_cgu_shared(module MirModule, plan MirCguPlan) LlvmCguShar
 }
 
 export fn emit_llvm_worker_cgu_ir(
-	shared LlvmCguShared, module MirModule, cgu MirCgu
+	shared &LlvmCguShared, module &MirModule, cgu &MirCgu
 ) String => emit_worker_cgu_ir(
 	shared.ctx, module, cgu, shared.sym_to_fidx, shared.prelude_table,
 	shared.base_declared, shared.dbg_on
 )
 
 export fn emit_llvm_common_cgu_ir(
-	shared LlvmCguShared, module MirModule, plan MirCguPlan
+	shared &LlvmCguShared, module &MirModule, plan &MirCguPlan
 ) String => emit_common_cgu_ir(
 	shared.ctx, module, plan, plan.cgus[0], shared.sym_to_fidx, shared.prelude_table,
 	shared.dbg_on
 )
 
-export fn emit_llvm_tables_set_ir(table_syms List[String]) String {
+export fn emit_llvm_tables_set_ir(table_syms &List[String]) String {
 	if table_syms.is_empty() { return "" }
 
 	var ts_lines = List[String]()
@@ -7177,7 +7178,7 @@ export fn emit_llvm_tables_set_ir(table_syms List[String]) String {
 }
 
 // Emits LLVM IR for every CGU in `plan` plus the ABI 4 `@ms_tables` aggregator unit.
-export fn emit_llvm_cgus(module MirModule, plan MirCguPlan) LlvmCguOutputs {
+export fn emit_llvm_cgus(module &MirModule, plan &MirCguPlan) LlvmCguOutputs {
 	if not plan.multi or plan.cgus.length() <= 1 {
 		return LlvmCguOutputs(
 			cgu_irs: [emit_llvm_ir(module)], tables_set_ir: "", table_symbols: []
@@ -7200,7 +7201,7 @@ export fn emit_llvm_cgus(module MirModule, plan MirCguPlan) LlvmCguOutputs {
 	)
 }
 
-fn inline_str_const(s String) String {
+fn inline_str_const(s &String) String {
 	raw := s.view_bytes()
 	var low = 0
 	var high = 0
@@ -7239,7 +7240,7 @@ fn scalar_cmp_sym(et UInt32) String {
 }
 
 fn emit_int_cmp(
-	syms IrSymIndex, var lines List[String], bare_sym, ty, lt_op, gt_op String
+	syms &IrSymIndex, var lines List[String], bare_sym, ty, lt_op, gt_op &String
 ) Void {
 	if not syms.arg_syms.contains(bare_sym) { return }
 
@@ -7255,7 +7256,7 @@ fn emit_int_cmp(
 	lines.append("}")
 }
 
-fn emit_float_cmp(syms IrSymIndex, var lines List[String], bare_sym, ty String) Void {
+fn emit_float_cmp(syms &IrSymIndex, var lines List[String], bare_sym, ty &String) Void {
 	if not syms.arg_syms.contains(bare_sym) { return }
 
 	lines.append(f"define internal i64 @{bare_sym}(ptr %env, ptr %a, ptr %b) \{")
@@ -7279,7 +7280,7 @@ fn emit_float_cmp(syms IrSymIndex, var lines List[String], bare_sym, ty String) 
 // The sort of each (element type, comparator code) a `list.sort_cmp` of a closure built
 // in the same function asks for.
 fn emit_generated_sorts(
-	ctx EmitCtx, module MirModule, func_indices List[Int], var lines List[String]
+	ctx &EmitCtx, module &MirModule, func_indices &List[Int], var lines List[String]
 ) Void {
 	var done = Set[String]()
 
@@ -7322,7 +7323,7 @@ type SortThunkItem {
 // For each list element type, the function the runtime sort calls with the compare
 // closure: it loads the two elements and calls `compare(a, b)`.
 fn emit_sort_thunks(
-	ctx EmitCtx, module MirModule, syms IrSymIndex, var lines List[String]
+	ctx &EmitCtx, module &MirModule, syms &IrSymIndex, var lines List[String]
 ) Void {
 	if not syms.has_sortcmp { return }
 
@@ -7360,7 +7361,7 @@ fn emit_sort_thunks(
 }
 
 // A helper is defined only when the code above refers to it.
-fn emit_scalar_cmps(syms IrSymIndex, var lines List[String]) Void {
+fn emit_scalar_cmps(syms &IrSymIndex, var lines List[String]) Void {
 	if not syms.has_cmp { return }
 
 	emit_int_cmp(syms, lines, ".ms_cmp_i8", "i8", "slt", "sgt")
@@ -7375,7 +7376,7 @@ fn emit_scalar_cmps(syms IrSymIndex, var lines List[String]) Void {
 }
 
 fn emit_drop_slot(
-	ctx EmitCtx, module MirModule, ty UInt32, ptr_expr, uid String,
+	ctx &EmitCtx, module &MirModule, ty UInt32, ptr_expr, uid &String,
 	var lines List[String]
 ) Void {
 	if ty == MIR_TY_STRING {
@@ -7511,7 +7512,7 @@ fn emit_drop_slot(
 	}
 }
 
-fn emit_glue_drop_stack_check(sym, arg String, var lines List[String]) Void {
+fn emit_glue_drop_stack_check(sym, arg &String, var lines List[String]) Void {
 	emit_stack_region(lines)
 	lines.append(f"  %glc = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}")
 	lines.append("  %glp = inttoptr i64 %glc to ptr")
@@ -7525,7 +7526,7 @@ fn emit_glue_drop_stack_check(sym, arg String, var lines List[String]) Void {
 	lines.append("gbody:")
 }
 
-fn emit_glue_copy_stack_check(shim_sym String, var lines List[String]) Void {
+fn emit_glue_copy_stack_check(shim_sym &String, var lines List[String]) Void {
 	emit_stack_region(lines)
 	lines.append(f"  %glc = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}")
 	lines.append("  %glp = inttoptr i64 %glc to ptr")
@@ -7544,7 +7545,7 @@ fn emit_glue_copy_stack_check(shim_sym String, var lines List[String]) Void {
 	lines.append("gbody:")
 }
 
-fn emit_glue_copy_shim(shim_sym, target_sym String, var lines List[String]) Void {
+fn emit_glue_copy_shim(shim_sym, target_sym &String, var lines List[String]) Void {
 	lines.append(f"define internal void {shim_sym}(ptr %gargs) \{")
 	lines.append("  %gp0 = getelementptr { ptr, ptr }, ptr %gargs, i32 0, i32 0")
 	lines.append("  %src = load ptr, ptr %gp0")
@@ -7555,7 +7556,7 @@ fn emit_glue_copy_shim(shim_sym, target_sym String, var lines List[String]) Void
 	lines.append("}")
 }
 
-fn emit_drop_glue_funcs(ctx EmitCtx, module MirModule, var lines List[String]) Void {
+fn emit_drop_glue_funcs(ctx &EmitCtx, module &MirModule, var lines List[String]) Void {
 	var emitted_drops = Set[String]()
 	var emitted_copies = Set[String]()
 	var s_order = (0..module.structs.length()).map(i => i)
@@ -7783,7 +7784,7 @@ fn emit_drop_glue_funcs(ctx EmitCtx, module MirModule, var lines List[String]) V
 
 // Copies the field in `src` of type `ty` into `dst` through the type's own descriptor.
 fn emit_field_copy(
-	ctx EmitCtx, module MirModule, ty UInt32, src, dst String, var lines List[String]
+	ctx &EmitCtx, module &MirModule, ty UInt32, src, dst &String, var lines List[String]
 ) Void {
 	lines.append(
 		f"  call void @msrt_slot_copy(ptr {ctx_type_desc_sym(ctx, module, ty)}, ptr {src}, ptr {dst})"
@@ -7793,7 +7794,7 @@ fn emit_field_copy(
 // The copy of a value of enum `ei`: what its payloads own is copied by their
 // descriptors, and a boxed enum gets a block of its own.
 fn emit_enum_copy(
-	ctx EmitCtx, module MirModule, ei Int, rec Bool, var lines List[String]
+	ctx &EmitCtx, module &MirModule, ei Int, rec Bool, var lines List[String]
 ) Void {
 	en := module.enums[ei]
 	ename := ctx_enum_name(ctx, module, ei)
@@ -7899,7 +7900,7 @@ fn emit_enum_copy(
 // The copy of a nullable or result value: the payload that is present is copied by its
 // descriptor.
 fn emit_option_copy(
-	ctx EmitCtx, module MirModule, ty UInt32, tstem String, var lines List[String]
+	ctx &EmitCtx, module &MirModule, ty UInt32, tstem &String, var lines List[String]
 ) Void {
 	lines.append(f"define internal void @.copy_t.{tstem}(ptr %src, ptr %dst) \{")
 
@@ -7974,7 +7975,7 @@ fn emit_option_copy(
 // Defines the `@.desc_t.N` descriptors the code names: the types `type_desc_sym` has no
 // fixed descriptor for. The runtime lays maps, lists and sets out from these, so each
 // holds the type's true size, alignment and drop.
-fn emit_type_descs(ctx EmitCtx, module MirModule, var lines List[String]) Void {
+fn emit_type_descs(ctx &EmitCtx, module &MirModule, var lines List[String]) Void {
 	var done = Set[UInt32]()
 	var start = 0
 	var need_slot_eq_hash = false
@@ -8002,7 +8003,7 @@ fn emit_type_descs(ctx EmitCtx, module MirModule, var lines List[String]) Void {
 	}
 }
 
-fn leading_number(text String) UInt32 {
+fn leading_number(text &String) UInt32 {
 	var digits = ""
 
 	for c in text.chars() {
@@ -8015,7 +8016,7 @@ fn leading_number(text String) UInt32 {
 }
 
 fn emit_opt_eq_hash(
-	ctx EmitCtx, module MirModule, ty UInt32, tstem String, var lines List[String]
+	ctx &EmitCtx, module &MirModule, ty UInt32, tstem &String, var lines List[String]
 ) Bool {
 	inner := ty - MIR_TY_NULLABLE_BASE
 	boxed := is_boxed_opt(module, ty)
@@ -8111,7 +8112,7 @@ fn emit_opt_eq_hash(
 }
 
 fn emit_type_desc_named(
-	ctx EmitCtx, module MirModule, ty UInt32, sym String, external Bool,
+	ctx &EmitCtx, module &MirModule, ty UInt32, sym &String, external Bool,
 	var lines List[String]
 ) Bool {
 	lay := layout_of(module, ty)
@@ -8185,7 +8186,7 @@ fn emit_type_desc_named(
 }
 
 fn emit_type_desc(
-	ctx EmitCtx, module MirModule, ty UInt32, var lines List[String]
+	ctx &EmitCtx, module &MirModule, ty UInt32, var lines List[String]
 ) Bool {
 	return emit_type_desc_named(ctx, module, ty, f"@.desc_t.{ty}", false, lines)
 }
@@ -8279,7 +8280,7 @@ fn emit_scalar_op(id UInt32, op UInt8, a, b UInt32, var lines List[String]) Void
 
 // A float literal as LLVM IR spells a double: digits with a point before any exponent
 // (`1e300` is not valid IR, `1.0e300` is), without separators.
-fn llvm_float_text(text String) String {
+fn llvm_float_text(text &String) String {
 	s := text.replace("_", "").lower()
 	at := s.index_of("e") or s.length()
 	mantissa := s.slice(0, at)

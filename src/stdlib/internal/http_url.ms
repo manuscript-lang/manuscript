@@ -37,7 +37,7 @@ extern fn curl_free(ptr Ptr[UInt8]?) Void
 
 extern fn strlen(s ConstPtr[UInt8]) CSize
 
-fn terminated(b Bytes) Bytes {
+fn terminated(b &Bytes) Bytes {
 	var out = BytesBuilder()
 	out.reserve(b.length() + 1)
 	out.append_bytes(b)
@@ -84,7 +84,7 @@ fn move HttpUrl.close() Void! {
 	if raw != null { curl_url_cleanup(raw) }
 }
 
-export fn http_url_parse(text String) HttpUrl? {
+export fn http_url_parse(text &String) HttpUrl? {
 	raw_bytes := text.view_bytes()
 	if raw_bytes.is_empty() or raw_bytes.index_of_byte(0, 0) != null { return null }
 
@@ -104,14 +104,14 @@ export fn http_url_parse(text String) HttpUrl? {
 	return wrap_url(handle)
 }
 
-export fn http_url_clone(url HttpUrl) HttpUrl {
+export fn http_url_clone(url &HttpUrl) HttpUrl {
 	raw := url.raw
 	if raw == null { return HttpUrl(raw: null) }
 
 	return HttpUrl(raw: curl_url_dup(raw.as_const()))
 }
 
-export fn http_url_resolve(base HttpUrl, location Bytes) HttpUrl? {
+export fn http_url_resolve(base &HttpUrl, location &Bytes) HttpUrl? {
 	if location.index_of_byte(0, 0) != null { return null }
 
 	base_raw := base.raw
@@ -133,18 +133,18 @@ export fn http_url_resolve(base HttpUrl, location Bytes) HttpUrl? {
 
 // One part of the URL as text, "" when absent: `which` is a `CURLUPART_*` value and
 // `flags` may add `CURLU_DEFAULT_PORT`.
-export fn http_url_part(url HttpUrl, which Int, flags UInt) String {
+export fn http_url_part(url &HttpUrl, which Int, flags UInt) String {
 	raw := url.raw
 	if raw == null { return "" }
 
 	return url_part(raw.as_const(), which, flags)
 }
 
-export fn http_url_text(url HttpUrl) String {
+export fn http_url_text(url &HttpUrl) String {
 	return http_url_part(url, CURLUPART_URL, 0)
 }
 
-export fn http_url_host(url HttpUrl) String {
+export fn http_url_host(url &HttpUrl) String {
 	host := http_url_part(url, CURLUPART_HOST, 0)
 	b := host.view_bytes()
 	n := b.length()
@@ -157,11 +157,11 @@ export fn http_url_host(url HttpUrl) String {
 	return header_ascii_lower_text(host)
 }
 
-export fn http_url_is_https(url HttpUrl) Bool {
+export fn http_url_is_https(url &HttpUrl) Bool {
 	return http_url_part(url, CURLUPART_SCHEME, 0) == "https"
 }
 
-export fn http_url_same_origin(a, b HttpUrl) Bool {
+export fn http_url_same_origin(a, b &HttpUrl) Bool {
 	ar := a.raw
 	br := b.raw
 	if ar == null or br == null { return false }

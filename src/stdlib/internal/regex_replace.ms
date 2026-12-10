@@ -23,7 +23,7 @@ import (
 
 STRING_MAX_LENGTH UInt := 2147483647
 
-fn append_bounded(var out BytesBuilder, chunk Bytes, limit UInt) Bool {
+fn append_bounded(var out BytesBuilder, chunk &Bytes, limit UInt) Bool {
 	add := chunk.length()
 	cur := out.length()
 	if add > limit - cur or add > STRING_MAX_LENGTH - cur { return false }
@@ -47,7 +47,7 @@ fn is_name_byte(b Int) Bool {
 	)
 }
 
-fn parse_group_number(name Bytes) UInt? {
+fn parse_group_number(name &Bytes) UInt? {
 	var at UInt = 0
 	if not name.is_empty() and name.get(0) == 43 { at = 1 }
 	if at == name.length() { return null }
@@ -80,7 +80,7 @@ fn no_expansion() Expansion {
 	return Expansion(group_count: 0, slots: [], names: [])
 }
 
-fn expansion_for(re Regex) Expansion {
+fn expansion_for(re &Regex) Expansion {
 	group_count := ms_re_slots(re)
 	var names = List[String](reserve: group_count)
 	names.append("")
@@ -94,7 +94,7 @@ fn expansion_for(re Regex) Expansion {
 	)
 }
 
-fn find_group_index(ex Expansion, key Bytes) UInt {
+fn find_group_index(ex &Expansion, key &Bytes) UInt {
 	num := parse_group_number(key)
 	if num != null { return if num < ex.group_count { num } else { NO_POS } }
 	if key.is_empty() { return NO_POS }
@@ -115,7 +115,7 @@ fn no_key(next UInt) KeySpan {
 	return KeySpan(found: false, start: 0, end: 0, next: next)
 }
 
-fn dollar_key(tmpl Bytes, at UInt) KeySpan {
+fn dollar_key(tmpl &Bytes, at UInt) KeySpan {
 	tlen := tmpl.length()
 	if at < tlen and tmpl.get(at) == 36 { return no_key(at + 1) }
 
@@ -134,7 +134,7 @@ fn dollar_key(tmpl Bytes, at UInt) KeySpan {
 	return KeySpan(found: true, start: at, end: end, next: end)
 }
 
-fn append_group(var out BytesBuilder, limit UInt, raw, key Bytes, ex Expansion) Bool {
+fn append_group(var out BytesBuilder, limit UInt, raw, key &Bytes, ex &Expansion) Bool {
 	idx := find_group_index(ex, key)
 	if idx == NO_POS { return true }
 
@@ -146,7 +146,7 @@ fn append_group(var out BytesBuilder, limit UInt, raw, key Bytes, ex Expansion) 
 }
 
 fn expand_template(
-	var out BytesBuilder, limit UInt, raw, tmpl Bytes, ex Expansion
+	var out BytesBuilder, limit UInt, raw, tmpl &Bytes, ex &Expansion
 ) Bool {
 	tlen := tmpl.length()
 	var at UInt = 0
@@ -188,7 +188,7 @@ type Replacement {
 }
 
 // Appends the subject text before the match `s..e`; the match itself is then skipped.
-fn var Replacement.copy_before(raw Bytes, s, e UInt) Bool {
+fn var Replacement.copy_before(raw &Bytes, s, e UInt) Bool {
 	if s > self.copied {
 		if not append_bounded(self.out, raw.view(self.copied, s), self.limit) {
 			return false
@@ -199,7 +199,7 @@ fn var Replacement.copy_before(raw Bytes, s, e UInt) Bool {
 }
 
 // Appends the replacement for the match whose slots `data` holds.
-fn var Replacement.emit(re Regex, data Ptr[Void], raw, repl Bytes) Bool {
+fn var Replacement.emit(re &Regex, data Ptr[Void], raw, repl &Bytes) Bool {
 	if self.ex.group_count > 0 {
 		ms_re_copy_slots(re, data, self.ex.slots)
 		return expand_template(self.out, self.limit, raw, repl, self.ex)
@@ -212,7 +212,7 @@ fn var Replacement.emit(re Regex, data Ptr[Void], raw, repl Bytes) Bool {
 
 // Replaces every match of `re` in `raw`, expanding `$` references when `use_template`.
 fn var Replacement.run(
-	re Regex, data Ptr[Void], raw, repl Bytes, use_template Bool
+	re &Regex, data Ptr[Void], raw, repl &Bytes, use_template Bool
 ) Void! {
 	var sc = new_scan()
 
@@ -233,7 +233,7 @@ fn var Replacement.run(
 }
 
 export fn re_replace(
-	re Regex, text, with String, expand Bool, max_bytes UInt?
+	re &Regex, text, with &String, expand Bool, max_bytes UInt?
 ) String! {
 	limit := budget_of(max_bytes)
 	raw := text.view_bytes()

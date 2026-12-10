@@ -5,7 +5,7 @@
 // loop; the answers must match the list-building form, including non-ASCII text and
 // empty text.
 
-fn digits(s String) Bool {
+fn digits(s &String) Bool {
 	return not s.is_empty() and s.scalar_values().all(c => c >= 48 and c <= 57)
 }
 

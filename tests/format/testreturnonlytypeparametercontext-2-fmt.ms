@@ -2,11 +2,11 @@
 // conform: phase=parse
 // conform: origin=pkg/checker/inference_hints_test.go:29 TestReturnOnlyTypeParameterContext
 
-fn fail[T](message String) T!Error => error(Error(message))
+fn fail[T](message &String) T!Error => error(Error(message))
 
 fn first() Int!Error { ... }
 // expect-format: rewritten
 // expect-formatted:
-// expect-formatted: fn fail[T](message String) T! => error(Error(message))
+// expect-formatted: fn fail[T](message &String) T! => error(Error(message))
 // expect-formatted:
 // expect-formatted: fn first() Int! { ... }

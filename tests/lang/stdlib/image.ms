@@ -37,7 +37,7 @@ test "bmp round trip" {
 	expect_equal((back.pixel(0, 0) or panic("called get() on null")).alpha, 255)?
 }
 
-fn expect_pixel(hex String, red, green, blue Int) Void! {
+fn expect_pixel(hex &String, red, green, blue Int) Void! {
 	px := (
 		decode_image(hex_decode(hex, null).get()).get().pixel(0, 0)
 		or panic("called get() on null")

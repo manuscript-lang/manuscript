@@ -119,7 +119,7 @@ export fn draw_float() Float! {
 
 // `values` shuffled in place by a Fisher-Yates pass.
 // ms: effect std.random.read
-export fn draw_shuffle[T](move values List[T]) List[T]! {
+export fn draw_shuffle[T](values List[T]) List[T]! {
 	var out = values
 	var remaining = out.length()
 
@@ -139,7 +139,7 @@ fn draw_index(count UInt) UInt! {
 
 // A uniformly chosen item, or null for an empty list.
 // ms: effect std.random.read
-export fn draw_choice[T](hold values List[T]) &T?! {
+export fn draw_choice[T](hold values &List[T]) &T?! {
 	if values.is_empty() { return ok(null) }
 
 	at := draw_index(values.length())?

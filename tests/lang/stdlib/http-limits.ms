@@ -16,11 +16,11 @@ import (
 	recv, send from "./support/conn.ms",
 )
 
-fn ok_route(request HttpRequest) HttpResponse {
+fn ok_route(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
 }
 
-fn large_header_route(request HttpRequest) HttpResponse {
+fn large_header_route(request &HttpRequest) HttpResponse {
 	var fields = headers()
 	void fields.append("X-Large", "b".repeat(150000))
 	return HttpResponse(status: 200, headers: fields, body: "ok".to_bytes())

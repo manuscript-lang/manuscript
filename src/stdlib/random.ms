@@ -85,14 +85,14 @@ export fn float() Float! {
 
 // Shuffles the list in place with an unbiased Fisher-Yates shuffle and returns it.
 // ms: effect std.random.read
-export fn shuffle[T](move values List[T]) List[T]! {
+export fn shuffle[T](values List[T]) List[T]! {
 	return draw_shuffle(values)
 }
 
 // Returns a uniformly chosen item as a view of `values`, or null for an empty list. Use
 // `.clone()` to keep it.
 // ms: effect std.random.read
-export fn choice[T](hold values List[T]) &T?! {
+export fn choice[T](hold values &List[T]) &T?! {
 	return draw_choice(values)
 }
 
@@ -100,7 +100,7 @@ export fn choice[T](hold values List[T]) &T?! {
 // copies; the input is unchanged. A `count` outside 0 through the list length returns
 // `EINVAL`.
 // ms: effect std.random.read
-export fn sample[T Clonable](values List[T], count UInt) List[T]! {
+export fn sample[T Clonable](values &List[T], count UInt) List[T]! {
 	if count > values.length() {
 		return error(invalid_input())
 	}
@@ -124,7 +124,7 @@ export fn sample[T Clonable](values List[T], count UInt) List[T]! {
 // for an empty list. `weights` must match `values` in length, hold no negative or
 // non-finite weight, and not all be zero; otherwise this returns `EINVAL`.
 // ms: effect std.random.read
-export fn weighted_choice[T](hold values List[T], weights List[Float]) &T?! {
+export fn weighted_choice[T](hold values &List[T], weights &List[Float]) &T?! {
 	if values.is_empty() and weights.is_empty() { return ok(null) }
 
 	total := weight_total(values.length(), weights)
@@ -149,7 +149,7 @@ Returns the total, or zero for an invalid length, weight or all-zero total. An i
 valid when all individual weights are finite; selection scales it before use. A loop rather than
 `List.sum`, because the collection extensions cannot be used by modules `math.ms` imports.
 */
-fn weight_total(count UInt, weights List[Float]) Float {
+fn weight_total(count UInt, weights &List[Float]) Float {
 	if weights.length() != count { return 0.0 }
 
 	var total = 0.0
@@ -165,7 +165,7 @@ fn weight_total(count UInt, weights List[Float]) Float {
 
 // Selects a positive-weight position from a unit draw, keeping ordinary sums on their
 // original scale.
-fn weighted_position(weights List[Float], unit_draw, total Float) UInt {
+fn weighted_position(weights &List[Float], unit_draw, total Float) UInt {
 	if not total.is_finite() or total < 2.2250738585072014e-308 {
 		return scaled_weighted_position(weights, unit_draw)
 	}
@@ -187,7 +187,7 @@ fn weighted_position(weights List[Float], unit_draw, total Float) UInt {
 
 // A largest-weight scale keeps an overflowing or subnormal total in a safe range,
 // without allocation.
-fn scaled_weighted_position(weights List[Float], unit_draw Float) UInt {
+fn scaled_weighted_position(weights &List[Float], unit_draw Float) UInt {
 	var scale = 0.0
 	for weight in weights {
 		if weight > scale {
@@ -278,7 +278,7 @@ fn var SeededRandom.float() Float {
 }
 
 // Shuffles `values` with an unbiased Fisher-Yates shuffle and returns it.
-fn var SeededRandom.shuffle[T](move values List[T]) List[T] {
+fn var SeededRandom.shuffle[T](values List[T]) List[T] {
 	var out = values
 	var remaining = out.length()
 
@@ -291,7 +291,7 @@ fn var SeededRandom.shuffle[T](move values List[T]) List[T] {
 }
 
 // Returns a uniformly chosen item, or null for an empty list.
-fn var SeededRandom.choice[T](hold values List[T]) &T? {
+fn var SeededRandom.choice[T](hold values &List[T]) &T? {
 	if values.is_empty() { return null }
 	return values[self.index(0, values.length())]
 }
@@ -299,7 +299,7 @@ fn var SeededRandom.choice[T](hold values List[T]) &T? {
 // Returns `count` items chosen uniformly without replacement, in random order, as
 // copies; `values` is unchanged. A `count` outside 0 through the list length
 // faults.
-fn var SeededRandom.sample[T Clonable](values List[T], count UInt) List[T] {
+fn var SeededRandom.sample[T Clonable](values &List[T], count UInt) List[T] {
 	if count > values.length() {
 		panic("random sample: count must be from 0 to the list length")
 	}
@@ -321,7 +321,7 @@ fn var SeededRandom.sample[T Clonable](values List[T], count UInt) List[T] {
 // Returns an item chosen with probability proportional to its weight as a view, or
 // null for an empty list. `weights` must match `values` in length, hold no negative or
 // non-finite weight, and not all be zero; otherwise the result is null.
-fn var SeededRandom.weighted_choice[T](hold values List[T], weights List[Float]) &T? {
+fn var SeededRandom.weighted_choice[T](hold values &List[T], weights &List[Float]) &T? {
 	if values.is_empty() and weights.is_empty() { return null }
 
 	total := weight_total(values.length(), weights)

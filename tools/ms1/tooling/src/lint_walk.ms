@@ -38,13 +38,13 @@ import (
 )
 
 // The extra-pool entries `[from, from + count)` of `ast`.
-export fn extras(ast Ast, from, count Int) List[UInt32] {
+export fn extras(ast &Ast, from, count Int) List[UInt32] {
 	end := min(from + count, ast.extra.length())
 	return (from..end).map(i => ast.extra[i].clone())
 }
 
 // The child nodes of `id`, in source order (layouts are in @syntax/ast.ms).
-export fn children(ast Ast, id UInt32) List[UInt32] {
+export fn children(ast &Ast, id UInt32) List[UInt32] {
 	tag := ast.tag(id)
 	a := ast.lhs(id)
 	b := ast.rhs(id)
@@ -113,7 +113,7 @@ fn is_name_char(b UInt8) Bool {
 }
 
 // The identifier words written inside the `{...}` interpolations of an f-string's text.
-export fn interpolation_words(text String) List[String] {
+export fn interpolation_words(text &String) List[String] {
 	bs := text.view_bytes()
 	var words = List[String]()
 	var depth = 0
@@ -150,7 +150,7 @@ export fn interpolation_words(text String) List[String] {
 // end of the token after the node (a node that is one token ends at its own end), so
 // the node ends at the token before that one, newlines aside.
 export fn exact_end(
-	starts, ends List[UInt32], kinds List[UInt8], start, span_end UInt32
+	starts, ends &List[UInt32], kinds &List[UInt8], start, span_end UInt32
 ) UInt32 {
 	var low = 0
 	var high = ends.length()

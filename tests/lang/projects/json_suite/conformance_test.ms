@@ -13,7 +13,7 @@ import (
 // list only ever shrinks.
 
 // Whether the parser agrees with the suite on one case file.
-fn passes(tree FileTree, name String) Bool {
+fn passes(tree &FileTree, name &String) Bool {
 	bytes := tree.read(name, null).get_or("".to_bytes())
 	text := bytes.decode_utf8()
 

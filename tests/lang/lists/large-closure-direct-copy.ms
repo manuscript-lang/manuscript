@@ -3,7 +3,7 @@
 // A closure too big to inline is called through a plain copy of its code; the copy's
 // signature takes the captures and arguments the entry block names, so the module
 // verifies.
-fn apply(xs List[UInt], f fn(List[UInt]) UInt) UInt {
+fn apply(xs &List[UInt], f fn(&List[UInt]) UInt) UInt {
 	return f(xs)
 }
 

@@ -40,7 +40,7 @@ type Cursor[T] {
     at Int
 }
 
-fn Cursor[T].new(hold items List[T]) Cursor[T]     // result is a look of `items`
+fn Cursor[T].new(hold items &List[T]) Cursor[T]     // result is a look of `items`
 fn var Cursor[T].next() &T?                        // an item looks at the list, not the cursor
 ```
 

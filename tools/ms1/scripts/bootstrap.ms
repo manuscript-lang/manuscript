@@ -45,11 +45,11 @@ type BootstrapReport {
 	stages List[StageResult]
 }
 
-fn path_exists(path String) Bool {
+fn path_exists(path &String) Bool {
 	return exists(path).get_or(false)
 }
 
-fn absolutize(path String) String {
+fn absolutize(path &String) String {
 	if is_absolute(path) { return path.clone() }
 
 	cwd := working_directory()
@@ -58,7 +58,7 @@ fn absolutize(path String) String {
 	return resolve(cwd.get(), [path.clone()]).get_or(path.clone())
 }
 
-fn first_existing(candidates List[String]) String? {
+fn first_existing(candidates &List[String]) String? {
 	for candidate in candidates {
 		if not candidate.is_empty() and path_exists(candidate) {
 			return candidate.clone()
@@ -67,7 +67,9 @@ fn first_existing(candidates List[String]) String? {
 	return null
 }
 
-fn resolve_tool_var(explicit String?, env_name String, fallbacks List[String]) String? {
+fn resolve_tool_var(
+	explicit &String?, env_name &String, fallbacks &List[String]
+) String? {
 	if explicit != null and not explicit.is_empty() { return absolutize(explicit) }
 
 	from_env := env(env_name, "")
@@ -79,7 +81,7 @@ fn resolve_tool_var(explicit String?, env_name String, fallbacks List[String]) S
 	return null
 }
 
-fn shared_lib_name(base String) String {
+fn shared_lib_name(base &String) String {
 	os_name := host()
 	if os_name == "macos" { return f"lib{base}.dylib" }
 	if os_name == "windows" { return f"{base}.dll" }
@@ -96,7 +98,7 @@ fn llvm_fallbacks() List[String] {
 	return [bundled]
 }
 
-fn build_stage0_env(options BootstrapOptions) Map[String, String] {
+fn build_stage0_env(options &BootstrapOptions) Map[String, String] {
 	var vars = Map[String, String]()
 	llvm_val := options.llvm
 	if llvm_val != null and not llvm_val.is_empty() {
@@ -120,7 +122,7 @@ fn build_stage0_env(options BootstrapOptions) Map[String, String] {
 	return vars
 }
 
-fn build_selfhost_env(options BootstrapOptions) Map[String, String] {
+fn build_selfhost_env(options &BootstrapOptions) Map[String, String] {
 	var vars = Map[String, String]()
 	llvm_path := resolve_tool_var(options.llvm, "MS_LLVM", llvm_fallbacks())
 	if llvm_path != null {
@@ -152,7 +154,7 @@ fn build_selfhost_env(options BootstrapOptions) Map[String, String] {
 	return vars
 }
 
-fn tail_text(text String, max_lines Int) String {
+fn tail_text(text &String, max_lines Int) String {
 	trimmed := text.trim()
 	if trimmed.is_empty() { return "" }
 
@@ -172,14 +174,14 @@ fn format_mb(bytes Int) String {
 	return f"{whole}.{frac}"
 }
 
-fn short_hash(digest String) String {
+fn short_hash(digest &String) String {
 	if digest.length() <= 16 { return digest.clone() }
 	return digest.slice(0, 16)
 }
 
 fn run_stage(
-	stage Int, compiler, output String, options BootstrapOptions,
-	stage_env Map[String, String]
+	stage Int, compiler, output &String, options &BootstrapOptions,
+	stage_env &Map[String, String]
 ) StageResult! {
 	args := [
 		"build", options.manifest.clone(), "--build-type", options.build_type.clone(),
@@ -218,7 +220,7 @@ fn run_stage(
 	))
 }
 
-fn render_table(report BootstrapReport) String! {
+fn render_table(report &BootstrapReport) String! {
 	var table = Table(
 		columns: [Align.Left, Align.Right, Align.Right, Align.Right, Align.Left]
 	)
@@ -234,7 +236,7 @@ fn render_table(report BootstrapReport) String! {
 	return ok(table.render())
 }
 
-fn emit_report(report BootstrapReport, as_json Bool) Void! {
+fn emit_report(report &BootstrapReport, as_json Bool) Void! {
 	if as_json {
 		text := stringify(report, StringifyOptions(indent: 2))?
 		void stdout().write(text + "\n").get()
@@ -262,7 +264,7 @@ fn emit_report(report BootstrapReport, as_json Bool) Void! {
 
 // Lists the first byte ranges where two stage binaries differ, so a mismatch
 // names the sections that are not reproducible.
-fn differing_ranges(left, right String) String {
+fn differing_ranges(left, right &String) String {
 	a := read_file(left).wait().get_or(Bytes([]))
 	b := read_file(right).wait().get_or(Bytes([]))
 	n := if a.length() < b.length() { a.length() } else { b.length() }
@@ -285,7 +287,7 @@ fn differing_ranges(left, right String) String {
 	return text
 }
 
-fn validate_options(options BootstrapOptions) Void! {
+fn validate_options(options &BootstrapOptions) Void! {
 	if options.stages < 1 or options.stages > 3 {
 		return error(
 			Error(
@@ -316,7 +318,7 @@ fn validate_options(options BootstrapOptions) Void! {
 	}
 }
 
-fn run_bootstrap(options BootstrapOptions) Int! {
+fn run_bootstrap(options &BootstrapOptions) Int! {
 	validate_options(options)?
 	create_directory(options.out_dir, recursive: true)?
 

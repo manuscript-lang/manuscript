@@ -60,14 +60,14 @@ type Step {
 
 fn passed(code Int) String => if code == 0 { "passed" } else { "failed" }
 
-fn types_step(input CheckedInput) Step {
+fn types_step(input &CheckedInput) Step {
 	report := render_input(input, true, false)
 	cwd := working_directory().get_or("")
 	shown := report.lines.map(line => display_of(line, cwd))
 	return Step("types", passed(report.code), report.code, report.out.clone(), shown)
 }
 
-fn fmt_step(target String) Step! {
+fn fmt_step(target &String) Step! {
 	outcomes := fmt_outcomes([target.clone()], true, false)?
 	var code = 0
 	var lines = List[String]()
@@ -90,7 +90,7 @@ fn fmt_step(target String) Step! {
 	return ok(Step("fmt", passed(code), code, render(fmt_document(outcomes)), lines))
 }
 
-fn lint_step(inputs List[CheckedInput], skipped, deny Bool) Step {
+fn lint_step(inputs &List[CheckedInput], skipped, deny Bool) Step {
 	if skipped { return Step("lint", "skipped", 0, "", [], 0, "types failed") }
 
 	found := lint_checked(inputs, true, deny)
@@ -100,19 +100,19 @@ fn lint_step(inputs List[CheckedInput], skipped, deny Bool) Step {
 	)
 }
 
-fn step_document(step Step) StepDocument {
+fn step_document(step &Step) StepDocument {
 	return StepDocument(
 		step.name.clone(), step.status.clone(), step.code, 0, nested(step.document),
 		if step.reason.is_empty() { null } else { step.reason.clone() }
 	)
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stderr().write(f"{text}\n").get()
 }
 
 // The test step: this executable's `test --json`, run only when the types step passed.
-fn test_step(target String, skipped Bool) Step {
+fn test_step(target &String, skipped Bool) Step {
 	if skipped { return Step("test", "skipped", 0, "", [], 0, "types failed") }
 
 	info := process_info().get()
@@ -126,7 +126,7 @@ fn test_step(target String, skipped Bool) Step {
 	return Step("test", passed(done.exit_code), done.exit_code, document, [])
 }
 
-fn run_all(target String, json, with_test, deny Bool) Int! {
+fn run_all(target &String, json, with_test, deny Bool) Int! {
 	// One load and check of the input serves the types and lint steps.
 	inputs := [check_input(target, false)]
 	types := types_step(inputs[0])
@@ -177,7 +177,7 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 }
 
 // `--each`: every input as its own result, from one run.
-fn run_each(options CheckOptions, targets List[String]) Int! {
+fn run_each(options &CheckOptions, targets &List[String]) Int! {
 	var results = List[EachResult]()
 
 	for target in targets {
@@ -193,7 +193,7 @@ fn run_each(options CheckOptions, targets List[String]) Int! {
 }
 
 // `--only lint`: lint after a clean check, with `--fix` rounds until no fix applies.
-fn run_lint(options CheckOptions, targets List[String], relative Bool) Int! {
+fn run_lint(options &CheckOptions, targets &List[String], relative Bool) Int! {
 	var found = lint_run(targets, options.json, options.deny_warnings, relative)
 	var fixed = FixRun(0)
 	var history = Map[String, List[String]]()
@@ -232,14 +232,14 @@ fn run_lint(options CheckOptions, targets List[String], relative Bool) Int! {
 }
 
 // `--only lint --syntax`: the parse-only rules over the targets as given.
-fn run_syntax(options CheckOptions, targets List[String]) Int! {
+fn run_syntax(options &CheckOptions, targets &List[String]) Int! {
 	found := lint_syntax(targets, options.json, options.deny_warnings)
 	if options.json { print(found.document.clone()) }
 	void stderr().write(found.err.clone()).get()
 	return ok(found.code)
 }
 
-fn run_only(options CheckOptions, targets List[String]) Int! {
+fn run_only(options &CheckOptions, targets &List[String]) Int! {
 	if options.syntax { return run_syntax(options, targets) }
 
 	if options.each {
@@ -351,7 +351,7 @@ fn check_flags() List[Flag] {
 }
 
 // A step of `ms check` as a command: the flags it accepts, taken from `check_flags`.
-fn step_command(name String, accepts List[String]) Command {
+fn step_command(name &String, accepts &List[String]) Command {
 	return Command(
 		name: name.clone(),
 		flags: check_flags().filter(flag => accepts.contains(flag.name))
@@ -360,7 +360,7 @@ fn step_command(name String, accepts List[String]) Command {
 
 // The combined run takes no extra options, and `--only fmt` hands the rest to `ms fmt`,
 // which has none of them.
-fn step_of(only String) Command {
+fn step_of(only &String) Command {
 	if only == "types" {
 		return step_command(
 			"types", ["json", "with-text", "std", "each", "fix", "deny-warnings"]
@@ -375,7 +375,7 @@ fn step_of(only String) Command {
 }
 
 // The flags the command line used, as the long names `check_flags` declares.
-fn given_flags(options CheckOptions) List[String] {
+fn given_flags(options &CheckOptions) List[String] {
 	var given = List[String]()
 	if options.fix {
 		given.append("fix")
@@ -396,14 +396,14 @@ fn given_flags(options CheckOptions) List[String] {
 
 // What `--with-text` and `--std` need to be used: the step that takes them and how the
 // command line spells it.
-fn needs_hint(flag String) String {
+fn needs_hint(flag &String) String {
 	if flag == "with-text" { return "--json --with-text" }
 	return f"--{flag}"
 }
 
 // The usage error for a flag the chosen step does not take, as the C `ms check` words
 // it.
-fn refusal(only, flag String) String {
+fn refusal(only, flag &String) String {
 	if flag == "syntax" {
 		return "--syntax needs --only lint; use ms check <file> --only lint --syntax"
 	}
@@ -421,7 +421,7 @@ fn refusal(only, flag String) String {
 }
 
 // The first flag the chosen step does not take, `--test` first as C reports it.
-fn flag_problem(options CheckOptions) String? {
+fn flag_problem(options &CheckOptions) String? {
 	step := step_of(options.only)
 	given := given_flags(options)
 	ordered := if options.only.is_empty() or options.only == "fmt" {
@@ -446,7 +446,7 @@ fn flag_problem(options CheckOptions) String? {
 	return null
 }
 
-fn run_check(options CheckOptions) Int! {
+fn run_check(options &CheckOptions) Int! {
 	problem := flag_problem(options)
 
 	if problem != null {
@@ -457,7 +457,7 @@ fn run_check(options CheckOptions) Int! {
 	return check_once(options)
 }
 
-fn check_once(options CheckOptions) Int! {
+fn check_once(options &CheckOptions) Int! {
 	var targets = options.targets.clone()
 	if targets.is_empty() { targets.append("ms.toml") }
 

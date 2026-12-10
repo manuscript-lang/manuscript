@@ -79,7 +79,7 @@ export type FmtLexed {
 
 // --- Basic UTF-8 & string helpers ---
 
-export fn fmt_slice(s String, lo, hi Int) String {
+export fn fmt_slice(s &String, lo, hi Int) String {
 	bs := s.view_bytes()
 	n := bs.length()
 	var a = lo
@@ -91,7 +91,7 @@ export fn fmt_slice(s String, lo, hi Int) String {
 	return bs.view(a, b).decode_utf8() or ""
 }
 
-export fn fmt_chars(s String) Int {
+export fn fmt_chars(s &String) Int {
 	bs := s.view_bytes()
 	var count = 0
 	var i = 0
@@ -124,7 +124,7 @@ export fn fmt_spaces(count Int) String {
 	return parts.join("")
 }
 
-export fn fmt_indent_of(line String) Int {
+export fn fmt_indent_of(line &String) Int {
 	bs := line.view_bytes()
 	var i = 0
 	while i < bs.length() and bs[i] == 32 {
@@ -133,7 +133,7 @@ export fn fmt_indent_of(line String) Int {
 	return i
 }
 
-export fn indent_columns(line String) Int {
+export fn indent_columns(line &String) Int {
 	bs := line.view_bytes()
 	var cols = 0
 	var i = 0
@@ -155,7 +155,7 @@ export fn indent_columns(line String) Int {
 	return cols
 }
 
-export fn fmt_is_blank(line String) Bool {
+export fn fmt_is_blank(line &String) Bool {
 	bs := line.view_bytes()
 	var i = 0
 
@@ -171,7 +171,7 @@ export fn fmt_is_blank(line String) Bool {
 	return true
 }
 
-export fn fmt_trim_start_spaces(line String) String {
+export fn fmt_trim_start_spaces(line &String) String {
 	bs := line.view_bytes()
 	var i = 0
 	while i < bs.length() and bs[i] == 32 {
@@ -180,7 +180,7 @@ export fn fmt_trim_start_spaces(line String) String {
 	return fmt_slice(line, i, bs.length())
 }
 
-export fn fmt_trim_start_ws(line String) String {
+export fn fmt_trim_start_ws(line &String) String {
 	bs := line.view_bytes()
 	var i = 0
 	while i < bs.length() and (bs[i] == 32 or bs[i] == 9) {
@@ -189,7 +189,7 @@ export fn fmt_trim_start_ws(line String) String {
 	return fmt_slice(line, i, bs.length())
 }
 
-export fn fmt_trim_end_ws(line String) String {
+export fn fmt_trim_end_ws(line &String) String {
 	bs := line.view_bytes()
 	var end = bs.length()
 	while end > 0 and (bs[end - 1] == 32 or bs[end - 1] == 9 or bs[end - 1] == 13) {
@@ -210,7 +210,7 @@ export fn fmt_is_close(k UInt8) Bool {
 	return k == TK_RPAREN or k == TK_RBRACKET or k == TK_RBRACE
 }
 
-export fn fmt_normalize_crlf(text String) String {
+export fn fmt_normalize_crlf(text &String) String {
 	if not text.contains("\r") {
 		return text.clone()
 	}
@@ -238,7 +238,7 @@ export fn fmt_normalize_crlf(text String) String {
 	return parts.join("")
 }
 
-export fn fmt_split_lines(text String) List[String] {
+export fn fmt_split_lines(text &String) List[String] {
 	bs := text.view_bytes()
 	var lines = List[String]()
 	var start = 0
@@ -257,11 +257,11 @@ export fn fmt_split_lines(text String) List[String] {
 	return lines
 }
 
-export fn fmt_join_lines(lines List[String]) String {
+export fn fmt_join_lines(lines &List[String]) String {
 	return lines.join("\n")
 }
 
-export fn fmt_tabify(text String) String {
+export fn fmt_tabify(text &String) String {
 	lines := fmt_split_lines(text)
 	var out = List[String]()
 	var i = 0
@@ -294,7 +294,7 @@ export fn fmt_tabify(text String) String {
 
 // --- Edit application ---
 
-export fn fmt_apply_edits(src String, edits List[FmtEdit]) String {
+export fn fmt_apply_edits(src &String, edits &List[FmtEdit]) String {
 	if edits.is_empty() {
 		return src.clone()
 	}
@@ -343,7 +343,7 @@ fn is_ascii_ident_byte(b UInt8) Bool {
 	)
 }
 
-fn skip_fstr_interp(bs Bytes, start Int) Int {
+fn skip_fstr_interp(bs &Bytes, start Int) Int {
 	n := bs.length()
 	var i = start
 	var depth = 1
@@ -373,7 +373,7 @@ fn skip_fstr_interp(bs Bytes, start Int) Int {
 	return i
 }
 
-fn skip_quoted_string(bs Bytes, start Int, is_raw, is_fstr Bool) Int {
+fn skip_quoted_string(bs &Bytes, start Int, is_raw, is_fstr Bool) Int {
 	n := bs.length()
 	var i = start
 
@@ -428,7 +428,7 @@ fn skip_quoted_string(bs Bytes, start Int, is_raw, is_fstr Bool) Int {
 	return n
 }
 
-export fn fmt_scan_block_comments(src String) List[ByteRange] {
+export fn fmt_scan_block_comments(src &String) List[ByteRange] {
 	bs := src.view_bytes()
 	n := bs.length()
 	var blocks = List[ByteRange]()
@@ -517,7 +517,7 @@ fn brace_is_map(last_kind UInt8) Bool {
 	return false
 }
 
-fn next_line_continues(bs Bytes, after_nl Int) Bool {
+fn next_line_continues(bs &Bytes, after_nl Int) Bool {
 	n := bs.length()
 	var i = after_nl
 
@@ -547,7 +547,7 @@ fn next_line_continues(bs Bytes, after_nl Int) Bool {
 	return false
 }
 
-fn build_line_starts(bs Bytes) List[Int] {
+fn build_line_starts(bs &Bytes) List[Int] {
 	var starts = List[Int]()
 	starts.append(0)
 
@@ -569,7 +569,7 @@ type LineCol {
 	line, col UInt32
 }
 
-fn offset_line_col(starts List[Int], bs Bytes, offset Int) LineCol {
+fn offset_line_col(starts &List[Int], bs &Bytes, offset Int) LineCol {
 	// Binary search for line
 	var lo = 0
 	var hi = starts.length()
@@ -609,14 +609,14 @@ fn offset_line_col(starts List[Int], bs Bytes, offset Int) LineCol {
 
 // The line and column where the token `lo..hi` ends: a token on one line moves the
 // column by its length, so only one that spans lines is looked up again.
-fn token_end_col(starts List[Int], bs Bytes, at LineCol, lo, hi Int) LineCol {
+fn token_end_col(starts &List[Int], bs &Bytes, at &LineCol, lo, hi Int) LineCol {
 	for i in lo..hi {
 		if bs[i] == 10 { return offset_line_col(starts, bs, hi) }
 	}
 	return LineCol(at.line, at.col + ((hi - lo).to_uint32() or 0))
 }
 
-export fn build_fmt_tokens(src String) FmtLexed {
+export fn build_fmt_tokens(src &String) FmtLexed {
 	res := lex(0, src)
 	if not res.diags.is_empty() {
 		return FmtLexed(List[FmtTok](), List[ByteRange](), false)

@@ -61,22 +61,22 @@ fn SetAdapter.values() List[Int] {
 }
 
 interface RegexReplacement {
-	fn replace_all(text, replacement String, max_bytes UInt?) String!
+	fn replace_all(text, replacement &String, max_bytes UInt?) String!
 }
 
 type RegexAdapter {
 	pattern Regex
 }
 
-fn RegexAdapter.replace_all(text, replacement String, max_bytes UInt?) String! {
+fn RegexAdapter.replace_all(text, replacement &String, max_bytes UInt?) String! {
 	return self.pattern.replace_all(text, replacement, max_bytes)
 }
 
-fn add_generic[T Hashable](var items Set[T], value T) Void {
+fn add_generic[T Hashable](var items Set[T], value &T) Void {
 	items.add(value)
 }
 
-fn remove_generic[T Hashable](var items Set[T], value T) Void {
+fn remove_generic[T Hashable](var items Set[T], value &T) Void {
 	items.remove(value)
 }
 
@@ -128,14 +128,14 @@ test "set names mutate in place keep order and no-op membership" {
 }
 
 interface FirstReplacement {
-	fn replace_first(old, new String) String
+	fn replace_first(old, new &String) String
 }
 
 type TextAdapter {
 	text String
 }
 
-fn TextAdapter.replace_first(old, new String) String {
+fn TextAdapter.replace_first(old, new &String) String {
 	return self.text.replace_first(old, new)
 }
 
@@ -323,7 +323,7 @@ test "byte reversal names copy across direct bound and view calls" {
 	)?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-exit: 0

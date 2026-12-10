@@ -42,14 +42,14 @@ fn table(var rng Rng, depth Int) TomlValue {
 	return TomlValue.TableValue(entries)
 }
 
-fn check_round_trip(seed UInt, original TomlValue) Void! {
+fn check_round_trip(seed UInt, original &TomlValue) Void! {
 	rendered := stringify(original)?
 	if (parse(rendered)?) != original {
 		return fail(f"seed {seed}: changed\n{rendered}")
 	}
 }
 
-fn check_stable(seed UInt, mutated String, first TomlValue) Void! {
+fn check_stable(seed UInt, mutated &String, first &TomlValue) Void! {
 	again := stringify(first)?
 	if (parse(again)?) != first {
 		return fail(f"seed {seed}: reparsed value changed\n{mutated}\n---\n{again}")

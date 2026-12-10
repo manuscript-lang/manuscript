@@ -16,7 +16,7 @@ fn hold Cell[T].get() &T {
 	return self.v
 }
 
-fn keep(move r Res) Int {
+fn keep(r Res) Int {
 	return r.name.length().to_int() or 0
 }
 

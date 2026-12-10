@@ -15,7 +15,7 @@ BLOCK_COEFS UInt := 64
 // tmp[y][x] = sum_u M[x][u] * F[y][u], kept at scale 64. The matrix is symmetric (row
 // 7 - x is row x with odd columns negated), so outputs x and 7 - x are an even part
 // plus or minus an odd part: half the multiplications. `c` is scratch for one row.
-fn jpeg_idct_rows(comp JpegComponent, base UInt, var tmp, c List[Int]) Void {
+fn jpeg_idct_rows(comp &JpegComponent, base UInt, var tmp, c List[Int]) Void {
 	for y in 0..DCT_SIZE {
 		for u in 0..DCT_SIZE {
 			c[u] = comp.coef[base + y * 8 + u] * comp.quant[y * 8 + u]
@@ -38,7 +38,7 @@ fn jpeg_idct_rows(comp JpegComponent, base UInt, var tmp, c List[Int]) Void {
 
 // Inverse-transforms the columns of `tmp` into the 8x8 samples at (`ox`, `oy`) of
 // `plane`, `stride` samples wide.
-fn jpeg_idct_columns(tmp List[Int], var plane List[UInt8], stride, ox, oy UInt) Void {
+fn jpeg_idct_columns(tmp &List[Int], var plane List[UInt8], stride, ox, oy UInt) Void {
 	for x in 0..DCT_SIZE {
 		for y in 0..DCT_HALF {
 			var even = 0
@@ -60,7 +60,7 @@ fn jpeg_idct_columns(tmp List[Int], var plane List[UInt8], stride, ox, oy UInt) 
 }
 
 // Dequantizes and inverse-transforms every block of `comp` into a padded sample plane.
-fn jpeg_plane(comp JpegComponent) List[UInt8] {
+fn jpeg_plane(comp &JpegComponent) List[UInt8] {
 	stride := comp.blocks_wide * DCT_SIZE
 	var plane = zeroed(stride * comp.blocks_high * DCT_SIZE)
 	var tmp = [0].repeated(BLOCK_COEFS)
@@ -221,7 +221,7 @@ type JpegColor {
 
 // Stores the pixel with component samples `s` at `at`: one channel for gray, three for
 // the rest.
-fn JpegColor.store(var pixels List[UInt8], at UInt, s List[Int]) Void {
+fn JpegColor.store(var pixels List[UInt8], at UInt, s &List[Int]) Void {
 	if self.count == 1 {
 		pixels[at] = byte(s[0])
 	} else if self.count == 3 and self.ycc {
@@ -239,7 +239,7 @@ fn JpegColor.store(var pixels List[UInt8], at UInt, s List[Int]) Void {
 
 // Four components: Adobe CMYK/YCCK store inverted ink, so a stored value acts as its
 // own transmittance.
-fn JpegColor.store_cmyk(var pixels List[UInt8], at UInt, s List[Int]) Void {
+fn JpegColor.store_cmyk(var pixels List[UInt8], at UInt, s &List[Int]) Void {
 	var t0 = s[0]
 	var t1 = s[1]
 	var t2 = s[2]
@@ -265,7 +265,7 @@ fn JpegColor.store_cmyk(var pixels List[UInt8], at UInt, s List[Int]) Void {
 
 // Whether three components are YCbCr: unless Adobe says RGB, or the ids spell "RGB"
 // without a JFIF marker.
-fn jpeg_is_ycc(comps List[JpegComponent], adobe UInt, jfif Bool) Bool {
+fn jpeg_is_ycc(comps &List[JpegComponent], adobe UInt, jfif Bool) Bool {
 	if comps.length() != 3 or adobe == 0 { return false }
 	return not (
 		comps[0].id == 82 and comps[1].id == 71 and comps[2].id == 66 and not jfif
@@ -274,7 +274,7 @@ fn jpeg_is_ycc(comps List[JpegComponent], adobe UInt, jfif Bool) Bool {
 
 // The samples of each component with their stretch over the `hmax` by `vmax` grid.
 fn jpeg_samples(
-	comps List[JpegComponent], width, height, hmax, vmax UInt
+	comps &List[JpegComponent], width, height, hmax, vmax UInt
 ) List[JpegSamples] {
 	return comps.map(
 		c => JpegSamples(
@@ -292,7 +292,7 @@ or RGB. `adobe` is the Adobe transform byte, or `NO_CODE` without one; `jfif` sa
 was present.
 */
 export fn jpeg_raster(
-	comps List[JpegComponent], width, height, adobe UInt, jfif Bool
+	comps &List[JpegComponent], width, height, adobe UInt, jfif Bool
 ) Raster {
 	var hmax UInt = 1
 	var vmax UInt = 1

@@ -30,7 +30,7 @@ untrusted. `@std/data/encoding_stream.ms` has the streaming forms.
 // Encodes unframed ASCII85; complete groups of four zero bytes become `z`. No Adobe
 // `<~`/`~>` delimiters are added. Example: `ascii85_encode("hello".to_bytes())` is
 // `"BOu!rDZ"`.
-export fn ascii85_encode(data Bytes) String {
+export fn ascii85_encode(data &Bytes) String {
 	size := data.length()
 	var out = msrt_bytes_builder_with_capacity((size + 3) / 4 * 5)
 	var at UInt = 0
@@ -58,7 +58,7 @@ export fn ascii85_encode(data Bytes) String {
 }
 
 // The `count` bytes of `data` from `at` as a big-endian number.
-fn big_endian_word(data Bytes, at, count UInt) Int {
+fn big_endian_word(data &Bytes, at, count UInt) Int {
 	var word = 0
 	for k in 0..count {
 		word = word * 256 + data.get(at + k).to_int()
@@ -91,7 +91,7 @@ Decodes unframed ASCII85. ASCII bytes 0 through 32 are ignored, and `z` is valid
 Rejects Adobe delimiters, one-digit tails, invalid characters and groups that overflow 32 bits.
 Decoded output above it returns `EOVERFLOW` before the output is allocated.
 */
-export fn ascii85_decode(text String, max_bytes UInt?) Bytes! {
+export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	var state = Ascii85State(
 		out: BytesBuilder(), room: budget(max_bytes), made: 0, word: 0, digits: 0
@@ -135,7 +135,7 @@ fn Ascii85State.check_room(count UInt) Void! {
 // Reads the five digits at `data[i]` as a whole group when all are digits; returns
 // whether it did. A digit is under 85 and any other byte is 255, so no byte is a digit
 // exactly when the or of the five has bit 7 set.
-fn var Ascii85State.fast_group(data Bytes, i UInt) Bool! {
+fn var Ascii85State.fast_group(data &Bytes, i UInt) Bool! {
 	if i + 5 > data.length() { return ok(false) }
 
 	d0 := ASCII85_VALUES[data.get(i).to_int()]
@@ -211,7 +211,7 @@ export type Base32Options {
 
 // Encodes uppercase RFC 4648 Base32, using the alphabet and padding in `options`.
 // Example: `base32_encode("f".to_bytes())` returns `"MY======"`.
-export fn base32_encode(data Bytes, options Base32Options = Base32Options()) String {
+export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) String {
 	symbols := if options.hex_alphabet { BASE32_HEX_SYMBOLS } else { BASE32_SYMBOLS }
 	size := data.length()
 	var out = msrt_bytes_builder_with_capacity((size + 4) / 5 * 8)
@@ -267,7 +267,7 @@ Padding must be exact and only at the end; `padded: false` forbids `=`. Whitespa
 Output exceeding it returns `EOVERFLOW`.
 */
 export fn base32_decode(
-	text String, options Base32Options = Base32Options(), max_bytes UInt? = null
+	text &String, options &Base32Options = Base32Options(), max_bytes UInt? = null
 ) Bytes! {
 	data := text.view_bytes()
 	count := base32_symbol_count(data, options)?
@@ -292,7 +292,7 @@ export fn base32_decode(
 
 // The error for Base32 text that decodes past the budget; an `=` before the padding is
 // bad data whatever the budget.
-fn over_budget(data Bytes, count UInt) Bytes! {
+fn over_budget(data &Bytes, count UInt) Bytes! {
 	for i in 0..count {
 		if data.get(i) == 61 { return invalid_data() }
 	}
@@ -307,7 +307,7 @@ fn is_block_tail(tail UInt) Bool {
 // Checks the padding of Base32 text and returns the count of symbols before it. Padding
 // belongs only to padded text and completes its last block; a last block of 1, 3 or 6
 // symbols holds no bytes.
-fn base32_symbol_count(data Bytes, options Base32Options) UInt! {
+fn base32_symbol_count(data &Bytes, options &Base32Options) UInt! {
 	size := data.length()
 	var padding UInt = 0
 	while padding < size and data.get(size - 1 - padding) == 61 { padding += 1 }
@@ -327,7 +327,7 @@ fn base32_symbol_count(data Bytes, options Base32Options) UInt! {
 }
 
 // Reads the eight symbols at `data[at]` as one 40-bit word.
-fn base32_block(values List[Int], data Bytes, at UInt) Int! {
+fn base32_block(values &List[Int], data &Bytes, at UInt) Int! {
 	d0 := values[data.get(at).to_int()]
 	d1 := values[data.get(at + 1).to_int()]
 	d2 := values[data.get(at + 2).to_int()]
@@ -350,7 +350,7 @@ fn base32_block(values List[Int], data Bytes, at UInt) Int! {
 // Decodes the symbols `data[at..count]` of a last short block; unused bits must be
 // zero.
 fn base32_tail(
-	var out BytesBuilder, values List[Int], data Bytes, at, count UInt
+	var out BytesBuilder, values &List[Int], data &Bytes, at, count UInt
 ) Void! {
 	var accumulator = 0
 	var held = 0
@@ -372,7 +372,7 @@ fn base32_tail(
 	if accumulator != 0 { return invalid_data() }
 }
 
-fn b64_has_ws(data Bytes) Bool {
+fn b64_has_ws(data &Bytes) Bool {
 	for i in 0..data.length() {
 		b := data.get(i).to_int()
 		if b == 13 or b == 10 or b == 9 or b == 32 { return true }
@@ -383,7 +383,7 @@ fn b64_has_ws(data Bytes) Bool {
 
 // Encodes the last one or two bytes at `data[i]`, with `=` padding when `padded`.
 fn base64_encode_tail(
-	var out BytesBuilder, symbols List[UInt8], data Bytes, i UInt, padded Bool
+	var out BytesBuilder, symbols &List[UInt8], data &Bytes, i UInt, padded Bool
 ) Void {
 	rem := data.length() - i
 	if rem == 0 { return }
@@ -404,7 +404,7 @@ Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphab
 Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 */
 export fn base64_decode(
-	text String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
+	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
 ) Bytes! {
 	raw := text.view_bytes()
 	layout := base64_layout(raw, padded, budget(max_bytes))?
@@ -418,7 +418,7 @@ export fn base64_decode(
 }
 
 // Decodes the whole four-symbol blocks in `raw[0..count]`.
-fn base64_blocks(var out BytesBuilder, table List[Int], raw Bytes, count UInt) Void! {
+fn base64_blocks(var out BytesBuilder, table &List[Int], raw &Bytes, count UInt) Void! {
 	var i UInt = 0
 
 	while i + 4 <= count {
@@ -443,7 +443,7 @@ type Base64Layout {
 }
 
 // Checks the padding of Base64 text against `padded` and the output budget `room`.
-fn base64_layout(raw Bytes, padded Bool, room UInt) Base64Layout! {
+fn base64_layout(raw &Bytes, padded Bool, room UInt) Base64Layout! {
 	n := raw.length()
 
 	if not padded {
@@ -475,7 +475,7 @@ fn has_unused_bits(rem UInt, b, c Int) Bool {
 }
 
 // Decodes the last two or three symbols at `raw[i]`; unused bits must be zero.
-fn base64_tail(var out BytesBuilder, table List[Int], raw Bytes, i, rem UInt) Void! {
+fn base64_tail(var out BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt) Void! {
 	if rem < 2 { return ok() }
 
 	a := table[raw.get(i).to_int()]
@@ -502,7 +502,7 @@ fn budget(max_bytes UInt?) UInt {
 // Encodes bytes as standard Base64 by default; set `url_safe: true` for URL-safe text
 // and `padded: false` to omit `=`. Example:
 // `base64_encode("f".to_bytes(), padded: false)` returns `"Zg"`.
-export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) String {
+export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) String {
 	n := data.length()
 	if n == 0 { return "" }
 
@@ -535,7 +535,7 @@ export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) S
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
 // returns
 // `EBADMSG`. `max_bytes` bounds decoded output as in `base32_decode`.
-export fn hex_decode(text String, max_bytes UInt?) Bytes! {
+export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	half := data.length() / 2
 	if half > budget(max_bytes) { return limit_exceeded() }
@@ -556,7 +556,7 @@ export fn hex_decode(text String, max_bytes UInt?) Bytes! {
 }
 
 // Encodes each byte as two lowercase hexadecimal digits.
-export fn hex_encode(data Bytes) String {
+export fn hex_encode(data &Bytes) String {
 	var out = msrt_bytes_builder_with_capacity(data.length() * 2)
 
 	for i in 0..data.length() {
@@ -570,7 +570,7 @@ export fn hex_encode(data Bytes) String {
 
 // Encodes text as UTF-16 code units, little-endian unless `little_endian` is false.
 // No byte order mark is written.
-export fn utf16_encode(text String, little_endian Bool = true) Bytes {
+export fn utf16_encode(text &String, little_endian Bool = true) Bytes {
 	var out = msrt_bytes_builder_with_capacity(text.length() * 2)
 
 	for scalar in text.scalar_values() {
@@ -599,7 +599,9 @@ fn append_unit(var out BytesBuilder, code Int, little_endian Bool) Void {
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
 // an unpaired surrogate returns `EBADMSG`; decoded text longer than `max_bytes` UTF-8
 // bytes returns `EOVERFLOW`.
-export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) String! {
+export fn utf16_decode(
+	data &Bytes, little_endian Bool = true, max_bytes UInt?
+) String! {
 	limit := budget(max_bytes)
 	if data.length() % 2 != 0 { return error(encoding_invalid_data()) }
 
@@ -630,14 +632,14 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes UInt?) S
 }
 
 // The 16-bit unit at `index`.
-fn utf16_unit(data Bytes, little_endian Bool, index UInt) Int {
+fn utf16_unit(data &Bytes, little_endian Bool, index UInt) Int {
 	low := data.get(index * 2).to_int()
 	high := data.get(index * 2 + 1).to_int()
 	return if little_endian { low + high * 256 } else { low * 256 + high }
 }
 
 // The scalar that starts at unit `index`: one unit, or a high and a low surrogate.
-fn utf16_scalar(data Bytes, little_endian Bool, index, unit_count UInt) Int! {
+fn utf16_scalar(data &Bytes, little_endian Bool, index, unit_count UInt) Int! {
 	code := utf16_unit(data, little_endian, index)
 	if code >= 56320 and code < 57344 { return error(encoding_invalid_data()) }
 	if code < 55296 or code >= 56320 { return ok(code) }
@@ -650,7 +652,7 @@ fn utf16_scalar(data Bytes, little_endian Bool, index, unit_count UInt) Int! {
 }
 
 // Checks eight bytes at a time for any high bit (0x80..0xFF).
-fn is_ascii_bytes(data Bytes) Bool {
+fn is_ascii_bytes(data &Bytes) Bool {
 	n := data.length()
 	var i UInt = 0
 
@@ -672,12 +674,12 @@ fn is_ascii_bytes(data Bytes) Bool {
 
 // Encodes text as ISO-8859-1, one byte per scalar. A scalar above U+00FF returns
 // `EBADMSG`.
-export fn latin1_encode(text String) Bytes! {
+export fn latin1_encode(text &String) Bytes! {
 	if is_ascii_bytes(text.view_bytes()) { return ok(text.to_bytes()) }
 	return narrow(text, 255)
 }
 
-fn narrow(text String, maximum Int) Bytes! {
+fn narrow(text &String, maximum Int) Bytes! {
 	var out = msrt_bytes_builder_with_capacity(text.length())
 
 	for scalar in text.scalar_values() {
@@ -690,7 +692,7 @@ fn narrow(text String, maximum Int) Bytes! {
 }
 
 // Decodes ISO-8859-1 bytes, mapping every byte to the scalar of the same value.
-export fn latin1_decode(data Bytes) String {
+export fn latin1_decode(data &Bytes) String {
 	if is_ascii_bytes(data) { return data.decode_utf8() or "" }
 
 	var out = msrt_bytes_builder_with_capacity(data.length())
@@ -710,13 +712,13 @@ export fn latin1_decode(data Bytes) String {
 }
 
 // Encodes text as 7-bit ASCII. A scalar above U+007F returns `EBADMSG`.
-export fn ascii_encode(text String) Bytes! {
+export fn ascii_encode(text &String) Bytes! {
 	if not is_ascii_bytes(text.view_bytes()) { return error(encoding_invalid_data()) }
 	return ok(text.to_bytes())
 }
 
 // Decodes 7-bit ASCII bytes. A byte above 0x7F returns `EBADMSG`.
-export fn ascii_decode(data Bytes) String! {
+export fn ascii_decode(data &Bytes) String! {
 	if not is_ascii_bytes(data) { return error(encoding_invalid_data()) }
 	return ok(data.decode_utf8() or "")
 }

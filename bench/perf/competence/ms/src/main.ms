@@ -41,7 +41,7 @@ type P {
 	x, y, vx, vy Int
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
@@ -226,7 +226,7 @@ fn grid2d(n Int) Int {
 	return total
 }
 
-fn bump(p P) P {
+fn bump(p &P) P {
 	return P(p.x + p.vx, p.y + p.vy, p.vx, p.vy)
 }
 
@@ -324,7 +324,7 @@ fn chars(n Int) Int {
 	return total
 }
 
-fn timed(name String, run fn() Int) Void {
+fn timed(name &String, run fn() Int) Void {
 	t := monotonic()
 	r := run()
 	say(f"{name} {monotonic().difference(t).to_nanoseconds() / 1000} {r}\n")

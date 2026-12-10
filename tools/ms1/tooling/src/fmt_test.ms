@@ -89,7 +89,7 @@ test "fmt format-1 JSON report matches ms fmt --check --json schema" {
 	expect_true(j3.contains("\"phase\": \"parse\""))?
 }
 
-fn unescape_fixture_line(s String) String {
+fn unescape_fixture_line(s &String) String {
 	bs := s.to_bytes()
 	var parts = List[String]()
 	var seg = 0
@@ -372,7 +372,7 @@ test "format_source preserves f-string nested quotes" {
 }
 
 // ms: allow_effect std.fs.read
-fn collect_ms_files(dir String, var out List[String]) Void! {
+fn collect_ms_files(dir &String, var out List[String]) Void! {
 	entries := list(dir)?
 	var i = 0
 
@@ -391,7 +391,7 @@ fn collect_ms_files(dir String, var out List[String]) Void! {
 }
 
 // ms: allow_effect std.fs.read
-fn verify_corpus_dir(dir String, min_files Int) Void! {
+fn verify_corpus_dir(dir &String, min_files Int) Void! {
 	var files = List[String]()
 	collect_ms_files(dir, files)?
 	expect_true(files.length() >= min_files)?

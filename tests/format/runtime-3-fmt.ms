@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/runtime-3.ms
 import expect_equal, expect_true, fail from "@std/test/test.ms"
 
-fn identity[T](hold value T) &T {
+fn identity[T](hold value &T) &T {
 	return value
 }
 
@@ -43,7 +43,7 @@ type Code {
 	number Int
 }
 
-fn describe(outcome Int!) Int! {
+fn describe(outcome &Int!) Int! {
 	match outcome {
 		ok(value) => {
 			return ok(value)

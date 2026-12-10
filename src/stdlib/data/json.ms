@@ -105,7 +105,7 @@ export enum JsonValue {
 
 // Returns the object member for `key`, or `null` for an absent key or a value that
 // is not an object. The result borrows from the receiver.
-fn hold JsonValue.get(key String) &JsonValue? {
+fn hold JsonValue.get(key &String) &JsonValue? {
 	match self {
 		ObjectValue(values) => return values.get(key)
 		_ => return null
@@ -117,7 +117,7 @@ Returns the value reached by reading each object member of `keys` in turn, or `n
 member is absent, a value on the way is not an object, or `keys` is empty. The result borrows
 from the receiver.
 */
-fn hold JsonValue.get_in(keys List[String]) &JsonValue? {
+fn hold JsonValue.get_in(keys &List[String]) &JsonValue? {
 	return member_path(self, keys, 0)
 }
 
@@ -224,7 +224,7 @@ The record-or-document choice comes from `T`, not from the text: `parse[Request]
 record and `parse[JsonValue]` keeps it as a document.
 */
 export fn parse[T Data = JsonValue](
-	text String, options JsonOptions = JsonOptions()
+	text &String, options &JsonOptions = JsonOptions()
 ) T! {
 	json_read_register()
 	net_ip_register_codecs()
@@ -331,7 +331,7 @@ print(text)
 ```
 */
 export fn stringify[T Data](
-	value T, options StringifyOptions = StringifyOptions()
+	value &T, options &StringifyOptions = StringifyOptions()
 ) String! {
 	json_write_register()
 	net_ip_register_codecs()
@@ -341,7 +341,7 @@ export fn stringify[T Data](
 }
 
 // The member of `value` at `keys[from:]`, read one object level at a time.
-fn member_path(hold value JsonValue, keys List[String], from UInt) &JsonValue? {
+fn member_path(hold value &JsonValue, keys &List[String], from UInt) &JsonValue? {
 	if from >= keys.length() { return null }
 	if from + 1 == keys.length() {
 		return value.get(keys[from])
@@ -373,7 +373,7 @@ fn var JsonReading[T].reset() Void {
 	self.escaped = false
 }
 
-fn var JsonReading[T].fail(cause Error) Void! {
+fn var JsonReading[T].fail(cause &Error) Void! {
 	// Dropping the partial value releases its buffered bytes.
 	self.reset()
 	self.failure = cause.clone()
@@ -473,7 +473,7 @@ fn var JsonReading[T].advance(byte UInt8) T?! {
 	return ok(value)
 }
 
-fn var JsonReading[T].step(move value Bytes, var out List[T]) Void! {
+fn var JsonReading[T].step(value Bytes, var out List[T]) Void! {
 	if self.finished { return error(invalid_input()) }
 
 	failure := self.failure
@@ -534,7 +534,7 @@ input fails the read with `EBADMSG`. Closing the result closes
 `input`.
 */
 export fn json_reader[T Data = JsonValue](
-	move input ReadStream[Bytes], options JsonOptions = JsonOptions()
+	input ReadStream[Bytes], options &JsonOptions = JsonOptions()
 ) ReadStream[T] {
 	return through[Bytes, T](
 		input,
@@ -552,7 +552,7 @@ type JsonLines[T Data] {
 	max_bytes UInt?
 }
 
-fn var JsonLines[T].write(move value T) Void! {
+fn var JsonLines[T].write(value T) Void! {
 	text := stringify[T](value, StringifyOptions(max_bytes: self.max_bytes))?
 	return self.output.write(f"{text}\n".to_bytes())
 }
@@ -571,7 +571,7 @@ single line, and ends with a line feed. `max_bytes` bounds one encoded value and
 `EOVERFLOW`. Writes delegate to `output`'s sink, which may wait. `flush().wait()` uses its completion condition; a pipe may retain up to capacity unread values. Closing closes `output`.
 */
 export fn json_writer[T Data](
-	move output WriteStream[Bytes], max_bytes UInt? = null
+	output WriteStream[Bytes], max_bytes UInt? = null
 ) WriteStream[T] {
 	return WriteStream[T](JsonLines[T](output: output, max_bytes: max_bytes))
 }

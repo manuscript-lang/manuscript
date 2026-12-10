@@ -22,11 +22,11 @@ import (
 // Matching, captures, spans, and split over a compiled `Regex`. Compilation lives in
 // `regex_compile.ms` and replacement in `regex_replace.ms`.
 
-export fn re_matches(re Regex, text String) Bool {
+export fn re_matches(re &Regex, text &String) Bool {
 	return ms_re_has_match(re, text.view_bytes()).to_int() == 1
 }
 
-export fn re_find_span(re Regex, text String) List[UInt]? {
+export fn re_find_span(re &Regex, text &String) List[UInt]? {
 	raw := text.view_bytes()
 	guard := borrow_guard(re)
 	data := guard.data
@@ -38,7 +38,7 @@ export fn re_find_span(re Regex, text String) List[UInt]? {
 	return null
 }
 
-export fn re_find_all(re Regex, text String, max_matches UInt?) List[String]! {
+export fn re_find_all(re &Regex, text &String, max_matches UInt?) List[String]! {
 	limit := budget_of(max_matches)
 	raw := text.view_bytes()
 
@@ -66,7 +66,7 @@ export fn re_find_all(re Regex, text String, max_matches UInt?) List[String]! {
 	return ok(out)
 }
 
-export fn re_find_all_spans(re Regex, text String, max_matches UInt?) List[UInt]! {
+export fn re_find_all_spans(re &Regex, text &String, max_matches UInt?) List[UInt]! {
 	limit := budget_of(max_matches)
 	raw := text.view_bytes()
 
@@ -97,7 +97,7 @@ export fn re_find_all_spans(re Regex, text String, max_matches UInt?) List[UInt]
 	return ok(out)
 }
 
-export fn re_split(re Regex, text String, max_pieces UInt?) List[String]! {
+export fn re_split(re &Regex, text &String, max_pieces UInt?) List[String]! {
 	has_max := max_pieces != null
 	raw_limit := budget_of(max_pieces)
 	if has_max and raw_limit == 0 { return limit_exceeded() }
@@ -134,7 +134,7 @@ fn zeros(count UInt) List[UInt] {
 
 // The text of groups `first..pair_count` in `slots`; a group that did not take part
 // is "".
-fn group_texts(text String, slots List[UInt], first, pair_count UInt) List[String] {
+fn group_texts(text &String, slots &List[UInt], first, pair_count UInt) List[String] {
 	var out = List[String](reserve: pair_count - first)
 
 	for g in first..pair_count {
@@ -146,7 +146,7 @@ fn group_texts(text String, slots List[UInt], first, pair_count UInt) List[Strin
 	return out
 }
 
-export fn re_captures(re Regex, text String) List[String] {
+export fn re_captures(re &Regex, text &String) List[String] {
 	raw := text.view_bytes()
 	guard := borrow_guard(re)
 	data := guard.data
@@ -162,7 +162,7 @@ export fn re_captures(re Regex, text String) List[String] {
 }
 
 export fn re_captures_all(
-	re Regex, text String, max_matches UInt?
+	re &Regex, text &String, max_matches UInt?
 ) List[List[String]]! {
 	limit := budget_of(max_matches)
 	raw := text.view_bytes()
@@ -194,7 +194,7 @@ export fn re_captures_all(
 	return ok(out)
 }
 
-export fn re_named_capture_pairs(re Regex, text String) List[String] {
+export fn re_named_capture_pairs(re &Regex, text &String) List[String] {
 	raw := text.view_bytes()
 	guard := borrow_guard(re)
 	data := guard.data
@@ -224,7 +224,7 @@ export fn re_named_capture_pairs(re Regex, text String) List[String] {
 	return out
 }
 
-export fn re_capture_spans(re Regex, text String, max_captures UInt?) List[UInt]! {
+export fn re_capture_spans(re &Regex, text &String, max_captures UInt?) List[UInt]! {
 	limit := budget_of(max_captures)
 	pair_count := ms_re_slots(re)
 	raw := text.view_bytes()
@@ -268,7 +268,7 @@ fn var SpanBudget.charge(pair_count UInt) Bool {
 }
 
 export fn re_capture_all_spans(
-	re Regex, text String, max_matches, max_captures UInt?
+	re &Regex, text &String, max_matches, max_captures UInt?
 ) List[UInt]! {
 	pair_count := ms_re_slots(re)
 	raw := text.view_bytes()
@@ -291,7 +291,7 @@ export fn re_capture_all_spans(
 
 // The slots of every match, led by the slot-pair count, within `budget`.
 fn collect_spans(
-	re Regex, data Ptr[Void], raw Bytes, pair_count UInt, var budget SpanBudget
+	re &Regex, data Ptr[Void], raw &Bytes, pair_count UInt, var budget SpanBudget
 ) List[UInt]! {
 	var slots = zeros(pair_count * 2)
 	var out List[UInt] = []
