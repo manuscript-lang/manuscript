@@ -130,9 +130,16 @@ export extern fn msrt_pipe_brief_wait(pipe Int) Int
 // is gone.
 export extern fn msrt_pipe_flush(pipe Int) Int
 
-export extern fn msrt_pipe_close_writer(pipe Int) Void
+// Drops one writer of the pipe (`reader` false) or the reader itself (`reader` true).
+extern fn msrt_pipe_close(pipe Int, reader Bool) Void
 
-export extern fn msrt_pipe_close_reader(pipe Int) Void
+export fn pipe_close_writer(pipe Int) Void {
+	msrt_pipe_close(pipe, false)
+}
+
+export fn pipe_close_reader(pipe Int) Void {
+	msrt_pipe_close(pipe, true)
+}
 
 // Raw descriptor wait + step primitives backing DescriptorSource and DescriptorSink in
 // @std/io/io.ms. `msrt_fd_wait` parks the task until `fd` is ready for `events` (1

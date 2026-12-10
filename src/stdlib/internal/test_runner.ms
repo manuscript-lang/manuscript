@@ -6,13 +6,13 @@ import (
 
 	msstd_process_environment_map from "@std/internal/env.ms",
 	msrt_test_capture_current,
-	msrt_test_capture_fault,
 	msrt_test_capture_free,
 	msrt_test_capture_new,
 	msrt_test_capture_set,
-	msrt_test_capture_take,
 	msrt_test_deadline,
-	msrt_test_record from "@std/internal/test.ms",
+	msrt_test_record,
+	test_capture_fault,
+	test_capture_take from "@std/internal/test.ms",
 )
 
 /*
@@ -90,8 +90,8 @@ fn run_file(
 	).wait()
 
 	if result.is_error() {
-		output(results, f"f{position}", msrt_test_capture_take(capture))
-		output(results, f"r{position}", msrt_test_capture_fault(capture))
+		output(results, f"f{position}", test_capture_take(capture))
+		output(results, f"r{position}", test_capture_fault(capture))
 		record(results, f"\u{1}MSFAULT {position}\u{1}{fault_message(result.err())}\n")
 	}
 
@@ -225,7 +225,7 @@ fn start(results String, file, index Int) Void {
 
 fn report(results String, index Int, started Instant, outcome Void!) Void {
 	msrt_test_deadline(false)
-	output(results, f"{index}", msrt_test_capture_take(msrt_test_capture_current()))
+	output(results, f"{index}", test_capture_take(msrt_test_capture_current()))
 
 	nanos := monotonic().difference(started).nanos
 
