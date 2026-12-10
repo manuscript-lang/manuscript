@@ -9,6 +9,7 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
+	monotonic_ns from "@std/internal/clock.ms",
 	invalid_input from "@std/internal/errors.ms",
 	header_valid_name from "@std/internal/http_headers.ms",
 	serve_exchange_hijack,
@@ -38,7 +39,6 @@ import (
 	ws_parse_url,
 	ws_rejected_response from "@std/internal/ws_handshake.ms",
 	ws_shared_new from "@std/internal/ws_shared.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 WS_HEAD_LIMIT UInt := 1048576

@@ -8,6 +8,7 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 	signed from "@std/internal/count.ms",
 	invalid_input from "@std/internal/errors.ms",
 	NativeConnection,
@@ -15,7 +16,6 @@ import (
 	NativeNetwork,
 	msstd_net_tls_upgrade from "@std/internal/net.ms",
 	net_connect, net_listen from "@std/internal/net_rt.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 SSL_VERIFY_PEER := 0x01

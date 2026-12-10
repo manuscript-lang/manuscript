@@ -2,15 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar,
-	CInt,
-	CSize,
-	ConstPtr,
-	Ptr,
-	c_memory,
-	c_str,
-	list_ptr,
-	pointer_to from "@std/c.ms",
+	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 	CommandOutput,
 	CpuUsage,
 	ProcessInfo,
@@ -22,12 +14,15 @@ import (
 	msrt_argv, msstd_process_environment_map from "@std/internal/env.ms",
 	invalid_input from "@std/internal/errors.ms",
 	msstd_fs_stat_raw from "@std/internal/fs.ms",
+	sys_groups,
+	sys_identity,
+	sys_set_groups,
+	sys_set_identity from "@std/internal/process_sys.ms",
 	decode_utf8_or_enotsup,
 	msstd_system_info,
 	msstd_system_os,
 	msstd_uv_fail,
 	msstd_uv_is_err from "@std/internal/system.ms",
-	sys_groups, sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process_sys.ms",
 )
 
 // The runtime handle behind a `Subprocess`.
@@ -313,13 +308,11 @@ export fn msstd_process_set_groups(groups List[Int]) Void! {
 	for g in groups {
 		if g < 0 or g > 2147483647 { return einval() }
 	}
-
 	return sys_set_groups(groups)
 }
 
 export fn msstd_process_set_identity(kind, id Int) Void! {
 	if id < 0 or id > 2147483647 or kind < 0 or kind > 3 { return einval() }
-
 	return sys_set_identity(kind, id.to_uint32() or 0)
 }
 

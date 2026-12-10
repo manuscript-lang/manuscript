@@ -18,6 +18,7 @@ import (
 	SystemInfo,
 	UserInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
+
 	monotonic_ns from "@std/internal/clock.ms",
 )
 
@@ -163,7 +164,6 @@ fn cpu_count() Int {
 
 	found := infos
 	if found != null { uv_free_cpu_info(found, count) }
-
 	return if count > 0 { count.to_int() } else { 1 }
 }
 

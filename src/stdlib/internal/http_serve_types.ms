@@ -5,6 +5,7 @@ import (
 	CSize, Ptr, bytes_ptr, c_size from "@std/c.ms",
 
 	count_of, to_csize from "@std/internal/c_int.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 	timed_out from "@std/internal/errors.ms",
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
@@ -24,7 +25,6 @@ import (
 	h1_format_date from "@std/internal/http_h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http_h2_ffi.ms",
 	HeaderStore from "@std/internal/http_headers.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 export DRAIN_LIMIT UInt := 262144

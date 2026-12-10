@@ -3,7 +3,6 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	NativeConnection, NativeListener, NativeNetwork from "@std/internal/net.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 export extern type NativeHttpClient

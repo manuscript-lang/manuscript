@@ -8,6 +8,7 @@ import (
 
 	scratch from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 	dns_host_config_text from "@std/internal/dns_sys.ms",
 	invalid_input,
 	permission_denied,
@@ -43,7 +44,6 @@ import (
 	net_connect,
 	net_datagram_send,
 	net_lookup_family from "@std/internal/net_rt.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 DNS_ATTEMPT_NS := 2000000000

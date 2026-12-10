@@ -8,6 +8,7 @@ import (
 	HttpResponseMetadata from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
+	monotonic_ns from "@std/internal/clock.ms",
 	invalid_input, permission_denied, timed_out from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
@@ -44,7 +45,6 @@ import (
 	http_url_text from "@std/internal/http_url.ms",
 	NativeNetwork from "@std/internal/net.ms",
 	fold_host, ip_normalize, ip_parse, pad_ip16 from "@std/internal/net_ip.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 // The method and limits of one request: the method, the cap on the response body and

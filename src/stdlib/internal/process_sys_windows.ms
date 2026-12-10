@@ -1,8 +1,6 @@
 // ms: allow_effect ffi
 
-import (
-	msstd_uv_fail from "@std/internal/system.ms",
-)
+import msstd_uv_fail from "@std/internal/system.ms"
 
 // Windows has no user, group or supplementary-group ids: reading an identity gives -1
 // and changing one reports "not supported", as libuv names it.

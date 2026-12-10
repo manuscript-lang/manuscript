@@ -12,13 +12,13 @@ import (
 	ascii_digit from "@std/internal/ascii.ms",
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_csize from "@std/internal/c_int.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 	invalid_data, out_of_range from "@std/internal/errors.ms",
 	sys_env_tz,
 	sys_localtime_file,
 	sys_localtime_link,
 	sys_wall_clock_now,
 	sys_windows_zone from "@std/internal/time_sys.ms",
-	monotonic_ns from "@std/internal/clock.ms",
 )
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?

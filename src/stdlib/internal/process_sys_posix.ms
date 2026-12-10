@@ -34,6 +34,7 @@ export fn sys_identity(which Int) Int {
 	if which == 0 { return getuid().to_int() }
 	if which == 1 { return getgid().to_int() }
 	if which == 2 { return geteuid().to_int() }
+
 	return getegid().to_int()
 }
 
@@ -48,9 +49,9 @@ export fn sys_set_identity(which Int, id UInt32) Void! {
 	} else {
 		setegid(id)
 	}
-	if done.value != 0 { return msstd_uv_fail(-done.code.to_int(), "set identity", "") }
-
-	return ok(void)
+	if done.value != 0 {
+		return msstd_uv_fail(-done.code.to_int(), "set identity", "")
+	}
 }
 
 // The supplementary group ids of the process.
@@ -63,7 +64,6 @@ export fn sys_groups() List[Int]! {
 	mem := c_memory[CUInt](total.value.to_int().to_uint64() or 0)?
 	got := getgroups(total.value, mem.pointer())
 	if got.value < 0 { msstd_uv_fail(-got.code.to_int(), "getgroups", "")? }
-
 	for i in 0..got.value.to_int() {
 		out.append(mem.get(i.to_uint64() or 0).to_int())
 	}
@@ -72,12 +72,7 @@ export fn sys_groups() List[Int]! {
 
 // Makes `groups` the supplementary group ids of the process.
 export fn sys_set_groups(groups List[Int]) Void! {
-	var ids List[CUInt] = []
-	for g in groups {
-		ids.append(g.to_uint32() or 0)
-	}
+	var ids = groups.map(g => g.to_uint32() or 0)
 	done := setgroups(ids.length(), list_ptr(ids).as_const())
 	if done.value != 0 { return msstd_uv_fail(-done.code.to_int(), "setgroups", "") }
-
-	return ok(void)
 }
