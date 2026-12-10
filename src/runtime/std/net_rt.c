@@ -359,8 +359,6 @@ void ms_http_mutex_free(MsHttpMutex *m) {
     ms_free(m);
   }
 }
-void ms_http_mutex_lock(MsHttpMutex *m) { uv_mutex_lock(&m->mutex); }
-void ms_http_mutex_unlock(MsHttpMutex *m) { uv_mutex_unlock(&m->mutex); }
 
 struct MsNetFilter {
   atomic_uint references;
@@ -484,9 +482,6 @@ void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server) {
   SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
   SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION);
   if (server == 0) SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
-}
-int32_t ms_net_tls_ctx_add_chain(void *ssl_ctx, void *x509) {
-  return SSL_CTX_add_extra_chain_cert((SSL_CTX *)ssl_ctx, (X509 *)x509) == 1 ? 1 : 0;
 }
 int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx) {
 #ifdef _WIN32

@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	CInt, CLong, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
@@ -83,7 +83,10 @@ extern fn ERR_clear_error() Void
 
 extern fn ms_net_tls_ctx_setup(ssl_ctx Ptr[Void], server UInt8) Void
 
-extern fn ms_net_tls_ctx_add_chain(ssl_ctx, x509 Ptr[Void]) CInt
+extern fn SSL_CTX_ctrl(ctx Ptr[Void], cmd CInt, larg CLong, parg Ptr[Void]) CLong
+
+// OpenSSL's SSL_CTRL_EXTRA_CHAIN_CERT: SSL_CTX_add_extra_chain_cert is this macro.
+SSL_CTRL_EXTRA_CHAIN_CERT CInt := 14
 
 extern fn ms_net_tls_ctx_system_roots(ssl_ctx Ptr[Void]) CInt
 
@@ -202,7 +205,7 @@ fn add_chain_certs(ssl_ctx, cert_bio Ptr[Void]) Bool {
 		X509_free(extra)
 		if dup == null { return false }
 
-		if ms_net_tls_ctx_add_chain(ssl_ctx, dup).to_int() != 1 {
+		if SSL_CTX_ctrl(ssl_ctx, SSL_CTRL_EXTRA_CHAIN_CERT, 0, dup).to_int() != 1 {
 			X509_free(dup)
 			return false
 		}
