@@ -4,8 +4,8 @@
 // handler.
 
 import (
-	Bytes from "@std/bytes.ms",
-	Ptr, bytes_ptr, list_ptr from "@std/c.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	Ptr, bytes_ptr from "@std/c.ms",
 
 	H1_BODY_LENGTH,
 	H1_BODY_NONE,
@@ -13,7 +13,6 @@ import (
 	h1_body_is_done,
 	h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_request_framing_raw from "@std/internal/http/h1_frame.ms",
-	H1RawHdrs, h1_raw_hdrs_remove, h1_raw_hdrs_set from "@std/internal/http/h1_hdrs.ms",
 	H1ParseRawResult,
 	H1_PARSE_BAD,
 	H1_PARSE_PARTIAL,
@@ -25,6 +24,7 @@ import (
 	ms_serve_rt_conn_set,
 	msrt_serve_slot_swap,
 	msstd_serve_rt_conn_unread from "@std/internal/http/http.ms",
+	headers_from_head from "@std/internal/http/serve_ex.ms",
 	finish_h1_request from "@std/internal/http/serve_h1_done.ms",
 	try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	CONN_SET_IDLE,
@@ -35,7 +35,8 @@ import (
 	ServeEx,
 	admission_problem,
 	serve_addr_to_int,
-	serve_deadline_after from "@std/internal/http/serve_types.ms",
+	serve_deadline_after,
+	swap_request_hdrs from "@std/internal/http/serve_types.ms",
 	http_target_parse,
 	http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
@@ -98,12 +99,12 @@ fn host_problem(hold unread &Bytes, pres &H1ParseRawResult) String {
 }
 
 // Checks the Host header and the body framing of a parsed request head.
-fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult, hold rh &H1RawHdrs) H1Head {
+fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Head {
 	problem := host_problem(unread, pres)
 	if not problem.is_empty() { return refuse_head(400, problem.clone()) }
 	if not pres.has_te and not pres.has_cl { return refuse_head(0, "") }
 
-	fr := h1_request_framing_raw(pres.minor, rh)
+	fr := h1_request_framing_raw(pres.minor, unread.view(0, pres.used))
 	if not fr.ok { return refuse_head(fr.bad_status, fr.bad_reason.clone()) }
 
 	return H1Head(
@@ -121,22 +122,22 @@ type H1Body {
 type H1Target {
 	status Int
 	reason String
+	// The authority of an absolute-form target, which replaces the `Host` header.
+	host String
 	use_raw UInt8
 	path_off, path_len, query_off, query_len UInt
 }
 
 fn target_refused(status Int, reason String) H1Target {
 	return H1Target(
-		status: status, reason: reason, use_raw: 0, path_off: 0, path_len: 0,
+		status: status, reason: reason, host: "", use_raw: 0, path_off: 0, path_len: 0,
 		query_off: 0, query_len: 0
 	)
 }
 
 // Resolves the request target after the head is consumed. A clean target is read in
 // place; any other is decoded into the exchange's slots.
-fn resolve_h1_target(
-	hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[ServeEx], var rh &H1RawHdrs
-) H1Target {
+fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[ServeEx]) H1Target {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
 	slots := box.slots
@@ -147,7 +148,7 @@ fn resolve_h1_target(
 	if scan.clean {
 		ms_serve_rt_conn_consume(rt_conn, pres.used)
 		return H1Target(
-			status: 0, reason: "", use_raw: 1, path_off: scan.path_off,
+			status: 0, reason: "", host: "", use_raw: 1, path_off: scan.path_off,
 			path_len: scan.path_len, query_off: scan.query_off,
 			query_len: scan.query_len
 		)
@@ -160,12 +161,12 @@ fn resolve_h1_target(
 		return target_refused(400, "asterisk-form target needs OPTIONS")
 	}
 
-	if tres.has_host and not tres.host.is_empty() {
-		h1_raw_hdrs_set(rh, "Host".view_bytes(), tres.host.view_bytes())
-	}
 	msrt_serve_slot_swap(slots, SLOT_PATH, tres.path)
 	msrt_serve_slot_swap(slots, SLOT_QUERY, tres.query)
-	return target_refused(0, "")
+
+	var accepted = target_refused(0, "")
+	if tres.has_host { accepted.host = tres.host.clone() }
+	return accepted
 }
 
 // Resets the exchange for a new request.
@@ -189,16 +190,32 @@ fn reset_exchange(var bx &ServeEx) Void {
 	bx.resp_written = 0
 }
 
-// Points the exchange at the request head's headers.
-fn set_exchange_headers(var bx &ServeEx, var rh &H1RawHdrs) Void {
-	req_bv := rh.blob.view(0, rh.blob.length())
+// Points the exchange at the request head's headers. A request whose headers differ
+// from its head gets them built now: `Transfer-Encoding` is dropped once the body is
+// framed, and the authority of an absolute-form target replaces `Host`.
+fn set_exchange_headers(
+	var bx &ServeEx, slots Ptr[Void], hold head &BytesBuilder, host &String,
+	drop_te Bool
+) Void {
+	req_bv := head.view(0, head.length())
 	bx.req_blob_addr = ms_serve_ptr_to_int(bytes_ptr(req_bv))
 	bx.req_blob_len = req_bv.length()
-	bx.req_groups_addr = ms_serve_ptr_to_int(list_ptr(rh.groups))
-	bx.req_groups_len = rh.gc * 4
-	bx.req_vals_addr = ms_serve_ptr_to_int(list_ptr(rh.vals))
-	bx.req_vals_len = rh.vc * 2
-	bx.use_raw_req_hdrs = 1
+
+	if not drop_te and host.is_empty() {
+		bx.use_raw_req_hdrs = 1
+		return
+	}
+
+	var staged = headers_from_head(req_bv)
+	if drop_te { staged.remove("Transfer-Encoding") }
+
+	if not host.is_empty() {
+		staged.remove("Host")
+		void staged.append("Host", host)
+	}
+
+	swap_request_hdrs(slots, staged)
+	bx.use_raw_req_hdrs = 0
 }
 
 // Sets the request body decoder of the exchange. Returns whether the body has nothing
@@ -286,15 +303,15 @@ fn run_h1_handler(
 }
 
 // Parses the request head in `unread` within the header limit of `lim`.
-fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var rh &H1RawHdrs) H1ParseRawResult {
-	return h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, rh)
+fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var head &BytesBuilder) H1ParseRawResult {
+	return h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
 }
 
 // Reads the request head at the front of the connection's input and, when it is
 // complete, runs the handler and finishes the request. The state of the result is 0
 // when more input is needed, 1 when the request was served, 2 when it was refused.
 export fn try_h1_unread(
-	ex_ptr Ptr[ServeEx], lim &H1Limits, var rh &H1RawHdrs
+	ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder
 ) H1TryResult {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
@@ -302,7 +319,7 @@ export fn try_h1_unread(
 	if rt_conn == null or slots == null { return try_result(2, false) }
 
 	unread := msstd_serve_rt_conn_unread(rt_conn)
-	pres := parse_h1_unread(unread, lim, rh)
+	pres := parse_h1_unread(unread, lim, head)
 	if pres.state == H1_PARSE_PARTIAL { return try_result(0, true) }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
@@ -311,16 +328,16 @@ export fn try_h1_unread(
 	}
 
 	req_deadline := serve_deadline_after(lim.timeout_ns)
-	head := check_h1_head(unread, pres, rh)
-	if head.status != 0 {
-		return reject_h1_unread(ex_ptr, pres.used, head.status, head.reason)
+	framing := check_h1_head(unread, pres)
+	if framing.status != 0 {
+		return reject_h1_unread(ex_ptr, pres.used, framing.status, framing.reason)
 	}
 
 	store_custom_method(slots, unread, pres)
 
-	body := H1Body(kind: head.kind, length: head.length)
-	has_te := head.has_te
-	target := resolve_h1_target(unread, pres, ex_ptr, rh)
+	body := H1Body(kind: framing.kind, length: framing.length)
+	has_te := framing.has_te
+	target := resolve_h1_target(unread, pres, ex_ptr)
 	if target.status != 0 {
 		return reject_h1_unread(ex_ptr, 0, target.status, target.reason)
 	}
@@ -328,10 +345,8 @@ export fn try_h1_unread(
 	late := late_h1_problem(rt_conn, pres, body, lim)
 	if late.status != 0 { return reject_h1_unread(ex_ptr, 0, late.status, late.reason) }
 
-	if has_te { h1_raw_hdrs_remove(rh, "Transfer-Encoding".view_bytes()) }
-
 	var hx = ex_ptr.read()
-	set_exchange_headers(hx, rh)
+	set_exchange_headers(hx, slots, head, target.host, has_te)
 
 	body_done := start_exchange(ex_ptr, slots, pres, body, target)
 	var bx = ex_ptr.read()

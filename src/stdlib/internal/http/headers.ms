@@ -8,8 +8,6 @@ import (
 
 // A position that is absent.
 export NO_POS UInt := 18446744073709551615
-// The ints of one group: name offset and length, first value index, value count.
-GROUP_WIDTH UInt := 4
 export CANON_UPPER List[UInt8] := [
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 33, 0, 35, 36, 37, 38, 39, 0, 0, 42, 43, 0, 45, 46, 0, 48, 49, 50,
@@ -159,136 +157,45 @@ export fn header_append_canonical(
 	}
 }
 
-// Where a name is in the sorted groups, or where it belongs when absent.
-export type GroupSearch {
-	found Bool
-	at UInt
+fn is_blank(b UInt8) Bool {
+	return b == 32 or b == 9
 }
 
-// How many of a store's group and value slots are in use.
-export type HeaderCounts {
-	gc, vc UInt
+fn skip_blanks(hold head &Bytes, from, to UInt) UInt {
+	var at = from
+	while at < to and is_blank(head[at]) {
+		at += 1
+	}
+	return at
 }
 
-// Binary search of the first `gc` groups, sorted by name, for `probe`; group names
-// live in `src`. `canon` says the probe and every group name are already in canonical
-// case; otherwise both compare as if they were.
-export fn header_search(
-	hold groups &List[UInt], gc UInt, hold src, probe &Bytes, canon Bool
-) GroupSearch {
-	var low UInt = 0
-	var high = gc
-
-	while low < high {
-		mid := low + (high - low) / 2
-		moff := groups[mid * GROUP_WIDTH]
-		name := src.view(moff, moff + groups[mid * GROUP_WIDTH + 1])
-		order := if canon { cmp_exact(probe, name) } else { cmp_canon(probe, name) }
-		if order == 0 { return GroupSearch(found: true, at: mid) }
-
-		if order > 0 { low = mid + 1 } else { high = mid }
-	}
-
-	return GroupSearch(found: false, at: low)
+// One header line of a request head: where its name and its trimmed value are, and
+// where the next line starts.
+export type HeadLine {
+	name_off, name_len, value_off, value_len, next UInt
 }
 
-// Inserts at group index `at`, which has room, the group named `noff`/`nlen` whose one
-// value is value `n.vc`.
-export fn header_insert_group(
-	var groups &List[UInt], n &HeaderCounts, at, noff, nlen UInt
-) Void {
-	var mg = n.gc
+// The header line of the request head `head` that starts at `pos`, or null at the end
+// of the head. Lines were checked when the head was parsed.
+export fn head_line(hold head &Bytes, pos UInt) HeadLine? {
+	if pos >= head.length() { return null }
 
-	while mg > at {
-		for k in 0..GROUP_WIDTH {
-			groups[mg * GROUP_WIDTH + k] = groups[(mg - 1) * GROUP_WIDTH + k]
-		}
-		mg -= 1
+	end := head.index_of_byte(10, pos) or head.length()
+	colon := head.index_of_byte(58, pos) or end
+	if colon >= end { return null }
+
+	var value_end = if head[end - 1] == 13 { end - 1 } else { end }
+	value_off := skip_blanks(head, colon + 1, value_end)
+	while value_end > value_off and is_blank(head[value_end - 1]) {
+		value_end -= 1
 	}
-
-	groups[at * GROUP_WIDTH] = noff
-	groups[at * GROUP_WIDTH + 1] = nlen
-	groups[at * GROUP_WIDTH + 2] = n.vc
-	groups[at * GROUP_WIDTH + 3] = 1
+	return HeadLine(
+		name_off: pos, name_len: colon - pos, value_off: value_off,
+		value_len: value_end - value_off, next: end + 1
+	)
 }
 
-// Removes group `g` of the `gc` groups; the caller drops its values.
-export fn header_remove_group(var groups &List[UInt], gc, g UInt) Void {
-	for j in g..gc - 1 {
-		for k in 0..GROUP_WIDTH {
-			groups[j * GROUP_WIDTH + k] = groups[(j + 1) * GROUP_WIDTH + k]
-		}
-	}
-}
-
-// Moves the values from index `at` up one slot, which the caller made room for, and the
-// starts of the groups other than `g` with them.
-export fn header_open_value(
-	var groups, vals &List[UInt], n &HeaderCounts, g, at UInt
-) Void {
-	var mv = n.vc
-
-	while mv > at {
-		vals[mv * 2] = vals[(mv - 1) * 2]
-		vals[mv * 2 + 1] = vals[(mv - 1) * 2 + 1]
-		mv -= 1
-	}
-
-	for j in 0..n.gc {
-		start := j * GROUP_WIDTH + 2
-		if j != g and groups[start] >= at { groups[start] += 1 }
-	}
-}
-
-// Removes `count` values from index `from`; the starts of the groups after them move
-// down.
-export fn header_drop_values(
-	var groups, vals &List[UInt], n &HeaderCounts, from, count UInt
-) Void {
-	for mv in from..n.vc - count {
-		vals[mv * 2] = vals[(mv + count) * 2]
-		vals[mv * 2 + 1] = vals[(mv + count) * 2 + 1]
-	}
-
-	for k in 0..n.gc {
-		start := k * GROUP_WIDTH + 2
-		if groups[start] >= from + count { groups[start] -= count }
-	}
-}
-
-fn cmp_len(alen, blen UInt) Int {
-	if alen == blen { return 0 }
-	return if alen < blen { -1 } else { 1 }
-}
-
-fn cmp_exact(hold a, b &Bytes) Int {
-	n := if a.length() < b.length() { a.length() } else { b.length() }
-
-	for i in 0..n {
-		d := a[i].to_int() - b[i].to_int()
-		if d != 0 { return d }
-	}
-
-	return cmp_len(a.length(), b.length())
-}
-
-// Compares as if both names were in canonical case ("content-type" equals
-// "Content-Type").
-fn cmp_canon(hold a, b &Bytes) Int {
-	n := if a.length() < b.length() { a.length() } else { b.length() }
-	var a_up = true
-	var b_up = true
-
-	for i in 0..n {
-		ab := a[i].to_int()
-		bb := b[i].to_int()
-		ca := if a_up { CANON_UPPER[ab].to_int() } else { CANON_LOWER[ab].to_int() }
-		cb := if b_up { CANON_UPPER[bb].to_int() } else { CANON_LOWER[bb].to_int() }
-		if ca != cb { return ca - cb }
-
-		a_up = ab == 45
-		b_up = bb == 45
-	}
-
-	return cmp_len(a.length(), b.length())
+// Where the header lines of the request head `head` start: after the request line.
+export fn head_first_line(hold head &Bytes) UInt {
+	return (head.index_of_byte(10, 0) or head.length()) + 1
 }

@@ -7,14 +7,17 @@ import (
 
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
 	FastSpec, h1_format_fast_response from "@std/internal/http/h1_resp.ms",
-	header_eq_ci_range, header_valid_value_range from "@std/internal/http/headers.ms",
+	head_first_line,
+	head_line,
+	header_canonical_name,
+	header_eq_ci_range,
+	header_valid_value_range from "@std/internal/http/headers.ms",
 	ms_serve_int_to_ptr,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr,
 	msrt_serve_slot_swap,
 	msstd_serve_copy_bb,
-	msstd_serve_copy_ints,
 	msstd_serve_copy_str,
 	msstd_serve_rt_conn_hijack,
 	msstd_serve_rt_conn_take_hijacked,
@@ -151,23 +154,23 @@ export fn serve_exchange_protocol(addr Int) String {
 	return "HTTP/1.1"
 }
 
-// Reads the request headers the H1 parser left as a blob, group and value table.
-fn headers_from_raw(hold blob &Bytes, groups, vals &List[UInt]) HttpHeaders {
+// The headers of the request head `head`, in arrival order with canonical names.
+export fn headers_from_head(hold head &Bytes) HttpHeaders {
 	var out = headers()
+	var pos = head_first_line(head)
 
-	for g in 0..groups.length() / 4 {
-		name := (
-			blob.view(groups[g * 4], groups[g * 4] + groups[g * 4 + 1]).decode_utf8()
-			or ""
+	while true {
+		line := head_line(head, pos)
+		if line == null { return out }
+
+		void out.append_bytes(
+			header_canonical_name(
+				head.view(line.name_off, line.name_off + line.name_len)
+			),
+			head.view(line.value_off, line.value_off + line.value_len),
 		)
-		for v in groups[g * 4 + 2]..groups[g * 4 + 2] + groups[g * 4 + 3] {
-			void out.append_bytes(
-				name, blob.view(vals[v * 2], vals[v * 2] + vals[v * 2 + 1])
-			)
-		}
+		pos = line.next
 	}
-
-	return out
 }
 
 export fn serve_exchange_headers(addr Int) HttpHeaders {
@@ -176,16 +179,10 @@ export fn serve_exchange_headers(addr Int) HttpHeaders {
 	if slots == null { return headers() }
 	if box.use_raw_req_hdrs == 0 { return slot_clone_headers(slots, SLOT_REQ_HDRS) }
 
-	blob := msstd_serve_copy_bb(
+	head := msstd_serve_copy_bb(
 		ms_serve_int_to_ptr(box.req_blob_addr), box.req_blob_len
 	)
-	groups := msstd_serve_copy_ints(
-		ms_serve_int_to_ptr(box.req_groups_addr), box.req_groups_len
-	)
-	vals := msstd_serve_copy_ints(
-		ms_serve_int_to_ptr(box.req_vals_addr), box.req_vals_len
-	)
-	return headers_from_raw(blob.view(0, blob.length()), groups, vals)
+	return headers_from_head(head.view(0, head.length()))
 }
 
 export fn serve_exchange_set_ws_shared(addr, sh Int) Void {

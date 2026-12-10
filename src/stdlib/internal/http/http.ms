@@ -193,8 +193,6 @@ export extern fn msrt_serve_slot_swap[T](slots Ptr[Void], idx Int, var val &T) V
 
 export extern fn msstd_serve_copy_bb(src Ptr[Void], len UInt) BytesBuilder
 
-export extern fn msstd_serve_copy_ints(src Ptr[Void], len UInt) List[UInt]
-
 export extern fn msstd_serve_copy_str(src Ptr[Void], len UInt) String
 
 export extern fn ms_serve_rt_conn_take_h2(conn Ptr[Void]) Ptr[Void]?

@@ -1,19 +1,11 @@
-// Parsing of an HTTP/1.x request head into a sorted header store, without copying
-// names or values until the head is complete.
+// Parsing of an HTTP/1.x request head: checks every line and records what the server
+// needs to frame the request, without copying names or values until the head is
+// complete.
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	H1RawHdrs,
-	h1_ensure_ints,
-	h1_group_add_value,
-	h1_group_insert,
-	h1_push_value,
-	has_token_ci from "@std/internal/http/h1_hdrs.ms",
-	CANON_LOWER,
-	CANON_UPPER,
-	header_eq_ci_range,
-	header_search from "@std/internal/http/headers.ms",
+	CANON_LOWER, header_eq_ci_range from "@std/internal/http/headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -173,6 +165,33 @@ export fn header_kind(hold raw &Bytes, pos, nlen UInt) Int {
 	return 0
 }
 
+// Whether the comma or space separated list at `bv[off..off+len]` has `target` as a
+// token, ignoring case.
+fn has_token_ci(hold bv &Bytes, off, len UInt, target &String) Bool {
+	tb := target.view_bytes()
+	var i UInt = 0
+
+	while i < len {
+		while i < len and is_separator(bv[off + i]) {
+			i += 1
+		}
+
+		start := i
+		while i < len and not is_separator(bv[off + i]) {
+			i += 1
+		}
+		if i > start and header_eq_ci_range(bv, off + start, i - start, tb) {
+			return true
+		}
+	}
+
+	return false
+}
+
+fn is_separator(b UInt8) Bool {
+	return b == 32 or b == 9 or b == 44
+}
+
 fn note_host(vpos, vlen UInt, var res &H1ParseRawResult) Void {
 	res.hosts += 1
 	if res.hosts > 1 { return }
@@ -201,45 +220,6 @@ export fn note_header(
 	if kind == 6 { res.has_te = true }
 }
 
-// Rewrites every group name in the blob to canonical case ("content-type" becomes
-// "Content-Type").
-fn canonicalize_raw_groups(
-	var blob &BytesBuilder, hold groups &List[UInt], gc UInt
-) Void {
-	var g UInt = 0
-
-	while g < gc {
-		noff := groups[g * 4]
-		nlen := groups[(g * 4) + 1]
-		var upper = true
-		var i UInt = 0
-
-		while i < nlen {
-			b := blob.get(noff + i).to_int()
-			c := if upper { CANON_UPPER[b] } else { CANON_LOWER[b] }
-			if c != 0 and c.to_int() != b { blob.set(noff + i, c) }
-			upper = b == 45
-			i += 1
-		}
-
-		g += 1
-	}
-}
-
-fn raw_vals_valid_utf8(hold bv &Bytes, hold vals &List[UInt], vc UInt) Bool {
-	var v UInt = 0
-
-	while v < vc {
-		vo := vals[v * 2]
-		vl := vals[(v * 2) + 1]
-		if vl > 0 and bv.decode_utf8_range(vo, vo + vl) == null { return false }
-
-		v += 1
-	}
-
-	return true
-}
-
 fn set_request_line(
 	var res &H1ParseRawResult, hold raw &Bytes, mend, tend UInt, minor Int
 ) Void {
@@ -259,7 +239,7 @@ fn mark_complete(var res &H1ParseRawResult, used UInt, text Bool) Void {
 // The state of one parse: where it is, what it has seen so far, and how it ended.
 type RawScan {
 	limit, len, pos UInt
-	all_canon, all_ascii, done Bool
+	valid_text, high, done Bool
 	res H1ParseRawResult
 }
 
@@ -324,12 +304,11 @@ fn var RawScan.first_line(hold raw &Bytes) Bool {
 	return true
 }
 
-// Completes the parse: the blob takes a copy of the head with canonical names.
-fn var RawScan.finish(hold raw &Bytes, used UInt, var rh &H1RawHdrs) Bool {
-	rh.blob.clear()
-	rh.blob.append_bytes(raw.view(0, used))
-	if not self.all_canon { canonicalize_raw_groups(rh.blob, rh.groups, rh.gc) }
-	mark_complete(self.res, used, self.all_ascii)
+// Completes the parse: `head` takes a copy of the request head.
+fn var RawScan.finish(hold raw &Bytes, used UInt, var head &BytesBuilder) Bool {
+	head.clear()
+	head.append_bytes(raw.view(0, used))
+	mark_complete(self.res, used, self.valid_text)
 	self.done = true
 	return true
 }
@@ -346,7 +325,7 @@ fn var RawScan.blank_len(hold raw &Bytes) UInt? {
 }
 
 // Reads the next line of the head: a header, or the empty line ending it.
-fn var RawScan.next_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
+fn var RawScan.next_line(hold raw &Bytes, var head &BytesBuilder) Void {
 	if self.pos >= self.len {
 		self.stalled()
 		return
@@ -362,7 +341,7 @@ fn var RawScan.next_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
 	n UInt := blank
 
 	if n == 0 {
-		self.header_line(raw, rh)
+		self.header_line(raw)
 		return
 	}
 
@@ -371,25 +350,19 @@ fn var RawScan.next_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
 		return
 	}
 
-	self.finish(raw, self.pos + n, rh)
+	self.finish(raw, self.pos + n, head)
 }
 
 // The index of the colon ending the header name at `pos`, or null when the parse ended.
 fn var RawScan.scan_name(hold raw &Bytes) UInt? {
-	var upper = true
 	var k = self.pos
 
 	while k < self.len and raw[k] != 58 {
-		b := raw[k].to_int()
-		c := if upper { CANON_UPPER[b] } else { CANON_LOWER[b] }
-
-		if c == 0 {
+		if CANON_LOWER[raw[k].to_int()] == 0 {
 			self.bad_byte(raw, self.pos)
 			return null
 		}
 
-		if c != raw[k] { self.all_canon = false }
-		upper = b == 45
 		k += 1
 	}
 
@@ -415,7 +388,7 @@ fn var RawScan.scan_value(hold raw &Bytes, from UInt) UInt? {
 		if b == 10 { return k }
 		if b == 13 and k + 1 < self.len and raw[k + 1] == 10 { return k + 1 }
 
-		if b >= 128 { self.all_ascii = false }
+		if b >= 128 { self.high = true }
 
 		if is_printable(b) or b == 9 or b >= 128 {
 			k += 1
@@ -430,13 +403,15 @@ fn var RawScan.scan_value(hold raw &Bytes, from UInt) UInt? {
 	return null
 }
 
-// Reads one header line at `pos` into the store.
-fn var RawScan.header_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
+// Reads one header line at `pos` and notes what it implies for the request.
+fn var RawScan.header_line(hold raw &Bytes) Void {
 	colon0 := self.scan_name(raw)
 	if colon0 == null { return }
 
 	colon UInt := colon0
 	vpos := skip_blanks(raw, colon + 1)
+	self.high = false
+
 	lnl0 := self.scan_value(raw, vpos)
 	if lnl0 == null { return }
 
@@ -453,51 +428,33 @@ fn var RawScan.header_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
 	}
 
 	nlen := colon - self.pos
-	g := header_search(rh.groups, rh.gc, raw, raw.view(self.pos, colon), self.all_canon)
-
-	if g.found {
-		h1_group_add_value(rh, g.at, vpos, vend - vpos)
-	} else {
-		h1_group_insert(rh, g.at, self.pos, nlen, h1_push_value(rh, vpos, vend - vpos))
+	if self.high and raw.decode_utf8_range(vpos, vend) == null {
+		self.valid_text = false
 	}
-
 	note_header(raw, header_kind(raw, self.pos, nlen), vpos, vend - vpos, self.res)
 	self.pos = lnl + 1
 }
 
-fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var rh &H1RawHdrs) H1ParseRawResult {
+fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var head &BytesBuilder) H1ParseRawResult {
 	len := raw.length()
 	limit := if max_header > 0 { max_header } else { I64_MAX }
 	if len > MAX_H1_BUF and len >= limit { return bad_raw(431, TOO_LARGE) }
 	if len == 0 or len > MAX_H1_BUF { return bad_raw(500, "internal error") }
 
 	var s = RawScan(
-		limit: limit, len: len, pos: 0, all_canon: true, all_ascii: true, done: false,
+		limit: limit, len: len, pos: 0, valid_text: true, high: false, done: false,
 		res: partial_raw()
 	)
-	rh.gc = 0
-	rh.vc = 0
 	if not s.first_line(raw) { return s.res }
 
 	while not s.done {
-		s.next_line(raw, rh)
+		s.next_line(raw, head)
 	}
 	return s.res
 }
 
-export fn h1_parse_request_raw(hold raw &Bytes, max_header UInt, var rh &H1RawHdrs) H1ParseRawResult {
-	len := raw.length()
-	if len == 0 { return partial_raw() }
-
-	max_hdrs := (len / 3) + 2
-	h1_ensure_ints(rh.groups, max_hdrs * 4)
-	h1_ensure_ints(rh.vals, max_hdrs * 2)
-
-	var res = h1_parse_request_core(raw, max_header, rh)
-	if res.state == H1_PARSE_COMPLETE and not res.text {
-		res.text = raw_vals_valid_utf8(
-			rh.blob.view(0, rh.blob.length()), rh.vals, rh.vc
-		)
-	}
-	return res
+// Parses the request head at the front of `raw`. A complete head is copied into `head`.
+export fn h1_parse_request_raw(hold raw &Bytes, max_header UInt, var head &BytesBuilder) H1ParseRawResult {
+	if raw.length() == 0 { return partial_raw() }
+	return h1_parse_request_core(raw, max_header, head)
 }
