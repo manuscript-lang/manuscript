@@ -320,6 +320,10 @@ static inline bool mir_call_ext(const MirInst *inst) { return inst->op == MOP_Ca
 static inline bool mir_call_method(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_METHOD; }
 static inline bool mir_call_ind(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_NONE; }
 
+static inline bool mir_const_int(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_INT; }
+static inline bool mir_const_float(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_FLOAT; }
+static inline bool mir_const_bool(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_BOOL; }
+static inline bool mir_const_void(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_NONE; }
 static inline bool mir_release_type(const MirInst *inst) { return inst->op == MOP_Release && inst->imm.tag == MI_TYPEMASK; }
 static inline bool mir_release_alt(const MirInst *inst) { return inst->op == MOP_Release && inst->imm.tag == MI_ALTMASK; }
 static inline bool mir_word_is(const MirInst *inst, MirWord kind) {

@@ -377,7 +377,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
     const MirBlockData *data = &func->blocks.ptr[block];
     for (uint32_t at = 0; at < data->insts.len; at++) {
       const MirInst *inst = &data->insts.ptr[at];
-      if (inst->op == MOP_IConst && inst->res != MIR_NONE) {
+      if (mir_const_int(inst) && inst->res != MIR_NONE) {
         is_iconst[inst->res] = true;
         iconst[inst->res] = inst->imm.i;
       }

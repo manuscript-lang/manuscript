@@ -21,13 +21,13 @@ static bool is_int(MirTy ty) { IntShape s; return int_shape(ty, &s); }
 static bool is_float(MirTy ty) { return ty == MIR_FLOAT || ty == MIR_FLOAT32; }
 static MirValue emit1(LowerFn *fn, MirOp op, MirValue v, MirTy ty) { return fn_checked_emit(fn, op, &v, 1, (MirImm){0}, ty); }
 static MirValue cast1(LowerFn *fn, MirCast kind, MirValue v, MirTy ty) { return fn_checked_emit(fn, MOP_Cast, &v, 1, mir_imm_cast(kind, 0), ty); }
-static MirValue typed_const(LowerFn *fn, int64_t v, MirTy ty) { return fn_emit0(fn, MOP_IConst, mir_imm_int(v), ty); }
+static MirValue typed_const(LowerFn *fn, int64_t v, MirTy ty) { return fn_emit0(fn, MOP_Const, mir_imm_int(v), ty); }
 static MirValue as_type(LowerFn *fn, MirValue v, MirTy ty) { return ty == MIR_INT ? v : emit1(fn, MOP_Conv, v, ty); }
 static MirValue fcmp(LowerFn *fn, MirCc cc, MirValue l, MirValue r) { return mir_b_emit2(&fn->b, MOP_FCmp, l, r, mir_imm_cc(cc), MIR_BOOL); }
 static MirValue float_const(LowerFn *fn, double value, MirTy ty) {
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &value, sizeof value);
-  return mir_b_emit0(&fn->b, MOP_FConst, imm, ty);
+  return mir_b_emit0(&fn->b, MOP_Const, imm, ty);
 }
 static MirValue order_val(LowerFn *fn, MirValue gt, MirValue lt) {
   return mir_b_binop(&fn->b, MOP_ISub, cast1(fn, MCA_B2I, gt, MIR_INT), cast1(fn, MCA_B2I, lt, MIR_INT));

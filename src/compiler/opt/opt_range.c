@@ -408,9 +408,9 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
         exact[inst->res >> 6] |= UINT64_C(1) << (inst->res & 63);
       }
     } else if (e->kind == RG_EDIT_BOOL) {
-      *inst = (MirInst){.op = MOP_BConst, .imm = {.tag = MI_BOOL, .a = e->op}, .res = inst->res, .loc = inst->loc};
+      *inst = (MirInst){.op = MOP_Const, .imm = {.tag = MI_BOOL, .a = e->op}, .res = inst->res, .loc = inst->loc};
     } else {
-      *inst = (MirInst){.op = MOP_IConst, .imm = mir_imm_int(e->value), .res = inst->res, .loc = inst->loc};
+      *inst = (MirInst){.op = MOP_Const, .imm = mir_imm_int(e->value), .res = inst->res, .loc = inst->loc};
     }
   }
   f->exact = exact;

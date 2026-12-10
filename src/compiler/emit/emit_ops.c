@@ -503,18 +503,21 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   }
-  case MOP_IConst:
+  case MOP_Const:
+    if (inst->imm.tag == MI_BOOL) {
+      ms_strbuild_printf(cx->out, "  %%v%u = or i1 false, %s\n", inst->res, inst->imm.a != 0 ? "true" : "false");
+      return true;
+    }
+    if (inst->imm.tag == MI_FLOAT) {
+      ms_strbuild_printf(cx->out, "  %%v%u = bitcast i64 %lld to double\n", inst->res, (long long)inst->imm.i);
+      return true;
+    }
+    if (inst->imm.tag == MI_NONE) return true;
     if (emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR) { /* the verifier allows only null */
       emit_zero_leaf(cx, inst->res, 0, MIR_LEAF_PTR);
       return true;
     }
     ms_strbuild_printf(cx->out, "  %%v%u = add %s 0, %lld\n", inst->res, emit_value_register_type(cx, inst->res), (long long)inst->imm.i);
-    return true;
-  case MOP_BConst:
-    ms_strbuild_printf(cx->out, "  %%v%u = or i1 false, %s\n", inst->res, inst->imm.a != 0 ? "true" : "false");
-    return true;
-  case MOP_FConst:
-    ms_strbuild_printf(cx->out, "  %%v%u = bitcast i64 %lld to double\n", inst->res, (long long)inst->imm.i);
     return true;
   case MOP_ICmp:
   case MOP_FCmp: {
@@ -542,8 +545,6 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       MsSpan leaves = emit_value_leaves(cx, inst->res);
       for (uint32_t leaf = 0; leaf < leaves.len; leaf++) emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
     }
-    return true;
-  case MOP_VoidConst:
     return true;
   default:
     *handled = false;

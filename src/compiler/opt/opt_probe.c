@@ -302,7 +302,7 @@ static bool is_zero_const(const MirFunc *f, MirValue v) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       if (f->blocks.ptr[b].insts.ptr[i].res == v) {
-        return f->blocks.ptr[b].insts.ptr[i].op == MOP_IConst && f->blocks.ptr[b].insts.ptr[i].imm.i == 0;
+        return mir_const_int(&f->blocks.ptr[b].insts.ptr[i]) && f->blocks.ptr[b].insts.ptr[i].imm.i == 0;
       }
     }
   }
@@ -583,8 +583,7 @@ bool opt_fieldload(MirModule *m) {
 /* ---- opt_exit_drops ---- */
 
 static bool is_exit_tail(uint8_t op) {
-  return op == MOP_Drop || op == MOP_DropIf || op == MOP_Take || op == MOP_IConst || op == MOP_BConst ||
-         op == MOP_VoidConst;
+  return op == MOP_Drop || op == MOP_DropIf || op == MOP_Take || op == MOP_Const;
 }
 
 static bool exits_process(const MirFunc *f, const MirBlockData *b) {

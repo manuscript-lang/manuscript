@@ -218,7 +218,7 @@ static bool sb_thread_flag_branches(MirModule *m, MirFunc *f) {
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (i->op == MOP_BConst && i->imm.tag == MI_BOOL && i->res != MIR_NONE) {
+      if (mir_const_bool(i) && i->imm.tag == MI_BOOL && i->res != MIR_NONE) {
         flag[i->res] = i->imm.a != 0 ? 2 : 1;
         any = true;
       }
@@ -493,7 +493,7 @@ static bool sm_known_alts(MirModule *m, MirFunc *f) {
         MirInst i = blk->insts.ptr[ii];
         const MirInst *src = i.nargs > 0 ? alts[i.args[0]] : NULL;
         if (src != NULL && i.op == MOP_AltTag) {
-          i.op = MOP_IConst;
+          i.op = MOP_Const;
           i.imm = mir_imm_int((int64_t)src->imm.b);
           i.nargs = 0;
           changed = true;

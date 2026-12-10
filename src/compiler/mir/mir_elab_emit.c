@@ -38,7 +38,7 @@ static void em_drop_if(ElEm *em, uint32_t at, MirValue flag, MirValue value) {
 }
 
 static MirValue em_bconst(ElEm *em, uint32_t at, bool value) {
-  return em_push(em, at, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .a = value ? 1 : 0}, MIR_BOOL);
+  return em_push(em, at, MOP_Const, NULL, 0, (MirImm){.tag = MI_BOOL, .a = value ? 1 : 0}, MIR_BOOL);
 }
 
 static void em_br(ElEm *em, uint32_t at, MirBlock to, const MirValue *args, uint32_t nargs) {
@@ -245,7 +245,7 @@ static bool el_share_list(ElEm *em, uint32_t at, ElNode *tip) {
 
 static MirValue em_is_error(ElEm *em, uint32_t at, MirValue result) {
   const MirValue pair[2] = {em_push(em, at, MOP_AltTag, &result, 1, mir_imm_none(), MIR_INT),
-                            em_push(em, at, MOP_IConst, NULL, 0, mir_imm_int(1), MIR_INT)};
+                            em_push(em, at, MOP_Const, NULL, 0, mir_imm_int(1), MIR_INT)};
   return em_push(em, at, MOP_ICmp, pair, 2, mir_imm_cc(MCC_EQ), MIR_BOOL);
 }
 
@@ -255,7 +255,7 @@ static bool ok_unit(ElEm *em, uint32_t at, MirTy rty, MirValue *out) {
   if (em->m->alts.ptr[data->id].cases[0].fields[0].ty != MIR_VOID) {
     return el_fail(em->cx, "a moved slot owner whose close succeeds with a value");
   }
-  const MirValue unit = em_push(em, at, MOP_VoidConst, NULL, 0, mir_imm_none(), MIR_VOID);
+  const MirValue unit = em_push(em, at, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID);
   *out = em_push(em, at, MOP_AltNew, &unit, 1, (MirImm){.tag = MI_CASE, .a = data->id, .b = 0}, rty);
   return true;
 }

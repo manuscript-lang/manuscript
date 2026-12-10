@@ -83,9 +83,9 @@ MirValue mir_b_emit(MirBuilder *builder, MirOp op, const MirValue *args, uint32_
   return inst.res;
 }
 
-MirValue mir_b_iconst(MirBuilder *builder, int64_t v) { return mir_b_emit(builder, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = v}, MIR_INT); }
-MirValue mir_b_bconst(MirBuilder *builder, bool v) { return mir_b_emit(builder, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .a = v ? 1u : 0u}, MIR_BOOL); }
-MirValue mir_b_unit(MirBuilder *builder) { return mir_b_emit(builder, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID); }
+MirValue mir_b_iconst(MirBuilder *builder, int64_t v) { return mir_b_emit(builder, MOP_Const, NULL, 0, (MirImm){.tag = MI_INT, .i = v}, MIR_INT); }
+MirValue mir_b_bconst(MirBuilder *builder, bool v) { return mir_b_emit(builder, MOP_Const, NULL, 0, (MirImm){.tag = MI_BOOL, .a = v ? 1u : 0u}, MIR_BOOL); }
+MirValue mir_b_unit(MirBuilder *builder) { return mir_b_emit(builder, MOP_Const, NULL, 0, (MirImm){0}, MIR_VOID); }
 MirValue mir_b_shift(MirBuilder *b, MirShift kind, MirValue l, MirValue r) { const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_Shift, args, 2, mir_imm_kind(kind), mir_b_ty(b, l)); }
 MirValue mir_b_binop(MirBuilder *b, MirOp op, MirValue l, MirValue r) { const MirValue args[2] = {l, r}; return mir_b_emit(b, op, args, 2, (MirImm){0}, mir_b_ty(b, l)); }
 MirValue mir_b_icmp(MirBuilder *b, MirCc cc, MirValue l, MirValue r) {

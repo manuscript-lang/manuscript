@@ -36,7 +36,7 @@ bool opt_unwind_sites(MirModule *m) {
       for (size_t k = 0; k < insts->len; k++) {
         const MirUnwindState before = state;
         if (!mir_unwind_step(m, parks, &insts->ptr[k], &state) || before.pending || before.faulted) continue;
-        insts->ptr[k].op = MOP_BConst;
+        insts->ptr[k].op = MOP_Const;
         insts->ptr[k].imm = (MirImm){.tag = MI_BOOL, .a = 0};
         changed = true;
       }
