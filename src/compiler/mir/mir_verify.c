@@ -263,7 +263,7 @@ static void mv_own_init(Mv *v, MvOwn *o) {
       if (mir_result_mode(m, f, in, &mode) && mode == MM_MOVE) {
         o->owned_def[in->res] = true;
       }
-      o->vacuous[in->res == MIR_NONE ? 0 : in->res] |= in->op == MOP_OptNone && in->res != MIR_NONE;
+      o->vacuous[in->res == MIR_NONE ? 0 : in->res] |= in->op == MOP_AltNew && in->nargs == 0 && in->res != MIR_NONE;
     }
   }
 }

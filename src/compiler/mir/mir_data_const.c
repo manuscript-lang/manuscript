@@ -158,13 +158,13 @@ static void const_leaves(DataCx *cx, MirTy ty, const int64_t **w, ConstLeafList 
     mir_str_lit_words(ms_names_span(&cx->module->strings, (MsName)word), &is_static, &lo, &hi);
     if (is_static) push_data(out, mird_string_sym(cx, (uint32_t)word)); else push_bits(out, lo);
     push_bits(out, hi);
-  } else if (d->kind == MK_OPT) {
+  } else if (d->is_opt) {
     const size_t first = out->len;
     const bool str_like = mir_is_str_like(cx->layouts, ty), flagged = mir_opt_has_flag(cx->layouts, ty);
     const size_t width = mir_leaves(cx->layouts, ty).len;
     if (word != 0) {
       if (flagged) push_bits(out, 1);
-      const_leaves(cx, d->elem, w, out);
+      const_leaves(cx, mir_opt_elem(cx->module, ty), w, out);
     } else if (str_like) {
       push_bits(out, 0);
       push_bits(out, none_string_word());

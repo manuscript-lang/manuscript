@@ -2,15 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar,
-	CInt,
-	CSize,
-	ConstPtr,
-	Ptr,
-	c_memory,
-	c_str,
-	list_ptr,
-	pointer_to from "@std/c.ms",
+	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 	CommandOutput,
 	CpuUsage,
 	ProcessInfo,
@@ -22,6 +14,10 @@ import (
 	msrt_argv, msstd_process_environment_map from "@std/internal/env.ms",
 	invalid_input from "@std/internal/errors.ms",
 	msstd_fs_stat_raw from "@std/internal/fs.ms",
+	sys_groups,
+	sys_identity,
+	sys_set_groups,
+	sys_set_identity from "@std/internal/process_sys.ms",
 	decode_utf8_or_enotsup,
 	msstd_system_info,
 	msstd_system_os,
@@ -51,17 +47,9 @@ extern fn uv_os_getppid() CInt
 
 extern fn ms_free(p Ptr[Void]) Void
 
-extern fn ms_sys_process_identity(which CInt) Int
-
-extern fn ms_sys_process_groups(out Ptr[Ptr[Int]?], count Ptr[CSize]) CInt
-
 extern fn ms_sys_process_user_groups(
-	name ConstPtr[CChar], out Ptr[Ptr[Int]?], count Ptr[CSize]
+	name ConstPtr[CChar], out Ptr[Ptr[UInt]?], count Ptr[CSize]
 ) CInt
-
-extern fn ms_sys_process_set_groups(list Ptr[Int], count CSize) CInt
-
-extern fn ms_sys_process_set_identity(which CInt, id UInt32) CInt
 
 extern fn msstd_process_command_run_raw(
 	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
@@ -232,7 +220,7 @@ export extern fn msstd_process_subprocess_wait(
 	handle NativeSubprocess, timeout Duration?
 ) Int!
 
-export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) Int
+export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) UInt
 
 export extern fn msstd_process_subprocess_pid(handle NativeSubprocess) Int
 
@@ -250,33 +238,30 @@ export fn msstd_process_cpu_usage() CpuUsage! {
 	))
 }
 
-fn finish_groups(rc CInt, raw Ptr[Int]?, count CSize, op String) List[Int]! {
+fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op String) List[UInt]! {
 	if rc != 0 {
 		if raw != null { ms_free(raw) }
 		msstd_uv_fail(rc.to_int(), op, "")?
 	}
 
 	if raw != null {
-		out := if count > 0 { raw.as_const().copy(count) } else { List[Int]() }
+		out := if count > 0 { raw.as_const().copy(count) } else { List[UInt]() }
 		ms_free(raw)
 		return ok(out)
 	}
 
-	return ok(List[Int]())
+	return ok(List[UInt]())
 }
 
-export fn msstd_process_groups() List[Int]! {
-	var raw Ptr[Int]? = null
-	var count CSize = 0
-	rc := ms_sys_process_groups(pointer_to(raw), pointer_to(count))
-	return finish_groups(rc, raw, count, "getgroups")
+export fn msstd_process_groups() List[UInt]! {
+	return sys_groups()
 }
 
-fn msstd_process_user_groups(username String) List[Int]! {
+fn msstd_process_user_groups(username String) List[UInt]! {
 	if username.is_empty() or has_nul(username) { return einval() }
 
 	cname := c_str(username)?
-	var raw Ptr[Int]? = null
+	var raw Ptr[UInt]? = null
 	var count CSize = 0
 	rc := ms_sys_process_user_groups(
 		cname.pointer(), pointer_to(raw), pointer_to(count)
@@ -291,8 +276,8 @@ fn msstd_process_user_groups(username String) List[Int]! {
 	return finish_groups(rc, raw, count, "getgrouplist")
 }
 
-export fn msstd_process_initialize_groups(username String, gid Int) Void! {
-	if gid < 0 or gid > 2147483647 { return einval() }
+export fn msstd_process_initialize_groups(username String, gid UInt) Void! {
+	if gid > 2147483647 { return einval() }
 
 	found := msstd_process_user_groups(username)?
 	var groups = [gid]
@@ -319,24 +304,16 @@ export extern fn msstd_process_send_signal(pid, signal Int) Void!
 
 export extern fn msstd_process_kill(pid, signal Int) Void!
 
-export fn msstd_process_set_groups(groups List[Int]) Void! {
-	var copy List[Int] = []
-
+export fn msstd_process_set_groups(groups List[UInt]) Void! {
 	for g in groups {
-		if g < 0 or g > 2147483647 { return einval() }
-
-		copy.append(g)
+		if g > 2147483647 { return einval() }
 	}
-
-	rc := ms_sys_process_set_groups(list_ptr(copy), copy.length())
-	return msstd_uv_fail(rc.to_int(), "setgroups", "")
+	return sys_set_groups(groups)
 }
 
-export fn msstd_process_set_identity(kind, id Int) Void! {
-	if id < 0 or id > 2147483647 or kind < 0 or kind > 3 { return einval() }
-
-	rc := ms_sys_process_set_identity(kind.to_int32() or 0, id.to_uint32() or 0)
-	return msstd_uv_fail(rc.to_int(), "set identity", "")
+export fn msstd_process_set_identity(kind Int, id UInt) Void! {
+	if id > 2147483647 or kind < 0 or kind > 3 { return einval() }
+	return sys_set_identity(kind, id.to_uint32() or 0)
 }
 
 export fn msstd_process_set_title(title String) Void! {
@@ -433,8 +410,8 @@ export fn msstd_process_info() ProcessInfo! {
 	return ok(ProcessInfo(
 		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),
 		executable: exe, arguments: msrt_argv(), os: sys.os.clone(),
-		architecture: sys.architecture.clone(), uid: ms_sys_process_identity(0),
-		gid: ms_sys_process_identity(1), effective_uid: ms_sys_process_identity(2),
-		effective_gid: ms_sys_process_identity(3)
+		architecture: sys.architecture.clone(), uid: sys_identity(0),
+		gid: sys_identity(1), effective_uid: sys_identity(2),
+		effective_gid: sys_identity(3)
 	))
 }

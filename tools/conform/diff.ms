@@ -9,9 +9,8 @@
 // `conform diff`: the corpus observed under two ms binaries (or two build types) and compared directly.
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
-	system_info from "@std/os/system.ms",
 
-	tool_ms from "../lib.ms",
+	cpu_jobs, tool_ms from "../lib.ms",
 	Args, number, one from "./args.ms",
 	Fixture from "./corpus.ms",
 	observe, same from "./observe.ms",
@@ -91,7 +90,7 @@ export fn run_diff(root, corpus String, filter Filter, args Args) Int {
 	chosen := select(corpus, filter)
 	different := differing(
 		Sides(ms_a: ms_a, type_a: type_a, ms_b: ms_b, type_b: type_b), chosen,
-		(number(args, "jobs", system_info().cpu_count).to_uint64() or 1)
+		(number(args, "jobs", cpu_jobs()).to_uint64() or 1)
 	)
 	for id in different { print(f"DIFF {id}") }
 	print(

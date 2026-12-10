@@ -35,7 +35,7 @@ test "write_atomic replaces contents, keeps mode, and leaves no temporary file" 
 	chmod(f"{root}/mode.txt", 384)?
 
 	before := (stat(f"{root}/mode.txt")?).permissions
-	expected := if os() == Os.Windows { 438 } else { 384 }
+	expected UInt := if os() == Os.Windows { 438 } else { 384 }
 	expect_equal(before, expected)?
 	write_atomic(f"{root}/mode.txt", "y").wait()?
 	expect_equal((stat(f"{root}/mode.txt")?).permissions, before)?

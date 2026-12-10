@@ -54,7 +54,7 @@ export type Url {
 	// entries.
 	query String?
 	// Explicit numeric port in 0..65535, or null when the input has no port.
-	port Int?
+	port UInt16?
 	// True when the URL was written without `//`, as in `mailto:?subject=hi`; format
 	// then omits the empty authority, so the text round-trips.
 	omit_host Bool = false
@@ -212,7 +212,7 @@ fn components(parts Parts) Url! {
 		query = text_of(parts.raw_query)?
 	}
 
-	var number Int? = null
+	var number UInt16? = null
 	if split.port_at < parts.host.length() { number = port }
 	return ok(Url(scheme, host, path, fragment, query, number, parts.omit_host))
 }
@@ -220,7 +220,7 @@ fn components(parts Parts) Url! {
 // Checks that `parts` can be a record and returns its port number: no user information,
 // opaque part or missing scheme, a port in range, UTF-8 path text, a valid query, and a
 // colon in the host only inside brackets.
-fn check_parts(parts Parts, split HostPort) Int! {
+fn check_parts(parts Parts, split HostPort) UInt16! {
 	if parts.has_user or not parts.opaque.is_empty() or parts.scheme.is_empty() {
 		return invalid_data()
 	}
@@ -239,23 +239,24 @@ fn check_parts(parts Parts, split HostPort) Int! {
 }
 
 // The port in the digits `host[from..]`, or EBADMSG when it passes 65535.
-fn port_number(host Bytes, from UInt) Int! {
-	var port = 0
+fn port_number(host Bytes, from UInt) UInt16! {
+	var port UInt = 0
 
 	for i in from..host.length() {
-		port = port * 10 + host.get(i).to_int() - 48
+		digit := host.get(i).to_uint64()
+		if digit < 48 or digit > 57 { return invalid_data() }
+
+		port = port * 10 + (digit - 48)
 		if port > 65535 { return invalid_data() }
 	}
 
-	return ok(port)
+	return ok((port.to_int() or 0).to_uint16() or 0)
 }
 
 // The `Parts` of a record once its cheap checks pass (Go's JoinHostPort, path unescape,
 // query and host validity); null rejects it.
 fn build_parts(v Url, var url Parts) Bool {
 	joined := join_host_port(v)
-	if joined == null { return false }
-
 	raw := v.path.to_bytes()
 	if not rooted_or_hosted(joined, raw) { return false }
 
@@ -283,8 +284,8 @@ fn rooted_or_hosted(host, path Bytes) Bool {
 }
 
 // Go's JoinHostPort for a record: the host in brackets when it holds a colon, then the
-// port; null when the port is out of range.
-fn join_host_port(v Url) Bytes? {
+// port.
+fn join_host_port(v Url) Bytes {
 	host := v.host.to_bytes()
 	var joined = if host.index_of_byte(58, 0) != null {
 		"[".to_bytes().concat(host).concat("]".to_bytes())
@@ -293,7 +294,6 @@ fn join_host_port(v Url) Bytes? {
 	}
 	port := v.port
 	if port == null { return joined }
-	if port < 0 or port > 65535 { return null }
 
 	return joined.concat(":".to_bytes()).concat(port.to_string().to_bytes())
 }

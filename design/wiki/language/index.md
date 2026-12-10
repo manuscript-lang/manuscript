@@ -2,66 +2,18 @@
 
 # Language
 
-Syntax, types, imports, removals, and language decisions.
+Syntax, types, ownership, errors, modules and language decisions.
 
-- [Bitwise operators replace the math functions, and `|` is free because the pipe is gone](bitwise-operators-replace-the-math-functions-and-the-pipe-is-gone.md): `& | ^ ~ << >> >>>` on integers, shift counts, precedence below shifts.
-- [Imports rename with `as`](imports-rename-with-as.md): `import a as b from "path"` binds an export under another name; `name` is the export, `local` the binding.
-- [Keywords are names after a dot and as field labels](keywords-are-names-after-a-dot-and-as-field-labels.md): contextual keywords (`break`, `continue`, `type`, etc.) are valid after `.` and as labels/typed param names.
-- [`Void` is the nothing type and the `void` keyword](void-is-the-nothing-type-and-keyword.md): `Unit` was renamed; `void expr` drops a result.
-- [Type aliases are transparent and resolved in the checker](type-aliases-are-transparent-and-resolved-in-the-checker.md): `type Name[T] = Type` expands in `resolve`; type sets are bound-only unions.
-- [Enums declare tagged unions](enums-declare-tagged-unions.md): use `enum` with bare variants; product types use `type`.
-- [An unsaved overlay cannot replace a dangling source symlink](an-unsaved-overlay-cannot-replace-a-dangling-source-symlink.md): editor overlays cannot overwrite dangling symlinks.
-- [`Clonable` replaces ad hoc copying in generic code](clonable-replaces-ad-hoc-copying-in-generic-code.md): `Clonable` (`value.clone()`) provides explicit deep copies in generic code.
-- [Compound assignment, counting ranges, and redundant labels](compound-assignment-counting-ranges-and-redundant-labels.md): `+= -= *= /= %=`, `range(start, end)`, and omitting redundant argument labels.
-- [Default arguments must not leak across callable replacement](default-arguments-must-not-leak-across-callable-replacement.md): `type` fields and functions may carry defaults; replacing via mutable bindings preserves required signatures.
-- [Equality and hashing are source interfaces](equality-and-hashing-are-source-interfaces.md): `Equal` and `Hashable` are ordinary source interfaces.
-- [`extern fn` binds native symbols; planned natives stay labeled](extern-def-binds-native-symbols-planned-natives-stay-labeled.md): `extern fn name(...) T` binds native runtime symbols.
-- [`for` walks `Iterator[T]` by expansion, not a new loop kind](for-walks-iterator-t-by-expansion-not-a-new-loop-kind.md): `Iterator[T]` (`next() T?`) drives `for` loops by checker expansion.
-- [Immutable bindings are `:=`; `let` and `let (` are removed](immutable-bindings-are-colon-assign-and-let-is-removed.md): `x := e` immutable, `var x = e` mutable, `x T := e` typed, `if v := res`, no `let (` groups.
-- [Interface conversion rules](interface-conversion-rules.md): implicit shape-based conversion, no construction syntax, borrowed values become views.
-- [Infer local callback signatures from context](infer-local-callback-signatures-from-context.md): callback parameter and result types infer from context.
-- [A name is followed by its type with no colon](a-name-is-followed-by-its-type-with-no-colon.md): `name Type` in fields, params, payloads, locals, and bounds.
-- [Every block is braced and arrows hold one expression](every-block-is-braced-and-arrows-hold-one-expression.md): `{ }` for every block, `=>` for one expression; indentation carries no meaning.
-- [One-line bodies and arms use a fat arrow](one-line-bodies-and-arms-use-a-fat-arrow.md): `=>` for one-expression functions, match arms, and closures.
-- [Names that share a type are written together](names-that-share-a-type-are-written-together.md): `width, height Int` in fields, params, and payloads.
-- [Invalid bounds must not survive recovery](invalid-bounds-must-not-survive-recovery.md): drop invalid bounds during recovery so substitution stays acyclic.
-- [Local implementations must remain selected across module boundaries](local-implementations-must-remain-selected-across-module-bou.md): imported types retain interface matching rules.
-- [Match is uniformly a value expression; indexing returns the element](match-is-uniformly-a-value-expression-indexing-returns-the-e.md): single `match` expression form.
-- [Destructuring is removed; split a record through a `move` call](destructuring-is-removed-split-a-record-through-a-move-call.md): the one supported way to own two fields of a record.
-- [Call sites do not write `var`](call-sites-do-not-write-var.md): the callee signature declares `var`; `f(var x)` is a parse error with a fix.
-- [Function types carry `var` parameters](function-types-carry-var-parameters.md): `fn(var List[Int]) Void` is a distinct function type.
-- [Method values borrow their receiver](method-values-borrow-their-receiver.md): method values borrow locally and move if escaping.
-- [Methods before free functions](methods-before-free-functions.md): put operations on the `type` they act on.
-- [Types stay next to their methods](types-stay-next-to-their-impls.md): receiver methods directly follow the `type` declaration.
-- [Module-level constants have no init order; collections are static data](module-level-constants-are-use-site-evaluations-not-stored-v.md): list and map constants are read-only data, owners clone.
-- [Mutable data uses explicit copying](mutable-data-uses-explicit-copying.md): ordinary `type` fields and collections are mutable; `.clone()` duplicates explicitly.
-- [Ownership vocabulary is own, borrow, move, clone, capture](ownership-vocabulary-is-own-borrow-move-clone-capture.md): five canonical terms for code, diagnostics, and docs.
-- [No special `get` accessor declarations](no-special-get-accessor-declarations.md): observational reads are ordinary methods (`items.length()`).
-- [Parameterless main and imported host accessors](parameterless-main-and-imported-host-accessors.md): applications export `fn main()` and import standard services explicitly.
-- [`print` and `ok_or` are the prelude functions](print-is-the-one-prelude-function.md): `print(value)` and `ok_or(value, cause)` are bound in the prelude.
-- [Read the current decision before restoring an older design](read-the-current-decision-before-restoring-an-older-design.md): check current `main` before reviving older patterns.
-- [Errors are plain values with a fixed shape](errors-are-plain-values-with-a-fixed-shape.md): one prelude `Error` with `message`, `kind`, and `details`.
-- [Recursive data; generic applications still stay finite](recursive-data-generic-applications-still-stay-finite.md): direct/mutually recursive types are allowed; infinite generic expansions are rejected.
-- [Removing a construct includes its surrounding APIs](removing-a-construct-includes-its-surrounding-apis.md): remove helpers, docs, and add `tests/checks/removed/` entries.
-- [`T!` always fails with `Error`](a-result-always-fails-with-error.md): no custom error types, no `Result[...]` spelling; kinds and plain enums instead.
-- [Source-backed data types belong in the prelude](source-backed-data-types-belong-in-the-prelude.md): `nullable`, `Result`, and `Error` need no import.
-- [Standard and user code share one method syntax](standard-and-user-code-share-one-method-syntax.md): stdlib uses the same receiver-method syntax as user code; `impl` was removed.
-- [String conversion is available on every value](string-conversion-is-available-on-every-value.md): `to_string()` works on every value.
-- [Surface syntax is its own, not Python's](surface-syntax-is-its-own-not-python-s.md): foreign Python spellings trigger targeted fixes.
-- [Grouped imports cover several modules](grouped-imports-cover-several-modules.md): `import ( ... )` groups clauses cleanly.
-- [Syntax improvements need examples across their boundaries](syntax-improvements-need-examples-across-their-boundaries.md): cover grouped imports and brace map literals.
-- [Multi-line text is one token that line-based passes must mask](multi-line-text-is-a-token-the-line-passes-must-mask.md): `"""` and `r"""` literals and formatter masking.
-- [`T!` and `T?` are type suffixes; there is no `some`](t-and-t-are-type-suffixes-there-is-no-some.md): `T!` is a result that fails with `Error`, `T?` is optional (`some`/`none` removed).
-- [Comments are `//` and `/* */`, and blocks are whole-line](comments-are-slash-slash-and-block-comments-are-whole-line.md): `#` is rejected; `//` and non-nesting `/* */` comments.
-- [Source-location constants](source-location-constants.md): `__LINE__` and `__FILE__` resolve at use sites.
-- [String.view is an explicit borrow; slice stays a copy](string-view-is-an-explicit-borrow-slice-stays-a-copy.md): `String.view` borrows `&String` and faults OOB; `String.slice` copies and clamps.
-- [`String.split`, `lines` and `chars` borrow their receiver](split-lines-and-chars-borrow-their-receiver.md): results borrow under `view` rules; `.clone()` to store.
-- [Write terse Manuscript](terse-manuscript-idioms.md): prefer concise standard idioms (`print`, `or`, `|`, `"""`, collection helpers).
-- [Optional arguments come last](optional-arguments-come-last.md): required fields/params do not follow `T?` or defaulted ones.
-- [`?` unwraps Results and Nullables; there is no `?.`](question-mark-unwraps-results-and-optionals.md): value or return from enclosing function; `a?.b` is `(a?).b`.
-- [String positions are byte offsets](string-positions-are-byte-offsets.md): `length`, `slice`, `view`, `index_of`, and `scalar_at` use UTF-8 byte offsets.
-- [Plain text never interpolates; `f"..."` text does](plain-text-never-interpolates-f-text-does.md): `"..."` is literal, `f"..."` interpolates, `r"..."` is raw.
-- [A `Char` type is deferred until after the release](a-char-type-is-deferred-until-after-the-release.md): characters remain `Int` until after release.
-- [`?` has one meaning, follows lexical scope, and grants no access](question-mark-has-one-meaning-and-grants-no-access.md): `?` returns lexically and inherits binding access.
-- [A signature states how each parameter is treated](a-signature-states-how-each-parameter-is-treated.md): `move`, `hold`, and `&T` are explicit on signatures.
-- [There is no pointer cast](there-is-no-pointer-cast-c-void-pointer-rule-instead.md): `.cast[U]()` is gone; extern calls take any pointer for `void*`, and `Ptr[Void]` converts to `Ptr[T]`.
+- [`T!` always fails with `Error`](a-result-always-fails-with-error.md)
+- [A signature states how each parameter is treated](a-signature-states-how-each-parameter-is-treated.md)
+- [Errors are plain values with a fixed shape](errors-are-plain-values-with-a-fixed-shape.md)
+- [Every block is braced and arrows hold one expression](every-block-is-braced-and-arrows-hold-one-expression.md)
+- [Module-level constants have no init order; collections are static data](module-level-constants-are-use-site-evaluations-not-stored-v.md)
+- [Modules, entrypoints and C interop](modules-and-ffi.md)
+- [Optionals, results and `?`](optionals-and-results.md)
+- [Ownership vocabulary and moves](ownership-and-borrowing.md)
+- [Removals, style and decision hygiene](removals-and-style.md)
+- [Strings and text](strings-and-text.md)
+- [Surface syntax is its own, not Python's](surface-syntax-is-its-own-not-python-s.md)
+- [Syntax, bindings and literals](syntax-and-literals.md)
+- [Types, methods and generics](types-and-generics.md)

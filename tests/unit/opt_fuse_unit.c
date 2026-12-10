@@ -281,12 +281,12 @@ static void test_rejects_aliasing_and_entry_bugs(void) {
 }
 
 static void test_ptr_field_and_owned_hoist(void) {
-  /* `entry` creating an owned OptSome value must not be hoisted above builder loop. */
+  /* `entry` creating an owned `some` value must not be hoisted above builder loop. */
   TestBuilder tb;
   build_base(&tb);
   const MirTy opt_str = mir_ty_opt(&tb.m, MIR_STR);
   const MirValue str_lit = emit(&tb.m, tb.f, tb.b_entry, MOP_StrLit, NULL, 0, mir_imm_none(), MIR_STR);
-  const MirValue opt_val = emit(&tb.m, tb.f, tb.b_entry, MOP_OptSome, &str_lit, 1, mir_imm_none(), opt_str);
+  const MirValue opt_val = emit(&tb.m, tb.f, tb.b_entry, MOP_AltNew, &str_lit, 1, mir_imm_case(mir_ty_data(&tb.m, opt_str)->id, MIR_OPT_SOME), opt_str);
   (void)emit(&tb.m, tb.f, tb.b_entry, MOP_Drop, &opt_val, 1, mir_imm_none(), MIR_NONE);
   CHECK(!opt_fuse(&tb.m));
   mir_module_free(&tb.m);

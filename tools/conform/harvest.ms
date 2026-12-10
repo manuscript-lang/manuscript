@@ -24,10 +24,9 @@ import (
 	temporary,
 	write_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
-	system_info from "@std/os/system.ms",
 	seconds from "@std/time.ms",
 
-	tool_ms from "../lib.ms",
+	cpu_jobs, tool_ms from "../lib.ms",
 	Args, has, number, one from "./args.ms",
 	Meta, parent_length, read_text, render_meta, text_of from "./corpus.ms",
 	hostile, slugify, sorted_unique, tags_for from "./tags.ms",
@@ -514,7 +513,7 @@ export fn harvest(root, corpus String, args Args) Int {
 	unique := unique_candidates(candidates.clone())
 	duplicates := candidates.length() - unique.length()
 	scratch := temporary("ms-conform-harvest-").get()
-	jobs := number(args, "jobs", system_info().cpu_count).clamp(1, 8)
+	jobs := number(args, "jobs", cpu_jobs()).clamp(1, 8)
 	verdicts := check_all(ms, scratch.path(), unique.clone(), jobs.to_uint64() or 0)
 	var used = List[String]()
 	var problems = List[String]()

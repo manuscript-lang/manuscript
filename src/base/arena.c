@@ -1,9 +1,8 @@
 /* Owns the chunks behind an arena (see arena.h). */
 #include "base/arena.h"
 
-#include <mimalloc.h>
-
 #include "base/fatal.h"
+#include "base/heap.h"
 
 #define MS_ARENA_MAX_ALIGNMENT 16
 /* The first chunk, and the growth cap: each chunk of a growing arena is twice the last up to the cap. A request of
@@ -22,7 +21,7 @@ _Static_assert(sizeof(MsArenaChunk) % MS_ARENA_MAX_ALIGNMENT == 0, "chunk header
 static uint8_t *chunk_data(MsArenaChunk *chunk) { return (uint8_t *)(void *)(chunk + 1); }
 
 static MsArenaChunk *chunk_new(size_t size) {
-  MsArenaChunk *chunk = mi_malloc_aligned(sizeof *chunk + size, MS_ARENA_MAX_ALIGNMENT);
+  MsArenaChunk *chunk = ms_heap_alloc(sizeof *chunk + size);
   if (chunk == NULL) ms_fatal(MS_FATAL_OUT_OF_MEMORY, "out of memory");
   chunk->next = NULL;
   chunk->size = size;
@@ -90,7 +89,7 @@ MsSpan ms_arena_copy(MsArena *arena, MsSpan span) {
 static void release(MsArenaChunk *chunk) {
   while (chunk != NULL) {
     MsArenaChunk *next = chunk->next;
-    mi_free(chunk);
+    ms_heap_free(chunk);
     chunk = next;
   }
 }

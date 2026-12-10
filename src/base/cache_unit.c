@@ -287,6 +287,24 @@ static void test_resolve_root_override(MsSpan tmp) {
   ms_strbuild_free(&override_dir);
 }
 
+/* `MS_CACHE_MAX_MB` is read whole: a long number saturates instead of dropping digits, and a bad one means the default. */
+static uint64_t max_bytes_with(const char *value) {
+  check(uv_os_setenv("MS_CACHE_MAX_MB", value) == 0, "setenv MS_CACHE_MAX_MB");
+  const uint64_t bytes = ms_cache_max_bytes_from_env();
+  check(uv_os_unsetenv("MS_CACHE_MAX_MB") == 0, "unsetenv MS_CACHE_MAX_MB");
+  return bytes;
+}
+
+static void test_max_mb_from_env(void) {
+  const uint64_t mib = UINT64_C(1048576);
+  check(ms_cache_max_bytes_from_env() == MS_CACHE_DEFAULT_MAX_MB * mib, "unset MS_CACHE_MAX_MB is the default");
+  check(max_bytes_with("64") == 64 * mib, "small value");
+  check(max_bytes_with("12345678") == UINT64_C(12345678) * mib, "an eight digit value keeps every digit");
+  check(max_bytes_with("99999999999999999999") == UINT64_MAX / mib * mib, "an overflowing value saturates");
+  check(max_bytes_with("0") == MS_CACHE_DEFAULT_MAX_MB * mib, "zero is the default");
+  check(max_bytes_with("12x") == MS_CACHE_DEFAULT_MAX_MB * mib, "junk is the default");
+}
+
 static int64_t get_mtime_sec(MsSpan path) {
   char *cstr = ms_alloc(path.len + 1);
   for (size_t i = 0; i < path.len; i++) cstr[i] = (char)path.ptr[i];
@@ -401,6 +419,7 @@ int main(void) {
   test_link_bucket_and_lru_prune(ms_string_span(&tmp));
   test_touch_throttling(ms_string_span(&tmp));
   test_resolve_root_override(ms_string_span(&tmp));
+  test_max_mb_from_env();
 
   ms_path_remove_tree(ms_string_span(&tmp));
   ms_string_release(&tmp);

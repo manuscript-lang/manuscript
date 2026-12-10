@@ -23,10 +23,9 @@ import (
 	arguments, change_directory, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
-	system_info from "@std/os/system.ms",
 	seconds from "@std/time.ms",
 
-	env, tool_ms, use_stats_runtime from "./lib.ms",
+	cpu_jobs, env, tool_ms, use_stats_runtime from "./lib.ms",
 )
 
 // One test's counts as the runtime printed them.
@@ -257,7 +256,7 @@ fn main() Int {
 	scratch := temporary("ms-cancel-").get()
 	void change_directory(scratch.path()).get()
 
-	cpus := system_info().cpu_count
+	cpus := cpu_jobs()
 	jobs := env_int("LEAK_JOBS", if cpus < 1 { 1 } else { cpus })
 	most := env_int("SWEEP_MAX_PARKS", 64)
 	var tasks = List[Promise[List[String]]]()

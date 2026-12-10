@@ -55,7 +55,6 @@ typedef enum MirTyKind {
   MK_TYPE,  /* id: a record declaration */
   MK_ALT,   /* id: an alternative declaration */
   MK_LIST,  /* elem */
-  MK_OPT,   /* elem */
   MK_OBJ,   /* name, args: a runtime object such as Map[K, V] */
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
   MK_IFACE, /* id: an interface declaration */
@@ -71,9 +70,10 @@ typedef struct MirTyData {
   uint8_t kind;             /* a MirTyKind */
   uint8_t obj_class;        /* MK_OBJ: a MirObjClass */
   bool ret_borrowed;        /* MK_FN: the function returns a `&` view rather than an owned value */
+  bool is_opt;              /* MK_ALT: the alternative is `elem?` (MSTD_OPTION), and elem is its payload type */
   _Atomic uint8_t drop_cache; /* 0 = unknown, 1 = no drop, 2 = needs drop */
   uint32_t id;              /* MK_TYPE, MK_ALT, MK_IFACE */
-  MirTy elem;               /* MK_LIST, MK_OPT; the result of MK_FN */
+  MirTy elem;               /* MK_LIST, MK_ARRAY, an optional MK_ALT; the result of MK_FN */
   MsName name;              /* MK_OBJ: the runtime's name */
   const MirTy *args;        /* MK_OBJ, MK_FN: in the module arena */
   uint32_t nargs;
@@ -95,12 +95,6 @@ typedef struct MirTyTable {
 
 /* ---- operations ---- */
 
-typedef enum MirImmKind {
-  MIR_K_NONE, MIR_K_INT, MIR_K_FLOAT, MIR_K_BOOL, MIR_K_STR, MIR_K_FUNC, MIR_K_EXT, MIR_K_TY, MIR_K_TYPE,
-  MIR_K_FIELD, MIR_K_CASE, MIR_K_ALTFIELD, MIR_K_ALTMASK, MIR_K_TYPEMASK, MIR_K_VTABLE,
-  MIR_K_METHOD, MIR_K_CC, MIR_K_IDX, MIR_K_SCOPE
-} MirImmKind;
-
 enum {
   MIR_E_READS = 1, MIR_E_WRITES = 2, MIR_E_FAULTS = 4, MIR_E_OWNERSHIP = 8, MIR_E_ALLOC = 16, MIR_E_IO = 32,
   /* with MIR_E_FAULTS: the only fault is a refused allocation, which leaves every place the operands came from
@@ -109,7 +103,7 @@ enum {
 };
 
 typedef enum MirOp {
-#define MIR_OP(id, name, imm, res, fx) MOP_##id,
+#define MIR_OP(id, name, res, fx) MOP_##id,
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
   MOP_COUNT
@@ -117,7 +111,6 @@ typedef enum MirOp {
 
 typedef struct MirOpInfo {
   const char *name;
-  uint8_t imm;        /* a MirImmKind */
   uint8_t has_result;
   uint8_t effects;    /* MIR_E_* */
 } MirOpInfo;
@@ -128,7 +121,7 @@ extern const MirOpInfo mir_op_info[MOP_COUNT];
  * `fault.site` instruction. */
 static inline bool mir_op_has_fault_site(MirOp op) {
   switch (op) {
-  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_INegChk:
+  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
   case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk:
   case MOP_NarrowChk: case MOP_BoundsChk:
@@ -205,9 +198,63 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
   }
 }
 
+/* The member of a family of ops that differ only in the arithmetic they apply: the op names the family, the
+ * immediate (MI_KIND, in `a`) names the member. The list gives each member's MIR text name. */
+#define MIR_FBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div")
+#define MIR_FUN_LIST(X) X(NEG, "neg") X(SQRT, "sqrt") X(ABS, "abs") X(FLOOR, "floor") X(CEIL, "ceil") X(TRUNC, "trunc")
+#define MIR_SHIFT_LIST(X) X(SHL, "shl") X(SSHR, "sshr") X(USHR, "ushr") X(ROTL, "rotl") X(ROTR, "rotr")
+#define MIR_CAST_LIST(X) \
+  X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
+#define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
+typedef enum MirFBin {
+#define X(id, name) MFB_##id,
+  MIR_FBIN_LIST(X)
+#undef X
+  MFB_COUNT
+} MirFBin;
+typedef enum MirFUn {
+#define X(id, name) MFU_##id,
+  MIR_FUN_LIST(X)
+#undef X
+  MFU_COUNT
+} MirFUn;
+typedef enum MirShift {
+#define X(id, name) MSH_##id,
+  MIR_SHIFT_LIST(X)
+#undef X
+  MSH_COUNT
+} MirShift;
+typedef enum MirCast {
+#define X(id, name) MCA_##id,
+  MIR_CAST_LIST(X)
+#undef X
+  MCA_COUNT
+} MirCast;
+typedef enum MirBitCount {
+#define X(id, name) MBC_##id,
+  MIR_BITCOUNT_LIST(X)
+#undef X
+  MBC_COUNT
+} MirBitCount;
+
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount) heads. */
+bool mir_kind_valid(MirOp op, uint32_t kind);
+/* The text name of member `kind` of `op`'s family. */
+const char *mir_kind_name(MirOp op, uint32_t kind);
+/* The value of a float family member on constants (Float64 arithmetic; the caller rounds to Float32). */
+double mir_fbin_eval(MirFBin kind, double a, double b);
+double mir_fun_eval(MirFUn kind, double a);
+
+/* The member of a `scope.mark` (its integer immediate): hand-close, refill and lend a slot owner, or tell the
+ * elaborator an owner was disowned or unpinned. Every one dies in `mir_elab`. */
+/* The low bits of an interface's table word hold its ownership tag: read with `iface.table` and the mask. */
+enum { MIR_IFACE_TAG_OWNED = 0, MIR_IFACE_TAG_BOX = 1, MIR_IFACE_TAG_VIEW = 2, MIR_IFACE_TAG_MASK = 3 };
+
+typedef enum MirScopeMark { MSM_CLOSE = 1, MSM_REFILL, MSM_LEND, MSM_DISOWN, MSM_UNPIN } MirScopeMark;
+
 typedef enum MirImmTag {
   MI_NONE, MI_INT, MI_FLOAT, MI_BOOL, MI_STR, MI_FUNC, MI_EXT, MI_TY, MI_TYPE, MI_FIELD, MI_CASE, MI_ALTFIELD,
-  MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_METHOD, MI_CC, MI_IDX, MI_SCOPE
+  MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_METHOD, MI_CC, MI_IDX, MI_SCOPE, MI_KIND
 } MirImmTag;
 
 /* An immediate: `i` holds an integer or the bits of a float; `a`, `b`, `c` hold ids as the tag says
@@ -258,6 +305,14 @@ typedef struct MirInst {
 } MirInst;
 
 MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
+
+static inline bool mir_is_scope_mark(const MirInst *inst, MirScopeMark kind) {
+  return inst->op == MOP_ScopeMark && inst->imm.i == (int64_t)kind;
+}
+/* A mark that says its operand's owner no longer owns it (disown or unpin). */
+static inline bool mir_is_scope_release(const MirInst *inst) {
+  return mir_is_scope_mark(inst, MSM_DISOWN) || mir_is_scope_mark(inst, MSM_UNPIN);
+}
 
 typedef struct MirTarget {
   MirBlock block;
@@ -406,7 +461,8 @@ typedef struct MirTypeDef {
 
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
 
-typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_JSON_VALUE } MirStd;
+/* MSTD_OPTION is `T?`: case 0 `none` holds nothing, case 1 `some` holds one `T`. */
+typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_JSON_VALUE, MSTD_OPTION } MirStd;
 
 typedef struct MirCaseDef {
   MsName name;
@@ -543,6 +599,9 @@ typedef struct MirModule {
   bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
   MirIdList by_func, by_type, by_extern;
+  /* The optional alternative of each element type: `opt_keys` interns the element, `opt_alts` is by that name. */
+  MsNames opt_keys;
+  MirIdList opt_alts;
 } MirModule;
 
 void mir_module_init(MirModule *module);
@@ -564,10 +623,15 @@ MirTy mir_ty_intern(MirModule *module, const MirTyData *data);
 MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out);
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
+/* The type `elem?`: an alternative with std MSTD_OPTION, made on first use. */
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
+/* The type `elem?` when the module has one (nothing is added). */
+MS_NODISCARD MS_NONNULL bool mir_ty_opt_find(const MirModule *module, MirTy elem, MirTy *out);
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
+/* The interning key of alternative `id`'s type. */
+MirTyData mir_ty_alt_key(const MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);
 MirTy mir_ty_obj(MirModule *module, MirObjClass obj_class, MsName name, const MirTy *args, uint32_t nargs);
 MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned, bool ret_borrowed);
@@ -575,6 +639,12 @@ MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy re
 static inline const MirTyData *mir_ty_data(const MirModule *module, MirTy type) {
   return module->types.kinds.ptr[type];
 }
+
+/* Whether `type` is `T?` (an alternative with std MSTD_OPTION); its `elem` is the `T`. */
+static inline bool mir_ty_is_opt(const MirModule *module, MirTy type) { return mir_ty_data(module, type)->is_opt; }
+/* An alternative that is not `T?`. */
+static inline bool mir_tydata_is_alt(const MirTyData *data) { return data->kind == MK_ALT && !data->is_opt; }
+static inline MirTy mir_opt_elem(const MirModule *module, MirTy opt) { return mir_ty_data(module, opt)->elem; }
 
 /* Whether dropping a value of `type` does anything. */
 bool mir_needs_drop(const MirModule *module, MirTy type);
@@ -670,6 +740,9 @@ static inline MirImm mir_imm_typemask(uint32_t def, uint32_t mask) {
 }
 static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .a = id}; }
 static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
+static inline MirImm mir_imm_kind(uint32_t kind) { return (MirImm){.tag = MI_KIND, .a = kind}; }
+/* A Cast: `width` is 32 or 64 for the float bit-casts and 0 otherwise. */
+static inline MirImm mir_imm_cast(MirCast kind, int64_t width) { return (MirImm){.tag = MI_KIND, .a = kind, .i = width}; }
 static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
 
 /* ---- JSON tree constructor thunk (mir_glue.c) ---- */

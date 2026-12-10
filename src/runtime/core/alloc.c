@@ -1,14 +1,16 @@
-/* alloc.c: mimalloc heap stats, stats counters, bounded MsObj/deep drop, exit/quiesce hooks, and C ABI helpers. */
+/* alloc.c: heap stats and report, stats counters, bounded MsObj/deep drop, exit/quiesce hooks, and C ABI helpers. */
 #include "runtime/core/alloc.h"
 
 #include <errno.h>
-#include <mimalloc.h>
 #include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
 #include "base/fatal.h"
+#include "base/heap.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/scheduler.h"
 #include "runtime/core/task.h"
@@ -20,16 +22,22 @@
 static _Atomic int64_t ops_count;
 
 void ms_core_heap_stats(int64_t *used, int64_t *committed) {
-  size_t cur = 0;
-  mi_process_info(NULL, NULL, NULL, NULL, NULL, &cur, NULL, NULL);
   *used = ms_alloc_live_bytes();
-  *committed = (int64_t)cur;
+  *committed = ms_heap_committed();
+}
+
+/* MS_HEAP_STATS=1: the live bytes at exit, as `allocated: <bytes>` on standard error (cmake/LeakCheck.cmake reads it).
+ * The count starts before main so it covers every block the program makes. */
+static bool report_requested;
+__attribute__((constructor(101))) static void read_heap_report_request(void) {
+  report_requested = getenv("MS_HEAP_STATS") != NULL;  // NOLINT(concurrency-mt-unsafe): runs before main
+  if (report_requested) ms_alloc_track_live();
 }
 
 void ms_core_heap_report(void) {
-  if (!mi_option_is_enabled(mi_option_show_stats)) return;
-  mi_stats_print(NULL);
-  mi_option_disable(mi_option_show_stats);
+  if (!report_requested) return;
+  (void)fprintf(stderr, "allocated: %lld\n", (long long)ms_alloc_live_bytes());
+  report_requested = false;
 }
 
 void *msrt_alloc(size_t size) { return ms_alloc(size); }

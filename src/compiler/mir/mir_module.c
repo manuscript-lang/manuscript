@@ -1,14 +1,77 @@
 /* compiler/mir/mir_module.c: MIR modules, functions, types, shared pass helpers, and backend queries. */
 #include "compiler/mir/mir_internal.h"
 
+#include <math.h>
+
 #include "base/fatal.h"
 #include "base/hash.h"
 
 const MirOpInfo mir_op_info[MOP_COUNT] = {
-#define MIR_OP(id, name, imm, res, fx) [MOP_##id] = {name, imm, res, fx},
+#define MIR_OP(id, name, res, fx) [MOP_##id] = {name, res, fx},
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
 };
+
+static const char *const fbin_names[] = {
+#define X(id, name) name,
+    MIR_FBIN_LIST(X)
+#undef X
+};
+static const char *const fun_names[] = {
+#define X(id, name) name,
+    MIR_FUN_LIST(X)
+#undef X
+};
+static const char *const shift_names[] = {
+#define X(id, name) name,
+    MIR_SHIFT_LIST(X)
+#undef X
+};
+static const char *const cast_names[] = {
+#define X(id, name) name,
+    MIR_CAST_LIST(X)
+#undef X
+};
+static const char *const bitcount_names[] = {
+#define X(id, name) name,
+    MIR_BITCOUNT_LIST(X)
+#undef X
+};
+
+static uint32_t kind_count(MirOp op) {
+  return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_Shift ? MSH_COUNT : op == MOP_Cast ? MCA_COUNT : op == MOP_BitCount ? MBC_COUNT : 0;
+}
+
+bool mir_kind_valid(MirOp op, uint32_t kind) {
+  return kind < kind_count(op);
+}
+
+const char *mir_kind_name(MirOp op, uint32_t kind) {
+  if (!mir_kind_valid(op, kind)) return "?";
+  return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : op == MOP_Shift ? shift_names[kind] : op == MOP_Cast ? cast_names[kind] : bitcount_names[kind];
+}
+
+double mir_fbin_eval(MirFBin kind, double a, double b) {
+  switch (kind) {
+  case MFB_ADD: return a + b;
+  case MFB_SUB: return a - b;
+  case MFB_MUL: return a * b;
+  case MFB_DIV: return a / b;
+  default: return 0;
+  }
+}
+
+double mir_fun_eval(MirFUn kind, double a) {
+  switch (kind) {
+  case MFU_NEG: return -a;
+  case MFU_SQRT: return sqrt(a);
+  case MFU_ABS: return fabs(a);
+  case MFU_FLOOR: return floor(a);
+  case MFU_CEIL: return ceil(a);
+  case MFU_TRUNC: return trunc(a);
+  default: return 0;
+  }
+}
 
 static const MirTyKind builtin_kinds[MIR_BUILTIN_TYPES] = {
     MK_VOID,  MK_BOOL,   MK_INT,    MK_FLOAT,  MK_STR,    MK_BYTES,  MK_PTR,   MK_INT8,
@@ -29,6 +92,7 @@ void mir_module_init(MirModule *module) {
   ms_names_init(&module->names);
   ms_names_init(&module->strings);
   ms_names_init(&module->types.keys);
+  ms_names_init(&module->opt_keys);
   module->entry = MIR_NONE;
   module->name = mir_name(module, ms_span_of_text("main"));
   for (size_t index = 0; index < MIR_BUILTIN_TYPES; index++) {
@@ -55,6 +119,8 @@ void mir_module_free(MirModule *module) {
   mir_idlist_free(&module->by_func);
   mir_idlist_free(&module->by_type);
   mir_idlist_free(&module->by_extern);
+  mir_idlist_free(&module->opt_alts);
+  ms_names_free(&module->opt_keys);
   mir_tydata_list_free(&module->types.kinds);
   ms_names_free(&module->types.keys);
   ms_names_free(&module->names);
@@ -122,6 +188,14 @@ uint32_t mir_add_func(MirModule *module, const MirFunc *func) {
 void mir_funcs_reindex(MirModule *module) {
   mir_idlist_clear(&module->by_func);
   for (size_t i = 0; i < module->funcs.len; i++) index_add(&module->by_func, module->funcs.ptr[i].name, (uint32_t)i);
+}
+
+static MsSpan opt_key(const MirTy *elem) { return ms_span_of((const uint8_t *)elem, sizeof *elem); }
+
+static void mir_opt_index(MirModule *module, MirTy elem, uint32_t alt) {
+  const MsName key = ms_names_intern(&module->opt_keys, opt_key(&elem));
+  while (module->opt_alts.len <= key) mir_idlist_push(&module->opt_alts, MIR_NONE);
+  module->opt_alts.ptr[key] = alt;
 }
 
 void mir_decls_reindex(MirModule *module) {
@@ -233,7 +307,7 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32:
   case MK_PTR: return 1;
   case MK_STR: case MK_BYTES: case MK_LIST: case MK_OBJ: case MK_FN: case MK_IFACE: return 2;
-  case MK_OPT: case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
+  case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
   }
   return 2;
 }
@@ -281,9 +355,43 @@ MirTy mir_ty_list(MirModule *module, MirTy elem) { return mir_ty_intern(module, 
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len) {
   return mir_ty_intern(module, &(MirTyData){.kind = MK_ARRAY, .elem = elem, .id = len});
 }
-MirTy mir_ty_opt(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_OPT, .elem = elem}); }
+bool mir_ty_opt_find(const MirModule *module, MirTy elem, MirTy *out) {
+  MsName key = 0;
+  if (!ms_names_find(&module->opt_keys, opt_key(&elem), &key)) return false;
+  const MirTyData data = mir_ty_alt_key(module, module->opt_alts.ptr[key]);
+  return mir_ty_find(module, &data, out);
+}
+
+MirTy mir_ty_opt(MirModule *module, MirTy elem) {
+  MirTy found = 0;
+  if (mir_ty_opt_find(module, elem, &found)) return found;
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, "opt<");
+  mir_print_ty(module, elem, &text);
+  ms_strbuild_append_byte(&text, '>');
+  const uint32_t alt = mir_add_alt(module, mir_name(module, ms_strbuild_span(&text)));
+  ms_strbuild_free(&text);
+  MirCaseDef *cases = MS_ARENA_NEW_ARRAY(&module->arena, MirCaseDef, 2);
+  MirField *field = MS_ARENA_NEW(&module->arena, MirField);
+  *field = (MirField){.name = mir_name(module, ms_span_of_text("value")), .ty = elem};
+  cases[0] = (MirCaseDef){.name = mir_name(module, ms_span_of_text("none"))};
+  cases[1] = (MirCaseDef){.name = mir_name(module, ms_span_of_text("some")), .fields = field, .nfields = 1};
+  module->alts.ptr[alt].cases = cases;
+  module->alts.ptr[alt].ncases = 2;
+  module->alts.ptr[alt].std = MSTD_OPTION;
+  mir_opt_index(module, elem, alt);
+  return mir_ty_alt(module, alt);
+}
 MirTy mir_ty_type(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_TYPE, .id = id}); }
-MirTy mir_ty_alt(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_ALT, .id = id}); }
+MirTyData mir_ty_alt_key(const MirModule *module, uint32_t id) {
+  const MirAltDef *def = &module->alts.ptr[id];
+  const bool opt = def->std == MSTD_OPTION;
+  return (MirTyData){.kind = MK_ALT, .id = id, .is_opt = opt, .elem = opt ? def->cases[1].fields[0].ty : 0};
+}
+MirTy mir_ty_alt(MirModule *module, uint32_t id) {
+  const MirTyData key = mir_ty_alt_key(module, id);
+  return mir_ty_intern(module, &key);
+}
 MirTy mir_ty_iface(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_IFACE, .id = id}); }
 MirTy mir_ty_obj(MirModule *module, MirObjClass obj_class, MsName name, const MirTy *args, uint32_t nargs) {
   return mir_ty_intern(module, &(MirTyData){.kind = MK_OBJ, .obj_class = (uint8_t)obj_class, .name = name, .args = args, .nargs = nargs});
@@ -323,7 +431,7 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen) {
   const uint8_t cached = atomic_load_explicit(&data->drop_cache, memory_order_relaxed);
   if (cached != 0) return cached == 2;
   bool result = false;
-  if (data->kind == MK_OPT || data->kind == MK_ARRAY) {
+  if (data->kind == MK_ARRAY) {
     result = needs_drop_in(module, data->elem, seen);
   } else if (seen_contains(seen, type)) {
     return true;
@@ -401,7 +509,7 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   case MK_PTR: return allow_ptr;
   case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
   case MK_ARRAY: return false; /* frame or heap storage the value only points to */
-  case MK_LIST: case MK_OPT: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
+  case MK_LIST: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
   case MK_TYPE:
     return module->type_defs.ptr[data->id].drop_fn1 == 0 &&
            plain_fields(module, ty, module->type_defs.ptr[data->id].fields,

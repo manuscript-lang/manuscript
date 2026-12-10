@@ -1,0 +1,6 @@
+build
+--emit
+faults
+--in
+src/main.ms
+src/main.ms

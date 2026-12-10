@@ -283,7 +283,7 @@ static MirValue arg_special(LowerFn *fn, const MsExpr *expr, const MsCall *call,
     const MirValue z = fn_c_zero(fn, ty);
     if (z != MIR_NONE) return z;
   }
-  if ((param->flags & MS_PARAM_LIFTED) != 0 && ty != MIR_VOID && fn_ty_data(fn, ty)->kind != MK_OPT) ty = mir_ty_opt(fn->cx->module, ty);
+  if ((param->flags & MS_PARAM_LIFTED) != 0 && ty != MIR_VOID && fn_ty_data(fn, ty)->is_opt == false) ty = mir_ty_opt(fn->cx->module, ty);
   return ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, ty);
 }
 
@@ -306,7 +306,10 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
     const bool is_wr = arg->source == MS_ARG_WRITTEN;
     const bool by_slot = is_wr && slots != NULL &&
                          (((arg->flags & MS_PARAM_VAR) != 0 && (index > 0 || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE)) || (index == 0 && receiver_var)) && *nslots < call->arg_count;
-    const uint32_t phase = by_slot ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
+    /* A `var` argument that is a place only takes its address after the other arguments ran; one that builds a value runs where it is written. */
+    const MsExpr *built = by_slot ? fn_written_arg(expr, arg->node.node) : NULL;
+    const bool builds = built != NULL && (built->kind == MS_E_LIST || built->kind == MS_E_MAP || built->kind == MS_E_CALL);
+    const uint32_t phase = by_slot && !builds ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
     const MsExpr *written = (is_wr && (step < call->arg_count || phase == step / call->arg_count)) ? fn_written_arg(expr, arg->node.node) : NULL;
     if (step < call->arg_count && written != NULL &&
         (by_slot || (index == 0 && (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE)) || (arg->flags & MS_PARAM_VAR) != 0)) {
@@ -324,7 +327,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       const MsTy param_ms_ty = in_params ? ms_ty_params(types, call->callee_ty)[index + declared - call->arg_count].ty : MS_TY_NONE;
       if (written != NULL && (written->kind == MS_E_LIST || written->kind == MS_E_MAP) && in_params) fn->hint = fn_type(fn, param_ms_ty);
       const MirTy wanted = fn->hint;
-      if (wanted != saved_hint && fn_ty_data(fn, wanted)->kind == MK_OPT) fn->hint = fn_ty_data(fn, wanted)->elem;
+      if (wanted != saved_hint && fn_ty_data(fn, wanted)->is_opt) fn->hint = fn_ty_data(fn, wanted)->elem;
       fn->placing_member = index == 0 && native_takes_place(fn, expr, call, written) ? written : NULL;
       out[index] = written != NULL ? fn_expr(fn, written, want) : MIR_NONE;
       fn->placing_member = NULL;
@@ -333,7 +336,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
         const MirTy param = fn_type(fn, param_ms_ty);
         if (param != MIR_VOID) out[index] = fn_emit0(fn, MOP_Undef, mir_imm_none(), param);
       }
-      if (wanted != saved_hint && out[index] != MIR_NONE && fn_ty_data(fn, wanted)->kind == MK_OPT &&
+      if (wanted != saved_hint && out[index] != MIR_NONE && fn_ty_data(fn, wanted)->is_opt &&
           fn_val_ty(fn, out[index]) == fn_ty_data(fn, wanted)->elem) {
         out[index] = mir_b_opt_some(&fn->b, out[index], wanted);
       }
@@ -452,7 +455,7 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
   const MirTyData *data = fn_ty_data(fn, ty);
   if (data->kind == MK_LIST) {
     MirValue cap = mir_b_iconst(&fn->b, 0);
-    if (call->arg_count == 1 && fn_val_kind(fn, args[0]) == MK_OPT) {
+    if (call->arg_count == 1 && fn_ty_data(fn, fn_val_ty(fn, args[0]))->is_opt) {
       const MirValue asked = mir_b_opt_get(&fn->b, args[0], MIR_UINT64);
       const MirValue limit = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = (int64_t)1 << 27}, MIR_UINT64);
       const MirValue capped = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_UGT, asked, limit), limit, asked);

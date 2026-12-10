@@ -1,4 +1,4 @@
-/* Unit test of core/alloc.h: blocks round-trip through the default (mimalloc) allocator. */
+/* Unit test of core/alloc.h: blocks round-trip through the default allocator. */
 #include <stdio.h>
 
 #include "base/alloc.h"

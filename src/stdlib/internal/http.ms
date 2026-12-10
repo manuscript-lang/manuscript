@@ -41,7 +41,7 @@ export extern fn msstd_curl_client_decompress(c NativeHttpClient) Bool
 
 export extern fn msstd_curl_transfer_start(
 	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
-	send_body, has_deadline Bool, deadline_ns Int
+	send_body, has_deadline Bool, deadline_ns UInt
 ) NativeCurlTransfer!
 
 export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes
@@ -87,8 +87,6 @@ export extern fn msstd_serve_rt_conn_hijack(conn Int) NativeConnection
 export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeConnection?!
 
 export extern fn ms_serve_realtime_seconds() Int
-
-export extern fn ms_sched_now() Int
 
 export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
 

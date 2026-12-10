@@ -123,9 +123,6 @@ extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 extern fn msrt_native_failed(status UInt8) Void
 
-// Puts `value` first in `list`, which takes it.
-export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
-
 // Exchanges the elements at `i` and `j` of `list`.
 export extern fn msrt_list_swap[T](var list List[T], i, j UInt) Void
 
@@ -137,23 +134,14 @@ export extern fn msrt_list_pop[T](var list List[T]) T?
 
 // Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
 // caller;
-// `msrt_list_insert_check` is called first.
+// the compiler checks `index` first.
 export extern fn msrt_list_insert[T](var list List[T], index UInt, move value T) Void
-
-// Whether `index` can take an insert into a list of `length` elements; faults when not.
-extern fn msrt_list_insert_check(length, index UInt) Void
 
 // Replaces the element at `index` of `list` with `value`, which `list` takes.
 export extern fn msrt_list_set[T](var list List[T], index UInt, move value T) Void
 
-// Whether `index` is inside a list of `length` elements; faults when not.
-extern fn msrt_list_set_check(length, index UInt) Void
-
 // Replaces the element at `index` of `list` with `value` and returns the old element.
 export extern fn msrt_list_replace[T](var list List[T], index UInt, move value T) T
-
-// As `msrt_list_set_check`, for `replace`.
-extern fn msrt_list_replace_check(length, index UInt) Void
 
 // Replaces `count` elements of `list` from `start` with those of `replacement`, which
 // the call consumes.
@@ -655,12 +643,6 @@ extern fn msrt_string_to_bytes(hold s String) Bytes
 
 // The bytes of `s`, borrowed from `s`.
 extern fn msrt_string_view_bytes(hold s String) &Bytes
-
-// The byte offset of the first `v` in `a`, or none.
-extern fn msrt_string_index_of(hold a, v String) UInt?
-
-// The byte offset of the last `v` in `a`, or none.
-extern fn msrt_string_last_index_of(hold a, v String) UInt?
 
 // `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
 extern fn msrt_int_to_string_radix(value, radix Int) String?

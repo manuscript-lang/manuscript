@@ -22,11 +22,10 @@ import (
 	arguments, change_directory, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary, write_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
-	system_info from "@std/os/system.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 	seconds from "@std/time.ms",
 
-	env, tool_ms, use_stats_runtime from "./lib.ms",
+	cpu_jobs, env, tool_ms, use_stats_runtime from "./lib.ms",
 )
 
 type LeakCheckOptions {
@@ -250,7 +249,7 @@ fn run_leak_check(options LeakCheckOptions) Int! {
 	// Each program runs in its own process, so the sweep splits across one worker per
 	// CPU (LEAK_JOBS overrides). Workers share the scratch directory, which is only the
 	// working directory of the child processes.
-	var jobs = system_info().cpu_count
+	var jobs = cpu_jobs()
 	n := env("LEAK_JOBS", "").parse_int()
 	if n != null { jobs = n }
 	if jobs < 1 { jobs = 1 }

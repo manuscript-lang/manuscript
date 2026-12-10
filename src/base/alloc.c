@@ -1,7 +1,6 @@
-/* Owns the allocator hook and the mimalloc default (see alloc.h). */
+/* Owns the allocator hook and the default allocator, base/heap.h (see alloc.h). */
 #include "base/alloc.h"
 
-#include <mimalloc.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #ifdef MS_STATS
@@ -10,12 +9,13 @@
 #endif
 
 #include "base/fatal.h"
+#include "base/heap.h"
 
 /* The one other mutable global of base besides the fatal handler: set once before threads. */
 static const MsAllocator *installed = NULL;
 
 /* Whether any hook or live-byte tracking is on. Without one the allocation functions are the counters and
- * the mimalloc call: no indirect call, no atomic add of a zero delta. */
+ * the heap call: no indirect call, no atomic add of a zero delta. */
 #ifdef MS_STATS
 static _Atomic bool hooked = true; /* the counting runtime tracks live blocks from the first allocation */
 #else
@@ -23,15 +23,11 @@ static _Atomic bool hooked = false;
 #endif
 static void refresh_hooked(void);
 
-static void *mimalloc_allocate(size_t size) { return mi_malloc(size); }
-static void *mimalloc_reallocate(void *block, size_t size) { return mi_realloc(block, size); }
-static void mimalloc_release(void *block) { mi_free(block); }
-
-static const MsAllocator mimalloc_allocator = {mimalloc_allocate, mimalloc_reallocate, mimalloc_release};
+static const MsAllocator heap_allocator = {ms_heap_alloc, ms_heap_realloc, ms_heap_free};
 
 #ifdef MS_STATS
 /* MS_ALLOC_LIBC=1 (the counting runtime only): blocks come from libc malloc, so valgrind and the libc heap checks see
- * every use after free, double free and read of uninitialized memory that mimalloc's own pages would hide. */
+ * every use after free, double free and read of uninitialized memory that the heap's own pages would hide. */
 static void *libc_allocate(size_t size) { return malloc(size); }
 static void *libc_reallocate(void *block, size_t size) { return realloc(block, size); }
 static void libc_release(void *block) { free(block); }
@@ -49,7 +45,7 @@ static const MsAllocator *current(void) {
 #ifdef MS_STATS
   if (use_libc) return &libc_allocator;
 #endif
-  return &mimalloc_allocator;
+  return &heap_allocator;
 }
 
 static void *checked(void *block) {
@@ -74,7 +70,7 @@ static void count(size_t size) {
   counted_bytes += (int64_t)size;
 }
 
-/* The live bytes: the usable size of every mimalloc block handed out less those freed. The sum is striped over
+/* The live bytes: the usable size of every heap block handed out less those freed. The sum is striped over
  * cache-line padded counters, each thread adding to its own stripe, so threads do not contend; a block freed on
  * another thread than the one that made it leaves one stripe negative, and only the sum is meaningful. */
 enum { LIVE_STRIPES = 64 };
@@ -85,7 +81,7 @@ typedef struct LiveStripe {
 #endif
 } LiveStripe;
 static LiveStripe live_stripes[LIVE_STRIPES];
-/* Tracking costs a mi_usable_size call per allocation and free, so it runs only in a program that can ask for the
+/* Tracking costs a ms_heap_usable call per allocation and free, so it runs only in a program that can ask for the
  * figure (ms_alloc_track_live, called from the constructor of the unit that answers it). */
 static _Atomic bool tracking = false;
 static _Atomic unsigned next_stripe;
@@ -94,20 +90,6 @@ static _Thread_local LiveStripe *my_stripe = NULL;
 void ms_alloc_track_live(void) {
   atomic_store_explicit(&tracking, true, memory_order_relaxed);
   refresh_hooked();
-}
-
-/* mimalloc is built with MI_NO_GETENV (cmake/targets/third_party.cmake): reading each of its ~60 options from the
- * environment scanned every variable per option, about 500K instructions in every process. The two options a person
- * sets to look at the allocator are read here, once, before the first allocation. */
-__attribute__((constructor(101))) static void read_allocator_environment(void) {
-  static const struct {
-    const char *name;
-    mi_option_t option;
-  } settable[] = {{"MIMALLOC_SHOW_STATS", mi_option_show_stats}, {"MIMALLOC_VERBOSE", mi_option_verbose}};
-  for (size_t i = 0; i < sizeof settable / sizeof settable[0]; i++) {
-    const char *value = getenv(settable[i].name);  // NOLINT(concurrency-mt-unsafe): runs before main
-    if (value != NULL) mi_option_set(settable[i].option, value[0] == '0' ? 0 : 1);
-  }
 }
 
 static void refresh_hooked(void) {
@@ -221,8 +203,9 @@ void ms_alloc_counts_reset(void) {
 #endif
 
 static int64_t usable(const void *block) {
-  if (block == NULL || installed != NULL || !atomic_load_explicit(&tracking, memory_order_relaxed)) return 0;
-  return (int64_t)mi_usable_size(block);
+  if (block == NULL || installed != NULL || use_libc || !atomic_load_explicit(&tracking, memory_order_relaxed))
+    return 0;
+  return (int64_t)ms_heap_usable(block);
 }
 
 int64_t ms_alloc_live_bytes(void) {
@@ -235,7 +218,7 @@ void *ms_alloc(size_t size) {
   if (!atomic_load_explicit(&hooked, memory_order_relaxed)) {
     counted_allocations++;
     counted_bytes += (int64_t)size;
-    return checked(mi_malloc(size));
+    return checked(ms_heap_alloc(size));
   }
   count(size);
   void *block = checked(current()->allocate(size));
@@ -249,12 +232,12 @@ void *ms_alloc_zeroed(size_t size) {
   if (!atomic_load_explicit(&hooked, memory_order_relaxed)) {
     counted_allocations++;
     counted_bytes += (int64_t)size;
-    return checked(mi_zalloc(size));
+    return checked(ms_heap_alloc_zeroed(size));
   }
   if (installed == NULL && !use_libc) {
-    /* mimalloc knows when a block comes from fresh pages that are already zero, so it skips the clearing. */
+    /* The heap knows when a block comes from fresh pages that are already zero, so it skips the clearing. */
     count(size);
-    void *fresh = checked(mi_zalloc(size));
+    void *fresh = checked(ms_heap_alloc_zeroed(size));
     live_add(usable(fresh));
     block_add(1);
     trace_alloc(fresh);
@@ -269,7 +252,7 @@ void *ms_realloc(void *block, size_t size) {
   if (!atomic_load_explicit(&hooked, memory_order_relaxed)) {
     counted_allocations++;
     counted_bytes += (int64_t)size;
-    return checked(block == NULL ? mi_malloc(size) : mi_realloc(block, size));
+    return checked(ms_heap_realloc(block, size));
   }
   count(size);
   const int64_t before = usable(block);
@@ -285,7 +268,7 @@ void *ms_realloc(void *block, size_t size) {
 
 void ms_free(void *block) {
   if (!atomic_load_explicit(&hooked, memory_order_relaxed)) {
-    mi_free(block); /* accepts NULL */
+    ms_heap_free(block); /* accepts NULL */
     return;
   }
   if (block != NULL) {

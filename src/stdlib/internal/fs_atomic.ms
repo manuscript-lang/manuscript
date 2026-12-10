@@ -69,7 +69,7 @@ fn leading_scalars(text String, count UInt) String {
 export fn fs_replace_atomically(link String, data Bytes) Void! {
 	path := through_links(link)
 	existing := stat(path)
-	var mode = 420
+	var mode UInt = 420
 	if info := existing { mode = info.permissions }
 
 	stamp := now()
@@ -99,7 +99,7 @@ export fn fs_replace_atomically(link String, data Bytes) Void! {
 // Writes, syncs, closes and renames the temporary file, removing it when any step
 // fails.
 fn finish_atomic(
-	move file FileHandle, temporary, path String, data Bytes, mode Int?
+	move file FileHandle, temporary, path String, data Bytes, mode UInt?
 ) Void! {
 	var out = file
 	var prepared = out.write(data)

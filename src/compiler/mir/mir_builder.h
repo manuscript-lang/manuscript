@@ -135,6 +135,7 @@ MirValue mir_b_iconst(MirBuilder *builder, int64_t value);
 MirValue mir_b_bconst(MirBuilder *builder, bool value);
 MirValue mir_b_unit(MirBuilder *builder);
 MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue right); /* typed like `left` */
+MirValue mir_b_shift(MirBuilder *builder, MirShift kind, MirValue left, MirValue right); /* typed like `left` */
 
 /* `icmp`; ordered comparison of UInt64 operands uses `MCC_ULT..MCC_UGE`. */
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);
@@ -210,16 +211,10 @@ static inline void mir_b_drop_if_owned(MirBuilder *b, MirValue v) {
     mir_b_drop(b, v);
   }
 }
-static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeDisown, v, mir_imm_none(), MIR_NONE); }
+static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeMark, v, mir_imm_int(MSM_DISOWN), MIR_NONE); }
 static inline void mir_b_forget(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Forget, v, mir_imm_none(), MIR_NONE); }
 static inline MirValue mir_b_clone(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue mir_b_move_out(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_MoveOut, v, mir_imm_none(), ty); }
-static inline MirValue mir_b_opt_is_some(MirBuilder *b, MirValue opt) { return mir_b_emit1(b, MOP_OptIsSome, opt, mir_imm_none(), MIR_BOOL); }
-static inline MirValue mir_b_opt_get(MirBuilder *b, MirValue opt, MirTy elem) { return mir_b_emit1(b, MOP_OptGet, opt, mir_imm_none(), elem); }
-static inline MirValue mir_b_opt_some(MirBuilder *b, MirValue v, MirTy opt) { return mir_b_emit1(b, MOP_OptSome, v, mir_imm_none(), opt); }
-static inline MirValue mir_b_opt_view(MirBuilder *b, MirValue v, MirTy opt) { return mir_b_emit1(b, MOP_OptView, v, mir_imm_none(), opt); }
-static inline MirValue mir_b_opt_none(MirBuilder *b, MirTy opt) { return mir_b_emit0(b, MOP_OptNone, mir_imm_none(), opt); }
-static inline MirValue mir_b_opt_unbox(MirBuilder *b, MirValue opt, MirTy elem) { return mir_b_emit1(b, MOP_OptUnbox, opt, mir_imm_none(), elem); }
 static inline MirValue mir_b_type_desc(MirBuilder *b, MirTy ty) { return mir_b_emit0(b, MOP_TypeDesc, mir_imm_ty(ty), MIR_PTR); }
 static inline MirValue mir_b_type_get(MirBuilder *b, MirValue v, uint32_t def, uint32_t f, MirTy ty) {
   return mir_b_emit1(b, MOP_TypeGet, v, mir_imm_field(def, f), ty);
@@ -236,6 +231,22 @@ static inline MirValue mir_b_alt_take(MirBuilder *b, MirValue v, uint32_t alt, u
 }
 static inline MirValue mir_b_alt_load_or_take(MirBuilder *b, MirValue v, uint32_t alt, uint32_t k, uint32_t f, MirTy ty, bool owns) {
   return mir_b_emit1(b, owns ? MOP_AltTake : MOP_AltGet, v, mir_imm_altfield(alt, k, f), ty);
+}
+/* `T?` is the alternative `none | some(T)`: these build and read it with the ordinary alternative operations. */
+#define MIR_OPT_NONE 0u
+#define MIR_OPT_SOME 1u
+static inline uint32_t mir_b_opt_alt(const MirBuilder *b, MirTy opt) { return mir_ty_data(b->module, opt)->id; }
+static inline MirValue mir_b_opt_is_some(MirBuilder *b, MirValue opt) {
+  return mir_b_icmp(b, MCC_NE, mir_b_alt_tag(b, opt), mir_b_iconst(b, MIR_OPT_NONE));
+}
+static inline MirValue mir_b_opt_get(MirBuilder *b, MirValue opt, MirTy elem) {
+  return mir_b_alt_get(b, opt, mir_b_opt_alt(b, mir_b_ty(b, opt)), MIR_OPT_SOME, 0, elem);
+}
+static inline MirValue mir_b_opt_some(MirBuilder *b, MirValue v, MirTy opt) { return mir_b_emit1(b, MOP_AltNew, v, mir_imm_case(mir_b_opt_alt(b, opt), MIR_OPT_SOME), opt); }
+static inline MirValue mir_b_opt_view(MirBuilder *b, MirValue v, MirTy opt) { return mir_b_emit1(b, MOP_AltView, v, mir_imm_case(mir_b_opt_alt(b, opt), MIR_OPT_SOME), opt); }
+static inline MirValue mir_b_opt_none(MirBuilder *b, MirTy opt) { return mir_b_emit0(b, MOP_AltNew, mir_imm_case(mir_b_opt_alt(b, opt), MIR_OPT_NONE), opt); }
+static inline MirValue mir_b_opt_unbox(MirBuilder *b, MirValue opt, MirTy elem) {
+  return mir_b_emit1(b, MOP_AltUnbox, opt, mir_imm_altfield(mir_b_opt_alt(b, mir_b_ty(b, opt)), MIR_OPT_SOME, 0), elem);
 }
 static inline void mir_b_alt_release(MirBuilder *b, MirValue v, uint32_t alt, uint32_t k, uint32_t mask) {
   (void)mir_b_emit1(b, MOP_AltRelease, v, mir_imm_altmask(alt, k, mask), MIR_NONE);

@@ -1,3 +1,0 @@
-# A BigInt compares by value inside a list, a map or an optional
-
-A BigInt is one shared handle word. Its type descriptor had no equality, so `[a] == [b]`, map and optional equality compared handles and two equal numbers held in separate objects were unequal; `==` on a bare BigInt (a native call) and on a record field (a direct call) were right, which hid it. Lowering now gives the value object class the same descriptor glue as records (`ensure` in `lower_types.c`): `eq` is `==` and `hash` calls `msstd_bigint_hash` (sign and digits). There is no runtime shape walk for equality or hashing. BigInt is still not `Hashable`, so no map key reaches the hash. Fixture: `bigint-equal-inside-collections`.

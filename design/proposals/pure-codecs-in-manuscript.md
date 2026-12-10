@@ -14,7 +14,7 @@
 ## Motivation
 
 - C in `src/runtime/std/` that is pure data in, data out: `url*.c` 1,244 lines, `html_entity.c` 757, `encoding.c` 426, `json_*.c` about 2,100, `bigint.c`/`bignum.c`/`decimal.c` about 1,700. Libraries that need the OS (fs, net, process, time, crypto, tls, http) are out of scope.
-- The path, HTML tokenizer, CSV, XML, template, PEM, MIME and ChaCha/BLAKE2 ports are done and meet the speed rule ([path](../wiki/stdlib-design/path-text-is-manuscript-and-only-the-glob-matcher-stays-native.md), [html](../wiki/benchmarks-and-performance/a-ms-html-parser-matches-rust-with-int-tables-and-a-flat-tree.md)). The recipe is proven; these libraries are what is left.
+- The path, HTML tokenizer, CSV, XML, template, PEM, MIME and ChaCha/BLAKE2 ports are done and meet the speed rule (path, html). The recipe is proven; these libraries are what is left.
 - Baseline for stage 1 (measured, `4ebec175`, release `ms`, Linux x86-64, 3 runs): 600,000 rounds of `parse` + `format` + `encode_component` over three URLs take 1,507 to 1,535 ms, about 2.5 us a round.
 
 ## Detailed design

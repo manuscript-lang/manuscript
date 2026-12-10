@@ -315,8 +315,8 @@ static void bf_probe(MirBuilder *b, MirValue p, MirValue repeated, MirValue from
   MirValue y = ob_int(b, MOP_IAdd, ob_int(b, MOP_And, x, low7), low7);
   y = ob_int(b, MOP_And, ob_or(b, y, x), high);
   const MirValue t = ob_int(b, MOP_Xor, y, high);
-  const MirValue tz = mir_b_emit1(b, MOP_Ctz, t, mir_imm_none(), MIR_INT);
-  const MirValue found_at = mir_b_binop(b, MOP_IAdd, from, ob_int(b, MOP_IAdd, ob_int(b, MOP_Ushr, tz, 3), off));
+  const MirValue tz = mir_b_emit1(b, MOP_BitCount, t, mir_imm_kind(MBC_CTZ), MIR_INT);
+  const MirValue found_at = mir_b_binop(b, MOP_IAdd, from, ob_int(b, MOP_IAdd, ob_shift(b, MSH_USHR, tz, 3), off));
   mir_b_br_if(b, ob_icmp_k(b, MCC_EQ, t, 0), miss, miss_args, nmiss, hit, &found_at, 1);
 }
 

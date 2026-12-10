@@ -1,6 +1,6 @@
 # Repository guidance
 
-Manuscript is a statically typed, natively compiled language implemented in C (`src/`). The earlier Rust implementation was deleted (`660429d4` in git history). Source `.ms` files are parsed, checked, and compiled to native executables.
+Manuscript is a statically typed, natively compiled language implemented in C (`src/`). Its vision ([VISION.md](VISION.md)): above all fast (to compile and to run) and safe, with deterministic tooling that helps agents write correct, fast programs. The earlier Rust implementation was deleted (`660429d4` in git history). Source `.ms` files are parsed, checked, and compiled to native executables.
 
 ## Start each session
 
@@ -17,17 +17,12 @@ Domain checklists live in the wiki: read the [compiler](design/wiki/compiler/com
 | Task or affected surface | Read |
 | --- | --- |
 | Simplification, duplicated behavior, unnecessary work, or hard-to-follow layers | [simplify](skills/simplify/SKILL.md), then the affected wiki checklists |
-| Syntax, types, calls, imports, interfaces, language semantics | [language-design](skills/language-design/SKILL.md) |
+| Syntax, types, calls, imports, interfaces, language semantics, design proposals | [language-design](skills/language-design/SKILL.md) |
 | Tutorials, exact rules, generated API reference, Hugo book/publication, docs revamps, landing page, onboarding | [documentation](skills/documentation/SKILL.md) |
-| Package organization, dependency policy, pins, CI, releases, repository cleanup | [repository-maintenance](skills/repository-maintenance/SKILL.md) |
-| Writing or revising a design proposal | [author-proposal](skills/author-proposal/SKILL.md) |
-| Opening or updating a pull request | [create-pr](skills/create-pr/SKILL.md) |
-| Filing or rewriting an issue | [create-issue](skills/create-issue/SKILL.md) |
-| Adding or revising a benchmark and its Rust, Go and C ports | [add-benchmark](skills/add-benchmark/SKILL.md) |
-| Slow CI, a `Time budget` warning, adding a test | [ci-time](skills/ci-time/SKILL.md) |
-| Fixing a GitHub issue | [fix-issue](skills/fix-issue/SKILL.md) |
+| Package organization, dependency policy, pins, CI and slow CI, releases, repository cleanup | [repository-maintenance](skills/repository-maintenance/SKILL.md) |
+| Opening or updating a pull request, filing or fixing a GitHub issue | [create-pr](skills/create-pr/SKILL.md) |
 | "Bug bash" of an area | [bug-bash](skills/bug-bash/SKILL.md), then the affected wiki checklists |
-| "Perf bash", perf gaps and perf issues | [perf-bash](skills/perf-bash/SKILL.md) |
+| "Perf bash", perf gaps, adding a benchmark | [perf-bash](skills/perf-bash/SKILL.md) |
 
 ## Repository layout
 
@@ -39,14 +34,14 @@ Domain checklists live in the wiki: read the [compiler](design/wiki/compiler/com
 
 ## Shared guidance and checks
 
-- Standing owner rules live once in [standing project rules](design/wiki/repository/standing-project-rules-from-the-owner.md) (no new dependencies without asking, no GPL/LGPL, speed as fast as C with general passes, checked-C benchmarks, specific errors, in-process LLVM + Cranelift Debug + child `lld`, PR auto-merge, platform parity, workarounds, Manuscript first, one-owner memory model, glibc 2.28 floor, minimal cross-thread state, no language-comparison tables).
+- Standing owner rules live once in [standing project rules](design/wiki/repository/standing-project-rules-from-the-owner.md): vision, design, dependencies and toolchain, process (read before any PR).
 - Every PR (including agent-harness PRs): follow [create-pr](skills/create-pr/SKILL.md), use its four-section body (Problem, Proposed change, Alternatives considered, Testing), open ready for review, and enable squash auto-merge. One problem per PR: combine tightly coupled stages into one PR, and stack independent follow-ups when waiting on CI. Search open PRs and issues first so work is not duplicated.
-- Before any cross-package restructure or new representation/layer/pass, write a proposal in `design/proposals/` (80–150 lines) with [author-proposal](skills/author-proposal/SKILL.md), validate it, and have an independent skeptical reviewer subagent challenge the evidence and do-nothing case before implementing. Ship the proposal in its implementing PR, never as a proposal-only PR. Ask the owner before changing language or user-visible behavior; keep held PRs unmerged with auto-merge off until released.
+- Before any cross-package restructure or new representation/layer/pass, write a proposal in `design/proposals/` (80–150 lines) with [language-design](skills/language-design/SKILL.md#writing-a-proposal), validate it, and have an independent skeptical reviewer subagent challenge the evidence and do-nothing case before implementing. Ship the proposal in its implementing PR, never as a proposal-only PR. Ask the owner before changing language or user-visible behavior; keep held PRs unmerged with auto-merge off until released.
 - Perf benchmarks: keep Manuscript, Rust, Go, and C versions matched in algorithm, data layout, and concurrency; prefer realistic workloads over single-primitive stress probes; compare speed only with Rust, C, or Go (Python is for correctness only); use many runs (median) or `valgrind --tool=callgrind`.
 - Root-cause fixes only: never special-case a name, op shape, benchmark, test, or fixture ([rule](design/wiki/repository/fixes-address-the-root-cause-not-a-name-or-shape.md)). Do not consult other models for decisions or reviews; bring choices to the owner.
-- Issues: add the `in progress` label before fixing, remove it on merge, and verify every fixed issue closes ([fix-issue](skills/fix-issue/SKILL.md)). Workarounds get an issue naming the removal condition and are deleted once fixed on `main`.
+- Issues: add the `in progress` label before fixing, remove it on merge, and verify every fixed issue closes ([create-pr](skills/create-pr/SKILL.md#issues)). Workarounds get an issue naming the removal condition and are deleted once fixed on `main`.
 - Platform parity: Linux, macOS, and Windows stay at parity. Never skip, gate, or no-op a test on a platform without owner approval. PRs run Linux only while `main` runs all six platforms, so dispatch `.github/workflows/ci.yml` (`platforms: all`) on the branch for platform-sensitive changes.
-- PR CI budget (strict): two Linux jobs (`linux-amd64`, `linux-arm64`) in `.github/workflows/ci.yml` build `cmake --preset ci` and run `ctest`, `lint`, `repo-check`, `docs-check`, `conform`, and `count-check` under 600 s (`Time budget` fails over 600 s; `dist-smoke` runs on `main` and manual dispatches). No sharding or skipping; new tests must fit by cutting redundant work, not shrinking inputs ([ci-time](skills/ci-time/SKILL.md), [budget details](design/wiki/repository/pull-request-ci-has-a-ten-minute-budget.md)).
+- PR CI budget (strict): two Linux jobs (`linux-amd64`, `linux-arm64`) in `.github/workflows/ci.yml` build `cmake --preset ci` and run `ctest`, `lint`, `repo-check`, `docs-check`, `conform`, and `count-check` under 600 s (`Time budget` fails over 600 s; `dist-smoke` runs on `main` and manual dispatches). No sharding or skipping; new tests must fit by cutting redundant work, not shrinking inputs ([CI time](skills/repository-maintenance/SKILL.md#ci-time), [budget details](design/wiki/repository/pull-request-ci-has-a-ten-minute-budget.md)).
 - Fault exit statuses are C-style (`MS_EXIT_ABORT` 134, 139 for stack overflow / OOM; `src/abi/fault.h`). Never write literal `67` in code, tests, or docs.
 - Nested `match` is an anti-pattern (`make repo-check` enforces MSL107 in source and Markdown fences). Keep flows flat with early returns, `?`, or small helpers ([flat match flow](documentation/core-language/control-flow/pattern-matching.md#keep-match-flow-flat)).
 - Shared skills live in `skills/` (`.agents/skills/` and `.claude/skills/` link to them); keep discovery links synchronized. `AGENTS.md` is the sole guidance source (`CLAUDE.md` holds only `@AGENTS.md`). [skills/README.md](skills/README.md) documents catalog upkeep.

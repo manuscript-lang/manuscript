@@ -323,6 +323,71 @@ bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimiz
   return ok;
 }
 
+/* A division whose divisor is a constant other than 0 (and -1 for signed) cannot fault; the back end folds the check. */
+static bool divisor_constant_safe(const MirFunc *func, const MirInst *inst) {
+  if (inst->op != MOP_UDivChk && inst->op != MOP_URemChk && inst->op != MOP_SDivChk && inst->op != MOP_SRemChk) {
+    return false;
+  }
+  const bool is_signed = inst->op == MOP_SDivChk || inst->op == MOP_SRemChk;
+  for (size_t b = 0; b < func->blocks.len; b++) {
+    const MirInstList *insts = &func->blocks.ptr[b].insts;
+    for (size_t i = 0; i < insts->len; i++) {
+      const MirInst *def = &insts->ptr[i];
+      if (inst->nargs < 2 || def->res != inst->args[1] || def->op != MOP_IConst || def->imm.tag != MI_INT) continue;
+      return def->imm.i != 0 && (!is_signed || def->imm.i != -1);
+    }
+  }
+  return false;
+}
+
+/* Prints one site as `file:line: function: what not proved`, by the site's own file (a body may come from another file).
+ * False when the site has no source line or its file is not under `only`. */
+static bool fault_site_line(const MirModule *module, MirLoc loc, MsSpan fname, const char *what, MsSpan only,
+                            MsStrBuild *out) {
+  if (mir_loc_none(loc) || loc.file >= module->files.len) return false;
+  const MsSpan file = module->files.ptr[loc.file];
+  size_t at = 0;
+  if (only.len != 0 && !ms_span_find(file, only, &at)) return false;
+  ms_strbuild_printf(out, "%.*s:%u: %.*s: %s%s\n", (int)file.len, file.ptr, loc.line, (int)fname.len, fname.ptr, what,
+                     what[0] == 'f' ? "" : " not proved");
+  return true;
+}
+
+/* The fault sites the optimizer could not prove unreachable: a checked operation (overflow, division, index, narrowing)
+ * left in an optimized function, or a path that ends in a fault. A function with none cannot fault for any input. */
+bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool tests, MsSpan only, MsStrBuild *out,
+                       MsStrBuild *why) {
+  MirModule module;
+  mir_module_init(&module);
+  bool ok = lower_module(program, entry_module, tests, false, &module, why);
+  const MirPipelineOptions pipeline = {.verify = true, .checks = true};
+  ok = ok && mir_pipeline_prepare(&module, &pipeline, why) && mir_optimize(&module, true, why);
+  uint32_t unproved = 0, clean = 0;
+  for (size_t f = 0; ok && f < module.funcs.len; f++) {
+    const MirFunc *func = &module.funcs.ptr[f];
+    if (func->glue) continue;
+    const MsSpan fname = ms_names_span(&module.names, func->name);
+    uint32_t sites = 0;
+    for (size_t b = 0; b < func->blocks.len; b++) {
+      const MirBlockData *block = &func->blocks.ptr[b];
+      for (size_t i = 0; i < block->insts.len; i++) {
+        const MirInst *inst = &block->insts.ptr[i];
+        if (!mir_op_has_fault_site(inst->op) || divisor_constant_safe(func, inst)) continue;
+        sites += fault_site_line(&module, inst->loc, fname, mir_op_info[inst->op].name, only, out) ? 1u : 0u;
+      }
+      if (block->term.kind == MT_FAULT) sites += fault_site_line(&module, block->term_loc, fname, "fault reachable", only, out) ? 1u : 0u;
+    }
+    unproved += sites;
+    size_t at = 0;
+    const bool in_scope = only.len == 0 || (func->loc.file < module.files.len &&
+                                            ms_span_find(module.files.ptr[func->loc.file], only, &at));
+    clean += sites == 0 && in_scope ? 1 : 0;
+  }
+  if (ok) ms_strbuild_printf(out, "%u unproved fault sites; %u functions with none\n", unproved, clean);
+  mir_module_free(&module);
+  return ok;
+}
+
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir,
                    MsStrBuild *why) {
   MirModule module;

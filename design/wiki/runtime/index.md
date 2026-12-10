@@ -2,71 +2,22 @@
 
 # Runtime
 
-Cancellation, cleanup, resources, networking, promises, and test helpers.
+Cancellation, scheduling, memory, networking, stdlib rules and test helpers.
 
-- [A closed standard stream is reopened before the runtime opens descriptors](a-closed-standard-stream-is-reopened-before-the-runtime-opens-descriptors.md): `ms_sys_standard_streams_open` runs first in `msrt_start`.
-- [A block freed after its allocating thread ended reads as a leak](a-block-freed-after-its-thread-ended-reads-as-a-leak.md): workers wait for the net loop before exiting.
-- [The process entry names no optional module](the-process-entry-names-no-optional-module.md): optional runtime modules register hooks on first use.
-- [Timed waits are a deadline with a meaning or an event, never a poll](timed-waits-are-deadlines-with-a-meaning-or-an-event.md): event-driven waits rather than polling loops.
-- [A busy queue must not poll descriptors on every task switch](a-busy-queue-must-not-poll-descriptors-on-every-task-switch.md): poll descriptors every `POLL_EVERY` (32) switches rather than every switch.
-- [A temporary `stdout()` stream must not flush on close](a-temporary-stdout-stream-must-not-flush-on-close.md): flush at exit, `flush()`, spawn, stderr, or fault, not on temporary close.
-- [Time zones come from one bundled database that `zone.ms` reads](time-zones-come-from-one-bundled-database-read-in-manuscript.md): `tzdata.bin` across Linux, macOS, and Windows; rebuild with `tools/tzdata/pack.c`.
-- [Image codecs are pure Manuscript and allocate only after validating the header](image-codecs-are-pure-manuscript-and-allocate-after-validating.md): `@std/image` codecs validate headers and limits before allocating.
-- [BigInt power estimates do not prove a result fits](bigint-power-estimates-do-not-prove-a-result-fits.md): check exact size after estimating bounds.
-- [Linux programs link glibc unless `--static` is asked](linux-programs-link-glibc-unless-static-is-asked.md): glibc 2.28 stub linking by default; static musl only with `--static`.
-- [Streams wait in the source and stages pull directly](streams-wait-in-the-source-and-stages-pull-directly.md): pull-based `Source`/`Sink`/`Transform` streams.
-- [A deferred read runs on the waiter's stack, so its parks must honor the waiter's deadline](a-deferred-read-runs-on-the-waiters-stack-so-parks-must-honor-its-deadline.md): socket/wait parks honor the waiter's deadline.
-- [An inline blocking call starves posts from other threads](an-inline-blocking-call-starves-posts-from-other-threads.md): `ms_fs_run` runs inline only when alone or `ms_task_others_stalled()`; never widen to joining tasks.
-- [Waiting for many promises takes each one as it finishes](waiting-for-many-promises-takes-each-one-as-it-finishes.md): `wait_all` uses an internal wait group and sequence-ordered queue.
-- [Cross-thread promise cost is the sleep and wake, not the mail lock](cross-thread-promise-cost-is-the-sleep-and-wake-not-the-mail-lock.md): lock-free wake path plus short spin.
-- [Task stacks are 512 KiB slots in 256 MiB regions](task-stacks-are-512-kib-slots-in-256-mib-regions.md): guarded slots with segment growth up to 511 segments; no stack hibernation in C.
-- [A dying receiver is taken by a MIR pass after `lastuse`](a-dying-receiver-is-taken-by-a-mir-pass-after-lastuse.md): `// ms: takes_self` reuses dying string/bytes buffers.
-- [Generic natives read and build values through a shape table, not per-type lowering](generic-natives-read-and-build-values-through-shape-tables.md): flat shape tables drive repr, JSON stringify, and decode.
-- [A runtime builder makes compiler-laid-out values through a thunk, not a copy of the layout](a-runtime-builder-makes-compiler-laid-out-values-through-a-t.md): untyped `parse` builds `JsonValue` directly.
-- [The cancel sweep cancels each test at every park](cancel-sweep-cancels-every-park.md): `make cancel-sweep` cancels at each park and checks for live blocks.
-- [Scheduler stress mode sends every promise to another thread](scheduler-stress-mode-sends-every-promise-to-another-thread.md): `MS_SCHED_STRESS=1` (compiled in C `start.c`) and `make stress-sched`.
-- [Faults and cancels leave by return](faults-and-cancels-leave-by-return.md): `unwinding` byte and `fn_unwind_exit`; no cleanup stack or `longjmp`.
-- [Cancellation is a host-level flag, not a per-loop poll](cancellation-is-a-host-level-flag-not-a-per-loop-poll.md): global cancel flag + per-task `unwinding` byte.
-- [Collection order, failure modes, and stdio cancellation are decided](collection-order-failure-modes-and-stdio-cancellation-are-de.md): insertion-ordered `Map`/`Set` with `Hashable`/`Equal`.
-- [Collections are constructed from lists, not chained mutation](collections-are-constructed-from-lists-not-chained-mutation.md): ``Set[Int]([3, 1, 2])`` builds from a list.
-- [CSV writer defaults can erase a single empty field](csv-writer-defaults-can-erase-a-single-empty-field.md): distinguish zero fields from one empty field.
-- [Faults and test failures reach the CLI as a record](faults-and-test-failures-reach-the-cli-as-a-record.md): structured `MS_FAULT_RECORD` output.
-- [Test helper rules](test-helper-rules.md): test plans, fixtures, fault assertions, and helpers.
-- [Host API names do not establish units or write guarantees](host-api-names-do-not-establish-units-or-write-guarantees.md): host uptime and clock guarantees.
-- [HTTP and networking rules](http-and-networking-rules.md): content-type inference, redirects, transfer coding, interruption, and shutdown.
-- [Cookie expiry uses cookie-date tokens](cookie-expiry-uses-cookie-date-tokens.md): RFC 6265 cookie-date expiry validation.
-- [Native constructor arguments need not be readable fields](native-constructor-arguments-need-not-be-readable-fields.md): `Bytes(values List[Int])` vs `values() List[Int]`.
-- [Native transformations need output implementation evidence](native-transformations-need-output-implementation-evidence.md): `Set.map` and `Map.map_keys` resolve output scope descriptors.
-- [Reactor progress must not depend on the scheduler going idle](reactor-progress-must-not-depend-on-the-scheduler-going-idle.md): service timers/I/O/posts at task switches without blocking.
-- [Resilience helpers live in `@std/concurrency/resilience.ms`](resilience-helpers-live-in-concurrency-resilience.md): plain `.ms` `retry`, `rate_limiter`, `CircuitBreaker`, `map_concurrent`, and `Throttle`.
-- [`main` skips plain frees at exit, and the stack limit lives in the region](main-exit-skips-plain-frees-and-the-stack-limit-lives-in-the-region.md): `msrt_exit_frees`, `STACK_LIMIT_CELL`, `@checks`/`@keeps`, and `make leak-check`.
-- [Small map slots are copied inline, not by `memcpy`](small-map-slots-are-copied-inline-not-by-memcpy.md): inline slot copies up to ten words.
-- [A promise is a queue entry until something must switch to it](a-promise-is-a-queue-entry-until-something-switches-to-it.md): queue-first scheduling, `UNITY_GROUP scheduling`, and `caller_frame()` sites.
-- [YAML parser rules](yaml-parser-rules.md): plain colons, implicit keys, folding, and comments.
-- [Runtime and stdlib change checklist](runtime-and-stdlib-change-checklist.md): C runtime, ABI, ownership, cancellation, and stdlib rules.
-- [File locks poll in Manuscript, and best-effort cleanup binds its Result](file-locks-poll-in-manuscript-and-cleanup-results-are-bound.md): `try_lock` polling and explicit cleanup binding.
-- [Exclusive tree copies reject the destination before traversal](exclusive-tree-copies-reject-before-traversal.md): reject conflicting destination before traversing source.
-- [Text helpers: String methods in `.ms`, conversions in `@std/text.ms`](text-helpers-live-in-string-ms-methods-and-a-text-module.md): `src/stdlib/core/string.ms`, `@std/text.ms`, quote/regex rules.
-- [A pipe carries resources by move](a-pipe-carries-resources-by-move.md): `Pipe[T]` requires no `Clonable` bound.
-- [Concurrency is promises and pipes only](concurrency-is-promises-and-pipes-only.md): promises, `Pipe`, `for x in stream`, and `serve`.
-- [Large write payloads take a pool permit before the copy](large-write-payloads-take-a-pool-permit-before-the-copy.md): `pool::admit` bounds in-flight large copies.
-- [A Bytes view is a cap-zero borrow that is never freed](a-bytes-view-is-a-cap-zero-borrow-never-freed.md): `Bytes.view` borrows without copying; `slice` copies.
-- [A pipe read needs no promise when a value is queued](a-pipe-read-needs-no-promise-when-a-value-is-queued.md): fast path for queued `PipeSource.next`.
-- [XML comments validate content at every parser site](xml-comments-validate-content-at-every-parser-site.md)
-- [Template numbers preserve exact JSON values](template-numbers-preserve-exact-json-values.md): exact coefficient/exponent comparison without `Float` rounding.
-- [A listener serves on its own thread unless connections are accepted unbound](a-listener-serves-on-its-own-thread-unless-connections-are-accepted-unbound.md): `accept_pending` + `Placement.Spread`.
-- [A pinned stream keeps every promise on its thread, so workers must spread](a-pinned-stream-keeps-every-promise-on-its-thread-so-workers-must-spread.md): `PromiseOptions(placement: Placement.Spread)`.
-- [Perf paths need a macOS and Windows equivalent](perf-paths-need-a-macos-and-windows-equivalent.md): functional parity across Linux, macOS, and Windows.
-- [ChaCha and BLAKE2 stay in Manuscript](chacha-and-blake2-stay-in-manuscript.md): keep in `.ms` and improve general compiler/runtime paths.
-- [The lock-free pipe lane is unused and enabling it gains nothing](the-lock-free-pipe-lane-is-unused-and-enabling-it-gains-nothing.md): `pipe()` uses the locked lane.
-- [A libm function binds directly under its C name, unless `native_ops` lowers it to an instruction](a-libm-function-binds-directly-unless-the-compiler-lowers-it.md): `internal/libm.ms`; `ms-op` natives stay.
-- [An extern declared `T!` is a native with a u8 status and trailing out slots](an-extern-that-returns-a-result-is-a-u8-status-plus-out-slots.md): `status` + `// ms: status` mappings in `core.ms`.
-- [The C runtime takes idle HTTP connections by claiming their finished read](c-runtime-takes-idle-connections-by-claiming-their-finished-read.md): move finished reads on stalled threads via `http_serve_rt.c`.
-- [A BigInt compares by value inside a list, a map or an optional](a-bigint-compares-by-value-inside-collections.md): descriptor/shape walk compares BigInt values.
-- [A rebind test takes its port from the kernel for the protocol it rebinds](a-test-that-rebinds-a-port-takes-one-from-the-kernel-per-protocol.md): allocate ephemeral ports per protocol.
-- [UTF-8 validation retries the ASCII word check after every scalar](utf8-validation-retries-the-ascii-word-check-after-every-scalar.md): rejected validation and `ascii_decode` fast paths, with numbers.
-- [Set and Bool-map inserts copy the entry by constant size](set-and-bool-map-inserts-copy-the-entry-by-constant-size.md): constant-size Int/String insert paths in `map.c`; 460 M to 281 M instructions.
-- [Frame tables are made at the first report, not at start-up](frame-tables-are-made-at-the-first-report.md): lazy join/sort; 12 ms off every run of a large program.
-- [A token is a latch; a wait word is not](a-token-is-a-latch-and-a-wait-word-is-not.md): token waits keep early posts and several callers rely on it; do not swap them for word parks without per-caller state.
-- [One shared I/O loop is not worth it](one-shared-io-loop-is-not-worth-it.md): merging stop, child and watcher loops into the net loop saves ~230 lines and costs spawn parallelism and Windows pipe safety.
-- [A split stdlib parser builds its public enum through a generic interface](a-split-stdlib-parser-builds-its-public-enum-through-a-generic-interface.md): YAML parser modules are generic over a `Build` interface; map-parameter iteration, `var` interface parameters and aliases cost or crash.
+- [runtime-and-stdlib-change-checklist.md](runtime-and-stdlib-change-checklist.md): core rules for `src/runtime/`, `src/abi/` and `src/stdlib/*.ms`.
+- [cancellation-and-faults.md](cancellation-and-faults.md): faults and cancels leave by return, fault records and exit statuses.
+- [cancel-sweep-cancels-every-park.md](cancel-sweep-cancels-every-park.md): `make cancel-sweep` rules and its false-leak traps.
+- [scheduler-and-promises.md](scheduler-and-promises.md): promise queue, wakes, waits, reactor progress, no polling waits.
+- [task-stacks-are-512-kib-slots-in-256-mib-regions.md](task-stacks-are-512-kib-slots-in-256-mib-regions.md): stack slots, growth, guards, deep drops.
+- [an-inline-blocking-call-starves-posts-from-other-threads.md](an-inline-blocking-call-starves-posts-from-other-threads.md): when file jobs may run inline.
+- [pipes-and-streams.md](pipes-and-streams.md): pipe moves, stream model, pipe performance, stdout flushing.
+- [memory-and-startup.md](memory-and-startup.md): exit frees, Bytes views, take passes, startup linking, platform parity.
+- [large-write-payloads-take-a-pool-permit-before-the-copy.md](large-write-payloads-take-a-pool-permit-before-the-copy.md): pool admission before copying payloads.
+- [linux-programs-link-glibc-unless-static-is-asked.md](linux-programs-link-glibc-unless-static-is-asked.md): glibc 2.28 floor and musl `--static`.
+- [natives-and-abi.md](natives-and-abi.md): status externs, libm, shape tables, native ownership rules.
+- [http-and-networking.md](http-and-networking.md): HTTP rules, llhttp, connection moves, TLS, network tests.
+- [files-and-io.md](files-and-io.md): locks, atomic writes, copy, writer drain, host contracts.
+- [stdlib-data-formats.md](stdlib-data-formats.md): YAML, XML, CSV, JSON template and image codec rules.
+- [stdlib-text-numbers-collections.md](stdlib-text-numbers-collections.md): strings, time zones, BigInt, collection decisions.
+- [test-helpers.md](test-helpers.md): `ms test` runner decisions, fixtures, fault assertions.
+- [the-heap-is-8-mib-segments-with-per-thread-pages.md](the-heap-is-8-mib-segments-with-per-thread-pages.md): in-tree allocator design; large blocks grow in place.

@@ -187,7 +187,7 @@ static void alt_retag(ClCx *cx, const MirInst *inst, bool to_variant) {
   clx_copy_run(cx, inst->res, 1, inst->args[0], 1, (uint32_t)to.len - 1);
 }
 
-bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {
+bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_AltNew:
@@ -195,8 +195,13 @@ bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {
     const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, inst->res));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     const uint32_t case_index = inst->imm.b;
+    const bool unit = fields->case_start[case_index + 1] == fields->case_start[case_index];
     if (shape->alt == MIR_ALT_BOXED) {
-      if (fields->case_start[case_index + 1] == fields->case_start[case_index]) {
+      if (unit && shape->niche == MIR_NICHE_CELL) {
+        clx_set(cx, inst->res, 0, clx_const(cx, 0));
+        return true;
+      }
+      if (unit) {
         const uint32_t sym = mir_data_unit(cx->mod->data, inst->imm.a, case_index);
         if (sym == MIR_NONE) { cx->why = "alt.new without a unit block"; return false; }
         clx_set(cx, inst->res, 0, cl_data_addr(cx->fb, cx->mod->syms[sym]));
@@ -205,7 +210,7 @@ bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {
       uint32_t *offsets = mir_block_offsets(cx->arena, shape);
       const cl_val base = clx_alloc(cx, mir_mem_layout(shape->block, NULL).size);
       clx_set(cx, inst->res, 0, base);
-      cl_store(cx->fb, CL_NOTRAP, clx_const(cx, case_index), base, (int32_t)offsets[0]);
+      if (shape->niche == MIR_NICHE_NONE) cl_store(cx->fb, CL_NOTRAP, clx_const(cx, case_index), base, (int32_t)offsets[0]);
       const uint32_t first = fields->case_start[case_index];
       for (uint32_t f = first; f < fields->case_start[case_index + 1]; f++) {
         for (uint32_t l = 0; l < fields->fields[f].nleaves; l++) {
@@ -216,11 +221,16 @@ bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
     const MsSpan leaves = clx_value_leaves(cx, inst->res);
-    clx_set(cx, inst->res, 0, clx_reg_type((MirLeaf)leaves.ptr[0]) == CL_I8 ? cl_iconst(cx->fb, CL_I8, case_index)
-                                                                             : clx_const(cx, case_index));
-    for (uint32_t l = 1; l < leaves.len; l++) {
+    uint32_t l = 0;
+    if (shape->niche == MIR_NICHE_NONE) {
+      clx_set(cx, inst->res, 0, clx_reg_type((MirLeaf)leaves.ptr[0]) == CL_I8 ? cl_iconst(cx->fb, CL_I8, case_index)
+                                                                               : clx_const(cx, case_index));
+      l = 1;
+    }
+    for (; l < leaves.len; l++) {
       uint32_t operand = 0, source = 0;
       if (mir_alt_slot_source(fields, case_index, l, &operand, &source)) clx_copy_leaf(cx, inst->res, l, inst->args[operand], source);
+      else if (shape->niche == MIR_NICHE_STR && l == 1) clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)NONE_STRING_WORD));
       else clx_zero_leaf(cx, inst->res, l, (MirLeaf)leaves.ptr[l]);
     }
     return true;
@@ -242,10 +252,25 @@ bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   }
-  case MOP_AltTag:
-    if (mir_shape(cx->layouts, clx_value_type(cx, inst->args[0]))->alt != MIR_ALT_BOXED) clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-    else clx_set(cx, inst->res, 0, cl_load(cx->fb, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 0));
+  case MOP_AltTag: {
+    cl_fn *f = cx->fb;
+    const MirValue src = inst->args[0];
+    const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, src));
+    cl_val tag;
+    if (shape->niche == MIR_NICHE_STR) {
+      const cl_val word = cl_bxor(f, clx_get(cx, src, 1), clx_const(cx, (int64_t)NONE_STRING_WORD));
+      tag = cl_cast(f, CL_UEXTEND, CL_I64, cl_icmp(f, CL_NE, cl_bor(f, clx_get(cx, src, 0), word), clx_const(cx, 0)));
+    } else if (shape->niche != MIR_NICHE_NONE) {
+      tag = cl_cast(f, CL_UEXTEND, CL_I64, cl_icmp(f, CL_NE, clx_get(cx, src, 0), clx_const(cx, 0)));
+    } else if (shape->alt == MIR_ALT_BOXED) {
+      tag = cl_load(f, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 0);
+    } else {
+      tag = clx_get(cx, src, 0);
+      if (clx_reg_type((MirLeaf)shape->leaves.ptr[0]) == CL_I8) tag = cl_cast(f, CL_UEXTEND, CL_I64, tag);
+    }
+    clx_set(cx, inst->res, 0, tag);
     return true;
+  }
   case MOP_AltPlain: {
     const MirTyData *from = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]));
     const MirTyData *to = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
@@ -257,49 +282,6 @@ bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_AltBorrow: alt_retag(cx, inst, true); return true;
-  case MOP_OptNone:
-    clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
-    if (mir_is_str_like(cx->layouts, clx_value_type(cx, inst->res))) clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)NONE_STRING_WORD));
-    return true;
-  case MOP_OptIsSome: {
-    cl_fn *f = cx->fb;
-    const MirValue src = inst->args[0];
-    const MsSpan leaves = clx_value_leaves(cx, src);
-    if (mir_is_str_like(cx->layouts, clx_value_type(cx, src))) {
-      cl_val tag = cl_bxor(f, clx_get(cx, src, 1), clx_const(cx, (int64_t)NONE_STRING_WORD));
-      clx_set(cx, inst->res, 0, cl_icmp(f, CL_NE, cl_bor(f, clx_get(cx, src, 0), tag), clx_const(cx, 0)));
-    } else if (leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_I64) {
-      clx_set(cx, inst->res, 0, cl_icmp(f, CL_NE, clx_get(cx, src, 0), clx_const(cx, 0)));
-    } else {
-      clx_copy_leaf(cx, inst->res, 0, src, 0);
-    }
-    return true;
-  }
-  case MOP_OptSome:
-  case MOP_OptView: {
-    const MirTy inner = mir_ty_data(cx->module, clx_value_type(cx, inst->res))->elem;
-    if (mir_layouts_opt_boxed(cx->layouts, inner)) {
-      const MsSpan leaves = clx_leaves(cx, inner);
-      const cl_val base = clx_alloc(cx, mir_mem_layout(leaves, NULL).size);
-      clx_set(cx, inst->res, 0, base);
-      if (leaves.len != 0) clx_leaves_at(cx, inst->args[0], base, false);
-      return true;
-    }
-    uint32_t at = 0;
-    if (mir_opt_has_flag(cx->layouts, clx_value_type(cx, inst->res))) {
-      clx_set(cx, inst->res, 0, cl_iconst(cx->fb, CL_I8, 1));
-      at = 1;
-    }
-    clx_copy_run(cx, inst->res, at, inst->args[0], 0, (uint32_t)clx_value_leaves(cx, inst->args[0]).len);
-    return true;
-  }
-  case MOP_OptGet: {
-    const MirTy inner = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->elem;
-    if (mir_layouts_opt_boxed(cx->layouts, inner)) clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true);
-    else clx_copy_run(cx, inst->res, 0, inst->args[0], mir_opt_has_flag(cx->layouts, clx_value_type(cx, inst->args[0])) ? 1 : 0,
-                      (uint32_t)clx_value_leaves(cx, inst->res).len);
-    return true;
-  }
   default: *handled = false; return true;
   }
 }
@@ -424,7 +406,7 @@ static bool lower_instruction(ClCx *cx, const MirInst *inst) {
   if (!handled) ok = clx_checked_op(cx, inst, &handled);
   if (!handled) ok = clx_record_op(cx, inst, &handled);
   if (!handled) ok = clx_data_op(cx, inst, &handled);
-  if (!handled) ok = clx_option_op(cx, inst, &handled);
+  if (!handled) ok = clx_alt_op(cx, inst, &handled);
   if (!handled) ok = clx_list_op(cx, inst, &handled);
   if (!handled) ok = clx_closure_op(cx, inst, &handled);
   if (!handled) ok = clx_iface_op(cx, inst, &handled);

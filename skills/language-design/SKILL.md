@@ -5,6 +5,8 @@ description: Design or review Manuscript language, standard-library, runtime, co
 
 # Language design
 
+Chinmay's words: "no special casing, everything cleanly handled by language rules and semantics"; "one obvious way, consistent naming"; "present design decisions with before/after `.ms` examples showing both alternatives"; "bring me only real forks." Language choices serve fast and safe first, then agents writing correct code: errors are specific and say what to write instead, lints teach the idiom, and the same input always gives the same answer. Ownership is one owner, borrow by default, no hidden copies.
+
 Use for semantic rules or proposals to add/remove syntax and language concepts. Apply the taste rules below and read [language lessons](../../design/wiki/language/index.md).
 
 - Start with a concrete program that is hard to express; try existing functions, types, matching, and scoped cleanup before adding a concept.
@@ -37,3 +39,12 @@ Chinmay's design preferences for Manuscript:
 - Keep lowering straightforward (`mir`, in-process LLVM for Release, Cranelift `emit_cl` for Debug, child `lld`, small C runtime) and target parity with checked C; validate perf gains by measurement before adding complexity.
 - Keep docs terse, single-home, Manuscript-only (no Node/JS/Go/Python/Rust comparison tables), and document every stdlib `type` with a class comment and example; keep `ms fmt` zero-config and keywords contextual where unambiguous (`continue` as a field).
 - Present design decisions with before/after `.ms` code examples showing both alternatives.
+
+## Writing a proposal
+
+Start from [TEMPLATE.md](../../design/proposals/TEMPLATE.md) ([when one is required](../../design/proposals/README.md)); ship it in its implementing PR as `design/proposals/<kebab-name>.md`, never alone. Aim for 80 to 150 lines and no new syntax, type or keyword by default.
+
+- Learn first: `extensions/agent-skill/SKILL.md`, the `documentation/core-language/` pages, the nearest `src/stdlib/*.ms` (`ms search`), and earlier proposals for decisions and rejected ideas, not syntax. Quote any user decision you rely on; a reversal goes in Open questions.
+- Sections: Metadata (Status with date, commit and review verdict), Summary (about 50 words), Motivation (one repro or measurement), Detailed design (the rule once, precisely), Components touched (table with a test each), Alternatives considered (do nothing, smallest version, runner-up, with evidence), then Stages and Open questions only when needed. Label claims measured, verified (`file:line`) or hypothesis. Cut history, restated context, walkthroughs the code will show.
+- Every `.ms` example passes `ms check` on current main (stub added APIs and mark them); a rejected example shows the real diagnostic.
+- List each new concept, name, flag and pass and delete what an existing mechanism covers. Have the independent skeptical reviewer in [AGENTS.md](../../AGENTS.md) read the file, record its verdict, then run `make repo-check`.

@@ -242,7 +242,7 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
     const MirTy ty = fn_val_ty(&fn, values[at]);
     const MirMode mode = (MirMode)reserved.params[at].mode;
     const MsParam *written = at - 1 < lambda.expr->u.lambda.params.len ? lambda.expr->u.lambda.params.ptr[at - 1] : NULL;
-    if (written != NULL && written->def != NULL && fn_ty_data(&fn, ty)->kind == MK_OPT && ty != decl_ty) {
+    if (written != NULL && written->def != NULL && fn_ty_data(&fn, ty)->is_opt && ty != decl_ty) {
       fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, decl_ty, mode == MM_MOVE ? MM_MOVE : MM_BORROW);
       lifted[at] = true;
       continue;
@@ -346,7 +346,7 @@ static bool adapt_argument(LowerFn *fn, Adapter *a, uint32_t at, MsTy to_checked
   const bool gives = mir_owns(to->owned, at), takes = mir_owns(from->owned, at);
   if (from->args[at] != to->args[at]) {
     const MirTyData *want = mir_ty_data(cx->module, from->args[at]), *have = mir_ty_data(cx->module, to->args[at]);
-    if (want->kind == MK_OPT && want->elem == to->args[at]) {
+    if (want->is_opt && want->elem == to->args[at]) {
       const bool plain = !mir_needs_drop(cx->module, to->args[at]);
       if (!plain && ((takes && !gives) || (!takes && !gives && mir_ty_opt_boxed(cx->module, to->args[at])))) {
         a->args[at + 1] = mir_b_opt_some(&inner->b, mir_b_clone(&inner->b, a->values[at + 1], to->args[at]), from->args[at]);
@@ -358,7 +358,7 @@ static bool adapt_argument(LowerFn *fn, Adapter *a, uint32_t at, MsTy to_checked
       return true;
     }
     if (to->args[at] == MIR_PTR && from->args[at] != MIR_PTR && !takes) { a->args[at + 1] = mir_b_load(&inner->b, a->values[at + 1], from->args[at]); return true; }
-    if (have->kind == MK_OPT && have->elem == from->args[at]) {
+    if (have->is_opt && have->elem == from->args[at]) {
       a->args[at + 1] = mir_b_opt_get(&inner->b, a->values[at + 1], from->args[at]);
       if (takes && mir_needs_drop(cx->module, from->args[at])) a->args[at + 1] = mir_b_clone(&inner->b, a->args[at + 1], from->args[at]);
       if (gives && mir_needs_drop(cx->module, to->args[at]) && a->ndropped < 16) a->dropped[a->ndropped++] = a->values[at + 1];
@@ -437,7 +437,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     const uint32_t i = order[step];
     const MirTy pty = data->args[i];
     const MsExpr *w = written_args[i];
-    if (w == NULL && facts && fact->args[i].source == MS_ARG_DEFAULT && (bound_params != NULL || fn_ty_data(fn, pty)->kind != MK_OPT)) {
+    if (w == NULL && facts && fact->args[i].source == MS_ARG_DEFAULT && (bound_params != NULL || fn_ty_data(fn, pty)->is_opt == false)) {
       const LowerOuterEnv caller = fn_env_capture(fn);
       fn->default_call = fact; fn->default_args = args + 1; fn->default_params = bound_params;
       fn->default_vars = bound_vars; fn->default_self = bound_recv; fn->default_has_self = bound_recv != MIR_NONE;
@@ -448,7 +448,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     }
     if (w == NULL && facts && fact->args[i].source == MS_ARG_MISSING_VALUE) {
       args[i + 1] = fn_missing_value(fn, expr->pos);
-      if (args[i + 1] != MIR_NONE && fn_ty_data(fn, pty)->kind == MK_OPT) args[i + 1] = fn_opt_some(fn, args[i + 1], pty);
+      if (args[i + 1] != MIR_NONE && fn_ty_data(fn, pty)->is_opt) args[i + 1] = fn_opt_some(fn, args[i + 1], pty);
       if (args[i + 1] == MIR_NONE) return MIR_NONE;
       continue;
     }
@@ -461,8 +461,8 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       args[i + 1] = fn_expr(fn, w, moves ? LW_MOVE : LW_BORROW);
       if (!moves && args[i + 1] != MIR_NONE) args[i + 1] = fn_closing_temporary(fn, expr, i, w, args[i + 1]);
       const MirTyData *p = fn_ty_data(fn, pty);
-      if (args[i + 1] != MIR_NONE && p->kind == MK_OPT && fn_val_ty(fn, args[i + 1]) == p->elem) {
-        args[i + 1] = fn_emit1(fn, moves ? MOP_OptSome : MOP_OptView, args[i + 1], mir_imm_none(), pty);
+      if (args[i + 1] != MIR_NONE && p->is_opt && fn_val_ty(fn, args[i + 1]) == p->elem) {
+        args[i + 1] = fn_emit1(fn, moves ? MOP_AltNew : MOP_AltView, args[i + 1], mir_imm_case(mir_b_opt_alt(&fn->b, pty), MIR_OPT_SOME), pty);
       }
       if (moves && args[i + 1] != MIR_NONE && step + 1 < data->nargs &&
           (w->kind == MS_E_CALL || w->kind == MS_E_LIST || (w->kind == MS_E_NAME && ms_facts_use(fn->facts, w->id) == MS_USE_MOVE))) {

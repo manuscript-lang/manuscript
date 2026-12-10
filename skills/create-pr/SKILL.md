@@ -1,35 +1,26 @@
 ---
 name: create-pr
-description: Open or update a Manuscript pull request whose body states the problem, the proposed change, the alternatives considered, and how it was tested.
+description: Open or update a Manuscript pull request (four-section body, batched, auto-merge, self-reviewed), and file or fix GitHub issues.
 ---
 
-# Create a pull request
+# Pull requests and issues
 
-Use when opening a PR or rewriting a PR body. Run the checks from [development checks](../../documentation/contributing/development.md) first; [manuscript-change](../manuscript-change/SKILL.md) covers tracing the change.
+Chinmay's standing asks: each PR "describes the problem it's solving, the proposed change, alternatives considered"; "get the PRs merged on green CI"; fewer, larger PRs; explain it simply, with code examples; find the root cause, no patch fixes.
 
-## Body
+## The PR
 
-Use these four sections, in this order, then Documentation and Compatibility lines only where they apply. A harness-required attribution block or footer goes around the sections (marker lines first, footer last) and never replaces them: a Summary-only body does not satisfy this skill.
+1. **Batch.** One problem per PR, but combine related and tightly coupled changes into one larger PR. Search open PRs and issues first so work is not duplicated. Stack an independent follow-up on the open branch instead of waiting on CI.
+2. **Self-review before opening.** Read the whole diff, ideally with an independent reviewer subagent that has not seen your reasoning, for: guessed limits or depth caps, special cases, logic duplicated across LLVM and Cranelift, raw `malloc`/`free`, skipped or frozen tests, leaks, files over 1000 lines. Fix what it finds and note findings in Testing.
+3. **Body, four sections, in plain short sentences with code examples** (attribution lines the harness requires go around them): **Problem** (what is wrong, who hits it, a concrete trigger); **Proposed change** (the behavior that changes and why it fixes the problem); **Alternatives considered** (including doing nothing, and why each lost); **Testing** (each new test by name and what it pins, commands run with results, what was not run).
+4. **Prove claims.** Link source, tests or output. Perf claims carry before/after numbers; behavior claims carry a repro. Mark inference as inference. Flag API, diagnostic or artifact changes and migration. Keep wiki pages and skills in sync when the change touches them.
+5. **Open ready for review, never a draft, and enable squash auto-merge in the same step.** The owner does not review PRs. Title: imperative, specific, under about 70 characters.
+6. **Keep it green.** Watch CI, merge `main` on conflicts, fix failures from the cause and never skip or disable a test. PRs run Linux only; for platform-sensitive changes dispatch `.github/workflows/ci.yml` with `platforms: all` ([why](../../design/wiki/repository/pr-checks-skip-windows-so-dispatch-the-full-matrix.md)). If Chinmay holds a PR, turn auto-merge off and say so.
+7. **Stacked PRs:** auto-merge cannot be enabled on a PR based on another PR's branch. After the lower PR squash-merges, rebase onto `main` dropping old commits (`git rebase --onto origin/main <old base>`), retarget, then enable auto-merge.
+8. **Report back simply:** the result first, then the problem, fix and choice in short sentences.
 
-1. **Problem**: what is wrong or missing, who hits it, and a concrete trigger (input, command, or diagnostic). Not a restatement of the diff.
-2. **Proposed change**: what the PR does and why that fixes the problem. Name the behavior that changes, not every file touched.
-3. **Alternatives considered**: other approaches, including doing nothing, and why each was rejected. If none were viable, say why. Do not invent strawmen.
-4. **Testing**: list each new or changed test by name and what it verifies (the behavior or regression it pins). Then the commands run with results. State what was not run and why. If no tests were added, say why none apply.
+## Issues
 
-## Rules
+- **Filing:** search first and link duplicates. One problem per issue; a title under about 70 characters naming the symptom. Body: Problem with the smallest repro that runs as written, Expected vs actual with exact output, Proposed direction, Alternatives. Keep facts apart from hypotheses.
+- **Fixing:** confirm it is a real bug (an issue that does not make sense is closed, not built); add the `in progress` label; reproduce on `main`; fix the root cause in the general layer; a workaround needs its own issue naming its removal condition; test at the layer that fails; open the PR with `Fixes #N`. After merge, remove the label, close and verify every fixed issue, and delete obsolete workarounds.
 
-- One problem per PR. Split unrelated fixes.
-- Title: imperative, specific, under about 70 characters.
-- Claims need evidence: link source, tests, or output. Say when something is inferred.
-- Flag public API, diagnostic, manifest, or artifact changes and any migration.
-- Keep skills, `design/wiki/` pages, and discovery links in sync when the change touches them (see [manuscript-change](../manuscript-change/SKILL.md#record-durable-lessons)).
-- Self-review before opening: read the whole diff (an independent reviewer subagent that has not seen your reasoning is best) for guessed limits, special cases, duplicated backend logic, raw `malloc`/`free`, frozen or skipped tests, leaks, and files over 1000 lines. Put what it found, and what you changed because of it, in the Testing section ([rule](../../design/wiki/repository/standing-project-rules-from-the-owner.md)).
-- Do not merge with failing checks. Fix the cause; never skip or disable a test.
-
-## Merging
-
-- Open every PR ready for review, not as a draft, and enable squash auto-merge in the same step so it lands when required checks pass; do not merge by hand while checks are pending. The owner does not review PRs; an independent reviewer subagent challenges a structural proposal before implementation (see [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks)).
-- Auto-merge only waits for green CI, so keep the PR green: watch it, merge or rebase `main` on conflicts, and fix failures from the cause rather than re-running.
-- PRs run the Linux legs only; the other platform legs run on `main` after merge. For a host-specific change, dispatch `.github/workflows/ci.yml` on the branch with `platforms: all` ([why](../../design/wiki/repository/pr-checks-skip-windows-so-dispatch-the-full-matrix.md)).
-- If the user holds a PR, turn off its auto-merge and say so.
-- Stacked PRs: auto-merge cannot be enabled on a PR whose base is another PR's branch. When the lower PR squash-merges, rebase the next one onto `main` dropping the old commits (`git rebase --onto origin/main <old base>`), retarget it to `main`, then enable auto-merge. Check every open PR for conflicts after each merge.
+Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md).

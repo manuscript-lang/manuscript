@@ -9,10 +9,11 @@
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
   case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU: case MOP_ArrayGet:
-  case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
-  case MOP_BytesLit: case MOP_ConstView: case MOP_OptView: case MOP_AltPlain: case MOP_OptNone:
+  case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
+  case MOP_BytesLit: case MOP_ConstView: case MOP_AltPlain:
     return true;
-  case MOP_Conv: return mir_ty_data(module, mir_value_ty(func, inst->res))->kind == MK_OPT;
+  case MOP_AltNew: return inst->nargs == 0; /* a case with no payload owns nothing */
+  case MOP_Conv: return mir_ty_is_opt(module, mir_value_ty(func, inst->res));
   case MOP_Undef: return inst->imm.tag == MI_INT && inst->imm.i == 1;
   case MOP_IfaceNew: return inst->imm.tag == MI_VTABLE && inst->imm.b != 0;
   case MOP_AltBorrow: case MOP_AltView: {
@@ -76,8 +77,8 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     if (inst->imm.tag == MI_VTABLE && inst->imm.b != 0) fill_modes(out, count, MM_BORROW);
     else one_moved(out, count, 0);
     return;
-  case MOP_OptSome: case MOP_Drop: case MOP_Forget: case MOP_ListRelease: case MOP_AltUnbox:
-  case MOP_AltRelease: case MOP_TypeRelease: case MOP_OptUnbox: case MOP_ListGrow:
+  case MOP_Drop: case MOP_Forget: case MOP_ListRelease: case MOP_AltUnbox:
+  case MOP_AltRelease: case MOP_TypeRelease: case MOP_ListGrow:
     one_moved(out, count, 0);
     return;
   case MOP_Put: case MOP_DropIf:
@@ -368,7 +369,7 @@ void mir_narrow_range(const MirModule *module, MirTy from, MirTy to, int64_t *lo
 bool mir_sized_result_range(const MirModule *module, const MirFunc *func, const MirInst *inst, int64_t *lo,
                             int64_t *hi) {
   switch ((MirOp)inst->op) {
-  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_INegChk: case MOP_UAddChk:
+  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_UAddChk:
   case MOP_USubChk: case MOP_UMulChk: case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk: break;
   default: return false;
   }
@@ -495,7 +496,7 @@ bool mir_func_is_raw(const MirFunc *func, bool *closes) {
     for (size_t i = 0; i < insts->len; i++) {
       const MirOp op = (MirOp)insts->ptr[i].op;
       if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd ||
-          op == MOP_ScopeDisown || op == MOP_ScopeUnpin || op == MOP_ScopeMark) {
+          op == MOP_ScopeMark) {
         raw = true;
         if (closes == NULL) return true;
         if (op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) *closes = true;

@@ -1,11 +1,14 @@
 // conform: tags=stdlib,tier-stdlib
 // conform: phase=run
-import big_int_of_int from "@std/math/math.ms"
-import memory_usage from "@std/os/system.ms"
+import (
+	big_int_of_int from "@std/math/math.ms",
+	memory_usage from "@std/os/system.ms",
+)
 
 // A BigInt temporary a statement only reads is freed after its last use, also in the
-// program entry. `lastuse` once treated it as a handle that may close something, so each
-// one stayed live to the end of `main` and its drop was repeated on every later unwind path.
+// program entry. `lastuse` once treated it as a handle that may close something, so
+// each one stayed live to the end of `main` and its drop was repeated on every later
+// unwind path.
 fn main() Void {
 	one := big_int_of_int(1)
 	before := memory_usage().get().resident
@@ -25,7 +28,8 @@ fn main() Void {
 	n := one.shift_left(16000000 + 14).get().sign()
 	o := one.shift_left(16000000 + 15).get().sign()
 	p := one.shift_left(16000000 + 16).get().sign()
-	grown := memory_usage().get().resident - before
+	now := memory_usage().get().resident
+	grown := if now > before { now - before } else { 0 }
 	print(a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p)
 	print(grown < 12000000)
 }

@@ -155,8 +155,8 @@ static bool apply_unpin(ElCx *cx, ElState *state, MirValue value) {
 
 static bool apply_mark(ElCx *cx, ElState *state, const MirInst *inst) {
   const MirValue value = inst->args[0];
-  const bool refill = inst->imm.tag == MI_INT && (inst->imm.i == 2 || inst->imm.i == 3);
-  const ElSt next = inst->imm.tag == MI_INT && inst->imm.i == 1 ? EL_CLOSED : EL_LIVE;
+  const bool refill = inst->imm.tag == MI_INT && (inst->imm.i == MSM_REFILL || inst->imm.i == MSM_LEND);
+  const ElSt next = inst->imm.tag == MI_INT && inst->imm.i == MSM_CLOSE ? EL_CLOSED : EL_LIVE;
   ElSt kind = 0;
   if (!el_get(state, value, &kind)) return true;
   if (kind == EL_LIVE || kind == EL_CLOSED || kind == EL_MAYBE_CLOSED) { el_set(cx, state, value, next); return true; }
@@ -215,9 +215,10 @@ static void apply_scope_end(ElCx *cx, ElState *state, const MirInst *inst) {
 bool el_apply(ElCx *cx, ElState *state, const MirInst *inst) {
   ElSt kind = 0;
   switch ((MirOp)inst->op) {
-  case MOP_ScopeDisown: return apply_disown(cx, state, inst->args[0]);
-  case MOP_ScopeUnpin: return apply_unpin(cx, state, inst->args[0]);
-  case MOP_ScopeMark: return apply_mark(cx, state, inst);
+  case MOP_ScopeMark:
+    if (mir_is_scope_mark(inst, MSM_DISOWN)) return apply_disown(cx, state, inst->args[0]);
+    if (mir_is_scope_mark(inst, MSM_UNPIN)) return apply_unpin(cx, state, inst->args[0]);
+    return apply_mark(cx, state, inst);
   case MOP_ScopeOwn: {
     const MirValue value = inst->args[0];
     if (!el_get(state, value, &kind)) el_push(cx, state, value, EL_LIVE);
@@ -367,10 +368,10 @@ static MirBits named_values(MsArena *ma, const MirFunc *func) {
     const uint32_t stamp = (uint32_t)b + 1;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *inst = &insts->ptr[i];
-      const bool marker = inst->op == MOP_ScopeOwn || inst->op == MOP_ScopeMark || inst->op == MOP_ScopeUnpin ||
-                          inst->op == MOP_OptView || inst->op == MOP_AltPlain;
+      const bool marker = inst->op == MOP_ScopeOwn || (inst->op == MOP_ScopeMark && !mir_is_scope_mark(inst, MSM_DISOWN)) ||
+                          inst->op == MOP_AltView || inst->op == MOP_AltPlain;
       for (uint32_t a = 0; a < inst->nargs; a++) {
-        if (inst->op == MOP_ScopeDisown) here[inst->args[a]] = stamp;
+        if (mir_is_scope_mark(inst, MSM_DISOWN)) here[inst->args[a]] = stamp;
         if (marker || (inst->op == MOP_Put && here[inst->args[a]] != stamp)) mir_bits_set(&named, inst->args[a]);
       }
     }
@@ -497,7 +498,7 @@ static bool disowned_before(ElCx *cx, const MirBlock *order, uint32_t norder, co
     mir_bits_set(seen, current);
     const MirInstList *insts = &cx->f->blocks.ptr[current].insts;
     for (size_t i = 0; i < insts->len; i++) {
-      if ((insts->ptr[i].op == MOP_ScopeDisown || insts->ptr[i].op == MOP_ScopeUnpin) &&
+      if (mir_is_scope_release(&insts->ptr[i]) &&
           insts->ptr[i].args[0] == value) return true;
     }
     if (mir_preds_count(preds, current) != 1) break;
@@ -525,7 +526,7 @@ static void el_tags(ElCx *cx, const MirBlock *order, uint32_t norder, const MirP
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *inst = &insts->ptr[i];
-      if (inst->op == MOP_ScopeDisown || inst->op == MOP_ScopeUnpin) {
+      if (mir_is_scope_release(inst)) {
         mir_bits_set(&disowned, inst->args[0]);
         if (disowns[inst->args[0]] == NULL || disowns[inst->args[0]]->block != (MirBlock)b) {
           DisownAt *entry = MS_ARENA_NEW(cx->ma, DisownAt);
@@ -671,7 +672,7 @@ static bool block_states(ElCx *cx, const MirBlock *order, uint32_t norder, ElSta
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *in = &insts->ptr[i];
       if (in->op == MOP_ScopeOwn) el_set_vflag(cx, in->args[0], el_vflag(cx, in->args[0], EL_F_SEEN) ? EL_F_REOWNED : EL_F_SEEN);
-      else if (in->op == MOP_ScopeUnpin) { el_set_vflag(cx, in->args[0], EL_F_UNPINNED); any_unpinned = true; }
+      else if (mir_is_scope_mark(in, MSM_UNPIN)) { el_set_vflag(cx, in->args[0], EL_F_UNPINNED); any_unpinned = true; }
     }
   }
   for (size_t b = 0; any_unpinned && b < cx->f->blocks.len; b++) {

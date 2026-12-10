@@ -4,7 +4,7 @@
 
 Verified (2026-11-25 audit): none of the first-party C `memcpy` calls (about 440, in `base`, `runtime`, and the compiler's own data) copies a value a program owns; they build buffers, grow arrays and encode bytes. The copies that matter are the `llvm.memcpy` and `llvm.memmove` the emitter writes into generated code. `ms build --emit ir --opt ` shows them; `opt -O3` removes about half, and `tools/memcpy-check.ms` keeps a per-program budget (`tools/memcpy-budget.txt`).
 
-Justified: a wide value (more leaves than `wide_leaves`) lives in a stack cell, so a move between cells is a block copy: a record into an optional or result (`alt.new`, `opt.some`), a payload out of one (`alt.take`), a block argument on an edge, a return into `%sret`, a list element in or out. Each is the physical form of a language move.
+Justified: a wide value (more leaves than `wide_leaves`) lives in a stack cell, so a move between cells is a block copy: a record into an optional or result (`alt.new`), a payload out of one (`alt.take`), a block argument on an edge, a return into `%sret`, a list element in or out. Each is the physical form of a language move.
 
 Fixed: `x.f` on a record behind a pointer (a `var` receiver) lowered to `load T p; type.get T.f`, a copy of every leaf of `T` (112 bytes for `Lines`) to read one field. `opt_fieldload` (`opt_probe.c`) turns it into `ptr.field` plus a load of the field alone, when the loaded record is read only by `type.get`, nothing writes memory in between, and the field lies in the record's image as it lies alone.
 
@@ -15,7 +15,7 @@ The in-place build (`emit_wide_alias`) builds a wrapped payload at its place in 
 Stack cells (`emit_slot_pool`) never mix the two kinds of slot: one only loaded and stored at fixed offsets (`promotable` in `mir_depth.c`, which LLVM keeps in registers) and one whose address is data (picked by a `select`, offset by a run-time index, passed on). Sharing a cell with the second kind made every store to the first stay: the inlined string `==` kept both strings' words in memory on every compare (wordfreq -26% instructions once split). `opt_strfast` reads the words for the inline fast path from slots of their own for the same reason.
 
 Apply when: a change adds a block copy to emitted code, or `make memcpy-check` fails.
-Evidence: [opt_probe.c](../../../src/compiler/opt/opt_probe.c), [memcpy-check.ms](../../../tools/memcpy-check.ms), [a new owner takes a move or a written clone](a-new-owner-takes-a-move-or-a-written-clone-never-a-hidden-copy.md) for the language-level copy probe.
+Evidence: [opt_probe.c](../../../src/compiler/opt/opt_probe.c), [memcpy-check.ms](../../../tools/memcpy-check.ms), [a new owner takes a move or a written clone](ownership-moves-and-copies.md) for the language-level copy probe.
 Verify: `make memcpy-check`; `ms build --emit ir --opt bench/perf/programs/ms/ms.toml  | grep -c llvm.memcpy`.
 
 Round 3 review (csv, callgrind): libc `memcpy` is 5.7% of instructions and every caller is a data copy: list growth (`realloc`), owned strings from spans (`from_span`, `split` pieces, `append`). No generated-code copy is on a hot path. What remains in the optimised IR is the unwind path, which moves the state cell into a scratch cell and then drops that (`memcpy` then `drop`); dropping in place would save the copy but only code size. `make copy-check` reports the same 21 front-end copies as before this audit.

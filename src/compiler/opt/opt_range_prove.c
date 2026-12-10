@@ -28,7 +28,7 @@ static const MirTyData *rl_ty(const RgLen *c, MirValue v) { return mir_ty_data(c
 
 static bool rl_is_list(const RgLen *c, MirValue v) {
   const MirTyData *d = rl_ty(c, v);
-  return d->kind == MK_LIST || (d->kind == MK_OPT && mir_ty_data(c->m, d->elem)->kind == MK_LIST);
+  return d->kind == MK_LIST || (d->is_opt && mir_ty_data(c->m, d->elem)->kind == MK_LIST);
 }
 
 static const MirTypeDef *rl_def(const RgLen *c, MirValue v) {
@@ -181,10 +181,13 @@ static void rl_inst(RgLen *c, const MirInst *i) {
     const uint32_t slot = p != MIR_NONE ? rl_node(c, p, k) : MIR_NONE;
     if (slot != MIR_NONE && c->first_read[slot] == MIR_NONE) c->first_read[slot] = r;
     rl_edge(c, node, r);
-  } else if (rl_is_list(c, r) && i->op != MOP_OptNone) {
+  } else if (rl_is_list(c, r) && i->nargs > 0) {
+    const bool opt_flow = rl_ty(c, r)->is_opt || rl_ty(c, i->args[0])->is_opt;
     switch ((MirOp)i->op) {
-    case MOP_ListSetU: case MOP_MoveOut: case MOP_Clone: case MOP_OptSome:
-    case MOP_OptView: case MOP_Conv: case MOP_OptGet: case MOP_OptUnbox:
+    case MOP_AltNew: case MOP_AltView: case MOP_AltGet: case MOP_AltUnbox:
+      if (opt_flow) { rl_edge(c, i->args[0], r); return; }
+      break;
+    case MOP_ListSetU: case MOP_MoveOut: case MOP_Clone: case MOP_Conv:
       rl_edge(c, i->args[0], r);
       return;
     default: break;

@@ -495,21 +495,20 @@ static bool emit_marker(ElEm *em, uint32_t *cur, ElState *state, const MirInst *
   ElSt was = EL_LIVE;
   MirValue key = MIR_NONE;
   switch ((MirOp)inst->op) {
-  case MOP_ScopeDisown: {
-    const bool had = el_get(state, value, &was);
-    if (!el_apply(cx, state, inst)) return false;
-    if (el_is_slot_owner(cx, value) && had && (was == EL_LIVE || was == EL_CLOSED) && mh_has(&em->flagged, value)) {
-      (void)mh_put(cx->ma, &em->flags, value, em_bconst(em, *cur, false));
-    }
-    return true;
-  }
-  case MOP_ScopeUnpin: return el_apply(cx, state, inst);
   case MOP_ScopeMark: {
-    const bool lend = inst->imm.i == 3, refill = inst->imm.i == 2 || lend;
+    if (mir_is_scope_mark(inst, MSM_UNPIN)) return el_apply(cx, state, inst);
     const bool had = el_get(state, value, &was);
+    if (mir_is_scope_mark(inst, MSM_DISOWN)) {
+      if (!el_apply(cx, state, inst)) return false;
+      if (el_is_slot_owner(cx, value) && had && (was == EL_LIVE || was == EL_CLOSED) && mh_has(&em->flagged, value)) {
+        (void)mh_put(cx->ma, &em->flags, value, em_bconst(em, *cur, false));
+      }
+      return true;
+    }
+    const bool lend = inst->imm.i == MSM_LEND, refill = inst->imm.i == MSM_REFILL || lend;
     const bool moved = had && (was == EL_MOVED || was == EL_MAYBE || was == EL_CLOSED_OR_MOVED);
     if (!el_apply(cx, state, inst) || (refill && (!lend || moved) && !em_refill(em, cur, value, had, was))) return false;
-    if (em_flag_of(&em->ckeys, value, &key)) (void)mh_put(cx->ma, &em->flags, key, em_bconst(em, *cur, !refill && inst->imm.i == 1));
+    if (em_flag_of(&em->ckeys, value, &key)) (void)mh_put(cx->ma, &em->flags, key, em_bconst(em, *cur, !refill && inst->imm.i == MSM_CLOSE));
     return true;
   }
   case MOP_ScopeBegin: return true;

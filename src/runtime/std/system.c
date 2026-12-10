@@ -199,25 +199,6 @@ int64_t msstd_sys_platform_bits(void) {
   memcpy(&lo, &p, 1);
   return lo == 0 ? (b | 8) : b;
 }
-int64_t msstd_sys_cpu_count(void) {
-  uv_cpu_info_t *cpus = NULL;
-  int n = 0;
-  if (uv_cpu_info(&cpus, &n) < 0) return 1;
-  uv_free_cpu_info(cpus, n);
-  return n > 0 ? n : 1;
-}
-uint8_t msstd_sys_uname_field(int64_t kind, MsString *out, MsString *err) {
-  uv_utsname_t u;
-  const int rc = uv_os_uname(&u);
-  if (rc < 0) return ret_uv(rc, "uname", no_span(), err);
-  char *t = kind == 2 ? u.release : (kind == 3 ? u.version : u.machine);
-  size_t n = ms_span_of_text(t).len;
-  while (n > 0 && (t[n - 1] == ' ' || t[n - 1] == '\n' || t[n - 1] == '\t')) n--;
-  t[n] = '\0';
-  if (!text_ok(t)) return ret_status(MS_STATUS_UNSUPPORTED, err);
-  *out = text_str(t);
-  return ret_status(MS_STATUS_OK, err);
-}
 void msstd_system_constants(MsMap *out) {
   *out = (MsMap){0};
 #ifndef _WIN32

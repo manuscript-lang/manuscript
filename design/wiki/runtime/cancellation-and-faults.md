@@ -1,0 +1,14 @@
+[Wiki](../index.md) › [Runtime](index.md)
+
+# Cancellation and faults
+
+- **Decision (Chinmay, 2026-11-24): faults and cancels leave by return.** `ms_fault_post*` and `ms_cancel_deliver` set the task's `unwinding` byte and return normally; there is no cleanup stack, `longjmp` or unwind pass. Every compiled call site tests `unwinding` (`fn_unwind_site`) and exits via `fn_unwind_exit`. Terminal faults (uncaught fault, stack overflow, OOM) end the process. Guards (`ms_guard_call`) join/cancel promises started above their mark. A callee that posts consumes nothing the caller still owns. Evidence: `src/runtime/core/unwind.c`, `src/runtime/core/fault.c`, `src/compiler/lower/lower_scope.c`.
+- Any call that posts (`msrt_panic`, `ms_fault_post*`) carries `MR_POSTS_FAULT` (`nomerge`), or LLVM merges fault sites and shifts trace lines. `opt_unwind_*` passes prune and share cold exits; `@leaf` externs skip sites.
+- Cancellation is one host-level flag (signals, shutdown) checked by runtime calls and I/O, not on loop back edges. Constant-time helpers must not check it; helpers that loop, wait or call user callbacks do.
+- "This task is unwinding" is per task (`unwinding` byte), never per thread: a cleanup that parks lets another task's guard exit clear a shared flag, so the cancelled task skipped its drops and leaked (#2671, fixture `http-close-in-flight-frees-accept-loop`).
+- A native that waits in a loop must honor the task's read limit before each park: past the limit every park returns timeout at once, so a retry-only loop spins a core forever (`watch-and-signal-reads-time-out.ms`).
+- A fault or failed test reaches the CLI as a structured record written to the file `MS_FAULT_RECORD` names, tagged with the writer's pid (`src/runtime/core/fault.c`, `src/cli/fault_record.c`). Standard error text is never parsed. A new fault family is a kind in `src/abi/fault.h` plus a call at the raising entry point, never a message substring test. A failed `expect_*`/`fail` carries `file:line:column` in `Error.details["site"]`; wrappers pass `details` on.
+- **Decision (Chinmay, 2026-11):** faults exit with C statuses from `src/abi/fault.h` (134 abort, 139 stack overflow/OOM) on every platform, via `_exit` with no signal raised (no core dump or crash dialog). Windows' abort status 3 would collide with a `main` returning 3, and NT codes made recorded expectations differ per platform. Never hard-code a status in a test; use `MS_EXIT_ABORT` and siblings.
+- An allocation the system refuses takes the full fault path; a nested failure while reporting falls back to a bare message. The kernel OOM killer cannot be reported.
+- Frame tables are built at the first fault report or perf map (`ms_frames_tables()`); never read `installed_tables` directly, or every program pays for the join at start (`src/runtime/core/frames.c`).
+- `cancel-sweep` rules are in [cancel-sweep-cancels-every-park.md](cancel-sweep-cancels-every-park.md).

@@ -53,7 +53,3 @@ export extern fn msrt_bytesbuilder_set(
 // The bytes as text without a copy, or none when they are not valid UTF-8. The bytes
 // are consumed either way.
 export extern fn msrt_bytes_decode_utf8_take(var bytes Bytes) String?
-
-// The appended bytes of `builder` as text without a copy, or none when they are not
-// valid UTF-8. The builder is left empty either way.
-export extern fn msrt_bytesbuilder_drain_string(var builder BytesBuilder) String?

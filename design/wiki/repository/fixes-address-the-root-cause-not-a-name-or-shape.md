@@ -9,5 +9,5 @@ Decision (Chinmay, 2026-11-14): no hacky fixes. A fix must not be a special case
 - A deliberate temporary workaround is different: it gets an issue naming its removal condition and is deleted once the fix lands.
 
 Apply when: fixing any bug or perf gap, or reviewing a fix.
-Evidence: [fix-issue](../../../skills/fix-issue/SKILL.md), [simplify](../../../skills/simplify/SKILL.md).
+Evidence: [create-pr](../../../skills/create-pr/SKILL.md#issues), [simplify](../../../skills/simplify/SKILL.md).
 Verify: the diff has no string compare on a function name, no check of one benchmark's op sequence, and a regression test for a second shape.

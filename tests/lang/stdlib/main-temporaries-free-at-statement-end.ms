@@ -19,7 +19,8 @@ fn main() Void {
 	f := big(6).length()
 	g := big(7).length()
 	h := big(8).length()
-	grown := memory_usage().get().resident - before
+	now := memory_usage().get().resident
+	grown := if now > before { now - before } else { 0 }
 	print(a + b + c + d + e + f + g + h)
 	print(grown < 60000000)
 }

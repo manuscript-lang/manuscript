@@ -51,6 +51,10 @@ static MirValue emit_pure2(Expander *e, MirBlockData *block, MirOp op, MirValue 
   const MirValue args[2] = {x, y};
   return emit(e, block, op, args, 2, mir_imm_none(), MIR_INT, loc);
 }
+static MirValue emit_shift(Expander *e, MirBlockData *block, MirShift kind, MirValue x, MirValue y, MirLoc loc) {
+  const MirValue args[2] = {x, y};
+  return emit(e, block, MOP_Shift, args, 2, mir_imm_kind(kind), MIR_INT, loc);
+}
 static MirValue emit_select(Expander *e, MirBlockData *block, MirValue cond, MirValue yes, MirValue no, MirLoc loc) {
   const MirValue args[3] = {cond, yes, no};
   return emit(e, block, MOP_Select, args, 3, mir_imm_none(), MIR_INT, loc);
@@ -301,7 +305,7 @@ static MirValue emit_full_check(Expander *e, MirBlockData *cur, MirValue list, M
 
 static MirValue emit_grow_list(Expander *e, MirBlockData *blk, MirValue list, MirValue cap, MirTy ty, MirLoc loc) {
   const MirValue empty = emit_cmp(e, blk, MOP_ICmp, MCC_EQ, cap, emit_int(e, blk, 0, loc), loc);
-  const MirValue doubled = emit_pure2(e, blk, MOP_Shl, cap, emit_int(e, blk, 1, loc), loc);
+  const MirValue doubled = emit_shift(e, blk, MSH_SHL, cap, emit_int(e, blk, 1, loc), loc);
   const MirValue grow_args[2] = {list, emit_select(e, blk, empty, emit_int(e, blk, 4, loc), doubled, loc)};
   return emit(e, blk, MOP_ListGrow, grow_args, 2, mir_imm_none(), ty, loc);
 }
@@ -496,7 +500,7 @@ bool mir_expand(MirModule *module, bool checks) {
   if (!checks) {
     static const MirOp chk_to_wrap[][2] = {
       {MOP_IAddChk, MOP_IAdd}, {MOP_UAddChk, MOP_IAdd}, {MOP_ISubChk, MOP_ISub}, {MOP_USubChk, MOP_ISub},
-      {MOP_IMulChk, MOP_IMul}, {MOP_UMulChk, MOP_IMul}, {MOP_INegChk, MOP_INeg},
+      {MOP_IMulChk, MOP_IMul}, {MOP_UMulChk, MOP_IMul},
     };
     for (size_t fi = 0; fi < module->funcs.len; fi++) {
       MirFunc *func = &module->funcs.ptr[fi];
@@ -536,7 +540,7 @@ bool mir_expand(MirModule *module, bool checks) {
 /* ---- ownership shorthands ---- */
 
 static bool owned_expands(MirOp op) {
-  return op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease || op == MOP_OptUnbox;
+  return op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease;
 }
 
 static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *func, MirBlockData *out, MirLoc loc,
@@ -573,13 +577,7 @@ bool mir_expand_owned(MirModule *module) {
         if (!owned_expands((MirOp)inst->op)) { mir_inst_list_push(&rebuilt.insts, *inst); continue; }
         const MirLoc loc = inst->loc;
         const MirValue value = inst->args[0];
-        if (inst->op == MOP_OptUnbox) {
-          (void)mir_block_emit(module, func, &rebuilt, MOP_OptGet, &value, 1, mir_imm_none(), MIR_NONE, loc);
-          rebuilt.insts.ptr[rebuilt.insts.len - 1].res = inst->res;
-          if (mir_layouts_opt_boxed(&layouts, mir_ty_data(module, mir_value_ty(func, value))->elem)) {
-            (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, mir_imm_none(), MIR_NONE, loc);
-          }
-        } else if (inst->op == MOP_AltUnbox) {
+        if (inst->op == MOP_AltUnbox) {
           (void)mir_block_emit(module, func, &rebuilt, MOP_AltGet, &value, 1, inst->imm, MIR_NONE, loc);
           rebuilt.insts.ptr[rebuilt.insts.len - 1].res = inst->res;
           release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b,

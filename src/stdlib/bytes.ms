@@ -12,7 +12,6 @@ import (
 	msrt_bytes_read_word,
 	msrt_bytes_rfind,
 	msrt_bytesbuilder_clear,
-	msrt_bytesbuilder_drain_string,
 	msrt_bytesbuilder_reserve,
 	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
@@ -421,12 +420,15 @@ fn move BytesBuilder.build() Bytes { ... }
 
 // Returns the bytes appended so far and leaves the builder empty, for a builder
 // held in a field.
-fn var BytesBuilder.drain() Bytes { ... }
+fn var BytesBuilder.drain() Bytes {
+	return msrt_bytesbuilder_build(self)
+}
 
 // Returns the bytes appended so far as text without copying them, or `null` when they
 // are not valid UTF-8. The builder is empty afterwards either way, and keeps no buffer.
 fn var BytesBuilder.drain_string() String? {
-	return msrt_bytesbuilder_drain_string(self)
+	var bytes = msrt_bytesbuilder_build(self)
+	return msrt_bytes_decode_utf8_take(bytes)
 }
 
 // Returns the number of bytes appended so far.
@@ -640,7 +642,3 @@ extern fn msrt_bytesbuilder_append_bytes(
 
 // The appended bytes of `builder`, which is left empty.
 extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
-
-// The appended bytes of `builder`, which is left empty; the same as
-// `msrt_bytesbuilder_build`.
-extern fn msrt_bytesbuilder_drain(var builder BytesBuilder) Bytes

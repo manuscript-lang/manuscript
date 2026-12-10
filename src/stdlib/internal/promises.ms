@@ -163,7 +163,11 @@ export extern fn msrt_promise_defer(work fn(Int) Void) Int
 
 // The process-wide output buffers; standard output is flushed
 // at exit.
-export extern fn msrt_io_write_stdout(text String) Void
+extern fn msrt_io_write_stdout_end(text, end String) Void
+
+export fn msrt_io_write_stdout(text String) Void {
+	msrt_io_write_stdout_end(text, "")
+}
 
 export extern fn msrt_io_write_stderr(text String) Void
 

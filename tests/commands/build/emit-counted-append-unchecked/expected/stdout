@@ -57,66 +57,67 @@ b1(%8: int):
 b2():
   %10: int = iconst 251 !0:6:9
   %11: int = srem %8, %10 !0:6:9
-  %12: opt<uint8> = inarrow.opt %11 !0:6:31
-  %13: bool = opt.is_some %12 !0:6:31
-  br_if %13, b3(), b4() !0:6:31
+  %12: opt<uint8> = cast.inarrow.opt %11 !0:6:31
+  %13: int = alt.tag %12 !0:6:31
+  %14: bool = icmp.ne %13, %4 !0:6:31
+  br_if %14, b3(), b4() !0:6:31
 b3():
-  %14: uint8 = opt.unbox %12 !0:6:31
-  br b5(%14) !0:6:31
-b4():
-  %15: uint8 = iconst 0 !0:6:31
+  %15: uint8 = alt.unbox opt<uint8>.some.value %12 !0:6:31
   br b5(%15) !0:6:31
-b5(%16: move uint8):
-  %17: void = call @__ms_fast_bytes_append.5 (%3, %16) !0:6:13
-  %18: bool = call.rt @msrt_unwinding () !0:6:13
-  br_if %18, b6(), b7() !0:6:13
+b4():
+  %16: uint8 = iconst 0 !0:6:31
+  br b5(%16) !0:6:31
+b5(%17: move uint8):
+  %18: void = call @__ms_fast_bytes_append.5 (%3, %17) !0:6:13
+  %19: bool = call.rt @msrt_unwinding () !0:6:13
+  br_if %19, b6(), b7() !0:6:13
 b6():
-  %19: void = call.rt @msrt_unwinding_pause () !0:6:13
-  %20: void = call.rt @msrt_shield_enter ()
-  %21: void = call @close.drop.5 (%3)
-  %22: void = call.rt @msrt_shield_exit ()
-  %23: void = call.rt @msrt_unwinding_resume () !0:6:13
-  %24: bytes = undef !0:6:13
-  ret %24 !0:6:13
+  %20: void = call.rt @msrt_unwinding_pause () !0:6:13
+  %21: void = call.rt @msrt_shield_enter ()
+  %22: void = call @close.drop.5 (%3)
+  %23: void = call.rt @msrt_shield_exit ()
+  %24: void = call.rt @msrt_unwinding_resume () !0:6:13
+  %25: bytes = undef !0:6:13
+  ret %25 !0:6:13
 b7():
-  %25: int = iadd %8, %5 !0:5:5
-  br b1(%25) !0:5:5
+  %26: int = iadd %8, %5 !0:5:5
+  br b1(%26) !0:5:5
 b8():
-  %26: bytes = take bytes %3 !0:8:5
-  %27: ptr = slot bytes !0:8:16
-  put %27, %26 !0:8:16
-  %28: bytes = call.rt @msrt_bytesbuilder_build (%27) !0:8:16
-  %29: bool = call.rt @msrt_unwinding () !0:8:16
-  br_if %29, b9(), b10() !0:8:16
+  %27: bytes = take bytes %3 !0:8:5
+  %28: ptr = slot bytes !0:8:16
+  put %28, %27 !0:8:16
+  %29: bytes = call.rt @msrt_bytesbuilder_build (%28) !0:8:16
+  %30: bool = call.rt @msrt_unwinding () !0:8:16
+  br_if %30, b9(), b10() !0:8:16
 b9():
-  forget %28 !0:8:16
-  %30: bytes = undef !0:8:16
-  ret %30 !0:8:16
+  forget %29 !0:8:16
+  %31: bytes = undef !0:8:16
+  ret %31 !0:8:16
 b10():
-  ret %28 !0:8:16
+  ret %29 !0:8:16
   name %0 "n" param 0
 }
 
 fn @print[UInt64](%0: uint64, %1: str) -> void !1:0:0 {
 b0:
-  %2: ptr = shape uint64 !1:209:36
-  %3: ptr = slot uint64 !1:209:36
-  store %3, %0 !1:209:36
-  %4: str = call.rt @msstd_value_to_string (%2, %3) !1:209:36
-  %5: bool = call.rt @msrt_unwinding () !1:209:36
-  br_if %5, b1(), b2() !1:209:36
+  %2: ptr = shape uint64 !1:197:36
+  %3: ptr = slot uint64 !1:197:36
+  store %3, %0 !1:197:36
+  %4: str = call.rt @msstd_value_to_string (%2, %3) !1:197:36
+  %5: bool = call.rt @msrt_unwinding () !1:197:36
+  br_if %5, b1(), b2() !1:197:36
 b1():
-  forget %4 !1:209:36
-  ret !1:209:36
+  forget %4 !1:197:36
+  ret !1:197:36
 b2():
-  %6: void = call.rt @msrt_io_write_stdout_end (%4, %1) !1:209:5
-  drop %4 !1:209:5
-  %7: bool = call.rt @msrt_unwinding () !1:209:5
-  br_if %7, b3(), b4() !1:209:5
+  %6: void = call.rt @msrt_io_write_stdout_end (%4, %1) !1:197:5
+  drop %4 !1:197:5
+  %7: bool = call.rt @msrt_unwinding () !1:197:5
+  br_if %7, b3(), b4() !1:197:5
 b3():
-  ret !1:209:5
+  ret !1:197:5
 b4():
-  ret !1:209:5
+  ret !1:197:5
   name %0 "value" param 0
   name %1 "end" param 0
 }

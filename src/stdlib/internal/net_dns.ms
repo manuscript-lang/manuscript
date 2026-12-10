@@ -8,6 +8,7 @@ import (
 
 	scratch from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
+	clamp_int, monotonic_ns from "@std/internal/clock.ms",
 	dns_host_config_text from "@std/internal/dns_sys.ms",
 	invalid_input,
 	permission_denied,
@@ -50,8 +51,6 @@ DNS_DEFAULT_TIMEOUT_NS := 5000000000
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
-extern fn ms_sys_monotonic_ns() Int
-
 fn to_csize(v Int) CSize {
 	return (if v > 0 { v } else { 0 }).to_uint64() or 0
 }
@@ -84,14 +83,14 @@ fn io_error(msg String) Error {
 	return Error(msg.clone(), kind: "EIO")
 }
 
-fn remaining_ns(deadline Int) Int {
-	now := ms_sys_monotonic_ns()
+fn remaining_ns(deadline UInt) Int {
+	now := monotonic_ns()
 	if now >= deadline { return 0 }
 
-	return deadline - now
+	return clamp_int(deadline - now)
 }
 
-fn turn_ns(deadline Int) Int {
+fn turn_ns(deadline UInt) Int {
 	left := remaining_ns(deadline)
 	if left < DNS_ATTEMPT_NS { return left }
 
@@ -126,7 +125,7 @@ fn is_reply(data Bytes, sender, server String, id UInt) Bool {
 }
 
 fn exchange_udp(
-	dns_net NativeNetwork, server String, query Bytes, id UInt, deadline Int
+	dns_net NativeNetwork, server String, query Bytes, id, deadline UInt
 ) Bytes! {
 	hp := split_host_port(server)
 	if hp == null { return error(invalid_input()) }
@@ -146,7 +145,7 @@ fn exchange_udp(
 	}
 }
 
-fn read_exact(conn NativeConnection, count UInt, deadline Int) Bytes! {
+fn read_exact(conn NativeConnection, count, deadline UInt) Bytes! {
 	var out = BytesBuilder()
 
 	while out.length() < count {
@@ -163,7 +162,7 @@ fn read_exact(conn NativeConnection, count UInt, deadline Int) Bytes! {
 }
 
 fn exchange_tcp(
-	dns_net NativeNetwork, server String, query Bytes, deadline Int
+	dns_net NativeNetwork, server String, query Bytes, deadline UInt
 ) Bytes! {
 	tcp := DnsTcpGuard(
 		conn: net_connect(dns_net, server, nanoseconds(remaining_ns(deadline)))?
@@ -190,7 +189,7 @@ fn malformed_response() Error {
 }
 
 fn ask_server(
-	dns_net NativeNetwork, server, name String, question DnsQuestion, deadline Int
+	dns_net NativeNetwork, server, name String, question DnsQuestion, deadline UInt
 ) DnsAnswer! {
 	id := random_u16()
 	query := build_query(id, name, question.qtype)
@@ -226,7 +225,7 @@ fn stops_asking(err Error) Bool {
 	return ek == "EINVAL" or ek == "EBADF"
 }
 
-fn ask_failure(move last_err Error, deadline Int) Error {
+fn ask_failure(move last_err Error, deadline UInt) Error {
 	if remaining_ns(deadline) == 0 and error_kind(last_err) != "EINVAL" {
 		return timed_out()
 	}
@@ -235,7 +234,7 @@ fn ask_failure(move last_err Error, deadline Int) Error {
 
 fn ask_servers(
 	dns_net NativeNetwork, servers List[String], name String, question DnsQuestion,
-	deadline Int
+	deadline UInt
 ) AskServersOutcome! {
 	var last_err = io_error("DNS query failed")
 
@@ -304,7 +303,7 @@ fn query_names(name String, kind DnsKind, config DnsConfig) List[String] {
 
 fn query_all(
 	dns_net NativeNetwork, servers, names List[String], question DnsQuestion,
-	deadline Int
+	deadline UInt
 ) List[DnsRecord]! {
 	var found = false
 
@@ -326,7 +325,7 @@ fn query_all(
 
 fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord]! {
 	budget := if timeout_ns < 0 { DNS_DEFAULT_TIMEOUT_NS } else { timeout_ns }
-	deadline := ms_sys_monotonic_ns() + budget
+	deadline := monotonic_ns() + (budget.to_uint64() or 0)
 	config := load_config(server)
 	if config.servers.is_empty() { return error(unsupported()) }
 

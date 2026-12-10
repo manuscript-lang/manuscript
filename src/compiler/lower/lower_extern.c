@@ -45,7 +45,7 @@ void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs) {
 static bool spilled_by_address(LowerFn *fn, MirValue value) {
   const MirTy ty = fn_val_ty(fn, value);
   const MirTyData *data = fn_ty_data(fn, ty);
-  return data->kind == MK_FN || data->kind == MK_IFACE || (data->kind == MK_OPT && !fn_drops(fn, ty)) ||
+  return data->kind == MK_FN || data->kind == MK_IFACE || (data->is_opt && !fn_drops(fn, ty)) ||
          (data->kind == MK_OBJ && data->obj_class != MIR_OBJ_COLLECTION);
 }
 
@@ -63,7 +63,7 @@ MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved) {
 
 static bool is_plain_enum(const MirModule *module, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty);
-  if (data->kind != MK_ALT) return false;
+  if (!mir_tydata_is_alt(data)) return false;
   const MirAltDef *alt = &module->alts.ptr[data->id];
   for (uint32_t i = 0; i < alt->ncases; i++) if (alt->cases[i].nfields > 0) return false;
   return alt->ncases > 0;
@@ -84,7 +84,7 @@ static MirValue native_scalar(LowerFn *fn, MirValue operand) {
 
 static bool has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
   const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, optional));
-  if (data->kind != MK_OPT) return false;
+  if (data->is_opt == false) return false;
   if (data->elem == MIR_STR) {
     out[0] = mir_b_opt_is_some(&fn->b, optional);
     out[1] = mir_b_slot_with(&fn->b, MIR_STR, mir_b_opt_get(&fn->b, optional, MIR_STR), false);
@@ -197,10 +197,10 @@ static MirValue status_words_text(LowerFn *fn, uint32_t module) {
  * payloads; any other operand is one parameter. */
 static bool is_presence_operand(LowerFn *fn, MirValue operand) {
   const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, operand));
-  if (data->kind == MK_OPT) return true;
+  if (data->is_opt) return true;
   if (data->kind != MK_TYPE) return false;
   const MirTypeDef *def = &fn->cx->module->type_defs.ptr[data->id];
-  for (uint32_t f = 0; f < def->nfields; f++) if (fn_ty_data(fn, def->fields[f].ty)->kind != MK_OPT) return false;
+  for (uint32_t f = 0; f < def->nfields; f++) if (fn_ty_data(fn, def->fields[f].ty)->is_opt == false) return false;
   return def->nfields > 0;
 }
 
@@ -228,7 +228,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
       !result_alt(fn, ret, &alt, &payload_ty) || nargs + 2 > MAX_NATIVE_PARAMS) return false;
   const bool shaped = generic != NULL && generic->type_arg != MIR_NONE;
   const MirTy ok_ty = payload_ty;
-  const bool ends = fn_ty_data(fn, ok_ty)->kind == MK_OPT;
+  const bool ends = fn_ty_data(fn, ok_ty)->is_opt;
   if (ends) payload_ty = fn_ty_data(fn, ok_ty)->elem;
   const bool has_out = payload_ty != MIR_VOID;
   const bool scratch_out = !has_out && shaped;
@@ -294,7 +294,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
 static bool optional_extern_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out) {
   const MirTyData *data = fn_ty_data(fn, ret);
   if (module >= fn->cx->program->modules.len ||
-      ms_check_is_user_module(fn->cx->program, module) || data->kind != MK_OPT ||
+      ms_check_is_user_module(fn->cx->program, module) || data->is_opt == false ||
       fn_ty_data(fn, data->elem)->kind == MK_PTR || lower_result_def(fn->cx->module, ret, NULL) || nargs + 1 > MAX_NATIVE_PARAMS) {
     return false;
   }

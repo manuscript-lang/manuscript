@@ -334,7 +334,7 @@ static void sb_number_block(SbCse *c, uint32_t b) {
     }
     const MirTy ty = c->f->values.ptr[inst->res];
     const MirOp op = (MirOp)inst->op;
-    const bool checked = op == MOP_IAddChk || op == MOP_ISubChk || op == MOP_IMulChk || op == MOP_INegChk ||
+    const bool checked = op == MOP_IAddChk || op == MOP_ISubChk || op == MOP_IMulChk ||
                          op == MOP_SDivChk || op == MOP_SRemChk;
     const bool view = op == MOP_TypeGet;
     const MirOpInfo *info = &mir_op_info[op];
@@ -464,21 +464,23 @@ static bool sm_cse(MirModule *m, MirFunc *f) {
 static bool sm_known_alts(MirModule *m, MirFunc *f) {
   MsArena arena = ms_arena_new();
   const MirInst **alts = MS_ARENA_NEW_ARRAY(&arena, const MirInst *, f->values.len);
+  bool *plain_alt = MS_ARENA_NEW_ARRAY(&arena, bool, f->values.len);
   bool any = false;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (i->op != MOP_AltNew || i->imm.tag != MI_CASE || i->res == MIR_NONE) {
+      if ((i->op != MOP_AltNew && i->op != MOP_AltView) || i->imm.tag != MI_CASE || i->res == MIR_NONE) {
         continue;
       }
+      /* The tag of a constructor is known whatever it holds. A view holds its payload by borrow, so reading it back
+       * is the operand; an owner may do so only when the payload needs no drop. */
       bool plain = true;
-      for (uint32_t k = 0; k < i->nargs && plain; k++) {
+      for (uint32_t k = 0; k < i->nargs && plain && i->op == MOP_AltNew; k++) {
         plain = !mir_needs_drop(m, f->values.ptr[i->args[k]]);
       }
-      if (plain) {
-        alts[i->res] = i;
-        any = true;
-      }
+      alts[i->res] = i;
+      plain_alt[i->res] = plain;
+      any = true;
     }
   }
   bool changed = false;
@@ -495,7 +497,7 @@ static bool sm_known_alts(MirModule *m, MirFunc *f) {
           i.imm = mir_imm_int((int64_t)src->imm.b);
           i.nargs = 0;
           changed = true;
-        } else if (src != NULL && i.op == MOP_AltGet && i.imm.tag == MI_ALTFIELD &&
+        } else if (src != NULL && plain_alt[i.args[0]] && i.op == MOP_AltGet && i.imm.tag == MI_ALTFIELD &&
                    i.imm.b == src->imm.b && i.res != MIR_NONE && i.imm.c < src->nargs) {
           opt_subst_set(&subst, i.res, src->args[i.imm.c]);
           changed = true;
@@ -690,7 +692,7 @@ static bool sd_constructor(const MirModule *m, const MirFunc *f, const MirInst *
   }
   const MirExtern *e = sm_extern_of(m, i);
   return i->op == MOP_AltNew || i->op == MOP_TypeNew || i->op == MOP_Clone || i->op == MOP_ListNew ||
-         i->op == MOP_ListLit || i->op == MOP_OptSome || (e != NULL && e->pure && e->fresh);
+         i->op == MOP_ListLit || (e != NULL && e->pure && e->fresh);
 }
 
 static void sd_clear(bool *cand, uint32_t *rem, bool *changed, MirValue v) {
@@ -847,9 +849,9 @@ static uint32_t sm_present(const MirModule *m, const MirFunc *f) {
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *i = &b->insts.ptr[ii];
       if (i->op == MOP_AltNew) { mask |= SM_ALTS | SM_DEAD_OWNED; }
+      else if (i->op == MOP_AltView) { mask |= SM_ALTS; }
       else if (i->op == MOP_Put) { mask |= SM_PUT_TAKES; }
-      else if (i->op == MOP_TypeNew || i->op == MOP_Clone || i->op == MOP_ListNew || i->op == MOP_ListLit ||
-               i->op == MOP_OptSome) { mask |= SM_DEAD_OWNED; }
+      else if (i->op == MOP_TypeNew || i->op == MOP_Clone || i->op == MOP_ListNew || i->op == MOP_ListLit) { mask |= SM_DEAD_OWNED; }
       else {
         const MirExtern *e = sm_extern_of(m, i);
         if (e != NULL) {

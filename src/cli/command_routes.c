@@ -97,11 +97,15 @@ int ms_build_route(int argc, char **argv) {
   if (ms_cstr_equal(emit, "mir")) {
     return ms_emit_command(argc, argv);
   }
+  if (ms_cstr_equal(emit, "faults")) {
+    prepend(&argc, argv, "--faults");
+    return ms_emit_command(argc, argv);
+  }
   if (ms_cstr_equal(emit, "ir")) {
     prepend(&argc, argv, "--ir");
     return ms_emit_command(argc, argv);
   }
-  (void)fprintf(stderr, "ms build: unknown --emit %s; use mir or ir\n", emit);
+  (void)fprintf(stderr, "ms build: unknown --emit %s; use mir, ir or faults\n", emit);
   return STATUS_USAGE;
 }
 

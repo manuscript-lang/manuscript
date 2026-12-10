@@ -121,7 +121,7 @@ static bool word_leaves(const MirModule *m, MirTy ty, uint32_t depth) {
   switch ((MirTyKind)d->kind) {
   case MK_INT: case MK_FLOAT: case MK_UINT64: case MK_STR: case MK_BYTES: case MK_PTR: case MK_LIST: case MK_FN: case MK_IFACE: return true;
   case MK_OBJ: return d->obj_class != MIR_OBJ_VALUE;
-  case MK_OPT: return mir_ty_opt_boxed(m, d->elem);
+  case MK_ALT: return d->is_opt && mir_ty_opt_boxed(m, d->elem);
   case MK_TYPE: {
     const MirTypeDef *def = &m->type_defs.ptr[d->id];
     for (uint32_t i = 0; i < def->nfields; i++) if (depth == 0 || !word_leaves(m, def->fields[i].ty, depth - 1)) return false;
@@ -428,7 +428,7 @@ bool fn_put_place(LowerFn *fn, const MsExpr *place, MirValue value) {
   MirVar var; MirValue slot; MirTy rty; bool is_param = false;
   if (closing_cell(fn, place, &slot, &rty, &var, &is_param)) {
     if (is_param) { mir_b_put(&fn->b, slot, value); mir_b_def_var(&fn->b, var, mir_b_load(&fn->b, slot, fn_val_ty(fn, value))); }
-    else { const bool owns = fn_drops(fn, rty); if (owns) (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(3), MIR_NONE); mir_b_store_or_put(&fn->b, slot, value, owns); }
+    else { const bool owns = fn_drops(fn, rty); if (owns) (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(MSM_LEND), MIR_NONE); mir_b_store_or_put(&fn->b, slot, value, owns); }
     return !fn->failed;
   }
   if (!fn_owned_local(fn, place, &var)) return fn_fail(fn, "an assignment does not name an owning local");
@@ -476,7 +476,7 @@ bool fn_take_opt_field(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName
     old = mir_b_use_var(&fn->b, var); old_ty = fn_val_ty(fn, old);
   }
   const MirTyData *od = fn_ty_data(fn, old_ty);
-  if (od->kind != MK_OPT || !fn_drops(fn, od->elem) || fn_ty_data(fn, od->elem)->kind != MK_TYPE) return true;
+  if (od->is_opt == false || !fn_drops(fn, od->elem) || fn_ty_data(fn, od->elem)->kind != MK_TYPE) return true;
   fn->or_view = m->u.member.left;
   const MirValue view = fn_expr(fn, m->u.member.left, LW_BORROW);
   fn->or_view = NULL;
@@ -569,11 +569,11 @@ void fn_presolve_keys(LowerFn *fn, const MsExpr *place) {
 static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *place, MirValue home, VarSlot *out) {
   const MirTy opt_ty = fn_node_ty(fn, place->id);
   const MirTyData *opt = fn_ty_data(fn, opt_ty);
-  if (opt->kind != MK_OPT || !mir_ty_opt_boxed(fn->cx->module, opt->elem) || home == MIR_NONE || !fn_can_try_opt(fn)) return false;
+  if (opt->is_opt == false || !mir_ty_opt_boxed(fn->cx->module, opt->elem) || home == MIR_NONE || !fn_can_try_opt(fn)) return false;
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const MirValue held = mir_b_load(&fn->b, home, opt_ty);
   const MirBlock some = lower_branch_fail(&fn->b, mir_b_opt_is_some(&fn->b, held), false, false);
-  MirValue abs = fn_ty_data(fn, fn->ret)->kind == MK_OPT ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
+  MirValue abs = fn_ty_data(fn, fn->ret)->is_opt ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
   if (abs != MIR_NONE) mir_b_disown(&fn->b, abs);
   fn_scope_unwind(fn, 0);
   mir_b_ret(&fn->b, abs);
@@ -602,14 +602,14 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
   if (taken == MIR_NONE) return MIR_NONE;
   const MirTy opt_ty = fn_val_ty(fn, taken);
   const MirTyData *opt = fn_ty_data(fn, opt_ty);
-  if (opt->kind != MK_OPT || !fn_can_try_opt(fn)) return fn_fail_val(fn, "`?` on a nullable needs a function that returns a nullable or nothing");
+  if (opt->is_opt == false || !fn_can_try_opt(fn)) return fn_fail_val(fn, "`?` on a nullable needs a function that returns a nullable or nothing");
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const MirBlock some = lower_branch_fail(&fn->b, mir_b_opt_is_some(&fn->b, taken), false, false);
   if (home != MIR_NONE) {
     mir_b_store_or_put(&fn->b, home, taken, fn_drops(fn, opt_ty));
     if (outer != NULL && !fn_var_slots_back(fn, outer, 1)) return MIR_NONE;
   } else if (!(record != MIR_NONE ? fn_put_field(fn, place, record, taken) : fn_put_place(fn, place, taken))) return MIR_NONE;
-  MirValue abs = fn_ty_data(fn, fn->ret)->kind == MK_OPT ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
+  MirValue abs = fn_ty_data(fn, fn->ret)->is_opt ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
   if (abs != MIR_NONE) mir_b_disown(&fn->b, abs);
   fn_scope_unwind(fn, 0);
   mir_b_ret(&fn->b, abs);

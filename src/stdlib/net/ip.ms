@@ -110,12 +110,12 @@ export type DnsRecord {
 	value String
 	// The preference of an MX record or the priority of an SRV record, where lower
 	// values are tried first; 0 for other kinds.
-	priority Int
+	priority UInt16
 	// The relative weight of an SRV record among targets with the same priority; 0 for
 	// other kinds.
-	weight Int
+	weight UInt16
 	// The service port of an SRV record; 0 for other kinds.
-	port Int
+	port UInt16
 }
 
 // Validates and canonicalizes an IPv4 or IPv6 CIDR range: host bits are cleared, so
