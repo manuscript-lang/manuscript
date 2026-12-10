@@ -38,3 +38,4 @@ wait-all | concurrency | probe | - | wait-all/README.md
 llvm-release | compile | probe | - | llvm-release.md
 pure-utilities | operations | probe | - | pure-utilities/README.md
 lowering | compile | probe | - | lowering/program.ms
+churn | programs | probe | - | churn/README.md
