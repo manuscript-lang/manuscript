@@ -23,7 +23,7 @@ ms_library(ms_core runtime/core
     alloc.c context.c queue.c frames.c isolate.c unwind.c fault.c
     park.c task.c promise.c promise_end.c
     promise_wait.c group.c pipe.c
-  LINK ms_sys ms_io ms_base mimalloc uv)
+  LINK ms_sys ms_io ms_base uv)
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
 # inline. The other core files stay separate, so a file-local name there never meets one here.
 set(ms_core_hot queue.c park.c task.c promise.c promise_end.c promise_wait.c

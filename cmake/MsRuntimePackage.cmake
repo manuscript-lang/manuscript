@@ -216,7 +216,7 @@ function(ms_add_musl_runtime)
     "${CMAKE_SOURCE_DIR}/src/base/*.h"
     "${CMAKE_SOURCE_DIR}/src/runtime/*.c"
     "${CMAKE_SOURCE_DIR}/src/runtime/*.h")
-  foreach(tp_dir mimalloc llhttp pcre2 zlib libuv nghttp2 libpsl)
+  foreach(tp_dir llhttp pcre2 zlib libuv nghttp2 libpsl)
     file(GLOB_RECURSE tp_inputs CONFIGURE_DEPENDS
       "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/*.c"
       "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/*.h"
