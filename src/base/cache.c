@@ -278,6 +278,7 @@ MsCacheMode ms_cache_mode_from_env(void) {
 uint64_t ms_cache_max_bytes_from_env(void) {
   MsString value = ms_string_empty();
   uint64_t mb = MS_CACHE_DEFAULT_MAX_MB;
+  const uint64_t max_mb = UINT64_MAX / UINT64_C(1048576);
   if (ms_env_get("MS_CACHE_MAX_MB", &value) && ms_string_span(&value).len > 0) {
     const MsSpan span = ms_string_span(&value);
     uint64_t parsed = 0;
@@ -287,7 +288,8 @@ uint64_t ms_cache_max_bytes_from_env(void) {
         valid = false;
         break;
       }
-      if (parsed < UINT64_C(1000000)) parsed = parsed * 10 + (uint64_t)(span.ptr[i] - '0');
+      const uint64_t digit = (uint64_t)(span.ptr[i] - '0');
+      parsed = parsed > (max_mb - digit) / 10 ? max_mb : parsed * 10 + digit;
     }
     if (valid && parsed > 0) mb = parsed;
   }
