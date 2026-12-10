@@ -529,15 +529,16 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
     if (real->params[i].ty == MIR_PTR && stub->params[i].ty != MIR_PTR) args[i] = mir_b_slot_with(&fn.b, stub->params[i].ty, args[i], false);
   }
   const MirValue addr = mir_b_call(&fn.b, callee, args, stub->nparams);
+  MirValue part;
   if (lower_target_place(cx, &instance->target) == MS_PLACE_NULLABLE) {
     /* `&T?`: no part behind a null address, else a view of the part as the present case. */
     const MirTy elem = mir_ty_data(cx->module, stub->ret)->elem;
     const LowerPick pick = lower_pick_begin(&fn.b, mir_b_ptr_is_null(&fn.b, addr), stub->ret, MM_BORROW);
     lower_pick_else(&fn.b, &pick, mir_b_opt_none(&fn.b, stub->ret));
-    mir_b_ret(&fn.b, lower_pick_end(&fn.b, &pick, mir_b_opt_view(&fn.b, mir_b_load(&fn.b, addr, elem), stub->ret)));
-    return lower_fn_finish(&fn, instance->func, true, MFK_NORMAL, (MirLinkage)cx->module->funcs.ptr[instance->func].linkage, "a reader could not be built");
+    part = lower_pick_end(&fn.b, &pick, mir_b_opt_view(&fn.b, mir_b_load(&fn.b, addr, elem), stub->ret));
+  } else {
+    part = mir_ty_data(cx->module, stub->ret)->kind == MK_VOID ? mir_b_unit(&fn.b) : mir_b_load(&fn.b, addr, stub->ret);
   }
-  const MirValue part = mir_ty_data(cx->module, stub->ret)->kind == MK_VOID ? mir_b_unit(&fn.b) : mir_b_load(&fn.b, addr, stub->ret);
   MirValue out = part;
   if (!stub->ret_borrowed && mir_needs_drop(cx->module, stub->ret)) {
     /* The reader's own result convention is not a plain borrow (an interface or nullable view): hand the part on
