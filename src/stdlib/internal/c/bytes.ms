@@ -28,6 +28,14 @@ fn move CFileGuard.close() Void! {
 // ms: effect ffi
 export extern fn msrt_bytes_from_ptr(src ConstPtr[Void], len UInt) Bytes
 
+// `count` zeroed bytes as a list; `list_ptr` hands the buffer to a plain C function to fill in place.
+// ms: effect ffi
+export extern fn msrt_bytes_zeroed(count UInt) List[UInt8]
+
+// The list's buffer as `Bytes`, taken without a copy.
+// ms: effect ffi
+export extern fn msrt_list_into_bytes(move list List[UInt8]) Bytes
+
 // The first `count` bytes of `memory`, copied, as after a native call that filled
 // only part of it. Faults when `count` exceeds the buffer.
 export fn memory_prefix(memory &CMemory[UInt8], count UInt) Bytes {
