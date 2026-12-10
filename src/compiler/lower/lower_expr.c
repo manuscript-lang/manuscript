@@ -163,19 +163,19 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   return field;
 }
 
-typedef struct BinOpInfo { MsBinaryOp ms; MirOp sop, uop, fop; MirCc cc; bool compare; } BinOpInfo;
+typedef struct BinOpInfo { MsBinaryOp ms; MirOp sop, uop, fop; MirFBin fk; MirCc cc; bool compare; } BinOpInfo;
 static const BinOpInfo BIN_OPS[] = {
-  {MS_B_ADD, MOP_IAddChk, MOP_UAddChk, MOP_FAdd, MCC_EQ, false},
-  {MS_B_SUB, MOP_ISubChk, MOP_USubChk, MOP_FSub, MCC_EQ, false},
-  {MS_B_MUL, MOP_IMulChk, MOP_UMulChk, MOP_FMul, MCC_EQ, false},
-  {MS_B_DIV, MOP_SDivChk, MOP_UDivChk, MOP_FDiv, MCC_EQ, false},
-  {MS_B_REM, MOP_SRemChk, MOP_URemChk, 0, MCC_EQ, false},
-  {MS_B_EQ, MOP_ICmp, MOP_ICmp, MOP_FCmp, MCC_EQ, true},
-  {MS_B_NE, MOP_ICmp, MOP_ICmp, MOP_FCmp, MCC_NE, true},
-  {MS_B_LT, MOP_ICmp, MOP_ICmp, MOP_FCmp, MCC_LT, true},
-  {MS_B_GT, MOP_ICmp, MOP_ICmp, MOP_FCmp, MCC_GT, true},
-  {MS_B_LE, MOP_ICmp, MOP_ICmp, MOP_FCmp, MCC_LE, true},
-  {MS_B_GE, MOP_ICmp, MOP_ICmp, MOP_FCmp, MCC_GE, true},
+  {MS_B_ADD, MOP_IAddChk, MOP_UAddChk, MOP_FBin, MFB_ADD, MCC_EQ, false},
+  {MS_B_SUB, MOP_ISubChk, MOP_USubChk, MOP_FBin, MFB_SUB, MCC_EQ, false},
+  {MS_B_MUL, MOP_IMulChk, MOP_UMulChk, MOP_FBin, MFB_MUL, MCC_EQ, false},
+  {MS_B_DIV, MOP_SDivChk, MOP_UDivChk, MOP_FBin, MFB_DIV, MCC_EQ, false},
+  {MS_B_REM, MOP_SRemChk, MOP_URemChk, 0, 0, MCC_EQ, false},
+  {MS_B_EQ, MOP_ICmp, MOP_ICmp, MOP_FCmp, 0, MCC_EQ, true},
+  {MS_B_NE, MOP_ICmp, MOP_ICmp, MOP_FCmp, 0, MCC_NE, true},
+  {MS_B_LT, MOP_ICmp, MOP_ICmp, MOP_FCmp, 0, MCC_LT, true},
+  {MS_B_GT, MOP_ICmp, MOP_ICmp, MOP_FCmp, 0, MCC_GT, true},
+  {MS_B_LE, MOP_ICmp, MOP_ICmp, MOP_FCmp, 0, MCC_LE, true},
+  {MS_B_GE, MOP_ICmp, MOP_ICmp, MOP_FCmp, 0, MCC_GE, true},
 };
 
 static const BinOpInfo *find_bin_op(MsBinaryOp op) {
@@ -282,7 +282,7 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   }
   if (operand == MIR_FLOAT || operand == MIR_FLOAT32) {
     if (info->fop == 0) return fn_fail_val(fn, "this operator is not defined on Float");
-    return info->compare ? fn_emit2(fn, MOP_FCmp, left, right, mir_imm_cc(info->cc), MIR_BOOL) : fn_emit2(fn, info->fop, left, right, mir_imm_none(), operand);
+    return info->compare ? fn_emit2(fn, MOP_FCmp, left, right, mir_imm_cc(info->cc), MIR_BOOL) : fn_emit2(fn, info->fop, left, right, mir_imm_kind(info->fk), operand);
   }
   if (operand == MIR_UINT64) {
     if (info->uop == 0) return fn_fail_val(fn, "this operator is not lowered for UInt64 yet");
@@ -558,7 +558,7 @@ static MirValue lower_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   if (expr->op == MS_U_BITNOT) return fn_bitwise_not(fn, op);
   if (expr->op == MS_U_NOT) return mir_b_not(&fn->b, op);
-  if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return mir_b_emit1(&fn->b, MOP_FNeg, op, mir_imm_none(), ty);
+  if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return mir_b_emit1(&fn->b, MOP_FUn, op, mir_imm_kind(MFU_NEG), ty);
   MirValue neg;
   return expr->op == MS_U_NEG && fn_object_negate(fn, op, &neg) ? neg : fn_emit1(fn, MOP_INegChk, op, mir_imm_none(), ty);
 }

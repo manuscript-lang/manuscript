@@ -174,9 +174,9 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
       (void)add_bin(cx, func, &out, MOP_Store, slot, value, mir_imm_none(), MIR_NONE, held.loc);
       const MirValue tag_at = add_ptr_add(cx, func, &out, slot, 8, held.loc);
       const MirValue word = add(cx, func, &out, MOP_Load, &tag_at, 1, mir_imm_ty(MIR_INT), MIR_INT, held.loc);
-      const MirValue tag = add_bin(cx, func, &out, MOP_Ushr, word,
+      const MirValue tag = add_bin(cx, func, &out, MOP_Shift, word,
                                    add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(62), MIR_INT, held.loc),
-                                   mir_imm_none(), MIR_INT, held.loc);
+                                   mir_imm_kind(MSH_USHR), MIR_INT, held.loc);
       const MirValue owns = add_bin(cx, func, &out, MOP_ICmp, tag,
                                     add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT, held.loc),
                                     mir_imm_cc(MCC_EQ), MIR_BOOL, held.loc);

@@ -51,6 +51,10 @@ static MirValue emit_pure2(Expander *e, MirBlockData *block, MirOp op, MirValue 
   const MirValue args[2] = {x, y};
   return emit(e, block, op, args, 2, mir_imm_none(), MIR_INT, loc);
 }
+static MirValue emit_shift(Expander *e, MirBlockData *block, MirShift kind, MirValue x, MirValue y, MirLoc loc) {
+  const MirValue args[2] = {x, y};
+  return emit(e, block, MOP_Shift, args, 2, mir_imm_kind(kind), MIR_INT, loc);
+}
 static MirValue emit_select(Expander *e, MirBlockData *block, MirValue cond, MirValue yes, MirValue no, MirLoc loc) {
   const MirValue args[3] = {cond, yes, no};
   return emit(e, block, MOP_Select, args, 3, mir_imm_none(), MIR_INT, loc);
@@ -301,7 +305,7 @@ static MirValue emit_full_check(Expander *e, MirBlockData *cur, MirValue list, M
 
 static MirValue emit_grow_list(Expander *e, MirBlockData *blk, MirValue list, MirValue cap, MirTy ty, MirLoc loc) {
   const MirValue empty = emit_cmp(e, blk, MOP_ICmp, MCC_EQ, cap, emit_int(e, blk, 0, loc), loc);
-  const MirValue doubled = emit_pure2(e, blk, MOP_Shl, cap, emit_int(e, blk, 1, loc), loc);
+  const MirValue doubled = emit_shift(e, blk, MSH_SHL, cap, emit_int(e, blk, 1, loc), loc);
   const MirValue grow_args[2] = {list, emit_select(e, blk, empty, emit_int(e, blk, 4, loc), doubled, loc)};
   return emit(e, blk, MOP_ListGrow, grow_args, 2, mir_imm_none(), ty, loc);
 }

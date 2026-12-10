@@ -20,6 +20,7 @@ static bool int_shape(MirTy ty, IntShape *out) {
 static bool is_int(MirTy ty) { IntShape s; return int_shape(ty, &s); }
 static bool is_float(MirTy ty) { return ty == MIR_FLOAT || ty == MIR_FLOAT32; }
 static MirValue emit1(LowerFn *fn, MirOp op, MirValue v, MirTy ty) { return fn_checked_emit(fn, op, &v, 1, (MirImm){0}, ty); }
+static MirValue cast1(LowerFn *fn, MirCast kind, MirValue v, MirTy ty) { return fn_checked_emit(fn, MOP_Cast, &v, 1, mir_imm_cast(kind, 0), ty); }
 static MirValue typed_const(LowerFn *fn, int64_t v, MirTy ty) { return fn_emit0(fn, MOP_IConst, mir_imm_int(v), ty); }
 static MirValue as_type(LowerFn *fn, MirValue v, MirTy ty) { return ty == MIR_INT ? v : emit1(fn, MOP_Conv, v, ty); }
 static MirValue fcmp(LowerFn *fn, MirCc cc, MirValue l, MirValue r) { return mir_b_emit2(&fn->b, MOP_FCmp, l, r, mir_imm_cc(cc), MIR_BOOL); }
@@ -29,11 +30,11 @@ static MirValue float_const(LowerFn *fn, double value, MirTy ty) {
   return mir_b_emit0(&fn->b, MOP_FConst, imm, ty);
 }
 static MirValue order_val(LowerFn *fn, MirValue gt, MirValue lt) {
-  return mir_b_binop(&fn->b, MOP_ISub, emit1(fn, MOP_B2I, gt, MIR_INT), emit1(fn, MOP_B2I, lt, MIR_INT));
+  return mir_b_binop(&fn->b, MOP_ISub, cast1(fn, MCA_B2I, gt, MIR_INT), cast1(fn, MCA_B2I, lt, MIR_INT));
 }
 
 typedef enum {
-  SK_BIT, SK_FUNARY, SK_FBITS, SK_LEN,
+  SK_BIT, SK_SHIFT, SK_BITCOUNT, SK_FUNARY, SK_FBITS, SK_BITSF, SK_LEN,
   SK_FSIGN, SK_FCOMPARE, SK_FNAN, SK_FFINITE, SK_FTRUNC_INT,
   SK_ICOMPARE, SK_ISIGN, SK_IABS, SK_SIZED_ABS,
   SK_WIDEN, SK_NARROW, SK_TO_FLOAT, SK_F32_WIDEN, SK_U64_TO_FLOAT,
@@ -41,15 +42,15 @@ typedef enum {
 
 bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   static const struct { const char *name; ScalarKind sk; MirOp op; int64_t param; } TABLE[] = {
-      {"rotl", SK_BIT, MOP_Rotl, 2},          {"rotr", SK_BIT, MOP_Rotr, 2},
-      {"popcnt", SK_BIT, MOP_Popcnt, 1},      {"clz", SK_BIT, MOP_Clz, 1},
-      {"ctz", SK_BIT, MOP_Ctz, 1},            {"iadd", SK_BIT, MOP_IAdd, 2},
+      {"rotl", SK_SHIFT, MOP_Shift, MSH_ROTL}, {"rotr", SK_SHIFT, MOP_Shift, MSH_ROTR},
+      {"popcnt", SK_BITCOUNT, MOP_BitCount, MBC_POPCNT}, {"clz", SK_BITCOUNT, MOP_BitCount, MBC_CLZ},
+      {"ctz", SK_BITCOUNT, MOP_BitCount, MBC_CTZ},    {"iadd", SK_BIT, MOP_IAdd, 2},
       {"isub", SK_BIT, MOP_ISub, 2},          {"imul", SK_BIT, MOP_IMul, 2},
-      {"fabs", SK_FUNARY, MOP_FAbs, 0},       {"fsqrt", SK_FUNARY, MOP_FSqrt, 0},
-      {"ffloor", SK_FUNARY, MOP_FFloor, 0},   {"fceil", SK_FUNARY, MOP_FCeil, 0},
-      {"ftrunc", SK_FUNARY, MOP_FTrunc, 0},
-      {"float_bits", SK_FBITS, MOP_FBits, 64},      {"float32_bits", SK_FBITS, MOP_FBits, 32},
-      {"bits_float", SK_FBITS, MOP_BitsF, 64},      {"float32_bits_float", SK_FBITS, MOP_BitsF, 32},
+      {"fabs", SK_FUNARY, MOP_FUn, MFU_ABS},  {"fsqrt", SK_FUNARY, MOP_FUn, MFU_SQRT},
+      {"ffloor", SK_FUNARY, MOP_FUn, MFU_FLOOR}, {"fceil", SK_FUNARY, MOP_FUn, MFU_CEIL},
+      {"ftrunc", SK_FUNARY, MOP_FUn, MFU_TRUNC},
+      {"float_bits", SK_FBITS, MOP_Cast, 64},       {"float32_bits", SK_FBITS, MOP_Cast, 32},
+      {"bits_float", SK_BITSF, MOP_Cast, 64},       {"float32_bits_float", SK_BITSF, MOP_Cast, 32},
       {"list_len", SK_LEN, MOP_ListLen, 0},         {"list_is_empty", SK_LEN, MOP_ListLen, 1},
       {"str_bytes", SK_LEN, MOP_StrBytes, 0},       {"str_is_empty", SK_LEN, MOP_StrBytes, 1},
       {"fsign", SK_FSIGN, 0, 0},              {"fcompare", SK_FCOMPARE, 0, 0},
@@ -73,13 +74,25 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     if (argc != (uint32_t)p || ret != MIR_INT || t0 != MIR_INT) return false;
     *out = fn_checked_emit(fn, mop, args, argc, (MirImm){0}, t0);
     return true;
+  case SK_SHIFT:
+    if (argc != 2 || ret != MIR_INT || t0 != MIR_INT) return false;
+    *out = fn_checked_emit(fn, mop, args, argc, mir_imm_kind((uint32_t)p), t0);
+    return true;
+  case SK_BITCOUNT:
+    if (argc != 1 || ret != MIR_INT || t0 != MIR_INT) return false;
+    *out = fn_checked_emit(fn, mop, args, argc, mir_imm_kind((uint32_t)p), t0);
+    return true;
   case SK_FUNARY:
     if (argc != 1 || !is_float(t0) || ret != t0) return false;
-    *out = emit1(fn, mop, args[0], ret);
+    *out = fn_checked_emit(fn, mop, args, 1, mir_imm_kind((uint32_t)p), ret);
     return true;
   case SK_FBITS:
-    if (argc != 1 || (mop == MOP_FBits ? (!is_float(t0) || ret != MIR_INT) : (t0 != MIR_INT || !is_float(ret)))) return false;
-    *out = mir_b_emit1(&fn->b, mop, args[0], mir_imm_int(p), ret);
+    if (argc != 1 || !is_float(t0) || ret != MIR_INT) return false;
+    *out = mir_b_emit1(&fn->b, mop, args[0], mir_imm_cast(MCA_FBITS, p), ret);
+    return true;
+  case SK_BITSF:
+    if (argc != 1 || t0 != MIR_INT || !is_float(ret)) return false;
+    *out = mir_b_emit1(&fn->b, mop, args[0], mir_imm_cast(MCA_BITSF, p), ret);
     return true;
   case SK_LEN:
     if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
@@ -104,11 +117,11 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_FFINITE:
     if (argc != 1 || !is_float(t0) || ret != MIR_BOOL) return false;
-    *out = fcmp(fn, MCC_EQ, mir_b_binop(&fn->b, MOP_FSub, args[0], args[0]), float_const(fn, 0.0, t0));
+    *out = fcmp(fn, MCC_EQ, mir_b_emit2(&fn->b, MOP_FBin, args[0], args[0], mir_imm_kind(MFB_SUB), t0), float_const(fn, 0.0, t0));
     return true;
   case SK_FTRUNC_INT:
     if (argc != 1 || !is_float(t0) || fn_ty_data(fn, ret)->is_opt == false || fn_ty_data(fn, ret)->elem != MIR_INT) return false;
-    *out = emit1(fn, MOP_F2IOpt, args[0], ret);
+    *out = cast1(fn, MCA_F2I_OPT, args[0], ret);
     return true;
   case SK_ICOMPARE:
     if (argc != 2 || !is_int(t0) || t1 != t0 || ret != MIR_INT) return false;
@@ -136,11 +149,11 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_NARROW:
     if (argc != 1 || !is_int(t0) || fn_ty_data(fn, ret)->is_opt == false || !is_int(fn_ty_data(fn, ret)->elem)) return false;
-    *out = emit1(fn, MOP_INarrowOpt, args[0], ret);
+    *out = cast1(fn, MCA_NARROW_OPT, args[0], ret);
     return true;
   case SK_TO_FLOAT:
     if (argc != 1 || !is_int(t0) || t0 == MIR_UINT64 || !is_float(ret)) return false;
-    *out = emit1(fn, MOP_I2F, args[0], ret);
+    *out = cast1(fn, MCA_I2F, args[0], ret);
     return true;
   case SK_F32_WIDEN:
     if (argc != 1 || t0 != MIR_FLOAT32 || ret != MIR_FLOAT) return false;
@@ -148,7 +161,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_U64_TO_FLOAT:
     if (argc != 1 || t0 != MIR_UINT64 || !is_float(ret)) return false;
-    *out = emit1(fn, MOP_U2F, args[0], ret);
+    *out = cast1(fn, MCA_U2F, args[0], ret);
     return true;
   }
   return false;
@@ -197,7 +210,7 @@ static MirValue wrap_bits(LowerFn *fn, MirValue v, IntShape shape, MirTy ty) {
   if (shape.bits == 64) return v;
   if (!shape.is_signed) return mir_b_binop(&fn->b, MOP_And, v, typed_const(fn, (int64_t)((UINT64_C(1) << shape.bits) - 1), ty));
   const MirValue up = typed_const(fn, 64 - (int64_t)shape.bits, ty);
-  return mir_b_binop(&fn->b, MOP_Sshr, mir_b_binop(&fn->b, MOP_Shl, v, up), up);
+  return mir_b_shift(&fn->b, MSH_SSHR, mir_b_shift(&fn->b, MSH_SHL, v, up), up);
 }
 
 static MirValue shift_bits(LowerFn *fn, MsBinaryOp op, MirValue value, MirValue count, IntShape shape, MirTy ty) {
@@ -206,15 +219,15 @@ static MirValue shift_bits(LowerFn *fn, MsBinaryOp op, MirValue value, MirValue 
   mir_b_switch_to(&fn->b, ok);
   const MirValue past = mir_b_icmp(&fn->b, MCC_GT, count, mir_b_iconst(&fn->b, 63));
   if (op == MS_B_SHR && shape.is_signed) {
-    return mir_b_binop(&fn->b, MOP_Sshr, value, as_type(fn, mir_b_select(&fn->b, past, mir_b_iconst(&fn->b, 63), count), ty));
+    return mir_b_shift(&fn->b, MSH_SSHR, value, as_type(fn, mir_b_select(&fn->b, past, mir_b_iconst(&fn->b, 63), count), ty));
   }
   if (op == MS_B_SHL) {
-    return mir_b_select(&fn->b, past, typed_const(fn, 0, ty), wrap_bits(fn, mir_b_binop(&fn->b, MOP_Shl, value, as_type(fn, count, ty)), shape, ty));
+    return mir_b_select(&fn->b, past, typed_const(fn, 0, ty), wrap_bits(fn, mir_b_shift(&fn->b, MSH_SHL, value, as_type(fn, count, ty)), shape, ty));
   }
   const bool narrow_s = shape.is_signed && shape.bits < 64;
   const MirTy work = narrow_s ? MIR_INT : ty;
   MirValue bits = narrow_s ? mir_b_binop(&fn->b, MOP_And, emit1(fn, MOP_Conv, value, MIR_INT), mir_b_iconst(&fn->b, (int64_t)((UINT64_C(1) << shape.bits) - 1))) : value;
-  const MirValue res = mir_b_select(&fn->b, past, typed_const(fn, 0, work), mir_b_binop(&fn->b, MOP_Ushr, bits, as_type(fn, count, work)));
+  const MirValue res = mir_b_select(&fn->b, past, typed_const(fn, 0, work), mir_b_shift(&fn->b, MSH_USHR, bits, as_type(fn, count, work)));
   return narrow_s ? emit1(fn, MOP_Conv, wrap_bits(fn, res, shape, MIR_INT), ty) : res;
 }
 

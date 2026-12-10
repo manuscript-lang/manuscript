@@ -57,7 +57,7 @@ b1(%8: int):
 b2():
   %10: int = iconst 251 !0:6:9
   %11: int = srem %8, %10 !0:6:9
-  %12: opt<uint8> = inarrow.opt %11 !0:6:31
+  %12: opt<uint8> = cast.inarrow.opt %11 !0:6:31
   %13: int = alt.tag %12 !0:6:31
   %14: bool = icmp.ne %13, %4 !0:6:31
   br_if %14, b3(), b4() !0:6:31

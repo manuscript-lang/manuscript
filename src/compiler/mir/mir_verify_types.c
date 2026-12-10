@@ -92,9 +92,14 @@ typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 #define R2(imm, a0, a1, res)   {MVT_TABLE, 2, (imm), {(a0), (a1), 0}, (res)}
 #define R3(imm, a0, a1, a2, r) {MVT_TABLE, 3, (imm), {(a0), (a1), (a2)}, (r)}
 #define R_I2                   R2(0, MT_ANY_INT, MT_SAME0, MT_SAME0)
-#define R_F2                   R2(0, MT_ANY_FLT, MT_SAME0, MT_SAME0)
-#define R_F1                   R1(0, MT_ANY_FLT, MT_SAME0)
 #define R_C                    {MVT_CUSTOM, 0, 0, {0, 0, 0}, 0}
+
+/* The operand and result of each Cast kind, by MirCast. */
+static const MvtRule mvt_cast_rules[MCA_COUNT] = {
+  [MCA_I2F] = R1(0, MT_ANY_INT, MT_ANY_FLT), [MCA_U2F] = R1(0, MT_UINT64, MT_ANY_FLT),
+  [MCA_F2I_OPT] = R1(0, MT_ANY_FLT, MT_OPT_INT), [MCA_NARROW_OPT] = R1(0, MT_ANY_INT, MT_OPT_ANY_INT),
+  [MCA_B2I] = R1(0, MT_BOOL, MT_INT), [MCA_FBITS] = R1(0, MT_ANY_FLT, MT_INT), [MCA_BITSF] = R1(0, MT_INT, MT_ANY_FLT),
+};
 
 static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_IConst] = R_C, [MOP_FConst] = R0(MI_FLOAT, MT_ANY_FLT), [MOP_BConst] = R0(MI_BOOL, MT_BOOL),
@@ -104,17 +109,14 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
   [MOP_INegChk] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
   [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
-  [MOP_Conv] = R_C, [MOP_INarrowOpt] = R1(0, MT_ANY_INT, MT_OPT_ANY_INT),
+  [MOP_Conv] = R_C, [MOP_Cast] = R_C,
   [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
-  [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shl] = R_I2, [MOP_Sshr] = R_I2, [MOP_Ushr] = R_I2,
-  [MOP_Rotl] = R_I2, [MOP_Rotr] = R_I2, [MOP_UMulHi] = R_I2, [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
-  [MOP_Clz] = R1(0, MT_INT, MT_INT), [MOP_Ctz] = R1(0, MT_INT, MT_INT), [MOP_Popcnt] = R1(0, MT_INT, MT_INT),
+  [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shift] = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0),
+  [MOP_UMulHi] = R_I2, [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
+  [MOP_BitCount] = R1(MI_KIND, MT_INT, MT_INT),
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
-  [MOP_FAdd] = R_F2, [MOP_FSub] = R_F2, [MOP_FMul] = R_F2, [MOP_FDiv] = R_F2, [MOP_FNeg] = R_F1, [MOP_FSqrt] = R_F1,
-  [MOP_FAbs] = R_F1, [MOP_FFloor] = R_F1, [MOP_FCeil] = R_F1, [MOP_FTrunc] = R_F1,
-  [MOP_I2F] = R1(0, MT_ANY_INT, MT_ANY_FLT), [MOP_U2F] = R1(0, MT_UINT64, MT_ANY_FLT),
-  [MOP_FBits] = R1(0, MT_ANY_FLT, MT_INT), [MOP_BitsF] = R1(0, MT_INT, MT_ANY_FLT),
-  [MOP_F2IOpt] = R1(0, MT_ANY_FLT, MT_OPT_INT), [MOP_B2I] = R1(0, MT_BOOL, MT_INT), [MOP_Select] = R_C,
+  [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
+  [MOP_Select] = R_C,
   [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_TypeRelease] = R_C,
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
@@ -173,6 +175,7 @@ static const char *mvt_table(const MvtCx *c, const MvtRule *r) {
   const MirImm *im = &c->in->imm;
   if (r->imm != 0 && im->tag != r->imm) { return "missing immediate"; }
   if (r->imm == MI_CC && im->a > MCC_GE) { return "bad condition"; }
+  if (r->imm == MI_KIND && !mir_kind_valid((MirOp)c->in->op, im->a)) { return "bad operation kind"; }
   if (r->imm == MI_STR && im->a >= ms_names_count(&c->m->strings)) { return "bad string literal"; }
   if (r->imm == MI_FUNC && im->a >= c->m->funcs.len) { return "bad function"; }
   if (r->imm == MI_FIELD && (im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields)) {
@@ -282,6 +285,10 @@ static const char *mvt_custom(const MvtCx *c) {
   case MOP_IConst: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(c->has_res && im->tag == MI_INT && (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)),
                     "bad integer constant");
+  case MOP_Cast:
+    if (im->tag != MI_KIND || !mir_kind_valid(MOP_Cast, im->a)) { return "bad operation kind"; }
+    if (im->a == MCA_FBITS || im->a == MCA_BITSF ? im->i != 32 && im->i != 64 : im->i != 0) { return "bad float width"; }
+    return mvt_table(c, &mvt_cast_rules[im->a]);
   case MOP_NarrowChk: { MVT_TRY(mvt_arity(c, 1));
     uint32_t bits = c->has_res ? mvt_int_bits(c, c->res) : 0;
     return mvt_want(mvt_t(c, 0) == MIR_INT && bits != 0 && bits < 64, "narrow.chk takes Int and yields a sized int");

@@ -177,6 +177,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A Debug unit is keyed by the functions other units want](a-debug-unit-is-keyed-by-the-functions-other-units-want.md): one object per module, bundled ones too; needs beside the object, calls per module; calls may only under-report; everything lowering reads is in the key.
 - [Per-file CGUs need order-independent symbols and keys](per-file-cgus-need-order-independent-symbols-and-keys.md): canonical symbols/boxing, `canonical_source_path` buckets, `Span(0,0,0)` filtering, cross-CGU exports, `--build-id=sha1`, and non-optional `EmitCtx.plan`.
 - [`bench --ops` counts follow each compiler's MIR shape](mir-ops-counts-follow-the-mir-shape-of-each-compiler.md): C counts SSA MIR, ms1 counts slot-form MIR; not comparable across compilers.
+- [A family of MIR ops is one op with a kind immediate](a-family-of-mir-ops-is-one-op-with-a-kind-immediate.md): `fbin`, `fun`, `shift`, `bitcount`, `cast` take a kind; ops whose effects differ stay apart.
 - [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.
 - [Ownership diagnostics offer clone last](ownership-diagnostics-offer-clone-last.md)
 - [split, lines and fields return views](split-lines-and-fields-return-views-of-the-receiver.md): views are read from the declaration's `&`, not a `@borrows` mark.

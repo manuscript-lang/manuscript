@@ -148,7 +148,7 @@ static void put_imm(PrintCx *cx, const MirImm *imm) {
   case MI_BOOL: put(cx->out, imm->a != 0 ? "true" : "false"); return;
   case MI_STR: mir_print_quoted(cx->out, ms_names_span(&module->strings, imm->a)); return;
   case MI_TY: mir_print_ty(module, imm->a, cx->out); return;
-  case MI_IDX: put_uint(cx->out, imm->a); return;
+  case MI_IDX: case MI_KIND: put_uint(cx->out, imm->a); return;
   case MI_SCOPE: ms_strbuild_printf(cx->out, "%u %u", imm->a, imm->b); return;
   case MI_FUNC: put_func_name(module, cx->out, imm->a); return;
   case MI_EXT: put(cx->out, "@"); put_name(module, cx->out, module->externs.ptr[imm->a].name); return;
@@ -205,7 +205,11 @@ static void put_block(PrintCx *cx, size_t index) {
       put(cx->out, " = ");
     }
     put(cx->out, mir_op_info[inst->op].name);
-    if (inst->imm.tag == MI_CC) { put(cx->out, "."); put(cx->out, cc_names[inst->imm.a]); }
+    if (inst->imm.tag == MI_KIND) {
+      put(cx->out, "."); put(cx->out, mir_kind_name((MirOp)inst->op, inst->imm.a));
+      if (inst->op == MOP_Cast && inst->imm.i != 0) { put(cx->out, " "); ms_strbuild_append_i64(cx->out, inst->imm.i); }
+    }
+    else if (inst->imm.tag == MI_CC) { put(cx->out, "."); put(cx->out, cc_names[inst->imm.a]); }
     else if (inst->imm.tag != MI_NONE) { put(cx->out, " "); put_imm(cx, &inst->imm); }
     if (mir_op_is_call((MirOp)inst->op)) { put(cx->out, " ("); put_values(cx, inst->args, inst->nargs); put(cx->out, ")"); }
     else if (inst->nargs > 0) { put(cx->out, " "); put_values(cx, inst->args, inst->nargs); }

@@ -243,6 +243,10 @@ static inline MirValue ob_int(MirBuilder *b, MirOp op, MirValue x, int64_t y) {
   return mir_b_binop(b, op, x, mir_b_iconst(b, y));
 }
 
+static inline MirValue ob_shift(MirBuilder *b, MirShift kind, MirValue x, int64_t y) {
+  return mir_b_shift(b, kind, x, mir_b_iconst(b, y));
+}
+
 static inline MirValue ob_and(MirBuilder *b, MirValue x, MirValue y) { return mir_b_binop(b, MOP_And, x, y); }
 
 static inline MirValue ob_or(MirBuilder *b, MirValue x, MirValue y) { return mir_b_binop(b, MOP_Or, x, y); }
@@ -345,12 +349,12 @@ static inline void ob_store_pair(MirBuilder *b, MirValue out, MirValue lo, MirVa
 
 static inline MirValue ob_byte_at(MirBuilder *b, MirValue p, MirValue i) { return ob_loadu(b, ob_past(b, p, i), 1); }
 
-static inline MirValue ob_str_tag(MirBuilder *b, MirValue w1) { return ob_int(b, MOP_Ushr, w1, OPT_STR_TAG_SHIFT); }
+static inline MirValue ob_str_tag(MirBuilder *b, MirValue w1) { return ob_shift(b, MSH_USHR, w1, OPT_STR_TAG_SHIFT); }
 static inline MirValue ob_str_is_inline(MirBuilder *b, MirValue w1) {
   return ob_icmp_k(b, MCC_EQ, ob_str_tag(b, w1), 1);
 }
 static inline MirValue ob_str_inline_len(MirBuilder *b, MirValue w1) {
-  return ob_int(b, MOP_And, ob_int(b, MOP_Ushr, w1, OPT_STR_INLINE_LEN_SHIFT), OPT_STR_INLINE_MAX);
+  return ob_int(b, MOP_And, ob_shift(b, MSH_USHR, w1, OPT_STR_INLINE_LEN_SHIFT), OPT_STR_INLINE_MAX);
 }
 static inline MirValue ob_str_flat_len(MirBuilder *b, MirValue w1) { return ob_int(b, MOP_And, w1, OPT_STR_LEN_MASK); }
 
