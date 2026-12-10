@@ -519,7 +519,7 @@ static inline const MsExpr *fn_place_root(const MsExpr *e, bool index, bool unwr
  * form. A call that only reads goes through the function's reader, a generated adapter that puts each held
  * argument in a slot, calls the function and loads the part. */
 static inline MsPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
-  return t->func == NULL || t->entry ? MS_PLACE_NONE : ms_own_place_result(cx->program, t->func);
+  return t->func == NULL || t->entry ? MS_PLACE_NONE : ms_own_place_result(cx->program, t->module, t->node, t->func);
 }
 static inline bool fn_borrows_var_field(const LowerFn *fn, const MsStmt *stmt) {
   return stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_MEMBER &&
@@ -647,6 +647,14 @@ static inline LowerPick lower_pick_begin(MirBuilder *b, MirValue cond, MirTy ty,
 }
 static inline void lower_pick_else(MirBuilder *b, const LowerPick *p, MirValue then_val) { mir_b_br(b, p->join, &then_val, 1); mir_b_switch_to(b, p->alt); }
 static inline MirValue lower_pick_end(MirBuilder *b, const LowerPick *p, MirValue else_val) { mir_b_br(b, p->join, &else_val, 1); mir_b_enter(b, p->join); return p->result; }
+/* A nullable view of the part at `addr`, where a null address means none. A boxed nullable is that address. */
+static inline MirValue lower_opt_view_at(MirBuilder *b, MirValue addr, MirTy opt) {
+  const MirTy elem = mir_ty_data(b->module, opt)->elem;
+  if (mir_ty_opt_boxed(b->module, elem)) return mir_b_emit1(b, MOP_Conv, addr, mir_imm_none(), opt);
+  const LowerPick pick = lower_pick_begin(b, mir_b_ptr_is_null(b, addr), opt, MM_BORROW);
+  lower_pick_else(b, &pick, mir_b_opt_none(b, opt));
+  return lower_pick_end(b, &pick, mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
+}
 static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail_when_true, bool cold) {
   const MirBlock fail = mir_b_new_block(b), pass = mir_b_new_block(b);
   mir_b_cond_seal(b, cond, fail_when_true ? fail : pass, fail_when_true ? pass : fail);

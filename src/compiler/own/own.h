@@ -62,7 +62,7 @@ const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref);
 /* How a function written with a body gives its borrowed result: not as an address, as the address of the part
  * (`&T`), or as that address or a null one (`&T?`). */
 typedef enum MsPlaceResult { MS_PLACE_NONE, MS_PLACE_PART, MS_PLACE_NULLABLE } MsPlaceResult;
-MsPlaceResult ms_own_place_result(const MsCheckProgram *program, const MsFunc *func);
+MsPlaceResult ms_own_place_result(const MsCheckProgram *program, uint32_t module, uint32_t node, const MsFunc *func);
 MsPlaceResult ms_own_call_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 bool ms_own_call_is_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 

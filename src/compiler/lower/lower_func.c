@@ -532,10 +532,7 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   MirValue part;
   if (lower_target_place(cx, &instance->target) == MS_PLACE_NULLABLE) {
     /* `&T?`: no part behind a null address, else a view of the part as the present case. */
-    const MirTy elem = mir_ty_data(cx->module, stub->ret)->elem;
-    const LowerPick pick = lower_pick_begin(&fn.b, mir_b_ptr_is_null(&fn.b, addr), stub->ret, MM_BORROW);
-    lower_pick_else(&fn.b, &pick, mir_b_opt_none(&fn.b, stub->ret));
-    part = lower_pick_end(&fn.b, &pick, mir_b_opt_view(&fn.b, mir_b_load(&fn.b, addr, elem), stub->ret));
+    part = lower_opt_view_at(&fn.b, addr, stub->ret);
   } else {
     part = mir_ty_data(cx->module, stub->ret)->kind == MK_VOID ? mir_b_unit(&fn.b) : mir_b_load(&fn.b, addr, stub->ret);
   }

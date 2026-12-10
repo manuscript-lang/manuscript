@@ -210,9 +210,7 @@ bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   if (!fn_ty_data(fn, ty)->is_opt) return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, ty, addr);
   if (!nullable_address(fn, value, &addr)) return false;
   /* A nullable borrow: the local reads as a nullable view kept in a cell here, and remembers the part's address. */
-  const LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, addr), ty, MM_BORROW);
-  lower_pick_else(&fn->b, &pick, mir_b_opt_none(&fn->b, ty));
-  const MirValue view = lower_pick_end(&fn->b, &pick, mir_b_opt_view(&fn->b, mir_b_load(&fn->b, addr, fn_ty_data(fn, ty)->elem), ty));
+  const MirValue view = lower_opt_view_at(&fn->b, addr, ty);
   if (!fn_bind_address(fn, local, ty, mir_b_slot_with(&fn->b, ty, view, false))) return false;
   fn->part_addr[local] = addr;
   return true;
