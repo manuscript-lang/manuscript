@@ -339,8 +339,6 @@ MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
 static inline MirOp mir_key(const MirInst *inst) {
   return inst->op == MOP_IBin ? (MirOp)(MOP_IAdd + inst->imm.a) : inst->op == MOP_IBinChk ? (MirOp)(MOP_IAddChk + inst->imm.a) : (MirOp)inst->op;
 }
-/* Whether `op` names a member of the `ibin` or `ibin.chk` family. */
-static inline bool mir_op_is_arith(MirOp op) { return op >= MOP_IAdd; }
 /* The effects of the operation `key` names (`mir_key`'s result, or a family name). */
 static inline uint32_t mir_key_effects(MirOp key) {
   return key >= MOP_IAddChk ? MIR_E_FAULTS : key >= MOP_IAdd ? 0u : (uint32_t)mir_op_info[key].effects;
@@ -360,7 +358,6 @@ static inline bool mir_call_ind(const MirInst *inst) { return inst->op == MOP_Ca
 static inline bool mir_const_int(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_INT; }
 static inline bool mir_const_float(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_FLOAT; }
 static inline bool mir_const_bool(const MirInst *inst) { return inst->op == MOP_Const && inst->imm.tag == MI_BOOL; }
-static inline bool mir_release_type(const MirInst *inst) { return inst->op == MOP_Release && inst->imm.tag == MI_TYPEMASK; }
 static inline bool mir_release_alt(const MirInst *inst) { return inst->op == MOP_Release && inst->imm.tag == MI_ALTMASK; }
 static inline bool mir_word_is(const MirInst *inst, MirWord kind) {
   return inst->op == MOP_Leaf && inst->imm.tag == MI_KIND && inst->imm.a == kind;

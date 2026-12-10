@@ -294,22 +294,13 @@ static bool clx_cast(ClCx *cx, const MirInst *inst) {
 
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  typedef struct { MirOp op; cl_binop cl; bool is_float; } Binary;
-  static const Binary BINARIES[] = {
-      {MOP_IAdd, CL_IADD, false}, {MOP_ISub, CL_ISUB, false}, {MOP_IMul, CL_IMUL, false},
-      {MOP_And, CL_BAND, false},  {MOP_Or, CL_BOR, false},    {MOP_Xor, CL_BXOR, false},
-      {MOP_SDiv, CL_SDIV, false}, {MOP_SRem, CL_SREM, false},
-      {MOP_UMulHi, CL_UMULHI, false},
-  };
+  static const cl_binop IBIN_OPS[MIB_COUNT] = {CL_IADD, CL_ISUB, CL_IMUL, CL_BAND, CL_BOR, CL_BXOR, CL_UMULHI, CL_SDIV, CL_SREM}; /* by MirIBin */
   static const cl_binop FBIN_OPS[MFB_COUNT] = {CL_FADD, CL_FSUB, CL_FMUL, CL_FDIV}; /* by MirFBin */
   static const cl_binop SHIFT_OPS[MSH_COUNT] = {CL_ISHL, CL_SSHR, CL_USHR, CL_ROTL, CL_ROTR}; /* by MirShift */
-  const Binary kinded = {(MirOp)inst->op, inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : inst->op == MOP_Shift ? SHIFT_OPS[inst->imm.a] : CL_FADD,
-                         inst->op == MOP_FBin};
-  const Binary *bin = inst->op == MOP_FBin || inst->op == MOP_Shift ? &kinded : NULL;
-  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == mir_key(inst)) bin = &BINARIES[i];
-  if (bin != NULL) {
-    cl_val v = cl_binary(cx->fb, bin->cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-    if (bin->is_float && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
+  if (inst->op == MOP_IBin || inst->op == MOP_FBin || inst->op == MOP_Shift) {
+    const cl_binop op = inst->op == MOP_IBin ? IBIN_OPS[inst->imm.a] : inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : SHIFT_OPS[inst->imm.a];
+    cl_val v = cl_binary(cx->fb, op, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
+    if (inst->op == MOP_FBin && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
     clx_set(cx, inst->res, 0, v);
     return true;
   }

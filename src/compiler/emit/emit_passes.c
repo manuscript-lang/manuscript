@@ -27,16 +27,14 @@ static bool fits_32(const EmitCx *cx, const MirInst *def, bool *masked) {
   return false;
 }
 
+const char *emit_ibin_mnemonic(const MirInst *inst) {
+  static const char *const MNEMONICS[MIB_COUNT] = {"add", "sub", "mul", "and", "or", "xor", NULL, "sdiv", "srem"}; /* by MirIBin */
+  return inst->op == MOP_IBin ? MNEMONICS[inst->imm.a] : NULL;
+}
+
+/* The operations whose low 32 bits depend only on the operands' low 32 bits. */
 static const char *low_operation(const MirInst *inst) {
-  switch (mir_key(inst)) {
-  case MOP_IAdd: return "add";
-  case MOP_ISub: return "sub";
-  case MOP_IMul: return "mul";
-  case MOP_And: return "and";
-  case MOP_Or: return "or";
-  case MOP_Xor: return "xor";
-  default: return NULL;
-  }
+  return inst->op == MOP_IBin && inst->imm.a <= MIB_XOR ? emit_ibin_mnemonic(inst) : NULL;
 }
 
 static bool reads_low(const EmitCx *cx, const MirInst *inst) {
