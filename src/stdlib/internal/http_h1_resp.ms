@@ -5,7 +5,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	to_u8 from "@std/internal/c_int.ms",
-	header_store_append_canonical from "@std/internal/http_headers.ms",
+	header_append_canonical from "@std/internal/http_headers.ms",
 	http_content_type_append from "@std/internal/http_wire.ms",
 )
 
@@ -213,7 +213,7 @@ export fn h1_write_header_str(var out BytesBuilder, name, val &String) Void {
 
 export fn h1_write_header_line(var out BytesBuilder, hold name, value &Bytes) Void {
 	if not name.is_empty() {
-		header_store_append_canonical(out, name, 0, name.length())
+		header_append_canonical(out, name, 0, name.length())
 	}
 	out.append_bytes(": ".view_bytes())
 	out.append_bytes(value)

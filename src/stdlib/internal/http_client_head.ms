@@ -8,7 +8,7 @@ import (
 
 	invalid_data from "@std/internal/errors.ms",
 	trim_ows from "@std/internal/http_client_util.ms",
-	header_canonical_name, header_eq_ci from "@std/internal/http_headers.ms",
+	header_eq_ci from "@std/internal/http_headers.ms",
 )
 
 I64_MAX := 9223372036854775807
@@ -32,11 +32,6 @@ type StatusLine {
 type DigitRun {
 	value Int
 	digits UInt
-}
-
-type HeaderGroup {
-	name String
-	values List[Bytes]
 }
 
 export fn decode_head(raw &Bytes) ParsedHead! {
@@ -87,10 +82,10 @@ export fn is_decodes_gzip(add_gzip Bool, method &String, fields &List[RawField])
 	return header_eq_ci(coding, "gzip") or header_eq_ci(coding, "x-gzip")
 }
 
-// The headers of the response handed to the caller, grouped by canonical name and
-// sorted. A gzip body the client decodes loses its Content-Encoding and Content-Length.
+// The headers of the response handed to the caller, in wire order and spelling. A gzip
+// body the client decodes loses its Content-Encoding and Content-Length.
 export fn finish_headers(fields &List[RawField], strip_gzip Bool) HttpHeaders! {
-	var groups List[HeaderGroup] = []
+	var out = headers()
 
 	for f in fields {
 		if strip_gzip and is_gzip_framing(f.name) { continue }
@@ -98,11 +93,11 @@ export fn finish_headers(fields &List[RawField], strip_gzip Bool) HttpHeaders! {
 			return error(invalid_data())
 		}
 
-		add_to_group(groups, header_canonical_name(f.name), f.value)
+		name := f.name.decode_utf8() or ""
+		if out.append_bytes(name, f.value).is_error() { return error(invalid_data()) }
 	}
 
-	groups.sort((a, b) => a.name.compare(b.name))
-	return grouped_headers(groups)
+	return ok(out)
 }
 
 fn invalid_status_line() Error {
@@ -214,34 +209,4 @@ fn is_gzip_framing(name &Bytes) Bool {
 	return (
 		header_eq_ci(name, "Content-Encoding") or header_eq_ci(name, "Content-Length")
 	)
-}
-
-fn add_to_group(var groups List[HeaderGroup], canon &String, value &Bytes) Void {
-	var gi UInt = 0
-
-	while gi < groups.length() {
-		if groups[gi].name == canon {
-			var g = groups[gi].clone()
-			g.values.append(value.clone())
-			groups[gi] = g
-			return
-		}
-
-		gi += 1
-	}
-
-	groups.append(HeaderGroup(name: canon.clone(), values: [value.clone()]))
-}
-
-fn grouped_headers(groups &List[HeaderGroup]) HttpHeaders! {
-	var out = headers()
-
-	for g in groups {
-		for v in g.values {
-			added := out.append_bytes(g.name, v.clone())
-			if added.is_error() { return error(invalid_data()) }
-		}
-	}
-
-	return ok(out)
 }

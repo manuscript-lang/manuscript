@@ -14,6 +14,7 @@
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/desc.h"
+#include "base/fatal.h"
 #include "base/list.h"
 #include "base/string.h"
 #include "runtime/core/alloc.h"
@@ -773,13 +774,17 @@ int32_t ms_serve_h2_submit_response(void *ng, int32_t sid, const void *nva, size
   nghttp2_data_provider2 prd = {.source.ptr = src, .read_callback = trampoline_read_cb};
   return (int32_t)nghttp2_submit_response2((nghttp2_session *)ng, sid, (const nghttp2_nv *)nva, nvlen, &prd);
 }
-/* The per-connection values a request keeps between calls: bytes cells 0..6, int-list cells 7..12 and string cells
- * 13..15 (SLOT_* in http_serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. */
-enum { SLOT_BYTES = 7, SLOT_INTS = 6, SLOT_STRS = 3, SLOT_CELLS = SLOT_BYTES + SLOT_INTS + SLOT_STRS };
+/* The per-connection values a request keeps between calls: bytes cells 0..4, string cells 5..7 and header cells
+ * 8..9 (SLOT_* in http_serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. A header
+ * cell holds an HttpHeaders and remembers its descriptor, which frees it. */
+enum { SLOT_BYTES = 5, SLOT_STRS = 3, SLOT_HDRS = 2, SLOT_CELLS = SLOT_BYTES + SLOT_STRS + SLOT_HDRS, HDR_MAX = 64 };
 typedef union {
   MsBytes bytes;
-  MsList ints;
   MsString text;
+  struct {
+    const MsTypeDesc *desc;
+    uint8_t value[HDR_MAX];
+  } hdrs;
 } ServeCell;
 typedef struct {
   ServeCell cell[SLOT_CELLS];
@@ -789,12 +794,25 @@ void ms_serve_slots_free(void *p) {
   if (p == NULL) return;
   ServeSlots *s = p;
   for (size_t k = 0; k < SLOT_BYTES; k++) ms_bytes_free(&s->cell[k].bytes);
-  for (size_t k = 0; k < SLOT_INTS; k++) ms_list_free(&s->cell[SLOT_BYTES + k].ints);
-  for (size_t k = 0; k < SLOT_STRS; k++) ms_string_release(&s->cell[SLOT_BYTES + SLOT_INTS + k].text);
+  for (size_t k = 0; k < SLOT_STRS; k++) ms_string_release(&s->cell[SLOT_BYTES + k].text);
+  for (size_t k = 0; k < SLOT_HDRS; k++) {
+    ServeCell *cell = &s->cell[SLOT_BYTES + SLOT_STRS + k];
+    if (cell->hdrs.desc != NULL) ms_slot_drop(cell->hdrs.desc, cell->hdrs.value);
+  }
   ms_free(s);
 }
 void msrt_serve_slot_swap(void *p, int64_t idx, uint8_t *value, const MsTypeDesc *desc) {
   ServeCell *cell = &((ServeSlots *)p)->cell[idx];
+  if (idx >= SLOT_BYTES + SLOT_STRS) {
+    /* A header cell starts zeroed, which is an empty value of any type that has one. */
+    uint8_t held[HDR_MAX];
+    if (desc->size > HDR_MAX) ms_fatal(MS_FATAL_INVARIANT, "serve slot value too large");
+    __builtin_memcpy(held, cell->hdrs.value, desc->size);
+    __builtin_memcpy(cell->hdrs.value, value, desc->size);
+    __builtin_memcpy(value, held, desc->size);
+    cell->hdrs.desc = desc;
+    return;
+  }
   uint8_t held[sizeof(ServeCell)];
   __builtin_memcpy(held, cell, desc->size);
   __builtin_memcpy(cell, value, desc->size);

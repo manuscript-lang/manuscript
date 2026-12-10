@@ -3,6 +3,7 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
 	CSize, Ptr, bytes_ptr, c_size from "@std/c.ms",
+	HttpHeaders, headers from "@std/net/http.ms",
 
 	count_of, to_csize from "@std/internal/c_int.ms",
 	clamp_int, monotonic_ns from "@std/internal/clock.ms",
@@ -23,7 +24,6 @@ import (
 	H1BodyDecoder from "@std/internal/http_h1_body.ms",
 	h1_format_date from "@std/internal/http_h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http_h2_ffi.ms",
-	HeaderStore from "@std/internal/http_headers.ms",
 )
 
 export DRAIN_LIMIT UInt := 262144
@@ -47,20 +47,16 @@ export CONN_SET_IDLE := 0
 export CONN_SET_H2_WRITER_PARKED := 1
 export CONN_SET_H2_ACTIVE_STREAMS := 2
 export I64_MAX := 9223372036854775807
-export SLOT_REQ_BLOB := 0
-export SLOT_STAGED_BLOB := 1
-export SLOT_OUT_BUF := 2
-export SLOT_DECODED := 3
-export SLOT_DEC_LINE := 4
-export SLOT_LEFTOVER := 6
-export SLOT_REQ_GROUPS := 7
-export SLOT_REQ_VALS := 8
-export SLOT_STAGED_GROUPS := 9
-export SLOT_STAGED_VALS := 10
-export SLOT_DCACHE_BUF := 5
-export SLOT_METHOD := 13
-export SLOT_PATH := 14
-export SLOT_QUERY := 15
+export SLOT_OUT_BUF := 0
+export SLOT_DECODED := 1
+export SLOT_DEC_LINE := 2
+export SLOT_DCACHE_BUF := 3
+export SLOT_LEFTOVER := 4
+export SLOT_METHOD := 5
+export SLOT_PATH := 6
+export SLOT_QUERY := 7
+export SLOT_REQ_HDRS := 8
+export SLOT_STAGED_HDRS := 9
 
 export extern fn calloc(count, size CSize) Ptr[Void]?
 
@@ -169,29 +165,13 @@ export fn slot_clone_str(slots Ptr[Void], idx Int) String {
 	return copy
 }
 
-export fn slot_clone_bb(slots Ptr[Void], idx Int) BytesBuilder {
-	var held = BytesBuilder()
-	msrt_serve_slot_swap(slots, idx, held)
-
-	var copy = BytesBuilder()
-	copy.append_bytes(held.view(0, held.length()))
-	msrt_serve_slot_swap(slots, idx, held)
-	return copy
-}
-
-export fn slot_clone_ints(slots Ptr[Void], idx Int) List[UInt] {
-	var held List[UInt] = []
+export fn slot_clone_headers(slots Ptr[Void], idx Int) HttpHeaders {
+	var held = headers()
 	msrt_serve_slot_swap(slots, idx, held)
 
 	copy := held.clone()
 	msrt_serve_slot_swap(slots, idx, held)
 	return copy
-}
-
-export fn swap_hdrs(slots Ptr[Void], bidx, gidx, vidx Int, var h HeaderStore) Void {
-	msrt_serve_slot_swap(slots, bidx, h.blob)
-	msrt_serve_slot_swap(slots, gidx, h.groups)
-	msrt_serve_slot_swap(slots, vidx, h.vals)
 }
 
 export fn swap_dec(var box ServeEx, slots Ptr[Void], var dec H1BodyDecoder) Void {
@@ -295,12 +275,12 @@ export fn method_name_from_code(code Int) String {
 	return ""
 }
 
-export fn swap_staged(slots Ptr[Void], var h HeaderStore) Void {
-	swap_hdrs(slots, SLOT_STAGED_BLOB, SLOT_STAGED_GROUPS, SLOT_STAGED_VALS, h)
+export fn swap_staged(slots Ptr[Void], var h HttpHeaders) Void {
+	msrt_serve_slot_swap(slots, SLOT_STAGED_HDRS, h)
 }
 
-export fn swap_request_hdrs(slots Ptr[Void], var h HeaderStore) Void {
-	swap_hdrs(slots, SLOT_REQ_BLOB, SLOT_REQ_GROUPS, SLOT_REQ_VALS, h)
+export fn swap_request_hdrs(slots Ptr[Void], var h HttpHeaders) Void {
+	msrt_serve_slot_swap(slots, SLOT_REQ_HDRS, h)
 }
 
 // Writes the bytes in `out` to the connection and returns the I/O status.

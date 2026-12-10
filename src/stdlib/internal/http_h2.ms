@@ -12,9 +12,9 @@ import (
 	c_memory,
 	c_size,
 	pointer_to from "@std/c.ms",
+	HttpHeaders from "@std/net/http.ms",
 
-	ascii_lower from "@std/internal/ascii.ms",
-	to_csize, to_u8 from "@std/internal/c_int.ms",
+	to_csize from "@std/internal/c_int.ms",
 	build_callbacks,
 	build_options,
 	cb_read_body from "@std/internal/http_h2_callbacks.ms",
@@ -53,7 +53,7 @@ import (
 	h2_free_event_list,
 	h2_free_u8,
 	remove_out from "@std/internal/http_h2_nodes.ms",
-	HeaderStore from "@std/internal/http_headers.ms",
+	header_ascii_lower_text from "@std/internal/http_headers.ms",
 )
 
 export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
@@ -188,23 +188,7 @@ export fn h2_window_available(st Ptr[NgH2State], stream_id Int) Int {
 	return if sw < cw { sw } else { cw }
 }
 
-fn lower_bytes_copy(hold src &Bytes, off, len UInt) Bytes {
-	if len == 0 { return Bytes([0]) }
-
-	var out = BytesBuilder()
-	out.reserve(len)
-
-	var i UInt = 0
-
-	while i < len {
-		out.append(to_u8(ascii_lower(src[off + i].to_int())))
-		i += 1
-	}
-
-	return out.build()
-}
-
-// What the response head carries beyond the header store.
+// What the response head carries beyond the headers.
 export type H2Head {
 	status Int
 	content_type, date String
@@ -223,40 +207,20 @@ fn add_field(var fields H2Fields, name &String, value Bytes) Void {
 	fields.values.append(value)
 }
 
-fn add_group(var fields H2Fields, hold hdrs &HeaderStore, hold bv &Bytes, g UInt) Void {
-	gb := g * 4
-	lname := lower_bytes_copy(bv, hdrs.groups[gb], hdrs.groups[gb + 1])
-	vfirst := hdrs.groups[gb + 2]
-	var v UInt = 0
-
-	while v < hdrs.groups[gb + 3] {
-		vi := (vfirst + v) * 2
-		vo := hdrs.vals[vi]
-		vl := hdrs.vals[vi + 1]
-		vbytes := if vl > 0 {
-			bv.view(vo, vo + vl).clone()
-		} else {
-			Bytes()
-		}
-		fields.names.append(lname.clone())
-		fields.values.append(vbytes)
-		v += 1
-	}
-}
-
-fn head_fields(hold hdrs &HeaderStore, head &H2Head) H2Fields {
+fn head_fields(hdrs &HttpHeaders, head &H2Head) H2Fields {
 	var fields = H2Fields(names: [], values: [])
 	add_field(fields, ":status", f"{head.status}".to_bytes())
 	if not head.content_type.is_empty() {
 		add_field(fields, "content-type", head.content_type.to_bytes())
 	}
 
-	bv := hdrs.blob.view(0, hdrs.blob.length())
-	var g UInt = 0
+	for name in hdrs.names() {
+		lname := header_ascii_lower_text(name).to_bytes()
 
-	while g < hdrs.groups.length() / 4 {
-		add_group(fields, hdrs, bv, g)
-		g += 1
+		for value in hdrs.get_all_bytes(name) or [] {
+			fields.names.append(lname.clone())
+			fields.values.append(value)
+		}
 	}
 
 	if head.has_content_len {
@@ -303,13 +267,13 @@ fn new_out(st Ptr[NgH2State], stream_id Int32) Ptr[NgH2Out]? {
 }
 
 export fn h2_submit_head(
-	st Ptr[NgH2State], stream_id Int, hold hdrs &HeaderStore, head &H2Head
+	st Ptr[NgH2State], stream_id Int, hdrs &HttpHeaders, head &H2Head
 ) Bool {
 	return submit_head(st, stream_id, hdrs, head).get_or(false)
 }
 
 fn submit_head(
-	st Ptr[NgH2State], stream_id Int, hold hdrs &HeaderStore, head &H2Head
+	st Ptr[NgH2State], stream_id Int, hdrs &HttpHeaders, head &H2Head
 ) Bool! {
 	ng := st.read().ng
 	if ng == null { return ok(false) }
