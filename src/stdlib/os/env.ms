@@ -50,7 +50,7 @@ export fn which(name &String) String? {
 		candidate := if directory == "" {
 			name.clone()
 		} else {
-			join([directory.clone(), name.clone()])
+			join([directory, name.clone()])
 		}
 		found := runnable_candidate(candidate, extensions, windows)
 		if found != null { return found }

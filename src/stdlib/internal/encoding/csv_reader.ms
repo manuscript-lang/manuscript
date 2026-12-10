@@ -29,11 +29,11 @@ fn invalid_at(bytes &Bytes, at UInt, reason &String) Error {
 }
 
 // A reader over `text` whose cells are separated by the one-byte `delimiter`.
-export fn csv_reader(text, delimiter &String) Reader {
+export fn csv_reader(hold text, delimiter &String) Reader {
 	bytes := text.to_bytes()
 	total := bytes.length()
 	return Reader(
-		text: text.clone(), bytes: bytes, total: total,
+		text: text, bytes: bytes, total: total,
 		delimiter: delimiter.scalar_values()[0].to_uint8() or 0, at: 0, quote: 0,
 		delimiter_at: 0, line_at: 0
 	)
@@ -56,7 +56,7 @@ export type QuoteScan {
 // and LF at or after the cursor, or total when there is none; they are searched again
 // only once passed. Each is stored plus one, so 0 means nothing is cached yet.
 export type Reader {
-	text String
+	text &String
 	bytes Bytes
 	total UInt
 	delimiter UInt8

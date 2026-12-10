@@ -183,7 +183,7 @@ export fn ws_session_write(
 
 		if res.is_error() {
 			mapped := map_write_error(res.err(), on_timeout)
-			remember_write_fault(sh, kind_code_of(mapped), mapped.message.clone())
+			remember_write_fault(sh, kind_code_of(mapped), mapped.message)
 			guard.active = false
 			return error(mapped)
 		}

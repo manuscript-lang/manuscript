@@ -25,10 +25,8 @@ export type CsvOptions {
 }
 
 // A reader over `text`, or the error of invalid options.
-fn open_reader(text &String, options &CsvOptions) Reader! {
-	valid := check_options(options)
-	if valid.is_error() { return error(valid.err().clone()) }
-
+fn open_reader(hold text &String, options &CsvOptions) Reader! {
+	check_options(options)?
 	return ok(csv_reader(text, options.delimiter))
 }
 
@@ -49,19 +47,16 @@ export fn parse(text &String, options &CsvOptions = CsvOptions()) List[List[Stri
 	while true {
 		row = []
 
-		record := reader.read_record(
+		found := reader.read_record(
 			rows.length(), (r, c, cell) => row.append(cell.clone())
-		)
-		if record.is_error() { return error(record.err().clone()) }
-
-		found := record.get()
+		)?
 		if found == null { break }
 		if rows.length() >= rows_budget or row.length() > cells_budget - cells {
 			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
 		}
 
 		cells += row.length()
-		rows.append(row.clone())
+		rows.append(row)
 	}
 
 	return ok(rows)
@@ -84,10 +79,7 @@ export fn each_cell(
 	var cells UInt = 0
 
 	while true {
-		record := reader.read_record(rows, f)
-		if record.is_error() { return error(record.err().clone()) }
-
-		found := record.get()
+		found := reader.read_record(rows, f)?
 		if found == null { break }
 
 		count := found
@@ -313,12 +305,11 @@ export fn stringify(
 	rows &List[List[String]], options &CsvOptions = CsvOptions(), max_bytes UInt? = null
 ) String! {
 	limit := budget(max_bytes)
-	valid := check_options(options)
-	if valid.is_error() { return error(valid.err().clone()) }
+	check_options(options)?
 
 	var out = ""
 	crlf := options.line_ending == "\r\n"
-	delimiter := options.delimiter.clone()
+	delimiter := options.delimiter
 	specials := f"\"\r\n{delimiter}"
 
 	for row in rows {
@@ -347,10 +338,11 @@ fn append_row(
 	for field in row {
 		if not first { out += delimiter }
 		first = false
-		out += if needs_quotes(field, specials) {
-			quote_field(field, crlf)
+
+		if needs_quotes(field, specials) {
+			out += quote_field(field, crlf)
 		} else {
-			field.clone()
+			out += field
 		}
 	}
 }

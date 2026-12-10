@@ -72,7 +72,7 @@ fn parse_core(core &String) Core! {
 
 	for part in numbers {
 		scalars := part.scalar_values()
-		if not all_digits(scalars.clone()) or has_leading_zero(scalars) {
+		if not all_digits(scalars) or has_leading_zero(scalars) {
 			return error(malformed())
 		}
 
@@ -91,8 +91,8 @@ fn parse_identifiers(text &String, prerelease Bool) List[String]! {
 
 	for identifier in text.split(".") {
 		scalars := identifier.scalar_values()
-		if not valid_identifier(scalars.clone()) { return error(malformed()) }
-		if prerelease and all_digits(scalars.clone()) and has_leading_zero(scalars) {
+		if not valid_identifier(scalars) { return error(malformed()) }
+		if prerelease and all_digits(scalars) and has_leading_zero(scalars) {
 			return error(malformed())
 		}
 
@@ -107,15 +107,15 @@ fn parse_identifiers(text &String, prerelease Bool) List[String]! {
 // for `Int` returns kind `ERANGE`.
 export fn parse(text &String) Version! {
 	build_parts := split_first(text, "+")
-	core_and_pre := split_first(build_parts[0].clone(), "-")
-	core := parse_core(core_and_pre[0].clone())?
+	core_and_pre := split_first(build_parts[0], "-")
+	core := parse_core(core_and_pre[0])?
 	prerelease := if core_and_pre.length() == 2 {
-		parse_identifiers(core_and_pre[1].clone(), true)?
+		parse_identifiers(core_and_pre[1], true)?
 	} else {
 		List[String]()
 	}
 	build := if build_parts.length() == 2 {
-		parse_identifiers(build_parts[1].clone(), false)?
+		parse_identifiers(build_parts[1], false)?
 	} else {
 		List[String]()
 	}

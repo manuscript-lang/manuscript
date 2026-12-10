@@ -185,7 +185,7 @@ fn assign(var reader &Reader, parent UInt, keys &List[String], value Node) Void!
 
 	while index + 1 < keys.length() {
 		current = child(
-			reader: reader, parent: current, key: (keys[index].clone()), dotted: true
+			reader: reader, parent: current, key: (keys[index]), dotted: true
 		)?
 		index += 1
 	}
@@ -259,7 +259,7 @@ fn seal(var reader &Reader, value &Node) Void {
 			state.sealed = true
 			store_flags(reader, id, state)
 			for entry in reader.doc.entries[id].clone() {
-				seal(reader, entry.value.clone())
+				seal(reader, entry.value)
 			}
 		}
 		ArrayNode(values) => {
@@ -327,7 +327,7 @@ fn read_inline_table(var reader &Reader, depth UInt) Node! {
 	advance(reader.lex)
 
 	node := Node.TableNode(result)
-	seal(reader, node.clone())
+	seal(reader, node)
 	return ok(node.clone())
 }
 
@@ -438,7 +438,7 @@ fn descend(var reader &Reader, root UInt, keys &List[String]) UInt! {
 
 	while index + 1 < keys.length() {
 		parent = child(
-			reader: reader, parent: parent, key: (keys[index].clone()), dotted: false
+			reader: reader, parent: parent, key: (keys[index]), dotted: false
 		)?
 		index += 1
 	}
@@ -451,13 +451,13 @@ fn array_header(var reader &Reader, parent UInt, key &String) UInt! {
 	allocate(reader)?
 
 	next := new_table(reader, explicit: true, dotted: false)
-	append_table(reader: reader, parent: parent, key: key.clone(), next: next)?
+	append_table(reader: reader, parent: parent, key: key, next: next)?
 	return ok(next)
 }
 
 // The table `[key]` opens under `parent`, which must not have been defined before.
 fn table_header(var reader &Reader, parent UInt, key &String) UInt! {
-	current := child(reader: reader, parent: parent, key: key.clone(), dotted: false)?
+	current := child(reader: reader, parent: parent, key: key, dotted: false)?
 	var state = flags(reader, current).clone()
 	if state.explicit or state.dotted {
 		return error(reject(reader, "table already defined"))

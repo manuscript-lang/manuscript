@@ -55,7 +55,7 @@ fn clean(path &String) String! {
 			continue
 		}
 
-		parts.append(part.clone())
+		parts.append(part)
 	}
 
 	return ok(parts.join("/"))
@@ -132,7 +132,7 @@ fn HostTree.children(path &String, max_entries UInt?) List[DirectoryEntry]! {
 	self.confine(full)?
 
 	entries := list(full, max_entries)?
-	return ok(entries.sorted(by_name).clone())
+	return ok(entries.sorted(by_name))
 }
 
 // Returns a tree over the directory `root` of the host filesystem.
@@ -198,7 +198,7 @@ fn var MemoryTree.create_directory(path &String) Void! {
 		at = parent_of(at)
 	}
 
-	at = inside.clone()
+	at = inside
 
 	while not self.directories.contains(at) {
 		self.directories.add(at.clone())
@@ -221,7 +221,7 @@ fn var MemoryTree.write_file(path &String, data &Bytes) Void! {
 
 	self.create_directory(parent)?
 	self.files.add(inside.clone(), data.clone())
-	self.link(inside.clone())
+	self.link(inside)
 }
 
 // Removes a file or an empty directory; `recursive` removes a directory with
@@ -242,8 +242,8 @@ fn var MemoryTree.remove(path &String, recursive Bool = false) Void! {
 	}
 
 	prefix := f"{inside}/"
-	below_files := self.files.keys().filter(k => k.starts_with(prefix)).clone()
-	below_dirs := self.directories.values().filter(k => k.starts_with(prefix)).clone()
+	below_files := self.files.keys().filter(k => k.starts_with(prefix))
+	below_dirs := self.directories.values().filter(k => k.starts_with(prefix))
 	if not recursive and (below_files.length() + below_dirs.length()) > 0 {
 		return error(Error("directory not empty", kind: "ENOTEMPTY"))
 	}
@@ -457,5 +457,5 @@ fn push_children(
 
 fn relative(path, start &String) String {
 	if start == "" { return path.clone() }
-	return path.slice(start.length() + 1, path.length()).clone()
+	return path.slice(start.length() + 1, path.length())
 }

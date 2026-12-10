@@ -160,7 +160,7 @@ fn Fetcher.stream(
 ) StreamingResponse! {
 	sent := outgoing(options)
 	return self.client.request(
-		options.method.clone(),
+		options.method,
 		url,
 		sent.body,
 		RequestOptions(

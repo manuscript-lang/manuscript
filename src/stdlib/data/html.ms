@@ -197,7 +197,7 @@ fn run_im(var p &Parser, im Int) Bool {
 fn parse_implied_token(var p &Parser, ty, atom Int) Void {
 	real_ty := p.tok_ty
 	real_atom := p.tok_atom
-	real_data := p.tok_data.clone()
+	real_data := p.tok_data
 	real_n := p.tok_n
 	self_closing := p.has_self_closing
 	p.tok_ty = ty

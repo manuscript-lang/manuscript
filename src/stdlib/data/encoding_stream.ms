@@ -82,7 +82,7 @@ fn var Base64Decoding.step(value String, var out &List[Bytes]) Void! {
 }
 
 fn var Base64Decoding.finish(var out &List[Bytes]) Void! {
-	last := self.tail.clone()
+	last := self.tail
 	self.tail = ""
 	if last == "" { return ok() }
 
@@ -131,7 +131,7 @@ fn var HexDecoding.step(value String, var out &List[Bytes]) Void! {
 }
 
 fn var HexDecoding.finish(var out &List[Bytes]) Void! {
-	last := self.tail.clone()
+	last := self.tail
 	self.tail = ""
 	if last == "" { return ok() }
 

@@ -111,11 +111,7 @@ fn Run.call(name &String, args &List[Expr], strict Bool) JsonValue! {
 		input := self.eval(args[0], false)?
 		if truthy(input) { return ok(input) }
 		if args.length() != 2 {
-			return error(
-				invalid_filter_error(
-					name: name.clone(), reason: "needs one argument"
-				)
-			)
+			return error(invalid_filter_error(name: name, reason: "needs one argument"))
 		}
 
 		return self.eval(args[1], strict)
@@ -126,7 +122,7 @@ fn Run.call(name &String, args &List[Expr], strict Bool) JsonValue! {
 	for i in 1..args.length() {
 		values.append(self.eval(args[i], strict)?)
 	}
-	return apply_filter(name.clone(), input, values)
+	return apply_filter(name, input, values)
 }
 
 fn var Run.nodes(items &List[Node], depth UInt) Void! {
@@ -194,7 +190,7 @@ fn var Run.include(name &Expr, depth UInt) Void! {
 		return error(partial_depth_error(name: key, limit: limit))
 	}
 
-	partial := self.partials.get(key).clone()
+	partial := self.partials.get(key)
 	if partial == null { return error(unknown_partial_error(name: key)) }
 
 	return self.nodes(partial, depth + 1)

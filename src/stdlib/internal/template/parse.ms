@@ -103,7 +103,7 @@ fn var ExprParser.compare() Expr! {
 	self.at += 1
 
 	right := self.filtered()?
-	return ok(Expr.Op(t.text.clone(), [left, right]))
+	return ok(Expr.Op(t.text, [left, right]))
 }
 
 // The arguments of a filter call: its input followed by any parenthesized arguments.
@@ -144,7 +144,7 @@ fn var ExprParser.filter_call(input Expr) Expr! {
 		))
 	}
 
-	return ok(Expr.Call(name.text.clone(), args))
+	return ok(Expr.Call(name.text, args))
 }
 
 fn var ExprParser.filtered() Expr! {
@@ -173,10 +173,10 @@ fn var ExprParser.primary() Expr! {
 	t := self.peek().clone()
 	self.at += 1
 	if t.kind == "str" {
-		return ok(Expr.Literal(JsonValue.StringValue(t.text.clone())))
+		return ok(Expr.Literal(JsonValue.StringValue(t.text)))
 	}
 	if t.kind == "num" {
-		return ok(Expr.Literal(JsonValue.NumberValue(t.text.clone())))
+		return ok(Expr.Literal(JsonValue.NumberValue(t.text)))
 	}
 
 	if t.kind == "sym" and t.text == "(" {
@@ -266,7 +266,7 @@ fn var Builder.block(depth UInt) BlockEnd! {
 		self.at += 1
 
 		if not token.action {
-			nodes.append(Node.Text(token.body.clone()))
+			nodes.append(Node.Text(token.body))
 			continue
 		}
 

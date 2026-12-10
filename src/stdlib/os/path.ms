@@ -130,7 +130,7 @@ fn Dialect.with_extension(path, extension &String) String {
 		self.windows,
 		PathParts(
 			root: parts.root.clone(), directory: parts.directory.clone(), base: "",
-			extension: extension.clone(), name: parts.name.clone()
+			extension: extension.clone(), name: parts.name
 		),
 	)
 }
@@ -285,12 +285,12 @@ fn format_in(windows Bool, parts &PathParts) String {
 }
 
 fn extension_in(windows Bool, text &String) String {
-	if windows { return parse_in(true, text).extension.clone() }
+	if windows { return parse_in(true, text).extension }
 
 	trimmed := trim_end_slashes(text)
 	slash_at := trimmed.last_index_of("/")
 	base := if slash_at == null {
-		trimmed.clone()
+		trimmed
 	} else {
 		trimmed.view((slash_at or 0) + 1, trimmed.length()).clone()
 	}
@@ -384,7 +384,7 @@ export fn with_extension(path, extension &String) String {
 
 	return format(PathParts(
 		root: parts.root.clone(), directory: parts.directory.clone(), base: "",
-		extension: extension.clone(), name: parts.name.clone()
+		extension: extension.clone(), name: parts.name
 	))
 }
 

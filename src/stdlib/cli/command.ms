@@ -270,7 +270,7 @@ fn Command.run(matches &Matches) Int! {
 		}
 	}
 
-	return error(cli_unknown_command(matches.path.join(" "), self.name.clone()))
+	return error(cli_unknown_command(matches.path.join(" "), self.name))
 }
 
 // Returns the help text for the command reached by following `path` from this node,
@@ -332,7 +332,7 @@ fn help_at(
 		)
 	}
 
-	return error(cli_unknown_command(words[from].clone(), names.join(" ")))
+	return error(cli_unknown_command(words[from], names.join(" ")))
 }
 
 /*
@@ -387,7 +387,7 @@ fn literal(kind FlagKind, text &String) String {
 		Bool => return text.clone()
 		Int => return f"{(text.parse_int() or 0)}"
 		Float => return f"{(text.parse_float() or 0.0)}"
-		_ => return stringify(text.clone()).get_or("\"\"")
+		_ => return stringify(text).get_or("\"\"")
 	}
 }
 
@@ -401,9 +401,9 @@ fn collect_fields(
 		items := values.get_or(flag.name, [])
 
 		if is_list(flag.kind) {
-			fields[field_name(flag.name)] = stringify(items.clone()).get()
+			fields[field_name(flag.name)] = stringify(items).get()
 		} else if not items.is_empty() {
-			fields[field_name(flag.name)] = literal(flag.kind, items[0].clone())
+			fields[field_name(flag.name)] = literal(flag.kind, items[0])
 		}
 	}
 
@@ -411,9 +411,9 @@ fn collect_fields(
 		items := values.get_or(arg.name, [])
 
 		if arg.rest {
-			fields[field_name(arg.name)] = stringify(items.clone()).get()
+			fields[field_name(arg.name)] = stringify(items).get()
 		} else if not items.is_empty() {
-			fields[field_name(arg.name)] = literal(arg.kind, items[0].clone())
+			fields[field_name(arg.name)] = literal(arg.kind, items[0])
 		}
 	}
 
@@ -441,7 +441,7 @@ fn find_flag(flags &List[Flag], key &String, long Bool) Flag? {
 fn store(var values &Map[String, List[String]], flag &Flag, value &String) Void! {
 	if not fits(flag.kind, flag.choices, value) {
 		return error(cli_invalid_value(
-			"flag", flag.name.clone(), value, expected_text(flag.kind, flag.choices)
+			"flag", flag.name, value, expected_text(flag.kind, flag.choices)
 		))
 	}
 
@@ -549,13 +549,13 @@ fn var Walk.apply_flag(node &Command, token &String) Void! {
 
 	at := cut
 	if at != null {
-		return store(self.values, use.flag, body.view(at + 1, body.length()).clone())
+		return store(self.values, use.flag, body.view(at + 1, body.length()))
 	}
 	if self.index >= self.argv.length() {
 		return error(missing_value_error(self.style, token, self.path))
 	}
 
-	store(self.values, use.flag, self.argv[self.index].clone())?
+	store(self.values, use.flag, self.argv[self.index])?
 	self.index += 1
 }
 
@@ -614,7 +614,7 @@ fn move Walk.finish(node &Command) Parsed! {
 	}
 
 	fields := collect_fields(values, flags, node.args)
-	return ok(Parsed.Run(Matches(values, self.path.clone(), fields)))
+	return ok(Parsed.Run(Matches(values, self.path, fields)))
 }
 
 // Resolves `argv` from the walk's position on at `node`. A subcommand word continues at
@@ -623,7 +623,7 @@ fn walk_from(node &Command, state Walk) Parsed! {
 	var w = state
 
 	while w.index < w.argv.length() {
-		token := w.argv[w.index].clone()
+		token := w.argv[w.index]
 		w.index += 1
 
 		match w.consume(node, token)? {
@@ -647,7 +647,7 @@ fn bind_arg(
 	if arg.rest {
 		remaining := words.drop(next)
 		if arg.required and remaining.is_empty() {
-			return error(cli_missing_required(arg.name.clone()))
+			return error(cli_missing_required(arg.name))
 		}
 
 		values[arg.name.clone()] = remaining
@@ -656,14 +656,13 @@ fn bind_arg(
 	}
 
 	if next >= words.length() {
-		if arg.required { return error(cli_missing_required(arg.name.clone())) }
+		if arg.required { return error(cli_missing_required(arg.name)) }
 		return ok()
 	}
 
 	if not fits(arg.kind, [], words[next]) {
 		return error(cli_invalid_value(
-			"argument", arg.name.clone(), words[next].clone(),
-			expected_text(arg.kind, [])
+			"argument", arg.name, words[next], expected_text(arg.kind, [])
 		))
 	}
 
@@ -683,9 +682,9 @@ fn bind(
 
 	if next < words.length() {
 		if node.args.is_empty() and not node.children.is_empty() {
-			return error(cli_unknown_command(words[next].clone(), path.join(" ")))
+			return error(cli_unknown_command(words[next], path.join(" ")))
 		}
-		return error(cli_too_many_arguments(words[next].clone()))
+		return error(cli_too_many_arguments(words[next]))
 	}
 }
 

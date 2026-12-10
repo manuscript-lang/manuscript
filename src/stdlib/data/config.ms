@@ -15,7 +15,7 @@ export fn parse_dotenv(text &String) Map[String, String]! {
 
 	// Split on LF alone: a CR before it stays until the parser knows it is outside a
 	// quoted value.
-	lines := (text.cut_prefix("\u{feff}") or text.clone()).split("\n")
+	lines := (text.cut_prefix("\u{feff}") or text).split("\n")
 	var index UInt = 0
 
 	while index < lines.length() {
@@ -27,7 +27,7 @@ export fn parse_dotenv(text &String) Map[String, String]! {
 		index += 1
 		if entry.trim().is_empty() or entry.starts_with("#") { continue }
 
-		assignment := entry.cut_prefix("export ").clone() or entry.clone()
+		assignment := entry.cut_prefix("export ") or entry.clone()
 		found := assignment.index_of("=")
 		if found == null { return error(config_error(number, "expected NAME=value")) }
 
@@ -69,7 +69,7 @@ export fn parse_ini(text &String) Map[String, Map[String, String]]! {
 	var current = ""
 	var number UInt = 0
 
-	for raw in (text.cut_prefix("\u{feff}") or text.clone()).lines() {
+	for raw in (text.cut_prefix("\u{feff}") or text).lines() {
 		number += 1
 
 		entry := raw.trim()
@@ -85,7 +85,7 @@ export fn parse_ini(text &String) Map[String, Map[String, String]]! {
 
 		pair := ini_pair(entry, number)?
 		if var section = sections.get(current) {
-			section.add(pair.key.clone(), pair.value.clone())
+			section.add(pair.key.clone(), pair.value)
 		}
 	}
 
