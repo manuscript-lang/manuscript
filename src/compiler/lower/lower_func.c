@@ -529,6 +529,7 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
     if (real->params[i].ty == MIR_PTR && stub->params[i].ty != MIR_PTR) args[i] = mir_b_slot_with(&fn.b, stub->params[i].ty, args[i], false);
   }
   const MirValue addr = mir_b_call(&fn.b, callee, args, stub->nparams);
+  fn_unwind_site(&fn, addr); /* a fault inside leaves no address to read */
   MirValue part;
   if (lower_target_place(cx, &instance->target) == MS_PLACE_NULLABLE) {
     /* `&T?`: no part behind a null address, else a view of the part as the present case. */

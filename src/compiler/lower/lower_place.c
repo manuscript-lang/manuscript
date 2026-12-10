@@ -51,7 +51,8 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
   if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, args)) return false;
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   *addr = mir_b_call(&fn->b, func, args, call->arg_count);
-  return true;
+  fn_unwind_site(fn, *addr); /* a fault inside leaves no address to read */
+  return !fn->failed;
 }
 
 /* The address of the value inside the nullable at `addr`, or a null address when it holds none. */
@@ -142,11 +143,29 @@ bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   return true;
 }
 
+/* Whether every argument the place call `expr` borrows from is itself a place, through chained place calls. A
+ * temporary among them, or a receiver at its last use whose payload is the result, has no owner left to
+ * change: the result takes the part out of it instead. */
+static bool held_from_places(LowerFn *fn, const MsExpr *expr) {
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsExpr *callee = fn_call_callee(expr);
+  if (fn_call_takes_dying_receiver(fn, expr)) return false;
+  for (uint32_t at = 0; at < call->arg_count; at++) {
+    const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+    if (written == NULL && at == 0 && callee->kind == MS_E_MEMBER) written = callee->u.member.left;
+    if (written == NULL || !ms_own_call_borrows(fn->cx->program, call, at)) continue;
+    if (!names_place(fn, written) || (written->kind == MS_E_CALL && !held_from_places(fn, written))) return false;
+    const MsExpr *root = fn_place_root(written, true, false);
+    if (root != NULL && root != written && root->kind == MS_E_CALL && !held_from_places(fn, root)) return false;
+  }
+  return true;
+}
+
 /* `var x = <place call>` where `x` is changed in place: `x` names the part itself. */
 bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
   if (!stmt->u.bind.is_mutable || fn->closing == NULL || fn->holds_value == NULL || fn->default_call != NULL || local >= fn->nvars ||
-      (fn->holds_value[local] & LF_CHANGED) == 0 || !is_place_call(fn, value)) return false;
+      (fn->holds_value[local] & LF_CHANGED) == 0 || !is_place_call(fn, value) || !held_from_places(fn, value)) return false;
   const MirTy ty = fn_node_ty(fn, value->id);
   MirValue addr = MIR_NONE;
   if (fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty) || !call_place_address(fn, value, &addr)) return false;

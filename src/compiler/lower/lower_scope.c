@@ -734,6 +734,16 @@ bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound) {
   return ms_check_holds_resource(fn->cx->program, bound) && !fn_call_answers_argument(fn, call);
 }
 
+/* Whether `expr` answers the payload of a receiver named at its last use: the result takes the payload out. */
+bool fn_call_takes_dying_receiver(LowerFn *fn, const MsExpr *expr) {
+  bool whole = false, payload = false;
+  uint32_t returned = 0;
+  const MsExpr *recv = fn_call_callee(expr)->kind == MS_E_MEMBER ? fn_call_callee(expr)->u.member.left : NULL;
+  const MsRef *ref = recv != NULL ? fn_name_fact(fn, recv) : NULL;
+  return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM) && fn_leaves_binding(fn, recv) &&
+         answers_argument(fn, ms_facts_call(fn->facts, expr->id), &whole, &payload, &returned) && payload && !whole;
+}
+
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value) {
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
   bool whole = false, payload = false;
