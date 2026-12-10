@@ -10,8 +10,8 @@ import (
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr,
-	msstd_serve_rt_conn_unread,
-	msstd_serve_slot_swap_bb from "@std/internal/http.ms",
+	msrt_serve_slot_swap,
+	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1_BODY_CHUNKED,
 	H1_BODY_LENGTH,
 	h1_body_feed,
@@ -154,14 +154,14 @@ export fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 
 	var dec = load_dec(box, slots)
 	var decoded = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 
 	unread := msstd_serve_rt_conn_unread(rc)
 	res := h1_body_feed(dec, unread, decoded)
 	ms_serve_rt_conn_consume(rc, res.used)
 
 	avail := decoded.length() - box.decoded_pos
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 	swap_dec(box, slots, dec)
 
 	if not res.ok {
@@ -185,7 +185,7 @@ export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 	if slots == null { return Bytes() }
 
 	var decoded = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 
 	dlen := decoded.length()
 	avail := dlen - box.decoded_pos
@@ -203,24 +203,24 @@ export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 		box.decoded_pos = 0
 	}
 
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 	return out
 }
 
 // Whether decoded body bytes are waiting to be read.
 fn has_decoded(hold box ServeEx, slots Ptr[Void]) Bool {
 	var decoded = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 
 	waiting := box.decoded_pos < decoded.length()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 	return waiting
 }
 
 fn body_is_finished(hold box ServeEx, slots Ptr[Void]) Bool {
 	var dec = load_dec(box, slots)
 	done := h1_body_is_done(dec)
-	msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
+	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
 	return done
 }
 
@@ -323,7 +323,7 @@ export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length UInt?) V
 	if box.response_started != 0 or slots == null { return ok() }
 
 	var out_buf = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	out_buf.clear()
 
 	var staged = header_store_new()
@@ -350,7 +350,7 @@ export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first Bytes, length UInt?) V
 	box.chunked_out = if chunked { 1 } else { 0 }
 
 	write_err := write_out(box.rt_conn, out_buf, box.deadline_ns)
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
@@ -364,7 +364,7 @@ export fn try_write_h1_error(
 
 	rb := reason.view_bytes()
 	var out_buf = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	out_buf.clear()
 	h1_write_status_line(out_buf, status)
 	append_cached_date(slots, bx.dcache_sec, out_buf)
@@ -377,7 +377,7 @@ export fn try_write_h1_error(
 	out_buf.append(10)
 
 	st := write_out(bx.rt_conn, out_buf, -1)
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	return st == MS_STATUS_OK
 }
 
@@ -390,7 +390,7 @@ export fn write_h1_body(box_ptr Ptr[ServeEx], hold data Bytes) Void! {
 	if data.is_empty() { return ok() }
 
 	var out_buf = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	out_buf.clear()
 
 	if box.chunked_out != 0 {
@@ -402,6 +402,6 @@ export fn write_h1_body(box_ptr Ptr[ServeEx], hold data Bytes) Void! {
 	box.resp_written += data.length()
 
 	write_err := write_out(box.rt_conn, out_buf, box.deadline_ns)
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }

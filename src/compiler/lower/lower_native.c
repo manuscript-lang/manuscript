@@ -628,6 +628,12 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
         fn_ty_data(fn, list_elem)->is_opt && fn_ty_data(fn, list_elem)->elem == arg_ty) {
       operands[i] = mir_b_opt_some(&fn->b, operands[i], list_elem);
     }
+    if (by_addr && type_arg != MIR_NONE && (params[i].flags & MS_PARAM_VAR) != 0 && fn_val_ty(fn, operands[i]) == MIR_PTR) {
+      out->wanted[out->count++] = operands[i]; /* a `var` operand of type T is already the address of the caller's place: the native changes it in place */
+      if (!described) out->wanted[out->count++] = mir_b_type_desc(&fn->b, type_arg);
+      described = true;
+      continue;
+    }
     const MirTy op_ty = fn_val_ty(fn, operands[i]);
     const bool moved = i < 32 && (fn->native_arg_moves >> i & 1u) != 0 && fn_drops(fn, op_ty);
     if (moved) fn->native_moves |= 1u << out->count;

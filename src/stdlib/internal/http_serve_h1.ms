@@ -12,7 +12,7 @@ import (
 	ms_serve_rt_conn_idle_list,
 	ms_serve_rt_conn_idle_unlist,
 	ms_serve_rt_conn_set,
-	msstd_serve_slot_swap_bb from "@std/internal/http.ms",
+	msrt_serve_slot_swap from "@std/internal/http.ms",
 	H1RawHdrs, h1_make_ints from "@std/internal/http_h1_hdrs.ms",
 	try_write_h1_error from "@std/internal/http_serve_h1_io.ms",
 	H1Limits, try_h1_unread from "@std/internal/http_serve_h1_req.ms",
@@ -89,7 +89,7 @@ export fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 	if slots == null { return }
 
 	var init_out = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, init_out)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, init_out)
 
 	var rh = H1RawHdrs(
 		blob: BytesBuilder(), groups: h1_make_ints(64), gc: 0, vals: h1_make_ints(32),

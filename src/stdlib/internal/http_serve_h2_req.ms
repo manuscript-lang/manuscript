@@ -10,7 +10,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	ms_serve_rt_call_handler,
 	ms_serve_rt_conn_unadmit,
-	msstd_serve_slot_swap_str from "@std/internal/http.ms",
+	msrt_serve_slot_swap from "@std/internal/http.ms",
 	h1_scan from "@std/internal/http_h1.ms",
 	h2_finish_out, h2_submit_rst from "@std/internal/http_h2.ms",
 	H2NvNode,
@@ -333,9 +333,9 @@ fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], var req H2Request) Int 
 	if slots == null or rt_conn == null { return 0 }
 
 	ex.is_head = if req.method == "HEAD" { 1 } else { 0 }
-	msstd_serve_slot_swap_str(slots, SLOT_METHOD, req.method)
-	msstd_serve_slot_swap_str(slots, SLOT_PATH, req.path)
-	msstd_serve_slot_swap_str(slots, SLOT_QUERY, req.query)
+	msrt_serve_slot_swap(slots, SLOT_METHOD, req.method)
+	msrt_serve_slot_swap(slots, SLOT_PATH, req.path)
+	msrt_serve_slot_swap(slots, SLOT_QUERY, req.query)
 	swap_request_hdrs(slots, req.hdrs)
 
 	failure := ms_serve_rt_call_handler(
