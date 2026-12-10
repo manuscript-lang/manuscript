@@ -198,7 +198,7 @@ export fn is_leap(year Int) Bool {
 	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 }
 
-fn days_in_month(year, month Int) Int {
+export fn days_in_month(year, month Int) Int {
 	if month == 2 { return if is_leap(year) { 29 } else { 28 } }
 	if month == 4 or month == 6 or month == 9 or month == 11 { return 30 }
 

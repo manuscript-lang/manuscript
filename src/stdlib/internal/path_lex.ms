@@ -91,25 +91,16 @@ fn canonical_unc_root(root &String) String {
 	return joined
 }
 
-// A segment of the bytes being normalized, packed as `start * 2^32 + end`.
-fn span(start, end UInt) UInt {
-	return start * 4294967296 + end
-}
-
-fn span_start(packed UInt) UInt {
-	return packed / 4294967296
-}
-
-fn span_end(packed UInt) UInt {
-	return packed % 4294967296
+// A segment `[start, end)` of the bytes being normalized.
+type Span {
+	start, end UInt
 }
 
 // True when the segment is `..`.
-fn span_is_parent(data &Bytes, packed UInt) Bool {
-	start := span_start(packed)
+fn Span.is_parent(data &Bytes) Bool {
 	return (
-		span_end(packed) - start == 2 and data[start].to_int() == 46
-		and data[start + 1].to_int() == 46
+		self.end - self.start == 2 and data[self.start].to_int() == 46
+		and data[self.start + 1].to_int() == 46
 	)
 }
 
@@ -294,7 +285,7 @@ fn is_clean(data &Bytes) Bool {
 // segments vanish, `..` removes the previous segment unless that is itself `..`, and a
 // leading `..` survives only under a relative root.
 fn push_segment(
-	var stack &List[UInt], data &Bytes, start, end UInt, root_ends_slash Bool
+	var stack &List[Span], data &Bytes, start, end UInt, root_ends_slash Bool
 ) Void {
 	size := end - start
 	dot := size == 1 and data[start].to_int() == 46
@@ -305,23 +296,23 @@ fn push_segment(
 	)
 
 	if not parent {
-		stack.append(span(start, end))
+		stack.append(Span(start: start, end: end))
 		return
 	}
 
-	if not stack.is_empty() and not span_is_parent(data, stack[stack.length() - 1]) {
+	if not stack.is_empty() and not stack[stack.length() - 1].is_parent(data) {
 		stack.pop()
 		return
 	}
 
-	if not root_ends_slash { stack.append(span(start, end)) }
+	if not root_ends_slash { stack.append(Span(start: start, end: end)) }
 }
 
 // One pass over the bytes after the root: segments are spans into `data`, never copied
 // until written.
-fn segment_stack(data &Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] {
+fn segment_stack(data &Bytes, root_bytes UInt, root_ends_slash Bool) List[Span] {
 	count := data.length()
-	var stack List[UInt] = []
+	var stack List[Span] = []
 	var start = root_bytes
 
 	while start <= count {
@@ -336,17 +327,17 @@ fn segment_stack(data &Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] 
 // Appends the kept segments, copied as views of valid text. Segments one separator
 // apart in the input are one run of the input: copy a run at a time, not a segment and
 // a separator at a time.
-fn append_runs(var out &String, text &String, stack &List[UInt]) Void {
+fn append_runs(var out &String, text &String, stack &List[Span]) Void {
 	var index UInt = 0
 	var first_run = true
 
 	while index < stack.length() {
-		run_start := span_start(stack[index])
-		var run_end = span_end(stack[index])
+		run_start := stack[index].start
+		var run_end = stack[index].end
 		index += 1
 
-		while index < stack.length() and span_start(stack[index]) == run_end + 1 {
-			run_end = span_end(stack[index])
+		while index < stack.length() and stack[index].start == run_end + 1 {
+			run_end = stack[index].end
 			index += 1
 		}
 
@@ -357,14 +348,14 @@ fn append_runs(var out &String, text &String, stack &List[UInt]) Void {
 }
 
 // The Windows-only fixes to a normalized path, then its native separators.
-fn windows_normal(value, root &String, stack &List[UInt], data &Bytes) String {
+fn windows_normal(value, root &String, stack &List[Span], data &Bytes) String {
 	if root.length() == 2 and stack.is_empty() { return native(true, f"{root}.") }
 	if not root.is_empty() or stack.is_empty() { return native(true, value) }
 
 	// A relative first component shaped like a drive ("./C:") must not become a
 	// drive-relative path once the leading "." is removed.
 	first := stack[0]
-	head := data.view(span_start(first), span_end(first)).decode_utf8() or ""
+	head := data.view(first.start, first.end).decode_utf8() or ""
 	if root_of(true, head) != "" { return native(true, f"./{value}") }
 
 	return native(true, value)
@@ -376,7 +367,7 @@ fn is_unc_root(root &String) Bool {
 
 // Whether a trailing separator of the input survives: unless the result already ends
 // with one.
-fn keeps_trailing_slash(text &String, stack &List[UInt], root_ends_slash Bool) Bool {
+fn keeps_trailing_slash(text &String, stack &List[Span], root_ends_slash Bool) Bool {
 	return text.ends_with("/") and not (stack.is_empty() and root_ends_slash)
 }
 
