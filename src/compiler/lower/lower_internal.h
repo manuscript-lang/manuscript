@@ -360,8 +360,8 @@ bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue righ
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty);
 MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr);
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key, MirTy *entry_ty);
-/* The address form of an entry read with no Manuscript body (`get` of a map or a list): the entry it names, or a
- * null address. `key` is the key's address. An interface operation that returns an address reaches it this way. */
+/* The address form of an entry read with no Manuscript body (`get` of a map): the entry it names, or a null
+ * address. `key` is the key's address. An interface operation that returns an address reaches it this way. */
 bool fn_native_address(LowerFn *fn, MsSpan op, MirValue container, MirValue key, MirValue *addr);
 void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty);
 bool fn_take_opt_field(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName name, MirVar var, MirValue *out);

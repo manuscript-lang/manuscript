@@ -78,14 +78,6 @@ static MirValue map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, Mir
   return fn_load_or_take(fn, out, data->args[1], fn_drops(fn, data->args[1]));
 }
 
-/* The address of entry `at` of a list, or a null address past its end. */
-static MirValue list_entry_address(LowerFn *fn, MirValue container, MirValue at) {
-  const MirValue inside = mir_b_icmp(&fn->b, MCC_ULT, at, mir_b_list_len(&fn->b, container));
-  LowerPick pick = lower_pick_begin(&fn->b, inside, MIR_PTR, MM_BORROW);
-  lower_pick_else(&fn->b, &pick, mir_b_emit2(&fn->b, MOP_ListAddrU, container, at, mir_imm_none(), MIR_PTR));
-  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
-}
-
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_expr, MirTy *entry_ty) {
   const MirTy ty = fn_val_ty(fn, container);
   const MirTyData *data = fn_ty_data(fn, ty);
@@ -99,17 +91,18 @@ MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_exp
   if (data->kind != MK_LIST) return fn_fail_val(fn, "only a list or a map can be probed");
   const MirValue at = fn_expr(fn, key_expr, LW_BORROW);
   if (at == MIR_NONE) return MIR_NONE;
+  const MirValue inside = mir_b_icmp(&fn->b, MCC_ULT, at, mir_b_list_len(&fn->b, container));
+  LowerPick pick = lower_pick_begin(&fn->b, inside, MIR_PTR, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_emit2(&fn->b, MOP_ListAddrU, container, at, mir_imm_none(), MIR_PTR));
   *entry_ty = data->elem;
-  return list_entry_address(fn, container, at);
+  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
 }
 
 bool fn_native_address(LowerFn *fn, MsSpan op, MirValue container, MirValue key, MirValue *addr) {
   const MirTy ty = fn_val_ty(fn, container);
   const MirTyData *data = fn_ty_data(fn, ty);
-  if (!ms_span_is_text(op, "get")) return false;
-  if (mir_ty_is_map_or_set(fn->cx->module, ty) && data->nargs >= 2) *addr = map_rt_call(fn, "msrt_map_get_ptr", container, data->args[0], data->args[1], key, MIR_NONE, MIR_PTR);
-  else if (data->kind == MK_LIST) *addr = list_entry_address(fn, container, mir_b_load(&fn->b, key, MIR_UINT64));
-  else return false;
+  if (!ms_span_is_text(op, "get") || !mir_ty_is_map_or_set(fn->cx->module, ty) || data->nargs < 2) return false;
+  *addr = map_rt_call(fn, "msrt_map_get_ptr", container, data->args[0], data->args[1], key, MIR_NONE, MIR_PTR);
   return *addr != MIR_NONE;
 }
 
