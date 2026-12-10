@@ -1,0 +1,11 @@
+[Wiki](../index.md) › [Runtime](index.md)
+
+# Test helpers and the runner
+
+- **Decision:** `describe`/`it` callback helpers were removed (they duplicate grouping without selectable cases); do not restore them. Standard exports are assertions, `fail` and `skip` (`src/stdlib/test/test.ms`).
+- **Decision (Chinmay, 2026-11-14): `ms test` compiles one binary and runs every test file at once in a `Placement.Spread` promise**; a file's tests run in order on one shared fixture. A fault stops the rest of its file; `skip(reason)?` is an `ESKIP` error ending only its test; a test that never waits is stopped by killing the process (cancellation is cooperative) and other files' unfinished tests rerun in a new process. No process per test, no second runner lane. Generated code that recurses without a depth check overflows a promise task's 512 KiB slot (#3851, #3857). Proposal: [promise-test-runner](../../proposals/promise-test-runner.md).
+- Test plans: listing and fail-fast leave unrun entries; repeat creates indexed executions of one declaration (`tests/lang/stdlib/testing.ms`).
+- **Decision:** file fixtures are an ordinary local `make_fixture()` returning a concrete type implementing `TestHooks`; omitted hooks are no-ops elaborated only for the standard interface (`tests/lang/stdlib/testing-fixture.ms`). Expect no setup for `--list`, one construction per file and repetition.
+- `expect_fault`/`catch_fault` run the operation as a `Placement.Here` promise and read the report from `wait()` (kind `EIO`, `details["report"]`), the same on every platform. A fault inside a promise exercises the real unwinder, so hidden leaks fail the leak sweep (a faulting sort comparator freed the original elements, `sort-driftsort-shapes.ms`). A test needing process exit spawns a process (`fault-exits-process.ms`, `fault-exit-runs-open-scope-closes.ms`).
+- The runner is compiled with every test build: each module `internal/test_runner.ms` imports costs on every edit-and-rerun (process, fs, regex, quote, base64 took a one-test file from 126 to 183 ms Debug). Moving supervision from `src/cli` into the stdlib runner was measured and rejected; `MS_BUILD_TIMES=1 ms test <file>` shows phases.
+- Tests announce readiness instead of sleeping, except where elapsed time is the behavior.

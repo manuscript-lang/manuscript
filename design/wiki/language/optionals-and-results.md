@@ -1,0 +1,8 @@
+[Wiki](../index.md) › [Language](index.md)
+
+# Optionals, results and `?`
+
+- Decision (Chinmay): each operator has one meaning. Postfix `?` is "the value, or leave the enclosing function" for both `Result` and nullable, lexically (nearest function or closure); `a?.b` is `(a?).b`. An absent nullable returns `null` from a nullable function or returns from a `Void` one; a function cannot mix both kinds. `?` grants no access: it inherits the operand place's access (default `:=`). For one wanted case use `match` with `_`; when `or`/`match` already work, add no syntax. [propagation](../../../documentation/core-language/errors/propagation.md), [proposal](../../proposals/question-mark-unwraps-optionals.md)
+- Failure mechanism: in-place mutation lowering must treat `MS_U_TRY` of a nullable place as that place (`optional_try`), and the ownership walker's `is_place`/`borrowed_call_root` must match; mutating through `(immutable_opt?)` is rejected.
+- Decision (2026-12): `T!` always fails with the prelude `Error` ([details](a-result-always-fails-with-error.md), [fixed shape](errors-are-plain-values-with-a-fixed-shape.md)).
+- Decision: nullable, `Result`, their helpers, `Error`, `List`, `Map` and `Set` (with every type in their public API) live in the prelude without imports (#187). `print(value)` (any `to_string()` text plus newline, buffered like `stdout()`) and `ok_or(value T?, cause E)` are prelude functions; declaring either is a duplicate error; `println`/`printf`/`puts`/`echo` stay unbound with a hint. Do not add `print` variants; `stdout()`/`stderr()` cover bytes, no-newline and error output. [declarations](../../../documentation/core-language/modules/declarations.md), `tests/lang/strings/print-prelude.ms`

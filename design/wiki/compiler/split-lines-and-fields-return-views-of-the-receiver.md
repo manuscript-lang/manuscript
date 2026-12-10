@@ -1,3 +1,0 @@
-# `split`, `lines` and `fields` return views, read from their declarations
-
-A native is a view producer when its declaration writes `&` anywhere in the result (`List[&String]`): `ms_own_result_is_view` and `ms_own_declared_view_result` read it, so no `@borrows` mark is needed. The lowering names the runtime function it expects to view (`native_view_of`) instead of a one-shot flag, because the first extern built inside a call may not be the native itself (a flag consumed early left `split` marked fresh). `split` no longer copies; the temporary behind a view lives as long as the name holding it, with no copy, so `x := a.lower().split(",")` is valid. A checker error for views of temporaries was tried and rejected by the owner: natural code must compile.
