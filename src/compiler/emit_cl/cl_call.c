@@ -405,9 +405,8 @@ bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- closures and interfaces ---- */
 
-enum { TAG_OWNED = 0, TAG_BOX = 1, TAG_VIEW = 2, TAG_MASK = MIR_IFACE_TAG_MASK };
 
-static cl_val untag(ClCx *cx, MirValue iface) { return cl_band(cx->fb, clx_get(cx, iface, 1), clx_const(cx, -(TAG_MASK + 1))); }
+static cl_val untag(ClCx *cx, MirValue iface) { return cl_band(cx->fb, clx_get(cx, iface, 1), clx_const(cx, -(MIR_IFACE_TAG_MASK + 1))); }
 
 static bool vtable_word(ClCx *cx, uint32_t vtable, cl_val *out) {
   if (vtable >= cx->module->vtables.len) { cx->why = "vtable out of range"; return false; }
@@ -445,7 +444,7 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     const bool framed = inst->op == MOP_IfaceBorrow && cx->borrowed != NULL && cx->borrowed[inst->res];
     cl_val table = {0};
     if (!vtable_word(cx, inst->imm.a, &table)) return false;
-    uint32_t tag = framed ? TAG_VIEW : (inst->op == MOP_IfaceNew ? TAG_OWNED : TAG_BOX);
+    uint32_t tag = framed ? MIR_IFACE_TAG_VIEW : (inst->op == MOP_IfaceNew ? MIR_IFACE_TAG_OWNED : MIR_IFACE_TAG_BOX);
     cl_val object = framed ? cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, mir_slot_bytes(cx->layouts, type), 3), 0)
                            : clx_alloc(cx, mir_type_mem(cx->layouts, type).size);
     clx_set(cx, inst->res, 0, object);
@@ -462,7 +461,7 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     const cl_val block = cl_call1(f, clx_runtime_func(cx->mod, "msrt_alloc", 1, true), &bytes, 1);
     cl_copy_dyn(f, block, clx_get(cx, inst->args[0], 0), size);
     clx_set(cx, inst->res, 0, block);
-    clx_set(cx, inst->res, 1, cl_iadd(f, table, clx_const(cx, TAG_BOX)));
+    clx_set(cx, inst->res, 1, cl_iadd(f, table, clx_const(cx, MIR_IFACE_TAG_BOX)));
     return true;
   }
   case MOP_IfaceData: clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0); return true;

@@ -7,7 +7,7 @@
 #include "base/hash.h"
 
 const MirOpInfo mir_op_info[MOP_COUNT] = {
-#define MIR_OP(id, name, imm, res, fx) [MOP_##id] = {name, imm, res, fx},
+#define MIR_OP(id, name, res, fx) [MOP_##id] = {name, res, fx},
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
 };
