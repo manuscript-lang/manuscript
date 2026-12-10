@@ -74,7 +74,8 @@ test "a fault in the call refilling a var parameter releases the value once" {
 	}
 
 	// Each leaked fault kept 1 MB, so 60 faults would grow the process by 60 MB.
-	grown := (expect_ok(memory_usage())?).resident - before
+	now := (expect_ok(memory_usage())?).resident
+	grown := if now > before { now - before } else { 0 }
 	expect_true(grown < 20000000)?
 }
 

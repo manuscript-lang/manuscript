@@ -197,12 +197,12 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 
 // The monotonic time, in nanoseconds, by which a request with `timeout` must be
 // answered.
-fn deadline_of(timeout Duration?) Int? {
+fn deadline_of(timeout Duration?) UInt? {
 	if timeout == null { return null }
-	return monotonic_ns() + timeout.to_nanoseconds()
+	return monotonic_ns() + (timeout.to_nanoseconds().to_uint64() or 0)
 }
 
-fn deadline_passed(deadline Int?) Bool {
+fn deadline_passed(deadline UInt?) Bool {
 	return deadline != null and monotonic_ns() >= deadline
 }
 
@@ -228,7 +228,9 @@ fn hop_sends_body(hop HopState, body Bytes) Bool {
 }
 
 // Starts the transfer for the current hop and reads its head.
-fn send_hop(client NativeHttpClient, hop HopState, body Bytes, deadline Int?) SentHop! {
+fn send_hop(
+	client NativeHttpClient, hop HopState, body Bytes, deadline UInt?
+) SentHop! {
 	send_body := hop_sends_body(hop, body)
 	plan := build_curl_header_lines(
 		hop.headers, msstd_curl_client_decompress(client), send_body

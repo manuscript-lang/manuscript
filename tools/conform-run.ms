@@ -363,7 +363,7 @@ fn main() Int {
 	// tools, so more jobs than processors stretch each one's wall time past its timeout
 	// on a loaded 4-core runner.
 	request := parse_request(
-		arguments().map(word => word.clone()), system_info().cpu_count.to_uint64() or 0
+		arguments().map(word => word.clone()), system_info().cpu_count
 	)
 	phase := request.phase.clone()
 

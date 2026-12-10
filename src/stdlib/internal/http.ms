@@ -41,7 +41,7 @@ export extern fn msstd_curl_client_decompress(c NativeHttpClient) Bool
 
 export extern fn msstd_curl_transfer_start(
 	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
-	send_body, has_deadline Bool, deadline_ns Int
+	send_body, has_deadline Bool, deadline_ns UInt
 ) NativeCurlTransfer!
 
 export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes

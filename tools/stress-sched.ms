@@ -20,10 +20,9 @@ import (
 	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
-	system_info from "@std/os/system.ms",
 	seconds from "@std/time.ms",
 
-	capture, env, tool_ms from "./lib.ms",
+	capture, cpu_jobs, env, tool_ms from "./lib.ms",
 )
 
 fixtures := "tests/lang/stdlib"
@@ -117,7 +116,7 @@ fn with_tests(files List[String]) List[String] {
 
 // How many files are stressed at once: `STRESS_JOBS`, else one per CPU.
 fn job_count() Int {
-	var jobs = system_info().cpu_count
+	var jobs = cpu_jobs()
 	n := env("STRESS_JOBS", "").parse_int()
 	if n != null { jobs = n }
 	if jobs < 1 { jobs = 1 }

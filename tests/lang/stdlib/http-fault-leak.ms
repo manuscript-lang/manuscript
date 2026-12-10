@@ -37,8 +37,11 @@ test "a faulting handler releases the values its frames own" {
 	// block is above the allocator's largest mmap threshold, so freeing it returns it
 	// at once, and the measurement is the process's resident memory, which also counts
 	// the files that run at the same time as this one (up to about 45 MB in a batch).
-	grown := (expect_ok(memory_usage())?).resident - before
-	if grown > 400000000 { return error(Error(f"resident memory grew {grown} bytes")) }
+	now := (expect_ok(memory_usage())?).resident
+	grown := if now > before { now - before } else { 0 }
+	if grown > 400000000 {
+		return error(Error(f"resident memory grew {grown} bytes"))
+	}
 }
 
 fn hanging(var exchange HttpExchange) Void! {
@@ -73,7 +76,8 @@ test "a fetch cancelled by its timeout releases its read buffer" {
 
 	// Each cancelled read leaked a 64 KiB buffer, so 300 fetches grew the process by
 	// about 19 MB.
-	grown := (expect_ok(memory_usage())?).resident - before
+	now := (expect_ok(memory_usage())?).resident
+	grown := if now > before { now - before } else { 0 }
 	if grown > 8000000 { return error(Error(f"resident memory grew {grown} bytes")) }
 }
 
@@ -98,7 +102,7 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	// leak grows it in every round; a pool or ring that grows to a new high-water mark
 	// moves it by a few kilobytes in one round. So the check fails only when no round
 	// came back near where it started.
-	var least = 0
+	var least UInt = 0
 
 	for round in 0..3 {
 		before := (expect_ok(memory_usage())?).heap_used
@@ -116,7 +120,8 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 
 		// The method, URLs, header vectors and pool key leaked about 340 bytes per
 		// cancelled fetch.
-		grown := (expect_ok(memory_usage())?).heap_used - before
+		now := (expect_ok(memory_usage())?).heap_used
+		grown := if now > before { now - before } else { 0 }
 		if round == 0 or grown < least {
 			least = grown
 		}
@@ -141,7 +146,7 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 	// A leak grows the heap in every round; the pool and rings that settle while a
 	// loaded runner cancels fetches move it up or down by a few kilobytes in one round.
 	// So the check fails only when no round came back near where it started.
-	var least = 0
+	var least UInt = 0
 
 	for round in 0..3 {
 		before := (expect_ok(memory_usage())?).heap_used
@@ -156,7 +161,8 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 		// The error a cancelled read returns is dropped before the boundary jumps into
 		// the runtime's cancellation; keeping it leaked its text on every cancelled
 		// call.
-		grown := (expect_ok(memory_usage())?).heap_used - before
+		now := (expect_ok(memory_usage())?).heap_used
+		grown := if now > before { now - before } else { 0 }
 		if round == 0 or grown < least {
 			least = grown
 		}

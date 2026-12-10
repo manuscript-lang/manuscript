@@ -120,7 +120,7 @@ fn run_parallel(ms String, commands List[List[String]]) Int {
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
 
-	count := jobs.to_uint64() or 1
+	count := jobs
 
 	// A promise reads its captures until it is dropped, so the chunks outlive the loop
 	// that starts them.
