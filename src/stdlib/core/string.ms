@@ -1,6 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	msrt_bytes_find, msrt_bytes_rfind from "@std/internal/bytes.ms",
 	invalid_input from "@std/internal/errors.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
@@ -610,4 +611,16 @@ fn String.scalar_values() List[Int] {
 // empty `old` matches at the start, so `new` is inserted there.
 fn String.replace_first(old, new String) String {
 	return string_replace_first_impl(self, old, new)
+}
+
+// Returns the byte offset of the first match, or `null`. An empty `value` matches at
+// zero.
+fn String.index_of(value String) UInt? {
+	return msrt_bytes_find(self.view_bytes(), value.view_bytes()).to_uint64()
+}
+
+// Returns the byte offset of the last match, or `null`. An empty `value` matches at
+// `length()`.
+fn String.last_index_of(value String) UInt? {
+	return msrt_bytes_rfind(self.view_bytes(), value.view_bytes()).to_uint64()
 }

@@ -58,6 +58,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [A pinned stream keeps every promise on its thread, so workers must spread](a-pinned-stream-keeps-every-promise-on-its-thread-so-workers-must-spread.md): `PromiseOptions(placement: Placement.Spread)`.
 - [Perf paths need a macOS and Windows equivalent](perf-paths-need-a-macos-and-windows-equivalent.md): functional parity across Linux, macOS, and Windows.
 - [ChaCha and BLAKE2 stay in Manuscript](chacha-and-blake2-stay-in-manuscript.md): keep in `.ms` and improve general compiler/runtime paths.
+- [A native moves to Manuscript only if it keeps its speed](a-native-moves-to-manuscript-only-if-it-keeps-its-speed.md): count of stdlib natives, what moved, what is not a candidate.
 - [The lock-free pipe lane is unused and enabling it gains nothing](the-lock-free-pipe-lane-is-unused-and-enabling-it-gains-nothing.md): `pipe()` uses the locked lane.
 - [A libm function binds directly under its C name, unless `native_ops` lowers it to an instruction](a-libm-function-binds-directly-unless-the-compiler-lowers-it.md): `internal/libm.ms`; `ms-op` natives stay.
 - [An extern declared `T!` is a native with a u8 status and trailing out slots](an-extern-that-returns-a-result-is-a-u8-status-plus-out-slots.md): `status` + `// ms: status` mappings in `core.ms`.
