@@ -1,26 +1,22 @@
 ---
 name: repository-maintenance
-description: Organize or maintain Manuscript packages, shared guidance, embedded inputs, tool/version pins, CI, licenses, and standalone releases.
+description: Maintain Manuscript's repository: layering and cleanup, dependencies, pins, CI and CI time, releases, licenses, platform parity, and the skill catalog.
 ---
 
 # Repository maintenance
 
-Use for cleanup, package moves, pins (`.node-version`, `.msversion`), CI/releases, or the skill catalog. Read [architecture](../../documentation/contributing/architecture.md), [maintenance](../../documentation/contributing/maintenance.md), and [lessons](../../design/wiki/repository/index.md).
+Chinmay's words: "organize the code better for maintainability... think in layers, not large monoliths"; "no new dependencies without asking, never GPL or LGPL"; "we're not going to do paid runners"; "Linux, macOS and Windows stay at parity"; "replace scripts with Manuscript files run with `ms run`." Read [architecture](../../documentation/contributing/architecture.md), [maintenance](../../documentation/contributing/maintenance.md) and the [repository wiki](../../design/wiki/repository/index.md).
 
-- Simplify duplicated traversal, queries, serialization, forwarding, and CLI paths as well as layout. Name the work removed; add a layer only for a concrete contract.
-- Respect layer ownership and dependency edges (see [architecture](../../documentation/contributing/architecture.md)) and the `make repo-check` invariants (`tools/repo-check.ms`).
-- Moves update the CMake target files in `cmake/targets/`, embedded stdlib inputs, release filters, docs, and tests (`ms_lint` enforces the layer includes in `src/layers.txt`).
-- Use pinned `.node-version`, tool manifests (`cmake/toolchain/*.lock`), and Makefile commands. Standalone behavior cannot rely on host tools. Publish caches only after complete archive validation, with no partial ready state.
-- After third-party changes run `make licenses` and `make licenses-check`. Update generated outputs through their owner.
-- Keep guides/site inputs separate from ignored books, caches, SDKs, coverage, and releases; do not restore tracked generated website HTML.
-- Catalog edits follow [skill maintenance](../README.md#maintain-the-catalog): one AGENTS.md entry, shared skills, matching discovery links, evidence-backed wiki pages. Remove unused collection installers/metadata alongside their skills.
-- Each CI job pays setup, so prefer few balanced jobs, but keep packaging as parallel jobs (a combined job was slower on 4-core runners). Every PR enables squash auto-merge; do not hold work for owner review.
-- `bench/perf/` is the performance benchmark (stdlib ns/op and pure-Manuscript programs against other implementations); never mix its results with agent-bench. `bench/agent/` is the agent benchmark: it measures how well agents solve the same challenges in TypeScript, Go, Rust, and Manuscript (hidden tests, tokens, turns, time, cost). Keep its transcripts out of git; see its README.
-- CI runs `ctest`, `lint`, `repo-check`, `docs-check`, `conform`, and `count-check` per Linux arch (`dist-smoke` runs on `main` and manual dispatches); `.github/workflows/dist.yml` builds the six targets with the `release` preset (Linux inside manylinux_2_28 for the glibc 2.28 floor), packages them with the CMake `dist` target (`cmake/MsPackage.cmake`; locally `make dist` uses the `ci` preset) and runs `dist-smoke`, and `release.yml` publishes them together with the agent skill (`cmake/toolchain/package-skill.sh` packs `extensions/agent-skill/`).
-- Run applicable Makefile checks: `make verify` is the fast gate; `make verify-full` adds `conform`, `removed-check`, `book-check`, and `dist-check`. Native input moves need `make dist-check`.
-- Report concrete check/publication evidence and limitations. Use [manuscript-change](../manuscript-change/SKILL.md#record-durable-lessons) for durable lessons, distinguishing current decisions from historical outcomes.
-- No merge queue: `main` may break briefly so PRs merge fast; a red `main` gets a fix thread at once. Split shared files by area so parallel PRs do not conflict, check in no scaffolding `.ms` files, and close Dependabot PRs. See [standing rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md).
+- **Layers.** Respect the dependency edges in `src/layers.txt` (`ms_lint`) and the `make repo-check` invariants. A move updates `cmake/targets/`, embedded stdlib inputs, release filters, docs and tests. Remove duplicated traversal, queries, serialization and forwarding, not only layout; add a layer only for a concrete contract. Repository tools are `tools/*.ms` programs; only pre-`ms` bootstrap stays in `cmake/`.
+- **Dependencies and pins.** Never add a third-party library without asking; prefer the C standard library; no GPL or LGPL. Use the pinned `.node-version`, `.msversion`, `cmake/toolchain/*.lock` and Makefile commands; standalone behavior cannot rely on host tools. After third-party changes run `make licenses` and `make licenses-check`. Close Dependabot PRs.
+- **Platform parity.** Never skip, gate or no-op a test per platform. PRs run Linux only; dispatch `ci.yml` with `platforms: all` for platform-sensitive changes.
+- **CI shape.** Per Linux arch: `ctest`, `lint`, `repo-check`, `docs-check`, `conform`, `count-check` (`dist-smoke` on `main` and manual runs). `.github/workflows/dist.yml` builds the six targets with the `release` preset (Linux in manylinux_2_28 for the glibc 2.28 floor), packages with `cmake/MsPackage.cmake` and runs `dist-smoke`; `release.yml` publishes them with the agent skill. Keep packaging as parallel jobs. No merge queue: `main` may break briefly, and a red `main` gets a fix thread at once.
+- **Checks.** `make verify` is the routine gate; `make verify-full` adds `conform`, `removed-check`, `book-check`, `dist-check` (native input moves need `make dist-check`). Report concrete evidence and limits.
+- **Repository hygiene.** Keep guides and site inputs apart from ignored books, caches and releases; do not restore tracked generated HTML; keep agent-bench transcripts out of git and never mix `bench/perf/` with `bench/agent/` results.
+- **Skills.** Each skill has `SKILL.md` with `name` and `description`, matches its folder, and is routed from AGENTS.md with both discovery links; skills hold his recurring instructions, not one-off tasks ([catalog](../README.md#maintain-the-catalog)).
 
 ## CI time
 
-Read [the CI budget](../../design/wiki/repository/pull-request-ci-has-a-ten-minute-budget.md): two Linux jobs, each under 600 s. Measure from the latest PR run's step times and slowest-tests list, then profile one slow test. Remove redundant work (share a checker session, build once, cache setup, drop work another test covers) before shrinking an input. Keep IR verification on in PR CI, and never skip, shard or gate a test per platform or move it to `main` to meet the budget. Show before/after from CI runs and list every cut in the PR body with what it no longer covers.
+Read [the CI budget](../../design/wiki/repository/pull-request-ci-has-a-ten-minute-budget.md): two Linux jobs, each under 600 s. Measure from the latest PR run's step times and slowest tests, then profile one slow test. Remove redundant work (share a checker session, build once, cache setup, drop what another test covers) before shrinking an input. Keep IR verification on in PR CI; never skip, shard or move a test to `main` to meet the budget. Show before/after from CI runs and list every cut in the PR body.
+
+Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md).

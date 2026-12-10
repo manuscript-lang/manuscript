@@ -1,26 +1,19 @@
 ---
 name: bug-bash
-description: Probe one Manuscript area for real bugs, then fix them with regression tests and file issues for the rest. Use for "bug bash <area>" requests.
+description: Probe areas of Manuscript for real bugs in parallel, fix them at the root with regression tests, and keep going until nothing new turns up. Use for "bug bash", "hunt bugs", or hardening requests.
 ---
 
 # Bug bash
 
-Scope is one area (type checker, formatter, a stdlib module, a backend). Read [manuscript-change](../manuscript-change/SKILL.md) and the area's wiki checklist first.
+Chinmay's words: "spin up 5 threads and see what's broken, incorrect or leaking memory and fix it, don't fix things that have an open PR or an issue filed already, continue until you don't find anything new." Hardening means no new features: "correctness, performance, API consistency and optimal code structure."
 
-1. **List open work.** Search open issues and PRs for the area so nothing is duplicated.
-2. **Probe.** Write small `.ms` programs against current `main`, aimed at newer features and their boundaries (generics, interfaces, ownership, `?`, `T!`, `Clonable`, `Closeable`, cancellation). Check `ms` output, diagnostics, formatter round-trips, and native execution. Compare against the documented rule, not against what the implementation happens to do.
-3. **Triage each finding.** Wrong behavior or a misleading diagnostic: fix it. Design questions or large work: file an issue with [create-pr](../create-pr/SKILL.md#issues), including the smallest repro. Do not guess at a language change; the user decides those.
-4. **Fix with a regression test** at the layer that fails for the right reason ([wiki](../../design/wiki/testing-and-conformance/index.md)). A global change (for example how a type prints) can break frozen conformance fixtures: run `make conform` before pushing.
-5. **Check correctness against references.** Compare results with published test vectors or a reference library (Python is fine for answers, never for timings) on a Debug and a Release build. The same failure gives the same error kind on every platform (for example a missing program is ENOENT, a non-executable file EACCES).
-6. **Fix classes, not instances.** When the same kind of bug recurs, ask what is missing architecturally (one general mechanism, a generated check) and fix it once instead of patching each site. A new module gets a hardening pass: fuzz its decoders and parsers and fix what breaks.
-7. **Audit before you finish.** Read the round's merged PRs against the [root-cause rule](../../design/wiki/repository/fixes-address-the-root-cause-not-a-name-or-shape.md); file an issue for each special case or symptom patch and fix it properly.
-8. **Land.** Combine related fixes into one PR with [create-pr](../create-pr/SKILL.md). Report what held up as well as what broke. Run rounds until one finds nothing new or major. When an area is clean, report it with a list of areas not yet covered so the next one can be assigned.
+1. **Split the codebase** into areas (type checker, formatter, a stdlib module, a backend, the LSP, the build) and give each its own thread, so threads do not repeat work. Read [manuscript-change](../manuscript-change/SKILL.md) and the area's wiki checklist.
+2. **Skip what is filed.** Search open issues and PRs first. An issue that does not make sense is closed, not built; confirm it is a real bug before fixing.
+3. **Probe like an agent, then like a human.** Write small `.ms` programs against current `main`, aim at newer features and their boundaries (generics, ownership, `?`, `Closeable`, cancellation), and read the diagnostics as an agent would. Judge against the documented rule, not what the implementation happens to do. Also hunt wrong results, leaks and crashes: fuzz new decoders and parsers, run Debug and Release.
+4. **Fix at the root.** No special case for a name, shape or test. When the same bug recurs, find the missing general mechanism and fix it once. Wrong output is a bug; so is a misleading or unhelpful diagnostic (it should say `cause; fix`).
+5. **Every fix gets a regression test** at the layer that fails for the right reason ([testing wiki](../../design/wiki/testing-and-conformance/index.md)). Run `make conform` before pushing a global change. For a park, cleanup or close, run `ms run tools/cancel-sweep.ms -- <fixture>` ([how to read it](../../design/wiki/runtime/cancel-sweep-cancels-every-park.md)). Run and type-check every doc sample you touch.
+6. **Compare against a reference** (published test vectors or a reference library; Python for answers, never timings), and keep the same failure the same error kind on every platform.
+7. **Audit the round.** Read the round's merged PRs against the [root-cause rule](../../design/wiki/repository/fixes-address-the-root-cause-not-a-name-or-shape.md); file an issue ([create-pr](../create-pr/SKILL.md#issues)) for each patch-over or large design question. Do not guess at a language change; Chinmay decides those.
+8. **Repeat** until a round finds nothing new, then report what was fixed, what held up, and which areas are not yet covered.
 
-## Working practices
-
-- **Cancel sweep.** For a change that adds a park, cleanup or close, run `ms run tools/cancel-sweep.ms -- <fixture>` (also with `--build-type Release`). Read the [wiki page](../../design/wiki/runtime/cancel-sweep-cancels-every-park.md) for how to read its results.
-- **Run the docs.** Run and type-check every documentation sample, README sample, cookbook recipe and stdlib doc example against current `main`. Wrong claims and real behavior bugs surfaced this way; fix the prose and the behavior, and keep every fence marked so CI checks it.
-- **Ship the fix.** Do not stop at findings: fix, test and merge, then probe again until a round finds nothing new.
-- **Consolidate.** When many sites need the same patch, the layering is wrong: merge the duplicated logic (for example place handling) into one place so the change stays small.
-
-Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md) and [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks). Keep going until a round finds nothing new. Good areas: stdlib against its docs, networking and file I/O, LSP, packages and the build, Debug versus Release, move rules, lint autofixes, cancel-cleanup leaks, fuzzing, agent-facing diagnostics, long-running servers, the FFI boundary.
+Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md).

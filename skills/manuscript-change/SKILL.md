@@ -1,45 +1,16 @@
 ---
 name: manuscript-change
-description: Implement or review Manuscript language, standard library, runtime, compiler, documentation, or developer tooling changes against their full observable contract, and record durable lessons.
+description: Default workflow for any Manuscript language, stdlib, runtime, compiler or tooling change or review: establish the contract, trace every surface it reaches, prove it with checks, and record lessons.
 ---
 
 # Manuscript changes
 
-Read the [wiki index](../../design/wiki/index.md) and the domain pages that match the task and affected paths ([routes](../../design/wiki/index.yml); [protocol](../../design/wiki/README.md)). Apply [language design](../language-design/SKILL.md) for design choices.
+Chinmay's words: "the user's latest direction wins"; "we need to fix the issues as well. All the bugs fixed need a test that prevents regression"; "remember this" (record it in the wiki). He wants root-cause fixes, evidence instead of assumption, and no new features during hardening.
 
-Select workflow skills from [AGENTS.md](../../AGENTS.md#workflow-skills) and read the compiler, runtime and stdlib, and tooling wiki checklists for the surfaces the change reaches, adding another when the contract trace reaches it. This skill owns the common change workflow.
-
-## Establish the contract
-
-Use the user's latest direction and the relevant canonical design pages to identify the behavior being changed. Compare them with the checkout's implementation and tests. When work depends on a newer decision or another branch, establish what is available before implementing against it; report a material mismatch. A proposal in an old conversation is not an accepted rule.
-
-State a small observable example: what source is accepted, rejected, or behaves differently, and why. For design-only work, specify the rule and its acceptance cases without claiming implementation.
-
-## Trace the change
-
-Behavior is implemented in `src/`; run `make conform` when a change can alter observable behavior ([development checks](../../documentation/contributing/development.md)).
-
-Follow the behavior through the surfaces it actually reaches. A language change can reach syntax, parsing, checking, lowering, runtime dispatch, diagnostics, formatting, navigation, completion, examples, and conformance. A standard API change can reach source declarations, native bindings, implementations, editor information, and generated reference pages. Identify the applicable surfaces before editing; a keyword search alone cannot discover aliases or related helper APIs.
-
-For removal, inventory the construct's syntax, exported helpers, native bindings, examples, and generated artifacts. Use the user's requested removal scope to decide whether historical or rejection examples belong. For renaming, include public spelling, diagnostics, editor metadata, and links. Search again after regeneration to establish that the old surface is gone wherever required.
-
-Keep each rule in its canonical design page and each standard signature in Manuscript source. Update consumers and regenerate derived output through the existing generator. Teach the changed behavior with a small example that uses only concepts already introduced.
-
-## Establish evidence
-
-Choose checks from the repository's current build files and CI. Language behavior needs source-level acceptance/rejection and native execution where runtime semantics change. Lifetime work needs observable cancellation and close behavior. Documentation examples need their displayed commands exercised; generated references need freshness checks and the book needs link/build validation. Run the checks applicable to the change and report any that could not run.
-
-A review follows the same contract trace: passing tests do not establish that every requested surface changed. Report concrete gaps with the source rule and affected behavior. Distinguish implemented behavior, design decisions, and remaining work in the result.
-
-## Record durable lessons
-
-When the work yields reusable evidence or a correction, or the user asks to learn from previous interactions, update the wiki per its [protocol](../../design/wiki/README.md). A routine edit need not manufacture a lesson.
-
-1. Read the relevant wiki pages and the evidence from the work. For historical backfills, inspect actual user messages, changes, and checks; chat titles and assistant completion reports are discovery aids, not proof. Follow corrections through to the latest decision.
-2. Identify what would change a future implementation or review: a non-obvious constraint, an accepted or rejected choice, a failure mechanism, or a check that caught a regression. Separate an explicit decision from verified behavior and a hypothesis; keep uncertainty as an open question only when it affects future work.
-3. Put prevention in the strongest home. Observable regressions belong in behavioral tests; deterministic drift in the existing check or generator; exact semantics in canonical design; terminology in the glossary. The wiki page keeps the reason, evidence, and trigger for reaching that home. Change a workflow skill only when the lesson changes the workflow, and a taste preference only when the user's direction supports generalizing it.
-4. Update the closest existing page in place, merging repeated evidence and replacing superseded guidance. A newer explicit request can supersede a remembered decision before it ships: record the direction, link the request, and state what still needs checkout verification. Add a page and its domain-index line when no page fits; add a domain only when a distinct one needs routes in `design/wiki/index.yml`. Keep memory changes reviewable alongside the implementation; during read-only reviews, report proposed updates instead of editing.
-
-Update catalog routes and both discovery directories when a skill is added, renamed, or removed. Finish when the next agent can find the lesson, tell what establishes it, and perform a concrete verification.
-
-Completion includes the applicable contract surfaces, supporting checks, and any durable lesson discovered by the work.
+1. **Read first.** The [wiki index](../../design/wiki/index.md), the domain pages for the touched paths ([routes](../../design/wiki/index.yml)), and the compiler, runtime and stdlib, or tooling checklist for each surface you reach. Use [language-design](../language-design/SKILL.md) for design choices and `ms search` before reading files or guessing signatures.
+2. **Establish the contract.** Take the latest user direction and canonical design, compare with the checkout's source and tests, and state one small observable example (what source is accepted, rejected or behaves differently, and why). An old proposal is not an accepted rule. Report a material mismatch.
+3. **Trace the change** through every surface it reaches: syntax, parsing, checking, lowering, both backends, runtime, diagnostics, formatting, LSP, examples, stdlib declarations, docs, conformance. For a removal, inventory syntax, helpers, natives, examples and generated artifacts and search again afterwards. For a rename, include diagnostics, editor metadata and links.
+4. **Fix at the root** in the general layer; never special-case a name, op shape, benchmark or test. Keep C the target unless a task names ms1.
+5. **Prove it.** Add a regression test at the layer that fails for the right reason. Run the checks that match (`ctest --preset ci`, lint, `make conform` for observable behavior, `make verify`) and report any that could not run. A review traces the same contract: passing tests do not show every surface changed.
+6. **Record lessons.** When the work yields a correction or a decision, update the closest wiki page in place ([protocol](../../design/wiki/README.md)): short, one lesson, one reason, superseded advice deleted. Put prevention in the strongest home first (a test, a check, canonical docs). Skip it when there is nothing new.
+7. **Report** what is implemented, what is a decision, and what remains.

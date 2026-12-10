@@ -5,6 +5,8 @@ description: Design or review Manuscript language, standard-library, runtime, co
 
 # Language design
 
+Chinmay's words: "no special casing, everything cleanly handled by language rules and semantics"; "one obvious way, consistent naming"; "present design decisions with before/after `.ms` examples showing both alternatives"; "bring me only real forks." Language choices serve fast and safe first, then agents writing correct code: errors are specific and say what to write instead, lints teach the idiom, and the same input always gives the same answer. Ownership is one owner, borrow by default, no hidden copies.
+
 Use for semantic rules or proposals to add/remove syntax and language concepts. Apply the taste rules below and read [language lessons](../../design/wiki/language/index.md).
 
 - Start with a concrete program that is hard to express; try existing functions, types, matching, and scoped cleanup before adding a concept.
