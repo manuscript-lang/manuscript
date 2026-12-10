@@ -32,7 +32,7 @@ fn get(path &String) HttpRequest {
 
 fn request(method &HttpMethod, path &String) HttpRequest {
 	return HttpRequest(
-		method: method.clone(), path: path.clone(), query: "", headers: headers(),
+		method: method.clone(), path: path.clone(), query: "", fields: headers(),
 		body: "".to_bytes()
 	)
 }
@@ -271,7 +271,7 @@ test "in-process reads retain the unread body after a bounded chunk" {
 	r.post("/", small_reads)?
 
 	response := r.call(HttpRequest(
-		method: HttpMethod.Post, path: "/", query: "", headers: headers(),
+		method: HttpMethod.Post, path: "/", query: "", fields: headers(),
 		body: "abc".to_bytes()
 	))?
 	expect_equal(body_of(response), "a|bc|true")?
@@ -293,7 +293,7 @@ test "in-process reads cap default and explicit chunks at 65536 bytes" {
 
 	for mode in ["default", "explicit"] {
 		response := r.call(HttpRequest(
-			method: HttpMethod.Post, path: f"/{mode}", query: "", headers: headers(),
+			method: HttpMethod.Post, path: f"/{mode}", query: "", fields: headers(),
 			body: "x".repeat(65537).to_bytes()
 		))?
 		expect_equal(body_of(response), "65536|1|true")?
@@ -333,7 +333,7 @@ test "in-process reads reject nonpositive sizes without consuming input" {
 	r.post("/", invalid_reads)?
 
 	response := r.call(HttpRequest(
-		method: HttpMethod.Post, path: "/", query: "", headers: headers(),
+		method: HttpMethod.Post, path: "/", query: "", fields: headers(),
 		body: "abc".to_bytes()
 	))?
 	expect_equal(body_of(response), "a|bc|true")?
@@ -450,14 +450,14 @@ test "request_id keeps a usable id and makes one otherwise" {
 	expect_equal(body_of(fresh), id_of(fresh))?
 
 	var incoming = get("/i")
-	incoming.headers.append("X-Request-Id", "abc-123").get()
+	incoming.fields.append("X-Request-Id", "abc-123").get()
 
 	kept := r.call(incoming)?
 	expect_equal(id_of(kept), "abc-123")?
 	expect_equal(body_of(kept), "abc-123")?
 
 	var bad = get("/i")
-	bad.headers.append("X-Request-Id", "has space").get()
+	bad.fields.append("X-Request-Id", "has space").get()
 	expect_equal(id_of(r.call(bad)?).length(), 36)?
 	expect_equal(id_of(r.call(get("/missing"))?).length(), 36)?
 }

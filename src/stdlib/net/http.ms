@@ -315,6 +315,9 @@ export interface HttpExchange {
 	fn headers() HttpHeaders
 	// Returns the request method, using the Custom case for extension tokens.
 	fn method() HttpMethod
+	// Returns an opaque handle that lets `buffered` read the headers of a served
+	// request on demand; 0 for any exchange whose `headers()` must be called instead.
+	fn served_handle() Int
 	// Returns the percent-decoded request path with dot segments resolved.
 	// Requests with an encoded slash or NUL are rejected before the handler runs.
 	fn path() String
@@ -372,6 +375,10 @@ fn var ServerExchange.close() Void {
 
 fn ServerExchange.headers() HttpHeaders {
 	return serve_exchange_headers(self.addr)
+}
+
+fn ServerExchange.served_handle() Int {
+	return self.addr
 }
 
 fn ServerExchange.method() HttpMethod {
@@ -462,13 +469,27 @@ export type HttpRequest {
 	path String
 	// The raw query string without the leading `?`; empty when there is null.
 	query String
-	// The request headers as mutable fields with every repeated value retained.
-	headers HttpHeaders
 	// The complete request body, at most `max_body_bytes` long.
 	body Bytes
+	// The request headers, for a request built by hand. A served request leaves them
+	// empty and `headers()` reads them from the connection.
+	fields HttpHeaders = headers()
 	// The protocol the request arrived over, such as `HTTP/1.1` or `HTTP/2.0`; empty
 	// when not reported.
 	protocol String = ""
+	// Reads the headers of a served request when `headers()` asks; null for one built
+	// by hand.
+	load (fn() HttpHeaders)? = null
+}
+
+// Returns an owned copy of the request headers with every repeated value retained.
+// A served request reads them from the connection on each call, so keep the result
+// when it is used more than once.
+fn HttpRequest.headers() HttpHeaders {
+	load := self.load
+	if load != null { return load() }
+
+	return self.fields.clone()
 }
 
 // Buffered response returned by the simple HTTP server handler.
@@ -711,9 +732,17 @@ fn serve_buffered(
 	var exchange &HttpExchange
 ) Void! {
 	body := read_body(exchange)?
-	request := HttpRequest(
+	handle := exchange.served_handle()
+	var request = HttpRequest(
 		method: exchange.method(), path: exchange.path(), query: exchange.query(),
-		headers: exchange.headers(), body: body, protocol: exchange.protocol()
+		body: body, protocol: exchange.protocol()
 	)
+
+	if handle == 0 {
+		request.fields = exchange.headers()
+	} else {
+		request.load = () => serve_exchange_headers(handle)
+	}
+
 	return reply(exchange, handler(request))
 }

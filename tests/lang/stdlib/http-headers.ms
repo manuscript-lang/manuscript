@@ -49,7 +49,7 @@ fn handle_headers(request &HttpRequest) HttpResponse {
 		return header_failure("typed request method")
 	}
 
-	received := request.headers.get_all("X-DUP")
+	received := request.headers().get_all("X-DUP")
 	if received != ["first", "second"] {
 		return header_failure("case-insensitive received fields")
 	}

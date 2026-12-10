@@ -11,4 +11,5 @@ First public release.
 - A list or `Bytes` index must be `0 <= i < length()`: `xs[-1]` faults like any other bad index, and slice bounds must be non-negative. Write `xs[xs.length() - 1]` or `xs.last()` for the last element.
 - `ms init`, `ms run`, `ms check`, `ms fmt`, `ms test`, `ms build`, and `ms map` are the commands a new project uses.
 - `HttpHeaders` keeps names in the order and spelling received: client responses are no longer sorted or title-cased, and HTTP/2 server requests keep their lowercase names in wire order.
+- `HttpRequest.headers` is now the method `request.headers()`, read from the connection when called; a request built by hand sets `fields:`. `HttpExchange` gains `served_handle()`.
 - One `ms` binary holds the compiler, standard library, and runtime. `ms build` writes a native executable.
