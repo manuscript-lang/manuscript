@@ -530,7 +530,16 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   }
   const MirValue addr = mir_b_call(&fn.b, callee, args, stub->nparams);
   const MirValue part = mir_ty_data(cx->module, stub->ret)->kind == MK_VOID ? mir_b_unit(&fn.b) : mir_b_load(&fn.b, addr, stub->ret);
-  mir_b_ret(&fn.b, part);
+  MirValue out = part;
+  if (!stub->ret_borrowed && mir_needs_drop(cx->module, stub->ret)) {
+    /* The reader's own result convention is not a plain borrow (an interface or nullable view): hand the part on
+     * the way a `return` of a borrowed place does. */
+    const MirTyData *rd = mir_ty_data(cx->module, stub->ret);
+    out = rd->kind == MK_IFACE ? mir_b_emit1(&fn.b, MOP_IfaceOwn, part, mir_imm_none(), stub->ret)
+          : mir_tydata_is_alt(rd) ? mir_b_emit1(&fn.b, MOP_AltBorrow, part, mir_imm_none(), stub->ret) : mir_b_clone(&fn.b, part, stub->ret);
+    mir_b_disown(&fn.b, out);
+  }
+  mir_b_ret(&fn.b, out);
   return lower_fn_finish(&fn, instance->func, true, MFK_NORMAL, (MirLinkage)cx->module->funcs.ptr[instance->func].linkage, "a reader could not be built");
 }
 
