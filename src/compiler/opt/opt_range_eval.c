@@ -639,15 +639,17 @@ static void rg_edit_inst(const RgSite *s) {
     if (len != NULL && mir_word_is(len, MWD_LEN) && rg_get(s->fa, s->inst->args[0], s->env, &x) &&
         rg_index_in_bounds(s->fa, s->inst->args[0], len->args[0], s->bi, s->ii, s->env)) {
       rg_edit_op(s, MOP_Conv);
+      /* The fault site that tests the proven check can no longer fire. */
+      const MirBlockData *blk = &s->fa->f->blocks.ptr[s->bi];
+      for (uint32_t k = s->ii + 1; k < blk->insts.len; k++) {
+        const MirInst *site = &blk->insts.ptr[k];
+        if (site->op == MOP_FaultSite && site->args[0] == s->inst->res) {
+          rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_BOOL, .op = 0, .block = s->bi, .index = k});
+        }
+      }
     }
     break;
   }
-  case MOP_ListGet: case MOP_ListAddr:
-    if (rg_get(s->fa, s->inst->args[1], s->env, &x) &&
-        rg_index_in_bounds(s->fa, s->inst->args[1], s->inst->args[0], s->bi, s->ii, s->env)) {
-      rg_edit_op(s, s->inst->op == MOP_ListAddr ? MOP_ListAddrU : MOP_ListGetU);
-    }
-    break;
   case MOP_ICmp:
     if (s->inst->res != MIR_NONE && s->fa->has_base[s->inst->res] && rg_is_point(s->fa->base[s->inst->res])) {
       rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_BOOL, .op = s->fa->base[s->inst->res].lo != 0,

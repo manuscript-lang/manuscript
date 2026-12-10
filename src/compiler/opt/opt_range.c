@@ -125,8 +125,7 @@ static void rg_init_last_read(RgFa *fa) {
 }
 
 static bool rg_is_element_access(MirOp op) {
-  return op == MOP_ListGet || op == MOP_ListGetU || op == MOP_ListSetU ||
-         op == MOP_ListAddr || op == MOP_ListAddrU;
+  return op == MOP_ListGetU || op == MOP_ListSetU || op == MOP_ListAddrU;
 }
 
 static void rg_init_squares_and_accesses(RgFa *fa) {
@@ -457,7 +456,7 @@ static bool rg_has_work(const MirFunc *f) {
       switch (mir_key(&blk->insts.ptr[ii])) {
       case MOP_Leaf: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
       case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
-      case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListAddr: case MOP_ICmp:
+      case MOP_SDivChk: case MOP_SRemChk: case MOP_BoundsChk: case MOP_ICmp:
         return true;
       default: break;
       }

@@ -9,14 +9,14 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 
 static bool expands(const MirModule *module, const MirInst *inst) {
   const MirOp op = mir_key(inst);
-  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListAddr || op == MOP_ListPush ||
+  return is_join(module, inst) || op == MOP_ListPush ||
          op == MOP_BoundsChk || op == MOP_NarrowChk || op == MOP_SDivChk || op == MOP_SRemChk;
 }
 
 static uint32_t continuations(MirOp op, bool checks) {
   if (op == MOP_ListPush || op == MOP_SDivChk) return 2;
   if (op == MOP_NarrowChk || op == MOP_SRemChk) return 1;
-  return (checks && (op == MOP_ListGet || op == MOP_ListAddr || op == MOP_BoundsChk)) ? 1 : 0;
+  return (checks && op == MOP_BoundsChk) ? 1 : 0;
 }
 
 typedef struct Expander {
@@ -157,19 +157,11 @@ static MirBlockData fault_block(Expander *e, uint32_t post, const MirValue *args
   return fault;
 }
 
-static void expand_index_check(Expander *e, const MirInst *inst, MirBlockData *cur, bool is_bounds) {
+static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirLoc loc = inst->loc;
-  const MirValue index = is_bounds ? inst->args[0] : inst->args[1];
-  MirInst plain;
-  if (is_bounds) {
-    plain = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, &index, 1), 1);
-  } else {
-    MirValue *args = mir_args_copy(e->module, inst->args, inst->nargs);
-    args[1] = index;
-    plain = mir_inst(inst->op == MOP_ListGet ? MOP_ListGetU : MOP_ListAddrU, inst->imm, inst->res, loc, args, inst->nargs);
-  }
+  const MirValue index = inst->args[0], len = inst->args[1];
+  const MirInst plain = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, &index, 1), 1);
   if (e->checks) {
-    const MirValue len = is_bounds ? inst->args[1] : emit(e, cur, MOP_Leaf, &inst->args[0], 1, mir_imm_kind(MWD_LEN), MIR_INT, loc);
     const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, len, loc);
     const MirTy ints[2] = {MIR_INT, MIR_INT};
     const uint32_t post = post_fn(e, &e->post_index, "msrt_post_index", ints, 2);
@@ -471,11 +463,10 @@ static void expand_func(Expander *e) {
       if (push_put(e, &old.ptr[i], ii)) { expand_push_put(e, inst, &old.ptr[i].insts.ptr[ii + 1], &cur); ii++; }
       else if (is_join(e->module, inst)) expand_join(e, inst, &cur);
       else if (inst->op == MOP_ListPush) expand_push(e, inst, &cur);
-      else if (inst->op == MOP_BoundsChk) expand_index_check(e, inst, &cur, true);
+      else if (inst->op == MOP_BoundsChk) expand_bounds(e, inst, &cur);
       else if (inst->op == MOP_NarrowChk) expand_narrow(e, inst, &cur);
       else if (mir_key(inst) == MOP_SDivChk) expand_sdiv(e, inst, &cur);
       else if (mir_key(inst) == MOP_SRemChk) expand_srem(e, inst, &cur);
-      else if (expands(e->module, inst)) expand_index_check(e, inst, &cur, false);
       else mir_inst_list_push(&cur.insts, *inst);
     }
     clear_block_sites(e, &old.ptr[i]);

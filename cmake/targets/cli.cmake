@@ -88,7 +88,7 @@ add_test(NAME bench_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK
 # `ms build` does not verify the module, `ms build --emit` does after every pass: the map calls that lower to inline probes verify.
 add_test(NAME mir_verify COMMAND ms build --emit mir --opt ${CMAKE_SOURCE_DIR}/tests/checks/mir-verify/map-calls.ms -o ${CMAKE_BINARY_DIR}/src/cli/map-calls.mir)
 
-# Natural UInt loops are proven in bounds: no checked `list.get` survives in their optimized MIR.
+# Natural UInt loops are proven in bounds: no `bounds.chk` survives in their optimized MIR.
 add_test(NAME uint_bounds COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/uint-bounds/main.ms
   -DWORK=${CMAKE_BINARY_DIR}/src/cli/uint-bounds -P ${CMAKE_SOURCE_DIR}/cmake/UIntBounds.cmake)
 
