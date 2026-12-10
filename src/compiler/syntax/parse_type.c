@@ -300,7 +300,7 @@ static bool param_mode(Parser *p, MsToken at, MsTypeRef *ty, bool written_move, 
   if (borrows && !takes)
     return parse_fail(p, at, ms_span_of_text("only a function parameter is written `&T`; a field or case payload holds its value"));
   if (borrows && is_mutable)
-    return parse_fail(p, at, ms_span_of_text("`var` already lends the argument to be changed; write `var x T`, not `var x &T`"));
+    return parse_fail(p, at, ms_span_of_text("`var` already borrows the argument to change it; write `var x T`, not `var x &T`"));
   if (holding && takes && !borrows && !is_mutable)
     return parse_fail(p, at, ms_span_of_text("`hold` keeps a borrowed argument in the result; write `hold x &T`"));
   *moving = takes && ty != NULL && !is_mutable && !borrows;
