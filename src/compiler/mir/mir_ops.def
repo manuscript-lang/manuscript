@@ -1,8 +1,5 @@
 /* The MIR ops: id, text name, has a result, effects. The immediate each op takes is checked by the verifier's rule table (mir_verify_types.c). Family ops (fbin, fun, shift, bitcount, cast) name their member in a MI_KIND immediate. */
-MIR_OP(IConst, "iconst", 1, 0)
-MIR_OP(FConst, "fconst", 1, 0)
-MIR_OP(BConst, "bconst", 1, 0)
-MIR_OP(VoidConst, "void", 1, 0)
+MIR_OP(Const, "const", 1, 0) /* imm: MI_INT an integer or null, MI_FLOAT a float (its bits), MI_BOOL a bool, MI_NONE the void value */
 MIR_OP(StrLit, "str", 1, 0)
 MIR_OP(BytesLit, "bytes", 1, 0)
 MIR_OP(Undef, "undef", 1, 0)

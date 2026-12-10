@@ -84,10 +84,10 @@ static bool sf_is_pow2(int64_t x) { return x > 1 && (x & (x - 1)) == 0; }
 
 static MirValue sf_mk_const(SfEnv *e, OptInstVec *out, MirTy ty, int64_t v, MirLoc loc) {
   const MirValue r = mir_new_value(e->f, ty);
-  const MirInst inst = opt_inst_make(e->m, MOP_IConst, NULL, 0, mir_imm_int(v), r, loc);
+  const MirInst inst = opt_inst_make(e->m, MOP_Const, NULL, 0, mir_imm_int(v), r, loc);
   opt_inst_vec_push(e->arena, out, &inst);
   sf_set_const(e, r, SFK_INT, v);
-  sf_set_def(e, r, MOP_IConst, MIR_NONE, MIR_NONE);
+  sf_set_def(e, r, MOP_Const, MIR_NONE, MIR_NONE);
   return r;
 }
 
@@ -153,12 +153,11 @@ static bool sf_eval_cc_float(uint32_t cc, double a, double b) {
 /* ---- rules ---- */
 
 static bool sf_set_const_inst(SfFold *fold, MirInst *inst, uint8_t kind, int64_t bits) {
-  const MirOp op = kind == SFK_FLOAT ? MOP_FConst : kind == SFK_BOOL ? MOP_BConst : MOP_IConst;
   const MirImm imm = kind == SFK_FLOAT ? (MirImm){.tag = MI_FLOAT, .i = bits}
                    : kind == SFK_BOOL  ? (MirImm){.tag = MI_BOOL, .a = bits != 0}
                                        : mir_imm_int(bits);
-  fold->changed |= inst->op != op || !opt_imm_eq(&inst->imm, &imm);
-  inst->op = (uint8_t)op;
+  fold->changed |= inst->op != MOP_Const || !opt_imm_eq(&inst->imm, &imm);
+  inst->op = MOP_Const;
   inst->imm = imm;
   inst->nargs = 0;
   sf_set_const(fold->env, inst->res, kind, bits);
@@ -426,9 +425,9 @@ bool opt_simplify_fold(MirModule *m, MirFunc *f) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
       if (i->res == MIR_NONE) { continue; }
-      if (i->op == MOP_IConst && i->imm.tag == MI_INT) { sf_set_const(&env, i->res, SFK_INT, i->imm.i); }
-      else if (i->op == MOP_FConst && i->imm.tag == MI_FLOAT) { sf_set_const(&env, i->res, SFK_FLOAT, i->imm.i); }
-      else if (i->op == MOP_BConst && i->imm.tag == MI_BOOL) { sf_set_const(&env, i->res, SFK_BOOL, i->imm.a != 0); }
+      if (mir_const_int(i)) { sf_set_const(&env, i->res, SFK_INT, i->imm.i); }
+      else if (mir_const_float(i)) { sf_set_const(&env, i->res, SFK_FLOAT, i->imm.i); }
+      else if (mir_const_bool(i)) { sf_set_const(&env, i->res, SFK_BOOL, i->imm.a != 0); }
       sf_set_def(&env, i->res, i->op, i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
     }
   }

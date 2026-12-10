@@ -207,8 +207,9 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
   int64_t n = 0;
   RgItv c, x, y, r;
   switch ((MirOp)inst->op) {
-  case MOP_IConst: *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : top; return true;
-  case MOP_BConst: *out = inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top; return true;
+  case MOP_Const:
+    *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top;
+    return true;
   case MOP_IAdd: case MOP_IAddChk: case MOP_ISub: case MOP_ISubChk: case MOP_IMul: case MOP_IMulChk:
     return rg_eval_add_sub_mul(fa, inst, env, out);
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
@@ -307,7 +308,7 @@ static RgEnv rg_env_clone(MsArena *arena, const RgEnv *src) {
 
 static bool rg_bconst(const RgFa *fa, MirValue v, bool *out) {
   const MirInst *i = rg_def_inst(fa, v);
-  if (i == NULL || i->op != MOP_BConst || i->imm.tag != MI_BOOL) return false;
+  if (i == NULL || !mir_const_bool(i)) return false;
   *out = i->imm.a != 0;
   return true;
 }

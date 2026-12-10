@@ -37,7 +37,7 @@ static MirValue emit(Expander *e, MirBlockData *block, MirOp op, const MirValue 
   return mir_block_emit(e->module, e->func, block, op, args, nargs, imm, ty, loc);
 }
 static MirValue emit_int_ty(Expander *e, MirBlockData *block, int64_t value, MirTy ty, MirLoc loc) {
-  return emit(e, block, MOP_IConst, NULL, 0, mir_imm_int(value), ty, loc);
+  return emit(e, block, MOP_Const, NULL, 0, mir_imm_int(value), ty, loc);
 }
 static MirValue emit_int(Expander *e, MirBlockData *block, int64_t value, MirLoc loc) {
   return emit_int_ty(e, block, value, MIR_INT, loc);
@@ -101,7 +101,7 @@ static MirBlock push_exit_bad_block(Expander *e, const MirInst *inst, MirBlock j
   bad.cold = true; bad.term_loc = loc;
   const MirValue to_join[2] = {
       emit(e, &bad, MOP_Undef, NULL, 0, mode == MM_BORROW ? mir_imm_int(1) : mir_imm_none(), mir_value_ty(e->func, inst->res), loc),
-      emit(e, &bad, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 1}, MIR_BOOL, loc)};
+      emit(e, &bad, MOP_Const, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 1}, MIR_BOOL, loc)};
   bad.term = (MirTerm){.kind = MT_BR, .value = MIR_NONE,
                        .a = {.block = join_at, .args = mir_args_copy(e->module, to_join, 2), .nargs = 2}};
   const MirBlock at = e->fault_base + (MirBlock)e->faults.len;
@@ -118,7 +118,7 @@ static MirBlock push_exit_bad(Expander *e, const MirInst *inst, MirBlock join_at
 
 static void finish_exit_good(Expander *e, MirBlockData *good, MirValue res, MirBlock join_at, MirLoc loc) {
   good->term_loc = loc;
-  const MirValue from_good[2] = {res, emit(e, good, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 0}, MIR_BOOL, loc)};
+  const MirValue from_good[2] = {res, emit(e, good, MOP_Const, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 0}, MIR_BOOL, loc)};
   good->term = (MirTerm){.kind = MT_BR, .value = MIR_NONE,
                          .a = {.block = join_at, .args = mir_args_copy(e->module, from_good, 2), .nargs = 2}};
   mir_block_list_push(&e->out, *good);

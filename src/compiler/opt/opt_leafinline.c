@@ -52,7 +52,7 @@ static MirTerm map_term(MirModule *m, MirFunc *f, const LeafMap *map, const MirB
     MirValue arg = cb->term.value == MIR_NONE ? MIR_NONE : map->value[cb->term.value];
     if (arg == MIR_NONE) {
       arg = mir_new_value(f, MIR_VOID);
-      mir_inst_list_push(&dst->insts, opt_inst_make(m, MOP_VoidConst, NULL, 0, (MirImm){0}, arg, map_loc(map, cb->term_loc, call_loc)));
+      mir_inst_list_push(&dst->insts, opt_inst_make(m, MOP_Const, NULL, 0, (MirImm){0}, arg, map_loc(map, cb->term_loc, call_loc)));
     }
     opt_term_set_br(&t, (MirTarget){.block = cont, .args = mir_args_copy(m, &arg, 1), .nargs = 1});
     break;
