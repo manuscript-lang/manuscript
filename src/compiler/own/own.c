@@ -814,7 +814,7 @@ void ms_own_note_if_var(MsCheckProgram *program, uint32_t module, MsPos pos, con
   ms_own_reportf(program, module, pos, MS_CHECK_TYPE,
                  "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `%E` is not one; read the "
                  "payload by testing `if value != null { ... }`, then write the changed value back with "
-                 "`place[key] = value`, or use `var copy = x.clone()` only if you need an independent mutable copy",
+                 "`place[key] = value`",
                  cond);
 }
 

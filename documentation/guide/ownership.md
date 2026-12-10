@@ -65,7 +65,7 @@ Leave out the `.clone()`:
 The compiler refuses, and its message says how to repair it:
 
 ```text
-cart.ms:11:13: type: `cart` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `cart.clone()` only if a second owner is truly needed
+cart.ms:11:13: type: `cart` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
 ```
 
 Prefer to move the value at its last use and stop using the old name. Clone, as above, only when both owners are needed.

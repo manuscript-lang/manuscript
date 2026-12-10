@@ -69,10 +69,10 @@ fn bad_writeback_after_last_use() Void {
 		void xs.pop()
 	}
 }
-// expect-error: MS3000 13:9 cannot change `m` while `v` borrows it (mutable borrow, at 12:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 22:14 cannot change `m` while `v` borrows it (mutable borrow, at 21:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 30:14 cannot change `xs` while `v` borrows it (mutable borrow, at 29:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 39:13 cannot change `xs` while `v` borrows it (mutable borrow, at 37:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 49:13 cannot change `m` while `v` borrows it (mutable borrow, at 47:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 59:13 cannot change `m` while `v` borrows it (mutable borrow, at 57:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 69:14 cannot change `xs` while `v` borrows it (mutable borrow, at 67:12); finish using `v` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
+// expect-error: MS3000 13:9 cannot change `m` while `v` borrows it (mutable borrow, at 12:12); finish using `v` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 22:14 cannot change `m` while `v` borrows it (mutable borrow, at 21:12); finish using `v` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 30:14 cannot change `xs` while `v` borrows it (mutable borrow, at 29:12); finish using `v` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 39:13 cannot change `xs` while `v` borrows it (mutable borrow, at 37:12); finish using `v` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 49:13 cannot change `m` while `v` borrows it (mutable borrow, at 47:12); finish using `v` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 59:13 cannot change `m` while `v` borrows it (mutable borrow, at 57:12); finish using `v` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 69:14 cannot change `xs` while `v` borrows it (mutable borrow, at 67:12); finish using `v` before this, or reorder so the change comes after its last use

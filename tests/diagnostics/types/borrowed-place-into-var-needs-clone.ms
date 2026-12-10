@@ -110,14 +110,14 @@ fn bound_element() Box {
 fn first_or(h Holder) Box {
 	return Box(h.items.first() or "none")
 }
-// expect-error: MS3000 111:24 `first` returns a reference into `h.items`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
-// expect-error: MS3000 14:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; use it in place, or write `p.name.clone()` only if a second owner is truly needed
-// expect-error: MS3000 21:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; use it in place, or write `p.name.clone()` only if a second owner is truly needed
-// expect-error: MS3000 29:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; use it in place, or write `ps[0].clone()` only if a second owner is truly needed
-// expect-error: MS3000 35:11 `q.name` belongs to `q`, so a new owner would get a hidden copy; use it in place, or write `q.name.clone()` only if a second owner is truly needed
-// expect-error: MS3000 47:16 `var mine` cannot take `ps`: the caller keeps it, and a `var` is a value of its own; use `ps` in place, change it in place through `ps`, or copy it with `.clone()` as a last resort
-// expect-error: MS3000 54:20 `var mine` cannot take `p`: it is borrowed, and a `var` is a value of its own; use `p` in place, or copy it with `.clone()` as a last resort
-// expect-error: MS3000 84:24 `var mine` cannot take `label`: it is borrowed, and a `var` is a value of its own; use `label` in place, or copy it with `.clone()` as a last resort
-// expect-error: MS3000 86:24 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `label.clone()` is the last resort
-// expect-error: MS3000 99:36 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `label.clone()` is the last resort
-// expect-error: MS3000 107:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `x.clone()` is the last resort
+// expect-error: MS3000 111:24 `first` returns a reference into `h.items`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 14:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 21:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 29:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 35:11 `q.name` belongs to `q`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 47:16 `var mine` cannot take `ps`: the caller keeps it, and a `var` is a value of its own; use `ps` in place, change it in place through `ps`
+// expect-error: MS3000 54:20 `var mine` cannot take `p`: it is borrowed, and a `var` is a value of its own; use `p` in place
+// expect-error: MS3000 84:24 `var mine` cannot take `label`: it is borrowed, and a `var` is a value of its own; use `label` in place
+// expect-error: MS3000 86:24 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 99:36 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 107:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place

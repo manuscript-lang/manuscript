@@ -21,5 +21,5 @@ fn main() Void {
 	print(last(["a"]))
 	print(boxed(["a"]).s)
 }
-// expect-error: MS3000 10:12 `xs[xs.length() - 1]` belongs to `xs`, so a new owner would get a hidden copy; use it in place, or write `xs[xs.length() - 1].clone()` only if a second owner is truly needed
-// expect-error: MS3000 16:11 `xs[0]` belongs to `xs`, so a new owner would get a hidden copy; use it in place, or write `xs[0].clone()` only if a second owner is truly needed
+// expect-error: MS3000 10:12 `xs[xs.length() - 1]` belongs to `xs`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 16:11 `xs[0]` belongs to `xs`, so a new owner would get a hidden copy; use it in place

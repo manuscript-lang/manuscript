@@ -31,4 +31,4 @@ fn copied(failures List[Error]) String! {
 fn counted(rows List[List[Int]]) UInt! {
 	return ok(row(rows)?.length())
 }
-// expect-error: MS3000 22:16 the result of `first(..)` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; `first(..).clone()?` relays a copy only as a last resort
+// expect-error: MS3000 22:16 the result of `first(..)` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`

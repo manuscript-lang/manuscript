@@ -20,4 +20,4 @@ fn copy(var o Outer) Inner {
 	inner.tags.append("taken")
 	return inner
 }
-// expect-error: MS3000 13:19 `var inner` cannot take `o.inner`: the caller keeps it, and a `var` is a value of its own; use `o.inner` in place, change it in place through `o`, or copy it with `.clone()` as a last resort
+// expect-error: MS3000 13:19 `var inner` cannot take `o.inner`: the caller keeps it, and a `var` is a value of its own; use `o.inner` in place, change it in place through `o`
