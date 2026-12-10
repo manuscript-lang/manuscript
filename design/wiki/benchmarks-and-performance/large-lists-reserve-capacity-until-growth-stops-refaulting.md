@@ -1,9 +1,9 @@
 [Wiki](../index.md) › [Benchmarks and performance](index.md)
 
-# Large lists reserve capacity until growth stops refaulting
+# A growing large list extends in place
 
-Verified: mimalloc has no remap, so a list that doubles to tens of MiB copies itself into never-touched pages and faults each page twice. The `hashing`, `dispatch`, and `lz` benchmarks reserve lists up front with `List[T](reserve: n)` as a tracked workaround (#7169).
+Verified (2026-12-10): with mimalloc a list that doubled to tens of MiB copied itself into never-touched pages and faulted each page twice (#7169). The in-tree heap (`src/base/heap*.c`) gives every block above 64 KiB its own mapping with room reserved to grow: a resize inside the reservation only commits the tail, and past it Linux `mremap` moves the pages without copying. The 8M-element fill loop went from 57 ms, 32,331 page faults and 101 MB peak RSS to 28 ms, 15,887 faults and 65 MB.
 
-- A growth factor of 4 (tried) takes the fill loop 79 to 66 ms and wastes up to 3x capacity; a transparent-huge-page hint on the new block (tried, not shipped) takes it to 43 ms on Linux only.
-- Library buffers (`read_all`) grow the same way and are not fixed by a reserve in the benchmark source: `dedupe`, `jsonsum` and `report` carry that cost.
-- The Rust, Go and JS ports of these benchmarks were not changed, so the gap to Rust for them excludes the growth cost.
+- `List[T](reserve: n)` is a capacity hint again, not a workaround; the benchmarks do not need it.
+- macOS and Windows have no `mremap`: past a reservation they copy, but each reservation is 4x the size at that moment, so a doubling list copies once per two doublings, not once per doubling.
+- Library buffers (`read_all`) grow through the same path and need no hint.

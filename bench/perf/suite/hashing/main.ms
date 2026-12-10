@@ -131,7 +131,7 @@ fn sha256(data List[Int]) Int {
 }
 
 fn main() Void {
-	var data = List[Int](reserve: 8000000)  // workaround, #7169
+	var data = List[Int]()
 	var x = 5
 
 	for i in 0..8000000 {

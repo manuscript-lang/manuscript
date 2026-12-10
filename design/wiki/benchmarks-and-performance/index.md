@@ -19,7 +19,7 @@ Perf methodology, profiling, and benchmark suite rules. Historical perf investig
 - [Fewer allocations need wall time, not just counts](fewer-allocations-need-wall-time-not-just-counts.md): verify wall time on paired runs, not just allocation counts.
 - [Consume library checksums and separate allocation phase from local cost](consume-library-checksums-and-separate-allocation-phase-from.md): keep checksums observable so the optimizer does not drop benchmark work.
 - [Source-size gap versus TypeScript is lines and I/O ceremony, not syntax noise](source-size-gap-versus-typescript-is-lines-and-i-o-ceremony.md): measure token counts with `bench/agent/tokens.ms`.
-- [Eager arena commit made a program's first large allocations slow](eager-arena-commit-made-the-first-large-allocations-slow.md): mimalloc arena behavior on first large allocations.
-- [Large lists reserve capacity until growth stops refaulting](large-lists-reserve-capacity-until-growth-stops-refaulting.md): `List[T](reserve: n)` workaround for large growing lists (#7169).
+- [A growing large list extends in place](large-lists-reserve-capacity-until-growth-stops-refaulting.md): blocks above 64 KiB grow inside a reservation or remap; #7169 resolved by the in-tree heap.
 - [Process start is two thread hand-offs, not library loading](process-start-is-two-thread-hand-offs-not-library-loading.md): measured start-up costs and the rejected experiments.
 - [A read-modify-write is one API, not a syntactic pattern](a-read-modify-write-is-one-api-not-a-syntactic-pattern.md): `Map.update` lowers through `opt_probe` rather than pattern matching.
+- [A single-shot allocation benchmark measures first touch](a-programs-first-large-allocations-cost-first-touch.md): read a short run against a second run.

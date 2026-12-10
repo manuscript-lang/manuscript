@@ -4,14 +4,19 @@
 
 #include "base/heap_impl.h"
 
-enum { RESERVE_FACTOR = 4, CACHE_SLOTS = 16, CACHE_MAX_BLOCK = 2 << 20, CACHE_MAX_BYTES = 16 << 20 };
+enum { RESERVE_FACTOR = 4, CACHE_SLOTS = 32, CACHE_MAX_BYTES = 64 << 20 };
 
 static size_t round_granule(size_t n) { return (n + MS_HEAP_GRANULE - 1) & ~(size_t)(MS_HEAP_GRANULE - 1); }
 
-/* ---- freed-mapping cache ---- */
+/* ---- freed-mapping cache ----
+ * A freed block keeps its pages (up to 64 MiB of them in all) so the next large block of that
+ * size reuses warm memory instead of faulting a fresh mapping; the oldest entries go back to the system first. The
+ * budget counts committed bytes, which is what the cache costs the process. */
 
 static atomic_flag cache_lock = ATOMIC_FLAG_INIT;
 static HeapLarge *cache_slots[CACHE_SLOTS];
+static uint64_t cache_stamps[CACHE_SLOTS];
+static uint64_t cache_clock;
 static size_t cache_bytes;
 
 static void cache_acquire(void) {
@@ -20,39 +25,65 @@ static void cache_acquire(void) {
 }
 static void cache_release(void) { atomic_flag_clear_explicit(&cache_lock, memory_order_release); }
 
+static void block_unmap(HeapLarge *header) {
+  ms_heap_committed_add(-(int64_t)header->committed);
+  ms_heap_os_unmap(header, header->reserve);
+}
+
 static bool cache_put(HeapLarge *header) {
 #ifdef MS_STATS
   return false; /* unmapped at once, so a read after free faults */
 #else
-  if (header->reserve > CACHE_MAX_BLOCK) return false;
-  bool kept = false;
+  if (header->committed > CACHE_MAX_BYTES) return false;
+  HeapLarge *evicted[CACHE_SLOTS];
+  size_t evictions = 0;
   cache_acquire();
-  if (cache_bytes + header->reserve <= CACHE_MAX_BYTES) {
-    for (size_t i = 0; i < CACHE_SLOTS && !kept; i++) {
-      if (cache_slots[i] != NULL) continue;
-      cache_slots[i] = header;
-      cache_bytes += header->reserve;
-      kept = true;
+  for (;;) {
+    size_t oldest = CACHE_SLOTS, empty = CACHE_SLOTS;
+    for (size_t i = 0; i < CACHE_SLOTS; i++)
+      if (cache_slots[i] == NULL)
+        empty = i;
+      else if (oldest == CACHE_SLOTS || cache_stamps[i] < cache_stamps[oldest])
+        oldest = i;
+    if (empty != CACHE_SLOTS && cache_bytes + header->committed <= CACHE_MAX_BYTES) {
+      cache_slots[empty] = header;
+      cache_stamps[empty] = ++cache_clock;
+      cache_bytes += header->committed;
+      break;
     }
+    evicted[evictions++] = cache_slots[oldest];
+    cache_bytes -= cache_slots[oldest]->committed;
+    cache_slots[oldest] = NULL;
   }
   cache_release();
-  return kept;
+  for (size_t i = 0; i < evictions; i++) block_unmap(evicted[i]);
+  return true;
 #endif
 }
 
-/* A cached mapping of at least `need` bytes and at most a quarter more, or NULL. */
-static HeapLarge *cache_take(size_t need) {
+/* A cached mapping with at least `need` bytes committed, or NULL. A block that is about to grow (`grow`) takes the
+ * largest, whole: its warm pages serve the whole growth. Any other takes the smallest that fits, and keeps only its
+ * first `need` bytes warm when it is much larger. */
+static HeapLarge *cache_take(size_t need, bool grow) {
   HeapLarge *found = NULL;
   cache_acquire();
   for (size_t i = 0; i < CACHE_SLOTS; i++) {
     HeapLarge *header = cache_slots[i];
-    if (header == NULL || header->reserve < need || header->reserve > need + need / 4 + MS_HEAP_GRANULE) continue;
-    found = header;
-    cache_slots[i] = NULL;
-    cache_bytes -= header->reserve;
-    break;
+    if (header == NULL || header->committed < need) continue;
+    if (found == NULL || (grow ? header->committed > found->committed : header->committed < found->committed))
+      found = header;
+  }
+  if (found != NULL) {
+    for (size_t i = 0; i < CACHE_SLOTS; i++)
+      if (cache_slots[i] == found) cache_slots[i] = NULL;
+    cache_bytes -= found->committed;
   }
   cache_release();
+  if (found != NULL && !grow && found->committed > need + need / 4 + MS_HEAP_GRANULE) {
+    ms_heap_os_decommit((uint8_t *)found + need, found->committed - need);
+    ms_heap_committed_add(-(int64_t)(found->committed - need));
+    found->committed = need;
+  }
   return found;
 }
 
@@ -73,20 +104,9 @@ static void *data_of(HeapLarge *header) { return (uint8_t *)header + HEAP_LARGE_
 void *ms_heap_large_alloc(size_t size, bool grow, bool *zeroed) {
   if (size > SIZE_MAX / 2) return NULL;
   const size_t need = round_granule(HEAP_LARGE_HEADER + size);
-  HeapLarge *header = cache_take(need);
+  HeapLarge *header = cache_take(need, grow);
   *zeroed = false;
-  if (header != NULL) {
-    if (need > header->committed) {
-      if (!ms_heap_os_commit((uint8_t *)header + header->committed, need - header->committed)) {
-        ms_heap_os_unmap(header, header->reserve);
-        ms_heap_committed_add(-(int64_t)header->committed);
-        return NULL;
-      }
-      ms_heap_committed_add((int64_t)(need - header->committed));
-      header->committed = need;
-    }
-    return data_of(header);
-  }
+  if (header != NULL) return data_of(header); /* committed to `need` or more by cache_take */
   if (grow && need <= SIZE_MAX / RESERVE_FACTOR) header = map_block(need * RESERVE_FACTOR, need);
   if (header == NULL) header = map_block(need, need);
   if (header == NULL) return NULL;
@@ -101,9 +121,7 @@ size_t ms_heap_large_usable(const void *block) {
 
 void ms_heap_large_free(void *block) {
   HeapLarge *header = (HeapLarge *)((uintptr_t)block & HEAP_SEGMENT_MASK);
-  if (cache_put(header)) return;
-  ms_heap_committed_add(-(int64_t)header->committed);
-  ms_heap_os_unmap(header, header->reserve);
+  if (!cache_put(header)) block_unmap(header);
 }
 
 /* The data moves to a new reservation `need` bytes of which are usable: remapped, else copied. */
