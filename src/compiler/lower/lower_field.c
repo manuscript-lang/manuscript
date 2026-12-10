@@ -504,6 +504,7 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
 bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local, bool include_element_field, MirValue *addr) {
   *addr = MIR_NONE;
   if (place == NULL) return false;
+  if (fn_stored_place_address(fn, place, addr)) return true;
   if (list_element_addr(fn, place, addr)) return true;
   MirTy ety = MIR_VOID;
   if (include_closing_local && closing_local(fn, place, addr, &ety)) return true;

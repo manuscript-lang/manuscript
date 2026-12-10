@@ -435,6 +435,9 @@ MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, co
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
 MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop);
 static inline MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) { return fn_convert_until(fn, expr, value, NULL); }
+/* The address of a place reached through a stored borrow (`vs[0]`, `holder.big`) or a field path from one: the
+ * borrow is that address. False when `place` is no such path. */
+bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr);
 /* The conversion of `kind` the checker recorded on `expr`, or NULL. */
 const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind);
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr);

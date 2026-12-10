@@ -777,6 +777,22 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
   return mir_b_emit1(&fn->b, MOP_Conv, addr, mir_imm_none(), to);
 }
 
+bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+  const MsConversion *read = fn_conversion(fn, place, MS_CONV_DEREF);
+  if (read != NULL && fn_ty_data(fn, fn_type(fn, read->from))->kind == MK_REF) {
+    const MirValue held = expr_until(fn, place, LW_BORROW, read);
+    if (held == MIR_NONE) return false;
+    *addr = mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR);
+    return true;
+  }
+  const MsRef *ref = place->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, place->id) : NULL;
+  if (ref == NULL || ref->kind != MS_REF_FIELD) return false;
+  const MirTyData *d = fn_ty_data(fn, fn_type(fn, fn_read_type(fn, place->u.member.left)));
+  if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union || !fn_stored_place_address(fn, place->u.member.left, addr)) return false;
+  *addr = mir_b_ptr_field(&fn->b, *addr, d->id, ref->index);
+  return true;
+}
+
 MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   for (uint32_t at = 0; at < fn->npresolved; at++) if (fn->presolved[at].expr == expr) return fn->presolved[at].value;
   /* Stored as a borrow where the borrow is a pointer here: a borrow of a text or interface is the value itself. */
