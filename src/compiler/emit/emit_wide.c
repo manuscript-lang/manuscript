@@ -38,14 +38,14 @@ const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
     const MirBlockData *data = &func->blocks.ptr[b];
     for (uint32_t i = 0; i < data->insts.len; i++) {
       const MirInst *made = &data->insts.ptr[i];
-      if (made->res != MIR_NONE && made->op == MOP_CallRt) made_in[made->res] = b; /* a runtime call writes its result through a pointer: it can write the cell */
+      if (made->res != MIR_NONE && mir_call_ext(made)) made_in[made->res] = b; /* a runtime call writes its result through a pointer: it can write the cell */
     }
   }
   for (uint32_t b = 0; b < func->blocks.len; b++) {
     const MirBlockData *data = &func->blocks.ptr[b];
     for (uint32_t i = 0; i < data->insts.len; i++) {
       const MirInst *inst = &data->insts.ptr[i];
-      if (inst->op != MOP_CallRt) continue;
+      if (!mir_call_ext(inst)) continue;
       const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
       for (uint32_t arg = 0; arg < inst->nargs && arg < def->nparams; arg++) {
         const MirValue v = inst->args[arg];
