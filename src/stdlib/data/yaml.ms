@@ -11,18 +11,18 @@
 import (
 	quote_text from "@std/data/quote.ms",
 
-	ascii_digit from "@std/internal/ascii.ms",
-	within from "@std/internal/count.ms",
-	Context, count, invalid, yaml_invalid from "@std/internal/yaml_base.ms",
-	block from "@std/internal/yaml_blocks.ms",
-	Parser from "@std/internal/yaml_build.ms",
+	within from "@std/internal/runtime/count.ms",
+	ascii_digit from "@std/internal/text/ascii.ms",
+	Context, count, invalid, yaml_invalid from "@std/internal/yaml/base.ms",
+	block from "@std/internal/yaml/blocks.ms",
+	Parser from "@std/internal/yaml/build.ms",
 	close_document,
 	has_body,
 	next_starts,
 	open_document,
-	open_text from "@std/internal/yaml_heads.ms",
-	ScalarKind from "@std/internal/yaml_scalar.ms",
-	indentation from "@std/internal/yaml_scan.ms",
+	open_text from "@std/internal/yaml/heads.ms",
+	ScalarKind from "@std/internal/yaml/scalar.ms",
+	indentation from "@std/internal/yaml/scan.ms",
 )
 
 // A YAML value represented as null, boolean, number text, string, array, or object.

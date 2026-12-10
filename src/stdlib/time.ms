@@ -9,9 +9,9 @@ import (
 	JsonValue from "@std/data/json.ms",
 	ReadStream from "@std/io/io.ms",
 
-	parse_duration_nanos from "@std/internal/duration_parse.ms",
-	out_of_range from "@std/internal/errors.ms",
-	msrt_promise_sleep from "@std/internal/promises.ms",
+	out_of_range from "@std/internal/runtime/errors.ms",
+	msrt_promise_sleep from "@std/internal/runtime/promises.ms",
+	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	LocalFields,
 	days_from_civil,
 	days_in_month,
@@ -37,8 +37,8 @@ import (
 	time_timestamp_calendar,
 	time_timestamp_format,
 	time_timestamp_to_string,
-	time_wall_clock_now from "@std/internal/time.ms",
-	load, local_name from "@std/internal/zone.ms",
+	time_wall_clock_now from "@std/internal/time/time.ms",
+	load, local_name from "@std/internal/time/zone.ms",
 )
 
 // The text of a span under one second: nanoseconds, microseconds or milliseconds.

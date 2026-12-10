@@ -2,7 +2,7 @@ import (
 	Placement, PromiseOptions, caller_frame, promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
 
-	msstd_test_repr from "@std/internal/test.ms",
+	msstd_test_repr from "@std/internal/test/test.ms",
 )
 
 /*

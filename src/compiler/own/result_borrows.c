@@ -471,7 +471,7 @@ static const MsExpr *carrier_of(Pass *pass, const MsExpr *expr, bool inside) {
     if (fact == NULL || fact->callee.kind == MS_REF_CASE || ms_own_call_place(pass->program, pass->facts, root) != MS_PLACE_NONE ||
         ms_own_native_get(pass->program, pass->facts, root) == MS_NATIVE_GET_MAP) return NULL;
     if (ms_own_is_fn_or_method(fact->callee.kind) && fact->callee.decl.module < pass->program->modules.len &&
-        ms_span_is_text(ms_names_span(pass->program->names, pass->program->modules.ptr[fact->callee.decl.module].id), "@std/internal/raw.ms")) return NULL;
+        ms_span_is_text(ms_names_span(pass->program->names, pass->program->modules.ptr[fact->callee.decl.module].id), "@std/internal/runtime/raw.ms")) return NULL;
     /* A value that is the whole result is not read out of: the checks on keeping a borrow answer for it. */
     inside = inside || root != expr;
     return ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty) || (inside && classify_call(pass, root).mask != 0) ? root : NULL;

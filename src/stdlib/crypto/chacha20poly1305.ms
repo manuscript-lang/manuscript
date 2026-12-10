@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	constant_time_equal from "@std/crypto/crypto.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 /*

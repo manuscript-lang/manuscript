@@ -4,7 +4,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	DirectoryEntry, canonicalize, list, read_file from "@std/os/fs.ms",
 
-	already_exists, invalid_input, limit_exceeded from "@std/internal/errors.ms",
+	already_exists,
+	invalid_input,
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 /*

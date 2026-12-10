@@ -8,7 +8,7 @@ import (
 	random_bytes from "@std/random.ms",
 	now from "@std/time.ms",
 
-	draw_uuid, msstd_random_v7_next from "@std/internal/random.ms",
+	draw_uuid, msstd_random_v7_next from "@std/internal/crypto/random.ms",
 )
 
 // The namespace for fully qualified domain names, for `uuid_v5`.

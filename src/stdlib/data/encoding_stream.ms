@@ -5,7 +5,7 @@ import (
 	base64_decode, base64_encode, hex_decode, hex_encode from "@std/data/encoding.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	invalid_data from "@std/internal/errors.ms",
+	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
 // Stream steps for `@std/data/encoding.ms`, in their own module because the streams

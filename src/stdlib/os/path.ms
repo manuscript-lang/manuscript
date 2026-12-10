@@ -15,8 +15,8 @@ print(name)
 import (
 	Bytes from "@std/bytes.ms",
 
-	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path_glob.ms",
-	path_host_windows from "@std/internal/path_host.ms",
+	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
+	path_host_windows from "@std/internal/path/host.ms",
 	basename_in,
 	basename_without_in,
 	dirname_in,
@@ -32,7 +32,7 @@ import (
 	slash,
 	text_of,
 	trim_end_slashes,
-	trim_slash_end from "@std/internal/path_lex.ms",
+	trim_slash_end from "@std/internal/path/lex.ms",
 )
 
 // The components of a path: root, directory, base, extension, and name. `parse` splits

@@ -8,7 +8,7 @@ import (
 	parse_big_int,
 	parse_int from "@std/math/math.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 /*

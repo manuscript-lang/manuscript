@@ -8,8 +8,8 @@ import (
 	JpegHuffman,
 	JpegScan,
 	build_huffman,
-	empty_huffman from "@std/internal/jpeg_entropy.ms",
-	jpeg_raster from "@std/internal/jpeg_raster.ms",
+	empty_huffman from "@std/internal/jpeg/entropy.ms",
+	jpeg_raster from "@std/internal/jpeg/raster.ms",
 )
 
 // Marks a missing component or Huffman code; compare with `==` and `!=` only.

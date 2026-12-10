@@ -3,7 +3,7 @@
 import (
 	expect_equal, expect_fault from "@std/test/test.ms",
 
-	StdList from "@std/internal/list.ms",
+	StdList from "@std/internal/runtime/list.ms",
 )
 
 type Item {

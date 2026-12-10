@@ -4,7 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	MultipartParts, make_part from "@std/internal/multipart.ms",
+	MultipartParts, make_part from "@std/internal/http/multipart.ms",
 )
 
 /*

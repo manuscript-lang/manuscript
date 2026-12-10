@@ -45,7 +45,7 @@ Two compiler/runtime gaps block safe migration:
   equal to `"ffi"` (not `*`), so headers combining `ffi` and `std.*` shield cleanly. `pass_up`
   masks only `ffi_bit` from `graph->out`, updating `grew` only when `out` gains bits and preserving
   `graph->inner` and all `std.*` effects.
-- **Bulk `Bytes` helper:** `src/stdlib/internal/c_bytes.ms` exports `// ms: effect ffi`
+- **Bulk `Bytes` helper:** `src/stdlib/internal/c/bytes.ms` exports `// ms: effect ffi`
   `export extern fn msrt_bytes_from_ptr(src ConstPtr[UInt8], len Int) Bytes` (avoiding an import
   cycle with `@std/c.ms` -> `@std/bytes.ms`), exercised by `tests/lang/misc/c-bytes-from-ptr.ms`
   (`tools/stdlib-rules.ms:444-493`).
@@ -120,7 +120,7 @@ and Phase B (<= 6,780) maintain <= +1% Release perf, with `lazy_std.c` bounding 
 | Component | Change | Test |
 | --- | --- | --- |
 | `src/compiler/check/effects_*`, `math.ms` | Track non-intrinsic externs; effective `shields_ffi` | `tests/commands/check/` FFI tests |
-| `src/stdlib/internal/c_bytes.ms`, `bytes.{h,c}` | Add `msrt_bytes_from_ptr` helper | `tests/lang/misc/c-bytes-from-ptr.ms` |
+| `src/stdlib/internal/c/bytes.ms`, `bytes.{h,c}` | Add `msrt_bytes_from_ptr` helper | `tests/lang/misc/c-bytes-from-ptr.ms` |
 | `src/runtime/**/*.h`, `EmbedNativeSigs.cmake`, `lower_native_roles.c` | Drop dead `ms-sig:`/`get_or`; `@method=List.clone` | `ctest`, `conform` |
 | `src/runtime/core/cancel.c`, `collections.ms` | Untracked `calloc`/`free`; 5-line `List.keys` | `leak-check`, `list-source-methods.ms` |
 | `src/runtime/{core,io,sys,entry}/*`, `cmake/*` | Delete dead C; update `runtime.cmake`/`EmbedBlob` | `ctest`, `lint`, `count-check` |

@@ -2,7 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
-	zlib_adler32, zlib_crc32 from "@std/internal/checksum.ms",
+	zlib_adler32, zlib_crc32 from "@std/internal/archive/checksum.ms",
 )
 
 /*

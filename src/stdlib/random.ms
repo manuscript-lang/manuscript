@@ -10,12 +10,12 @@ import (
 	cos, log, max_int, sqrt from "@std/math/math.ms",
 	now from "@std/time.ms",
 
-	invalid_input from "@std/internal/errors.ms",
 	draw_choice,
 	draw_float,
 	draw_int,
 	draw_shuffle,
-	os_bytes from "@std/internal/random.ms",
+	os_bytes from "@std/internal/crypto/random.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 // Returns a secure integer from the operating system's entropy, at least `min` and

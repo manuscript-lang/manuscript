@@ -78,7 +78,7 @@ stop.cancel()                          // a ends: wait reports Cancelled
 | --- | --- | --- |
 | `stdlib/concurrency/promise.ms` | `PromiseOptions`, `Cancel`, `Signal`, `with`; drop `timeout` from `wait` | e2e `promise-semantics.ms`: timeout without waiter, cancel before start, cancel mid-wait, source drop |
 | `crates/ms-rt/src/promise.rs` | `deadline` column, timer entry, signal table, `msrt_promise_set_limits`, `msrt_cancel_*` | Rust unit tests next to `a_timeout_cancels_the_work_and_drop_joins_it` |
-| `stdlib/internal/promises.ms` | new extern declarations | `ms check` stdlib |
+| `stdlib/internal/runtime/promises.ms` | new extern declarations | `ms check` stdlib |
 | `stdlib/net`, `io`, `os/process.ms`, tests, docs, cheat sheet | migrate ~45 `wait(timeout:)` sites | existing suites, `make verify` |
 | Wiki (runtime) | record deadline-at-construction and signal-slot rules | n/a |
 

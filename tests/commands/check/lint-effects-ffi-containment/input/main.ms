@@ -1,9 +1,10 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ConstPtr, c_memory from "@std/c.ms",
-	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
-	sin as libm_sin from "@std/internal/libm.ms",
 	sin from "@std/math/math.ms",
+
+	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
+	sin as libm_sin from "@std/internal/c/libm.ms",
 )
 
 fn pure_math() Float {

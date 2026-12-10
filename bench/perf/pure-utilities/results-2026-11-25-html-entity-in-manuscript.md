@@ -1,6 +1,6 @@
 # HTML character references moved from C to Manuscript (2026-11-25)
 
-Change: `runtime/std/html.c` and `html_entity.c` (about 1,000 lines of C, 2,231 named references) became `stdlib/internal/html_entities.ms`, which `data/html.ms` calls for `escape`, `unescape` and the tokenizer's text and attribute decoding. The three `msstd_html_*` externs are gone. Proposal: [pure codecs in Manuscript](../../../design/proposals/pure-codecs-in-manuscript.md), stage 2.
+Change: `runtime/std/html.c` and `html_entity.c` (about 1,000 lines of C, 2,231 named references) became `stdlib/internal/html/entities.ms`, which `data/html.ms` calls for `escape`, `unescape` and the tokenizer's text and attribute decoding. The three `msstd_html_*` externs are gone. Proposal: [pure codecs in Manuscript](../../../design/proposals/pure-codecs-in-manuscript.md), stage 2.
 Baseline: `d810e9f0`. After: this branch. Same program, same preset, same shared 4-core Linux x86-64 VM, no other build running, 31 alternating runs, 100000 rounds of `unescape` and `escape` over four strings (references of every kind, a long plain run, a run of 40 `&amp;`). Wall time in ms for the whole run.
 
 | | before (C) min / median | after (Manuscript) min / median | ratio |

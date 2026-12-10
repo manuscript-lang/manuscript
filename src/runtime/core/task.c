@@ -636,7 +636,7 @@ void ms_task_on_park(void (*callback)(void *), void *arg) {
 int64_t msrt_task_read_limit(int64_t timeout_ns) { return ms_task_read_limit(timeout_ns); }
 int64_t msrt_task_read_whole(int64_t on) { return ms_task_read_whole(on != 0) ? 1 : 0; }
 void msrt_task_read_limit_restore(int64_t previous) { ms_task_read_limit_restore(previous); }
-/* `which`: 0 limit, 1 restore, 2 whole, 3 asks whole (TASK_READ_* in internal/promises.ms). */
+/* `which`: 0 limit, 1 restore, 2 whole, 3 asks whole (TASK_READ_* in internal/runtime/promises.ms). */
 int64_t msrt_task_read_ctl(int64_t which, int64_t value) {
   if (which == 0) return msrt_task_read_limit(value);
   if (which == 1) {
