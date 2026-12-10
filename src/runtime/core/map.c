@@ -234,27 +234,19 @@ uint8_t msrt_map_get(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
   return 1;
 }
 
-static void collect(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, bool keys, MsList *out) {
-  const MsTypeDesc *d = keys || vd == NULL ? kd : vd;
+/* The live keys in insertion order, each a copy. */
+static void collect_keys(const MsMap *m, const MsTypeDesc *kd, MsList *out) {
   if (m->len == 0) {
     *out = (MsList){0};
     return;
   }
-  const MsMapLayout layout = ms_map_layout(kd, vd);
-  const size_t offset = keys ? layout.key_offset : layout.value_offset;
-  MsList list = {.ptr = ms_alloc(m->len * d->size), .len = 0, .cap = m->len};
+  const MsMapLayout layout = ms_map_layout(kd, NULL);
+  MsList list = {.ptr = ms_alloc(m->len * kd->size), .len = 0, .cap = m->len};
   for (size_t i = 0; i < m->used; i++) {
     const uint8_t *entry = ms_table_entry(m, &layout, i);
-    if (ms_table_entry_is_live(entry)) ms_slot_copy(d, entry + offset, list.ptr + list.len++ * d->size);
+    if (ms_table_entry_is_live(entry)) ms_slot_copy(kd, entry + layout.key_offset, list.ptr + list.len++ * kd->size);
   }
   *out = list;
-}
-
-void msrt_map_keys(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out) {
-  collect(m, ms_map_key_desc(m, kd), vd, true, out);
-}
-void msrt_map_values(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out) {
-  collect(m, ms_map_key_desc(m, kd), vd, false, out);
 }
 
 /* ---- set natives ---- */
@@ -279,7 +271,7 @@ uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *k
 void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { msrt_map_remove(m, kd, NULL, key); }
 void msrt_set_clear(MsMap *m, const MsTypeDesc *kd) { msrt_map_clear(m, kd, NULL); }
 void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n) { msrt_map_reserve(m, kd, NULL, n); }
-void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out) { msrt_map_keys(m, kd, NULL, out); }
+void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out) { collect_keys(m, ms_map_key_desc(m, kd), out); }
 
 void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
   kd = ms_map_key_desc(m, kd);

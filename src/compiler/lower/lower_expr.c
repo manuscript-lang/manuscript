@@ -494,12 +494,16 @@ static MirValue lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const bool entry_read = want == LW_BORROW && !moving && named->kind == MS_E_CALL && ms_own_native_get(fn->cx->program, fn->facts, named) == MS_NATIVE_GET_MAP &&
                           ms_ty_arg_count(&fn->cx->program->types, ms_facts_type(fn->facts, named->id)) == 1;
   const MirValue entry = entry_read ? fn_map_entry_view(fn, named) : MIR_NONE;
-  const MirValue left = entry != MIR_NONE ? entry : fn_expr(fn, named, moving ? LW_MOVE : LW_BORROW);
+  MirValue left = entry != MIR_NONE ? entry : fn_expr(fn, named, moving ? LW_MOVE : LW_BORROW);
   if (left == MIR_NONE || result_ty == MIR_VOID) return MIR_NONE;
+  /* A nullable borrow with a plain default: read the value the borrow points at, which this never owns. */
+  const bool through = fn_ty_data(fn, fn_ty_data(fn, fn_val_ty(fn, left))->elem)->kind == MK_REF && fn_ty_data(fn, result_ty)->kind != MK_REF &&
+                       result_ty != fn_val_ty(fn, left);
+  if (through) left = lower_opt_view_through(&fn->b, left, mir_ty_opt(fn->cx->module, result_ty));
   const MirTy opt_ty = fn_val_ty(fn, left);
-  const bool fresh_left = entry == MIR_NONE && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left)));
+  const bool fresh_left = entry == MIR_NONE && !through && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left)));
   const bool place = named->kind == MS_E_NAME || named->kind == MS_E_MEMBER || named->kind == MS_E_INDEX;
-  const bool owns = (fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) || (!place && named->kind != MS_E_CALL && fresh_left);
+  const bool owns = !through && ((fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) || (!place && named->kind != MS_E_CALL && fresh_left));
   const bool view_only = !owns && (fn->or_view == expr || want == LW_BORROW) && never_rhs && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
   if (!owns && !view_only && want == LW_BORROW && !never_rhs && fn_ty_data(fn, opt_ty)->elem == result_ty &&
       fn_drops(fn, result_ty) && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, expr->id))) {

@@ -112,6 +112,16 @@ static bool keeps_held_argument(const Relays *pass, MsTy ty) {
   return holds && keeps;
 }
 
+static bool holds_argument(const Relays *pass, MsTy ty) {
+  const MsTyTable *types = &pass->program->types;
+  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION) return false;
+  for (size_t i = 0; i < ms_ty_param_count(types, ty); i++) {
+    const uint32_t flags = ms_ty_params(types, ty)[i].flags;
+    if ((flags & MS_PARAM_HOLD) != 0 && (flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0) return true;
+  }
+  return false;
+}
+
 static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr *value) {
   const MsRef *ref = ms_facts_ref(pass->facts, name->id);
   const MsTy ty = ms_facts_type(pass->facts, value->id);
@@ -160,6 +170,13 @@ static void relay_visit_expr(void *ctx, const MsExpr *expr) {
     check_function_value(pass, expr->u.apply.left, expr);
   }
   if (ms_own_is_name(expr) && expr != pass->callee && expr != pass->applied) check_function_value(pass, expr, expr);
+  if (expr->kind == MS_E_MEMBER && expr != pass->callee && ms_own_is_method_value(pass->facts, expr) &&
+      ms_own_method_mutates(pass->program, pass->facts, expr, false) && holds_argument(pass, ms_facts_type(pass->facts, expr->id)) &&
+      ms_own_look_record(pass->program, ms_facts_type(pass->facts, expr->u.member.left->id))) {
+    ms_own_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
+                   "`%E` stores a borrow of a `hold` argument in `%E`, and a function value cannot say that to its caller; call it directly",
+                   expr, expr->u.member.left);
+  }
 }
 
 static void relay_callable(void *ctx, const MsOwnCallable *c) {

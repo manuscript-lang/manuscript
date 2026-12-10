@@ -653,12 +653,6 @@ extern fn msrt_map_add_default[K Hashable, V](
 // Removes every entry.
 extern fn msrt_map_clear[K Hashable, V](var map Map[K, V]) Void
 
-// The keys in insertion order, borrowed from `map`.
-extern fn msrt_map_keys[K Hashable, V](hold map Map[K, V]) List[&K]
-
-// The values in insertion order, borrowed from `map`.
-extern fn msrt_map_values[K Hashable, V](hold map Map[K, V]) List[&V]
-
 // Whether an equal key is present.
 extern fn msrt_map_contains[K Hashable, V](hold map Map[K, V], key K) Bool
 

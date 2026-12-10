@@ -372,6 +372,13 @@ static void store_visit_expr(void *ctx, const MsExpr *expr) {
   } else if (expr->kind == MS_E_CALL) {
     const MsCall *fact = ms_facts_call(pass->facts, expr->id);
     if (fact == NULL || ms_bind_is_constructor(pass->facts, expr)) return;
+    for (uint32_t i = 0; !ms_own_is_value_ref(fact->callee.kind) && i < expr->u.call.args.len; i++) {
+      const MsExpr *value = expr->u.call.args.ptr[i].value;
+      if (!stored_as_borrow(pass, value)) continue;
+      ms_own_reportf(pass->program, pass->module, value->pos, MS_CHECK_TYPE,
+                     "this call stores a borrow of `%E`, and a function value cannot say what keeps it; call the function or method by name",
+                     value);
+    }
     for (uint32_t at = 0; at < fact->arg_count; at++) {
       if ((fact->args[at].flags & MS_PARAM_VAR) == 0) continue;
       const MsExpr *place = ms_own_call_arg_expr(expr, &fact->args[at], NULL);

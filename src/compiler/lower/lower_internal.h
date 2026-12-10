@@ -695,6 +695,15 @@ static inline MirValue lower_opt_view_at(MirBuilder *b, MirValue addr, MirTy opt
   lower_pick_else(b, &pick, mir_b_opt_none(b, opt));
   return lower_pick_end(b, &pick, mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
 }
+/* A nullable view of the value a nullable borrow points at. */
+static inline MirValue lower_opt_view_through(MirBuilder *b, MirValue held, MirTy opt) {
+  const MirTy elem = mir_ty_data(b->module, opt)->elem, ref = mir_ty_data(b->module, mir_b_ty(b, held))->elem;
+  const LowerPick pick = lower_pick_begin(b, mir_b_opt_is_some(b, held), opt, MM_BORROW);
+  const MirValue addr = mir_b_emit1(b, MOP_Conv, mir_b_opt_get(b, held, ref), mir_imm_none(), MIR_PTR);
+  lower_pick_else(b, &pick, mir_ty_opt_boxed(b->module, elem) ? mir_b_emit1(b, MOP_Conv, addr, mir_imm_none(), opt)
+                                                               : mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
+  return lower_pick_end(b, &pick, mir_b_opt_none(b, opt));
+}
 static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail_when_true, bool cold) {
   const MirBlock fail = mir_b_new_block(b), pass = mir_b_new_block(b);
   mir_b_cond_seal(b, cond, fail_when_true ? fail : pass, fail_when_true ? pass : fail);

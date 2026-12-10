@@ -50,6 +50,14 @@ fn main() Void {
 	owned[0].size = 99
 	print(m["c"].size)
 	print(owned[0].size)
+
+	// A nullable borrow reads like a nullable value: `or` takes a plain default.
+	fallback := Big("fallback", 0)
+	print((vals.first() or fallback).name)
+
+	var none List[&Big] = []
+	print((none.first() or fallback).name)
+	print((none.first() or Big("fresh", 1)).name)
 }
 // expect-exit: 0
 // expect-stdout: [c, a, b]
@@ -67,3 +75,6 @@ fn main() Void {
 // expect-stdout: 10
 // expect-stdout: 30
 // expect-stdout: 99
+// expect-stdout: c
+// expect-stdout: fallback
+// expect-stdout: fresh

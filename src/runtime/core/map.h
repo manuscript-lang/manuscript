@@ -34,7 +34,6 @@ uint64_t msrt_map_slots(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *
 /* The address of the key or value of the entry in `slot`, through `out`: 0 when that entry was removed. */
 uint8_t msrt_map_key_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot, const uint8_t **out);
 uint8_t msrt_map_value_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot, const uint8_t **out);
-void msrt_map_keys(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out);
 
 uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
 void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);

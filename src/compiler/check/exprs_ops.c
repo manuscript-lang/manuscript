@@ -437,7 +437,7 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
   } else {
     *left = body_expr(body, l, MS_TY_NONE);
     const MsTy lp = ms_ty_unwrap_nullable(types, *left);
-    if (op == MS_B_OR && lp != MS_TY_NONE) { *right = body_expr(body, r, body_is_none_name(body, r) ? *left : lp); return; }
+    if (op == MS_B_OR && lp != MS_TY_NONE) { *right = body_expr(body, r, body_is_none_name(body, r) ? *left : ms_ty_unref(types, lp)); return; }
     const size_t narrow = body_narrow_mark(body);
     if (op == MS_B_AND || op == MS_B_OR) body_narrow(body, l, op == MS_B_AND);
     *right = body_expr(body, r, (eq && (lp != MS_TY_NONE || col_r)) ? peer_type(body, r, *left) : literal_hint(body, r, *left));
@@ -518,7 +518,8 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
   const bool cmp = op >= MS_B_EQ && op <= MS_B_GE;
   MsTy ty = MS_TY_NONE;
   if (op == MS_B_OR && payload != MS_TY_NONE) {
-    if (right == payload || right == left) ty = right;
+    /* A nullable that holds a borrow is read like one that holds the value: the default is a plain value. */
+    if (right == payload || right == left || (right != MS_TY_NONE && right == ms_ty_unref(types, payload))) ty = right;
     else {
       if (!ms_ty_is_invalid(types, right) && !ms_ty_is(types, right, MS_BUILTIN_Never) && !body->quiet) {
         ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
