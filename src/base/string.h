@@ -81,13 +81,6 @@ static inline MsSpan ms_string_span(const MsString *string) {
   return ms_span_of(bytes, ms_string_length(string));
 }
 
-/* Plain C ABI copy-out: writes the bytes to `buf` when they fit in `cap` and always returns their length. */
-static inline uint64_t ms_string_copy_out(const MsString *string, uint8_t *buf, uint64_t cap) {
-  const MsSpan span = ms_string_span(string);
-  if (span.len <= cap) __builtin_memcpy(buf, span.ptr, span.len);
-  return span.len;
-}
-
 static inline bool ms_string_is_empty(const MsString *string) { return ms_string_length(string) == 0; }
 
 bool ms_string_equal(const MsString *a, const MsString *b);
