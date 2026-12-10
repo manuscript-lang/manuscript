@@ -37,6 +37,7 @@ typedef struct Stores {
   LinkList links, aliases;
   UseList uses;
   StoreList stores;
+  MsBindIdList pointees; /* names for a value read through a stored borrow: another value owns what they name */
 } Stores;
 
 static uint32_t push_scope(Stores *pass, uint32_t parent, uint32_t lo, uint32_t hi, bool is_loop) {
@@ -238,7 +239,9 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
         through = true;
       }
     }
-    if (!through && (!is_look(pass, expr) || stored_as_borrow(pass, whole))) add_link(&pass->links, holder, binding);
+    if (!through && (!is_look(pass, expr) || stored_as_borrow(pass, whole)) && !ms_bind_id_list_contains(&pass->pointees, binding)) {
+      add_link(&pass->links, holder, binding);
+    }
     return;
   }
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
@@ -312,10 +315,20 @@ static void note_store(Stores *pass, uint32_t holder, bool holder_param, const M
 
 typedef struct PatternSource { Stores *pass; const MsExpr *value; bool is_mutable, from_if; } PatternSource;
 
+/* Notes a name whose declared type is a stored borrow, or that is bound to a read through one. */
+static void note_pointee(Stores *pass, uint32_t binding, MsNode declared, const MsExpr *value) {
+  const MsTy ty = ms_facts_type(pass->facts, declared);
+  if ((ty != MS_TY_NONE && ms_ty_unref(&pass->program->types, ty) != ty) ||
+      (value != NULL && ms_facts_conversion_of(pass->facts, value->id, MS_CONV_DEREF) != NULL)) {
+    ms_bind_id_list_push(&pass->pointees, binding);
+  }
+}
+
 static void on_pattern_source(void *ctx, const MsPattern *pattern) {
   PatternSource *ps = ctx;
   uint32_t binding = 0;
   if (!ms_bind_of(ps->pass->facts, pattern->id, &binding)) return;
+  if (pattern->kind == MS_P_NAME) note_pointee(ps->pass, binding, pattern->id, ps->value);
   if (ps->from_if || is_look(ps->pass, ps->value) || ms_facts_use(ps->pass->facts, ps->value->id) != MS_USE_MOVE) {
     sources_of(ps->pass, ps->value, binding, 0);
   }
@@ -345,7 +358,10 @@ static void store_visit_stmt(void *ctx, const MsStmt *stmt) {
   } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
     PatternSource ps = {pass, stmt->u.branch.cond, stmt->u.branch.is_mutable, true};
     ms_walk_pattern(stmt->u.branch.binding, on_pattern_source, &ps);
-  } else if (stmt->kind == MS_S_FOR) sources_of(pass, stmt->u.each.iter, stmt->id, 0);
+  } else if (stmt->kind == MS_S_FOR) {
+    note_pointee(pass, stmt->id, stmt->id, NULL);
+    sources_of(pass, stmt->u.each.iter, stmt->id, 0);
+  }
 }
 
 static void store_visit_expr(void *ctx, const MsExpr *expr) {
@@ -376,7 +392,10 @@ static void store_visit_expr(void *ctx, const MsExpr *expr) {
   } else if (expr->kind == MS_E_MATCH) {
     for (uint32_t at = 0; at < expr->u.match.arms.len; at++) {
       const MsArm *arm = expr->u.match.arms.ptr[at];
-      for (uint32_t b = 0; b < arm->bindings.len; b++) sources_of(pass, expr->u.match.scrutinee, arm->bindings.ptr[b].id, 0);
+      for (uint32_t b = 0; b < arm->bindings.len; b++) {
+        note_pointee(pass, arm->bindings.ptr[b].id, arm->bindings.ptr[b].id, NULL);
+        sources_of(pass, expr->u.match.scrutinee, arm->bindings.ptr[b].id, 0);
+      }
     }
   }
 }
@@ -442,7 +461,7 @@ static void store_judge(Stores *pass) {
   for (size_t i = 0; i < pass->scopes.bound_ids.len; i++) pass->scopes.by_binding[pass->scopes.bound_ids.ptr[i]] = -1;
   pass->scopes.bound_ids.len = 0;
   link_list_clear(&pass->links); link_list_clear(&pass->aliases);
-  use_list_clear(&pass->uses); store_list_clear(&pass->stores);
+  use_list_clear(&pass->uses); store_list_clear(&pass->stores); ms_bind_id_list_clear(&pass->pointees);
 }
 
 void ms_own_look_stores(MsCheckProgram *program, uint32_t m) {
@@ -461,6 +480,7 @@ void ms_own_look_stores(MsCheckProgram *program, uint32_t m) {
   own_scope_list_free(&pass.scopes.scopes); own_binding_list_free(&pass.scopes.bindings);
   ms_bind_id_list_free(&pass.scopes.bound_ids); ms_free(by_binding);
   link_list_free(&pass.links); link_list_free(&pass.aliases); use_list_free(&pass.uses); store_list_free(&pass.stores);
+  ms_bind_id_list_free(&pass.pointees);
 }
 
 /* ---- changes ---- */

@@ -225,6 +225,7 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   uint32_t binding = 0;
   MsExpr *left = NULL, *at = NULL;
   if (pass->depth != 0 || pass->instance || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at))) return;
+  if (ms_facts_conversion_of(pass->facts, value->id, MS_CONV_REF) != NULL) return; /* stored as a borrow: no new owner */
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
   if (member != NULL && member->kind == MS_REF_CASE) return;
   bool element = false;
