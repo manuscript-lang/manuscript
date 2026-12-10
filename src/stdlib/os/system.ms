@@ -88,15 +88,15 @@ export type SystemInfo {
 export type UserInfo {
 	// Login name of the current user.
 	username String
-	// Numeric user id of the current user; -1 on Windows, where ids are not numeric.
-	uid Int
-	// Numeric primary group id of the current user; -1 on Windows, where ids are not
-	// numeric.
-	gid Int
 	// Absolute path of the user's home directory from the account database.
 	home String
 	// Path of the user's login shell, or an empty string when the host records null.
 	shell String
+	// Numeric user id of the current user; null on Windows, where ids are not numeric.
+	uid UInt?
+	// Numeric primary group id of the current user; null on Windows, where ids are not
+	// numeric.
+	gid UInt?
 }
 
 // Address and link metadata for one host network interface.
@@ -257,7 +257,11 @@ export fn hostname() String! {
 // returns ENOTSUP.
 // ms: effect std.system.read
 export fn user_info() UserInfo! {
-	return msstd_system_user_info()
+	row := msstd_system_user_info()?
+	return ok(UserInfo(
+		row.username.clone(), row.home.clone(), row.shell.clone(), row.uid.to_uint64(),
+		row.gid.to_uint64()
+	))
 }
 
 // Returns one NetworkInterface for every address on every interface, including
