@@ -49,7 +49,7 @@ codec        Raster, bad, byte +6
 image        Chroma, ColorMode +9
 jpeg         decode_jpeg
 jpeg_encode  JpegSettings +1
-jpeg_tables  jpeg_clamp +3
+jpeg_tables  jpeg_dct_matrix +2
 png          decode_png, encode_png
 ppm          decode_ppm, encode_ppm
 archive      ArchiveEntry +11
@@ -74,7 +74,7 @@ router       Route, RouteParams +5
 sse          SseEvent, SseLimits +1
 tls          CertificateInfo +4
 url          QueryEntry, Url +5
-websocket    RawWebSocketMessage +6
+websocket    RawWebSocketMessage +5
 env          arguments +7
 fs           CloneMode, CopyOptions +44
 path         Glob, PathOperations +21

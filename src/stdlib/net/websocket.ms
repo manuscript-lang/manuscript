@@ -137,33 +137,3 @@ export type WebSocketOptions {
 	// if the peer agrees.
 	compression Bool = false
 }
-
-// Settings of `WebSocketOptions` flattened in wire field order.
-export type WebSocketWire {
-	// The `tls.server_name` of the options.
-	tls_server_name String
-	// The `tls.roots_pem` of the options.
-	tls_roots_pem String
-	// The `tls.certificate_pem` of the options.
-	tls_certificate_pem String
-	// The `tls.private_key_pem` of the options.
-	tls_private_key_pem String
-	// The `tls.alpn` of the options.
-	tls_alpn List[String]
-	// The `tls.require_client_certificate` of the options.
-	tls_require_client_certificate Bool
-	// The `compression` of the options.
-	compression Bool
-	// True when the caller sets an explicit incoming-message byte limit; false leaves
-	// the default 16 MiB cap in effect.
-	max_message_bytes_present Bool
-	// Maximum incoming message size in bytes when `max_message_bytes_present` is true;
-	// ignored otherwise.
-	max_message_bytes UInt
-	// True when the caller sets an explicit handshake timeout; false waits without a
-	// deadline.
-	timeout_present Bool
-	// Handshake timeout in nanoseconds when `timeout_present` is true; ignored
-	// otherwise.
-	timeout Int
-}

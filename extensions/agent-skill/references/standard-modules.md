@@ -53,7 +53,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/image/image.ms`: Chroma, ColorMode, Image, ImageFormat, JpegOptions, Rect, Resampling, Rgba, decode_image, detect_image_format, new_image
 - `@std/image/jpeg.ms`: decode_jpeg
 - `@std/image/jpeg_encode.ms`: jpeg_encode
-- `@std/image/jpeg_tables.ms`: jpeg_clamp, jpeg_dct_matrix, jpeg_zeros, jpeg_zigzag
+- `@std/image/jpeg_tables.ms`: jpeg_dct_matrix, jpeg_zeros, jpeg_zigzag
 - `@std/image/png.ms`: decode_png, encode_png
 - `@std/image/ppm.ms`: decode_ppm, encode_ppm
 - `@std/io/archive.ms`: ArchiveEntry, ArchiveFormat, ArchiveOptions, CompressOptions, CompressionFormat, compress, compressed, decompress, decompressed, pack, tar_entries, unpack
@@ -78,7 +78,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/net/sse.ms`: SseEvent, SseLimits, sse_events
 - `@std/net/tls.ms`: CertificateInfo, TlsInfo, TlsOptions, parse_certificates, verify_certificates
 - `@std/net/url.ms`: QueryEntry, Url, decode_component, encode_component, format_query, parse, parse_query
-- `@std/net/websocket.ms`: RawWebSocketMessage, WebSocket, WebSocketKind, WebSocketMessage, WebSocketOptions, WebSocketWire, web_socket_from
+- `@std/net/websocket.ms`: RawWebSocketMessage, WebSocket, WebSocketKind, WebSocketMessage, WebSocketOptions, web_socket_from
 - `@std/os/env.ms`: arguments, change_directory, environment, home_directory, load_environment, set_environment, which, working_directory
 - `@std/os/fs.ms`: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, OpenOptions, PathEntry, RawWatcher, Seek, TemporaryDirectory, WatchOptions, access, append_file, canonicalize, chmod, chown, copy, create_directory, create_hard_link, create_symlink, exists, glob, list, move, open, open_directory, read_file, read_symlink, remove, rename, set_times, stat, stat_filesystem, temporary, temporary_directory, temporary_root, truncate, watch, write_atomic, write_file
 - `@std/os/path.ms`: Glob, PathOperations, PathParts, basename, basename_without, compile_glob, delimiter, dirname, extension, format, is_absolute, join, matches_glob, normalize, parse, posix, relative, resolve, separator, stem, to_namespaced_path, windows, with_extension

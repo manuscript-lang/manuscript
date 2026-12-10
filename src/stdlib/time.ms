@@ -13,6 +13,8 @@ import (
 	out_of_range from "@std/internal/errors.ms",
 	msrt_promise_sleep from "@std/internal/promises.ms",
 	LocalFields,
+	days_from_civil,
+	days_in_month,
 	is_leap,
 	time_clock_now,
 	time_duration_abs,
@@ -622,28 +624,6 @@ export fn parse_date(text &String) CalendarDate! {
 	}
 
 	return ok(CalendarDate(year: y, month: m, day: d))
-}
-
-fn days_in_month(year, month Int) Int {
-	match month {
-		2 => return if is_leap(year) { 29 } else { 28 }
-		4 => return 30
-		6 => return 30
-		9 => return 30
-		11 => return 30
-		_ => return 31
-	}
-}
-
-// Howard Hinnant's civil-to-days formula (days since 1970-01-01) for years 1..9999.
-fn days_from_civil(year, month, day Int) Int {
-	yr := if month <= 2 { year - 1 } else { year }
-	era := yr / 400
-	yoe := yr - era * 400
-	mp := if month > 2 { month - 3 } else { month + 9 }
-	doy := (153 * mp + 2) / 5 + day - 1
-	doe := yoe * 365 + yoe / 4 - yoe / 100 + doy
-	return era * 146097 + doe - 719468
 }
 
 // Inverse of `days_from_civil` for days in `-719162..2932896`

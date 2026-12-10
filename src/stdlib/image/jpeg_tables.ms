@@ -17,11 +17,6 @@ export jpeg_dct_matrix := [
 	2008, -1892, 1138, 1448, -2008, 1892, -1702, 1448, -1138, 784, -400
 ]
 
-// Clamps `value` to 0 through `high`.
-export fn jpeg_clamp(value, high Int) Int {
-	return if value < 0 { 0 } else { (if value > high { high } else { value }) }
-}
-
 // Returns `count` zero integers.
 export fn jpeg_zeros(count UInt) List[Int] {
 	return [0].repeated(count)
