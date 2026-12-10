@@ -75,7 +75,7 @@ ms_library(ms_check compiler/check
 
 ms_library(ms_own compiler/own
   SOURCES
-    borrows.c live.c look_stores.c moves.c own.c own_cache.c places.c result_borrows.c uses.c
+    borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c
   LINK ms_base ms_syntax ms_project ms_check)
 
 ms_library(ms_opt compiler/opt

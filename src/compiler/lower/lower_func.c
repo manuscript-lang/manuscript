@@ -64,7 +64,6 @@ static void instance_key(const LowerTarget *target, const MsTy *args, uint32_t n
   ms_strbuild_append_u64(out, target->node);
   if (target->receiver != MS_TY_NONE) { ms_strbuild_append_byte(out, '@'); ms_strbuild_append_u64(out, target->receiver); }
   for (uint32_t i = 0; i < nargs; i++) { ms_strbuild_append_byte(out, i == 0 ? ':' : ','); ms_strbuild_append_u64(out, args[i]); }
-  if (target->place) ms_strbuild_append_byte(out, '&');
 }
 
 static MsName instance_name(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs) {
@@ -75,7 +74,6 @@ static MsName instance_name(Lower *cx, const LowerTarget *target, const MsTy *ar
     lower_type_text(cx, NULL, args[i], &text);
   }
   ms_strbuild_append_text(&text, nargs > 0 ? "]" : "");
-  if (target->place) ms_strbuild_append_text(&text, ".place");
   const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   return name;
@@ -239,7 +237,7 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
 
 /* Whether a unit build gives `target` to its module's unit: source code that takes no type argument. */
 static bool is_unit_function(const Lower *cx, const LowerTarget *target, uint32_t nargs) {
-  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 && !target->entry && !target->place &&
+  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 && !target->entry &&
          (target->func == NULL || (target->func->type_params.len == 0 && !target->func->external && !target->func->bodiless));
 }
 
@@ -263,8 +261,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
-    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_HOLD) != 0);
-    mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
+    mp[i] = (MirParam){(params[i].flags & MS_PARAM_VAR) != 0 ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
   const MsTypeRef *wr = target->func != NULL ? target->func->result : NULL;
@@ -272,15 +269,15 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   const MirTy view_ret = wr != NULL && target->func->body.len != 0 && ms_own_written_ok_is_ref(cx->program, wr) &&
                          ms_own_result_is_borrowed(cx->program, target->module, target->node)
                          ? lower_result_view(cx, &subst, ms_ty_result(types, target->ty)) : plain_ret;
-  const MirTy ret = target->place ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
+  const MirTy ret = target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
   const bool ext_user = is_unit_function(cx, target, nargs);
   MirFunc func;
   mir_func_init(cx->module, &func, ext_user ? lower_ext_func_name(cx, target) : instance_name(cx, target, args, nargs), mp, count, ret);
   func.display = lower_trace_name(cx, target->receiver, target->name);
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 && lower_name_is(cx, target->name, "close");
-  func.ret_borrowed = !target->place && view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
+  func.ret_borrowed = view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
   if (func.ret_borrowed && lower_is_iface_or_opt(cx->module, ret)) { func.ret_borrowed = false; func.ret_view = true; }
-  else if (!target->place && !func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
+  else if (!func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
     /* A returned record/collection holding `&` views of `hold` arguments keeps those arguments alive in callers. */
     func.ret_view = true;
   }
@@ -323,17 +320,9 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
 
 typedef struct BodyScan { LowerFn *fn; const MsExpr *callee, *applied; } BodyScan;
 
-static void mark_changed(LowerFn *fn, const MsExpr *place) {
-  const MsRef *ref = fn_name_fact(fn, place != NULL ? fn_place_root(place, true, false) : NULL);
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->holds_value[ref->local] |= LF_CHANGED;
-}
-
-/* A `var` bound to a place call and changed in place aliases the part, so the owners it is held from need addresses. */
-static void share_place_binds(void *ctx, const MsStmt *stmt) {
-  LowerFn *fn = ctx;
-  const MsRef *ref = stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME ? ms_facts_ref(fn->facts, stmt->u.bind.pattern->id) : NULL;
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && (fn->holds_value[ref->local] & LF_CHANGED) != 0) fn_share_place_owners(fn, stmt->u.bind.value);
-  if (fn_borrows_var_field(fn, stmt)) fn_share_owner(fn, fn_member_root(stmt->u.bind.value));
+/* A `var` that borrows a field of a `var` owner names the field itself, so the owner needs an address. */
+static void share_field_owners(void *ctx, const MsStmt *stmt) {
+  if (fn_borrows_var_field(ctx, stmt)) fn_share_owner(ctx, fn_member_root(stmt->u.bind.value));
 }
 
 static void body_scan_stmt(void *ctx, const MsStmt *stmt) {
@@ -342,7 +331,6 @@ static void body_scan_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->u.assign.member_target) {
     const MsRef *ref = fn_name_fact(fn, stmt->u.assign.target != NULL ? fn_member_root(stmt->u.assign.target) : NULL);
     if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) fn->param_writes |= UINT64_C(1) << ref->local;
-    mark_changed(fn, stmt->u.assign.target);
     return;
   }
   const MsRef *ref = ms_facts_ref(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id);
@@ -376,7 +364,6 @@ static void find_shared_method(BodyScan *scan, const MsExpr *expr) {
     changes = data->kind == MK_FN && fn_native_changes_receiver(fn, fn_node_checked(fn, expr->u.member.left->id), ms_names_span(fn->cx->program->names, expr->u.member.name));
   }
   if (!changes) return;
-  mark_changed(fn, expr->u.member.left);
   if (local) fn->shared[place->local] = LOWER_SHARED;
   else fn->shared_params |= 1u << place->local;
 }
@@ -398,7 +385,6 @@ static void body_scan_expr(void *ctx, const MsExpr *expr) {
     for (uint32_t at = 0; call != NULL && at < call->arg_count; at++) {
       const MsExpr *w = (call->args[at].flags & MS_PARAM_VAR) != 0 && call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
       const MsExpr *root = w != NULL ? fn_member_root(w) : NULL;
-      mark_changed(fn, w);
       const MsRef *ref = root != NULL && root != w ? fn_name_fact(fn, root) : NULL;
       if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) fn->param_writes |= UINT64_C(1) << ref->local;
     }
@@ -426,7 +412,7 @@ void fn_find_shared(LowerFn *fn, MsStmts body) {
   fn->param_writes = fn->param_moves = 0;
   BodyScan scan = {fn, NULL, NULL};
   ms_walk_block(&(const MsVisitor){.ctx = &scan, .stmt = body_scan_stmt, .expr = body_scan_expr}, body);
-  ms_walk_block(&(const MsVisitor){.ctx = fn, .stmt = share_place_binds}, body);
+  ms_walk_block(&(const MsVisitor){.ctx = fn, .stmt = share_field_owners}, body);
 }
 
 void fn_bind_move_param(LowerFn *fn, uint32_t index, MsTy checked, MirValue value, MirVar *var_out, bool drop_record, bool has_write, bool has_move) {
@@ -472,9 +458,8 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
   fn->param_vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
     const MirTy ty = fn_val_ty(fn, values[i]);
-    const bool held_place = fn->place && (params[i].flags & MS_PARAM_HOLD) != 0;
-    if ((params[i].flags & MS_PARAM_VAR) != 0 || held_place) {
-      if (i < LOWER_MAX_CLOSING_PARAMS && (held_place || (fn->shared_params >> i & 1u) != 0 || fn_ty_data(fn, fn_type(fn, params[i].ty))->kind == MK_TYPE)) {
+    if ((params[i].flags & MS_PARAM_VAR) != 0) {
+      if (i < LOWER_MAX_CLOSING_PARAMS && ((fn->shared_params >> i & 1u) != 0 || fn_ty_data(fn, fn_type(fn, params[i].ty))->kind == MK_TYPE)) {
         const MirTy slot_ty = fn_type(fn, params[i].ty);
         fn->param_vars[i] = mir_b_declare_var(&fn->b, slot_ty, MM_BORROW);
         fn->closing[fn->nvars + i] = values[i];
@@ -533,7 +518,6 @@ static bool lower_body(Lower *cx, uint32_t index) {
   const uint32_t nvars = facts->local_counts != NULL ? facts->local_counts[target->node] : 0;
   LowerFn fn = lower_fn_begin(cx, target->module, &stub, MFK_NORMAL, nvars, true);
   fn.func = target->func;
-  fn.place = target->place;
   fn.keeps_scoped = stub.keeps_scoped;
   fn.b.func.closer = stub.closer;
   fn.subst = (LowerSubst){vars, instance.args, instance.nargs};

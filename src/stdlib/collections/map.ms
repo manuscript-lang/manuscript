@@ -81,7 +81,7 @@ fn var Map[T, U].clear() Void { ... }
 
 // Returns the keys in insertion order as a view of this map: it keeps the map
 // unchangeable until its last use. Use `.clone()` to keep the keys.
-fn hold Map[T, U].keys() &List[T] { ... }
+fn hold Map[T, U].keys() List[&T] { ... }
 
 // Calls `operation(key, value)` for each entry in insertion order.
 // A callback that takes `value` as `var` changes it in place, and the receiver must
@@ -191,7 +191,7 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 
 // Returns the values in insertion order as a view of this map: it keeps the map
 // unchangeable until its last use. Use `.clone()` to keep the values.
-fn hold Map[T Hashable, U].values() &List[U] { ... }
+fn hold Map[T Hashable, U].values() List[&U] { ... }
 
 // Returns a new list of `MapEntry` records in insertion order. Each record holds a copy
 // of its key and value.

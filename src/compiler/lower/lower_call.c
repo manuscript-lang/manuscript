@@ -407,25 +407,6 @@ bool fn_callee_target(LowerFn *fn, const MsCall *call, LowerTarget *out) {
   return true;
 }
 
-/* The instance of `target` that the call `expr` names, with a method's type arguments found from the call. */
-uint32_t fn_target_instance(LowerFn *fn, const MsExpr *expr, const MsCall *call, const LowerTarget *target) {
-  const MsExpr *callee_expr = fn_call_callee(expr);
-  MsTy bound[16] = {0};
-  const MsTy *targs = call->type_args;
-  uint32_t ntargs = call->type_arg_count;
-  if (target->variables != NULL) {
-    if (target->nvariables > 16 || !ms_check_unify(&fn->cx->program->types, target->ty, fn_subst(fn, call->callee_ty), target->variables, target->nvariables, bound)) {
-      return fn_fail_val(fn, "a method's type arguments could not be found from its call");
-    }
-    if (call->callee.kind == MS_REF_METHOD && target->receiver != MS_TY_NONE && callee_expr->kind == MS_E_MEMBER) {
-      (void)ms_check_unify(&fn->cx->program->types, target->receiver, fn_subst(fn, fn_read_type(fn, callee_expr->u.member.left)), target->variables, target->nvariables, bound);
-    }
-    targs = bound;
-    ntargs = target->nvariables;
-  }
-  return lower_instance(fn->cx, target, targs, ntargs, &fn->subst);
-}
-
 static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsExpr *callee = fn_call_callee(expr);
   if (callee->kind != MS_E_MEMBER || call->arg_count == 0) return fn_fail_val(fn, "an interface operation needs an interface receiver");
@@ -602,7 +583,20 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
     const MirValue ans = fn_extern_call(fn, expr, call, bufs->args, ret);
     return fn_c_writebacks_finish(fn, cwb_mark) && fn_var_slots_back(fn, bufs->slots, nslots) ? ans : MIR_NONE;
   }
-  const uint32_t func = fn_target_instance(fn, expr, call, &target);
+  MsTy bound[16] = {0};
+  const MsTy *targs = call->type_args;
+  uint32_t ntargs = call->type_arg_count;
+  if (target.variables != NULL) {
+    if (target.nvariables > 16 || !ms_check_unify(&fn->cx->program->types, target.ty, fn_subst(fn, call->callee_ty), target.variables, target.nvariables, bound)) {
+      return fn_fail_val(fn, "a method's type arguments could not be found from its call");
+    }
+    if (call->callee.kind == MS_REF_METHOD && target.receiver != MS_TY_NONE && callee_expr->kind == MS_E_MEMBER) {
+      (void)ms_check_unify(&fn->cx->program->types, target.receiver, fn_subst(fn, fn_read_type(fn, callee_expr->u.member.left)), target.variables, target.nvariables, bound);
+    }
+    targs = bound;
+    ntargs = target.nvariables;
+  }
+  const uint32_t func = lower_instance(fn->cx, &target, targs, ntargs, &fn->subst);
   if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, bufs->args)) return MIR_NONE;
   MirValue result = mir_b_call(&fn->b, func, bufs->args, call->arg_count);
   fn_own_result(fn, result);

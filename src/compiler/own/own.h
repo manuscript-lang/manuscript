@@ -57,8 +57,5 @@ bool ms_own_result_is_borrowed(const MsCheckProgram *program, uint32_t module, M
 bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint32_t position);
 MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref);
-/* Whether the borrowing call `call` names a real part of its held arguments, so that it can be changed in place
- * when those arguments are `var` places (places.c). */
-bool ms_own_call_is_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 
 #endif

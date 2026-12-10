@@ -348,30 +348,15 @@ static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool mo
                            ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, map_value->id), MS_BUILTIN_Map);
   uint32_t root = 0;
   if (ms_own_is_name(at) && ms_bind_of(pass->facts, at->id, &root)) {
-    /* A `var` that holds a borrowed result can change it in place only when the call names a real part of its
-     * held arguments (a place call, places.c). A view that an extern builds, or the result of a call through a
-     * function value or an interface, is a value with no place behind it. */
+    /* A borrowed result is returned by value: a `var` that holds one can be assigned anew, but there is no place
+     * behind it for a change in place to reach. */
     const bool in_place = place != at || (!assign && !moved);
     for (size_t i = 0; in_place && i < pass->view_vars.len; i++) {
-      const MsExpr *held = pass->view_calls.ptr[i];
-      if (pass->view_vars.ptr[i] != root || ms_own_call_is_place(pass->program, pass->facts, held)) continue;
-      const MsCall *fact = ms_facts_call(pass->facts, held->id);
-      const MsSpan call = ms_own_place_text(pass->source, held);
-      const MsTy made = ms_facts_type(pass->facts, ms_own_strip_try(held)->id);
-      if (made != MS_TY_NONE && (ms_ty_is(&pass->program->types, made, MS_BUILTIN_Nullable) || ms_ty_is(&pass->program->types, made, MS_BUILTIN_Result))) {
-        ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 22),
-                       "cannot change `%N` in place: `%S` wraps the part it borrows in a nullable or a result, and a wrapped "
-                       "part has no place behind it; change the part through its owner", at->u.sym, call);
-      } else if (fact != NULL && ms_own_is_fn_or_method(fact->callee.kind)) {
-        ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 22),
-                       "cannot change `%N` in place: `%S` builds a view of what it borrows from, not a part of it; "
-                       "change the owner itself, or build a value of your own to change", at->u.sym, call);
-      } else {
-        ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 22),
-                       "cannot change `%N` in place: `%S` is not a call of a function or method by name, so its result "
-                       "is a value with no place behind it; call the function by name, or change the part through its owner",
-                       at->u.sym, call);
-      }
+      if (pass->view_vars.ptr[i] != root) continue;
+      const MsSpan call = ms_own_place_text(pass->source, pass->view_calls.ptr[i]);
+      ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 21),
+                     "cannot change `%N` in place: it holds the borrowed result of `%S`, a value with no place behind it; "
+                     "change the part through its owner", at->u.sym, call);
       return;
     }
     const bool stored_field = assign && place->kind == MS_E_MEMBER;
