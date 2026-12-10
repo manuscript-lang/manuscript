@@ -429,7 +429,7 @@ void ms_own_look_stores(MsCheckProgram *program, uint32_t m) {
 
 /* `held[n]`: the place call the `var` name pattern `n` is bound to. `frozen[n]`: the first owner that call is held
  * from that cannot be changed where the binding is made, so the `var` cannot change the part either. */
-typedef struct Changes { MsCheckProgram *program; uint32_t module; MsSpan source; const MsScopeSite *site; const MsExpr *closure; const MsBinding *captured; const MsExpr **held, **frozen; uint8_t *frozen_kind; const MsBinding *owner; } Changes;
+typedef struct Changes { MsCheckProgram *program; uint32_t module; MsSpan source; const MsScopeSite *site; const MsExpr *closure; const MsBinding *captured; const MsExpr **held, **frozen; uint8_t *frozen_kind; uint32_t nheld; const MsBinding *owner; } Changes;
 
 static bool refuses_change(const MsBinding *b, bool by_argument);
 
@@ -439,8 +439,10 @@ static void note_held_place(void *ctx, const MsStmt *stmt) {
   if (stmt->kind != MS_S_BIND || !stmt->u.bind.is_mutable || stmt->u.bind.pattern == NULL || stmt->u.bind.pattern->kind != MS_P_NAME ||
       stmt->u.bind.pattern->id > facts->node_count) return;
   const MsCall *called = stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_CALL ? ms_facts_call(facts, stmt->u.bind.value->id) : NULL;
-  if (called != NULL && ms_own_fn_returns_ref(&pass->program->types, called->callee_ty) && ms_own_call_is_place(pass->program, facts, stmt->u.bind.value)) {
+  if (called != NULL && ms_own_fn_returns_ref(&pass->program->types, called->callee_ty) && ms_own_call_is_place(pass->program, facts, stmt->u.bind.value) &&
+      !ms_own_call_takes_receiver(pass->program, facts, stmt->u.bind.value)) {
     pass->held[stmt->u.bind.pattern->id] = stmt->u.bind.value;
+    pass->nheld++;
   }
 }
 
@@ -466,7 +468,7 @@ static const MsExpr *frozen_owner(Changes *pass, const MsExpr *call, const MsBin
 
 static void changes_declared(void *ctx, const MsBinding *binding, const MsBindingList *scope) {
   Changes *pass = ctx;
-  const MsExpr *call = binding->mutable_ && binding->node != 0 ? pass->held[binding->node] : NULL;
+  const MsExpr *call = pass->held != NULL && binding->mutable_ && binding->node != 0 ? pass->held[binding->node] : NULL;
   if (call == NULL || (pass->frozen[binding->node] = frozen_owner(pass, call, scope)) == NULL) return;
   pass->frozen_kind[binding->node] = (uint8_t)pass->owner->kind;
 }
@@ -513,7 +515,8 @@ static void changes_check_place(Changes *pass, const MsExpr *place, const MsBind
   const MsExpr *root = ms_own_place_root(place, NULL);
   if (!ms_own_is_name(root)) return;
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
-  const MsExpr *frozen = binding != NULL && binding->mutable_ && binding->node != 0 ? pass->frozen[binding->node] : NULL;
+  if (pass->held != NULL && (binding == NULL || !binding->mutable_ || binding->node == 0 || pass->frozen[binding->node] == NULL)) return;
+  const MsExpr *frozen = pass->held != NULL ? pass->frozen[binding->node] : NULL;
   if (frozen != NULL) {
     const MsBindingKind kind = (MsBindingKind)pass->frozen_kind[binding->node];
     MsStrBuild text = ms_strbuild_new();
@@ -557,13 +560,22 @@ static void changes_visit_store(void *ctx, const MsStmt *stmt, const MsBindingLi
 void ms_own_changes(MsCheckProgram *program, uint32_t m) {
   if (program->diagnostics.len != 0) return;
   Changes pass = {.program = program, .module = m, .source = program->modules.ptr[m].source};
+  ms_scope_walk_module(program, m, &(MsScopeVisitor){.context = &pass, .declared = changes_declared, .expr = changes_visit_expr, .store = changes_visit_store});
+}
+
+/* The changes made through a `var` bound to a call that returns an address: each reaches the owner the call was
+ * held from, so that owner must be changeable. Runs after the moves pass, which knows where an owner is at its
+ * last use and so gives its part away instead. */
+void ms_own_held_changes(MsCheckProgram *program, uint32_t m) {
+  if (program->diagnostics.len != 0) return;
+  Changes pass = {.program = program, .module = m, .source = program->modules.ptr[m].source};
   const size_t nodes = (size_t)program->modules.ptr[m].facts.node_count + 1;
   pass.held = ms_alloc_zeroed(2 * nodes * sizeof *pass.held);
   pass.frozen = pass.held + nodes;
   pass.frozen_kind = ms_alloc_zeroed(nodes);
   const MsModule *tree = program->modules.ptr[m].tree;
   for (uint32_t i = 0; i < tree->ndecls; i++) ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = note_held_place}, tree->decls[i]);
-  ms_scope_walk_module(program, m, &(MsScopeVisitor){.context = &pass, .declared = changes_declared, .expr = changes_visit_expr, .store = changes_visit_store});
+  if (pass.nheld != 0) ms_scope_walk_module(program, m, &(MsScopeVisitor){.context = &pass, .declared = changes_declared, .expr = changes_visit_expr, .store = changes_visit_store});
   ms_free(pass.held); ms_free(pass.frozen_kind);
 }
 

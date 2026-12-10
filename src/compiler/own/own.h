@@ -65,5 +65,7 @@ typedef enum MsPlaceResult { MS_PLACE_NONE, MS_PLACE_PART, MS_PLACE_NULLABLE } M
 MsPlaceResult ms_own_place_result(const MsCheckProgram *program, uint32_t module, uint32_t node, const MsFunc *func);
 MsPlaceResult ms_own_call_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 bool ms_own_call_is_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
+bool ms_own_call_answers(const MsCheckProgram *program, const MsCall *call, bool *whole, bool *payload, uint32_t *local);
+bool ms_own_call_takes_receiver(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 
 #endif

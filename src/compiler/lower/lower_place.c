@@ -149,7 +149,7 @@ bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
 static bool held_from_places(LowerFn *fn, const MsExpr *expr) {
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
   const MsExpr *callee = fn_call_callee(expr);
-  if (fn_call_takes_dying_receiver(fn, expr)) return false;
+  if (ms_own_call_takes_receiver(fn->cx->program, fn->facts, expr)) return false;
   for (uint32_t at = 0; at < call->arg_count; at++) {
     const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
     if (written == NULL && at == 0 && callee->kind == MS_E_MEMBER) written = callee->u.member.left;

@@ -683,46 +683,8 @@ bool fn_stmt_has_temporary(LowerFn *fn, const MsStmt *stmt, bool *keeps_out) {
   return scan.found || scan.receiver;
 }
 
-typedef struct WholeReturn {
-  const MsFacts *facts;
-  uint32_t returns, params, local, npayloads, payload_returns;
-  bool same;
-  MsName payloads[8];
-  const MsExpr *receiver;
-} WholeReturn;
-
-static void note_payload_match(void *ctx, const MsExpr *expr) {
-  WholeReturn *c = ctx;
-  const MsRef *ref = expr->kind == MS_E_MATCH && expr->u.match.scrutinee->kind == MS_E_NAME ? ms_facts_ref(c->facts, expr->u.match.scrutinee->id) : NULL;
-  if (ref == NULL || ref->kind != MS_REF_PARAM || ref->local != 0 || c->receiver != NULL) return;
-  c->receiver = expr->u.match.scrutinee;
-  for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
-    for (uint32_t b = 0; b < expr->u.match.arms.ptr[arm]->bindings.len && c->npayloads < 8; b++) c->payloads[c->npayloads++] = expr->u.match.arms.ptr[arm]->bindings.ptr[b].name;
-  }
-}
-
-static void count_whole_returns(void *ctx, const MsStmt *stmt) {
-  WholeReturn *c = ctx;
-  if (stmt->kind != MS_S_RETURN || stmt->u.expr == NULL) return;
-  c->returns++;
-  const MsRef *ref = stmt->u.expr->kind == MS_E_NAME ? ms_facts_ref(c->facts, stmt->u.expr->id) : NULL;
-  if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-    for (uint32_t at = 0; at < c->npayloads; at++) c->payload_returns += c->payloads[at] == stmt->u.expr->u.sym ? 1u : 0u;
-  }
-  if (ref != NULL && ref->kind == MS_REF_PARAM) { c->same = c->params == 0 || c->local == ref->local; c->local = ref->local; c->params++; }
-}
-
 static bool answers_argument(LowerFn *fn, const MsCall *call, bool *whole, bool *payload, uint32_t *local) {
-  *whole = *payload = false;
-  if (call == NULL || (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD)) return false;
-  const MsFunc *callee = ms_own_find_func(fn->cx->program, &call->callee);
-  if (callee == NULL || callee->bodiless || callee->external) return false;
-  WholeReturn c = {.facts = &fn->cx->program->modules.ptr[call->callee.decl.module].facts, .same = true};
-  ms_walk_block(&(const MsVisitor){.ctx = &c, .stmt = count_whole_returns, .expr = note_payload_match}, callee->body);
-  *whole = c.returns != 0 && c.returns == c.params && c.same;
-  *payload = c.returns != 0 && c.returns == c.payload_returns && call->callee.kind == MS_REF_METHOD;
-  *local = c.local;
-  return *whole || *payload;
+  return ms_own_call_answers(fn->cx->program, call, whole, payload, local);
 }
 
 static bool fn_call_answers_argument(LowerFn *fn, const MsExpr *expr) {
@@ -732,16 +694,6 @@ static bool fn_call_answers_argument(LowerFn *fn, const MsExpr *expr) {
 
 bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound) {
   return ms_check_holds_resource(fn->cx->program, bound) && !fn_call_answers_argument(fn, call);
-}
-
-/* Whether `expr` answers the payload of a receiver named at its last use: the result takes the payload out. */
-bool fn_call_takes_dying_receiver(LowerFn *fn, const MsExpr *expr) {
-  bool whole = false, payload = false;
-  uint32_t returned = 0;
-  const MsExpr *recv = fn_call_callee(expr)->kind == MS_E_MEMBER ? fn_call_callee(expr)->u.member.left : NULL;
-  const MsRef *ref = recv != NULL ? fn_name_fact(fn, recv) : NULL;
-  return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM) && fn_leaves_binding(fn, recv) &&
-         answers_argument(fn, ms_facts_call(fn->facts, expr->id), &whole, &payload, &returned) && payload && !whole;
 }
 
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value) {

@@ -205,6 +205,7 @@ MsTy **ms_own_declared_borrows(MsCheckProgram *program);
 void ms_own_declared_free(MsCheckProgram *program, MsTy **written);
 void ms_own_result_mixed(MsCheckProgram *program, MsClassifier *classes, MsTy **written, uint32_t module);
 void ms_own_changes(MsCheckProgram *program, uint32_t module);
+void ms_own_held_changes(MsCheckProgram *program, uint32_t module);
 void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_look_stores(MsCheckProgram *program, uint32_t module);

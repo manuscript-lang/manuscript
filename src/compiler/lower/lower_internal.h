@@ -467,7 +467,6 @@ MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr);
 MirValue fn_iflet_test(LowerFn *fn, MirValue value);
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *call, MirValue value);
-bool fn_call_takes_dying_receiver(LowerFn *fn, const MsExpr *expr);
 bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound);
 bool fn_names_borrowed_place(LowerFn *fn, const MsExpr *expr);
 bool fn_lend_writeback(LowerFn *fn, VarSlot *lent);
