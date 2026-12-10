@@ -69,9 +69,9 @@ fn flag() Bool { return true }
 
 fn fail() Void! { return error(Error("x")) }
 
-fn ident[X](move x X) X { return x }
+fn ident[X](x X) X { return x }
 
-fn pass[X](move x X) Void { return }
+fn pass[X](x X) Void { return }
 """
 
 type Shape {
@@ -115,25 +115,25 @@ CONSTRUCTS := [
 	"boxed |  | type Box {\n    v @TY@\n} | b := Box(@M1@)\n    fail()?\n    see(b.v)",
 	"boxed_overwrite |  | type Box {\n    v @TY@\n} | var b = Box(@M1@)\n    b.v = @M2@\n    see(b.v)",
 	"in_list |  |  | xs List[@TY@] := [@M1@, @M2@]\n    fail()?\n    see_all(xs)",
-	"cancel_borrowed |  | fn hold(x @TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n} | x @TY@ := @M1@\n    p := promise(() => hold(x))\n    p.cancel()\n    void p.wait()",
-	"cancel_owned |  | fn hold(x @TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n} | p := promise(() => hold(@M1@))\n    p.cancel()\n    void p.wait()",
+	"cancel_borrowed |  | fn hold(x &@TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n} | x @TY@ := @M1@\n    p := promise(() => hold(x))\n    p.cancel()\n    void p.wait()",
+	"cancel_owned |  | fn hold(x &@TY@) Void! {\n    sleep(milliseconds(60000)).wait()?\n    return ok()\n} | p := promise(() => hold(@M1@))\n    p.cancel()\n    void p.wait()",
 	"cancel_local |  | fn hold() Void! {\n    x @TY@ := @M1@\n    sleep(milliseconds(60000)).wait()?\n    see(x)\n    return ok()\n} | p := promise(() => hold())\n    p.cancel()\n    void p.wait()",
 	"cancel_dropped |  | fn hold() Void! {\n    x @TY@ := @M1@\n    sleep(milliseconds(60000)).wait()?\n    see(x)\n    return ok()\n} | void promise(() => hold())",
 	"fn_value_temporary |  |  | f := see\n    f(@M1@)",
 	"fn_value_lambda |  |  | f := fn(v @TY@) Void { see(v) }\n    f(@M1@)",
 	"fn_value_named |  |  | f := see\n    x @TY@ := @M1@\n    f(x)",
-	"method_temporary |  | type Sink {\n    n Int\n}\n\nfn Sink.take(move v @TY@) Void { return }\n\nfn Sink.take_later(move v @TY@, n Int) Void { return } | Sink(0).take(@M1@)",
-	"method_later_try |  | type Sink {\n    n Int\n}\n\nfn Sink.take(move v @TY@) Void { return }\n\nfn Sink.take_later(move v @TY@, n Int) Void { return } | Sink(0).take_later(@M1@, fail_int()?)",
-	"method_bound_later_try |  | type Sink {\n    n Int\n}\n\nfn Sink.take_later(move v @TY@, n Int) Void { return } | s := Sink(0)\n    f := s.take_later\n    f(@M1@, fail_int()?)",
-	"two_resources_try |  | fn both(move a @TY@, move b @TY@, n Int) Void { return } | both(@M1@, @M2@, fail_int()?)",
-	"generic_later_try |  | fn gboth[X](move a X, n Int) Void { return } | gboth[@TY@](@M1@, fail_int()?)",
-	"generic_to_optional |  | fn opt_of[X](move x X) X? { return x } | r := opt_of[@TY@](@M1@)\n    if r != null {\n        return ok()\n    }",
-	"generic_to_optional_named |  | fn opt_of[X](move x X) X? { return x } | x @TY@ := @M1@\n    r := opt_of[@TY@](x)\n    if r != null {\n        return ok()\n    }",
-	"generic_to_list |  | fn list_of[X](move x X) List[X] { return [x] } | r := list_of[@TY@](@M1@)\n    fail()?\n    see_all(r)",
-	"generic_to_result |  | fn res_of[X](move x X) X!Error { return ok(x) } | r := res_of[@TY@](@M1@)\n    fail()?\n    if r.is_ok() {\n        return ok()\n    }",
-	"interface_param | bare | fn via(move c Closeable) Void { return } | via(@M1@)",
-	"interface_param_later_try | bare | fn via(move c Closeable, n Int) Void { return } | via(@M1@, fail_int()?)",
-	"bounded_generic | bare | fn gen[X Closeable](move x X) Void { return } | gen(@M1@)",
+	"method_temporary |  | type Sink {\n    n Int\n}\n\nfn Sink.take(v @TY@) Void { return }\n\nfn Sink.take_later(v @TY@, n Int) Void { return } | Sink(0).take(@M1@)",
+	"method_later_try |  | type Sink {\n    n Int\n}\n\nfn Sink.take(v @TY@) Void { return }\n\nfn Sink.take_later(v @TY@, n Int) Void { return } | Sink(0).take_later(@M1@, fail_int()?)",
+	"method_bound_later_try |  | type Sink {\n    n Int\n}\n\nfn Sink.take_later(v @TY@, n Int) Void { return } | s := Sink(0)\n    f := s.take_later\n    f(@M1@, fail_int()?)",
+	"two_resources_try |  | fn both(a @TY@, b @TY@, n Int) Void { return } | both(@M1@, @M2@, fail_int()?)",
+	"generic_later_try |  | fn gboth[X](a X, n Int) Void { return } | gboth[@TY@](@M1@, fail_int()?)",
+	"generic_to_optional |  | fn opt_of[X](x X) X? { return x } | r := opt_of[@TY@](@M1@)\n    if r != null {\n        return ok()\n    }",
+	"generic_to_optional_named |  | fn opt_of[X](x X) X? { return x } | x @TY@ := @M1@\n    r := opt_of[@TY@](x)\n    if r != null {\n        return ok()\n    }",
+	"generic_to_list |  | fn list_of[X](x X) List[X] { return [x] } | r := list_of[@TY@](@M1@)\n    fail()?\n    see_all(r)",
+	"generic_to_result |  | fn res_of[X](x X) X!Error { return ok(x) } | r := res_of[@TY@](@M1@)\n    fail()?\n    if r.is_ok() {\n        return ok()\n    }",
+	"interface_param | bare | fn via(c Closeable) Void { return } | via(@M1@)",
+	"interface_param_later_try | bare | fn via(c Closeable, n Int) Void { return } | via(@M1@, fail_int()?)",
+	"bounded_generic | bare | fn gen[X Closeable](x X) Void { return } | gen(@M1@)",
 	"destructure | record |  | {m} := @M1@\n    fail()?\n    see_marker(m)",
 	"match_enum_return | enum |  | x @TY@ := @M1@\n    match x {\n        Full(m) => return ok()\n        Empty => return ok()\n    }",
 	"match_enum_temporary | enum |  | match @M1@ {\n        Full(m) => see_marker(m)\n        Empty => return ok()\n    }",
@@ -141,7 +141,7 @@ CONSTRUCTS := [
 	"reassign_branch |  |  | var x @TY@ = @M1@\n    if flag() {\n        x = @M2@\n    }\n    see(x)",
 	"argument_temporary |  |  | see(@M1@)",
 	"argument_named |  |  | x @TY@ := @M1@\n    see(x)\n    see(x)",
-	"two_arguments_try |  | fn two(move a @TY@, n Int) Void { return } | two(@M1@, fail_int()?)",
+	"two_arguments_try |  | fn two(a @TY@, n Int) Void { return } | two(@M1@, fail_int()?)",
 	"returned_whole |  | fn give() @TY@ {\n    x @TY@ := @M1@\n    return x\n} | y := give()\n    see(y)",
 	"returned_conditional |  | fn give(f Bool) @TY@ {\n    x @TY@ := @M1@\n    z @TY@ := @M2@\n    if f {\n        return x\n    }\n    return z\n} | y := give(flag())\n    see(y)",
 	"returned_temporary |  | fn give() @TY@ {\n    return @M1@\n} | y := give()\n    see(y)",
@@ -184,7 +184,7 @@ fn constructs() List[Construct] {
 
 // The program for `construct` applied to `shape`.
 fn program(shape &Shape, construct &Construct) String {
-	see := "fn see(x @TY@) Void { return }\n\nfn see_all(xs List[@TY@]) Void { return }\n\nfn seeok(x @TY@) Void! { return ok() }\n\nfn see_marker(m Marker) Void { return }\n\nfn fail_int() Int! { return error(Error(\"x\")) }\n"
+	see := "fn see(x &@TY@) Void { return }\n\nfn see_all(xs &List[@TY@]) Void { return }\n\nfn seeok(x &@TY@) Void! { return ok() }\n\nfn see_marker(m &Marker) Void { return }\n\nfn fail_int() Int! { return error(Error(\"x\")) }\n"
 	m1 := shape.make.replace("@ID@", "1")
 	m2 := shape.make.replace("@ID@", "2")
 	var text = f"{HEADER}\n{see}\n{construct.defs}\n\nfn body() Void! \{\n    {construct.body}\n    return ok()\n\}\n\nfn run() Void \{\n    void body()\n\}\n\nexport fn main() Int \{\n    run()\n    return 0\n\}\n"
