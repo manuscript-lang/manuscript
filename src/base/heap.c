@@ -2,6 +2,7 @@
  * hand-over of a finished thread's segments (see heap.h). Blocks above 64 KiB are heap_large.c. */
 #include <string.h>
 
+#include "base/fatal.h"
 #include "base/heap_impl.h"
 
 #ifdef _WIN32
@@ -451,12 +452,43 @@ static bool heap_adopt(Heap *h) {
   return true;
 }
 
+/* ---- checks: the counting runtime (MS_STATS) catches the misuse that a plain heap hides ----
+ * A freed block is filled with 0xDF behind a marker, and a block that is handed out is filled with 0xAA, so a read of
+ * a freed or never-written block sees garbage a test can notice. A second free finds the marker; a write into a freed
+ * block shows when it is next handed out. Large blocks are unmapped at once (no cache), so a read faults. */
+#ifdef MS_STATS
+#define HEAP_CHECKS 1
+#else
+#define HEAP_CHECKS 0
+#endif
+
+static uint64_t freed_marker(const void *block) { return 0xDEADFEEDC0FFEE11ULL ^ (uint64_t)(uintptr_t)block; }
+
+static void check_free(void *block, size_t size) {
+  uint64_t word;
+  memcpy(&word, (uint8_t *)block + 8, sizeof word);
+  if (word == freed_marker(block)) ms_fatal(MS_FATAL_INVARIANT, "heap: block freed twice");
+  memset((uint8_t *)block + 16, 0xDF, size - 16);
+  word = freed_marker(block);
+  memcpy((uint8_t *)block + 8, &word, sizeof word);
+}
+
+static void check_reuse(void *block, size_t size) {
+  uint64_t word;
+  memcpy(&word, (uint8_t *)block + 8, sizeof word);
+  if (word != freed_marker(block)) ms_fatal(MS_FATAL_INVARIANT, "heap: freed block was written to");
+  for (size_t i = 16; i < size; i++)
+    if (((uint8_t *)block)[i] != 0xDF) ms_fatal(MS_FATAL_INVARIANT, "heap: freed block was written to");
+  memset(block, 0xAA, size);
+}
+
 /* ---- allocation ---- */
 
 static inline void *take_free(Page *p, bool zero) {
   Block *b = p->free;
   p->free = b->next;
   p->used++;
+  if (HEAP_CHECKS) check_reuse(b, p->block_size);
   if (zero) memset(b, 0, p->block_size);
   return b;
 }
@@ -466,6 +498,7 @@ static inline void *take_bump(Page *p, bool zero) {
   p->bump = b + p->block_size;
   p->used++;
   if (zero && !p->zero_bump) memset(b, 0, p->block_size);
+  if (HEAP_CHECKS && !zero) memset(b, 0xAA, p->block_size);
   return b;
 }
 
@@ -515,7 +548,7 @@ void *ms_heap_alloc(size_t size) {
   }
   const size_t k = class_of(size);
   Heap *h = tls_heap;
-  if (LIKELY(h != NULL)) {
+  if (LIKELY(h != NULL && !HEAP_CHECKS)) {
     Page *p = h->cur[k];
     Block *b = p->free;
     if (LIKELY(b != NULL)) {
@@ -542,7 +575,7 @@ void *ms_heap_alloc_zeroed(size_t size) {
   }
   const size_t k = class_of(size);
   Heap *h = tls_heap;
-  if (LIKELY(h != NULL)) {
+  if (LIKELY(h != NULL && !HEAP_CHECKS)) {
     Page *p = h->cur[k];
     if (p->free != NULL) return take_free(p, true);
     if (p->bump < p->bump_end) return take_bump(p, true);
@@ -553,6 +586,7 @@ void *ms_heap_alloc_zeroed(size_t size) {
 /* ---- free ---- */
 
 static void remote_free(Segment *s, Page *p, Block *b) {
+  if (HEAP_CHECKS) check_free(b, p->block_size);
   Block *head = atomic_load_explicit(&p->remote, memory_order_relaxed);
   do {
     b->next = head;
@@ -574,6 +608,7 @@ void ms_heap_free(void *block) {
   Heap *h = tls_heap;
   Block *b = block;
   if (LIKELY(atomic_load_explicit(&s->heap, memory_order_relaxed) == h)) {
+    if (HEAP_CHECKS) check_free(b, p->block_size);
     b->next = p->free;
     p->free = b;
     if (UNLIKELY(--p->used == 0 || p->state != PAGE_QUEUED)) page_free_slow(h, s, p);

@@ -21,6 +21,9 @@ static void cache_acquire(void) {
 static void cache_release(void) { atomic_flag_clear_explicit(&cache_lock, memory_order_release); }
 
 static bool cache_put(HeapLarge *header) {
+#ifdef MS_STATS
+  return false; /* unmapped at once, so a read after free faults */
+#else
   if (header->reserve > CACHE_MAX_BLOCK) return false;
   bool kept = false;
   cache_acquire();
@@ -34,6 +37,7 @@ static bool cache_put(HeapLarge *header) {
   }
   cache_release();
   return kept;
+#endif
 }
 
 /* A cached mapping of at least `need` bytes and at most a quarter more, or NULL. */
