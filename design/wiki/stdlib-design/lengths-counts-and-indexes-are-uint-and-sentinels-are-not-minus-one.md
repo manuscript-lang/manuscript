@@ -29,4 +29,4 @@ A reading that is later subtracted (`heap_used`, `resident`) faults on a decreas
 
 Also `UInt16` for ports and DNS priority/weight/port (`Url.port UInt16?`), and `UInt` for file ids, sizes and modes (`FileInfo`, `chmod`); `chown` ids are `UInt?` where null leaves the id.
 
-Open: `exit_code` (-1 for a signal), `UserInfo.uid/gid` and `Instant.tick`. The first two come from C rows, which carry an optional as a presence flag plus a value (as `created_present` does), so they need a row change.
+Stay Int on purpose: `exit_code` (a signal death is -1 and a status is a small process-ABI integer) and `Instant.tick` (`shift` may go below the process start and `difference` is signed). `UserInfo.uid/gid` are `UInt?`: a C row that reports -1 becomes `row.uid.to_uint64()` in Manuscript, so no row change is needed.
