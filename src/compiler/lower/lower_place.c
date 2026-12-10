@@ -1,0 +1,91 @@
+/* compiler/lower/lower_place.c: place calls. A borrowing call that names a real part of its held arguments
+ * (`ms_own_call_is_place`) is a place when those arguments are places: its callee is lowered a second time in
+ * its place form, which takes each `hold` parameter by address and returns the address of the part. A `var`
+ * bound to such a call and changed in place is an alias of that address, as a `var` bound to an entry is. */
+#include "compiler/lower/lower_internal.h"
+#include "compiler/syntax/walk.h"
+
+static bool is_place_call(LowerFn *fn, const MsExpr *expr) {
+  const MsCall *call = expr != NULL && expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
+  return call != NULL && ms_ty_result_ref(&fn->cx->program->types, call->callee_ty) &&
+         ms_own_call_is_place(fn->cx->program, fn->facts, expr);
+}
+
+static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsExpr *callee = fn_call_callee(expr);
+  LowerTarget target;
+  if (call->arg_count > LOWER_MAX_ARGS || !fn_callee_target(fn, call, &target)) return false;
+  target.place = true;
+  MirValue args[LOWER_MAX_ARGS];
+  const bool recv = call->callee.kind == MS_REF_METHOD && callee->kind == MS_E_MEMBER;
+  for (uint32_t at = 0; at < call->arg_count; at++) {
+    const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+    if (written == NULL && recv && at == 0) written = callee->u.member.left;
+    if (written == NULL) return false;
+    const bool by_address = (call->args[at].flags & MS_PARAM_VAR) != 0 || ms_own_call_borrows(fn->cx->program, call, at);
+    if (by_address ? !fn_borrow_address(fn, written, &args[at]) : (args[at] = fn_expr(fn, written, LW_BORROW)) == MIR_NONE) return false;
+  }
+  const uint32_t func = fn_target_instance(fn, expr, call, &target);
+  if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, args)) return false;
+  mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+  *addr = mir_b_call(&fn->b, func, args, call->arg_count);
+  return true;
+}
+
+bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  *addr = MIR_NONE;
+  if (is_place_call(fn, expr)) return call_place_address(fn, expr, addr);
+  MirVar var = 0;
+  if (expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;
+  return fn_mutable_place_address(fn, expr, true, true, addr);
+}
+
+/* `var x = <place call>` where `x` is changed in place: `x` names the part itself. */
+bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (!stmt->u.bind.is_mutable || fn->closing == NULL || fn->holds_value == NULL || fn->default_call != NULL || local >= fn->nvars ||
+      (fn->holds_value[local] & LF_CHANGED) == 0 || !is_place_call(fn, value)) return false;
+  const MirTy ty = fn_node_ty(fn, value->id);
+  MirValue addr = MIR_NONE;
+  if (fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty) || !call_place_address(fn, value, &addr)) return false;
+  fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = ty;
+  if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
+  return true;
+}
+
+/* `var x = a.b` that the ownership pass made an exclusive borrow of a `var` owner's field: `x` names the field. */
+bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (!fn_borrows_var_field(fn, stmt) || fn->closing == NULL || fn->default_call != NULL || local >= fn->nvars) return false;
+  MirValue addr = MIR_NONE;
+  if (!fn_mutable_place_address(fn, value, true, true, &addr)) return fn_fail(fn, "a `var` borrow of a field has no address at %u:%u", value->pos.line, value->pos.column);
+  fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = fn_node_ty(fn, value->id);
+  if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
+  return true;
+}
+
+/* Calls `on` with the root name of every place the place call `expr` is held from, through chained place calls. */
+void fn_place_call_owners(LowerFn *fn, const MsExpr *expr, void (*on)(void *ctx, const MsExpr *root), void *ctx) {
+  if (!is_place_call(fn, expr)) return;
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsExpr *callee = fn_call_callee(expr);
+  for (uint32_t at = 0; at < call->arg_count; at++) {
+    const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+    if (written == NULL && at == 0 && callee->kind == MS_E_MEMBER) written = callee->u.member.left;
+    if (written == NULL || !ms_own_call_borrows(fn->cx->program, call, at)) continue;
+    const MsExpr *root = fn_place_root(written, true, false);
+    if (written->kind == MS_E_CALL) fn_place_call_owners(fn, written, on, ctx);
+    else if (root != NULL && root->kind == MS_E_NAME) on(ctx, root);
+  }
+}
+
+/* The held arguments of a place call are read through their addresses, so a local among them lives in a cell. */
+void fn_share_owner(LowerFn *fn, const MsExpr *root) {
+  const MsRef *ref = fn_name_fact(fn, root);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->shared[ref->local] = LOWER_SHARED;
+  else if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 32) fn->shared_params |= 1u << ref->local;
+}
+
+static void share_owner(void *ctx, const MsExpr *root) { fn_share_owner(ctx, root); }
+void fn_share_place_owners(LowerFn *fn, const MsExpr *expr) { fn_place_call_owners(fn, expr, share_owner, fn); }
