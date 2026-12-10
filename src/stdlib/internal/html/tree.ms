@@ -67,7 +67,7 @@ export fn add_child(var p &Parser, n UInt) Void {
 		append_child(p, top(p), n)
 	}
 
-	if p.kind[n] == K_ELEMENT {
+	if p.nodes[n].kind == K_ELEMENT {
 		oe_push(p, n)
 	}
 }
@@ -81,7 +81,7 @@ export fn oe_last_atom(p &Parser, atom Int) UInt {
 
 	while i > 0 {
 		i -= 1
-		if p.atom[p.oe[i]] == atom { return i }
+		if p.nodes[p.oe[i]].atom == atom { return i }
 	}
 
 	return NONE
@@ -101,7 +101,7 @@ fn foster_template(p &Parser, table_i UInt) UInt {
 // `table_i`.
 fn foster_parent_of(p &Parser, table, table_i UInt) UInt {
 	if table == NONE { return p.oe[0] }
-	if p.parent[table] != NONE { return p.parent[table] }
+	if p.nodes[table].parent != NONE { return p.nodes[table].parent }
 
 	return p.oe[table_i - 1]
 }
@@ -119,12 +119,12 @@ export fn foster_parent(var p &Parser, n UInt) Void {
 	if table_i != NONE { table = p.oe[table_i] }
 
 	parent := foster_parent_of(p, table, table_i)
-	var before UInt = p.last[parent]
-	if table != NONE { before = p.prev[table] }
+	var before UInt = p.nodes[parent].last
+	if table != NONE { before = p.nodes[table].prev }
 
-	if before != NONE and p.kind[before] == K_TEXT and p.kind[n] == K_TEXT {
-		p.data[before] = p.data[before].concat(p.data[n])
-		p.data[n] = ""
+	if before != NONE and p.nodes[before].kind == K_TEXT and p.nodes[n].kind == K_TEXT {
+		p.nodes[before].data = p.nodes[before].data.concat(p.nodes[n].data)
+		p.nodes[n].data = ""
 		return
 	}
 
@@ -141,10 +141,10 @@ export fn add_text(var p &Parser, text &String) Void {
 	}
 
 	t := top(p)
-	l := p.last[t]
+	l := p.nodes[t].last
 
-	if l != NONE and p.kind[l] == K_TEXT {
-		p.data[l] = p.data[l].concat(text)
+	if l != NONE and p.nodes[l].kind == K_TEXT {
+		p.nodes[l].data = p.nodes[l].data.concat(text)
 		return
 	}
 
@@ -164,15 +164,7 @@ export fn append_doc_comment(var p &Parser) Void {
 
 // Copies the current token's attributes onto node `id`, which has none yet.
 export fn set_token_attributes(var p &Parser, id UInt) Void {
-	p.attr_start[id] = p.akey.length()
-
-	for i in 0..p.tok_n {
-		p.akey.append(p.tok_keys[i].clone())
-		p.aval.append(p.tok_vals[i].clone())
-		p.ans.append(p.tok_nss[i].clone())
-	}
-
-	p.attr_count[id] = p.tok_n
+	p.nodes[id].attrs = p.tok_attrs.take(p.tok_n)
 }
 
 export fn add_element(var p &Parser) Void {
@@ -185,19 +177,14 @@ export fn add_element(var p &Parser) Void {
 // Whether node `n` and the current token have the same attributes (name, namespace and
 // value), in any order.
 export fn same_attributes(p &Parser, n UInt) Bool {
-	count := p.attr_count[n]
+	count := p.nodes[n].attrs.length()
 	if count != p.tok_n { return false }
-
-	start := p.attr_start[n]
 
 	for i in 0..count {
 		var found = false
 
 		for j in 0..p.tok_n {
-			if (
-				p.akey[start + i] == p.tok_keys[j] and p.ans[start + i] == p.tok_nss[j]
-				and p.aval[start + i] == p.tok_vals[j]
-			) {
+			if p.nodes[n].attrs[i] == p.tok_attrs[j] {
 				found = true
 				break
 			}
@@ -220,10 +207,10 @@ export fn add_formatting_element(var p &Parser) Void {
 		i -= 1
 
 		id := p.afe[i]
-		if p.kind[id] == K_MARKER { break }
+		if p.nodes[id].kind == K_MARKER { break }
 		if (
-			p.kind[id] != K_ELEMENT or p.ns[id] != NS_HTML or p.atom[id] != tag_atom
-			or not same_attributes(p, id)
+			p.nodes[id].kind != K_ELEMENT or p.nodes[id].ns != NS_HTML
+			or p.nodes[id].atom != tag_atom or not same_attributes(p, id)
 		) {
 			continue
 		}
@@ -238,7 +225,7 @@ export fn add_formatting_element(var p &Parser) Void {
 export fn clear_active_formatting_elements(var p &Parser) Void {
 	while true {
 		n := afe_truncate_pop(p)
-		if p.afe.is_empty() or n == NONE or p.kind[n] == K_MARKER { return }
+		if p.afe.is_empty() or n == NONE or p.nodes[n].kind == K_MARKER { return }
 	}
 }
 
@@ -246,14 +233,14 @@ export fn reconstruct_active_formatting_elements(var p &Parser) Void {
 	if p.afe.is_empty() { return }
 
 	top := p.afe[p.afe.length() - 1]
-	if p.kind[top] == K_MARKER or oe_index(p, top) != NONE { return }
+	if p.nodes[top].kind == K_MARKER or oe_index(p, top) != NONE { return }
 
 	// Rewind to the entry after the last marker or open element.
 	var i = p.afe.length() - 1
 
 	while i > 0 {
 		n := p.afe[i - 1]
-		if p.kind[n] == K_MARKER or oe_index(p, n) != NONE { break }
+		if p.nodes[n].kind == K_MARKER or oe_index(p, n) != NONE { break }
 
 		i -= 1
 	}
@@ -291,7 +278,7 @@ fn select_mode(p &Parser, n UInt) Int {
 		if idx != NONE and idx > 0 { at = idx - 1 }
 		ancestor = p.oe[at]
 
-		anc := p.atom[ancestor]
+		anc := p.nodes[ancestor].atom
 		if anc == A_TEMPLATE { return IM_IN_SELECT }
 		if anc == A_TABLE { return IM_IN_SELECT_IN_TABLE }
 	}
@@ -302,7 +289,7 @@ fn select_mode(p &Parser, n UInt) Int {
 // The insertion mode for an open template: its own, or in body without one; -1 for
 // foreign.
 fn template_mode(p &Parser, n UInt) Int {
-	if p.ns[n] != NS_HTML { return -1 }
+	if p.nodes[n].ns != NS_HTML { return -1 }
 	if p.template_stack.is_empty() { return IM_IN_BODY }
 
 	return p.template_stack[p.template_stack.length() - 1]
@@ -311,7 +298,7 @@ fn template_mode(p &Parser, n UInt) Int {
 // The insertion mode the open element at index `i` selects, or -1 to keep looking.
 fn mode_of_open_element(p &Parser, i UInt) Int {
 	n := p.oe[i]
-	a := p.atom[n]
+	a := p.nodes[n].atom
 	if a == A_SELECT and i > 0 { return select_mode(p, n) }
 	if a == A_SELECT { return IM_IN_SELECT }
 	if a == A_TEMPLATE { return template_mode(p, n) }
@@ -346,50 +333,28 @@ export fn reset_insertion_mode(var p &Parser) Void {
 
 // Adds the current token's attributes that node `dst` lacks, after its own.
 export fn copy_attributes(var p &Parser, dst UInt) Void {
-	if p.tok_n == 0 { return }
-
-	count := p.attr_count[dst]
-	start := p.attr_start[dst]
-	var keys List[String] = []
-	var vals List[String] = []
-	var nss List[String] = []
-
-	for i in 0..count {
-		keys.append(p.akey[start + i].clone())
-		vals.append(p.aval[start + i].clone())
-		nss.append(p.ans[start + i].clone())
-	}
+	count := p.nodes[dst].attrs.length()
 
 	for j in 0..p.tok_n {
 		var present = false
 
 		for i in 0..count {
-			if p.akey[start + i] == p.tok_keys[j] {
+			if p.nodes[dst].attrs[i].key == p.tok_attrs[j].key {
 				present = true
 				break
 			}
 		}
 
-		if not present {
-			keys.append(p.tok_keys[j].clone())
-			vals.append(p.tok_vals[j].clone())
-			nss.append(p.tok_nss[j].clone())
-		}
-	}
-
-	p.attr_start[dst] = p.akey.length()
-	p.attr_count[dst] = keys.length()
-
-	for k in 0..keys.length() {
-		p.akey.append(keys[k].clone())
-		p.aval.append(vals[k].clone())
-		p.ans.append(nss[k].clone())
+		if not present { p.nodes[dst].attrs.append(p.tok_attrs[j].clone()) }
 	}
 }
 
 export fn tok_attr_is_hidden_input(p &Parser) Bool {
 	for i in 0..p.tok_n {
-		if p.tok_keys[i] == "type" and ascii_equal_fold(p.tok_vals[i], "hidden") {
+		if (
+			p.tok_attrs[i].key == "type"
+			and ascii_equal_fold(p.tok_attrs[i].value, "hidden")
+		) {
 			return true
 		}
 	}

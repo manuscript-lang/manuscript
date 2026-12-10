@@ -237,7 +237,7 @@ fn parse_current_token(var p &Parser) Void {
 fn run(var p &Parser) Void {
 	while true {
 		n := oe_top(p)
-		p.allow_cdata = n != NONE and p.ns[n] != NS_HTML
+		p.allow_cdata = n != NONE and p.nodes[n].ns != NS_HTML
 		void next_token(p)
 		load_token(p)
 
@@ -276,12 +276,12 @@ fn within_limits(p &Parser, max_depth, max_nodes UInt) Bool {
 		count += 1
 		if count > max_nodes or depth > max_depth { return false }
 
-		var child UInt = p.first[id]
+		var child UInt = p.nodes[id].first
 
 		while child != NONE {
 			stack.append(child)
 			depths.append(depth + 1)
-			child = p.next[child]
+			child = p.nodes[child].next
 		}
 	}
 
@@ -309,8 +309,8 @@ export fn parse(text &String, options &HtmlOptions = HtmlOptions()) HtmlNode! {
 
 // The namespace name of an element node: `svg`, `math`, or empty text for HTML.
 fn namespace_name(p &Parser, id UInt) String {
-	if p.ns[id] == NS_MATH { return "math" }
-	if p.ns[id] == NS_SVG { return "svg" }
+	if p.nodes[id].ns == NS_MATH { return "math" }
+	if p.nodes[id].ns == NS_SVG { return "svg" }
 
 	return ""
 }
@@ -319,26 +319,25 @@ fn namespace_name(p &Parser, id UInt) String {
 fn doctype_node(p &Parser, id UInt) HtmlNode {
 	var public_id = ""
 	var system_id = ""
-	start := p.attr_start[id]
 
-	for i in 0..p.attr_count[id] {
-		if p.akey[start + i] == "public" { public_id = p.aval[start + i].clone() }
-		if p.akey[start + i] == "system" { system_id = p.aval[start + i].clone() }
+	for attr in p.nodes[id].attrs {
+		if attr.key == "public" { public_id = attr.value.clone() }
+		if attr.key == "system" { system_id = attr.value.clone() }
 	}
 
-	return HtmlNode.Doctype(p.data[id].clone(), public_id, system_id)
+	return HtmlNode.Doctype(p.nodes[id].data.clone(), public_id, system_id)
 }
 
 // Copies node `id`, and everything under it, into an `HtmlNode`.
 fn node(p &Parser, id UInt) HtmlNode {
-	kind := p.kind[id]
+	kind := p.nodes[id].kind
 	if kind == K_ELEMENT {
 		return HtmlNode.Element(
 			tag_name(p, id), namespace_name(p, id), attributes(p, id), children(p, id)
 		)
 	}
-	if kind == K_TEXT { return HtmlNode.Text(p.data[id].clone()) }
-	if kind == K_COMMENT { return HtmlNode.Comment(p.data[id].clone()) }
+	if kind == K_TEXT { return HtmlNode.Text(p.nodes[id].data.clone()) }
+	if kind == K_COMMENT { return HtmlNode.Comment(p.nodes[id].data.clone()) }
 	if kind == K_DOCTYPE { return doctype_node(p, id) }
 
 	return HtmlNode.Document(children(p, id))
@@ -346,26 +345,23 @@ fn node(p &Parser, id UInt) HtmlNode {
 
 fn children(p &Parser, id UInt) List[HtmlNode] {
 	var out List[HtmlNode] = []
-	var at UInt = p.first[id]
+	var at UInt = p.nodes[id].first
 
 	while at != NONE {
 		out.append(node(p, at))
-		at = p.next[at]
+		at = p.nodes[at].next
 	}
 
 	return out
 }
 
 fn attributes(p &Parser, id UInt) List[HtmlAttribute] {
-	var out List[HtmlAttribute] = []
-	start := p.attr_start[id]
-	for i in 0..p.attr_count[id] {
-		out.append(HtmlAttribute(
-			name: p.akey[start + i].clone(), namespace: p.ans[start + i].clone(),
-			value: p.aval[start + i].clone()
-		))
-	}
-	return out
+	return p.nodes[id].attrs.map(
+		attr => HtmlAttribute(
+			name: attr.key.clone(), namespace: attr.ns.clone(),
+			value: attr.value.clone()
+		)
+	)
 }
 
 fn service(var p &Parser, consumed Bool) Bool {

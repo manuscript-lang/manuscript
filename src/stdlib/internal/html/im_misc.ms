@@ -140,8 +140,8 @@ fn select_start(var p &Parser) Bool {
 // An optgroup end tag closes the group, and the option inside it.
 fn select_end_optgroup(var p &Parser) Void {
 	var i = p.oe.length() - 1
-	if p.atom[p.oe[i]] == A_OPTION { i -= 1 }
-	if p.atom[p.oe[i]] == A_OPTGROUP { oe_truncate(p, i) }
+	if p.nodes[p.oe[i]].atom == A_OPTION { i -= 1 }
+	if p.nodes[p.oe[i]].atom == A_OPTGROUP { oe_truncate(p, i) }
 }
 
 // An end tag in a select.
@@ -188,7 +188,7 @@ fn pop_to_select(var p &Parser) Void {
 	while i > 0 {
 		i -= 1
 
-		if p.atom[p.oe[i]] == A_SELECT {
+		if p.nodes[p.oe[i]].atom == A_SELECT {
 			oe_truncate(p, i)
 			return
 		}
@@ -243,7 +243,7 @@ fn pop_to_template(var p &Parser) Void {
 
 		n := p.oe[i]
 
-		if p.ns[n] == NS_HTML and p.atom[n] == A_TEMPLATE {
+		if p.nodes[n].ns == NS_HTML and p.nodes[n].atom == A_TEMPLATE {
 			oe_truncate(p, i)
 			return
 		}

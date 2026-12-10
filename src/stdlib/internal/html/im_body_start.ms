@@ -99,7 +99,7 @@ fn close_list_item(var p &Parser, a1, a2 Int) Void {
 		i -= 1
 
 		node := p.oe[i]
-		a := p.atom[node]
+		a := p.nodes[node].atom
 
 		if a == a1 or a == a2 {
 			oe_truncate(p, i)
@@ -120,7 +120,7 @@ fn start_body(var p &Parser) Bool {
 
 	body := p.oe[1]
 
-	if p.kind[body] == K_ELEMENT and p.atom[body] == A_BODY {
+	if p.nodes[body].kind == K_ELEMENT and p.nodes[body].atom == A_BODY {
 		p.frameset_ok = false
 		copy_attributes(p, body)
 	}
@@ -130,7 +130,7 @@ fn start_body(var p &Parser) Bool {
 
 // Replace the body with a frameset.
 fn start_frameset(var p &Parser) Bool {
-	if (not p.frameset_ok or p.oe.length() < 2 or p.atom[p.oe[1]] != A_BODY) {
+	if (not p.frameset_ok or p.oe.length() < 2 or p.nodes[p.oe[1]].atom != A_BODY) {
 		return true
 	}
 
@@ -212,12 +212,12 @@ fn start_button(var p &Parser) Bool {
 fn start_anchor(var p &Parser) Bool {
 	var i = p.afe.length()
 
-	while i > 0 and p.kind[p.afe[i - 1]] != K_MARKER {
+	while i > 0 and p.nodes[p.afe[i - 1]].kind != K_MARKER {
 		i -= 1
 
 		n := p.afe[i]
 
-		if p.kind[n] == K_ELEMENT and p.atom[n] == A_A {
+		if p.nodes[n].kind == K_ELEMENT and p.nodes[n].atom == A_A {
 			in_body_end_tag_formatting(p, A_A, "a")
 			oe_remove(p, n)
 			afe_remove(p, n)
@@ -364,9 +364,9 @@ fn start_foreign(var p &Parser) Bool {
 	t := top(p)
 
 	if is_math {
-		p.ns[t] = NS_MATH
+		p.nodes[t].ns = NS_MATH
 	} else {
-		p.ns[t] = NS_SVG
+		p.nodes[t].ns = NS_SVG
 	}
 
 	if p.has_self_closing { pop_void(p) }

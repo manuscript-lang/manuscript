@@ -11,7 +11,7 @@ import (
 	A_XMP,
 	atom_of_range from "@std/internal/html/atoms.ms",
 	RAW_NONE, T_ERROR, T_SELF_CLOSING, T_START from "@std/internal/html/consts.ms",
-	Parser from "@std/internal/html/parser.ms",
+	AttrSpan, Parser from "@std/internal/html/parser.ms",
 	byte_at, read_byte, set_raw_tag, skip_white_space from "@std/internal/html/scan.ms",
 	is_space from "@std/internal/html/text.ms",
 )
@@ -43,7 +43,7 @@ export fn read_start_tag(var p &Parser) Int {
 
 	n := p.attr_n
 	if byte_at(p, p.raw_end - 2) == 47 {
-		if n == 0 or p.raw_end - 2 != p.attr_ve[n - 1] - 1 {
+		if n == 0 or p.raw_end - 2 != p.attr_spans[n - 1].value_end - 1 {
 			return T_SELF_CLOSING
 		}
 	}
@@ -53,17 +53,14 @@ export fn read_start_tag(var p &Parser) Int {
 // Records the pending attribute spans as the next attribute of the tag.
 export fn push_attr(var p &Parser) Void {
 	n := p.attr_n
+	span := AttrSpan(
+		key_start: p.pk_s, key_end: p.pk_e, value_start: p.pv_s, value_end: p.pv_e
+	)
 
-	if n < p.attr_ks.length() {
-		p.attr_ks[n] = p.pk_s
-		p.attr_ke[n] = p.pk_e
-		p.attr_vs[n] = p.pv_s
-		p.attr_ve[n] = p.pv_e
+	if n < p.attr_spans.length() {
+		p.attr_spans[n] = span
 	} else {
-		p.attr_ks.append(p.pk_s)
-		p.attr_ke.append(p.pk_e)
-		p.attr_vs.append(p.pv_s)
-		p.attr_ve.append(p.pv_e)
+		p.attr_spans.append(span)
 	}
 
 	p.attr_n = n + 1

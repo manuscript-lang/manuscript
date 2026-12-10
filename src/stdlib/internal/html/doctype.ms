@@ -2,7 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	K_DOCTYPE from "@std/internal/html/consts.ms",
-	Parser, alloc, append_child from "@std/internal/html/parser.ms",
+	Attr, Parser, alloc, append_child from "@std/internal/html/parser.ms",
 	QUIRKY_IDS,
 	ascii_equal_fold,
 	go_lower,
@@ -115,14 +115,11 @@ fn identifiers_quirky(keys, values &List[String]) Bool {
 
 // Records the identifiers as the doctype node's attributes.
 fn add_identifiers(var p &Parser, node UInt, ids &DoctypeIds) Void {
-	p.attr_start[node] = p.akey.length()
-	p.attr_count[node] = ids.keys.length()
-
-	for i in 0..ids.keys.length() {
-		p.akey.append(ids.keys[i].clone())
-		p.aval.append(ids.values[i].clone())
-		p.ans.append("")
-	}
+	p.nodes[node].attrs = (0..ids.keys.length()).map(
+		i => Attr(
+			key: ids.keys[i].clone(), value: ids.values[i].clone(), ns: ""
+		)
+	)
 }
 
 // Parses the contents of a doctype token into a doctype node under the document,

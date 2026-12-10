@@ -64,8 +64,8 @@ export fn scope_index(p &Parser, s, m1, m2, m3 Int) UInt {
 		i -= 1
 
 		n := p.oe[i]
-		a := p.atom[n]
-		v := p.ns[n]
+		a := p.nodes[n].atom
+		v := p.nodes[n].ns
 
 		if v == NS_HTML {
 			if tag_matches(a, m1, m2, m3) { return i }
@@ -109,7 +109,7 @@ export fn clear_stack_to_context(var p &Parser, s Int) Void {
 	while i > 0 {
 		i -= 1
 
-		if context_stop(s, p.atom[p.oe[i]]) {
+		if context_stop(s, p.nodes[p.oe[i]].atom) {
 			oe_truncate(p, i + 1)
 			return
 		}
@@ -123,9 +123,9 @@ export fn generate_implied_end_tags(var p &Parser, skip_atom Int) Void {
 
 	while i > 0 {
 		n := p.oe[i - 1]
-		if p.kind[n] != K_ELEMENT { break }
+		if p.nodes[n].kind != K_ELEMENT { break }
 
-		a := p.atom[n]
+		a := p.nodes[n].atom
 		if not is_implied_end(a) { break }
 		if a == skip_atom { break }
 

@@ -61,8 +61,8 @@ fn in_body_text(var p &Parser) Void {
 	var d = p.tok_data.clone()
 	t := oe_top(p)
 
-	if t != NONE and p.first[t] == NONE {
-		a := p.atom[t]
+	if t != NONE and p.nodes[t].first == NONE {
+		a := p.nodes[t].atom
 		if a == A_PRE or a == A_LISTING { d = strip_leading_newline(d) }
 	}
 
@@ -84,7 +84,7 @@ fn in_body_eof(var p &Parser) Bool {
 	}
 
 	for e in p.oe {
-		if not is_end_ok_in_body(p.atom[e]) { return true }
+		if not is_end_ok_in_body(p.nodes[e].atom) { return true }
 	}
 	return true
 }
@@ -115,7 +115,7 @@ fn end_form(var p &Parser) Bool {
 		if i == NONE { return true }
 
 		generate_implied_end_tags(p, -1)
-		if p.atom[p.oe[i]] != A_FORM { return true }
+		if p.nodes[p.oe[i]].atom != A_FORM { return true }
 
 		void pop_until(p, SCOPE_DEFAULT, A_FORM, -1, -1)
 		return true
@@ -212,7 +212,7 @@ export fn text_im(var p &Parser) Bool {
 	} else if p.tok_ty == T_TEXT {
 		var d = p.tok_data.clone()
 		t := oe_top(p)
-		if t != NONE and p.atom[t] == A_TEXTAREA and p.first[t] == NONE {
+		if t != NONE and p.nodes[t].atom == A_TEXTAREA and p.nodes[t].first == NONE {
 			d = strip_leading_newline(d)
 		}
 		if d == "" { return true }
