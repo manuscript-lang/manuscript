@@ -8,6 +8,9 @@ import (
 
 extern fn msrt_ucd_bytes() Bytes
 
+// `text` without leading (`at_start`) and trailing (`at_end`) white space, borrowed from `text`.
+export extern fn msrt_string_trim_by(hold text String, at_start, at_end Bool) &String
+
 export extern fn msrt_string_fields(hold text String) List[&String]
 
 // Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.

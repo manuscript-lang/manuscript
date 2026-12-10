@@ -106,18 +106,12 @@ interface StringOperations {
 	hold fn split(separator String) List[&String]
 	// Tests whether the receiver begins with this exact prefix.
 	fn starts_with(prefix String) Bool
-	// Removes Unicode whitespace at both ends. The exact set is listed in the text
-	// guide. The result borrows the receiver, as `view` does: use it in place, or
-	// `.clone()` it to keep the text.
-	hold fn trim() &String
 	// Returns the text in full Unicode uppercase, independent of locale. The scalar
 	// length can change.
 	fn upper() String
 	// Returns the Unicode scalar value that starts at byte `offset`. An offset outside
 	// the text or inside a scalar returns `default`, and without one raises a fault.
 	fn scalar_at(offset UInt, default Int?) Int
-	hold fn trim_start() &String  // Removes Unicode whitespace at the start; borrows the receiver.
-	hold fn trim_end() &String  // Removes Unicode whitespace at the end; borrows the receiver.
 	/*
     Pads on the left until the scalar length reaches `target_length`, repeating `padding` and cutting its last copy.
     A target that is not longer than the text, a negative target, or empty padding returns the text unchanged.
