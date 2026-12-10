@@ -126,6 +126,14 @@ typedef struct MirClosureLayout {
 /* A list or bytes value is three leaves: the element address, the length and the capacity. */
 #define MIR_LIST_LEN_LEAF 1
 #define MIR_LIST_CAP_LEAF 2
+/* An interface value is two leaves: the data address and the table word. */
+#define MIR_IFACE_DATA_LEAF 0
+#define MIR_IFACE_TABLE_LEAF 1
+
+/* The leaf of its operand that a `leaf` op of kind `kind` reads. */
+static inline uint32_t mir_word_leaf(MirWord kind) {
+  return kind == MWD_LEN ? MIR_LIST_LEN_LEAF : kind == MWD_CAP ? MIR_LIST_CAP_LEAF : kind == MWD_DATA ? MIR_IFACE_DATA_LEAF : MIR_IFACE_TABLE_LEAF;
+}
 
 /* A type with more leaves than this is a failure, not a layout. */
 #define MIR_LAYOUT_MAX_LEAVES (1u << 20)

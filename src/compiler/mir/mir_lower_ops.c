@@ -61,7 +61,7 @@ static void lower_list_drops(LowerCx *cx, MirFunc *func) {
       if ((set || last) && mir_needs_drop(cx->module, elem)) {
         MirValue at = inst.args[1];
         if (!set) {
-          const MirValue len = add(cx, func, &out, MOP_ListLen, inst.args, 1, mir_imm_none(), MIR_INT, inst.loc);
+          const MirValue len = add(cx, func, &out, MOP_Leaf, inst.args, 1, mir_imm_kind(MWD_LEN), MIR_INT, inst.loc);
           const MirValue one = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(1), MIR_INT, inst.loc);
           at = add_bin(cx, func, &out, MOP_ISub, len, one, mir_imm_none(), MIR_INT, inst.loc);
         }

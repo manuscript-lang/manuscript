@@ -106,7 +106,7 @@ static bool bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bo
     const uint32_t closed = fn_close_left_fields(fn, value, checked_record, words[0], owner, 0, MIR_NONE, NULL);
     if (closed != words[0]) { words[0] = closed; any_taken = true; }
   }
-  if (any_taken && owner == NULL) (void)mir_b_emit1(&fn->b, MOP_TypeRelease, value, mir_type_mask_make(fn->cx->module, data->id, words, nwords), MIR_NONE);
+  if (any_taken && owner == NULL) (void)mir_b_emit1(&fn->b, MOP_Release, value, mir_type_mask_make(fn->cx->module, data->id, words, nwords), MIR_NONE);
   return true;
 }
 
@@ -408,7 +408,7 @@ static bool lower_arm(LowerFn *fn, Match *m, const MsArm *arm) {
   const MsRef *aref = ms_facts_ref(fn->facts, arm->id);
   if (m->kind == MK_IFACE && aref != NULL && aref->kind == MS_REF_TYPE) {
     const MirTy ty = fn_node_ty(fn, arm->id);
-    (void)bind_local_value(fn, aref->local, ty, mir_b_load(&fn->b, mir_b_emit1(&fn->b, MOP_IfaceData, m->scrutinee, mir_imm_none(), MIR_PTR), ty), false);
+    (void)bind_local_value(fn, aref->local, ty, mir_b_load(&fn->b, mir_b_emit1(&fn->b, MOP_Leaf, m->scrutinee, mir_imm_kind(MWD_DATA), MIR_PTR), ty), false);
   }
   const MirValue viewed = m->scrutinee;
   MirValue owned = MIR_NONE;

@@ -146,8 +146,8 @@ static bool sg_step(SgEnv *env, const MirInst *inst) {
   case MOP_IfaceNew:
     return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_ARG &&
            sg_set(env, inst->res, (SgVal){SGK_BOXED, x.n});
-  case MOP_IfaceData:
-    return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_BOXED &&
+  case MOP_Leaf:
+    return mir_word_is(inst, MWD_DATA) && inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_BOXED &&
            sg_set(env, inst->res, (SgVal){SGK_PAYLOAD, x.n});
   case MOP_Load:
     return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_PAYLOAD &&
@@ -327,7 +327,7 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
     const MirValue shadow_args[2] = {list, call.args[1]};
     const MirValue items = sg_push(&s, MOP_Call, shadow_args, 2, mir_imm_ext(shadow), list_ty);
     const MirValue buf = sg_push(&s, MOP_Call, shadow_args, 2, mir_imm_ext(shadow), list_ty);
-    const MirValue len = sg_push(&s, MOP_ListLen, &items, 1, mir_imm_none(), MIR_INT);
+    const MirValue len = sg_push(&s, MOP_Leaf, &items, 1, mir_imm_kind(MWD_LEN), MIR_INT);
     const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT);
     if (site->in_place) {
       env = sg_comparator_env(&s, closure, site->elem, site->captures);
@@ -345,7 +345,7 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
   } else {
     const MirValue work = site->in_place ? list : sg_push_to(&s, MOP_Clone, &first, 1, mir_imm_none(), out);
     const MirValue buf = sg_push(&s, MOP_Clone, &work, 1, mir_imm_none(), list_ty);
-    const MirValue len = sg_push(&s, MOP_ListLen, &work, 1, mir_imm_none(), MIR_INT);
+    const MirValue len = sg_push(&s, MOP_Leaf, &work, 1, mir_imm_kind(MWD_LEN), MIR_INT);
     const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT);
     const MirValue env = sg_comparator_env(&s, closure, site->elem, site->captures);
     const MirValue run_args[5] = {buf, work, zero, len, env};

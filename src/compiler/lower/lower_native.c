@@ -51,7 +51,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
       {"ftrunc", SK_FUNARY, MOP_FUn, MFU_TRUNC},
       {"float_bits", SK_FBITS, MOP_Cast, 64},       {"float32_bits", SK_FBITS, MOP_Cast, 32},
       {"bits_float", SK_BITSF, MOP_Cast, 64},       {"float32_bits_float", SK_BITSF, MOP_Cast, 32},
-      {"list_len", SK_LEN, MOP_ListLen, 0},         {"list_is_empty", SK_LEN, MOP_ListLen, 1},
+      {"list_len", SK_LEN, MOP_Leaf, 0},            {"list_is_empty", SK_LEN, MOP_Leaf, 1},
       {"str_bytes", SK_LEN, MOP_StrBytes, 0},       {"str_is_empty", SK_LEN, MOP_StrBytes, 1},
       {"fsign", SK_FSIGN, 0, 0},              {"fcompare", SK_FCOMPARE, 0, 0},
       {"fis_nan", SK_FNAN, 0, 0},             {"fis_finite", SK_FFINITE, 0, 0},
@@ -96,7 +96,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_LEN:
     if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
-    *out = emit1(fn, mop, args[0], MIR_INT);
+    *out = mop == MOP_Leaf ? mir_b_list_len(&fn->b, args[0]) : emit1(fn, mop, args[0], MIR_INT);
     if (p) *out = mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0));
     else *out = mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
     return true;

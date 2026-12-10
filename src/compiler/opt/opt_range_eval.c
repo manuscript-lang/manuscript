@@ -228,7 +228,10 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
         !rg_get(fa, inst->args[2], env, &y)) return false;
     *out = rg_is_point(c) ? (c.lo != 0 ? x : y) : rg_join(x, y);
     return true;
-  case MOP_ListLen: *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len; return true;
+  case MOP_Leaf:
+    if (!mir_word_is(inst, MWD_LEN)) return false;
+    *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len;
+    return true;
   case MOP_StrBytes: *out = len; return true;
   case MOP_Conv:
     *out = ty == MIR_INT && rg_int_range(fa->m, fa->f->values.ptr[inst->args[0]], &r) ? r : top;
@@ -617,8 +620,8 @@ static void rg_edit_inst(const RgSite *s) {
   RgItv x, y;
   int64_t n = 0;
   switch ((MirOp)s->inst->op) {
-  case MOP_ListLen:
-    if (rg_list_length(s->fa, s->inst->args[0], &n)) {
+  case MOP_Leaf:
+    if (mir_word_is(s->inst, MWD_LEN) && rg_list_length(s->fa, s->inst->args[0], &n)) {
       rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_INT, .block = s->bi, .index = s->ii, .value = n});
     }
     break;

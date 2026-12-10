@@ -121,7 +121,7 @@ static void build_base(TestBuilder *tb) {
   set_br(&tb->m, tb->f, tb->b_site, tb->b_hdr, &bnext, 1);
 
   tb->v_list = emit(&tb->m, tb->f, tb->b_entry, MOP_Take, &tb->slot_s, 1, ty_imm(tb->list_ty), tb->list_ty);
-  tb->v_len = emit(&tb->m, tb->f, tb->b_entry, MOP_ListLen, &tb->v_list, 1, mir_imm_none(), MIR_INT);
+  tb->v_len = emit(&tb->m, tb->f, tb->b_entry, MOP_Leaf, &tb->v_list, 1, mir_imm_kind(MWD_LEN), MIR_INT);
   set_br(&tb->m, tb->f, tb->b_entry, tb->b_rdr, (MirValue[]){tb->zero, tb->zero}, 2);
 
   tb->v_ri = add_param(tb->f, tb->b_rdr, MIR_INT, MM_BORROW);

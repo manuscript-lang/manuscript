@@ -45,7 +45,7 @@ fn @split(%0: list<uint64>, %1: uint64) -> uint64 !0:0:0 {
 b0:
   %2: uint64 = iconst 0 !0:4:5
   %3: int = iconst 0 !0:6:5
-  %4: int = list.len %0 !0:6:5
+  %4: int = leaf.len %0 !0:6:5
   %5: int = iconst 1 !0:6:5
   br b1(%3, %2) !0:6:5
 b1(%6: int, %7: uint64):

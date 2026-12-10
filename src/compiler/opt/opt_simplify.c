@@ -746,13 +746,13 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
             mir_arg_modes(m, f, i, modes);
             for (uint32_t k = 0; k < i->nargs; k++) {
               const MirValue v = i->args[k];
-              if (!((i->op == MOP_Drop || i->op == MOP_AltRelease) && cand[v]) && modes[k] == MM_MOVE &&
+              if (!((i->op == MOP_Drop || mir_release_alt(i)) && cand[v]) && modes[k] == MM_MOVE &&
                   !cand[v] && mir_bits_test(&owned, v)) {
                 sd_clear(cand, &rem, &chg, i->res);
                 break;
               }
             }
-          } else if (i->op != MOP_Drop && i->op != MOP_AltRelease) {
+          } else if (i->op != MOP_Drop && !mir_release_alt(i)) {
             for (uint32_t k = 0; k < i->nargs; k++) {
               sd_clear(cand, &rem, &chg, i->args[k]);
             }
@@ -778,7 +778,7 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
       uint32_t kept = 0;
       for (uint32_t ii = 0; ii < b->insts.len; ii++) {
         const MirInst *i = &b->insts.ptr[ii];
-        if (!((i->op == MOP_Drop || i->op == MOP_AltRelease) && cand[i->args[0]]) &&
+        if (!((i->op == MOP_Drop || mir_release_alt(i)) && cand[i->args[0]]) &&
             !(i->res != MIR_NONE && cand[i->res])) {
           b->insts.ptr[kept++] = *i;
         }

@@ -220,7 +220,7 @@ static inline MirValue mir_b_type_get(MirBuilder *b, MirValue v, uint32_t def, u
   return mir_b_emit1(b, MOP_TypeGet, v, mir_imm_field(def, f), ty);
 }
 static inline void mir_b_type_release(MirBuilder *b, MirValue v, uint32_t def, uint32_t mask) {
-  (void)mir_b_emit1(b, MOP_TypeRelease, v, mir_imm_typemask(def, mask), MIR_NONE);
+  (void)mir_b_emit1(b, MOP_Release, v, mir_imm_typemask(def, mask), MIR_NONE);
 }
 static inline MirValue mir_b_alt_tag(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_AltTag, v, mir_imm_none(), MIR_INT); }
 static inline MirValue mir_b_alt_get(MirBuilder *b, MirValue v, uint32_t alt, uint32_t k, uint32_t f, MirTy ty) {
@@ -249,9 +249,9 @@ static inline MirValue mir_b_opt_unbox(MirBuilder *b, MirValue opt, MirTy elem) 
   return mir_b_emit1(b, MOP_AltUnbox, opt, mir_imm_altfield(mir_b_opt_alt(b, mir_b_ty(b, opt)), MIR_OPT_SOME, 0), elem);
 }
 static inline void mir_b_alt_release(MirBuilder *b, MirValue v, uint32_t alt, uint32_t k, uint32_t mask) {
-  (void)mir_b_emit1(b, MOP_AltRelease, v, mir_imm_altmask(alt, k, mask), MIR_NONE);
+  (void)mir_b_emit1(b, MOP_Release, v, mir_imm_altmask(alt, k, mask), MIR_NONE);
 }
-static inline MirValue mir_b_list_len(MirBuilder *b, MirValue list) { return mir_b_emit1(b, MOP_ListLen, list, mir_imm_none(), MIR_INT); }
+static inline MirValue mir_b_list_len(MirBuilder *b, MirValue list) { return mir_b_emit1(b, MOP_Leaf, list, mir_imm_kind(MWD_LEN), MIR_INT); }
 static inline MirValue mir_b_str_lit(MirBuilder *b, MsSpan text) {
   return mir_b_emit0(b, MOP_StrLit, mir_imm_str(mir_add_string(b->module, text)), MIR_STR);
 }

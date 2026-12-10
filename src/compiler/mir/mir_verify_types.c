@@ -117,23 +117,22 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
   [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
   [MOP_Select] = R_C,
-  [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_TypeRelease] = R_C,
+  [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_Release] = R_C,
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
-  [MOP_AltRelease] = R_C, [MOP_Free] = R1(0, MT_ANY, MT_NO_RES), [MOP_ListNew] = R1(0, MT_INT, MT_LIST),
-  [MOP_ListLit] = R_C, [MOP_ConstView] = R_C, [MOP_ListLen] = R1(0, MT_SEQ, MT_INT),
+  [MOP_Free] = R1(0, MT_ANY, MT_NO_RES), [MOP_ListNew] = R1(0, MT_INT, MT_LIST),
+  [MOP_ListLit] = R_C, [MOP_ConstView] = R_C, [MOP_Leaf] = R_C,
   [MOP_ListGet] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListGetU] = R2(0, MT_SEQ, MT_INT, MT_ELEM), [MOP_ListTake] = R2(0, MT_SEQ, MT_INT, MT_ELEM),
   [MOP_ListSetU] = R3(0, MT_LIST, MT_INT, MT_ELEM, MT_SAME0), [MOP_ListPush] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
   [MOP_ListDropLast] = R1(0, MT_LIST, MT_SAME0), [MOP_ListRelease] = R2(0, MT_LIST, MT_INT, MT_NO_RES),
-  [MOP_ListCap] = R1(0, MT_LIST, MT_INT), [MOP_ListGrow] = R2(0, MT_LIST, MT_INT, MT_SAME0),
+  [MOP_ListGrow] = R2(0, MT_LIST, MT_INT, MT_SAME0),
   [MOP_ListPushU] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
   [MOP_StrBytes] = R1(0, MT_STR, MT_INT),
   [MOP_StrData] = R1(0, MT_STR, MT_PTR), [MOP_MemCopy] = R3(0, MT_PTR, MT_PTR, MT_INT, MT_NO_RES),
   [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
   [MOP_ClosureCapAddr] = R_C, [MOP_IfaceNew] = R_C, [MOP_IfaceBorrow] = R_C, [MOP_IfaceOwn] = R1(0, MT_IFACE, MT_SAME0),
-  [MOP_IfaceData] = R1(0, MT_IFACE, MT_PTR), [MOP_IfaceIs] = R_C,
-  [MOP_IfaceTable] = R1(0, MT_IFACE, MT_INT),
+  [MOP_IfaceIs] = R_C,
   [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R_C, [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
   [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
@@ -330,10 +329,26 @@ static const char *mvt_custom(const MvtCx *c) {
     MVT_TRY(mvt_arity(c, 2));
     return mvt_want(mvt_t(c, 1) == d->fields[im->b].ty && mvt_res_is(c, mvt_t(c, 0)), "bad type field store");
   }
-  case MOP_TypeRelease: MVT_TRY(mvt_arity(c, 1));
+  case MOP_Leaf: {
+    MVT_TRY(mvt_arity(c, 1));
+    if (im->tag != MI_KIND || !mir_kind_valid(MOP_Leaf, im->a)) { return "bad leaf kind"; }
+    const MirWord kind = (MirWord)im->a;
+    if (kind == MWD_DATA || kind == MWD_TABLE) {
+      return mvt_want(mvt_kind(c, mvt_t(c, 0)) == MK_IFACE && mvt_res_is(c, kind == MWD_DATA ? MIR_PTR : MIR_INT), "bad iface leaf");
+    }
+    const uint32_t operand = mvt_kind(c, mvt_t(c, 0));
+    return mvt_want(((operand == MK_LIST) || (operand == MK_BYTES && kind == MWD_LEN)) && mvt_res_is(c, MIR_INT), "bad list leaf");
+  }
+  case MOP_Release:
+    MVT_TRY(mvt_arity(c, 1));
+    if (im->tag == MI_ALTMASK) {
+      MVT_TRY(mvt_alt_case(c, MI_ALTMASK, &alt, &kase));
+      return mvt_want(!mvt_borrows(alt, im->b) && kase->nfields <= 32 && mvt_is_kind_id(c, mvt_t(c, 0), MK_ALT, im->a) && !c->has_res,
+                      "bad release");
+    }
     return mvt_want(im->tag == MI_TYPEMASK && im->a < c->m->type_defs.len && !c->has_res &&
                     mvt_is_kind_id(c, mvt_t(c, 0), MK_TYPE, im->a) && (im->c == 0 || (size_t)im->b + (size_t)im->c <= c->m->field_masks.len),
-                    "bad type.release");
+                    "bad release");
   case MOP_AltNew: case MOP_AltView:
     MVT_TRY(mvt_alt_case(c, MI_CASE, &alt, &kase));
     MVT_TRY(mvt_args_match(c, mvt_name(c, kase->name), 0, kase->fields, offsetof(MirField, ty), sizeof(MirField), kase->nfields));
@@ -348,9 +363,6 @@ static const char *mvt_custom(const MvtCx *c) {
     return mvt_want(p->borrowed == 0 && v->borrowed != 0 && mvt_same_alt_name(c, p->name, v->name) &&
                     v->ncases == p->ncases + 1 && v->cases[p->ncases].nfields == p->cases[1].nfields, "bad alt.borrow");
   }
-  case MOP_AltRelease: MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_alt_case(c, MI_ALTMASK, &alt, &kase));
-    return mvt_want(!mvt_borrows(alt, im->b) && kase->nfields <= 32 && mvt_is_kind_id(c, mvt_t(c, 0), MK_ALT, im->a) && !c->has_res,
-                    "bad alt.release");
   case MOP_AltGet: case MOP_AltUnbox: case MOP_AltTake:
     MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_alt_case(c, MI_ALTFIELD, &alt, &kase));
     if (im->c >= kase->nfields) { return "bad field index"; }
