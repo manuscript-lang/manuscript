@@ -633,16 +633,22 @@ uint8_t ms_serve_rt_conn_write_ptr(void *p, const uint8_t *ptr, int64_t len, int
   ms_string_release(&err);
   return st;
 }
-void ms_serve_rt_conn_shutdown_write(void *p) {
+static void conn_shutdown_write(void *p) {
   ServeRtConn *c = p;
   if (c->cancelled || c->net_conn == NULL) return;
   MsString err = ms_string_empty();
   (void)msstd_net_connection_shutdown_write(c->net_conn, &err);
   ms_string_release(&err);
 }
-void ms_serve_rt_conn_close(void *p) {
+static void conn_close(void *p) {
   ServeRtConn *c = p;
   if (c->net_conn != NULL) msstd_net_connection_close(c->net_conn);
+}
+void ms_serve_rt_conn_end(void *p, uint8_t close) {
+  if (close)
+    conn_close(p);
+  else
+    conn_shutdown_write(p);
 }
 MsObj *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
   ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;

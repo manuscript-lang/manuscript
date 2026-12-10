@@ -8,12 +8,12 @@ import (
 	clamp_int, monotonic_ns from "@std/internal/clock.ms",
 	timed_out from "@std/internal/errors.ms",
 	conn_admit,
+	conn_shutdown_write,
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
-	ms_serve_rt_conn_shutdown_write,
 	ms_serve_rt_conn_write_ptr,
 	ms_serve_slots_free,
 	ms_serve_slots_new,
@@ -129,7 +129,7 @@ export fn serve_deadline_after(t Int) Int {
 export fn serve_drain_peer(c Ptr[Void]) Void {
 	if ms_serve_rt_conn_get(c, CONN_CANCELLED) != 0 { return }
 
-	ms_serve_rt_conn_shutdown_write(c)
+	conn_shutdown_write(c)
 
 	pre := count_of(ms_serve_rt_conn_get(c, CONN_UNREAD_LEN))
 	if pre > 0 { ms_serve_rt_conn_consume(c, pre) }

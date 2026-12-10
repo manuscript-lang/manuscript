@@ -56,6 +56,12 @@ uint8_t msstd_fs_admit(int64_t bytes) {
   return held ? 1 : 0;
 }
 void msstd_fs_release(void) { ms_pool_release(); }
+/* `take`: ask for `bytes` of the pool (returns whether granted) or give the room back. */
+uint8_t msstd_fs_pool(uint8_t take, int64_t bytes) {
+  if (take) return msstd_fs_admit(bytes);
+  msstd_fs_release();
+  return 0;
+}
 uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsString *err) {
   MsFail fail = ms_fail_new();
   if (!ms_fail_poll_cancel(&fail)) {

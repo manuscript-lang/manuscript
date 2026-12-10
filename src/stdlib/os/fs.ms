@@ -41,15 +41,15 @@ import (
 	NativeWatcher,
 	fs_canonicalize,
 	fs_file_seek,
+	fs_pool_admit,
+	fs_pool_release,
 	fs_read_link,
-	msstd_fs_admit,
 	msstd_fs_append_file,
 	msstd_fs_exists,
 	msstd_fs_file_clone,
 	msstd_fs_file_read_file,
 	msstd_fs_file_set_times,
 	msstd_fs_read_file,
-	msstd_fs_release,
 	msstd_fs_set_times,
 	msstd_fs_stat_filesystem,
 	msstd_fs_watch_close,
@@ -715,7 +715,7 @@ type WritePermit {
 fn move WritePermit.close() Void! {
 	if self.held {
 		self.held = false
-		msstd_fs_release()
+		fs_pool_release()
 	}
 }
 
@@ -796,7 +796,7 @@ export fn temporary_directory(prefix &String) String! {
 // ms: effect std.fs.write
 export fn write_file(path &String, data &Writable, replace Bool = false) Promise[Void] {
 	payload := data.as_bytes()
-	held := msstd_fs_admit(payload.length().to_int() or 0)
+	held := fs_pool_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
@@ -827,7 +827,7 @@ export fn access(path &String, mode UInt) Void! {
 // ms: effect std.fs.write
 export fn append_file(path &String, data &Writable) Promise[Void] {
 	payload := data.as_bytes()
-	held := msstd_fs_admit(payload.length().to_int() or 0)
+	held := fs_pool_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
 		() => append_held(owned, payload, held),

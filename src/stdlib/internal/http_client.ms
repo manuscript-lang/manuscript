@@ -15,10 +15,10 @@ import (
 	client_decompress,
 	client_is_closed,
 	client_max_redirects,
+	curl_transfer_discard,
 	msstd_curl_client_detach,
 	msstd_curl_client_host_allowed,
 	msstd_curl_client_open,
-	msstd_curl_transfer_discard,
 	msstd_curl_transfer_head,
 	msstd_curl_transfer_start,
 	msstd_http_client_close from "@std/internal/http.ms",
@@ -307,7 +307,7 @@ fn follow_redirect(
 	hop.keep_body = hop.keep_body and redirect.keep_body
 
 	target := redirect_target(client, hop, redirect.location, max_redirects)?
-	msstd_curl_transfer_discard(sent.transfer)
+	curl_transfer_discard(sent.transfer)
 
 	var next_headers = redirect_hop_headers(
 		hop.headers, first_url, hop.current, target, hop.keep_body

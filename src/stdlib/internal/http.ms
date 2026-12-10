@@ -62,9 +62,16 @@ export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes
 
 export extern fn msstd_curl_transfer_read(t NativeCurlTransfer, max UInt) Bytes?!
 
-export extern fn msstd_curl_transfer_discard(t NativeCurlTransfer) Void
+// Ends the transfer: `discard` 0 closes it and waits, 1 drops it without waiting.
+extern fn msstd_curl_transfer_end(t NativeCurlTransfer, discard Bool) Void
 
-export extern fn msstd_curl_transfer_close(t NativeCurlTransfer) Void
+export fn curl_transfer_discard(t &NativeCurlTransfer) Void {
+	msstd_curl_transfer_end(t, true)
+}
+
+export fn curl_transfer_close(t &NativeCurlTransfer) Void {
+	msstd_curl_transfer_end(t, false)
+}
 
 export extern fn msstd_serve_rt_new(
 	listener NativeHandle,
@@ -150,9 +157,18 @@ export extern fn ms_serve_rt_conn_write_ptr(
 	conn Ptr[Void], ptr ConstPtr[UInt8]?, len UInt, deadline_ns Int
 ) UInt8
 
-export extern fn ms_serve_rt_conn_shutdown_write(conn Ptr[Void]) Void
+// Ends the connection: `close` 0 shuts down its write side, 1 closes it.
+extern fn ms_serve_rt_conn_end(conn Ptr[Void], close Bool) Void
 
-export extern fn ms_serve_rt_conn_close(conn Ptr[Void]) Void
+// ms: allow_effect ffi
+export fn conn_shutdown_write(conn Ptr[Void]) Void {
+	ms_serve_rt_conn_end(conn, false)
+}
+
+// ms: allow_effect ffi
+export fn conn_close(conn Ptr[Void]) Void {
+	ms_serve_rt_conn_end(conn, true)
+}
 
 export extern fn ms_serve_rt_call_handler(
 	conn Ptr[Void], exchange_addr, deadline_ns Int, watch_peer UInt8

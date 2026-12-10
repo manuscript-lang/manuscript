@@ -715,7 +715,7 @@ uint8_t msstd_curl_transfer_read(const MsObj *obj, int64_t max, MsBytes *out, Ms
     }
   }
 }
-void msstd_curl_transfer_discard(const MsObj *obj) {
+static void transfer_discard(const MsObj *obj) {
   TransferHandle *h = (TransferHandle *)(uintptr_t)obj;
   MsCurlTransfer *t = h->transfer;
   if (t == NULL) return;
@@ -729,3 +729,10 @@ void msstd_curl_transfer_discard(const MsObj *obj) {
   if (resume) submit(CMD_RESUME, t, NULL, false);
   transfer_unref(t);
 }
+void msstd_curl_transfer_end(const MsObj *obj, uint8_t discard) {
+  if (discard)
+    transfer_discard(obj);
+  else
+    msstd_curl_transfer_close(obj);
+}
+void msstd_curl_transfer_discard(const MsObj *obj) { msstd_curl_transfer_end(obj, 1); }
