@@ -9,16 +9,13 @@ import (
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr,
+	msrt_serve_slot_swap,
 	msstd_serve_copy_bb,
 	msstd_serve_copy_ints,
 	msstd_serve_copy_str,
 	msstd_serve_rt_conn_hijack,
 	msstd_serve_rt_conn_take_hijacked,
-	msstd_serve_rt_conn_unread,
-	msstd_serve_slot_clone_bb,
-	msstd_serve_slot_clone_ints,
-	msstd_serve_slot_clone_str,
-	msstd_serve_slot_swap_bb from "@std/internal/http.ms",
+	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1_BODY_NONE from "@std/internal/http_h1_body.ms",
 	FastSpec, h1_format_fast_response from "@std/internal/http_h1_resp.ms",
 	HeaderStore,
@@ -52,6 +49,9 @@ import (
 	method_name_from_code,
 	refresh_dcache,
 	serve_addr_to_int,
+	slot_clone_bb,
+	slot_clone_ints,
+	slot_clone_str,
 	status_to_error,
 	swap_staged,
 	write_out from "@std/internal/http_serve_types.ms",
@@ -122,7 +122,7 @@ export fn serve_exchange_method(addr Int) String {
 	if box.method_code != 0 { return method_name_from_code(box.method_code) }
 
 	slots := box.slots
-	if slots != null { return msstd_serve_slot_clone_str(slots, SLOT_METHOD) }
+	if slots != null { return slot_clone_str(slots, SLOT_METHOD) }
 
 	return ""
 }
@@ -145,7 +145,7 @@ export fn serve_exchange_path(addr Int) String {
 	}
 
 	slots := box.slots
-	if slots != null { return msstd_serve_slot_clone_str(slots, SLOT_PATH) }
+	if slots != null { return slot_clone_str(slots, SLOT_PATH) }
 
 	return ""
 }
@@ -168,7 +168,7 @@ export fn serve_exchange_query(addr Int) String {
 	}
 
 	slots := box.slots
-	if slots != null { return msstd_serve_slot_clone_str(slots, SLOT_QUERY) }
+	if slots != null { return slot_clone_str(slots, SLOT_QUERY) }
 
 	return ""
 }
@@ -199,9 +199,9 @@ export fn serve_exchange_headers(addr Int) HeaderStore {
 		return HeaderStore(blob: blob, groups: groups, vals: vals)
 	}
 
-	blob := msstd_serve_slot_clone_bb(slots, SLOT_REQ_BLOB)
-	groups := msstd_serve_slot_clone_ints(slots, SLOT_REQ_GROUPS)
-	vals := msstd_serve_slot_clone_ints(slots, SLOT_REQ_VALS)
+	blob := slot_clone_bb(slots, SLOT_REQ_BLOB)
+	groups := slot_clone_ints(slots, SLOT_REQ_GROUPS)
+	vals := slot_clone_ints(slots, SLOT_REQ_VALS)
 	return HeaderStore(blob: blob, groups: groups, vals: vals)
 }
 
@@ -297,10 +297,10 @@ export fn serve_exchange_hijack(addr Int, response Bytes) NativeConnection! {
 	if ulen > 0 {
 		unread := msstd_serve_rt_conn_unread(rc)
 		var lb = BytesBuilder()
-		msstd_serve_slot_swap_bb(slots, SLOT_LEFTOVER, lb)
+		msrt_serve_slot_swap(slots, SLOT_LEFTOVER, lb)
 		lb.clear()
 		lb.append_bytes(unread)
-		msstd_serve_slot_swap_bb(slots, SLOT_LEFTOVER, lb)
+		msrt_serve_slot_swap(slots, SLOT_LEFTOVER, lb)
 		ms_serve_rt_conn_consume(rc, unread.length())
 	}
 
@@ -328,7 +328,7 @@ export fn serve_exchange_take_leftover(addr Int) Bytes {
 	if slots == null { return Bytes() }
 
 	var lb = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_LEFTOVER, lb)
+	msrt_serve_slot_swap(slots, SLOT_LEFTOVER, lb)
 	return lb.build()
 }
 
@@ -460,7 +460,7 @@ fn send_fast_h1(
 	refresh_dcache(slots, fast.dcache_sec, dcache)
 
 	var out_buf = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	out_buf.clear()
 
 	ct_code := if allowed and blen > 0 { http_detect_content_type_code(body) } else { 0 }
@@ -469,7 +469,7 @@ fn send_fast_h1(
 		keep_alive: fast.keep_alive != 0
 	)
 	h1_format_fast_response(out_buf, spec, dcache.view(0, dcache.length()), body)
-	msstd_serve_slot_swap_bb(slots, SLOT_DCACHE_BUF, dcache)
+	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, dcache)
 	fast.status = status
 	fast.headers_sent = 1
 	fast.response_started = 1
@@ -478,7 +478,7 @@ fn send_fast_h1(
 	if allowed and blen > 0 and not is_head { fast.resp_written += blen }
 
 	write_err := write_out(fast.rt_conn, out_buf, fast.deadline_ns)
-	msstd_serve_slot_swap_bb(slots, SLOT_OUT_BUF, out_buf)
+	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 

@@ -19,8 +19,7 @@ import (
 	ms_serve_slots_new,
 	ms_token_free,
 	ms_token_post,
-	msstd_serve_slot_swap_bb,
-	msstd_serve_slot_swap_ints from "@std/internal/http.ms",
+	msrt_serve_slot_swap from "@std/internal/http.ms",
 	H1BodyDecoder from "@std/internal/http_h1_body.ms",
 	h1_format_date from "@std/internal/http_h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http_h2_ffi.ms",
@@ -54,14 +53,14 @@ export SLOT_OUT_BUF := 2
 export SLOT_DECODED := 3
 export SLOT_DEC_LINE := 4
 export SLOT_LEFTOVER := 6
-export SLOT_REQ_GROUPS := 0
-export SLOT_REQ_VALS := 1
-export SLOT_STAGED_GROUPS := 2
-export SLOT_STAGED_VALS := 3
+export SLOT_REQ_GROUPS := 7
+export SLOT_REQ_VALS := 8
+export SLOT_STAGED_GROUPS := 9
+export SLOT_STAGED_VALS := 10
 export SLOT_DCACHE_BUF := 5
-export SLOT_METHOD := 0
-export SLOT_PATH := 1
-export SLOT_QUERY := 2
+export SLOT_METHOD := 13
+export SLOT_PATH := 14
+export SLOT_QUERY := 15
 
 export extern fn calloc(count, size CSize) Ptr[Void]?
 
@@ -159,10 +158,40 @@ export fn box_from_addr(addr Int) Ptr[ServeEx] {
 	return ms_serve_int_to_ptr(addr)
 }
 
+// A copy of the string, bytes or int list held in cell `idx` of `slots`; the cell keeps
+// its value.
+export fn slot_clone_str(slots Ptr[Void], idx Int) String {
+	var held = ""
+	msrt_serve_slot_swap(slots, idx, held)
+
+	copy := held.clone()
+	msrt_serve_slot_swap(slots, idx, held)
+	return copy
+}
+
+export fn slot_clone_bb(slots Ptr[Void], idx Int) BytesBuilder {
+	var held = BytesBuilder()
+	msrt_serve_slot_swap(slots, idx, held)
+
+	var copy = BytesBuilder()
+	copy.append_bytes(held.view(0, held.length()))
+	msrt_serve_slot_swap(slots, idx, held)
+	return copy
+}
+
+export fn slot_clone_ints(slots Ptr[Void], idx Int) List[UInt] {
+	var held List[UInt] = []
+	msrt_serve_slot_swap(slots, idx, held)
+
+	copy := held.clone()
+	msrt_serve_slot_swap(slots, idx, held)
+	return copy
+}
+
 export fn swap_hdrs(slots Ptr[Void], bidx, gidx, vidx Int, var h HeaderStore) Void {
-	msstd_serve_slot_swap_bb(slots, bidx, h.blob)
-	msstd_serve_slot_swap_ints(slots, gidx, h.groups)
-	msstd_serve_slot_swap_ints(slots, vidx, h.vals)
+	msrt_serve_slot_swap(slots, bidx, h.blob)
+	msrt_serve_slot_swap(slots, gidx, h.groups)
+	msrt_serve_slot_swap(slots, vidx, h.vals)
 }
 
 export fn swap_dec(var box ServeEx, slots Ptr[Void], var dec H1BodyDecoder) Void {
@@ -171,7 +200,7 @@ export fn swap_dec(var box ServeEx, slots Ptr[Void], var dec H1BodyDecoder) Void
 	box.dec_remaining = dec.remaining
 	box.dec_size_len = dec.size_len
 	box.dec_trailer_len = dec.trailer_len
-	msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
+	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
 }
 
 export fn load_dec(box ServeEx, slots Ptr[Void]) H1BodyDecoder {
@@ -180,7 +209,7 @@ export fn load_dec(box ServeEx, slots Ptr[Void]) H1BodyDecoder {
 		size_len: box.dec_size_len, trailer_len: box.dec_trailer_len,
 		line: BytesBuilder()
 	)
-	msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
+	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
 	return dec
 }
 
@@ -188,7 +217,7 @@ export fn refresh_dcache(
 	slots Ptr[Void], var dcache_sec Int64, var dcache BytesBuilder
 ) Void {
 	now := ms_serve_realtime_seconds()
-	msstd_serve_slot_swap_bb(slots, SLOT_DCACHE_BUF, dcache)
+	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, dcache)
 
 	if dcache_sec != now or dcache.length() != 70 {
 		dcache.clear()
@@ -205,7 +234,7 @@ export fn append_cached_date(
 	var db = BytesBuilder()
 	refresh_dcache(slots, dcache_sec, db)
 	if db.length() == 70 { out.append_bytes(db.view(17, 54)) }
-	msstd_serve_slot_swap_bb(slots, SLOT_DCACHE_BUF, db)
+	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, db)
 }
 
 export fn date_value_str(slots Ptr[Void], var dcache_sec Int64) String {
@@ -217,7 +246,7 @@ export fn date_value_str(slots Ptr[Void], var dcache_sec Int64) String {
 	} else {
 		""
 	}
-	msstd_serve_slot_swap_bb(slots, SLOT_DCACHE_BUF, db)
+	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, db)
 	return res
 }
 

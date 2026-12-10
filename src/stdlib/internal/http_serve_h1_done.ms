@@ -12,9 +12,9 @@ import (
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_shutdown_write,
 	ms_serve_rt_conn_write_ptr,
+	msrt_serve_slot_swap,
 	msstd_serve_rt_conn_take_hijacked,
-	msstd_serve_rt_conn_unread,
-	msstd_serve_slot_swap_bb from "@std/internal/http.ms",
+	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1BodyDecoder,
 	H1_BODY_CHUNKED,
 	H1_BODY_LENGTH,
@@ -52,9 +52,9 @@ fn close_hijacked(conn Ptr[Void]) Void {
 // Drops the decoded body bytes nobody read.
 fn clear_decoded(slots Ptr[Void]) Void {
 	var decoded = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 	decoded.clear()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 }
 
 // Marks a failed drain round; compared only with `==`.
@@ -94,7 +94,7 @@ fn drain_h1_stream(box_ptr Ptr[ServeEx], conn, slots Ptr[Void]) Bool {
 	var box = box_ptr.read()
 	var dec = load_dec(box, slots)
 	var decoded = BytesBuilder()
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 	decoded.clear()
 	box.decoded_pos = 0
 
@@ -109,7 +109,7 @@ fn drain_h1_stream(box_ptr Ptr[ServeEx], conn, slots Ptr[Void]) Bool {
 		done = h1_body_is_done(dec)
 	}
 
-	msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
+	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 	swap_dec(box, slots, dec)
 	return done and not failed
 }
