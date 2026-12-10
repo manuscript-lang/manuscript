@@ -100,10 +100,12 @@ uint64_t msrt_map_slots(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *
   return m->used;
 }
 
-uint8_t msrt_map_key_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot, const uint8_t **out) {
+uint8_t msrt_map_key_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot,
+                        const uint8_t **out) {
   return slot <= INT64_MAX && msrt_map_entry_ptrs(m, kd, vd, (int64_t)slot, out, NULL);
 }
-uint8_t msrt_map_value_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot, const uint8_t **out) {
+uint8_t msrt_map_value_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot,
+                          const uint8_t **out) {
   const uint8_t *key = NULL;
   return slot <= INT64_MAX && msrt_map_entry_ptrs(m, kd, vd, (int64_t)slot, &key, out);
 }
@@ -271,7 +273,9 @@ uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *k
 void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) { msrt_map_remove(m, kd, NULL, key); }
 void msrt_set_clear(MsMap *m, const MsTypeDesc *kd) { msrt_map_clear(m, kd, NULL); }
 void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n) { msrt_map_reserve(m, kd, NULL, n); }
-void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out) { collect_keys(m, ms_map_key_desc(m, kd), out); }
+void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out) {
+  collect_keys(m, ms_map_key_desc(m, kd), out);
+}
 
 void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
   kd = ms_map_key_desc(m, kd);
