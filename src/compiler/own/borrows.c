@@ -43,6 +43,7 @@ typedef struct Borrows {
   BorrowList borrows;
   ChangeList changes;
   MsBindIdList view_vars;
+  MsExprPtrList view_calls; /* per `view_vars` entry: the call whose borrowed result the `var` was bound to */
   LocalList closures;
   MsExprPtrList kept;
   KeepList keeps;
@@ -300,7 +301,9 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
   if (pattern == NULL || value == NULL || !origin_of_arg(pass, value, &source)) return;
   if (pattern->kind == MS_P_NAME && ms_bind_of(pass->facts, pattern->id, &binding)) {
     if (stmt->u.bind.is_mutable && declared_view_call(pass, value, true) && !declares_view(pass, value)) note_keep(pass, value);
-    else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false)) ms_bind_id_list_push(&pass->view_vars, binding);
+    else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false)) {
+      ms_bind_id_list_push(&pass->view_vars, binding); ms_expr_ptr_list_push(&pass->view_calls, value);
+    }
     if (value->kind == MS_E_MEMBER && (ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id)) ||
                                        ms_facts_use(pass->facts, value->id) == MS_USE_MOVE)) {
       return;
@@ -345,6 +348,17 @@ static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool mo
                            ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, map_value->id), MS_BUILTIN_Map);
   uint32_t root = 0;
   if (ms_own_is_name(at) && ms_bind_of(pass->facts, at->id, &root)) {
+    /* A borrowed result is returned by value: a `var` that holds one can be assigned anew, but there is no place
+     * behind it for a change in place to reach. */
+    const bool in_place = place != at || (!assign && !moved);
+    for (size_t i = 0; in_place && i < pass->view_vars.len; i++) {
+      if (pass->view_vars.ptr[i] != root) continue;
+      const MsSpan call = ms_own_place_text(pass->source, pass->view_calls.ptr[i]);
+      ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 21),
+                     "cannot change `%N` in place: it holds the borrowed result of `%S`, a value with no place behind it; "
+                     "change the owner's part directly, or bind `%S.clone()` to change a copy", at->u.sym, call, call);
+      return;
+    }
     const bool stored_field = assign && place->kind == MS_E_MEMBER;
     change_list_push(&pass->changes, (Change){.root = root, .pos = ms_expr_start(place), .end = place->end.offset,
                                               .node = change_node, .moved = moved, .assign = assign && !stored_field,
@@ -765,6 +779,7 @@ static void borrows_judge(Borrows *pass, MsStmts body) {
   }
   candidate_list_free(&candidates); live_query_list_free(&queries);
   borrow_list_clear(&pass->borrows); change_list_clear(&pass->changes); ms_bind_id_list_clear(&pass->view_vars);
+  ms_expr_ptr_list_clear(&pass->view_calls);
   ms_expr_ptr_list_clear(&pass->kept); keep_list_clear(&pass->keeps); local_list_clear(&pass->closures);
 }
 
@@ -789,5 +804,6 @@ void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t m) 
     }
   }
   borrow_list_free(&pass.borrows); change_list_free(&pass.changes); ms_bind_id_list_free(&pass.view_vars);
+  ms_expr_ptr_list_free(&pass.view_calls);
   ms_expr_ptr_list_free(&pass.kept); keep_list_free(&pass.keeps); local_list_free(&pass.closures); source_list_free(&pass.extra);
 }
