@@ -382,6 +382,8 @@ static bool ensure(Lower *cx, MirTy ty) {
   if (data->kind == MK_OBJ) {
     for (uint32_t at = 0; at < data->nargs; at++) added = ensure(cx, mir_ty_data(cx->module, ty)->args[at]) || added;
     if (mir_ty_data(cx->module, ty)->obj_class != MIR_OBJ_VALUE) return added;
+  } else if (data->kind == MK_REF) {
+    added = ensure(cx, data->elem); /* a stored borrow compares and hashes as the value behind it */
   } else if (data->kind != MK_TYPE && data->kind != MK_ALT) {
     return added;
   }
@@ -421,6 +423,7 @@ static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next) {
 
 static MirValue hash_composite(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTyData *d = fn_ty_data(fn, ty);
+  if (d->kind == MK_REF) return hash_value(fn, mir_b_load(&fn->b, value, d->elem));
   if (d->kind == MK_OBJ) return fn_rt_cstr1(fn, "msstd_bigint_hash", value, MIR_INT);
   if (d->is_opt) {
     LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, value), MIR_INT, MM_BORROW);

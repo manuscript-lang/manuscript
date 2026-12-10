@@ -574,14 +574,21 @@ void ms_check_data_message(const MsCheckProgram *program, MsTy ty, MsDataReason 
 
 static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property);
 
+/* A field or payload written as a borrow copies as that borrow when its record is cloned: the copy is the same
+ * record type, looking at the same value. */
+static bool part_has(MsCheckProgram *program, MsTy part, MsProperty prop) {
+  if (prop == MS_PROPERTY_CLONABLE && ms_ty_unref(&program->types, part) != part) return true;
+  return property_in(program, part, prop);
+}
+
 static bool parts_have(MsCheckProgram *program, MsTy ty, MsProperty prop) {
   const MsDef *def = ms_check_def_of(program, ty);
   for (size_t i = 0; def != NULL && i < def->fields.len; i++) {
-    if (!property_in(program, ms_check_part_type(program, ty, def, def->fields.ptr[i].ty), prop)) return false;
+    if (!part_has(program, ms_check_part_type(program, ty, def, def->fields.ptr[i].ty), prop)) return false;
   }
   for (size_t i = 0; def != NULL && i < def->cases.len; i++) {
     for (size_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
-      if (!property_in(program, ms_check_part_type(program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), prop)) return false;
+      if (!part_has(program, ms_check_part_type(program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), prop)) return false;
     }
   }
   return true;
@@ -700,6 +707,10 @@ static const MsPropertyKey *find_key(const MsPropertyKeyList *list, MsTy ty, MsP
 
 static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
   if (ms_ty_is_invalid(&program->types, ty) || ty == MS_TY_NONE) return true;
+  /* A borrow reads the value it borrows, so it compares and hashes as that value. It makes no copy of it: a list
+   * of borrows is cloned by the method that copies each value (`List[&T].clone()`). */
+  const MsTy borrowed = ms_ty_unref(&program->types, ty);
+  if (borrowed != ty) return (property == MS_PROPERTY_EQUAL || property == MS_PROPERTY_HASHABLE) && property_in(program, borrowed, property);
   if (property == MS_PROPERTY_DATA) {
     MsStrBuild path = ms_strbuild_new();
     MsDataReason reason;
