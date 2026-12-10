@@ -506,6 +506,9 @@ static uint32_t build_shape(ShapeBuild *build, MirTy ty, uint32_t index) {
     shape.kind = data->kind == MK_LIST ? MS_SHAPE_LIST : MS_SHAPE_BYTES;
     fill_slot(build, &shape, ty);
     shape.elem = data->kind == MK_LIST ? shape_of(build, data->elem) : MS_SHAPE_NONE;
+  } else if (data->kind == MK_REF) {
+    shape.kind = MS_SHAPE_BORROW;
+    shape.elem = shape_of(build, data->elem);
   } else if (data->is_opt) {
     optional_shape(build, ty, &shape);
   } else if (data->kind == MK_TYPE) {

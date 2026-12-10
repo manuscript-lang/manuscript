@@ -53,6 +53,7 @@ typedef enum MsShapeKind {
   MS_SHAPE_OPAQUE = 15, /* shown as its type name only */
   MS_SHAPE_FUNCTION = 16, /* shown as "[function]" */
   MS_SHAPE_OBJECT = 17, /* a handle, shown as "[object]" */
+  MS_SHAPE_BORROW = 18, /* a stored borrow: one pointer to a value of shape `elem`, shown as that value */
   MS_SHAPE_COUNT
 } MsShapeKind;
 

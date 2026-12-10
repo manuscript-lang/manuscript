@@ -84,6 +84,7 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
   const MsShape *shape = ms_shape_at(t->table, shape_idx);
   const MsShapeHook *hook = ms_shape_hook(t->table, shape_idx);
   switch (shape->kind) {
+    case MS_SHAPE_BORROW: emit(t, shape->elem, *(const uint8_t *const *)(const void *)slot, depth, nested); return;
     case MS_SHAPE_VOID: ms_strbuild_append_text(&t->out, "void"); return;
     case MS_SHAPE_BOOL: ms_strbuild_append_text(&t->out, *slot != 0 ? "true" : "false"); return;
     case MS_SHAPE_INT:
