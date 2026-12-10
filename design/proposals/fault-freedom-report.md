@@ -49,11 +49,11 @@ test "add then contains" (set BitSet, i UInt) {
 - `ms_backend_faults` (`src/cli/backend.c`) lowers, prepares and optimizes like `--emit mir --opt`, then walks each non-glue function. A site is an instruction with `mir_op_has_fault_site` or a `MT_FAULT` terminator that still has a source line.
 - A division by a constant other than 0 (and -1 for signed) is skipped: the back end folds that check, so it is not a fault.
 - `--in <text>` keeps functions whose source path contains `<text>`. Output is `file:line: function: op not proved`, then one count line.
-- Reachability is from `main`, so a driver program must call the functions under study. `ms check --faults` (reading exports, no driver) is the follow-up once the report is trusted.
+- The optimizer drops functions `main` cannot reach, so a driver program must call the functions under study. Each site prints the file of its own instruction. The constant-divisor filter reads the divisor's single SSA definition. `ms check --faults` (reading exports, no driver) is the follow-up once the report is trusted.
 
 ## What "fault-free" means
 
-Fault-free modulo the trusted base: `opt_range`, lowering to MIR, the native and runtime functions, LLVM/Cranelift/lld, and the ownership checker. Stack overflow and out-of-memory (exit 139) are excluded and reported separately. The optimizer's proofs and the report's proofs are the same code, so a prover bug already miscompiles today; the trusted base does not grow, but the prover deserves differential testing.
+Fault-free modulo the trusted base: `opt_range`, lowering to MIR, the native and runtime functions, LLVM/Cranelift/lld, and the ownership checker. Stack overflow and out-of-memory (exit 139) are excluded, and the report does not list them yet. The optimizer's proofs and the report's proofs are the same code, so a prover bug already miscompiles today; the trusted base does not grow, but the prover deserves differential testing.
 
 ## Alternatives considered
 

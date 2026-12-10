@@ -52,7 +52,11 @@ int ms_emit_command(int argc, char **argv) {
       tests = true;
     } else if (ms_cstr_equal(argv[index], "--faults")) {
       faults = true;
-    } else if (ms_cstr_equal(argv[index], "--in") && index + 1 < argc) {
+    } else if (ms_cstr_equal(argv[index], "--in")) {
+      if (index + 1 >= argc) {
+        (void)fprintf(stderr, "ms build: --in needs the text a source path contains\n");
+        return 2;
+      }
       only = ms_span_of_text(argv[++index]);
     } else if (ms_cstr_equal(argv[index], "--opt")) {
       optimize = true;
