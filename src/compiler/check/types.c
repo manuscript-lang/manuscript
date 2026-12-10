@@ -618,6 +618,7 @@ static bool declares_clone(MsCheckProgram *program, MsTy ty) {
 
 static bool look_record_within(const MsCheckProgram *program, MsTy ty, int depth) {
   if (depth > 8) return false;
+  if (ms_ty_is(&program->types, ty, MS_BUILTIN_Ref)) return true; /* a stored borrow, wherever it is written */
   for (size_t i = 0; i < ms_ty_arg_count(&program->types, ty); i++) {
     if (look_record_within(program, ms_ty_args(&program->types, ty)[i], depth + 1)) return true;
   }

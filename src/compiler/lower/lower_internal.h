@@ -39,7 +39,8 @@ typedef struct LowerSubst { const MsTy *vars, *args; size_t count; } LowerSubst;
 
 /* `LowerFn.shared` states (`SHARED`, `PLAIN`, `BORROWED`) and `holds_value` bitflags. */
 enum { LOWER_SHARED = 1, LOWER_SHARED_PLAIN = 2, LOWER_SHARED_BORROWED = 3 };
-enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4, LF_CHANGED = 8 /* changed in place: a `var` call, a `var` argument or a store into a part */ };
+enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4, LF_CHANGED = 8 /* changed in place: a `var` call, a `var` argument or a store into a part */,
+       LF_BORROW_STORED = 16 /* stored somewhere as a borrow, so the name needs the address of what it names */ };
 enum { LOWER_CLOSE_OPERAND = 0, LOWER_CLOSE_BASE = 1, LOWER_CLOSE_INDEXED = 2 };
 enum { LOWER_MAX_CLOSING_PARAMS = 32, LOWER_MAX_ARGS = 64 };
 
@@ -566,7 +567,13 @@ static inline MirTy fn_type(LowerFn *fn, MsTy ty) { return lower_type(fn->cx, &f
 static inline MsTy fn_node_checked(const LowerFn *fn, MsNode id) { return fn_subst(fn, ms_facts_type(fn->facts, id)); }
 static inline MirTy fn_node_ty(LowerFn *fn, MsNode id) { return fn_type(fn, ms_facts_type(fn->facts, id)); }
 static inline MirLoc fn_loc(const LowerFn *fn, MsPos pos) { return (MirLoc){fn->file, pos.line, pos.column, fn->b.loc.scope}; }
-static inline bool fn_is_last(const LowerFn *fn, MsNode id) { return fn->facts->last != NULL && fn->facts->last[id] != 0; }
+/* Whether the name at `id` is its owner's last use, so the value can leave it there. A local stored somewhere as a
+ * borrow keeps its value to the end of its scope: what borrows it may be used after the owner's last use. */
+static inline bool fn_is_last(const LowerFn *fn, MsNode id) {
+  if (fn->facts->last == NULL || fn->facts->last[id] == 0) return false;
+  const MsRef *ref = fn->holds_value != NULL ? ms_facts_ref(fn->facts, id) : NULL;
+  return ref == NULL || ref->kind != MS_REF_LOCAL || ref->local >= fn->nvars || (fn->holds_value[ref->local] & LF_BORROW_STORED) == 0;
+}
 static inline bool fn_is_narrowed(const LowerFn *fn, const MsExpr *e) { return fn_read_type(fn, e) != ms_facts_type(fn->facts, e->id); }
 static inline bool fn_can_try_opt(const LowerFn *fn) { return fn_ty_data(fn, fn->ret)->is_opt || fn->ret == MIR_VOID || fn->decl_void; }
 static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_out) {

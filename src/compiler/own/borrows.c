@@ -407,18 +407,19 @@ static bool borrows_temporary(Borrows *pass, const MsExpr *call) {
          !origin_of_call(pass, receiver, &ignored);
 }
 
-static void note_keep(Borrows *pass, const MsExpr *kept) {
+/* `as_address`: the position takes the address of what `kept` names, so a value that holds borrows is kept too. */
+static void note_keep_as(Borrows *pass, const MsExpr *kept, bool as_address) {
   if (kept == NULL) return;
   if (ms_own_is_optional_or(pass->program, pass->facts, kept)) {
-    note_keep(pass, kept->u.bin.left); note_keep(pass, kept->u.bin.right);
+    note_keep_as(pass, kept->u.bin.left, as_address); note_keep_as(pass, kept->u.bin.right, as_address);
     return;
   }
   if (kept->kind == MS_E_MATCH) {
-    for (uint32_t arm = 0; arm < kept->u.match.arms.len; arm++) note_keep(pass, kept->u.match.arms.ptr[arm]->value);
+    for (uint32_t arm = 0; arm < kept->u.match.arms.len; arm++) note_keep_as(pass, kept->u.match.arms.ptr[arm]->value, as_address);
     return;
   }
   if (!ms_class_owns_memory(pass->facts, pass->classes, kept) ||
-      ms_own_look_record(pass->program, ms_facts_type(pass->facts, kept->id))) {
+      (!as_address && ms_own_look_record(pass->program, ms_facts_type(pass->facts, kept->id)))) {
     return;
   }
   const MsExpr *call = kept_call(kept);
@@ -432,6 +433,8 @@ static void note_keep(Borrows *pass, const MsExpr *kept) {
                    call);
   }
 }
+
+static void note_keep(Borrows *pass, const MsExpr *kept) { note_keep_as(pass, kept, false); }
 
 static void note_call_keeps(Borrows *pass, const MsExpr *call) {
   const MsCall *fact = ms_facts_call(pass->facts, call->id);
@@ -556,7 +559,10 @@ static bool lends_collection(const Borrows *pass, const MsExpr *call) {
   if (fact == NULL || call->u.call.callee->kind != MS_E_MEMBER) return false;
   /* A function or method says so in its signature: a new collection whose elements are written as borrows. */
   if (ms_own_is_fn_or_method(fact->callee.kind)) {
-    return !ms_ty_result_ref(&pass->program->types, fact->callee_ty) && ms_own_declared_view_result(pass->program, &fact->callee);
+    const MsFunc *declared = ms_own_find_func(pass->program, &fact->callee);
+    if (declared == NULL || declared->result == NULL || declared->result->is_ref) return false;
+    const bool wraps = ms_own_type_named(pass->program, declared->result, "Result") || ms_own_type_named(pass->program, declared->result, "Nullable");
+    return !(wraps && ms_own_written_ok_is_ref(pass->program, declared->result)) && ms_own_declared_view_result(pass->program, &fact->callee);
   }
   const MsSpan name = ms_names_span(pass->program->names, call->u.call.callee->u.member.name);
   return ms_span_is_text(name, "keys") || ms_span_is_text(name, "values") || ms_span_is_text(name, "slice") ||
@@ -579,7 +585,7 @@ static void note_return(Borrows *pass, const MsStmt *stmt) {
   if (describe_returned(pass, stmt->u.expr, &text) != 0) keep_list_push(&pass->keeps, (Keep){.kept = stmt->u.expr, .returned = true});
   else {
     const MsExpr *call = kept_call(stmt->u.expr);
-    if (call != NULL && lends_collection(pass, call)) note_keep(pass, stmt->u.expr);
+    if (call != NULL && lends_collection(pass, call)) note_keep_as(pass, stmt->u.expr, pass->ref_result);
   }
   ms_strbuild_free(&text);
 }
@@ -702,7 +708,9 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     bool is_recv = false;
     const MsExpr *value = ms_own_call_arg_expr(expr, arg, &is_recv);
     if (value == NULL) continue;
-    if ((arg->flags & MS_PARAM_MOVE) != 0 && !is_recv && ms_own_is_name(value)) note_change(pass, value, false, true, expr->id);
+    /* An argument stored as a borrow is borrowed again, not moved. */
+    if ((arg->flags & MS_PARAM_MOVE) != 0 && !is_recv && ms_own_is_name(value) &&
+        ms_facts_conversion_of(pass->facts, value->id, MS_CONV_REF) == NULL) note_change(pass, value, false, true, expr->id);
     if ((arg->flags & MS_PARAM_VAR) != 0 || (fact->callee.kind != MS_REF_TYPE && changes_c_memory(pass, expr, value, is_recv))) {
       note_change(pass, value, false, false, expr->id);
     }

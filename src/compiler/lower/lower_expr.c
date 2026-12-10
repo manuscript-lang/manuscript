@@ -768,8 +768,20 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
   const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
   if (read != NULL && fn_type(fn, read->from) == to) return expr_until(fn, expr, LW_BORROW, read);
   MirValue addr = MIR_NONE;
-  if (!fn_borrow_address(fn, expr, &addr)) {
+  /* A place that holds a nullable the checker knows is present: the borrow is of what it holds. */
+  const MsConversion *narrow = fn_conversion(fn, expr, MS_CONV_NARROW);
+  const MirTyData *held = narrow != NULL && expr->kind != MS_E_CALL && expr->kind != MS_E_BINARY ? fn_ty_data(fn, fn_type(fn, narrow->from)) : NULL;
+  if (held != NULL && held->is_opt && !fn_ty_data(fn, fn_ty_data(fn, to)->elem)->is_opt && fn_mutable_place_address(fn, expr, true, true, &addr)) {
+    addr = mir_b_ptr_alt(&fn->b, addr, held->id, MIR_OPT_SOME, 0);
+  } else if (!fn->failed && !fn_borrow_address(fn, expr, &addr)) {
     if (fn->failed) return MIR_NONE;
+    /* A name for a part of another value has to give that part's address: a copy made here would not outlive
+     * this statement's turn of a loop. */
+    const MsRef *named = fn_name_fact(fn, fn_place_root(expr, true, false));
+    if (named != NULL && (named->kind == MS_REF_LOCAL || named->kind == MS_REF_PARAM)) {
+      (void)fn_fail(fn, "the borrow stored at %u:%u is of a value with no address here; bind the value it is a part of to a name and borrow from that", expr->pos.line, expr->pos.column);
+      return MIR_NONE;
+    }
     const MirValue value = expr_until(fn, expr, LW_BORROW, stored);
     if (value == MIR_NONE) return MIR_NONE;
     addr = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
@@ -785,6 +797,13 @@ bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
     const MirValue held = expr_until(fn, place, LW_BORROW, read);
     if (held == MIR_NONE) return false;
     *addr = mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR);
+    return true;
+  }
+  /* An owner that is never changed and has a borrow of it stored: its cell. */
+  const MsRef *owner = place->kind == MS_E_NAME ? fn_name_fact(fn, place) : NULL;
+  if (owner != NULL && owner->kind == MS_REF_LOCAL && owner->local < fn->nvars && fn->closing != NULL && fn->closing[owner->local] != MIR_NONE &&
+      !fn->closing_var[owner->local] && (fn->holds_value[owner->local] & LF_BORROW_STORED) != 0) {
+    *addr = fn->closing[owner->local];
     return true;
   }
   const MsRef *ref = place->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, place->id) : NULL;

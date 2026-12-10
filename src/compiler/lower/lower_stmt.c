@@ -168,6 +168,14 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   if (fn->failed) return false;
   MsExpr *ctr = NULL, *key = NULL;
   const MirTy entry = fn_node_ty(fn, pat->id);
+  /* A name for a part of another value that is stored as a borrow: the name is the part's address. */
+  if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && pat_ref->local < fn->nvars && (fn->holds_value[pat_ref->local] & LF_BORROW_STORED) != 0 &&
+      !stmt->u.bind.is_mutable && ms_facts_use(fn->facts, stmt->u.bind.value->id) != MS_USE_MOVE && fn_place_root(stmt->u.bind.value, true, false) != NULL &&
+      fn_place_root(stmt->u.bind.value, true, false)->kind == MS_E_NAME) {
+    MirValue addr = MIR_NONE;
+    if (fn_borrow_address(fn, stmt->u.bind.value, &addr) && fn_bind_address(fn, pat_ref->local, entry, addr)) return !fn->failed;
+    if (fn->failed) return false;
+  }
   if (stmt->u.bind.is_mutable && fn->closing != NULL && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && pat_ref->local < fn->nvars &&
       fn_entry_read_parts(fn, stmt->u.bind.value, &ctr, &key) && fn_ty_data(fn, entry)->kind != MK_VOID && !mir_is_scalar(fn->cx->module, entry)) {
     MirValue addr = MIR_NONE; MirTy ty = MIR_VOID;
@@ -230,7 +238,9 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
                            aref->local < fn->nvars && fn->vars[aref->local] != 0 &&
                            mir_b_use_var(&fn->b, fn->vars[aref->local] - 1) == value;
   const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_AltNew && jmade->nargs == 0));
-  const bool in_cell = stmt->u.bind.is_mutable && fn->closing != NULL && local < fn->nvars &&
+  /* An owner that something stores a borrow of lives in a cell, which is the address the borrow holds. */
+  const bool lent = !stmt->u.bind.is_mutable && (!borrow || fresh) && local < fn->nvars && (fn->holds_value[local] & LF_BORROW_STORED) != 0;
+  const bool in_cell = (stmt->u.bind.is_mutable || lent) && fn->closing != NULL && local < fn->nvars &&
                        ((fn->shared != NULL && fn->shared[local] != 0) || fn_ty_data(fn, ty)->kind == MK_TYPE);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
     return fn_bind_closing_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), local, bound_ty, value, stmt->u.bind.is_mutable);
@@ -450,6 +460,18 @@ static bool lower_arm(LowerFn *fn, Match *m, const MsArm *arm) {
   return ok;
 }
 
+/* Whether a name some arm binds out of the subject is stored as a borrow, so the arms name the subject's parts by address. */
+static bool arm_borrow_stored(const LowerFn *fn, const MsExpr *expr) {
+  for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
+    const MsArm *one = expr->u.match.arms.ptr[arm];
+    const MsRef *ref = ms_facts_ref(fn->facts, one->id);
+    for (uint32_t at = 0; ref != NULL && (ref->kind == MS_REF_CASE || ref->kind == MS_REF_TYPE) && at < one->bindings.len; at++) {
+      if (ref->local + at < fn->nvars && (fn->holds_value[ref->local + at] & LF_BORROW_STORED) != 0) return true;
+    }
+  }
+  return false;
+}
+
 MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MsExpr *subj = expr->u.match.scrutinee;
   const bool takes = subj->kind == MS_E_UNARY && subj->op == MS_U_TRY && subj->u.bin.left->kind == MS_E_CALL;
@@ -464,6 +486,7 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   m.is_opt = fn_ty_data(fn, m.ty)->is_opt;
   m.addr = MIR_NONE;
   if (fn->place && m.kind == MK_ALT && !m.is_opt) (void)fn_result_address(fn, subj, &m.addr);
+  else if (m.kind == MK_ALT && !m.is_opt && arm_borrow_stored(fn, expr)) (void)fn_borrow_address(fn, subj, &m.addr);
   const bool alt_or_opt = m.kind == MK_ALT, last_owner = subj->kind == MS_E_NAME && fn_is_last(fn, subj->id);
   m.consumed = alt_or_opt && ((subj->kind == MS_E_NAME && ((ms_facts_use(fn->facts, subj->id) == MS_USE_MOVE && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subj->id))) ||
                 (last_owner && !ms_check_holds_resource(fn->cx->program, m.checked)))) || ((subj->kind == MS_E_CALL || takes) && fn_fresh_owner(fn, m.scrutinee)));

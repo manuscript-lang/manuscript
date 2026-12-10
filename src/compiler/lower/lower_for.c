@@ -464,7 +464,8 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
       if (src.cursor && local < fn->nvars && fn->vars[local] == 0 && fn_drops(fn, src.elem)) fn->vars[local] = mir_b_declare_single(&fn->b, src.elem, MM_BORROW) + 1;
       /* In a function that returns an address, an element of a list that outlives the call is named by its
        * address in the list's buffer, so `return item` gives that address. */
-      const bool part = fn->place && !map_ok && !src.cursor && !src.range && !src.chars && !src.split && src.list != MIR_NONE && fn_names_outer_part(fn, iter) &&
+      const bool wanted = fn->place || (local < fn->nvars && (fn->holds_value[local] & LF_BORROW_STORED) != 0);
+      const bool part = wanted && !map_ok && !src.cursor && !src.range && !src.chars && !src.split && src.list != MIR_NONE && (!fn->place || fn_names_outer_part(fn, iter)) &&
                         fn_bind_address(fn, local, src.elem, mir_b_emit2(&fn->b, MOP_ListAddrU, src.list, mir_b_use_var(&fn->b, index), mir_imm_none(), MIR_PTR));
       if (!part) mir_b_def_var(&fn->b, fn_local(fn, local, src.elem), item);
       }
