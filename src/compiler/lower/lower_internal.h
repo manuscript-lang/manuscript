@@ -576,7 +576,7 @@ static inline bool lower_is_iface_or_opt(const MirModule *m, MirTy ty) {
   return d->kind == MK_IFACE || (d->is_opt && mir_ty_data(m, d->elem)->kind == MK_IFACE);
 }
 static inline uint32_t fn_scope(const LowerFn *fn) { return fn->open[fn->nopen - 1]; }
-static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_ScopeOwn, v, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE); }
+static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_Scope, v, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = scope, .b = 0}, MIR_NONE); }
 static inline bool fn_scope_own_var(LowerFn *fn, MirVar var, MsTy leaves) { return fn_scope_own_var_in(fn, fn_scope(fn), var, leaves); }
 static inline void fn_loop_push(LowerFn *fn, MirBlock b, MirBlock c) { FN_PUSH(fn, fn->loops, fn->nloops, fn->loops_cap, ((LowerLoop){b, c, fn->nopen})); }
 static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->part_addr, fn->nvars}; }
@@ -613,7 +613,7 @@ static inline uint32_t fn_arg_move_mask(const MsCall *call, uint32_t from) {
 }
 static inline MirValue lower_bytes_blob(LowerFn *fn, MsSpan bytes) {
   ms_span_list_push(&fn->cx->module->blobs, bytes);
-  return mir_b_emit0(&fn->b, MOP_BytesLit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), MIR_BYTES);
+  return mir_b_emit0(&fn->b, MOP_Lit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), MIR_BYTES);
 }
 static inline uint32_t *lower_mask_words(Lower *cx, uint32_t nfields, uint32_t *single, uint32_t *nwords) {
   *nwords = (nfields + 31u) / 32u;

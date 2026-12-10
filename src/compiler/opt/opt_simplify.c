@@ -333,9 +333,9 @@ static void sb_number_block(SbCse *c, uint32_t b) {
       continue;
     }
     const MirTy ty = c->f->values.ptr[inst->res];
-    const MirOp op = (MirOp)inst->op;
-    const bool checked = op == MOP_IAddChk || op == MOP_ISubChk || op == MOP_IMulChk ||
-                         op == MOP_SDivChk || op == MOP_SRemChk;
+    const MirOp op = (MirOp)inst->op, key = mir_key(inst);
+    const bool checked = key == MOP_IAddChk || key == MOP_ISubChk || key == MOP_IMulChk ||
+                         key == MOP_SDivChk || key == MOP_SRemChk;
     const bool view = op == MOP_TypeGet;
     const MirOpInfo *info = &mir_op_info[op];
     const bool ok = (info->effects == 0 && info->has_result && op != MOP_Slot && op != MOP_Clone) ||
@@ -344,7 +344,7 @@ static void sb_number_block(SbCse *c, uint32_t b) {
       continue;
     }
     const MirValue *args = inst->args;
-    const bool sort_comm = inst->nargs == 2 && opt_op_commutative(inst->op, &inst->imm);
+    const bool sort_comm = inst->nargs == 2 && opt_op_commutative(inst);
     if (c->subst.count > 0 || sort_comm) {
       for (uint32_t k = 0; k < inst->nargs; k++) {
         c->scratch[k] = c->subst.count > 0 ? opt_subst_resolve(&c->subst, inst->args[k]) : inst->args[k];

@@ -148,8 +148,10 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
         else if (mir_call_ext(inst)) sparse_mark(&sc->ref_ext, inst->imm.a, gen);
         break;
       case MOP_FuncAddr: sparse_mark(&sc->ref_fn, inst->imm.a, gen); break;
-      case MOP_StrLit: mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen); break;
-      case MOP_BytesLit: mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen); break;
+      case MOP_Lit:
+        if (mir_lit_str(inst)) mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen);
+        else mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen);
+        break;
       case MOP_ConstView: mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
       case MOP_AltNew: case MOP_AltView: {
         const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b);

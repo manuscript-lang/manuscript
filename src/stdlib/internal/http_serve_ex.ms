@@ -57,7 +57,7 @@ import (
 	write_out from "@std/internal/http_serve_types.ms",
 	http_detect_content_type,
 	http_detect_content_type_code from "@std/internal/http_wire.ms",
-	NativeConnection, msstd_net_connection_close from "@std/internal/net.ms",
+	NativeHandle, msstd_net_handle_close from "@std/internal/net.ms",
 )
 
 // A position that is absent; as a limit, no limit.
@@ -227,7 +227,7 @@ export fn serve_exchange_close(addr Int) Void {
 
 		if hij.is_ok() {
 			hc := hij.get()
-			if hc != null { msstd_net_connection_close(hc) }
+			if hc != null { msstd_net_handle_close(hc) }
 		}
 	}
 }
@@ -273,7 +273,7 @@ export fn serve_exchange_reject_upgrade(addr Int, response Bytes) Void {
 	}
 }
 
-export fn serve_exchange_hijack(addr Int, response Bytes) NativeConnection! {
+export fn serve_exchange_hijack(addr Int, response Bytes) NativeHandle! {
 	p := box_from_addr(addr)
 	var box = p.read()
 	rc := box.rt_conn
@@ -313,7 +313,7 @@ export fn serve_exchange_hijack(addr Int, response Bytes) NativeConnection! {
 	return ok(msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address())))
 }
 
-export fn serve_exchange_hijacked(addr Int) NativeConnection?! {
+export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
 	box := box_from_addr(addr).read()
 	rc := box.rt_conn
 	if rc == null { return ok(null) }

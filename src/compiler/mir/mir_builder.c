@@ -74,7 +74,7 @@ MirValue mir_b_emit(MirBuilder *builder, MirOp op, const MirValue *args, uint32_
     builder->def_block.ptr[inst.res] = builder->cur;
     builder->def_inst.ptr[inst.res] = inst_idx;
   }
-  if (op == MOP_ScopeOwn && nargs == 1) {
+  if (mir_is_scope_op(&inst, MSO_OWN) && nargs == 1) {
     const MirValue owned = args[0];
     while (builder->own_block.len <= owned) mir_idlist_push(&builder->own_block, MIR_NONE);
     const MirBlock prev = builder->own_block.ptr[owned];

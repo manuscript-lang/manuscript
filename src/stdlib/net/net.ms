@@ -36,28 +36,21 @@ import (
 	http_client_open,
 	http_one_shot_request from "@std/internal/http_client.ms",
 	ServeConfig, http_serving_new from "@std/internal/http_serve.ms",
-	NativeConnection,
-	NativeDatagramSocket,
-	NativeListener,
+	NativeHandle,
 	NativeNetwork,
 	msstd_net_connection_adopt,
-	msstd_net_connection_alias,
-	msstd_net_connection_close_if_last,
-	msstd_net_connection_local_address,
 	msstd_net_connection_peer_address,
 	msstd_net_connection_read,
-	msstd_net_connection_share,
 	msstd_net_connection_shutdown_write,
 	msstd_net_connection_write_bytes,
-	msstd_net_datagram_address,
-	msstd_net_datagram_close_if_last,
 	msstd_net_datagram_receive,
-	msstd_net_datagram_share,
+	msstd_net_handle_address,
+	msstd_net_handle_alias,
+	msstd_net_handle_close,
+	msstd_net_handle_close_if_last,
+	msstd_net_handle_share,
 	msstd_net_listener_accept,
 	msstd_net_listener_accept_raw,
-	msstd_net_listener_address,
-	msstd_net_listener_close,
-	msstd_net_listener_share,
 	msstd_net_network,
 	msstd_net_network_close,
 	msstd_net_pending_release from "@std/internal/net.ms",
@@ -80,7 +73,7 @@ import (
 )
 
 type ConnectionSource {
-	native NativeConnection
+	native NativeHandle
 }
 
 // Waits for the next chunk; null at the end of the stream.
@@ -90,11 +83,11 @@ fn var ConnectionSource.next() Bytes?! {
 
 // Closes the socket when the output end is already closed.
 fn move ConnectionSource.close() Void! {
-	msstd_net_connection_close_if_last(self.native)
+	msstd_net_handle_close_if_last(self.native)
 }
 
 type ConnectionSink {
-	native NativeConnection
+	native NativeHandle
 }
 
 fn var ConnectionSink.write(move value Bytes) Void! {
@@ -109,7 +102,7 @@ fn var ConnectionSink.flush() Void! {
 // closes once the input is closed too.
 fn move ConnectionSink.close() Void! {
 	void msstd_net_connection_shutdown_write(self.native)
-	msstd_net_connection_close_if_last(self.native)
+	msstd_net_handle_close_if_last(self.native)
 }
 
 // What is known about a connection, available after its streams are moved elsewhere.
@@ -146,7 +139,7 @@ export type Connection {
 	// Addresses and TLS details.
 	info ConnectionInfo
 	// The runtime handle that `start_tls` and `accept_tls` upgrade.
-	native NativeConnection
+	native NativeHandle
 }
 
 // Closes both streams, and with them the socket.
@@ -156,13 +149,13 @@ fn move Connection.close() Void! {
 }
 
 // Wraps a native socket into a `Connection`.
-fn connection(move native NativeConnection) Connection {
-	local := msstd_net_connection_local_address(native)
+fn connection(move native NativeHandle) Connection {
+	local := msstd_net_handle_address(native)
 	peer := msstd_net_connection_peer_address(native)
 	secured := tls_info_of(native)
 	tls TlsInfo? := if secured.is_ok() { secured.get().clone() } else { null }
-	other := msstd_net_connection_share(native)
-	upgradable := msstd_net_connection_alias(native)
+	other := msstd_net_handle_share(native)
+	upgradable := msstd_net_handle_alias(native)
 	return Connection(
 		input: ReadStream[Bytes](ConnectionSource(native)),
 		output: WriteStream[Bytes](ConnectionSink(other)),
@@ -215,7 +208,7 @@ export type Datagram {
 }
 
 type DatagramSource {
-	native NativeDatagramSocket
+	native NativeHandle
 }
 
 // Waits for one datagram, at most 65535 bytes; a larger one is an error of kind
@@ -225,11 +218,11 @@ fn var DatagramSource.next() Datagram?! {
 }
 
 fn move DatagramSource.close() Void! {
-	msstd_net_datagram_close_if_last(self.native)
+	msstd_net_handle_close_if_last(self.native)
 }
 
 type DatagramSink {
-	native NativeDatagramSocket
+	native NativeHandle
 }
 
 // Sends `value.data` as one datagram to `value.address`, resolving a host name with
@@ -243,7 +236,7 @@ fn var DatagramSink.flush() Void! {
 }
 
 fn move DatagramSink.close() Void! {
-	msstd_net_datagram_close_if_last(self.native)
+	msstd_net_handle_close_if_last(self.native)
 }
 
 // A connectionless socket for sending and receiving datagrams. Closing it closes both
@@ -264,9 +257,9 @@ fn move DatagramSocket.close() Void! {
 	return self.output.close()
 }
 
-fn datagram_socket(move native NativeDatagramSocket) DatagramSocket {
-	address := msstd_net_datagram_address(native)
-	other := msstd_net_datagram_share(native)
+fn datagram_socket(move native NativeHandle) DatagramSocket {
+	address := msstd_net_handle_address(native)
+	other := msstd_net_handle_share(native)
 	return DatagramSocket(
 		input: ReadStream[Datagram](DatagramSource(native)),
 		output: WriteStream[Datagram](DatagramSink(other)), address: address
@@ -278,13 +271,13 @@ fn datagram_socket(move native NativeDatagramSocket) DatagramSocket {
 // them.
 export opaque type Listener {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native NativeListener
+	native NativeHandle
 }
 
 // Stops accepting, interrupts a pending `accept`, and waits for it to stop.
 // Safe to call repeatedly; connections already accepted stay open.
 fn move Listener.close() Void! {
-	msstd_net_listener_close(self.native)
+	msstd_net_handle_close(self.native)
 }
 
 // Starts waiting for the next incoming connection and returns its promise. A
@@ -292,7 +285,7 @@ fn move Listener.close() Void! {
 // listener the handshake completes before the connection is returned; a failed
 // handshake drops that connection and gives EIO.
 fn Listener.accept(timeout Duration? = null) Promise[Connection] {
-	native := msstd_net_listener_share(self.native)
+	native := msstd_net_handle_alias(self.native)
 	owned_timeout := timeout.clone()
 	return promise(
 		() => accepted(native, owned_timeout),
@@ -305,7 +298,7 @@ fn Listener.accept(timeout Duration? = null) Promise[Connection] {
 // `wait`, as for `accept`. A TLS listener gives EINVAL: its handshake belongs to the
 // accepting thread.
 fn Listener.accept_pending(timeout Duration? = null) Promise[PendingConnection] {
-	native := msstd_net_listener_share(self.native)
+	native := msstd_net_handle_alias(self.native)
 	owned_timeout := timeout.clone()
 	return promise(
 		() => accepted_pending(native, owned_timeout),
@@ -316,15 +309,15 @@ fn Listener.accept_pending(timeout Duration? = null) Promise[PendingConnection] 
 // Returns the bound local address as `host:port` text, which reveals the port
 // chosen when listening on port 0.
 fn Listener.address() String {
-	return msstd_net_listener_address(self.native)
+	return msstd_net_handle_address(self.native)
 }
 
 // The work of `accept`, on its own handle on the listener.
-fn accepted(native NativeListener, timeout Duration?) Connection! {
+fn accepted(native NativeHandle, timeout Duration?) Connection! {
 	return ok(connection(msstd_net_listener_accept(native, timeout)?))
 }
 
-fn accepted_pending(native NativeListener, timeout Duration?) PendingConnection! {
+fn accepted_pending(native NativeHandle, timeout Duration?) PendingConnection! {
 	return ok(PendingConnection(raw: msstd_net_listener_accept_raw(native, timeout)?))
 }
 

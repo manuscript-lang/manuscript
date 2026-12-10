@@ -21,12 +21,12 @@ import (
 	serve_exchange_set_ws_shared,
 	serve_exchange_ws_shared from "@std/internal/http_serve_ex.ms",
 	serve_addr_to_int from "@std/internal/http_serve_types.ms",
-	NativeConnection,
-	msstd_net_connection_alias,
-	msstd_net_connection_close,
+	NativeHandle,
 	msstd_net_connection_is_closed,
 	msstd_net_connection_read,
-	msstd_net_connection_write_bytes from "@std/internal/net.ms",
+	msstd_net_connection_write_bytes,
+	msstd_net_handle_alias,
+	msstd_net_handle_close from "@std/internal/net.ms",
 	DEC_ERR_INVALID_PAYLOAD,
 	DEC_ERR_LIMIT,
 	DEC_ERR_OVERFLOW,
@@ -107,7 +107,7 @@ fn move WsExchangeGuard.close() Void! {
 }
 
 export type NativeWebSocket {
-	conn NativeConnection
+	conn NativeHandle
 	client, compress, has_limit Bool
 	max_message_bytes UInt
 	subprotocol String
@@ -121,7 +121,7 @@ fn move NativeWebSocket.close() Void! {
 	if sh != null { ws_shared_release_handle(sh, self.conn) }
 }
 
-fn ws_shared_release_handle(sh Ptr[WsShared], conn NativeConnection) Void {
+fn ws_shared_release_handle(sh Ptr[WsShared], conn NativeHandle) Void {
 	if ws_shared_drop_handle(sh) { ws_close_session(sh, conn) }
 	ws_shared_release(sh)
 }
@@ -162,8 +162,7 @@ export fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
 // Writes `wire` to the connection, or queues it behind the task that is already
 // writing. A write that fails is remembered and fails every later write.
 export fn ws_session_write(
-	sh Ptr[WsShared], conn NativeConnection, wire Bytes, timeout_ns Int,
-	on_timeout String
+	sh Ptr[WsShared], conn NativeHandle, wire Bytes, timeout_ns Int, on_timeout String
 ) Void! {
 	busy := ws_shared_enqueue(sh, wire)?
 	if busy { return ok() }
@@ -190,18 +189,18 @@ export fn ws_session_write(
 	}
 }
 
-fn ws_session_ended(sh Ptr[WsShared], conn NativeConnection) Bool {
+fn ws_session_ended(sh Ptr[WsShared], conn NativeHandle) Bool {
 	s := sh.read()
 	return s.closed != 0 or s.failed != 0 or msstd_net_connection_is_closed(conn)
 }
 
-fn ws_session_fail(sh Ptr[WsShared], conn NativeConnection) Void {
+fn ws_session_fail(sh Ptr[WsShared], conn NativeHandle) Void {
 	ws_shared_mark_failed(sh)
-	msstd_net_connection_close(conn)
+	msstd_net_handle_close(conn)
 }
 
 // Sends the normal close frame, if the connection is still open.
-fn send_goodbye(sh Ptr[WsShared], conn NativeConnection) Void {
+fn send_goodbye(sh Ptr[WsShared], conn NativeHandle) Void {
 	if msstd_net_connection_is_closed(conn) { return }
 
 	payload := ws_format_close(WS_CLOSE_NORMAL, Bytes([]))
@@ -212,12 +211,12 @@ fn send_goodbye(sh Ptr[WsShared], conn NativeConnection) Void {
 	ws_mark_close_sent(sh)
 }
 
-fn ws_close_session(sh Ptr[WsShared], conn NativeConnection) Void {
+fn ws_close_session(sh Ptr[WsShared], conn NativeHandle) Void {
 	if not ws_shared_mark_closed(sh) { return }
 
 	shield := ws_shield_enter()
 	send_goodbye(sh, conn)
-	msstd_net_connection_close(conn)
+	msstd_net_handle_close(conn)
 }
 
 fn ws_session_control(
@@ -255,8 +254,8 @@ export fn ws_session_share(native NativeWebSocket) NativeWebSocket {
 	sh := native.shared
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
 	return NativeWebSocket(
-		shared: sh, conn: msstd_net_connection_alias(native.conn),
-		client: native.client, compress: native.compress, has_limit: native.has_limit,
+		shared: sh, conn: msstd_net_handle_alias(native.conn), client: native.client,
+		compress: native.compress, has_limit: native.has_limit,
 		max_message_bytes: native.max_message_bytes,
 		subprotocol: native.subprotocol.clone(), leftover: Bytes([])
 	)
@@ -400,7 +399,7 @@ fn reject_invalid_text(native NativeWebSocket) Error {
 	sh := native.shared
 	if sh != null { ws_shared_mark_failed(sh) }
 	ws_send_close(native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CLOSE_WRITE_NS)
-	msstd_net_connection_close(native.conn)
+	msstd_net_handle_close(native.conn)
 	return invalid_data()
 }
 

@@ -133,7 +133,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
       for (uint32_t a = 0; a < inst->nargs; a++) hash_u32(ctx, inst->args[a]);
       if (inst->res != MIR_NONE) hash_ty(ctx, tc, mir_value_ty(fn, inst->res));
       hash_u8(ctx, inst->imm.tag);
-      if (inst->op == MOP_BytesLit) {
+      if (mir_lit_bytes(inst)) {
         const uint32_t id = (uint32_t)inst->imm.i;
         if (id < module->blobs.len) hash_span(ctx, module->blobs.ptr[id]);
         continue;

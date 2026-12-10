@@ -284,24 +284,25 @@ static void handle_close_if_last(const MsObj *h) {
   MsNetCore *c = ms_net_handle_core(h);
   if (atomic_fetch_sub(&c->ends, 1) == 1) ms_net_core_close(c, true);
 }
-void msstd_net_connection_close(const MsObj *h) { ms_net_core_close(ms_net_handle_core(h), true); }
-void msstd_net_connection_close_if_last(const MsObj *h) { handle_close_if_last(h); }
-MsObj *msstd_net_connection_share(const MsObj *h) { return handle_share(h); }
-MsObj *msstd_net_connection_alias(const MsObj *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
-void msstd_net_connection_local_address(const MsObj *h, MsString *out) {
-  *out = ms_string_clone(&ms_net_handle_core(h)->local);
-}
-void msstd_net_listener_address(const MsObj *h, MsString *out) {
-  *out = ms_string_clone(&ms_net_handle_core(h)->local);
-}
-void msstd_net_listener_close(const MsObj *h) { ms_net_core_close(ms_net_handle_core(h), true); }
-MsObj *msstd_net_listener_share(const MsObj *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
-void msstd_net_datagram_address(const MsObj *h, MsString *out) {
-  *out = ms_string_clone(&ms_net_handle_core(h)->local);
-}
-void msstd_net_datagram_close(const MsObj *h) { ms_net_core_close(ms_net_handle_core(h), true); }
-void msstd_net_datagram_close_if_last(const MsObj *h) { handle_close_if_last(h); }
-MsObj *msstd_net_datagram_share(const MsObj *h) { return handle_share(h); }
+/* One native per operation for every socket handle (connection, datagram socket, listener); the per-kind names below
+ * forward to them for the C callers and for ms1. */
+void msstd_net_handle_close(const MsObj *h) { ms_net_core_close(ms_net_handle_core(h), true); }
+void msstd_net_handle_close_if_last(const MsObj *h) { handle_close_if_last(h); }
+MsObj *msstd_net_handle_share(const MsObj *h) { return handle_share(h); }
+MsObj *msstd_net_handle_alias(const MsObj *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
+void msstd_net_handle_address(const MsObj *h, MsString *out) { *out = ms_string_clone(&ms_net_handle_core(h)->local); }
+void msstd_net_connection_close(const MsObj *h) { msstd_net_handle_close(h); }
+void msstd_net_connection_close_if_last(const MsObj *h) { msstd_net_handle_close_if_last(h); }
+MsObj *msstd_net_connection_share(const MsObj *h) { return msstd_net_handle_share(h); }
+MsObj *msstd_net_connection_alias(const MsObj *h) { return msstd_net_handle_alias(h); }
+void msstd_net_connection_local_address(const MsObj *h, MsString *out) { msstd_net_handle_address(h, out); }
+void msstd_net_listener_address(const MsObj *h, MsString *out) { msstd_net_handle_address(h, out); }
+void msstd_net_listener_close(const MsObj *h) { msstd_net_handle_close(h); }
+MsObj *msstd_net_listener_share(const MsObj *h) { return msstd_net_handle_alias(h); }
+void msstd_net_datagram_address(const MsObj *h, MsString *out) { msstd_net_handle_address(h, out); }
+void msstd_net_datagram_close(const MsObj *h) { msstd_net_handle_close(h); }
+void msstd_net_datagram_close_if_last(const MsObj *h) { msstd_net_handle_close_if_last(h); }
+MsObj *msstd_net_datagram_share(const MsObj *h) { return msstd_net_handle_share(h); }
 
 void ms_net_address_text(const struct sockaddr *address, MsString *out) {
   if (address->sa_family == AF_UNIX) {

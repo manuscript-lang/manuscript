@@ -12,11 +12,11 @@ import (
 	invalid_input, permission_denied, timed_out from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
-	msstd_curl_client_decompress,
+	client_decompress,
+	client_is_closed,
+	client_max_redirects,
 	msstd_curl_client_detach,
 	msstd_curl_client_host_allowed,
-	msstd_curl_client_is_closed,
-	msstd_curl_client_max_redirects,
 	msstd_curl_client_open,
 	msstd_curl_transfer_discard,
 	msstd_curl_transfer_head,
@@ -80,7 +80,7 @@ export fn http_client_send(
 	client NativeHttpClient, url String, request CurlRequest, fields HttpHeaders,
 	body Bytes
 ) CurlBody! {
-	if msstd_curl_client_is_closed(client) { return error(closed_error()) }
+	if client_is_closed(client) { return error(closed_error()) }
 	if not request_valid(request, fields) { return error(invalid_input()) }
 
 	first_url := http_url_parse(url)
@@ -232,9 +232,7 @@ fn send_hop(
 	client NativeHttpClient, hop HopState, body Bytes, deadline UInt?
 ) SentHop! {
 	send_body := hop_sends_body(hop, body)
-	plan := build_curl_header_lines(
-		hop.headers, msstd_curl_client_decompress(client), send_body
-	)
+	plan := build_curl_header_lines(hop.headers, client_decompress(client), send_body)
 	transfer := msstd_curl_transfer_start(
 		client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
 		plan.lines, body, send_body, deadline != null, deadline or 0
@@ -299,7 +297,7 @@ fn follow_redirect(
 	client NativeHttpClient, var hop HopState, first_url HttpUrl, fields HttpHeaders,
 	sent SentHop
 ) Bool! {
-	max_redirects := msstd_curl_client_max_redirects(client).to_uint64()
+	max_redirects := client_max_redirects(client).to_uint64()
 	if max_redirects == 0 { return ok(false) }
 
 	redirect := redirect_of(sent, hop.method)

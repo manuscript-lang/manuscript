@@ -219,13 +219,14 @@ bool el_apply(ElCx *cx, ElState *state, const MirInst *inst) {
     if (mir_is_scope_mark(inst, MSM_DISOWN)) return apply_disown(cx, state, inst->args[0]);
     if (mir_is_scope_mark(inst, MSM_UNPIN)) return apply_unpin(cx, state, inst->args[0]);
     return apply_mark(cx, state, inst);
-  case MOP_ScopeOwn: {
+  case MOP_Scope: {
+    if (mir_is_scope_op(inst, MSO_END)) { apply_scope_end(cx, state, inst); return true; }
+    if (!mir_is_scope_op(inst, MSO_OWN)) break;
     const MirValue value = inst->args[0];
     if (!el_get(state, value, &kind)) el_push(cx, state, value, EL_LIVE);
     else if (kind == EL_MOVED && (el_is_slot_owner(cx, value) || el_vflag(cx, value, EL_F_DISOWN_MOVE))) el_set(cx, state, value, EL_LIVE);
     return true;
   }
-  case MOP_ScopeEnd: apply_scope_end(cx, state, inst); return true;
   default: break;
   }
   if (mir_release_alt(inst) && el_get(state, inst->args[0], &kind) && el_is_part(kind)) {
@@ -314,7 +315,7 @@ static bool walk_block(ElCx *cx, uint32_t block, ElState *state) {
   const MirBlockData *data = &cx->f->blocks.ptr[block];
   size_t last_end = data->insts.len;
   for (size_t i = data->insts.len; i-- > 0 && last_end == data->insts.len;) {
-    last_end = data->insts.ptr[i].op == MOP_ScopeEnd ? i : last_end;
+    last_end = mir_is_scope_op(&data->insts.ptr[i], MSO_END) ? i : last_end;
   }
   const bool leaves = data->term.kind == MT_RET &&
                       (data->term.value == MIR_NONE || !mir_needs_drop(cx->m, mir_value_ty(cx->f, data->term.value)));
@@ -368,7 +369,7 @@ static MirBits named_values(MsArena *ma, const MirFunc *func) {
     const uint32_t stamp = (uint32_t)b + 1;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *inst = &insts->ptr[i];
-      const bool marker = inst->op == MOP_ScopeOwn || (inst->op == MOP_ScopeMark && !mir_is_scope_mark(inst, MSM_DISOWN)) ||
+      const bool marker = mir_is_scope_op(inst, MSO_OWN) || (inst->op == MOP_ScopeMark && !mir_is_scope_mark(inst, MSM_DISOWN)) ||
                           inst->op == MOP_AltView || inst->op == MOP_AltPlain;
       for (uint32_t a = 0; a < inst->nargs; a++) {
         if (mir_is_scope_mark(inst, MSM_DISOWN)) here[inst->args[a]] = stamp;
@@ -402,14 +403,14 @@ static void own_implicit(const ElCx *cx, MirModule *module, MirFunc *func, const
     for (size_t i = 0; i < old.len; i++) {
       const MirInst inst = old.ptr[i];
       mir_inst_list_push(&fresh, inst);
-      if (inst.op == MOP_ScopeBegin) current = (int64_t)inst.imm.a;
-      else if (inst.op == MOP_ScopeEnd) current = el_parent_scope(cx, (int64_t)inst.imm.a);
+      if (mir_is_scope_op(&inst, MSO_BEGIN)) current = (int64_t)inst.imm.a;
+      else if (mir_is_scope_op(&inst, MSO_END)) current = el_parent_scope(cx, (int64_t)inst.imm.a);
       MirMode mode = MM_BORROW;
       if (current < 0 || inst.res == MIR_NONE || mir_bits_test(&named, inst.res) ||
           !mir_needs_drop(module, mir_value_ty(func, inst.res)) || !mir_result_mode(module, func, &old.ptr[i], &mode) ||
           mode != MM_MOVE) continue;
       const MirValue arg = inst.res;
-      mir_inst_list_push(&fresh, mir_inst(MOP_ScopeOwn, (MirImm){.tag = MI_SCOPE, .a = (uint32_t)current, .b = 0},
+      mir_inst_list_push(&fresh, mir_inst(MOP_Scope, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = (uint32_t)current, .b = 0},
                                           MIR_NONE, inst.loc, mir_args_copy(module, &arg, 1), 1));
     }
     mir_block_set_insts(&func->blocks.ptr[b], &fresh);
@@ -430,7 +431,7 @@ static void read_scopes(ElCx *cx, const MirFunc *func) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *in = &insts->ptr[i];
-      if ((in->op == MOP_ScopeBegin || in->op == MOP_ScopeOwn || in->op == MOP_ScopeEnd) && in->imm.a + 1 > top) {
+      if ((mir_is_scope_op(in, MSO_BEGIN) || mir_is_scope_op(in, MSO_OWN) || mir_is_scope_op(in, MSO_END)) && in->imm.a + 1 > top) {
         top = in->imm.a + 1;
       }
     }
@@ -442,7 +443,7 @@ static void read_scopes(ElCx *cx, const MirFunc *func) {
   for (size_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].op == MOP_ScopeBegin) cx->parent[insts->ptr[i].imm.a] = (int64_t)insts->ptr[i].imm.b - 1;
+      if (mir_is_scope_op(&insts->ptr[i], MSO_BEGIN)) cx->parent[insts->ptr[i].imm.a] = (int64_t)insts->ptr[i].imm.b - 1;
     }
   }
 }
@@ -478,7 +479,7 @@ static bool defined_before_every_end(ElCx *cx, const MirBlock *order, uint32_t n
   for (size_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].op == MOP_ScopeEnd && (int64_t)insts->ptr[i].imm.a == scope) {
+      if (mir_is_scope_op(&insts->ptr[i], MSO_END) && (int64_t)insts->ptr[i].imm.a == scope) {
         if (!mir_dominates(*idom, def, (MirBlock)b)) return false;
         break;
       }
@@ -533,7 +534,7 @@ static void el_tags(ElCx *cx, const MirBlock *order, uint32_t norder, const MirP
           *entry = (DisownAt){.block = (MirBlock)b, .next = disowns[inst->args[0]]};
           disowns[inst->args[0]] = entry;
         }
-      } else if (inst->op == MOP_ScopeOwn) {
+      } else if (mir_is_scope_op(inst, MSO_OWN)) {
         const MirValue value = inst->args[0];
         const int64_t scope = inst->imm.a, kind = inst->imm.b;
         if (el_tagged(cx, value)) {
@@ -671,7 +672,7 @@ static bool block_states(ElCx *cx, const MirBlock *order, uint32_t norder, ElSta
     const MirInstList *insts = &cx->f->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *in = &insts->ptr[i];
-      if (in->op == MOP_ScopeOwn) el_set_vflag(cx, in->args[0], el_vflag(cx, in->args[0], EL_F_SEEN) ? EL_F_REOWNED : EL_F_SEEN);
+      if (mir_is_scope_op(in, MSO_OWN)) el_set_vflag(cx, in->args[0], el_vflag(cx, in->args[0], EL_F_SEEN) ? EL_F_REOWNED : EL_F_SEEN);
       else if (mir_is_scope_mark(in, MSM_UNPIN)) { el_set_vflag(cx, in->args[0], EL_F_UNPINNED); any_unpinned = true; }
     }
   }

@@ -395,7 +395,7 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
     for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *inst = &func->blocks.ptr[bi].insts.ptr[ii];
-      if (inst->op == MOP_StrLit && inst->res != MIR_NONE) literal[inst->res] = true;
+      if (mir_lit_str(inst) && inst->res != MIR_NONE) literal[inst->res] = true;
     }
   }
   bool any_remap = false;

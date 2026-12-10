@@ -180,7 +180,7 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
   };
   cl_fn *f = cx->fb;
   for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
-    if (OVERFLOWS[i].op != (MirOp)inst->op) continue;
+    if (OVERFLOWS[i].op != mir_key(inst)) continue;
     cl_ovf_result r = cl_ovf(f, OVERFLOWS[i].cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
     clx_set(cx, inst->res, 0, r.result);
     int64_t lo = 0, hi = 0;
@@ -189,10 +189,10 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
   }
   const int64_t w = inst->imm.tag == MI_INT ? inst->imm.i : 8;
   const uint32_t bits = w == 1 || w == 2 || w == 4 ? (uint32_t)w * 8 : 64;
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_UDivChk:
   case MOP_URemChk: {
-    const bool is_div = inst->op == MOP_UDivChk;
+    const bool is_div = mir_key(inst) == MOP_UDivChk;
     cl_val zero = cl_icmp(f, CL_EQ, clx_arg(cx, inst, 1), clx_const(cx, 0));
     cl_val div = cl_select(f, zero, clx_const(cx, 1), clx_arg(cx, inst, 1));
     clx_set(cx, inst->res, 0, is_div ? cl_udiv(f, clx_arg(cx, inst, 0), div) : cl_urem(f, clx_arg(cx, inst, 0), div));
@@ -306,7 +306,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   const Binary kinded = {(MirOp)inst->op, inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : inst->op == MOP_Shift ? SHIFT_OPS[inst->imm.a] : CL_FADD,
                          inst->op == MOP_FBin};
   const Binary *bin = inst->op == MOP_FBin || inst->op == MOP_Shift ? &kinded : NULL;
-  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == (MirOp)inst->op) bin = &BINARIES[i];
+  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == mir_key(inst)) bin = &BINARIES[i];
   if (bin != NULL) {
     cl_val v = cl_binary(cx->fb, bin->cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
     if (bin->is_float && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
@@ -386,10 +386,11 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;
-  case MOP_BytesLit:
+  case MOP_Lit:
   case MOP_ConstView: {
+    if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i;
-    const bool is_bytes = inst->op == MOP_BytesLit;
+    const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
     if (count == 0) {
       for (uint32_t l = 0; l < 3; l++) clx_set(cx, inst->res, l, clx_const(cx, 0));

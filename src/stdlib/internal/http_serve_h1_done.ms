@@ -37,7 +37,7 @@ import (
 	serve_drain_peer,
 	swap_dec,
 	swap_staged from "@std/internal/http_serve_types.ms",
-	msstd_net_connection_close from "@std/internal/net.ms",
+	msstd_net_handle_close from "@std/internal/net.ms",
 )
 
 // Closes the connection a handler took over, once the request is done with it.
@@ -46,7 +46,7 @@ fn close_hijacked(conn Ptr[Void]) Void {
 	if not hij.is_ok() { return }
 
 	hc := hij.get()
-	if hc != null { msstd_net_connection_close(hc) }
+	if hc != null { msstd_net_handle_close(hc) }
 }
 
 // Drops the decoded body bytes nobody read.

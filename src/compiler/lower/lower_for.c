@@ -134,7 +134,7 @@ static bool source_list(LowerFn *fn, const MsExpr *iter, ForSource *src) {
     const MirTy cty = mir_ty_type(fn->cx->module, src->cursor_type);
     src->slot = mir_b_slot(&fn->b, cty);
     mir_b_put(&fn->b, src->slot, mir_b_emit2(&fn->b, MOP_TypeNew, list, mir_b_iconst(&fn->b, 0), mir_imm_type(src->cursor_type), cty));
-    (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, src->slot, (MirImm){.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_Scope, src->slot, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
     src->cursor = true;
   } else if (moved && !fresh) fn_own(fn, fn_scope(fn), list);
   return true;
@@ -305,7 +305,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     if (owns) {
       const uint32_t close = lower_drop_thunk(fn->cx, "drop", ity);
       if (close == MIR_NONE) return fn_fail(fn, "the iterator close function was not built");
-      (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, (MirImm){.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
+      (void)mir_b_emit1(&fn->b, MOP_Scope, slot, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
     }
   }
   const MirBlock head = mir_b_new_block(&fn->b), body = mir_b_new_block(&fn->b), done = mir_b_new_block(&fn->b), exit = mir_b_new_block(&fn->b);

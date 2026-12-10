@@ -337,8 +337,8 @@ bool fn_closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked, bool in_sl
 
 static MirValue own_slot_in(LowerFn *fn, uint32_t scope, MirTy ty, MirValue value, uint32_t silent) {
   const MirValue slot = mir_b_slot_with(&fn->b, ty, value, fn_drops(fn, ty));
-  const MirImm own = {.tag = MI_SCOPE, .a = scope, .b = silent + 2, .c = fn->bind_scope != 0 && scope + 1 != fn->bind_scope ? 1u : 0u};
-  (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, own, MIR_NONE);
+  const MirImm own = {.tag = MI_SCOPE, .i = MSO_OWN, .a = scope, .b = silent + 2, .c = fn->bind_scope != 0 && scope + 1 != fn->bind_scope ? 1u : 0u};
+  (void)mir_b_emit1(&fn->b, MOP_Scope, slot, own, MIR_NONE);
   for (uint32_t d = fn->nopen; d > 0; d--) if (fn->open[d - 1] == scope) { fn->open_closes[d - 1] = ++fn->own_seq; break; }
   return slot;
 }

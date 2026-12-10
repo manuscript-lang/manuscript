@@ -56,7 +56,7 @@ static void sf_set_def(SfEnv *e, MirValue r, uint8_t op, MirValue a0, MirValue a
 
 /* Records what defines `i`'s result; the address of a field also keeps which field, where a constant keeps its bits. */
 static void sf_note_def(SfEnv *e, const MirInst *i) {
-  sf_set_def(e, i->res, i->op, i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
+  sf_set_def(e, i->res, (uint8_t)mir_key(i), i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
   if (i->op == MOP_PtrField) e->vals[i->res].bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
 }
 
@@ -189,10 +189,9 @@ static bool sf_alias_to(SfFold *fold, const MirInst *inst, MirValue v) {
 
 static bool sf_set_op(SfFold *fold, MirInst *inst, MirOp op, MirValue a0, MirValue a1, uint32_t nargs, MirImm imm) {
   const MirValue args[2] = {a0, a1};
-  inst->op = (uint8_t)op;
+  mir_set_op(inst, op, imm);
   inst->args = mir_args_copy(fold->env->m, args, nargs);
   inst->nargs = nargs;
-  inst->imm = imm;
   fold->changed = true;
   return true;
 }
@@ -203,15 +202,15 @@ static bool sf_arith_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   int64_t p = 0, q = 0;
   if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
     int64_t r = 0;
-    return sf_int_op((MirOp)inst->op, inst->imm.a, p, q, &r) && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
+    return sf_int_op(mir_key(inst), inst->imm.a, p, q, &r) && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
   }
-  if (inst->op == MOP_IAdd || inst->op == MOP_IAddChk) {
+  if (mir_key(inst) == MOP_IAdd || mir_key(inst) == MOP_IAddChk) {
     return sf_ci_is(e, y, 0) ? sf_alias_to(fold, inst, x) : true;
   }
-  if (inst->op == MOP_ISub || inst->op == MOP_ISubChk) {
+  if (mir_key(inst) == MOP_ISub || mir_key(inst) == MOP_ISubChk) {
     if (sf_ci_is(e, y, 0)) { return sf_alias_to(fold, inst, x); }
     const SfVal *d = sf_def(e, y);
-    if (inst->op == MOP_ISub && sf_ci_is(e, x, 0) && d != NULL && d->op == MOP_ISub && sf_ci_is(e, d->a0, 0)) {
+    if (mir_key(inst) == MOP_ISub && sf_ci_is(e, x, 0) && d != NULL && d->op == MOP_ISub && sf_ci_is(e, d->a0, 0)) {
       return sf_alias_to(fold, inst, d->a1); /* 0 - (0 - v) */
     }
     return x == y ? sf_set_int(fold, inst, 0) : true;
@@ -219,7 +218,7 @@ static bool sf_arith_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   if (sf_ci_is(e, y, 1)) { return sf_alias_to(fold, inst, x); }
   if (sf_ci_is(e, y, 0)) { return sf_set_int(fold, inst, 0); }
   int64_t c = 0;
-  if (inst->op == MOP_IMul && sf_ci(e, y, &c) && sf_is_pow2(c)) {
+  if (mir_key(inst) == MOP_IMul && sf_ci(e, y, &c) && sf_is_pow2(c)) {
     const MirValue k = sf_mk_const(e, out, e->f->values.ptr[x], __builtin_ctzll((uint64_t)c), inst->loc);
     return sf_set_op(fold, inst, MOP_Shift, x, k, 2, mir_imm_kind(MSH_SHL));
   }
@@ -229,16 +228,16 @@ static bool sf_arith_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
 static bool sf_div_rule(SfFold *fold, MirInst *inst) {
   SfEnv *e = fold->env;
   const MirValue x = inst->args[0], y = inst->args[1];
-  const bool div = inst->op == MOP_SDiv || inst->op == MOP_SDivChk;
+  const bool div = mir_key(inst) == MOP_SDiv || mir_key(inst) == MOP_SDivChk;
   int64_t p = 0, q = 0;
   if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
     int64_t r = 0;
-    return sf_int_op((MirOp)inst->op, inst->imm.a, p, q, &r) && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
+    return sf_int_op(mir_key(inst), inst->imm.a, p, q, &r) && sf_in_type(e, inst, r) ? sf_set_int(fold, inst, r) : true;
   }
   if (!sf_ci(e, y, &q)) { return true; }
-  if (q == -1 && inst->op == MOP_SRemChk) { return sf_set_int(fold, inst, 0); }
+  if (q == -1 && mir_key(inst) == MOP_SRemChk) { return sf_set_int(fold, inst, 0); }
   if (q == 1) { return div ? sf_alias_to(fold, inst, x) : sf_set_int(fold, inst, 0); }
-  return q != 0 && q != -1 && (inst->op == MOP_SDivChk || inst->op == MOP_SRemChk)
+  return q != 0 && q != -1 && (mir_key(inst) == MOP_SDivChk || mir_key(inst) == MOP_SRemChk)
              ? sf_set_op(fold, inst, div ? MOP_SDiv : MOP_SRem, x, y, 2, (MirImm){0})
              : true;
 }
@@ -248,21 +247,21 @@ static bool sf_bit_rule(SfFold *fold, MirInst *inst, bool is_bool) {
   const MirValue x = inst->args[0], y = inst->args[1];
   int64_t p = 0, q = 0;
   if (sf_ci(e, x, &p) && sf_ci(e, y, &q)) {
-    const int64_t r = inst->op == MOP_And ? (p & q) : inst->op == MOP_Or ? (p | q) : (p ^ q);
+    const int64_t r = mir_key(inst) == MOP_And ? (p & q) : mir_key(inst) == MOP_Or ? (p | q) : (p ^ q);
     return is_bool ? sf_set_bool(fold, inst, (r & 1) == 1) : sf_set_int(fold, inst, r);
   }
   if (x == y) {
-    return inst->op == MOP_Xor ? sf_set_const_inst(fold, inst, is_bool ? SFK_BOOL : SFK_INT, 0)
+    return mir_key(inst) == MOP_Xor ? sf_set_const_inst(fold, inst, is_bool ? SFK_BOOL : SFK_INT, 0)
                                : sf_alias_to(fold, inst, x);
   }
   const int64_t ones = is_bool ? 1 : -1;
   if (!sf_ci(e, y, &q)) { return true; }
-  if (inst->op == MOP_And && q == 0) { return sf_set_const_inst(fold, inst, is_bool ? SFK_BOOL : SFK_INT, 0); }
-  if ((inst->op == MOP_And && q == ones) || ((inst->op == MOP_Or || inst->op == MOP_Xor) && q == 0)) {
+  if (mir_key(inst) == MOP_And && q == 0) { return sf_set_const_inst(fold, inst, is_bool ? SFK_BOOL : SFK_INT, 0); }
+  if ((mir_key(inst) == MOP_And && q == ones) || ((mir_key(inst) == MOP_Or || mir_key(inst) == MOP_Xor) && q == 0)) {
     return sf_alias_to(fold, inst, x);
   }
-  if (inst->op == MOP_Xor && q == 1 && is_bool) { return sf_set_op(fold, inst, MOP_Not, x, 0, 1, (MirImm){0}); }
-  if (inst->op == MOP_Or && q == ones) { return is_bool ? sf_set_bool(fold, inst, true) : sf_set_int(fold, inst, -1); }
+  if (mir_key(inst) == MOP_Xor && q == 1 && is_bool) { return sf_set_op(fold, inst, MOP_Not, x, 0, 1, (MirImm){0}); }
+  if (mir_key(inst) == MOP_Or && q == ones) { return is_bool ? sf_set_bool(fold, inst, true) : sf_set_int(fold, inst, -1); }
   return true;
 }
 
@@ -333,7 +332,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   SfEnv *e = fold->env;
   const bool is_bool = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_BOOL;
   int64_t p = 0, q = 0;
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_IAdd: case MOP_ISub: case MOP_IMul: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
     return sf_arith_rule(fold, out, inst);
   case MOP_SDiv: case MOP_SRem: case MOP_SDivChk: case MOP_SRemChk:
@@ -343,7 +342,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   case MOP_Shift: {
     int64_t r = 0;
     if (sf_ci(e, inst->args[0], &p) && sf_ci(e, inst->args[1], &q)) {
-      return sf_int_op((MirOp)inst->op, inst->imm.a, p, q, &r) ? sf_set_int(fold, inst, r) : true;
+      return sf_int_op(mir_key(inst), inst->imm.a, p, q, &r) ? sf_set_int(fold, inst, r) : true;
     }
     return sf_ci(e, inst->args[1], &q) && (q & 63) == 0 ? sf_alias_to(fold, inst, inst->args[0]) : true;
   }
@@ -387,7 +386,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return sf_alias_to(fold, inst, sf_value_at(e, out, inst->args[0], inst->loc));
   case MOP_FaultSite: {
     const SfVal *d = sf_def(e, inst->args[0]);
-    return d != NULL && (mir_op_info[d->op].effects & MIR_E_FAULTS) == 0 ? sf_set_bool(fold, inst, false) : true;
+    return d != NULL && (mir_key_effects((MirOp)d->op) & MIR_E_FAULTS) == 0 ? sf_set_bool(fold, inst, false) : true;
   }
   default:
     return true;
@@ -401,7 +400,7 @@ static bool sf_canonical_order(const SfEnv *e, MirInst *inst) {
       (inst->args[1] < e->cap && e->vals[inst->args[1]].kind != SFK_NONE)) {
     return false;
   }
-  const bool commutes = opt_op_commutative(inst->op, &inst->imm);
+  const bool commutes = opt_op_commutative(inst);
   if (!commutes && !(inst->op == MOP_ICmp && inst->imm.tag == MI_CC)) {
     return false;
   }

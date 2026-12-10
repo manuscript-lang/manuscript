@@ -102,20 +102,20 @@ static const MvtRule mvt_cast_rules[MCA_COUNT] = {
 };
 
 /* The operand-free rule of each kind of constant, by its immediate tag. */
+static const MvtRule mvt_str_lit = R0(MI_STR, MT_STR);
 static const MvtRule mvt_float_const = R0(MI_FLOAT, MT_ANY_FLT), mvt_bool_const = R0(MI_BOOL, MT_BOOL), mvt_void_const = R0(0, MT_VOID);
+
+/* The operands and result of each `ibin` kind (And, Or and Xor also take bools) and of every `ibin.chk` kind. */
+static const MvtRule mvt_ibin_int = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0), mvt_ibin_bits = R2(MI_KIND, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0);
 
 static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_Const] = R_C,
-  [MOP_Undef] = R0(0, MT_ANY), [MOP_StrLit] = R0(MI_STR, MT_STR),
-  [MOP_BytesLit] = R_C, [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IAdd] = R_I2, [MOP_ISub] = R_I2,
-  [MOP_IMul] = R_I2, [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
-  [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
-  [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
-  [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
+  [MOP_Undef] = R0(0, MT_ANY), [MOP_Lit] = R_C,
+  [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IBin] = R_C, [MOP_IBinChk] = R_C,
+  [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
   [MOP_Conv] = R_C, [MOP_Cast] = R_C,
-  [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
-  [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shift] = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0),
-  [MOP_UMulHi] = R_I2, [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
+  [MOP_Shift] = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0),
+  [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
   [MOP_BitCount] = R1(MI_KIND, MT_INT, MT_INT),
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
   [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
@@ -144,9 +144,9 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
   [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR), [MOP_PtrAlt] = R1(MI_ALTFIELD, MT_PTR, MT_PTR),
   [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrOf] = R1(0, MT_ANY, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
-  [MOP_Call] = R_C, [MOP_StackNear] = R_C, [MOP_ScopeOwn] = R_C,
+  [MOP_Call] = R_C, [MOP_StackNear] = R_C, [MOP_Scope] = R_C,
   [MOP_TypeDesc] = R0(MI_TY, MT_PTR), [MOP_Shape] = R0(MI_TY, MT_PTR), [MOP_FuncAddr] = R0(MI_FUNC, MT_PTR),
-  [MOP_DepthEnter] = R0(0, MT_NO_RES), [MOP_ScopeBegin] = R0(MI_SCOPE, MT_NO_RES), [MOP_ScopeEnd] = R0(MI_SCOPE, MT_NO_RES),
+  [MOP_DepthEnter] = R0(0, MT_NO_RES),
   [MOP_ScopeMark] = R1(MI_INT, MT_ANY, MT_NO_RES),
 };
 
@@ -282,7 +282,9 @@ static const char *mvt_custom(const MvtCx *c) {
   const MirVtable *vt = NULL;
   MirTy elem = 0;
   switch ((MirOp)c->in->op) {
-  case MOP_BytesLit: MVT_TRY(mvt_arity(c, 0));
+  case MOP_Lit:
+    if (im->tag == MI_STR) { return mvt_table(c, &mvt_str_lit); }
+    MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->blobs.len && mvt_res_is(c, MIR_BYTES), "bad bytes literal");
   case MOP_Const:
     if (im->tag == MI_FLOAT) { return mvt_table(c, &mvt_float_const); }
@@ -291,6 +293,9 @@ static const char *mvt_custom(const MvtCx *c) {
     MVT_TRY(mvt_arity(c, 0));
     return mvt_want(c->has_res && im->tag == MI_INT && (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)),
                     "bad integer constant");
+  case MOP_IBin: case MOP_IBinChk:
+    if (im->tag != MI_KIND || !mir_kind_valid((MirOp)c->in->op, im->a)) { return "bad operation kind"; }
+    return mvt_table(c, c->in->op == MOP_IBin && (im->a == MIB_AND || im->a == MIB_OR || im->a == MIB_XOR) ? &mvt_ibin_bits : &mvt_ibin_int);
   case MOP_Cast:
     if (im->tag != MI_KIND || !mir_kind_valid(MOP_Cast, im->a)) { return "bad operation kind"; }
     if (im->a == MCA_FBITS || im->a == MCA_BITSF ? im->i != 32 && im->i != 64 : im->i != 0) { return "bad float width"; }
@@ -431,8 +436,10 @@ static const char *mvt_custom(const MvtCx *c) {
   }
   case MOP_StackNear: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && im->i >= 0 && mvt_res_is(c, MIR_BOOL), "bad stack.near");
-  case MOP_ScopeOwn: MVT_TRY(mvt_arity(c, 1));
-    if (im->tag != MI_SCOPE || c->has_res) { return "bad scope.own marker"; }
+  case MOP_Scope:
+    if (im->tag != MI_SCOPE || c->has_res || im->i < MSO_BEGIN || im->i > MSO_END) { return "bad scope marker"; }
+    if (im->i != MSO_OWN) { return mvt_arity(c, 0); }
+    MVT_TRY(mvt_arity(c, 1));
     return (im->b >= 2 && mvt_t(c, 0) == MIR_PTR) ? NULL : mvt_want(mvt_drop(c, mvt_t(c, 0)), "bad scope.own operand");
   default: return "missing custom type rule";
   }

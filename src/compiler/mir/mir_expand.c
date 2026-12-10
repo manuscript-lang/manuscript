@@ -8,7 +8,7 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 }
 
 static bool expands(const MirModule *module, const MirInst *inst) {
-  const MirOp op = (MirOp)inst->op;
+  const MirOp op = mir_key(inst);
   return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListAddr || op == MOP_ListPush ||
          op == MOP_BoundsChk || op == MOP_NarrowChk || op == MOP_SDivChk || op == MOP_SRemChk;
 }
@@ -447,8 +447,8 @@ static void expand_func(Expander *e) {
     uint32_t count = 0;
     for (size_t k = 0; k < old.ptr[i].insts.len; k++) {
       const MirInst *inst = &old.ptr[i].insts.ptr[k];
-      const uint32_t more = continuations((MirOp)inst->op, e->checks) + (push_put(e, &old.ptr[i], k) ? 1 : 0);
-      const bool exits = (inst->op == MOP_SDivChk || more == 1) && site_of(e, inst) != NULL;
+      const uint32_t more = continuations(mir_key(inst), e->checks) + (push_put(e, &old.ptr[i], k) ? 1 : 0);
+      const bool exits = (mir_key(inst) == MOP_SDivChk || more == 1) && site_of(e, inst) != NULL;
       count += exits ? (more + 1u) : more;
     }
     clear_block_sites(e, &old.ptr[i]);
@@ -473,8 +473,8 @@ static void expand_func(Expander *e) {
       else if (inst->op == MOP_ListPush) expand_push(e, inst, &cur);
       else if (inst->op == MOP_BoundsChk) expand_index_check(e, inst, &cur, true);
       else if (inst->op == MOP_NarrowChk) expand_narrow(e, inst, &cur);
-      else if (inst->op == MOP_SDivChk) expand_sdiv(e, inst, &cur);
-      else if (inst->op == MOP_SRemChk) expand_srem(e, inst, &cur);
+      else if (mir_key(inst) == MOP_SDivChk) expand_sdiv(e, inst, &cur);
+      else if (mir_key(inst) == MOP_SRemChk) expand_srem(e, inst, &cur);
       else if (expands(e->module, inst)) expand_index_check(e, inst, &cur, false);
       else mir_inst_list_push(&cur.insts, *inst);
     }
@@ -509,8 +509,8 @@ bool mir_expand(MirModule *module, bool checks) {
           MirInst *inst = &insts->ptr[ii];
           int64_t lo = 0, hi = 0;
           for (size_t k = 0; k < MS_COUNT_OF(chk_to_wrap); k++) {
-            if (inst->op == chk_to_wrap[k][0] && !mir_sized_result_range(module, func, inst, &lo, &hi)) {
-              inst->op = (uint8_t)chk_to_wrap[k][1];
+            if (mir_key(inst) == chk_to_wrap[k][0] && !mir_sized_result_range(module, func, inst, &lo, &hi)) {
+              mir_set_op(inst, chk_to_wrap[k][1], inst->imm);
               break;
             }
           }

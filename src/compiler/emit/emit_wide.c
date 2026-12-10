@@ -594,10 +594,11 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %%v%u, i1 false)\n", to, from, inst->args[2]);
     return true;
   }
-  case MOP_BytesLit:
+  case MOP_Lit:
   case MOP_ConstView: {
+    if (mir_lit_str(inst)) { *handled = false; return true; }
     uint32_t id = (uint32_t)inst->imm.i;
-    bool is_bytes = inst->op == MOP_BytesLit;
+    bool is_bytes = mir_lit_bytes(inst);
     uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
     if (count == 0) {
       ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n  %%v%u.1 = add i64 0, 0\n  %%v%u.2 = add i64 0, 0\n",

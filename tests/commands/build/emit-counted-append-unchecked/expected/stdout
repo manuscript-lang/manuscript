@@ -27,7 +27,7 @@ b2():
   %3: int = leaf.len %1 !0:12:20
   drop %1 !0:12:20
   %4: uint64 = conv %3 !0:12:20
-  %5: str = str "\n" !0:12:20:1
+  %5: str = lit "\n" !0:12:20:1
   %6: str = clone %5 !0:12:20:1
   %7: void = call @print[UInt64] (%4, %6) !0:12:5
   drop %6 !0:12:5
@@ -42,7 +42,7 @@ b4():
 
 fn @fill(%0: int) -> bytes !0:0:0 {
 b0:
-  %1: bytes = bytes 0 !0:4:15
+  %1: bytes = lit 0 !0:4:15
   %2: bytes = clone %1 !0:4:15
   %3: ptr = slot bytes !0:4:15
   put %3, %2 !0:4:15
@@ -56,7 +56,7 @@ b1(%8: int):
   br_if %9, b2(), b8() !0:5:5
 b2():
   %10: int = const 251 !0:6:9
-  %11: int = srem %8, %10 !0:6:9
+  %11: int = ibin.srem %8, %10 !0:6:9
   %12: opt<uint8> = cast.inarrow.opt %11 !0:6:31
   %13: int = alt.tag %12 !0:6:31
   %14: bool = icmp.ne %13, %4 !0:6:31
@@ -80,7 +80,7 @@ b6():
   %25: bytes = undef !0:6:13
   ret %25 !0:6:13
 b7():
-  %26: int = iadd %8, %5 !0:5:5
+  %26: int = ibin.add %8, %5 !0:5:5
   br b1(%26) !0:5:5
 b8():
   %27: bytes = take bytes %3 !0:8:5
@@ -158,7 +158,7 @@ b2():
   %13: int = const 8
   %14: ptr = ptr.add %0, %13
   %15: int = const 1
-  %16: int = iadd %5, %15
+  %16: int = ibin.add %5, %15
   store %14, %16
   ret
 }
