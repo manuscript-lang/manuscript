@@ -1,6 +1,8 @@
 /* compiler/mir/mir_module.c: MIR modules, functions, types, shared pass helpers, and backend queries. */
 #include "compiler/mir/mir_internal.h"
 
+#include <math.h>
+
 #include "base/fatal.h"
 #include "base/hash.h"
 
@@ -9,6 +11,57 @@ const MirOpInfo mir_op_info[MOP_COUNT] = {
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
 };
+
+static const char *const fbin_names[] = {
+#define X(id, name) name,
+    MIR_FBIN_LIST(X)
+#undef X
+};
+static const char *const fun_names[] = {
+#define X(id, name) name,
+    MIR_FUN_LIST(X)
+#undef X
+};
+static const char *const bitcount_names[] = {
+#define X(id, name) name,
+    MIR_BITCOUNT_LIST(X)
+#undef X
+};
+
+static uint32_t kind_count(MirOp op) {
+  return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_BitCount ? MBC_COUNT : 0;
+}
+
+bool mir_kind_valid(MirOp op, uint32_t kind) {
+  return kind < kind_count(op);
+}
+
+const char *mir_kind_name(MirOp op, uint32_t kind) {
+  if (!mir_kind_valid(op, kind)) return "?";
+  return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : bitcount_names[kind];
+}
+
+double mir_fbin_eval(MirFBin kind, double a, double b) {
+  switch (kind) {
+  case MFB_ADD: return a + b;
+  case MFB_SUB: return a - b;
+  case MFB_MUL: return a * b;
+  case MFB_DIV: return a / b;
+  default: return 0;
+  }
+}
+
+double mir_fun_eval(MirFUn kind, double a) {
+  switch (kind) {
+  case MFU_NEG: return -a;
+  case MFU_SQRT: return sqrt(a);
+  case MFU_ABS: return fabs(a);
+  case MFU_FLOOR: return floor(a);
+  case MFU_CEIL: return ceil(a);
+  case MFU_TRUNC: return trunc(a);
+  default: return 0;
+  }
+}
 
 static const MirTyKind builtin_kinds[MIR_BUILTIN_TYPES] = {
     MK_VOID,  MK_BOOL,   MK_INT,    MK_FLOAT,  MK_STR,    MK_BYTES,  MK_PTR,   MK_INT8,

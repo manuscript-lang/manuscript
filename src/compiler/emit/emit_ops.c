@@ -396,30 +396,33 @@ static bool is_float32(EmitCx *cx, MirValue v) {
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (emit_narrow_inst(cx, inst)) return true;
-  static const struct { const char *mnemonic; MirOp op; bool masked; } BINARIES[] = {
+  typedef struct { const char *mnemonic; MirOp op; bool masked; } Binary;
+  static const Binary BINARIES[] = {
       {"add", MOP_IAdd, false},  {"sub", MOP_ISub, false},  {"mul", MOP_IMul, false},
       {"and", MOP_And, false},   {"or", MOP_Or, false},     {"xor", MOP_Xor, false},
       {"shl", MOP_Shl, true},    {"ashr", MOP_Sshr, true},  {"lshr", MOP_Ushr, true},
-      {"fadd", MOP_FAdd, false}, {"fsub", MOP_FSub, false}, {"fmul", MOP_FMul, false},
-      {"fdiv", MOP_FDiv, false}, {"sdiv", MOP_SDiv, false}, {"srem", MOP_SRem, false},
+      {"sdiv", MOP_SDiv, false}, {"srem", MOP_SRem, false},
   };
-  for (size_t i = 0; i < MS_COUNT_OF(BINARIES); i++) {
-    if (BINARIES[i].op != (MirOp)inst->op) continue;
+  static const char *const FBIN_MNEMONICS[MFB_COUNT] = {"fadd", "fsub", "fmul", "fdiv"}; /* by MirFBin */
+  const Binary float_binary = {inst->op == MOP_FBin ? FBIN_MNEMONICS[inst->imm.a] : NULL, MOP_FBin, false};
+  const Binary *bin = inst->op == MOP_FBin ? &float_binary : NULL;
+  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == (MirOp)inst->op) bin = &BINARIES[i];
+  if (bin != NULL) {
     const char *type = emit_value_register_type(cx, inst->res);
     uint32_t n = cx->next++;
-    if (BINARIES[i].masked && cx->is_iconst != NULL && cx->is_iconst[inst->args[1]]) {
-      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %lld\n", inst->res, BINARIES[i].mnemonic, type, inst->args[0],
+    if (bin->masked && cx->is_iconst != NULL && cx->is_iconst[inst->args[1]]) {
+      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %lld\n", inst->res, bin->mnemonic, type, inst->args[0],
                          (long long)(cx->iconst[inst->args[1]] & 63));
-    } else if (BINARIES[i].masked) {
+    } else if (bin->masked) {
       ms_strbuild_printf(cx->out, "  %%m%u = and %s %%v%u, 63\n  %%v%u = %s %s %%v%u, %%m%u\n", n, type,
-                         inst->args[1], inst->res, BINARIES[i].mnemonic, type, inst->args[0], n);
+                         inst->args[1], inst->res, bin->mnemonic, type, inst->args[0], n);
     } else if (type[0] == 'd' && is_float32(cx, inst->res)) {
       char src[24];
-      ms_strbuild_printf(cx->out, "  %%t%u = %s double %%v%u, %%v%u\n", n, BINARIES[i].mnemonic, inst->args[0], inst->args[1]);
+      ms_strbuild_printf(cx->out, "  %%t%u = %s double %%v%u, %%v%u\n", n, bin->mnemonic, inst->args[0], inst->args[1]);
       emit_register_name(src, sizeof src, "t", n);
       round_to_float32(cx, inst->res, src);
     } else {
-      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %%v%u\n", inst->res, BINARIES[i].mnemonic, type, inst->args[0], inst->args[1]);
+      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %%v%u\n", inst->res, bin->mnemonic, type, inst->args[0], inst->args[1]);
     }
     return true;
   }
@@ -446,7 +449,6 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  %%v%u = xor %s %%v%u, %s\n", inst->res, type, args[0], type[1] == '1' ? "true" : "1");
     return true;
   }
-  case MOP_FNeg: ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true;
   case MOP_I2F:
   case MOP_U2F: {
     const char *conv = inst->op == MOP_U2F ? "uitofp" : "sitofp";
@@ -476,26 +478,22 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_B2I: ms_strbuild_printf(cx->out, "  %%v%u = zext i1 %%v%u to i64\n", inst->res, args[0]); return true;
   case MOP_INeg: ms_strbuild_printf(cx->out, "  %%v%u = sub i64 0, %%v%u\n", inst->res, args[0]); return true;
-  case MOP_Clz:
-  case MOP_Ctz:
-    ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u, i1 false)\n", inst->res,
-                       inst->op == MOP_Clz ? "ctlz" : "cttz", args[0]);
+  case MOP_BitCount: {
+    static const char *const INTRINSICS[MBC_COUNT] = {"ctlz", "cttz", "ctpop"}; /* by MirBitCount */
+    ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u%s)\n", inst->res, INTRINSICS[inst->imm.a], args[0],
+                       inst->imm.a == MBC_POPCNT ? "" : ", i1 false");
     return true;
-  case MOP_Popcnt: ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.ctpop.i64(i64 %%v%u)\n", inst->res, args[0]); return true;
-  case MOP_FSqrt:
-  case MOP_FAbs:
-  case MOP_FFloor:
-  case MOP_FCeil:
-  case MOP_FTrunc: {
-    static const char *const FNS[] = {"sqrt", "fabs", "floor", "ceil", "trunc"};
-    const char *fn = FNS[inst->op == MOP_FSqrt ? 0 : (inst->op == MOP_FAbs ? 1 : (inst->op == MOP_FFloor ? 2 : (inst->op == MOP_FCeil ? 3 : 4)))];
-    if (inst->op == MOP_FSqrt && is_float32(cx, inst->res)) {
+  }
+  case MOP_FUn: {
+    if (inst->imm.a == MFU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
+    static const char *const FNS[MFU_COUNT] = {NULL, "sqrt", "fabs", "floor", "ceil", "trunc"}; /* by MirFUn */
+    if (inst->imm.a == MFU_SQRT && is_float32(cx, inst->res)) {
       char src[24];
       ms_strbuild_printf(cx->out, "  %%t%u = call double @llvm.sqrt.f64(double %%v%u)\n", n, args[0]);
       emit_register_name(src, sizeof src, "t", n);
       round_to_float32(cx, inst->res, src);
     } else {
-      ms_strbuild_printf(cx->out, "  %%v%u = call double @llvm.%s.f64(double %%v%u)\n", inst->res, fn, args[0]);
+      ms_strbuild_printf(cx->out, "  %%v%u = call double @llvm.%s.f64(double %%v%u)\n", inst->res, FNS[inst->imm.a], args[0]);
     }
     return true;
   }

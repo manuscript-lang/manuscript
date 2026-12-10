@@ -92,8 +92,6 @@ typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 #define R2(imm, a0, a1, res)   {MVT_TABLE, 2, (imm), {(a0), (a1), 0}, (res)}
 #define R3(imm, a0, a1, a2, r) {MVT_TABLE, 3, (imm), {(a0), (a1), (a2)}, (r)}
 #define R_I2                   R2(0, MT_ANY_INT, MT_SAME0, MT_SAME0)
-#define R_F2                   R2(0, MT_ANY_FLT, MT_SAME0, MT_SAME0)
-#define R_F1                   R1(0, MT_ANY_FLT, MT_SAME0)
 #define R_C                    {MVT_CUSTOM, 0, 0, {0, 0, 0}, 0}
 
 static const MvtRule mvt_rules[MOP_COUNT] = {
@@ -108,10 +106,9 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
   [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shl] = R_I2, [MOP_Sshr] = R_I2, [MOP_Ushr] = R_I2,
   [MOP_Rotl] = R_I2, [MOP_Rotr] = R_I2, [MOP_UMulHi] = R_I2, [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
-  [MOP_Clz] = R1(0, MT_INT, MT_INT), [MOP_Ctz] = R1(0, MT_INT, MT_INT), [MOP_Popcnt] = R1(0, MT_INT, MT_INT),
+  [MOP_BitCount] = R1(MI_KIND, MT_INT, MT_INT),
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
-  [MOP_FAdd] = R_F2, [MOP_FSub] = R_F2, [MOP_FMul] = R_F2, [MOP_FDiv] = R_F2, [MOP_FNeg] = R_F1, [MOP_FSqrt] = R_F1,
-  [MOP_FAbs] = R_F1, [MOP_FFloor] = R_F1, [MOP_FCeil] = R_F1, [MOP_FTrunc] = R_F1,
+  [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
   [MOP_I2F] = R1(0, MT_ANY_INT, MT_ANY_FLT), [MOP_U2F] = R1(0, MT_UINT64, MT_ANY_FLT),
   [MOP_FBits] = R1(0, MT_ANY_FLT, MT_INT), [MOP_BitsF] = R1(0, MT_INT, MT_ANY_FLT),
   [MOP_F2IOpt] = R1(0, MT_ANY_FLT, MT_OPT_INT), [MOP_B2I] = R1(0, MT_BOOL, MT_INT), [MOP_Select] = R_C,
@@ -173,6 +170,7 @@ static const char *mvt_table(const MvtCx *c, const MvtRule *r) {
   const MirImm *im = &c->in->imm;
   if (r->imm != 0 && im->tag != r->imm) { return "missing immediate"; }
   if (r->imm == MI_CC && im->a > MCC_GE) { return "bad condition"; }
+  if (r->imm == MI_KIND && !mir_kind_valid((MirOp)c->in->op, im->a)) { return "bad operation kind"; }
   if (r->imm == MI_STR && im->a >= ms_names_count(&c->m->strings)) { return "bad string literal"; }
   if (r->imm == MI_FUNC && im->a >= c->m->funcs.len) { return "bad function"; }
   if (r->imm == MI_FIELD && (im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields)) {

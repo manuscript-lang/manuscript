@@ -295,17 +295,12 @@ static bool sf_icmp_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
 static bool sf_float_rule(SfFold *fold, MirInst *inst) {
   const SfEnv *e = fold->env;
   double p = 0, q = 0;
-  if (inst->op == MOP_FAdd || inst->op == MOP_FSub || inst->op == MOP_FMul || inst->op == MOP_FDiv) {
+  if (inst->op == MOP_FBin) {
     if (!sf_cf(e, inst->args[0], &p) || !sf_cf(e, inst->args[1], &q)) { return true; }
-    return sf_set_float(fold, inst,
-                        inst->op == MOP_FAdd ? p + q : inst->op == MOP_FSub ? p - q :
-                        inst->op == MOP_FMul ? p * q : p / q);
+    return sf_set_float(fold, inst, mir_fbin_eval((MirFBin)inst->imm.a, p, q));
   }
   if (!sf_cf(e, inst->args[0], &p)) { return true; }
-  return sf_set_float(fold, inst,
-                      inst->op == MOP_FNeg ? -p : inst->op == MOP_FSqrt ? sqrt(p) :
-                      inst->op == MOP_FFloor ? floor(p) : inst->op == MOP_FCeil ? ceil(p) :
-                      inst->op == MOP_FTrunc ? trunc(p) : fabs(p));
+  return sf_set_float(fold, inst, mir_fun_eval((MirFUn)inst->imm.a, p));
 }
 
 static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
@@ -359,8 +354,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   }
   case MOP_B2I:
     return sf_ci(e, inst->args[0], &p) ? sf_set_int(fold, inst, p) : true;
-  case MOP_FAdd: case MOP_FSub: case MOP_FMul: case MOP_FDiv: case MOP_FNeg: case MOP_FSqrt:
-  case MOP_FAbs: case MOP_FFloor: case MOP_FCeil: case MOP_FTrunc:
+  case MOP_FBin: case MOP_FUn:
     return sf_float_rule(fold, inst);
   case MOP_FaultSite: {
     const SfVal *d = sf_def(e, inst->args[0]);

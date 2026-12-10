@@ -249,18 +249,21 @@ static cl_val unsigned_to_float32(ClCx *cx, cl_val v) {
 
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const struct { MirOp op; cl_binop cl; bool is_float; } BINARIES[] = {
+  typedef struct { MirOp op; cl_binop cl; bool is_float; } Binary;
+  static const Binary BINARIES[] = {
       {MOP_IAdd, CL_IADD, false}, {MOP_ISub, CL_ISUB, false}, {MOP_IMul, CL_IMUL, false},
       {MOP_And, CL_BAND, false},  {MOP_Or, CL_BOR, false},    {MOP_Xor, CL_BXOR, false},
       {MOP_Shl, CL_ISHL, false},  {MOP_Sshr, CL_SSHR, false}, {MOP_Ushr, CL_USHR, false},
-      {MOP_FAdd, CL_FADD, true},  {MOP_FSub, CL_FSUB, true},  {MOP_FMul, CL_FMUL, true},
-      {MOP_FDiv, CL_FDIV, true},  {MOP_SDiv, CL_SDIV, false}, {MOP_SRem, CL_SREM, false},
+      {MOP_SDiv, CL_SDIV, false}, {MOP_SRem, CL_SREM, false},
       {MOP_Rotl, CL_ROTL, false}, {MOP_Rotr, CL_ROTR, false}, {MOP_UMulHi, CL_UMULHI, false},
   };
-  for (size_t i = 0; i < MS_COUNT_OF(BINARIES); i++) {
-    if (BINARIES[i].op != (MirOp)inst->op) continue;
-    cl_val v = cl_binary(cx->fb, BINARIES[i].cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-    if (BINARIES[i].is_float && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
+  static const cl_binop FBIN_OPS[MFB_COUNT] = {CL_FADD, CL_FSUB, CL_FMUL, CL_FDIV}; /* by MirFBin */
+  const Binary float_binary = {MOP_FBin, inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : CL_FADD, true};
+  const Binary *bin = inst->op == MOP_FBin ? &float_binary : NULL;
+  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == (MirOp)inst->op) bin = &BINARIES[i];
+  if (bin != NULL) {
+    cl_val v = cl_binary(cx->fb, bin->cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
+    if (bin->is_float && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
     clx_set(cx, inst->res, 0, v);
     return true;
   }
@@ -268,12 +271,11 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   cl_val x = inst->nargs > 0 ? clx_arg(cx, inst, 0) : (cl_val){0};
   switch ((MirOp)inst->op) {
   case MOP_Not: clx_set(cx, inst->res, 0, cl_bxor(f, x, cl_iconst(f, clx_value_reg_type(cx, inst->res), 1))); return true;
-  case MOP_FNeg: clx_set(cx, inst->res, 0, cl_fneg(f, x)); return true;
   case MOP_B2I: clx_set(cx, inst->res, 0, cl_cast(f, CL_UEXTEND, CL_I64, x)); return true;
   case MOP_INeg: clx_set(cx, inst->res, 0, cl_ineg(f, x)); return true;
-  case MOP_Clz: clx_set(cx, inst->res, 0, cl_clz(f, x)); return true;
-  case MOP_Ctz: clx_set(cx, inst->res, 0, cl_ctz(f, x)); return true;
-  case MOP_Popcnt: clx_set(cx, inst->res, 0, cl_popcnt(f, x)); return true;
+  case MOP_BitCount:
+    clx_set(cx, inst->res, 0, inst->imm.a == MBC_CLZ ? cl_clz(f, x) : inst->imm.a == MBC_CTZ ? cl_ctz(f, x) : cl_popcnt(f, x));
+    return true;
   case MOP_I2F:
   case MOP_U2F: {
     const cl_castop conv = inst->op == MOP_U2F ? CL_FCVT_FROM_UINT : CL_FCVT_FROM_SINT;
@@ -295,14 +297,11 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
             inst->imm.i == 32 ? cl_cast(f, CL_FPROMOTE, CL_F64, cl_cast(f, CL_BITCAST, CL_F32, cl_cast(f, CL_IREDUCE, CL_I32, x)))
                               : cl_cast(f, CL_BITCAST, CL_F64, x));
     return true;
-  case MOP_FSqrt:
-  case MOP_FAbs:
-  case MOP_FFloor:
-  case MOP_FCeil:
-  case MOP_FTrunc: {
-    cl_unop op = inst->op == MOP_FSqrt ? CL_SQRT : (inst->op == MOP_FAbs ? CL_FABS : (inst->op == MOP_FFloor ? CL_FLOOR : (inst->op == MOP_FCeil ? CL_CEIL : CL_TRUNC)));
-    cl_val v = cl_unary(f, op, x);
-    clx_set(cx, inst->res, 0, inst->op == MOP_FSqrt && is_float32(cx, inst->res) ? round_to_float32(cx, v) : v);
+  case MOP_FUn: {
+    static const cl_unop UNARIES[MFU_COUNT] = {0, CL_SQRT, CL_FABS, CL_FLOOR, CL_CEIL, CL_TRUNC}; /* by MirFUn; NEG has its own call */
+    if (inst->imm.a == MFU_NEG) { clx_set(cx, inst->res, 0, cl_fneg(f, x)); return true; }
+    cl_val v = cl_unary(f, UNARIES[inst->imm.a], x);
+    clx_set(cx, inst->res, 0, inst->imm.a == MFU_SQRT && is_float32(cx, inst->res) ? round_to_float32(cx, v) : v);
     return true;
   }
   case MOP_Select: clx_set(cx, inst->res, 0, cl_select(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2))); return true;

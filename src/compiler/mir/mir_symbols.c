@@ -151,7 +151,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
       }
       switch ((MirImmTag)inst->imm.tag) {
       case MI_INT: case MI_FLOAT: hash_u64(ctx, (uint64_t)inst->imm.i); break;
-      case MI_BOOL: case MI_CC: case MI_IDX: hash_u32(ctx, inst->imm.a); break;
+      case MI_BOOL: case MI_CC: case MI_IDX: case MI_KIND: hash_u32(ctx, inst->imm.a); break;
       case MI_STR: hash_span(ctx, ms_names_span(&module->strings, inst->imm.a)); break;
       case MI_FUNC:
         if (inst->imm.a < module->funcs.len) {

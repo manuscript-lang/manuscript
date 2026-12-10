@@ -223,7 +223,7 @@ static void sf_equal(MirBuilder *b, uint32_t slow_ext) { sf_affix(b, slow_ext, f
 /* ---- compare ---- */
 
 static void sf_decide_word(MirBuilder *b, MirValue dx, MirValue dy, MirValue dd, MirValue minus, MirValue plus) {
-  const MirValue shift = ob_int(b, MOP_And, mir_b_emit1(b, MOP_Ctz, dd, mir_imm_none(), MIR_INT), -8);
+  const MirValue shift = ob_int(b, MOP_And, mir_b_emit1(b, MOP_BitCount, dd, mir_imm_kind(MBC_CTZ), MIR_INT), -8);
   const MirValue xb = ob_int(b, MOP_And, mir_b_binop(b, MOP_Ushr, dx, shift), 255);
   const MirValue yb = ob_int(b, MOP_And, mir_b_binop(b, MOP_Ushr, dy, shift), 255);
   mir_b_ret(b, mir_b_select(b, mir_b_icmp(b, MCC_LT, xb, yb), minus, plus));

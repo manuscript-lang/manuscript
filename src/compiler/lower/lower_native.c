@@ -33,7 +33,7 @@ static MirValue order_val(LowerFn *fn, MirValue gt, MirValue lt) {
 }
 
 typedef enum {
-  SK_BIT, SK_FUNARY, SK_FBITS, SK_LEN,
+  SK_BIT, SK_BITCOUNT, SK_FUNARY, SK_FBITS, SK_LEN,
   SK_FSIGN, SK_FCOMPARE, SK_FNAN, SK_FFINITE, SK_FTRUNC_INT,
   SK_ICOMPARE, SK_ISIGN, SK_IABS, SK_SIZED_ABS,
   SK_WIDEN, SK_NARROW, SK_TO_FLOAT, SK_F32_WIDEN, SK_U64_TO_FLOAT,
@@ -42,12 +42,12 @@ typedef enum {
 bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   static const struct { const char *name; ScalarKind sk; MirOp op; int64_t param; } TABLE[] = {
       {"rotl", SK_BIT, MOP_Rotl, 2},          {"rotr", SK_BIT, MOP_Rotr, 2},
-      {"popcnt", SK_BIT, MOP_Popcnt, 1},      {"clz", SK_BIT, MOP_Clz, 1},
-      {"ctz", SK_BIT, MOP_Ctz, 1},            {"iadd", SK_BIT, MOP_IAdd, 2},
+      {"popcnt", SK_BITCOUNT, MOP_BitCount, MBC_POPCNT}, {"clz", SK_BITCOUNT, MOP_BitCount, MBC_CLZ},
+      {"ctz", SK_BITCOUNT, MOP_BitCount, MBC_CTZ},    {"iadd", SK_BIT, MOP_IAdd, 2},
       {"isub", SK_BIT, MOP_ISub, 2},          {"imul", SK_BIT, MOP_IMul, 2},
-      {"fabs", SK_FUNARY, MOP_FAbs, 0},       {"fsqrt", SK_FUNARY, MOP_FSqrt, 0},
-      {"ffloor", SK_FUNARY, MOP_FFloor, 0},   {"fceil", SK_FUNARY, MOP_FCeil, 0},
-      {"ftrunc", SK_FUNARY, MOP_FTrunc, 0},
+      {"fabs", SK_FUNARY, MOP_FUn, MFU_ABS},  {"fsqrt", SK_FUNARY, MOP_FUn, MFU_SQRT},
+      {"ffloor", SK_FUNARY, MOP_FUn, MFU_FLOOR}, {"fceil", SK_FUNARY, MOP_FUn, MFU_CEIL},
+      {"ftrunc", SK_FUNARY, MOP_FUn, MFU_TRUNC},
       {"float_bits", SK_FBITS, MOP_FBits, 64},      {"float32_bits", SK_FBITS, MOP_FBits, 32},
       {"bits_float", SK_FBITS, MOP_BitsF, 64},      {"float32_bits_float", SK_FBITS, MOP_BitsF, 32},
       {"list_len", SK_LEN, MOP_ListLen, 0},         {"list_is_empty", SK_LEN, MOP_ListLen, 1},
@@ -73,9 +73,13 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     if (argc != (uint32_t)p || ret != MIR_INT || t0 != MIR_INT) return false;
     *out = fn_checked_emit(fn, mop, args, argc, (MirImm){0}, t0);
     return true;
+  case SK_BITCOUNT:
+    if (argc != 1 || ret != MIR_INT || t0 != MIR_INT) return false;
+    *out = fn_checked_emit(fn, mop, args, argc, mir_imm_kind((uint32_t)p), t0);
+    return true;
   case SK_FUNARY:
     if (argc != 1 || !is_float(t0) || ret != t0) return false;
-    *out = emit1(fn, mop, args[0], ret);
+    *out = fn_checked_emit(fn, mop, args, 1, mir_imm_kind((uint32_t)p), ret);
     return true;
   case SK_FBITS:
     if (argc != 1 || (mop == MOP_FBits ? (!is_float(t0) || ret != MIR_INT) : (t0 != MIR_INT || !is_float(ret)))) return false;
@@ -104,7 +108,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_FFINITE:
     if (argc != 1 || !is_float(t0) || ret != MIR_BOOL) return false;
-    *out = fcmp(fn, MCC_EQ, mir_b_binop(&fn->b, MOP_FSub, args[0], args[0]), float_const(fn, 0.0, t0));
+    *out = fcmp(fn, MCC_EQ, mir_b_emit2(&fn->b, MOP_FBin, args[0], args[0], mir_imm_kind(MFB_SUB), t0), float_const(fn, 0.0, t0));
     return true;
   case SK_FTRUNC_INT:
     if (argc != 1 || !is_float(t0) || fn_ty_data(fn, ret)->is_opt == false || fn_ty_data(fn, ret)->elem != MIR_INT) return false;
