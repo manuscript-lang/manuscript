@@ -83,19 +83,19 @@ test "rejects invalid evidence" {
 		[good[0].clone()].concat(good),
 		no_c,
 		[good[0].replace("100", "-1")].concat(
-			good.slice(1, good.length()).get().clone()
+			good.slice(1, good.length()).get()
 		),
 		[good[0].replace("100", "nan")].concat(
-			good.slice(1, good.length()).get().clone()
+			good.slice(1, good.length()).get()
 		),
 		[good[0].replace(" 1", " 2")].concat(
-			good.slice(1, good.length()).get().clone()
+			good.slice(1, good.length()).get()
 		),
 		[good[0].replace(omitted, "unknown")].concat(
-			good.slice(1, good.length()).get().clone()
+			good.slice(1, good.length()).get()
 		),
 		[good[0].replace("go ", "unknown ")].concat(
-			good.slice(1, good.length()).get().clone()
+			good.slice(1, good.length()).get()
 		),
 		["go # end"].concat(good),
 		good.concat(["unrecognized output"]),
@@ -126,6 +126,6 @@ test "a producer that fails or prints nothing is rejected" {
 	expect_equal(expect_ok(must("producer", fine))?, "ok")?
 
 	versions := kernel_versions()
-	empty := trials(versions.slice(0, 5).get().clone(), "kernels", 100)
+	empty := trials(versions.slice(0, 5).get(), "kernels", 100)
 	void expect_error(summarize(empty, "kernels", 1, versions))?
 }
