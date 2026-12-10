@@ -476,6 +476,7 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
  * gives that part's address when called in its place form. */
 bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr);
 bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local);
+bool fn_names_outer_part(LowerFn *fn, const MsExpr *expr);
 bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr);
 bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr);
 bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local);

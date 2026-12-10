@@ -114,8 +114,8 @@ bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
 /* Whether `expr` names a part that outlives this function: a path from a parameter, from a local that is itself
  * such a part's address, or from a call that returns one. A local value of this function has an address too, but
  * it dies with the frame, so it is never a `&` result. */
-static bool names_outer_part(LowerFn *fn, const MsExpr *expr) {
-  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) return names_outer_part(fn, expr->u.bin.right);
+bool fn_names_outer_part(LowerFn *fn, const MsExpr *expr) {
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) return fn_names_outer_part(fn, expr->u.bin.right);
   if (expr->kind == MS_E_CALL) return is_place_call(fn, expr) || is_raw_view(fn, expr);
   const MsExpr *root = fn_place_root(expr, true, false);
   if (root != NULL && root->kind == MS_E_CALL) return is_place_call(fn, root);
@@ -134,7 +134,7 @@ bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
     if (ref != NULL && ref->kind == MS_REF_CASE) { *addr = mir_b_ptr_null(&fn->b); return true; }
     return nullable_address(fn, expr, addr);
   }
-  return names_outer_part(fn, expr) && fn_borrow_address(fn, expr, addr);
+  return fn_names_outer_part(fn, expr) && fn_borrow_address(fn, expr, addr);
 }
 
 /* Makes local `local` a name for the value at `addr`: reads load through it and changes reach it. */
