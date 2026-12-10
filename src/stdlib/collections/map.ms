@@ -1,13 +1,12 @@
 // ms: allow_effect ffi
-
-// A mutable key-value collection that remembers insertion order. Keys use their
-// `Hashable` implementation to decide equality.
 import (
 	Ptr from "@std/c.ms",
 
 	raw_view from "@std/internal/raw.ms",
 )
 
+// A mutable key-value collection that remembers insertion order. Keys use their
+// `Hashable` implementation to decide equality.
 export extern type Map[T Hashable, U]
 
 // The entry slots a map has, live or removed: the range `msrt_map_key_at` and
@@ -101,12 +100,14 @@ fn var Map[T, U].clear() Void { ... }
 // the map cannot change until the list's last use. Use `.clone()` to keep the keys.
 fn hold Map[T, U].keys() List[&T] {
 	var out List[&T] = []
+
 	for slot in 0..msrt_map_slots(self) {
 		key := msrt_map_key_at(self, slot)
 		if key != null {
 			out.append(raw_view[T](key))
 		}
 	}
+
 	return out
 }
 
@@ -221,12 +222,14 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 // values.
 fn hold Map[T Hashable, U].values() List[&U] {
 	var out List[&U] = []
+
 	for slot in 0..msrt_map_slots(self) {
 		value := msrt_map_value_at(self, slot)
 		if value != null {
 			out.append(raw_view[U](value))
 		}
 	}
+
 	return out
 }
 

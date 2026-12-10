@@ -18,7 +18,7 @@ typedef struct Change {
   MsPos pos, at;
   MsNode node, via_node;
   bool moved, assign, value_write;
-  const MsExpr *place, *lambda;
+  const MsExpr *place, *lambda, *through; /* `through`: the stored borrow the change reaches through, if any */
 } Change;
 
 typedef struct Source { uint32_t root, parts; const MsExpr *place, *call; } Source;
@@ -48,6 +48,7 @@ typedef struct Borrows {
   MsExprPtrList kept;
   KeepList keeps;
   SourceList extra;
+  MsBindIdList vars; /* the bindings declared `var`: a change may reach one through a stored borrow */
   bool ref_result;
   const MsExpr *outer;
 } Borrows;
@@ -444,7 +445,8 @@ static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool mo
                                               .node = change_node, .moved = moved, .assign = assign && !stored_field,
                                               .at = stored_field ? place->pos : ms_expr_start(place), .place = place,
                                               .lambda = captured_by_open_closure(pass, at), .via_node = MS_NO_NODE,
-                                              .value_write = value_write});
+                                              .value_write = value_write,
+                                              .through = ms_own_through_stored_borrow(pass->facts, place, !assign)});
   }
 }
 
@@ -714,6 +716,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     }
     note_if_bind(pass, stmt);
   }
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern != NULL && stmt->u.bind.pattern->kind == MS_P_NAME) {
+    ms_bind_id_list_push(&pass->vars, stmt->u.bind.pattern->id);
+  }
   if (stmt->kind == MS_S_BIND) {
     note_kept_captures(pass, stmt);
     note_bind(pass, stmt);
@@ -855,8 +860,42 @@ static bool places_overlap(const Borrows *pass, const MsExpr *a, const MsExpr *b
          !ms_own_place_of(pass->facts, pass->program->names, b, false, &pb) || ms_own_places_overlap(&pa, &pb);
 }
 
+/* A change that reaches through a stored borrow changes what the holder borrows, as a `var` name for a part does:
+ * the owner must be declared `var`, and nothing else may borrow it meanwhile. A borrow whose owner this function
+ * cannot name (one a parameter or a call handed over) only reads. */
+static void reach_owners(Borrows *pass, size_t at) {
+  const Change through = pass->changes.ptr[at];
+  const size_t count = pass->borrows.len;
+  const MsExpr *fixed = NULL;
+  bool known = false;
+  for (size_t i = 0; i < count; i++) {
+    const Borrow held = pass->borrows.ptr[i];
+    if (held.binding != through.root) continue;
+    known = true;
+    bool borrower = false;
+    for (size_t j = 0; j < count && !borrower; j++) borrower = pass->borrows.ptr[j].binding == held.root;
+    if (!borrower && !ms_bind_id_list_contains(&pass->vars, held.root)) fixed = held.place;
+    Change reached = through;
+    reached.root = held.root; reached.place = held.place; reached.through = NULL;
+    reached.via_binding = through.root; reached.via_node = through.node;
+    change_list_push(&pass->changes, reached);
+  }
+  if (through.end <= through.pos.offset || through.end > pass->source.len) return;
+  const MsSpan written = {pass->source.ptr + through.pos.offset, through.end - through.pos.offset};
+  if (!known) {
+    ms_own_reportf(pass->program, pass->module, through.at, MS_CODE(3000, 24),
+                   "cannot change `%S`: `%S` is a stored borrow of a value that is owned outside this function, so it only reads; change the value through its owner",
+                   written, ms_own_place_text(pass->source, through.through));
+  } else if (fixed != NULL) {
+    ms_own_reportf(pass->program, pass->module, through.at, MS_CODE(3000, 24),
+                   "cannot change `%S`: `%S` is a stored borrow of `%S`, which is not declared `var`",
+                   written, ms_own_place_text(pass->source, through.through), ms_own_place_text(pass->source, ms_own_place_root(fixed, NULL)));
+  }
+}
+
 static void borrows_judge(Borrows *pass, MsStmts body) {
   for (size_t i = 0; i < pass->keeps.len; i++) report_keep(pass, &pass->keeps.ptr[i]);
+  for (size_t i = 0, count = pass->changes.len; i < count; i++) if (pass->changes.ptr[i].through != NULL) reach_owners(pass, i);
   for (size_t i = 0; i < pass->changes.len; i++) {
     const Change *change = &pass->changes.ptr[i];
     const MsExpr *root = ms_own_place_root(change->place, NULL);
@@ -902,12 +941,14 @@ static void borrows_judge(Borrows *pass, MsStmts body) {
   candidate_list_free(&candidates); live_query_list_free(&queries);
   borrow_list_clear(&pass->borrows); change_list_clear(&pass->changes); ms_bind_id_list_clear(&pass->view_vars);
   ms_expr_ptr_list_clear(&pass->view_calls);
-  ms_expr_ptr_list_clear(&pass->kept); keep_list_clear(&pass->keeps); local_list_clear(&pass->closures);
+  ms_expr_ptr_list_clear(&pass->kept); keep_list_clear(&pass->keeps); local_list_clear(&pass->closures); ms_bind_id_list_clear(&pass->vars);
 }
 
 static void borrow_callable(void *ctx, const MsOwnCallable *c) {
   Borrows *pass = ctx;
   pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
+  if (c->method != NULL && c->method->mutating) ms_bind_id_list_push(&pass->vars, c->node);
+  for (uint32_t i = 0; i < c->params.len; i++) if (c->params.ptr[i]->is_mutable) ms_bind_id_list_push(&pass->vars, c->params.ptr[i]->id);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr, .leave_expr = leave_expr}, c->params, c->body);
   pass->ref_result = false;
   borrows_judge(pass, c->body);
@@ -928,4 +969,5 @@ void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t m) 
   borrow_list_free(&pass.borrows); change_list_free(&pass.changes); ms_bind_id_list_free(&pass.view_vars);
   ms_expr_ptr_list_free(&pass.view_calls);
   ms_expr_ptr_list_free(&pass.kept); keep_list_free(&pass.keeps); local_list_free(&pass.closures); source_list_free(&pass.extra);
+  ms_bind_id_list_free(&pass.vars);
 }

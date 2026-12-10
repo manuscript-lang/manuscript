@@ -412,19 +412,6 @@ fn var List[T Clonable].fill(move value T, start, end UInt) Void {
 	self.set(end - 1, value)
 }
 
-// Faults unless [start, end) lies within a list of length `n` and `target` is an index
-// in it.
-fn check_copy_bounds(n, target, start, end UInt) Void {
-	if end < start or end > n {
-		panic(
-			f"List.copy_within: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
-		)
-	}
-	if target > n {
-		panic(f"List.copy_within: target must be between 0 and {n}, found {target}")
-	}
-}
-
 // Copies the elements in [start, end) to begin at index `target`, in place. The
 // list never grows: copying stops at the end of the list. Source bounds must
 // satisfy 0 <= start <= end <= length() and a target must be within 0 through
@@ -877,19 +864,9 @@ export fn flatten[T Clonable](lists List[List[T]]) List[T] {
 	return out
 }
 
-// Internal: reverses the elements of `items` in [start, end) in place, for `rotate`.
-fn reverse_span[T](var items List[T], start, end UInt) Void {
-	var low = start
-	var high = end - 1
-
-	while low < high {
-		items.swap(low, high)
-		low += 1
-		high -= 1
-	}
-}
-
-import msrt_list_distinct, msrt_list_join_fast from "@std/internal/collections.ms"
+import (
+	check_copy_bounds, msrt_list_distinct, msrt_list_join_fast, reverse_span
+) from "@std/internal/collections.ms"
 
 // The integer types a range counts over.
 type RangeInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64
@@ -903,11 +880,7 @@ export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UIn
 
 // Returns a list that owns a deep copy of each borrowed value.
 fn List[&T Clonable].clone() List[T] {
-	var out = List[T](reserve: self.length())
-	for item in self {
-		out.append(item.clone())
-	}
-	return out
+	return self.map(item => item.clone())
 }
 
 // Adds the borrowed values from left to right, as `List[T].sum()` does.
@@ -929,12 +902,17 @@ fn hold List[&T].filter(predicate fn(T) Bool) List[&T] {
 	return out
 }
 
+// Appends the borrows `other` holds, in order. No value is copied.
+fn var List[&T].extend(other List[&T]) Void {
+	for item in other {
+		self.append(item)
+	}
+}
+
 // Returns the same borrows in reverse order. No value is copied.
 fn hold List[&T].reversed() List[&T] {
 	var out List[&T] = []
-	for item in self {
-		out.append(item)
-	}
+	out.extend(self)
 	out.reverse()
 	return out
 }
@@ -942,9 +920,7 @@ fn hold List[&T].reversed() List[&T] {
 // Returns the same borrows ordered by `compare`, stably. No value is copied.
 fn hold List[&T].sorted(compare fn(T, T) Int) List[&T] {
 	var out List[&T] = []
-	for item in self {
-		out.append(item)
-	}
+	out.extend(self)
 	out.sort((a, b) => compare(a, b))
 	return out
 }

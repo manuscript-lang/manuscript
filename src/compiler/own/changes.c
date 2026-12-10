@@ -1,5 +1,5 @@
 /* compiler/own/changes.c: which places a change may reach: immutable bindings, parameters and receivers not
- * declared `var`, parts held through a `var` binding, and values behind a stored borrow. */
+ * declared `var`, and parts held through a `var` binding. */
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
 #include "compiler/check/scope_walk.h"
@@ -89,15 +89,8 @@ static bool refuses_change(const MsBinding *b, bool by_argument) {
           (b->kind == MS_BK_OTHER && b->origin == MS_BIND_LOCAL));
 }
 
-static void changes_check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument, bool in_place) {
+static void changes_check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument) {
   const MsExpr *root = ms_own_place_root(place, NULL);
-  const MsExpr *borrow = pass->held == NULL ? ms_own_through_stored_borrow(&pass->program->modules.ptr[pass->module].facts, place, in_place) : NULL;
-  if (borrow != NULL) {
-    ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 24),
-                   "cannot change `%S`: `%S` is a stored borrow, which only reads the value it points at; change the value through its owner",
-                   ms_own_place_text(pass->source, place), ms_own_place_text(pass->source, borrow));
-    return;
-  }
   if (!ms_own_is_name(root)) return;
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
   if (pass->held != NULL && (binding == NULL || !binding->mutable_ || binding->node == 0 || pass->frozen[binding->node] == NULL)) return;
@@ -132,14 +125,14 @@ static void changes_visit_expr(void *ctx, const MsExpr *expr, const MsBindingLis
     if ((fact->args[i].flags & MS_PARAM_VAR) == 0) continue;
     bool is_recv = false;
     const MsExpr *value = ms_own_call_arg_expr(expr, &fact->args[i], &is_recv);
-    if (value != NULL) changes_check_place(pass, value, scope, !is_recv, true);
+    if (value != NULL) changes_check_place(pass, value, scope, !is_recv);
   }
 }
 
 static void changes_visit_store(void *ctx, const MsStmt *stmt, const MsBindingList *scope, const MsScopeSite *site) {
   Changes *pass = ctx;
   pass->site = site;
-  changes_check_place(pass, stmt->u.assign.target, scope, false, false);
+  changes_check_place(pass, stmt->u.assign.target, scope, false);
 }
 
 void ms_own_changes(MsCheckProgram *program, uint32_t m) {
