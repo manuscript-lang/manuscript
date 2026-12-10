@@ -10,7 +10,7 @@ import (
 	wrapping_multiply from "@std/math/bits.ms",
 	secure_int from "@std/random.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 /*

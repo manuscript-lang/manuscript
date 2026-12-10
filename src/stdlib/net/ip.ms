@@ -3,11 +3,6 @@
 import (
 	JsonValue from "@std/data/json.ms",
 
-	invalid_data from "@std/internal/errors.ms",
-	msstd_net_cidr_new,
-	msstd_net_ip_new,
-	net_cidr_bytes,
-	net_ip_bytes from "@std/internal/net.ms",
 	cidr_contains,
 	cidr_parse,
 	cidr_text,
@@ -16,7 +11,12 @@ import (
 	ip_text,
 	pack_addr_bytes,
 	unpack_cidr,
-	unpack_ip from "@std/internal/net_ip.ms",
+	unpack_ip from "@std/internal/net/ip.ms",
+	msstd_net_cidr_new,
+	msstd_net_ip_new,
+	net_cidr_bytes,
+	net_ip_bytes from "@std/internal/net/net.ms",
+	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
 // The DNS record categories that `resolve_dns` can request.

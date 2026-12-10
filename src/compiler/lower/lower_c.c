@@ -183,10 +183,10 @@ MirValue fn_c_memory_get(LowerFn *fn, MirValue memory, MirValue index, MirTy ele
 
 bool fn_is_raw_function(LowerFn *fn, MsSymbolId id) {
   const MsCheckProgram *program = fn->cx->program;
-  return lower_name_is(fn->cx, program->modules.ptr[program->symbols.ptr[id].module].id, "@std/internal/raw.ms");
+  return lower_name_is(fn->cx, program->modules.ptr[program->symbols.ptr[id].module].id, "@std/internal/runtime/raw.ms");
 }
 
-/* @std/internal/raw.ms: each operation is one plain MIR op over a slot of `T` in MIR layout. */
+/* @std/internal/runtime/raw.ms: each operation is one plain MIR op over a slot of `T` in MIR layout. */
 MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const MirValue *args, uint32_t argc) {
   const MsSpan name = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
   if (ms_span_is_text(name, "raw_index") && argc == 2) {
@@ -210,7 +210,7 @@ MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const M
     const MirValue base = fn_val_ty(fn, args[0]) == MIR_PTR ? args[0] : mir_b_opt_get(&fn->b, args[0], MIR_PTR);
     return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, c_as_int(fn, args[1]), mir_b_iconst(&fn->b, bytes)), mir_imm_none(), MIR_PTR);
   }
-  return fn_fail_val(fn, "@std/internal/raw.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
+  return fn_fail_val(fn, "@std/internal/runtime/raw.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
 }
 
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id) {

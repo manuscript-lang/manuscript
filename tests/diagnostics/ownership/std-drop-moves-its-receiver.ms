@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,ownership
 // conform: phase=check
 // A standard type's `drop` takes its receiver, so the value cannot be used after it.
-import StdList from "@std/internal/list.ms"
+import StdList from "@std/internal/runtime/list.ms"
 
 fn main() Void {
 	var xs = StdList[Int]()

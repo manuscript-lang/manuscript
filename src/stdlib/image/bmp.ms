@@ -9,7 +9,7 @@ import (
 	unsupported,
 	zeroed from "@std/image/codec.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 // ---- BMP ----

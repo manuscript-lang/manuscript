@@ -22,7 +22,7 @@ import (
 	msstd_system_os,
 	msstd_system_os_release,
 	msstd_system_os_version,
-	msstd_system_user_info from "@std/internal/system.ms",
+	msstd_system_user_info from "@std/internal/process/system.ms",
 )
 
 // The operating system family the program was built for. A host outside the three named

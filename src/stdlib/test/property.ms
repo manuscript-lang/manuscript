@@ -14,7 +14,7 @@ import (
 	expect_fault, fail from "@std/test/test.ms",
 	milliseconds, monotonic from "@std/time.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 /*

@@ -13,7 +13,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
-	lossy_utf8 from "@std/internal/fs_path.ms",
+	lossy_utf8 from "@std/internal/fs/path.ms",
 	NativeRawTerminal,
 	msstd_terminal_capabilities,
 	msstd_terminal_raw_mode,
@@ -23,7 +23,7 @@ import (
 	msstd_terminal_raw_terminal_share,
 	msstd_terminal_raw_terminal_size,
 	msstd_terminal_raw_terminal_write,
-	msstd_terminal_size from "@std/internal/io.ms",
+	msstd_terminal_size from "@std/internal/runtime/io.ms",
 )
 
 // Character columns and rows of a terminal window.

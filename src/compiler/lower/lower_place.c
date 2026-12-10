@@ -30,7 +30,7 @@ bool fn_held_argument(LowerFn *fn, const MsCall *call, uint32_t at, const MsExpr
   return true;
 }
 
-/* `raw_view[T](p)` (@std/internal/raw.ms) reads the `T` at `p`: its address is `p`. */
+/* `raw_view[T](p)` (@std/internal/runtime/raw.ms) reads the `T` at `p`: its address is `p`. */
 static bool is_raw_view(LowerFn *fn, const MsExpr *expr) {
   const MsCall *call = expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
   const MsSymbolId id = call != NULL && call->callee.kind == MS_REF_FUNCTION ? fn_symbol_at(fn->cx, call->callee.decl) : 0;

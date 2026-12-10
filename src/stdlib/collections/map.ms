@@ -3,7 +3,7 @@
 import (
 	Ptr from "@std/c.ms",
 
-	raw_view from "@std/internal/raw.ms",
+	raw_view from "@std/internal/runtime/raw.ms",
 )
 
 // A mutable key-value collection that remembers insertion order. Keys use their

@@ -3,11 +3,11 @@ import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	WriteStream from "@std/io/io.ms",
 
-	Branch, Expr, Node from "@std/internal/template_ast.ms",
-	syntax_error from "@std/internal/template_error.ms",
-	tokenize from "@std/internal/template_lex.ms",
-	Builder from "@std/internal/template_parse.ms",
-	Run from "@std/internal/template_run.ms",
+	Branch, Expr, Node from "@std/internal/template/ast.ms",
+	syntax_error from "@std/internal/template/error.ms",
+	tokenize from "@std/internal/template/lex.ms",
+	Builder from "@std/internal/template/parse.ms",
+	Run from "@std/internal/template/run.ms",
 )
 
 /*

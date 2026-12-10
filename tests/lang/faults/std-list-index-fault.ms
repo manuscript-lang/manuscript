@@ -4,7 +4,7 @@
 import (
 	stdout from "@std/io/io.ms",
 
-	StdList from "@std/internal/list.ms",
+	StdList from "@std/internal/runtime/list.ms",
 )
 
 fn main() Void {

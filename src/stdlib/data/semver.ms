@@ -1,4 +1,4 @@
-import signed from "@std/internal/count.ms"
+import signed from "@std/internal/runtime/count.ms"
 
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are

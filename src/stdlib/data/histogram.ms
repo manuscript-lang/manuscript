@@ -5,7 +5,7 @@ import (
 	ceil from "@std/math/math.ms",
 	Duration, monotonic from "@std/time.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 // Buckets below this value are exact; above it each power of two is split into 32 steps

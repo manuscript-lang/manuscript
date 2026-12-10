@@ -33,7 +33,7 @@ import (
 	msstd_process_title,
 	msstd_process_watch_signals,
 	msstd_system_get_priority,
-	msstd_system_set_priority from "@std/internal/process.ms",
+	msstd_system_set_priority from "@std/internal/process/process.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.

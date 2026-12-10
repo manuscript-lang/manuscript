@@ -153,7 +153,7 @@ static void ip_bytes16(const MsBytes *b, uint8_t out[16]) {
 uint8_t msstd_net_network_is_open(const MsObj *net) { return is_open(network_of(net)) ? 1 : 0; }
 uint8_t msstd_net_network_is_restricted(const MsObj *net) { return network_of(net)->filter != NULL ? 1 : 0; }
 uint8_t msstd_net_network_allow_listen(const MsObj *net) { return network_of(net)->allow_listen ? 1 : 0; }
-/* `which`: 0 open, 1 restricted, 2 allows listening (NETWORK_* in internal/net.ms). */
+/* `which`: 0 open, 1 restricted, 2 allows listening (NETWORK_* in internal/net/net.ms). */
 uint8_t msstd_net_network_flag(const MsObj *net, int64_t which) {
   if (which == 0) return msstd_net_network_is_open(net);
   return which == 1 ? msstd_net_network_is_restricted(net) : msstd_net_network_allow_listen(net);

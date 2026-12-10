@@ -3,7 +3,10 @@ import (
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 
-	ascii_alnum, ascii_letter, hex_upper_char, hex_value from "@std/internal/ascii.ms",
+	ascii_alnum,
+	ascii_letter,
+	hex_upper_char,
+	hex_value from "@std/internal/text/ascii.ms",
 	empty,
 	escape,
 	last_index,
@@ -13,13 +16,13 @@ import (
 	sub,
 	unescape,
 	valid_optional_port,
-	valid_query from "@std/internal/url_escape.ms",
+	valid_query from "@std/internal/url/escape.ms",
 	Parts,
 	escaped_path,
 	new_parts,
 	parse_parts,
 	render,
-	resolve_reference from "@std/internal/url_parts.ms",
+	resolve_reference from "@std/internal/url/parts.ms",
 )
 
 // URLs follow RFC 3986 as Go's `net/url` reads it, not the WHATWG URL Standard that

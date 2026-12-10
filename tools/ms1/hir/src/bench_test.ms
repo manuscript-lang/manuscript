@@ -21,7 +21,7 @@ fn module(id UInt32, path, source &String, stdlib Bool) Module {
 fn graph_of(src &String) ProjectGraph {
 	return ProjectGraph(
 		modules: [
-			module(0, "@std/internal/test_runner.ms", TEST_RUNNER_STUB, true),
+			module(0, "@std/internal/test/runner.ms", TEST_RUNNER_STUB, true),
 			module(1, "@std/test/bench.ms", BENCH_STUB, true),
 			module(2, "sample_bench.ms", src, false)
 		],

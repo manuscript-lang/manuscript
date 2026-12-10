@@ -690,7 +690,7 @@ fn load_project_opts(
 	// The test entry calls the runtime's test runner, so a test build loads it with the
 	// project, and a `bench` block is timed by the bench driver.
 	if include_tests and not stdlib_root.is_empty() {
-		for spec in ["@std/internal/test_runner.ms", "@std/test/bench.ms"] {
+		for spec in ["@std/internal/test/runner.ms", "@std/test/bench.ms"] {
 			driver := resolve_stdlib_import(stdlib_root, spec)
 			if driver != null { seeds.append(driver) }
 		}

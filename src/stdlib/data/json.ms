@@ -7,11 +7,13 @@ import (
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 	parse_float from "@std/math/math.ms",
 
-	invalid_data, invalid_input, limit_exceeded from "@std/internal/errors.ms",
-	JsonLimits, msstd_json_decode, msstd_json_stringify from "@std/internal/json.ms",
-	json_read_register from "@std/internal/json_read.ms",
-	json_write_register from "@std/internal/json_write.ms",
-	net_ip_register_codecs from "@std/internal/net_ip.ms",
+	JsonLimits,
+	msstd_json_decode,
+	msstd_json_stringify from "@std/internal/json/json.ms",
+	json_read_register from "@std/internal/json/read.ms",
+	json_write_register from "@std/internal/json/write.ms",
+	net_ip_register_codecs from "@std/internal/net/ip.ms",
+	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // Settings for `parse` and `json_reader`: optional bounds on input bytes, nesting depth

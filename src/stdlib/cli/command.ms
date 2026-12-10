@@ -48,14 +48,14 @@ import (
 	cli_missing_value,
 	cli_too_many_arguments,
 	cli_unknown_command,
-	cli_unknown_flag from "@std/internal/command_errors.ms",
+	cli_unknown_flag from "@std/internal/process/command_errors.ms",
 	check_schema,
 	expected_text,
 	fits,
 	is_bool,
 	is_list,
 	persistent_flags,
-	value_hint from "@std/internal/command_schema.ms",
+	value_hint from "@std/internal/process/command_schema.ms",
 )
 
 // What a flag accepts. Each case fills the record field of the same language type.

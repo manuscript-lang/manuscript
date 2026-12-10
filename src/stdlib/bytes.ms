@@ -17,8 +17,8 @@ import (
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
-	msrt_float_to_bits from "@std/internal/bytes.ms",
-	out_of_range from "@std/internal/errors.ms",
+	msrt_float_to_bits from "@std/internal/runtime/bytes.ms",
+	out_of_range from "@std/internal/runtime/errors.ms",
 )
 
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to

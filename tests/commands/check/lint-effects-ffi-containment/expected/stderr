@@ -1,17 +1,17 @@
-<DIR>/main.ms:14:12: warning MSL116: `direct_internal_ffi` reaches ffi: direct_internal_ffi -> sin; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:15:12: warning MSL116: `direct_internal_ffi` reaches ffi: direct_internal_ffi -> sin; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
- 14 |     return libm_sin(1.0)
+ 15 |     return libm_sin(1.0)
     |            ^
-<DIR>/main.ms:18:12: warning MSL116: `raw_copy` reaches ffi: raw_copy -> msrt_bytes_from_ptr; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:19:12: warning MSL116: `raw_copy` reaches ffi: raw_copy -> msrt_bytes_from_ptr; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
- 18 |     return msrt_bytes_from_ptr(p, 4)
+ 19 |     return msrt_bytes_from_ptr(p, 4)
     |            ^
-<DIR>/main.ms:22:10: warning MSL116: `helper_mem` reaches ffi: helper_mem -> c_memory -> calloc; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:23:10: warning MSL116: `helper_mem` reaches ffi: helper_mem -> c_memory -> calloc; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
- 22 |     void c_memory[UInt8](16)
+ 23 |     void c_memory[UInt8](16)
     |          ^
-<DIR>/main.ms:30:10: warning MSL116: `main` reaches ffi: main -> c_memory -> calloc; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:31:10: warning MSL116: `main` reaches ffi: main -> c_memory -> calloc; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
- 30 |     void c_memory[UInt8](16)
+ 31 |     void c_memory[UInt8](16)
     |          ^
 4 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

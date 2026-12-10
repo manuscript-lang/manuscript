@@ -4,9 +4,9 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
-	ascii_hex from "@std/internal/ascii.ms",
-	invalid_input from "@std/internal/errors.ms",
-	utf8_width from "@std/internal/utf8.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
+	ascii_hex from "@std/internal/text/ascii.ms",
+	utf8_width from "@std/internal/text/utf8.ms",
 )
 
 /*

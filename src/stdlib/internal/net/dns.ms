@@ -1,0 +1,404 @@
+// ms: allow_effect ffi
+
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	CInt, CSize, Ptr from "@std/c.ms",
+	DnsKind, DnsRecord from "@std/net/ip.ms",
+	Duration, nanoseconds from "@std/time.ms",
+
+	scratch from "@std/internal/c/bytes.ms",
+	to_cint from "@std/internal/c/int.ms",
+	dns_host_config_text from "@std/internal/dns/sys.ms",
+	DnsConfig, parse_resolv_conf from "@std/internal/net/dns_conf.ms",
+	DNS_RCODE_NAME_ERROR,
+	DNS_UDP_MAX,
+	DnsAnswer,
+	append_u16,
+	build_query,
+	dns_type_of_kind,
+	get_u16,
+	parse_response,
+	reverse_name from "@std/internal/net/dns_wire.ms",
+	ip_parse, parse_port, split_host_port from "@std/internal/net/ip.ms",
+	NativeHandle,
+	NativeNetwork,
+	msstd_net_connection_read,
+	msstd_net_connection_write_bytes,
+	msstd_net_datagram_receive,
+	msstd_net_handle_close,
+	msstd_net_network,
+	msstd_net_network_close,
+	net_network_resolver,
+	network_is_open from "@std/internal/net/net.ms",
+	net_allows_host,
+	net_allows_ip_str,
+	net_bind_datagram,
+	net_connect,
+	net_datagram_send,
+	net_lookup_family from "@std/internal/net/rt.ms",
+	invalid_input,
+	permission_denied,
+	resource_closed,
+	timed_out,
+	unsupported from "@std/internal/runtime/errors.ms",
+	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
+)
+
+DNS_ATTEMPT_NS := 2000000000
+DNS_DEFAULT_TIMEOUT_NS := 5000000000
+
+extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
+
+fn to_csize(v Int) CSize {
+	return (if v > 0 { v } else { 0 }).to_uint64() or 0
+}
+
+type DnsNetGuard {
+	net NativeNetwork
+}
+
+fn move DnsNetGuard.close() Void! {
+	msstd_net_network_close(self.net)
+}
+
+type DnsUdpGuard {
+	sock NativeHandle
+}
+
+fn move DnsUdpGuard.close() Void! {
+	msstd_net_handle_close(self.sock)
+}
+
+type DnsTcpGuard {
+	conn NativeHandle
+}
+
+fn move DnsTcpGuard.close() Void! {
+	msstd_net_handle_close(self.conn)
+}
+
+fn io_error(msg &String) Error {
+	return Error(msg.clone(), kind: "EIO")
+}
+
+fn remaining_ns(deadline UInt) Int {
+	now := monotonic_ns()
+	if now >= deadline { return 0 }
+
+	return clamp_int(deadline - now)
+}
+
+fn turn_ns(deadline UInt) Int {
+	left := remaining_ns(deadline)
+	if left < DNS_ATTEMPT_NS { return left }
+
+	return DNS_ATTEMPT_NS
+}
+
+fn random_u16() UInt {
+	buf := scratch(2)
+	if RAND_bytes(buf.pointer(), to_cint(2)) != to_cint(1) { return 0 }
+
+	return get_u16(buf.to_bytes(), 0)
+}
+
+fn same_peer(sender, server &String) Bool {
+	sa := split_host_port(sender)
+	sb := split_host_port(server)
+	if sa == null or sb == null { return false }
+
+	pa := parse_port(sa.port)
+	pb := parse_port(sb.port)
+	if pa == null or pb == null or pa != pb { return false }
+
+	ia := ip_parse(sa.host.view_bytes())
+	ib := ip_parse(sb.host.view_bytes())
+	if ia == null or ib == null { return false }
+
+	return ia.v6 == ib.v6 and ia.bytes == ib.bytes
+}
+
+fn is_reply(data &Bytes, sender, server &String, id UInt) Bool {
+	return data.length() >= 2 and same_peer(sender, server) and get_u16(data, 0) == id
+}
+
+fn exchange_udp(
+	dns_net &NativeNetwork, server &String, query &Bytes, id, deadline UInt
+) Bytes! {
+	hp := split_host_port(server)
+	if hp == null { return error(invalid_input()) }
+
+	ip := ip_parse(hp.host.view_bytes())
+	if ip == null { return error(invalid_input()) }
+
+	bind_addr := if ip.v6 { "[::]:0" } else { "0.0.0.0:0" }
+	udp := DnsUdpGuard(sock: net_bind_datagram(dns_net, bind_addr)?)
+	net_datagram_send(udp.sock, query, server, nanoseconds(turn_ns(deadline)))?
+
+	while true {
+		wire := msstd_net_datagram_receive(
+			udp.sock, DNS_UDP_MAX, nanoseconds(turn_ns(deadline))
+		)?
+		if is_reply(wire.data, wire.address, server, id) { return ok(wire.data) }
+	}
+}
+
+fn read_exact(conn &NativeHandle, count, deadline UInt) Bytes! {
+	var out = BytesBuilder()
+
+	while out.length() < count {
+		need := count - out.length()
+		chunk := msstd_net_connection_read(
+			conn, need, nanoseconds(remaining_ns(deadline))
+		)?
+		if chunk == null or chunk.is_empty() { return error(resource_closed()) }
+
+		out.append_bytes(chunk)
+	}
+
+	return ok(out.build())
+}
+
+fn exchange_tcp(
+	dns_net &NativeNetwork, server &String, query &Bytes, deadline UInt
+) Bytes! {
+	tcp := DnsTcpGuard(
+		conn: net_connect(dns_net, server, nanoseconds(remaining_ns(deadline)))?
+	)
+	var framed = BytesBuilder()
+	append_u16(framed, query.length())
+	framed.append_bytes(query)
+	msstd_net_connection_write_bytes(
+		tcp.conn, framed.build(), nanoseconds(remaining_ns(deadline))
+	)?
+
+	head := read_exact(tcp.conn, 2, deadline)?
+	rlen := get_u16(head, 0)
+	return read_exact(tcp.conn, rlen, deadline)
+}
+
+type DnsQuestion {
+	qtype UInt
+	kind DnsKind
+}
+
+fn malformed_response() Error {
+	return io_error("malformed DNS response")
+}
+
+fn ask_server(
+	dns_net &NativeNetwork, server, name &String, question &DnsQuestion, deadline UInt
+) DnsAnswer! {
+	id := random_u16()
+	query := build_query(id, name, question.qtype)
+	if query == null { return error(invalid_input()) }
+
+	reply := exchange_udp(dns_net, server, query, id, deadline)?
+	parsed := parse_response(reply, question.qtype, question.kind)
+	if parsed == null { return error(malformed_response()) }
+	if not parsed.truncated { return ok(parsed) }
+
+	tcp_reply := exchange_tcp(dns_net, server, query, deadline)?
+	tcp_parsed := parse_response(tcp_reply, question.qtype, question.kind)
+	if tcp_parsed == null { return error(malformed_response()) }
+
+	return ok(tcp_parsed)
+}
+
+type AskServersOutcome {
+	exists Bool
+	records List[DnsRecord]
+}
+
+fn usable_rcode(rcode UInt) Bool {
+	return rcode == 0 or rcode == DNS_RCODE_NAME_ERROR
+}
+
+fn error_kind(err &Error) String {
+	return err.kind.clone() or ""
+}
+
+fn stops_asking(err &Error) Bool {
+	ek := error_kind(err)
+	return ek == "EINVAL" or ek == "EBADF"
+}
+
+fn ask_failure(last_err Error, deadline UInt) Error {
+	if remaining_ns(deadline) == 0 and error_kind(last_err) != "EINVAL" {
+		return timed_out()
+	}
+	return last_err
+}
+
+fn ask_servers(
+	dns_net &NativeNetwork, servers &List[String], name &String, question &DnsQuestion,
+	deadline UInt
+) AskServersOutcome! {
+	var last_err = io_error("DNS query failed")
+
+	for server in servers {
+		if remaining_ns(deadline) <= 0 { break }
+
+		ans_res := ask_server(dns_net, server, name, question, deadline)
+
+		if ans_res.is_ok() {
+			ans := ans_res.get()
+			if usable_rcode(ans.rcode) {
+				return ok(
+					AskServersOutcome(
+						exists: ans.rcode == 0, records: ans.records
+					)
+				)
+			}
+
+			last_err = io_error("DNS server refused the query")
+			continue
+		}
+
+		last_err = ans_res.err().clone()
+		if stops_asking(last_err) { break }
+	}
+
+	return error(ask_failure(last_err, deadline))
+}
+
+fn count_dots(raw &Bytes) UInt {
+	var dots UInt = 0
+	for i in 0..raw.length() {
+		if raw.get(i).to_int() == 46 { dots += 1 }
+	}
+	return dots
+}
+
+fn candidate_names(name &String, config &DnsConfig) List[String] {
+	raw := name.view_bytes()
+	rooted := raw.length() > 0 and raw.get(raw.length() - 1).to_int() == 46
+	first := rooted or count_dots(raw) >= config.ndots
+	var out List[String] = []
+	if first { out.append(name.clone()) }
+	if not rooted {
+		for suffix in config.search {
+			out.append(f"{name}.{suffix}")
+		}
+	}
+	if not first { out.append(name.clone()) }
+	return out
+}
+
+fn load_config(server &String) DnsConfig {
+	if server.is_empty() { return parse_resolv_conf(dns_host_config_text()) }
+	return DnsConfig(servers: [server.clone()], search: [], ndots: 0)
+}
+
+fn query_names(name &String, kind DnsKind, config &DnsConfig) List[String] {
+	if kind == DnsKind.PTR {
+		arpa := reverse_name(name)
+		if arpa != null { return [arpa] }
+	}
+
+	return candidate_names(name, config)
+}
+
+fn query_all(
+	dns_net &NativeNetwork, servers, names &List[String], question &DnsQuestion,
+	deadline UInt
+) List[DnsRecord]! {
+	var found = false
+
+	for i in 0..names.length() {
+		outcome := ask_servers(dns_net, servers, names[i], question, deadline)?
+		if outcome.exists { found = true }
+		if (
+			not outcome.records.is_empty()
+			or (outcome.exists and i + 1 == names.length())
+		) {
+			return ok(outcome.records)
+		}
+	}
+
+	if found { return ok([]) }
+
+	return error(io_error("cannot resolve host"))
+}
+
+fn dns_resolve(server, name &String, kind DnsKind, timeout_ns Int) List[DnsRecord]! {
+	budget := if timeout_ns < 0 { DNS_DEFAULT_TIMEOUT_NS } else { timeout_ns }
+	deadline := monotonic_ns() + (budget.to_uint64() or 0)
+	config := load_config(server)
+	if config.servers.is_empty() { return error(unsupported()) }
+
+	names := query_names(name, kind, config)
+	question := DnsQuestion(qtype: dns_type_of_kind(kind), kind: kind)
+	dns_net := DnsNetGuard(net: msstd_net_network())
+	return query_all(dns_net.net, config.servers, names, question, deadline)
+}
+
+fn invalid_request(name &String) Bool {
+	return name.is_empty() or name.view_bytes().index_of_byte(0) != null
+}
+
+fn request_error(net &NativeNetwork, name &String, kind DnsKind) Error? {
+	if not network_is_open(net) { return resource_closed() }
+	if invalid_request(name) { return invalid_input() }
+	if kind != DnsKind.PTR and not net_allows_host(net, name) {
+		return permission_denied()
+	}
+
+	return null
+}
+
+fn address_records(addrs &List[String], kind DnsKind) List[DnsRecord] {
+	return addrs.map(
+		addr => DnsRecord(
+			kind: kind, value: addr.clone(), priority: 0, weight: 0, port: 0
+		)
+	)
+}
+
+fn timeout_to_ns(timeout &Duration?) Int {
+	if timeout == null { return -1 }
+
+	tns := timeout.to_nanoseconds()
+	return if tns >= 0 { tns } else { -1 }
+}
+
+fn is_address_kind(kind DnsKind) Bool {
+	return kind == DnsKind.A or kind == DnsKind.AAAA
+}
+
+fn keep_record(net &NativeNetwork, rec &DnsRecord) Bool {
+	return not is_address_kind(rec.kind) or net_allows_ip_str(net, rec.value)
+}
+
+fn filter_records(
+	net &NativeNetwork, found List[DnsRecord], max_records UInt?
+) List[DnsRecord] {
+	var kept List[DnsRecord] = []
+
+	for rec in found {
+		if max_records != null and kept.length() >= max_records { break }
+
+		if keep_record(net, rec) { kept.append(rec) }
+	}
+
+	return kept
+}
+
+export fn net_resolve_dns(
+	net &NativeNetwork, name &String, kind DnsKind, max_records UInt?,
+	timeout &Duration?
+) List[DnsRecord]! {
+	failure := request_error(net, name, kind)
+	if failure != null { return error(failure) }
+
+	resolver := net_network_resolver(net)
+
+	if is_address_kind(kind) and resolver.is_empty() {
+		family := if kind == DnsKind.A { 4 } else { 6 }
+		addrs := net_lookup_family(net, name, family, max_records, timeout)?
+		return ok(address_records(addrs, kind))
+	}
+
+	found := dns_resolve(resolver, name, kind, timeout_to_ns(timeout))?
+	return ok(filter_records(net, found, max_records))
+}

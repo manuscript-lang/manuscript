@@ -1,7 +1,7 @@
 import (
 	count_ones, trailing_zeros from "@std/math/bits.ms",
 
-	signed from "@std/internal/count.ms",
+	signed from "@std/internal/runtime/count.ms",
 )
 
 /*

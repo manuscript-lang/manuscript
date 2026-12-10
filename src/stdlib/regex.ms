@@ -1,6 +1,8 @@
 // ms: allow_effect ffi
 
 import (
+	re_compile from "@std/internal/regex/compile.ms",
+	NO_POS from "@std/internal/regex/engine.ms",
 	re_capture_all_spans,
 	re_capture_spans,
 	re_captures,
@@ -10,10 +12,8 @@ import (
 	re_find_span,
 	re_matches,
 	re_named_capture_pairs,
-	re_split from "@std/internal/regex.ms",
-	re_compile from "@std/internal/regex_compile.ms",
-	NO_POS from "@std/internal/regex_engine.ms",
-	re_replace from "@std/internal/regex_replace.ms",
+	re_split from "@std/internal/regex/regex.ms",
+	re_replace from "@std/internal/regex/replace.ms",
 )
 
 // A compiled regular expression that can be reused across input strings.
