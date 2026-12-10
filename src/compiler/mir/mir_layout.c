@@ -797,6 +797,31 @@ bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32
   return true;
 }
 
+bool mir_alt_field_place(MirLayouts *layouts, uint32_t alt, uint32_t kase, uint32_t field, uint32_t *offset, bool *boxed) {
+  MirTy ty = 0;
+  const MirTyData key = mir_ty_alt_key(layouts->module, alt);
+  if (!mir_ty_find(layouts->module, &key, &ty)) return false;
+  const MirShape *shape = mir_shape(layouts, ty);
+  const MirAltFields *fields = mir_alt_fields(layouts, alt);
+  if (kase >= fields->ncases || fields->case_start[kase] + field >= fields->case_start[kase + 1]) return false;
+  const MirAltField *part = &fields->fields[fields->case_start[kase] + field];
+  *boxed = shape->alt == MIR_ALT_BOXED;
+  *offset = 0;
+  if (part->nleaves == 0) return true;
+  const MsSpan block = *boxed ? shape->block : shape->leaves;
+  const MsSpan own = mir_leaves(layouts, part->ty);
+  uint32_t *at = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, block.len + 1);
+  uint32_t *alone = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, own.len + 1);
+  (void)mir_mem_layout(block, at);
+  (void)mir_mem_layout(own, alone);
+  if (own.len != part->nleaves || part->leaves[0] >= block.len) return false;
+  *offset = at[part->leaves[0]];
+  for (uint32_t l = 0; l < part->nleaves; l++) {
+    if (part->leaves[l] != part->leaves[0] + l || at[part->leaves[l]] - *offset != alone[l]) return false;
+  }
+  return true;
+}
+
 uint32_t *mir_block_offsets(MsArena *arena, const MirShape *shape) {
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)shape->block.len + 1);
   (void)mir_mem_layout(shape->block, offsets);

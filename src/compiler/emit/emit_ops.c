@@ -252,6 +252,24 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
                                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
     emit_define_offset(cx, inst->res, inst->args[0], base);
     return true;
+  case MOP_PtrAlt: {
+    uint32_t offset = 0;
+    bool boxed = false;
+    if (!mir_alt_field_place(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c, &offset, &boxed)) {
+      cx->why = "a case field with no address";
+      return false;
+    }
+    char from[40];
+    emit_pointer(cx, inst->args[0], from, sizeof from);
+    if (boxed) {
+      ms_strbuild_printf(cx->out, "  %%pa%u = load ptr, ptr %s\n", inst->res, from);
+      snprintf(from, sizeof from, "%%pa%u", inst->res);
+    }
+    const bool address = emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR;
+    ms_strbuild_printf(cx->out, address ? "  %%v%u = getelementptr i8, ptr %s, i64 %u\n" : "  %%pb%u = getelementptr i8, ptr %s, i64 %u\n", inst->res, from, offset);
+    if (!address) ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %%pb%u to i64\n", inst->res, inst->res);
+    return true;
+  }
   default:
     *handled = false;
     return true;

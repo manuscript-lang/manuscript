@@ -64,17 +64,21 @@ bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   return true;
 }
 
-/* In a place form every local that names a part of a held parameter is that part's address, so a part reached
- * through a local can still be returned as an address. */
-bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
-  const MsExpr *value = stmt->u.bind.value;
-  if (!fn->place || fn->closing == NULL || fn->default_call != NULL || local >= fn->nvars) return false;
-  const MirTy ty = fn_node_ty(fn, value->id);
-  MirValue addr = MIR_NONE;
-  if (fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty) || !fn_borrow_address(fn, value, &addr)) return false;
+/* Makes local `local` a name for the value at `addr`: reads load through it and changes reach it. */
+bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr) {
+  if (addr == MIR_NONE || fn->closing == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty)) return false;
   fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = ty;
   if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
   return true;
+}
+
+/* In a function that returns an address, every local that names a part of a held parameter is that part's
+ * address, so a part reached through a local can still be returned as an address. */
+bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (!fn->place || fn->default_call != NULL) return false;
+  MirValue addr = MIR_NONE;
+  return fn_borrow_address(fn, value, &addr) && fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
 }
 
 /* Calls `on` with the root name of every place the place call `expr` is held from, through chained place calls. */

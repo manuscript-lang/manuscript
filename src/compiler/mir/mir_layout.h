@@ -224,5 +224,8 @@ bool mir_rt_scalar_option(MirLayouts *layouts, MirTy ty);
 bool mir_func_emit_ok(MirLayouts *layouts, const MirFunc *func, const char **why);
 bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32_t *start, uint32_t *count);
 uint32_t *mir_block_offsets(MsArena *arena, const MirShape *shape);
+/* Where field `field` of case `kase` sits in an alternative held in memory: its byte offset, and whether the block
+ * is behind a pointer stored there. False when the field's words are not laid out as the field's own type is. */
+bool mir_alt_field_place(MirLayouts *layouts, uint32_t alt, uint32_t kase, uint32_t field, uint32_t *offset, bool *boxed);
 
 #endif

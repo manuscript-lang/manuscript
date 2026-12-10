@@ -140,7 +140,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_Take] = R1(MI_TY, MT_PTR, MT_IMM_TY), [MOP_Store] = R2(0, MT_PTR, MT_ANY, MT_NO_RES), [MOP_Put] = R2(0, MT_PTR, MT_ANY, MT_NO_RES),
   [MOP_ArrayGet] = R2(0, MT_ARRAY, MT_INT, MT_ELEM), [MOP_ArraySet] = R3(0, MT_ARRAY, MT_INT, MT_ELEM, MT_NO_RES),
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
-  [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR),
+  [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR), [MOP_PtrAlt] = R1(MI_ALTFIELD, MT_PTR, MT_PTR),
   [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
   [MOP_Call] = R_C, [MOP_StackNear] = R_C, [MOP_ScopeOwn] = R_C,
   [MOP_TypeDesc] = R0(MI_TY, MT_PTR), [MOP_Shape] = R0(MI_TY, MT_PTR), [MOP_FuncAddr] = R0(MI_FUNC, MT_PTR),

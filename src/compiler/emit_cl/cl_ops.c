@@ -126,6 +126,15 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
     clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, off)));
     return true;
   }
+  case MOP_PtrAlt: {
+    uint32_t offset = 0;
+    bool boxed = false;
+    if (!mir_alt_field_place(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c, &offset, &boxed)) { cx->why = "a case field with no address"; return false; }
+    cl_val base = clx_arg(cx, inst, 0);
+    if (boxed) base = cl_load(cx->fb, CL_I64, CL_NOTRAP, base, 0);
+    clx_set(cx, inst->res, 0, cl_iadd(cx->fb, base, clx_const(cx, offset)));
+    return true;
+  }
   default: *handled = false; return true;
   }
 }

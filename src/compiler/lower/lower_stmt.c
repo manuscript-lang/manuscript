@@ -331,6 +331,7 @@ typedef struct Match {
   bool has_result, borrows, joined, consumed, owned_resource, is_opt;
   MirBlock join;
   const MsRef *last_ref;
+  MirValue addr; /* in a function that returns an address: where the subject lives, so a case field can be an address */
 } Match;
 
 static bool arm_case(const LowerFn *fn, const Match *m, const MsArm *arm, uint32_t *index) {
@@ -431,6 +432,7 @@ static bool lower_arm(LowerFn *fn, Match *m, const MsArm *arm) {
       const uint32_t id = fn_ty_data(fn, m->ty)->id;
       const MirCaseDef *def = &fn->cx->module->alts.ptr[id].cases[kase];
       for (uint32_t at = 0; at < arm->bindings.len && at < def->nfields; at++) {
+        if (fn_bind_address(fn, aref->local + at, def->fields[at].ty, m->addr == MIR_NONE ? MIR_NONE : mir_b_ptr_alt(&fn->b, m->addr, id, kase, at))) continue;
         (void)bind_local_value(fn, aref->local + at, def->fields[at].ty, mir_b_alt_get(&fn->b, m->scrutinee, id, kase, at, def->fields[at].ty), false);
       }
     }
@@ -460,6 +462,8 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   m.checked = fn_node_checked(fn, subj->id);
   m.kind = fn_ty_data(fn, m.ty)->kind;
   m.is_opt = fn_ty_data(fn, m.ty)->is_opt;
+  m.addr = MIR_NONE;
+  if (fn->place && m.kind == MK_ALT && !m.is_opt) (void)fn_borrow_address(fn, subj, &m.addr);
   const bool alt_or_opt = m.kind == MK_ALT, last_owner = subj->kind == MS_E_NAME && fn_is_last(fn, subj->id);
   m.consumed = alt_or_opt && ((subj->kind == MS_E_NAME && ((ms_facts_use(fn->facts, subj->id) == MS_USE_MOVE && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subj->id))) ||
                 (last_owner && !ms_check_holds_resource(fn->cx->program, m.checked)))) || ((subj->kind == MS_E_CALL || takes) && fn_fresh_owner(fn, m.scrutinee)));
