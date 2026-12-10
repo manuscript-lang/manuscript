@@ -333,7 +333,7 @@ static bool divisor_constant_safe(const MirFunc *func, const MirInst *inst) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *def = &insts->ptr[i];
-      if (inst->nargs < 2 || def->res != inst->args[1] || !mir_const_int(def) || def->imm.tag != MI_INT) continue;
+      if (inst->nargs < 2 || def->res != inst->args[1] || !mir_const_int(def)) continue;
       return def->imm.i != 0 && (!is_signed || def->imm.i != -1);
     }
   }
