@@ -42,9 +42,9 @@ It prints `[1]`: `vs` holds copies, so the change is lost, although `values()` i
 After this change the program above prints `[1, 5]`, `values()` copies nothing, and this is rejected:
 
 ```ms
-fn total(xs List[Big]) Int => 0
+fn total(xs &List[Big]) Int => 0
 
-fn use(hold m Map[String, Big]) Int => total(m.values()) // expected List[Big], found List[&Big]
+fn use(hold m &Map[String, Big]) Int => total(m.values()) // expected List[Big], found List[&Big]
 ```
 
 A function that only reads either kind takes the elements one at a time, or is written for `List[&Big]`.
@@ -67,7 +67,7 @@ There is no conversion between `List[&T]` and `List[T]`, or between any two type
 
 - A holder borrows from the statement that stores the borrow (`tie_stored`), and from then its owner cannot change, be reassigned or move while the holder is in use. An earlier change is fine unless one loop holds both.
 - The owner outlives the holder: storing a borrow of a shorter-lived name, a temporary, a parameter without `hold`, or a closure's parameter is an error.
-- A function that keeps a borrow of a parameter in its result or in a `var` parameter marks the parameter `hold`. A result cannot keep a borrow of a value the function owns.
+- A function that keeps a borrow of a parameter in its result or in a `var` parameter writes the parameter `hold x &T`. A result cannot keep a borrow of a value the function owns.
 - A change through a stored borrow changes the owner: the owner must be declared `var` in the same function, and the change conflicts with every other borrow of it. A holder that came in as a parameter only reads.
 - A function value cannot say what keeps a borrow: a function or method that stores one is called by name, and a call through a function value that stores a borrow is an error. A closure cannot keep or return a borrow of its parameter.
 

@@ -130,7 +130,7 @@ type Big {
     items List[Int]
 }
 
-fn all(hold bigs List[Big]) List[&Big] {
+fn all(hold bigs &List[Big]) List[&Big] {
     var out List[&Big] = []
     for big in bigs {
         out.append(big)
@@ -151,7 +151,7 @@ It prints `[2, 9]` and `2`: the append through `refs[1]` changed `bigs[1]`.
 - **Two types.** `List[&Big]` is not `List[Big]`, and nothing converts one to the other. `refs.clone()` is the deep copy: a `List[Big]` that owns its values. `Map.keys()` and `Map.values()` return `List[&K]` and `List[&V]`.
 - **The owner stays put.** While a holder of borrows is in use, what it borrows cannot be changed, reassigned or moved: `bigs.append(...)` before the last use of `refs` is an error. A holder borrows from the statement that stores the borrow, not from its declaration.
 - **The owner outlives the holder.** Storing a borrow of a shorter-lived name, of a temporary (`out.append(Big("x", []))`), or of a closure's parameter is an error.
-- **`hold` says a call keeps a borrow.** A function that stores a borrow of a parameter in its result or in a `var` parameter marks that parameter `hold`, as `all` does.
+- **`hold` says a call keeps a borrow.** A function that stores a borrow of a parameter in its result or in a `var` parameter writes that parameter `hold x &T`, as `all` does.
 - **Changing through a stored borrow** changes the owner, so the owner must be declared `var` in the same function and nothing else may borrow it at that point. A holder that came in as a parameter only reads.
 - **By name only.** A function value cannot say what keeps a borrow, so a function or method that stores one is called by name, and a closure cannot keep or return a borrow of its parameter.
 - **Views.** A borrow of text, bytes or an interface value is that value (an address and a length, or an address and its methods), so `List[&String]` is `List[String]`.
