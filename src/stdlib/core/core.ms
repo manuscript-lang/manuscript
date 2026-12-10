@@ -656,12 +656,6 @@ extern fn msrt_string_to_bytes(hold s String) Bytes
 // The bytes of `s`, borrowed from `s`.
 extern fn msrt_string_view_bytes(hold s String) &Bytes
 
-// The byte offset of the first `v` in `a`, or none.
-extern fn msrt_string_index_of(hold a, v String) UInt?
-
-// The byte offset of the last `v` in `a`, or none.
-extern fn msrt_string_last_index_of(hold a, v String) UInt?
-
 // `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
 extern fn msrt_int_to_string_radix(value, radix Int) String?
 
