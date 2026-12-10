@@ -226,7 +226,8 @@ uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
 MsName lower_ext_func_name(const Lower *cx, const LowerTarget *target);
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller);
-uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated);
+uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params, uint32_t nparams, MirTy ret);
+uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
 uint32_t lower_named_method(Lower *cx, MsTy receiver, MsHook hook);
 uint32_t lower_own_method(Lower *cx, MsTy receiver, MsProperty property);
 MsTy lower_source_type(const Lower *cx, MirTy ty);
@@ -448,6 +449,7 @@ void fn_lambda_mark_shared(LowerFn *fn, const MsExpr *lambda);
 uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures, uint32_t count);
 uint32_t fn_operation_index(LowerFn *fn, const MsExpr *callee, uint32_t index);
 MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref);
+bool fn_held_argument(LowerFn *fn, const MsCall *call, uint32_t at, const MsExpr *written, MirValue *out);
 bool fn_adapt_function_args(LowerFn *fn, uint32_t func, const MsCall *call, MirValue *args);
 MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_checked);
 bool fn_callee_target(LowerFn *fn, const MsCall *call, LowerTarget *out);
@@ -557,6 +559,14 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
   if (d->kind != MK_ALT || m->alts.ptr[d->id].std != MSTD_RESULT) return false;
   if (id_out != NULL) *id_out = d->id;
   return true;
+}
+/* Text, bytes and interface values are views by nature (own/places.c), whatever spelled the type: a `&` result of
+ * one of them, or of a nullable one, is the view by value, never an address. A generic function or operation
+ * is decided by the type its result has in each use. */
+static inline bool lower_ty_is_view(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d->is_opt) d = mir_ty_data(m, d->elem);
+  return d->kind == MK_STR || d->kind == MK_BYTES || d->kind == MK_IFACE;
 }
 static inline bool lower_is_iface_or_opt(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
