@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
+	text_from_c from "@std/internal/c_text.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net.ms",
 )
 
@@ -89,7 +90,15 @@ export extern fn msstd_serve_rt_new(
 
 export extern fn msstd_serve_rt_spec(serving NativeServing) NativeWorkerSpec
 
-export extern fn msstd_serve_rt_address(serving NativeServing) String
+// Copies the address the server listens on into `buf` and returns its length.
+extern fn ms_serve_rt_address_text(serving NativeServing, buf Ptr[UInt8], cap UInt) UInt
+
+// ms: allow_effect ffi
+export fn serve_rt_address(serving &NativeServing) String {
+	return text_from_c(
+		(buf) => ms_serve_rt_address_text(serving, buf.pointer(), buf.length())
+	)
+}
 
 export extern fn msstd_serve_rt_accept(serving NativeServing) NativeAccepted!
 

@@ -157,7 +157,9 @@ uint8_t msstd_net_network_flag(const MsObj *net, int64_t which) {
   if (which == 0) return msstd_net_network_is_open(net);
   return which == 1 ? msstd_net_network_is_restricted(net) : msstd_net_network_allow_listen(net);
 }
-void msstd_net_network_resolver(const MsObj *net, MsString *out) { *out = ms_string_clone(&network_of(net)->resolver); }
+uint64_t ms_net_network_resolver_text(const MsObj *net, uint8_t *buf, uint64_t cap) {
+  return ms_string_copy_out(&network_of(net)->resolver, buf, cap);
+}
 uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *fh, uint8_t is_ip, uint8_t v6,
                                       const MsBytes *b) {
   uint8_t raw[16];

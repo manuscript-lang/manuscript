@@ -26,12 +26,12 @@ import (
 	NativeWorkerSpec,
 	msrt_runtime_limit,
 	msstd_serve_rt_accept,
-	msstd_serve_rt_address,
 	msstd_serve_rt_release,
 	msstd_serve_rt_spec,
 	msstd_serve_rt_worker_adopt,
 	msstd_serve_rt_worker_close,
-	msstd_serve_rt_worker_new from "@std/internal/http.ms",
+	msstd_serve_rt_worker_new,
+	serve_rt_address from "@std/internal/http.ms",
 	CurlRequest,
 	http_client_open,
 	http_one_shot_request from "@std/internal/http_client.ms",
@@ -39,12 +39,10 @@ import (
 	NativeHandle,
 	NativeNetwork,
 	msstd_net_connection_adopt,
-	msstd_net_connection_peer_address,
 	msstd_net_connection_read,
 	msstd_net_connection_shutdown_write,
 	msstd_net_connection_write_bytes,
 	msstd_net_datagram_receive,
-	msstd_net_handle_address,
 	msstd_net_handle_alias,
 	msstd_net_handle_close,
 	msstd_net_handle_close_if_last,
@@ -53,7 +51,9 @@ import (
 	msstd_net_listener_accept_raw,
 	msstd_net_network,
 	msstd_net_network_close,
-	msstd_net_pending_release from "@std/internal/net.ms",
+	msstd_net_pending_release,
+	net_connection_peer_address,
+	net_handle_address from "@std/internal/net.ms",
 	net_resolve_dns from "@std/internal/net_dns.ms",
 	net_bind_datagram,
 	net_connect,
@@ -150,8 +150,8 @@ fn move Connection.close() Void! {
 
 // Wraps a native socket into a `Connection`.
 fn connection(native NativeHandle) Connection {
-	local := msstd_net_handle_address(native)
-	peer := msstd_net_connection_peer_address(native)
+	local := net_handle_address(native)
+	peer := net_connection_peer_address(native)
 	secured := tls_info_of(native)
 	tls TlsInfo? := if secured.is_ok() { secured.get().clone() } else { null }
 	other := msstd_net_handle_share(native)
@@ -258,7 +258,7 @@ fn move DatagramSocket.close() Void! {
 }
 
 fn datagram_socket(native NativeHandle) DatagramSocket {
-	address := msstd_net_handle_address(native)
+	address := net_handle_address(native)
 	other := msstd_net_handle_share(native)
 	return DatagramSocket(
 		input: ReadStream[Datagram](DatagramSource(native)),
@@ -309,7 +309,7 @@ fn Listener.accept_pending(timeout &Duration? = null) Promise[PendingConnection]
 // Returns the bound local address as `host:port` text, which reveals the port
 // chosen when listening on port 0.
 fn Listener.address() String {
-	return msstd_net_handle_address(self.native)
+	return net_handle_address(self.native)
 }
 
 // The work of `accept`, on its own handle on the listener.
@@ -678,7 +678,7 @@ export fn serve(
 		grace: options.grace.clone(), tls: options.tls.clone()
 	)
 	serving := http_serving_new(address, config, native_handler(handler))?
-	bound := msstd_serve_rt_address(serving)
+	bound := serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
 
 	// The accept loop owns the listener; each worker owns a share of the options and
