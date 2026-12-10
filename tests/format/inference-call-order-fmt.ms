@@ -29,7 +29,7 @@ fn generic_failure_error[T](cause &GenericFailure[T]) Error => Error(
 	cause.detail.to_string()
 )
 
-fn record(var events Events, value Int) Int {
+fn record(var events &Events, value Int) Int {
 	events.values.append(value)
 	return value
 }

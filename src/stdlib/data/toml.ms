@@ -81,7 +81,7 @@ fn scalar_value(value &Scalar) TomlValue {
 	}
 }
 
-fn table_value(doc &Document, id, depth UInt, var budget Budget) TomlValue! {
+fn table_value(doc &Document, id, depth UInt, var budget &Budget) TomlValue! {
 	var entries = Map[String, TomlValue]()
 	for entry in doc.entries[id] {
 		entries.add(
@@ -92,14 +92,14 @@ fn table_value(doc &Document, id, depth UInt, var budget Budget) TomlValue! {
 }
 
 fn array_value(
-	doc &Document, values &List[Node], depth UInt, var budget Budget
+	doc &Document, values &List[Node], depth UInt, var budget &Budget
 ) TomlValue! {
 	var result List[TomlValue] = []
 	for value in values { result.append(materialize(doc, value, (depth + 1), budget)?) }
 	return ok(TomlValue.ArrayValue(result))
 }
 
-fn table_array_value(doc &Document, slot, depth UInt, var budget Budget) TomlValue! {
+fn table_array_value(doc &Document, slot, depth UInt, var budget &Budget) TomlValue! {
 	var result List[TomlValue] = []
 	for id in doc.arrays[slot] {
 		result.append(materialize(doc, Node.TableNode(id), (depth + 1), budget)?)
@@ -107,7 +107,7 @@ fn table_array_value(doc &Document, slot, depth UInt, var budget Budget) TomlVal
 	return ok(TomlValue.ArrayValue(result))
 }
 
-fn materialize(doc &Document, node &Node, depth UInt, var budget Budget) TomlValue! {
+fn materialize(doc &Document, node &Node, depth UInt, var budget &Budget) TomlValue! {
 	if not within(depth, budget.max_depth) { return error(limit_exceeded()) }
 
 	budget.values += 1
@@ -227,7 +227,7 @@ fn dotted(path &List[String]) String {
 	return path.map(key => format_key(key)).join(".")
 }
 
-fn emit_header(var writer Writer, header &String) Void {
+fn emit_header(var writer &Writer, header &String) Void {
 	if writer.started { writer.out += "\n" }
 	writer.out += header
 	writer.out += "\n"
@@ -257,7 +257,7 @@ fn section_kind(value &TomlValue) Int {
 }
 
 fn emit_one(
-	var writer Writer, path &List[String], brackets &String,
+	var writer &Writer, path &List[String], brackets &String,
 	table &Map[String, TomlValue]
 ) Void {
 	if brackets == "[[" {
@@ -270,7 +270,7 @@ fn emit_one(
 }
 
 // Writes the `key = value` lines of a table, which come before its sections.
-fn emit_entries(var writer Writer, values &Map[String, TomlValue]) Void {
+fn emit_entries(var writer &Writer, values &Map[String, TomlValue]) Void {
 	for entry in values {
 		if section_kind(entry.value) == 0 {
 			writer.out += format_key(entry.key)
@@ -282,7 +282,7 @@ fn emit_entries(var writer Writer, values &Map[String, TomlValue]) Void {
 }
 
 // Writes the section of a table value, or one section per table of a table array.
-fn emit_section(var writer Writer, path &List[String], value &TomlValue) Void {
+fn emit_section(var writer &Writer, path &List[String], value &TomlValue) Void {
 	match value {
 		TableValue(table) => emit_one(
 			writer: writer, path: path, brackets: "[", table: table
@@ -293,7 +293,7 @@ fn emit_section(var writer Writer, path &List[String], value &TomlValue) Void {
 }
 
 fn emit_array_sections(
-	var writer Writer, path &List[String], elements &List[TomlValue]
+	var writer &Writer, path &List[String], elements &List[TomlValue]
 ) Void {
 	if elements.is_empty() or not all_tables(elements) { return }
 
@@ -303,7 +303,7 @@ fn emit_array_sections(
 }
 
 fn emit_table(
-	var writer Writer, path &List[String], values &Map[String, TomlValue]
+	var writer &Writer, path &List[String], values &Map[String, TomlValue]
 ) Void {
 	emit_entries(writer, values)
 

@@ -11,7 +11,7 @@ import (
 
 DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 
-export fn h1_write_u64(var out BytesBuilder, val UInt) Void {
+export fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
@@ -33,7 +33,7 @@ export fn h1_write_u64(var out BytesBuilder, val UInt) Void {
 	}
 }
 
-export fn h1_write_hex(var out BytesBuilder, val UInt) Void {
+export fn h1_write_hex(var out &BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
@@ -133,7 +133,7 @@ fn h1_status_line_str(code Int) String {
 	return STATUS_LINES[i].clone()
 }
 
-fn append_two_digits(var out BytesBuilder, val Int) Void {
+fn append_two_digits(var out &BytesBuilder, val Int) Void {
 	out.append(to_u8(48 + (val / 10)))
 	out.append(to_u8(48 + (val % 10)))
 }
@@ -183,7 +183,7 @@ export fn h1_format_date(unix_sec Int) Bytes {
 	return out.build()
 }
 
-export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
+export fn h1_write_status_line(var out &BytesBuilder, status Int) Void {
 	out.append_bytes("HTTP/1.1 ".view_bytes())
 	h1_write_u64(out, status.to_uint64() or 0)
 
@@ -197,21 +197,21 @@ export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_number(var out BytesBuilder, name &String, val UInt) Void {
+export fn h1_write_header_number(var out &BytesBuilder, name &String, val UInt) Void {
 	out.append_bytes(name.view_bytes())
 	out.append_bytes(": ".view_bytes())
 	h1_write_u64(out, val)
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_str(var out BytesBuilder, name, val &String) Void {
+export fn h1_write_header_str(var out &BytesBuilder, name, val &String) Void {
 	out.append_bytes(name.view_bytes())
 	out.append_bytes(": ".view_bytes())
 	out.append_bytes(val.view_bytes())
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_line(var out BytesBuilder, hold name, value &Bytes) Void {
+export fn h1_write_header_line(var out &BytesBuilder, hold name, value &Bytes) Void {
 	if not name.is_empty() {
 		header_append_canonical(out, name, 0, name.length())
 	}
@@ -220,7 +220,7 @@ export fn h1_write_header_line(var out BytesBuilder, hold name, value &Bytes) Vo
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_chunk(var out BytesBuilder, hold data &Bytes) Void {
+export fn h1_write_chunk(var out &BytesBuilder, hold data &Bytes) Void {
 	if data.is_empty() { return }
 
 	h1_write_hex(out, data.length())
@@ -237,7 +237,7 @@ export type FastSpec {
 }
 
 // Appends the status line of `status`.
-fn put_status_line(var out BytesBuilder, status Int) Void {
+fn put_status_line(var out &BytesBuilder, status Int) Void {
 	sl := h1_status_line_str(status)
 
 	if sl.is_empty() {
@@ -249,7 +249,7 @@ fn put_status_line(var out BytesBuilder, status Int) Void {
 }
 
 // Appends the decimal `blen`, with the short lengths done by digit.
-fn put_length(var out BytesBuilder, blen UInt) Void {
+fn put_length(var out &BytesBuilder, blen UInt) Void {
 	if blen < 10 {
 		out.append(DIGITS[blen])
 	} else if blen < 100 {
@@ -265,7 +265,7 @@ fn put_length(var out BytesBuilder, blen UInt) Void {
 }
 
 // Ends the head: a blank line, preceded by `Connection: close` unless it stays open.
-fn put_head_end(var out BytesBuilder, keep_alive Bool) Void {
+fn put_head_end(var out &BytesBuilder, keep_alive Bool) Void {
 	if keep_alive {
 		out.append_bytes("\r\n\r\n".view_bytes())
 		return
@@ -275,7 +275,7 @@ fn put_head_end(var out BytesBuilder, keep_alive Bool) Void {
 }
 
 // Appends the content type and the end of the head of a response that has a body.
-fn put_body_head(var out BytesBuilder, ct_code Int, keep_alive Bool) Void {
+fn put_body_head(var out &BytesBuilder, ct_code Int, keep_alive Bool) Void {
 	if ct_code == 0 {
 		out.append_bytes("\r\nContent-Type: text/plain; charset=utf-8".view_bytes())
 	} else {
@@ -288,7 +288,7 @@ fn put_body_head(var out BytesBuilder, ct_code Int, keep_alive Bool) Void {
 
 // Appends the status line and the `Date` and `Content-Length` start of an allowed
 // response, from the cached date lines.
-fn put_allowed_start(var out BytesBuilder, status Int, hold dcache &Bytes) Void {
+fn put_allowed_start(var out &BytesBuilder, status Int, hold dcache &Bytes) Void {
 	if status == 200 and dcache.length() == 70 {
 		out.append_bytes(dcache)
 		return
@@ -307,7 +307,7 @@ fn put_allowed_start(var out BytesBuilder, status Int, hold dcache &Bytes) Void 
 
 // Formats a whole response head and its body into `out`, replacing what it held.
 export fn h1_format_fast_response(
-	var out BytesBuilder, spec &FastSpec, hold dcache &Bytes, body &Bytes
+	var out &BytesBuilder, spec &FastSpec, hold dcache &Bytes, body &Bytes
 ) Void {
 	out.clear()
 

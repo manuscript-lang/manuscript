@@ -105,7 +105,7 @@ export fn unicode_valid(raw &Bytes, n UInt) Bool {
 	return true
 }
 
-export fn skip_space(raw &Bytes, var sc Scanner) Void {
+export fn skip_space(raw &Bytes, var sc &Scanner) Void {
 	while sc.pos < sc.n {
 		c := raw.get(sc.pos).to_int()
 
@@ -144,7 +144,7 @@ fn simple_escape(e Int) Int {
 }
 
 // Applies the escape whose first byte is at `sc.pos`, appending its text to `out`.
-fn apply_escape(raw &Bytes, var sc Scanner, var out BytesBuilder) Bool {
+fn apply_escape(raw &Bytes, var sc &Scanner, var out &BytesBuilder) Bool {
 	e := raw.get(sc.pos).to_int()
 
 	if e == 117 {
@@ -166,7 +166,7 @@ fn apply_escape(raw &Bytes, var sc Scanner, var out BytesBuilder) Bool {
 
 // The slow path of `read_string`: `end` is the first byte at or after `start` that is
 // special, and it is not the closing quote.
-fn read_escaped(raw &Bytes, var sc Scanner, start, end UInt) StrRead {
+fn read_escaped(raw &Bytes, var sc &Scanner, start, end UInt) StrRead {
 	bad := StrRead(ok: false, value: "")
 	var out = BytesBuilder()
 	if end > start { out.append_bytes(raw.view(start, end)) }
@@ -195,7 +195,7 @@ fn read_escaped(raw &Bytes, var sc Scanner, start, end UInt) StrRead {
 }
 
 // Reads the string whose opening quote is at `sc.pos`.
-export fn read_string(text &String, raw &Bytes, var sc Scanner) StrRead {
+export fn read_string(text &String, raw &Bytes, var sc &Scanner) StrRead {
 	start := sc.pos + 1
 	end := find_special_str(raw, sc.n, start)
 	if end == NO_POS { return StrRead(ok: false, value: "") }
@@ -228,7 +228,7 @@ export fn sign_end(raw &Bytes, n, i UInt) UInt {
 	return i
 }
 
-fn scan_int_part(raw &Bytes, var sc Scanner) Bool {
+fn scan_int_part(raw &Bytes, var sc &Scanner) Bool {
 	if byte_is(raw, sc.n, sc.pos, 48) {
 		sc.pos += 1
 		return true
@@ -240,7 +240,7 @@ fn scan_int_part(raw &Bytes, var sc Scanner) Bool {
 	return ok
 }
 
-fn scan_frac_part(raw &Bytes, var sc Scanner) Bool {
+fn scan_frac_part(raw &Bytes, var sc &Scanner) Bool {
 	if not byte_is(raw, sc.n, sc.pos, 46) { return true }
 
 	e := digits_end(raw, sc.n, sc.pos + 1)
@@ -249,7 +249,7 @@ fn scan_frac_part(raw &Bytes, var sc Scanner) Bool {
 	return ok
 }
 
-fn scan_exp_part(raw &Bytes, var sc Scanner) Bool {
+fn scan_exp_part(raw &Bytes, var sc &Scanner) Bool {
 	if not (byte_is(raw, sc.n, sc.pos, 101) or byte_is(raw, sc.n, sc.pos, 69)) {
 		return true
 	}
@@ -261,7 +261,7 @@ fn scan_exp_part(raw &Bytes, var sc Scanner) Bool {
 }
 
 // Scans a number at `sc.pos`; on failure `sc.pos` is where the scan stopped.
-export fn scan_number(raw &Bytes, var sc Scanner) Bool {
+export fn scan_number(raw &Bytes, var sc &Scanner) Bool {
 	if byte_is(raw, sc.n, sc.pos, 45) { sc.pos += 1 }
 	return scan_int_part(raw, sc) and scan_frac_part(raw, sc) and scan_exp_part(raw, sc)
 }

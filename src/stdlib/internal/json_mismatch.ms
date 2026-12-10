@@ -29,7 +29,7 @@ export fn kind_word(k Int) String {
 	return "value"
 }
 
-export fn mismatch(var d JsonDoc, id UInt, code Int, txt &String) Bool {
+export fn mismatch(var d &JsonDoc, id UInt, code Int, txt &String) Bool {
 	d.has_err = true
 	d.err_node = id
 	d.err_code = code
@@ -37,14 +37,14 @@ export fn mismatch(var d JsonDoc, id UInt, code Int, txt &String) Bool {
 	return false
 }
 
-export fn expect_kind(var d JsonDoc, id UInt, k Int) Bool {
+export fn expect_kind(var d &JsonDoc, id UInt, k Int) Bool {
 	if d.nodes[id].kind == k { return true }
 	return mismatch(d, id, WHY_KIND, kind_word(k))
 }
 
 // Fills `stk` with the path from the root to the node that failed; false when that
 // node is not in the document.
-fn find_err_path(d &JsonDoc, var stk List[DfsFrame]) Bool {
+fn find_err_path(d &JsonDoc, var stk &List[DfsFrame]) Bool {
 	if d.root == d.err_node { return true }
 
 	stk.append(DfsFrame(nd: d.root, next: 0))

@@ -17,7 +17,7 @@ fn give() List[Int] {
 	return table.clone()
 }
 
-fn bump(var l List[Int]) Void {
+fn bump(var l &List[Int]) Void {
 	l[0] = 99
 }
 

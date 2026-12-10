@@ -401,7 +401,7 @@ fn view_source_local(
 	return -1
 }
 
-fn add_view_borrow(var viewed_by Map[Int, List[Int]], src_root, lo Int) Void {
+fn add_view_borrow(var viewed_by &Map[Int, List[Int]], src_root, lo Int) Void {
 	var vlist = if viewed_by.contains(src_root) {
 		viewed_by[src_root].clone()
 	} else {
@@ -435,8 +435,8 @@ export fn is_promise_call(hir &HirModule, node UInt32) Bool {
 // `HK_TRY`, `HK_EXPR_STMT`) around a `promise(...)` call, returning the `HK_CALL` node
 // or `HIR_NONE`.
 fn collect_nested_promise_args(
-	hir &HirModule, node UInt32, var local_inits Map[UInt32, UInt32],
-	var out Set[UInt32]
+	hir &HirModule, node UInt32, var local_inits &Map[UInt32, UInt32],
+	var out &Set[UInt32]
 ) Void {
 	if node == HIR_NONE { return }
 
@@ -777,7 +777,7 @@ export fn captures_called(hir &HirModule, flow &Flow) List[UInt32] {
 
 export fn closure_mutated_locals(
 	hir &HirModule, closure_of &Map[Int, UInt32], mutates,
-	calls_env &Map[UInt32, List[UInt32]], cl_node UInt32, var visited Set[UInt32]
+	calls_env &Map[UInt32, List[UInt32]], cl_node UInt32, var visited &Set[UInt32]
 ) List[Int] {
 	var out = List[Int]()
 	if cl_node == HIR_NONE or hir.tag(cl_node) != HK_CLOSURE { return out }
@@ -831,7 +831,7 @@ export fn closure_mutated_locals(
 fn report_capture_conflict(
 	hir &HirModule, func &HirFunc, tables &List[LineTable], sources &List[String],
 	bound_node &Map[Int, UInt32], is_method_val &Set[Int], facts &Facts,
-	var reported Set[String], var diags List[Diagnostic], borrower, local Int,
+	var reported &Set[String], var diags &List[Diagnostic], borrower, local Int,
 	node UInt32, verb &String
 ) Void {
 	key := f"{borrower}:{local}"

@@ -234,7 +234,7 @@ fn format_pow2(hold a &BigInt, radix Int, neg Bool) String {
 }
 
 // Appends `val` in `radix`, left-padded with zeros to `pad` digits.
-fn format_leaf(val, radix Int, pad UInt, var out BytesBuilder) Void {
+fn format_leaf(val, radix Int, pad UInt, var out &BytesBuilder) Void {
 	dbytes := DIGITS.view_bytes()
 	var tmp List[UInt8] = []
 	var v = val
@@ -267,7 +267,7 @@ type Writer {
 }
 
 // Writes `a` in `pad` digits or more, splitting at the power for level `lvl`.
-fn Writer.emit(hold a &BigInt, lvl, pad UInt, var out BytesBuilder) Void {
+fn Writer.emit(hold a &BigInt, lvl, pad UInt, var out &BytesBuilder) Void {
 	if lvl == 0 {
 		v := msstd_bigint_to_int(a) or 0
 		format_leaf(v, self.chunks.radix, pad, out)
@@ -289,7 +289,7 @@ fn Writer.emit(hold a &BigInt, lvl, pad UInt, var out BytesBuilder) Void {
 }
 
 // Appends `count` zero digits.
-fn Writer.zeros(count UInt, var out BytesBuilder) Void {
+fn Writer.zeros(count UInt, var out &BytesBuilder) Void {
 	for _z in 0..count { out.append(48) }
 }
 

@@ -271,7 +271,7 @@ fn resolved_type_label(module &MirModule, name &String) String {
 	return stripped
 }
 
-fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e Set[Int]) String {
+fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) String {
 	if ty == MIR_TY_VOID { return "v" }
 	if ty == MIR_TY_BOOL { return "b" }
 	if ty == MIR_TY_INT { return "i" }
@@ -813,7 +813,7 @@ fn normalized_body_hash(
 	return sha256_prefix(b.build(), 16)
 }
 
-fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums Set[Int]) Void {
+fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int]) Void {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		collect_type_deps(module, ty - MIR_TY_NULLABLE_BASE, structs, enums)
 		return
@@ -890,7 +890,9 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums Set[Int]) 
 	}
 }
 
-fn collect_func_types(module &MirModule, f &MirFunc, var structs, enums Set[Int]) Void {
+fn collect_func_types(
+	module &MirModule, f &MirFunc, var structs, enums &Set[Int]
+) Void {
 	collect_type_deps(module, f.ret_type, structs, enums)
 	for lt in f.local_types { collect_type_deps(module, lt, structs, enums) }
 	for ty in f.tys { collect_type_deps(module, ty, structs, enums) }
@@ -920,7 +922,7 @@ fn collect_func_types(module &MirModule, f &MirFunc, var structs, enums Set[Int]
 }
 
 fn add_named_ref(
-	name_to_idx &Map[String, Int], owned &Set[Int], var refs Set[Int], name &String
+	name_to_idx &Map[String, Int], owned &Set[Int], var refs &Set[Int], name &String
 ) Void {
 	idx := name_to_idx.get(name)
 	if idx != null and not owned.contains(idx) {
@@ -930,7 +932,7 @@ fn add_named_ref(
 
 fn collect_direct_drop_refs(
 	module &MirModule, ty UInt32, name_to_idx &Map[String, Int], owned &Set[Int],
-	var refs Set[Int]
+	var refs &Set[Int]
 ) Void {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		collect_direct_drop_refs(

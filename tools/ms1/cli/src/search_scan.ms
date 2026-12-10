@@ -22,7 +22,7 @@ fn is_searched(name &String) Bool {
 }
 
 // The `.ms` files below `dir`, directories in name order.
-fn source_files(dir &String, var out List[String]) Void {
+fn source_files(dir &String, var out &List[String]) Void {
 	listed := list(dir.clone())
 	if listed.is_error() { return }
 

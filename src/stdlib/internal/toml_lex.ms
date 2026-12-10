@@ -52,7 +52,7 @@ export fn ahead(lex &Lexer, offset UInt) Int {
 }
 
 // Consumes one byte and returns it, or returns -1 without moving at the end.
-export fn advance(var lex Lexer) Int {
+export fn advance(var lex &Lexer) Int {
 	b := byte_at(lex.data, lex.pos)
 	if b >= 0 { lex.pos += 1 }
 	return b
@@ -100,7 +100,7 @@ export fn slice_text(lex &Lexer, start, end UInt) String {
 }
 
 // Skips blanks, and in multiline mode also newlines and comments.
-export fn space(var lex Lexer, multiline Bool) Void {
+export fn space(var lex &Lexer, multiline Bool) Void {
 	var pos = cursor(lex)
 
 	while true {
@@ -148,7 +148,7 @@ export fn token_end(b Int) Bool {
 
 // Consumes the `""` that turns an opening quote into a multiline delimiter, and the
 // newline directly after it. Keys are never multiline.
-fn open_multiline(var lex Lexer, quote Int, key Bool) Bool {
+fn open_multiline(var lex &Lexer, quote Int, key Bool) Bool {
 	if key or peek(lex) != quote or ahead(lex, 1) != quote { return false }
 
 	advance(lex)
@@ -159,7 +159,7 @@ fn open_multiline(var lex Lexer, quote Int, key Bool) Bool {
 
 // A single-line string without escapes is one slice of the document; null when the
 // string needs the general scanner.
-fn plain_string(var lex Lexer, quote Int) String? {
+fn plain_string(var lex &Lexer, quote Int) String? {
 	var end = cursor(lex)
 	var b = byte_at(lex.data, end)
 
@@ -180,7 +180,7 @@ fn plain_string(var lex Lexer, quote Int) String? {
 
 // After a quote byte: the text a closing delimiter adds (the quotes it carries beyond
 // the delimiter), or null when the quote does not close the string.
-fn closing_quotes(var lex Lexer, quote Int, multiline Bool) String? {
+fn closing_quotes(var lex &Lexer, quote Int, multiline Bool) String? {
 	if not multiline { return "" }
 	if peek(lex) != quote or ahead(lex, 1) != quote { return null }
 
@@ -202,7 +202,7 @@ fn blank_or_newline(b Int) Bool {
 }
 
 // Skips a backslash, blanks, a newline and all whitespace after it.
-fn skip_line_continuation(var lex Lexer) Void! {
+fn skip_line_continuation(var lex &Lexer) Void! {
 	while peek(lex) == SPACE or peek(lex) == TAB { advance(lex) }
 	if advance(lex) != NEWLINE {
 		return error(invalid(lex, "expected escaped newline"))
@@ -211,7 +211,7 @@ fn skip_line_continuation(var lex Lexer) Void! {
 	while blank_or_newline(peek(lex)) { advance(lex) }
 }
 
-fn unicode_escape(var lex Lexer, count UInt) String! {
+fn unicode_escape(var lex &Lexer, count UInt) String! {
 	digits_start := cursor(lex)
 	for ignored in 0..count {
 		if not ascii_hex(advance(lex)) {
@@ -241,7 +241,7 @@ fn simple_escape(escaped Int) String? {
 
 // The text one escape stands for, after its backslash; empty for an escaped newline
 // in a multiline string.
-fn escape(var lex Lexer, multiline Bool) String! {
+fn escape(var lex &Lexer, multiline Bool) String! {
 	if multiline and blank_or_newline(peek(lex)) {
 		skip_line_continuation(lex)?
 		return ok("")
@@ -258,7 +258,7 @@ fn escape(var lex Lexer, multiline Bool) String! {
 
 // The general string scanner. Appends through slices: per-character concatenation is
 // quadratic on long strings.
-fn scan_string(var lex Lexer, quote Int, multiline Bool) String! {
+fn scan_string(var lex &Lexer, quote Int, multiline Bool) String! {
 	var result = ""
 	var run = cursor(lex)
 
@@ -292,7 +292,7 @@ fn scan_string(var lex Lexer, quote Int, multiline Bool) String! {
 
 // Basic and literal strings, including multiline delimiters and escaped newline
 // folding.
-export fn string_value(var lex Lexer, key Bool) String! {
+export fn string_value(var lex &Lexer, key Bool) String! {
 	quote := advance(lex)
 	multiline := open_multiline(lex, quote, key)
 
@@ -305,7 +305,7 @@ export fn string_value(var lex Lexer, key Bool) String! {
 }
 
 // A bare key at the cursor.
-fn bare_key(var lex Lexer) String! {
+fn bare_key(var lex &Lexer) String! {
 	start := cursor(lex)
 	var end = start
 	while bare_key_byte(byte_at(lex.data, end)) { end += 1 }
@@ -316,7 +316,7 @@ fn bare_key(var lex Lexer) String! {
 }
 
 // A dotted key path such as `a."b".c`.
-export fn key_path(var lex Lexer) List[String]! {
+export fn key_path(var lex &Lexer) List[String]! {
 	var keys List[String] = []
 
 	while true {

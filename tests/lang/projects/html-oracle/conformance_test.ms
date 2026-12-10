@@ -31,7 +31,7 @@ fn limit(token &String) UInt? {
 	return token.parse_int()?.to_uint64()
 }
 
-fn dump(node &HtmlNode, var out String) Void {
+fn dump(node &HtmlNode, var out &String) Void {
 	match node {
 		Document(children) => {
 			out += "D["

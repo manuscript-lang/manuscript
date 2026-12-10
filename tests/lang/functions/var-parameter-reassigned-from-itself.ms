@@ -38,18 +38,18 @@ fn Wrap.count() Int {
 	return self.inner.count() * 10 + self.calls
 }
 
-fn twice(var c Counter) Void {
+fn twice(var c &Counter) Void {
 	c.bump()
 	c.bump()
 }
 
-fn wrapped(var c Counter, next fn(var Counter) Void) Void {
+fn wrapped(var c &Counter, next fn(var &Counter) Void) Void {
 	// The wrapper owns the counter it was handed and takes its place.
 	c = Wrap(inner: c, calls: 0)
 	next(c)
 }
 
-fn rewrap(var xs List[Int]) Void {
+fn rewrap(var xs &List[Int]) Void {
 	xs = [(xs.length().to_int() or 0), xs[0]]
 }
 

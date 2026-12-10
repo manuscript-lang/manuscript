@@ -92,7 +92,7 @@ export fn read_ends(f &MirFunc) List[Int] {
 // -1.
 fn last_read(
 	f &MirFunc, users &List[List[UInt32]], block_of, pos_of &List[Int],
-	var memo List[Int], v Int
+	var memo &List[Int], v Int
 ) Int {
 	if memo[v] != -2 { return memo[v] }
 
@@ -107,7 +107,7 @@ fn last_read(
 
 fn last_read_of(
 	f &MirFunc, users &List[List[UInt32]], block_of, pos_of &List[Int],
-	var memo List[Int], v Int
+	var memo &List[Int], v Int
 ) Int {
 	b := block_of[v]
 	var last = pos_of[v]

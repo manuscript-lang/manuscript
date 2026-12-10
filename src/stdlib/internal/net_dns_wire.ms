@@ -40,7 +40,7 @@ export fn get_u16(b &Bytes, at UInt) UInt {
 	return b.uint16_be(at).get_or(0).to_uint64()
 }
 
-export fn append_u16(var out BytesBuilder, v UInt) Void {
+export fn append_u16(var out &BytesBuilder, v UInt) Void {
 	out.append_uint16_be((v.to_int() or 0).to_uint16() or 0)
 }
 
@@ -51,7 +51,7 @@ fn query_name_length(raw &Bytes) UInt {
 	return n
 }
 
-fn append_labels(var out BytesBuilder, raw &Bytes, length UInt) Bool {
+fn append_labels(var out &BytesBuilder, raw &Bytes, length UInt) Bool {
 	var start UInt = 0
 
 	while length > 0 and start <= length {
@@ -97,7 +97,7 @@ type ReadNameResult {
 	next UInt
 }
 
-fn append_label_bytes(var out BytesBuilder, msg &Bytes, at, label UInt) Void {
+fn append_label_bytes(var out &BytesBuilder, msg &Bytes, at, label UInt) Void {
 	for i in 0..label {
 		b := msg.get(at + 1 + i)
 
@@ -115,7 +115,7 @@ fn pointer_ok(n, at, hops UInt) Bool {
 	return at + 1 < n and hops <= DNS_MAX_HOPS
 }
 
-fn name_result(var out BytesBuilder, used, end, at UInt) ReadNameResult {
+fn name_result(var out &BytesBuilder, used, end, at UInt) ReadNameResult {
 	if used == 0 { out.append(46) }
 	return ReadNameResult(
 		text: out.drain_string() or "", next: if end != 0 { end } else { at }
@@ -284,7 +284,7 @@ fn skip_questions(msg &Bytes, count, start UInt) UInt? {
 // Reads one answer starting at `at`; returns the offset after it, or null when
 // the message is malformed.
 fn read_answer(
-	msg &Bytes, qtype UInt, kind DnsKind, at UInt, var records List[DnsRecord]
+	msg &Bytes, qtype UInt, kind DnsKind, at UInt, var records &List[DnsRecord]
 ) UInt? {
 	n := msg.length()
 	named := read_name(msg, at)

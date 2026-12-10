@@ -1,7 +1,7 @@
 // conform: tags=ownership,control-flow,tier-core
 // conform: phase=run
 // A loop whose body moves its item on takes the local list's elements: no copy is made, and the list is consumed.
-fn keep(text String, var kept List[String]) Void {
+fn keep(text String, var kept &List[String]) Void {
 	kept.append(text)
 }
 

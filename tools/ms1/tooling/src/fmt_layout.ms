@@ -154,7 +154,7 @@ fn group_flat_text(src &String, tokens &List[FmtTok], from, to Int) String {
 
 fn group_unwrap_chain(
 	src &String, tokens &List[FmtTok], pairs &List[Int?], start Int,
-	var remove List[FmtEdit]
+	var remove &List[FmtEdit]
 ) Void {
 	close := pairs[start]
 	if close == null or tokens[start].kind != TK_LPAREN {
@@ -297,7 +297,7 @@ fn group_hugs(tokens &List[FmtTok], start, column Int, calls &List[CallSpan]) Bo
 
 fn group_wrap(
 	src &String, tokens &List[FmtTok], pairs &List[Int?], start, limit Int,
-	var inserts List[InsertOp]
+	var inserts &List[InsertOp]
 ) Void {
 	if start < 0 or start >= tokens.length() {
 		return

@@ -601,7 +601,7 @@ fn problem_of(child &CommandOutput) String {
 }
 
 // Runs the accepted program in one build type; returns what it printed.
-fn run_build(var tally Tally, ms, name, file, build &String) String {
+fn run_build(var tally &Tally, ms, name, file, build &String) String {
 	tally.ran += 1
 
 	child := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait().get()
@@ -617,7 +617,7 @@ fn run_build(var tally Tally, ms, name, file, build &String) String {
 
 // Whether the checker accepts the program; a rejection is counted, and a program that
 // does not parse is this tool's bug.
-fn accepted(var tally Tally, ms, name, file &String) Bool {
+fn accepted(var tally &Tally, ms, name, file &String) Bool {
 	verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
 	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
 
@@ -635,7 +635,7 @@ fn accepted(var tally Tally, ms, name, file &String) Bool {
 
 // One generated program: checked, then run in Debug and Release, whose output must
 // agree.
-fn fuzz_one(var tally Tally, ms, scratch &String, seed, index Int) Void {
+fn fuzz_one(var tally &Tally, ms, scratch &String, seed, index Int) Void {
 	name := f"p{seed}_{index}"
 	file := f"{scratch}/{name}.ms"
 	void write_file(file, program(seed * 100000 + index)).wait().get()

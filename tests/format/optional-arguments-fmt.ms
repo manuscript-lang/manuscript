@@ -62,7 +62,7 @@ type Counter {
 	calls Int
 }
 
-fn next(var counter Counter) Int {
+fn next(var counter &Counter) Int {
 	counter.calls += 1
 	return counter.calls
 }
@@ -239,7 +239,7 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted: \tcalls Int
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn next(var counter Counter) Int {
+// expect-formatted: fn next(var counter &Counter) Int {
 // expect-formatted: \tcounter.calls += 1
 // expect-formatted: \treturn counter.calls
 // expect-formatted: }

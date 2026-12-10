@@ -866,7 +866,7 @@ fn has_agg(nodes &List[Node], id Int) Bool {
 	return false
 }
 
-fn resolve(var nodes List[Node], id Int, rc &Rctx, in_agg Bool) Void! {
+fn resolve(var nodes &List[Node], id Int, rc &Rctx, in_agg Bool) Void! {
 	kind := nodes[id].kind
 	if kind == LIT { return }
 
@@ -1330,7 +1330,7 @@ fn project(
 	return ok(OutRow(vals: vals, keys: keys))
 }
 
-fn exec_select(db &Map[String, Table], var st Stmt) String! {
+fn exec_select(db &Map[String, Table], var st &Stmt) String! {
 	var tables = List[Table]()
 	var scope = List[ScopeCol]()
 	var widths = List[UInt]()
@@ -1682,7 +1682,7 @@ fn table_scope(name &String, t &Table) List[ScopeCol] {
 
 fn col_index(t &Table, name &String) UInt? => t.cols.find_index(c => c == name)
 
-fn exec_insert(var db Map[String, Table], var st Stmt) String! {
+fn exec_insert(var db &Map[String, Table], var st &Stmt) String! {
 	t := get_table(db, st.table)?
 	var colmap = List[UInt]()
 
@@ -1742,7 +1742,7 @@ fn exec_insert(var db Map[String, Table], var st Stmt) String! {
 	return ok(f"inserted {n}")
 }
 
-fn exec_update(var db Map[String, Table], var st Stmt) String! {
+fn exec_update(var db &Map[String, Table], var st &Stmt) String! {
 	t := get_table(db, st.table)?
 	var idxs = List[UInt]()
 
@@ -1799,7 +1799,7 @@ fn exec_update(var db Map[String, Table], var st Stmt) String! {
 	return ok(f"updated {count}")
 }
 
-fn exec_delete(var db Map[String, Table], var st Stmt) String! {
+fn exec_delete(var db &Map[String, Table], var st &Stmt) String! {
 	t := get_table(db, st.table)?
 	rc := Rctx(cols: table_scope(st.table, t), allow_agg: false)
 	if st.where >= 0 {
@@ -1831,7 +1831,7 @@ fn exec_delete(var db Map[String, Table], var st Stmt) String! {
 	return ok(f"deleted {count}")
 }
 
-fn exec_create(var db Map[String, Table], st &Stmt) String! {
+fn exec_create(var db &Map[String, Table], st &Stmt) String! {
 	if db.contains(st.table) { return error(err(f"table {st.table} already exists")) }
 
 	var t = Table()
@@ -1857,14 +1857,14 @@ fn exec_create(var db Map[String, Table], st &Stmt) String! {
 	return ok("ok")
 }
 
-fn exec_drop(var db Map[String, Table], st &Stmt) String! {
+fn exec_drop(var db &Map[String, Table], st &Stmt) String! {
 	if not db.contains(st.table) { return error(err(f"no such table: {st.table}")) }
 
 	db.remove(st.table.clone())
 	return ok("ok")
 }
 
-fn run_chunk(var db Map[String, Table], ch &Chunk) String! {
+fn run_chunk(var db &Map[String, Table], ch &Chunk) String! {
 	if ch.bad { return error(syn()) }
 
 	var p = Parser(toks: ch.toks.clone())

@@ -88,7 +88,7 @@ fn Template.render(data &JsonValue, options &RenderOptions = RenderOptions()) St
 // keeps `output` and closes it. A failed render writes nothing; a failed write returns
 // the stream's error.
 fn Template.render_to(
-	data &JsonValue, var output WriteStream[String],
+	data &JsonValue, var output &WriteStream[String],
 	options &RenderOptions = RenderOptions()
 ) Void! {
 	text := self.render(data, options)?

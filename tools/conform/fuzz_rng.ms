@@ -16,7 +16,7 @@ export fn rng_new(seed Int) Rng {
 	return Rng(state: (wrapping_multiply(seed, GOLDEN) ^ SEED_XOR))
 }
 
-fn next_u64(var rng Rng) Int {
+fn next_u64(var rng &Rng) Int {
 	rng.state = wrapping_add(rng.state, GOLDEN)
 
 	z := rng.state
@@ -26,7 +26,7 @@ fn next_u64(var rng Rng) Int {
 }
 
 // A value in 0..n of the unsigned stream.
-export fn below(var rng Rng, n Int) Int {
+export fn below(var rng &Rng, n Int) Int {
 	bound := if n < 1 { 1 } else { n }
 	z := next_u64(rng)
 	if z >= 0 { return z % bound }
@@ -38,19 +38,19 @@ export fn below(var rng Rng, n Int) Int {
 }
 
 // A random index into a collection of `n` entries.
-export fn index_below(var rng Rng, n UInt) UInt {
+export fn index_below(var rng &Rng, n UInt) UInt {
 	return below(rng, n.to_int() or 0).to_uint64() or 0
 }
 
-export fn range(var rng Rng, low, high Int) Int {
+export fn range(var rng &Rng, low, high Int) Int {
 	return low + below(rng, high - low + 1)
 }
 
-export fn chance(var rng Rng, percent Int) Bool {
+export fn chance(var rng &Rng, percent Int) Bool {
 	return below(rng, 100) < percent
 }
 
-export fn pick(var rng Rng, items &List[String]) String {
+export fn pick(var rng &Rng, items &List[String]) String {
 	return items[index_below(rng, items.length())].clone()
 }
 

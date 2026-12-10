@@ -278,7 +278,7 @@ fn fields_valid(f &LocalFields) Bool {
 	return date_valid(f) and time_valid(f)
 }
 
-fn append_padded(var out BytesBuilder, number Int, width UInt) Void {
+fn append_padded(var out &BytesBuilder, number Int, width UInt) Void {
 	var rev List[UInt8] = []
 	var n = number
 	if n == 0 { rev.append(48) }
@@ -465,7 +465,7 @@ fn starts_with_ascii(bytes &Bytes, at UInt, token &Bytes) Bool {
 	return true
 }
 
-fn append_offset(var out BytesBuilder, offset_seconds Int) Void {
+fn append_offset(var out &BytesBuilder, offset_seconds Int) Void {
 	out.append(if offset_seconds < 0 { 45 } else { 43 })
 
 	var hours = offset_seconds / 3600

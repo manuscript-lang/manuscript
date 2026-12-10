@@ -229,7 +229,7 @@ SATURATED := 0x110000
 // A table row is the name and the two code points.
 ENTITY_STRIDE UInt := ENTITY_NAME_WIDTH + 10
 
-fn append_scalar(var out BytesBuilder, rune Int) Void {
+fn append_scalar(var out &BytesBuilder, rune Int) Void {
 	valid := rune <= 0x10FFFF and not (rune >= 0xD800 and rune <= 0xDFFF)
 	append_utf8(out, if valid { rune } else { 0xFFFD })
 }
@@ -330,7 +330,7 @@ fn entity_code(row UInt, second Bool) Int {
 	return value
 }
 
-fn append_entity(var out BytesBuilder, row UInt) Void {
+fn append_entity(var out &BytesBuilder, row UInt) Void {
 	append_scalar(out, entity_code(row, false))
 
 	second := entity_code(row, true)
@@ -372,7 +372,7 @@ fn numeric_rune(x Int) Int {
 
 // A numeric reference at `data[at]` (`&#`): appends its code point and returns the
 // bytes consumed, or 0 for a reference without digits (the `&` stays literal).
-fn numeric_reference(data &Bytes, at UInt, var out BytesBuilder) UInt {
+fn numeric_reference(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	hex_at := at + 2
 	hex := (
 		hex_at < data.length()
@@ -403,7 +403,7 @@ fn numeric_reference(data &Bytes, at UInt, var out BytesBuilder) UInt {
 // The longest prefix of `name` without `;` that is an entity, for text outside
 // attributes: appends it and returns the bytes it consumed after the `&`, plus one, or
 // 0.
-fn legacy_prefix(data &Bytes, at, stop UInt, var out BytesBuilder) UInt {
+fn legacy_prefix(data &Bytes, at, stop UInt, var out &BytesBuilder) UInt {
 	var j = stop - at - 1
 	if j > LONGEST_WITHOUT_SEMICOLON { j = LONGEST_WITHOUT_SEMICOLON }
 
@@ -440,7 +440,7 @@ fn name_end(data &Bytes, from UInt) UInt {
 
 // A numeric reference at `data[at]`, or a literal `&` when it has no digits; returns
 // the bytes consumed.
-fn numeric_or_literal(data &Bytes, at UInt, var out BytesBuilder) UInt {
+fn numeric_or_literal(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	used := numeric_reference(data, at, out)
 	if used != 0 { return used }
 
@@ -452,7 +452,7 @@ fn numeric_or_literal(data &Bytes, at UInt, var out BytesBuilder) UInt {
 // or 0 when the text is not one. In an attribute, a name without `;` before `=` stays
 // literal.
 fn named_reference(
-	data &Bytes, at, end UInt, var out BytesBuilder, attribute Bool
+	data &Bytes, at, end UInt, var out &BytesBuilder, attribute Bool
 ) UInt {
 	length := end - at - 1
 	if length == 0 { return 0 }
@@ -473,7 +473,7 @@ fn named_reference(
 
 // A reference at `data[at]` (`&`): appends its replacement, or the bytes unchanged, and
 // returns the bytes consumed.
-fn reference(data &Bytes, at UInt, var out BytesBuilder, attribute Bool) UInt {
+fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
 	if at + 1 >= data.length() {
 		out.append(38)
 		return 1

@@ -295,8 +295,8 @@ fn redirect_of(sent &SentHop, method &String) Redirect? {
 // Moves `hop` to the redirect the answered hop asked for. False, with `hop` unchanged,
 // when it is a final answer.
 fn follow_redirect(
-	client &NativeHttpClient, var hop HopState, first_url &HttpUrl, fields &HttpHeaders,
-	sent &SentHop
+	client &NativeHttpClient, var hop &HopState, first_url &HttpUrl,
+	fields &HttpHeaders, sent &SentHop
 ) Bool! {
 	max_redirects := client_max_redirects(client).to_uint64()
 	if max_redirects == 0 { return ok(false) }

@@ -93,7 +93,7 @@ fn operator_text(op UInt32) String {
 
 // Reports a division by a constant zero, or a constant result that leaves `ty`.
 export fn report_constant_arithmetic(
-	var cx Checker, ast &Ast, node, ty UInt32, at Span
+	var cx &Checker, ast &Ast, node, ty UInt32, at Span
 ) Void {
 	range := int_bounds(ty)
 	if range == null { return }

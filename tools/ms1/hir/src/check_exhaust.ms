@@ -58,7 +58,7 @@ fn arm_text(en &HirEnum, i Int) String {
 }
 
 // MS3050: the missing cases sorted, and up to 12 arms that would cover them.
-fn report_missing_arms(var cx Checker, span Span, missing, arms &List[String]) Void {
+fn report_missing_arms(var cx &Checker, span Span, missing, arms &List[String]) Void {
 	more := if arms.length() > 12 { ", ..." } else { "" }
 	cx.report(
 		span,
@@ -75,7 +75,7 @@ fn is_wildcard_pattern(ast &Ast, pattern UInt32) Bool {
 }
 
 export fn check_match_exhaustiveness(
-	var cx Checker, ast &Ast, scrut_ty, match_node UInt32, span Span
+	var cx &Checker, ast &Ast, scrut_ty, match_node UInt32, span Span
 ) Void {
 	ex := ast.rhs(match_node).to_int()
 	arm_count := ast.extra[ex].to_int()

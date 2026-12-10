@@ -69,7 +69,7 @@ enum {
   X(Lt, "<", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                                  \
   X(Gt, ">", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                                  \
   X(Assign, "=", MS_TF_MAP_PREV, 0)                                                                          \
-  X(Amp, "&", MS_TF_ARITH | MS_TF_MAP_PREV, 8)                                                               \
+  X(Amp, "&", MS_TF_ARITH | MS_TF_TYPE | MS_TF_MAP_PREV, 8)                                                               \
   X(Pipe, "|", MS_TF_ARITH | MS_TF_MAP_PREV, 6)                                                              \
   X(Ellipsis, "...", 0, 0)                                                                                   \
   X(DotDot, "..", 0, 0)                                                                                      \

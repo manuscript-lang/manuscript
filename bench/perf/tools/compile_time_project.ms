@@ -14,7 +14,7 @@ fn q(text &String) String {
 }
 
 // Whether the next draw picks a nearby dependency (70% of draws).
-fn chance(var rng SeededRandom) Bool {
+fn chance(var rng &SeededRandom) Bool {
 	return rng.int(0, 100) < 70
 }
 
@@ -22,7 +22,7 @@ type Dep {
 	pkg, file Int
 }
 
-fn deps(var rng SeededRandom, files, p, f Int) List[Dep] {
+fn deps(var rng &SeededRandom, files, p, f Int) List[Dep] {
 	i := p * files + f
 	var found = List[Dep]()
 

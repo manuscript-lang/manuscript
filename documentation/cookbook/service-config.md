@@ -35,7 +35,7 @@ fn from_file(path &String) Settings! {
     return parse[Settings](text)
 }
 
-fn apply_environment(var settings Settings) Void! {
+fn apply_environment(var settings &Settings) Void! {
     env := environment()?
     port := env.get("PORT")
     if port != null {

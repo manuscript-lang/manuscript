@@ -119,7 +119,7 @@ type Span {
 
 // Reads the 8-byte values of one zip64 extra field into `file`, in the order size,
 // compressed size, offset, for those still needed.
-fn apply_field(data &Bytes, field &Span, var file ZipFile, var need Zip64Need) Bool {
+fn apply_field(data &Bytes, field &Span, var file &ZipFile, var need &Zip64Need) Bool {
 	var at UInt = field.start
 
 	if need.size {
@@ -149,7 +149,7 @@ fn apply_field(data &Bytes, field &Span, var file ZipFile, var need Zip64Need) B
 }
 
 // Applies the zip64 extra fields in `extra`; false when a needed value is missing.
-fn apply_zip64(data &Bytes, extra &Span, var file ZipFile, need &Zip64Need) Bool {
+fn apply_zip64(data &Bytes, extra &Span, var file &ZipFile, need &Zip64Need) Bool {
 	var pos UInt = extra.start
 	var left = need
 
@@ -249,7 +249,7 @@ fn is_zip64_end(data &Bytes, p UInt) Bool {
 	return u32le(data, p) == DIR64_END_SIG
 }
 
-fn read_zip64_end(data &Bytes, var end_offset UInt, var end EndRecord) Bool {
+fn read_zip64_end(data &Bytes, var end_offset &UInt, var end &EndRecord) Bool {
 	if not needs_zip64(end) { return true }
 	if end_offset < DIR64_LOC_LEN { return true }
 
@@ -466,31 +466,31 @@ export fn zip_read(file &ZipFile, data &Bytes) Bytes! {
 
 // ---- writing ----
 
-fn put16(var out BytesBuilder, v UInt) Void {
+fn put16(var out &BytesBuilder, v UInt) Void {
 	out.append((v & 255).to_uint8() or 0)
 	out.append(((v >> 8) & 255).to_uint8() or 0)
 }
 
-fn put32(var out BytesBuilder, v UInt) Void {
+fn put32(var out &BytesBuilder, v UInt) Void {
 	put16(out, v & 65535)
 	put16(out, (v >> 16) & 65535)
 }
 
-fn put32_u32(var out BytesBuilder, v UInt32) Void {
+fn put32_u32(var out &BytesBuilder, v UInt32) Void {
 	out.append_uint32_le(v)
 }
 
-fn put64(var out BytesBuilder, v UInt) Void {
+fn put64(var out &BytesBuilder, v UInt) Void {
 	out.append_uint64_le(v)
 }
 
-fn put_zeros(var out BytesBuilder, count UInt) Void {
+fn put_zeros(var out &BytesBuilder, count UInt) Void {
 	for ignored in 0..count {
 		out.append(0)
 	}
 }
 
-fn put_extra(var out BytesBuilder) Void {
+fn put_extra(var out &BytesBuilder) Void {
 	put16(out, 21589)
 	put16(out, 5)
 	out.append(1)
@@ -526,7 +526,7 @@ type ZipWriteRecord {
 	zip64 Bool
 }
 
-fn member_body(m &ZipMember, var body BytesBuilder) UInt! {
+fn member_body(m &ZipMember, var body &BytesBuilder) UInt! {
 	if m.directory { return ok(0) }
 
 	if m.data.length() < STORE_LIMIT {
@@ -541,7 +541,7 @@ fn member_body(m &ZipMember, var body BytesBuilder) UInt! {
 
 // Appends the data descriptor that follows a member's body.
 fn put_descriptor(
-	var out BytesBuilder, crc UInt32, compressed_size, size UInt, zip64 Bool
+	var out &BytesBuilder, crc UInt32, compressed_size, size UInt, zip64 Bool
 ) Void {
 	put32(out, DATA_DESC_SIG)
 	put32_u32(out, crc)
@@ -555,7 +555,7 @@ fn put_descriptor(
 	}
 }
 
-fn write_member(var out BytesBuilder, m &ZipMember) ZipWriteRecord! {
+fn write_member(var out &BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	var body = BytesBuilder()
 	var flags UInt = 0
 	if needs_utf8_flag(m.name) { flags = 2048 }
@@ -596,7 +596,7 @@ fn write_member(var out BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	))
 }
 
-fn write_dir_record(var out BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void {
+fn write_dir_record(var out &BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void {
 	big := r.zip64 or r.offset >= U32_MAX
 	put32(out, DIR_HEADER_SIG)
 	put16(out, 788)
@@ -629,7 +629,7 @@ fn write_dir_record(var out BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void 
 	}
 }
 
-fn write_end(var out BytesBuilder, count, start, end_pos UInt) Void {
+fn write_end(var out &BytesBuilder, count, start, end_pos UInt) Void {
 	var records = count
 	var size = end_pos - start
 	var offset = start
@@ -663,7 +663,7 @@ fn write_end(var out BytesBuilder, count, start, end_pos UInt) Void {
 	put16(out, 0)
 }
 
-export fn zip_pack(var out BytesBuilder, members &List[ZipMember]) Void! {
+export fn zip_pack(var out &BytesBuilder, members &List[ZipMember]) Void! {
 	var records = List[ZipWriteRecord](reserve: members.length())
 	for m in members {
 		records.append(write_member(out, m)?)

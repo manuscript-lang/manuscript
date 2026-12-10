@@ -23,7 +23,7 @@ export fn is_intrinsic_name(name &String) Bool {
 	)
 }
 
-export fn report_intrinsic_reuse(var cx Checker, span Span, name &String) Void {
+export fn report_intrinsic_reuse(var cx &Checker, span Span, name &String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(Diagnostic(
 		"resolution",
@@ -38,7 +38,7 @@ export fn is_prelude_constructor_name(name &String) Bool {
 	return name == "some" or name == "null" or name == "ok" or name == "error"
 }
 
-export fn report_constructor_reuse(var cx Checker, span Span, name &String) Void {
+export fn report_constructor_reuse(var cx &Checker, span Span, name &String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(Diagnostic(
 		"resolution",
@@ -48,7 +48,7 @@ export fn report_constructor_reuse(var cx Checker, span Span, name &String) Void
 	))
 }
 
-export fn report_prelude_reuse(var cx Checker, span Span, name &String) Void {
+export fn report_prelude_reuse(var cx &Checker, span Span, name &String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(Diagnostic(
 		"resolution",

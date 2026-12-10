@@ -75,7 +75,7 @@ fn label(r &Row) String {
     return r.name  // lends from `r`
 }
 
-fn grow(var b Box) Int {
+fn grow(var b &Box) Int {
     var xs = b.items()  // exclusive borrow of b.items (one field path)
     xs.append(1)  // b.items changes
 

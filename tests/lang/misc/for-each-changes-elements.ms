@@ -37,7 +37,7 @@ test "a reading callback works on a let list" {
 	expect_equal(total, 6)?
 }
 
-fn bump(var p P) Void {
+fn bump(var p &P) Void {
 	p.n += 1
 }
 

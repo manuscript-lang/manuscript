@@ -114,12 +114,12 @@ fn cleanup(visits List[Int]) Int {
 	return total(true)
 }
 
-fn argument(value Int, var visits List[Int]) Int {
+fn argument(value Int, var visits &List[Int]) Int {
 	visits.append(value)
 	return value
 }
 
-fn ordered(var visits List[Int]) Int {
+fn ordered(var visits &List[Int]) Int {
 	var sum = 0
 	var i = -1
 

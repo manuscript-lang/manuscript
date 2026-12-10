@@ -18,7 +18,7 @@ type Base64Encoding {
 	tail Bytes
 }
 
-fn var Base64Encoding.step(value Bytes, var out List[String]) Void! {
+fn var Base64Encoding.step(value Bytes, var out &List[String]) Void! {
 	data := self.tail.concat(value)
 	whole := data.length() - data.length() % 3
 	self.tail = data.slice(whole, data.length())?
@@ -27,7 +27,7 @@ fn var Base64Encoding.step(value Bytes, var out List[String]) Void! {
 	out.append(base64_encode(data.slice(0, whole)?, self.url_safe))
 }
 
-fn var Base64Encoding.finish(var out List[String]) Void! {
+fn var Base64Encoding.finish(var out &List[String]) Void! {
 	if self.tail.is_empty() { return ok() }
 
 	last := self.tail.clone()
@@ -54,7 +54,7 @@ type Base64Decoding {
 	ended Bool = false
 }
 
-fn var Base64Decoding.step(value String, var out List[Bytes]) Void! {
+fn var Base64Decoding.step(value String, var out &List[Bytes]) Void! {
 	if self.ended and not value.is_empty() {
 		return error(invalid_data())
 	}
@@ -81,7 +81,7 @@ fn var Base64Decoding.step(value String, var out List[Bytes]) Void! {
 	out.append(decoded)
 }
 
-fn var Base64Decoding.finish(var out List[Bytes]) Void! {
+fn var Base64Decoding.finish(var out &List[Bytes]) Void! {
 	last := self.tail.clone()
 	self.tail = ""
 	if last == "" { return ok() }
@@ -102,11 +102,11 @@ type HexEncoding {
 	unused Int
 }
 
-fn var HexEncoding.step(value Bytes, var out List[String]) Void! {
+fn var HexEncoding.step(value Bytes, var out &List[String]) Void! {
 	out.append(hex_encode(value))
 }
 
-fn var HexEncoding.finish(var out List[String]) Void! {
+fn var HexEncoding.finish(var out &List[String]) Void! {
 	return ok()
 }
 
@@ -121,7 +121,7 @@ type HexDecoding {
 	tail String
 }
 
-fn var HexDecoding.step(value String, var out List[Bytes]) Void! {
+fn var HexDecoding.step(value String, var out &List[Bytes]) Void! {
 	text := self.tail.concat(value)
 	whole := text.length() - text.length() % 2
 	self.tail = text.slice(whole, text.length())
@@ -130,7 +130,7 @@ fn var HexDecoding.step(value String, var out List[Bytes]) Void! {
 	out.append(hex_decode(text.slice(0, whole))?)
 }
 
-fn var HexDecoding.finish(var out List[Bytes]) Void! {
+fn var HexDecoding.finish(var out &List[Bytes]) Void! {
 	last := self.tail.clone()
 	self.tail = ""
 	if last == "" { return ok() }

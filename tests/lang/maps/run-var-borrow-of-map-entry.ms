@@ -6,7 +6,7 @@ type Cell {
 	names List[String]
 }
 
-fn bump(var c Cell, who &String) Void {
+fn bump(var c &Cell, who &String) Void {
 	c.hits += 1
 	c.names.append(who.clone())
 }

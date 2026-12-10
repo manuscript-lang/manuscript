@@ -43,7 +43,7 @@ type Walk {
 
 // The subexpressions of `id` that are always evaluated, `id` first: not the right side
 // of `and` or `or`, a lambda body, or a match arm.
-fn always(walk &Walk, id UInt32, var out List[UInt32]) Void {
+fn always(walk &Walk, id UInt32, var out &List[UInt32]) Void {
 	ast := walk.scan.ast
 	tag := ast.tag(id)
 	out.append(id)

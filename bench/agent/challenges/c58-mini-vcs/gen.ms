@@ -42,7 +42,7 @@ fn resolve_hashes(oracle, script &String) String {
 	return resolved
 }
 
-fn add(var cs Cases, name, script &String) Void {
+fn add(var cs &Cases, name, script &String) Void {
 	cs.push(name, resolve_hashes(cs.oracle, strip_nl(script)))
 }
 

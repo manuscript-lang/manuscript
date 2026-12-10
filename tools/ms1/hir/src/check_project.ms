@@ -78,7 +78,7 @@ import (
 // Records the checked type of each constant `mod` declares: the one written, else the
 // type of its value, and the target of each alias without parameters. Checking a value
 // again adds nothing the program uses, so the diagnostics it repeats are dropped.
-fn record_decl_types(var cx Checker, mod &Module, known &Map[String, UInt32]) Void {
+fn record_decl_types(var cx &Checker, mod &Module, known &Map[String, UInt32]) Void {
 	ast := mod.ast
 	diags := cx.hir.diags.length()
 	cx.locals.clear()
@@ -128,7 +128,7 @@ fn record_decl_types(var cx Checker, mod &Module, known &Map[String, UInt32]) Vo
 
 // Checks applied generic type arguments (`MapEntry[List[Int], Int]`) inside a written
 // type node against the bounds declared on its target type parameters.
-fn check_type_ref_arg_bounds(var cx Checker, ast &Ast, node UInt32) Void {
+fn check_type_ref_arg_bounds(var cx &Checker, ast &Ast, node UInt32) Void {
 	if node == AST_NONE { return }
 
 	tag := ast.tag(node)
@@ -190,7 +190,7 @@ fn check_type_ref_arg_bounds(var cx Checker, ast &Ast, node UInt32) Void {
 // declaration, a record, or a built-in. Unknown names are reported where types are.
 // Also validates duplicate/intrinsic type parameter names, default type argument
 // bounds, empty user interfaces, and applied generic type argument bounds in decls.
-fn check_bounds(var cx Checker, mod &Module) Void {
+fn check_bounds(var cx &Checker, mod &Module) Void {
 	for decl in mod.ast.decls {
 		tag := mod.ast.tag(decl)
 		if tag == NK_INTERFACE_DECL {
@@ -343,7 +343,7 @@ fn rejected_as_constant(cx &Checker, span &Span) Bool {
 }
 
 // A constant's value has the type written for it (`A Int := "x"` is a mismatch).
-fn check_const_values(var cx Checker, mod &Module) Void {
+fn check_const_values(var cx &Checker, mod &Module) Void {
 	for decl in mod.ast.decls {
 		if mod.ast.tag(decl) != NK_CONST_DECL or mod.ast.lhs(decl) == 0 { continue }
 
@@ -403,7 +403,7 @@ fn check_const_values(var cx Checker, mod &Module) Void {
 }
 
 fn check_all_defaults(
-	var cx Checker, graph &ProjectGraph, mod_structs,
+	var cx &Checker, graph &ProjectGraph, mod_structs,
 	mod_const_types &List[Map[String, UInt32]]
 ) Void {
 	for mid_u in graph.topo_order {
@@ -686,7 +686,7 @@ export fn check_project_hir_bench(
 ) HirModule => check_project_hir_opts(graph, true, false, -1, true)
 
 fn report_declared_name(
-	var cx Checker, span Span, name &String, var declared Map[String, Bool]
+	var cx &Checker, span Span, name &String, var declared &Map[String, Bool]
 ) Void {
 	if is_prelude_constructor_name(name) {
 		report_constructor_reuse(cx, span.clone(), name)

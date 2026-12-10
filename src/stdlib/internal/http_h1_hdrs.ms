@@ -34,7 +34,7 @@ export fn h1_make_ints(cap UInt) List[UInt] {
 	return out
 }
 
-export fn h1_ensure_ints(var buf List[UInt], need UInt) Void {
+export fn h1_ensure_ints(var buf &List[UInt], need UInt) Void {
 	cur := buf.length()
 	if cur >= need { return }
 
@@ -61,7 +61,7 @@ export fn find_raw_group_exact(hold rh &H1RawHdrs, hold canon_name &Bytes) UInt 
 }
 
 // Stores a value and returns its index.
-export fn h1_push_value(var rh H1RawHdrs, voff, vlen UInt) UInt {
+export fn h1_push_value(var rh &H1RawHdrs, voff, vlen UInt) UInt {
 	h1_ensure_ints(rh.vals, (rh.vc + 1) * 2)
 	rh.vals[rh.vc * 2] = voff
 	rh.vals[(rh.vc * 2) + 1] = vlen
@@ -70,14 +70,14 @@ export fn h1_push_value(var rh H1RawHdrs, voff, vlen UInt) UInt {
 }
 
 // Adds a group named `noff`/`nlen` holding the value `vidx` at sorted position `at`.
-export fn h1_group_insert(var rh H1RawHdrs, at, noff, nlen, vidx UInt) Void {
+export fn h1_group_insert(var rh &H1RawHdrs, at, noff, nlen, vidx UInt) Void {
 	h1_ensure_ints(rh.groups, (rh.gc + 1) * 4)
 	header_insert_group(rh.groups, HeaderCounts(gc: rh.gc, vc: vidx), at, noff, nlen)
 	rh.gc += 1
 }
 
 // Appends a value to group `g`, keeping its values contiguous.
-export fn h1_group_add_value(var rh H1RawHdrs, g, voff, vlen UInt) Void {
+export fn h1_group_add_value(var rh &H1RawHdrs, g, voff, vlen UInt) Void {
 	h1_ensure_ints(rh.vals, (rh.vc + 1) * 2)
 
 	base := g * 4
@@ -92,7 +92,7 @@ export fn h1_group_add_value(var rh H1RawHdrs, g, voff, vlen UInt) Void {
 	rh.groups[base + 3] = count + 1
 }
 
-export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name &Bytes) Void {
+export fn h1_raw_hdrs_remove(var rh &H1RawHdrs, hold canon_name &Bytes) Void {
 	g := find_raw_group_exact(rh, canon_name)
 	if g == NO_POS { return }
 
@@ -107,7 +107,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name &Bytes) Void {
 }
 
 // Replaces every value of a header with `val`, adding the header when absent.
-export fn h1_raw_hdrs_set(var rh H1RawHdrs, hold canon_name, val &Bytes) Void {
+export fn h1_raw_hdrs_set(var rh &H1RawHdrs, hold canon_name, val &Bytes) Void {
 	g := find_raw_group_exact(rh, canon_name)
 	vlen := val.length()
 

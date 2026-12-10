@@ -12,7 +12,7 @@ import (
 
 // Gives every alias of module `mi` an entry and returns their ids by name.
 export fn register_module_aliases(
-	var cx Checker, mi Int, ast &Ast
+	var cx &Checker, mi Int, ast &Ast
 ) Map[String, UInt32] {
 	var scope = Map[String, UInt32]()
 
@@ -37,12 +37,12 @@ export fn alias_is_resolving(
 	cx &Checker, id UInt32
 ) Bool => (cx.aliases[id.to_int()].resolving)
 
-export fn begin_alias(var cx Checker, id UInt32) Void {
+export fn begin_alias(var cx &Checker, id UInt32) Void {
 	cx.aliases[id.to_int()].resolving = true
 }
 
 // Records the alias's target; an alias with parameters resolves again at each use.
-export fn finish_alias(var cx Checker, id, ty UInt32) Void {
+export fn finish_alias(var cx &Checker, id, ty UInt32) Void {
 	cx.aliases[id.to_int()].resolving = false
 	if not cx.aliases[id.to_int()].params.is_empty() { return }
 

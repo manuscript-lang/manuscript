@@ -233,7 +233,7 @@ test "a promise reads a connection it owns" {
 
 // Answers one DNS query with a single MX record: preference 10, exchange
 // mail.example.test.
-fn answer_mx(var served DatagramSocket) Int! {
+fn answer_mx(var served &DatagramSocket) Int! {
 	query := ((within(served.input, 2.seconds())?) or panic("called get() on null"))
 	question := (query.data.slice(12, query.data.length())).get_or(Bytes([]))
 	header := Bytes(

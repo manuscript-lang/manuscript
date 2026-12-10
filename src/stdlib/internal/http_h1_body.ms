@@ -197,7 +197,7 @@ fn var H1BodyDecoder.control_byte(b Int) String {
 }
 
 // Moves chunk data from `raw[used..]` to `out`; returns how many bytes it took.
-fn var H1BodyDecoder.take_data(hold raw &Bytes, used UInt, var out BytesBuilder) UInt {
+fn var H1BodyDecoder.take_data(hold raw &Bytes, used UInt, var out &BytesBuilder) UInt {
 	avail := raw.length() - used
 	take := if avail < self.remaining { avail } else { self.remaining }
 
@@ -216,7 +216,7 @@ fn var H1BodyDecoder.take_data(hold raw &Bytes, used UInt, var out BytesBuilder)
 
 // Feeds chunked input to the decoder.
 fn var H1BodyDecoder.feed_chunked(
-	hold raw &Bytes, var out BytesBuilder
+	hold raw &Bytes, var out &BytesBuilder
 ) H1BodyFeedResult {
 	var used UInt = 0
 	var progress = false
@@ -257,7 +257,7 @@ export fn h1_body_is_done(hold dec &H1BodyDecoder) Bool {
 }
 
 export fn h1_body_feed(
-	var dec H1BodyDecoder, hold raw &Bytes, var out BytesBuilder
+	var dec &H1BodyDecoder, hold raw &Bytes, var out &BytesBuilder
 ) H1BodyFeedResult {
 	in_len := raw.length()
 	if dec.mode == H1_BODY_NONE { return fed(false, 0) }

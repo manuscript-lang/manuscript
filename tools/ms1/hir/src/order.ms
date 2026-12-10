@@ -80,7 +80,7 @@ fn place(diag &Diagnostic, order Int, bodies &List[UInt32]) Placed {
 
 // Sorts diagnostics stably (see `Placed`) and removes exact duplicates.
 export fn order_diagnostics(
-	var diags List[Diagnostic], bodies &List[UInt32] = []
+	var diags &List[Diagnostic], bodies &List[UInt32] = []
 ) Void {
 	n := diags.length()
 	if n <= 1 { return }

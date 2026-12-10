@@ -76,7 +76,7 @@ fn after(text, prefix &String) String {
 }
 
 // Records the directive on one comment line, if it is one.
-fn read_line(var found Directives, line &String, offset Int) Void {
+fn read_line(var found &Directives, line &String, offset Int) Void {
 	text := line.trim().clone()
 	if not text.starts_with("// ms:") { return }
 

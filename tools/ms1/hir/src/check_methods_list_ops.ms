@@ -50,7 +50,7 @@ import (
 )
 
 export fn emit_list_higher_order(
-	var cx Checker, recv_val, ptr_h, recv_local, rty UInt32, mname &String,
+	var cx &Checker, recv_val, ptr_h, recv_local, rty UInt32, mname &String,
 	args &List[UInt32], span Span
 ) UInt32 {
 	argc := args.length()
@@ -367,7 +367,7 @@ export fn emit_list_higher_order(
 }
 
 fn emit_list_mutator(
-	var cx Checker, recv_val, ptr_h, recv_local, rty UInt32, mname &String,
+	var cx &Checker, recv_val, ptr_h, recv_local, rty UInt32, mname &String,
 	args &List[UInt32], span Span
 ) UInt32 {
 	// The mutators below read and write the receiver again, so they need a place: a

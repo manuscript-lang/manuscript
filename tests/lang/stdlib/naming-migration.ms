@@ -26,7 +26,7 @@ fn var DefaultAdapter.add_default_from(key String, create fn(&String) UInt) Void
 	self.values.add_default_from(key, create)
 }
 
-fn eager(var counter Counter) UInt {
+fn eager(var counter &Counter) UInt {
 	counter.calls += 1
 	return 99
 }

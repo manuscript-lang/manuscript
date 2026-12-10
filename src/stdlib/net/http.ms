@@ -441,7 +441,7 @@ fn method_of(text String) HttpMethod {
 // `HttpExchange` to the program's handler and answers 1 when the handler failed, 0
 // otherwise. The runtime reads only that flag, so the handler's result (and the `Error`
 // it may hold) is released here, by this function's own scope.
-export fn native_handler(move handler fn(var HttpExchange) Void!) fn(Int) Int {
+export fn native_handler(move handler fn(var &HttpExchange) Void!) fn(Int) Int {
 	return fn(exchange_addr Int) {
 		guard := ws_guard_new(exchange_addr)
 		result := handler(
@@ -614,7 +614,7 @@ fn response(raw RawResponse) StreamingResponse {
 
 // Reads the rest of the request body into one value. A body over `max_body_bytes` of
 // the server's options returns EOVERFLOW; `limit` also bounds it when given.
-export fn read_body(var exchange HttpExchange, limit UInt? = null) Bytes! {
+export fn read_body(var exchange &HttpExchange, limit UInt? = null) Bytes! {
 	first := exchange.read()?
 	head := first
 	if head != null { return read_rest(exchange, head, limit) }
@@ -624,7 +624,7 @@ export fn read_body(var exchange HttpExchange, limit UInt? = null) Bytes! {
 
 // Joins `head` with the chunks after it. A body that fits one chunk is returned without
 // copying.
-fn read_rest(var exchange HttpExchange, head Bytes, limit UInt?) Bytes! {
+fn read_rest(var exchange &HttpExchange, head Bytes, limit UInt?) Bytes! {
 	var total = head.length()
 	if not within(total, limit) {
 		return error(Error("limit exceeded", kind: "EOVERFLOW"))
@@ -646,7 +646,7 @@ fn read_rest(var exchange HttpExchange, head Bytes, limit UInt?) Bytes! {
 }
 
 fn read_more(
-	var exchange HttpExchange, chunks List[Bytes], total UInt, limit UInt?
+	var exchange &HttpExchange, chunks List[Bytes], total UInt, limit UInt?
 ) Bytes! {
 	var parts = chunks
 	var size = total
@@ -669,7 +669,7 @@ fn read_more(
 }
 
 // Sends `response` whole: its status and headers, then its body.
-export fn reply(var exchange HttpExchange, response &HttpResponse) Void! {
+export fn reply(var exchange &HttpExchange, response &HttpResponse) Void! {
 	return exchange.send(response.status, response.headers, response.body)
 }
 
@@ -702,13 +702,13 @@ export fn redirect(location &String, status Int = 303) HttpResponse! {
 // handler for `serve`. The request body is read in full first.
 export fn buffered(
 	move handler fn(&HttpRequest) HttpResponse
-) fn(var HttpExchange) Void! {
-	return fn(var exchange HttpExchange) => serve_buffered(handler, exchange)
+) fn(var &HttpExchange) Void! {
+	return fn(var exchange &HttpExchange) => serve_buffered(handler, exchange)
 }
 
 fn serve_buffered(
 	handler fn(&HttpRequest) HttpResponse,
-	var exchange HttpExchange
+	var exchange &HttpExchange
 ) Void! {
 	body := read_body(exchange)?
 	request := HttpRequest(

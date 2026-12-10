@@ -3,7 +3,7 @@
 Strings, collections and records have one owner; enums follow their payload. Int/Float/Bool and scalar-only enums copy. **Borrow by default, `move` is the only slot that owns, `.clone()` is the only copy.** Nothing copies behind your back, and a borrow can never outlive or change its owner.
 
 - **Reading borrows.** A plain parameter, `x := y`, a loop variable, a match payload and `xs[i]` read in place. The owner stays yours but cannot change while a borrow is in use.
-- **Changing is declared.** `var p T` in a signature lets the body change the argument; `var y = x.part` borrows exclusively, so changes reach `x`. Call sites write neither: `add(names, user)`.
+- **Changing is declared.** `var p &T` in a signature lets the body change the argument; `var y = x.part` borrows exclusively, so changes reach `x`. Call sites write neither: `add(names, user)`.
 - **Keeping is declared.** Storing a value (a field, a collection, a return that is not a part of an argument) takes it, so the parameter says `move p T`. The caller's name is dead after the call; the argument moves at its last use; reorder so the move is last.
 - **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the argument the result keeps using, `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or build a new value. `nullable` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key String) &Item?`.
 - **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece) cannot go into a `move` parameter or an owned slot: read it in place, or ask the caller to `move` the owner.
@@ -19,11 +19,11 @@ fn hold User.label() &String {
     return self.name
 }
 
-fn add(var names List[String], user &User) Void {
+fn add(var names &List[String], user &User) Void {
     names.append(user.name.clone())
 }
 
-fn adopt(var users List[User], user User) Void {
+fn adopt(var users &List[User], user User) Void {
     users.append(user)
 }
 
@@ -69,7 +69,7 @@ fn has(items &List[String], want &String) Bool {
 }
 ```
 
-Pieces of a value are borrows too: `line.split(" ")`, `xs.first()`, `m.keys()`, `xs.slice(a, b)` and `xs[i]` borrow their source, so store them with `.clone()`: `out.append(line.split(" ").clone())`. Fields move the same way: `out.append(user.name.clone())`, never `out.append(user.name)`. A store `m[key] = v` takes `key` after `v` ran, so `v` may read it: `counts[key] = counts.get_or(key, 0) + 1`. Do not use `key` after the store unless it is a scalar; store `key.clone()` to keep it. A list parameter changes only if declared `var xs List[Int]`; otherwise copy it into a `var` local first (`var ys = xs.clone()`).
+Pieces of a value are borrows too: `line.split(" ")`, `xs.first()`, `m.keys()`, `xs.slice(a, b)` and `xs[i]` borrow their source, so store them with `.clone()`: `out.append(line.split(" ").clone())`. Fields move the same way: `out.append(user.name.clone())`, never `out.append(user.name)`. A store `m[key] = v` takes `key` after `v` ran, so `v` may read it: `counts[key] = counts.get_or(key, 0) + 1`. Do not use `key` after the store unless it is a scalar; store `key.clone()` to keep it. A list parameter changes only if declared `var xs &List[Int]`; otherwise copy it into a `var` local first (`var ys = xs.clone()`).
 
 `Map.get_or`, `List.first`, `find`, `min` and `max` return borrows, so a mutable copy of one is `var x = m.get_or(k, []).clone()`. Hand the changed value back with `m.add(k, x)`.
 
@@ -132,7 +132,7 @@ fn var Node.insert(key Int) Void {
     }
 }
 
-fn keys(var out List[Int], node &Node?) Void {
+fn keys(var out &List[Int], node &Node?) Void {
     if node != null {
         keys(out, node.left)
         out.append(node.key)

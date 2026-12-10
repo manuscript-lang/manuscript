@@ -284,7 +284,7 @@ fn is_atomic(ast &Ast, node UInt32) Bool {
 
 // Reports `expr` of type `actual` where `expected` is wanted, in the named context.
 export fn report_mismatch(
-	var cx Checker, ast &Ast, expr, expected, actual UInt32, context &String
+	var cx &Checker, ast &Ast, expr, expected, actual UInt32, context &String
 ) Void {
 	at := cx.hir.diags.length()
 	ctx_part := if context.is_empty() { "" } else { f" (in {context})" }

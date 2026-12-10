@@ -47,7 +47,7 @@ fn count_errors(input ReadStream[Bytes]) Int! {
 ```manuscript
 import WriteStream from "@std/io/io.ms"
 
-fn dump(rows &List[String], var out WriteStream[String]) Void! {
+fn dump(rows &List[String], var out &WriteStream[String]) Void! {
     for row in rows {
         out.write(f"{row}\n")?
     }
@@ -111,7 +111,7 @@ import (
     expect_equal from "@std/test/test.ms",
 )
 
-fn send_numbers(var out WriteStream[Int]) Void! {
+fn send_numbers(var out &WriteStream[Int]) Void! {
     for n in [1, 2, 3] {
         out.write(n)?
     }

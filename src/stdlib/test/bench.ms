@@ -56,7 +56,7 @@ export fn keep[T](value &T) Void {
 
 // The iterations per sample: the configured count, or the count that fills the target
 // time. Calibrating doubles as the warmup.
-fn calibrate[F](body fn(var F) Void!, var state F, config &Settings) Int! {
+fn calibrate[F](body fn(var &F) Void!, var state &F, config &Settings) Int! {
 	var count = max(config.iterations, 1)
 	if config.iterations != 0 { return ok(count) }
 
@@ -111,7 +111,7 @@ fn stat_fields(times &List[Float]) String {
 /*
 Runs `work` repeatedly and writes the statistics line, per operation, where each run performs `operations` operations (at least 1).
 */
-fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
+fn measure[F](operations Int, work fn(var &F) Void!, var state &F) Void! {
 	if operations < 1 { return fail("measure: operations must be at least 1") }
 
 	body := work
@@ -153,9 +153,9 @@ export fn run_bench_block(body fn() Void!, operations Int) Void! {
 // fixture is made, and `before_all` and `before_each` have run, before the timing
 // starts, and `after_each` and `after_all` run after it.
 export fn run_bench_fixture[F](
-	body fn(var F) Void!,
+	body fn(var &F) Void!,
 	operations Int,
-	var state F
+	var state &F
 ) Void! {
 	return measure(operations, body, state)
 }
@@ -182,7 +182,7 @@ fn settings() Settings {
 
 // Internal: runs `body` `count` times and returns the elapsed nanoseconds. The first
 // failure stops the run and is returned.
-fn time_batch[F](body fn(var F) Void!, var state F, count Int) Int! {
+fn time_batch[F](body fn(var &F) Void!, var state &F, count Int) Int! {
 	started := monotonic()
 	for unused in 0..count {
 		body(state)?

@@ -477,7 +477,7 @@ fn note_oversized(box_ptr Ptr[ServeEx], blen UInt) Bool {
 
 // The length a HEAD-style response advertises; fills Content-Length and
 // Content-Type when it advertises a body that is not sent.
-fn head_only_length(advertises Bool, hold body &Bytes, var fields HttpHeaders) UInt {
+fn head_only_length(advertises Bool, hold body &Bytes, var fields &HttpHeaders) UInt {
 	blen UInt := body.length()
 	if not advertises or blen == 0 { return 0 }
 

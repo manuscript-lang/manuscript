@@ -1779,7 +1779,7 @@ fn var Checker.ensure_struct_close_fn(sid Int, span Span) Void {
 
 fn mark_fn_param_if_local(
 	hir &HirModule, node UInt32, param_types &List[UInt32],
-	local_closures &Map[UInt32, UInt32], var taken List[Bool]
+	local_closures &Map[UInt32, UInt32], var taken &List[Bool]
 ) Bool {
 	if node == HIR_NONE { return false }
 
@@ -1825,7 +1825,7 @@ fn mark_fn_param_if_local(
 
 fn scan_taken_fn_params(
 	hir &HirModule, root UInt32, param_types &List[UInt32], all_taken &List[List[Bool]],
-	var taken List[Bool]
+	var taken &List[Bool]
 ) Bool {
 	if root == HIR_NONE { return false }
 

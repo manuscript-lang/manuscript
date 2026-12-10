@@ -153,7 +153,7 @@ fn run_sleep(n Int) Int {
 	return n
 }
 
-fn echo_tcp(var listener Listener) Void! {
+fn echo_tcp(var listener &Listener) Void! {
 	var conn = listener.accept().wait()?
 
 	while true {

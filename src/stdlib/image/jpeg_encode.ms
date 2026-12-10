@@ -199,7 +199,7 @@ fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[I
 }
 
 fn jpeg_emit(
-	var w JpegWriter, levels &List[Int], previous Int, dc, ac &JpegCodes
+	var w &JpegWriter, levels &List[Int], previous Int, dc, ac &JpegCodes
 ) Void {
 	diff := levels[0] - previous
 	size := bit_length(diff)
@@ -236,19 +236,19 @@ fn coded_bits(value Int, size UInt) UInt {
 	return (value + (1 << (size.to_int() or 0)) - 1).to_uint64() or 0
 }
 
-fn put16_be(var out BytesBuilder, value UInt) Void {
+fn put16_be(var out &BytesBuilder, value UInt) Void {
 	out.append(byte_up((value >>> 8) & 255))
 	out.append(byte_up(value & 255))
 }
 
-fn jpeg_marker(var out BytesBuilder, marker UInt, body &Bytes) Void {
+fn jpeg_marker(var out &BytesBuilder, marker UInt, body &Bytes) Void {
 	out.append(byte(255))
 	out.append(byte_up(marker))
 	put16_be(out, body.length() + 2)
 	out.append_bytes(body)
 }
 
-fn jpeg_dht(var out BytesBuilder, class_id UInt, counts, values &List[UInt]) Void {
+fn jpeg_dht(var out &BytesBuilder, class_id UInt, counts, values &List[UInt]) Void {
 	var body = BytesBuilder()
 	body.append(byte_up(class_id))
 	for c in counts {
@@ -385,7 +385,7 @@ fn jpeg_planes(
 }
 
 // A quantization table marker: `id` 0 for luma, 1 for chroma.
-fn jpeg_table_marker(var out BytesBuilder, id UInt, table &List[UInt]) Void {
+fn jpeg_table_marker(var out &BytesBuilder, id UInt, table &List[UInt]) Void {
 	var body = BytesBuilder()
 	body.append(byte_up(id))
 	for q in table {
@@ -395,7 +395,7 @@ fn jpeg_table_marker(var out BytesBuilder, id UInt, table &List[UInt]) Void {
 }
 
 // The start-of-frame marker: 8-bit samples, the size, and each component's sampling.
-fn jpeg_frame_marker(var out BytesBuilder, planes &JpegPlanes) Void {
+fn jpeg_frame_marker(var out &BytesBuilder, planes &JpegPlanes) Void {
 	var frame = BytesBuilder()
 	frame.append(byte(8))
 	put16_be(frame, planes.height)
@@ -417,7 +417,7 @@ fn jpeg_frame_marker(var out BytesBuilder, planes &JpegPlanes) Void {
 }
 
 // The start-of-scan marker: the components and their Huffman tables.
-fn jpeg_scan_marker(var out BytesBuilder, color Bool) Void {
+fn jpeg_scan_marker(var out &BytesBuilder, color Bool) Void {
 	var scan = BytesBuilder()
 	scan.append(byte(if color { 3 } else { 1 }))
 	scan.append(byte(1))
@@ -437,7 +437,9 @@ fn jpeg_scan_marker(var out BytesBuilder, color Bool) Void {
 }
 
 // Everything before the entropy-coded data: signature, tables, frame and scan headers.
-fn jpeg_headers(var out BytesBuilder, planes &JpegPlanes, settings &JpegSettings) Void {
+fn jpeg_headers(
+	var out &BytesBuilder, planes &JpegPlanes, settings &JpegSettings
+) Void {
 	out.append(byte(255))
 	out.append(byte(216))
 	jpeg_marker(out, 224, Bytes([74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))

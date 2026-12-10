@@ -51,7 +51,7 @@ fn sieve(n UInt) Int {
 	return count
 }
 
-fn advance(var bodies List[Body], steps Int) Float {
+fn advance(var bodies &List[Body], steps Int) Float {
 	n := bodies.length()
 	var s = 0
 

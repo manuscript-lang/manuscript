@@ -26,7 +26,7 @@ enum Command {
 	Say(text String)
 }
 
-fn room_owner(var inbox ReadStream[Command]) Void! {
+fn room_owner(var inbox &ReadStream[Command]) Void! {
 	var members List[WriteStream[WebSocketMessage]] = []
 
 	for command in inbox {
@@ -54,7 +54,7 @@ fn room_owner(var inbox ReadStream[Command]) Void! {
 }
 
 // Takes a socket apart: both ends move out of the record at its last use.
-fn split_socket(socket WebSocket, var cmds WriteStream[Command]) Void! {
+fn split_socket(socket WebSocket, var cmds &WriteStream[Command]) Void! {
 	return relay(socket.input, socket.output, cmds)
 }
 
@@ -63,7 +63,7 @@ fn split_socket(socket WebSocket, var cmds WriteStream[Command]) Void! {
 // splits at its last use.
 fn relay(
 	input ReadStream[WebSocketMessage], output WriteStream[WebSocketMessage],
-	var cmds WriteStream[Command]
+	var cmds &WriteStream[Command]
 ) Void! {
 	cmds.write(Command.Join(forward(output)))?
 
@@ -99,7 +99,7 @@ test "a room owner pushes each line to every connected websocket" {
 	var gate = room.writer()
 	owner := promise(() => room_owner(inbox))
 
-	handler := fn(var exchange HttpExchange) Void! {
+	handler := fn(var exchange &HttpExchange) Void! {
 		socket := exchange.upgrade(
 			allowed_origins: [], subprotocols: [], max_message_bytes: 1024
 		)?
@@ -149,7 +149,7 @@ test "a room owner pushes each line to every connected websocket" {
 	owner.wait()?
 }
 
-fn heard(var socket WebSocket) String! {
+fn heard(var socket &WebSocket) String! {
 	message := ((within(socket.input, 3.seconds())?) or panic("called get() on null"))
 	return ok(message.data.decode_utf8() or "")
 }

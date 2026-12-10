@@ -146,7 +146,7 @@ fn hold Deque[T].get(index UInt) &T? {
 // Doubles the ring buffer. A full buffer holds the values from `start` to the end,
 // then those before `start`; moving the first run to the end of the larger buffer
 // keeps that order and moves each value once.
-fn grow[T](var deque Deque[T]) Void {
+fn grow[T](var deque &Deque[T]) Void {
 	capacity := deque.slots.length()
 	var next = capacity * 2
 	if next == 0 {

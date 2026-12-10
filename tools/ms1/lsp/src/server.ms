@@ -326,7 +326,7 @@ fn doc_affected(doc &Doc, changed &Set[String]) Bool {
 }
 
 // Publishes the diagnostics of every open document whose set changed, in URI order.
-fn var Server.publish(var out Outcome) Void {
+fn var Server.publish(var out &Outcome) Void {
 	self.unpublished = false
 
 	overlay := self.overlay()

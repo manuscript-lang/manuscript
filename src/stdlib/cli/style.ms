@@ -328,7 +328,7 @@ NO_LIMIT UInt := 18446744073709551615
 
 // Wraps one line into rows of at most `room` columns, appending them to `out`, and
 // stops once `out` holds `limit` rows.
-fn wrap_line(line &String, room, limit UInt, var out List[String]) Void {
+fn wrap_line(line &String, room, limit UInt, var out &List[String]) Void {
 	cs := line.chars()
 	var row = ""
 	var used UInt = 0

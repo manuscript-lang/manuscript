@@ -122,7 +122,7 @@ export fn fail_writer_after(
 }
 
 // Checks that `stream` yields `expected` bytes chunk by chunk, then stays ended.
-fn check_chunked(var stream ReadStream[Bytes], expected UInt, site &String) Void! {
+fn check_chunked(var stream &ReadStream[Bytes], expected UInt, site &String) Void! {
 	var total UInt = 0
 
 	while true {

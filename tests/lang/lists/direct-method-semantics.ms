@@ -69,12 +69,12 @@ fn tried(rect &Rect, limit Int) Int! {
 	return ok(value: first + (rect.checked(limit: limit + 100)?))
 }
 
-fn order(rect &Rect, var log List[String]) Int {
+fn order(rect &Rect, var log &List[String]) Int {
 	log.append(value: "receiver")
 	return rect.scaled(by: id(log: log))
 }
 
-fn id(var log List[String]) Int {
+fn id(var log &List[String]) Int {
 	log.append(value: "argument")
 	return 1
 }

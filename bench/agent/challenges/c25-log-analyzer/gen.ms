@@ -112,7 +112,7 @@ fn solve(s &String) String {
 
 fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn good(var rnd Random, i Int) String {
+fn good(var rnd &Random, i Int) String {
 	level := rnd.choice(LEVELS)
 	method := rnd.choice(METHODS)
 	path := rnd.choice(
@@ -127,7 +127,7 @@ fn good(var rnd Random, i Int) String {
 	return f"2024-05-01T10:{f"{i / 60 % 60}".pad_start(2, "0")}:{f"{i % 60}".pad_start(2, "0")} {level} {method} {path} {statuses[pick]} {lat}"
 }
 
-fn mangle(var rnd Random, l &String) String {
+fn mangle(var rnd &Random, l &String) String {
 	var f = l.split(" ").clone()
 	k := rnd.randrange(0, 9)
 
@@ -155,7 +155,7 @@ fn mangle(var rnd Random, l &String) String {
 	return f.join(" ")
 }
 
-fn rand_log(var rnd Random, n Int, bad Float) String {
+fn rand_log(var rnd &Random, n Int, bad Float) String {
 	var ls = List[String]()
 
 	for i in 0..n {

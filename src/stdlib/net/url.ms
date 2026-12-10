@@ -255,7 +255,7 @@ fn port_number(host &Bytes, from UInt) UInt16! {
 
 // The `Parts` of a record once its cheap checks pass (Go's JoinHostPort, path unescape,
 // query and host validity); null rejects it.
-fn build_parts(v &Url, var url Parts) Bool {
+fn build_parts(v &Url, var url &Parts) Bool {
 	joined := join_host_port(v)
 	raw := v.path.to_bytes()
 	if not rooted_or_hosted(joined, raw) { return false }
@@ -367,7 +367,7 @@ fn reparses(u &Parts, rendered &Bytes) Bool {
 
 // Rebuilds a URL from `v` into `parts` and returns its text, rejecting anything that
 // would not parse back.
-fn go_url(v &Url, var parts Parts) Bytes? {
+fn go_url(v &Url, var parts &Parts) Bytes? {
 	if not build_parts(v, parts) { return null }
 
 	text := render(parts)

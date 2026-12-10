@@ -25,7 +25,7 @@ import (
 	is_space from "@std/internal/html_text.ms",
 )
 
-export fn read_raw_or_rcdata(var p Parser) Void {
+export fn read_raw_or_rcdata(var p &Parser) Void {
 	if p.raw_tag == RAW_SCRIPT {
 		read_script(p)
 		p.text_is_raw = true
@@ -58,7 +58,7 @@ export fn read_raw_or_rcdata(var p Parser) Void {
 SC_STOP := -1
 
 // Runs the script-data tokenizer states until an end tag or end of input.
-export fn read_script(var p Parser) Void {
+export fn read_script(var p &Parser) Void {
 	var st = SC_DATA
 	while st != SC_STOP {
 		st = script_step(p, st)
@@ -67,7 +67,7 @@ export fn read_script(var p Parser) Void {
 }
 
 // Advances one script-data state and returns the next state, or SC_STOP.
-fn script_step(var p Parser, st Int) Int {
+fn script_step(var p &Parser, st Int) Int {
 	if (
 		st == SC_END_TAG_OPEN or st == SC_ESCAPED_END_TAG_OPEN
 		or st == SC_DOUBLE_ESCAPE_START or st == SC_DOUBLE_ESCAPE_END
@@ -83,7 +83,7 @@ fn script_step(var p Parser, st Int) Int {
 
 // Routes a byte-reading state to its family; the ids are grouped by family in
 // html_consts.ms.
-fn script_step_byte(var p Parser, st, c Int) Int {
+fn script_step_byte(var p &Parser, st, c Int) Int {
 	if st <= SC_ESCAPE_START_DASH { return sc_byte_open(p, st, c) }
 	if st <= SC_ESCAPED_LESS_THAN { return sc_byte_escaped(p, st, c) }
 
@@ -91,7 +91,7 @@ fn script_step_byte(var p Parser, st, c Int) Int {
 }
 
 // Steps the states that do not consume a byte themselves.
-fn script_step_tag(var p Parser, st Int) Int {
+fn script_step_tag(var p &Parser, st Int) Int {
 	if st == SC_DOUBLE_ESCAPE_START { return sc_double_escape_start(p) }
 
 	if st == SC_DOUBLE_ESCAPE_END {
@@ -112,13 +112,13 @@ fn script_step_tag(var p Parser, st Int) Int {
 }
 
 // Gives back the byte just read and returns the target state.
-fn sc_unread(var p Parser, target Int) Int {
+fn sc_unread(var p &Parser, target Int) Int {
 	p.raw_end -= 1
 	return target
 }
 
 // Steps the data, less-than and comment-start states.
-fn sc_byte_open(var p Parser, st, c Int) Int {
+fn sc_byte_open(var p &Parser, st, c Int) Int {
 	if st == SC_DATA {
 		if c == 60 { return SC_LESS_THAN }
 		return SC_DATA
@@ -151,7 +151,7 @@ fn sc_dashes(c, on_dash, on_lt, plain Int, gt_ends Bool) Int {
 }
 
 // Steps the escaped states.
-fn sc_byte_escaped(var p Parser, st, c Int) Int {
+fn sc_byte_escaped(var p &Parser, st, c Int) Int {
 	if st == SC_ESCAPED {
 		return sc_dashes(c, SC_ESCAPED_DASH, SC_ESCAPED_LESS_THAN, SC_ESCAPED, false)
 	}
@@ -172,7 +172,7 @@ fn sc_byte_escaped(var p Parser, st, c Int) Int {
 }
 
 // Steps the double-escaped states.
-fn sc_byte_double(var p Parser, st, c Int) Int {
+fn sc_byte_double(var p &Parser, st, c Int) Int {
 	if st == SC_DOUBLE_ESCAPED {
 		return sc_dashes(
 			c, SC_DOUBLE_ESCAPED_DASH, SC_DOUBLE_ESCAPED_LESS_THAN, SC_DOUBLE_ESCAPED,
@@ -198,7 +198,7 @@ fn sc_byte_double(var p Parser, st, c Int) Int {
 
 // Matches "script" case-insensitively; false means a mismatch (the byte is given back),
 // eof stops the scan.
-fn sc_match_script(var p Parser) Bool {
+fn sc_match_script(var p &Parser) Bool {
 	script := "script".view_bytes()
 
 	for i in 0..script.length() {
@@ -218,7 +218,7 @@ fn sc_match_script(var p Parser) Bool {
 
 // Steps the double-escape-start state: the tag name must be "script" followed by a
 // delimiter.
-fn sc_double_escape_start(var p Parser) Int {
+fn sc_double_escape_start(var p &Parser) Int {
 	p.raw_end -= 1
 	if not sc_match_script(p) { return SC_ESCAPED }
 	if p.eof { return SC_STOP }

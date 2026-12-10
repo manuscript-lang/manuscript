@@ -52,7 +52,7 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-export fn map_entry_struct_id(var cx Checker, rty UInt32) UInt32 {
+export fn map_entry_struct_id(var cx &Checker, rty UInt32) UInt32 {
 	kt := cx.map_key(rty)
 	vt := cx.map_val(rty)
 	me_sid := cx.struct_id("MapEntry")
@@ -96,7 +96,7 @@ export fn map_entry_struct_id(var cx Checker, rty UInt32) UInt32 {
 }
 
 export fn emit_map_method(
-	var cx Checker, recv_val, ptr_h, rty UInt32, mname &String, args &List[UInt32],
+	var cx &Checker, recv_val, ptr_h, rty UInt32, mname &String, args &List[UInt32],
 	span Span
 ) UInt32 {
 	kt := cx.map_key(rty)
@@ -433,7 +433,7 @@ export fn emit_map_method(
 }
 
 export fn emit_set_method(
-	var cx Checker, recv_val, ptr_h, rty UInt32, mname &String, args &List[UInt32],
+	var cx &Checker, recv_val, ptr_h, rty UInt32, mname &String, args &List[UInt32],
 	span Span
 ) UInt32 {
 	ety := set_elem(cx, rty)

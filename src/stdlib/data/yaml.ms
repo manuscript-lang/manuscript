@@ -146,7 +146,7 @@ fn tree_size(value &YamlValue) UInt {
 }
 
 fn merge(
-	line UInt, column Int, var target Map[String, YamlValue], value &YamlValue
+	line UInt, column Int, var target &Map[String, YamlValue], value &YamlValue
 ) Void! {
 	values := match value {
 		ObjectValue(entries) => {
@@ -177,7 +177,7 @@ fn merge(
 	}
 }
 
-fn validate(var context Context, value &YamlValue, depth UInt) Void! {
+fn validate(var context &Context, value &YamlValue, depth UInt) Void! {
 	count(context, depth)?
 
 	match value {
@@ -193,7 +193,7 @@ fn validate(var context Context, value &YamlValue, depth UInt) Void! {
 
 // Reads one document, from its directives and `---` marker to its body and optional
 // `...` marker. Anchors, tag handles and the value budget belong to a single document.
-fn document(var p Parser[YamlValue, Maker], options &YamlOptions) YamlValue! {
+fn document(var p &Parser[YamlValue, Maker], options &YamlOptions) YamlValue! {
 	p.anchors = Map[String, YamlValue]()
 
 	marked := open_document(p.ctx)?
@@ -317,7 +317,7 @@ fn plain_integer(text &String) Bool {
 	return count > 1 or text.scalar_at(0, default: 0) >= 48
 }
 
-fn emit_key(var out String, key &String) Void {
+fn emit_key(var out &String, key &String) Void {
 	if is_plain_key(key) {
 		out += key
 		return
@@ -345,7 +345,7 @@ fn empty_collection(value &YamlValue) String {
 	}
 }
 
-fn emit_scalar(var out String, value &YamlValue) Void! {
+fn emit_scalar(var out &String, value &YamlValue) Void! {
 	match value {
 		Null => out += "null"
 		BoolValue(flag) => out += if flag { "true" } else { "false" }
@@ -370,7 +370,7 @@ fn is_block(value &YamlValue) Bool {
 }
 
 // Writes the entries of a nonempty sequence, one `-` line each.
-fn emit_array(var out String, value &YamlValue, indent &String) Void! {
+fn emit_array(var out &String, value &YamlValue, indent &String) Void! {
 	child_indent := indent + "  "
 
 	match value {
@@ -393,7 +393,7 @@ fn emit_array(var out String, value &YamlValue, indent &String) Void! {
 }
 
 // Writes the entries of a nonempty mapping, one `key:` line each.
-fn emit_object(var out String, value &YamlValue, indent &String) Void! {
+fn emit_object(var out &String, value &YamlValue, indent &String) Void! {
 	child_indent := indent + "  "
 
 	match value {
@@ -416,7 +416,7 @@ fn emit_object(var out String, value &YamlValue, indent &String) Void! {
 	}
 }
 
-fn emit_block(var out String, value &YamlValue, indent &String) Void! {
+fn emit_block(var out &String, value &YamlValue, indent &String) Void! {
 	match value {
 		ArrayValue(_) => return emit_array(out, value, indent)
 		ObjectValue(_) => return emit_object(out, value, indent)

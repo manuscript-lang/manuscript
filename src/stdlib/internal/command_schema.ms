@@ -66,14 +66,14 @@ export fn fits(kind FlagKind, choices &List[String], value &String) Bool {
 }
 
 // Checks one flag name or short against names already seen.
-fn claim(var seen List[String], key, label &String) Void! {
+fn claim(var seen &List[String], key, label &String) Void! {
 	if seen.contains(key) { return error(cli_invalid_schema(f"duplicate {label}")) }
 
 	seen.append(key.clone())
 }
 
 // Checks the flag names and shorts of a node, with those it inherits.
-fn check_flag_names(all &List[Flag], where &String, var names List[String]) Void! {
+fn check_flag_names(all &List[Flag], where &String, var names &List[String]) Void! {
 	var shorts List[String] = []
 
 	for flag in all {
@@ -114,7 +114,7 @@ fn check_defaults(flags &List[Flag]) Void! {
 
 // Checks one positional argument; `last` says it is the final one.
 fn check_arg(
-	arg &Arg, last, optional_seen Bool, var names List[String], where &String
+	arg &Arg, last, optional_seen Bool, var names &List[String], where &String
 ) Void! {
 	if arg.name.is_empty() or names.contains(arg.name) {
 		return error(cli_invalid_schema(f"argument {arg.name} clashes in {where}"))

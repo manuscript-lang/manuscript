@@ -30,7 +30,7 @@ import (
 )
 
 export fn check_default_val(
-	var cx Checker, mod_is_stdlib Bool, ast &Ast, def_node, target_ty UInt32, span Span
+	var cx &Checker, mod_is_stdlib Bool, ast &Ast, def_node, target_ty UInt32, span Span
 ) UInt32 {
 	if def_node == AST_NONE { return HIR_NONE }
 
@@ -92,7 +92,7 @@ export fn mangle_project_fn(
 	return f"m{mi}__{raw_name}"
 }
 
-fn synth_default_for_ty(var cx Checker, ty UInt32, span Span) UInt32 {
+fn synth_default_for_ty(var cx &Checker, ty UInt32, span Span) UInt32 {
 	if is_nullable_ty(ty) {
 		return cx.hir.add_node(HK_NULL, ty, 0, 0, span)
 	}
@@ -136,7 +136,7 @@ fn synth_default_for_ty(var cx Checker, ty UInt32, span Span) UInt32 {
 // Reports the unknown types of a signature node of `decl`; the type parameters of a
 // generic are known names there.
 export fn check_signature_unknowns(
-	var cx Checker, mod &Module, decl, node UInt32
+	var cx &Checker, mod &Module, decl, node UInt32
 ) Void {
 	saved := cx.type_subst.clone()
 	for tp in mod.ast.type_params(decl) {

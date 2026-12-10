@@ -229,12 +229,12 @@ test "a missing labeled map lend still reports the nullable fault" {
 	)
 }
 
-fn map_index(var events List[Int]) Int {
+fn map_index(var events &List[Int]) Int {
 	events.append(1)
 	return 0
 }
 
-fn map_key(var events List[Int]) String {
+fn map_key(var events &List[Int]) String {
 	events.append(2)
 	return "present"
 }

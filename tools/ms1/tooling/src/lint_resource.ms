@@ -92,7 +92,7 @@ fn base_name(ty &String) String {
 // Every unflushed resource bound directly in block `id`.
 export fn lint_resources(
 	scan &Scan, hir &HirModule, file UInt32, meta &TypeMeta, id UInt32,
-	var findings List[LintFinding]
+	var findings &List[LintFinding]
 ) Void {
 	ast := scan.ast
 	statements := children(ast, id)

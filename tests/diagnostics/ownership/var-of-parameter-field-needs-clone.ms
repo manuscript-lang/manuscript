@@ -10,13 +10,13 @@ type Outer {
 	inner Inner
 }
 
-fn take(var o Outer) Inner {
+fn take(var o &Outer) Inner {
 	var inner = o.inner
 	inner.tags.append("taken")
 	return inner
 }
 
-fn copy(var o Outer) Inner {
+fn copy(var o &Outer) Inner {
 	var inner = o.inner.clone()
 	inner.tags.append("taken")
 	return inner

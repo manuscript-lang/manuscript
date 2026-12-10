@@ -23,7 +23,7 @@ fn is_integer_ty(ty UInt32) Bool {
 
 // The parts of the value `v` in order: a concatenation or conversion nothing else uses
 // is opened up, anything else is one part.
-fn parts_of(f &MirFunc, var uses List[Int], v UInt32, var out List[UInt32]) Void {
+fn parts_of(f &MirFunc, var uses &List[Int], v UInt32, var out &List[UInt32]) Void {
 	i := v.to_int()
 
 	if f.ops[i] == MOP_STR_CONCAT and uses[i] == 1 {
@@ -47,7 +47,7 @@ fn parts_of(f &MirFunc, var uses List[Int], v UInt32, var out List[UInt32]) Void
 
 // Joins every maximal chain of two or more concatenations; the values it opened are
 // left for the dead-code sweep. Answers whether it changed anything.
-export fn fuse_string_joins(var f MirFunc) Bool {
+export fn fuse_string_joins(var f &MirFunc) Bool {
 	var has_concat = false
 
 	for op in f.ops {

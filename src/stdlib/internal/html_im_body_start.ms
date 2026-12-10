@@ -86,13 +86,13 @@ import (
 )
 
 // Pop the current element and clear the self-closing flag, for void elements.
-fn pop_void(var p Parser) Void {
+fn pop_void(var p &Parser) Void {
 	void oe_pop(p)
 	p.has_self_closing = false
 }
 
 // Close an open list item (or `dd`/`dt`) before a new one starts.
-fn close_list_item(var p Parser, a1, a2 Int) Void {
+fn close_list_item(var p &Parser, a1, a2 Int) Void {
 	var i = p.oe.length()
 
 	while i > 0 {
@@ -114,7 +114,7 @@ fn close_list_item(var p Parser, a1, a2 Int) Void {
 }
 
 // Merge attributes into the body element.
-fn start_body(var p Parser) Bool {
+fn start_body(var p &Parser) Bool {
 	if oe_contains(p, A_TEMPLATE) { return true }
 	if p.oe.length() < 2 { return true }
 
@@ -129,7 +129,7 @@ fn start_body(var p Parser) Bool {
 }
 
 // Replace the body with a frameset.
-fn start_frameset(var p Parser) Bool {
+fn start_frameset(var p &Parser) Bool {
 	if (not p.frameset_ok or p.oe.length() < 2 or p.atom[p.oe[1]] != A_BODY) {
 		return true
 	}
@@ -143,7 +143,7 @@ fn start_frameset(var p Parser) Bool {
 }
 
 // Start tags for html, head-like elements, body and frameset.
-fn start_document_part(var p Parser, rule Int) Bool {
+fn start_document_part(var p &Parser, rule Int) Bool {
 	if rule == S_HTML {
 		if not oe_contains(p, A_TEMPLATE) { copy_attributes(p, p.oe[0]) }
 		return true
@@ -159,7 +159,7 @@ fn start_document_part(var p Parser, rule Int) Bool {
 }
 
 // Start tags for headings, pre, forms and list items.
-fn start_block_like(var p Parser, rule Int) Bool {
+fn start_block_like(var p &Parser, rule Int) Bool {
 	if rule == S_HEADING {
 		pop_p(p)
 		if is_heading(top_atom(p)) { void oe_pop(p) }
@@ -190,7 +190,7 @@ fn start_block_like(var p Parser, rule Int) Bool {
 }
 
 // A form start tag.
-fn start_form(var p Parser) Bool {
+fn start_form(var p &Parser) Bool {
 	if p.form != NONE and not oe_contains(p, A_TEMPLATE) { return true }
 
 	pop_p(p)
@@ -200,7 +200,7 @@ fn start_form(var p Parser) Bool {
 }
 
 // A button start tag.
-fn start_button(var p Parser) Bool {
+fn start_button(var p &Parser) Bool {
 	void pop_until(p, SCOPE_DEFAULT, A_BUTTON, -1, -1)
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
@@ -209,7 +209,7 @@ fn start_button(var p Parser) Bool {
 }
 
 // An anchor start tag: close an open anchor first.
-fn start_anchor(var p Parser) Bool {
+fn start_anchor(var p &Parser) Bool {
 	var i = p.afe.length()
 
 	while i > 0 and p.kind[p.afe[i - 1]] != K_MARKER {
@@ -231,7 +231,7 @@ fn start_anchor(var p Parser) Bool {
 }
 
 // A nobr start tag.
-fn start_nobr(var p Parser) Bool {
+fn start_nobr(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 
 	if element_in_scope(p, SCOPE_DEFAULT, A_NOBR, -1, -1) {
@@ -244,7 +244,7 @@ fn start_nobr(var p Parser) Bool {
 }
 
 // Start tags for buttons, formatting elements and applets.
-fn start_inline_like(var p Parser, rule Int) Bool {
+fn start_inline_like(var p &Parser, rule Int) Bool {
 	if rule == S_BUTTON { return start_button(p) }
 	if rule == S_ANCHOR { return start_anchor(p) }
 	if rule == S_NOBR { return start_nobr(p) }
@@ -263,7 +263,7 @@ fn start_inline_like(var p Parser, rule Int) Bool {
 }
 
 // A table start tag.
-fn start_table(var p Parser) Bool {
+fn start_table(var p &Parser) Bool {
 	if not p.quirks { pop_p(p) }
 	add_element(p)
 	p.frameset_ok = false
@@ -272,7 +272,7 @@ fn start_table(var p Parser) Bool {
 }
 
 // Void elements that reopen formatting, such as `br`, `img` and `input`.
-fn start_void_reopen(var p Parser) Bool {
+fn start_void_reopen(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	pop_void(p)
@@ -283,7 +283,7 @@ fn start_void_reopen(var p Parser) Bool {
 }
 
 // Start tags for tables, void elements and images.
-fn start_void_like(var p Parser, rule Int) Bool {
+fn start_void_like(var p &Parser, rule Int) Bool {
 	if rule == S_TABLE { return start_table(p) }
 	if rule == S_VOID_REOPEN { return start_void_reopen(p) }
 
@@ -301,7 +301,7 @@ fn start_void_like(var p Parser, rule Int) Bool {
 }
 
 // Start tags that switch to raw text or text modes.
-fn start_raw_text(var p Parser, rule Int) Bool {
+fn start_raw_text(var p &Parser, rule Int) Bool {
 	if rule == S_TEXTAREA {
 		add_element(p)
 		p.original_im = p.im
@@ -321,7 +321,7 @@ fn start_raw_text(var p Parser, rule Int) Bool {
 }
 
 // A select start tag.
-fn start_select(var p Parser) Bool {
+fn start_select(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
@@ -330,7 +330,7 @@ fn start_select(var p Parser) Bool {
 }
 
 // Start tags for option and ruby elements.
-fn start_option_ruby(var p Parser, rule Int) Bool {
+fn start_option_ruby(var p &Parser, rule Int) Bool {
 	if rule == S_OPTION {
 		if top_atom(p) == A_OPTION { void oe_pop(p) }
 		reconstruct_active_formatting_elements(p)
@@ -347,7 +347,7 @@ fn start_option_ruby(var p Parser, rule Int) Bool {
 }
 
 // A math or svg start tag.
-fn start_foreign(var p Parser) Bool {
+fn start_foreign(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 
 	is_math := p.tok_atom == A_MATH
@@ -374,13 +374,13 @@ fn start_foreign(var p Parser) Bool {
 }
 
 // Dispatch the rules from html through list items.
-fn start_dispatch_a(var p Parser, rule Int) Bool {
+fn start_dispatch_a(var p &Parser, rule Int) Bool {
 	if rule <= S_FRAMESET or rule == S_BLOCK { return start_document_part(p, rule) }
 	return start_block_like(p, rule)
 }
 
 // Dispatch the rules for inline-level and void elements.
-fn start_dispatch_b(var p Parser, rule Int) Bool {
+fn start_dispatch_b(var p &Parser, rule Int) Bool {
 	if rule == S_PLAINTEXT {
 		pop_p(p)
 		add_element(p)
@@ -393,7 +393,7 @@ fn start_dispatch_b(var p Parser, rule Int) Bool {
 }
 
 // Dispatch the rules for text, select, option, ruby and foreign elements.
-fn start_dispatch_c(var p Parser, rule Int) Bool {
+fn start_dispatch_c(var p &Parser, rule Int) Bool {
 	if rule == S_SELECT { return start_select(p) }
 	if rule == S_FOREIGN { return start_foreign(p) }
 	if rule == S_TABLE_PART { return true }
@@ -407,7 +407,7 @@ fn start_dispatch_c(var p Parser, rule Int) Bool {
 	return true
 }
 
-export fn in_body_start_tag(var p Parser) Bool {
+export fn in_body_start_tag(var p &Parser) Bool {
 	rule := body_start_class(p.tok_atom)
 	if rule <= S_DD_DT and rule != 0 { return start_dispatch_a(p, rule) }
 	if rule <= S_IMAGE and rule != 0 { return start_dispatch_b(p, rule) }

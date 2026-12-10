@@ -268,7 +268,7 @@ export fn cache_mod_touch(cache &Cache, key &String) Void {
 	void set_times(path, ts, ts)
 }
 
-fn bucket_store(var cache Cache, dir, key, ext &String, data &Bytes) String? {
+fn bucket_store(var cache &Cache, dir, key, ext &String, data &Bytes) String? {
 	if (
 		cache.mode == CacheMode.Off or not cache.writable or data.is_empty()
 		or dir.is_empty() or not is_hex_name(key, CACHE_KEY_LEN)
@@ -329,16 +329,16 @@ fn bucket_store(var cache Cache, dir, key, ext &String, data &Bytes) String? {
 // Atomically stores non-empty object bytes under `key` via a sibling temp file and
 // `rename` (no per-object fsync, never follows destination symlinks).
 export fn cache_store(
-	var cache Cache, key &String, data &Bytes
+	var cache &Cache, key &String, data &Bytes
 ) String? => bucket_store(cache, cache.obj_dir.clone(), key, ".o", data)
 
 // Atomically stores non-empty `.msmod` bytes under `key`.
-export fn cache_mod_store(var cache Cache, key &String, data &Bytes) Bool => (
+export fn cache_mod_store(var cache &Cache, key &String, data &Bytes) Bool => (
 	bucket_store(cache, cache.mod_dir.clone(), key, ".msmod", data) != null
 )
 
 // Atomically stores non-empty `.mslink` manifest bytes under `key`.
-export fn cache_link_store(var cache Cache, key &String, data &Bytes) Bool => (
+export fn cache_link_store(var cache &Cache, key &String, data &Bytes) Bool => (
 	bucket_store(cache, cache.link_dir.clone(), key, ".mslink", data) != null
 )
 
@@ -397,8 +397,8 @@ type PruneEntry {
 }
 
 fn collect_bucket_entries(
-	dir, ext &String, pinned &Map[String, Bool], var total Int,
-	var evictable List[PruneEntry]
+	dir, ext &String, pinned &Map[String, Bool], var total &Int,
+	var evictable &List[PruneEntry]
 ) Void {
 	if dir.is_empty() { return }
 

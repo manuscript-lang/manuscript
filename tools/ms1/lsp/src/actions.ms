@@ -84,7 +84,7 @@ fn action(
 	)
 }
 
-fn push(var out List[CodeAction], item &CodeAction?) Void {
+fn push(var out &List[CodeAction], item &CodeAction?) Void {
 	if item != null { out.append(item.clone()) }
 }
 
@@ -99,7 +99,7 @@ fn format_action(request &Request, end &Position) CodeAction? {
 }
 
 // Trailing whitespace and the missing final newline.
-fn lexical_fixes(request &Request, starts &List[Int], var out List[CodeAction]) Void {
+fn lexical_fixes(request &Request, starts &List[Int], var out &List[CodeAction]) Void {
 	bytes := request.source.view_bytes()
 
 	for item in lint_source(request.path, request.source) {
@@ -134,7 +134,7 @@ fn lexical_fixes(request &Request, starts &List[Int], var out List[CodeAction]) 
 	}
 }
 
-fn unused_imports(request &Request, starts &List[Int], var out List[CodeAction]) Void {
+fn unused_imports(request &Request, starts &List[Int], var out &List[CodeAction]) Void {
 	for item in lint_source(request.path, request.source) {
 		if item.code != "MSL102" or not item.has_fix { continue }
 
@@ -243,7 +243,7 @@ fn is_crlf(source &String) Bool => source.contains("\r\n")
 
 // Sorts every run of adjacent import statements by path, then text.
 fn organize_imports(
-	request &Request, rows, starts &List[Int], var out List[CodeAction]
+	request &Request, rows, starts &List[Int], var out &List[CodeAction]
 ) Void {
 	source := request.source
 	lines := rows.length() - 1
@@ -488,7 +488,7 @@ fn dirname_of(path &String) String {
 
 fn add_imports(
 	request &Request, docs &List[Open], roots &List[String], findings &List[Finding],
-	rows, starts &List[Int], var out List[CodeAction]
+	rows, starts &List[Int], var out &List[CodeAction]
 ) Void {
 	site := import_site(request.source, rows, starts)
 

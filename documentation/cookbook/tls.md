@@ -28,7 +28,7 @@ fn read_text(path &String) String! {
     return ok_or(bytes.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))
 }
 
-fn hello(var exchange HttpExchange) Void! {
+fn hello(var exchange &HttpExchange) Void! {
     return reply(exchange, text(200, "hello over TLS"))
 }
 

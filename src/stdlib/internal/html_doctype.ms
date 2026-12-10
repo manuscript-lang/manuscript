@@ -50,7 +50,7 @@ fn find_quote(b &Bytes, size, pos UInt, quote Int) UInt {
 }
 
 // Reads one quoted identifier for the current keyword; false when none follows.
-fn read_identifier(b &Bytes, size UInt, var ids DoctypeIds) Bool {
+fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 	ids.pos = skip_whitespace(b, size, ids.pos)
 	if ids.pos >= size { return false }
 
@@ -114,7 +114,7 @@ fn identifiers_quirky(keys, values &List[String]) Bool {
 }
 
 // Records the identifiers as the doctype node's attributes.
-fn add_identifiers(var p Parser, node UInt, ids &DoctypeIds) Void {
+fn add_identifiers(var p &Parser, node UInt, ids &DoctypeIds) Void {
 	p.attr_start[node] = p.akey.length()
 	p.attr_count[node] = ids.keys.length()
 
@@ -127,7 +127,7 @@ fn add_identifiers(var p Parser, node UInt, ids &DoctypeIds) Void {
 
 // Parses the contents of a doctype token into a doctype node under the document,
 // returning whether it puts the document in quirks mode.
-export fn add_doctype(var p Parser, text &String) Bool {
+export fn add_doctype(var p &Parser, text &String) Bool {
 	b := text.view_bytes()
 	size := b.length()
 	var space UInt = 0

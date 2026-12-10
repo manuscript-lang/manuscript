@@ -19,7 +19,7 @@ fn read_only(l &Lister) Void {
 	xs.append(1)
 }
 
-fn changes(var l Lister) Void {
+fn changes(var l &Lister) Void {
 	var xs = l.list()
 	xs.append(1)
 }

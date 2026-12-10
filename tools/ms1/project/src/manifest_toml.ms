@@ -132,7 +132,7 @@ fn text_between(scanner &Scanner, start, end Int) String {
 }
 
 // The position of the byte at `offset`.
-fn position_at(var scanner Scanner, offset Int) Pos {
+fn position_at(var scanner &Scanner, offset Int) Pos {
 	if scanner.cursor_line == 0 or offset < scanner.cursor {
 		scanner.cursor = 0
 		scanner.cursor_line = 1
@@ -155,7 +155,7 @@ fn position_at(var scanner Scanner, offset Int) Pos {
 	)
 }
 
-fn fail(var scanner Scanner, offset Int, why &String) Error {
+fn fail(var scanner &Scanner, offset Int, why &String) Error {
 	return error_at(position_at(scanner, offset), f"invalid ms.toml: {why}")
 }
 
@@ -241,7 +241,7 @@ fn escaped(b Int) Int {
 }
 
 // Reads the quoted string that starts at `at`, which stays on the line ending at `end`.
-fn read_string(var scanner Scanner, at, end Int) Piece! {
+fn read_string(var scanner &Scanner, at, end Int) Piece! {
 	quote := byte_at(scanner, at)
 	var out = BytesBuilder()
 	var i = at + 1
@@ -269,7 +269,7 @@ fn read_string(var scanner Scanner, at, end Int) Piece! {
 	return ok(Piece(i + 1, out.drain_string() or ""))
 }
 
-fn read_key(var scanner Scanner, at, end Int) Piece! {
+fn read_key(var scanner &Scanner, at, end Int) Piece! {
 	first := byte_at(scanner, at)
 	if first == DOUBLE_QUOTE or first == SINGLE_QUOTE {
 		return read_string(scanner, at, end)
@@ -286,7 +286,7 @@ fn read_key(var scanner Scanner, at, end Int) Piece! {
 
 // The index of the entry `key` of `table` that holds a table's fields, made when
 // missing; -1 when `key` is taken by another kind of value.
-fn table_entry(var scanner Scanner, table Int, key &String, key_at &Pos) Int {
+fn table_entry(var scanner &Scanner, table Int, key &String, key_at &Pos) Int {
 	for i in 0..scanner.document.entries.length() {
 		entry := scanner.document.entries[i]
 		if entry.table == table and entry.key == key {
@@ -303,7 +303,7 @@ fn table_entry(var scanner Scanner, table Int, key &String, key_at &Pos) Int {
 
 // `[dependencies.name]`: the fields below it belong to the dependency `name` of the
 // `[dependencies]` table.
-fn read_dependency_header(var scanner Scanner, at, close Int) Void! {
+fn read_dependency_header(var scanner &Scanner, at, close Int) Void! {
 	piece := read_key(scanner, at + 1 + DEPENDENCY_HEADER.length(), close)?
 	if piece.after != close {
 		return error(fail(scanner, at, "unsupported table header"))
@@ -329,7 +329,7 @@ fn read_dependency_header(var scanner Scanner, at, close Int) Void! {
 	scanner.open = table_entry(scanner, table, piece.text, here)
 }
 
-fn read_header(var scanner Scanner, at, end Int) Void! {
+fn read_header(var scanner &Scanner, at, end Int) Void! {
 	var close = at + 1
 	while close < end and byte_at(scanner, close) != RIGHT_BRACKET {
 		close += 1
@@ -366,7 +366,7 @@ type Element {
 
 // A string, or the raw text of a value, ending at a `,` or `closer` outside strings and
 // nested brackets.
-fn read_element(var scanner Scanner, at, closer Int) Element! {
+fn read_element(var scanner &Scanner, at, closer Int) Element! {
 	here := position_at(scanner, at)
 	first := byte_at(scanner, at)
 
@@ -409,7 +409,7 @@ fn read_element(var scanner Scanner, at, closer Int) Element! {
 }
 
 // Reads the array that starts at `at` into `entry`; returns the offset after it.
-fn read_array(var scanner Scanner, at Int, var entry TomlEntry) Int! {
+fn read_array(var scanner &Scanner, at Int, var entry &TomlEntry) Int! {
 	entry.kind = TomlKind.Array
 
 	var i = skip_space(scanner, at + 1, true)
@@ -436,7 +436,7 @@ fn read_array(var scanner Scanner, at Int, var entry TomlEntry) Int! {
 }
 
 // Reads the inline table that starts at `at` into `entry`; returns the offset after it.
-fn read_inline_table(var scanner Scanner, at Int, var entry TomlEntry) Int! {
+fn read_inline_table(var scanner &Scanner, at Int, var entry &TomlEntry) Int! {
 	entry.kind = TomlKind.Table
 
 	end := line_end_of(scanner, at)
@@ -480,7 +480,7 @@ fn read_inline_table(var scanner Scanner, at Int, var entry TomlEntry) Int! {
 
 // Reads the value at `at` of the line ending at `end` into `entry`. A value that spans
 // lines moves where the next line starts.
-fn read_value(var scanner Scanner, at, end Int, var entry TomlEntry) Void! {
+fn read_value(var scanner &Scanner, at, end Int, var entry &TomlEntry) Void! {
 	entry.value_at = position_at(scanner, at)
 	if at >= end { return error(fail(scanner, at, "expected a value")) }
 
@@ -524,7 +524,7 @@ fn read_value(var scanner Scanner, at, end Int, var entry TomlEntry) Void! {
 
 // `key = value` of a dotted key or a `[dependencies.name]` table, added to the table
 // entry `index`.
-fn read_field(var scanner Scanner, index, at, end Int) Void! {
+fn read_field(var scanner &Scanner, index, at, end Int) Void! {
 	key_start := at
 	key := read_key(scanner, at, end)?
 	i := skip_blank(scanner, key.after, end)
@@ -552,7 +552,7 @@ fn read_field(var scanner Scanner, index, at, end Int) Void! {
 	scanner.document.entries[index].fields.append(field)
 }
 
-fn read_assignment(var scanner Scanner, at, end Int) Void! {
+fn read_assignment(var scanner &Scanner, at, end Int) Void! {
 	table := scanner.document.tables.length() - 1
 	key_at := position_at(scanner, at)
 	if scanner.open >= 0 { return read_field(scanner, scanner.open, at, end) }
@@ -585,7 +585,7 @@ fn read_assignment(var scanner Scanner, at, end Int) Void! {
 	scanner.document.entries.append(entry)
 }
 
-fn read_line(var scanner Scanner, end Int) Void! {
+fn read_line(var scanner &Scanner, end Int) Void! {
 	var stop = end
 	if stop > scanner.at and byte_at(scanner, stop - 1) == RETURN { stop -= 1 }
 

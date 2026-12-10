@@ -313,7 +313,7 @@ fn prose_comment_body(line &String) String? {
 	return body
 }
 
-fn append_comment_words(text &String, var words List[String]) Void {
+fn append_comment_words(text &String, var words &List[String]) Void {
 	bs := text.view_bytes()
 	n := bs.length()
 	var open = false
@@ -359,7 +359,7 @@ fn append_comment_words(text &String, var words List[String]) Void {
 }
 
 fn refill_paragraph(
-	lines &List[String], start, end, indent Int, first &String, var out List[String]
+	lines &List[String], start, end, indent Int, first &String, var out &List[String]
 ) Void {
 	prefix := fmt_spaces(indent) + "// "
 	prefix_chars := fmt_chars(prefix)

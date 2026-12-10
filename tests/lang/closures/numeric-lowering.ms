@@ -7,7 +7,7 @@ type Counter {
 	value Int
 }
 
-fn step(var counter Counter, value Int) Int {
+fn step(var counter &Counter, value Int) Int {
 	counter.value = counter.value * 10 + value
 	return value
 }

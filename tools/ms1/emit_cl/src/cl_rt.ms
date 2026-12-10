@@ -96,7 +96,7 @@ export type ClRt {
 }
 
 export fn rt_declare(
-	var rt ClRt, name &String, params &List[UInt32], ret UInt32
+	var rt &ClRt, name &String, params &List[UInt32], ret UInt32
 ) UInt32 {
 	found := rt.funcs.get(name)
 	if found != null { return found }
@@ -116,7 +116,7 @@ export fn rt_declare(
 
 // The function the runtime sort calls to compare two elements of type `ty` through a
 // compare closure; its body is `emit_sort_thunk_bodies`.
-export fn sort_thunk(var rt ClRt, ty UInt32, sym_override &String = "") UInt32 {
+export fn sort_thunk(var rt &ClRt, ty UInt32, sym_override &String = "") UInt32 {
 	found := rt.sort_thunks.get(ty)
 	if found != null { return found }
 
@@ -227,24 +227,24 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) Cl
 }
 
 // Boxed values come from the runtime's allocator (mimalloc) when one is linked.
-export fn rt_malloc(var rt ClRt) UInt32 {
+export fn rt_malloc(var rt &ClRt) UInt32 {
 	return rt_declare(
 		rt, if rt.runtime { "msrt_alloc" } else { "malloc" }, [CL_I64], CL_I64
 	)
 }
 
-export fn rt_free(var rt ClRt) UInt32 {
+export fn rt_free(var rt &ClRt) UInt32 {
 	return rt_declare(
 		rt, if rt.runtime { "msrt_free" } else { "free" }, [CL_I64], CL_NO_RET
 	)
 }
 
 export fn rt_fmod(
-	var rt ClRt
+	var rt &ClRt
 ) UInt32 => rt_declare(rt, "fmod", [CL_F64, CL_F64], CL_F64)
 
 export fn rt_fmodf(
-	var rt ClRt
+	var rt &ClRt
 ) UInt32 => rt_declare(rt, "fmodf", [CL_F32, CL_F32], CL_F32)
 
 export fn emit_trap_here(b UInt64, rt &ClRt) Void {
@@ -263,7 +263,7 @@ export FAULT_DIV_OVERFLOW Int := 5
 // The fault of a failed check: with the runtime, it names the failure and ends the
 // program as the Release build does; without one, it exits. `x` and `y` are the index
 // and length of FAULT_INDEX.
-export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
+export fn emit_fault_here(b UInt64, var rt &ClRt, kind Int, x, y UInt32) Void {
 	if not rt.runtime {
 		emit_trap_here(b, rt)
 		return
@@ -367,7 +367,7 @@ export fn emit_srcloc_span(
 	ms_cl_srcloc(b, out_file, line, scope)
 }
 
-export fn emit_cmp_str_body(b UInt64, var rt ClRt) String? {
+export fn emit_cmp_str_body(b UInt64, var rt &ClRt) String? {
 	if not rt.has_cmp_str { return null }
 
 	cmp_fn := rt_declare(rt, "msrt_string_compare", [CL_I64, CL_I64], CL_I64)
@@ -461,7 +461,7 @@ fn emit_cl_float_cmp(b UInt64, fn_id, cl_ty UInt32) String? {
 // The object a closure handed to a native lives in: a 16-byte header (a drop hook and
 // the code that runs it), then the closure pair. `drop` frees it; `run` calls the
 // closure with the object's environment and the promise id.
-export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
+export fn emit_native_closure_bodies(b UInt64, var rt &ClRt) String? {
 	if not rt.runtime { return null }
 
 	free_fn := rt_declare(rt, "msrt_free", [CL_I64], CL_NO_RET)
@@ -624,7 +624,7 @@ fn rt_ptr_add(b UInt64, ptr, off UInt32) UInt32 {
 }
 
 export fn emit_entry_wrapper(
-	c, b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, main_id, main_ret,
+	c, b UInt64, module &MirModule, dt &ClDataTable, var rt &ClRt, main_id, main_ret,
 	tables UInt32
 ) String? {
 	empty List[UInt32] := []

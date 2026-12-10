@@ -47,7 +47,7 @@ export type WorkspaceIndex {
 	diags List[String]
 }
 
-fn collect_module_symbols(mod &Module, var pool TypePool) ModuleSymbols {
+fn collect_module_symbols(mod &Module, var pool &TypePool) ModuleSymbols {
 	ast := mod.ast
 	var decls = Map[String, SymbolEntry]()
 	var methods = Map[String, List[String]]()

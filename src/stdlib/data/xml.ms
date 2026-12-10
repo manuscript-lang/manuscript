@@ -140,7 +140,7 @@ fn XmlNode.find_all(name &String) List[XmlNode] {
 	return found
 }
 
-fn collect_text(node &XmlNode, var out String) Void {
+fn collect_text(node &XmlNode, var out &String) Void {
 	match node {
 		XmlText(text) => out += text
 		XmlElement(_, _, children) => {
@@ -162,7 +162,7 @@ fn duplicate_attribute(reader &Reader, name_at UInt, name &String) Error {
 // Fails when `name` is already an attribute. A short list is scanned; a long one moves
 // to a set so names are checked in constant time.
 fn check_duplicate(
-	reader &Reader, attributes &List[XmlAttribute], var seen Set[String], name &String,
+	reader &Reader, attributes &List[XmlAttribute], var seen &Set[String], name &String,
 	name_at UInt
 ) Void! {
 	if attributes.length() < ATTRIBUTE_SCAN_LIMIT {
@@ -186,7 +186,7 @@ fn check_duplicate(
 
 // The quoted source of an attribute value, with literal tabs and line ends turned into
 // spaces (XML 1.0 section 3.3.3); references are decoded afterwards.
-fn attribute_source(var reader Reader) String! {
+fn attribute_source(var reader &Reader) String! {
 	quote_code := reader.code()
 	if quote_code != 0x22 and quote_code != 0x27 {
 		return error(reader.invalid("expected a quoted attribute value"))
@@ -210,7 +210,7 @@ fn attribute_source(var reader Reader) String! {
 }
 
 fn attribute(
-	var reader Reader, attributes &List[XmlAttribute], var seen Set[String]
+	var reader &Reader, attributes &List[XmlAttribute], var seen &Set[String]
 ) XmlAttribute! {
 	name_at := reader.at
 	name := reader.name()?
@@ -225,7 +225,7 @@ fn attribute(
 }
 
 // Reads the attributes after a tag name, and returns whether the tag is self-closing.
-fn start_tag(var reader Reader, var attributes List[XmlAttribute]) Bool! {
+fn start_tag(var reader &Reader, var attributes &List[XmlAttribute]) Bool! {
 	var seen = Set[String]()
 
 	while true {
@@ -256,7 +256,7 @@ fn start_tag(var reader Reader, var attributes List[XmlAttribute]) Bool! {
 }
 
 // Consumes `</name>`, whose name must match the open element.
-fn close_tag(var reader Reader, name &String) Void! {
+fn close_tag(var reader &Reader, name &String) Void! {
 	reader.at += 2
 
 	closing_at := reader.at
@@ -272,7 +272,7 @@ fn close_tag(var reader Reader, name &String) Void! {
 }
 
 // A run of character data up to the next `<`.
-fn text_run(var reader Reader, var children List[XmlNode]) Void! {
+fn text_run(var reader &Reader, var children &List[XmlNode]) Void! {
 	text_at := reader.at
 	hit := reader.text.view(text_at, reader.text.length()).index_of("<")
 
@@ -291,7 +291,7 @@ fn text_run(var reader Reader, var children List[XmlNode]) Void! {
 }
 
 // The construct after a `<` that is not a closing tag; `next` is the byte after it.
-fn markup(var reader Reader, next Int, depth UInt, var children List[XmlNode]) Void! {
+fn markup(var reader &Reader, next Int, depth UInt, var children &List[XmlNode]) Void! {
 	if next == 0x21 and reader.looking_at("<!--") {
 		children.append(XmlComment(reader.comment()?))
 		return ok()
@@ -312,7 +312,7 @@ fn markup(var reader Reader, next Int, depth UInt, var children List[XmlNode]) V
 
 // The children and closing tag of an element whose start tag is read.
 fn content(
-	var reader Reader, name String, attributes List[XmlAttribute], depth UInt
+	var reader &Reader, name String, attributes List[XmlAttribute], depth UInt
 ) XmlNode! {
 	var children = List[XmlNode]()
 
@@ -343,7 +343,7 @@ fn content(
 	}
 }
 
-fn element(var reader Reader, depth UInt) XmlNode! {
+fn element(var reader &Reader, depth UInt) XmlNode! {
 	limit := reader.max_depth
 	if limit != null and depth > limit {
 		return error(Error("XML: limit exceeded", kind: "EOVERFLOW"))
@@ -457,7 +457,7 @@ export fn stringify(node &XmlNode, indent &String = "") String {
 	return out
 }
 
-fn write_open(var out String, pad, name &String, attributes &List[XmlAttribute]) Void {
+fn write_open(var out &String, pad, name &String, attributes &List[XmlAttribute]) Void {
 	out += f"{pad}<{name}"
 	for attribute in attributes {
 		out += f" {attribute.name}=\"{escape_attribute(attribute.value)}\""
@@ -472,13 +472,13 @@ fn has_text_child(children &List[XmlNode]) Bool {
 }
 
 // Children written without indentation, on one line with their element.
-fn write_inline(var out String, name, newline &String, children &List[XmlNode]) Void {
+fn write_inline(var out &String, name, newline &String, children &List[XmlNode]) Void {
 	out += ">"
 	for child in children { write(child, "", 0, out) }
 	out += f"</{name}>{newline}"
 }
 
-fn write(node &XmlNode, indent &String, level UInt, var out String) Void {
+fn write(node &XmlNode, indent &String, level UInt, var out &String) Void {
 	pad := if indent.is_empty() {
 		""
 	} else {

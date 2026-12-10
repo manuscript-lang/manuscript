@@ -88,7 +88,7 @@ test "nonmutating source default and generic method captures close their owners"
 	expect_equal(read_file(log).wait().get().decode_utf8() or "", "1,2,3,4,5,")?
 }
 
-fn shared_default(var value Marker) Void! {
+fn shared_default(var value &Marker) Void! {
 	bump := value.bump
 	expect_equal(bump(), 8)?
 	expect_equal(bump(2), 10)?

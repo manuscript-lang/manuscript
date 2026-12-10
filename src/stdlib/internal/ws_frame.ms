@@ -113,7 +113,7 @@ fn new_mask_key() MaskKey? {
 }
 
 // Writes the length byte and any extended length of a frame.
-fn append_length(var out BytesBuilder, mask_bit Int, plen UInt) Void {
+fn append_length(var out &BytesBuilder, mask_bit Int, plen UInt) Void {
 	plen_int := plen.to_int() or 0
 
 	if plen < 126 {
@@ -129,7 +129,7 @@ fn append_length(var out BytesBuilder, mask_bit Int, plen UInt) Void {
 
 // Writes a final frame; `key` masks the payload when it is set.
 fn append_frame(
-	var out BytesBuilder, opcode Int, rsv1 Bool, hold payload &Bytes, key &MaskKey?
+	var out &BytesBuilder, opcode Int, rsv1 Bool, hold payload &Bytes, key &MaskKey?
 ) Void {
 	out.append((opcode % 16 + 128 + (if rsv1 { 64 } else { 0 })).to_uint8() or 0)
 	append_length(out, if key == null { 0 } else { 128 }, payload.length())

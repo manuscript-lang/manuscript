@@ -13,37 +13,37 @@ fn var Cell.add(value Int) Void {
 	self.value += value
 }
 
-fn var Cell.add_both(value Int, var other Int) Void {
+fn var Cell.add_both(value Int, var other &Int) Void {
 	self.value += value
 	other += 10
 }
 
-fn next(var calls Int) Int {
+fn next(var calls &Int) Int {
 	selected := calls % 2
 	calls += 1
 	return selected
 }
 
-fn mark(var events List[Int], value Int) Int {
+fn mark(var events &List[Int], value Int) Int {
 	events.append(value)
 	return 0
 }
 
-fn argument(var events List[Int]) Int {
+fn argument(var events &List[Int]) Int {
 	events.append(2)
 	return 9
 }
 
-fn fail(var events List[Int]) Int! {
+fn fail(var events &List[Int]) Int! {
 	events.append(2)
 	return error(Error("later argument"))
 }
 
-fn bump(var value Int, amount Int) Void {
+fn bump(var value &Int, amount Int) Void {
 	value += amount
 }
 
-fn nested_try(var rows List[List[Int]], var events List[Int]) Void! {
+fn nested_try(var rows &List[List[Int]], var events &List[Int]) Void! {
 	rows[9].set(mark(events, 1).to_uint64() or 0, fail(events)?)
 }
 
@@ -109,14 +109,14 @@ test "a source receiver fault precedes its argument" {
 }
 
 interface Change {
-	fn apply(var value Int, amount Int) Void
+	fn apply(var value &Int, amount Int) Void
 }
 
 type Adder {
 	unused Bool = false
 }
 
-fn Adder.apply(var value Int, amount Int) Void {
+fn Adder.apply(var value &Int, amount Int) Void {
 	value += amount
 }
 
@@ -130,7 +130,7 @@ test "a contract var argument retains its changing index" {
 }
 
 test "a function value var argument retains its changing index" {
-	change fn(var Int, Int) Void := bump
+	change fn(var &Int, Int) Void := bump
 	var values = [1, 20]
 	var calls = 0
 	change(values[next(calls)], 5)
@@ -138,7 +138,7 @@ test "a function value var argument retains its changing index" {
 	expect_equal(values, [6, 20])?
 }
 
-fn key(var events List[Int]) String {
+fn key(var events &List[Int]) String {
 	events.append(2)
 	return "key"
 }
@@ -158,7 +158,7 @@ test "an indexed map fast path faults before evaluating its key" {
 	expect_equal(events, [])?
 }
 
-fn owned_key(var calls Int) String {
+fn owned_key(var calls &Int) String {
 	calls += 1
 	return f"key{calls}"
 }
@@ -172,7 +172,7 @@ test "an owned map key survives through changing receiver writeback" {
 	expect_equal(cells["key2"].value, 20)?
 }
 
-fn choose(var values List[Int], var calls Int) Int {
+fn choose(var values &List[Int], var calls &Int) Int {
 	bump(values[next(calls)], 1)
 	return 0
 }

@@ -33,11 +33,11 @@ fn show(x UInt?) Void {
 	}
 }
 
-fn tick(var c C?) UInt? {
+fn tick(var c &C?) UInt? {
 	return c?.bump()
 }
 
-fn leave_when_absent(var c C?) Void {
+fn leave_when_absent(var c &C?) Void {
 	c?.note("kept")
 	stdout().write("present\n").get()
 }

@@ -8,14 +8,14 @@ import (
 // A read of the list being mutated: its local, or the place expression when it is a
 // path.
 export fn list_read(
-	var cx Checker, recv_local, recv_val, rty UInt32, span Span
+	var cx &Checker, recv_local, recv_val, rty UInt32, span Span
 ) UInt32 {
 	if recv_local == HIR_NONE { return recv_val }
 	return cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span)
 }
 
 // The address of the list being mutated.
-export fn list_place(var cx Checker, recv_local, ptr_h, rty UInt32, span Span) UInt32 {
+export fn list_place(var cx &Checker, recv_local, ptr_h, rty UInt32, span Span) UInt32 {
 	if recv_local == HIR_NONE { return ptr_h }
 	return cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span)
 }

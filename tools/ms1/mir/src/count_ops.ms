@@ -15,7 +15,7 @@ import (
 	span_none from "@syntax/span.ms",
 )
 
-export fn count_ops(var mod MirModule) Void {
+export fn count_ops(var mod &MirModule) Void {
 	add := mod.funcs.length().to_uint32() or 0
 	var counter = mir_func_new("msrt_ops_add", false, 1, [MIR_TY_INT], MIR_TY_VOID)
 	counter.is_extern = true

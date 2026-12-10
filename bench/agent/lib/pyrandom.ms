@@ -66,7 +66,7 @@ export fn seeded(seed Int) Random {
 	return Random(mt, N)
 }
 
-fn twist(var mt List[Int]) Void {
+fn twist(var mt &List[Int]) Void {
 	for kk in 0..N {
 		y := (mt[kk] & 0x80000000) + (mt[(kk + 1) % N] & 0x7FFFFFFF)
 		var next = mt[(kk + 397) % N] ^ (y >> 1)

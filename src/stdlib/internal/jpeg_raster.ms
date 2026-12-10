@@ -15,7 +15,7 @@ BLOCK_COEFS UInt := 64
 // tmp[y][x] = sum_u M[x][u] * F[y][u], kept at scale 64. The matrix is symmetric (row
 // 7 - x is row x with odd columns negated), so outputs x and 7 - x are an even part
 // plus or minus an odd part: half the multiplications. `c` is scratch for one row.
-fn jpeg_idct_rows(comp &JpegComponent, base UInt, var tmp, c List[Int]) Void {
+fn jpeg_idct_rows(comp &JpegComponent, base UInt, var tmp, c &List[Int]) Void {
 	for y in 0..DCT_SIZE {
 		for u in 0..DCT_SIZE {
 			c[u] = comp.coef[base + y * 8 + u] * comp.quant[y * 8 + u]
@@ -38,7 +38,7 @@ fn jpeg_idct_rows(comp &JpegComponent, base UInt, var tmp, c List[Int]) Void {
 
 // Inverse-transforms the columns of `tmp` into the 8x8 samples at (`ox`, `oy`) of
 // `plane`, `stride` samples wide.
-fn jpeg_idct_columns(tmp &List[Int], var plane List[UInt8], stride, ox, oy UInt) Void {
+fn jpeg_idct_columns(tmp &List[Int], var plane &List[UInt8], stride, ox, oy UInt) Void {
 	for x in 0..DCT_SIZE {
 		for y in 0..DCT_HALF {
 			var even = 0
@@ -160,7 +160,7 @@ fn JpegSamples.sample(y, x UInt) Int {
 }
 
 // Fills `row` with component samples of row `y`, `width` pixels wide.
-fn JpegSamples.fill_row(y, width UInt, var row List[Int]) Void {
+fn JpegSamples.fill_row(y, width UInt, var row &List[Int]) Void {
 	if self.hr == 1 and self.vr == 1 {
 		base := y * self.stride
 		for x in 0..width {
@@ -180,7 +180,7 @@ fn JpegSamples.fill_row(y, width UInt, var row List[Int]) Void {
 }
 
 // `fill_row` for 2:1 chroma in both directions, with the per-row work hoisted.
-fn JpegSamples.fill_row_fancy(y, width UInt, var row List[Int]) Void {
+fn JpegSamples.fill_row_fancy(y, width UInt, var row &List[Int]) Void {
 	last_x := self.span[0] - 1
 	last_y := self.span[1] - 1
 	py := (y / 2).min(last_y)
@@ -221,7 +221,7 @@ type JpegColor {
 
 // Stores the pixel with component samples `s` at `at`: one channel for gray, three for
 // the rest.
-fn JpegColor.store(var pixels List[UInt8], at UInt, s &List[Int]) Void {
+fn JpegColor.store(var pixels &List[UInt8], at UInt, s &List[Int]) Void {
 	if self.count == 1 {
 		pixels[at] = byte(s[0])
 	} else if self.count == 3 and self.ycc {
@@ -239,7 +239,7 @@ fn JpegColor.store(var pixels List[UInt8], at UInt, s &List[Int]) Void {
 
 // Four components: Adobe CMYK/YCCK store inverted ink, so a stored value acts as its
 // own transmittance.
-fn JpegColor.store_cmyk(var pixels List[UInt8], at UInt, s &List[Int]) Void {
+fn JpegColor.store_cmyk(var pixels &List[UInt8], at UInt, s &List[Int]) Void {
 	var t0 = s[0]
 	var t1 = s[1]
 	var t2 = s[2]

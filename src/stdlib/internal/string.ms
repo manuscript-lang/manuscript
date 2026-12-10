@@ -14,7 +14,7 @@ export extern fn msrt_string_trim_by(hold text String, at_start, at_end Bool) &S
 export extern fn msrt_string_fields(hold text String) List[&String]
 
 // Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.
-export extern fn msrt_string_reserve(var text String, bytes UInt) Void
+export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
 
 type Utf8Rune {
 	rune Int
@@ -370,7 +370,7 @@ fn compose_pair(ucd &Bytes, first, second Int) Int {
 }
 
 // Sorts a short run of marks by combining class with an insertion sort.
-fn insertion_sort_marks(var scalars, infos List[Int], from, to UInt) Void {
+fn insertion_sort_marks(var scalars, infos &List[Int], from, to UInt) Void {
 	for i in from + 1..to {
 		sc := scalars[i]
 		inf := infos[i]
@@ -388,7 +388,7 @@ fn insertion_sort_marks(var scalars, infos List[Int], from, to UInt) Void {
 	}
 }
 
-fn sort_marks(var scalars, infos List[Int], from, to UInt) Void {
+fn sort_marks(var scalars, infos &List[Int], from, to UInt) Void {
 	if to - from <= 32 { return insertion_sort_marks(scalars, infos, from, to) }
 
 	count := to - from
@@ -421,7 +421,7 @@ fn sort_marks(var scalars, infos List[Int], from, to UInt) Void {
 	}
 }
 
-fn reorder_segment(var scalars, infos List[Int]) Void {
+fn reorder_segment(var scalars, infos &List[Int]) Void {
 	var at UInt = 0
 	n := scalars.length()
 
@@ -438,7 +438,7 @@ fn reorder_segment(var scalars, infos List[Int]) Void {
 	}
 }
 
-fn compose_segment(ucd &Bytes, var scalars, infos List[Int]) Void {
+fn compose_segment(ucd &Bytes, var scalars, infos &List[Int]) Void {
 	var written UInt = 0
 	var starter UInt = 0
 	var has_starter = false

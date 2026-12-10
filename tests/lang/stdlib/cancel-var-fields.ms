@@ -71,7 +71,7 @@ test "a moved outer consumed across parks" {
 	expect_equal(consume(o)?, 5)?
 }
 
-fn take_inner(var o Outer) Inner! {
+fn take_inner(var o &Outer) Inner! {
 	tick()?
 
 	var inner = o.inner.clone()
@@ -88,7 +88,7 @@ test "a field moved out of a var parameter then returned" {
 	expect_equal(got.tags.length(), 2)?
 }
 
-fn swap(var a, b Outer) Void! {
+fn swap(var a, b &Outer) Void! {
 	tick()?
 
 	held := a.inner.clone()

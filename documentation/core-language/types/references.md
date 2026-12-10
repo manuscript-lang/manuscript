@@ -39,7 +39,7 @@ fn hold Box.list() &List[Int] {
     return self.items
 }
 
-fn grow(var b Box) UInt {
+fn grow(var b &Box) UInt {
     var xs = b.list()
     xs.append(1)
     return b.items.length()
@@ -55,7 +55,7 @@ The standard library writes the same marks: `List.first`, `List.last`, and `Map.
 
 ## Moving into a function
 
-A signature says how a function treats each argument, and the body is checked against it; a caller never reads the body. A parameter takes its argument: `item Item` moves it, and the caller's name is dead after the call. Write `&` to borrow instead: `item &Item` reads the argument in place and the caller keeps it. `var item Item` changes it in place, and `hold item &Item` says the result keeps using it. A plain value (`Int`, `Float`, `Bool`, a payload-free enum) copies, so it takes no `&`. Passing a value where a `&T` is expected is fine; passing a borrow where the callee takes ownership is an error, so a function that only has a borrow must be written with a `&` parameter, or keep `.clone()` of it. `move` is spelled only on a method that consumes its receiver (`fn move Item.close()`), on a callback parameter that the callee stores or returns, and on a bundled `extern fn` parameter:
+A signature says how a function treats each argument, and the body is checked against it; a caller never reads the body. A parameter takes its argument: `item Item` moves it, and the caller's name is dead after the call. Write `&` to borrow instead: `item &Item` reads the argument in place and the caller keeps it. `var item &Item` changes it in place, and `hold item &Item` says the result keeps using it. A plain value (`Int`, `Float`, `Bool`, a payload-free enum) copies, so it takes no `&`. Passing a value where a `&T` is expected is fine; passing a borrow where the callee takes ownership is an error, so a function that only has a borrow must be written with a `&` parameter, or keep `.clone()` of it. `move` is spelled only on a method that consumes its receiver (`fn move Item.close()`), on a callback parameter that the callee stores or returns, and on a bundled `extern fn` parameter:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

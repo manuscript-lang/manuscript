@@ -180,7 +180,7 @@ fn emit_thunk_return_zero(b UInt64, module &MirModule, ret_type, sret_p UInt32) 
 }
 
 fn emit_iface_thunks(
-	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, fn_ids &List[UInt32]
+	b UInt64, module &MirModule, dt &ClDataTable, var rt &ClRt, fn_ids &List[UInt32]
 ) String? {
 	empty List[UInt32] := []
 
@@ -537,7 +537,7 @@ fn compute_borrow_loads(f &MirFunc) List[Bool] {
 
 fn compute_sret_elision(
 	module &MirModule, f &MirFunc, readonly_params &List[Bool],
-	var sret_dst Map[Int, Int], var skip_store Set[Int]
+	var sret_dst &Map[Int, Int], var skip_store &Set[Int]
 ) Void {
 	n := f.ops.length()
 	if n == 0 { return }
@@ -708,7 +708,8 @@ fn compute_sret_elision(
 
 fn mark_ssa_use(
 	v, bi, pos, nb Int, cand_idx, cand_blk, cand_pos &List[Int],
-	var use_blks List[List[Int]], var use_max Map[Int, Int], var cross_block List[Bool]
+	var use_blks &List[List[Int]], var use_max &Map[Int, Int],
+	var cross_block &List[Bool]
 ) Void {
 	if v < 0 or v >= cand_idx.length() { return }
 
@@ -1103,7 +1104,7 @@ fn compute_ssa_slots(
 }
 
 fn emit_cl_func(
-	b UInt64, module &MirModule, f &MirFunc, f_idx Int, dt &ClDataTable, var rt ClRt,
+	b UInt64, module &MirModule, f &MirFunc, f_idx Int, dt &ClDataTable, var rt &ClRt,
 	fn_ids &List[UInt32], my_id UInt32, tables &List[LineTable],
 	use_file_map Bool = false, file_map &Map[Int, Int] = Map[Int, Int]()
 ) String? {

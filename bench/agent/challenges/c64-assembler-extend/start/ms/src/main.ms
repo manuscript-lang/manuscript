@@ -702,7 +702,7 @@ fn var Asm.line(line UInt, raw &String) Void! {
 	return ok()
 }
 
-fn var Asm.pass2(var av, bv List[Int]) Void! {
+fn var Asm.pass2(var av, bv &List[Int]) Void! {
 	for st in self.stmts.clone() {
 		self.cur_line = st.line
 

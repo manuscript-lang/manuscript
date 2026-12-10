@@ -12,3 +12,4 @@
 - An allocation the system refuses takes the full fault path; a nested failure while reporting falls back to a bare message. The kernel OOM killer cannot be reported.
 - Frame tables are built at the first fault report or perf map (`ms_frames_tables()`); never read `installed_tables` directly, or every program pays for the join at start (`src/runtime/core/frames.c`).
 - `cancel-sweep` rules are in [cancel-sweep-cancels-every-park.md](cancel-sweep-cancels-every-park.md).
+- Verified (2026-12-10): a native that returns a fresh value through an out parameter must release it when it unwinds, because the caller `forget`s the result on the unwinding edge. `xs.sorted(compare:)` with a faulting comparator leaked its clone (5001 blocks in `sort-driftsort-shapes`). `msrt_list_sort_settle` drops it, and the sort generator in `opt_sortgen.c` calls it after the inlined sort too.

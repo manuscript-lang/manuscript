@@ -338,7 +338,7 @@ fn concat3(prefix, middle, suffix &Bytes) Bytes {
 }
 
 fn expand_alternative(
-	prefix, middle, suffix &Bytes, depth Int, var out List[Bytes]
+	prefix, middle, suffix &Bytes, depth Int, var out &List[Bytes]
 ) Void! {
 	whole := concat3(prefix, middle, suffix)
 	expanded := expand_braces(whole, depth + 1)?

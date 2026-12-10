@@ -179,7 +179,7 @@ fn solve(s &String) String {
 
 fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn rand_script(var rnd Random, n Int, ids &List[String]) String {
+fn rand_script(var rnd &Random, n Int, ids &List[String]) String {
 	var lines = List[String]()
 
 	for i in ids {

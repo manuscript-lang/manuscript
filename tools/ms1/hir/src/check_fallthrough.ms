@@ -206,7 +206,7 @@ fn fallthrough_at(cx &Checker, at &Span) Span {
 }
 
 export fn check_hir_fallthrough(
-	var cx Checker, fn_idx Int, ast &Ast, body_ast UInt32
+	var cx &Checker, fn_idx Int, ast &Ast, body_ast UInt32
 ) Void {
 	if fn_idx < 0 or fn_idx >= cx.hir.funcs.length() { return }
 	if body_ast == AST_NONE or ast.tag(body_ast) != NK_BLOCK { return }

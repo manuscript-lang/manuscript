@@ -62,7 +62,7 @@ type Tally {
 
 // Runs `command` for the file `f` with the probe on and counts what it printed.
 fn sweep(
-	var tally Tally, ms, f &String, command &List[String], env &Map[String, String]
+	var tally &Tally, ms, f &String, command &List[String], env &Map[String, String]
 ) Void {
 	out := run(ms.clone(), command, RunOptions(timeout: seconds(120), env: env.clone())).wait()
 

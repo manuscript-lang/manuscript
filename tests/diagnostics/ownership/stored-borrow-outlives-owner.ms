@@ -37,11 +37,11 @@ fn temporaries() Void {
 	print(out[0].items)
 }
 
-fn add_without_hold(var hs List[Holder], b &Big) Void {
+fn add_without_hold(var hs &List[Holder], b &Big) Void {
 	hs.append(Holder(b))
 }
 
-fn add(var hs List[Holder], hold b &Big) Void {
+fn add(var hs &List[Holder], hold b &Big) Void {
 	hs.append(Holder(b))
 }
 

@@ -274,7 +274,7 @@ fn fold_elements(elems &List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 	return kept
 }
 
-fn append_prefix_bytes(var out BytesBuilder, path &Bytes, p &ParsedPrefix) Void {
+fn append_prefix_bytes(var out &BytesBuilder, path &Bytes, p &ParsedPrefix) Void {
 	var pi UInt = 0
 
 	while pi < p.length {
@@ -285,7 +285,7 @@ fn append_prefix_bytes(var out BytesBuilder, path &Bytes, p &ParsedPrefix) Void 
 }
 
 fn append_kept(
-	var out BytesBuilder, kept &List[Bytes], p &ParsedPrefix, sep UInt8
+	var out &BytesBuilder, kept &List[Bytes], p &ParsedPrefix, sep UInt8
 ) Void {
 	for elem in kept {
 		cur_len := out.length()
@@ -368,7 +368,7 @@ fn replaces_head(tail &ParsedPrefix, same_disk, windows Bool) Bool {
 }
 
 fn append_first_with_separator(
-	var joined BytesBuilder, first &Bytes, head &ParsedPrefix, windows Bool
+	var joined &BytesBuilder, first &Bytes, head &ParsedPrefix, windows Bool
 ) Void {
 	last := first[first.length() - 1]
 	bare_disk := windows and head.kind == PREFIX_DISK and first.length() == head.length

@@ -168,7 +168,7 @@ fn msstd_big_rshift_mag(a &BigInt, count Int) BigInt {
 	return msstd_big_wrap(r)
 }
 
-export fn msstd_big_to_le(hold a &BigInt, var dst List[UInt8], len UInt) Int {
+export fn msstd_big_to_le(hold a &BigInt, var dst &List[UInt8], len UInt) Int {
 	if len == 0 { return 0 }
 
 	p := msstd_big_bn(a)

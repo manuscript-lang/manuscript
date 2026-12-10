@@ -248,7 +248,7 @@ fn only_store(facts &Facts, loc Int) UInt32 {
 
 // Tries to fuse the pair whose builder appends to local `target`, via the append
 // instruction `app`. Returns whether the function changed.
-fn fuse_pair(var f MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) Bool {
+fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) Bool {
 	ai := app.to_int()
 	addr := f.a[ai]
 	if f.ops[addr.to_int()] != MOP_LOCAL_ADDR { return false }
@@ -701,7 +701,7 @@ fn fuse_pair(var f MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) Bo
 }
 
 // Rewrites the operands of block `b` through `subst`.
-fn rewrite_block(var f MirFunc, b Int, subst &List[UInt32]) Void {
+fn rewrite_block(var f &MirFunc, b Int, subst &List[UInt32]) Void {
 	for id in f.blocks[b].insts.clone() {
 		rewrite_inst_operands(f, id, subst)
 	}
@@ -716,7 +716,7 @@ fn put_first(insts, first &List[UInt32]) List[UInt32] {
 }
 
 // Fuses one builder/reader pair in `f`; whether it changed.
-fn fuse_once(var f MirFunc) Bool {
+fn fuse_once(var f &MirFunc) Bool {
 	var has_get = false
 	var has_append = false
 
@@ -760,7 +760,7 @@ fn fuse_once(var f MirFunc) Bool {
 
 // Fuses every pair it can, one at a time, so a chain fuses from its first stage on.
 // Each fusion removes one list, so the loop ends.
-export fn fuse_lists(var f MirFunc, enums &List[MirEnum]) Bool {
+export fn fuse_lists(var f &MirFunc, enums &List[MirEnum]) Bool {
 	var changed = false
 
 	while fuse_once(f) {

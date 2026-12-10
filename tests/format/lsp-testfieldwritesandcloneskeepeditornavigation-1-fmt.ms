@@ -5,7 +5,7 @@ type Val {
 	val Int
 }
 
-fn work(var value Val) Void {
+fn work(var value &Val) Void {
 	callback := fn() Void {
 		value.val += 1
 	}

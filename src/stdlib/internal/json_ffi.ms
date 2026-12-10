@@ -122,13 +122,13 @@ export fn sh_root(table ConstPtr[Void]) UInt {
 	return sh_u32(sh_img(table), 28)
 }
 
-export fn sh_shape(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
+export fn sh_shape(table ConstPtr[Void], idx UInt, var out &List[UInt32]) Void {
 	img := sh_img(table)
 	sp := sh_at(img, sh_u32(img, 4) + idx * 32).as_const()
 	void memcpy(list_ptr(out), sp, 32)
 }
 
-export fn sh_member(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
+export fn sh_member(table ConstPtr[Void], idx UInt, var out &List[UInt32]) Void {
 	img := sh_img(table)
 	mp := sh_at(img, sh_u32(img, 12) + idx * 32).as_const()
 	void memcpy(list_ptr(out), mp, 32)

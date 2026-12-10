@@ -14,7 +14,7 @@ fn open(n &String) Gate {
 	return Gate(name: n.clone())
 }
 
-fn peek(var gate Gate) UInt {
+fn peek(var gate &Gate) UInt {
 	other := gate
 	return other.name.length()
 }

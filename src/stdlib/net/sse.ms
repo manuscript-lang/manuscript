@@ -82,7 +82,7 @@ fn var Decoder.remember(step &Void!) Void! {
 // Handles the terminator at `end` of the line starting at `start`; a LF straight after
 // a CR is the second half of one CRLF and ends nothing.
 fn var Decoder.terminate(
-	chunk &Bytes, start, end UInt, var events List[SseEvent]
+	chunk &Bytes, start, end UInt, var events &List[SseEvent]
 ) Void! {
 	byte := chunk.get(end)
 
@@ -97,7 +97,7 @@ fn var Decoder.terminate(
 }
 
 // Completes every line that ends inside `chunk`, then holds the unterminated tail.
-fn var Decoder.lines(chunk &Bytes, var events List[SseEvent]) Void! {
+fn var Decoder.lines(chunk &Bytes, var events &List[SseEvent]) Void! {
 	total := chunk.length()
 	var start UInt = 0
 	var lf = chunk.index_of_byte(10, 0) or total
@@ -119,7 +119,7 @@ fn var Decoder.lines(chunk &Bytes, var events List[SseEvent]) Void! {
 	return self.remember(self.hold(chunk.slice(start, total).get()))
 }
 
-fn var Decoder.step(value Bytes, var out List[SseEvent]) Void! {
+fn var Decoder.step(value Bytes, var out &List[SseEvent]) Void! {
 	var events = List[SseEvent]()
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
@@ -129,7 +129,7 @@ fn var Decoder.step(value Bytes, var out List[SseEvent]) Void! {
 	out.extend(events)
 }
 
-fn var Decoder.finish(var out List[SseEvent]) Void! {
+fn var Decoder.finish(var out &List[SseEvent]) Void! {
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
 	if self.closed { return error(Error("SSE invalid input", kind: "EINVAL")) }
@@ -239,7 +239,7 @@ fn exceeds(value UInt, limit UInt?) Bool {
 // Finishes the line `chunk[start, end)` that ends at a terminator, joining it with any
 // bytes held from earlier chunks.
 fn complete(
-	var decoder Decoder, chunk &Bytes, start, end UInt, var events List[SseEvent]
+	var decoder &Decoder, chunk &Bytes, start, end UInt, var events &List[SseEvent]
 ) Void! {
 	if decoder.line_bytes == 0 {
 		if exceeds(end - start, decoder.limits.max_line_bytes) {
@@ -256,7 +256,7 @@ fn complete(
 }
 
 fn end_line(
-	var decoder Decoder, bytes &Bytes, start, end UInt, var events List[SseEvent]
+	var decoder &Decoder, bytes &Bytes, start, end UInt, var events &List[SseEvent]
 ) Void! {
 	var from = start
 
@@ -293,7 +293,7 @@ fn value_after(line &String, colon_end UInt, spaced Bool) String {
 	return line.slice(colon_end, line.length())
 }
 
-fn dispatch(var decoder Decoder, var events List[SseEvent]) Void {
+fn dispatch(var decoder &Decoder, var events &List[SseEvent]) Void {
 	if not decoder.data.is_empty() {
 		var name = decoder.event_type.clone()
 		if name == "" { name = "message" }

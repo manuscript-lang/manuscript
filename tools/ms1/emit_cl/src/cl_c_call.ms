@@ -123,7 +123,7 @@ type Leaf {
 }
 
 // The leaves of C struct `ty` in field order, as `c_layout` lists their C offsets.
-fn leaves_of(module &MirModule, ty UInt32, base Int, var out List[Leaf]) Void {
+fn leaves_of(module &MirModule, ty UInt32, base Int, var out &List[Leaf]) Void {
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
 	lay := type_layout(module, ty)
 

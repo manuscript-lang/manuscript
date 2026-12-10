@@ -6,7 +6,7 @@ import (
 	is_space from "@std/internal/html_text.ms",
 )
 
-export fn read_byte(var p Parser) Int {
+export fn read_byte(var p &Parser) Int {
 	if p.raw_end >= p.size {
 		p.eof = true
 		return 0
@@ -17,7 +17,7 @@ export fn read_byte(var p Parser) Int {
 	return x
 }
 
-export fn skip_white_space(var p Parser) Void {
+export fn skip_white_space(var p &Parser) Void {
 	if p.eof { return }
 
 	while true {
@@ -38,7 +38,7 @@ export RAW_NAMES := [
 ]
 
 // Records the raw-text element `tag` and the end-tag name that closes it.
-export fn set_raw_tag(var p Parser, tag Int) Void {
+export fn set_raw_tag(var p &Parser, tag Int) Void {
 	p.raw_tag = tag
 
 	idx := tag.to_uint64() or 0
@@ -51,7 +51,7 @@ export fn set_raw_tag(var p Parser, tag Int) Void {
 	p.raw_name = RAW_NAMES[idx].to_bytes()
 }
 
-export fn read_raw_end_tag(var p Parser) Bool {
+export fn read_raw_end_tag(var p &Parser) Bool {
 	length := p.raw_name.length()
 
 	for i in 0..length {
@@ -86,7 +86,7 @@ fn comment_closes(c, dash_count Int, beginning Bool) Bool {
 
 // Handles `--!` followed by a byte: returns -1 when the comment ended, else the new
 // dash count.
-fn comment_bang(var p Parser) Int {
+fn comment_bang(var p &Parser) Int {
 	c := read_byte(p)
 
 	if p.eof {
@@ -104,7 +104,7 @@ fn comment_bang(var p Parser) Int {
 	return 0
 }
 
-export fn read_comment(var p Parser) Void {
+export fn read_comment(var p &Parser) Void {
 	p.data_start = p.raw_end
 
 	var dash_count = 0
@@ -172,7 +172,7 @@ export fn byte_at(p &Parser, pos UInt) Int {
 	return p.src.get(pos).to_int()
 }
 
-export fn read_until_close_angle(var p Parser) Void {
+export fn read_until_close_angle(var p &Parser) Void {
 	p.data_start = p.raw_end
 
 	idx := p.src.index_of_byte(62, p.raw_end)
@@ -188,7 +188,7 @@ export fn read_until_close_angle(var p Parser) Void {
 	p.data_end = p.raw_end - 1
 }
 
-export fn read_markup_declaration(var p Parser) Int {
+export fn read_markup_declaration(var p &Parser) Int {
 	p.data_start = p.raw_end
 
 	var first = 0
@@ -224,7 +224,7 @@ export fn read_markup_declaration(var p Parser) Int {
 	return T_COMMENT
 }
 
-export fn read_doctype(var p Parser) Bool {
+export fn read_doctype(var p &Parser) Bool {
 	word := "DOCTYPE".view_bytes()
 
 	for i in 0..word.length() {
@@ -255,7 +255,7 @@ export fn read_doctype(var p Parser) Bool {
 	return true
 }
 
-export fn read_cdata(var p Parser) Bool {
+export fn read_cdata(var p &Parser) Bool {
 	word := "[CDATA[".view_bytes()
 
 	for i in 0..word.length() {

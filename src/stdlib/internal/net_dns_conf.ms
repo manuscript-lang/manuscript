@@ -29,7 +29,7 @@ fn next_word(line &Bytes, start UInt) WordResult? {
 	return WordResult(word: line.view(wstart, at).clone(), next: at)
 }
 
-fn add_server(var servers List[String], address &Bytes) Void {
+fn add_server(var servers &List[String], address &Bytes) Void {
 	var zone UInt = 0
 	n := address.length()
 	while zone < n and address.get(zone).to_int() != 37 { zone += 1 }
@@ -104,7 +104,7 @@ fn read_search(line &Bytes, start UInt) List[String] {
 	return search
 }
 
-fn apply_line(var config DnsConfig, line &Bytes) Void {
+fn apply_line(var config &DnsConfig, line &Bytes) Void {
 	k := next_word(line, 0)
 	if k == null { return }
 

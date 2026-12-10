@@ -5,7 +5,7 @@ import (
 	expect_false from "@std/test/test.ms",
 )
 
-fn replace[T](var values List[T], value &T) Void {
+fn replace[T](var values &List[T], value &T) Void {
 	values.set(1, value)
 }
 

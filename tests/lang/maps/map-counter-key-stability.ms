@@ -2,12 +2,12 @@
 // conform: phase=test
 import expect_contains, expect_equal, expect_fault from "@std/test/test.ms"
 
-fn replace_text(var key String) Int {
+fn replace_text(var key &String) Int {
 	key = "long-dynamic-map-key-2"
 	return 5
 }
 
-fn replace_number(var key UInt) Int {
+fn replace_number(var key &UInt) Int {
 	key = 2
 	return 5
 }
@@ -155,7 +155,7 @@ fn failed_value() Int! {
 	return error(Error("expected map value failure"))
 }
 
-fn add_failed_value(var values Map[String, Int], key &String) Void! {
+fn add_failed_value(var values &Map[String, Int], key &String) Void! {
 	values.add(key.clone(), failed_value()?)
 }
 

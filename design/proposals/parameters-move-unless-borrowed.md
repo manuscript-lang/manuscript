@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: the unmarked parameter was a borrow, so the common spelling hid the cheap case and `move` had to be written on every parameter that keeps its argument. A reader could not tell from `fn f(x T)` whether `x` survives the call.
-- Change: `x T` takes the argument (a move), `x &T` borrows it read-only, `var x T` changes it in place, `hold x &T` says the result keeps using it. Call sites are unchanged.
+- Change: `x T` takes the argument (a move), `x &T` borrows it read-only, `var x &T` changes it in place (Chinmay: "lets keep it explicit, var should also have a &"; `var x T` is an error), `hold x &T` says the result keeps using it. Call sites are unchanged.
 - Decision requested: none; this records the owner's direction and the edges the implementation had to choose.
 
 ## Rules
@@ -22,7 +22,7 @@
 7. Function types and interface operations carry the same marks: `fn(T) Int` takes, `fn(&T) Int` borrows. A function that only reads may stand in for one that takes; the reverse is an error, as before. Modes of plain types are normalised, so `fn(Int)` is `fn(move Int)`.
 
 ```
-fn archive(cart Cart, var history List[Cart]) Void { history.append(cart) }   // cart moves in
+fn archive(cart Cart, var history &List[Cart]) Void { history.append(cart) }   // cart moves in
 fn summary(cart &Cart) String { return cart.owner }                           // cart stays with the caller
 fn first(hold xs &List[Item]) &Item? { return xs.get(0) }                      // the result keeps using xs
 fn area(w, h Int) Int { return w * h }                                        // scalars copy: no &
@@ -33,13 +33,13 @@ fn area(w, h Int) Int { return w * h }                                        //
 - Keep borrow as the default and only rename: leaves the hidden-cost spelling the owner wants gone.
 - `move` on every owning parameter and `&` on none (status quo): `move` carries most of the text in signatures and says nothing the type does not.
 - Make `&T` a type-level reference at the top of a parameter: collides with the sibling work that makes stored and indirect `&T` real addresses; keeping `&` a parameter mode (stripped from the type) leaves `List[&T]` and fields untouched.
-- Infer plainness for records in the checker: needs the ownership layer's class, so `&PlainEnum` in function types and interface operations is not diagnosed yet (write those bare).
+- Infer plainness for records in the checker: needs the ownership layer's class, so `own/borrow_marks.c` diagnoses `&` on a plain type for functions, interface operations and function types after checking.
 
 ## Implementation
 
 - Parser (`parse_type.c`): `param_mode` reads `&`, `var`, `hold`, `move`, clears `is_ref` on the type and records `MsParam.borrowing`; extern and callback exceptions.
 - Check (`types.c`): `ms_ty_param_flags` drops `MOVE` for plain types when interning, substituting and unifying, so equal modes compare equal.
-- Ownership (`own/moves.c`): the `&` on plain type error; `report_borrowed` wording; `name_would_copy` for natives (`Bytes`, `Map`, `BigInt`) so a borrow handed to an owning parameter is caught.
+- Ownership (`own/borrow_marks.c`): the `&` on plain type error for every written parameter list; `report_borrowed` wording; `name_would_copy` for natives (`Bytes`, `Map`, `BigInt`) so a borrow handed to an owning parameter is caught.
 - Lowering: vtable thunks release the shell of a moved interface `Self` argument (`lower_vtable.c`); `target_params` and `lower_iface` read modes from the instance.
 - Migration: every `.ms` file and Markdown fence rewritten by the compiler's own positions (unmarked non-plain parameters gained `&`, `move` removed); fixtures re-recorded.
 

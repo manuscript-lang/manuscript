@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`kind` is a plain value that copies, so there is nothing to borrow; delete the `&`",
+        "position": {
+          "file": "borrow-mark-on-plain-type.ms",
+          "line": 12,
+          "column": 20,
+          "offset": 310
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a plain value copies, so there is nothing to borrow; delete the `&`",
+        "position": {
+          "file": "borrow-mark-on-plain-type.ms",
+          "line": 15,
+          "column": 18,
+          "offset": 340
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a plain value copies, so there is nothing to borrow; delete the `&`",
+        "position": {
+          "file": "borrow-mark-on-plain-type.ms",
+          "line": 17,
+          "column": 17,
+          "offset": 366
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`count` is a plain value that copies, so there is nothing to borrow; delete the `&`",
+        "position": {
+          "file": "borrow-mark-on-plain-type.ms",
+          "line": 17,
+          "column": 35,
+          "offset": 384
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/borrow-mark-on-plain-type.ms:12:20: type: `kind` is a plain value that copies, so there is nothing to borrow; delete the `&`\n    |\n 12 |     fn weigh(kind &Kind) Int\n    |                    ^\n<DIR>/borrow-mark-on-plain-type.ms:15:18: type: a plain value copies, so there is nothing to borrow; delete the `&`\n    |\n 15 | type Scale = fn(&Int) Int\n    |                  ^\n<DIR>/borrow-mark-on-plain-type.ms:17:17: type: a plain value copies, so there is nothing to borrow; delete the `&`\n    |\n 17 | fn scale(cb fn(&Kind) Int, count &Int) Int {\n    |                 ^\n<DIR>/borrow-mark-on-plain-type.ms:17:35: type: `count` is a plain value that copies, so there is nothing to borrow; delete the `&`\n    |\n 17 | fn scale(cb fn(&Kind) Int, count &Int) Int {\n    |                                   ^\n4 errors; fix them and re-run\n"
+    }
+  }
+}

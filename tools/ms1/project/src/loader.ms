@@ -117,7 +117,7 @@ export type StdParseCache {
 	entries Map[String, ParsedStd] = Map[String, ParsedStd]()
 }
 
-fn retag_ast_file(var ast Ast, file_id UInt32) Void {
+fn retag_ast_file(var ast &Ast, file_id UInt32) Void {
 	for i in 1..ast.spans.length() {
 		ast.spans[i].file = file_id
 	}
@@ -165,7 +165,7 @@ fn load_cached_std_file(path &String, id UInt32, std_cache &StdParseCache) Parse
 }
 
 fn finish_parsed_module(
-	pf ParsedFile, is_std, effective_defer Bool, var mod_log ModCacheLog
+	pf ParsedFile, is_std, effective_defer Bool, var mod_log &ModCacheLog
 ) Module {
 	m_id := pf.id
 	m_path := pf.path.clone()
@@ -292,7 +292,7 @@ fn parse_file_worker(
 	))
 }
 
-fn collect_ms_files(dir_path &String, include_tests Bool, var out List[String]) Void! {
+fn collect_ms_files(dir_path &String, include_tests Bool, var out &List[String]) Void! {
 	entries := list(dir_path)?
 	var is_dir = Map[String, Bool]()
 	for entry in entries {
@@ -377,7 +377,7 @@ fn manifest_problem(file &String, why &Error) ManifestProblem {
 
 // Attaches the packages the project of `file` reaches and records a manifest for the
 // project and each package.
-fn attach_project(file &String, var state LoadState) Void {
+fn attach_project(file &String, var state &LoadState) Void {
 	project := read_manifest(file)
 
 	if project.is_error() {
@@ -417,7 +417,7 @@ fn package_problem(packages &List[Package], path, source &String) String? {
 	return null
 }
 
-fn manifest_for_file(file_path &String, var state LoadState) Manifest? {
+fn manifest_for_file(file_path &String, var state &LoadState) Manifest? {
 	mpath := find_enclosing_manifest(dirname(file_path))
 	if mpath == null { return null }
 
@@ -438,7 +438,7 @@ fn manifest_for_file(file_path &String, var state LoadState) Manifest? {
 }
 
 fn resolve_import_spec(
-	from_path, spec, stdlib_root &String, var state LoadState
+	from_path, spec, stdlib_root &String, var state &LoadState
 ) String? {
 	if spec.starts_with("@std/") {
 		if stdlib_root.is_empty() { return null }
@@ -504,7 +504,7 @@ fn dep_source_dir(dm &Manifest?) String {
 }
 
 fn collect_manifest_seeds(
-	manifest &Manifest, include_tests Bool, var seeds List[String]
+	manifest &Manifest, include_tests Bool, var seeds &List[String]
 ) Void! {
 	if manifest.is_workspace {
 		for mpath in manifest.workspace_members {
@@ -548,7 +548,7 @@ fn collect_manifest_seeds(
 }
 
 fn topo_visit(
-	u Int, modules &List[Module], var seen List[Bool], var order List[UInt32]
+	u Int, modules &List[Module], var seen &List[Bool], var order &List[UInt32]
 ) Void {
 	seen[u] = true
 
@@ -617,7 +617,7 @@ export fn load_project_with_tests(target_path &String) ProjectGraph! {
 // and recording hits/misses in `mod_log` for the caller to verify, store, and prune.
 export fn load_project_cached(
 	target_path &String, include_tests Bool, mod_cfg &ModCacheConfig,
-	var mod_log ModCacheLog
+	var mod_log &ModCacheLog
 ) ProjectGraph! {
 	var unused = StdParseCache()
 	return load_project_opts(
@@ -644,7 +644,7 @@ export fn load_project_overlay(
 // `@std/*` modules so repeated LSP analyses do not re-read or re-parse the standard
 // library.
 export fn load_project_overlay_cached(
-	target_path &String, overlay &Map[String, String], var std_cache StdParseCache
+	target_path &String, overlay &Map[String, String], var std_cache &StdParseCache
 ) ProjectGraph! {
 	var unused_log = ModCacheLog()
 	return load_project_opts(
@@ -663,8 +663,8 @@ fn is_under_stdlib(path, stdlib_root &String) Bool {
 
 fn load_project_opts(
 	target_path &String, include_tests Bool, overlay &Map[String, String],
-	var std_cache StdParseCache, use_std_cache Bool, mod_cfg &ModCacheConfig,
-	var mod_log ModCacheLog, more_roots &List[String]
+	var std_cache &StdParseCache, use_std_cache Bool, mod_cfg &ModCacheConfig,
+	var mod_log &ModCacheLog, more_roots &List[String]
 ) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
@@ -1085,7 +1085,7 @@ fn find_import_span_for_dep(mod &Module, dep_id UInt32) UInt32 {
 }
 
 fn dfs_cycles(
-	u Int, graph &ProjectGraph, var state, stack List[Int], var out List[Diagnostic]
+	u Int, graph &ProjectGraph, var state, stack &List[Int], var out &List[Diagnostic]
 ) Bool {
 	state[u] = 1
 	stack.append(u)
@@ -1224,7 +1224,7 @@ export fn collect_graph_diags(graph &ProjectGraph) List[Diagnostic] {
 	return out
 }
 
-fn dfs_has_cycle(u Int, graph &ProjectGraph, var state List[Int]) Bool {
+fn dfs_has_cycle(u Int, graph &ProjectGraph, var state &List[Int]) Bool {
 	state[u] = 1
 
 	for dep_u in graph.modules[u].deps {
@@ -1285,7 +1285,7 @@ fn hydrate_batch(items &List[HydrateItem]) HydrateBatchOut {
 	return HydrateBatchOut(mod_indices: mod_indices, asts: asts, ok_flags: ok_flags)
 }
 
-fn apply_hydrated_batch(var graph ProjectGraph, var batch HydrateBatchOut) Void {
+fn apply_hydrated_batch(var graph &ProjectGraph, var batch &HydrateBatchOut) Void {
 	for k in 0..batch.mod_indices.length() {
 		mi := batch.mod_indices[k]
 
@@ -1303,7 +1303,7 @@ fn apply_hydrated_batch(var graph ProjectGraph, var batch HydrateBatchOut) Void 
 // in parallel without re-hashing SHA-256, clearing `deferred_raw` as it consumes it.
 // Returns `true` if any deferred module was hydrated.
 export fn hydrate_deferred_asts(
-	var graph ProjectGraph, var deferred_raw List[Bytes],
+	var graph &ProjectGraph, var deferred_raw &List[Bytes],
 	deferred_headers &List[AstHeader], max_workers Int = 8
 ) Bool {
 	var pending = List[Int]()

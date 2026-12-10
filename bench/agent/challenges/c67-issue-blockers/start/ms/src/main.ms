@@ -316,7 +316,7 @@ fn rest_after_hash(s &String) String {
 
 // ---------- fields ----------
 
-fn apply_token(var f Fields, tok &String) Void! {
+fn apply_token(var f &Fields, tok &String) Void! {
 	cs := tok.chars()
 	var eq UInt = 0
 
@@ -727,7 +727,7 @@ fn var Parser.advance() Void! {
 fn is_lower_or_us(c &String) Bool => is_lower(c) or c == "_"
 
 fn parse_filter(
-	st &State, text &String, var nodes List[Node], var refs List[String]
+	st &State, text &String, var nodes &List[Node], var refs &List[String]
 ) UInt! {
 	if text.trim() == "" { return ok(add_node(nodes, Node(kind: 5))) }
 
@@ -740,12 +740,12 @@ fn parse_filter(
 	return ok(root)
 }
 
-fn add_node(var nodes List[Node], n &Node) UInt {
+fn add_node(var nodes &List[Node], n &Node) UInt {
 	nodes.append(n.clone())
 	return nodes.length() - 1
 }
 
-fn var Parser.parse_or(st &State, var nodes List[Node], var refs List[String]) UInt! {
+fn var Parser.parse_or(st &State, var nodes &List[Node], var refs &List[String]) UInt! {
 	var left = self.parse_and(st, nodes, refs)?
 
 	while self.kind == 3 {
@@ -758,7 +758,9 @@ fn var Parser.parse_or(st &State, var nodes List[Node], var refs List[String]) U
 	return ok(left)
 }
 
-fn var Parser.parse_and(st &State, var nodes List[Node], var refs List[String]) UInt! {
+fn var Parser.parse_and(
+	st &State, var nodes &List[Node], var refs &List[String]
+) UInt! {
 	var left = self.parse_not(st, nodes, refs)?
 
 	while true {
@@ -778,7 +780,9 @@ fn var Parser.parse_and(st &State, var nodes List[Node], var refs List[String]) 
 	return ok(left)
 }
 
-fn var Parser.parse_not(st &State, var nodes List[Node], var refs List[String]) UInt! {
+fn var Parser.parse_not(
+	st &State, var nodes &List[Node], var refs &List[String]
+) UInt! {
 	if self.kind == 4 {
 		self.advance()?
 
@@ -815,7 +819,7 @@ fn var Parser.parse_not(st &State, var nodes List[Node], var refs List[String]) 
 
 fn build_term(
 	st &State, fname, opt &String, op Int, value &String, quoted Bool,
-	var nodes List[Node], var refs List[String]
+	var nodes &List[Node], var refs &List[String]
 ) UInt! {
 	fc := field_code(fname)
 	if fc < 0 { return error(Error(f"query: unknown field '{fname}'")) }
@@ -1899,7 +1903,7 @@ fn lc_cmp(a, b &LC) Int {
 
 // ---------- workflow ----------
 
-fn reg(var states List[String], name &String) UInt {
+fn reg(var states &List[String], name &String) UInt {
 	gi := states.find_index(x => x == name)
 	if gi != null { return gi }
 

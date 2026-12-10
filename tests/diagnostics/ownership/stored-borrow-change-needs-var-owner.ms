@@ -27,7 +27,7 @@ fn owner_not_var() Void {
 	print(b.items)
 }
 
-fn owner_outside(var vs List[&Big]) Void {
+fn owner_outside(var vs &List[&Big]) Void {
 	vs[0].items.append(1)
 }
 

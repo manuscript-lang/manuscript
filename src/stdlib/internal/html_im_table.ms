@@ -91,13 +91,13 @@ CELL_IGNORE_END := [A_BODY, A_CAPTION, A_COL, A_COLGROUP, A_HTML]
 CELL_CLOSE_END := [A_TABLE, A_TBODY, A_TFOOT, A_THEAD, A_TR]
 
 // Pops the current element and switches to a mode.
-fn pop_to(var p Parser, im Int) Void {
+fn pop_to(var p &Parser, im Int) Void {
 	void oe_pop(p)
 	p.im = im
 }
 
 // Closes the nearest table element named by the atoms, then reprocesses in `im`.
-fn leave_to(var p Parser, im, m1, m2, m3 Int) Bool {
+fn leave_to(var p &Parser, im, m1, m2, m3 Int) Bool {
 	if pop_until(p, SCOPE_TABLE, m1, m2, m3) {
 		p.im = im
 		return false
@@ -107,14 +107,14 @@ fn leave_to(var p Parser, im, m1, m2, m3 Int) Bool {
 }
 
 // Inserts the current start tag and enters the mode that handles its children.
-fn open_element(var p Parser, im Int) Bool {
+fn open_element(var p &Parser, im Int) Bool {
 	add_element(p)
 	p.im = im
 	return true
 }
 
 // Inserts a select, which is parsed in its table variant inside a table part.
-fn enter_select_in_table(var p Parser) Bool {
+fn enter_select_in_table(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
@@ -123,7 +123,7 @@ fn enter_select_in_table(var p Parser) Bool {
 }
 
 // Runs the in-body rules with foster parenting on.
-fn foster_in_body(var p Parser) Bool {
+fn foster_in_body(var p &Parser) Bool {
 	p.foster_parenting = true
 
 	r := in_body_im(p)
@@ -132,7 +132,7 @@ fn foster_in_body(var p Parser) Bool {
 }
 
 // Text in a table: whitespace under a table part is kept, anything else is fostered.
-fn table_text(var p Parser) Bool? {
+fn table_text(var p &Parser) Bool? {
 	if p.tok_data.contains("\u{0}") {
 		p.tok_data = p.tok_data.replace("\u{0}", "")
 	}
@@ -146,14 +146,14 @@ fn table_text(var p Parser) Bool? {
 }
 
 // Opens a caption, column group or table section under the table.
-fn open_table_child(var p Parser, im Int) Bool {
+fn open_table_child(var p &Parser, im Int) Bool {
 	clear_stack_to_context(p, SCOPE_TABLE)
 	if im == IM_IN_CAPTION { p.afe.append(0) }
 	return open_element(p, im)
 }
 
 // The start tags that create caption, column group, section and row structure.
-fn table_start_structure(var p Parser, a Int) Bool? {
+fn table_start_structure(var p &Parser, a Int) Bool? {
 	if a == A_CAPTION { return open_table_child(p, IM_IN_CAPTION) }
 	if a == A_COLGROUP { return open_table_child(p, IM_IN_COLUMN_GROUP) }
 	if a == A_COL { return imply(p, T_START, A_COLGROUP) }
@@ -164,7 +164,7 @@ fn table_start_structure(var p Parser, a Int) Bool? {
 }
 
 // A hidden input is inserted in place; any other input is fostered.
-fn table_input(var p Parser) Bool? {
+fn table_input(var p &Parser) Bool? {
 	if not tok_attr_is_hidden_input(p) { return null }
 
 	add_element(p)
@@ -173,7 +173,7 @@ fn table_input(var p Parser) Bool? {
 }
 
 // A form is inserted and popped at once; the token then also runs in body.
-fn table_form(var p Parser) Bool? {
+fn table_form(var p &Parser) Bool? {
 	if oe_contains(p, A_TEMPLATE) or p.form != NONE { return true }
 
 	add_element(p)
@@ -182,7 +182,7 @@ fn table_form(var p Parser) Bool? {
 }
 
 // A select is inserted, fostered when directly under a table part.
-fn table_select(var p Parser) Bool {
+fn table_select(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	if is_table_context(top_atom(p)) { p.foster_parenting = true }
 	add_element(p)
@@ -193,7 +193,7 @@ fn table_select(var p Parser) Bool {
 }
 
 // A start tag in a table; null means the in-body rules run with foster parenting.
-fn table_start(var p Parser) Bool? {
+fn table_start(var p &Parser) Bool? {
 	a := p.tok_atom
 	r := table_start_structure(p, a)
 	if r != null { return r }
@@ -207,7 +207,7 @@ fn table_start(var p Parser) Bool? {
 }
 
 // Closes the table; whether it was open.
-fn pop_until_table(var p Parser) Bool {
+fn pop_until_table(var p &Parser) Bool {
 	if not pop_until(p, SCOPE_TABLE, A_TABLE, -1, -1) { return false }
 
 	reset_insertion_mode(p)
@@ -215,7 +215,7 @@ fn pop_until_table(var p Parser) Bool {
 }
 
 // An end tag in a table; null means the in-body rules run with foster parenting.
-fn table_end(var p Parser) Bool? {
+fn table_end(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TABLE {
@@ -230,7 +230,7 @@ fn table_end(var p Parser) Bool? {
 }
 
 // A token in a table; null means the in-body rules run with foster parenting.
-fn table_token(var p Parser) Bool? {
+fn table_token(var p &Parser) Bool? {
 	ty := p.tok_ty
 	if ty == T_TEXT { return table_text(p) }
 	if ty == T_START { return table_start(p) }
@@ -247,7 +247,7 @@ fn table_token(var p Parser) Bool? {
 	return null
 }
 
-export fn in_table_im(var p Parser) Bool {
+export fn in_table_im(var p &Parser) Bool {
 	r := table_token(p)
 	if r != null { return r }
 
@@ -255,7 +255,7 @@ export fn in_table_im(var p Parser) Bool {
 }
 
 // Closes the caption and returns to the table; `again` is whether the token runs again.
-fn close_caption(var p Parser, again Bool) Bool {
+fn close_caption(var p &Parser, again Bool) Bool {
 	if not pop_until(p, SCOPE_TABLE, A_CAPTION, -1, -1) { return true }
 
 	clear_active_formatting_elements(p)
@@ -264,7 +264,7 @@ fn close_caption(var p Parser, again Bool) Bool {
 }
 
 // A start tag in a caption.
-fn caption_start(var p Parser) Bool? {
+fn caption_start(var p &Parser) Bool? {
 	a := p.tok_atom
 	if atom_in(CAPTION_RESTART, a) { return close_caption(p, false) }
 	if a == A_SELECT { return enter_select_in_table(p) }
@@ -273,7 +273,7 @@ fn caption_start(var p Parser) Bool? {
 }
 
 // An end tag in a caption.
-fn caption_end(var p Parser) Bool? {
+fn caption_end(var p &Parser) Bool? {
 	a := p.tok_atom
 	if a == A_CAPTION { return close_caption(p, true) }
 	if a == A_TABLE { return close_caption(p, false) }
@@ -283,7 +283,7 @@ fn caption_end(var p Parser) Bool? {
 }
 
 // A token in a caption; null means the fallback rules run.
-fn caption_token(var p Parser) Bool? {
+fn caption_token(var p &Parser) Bool? {
 	ty := p.tok_ty
 	if ty == T_START { return caption_start(p) }
 	if ty == T_END { return caption_end(p) }
@@ -291,7 +291,7 @@ fn caption_token(var p Parser) Bool? {
 	return null
 }
 
-export fn in_caption_im(var p Parser) Bool {
+export fn in_caption_im(var p &Parser) Bool {
 	r := caption_token(p)
 	if r != null { return r }
 
@@ -299,7 +299,7 @@ export fn in_caption_im(var p Parser) Bool {
 }
 
 // A start tag in a column group.
-fn column_group_start(var p Parser) Bool? {
+fn column_group_start(var p &Parser) Bool? {
 	a := p.tok_atom
 	if a == A_HTML { return in_body_im(p) }
 	if a == A_TEMPLATE { return in_head_im(p) }
@@ -312,7 +312,7 @@ fn column_group_start(var p Parser) Bool? {
 }
 
 // An end tag in a column group.
-fn column_group_end(var p Parser) Bool? {
+fn column_group_end(var p &Parser) Bool? {
 	a := p.tok_atom
 	if a == A_TEMPLATE { return in_head_im(p) }
 	if a == A_COL { return true }
@@ -323,7 +323,7 @@ fn column_group_end(var p Parser) Bool? {
 }
 
 // A token in a column group; null means the column group closes.
-fn column_group_token(var p Parser) Bool? {
+fn column_group_token(var p &Parser) Bool? {
 	ty := p.tok_ty
 
 	if ty == T_TEXT {
@@ -344,7 +344,7 @@ fn column_group_token(var p Parser) Bool? {
 	return null
 }
 
-export fn in_column_group_im(var p Parser) Bool {
+export fn in_column_group_im(var p &Parser) Bool {
 	r := column_group_token(p)
 	if r != null { return r }
 	if oe_top_atom(p) != A_COLGROUP { return true }
@@ -354,7 +354,7 @@ export fn in_column_group_im(var p Parser) Bool {
 }
 
 // A start tag in a table section.
-fn table_body_start(var p Parser) Bool? {
+fn table_body_start(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TR {
@@ -371,7 +371,7 @@ fn table_body_start(var p Parser) Bool? {
 }
 
 // Closes the section when its end tag has a section in scope.
-fn close_table_body(var p Parser, a Int) Bool {
+fn close_table_body(var p &Parser, a Int) Bool {
 	if element_in_scope(p, SCOPE_TABLE, a, -1, -1) {
 		clear_stack_to_context(p, SCOPE_TABLE_BODY)
 		pop_to(p, IM_IN_TABLE)
@@ -381,7 +381,7 @@ fn close_table_body(var p Parser, a Int) Bool {
 }
 
 // An end tag in a table section.
-fn table_body_end(var p Parser) Bool? {
+fn table_body_end(var p &Parser) Bool? {
 	a := p.tok_atom
 	if atom_in(SECTIONS, a) { return close_table_body(p, a) }
 	if a == A_TABLE { return leave_to(p, IM_IN_TABLE, A_TBODY, A_THEAD, A_TFOOT) }
@@ -391,7 +391,7 @@ fn table_body_end(var p Parser) Bool? {
 }
 
 // A token in a table body; null means the fallback rules run.
-fn table_body_token(var p Parser) Bool? {
+fn table_body_token(var p &Parser) Bool? {
 	ty := p.tok_ty
 	if ty == T_START { return table_body_start(p) }
 	if ty == T_END { return table_body_end(p) }
@@ -404,7 +404,7 @@ fn table_body_token(var p Parser) Bool? {
 	return null
 }
 
-export fn in_table_body_im(var p Parser) Bool {
+export fn in_table_body_im(var p &Parser) Bool {
 	r := table_body_token(p)
 	if r != null { return r }
 
@@ -412,7 +412,7 @@ export fn in_table_body_im(var p Parser) Bool {
 }
 
 // A start tag in a row.
-fn row_start(var p Parser) Bool? {
+fn row_start(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TD or a == A_TH {
@@ -429,7 +429,7 @@ fn row_start(var p Parser) Bool? {
 }
 
 // An end tag in a row.
-fn row_end(var p Parser) Bool? {
+fn row_end(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TR {
@@ -450,7 +450,7 @@ fn row_end(var p Parser) Bool? {
 }
 
 // A token in a row; null means the fallback rules run.
-fn row_token(var p Parser) Bool? {
+fn row_token(var p &Parser) Bool? {
 	ty := p.tok_ty
 	if ty == T_START { return row_start(p) }
 	if ty == T_END { return row_end(p) }
@@ -458,7 +458,7 @@ fn row_token(var p Parser) Bool? {
 	return null
 }
 
-export fn in_row_im(var p Parser) Bool {
+export fn in_row_im(var p &Parser) Bool {
 	r := row_token(p)
 	if r != null { return r }
 
@@ -466,13 +466,13 @@ export fn in_row_im(var p Parser) Bool {
 }
 
 // Closes the cell and returns to the row.
-fn close_cell(var p Parser) Void {
+fn close_cell(var p &Parser) Void {
 	if pop_until(p, SCOPE_TABLE, A_TD, A_TH, -1) { clear_active_formatting_elements(p) }
 	p.im = IM_IN_ROW
 }
 
 // A start tag in a cell.
-fn cell_start(var p Parser) Bool? {
+fn cell_start(var p &Parser) Bool? {
 	a := p.tok_atom
 	if a == A_SELECT { return enter_select_in_table(p) }
 	if not atom_in(CELL_RESTART, a) { return null }
@@ -487,7 +487,7 @@ fn cell_start(var p Parser) Bool? {
 }
 
 // An end tag in a cell.
-fn cell_end(var p Parser) Bool? {
+fn cell_end(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == A_TD or a == A_TH {
@@ -508,7 +508,7 @@ fn cell_end(var p Parser) Bool? {
 }
 
 // A token in a cell; null means the fallback rules run.
-fn cell_token(var p Parser) Bool? {
+fn cell_token(var p &Parser) Bool? {
 	ty := p.tok_ty
 	if ty == T_START { return cell_start(p) }
 	if ty == T_END { return cell_end(p) }
@@ -516,7 +516,7 @@ fn cell_token(var p Parser) Bool? {
 	return null
 }
 
-export fn in_cell_im(var p Parser) Bool {
+export fn in_cell_im(var p &Parser) Bool {
 	r := cell_token(p)
 	if r != null { return r }
 

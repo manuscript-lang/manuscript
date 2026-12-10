@@ -7,7 +7,7 @@ import (
 	milliseconds, sleep from "@std/time.ms",
 )
 
-fn drain(var input ReadStream[Int]) List[Int]! {
+fn drain(var input &ReadStream[Int]) List[Int]! {
 	var seen List[Int] = []
 	for item in input {
 		seen.append(item)
@@ -118,7 +118,7 @@ fn produce(p &Pipe[Int], count Int) Void! {
 	return out.close()
 }
 
-fn send_range(var out WriteStream[Int], base Int) Void! {
+fn send_range(var out &WriteStream[Int], base Int) Void! {
 	for i in 0..5 {
 		out.write(base + i)?
 	}
@@ -165,7 +165,7 @@ test "a promise keeps the writer it captured after its maker returns" {
 	sender.wait()?
 }
 
-fn send_many(var out WriteStream[Int], from Int, count Int) Void! {
+fn send_many(var out &WriteStream[Int], from Int, count Int) Void! {
 	for i in from..from + count {
 		out.write(i)?
 	}
@@ -199,7 +199,7 @@ test "a reader takes queued values directly and still waits and ends in order" {
 	expect_equal(total, 49995000)?
 }
 
-fn endless(var out WriteStream[Int]) Void! {
+fn endless(var out &WriteStream[Int]) Void! {
 	var i = 0
 
 	while true {
@@ -208,7 +208,7 @@ fn endless(var out WriteStream[Int]) Void! {
 	}
 }
 
-fn sum_mod(var input ReadStream[Int]) Int! {
+fn sum_mod(var input &ReadStream[Int]) Int! {
 	var n = 0
 	for v in input {
 		n += v % 3
@@ -235,7 +235,7 @@ type Join {
 }
 
 // The owner holds each member's output end and pushes to all of them.
-fn room(var inbox ReadStream[Join]) Void! {
+fn room(var inbox &ReadStream[Join]) Void! {
 	var members List[Join] = []
 
 	for join in inbox {
@@ -268,7 +268,7 @@ test "a pipe carries a writer by move, so its owner can push to the sender" {
 	expect_equal(drain_text(firstIn)?, ["1 sees 1"])?
 }
 
-fn drain_text(var input ReadStream[String]) List[String]! {
+fn drain_text(var input &ReadStream[String]) List[String]! {
 	var seen List[String] = []
 	for item in input {
 		seen.append(item)

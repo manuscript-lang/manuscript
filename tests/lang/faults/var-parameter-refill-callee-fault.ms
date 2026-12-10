@@ -17,7 +17,7 @@ fn longer(lines List[String], at UInt) List[String] {
 
 // `lines = longer(lines, ..)` moves the value out of the `var` parameter. When `longer` faults, the caller's
 // variable must hold nothing, so the lines are released once.
-fn extend(var lines List[String], at UInt) Void {
+fn extend(var lines &List[String], at UInt) Void {
 	lines = longer(lines, at)
 }
 
@@ -47,13 +47,13 @@ fn grow(shape Shape, n Int) Shape {
 	return Wrap(inner: shape, extra: 10 / n)
 }
 
-fn regrow(var shape Shape, n Int) Void {
+fn regrow(var shape &Shape, n Int) Void {
 	shape = grow(shape, n)
 }
 
 // Only one branch moves the shape out, so the old value is the hole on one path and the
 // shape on the other.
-fn regrow_if(var shape Shape, yes Bool) Void {
+fn regrow_if(var shape &Shape, yes Bool) Void {
 	shape = if yes { grow(shape, 5) } else { Box(n: 1) }
 }
 

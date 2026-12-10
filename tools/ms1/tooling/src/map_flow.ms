@@ -174,13 +174,13 @@ fn call_step(flow &Flow, id UInt32) ViewNode? {
 	return ViewNode(label: "call indirect", kind: "native")
 }
 
-fn push_kids(var node ViewNode, nodes &List[ViewNode]) Void {
+fn push_kids(var node &ViewNode, nodes &List[ViewNode]) Void {
 	node.kids.extend(nodes.clone())
 }
 
 // The steps of the calls and closures inside expression `id`: arguments come before the
 // call they belong to, and a closure argument hangs under that call.
-fn events(flow &Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
+fn events(flow &Flow, var seen &Seen, id UInt32, var out &List[ViewNode]) Void {
 	if id == 0 { return }
 
 	ast := flow.ast
@@ -259,7 +259,7 @@ fn events(flow &Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
 	out.append(node)
 }
 
-fn events_of(flow &Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
+fn events_of(flow &Flow, var seen &Seen, id UInt32, var out &List[ViewNode]) Void {
 	events(flow, seen, id, out)
 
 	if seen.pending_try {
@@ -279,7 +279,7 @@ fn suffix_exit(node, child &ViewNode) Bool {
 	return child.kind == "exit" and node.label.ends_with(child.label)
 }
 
-fn match_node(flow &Flow, var seen Seen, id, at UInt32) ViewNode {
+fn match_node(flow &Flow, var seen &Seen, id, at UInt32) ViewNode {
 	ast := flow.ast
 	var node = step(flow, "match", source_line(flow, at), at)
 	table := ast.rhs(id).to_int()
@@ -309,7 +309,7 @@ fn match_node(flow &Flow, var seen Seen, id, at UInt32) ViewNode {
 }
 
 // The steps of statement `id`.
-fn statement(flow &Flow, var seen Seen, id UInt32, var out List[ViewNode]) Void {
+fn statement(flow &Flow, var seen &Seen, id UInt32, var out &List[ViewNode]) Void {
 	ast := flow.ast
 	tag := ast.tag(id)
 	at := ast.span(id).start
@@ -414,7 +414,7 @@ fn is_scoped(flow &Flow, id UInt32) Bool {
 }
 
 fn body_steps(
-	flow &Flow, var seen Seen, list &List[UInt32], var out List[ViewNode]
+	flow &Flow, var seen &Seen, list &List[UInt32], var out &List[ViewNode]
 ) Void {
 	for i in 0..list.length() {
 		if not is_scoped(flow, list[i]) {
@@ -436,7 +436,7 @@ fn body_steps(
 // Gives each callable of `model` its steps. `paths` names each module of the checked
 // project as the facts do (empty for one outside the project).
 export fn attach_flow(
-	var model MapModel, graph &ProjectGraph, hir &HirModule, paths &List[String]
+	var model &MapModel, graph &ProjectGraph, hir &HirModule, paths &List[String]
 ) Void {
 	closers := closer_types(hir)
 	var keys = Map[String, String]()

@@ -48,7 +48,7 @@ fn is_head_void(a Int) Bool {
 }
 
 // A template start tag in the head.
-fn head_template_start(var p Parser) Bool {
+fn head_template_start(var p &Parser) Bool {
 	for e in p.oe {
 		if p.ns[e] != NS_HTML {
 			p.im = IM_IGNORE_REMAINING
@@ -65,7 +65,7 @@ fn head_template_start(var p Parser) Bool {
 }
 
 // Start tags in the head; unknown ones close the head.
-fn head_start(var p Parser) Bool {
+fn head_start(var p &Parser) Bool {
 	a := p.tok_atom
 	if a == A_HTML { return delegate(p, IM_IN_BODY) }
 
@@ -94,13 +94,13 @@ fn head_start(var p Parser) Bool {
 }
 
 // Pop the current element and clear the self-closing flag.
-fn pop_void_head(var p Parser) Void {
+fn pop_void_head(var p &Parser) Void {
 	void oe_pop(p)
 	p.has_self_closing = false
 }
 
 // A template end tag in the head.
-fn head_template_end(var p Parser) Bool {
+fn head_template_end(var p &Parser) Bool {
 	if not oe_contains(p, A_TEMPLATE) { return true }
 
 	generate_implied_end_tags(p, -1)
@@ -125,7 +125,7 @@ fn head_template_end(var p Parser) Bool {
 }
 
 // End tags in the head.
-fn head_end(var p Parser) Bool {
+fn head_end(var p &Parser) Bool {
 	a := p.tok_atom
 
 	if a == A_HEAD {
@@ -142,7 +142,7 @@ fn head_end(var p Parser) Bool {
 	return true
 }
 
-export fn in_head_im(var p Parser) Bool {
+export fn in_head_im(var p &Parser) Bool {
 	if p.tok_ty == T_START { return head_start(p) }
 	if p.tok_ty == T_END { return head_end(p) }
 

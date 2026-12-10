@@ -26,11 +26,11 @@ export type JsonWriter {
 	html_safe, lost Bool
 }
 
-export fn w_fail(var w JsonWriter, code Int) Void {
+export fn w_fail(var w &JsonWriter, code Int) Void {
 	if w.status == MS_STATUS_OK { w.status = code }
 }
 
-export fn w_put_bytes(var w JsonWriter, data &Bytes) Void {
+export fn w_put_bytes(var w &JsonWriter, data &Bytes) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	n := data.length()
@@ -43,11 +43,11 @@ export fn w_put_bytes(var w JsonWriter, data &Bytes) Void {
 	if n > 0 { w.out.append_bytes(data) }
 }
 
-export fn w_put(var w JsonWriter, text &String) Void {
+export fn w_put(var w &JsonWriter, text &String) Void {
 	w_put_bytes(w, text.view_bytes())
 }
 
-export fn w_byte(var w JsonWriter, b Int) Void {
+export fn w_byte(var w &JsonWriter, b Int) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	if 1 > w.limit - w.out.length() {
@@ -58,7 +58,7 @@ export fn w_byte(var w JsonWriter, b Int) Void {
 	w.out.append(b.to_uint8() or 0)
 }
 
-export fn w_newline(var w JsonWriter, level UInt) Void {
+export fn w_newline(var w &JsonWriter, level UInt) Void {
 	if w.width == 0 or w.status != MS_STATUS_OK { return }
 
 	w_byte(w, 10)
@@ -80,7 +80,7 @@ export fn w_newline(var w JsonWriter, level UInt) Void {
 	}
 }
 
-export fn w_open(var w JsonWriter, opener Int) Void {
+export fn w_open(var w &JsonWriter, opener Int) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	if w.base_depth + w.levels.length() >= JSON_DEPTH_CEILING {
@@ -92,7 +92,7 @@ export fn w_open(var w JsonWriter, opener Int) Void {
 	w.levels.append(JsonLevel(count: 0, undo_length: 0, undo_count: 0))
 }
 
-export fn w_close(var w JsonWriter, closer Int) Void {
+export fn w_close(var w &JsonWriter, closer Int) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	top := w.levels.pop()
@@ -106,7 +106,7 @@ export fn w_close(var w JsonWriter, closer Int) Void {
 	w_byte(w, closer)
 }
 
-export fn w_separate(var w JsonWriter) Void {
+export fn w_separate(var w &JsonWriter) Void {
 	n := w.levels.length()
 	if w.status != MS_STATUS_OK or n == 0 { return }
 
@@ -119,7 +119,7 @@ export fn w_separate(var w JsonWriter) Void {
 	w_newline(w, w.base_depth + n)
 }
 
-export fn w_undo(var w JsonWriter) Void {
+export fn w_undo(var w &JsonWriter) Void {
 	n := w.levels.length()
 	if w.status != MS_STATUS_OK or n == 0 { return }
 
@@ -185,7 +185,7 @@ fn short_escape(c Int) String {
 
 // Writes the escape for the special byte at `at` and returns where the next plain run
 // starts.
-fn w_escape(var w JsonWriter, raw &Bytes, at UInt) UInt {
+fn w_escape(var w &JsonWriter, raw &Bytes, at UInt) UInt {
 	c := raw.get(at).to_int()
 	short := short_escape(c)
 
@@ -209,7 +209,7 @@ fn w_escape(var w JsonWriter, raw &Bytes, at UInt) UInt {
 }
 
 // A string with nothing to escape is copied whole.
-fn w_quote_plain(var w JsonWriter, raw &Bytes, with_colon Bool) Void {
+fn w_quote_plain(var w &JsonWriter, raw &Bytes, with_colon Bool) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	n := raw.length()
@@ -227,7 +227,7 @@ fn w_quote_plain(var w JsonWriter, raw &Bytes, with_colon Bool) Void {
 	if with_colon { w.out.append(58) }
 }
 
-fn w_quote_escaped(var w JsonWriter, raw &Bytes, first UInt, with_colon Bool) Void {
+fn w_quote_escaped(var w &JsonWriter, raw &Bytes, first UInt, with_colon Bool) Void {
 	n := raw.length()
 	w_byte(w, 34)
 
@@ -245,7 +245,7 @@ fn w_quote_escaped(var w JsonWriter, raw &Bytes, first UInt, with_colon Bool) Vo
 	if with_colon { w_byte(w, 58) }
 }
 
-export fn w_quoted(var w JsonWriter, text &String, with_colon Bool) Void {
+export fn w_quoted(var w &JsonWriter, text &String, with_colon Bool) Void {
 	raw := text.view_bytes()
 	first := find_special(raw, raw.length(), 0, w.html_safe)
 
@@ -257,7 +257,7 @@ export fn w_quoted(var w JsonWriter, text &String, with_colon Bool) Void {
 	w_quote_escaped(w, raw, first, with_colon)
 }
 
-export fn w_key(var w JsonWriter, key &String) Void {
+export fn w_key(var w &JsonWriter, key &String) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	w_separate(w)
@@ -324,7 +324,7 @@ fn valid_json_number(text &String) Bool {
 	return i == n
 }
 
-export fn w_number_text(var w JsonWriter, s &String) Void {
+export fn w_number_text(var w &JsonWriter, s &String) Void {
 	if not valid_json_number(s) {
 		w_fail(w, MS_STATUS_INVALID_DATA)
 		return

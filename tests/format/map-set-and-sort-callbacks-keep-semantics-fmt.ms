@@ -5,7 +5,7 @@ import expect_true from "@std/test/test.ms"
 
 fn byLength(left &String, right &String) Int => left.length() - right.length()
 
-fn record(var into List[Int], value Int) Void {
+fn record(var into &List[Int], value Int) Void {
 	into.append(value: value)
 	return
 }
@@ -90,7 +90,7 @@ test "sort with a comparator" {
 // expect-formatted:
 // expect-formatted: fn byLength(left, right &String) Int => left.length() - right.length()
 // expect-formatted:
-// expect-formatted: fn record(var into List[Int], value Int) Void {
+// expect-formatted: fn record(var into &List[Int], value Int) Void {
 // expect-formatted: \tinto.append(value: value)
 // expect-formatted: \treturn
 // expect-formatted: }

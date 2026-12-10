@@ -2,12 +2,12 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn singleton(var values List[UInt]) List[UInt] {
+fn singleton(var values &List[UInt]) List[UInt] {
 	values.append(1)
 	return values.clone()
 }
 
-fn bump(var values List[UInt]) Void {
+fn bump(var values &List[UInt]) Void {
 	values.append(1)
 }
 

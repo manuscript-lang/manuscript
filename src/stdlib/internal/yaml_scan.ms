@@ -55,7 +55,7 @@ fn blank_or_end(code Int) Bool {
 }
 
 // Moves past the rest of a tag started by `!<` and reports whether its `>` was found.
-fn finish_tag(var scan Scanner) Bool {
+fn finish_tag(var scan &Scanner) Bool {
 	while scan.index < scan.chars.length() and scan.chars[scan.index] != 62 {
 		scan.index += 1
 	}
@@ -67,7 +67,7 @@ fn finish_tag(var scan Scanner) Bool {
 }
 
 // Moves past one character of a quoted scalar.
-fn scan_quoted(var scan Scanner) Void {
+fn scan_quoted(var scan &Scanner) Void {
 	c := scan.chars[scan.index]
 	next := scan.chars.get_or(scan.index + 1, 0)
 
@@ -86,7 +86,7 @@ fn scan_quoted(var scan Scanner) Void {
 }
 
 // Moves past an anchor, alias or tag at the start of a node.
-fn scan_property(var scan Scanner, c, next Int) Void {
+fn scan_property(var scan &Scanner, c, next Int) Void {
 	scan.index += 1
 
 	if c == 33 and next == 60 {
@@ -112,7 +112,7 @@ fn scan_property(var scan Scanner, c, next Int) Void {
 }
 
 // Handles a scalar that may open a node: a quote, a bracket or a block indicator.
-fn open_node(var scan Scanner, c, next Int) Bool {
+fn open_node(var scan &Scanner, c, next Int) Bool {
 	if is_quote(c) {
 		scan.quote = c
 		scan.node_start = false
@@ -135,7 +135,7 @@ fn open_node(var scan Scanner, c, next Int) Bool {
 }
 
 // Handles a closing bracket or a comma inside a flow collection.
-fn in_collection(var scan Scanner, c Int) Bool {
+fn in_collection(var scan &Scanner, c Int) Bool {
 	if is_close(c) {
 		scan.depth -= 1
 		scan.node_start = false
@@ -153,7 +153,7 @@ fn in_collection(var scan Scanner, c Int) Bool {
 }
 
 // Updates the state for any other scalar than a comment, property or colon.
-fn scan_structural(var scan Scanner, c, next Int) Void {
+fn scan_structural(var scan &Scanner, c, next Int) Void {
 	if scan.node_start and open_node(scan, c, next) { return }
 	if scan.depth > 0 and in_collection(scan, c) { return }
 
@@ -165,7 +165,7 @@ fn scan_structural(var scan Scanner, c, next Int) Void {
 
 // Handles a colon, which is a mapping colon when it follows a JSON-like node or a
 // blank.
-fn scan_colon(var scan Scanner, next Int, target &String) UInt {
+fn scan_colon(var scan &Scanner, next Int, target &String) UInt {
 	if scan.json_node or separates_colon(next, scan.depth > 0) {
 		if target == ":" and scan.depth == 0 { return scan.index }
 
@@ -181,7 +181,7 @@ fn scan_colon(var scan Scanner, next Int, target &String) UInt {
 
 // Handles a comment, which ends at the next line feed, or returns its offset when the
 // target is a comment.
-fn scan_comment(var scan Scanner, target &String) UInt {
+fn scan_comment(var scan &Scanner, target &String) UInt {
 	if target == "#" { return scan.index }
 
 	while scan.index < scan.chars.length() and scan.chars[scan.index] != 10 {
@@ -202,7 +202,7 @@ fn comment_start(scan &Scanner) Bool {
 
 // One step outside a quote: returns the offset of the requested marker, or
 // `KEEP_GOING`.
-fn scan_token(var scan Scanner, target &String) UInt {
+fn scan_token(var scan &Scanner, target &String) UInt {
 	c := scan.chars[scan.index]
 	next := scan.chars.get_or(scan.index + 1, 0)
 	if c == 35 and comment_start(scan) { return scan_comment(scan, target) }
@@ -221,7 +221,7 @@ fn scan_token(var scan Scanner, target &String) UInt {
 
 // Runs the scan to the first `target` marker (`:` or `#`) outside quotes and flow
 // collections, returning its scalar offset or null.
-fn scan_run(var scan Scanner, target &String) UInt? {
+fn scan_run(var scan &Scanner, target &String) UInt? {
 	while scan.index < scan.chars.length() {
 		if scan.tag {
 			if not finish_tag(scan) { break }
@@ -249,7 +249,7 @@ export fn scan_structure(text, target &String) StructureScan {
 // Scans quoted and flow nodes, treating quotes and brackets inside plain text as
 // ordinary characters. `state` carries over between consecutive lines of one value.
 export fn scan_structure_part(
-	text, target &String, var state StructureState
+	text, target &String, var state &StructureState
 ) StructureScan {
 	var scan = Scanner(
 		chars: text.scalar_values(), quote: state.quote, depth: state.depth,
@@ -508,7 +508,7 @@ fn simple_colon(data &Bytes, pos, start, end UInt) Int {
 }
 
 // Appends the facts of the line at bytes `pos` to `end` of the document.
-fn classify_line(var context Context, data &Bytes, pos, end UInt) Void {
+fn classify_line(var context &Context, data &Bytes, pos, end UInt) Void {
 	at := first_nonspace(data, pos, end)
 	var simple = at < end and data.get(at) != 63
 	var colon = -1
@@ -529,7 +529,7 @@ fn classify_line(var context Context, data &Bytes, pos, end UInt) Void {
 
 // Fills the per-line facts for `context.lines` from the bytes of the document they were
 // split from.
-export fn classify(var context Context, data &Bytes) Void {
+export fn classify(var context &Context, data &Bytes) Void {
 	context.simple = []
 	context.blank = []
 	context.dash = []
@@ -547,7 +547,7 @@ export fn classify(var context Context, data &Bytes) Void {
 }
 
 // Advances past blank lines and comment-only lines.
-export fn skip(var context Context) Void {
+export fn skip(var context &Context) Void {
 	while context.index < context.lines.length() {
 		if context.blank[context.index] {
 			context.index += 1

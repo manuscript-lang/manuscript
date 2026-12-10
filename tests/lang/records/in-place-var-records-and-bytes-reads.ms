@@ -36,7 +36,7 @@ fn var Cursor.reset(label String) Void {
 	self.seen = []
 }
 
-fn fill(var c Cursor, n Int) Int {
+fn fill(var c &Cursor, n Int) Int {
 	var sum = 0
 
 	for step in 0..n {
@@ -51,7 +51,7 @@ fn fill(var c Cursor, n Int) Int {
 	return sum
 }
 
-fn replace_whole(var c Cursor) Void {
+fn replace_whole(var c &Cursor) Void {
 	c = Cursor("abc".to_bytes(), 1, 3, "swapped", [], false)
 }
 

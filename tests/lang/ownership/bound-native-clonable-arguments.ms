@@ -26,7 +26,7 @@ test "bound list mutators take their arguments, so a caller keeps a clone" {
 	expect_equal(values, ["new-1", "new-1", "new-1"])?
 }
 
-fn fill[T Clonable](var target List[T], item &T) Void {
+fn fill[T Clonable](var target &List[T], item &T) Void {
 	append := target.append
 	append(item.clone())
 	append(item.clone())

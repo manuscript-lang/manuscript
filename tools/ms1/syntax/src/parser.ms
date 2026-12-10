@@ -841,7 +841,7 @@ fn Parser.is_plain_type_name(node UInt32) Bool {
 
 // The name ids a written type mentions, each once, so a receiver pattern can declare
 // them as type parameters.
-fn type_names(ast &Ast, node UInt32, var out List[UInt32]) Void {
+fn type_names(ast &Ast, node UInt32, var out &List[UInt32]) Void {
 	if node == AST_NONE { return }
 
 	if ast.tag(node) == NK_TYPE_FN {
@@ -1022,7 +1022,7 @@ fn var Parser.intern_string_advance() UInt32 {
 }
 
 fn var Parser.parse_import_clause(
-	var group_paths, group_name_counts, all_pairs List[UInt32]
+	var group_paths, group_name_counts, all_pairs &List[UInt32]
 ) Void {
 	var count UInt32 = 0
 
@@ -1081,7 +1081,7 @@ fn var Parser.parse_import_clause(
 
 fn var Parser.parse_param_group(
 	var pnames, ptypes, ptype_nodes, pvar_flags, pdefaults, pmodes,
-	pstarts List[UInt32], defaults Bool = true
+	pstarts &List[UInt32], defaults Bool = true
 ) Void {
 	var is_var = false
 	var mode UInt32 = 0

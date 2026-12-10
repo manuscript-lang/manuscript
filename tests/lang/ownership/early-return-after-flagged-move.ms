@@ -9,7 +9,7 @@ type Box {
 
 // `value` moves into a field on the early-return path and on one branch of the code after it,
 // so it carries a drop flag. The early return must not release it again: the flag is false there.
-fn store(var box Box, key &String) Void {
+fn store(var box &Box, key &String) Void {
 	value := key + " and some more text to be long enough"
 
 	if key == "text" {

@@ -289,7 +289,7 @@ import (
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
-fn collect_fstr_idents(raw_tok &String, var out Map[String, Bool]) Void {
+fn collect_fstr_idents(raw_tok &String, var out &Map[String, Bool]) Void {
 	raw := fstr_body(raw_tok)
 
 	for found in fstr_interpolations(raw) {
@@ -300,7 +300,7 @@ fn collect_fstr_idents(raw_tok &String, var out Map[String, Bool]) Void {
 	}
 }
 
-fn collect_ident_names(ast &Ast, node UInt32, var out Map[String, Bool]) Void {
+fn collect_ident_names(ast &Ast, node UInt32, var out &Map[String, Bool]) Void {
 	if node == AST_NONE { return }
 
 	tag := ast.tag(node)
@@ -432,7 +432,7 @@ fn collect_ident_names(ast &Ast, node UInt32, var out Map[String, Bool]) Void {
 }
 
 // Narrows each named nullable local to its inner type for the code that follows.
-fn narrow_non_null(var cx Checker, names &List[String]) Void {
+fn narrow_non_null(var cx &Checker, names &List[String]) Void {
 	for nv in names {
 		lid := cx.local_read(nv)
 
@@ -443,7 +443,7 @@ fn narrow_non_null(var cx Checker, names &List[String]) Void {
 	}
 }
 
-fn capture_get(var cx Checker, lid, ty UInt32, narrowed Bool, span Span) UInt32 {
+fn capture_get(var cx &Checker, lid, ty UInt32, narrowed Bool, span Span) UInt32 {
 	if not narrowed {
 		return cx.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span)
 	}
@@ -476,7 +476,7 @@ fn lambda_param_span(ast &Ast, node UInt32, k Int, name &String) Span {
 }
 
 fn report_uninferred_callback(
-	var cx Checker, ast &Ast, node UInt32, k Int, name &String
+	var cx &Checker, ast &Ast, node UInt32, k Int, name &String
 ) Void {
 	ex := ast.lhs(node).to_int()
 	pcount := ast.extra[ex].to_int()
@@ -495,7 +495,7 @@ fn report_uninferred_callback(
 
 // Both bounds of `start..end` must be Int.
 fn check_range_operands(
-	var cx Checker, ast &Ast, start_ast, end_ast, start_h, end_h UInt32
+	var cx &Checker, ast &Ast, start_ast, end_ast, start_h, end_h UInt32
 ) Void {
 	sty := cx.hir.ty(start_h)
 	if sty != TY_INT and not cx.has_error_ty(sty) and sty != TY_NEVER {
@@ -515,7 +515,7 @@ fn check_range_operands(
 }
 
 // The index of a list or bytes read, which must be an Int.
-fn checked_index(var cx Checker, ast &Ast, node, idx UInt32) UInt32 {
+fn checked_index(var cx &Checker, ast &Ast, node, idx UInt32) UInt32 {
 	at := coerce_expr(cx, idx, TY_INT, ast.span(node).clone())
 	found := cx.hir.ty(at)
 	if found != TY_INT and not cx.has_error_ty(found) {
@@ -528,7 +528,7 @@ fn checked_index(var cx Checker, ast &Ast, node, idx UInt32) UInt32 {
 }
 
 // Reports the types a function literal writes that do not exist.
-fn check_lambda_type_unknowns(var cx Checker, ast &Ast, node UInt32) Void {
+fn check_lambda_type_unknowns(var cx &Checker, ast &Ast, node UInt32) Void {
 	ex := ast.lhs(node).to_int()
 	pcount := ast.extra[ex].to_int()
 	if ex + 1 + pcount >= ast.extra.length() or ast.extra[ex + 1 + pcount] != 1 {
@@ -546,7 +546,7 @@ fn check_lambda_type_unknowns(var cx Checker, ast &Ast, node UInt32) Void {
 }
 
 fn check_lambda(
-	var cx Checker, ast &Ast, node, expected_fn_ty UInt32, span Span
+	var cx &Checker, ast &Ast, node, expected_fn_ty UInt32, span Span
 ) UInt32 {
 	is_escaping_lam := cx.escaping_lambda
 	cx.escaping_lambda = false
@@ -1137,7 +1137,7 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
-fn check_nested_fn_decl(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn check_nested_fn_decl(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	fname := ast.strings.get(ast.lhs(node)).clone()
 	ex := ast.rhs(node).to_int()
 	pcount := ast.extra[ex + 2].to_int()
@@ -1373,7 +1373,7 @@ fn changes_and_defaults(cx &Checker, fid UInt32) Bool {
 
 // A value for the plain function `fid`. The checker checks `fid` too. Lowering gives
 // the value the closure shape every function value has.
-export fn fn_value(var cx Checker, fid UInt32, span &Span) UInt32 {
+export fn fn_value(var cx &Checker, fid UInt32, span &Span) UInt32 {
 	fi := fid.to_int()
 
 	if (
@@ -1522,7 +1522,7 @@ fn lookup_bound_method_fid(cx &Checker, rname, fname &String) UInt32? {
 // The method `fname` that the standard library declares on a built-in generic
 // (`fn List[T].take`), specialised to the receiver's type arguments. A method with
 // type parameters of its own is not a value without them.
-fn builtin_method_instance(var cx Checker, tty UInt32, fname &String) UInt32? {
+fn builtin_method_instance(var cx &Checker, tty UInt32, fname &String) UInt32? {
 	base := cx.lookup_method_fn(tty, fname)
 	if base == null { return null }
 
@@ -1650,7 +1650,7 @@ fn declared_bound_fid(
 }
 
 fn try_bound_method(
-	var cx Checker, ast &Ast, target_ast, target, tty UInt32, fname &String, span Span,
+	var cx &Checker, ast &Ast, target_ast, target, tty UInt32, fname &String, span Span,
 	fid_override UInt32? = null
 ) UInt32 {
 	var rname = ""
@@ -2172,7 +2172,7 @@ fn try_bound_method(
 }
 
 fn emit_indirect_call(
-	var cx Checker, ast &Ast, callee_h UInt32, ex Int, callee &String, lenient Bool,
+	var cx &Checker, ast &Ast, callee_h UInt32, ex Int, callee &String, lenient Bool,
 	span Span
 ) UInt32 {
 	cty := c_fn_signature(cx, cx.hir.ty(callee_h))
@@ -2275,7 +2275,7 @@ fn emit_indirect_call(
 
 // The arm binding `name` to the value a nullable scrutinee holds, for a bare name.
 fn nullable_arm_binding(
-	var cx Checker, name &String, scrut_ty, scrut_lid UInt32, span &Span
+	var cx &Checker, name &String, scrut_ty, scrut_lid UInt32, span &Span
 ) UInt32 {
 	if name != "_" {
 		cx.check_shadow(name, cx.block_depth() + 1, span.clone(), false)
@@ -2293,7 +2293,7 @@ fn nullable_arm_binding(
 // what the instance's arguments bind. Answers the substitution, or null when the
 // instance is not one the method serves.
 fn match_receiver_patterns(
-	var cx Checker, mast &Ast, mod_id Int, patterns &List[UInt32], names &List[String],
+	var cx &Checker, mast &Ast, mod_id Int, patterns &List[UInt32], names &List[String],
 	targs &List[UInt32], base_subst &Map[String, UInt32]
 ) Map[String, UInt32]? {
 	cx.type_subst = base_subst.clone()
@@ -2333,7 +2333,7 @@ fn match_receiver_patterns(
 	return subst
 }
 
-export fn populate_enum_cases(var cx Checker, ast &Ast, decl, eid UInt32) Void {
+export fn populate_enum_cases(var cx &Checker, ast &Ast, decl, eid UInt32) Void {
 	ex := ast.rhs(decl).to_int()
 	cc := ast.extra[ex + 1].to_int()
 	var cnames = List[String]()
@@ -2414,7 +2414,7 @@ fn settle_enum_ty(cx &Checker, tys &List[UInt32]) UInt32 {
 
 // Gives the unfixed case that supplies a branch's value the enum instance its siblings
 // settled on.
-fn retype_unfixed_case(var cx Checker, node, ty UInt32) Void {
+fn retype_unfixed_case(var cx &Checker, node, ty UInt32) Void {
 	v := branch_value_node(cx.hir, node)
 	if v == HIR_NONE or cx.hir.tag(v) != HK_ENUM_INIT { return }
 	if not is_instance_of_enum(cx, ty, cx.hir.ty(v)) { return }
@@ -2431,7 +2431,7 @@ fn retype_unfixed_case(var cx Checker, node, ty UInt32) Void {
 
 // The node building a case of enum type `ety`; one that is still the base of a generic
 // enum waits for a sibling or the context to name its instance.
-fn enum_case_node(var cx Checker, ety, ex UInt32, span Span) UInt32 {
+fn enum_case_node(var cx &Checker, ety, ex UInt32, span Span) UInt32 {
 	node := cx.hir.add_node(HK_ENUM_INIT, ety, enum_idx(ety).to_uint32() or 0, ex, span)
 	if is_unfixed_enum(cx, ety) { cx.unfixed_cases.append(node) }
 	return node
@@ -2439,7 +2439,7 @@ fn enum_case_node(var cx Checker, ety, ex UInt32, span Span) UInt32 {
 
 // Reports each case written with no type arguments that nothing fixed by the end of
 // its function.
-export fn report_unfixed_cases(var cx Checker) Void {
+export fn report_unfixed_cases(var cx &Checker) Void {
 	for node in cx.unfixed_cases.clone() {
 		ty := cx.hir.ty(node)
 		if not is_unfixed_enum(cx, ty) { continue }
@@ -2459,7 +2459,7 @@ export fn report_unfixed_cases(var cx Checker) Void {
 
 // The enum instance a written `Choice[String]` names, or an error type when it names no
 // generic enum.
-fn written_enum_ty(var cx Checker, ast &Ast, apply UInt32) UInt32 {
+fn written_enum_ty(var cx &Checker, ast &Ast, apply UInt32) UInt32 {
 	target := ast.lhs(apply)
 	if ast.tag(target) != NK_IDENT { return TY_ERROR }
 
@@ -2496,7 +2496,7 @@ fn pattern_is_qualified(ast &Ast, pat UInt32) Bool {
 
 // Whether a pattern written `Choice[String].Found(v)` names an instance other than the
 // one matched.
-fn pattern_names_other_instance(var cx Checker, ast &Ast, pat, scrut_ty UInt32) Bool {
+fn pattern_names_other_instance(var cx &Checker, ast &Ast, pat, scrut_ty UInt32) Bool {
 	var recv = AST_NONE
 
 	if ast.tag(pat) == NK_MEMBER {
@@ -2534,7 +2534,7 @@ fn enum_case_payload_nodes(ast &Ast, decl UInt32, cidx Int) List[UInt32] {
 // arguments: the one the context expects, else the one its payload types bind. The
 // base enum's own type answers a case that fixes nothing.
 fn enum_case_instance(
-	var cx Checker, eid UInt32, cidx Int, args &List[UInt32], expected UInt32
+	var cx &Checker, eid UInt32, cidx Int, args &List[UInt32], expected UInt32
 ) UInt32 {
 	base_ty := TY_ENUM_BASE + eid
 	decl := cx.enum_decl_nodes.get(eid) or AST_NONE
@@ -2585,7 +2585,7 @@ fn expected_instance_of(cx &Checker, eid, expected UInt32) UInt32 {
 // entry per distinct argument list, so `Opt[Int]` and `Opt[String]` are different
 // types.
 export fn instantiate_enum(
-	var cx Checker, base_eid UInt32, targs &List[UInt32]
+	var cx &Checker, base_eid UInt32, targs &List[UInt32]
 ) UInt32 {
 	base_ty := TY_ENUM_BASE + base_eid
 	decl := cx.enum_decl_nodes.get(base_eid) or AST_NONE
@@ -2662,7 +2662,7 @@ fn collect_enum_method_decls(
 	return out
 }
 
-fn fill_default_type_args(var cx Checker, s_id UInt32, var targs List[UInt32]) Bool {
+fn fill_default_type_args(var cx &Checker, s_id UInt32, var targs &List[UInt32]) Bool {
 	bi := s_id.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return true }
 
@@ -2702,7 +2702,7 @@ fn fill_default_type_args(var cx Checker, s_id UInt32, var targs List[UInt32]) B
 }
 
 export fn instantiate_struct(
-	var cx Checker, base_sid UInt32, targs &List[UInt32]
+	var cx &Checker, base_sid UInt32, targs &List[UInt32]
 ) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return TY_STRUCT_BASE + base_sid }
@@ -2917,7 +2917,7 @@ export fn instantiate_struct(
 }
 
 fn instantiate_type_methods(
-	var cx Checker, mrefs &List[MethodDeclRef], rty UInt32, mono_name &String,
+	var cx &Checker, mrefs &List[MethodDeclRef], rty UInt32, mono_name &String,
 	targs &List[UInt32], base_subst &Map[String, UInt32]
 ) Void {
 	var new_subst = base_subst.clone()
@@ -3101,7 +3101,7 @@ fn instantiate_type_methods(
 // The capacity hint of a collection constructor (`List[Int](reserve: n)`), checked as
 // an
 // `Int?`; `HIR_NONE` when none is written.
-fn reserve_hint(var cx Checker, ast &Ast, call UInt32) UInt32 {
+fn reserve_hint(var cx &Checker, ast &Ast, call UInt32) UInt32 {
 	ex := ast.rhs(call).to_int()
 
 	// Only `reserve:` is taken; a positional argument has no parameter to fill.
@@ -3184,7 +3184,7 @@ fn expands_active_instance(
 	return false
 }
 
-fn report_expanding_application(var cx Checker, at Span) Void {
+fn report_expanding_application(var cx &Checker, at Span) Void {
 	if at.start == 0 and at.end == 0 { return }
 
 	for d in cx.hir.diags {
@@ -3243,13 +3243,13 @@ fn type_node_has_tvar(ast &Ast, node UInt32, subst &Map[String, UInt32]) Bool {
 }
 
 export fn instantiate_func(
-	var cx Checker, base_fid UInt32, targs &List[UInt32]
+	var cx &Checker, base_fid UInt32, targs &List[UInt32]
 ) UInt32 => instantiate_method(cx, base_fid, targs, null)
 
 // As `instantiate_func`; a method of a built-in generic (`fn List[T].count`) has no
 // record to take its receiver type from, so the caller gives it as `recv_ty`.
 export fn instantiate_method(
-	var cx Checker, base_fid UInt32, targs &List[UInt32], recv_ty UInt32?
+	var cx &Checker, base_fid UInt32, targs &List[UInt32], recv_ty UInt32?
 ) UInt32 {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
@@ -3445,7 +3445,7 @@ export fn instantiate_method(
 
 // Resolves a type node written in module `mi` (a type parameter's default) with that
 // module's names in scope.
-fn resolve_in_module(var cx Checker, mi Int, ast &Ast, node UInt32) UInt32 {
+fn resolve_in_module(var cx &Checker, mi Int, ast &Ast, node UInt32) UInt32 {
 	saved_mod := cx.scope_mod
 	if mi < cx.scopes.length() { cx.scope_mod = mi }
 
@@ -3458,9 +3458,9 @@ fn resolve_in_module(var cx Checker, mi Int, ast &Ast, node UInt32) UInt32 {
 // types already bound, and a parameter still unbound stays an error type, reported
 // where the lambda is checked for real.
 fn bind_from_lambda(
-	var cx Checker, callee_ast &Ast, mi Int, lam, pt_node UInt32, call_ast &Ast,
-	tparam_set &Map[String, Bool], var inferred Map[String, UInt32],
-	var holes List[UInt32]
+	var cx &Checker, callee_ast &Ast, mi Int, lam, pt_node UInt32, call_ast &Ast,
+	tparam_set &Map[String, Bool], var inferred &Map[String, UInt32],
+	var holes &List[UInt32]
 ) Bool {
 	var subst = inferred.clone()
 	for name in tparam_set.keys() {
@@ -3529,7 +3529,7 @@ fn bind_from_lambda(
 // `recv.method[T]` written where a value is wanted: the parser reads `[T]` as an index
 // when no `(` or `.` follows and the type is a bare name, so a member target whose
 // index names a type is the method instantiated with that type argument.
-fn expr_as_type(var cx Checker, ast &Ast, idx UInt32) UInt32 {
+fn expr_as_type(var cx &Checker, ast &Ast, idx UInt32) UInt32 {
 	tag := ast.tag(idx)
 
 	if tag == NK_IDENT {
@@ -3559,7 +3559,7 @@ fn expr_as_type(var cx Checker, ast &Ast, idx UInt32) UInt32 {
 }
 
 fn generic_fn_value(
-	var cx Checker, fname &String, targs &List[UInt32], span Span
+	var cx &Checker, fname &String, targs &List[UInt32], span Span
 ) UInt32 {
 	if cx.locals.contains(fname) { return HIR_NONE }
 
@@ -3589,7 +3589,7 @@ fn generic_fn_value(
 	return cx.hir.add_node(HK_FN_VALUE, fn_ty, mono_fid, 0, span)
 }
 
-fn generic_method_value(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn generic_method_value(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	lhs := ast.lhs(node)
 	idx := ast.rhs(node)
 	targ := expr_as_type(cx, ast, idx)
@@ -3608,7 +3608,7 @@ fn generic_method_value(var cx Checker, ast &Ast, node UInt32, span Span) UInt32
 // `recv.method[A, B]` as a value: the method of the receiver's type, specialised to
 // the receiver's own type arguments (a built-in collection's) and the written ones.
 fn method_value_with_targs(
-	var cx Checker, ast &Ast, member UInt32, targs &List[UInt32], span Span
+	var cx &Checker, ast &Ast, member UInt32, targs &List[UInt32], span Span
 ) UInt32 {
 	recv_ast := ast.lhs(member)
 	fname := ast.strings.get(ast.rhs(member)).clone()
@@ -3641,7 +3641,7 @@ fn method_value_with_targs(
 // `Set(items)` and `Set[T](items)`: the set of a list's elements, which the standard
 // library declares as `List.to_set`. `elem` is the element type the context fixes, or
 // an error type when the list alone decides.
-fn set_from_list(var cx Checker, ast &Ast, arg, elem UInt32, span Span) UInt32 {
+fn set_from_list(var cx &Checker, ast &Ast, arg, elem UInt32, span Span) UInt32 {
 	list_ty := if elem != TY_ERROR {
 		cx.intern_list_ty(elem)
 	} else {
@@ -3691,7 +3691,7 @@ fn set_from_list(var cx Checker, ast &Ast, arg, elem UInt32, span Span) UInt32 {
 // A call whose arguments and expected result leave a type parameter unbound: the
 // call, then each lambda parameter that waited on one.
 fn report_uninferred_type_arguments(
-	var cx Checker, call_ast, callee_ast &Ast, decl UInt32, tparams &List[String],
+	var cx &Checker, call_ast, callee_ast &Ast, decl UInt32, tparams &List[String],
 	targs &List[UInt32], unbound &List[String], holes &List[UInt32], span Span
 ) Void {
 	fname := callee_ast.strings.get(callee_ast.lhs(decl)).clone()
@@ -3733,7 +3733,7 @@ fn report_uninferred_type_arguments(
 // A function argument for a callback parameter written as a function type, with another
 // parameter count: reported at the argument, and it binds nothing.
 fn report_callback_arity(
-	var cx Checker, callee_ast &Ast, pt_node, actual UInt32, at Span
+	var cx &Checker, callee_ast &Ast, pt_node, actual UInt32, at Span
 ) Bool {
 	if callee_ast.tag(pt_node) != NK_TYPE_FN or not is_fn_ty(actual) { return false }
 
@@ -3816,7 +3816,7 @@ fn ast_type_is_result(ast &Ast, node UInt32) Bool {
 	return false
 }
 
-fn attach_callback_ok_fix(var cx Checker, call_ast &Ast, val_a UInt32) Void {
+fn attach_callback_ok_fix(var cx &Checker, call_ast &Ast, val_a UInt32) Void {
 	if call_ast.tag(val_a) != NK_LAMBDA { return }
 
 	body_ast := call_ast.rhs(val_a)
@@ -3879,7 +3879,7 @@ fn attach_callback_ok_fix(var cx Checker, call_ast &Ast, val_a UInt32) Void {
 // A callback argument returning a plain T when the generic parameter expects a
 // Result-returning function: reported at the argument, suppressing MS3080.
 fn report_callback_result_mismatch(
-	var cx Checker, call_ast, callee_ast &Ast, pt_node, val_a, actual UInt32, at Span
+	var cx &Checker, call_ast, callee_ast &Ast, pt_node, val_a, actual UInt32, at Span
 ) Bool {
 	if callee_ast.tag(pt_node) != NK_TYPE_FN or not is_fn_ty(actual) { return false }
 
@@ -3928,7 +3928,7 @@ fn is_uninstantiated_generic_struct(cx &Checker, ty UInt32) Bool {
 // instance links to the one C symbol. A call with no extra arguments, or one that does
 // not check, keeps the declaration: the ordinary argument reading reports what is
 // wrong.
-fn variadic_instance(var cx Checker, base UInt32, ast &Ast, ex Int) UInt32 {
+fn variadic_instance(var cx &Checker, base UInt32, ast &Ast, ex Int) UInt32 {
 	fi := base.to_int()
 	info := cx.hir.funcs[fi].clone()
 	if not info.is_variadic { return base }
@@ -4026,7 +4026,7 @@ fn variadic_instance(var cx Checker, base UInt32, ast &Ast, ex Int) UInt32 {
 }
 
 fn infer_generic_fn_call(
-	var cx Checker, base_fid UInt32, call_ast &Ast, call_ex Int,
+	var cx &Checker, base_fid UInt32, call_ast &Ast, call_ex Int,
 	expected_ret UInt32 = TY_ERROR, recv_ty UInt32? = null, call_span &Span? = null,
 	bounds_only Bool = false
 ) UInt32? {
@@ -4381,8 +4381,8 @@ fn infer_generic_fn_call(
 // expected type names none: each type parameter is read from the argument for a field
 // declared with it. A record without type parameters answers itself.
 fn infer_generic_struct(
-	var cx Checker, base_sid UInt32, call_ast &Ast, call_ex Int,
-	var prechecked Map[Int, UInt32], call_span &Span
+	var cx &Checker, base_sid UInt32, call_ast &Ast, call_ex Int,
+	var prechecked &Map[Int, UInt32], call_span &Span
 ) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return base_sid }
@@ -4492,7 +4492,7 @@ fn infer_generic_struct(
 
 // The target of alias `id` over `args`, one for each of its parameters: resolved in the
 // alias's own module, where only those parameters are type variables.
-fn resolve_alias_target(var cx Checker, id UInt32, args &List[UInt32]) UInt32 {
+fn resolve_alias_target(var cx &Checker, id UInt32, args &List[UInt32]) UInt32 {
 	cached := resolved_alias(cx, id)
 	if cached != null { return cached }
 
@@ -4540,7 +4540,7 @@ fn resolve_alias_target(var cx Checker, id UInt32, args &List[UInt32]) UInt32 {
 }
 
 // `Name` or `Name[Args]` written for an alias.
-fn resolve_alias_use(var cx Checker, ast &Ast, use_node, id UInt32) UInt32 {
+fn resolve_alias_use(var cx &Checker, ast &Ast, use_node, id UInt32) UInt32 {
 	info := cx.aliases[id.to_int()].clone()
 	ex := ast.rhs(use_node).to_int()
 	written := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
@@ -4574,7 +4574,7 @@ fn resolve_alias_use(var cx Checker, ast &Ast, use_node, id UInt32) UInt32 {
 // Resolves every alias of the module being registered once, so a cycle or a bad target
 // is reported where the alias is declared, used or not. An alias with parameters is
 // checked where it is used.
-export fn check_alias_decl(var cx Checker, id UInt32) Void {
+export fn check_alias_decl(var cx &Checker, id UInt32) Void {
 	if not cx.aliases[id.to_int()].params.is_empty() { return }
 
 	void resolve_alias_target(cx, id, [])
@@ -4589,7 +4589,7 @@ fn argument_value(ast &Ast, raw UInt32) UInt32 => if ast.tag(raw) == NK_NAMED_AR
 
 // A generic type written with too few or too many type arguments (none at all
 // included); reports it and returns true.
-fn wrong_type_arity(var cx Checker, ast &Ast, ty_node UInt32, name &String) Bool {
+fn wrong_type_arity(var cx &Checker, ast &Ast, ty_node UInt32, name &String) Bool {
 	if cx.type_subst.get(name) != null { return false }
 
 	ex := ast.rhs(ty_node).to_int()
@@ -4630,7 +4630,7 @@ fn wrong_type_arity(var cx Checker, ast &Ast, ty_node UInt32, name &String) Bool
 }
 
 // A set element or map key that is not Hashable (MS3021), reported at its type.
-fn report_unhashable(var cx Checker, ast &Ast, node, ty UInt32) Void {
+fn report_unhashable(var cx &Checker, ast &Ast, node, ty UInt32) Void {
 	if ty == TY_ERROR or cx.has_error_ty(ty) or hashable(cx, ty) { return }
 
 	cx.report(
@@ -4639,7 +4639,7 @@ fn report_unhashable(var cx Checker, ast &Ast, node, ty UInt32) Void {
 	)
 }
 
-export fn resolve_type_node(var cx Checker, ast &Ast, ty_node UInt32) UInt32 {
+export fn resolve_type_node(var cx &Checker, ast &Ast, ty_node UInt32) UInt32 {
 	if ty_node == AST_NONE { return TY_ERROR }
 
 	if ast.tag(ty_node) == NK_TYPE_FN {
@@ -4903,7 +4903,7 @@ export fn resolve_type_node(var cx Checker, ast &Ast, ty_node UInt32) UInt32 {
 
 // `x := ok(1)` or `x := error(...)` with no annotation: the other half of the `Result`
 // is fixed by nothing, and C asks for it to be written.
-fn report_uninferred_result(var cx Checker, ast &Ast, init UInt32) Void {
+fn report_uninferred_result(var cx &Checker, ast &Ast, init UInt32) Void {
 	if ast.tag(init) != NK_CALL { return }
 
 	callee := ast.strings.get(ast.lhs(init)).clone()
@@ -4919,7 +4919,7 @@ fn report_uninferred_result(var cx Checker, ast &Ast, init UInt32) Void {
 }
 
 export fn check_block(
-	var cx Checker, ast &Ast, node UInt32, value_branch Bool = false,
+	var cx &Checker, ast &Ast, node UInt32, value_branch Bool = false,
 	expected UInt32 = TY_ERROR
 ) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
@@ -5058,7 +5058,7 @@ fn hir_ends_early(cx &Checker, node UInt32) Bool {
 	return false
 }
 
-export fn check_stmt(var cx Checker, ast &Ast, node UInt32) UInt32 {
+export fn check_stmt(var cx &Checker, ast &Ast, node UInt32) UInt32 {
 	tag := ast.tag(node)
 	span := ast.span(node).clone()
 	if tag == NK_BLOCK {
@@ -5833,7 +5833,7 @@ export fn check_stmt(var cx Checker, ast &Ast, node UInt32) UInt32 {
 }
 
 // The last statement of a bench body: its value, when it has one, goes to the sink.
-fn bench_sink_stmt(var cx Checker, expr UInt32, span Span) UInt32 {
+fn bench_sink_stmt(var cx &Checker, expr UInt32, span Span) UInt32 {
 	if expr == HIR_NONE { return HIR_NONE }
 
 	ty := cx.hir.ty(expr)
@@ -5853,7 +5853,7 @@ fn bench_sink_stmt(var cx Checker, expr UInt32, span Span) UInt32 {
 
 // An expression statement drops its value: a `?` must leave Void, and a Result may
 // not be dropped silently.
-fn check_discarded(var cx Checker, is_try Bool, value UInt32, span Span) Void {
+fn check_discarded(var cx &Checker, is_try Bool, value UInt32, span Span) Void {
 	if value == TY_ERROR or cx.has_error_ty(value) { return }
 
 	if is_try {
@@ -5879,7 +5879,7 @@ fn check_discarded(var cx Checker, is_try Bool, value UInt32, span Span) Void {
 // The function or lambda holding a `?` or `for` over a ReadStream must return a
 // Result whose error type matches the operand's.
 fn check_result_enclosing(
-	var cx Checker, operand, enclosing UInt32, is_for_stream, in_lambda Bool, span Span
+	var cx &Checker, operand, enclosing UInt32, is_for_stream, in_lambda Bool, span Span
 ) Void {
 	if enclosing == TY_ERROR or operand == TY_ERROR or not is_result_ty(operand) {
 		return
@@ -5915,7 +5915,7 @@ fn check_result_enclosing(
 }
 
 // `?` on a nullable in a function that returns neither a nullable nor Void.
-fn report_optional_try(var cx Checker, enclosing UInt32, span Span) Void {
+fn report_optional_try(var cx &Checker, enclosing UInt32, span Span) Void {
 	msg := if is_result_ty(enclosing) {
 		"'?' on a nullable leaves the function when the value is absent, but this function returns a Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
 	} else {
@@ -5927,7 +5927,7 @@ fn report_optional_try(var cx Checker, enclosing UInt32, span Span) Void {
 // A lambda whose returns are all partly known results (`return error(e)` and
 // `return ok(v)`) has the result type the returns give together: the value type of
 // one and the error type of another. Each partial return takes that type.
-fn complete_partial_returns(var cx Checker) Void {
+fn complete_partial_returns(var cx &Checker) Void {
 	if cx.current_ret != TY_ERROR or cx.partial_rets.is_empty() { return }
 
 	var ok_ty = TY_ERROR
@@ -5952,7 +5952,7 @@ fn complete_partial_returns(var cx Checker) Void {
 	}
 }
 
-fn check_lambda_pending_tries(var cx Checker, start Int, actual_ret UInt32) Void {
+fn check_lambda_pending_tries(var cx &Checker, start Int, actual_ret UInt32) Void {
 	for ni in start..cx.hir.tags.length() {
 		nt := cx.hir.tags[ni]
 
@@ -5976,7 +5976,7 @@ fn check_lambda_pending_tries(var cx Checker, start Int, actual_ret UInt32) Void
 	}
 }
 
-fn check_try_expr(var cx Checker, ast &Ast, node UInt32) UInt32 {
+fn check_try_expr(var cx &Checker, ast &Ast, node UInt32) UInt32 {
 	inner_ast := ast.lhs(node)
 	diags_before := cx.hir.diags.length()
 	report_uninferred_result(cx, ast, inner_ast)
@@ -6051,7 +6051,7 @@ fn unwrap_expected_result(expected_ret UInt32) UInt32 {
 }
 
 fn check_ok_builtin(
-	var cx Checker, ast &Ast, ex, argc Int, expected_ret UInt32, span Span
+	var cx &Checker, ast &Ast, ex, argc Int, expected_ret UInt32, span Span
 ) UInt32 {
 	expected_res := unwrap_expected_result(expected_ret)
 
@@ -6108,7 +6108,7 @@ fn check_ok_builtin(
 }
 
 fn check_error_builtin(
-	var cx Checker, ast &Ast, ex, argc Int, expected_ret UInt32, span Span
+	var cx &Checker, ast &Ast, ex, argc Int, expected_ret UInt32, span Span
 ) UInt32 {
 	expected_res := unwrap_expected_result(expected_ret)
 	arg_ast := if argc > 0 {
@@ -6165,7 +6165,7 @@ fn iface_method_index(cx &Checker, ity, fid UInt32) UInt32 {
 // The call of `next` on the iterator `recv_arg`: through the interface when the
 // iterator is one, else direct.
 fn emit_next_call(
-	var cx Checker, ity, fid, next_ty, recv_arg UInt32, span Span
+	var cx &Checker, ity, fid, next_ty, recv_arg UInt32, span Span
 ) UInt32 {
 	ptypes := cx.hir.funcs[fid.to_int()].param_types.clone()
 	rest := (1..ptypes.length()).map(
@@ -6196,7 +6196,7 @@ fn emit_next_call(
 // answer propagates its error as `?` does. A variable or field path is advanced in
 // place; any other value is held by the loop alone.
 fn check_for_iterator(
-	var cx Checker, ast &Ast, iter_ast, iter_h UInt32, vname &String, body_ast UInt32,
+	var cx &Checker, ast &Ast, iter_ast, iter_h UInt32, vname &String, body_ast UInt32,
 	span Span
 ) UInt32 {
 	ity := cx.hir.ty(iter_h)
@@ -6315,7 +6315,7 @@ fn check_for_iterator(
 
 // An interface is a set of operations, not a value to build: the error, and a
 // placeholder of the error type for the call.
-fn interface_construction(var cx Checker, shown &String, span Span) UInt32 {
+fn interface_construction(var cx &Checker, shown &String, span Span) UInt32 {
 	cx.report(
 		span.clone(),
 		"MS3000",
@@ -6326,7 +6326,7 @@ fn interface_construction(var cx Checker, shown &String, span Span) UInt32 {
 
 // An `if` expression: its branches take one type.
 fn check_if_expr(
-	var cx Checker, ast &Ast, node UInt32, span Span, expected UInt32 = TY_ERROR
+	var cx &Checker, ast &Ast, node UInt32, span Span, expected UInt32 = TY_ERROR
 ) UInt32 {
 	cond_ast := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
@@ -6570,8 +6570,8 @@ fn check_if_expr(
 
 // A call of a method the program or the standard library declares.
 fn check_declared_method_call(
-	var cx Checker, ast &Ast, node, recv_ast, recv_val, rty UInt32, mname &String, ex_m,
-	argc_m Int, found UInt32, span Span
+	var cx &Checker, ast &Ast, node, recv_ast, recv_val, rty UInt32, mname &String,
+	ex_m, argc_m Int, found UInt32, span Span
 ) UInt32 {
 	// A method with type parameters of its own (`fn T.m[U]`) is checked
 	// once per instance, with `U` inferred from the arguments.
@@ -6703,8 +6703,8 @@ fn check_declared_method_call(
 
 // A call of a method the language provides on a built-in type.
 fn check_builtin_method_call(
-	var cx Checker, ast &Ast, node, recv_ast, recv_val, rty UInt32, mname &String, ex_m,
-	argc_m Int, span Span
+	var cx &Checker, ast &Ast, node, recv_ast, recv_val, rty UInt32, mname &String,
+	ex_m, argc_m Int, span Span
 ) UInt32? {
 	need_ptr := needs_lvalue_ptr(rty, mname)
 	var ptr_h = if need_ptr {
@@ -7096,8 +7096,8 @@ fn mapped_elem_hint(cx &Checker, mname &String, expected UInt32) UInt32 {
 }
 
 fn check_list_map_filter_call(
-	var cx Checker, ast &Ast, node, recv_ast, recv_val, rty UInt32, mname &String, ex_m,
-	argc_m Int, span Span, expected UInt32 = TY_ERROR
+	var cx &Checker, ast &Ast, node, recv_ast, recv_val, rty UInt32, mname &String,
+	ex_m, argc_m Int, span Span, expected UInt32 = TY_ERROR
 ) UInt32? {
 	raw_lam := ast.extra[ex_m + 1]
 	lam := if ast.tag(raw_lam) == NK_NAMED_ARG {
@@ -7246,7 +7246,8 @@ fn check_list_map_filter_call(
 // A call written `receiver.name(args)`: a built-in method, a declared method, or a
 // function-valued field.
 fn check_member_call(
-	var cx Checker, ast &Ast, node, callee UInt32, span Span, expected UInt32 = TY_ERROR
+	var cx &Checker, ast &Ast, node, callee UInt32, span Span,
+	expected UInt32 = TY_ERROR
 ) UInt32 {
 	var recv_ast = ast.lhs(callee)
 	mname := ast.strings.get(ast.rhs(callee)).clone()
@@ -7810,7 +7811,7 @@ fn check_member_call(
 // A call of a generic function written with type arguments; null when the callee names
 // no generic function this handles.
 fn check_type_apply_call(
-	var cx Checker, ast &Ast, node, callee UInt32, span Span
+	var cx &Checker, ast &Ast, node, callee UInt32, span Span
 ) UInt32? {
 	tname := ast.strings.get(ast.lhs(ast.lhs(callee))).clone()
 	tex := ast.rhs(callee).to_int()
@@ -8023,7 +8024,7 @@ fn check_type_apply_call(
 
 // A call of a written callee: a type application, a method, or a function value.
 fn check_call_expr(
-	var cx Checker, ast &Ast, node UInt32, span Span, expected UInt32 = TY_ERROR
+	var cx &Checker, ast &Ast, node UInt32, span Span, expected UInt32 = TY_ERROR
 ) UInt32 {
 	callee := ast.lhs(node)
 
@@ -8108,7 +8109,7 @@ fn check_call_expr(
 }
 
 // A member read: a field, an enum case, a module name, or a method value.
-fn check_member_expr(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn check_member_expr(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	var lhs_ast = ast.lhs(node)
 	fname := ast.strings.get(ast.rhs(node)).clone()
 
@@ -8205,7 +8206,7 @@ fn check_member_expr(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
 }
 
 // A unary operator on an operand.
-fn check_unary_expr(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn check_unary_expr(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	op := ast.lhs(node)
 
 	if op == UOP_NEG and ast.tag(ast.rhs(node)) == NK_INT_LIT {
@@ -8281,7 +8282,7 @@ fn check_unary_expr(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
 }
 
 // A name: a local, a constant, a function value, or an enum case.
-fn check_ident_expr(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn check_ident_expr(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	name := ast.strings.get(ast.lhs(node)).clone()
 
 	if name == "__LINE__" {
@@ -8421,7 +8422,7 @@ fn check_ident_expr(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
 }
 
 // A list literal: its elements share one type.
-fn check_list_lit(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn check_list_lit(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	ex := ast.lhs(node).to_int()
 	cnt := ast.rhs(node).to_int()
 	if cnt == 0 {
@@ -8455,7 +8456,7 @@ fn check_list_lit(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	return cx.hir.add_node(HK_LIST_LIT, lty, hir_ex, 0, span)
 }
 
-export fn check_expr(var cx Checker, ast &Ast, node UInt32) UInt32 {
+export fn check_expr(var cx &Checker, ast &Ast, node UInt32) UInt32 {
 	hid := check_expr_inner(cx, ast, node)
 	if hid != HIR_NONE and node != AST_NONE and not cx.in_interpolation {
 		cx.hir.record_ast_node(ast.span(node).file, node, hid)
@@ -8463,7 +8464,7 @@ export fn check_expr(var cx Checker, ast &Ast, node UInt32) UInt32 {
 	return hid
 }
 
-fn check_expr_inner(var cx Checker, ast &Ast, node UInt32) UInt32 {
+fn check_expr_inner(var cx &Checker, ast &Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
 	tag := ast.tag(node)
@@ -8664,7 +8665,7 @@ fn value_kind(ty UInt32) Int {
 }
 
 // `x = value` where `x` is not `var`.
-fn report_immutable_assign(var cx Checker, name &String, id UInt32, span Span) Void {
+fn report_immutable_assign(var cx &Checker, name &String, id UInt32, span Span) Void {
 	message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
 	head := cx.let_fix_spans.get(id)
 
@@ -8677,7 +8678,7 @@ fn report_immutable_assign(var cx Checker, name &String, id UInt32, span Span) V
 }
 
 fn check_match(
-	var cx Checker, ast &Ast, node UInt32, span Span, discard_value Bool = false
+	var cx &Checker, ast &Ast, node UInt32, span Span, discard_value Bool = false
 ) UInt32 {
 	before := cx.hir.diags.length()
 	scrut := check_expr(cx, ast, ast.lhs(node))
@@ -8737,7 +8738,7 @@ fn check_match(
 }
 
 fn check_match_arms(
-	var cx Checker, ast &Ast, node, scrut UInt32, span Span, discard_value Bool = false
+	var cx &Checker, ast &Ast, node, scrut UInt32, span Span, discard_value Bool = false
 ) UInt32 {
 	scrut_ty := cx.hir.ty(scrut)
 	scrut_lid := cx.declare_temp("__match_scrut", scrut_ty, false)
@@ -9390,7 +9391,7 @@ fn check_match_arms(
 	return cx.hir.add_node(HK_BLOCK, res_ty, bex, 2, span)
 }
 
-fn check_fstr(var cx Checker, raw_tok &String, span Span) UInt32 {
+fn check_fstr(var cx &Checker, raw_tok &String, span Span) UInt32 {
 	raw := fstr_body(raw_tok)
 	n := raw.length()
 	var parts = List[UInt32]()
@@ -9467,7 +9468,7 @@ type EntryProbe {
 }
 
 fn check_entry_probe(
-	var cx Checker, ast &Ast, rhs_ast UInt32, bmut Bool, span Span
+	var cx &Checker, ast &Ast, rhs_ast UInt32, bmut Bool, span Span
 ) EntryProbe {
 	none := EntryProbe(
 		valid: false, probe: HIR_NONE, key_def: HIR_NONE, key_loc: 0, key_ty: 0,
@@ -9544,7 +9545,7 @@ fn check_entry_probe(
 }
 
 fn entry_writeback(
-	var cx Checker, ast &Ast, entry &EntryProbe, b_loc, inner_ty UInt32, span Span
+	var cx &Checker, ast &Ast, entry &EntryProbe, b_loc, inner_ty UInt32, span Span
 ) UInt32 {
 	base_ptr := check_lvalue_ptr(cx, ast, entry.base_ast, span.clone())
 	if base_ptr == HIR_NONE { return HIR_NONE }
@@ -9560,7 +9561,7 @@ fn entry_writeback(
 
 // `if opt == null { return }`: what postfix `?` does when the optional is absent. The
 // function leaves with `null`, or with nothing when it returns `Void`.
-fn absent_guard(var cx Checker, opt_h UInt32, span Span) UInt32 {
+fn absent_guard(var cx &Checker, opt_h UInt32, span Span) UInt32 {
 	var ret_val = HIR_NONE
 
 	if is_nullable_ty(cx.current_ret) {
@@ -9580,7 +9581,7 @@ fn absent_guard(var cx Checker, opt_h UInt32, span Span) UInt32 {
 }
 
 // A block that runs `guard` and then yields `value`.
-fn guarded_value(var cx Checker, guard, value UInt32, span Span) UInt32 {
+fn guarded_value(var cx &Checker, guard, value UInt32, span Span) UInt32 {
 	vty := cx.hir.ty(value)
 	stmt := cx.hir.add_node(HK_EXPR_STMT, vty, value, 0, span.clone())
 	ex := cx.hir.push_extra(guard)
@@ -9588,7 +9589,7 @@ fn guarded_value(var cx Checker, guard, value UInt32, span Span) UInt32 {
 	return cx.hir.add_node(HK_BLOCK, vty, ex, 2, span)
 }
 
-fn report_not_a_field(var cx Checker, ast &Ast, member UInt32) Void {
+fn report_not_a_field(var cx &Checker, ast &Ast, member UInt32) Void {
 	cx.report(
 		ast.span(member).clone(),
 		"MS3000",
@@ -9608,7 +9609,7 @@ fn is_compound_assign(ast &Ast, node UInt32) Bool {
 // Stores `raw_rhs` through `tptr`, the address of the place `target`: the value the
 // place held is closed first.
 fn store_through_ptr(
-	var cx Checker, ast &Ast, target, tptr, raw_rhs UInt32, span Span
+	var cx &Checker, ast &Ast, target, tptr, raw_rhs UInt32, span Span
 ) UInt32 {
 	tty := cx.hir.ty(tptr)
 	rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
@@ -9637,7 +9638,7 @@ fn store_through_ptr(
 	return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
 }
 
-fn check_lvalue_ptr(var cx Checker, ast &Ast, expr UInt32, span Span) UInt32 {
+fn check_lvalue_ptr(var cx &Checker, ast &Ast, expr UInt32, span Span) UInt32 {
 	return lvalue_ptr_in(cx, ast, expr, expr, span)
 }
 
@@ -9675,7 +9676,7 @@ fn place_text(cx &Checker, ast &Ast, place, root UInt32) String {
 
 // A change through a binding that is not `var`: a parameter, a receiver, or an
 // immutable local (`place` is the whole place written, `root` its binding).
-fn report_immutable_change(var cx Checker, ast &Ast, place, root, lid UInt32) Void {
+fn report_immutable_change(var cx &Checker, ast &Ast, place, root, lid UInt32) Void {
 	first := cx.hir.diags.length()
 	report_immutable_change_text(cx, ast, place, root, lid)
 	for k in first..cx.hir.diags.length() {
@@ -9684,7 +9685,7 @@ fn report_immutable_change(var cx Checker, ast &Ast, place, root, lid UInt32) Vo
 }
 
 fn report_immutable_change_text(
-	var cx Checker, ast &Ast, place, root, lid UInt32
+	var cx &Checker, ast &Ast, place, root, lid UInt32
 ) Void {
 	vname := ast.strings.get(ast.lhs(root)).clone()
 	shown := place_text(cx, ast, place, root)
@@ -9759,7 +9760,7 @@ fn report_immutable_change_text(
 	cx.report(at, "MS3060", message)
 }
 
-fn lvalue_ptr_in(var cx Checker, ast &Ast, expr, place UInt32, span Span) UInt32 {
+fn lvalue_ptr_in(var cx &Checker, ast &Ast, expr, place UInt32, span Span) UInt32 {
 	t := ast.tag(expr)
 
 	if t == NK_TRY {
@@ -9938,7 +9939,7 @@ fn mutable_index_elem_ty(cx &Checker, ast &Ast, expr UInt32) UInt32 {
 // starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
 // annotation as much as `xs := []` does. The first result fixes the type, so only an
 // empty first result is reported; a later empty one takes the type the first has.
-fn report_empty_literal_results(var cx Checker, ast &Ast, expr UInt32) Void {
+fn report_empty_literal_results(var cx &Checker, ast &Ast, expr UInt32) Void {
 	tag := ast.tag(expr)
 
 	if tag == NK_LIST_LIT and ast.rhs(expr) == 0 {
@@ -10039,7 +10040,7 @@ fn is_untyped_num_expr(ast &Ast, node UInt32) Bool {
 	return false
 }
 
-fn check_binary(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
+fn check_binary(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	op := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
 	lhs_ast := ast.extra[ex]
@@ -10136,7 +10137,7 @@ fn check_binary(var cx Checker, ast &Ast, node UInt32, span Span) UInt32 {
 }
 
 fn check_var_expr(
-	var cx Checker, ast &Ast, arg_ast, expected_ty UInt32, label &String, span Span
+	var cx &Checker, ast &Ast, arg_ast, expected_ty UInt32, label &String, span Span
 ) UInt32 {
 	ptr_h := check_lvalue_ptr(cx, ast, arg_ast, ast.span(arg_ast).clone())
 
@@ -10210,7 +10211,7 @@ fn bytes_argument_ok(cx &Checker, ty UInt32) Bool {
 }
 
 // A map literal; `expected` is the map type it is written for, or TY_ERROR.
-fn check_map_lit(var cx Checker, ast &Ast, node, expected UInt32, span Span) UInt32 {
+fn check_map_lit(var cx &Checker, ast &Ast, node, expected UInt32, span Span) UInt32 {
 	ex := ast.lhs(node).to_int()
 	cnt := ast.rhs(node).to_int()
 	if cnt == 0 {
@@ -10299,7 +10300,7 @@ fn check_map_lit(var cx Checker, ast &Ast, node, expected UInt32, span Span) UIn
 // `check_expr` with the type the context expects. Most shapes end in `check_expr`, which
 // records the node; the ones that return early (a call, a lambda, a map literal, an
 // `if`) are recorded here, so the typed lint rules find the node of every expression.
-export fn check_expr_expected(var cx Checker, ast &Ast, node, expected UInt32) UInt32 {
+export fn check_expr_expected(var cx &Checker, ast &Ast, node, expected UInt32) UInt32 {
 	hid := check_expr_expected_inner(cx, ast, node, expected)
 	if (
 		hid != HIR_NONE and node != AST_NONE and not cx.in_interpolation
@@ -10310,7 +10311,7 @@ export fn check_expr_expected(var cx Checker, ast &Ast, node, expected UInt32) U
 	return hid
 }
 
-fn check_expr_expected_inner(var cx Checker, ast &Ast, node, expected UInt32) UInt32 {
+fn check_expr_expected_inner(var cx &Checker, ast &Ast, node, expected UInt32) UInt32 {
 	if node == AST_NONE { return check_expr(cx, ast, node) }
 	if ast.tag(node) == NK_CALL {
 		return check_call(cx, ast, node, ast.span(node).clone(), expected)
@@ -10604,7 +10605,7 @@ fn caller_display_fn(name &String) String {
 }
 
 fn eval_lazy_default(
-	var cx Checker, decl_mod_id Int, decl_node UInt32, is_struct Bool, slot_idx Int,
+	var cx &Checker, decl_mod_id Int, decl_node UInt32, is_struct Bool, slot_idx Int,
 	pty UInt32, span Span
 ) UInt32 {
 	if decl_node == AST_NONE or decl_mod_id < 0 or decl_mod_id >= cx.mod_asts.length() {
@@ -10694,7 +10695,7 @@ type ResolvedCallArgs {
 }
 
 fn wrap_arg_pre(
-	var cx Checker, expr UInt32, pre &List[UInt32], span Span,
+	var cx &Checker, expr UInt32, pre &List[UInt32], span Span,
 	try_defs &List[UInt32] = []
 ) UInt32 {
 	if pre.is_empty() and try_defs.is_empty() { return expr }
@@ -10728,7 +10729,7 @@ fn wrap_arg_pre(
 }
 
 fn check_call_lambda_arg(
-	var cx Checker, ast &Ast, val_ast, pty UInt32, escaping Bool, span Span
+	var cx &Checker, ast &Ast, val_ast, pty UInt32, escaping Bool, span Span
 ) UInt32 {
 	prev_esc := cx.escaping_lambda
 	if escaping { cx.escaping_lambda = true }
@@ -10739,7 +10740,7 @@ fn check_call_lambda_arg(
 }
 
 fn resolve_call_args(
-	var cx Checker, ast &Ast, ex Int, param_names &List[String],
+	var cx &Checker, ast &Ast, ex Int, param_names &List[String],
 	param_types &List[UInt32], param_is_var &List[Bool], param_defaults &List[UInt32],
 	skip Int, callee_name &String, span Span, decl_mod_id Int = -1,
 	decl_node UInt32 = AST_NONE, is_struct Bool = false,
@@ -11124,7 +11125,7 @@ fn resolve_call_args(
 }
 
 fn check_call(
-	var cx Checker, ast &Ast, node UInt32, span Span, expected_ret UInt32 = TY_ERROR
+	var cx &Checker, ast &Ast, node UInt32, span Span, expected_ret UInt32 = TY_ERROR
 ) UInt32 {
 	name := ast.strings.get(ast.lhs(node)).clone()
 	ex := ast.rhs(node).to_int()
@@ -11725,7 +11726,7 @@ fn check_call(
 	return wrap_arg_pre(cx, call_h, res.pre, span, res.try_defs)
 }
 
-fn emit_bytes_index(var cx Checker, target, idx UInt32, span Span) UInt32 {
+fn emit_bytes_index(var cx &Checker, target, idx UInt32, span Span) UInt32 {
 	tag_n := cx.hir.tags.length()
 	b_id := cx.declare_temp(f"__bi_b_{tag_n}", TY_BYTES, false)
 	i_id := cx.declare_temp(f"__bi_i_{tag_n}", TY_INT, false)
@@ -11761,7 +11762,7 @@ fn emit_bytes_index(var cx Checker, target, idx UInt32, span Span) UInt32 {
 // address of its own, so copy it out, set the element, and store the row back. The
 // outer index is evaluated once.
 fn assign_nested_c_array(
-	var cx Checker, ast &Ast, target, raw_rhs UInt32, span Span
+	var cx &Checker, ast &Ast, target, raw_rhs UInt32, span Span
 ) UInt32 {
 	row_ast := ast.lhs(target)
 	outer_ptr := check_lvalue_ptr(cx, ast, ast.lhs(row_ast), span.clone())
@@ -11805,7 +11806,7 @@ fn assign_nested_c_array(
 }
 
 fn check_index_value(
-	var cx Checker, ast &Ast, lhs_ast, rhs_ast, target, idx UInt32, span Span
+	var cx &Checker, ast &Ast, lhs_ast, rhs_ast, target, idx UInt32, span Span
 ) UInt32 {
 	tty := cx.hir.ty(target)
 
@@ -11857,7 +11858,7 @@ fn check_index_value(
 	return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 }
 
-fn emit_map_index(var cx Checker, target, tty, idx UInt32, span Span) UInt32 {
+fn emit_map_index(var cx &Checker, target, tty, idx UInt32, span Span) UInt32 {
 	kt := cx.map_key(tty)
 	vt := cx.map_val(tty)
 	kh := coerce_expr(cx, idx, kt, span.clone())
@@ -11954,7 +11955,7 @@ fn written_start(ast &Ast, expr UInt32) UInt32 {
 // The fix for `x.ok_or(cause)` on a nullable, which is `ok_or(x, cause)`: the written
 // receiver and argument texts are moved, so a receiver of any shape stays as written.
 fn attach_ok_or_fix(
-	var cx Checker, file, recv_start, name_start, call_end UInt32
+	var cx &Checker, file, recv_start, name_start, call_end UInt32
 ) Void {
 	if file.to_int() >= cx.sources.length() { return }
 
@@ -12007,7 +12008,7 @@ fn column_at(cx &Checker, file, offset UInt32) Int {
 // Synthesizes concrete wrapper functions (`__iface_bi_<cty>_<isid>_<mi>`) for built-in
 // methods called through interface vtables (e.g. `List[Int]` boxed into an interface
 // requiring `sorted`, `take`, `reversed`, `clone`, etc.).
-export fn synthesize_pending_iface_boxes(var cx Checker) Void {
+export fn synthesize_pending_iface_boxes(var cx &Checker) Void {
 	var pos = 0
 
 	while pos + 1 < cx.pending_iface_boxes.length() {

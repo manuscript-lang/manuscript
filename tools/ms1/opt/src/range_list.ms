@@ -190,7 +190,7 @@ fn holds(st &List[Interval], k Int) Bool => st[k].lo == 1 and st[k].hi == 1
 
 // Applies instruction `ii`, a store or a drop, to the facts in `st`: it clears the
 // facts on the local it writes, and a store the scan marked sets its equality.
-export fn apply_writes(f &MirFunc, ii Int, fr &Frame, var st List[Interval]) Void {
+export fn apply_writes(f &MirFunc, ii Int, fr &Frame, var st &List[Interval]) Void {
 	loc := f.a[ii].to_int()
 	facts := fr.lf.facts
 
@@ -211,7 +211,7 @@ export fn apply_writes(f &MirFunc, ii Int, fr &Frame, var st List[Interval]) Voi
 
 // Sets the fact block `b`'s branch proves on the edge to its then block, in `out`, the
 // state at the end of the block.
-export fn set_edge_fact(b Int, fr &Frame, var out List[Interval]) Void {
+export fn set_edge_fact(b Int, fr &Frame, var out &List[Interval]) Void {
 	k := fr.lf.edge_of[b]
 	if k < 0 { return }
 

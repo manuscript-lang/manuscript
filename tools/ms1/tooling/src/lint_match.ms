@@ -13,7 +13,7 @@ ALLOWANCE String := "// manuscript:allow-nested-match "
 MESSAGE String := "Nested match obscures control flow; bind the outer payload with an early exit, use a compatible trailing '?', or call a small helper"
 
 // The offsets of the matches nested in another match, in walk order.
-fn nested_matches(ast &Ast, id UInt32, depth Int, var out List[UInt32]) Void {
+fn nested_matches(ast &Ast, id UInt32, depth Int, var out &List[UInt32]) Void {
 	if id == AST_NONE { return }
 
 	is_match := ast.tag(id) == NK_MATCH

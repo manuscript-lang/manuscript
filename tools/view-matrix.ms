@@ -156,7 +156,7 @@ fn say(text String) Void {
 
 // A combination the checker rejected: only a checker rule may do it; a program that
 // does not parse is this tool's bug.
-fn rejection(var tally Tally, name, why, filter &String) Void {
+fn rejection(var tally &Tally, name, why, filter &String) Void {
 	tally.rejected += 1
 
 	if why.contains(": parse:") {
@@ -173,7 +173,7 @@ type Built {
 }
 
 // One accepted program in one build: it must print the expected text.
-fn run_build(built &Built, build &String, var tally Tally) Void {
+fn run_build(built &Built, build &String, var tally &Tally) Void {
 	tally.checked += 1
 
 	ran := run(
@@ -206,7 +206,7 @@ type Setup {
 
 // One combination: generate it, let the checker judge it, and run what it accepts.
 fn run_combination(
-	setup &Setup, o &Operation, source &Source, stomp &Stomp, var tally Tally
+	setup &Setup, o &Operation, source &Source, stomp &Stomp, var tally &Tally
 ) Void {
 	name := f"{o.name}_{source.name}_{stomp.name}"
 	if setup.filter != "" and not name.contains(setup.filter) { return }

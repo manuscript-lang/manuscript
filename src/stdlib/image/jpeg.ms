@@ -281,7 +281,7 @@ fn JpegDecoder.scan_members(data &Bytes, body, ns UInt) JpegScanHeader! {
 
 // Reads a progressive scan's spectral selection and approximation bits at `tail`.
 fn var JpegDecoder.read_spectral(
-	data &Bytes, tail UInt, var head JpegScanHeader
+	data &Bytes, tail UInt, var head &JpegScanHeader
 ) Void! {
 	if not self.progressive { return ok(void) }
 
@@ -371,7 +371,7 @@ fn var JpegDecoder.ready_member(head &JpegScanHeader, m UInt) Void! {
 
 // Handles a restart point: drops the partial byte, consumes the RSTn marker, and resets
 // the predictions.
-fn var JpegDecoder.restart_at(data &Bytes, var bits JpegBits) Void! {
+fn var JpegDecoder.restart_at(data &Bytes, var bits &JpegBits) Void! {
 	bits.count = 0
 	bits.acc = 0
 	if bits.pos + 1 >= data.length() or data.get(bits.pos).to_uint64() != 255 {
@@ -390,7 +390,7 @@ fn var JpegDecoder.restart_at(data &Bytes, var bits JpegBits) Void! {
 
 // Decodes the blocks of the scan's unit (MCU, or lone-component block) at (`ux`, `uy`).
 fn var JpegDecoder.decode_unit(
-	data &Bytes, var bits JpegBits, head &JpegScanHeader, ux, uy UInt
+	data &Bytes, var bits &JpegBits, head &JpegScanHeader, ux, uy UInt
 ) Void {
 	single := head.scan.members.length() == 1
 
@@ -414,7 +414,7 @@ fn var JpegDecoder.decode_unit(
 
 // Decodes `units` units in `across` columns, honoring restart intervals.
 fn var JpegDecoder.decode_units(
-	data &Bytes, var bits JpegBits, head &JpegScanHeader, units, across UInt
+	data &Bytes, var bits &JpegBits, head &JpegScanHeader, units, across UInt
 ) Void! {
 	for step in 0..units {
 		if self.restart > 0 and step > 0 and step % self.restart == 0 {

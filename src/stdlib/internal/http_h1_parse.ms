@@ -173,7 +173,7 @@ export fn header_kind(hold raw &Bytes, pos, nlen UInt) Int {
 	return 0
 }
 
-fn note_host(vpos, vlen UInt, var res H1ParseRawResult) Void {
+fn note_host(vpos, vlen UInt, var res &H1ParseRawResult) Void {
 	res.hosts += 1
 	if res.hosts > 1 { return }
 
@@ -181,7 +181,7 @@ fn note_host(vpos, vlen UInt, var res H1ParseRawResult) Void {
 	res.host_len = vlen
 }
 
-fn note_connection(hold raw &Bytes, vpos, vlen UInt, var res H1ParseRawResult) Void {
+fn note_connection(hold raw &Bytes, vpos, vlen UInt, var res &H1ParseRawResult) Void {
 	if has_token_ci(raw, vpos, vlen, "close") { res.has_close = true }
 	if has_token_ci(raw, vpos, vlen, "keep-alive") { res.has_keep_alive = true }
 	if has_token_ci(raw, vpos, vlen, "upgrade") { res.has_upgrade = true }
@@ -189,7 +189,7 @@ fn note_connection(hold raw &Bytes, vpos, vlen UInt, var res H1ParseRawResult) V
 
 // Records what the header `kind` (see `header_kind`) with this value implies.
 export fn note_header(
-	hold raw &Bytes, kind Int, vpos, vlen UInt, var res H1ParseRawResult
+	hold raw &Bytes, kind Int, vpos, vlen UInt, var res &H1ParseRawResult
 ) Void {
 	if kind == 1 { note_host(vpos, vlen, res) }
 	if kind == 2 { note_connection(raw, vpos, vlen, res) }
@@ -204,7 +204,7 @@ export fn note_header(
 // Rewrites every group name in the blob to canonical case ("content-type" becomes
 // "Content-Type").
 fn canonicalize_raw_groups(
-	var blob BytesBuilder, hold groups &List[UInt], gc UInt
+	var blob &BytesBuilder, hold groups &List[UInt], gc UInt
 ) Void {
 	var g UInt = 0
 
@@ -241,7 +241,7 @@ fn raw_vals_valid_utf8(hold bv &Bytes, hold vals &List[UInt], vc UInt) Bool {
 }
 
 fn set_request_line(
-	var res H1ParseRawResult, hold raw &Bytes, mend, tend UInt, minor Int
+	var res &H1ParseRawResult, hold raw &Bytes, mend, tend UInt, minor Int
 ) Void {
 	res.minor = minor
 	res.method_len = mend
@@ -250,7 +250,7 @@ fn set_request_line(
 	res.target_len = tend - mend - 1
 }
 
-fn mark_complete(var res H1ParseRawResult, used UInt, text Bool) Void {
+fn mark_complete(var res &H1ParseRawResult, used UInt, text Bool) Void {
 	res.state = H1_PARSE_COMPLETE
 	res.used = used
 	res.text = text
@@ -325,7 +325,7 @@ fn var RawScan.first_line(hold raw &Bytes) Bool {
 }
 
 // Completes the parse: the blob takes a copy of the head with canonical names.
-fn var RawScan.finish(hold raw &Bytes, used UInt, var rh H1RawHdrs) Bool {
+fn var RawScan.finish(hold raw &Bytes, used UInt, var rh &H1RawHdrs) Bool {
 	rh.blob.clear()
 	rh.blob.append_bytes(raw.view(0, used))
 	if not self.all_canon { canonicalize_raw_groups(rh.blob, rh.groups, rh.gc) }
@@ -346,7 +346,7 @@ fn var RawScan.blank_len(hold raw &Bytes) UInt? {
 }
 
 // Reads the next line of the head: a header, or the empty line ending it.
-fn var RawScan.next_line(hold raw &Bytes, var rh H1RawHdrs) Void {
+fn var RawScan.next_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
 	if self.pos >= self.len {
 		self.stalled()
 		return
@@ -431,7 +431,7 @@ fn var RawScan.scan_value(hold raw &Bytes, from UInt) UInt? {
 }
 
 // Reads one header line at `pos` into the store.
-fn var RawScan.header_line(hold raw &Bytes, var rh H1RawHdrs) Void {
+fn var RawScan.header_line(hold raw &Bytes, var rh &H1RawHdrs) Void {
 	colon0 := self.scan_name(raw)
 	if colon0 == null { return }
 
@@ -465,7 +465,7 @@ fn var RawScan.header_line(hold raw &Bytes, var rh H1RawHdrs) Void {
 	self.pos = lnl + 1
 }
 
-fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var rh H1RawHdrs) H1ParseRawResult {
+fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var rh &H1RawHdrs) H1ParseRawResult {
 	len := raw.length()
 	limit := if max_header > 0 { max_header } else { I64_MAX }
 	if len > MAX_H1_BUF and len >= limit { return bad_raw(431, TOO_LARGE) }
@@ -485,7 +485,7 @@ fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var rh H1RawHdrs) H1P
 	return s.res
 }
 
-export fn h1_parse_request_raw(hold raw &Bytes, max_header UInt, var rh H1RawHdrs) H1ParseRawResult {
+export fn h1_parse_request_raw(hold raw &Bytes, max_header UInt, var rh &H1RawHdrs) H1ParseRawResult {
 	len := raw.length()
 	if len == 0 { return partial_raw() }
 

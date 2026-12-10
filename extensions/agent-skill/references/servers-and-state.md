@@ -19,7 +19,7 @@ import (
 )
 
 // The one owner of the tally: it reads events until every writer has closed.
-fn tally(var hits ReadStream[String]) Map[String, Int]! {
+fn tally(var hits &ReadStream[String]) Map[String, Int]! {
     var counts = Map[String, Int]()
     for path in hits {
         counts[path] = counts.get_or(path, 0) + 1

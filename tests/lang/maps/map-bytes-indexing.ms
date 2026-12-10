@@ -6,7 +6,7 @@ fn total(scores &Map[String, Int]) Int {
 	return scores["a"] + scores["b"]
 }
 
-fn sizes(var table Map[Int, String]) UInt {
+fn sizes(var table &Map[Int, String]) UInt {
 	table[1] = "one"
 	return table[1].length()
 }

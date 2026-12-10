@@ -147,14 +147,14 @@ export fn pipe_close_reader(pipe Int) Void {
 // -1 when a read limit or deadline passed, -2 when the task was cancelled.
 export extern fn msrt_fd_wait(fd, events Int) Int
 
-export extern fn msrt_fd_prep(fd, flags Int, var file_left UInt) Int
+export extern fn msrt_fd_prep(fd, flags Int, var file_left &UInt) Int
 
 export extern fn msrt_fd_read_step(
-	fd Int, cap UInt, check_ready Bool, var out Bytes, var err String
+	fd Int, cap UInt, check_ready Bool, var out &Bytes, var err &String
 ) Int
 
 export extern fn msrt_fd_write_step(
-	fd Int, hold data Bytes, start UInt, var err String
+	fd Int, hold data Bytes, start UInt, var err &String
 ) Int
 
 export extern fn msrt_fd_close(fd Int) Void

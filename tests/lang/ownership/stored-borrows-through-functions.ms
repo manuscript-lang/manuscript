@@ -32,7 +32,7 @@ fn wrap(hold big &Big) Holder {
 	return holder
 }
 
-fn add(var out List[&Big], hold big &Big) Void {
+fn add(var out &List[&Big], hold big &Big) Void {
 	out.append(big)
 }
 

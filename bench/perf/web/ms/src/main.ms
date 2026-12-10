@@ -111,7 +111,7 @@ fn write_and_read(path &String, payload &Bytes) Bytes! {
 }
 
 // The benchmark endpoints.
-fn make_handler(dir &String) fn(var HttpExchange) Void! {
+fn make_handler(dir &String) fn(var &HttpExchange) Void! {
 	var text = "0123456789abcdef"
 	var i = 0
 

@@ -13,16 +13,16 @@ type Holder {
 	reader Reader
 }
 
-fn put(var reader Reader, id Int, key &String, value Int) Void {
+fn put(var reader &Reader, id Int, key &String, value Int) Void {
 	reader.entries[id].add(key.clone(), value)
 }
 
-fn grow(var holder Holder, name &String) Void {
+fn grow(var holder &Holder, name &String) Void {
 	holder.reader.names.append(name.clone())
 	holder.reader.entries.append(Map[String, Int]())
 }
 
-fn put_list(var maps List[Map[String, Int]], id Int) Void {
+fn put_list(var maps &List[Map[String, Int]], id Int) Void {
 	maps[id].add("k", 1)
 }
 

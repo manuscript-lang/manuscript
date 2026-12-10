@@ -36,7 +36,7 @@ TABLE_ABI_VERSION Int := 2
 TABLE_ABI_SCOPES Int := 3
 NO_FILE Int := 4294967295
 
-fn put_u32(var blob List[UInt8], at, v Int) Void {
+fn put_u32(var blob &List[UInt8], at, v Int) Void {
 	var rest = v
 
 	for k in 0..4 {
@@ -45,7 +45,7 @@ fn put_u32(var blob List[UInt8], at, v Int) Void {
 	}
 }
 
-fn put_u64(var blob List[UInt8], at, v Int) Void {
+fn put_u64(var blob &List[UInt8], at, v Int) Void {
 	put_u32(blob, at, v % 4294967296)
 	put_u32(blob, at + 4, v / 4294967296)
 }
@@ -69,7 +69,7 @@ fn line_of(module &MirModule, file, offset UInt32) Int {
 	return lo + 1
 }
 
-fn intern(var strings List[UInt8], text &String) Int {
+fn intern(var strings &List[UInt8], text &String) Int {
 	at := strings.length()
 	raw := text.view_bytes()
 	for k in 0..raw.length() {

@@ -44,7 +44,7 @@ COUNT := 1_000_000
 RATIO := 3.141_592e-2
 PRICE := 1_000.50_25E+2d
 
-fn syntax(var items List[Int], doc &Document, state &State) Int {
+fn syntax(var items &List[Int], doc &Document, state &State) Int {
 	from := 1
 	as := from
 	borrowed := doc.value

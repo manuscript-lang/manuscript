@@ -48,14 +48,14 @@ fn read_u64_le(data &Bytes, at Int) Int {
 	return read_u32_le(data, at) + read_u32_le(data, at + 4) * 4294967296
 }
 
-fn push_u32_le(var b BytesBuilder, val Int) Void {
+fn push_u32_le(var b &BytesBuilder, val Int) Void {
 	b.append((val % 256).to_uint8() or 0)
 	b.append(((val / 256) % 256).to_uint8() or 0)
 	b.append(((val / 65536) % 256).to_uint8() or 0)
 	b.append(((val / 16777216) % 256).to_uint8() or 0)
 }
 
-fn push_zeros(var b BytesBuilder, count Int) Void {
+fn push_zeros(var b &BytesBuilder, count Int) Void {
 	for _i in 0..count {
 		b.append(0)
 	}

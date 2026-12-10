@@ -16,15 +16,15 @@ interface Reverse {
 
 fn Box[fn(Int) Int].forward() Int => 1
 
-fn Box[fn(var Int) Int].forward() Int => 2
+fn Box[fn(var &Int) Int].forward() Int => 2
 
-fn Box[fn(var Int) Int].reverse() Int => 4
+fn Box[fn(var &Int) Int].reverse() Int => 4
 
 fn Box[fn(Int) Int].reverse() Int => 3
 
 fn identity(value Int) Int => value
 
-fn increment(var value Int) Int {
+fn increment(var value &Int) Int {
 	value += 1
 	return value
 }
@@ -35,7 +35,7 @@ fn reverse[T Reverse](value &T) Int => value.reverse()
 
 test "callback modes select their exact implementation in either declaration order" {
 	plain := Box[fn(Int) Int](identity)
-	changing := Box[fn(var Int) Int](increment)
+	changing := Box[fn(var &Int) Int](increment)
 	expect_equal(plain.forward(), 1)?
 	expect_equal(changing.forward(), 2)?
 	expect_equal(plain.reverse(), 3)?
@@ -48,7 +48,7 @@ test "callback modes select their exact implementation in either declaration ord
 
 test "interface views and method values retain exact callback identity" {
 	plain := Box[fn(Int) Int](identity)
-	changing := Box[fn(var Int) Int](increment)
+	changing := Box[fn(var &Int) Int](increment)
 	first Forward := plain
 	second Forward := changing
 	third Reverse := plain

@@ -35,7 +35,7 @@ export type Parser[V Clonable, B Build[V]] {
 // Records an anchor and the size of its value so aliases can be charged before they are
 // copied.
 export fn define_anchor[V Clonable, B Build[V]](
-	var p Parser[V, B], name &String, value &V
+	var p &Parser[V, B], name &String, value &V
 ) Void {
 	p.anchors.add(name.clone(), value.clone())
 	p.ctx.sizes.add(name.clone(), p.build.size(value))
@@ -43,7 +43,7 @@ export fn define_anchor[V Clonable, B Build[V]](
 
 // Adds the entries a `<<` merge of `value` brings in to `target`, unless it has them.
 export fn merge_into[V Clonable, B Build[V]](
-	p &Parser[V, B], line UInt, column Int, var target Map[String, V], value &V
+	p &Parser[V, B], line UInt, column Int, var target &Map[String, V], value &V
 ) Void! {
 	source := p.build.merge_source(line, column, value)?
 	for entry in source {

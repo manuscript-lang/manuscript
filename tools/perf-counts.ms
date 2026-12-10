@@ -142,7 +142,7 @@ type Gate {
 }
 
 // Compares `now` with the committed count of `name`, printing the verdict.
-fn compare(var gate Gate, name &String, now, before Int) Void {
+fn compare(var gate &Gate, name &String, now, before Int) Void {
 	if before == 0 {
 		say(f"{name}: {now} (no committed count)\n")
 		if not gate.update { gate.failures += 1 }
@@ -165,7 +165,7 @@ fn compare(var gate Gate, name &String, now, before Int) Void {
 
 // Builds and counts one target, then compares it.
 fn check_target(
-	var gate Gate, ms, scratch &String, target &List[String], known &Map[String, Int]
+	var gate &Gate, ms, scratch &String, target &List[String], known &Map[String, Int]
 ) Void {
 	name := target[0].clone()
 	binary := f"{scratch}/{name}"

@@ -43,7 +43,7 @@ import (
 // A single-line or flow value. A plain scalar needs no character scan: only its trimmed
 // text and a count.
 fn inline_value[V Clonable, B Build[V]](
-	var p Parser[V, B], text &String, depth UInt, props &NodeProps, parent Int
+	var p &Parser[V, B], text &String, depth UInt, props &NodeProps, parent Int
 ) V! {
 	if plain_only(text) {
 		count(p.ctx, depth)?
@@ -65,7 +65,7 @@ fn inline_value[V Clonable, B Build[V]](
 // The value of a node with no content on its own line: the block nested under it, or
 // null (an empty string for a `!!str` node).
 fn nested_node[V Clonable, B Build[V]](
-	var p Parser[V, B], props &NodeProps, slot &Slot
+	var p &Parser[V, B], props &NodeProps, slot &Slot
 ) V! {
 	next := nested_indent(p.ctx, props, slot)?
 	if next >= 0 {
@@ -83,7 +83,7 @@ fn nested_node[V Clonable, B Build[V]](
 // nested block. Standalone plain scalars may continue at their header column, but block
 // scalars measure content from their containing collection (column zero at the root).
 fn node_content[V Clonable, B Build[V]](
-	var p Parser[V, B], props &NodeProps, slot &Slot
+	var p &Parser[V, B], props &NodeProps, slot &Slot
 ) V! {
 	if props.lead == 124 or props.lead == 62 {
 		count(p.ctx, slot.depth)?
@@ -105,7 +105,7 @@ fn node_content[V Clonable, B Build[V]](
 }
 
 fn block_value[V Clonable, B Build[V]](
-	var p Parser[V, B], text &String, slot &Slot
+	var p &Parser[V, B], text &String, slot &Slot
 ) V! {
 	props := node_props(p.ctx, text, slot.column)?
 	result := node_content(p, props, slot)?
@@ -115,7 +115,7 @@ fn block_value[V Clonable, B Build[V]](
 
 // Reads the `- ` entries at column `base` into `values`.
 fn sequence_items[V Clonable, B Build[V]](
-	var p Parser[V, B], var values List[V], base Int, depth UInt
+	var p &Parser[V, B], var values &List[V], base Int, depth UInt
 ) Void! {
 	while p.ctx.index < p.ctx.lines.length() {
 		head := sequence_head(p.ctx, base)?
@@ -138,7 +138,7 @@ fn sequence_items[V Clonable, B Build[V]](
 // The value of a run of compact sequence indicators (`- - x`): one nested sequence per
 // indicator, each holding the one inside it first.
 fn nested_sequences[V Clonable, B Build[V]](
-	var p Parser[V, B], chain &List[UInt], depth UInt
+	var p &Parser[V, B], chain &List[UInt], depth UInt
 ) V! {
 	chain_open(p.ctx, chain, depth)?
 
@@ -167,7 +167,7 @@ type ExplicitEntry[V] {
 // The name an explicit `? key` line gives its entry: the scalar text, or empty when the
 // key is absent. The key must be a scalar.
 fn explicit_name[V Clonable, B Build[V]](
-	var p Parser[V, B], key &ExplicitPart, base Int, depth UInt
+	var p &Parser[V, B], key &ExplicitPart, base Int, depth UInt
 ) String! {
 	p.ctx.index += 1
 
@@ -185,7 +185,9 @@ fn explicit_name[V Clonable, B Build[V]](
 }
 
 // The value of an explicit `: value` line, or null when the line is not there.
-fn explicit_value[V Clonable, B Build[V]](var p Parser[V, B], base Int, depth UInt) V! {
+fn explicit_value[V Clonable, B Build[V]](
+	var p &Parser[V, B], base Int, depth UInt
+) V! {
 	part := explicit_value_part(p.ctx, base)
 	if not part.found { return ok(p.build.null_value()) }
 
@@ -204,7 +206,7 @@ fn explicit_value[V Clonable, B Build[V]](var p Parser[V, B], base Int, depth UI
 // One `? key` and `: value` pair of a block mapping, either part optional. The key must
 // be a scalar; a missing value is null and a missing key is the empty string.
 fn explicit_entry[V Clonable, B Build[V]](
-	var p Parser[V, B], base Int, depth UInt
+	var p &Parser[V, B], base Int, depth UInt
 ) ExplicitEntry[V]! {
 	var name = ""
 	key := explicit_key_part(p.ctx)?
@@ -227,7 +229,7 @@ fn alias_key[V Clonable, B Build[V]](p &Parser[V, B], name &String) String! {
 
 // Reads one `key: value` line of a block mapping into `values`.
 fn mapping_entry[V Clonable, B Build[V]](
-	var p Parser[V, B], var values Map[String, V], var seen Set[String],
+	var p &Parser[V, B], var values &Map[String, V], var seen &Set[String],
 	head &MappingHead, depth UInt
 ) Void! {
 	key := key_head(p.ctx, head)?
@@ -255,7 +257,7 @@ fn mapping_entry[V Clonable, B Build[V]](
 }
 
 // Reads a block mapping whose entries sit at column `base`.
-fn mapping[V Clonable, B Build[V]](var p Parser[V, B], base Int, depth UInt) V! {
+fn mapping[V Clonable, B Build[V]](var p &Parser[V, B], base Int, depth UInt) V! {
 	count(p.ctx, depth)?
 
 	var values = Map[String, V]()
@@ -289,7 +291,7 @@ fn mapping[V Clonable, B Build[V]](var p Parser[V, B], base Int, depth UInt) V! 
 // may continue at the same indentation, and measures block scalar content from
 // `scalar_base`.
 export fn block[V Clonable, B Build[V]](
-	var p Parser[V, B], base Int, depth UInt, scalar_base Int,
+	var p &Parser[V, B], base Int, depth UInt, scalar_base Int,
 	mapping_value Bool = false
 ) V! {
 	skip(p.ctx)

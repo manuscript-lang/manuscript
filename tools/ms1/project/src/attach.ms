@@ -259,7 +259,7 @@ fn read_package(id, manifest_file &String) PackageManifest! {
 }
 
 // Reads and checks one locked copy, and wires its own dependencies.
-fn load_copy(var wiring Wiring, id &String, entry &LockEntry) Package! {
+fn load_copy(var wiring &Wiring, id &String, entry &LockEntry) Package! {
 	directory := join([wiring.cache.clone(), entry.sha256.clone()])
 	if not exists(directory.clone()).get_or(false) {
 		return error(Error(
@@ -292,7 +292,7 @@ fn load_copy(var wiring Wiring, id &String, entry &LockEntry) Package! {
 }
 
 // Loads the workspace member at `directory` once and returns its id.
-fn load_member(var wiring Wiring, alias, directory &String) String! {
+fn load_member(var wiring &Wiring, alias, directory &String) String! {
 	workspace := wiring.workspace
 	if workspace == null {
 		return error(Error(
@@ -331,7 +331,7 @@ fn load_member(var wiring Wiring, alias, directory &String) String! {
 }
 
 fn wire_url(
-	var wiring Wiring, var deps Map[String, String], scope &PackageManifest,
+	var wiring &Wiring, var deps &Map[String, String], scope &PackageManifest,
 	dependency &Dependency, asker &String
 ) Void! {
 	entry := locked_for(wiring, dependency)
@@ -355,7 +355,7 @@ fn wire_url(
 // Wires every dependency of `scope`: its source directories land in the scope's entry
 // of
 // `wiring.scopes`.
-fn wire(var wiring Wiring, scope &PackageManifest, asker &String) Void! {
+fn wire(var wiring &Wiring, scope &PackageManifest, asker &String) Void! {
 	if wiring.chain.length() >= MAX_DEPTH {
 		return error(Error(f"packages nest more than {MAX_DEPTH} deep at {asker}"))
 	}

@@ -316,7 +316,7 @@ fn var Resolver.walk(node UInt32) Void {
 }
 
 // The names a pattern binds: the identifiers inside the parentheses of a case pattern.
-fn Resolver.bindings(pattern UInt32, inside Bool, var out List[UInt32]) Void {
+fn Resolver.bindings(pattern UInt32, inside Bool, var out &List[UInt32]) Void {
 	if pattern == 0 { return }
 
 	tag := self.ast.tag(pattern)

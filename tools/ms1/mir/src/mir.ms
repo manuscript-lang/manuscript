@@ -557,7 +557,7 @@ export fn is_iface_thunk(name &String) Bool {
 // Removes instruction `i` from the function: its opcode becomes 0 and its operands go
 // with it, so a dead instruction carries nothing (a callee index, an extra slot) that
 // would make equal code differ from one build to the next.
-export fn kill_inst(var f MirFunc, i Int) Void {
+export fn kill_inst(var f &MirFunc, i Int) Void {
 	if f.ops[i] == MOP_IFACE_CALL {
 		slot := f.b[i].to_int() + 1
 		if slot < f.extra.length() { f.extra[slot] = 0 }

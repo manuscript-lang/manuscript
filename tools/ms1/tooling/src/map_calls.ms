@@ -82,14 +82,14 @@ export fn declared_at(model &MapModel, file &String, offset Int) Int {
 	return -1
 }
 
-fn add_unique(var list List[String], value &String) Void {
+fn add_unique(var list &List[String], value &String) Void {
 	if not list.contains(value) { list.append(value.clone()) }
 }
 
 // Adds the calls the checker resolved to the facts of `model`. `paths` names each
 // module of `graph` as the facts do (empty for one outside the project).
 fn attach_calls(
-	var model MapModel, graph &ProjectGraph, hir &HirModule, paths &List[String]
+	var model &MapModel, graph &ProjectGraph, hir &HirModule, paths &List[String]
 ) Void {
 	var by_id = Map[UInt32, Int]()
 	for i in 0..hir.funcs.length() {
@@ -197,7 +197,7 @@ export fn interface_label(hir &HirModule, node Int) String {
 // for a built-in method (the checker records the resolved operation on its node), and
 // the node's type for a value built by a constructor (`Shape(1, 1)`, `Failure.Bad(..)`,
 // `ok(..)`). A method the project declares is a call edge instead.
-fn attach_operations(var model MapModel, hir &HirModule, paths &List[String]) Void {
+fn attach_operations(var model &MapModel, hir &HirModule, paths &List[String]) Void {
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
 		built := (
@@ -229,7 +229,7 @@ fn is_check_fact(f &MapFact) Bool => f.kind == "test" or f.kind == "bench"
 // every project callable it reaches. A test or bench has none: effects describe what
 // the program does when it runs, and they are not part of it (the C facts follow the
 // same rule).
-fn spread_effects(var model MapModel) Void {
+fn spread_effects(var model &MapModel) Void {
 	for i in 0..model.facts.length() {
 		var own = model.facts[i].effects.clone()
 		if is_check_fact(model.facts[i]) { continue }

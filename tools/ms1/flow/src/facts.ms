@@ -65,7 +65,7 @@ export type Facts {
 	extra_aliases Map[Int, List[UInt32]] = Map[Int, List[UInt32]]()
 }
 
-fn set_below(flow &Flow, var state List[UInt8], place UInt32, to UInt8) Void {
+fn set_below(flow &Flow, var state &List[UInt8], place UInt32, to UInt8) Void {
 	state[place.to_int()] = to
 	for child in flow.places.children[place.to_int()] {
 		set_below(flow, state, child, to)
@@ -75,7 +75,7 @@ fn set_below(flow &Flow, var state List[UInt8], place UInt32, to UInt8) Void {
 // Applies one event to the state of every place.
 export fn step(
 	flow &Flow, taken &Map[UInt32, Bool], alias &List[UInt32], soft &List[Bool],
-	var state List[UInt8], event &Event
+	var state &List[UInt8], event &Event
 ) Void {
 	if event.kind == FE_DEF or event.kind == FE_SET {
 		set_below(flow, state, event.place, ST_LIVE)
@@ -121,7 +121,7 @@ fn use_slot(flow &Flow, alias &List[UInt32], place UInt32) Int {
 fn first_of(a, b UInt32) UInt32 => if a < b { a } else { b }
 
 // Forgets the uses of `place` and of every field path below it.
-fn kill_below(flow &Flow, var row List[UInt32], place UInt32) Void {
+fn kill_below(flow &Flow, var row &List[UInt32], place UInt32) Void {
 	row[place.to_int()] = NO_USE
 	for child in flow.places.children[place.to_int()] {
 		kill_below(flow, row, child)
@@ -152,7 +152,7 @@ export fn overlap_use(flow &Flow, row &List[UInt32], place UInt32) UInt32 {
 
 // Applies one event, walking backward, to the earliest later use of each place.
 export fn back_step(
-	flow &Flow, alias &List[UInt32], var row List[UInt32], event &Event
+	flow &Flow, alias &List[UInt32], var row &List[UInt32], event &Event
 ) Void {
 	places := flow.places.count()
 
@@ -259,8 +259,8 @@ fn build_preds(flow &Flow) List[List[Int]] {
 }
 
 fn record_slot(
-	var stamp List[Int], var val List[UInt32], var touched List[Int], gen_id, slot Int,
-	node UInt32
+	var stamp &List[Int], var val &List[UInt32], var touched &List[Int], gen_id,
+	slot Int, node UInt32
 ) Void {
 	if stamp[slot] != gen_id {
 		stamp[slot] = gen_id
@@ -271,7 +271,7 @@ fn record_slot(
 }
 
 fn record_kill_below(
-	flow &Flow, var stamp List[Int], var val List[UInt32], var touched List[Int],
+	flow &Flow, var stamp &List[Int], var val &List[UInt32], var touched &List[Int],
 	gen_id Int, place UInt32
 ) Void {
 	idx := place.to_int()

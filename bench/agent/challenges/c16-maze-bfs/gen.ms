@@ -78,7 +78,7 @@ fn solve(s &String) String {
 
 fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn maze(var rnd Random, h, w UInt, p Float) String {
+fn maze(var rnd &Random, h, w UInt, p Float) String {
 	while true {
 		var g = List[List[String]]()
 

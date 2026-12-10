@@ -3,7 +3,7 @@
 // A loop over a map's keys reads key storage only: changing a value in place leaves the keys alone.
 import stdout from "@std/io/io.ms"
 
-fn bump(var n Int) Void {
+fn bump(var n &Int) Void {
 	n += 1
 }
 

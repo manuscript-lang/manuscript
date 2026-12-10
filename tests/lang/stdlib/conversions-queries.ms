@@ -9,7 +9,7 @@ type Counter {
 	calls Int
 }
 
-fn counted(var counter Counter) Counter {
+fn counted(var counter &Counter) Counter {
 	counter.calls += 1
 	return counter.clone()
 }

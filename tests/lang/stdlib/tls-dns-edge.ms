@@ -40,12 +40,12 @@ fn u16(b &Bytes, at UInt) UInt {
 	return b.get(at).to_uint64() * 256 + b.get(at + 1).to_uint64()
 }
 
-fn put_u16(var out BytesBuilder, v UInt) Void {
+fn put_u16(var out &BytesBuilder, v UInt) Void {
 	out.append(((v / 256) % 256).to_uint8() or 0)
 	out.append((v % 256).to_uint8() or 0)
 }
 
-fn put_u32(var out BytesBuilder, v UInt) Void {
+fn put_u32(var out &BytesBuilder, v UInt) Void {
 	out.append(((v / 16777216) % 256).to_uint8() or 0)
 	out.append(((v / 65536) % 256).to_uint8() or 0)
 	out.append(((v / 256) % 256).to_uint8() or 0)
@@ -90,7 +90,7 @@ fn encode_dns_name(name &String) Bytes {
 	return out.build()
 }
 
-fn append_rr(var out BytesBuilder, rtype UInt, rdata &Bytes) Void {
+fn append_rr(var out &BytesBuilder, rtype UInt, rdata &Bytes) Void {
 	// Compression pointer to question QNAME at byte 12 (0xC00C)
 	out.append(0xC0)
 	out.append(0x0C)
@@ -219,7 +219,7 @@ fn build_dns_reply(req &Bytes, via_tcp Bool) Bytes {
 }
 
 // ms: allow_effect std.clock.read
-fn serve_udp_until_quit(var udp DatagramSocket) Void! {
+fn serve_udp_until_quit(var udp &DatagramSocket) Void! {
 	while true {
 		dgram := udp.input.next()?
 		if dgram == null { break }
@@ -232,7 +232,7 @@ fn serve_udp_until_quit(var udp DatagramSocket) Void! {
 }
 
 // ms: allow_effect std.clock.read
-fn read_exact_tcp(var conn Connection, var buf BytesBuilder, need UInt) Bytes?! {
+fn read_exact_tcp(var conn &Connection, var buf &BytesBuilder, need UInt) Bytes?! {
 	while buf.length() < need {
 		chunk := conn.input.next()?
 		if chunk == null { return ok(null) }

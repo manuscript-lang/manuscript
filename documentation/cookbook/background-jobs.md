@@ -40,7 +40,7 @@ type Summary {
     jobs, total Int
 }
 
-fn work(var jobs ReadStream[Int]) Summary! {
+fn work(var jobs &ReadStream[Int]) Summary! {
     var summary = Summary(jobs: 0, total: 0)
 
     for job in jobs {

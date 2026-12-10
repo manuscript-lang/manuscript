@@ -27,7 +27,7 @@ fn make_zero_block() BytesBuilder {
 	return blk
 }
 
-fn put_string(var blk BytesBuilder, offset, field_length UInt, s &Bytes) Void {
+fn put_string(var blk &BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 	slen := s.length()
 	n := if slen < field_length { slen } else { field_length }
 	for i in 0..n {
@@ -46,7 +46,7 @@ fn put_string(var blk BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 	}
 }
 
-fn put_octal(var blk BytesBuilder, offset, field_length, val UInt) Void {
+fn put_octal(var blk &BytesBuilder, offset, field_length, val UInt) Void {
 	var digits List[UInt8] = []
 	var x = val
 
@@ -73,7 +73,7 @@ fn put_octal(var blk BytesBuilder, offset, field_length, val UInt) Void {
 	put_string(blk, offset, field_length, text.build())
 }
 
-fn finish_block(var blk BytesBuilder) Void {
+fn finish_block(var blk &BytesBuilder) Void {
 	for i in CHECKSUM_START..CHECKSUM_END {
 		blk.set(i, 32)
 	}
@@ -127,12 +127,12 @@ fn split_ustar(name &Bytes) SplitUstar? {
 	)
 }
 
-fn append_uint_decimal(var out BytesBuilder, value UInt) Void {
+fn append_uint_decimal(var out &BytesBuilder, value UInt) Void {
 	text := f"{value}".to_bytes()
 	out.append_bytes(text)
 }
 
-fn append_pax_record(var out BytesBuilder, key, value &Bytes) Void {
+fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 	base := key.length() + value.length() + 3
 	base_digits := f"{base}".to_bytes().length()
 	var size = base + base_digits
@@ -166,7 +166,7 @@ fn is_dots(seg &Bytes, count UInt) Bool {
 
 // Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the
 // one before it unless that is a `..` itself.
-fn push_segment(var stack List[Bytes], seg &Bytes) Void {
+fn push_segment(var stack &List[Bytes], seg &Bytes) Void {
 	if seg.is_empty() or is_dots(seg, 1) { return }
 
 	if (
@@ -181,7 +181,7 @@ fn push_segment(var stack List[Bytes], seg &Bytes) Void {
 }
 
 // Adds the segments of the slash-separated `part` to `stack`.
-fn push_segments(var stack List[Bytes], part &Bytes) Void {
+fn push_segments(var stack &List[Bytes], part &Bytes) Void {
 	var start UInt = 0
 
 	for i in 0..(part.length() + 1) {
@@ -246,13 +246,13 @@ fn append_ascii(s &Bytes, limit UInt) Bytes {
 	return out.build()
 }
 
-fn pad_block(var out BytesBuilder) Void {
+fn pad_block(var out &BytesBuilder) Void {
 	for ignored in 0..padding(out.length()) {
 		out.append(0)
 	}
 }
 
-fn common_fields(var blk BytesBuilder, mode, size UInt, flag Int, devices Bool) Void {
+fn common_fields(var blk &BytesBuilder, mode, size UInt, flag Int, devices Bool) Void {
 	put_octal(blk, 100, 8, mode)
 	put_octal(blk, 108, 8, 0)
 	put_octal(blk, 116, 8, 0)
@@ -276,7 +276,7 @@ fn common_fields(var blk BytesBuilder, mode, size UInt, flag Int, devices Bool) 
 	finish_block(blk)
 }
 
-fn raw_pax(var out BytesBuilder, name, data &Bytes) Void {
+fn raw_pax(var out &BytesBuilder, name, data &Bytes) Void {
 	var blk = make_zero_block()
 	put_string(blk, 0, NAME_FIELD, name)
 	common_fields(blk, 0, data.length(), TYPE_X_HEADER, false)
@@ -287,7 +287,7 @@ fn raw_pax(var out BytesBuilder, name, data &Bytes) Void {
 
 // Names the entry in `blk`: as ustar prefix and name when they fit, else as a name with
 // a PAX header (written to `out` first) that holds the full path.
-fn put_name(var out, blk BytesBuilder, name &Bytes) Void {
+fn put_name(var out, blk &BytesBuilder, name &Bytes) Void {
 	split := split_ustar(name)
 
 	if split != null {
@@ -319,7 +319,7 @@ fn pax_member_name(name &Bytes) Bytes {
 }
 
 export fn tar_write_entry(
-	var out BytesBuilder, name, data &Bytes, directory Bool
+	var out &BytesBuilder, name, data &Bytes, directory Bool
 ) Bool {
 	var size UInt = 0
 	if not directory { size = data.length() }
@@ -339,7 +339,7 @@ export fn tar_write_entry(
 	return true
 }
 
-export fn tar_finish(var out BytesBuilder) Void {
+export fn tar_finish(var out &BytesBuilder) Void {
 	for ignored in 0..(2 * BLOCK) {
 		out.append(0)
 	}

@@ -135,7 +135,7 @@ fn target_refused(status Int, reason String) H1Target {
 // Resolves the request target after the head is consumed. A clean target is read in
 // place; any other is decoded into the exchange's slots.
 fn resolve_h1_target(
-	hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[ServeEx], var rh H1RawHdrs
+	hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[ServeEx], var rh &H1RawHdrs
 ) H1Target {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
@@ -169,7 +169,7 @@ fn resolve_h1_target(
 }
 
 // Resets the exchange for a new request.
-fn reset_exchange(var bx ServeEx) Void {
+fn reset_exchange(var bx &ServeEx) Void {
 	bx.ws_shared = 0
 	bx.decoded_pos = 0
 	bx.status = 0
@@ -190,7 +190,7 @@ fn reset_exchange(var bx ServeEx) Void {
 }
 
 // Points the exchange at the request head's headers.
-fn set_exchange_headers(var bx ServeEx, var rh H1RawHdrs) Void {
+fn set_exchange_headers(var bx &ServeEx, var rh &H1RawHdrs) Void {
 	req_bv := rh.blob.view(0, rh.blob.length())
 	bx.req_blob_addr = ms_serve_ptr_to_int(bytes_ptr(req_bv))
 	bx.req_blob_len = req_bv.length()
@@ -203,7 +203,7 @@ fn set_exchange_headers(var bx ServeEx, var rh H1RawHdrs) Void {
 
 // Sets the request body decoder of the exchange. Returns whether the body has nothing
 // left to read.
-fn set_exchange_body(var bx ServeEx, slots Ptr[Void], head &H1Body) Bool {
+fn set_exchange_body(var bx &ServeEx, slots Ptr[Void], head &H1Body) Bool {
 	if head.kind == H1_BODY_NONE {
 		bx.dec_mode = H1_BODY_NONE
 		bx.dec_state = H1_DEC_DONE
@@ -286,7 +286,7 @@ fn run_h1_handler(
 }
 
 // Parses the request head in `unread` within the header limit of `lim`.
-fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var rh H1RawHdrs) H1ParseRawResult {
+fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var rh &H1RawHdrs) H1ParseRawResult {
 	return h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, rh)
 }
 
@@ -294,7 +294,7 @@ fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var rh H1RawHdrs) H1ParseR
 // complete, runs the handler and finishes the request. The state of the result is 0
 // when more input is needed, 1 when the request was served, 2 when it was refused.
 export fn try_h1_unread(
-	ex_ptr Ptr[ServeEx], lim &H1Limits, var rh H1RawHdrs
+	ex_ptr Ptr[ServeEx], lim &H1Limits, var rh &H1RawHdrs
 ) H1TryResult {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn

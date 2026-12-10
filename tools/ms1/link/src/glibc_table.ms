@@ -122,19 +122,19 @@ fn align8(n Int) Int {
 	return ((n + 7) / 8) * 8
 }
 
-fn push_u16_le(var b BytesBuilder, val Int) Void {
+fn push_u16_le(var b &BytesBuilder, val Int) Void {
 	b.append((val % 256).to_uint8() or 0)
 	b.append(((val / 256) % 256).to_uint8() or 0)
 }
 
-fn push_u32_le(var b BytesBuilder, val Int) Void {
+fn push_u32_le(var b &BytesBuilder, val Int) Void {
 	b.append((val % 256).to_uint8() or 0)
 	b.append(((val / 256) % 256).to_uint8() or 0)
 	b.append(((val / 65536) % 256).to_uint8() or 0)
 	b.append(((val / 16777216) % 256).to_uint8() or 0)
 }
 
-fn push_u64_le(var b BytesBuilder, val Int) Void {
+fn push_u64_le(var b &BytesBuilder, val Int) Void {
 	var cur = val
 
 	for _i in 0..8 {
@@ -143,7 +143,7 @@ fn push_u64_le(var b BytesBuilder, val Int) Void {
 	}
 }
 
-fn pad_to_8(var b BytesBuilder) Void {
+fn pad_to_8(var b &BytesBuilder) Void {
 	rem := b.length() % 8
 	if rem == 0 { return }
 
@@ -152,7 +152,7 @@ fn pad_to_8(var b BytesBuilder) Void {
 	}
 }
 
-fn push_sym64(var b BytesBuilder, name_off, info, shndx, value, size Int) Void {
+fn push_sym64(var b &BytesBuilder, name_off, info, shndx, value, size Int) Void {
 	push_u32_le(b, name_off)
 	b.append(info.to_uint8() or 0)
 	b.append(0)
@@ -162,7 +162,7 @@ fn push_sym64(var b BytesBuilder, name_off, info, shndx, value, size Int) Void {
 }
 
 fn push_shdr64(
-	var b BytesBuilder, name_off, sh_type, flags, offset, size, link, info, addralign,
+	var b &BytesBuilder, name_off, sh_type, flags, offset, size, link, info, addralign,
 	entsize Int
 ) Void {
 	push_u32_le(b, name_off)

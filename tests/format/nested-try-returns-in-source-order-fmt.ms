@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/nested-try-returns-in-source-order.ms
 import expect_true from "@std/test/test.ms"
 
-fn step(var log List[String], name String, n Int) Int!Error {
+fn step(var log &List[String], name String, n Int) Int!Error {
 	log.append(value: name.clone())
 	if n < 0 {
 		return error(cause: Error(name))
@@ -16,13 +16,13 @@ fn add(x Int, y Int) Int {
 	return x + y
 }
 
-fn sum(var log List[String], a Int, b Int) Int!Error {
+fn sum(var log &List[String], a Int, b Int) Int!Error {
 	v := ((step(log: log, name: "a", n: a)?) + (step(log: log, name: "b", n: b)?))
 	log.append(value: "done")
 	return ok(value: v)
 }
 
-fn arguments(var log List[String], a Int, b Int) Int!Error {
+fn arguments(var log &List[String], a Int, b Int) Int!Error {
 	return ok(
 		value: add(
 			x: step(log: log, name: "x", n: a)?,
@@ -31,14 +31,14 @@ fn arguments(var log List[String], a Int, b Int) Int!Error {
 	)
 }
 
-fn effect_first(var log List[String], a Int) Int!Error {
+fn effect_first(var log &List[String], a Int) Int!Error {
 	log.append(value: "before")
 
 	v := add(x: 1, y: step(log: log, name: "s", n: a)?)
 	return ok(value: v)
 }
 
-fn loop(var log List[String], n Int) Int!Error {
+fn loop(var log &List[String], n Int) Int!Error {
 	var total = 0
 	var i = 0
 
@@ -50,7 +50,7 @@ fn loop(var log List[String], n Int) Int!Error {
 	return ok(value: total)
 }
 
-fn joined(var log List[String]) String!Error {
+fn joined(var log &List[String]) String!Error {
 	return ok(
 		value: f"{step(log: log, name: "p", n: 1)?}-{step(log: log, name: "q", n: -1)?}"
 	)
@@ -88,7 +88,7 @@ test "nested try" {
 // expect-format: rewritten
 // expect-formatted: import expect_true from "@std/test/test.ms"
 // expect-formatted:
-// expect-formatted: fn step(var log List[String], name String, n Int) Int! {
+// expect-formatted: fn step(var log &List[String], name String, n Int) Int! {
 // expect-formatted: \tlog.append(value: name.clone())
 // expect-formatted: \tif n < 0 {
 // expect-formatted: \t\treturn error(cause: Error(name))
@@ -101,13 +101,13 @@ test "nested try" {
 // expect-formatted: \treturn x + y
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn sum(var log List[String], a, b Int) Int! {
+// expect-formatted: fn sum(var log &List[String], a, b Int) Int! {
 // expect-formatted: \tv := ((step(log: log, name: "a", n: a)?) + (step(log: log, name: "b", n: b)?))
 // expect-formatted: \tlog.append(value: "done")
 // expect-formatted: \treturn ok(value: v)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn arguments(var log List[String], a, b Int) Int! {
+// expect-formatted: fn arguments(var log &List[String], a, b Int) Int! {
 // expect-formatted: \treturn ok(
 // expect-formatted: \t\tvalue: add(
 // expect-formatted: \t\t\tx: step(log: log, name: "x", n: a)?, y: step(log: log, name: "y", n: b)?
@@ -115,14 +115,14 @@ test "nested try" {
 // expect-formatted: \t)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn effect_first(var log List[String], a Int) Int! {
+// expect-formatted: fn effect_first(var log &List[String], a Int) Int! {
 // expect-formatted: \tlog.append(value: "before")
 // expect-formatted:
 // expect-formatted: \tv := add(x: 1, y: step(log: log, name: "s", n: a)?)
 // expect-formatted: \treturn ok(value: v)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn loop(var log List[String], n Int) Int! {
+// expect-formatted: fn loop(var log &List[String], n Int) Int! {
 // expect-formatted: \tvar total = 0
 // expect-formatted: \tvar i = 0
 // expect-formatted:
@@ -134,7 +134,7 @@ test "nested try" {
 // expect-formatted: \treturn ok(value: total)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn joined(var log List[String]) String! {
+// expect-formatted: fn joined(var log &List[String]) String! {
 // expect-formatted: \treturn ok(
 // expect-formatted: \t\tvalue: f"{step(log: log, name: "p", n: 1)?}-{step(log: log, name: "q", n: -1)?}"
 // expect-formatted: \t)

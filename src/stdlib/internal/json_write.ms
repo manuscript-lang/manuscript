@@ -96,7 +96,7 @@ fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
 	return msstd_sh_add(base, off.to_int() or 0)
 }
 
-fn no_form(var w JsonWriter) Int {
+fn no_form(var w &JsonWriter) Int {
 	w.lost = true
 	return NO_FORM
 }
@@ -109,7 +109,7 @@ export fn member_offset(raw UInt32) Int {
 }
 
 fn is_plain_alt(
-	table ConstPtr[Void], kind Int, first, count UInt, var mem_buf List[UInt32]
+	table ConstPtr[Void], kind Int, first, count UInt, var mem_buf &List[UInt32]
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
 
@@ -126,7 +126,7 @@ fn is_plain_alt(
 }
 
 fn is_keyable(
-	table ConstPtr[Void], key_idx UInt, var sh_buf, mem_buf List[UInt32]
+	table ConstPtr[Void], key_idx UInt, var sh_buf, mem_buf &List[UInt32]
 ) Bool {
 	sh_shape(table, key_idx, sh_buf)
 
@@ -178,7 +178,7 @@ fn new_frame(kind Int, count UInt, depth Int, ptr ConstPtr[Void]) EncodeFrame {
 }
 
 // Opens a container; true when it has elements and a frame must follow.
-fn begin_nonempty(var w JsonWriter, opener, closer Int, empty Bool) Bool {
+fn begin_nonempty(var w &JsonWriter, opener, closer Int, empty Bool) Bool {
 	w_open(w, opener)
 	if w.status != MS_STATUS_OK { return false }
 
@@ -190,12 +190,12 @@ fn begin_nonempty(var w JsonWriter, opener, closer Int, empty Bool) Bool {
 	return true
 }
 
-fn push_frame(var e Encoder, f EncodeFrame) Int {
+fn push_frame(var e &Encoder, f EncodeFrame) Int {
 	e.frames.append(f)
 	return PUSHED
 }
 
-fn open_list(var e Encoder, list_shape UInt, value ConstPtr[Void]) Int {
+fn open_list(var e &Encoder, list_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, list_shape, e.sh_buf)
 
 	elem_idx := e.sh_buf[5].to_uint64()
@@ -212,7 +212,7 @@ fn open_list(var e Encoder, list_shape UInt, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
-fn open_set(var e Encoder, set_shape UInt, value ConstPtr[Void]) Int {
+fn open_set(var e &Encoder, set_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, set_shape, e.sh_buf)
 
 	elem_idx := e.sh_buf[5].to_uint64()
@@ -227,7 +227,7 @@ fn open_set(var e Encoder, set_shape UInt, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
-fn open_map(var e Encoder, map_shape UInt, value ConstPtr[Void]) Int {
+fn open_map(var e &Encoder, map_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, map_shape, e.sh_buf)
 
 	elem_idx := e.sh_buf[5].to_uint64()
@@ -256,7 +256,7 @@ fn open_map(var e Encoder, map_shape UInt, value ConstPtr[Void]) Int {
 }
 
 // Lists, sets and maps; FALL for any other kind.
-fn open_container(var e Encoder, kind Int, value ConstPtr[Void]) Int {
+fn open_container(var e &Encoder, kind Int, value ConstPtr[Void]) Int {
 	if kind == SH_LIST { return open_list(e, e.cur_shape, value) }
 	if kind == SH_SET { return open_set(e, e.cur_shape, value) }
 	if kind == SH_MAP { return open_map(e, e.cur_shape, value) }
@@ -282,7 +282,7 @@ fn float_text(value ConstPtr[Void], size UInt) String {
 }
 
 // Scalars; FALL for any other kind.
-fn write_scalar(var w JsonWriter, kind Int, size UInt, value ConstPtr[Void]) Int {
+fn write_scalar(var w &JsonWriter, kind Int, size UInt, value ConstPtr[Void]) Int {
 	if kind == SH_BOOL {
 		w_put(w, if sh_read_u8(value) != 0 { "true" } else { "false" })
 	} else if kind == SH_UINT {
@@ -302,7 +302,7 @@ fn write_scalar(var w JsonWriter, kind Int, size UInt, value ConstPtr[Void]) Int
 	return WRITTEN
 }
 
-fn step_json_hook(var e Encoder) Int {
+fn step_json_hook(var e &Encoder) Int {
 	var rc CInt = 0
 	var st UInt8 = 0
 	var lost UInt8 = 0
@@ -324,7 +324,7 @@ fn step_json_hook(var e Encoder) Int {
 // One case of a tree-shaped alternative (JSON null, bool, number, string, array,
 // object, or another nested value).
 fn step_tree_payload(
-	var e Encoder, case_num, payload_shape UInt, payload ConstPtr[Void]
+	var e &Encoder, case_num, payload_shape UInt, payload ConstPtr[Void]
 ) Int {
 	if case_num == 1 {
 		w_put(e.w, if sh_read_u8(payload) != 0 { "true" } else { "false" })
@@ -350,7 +350,7 @@ fn step_tree_payload(
 	return DESCEND
 }
 
-fn step_tree(var e Encoder, first_case UInt) Int {
+fn step_tree(var e &Encoder, first_case UInt) Int {
 	base := sh_resolve(e.table, e.cur_shape, e.cur_slot)
 	which_idx := sh_active_case(e.table, e.cur_shape, base)
 	case_num := which_idx - first_case
@@ -368,7 +368,7 @@ fn step_tree(var e Encoder, first_case UInt) Int {
 	return step_tree_payload(e, case_num, payload_shape, payload)
 }
 
-fn step_optional(var e Encoder, value ConstPtr[Void]) Int {
+fn step_optional(var e &Encoder, value ConstPtr[Void]) Int {
 	elem := e.sh_buf[5].to_uint64()
 	some := sh_some(e.table, e.cur_shape, value)
 
@@ -383,7 +383,7 @@ fn step_optional(var e Encoder, value ConstPtr[Void]) Int {
 	return DESCEND
 }
 
-fn open_record(var e Encoder, value ConstPtr[Void]) Int {
+fn open_record(var e &Encoder, value ConstPtr[Void]) Int {
 	first := e.sh_buf[3].to_uint64()
 	count := e.sh_buf[4].to_uint64()
 	if not begin_nonempty(e.w, 123, 125, count == 0) { return WRITTEN }
@@ -395,7 +395,7 @@ fn open_record(var e Encoder, value ConstPtr[Void]) Int {
 
 // An alternative is its case name, or `{"case": {members}}` when the case carries
 // fields.
-fn open_alternative(var e Encoder, value ConstPtr[Void]) Int {
+fn open_alternative(var e &Encoder, value ConstPtr[Void]) Int {
 	case_idx := sh_active_case(e.table, e.cur_shape, value)
 	sh_member(e.table, case_idx, e.mem_buf)
 
@@ -421,7 +421,7 @@ fn open_alternative(var e Encoder, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
-fn write_object(var e Encoder, value ConstPtr[Void]) Int {
+fn write_object(var e &Encoder, value ConstPtr[Void]) Int {
 	var found CInt = 0
 	txt := msstd_sh_object_text(e.table, e.cur_shape, value, pointer_to(found))
 	if found == 0 { return no_form(e.w) }
@@ -430,7 +430,7 @@ fn write_object(var e Encoder, value ConstPtr[Void]) Int {
 	return WRITTEN
 }
 
-fn step_composite(var e Encoder, kind Int, value ConstPtr[Void]) Int {
+fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Int {
 	if kind == SH_OPTIONAL { return step_optional(e, value) }
 	if kind == SH_RECORD { return open_record(e, value) }
 	if kind == SH_ALTERNATIVE { return open_alternative(e, value) }
@@ -445,7 +445,7 @@ fn step_composite(var e Encoder, kind Int, value ConstPtr[Void]) Int {
 	return no_form(e.w)
 }
 
-fn step_kind(var e Encoder, kind Int, size UInt) Int {
+fn step_kind(var e &Encoder, kind Int, size UInt) Int {
 	value := sh_resolve(e.table, e.cur_shape, e.cur_slot)
 	scalar := write_scalar(e.w, kind, size, value)
 	if scalar != FALL { return scalar }
@@ -458,7 +458,7 @@ fn step_kind(var e Encoder, kind Int, size UInt) Int {
 
 // Writes the value at `cur_*` until it is complete (WRITTEN), needs a frame (PUSHED),
 // has no JSON form (NO_FORM), or continues into a child (DESCEND).
-fn encode_step(var e Encoder) Int {
+fn encode_step(var e &Encoder) Int {
 	if e.w.status != MS_STATUS_OK { return WRITTEN }
 	if e.cur_depth >= MAX_DEPTH { return no_form(e.w) }
 
@@ -480,7 +480,7 @@ fn encode_step(var e Encoder) Int {
 	return step_kind(e, kind, e.sh_buf[1].to_uint64())
 }
 
-fn encode_value(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Int {
+fn encode_value(var e &Encoder, shape UInt, slot ConstPtr[Void], depth Int) Int {
 	e.cur_shape = shape
 	e.cur_slot = slot
 	e.cur_depth = depth
@@ -491,14 +491,14 @@ fn encode_value(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Int {
 	}
 }
 
-fn push_next(var e Encoder, f &EncodeFrame, next UInt) Void {
+fn push_next(var e &Encoder, f &EncodeFrame, next UInt) Void {
 	var g = f
 	g.index = next
 	e.frames.append(g)
 }
 
 // An array element: a value without a JSON form becomes `null`.
-fn emit_element(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void {
+fn emit_element(var e &Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void {
 	w_separate(e.w)
 
 	if encode_value(e, shape, slot, depth) == NO_FORM {
@@ -510,7 +510,7 @@ fn emit_element(var e Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void 
 
 // An object member: a value without a JSON form drops the whole member.
 fn emit_member(
-	var e Encoder, key &String, shape UInt, slot ConstPtr[Void], depth Int
+	var e &Encoder, key &String, shape UInt, slot ConstPtr[Void], depth Int
 ) Void {
 	w_key(e.w, key)
 	if encode_value(e, shape, slot, depth) == NO_FORM { w_undo(e.w) }
@@ -529,7 +529,7 @@ fn next_live(f &EncodeFrame) UInt {
 	return idx
 }
 
-fn step_list(var e Encoder, f &EncodeFrame) Void {
+fn step_list(var e &Encoder, f &EncodeFrame) Void {
 	if f.index >= f.count {
 		w_close(e.w, 93)
 		return
@@ -540,7 +540,7 @@ fn step_list(var e Encoder, f &EncodeFrame) Void {
 	emit_element(e, f.elem_shape, item, f.depth + 1)
 }
 
-fn step_set(var e Encoder, f &EncodeFrame) Void {
+fn step_set(var e &Encoder, f &EncodeFrame) Void {
 	idx := next_live(f)
 
 	if idx >= f.count {
@@ -553,7 +553,7 @@ fn step_set(var e Encoder, f &EncodeFrame) Void {
 	emit_element(e, f.elem_shape, elem, f.depth + 1)
 }
 
-fn map_key_text(var e Encoder, f &EncodeFrame, key_ptr ConstPtr[Void]) String {
+fn map_key_text(var e &Encoder, f &EncodeFrame, key_ptr ConstPtr[Void]) String {
 	if f.k_kind == SH_STRING { return msstd_sh_read_str(key_ptr) }
 
 	if f.k_plain {
@@ -566,7 +566,7 @@ fn map_key_text(var e Encoder, f &EncodeFrame, key_ptr ConstPtr[Void]) String {
 	return msstd_sh_text_at(e.table, f.elem_shape, key_ptr)
 }
 
-fn step_map(var e Encoder, f &EncodeFrame) Void {
+fn step_map(var e &Encoder, f &EncodeFrame) Void {
 	idx := next_live(f)
 
 	if idx >= f.count {
@@ -583,7 +583,7 @@ fn step_map(var e Encoder, f &EncodeFrame) Void {
 
 // Loads member `idx` of the frame into `cur_*`; false when it is an absent optional,
 // which an object leaves out.
-fn load_member(var e Encoder, f &EncodeFrame, idx UInt) Bool {
+fn load_member(var e &Encoder, f &EncodeFrame, idx UInt) Bool {
 	sh_member(e.table, f.first + idx, e.mem_buf)
 	e.cur_name = e.mem_buf[0].to_uint64()
 	e.cur_shape = e.mem_buf[1].to_uint64()
@@ -603,7 +603,7 @@ fn load_member(var e Encoder, f &EncodeFrame, idx UInt) Bool {
 	return true
 }
 
-fn step_members(var e Encoder, f &EncodeFrame) Void {
+fn step_members(var e &Encoder, f &EncodeFrame) Void {
 	var idx = f.index
 	while idx < f.count and not load_member(e, f, idx) {
 		idx += 1
@@ -619,7 +619,7 @@ fn step_members(var e Encoder, f &EncodeFrame) Void {
 	emit_member(e, sh_str_at(e.table, e.cur_name), e.cur_shape, e.cur_slot, f.depth + 1)
 }
 
-fn step_frame(var e Encoder, f &EncodeFrame) Void {
+fn step_frame(var e &Encoder, f &EncodeFrame) Void {
 	if f.kind == FRAME_LIST {
 		step_list(e, f)
 	} else if f.kind == FRAME_SET {
@@ -631,7 +631,7 @@ fn step_frame(var e Encoder, f &EncodeFrame) Void {
 	}
 }
 
-fn run_frames(var e Encoder) Void {
+fn run_frames(var e &Encoder) Void {
 	while e.w.status == MS_STATUS_OK {
 		top := e.frames.pop()
 		if top == null { break }

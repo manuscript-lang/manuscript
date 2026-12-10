@@ -3,7 +3,7 @@
 import Shape, Square, grow, pair from "./support/unit_contracts.ms"
 
 // `shape = grow(shape, n)` moves the value into a function of another module and takes the result back.
-fn regrow(var shape Shape, n Int) Void {
+fn regrow(var shape &Shape, n Int) Void {
 	shape = grow(shape, n)
 }
 

@@ -502,7 +502,7 @@ fn includes_audience(claim &JsonValue, audience &String) Bool {
 
 // Appends the DER INTEGER at `at` to `out` as a `width`-byte big-endian number and
 // returns the offset after it.
-fn append_der_integer(der &Bytes, at, width UInt, var out BytesBuilder) UInt! {
+fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
 	if at + 2 > der.length() or der.get(at).to_int() != 2 {
 		return error(jwt_invalid_key())
 	}

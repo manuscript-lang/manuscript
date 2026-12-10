@@ -54,13 +54,13 @@ import (
 	ascii_equal_fold, trim_left_len from "@std/internal/html_text.ms",
 )
 
-export fn parse_generic_raw_text_element(var p Parser) Void {
+export fn parse_generic_raw_text_element(var p &Parser) Void {
 	add_element(p)
 	p.original_im = p.im
 	p.im = IM_TEXT
 }
 
-export fn add_child(var p Parser, n UInt) Void {
+export fn add_child(var p &Parser, n UInt) Void {
 	if should_foster_parent(p) {
 		foster_parent(p, n)
 	} else {
@@ -106,7 +106,7 @@ fn foster_parent_of(p &Parser, table, table_i UInt) UInt {
 	return p.oe[table_i - 1]
 }
 
-export fn foster_parent(var p Parser, n UInt) Void {
+export fn foster_parent(var p &Parser, n UInt) Void {
 	table_i := oe_last_atom(p, A_TABLE)
 	template := foster_template(p, table_i)
 
@@ -131,7 +131,7 @@ export fn foster_parent(var p Parser, n UInt) Void {
 	insert_before(p, parent, n, table)
 }
 
-export fn add_text(var p Parser, text &String) Void {
+export fn add_text(var p &Parser, text &String) Void {
 	if text == "" { return }
 
 	if should_foster_parent(p) {
@@ -152,18 +152,18 @@ export fn add_text(var p Parser, text &String) Void {
 	add_child(p, n)
 }
 
-export fn add_comment(var p Parser) Void {
+export fn add_comment(var p &Parser) Void {
 	n := alloc(p, K_COMMENT, 0, p.tok_data.clone())
 	add_child(p, n)
 }
 
-export fn append_doc_comment(var p Parser) Void {
+export fn append_doc_comment(var p &Parser) Void {
 	n := alloc(p, K_COMMENT, 0, p.tok_data.clone())
 	append_child(p, 1, n)
 }
 
 // Copies the current token's attributes onto node `id`, which has none yet.
-export fn set_token_attributes(var p Parser, id UInt) Void {
+export fn set_token_attributes(var p &Parser, id UInt) Void {
 	p.attr_start[id] = p.akey.length()
 
 	for i in 0..p.tok_n {
@@ -175,7 +175,7 @@ export fn set_token_attributes(var p Parser, id UInt) Void {
 	p.attr_count[id] = p.tok_n
 }
 
-export fn add_element(var p Parser) Void {
+export fn add_element(var p &Parser) Void {
 	data := if p.tok_atom == 0 { p.tok_data.clone() } else { "" }
 	id := alloc(p, K_ELEMENT, p.tok_atom, data)
 	if p.tok_n > 0 { set_token_attributes(p, id) }
@@ -209,7 +209,7 @@ export fn same_attributes(p &Parser, n UInt) Bool {
 	return true
 }
 
-export fn add_formatting_element(var p Parser) Void {
+export fn add_formatting_element(var p &Parser) Void {
 	tag_atom := p.tok_atom
 	add_element(p)
 
@@ -235,14 +235,14 @@ export fn add_formatting_element(var p Parser) Void {
 	p.afe.append(top(p))
 }
 
-export fn clear_active_formatting_elements(var p Parser) Void {
+export fn clear_active_formatting_elements(var p &Parser) Void {
 	while true {
 		n := afe_truncate_pop(p)
 		if p.afe.is_empty() or n == NONE or p.kind[n] == K_MARKER { return }
 	}
 }
 
-export fn reconstruct_active_formatting_elements(var p Parser) Void {
+export fn reconstruct_active_formatting_elements(var p &Parser) Void {
 	if p.afe.is_empty() { return }
 
 	top := p.afe[p.afe.length() - 1]
@@ -329,7 +329,7 @@ fn mode_of_open_element(p &Parser, i UInt) Int {
 	return -1
 }
 
-export fn reset_insertion_mode(var p Parser) Void {
+export fn reset_insertion_mode(var p &Parser) Void {
 	var i UInt = p.oe.length()
 
 	while i > 0 {
@@ -345,7 +345,7 @@ export fn reset_insertion_mode(var p Parser) Void {
 }
 
 // Adds the current token's attributes that node `dst` lacks, after its own.
-export fn copy_attributes(var p Parser, dst UInt) Void {
+export fn copy_attributes(var p &Parser, dst UInt) Void {
 	if p.tok_n == 0 { return }
 
 	count := p.attr_count[dst]
@@ -396,16 +396,16 @@ export fn tok_attr_is_hidden_input(p &Parser) Bool {
 	return false
 }
 
-export fn next_is_not_raw_text(var p Parser) Void {
+export fn next_is_not_raw_text(var p &Parser) Void {
 	p.raw_tag = RAW_NONE
 }
 
-export fn pop_p(var p Parser) Void {
+export fn pop_p(var p &Parser) Void {
 	void pop_until(p, SCOPE_BUTTON, A_P, -1, -1)
 }
 
 // Splits leading whitespace off a text token and adds it; true when nothing remains.
-export fn add_leading_whitespace(var p Parser) Bool {
+export fn add_leading_whitespace(var p &Parser) Bool {
 	d := p.tok_data.clone()
 	cut := trim_left_len(d)
 
@@ -420,7 +420,7 @@ export fn add_leading_whitespace(var p Parser) Bool {
 	return false
 }
 
-export fn trim_tok_left(var p Parser) Bool {
+export fn trim_tok_left(var p &Parser) Bool {
 	cut := trim_left_len(p.tok_data)
 	if cut > 0 {
 		p.tok_data = p.tok_data.view(cut, p.tok_data.length()).clone()
@@ -428,7 +428,7 @@ export fn trim_tok_left(var p Parser) Bool {
 	return p.tok_data == ""
 }
 
-export fn set_template_top(var p Parser, im Int) Void {
+export fn set_template_top(var p &Parser, im Int) Void {
 	void p.template_stack.pop()
 	p.template_stack.append(im)
 	p.im = im
@@ -444,7 +444,7 @@ export fn tok_whitespace_only(p &Parser) String {
 }
 
 // Inserts an element with no attributes for an implied start tag.
-export fn add_implied_element(var p Parser, atom Int) Void {
+export fn add_implied_element(var p &Parser, atom Int) Void {
 	real_ty := p.tok_ty
 	real_atom := p.tok_atom
 	real_data := p.tok_data.clone()

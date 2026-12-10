@@ -51,7 +51,7 @@ type Counter {
 	value Int
 }
 
-fn next(var state Counter) Person {
+fn next(var state &Counter) Person {
 	value := state.value
 	state.value = value + 1
 	return Person(name: "Ada", age: value)

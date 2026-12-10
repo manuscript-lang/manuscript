@@ -99,7 +99,7 @@ fn null_pair[V Clonable, B Build[V]](p &Parser[V, B], key &String) V {
 }
 
 // The value of the alias at the cursor, which sits on `*`.
-fn flow_alias[V Clonable, B Build[V]](var p Parser[V, B], var flow Flow) V! {
+fn flow_alias[V Clonable, B Build[V]](var p &Parser[V, B], var flow &Flow) V! {
 	advance(flow)
 
 	name := anchor_name(flow)?
@@ -114,7 +114,7 @@ fn flow_alias[V Clonable, B Build[V]](var p Parser[V, B], var flow Flow) V! {
 
 // A scalar, alias or quoted string at the cursor, whose first code is `c`.
 fn flow_leaf[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, c Int, key, pair Bool
+	var p &Parser[V, B], var flow &Flow, c Int, key, pair Bool
 ) V! {
 	if c == 42 { return flow_alias(p, flow) }
 	if c == 34 or c == 39 { return ok(p.build.text(quoted(flow)?)) }
@@ -131,7 +131,7 @@ fn flow_leaf[V Clonable, B Build[V]](
 // Reads one tag, anchor or `?` marker before a flow node and reports whether to look
 // for more.
 fn flow_property[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], var props FlowProps
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], var props &FlowProps
 ) Bool! {
 	if cur(flow) == 33 {
 		tag := tag_token(flow, p.ctx.tag_handles)?
@@ -162,7 +162,7 @@ fn flow_property[V Clonable, B Build[V]](
 
 // Reads the tags, anchors and `? ` markers before a flow node at `depth`.
 fn flow_props[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], depth UInt
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], depth UInt
 ) FlowProps! {
 	var props = FlowProps(
 		as_string: flow.force_string, is_key: run.child_key, written: [], depth: depth
@@ -180,7 +180,7 @@ fn flow_props[V Clonable, B Build[V]](
 }
 
 // Opens the flow container `c` (`[` or `{`) with the anchors written before it.
-fn flow_open[V](var flow Flow, var run FlowRun[V], c Int, props FlowProps) Void! {
+fn flow_open[V](var flow &Flow, var run &FlowRun[V], c Int, props FlowProps) Void! {
 	flow.delimited = true
 	if props.is_key or run.explicit_pair {
 		return error(collection_key(flow_position(flow, flow.pos).line))
@@ -199,7 +199,7 @@ fn flow_open[V](var flow Flow, var run FlowRun[V], c Int, props FlowProps) Void!
 
 // Reads a scalar, alias or quoted string after its properties.
 fn flow_scalar[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], c Int, props &FlowProps
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], c Int, props &FlowProps
 ) V! {
 	flow.force_string = props.as_string
 	run.leaf_start = flow.pos
@@ -216,7 +216,7 @@ fn flow_scalar[V Clonable, B Build[V]](
 // Begins a value inside the innermost container: reads its properties, then opens a
 // container or reads a leaf. A container returns null as a placeholder.
 fn flow_begin[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V]
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) V! {
 	t := innermost(run)
 	level := run.frames[t].level
@@ -246,7 +246,7 @@ fn merge_failure(flow &Flow, cause &Error) Error {
 
 // Stores a finished mapping value under the innermost frame's key.
 fn flow_entry[V Clonable, B Build[V]](
-	p &Parser[V, B], flow &Flow, var run FlowRun[V], value &V
+	p &Parser[V, B], flow &Flow, var run &FlowRun[V], value &V
 ) Void! {
 	t := innermost(run)
 	name := run.frames[t].name.clone()
@@ -268,7 +268,7 @@ fn flow_entry[V Clonable, B Build[V]](
 
 // Consumes the comma after an entry, if there is one, and reports whether the closing
 // bracket `closer` is at the cursor instead.
-fn separator[V](var flow Flow, var run FlowRun[V], closer Int, reason &String) Bool! {
+fn separator[V](var flow &Flow, var run &FlowRun[V], closer Int, reason &String) Bool! {
 	if cur(flow) == closer { return ok(true) }
 	if step(flow) != 44 { return error(flow_invalid(flow, reason)) }
 
@@ -280,7 +280,7 @@ fn separator[V](var flow Flow, var run FlowRun[V], closer Int, reason &String) B
 // Hands a finished `key: value` or `? key` pair inside a sequence on: an explicit key
 // with no colon maps to null, and `key:` opens a one-entry mapping for its value.
 fn flow_pair[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], key &V, colon Bool
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], key &V, colon Bool
 ) Void! {
 	t := innermost(run)
 	level := run.frames[t].level
@@ -310,7 +310,7 @@ fn flow_pair[V Clonable, B Build[V]](
 
 // Hands a finished value to the sequence at the top of the stack.
 fn sequence_after[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], done V
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
 ) FlowNext[V]! {
 	flow_space(flow)
 
@@ -329,7 +329,7 @@ fn sequence_after[V Clonable, B Build[V]](
 
 // Hands a finished value to the mapping at the top of the stack.
 fn mapping_after[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], done V
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
 ) FlowNext[V]! {
 	flow_entry(p, flow, run, done)?
 
@@ -345,7 +345,7 @@ fn mapping_after[V Clonable, B Build[V]](
 }
 
 // Reads what follows the opening bracket or a comma of a sequence.
-fn sequence_next[V](flow &Flow, var run FlowRun[V]) Bool! {
+fn sequence_next[V](flow &Flow, var run &FlowRun[V]) Bool! {
 	c := cur(flow)
 	if c == 93 { return ok(true) }
 	if c == 0 or c == 44 {
@@ -358,7 +358,7 @@ fn sequence_next[V](flow &Flow, var run FlowRun[V]) Bool! {
 
 // A `?` key with nothing after it before a delimiter is an empty key with a null value.
 fn flow_empty_key[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V]
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) Bool! {
 	if not explicit_start(flow) { return ok(false) }
 
@@ -376,7 +376,7 @@ fn flow_empty_key[V Clonable, B Build[V]](
 
 // The text of the mapping key at the cursor, which must be a scalar.
 fn flow_key_name[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, level UInt
+	var p &Parser[V, B], var flow &Flow, level UInt
 ) String! {
 	start := flow.pos
 	key := flow_value(p, flow, level, true)?
@@ -389,7 +389,7 @@ fn flow_key_name[V Clonable, B Build[V]](
 // Reads a mapping key and its colon. A key with no colon, as in `{a, b: 1}`, maps to
 // null.
 fn mapping_key[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V]
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) Void! {
 	t := innermost(run)
 	level := run.frames[t].level
@@ -410,7 +410,7 @@ fn mapping_key[V Clonable, B Build[V]](
 
 // Reads what follows the opening bracket or a comma of a mapping: a key and its colon.
 fn mapping_next[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V]
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) Bool! {
 	c := cur(flow)
 	if c == 125 { return ok(true) }
@@ -431,7 +431,7 @@ fn frame_value[V Clonable, B Build[V]](p &Parser[V, B], frame FlowFrame[V]) V {
 // Completes the innermost container, whose closing bracket is at the cursor, and
 // returns its value.
 fn flow_close[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V]
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) V {
 	advance(flow)
 
@@ -447,7 +447,7 @@ fn flow_close[V Clonable, B Build[V]](
 // Reads what follows the opening bracket or a comma of the innermost container, and
 // reports whether its closing bracket is at the cursor.
 fn flow_next[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V]
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) Bool! {
 	if run.frames[innermost(run)].kind == 1 { return sequence_next(flow, run) }
 	return mapping_next(p, flow, run)
@@ -455,7 +455,7 @@ fn flow_next[V Clonable, B Build[V]](
 
 // Hands a finished value to the innermost container.
 fn flow_after[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, var run FlowRun[V], done V
+	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
 ) FlowNext[V]! {
 	if run.frames[innermost(run)].kind == 1 {
 		return sequence_after(p, flow, run, done)
@@ -466,7 +466,7 @@ fn flow_after[V Clonable, B Build[V]](
 // Parses a flow value at `depth`; with `key`, a mapping key, which cannot be a
 // container.
 export fn flow_value[V Clonable, B Build[V]](
-	var p Parser[V, B], var flow Flow, depth UInt, key Bool
+	var p &Parser[V, B], var flow &Flow, depth UInt, key Bool
 ) V! {
 	var run = FlowRun[V](frames: [FlowFrame[V](level: depth)], child_key: key)
 	var done = p.build.null_value()

@@ -28,7 +28,7 @@ fn items_of(hold b &Box) &List[Int] {
 	return b.items
 }
 
-fn bump(var xs List[Int]) Void {
+fn bump(var xs &List[Int]) Void {
 	xs.append(1)
 }
 
@@ -54,7 +54,7 @@ fn frozen_chain(b &Box) Void {
 	bump(xs)
 }
 
-fn allowed(var b Box) Void {
+fn allowed(var b &Box) Void {
 	var xs = b.list()
 	xs.append(2)
 }

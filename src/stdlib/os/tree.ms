@@ -388,7 +388,7 @@ export fn embedded_tree(
 	return EmbeddedTree(indexes, directories, kids, load)
 }
 
-fn index_child(var kids Map[String, List[String]], path &String) Void {
+fn index_child(var kids &Map[String, List[String]], path &String) Void {
 	parent := parent_of(path)
 
 	if var names = kids[parent]? {
@@ -437,7 +437,9 @@ export fn walk(
 
 // Lists `directory` and pushes its children onto `pending` in reverse, so popping
 // yields them in name order.
-fn push_children(tree &FileTree, directory &String, var pending List[WalkEntry]) Void! {
+fn push_children(
+	tree &FileTree, directory &String, var pending &List[WalkEntry]
+) Void! {
 	children := tree.children(directory, null)?
 	var i = children.length()
 

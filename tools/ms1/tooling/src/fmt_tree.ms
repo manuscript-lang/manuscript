@@ -99,7 +99,7 @@ export fn lay_layout_tokens(lines &List[String], tokens &List[FmtTok]) List[FmtT
 }
 
 export fn lay_sequence_tree(
-	var l Layout, tokens &List[FmtTok], var at List[Int], var code List[FmtTok],
+	var l &Layout, tokens &List[FmtTok], var at &List[Int], var code &List[FmtTok],
 	close_kind UInt8?
 ) List[LayNode] {
 	var nodes = List[LayNode]()
@@ -186,7 +186,7 @@ export fn lay_sequence_tree(
 	return nodes
 }
 
-fn mark_param_group(var l Layout, open_offset Int) Void {
+fn mark_param_group(var l &Layout, open_offset Int) Void {
 	gid := l.by_open.get(open_offset)
 	if gid == null {
 		return
@@ -199,7 +199,7 @@ fn mark_param_group(var l Layout, open_offset Int) Void {
 	)
 }
 
-export fn mark_layout_flags(var l Layout, ast &Ast, tokens &List[FmtTok]) Void {
+export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void {
 	// Mark fn/enum parameter groups from tokens (covers fn decls, methods, fn types,
 	// enum payloads)
 	var ti = 0

@@ -36,9 +36,9 @@ Each row is a shape agents wrote that fails; the right column compiles.
 | `const X = 1`, `# note`, `pass` | `X := 1`, `// note`, `void` |
 | `a if c else b`, `-> T` | `if c { a } else { b }`, `fn f() T { ... }` |
 | `if c { f() } else { g() }` as a statement | `if c { ... }` and `} else {` on their own lines, bodies indented |
-| `fn f(out: var T)`, `fn f(a: Int)`, `x T = e` | `fn f(var out T)`, `fn f(a Int)`, `x T := e` |
+| `fn f(out: var T)`, `fn f(a: Int)`, `x T = e` | `fn f(var out &T)`, `fn f(a Int)`, `x T := e` |
 | `fn f(x Int) Int: x`, `x: x + 1` bodies | `fn f(x Int) Int => x`, `x => x + 1`; every longer body is braced |
-| `fn f(ref x T)`, `&x` at a call, `fn g(x &T)` | no marker: a parameter borrows; `var x T` changes, `move x T` keeps, `fn hold ... &T` returns a part |
+| `fn f(ref x T)`, `&x` at a call, `fn f(move x T)`, `fn f(var x T)` | no marker at a call; `x T` moves, `x &T` borrows, `var x &T` changes, `fn hold ... &T` returns a part |
 | `fn name(u User) String { return u.name }` (a part of an argument) | `fn hold name(u User) &String` or `return u.name.clone()` |
 | `T: Clonable` bound | `[T Clonable]` |
 | `"total {n}"` (plain text never interpolates) | `f"total {n}"` |
@@ -71,12 +71,12 @@ fn parse_line(line &String) Pair? {
     return Pair(name: parts[0].clone(), count: count)
 }
 
-fn bump(var seen Set[String], word String) UInt {
+fn bump(var seen &Set[String], word String) UInt {
     seen.add(word)
     return seen.length()
 }
 
-fn total(var counts Map[String, Int], items &List[Pair]) Int {
+fn total(var counts &Map[String, Int], items &List[Pair]) Int {
     var sum = 0
 
     for pair in items {

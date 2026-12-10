@@ -1,6 +1,6 @@
 // conform: tags=testing,tier-core
 // conform: phase=check
-fn push_one(var values List[Int]) Void {
+fn push_one(var values &List[Int]) Void {
 	values.append(1)
 }
 

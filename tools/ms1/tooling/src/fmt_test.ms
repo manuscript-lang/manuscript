@@ -372,7 +372,7 @@ test "format_source preserves f-string nested quotes" {
 }
 
 // ms: allow_effect std.fs.read
-fn collect_ms_files(dir &String, var out List[String]) Void! {
+fn collect_ms_files(dir &String, var out &List[String]) Void! {
 	entries := list(dir)?
 	var i = 0
 

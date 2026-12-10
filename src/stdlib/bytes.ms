@@ -582,7 +582,7 @@ export type VarintRead[T] {
 }
 
 // Appends the low `width` bytes of `value` in the requested byte order.
-fn put_word(var out BytesBuilder, value Int, width UInt, little Bool) Void {
+fn put_word(var out &BytesBuilder, value Int, width UInt, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
 		out.append(((value >> ((8 * place).to_int() or 0)) & 255).to_uint8() or 0)
@@ -610,7 +610,7 @@ fn read_uint64(data &Bytes, at UInt, little Bool) UInt64! {
 	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))
 }
 
-fn put_uint64(var out BytesBuilder, value UInt64, little Bool) Void {
+fn put_uint64(var out &BytesBuilder, value UInt64, little Bool) Void {
 	high := (value / 4294967296).to_int() or 0
 	low := (value % 4294967296).to_int() or 0
 
@@ -632,12 +632,12 @@ extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
 extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
 
 // Appends one byte to `builder`.
-extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
+extern fn msrt_bytesbuilder_append(var builder &BytesBuilder, value UInt8) Void
 
 // Appends the bytes of `values` to `builder`.
 extern fn msrt_bytesbuilder_append_bytes(
-	var builder BytesBuilder, hold values Bytes
+	var builder &BytesBuilder, hold values Bytes
 ) Void
 
 // The appended bytes of `builder`, which is left empty.
-extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
+extern fn msrt_bytesbuilder_build(var builder &BytesBuilder) Bytes

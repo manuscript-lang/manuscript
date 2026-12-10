@@ -12,7 +12,7 @@ type Holder {
 	big &Big
 }
 
-fn add(var out List[&Big], hold b &Big) Void {
+fn add(var out &List[&Big], hold b &Big) Void {
 	out.append(b)
 }
 

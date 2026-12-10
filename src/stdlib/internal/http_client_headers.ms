@@ -76,7 +76,7 @@ export fn redirect_hop_headers(
 // Adds the Referer of a redirect to `out`: the one `initial` set, or else the
 // redirecting URL when both URLs share an origin. An HTTPS to HTTP hop carries none.
 export fn add_referer(
-	var out HttpHeaders, initial &HttpHeaders, current, next &HttpUrl
+	var out &HttpHeaders, initial &HttpHeaders, current, next &HttpUrl
 ) Void {
 	if http_url_is_https(current) and not http_url_is_https(next) { return }
 
@@ -131,7 +131,7 @@ fn field_lines(fields &HttpHeaders) List[String] {
 	return lines
 }
 
-fn append_field_lines(var lines List[String], fields &HttpHeaders, name &String) Void {
+fn append_field_lines(var lines &List[String], fields &HttpHeaders, name &String) Void {
 	vals := fields.get_all_bytes(name)
 	if vals == null { return }
 
@@ -146,7 +146,7 @@ fn append_field_lines(var lines List[String], fields &HttpHeaders, name &String)
 	}
 }
 
-fn copy_values(var out HttpHeaders, hop &HttpHeaders, name &String) Void {
+fn copy_values(var out &HttpHeaders, hop &HttpHeaders, name &String) Void {
 	vals := hop.get_all_bytes(name)
 	if vals == null { return }
 

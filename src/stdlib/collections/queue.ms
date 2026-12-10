@@ -151,13 +151,13 @@ fn before[T Comparable](queue &PriorityQueue[T], a, b UInt) Bool {
 }
 
 // Exchanges the heap entries at `a` and `b`.
-fn swap_entries[T Comparable](var queue PriorityQueue[T], a, b UInt) Void {
+fn swap_entries[T Comparable](var queue &PriorityQueue[T], a, b UInt) Void {
 	queue.heap.swap(a, b)
 }
 
 // Moves the entry at `start` up, but no higher than `floor`, while it dequeues
 // before its parent.
-fn sift_up[T Comparable](var queue PriorityQueue[T], start, floor UInt) Void {
+fn sift_up[T Comparable](var queue &PriorityQueue[T], start, floor UInt) Void {
 	var at = start
 
 	while at > floor {
@@ -174,7 +174,7 @@ Moves the entry at `start` down the path of earlier children to the bottom, then
 one comparison per level on the way down instead of two, since a displaced last entry usually belongs near the bottom.
 The loop runs while the entry has a left child, and the guards on `at` let the compiler prove every index in range.
 */
-fn sift_down[T Comparable](var queue PriorityQueue[T], start UInt) Void {
+fn sift_down[T Comparable](var queue &PriorityQueue[T], start UInt) Void {
 	size := queue.heap.length()
 	parents := size / 2
 	var at = start

@@ -48,7 +48,7 @@ fn primitive_type_by_name(name &String) UInt32 {
 	return TY_ERROR
 }
 
-fn type_set_first_primitive(var cx Checker, bname &String) UInt32 {
+fn type_set_first_primitive(var cx &Checker, bname &String) UInt32 {
 	members := cached_type_set(cx, bname)
 
 	for m in members {
@@ -60,7 +60,7 @@ fn type_set_first_primitive(var cx Checker, bname &String) UInt32 {
 }
 
 export fn type_variable(
-	var cx Checker, name &String, mi Int, unbounded Bool, is_data Bool = false
+	var cx &Checker, name &String, mi Int, unbounded Bool, is_data Bool = false
 ) UInt32 {
 	sid := cx.hir.structs.length().to_uint32() or 0
 	cx.hir.structs.append(HirStruct(
@@ -83,7 +83,7 @@ fn is_builtin_contract_bound(name &String) Bool => (
 // `Numeric`), else the first interface it must implement (its members are what the body
 // may use), else a type variable carrying whether it has `Data` or no bounds.
 fn argument_with_extra(
-	var cx Checker, ast &Ast, info &TypeParamInfo, extra_mi Int,
+	var cx &Checker, ast &Ast, info &TypeParamInfo, extra_mi Int,
 	extra_bounds &List[UInt32], tparam_names &Set[String], mi Int
 ) UInt32 {
 	var has_data = false
@@ -161,7 +161,7 @@ fn argument_with_extra(
 	return tv
 }
 
-export fn arguments(var cx Checker, ast &Ast, decl UInt32, mi Int) List[UInt32] {
+export fn arguments(var cx &Checker, ast &Ast, decl UInt32, mi Int) List[UInt32] {
 	infos := ast.type_param_info(decl)
 	var tparam_names = Set[String]()
 	for info in infos {
@@ -225,7 +225,9 @@ fn has_instance(keys &List[String], index Int) Bool {
 // The type of `self` in a method of a built-in generic written over `args`: `fn
 // List[T].count` is a `List[T]`. Other receivers have a record of their own, and
 // specialising it specialises its methods.
-fn builtin_receiver(var cx Checker, ast &Ast, decl UInt32, args &List[UInt32]) UInt32? {
+fn builtin_receiver(
+	var cx &Checker, ast &Ast, decl UInt32, args &List[UInt32]
+) UInt32? {
 	ex := ast.rhs(decl).to_int()
 	at := ex + 3 + ast.extra[ex + 2].to_int() * 2 + 1
 	if at >= ast.extra.length() or args.is_empty() { return null }
@@ -245,7 +247,7 @@ fn builtin_receiver(var cx Checker, ast &Ast, decl UInt32, args &List[UInt32]) U
 // Specialises each generic struct of module `mi` that has no instance yet and each
 // generic function of module `mi` against its abstract type parameters; returns the
 // functions that gives, for the caller to check.
-export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
+export fn specialise_unused_generics(var cx &Checker, mi Int) List[UInt32] {
 	ast := cx.mod_asts[mi].clone()
 	first := cx.hir.funcs.length()
 	structs := cx.mono_structs.keys().clone()

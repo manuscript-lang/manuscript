@@ -21,7 +21,7 @@ fn mix_indexes(step UInt) List[UInt] {
 }
 
 // One BLAKE2b mixing step on state words `idx` with message words `x` and `y`.
-fn mix64(var v List[Int], idx &List[UInt], x, y Int) Void {
+fn mix64(var v &List[Int], idx &List[UInt], x, y Int) Void {
 	var va = v[idx[0]]
 	var vb = v[idx[1]]
 	var vc = v[idx[2]]
@@ -41,7 +41,7 @@ fn mix64(var v List[Int], idx &List[UInt], x, y Int) Void {
 }
 
 // One BLAKE2s mixing step.
-fn mix32(var v List[Int], idx &List[UInt], x, y Int) Void {
+fn mix32(var v &List[Int], idx &List[UInt], x, y Int) Void {
 	var va = v[idx[0]]
 	var vb = v[idx[1]]
 	var vc = v[idx[2]]
@@ -61,7 +61,7 @@ fn mix32(var v List[Int], idx &List[UInt], x, y Int) Void {
 }
 
 // Folds the working state `v` into the chaining value `h`.
-fn fold(var h List[Int], v &List[Int]) Void {
+fn fold(var h &List[Int], v &List[Int]) Void {
 	for index in 0..STATE_WORDS {
 		h.set(index, h[index] ^ v[index] ^ v[index + STATE_WORDS])
 	}
@@ -93,7 +93,7 @@ fn start_state(h, iv &List[Int]) List[Int] {
 }
 
 // One BLAKE2b compression of message words `m` with `counted` bytes so far.
-fn compress64(var h List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
+fn compress64(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
 	schedule := sigma()
 	var v = start_state(h, iv)
 	v.set(12, v[12] ^ (counted.to_int() or 0))
@@ -110,7 +110,7 @@ fn compress64(var h List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
 }
 
 // One BLAKE2s compression.
-fn compress32(var h List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
+fn compress32(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
 	schedule := sigma()
 	var v = start_state(h, iv)
 	signed_count := counted.to_int() or 0

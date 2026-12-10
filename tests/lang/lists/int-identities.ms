@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/int-identities.ms
 import expect_equal, expect_true from "@std/test/test.ms"
 
-fn touch(var log List[Int], value Int) Int {
+fn touch(var log &List[Int], value Int) Int {
 	log.append(value)
 	return value
 }

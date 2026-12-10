@@ -285,7 +285,7 @@ fn is_array(value &JsonValue) Bool {
 	}
 }
 
-fn add_rows(benches &JsonValue, var out Map[String, JsonValue]) Void {
+fn add_rows(benches &JsonValue, var out &Map[String, JsonValue]) Void {
 	match benches {
 		ArrayValue(items) => {
 			for item in items { add_row(item, out) }
@@ -294,7 +294,7 @@ fn add_rows(benches &JsonValue, var out Map[String, JsonValue]) Void {
 	}
 }
 
-fn add_row(row &JsonValue, var out Map[String, JsonValue]) Void {
+fn add_row(row &JsonValue, var out &Map[String, JsonValue]) Void {
 	name := row.get("name")
 	stats := row.get("stats")
 	if name == null or stats == null { return }

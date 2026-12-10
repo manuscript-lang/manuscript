@@ -9,7 +9,7 @@ type Visits {
 	count Int
 }
 
-fn mutate[T Clonable](var values List[T], mode &String, fill List[T]) Void {
+fn mutate[T Clonable](var values &List[T], mode &String, fill List[T]) Void {
 	if mode == "remove" {
 		values.remove(0)
 	}
@@ -27,7 +27,7 @@ fn mutate[T Clonable](var values List[T], mode &String, fill List[T]) Void {
 }
 
 fn step[T Clonable](
-	var seen List[T], var visits Visits, var values List[T], value T, mode &String,
+	var seen &List[T], var visits &Visits, var values &List[T], value T, mode &String,
 	fill List[T]
 ) Void {
 	seen.append(value)
@@ -38,7 +38,7 @@ fn step[T Clonable](
 }
 
 fn observe[T Clonable](
-	var values List[T], mode &String, fill &List[T], callback Bool
+	var values &List[T], mode &String, fill &List[T], callback Bool
 ) List[T]! {
 	var seen List[T] = []
 	var visits = Visits(0)

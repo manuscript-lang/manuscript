@@ -20,7 +20,7 @@ fn lcg(x Int) Int {
 	return (x * 1103515245 + 12345) % 2147483648
 }
 
-fn gen(depth Int, var x Int, var out String) Void {
+fn gen(depth Int, var x &Int, var out &String) Void {
 	x = lcg(x)
 
 	if depth == 0 or x % 5 == 0 {

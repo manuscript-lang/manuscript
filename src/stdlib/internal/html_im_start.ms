@@ -37,7 +37,7 @@ import (
 	trim_tok_left from "@std/internal/html_tree.ms",
 )
 
-export fn initial_im(var p Parser) Bool {
+export fn initial_im(var p &Parser) Bool {
 	if p.tok_ty == T_TEXT {
 		if trim_tok_left(p) { return true }
 	} else if p.tok_ty == T_COMMENT {
@@ -59,7 +59,7 @@ fn is_implying_end(a Int) Bool {
 	return a == A_HEAD or a == A_BODY or a == A_HTML or a == A_BR
 }
 
-export fn before_html_im(var p Parser) Bool {
+export fn before_html_im(var p &Parser) Bool {
 	if p.tok_ty == T_DOCTYPE { return true }
 
 	if p.tok_ty == T_COMMENT {
@@ -81,7 +81,7 @@ export fn before_html_im(var p Parser) Bool {
 }
 
 // A start tag before the head: `head` opens it, `html` merges, others imply it.
-fn before_head_start(var p Parser) Bool {
+fn before_head_start(var p &Parser) Bool {
 	if p.tok_atom == A_HEAD {
 		add_element(p)
 		p.head = top(p)
@@ -94,7 +94,7 @@ fn before_head_start(var p Parser) Bool {
 	return imply(p, T_START, A_HEAD)
 }
 
-export fn before_head_im(var p Parser) Bool {
+export fn before_head_im(var p &Parser) Bool {
 	if p.tok_ty == T_START { return before_head_start(p) }
 	if p.tok_ty == T_DOCTYPE { return true }
 
@@ -119,7 +119,7 @@ fn is_head_content(a Int) Bool {
 }
 
 // Process a head-content start tag by reopening the head element.
-fn after_head_in_head(var p Parser) Bool {
+fn after_head_in_head(var p &Parser) Bool {
 	var head = p.head
 	if head == NONE { head = 1 }
 	oe_push(p, head)
@@ -130,7 +130,7 @@ fn after_head_in_head(var p Parser) Bool {
 }
 
 // Open an implied body and let the driver reprocess the token in it.
-fn after_head_body(var p Parser) Bool {
+fn after_head_body(var p &Parser) Bool {
 	add_implied_element(p, A_BODY)
 	p.frameset_ok = true
 	p.im = IM_IN_BODY
@@ -138,7 +138,7 @@ fn after_head_body(var p Parser) Bool {
 }
 
 // A start tag after the head.
-fn after_head_start(var p Parser) Bool {
+fn after_head_start(var p &Parser) Bool {
 	a := p.tok_atom
 	if a == A_HTML { return in_body_im(p) }
 
@@ -162,7 +162,7 @@ fn after_head_start(var p Parser) Bool {
 }
 
 // An end tag after the head: only body, html and br open an implied body.
-fn after_head_end(var p Parser) Bool {
+fn after_head_end(var p &Parser) Bool {
 	a := p.tok_atom
 	if a == A_TEMPLATE { return in_head_im(p) }
 	if a != A_BODY and a != A_HTML and a != A_BR { return true }
@@ -170,7 +170,7 @@ fn after_head_end(var p Parser) Bool {
 	return after_head_body(p)
 }
 
-export fn after_head_im(var p Parser) Bool {
+export fn after_head_im(var p &Parser) Bool {
 	if p.tok_ty == T_START { return after_head_start(p) }
 	if p.tok_ty == T_END { return after_head_end(p) }
 

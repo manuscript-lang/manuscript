@@ -31,15 +31,15 @@ fn bump(p Ptr[Rec]) Void {
 	r.small[1] += 1
 }
 
-fn add_one(var n Int64) Void {
+fn add_one(var n &Int64) Void {
 	n += 1
 }
 
-fn bump_inner(var inner Inner) Void {
+fn bump_inner(var inner &Inner) Void {
 	inner.x += 10
 }
 
-fn next_index(var calls Int) Int {
+fn next_index(var calls &Int) Int {
 	calls += 1
 	return 1
 }

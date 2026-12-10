@@ -278,8 +278,8 @@ void ms_ty_show_param_mode(MsStrBuild *out, const MsTyTable *table, uint8_t flag
   const bool callback = ty != MS_TY_NONE && ms_ty_kind(table, ty) == MS_TY_FUNCTION;
   ms_strbuild_append_text(out, (flags & MS_PARAM_HOLD) != 0 ? "hold " : "");
   ms_strbuild_append_text(out, callback && (flags & MS_PARAM_MOVE) != 0 ? "move " : "");
-  ms_strbuild_append_text(out, (flags & MS_PARAM_VAR) != 0 ? "var " : "");
-  ms_strbuild_append_text(out, ms_ty_param_borrows(table, flags, ty) ? "&" : "");
+  if ((flags & MS_PARAM_VAR) != 0) ms_strbuild_append_text(out, callback ? "var " : "var &");
+  else ms_strbuild_append_text(out, ms_ty_param_borrows(table, flags, ty) ? "&" : "");
 }
 
 static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *table, MsTy ty, Show *show) {

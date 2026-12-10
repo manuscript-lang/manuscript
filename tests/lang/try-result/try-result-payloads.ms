@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_false, expect_ok, expect_true from "@std/test/test.ms",
 )
 
-fn relay[T Clonable](result &T!, var visits List[Int]) T! {
+fn relay[T Clonable](result &T!, var visits &List[Int]) T! {
 	value := result.clone()?
 	visits.append(1)
 	return ok(value)
@@ -44,12 +44,12 @@ test "try retains aliases and error views" {
 	expect_equal(exact.err(), original)?
 }
 
-fn visit[T](hold result &T!, var visits List[Int]) &T! {
+fn visit[T](hold result &T!, var visits &List[Int]) &T! {
 	visits.append(1)
 	return result
 }
 
-fn tail[T Clonable](result &T!, var visits List[Int]) T! {
+fn tail[T Clonable](result &T!, var visits &List[Int]) T! {
 	value := visit(result, visits).clone()?
 	return ok(value)
 }
@@ -63,7 +63,7 @@ fn move TailCleanup.close() Void! {
 	void write_file(self.marker, "closed", true).wait()
 }
 
-fn tail_cleanup(result &Int!, var visits List[Int], marker &String) Int! {
+fn tail_cleanup(result &Int!, var visits &List[Int], marker &String) Int! {
 	_resource := TailCleanup(marker.clone())
 	value := visit(result, visits).clone()?
 	return ok(value)

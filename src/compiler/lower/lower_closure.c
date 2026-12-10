@@ -243,7 +243,7 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
   const MirTyData *ldata = fn_ty_data(&fn, fn_node_ty(&fn, lambda.expr->id));
   const MsTy source_ty = ms_ty_subst(&cx->program->types, ms_facts_type(fn.facts, lambda.expr->id), lambda.subst.vars, lambda.subst.args, lambda.subst.count);
   fn.returns_view = !reserved.ret_borrowed && ms_ty_result_ref(&cx->program->types, source_ty) && lower_is_iface_or_opt(cx->module, reserved.ret);
-  bool lifted[LOWER_MAX_ARGS + 1] = {false};
+  bool lifted[LOWER_MAX_ARGS + 1] = {false}, closed[LOWER_MAX_ARGS + 1] = {false};
   for (uint32_t at = 1; at < reserved.nparams; at++) {
     const MirTy decl_ty = fn_type(&fn, ms_ty_params(&cx->program->types, source_ty)[at - 1].ty);
     if (mir_param_is_var(ldata->owned, at - 1)) { fn_bind_var_param(&fn, &fn.param_vars[at - 1], values[at], decl_ty); continue; }
@@ -251,7 +251,10 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
     const MirMode mode = (MirMode)reserved.params[at].mode;
     const MsParam *written = at - 1 < lambda.expr->u.lambda.params.len ? lambda.expr->u.lambda.params.ptr[at - 1] : NULL;
     if (written != NULL && written->def != NULL && fn_ty_data(&fn, ty)->is_opt && ty != decl_ty) {
-      fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, decl_ty, mode == MM_MOVE ? MM_MOVE : MM_BORROW);
+      /* A lifted parameter that takes its argument closes the filled value like any other owned parameter. */
+      closed[at] = mode == MM_MOVE && at - 1 < LOWER_MAX_CLOSING_PARAMS &&
+                   fn_closer_for(&fn, ms_facts_closer(fn.facts, written->id), ms_facts_type(fn.facts, written->id), false);
+      fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, decl_ty, mode == MM_MOVE && !closed[at] ? MM_MOVE : MM_BORROW);
       lifted[at] = true;
       continue;
     }
@@ -302,7 +305,8 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
     const MirValue filled = fn_unlift(&fn, values[at], lambda.expr->u.lambda.params.ptr[at - 1]->def,
                                       fn_type(&fn, ms_ty_params(&cx->program->types, source_ty)[at - 1].ty), (MirMode)reserved.params[at].mode);
     if (!(ok = filled != MIR_NONE)) break;
-    mir_b_def_var(&fn.b, fn.param_vars[at - 1], filled);
+    if (closed[at]) (void)fn_own_param(&fn, at - 1, ms_facts_type(fn.facts, lambda.expr->u.lambda.params.ptr[at - 1]->id), filled, fn.param_vars[at - 1], false);
+    else mir_b_def_var(&fn.b, fn.param_vars[at - 1], filled);
   }
   ok = ok && fn_stmts(&fn, lambda.expr->u.lambda.body) && !fn.failed;
   fn_finish_body(&fn, true);

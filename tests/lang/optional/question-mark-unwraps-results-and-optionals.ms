@@ -31,7 +31,7 @@ fn first_value() Int? {
 	return make().next?.value
 }
 
-fn mark(var marks List[Int], n &Node?) Void {
+fn mark(var marks &List[Int], n &Node?) Void {
 	marks.append(n?.value)
 	marks.append(99)
 }

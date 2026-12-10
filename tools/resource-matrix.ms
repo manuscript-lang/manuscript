@@ -345,7 +345,7 @@ FORMS := [
 
 // Whether the checker accepts the program; a rejection is counted, and reported when it
 // is a parse error (this tool's bug) or when `filter` asks to see them.
-fn accepted(var tally Tally, case &Case, filter &String) Bool {
+fn accepted(var tally &Tally, case &Case, filter &String) Bool {
 	verdict := run(case.ms.clone(), ["check", "--only", "types", case.file.clone()]).wait()
 	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
 
@@ -387,7 +387,7 @@ fn unbalanced(made, closed, lines &List[String]) Bool {
 }
 
 // Runs the accepted program in one build type and checks every resource closes once.
-fn run_build(var tally Tally, case &Case, build &String) Void {
+fn run_build(var tally &Tally, case &Case, build &String) Void {
 	tally.checked += 1
 
 	ran := run(
@@ -424,7 +424,7 @@ fn run_build(var tally Tally, case &Case, build &String) Void {
 
 // Generates `o` in every form, checks it, and runs what the checker accepts.
 fn check_operation(
-	var tally Tally, ms, scratch &String, o &Operation, filter &String
+	var tally &Tally, ms, scratch &String, o &Operation, filter &String
 ) Void {
 	for form in FORMS {
 		name := f"{o.name}_{form[0]}_{form[1]}"

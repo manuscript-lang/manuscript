@@ -29,7 +29,7 @@ fn frame(body &String) Bytes {
 }
 
 // Reads standard output until the text holds `needle`.
-fn wait_for(var output ReadStream[Bytes], seen &String, needle &String) String! {
+fn wait_for(var output &ReadStream[Bytes], seen &String, needle &String) String! {
 	var text = seen.clone()
 
 	while not text.contains(needle) {
@@ -47,7 +47,7 @@ fn wait_for(var output ReadStream[Bytes], seen &String, needle &String) String! 
 }
 
 // The process id in the next `ms-lsp: worker N started` line.
-fn worker_pid(var report ReadStream[String]) Int! {
+fn worker_pid(var report &ReadStream[String]) Int! {
 	line := within(report, 20.seconds())?
 	text := line or ""
 	parts := text.split_once("worker ")

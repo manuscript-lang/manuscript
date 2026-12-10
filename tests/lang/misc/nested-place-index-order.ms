@@ -6,12 +6,12 @@ type Cell {
 	value Int
 }
 
-fn at(var events List[Int], n Int) Int {
+fn at(var events &List[Int], n Int) Int {
 	events.append(n)
 	return 0
 }
 
-fn arg(var events List[Int], n Int) Int {
+fn arg(var events &List[Int], n Int) Int {
 	events.append(n)
 	return 9
 }
@@ -40,16 +40,16 @@ test "an indexed receiver runs before the arguments of a changing method" {
 	expect_equal(events, [1, 2])?
 }
 
-fn bump(var x Int) Void {
+fn bump(var x &Int) Void {
 	x += 1
 }
 
-fn bump_both(var a Int, var b Int) Void {
+fn bump_both(var a &Int, var b &Int) Void {
 	a += 1
 	b += 10
 }
 
-fn index(var calls Int) Int {
+fn index(var calls &Int) Int {
 	calls += 1
 	return 0
 }

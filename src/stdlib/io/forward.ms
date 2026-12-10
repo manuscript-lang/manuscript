@@ -30,7 +30,7 @@ fn move Forwarder[T].close() Void! {
 }
 
 // Internal: moves every item of `mail` to `out`, then flushes it.
-fn pump[T](var mail ReadStream[T], var out WriteStream[T]) Int! {
+fn pump[T](var mail &ReadStream[T], var out &WriteStream[T]) Int! {
 	var count = 0
 
 	for item in mail {

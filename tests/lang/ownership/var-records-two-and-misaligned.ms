@@ -6,17 +6,17 @@ type Gate {
 	note String
 }
 
-fn bump(var gate Gate) Void {
+fn bump(var gate &Gate) Void {
 	gate.count += 1
 	gate.open = true
 }
 
-fn check(var gate Gate) String {
+fn check(var gate &Gate) String {
 	gate.count += 1
 	return gate.note.clone()
 }
 
-fn both(var a Gate, var b Gate) Void {
+fn both(var a &Gate, var b &Gate) Void {
 	bump(a)
 	bump(b)
 	bump(b)

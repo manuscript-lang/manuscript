@@ -92,7 +92,7 @@ fn find_candidates(f &MirFunc, m &MirModule) List[Bool] {
 	)
 }
 
-fn splittable_cached(m &MirModule, ty UInt32, var cache Map[UInt32, Bool]) Bool {
+fn splittable_cached(m &MirModule, ty UInt32, var cache &Map[UInt32, Bool]) Bool {
 	known := cache.get(ty)
 	if known != null { return known }
 
@@ -191,7 +191,7 @@ fn analyze(f &MirFunc, m &MirModule) Plan {
 }
 
 // Adds an instruction to `out` without putting it in a block yet.
-fn make(var f MirFunc, var out List[UInt32], op UInt8, ty, a, b, at UInt32) UInt32 {
+fn make(var f &MirFunc, var out &List[UInt32], op UInt8, ty, a, b, at UInt32) UInt32 {
 	id := f.emit(0, op, ty, a, b, f.spans[at.to_int()].clone())
 	void f.blocks[0].insts.pop()
 	out.append(id)
@@ -200,7 +200,7 @@ fn make(var f MirFunc, var out List[UInt32], op UInt8, ty, a, b, at UInt32) UInt
 
 // Rewrites the function: field locals for the split locals, and the uses that now read
 // and write them.
-fn rewrite(var f MirFunc, m &MirModule, plan &Plan) Void {
+fn rewrite(var f &MirFunc, m &MirModule, plan &Plan) Void {
 	n := f.local_types.length()
 
 	// One local per field of each split local.
@@ -312,8 +312,8 @@ fn rewrite(var f MirFunc, m &MirModule, plan &Plan) Void {
 // Replaces the field reads of the whole load `i` by loads of the field locals, made
 // where the whole load was so each read sees the value the record had then.
 fn read_fields(
-	var f MirFunc, var out List[UInt32], fields, readers &List[UInt32],
-	var subst List[UInt32], var dead Set[Int], i Int
+	var f &MirFunc, var out &List[UInt32], fields, readers &List[UInt32],
+	var subst &List[UInt32], var dead &Set[Int], i Int
 ) Void {
 	var made = Map[UInt32, UInt32]()
 
@@ -335,7 +335,7 @@ fn read_fields(
 
 // Stores the fields of the record `value` into the field locals.
 fn store_fields(
-	var f MirFunc, var out List[UInt32], fields &List[UInt32], value, at UInt32
+	var f &MirFunc, var out &List[UInt32], fields &List[UInt32], value, at UInt32
 ) Void {
 	vi := value.to_int()
 	var parts = List[UInt32]()
@@ -363,7 +363,7 @@ fn store_fields(
 }
 
 // Turns the whole load `i` into a record built from loads of the field locals.
-fn load_whole(var f MirFunc, var out List[UInt32], fields &List[UInt32], i Int) Void {
+fn load_whole(var f &MirFunc, var out &List[UInt32], fields &List[UInt32], i Int) Void {
 	var values = List[UInt32]()
 
 	for fl in fields {
@@ -379,7 +379,7 @@ fn load_whole(var f MirFunc, var out List[UInt32], fields &List[UInt32], i Int) 
 }
 
 // Splits the record locals of `f` that qualify.
-export fn split_records(var f MirFunc, m &MirModule) Void {
+export fn split_records(var f &MirFunc, m &MirModule) Void {
 	if f.blocks.is_empty() or f.is_extern { return }
 
 	plan := analyze(f, m)

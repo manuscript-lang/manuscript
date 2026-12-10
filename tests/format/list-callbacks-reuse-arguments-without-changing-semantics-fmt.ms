@@ -3,12 +3,12 @@
 // conform: origin=tests/e2e/testdata/accept/list-callbacks-reuse-arguments-without-changing-semantics.ms
 import expect_true from "@std/test/test.ms"
 
-fn keep(var list List[fn() Int], value Int) Void {
+fn keep(var list &List[fn() Int], value Int) Void {
 	list.append(value: fn() Int => value)
 	return
 }
 
-fn grow(var list List[Int], value Int) Int {
+fn grow(var list &List[Int], value Int) Int {
 	list.append(value: value)
 	return value
 }
@@ -81,12 +81,12 @@ test "list callbacks" {
 // expect-format: rewritten
 // expect-formatted: import expect_true from "@std/test/test.ms"
 // expect-formatted:
-// expect-formatted: fn keep(var list List[fn() Int], value Int) Void {
+// expect-formatted: fn keep(var list &List[fn() Int], value Int) Void {
 // expect-formatted: \tlist.append(value: fn() Int => value)
 // expect-formatted: \treturn
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn grow(var list List[Int], value Int) Int {
+// expect-formatted: fn grow(var list &List[Int], value Int) Int {
 // expect-formatted: \tlist.append(value: value)
 // expect-formatted: \treturn value
 // expect-formatted: }

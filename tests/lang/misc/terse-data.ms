@@ -15,7 +15,7 @@ fn optional_size(values &Map[String, Int]?) UInt => (
 	values or panic("called get() on null")
 ).length()
 
-fn mark(var log List[Int], value Int) Int {
+fn mark(var log &List[Int], value Int) Int {
 	log.append(value)
 	return value
 }

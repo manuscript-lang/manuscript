@@ -23,7 +23,7 @@ type Pair {
 	first, second Int
 }
 
-fn report(var output WriteStream[String], label &String, value Int) Int {
+fn report(var output &WriteStream[String], label &String, value Int) Int {
 	void output.write(value: f"{label}\n")
 	return value
 }
@@ -32,12 +32,12 @@ fn combine(first, second Int) Int {
 	return first + second
 }
 
-fn select(var output WriteStream[String]) fn(Int, Int) Int {
+fn select(var output &WriteStream[String]) fn(Int, Int) Int {
 	void output.write(value: "callable\n")
 	return combine
 }
 
-fn early(var output WriteStream[String]) Int {
+fn early(var output &WriteStream[String]) Int {
 	_outer := Resource(label: "outer", output: stdout())
 	_inner := Resource(label: "inner", output: stdout())
 	return report(output: output, label: "return value", value: 5)
@@ -53,7 +53,7 @@ fn propagate(output WriteStream[String]) Int! {
 	return ok(number)
 }
 
-fn iterable(var output WriteStream[String]) List[Int] {
+fn iterable(var output &WriteStream[String]) List[Int] {
 	void output.write(value: "iterable\n")
 	return [1, 2]
 }

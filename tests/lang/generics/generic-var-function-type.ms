@@ -6,7 +6,7 @@ fn identity[T](hold value &T) &T {
 	return value
 }
 
-fn increment(var value Int) Void {
+fn increment(var value &Int) Void {
 	value += 1
 }
 
@@ -15,14 +15,14 @@ fn peek(value Int) Int {
 }
 
 test "an explicit generic argument can be a function type with a var parameter" {
-	change := identity[fn(var Int) Void](increment)
+	change := identity[fn(var &Int) Void](increment)
 	var value = 1
 	change(value)
 	expect_equal(value, 2)?
 }
 
 test "a var function type nests inside another generic argument" {
-	boxed List[fn(var Int) Void] := identity[List[fn(var Int) Void]]([increment])
+	boxed List[fn(var &Int) Void] := identity[List[fn(var &Int) Void]]([increment])
 	var value = 1
 	boxed[0](value)
 	expect_equal(value, 2)?

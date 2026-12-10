@@ -19,21 +19,21 @@ type Box[T] {
 	child Val
 }
 
-fn replace[T](var box Box[T], value T) Void {
+fn replace[T](var box &Box[T], value T) Void {
 	box.value = value
 }
 
-fn receiver(var log List[Int], hold value &Val) &Val {
+fn receiver(var log &List[Int], hold value &Val) &Val {
 	log.append(1)
 	return value
 }
 
-fn replacement(var log List[Int]) Int {
+fn replacement(var log &List[Int]) Int {
 	log.append(2)
 	return 7
 }
 
-fn bump(var value Val) Void {
+fn bump(var value &Val) Void {
 	value.val += 1
 }
 

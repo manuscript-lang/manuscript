@@ -6,7 +6,7 @@ fn at(xs &List[Int], i UInt) Int {
 	return xs[i]
 }
 
-fn put(var xs List[Int], i UInt, v Int) Void {
+fn put(var xs &List[Int], i UInt, v Int) Void {
 	xs[i] = v
 }
 

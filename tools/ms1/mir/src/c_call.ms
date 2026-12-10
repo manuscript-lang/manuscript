@@ -137,7 +137,7 @@ fn scalar_part(ty UInt32) Int {
 fn align_up(n, to Int) Int => (n + to - 1) / to * to
 
 // Lays out `ty` from offset 0, appending its leaves to `out`; returns (size, align).
-fn layout_into(m &MirModule, ty UInt32, var out CLayout) CLayout {
+fn layout_into(m &MirModule, ty UInt32, var out &CLayout) CLayout {
 	if not is_c_struct(m, ty) {
 		kind := scalar_part(ty)
 		size := c_part_size(kind)
@@ -189,7 +189,7 @@ type Regs {
 	used_ints, used_floats Int = 0
 }
 
-fn take(var regs Regs, ints, floats Int) Void {
+fn take(var regs &Regs, ints, floats Int) Void {
 	regs.ints -= ints
 	regs.floats -= floats
 	regs.used_ints += ints
@@ -204,14 +204,14 @@ fn int_part(bytes Int) Int {
 	return C_PART_I64
 }
 
-fn add_part(var arg CArg, kind, offset Int) Void {
+fn add_part(var arg &CArg, kind, offset Int) Void {
 	arg.parts.append(kind)
 	arg.part_offsets.append(offset)
 }
 
 // A struct that no longer fits the registers left goes whole to the stack, in
 // eightbytes.
-fn to_memory(s &CLayout, var arg CArg) Void {
+fn to_memory(s &CLayout, var arg &CArg) Void {
 	words := (s.size + 7) / 8
 	arg.pass = C_PASS_PARTS
 	arg.memory = true
@@ -221,7 +221,7 @@ fn to_memory(s &CLayout, var arg CArg) Void {
 
 // System V x86-64: up to two eightbytes, each INTEGER when any integer leaf falls in
 // it, else SSE.
-fn sysv(s &CLayout, var arg CArg, var regs Regs, result Bool) Void {
+fn sysv(s &CLayout, var arg &CArg, var regs &Regs, result Bool) Void {
 	var ints = 0
 	var floats = 0
 
@@ -268,7 +268,7 @@ fn sysv(s &CLayout, var arg CArg, var regs Regs, result Bool) Void {
 // AAPCS64: a homogeneous float aggregate of one to four members goes in float
 // registers, another struct in one or two integer registers. One that does not fit
 // the registers left goes to the stack, and those registers stay unused.
-fn aapcs64(s &CLayout, var arg CArg, var regs Regs, result, apple Bool) Void {
+fn aapcs64(s &CLayout, var arg &CArg, var regs &Regs, result, apple Bool) Void {
 	count := s.leaves.length()
 	var hfa = count >= 1 and count <= 4 and is_float_part(s.leaves[0])
 	for at in 1..count {
@@ -308,7 +308,7 @@ fn aapcs64(s &CLayout, var arg CArg, var regs Regs, result, apple Bool) Void {
 
 // Win64: a struct of 1, 2, 4 or 8 bytes passes as an integer of that size; any other
 // by the address of a copy, or as a result through a hidden pointer.
-fn win64(s &CLayout, var arg CArg, result Bool) Void {
+fn win64(s &CLayout, var arg &CArg, result Bool) Void {
 	if s.size == 1 or s.size == 2 or s.size == 4 or s.size == 8 {
 		arg.pass = C_PASS_PARTS
 		add_part(arg, int_part(s.size), 0)
@@ -318,7 +318,7 @@ fn win64(s &CLayout, var arg CArg, result Bool) Void {
 	arg.pass = if result { C_PASS_SRET } else { C_PASS_ADDRESS }
 }
 
-fn classify_struct(m &MirModule, ty UInt32, abi Int, var regs Regs, result Bool) CArg {
+fn classify_struct(m &MirModule, ty UInt32, abi Int, var regs &Regs, result Bool) CArg {
 	s := c_layout(m, ty)
 	var arg = CArg(size: s.size, align: s.align)
 
@@ -336,7 +336,7 @@ fn classify_struct(m &MirModule, ty UInt32, abi Int, var regs Regs, result Bool)
 // A parameter that is not a struct takes one float register (a float) or one integer
 // register (any other C value); returns false when none is left, so it goes to the
 // stack.
-fn take_plain(ty UInt32, var regs Regs) Bool {
+fn take_plain(ty UInt32, var regs &Regs) Bool {
 	if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
 		if regs.floats == 0 { return false }
 

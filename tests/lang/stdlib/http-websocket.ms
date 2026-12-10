@@ -27,7 +27,7 @@ fn tls_options() TlsOptions {
 	)
 }
 
-fn echo(var exchange HttpExchange) Void! {
+fn echo(var exchange &HttpExchange) Void! {
 	if exchange.path() == "/ws" {
 		var socket = (
 			http_result(exchange.upgrade(
@@ -227,7 +227,7 @@ test "WebSocket upgrades need HTTP/1.1 and one key" {
 	)?
 }
 
-fn report_host(var exchange HttpExchange) Void! {
+fn report_host(var exchange &HttpExchange) Void! {
 	hosts := exchange.headers().get_all("Host")
 	void exchange.send_headers(status: 200, headers: headers())?
 	void (http_result(exchange.write(hosts.join(",")))?)
@@ -273,7 +273,7 @@ test "HTTP requests reject an empty method" {
 
 // The tests serve with `grace: 0.seconds()`, so dropping the server cancels this sleep
 // instead of waiting it out.
-fn silent(var exchange HttpExchange) Void! {
+fn silent(var exchange &HttpExchange) Void! {
 	var _socket = (
 		http_result(exchange.upgrade(
 			allowed_origins: [], subprotocols: [], max_message_bytes: null
@@ -311,7 +311,7 @@ test "a promise cancelled while it owns a WebSocket closes it without ending the
 	expect_true(read.is_error())?
 }
 
-fn direct(var exchange HttpExchange) Void! {
+fn direct(var exchange &HttpExchange) Void! {
 	var socket = http_result(
 		exchange.upgrade(
 			allowed_origins: [], subprotocols: [], max_message_bytes: null

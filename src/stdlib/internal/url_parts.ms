@@ -99,7 +99,7 @@ fn parse_host(host &Bytes) Bytes? {
 	return unescape(host, 2)
 }
 
-fn parse_authority(authority &Bytes, var url Parts) Bool {
+fn parse_authority(authority &Bytes, var url &Parts) Bool {
 	at := last_index(authority, 64)
 	var host_start UInt = 0
 	if at != null { host_start = at + 1 }
@@ -130,7 +130,7 @@ fn parse_authority(authority &Bytes, var url Parts) Bool {
 	return true
 }
 
-fn set_path(var url Parts, path &Bytes) Bool {
+fn set_path(var url &Parts, path &Bytes) Bool {
 	if is_canonical(path, 0) {
 		url.path = path.clone()
 		url.raw_path = empty()
@@ -145,7 +145,7 @@ fn set_path(var url Parts, path &Bytes) Bool {
 	return true
 }
 
-fn set_fragment(var url Parts, fragment &Bytes) Bool {
+fn set_fragment(var url &Parts, fragment &Bytes) Bool {
 	if is_canonical(fragment, 6) {
 		url.fragment = fragment.clone()
 		return true
@@ -160,7 +160,7 @@ fn set_fragment(var url Parts, fragment &Bytes) Bool {
 }
 
 // The part after the scheme and query: the authority, then the path.
-fn parse_hierarchy(rest &Bytes, var url Parts) Bool {
+fn parse_hierarchy(rest &Bytes, var url &Parts) Bool {
 	var path_start UInt = 0
 
 	if (
@@ -179,7 +179,7 @@ fn parse_hierarchy(rest &Bytes, var url Parts) Bool {
 
 // Takes the query off `raw[start..]`: sets the query fields of `url` and returns where
 // the rest ends. A lone trailing `?` forces an empty query.
-fn split_query(raw &Bytes, start UInt, var url Parts) UInt {
+fn split_query(raw &Bytes, start UInt, var url &Parts) UInt {
 	stop := raw.length()
 	lone_mark := (
 		stop > start and raw.get(stop - 1).to_int() == 63
@@ -198,7 +198,7 @@ fn split_query(raw &Bytes, start UInt, var url Parts) UInt {
 	return start + mark
 }
 
-fn parse_inner(raw &Bytes, var url Parts) Bool {
+fn parse_inner(raw &Bytes, var url &Parts) Bool {
 	if has_control(raw) { return false }
 
 	if is_star(raw) {
@@ -229,7 +229,7 @@ fn parse_inner(raw &Bytes, var url Parts) Bool {
 }
 
 // Go's url.Parse; null when the text is malformed.
-export fn parse_parts(raw &Bytes, var url Parts) Bool {
+export fn parse_parts(raw &Bytes, var url &Parts) Bool {
 	hash := raw.index_of_byte(35, 0) or raw.length()
 	if not parse_inner(raw.view(0, hash), url) { return false }
 
@@ -312,7 +312,7 @@ fn has_authority_head(url &Parts) Bool {
 }
 
 // Appends `//`, the user information and the host of `url` to `out`.
-fn write_authority(url &Parts, var out BytesBuilder) Void {
+fn write_authority(url &Parts, var out &BytesBuilder) Void {
 	out.append(47)
 	out.append(47)
 
@@ -325,7 +325,7 @@ fn write_authority(url &Parts, var out BytesBuilder) Void {
 }
 
 // Appends the authority and path of a hierarchical URL to `out`.
-fn render_hierarchy(url &Parts, var out BytesBuilder) Void {
+fn render_hierarchy(url &Parts, var out &BytesBuilder) Void {
 	has_head := has_authority_head(url)
 	if has_head { write_authority(url, out) }
 
@@ -412,11 +412,11 @@ fn resolve_path(base, reference &Bytes) Bytes {
 	return out.build()
 }
 
-fn set_resolved(var url Parts, base, reference &Bytes) Void {
+fn set_resolved(var url &Parts, base, reference &Bytes) Void {
 	set_path(url, resolve_path(base, reference))
 }
 
-fn clear_authority(var url Parts) Void {
+fn clear_authority(var url &Parts) Void {
 	url.has_user = false
 	url.password_set = false
 	url.username = empty()
@@ -453,7 +453,7 @@ export fn resolve_reference(base, r &Parts) Parts {
 
 // Resolves a reference with no scheme, host or opaque part: it takes the base's query,
 // fragment, authority and directory as its own where it leaves them out.
-fn resolve_relative(var url Parts, base, r &Parts, reference_path &Bytes) Void {
+fn resolve_relative(var url &Parts, base, r &Parts, reference_path &Bytes) Void {
 	if r.path.is_empty() and not r.force_query and r.raw_query.is_empty() {
 		url.raw_query = base.raw_query.clone()
 

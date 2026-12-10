@@ -270,6 +270,19 @@ static void sg_shadow_externs(MirModule *m, uint32_t sort_ext, MirTy list, uint3
   m->externs.ptr[*free].role = MR_RAW_FREE;
 }
 
+/* `msrt_list_sort_settle(out, desc)`: releases the clone a faulting comparator left behind. */
+static uint32_t sg_settle_ext(MirModule *m, MirTy list) {
+  MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, 2);
+  params[0] = (MirParam){list, MM_BORROW};
+  params[1] = (MirParam){MIR_PTR, MM_BORROW};
+  MirExtern settle = {.name = mir_name(m, ms_span_of_text("msrt_list_sort_settle")),
+                      .params = params,
+                      .nparams = 2,
+                      .ret = MIR_VOID,
+                      .leaf = true};
+  return mir_extern_intern(m, &settle);
+}
+
 typedef struct SgEmit {
   MirModule *m;
   MirFunc *f;
@@ -340,6 +353,8 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
       (void)sg_push_to(&s, MOP_Call, commit_args, 3, mir_imm_ext(commit_ext), out);
     } else {
       (void)sg_push_to(&s, MOP_Clone, &items, 1, mir_imm_none(), out);
+      const MirValue settle_args[2] = {out, call.args[1]};
+      (void)sg_push(&s, MOP_Call, settle_args, 2, mir_imm_ext(sg_settle_ext(m, list_ty)), MIR_VOID);
       (void)sg_push(&s, MOP_Call, &items, 1, mir_imm_ext(free_ext), MIR_VOID);
     }
   } else {
@@ -351,6 +366,10 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
     const MirValue run_args[5] = {buf, work, zero, len, env};
     (void)sg_push_to(&s, MOP_Call, run_args, 5, mir_imm_func(sort),
                      site->in_place ? out : mir_new_value(f, MIR_VOID));
+    if (!site->in_place) {
+      const MirValue settle_args[2] = {out, call.args[1]};
+      (void)sg_push(&s, MOP_Call, settle_args, 2, mir_imm_ext(sg_settle_ext(m, list_ty)), MIR_VOID);
+    }
     (void)sg_push(&s, MOP_Drop, &buf, 1, mir_imm_none(), MIR_NONE);
   }
   sg_splice(&f->blocks.ptr[site->block], site->index, s.insts, s.n);

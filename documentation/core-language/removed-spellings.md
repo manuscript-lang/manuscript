@@ -20,6 +20,7 @@ When Manuscript removes or renames something, the old spelling does not fail qui
 | `impl Type { ... }` with methods inside | `fn Type.name(...)`, one per method |
 | `fn f(ref x T)` | `fn f(x T)`; a result that is part of a parameter borrows it with no marker. `ref` is an ordinary name, so the old marker reads as a parameter `ref` followed by a stray name |
 | `fn f(move x T)` (a parameter marked `move`) | `fn f(x T)`: a parameter takes its argument; write `fn f(x &T)` to borrow it. `move` stays on a receiver that is consumed (`fn move T.close()`), on a callback the callee keeps and on bundled `extern fn` parameters |
+| `fn f(var x T)` (a changed parameter without `&`) | `fn f(var x &T)`: `var` borrows the argument to change it in place, so it is written `&` like every borrow |
 | `filesystem()` and other host getters | import the operation, such as `read_file` from `@std/os/fs.ms` |
 | `@std/concurrency/flow.ms` | `@std/concurrency/resilience.ms` |
 | `text.byte_length()` | `text.length()`, which counts bytes |

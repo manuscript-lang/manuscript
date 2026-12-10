@@ -55,12 +55,12 @@ fn say_line(name &String) String {
 	return "    say(f\"" + name + " = " + braced(name) + "\")"
 }
 
-fn statement(var g Gen) Void {
+fn statement(var g &Gen) Void {
 	statement_body(g)
 	g.bounds.append(g.out.length().to_int() or 0)
 }
 
-fn int_statement(var g Gen) Void {
+fn int_statement(var g &Gen) Void {
 	e := safe_int(g, 3)
 	name := id(g, "i")
 	g.out.append(f"    {name} := {e.code}")
@@ -69,7 +69,7 @@ fn int_statement(var g Gen) Void {
 	g.tags.append("numbers")
 }
 
-fn float_statement(var g Gen) Void {
+fn float_statement(var g &Gen) Void {
 	code := float_expr(g, 3)
 	name := id(g, "f")
 	g.out.append(f"    {name} := {code}")
@@ -78,7 +78,7 @@ fn float_statement(var g Gen) Void {
 	g.tags.append("numbers")
 }
 
-fn string_statement(var g Gen) Void {
+fn string_statement(var g &Gen) Void {
 	e := str_expr(g, 3)
 	name := id(g, "s")
 	g.out.append(f"    {name} := {e.code}")
@@ -88,7 +88,7 @@ fn string_statement(var g Gen) Void {
 	g.tags.append("interpolation")
 }
 
-fn bool_statement(var g Gen) Void {
+fn bool_statement(var g &Gen) Void {
 	code := bool_expr(g, 3)
 	name := id(g, "b")
 	g.out.append(f"    {name} := {code}")
@@ -96,7 +96,7 @@ fn bool_statement(var g Gen) Void {
 	g.bools.append(name.clone())
 }
 
-fn list_statement(var g Gen) Void {
+fn list_statement(var g &Gen) Void {
 	e := list_expr(g, 2)
 	name := id(g, "l")
 	g.out.append(f"    {name} := {e.code}")
@@ -109,7 +109,7 @@ fn list_statement(var g Gen) Void {
 	g.tags.append("lists")
 }
 
-fn comparison_statement(var g Gen) Void {
+fn comparison_statement(var g &Gen) Void {
 	a := safe_int(g, 2)
 	b := safe_int(g, 2)
 	g.out.append(
@@ -120,7 +120,7 @@ fn comparison_statement(var g Gen) Void {
 	g.tags.append("interpolation")
 }
 
-fn statement_body(var g Gen) Void {
+fn statement_body(var g &Gen) Void {
 	which := below(g.rng, 16)
 	if which <= 3 { return int_statement(g) }
 	if which <= 5 { return float_statement(g) }
@@ -134,7 +134,7 @@ fn statement_body(var g Gen) Void {
 	comparison_statement(g)
 }
 
-fn loop_statement(var g Gen) Void {
+fn loop_statement(var g &Gen) Void {
 	n := range(g.rng, 0, 8)
 	k := range(g.rng, -5, 9)
 	name := id(g, "acc")
@@ -175,7 +175,7 @@ fn loop_statement(var g Gen) Void {
 	g.out.append(say_line(name))
 }
 
-fn branch_statement(var g Gen) Void {
+fn branch_statement(var g &Gen) Void {
 	cond := bool_expr(g, 2)
 	a := str_expr(g, 1)
 	b := str_expr(g, 1)
@@ -187,7 +187,7 @@ fn branch_statement(var g Gen) Void {
 	g.out.append("    }")
 }
 
-fn helper_call(var g Gen) Void {
+fn helper_call(var g &Gen) Void {
 	g.tags.append("functions")
 
 	which := below(g.rng, 4)
@@ -232,7 +232,7 @@ fn helper_call(var g Gen) Void {
 }
 
 // A last statement that must fault, after everything above has printed.
-fn fault_statement(var g Gen) Void {
+fn fault_statement(var g &Gen) Void {
 	g.tags.append("faults")
 
 	big := id(g, "big")
@@ -330,7 +330,7 @@ fn without_first(line, text &String) String {
 
 // `line` changed by the mutation numbered `which` (0..8); one of them leaves it as is
 // except for `==` where it had `=`.
-fn mutate(var rng Rng, line &String, which Int) String {
+fn mutate(var rng &Rng, line &String, which Int) String {
 	chars := line.chars().map(c => c.clone())
 	if which == 0 { return "" }
 

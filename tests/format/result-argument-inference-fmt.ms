@@ -24,18 +24,18 @@ type Events {
 	values List[Int]
 }
 
-fn record(var events Events, value Int) Int! {
+fn record(var events &Events, value Int) Int! {
 	events.values.append(value)
 	return ok(value)
 }
 
-fn default_value(var events Events) Int {
+fn default_value(var events &Events) Int {
 	events.values.append(3)
 	return 3
 }
 
 fn ordered[T](
-	hold first &T!, second &T!, var events Events, last Int = default_value(events)
+	hold first &T!, second &T!, var events &Events, last Int = default_value(events)
 ) &T! {
 	events.values.append(4)
 	return first

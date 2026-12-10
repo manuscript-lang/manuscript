@@ -13,7 +13,7 @@ type Pair {
 	back List[FileHandle] = []
 }
 
-fn shift(var from, to List[FileHandle]) Void {
+fn shift(var from, to &List[FileHandle]) Void {
 	value := from.pop()
 	if value != null {
 		to.append(value)
@@ -31,7 +31,7 @@ type Words {
 	c List[String] = []
 }
 
-fn move_word(var from, to List[String]) Void {
+fn move_word(var from, to &List[String]) Void {
 	value := from.pop()
 	if value != null {
 		to.append(value)
@@ -39,7 +39,7 @@ fn move_word(var from, to List[String]) Void {
 }
 
 fn tally(
-	var from List[String], var count UInt, var to List[String], seen &List[String]
+	var from &List[String], var count &UInt, var to &List[String], seen &List[String]
 ) Void {
 	count += seen.length()
 

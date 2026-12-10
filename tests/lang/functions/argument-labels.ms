@@ -49,18 +49,18 @@ type Counter {
 	value Int
 }
 
-fn next(var state Counter) Int {
+fn next(var state &Counter) Int {
 	value := state.value
 	state.value = value + 1
 	return value
 }
 
-fn prepare_receiver(var state Counter) Offset! {
+fn prepare_receiver(var state &Counter) Offset! {
 	expect_equal(next(state), 0)?
 	return ok(Offset(2))
 }
 
-fn prepare_function(var state Counter) (fn(Int) Int)! {
+fn prepare_function(var state &Counter) (fn(Int) Int)! {
 	expect_equal(next(state), 4)?
 	return ok(increment)
 }

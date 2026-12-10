@@ -70,12 +70,12 @@ fn optional_overflow(default Int) Int {
 	return sum + 1
 }
 
-fn effect(var visits List[Int], value Int) Int {
+fn effect(var visits &List[Int], value Int) Int {
 	visits.append(value)
 	return value
 }
 
-fn effect_index(var visits List[Int], value UInt) UInt {
+fn effect_index(var visits &List[Int], value UInt) UInt {
 	visits.append(value.to_int() or 0)
 	return value
 }
@@ -200,7 +200,7 @@ fn match_length() UInt {
 	return values.length()
 }
 
-fn singleton(var values List[Int]) List[Int] {
+fn singleton(var values &List[Int]) List[Int] {
 	values.append(1)
 	return values.clone()
 }

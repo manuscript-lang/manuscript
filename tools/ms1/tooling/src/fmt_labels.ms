@@ -358,7 +358,7 @@ fn LabelWalker.resolve_generic_method_params(
 	return null
 }
 
-fn drop_label_cuts(src &String, from, to, name_len Int, var edits List[FmtEdit]) Void {
+fn drop_label_cuts(src &String, from, to, name_len Int, var edits &List[FmtEdit]) Void {
 	gap := fmt_slice(src, from, to)
 
 	if not gap.contains("//") and not gap.contains("/*") {

@@ -2,15 +2,15 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn store(var fs List[fn() UInt], move f fn() UInt) Void {
+fn store(var fs &List[fn() UInt], move f fn() UInt) Void {
 	fs.append(f)
 }
 
-fn relay(var fs List[fn() UInt], move f fn() UInt) Void {
+fn relay(var fs &List[fn() UInt], move f fn() UInt) Void {
 	store(fs, f)
 }
 
-fn deep(var fs List[fn() UInt], move f fn() UInt, n UInt) Void {
+fn deep(var fs &List[fn() UInt], move f fn() UInt, n UInt) Void {
 	if n == 0 {
 		relay(fs, f)
 		return
@@ -19,7 +19,7 @@ fn deep(var fs List[fn() UInt], move f fn() UInt, n UInt) Void {
 	deep(fs, f, n - 1)
 }
 
-fn keep[T](var xs List[T], x T) Void {
+fn keep[T](var xs &List[T], x T) Void {
 	xs.append(x)
 }
 

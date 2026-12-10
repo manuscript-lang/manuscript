@@ -26,7 +26,7 @@ fn move Resource.close() Void! {
 
 fn closed(marker &String) Bool => read_file(marker).wait().is_ok()
 
-fn mark(var counter Counter, digit Int) Int {
+fn mark(var counter &Counter, digit Int) Int {
 	counter.value = counter.value * 10 + digit
 	return digit
 }

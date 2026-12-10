@@ -33,12 +33,12 @@ type Events {
 	values List[Int]
 }
 
-fn record[T](var events Events, value Int) T? {
+fn record[T](var events &Events, value Int) T? {
 	events.values.append(value)
 	return null
 }
 
-fn combine[T](var events Events, hold first &T?, second &T?) &T? {
+fn combine[T](var events &Events, hold first &T?, second &T?) &T? {
 	events.values.append(3)
 	return first
 }
@@ -108,12 +108,12 @@ test "expected generic results preserve behavior and call order" {
 // expect-formatted: \tvalues List[Int]
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn record[T](var events Events, value Int) T? {
+// expect-formatted: fn record[T](var events &Events, value Int) T? {
 // expect-formatted: \tevents.values.append(value)
 // expect-formatted: \treturn null
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn combine[T](var events Events, hold first &T?, second &T?) &T? {
+// expect-formatted: fn combine[T](var events &Events, hold first &T?, second &T?) &T? {
 // expect-formatted: \tevents.values.append(3)
 // expect-formatted: \treturn first
 // expect-formatted: }

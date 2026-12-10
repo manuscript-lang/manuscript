@@ -189,7 +189,7 @@ fn product_sum() Int {
 	return sum
 }
 
-fn zero_effect(var visits List[Int]) Int {
+fn zero_effect(var visits &List[Int]) Int {
 	visits.append(1)
 	return 9223372036854775807
 }

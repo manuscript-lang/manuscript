@@ -296,7 +296,9 @@ fn var MultipartParts.hold_tail(rem &Bytes) Void! {
 }
 
 // Completes the part whose header block was kept apart and whose body is in `pending`.
-fn var MultipartParts.finish_with_head(rem &Bytes, end UInt, var out List[Part]) Void! {
+fn var MultipartParts.finish_with_head(
+	rem &Bytes, end UInt, var out &List[Part]
+) Void! {
 	self.pending.append_bytes(rem.view(0, end))
 
 	body := self.pending.drain()
@@ -313,7 +315,7 @@ fn var MultipartParts.finish_with_head(rem &Bytes, end UInt, var out List[Part])
 }
 
 // Completes a part whose bytes were buffered without a separate header block.
-fn var MultipartParts.finish_buffered(rem &Bytes, end UInt, var out List[Part]) Void! {
+fn var MultipartParts.finish_buffered(rem &Bytes, end UInt, var out &List[Part]) Void! {
 	self.pending.append_bytes(rem.view(0, end))
 
 	section := self.pending.drain()
@@ -331,7 +333,7 @@ fn var MultipartParts.finish_buffered(rem &Bytes, end UInt, var out List[Part]) 
 }
 
 // Completes the part that ends at the delimiter `end` bytes into `rem`.
-fn var MultipartParts.finish_part(rem &Bytes, end UInt, var out List[Part]) Void! {
+fn var MultipartParts.finish_part(rem &Bytes, end UInt, var out &List[Part]) Void! {
 	self.check_limit(rem, self.pending_size + end)?
 	if not self.head_bytes.is_empty() { return self.finish_with_head(rem, end, out) }
 
@@ -343,7 +345,7 @@ fn var MultipartParts.finish_part(rem &Bytes, end UInt, var out List[Part]) Void
 	return self.finish_buffered(rem, end, out)
 }
 
-fn var MultipartParts.step(value Bytes, var out List[Part]) Void! {
+fn var MultipartParts.step(value Bytes, var out &List[Part]) Void! {
 	if self.done { return ok() }
 
 	delim_len := self.delimiter.length()
@@ -377,7 +379,7 @@ fn var MultipartParts.step(value Bytes, var out List[Part]) Void! {
 	}
 }
 
-fn var MultipartParts.finish(var out List[Part]) Void! {
+fn var MultipartParts.finish(var out &List[Part]) Void! {
 	if self.done { return ok() }
 	return error(invalid_body())
 }

@@ -96,7 +96,7 @@ export fn decode_utf8_or_enotsup(raw &Bytes) String! {
 
 // Fills `buf` with the home directory or the host name, `sz` holding its capacity in
 // and the length out; returns libuv's status.
-fn fill_uv_text(homedir Bool, buf &CMemory[UInt8], var sz CSize) CInt {
+fn fill_uv_text(homedir Bool, buf &CMemory[UInt8], var sz &CSize) CInt {
 	if homedir { return uv_os_homedir(buf.pointer(), pointer_to(sz)) }
 	return uv_os_gethostname(buf.pointer(), pointer_to(sz))
 }

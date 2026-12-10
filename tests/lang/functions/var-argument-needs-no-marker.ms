@@ -9,11 +9,11 @@ type Bag {
 	items List[Int]
 }
 
-fn push_one(var values List[Int]) Void {
+fn push_one(var values &List[Int]) Void {
 	values.append(1)
 }
 
-fn apply(change fn(var List[Int]) Void, var values List[Int]) Void {
+fn apply(change fn(var &List[Int]) Void, var values &List[Int]) Void {
 	change(values)
 }
 

@@ -23,7 +23,7 @@ import (
 NO_MARKUP := -1
 
 // Reads the text of a raw-text element; true when it produced a text token.
-fn read_raw_text_token(var p Parser) Bool {
+fn read_raw_text_token(var p &Parser) Bool {
 	if p.raw_tag == RAW_PLAINTEXT {
 		p.raw_end = p.size
 		p.eof = true
@@ -41,7 +41,7 @@ fn read_raw_text_token(var p Parser) Bool {
 }
 
 // Advances to the next token and sets `tt`.
-export fn next_token(var p Parser) Int {
+export fn next_token(var p &Parser) Int {
 	p.raw_start = p.raw_end
 	p.data_start = p.raw_end
 	p.data_end = p.raw_end
@@ -69,7 +69,7 @@ fn markup_type(c Int) Int {
 }
 
 // Finds the next token: text before a `<`, or the markup that follows it.
-fn scan_token(var p Parser) Int {
+fn scan_token(var p &Parser) Int {
 	while true {
 		// Skip to the next `<`; the bytes before it are text.
 		idx := p.src.index_of_byte(60, p.raw_end)
@@ -116,7 +116,7 @@ fn scan_token(var p Parser) Int {
 
 // Reads the markup opened by `<` and `c` (already known to be a start tag, end tag or
 // comment).
-fn read_markup(var p Parser, kind, c Int) Int {
+fn read_markup(var p &Parser, kind, c Int) Int {
 	if kind == T_START { return read_start_tag(p) }
 	if kind == T_END { return read_end_tag(p) }
 	if c == 33 { return read_markup_declaration(p) }
@@ -127,7 +127,7 @@ fn read_markup(var p Parser, kind, c Int) Int {
 }
 
 // Reads an end tag after `</`; returns `NO_MARKUP` at end of input.
-fn read_end_tag(var p Parser) Int {
+fn read_end_tag(var p &Parser) Int {
 	d := read_byte(p)
 	if p.eof { return NO_MARKUP }
 	if d == 62 { return T_COMMENT }
@@ -146,7 +146,7 @@ fn read_end_tag(var p Parser) Int {
 
 // The text of the current token range after newline, NUL and character-reference
 // handling.
-export fn token_text(var p Parser) String {
+export fn token_text(var p &Parser) String {
 	var s = convert_newlines(p.src.decode_utf8_range(p.data_start, p.data_end) or "")
 	if (p.convert_nul or p.tt == T_COMMENT) and s.contains("\u{0}") {
 		s = s.replace("\u{0}", "\u{FFFD}")
@@ -164,7 +164,7 @@ fn token_atom(p &Parser, known Int) Int {
 	return atom_of_range(p.src, p.data_start, p.data_end)
 }
 
-export fn load_token(var p Parser) Void {
+export fn load_token(var p &Parser) Void {
 	known := p.tag_atom
 	p.tag_atom = -1
 	p.tok_ty = p.tt
@@ -192,7 +192,7 @@ export fn load_token(var p Parser) Void {
 }
 
 // Copies attribute `i` into the token's key, value and namespace slots.
-fn load_attr(var p Parser, i UInt) Void {
+fn load_attr(var p &Parser, i UInt) Void {
 	key := lowered_text(p.src, p.attr_ks[i], p.attr_ke[i])
 	var value = convert_newlines(
 		p.src.decode_utf8_range(p.attr_vs[i], p.attr_ve[i]) or ""
@@ -212,7 +212,7 @@ fn load_attr(var p Parser, i UInt) Void {
 }
 
 // Fills the token's attribute slots from the tag's recorded attributes.
-fn load_attrs(var p Parser) Void {
+fn load_attrs(var p &Parser) Void {
 	for i in 0..p.attr_n {
 		load_attr(p, i)
 	}

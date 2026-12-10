@@ -68,20 +68,20 @@ fn ptr_at(b UInt64, base, off UInt32) UInt32 {
 	return ms_cl_binary(b, CL_IADD, base, ms_cl_iconst(b, CL_I64, off.to_int()))
 }
 
-fn call_slot_drop(b UInt64, dt &ClDataTable, var rt ClRt, ty, slot UInt32) Void {
+fn call_slot_drop(b UInt64, dt &ClDataTable, var rt &ClRt, ty, slot UInt32) Void {
 	desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
 	fn_id := rt_declare(rt, "msrt_slot_drop", [CL_I64, CL_I64], CL_NO_RET)
 	void ms_cl_call(b, fn_id, [desc, slot], 0)
 }
 
-fn call_slot_copy(b UInt64, dt &ClDataTable, var rt ClRt, ty, src, dst UInt32) Void {
+fn call_slot_copy(b UInt64, dt &ClDataTable, var rt &ClRt, ty, src, dst UInt32) Void {
 	desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
 	fn_id := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 	void ms_cl_call(b, fn_id, [desc, src, dst], 0)
 }
 
 fn emit_drop_body(
-	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, ty, slot UInt32
+	b UInt64, module &MirModule, dt &ClDataTable, var rt &ClRt, ty, slot UInt32
 ) Void {
 	empty List[UInt32] := []
 
@@ -233,7 +233,7 @@ fn emit_drop_body(
 }
 
 fn emit_copy_body(
-	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, ty, src, dst UInt32
+	b UInt64, module &MirModule, dt &ClDataTable, var rt &ClRt, ty, src, dst UInt32
 ) Void {
 	empty List[UInt32] := []
 	lay := type_layout(module, ty)
@@ -460,7 +460,7 @@ fn emit_cl_stack_low(b UInt64) UInt32 {
 }
 
 export fn emit_cl_glue_funcs(
-	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt
+	b UInt64, module &MirModule, dt &ClDataTable, var rt &ClRt
 ) String? {
 	empty List[UInt32] := []
 
