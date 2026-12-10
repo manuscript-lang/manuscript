@@ -426,7 +426,13 @@ static void store_judge(Stores *pass) {
     if (source->is_param) {
       /* What the caller passes for a `var` parameter outlives the call, so it can keep a borrow only of what
        * the signature says it may: a `hold` parameter. */
-      if (store->holder_param && !source->is_hold) {
+      const OwnBinding *kept = scopes_binding(&pass->scopes, store->holder);
+      if (!store->holder_param && kept != NULL && !scopes_contains(&pass->scopes, source->scope, kept->scope)) {
+        /* A closure's parameter is gone when the closure returns, and what it captured is not. */
+        ms_own_reportf(pass->program, pass->module, store->at, MS_CHECK_TYPE,
+                       "this stores a borrow of the closure's parameter `%N` in `%N`, which is used after the closure returns; store a borrow of the value where it is owned, such as in a `for` loop over its owner",
+                       source->name, kept->name);
+      } else if (store->holder_param && !source->is_hold) {
         ms_own_reportf(pass->program, pass->module, store->at, MS_CHECK_TYPE,
                        "this stores a borrow of the parameter `%N` in a place the caller keeps after the call; write `hold %N` in the signature so the caller knows what borrows it",
                        source->name, source->name);

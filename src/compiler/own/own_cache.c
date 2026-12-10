@@ -99,13 +99,32 @@ static bool relays_borrowed_error(const Relays *pass, const MsExpr *operand) {
   return operand->kind == MS_E_CALL ? borrows_a_place(pass, operand, error) : is_borrowed_param_place(pass, operand);
 }
 
+/* Whether a function of type `ty` can leave a borrow of a `hold` argument in what the caller passes for a `var`
+ * parameter: the caller of a function value does not know to keep that argument where it is. */
+static bool keeps_held_argument(const Relays *pass, MsTy ty) {
+  const MsTyTable *types = &pass->program->types;
+  bool holds = false, keeps = false;
+  for (size_t i = 0; i < ms_ty_param_count(types, ty); i++) {
+    const MsTyParam *param = &ms_ty_params(types, ty)[i];
+    holds = holds || ((param->flags & MS_PARAM_HOLD) != 0 && (param->flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0);
+    keeps = keeps || ((param->flags & MS_PARAM_VAR) != 0 && ms_own_look_record(pass->program, param->ty));
+  }
+  return holds && keeps;
+}
+
 static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr *value) {
   const MsRef *ref = ms_facts_ref(pass->facts, name->id);
+  const MsTy ty = ms_facts_type(pass->facts, value->id);
+  const MsTyTable *types = &pass->program->types;
+  if (ref != NULL && ref->kind == MS_REF_FUNCTION && ty != MS_TY_NONE && ms_ty_kind(types, ty) == MS_TY_FUNCTION && keeps_held_argument(pass, ty)) {
+    ms_own_reportf(pass->program, pass->module, name->pos, MS_CHECK_TYPE,
+                   "`%E` stores a borrow of a `hold` argument in a `var` argument, and a function value cannot say that to its caller; call it directly",
+                   name);
+    return;
+  }
   if (ref == NULL || ref->kind != MS_REF_FUNCTION || !ms_own_result_is_borrowed(pass->program, ref->decl.module, ref->decl.node)) {
     return;
   }
-  const MsTy ty = ms_facts_type(pass->facts, value->id);
-  const MsTyTable *types = &pass->program->types;
   if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION || ms_ty_result_ref(types, ty) ||
       !ms_own_is_move_ty(pass->classes, ms_ty_result(types, ty))) {
     return;

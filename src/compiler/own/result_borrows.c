@@ -186,14 +186,21 @@ static Reach classify_call(Pass *pass, const MsExpr *call) {
   const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE && !fn_value;
   Reach out = NEUTRAL;
   uint32_t position = 0;
+  /* A value that holds borrows hands them on to a result that can hold borrows, whatever the signature says. */
+  const MsTy made = ms_facts_type(pass->facts, call->id);
+  const bool carries = made != MS_TY_NONE && ms_own_look_record(pass->program, made);
   if (receiver) {
-    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, 0)) out = join(out, classify(pass, callee->u.member.left));
+    const MsExpr *self = callee->u.member.left;
+    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, 0) || (carries && holds_borrows(pass, self))) out = join(out, classify(pass, self));
     position = 1;
   }
   for (uint32_t i = 0; i < call->u.call.args.len; i++, position++) {
-    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, position)) out = join(out, classify(pass, call->u.call.args.ptr[i].value));
+    const MsExpr *value = call->u.call.args.ptr[i].value;
+    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, position) || (carries && holds_borrows(pass, value))) out = join(out, classify(pass, value));
   }
-  return out.mask == 0 && !out.owned ? OWNED : out;
+  if (out.mask != 0 || out.owned) return out;
+  /* A call that borrows nothing answers a new value; one that only holds borrows reaches nothing yet. */
+  return carries ? NEUTRAL : OWNED;
 }
 
 static Reach classify(Pass *pass, const MsExpr *expr) {
@@ -342,12 +349,6 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   }
   const Reached reached = *found;
   if (!reached.known) return;
-  if ((declared & MS_RESULT_BORROWED) != 0 && carries && reached.all.owned) {
-    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
-                   "the result keeps a borrow of a value this function owns, and that value is gone when the function returns; "
-                   "borrow from a `hold` parameter, or return values the result owns");
-    return;
-  }
   const uint64_t moved = moved_positions(pass, params) | (method != NULL && method->consuming ? UINT64_C(1) : 0);
   const uint64_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
   for (uint32_t position = 0; position < 63; position++) {
@@ -376,6 +377,12 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
     ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
                    "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns "
                    "into the result; keep only parts of the held argument in the result, or return a new value built from them");
+    return;
+  }
+  if ((declared & MS_RESULT_BORROWED) != 0 && carries && reached.all.owned) {
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
+                   "the result keeps a borrow of a value this function owns, and that value is gone when the function returns; "
+                   "borrow from a `hold` parameter, or return values the result owns");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && (used & holds) == 0) {
@@ -408,7 +415,8 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   pass->captures = ms_bind_captures(pass->facts, expr);
   MsExprPtrList values = collect_returns(pass, params, expr->u.lambda.body);
   uint64_t used = 0;
-  for (size_t i = 0; i < values.len; i++) used |= values.ptr[i]->kind == MS_E_CALL ? 0 : classify(pass, values.ptr[i]).mask;
+  /* A call's result is a new value, unless it is one that holds borrows of what it was given. */
+  for (size_t i = 0; i < values.len; i++) used |= values.ptr[i]->kind == MS_E_CALL && !holds_borrows(pass, values.ptr[i]) ? 0 : classify(pass, values.ptr[i]).mask;
   ms_expr_ptr_list_free(&values);
   ms_bind_id_list_free(&pass->captures);
   pass->lambda = outer;
