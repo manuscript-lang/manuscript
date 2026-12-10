@@ -10,6 +10,7 @@ Formatter, LSP, CLI, diagnostics, documentation, site.
 - [Packages are git dependencies pinned by lock and hash](packages-are-git-dependencies-pinned-by-lock-and-hash.md): `ms install` resolves versions (one copy per compatible range) and pins commit and content hash; builds then work offline; packages declare effects the importer allows.
 - [Embedded examples are checked by docs-check](embedded-examples-are-checked-by-docs-check.md): `tools/example-check.ms` runs every `manuscript-example` fence, so a syntax change cannot leave a stale one.
 - [Bounded editor work rules](bounded-editor-work-rules.md): Formatter, navigation and token-batch work stays bounded to the query and required context.
+- [`--emit faults` lists what the range prover leaves](the-faults-report-lists-what-the-range-prover-leaves.md): unproved fault sites per function; first step toward verifying the stdlib.
 - [Workspace scans filter files before running the checker](workspace-scans-filter-files-before-running-the-checker.md): `ms search` took minutes at the repository root until the lexical prefilter and reference search skipped unrelated files.
 - [A run over many targets reads, hashes and parses each file once](a-run-over-many-targets-reads-hashes-and-parses-each-file-once.md): `ms check` of a workspace shares one table of read, hashed and parsed files across its targets.
 

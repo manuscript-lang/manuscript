@@ -1,4 +1,4 @@
-Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--emit mir|ir [--opt] [--tests]]
+Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--emit mir|ir|faults [--opt] [--tests]]
 
 Build an application exporting main() Int as a native executable.
 Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.
@@ -9,7 +9,7 @@ Options:
   --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive)
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
-  --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code) or ir (the LLVM IR of the back end)
+  --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code), ir (the LLVM IR of the back end) or faults (the fault sites the optimizer cannot prove unreachable, then a count; `--in <text>` keeps the functions whose source path contains it)
   --opt                With --emit, run the optimization passes first, so the output is what LLVM receives (a Debug build also inlines small leaves)
   --tests              With --emit, emit the test executable (the program's test blocks) instead of main
                        With --emit, -o writes the text to a file (default: stdout) and --json reports a failure as JSON

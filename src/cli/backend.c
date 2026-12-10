@@ -323,6 +323,64 @@ bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimiz
   return ok;
 }
 
+/* A division whose divisor is a constant other than 0 (and -1 for signed) cannot fault; the back end folds the check. */
+static bool divisor_constant_safe(const MirFunc *func, const MirInst *inst) {
+  if (inst->op != MOP_UDivChk && inst->op != MOP_URemChk && inst->op != MOP_SDivChk && inst->op != MOP_SRemChk) {
+    return false;
+  }
+  const bool is_signed = inst->op == MOP_SDivChk || inst->op == MOP_SRemChk;
+  for (size_t b = 0; b < func->blocks.len; b++) {
+    const MirInstList *insts = &func->blocks.ptr[b].insts;
+    for (size_t i = 0; i < insts->len; i++) {
+      const MirInst *def = &insts->ptr[i];
+      if (def->res != inst->args[1] || def->op != MOP_IConst || def->imm.tag != MI_INT) continue;
+      return def->imm.i != 0 && (!is_signed || def->imm.i != -1);
+    }
+  }
+  return false;
+}
+
+/* The fault sites the optimizer could not prove unreachable: a checked operation (overflow, division, index, narrowing)
+ * left in an optimized function, or a path that ends in a fault. A function with none cannot fault for any input. */
+bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool tests, MsSpan only, MsStrBuild *out,
+                       MsStrBuild *why) {
+  MirModule module;
+  mir_module_init(&module);
+  bool ok = lower_module(program, entry_module, tests, false, &module, why);
+  const MirPipelineOptions pipeline = {.verify = true, .checks = true};
+  ok = ok && mir_pipeline_prepare(&module, &pipeline, why) && mir_optimize(&module, true, why);
+  uint32_t unproved = 0, clean = 0;
+  for (size_t f = 0; ok && f < module.funcs.len; f++) {
+    const MirFunc *func = &module.funcs.ptr[f];
+    if (func->glue || func->loc.file == MIR_NONE) continue;
+    const MsSpan file = module.files.ptr[func->loc.file];
+    size_t at = 0;
+    if (only.len != 0 && !ms_span_find(file, only, &at)) continue;
+    const MsSpan fname = ms_names_span(&module.names, func->name);
+    uint32_t sites = 0;
+    for (size_t b = 0; b < func->blocks.len; b++) {
+      const MirBlockData *block = &func->blocks.ptr[b];
+      for (size_t i = 0; i < block->insts.len; i++) {
+        const MirInst *inst = &block->insts.ptr[i];
+        if (!mir_op_has_fault_site(inst->op) || mir_loc_none(inst->loc) || divisor_constant_safe(func, inst)) continue;
+        ms_strbuild_printf(out, "%.*s:%u: %.*s: %s not proved\n", (int)file.len, file.ptr, inst->loc.line,
+                           (int)fname.len, fname.ptr, mir_op_info[inst->op].name);
+        sites++;
+      }
+      if (block->term.kind == MT_FAULT && !mir_loc_none(block->term_loc)) {
+        ms_strbuild_printf(out, "%.*s:%u: %.*s: fault reachable\n", (int)file.len, file.ptr, block->term_loc.line,
+                           (int)fname.len, fname.ptr);
+        sites++;
+      }
+    }
+    unproved += sites;
+    clean += sites == 0 ? 1 : 0;
+  }
+  if (ok) ms_strbuild_printf(out, "%u unproved fault sites; %u functions with none\n", unproved, clean);
+  mir_module_free(&module);
+  return ok;
+}
+
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir,
                    MsStrBuild *why) {
   MirModule module;

@@ -1,0 +1,2 @@
+src/main.ms:2: pick: list.get not proved
+1 unproved fault sites; 1 functions with none

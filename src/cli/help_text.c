@@ -110,7 +110,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "  ms fmt src test.ms\n"
     "  ms fmt src/*.ms --check\n"},
     {"build",
-    "Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--emit mir|ir [--opt] [--tests]]\n"
+    "Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--emit mir|ir|faults [--opt] [--tests]]\n"
     "\n"
     "Build an application exporting main() Int as a native executable.\n"
     "Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.\n"
@@ -121,7 +121,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "  --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive)\n"
     "  --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)\n"
     "  --static              Linux: link a static musl executable instead of the system glibc\n"
-    "  --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code) or ir (the LLVM IR of the back end)\n"
+    "  --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code), ir (the LLVM IR of the back end) or faults (the fault sites the optimizer cannot prove unreachable, then a count; `--in <text>` keeps the functions whose source path contains it)\n"
     "  --opt                With --emit, run the optimization passes first, so the output is what LLVM receives (a Debug build also inlines small leaves)\n"
     "  --tests              With --emit, emit the test executable (the program's test blocks) instead of main\n"
     "                       With --emit, -o writes the text to a file (default: stdout) and --json reports a failure as JSON\n"
