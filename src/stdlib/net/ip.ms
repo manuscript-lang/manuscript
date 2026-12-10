@@ -1,11 +1,13 @@
+// ms: allow_effect ffi
+
 import (
 	JsonValue from "@std/data/json.ms",
 
 	invalid_data from "@std/internal/errors.ms",
-	msstd_net_cidr_bytes,
 	msstd_net_cidr_new,
-	msstd_net_ip_bytes,
-	msstd_net_ip_new from "@std/internal/net.ms",
+	msstd_net_ip_new,
+	net_cidr_bytes,
+	net_ip_bytes from "@std/internal/net.ms",
 	cidr_contains,
 	cidr_parse,
 	cidr_text,
@@ -63,7 +65,7 @@ export extern type IpAddress
 
 // Returns canonical text; mapped IPv6 input is normalized to IPv4.
 fn IpAddress.to_string() String {
-	return ip_text(unpack_ip(msstd_net_ip_bytes(self)))
+	return ip_text(unpack_ip(net_ip_bytes(self)))
 }
 
 // Writes the canonical text as a JSON string.
@@ -73,7 +75,7 @@ fn IpAddress.to_json() JsonValue {
 
 // Returns the normalized address family.
 fn IpAddress.family() IpFamily {
-	if unpack_ip(msstd_net_ip_bytes(self)).v6 { return IPv6 }
+	if unpack_ip(net_ip_bytes(self)).v6 { return IPv6 }
 	return IPv4
 }
 
@@ -83,7 +85,7 @@ export extern type Cidr
 
 // Returns the canonical text of the masked range, such as `10.0.0.0/8`.
 fn Cidr.to_string() String {
-	return cidr_text(unpack_cidr(msstd_net_cidr_bytes(self)))
+	return cidr_text(unpack_cidr(net_cidr_bytes(self)))
 }
 
 // Writes the canonical text as a JSON string.
@@ -96,8 +98,8 @@ fn Cidr.to_json() JsonValue {
 // and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
 // IPv4 address.
 fn Cidr.contains(address &IpAddress) Bool {
-	cidr := unpack_cidr(msstd_net_cidr_bytes(self))
-	ip := unpack_ip(msstd_net_ip_bytes(address))
+	cidr := unpack_cidr(net_cidr_bytes(self))
+	ip := unpack_ip(net_ip_bytes(address))
 	return cidr_contains(cidr, ip)
 }
 

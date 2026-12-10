@@ -466,8 +466,8 @@ MsObj *msstd_serve_rt_spec(const MsObj *o) {
   c->shared = shared_retain(((const ServeServing *)(const void *)o)->shared);
   return &c->header;
 }
-void msstd_serve_rt_address(const MsObj *o, MsString *out) {
-  msstd_net_listener_address(((const ServeServing *)(const void *)o)->listener, out);
+uint64_t ms_serve_rt_address_text(const MsObj *o, uint8_t *buf, uint64_t cap) {
+  return ms_net_handle_text(((const ServeServing *)(const void *)o)->listener, 0, buf, cap);
 }
 uint8_t msstd_serve_rt_accept(const MsObj *o, MsObj **out, MsString *err) {
   int64_t raw = 0;

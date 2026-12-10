@@ -21,6 +21,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 #endif
+#include "runtime/std/c_text.h"
 #include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
@@ -445,6 +446,10 @@ uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsString *err) {
   return ms_net_finish(write_run(ms_net_handle_core(h), ms_span_of(NULL, 0), true, -1), "shutdown", err);
 }
 uint8_t msstd_net_connection_is_closed(const MsObj *h) { return atomic_load(&ms_net_handle_core(h)->closed) ? 1 : 0; }
+/* Plain C ABI: copies the local (0) or peer (1) address text into `buf` and returns its length. */
+uint64_t ms_net_handle_text(const MsObj *h, int which, uint8_t *buf, uint64_t cap) {
+  return ms_string_copy_out(which == 0 ? &ms_net_handle_core(h)->local : &ms_net_handle_core(h)->peer, buf, cap);
+}
 void msstd_net_connection_peer_address(const MsObj *h, MsString *out) {
   *out = ms_string_clone(&ms_net_handle_core(h)->peer);
 }

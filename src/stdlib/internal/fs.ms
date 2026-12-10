@@ -2,8 +2,11 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
+
+	bytes_from_c from "@std/internal/c_text.ms",
 )
 
 // The runtime handle behind a `FileHandle`.
@@ -50,7 +53,15 @@ export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 
 export extern fn msstd_fs_file_stat_raw(file NativeFile) NativeStat!
 
-export extern fn msstd_fs_file_name(file NativeFile) String
+// Copies the file's name into `buf` and returns its length.
+extern fn ms_fs_file_name_text(file NativeFile, buf Ptr[UInt8], cap UInt) UInt
+
+// ms: allow_effect ffi
+export fn fs_file_name(file &NativeFile) Bytes {
+	return bytes_from_c(
+		(buf) => ms_fs_file_name_text(file, buf.pointer(), buf.length())
+	)
+}
 
 export extern fn msstd_fs_file_op(file NativeFile, op, a, b Int) Int!
 

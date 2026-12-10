@@ -13,7 +13,7 @@ import (
 	NativeFile,
 	NativeStat,
 	fs_canonicalize,
-	msstd_fs_file_name,
+	fs_file_name,
 	msstd_fs_file_op,
 	msstd_fs_file_pread,
 	msstd_fs_file_pwrite,
@@ -145,7 +145,7 @@ export fn fs_stat(path &Bytes, follow Bool) FileInfo! {
 
 export fn fs_file_stat(file &NativeFile) FileInfo! {
 	raw := msstd_fs_file_stat_raw(file)?
-	base := bytes_basename(msstd_fs_file_name(file).view_bytes())
+	base := bytes_basename(fs_file_name(file))
 	text := base.decode_utf8()
 	if text == null { return error(Error("operation not supported", kind: "ENOTSUP")) }
 

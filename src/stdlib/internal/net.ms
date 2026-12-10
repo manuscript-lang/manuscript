@@ -1,9 +1,11 @@
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
+	CInt, Ptr, c_memory from "@std/c.ms",
 	Cidr, IpAddress from "@std/net/ip.ms",
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
+
+	text_from_c from "@std/internal/c_text.ms",
 )
 
 // A socket handle: one native type for a connection, a datagram socket and a listener,
@@ -17,9 +19,24 @@ export extern fn msstd_net_ip_new(raw Bytes) IpAddress
 
 export extern fn msstd_net_cidr_new(raw Bytes) Cidr
 
-export extern fn msstd_net_ip_bytes(obj IpAddress) Bytes
+// Copies the 18 raw bytes of an address or a CIDR into `buf`.
+extern fn ms_net_ip_raw(obj IpAddress, buf Ptr[UInt8]) Void
 
-export extern fn msstd_net_cidr_bytes(obj Cidr) Bytes
+extern fn ms_net_cidr_raw(obj Cidr, buf Ptr[UInt8]) Void
+
+// ms: allow_effect ffi
+export fn net_ip_bytes(obj &IpAddress) Bytes {
+	var buf = c_memory[UInt8](18).get()
+	ms_net_ip_raw(obj, buf.pointer())
+	return buf.to_bytes()
+}
+
+// ms: allow_effect ffi
+export fn net_cidr_bytes(obj &Cidr) Bytes {
+	var buf = c_memory[UInt8](18).get()
+	ms_net_cidr_raw(obj, buf.pointer())
+	return buf.to_bytes()
+}
 
 export extern fn msstd_net_network() NativeNetwork
 
@@ -33,11 +50,27 @@ export extern fn msstd_net_handle_close(handle NativeHandle) Void
 
 export extern fn msstd_net_handle_close_if_last(handle NativeHandle) Void
 
-export extern fn msstd_net_handle_address(handle NativeHandle) String
+// Copies the handle's local (`which` 0) or peer (1) address text into `buf` and returns
+// its length. Plain C ABI: C fills the buffer, Manuscript builds the `String`.
+extern fn ms_net_handle_text(
+	handle NativeHandle, which CInt, buf Ptr[UInt8], cap UInt
+) UInt
+
+// ms: allow_effect ffi
+export fn net_handle_address(handle &NativeHandle) String {
+	return text_from_c(
+		(buf) => ms_net_handle_text(handle, 0, buf.pointer(), buf.length())
+	)
+}
 
 export extern fn msstd_net_connection_is_closed(handle NativeHandle) Bool
 
-export extern fn msstd_net_connection_peer_address(handle NativeHandle) String
+// ms: allow_effect ffi
+export fn net_connection_peer_address(handle &NativeHandle) String {
+	return text_from_c(
+		(buf) => ms_net_handle_text(handle, 1, buf.pointer(), buf.length())
+	)
+}
 
 export extern fn msstd_net_connection_read(
 	handle NativeHandle, max_bytes UInt?, timeout Duration?
@@ -102,7 +135,15 @@ export fn network_allows_listen(net &NativeNetwork) Bool {
 	return msstd_net_network_flag(net, NETWORK_ALLOW_LISTEN)
 }
 
-export extern fn msstd_net_network_resolver(net NativeNetwork) String
+// Copies the network's resolver text into `buf` and returns its length.
+extern fn ms_net_network_resolver_text(net NativeNetwork, buf Ptr[UInt8], cap UInt) UInt
+
+// ms: allow_effect ffi
+export fn net_network_resolver(net &NativeNetwork) String {
+	return text_from_c(
+		(buf) => ms_net_network_resolver_text(net, buf.pointer(), buf.length())
+	)
+}
 
 export extern fn msstd_net_network_allows_host(
 	net NativeNetwork, folded_host String, is_ip, ip_v6 Bool, ip_bytes Bytes

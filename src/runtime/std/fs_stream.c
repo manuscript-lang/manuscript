@@ -1,5 +1,6 @@
 /* @std/fs file handles and @std/io descriptor streams on libuv. */
 #define _POSIX_C_SOURCE 200809L
+#include "runtime/std/c_text.h"
 #include "runtime/std/fs_shared.h"
 
 /* ---- MsStream and FileHandle natives ---- */
@@ -385,8 +386,8 @@ uint8_t msstd_fs_file_stat_raw(MsObj *h, MsFsStatRaw *out, MsString *err) {
   }
   return ms_fail_finish(&fail, err);
 }
-void msstd_fs_file_name(const MsObj *h, MsString *out) {
-  *out = ms_string_clone(&((const MsStream *)(const void *)h)->name);
+uint64_t ms_fs_file_name_text(const MsObj *h, uint8_t *buf, uint64_t cap) {
+  return ms_string_copy_out(&((const MsStream *)(const void *)h)->name, buf, cap);
 }
 uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsString *err) {
   if (op == 7) return msstd_fs_file_seek(h, a, b, out, err); /* FILE_OP_SEEK in internal/fs.ms */

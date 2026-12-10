@@ -23,7 +23,7 @@ import (
 	msstd_net_handle_close,
 	msstd_net_network,
 	msstd_net_network_close,
-	msstd_net_network_resolver,
+	net_network_resolver,
 	network_is_open from "@std/internal/net.ms",
 	DnsConfig, parse_resolv_conf from "@std/internal/net_dns_conf.ms",
 	DNS_RCODE_NAME_ERROR,
@@ -391,7 +391,7 @@ export fn net_resolve_dns(
 	failure := request_error(net, name, kind)
 	if failure != null { return error(failure) }
 
-	resolver := msstd_net_network_resolver(net)
+	resolver := net_network_resolver(net)
 
 	if is_address_kind(kind) and resolver.is_empty() {
 		family := if kind == DnsKind.A { 4 } else { 6 }
