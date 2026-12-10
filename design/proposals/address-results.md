@@ -77,16 +77,12 @@ type Person {
 	tags List[String]
 }
 
-interface Tagged {
-	hold fn tag_list() &List[String]
-}
-
-fn through(hold t Tagged) &List[String] {
-	return t.tag_list()
+fn through(f fn(hold Person) &List[String], hold p Person) &List[String] {
+	return f(p)
 }
 ```
 
-``a `&` result is the address of a part of a `hold` argument, but the call `t.tag_list(...)` at 10:14 hands its result back as a value, so this function has no address to return``. The same error covers a call through a function value, and a field read out of a value that carries borrows (`entry := m.floor(k); return entry.key`).
+``a `&` result is the address of a part of a `hold` argument, but the call `f(...)` at 6:9 hands its result back as a value, so this function has no address to return``. A function value cannot return a reference. The same error covers a field read out of a value that carries borrows (`entry := m.floor(k); return entry.key`). An interface operation written `&T` does return the address, as a function does, so `return t.tag_list()` through an interface is accepted.
 
 ### Layout
 
@@ -134,7 +130,7 @@ Programs that only read `&T` results compile as before. Newly accepted: in-place
 
 ## Future directions
 
-A `&T` kept in a field or as a list element (`List[&K]` from `keys()`), and a `&T` from a function value or an interface operation, are still values. The checker has no type for `&T`: `List[&K]` and `List[K]` are one type to it, so those need `&T` to become a type first. That is its own proposal.
+A `&T` kept in a field or as a list element (`List[&K]` from `keys()`) is still a value. The checker has no type for `&T`: `List[&K]` and `List[K]` are one type to it, so those need `&T` to become a type first. That is its own proposal.
 
 ## Open questions
 

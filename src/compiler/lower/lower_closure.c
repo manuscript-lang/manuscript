@@ -641,6 +641,16 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     args[0] = mir_b_closure_cap(&body.b, vals[0], 0, rty);
     for (uint32_t at = 1; at < reserved.nparams; at++) args[at] = vals[at];
     const MirImm method = {.tag = MI_METHOD, .a = view->id, .b = fn_operation_index(fn, expr, ref->index)};
+    if (cx->module->ifaces.ptr[view->id].methods[method.b].ret == MIR_PTR && reserved.ret != MIR_PTR) {
+      /* The operation returns the address of a part, and a function value reads the part: it calls the reader. */
+      MirTy given[LOWER_MAX_ARGS];
+      if (reserved.nparams > LOWER_MAX_ARGS) return fn_fail_val(fn, "an interface operation takes too many arguments");
+      given[0] = rty;
+      for (uint32_t at = 1; at < reserved.nparams; at++) given[at] = reserved.params[at].ty;
+      const uint32_t reader = lower_operation_reader(cx, rty, method.b, fn_ty_data(fn, reserved.ret)->is_opt, given, reserved.nparams, reserved.ret);
+      if (reader == MIR_NONE) return fn_fail_val(fn, "an interface operation's reader could not be built");
+      return finish_bound(fn, slot, &body, &reserved, mir_b_call(&body.b, reader, args, reserved.nparams), cx->module->funcs.ptr[reader].ret_borrowed, recv, fn_ty, "a bound operation could not be built");
+    }
     const MirValue result = mir_b_emit(&body.b, MOP_Call, args, reserved.nparams, method, reserved.ret);
     return finish_bound(fn, slot, &body, &reserved, result, cx->module->ifaces.ptr[view->id].methods[method.b].ret_borrowed, recv, fn_ty, "a bound operation could not be built");
   }
