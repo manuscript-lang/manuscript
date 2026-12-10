@@ -348,9 +348,9 @@ static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool mo
                            ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, map_value->id), MS_BUILTIN_Map);
   uint32_t root = 0;
   if (ms_own_is_name(at) && ms_bind_of(pass->facts, at->id, &root)) {
-    /* A `var` that holds a borrowed result can change it in place only when the call names a real part of its
-     * held arguments (a place call, places.c). A view that an extern builds, or the result of a call through a
-     * function value or an interface, is a value with no place behind it. */
+    /* A `var` that holds a borrowed result can change it in place only when the call returns the address of the
+     * part (places.c). A view that an extern builds, or the result of a call through a function value or an
+     * interface, is a value with no place behind it. */
     const bool in_place = place != at || (!assign && !moved);
     for (size_t i = 0; in_place && i < pass->view_vars.len; i++) {
       const MsExpr *held = pass->view_calls.ptr[i];
@@ -360,8 +360,8 @@ static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool mo
       const MsTy made = ms_facts_type(pass->facts, ms_own_strip_try(held)->id);
       if (made != MS_TY_NONE && (ms_ty_is(&pass->program->types, made, MS_BUILTIN_Nullable) || ms_ty_is(&pass->program->types, made, MS_BUILTIN_Result))) {
         ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 22),
-                       "cannot change `%N` in place: `%S` wraps the part it borrows in a nullable or a result, and a wrapped "
-                       "part has no place behind it; change the part through its owner", at->u.sym, call);
+                       "cannot change `%N` in place: `%S` hands back the part it borrows inside a nullable or a result, and "
+                       "`%N` is a value read out of that; change the part through its owner", at->u.sym, call, at->u.sym);
       } else if (fact != NULL && ms_own_is_fn_or_method(fact->callee.kind)) {
         ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 22),
                        "cannot change `%N` in place: `%S` builds a view of what it borrows from, not a part of it; "

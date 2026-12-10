@@ -395,11 +395,12 @@ static void enter_callable(Pass *pass, const MsOwnCallable *c) {
 
 /* The call a returned place is read out of when that call hands back a value rather than an address: a value that
  * carries borrows in its fields, or a borrow from a function value, an interface operation or a declaration with
- * no body. Such a value lives in this function's frame, so nothing in it can be the address a `&` result is. */
-static const MsExpr *carrier_of(Pass *pass, const MsExpr *expr) {
+ * no body. Such a value lives in this function's frame, so nothing in it can be the address a `&` result is.
+ * `inside`: the returned place is a part of the value, not the whole of it. */
+static const MsExpr *carrier_of(Pass *pass, const MsExpr *expr, bool inside) {
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
-    const MsExpr *left = carrier_of(pass, expr->u.bin.left);
-    return left != NULL ? left : carrier_of(pass, expr->u.bin.right);
+    const MsExpr *left = carrier_of(pass, expr->u.bin.left, inside);
+    return left != NULL ? left : carrier_of(pass, expr->u.bin.right, inside);
   }
   const MsExpr *root = expr, *container = NULL;
   for (;;) {
@@ -413,14 +414,16 @@ static const MsExpr *carrier_of(Pass *pass, const MsExpr *expr) {
         ms_own_native_get(pass->program, pass->facts, root) == MS_NATIVE_GET_MAP) return NULL;
     if (ms_own_is_fn_or_method(fact->callee.kind) && fact->callee.decl.module < pass->program->modules.len &&
         ms_span_is_text(ms_names_span(pass->program->names, pass->program->modules.ptr[fact->callee.decl.module].id), "@std/internal/raw.ms")) return NULL;
-    return ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty) || classify_call(pass, root).mask != 0 ? root : NULL;
+    /* A value that is the whole result is not read out of: the checks on keeping a borrow answer for it. */
+    inside = inside || root != expr;
+    return ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty) || (inside && classify_call(pass, root).mask != 0) ? root : NULL;
   }
   uint32_t local = 0;
   if (!ms_own_is_name(root) || !ms_own_is_local(pass->facts, root->id, &local) || pass->depth >= 8) return NULL;
   for (size_t i = 0; i < pass->views.len; i++) {
     if (pass->views.ptr[i].local != local) continue;
     pass->depth++;
-    const MsExpr *found = carrier_of(pass, pass->views.ptr[i].source);
+    const MsExpr *found = carrier_of(pass, pass->views.ptr[i].source, inside || root != expr);
     pass->depth--;
     if (found != NULL) return found;
   }
@@ -431,7 +434,7 @@ static bool report_carried(Pass *pass, const MsOwnCallable *c) {
   if (ms_own_place_result(pass->program, pass->self_module, c->node, c->func) == MS_PLACE_NONE) return false;
   MsExprPtrList values = collect_returns(pass, c->params, c->body);
   const MsExpr *carrier = NULL, *value = NULL;
-  for (size_t i = 0; carrier == NULL && i < values.len; i++) carrier = carrier_of(pass, value = values.ptr[i]);
+  for (size_t i = 0; carrier == NULL && i < values.len; i++) carrier = carrier_of(pass, value = values.ptr[i], false);
   ms_expr_ptr_list_free(&values);
   if (carrier == NULL) return false;
   ms_own_reportf(pass->program, pass->self_module, value->pos, MS_CODE(3000, 23),

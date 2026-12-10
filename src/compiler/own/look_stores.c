@@ -525,7 +525,7 @@ static void changes_check_place(Changes *pass, const MsExpr *place, const MsBind
     if (kind == MS_BK_SELF) ms_own_appendf(pass->program, &text, "this method does not change its receiver; write `fn var` in its declaration");
     else if (kind == MS_BK_PARAM) ms_own_appendf(pass->program, &text, "parameter `%N` is not declared var; write `var %N <Type>` in the signature", frozen->u.sym, frozen->u.sym);
     else ms_own_appendf(pass->program, &text, "`%N` is an immutable binding; declare it `var %N`", frozen->u.sym, frozen->u.sym);
-    ms_check_report(pass->program, pass->module, place->pos, MS_CODE(3000, 21), ms_strbuild_finish(&text));
+    ms_check_report(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 21), ms_strbuild_finish(&text));
     return;
   }
   if (binding != NULL && refuses_change(binding, by_argument)) {
