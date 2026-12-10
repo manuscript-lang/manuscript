@@ -15,18 +15,16 @@ import (
 	resource_closed,
 	timed_out,
 	unsupported from "@std/internal/errors.ms",
-	NativeConnection,
-	NativeDatagramSocket,
+	NativeHandle,
 	NativeNetwork,
-	msstd_net_connection_close,
 	msstd_net_connection_read,
 	msstd_net_connection_write_bytes,
-	msstd_net_datagram_close,
 	msstd_net_datagram_receive,
+	msstd_net_handle_close,
 	msstd_net_network,
 	msstd_net_network_close,
-	msstd_net_network_is_open,
-	msstd_net_network_resolver from "@std/internal/net.ms",
+	msstd_net_network_resolver,
+	network_is_open from "@std/internal/net.ms",
 	DnsConfig, parse_resolv_conf from "@std/internal/net_dns_conf.ms",
 	DNS_RCODE_NAME_ERROR,
 	DNS_UDP_MAX,
@@ -64,19 +62,19 @@ fn move DnsNetGuard.close() Void! {
 }
 
 type DnsUdpGuard {
-	sock NativeDatagramSocket
+	sock NativeHandle
 }
 
 fn move DnsUdpGuard.close() Void! {
-	msstd_net_datagram_close(self.sock)
+	msstd_net_handle_close(self.sock)
 }
 
 type DnsTcpGuard {
-	conn NativeConnection
+	conn NativeHandle
 }
 
 fn move DnsTcpGuard.close() Void! {
-	msstd_net_connection_close(self.conn)
+	msstd_net_handle_close(self.conn)
 }
 
 fn io_error(msg String) Error {
@@ -145,7 +143,7 @@ fn exchange_udp(
 	}
 }
 
-fn read_exact(conn NativeConnection, count, deadline UInt) Bytes! {
+fn read_exact(conn NativeHandle, count, deadline UInt) Bytes! {
 	var out = BytesBuilder()
 
 	while out.length() < count {
@@ -340,7 +338,7 @@ fn invalid_request(name String) Bool {
 }
 
 fn request_error(net NativeNetwork, name String, kind DnsKind) Error? {
-	if not msstd_net_network_is_open(net) { return resource_closed() }
+	if not network_is_open(net) { return resource_closed() }
 	if invalid_request(name) { return invalid_input() }
 	if kind != DnsKind.PTR and not net_allows_host(net, name) {
 		return permission_denied()

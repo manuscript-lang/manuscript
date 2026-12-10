@@ -11,10 +11,7 @@ import (
 	clamp_int, monotonic_ns, nanos_left from "@std/internal/clock.ms",
 	signed from "@std/internal/count.ms",
 	invalid_input from "@std/internal/errors.ms",
-	NativeConnection,
-	NativeListener,
-	NativeNetwork,
-	msstd_net_tls_upgrade from "@std/internal/net.ms",
+	NativeHandle, NativeNetwork, msstd_net_tls_upgrade from "@std/internal/net.ms",
 	net_connect, net_listen from "@std/internal/net_rt.ms",
 )
 
@@ -98,11 +95,11 @@ extern fn ms_net_tls_ctx_release(ctx Ptr[Void]?) Void
 
 extern fn ms_net_ssl_verified(ssl ConstPtr[Void]) UInt8
 
-extern fn ms_net_conn_ssl(h NativeConnection) Ptr[Void]?
+extern fn ms_net_conn_ssl(h NativeHandle) Ptr[Void]?
 
-extern fn ms_net_listener_set_tls(listener NativeListener, ctx Ptr[Void]?) Void
+extern fn ms_net_listener_set_tls(listener NativeHandle, ctx Ptr[Void]?) Void
 
-extern fn msstd_net_connection_close(handle NativeConnection) Void
+extern fn msstd_net_handle_close(handle NativeHandle) Void
 
 fn usable_name(name String) Bool {
 	raw := name.view_bytes()
@@ -152,13 +149,13 @@ fn move BioGuard.close() Void! {
 }
 
 type TlsConnGuard {
-	conn NativeConnection
+	conn NativeHandle
 	close_on_drop Bool
 }
 
 fn move TlsConnGuard.close() Void! {
 	if self.close_on_drop {
-		msstd_net_connection_close(self.conn)
+		msstd_net_handle_close(self.conn)
 	}
 }
 
@@ -419,7 +416,7 @@ fn peer_certificates(leaf Ptr[Void]?, chain ConstPtr[Void]?) List[Bytes] {
 	return out
 }
 
-export fn tls_info_of(handle NativeConnection) TlsInfo! {
+export fn tls_info_of(handle NativeHandle) TlsInfo! {
 	ssl := ms_net_conn_ssl(handle)
 	if ssl == null { return error(invalid_input()) }
 
@@ -443,8 +440,8 @@ export fn tls_info_of(handle NativeConnection) TlsInfo! {
 }
 
 export fn tls_start(
-	handle NativeConnection, options TlsOptions, timeout Duration?
-) NativeConnection! {
+	handle NativeHandle, options TlsOptions, timeout Duration?
+) NativeHandle! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
 	guard := TlsCtxGuard(ctx: tls_build_ctx(false, options))
@@ -455,8 +452,8 @@ export fn tls_start(
 }
 
 export fn tls_accept(
-	handle NativeConnection, options TlsOptions, timeout Duration?
-) NativeConnection! {
+	handle NativeHandle, options TlsOptions, timeout Duration?
+) NativeHandle! {
 	guard := TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
@@ -466,7 +463,7 @@ export fn tls_accept(
 
 export fn tls_connect(
 	net NativeNetwork, address String, options TlsOptions, timeout Duration?
-) NativeConnection! {
+) NativeHandle! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
 	guard := TlsCtxGuard(ctx: tls_build_ctx(false, options))
@@ -497,7 +494,7 @@ export fn tls_connect(
 
 export fn tls_listen(
 	net NativeNetwork, address String, options TlsOptions
-) NativeListener! {
+) NativeHandle! {
 	var guard = TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	if guard.ctx == null { return error(invalid_input()) }
 

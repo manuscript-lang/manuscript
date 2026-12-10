@@ -152,6 +152,11 @@ static void ip_bytes16(const MsBytes *b, uint8_t out[16]) {
 uint8_t msstd_net_network_is_open(const MsObj *net) { return is_open(network_of(net)) ? 1 : 0; }
 uint8_t msstd_net_network_is_restricted(const MsObj *net) { return network_of(net)->filter != NULL ? 1 : 0; }
 uint8_t msstd_net_network_allow_listen(const MsObj *net) { return network_of(net)->allow_listen ? 1 : 0; }
+/* `which`: 0 open, 1 restricted, 2 allows listening (NETWORK_* in internal/net.ms). */
+uint8_t msstd_net_network_flag(const MsObj *net, int64_t which) {
+  if (which == 0) return msstd_net_network_is_open(net);
+  return which == 1 ? msstd_net_network_is_restricted(net) : msstd_net_network_allow_listen(net);
+}
 void msstd_net_network_resolver(const MsObj *net, MsString *out) { *out = ms_string_clone(&network_of(net)->resolver); }
 uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *fh, uint8_t is_ip, uint8_t v6,
                                       const MsBytes *b) {
@@ -203,13 +208,17 @@ static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, 
   const uint8_t st = ms_net_bind(ms_string_span(target), port, flags, &socket, err);
   return adopt_socket(n, st, socket, out);
 }
+uint8_t msstd_net_network_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
+                               MsString *err) {
+  return net_bind(net, target, port, flags, out, err);
+}
 uint8_t msstd_net_network_bind_listener(const MsObj *net, const MsString *target, int64_t port, uint8_t flags,
                                         MsObj **out, MsString *err) {
-  return net_bind(net, target, port, flags, out, err);
+  return msstd_net_network_bind(net, target, port, flags, out, err);
 }
 uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
                                      MsString *err) {
-  return net_bind(net, target, port, flags, out, err);
+  return msstd_net_network_bind(net, target, port, flags, out, err);
 }
 
 /* A blocking getaddrinfo on the I/O pool; a caller that stops waiting leaves the job to free itself. */

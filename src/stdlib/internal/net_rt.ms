@@ -3,23 +3,20 @@ import (
 	Duration from "@std/time.ms",
 
 	invalid_input, permission_denied, resource_closed from "@std/internal/errors.ms",
-	NativeConnection,
-	NativeDatagramSocket,
-	NativeListener,
+	NativeHandle,
 	NativeNetwork,
 	msstd_net_datagram_send_ip,
 	msstd_net_listen_ip,
-	msstd_net_network_allow_listen,
 	msstd_net_network_allows_host,
 	msstd_net_network_allows_ip,
-	msstd_net_network_bind_dgram,
-	msstd_net_network_bind_listener,
+	msstd_net_network_bind,
 	msstd_net_network_dial,
-	msstd_net_network_is_open,
-	msstd_net_network_is_restricted,
 	msstd_net_network_lookup_sys,
 	msstd_net_network_restrict,
-	msstd_net_network_with_resolver from "@std/internal/net.ms",
+	msstd_net_network_with_resolver,
+	network_allows_listen,
+	network_is_open,
+	network_is_restricted from "@std/internal/net.ms",
 	HostPort,
 	ParsedIp,
 	cidr_parse,
@@ -58,7 +55,7 @@ export fn net_allows_ip_str(net NativeNetwork, ip String) Bool {
 }
 
 export fn net_datagram_send(
-	handle NativeDatagramSocket, data Bytes, address String, timeout Duration?
+	handle NativeHandle, data Bytes, address String, timeout Duration?
 ) Void! {
 	hp := split_host_port(address)
 	if hp == null or hp.host.is_empty() { return error(invalid_input()) }
@@ -72,8 +69,8 @@ export fn net_datagram_send(
 
 export fn net_connect(
 	net NativeNetwork, address String, timeout Duration?
-) NativeConnection! {
-	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
+) NativeHandle! {
+	if not network_is_open(net) { return error(resource_closed()) }
 
 	hp := split_host_port(address)
 	if hp != null and not net_allows_host(net, hp.host) {
@@ -93,7 +90,7 @@ export fn net_connect(
 
 export fn net_connect_unix(
 	net NativeNetwork, path String, timeout Duration?
-) NativeConnection! {
+) NativeHandle! {
 	return msstd_net_network_dial(net, path, -1, timeout)
 }
 
@@ -105,7 +102,7 @@ type BindSpec {
 
 // The bind target on a restricted network: only an allowed, named address listens.
 fn restricted_bind(net NativeNetwork, hp HostPort, port Int?) BindSpec! {
-	if not msstd_net_network_allow_listen(net) or hp.host.is_empty() or port == null {
+	if not network_allows_listen(net) or hp.host.is_empty() or port == null {
 		return error(permission_denied())
 	}
 
@@ -129,10 +126,10 @@ fn open_bind(hp HostPort, port Int?) BindSpec! {
 }
 
 fn parse_bind_target(net NativeNetwork, address String) BindSpec! {
-	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
+	if not network_is_open(net) { return error(resource_closed()) }
 
 	hp := split_host_port(address)
-	restricted := msstd_net_network_is_restricted(net)
+	restricted := network_is_restricted(net)
 
 	if hp == null {
 		if restricted { return error(permission_denied()) }
@@ -153,25 +150,25 @@ fn bind_flags(v6, any_host, datagram Bool) UInt8 {
 	return val.to_uint8() or 0
 }
 
-export fn net_listen(net NativeNetwork, address String) NativeListener! {
+export fn net_listen(net NativeNetwork, address String) NativeHandle! {
 	spec := parse_bind_target(net, address)?
-	return msstd_net_network_bind_listener(
+	return msstd_net_network_bind(
 		net, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, false)
 	)
 }
 
-export fn net_bind_datagram(net NativeNetwork, address String) NativeDatagramSocket! {
+export fn net_bind_datagram(net NativeNetwork, address String) NativeHandle! {
 	spec := parse_bind_target(net, address)?
-	return msstd_net_network_bind_dgram(
+	return msstd_net_network_bind(
 		net, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, true)
 	)
 }
 
-export fn net_listen_unix(net NativeNetwork, path String) NativeListener! {
-	return msstd_net_network_bind_listener(net, path, -1, 0)
+export fn net_listen_unix(net NativeNetwork, path String) NativeHandle! {
+	return msstd_net_network_bind(net, path, -1, 0)
 }
 
-export fn net_listen_plain(address String) NativeListener! {
+export fn net_listen_plain(address String) NativeHandle! {
 	hp := split_host_port(address)
 	if hp == null { return error(invalid_input()) }
 
@@ -188,7 +185,7 @@ export fn net_listen_plain(address String) NativeListener! {
 export fn net_lookup_family(
 	net NativeNetwork, name String, family Int, max_records UInt?, timeout Duration?
 ) List[String]! {
-	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
+	if not network_is_open(net) { return error(resource_closed()) }
 	if name.is_empty() or name.view_bytes().index_of_byte(0) != null {
 		return error(invalid_input())
 	}
@@ -206,7 +203,7 @@ export fn net_lookup(
 export fn net_restrict(
 	net NativeNetwork, hosts, cidrs List[String], allow_listen Bool
 ) NativeNetwork! {
-	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
+	if not network_is_open(net) { return error(resource_closed()) }
 
 	folded := hosts.map(h => fold_host(h))
 	var packed = BytesBuilder()
@@ -224,7 +221,7 @@ export fn net_restrict(
 }
 
 export fn net_with_resolver(net NativeNetwork, address String) NativeNetwork! {
-	if not msstd_net_network_is_open(net) { return error(resource_closed()) }
+	if not network_is_open(net) { return error(resource_closed()) }
 
 	hp := split_host_port(address)
 	if hp == null { return error(invalid_input()) }
