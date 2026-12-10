@@ -35,7 +35,9 @@ fn List[T].is_empty() Bool { ... }
 
 // Inserts `value` at index 0 in place, shifting existing elements one position
 // later.
-fn var List[T].prepend(move value T) Void { ... }
+fn var List[T].prepend(move value T) Void {
+	self.insert(0, value)
+}
 
 // Inserts `value` before `index` in place. Requires 0 <= index <= length(). An index
 // of length() appends; any other index faults.

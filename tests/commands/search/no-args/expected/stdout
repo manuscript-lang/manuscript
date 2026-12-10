@@ -21,7 +21,7 @@ set          Set
 sorted       SortedEntry +4
 promise      Cancel, Placement +13
 resilience   CIRCUIT_OPEN +7
-core         Callable, Clonable +31
+core         Callable, Clonable +30
 blake2       blake2b, blake2s
 chacha20poly1305 chacha20 +3
 crypto       Curve, HashAlgorithm +30
