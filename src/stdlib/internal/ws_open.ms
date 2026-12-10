@@ -9,7 +9,7 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	monotonic_ns from "@std/internal/clock.ms",
+	clamp_int, monotonic_ns, nanos_left from "@std/internal/clock.ms",
 	invalid_input from "@std/internal/errors.ms",
 	header_valid_name from "@std/internal/http_headers.ms",
 	serve_exchange_hijack,
@@ -60,11 +60,9 @@ export type WsUpgradeOptions {
 	max_message_bytes UInt?
 }
 
-fn time_left(start, timeout_ns Int) Duration? {
-	if timeout_ns < 0 { return null }
-
-	left := timeout_ns - (monotonic_ns() - start)
-	return nanoseconds(if left > 0 { left } else { 0 })
+fn time_left(start UInt, timeout_ns Int?) Duration? {
+	if timeout_ns == null { return null }
+	return nanoseconds(clamp_int(nanos_left(start, timeout_ns.to_uint64() or 0)))
 }
 
 fn connect(
@@ -111,7 +109,7 @@ type ResponseHead {
 	leftover Bytes
 }
 
-fn read_response_head(conn NativeConnection, start, budget Int) ResponseHead! {
+fn read_response_head(conn NativeConnection, start UInt, budget Int?) ResponseHead! {
 	var buf = BytesBuilder()
 
 	while true {
@@ -147,9 +145,9 @@ type Handshaken {
 
 // Sends the upgrade request over `conn` and checks the server's answer.
 fn client_handshake(
-	conn NativeConnection, parsed ParsedWsUrl, options WsDialOptions, start Int
+	conn NativeConnection, parsed ParsedWsUrl, options WsDialOptions, start UInt
 ) Handshaken! {
-	budget := options.timeout_ns or -1
+	budget := options.timeout_ns
 	key := ws_generate_key()?
 	req := ws_build_client_request(
 		parsed, key, options.subprotocols, options.headers, options.compression
@@ -173,9 +171,7 @@ export fn ws_dial(
 	if parsed == null { return error(invalid_input()) }
 
 	start := monotonic_ns()
-	conn := connect(
-		net, parsed, options.tls, time_left(start, options.timeout_ns or -1)
-	)?
+	conn := connect(net, parsed, options.tls, time_left(start, options.timeout_ns))?
 	shaken := client_handshake(conn, parsed, options, start)
 
 	if shaken.is_error() {

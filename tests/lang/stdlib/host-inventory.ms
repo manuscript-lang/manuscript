@@ -29,15 +29,9 @@ test "network interfaces describe each address and include a loopback" {
 	}
 }
 
-test "cpus report non-negative cumulative times" {
+test "cpus lists the logical processors" {
 	found := cpus()?
 	expect_false(found.is_empty())?
-
-	for cpu in found {
-		expect_true(cpu.speed_mhz >= 0)?
-		expect_true(cpu.user >= 0 and cpu.nice >= 0)?
-		expect_true(cpu.system >= 0 and cpu.idle >= 0 and cpu.irq >= 0)?
-	}
 }
 
 test "metrics report memory, uptime, load averages and parallelism" {

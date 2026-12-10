@@ -5,7 +5,7 @@ import (
 	CSize, Ptr, bytes_ptr, c_size from "@std/c.ms",
 
 	count_of, to_csize from "@std/internal/c_int.ms",
-	monotonic_ns from "@std/internal/clock.ms",
+	clamp_int, monotonic_ns from "@std/internal/clock.ms",
 	timed_out from "@std/internal/errors.ms",
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
@@ -121,7 +121,7 @@ export fn serve_addr_to_int(a UInt64) Int {
 export fn serve_deadline_after(t Int) Int {
 	if t < 0 { return -1 }
 
-	now := monotonic_ns()
+	now := clamp_int(monotonic_ns())
 	if t >= 9223372036854775807 - now { return 9223372036854775807 }
 
 	return now + t

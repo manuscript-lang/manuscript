@@ -18,3 +18,13 @@ Verify: `ms test` on `tests/lang/stdlib` with an empty list and a missing-positi
 ## The counter rule
 
 No loop runs 2^62 steps, so a counter never reaches `MIR_COUNTER_LIMIT` (`src/compiler/mir/mir.h`). The range pass bounds every counter by it, and range lowering clamps an unsigned bound of 2^63 or more to `INT64_MAX` when the start is below it (LLVM then sees a non-negative trip count; `lz` was 7.5% slower without it). Both read the one constant; change the rule there, not in either place.
+
+## Quantities and OS ids are `UInt` too (2026-12-10)
+
+Chinmay: a value that is never negative is `UInt`, not `Int`. The monotonic clock (`monotonic_ns`, from `uv_hrtime`), memory sizes, CPU counts, usage counters, and user/group ids are `UInt`; an id the OS may lack (Windows uid/gid) is `UInt?`.
+
+Stay `Int` because the value is signed by meaning: `Duration` and `Timestamp` (differences, pre-1970), priorities, signal numbers, HTTP status, `pid` (`kill` takes a negative pid for a process group), bit patterns, `compare` results.
+
+A reading that is later subtracted (`heap_used`, `resident`) faults on a decrease: write `if now > before { now - before } else { 0 }`.
+
+Open (not yet moved): `exit_code` (-1 for a signal), `FileStat` ids and block fields, `net` ports, `UserInfo.uid/gid` (C layout), `Instant.tick`.

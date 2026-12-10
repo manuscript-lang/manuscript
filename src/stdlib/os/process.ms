@@ -48,7 +48,7 @@ export type CommandOutput {
 	// UTF-8.
 	stderr Bytes
 	// The child's peak resident set size in bytes, or 0 when the host cannot report it.
-	max_resident_bytes Int
+	max_resident_bytes UInt
 }
 
 // Where a child's standard input, output, or error goes, chosen per stream.
@@ -167,7 +167,7 @@ fn Subprocess.wait(timeout Duration? = null) Int! {
 
 // The child's peak resident set size in bytes, known once `wait` has returned its
 // exit status; 0 before that or when the host cannot report it.
-fn Subprocess.max_resident_bytes() Int {
+fn Subprocess.max_resident_bytes() UInt {
 	return msstd_process_subprocess_max_resident(self.native)
 }
 
@@ -233,14 +233,14 @@ export type ProcessInfo {
 	os String
 	// Processor architecture name, such as `amd64` or `arm64`.
 	architecture String
-	// Real user id; -1 on Windows, where ids are not numeric.
-	uid Int
-	// Real group id; -1 on Windows, where ids are not numeric.
-	gid Int
-	// Effective user id used for permission checks; -1 on Windows.
-	effective_uid Int
-	// Effective group id used for permission checks; -1 on Windows.
-	effective_gid Int
+	// Real user id; absent on Windows, where ids are not numeric.
+	uid UInt?
+	// Real group id; absent on Windows, where ids are not numeric.
+	gid UInt?
+	// Effective user id used for permission checks; absent on Windows.
+	effective_uid UInt?
+	// Effective group id used for permission checks; absent on Windows.
+	effective_gid UInt?
 }
 
 // Which of the process identities `set_identity` changes.
@@ -254,9 +254,9 @@ export enum IdentityKind {
 // Cumulative CPU time consumed by the current process, in integer microseconds.
 export type CpuUsage {
 	// User CPU time in microseconds.
-	user_microseconds Int
+	user_microseconds UInt
 	// Kernel CPU time in microseconds.
-	system_microseconds Int
+	system_microseconds UInt
 }
 
 /*
@@ -267,24 +267,24 @@ Unavailable Windows fault/context-switch counters are zero.
 */
 export type ResourceUsage {
 	// Cumulative CPU time spent running this process's own code, in microseconds.
-	user_microseconds Int
+	user_microseconds UInt
 	// Cumulative CPU time the kernel spent on behalf of this process, in microseconds.
-	system_microseconds Int
+	system_microseconds UInt
 	// Peak physical memory the process has held at once, in bytes.
-	max_resident_bytes Int
+	max_resident_bytes UInt
 	// Page faults served without disk I/O, as a count.
-	minor_faults Int
+	minor_faults UInt
 	// Page faults that required disk I/O, as a count.
-	major_faults Int
+	major_faults UInt
 	// Block input operations charged to the process, as a count.
-	filesystem_reads Int
+	filesystem_reads UInt
 	// Block output operations charged to the process, as a count.
-	filesystem_writes Int
+	filesystem_writes UInt
 	// Context switches where the process gave up the CPU, such as to wait for I/O, as a
 	// count.
-	voluntary_switches Int
+	voluntary_switches UInt
 	// Context switches where the scheduler preempted the process, as a count.
-	involuntary_switches Int
+	involuntary_switches UInt
 }
 
 type SignalSource {
@@ -398,7 +398,7 @@ export fn set_title(title String) Void! {
 // `gid` outside 0 through 2147483647 returns EINVAL, and a lack of privilege returns
 // EACCES.
 // ms: effect std.process.write
-export fn initialize_groups(username String, gid Int) Void! {
+export fn initialize_groups(username String, gid UInt) Void! {
 	return msstd_process_initialize_groups(username, gid)
 }
 
@@ -461,7 +461,7 @@ export fn kill(pid Int, signal Signal = Signal.Kill) Void! {
 // Returns the numeric ids of the supplementary groups of the process.
 // Windows returns ENOTSUP.
 // ms: effect std.process.read
-export fn groups() List[Int]! {
+export fn groups() List[UInt]! {
 	return msstd_process_groups()
 }
 
@@ -475,7 +475,7 @@ export fn resource_usage() ResourceUsage! {
 // Sets the real or effective user or group id to `id`, 0..2147483647; other ids return
 // EINVAL. Identity changes require OS permission and are ENOTSUP on Windows.
 // ms: effect std.process.write
-export fn set_identity(kind IdentityKind, id Int) Void! {
+export fn set_identity(kind IdentityKind, id UInt) Void! {
 	if kind == IdentityKind.Uid { return msstd_process_set_identity(0, id) }
 	if kind == IdentityKind.Gid { return msstd_process_set_identity(1, id) }
 	if kind == IdentityKind.Euid { return msstd_process_set_identity(2, id) }
@@ -487,7 +487,7 @@ export fn set_identity(kind IdentityKind, id Int) Void! {
 // 2147483647. Requires privilege. Invalid ids return EINVAL, a lack of privilege
 // returns EACCES, and Windows returns ENOTSUP.
 // ms: effect std.process.write
-export fn set_groups(groups List[Int]) Void! {
+export fn set_groups(groups List[UInt]) Void! {
 	return msstd_process_set_groups(groups)
 }
 

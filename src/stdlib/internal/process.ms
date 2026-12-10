@@ -48,7 +48,7 @@ extern fn uv_os_getppid() CInt
 extern fn ms_free(p Ptr[Void]) Void
 
 extern fn ms_sys_process_user_groups(
-	name ConstPtr[CChar], out Ptr[Ptr[Int]?], count Ptr[CSize]
+	name ConstPtr[CChar], out Ptr[Ptr[UInt]?], count Ptr[CSize]
 ) CInt
 
 extern fn msstd_process_command_run_raw(
@@ -220,7 +220,7 @@ export extern fn msstd_process_subprocess_wait(
 	handle NativeSubprocess, timeout Duration?
 ) Int!
 
-export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) Int
+export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) UInt
 
 export extern fn msstd_process_subprocess_pid(handle NativeSubprocess) Int
 
@@ -238,30 +238,30 @@ export fn msstd_process_cpu_usage() CpuUsage! {
 	))
 }
 
-fn finish_groups(rc CInt, raw Ptr[Int]?, count CSize, op String) List[Int]! {
+fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op String) List[UInt]! {
 	if rc != 0 {
 		if raw != null { ms_free(raw) }
 		msstd_uv_fail(rc.to_int(), op, "")?
 	}
 
 	if raw != null {
-		out := if count > 0 { raw.as_const().copy(count) } else { List[Int]() }
+		out := if count > 0 { raw.as_const().copy(count) } else { List[UInt]() }
 		ms_free(raw)
 		return ok(out)
 	}
 
-	return ok(List[Int]())
+	return ok(List[UInt]())
 }
 
-export fn msstd_process_groups() List[Int]! {
+export fn msstd_process_groups() List[UInt]! {
 	return sys_groups()
 }
 
-fn msstd_process_user_groups(username String) List[Int]! {
+fn msstd_process_user_groups(username String) List[UInt]! {
 	if username.is_empty() or has_nul(username) { return einval() }
 
 	cname := c_str(username)?
-	var raw Ptr[Int]? = null
+	var raw Ptr[UInt]? = null
 	var count CSize = 0
 	rc := ms_sys_process_user_groups(
 		cname.pointer(), pointer_to(raw), pointer_to(count)
@@ -276,8 +276,8 @@ fn msstd_process_user_groups(username String) List[Int]! {
 	return finish_groups(rc, raw, count, "getgrouplist")
 }
 
-export fn msstd_process_initialize_groups(username String, gid Int) Void! {
-	if gid < 0 or gid > 2147483647 { return einval() }
+export fn msstd_process_initialize_groups(username String, gid UInt) Void! {
+	if gid > 2147483647 { return einval() }
 
 	found := msstd_process_user_groups(username)?
 	var groups = [gid]
@@ -304,15 +304,15 @@ export extern fn msstd_process_send_signal(pid, signal Int) Void!
 
 export extern fn msstd_process_kill(pid, signal Int) Void!
 
-export fn msstd_process_set_groups(groups List[Int]) Void! {
+export fn msstd_process_set_groups(groups List[UInt]) Void! {
 	for g in groups {
-		if g < 0 or g > 2147483647 { return einval() }
+		if g > 2147483647 { return einval() }
 	}
 	return sys_set_groups(groups)
 }
 
-export fn msstd_process_set_identity(kind, id Int) Void! {
-	if id < 0 or id > 2147483647 or kind < 0 or kind > 3 { return einval() }
+export fn msstd_process_set_identity(kind Int, id UInt) Void! {
+	if id > 2147483647 or kind < 0 or kind > 3 { return einval() }
 	return sys_set_identity(kind, id.to_uint32() or 0)
 }
 

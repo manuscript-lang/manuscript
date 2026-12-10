@@ -24,19 +24,15 @@ fn handler(var exchange HttpExchange) Void! {
 
 test "requests cancelled on a shared HTTP/2 connection release their streams" {
 	server_tls := TlsOptions(
-		certificate_pem: certificate(),
-		private_key_pem: private_key(),
-		alpn: ["h2", "http/1.1"],
+		certificate_pem: certificate(), private_key_pem: private_key(),
+		alpn: ["h2", "http/1.1"]
 	)
 	client_tls := TlsOptions(roots_pem: certificate(), alpn: ["h2", "http/1.1"])
 	server := (
-		expect_ok(
-			serve(
-				address: "127.0.0.1:0",
-				handler: handler,
-				options: HttpServerOptions(tls: server_tls),
-			)
-		)?
+		expect_ok(serve(
+			address: "127.0.0.1:0", handler: handler,
+			options: HttpServerOptions(tls: server_tls)
+		))?
 	)
 	client := expect_ok(fetcher(FetcherOptions(tls: client_tls)))?
 	base := f"https://{server.address()}"
@@ -54,8 +50,7 @@ test "requests cancelled on a shared HTTP/2 connection release their streams" {
 	after := (
 		expect_ok(
 			client.fetch(
-				f"{base}/ok",
-				FetchOptions(timeout: 5.seconds()),
+				f"{base}/ok", FetchOptions(timeout: 5.seconds())
 			).wait()
 		)?
 	)
@@ -72,7 +67,8 @@ test "requests cancelled on a shared HTTP/2 connection release their streams" {
 	// that leaks nothing still costs up to about 60 bytes here: the timer of each
 	// handler's 30 second sleep stays queued until it is due, and the lists that hold
 	// such entries double as they grow. The limit sits between the two.
-	grown := (expect_ok(memory_usage())?).heap_used - before
+	now := (expect_ok(memory_usage())?).heap_used
+	grown := if now > before { now - before } else { 0 }
 	if grown > 1000 * 200 {
 		return error(Error(f"heap grew {grown} bytes over 1000 cancelled requests"))
 	}

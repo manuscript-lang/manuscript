@@ -8,7 +8,7 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_cint from "@std/internal/c_int.ms",
-	monotonic_ns from "@std/internal/clock.ms",
+	clamp_int, monotonic_ns, nanos_left from "@std/internal/clock.ms",
 	signed from "@std/internal/count.ms",
 	invalid_input from "@std/internal/errors.ms",
 	NativeConnection,
@@ -478,10 +478,10 @@ export fn tls_connect(
 
 	if timeout != null {
 		limit := timeout.to_nanoseconds()
-
 		if limit >= 0 {
-			left := limit - (monotonic_ns() - started)
-			rem_timeout = nanoseconds(if left > 0 { left } else { 0 })
+			rem_timeout = nanoseconds(
+				clamp_int(nanos_left(started, limit.to_uint64() or 0))
+			)
 		}
 	}
 
