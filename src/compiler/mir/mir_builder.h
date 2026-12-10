@@ -211,7 +211,7 @@ static inline void mir_b_drop_if_owned(MirBuilder *b, MirValue v) {
     mir_b_drop(b, v);
   }
 }
-static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeDisown, v, mir_imm_none(), MIR_NONE); }
+static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeMark, v, mir_imm_int(MSM_DISOWN), MIR_NONE); }
 static inline void mir_b_forget(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Forget, v, mir_imm_none(), MIR_NONE); }
 static inline MirValue mir_b_clone(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue mir_b_move_out(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_MoveOut, v, mir_imm_none(), ty); }

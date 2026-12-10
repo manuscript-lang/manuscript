@@ -560,7 +560,7 @@ static MirValue lower_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (expr->op == MS_U_NOT) return mir_b_not(&fn->b, op);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return mir_b_emit1(&fn->b, MOP_FUn, op, mir_imm_kind(MFU_NEG), ty);
   MirValue neg;
-  return expr->op == MS_U_NEG && fn_object_negate(fn, op, &neg) ? neg : fn_emit1(fn, MOP_INegChk, op, mir_imm_none(), ty);
+  return expr->op == MS_U_NEG && fn_object_negate(fn, op, &neg) ? neg : fn_emit2(fn, MOP_ISubChk, fn_emit0(fn, MOP_IConst, mir_imm_int(0), ty), op, mir_imm_none(), ty);
 }
 
 static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {

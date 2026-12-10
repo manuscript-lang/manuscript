@@ -105,9 +105,9 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_IConst] = R_C, [MOP_FConst] = R0(MI_FLOAT, MT_ANY_FLT), [MOP_BConst] = R0(MI_BOOL, MT_BOOL),
   [MOP_VoidConst] = R0(0, MT_VOID), [MOP_Undef] = R0(0, MT_ANY), [MOP_StrLit] = R0(MI_STR, MT_STR),
   [MOP_BytesLit] = R_C, [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IAdd] = R_I2, [MOP_ISub] = R_I2,
-  [MOP_IMul] = R_I2, [MOP_INeg] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
+  [MOP_IMul] = R_I2, [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
   [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
-  [MOP_INegChk] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
+  [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
   [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
   [MOP_Conv] = R_C, [MOP_Cast] = R_C,
   [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
@@ -132,7 +132,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_StrData] = R1(0, MT_STR, MT_PTR), [MOP_MemCopy] = R3(0, MT_PTR, MT_PTR, MT_INT, MT_NO_RES),
   [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
   [MOP_ClosureCapAddr] = R_C, [MOP_IfaceNew] = R_C, [MOP_IfaceBorrow] = R_C, [MOP_IfaceOwn] = R1(0, MT_IFACE, MT_SAME0),
-  [MOP_IfaceData] = R1(0, MT_IFACE, MT_PTR), [MOP_IfaceIs] = R_C, [MOP_IfaceTag] = R1(0, MT_IFACE, MT_INT),
+  [MOP_IfaceData] = R1(0, MT_IFACE, MT_PTR), [MOP_IfaceIs] = R_C,
   [MOP_IfaceTable] = R1(0, MT_IFACE, MT_INT),
   [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R_C, [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
@@ -145,7 +145,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_Call] = R_C, [MOP_CallInd] = R_C, [MOP_CallRt] = R_C, [MOP_CallMethod] = R_C, [MOP_StackNear] = R_C, [MOP_ScopeOwn] = R_C,
   [MOP_TypeDesc] = R0(MI_TY, MT_PTR), [MOP_Shape] = R0(MI_TY, MT_PTR), [MOP_FuncAddr] = R0(MI_FUNC, MT_PTR),
   [MOP_DepthEnter] = R0(0, MT_NO_RES), [MOP_ScopeBegin] = R0(MI_SCOPE, MT_NO_RES), [MOP_ScopeEnd] = R0(MI_SCOPE, MT_NO_RES),
-  [MOP_ScopeDisown] = R1(0, MT_ANY, MT_NO_RES), [MOP_ScopeUnpin] = R1(0, MT_ANY, MT_NO_RES), [MOP_ScopeMark] = R1(0, MT_ANY, MT_NO_RES),
+  [MOP_ScopeMark] = R1(MI_INT, MT_ANY, MT_NO_RES),
 };
 
 static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {

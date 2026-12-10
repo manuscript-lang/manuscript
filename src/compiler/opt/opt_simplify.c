@@ -334,7 +334,7 @@ static void sb_number_block(SbCse *c, uint32_t b) {
     }
     const MirTy ty = c->f->values.ptr[inst->res];
     const MirOp op = (MirOp)inst->op;
-    const bool checked = op == MOP_IAddChk || op == MOP_ISubChk || op == MOP_IMulChk || op == MOP_INegChk ||
+    const bool checked = op == MOP_IAddChk || op == MOP_ISubChk || op == MOP_IMulChk ||
                          op == MOP_SDivChk || op == MOP_SRemChk;
     const bool view = op == MOP_TypeGet;
     const MirOpInfo *info = &mir_op_info[op];

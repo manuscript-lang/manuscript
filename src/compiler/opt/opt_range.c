@@ -403,7 +403,7 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
     MirInst *inst = &f->blocks.ptr[e->block].insts.ptr[e->index];
     if (e->kind == RG_EDIT_OP) {
       inst->op = e->op;
-      if ((e->op == MOP_IAdd || e->op == MOP_ISub || e->op == MOP_IMul || e->op == MOP_INeg) &&
+      if ((e->op == MOP_IAdd || e->op == MOP_ISub || e->op == MOP_IMul) &&
           inst->res != MIR_NONE) {
         exact[inst->res >> 6] |= UINT64_C(1) << (inst->res & 63);
       }
@@ -449,7 +449,7 @@ static bool rg_has_work(const MirFunc *f) {
     for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
       switch ((MirOp)blk->insts.ptr[ii].op) {
       case MOP_ListLen: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
-      case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk: case MOP_INegChk:
+      case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
       case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListAddr: case MOP_ICmp:
         return true;
       default: break;

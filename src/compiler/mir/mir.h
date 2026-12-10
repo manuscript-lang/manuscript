@@ -128,7 +128,7 @@ extern const MirOpInfo mir_op_info[MOP_COUNT];
  * `fault.site` instruction. */
 static inline bool mir_op_has_fault_site(MirOp op) {
   switch (op) {
-  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_INegChk:
+  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
   case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk:
   case MOP_NarrowChk: case MOP_BoundsChk:
@@ -252,6 +252,13 @@ const char *mir_kind_name(MirOp op, uint32_t kind);
 double mir_fbin_eval(MirFBin kind, double a, double b);
 double mir_fun_eval(MirFUn kind, double a);
 
+/* The member of a `scope.mark` (its integer immediate): hand-close, refill and lend a slot owner, or tell the
+ * elaborator an owner was disowned or unpinned. Every one dies in `mir_elab`. */
+/* The low bits of an interface's table word hold its ownership tag (owned 0, boxed 1, view 2): `iface.table` and this mask. */
+enum { MIR_IFACE_TAG_MASK = 3 };
+
+typedef enum MirScopeMark { MSM_CLOSE = 1, MSM_REFILL, MSM_LEND, MSM_DISOWN, MSM_UNPIN } MirScopeMark;
+
 typedef enum MirImmTag {
   MI_NONE, MI_INT, MI_FLOAT, MI_BOOL, MI_STR, MI_FUNC, MI_EXT, MI_TY, MI_TYPE, MI_FIELD, MI_CASE, MI_ALTFIELD,
   MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_METHOD, MI_CC, MI_IDX, MI_SCOPE, MI_KIND
@@ -305,6 +312,14 @@ typedef struct MirInst {
 } MirInst;
 
 MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
+
+static inline bool mir_is_scope_mark(const MirInst *inst, MirScopeMark kind) {
+  return inst->op == MOP_ScopeMark && inst->imm.i == (int64_t)kind;
+}
+/* A mark that says its operand's owner no longer owns it (disown or unpin). */
+static inline bool mir_is_scope_release(const MirInst *inst) {
+  return mir_is_scope_mark(inst, MSM_DISOWN) || mir_is_scope_mark(inst, MSM_UNPIN);
+}
 
 typedef struct MirTarget {
   MirBlock block;
