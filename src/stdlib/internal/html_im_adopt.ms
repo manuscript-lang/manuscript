@@ -37,7 +37,10 @@ export fn in_body_end_tag_other(var p &Parser, tag_atom Int, tag_text &String) V
 
 		n := p.oe[i]
 
-		if p.atom[n] == tag_atom and (tag_atom != 0 or p.data[n] == tag_text) {
+		if (
+			p.nodes[n].atom == tag_atom
+			and (tag_atom != 0 or p.nodes[n].data == tag_text)
+		) {
 			oe_truncate(p, i)
 			break
 		}
@@ -54,8 +57,8 @@ fn adopt_find_formatting(p &Parser, tag_atom Int) UInt {
 		j -= 1
 
 		n := p.afe[j]
-		if p.kind[n] == K_MARKER { return NONE }
-		if p.atom[n] == tag_atom { return n }
+		if p.nodes[n].kind == K_MARKER { return NONE }
+		if p.nodes[n].atom == tag_atom { return n }
 	}
 
 	return NONE
@@ -134,7 +137,7 @@ fn adopt_inner_loop(var p &Parser, var s &Adopt) Void {
 fn adopt_place_last(var p &Parser, common_ancestor, last_node UInt) Void {
 	detach(p, last_node)
 
-	if is_table_context(p.atom[common_ancestor]) {
+	if is_table_context(p.nodes[common_ancestor].atom) {
 		foster_parent(p, last_node)
 	} else {
 		append_child(p, common_ancestor, last_node)

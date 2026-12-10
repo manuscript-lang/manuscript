@@ -39,45 +39,45 @@ import (
 
 export fn adjust_math_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
-		if p.tok_keys[i] == "definitionurl" { p.tok_keys[i] = "definitionURL" }
+		if p.tok_attrs[i].key == "definitionurl" {
+			p.tok_attrs[i].key = "definitionURL"
+		}
 	}
 }
 
 export fn adjust_svg_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
-		adjusted := svg_attribute(p.tok_keys[i])
-		if adjusted != "" { p.tok_keys[i] = adjusted }
+		adjusted := svg_attribute(p.tok_attrs[i].key)
+		if adjusted != "" { p.tok_attrs[i].key = adjusted }
 	}
 }
 
 // Splits the prefix of the namespaced attribute names off into their namespace.
 export fn adjust_foreign_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
-		key := p.tok_keys[i].clone()
+		key := p.tok_attrs[i].key.clone()
 		if not key.starts_with("x") or not is_foreign_attribute(key) { continue }
 
 		colon := key.index_of(":")
 
 		if colon != null {
 			at := colon
-			p.tok_nss[i] = key.view(0, at).clone()
-			p.tok_keys[i] = key.view(at + 1, key.length()).clone()
+			p.tok_attrs[i].ns = key.view(0, at).clone()
+			p.tok_attrs[i].key = key.view(at + 1, key.length()).clone()
 		}
 	}
 }
 
 export fn html_integration_point(p &Parser, n UInt) Bool {
-	if p.kind[n] != K_ELEMENT { return false }
+	if p.nodes[n].kind != K_ELEMENT { return false }
 
-	if p.ns[n] == NS_MATH {
-		if p.atom[n] != A_ANNOTATION_XML { return false }
+	if p.nodes[n].ns == NS_MATH {
+		if p.nodes[n].atom != A_ANNOTATION_XML { return false }
 
-		start := p.attr_start[n]
+		for attr in p.nodes[n].attrs {
+			if attr.key != "encoding" { continue }
 
-		for i in 0..p.attr_count[n] {
-			if p.akey[start + i] != "encoding" { continue }
-
-			value := p.aval[start + i]
+			value := attr.value
 			if (
 				ascii_equal_fold(value, "text/html")
 				or ascii_equal_fold(value, "application/xhtml+xml")
@@ -89,18 +89,18 @@ export fn html_integration_point(p &Parser, n UInt) Bool {
 		return false
 	}
 
-	if p.ns[n] == NS_SVG { return is_svg_stop(p.atom[n]) }
+	if p.nodes[n].ns == NS_SVG { return is_svg_stop(p.nodes[n].atom) }
 
 	return false
 }
 
 export fn math_text_integration_point(p &Parser, n UInt) Bool {
-	return p.ns[n] == NS_MATH and is_math_text_atom(p.atom[n])
+	return p.nodes[n].ns == NS_MATH and is_math_text_atom(p.nodes[n].atom)
 }
 
 export fn tok_font_has_style_attribute(p &Parser) Bool {
 	for i in 0..p.tok_n {
-		key := p.tok_keys[i]
+		key := p.tok_attrs[i].key
 		if key == "color" or key == "face" or key == "size" { return true }
 	}
 
@@ -134,7 +134,7 @@ fn pop_foreign(var p &Parser) Void {
 		n := p.oe[i]
 
 		if (
-			p.ns[n] == NS_HTML or html_integration_point(p, n)
+			p.nodes[n].ns == NS_HTML or html_integration_point(p, n)
 			or math_text_integration_point(p, n)
 		) {
 			oe_truncate(p, i + 1)
@@ -165,11 +165,11 @@ fn foreign_start(var p &Parser) Bool {
 		return false
 	}
 
-	v := p.ns[top(p)]
+	v := p.nodes[top(p)].ns
 	adjust_for_namespace(p, v)
 	adjust_foreign_attributes(p)
 	add_element(p)
-	p.ns[top(p)] = v
+	p.nodes[top(p)].ns = v
 	if v != NS_HTML { next_is_not_raw_text(p) }
 
 	if p.has_self_closing {
@@ -189,7 +189,7 @@ fn foreign_end(var p &Parser) Bool {
 		i -= 1
 
 		n := p.oe[i]
-		if p.ns[n] == NS_HTML { return delegate(p, p.im) }
+		if p.nodes[n].ns == NS_HTML { return delegate(p, p.im) }
 
 		if ascii_equal_fold(tag_name(p, n), tok_name(p)) {
 			oe_truncate(p, i)
@@ -218,13 +218,13 @@ fn math_text_exits(p &Parser) Bool {
 
 // Whether the node is a MathML annotation-xml and the token an svg start tag.
 fn annotation_svg(p &Parser, n UInt) Bool {
-	if p.ns[n] != NS_MATH or p.atom[n] != A_ANNOTATION_XML { return false }
+	if p.nodes[n].ns != NS_MATH or p.nodes[n].atom != A_ANNOTATION_XML { return false }
 	return p.tok_ty == T_START and p.tok_atom == A_SVG
 }
 
 export fn in_foreign_content(p &Parser) Bool {
 	n := oe_top(p)
-	if n == NONE or p.ns[n] == NS_HTML { return false }
+	if n == NONE or p.nodes[n].ns == NS_HTML { return false }
 	if math_text_integration_point(p, n) and math_text_exits(p) { return false }
 	if annotation_svg(p, n) { return false }
 	if html_integration_point(p, n) and (p.tok_ty == T_START or p.tok_ty == T_TEXT) {

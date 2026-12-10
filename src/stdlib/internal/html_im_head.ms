@@ -50,7 +50,7 @@ fn is_head_void(a Int) Bool {
 // A template start tag in the head.
 fn head_template_start(var p &Parser) Bool {
 	for e in p.oe {
-		if p.ns[e] != NS_HTML {
+		if p.nodes[e].ns != NS_HTML {
 			p.im = IM_IGNORE_REMAINING
 			return true
 		}
@@ -112,7 +112,7 @@ fn head_template_end(var p &Parser) Bool {
 
 		n := p.oe[i]
 
-		if p.ns[n] == NS_HTML and p.atom[n] == A_TEMPLATE {
+		if p.nodes[n].ns == NS_HTML and p.nodes[n].atom == A_TEMPLATE {
 			oe_truncate(p, i)
 			break
 		}

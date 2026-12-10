@@ -10,7 +10,7 @@ import (
 	T_START,
 	T_TEXT from "@std/internal/html_consts.ms",
 	decode_references from "@std/internal/html_entities.ms",
-	Parser from "@std/internal/html_parser.ms",
+	Attr, Parser from "@std/internal/html_parser.ms",
 	read_byte,
 	read_markup_declaration,
 	read_until_close_angle from "@std/internal/html_scan.ms",
@@ -193,22 +193,21 @@ export fn load_token(var p &Parser) Void {
 
 // Copies attribute `i` into the token's key, value and namespace slots.
 fn load_attr(var p &Parser, i UInt) Void {
-	key := lowered_text(p.src, p.attr_ks[i], p.attr_ke[i])
+	span := p.attr_spans[i]
+	key := lowered_text(p.src, span.key_start, span.key_end)
 	var value = convert_newlines(
-		p.src.decode_utf8_range(p.attr_vs[i], p.attr_ve[i]) or ""
+		p.src.decode_utf8_range(span.value_start, span.value_end) or ""
 	)
 	if value.contains("&") { value = decode_references(value, true, false) }
 
-	if i < p.tok_keys.length() {
-		p.tok_keys[i] = key
-		p.tok_vals[i] = value
-		p.tok_nss[i] = ""
+	attr := Attr(key: key, value: value, ns: "")
+
+	if i < p.tok_attrs.length() {
+		p.tok_attrs[i] = attr
 		return
 	}
 
-	p.tok_keys.append(key)
-	p.tok_vals.append(value)
-	p.tok_nss.append("")
+	p.tok_attrs.append(attr)
 }
 
 // Fills the token's attribute slots from the tag's recorded attributes.
