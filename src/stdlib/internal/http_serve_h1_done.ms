@@ -6,6 +6,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, bytes_ptr from "@std/c.ms",
+	headers from "@std/net/http.ms",
 
 	conn_shutdown_write,
 	ms_serve_rt_conn_consume,
@@ -22,7 +23,6 @@ import (
 	H1_DEC_DONE,
 	h1_body_feed,
 	h1_body_is_done from "@std/internal/http_h1_body.ms",
-	header_store_new, header_store_reset from "@std/internal/http_headers.ms",
 	flush_h1_first, try_write_h1_error from "@std/internal/http_serve_h1_io.ms",
 	CONN_IS_CLOSING,
 	CONN_UNREAD_LEN,
@@ -188,9 +188,7 @@ fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[Void]) Bool {
 		box.status = 204
 		box.headers_sent = 1
 
-		var staged = header_store_new()
-		swap_staged(slots, staged)
-		header_store_reset(staged)
+		var staged = headers()
 		swap_staged(slots, staged)
 		length = null
 	}

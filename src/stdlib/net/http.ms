@@ -13,18 +13,11 @@ import (
 	Duration from "@std/time.ms",
 
 	within from "@std/internal/count.ms",
+	invalid_input from "@std/internal/errors.ms",
 	NativeHttpClient, msstd_http_client_close from "@std/internal/http.ms",
 	CurlRequest, http_client_send from "@std/internal/http_client.ms",
 	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http_client_body.ms",
-	HeaderStore,
-	header_store_append,
-	header_store_clone,
-	header_store_contains,
-	header_store_first_utf8,
-	header_store_names,
-	header_store_new,
-	header_store_remove,
-	header_store_values from "@std/internal/http_headers.ms",
+	header_ascii_lower_text, header_valid_name from "@std/internal/http_headers.ms",
 	serve_exchange_close,
 	serve_exchange_headers,
 	serve_exchange_method,
@@ -42,43 +35,65 @@ import (
 	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws_open.ms",
 )
 
+// A header name as first spelled, with its values in append order. A map keyed by the
+// lowercase name holds one per name.
+type HeaderField {
+	name String
+	values List[Bytes]
+}
+
 /*
 Mutable HTTP header fields. Names are ASCII case-insensitive, and each name holds separate values: Strings by default,
 Bytes on request. Names keep their first-insertion order and spelling; values keep append order.
 Headers have one owner: assignment moves them, mutation needs `var`, and `clone()` copies them.
 */
 export opaque type HttpHeaders {
-	store HeaderStore
+	fields Map[String, HeaderField]
 }
 
 // Appends a String value under a valid HTTP name; an invalid name returns EINVAL.
 // Requests and responses validate field values and framing again when they are sent.
 fn var HttpHeaders.append(name, value &String) Void! {
-	return header_store_append(self.store, name, value.view_bytes())
+	return self.append_bytes(name, value.view_bytes())
 }
 
 // Appends raw bytes, for the rare field whose value is not UTF-8 text.
 fn var HttpHeaders.append_bytes(name &String, value &Bytes) Void! {
-	return header_store_append(self.store, name, value)
+	if not header_valid_name(name.view_bytes()) { return error(invalid_input()) }
+
+	key := header_ascii_lower_text(name)
+
+	if self.fields.contains(key) {
+		self.fields[key].values.append(value.clone())
+	} else {
+		self.fields.add(key, HeaderField(name: name.clone(), values: [value.clone()]))
+	}
 }
 
 // Returns the first value as text, or null for an absent name. A value that is not
 // valid UTF-8 is skipped; read it with get_all_bytes.
 fn HttpHeaders.get(name &String) String? {
-	return header_store_first_utf8(self.store, name)
+	found := self.fields.get(header_ascii_lower_text(name))
+	if found == null { return null }
+
+	for value in found.values {
+		text := value.decode_utf8()
+		if text != null { return text }
+	}
+
+	return null
 }
 
 // Returns every value as an owned list, empty for an absent name.
 // A received value that is not valid UTF-8 is left out; read it with get_all_bytes.
 fn HttpHeaders.get_all(name &String) List[String] {
 	var out List[String] = []
-	found := header_store_values(self.store, name)
+	found := self.fields.get(header_ascii_lower_text(name))
+	if found == null { return out }
 
-	if found != null {
-		for item in found {
-			text := item.decode_utf8()
-			if text != null { out.append(text) }
-		}
+	for value in found.values {
+		text := value.decode_utf8()
+		if text != null { out.append(text) }
 	}
 
 	return out
@@ -87,33 +102,36 @@ fn HttpHeaders.get_all(name &String) List[String] {
 // Returns the raw bytes of every value as an owned list, or null for an absent
 // name.
 fn HttpHeaders.get_all_bytes(name &String) List[Bytes]? {
-	return header_store_values(self.store, name)
+	found := self.fields.get(header_ascii_lower_text(name))
+	if found == null { return null }
+
+	return found.values.clone()
 }
 
 // Reports whether the name has any value, whatever its encoding.
 fn HttpHeaders.contains(name &String) Bool {
-	return header_store_contains(self.store, name)
+	return self.fields.contains(header_ascii_lower_text(name))
 }
 
 // Returns the names in insertion order, each as spelled when first inserted.
 fn HttpHeaders.names() List[String] {
-	return header_store_names(self.store)
+	return self.fields.values().map(field => field.name.clone())
 }
 
 // Removes a name and its values; an absent name changes nothing. Previously returned
 // value lists remain unchanged.
 fn var HttpHeaders.remove(name &String) Void {
-	void header_store_remove(self.store, name)
+	self.fields.remove(header_ascii_lower_text(name))
 }
 
 // Copies every name and value into independent headers.
 fn HttpHeaders.clone() HttpHeaders {
-	return HttpHeaders(store: header_store_clone(self.store))
+	return HttpHeaders(fields: self.fields.clone())
 }
 
 // Creates empty mutable headers. No header values are joined or comma-combined.
 export fn headers() HttpHeaders {
-	return HttpHeaders(store: header_store_new())
+	return HttpHeaders(fields: Map[String, HeaderField]())
 }
 
 // Response status and headers shared by buffered and streaming response access.
@@ -353,7 +371,7 @@ fn var ServerExchange.close() Void {
 }
 
 fn ServerExchange.headers() HttpHeaders {
-	return HttpHeaders(store: serve_exchange_headers(self.addr))
+	return serve_exchange_headers(self.addr)
 }
 
 fn ServerExchange.method() HttpMethod {
@@ -377,11 +395,11 @@ fn var ServerExchange.read(max_bytes UInt?) Bytes?! {
 }
 
 fn var ServerExchange.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
-	return serve_exchange_send(self.addr, status, headers.store, body)
+	return serve_exchange_send(self.addr, status, headers, body)
 }
 
 fn var ServerExchange.send_headers(status Int, headers &HttpHeaders) Void! {
-	return serve_exchange_send_headers(self.addr, status, headers.store)
+	return serve_exchange_send_headers(self.addr, status, headers)
 }
 
 fn var ServerExchange.upgrade(

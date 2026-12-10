@@ -4,8 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, bytes_ptr from "@std/c.ms",
 	Error from "@std/core.ms",
+	HttpHeaders, headers from "@std/net/http.ms",
 
-	ascii_lower, ascii_upper from "@std/internal/ascii.ms",
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
@@ -21,9 +21,6 @@ import (
 	h1_write_header_number,
 	h1_write_header_str,
 	h1_write_status_line from "@std/internal/http_h1_resp.ms",
-	HeaderStore,
-	header_store_contains,
-	header_store_new from "@std/internal/http_headers.ms",
 	CONN_UNREAD_LEN,
 	MS_STATUS_OK,
 	SLOT_DECODED,
@@ -40,87 +37,12 @@ import (
 	http_detect_content_type from "@std/internal/http_wire.ms",
 )
 
-export fn cmp_canonical(hold bv &Bytes, aoff, alen, boff, blen UInt) Int {
-	n := alen.min(blen)
-	var a_up = true
-	var b_up = true
-	var k UInt = 0
-
-	while k < n {
-		ab := bv[aoff + k].to_int()
-		bb := bv[boff + k].to_int()
-		ca := if a_up { ascii_upper(ab) } else { ascii_lower(ab) }
-		cb := if b_up { ascii_upper(bb) } else { ascii_lower(bb) }
-		if ca != cb { return ca - cb }
-
-		a_up = ab == 45
-		b_up = bb == 45
-		k += 1
-	}
-
-	if alen < blen { return -1 }
-	if alen > blen { return 1 }
-
-	return 0
-}
-
-export fn write_sorted_h1_headers(var out &BytesBuilder, hold hdrs &HeaderStore) Void {
-	gcount := hdrs.groups.length() / 4
-	if gcount == 0 { return }
-
-	bv := hdrs.blob.view(0, hdrs.blob.length())
-	var order List[UInt] = []
-	var g UInt = 0
-
-	while g < gcount {
-		order.append(g)
-		g += 1
-	}
-
-	var i UInt = 1
-
-	while i < gcount {
-		cur := order[i]
-		aoff := hdrs.groups[cur * 4]
-		alen := hdrs.groups[(cur * 4) + 1]
-		var j = i
-
-		while j > 0 {
-			other := order[j - 1]
-			boff := hdrs.groups[other * 4]
-			blen := hdrs.groups[(other * 4) + 1]
-			if cmp_canonical(bv, aoff, alen, boff, blen) >= 0 { break }
-
-			order[j] = other
-			j -= 1
+// Writes each header in insertion order, one line per value.
+export fn write_h1_headers(var out BytesBuilder, hold fields &HttpHeaders) Void {
+	for name in fields.names() {
+		for value in fields.get_all_bytes(name) or [] {
+			h1_write_header_line(out, name.view_bytes(), value)
 		}
-
-		order[j] = cur
-		i += 1
-	}
-
-	var k UInt = 0
-
-	while k < gcount {
-		og := order[k]
-		base := og * 4
-		noff := hdrs.groups[base]
-		nlen := hdrs.groups[base + 1]
-		vf := hdrs.groups[base + 2]
-		vc := hdrs.groups[base + 3]
-		var v UInt = 0
-
-		while v < vc {
-			vi := (vf + v) * 2
-			voff := hdrs.vals[vi]
-			vlen := hdrs.vals[vi + 1]
-			h1_write_header_line(
-				out, bv.view(noff, noff + nlen), bv.view(voff, voff + vlen)
-			)
-			v += 1
-		}
-
-		k += 1
 	}
 }
 
@@ -291,12 +213,12 @@ export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 
 // Writes the headers that tell how long the body is and what it holds.
 fn put_h1_content_headers(
-	var out &BytesBuilder, hold staged &HeaderStore, hold first &Bytes, length UInt?
+	var out BytesBuilder, hold staged &HttpHeaders, hold first &Bytes, length UInt?
 ) Void {
-	if length != null and not header_store_contains(staged, "Content-Length") {
+	if length != null and not staged.contains("Content-Length") {
 		h1_write_header_number(out, "Content-Length", length)
 	}
-	if not first.is_empty() and not header_store_contains(staged, "Content-Type") {
+	if not first.is_empty() and not staged.contains("Content-Type") {
 		h1_write_header_str(out, "Content-Type", http_detect_content_type(first))
 	}
 }
@@ -304,7 +226,7 @@ fn put_h1_content_headers(
 // Writes the headers after the date, up to the empty line ending the head. Returns
 // whether the body is chunked.
 fn put_h1_head(
-	var out &BytesBuilder, box &ServeEx, hold staged &HeaderStore, hold first &Bytes,
+	var out BytesBuilder, box &ServeEx, hold staged &HttpHeaders, hold first &Bytes,
 	length UInt?
 ) Bool {
 	allowed := body_allowed(box.status)
@@ -312,7 +234,7 @@ fn put_h1_head(
 	if allowed { put_h1_content_headers(out, staged, first, length) }
 	if box.keep_alive == 0 { h1_write_header_str(out, "Connection", "close") }
 	if chunked { h1_write_header_str(out, "Transfer-Encoding", "chunked") }
-	if not staged.groups.is_empty() { write_sorted_h1_headers(out, staged) }
+	write_h1_headers(out, staged)
 	out.append_bytes("\r\n".view_bytes())
 	return chunked
 }
@@ -326,10 +248,10 @@ export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?) 
 	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
 	out_buf.clear()
 
-	var staged = header_store_new()
+	var staged = headers()
 	swap_staged(slots, staged)
 	h1_write_status_line(out_buf, box.status)
-	if not header_store_contains(staged, "Date") {
+	if not staged.contains("Date") {
 		append_cached_date(slots, box.dcache_sec, out_buf)
 	}
 

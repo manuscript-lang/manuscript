@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	Error from "@std/core.ms",
+	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	count_of from "@std/internal/c_int.ms",
@@ -23,9 +24,6 @@ import (
 	h2_write_data from "@std/internal/http_h2.ms",
 	H2ChunkNode, H2SendChunk, NgH2State from "@std/internal/http_h2_ffi.ms",
 	h2_chunk_free from "@std/internal/http_h2_nodes.ms",
-	HeaderStore,
-	header_store_contains,
-	header_store_new from "@std/internal/http_headers.ms",
 	CONN_H2_HANDED,
 	CONN_SET_H2_WRITER_PARKED,
 	H2Conn,
@@ -140,7 +138,7 @@ fn copy_h2_chunk(dp Ptr[UInt8]?, chunk_len, pos, take UInt) Bytes {
 
 // Moves the stream past `take` bytes of its first inbox chunk, freeing the chunk once
 // it is used up, and gives the window back to the peer.
-fn consume_h2_inbox(var s &H2Stream, head Ptr[H2ChunkNode], take UInt) Void {
+fn consume_h2_inbox(var s H2Stream, head Ptr[H2ChunkNode], take UInt) Void {
 	ch := head.read()
 	s.inbox_pos += take
 
@@ -261,22 +259,21 @@ type H2HeadValues {
 
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
-	var box &ServeEx, slots Ptr[Void], hold staged &HeaderStore, hold first &Bytes,
+	var box ServeEx, slots Ptr[Void], hold staged &HttpHeaders, hold first &Bytes,
 	length UInt?
 ) H2HeadValues {
 	allowed := body_allowed(box.status)
-	date_val := if header_store_contains(staged, "Date") {
+	date_val := if staged.contains("Date") {
 		""
 	} else {
 		date_value_str(slots, box.dcache_sec)
 	}
 	has_cl := (
 		allowed and length != null and box.is_head == 0
-		and not header_store_contains(staged, "Content-Length")
+		and not staged.contains("Content-Length")
 	)
 	wants_ct := (
-		allowed and not first.is_empty()
-		and not header_store_contains(staged, "Content-Type")
+		allowed and not first.is_empty() and not staged.contains("Content-Type")
 	)
 	ct_val := if wants_ct { http_detect_content_type(first) } else { "" }
 	return H2HeadValues(date_val: date_val, ct_val: ct_val, has_cl: has_cl)
@@ -290,7 +287,7 @@ export fn flush_h2_first(
 	if out == null { return error(Error("closed", kind: "EBADF")) }
 	if out.sp.read().reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-	var staged = header_store_new()
+	var staged = headers()
 	swap_staged(out.slots, staged)
 
 	vals := h2_head_values(box, out.slots, staged, first, length)
@@ -313,13 +310,13 @@ export fn flush_h2_first(
 }
 
 export fn send_h2_error(
-	cptr Ptr[H2Conn], var cache &H2DateCache, stream_id, status Int, reason &String
+	cptr Ptr[H2Conn], var cache H2DateCache, stream_id, status Int, reason &String
 ) Void {
 	ng := cptr.read().ng
 	if ng == null { return }
 
 	bb := f"{reason}\n".view_bytes()
-	empty := header_store_new()
+	empty := headers()
 	head := H2Head(
 		status: status, content_type: "text/plain; charset=utf-8",
 		date: h2_date_value_str(cache), has_content_len: true, content_len: bb.length(),

@@ -6,22 +6,18 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
+	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	conn_unadmit,
 	ms_serve_rt_call_handler,
 	msrt_serve_slot_swap from "@std/internal/http.ms",
-	h1_scan from "@std/internal/http_h1.ms",
 	h2_finish_out, h2_submit_rst from "@std/internal/http_h2.ms",
 	H2NvNode,
 	H2_CANCEL,
 	H2_INTERNAL_ERROR,
 	NgH2State from "@std/internal/http_h2_ffi.ms",
-	HeaderStore,
 	header_eq_ci_range,
-	header_store_from_spans,
-	header_store_new,
-	header_store_set,
 	header_valid_name_range,
 	header_valid_value_range from "@std/internal/http_headers.ms",
 	flush_h2_first,
@@ -285,13 +281,12 @@ fn read_h2_fields(fields Ptr[H2NvNode]?, max_body Int) H2Head {
 type H2Request {
 	status Int
 	reason, method, path, query String
-	hdrs HeaderStore
+	hdrs HttpHeaders
 }
 
 fn refused_h2_request(status Int, reason String) H2Request {
 	return H2Request(
-		status: status, reason: reason, method: "", path: "", query: "",
-		hdrs: header_store_new()
+		status: status, reason: reason, method: "", path: "", query: "", hdrs: headers()
 	)
 }
 
@@ -299,17 +294,23 @@ fn refused_h2_request(status Int, reason String) H2Request {
 fn build_h2_request(var head &H2Head) H2Request {
 	if head.status != 0 { return refused_h2_request(head.status, head.reason.clone()) }
 
-	var hdrs = header_store_new()
-	if head.fcount > 0 {
-		header_store_from_spans(
-			head.raw.view(0, head.raw.length()), head.spans, head.fcount, hdrs
-		)
+	var hdrs = headers()
+	raw := head.raw.view(0, head.raw.length())
+
+	for i in 0..head.fcount {
+		at := i * 4
+		name := raw.view(head.spans[at], head.spans[at] + head.spans[at + 1])
+		value := raw.view(head.spans[at + 2], head.spans[at + 2] + head.spans[at + 3])
+		if value.decode_utf8() == null {
+			return refused_h2_request(400, "invalid UTF-8 request")
+		}
+
+		void hdrs.append_bytes(name.decode_utf8() or "", value)
 	}
+
 	if head.has_auth and not head.auth.is_empty() {
-		header_store_set(hdrs, "Host", head.auth)
-	}
-	if not h1_scan(hdrs).text {
-		return refused_h2_request(400, "invalid UTF-8 request")
+		hdrs.remove("Host")
+		void hdrs.append("Host", head.auth)
 	}
 
 	tres := http_target_parse(head.target, 0, head.target.length())

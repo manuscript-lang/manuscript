@@ -3,6 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
+	FetchOptions, FetcherOptions, fetcher from "@std/net/fetch.ms",
 	HttpClient,
 	HttpClientOptions,
 	HttpExchange,
@@ -13,10 +14,14 @@ import (
 	HttpServerOptions,
 	RequestOptions,
 	buffered,
-	headers from "@std/net/http.ms",
+	headers,
+	reply,
+	text from "@std/net/http.ms",
 	http_client, request, serve from "@std/net/net.ms",
+	TlsOptions from "@std/net/tls.ms",
 	expect_equal, expect_false, expect_ok, expect_true, fail from "@std/test/test.ms",
 
+	certificate, private_key from "./support/certificates.ms",
 	read_to_end, recv, send, send_bytes from "./support/conn.ms",
 )
 
@@ -123,6 +128,7 @@ test "streaming proxy uses the same byte-valued header type" {
 test "lookup returns membership and clone separates it" {
 	var fields = (repeated_headers()?)
 	void expect_ok(fields.append("x-dup", "third"))?
+
 	values := fields.get_all("X-DUP")
 	expect_equal(values.length(), 3)?
 
@@ -130,11 +136,9 @@ test "lookup returns membership and clone separates it" {
 	void expect_ok(copy.append("x-dup", "copy"))?
 	expect_equal(fields.get_all("x-dup").length(), 3)?
 	expect_true(not fields.contains("missing"))?
-
 	void expect_ok(fields.append("K", "ASCII"))?
 	expect_true(not fields.contains("K"))?
 	fields.remove("X-DUP")
-
 	void expect_ok(fields.append("X-Dup", "new"))?
 	expect_false(fields.get_all("x-dup").length() != 1)?
 }
@@ -226,5 +230,53 @@ test "legacy Expires removes a cookie before the next request" {
 		expect_equal(echoed_cookie(client, f"{url}/echo")?, "")?
 	}
 }
+
+// The names a request carried that start with `x-`, in the order and case received.
+fn custom_names(var exchange HttpExchange) Void! {
+	var names List[String] = []
+	for name in exchange.headers().names() {
+		if name.starts_with("x-") { names.append(name) }
+	}
+
+	var out = headers()
+	void out.append("X-Mid", "1")
+	void out.append("x-First", "2")
+	void out.append("X-Last", "3")
+	return exchange.send(200, out, names.join(",").to_bytes())
+}
+
+test "HTTP/2 requests keep wire order and lowercase names, and responses keep insertion order" {
+	server_tls := TlsOptions(
+		certificate_pem: certificate(), private_key_pem: private_key(),
+		alpn: ["h2", "http/1.1"]
+	)
+	client_tls := TlsOptions(roots_pem: certificate(), alpn: ["h2", "http/1.1"])
+	server := (
+		expect_ok(serve(
+			address: "127.0.0.1:0", handler: custom_names,
+			options: HttpServerOptions(tls: server_tls)
+		))?
+	)
+	client := expect_ok(fetcher(FetcherOptions(tls: client_tls)))?
+	var sent = headers()
+	void expect_ok(sent.append("X-Zeta", "1"))?
+	void expect_ok(sent.append("X-Alpha", "2"))?
+	void expect_ok(sent.append("X-Mid", "3"))?
+
+	response := (
+		expect_ok(
+			client.fetch(
+				f"https://{server.address()}/", FetchOptions(headers: sent)
+			).wait()
+		)?
+	)
+	expect_equal(response.head.protocol, "HTTP/2.0")?
+	expect_equal(expect_ok(response.text())?, "x-zeta,x-alpha,x-mid")?
+
+	names := response.head.headers.names().filter(
+		name => name.lower().starts_with("x-")
+	)
+	expect_equal(names.map(name => name.lower()), ["x-mid", "x-first", "x-last"])?
+}
 // expect-exit: 0
-// expect-tests: passed=6 failed=0
+// expect-tests: passed=7 failed=0
