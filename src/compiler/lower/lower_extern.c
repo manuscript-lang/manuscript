@@ -352,8 +352,10 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
   const MsSpan sym_name = ms_names_span(&fn->cx->module->names, name);
   const bool bundled = symbol->decl != NULL && !ms_check_is_user_module(fn->cx->program, symbol->module);
-  const bool fresh = bundled && fn_drops(fn, ret) && ms_own_result_borrow_mask(fn->cx->program, symbol->module, symbol->decl->id) == 0;
-  const MirExtern def = {.name = name, .params = mir_params, .nparams = count, .ret = ret, .fresh = fresh, .variadic = variadic,
+  const uint64_t borrows = bundled ? ms_own_result_borrow_mask(fn->cx->program, symbol->module, symbol->decl->id) : 0;
+  const bool fresh = bundled && fn_drops(fn, ret) && borrows == 0;
+  const bool views = bundled && ms_own_result_is_borrowed(fn->cx->program, symbol->module, symbol->decl->id) && count > 0 && mir_params[0].ty == ret; /* a `&T` result of a `T` argument is a view of it */
+  const MirExtern def = {.name = name, .params = mir_params, .nparams = count, .ret = ret, .fresh = fresh, .views = views, .variadic = variadic,
                          .nfixed = variadic ? (uint32_t)ms_ty_param_count(types, symbol->ty) : count,
                          .role = (uint8_t)fn_native_role(fn->cx->module, sym_name, count > 0 ? mir_params[0].ty : MIR_VOID),
                          .c_abi = !ms_span_starts_with_text(sym_name, "msrt_") && !ms_span_starts_with_text(sym_name, "msstd_")};

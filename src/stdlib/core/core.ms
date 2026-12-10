@@ -616,15 +616,6 @@ extern fn msrt_string_lower_take(move s String) String
 
 extern fn msrt_string_replace_take(move s String, hold old, replacement String) String
 
-// `s` without leading and trailing white space, borrowed from `s`.
-extern fn msrt_string_trim(hold s String) &String
-
-// `s` without leading white space, borrowed from `s`.
-extern fn msrt_string_trim_start(hold s String) &String
-
-// `s` without trailing white space, borrowed from `s`.
-extern fn msrt_string_trim_end(hold s String) &String
-
 // The bytes of `s` from `start` up to `end`, borrowed from `s`; a bound outside the
 // text or inside a scalar faults.
 extern fn msrt_string_view(hold s String, start, end UInt) &String

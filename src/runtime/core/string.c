@@ -342,6 +342,9 @@ static void trim_view(const MsString *s, bool at_start, bool at_end, MsString *o
   }
 }
 
+void msrt_string_trim_by(const MsString *s, uint8_t at_start, uint8_t at_end, MsString *out) {
+  trim_view(s, at_start != 0, at_end != 0, out);
+}
 void msrt_string_trim(const MsString *s, MsString *out) { trim_view(s, true, true, out); }
 void msrt_string_trim_start(const MsString *s, MsString *out) { trim_view(s, true, false, out); }
 void msrt_string_trim_end(const MsString *s, MsString *out) { trim_view(s, false, true, out); }

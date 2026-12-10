@@ -10,6 +10,7 @@ import (
 	msrt_string_index_any,
 	msrt_string_normalize_kind,
 	msrt_string_reserve,
+	msrt_string_trim_by,
 	msrt_string_trim_chars,
 	string_replace_first_impl,
 	string_reverse_impl,
@@ -613,6 +614,23 @@ fn String.scalar_values() List[Int] {
 // empty `old` matches at the start, so `new` is inserted there.
 fn String.replace_first(old, new String) String {
 	return string_replace_first_impl(self, old, new)
+}
+
+// Removes Unicode whitespace at both ends. The exact set is listed in the text guide.
+// The result borrows the receiver, as `view` does: use it in place, or `.clone()` it to
+// keep the text.
+fn hold String.trim() &String {
+	return msrt_string_trim_by(self, true, true)
+}
+
+// Removes Unicode whitespace at the start; borrows the receiver.
+fn hold String.trim_start() &String {
+	return msrt_string_trim_by(self, true, false)
+}
+
+// Removes Unicode whitespace at the end; borrows the receiver.
+fn hold String.trim_end() &String {
+	return msrt_string_trim_by(self, false, true)
 }
 
 // Counts non-overlapping occurrences; an empty part counts the scalars plus one.
