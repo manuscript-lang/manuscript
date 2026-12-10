@@ -3,6 +3,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, bytes_ptr from "@std/c.ms",
+	HttpHeaders, headers from "@std/net/http.ms",
 
 	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	ms_serve_int_to_ptr,
@@ -18,14 +19,7 @@ import (
 	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1_BODY_NONE from "@std/internal/http_h1_body.ms",
 	FastSpec, h1_format_fast_response from "@std/internal/http_h1_resp.ms",
-	HeaderStore,
-	header_eq_ci_range,
-	header_store_clone,
-	header_store_contains,
-	header_store_new,
-	header_store_set,
-	header_valid_name_range,
-	header_valid_value_range from "@std/internal/http_headers.ms",
+	header_eq_ci_range, header_valid_value_range from "@std/internal/http_headers.ms",
 	flush_h1_first,
 	read_h1_body,
 	write_h1_body from "@std/internal/http_serve_h1_io.ms",
@@ -40,17 +34,14 @@ import (
 	SLOT_OUT_BUF,
 	SLOT_PATH,
 	SLOT_QUERY,
-	SLOT_REQ_BLOB,
-	SLOT_REQ_GROUPS,
-	SLOT_REQ_VALS,
+	SLOT_REQ_HDRS,
 	ServeEx,
 	body_allowed,
 	box_from_addr,
 	method_name_from_code,
 	refresh_dcache,
 	serve_addr_to_int,
-	slot_clone_bb,
-	slot_clone_ints,
+	slot_clone_headers,
 	slot_clone_str,
 	status_to_error,
 	swap_staged,
@@ -77,41 +68,20 @@ export fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
 	return false
 }
 
-export fn check_response_headers(hold store &HeaderStore, limit UInt) Int {
-	gcount UInt := store.groups.length() / 4
-	if gcount == 0 { return 0 }
-
-	bv := store.blob.view(0, store.blob.length())
+// Checks response headers: 1 for a reserved name or an invalid value, 2 for more than
+// `limit` bytes on the wire, else 0. Names are valid by construction.
+export fn check_response_headers(hold hdrs &HttpHeaders, limit UInt) Int {
 	var bytes UInt = 0
-	var g UInt = 0
 
-	while g < gcount {
-		base := g * 4
-		noff UInt := store.groups[base]
-		nlen UInt := store.groups[base + 1]
-		if (
-			not header_valid_name_range(bv, noff, nlen)
-			or is_reserved_header_name(bv, noff, nlen)
-		) {
-			return 1
-		}
+	for name in hdrs.names() {
+		nb := name.view_bytes()
+		if is_reserved_header_name(nb, 0, nb.length()) { return 1 }
 
-		vf UInt := store.groups[base + 2]
-		vc UInt := store.groups[base + 3]
-		var v UInt = 0
-
-		while v < vc {
-			vi UInt := (vf + v) * 2
-			voff UInt := store.vals[vi]
-			vlen UInt := store.vals[vi + 1]
-			bytes += nlen + vlen + 4
+		for value in hdrs.get_all_bytes(name) or [] {
+			bytes += nb.length() + value.length() + 4
 			if bytes > limit { return 2 }
-			if not header_valid_value_range(bv, voff, vlen) { return 1 }
-
-			v += 1
+			if not header_valid_value_range(value, 0, value.length()) { return 1 }
 		}
-
-		g += 1
 	}
 
 	return 0
@@ -181,28 +151,41 @@ export fn serve_exchange_protocol(addr Int) String {
 	return "HTTP/1.1"
 }
 
-export fn serve_exchange_headers(addr Int) HeaderStore {
-	box := box_from_addr(addr).read()
-	slots := box.slots
-	if slots == null { return header_store_new() }
+// Reads the request headers the H1 parser left as a blob, group and value table.
+fn headers_from_raw(hold blob &Bytes, groups, vals &List[UInt]) HttpHeaders {
+	var out = headers()
 
-	if box.use_raw_req_hdrs != 0 {
-		blob := msstd_serve_copy_bb(
-			ms_serve_int_to_ptr(box.req_blob_addr), box.req_blob_len
+	for g in 0..groups.length() / 4 {
+		name := (
+			blob.view(groups[g * 4], groups[g * 4] + groups[g * 4 + 1]).decode_utf8()
+			or ""
 		)
-		groups := msstd_serve_copy_ints(
-			ms_serve_int_to_ptr(box.req_groups_addr), box.req_groups_len
-		)
-		vals := msstd_serve_copy_ints(
-			ms_serve_int_to_ptr(box.req_vals_addr), box.req_vals_len
-		)
-		return HeaderStore(blob: blob, groups: groups, vals: vals)
+		for v in groups[g * 4 + 2]..groups[g * 4 + 2] + groups[g * 4 + 3] {
+			void out.append_bytes(
+				name, blob.view(vals[v * 2], vals[v * 2] + vals[v * 2 + 1])
+			)
+		}
 	}
 
-	blob := slot_clone_bb(slots, SLOT_REQ_BLOB)
-	groups := slot_clone_ints(slots, SLOT_REQ_GROUPS)
-	vals := slot_clone_ints(slots, SLOT_REQ_VALS)
-	return HeaderStore(blob: blob, groups: groups, vals: vals)
+	return out
+}
+
+export fn serve_exchange_headers(addr Int) HttpHeaders {
+	box := box_from_addr(addr).read()
+	slots := box.slots
+	if slots == null { return headers() }
+	if box.use_raw_req_hdrs == 0 { return slot_clone_headers(slots, SLOT_REQ_HDRS) }
+
+	blob := msstd_serve_copy_bb(
+		ms_serve_int_to_ptr(box.req_blob_addr), box.req_blob_len
+	)
+	groups := msstd_serve_copy_ints(
+		ms_serve_int_to_ptr(box.req_groups_addr), box.req_groups_len
+	)
+	vals := msstd_serve_copy_ints(
+		ms_serve_int_to_ptr(box.req_vals_addr), box.req_vals_len
+	)
+	return headers_from_raw(blob.view(0, blob.length()), groups, vals)
 }
 
 export fn serve_exchange_set_ws_shared(addr, sh Int) Void {
@@ -367,8 +350,8 @@ fn header_limit(box &ServeEx) UInt {
 }
 
 // Checks the response headers against the exchange's header limit.
-fn validate_headers(hold headers &HeaderStore, limit UInt) Void! {
-	chk := check_response_headers(headers, limit)
+fn validate_headers(hold fields &HttpHeaders, limit UInt) Void! {
+	chk := check_response_headers(fields, limit)
 	if chk == 1 { return error(invalid_input()) }
 	if chk == 2 { return error(limit_exceeded()) }
 }
@@ -380,7 +363,7 @@ fn exchange_writable(box &ServeEx) Bool {
 	)
 }
 
-export fn serve_exchange_send_headers(addr, status Int, headers &HeaderStore) Void! {
+export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
 	box_ptr := box_from_addr(addr)
@@ -390,11 +373,11 @@ export fn serve_exchange_send_headers(addr, status Int, headers &HeaderStore) Vo
 		return error(Error("closed", kind: "EBADF"))
 	}
 
-	validate_headers(headers, header_limit(box))?
+	validate_headers(fields, header_limit(box))?
 	box.status = status
 	box.headers_sent = 1
 
-	var cloned = header_store_clone(headers)
+	var cloned = fields.clone()
 	swap_staged(slots, cloned)
 }
 
@@ -494,24 +477,25 @@ fn note_oversized(box_ptr Ptr[ServeEx], blen UInt) Bool {
 
 // The length a HEAD-style response advertises; fills Content-Length and
 // Content-Type when it advertises a body that is not sent.
-fn head_only_length(advertises Bool, hold body &Bytes, var headers HeaderStore) UInt {
+fn head_only_length(advertises Bool, hold body &Bytes, var fields HttpHeaders) UInt {
 	blen UInt := body.length()
 	if not advertises or blen == 0 { return 0 }
 
-	header_store_set(headers, "Content-Length", f"{blen}")
-	if not header_store_contains(headers, "Content-Type") {
-		header_store_set(headers, "Content-Type", http_detect_content_type(body))
+	fields.remove("Content-Length")
+	void fields.append("Content-Length", f"{blen}")
+	if not fields.contains("Content-Type") {
+		void fields.append("Content-Type", http_detect_content_type(body))
 	}
 	return blen
 }
 
 // Sends a response whose status, headers and body are all given.
 fn send_staged(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, headers &HeaderStore,
+	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, fields &HttpHeaders,
 	hold body &Bytes
 ) Void! {
 	blen UInt := body.length()
-	validate_headers(headers, header_limit(box_ptr.read()))?
+	validate_headers(fields, header_limit(box_ptr.read()))?
 	if note_oversized(box_ptr, blen) {
 		return error(Error("response too large", kind: "EOVERFLOW"))
 	}
@@ -520,7 +504,7 @@ fn send_staged(
 	box.status = status
 	box.headers_sent = 1
 
-	var cloned = header_store_clone(headers)
+	var cloned = fields.clone()
 	allowed := body_allowed(status)
 
 	if blen == 0 or box.is_head != 0 or not allowed {
@@ -538,7 +522,7 @@ fn send_staged(
 }
 
 export fn serve_exchange_send(
-	addr, status Int, headers &HeaderStore, body &Bytes
+	addr, status Int, fields &HttpHeaders, body &Bytes
 ) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
@@ -548,9 +532,9 @@ export fn serve_exchange_send(
 	if not exchange_writable(box) or slots == null {
 		return error(Error("closed", kind: "EBADF"))
 	}
-	if box.is_h2 == 0 and headers.groups.is_empty() and body.length() <= 1073741824 {
+	if box.is_h2 == 0 and fields.names().is_empty() and body.length() <= 1073741824 {
 		return send_fast_h1(box_ptr, slots, status, body)
 	}
 
-	return send_staged(box_ptr, slots, status, headers, body)
+	return send_staged(box_ptr, slots, status, fields, body)
 }
