@@ -1,8 +1,6 @@
 // ms: allow_effect ffi
 
 import (
-	panic from "@std/core.ms",
-
 	msstd_decimal_add,
 	msstd_decimal_compare,
 	msstd_decimal_divide,
@@ -17,6 +15,7 @@ import (
 	msstd_decimal_to_string,
 	msstd_decimal_truncate_to_int from "@std/internal/bigint/decimal.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	clamped, greater, lesser from "@std/internal/runtime/order.ms",
 )
 
 // How a Decimal rounds to a multiple of the requested power of ten.
@@ -79,27 +78,19 @@ fn Decimal.to_string() String {
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
 fn Decimal.min(other Decimal) Decimal {
-	if other.compare(self) < 0 { return other }
-	return self
+	return lesser(self, other)
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
 fn Decimal.max(other Decimal) Decimal {
-	if other.compare(self) > 0 { return other }
-	return self
+	return greater(self, other)
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
 fn Decimal.clamp(low, high Decimal) Decimal {
-	if low.compare(high) > 0 {
-		panic("clamp: low must not be greater than high")
-	}
-	if self.compare(low) < 0 { return low }
-	if self.compare(high) > 0 { return high }
-
-	return self
+	return clamped(self, low, high)
 }
 
 // Converts to the nearest Float, which can lose precision because binary floats

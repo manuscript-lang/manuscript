@@ -19,16 +19,8 @@ import (
 	msstd_bigint_from_int,
 	msstd_bigint_to_int from "@std/internal/bigint/bigint.ms",
 	msrt_bigint_to_string from "@std/internal/runtime/math.ms",
+	radix_digit from "@std/internal/text/ascii.ms",
 )
-
-// The digit value of an ASCII byte, or 255 when it is not a digit.
-fn digit_of(byte Int) Int {
-	if byte >= 48 and byte <= 57 { return byte - 48 }
-	if byte >= 97 and byte <= 122 { return byte - 87 }
-	if byte >= 65 and byte <= 90 { return byte - 55 }
-
-	return 255
-}
 
 // Whether `radix` is a power of two, so each digit is a fixed run of bits.
 fn is_pow2_radix(radix Int) Bool {
@@ -84,7 +76,7 @@ fn Parser.linear(start, end UInt) BigInt {
 		var scale = 1
 
 		for i in 0..take {
-			word = word * radix + digit_of(self.raw.get(at + i).to_int())
+			word = word * radix + radix_digit(self.raw.get(at + i).to_int())
 			scale *= radix
 		}
 
@@ -126,7 +118,7 @@ fn parse_pow2(raw &Bytes, start UInt, radix Int, neg Bool) BigInt {
 	var mag = [zero].repeated(nbytes)
 
 	for i in 0..len {
-		v := digit_of(raw.get(total - 1 - i).to_int())
+		v := radix_digit(raw.get(total - 1 - i).to_int())
 
 		for k in 0..bpd {
 			if ((v >>> (k.to_int() or 0)) & 1) == 0 { continue }
@@ -171,7 +163,7 @@ fn digit_limit(radix Int, max_digits UInt?) UInt! {
 // Whether every byte of `raw[start..]` is a digit of `radix`.
 fn all_digits(raw &Bytes, start UInt, radix Int) Bool {
 	for i in start..raw.length() {
-		if digit_of(raw.get(i).to_int()) >= radix { return false }
+		if radix_digit(raw.get(i).to_int()) >= radix { return false }
 	}
 	return true
 }

@@ -1,11 +1,22 @@
 import (
-	unicode_in_category, unicode_is_alphabetic, unicode_is_alphanumeric,
-	unicode_is_ascii, unicode_is_control, unicode_is_lowercase, unicode_is_numeric,
-	unicode_is_uppercase, unicode_is_whitespace
-) from "@std/internal/text/unicode.ms"
+	ascii_alnum,
+	ascii_digit,
+	ascii_hex,
+	ascii_letter from "@std/internal/text/ascii.ms",
+	unicode_in_category,
+	unicode_is_alphabetic,
+	unicode_is_alphanumeric,
+	unicode_is_ascii,
+	unicode_is_control,
+	unicode_is_lowercase,
+	unicode_is_numeric,
+	unicode_is_uppercase,
+	unicode_is_whitespace from "@std/internal/text/unicode.ms",
+)
 
 /*
-Tests Unicode scalar values (integers), using the Unicode data of the pinned Rust toolchain.
+Tests Unicode scalar values (integers), using the Unicode data of the pinned Rust toolchain;
+the `is_ascii_*`, `is_digit` and `is_hex_digit` checks match ASCII only.
 Every predicate returns false for negative values, surrogates and values above U+10FFFF.
 Example: `is_alphabetic("é".scalar_at(0))` is true; no case mapping or normalization is applied.
 */
@@ -57,7 +68,22 @@ export fn is_ascii(scalar Int) Bool {
 
 // Reports whether the scalar is a decimal digit `0` to `9`.
 export fn is_digit(scalar Int) Bool {
-	return scalar >= 48 and scalar <= 57
+	return ascii_digit(scalar)
+}
+
+// Reports whether the scalar is an ASCII letter `A` to `Z` or `a` to `z`.
+export fn is_ascii_letter(scalar Int) Bool {
+	return ascii_letter(scalar)
+}
+
+// Reports whether the scalar is an ASCII letter or a decimal digit.
+export fn is_ascii_alnum(scalar Int) Bool {
+	return ascii_alnum(scalar)
+}
+
+// Reports whether the scalar is a hex digit `0` to `9`, `a` to `f` or `A` to `F`.
+export fn is_hex_digit(scalar Int) Bool {
+	return ascii_hex(scalar)
 }
 
 // Reports whether the scalar is punctuation (general category P).

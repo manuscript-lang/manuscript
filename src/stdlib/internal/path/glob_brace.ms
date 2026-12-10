@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	invalid_input from "@std/internal/runtime/errors.ms",
+	ascii_letter from "@std/internal/text/ascii.ms",
 )
 
 MAX_BRACE_RESULTS UInt := 1025
@@ -228,10 +229,6 @@ fn parse_bounded_int(text &Bytes) Int? {
 	return if parsed.negative { -mag } else { mag }
 }
 
-fn is_ascii_alpha(b UInt8) Bool {
-	return (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
-}
-
 type RangeSpec {
 	low, high Int
 	step UInt64
@@ -269,7 +266,9 @@ fn range_ends(first, second &Bytes) RangeEnds? {
 		return RangeEnds(low: first_int, high: second_int, alphabetic: false)
 	}
 	if first.length() != 1 or second.length() != 1 { return null }
-	if not is_ascii_alpha(first[0]) or not is_ascii_alpha(second[0]) { return null }
+	if not ascii_letter(first[0].to_int()) or not ascii_letter(second[0].to_int()) {
+		return null
+	}
 
 	return RangeEnds(low: first[0].to_int(), high: second[0].to_int(), alphabetic: true)
 }

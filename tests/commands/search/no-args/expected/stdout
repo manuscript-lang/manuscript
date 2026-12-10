@@ -93,4 +93,4 @@ test         TestHooks, caller_site +15
 text         quote, quote_ascii +2
 template     RenderOptions +7
 time         CalendarDate +24
-unicode      is_alphabetic +11
+unicode      is_alphabetic +14

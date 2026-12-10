@@ -76,6 +76,8 @@ import (
 	msstd_math_floor,
 	msstd_math_sqrt,
 	msstd_math_truncate from "@std/internal/runtime/math.ms",
+	clamped, greater, lesser from "@std/internal/runtime/order.ms",
+	radix_digit from "@std/internal/text/ascii.ms",
 )
 
 /*
@@ -252,15 +254,13 @@ export fn log2(value Float) Float {
 // Returns the greater of two values, or `left` when they compare equal. Float orders
 // NaN above every other value, so a NaN operand makes the result NaN.
 export fn max[T Comparable](hold left, right &T) &T {
-	if right.compare(left) > 0 { return right }
-	return left
+	return greater(left, right)
 }
 
 // Returns the lesser of two values, or `left` when they compare equal. Float orders NaN
 // above every other value, so `min` ignores a NaN operand unless both are NaN.
 export fn min[T Comparable](hold left, right &T) &T {
-	if right.compare(left) < 0 { return right }
-	return left
+	return lesser(left, right)
 }
 
 // Pi, the ratio of a circle's circumference to its diameter.
@@ -520,14 +520,6 @@ export fn parse_float(text &String) Float! {
 	return msrt_numbers_parse_float(text)
 }
 
-fn ascii_digit_value(b Int) Int {
-	if b >= 48 and b <= 57 { return b - 48 }
-	if b >= 65 and b <= 90 { return b - 55 }
-	if b >= 97 and b <= 122 { return b - 87 }
-
-	return 36
-}
-
 fn radix_prefix(raw &Bytes, at, n UInt) Int {
 	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
 
@@ -553,7 +545,7 @@ fn digits_below(raw &Bytes, from UInt, base Int) Bool {
 	var at = from
 
 	while at < raw.length() {
-		if ascii_digit_value(raw[at].to_int()) >= base { return false }
+		if radix_digit(raw[at].to_int()) >= base { return false }
 
 		at += 1
 	}
@@ -582,7 +574,7 @@ fn accumulate_negative(raw &Bytes, from UInt, base Int, neg Bool) Int! {
 	var at = from
 
 	while at < raw.length() {
-		d := ascii_digit_value(raw[at].to_int())
+		d := radix_digit(raw[at].to_int())
 		if acc < cutoff or (acc == cutoff and d > cutlim) {
 			return error(out_of_range())
 		}
@@ -721,27 +713,19 @@ fn BigInt.compare(other &BigInt) Int {
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
 fn hold BigInt.min(hold other &BigInt) &BigInt {
-	if other.compare(self) < 0 { return other }
-	return self
+	return lesser(self, other)
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
 fn hold BigInt.max(hold other &BigInt) &BigInt {
-	if other.compare(self) > 0 { return other }
-	return self
+	return greater(self, other)
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
 fn hold BigInt.clamp(hold low, high &BigInt) &BigInt {
-	if low.compare(high) > 0 {
-		panic("clamp: low must not be greater than high")
-	}
-	if self.compare(low) < 0 { return low }
-	if self.compare(high) > 0 { return high }
-
-	return self
+	return clamped(self, low, high)
 }
 
 // Returns the bitwise AND using infinite-width two's-complement semantics, so
