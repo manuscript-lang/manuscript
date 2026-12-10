@@ -252,6 +252,23 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
                                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
     emit_define_offset(cx, inst->res, inst->args[0], base);
     return true;
+  case MOP_PtrOf: {
+    /* A parameter passed behind a pointer is read where the caller keeps it; any other value gets a copy here. */
+    const MirValue value = inst->args[0];
+    for (uint32_t p = 0; p < cx->func->nparams; p++) {
+      if (cx->func->blocks.ptr[0].params.ptr[p].value != value || !emit_is_indirect(cx, cx->func->params[p].ty)) continue;
+      emit_register_name(base, sizeof base, "in", value);
+      emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
+      return true;
+    }
+    emit_register_name(base, sizeof base, "po", inst->res);
+    ms_strbuild_printf(cx->out, "  %s = alloca [%u x i8], align 8\n", base, mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
+    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
+    MirValue pair[2] = {inst->res, value};
+    MirInst store = *inst;
+    store.op = MOP_Store; store.args = pair; store.nargs = 2; store.res = MIR_NONE; store.imm = mir_imm_none();
+    return emit_memory_inst(cx, &store, handled);
+  }
   case MOP_PtrAlt: {
     uint32_t offset = 0;
     bool boxed = false;

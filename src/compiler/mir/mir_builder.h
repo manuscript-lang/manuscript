@@ -263,6 +263,7 @@ static inline MirValue mir_b_ptr_field(MirBuilder *b, MirValue a, uint32_t def, 
 static inline MirValue mir_b_ptr_alt(MirBuilder *b, MirValue a, uint32_t alt, uint32_t k, uint32_t f) {
   return mir_b_emit1(b, MOP_PtrAlt, a, mir_imm_altfield(alt, k, f), MIR_PTR);
 }
+static inline MirValue mir_b_ptr_of(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_PtrOf, v, mir_imm_none(), MIR_PTR); }
 static inline MirValue mir_b_ptr_null(MirBuilder *b) { return mir_b_emit0(b, MOP_IConst, mir_imm_int(0), MIR_PTR); }
 static inline MirValue mir_b_ptr_is_null(MirBuilder *b, MirValue a) { return mir_b_icmp(b, MCC_EQ, a, mir_b_ptr_null(b)); }
 static inline MirValue mir_b_str_byte(MirBuilder *b, MirValue s, MirValue at) {

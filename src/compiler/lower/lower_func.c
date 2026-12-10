@@ -514,8 +514,8 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
   }
 }
 
-/* The reader of a function that returns an address: each held argument goes into a slot of the reader's frame,
- * the function is called with those addresses, and the part is loaded as a borrowed value. */
+/* The reader of a function that returns an address: the function is called with the address of each argument the
+ * reader was given, and the part is loaded as a borrowed value. */
 static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc *stub) {
   LowerTarget place = instance->target;
   place.place = true;
@@ -526,7 +526,7 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   MirValue args[LOWER_MAX_ARGS];
   mir_b_params(&fn.b, args, stub->nparams);
   for (uint32_t i = 0; i < stub->nparams; i++) {
-    if (real->params[i].ty == MIR_PTR && stub->params[i].ty != MIR_PTR) args[i] = mir_b_slot_with(&fn.b, stub->params[i].ty, args[i], false);
+    if (real->params[i].ty == MIR_PTR && stub->params[i].ty != MIR_PTR) args[i] = mir_b_ptr_of(&fn.b, args[i]);
   }
   const MirValue addr = mir_b_call(&fn.b, callee, args, stub->nparams);
   fn_unwind_site(&fn, addr); /* a fault inside leaves no address to read */

@@ -126,6 +126,16 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
     clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, off)));
     return true;
   }
+  case MOP_PtrOf: {
+    /* A value kept in memory is read where it is; any other value gets a copy in the frame. */
+    const MirValue value = inst->args[0];
+    if (clx_is_wide(cx, value) && cx->cells[value].made) { clx_set(cx, inst->res, 0, cx->cells[value].addr); return true; }
+    const uint32_t bytes = mir_type_mem(cx->layouts, clx_value_type(cx, value)).size;
+    const cl_val addr = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, bytes == 0 ? 8 : bytes, 3), 0);
+    clx_leaves_at(cx, value, addr, false);
+    clx_set(cx, inst->res, 0, addr);
+    return true;
+  }
   case MOP_PtrAlt: {
     uint32_t offset = 0;
     bool boxed = false;
