@@ -9,13 +9,15 @@ import (
 // Median-of-runs timing; mirrors node.js: warm-up, then at least `runs` runs and
 // `budget` ns.
 fn median_ns(body fn() Int, budget, runs Int) Int {
-	_warm := body()
+	void body()
+
 	var samples List[Int] = []
 	var total = 0
 
 	while total < budget or (samples.length().to_int() or 0) < runs {
 		started := monotonic()
-		_n := body()
+		void body()
+
 		elapsed := monotonic().difference(started).to_nanoseconds()
 		samples.append(elapsed)
 		total += elapsed
@@ -26,7 +28,7 @@ fn median_ns(body fn() Int, budget, runs Int) Int {
 }
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 // The typed case: a list of records, written without building a `JsonValue` first. The
@@ -114,14 +116,14 @@ type Nothing {
 
 fn doc_body(move text String) fn() Int {
 	return fn() Int {
-		if _v := parse[Nothing](text) { return 1 }
+		if parse[Nothing](text).is_ok() { return 1 }
 		return 0
 	}
 }
 
 fn parse_body(move text String) fn() Int {
 	return fn() Int {
-		if _v := parse(text) { return 1 }
+		if parse(text).is_ok() { return 1 }
 		return 0
 	}
 }

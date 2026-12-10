@@ -10,7 +10,7 @@ import (
 // `name ns checksum`.
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn report(name String, n Int, start Instant, sum Int) Void {
@@ -80,7 +80,7 @@ fn drain(move source Source[Int]) Int! {
 
 fn stdlib_map(xs List[Int]) Int! {
 	var total = 0
-	for item in map(from_list(xs), x => x + 1) {
+	for item in map(from_list(xs.clone()), x => x + 1) {
 		total += item
 	}
 	return ok(total)
@@ -88,14 +88,16 @@ fn stdlib_map(xs List[Int]) Int! {
 
 fn stdlib_map3(xs List[Int]) Int! {
 	var total = 0
-	for item in (map(map(map(from_list(xs), x => x + 1), x => x * 3), x => x - 2)) {
+	for item in (
+		map(map(map(from_list(xs.clone()), x => x + 1), x => x * 3), x => x - 2)
+	) {
 		total += item
 	}
 	return ok(total)
 }
 
 fn stdlib_collect(xs List[Int]) Int! {
-	all := collect(map(from_list(xs), x => x + 1), null)?
+	all := collect(map(from_list(xs.clone()), x => x + 1), null)?
 	return ok(all.length().to_int() or 0)
 }
 
@@ -111,7 +113,7 @@ fn plain_filter(xs List[Int]) Int {
 
 fn stdlib_filter(xs List[Int]) Int! {
 	var total = 0
-	for item in filter(from_list(xs), x => x % 2 == 0) {
+	for item in filter(from_list(xs.clone()), x => x % 2 == 0) {
 		total += item
 	}
 	return ok(total)
@@ -133,14 +135,14 @@ fn plain_take(xs List[Int], count UInt) Int {
 
 fn stdlib_take(xs List[Int], count UInt) Int! {
 	var total = 0
-	for item in take(from_list(xs), count) {
+	for item in take(from_list(xs.clone()), count) {
 		total += item
 	}
 	return ok(total)
 }
 
 fn stdlib_fold(xs List[Int]) Int! {
-	return fold(from_list(xs), 0, (total, x) => total + x)
+	return fold(from_list(xs.clone()), 0, (total, x) => total + x)
 }
 
 fn hand_lines(data Bytes) Int! {

@@ -48,7 +48,7 @@ fn main() Void {
 			}
 		}
 
-		_ignored := stdout().write(f"append{size}\t{best / 1000}\t# {checksum}\n")
+		void stdout().write(f"append{size}\t{best / 1000}\t# {checksum}\n")
 	}
 
 	for count in [10000, 100000, 1000000] {
@@ -65,6 +65,6 @@ fn main() Void {
 			}
 		}
 
-		_ignored := stdout().write(f"list{count}\t{best / 1000}\t# {checksum}\n")
+		void stdout().write(f"list{count}\t{best / 1000}\t# {checksum}\n")
 	}
 }
