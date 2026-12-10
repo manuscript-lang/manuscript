@@ -23,7 +23,8 @@ WATCH_MAX_EVENTS UInt := 1048576
 
 type SnapEntry {
 	path Bytes
-	mode, seconds, nanos Int
+	mode UInt
+	seconds, nanos Int
 	size UInt
 }
 
@@ -40,8 +41,8 @@ fn snapshot_stat(path Bytes, depth UInt) NativeStat?! {
 
 fn snapshot_entry(path Bytes, raw NativeStat) SnapEntry {
 	return SnapEntry(
-		path: path.clone(), mode: raw.mode, size: raw.size.to_uint64() or 0,
-		seconds: raw.m_sec, nanos: raw.m_ns
+		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
+		nanos: raw.m_ns
 	)
 }
 

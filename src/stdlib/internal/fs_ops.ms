@@ -52,9 +52,15 @@ FS_OPEN_FLAGS := ["r", "r+", "w", "wx", "w+", "wx+", "a", "ax", "a+", "ax+"]
 // NOTE: Keep this module free of `// ms: effect` annotations so
 // `TemporaryDirectory.close()` preserves its caller's `std.fs.write` effect.
 
-fn bigint_from_u64(value Int) BigInt {
-	if value >= 0 { return big_int_of_int(value) }
-	return big_int_of_int(value >>> 1) * big_int_of_int(2) + big_int_of_int(value & 1)
+fn bigint_from_u64(value UInt) BigInt {
+	whole := value.to_int()
+	if whole != null { return big_int_of_int(whole) }
+
+	half := (value / 2).to_int() or 0
+	return (
+		big_int_of_int(half) * big_int_of_int(2)
+		+ big_int_of_int((value % 2).to_int() or 0)
+	)
 }
 
 fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
@@ -73,7 +79,7 @@ export fn fs_open_mode_code(flags String) Int {
 	return -1
 }
 
-export fn fs_open_raw(path Bytes, flags String, mode Int) NativeFile! {
+export fn fs_open_raw(path Bytes, flags String, mode UInt) NativeFile! {
 	return msstd_fs_open(path, fs_open_mode_code(flags), mode)
 }
 
@@ -89,7 +95,7 @@ fn split_time(sec, ns Int) Timestamp {
 	return Timestamp(seconds: whole, nanos: rest)
 }
 
-fn kind_of_mode(mode Int) FileKind {
+fn kind_of_mode(mode UInt) FileKind {
 	fmt := mode / 4096
 	if fmt == 4 { return FileKind.Directory }
 	if fmt == 10 { return FileKind.Symlink }
@@ -112,23 +118,23 @@ export fn fs_build_file_info(name String, raw NativeStat) FileInfo {
 		Timestamp(0, 0)
 	}
 	exact := {
-		"size": big_int_of_int(raw.size), "mode": big_int_of_int(raw.mode),
+		"size": bigint_from_u64(raw.size), "mode": bigint_from_u64(raw.mode),
 		"device": bigint_from_u64(raw.device), "inode": bigint_from_u64(raw.inode),
 		"links": bigint_from_u64(raw.links), "uid": bigint_from_u64(raw.uid),
-		"gid": bigint_from_u64(raw.gid), "block_size": big_int_of_int(raw.block_size),
-		"blocks": big_int_of_int(raw.blocks), "rdev": bigint_from_u64(raw.rdev),
+		"gid": bigint_from_u64(raw.gid), "block_size": bigint_from_u64(raw.block_size),
+		"blocks": bigint_from_u64(raw.blocks), "rdev": bigint_from_u64(raw.rdev),
 		"accessed_ns": bigint_from_seconds_nanos(accessed.seconds, accessed.nanos),
 		"modified_ns": bigint_from_seconds_nanos(modified.seconds, modified.nanos),
 		"changed_ns": bigint_from_seconds_nanos(changed.seconds, changed.nanos),
 		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
 	}
 	return FileInfo(
-		name: name.clone(), size: raw.size.to_uint64() or 0,
-		kind: kind_of_mode(raw.mode), modified: modified, accessed: accessed,
-		changed: changed, mode: raw.mode, permissions: raw.mode % 4096,
-		block_size: raw.block_size, blocks: raw.blocks, rdev: raw.rdev, exact: exact,
-		device: raw.device, inode: raw.inode, links: raw.links, uid: raw.uid,
-		gid: raw.gid, created: if has_created { created_ts } else { null }
+		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
+		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
+		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
+		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
+		links: raw.links, uid: raw.uid, gid: raw.gid,
+		created: if has_created { created_ts } else { null }
 	)
 }
 
@@ -418,15 +424,17 @@ export fn fs_create_link(path, target Bytes) Void! {
 	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
 }
 
-export fn fs_chmod(path Bytes, mode Int, follow Bool) Void! {
-	res := msstd_fs_path_op(5, path, empty_bytes(), mode, 0, follow)
+export fn fs_chmod(path Bytes, mode UInt, follow Bool) Void! {
+	res := msstd_fs_path_op(5, path, empty_bytes(), mode.to_int() or -1, 0, follow)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
 }
 
-export fn fs_access(path String, mode Int) Void! {
-	res := msstd_fs_path_op(6, path.view_bytes(), empty_bytes(), mode, 0, false)
+export fn fs_access(path String, mode UInt) Void! {
+	res := msstd_fs_path_op(
+		6, path.view_bytes(), empty_bytes(), mode.to_int() or -1, 0, false
+	)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), path))
@@ -550,8 +558,8 @@ export fn fs_temporary_directory(pattern String) String! {
 	return error(Error(f"already exists: {pattern}", kind: "EEXIST"))
 }
 
-export fn fs_file_chmod(file NativeFile, mode Int) Void! {
-	void msstd_fs_file_op(file, 5, mode, 0)?
+export fn fs_file_chmod(file NativeFile, mode UInt) Void! {
+	void msstd_fs_file_op(file, 5, mode.to_int() or -1, 0)?
 }
 
 export fn fs_file_chown(file NativeFile, uid, gid Int) Void! {

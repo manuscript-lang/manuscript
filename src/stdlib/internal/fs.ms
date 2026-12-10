@@ -13,7 +13,8 @@ export extern type NativeFile
 export extern type NativeWatcher
 
 export type NativeStat {
-	size, mode, block_size, blocks, rdev, device, inode, links, uid, gid, m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present Int
+	size, mode, block_size, blocks, rdev, device, inode, links, uid, gid UInt
+	m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present Int
 }
 
 export type NativeDirEntry {
@@ -75,7 +76,7 @@ export extern fn msstd_fs_admit(bytes Int) Bool
 
 export extern fn msstd_fs_release() Void
 
-export extern fn msstd_fs_open(path Bytes, mode_code, mode Int) NativeFile!
+export extern fn msstd_fs_open(path Bytes, mode_code Int, mode UInt) NativeFile!
 
 export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) NativeStat!
 
