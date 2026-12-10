@@ -352,7 +352,7 @@ bool opt_strfast(MirModule *m) {
     for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
       for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
-        const SfKind *kind = inst->op == MOP_CallRt ? sf_kind_of(&m->externs.ptr[inst->imm.a]) : NULL;
+        const SfKind *kind = mir_call_ext(inst) ? sf_kind_of(&m->externs.ptr[inst->imm.a]) : NULL;
         if (kind == NULL) {
           continue;
         }
@@ -561,7 +561,7 @@ bool opt_viewfast(MirModule *m) {
     for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
       for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
-        const VfKind kind = inst->op == MOP_CallRt ? vf_kind(&m->externs.ptr[inst->imm.a]) : VK_NONE;
+        const VfKind kind = mir_call_ext(inst) ? vf_kind(&m->externs.ptr[inst->imm.a]) : VK_NONE;
         if (kind == VK_NONE) {
           continue;
         }

@@ -95,7 +95,7 @@ MirValue mir_b_icmp(MirBuilder *b, MirCc cc, MirValue l, MirValue r) {
 MirValue mir_b_select(MirBuilder *b, MirValue c, MirValue y, MirValue n) { const MirValue args[3] = {c, y, n}; return mir_b_emit(b, MOP_Select, args, 3, (MirImm){0}, mir_b_ty(b, y)); }
 MirValue mir_b_list_new(MirBuilder *b, MirTy elem, MirValue cap) { return mir_b_emit(b, MOP_ListNew, &cap, 1, (MirImm){0}, mir_ty_list(b->module, elem)); }
 MirValue mir_b_call_rt(MirBuilder *b, uint32_t ext, const MirValue *args, uint32_t nargs) {
-  return mir_b_emit(b, MOP_CallRt, args, nargs, (MirImm){.tag = MI_EXT, .a = ext}, b->module->externs.ptr[ext].ret);
+  return mir_b_emit(b, MOP_Call, args, nargs, (MirImm){.tag = MI_EXT, .a = ext}, b->module->externs.ptr[ext].ret);
 }
 
 static bool is_variant_of(const MirModule *module, MirTy have, MirTy want) {

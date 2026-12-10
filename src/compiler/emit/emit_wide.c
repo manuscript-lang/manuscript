@@ -412,7 +412,8 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   }
-  case MOP_CallInd:
+  case MOP_Call:
+    if (!mir_call_ind(inst)) { *handled = false; return true; }
     emit_pointer(cx, inst->args[0], env, sizeof env);
     offset_pointer(cx, env, 16, at, sizeof at);
     { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%k%u = load ptr, ptr %s\n", n, at); emit_register_name(callee, sizeof callee, "k", n); }
@@ -486,7 +487,8 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        n, n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
     return true;
   }
-  case MOP_CallMethod:
+  case MOP_Call:
+    if (!mir_call_method(inst)) { *handled = false; return true; }
     untag(cx, inst->args[0], table, sizeof table);
     { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%p%u = inttoptr i64 %s to ptr\n", n, table); emit_register_name(table, sizeof table, "p", n); }
     offset_pointer(cx, table, 8 * (1 + inst->imm.b), slot, sizeof slot);

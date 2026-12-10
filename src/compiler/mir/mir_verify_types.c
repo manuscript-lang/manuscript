@@ -142,7 +142,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
   [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR),
   [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
-  [MOP_Call] = R_C, [MOP_CallInd] = R_C, [MOP_CallRt] = R_C, [MOP_CallMethod] = R_C, [MOP_StackNear] = R_C, [MOP_ScopeOwn] = R_C,
+  [MOP_Call] = R_C, [MOP_StackNear] = R_C, [MOP_ScopeOwn] = R_C,
   [MOP_TypeDesc] = R0(MI_TY, MT_PTR), [MOP_Shape] = R0(MI_TY, MT_PTR), [MOP_FuncAddr] = R0(MI_FUNC, MT_PTR),
   [MOP_DepthEnter] = R0(0, MT_NO_RES), [MOP_ScopeBegin] = R0(MI_SCOPE, MT_NO_RES), [MOP_ScopeEnd] = R0(MI_SCOPE, MT_NO_RES),
   [MOP_ScopeMark] = R1(MI_INT, MT_ANY, MT_NO_RES),
@@ -372,28 +372,32 @@ static const char *mvt_custom(const MvtCx *c) {
   case MOP_IfaceIs: MVT_TRY(mvt_arity(c, 1)); MVT_TRY(mvt_vtable(c, &vt));
     return mvt_want(mvt_is_kind_id(c, mvt_t(c, 0), MK_IFACE, vt->iface) && mvt_res_is(c, MIR_BOOL), "bad iface.is");
   case MOP_Call:
-    if (im->tag != MI_FUNC || im->a >= c->m->funcs.len) { return "bad callee"; }
-    MVT_TRY(mvt_args_match(c, mvt_name(c, c->m->funcs.ptr[im->a].name), 0, c->m->funcs.ptr[im->a].params,
-                           offsetof(MirParam, ty), sizeof(MirParam), c->m->funcs.ptr[im->a].nparams));
-    return mvt_want(mvt_res_is(c, c->m->funcs.ptr[im->a].ret), "bad call result");
-  case MOP_CallInd: {
-    if (c->n == 0 || mvt_kind(c, mvt_t(c, 0)) != MK_FN) { return "call.ind needs a closure"; }
-    const MirTyData *fn = mir_ty_data(c->m, mvt_t(c, 0));
-    MVT_TRY(mvt_args_match(c, "closure", 1, fn->args, 0, sizeof(MirTy), fn->nargs));
-    return mvt_want(mvt_res_is(c, fn->elem), "bad call.ind result");
-  }
-  case MOP_CallRt:
-    if (im->tag != MI_EXT || im->a >= c->m->externs.len) { return "bad runtime function"; }
-    MVT_TRY(mvt_args_match(c, mvt_name(c, c->m->externs.ptr[im->a].name), 0, c->m->externs.ptr[im->a].params,
-                           offsetof(MirParam, ty), sizeof(MirParam), c->m->externs.ptr[im->a].nparams));
-    return mvt_want(mvt_res_is(c, c->m->externs.ptr[im->a].ret), "bad call.rt result");
-  case MOP_CallMethod: {
-    if (im->tag != MI_METHOD || im->a >= c->m->ifaces.len || im->b >= c->m->ifaces.ptr[im->a].nmethods) { return "bad method"; }
-    const MirMethodSig *sig = &c->m->ifaces.ptr[im->a].methods[im->b];
-    if (c->n == 0 || !mvt_is_kind_id(c, mvt_t(c, 0), MK_IFACE, im->a)) { return "operand 0 must be the interface"; }
-    MVT_TRY(mvt_args_match(c, mvt_name(c, sig->name), 1, sig->params, 0, sizeof(MirTy), sig->nparams));
-    return mvt_want(mvt_res_is(c, sig->ret), "bad call.method result");
-  }
+    switch ((MirImmTag)im->tag) {
+    case MI_FUNC:
+      if (im->a >= c->m->funcs.len) { return "bad callee"; }
+      MVT_TRY(mvt_args_match(c, mvt_name(c, c->m->funcs.ptr[im->a].name), 0, c->m->funcs.ptr[im->a].params,
+                             offsetof(MirParam, ty), sizeof(MirParam), c->m->funcs.ptr[im->a].nparams));
+      return mvt_want(mvt_res_is(c, c->m->funcs.ptr[im->a].ret), "bad call result");
+    case MI_EXT:
+      if (im->a >= c->m->externs.len) { return "bad runtime function"; }
+      MVT_TRY(mvt_args_match(c, mvt_name(c, c->m->externs.ptr[im->a].name), 0, c->m->externs.ptr[im->a].params,
+                             offsetof(MirParam, ty), sizeof(MirParam), c->m->externs.ptr[im->a].nparams));
+      return mvt_want(mvt_res_is(c, c->m->externs.ptr[im->a].ret), "bad runtime call result");
+    case MI_METHOD: {
+      if (im->a >= c->m->ifaces.len || im->b >= c->m->ifaces.ptr[im->a].nmethods) { return "bad method"; }
+      const MirMethodSig *sig = &c->m->ifaces.ptr[im->a].methods[im->b];
+      if (c->n == 0 || !mvt_is_kind_id(c, mvt_t(c, 0), MK_IFACE, im->a)) { return "operand 0 must be the interface"; }
+      MVT_TRY(mvt_args_match(c, mvt_name(c, sig->name), 1, sig->params, 0, sizeof(MirTy), sig->nparams));
+      return mvt_want(mvt_res_is(c, sig->ret), "bad method call result");
+    }
+    case MI_NONE: {
+      if (c->n == 0 || mvt_kind(c, mvt_t(c, 0)) != MK_FN) { return "an indirect call needs a closure"; }
+      const MirTyData *fn = mir_ty_data(c->m, mvt_t(c, 0));
+      MVT_TRY(mvt_args_match(c, "closure", 1, fn->args, 0, sizeof(MirTy), fn->nargs));
+      return mvt_want(mvt_res_is(c, fn->elem), "bad indirect call result");
+    }
+    default: return "bad callee";
+    }
   case MOP_Clone: { MVT_TRY(mvt_arity(c, 1));
     const MirTyData *d = mir_ty_data(c->m, mvt_t(c, 0));
     return mvt_want(mvt_res_is(c, mvt_t(c, 0)) && mvt_drop(c, mvt_t(c, 0)) &&

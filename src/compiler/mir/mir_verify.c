@@ -128,12 +128,13 @@ static bool mv_grow_family(const Mv *v, MirBits *family) {
 
 static bool mv_keeps_closure(const Mv *v, const MirInst *in, uint32_t pos, MirMode mode,
                              const MirBits *frame_slots) {
-  if ((in->op == MOP_Call || in->op == MOP_ClosureNew) && in->imm.tag == MI_FUNC &&
+  if ((mir_call_fn(in) || in->op == MOP_ClosureNew) &&
       v->cx.m->funcs.ptr[in->imm.a].keeps_scoped) {
     return false;
   }
+  if (mir_call_ind(in)) return false;
   switch ((MirOp)in->op) {
-  case MOP_Drop: case MOP_Forget: case MOP_DropIf: case MOP_Clone: case MOP_CallInd:
+  case MOP_Drop: case MOP_Forget: case MOP_DropIf: case MOP_Clone:
     return false;
   case MOP_Store:
     return pos == 1 && !mir_bits_test(frame_slots, in->args[0]);
@@ -322,7 +323,7 @@ static void mv_track_result(MvOwn *o, const MirInst *in) {
       o->watched[o->owner_of[r]] = true;
     }
   }
-  if (in->op == MOP_CallRt && !mv_rc(v, r) && borrows_first) {
+  if (mir_call_ext(in) && !mv_rc(v, r) && borrows_first) {
     o->pointer_owner[r] = mv_owner_or_self(o, first);
   } else if (in->op == MOP_Load && mv_rc(v, r) && !o->owned_def[r] && o->pointer_owner[first] != MIR_NONE) {
     o->owner_of[r] = o->pointer_owner[first];

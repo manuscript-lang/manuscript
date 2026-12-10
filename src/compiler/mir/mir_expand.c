@@ -2,7 +2,7 @@
 #include "compiler/mir/mir_internal.h"
 
 static bool is_join(const MirModule *module, const MirInst *inst) {
-  if (inst->op != MOP_CallRt || inst->imm.tag != MI_EXT) return false;
+  if (!mir_call_ext(inst)) return false;
   const uint8_t role = module->externs.ptr[inst->imm.a].role;
   return role == MR_STRING_JOIN || role == MR_STRING_JOIN_GROW;
 }
@@ -16,8 +16,7 @@ static bool expands(const MirModule *module, const MirInst *inst) {
 static uint32_t continuations(MirOp op, bool checks) {
   if (op == MOP_ListPush || op == MOP_SDivChk) return 2;
   if (op == MOP_NarrowChk || op == MOP_SRemChk) return 1;
-  return (op == MOP_CallRt || !checks) ? 0
-         : (op == MOP_ListGet || op == MOP_ListAddr || op == MOP_BoundsChk) ? 1 : 0;
+  return (checks && (op == MOP_ListGet || op == MOP_ListAddr || op == MOP_BoundsChk)) ? 1 : 0;
 }
 
 typedef struct Expander {
@@ -113,7 +112,7 @@ static MirBlock push_exit_bad_block(Expander *e, const MirInst *inst, MirBlock j
 static MirBlock push_exit_bad(Expander *e, const MirInst *inst, MirBlock join_at, uint32_t post,
                               const MirValue *post_args, uint32_t post_count) {
   MirBlockData bad = mir_block_empty();
-  (void)emit(e, &bad, MOP_CallRt, post_args, post_count, mir_imm_ext(post), MIR_VOID, inst->loc);
+  (void)emit(e, &bad, MOP_Call, post_args, post_count, mir_imm_ext(post), MIR_VOID, inst->loc);
   return push_exit_bad_block(e, inst, join_at, bad);
 }
 
@@ -152,7 +151,7 @@ static void push_exit_check(Expander *e, const MirInst *inst, const MirInst *sit
 
 static MirBlockData fault_block(Expander *e, uint32_t post, const MirValue *args, uint32_t nargs, MirLoc loc) {
   MirBlockData fault = mir_block_empty();
-  (void)emit(e, &fault, MOP_CallRt, args, nargs, mir_imm_ext(post), MIR_VOID, loc);
+  (void)emit(e, &fault, MOP_Call, args, nargs, mir_imm_ext(post), MIR_VOID, loc);
   fault.term = (MirTerm){.kind = MT_FAULT, .value = MIR_NONE, .fault = MF_POSTED};
   fault.term_loc = loc;
   return fault;
@@ -241,10 +240,10 @@ static MirValue emit_div_ovf_cond(Expander *e, MirBlockData *blk, MirValue a, Mi
 
 static void emit_div_ovf_call(Expander *e, MirBlockData *blk, uint32_t post_o, bool sized_signed, MirTy ty,
                               MirValue a, MirValue b, MirLoc loc) {
-  if (sized_signed) { (void)emit(e, blk, MOP_CallRt, NULL, 0, mir_imm_ext(post_o), MIR_VOID, loc); return; }
+  if (sized_signed) { (void)emit(e, blk, MOP_Call, NULL, 0, mir_imm_ext(post_o), MIR_VOID, loc); return; }
   const MirValue args[2] = {ty == MIR_INT ? a : emit(e, blk, MOP_Conv, &a, 1, mir_imm_none(), MIR_INT, loc),
                             ty == MIR_INT ? b : emit(e, blk, MOP_Conv, &b, 1, mir_imm_none(), MIR_INT, loc)};
-  (void)emit(e, blk, MOP_CallRt, args, 2, mir_imm_ext(post_o), MIR_VOID, loc);
+  (void)emit(e, blk, MOP_Call, args, 2, mir_imm_ext(post_o), MIR_VOID, loc);
 }
 
 static void expand_sdiv(Expander *e, const MirInst *inst, MirBlockData *cur) {
@@ -376,7 +375,7 @@ static uint32_t primitive(Expander *e, uint32_t *cached, const char *name, const
 }
 static MirValue emit_call(Expander *e, MirBlockData *cur, uint32_t external, const MirValue *args, uint32_t count,
                           MirTy ret, MirLoc loc) {
-  return emit(e, cur, MOP_CallRt, args, count, mir_imm_ext(external), ret, loc);
+  return emit(e, cur, MOP_Call, args, count, mir_imm_ext(external), ret, loc);
 }
 static MirValue emit_slot(Expander *e, MirBlockData *cur, MirTy ty, MirLoc loc) {
   return emit(e, cur, MOP_Slot, NULL, 0, mir_imm_ty(ty), MIR_PTR, loc);

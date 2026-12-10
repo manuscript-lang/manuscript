@@ -321,7 +321,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     if (pty != MIR_VOID && fn_ty_data(fn, pty)->is_opt == false) return fn_fail(fn, "`next` of a `for` source takes only optional parameters");
     args[at] = pty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, pty);
   }
-  const MirValue res = disp ? fn_emit(fn, MOP_CallMethod, args, nparams, (MirImm){.tag = MI_METHOD, .a = id->id, .b = next_idx}, nsig->ret)
+  const MirValue res = disp ? fn_emit(fn, MOP_Call, args, nparams, (MirImm){.tag = MI_METHOD, .a = id->id, .b = next_idx}, nsig->ret)
                             : mir_b_call(&fn->b, next, args, nparams);
   const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
   MirMode mode = MM_BORROW;

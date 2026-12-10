@@ -272,7 +272,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
     } else {
       /* Normal code runs with the unwinding flag clear. Saying so before a call lets LLVM, once it has inlined
        * the callee, skip the test after it on every path that posted no fault. Only a callee that can park has such a test. */
-      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && cx->parks[inst->imm.a] && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, &piece);
+      if (mir_call_fn(inst) && cx->parks[inst->imm.a] && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, &piece);
       if (mir_op_is_call(inst->op)) seen = false;
       (void)mir_unwind_step(cx->module, cx->parks, inst, &flag);
       ok = emit_instruction(cx, inst);
@@ -384,7 +384,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       if (inst->op == MOP_AltNew && inst->res != MIR_NONE && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) {
         is_opt_none[inst->res] = true;
       }
-      if (inst->op == MOP_CallRt && inst->res != MIR_NONE && inst->imm.tag == MI_EXT &&
+      if (mir_call_ext(inst) && inst->res != MIR_NONE &&
           cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) {
         cx->unwind_byte = true;
       }

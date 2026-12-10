@@ -395,7 +395,7 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   args[0] = mir_b_closure_cap(&inner.b, values[0], 0, from_ty);
   Adapter ad = {.inner = &inner, .from = from, .to = to, .values = values, .args = args};
   for (uint32_t at = 0; at < from->nargs; at++) if (!adapt_argument(fn, &ad, at, to_checked)) return MIR_NONE;
-  const MirValue res = mir_b_emit(&inner.b, MOP_CallInd, args, from->nargs + 1, (MirImm){0}, from->elem);
+  const MirValue res = mir_b_emit(&inner.b, MOP_Call, args, from->nargs + 1, (MirImm){0}, from->elem);
   for (uint32_t at = 0; at < ad.ndropped; at++) mir_b_drop(&inner.b, ad.dropped[at]);
   if (!lower_closure_end(&inner, slot, reserved.ret, res)) return fn_fail_val(fn, "a function value could not be adapted");
   return fn_emit1(fn, MOP_ClosureNew, held, mir_imm_func(slot), to_ty);
@@ -479,7 +479,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   }
   for (uint32_t i = 0; i < data->nargs; i++) if (pending[i] != MIR_NONE) args[i + 1] = fn_pending_take(fn, pending[i], fn_val_ty(fn, args[i + 1]));
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue res = fn_emit(fn, MOP_CallInd, args, data->nargs + 1, (MirImm){0}, data->elem);
+  const MirValue res = fn_emit(fn, MOP_Call, args, data->nargs + 1, (MirImm){0}, data->elem);
   return fn_var_slots_back(fn, slots, nslots) ? res : MIR_NONE;
 }
 
@@ -633,7 +633,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     args[0] = mir_b_closure_cap(&body.b, vals[0], 0, rty);
     for (uint32_t at = 1; at < reserved.nparams; at++) args[at] = vals[at];
     const MirImm method = {.tag = MI_METHOD, .a = view->id, .b = fn_operation_index(fn, expr, ref->index)};
-    const MirValue result = mir_b_emit(&body.b, MOP_CallMethod, args, reserved.nparams, method, reserved.ret);
+    const MirValue result = mir_b_emit(&body.b, MOP_Call, args, reserved.nparams, method, reserved.ret);
     return finish_bound(fn, slot, &body, &reserved, result, cx->module->ifaces.ptr[view->id].methods[method.b].ret_borrowed, recv, fn_ty, "a bound operation could not be built");
   }
   if (data->kind != MK_FN || ref->kind != MS_REF_METHOD) return fn_fail_val(fn, "this method cannot be used as a value yet (reference kind %d at %u:%u)", (int)ref->kind, expr->pos.line, expr->pos.column);

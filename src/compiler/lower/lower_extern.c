@@ -117,7 +117,7 @@ uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces) {
   for (uint32_t at = 0; at < nparams; at++) {
     call[at + 1] = mir_b_load(&b, args[at + 1], type->args[at]);
   }
-  const MirValue answer = mir_b_emit(&b, MOP_CallInd, call, nparams + 1, mir_imm_none(), type->elem);
+  const MirValue answer = mir_b_emit(&b, MOP_Call, call, nparams + 1, mir_imm_none(), type->elem);
   if (!replaces) {
     mir_b_ret(&b, answer);
     return lower_b_finish(&b);

@@ -31,7 +31,7 @@ static bool sg_specialized_thunk(MirModule *m, uint32_t thunk, uint32_t g, MirFu
   for (uint32_t bi = 0; bi < t->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < t->blocks.ptr[bi].insts.len; ii++) {
       MirInst *call = &t->blocks.ptr[bi].insts.ptr[ii];
-      if (call->op != MOP_CallInd || call->args[0] != env) {
+      if (!mir_call_ind(call) || call->args[0] != env) {
         continue;
       }
       call->op = MOP_Call;
@@ -80,7 +80,7 @@ static uint32_t sg_sort_edits(MsArena *arena, const MirFunc *f, const uint32_t *
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      for (uint32_t w = 0; in->op == MOP_CallRt && w + 1 < in->nargs; w++) {
+      for (uint32_t w = 0; mir_call_ext(in) && w + 1 < in->nargs; w++) {
         if (thunks[in->args[w]] != MIR_NONE && codes[in->args[w + 1]] != MIR_NONE) {
           (*out)[n++] = (SgSortEdit){b, i, w, thunks[in->args[w]], codes[in->args[w + 1]]};
         }
