@@ -634,6 +634,14 @@ static void rg_edit_inst(const RgSite *s) {
       rg_edit_op(s, mir_key(s->inst) == MOP_SDivChk ? MOP_SDiv : MOP_SRem);
     }
     break;
+  case MOP_BoundsChk: {
+    const MirInst *len = rg_def_inst(s->fa, s->inst->args[1]);
+    if (len != NULL && mir_word_is(len, MWD_LEN) && rg_get(s->fa, s->inst->args[0], s->env, &x) &&
+        rg_index_in_bounds(s->fa, s->inst->args[0], len->args[0], s->bi, s->ii, s->env)) {
+      rg_edit_op(s, MOP_Conv);
+    }
+    break;
+  }
   case MOP_ListGet: case MOP_ListAddr:
     if (rg_get(s->fa, s->inst->args[1], s->env, &x) &&
         rg_index_in_bounds(s->fa, s->inst->args[1], s->inst->args[0], s->bi, s->ii, s->env)) {

@@ -860,8 +860,8 @@ static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConve
 static MirValue value_cell(LowerFn *fn, MirValue value) {
   MirBlock blk = MIR_NONE;
   const MirInst *def = mir_b_def_inst(&fn->b, value, &blk);
-  if (def != NULL && def->op == MOP_ListGet)
-    return fn_checked_emit(fn, MOP_ListAddr, def->args, 2, mir_imm_none(), MIR_PTR);
+  if (def != NULL && def->op == MOP_ListGetU)
+    return fn_emit(fn, MOP_ListAddrU, def->args, 2, mir_imm_none(), MIR_PTR);
   return mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
 }
 

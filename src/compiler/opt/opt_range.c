@@ -141,6 +141,12 @@ static void rg_init_squares_and_accesses(RgFa *fa) {
         fa->sq_head[i->args[0]] = fa->nsq;
         OPT_PUSH(&fa->arena, fa->squares, fa->nsq, fa->csq, RgSquare, sq);
       }
+      const MirInst *len = i->op == MOP_BoundsChk && i->nargs == 2 ? rg_def_inst(fa, i->args[1]) : NULL;
+      if (len != NULL && mir_word_is(len, MWD_LEN) && fa->lengths[len->args[0]] != MIR_NONE) {
+        const RgAccess access = {bi, ii, fa->acc_head[i->args[0]], fa->lengths[len->args[0]]};
+        fa->acc_head[i->args[0]] = fa->nacc;
+        OPT_PUSH(&fa->arena, fa->accesses, fa->nacc, fa->cacc, RgAccess, access);
+      }
       if (rg_is_element_access((MirOp)i->op) && i->nargs >= 2 && fa->lengths[i->args[0]] != MIR_NONE) {
         const RgAccess access = {bi, ii, fa->acc_head[i->args[1]], fa->lengths[i->args[0]]};
         fa->acc_head[i->args[1]] = fa->nacc;
@@ -403,6 +409,7 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
     MirInst *inst = &f->blocks.ptr[e->block].insts.ptr[e->index];
     if (e->kind == RG_EDIT_OP) {
       mir_set_op(inst, (MirOp)e->op, inst->imm);
+      if (inst->op == MOP_Conv) inst->nargs = 1; /* a proven `bounds.chk` keeps just the index */
       if ((e->op == MOP_IAdd || e->op == MOP_ISub || e->op == MOP_IMul) &&
           inst->res != MIR_NONE) {
         exact[inst->res >> 6] |= UINT64_C(1) << (inst->res & 63);
