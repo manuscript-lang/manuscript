@@ -59,6 +59,7 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
   if (dynamic) {
     const MirTyData *iface = fn_ty_data(fn, fn_val_ty(fn, args[0]));
     const uint32_t index = fn_operation_index(fn, callee, call->callee.index);
+    if (index >= fn->cx->module->ifaces.ptr[iface->id].nmethods || fn->cx->module->ifaces.ptr[iface->id].methods[index].ret != MIR_PTR) return false;
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
     *addr = fn_emit(fn, MOP_Call, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = iface->id, .b = index}, MIR_PTR);
     fn_unwind_site(fn, *addr);
