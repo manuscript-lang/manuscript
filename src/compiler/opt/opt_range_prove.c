@@ -391,13 +391,13 @@ void rg_rel_known(const RgFa *fa, MirValue a, MirValue b, const RgEnv *env, bool
 }
 
 static bool rg_no_wrap(const RgFa *fa, const MirInst *d, const RgEnv *env) {
-  if (d->op == MOP_IAddChk || d->op == MOP_ISubChk || d->op == MOP_IMulChk) return true;
+  if (mir_key(d) == MOP_IAddChk || mir_key(d) == MOP_ISubChk || mir_key(d) == MOP_IMulChk) return true;
   RgItv x, y;
   if (!rg_get(fa, d->args[0], env, &x) || !rg_get(fa, d->args[1], env, &y)) return false;
   RgWide lo, hi;
-  if (d->op == MOP_IAdd || d->op == MOP_UAddChk) { lo = (RgWide)x.lo + y.lo; hi = (RgWide)x.hi + y.hi; }
-  else if (d->op == MOP_ISub || d->op == MOP_USubChk) { lo = (RgWide)x.lo - y.hi; hi = (RgWide)x.hi - y.lo; }
-  else if (d->op == MOP_IMul || d->op == MOP_UMulChk) rg_corners(RG_MUL, x, y, &lo, &hi);
+  if (mir_key(d) == MOP_IAdd || mir_key(d) == MOP_UAddChk) { lo = (RgWide)x.lo + y.lo; hi = (RgWide)x.hi + y.hi; }
+  else if (mir_key(d) == MOP_ISub || mir_key(d) == MOP_USubChk) { lo = (RgWide)x.lo - y.hi; hi = (RgWide)x.hi - y.lo; }
+  else if (mir_key(d) == MOP_IMul || mir_key(d) == MOP_UMulChk) rg_corners(RG_MUL, x, y, &lo, &hi);
   else return false;
   return rg_fits(lo, hi);
 }
@@ -419,9 +419,9 @@ static void rg_normalize_goal(const RgFa *fa, RgGoal *goal, RgWide *d, const RgE
     const MirInst *def = rg_def_inst(fa, goal->v);
     MirValue x = 0;
     RgWide c = 0;
-    const bool sub = def != NULL && (def->op == MOP_ISub || def->op == MOP_ISubChk || def->op == MOP_USubChk);
+    const bool sub = def != NULL && (mir_key(def) == MOP_ISub || mir_key(def) == MOP_ISubChk || mir_key(def) == MOP_USubChk);
     if (def == NULL ||
-        (def->op != MOP_IAdd && def->op != MOP_IAddChk && def->op != MOP_UAddChk && !sub) ||
+        (mir_key(def) != MOP_IAdd && mir_key(def) != MOP_IAddChk && mir_key(def) != MOP_UAddChk && !sub) ||
         !rg_no_wrap(fa, def, env) || !rg_offset_of(fa, def, sub, &x, &c)) {
       return;
     }
@@ -478,7 +478,7 @@ static bool rg_prove_scaled(const RgFa *fa, const MirInst *def, RgGoal goal, RgW
     if (r->uns) continue;
     const MirInst *q = rg_def_inst(fa, r->b);
     int64_t qc = 0;
-    if (!rg_same_value(fa, r->a, u) || q == NULL || (q->op != MOP_SDiv && q->op != MOP_SDivChk) ||
+    if (!rg_same_value(fa, r->a, u) || q == NULL || (mir_key(q) != MOP_SDiv && mir_key(q) != MOP_SDivChk) ||
         !rg_constant(fa, q->args[1], &qc) || qc != c) {
       continue;
     }
@@ -499,7 +499,7 @@ static bool rg_prove_def(RgProof *p, MirValue v, RgGoal goal, RgWide d, const Rg
   const MirValue y = def->nargs > 1 ? def->args[1] : MIR_NONE;
   RgItv hx, hy;
   int64_t c = 0;
-  switch ((MirOp)def->op) {
+  switch (mir_key(def)) {
   case MOP_Conv:
     return rg_tracked(fa->f->values.ptr[def->res]) && rg_tracked(fa->f->values.ptr[x]) && rg_prove_le(p, x, goal, d, env);
   case MOP_IAdd: case MOP_IAddChk: case MOP_UAddChk:
@@ -565,7 +565,7 @@ static bool rg_prove_le(RgProof *p, MirValue v, RgGoal goal, RgWide d, const RgE
     const MirInst *shifted = r->uns ? NULL : rg_def_inst(fa, r->a);
     MirValue x = 0;
     RgWide c = 0;
-    if (shifted != NULL && (shifted->op == MOP_IAdd || shifted->op == MOP_IAddChk || shifted->op == MOP_UAddChk) &&
+    if (shifted != NULL && (mir_key(shifted) == MOP_IAdd || mir_key(shifted) == MOP_IAddChk || mir_key(shifted) == MOP_UAddChk) &&
         rg_no_wrap(fa, shifted, env) && rg_offset_of(fa, shifted, false, &x, &c) &&
         rg_same_value(fa, x, v) && rg_prove_le(p, r->b, goal, d + (r->strict ? 1 : 0) + c, env)) {
       return true;
@@ -595,7 +595,7 @@ static bool rg_access_before(const RgFa *fa, MirValue idx, MirValue l, uint32_t 
 bool rg_index_in_bounds(RgFa *fa, MirValue idx, MirValue list, uint32_t bi, uint32_t ii, const RgEnv *env) {
   const MirInst *d = rg_def_inst(fa, idx);
   const bool nonneg = rg_lo_at_least(fa, idx, 0, env) ||
-                      (d != NULL && (d->op == MOP_ISub || d->op == MOP_ISubChk) && rg_no_wrap(fa, d, env) &&
+                      (d != NULL && (mir_key(d) == MOP_ISub || mir_key(d) == MOP_ISubChk) && rg_no_wrap(fa, d, env) &&
                        rg_prove(fa, d->args[1], (RgGoal){false, d->args[0]}, 0, env));
   if (!nonneg) return false;
   RgItv i;
@@ -630,7 +630,7 @@ static bool rg_flat_row(const RgFa *fa, MirValue x, MirValue n, uint32_t bi, uin
 static bool rg_flat_product(const RgFa *fa, MirValue q, const MirValue *j, uint32_t bi, uint32_t ii,
                             const RgEnv *env) {
   const MirInst *d = rg_def_inst(fa, q);
-  if (d == NULL || (d->op != MOP_IMul && d->op != MOP_IMulChk) || !rg_no_wrap(fa, d, env)) return false;
+  if (d == NULL || (mir_key(d) != MOP_IMul && mir_key(d) != MOP_IMulChk) || !rg_no_wrap(fa, d, env)) return false;
   for (int k = 0; k < 2; k++) {
     const MirValue x = d->args[k], n = d->args[1 - k];
     if (rg_flat_row(fa, x, n, bi, ii, env) && (j == NULL || rg_index_below(fa, *j, n, env))) return true;
@@ -639,11 +639,11 @@ static bool rg_flat_product(const RgFa *fa, MirValue q, const MirValue *j, uint3
 }
 
 bool rg_flat_index_fits(const RgFa *fa, const MirInst *inst, uint32_t bi, uint32_t ii, const RgEnv *env) {
-  if (inst->op == MOP_IMulChk) {
+  if (mir_key(inst) == MOP_IMulChk) {
     return rg_flat_row(fa, inst->args[0], inst->args[1], bi, ii, env) ||
            rg_flat_row(fa, inst->args[1], inst->args[0], bi, ii, env);
   }
-  if (inst->op == MOP_IAddChk) {
+  if (mir_key(inst) == MOP_IAddChk) {
     return rg_flat_product(fa, inst->args[0], &inst->args[1], bi, ii, env) ||
            rg_flat_product(fa, inst->args[1], &inst->args[0], bi, ii, env);
   }

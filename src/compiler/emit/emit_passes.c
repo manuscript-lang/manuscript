@@ -16,7 +16,7 @@ static bool is_mask32(const EmitCx *cx, MirValue value) {
 static bool fits_32(const EmitCx *cx, const MirInst *def, bool *masked) {
   if (def == NULL) return false;
   if (mir_const_int(def)) return def->imm.i >= 0 && def->imm.i <= UINT32_MAX;
-  if (def->op != MOP_And) return false;
+  if (mir_key(def) != MOP_And) return false;
   for (uint32_t side = 0; side < 2; side++) {
     const MirValue mask = def->args[side];
     if (cx->is_iconst[mask] && cx->iconst[mask] >= 0 && cx->iconst[mask] <= UINT32_MAX) {
@@ -27,8 +27,8 @@ static bool fits_32(const EmitCx *cx, const MirInst *def, bool *masked) {
   return false;
 }
 
-static const char *low_operation(uint8_t op) {
-  switch ((MirOp)op) {
+static const char *low_operation(const MirInst *inst) {
+  switch (mir_key(inst)) {
   case MOP_IAdd: return "add";
   case MOP_ISub: return "sub";
   case MOP_IMul: return "mul";
@@ -40,8 +40,8 @@ static const char *low_operation(uint8_t op) {
 }
 
 static bool reads_low(const EmitCx *cx, const MirInst *inst) {
-  if (low_operation(inst->op) == NULL || inst->nargs != 2) return false;
-  return cx->low[inst->res] || (inst->op == MOP_And && (is_mask32(cx, inst->args[0]) || is_mask32(cx, inst->args[1])));
+  if (low_operation(inst) == NULL || inst->nargs != 2) return false;
+  return cx->low[inst->res] || (mir_key(inst) == MOP_And && (is_mask32(cx, inst->args[0]) || is_mask32(cx, inst->args[1])));
 }
 
 typedef struct LowScan {
@@ -63,7 +63,7 @@ static void plan_low(EmitCx *cx, MsArena *arena) {
     const MirBlockData *data = &func->blocks.ptr[b];
     for (uint32_t at = 0; at < data->insts.len; at++) {
       const MirInst *inst = &data->insts.ptr[at];
-      if (inst->res != MIR_NONE && low_operation(inst->op) != NULL && inst->nargs == 2 &&
+      if (inst->res != MIR_NONE && low_operation(inst) != NULL && inst->nargs == 2 &&
           func->values.ptr[inst->res] == MIR_INT) {
         scan.low[inst->res] = any = true;
       }
@@ -76,7 +76,7 @@ static void plan_low(EmitCx *cx, MsArena *arena) {
       const MirBlockData *data = &func->blocks.ptr[b];
       for (uint32_t at = 0; at < data->insts.len; at++) {
         const MirInst *inst = &data->insts.ptr[at];
-        if (inst->res != MIR_NONE && low_operation(inst->op) != NULL && inst->nargs == 2 && reads_low(cx, inst)) {
+        if (inst->res != MIR_NONE && low_operation(inst) != NULL && inst->nargs == 2 && reads_low(cx, inst)) {
           continue;
         }
         for (uint32_t arg = 0; arg < inst->nargs; arg++) forbid_low(&scan, inst->args[arg]);
@@ -156,14 +156,14 @@ static void operand32(EmitCx *cx, const MirInst *inst, uint32_t arg, char *name,
 }
 
 bool emit_narrow_inst(EmitCx *cx, const MirInst *inst) {
-  if (cx->low == NULL || inst->res == MIR_NONE || low_operation(inst->op) == NULL || inst->nargs != 2 ||
+  if (cx->low == NULL || inst->res == MIR_NONE || low_operation(inst) == NULL || inst->nargs != 2 ||
       !reads_low(cx, inst) || (!cx->low[inst->res] && !cx->low[inst->args[0]] && !cx->low[inst->args[1]])) {
     return false;
   }
   char a[32], b[32];
   operand32(cx, inst, 0, a, sizeof a);
   operand32(cx, inst, 1, b, sizeof b);
-  const char *op = low_operation(inst->op);
+  const char *op = low_operation(inst);
   if (cx->low[inst->res]) {
     ms_strbuild_printf(cx->out, "  %%v%u.n = %s i32 %s, %s\n", inst->res, op, a, b);
   } else {

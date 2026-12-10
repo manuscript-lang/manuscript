@@ -44,8 +44,19 @@ static const char *const leaf_names[] = {
 #undef X
 };
 
+static const char *const ibin_names[] = {
+#define X(id, name) name,
+    MIR_IBIN_LIST(X)
+#undef X
+};
+static const char *const ichk_names[] = {
+#define X(id, name) name,
+    MIR_ICHK_LIST(X)
+#undef X
+};
+
 static uint32_t kind_count(MirOp op) {
-  return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_Shift ? MSH_COUNT : op == MOP_Cast ? MCA_COUNT : op == MOP_BitCount ? MBC_COUNT : op == MOP_Leaf ? MWD_COUNT : 0;
+  return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_Shift ? MSH_COUNT : op == MOP_Cast ? MCA_COUNT : op == MOP_BitCount ? MBC_COUNT : op == MOP_Leaf ? MWD_COUNT : op == MOP_IBin ? MIB_COUNT : op == MOP_IBinChk ? MIC_COUNT : 0;
 }
 
 bool mir_kind_valid(MirOp op, uint32_t kind) {
@@ -54,7 +65,7 @@ bool mir_kind_valid(MirOp op, uint32_t kind) {
 
 const char *mir_kind_name(MirOp op, uint32_t kind) {
   if (!mir_kind_valid(op, kind)) return "?";
-  return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : op == MOP_Shift ? shift_names[kind] : op == MOP_Cast ? cast_names[kind] : op == MOP_Leaf ? leaf_names[kind] : bitcount_names[kind];
+  return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : op == MOP_Shift ? shift_names[kind] : op == MOP_Cast ? cast_names[kind] : op == MOP_Leaf ? leaf_names[kind] : op == MOP_IBin ? ibin_names[kind] : op == MOP_IBinChk ? ichk_names[kind] : bitcount_names[kind];
 }
 
 double mir_fbin_eval(MirFBin kind, double a, double b) {
@@ -547,7 +558,9 @@ MirValue *mir_args_copy(MirModule *module, const MirValue *args, uint32_t count)
 }
 
 MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args, uint32_t count) {
-  return (MirInst){.op = (uint8_t)op, .imm = imm, .res = res, .loc = loc, .args = args, .nargs = count};
+  MirInst inst = {.res = res, .loc = loc, .args = args, .nargs = count};
+  mir_set_op(&inst, op, imm);
+  return inst;
 }
 
 MirFunc mir_func_stand_in(MirModule *module, const MirFunc *func) {

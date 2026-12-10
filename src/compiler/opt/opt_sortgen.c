@@ -71,7 +71,7 @@ static bool sg_difference_order(const MirModule *m, uint32_t g, bool *desc) {
     }
     sub = &only->insts.ptr[i];
   }
-  if (sub == NULL || only->term.kind != MT_RET || only->term.value == MIR_NONE || sub->op != MOP_ISubChk ||
+  if (sub == NULL || only->term.kind != MT_RET || only->term.value == MIR_NONE || mir_key(sub) != MOP_ISubChk ||
       sub->res != only->term.value || sub->nargs != 2) {
     return false;
   }
@@ -119,7 +119,7 @@ static bool sg_set(SgEnv *env, MirValue v, SgVal val) {
 
 static bool sg_step(SgEnv *env, const MirInst *inst) {
   SgVal x = {0}, y = {0}, z = {0};
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_Const: return mir_const_int(inst) && sg_set(env, inst->res, (SgVal){SGK_NUM, inst->imm.i});
   case MOP_Clone: return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && sg_set(env, inst->res, x);
   case MOP_ICmp:
@@ -142,7 +142,7 @@ static bool sg_step(SgEnv *env, const MirInst *inst) {
         x.kind != SGK_NUM || y.kind != SGK_NUM || x.n < -1 || x.n > 1 || y.n < -1 || y.n > 1) {
       return false;
     }
-    return sg_set(env, inst->res, (SgVal){SGK_NUM, inst->op == MOP_IAdd ? x.n + y.n : x.n - y.n});
+    return sg_set(env, inst->res, (SgVal){SGK_NUM, mir_key(inst) == MOP_IAdd ? x.n + y.n : x.n - y.n});
   case MOP_IfaceNew:
     return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_ARG &&
            sg_set(env, inst->res, (SgVal){SGK_BOXED, x.n});

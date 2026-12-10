@@ -328,7 +328,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       {"umul", "msrt_post_int_range", MOP_UMulChk},
   };
   for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
-    if (OVERFLOWS[i].op == (MirOp)inst->op) {
+    if (OVERFLOWS[i].op == mir_key(inst)) {
       uint32_t n = cx->next++;
       ms_strbuild_printf(cx->out, "  %%x%u = call { i64, i1 } @llvm.%s.with.overflow.i64(i64 %%v%u, i64 %%v%u)\n", n, OVERFLOWS[i].intrinsic, inst->args[0], inst->args[1]);
       ms_strbuild_printf(cx->out, "  %%v%u = extractvalue { i64, i1 } %%x%u, 0\n  %%o%u = extractvalue { i64, i1 } %%x%u, 1\n", inst->res, n, n, n);
@@ -339,10 +339,10 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
   }
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_UDivChk:
   case MOP_URemChk: {
-    const bool is_div = inst->op == MOP_UDivChk;
+    const bool is_div = mir_key(inst) == MOP_UDivChk;
     uint32_t n = cx->next++;
     char name[24];
     ms_strbuild_printf(cx->out, "  %%z%u = icmp eq i64 %%v%u, 0\n  %%d%u = select i1 %%z%u, i64 1, i64 %%v%u\n  %%v%u = %s i64 %%v%u, %%d%u\n",
@@ -476,7 +476,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   if (inst->op == MOP_FBin) kinded.mnemonic = FBIN_MNEMONICS[inst->imm.a];
   if (inst->op == MOP_Shift) { kinded.mnemonic = SHIFT_MNEMONICS[inst->imm.a]; kinded.masked = true; }
   const Binary *bin = kinded.mnemonic != NULL ? &kinded : NULL;
-  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == (MirOp)inst->op) bin = &BINARIES[i];
+  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == mir_key(inst)) bin = &BINARIES[i];
   if (bin != NULL) {
     const char *type = emit_value_register_type(cx, inst->res);
     uint32_t n = cx->next++;
@@ -498,7 +498,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
   const MirValue *args = inst->args;
   uint32_t n = cx->next++;
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_Shift: /* a rotate: the shifts took the binary path above */
     ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u, i64 %%v%u, i64 %%v%u)\n", inst->res,
                        inst->imm.a == MSH_ROTL ? "fshl" : "fshr", args[0], args[0], args[1]);

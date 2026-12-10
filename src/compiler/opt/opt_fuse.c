@@ -267,7 +267,7 @@ static bool reader_uses(MsArena *arena, const FuseCtx *c, MirBlock r, MirValue c
       } else if (fuse_is_list_get(inst) && inst->args[0] == list) {
         if (inst->args[1] != counter) return false;
         gets++;
-      } else if (inst->op == MOP_IAdd && inst->args[0] == counter && const_int_is(c, inst->args[1], 1)) {
+      } else if (mir_key(inst) == MOP_IAdd && inst->args[0] == counter && const_int_is(c, inst->args[1], 1)) {
         incs++;
       } else if (inst->op == MOP_Drop && inst->args[0] == list) {
         drops++;
@@ -277,7 +277,7 @@ static bool reader_uses(MsArena *arena, const FuseCtx *c, MirBlock r, MirValue c
       const MirTarget *target = mir_term_target_const(&blk->term, t);
       if (target->block != r) continue;
       const MirInst *step = fuse_def_inst(c, target->args[0]);
-      if (step == NULL || step->op != MOP_IAdd || step->args[0] != counter || !const_int_is(c, step->args[1], 1))
+      if (step == NULL || mir_key(step) != MOP_IAdd || step->args[0] != counter || !const_int_is(c, step->args[1], 1))
         return false;
       step_edge_uses[step->res]++;
       edges++;
@@ -287,7 +287,7 @@ static bool reader_uses(MsArena *arena, const FuseCtx *c, MirBlock r, MirValue c
     const MirBlockData *blk = &c->f->blocks.ptr[b];
     for (uint32_t i = 0; mir_bits_test(&c->body, b) && i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
-      if (inst->op == MOP_IAdd && inst->args[0] == counter && const_int_is(c, inst->args[1], 1) &&
+      if (mir_key(inst) == MOP_IAdd && inst->args[0] == counter && const_int_is(c, inst->args[1], 1) &&
           c->uses[inst->res] != step_edge_uses[inst->res]) {
         return false;
       }
@@ -578,7 +578,7 @@ static void apply(MirModule *m, MirFunc *f, MsArena *arena, const FuseCtx *c, co
       const MirInst *inst = &blk->insts.ptr[i];
       const bool initial = inst->op == MOP_Put && inst->args[0] == fu->slot && !mir_bits_test(&c->loop, b);
       const bool read = mir_bits_test(&c->body, b) && ((fuse_is_list_get(inst) && inst->args[0] == fu->list) ||
-                                                       (inst->op == MOP_IAdd && inst->args[0] == counter));
+                                                       (mir_key(inst) == MOP_IAdd && inst->args[0] == counter));
       const MirInst *owner = inst->op == MOP_Drop ? fuse_def_inst(c, inst->args[0]) : NULL;
       marks[b][i] = marks[b][i] || (inst->op == MOP_Slot && inst->res == fu->slot) || initial || read ||
                     fuse_exit_take(c, fu, inst) || (owner != NULL && fuse_exit_take(c, fu, owner)) ||

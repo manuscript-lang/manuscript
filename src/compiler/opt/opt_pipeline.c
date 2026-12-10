@@ -116,8 +116,9 @@ bool opt_imm_eq(const MirImm *a, const MirImm *b) {
   return a->tag == b->tag && a->a == b->a && a->b == b->b && a->c == b->c && a->i == b->i;
 }
 
-bool opt_op_commutative(uint8_t op, const MirImm *imm) {
-  switch ((MirOp)op) {
+bool opt_op_commutative(const MirInst *inst) {
+  const MirImm *imm = &inst->imm;
+  switch (mir_key(inst)) {
   case MOP_IAdd: case MOP_IMul: case MOP_IAddChk: case MOP_IMulChk:
   case MOP_And: case MOP_Or: case MOP_Xor:
     return true;

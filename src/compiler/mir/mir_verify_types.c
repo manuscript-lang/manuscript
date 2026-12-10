@@ -105,18 +105,17 @@ static const MvtRule mvt_cast_rules[MCA_COUNT] = {
 static const MvtRule mvt_str_lit = R0(MI_STR, MT_STR);
 static const MvtRule mvt_float_const = R0(MI_FLOAT, MT_ANY_FLT), mvt_bool_const = R0(MI_BOOL, MT_BOOL), mvt_void_const = R0(0, MT_VOID);
 
+/* The operands and result of each `ibin` kind (And, Or and Xor also take bools) and of every `ibin.chk` kind. */
+static const MvtRule mvt_ibin_int = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0), mvt_ibin_bits = R2(MI_KIND, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0);
+
 static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_Const] = R_C,
   [MOP_Undef] = R0(0, MT_ANY), [MOP_Lit] = R_C,
-  [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IAdd] = R_I2, [MOP_ISub] = R_I2,
-  [MOP_IMul] = R_I2, [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
-  [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
-  [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
-  [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
+  [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IBin] = R_C, [MOP_IBinChk] = R_C,
+  [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
   [MOP_Conv] = R_C, [MOP_Cast] = R_C,
-  [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
-  [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shift] = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0),
-  [MOP_UMulHi] = R_I2, [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
+  [MOP_Shift] = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0),
+  [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
   [MOP_BitCount] = R1(MI_KIND, MT_INT, MT_INT),
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
   [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
@@ -294,6 +293,9 @@ static const char *mvt_custom(const MvtCx *c) {
     MVT_TRY(mvt_arity(c, 0));
     return mvt_want(c->has_res && im->tag == MI_INT && (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)),
                     "bad integer constant");
+  case MOP_IBin: case MOP_IBinChk:
+    if (im->tag != MI_KIND || !mir_kind_valid((MirOp)c->in->op, im->a)) { return "bad operation kind"; }
+    return mvt_table(c, c->in->op == MOP_IBin && (im->a == MIB_AND || im->a == MIB_OR || im->a == MIB_XOR) ? &mvt_ibin_bits : &mvt_ibin_int);
   case MOP_Cast:
     if (im->tag != MI_KIND || !mir_kind_valid(MOP_Cast, im->a)) { return "bad operation kind"; }
     if (im->a == MCA_FBITS || im->a == MCA_BITSF ? im->i != 32 && im->i != 64 : im->i != 0) { return "bad float width"; }

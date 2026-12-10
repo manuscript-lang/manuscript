@@ -79,7 +79,7 @@ static bool rg_rcl_paired(const RgFa *fa, uint32_t bi, uint32_t li, uint32_t ci)
                        (dl->op == MOP_ListNew || (dl->op == MOP_ListLit && dl->nargs == 0)) &&
                        rg_constant(fa, ac, &k) && k == 0;
     const bool step = dl != NULL && dl->op == MOP_ListPush && dl->args[0] == l && dc != NULL &&
-                      (dc->op == MOP_IAdd || dc->op == MOP_IAddChk) && dc->args[0] == c &&
+                      (mir_key(dc) == MOP_IAdd || mir_key(dc) == MOP_IAddChk) && dc->args[0] == c &&
                       rg_constant(fa, dc->args[1], &one) && one == 1;
     if (!fresh && !step) return false;
   }
@@ -136,7 +136,7 @@ static void rg_init_squares_and_accesses(RgFa *fa) {
     const MirBlockData *b = &fa->f->blocks.ptr[bi];
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *i = &b->insts.ptr[ii];
-      if (i->op == MOP_IMulChk && i->args[0] == i->args[1]) {
+      if (mir_key(i) == MOP_IMulChk && i->args[0] == i->args[1]) {
         const RgSquare sq = {bi, ii, fa->sq_head[i->args[0]]};
         fa->sq_head[i->args[0]] = fa->nsq;
         OPT_PUSH(&fa->arena, fa->squares, fa->nsq, fa->csq, RgSquare, sq);
@@ -208,9 +208,9 @@ static bool rg_step_itv(const RgFa *fa, MirValue a, MirValue p, const RgEnv *env
   if (i == NULL) return false;
   MirValue q = MIR_NONE;
   bool neg = false;
-  if ((i->op == MOP_IAdd || i->op == MOP_IAddChk || i->op == MOP_UAddChk) && (i->args[0] == p || i->args[1] == p)) {
+  if ((mir_key(i) == MOP_IAdd || mir_key(i) == MOP_IAddChk || mir_key(i) == MOP_UAddChk) && (i->args[0] == p || i->args[1] == p)) {
     q = i->args[0] == p ? i->args[1] : i->args[0];
-  } else if ((i->op == MOP_ISub || i->op == MOP_ISubChk || i->op == MOP_USubChk) && i->args[0] == p) {
+  } else if ((mir_key(i) == MOP_ISub || mir_key(i) == MOP_ISubChk || mir_key(i) == MOP_USubChk) && i->args[0] == p) {
     q = i->args[1];
     neg = true;
   } else if (i->op == MOP_Select) {
@@ -402,7 +402,7 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
     }
     MirInst *inst = &f->blocks.ptr[e->block].insts.ptr[e->index];
     if (e->kind == RG_EDIT_OP) {
-      inst->op = e->op;
+      mir_set_op(inst, (MirOp)e->op, inst->imm);
       if ((e->op == MOP_IAdd || e->op == MOP_ISub || e->op == MOP_IMul) &&
           inst->res != MIR_NONE) {
         exact[inst->res >> 6] |= UINT64_C(1) << (inst->res & 63);
@@ -447,7 +447,7 @@ static bool rg_has_work(const MirFunc *f) {
     const MirBlockData *blk = &f->blocks.ptr[bi];
     if (blk->term.kind == MT_CONDBR || blk->term.kind == MT_SWITCH) return true;
     for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
-      switch ((MirOp)blk->insts.ptr[ii].op) {
+      switch (mir_key(&blk->insts.ptr[ii])) {
       case MOP_Leaf: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
       case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
       case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListAddr: case MOP_ICmp:
