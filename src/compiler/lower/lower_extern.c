@@ -264,15 +264,15 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   MirValue out_slot = has_out ? mir_b_slot(&fn->b, payload_ty) : MIR_NONE;
   if (has_out) wanted[count++] = out_slot;
   if (scratch_out) wanted[count++] = mir_b_slot(&fn->b, MIR_INT);
-  const MirValue err_slot = mir_b_slot_with(&fn->b, MIR_STR, mir_b_str_cstr(&fn->b, ""), false);
+  /* The failure text slot holds a plain `MsErr` (abi/err_text.h): a zeroed slot as wide as a string, never read as one. */
+  const MirValue err_slot = mir_b_slot(&fn->b, MIR_STR);
   wanted[count++] = err_slot;
   const MirValue status = mir_b_call_rt(&fn->b, fn_runtime_extern(fn, name, wanted, count, MIR_UINT8), wanted, count);
   const MirValue zero = fn_emit0(fn, MOP_Const, mir_imm_int(0), MIR_UINT8);
   MirValue failed = mir_b_icmp(&fn->b, MCC_NE, status, zero);
   if (ends) failed = mir_b_emit2(&fn->b, MOP_And, failed, mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_Const, mir_imm_int(MS_STATUS_NONE), MIR_UINT8)), mir_imm_none(), MIR_BOOL);
   const LowerPick outer = lower_pick_begin(&fn->b, failed, ret, MM_MOVE);
-  const MirValue said = mir_b_take(&fn->b, err_slot, MIR_STR);
-  const MirValue err_args[3] = {status, said, status_words_text(fn, module)};
+  const MirValue err_args[3] = {status, err_slot, status_words_text(fn, module)};
   lower_pick_else(&fn->b, &outer, build_result(fn, alt, 1, mir_b_call(&fn->b, error_fn, err_args, 3), ret));
   const bool takes = fn_drops(fn, payload_ty);
   MirValue success;

@@ -2,8 +2,30 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CMemory, c_memory from "@std/c.ms",
+	CMemory, Ptr, c_memory from "@std/c.ms",
 )
+
+// The failure text of a native that returns `T!` (abi/err_text.h): the C side fills a
+// plain `MsErr`, and Manuscript copies its bytes into an exactly sized buffer, builds
+// the
+// `String` and frees the C text.
+// ms: effect ffi
+extern fn ms_err_len(err Ptr[Void]) UInt
+
+// ms: effect ffi
+extern fn ms_err_take(err Ptr[Void], dst Ptr[UInt8]) Void
+
+// ms: allow_effect ffi
+export fn err_said(err Ptr[Void]) String {
+	len := ms_err_len(err)
+	if len == 0 { return "" }
+
+	buf := c_memory[UInt8](len).get()
+	void ms_err_take(err, buf.pointer())
+
+	raw := buf.to_bytes()
+	return raw.decode_utf8() or ascii_only(raw)
+}
 
 // Builds a `String` from a plain C ABI function that writes text into a buffer. `fill`
 // calls the C function with the buffer and returns the text length, which is more than

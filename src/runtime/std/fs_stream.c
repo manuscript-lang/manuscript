@@ -131,7 +131,7 @@ static bool stream_xfer(const MsStream *s, IoJob *j, const char *op, bool text_e
   *done = j->done;
   return true;
 }
-uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsObj **out, MsString *err) {
+uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsObj **out, MsErr *err) {
   static const int fl[10] = {UV_FS_O_RDONLY,
                              UV_FS_O_RDWR,
                              UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC,
@@ -178,7 +178,7 @@ uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsOb
   }
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_file_clone(const MsObj *h, MsObj **out, MsString *err) {
+uint8_t msstd_fs_file_clone(const MsObj *h, MsObj **out, MsErr *err) {
   const MsStream *s = (const MsStream *)(const void *)h;
   MsFail fail = ms_fail_new();
   if (s->closed)
@@ -199,7 +199,7 @@ static void clone_job(void *d) {
   FsJob *j = d;
   j->a = ms_sys_fs_clone_file((int)j->a, (int)j->b);
 }
-uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsString *err) {
+uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsErr *err) {
   MsStream *out_s = stream_of(output), *in_s = stream_of(input);
   MsFail fail = ms_fail_new();
   if (stream_admit(out_s, MS_ACCESS_WRITE, &fail) && stream_admit(in_s, MS_ACCESS_READ, &fail)) {
@@ -217,7 +217,7 @@ uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsString *err) {
   return ms_fail_finish(&fail, err);
 }
 static uint8_t stream_read_impl(MsObj *h, int64_t off, int64_t max, bool pos, bool txt, bool eof, MsBytes *out,
-                                MsString *err) {
+                                MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_READ, &fail)) {
@@ -245,13 +245,13 @@ static uint8_t stream_read_impl(MsObj *h, int64_t off, int64_t max, bool pos, bo
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_io_read(MsObj *h, uint8_t has, int64_t max, MsBytes *out, MsString *err) {
+uint8_t msstd_io_read(MsObj *h, uint8_t has, int64_t max, MsBytes *out, MsErr *err) {
   return stream_read_impl(h, 0, (has != 0 && max <= STREAM_CHUNK) ? max : STREAM_CHUNK, false, true, true, out, err);
 }
-uint8_t msstd_fs_file_pread(MsObj *h, int64_t off, int64_t max, uint8_t pos, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_file_pread(MsObj *h, int64_t off, int64_t max, uint8_t pos, MsBytes *out, MsErr *err) {
   return stream_read_impl(h, off, max, pos != 0, false, false, out, err);
 }
-static uint8_t stream_write_impl(MsObj *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsString *err) {
+static uint8_t stream_write_impl(MsObj *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_WRITE, &fail)) {
@@ -291,13 +291,13 @@ static uint8_t stream_write_impl(MsObj *h, int64_t offset, const MsBytes *data, 
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_io_write_bytes(MsObj *h, const MsBytes *d, MsString *err) {
+uint8_t msstd_io_write_bytes(MsObj *h, const MsBytes *d, MsErr *err) {
   return stream_write_impl(h, -1, d, false, true, err);
 }
-uint8_t msstd_fs_file_pwrite(MsObj *h, int64_t off, const MsBytes *d, uint8_t pos, MsString *err) {
+uint8_t msstd_fs_file_pwrite(MsObj *h, int64_t off, const MsBytes *d, uint8_t pos, MsErr *err) {
   return stream_write_impl(h, off, d, pos != 0, false, err);
 }
-uint8_t msstd_io_close(MsObj *h, MsString *err) {
+uint8_t msstd_io_close(MsObj *h, MsErr *err) {
   MsFail fail = ms_fail_new();
   (void)stream_close(stream_of(h), &fail);
   return ms_fail_finish(&fail, err);
@@ -315,7 +315,7 @@ static void read_file_job(void *d) {
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
   ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->fail);
 }
-uint8_t msstd_fs_file_read_file(MsObj *h, uint8_t has_max, int64_t max, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_file_read_file(MsObj *h, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   int64_t lim = 0;
@@ -348,7 +348,7 @@ uint8_t msstd_fs_file_read_file(MsObj *h, uint8_t has_max, int64_t max, MsBytes 
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_fs_file_seek(MsObj *h, int64_t off, int64_t org, int64_t *out, MsString *err) {
+uint8_t msstd_fs_file_seek(MsObj *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_ANY, &fail)) {
@@ -373,7 +373,7 @@ uint8_t msstd_fs_file_seek(MsObj *h, int64_t off, int64_t org, int64_t *out, MsS
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_fs_file_stat_raw(MsObj *h, MsFsStatRaw *out, MsString *err) {
+uint8_t msstd_fs_file_stat_raw(MsObj *h, MsFsStatRaw *out, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_ANY, &fail)) {
@@ -389,7 +389,7 @@ uint8_t msstd_fs_file_stat_raw(MsObj *h, MsFsStatRaw *out, MsString *err) {
 uint64_t ms_fs_file_name_text(const MsObj *h, uint8_t *buf, uint64_t cap) {
   return ms_string_copy_out(&((const MsStream *)(const void *)h)->name, buf, cap);
 }
-uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsString *err) {
+uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsErr *err) {
   if (op == 7) return msstd_fs_file_seek(h, a, b, out, err); /* FILE_OP_SEEK in internal/fs/fs.ms */
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
@@ -441,7 +441,7 @@ uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *ou
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_fs_file_set_times(MsObj *h, const MsFsTimestamp *acc, const MsFsTimestamp *mod, MsString *err) {
+uint8_t msstd_fs_file_set_times(MsObj *h, const MsFsTimestamp *acc, const MsFsTimestamp *mod, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_ANY, &fail)) {
@@ -450,7 +450,7 @@ uint8_t msstd_fs_file_set_times(MsObj *h, const MsFsTimestamp *acc, const MsFsTi
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_io_stdout_status(uint8_t flush, MsString *err) {
+uint8_t msstd_io_stdout_status(uint8_t flush, MsErr *err) {
   MsFail fail = ms_fail_new();
   if (flush != 0) ms_stdout_flush();
   const int32_t code = ms_stdout_error();

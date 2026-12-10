@@ -316,7 +316,7 @@ static bool start_loop(MsChild *c) {
 }
 uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, const MsList *input, int64_t limit,
                                       int64_t timeout_ns, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                      const MsList *env_pairs, MsCommandOut *out, MsString *err) {
+                                      const MsList *env_pairs, MsCommandOut *out, MsErr *err) {
   MsFail fail = ms_fail_new();
   MsRun *r = ms_alloc_zeroed(sizeof *r);
   r->remaining = limit;
@@ -393,7 +393,7 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
 }
 uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args, int64_t in_m, int64_t out_m,
                                         int64_t err_m, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                        const MsList *env_pairs, MsObj **out, MsString *err) {
+                                        const MsList *env_pairs, MsObj **out, MsErr *err) {
   MsFail fail = ms_fail_new();
   int parent[3];
   const int64_t modes[3] = {in_m, out_m, err_m};
@@ -430,7 +430,7 @@ int64_t msstd_process_subprocess_get(MsObj *h, int64_t which) {
   if (which == 3) return msstd_process_subprocess_pid(h);
   return which == 4 ? msstd_process_subprocess_max_resident(h) : msstd_process_subprocess_stream_id(h, which);
 }
-uint8_t msstd_process_subprocess_signal(MsObj *h, int64_t sig, MsString *err) {
+uint8_t msstd_process_subprocess_signal(MsObj *h, int64_t sig, MsErr *err) {
   if (sig < 0 || sig >= MS_SYS_KILL_COUNT) {
     MsFail f = ms_fail_new();
     ms_fail_status(&f, MS_STATUS_INVALID_INPUT);
@@ -455,7 +455,7 @@ void msstd_process_subprocess_close(MsObj *h) {
     c->descriptors[i] = -1;
   }
 }
-uint8_t msstd_process_subprocess_wait(MsObj *h, uint8_t has_timeout, int64_t timeout_ns, int64_t *out, MsString *err) {
+uint8_t msstd_process_subprocess_wait(MsObj *h, uint8_t has_timeout, int64_t timeout_ns, int64_t *out, MsErr *err) {
   MsChild *c = (MsChild *)h;
   MsFail fail = ms_fail_new();
   if (has_timeout != 0 && timeout_ns < 0) {
@@ -488,7 +488,7 @@ uint8_t msstd_process_subprocess_wait(MsObj *h, uint8_t has_timeout, int64_t tim
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, const MsList *env_pairs, MsString *err) {
+uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, const MsList *env_pairs, MsErr *err) {
   MsFail fail = ms_fail_new();
   if (!ms_sys_process_can_exec())
     ms_fail_status(&fail, MS_STATUS_UNSUPPORTED);
@@ -514,7 +514,7 @@ static void sig_drop(MsObj *o) {
   ms_free(w);
 }
 static void sig_notify(void *p) { ms_wake_slot_wake(&((MsSignalWatcher *)p)->parked); }
-uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsString *err) {
+uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsErr *err) {
   const int64_t sz = has_cap != 0 ? cap : DEF_CAP;
   MsFail fail = ms_fail_new();
   if (signals->len == 0 || sz < 1 || sz > MAX_CAP) {
@@ -546,7 +546,7 @@ uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int6
     *out = &w->header;
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsString *err) {
+uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsErr *err) {
   MsSignalWatcher *w = (MsSignalWatcher *)o;
   for (;;) {
     if (w->closed) return MS_STATUS_CLOSED;
@@ -607,9 +607,9 @@ int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
   }
   return res;
 }
-int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsString *err) {
+int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsErr *err) {
   *out = (MsList){0};
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (fd < 0) return 1;
   if (check_ready != 0 && !ms_sys_fd_readable_now((int)fd)) return 2;
   const size_t c = cap > 0 ? (size_t)cap : 65536;
@@ -629,16 +629,16 @@ int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes 
   ms_free(blk);
   if (r == 0) return 1;
   if (r == UV_EAGAIN) return 2;
-  *err = fd_err_text("read", (int)r);
+  ms_err_set(err, fd_err_text("read", (int)r));
   return 3;
 }
-int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsString *err) {
-  *err = ms_string_empty();
+int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (fd < 0 || start < 0 || (size_t)start >= data->len) return 0;
   const int64_t r = xfer_sync((uv_file)fd, (uint8_t *)data->ptr + (size_t)start, data->len - (size_t)start, true, -1);
   if (r > 0) return r;
   if (r == UV_EAGAIN) return 0;
-  *err = fd_err_text("write", r < 0 ? (int)r : 0);
+  ms_err_set(err, fd_err_text("write", r < 0 ? (int)r : 0));
   return -1;
 }
 void msrt_fd_close(int64_t fd) { close_fd((int)fd); }

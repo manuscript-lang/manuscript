@@ -326,8 +326,8 @@ void ms_net_core_rouse_reader(MsNetCore *c) {
   ms_spin_unlock(&c->lock);
 }
 uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                  MsBytes *out, MsString *err) {
-  *err = ms_string_empty();
+                                  MsBytes *out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   *out = (MsBytes){0};
   if (has_max != 0 && max < 0) return MS_STATUS_INVALID_INPUT;
   const size_t cap = has_max != 0 ? (size_t)max : READ_DEFAULT;
@@ -335,8 +335,8 @@ uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, 
   const int r = net_read(ms_net_handle_core(h), cap, ms_net_timeout(has_to, to), out);
   return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
 }
-uint8_t ms_net_connection_append(const MsObj *h, int64_t to, MsBytes *out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t ms_net_connection_append(const MsObj *h, int64_t to, MsBytes *out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   const int r = net_read(ms_net_handle_core(h), READ_DEFAULT, to, out);
   return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
 }
@@ -438,11 +438,11 @@ static int write_run(MsNetCore *c, MsSpan data, bool shutting, int64_t timeout_n
   if (taken == 0) turn_give(c);
   return ms_net_core_leave(c, r);
 }
-uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *d, uint8_t has_to, int64_t to, MsString *err) {
+uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *d, uint8_t has_to, int64_t to, MsErr *err) {
   return ms_net_finish(write_run(ms_net_handle_core(h), ms_bytes_span(d), false, ms_net_timeout(has_to, to)), "write",
                        err);
 }
-uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsString *err) {
+uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsErr *err) {
   return ms_net_finish(write_run(ms_net_handle_core(h), ms_span_of(NULL, 0), true, -1), "shutdown", err);
 }
 uint8_t msstd_net_connection_is_closed(const MsObj *h) { return atomic_load(&ms_net_handle_core(h)->closed) ? 1 : 0; }
@@ -453,8 +453,8 @@ uint64_t ms_net_handle_text(const MsObj *h, int which, uint8_t *buf, uint64_t ca
 void msstd_net_connection_peer_address(const MsObj *h, MsString *out) {
   *out = ms_string_clone(&ms_net_handle_core(h)->peer);
 }
-uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (raw == 0) return MS_STATUS_INVALID_INPUT;
   *out = ms_net_handle_new((MsNetCore *)(uintptr_t)raw);
   ms_net_core_unref((MsNetCore *)(uintptr_t)raw);
@@ -542,8 +542,8 @@ static int connect_to(const struct sockaddr *sa, socklen_t len, int64_t deadline
   *out = c;
   return 0;
 }
-uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (target.len == 0 || ms_span_has_byte(target, 0) || port > 65535) return MS_STATUS_INVALID_INPUT;
   const int64_t deadline = ms_sched_deadline_after(timeout_ns);
   MsNetCore *c = NULL;
@@ -597,8 +597,8 @@ static int bind_core(const struct sockaddr *sa, socklen_t len, bool datagram, Ms
   *out = c;
   return 0;
 }
-uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   struct sockaddr_storage addr;
   socklen_t len = 0;
   MsNetCore *c = NULL;
@@ -622,9 +622,9 @@ uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsS
   ms_net_core_unref(c);
   return MS_STATUS_OK;
 }
-uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, MsObj **out, MsString *err) {
+uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, MsObj **out, MsErr *err) {
   if (port < 0 || port > 65535) {
-    *err = ms_string_empty();
+    ms_err_set(err, ms_string_empty());
     return MS_STATUS_INVALID_INPUT;
   }
   return ms_net_bind(ms_string_span(ip), port, (uint8_t)((v6 != 0 ? 1 : 0) | (any != 0 ? 2 : 0)), out, err);
@@ -647,8 +647,8 @@ static int accept_one(MsNetCore *l, int64_t deadline, MsNetCore **out) {
   }
 }
 static uint8_t accept_run(const MsObj *handle, int64_t timeout_ns, bool raw, MsObj **h_out, int64_t *raw_out,
-                          MsString *err) {
-  *err = ms_string_empty();
+                          MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   MsNetCore *l = ms_net_handle_core(handle), *acc = NULL;
   const uint64_t started = uv_hrtime();
   const int code = accept_one(l, ms_sched_deadline_after(timeout_ns), &acc);
@@ -669,17 +669,17 @@ static uint8_t accept_run(const MsObj *handle, int64_t timeout_ns, bool raw, MsO
   }
   return served;
 }
-uint8_t msstd_net_listener_accept(const MsObj *h, uint8_t has_to, int64_t to, MsObj **out, MsString *err) {
+uint8_t msstd_net_listener_accept(const MsObj *h, uint8_t has_to, int64_t to, MsObj **out, MsErr *err) {
   return accept_run(h, ms_net_timeout(has_to, to), false, out, NULL, err);
 }
-uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to, int64_t *out, MsString *err) {
+uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to, int64_t *out, MsErr *err) {
   return accept_run(h, ms_net_timeout(has_to, to), true, NULL, out, err);
 }
 
 /* ---- datagrams ---- */
 uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                   MsDatagramWire *out, MsString *err) {
-  *err = ms_string_empty();
+                                   MsDatagramWire *out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   if (has_max != 0 && max < 0) return MS_STATUS_INVALID_INPUT;
   const size_t cap = has_max != 0 && (size_t)max < sizeof scratch ? (size_t)max : sizeof scratch;
   MsNetCore *c = ms_net_handle_core(h);
@@ -712,9 +712,9 @@ uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max,
   }
 }
 uint8_t msstd_net_datagram_send_ip(const MsObj *h, const MsBytes *data, const MsString *ip, int64_t port, uint8_t v6,
-                                   uint8_t has_to, int64_t to, MsString *err) {
+                                   uint8_t has_to, int64_t to, MsErr *err) {
   struct sockaddr_storage target;
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (port < 0 || port > 65535 || !ms_net_sockaddr_from_ip(ms_string_span(ip), (uint16_t)port, v6 != 0, &target))
     return MS_STATUS_INVALID_INPUT;
   MsNetCore *c = ms_net_handle_core(h);

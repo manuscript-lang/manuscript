@@ -32,7 +32,7 @@ void ms_fs_run(FsJob *j, void (*fn)(void *)) {
   else if (ms_pool_run_shielded(fn, j) != MS_POOL_DONE)
     ms_fail_text(&j->fail, "cancelled");
 }
-uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsString *err) {
+uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsErr *err) {
   MsFail fail = j->fail;
   j->fail = ms_fail_new();
   MsStrBuild safe = ms_strbuild_new();
@@ -62,7 +62,7 @@ uint8_t msstd_fs_pool(uint8_t take, int64_t bytes) {
   msstd_fs_release();
   return 0;
 }
-uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsString *err) {
+uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsErr *err) {
   MsFail fail = ms_fail_new();
   if (!ms_fail_poll_cancel(&fail)) {
     if (ms_task_read_limit_passed())
@@ -231,7 +231,7 @@ void ms_fs_path_job(void *data) {
     fs_job_fail(j, code, op, j->path);
 }
 
-uint8_t msstd_fs_stat_raw(const MsBytes *path, uint8_t follow, MsFsStatRaw *out, MsString *err) {
+uint8_t msstd_fs_stat_raw(const MsBytes *path, uint8_t follow, MsFsStatRaw *out, MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = J_STAT;
   j.flag = follow;
@@ -239,7 +239,7 @@ uint8_t msstd_fs_stat_raw(const MsBytes *path, uint8_t follow, MsFsStatRaw *out,
   if (!ms_fail_failed(&j.fail)) fill_stat_raw(out, &j.stat);
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsString *err) {
+uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   j.op = J_EXISTS;
   j.flag = follow;
@@ -247,7 +247,7 @@ uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsSt
   if (!ms_fail_failed(&j.fail)) *out = j.found ? 1 : 0;
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsString *err) {
+uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   j.op = J_STATFS;
   ms_fs_run(&j, ms_fs_path_job);
@@ -257,7 +257,7 @@ uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsSt
                             (int64_t)j.fs_stat.f_ffree};
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsString *err) {
+uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = J_SCANDIR;
   ms_fs_run(&j, ms_fs_path_job);
@@ -271,7 +271,7 @@ uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsString *err) 
   return ms_fs_finish(&j, j.path, err);
 }
 uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, int64_t a, int64_t b, uint8_t follow,
-                         MsString *err) {
+                         MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.other = ms_bytes_span(other);
   j.op = op;
@@ -281,7 +281,7 @@ uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, 
   ms_fs_run(&j, ms_fs_path_job);
   return ms_fs_finish(&j, op == J_LINK ? ms_span_of(NULL, 0) : j.path, err);
 }
-uint8_t msstd_fs_path_text(const MsBytes *path, int64_t which, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_path_text(const MsBytes *path, int64_t which, MsBytes *out, MsErr *err) {
   const int64_t op = which == 1 ? J_READLINK : J_REALPATH;
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = op;
@@ -289,14 +289,14 @@ uint8_t msstd_fs_path_text(const MsBytes *path, int64_t which, MsBytes *out, MsS
   if (!ms_fail_failed(&j.fail)) *out = ms_bytes_from_span(ms_strbuild_span(&j.text));
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_read_link(const MsBytes *path, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_read_link(const MsBytes *path, MsBytes *out, MsErr *err) {
   return msstd_fs_path_text(path, 1, out, err);
 }
-uint8_t msstd_fs_canonicalize(const MsBytes *path, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_canonicalize(const MsBytes *path, MsBytes *out, MsErr *err) {
   return msstd_fs_path_text(path, 0, out, err);
 }
 uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *acc, const MsFsTimestamp *mod, uint8_t follow,
-                           MsString *err) {
+                           MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = J_TIMES;
   j.times[0] = *acc;
@@ -432,7 +432,7 @@ static void exec_whole(FsJob *j, void (*fn)(void *)) {
     fn(j);
   }
 }
-uint8_t msstd_fs_read_file(const MsString *path, uint8_t has_max, int64_t max, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_read_file(const MsString *path, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   if (!ms_fs_limit(has_max, max, &j.a))
     ms_fail_status(&j.fail, MS_STATUS_INVALID_INPUT);
@@ -444,16 +444,16 @@ uint8_t msstd_fs_read_file(const MsString *path, uint8_t has_max, int64_t max, M
   }
   return ms_fs_finish(&j, j.path, err);
 }
-static uint8_t write_with(const MsString *path, const MsBytes *data, int flags, MsString *err) {
+static uint8_t write_with(const MsString *path, const MsBytes *data, int flags, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   j.other = ms_bytes_span(data);
   j.a = flags;
   exec_whole(&j, whole_write_exec);
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_write_file(const MsString *path, const MsBytes *data, uint8_t replace, MsString *err) {
+uint8_t msstd_fs_write_file(const MsString *path, const MsBytes *data, uint8_t replace, MsErr *err) {
   return write_with(path, data, replace != 0 ? UV_FS_O_TRUNC : UV_FS_O_EXCL, err);
 }
-uint8_t msstd_fs_append_file(const MsString *path, const MsBytes *data, MsString *err) {
+uint8_t msstd_fs_append_file(const MsString *path, const MsBytes *data, MsErr *err) {
   return write_with(path, data, UV_FS_O_APPEND, err);
 }

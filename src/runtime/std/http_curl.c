@@ -404,9 +404,9 @@ MsObj *msstd_http_client_share(const MsObj *c) {
 uint8_t msstd_curl_client_open(const MsObj *net, uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle,
                                int64_t max_hdr, uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies,
                                const MsString *roots, const MsString *cert, const MsString *key, MsObj **out,
-                               MsString *err) {
+                               MsErr *err) {
   *out = NULL;
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   MsCurlClient *c = ms_alloc_zeroed(sizeof *c);
   atomic_init(&c->refs, 1);
   c->limit_redirects = lim_red != 0;
@@ -625,9 +625,9 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
 }
 uint8_t msstd_curl_transfer_start(const MsObj *c, const MsString *method, const MsString *url, const MsString *host,
                                   const MsList *hdrs, const MsBytes *body, uint8_t send_body, uint8_t has_dl,
-                                  uint64_t dl, MsObj **out, MsString *err) {
+                                  uint64_t dl, MsObj **out, MsErr *err) {
   *out = NULL;
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   const ClientHandle *cell = client_cell(c);
   if (atomic_load(&cell->client->closed)) return MS_STATUS_CLOSED;
   MsCurlTransfer *t = ms_alloc_zeroed(sizeof *t);
@@ -674,9 +674,9 @@ void msstd_curl_transfer_head(const MsObj *obj, MsBytes *out) {
   *out = ms_bytes_from_span(ms_bytes_span(&h->transfer->head_raw));
   uv_mutex_unlock(&h->transfer->lock);
 }
-uint8_t msstd_curl_transfer_read(const MsObj *obj, int64_t max, MsBytes *out, MsString *err) {
+uint8_t msstd_curl_transfer_read(const MsObj *obj, int64_t max, MsBytes *out, MsErr *err) {
   *out = (MsBytes){0};
-  *err = ms_string_empty();
+  ms_err_set(err, ms_string_empty());
   if (max <= 0) return MS_STATUS_INVALID_INPUT;
   MsCurlTransfer *t = ((const TransferHandle *)(const void *)obj)->transfer;
   if (t == NULL) return MS_STATUS_CLOSED;

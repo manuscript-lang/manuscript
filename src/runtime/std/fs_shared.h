@@ -176,7 +176,7 @@ static inline FsJob fs_job(MsSpan path) {
 
 /* Defined in fs.c. */
 void ms_fs_run(FsJob *j, void (*fn)(void *));
-uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsString *err);
+uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsErr *err);
 void ms_fs_job_free(FsJob *j);
 void ms_fs_path_job(void *data);
 void ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *st, int64_t *at, MsBytes *out,

@@ -1,4 +1,9 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
+
+	err_said from "@std/internal/c/text.ms",
+)
 
 // An expected failure as a plain value: a message, a short code callers can branch on,
 // and string details. Build one like any record:
@@ -70,11 +75,13 @@ fn status_words(status Int) String {
 }
 
 // The `Error` of a failed runtime native: `status` is the native's status number,
-// `said` is the text the native explained itself in, or empty. `overrides` holds the
+// `err` is the plain failure text the native filled in (abi/err_text.h), or empty. `overrides` holds the
 // `// ms: words NUMBER TEXT` lines of the file that declares the native, one per line, and takes the place of
 // the status's usual words. Lowering calls this for every `extern fn` that returns
 // `T!`.
-fn msstd_status_error(status UInt8, said String, overrides &String) Error {
+// ms: allow_effect ffi
+fn msstd_status_error(status UInt8, err Ptr[Void], overrides &String) Error {
+	said := err_said(err)
 	number := status.to_int()
 
 	// A native never ends a cancelled task itself: it frees what it holds and returns a

@@ -14,7 +14,7 @@ import (
 	MS_STATUS_INVALID_DATA,
 	MS_STATUS_LIMIT_EXCEEDED,
 	MS_STATUS_OK,
-	msstd_sh_set_str from "@std/internal/json/ffi.ms",
+	msstd_sh_set_err from "@std/internal/json/ffi.ms",
 	Scanner,
 	read_string,
 	scan_number,
@@ -420,7 +420,7 @@ export fn scan_into_doc(
 	if limited and unicode_valid(raw, sc.n) { return MS_STATUS_LIMIT_EXCEEDED }
 
 	if err != null {
-		msstd_sh_set_str(err, json_explain(text, raw, sc.pos, sc.duplicate))
+		msstd_sh_set_err(err, json_explain(text, raw, sc.pos, sc.duplicate))
 	}
 	return MS_STATUS_INVALID_DATA
 }

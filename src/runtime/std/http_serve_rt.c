@@ -437,9 +437,8 @@ static void accepted_drop(MsObj *o) {
 }
 
 uint8_t msstd_serve_rt_new(const MsObj *l, int64_t mr, int64_t mb, int64_t mres, int64_t mh, int64_t to, int64_t gr,
-                           void *tls_ctx, MsObj *h, void (*ce)(void *), void (*hd)(void *), MsObj **out,
-                           MsString *err) {
-  *err = ms_string_empty();
+                           void *tls_ctx, MsObj *h, void (*ce)(void *), void (*hd)(void *), MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   ServeRtShared *sh = ms_alloc_zeroed(sizeof *sh);
   atomic_init(&sh->refs, 1);
   sh->limits[0] = mr;
@@ -469,7 +468,7 @@ MsObj *msstd_serve_rt_spec(const MsObj *o) {
 uint64_t ms_serve_rt_address_text(const MsObj *o, uint8_t *buf, uint64_t cap) {
   return ms_net_handle_text(((const ServeServing *)(const void *)o)->listener, 0, buf, cap);
 }
-uint8_t msstd_serve_rt_accept(const MsObj *o, MsObj **out, MsString *err) {
+uint8_t msstd_serve_rt_accept(const MsObj *o, MsObj **out, MsErr *err) {
   int64_t raw = 0;
   const uint8_t st = msstd_net_listener_accept_raw(((const ServeServing *)(const void *)o)->listener, 0, 0, &raw, err);
   if (st != MS_STATUS_OK) return st;
@@ -479,8 +478,8 @@ uint8_t msstd_serve_rt_accept(const MsObj *o, MsObj **out, MsString *err) {
   *out = &a->header;
   return MS_STATUS_OK;
 }
-uint8_t msstd_serve_rt_worker_new(const MsObj *spec, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t msstd_serve_rt_worker_new(const MsObj *spec, MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   ServeWorker *w = ms_alloc_zeroed(sizeof *w);
   w->header.drop = worker_drop;
   w->shared = shared_retain(((const ServeSpec *)(const void *)spec)->shared);
@@ -495,9 +494,9 @@ void msstd_serve_rt_worker_adopt(const MsObj *w_o, const MsObj *a_o) {
   if (raw == 0) return;
   a->raw = 0;
   MsObj *nc = NULL;
-  MsString err = ms_string_empty();
+  MsErr err = {0};
   const uint8_t st = msstd_net_connection_adopt(raw, &nc, &err);
-  ms_string_release(&err);
+  ms_err_release(&err);
   if (st != MS_STATUS_OK) {
     msstd_net_pending_release(raw);
     return;
@@ -581,9 +580,9 @@ uint8_t ms_serve_rt_conn_handshake(void *p, int64_t timeout_ns) {
   if (s->has_tls == 0 || c->resumed) return MS_STATUS_OK;
   MsNetCore *core = ms_net_handle_core(c->net_conn);
   core->tls_ctx = ms_net_tls_ctx_retain(s->tls_ctx);
-  MsString err = ms_string_empty();
+  MsErr err = {0};
   const uint8_t st = ms_net_tls_serve(core, timeout_ns < 0 ? HANDSHAKE_NS : timeout_ns, &err);
-  ms_string_release(&err);
+  ms_err_release(&err);
   if (st == MS_STATUS_OK) c->h2 = ms_span_is_text(ms_net_tls_alpn(core->tls), "h2");
   return st;
 }
@@ -618,9 +617,9 @@ uint8_t ms_serve_rt_conn_fill(void *p, int64_t deadline_ns) {
     c->in.len = k;
     c->in_pos = 0;
   }
-  MsString err = ms_string_empty();
+  MsErr err = {0};
   const uint8_t st = ms_net_connection_append(c->net_conn, left_until(deadline_ns), &c->in, &err);
-  ms_string_release(&err);
+  ms_err_release(&err);
   if (st == MS_STATUS_NONE) c->eof = true;
   return st;
 }
@@ -628,18 +627,18 @@ uint8_t ms_serve_rt_conn_write_ptr(void *p, const uint8_t *ptr, int64_t len, int
   if (len <= 0) return MS_STATUS_OK;
   ServeRtConn *c = p;
   const MsBytes view = ms_bytes_view(ms_span_of(ptr, (size_t)len));
-  MsString err = ms_string_empty();
+  MsErr err = {0};
   const uint8_t st =
       msstd_net_connection_write_bytes(c->net_conn, &view, deadline_ns >= 0, left_until(deadline_ns), &err);
-  ms_string_release(&err);
+  ms_err_release(&err);
   return st;
 }
 static void conn_shutdown_write(void *p) {
   ServeRtConn *c = p;
   if (c->cancelled || c->net_conn == NULL) return;
-  MsString err = ms_string_empty();
+  MsErr err = {0};
   (void)msstd_net_connection_shutdown_write(c->net_conn, &err);
-  ms_string_release(&err);
+  ms_err_release(&err);
 }
 static void conn_close(void *p) {
   ServeRtConn *c = p;
@@ -660,8 +659,8 @@ MsObj *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
   ms_task_limit_current_at(MS_NO_DEADLINE);
   return sock;
 }
-uint8_t msstd_serve_rt_conn_take_hijacked(int64_t conn_addr, MsObj **out, MsString *err) {
-  *err = ms_string_empty();
+uint8_t msstd_serve_rt_conn_take_hijacked(int64_t conn_addr, MsObj **out, MsErr *err) {
+  ms_err_set(err, ms_string_empty());
   ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;
   if (c->hijacked == NULL) return MS_STATUS_NONE;
   *out = c->hijacked;

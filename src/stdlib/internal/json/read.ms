@@ -21,7 +21,7 @@ import (
 	msstd_json_read_ready,
 	msstd_json_read_register,
 	msstd_sh_read_str,
-	msstd_sh_set_str,
+	msstd_sh_set_err,
 	sh_cptr,
 	sh_i64,
 	sh_opt_ptr_field,
@@ -137,7 +137,7 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 	jr_zero(out, dc.sh[1].to_uint64())
 	if decode_with(dc, root, dc.doc.root, out, 0) { return to_u8(MS_STATUS_OK) }
 
-	if err != null { msstd_sh_set_str(err, format_mismatch(dc.doc)) }
+	if err != null { msstd_sh_set_err(err, format_mismatch(dc.doc)) }
 	return to_u8(MS_STATUS_INVALID_DATA)
 }
 
