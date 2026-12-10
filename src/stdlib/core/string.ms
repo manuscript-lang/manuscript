@@ -1,7 +1,9 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	msrt_bytes_find, msrt_bytes_rfind from "@std/internal/bytes.ms",
+	msrt_bytes_find_from,
+	msrt_bytes_rare,
+	msrt_bytes_rfind from "@std/internal/bytes.ms",
 	invalid_input from "@std/internal/errors.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
@@ -613,10 +615,30 @@ fn String.replace_first(old, new String) String {
 	return string_replace_first_impl(self, old, new)
 }
 
+// Counts non-overlapping occurrences; an empty part counts the scalars plus one.
+fn String.count(part String) UInt {
+	if part.is_empty() { return self.scalar_length() + 1 }
+
+	hay := self.view_bytes()
+	needle := part.view_bytes()
+	size := needle.length().to_int() or 0
+	rare := msrt_bytes_rare(needle)
+	var found UInt = 0
+	var from = 0
+
+	while true {
+		at := msrt_bytes_find_from(hay, needle, from, rare)
+		if at < 0 { return found }
+
+		found += 1
+		from = at + size
+	}
+}
+
 // Returns the byte offset of the first match, or `null`. An empty `value` matches at
 // zero.
 fn String.index_of(value String) UInt? {
-	return msrt_bytes_find(self.view_bytes(), value.view_bytes()).to_uint64()
+	return msrt_bytes_find_from(self.view_bytes(), value.view_bytes(), 0, -1).to_uint64()
 }
 
 // Returns the byte offset of the last match, or `null`. An empty `value` matches at

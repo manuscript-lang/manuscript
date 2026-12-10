@@ -296,7 +296,10 @@ bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, M
   for (uint32_t p = 0; p < count; p++) {
     MirTy pty = def->params[p].ty;
     if (pty == MIR_PTR || !emit_rt_direct(cx, pty)) {
-      ms_strbuild_printf(out, "%sptr", first ? "" : ", ");
+      /* A borrowed value goes by the address of the caller's copy, which the callee only reads and does not keep, so
+       * the copy stays valid across calls and LLVM can build it once outside a loop. */
+      const char *borrowed = pty != MIR_PTR && !def->c_abi && def->params[p].mode == MM_BORROW ? " nocapture readonly" : "";
+      ms_strbuild_printf(out, "%sptr%s", first ? "" : ", ", borrowed);
       first = false;
       continue;
     }

@@ -7,7 +7,7 @@ import (
 	msrt_bytes_copy,
 	msrt_bytes_decode_utf8,
 	msrt_bytes_decode_utf8_take,
-	msrt_bytes_find,
+	msrt_bytes_find_from,
 	msrt_bytes_index_of_byte,
 	msrt_bytes_read_word,
 	msrt_bytes_rfind,
@@ -46,7 +46,7 @@ fn move Bytes.into_string() String? {
 
 // Tests whether `value` occurs as a byte subsequence.
 fn Bytes.contains(value Bytes) Bool {
-	return msrt_bytes_find(self, value) >= 0
+	return msrt_bytes_find_from(self, value, 0, -1) >= 0
 }
 
 /*
@@ -75,8 +75,7 @@ fn Bytes.split(separator Bytes) List[Bytes] {
 		if sep_len == 1 {
 			found = msrt_bytes_index_of_byte(self, separator[0].to_int(), start)
 		} else {
-			rel := msrt_bytes_find(self.view(start, n), separator).to_uint64()
-			if rel != null { found = start + rel }
+			found = msrt_bytes_find_from(self, separator, start.to_int() or 0, -1).to_uint64()
 		}
 
 		pos := found
@@ -128,7 +127,7 @@ fn Bytes.get_or(index UInt, default UInt8) UInt8 {
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
 fn Bytes.index_of(value Bytes) UInt? {
-	return msrt_bytes_find(self, value).to_uint64()
+	return msrt_bytes_find_from(self, value, 0, -1).to_uint64()
 }
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
