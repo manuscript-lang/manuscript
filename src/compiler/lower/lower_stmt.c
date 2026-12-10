@@ -598,7 +598,7 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
               (cnd->kind == MS_E_CALL || (cnd->kind == MS_E_UNARY && cnd->op == MS_U_TRY && cnd->u.bin.left->kind == MS_E_CALL) ||
                (cnd->kind == MS_E_NAME && (ms_facts_use(fn->facts, cnd->id) == MS_USE_MOVE || fn_is_last(fn, cnd->id))));
   const bool from_call = cnd->kind == MS_E_CALL;
-  MirValue entry = MIR_NONE, cond = MIR_NONE;
+  MirValue entry = MIR_NONE, cond = MIR_NONE, part_cell = MIR_NONE;
   MirTy ety = MIR_VOID;
   if (probes) {
     const MirValue ctr = fn_expr(fn, pl, LW_BORROW);
@@ -607,7 +607,10 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
   } else {
     const bool scoped = stmt->u.branch.binding == NULL && !fn->temps && fn_expr_has_temporary(fn, cnd);
     if (scoped) { (void)fn_scope_begin(fn); fn->temps = true; }
-    MirValue tested = fn_expr(fn, cnd, owns && !from_call ? LW_MOVE : LW_BORROW);
+    MirValue tested = MIR_NONE;
+    const bool named = stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME && !stmt->u.branch.is_mutable;
+    if (named && fn_if_part(fn, cnd, &tested, &part_cell)) owns = false;
+    else if (!fn->failed) tested = fn_expr(fn, cnd, owns && !from_call ? LW_MOVE : LW_BORROW);
     if (scoped) { fn->temps = false; fn_scope_finish(fn); }
     if (owns && from_call && tested != MIR_NONE && fn_is_borrowed_view(fn, tested)) {
       const MirValue taken = fn_take_from_temporary(fn, cnd, tested);
@@ -637,7 +640,8 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
     if (pat->kind != MS_P_NAME || ref == NULL || ref->kind != MS_REF_LOCAL) return fn_fail(fn, "only a name can be bound by `if` for now");
     const MirTy vty = fn_val_ty(fn, entry);
     const MsTy bound = ms_facts_type(fn->facts, pat->id);
-    if (fn_ty_data(fn, vty)->is_opt && bound != MS_TY_NONE && fn_type(fn, bound) == vty) {
+    if (part_cell != MIR_NONE && fn_if_part_bound(fn, ref->local, vty, part_cell)) {
+    } else if (fn_ty_data(fn, vty)->is_opt && bound != MS_TY_NONE && fn_type(fn, bound) == vty) {
       if (owns) mir_b_disown(&fn->b, entry);
       if (!bind_local_value(fn, ref->local, vty, entry, owns)) return false;
     } else {

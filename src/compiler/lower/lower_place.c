@@ -5,6 +5,8 @@
 #include "compiler/lower/lower_internal.h"
 #include "compiler/syntax/walk.h"
 
+enum { OK_CASE = 0 };
+
 static bool is_place_call(LowerFn *fn, const MsExpr *expr) {
   const MsCall *call = expr != NULL && expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
   return call != NULL && ms_ty_result_ref(&fn->cx->program->types, call->callee_ty) &&
@@ -209,6 +211,23 @@ bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
     return nullable_address(fn, expr, addr);
   }
   return fn_names_outer_part(fn, expr) && fn_borrow_address(fn, expr, addr);
+}
+
+/* `if x := <result>` in an address function, where the Result is a part that outlives it: `x` is the address of
+ * the value it holds, so `x` can be the function's result. Gives the tested Result and its address. */
+bool fn_if_part(LowerFn *fn, const MsExpr *cnd, MirValue *tested, MirValue *cell) {
+  *cell = MIR_NONE;
+  const MirTy ty = fn_node_ty(fn, cnd->id);
+  if (!fn->place || fn->default_call != NULL || cnd->kind == MS_E_CALL || !lower_result_def(fn->cx->module, ty, NULL) ||
+      !fn_names_outer_part(fn, cnd) || !fn_borrow_address(fn, cnd, cell)) return false;
+  *tested = mir_b_load(&fn->b, *cell, ty);
+  return true;
+}
+
+bool fn_if_part_bound(LowerFn *fn, uint32_t local, MirTy ty, MirValue cell) {
+  const MirTyData *d = fn_ty_data(fn, ty);
+  const MirAltDef *alt = &fn->cx->module->alts.ptr[d->id];
+  return alt->cases[OK_CASE].nfields > 0 && fn_bind_address(fn, local, alt->cases[OK_CASE].fields[0].ty, mir_b_ptr_alt(&fn->b, cell, d->id, OK_CASE, 0));
 }
 
 /* Makes local `local` a name for the value at `addr`: reads load through it and changes reach it. */
