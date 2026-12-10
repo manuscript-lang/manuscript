@@ -478,3 +478,10 @@ void msrt_pipe_close_reader(int64_t pipe) {
   ms_spin_unlock(&c->lock);
   complete_flushes(flushes, count);
 }
+
+void msrt_pipe_close(int64_t pipe, uint8_t reader) {
+  if (reader != 0)
+    msrt_pipe_close_reader(pipe);
+  else
+    msrt_pipe_close_writer(pipe);
+}

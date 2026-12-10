@@ -366,6 +366,14 @@ void msrt_test_capture_fault(int64_t id, MsString *out) {
   ms_free(bytes);
 }
 
+void msrt_test_capture_take(int64_t id, MsString *out);
+void msrt_test_capture_read(int64_t id, uint8_t fault, MsString *out) {
+  if (fault != 0)
+    msrt_test_capture_fault(id, out);
+  else
+    msrt_test_capture_take(id, out);
+}
+
 void msstd_bench_sink(const MsShapeTable *table, const void *value) {
   (void)table;
   atomic_store_explicit(&bench_sink, *(const volatile uint8_t *)value, memory_order_relaxed);

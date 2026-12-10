@@ -19,8 +19,8 @@ import (
 	msrt_io_write_stdout,
 	msrt_pipe_add_writer,
 	msrt_pipe_brief_wait,
-	msrt_pipe_close_reader,
-	msrt_pipe_close_writer,
+	pipe_close_reader,
+	pipe_close_writer,
 	msrt_pipe_ended,
 	msrt_pipe_flush,
 	msrt_pipe_new,
@@ -540,7 +540,7 @@ fn var PipeSource[T].next() T?! {
 }
 
 fn move PipeSource[T].close() Void! {
-	msrt_pipe_close_reader(self.id)
+	pipe_close_reader(self.id)
 	self.id = 0
 }
 
@@ -566,7 +566,7 @@ fn var PipeSink[T].flush() Void! {
 fn move PipeSink[T].close() Void! {
 	// Closing again releases nothing: an owner that closed the writer by hand is
 	// closed again at scope end.
-	msrt_pipe_close_writer(self.id)
+	pipe_close_writer(self.id)
 	self.id = 0
 }
 
@@ -614,7 +614,7 @@ fn Pipe[T].receive() T?! {
 // Releases the reading end if `reader()` was never called.
 fn move Pipe[T].close() Void! {
 	if not self.taken {
-		msrt_pipe_close_reader(self.id)
+		pipe_close_reader(self.id)
 	}
 }
 
@@ -625,7 +625,7 @@ export fn pipe[T](capacity UInt) Pipe[T] {
 
 	// The runtime starts a pipe with one writer, which the Pipe value would hold;
 	// writers come from `writer()` instead.
-	msrt_pipe_close_writer(id)
+	pipe_close_writer(id)
 	return Pipe[T](id: id, capacity: capacity, taken: false)
 }
 

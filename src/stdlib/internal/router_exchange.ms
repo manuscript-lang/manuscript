@@ -14,8 +14,8 @@ import (
 	WebSocket from "@std/net/websocket.ms",
 
 	invalid_input, resource_closed from "@std/internal/errors.ms",
-	msrt_pipe_close_reader,
-	msrt_pipe_close_writer,
+	pipe_close_reader,
+	pipe_close_writer,
 	msrt_pipe_new,
 	msrt_pipe_read,
 	msrt_pipe_write,
@@ -365,8 +365,8 @@ fn put_slot[T](slot Int, move value T) Void {
 
 // Ends the pipe of `slot`; call it once, when the last holder is done.
 export fn release_slot(slot Int) Void {
-	msrt_pipe_close_writer(slot)
-	msrt_pipe_close_reader(slot)
+	pipe_close_writer(slot)
+	pipe_close_reader(slot)
 }
 
 // Takes the value out of `slot`; it goes back when the returned `Held` closes.
