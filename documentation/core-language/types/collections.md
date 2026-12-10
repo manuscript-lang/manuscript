@@ -200,7 +200,7 @@ A collection loop or non-escaping callback borrows the receiver for the traversa
 
 Mutating methods such as `append`, `set`, `add`, and `reverse` update a `var` receiver. Transforms such as `concat`, `filter`, `sorted`, and `reversed` return independent results.
 
-Some methods borrow instead: `slice` on a List (of any element type), and `keys()` and `values()` on a Map. Use the result in place while the receiver stays unchanged. Keeping it (storing it, returning it, binding it with `var`, or capturing it in an escaping closure) needs `.clone()`, as in `xs.slice(1, 3).get().clone()`.
+Some methods borrow instead. `slice` on a List (of any element type) borrows a range: use the result in place while the receiver stays unchanged, and keep it with `.clone()`, as in `xs.slice(1, 3).get().clone()`. `keys()` and `values()` on a Map return lists of borrows, `List[&K]` and `List[&V]`: no key or value is copied, the map stays unchanged while the list is in use, and `.clone()` gives a `List[K]` or `List[V]` that owns copies. See [borrows stored in other values](references.md#borrows-stored-in-other-values).
 
 For bytes, `slice` copies and `view(start, end)` borrows a range; see [half-open slices](../basics/text-and-bytes.md#half-open-slices).
 
@@ -289,7 +289,7 @@ Map `get`, `contains`, and `add` and Set `contains` and `add` are hash lookups (
 | List `zip(other)` | A new list of `Pair[T, U]` values (`first` from the receiver, `second` from `other`), as long as the shorter list. |
 | List `chunks(size)`, `windows(size)` | Lists of copies of `size` consecutive elements: `chunks` splits (the last may be shorter), `windows` overlaps (a list shorter than `size` gives none). A `size` of zero or less is a fault. |
 | List `partition(predicate)` | A `Partition[T]` whose `matching` and `rest` lists keep the original order; the predicate runs once per element. |
-| Map `keys()`, `values()` | Lists in insertion order that borrow the Map: use them in place or `.clone()` to keep them. |
+| Map `keys()`, `values()` | Lists of borrows in insertion order, `List[&K]` and `List[&V]`: nothing is copied, and `.clone()` gives an owned `List[K]` or `List[V]`. |
 | Map `entries()` | A new list, in insertion order, of `MapEntry[K, V]` values with `key` and `value`. |
 | Set `values()` | A new list in insertion order. |
 | List/Set `for_each(operation:)` | Calls `operation(value:)` sequentially for each value; returns Void. |

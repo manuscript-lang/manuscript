@@ -97,8 +97,9 @@ fn var Map[T, U].add_default_from(move key T, create fn(T) U) Void {
 // Removes every entry in place.
 fn var Map[T, U].clear() Void { ... }
 
-// Returns a new list that borrows each key, in insertion order: no key is copied, and
-// the map cannot change until the list's last use. Use `.clone()` to keep the keys.
+// Returns a list of borrows of the keys, in insertion order: no key is copied, and the
+// map cannot change until the list's last use. `.clone()` gives a `List[T]` that owns
+// copies.
 fn hold Map[T, U].keys() List[&T] {
 	var out List[&T] = []
 
@@ -218,9 +219,9 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 	return null
 }
 
-// Returns a new list that borrows each value, in insertion order: no value is copied,
-// and the map cannot change until the list's last use. Use `.clone()` to keep the
-// values.
+// Returns a list of borrows of the values, in insertion order: no value is copied, and
+// the map cannot change until the list's last use. `.clone()` gives a `List[U]` that
+// owns copies.
 fn hold Map[T Hashable, U].values() List[&U] {
 	var out List[&U] = []
 

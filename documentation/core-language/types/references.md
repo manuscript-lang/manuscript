@@ -119,6 +119,44 @@ Fields and collection slots own their values. Moving a resource into one transfe
 
 A borrow of a resource field keeps the holder available and prevents closing or changing it while that borrow is still used. Moving one field out transfers only that field; the resource fields left behind are still closed. A resource field of a mutable holder moves out only when the next statement refills it (`part := holder.field`, then `holder.field = ...`); otherwise move the whole holder.
 
+## Borrows stored in other values
+
+`&T` written inside a type is a stored borrow: a pointer to a `T` that something else owns. `List[&Big]` is a list of borrows, a field `big &Big` is a borrowed field, and neither is a copy. Storing a value where `&T` is expected borrows it; reading one gives the value behind it.
+
+<!-- manuscript-example: {"mode":"run","stdout":"[2, 9]\n2\n"} -->
+```manuscript
+type Big {
+    name String
+    items List[Int]
+}
+
+fn all(hold bigs List[Big]) List[&Big] {
+    var out List[&Big] = []
+    for big in bigs {
+        out.append(big)
+    }
+    return out
+}
+
+fn main() Void {
+    var bigs = [Big("a", [1]), Big("b", [2])]
+    var refs = all(bigs)
+    refs[1].items.append(9)
+    print(bigs[1].items)
+    print(refs.clone().length())
+}
+```
+It prints `[2, 9]` and `2`: the append through `refs[1]` changed `bigs[1]`.
+
+- **Two types.** `List[&Big]` is not `List[Big]`, and nothing converts one to the other. `refs.clone()` is the deep copy: a `List[Big]` that owns its values. `Map.keys()` and `Map.values()` return `List[&K]` and `List[&V]`.
+- **The owner stays put.** While a holder of borrows is in use, what it borrows cannot be changed, reassigned or moved: `bigs.append(...)` before the last use of `refs` is an error. A holder borrows from the statement that stores the borrow, not from its declaration.
+- **The owner outlives the holder.** Storing a borrow of a shorter-lived name, of a temporary (`out.append(Big("x", []))`), or of a closure's parameter is an error.
+- **`hold` says a call keeps a borrow.** A function that stores a borrow of a parameter in its result or in a `var` parameter marks that parameter `hold`, as `all` does.
+- **Changing through a stored borrow** changes the owner, so the owner must be declared `var` in the same function and nothing else may borrow it at that point. A holder that came in as a parameter only reads.
+- **By name only.** A function value cannot say what keeps a borrow, so a function or method that stores one is called by name, and a closure cannot keep or return a borrow of its parameter.
+- **Views.** A borrow of text, bytes or an interface value is that value (an address and a length, or an address and its methods), so `List[&String]` is `List[String]`.
+- **Nullable borrows** (`refs.first()` is a `&Big?`) are tested with `!= null` and read like the value; `refs.first() or fallback` takes a plain default.
+
 ## Memory and open resources
 
 Owned values are dropped deterministically; there is no tracing garbage collector. Releasing a file, socket, or other external resource is separate. Use `close()`, or let the scope that owns the resource close it.

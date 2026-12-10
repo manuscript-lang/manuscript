@@ -1,6 +1,6 @@
 # A `&T` kept in a list or a field is a pointer
 
-* Status: **Approved** by the owner as "option A" (2026-12-10, against `main` at `1f83b158`). Skeptical review (independent reviewer, 2026-12-10): go with changes; its eleven findings are under Open questions and Detailed design is not final until the first three are decided
+* Status: **Approved** by the owner as "option A" (2026-12-10, against `main` at `1f83b158`), built in this PR. Skeptical review (independent reviewer, 2026-12-10): go with changes; what each finding became is under Decisions
 * Authors: [Claude](https://claude.ai/code)
 * Implementation: this PR
 * Supersedes / Extracted from: [borrowed-element-lists.md](borrowed-element-lists.md) (shallow copies, review no-go) and decision 0 of [borrowed-fields-and-looks.md](borrowed-fields-and-looks.md) ("`&` is not a checker type"); follows [address-results.md](address-results.md)
@@ -10,7 +10,7 @@
 
 - Problem: `List[&V]` is only a spelling. `Map.values()` deep copies every value, and a change through the list is lost.
 - Change: `&T` inside a type is a type of its own, stored as a pointer to the part. Text, bytes and interface values stay views.
-- Decision requested: none; the owner chose this. Two limits are listed in Open questions.
+- Decision requested: none; the owner chose this and the clone rule. The limits that remain are under Known limits.
 
 ## Motivation
 
@@ -59,20 +59,28 @@ A function that only reads either kind takes the elements one at a time, or is w
 
 There is no conversion between `List[&T]` and `List[T]`, or between any two types that differ in a `&` argument.
 
-**Generics.** `&K` is an ordinary type argument. `&K` meets an interface that `K` meets and that has no `move` or `var` operation on the receiver (`Equal`, `Comparable`, `Hashable`, `to_string`): a bound operation on a `&K` receiver is `K`'s method on the value behind it. `&K` is not `Clonable` (copying the pointer is free; `.clone()` on the element still clones `K`). A lambda written for `K` passes where `fn(&K)` is expected through the existing adapter (`fn_adapt_function` loads a by-address argument).
+**Generics.** `&K` is an ordinary type argument. `&K` meets an interface that `K` meets and whose operations only read the receiver (`Equal`, `Comparable`, `to_string`); a bound operation on a `&K` receiver is `K`'s method on the value behind it. `&K` is not `Hashable` (a map or set owns its keys) and not `Clonable`. A method for lists of borrows is written on the receiver `List[&T Bound]`: `fn List[&T Clonable].clone() List[T]` is the deep copy (owner: "clone is always deep copy"), and `sum`, `filter`, `extend`, `sorted` keep the borrows. A lambda written for `K` passes where `fn(&K)` is expected.
 
-**Ownership.** Unchanged in kind: a value whose type contains `&` is a look (`ms_check_look_record`), tied to its sources, which stay frozen while it lives. New: a `var` list of `&T` whose sources are `var` may change an element in place, the rule a `var` bound to a `&T` result has (`ms_own_held_changes`). Keys of a map are never changed through `keys()`.
+**Nullable borrows.** `refs.first()` is a `&Big?`. It narrows with `!= null` and reads as the value; `refs.first() or fallback` takes a plain default and reads through the pointer (`lower_opt_view_through`).
 
-**Lowering.** `Ref[T]` lowers to `ptr`. A pointer has no drop and copies as a word, so list natives (`append`, `sort`, `reverse`, `pop`) need no borrowed variants: the review finding that sank the shallow-copy design.
+**Ownership.** A type that holds a `Ref` anywhere is a look type (`ms_check_look_record`), so the existing look rules apply. Added:
 
-- `MS_CONV_DEREF`: a `load T` of the pointer, or the pointer itself where an address is wanted (a place path, a `hold` argument of an address function).
-- `MS_CONV_REF`: `fn_borrow_address` of the operand.
-- A place path through a `&T` element or field steps through the pointer (`fn_mutable_place_address`), so `vs[0].items.append(5)` reaches the map.
-- A record with a `&T` field stores the pointer; the `borrowed` field bit and its glue paths go.
+- A holder borrows from the statement that stores the borrow (`tie_stored`), and from then its owner cannot change, be reassigned or move while the holder is in use. An earlier change is fine unless one loop holds both.
+- The owner outlives the holder: storing a borrow of a shorter-lived name, a temporary, a parameter without `hold`, or a closure's parameter is an error.
+- A function that keeps a borrow of a parameter in its result or in a `var` parameter marks the parameter `hold`. A result cannot keep a borrow of a value the function owns.
+- A change through a stored borrow changes the owner: the owner must be declared `var` in the same function, and the change conflicts with every other borrow of it. A holder that came in as a parameter only reads.
+- A function value cannot say what keeps a borrow: a function or method that stores one is called by name, and a call through a function value that stores a borrow is an error. A closure cannot keep or return a borrow of its parameter.
 
-**Runtime.** One new descriptor kind, `MS_KIND_REF`, pointing at `T`'s descriptor: copy is a word, drop is nothing, equality, hash, order and text go through the pointer. `msrt_map_keys` and `msrt_map_values` store `entry + offset`; a map does not rehash while a look of it lives, because it is frozen.
+**Lowering.** `Ref[T]` lowers to the typed MIR kind `ref<T>`: one word, no drop, so list natives need no borrowed variants.
 
-**Diagnostics.** ``expected List[Big], found List[&Big]: a list of borrows is not a list of owners; take the elements one at a time, or declare the parameter `List[&Big]` ``. Storing a temporary keeps the existing "borrows a temporary value" message.
+- `MS_CONV_DEREF` is a `load T`, or the pointer where an address is wanted. `MS_CONV_REF` is the address of the operand.
+- A name stored as a borrow has one address for its whole life: a prescan marks it (`LF_BORROW_STORED`), so a loop item, a match payload and `x := place` bind by address and an immutable owner lives in a cell. A value with no address is an internal error, never a silent copy.
+- A function whose result or `var` parameter type holds a `Ref` takes its `hold` parameters by address, on both sides (`lower_held_by_address`).
+- A place path through a `&T` element or field steps through the pointer, so `vs[0].items.append(5)` reaches the map.
+
+**Runtime.** One descriptor kind, `MS_KIND_REF`, pointing at `T`'s descriptor: copy is a word, drop is nothing, equality, order and text go through the pointer. `Map.keys` and `Map.values` are written in the standard library over `msrt_map_slots`, `msrt_map_key_at` and `msrt_map_value_at`; the copying `msrt_map_keys`/`msrt_map_values` are deleted.
+
+**Diagnostics.** ``expected List[Big], found List[&Big]``; ``cannot change `bigs` while `out` borrows it``; ``cannot change `h.big.items`: `h.big` is a stored borrow of `b`, which is not declared `var` ``; ``this stores a borrow of the parameter `b` in a place the caller keeps after the call; write `hold b` ``; ``&Big does not satisfy Hashable; a borrow cannot be a map key or a set element``. The fixtures under `tests/diagnostics/ownership/stored-borrow-*.ms` hold the full text.
 
 ## Fit with the language
 
@@ -83,18 +91,22 @@ There is no conversion between `List[&T]` and `List[T]`, or between any two type
 
 ## Measured benefit
 
-Hypothesis until built: the 53% share above goes to one store per entry. `List[&Int]` adds a load per read against `List[Int]`; measured before merge on `for k in m.keys()` over `Map[Int, V]`, and reported in the PR either way.
+Release builds, `main` against this branch, same machine.
+
+- `vals := m.values()` then an indexed read of two fields, 200,000 five-field values, 20 rounds (`valgrind --tool=callgrind`): 1,432,875,282 instructions on `main`, 787,721,123 here (45% fewer); wall time, median of 9 runs, 0.187 s to 0.117 s.
+- Cost: `keys := m.keys()` over `Map[Int, Int]`, 1,000,000 keys read 200 times by index and by `sum()`: 2,596,438,328 instructions on `main`, 3,036,556,332 here (17% more), wall 0.33 s to 0.69 s, because each read follows a pointer. `m.keys().clone()` gives the flat `List[Int]` back.
+- `for v in m.values()` was already fused into a map walk and is unchanged (0.42 s and 0.47 s, within noise).
+- Compiling `tools/conform-run.ms` to MIR: 982,428,799 instructions on `main`, 971,305,803 here.
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `check/resolve.c`, `types.c` | `Ref[T]`, normalisation | check fixture: `List[&Big]` against `List[Big]`; `List[&String]` unchanged |
+| `check/resolve.c`, `types.c` | `Ref[T]`, normalisation | `tests/diagnostics/types/list-of-borrows-is-not-list-of-values.ms`, `borrow-is-not-a-map-key.ms` |
 | `check/diagnose.c`, `exprs*.c`, `implements.c` | two conversions, look-through, bounds | check fixtures for each rule |
-| `own/` | `var` change through a `&T` element | reject fixture: owner not `var`; key changed |
-| `lower/` | `ptr` storage, conversions, place paths | run fixture, Debug and Release, valgrind |
-| `runtime`, `base/desc` | `MS_KIND_REF`, `keys`/`values` | unit test of the descriptor; map fixture |
-| `stdlib/collections/sorted.ms` | `SortedItem` fields become pointers | existing sorted fixtures |
+| `own/` | holder ties, outlives, `hold`, change through a borrow, function values | `tests/diagnostics/ownership/stored-borrow-*.ms` |
+| `lower/` | `ref<T>` storage, conversions, by-address names, holder ABI | `tests/lang/ownership/stored-borrows-*.ms`, valgrind |
+| `runtime`, `base/desc`, `stdlib/collections` | `MS_KIND_REF`; `keys`/`values` in the library; methods on `List[&T]` | run fixtures under valgrind |
 | docs, wiki | `references.md`, wiki page | docs-check |
 
 ## Compatibility
@@ -114,20 +126,22 @@ A program that passes `m.keys()` or `m.values()` of a non-text type to a `List[K
 2. Lowering, descriptor, `keys`/`values`, fields; run fixtures and the measurement.
 3. Stdlib and fixture migration, docs, wiki.
 
-## Open questions
+## Decisions
 
-From the skeptical review; 1 to 3 change user-visible behavior and wait for the owner.
+What the review's findings became:
 
-1. An owning list. `m.keys().clone()` is the standing idiom (8 chained uses; 271 `keys()`/`values()` calls in stdlib and tests). Recommendation: `.clone()` of a `&K` is a `K` and of a `List[&K]` is a `List[K]`.
-2. `filter`, `sorted`, `distinct` need `T Clonable`. Recommendation: on a `List[&K]` they copy the pointers and return `List[&K]`.
-3. Numbers. `Map[Int, V].keys()` becomes `List[&Int]` and no longer passes as `List[Int]`. Recommendation: one rule, no number case; the alternative makes `&` of a plain number the number.
-4. Assignment `vs[0] = x` and `h.big = x` on a `&T` slot: rebinds the pointer (needs a place), never writes through. `sort` and `reverse` rebind.
-5. MIR needs a typed reference kind: a bare `ptr` loses the pointee and collides with by-address arguments in `fn_adapt_function`.
-6. The `borrowed` field bit stays for view fields (`SortedItem[String]`), which must not be dropped.
-7. "Is a look" becomes type-driven (`Ref` anywhere in the type) for inferred bindings, nullables, captures and generic results; views keep the written path.
-8. `Holder(m.values()[0])` returns a look of a dropped list today and reads freed memory (#8769); with pointers it is a look of `m`.
-9. A `K` argument to a `hold T` parameter with `T = &K` (`contains`) takes the address for the call; `first() &T?` on a `List[&K]` hands back the pointer, not the slot.
-10. Caches: conversion-kind bound (`mod_codec.c`), type codec version, `cache_keys.c`.
-11. Do nothing is weaker than stated: `for_each`, `fold` and `entries()` already avoid the list. They do not help code that needs the list, and do not fix the lost change.
-- `Map[&K, V]` and `Set[&K]` stay rejected: a key owns its value.
-- A function value cannot return a reference (owner, 2026-12-10).
+1. `.clone()` of a `List[&K]` is a `List[K]` (owner).
+2. `filter`, `sorted`, `extend` and `sum` on a `List[&K]` keep the borrows. `reversed` and `distinct` are not offered on a list of borrows; `.clone()` first.
+3. One rule for numbers: `Map[Int, V].keys()` is `List[&Int]`, not `List[Int]`.
+4. Assignment `vs[0] = x` and `h.big = x` rebinds the pointer and never writes through; `sort` and `reverse` rebind.
+5. MIR has the typed kind `ref<T>`.
+6. A type that holds a `Ref` anywhere is a look type, for inferred bindings, nullables, captures and generic results too.
+7. `Holder(m.values()[0])` is a look of `m` (#8769 fixed).
+8. A function value cannot return or keep a borrow (owner). An interface operation can return one (owner).
+9. `&K` is not `Hashable`: `Map[&K, V]` and `Set[&K]` are errors, because a map or set owns its keys.
+
+## Known limits
+
+- A borrow of text, bytes or an interface value is the value itself, so `List[&String]` is `List[String]` and `xs.append(a)` moves `a`. This predates the change (`own/places.c`).
+- A nullable borrow slot (`List[&Big?]`, a field `big &Big?`) takes `null` but not a `Big?` value: there is no conversion from a nullable value to a nullable borrow yet.
+- The ownership pass is conservative: a list refilled from another list of borrows is tied to that list too, and two elements of one list count as overlapping.

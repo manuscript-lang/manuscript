@@ -244,7 +244,11 @@ bool ms_check_contract_only_reads(MsCheckProgram *program, MsTy contract) {
 bool ms_check_implements(MsCheckProgram *program, MsTy receiver, MsTy contract) {
   const MsTyTable *types = &program->types;
   const MsTy held = ms_ty_unref(types, receiver);
-  if (held != receiver) return ms_check_contract_only_reads(program, contract) && ms_check_implements(program, held, contract);
+  /* A borrow meets what only reads the value behind it. It is no key: a map or set owns its keys. */
+  if (held != receiver) {
+    return !ms_ty_is(types, contract, MS_BUILTIN_Hashable) && ms_check_contract_only_reads(program, contract) &&
+           ms_check_implements(program, held, contract);
+  }
   if (ms_ty_row(types, receiver)->id == ms_ty_row(types, contract)->id) return receiver == contract;
   const MsBuiltin b = ms_ty_builtin(types, contract);
   MsProperty prop = MS_PROPERTY_EQUAL;
@@ -417,6 +421,10 @@ MsCode ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound
     ms_check_data_message(program, ty, reason, part, ms_strbuild_span(&path), out);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_builtin_is_float(ms_ty_builtin(types, ty))) {
     ms_check_appendf(program, out, "%T does not satisfy Hashable; Float has no Hashable implementation, so wrap it in a type with an Int or String key, or use Decimal", ty);
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_ty_unref(types, ty) != ty) {
+    ms_check_appendf(program, out, "%Sa borrow cannot be a map key or a set element, because a map or set owns its keys; key by %T, or by an id", lead, ms_ty_unref(types, ty));
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Clonable) && ms_ty_unref(types, ty) != ty) {
+    ms_check_appendf(program, out, "%Sthis needs values it can copy and own, and a borrow is neither; call `.clone()` on the list of borrows first to get owned values", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && is_coll) {
     ms_check_appendf(program, out, "%Scollections have no Hashable implementation, so use a type as the key or join the elements into a String", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_check_closeable(program, ty)) {

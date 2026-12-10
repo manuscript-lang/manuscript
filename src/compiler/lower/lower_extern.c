@@ -45,7 +45,8 @@ void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs) {
 static bool spilled_by_address(LowerFn *fn, MirValue value) {
   const MirTy ty = fn_val_ty(fn, value);
   const MirTyData *data = fn_ty_data(fn, ty);
-  return data->kind == MK_FN || data->kind == MK_IFACE || (data->is_opt && !fn_drops(fn, ty)) ||
+  /* A stored borrow is one word, described as a slot that holds the pointer (`MS_KIND_REF`). */
+  return data->kind == MK_FN || data->kind == MK_IFACE || data->kind == MK_REF || (data->is_opt && !fn_drops(fn, ty)) ||
          (data->kind == MK_OBJ && data->obj_class != MIR_OBJ_COLLECTION);
 }
 
