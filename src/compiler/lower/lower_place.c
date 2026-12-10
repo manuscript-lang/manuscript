@@ -84,6 +84,26 @@ bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   return true;
 }
 
+/* Whether `expr` names a part that outlives this function: a path from a parameter, from a local that is itself
+ * such a part's address, or from a call that returns one. A local value of this function has an address too, but
+ * it dies with the frame, so it is never a `&` result. */
+static bool names_outer_part(LowerFn *fn, const MsExpr *expr) {
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) return names_outer_part(fn, expr->u.bin.right);
+  if (expr->kind == MS_E_CALL) return is_place_call(fn, expr);
+  const MsExpr *root = fn_place_root(expr, true, false);
+  if (root != NULL && root->kind == MS_E_CALL) return is_place_call(fn, root);
+  const MsRef *ref = root != NULL && root->kind == MS_E_NAME ? fn_name_fact(fn, root) : NULL;
+  if (ref == NULL) return false;
+  if (ref->kind == MS_REF_PARAM) return true;
+  return ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->shared != NULL && fn->shared[ref->local] == LOWER_SHARED_BORROWED &&
+         fn->closing != NULL && fn->closing[ref->local] != MIR_NONE;
+}
+
+bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  *addr = MIR_NONE;
+  return names_outer_part(fn, expr) && fn_borrow_address(fn, expr, addr);
+}
+
 /* Makes local `local` a name for the value at `addr`: reads load through it and changes reach it. */
 bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr) {
   if (addr == MIR_NONE || fn->closing == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID) return false;
@@ -98,7 +118,7 @@ bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
   if (!fn->place || fn->default_call != NULL) return false;
   MirValue addr = MIR_NONE;
-  return fn_borrow_address(fn, value, &addr) && fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
+  return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
 }
 
 /* Calls `on` with the root name of every place the place call `expr` is held from, through chained place calls. */

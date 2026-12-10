@@ -463,7 +463,7 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   m.kind = fn_ty_data(fn, m.ty)->kind;
   m.is_opt = fn_ty_data(fn, m.ty)->is_opt;
   m.addr = MIR_NONE;
-  if (fn->place && m.kind == MK_ALT && !m.is_opt) (void)fn_borrow_address(fn, subj, &m.addr);
+  if (fn->place && m.kind == MK_ALT && !m.is_opt) (void)fn_result_address(fn, subj, &m.addr);
   const bool alt_or_opt = m.kind == MK_ALT, last_owner = subj->kind == MS_E_NAME && fn_is_last(fn, subj->id);
   m.consumed = alt_or_opt && ((subj->kind == MS_E_NAME && ((ms_facts_use(fn->facts, subj->id) == MS_USE_MOVE && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subj->id))) ||
                 (last_owner && !ms_check_holds_resource(fn->cx->program, m.checked)))) || ((subj->kind == MS_E_CALL || takes) && fn_fresh_owner(fn, m.scrutinee)));
@@ -549,7 +549,7 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
   if (fn->place) {
     /* A part with no bytes (`Void`) has no address to give: the reader loads nothing from it. */
     if (stmt->u.expr != NULL && fn_ty_data(fn, fn_node_ty(fn, stmt->u.expr->id))->kind == MK_VOID) val = fn_expr(fn, stmt->u.expr, LW_BORROW) == MIR_NONE ? MIR_NONE : mir_b_ptr_null(&fn->b);
-    else if (stmt->u.expr == NULL || !fn_borrow_address(fn, stmt->u.expr, &val)) return fn_fail(fn, "a `&` result at %u:%u is not a part with an address", stmt->pos.line, stmt->pos.column);
+    else if (stmt->u.expr == NULL || !fn_result_address(fn, stmt->u.expr, &val)) return fn_fail(fn, "a `&` result at %u:%u is not a part with an address", stmt->pos.line, stmt->pos.column);
     if (val == MIR_NONE) return false;
     fn_scope_unwind(fn, 0);
     mir_b_ret(&fn->b, val);
