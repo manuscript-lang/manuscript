@@ -95,10 +95,6 @@ export extern type ServeEx {
 	req_blob_addr Int64
 	raw_path_off, raw_path_len, raw_query_off, raw_query_len UInt64
 	req_blob_len UInt64
-	req_groups_addr Int64
-	req_groups_len UInt64
-	req_vals_addr Int64
-	req_vals_len UInt64
 	h2_stream Ptr[H2Stream]?
 	ws_shared, dec_state Int64
 	dec_remaining, dec_size_len, dec_trailer_len UInt64
@@ -321,8 +317,7 @@ export fn new_serve_ex(
 		deadline_ns: deadline, max_body: max_body,
 		max_response: ms_serve_rt_conn_get(rt_conn, CONN_MAX_RESPONSE),
 		max_header: max_header, body_read: 0, resp_written: 0, req_blob_addr: 0,
-		req_blob_len: 0, req_groups_addr: 0, req_groups_len: 0, req_vals_addr: 0,
-		req_vals_len: 0, use_raw_req_hdrs: 0, use_raw_target: 0, raw_path_off: 0,
+		req_blob_len: 0, use_raw_req_hdrs: 0, use_raw_target: 0, raw_path_off: 0,
 		raw_path_len: 0, raw_query_off: 0, raw_query_len: 0
 	))
 	return ex_ptr

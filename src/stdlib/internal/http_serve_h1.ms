@@ -13,7 +13,6 @@ import (
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
 	msrt_serve_slot_swap from "@std/internal/http.ms",
-	H1RawHdrs, h1_make_ints from "@std/internal/http_h1_hdrs.ms",
 	try_write_h1_error from "@std/internal/http_serve_h1_io.ms",
 	H1Limits, try_h1_unread from "@std/internal/http_serve_h1_req.ms",
 	CONN_IS_CLOSING,
@@ -55,7 +54,7 @@ fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], ulen, deadline Int) Bo
 
 // Reads and serves the next request. Returns whether the connection can serve another.
 fn serve_next_h1_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim &H1Limits, var rh &H1RawHdrs
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim &H1Limits, var head &BytesBuilder
 ) Bool {
 	var req_deadline = -1
 
@@ -63,7 +62,7 @@ fn serve_next_h1_request(
 		ulen := ms_serve_rt_conn_get(rt_conn, CONN_UNREAD_LEN)
 
 		if ulen > 0 {
-			tr := try_h1_unread(ex_ptr, lim, rh)
+			tr := try_h1_unread(ex_ptr, lim, head)
 			if tr.state != 0 { return tr.state == 1 and tr.stay }
 
 			ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
@@ -91,12 +90,9 @@ export fn serve_h1_conn(rt_conn Ptr[Void]) Void {
 	var init_out = BytesBuilder()
 	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, init_out)
 
-	var rh = H1RawHdrs(
-		blob: BytesBuilder(), groups: h1_make_ints(64), gc: 0, vals: h1_make_ints(32),
-		vc: 0
-	)
+	var head = BytesBuilder()
 	while ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) == 0 {
-		if not serve_next_h1_request(ex_ptr, rt_conn, lim, rh) { break }
+		if not serve_next_h1_request(ex_ptr, rt_conn, lim, head) { break }
 	}
 	free_serve_ex(ex_ptr)
 }

@@ -4,7 +4,7 @@
 // stream's task, and finishing the stream.
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
@@ -52,11 +52,9 @@ type H2Head {
 	status Int
 	reason, method, auth String
 	target Bytes
-	has_method, has_path, has_scheme, has_auth, saw_regular Bool
+	has_method, has_path, has_scheme, has_auth, saw_regular, bad_text Bool
 	cl_val Int
-	fcount UInt
-	spans List[UInt]
-	raw BytesBuilder
+	fields HttpHeaders
 }
 
 fn var H2Head.fail(status Int, reason String) Void {
@@ -145,13 +143,8 @@ fn var H2Head.regular(hold nb, vb &Bytes, max_body Int) Void {
 		if self.status != 0 { return }
 	}
 
-	self.spans.append(self.raw.length())
-	self.spans.append(nb.length())
-	self.raw.append_bytes(nb)
-	self.spans.append(self.raw.length())
-	self.spans.append(vb.length())
-	self.raw.append_bytes(vb)
-	self.fcount += 1
+	if vb.decode_utf8() == null { self.bad_text = true }
+	void self.fields.append_bytes(nb.decode_utf8() or "", vb)
 }
 
 fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
@@ -195,7 +188,7 @@ fn new_h2_head() H2Head {
 	return H2Head(
 		status: 0, reason: "", method: "", auth: "", target: Bytes(), has_method: false,
 		has_path: false, has_scheme: false, has_auth: false, saw_regular: false,
-		cl_val: -1, fcount: 0, spans: [], raw: BytesBuilder()
+		bad_text: false, cl_val: -1, fields: headers()
 	)
 }
 
@@ -293,20 +286,9 @@ fn refused_h2_request(status Int, reason String) H2Request {
 // Turns the checked fields into the request the handler sees.
 fn build_h2_request(var head &H2Head) H2Request {
 	if head.status != 0 { return refused_h2_request(head.status, head.reason.clone()) }
+	if head.bad_text { return refused_h2_request(400, "invalid UTF-8 request") }
 
-	var hdrs = headers()
-	raw := head.raw.view(0, head.raw.length())
-
-	for i in 0..head.fcount {
-		at := i * 4
-		name := raw.view(head.spans[at], head.spans[at] + head.spans[at + 1])
-		value := raw.view(head.spans[at + 2], head.spans[at + 2] + head.spans[at + 3])
-		if value.decode_utf8() == null {
-			return refused_h2_request(400, "invalid UTF-8 request")
-		}
-
-		void hdrs.append_bytes(name.decode_utf8() or "", value)
-	}
+	var hdrs = head.fields.clone()
 
 	if head.has_auth and not head.auth.is_empty() {
 		hdrs.remove("Host")
