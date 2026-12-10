@@ -96,9 +96,23 @@ MsTy ms_ty_intern(MsTyTable *table, const MsTyDesc *desc) {
       ms_ty_row(table, desc->args[0])->builtin == (uint8_t)MS_BUILTIN_Nullable) {
     return desc->args[0];
   }
+  if (desc->builtin == MS_BUILTIN_Ref && desc->arg_count == 1) {
+    /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/places.c):
+     * a borrow of one is the view itself. So is the type an invalid one stands for. */
+    const MsTyRow *of = ms_ty_row(table, desc->args[0]);
+    if (of->builtin == (uint8_t)MS_BUILTIN_Ref || of->builtin == (uint8_t)MS_BUILTIN_String || of->builtin == (uint8_t)MS_BUILTIN_Bytes ||
+        of->kind == (uint8_t)MS_TY_CONTRACT || of->kind == (uint8_t)MS_TY_INVALID || desc->args[0] == MS_TY_NONE) {
+      return desc->args[0];
+    }
+  }
   const MsName row = ms_names_intern(&table->keys, pack_key(table, desc));
   if (row == table->rows.len) add_row(table, desc);
   return row;
+}
+
+MsTy ms_ty_ref(MsTyTable *table, MsNames *names, MsTy of) {
+  const MsName ref = ms_names_intern(names, ms_span_of_text("Ref"));
+  return ms_ty_intern(table, &(MsTyDesc){.name = ref, .id = ref, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Ref, .args = &of, .arg_count = 1});
 }
 
 MsTy ms_ty_function(MsTyTable *table, MsNames *names, const MsTyParam *params, uint32_t param_count, MsTy result, bool result_ref) {
@@ -261,6 +275,11 @@ static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *ta
     ms_strbuild_append_text(out, wrap ? "(" : "");
     show_node(out, names, table, args[0], show);
     ms_strbuild_append_text(out, wrap ? ")?" : "?");
+    return;
+  }
+  if (ms_ty_is(table, ty, MS_BUILTIN_Ref) && count == 1) {
+    ms_strbuild_append_byte(out, '&');
+    show_node(out, names, table, args[0], show);
     return;
   }
   ms_strbuild_append(out, ms_names_span(names, ms_ty_row(table, ty)->name));

@@ -189,6 +189,14 @@ static inline const MsTy *ms_ty_args(const MsTyTable *table, MsTy ty) {
   return table->args_pool.ptr + ms_ty_row(table, ty)->args_at;
 }
 
+/* `&T` kept inside a type (a type argument, a field, a case payload): a MS_TY_TYPE row tagged MS_BUILTIN_Ref with
+ * the argument [T], stored as a pointer to a `T` owned elsewhere. Interning gives `T` itself for a view by nature
+ * and for a borrow of a borrow. */
+MsTy ms_ty_ref(MsTyTable *table, MsNames *names, MsTy of);
+static inline MsTy ms_ty_unref(const MsTyTable *table, MsTy ty) {
+  return ty != MS_TY_NONE && ms_ty_is(table, ty, MS_BUILTIN_Ref) && ms_ty_arg_count(table, ty) == 1 ? ms_ty_args(table, ty)[0] : ty;
+}
+
 /* A fixed-size array `Array[T, N]` is a MS_TY_TYPE row tagged MS_BUILTIN_Array with arguments [T, N]. A number
  * is a primitive row named by its digits whose `def` is its value; `N` is 0 while it is still a type variable. */
 static inline bool ms_ty_array(const MsTyTable *table, MsTy ty, uint32_t *len, MsTy *elem) {

@@ -57,6 +57,8 @@ typedef struct Resolver {
   MsCheckProgram *program;
   uint32_t module;
   bool report, allow_type_set, allow_c_array;
+  bool stored;        /* resolving fields or case payloads: a written `&T` there is a stored borrow */
+  uint32_t arg_depth; /* how many type-argument lists enclose the type being resolved */
   MsNameList names;
   MsTyList types;
   MsTy self;
