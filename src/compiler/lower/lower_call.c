@@ -602,18 +602,10 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
     const MirValue ans = fn_extern_call(fn, expr, call, bufs->args, ret);
     return fn_c_writebacks_finish(fn, cwb_mark) && fn_var_slots_back(fn, bufs->slots, nslots) ? ans : MIR_NONE;
   }
-  /* A `&T` result is the address of a part of a `hold` argument: each held argument goes in by address (a value
-   * with no place of its own is put in a slot of this frame), and the call is read through the address it gives. */
-  const bool place = ms_ty_result_ref(&fn->cx->program->types, call->callee_ty) && ms_own_call_is_place(fn->cx->program, fn->facts, expr);
-  for (uint32_t at = 0; place && at < call->arg_count; at++) {
-    if ((call->args[at].flags & MS_PARAM_VAR) != 0 || !ms_own_call_borrows(fn->cx->program, call, at)) continue;
-    bufs->args[at] = mir_b_slot_with(&fn->b, fn_val_ty(fn, bufs->args[at]), bufs->args[at], false);
-  }
   const uint32_t func = fn_target_instance(fn, expr, call, &target);
   if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, bufs->args)) return MIR_NONE;
   MirValue result = mir_b_call(&fn->b, func, bufs->args, call->arg_count);
-  if (place) result = mir_b_load(&fn->b, result, ret);
-  else fn_own_result(fn, result);
+  fn_own_result(fn, result);
   result = fn_view_as_plain(fn, result, ret);
   return fn_var_slots_back(fn, bufs->slots, nslots) ? result : MIR_NONE;
 }

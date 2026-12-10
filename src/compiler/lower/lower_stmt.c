@@ -547,7 +547,10 @@ static bool lower_block(LowerFn *fn, MsStmts stmts) {
 static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
   MirValue val = MIR_NONE;
   if (fn->place) {
-    if (stmt->u.expr == NULL || !fn_borrow_address(fn, stmt->u.expr, &val)) return fn_fail(fn, "a place form returns a part that has no address");
+    /* A part with no bytes (`Void`) has no address to give: the reader loads nothing from it. */
+    if (stmt->u.expr != NULL && fn_ty_data(fn, fn_node_ty(fn, stmt->u.expr->id))->kind == MK_VOID) val = fn_expr(fn, stmt->u.expr, LW_BORROW) == MIR_NONE ? MIR_NONE : mir_b_ptr_null(&fn->b);
+    else if (stmt->u.expr == NULL || !fn_borrow_address(fn, stmt->u.expr, &val)) return fn_fail(fn, "a `&` result at %u:%u is not a part with an address", stmt->pos.line, stmt->pos.column);
+    if (val == MIR_NONE) return false;
     fn_scope_unwind(fn, 0);
     mir_b_ret(&fn->b, val);
     fn->terminated = true;

@@ -16,6 +16,7 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
   const MsExpr *callee = fn_call_callee(expr);
   LowerTarget target;
   if (call->arg_count > LOWER_MAX_ARGS || !fn_callee_target(fn, call, &target)) return false;
+  target.place = true;
   MirValue args[LOWER_MAX_ARGS];
   const bool recv = call->callee.kind == MS_REF_METHOD && callee->kind == MS_E_MEMBER;
   for (uint32_t at = 0; at < call->arg_count; at++) {
@@ -66,7 +67,7 @@ bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
 
 /* Makes local `local` a name for the value at `addr`: reads load through it and changes reach it. */
 bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr) {
-  if (addr == MIR_NONE || fn->closing == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty)) return false;
+  if (addr == MIR_NONE || fn->closing == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID) return false;
   fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = ty;
   if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
   return true;
