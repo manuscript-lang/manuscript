@@ -169,7 +169,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   MsExpr *ctr = NULL, *key = NULL;
   const MirTy entry = fn_node_ty(fn, pat->id);
   /* A name for a part of another value that is stored as a borrow: the name is the part's address. */
-  if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && pat_ref->local < fn->nvars && (fn->holds_value[pat_ref->local] & LF_BORROW_STORED) != 0 &&
+  if (pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && fn_borrow_stored(fn, pat_ref->local) &&
       !stmt->u.bind.is_mutable && ms_facts_use(fn->facts, stmt->u.bind.value->id) != MS_USE_MOVE && fn_place_root(stmt->u.bind.value, true, false) != NULL &&
       fn_place_root(stmt->u.bind.value, true, false)->kind == MS_E_NAME) {
     MirValue addr = MIR_NONE;
@@ -239,7 +239,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
                            mir_b_use_var(&fn->b, fn->vars[aref->local] - 1) == value;
   const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_AltNew && jmade->nargs == 0));
   /* An owner that something stores a borrow of lives in a cell, which is the address the borrow holds. */
-  const bool lent = !stmt->u.bind.is_mutable && (!borrow || fresh) && local < fn->nvars && (fn->holds_value[local] & LF_BORROW_STORED) != 0;
+  const bool lent = !stmt->u.bind.is_mutable && (!borrow || fresh) && fn_borrow_stored(fn, local);
   const bool in_cell = (stmt->u.bind.is_mutable || lent) && fn->closing != NULL && local < fn->nvars &&
                        ((fn->shared != NULL && fn->shared[local] != 0) || fn_ty_data(fn, ty)->kind == MK_TYPE);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
@@ -466,7 +466,7 @@ static bool arm_borrow_stored(const LowerFn *fn, const MsExpr *expr) {
     const MsArm *one = expr->u.match.arms.ptr[arm];
     const MsRef *ref = ms_facts_ref(fn->facts, one->id);
     for (uint32_t at = 0; ref != NULL && (ref->kind == MS_REF_CASE || ref->kind == MS_REF_TYPE) && at < one->bindings.len; at++) {
-      if (ref->local + at < fn->nvars && (fn->holds_value[ref->local + at] & LF_BORROW_STORED) != 0) return true;
+      if (fn_borrow_stored(fn, ref->local + at)) return true;
     }
   }
   return false;

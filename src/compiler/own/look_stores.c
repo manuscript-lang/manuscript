@@ -10,7 +10,7 @@
 enum { MAX_DEPTH = 16 };
 
 typedef struct OwnScope { uint32_t parent, loop_scope, lo, hi, decl_count; } OwnScope;
-typedef struct OwnBinding { uint32_t scope, decl_index; MsPos at; MsName name; bool is_closeable, is_param; } OwnBinding;
+typedef struct OwnBinding { uint32_t scope, decl_index; MsPos at; MsName name; bool is_closeable, is_param, is_hold, is_temp; } OwnBinding;
 MS_LIST_DEFINE(OwnScopeList, own_scope_list, OwnScope)
 MS_LIST_DEFINE(OwnBindingList, own_binding_list, OwnBinding)
 
@@ -166,7 +166,10 @@ static void scope_callable(void *ctx, const MsOwnCallable *c) {
   for (uint32_t i = 0; i < c->params.len; i++) {
     const MsParam *p = c->params.ptr[i];
     uint32_t binding = 0;
-    if (ms_bind_of(pass->facts, p->id, &binding)) record_binding(pass, binding, pass->current, p->pos, p->name, p->id, true);
+    if (ms_bind_of(pass->facts, p->id, &binding)) {
+      record_binding(pass, binding, pass->current, p->pos, p->name, p->id, true);
+      if (p->holding && pass->scopes.by_binding[binding] >= 0) pass->scopes.bindings.ptr[pass->scopes.by_binding[binding]].is_hold = true;
+    }
   }
   const MsVisitor v = store_visitor(pass);
   ms_walk_block(&v, c->body);
@@ -208,9 +211,23 @@ static void add_link(LinkList *list, uint32_t holder, uint32_t source) {
   link_list_push(list, (Link){holder, source});
 }
 
+static bool stored_as_borrow(const Stores *pass, const MsExpr *expr) {
+  return ms_facts_conversion_of(pass->facts, expr->id, MS_CONV_REF) != NULL;
+}
+
 static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int depth) {
   if (expr == NULL || depth > MAX_DEPTH) return;
+  const MsExpr *whole = expr;
   expr = root_name(expr);
+  const MsCall *made = expr != NULL && expr->kind == MS_E_CALL ? ms_facts_call(pass->facts, expr->id) : NULL;
+  const bool answers_address = made != NULL && ms_own_fn_returns_ref(&pass->program->types, made->callee_ty);
+  if (stored_as_borrow(pass, whole) && !ms_own_is_name(expr) && !answers_address && whole->id < pass->scopes.by_binding_cap) {
+    /* A borrow of a value made right here: the value lives to the end of the block this statement is in. */
+    record_binding(pass, whole->id, pass->current, whole->pos, MS_NAME_EMPTY, whole->id, false);
+    pass->scopes.bindings.ptr[pass->scopes.by_binding[whole->id]].is_temp = true;
+    add_link(&pass->links, holder, whole->id);
+    return;
+  }
   if (ms_own_is_name(expr)) {
     uint32_t binding = 0;
     if (!ms_bind_of(pass->facts, expr->id, &binding)) return;
@@ -221,7 +238,7 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
         through = true;
       }
     }
-    if (!through && !is_look(pass, expr)) add_link(&pass->links, holder, binding);
+    if (!through && (!is_look(pass, expr) || stored_as_borrow(pass, whole))) add_link(&pass->links, holder, binding);
     return;
   }
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
@@ -312,7 +329,8 @@ static void store_visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern != NULL && stmt->u.bind.value != NULL) {
     PatternSource ps = {pass, stmt->u.bind.value, stmt->u.bind.is_mutable, false};
     ms_walk_pattern(stmt->u.bind.pattern, on_pattern_source, &ps);
-  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && is_look(pass, stmt->u.assign.value)) {
+  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL &&
+             (is_look(pass, stmt->u.assign.value) || stored_as_borrow(pass, stmt->u.assign.value))) {
     uint32_t holder = 0;
     MsNode node = stmt->id;
     if (stmt->u.assign.member_target) {
@@ -347,7 +365,9 @@ static void store_visit_expr(void *ctx, const MsExpr *expr) {
       for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
         const MsExpr *value = expr->u.call.args.ptr[i].value;
         const MsCallArg *arg = ms_own_call_arg_for(fact, value, NULL);
-        if (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0 && is_look(pass, value)) {
+        if (arg != NULL && (fact->args[at].node.node != value->id) &&
+            (((arg->flags & MS_PARAM_MOVE) != 0 && is_look(pass, value)) || stored_as_borrow(pass, value) ||
+             ((arg->flags & MS_PARAM_HOLD) != 0 && is_look(pass, place)))) {
           note_store(pass, holder, param_binding(pass, name->id, holder), value,
                      ms_expr_start(expr).offset, expr->end.offset, expr->pos);
         }
@@ -383,8 +403,26 @@ static void store_judge(Stores *pass) {
   for (size_t at = 0; at < pass->stores.len; at++) {
     const Store *store = &pass->stores.ptr[at];
     const OwnBinding *source = scopes_binding(&pass->scopes, store->source);
-    if (source == NULL || source->is_param || store->source == store->holder) continue;
+    if (source == NULL || store->source == store->holder) continue;
+    if (source->is_param) {
+      /* What the caller passes for a `var` parameter outlives the call, so it can keep a borrow only of what
+       * the signature says it may: a `hold` parameter. */
+      if (store->holder_param && !source->is_hold) {
+        ms_own_reportf(pass->program, pass->module, store->at, MS_CHECK_TYPE,
+                       "this stores a borrow of the parameter `%N` in a place the caller keeps after the call; write `hold %N` in the signature so the caller knows what borrows it",
+                       source->name, source->name);
+      }
+      continue;
+    }
     const OwnBinding *holder = scopes_binding(&pass->scopes, store->holder);
+    if (source->is_temp) {
+      if (store->holder_param || (holder != NULL && outlives(pass, store, source, holder))) {
+        ms_own_reportf(pass->program, pass->module, store->at, MS_CHECK_TYPE,
+                       "this stores a borrow of a value made at %u:%u, which is gone when its block ends, in a place that is used after that; bind the value to a name that lives as long as the place that borrows it",
+                       source->at.line, source->at.column);
+      }
+      continue;
+    }
     const bool drop_order = holder != NULL && holder->is_closeable && holder->scope == source->scope &&
                             holder->decl_index < source->decl_index;
     if (store->holder_param || (holder != NULL && outlives(pass, store, source, holder))) {
@@ -511,8 +549,15 @@ static bool refuses_change(const MsBinding *b, bool by_argument) {
           (b->kind == MS_BK_OTHER && b->origin == MS_BIND_LOCAL));
 }
 
-static void changes_check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument) {
+static void changes_check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument, bool in_place) {
   const MsExpr *root = ms_own_place_root(place, NULL);
+  const MsExpr *borrow = pass->held == NULL ? ms_own_through_stored_borrow(&pass->program->modules.ptr[pass->module].facts, place, in_place) : NULL;
+  if (borrow != NULL) {
+    ms_own_reportf(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 24),
+                   "cannot change `%S`: `%S` is a stored borrow, which only reads the value it points at; change the value through its owner",
+                   ms_own_place_text(pass->source, place), ms_own_place_text(pass->source, borrow));
+    return;
+  }
   if (!ms_own_is_name(root)) return;
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
   if (pass->held != NULL && (binding == NULL || !binding->mutable_ || binding->node == 0 || pass->frozen[binding->node] == NULL)) return;
@@ -547,14 +592,14 @@ static void changes_visit_expr(void *ctx, const MsExpr *expr, const MsBindingLis
     if ((fact->args[i].flags & MS_PARAM_VAR) == 0) continue;
     bool is_recv = false;
     const MsExpr *value = ms_own_call_arg_expr(expr, &fact->args[i], &is_recv);
-    if (value != NULL) changes_check_place(pass, value, scope, !is_recv);
+    if (value != NULL) changes_check_place(pass, value, scope, !is_recv, true);
   }
 }
 
 static void changes_visit_store(void *ctx, const MsStmt *stmt, const MsBindingList *scope, const MsScopeSite *site) {
   Changes *pass = ctx;
   pass->site = site;
-  changes_check_place(pass, stmt->u.assign.target, scope, false);
+  changes_check_place(pass, stmt->u.assign.target, scope, false, false);
 }
 
 void ms_own_changes(MsCheckProgram *program, uint32_t m) {

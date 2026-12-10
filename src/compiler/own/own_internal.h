@@ -209,6 +209,7 @@ void ms_own_held_changes(MsCheckProgram *program, uint32_t module);
 void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_look_stores(MsCheckProgram *program, uint32_t module);
+const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *place, bool whole);
 void ms_own_closers(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_moves(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes, uint32_t module);

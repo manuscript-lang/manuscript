@@ -436,12 +436,15 @@ MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, co
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
 MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop);
 static inline MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) { return fn_convert_until(fn, expr, value, NULL); }
-/* Whether a function with a body takes a parameter with `flags` by address because its result (`ret`) keeps stored
- * borrows: a `hold` parameter is what those borrows point into, so the callee needs where the caller keeps it.
- * Read from the signature alone, so the caller and the callee agree. */
-static inline bool lower_held_by_address(const Lower *cx, MirTy ret, uint8_t flags) {
-  return (flags & MS_PARAM_HOLD) != 0 && (flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0 && mir_ty_holds_ref(cx->module, ret);
+/* Whether a function with a body takes a parameter with `flags` by address because something outlives the call
+ * and keeps stored borrows (`keeps`): its result, or what the caller passes for a `var` parameter. A `hold` parameter
+ * is what those borrows point into, so the callee needs where the caller keeps it. Read from the signature alone, so
+ * the caller and the callee agree. */
+static inline bool lower_held_by_address(bool keeps, uint8_t flags) {
+  return keeps && (flags & MS_PARAM_HOLD) != 0 && (flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0;
 }
+/* Whether the function or method `call` names takes argument `index` by address (`lower_held_by_address`). */
+bool fn_held_by_address(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t index);
 /* The address of a place reached through a stored borrow (`vs[0]`, `holder.big`) or a field path from one: the
  * borrow is that address. False when `place` is no such path. */
 bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr);
@@ -569,10 +572,13 @@ static inline MirTy fn_node_ty(LowerFn *fn, MsNode id) { return fn_type(fn, ms_f
 static inline MirLoc fn_loc(const LowerFn *fn, MsPos pos) { return (MirLoc){fn->file, pos.line, pos.column, fn->b.loc.scope}; }
 /* Whether the name at `id` is its owner's last use, so the value can leave it there. A local stored somewhere as a
  * borrow keeps its value to the end of its scope: what borrows it may be used after the owner's last use. */
+static inline bool fn_borrow_stored(const LowerFn *fn, uint32_t local) {
+  return fn->holds_value != NULL && local < fn->nvars && (fn->holds_value[local] & LF_BORROW_STORED) != 0;
+}
 static inline bool fn_is_last(const LowerFn *fn, MsNode id) {
   if (fn->facts->last == NULL || fn->facts->last[id] == 0) return false;
-  const MsRef *ref = fn->holds_value != NULL ? ms_facts_ref(fn->facts, id) : NULL;
-  return ref == NULL || ref->kind != MS_REF_LOCAL || ref->local >= fn->nvars || (fn->holds_value[ref->local] & LF_BORROW_STORED) == 0;
+  const MsRef *ref = ms_facts_ref(fn->facts, id);
+  return ref == NULL || ref->kind != MS_REF_LOCAL || !fn_borrow_stored(fn, ref->local);
 }
 static inline bool fn_is_narrowed(const LowerFn *fn, const MsExpr *e) { return fn_read_type(fn, e) != ms_facts_type(fn->facts, e->id); }
 static inline bool fn_can_try_opt(const LowerFn *fn) { return fn_ty_data(fn, fn->ret)->is_opt || fn->ret == MIR_VOID || fn->decl_void; }

@@ -113,3 +113,17 @@ bool ms_own_call_takes_receiver(const MsCheckProgram *program, const MsFacts *fa
   return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM) && dies &&
          ms_own_call_answers(program, ms_facts_call(facts, call->id), &whole, &payload, &local) && payload && !whole;
 }
+
+/* The first step of the place `place` that reads through a stored borrow (`holder.big`, `refs[0]`), or NULL. A
+ * stored borrow only reads what it points at, so a change that reaches through one is refused. `whole` counts
+ * `place` itself, for a change made in place; an assignment to it replaces the borrow instead. */
+const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *place, bool whole) {
+  for (const MsExpr *at = place; at != NULL;) {
+    if ((whole || at != place) && ms_facts_conversion_of(facts, at->id, MS_CONV_DEREF) != NULL) return at;
+    MsExpr *left = NULL, *index = NULL;
+    if (at->kind == MS_E_MEMBER) at = at->u.member.left;
+    else if (ms_expr_index(at, &left, &index)) at = left;
+    else break;
+  }
+  return NULL;
+}

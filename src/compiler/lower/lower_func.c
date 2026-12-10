@@ -263,13 +263,16 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
   const bool bodied = target->func != NULL && !target->func->external && !target->func->bodiless;
-  const MirTy held_ret = lower_type(cx, &subst, ms_ty_result(types, target->ty));
+  bool keeps = bodied && mir_ty_holds_ref(cx->module, lower_type(cx, &subst, ms_ty_result(types, target->ty)));
+  for (uint32_t i = 0; bodied && !keeps && i < count; i++) {
+    keeps = (params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, &subst, params[i].ty));
+  }
   for (uint32_t i = 0; i < count; i++) {
     /* A function that returns the address of a part takes every parameter it does not consume by address. The part
      * is inside a `hold` one, but the check that says so gives up on some bodies (a method of a type set that
      * returns another parameter, issue 8761), and those must keep an address to return. */
     const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0) ||
-                            (bodied && lower_held_by_address(cx, held_ret, params[i].flags));
+                            lower_held_by_address(keeps, params[i].flags);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
@@ -346,7 +349,7 @@ static bool mark_borrow_stored(LowerFn *fn, const MsExpr *place) {
 }
 
 static bool local_borrow_stored(const LowerFn *fn, const MsRef *ref, uint32_t offset) {
-  return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_CASE || ref->kind == MS_REF_TYPE) && ref->local + offset < fn->nvars && (fn->holds_value[ref->local + offset] & LF_BORROW_STORED) != 0;
+  return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_CASE || ref->kind == MS_REF_TYPE) && fn_borrow_stored(fn, ref->local + offset);
 }
 
 /* A name bound to a part of another local, and stored as a borrow, borrows that local in turn: a plain binding,
@@ -449,6 +452,9 @@ static void body_scan_expr(void *ctx, const MsExpr *expr) {
     scan->callee = expr->u.call.callee;
     const MsCall *call = ms_facts_call(fn->facts, expr->id);
     for (uint32_t at = 0; call != NULL && at < call->arg_count; at++) {
+      /* An argument the callee takes by address so that something can keep borrows of it is stored as a borrow. */
+      const MsExpr *held = call->args[at].source == MS_ARG_WRITTEN && fn_held_by_address(fn, expr, call, at) ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+      if (held != NULL && mark_borrow_stored(fn, held)) scan->stored = true;
       const MsExpr *w = (call->args[at].flags & MS_PARAM_VAR) != 0 && call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
       const MsExpr *root = w != NULL ? fn_member_root(w) : NULL;
       mark_changed(fn, w);

@@ -802,7 +802,7 @@ bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   /* An owner that is never changed and has a borrow of it stored: its cell. */
   const MsRef *owner = place->kind == MS_E_NAME ? fn_name_fact(fn, place) : NULL;
   if (owner != NULL && owner->kind == MS_REF_LOCAL && owner->local < fn->nvars && fn->closing != NULL && fn->closing[owner->local] != MIR_NONE &&
-      !fn->closing_var[owner->local] && (fn->holds_value[owner->local] & LF_BORROW_STORED) != 0) {
+      !fn->closing_var[owner->local] && fn_borrow_stored(fn, owner->local)) {
     *addr = fn->closing[owner->local];
     return true;
   }

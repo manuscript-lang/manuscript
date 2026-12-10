@@ -71,7 +71,8 @@ static bool origin_of_arg(Borrows *pass, const MsExpr *arg, Source *out) {
       ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, arg->u.bin.left->id), MS_BUILTIN_Nullable)) {
     return arg->u.bin.left->kind == MS_E_CALL && origin_of_arg(pass, arg->u.bin.left, out);
   }
-  return arg->kind == MS_E_CALL && origin_of_call(pass, arg, out);
+  /* A part of what a call answers borrows what the call's answer borrows. */
+  return at != NULL && at->kind == MS_E_CALL && origin_of_call(pass, at, out);
 }
 
 static uint32_t result_parts(const Borrows *pass, const MsCall *fact) {
@@ -259,6 +260,65 @@ static void push_pattern_borrows(Borrows *pass, const MsPattern *pattern, const 
   }
 }
 
+static bool stored_as_borrow(const Borrows *pass, const MsExpr *value) {
+  return ms_facts_conversion_of(pass->facts, value->id, MS_CONV_REF) != NULL;
+}
+
+/* The holder `holder` stores `value`, which is stored as a borrow or holds borrows itself: from here the holder
+ * borrows what `value` borrows, so that cannot change while the holder is in use. */
+static void tie_stored(Borrows *pass, uint32_t holder, MsName name, MsPos at, const MsExpr *value) {
+  if (value->kind == MS_E_LIST) {
+    for (uint32_t i = 0; i < value->u.list.len; i++) tie_stored(pass, holder, name, at, value->u.list.ptr[i]);
+    return;
+  }
+  if (value->kind == MS_E_MAP) {
+    for (uint32_t i = 0; i < value->u.map.len; i++) {
+      tie_stored(pass, holder, name, at, value->u.map.ptr[i].key); tie_stored(pass, holder, name, at, value->u.map.ptr[i].value);
+    }
+    return;
+  }
+  Source source = {0};
+  const bool direct = stored_as_borrow(pass, value);
+  if (direct) {
+    const MsExpr *root = value;
+    for (;;) {
+      root = ms_own_place_root(root, NULL);
+      if (root != NULL && root->kind == MS_E_PROBE) root = root->u.bin.left;
+      else break;
+    }
+    if (ms_own_is_name(root) && ms_bind_of(pass->facts, root->id, &source.root)) source.place = value;
+  }
+  source_list_clear(&pass->extra);
+  if (source.place == NULL && !origin_of_arg(pass, value, &source)) return;
+  Borrow borrow = {.binding = holder, .name = name, .at = at, .root = source.root, .place = source.place, .parts = source.parts};
+  for (size_t next = 0; next <= pass->extra.len; next++) {
+    /* A name for a value that holds borrows is not borrowed itself: the holder borrows what that value borrows. */
+    const size_t count = pass->borrows.len;
+    for (size_t i = 0; i < count; i++) {
+      const Borrow p = pass->borrows.ptr[i];
+      if (p.binding != borrow.root || p.root == holder) continue;
+      Borrow derived = borrow;
+      derived.root = p.root; derived.place = p.place; derived.parts = p.parts;
+      borrow_list_push(&pass->borrows, derived);
+    }
+    if ((direct || !ms_own_is_name(value)) && borrow.root != holder) borrow_list_push(&pass->borrows, borrow);
+    if (next < pass->extra.len) { borrow.root = pass->extra.ptr[next].root; borrow.place = pass->extra.ptr[next].place; borrow.parts = pass->extra.ptr[next].parts; }
+  }
+}
+
+/* The local a place is rooted at, when it is one. */
+static bool holder_of(const Borrows *pass, const MsExpr *place, uint32_t *binding, MsName *name) {
+  const MsExpr *root = place != NULL ? ms_own_place_root(place, NULL) : NULL;
+  if (!ms_own_is_name(root) || !ms_bind_of(pass->facts, root->id, binding)) return false;
+  *name = root->u.sym;
+  return true;
+}
+
+static bool holds_borrows(const Borrows *pass, const MsExpr *value) {
+  const MsTy ty = ms_facts_type(pass->facts, value->id);
+  return stored_as_borrow(pass, value) || (ty != MS_TY_NONE && ms_own_look_record(pass->program, ty));
+}
+
 /* `p` when `value` is `p.read()` of a C struct through a named `Ptr` or `ConstPtr`: the binding borrows C memory. */
 static const MsExpr *c_read_pointer(const Borrows *pass, const MsExpr *value) {
   const MsExpr *callee = value->kind == MS_E_CALL ? value->u.call.callee : NULL;
@@ -296,6 +356,11 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
   if (pointer != NULL && ms_bind_of(pass->facts, pointer->id, &source.root)) {
     source.place = pointer;
     push_pattern_borrows(pass, pattern, &source, stmt->u.bind.is_mutable, false);
+    return;
+  }
+  if (pattern != NULL && value != NULL && pattern->kind == MS_P_NAME && (value->kind == MS_E_LIST || value->kind == MS_E_MAP) &&
+      holds_borrows(pass, value) && ms_bind_of(pass->facts, pattern->id, &binding)) {
+    tie_stored(pass, binding, pattern->u.name, pattern->pos, value);
     return;
   }
   if (pattern == NULL || value == NULL || !origin_of_arg(pass, value, &source)) return;
@@ -669,6 +734,11 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   } else if (stmt->kind == MS_S_ASSIGN) {
     note_change(pass, stmt->u.assign.target, true, false, stmt->id);
     uint32_t root = 0;
+    MsName holder = 0;
+    if (stmt->u.assign.value != NULL && holds_borrows(pass, stmt->u.assign.value) &&
+        (stmt->u.assign.member_target ? holder_of(pass, stmt->u.assign.target, &root, &holder) : ms_bind_of(pass->facts, stmt->id, &root))) {
+      tie_stored(pass, root, stmt->u.assign.member_target ? holder : stmt->u.assign.name, stmt->pos, stmt->u.assign.value);
+    }
     if (!stmt->u.assign.has_compound && declared_view_call(pass, stmt->u.assign.value, false) &&
         (stmt->u.assign.member_target ||
          (ms_bind_of(pass->facts, stmt->id, &root) && !ms_bind_id_list_contains(&pass->view_vars, root)))) {
@@ -713,6 +783,19 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
         ms_facts_conversion_of(pass->facts, value->id, MS_CONV_REF) == NULL) note_change(pass, value, false, true, expr->id);
     if ((arg->flags & MS_PARAM_VAR) != 0 || (fact->callee.kind != MS_REF_TYPE && changes_c_memory(pass, expr, value, is_recv))) {
       note_change(pass, value, false, false, expr->id);
+    }
+    /* A `var` argument that can hold borrows keeps the ones this call hands it: an argument stored as a borrow,
+     * one that holds borrows, or one the callee declares `hold`. */
+    uint32_t holder = 0;
+    MsName name = 0;
+    if ((arg->flags & MS_PARAM_VAR) == 0 || !ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id)) ||
+        !holder_of(pass, value, &holder, &name)) continue;
+    for (uint32_t other = 0; other < fact->arg_count; other++) {
+      const MsExpr *given = other != index ? ms_own_call_arg_expr(expr, &fact->args[other], NULL) : NULL;
+      if (given != NULL && (fact->args[other].flags & MS_PARAM_VAR) == 0 &&
+          (holds_borrows(pass, given) || (fact->args[other].flags & MS_PARAM_HOLD) != 0)) {
+        tie_stored(pass, holder, name, expr->pos, given);
+      }
     }
   }
 }

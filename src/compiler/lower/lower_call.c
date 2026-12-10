@@ -288,18 +288,31 @@ static MirValue arg_special(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   return ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, ty);
 }
 
+/* The modes of argument `index` of `call`. A method's receiver carries its modes on the method, not in the argument list. */
+static uint8_t arg_modes(LowerFn *fn, const MsCall *call, uint32_t index) {
+  const MsMethodEntry *method = call->callee.kind == MS_REF_METHOD && index == 0 ? ms_check_method_at(fn->cx->program, call->callee.decl.module, call->callee.decl.node) : NULL;
+  return method == NULL ? call->args[index].flags
+                        : (uint8_t)((method->source->holding ? MS_PARAM_HOLD : 0) | (method->source->consuming ? MS_PARAM_MOVE : 0) | (method->source->mutating ? MS_PARAM_VAR : 0));
+}
+
 /* Whether the function or method `call` names takes argument `index` by address (`lower_held_by_address`). */
-static bool held_by_address(LowerFn *fn, const MsCall *call, uint32_t index) {
+bool fn_held_by_address(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t index) {
   const MsTyTable *types = &fn->cx->program->types;
   if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->callee_ty == MS_TY_NONE ||
       ms_ty_kind(types, call->callee_ty) != MS_TY_FUNCTION) return false;
   const MsFunc *func = ms_own_find_func(fn->cx->program, &call->callee);
-  const MsMethodEntry *method = call->callee.kind == MS_REF_METHOD && index == 0 ? ms_check_method_at(fn->cx->program, call->callee.decl.module, call->callee.decl.node) : NULL;
-  /* A method's receiver carries its modes on the method, not in the argument list. */
-  const uint8_t flags = method == NULL ? call->args[index].flags
-                        : (uint8_t)((method->source->holding ? MS_PARAM_HOLD : 0) | (method->source->consuming ? MS_PARAM_MOVE : 0) | (method->source->mutating ? MS_PARAM_VAR : 0));
-  const MsTy result = ms_ty_result(types, fn_subst(fn, call->callee_ty));
-  return func != NULL && !func->external && !func->bodiless && result != MS_TY_NONE && lower_held_by_address(fn->cx, fn_type(fn, result), flags);
+  const uint8_t flags = arg_modes(fn, call, index);
+  if (func == NULL || func->external || func->bodiless || !lower_held_by_address(true, flags)) return false;
+  const MsTy callee = fn_subst(fn, call->callee_ty), result = ms_ty_result(types, callee);
+  if (result != MS_TY_NONE && mir_ty_holds_ref(fn->cx->module, fn_type(fn, result))) return true;
+  const uint32_t declared = (uint32_t)ms_ty_param_count(types, callee), receivers = call->arg_count - declared;
+  for (uint32_t at = 0; at < call->arg_count && declared <= call->arg_count; at++) {
+    if ((arg_modes(fn, call, at) & MS_PARAM_VAR) == 0) continue;
+    const MsExpr *receiver = at < receivers && expr->u.call.callee->kind == MS_E_MEMBER ? expr->u.call.callee->u.member.left : NULL;
+    const MsTy ty = at >= receivers ? ms_ty_params(types, callee)[at - receivers].ty : receiver != NULL ? fn_subst(fn, fn_read_type(fn, receiver)) : MS_TY_NONE;
+    if (ty != MS_TY_NONE && mir_ty_holds_ref(fn->cx->module, fn_type(fn, ty))) return true;
+  }
+  return false;
 }
 
 static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirValue *out, VarSlot *slots,
@@ -335,7 +348,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       out[index] = written != NULL ? fn_var_slot(fn, written, &slots[*nslots], slots, *nslots) : MIR_NONE;
       *nslots += written != NULL;
       if (out[index] != MIR_NONE && written != NULL && slots[*nslots - 1].record == MIR_NONE && !slots[*nslots - 1].in_place && !fn_lend_writeback(fn, &slots[*nslots - 1])) return false;
-    } else if (is_wr && written != NULL && held_by_address(fn, call, index)) {
+    } else if (is_wr && written != NULL && fn_held_by_address(fn, expr, call, index)) {
       if (!fn_held_argument(fn, call, index, written, &out[index])) return false;
     } else if (is_wr) {
       const LowerWant want = fn_arg_moves(fn, expr, call, index, written) ? LW_MOVE : LW_BORROW;
