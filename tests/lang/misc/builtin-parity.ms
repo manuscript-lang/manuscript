@@ -231,7 +231,7 @@ test "map enumeration, merge, and clear preserve insertion order" {
 	)
 
 	expect_equal(observed_keys, merged.keys())?
-	expect_equal(observed_values, merged.values())?
+	expect_equal(observed_values, merged.values().clone())?
 
 	get_keys := merged.keys
 	expect_equal(get_keys(), ["a", "b", "c"])?

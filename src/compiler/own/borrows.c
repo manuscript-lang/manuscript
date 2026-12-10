@@ -553,7 +553,11 @@ static MsCode describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *
 
 static bool lends_collection(const Borrows *pass, const MsExpr *call) {
   const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  if (fact == NULL || call->u.call.callee->kind != MS_E_MEMBER || ms_own_is_fn_or_method(fact->callee.kind)) return false;
+  if (fact == NULL || call->u.call.callee->kind != MS_E_MEMBER) return false;
+  /* A function or method says so in its signature: a new collection whose elements are written as borrows. */
+  if (ms_own_is_fn_or_method(fact->callee.kind)) {
+    return !ms_ty_result_ref(&pass->program->types, fact->callee_ty) && ms_own_declared_view_result(pass->program, &fact->callee);
+  }
   const MsSpan name = ms_names_span(pass->program->names, call->u.call.callee->u.member.name);
   return ms_span_is_text(name, "keys") || ms_span_is_text(name, "values") || ms_span_is_text(name, "slice") ||
          ms_span_is_text(name, "split") || ms_span_is_text(name, "lines") || ms_span_is_text(name, "chars");

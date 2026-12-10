@@ -48,7 +48,7 @@ export fn main() Int {
 	names := names_of(m)
 	m["gamma is a longer string than inline as well"] = 300
 	print(names.sorted())
-	print(total(m.values()))
+	print(total(m.values().clone()))
 
 	var longest = 0
 	for k in m.keys() {
