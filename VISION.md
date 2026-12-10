@@ -23,7 +23,14 @@ An agent does not get a program right in one shot. It writes, checks, reads feed
 - **Fast to run** means agents do not have to hand-tune. Natural code should already be fast, because the compiler does the general work.
 - **Safe** means errors show up as compiler diagnostics, not as crashes in production.
 
-Tooling is how agents use this. `ms check` reports type and ownership errors as `cause; fix`, with machine-applicable repairs, so the agent applies the fix instead of guessing. Linting flags code that is slow or risky. `--json` output and `ms check --test` give evidence that does not depend on the agent's own claims. Native profiles show where time goes. Each tool is judged by one question: does it help an agent write correct, fast programs with fewer attempts?
+Tooling is how agents use this. It is as deterministic as we can make it: the same input gives the same answer, so agents can trust it and build on it. Agents work in tight loops. They learn by doing, and they learn from the compiler. So the tools let an agent explore the language step by step, instead of loading it all up front:
+
+- `ms check` reports type and ownership errors as `cause; fix`, with machine-applicable repairs the agent can apply instead of guessing.
+- Linting shows the right patterns and techniques for Manuscript, such as the Manuscript spelling for a habit from another language, or a faster way to write a loop. The agent learns idiomatic, fast code by hitting the lint, not by reading a manual.
+- `ms search` and `ms map` show only the part of the language or program that matters now.
+- `--json` output and `ms check --test` give evidence that does not depend on the agent's own claims. Native profiles show where time goes.
+
+Each tool is judged by one question: does it help an agent write correct, fast programs with fewer attempts?
 
 ## Why Manuscript
 
