@@ -60,7 +60,7 @@ MirValue fn_view_owner(const LowerFn *fn, MirValue value) {
 
 uint32_t fn_scope_begin(LowerFn *fn) {
   const uint32_t id = fn->next_scope++, p1 = fn->nopen > 0 ? fn->open[fn->nopen - 1] + 1 : 0;
-  (void)mir_b_emit0(&fn->b, MOP_ScopeBegin, (MirImm){.tag = MI_SCOPE, .a = id, .b = p1}, MIR_NONE);
+  (void)mir_b_emit0(&fn->b, MOP_Scope, (MirImm){.tag = MI_SCOPE, .i = MSO_BEGIN, .a = id, .b = p1}, MIR_NONE);
   uint32_t cap = fn->open_cap;
   fn->open = fn_grow(fn, fn->open, &cap, fn->nopen, sizeof(uint32_t));
   fn->open_closes = fn_grow(fn, fn->open_closes, &fn->open_cap, fn->nopen, sizeof(uint32_t));
@@ -191,7 +191,7 @@ static void emit_end(LowerFn *fn, uint32_t scope, uint32_t keep) {
     }
   }
   settle_moved_vars(fn, scope, closes_seq, true);
-  (void)mir_b_emit0(&fn->b, MOP_ScopeEnd, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE);
+  (void)mir_b_emit0(&fn->b, MOP_Scope, (MirImm){.tag = MI_SCOPE, .i = MSO_END, .a = scope, .b = 0}, MIR_NONE);
   settle_moved_vars(fn, scope, closes_seq, false);
   for (uint32_t at = 0; at < fn->nowned_vars; at++) {
     LowerOwnedVar *e = &fn->owned_vars[at];
@@ -299,7 +299,7 @@ static int fresh_in(const LowerFn *fn, const MirInstList *insts, MirValue value)
   for (size_t at = insts->len; at-- > 0;) {
     const MirInst *inst = &insts->ptr[at];
     if (mir_is_scope_mark(inst, MSM_DISOWN) && inst->nargs == 1 && inst->args[0] == value) return 0;
-    if (inst->op == MOP_ScopeOwn && inst->nargs == 1 && inst->args[0] == value) return 1;
+    if (mir_is_scope_op(inst, MSO_OWN) && inst->nargs == 1 && inst->args[0] == value) return 1;
     if (inst->res == value) {
       if (inst->op == MOP_AltNew && inst->nargs == 0) return 1; /* a case with no payload owns nothing */
       MirMode mode = MM_BORROW;
@@ -322,7 +322,7 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
   for (uint32_t blk = 0; blk < fn->b.func.blocks.len; blk++) {
     if (blk == fn->b.cur || fn->b.func.blocks.ptr[blk].term.kind == MT_RET) continue;
     const MirInstList *list = &fn->b.func.blocks.ptr[blk].insts;
-    for (size_t at = 0; at < list->len; at++) if (list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) return true;
+    for (size_t at = 0; at < list->len; at++) if (mir_is_scope_op(&list->ptr[at], MSO_OWN) && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) return true;
   }
   return false;
 }

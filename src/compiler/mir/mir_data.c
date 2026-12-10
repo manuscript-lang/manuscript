@@ -83,9 +83,9 @@ uint32_t mird_string_sym(DataCx *cx, uint32_t id) {
 
 static void visit_constant(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   MirModule *module = cx->module;
-  if (inst->op == MOP_StrLit) {
+  if (mir_lit_str(inst)) {
     (void)mird_string_sym(cx, inst->imm.a);
-  } else if (inst->op == MOP_BytesLit) {
+  } else if (mir_lit_bytes(inst)) {
     const size_t id = (size_t)inst->imm.i;
     if (id >= module->blobs.len || cx->data->blobs.ptr[id] != MIR_NONE || module->blobs.ptr[id].len == 0) return;
     const MirDataSym sym = {.name = mird_name(cx, "blob", (uint32_t)id), .size = (uint32_t)module->blobs.ptr[id].len,

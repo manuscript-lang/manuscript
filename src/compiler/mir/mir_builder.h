@@ -62,7 +62,7 @@ typedef struct MirBuilder {
   MirIdList forward;          /* by value: the value a removed trivial parameter stands for, or MIR_NONE */
   MirIdList def_block;        /* by value: block index where the instruction defining it was emitted, or MIR_NONE */
   MirIdList def_inst;         /* by value: instruction index within def_block[value] */
-  MirIdList own_block;        /* by value: a block where MOP_ScopeOwn(value) was emitted, or MIR_NONE */
+  MirIdList own_block;        /* by value: a block where an own marker was emitted, or MIR_NONE */
   uint32_t depth;
   bool failed; /* a read recursed too deep or met no definition; the function is not usable */
 } MirBuilder;
@@ -253,7 +253,7 @@ static inline void mir_b_alt_release(MirBuilder *b, MirValue v, uint32_t alt, ui
 }
 static inline MirValue mir_b_list_len(MirBuilder *b, MirValue list) { return mir_b_emit1(b, MOP_Leaf, list, mir_imm_kind(MWD_LEN), MIR_INT); }
 static inline MirValue mir_b_str_lit(MirBuilder *b, MsSpan text) {
-  return mir_b_emit0(b, MOP_StrLit, mir_imm_str(mir_add_string(b->module, text)), MIR_STR);
+  return mir_b_emit0(b, MOP_Lit, mir_imm_str(mir_add_string(b->module, text)), MIR_STR);
 }
 static inline MirValue mir_b_str_cstr(MirBuilder *b, const char *text) { return mir_b_str_lit(b, ms_span_of_text(text)); }
 static inline MirValue mir_b_not(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_Not, v, mir_imm_none(), MIR_BOOL); }

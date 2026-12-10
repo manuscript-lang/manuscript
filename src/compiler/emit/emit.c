@@ -108,7 +108,7 @@ bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     const MirRef ref = cx->data != NULL ? mir_data_shape(cx->data, (MirTy)inst->imm.a) : (MirRef){.kind = MREF_RUNTIME};
     return write_ptr_word(cx, inst->res, ref, "shape of a type the data table did not see");
   }
-  if (inst->op == MOP_StrLit) {
+  if (mir_lit_str(inst)) {
     bool is_static = false;
     uint64_t lo = 0, hi = 0;
     uint32_t id = inst->imm.a;
