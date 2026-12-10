@@ -139,7 +139,8 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     const LowerSubst subst = def_subst(cx, def, ty);
     for (size_t i = 0; i < def->fields.len; i++) {
       const MsExpr *value = decl->u.type.fields.ptr[i]->def;
-      fields[i].borrowed = decl->u.type.fields.ptr[i]->ty != NULL && decl->u.type.fields.ptr[i]->ty->is_ref;
+      /* A `&` field that is a pointer owns nothing by its type; one that is a view is marked so here. */
+      fields[i].borrowed = decl->u.type.fields.ptr[i]->ty != NULL && decl->u.type.fields.ptr[i]->ty->is_ref && mir_ty_data(cx->module, fields[i].ty)->kind != MK_REF;
       if (value != NULL) {
         fields[i].default_fn1 = 1 + lower_field_default(cx, cx->program->symbols.ptr[def->symbol].module, value,
                                                         fields[i].ty, result, &subst);
@@ -978,7 +979,7 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     }
     case MS_CONV_FUNCTION_VALUE: return fn_adapt_function(fn, value, fn_type(fn, conv->to), conv->to);
     case MS_CONV_UINT_INDEX: return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
-    case MS_CONV_DEREF: return mir_b_load(&fn->b, value, fn_type(fn, conv->to));
+    case MS_CONV_DEREF: return fn_val_kind(fn, value) == MK_REF ? mir_b_load(&fn->b, value, fn_type(fn, conv->to)) : value; /* a borrow of a text or interface is that value */
     default: return fn_fail_val(fn, "this conversion (kind %d) is not lowered yet", (int)conv->kind);
   }
 }

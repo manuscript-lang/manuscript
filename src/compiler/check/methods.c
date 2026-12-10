@@ -505,6 +505,10 @@ bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const
     return true;
   }
   if (!ms_ty_has_variable(types, pattern)) return pattern == actual;
+  /* A borrow `&T` against a type that is none: the value a borrow would be taken of, or a text or interface,
+   * whose borrow is the type itself. */
+  const MsTy held = ms_ty_unref(types, pattern);
+  if (held != pattern && ms_ty_unref(types, actual) == actual) return ms_check_unify_ext(types, held, actual, vars, count, bound, tolerant);
   const MsTyRow *want = ms_ty_row(types, pattern), *have = ms_ty_row(types, actual);
   if (want->id != have->id || want->kind != have->kind || want->arg_count != have->arg_count ||
       want->param_count != have->param_count || (!tolerant && want->result_ref != have->result_ref)) return false;

@@ -146,7 +146,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   if (data->kind != MK_TYPE) return fn_fail_val(fn, "a field is read from a record (found MIR kind %d)", (int)data->kind);
   if (fn->cx->module->type_defs.ptr[data->id].c_union) return fn_c_union_get(fn, base, fn_node_ty(fn, expr->id));
   const MirValue field = fn_emit1(fn, MOP_TypeGet, base, mir_imm_field(data->id, ref->index),
-                                  late.kind == MS_REF_FIELD ? fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty : fn_node_ty(fn, expr->id));
+                                  fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty);
   const bool taken_at_last = taking && (fn_is_last(fn, expr->id) || left->kind == MS_E_CALL || left->kind == MS_E_BINARY);
   const bool moves = fn->placing_member != expr && (ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || taken_at_last) && (leaves || fn_val_drops(fn, field) || ms_check_holds_resource(fn->cx->program, member_ty));
   if (moves && !leaves && fn_move_field(fn, expr, ref->index)) return fn_val_drops(fn, field) ? fn_move_out(fn, field, fn_val_ty(fn, field)) : field;
@@ -269,6 +269,10 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   MirValue obj;
   if (fn_object_binary(fn, op, left, right, &obj)) return obj;
   const uint8_t kind = fn_ty_data(fn, operand)->kind;
+  if (kind == MK_REF) { /* two stored borrows compare as the values behind them */
+    const MirTy held = fn_ty_data(fn, operand)->elem;
+    return fn_compare_values(fn, op, mir_b_load(&fn->b, left, held), mir_b_load(&fn->b, right, held));
+  }
   if (kind == MK_ARRAY && (op == MS_B_EQ || op == MS_B_NE)) {
     const MirValue same = fn_array_equal(fn, left, right, operand);
     return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
@@ -775,6 +779,15 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
 
 MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   for (uint32_t at = 0; at < fn->npresolved; at++) if (fn->presolved[at].expr == expr) return fn->presolved[at].value;
+  /* Stored as a borrow where the borrow is a pointer here: a borrow of a text or interface is the value itself. */
   const MsConversion *stored = fn_conversion(fn, expr, MS_CONV_REF);
+  if (stored != NULL && fn_ty_data(fn, fn_type(fn, stored->to))->kind != MK_REF) {
+    const MirValue value = expr_until(fn, expr, LW_BORROW, stored);
+    const uint8_t kind = value != MIR_NONE ? fn_val_kind(fn, value) : MK_VOID;
+    if (value == MIR_NONE || fn_fresh_owner(fn, value)) return value;
+    /* A text or bytes value has a form that owns nothing; an interface value has none, so it is copied. */
+    if (kind == MK_STR || kind == MK_BYTES) return fn_runtime_call(fn, fn_rt_name(fn, kind == MK_STR ? "msrt_string_borrow" : "msrt_bytes_borrow"), &value, 1, fn_val_ty(fn, value));
+    return fn_drops(fn, fn_val_ty(fn, value)) ? fn_clone(fn, value, fn_val_ty(fn, value)) : value;
+  }
   return stored != NULL ? stored_borrow(fn, expr, stored) : expr_until(fn, expr, want, NULL);
 }

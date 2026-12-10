@@ -508,6 +508,7 @@ void msrt_list_sort_ints(MsList *v, int64_t desc) {
 /* ---- Bytes and BytesBuilder natives ---- */
 
 void msrt_bytes_copy(const MsBytes *b, MsBytes *out) { *out = ms_bytes_from_span(ms_bytes_span(b)); }
+void msrt_bytes_borrow(const MsBytes *b, MsBytes *out) { *out = ms_bytes_view(ms_bytes_span(b)); }
 const uint8_t *msrt_bytes_data(const MsBytes *b) { return b->ptr; }
 void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
 void msrt_bytesbuilder_reserve(MsBytes *b, int64_t extra) {

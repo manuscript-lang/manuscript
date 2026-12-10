@@ -53,6 +53,8 @@ void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *
 int64_t msrt_string_hash(const MsString *s);
 uint8_t msrt_string_eq(const MsString *a, const MsString *b);
 int64_t msrt_string_compare(const MsString *a, const MsString *b);
+/* A view of all of `s`: it owns nothing, and `s` must outlive it. */
+void msrt_string_borrow(const MsString *s, MsString *out);
 void msrt_string_trim_by(const MsString *s, bool at_start, bool at_end, MsString *out);
 uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
 uint8_t msrt_string_ends_with(const MsString *a, const MsString *v);

@@ -102,7 +102,10 @@ static bool read_path(LowerFn *fn, const MsExpr **fields, uint32_t count, MirVal
   for (uint32_t i = 0; i < count; i++) {
     const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, values[i]));
     if (data->kind != MK_TYPE) return false;
-    values[i + 1] = mir_b_type_get(&fn->b, values[i], data->id, ms_facts_ref(fn->facts, fields[i]->id)->index, fn_node_ty(fn, fields[i]->id));
+    const uint32_t at = ms_facts_ref(fn->facts, fields[i]->id)->index;
+    const MirTy held = fn->cx->module->type_defs.ptr[data->id].fields[at].ty;
+    values[i + 1] = mir_b_type_get(&fn->b, values[i], data->id, at, held);
+    if (fn_ty_data(fn, held)->kind == MK_REF) values[i + 1] = mir_b_load(&fn->b, values[i + 1], fn_ty_data(fn, held)->elem); /* a borrow field: the value behind it */
   }
   return true;
 }
@@ -223,7 +226,7 @@ static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value)
   mir_b_disown(&fn->b, slot);
   const MirValue rec = mir_b_load_or_take(&fn->b, slot, rty, drops);
   const uint32_t id = fn_ty_data(fn, rty)->id;
-  *value = mir_b_type_get(&fn->b, rec, id, ref->index, fn_type(fn, checked));
+  *value = mir_b_type_get(&fn->b, rec, id, ref->index, fn->cx->module->type_defs.ptr[id].fields[ref->index].ty);
   const MirImm mask = fn_close_rest(fn, expr, rec, id, ref->index);
   if (drops) (void)mir_b_emit1(&fn->b, MOP_Release, rec, mask, MIR_NONE);
   return true;
