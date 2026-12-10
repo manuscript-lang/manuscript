@@ -197,7 +197,8 @@ typedef struct LowerFn {
   uint32_t native_moves, update_thunk, bind_scope, nloops, loops_cap, nc_writebacks;
   bool keeps_scoped, default_has_self, has_last_receiver, read_moves, failed, returns_view, returns_borrow;
   bool decl_void, terminated, leaving, temps, temps_keep;
-  bool place; /* lowering the place form of a function (`LowerTarget.place`) */
+  bool place; /* lowering a function that returns an address (`LowerTarget.place`) */
+  bool place_nullable; /* ...whose result is `&T?`: the address, or a null one for `null` */
   LowerTaken held[LOWER_MAX_ARGS]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
   uint32_t nheld;
 } LowerFn;
@@ -514,8 +515,8 @@ static inline const MsExpr *fn_place_root(const MsExpr *e, bool index, bool unwr
  * each `hold` parameter arrives as an address and the result is an address. Its body is lowered once, in that
  * form. A call that only reads goes through the function's reader, a generated adapter that puts each held
  * argument in a slot, calls the function and loads the part. */
-static inline bool lower_target_place(const LowerTarget *t) {
-  return t->func != NULL && !t->entry && t->func->result != NULL && t->func->result->is_ref && ms_func_has_body(t->func);
+static inline MsPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
+  return t->func == NULL || t->entry ? MS_PLACE_NONE : ms_own_place_result(cx->program, t->func);
 }
 static inline bool fn_borrows_var_field(const LowerFn *fn, const MsStmt *stmt) {
   return stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_MEMBER &&

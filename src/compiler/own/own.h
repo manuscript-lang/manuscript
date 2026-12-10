@@ -59,6 +59,11 @@ MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *fact
 const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref);
 /* Whether the borrowing call `call` names a real part of its held arguments, so that it can be changed in place
  * when those arguments are `var` places (places.c). */
+/* How a function written with a body gives its borrowed result: not as an address, as the address of the part
+ * (`&T`), or as that address or a null one (`&T?`). */
+typedef enum MsPlaceResult { MS_PLACE_NONE, MS_PLACE_PART, MS_PLACE_NULLABLE } MsPlaceResult;
+MsPlaceResult ms_own_place_result(const MsCheckProgram *program, const MsFunc *func);
+MsPlaceResult ms_own_call_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 bool ms_own_call_is_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 
 #endif
