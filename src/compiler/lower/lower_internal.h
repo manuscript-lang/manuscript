@@ -433,7 +433,10 @@ bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee);
 MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr);
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
-MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value);
+MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop);
+static inline MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) { return fn_convert_until(fn, expr, value, NULL); }
+/* The conversion of `kind` the checker recorded on `expr`, or NULL. */
+const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind);
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr);
 bool fn_for(LowerFn *fn, const MsStmt *stmt);
 MirValue fn_text(LowerFn *fn, const MsExpr *expr);

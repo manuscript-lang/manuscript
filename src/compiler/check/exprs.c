@@ -719,6 +719,8 @@ MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTy read = ms_ty_unref(&body->program->types, ty);
   if (read != ty) {
     ms_facts_add_conversion(body->facts, &(MsConversion){expr->id, MS_CONV_DEREF, ty, read});
+    /* The node's type is what a reader gets; a narrowed name keeps its declared type, as narrowing left it. */
+    if (expr->kind != MS_E_NAME || !body_use_is_narrowed(body, expr)) body_set_type(body, expr->id, read);
     ty = read;
   }
   body_convert(body, expr, ty, expected);

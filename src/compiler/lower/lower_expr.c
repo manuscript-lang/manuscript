@@ -745,14 +745,36 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   return fn_implicit_clone(fn, value, true);
 }
 
-MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
-  for (uint32_t at = 0; at < fn->npresolved; at++) if (fn->presolved[at].expr == expr) return fn->presolved[at].value;
+/* The value of `expr` before the conversion `stop`, or after them all when `stop` is NULL. */
+static MirValue expr_until(LowerFn *fn, const MsExpr *expr, LowerWant want, const MsConversion *stop) {
   const MirValue made = expr_value(fn, expr, want);
   if (expr->kind == MS_E_CALL || ((expr->kind == MS_E_BINARY || expr->kind == MS_E_UNARY) && fn_made_by_call(fn, made))) fn_unwind_site(fn, made);
   else if (made != MIR_NONE) fn_fault_site(fn, made);
   const MirValue value = take_ownership(fn, expr, made, want);
   fn->read_moves = want == LW_MOVE;
-  const MirValue converted = fn_convert(fn, expr, value);
+  const MirValue converted = fn_convert_until(fn, expr, value, stop);
   fn->read_moves = false;
   return converted;
+}
+
+/* `expr` stored as a borrow (MS_CONV_REF): the address of the place it names. A borrow read out of one store and
+ * put in another is the same address; anything else that is no place only lives for the call it is passed to. */
+static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversion *stored) {
+  const MirTy to = fn_type(fn, stored->to);
+  const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
+  if (read != NULL && fn_type(fn, read->from) == to) return expr_until(fn, expr, LW_BORROW, read);
+  MirValue addr = MIR_NONE;
+  if (!fn_borrow_address(fn, expr, &addr)) {
+    if (fn->failed) return MIR_NONE;
+    const MirValue value = expr_until(fn, expr, LW_BORROW, stored);
+    if (value == MIR_NONE) return MIR_NONE;
+    addr = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
+  }
+  return mir_b_emit1(&fn->b, MOP_Conv, addr, mir_imm_none(), to);
+}
+
+MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
+  for (uint32_t at = 0; at < fn->npresolved; at++) if (fn->presolved[at].expr == expr) return fn->presolved[at].value;
+  const MsConversion *stored = fn_conversion(fn, expr, MS_CONV_REF);
+  return stored != NULL ? stored_borrow(fn, expr, stored) : expr_until(fn, expr, want, NULL);
 }

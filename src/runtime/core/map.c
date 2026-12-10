@@ -95,6 +95,19 @@ uint8_t msrt_map_entry_ptrs(const MsMap *m, const MsTypeDesc *kd, const MsTypeDe
   return 1;
 }
 
+uint64_t msrt_map_slots(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+  (void)kd, (void)vd;
+  return m->used;
+}
+
+uint8_t msrt_map_key_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot, const uint8_t **out) {
+  return slot <= INT64_MAX && msrt_map_entry_ptrs(m, kd, vd, (int64_t)slot, out, NULL);
+}
+uint8_t msrt_map_value_at(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint64_t slot, const uint8_t **out) {
+  const uint8_t *key = NULL;
+  return slot <= INT64_MAX && msrt_map_entry_ptrs(m, kd, vd, (int64_t)slot, &key, out);
+}
+
 void msrt_map_add(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val) {
   ms_map_insert(m, ms_map_key_desc(m, kd), vd, key, val);
 }

@@ -187,7 +187,7 @@ bool mir_is_str_like(const MirLayouts *layouts, MirTy ty) {
 bool mir_opt_is_nullable(MirLayouts *layouts, MirTy inner) {
   if (mir_layouts_opt_boxed(layouts, inner)) return true;
   const MirTyData *data = mir_ty_data(layouts->module, inner);
-  return data->kind == MK_PTR || data->kind == MK_FN || (data->kind == MK_OBJ && !layout_is_map_or_set(data));
+  return data->kind == MK_PTR || data->kind == MK_REF || data->kind == MK_FN || (data->kind == MK_OBJ && !layout_is_map_or_set(data));
 }
 
 MsSpan mir_leaves(MirLayouts *layouts, MirTy ty) { return mir_shape(layouts, ty)->leaves; }
@@ -358,7 +358,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   case MK_VOID: return plain_shape(ms_span_of(one_word, 0));
   case MK_STR: case MK_IFACE: return plain_shape(ms_span_of(words, 2));
   case MK_BYTES: case MK_LIST: return plain_shape(ms_span_of(words, 3));
-  case MK_FN: case MK_ARRAY: return plain_shape(one_word_span());
+  case MK_FN: case MK_ARRAY: case MK_REF: return plain_shape(one_word_span());
   case MK_OBJ: return plain_shape(ms_span_of(words, layout_is_map_or_set(data) ? MIR_MAP_WORDS : 1));
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_PTR:
@@ -528,7 +528,7 @@ bool mir_rt_direct(const MirModule *module, MirLayouts *layouts, MirTy ty) {
   switch ((MirTyKind)data->kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT:
-  case MK_FLOAT32: case MK_PTR: case MK_FN: case MK_IFACE: return true;
+  case MK_FLOAT32: case MK_PTR: case MK_REF: case MK_FN: case MK_IFACE: return true;
   case MK_OBJ: return data->obj_class != MIR_OBJ_COLLECTION;
   case MK_ALT: {
     if (!data->is_opt) return false;

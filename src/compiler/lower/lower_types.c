@@ -303,6 +303,7 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
   if (builtin == MS_BUILTIN_List && kind == MS_TY_TYPE)
     return mir_ty_list(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
   if (builtin == MS_BUILTIN_Bytes && kind == MS_TY_NATIVE) return MIR_BYTES;
+  if (builtin == MS_BUILTIN_Ref) return mir_ty_ref(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
   switch (kind) {
     case MS_TY_PRIMITIVE: return primitive(builtin);
     case MS_TY_TYPE: return lower_record(cx, ty);
@@ -977,21 +978,29 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     }
     case MS_CONV_FUNCTION_VALUE: return fn_adapt_function(fn, value, fn_type(fn, conv->to), conv->to);
     case MS_CONV_UINT_INDEX: return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
+    case MS_CONV_DEREF: return mir_b_load(&fn->b, value, fn_type(fn, conv->to));
     default: return fn_fail_val(fn, "this conversion (kind %d) is not lowered yet", (int)conv->kind);
   }
 }
 
-MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) {
-  const MsConversion *conv = find_conversion(fn->facts, expr->id);
+const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind) {
+  const MsConversion *conv = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
+  for (; conv != NULL && conv < end && conv->node == expr->id; conv++) if (conv->kind == kind) return conv;
+  return NULL;
+}
+
+MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop) {
+  const MsConversion *conv = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
   if (conv == NULL || value == MIR_NONE) return value;
-  value = apply_conversion(fn, expr, conv, value);
-  const MsConversion *next = conv + 1, *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
-  if (conv->kind == MS_CONV_NARROW && next < end && next->node == expr->id && value != MIR_NONE)
-    value = apply_conversion(fn, expr, next, value);
+  const bool chain = conv->kind == MS_CONV_NARROW || conv->kind == MS_CONV_DEREF; /* a read first, then what its reader needs */
+  for (const MsConversion *at = conv; at < end && at->node == expr->id && at != stop && value != MIR_NONE && (at == conv || chain); at++)
+    value = apply_conversion(fn, expr, at, value);
   return value;
 }
 
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr) {
   const MsConversion *conv = find_conversion(fn->facts, expr->id);
-  return conv != NULL && conv->kind == MS_CONV_NARROW ? conv->to : ms_facts_type(fn->facts, expr->id);
+  if (conv == NULL || conv->kind != MS_CONV_NARROW) return ms_facts_type(fn->facts, expr->id);
+  const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
+  return read != NULL ? read->to : conv->to;
 }

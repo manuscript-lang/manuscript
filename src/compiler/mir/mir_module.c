@@ -322,7 +322,7 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   switch ((MirTyKind)kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32:
-  case MK_PTR: return 1;
+  case MK_PTR: case MK_REF: return 1;
   case MK_STR: case MK_BYTES: case MK_LIST: case MK_OBJ: case MK_FN: case MK_IFACE: return 2;
   case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
   }
@@ -369,6 +369,7 @@ bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out) {
 }
 
 MirTy mir_ty_list(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_LIST, .elem = elem}); }
+MirTy mir_ty_ref(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_REF, .elem = elem}); }
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len) {
   return mir_ty_intern(module, &(MirTyData){.kind = MK_ARRAY, .elem = elem, .id = len});
 }
@@ -523,7 +524,7 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   const MirTyData *data = mir_ty_data(module, ty);
   switch ((MirTyKind)data->kind) {
   case MK_FN: case MK_IFACE: return false;
-  case MK_PTR: return allow_ptr;
+  case MK_PTR: case MK_REF: return allow_ptr;
   case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
   case MK_ARRAY: return false; /* frame or heap storage the value only points to */
   case MK_LIST: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);

@@ -58,7 +58,8 @@ typedef enum MirTyKind {
   MK_OBJ,   /* name, args: a runtime object such as Map[K, V] */
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
   MK_IFACE, /* id: an interface declaration */
-  MK_ARRAY  /* elem, id: the length. One pointer word to inline storage the front end allocates (a frame Slot) */
+  MK_ARRAY, /* elem, id: the length. One pointer word to inline storage the front end allocates (a frame Slot) */
+  MK_REF    /* elem: a stored borrow `&T`. One pointer word, the address of an `elem` some other place owns */
 } MirTyKind;
 
 /* What a runtime object is, derived from its name when its type is made: a handle is one shared word; a
@@ -73,7 +74,7 @@ typedef struct MirTyData {
   bool is_opt;              /* MK_ALT: the alternative is `elem?` (MSTD_OPTION), and elem is its payload type */
   _Atomic uint8_t drop_cache; /* 0 = unknown, 1 = no drop, 2 = needs drop */
   uint32_t id;              /* MK_TYPE, MK_ALT, MK_IFACE */
-  MirTy elem;               /* MK_LIST, MK_ARRAY, an optional MK_ALT; the result of MK_FN */
+  MirTy elem;               /* MK_LIST, MK_ARRAY, MK_REF, an optional MK_ALT; the result of MK_FN */
   MsName name;              /* MK_OBJ: the runtime's name */
   const MirTy *args;        /* MK_OBJ, MK_FN: in the module arena */
   uint32_t nargs;
@@ -688,6 +689,7 @@ MirTy mir_ty_intern(MirModule *module, const MirTyData *data);
 MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out);
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
+MirTy mir_ty_ref(MirModule *module, MirTy elem);
 /* The type `elem?`: an alternative with std MSTD_OPTION, made on first use. */
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
 /* The type `elem?` when the module has one (nothing is added). */

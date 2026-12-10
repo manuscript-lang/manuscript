@@ -447,6 +447,12 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
       ok = fn_bind_closing(fn, binding->local, ms_ty_args(types, list)[0], item, false);
     } else {
       const uint32_t local = binding->local;
+      /* An element that is a stored borrow: the name is the value at that address, which something else owns. */
+      const MirTyData *held = fn_ty_data(fn, src.elem);
+      if (held->kind == MK_REF) {
+        if (fn->local_owns != NULL && local < fn->nvars && fn_drops(fn, held->elem)) fn->local_owns[local] = 2;
+        if (!fn_bind_address(fn, local, held->elem, item)) mir_b_def_var(&fn->b, fn_local(fn, local, held->elem), mir_b_load(&fn->b, item, held->elem));
+      } else {
       if (!map_ok && fn->local_owns != NULL && local < fn->nvars && fn_drops(fn, src.elem)) fn->local_owns[local] = (src.cursor || src.split) ? 1 : 2;
       if (src.cursor && local < fn->nvars && fn->vars[local] == 0 && fn_drops(fn, src.elem)) fn->vars[local] = mir_b_declare_single(&fn->b, src.elem, MM_BORROW) + 1;
       /* In a function that returns an address, an element of a list that outlives the call is named by its
@@ -454,6 +460,7 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
       const bool part = fn->place && !map_ok && !src.cursor && !src.range && !src.chars && !src.split && src.list != MIR_NONE && fn_names_outer_part(fn, iter) &&
                         fn_bind_address(fn, local, src.elem, mir_b_emit2(&fn->b, MOP_ListAddrU, src.list, mir_b_use_var(&fn->b, index), mir_imm_none(), MIR_PTR));
       if (!part) mir_b_def_var(&fn->b, fn_local(fn, local, src.elem), item);
+      }
     }
   }
   if (ok) ok = fn_stmts(fn, stmt->u.each.body);

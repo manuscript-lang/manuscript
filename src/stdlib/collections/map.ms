@@ -1,6 +1,24 @@
+// ms: allow_effect ffi
+
 // A mutable key-value collection that remembers insertion order. Keys use their
 // `Hashable` implementation to decide equality.
+import (
+	Ptr from "@std/c.ms",
+
+	raw_view from "@std/internal/raw.ms",
+)
+
 export extern type Map[T Hashable, U]
+
+// The entry slots a map has, live or removed: the range `msrt_map_key_at` and
+// `msrt_map_value_at` take.
+extern fn msrt_map_slots[K Hashable, V](hold map Map[K, V]) UInt
+
+// Where the key of the entry in `slot` lives, or null when that entry was removed.
+extern fn msrt_map_key_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[K]?
+
+// Where the value of the entry in `slot` lives, or null when that entry was removed.
+extern fn msrt_map_value_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[V]?
 
 // Makes room for `extra` more entries beyond the current length, so adding them does
 // not rehash. The entries are unchanged; `extra` of zero or below does nothing.
@@ -81,7 +99,16 @@ fn var Map[T, U].clear() Void { ... }
 
 // Returns a new list that borrows each key, in insertion order: no key is copied, and
 // the map cannot change until the list's last use. Use `.clone()` to keep the keys.
-fn hold Map[T, U].keys() List[&T] { ... }
+fn hold Map[T, U].keys() List[&T] {
+	var out List[&T] = []
+	for slot in 0..msrt_map_slots(self) {
+		key := msrt_map_key_at(self, slot)
+		if key != null {
+			out.append(raw_view[T](key))
+		}
+	}
+	return out
+}
 
 // Calls `operation(key, value)` for each entry in insertion order.
 // A callback that takes `value` as `var` changes it in place, and the receiver must
@@ -192,7 +219,16 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 // Returns a new list that borrows each value, in insertion order: no value is copied,
 // and the map cannot change until the list's last use. Use `.clone()` to keep the
 // values.
-fn hold Map[T Hashable, U].values() List[&U] { ... }
+fn hold Map[T Hashable, U].values() List[&U] {
+	var out List[&U] = []
+	for slot in 0..msrt_map_slots(self) {
+		value := msrt_map_value_at(self, slot)
+		if value != null {
+			out.append(raw_view[U](value))
+		}
+	}
+	return out
+}
 
 // Returns a new list of `MapEntry` records in insertion order. Each record holds a copy
 // of its key and value.
