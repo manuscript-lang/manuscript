@@ -137,23 +137,14 @@ export extern fn msrt_list_pop[T](var list List[T]) T?
 
 // Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
 // caller;
-// `msrt_list_insert_check` is called first.
+// the compiler checks `index` first.
 export extern fn msrt_list_insert[T](var list List[T], index UInt, move value T) Void
-
-// Whether `index` can take an insert into a list of `length` elements; faults when not.
-extern fn msrt_list_insert_check(length, index UInt) Void
 
 // Replaces the element at `index` of `list` with `value`, which `list` takes.
 export extern fn msrt_list_set[T](var list List[T], index UInt, move value T) Void
 
-// Whether `index` is inside a list of `length` elements; faults when not.
-extern fn msrt_list_set_check(length, index UInt) Void
-
 // Replaces the element at `index` of `list` with `value` and returns the old element.
 export extern fn msrt_list_replace[T](var list List[T], index UInt, move value T) T
-
-// As `msrt_list_set_check`, for `replace`.
-extern fn msrt_list_replace_check(length, index UInt) Void
 
 // Replaces `count` elements of `list` from `start` with those of `replacement`, which
 // the call consumes.

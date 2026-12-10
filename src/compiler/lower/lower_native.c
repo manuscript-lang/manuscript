@@ -342,13 +342,24 @@ static bool list_edit_put(LowerFn *fn, const ListEdit *ed, MirValue updated) {
   return mir_b_put(&fn->b, ed->slot, updated), true;
 }
 
-static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
+/* `forget` are values the call would have taken: the fault gives them back to their slots so unwinding closes them. */
+static MirValue checked_index_forgetting(LowerFn *fn, MirValue index, MirValue length, int64_t kind, const LowerTaken *forget, uint32_t nforget) {
   if (fn_val_ty(fn, index) == MIR_UINT64) index = mir_b_emit1(&fn->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
-  const MirBlock hit = lower_branch_fail(&fn->b, mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(MCC_ULT), MIR_BOOL), false, false);
+  /* kind 0 is `insert`, which may also name the place after the last element */
+  const MirBlock hit = lower_branch_fail(&fn->b, mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(kind == 0 ? MCC_ULE : MCC_ULT), MIR_BOOL), false, false);
   (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
+  for (uint32_t i = 0; i < nforget; i++) {
+    mir_b_store(&fn->b, forget[i].slot, forget[i].value);
+    mir_b_disown(&fn->b, forget[i].value);
+    mir_b_forget(&fn->b, forget[i].value);
+  }
   fn_unwind_exit(fn);
   mir_b_switch_to(&fn->b, hit);
   return index;
+}
+
+static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
+  return checked_index_forgetting(fn, index, length, kind, NULL, 0);
 }
 
 static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName name, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out) {
@@ -445,15 +456,21 @@ static MsName native_check_of(LowerFn *fn, MsName name) {
   return lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, check), true) != NULL ? check : 0;
 }
 
+/* The `msrt_post_list_index` kind of the bounds fault `List.insert`, `set` or `replace` raise, or -1 for another native. */
+static int64_t index_check_kind(LowerFn *fn, MsName name) {
+  MsSpan s = ms_names_span(&fn->cx->module->names, name);
+  if (s.len > 5 && ms_span_is_text(ms_span_of(s.ptr + s.len - 5, 5), "_take")) s.len -= 5;
+  if (ms_span_is_text(s, "msrt_list_insert")) return 0;
+  if (ms_span_is_text(s, "msrt_list_set")) return 2;
+  return ms_span_is_text(s, "msrt_list_replace") ? 4 : -1;
+}
+
 static void native_precheck(LowerFn *fn, MsName name, MsTy owner, uint32_t argc, const MirValue *args) {
   if (argc < 2 || !ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List) ||
       !fn_drops(fn, fn_ty_data(fn, fn_val_ty(fn, args[0]))->elem)) return;
-  const MsName check = native_check_of(fn, name);
-  if (check == 0) return;
-  MirValue checked[4] = {mir_b_list_len(&fn->b, args[0])};
-  uint32_t count = 1;
-  for (uint32_t at = 1; at < argc && count < 4; at++) if (fn_val_ty(fn, args[at]) == MIR_INT || fn_val_ty(fn, args[at]) == MIR_UINT64) checked[count++] = args[at];
-  (void)fn_runtime_call(fn, check, checked, count, MIR_VOID);
+  const int64_t kind = index_check_kind(fn, name);
+  const MsName check = kind >= 0 ? 0 : native_check_of(fn, name);
+  if (kind < 0 && check == 0) return;
   LowerTaken taken[LOWER_MAX_ARGS];
   uint32_t ntaken = 0;
   for (uint32_t at = 1; at < argc && ntaken < LOWER_MAX_ARGS; at++) {
@@ -461,7 +478,15 @@ static void native_precheck(LowerFn *fn, MsName name, MsTy owner, uint32_t argc,
     const MirInst *inst = mir_b_def_inst(&fn->b, args[at], &blk);
     if (inst != NULL && blk == fn->b.cur && (MirOp)inst->op == MOP_Take) taken[ntaken++] = (LowerTaken){inst->args[0], args[at]};
   }
-  fn_unwind_site_forgetting(fn, MIR_NONE, taken, ntaken);
+  MirValue checked[4] = {mir_b_list_len(&fn->b, args[0])};
+  uint32_t count = 1;
+  for (uint32_t at = 1; at < argc && count < 4; at++) if (fn_val_ty(fn, args[at]) == MIR_INT || fn_val_ty(fn, args[at]) == MIR_UINT64) checked[count++] = args[at];
+  if (kind >= 0) {
+    (void)checked_index_forgetting(fn, checked[1], checked[0], kind, taken, ntaken);
+  } else {
+    (void)fn_runtime_call(fn, check, checked, count, MIR_VOID);
+    fn_unwind_site_forgetting(fn, MIR_NONE, taken, ntaken);
+  }
   __builtin_memcpy(fn->held, taken, ntaken * sizeof taken[0]);
   fn->nheld = ntaken; /* until the call is built, a fault reading the receiver gives them back too */
 }
