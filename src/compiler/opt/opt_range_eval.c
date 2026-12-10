@@ -229,7 +229,7 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
     *out = rg_is_point(c) ? (c.lo != 0 ? x : y) : rg_join(x, y);
     return true;
   case MOP_Leaf:
-    if (!mir_word_is(inst, MWD_LEN)) return false;
+    if (!mir_word_is(inst, MWD_LEN)) { *out = top; return true; }
     *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len;
     return true;
   case MOP_StrBytes: *out = len; return true;
