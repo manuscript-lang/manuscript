@@ -35,6 +35,9 @@ typedef struct MsNeedle {
   bool prepared;
 } MsNeedle;
 
+/* The index of the rarest byte of a needle of two or more bytes (the one ms_needle_for keeps). */
+size_t ms_rare_index(const uint8_t *needle, size_t m);
+
 /* A non-empty pattern to be searched for in a text of text_len bytes. */
 MsNeedle ms_needle_for(MsSpan pattern, size_t text_len);
 

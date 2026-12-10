@@ -540,6 +540,18 @@ int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) {
   const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
   return at == SIZE_MAX ? -1 : (int64_t)at;
 }
+int64_t msrt_bytes_rare(const MsBytes *needle) {
+  return needle->len < 2 ? -1 : (int64_t)ms_rare_index(needle->ptr, needle->len);
+}
+int64_t msrt_bytes_find_from(const MsBytes *b, const MsBytes *v, int64_t start, int64_t rare) {
+  if (start < 0 || (uint64_t)start > b->len) return -1;
+  const uint8_t *hay = b->ptr + start;
+  const size_t n = b->len - (size_t)start;
+  const size_t at = rare < 0 || v->len < 2 ? ms_find(hay, n, v->ptr, v->len)
+                                           : ms_needle_find(&(MsNeedle){ms_span_of(v->ptr, v->len), (size_t)rare, true},
+                                                            ms_span_of(hay, n));
+  return at == SIZE_MAX ? -1 : start + (int64_t)at;
+}
 int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
   const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len);
   return at == SIZE_MAX ? -1 : (int64_t)at;

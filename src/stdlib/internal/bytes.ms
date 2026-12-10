@@ -21,8 +21,15 @@ export extern fn msrt_float32_to_bits(value Float) Int
 // The C library's byte comparison: zero when the first `count` bytes of both are equal.
 export extern fn memcmp(left, right ConstPtr[UInt8], count UInt) CInt
 
-// The first offset of `needle` in `hay`, or -1; an empty needle matches at 0.
-export extern fn msrt_bytes_find(hay, needle Bytes) Int
+// The first offset of `needle` in `hay` at or after `start`, or -1; an empty needle
+// matches at `start`, and a `start` past the end finds nothing. `rare` is -1 or the
+// result of `msrt_bytes_rare(needle)`, which a loop that searches again and again for
+// one needle computes once.
+export extern fn msrt_bytes_find_from(hay, needle Bytes, start, rare Int) Int
+
+// The index of the needle's rarest byte, which speeds up long searches, or -1 for a
+// needle shorter than two bytes.
+export extern fn msrt_bytes_rare(needle Bytes) Int
 
 // The last offset of `needle` in `hay`, or -1; an empty needle matches at the length.
 export extern fn msrt_bytes_rfind(hay, needle Bytes) Int

@@ -116,8 +116,6 @@ interface StringOperations {
 	// Returns the Unicode scalar value that starts at byte `offset`. An offset outside
 	// the text or inside a scalar returns `default`, and without one raises a fault.
 	fn scalar_at(offset UInt, default Int?) Int
-	// Counts non-overlapping occurrences; an empty part counts the scalars plus one.
-	fn count(part String) UInt
 	hold fn trim_start() &String  // Removes Unicode whitespace at the start; borrows the receiver.
 	hold fn trim_end() &String  // Removes Unicode whitespace at the end; borrows the receiver.
 	/*

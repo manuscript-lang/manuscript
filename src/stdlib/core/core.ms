@@ -593,9 +593,6 @@ extern fn msrt_string_scalar_length(hold s String) UInt
 // Whether `v` occurs in `a`.
 extern fn msrt_string_contains(hold a, v String) Bool
 
-// How many times `v` occurs in `a`, without overlap.
-extern fn msrt_string_count(hold a, v String) UInt
-
 // The elements of `list` from `start` up to `end`, borrowed from it; a bad range is an
 // error.
 extern fn msrt_list_slice_view[T](hold list List[T], start, end UInt) &List[T]!

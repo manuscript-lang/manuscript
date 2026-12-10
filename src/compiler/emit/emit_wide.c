@@ -30,6 +30,31 @@ const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
     wide[v] = v < func->values.len && emit_leaves(cx, func->values.ptr[v]).len > cx->wide_leaves;
     any = any || wide[v];
   }
+  /* A value a runtime call in a later block borrows by address (a loop that searches the same text) is written to its
+   * cell once, where it is made, and the call is given the cell: rebuilt before the call, it is stored every time. */
+  MirBlock *made_in = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, count);
+  for (size_t v = 0; v < count; v++) made_in[v] = MIR_NONE;
+  for (uint32_t b = 0; b < func->blocks.len; b++) {
+    const MirBlockData *data = &func->blocks.ptr[b];
+    for (uint32_t i = 0; i < data->insts.len; i++) {
+      const MirInst *made = &data->insts.ptr[i];
+      if (made->res != MIR_NONE && mir_call_ext(made)) made_in[made->res] = b; /* a runtime call writes its result through a pointer: it can write the cell */
+    }
+  }
+  for (uint32_t b = 0; b < func->blocks.len; b++) {
+    const MirBlockData *data = &func->blocks.ptr[b];
+    for (uint32_t i = 0; i < data->insts.len; i++) {
+      const MirInst *inst = &data->insts.ptr[i];
+      if (!mir_call_ext(inst)) continue;
+      const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
+      for (uint32_t arg = 0; arg < inst->nargs && arg < def->nparams; arg++) {
+        const MirValue v = inst->args[arg];
+        if (wide[v] || func->values.ptr[v] == MIR_STR || made_in[v] == MIR_NONE || made_in[v] == b || def->c_abi || def->params[arg].mode != MM_BORROW) continue;
+        if (def->params[arg].ty == MIR_PTR || emit_rt_direct(cx, def->params[arg].ty) || emit_leaves(cx, func->values.ptr[v]).len < 2) continue;
+        any = wide[v] = true;
+      }
+    }
+  }
   if (!any) return NULL;
   EmitWide *plan = MS_ARENA_NEW(arena, EmitWide);
   plan->held = MS_ARENA_NEW_ARRAY(arena, bool, count);

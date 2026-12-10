@@ -291,6 +291,8 @@ size_t ms_find_big(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m
   return far_hit == SIZE_MAX ? SIZE_MAX : far_hit + NEAR;
 }
 
+size_t ms_rare_index(const uint8_t *needle, size_t m) { return rare_index(needle, m); }
+
 MsNeedle ms_needle_for(MsSpan pattern, size_t text_len) {
   MsNeedle needle = {.pattern = pattern, .rare_index = 0, .prepared = false};
   if (pattern.len >= 2 && text_len >= MS_MEDIUM_HAY) {
