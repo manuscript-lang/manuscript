@@ -777,6 +777,14 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
     if (params[i].ty == iface_ty) unwrap_iface_self(&fn.b, args, i, data_ty, own, sig->ret);
   MirValue result = MIR_NONE;
   const MsSpan op = ms_names_span(cx->program->names, operation);
+  if (sig->ret == MIR_PTR) {
+    /* The operation returns the address of a part: the receiver's own form has to name one. */
+    if (nparams != 2 || !fn_native_address(&fn, op, args[0], args[1], &result) || fn.failed) {
+      return (void)lower_fail(cx, "the interface operation `%.*s` returns the address of a part, and its receiver type's own form names none", (int)op.len, (const char *)op.ptr), MIR_NONE;
+    }
+    mir_b_ret(&fn.b, result);
+    return lower_b_finish(&fn.b);
+  }
   if (!fn_native_on(&fn, NULL, receiver, op, nparams, args, sig->ret, &result) || fn.failed) {
     return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len,
                             (const char *)op.ptr),

@@ -4,7 +4,8 @@
 // argument, as a function does. So a call through an interface reads the part in
 // place, a function can hand the address on as its own `&T` result, and a `var` bound
 // to the call and changed in place changes the owner. Text stays a view by value,
-// also where an operation of a generic interface makes text.
+// also where an operation of a generic interface makes text. A map meets such an
+// operation with its own `get`, which names the entry.
 type Big {
 	name String
 	items List[Int]
@@ -15,6 +16,10 @@ interface Source {
 	hold fn big() &Big
 	hold fn items() &List[Int]
 	hold fn maybe(present Bool) &Big?
+}
+
+interface Lookup {
+	hold fn get(key String) &Big?
 }
 
 interface Part[K] {
@@ -76,4 +81,14 @@ fn main() Void {
 	b Part[String] := Named("named")
 	print(part_of(a).name)
 	print(part_of(b))
+
+	var m = Map[String, Big]()
+	m["a"] = Big("in a map", [], 4)
+
+	g Lookup := m
+	found := g.get("a")
+	if found != null {
+		print(found.name)
+	}
+	print(g.get("zz") == null)
 }

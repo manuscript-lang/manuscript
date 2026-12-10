@@ -4,7 +4,7 @@
   "oracle": "Manuscript 2026.12.0",
   "expected": {
     "exit_code": 0,
-    "stdout": "2\n3\ntrue\n1\n[5, 9]\npart\nnamed\n",
+    "stdout": "2\n3\ntrue\n1\n[5, 9]\npart\nnamed\nin a map\ntrue\n",
     "stderr": ""
   }
 }
