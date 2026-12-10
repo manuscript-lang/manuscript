@@ -1,5 +1,5 @@
 // Natural `UInt` loops keep every list read unchecked: the range analysis proves each
-// index in bounds (`cmake/UIntBounds.cmake` fails on any checked `list.get` in the
+// index in bounds (`cmake/UIntBounds.cmake` fails on any surviving `bounds.chk` in the
 // optimized MIR).
 import (
 	Bytes from "@std/bytes.ms",

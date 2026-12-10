@@ -300,7 +300,7 @@ static void worker_notify(ServeWorker *w) {
     ms_token_post(c);
   }
 }
-uint8_t ms_serve_rt_conn_idle_unlist(void *p) {
+static uint8_t ms_serve_rt_conn_idle_unlist(void *p) {
   ServeRtConn *c = p;
   ServeIdle *idle = c->worker->idle;
   if (idle == NULL) return c->taken ? 1 : 0;
@@ -538,18 +538,23 @@ void ms_serve_rt_conn_set(void *p, int64_t which, int64_t val) {
     if (val == 0 && c->net_conn != NULL) ms_net_core_rouse_reader(ms_net_handle_core(c->net_conn));
   }
 }
-uint8_t ms_serve_rt_conn_admit(void *p) {
+static uint8_t ms_serve_rt_conn_admit(void *p) {
   ServeRtShared *s = ((ServeRtConn *)p)->worker->shared;
   if (s->limits[0] < 0) return 1;
   if (atomic_fetch_add(&s->admitted, 1) < (size_t)s->limits[0]) return 1;
   atomic_fetch_sub(&s->admitted, 1);
   return 0;
 }
-void ms_serve_rt_conn_unadmit(void *p) {
+static void ms_serve_rt_conn_unadmit(void *p) {
   ServeRtShared *s = ((ServeRtConn *)p)->worker->shared;
   if (s->limits[0] >= 0) atomic_fetch_sub(&s->admitted, 1);
 }
-void ms_serve_rt_conn_idle_list(void *p) {
+uint8_t ms_serve_rt_conn_slot(void *p, uint8_t on) {
+  if (on) return ms_serve_rt_conn_admit(p);
+  ms_serve_rt_conn_unadmit(p);
+  return 0;
+}
+static void ms_serve_rt_conn_idle_list(void *p) {
   ServeRtConn *c = p;
   ServeIdle *idle = c->worker->idle;
   if (idle == NULL || c->listed) return;
@@ -563,6 +568,11 @@ void ms_serve_rt_conn_idle_list(void *p) {
   c->listed = true;
   atomic_store(&idle->waiting, idle->count);
   ms_spin_unlock(&idle->lock);
+}
+uint8_t ms_serve_rt_conn_idle(void *p, uint8_t on) {
+  if (!on) return ms_serve_rt_conn_idle_unlist(p);
+  ms_serve_rt_conn_idle_list(p);
+  return 0;
 }
 uint8_t ms_serve_rt_conn_handshake(void *p, int64_t timeout_ns) {
   ServeRtConn *c = p;

@@ -39,16 +39,16 @@ import (
 	invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	NativeFile,
 	NativeWatcher,
+	fs_canonicalize,
+	fs_file_seek,
+	fs_read_link,
 	msstd_fs_admit,
 	msstd_fs_append_file,
-	msstd_fs_canonicalize,
 	msstd_fs_exists,
 	msstd_fs_file_clone,
 	msstd_fs_file_read_file,
-	msstd_fs_file_seek,
 	msstd_fs_file_set_times,
 	msstd_fs_read_file,
-	msstd_fs_read_link,
 	msstd_fs_release,
 	msstd_fs_set_times,
 	msstd_fs_stat_filesystem,
@@ -309,7 +309,7 @@ fn FileHandle.write_vectors(buffers &List[Bytes], offset UInt?) Void! {
 // Moves the position to `offset` bytes from `origin` and returns the new position;
 // the OS validates the resulting offset.
 fn FileHandle.seek(offset Int, origin Seek = Seek.Start) UInt! {
-	position := msstd_fs_file_seek(self.native, offset, seek_origin(origin))?
+	position := fs_file_seek(self.native, offset, seek_origin(origin))?
 	return ok(position.to_uint64() or 0)
 }
 
@@ -674,7 +674,7 @@ export fn copy(
 // Resolves symlinks and returns the canonical absolute path.
 // ms: effect std.fs.read
 export fn canonicalize(path &String) String! {
-	raw := msstd_fs_canonicalize(path.view_bytes())?
+	raw := fs_canonicalize(path.view_bytes())?
 	text := raw.into_string()
 	if text == null {
 		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
@@ -731,7 +731,7 @@ export fn read_file(path &String, max_bytes UInt? = null) Promise[Bytes] {
 // A path that is not a link returns EINVAL.
 // ms: effect std.fs.read
 export fn read_symlink(path &String) String! {
-	raw := msstd_fs_read_link(path.view_bytes())?
+	raw := fs_read_link(path.view_bytes())?
 	text := raw.into_string()
 	if text == null {
 		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))

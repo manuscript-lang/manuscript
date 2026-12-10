@@ -8,8 +8,8 @@ import (
 	Ptr from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+	conn_unadmit,
 	ms_serve_rt_call_handler,
-	ms_serve_rt_conn_unadmit,
 	msrt_serve_slot_swap from "@std/internal/http.ms",
 	h1_scan from "@std/internal/http_h1.ms",
 	h2_finish_out, h2_submit_rst from "@std/internal/http_h2.ms",
@@ -341,7 +341,7 @@ fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], var req H2Request) Int 
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), sp.read().deadline_ns, 0
 	).to_int()
-	ms_serve_rt_conn_unadmit(rt_conn)
+	conn_unadmit(rt_conn)
 	return failure
 }
 

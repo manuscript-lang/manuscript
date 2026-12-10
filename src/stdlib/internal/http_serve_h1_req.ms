@@ -7,11 +7,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr, bytes_ptr, list_ptr from "@std/c.ms",
 
+	conn_unadmit,
 	ms_serve_ptr_to_int,
 	ms_serve_rt_call_handler,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_set,
-	ms_serve_rt_conn_unadmit,
 	msrt_serve_slot_swap,
 	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1_BODY_LENGTH,
@@ -281,7 +281,7 @@ fn run_h1_handler(
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), deadline, watch_flag
 	).to_int()
-	ms_serve_rt_conn_unadmit(rt_conn)
+	conn_unadmit(rt_conn)
 	return finish_h1_request(ex_ptr, failure)
 }
 

@@ -7,9 +7,9 @@ import (
 	count_of, to_csize from "@std/internal/c_int.ms",
 	clamp_int, monotonic_ns from "@std/internal/clock.ms",
 	timed_out from "@std/internal/errors.ms",
+	conn_admit,
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
-	ms_serve_rt_conn_admit,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
@@ -382,7 +382,7 @@ export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
 // Why the connection cannot take another request, or empty after admitting it.
 export fn admission_problem(rt_conn Ptr[Void]) String {
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
-	if ms_serve_rt_conn_admit(rt_conn) == 0 { return "server busy" }
+	if conn_admit(rt_conn) == 0 { return "server busy" }
 
 	return ""
 }

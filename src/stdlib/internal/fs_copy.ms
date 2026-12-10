@@ -6,9 +6,9 @@ import (
 
 	already_exists, invalid_input, limit_exceeded from "@std/internal/errors.ms",
 	NativeFile,
-	msstd_fs_canonicalize,
+	fs_canonicalize,
+	fs_read_link,
 	msstd_fs_file_clone_into,
-	msstd_fs_read_link,
 	msstd_fs_set_times,
 	msstd_io_close,
 	msstd_io_read,
@@ -55,7 +55,7 @@ fn canonical_by_parent(path &Bytes) Bytes! {
 	parent := bytes_dirname(path)
 	if not valid_fs_bytes(parent) { return error(invalid_input()) }
 
-	real_parent := msstd_fs_canonicalize(parent)?
+	real_parent := fs_canonicalize(parent)?
 	return ok(bytes_join(real_parent, bytes_basename(path)))
 }
 
@@ -69,11 +69,11 @@ fn source_canonical(source &Bytes, dereference Bool) Bytes! {
 		}
 	}
 
-	return msstd_fs_canonicalize(source)
+	return fs_canonicalize(source)
 }
 
 fn resolve_ancestor(ancestor &Bytes) Bytes! {
-	real := msstd_fs_canonicalize(ancestor)
+	real := fs_canonicalize(ancestor)
 	if real.is_ok() { return real }
 
 	cause := real.err()
@@ -127,7 +127,7 @@ fn destination_state(destination &Bytes) FileInfo?! {
 }
 
 fn copy_link(source, destination &Bytes, exists, verbatim Bool) Void! {
-	target := msstd_fs_read_link(source)?
+	target := fs_read_link(source)?
 	var link = target
 
 	if not verbatim and not bytes_is_absolute(link) {
@@ -288,7 +288,7 @@ fn var Copier.check_directory(
 	if previous != null and not options.replace { return error(already_exists()) }
 	if not valid_fs_bytes(source) { return error(invalid_input()) }
 
-	canon := msstd_fs_canonicalize(source)?
+	canon := fs_canonicalize(source)?
 	if bytes_within_path(canon, self.destination) or self.ancestors.contains(canon) {
 		return error(invalid_input())
 	}

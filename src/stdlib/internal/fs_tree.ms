@@ -5,7 +5,7 @@ import (
 	DirectoryEntry, FileInfo, GlobOptions, PathEntry from "@std/os/fs.ms",
 
 	invalid_input, limit_exceeded from "@std/internal/errors.ms",
-	msstd_fs_canonicalize from "@std/internal/fs.ms",
+	fs_canonicalize from "@std/internal/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs_ops.ms",
 	FS_MAX_DEPTH,
 	LIMIT_UNBOUNDED,
@@ -272,7 +272,7 @@ fn var GlobWalk.enter_directory(
 	depth UInt,
 	exclude &(fn(&PathEntry) Bool)?,
 ) Void! {
-	canon := msstd_fs_canonicalize(path)?
+	canon := fs_canonicalize(path)?
 	if self.ancestors.contains(canon) { return ok() }
 
 	self.ancestors.append(canon)
