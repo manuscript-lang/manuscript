@@ -275,7 +275,8 @@ uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, 
   ms_fs_run(&j, ms_fs_path_job);
   return ms_fs_finish(&j, op == J_LINK ? ms_span_of(NULL, 0) : j.path, err);
 }
-static uint8_t run_bytes_out(const MsBytes *path, int64_t op, MsBytes *out, MsString *err) {
+uint8_t msstd_fs_path_text(const MsBytes *path, int64_t which, MsBytes *out, MsString *err) {
+  const int64_t op = which == 1 ? J_READLINK : J_REALPATH;
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = op;
   ms_fs_run(&j, ms_fs_path_job);
@@ -283,10 +284,10 @@ static uint8_t run_bytes_out(const MsBytes *path, int64_t op, MsBytes *out, MsSt
   return ms_fs_finish(&j, j.path, err);
 }
 uint8_t msstd_fs_read_link(const MsBytes *path, MsBytes *out, MsString *err) {
-  return run_bytes_out(path, J_READLINK, out, err);
+  return msstd_fs_path_text(path, 1, out, err);
 }
 uint8_t msstd_fs_canonicalize(const MsBytes *path, MsBytes *out, MsString *err) {
-  return run_bytes_out(path, J_REALPATH, out, err);
+  return msstd_fs_path_text(path, 0, out, err);
 }
 uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *acc, const MsFsTimestamp *mod, uint8_t follow,
                            MsString *err) {

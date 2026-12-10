@@ -425,6 +425,11 @@ int64_t msstd_process_subprocess_max_resident(MsObj *h) {
   return pk;
 }
 int64_t msstd_process_subprocess_pid(MsObj *h) { return ((MsChild *)h)->pid; }
+/* `which`: 0..2 stream id, 3 pid, 4 peak resident bytes (SUBPROCESS_* in internal/process.ms). */
+int64_t msstd_process_subprocess_get(MsObj *h, int64_t which) {
+  if (which == 3) return msstd_process_subprocess_pid(h);
+  return which == 4 ? msstd_process_subprocess_max_resident(h) : msstd_process_subprocess_stream_id(h, which);
+}
 uint8_t msstd_process_subprocess_signal(MsObj *h, int64_t sig, MsString *err) {
   if (sig < 0 || sig >= MS_SYS_KILL_COUNT) {
     MsFail f = ms_fail_new();

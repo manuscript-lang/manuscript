@@ -12,7 +12,7 @@ import (
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
-	msstd_fs_canonicalize,
+	fs_canonicalize,
 	msstd_fs_file_name,
 	msstd_fs_file_op,
 	msstd_fs_file_pread,
@@ -336,7 +336,7 @@ fn removal_target(given Bytes) Bytes! {
 	cleaned := bytes_clean(joined)
 	if bytes_dirname(cleaned) == cleaned { return error(invalid_input()) }
 
-	canon_cwd := msstd_fs_canonicalize(cwd)?
+	canon_cwd := fs_canonicalize(cwd)?
 	check_removal_target(joined, canon_cwd)?
 	return ok(joined)
 }
