@@ -134,12 +134,12 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_IABS:
     if (argc != 1 || t0 != MIR_INT || ret != MIR_INT) return false;
-    *out = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, args[0], mir_b_iconst(&fn->b, 0)), emit1(fn, MOP_INegChk, args[0], MIR_INT), args[0]);
+    *out = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, args[0], mir_b_iconst(&fn->b, 0)), fn_checked_emit2(fn, MOP_ISubChk, typed_const(fn, 0, MIR_INT), args[0], mir_imm_none(), MIR_INT), args[0]);
     return true;
   case SK_SIZED_ABS:
     if (argc != 1 || (t0 != MIR_INT8 && t0 != MIR_INT16 && t0 != MIR_INT32) || ret != t0) return false;
     { const MirValue w = emit1(fn, MOP_Conv, args[0], MIR_INT);
-      *out = emit1(fn, MOP_NarrowChk, mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, w, mir_b_iconst(&fn->b, 0)), emit1(fn, MOP_INeg, w, MIR_INT), w), ret); }
+      *out = emit1(fn, MOP_NarrowChk, mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, w, mir_b_iconst(&fn->b, 0)), mir_b_binop(&fn->b, MOP_ISub, mir_b_iconst(&fn->b, 0), w), w), ret); }
     return true;
   case SK_WIDEN:
     if (argc != 1 || !is_int(t0) || !is_int(ret) || t0 == MIR_UINT64) return false;

@@ -155,16 +155,14 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   static const struct { MirOp op; cl_ovfop cl; ClPost fault; } OVERFLOWS[] = {
       {MOP_IAddChk, CL_SADD_OVF, CLX_POST_INT_OVERFLOW}, {MOP_ISubChk, CL_SSUB_OVF, CLX_POST_INT_OVERFLOW},
-      {MOP_IMulChk, CL_SMUL_OVF, CLX_POST_INT_OVERFLOW}, {MOP_INegChk, CL_SSUB_OVF, CLX_POST_INT_OVERFLOW},
+      {MOP_IMulChk, CL_SMUL_OVF, CLX_POST_INT_OVERFLOW},
       {MOP_UAddChk, CL_UADD_OVF, CLX_POST_INT_RANGE},    {MOP_USubChk, CL_USUB_OVF, CLX_POST_INT_RANGE},
       {MOP_UMulChk, CL_UMUL_OVF, CLX_POST_INT_RANGE},
   };
   cl_fn *f = cx->fb;
   for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
     if (OVERFLOWS[i].op != (MirOp)inst->op) continue;
-    cl_val a = inst->op == MOP_INegChk ? clx_const(cx, 0) : clx_arg(cx, inst, 0);
-    cl_val b = inst->op == MOP_INegChk ? clx_arg(cx, inst, 0) : clx_arg(cx, inst, 1);
-    cl_ovf_result r = cl_ovf(f, OVERFLOWS[i].cl, a, b);
+    cl_ovf_result r = cl_ovf(f, OVERFLOWS[i].cl, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
     clx_set(cx, inst->res, 0, r.result);
     int64_t lo = 0, hi = 0;
     clx_fault_if(cx, r.flag, mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi) ? CLX_POST_INT_RANGE : OVERFLOWS[i].fault, NULL, 0);
@@ -300,7 +298,6 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   cl_val x = inst->nargs > 0 ? clx_arg(cx, inst, 0) : (cl_val){0};
   switch ((MirOp)inst->op) {
   case MOP_Not: clx_set(cx, inst->res, 0, cl_bxor(f, x, cl_iconst(f, clx_value_reg_type(cx, inst->res), 1))); return true;
-  case MOP_INeg: clx_set(cx, inst->res, 0, cl_ineg(f, x)); return true;
   case MOP_BitCount:
     clx_set(cx, inst->res, 0, inst->imm.a == MBC_CLZ ? cl_clz(f, x) : inst->imm.a == MBC_CTZ ? cl_ctz(f, x) : cl_popcnt(f, x));
     return true;

@@ -196,7 +196,7 @@ static void emit_end(LowerFn *fn, uint32_t scope, uint32_t keep) {
   for (uint32_t at = 0; at < fn->nowned_vars; at++) {
     LowerOwnedVar *e = &fn->owned_vars[at];
     if (e->pinned != MIR_NONE && scope_depth(fn, e->scope) < keep) {
-      (void)mir_b_emit1(&fn->b, MOP_ScopeUnpin, e->pinned, mir_imm_none(), MIR_NONE);
+      (void)mir_b_emit1(&fn->b, MOP_ScopeMark, e->pinned, mir_imm_int(MSM_UNPIN), MIR_NONE);
       e->pinned = MIR_NONE;
     }
   }
@@ -298,7 +298,7 @@ bool fn_owns_result(LowerFn *fn, MirValue value) {
 static int fresh_in(const LowerFn *fn, const MirInstList *insts, MirValue value) {
   for (size_t at = insts->len; at-- > 0;) {
     const MirInst *inst = &insts->ptr[at];
-    if (inst->op == MOP_ScopeDisown && inst->nargs == 1 && inst->args[0] == value) return 0;
+    if (mir_is_scope_mark(inst, MSM_DISOWN) && inst->nargs == 1 && inst->args[0] == value) return 0;
     if (inst->op == MOP_ScopeOwn && inst->nargs == 1 && inst->args[0] == value) return 1;
     if (inst->res == value) {
       if (inst->op == MOP_AltNew && inst->nargs == 0) return 1; /* a case with no payload owns nothing */

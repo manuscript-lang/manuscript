@@ -369,7 +369,7 @@ void mir_narrow_range(const MirModule *module, MirTy from, MirTy to, int64_t *lo
 bool mir_sized_result_range(const MirModule *module, const MirFunc *func, const MirInst *inst, int64_t *lo,
                             int64_t *hi) {
   switch ((MirOp)inst->op) {
-  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_INegChk: case MOP_UAddChk:
+  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_UAddChk:
   case MOP_USubChk: case MOP_UMulChk: case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk: break;
   default: return false;
   }
@@ -496,7 +496,7 @@ bool mir_func_is_raw(const MirFunc *func, bool *closes) {
     for (size_t i = 0; i < insts->len; i++) {
       const MirOp op = (MirOp)insts->ptr[i].op;
       if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd ||
-          op == MOP_ScopeDisown || op == MOP_ScopeUnpin || op == MOP_ScopeMark) {
+          op == MOP_ScopeMark) {
         raw = true;
         if (closes == NULL) return true;
         if (op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) *closes = true;

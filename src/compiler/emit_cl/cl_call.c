@@ -405,7 +405,7 @@ bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- closures and interfaces ---- */
 
-enum { TAG_OWNED = 0, TAG_BOX = 1, TAG_VIEW = 2, TAG_MASK = 3 };
+enum { TAG_OWNED = 0, TAG_BOX = 1, TAG_VIEW = 2, TAG_MASK = MIR_IFACE_TAG_MASK };
 
 static cl_val untag(ClCx *cx, MirValue iface) { return cl_band(cx->fb, clx_get(cx, iface, 1), clx_const(cx, -(TAG_MASK + 1))); }
 
@@ -466,7 +466,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_IfaceData: clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0); return true;
-  case MOP_IfaceTag: clx_set(cx, inst->res, 0, cl_band(cx->fb, clx_get(cx, inst->args[0], 1), clx_const(cx, TAG_MASK))); return true;
   case MOP_IfaceTable: clx_set(cx, inst->res, 0, clx_get(cx, inst->args[0], 1)); return true;
   case MOP_Clone: {
     const MirTyData *data = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]));

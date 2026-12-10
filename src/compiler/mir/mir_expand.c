@@ -500,7 +500,7 @@ bool mir_expand(MirModule *module, bool checks) {
   if (!checks) {
     static const MirOp chk_to_wrap[][2] = {
       {MOP_IAddChk, MOP_IAdd}, {MOP_UAddChk, MOP_IAdd}, {MOP_ISubChk, MOP_ISub}, {MOP_USubChk, MOP_ISub},
-      {MOP_IMulChk, MOP_IMul}, {MOP_UMulChk, MOP_IMul}, {MOP_INegChk, MOP_INeg},
+      {MOP_IMulChk, MOP_IMul}, {MOP_UMulChk, MOP_IMul},
     };
     for (size_t fi = 0; fi < module->funcs.len; fi++) {
       MirFunc *func = &module->funcs.ptr[fi];

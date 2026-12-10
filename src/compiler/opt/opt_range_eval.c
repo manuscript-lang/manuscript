@@ -211,10 +211,6 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
   case MOP_BConst: *out = inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top; return true;
   case MOP_IAdd: case MOP_IAddChk: case MOP_ISub: case MOP_ISubChk: case MOP_IMul: case MOP_IMulChk:
     return rg_eval_add_sub_mul(fa, inst, env, out);
-  case MOP_INeg: case MOP_INegChk:
-    if (!rg_get(fa, inst->args[0], env, &x)) return false;
-    *out = rg_wrapped(inst->op == MOP_INegChk || rg_is_exact(fa->f, inst->res), -(RgWide)x.hi, -(RgWide)x.lo);
-    return true;
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
     return rg_eval_unsigned(fa, inst, env, out);
   case MOP_SDiv: case MOP_SDivChk: case MOP_SRem: case MOP_SRemChk:
@@ -628,9 +624,6 @@ static void rg_edit_inst(const RgSite *s) {
     break;
   case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: rg_edit_arith(s, true); break;
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk: rg_edit_arith(s, false); break;
-  case MOP_INegChk:
-    if (rg_get(s->fa, s->inst->args[0], s->env, &x) && x.lo != INT64_MIN) rg_edit_op(s, MOP_INeg);
-    break;
   case MOP_SDivChk: case MOP_SRemChk:
     if (rg_get(s->fa, s->inst->args[0], s->env, &x) && rg_get(s->fa, s->inst->args[1], s->env, &y) &&
         (y.lo > 0 || y.hi < 0) && (!(y.lo <= -1 && -1 <= y.hi) || x.lo > INT64_MIN)) {

@@ -43,7 +43,7 @@ static void sf_parse_int(MirBuilder *b, uint32_t slow_ext) {
   mir_b_ret(b, mir_b_call_rt(b, slow_ext, ps, 2));
   mir_b_switch_to(b, done);
   const MirValue magnitude = mir_b_use_var(b, acc);
-  const MirValue negated = mir_b_emit1(b, MOP_INeg, magnitude, mir_imm_none(), MIR_INT);
+  const MirValue negated = mir_b_binop(b, MOP_ISub, mir_b_iconst(b, 0), magnitude);
   mir_b_store(b, out, mir_b_select(b, minus, negated, magnitude));
   mir_b_ret(b, ob_flag(b, b->func.ret, 1));
 }

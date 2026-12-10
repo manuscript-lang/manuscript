@@ -307,11 +307,11 @@ static uint32_t drop_iface(const GlCx *cx) {
   gl_begin(&b, cx->module, cx->name, &cx->param, 1, MIR_VOID, &value);
   const MirBlock owned = mir_b_new_block(&b), live = mir_b_new_block(&b), rest = mir_b_new_block(&b),
                  boxed = mir_b_new_block(&b), done = mir_b_new_block(&b);
-  const MirValue tag = mir_b_emit1(&b, MOP_IfaceTag, value, mir_imm_none(), MIR_INT), zero = mir_b_iconst(&b, 0);
+  const MirValue table = mir_b_emit1(&b, MOP_IfaceTable, value, mir_imm_none(), MIR_INT), zero = mir_b_iconst(&b, 0);
+  const MirValue tag = mir_b_binop(&b, MOP_And, table, mir_b_iconst(&b, MIR_IFACE_TAG_MASK));
   mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, tag, zero), owned, rest);
   mir_b_switch_to(&b, owned);
   /* The zero of an interface (a hole left by a move) has no table to call: like every zero, it drops as nothing. */
-  const MirValue table = mir_b_emit1(&b, MOP_IfaceTable, value, mir_imm_none(), MIR_INT);
   mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, table, zero), done, live);
   mir_b_switch_to(&b, live);
   (void)mir_b_emit1(&b, MOP_IfaceDestroy, value, mir_imm_none(), MIR_NONE);

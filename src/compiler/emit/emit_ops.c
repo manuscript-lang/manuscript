@@ -288,15 +288,14 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   static const struct { const char *intrinsic, *fault; MirOp op; } OVERFLOWS[] = {
       {"sadd", "msrt_post_int_overflow", MOP_IAddChk}, {"ssub", "msrt_post_int_overflow", MOP_ISubChk},
-      {"smul", "msrt_post_int_overflow", MOP_IMulChk}, {"ssub", "msrt_post_int_overflow", MOP_INegChk},
+      {"smul", "msrt_post_int_overflow", MOP_IMulChk},
       {"uadd", "msrt_post_int_range", MOP_UAddChk},    {"usub", "msrt_post_int_range", MOP_USubChk},
       {"umul", "msrt_post_int_range", MOP_UMulChk},
   };
   for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
     if (OVERFLOWS[i].op == (MirOp)inst->op) {
       uint32_t n = cx->next++;
-      if (inst->op == MOP_INegChk) ms_strbuild_printf(cx->out, "  %%x%u = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 0, i64 %%v%u)\n", n, inst->args[0]);
-      else ms_strbuild_printf(cx->out, "  %%x%u = call { i64, i1 } @llvm.%s.with.overflow.i64(i64 %%v%u, i64 %%v%u)\n", n, OVERFLOWS[i].intrinsic, inst->args[0], inst->args[1]);
+      ms_strbuild_printf(cx->out, "  %%x%u = call { i64, i1 } @llvm.%s.with.overflow.i64(i64 %%v%u, i64 %%v%u)\n", n, OVERFLOWS[i].intrinsic, inst->args[0], inst->args[1]);
       ms_strbuild_printf(cx->out, "  %%v%u = extractvalue { i64, i1 } %%x%u, 0\n  %%o%u = extractvalue { i64, i1 } %%x%u, 1\n", inst->res, n, n, n);
       char flag[24];
       emit_register_name(flag, sizeof flag, "o", n);
@@ -485,7 +484,6 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Cast: return emit_cast(cx, inst, n);
-  case MOP_INeg: ms_strbuild_printf(cx->out, "  %%v%u = sub i64 0, %%v%u\n", inst->res, args[0]); return true;
   case MOP_BitCount: {
     static const char *const INTRINSICS[MBC_COUNT] = {"ctlz", "cttz", "ctpop"}; /* by MirBitCount */
     ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u%s)\n", inst->res, INTRINSICS[inst->imm.a], args[0],
