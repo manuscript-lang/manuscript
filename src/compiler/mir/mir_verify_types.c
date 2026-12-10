@@ -101,9 +101,12 @@ static const MvtRule mvt_cast_rules[MCA_COUNT] = {
   [MCA_B2I] = R1(0, MT_BOOL, MT_INT), [MCA_FBITS] = R1(0, MT_ANY_FLT, MT_INT), [MCA_BITSF] = R1(0, MT_INT, MT_ANY_FLT),
 };
 
+/* The operand-free rule of each kind of constant, by its immediate tag. */
+static const MvtRule mvt_float_const = R0(MI_FLOAT, MT_ANY_FLT), mvt_bool_const = R0(MI_BOOL, MT_BOOL), mvt_void_const = R0(0, MT_VOID);
+
 static const MvtRule mvt_rules[MOP_COUNT] = {
-  [MOP_IConst] = R_C, [MOP_FConst] = R0(MI_FLOAT, MT_ANY_FLT), [MOP_BConst] = R0(MI_BOOL, MT_BOOL),
-  [MOP_VoidConst] = R0(0, MT_VOID), [MOP_Undef] = R0(0, MT_ANY), [MOP_StrLit] = R0(MI_STR, MT_STR),
+  [MOP_Const] = R_C,
+  [MOP_Undef] = R0(0, MT_ANY), [MOP_StrLit] = R0(MI_STR, MT_STR),
   [MOP_BytesLit] = R_C, [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IAdd] = R_I2, [MOP_ISub] = R_I2,
   [MOP_IMul] = R_I2, [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
   [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
@@ -281,7 +284,11 @@ static const char *mvt_custom(const MvtCx *c) {
   switch ((MirOp)c->in->op) {
   case MOP_BytesLit: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->blobs.len && mvt_res_is(c, MIR_BYTES), "bad bytes literal");
-  case MOP_IConst: MVT_TRY(mvt_arity(c, 0));
+  case MOP_Const:
+    if (im->tag == MI_FLOAT) { return mvt_table(c, &mvt_float_const); }
+    if (im->tag == MI_BOOL) { return mvt_table(c, &mvt_bool_const); }
+    if (im->tag == MI_NONE) { return mvt_table(c, &mvt_void_const); }
+    MVT_TRY(mvt_arity(c, 0));
     return mvt_want(c->has_res && im->tag == MI_INT && (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)),
                     "bad integer constant");
   case MOP_Cast:

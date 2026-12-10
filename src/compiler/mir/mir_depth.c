@@ -20,7 +20,7 @@ static MirValue dp_op(DpEmit *e, MirOp op, const MirValue *args, uint32_t nargs,
 }
 
 static MirValue dp_int(DpEmit *e, int64_t n) {
-  return dp_op(e, MOP_IConst, NULL, 0, mir_imm_int(n), MIR_INT);
+  return dp_op(e, MOP_Const, NULL, 0, mir_imm_int(n), MIR_INT);
 }
 
 static MirValue dp_at(DpEmit *e, MirValue base, int64_t off) {
@@ -81,7 +81,7 @@ static uint32_t dp_shim(MirModule *m, uint32_t fi, const DpCells *cells) {
     const MirValue put[2] = {dp_at(&e, block, cells->result), result};
     dp_op(&e, f->ret_borrowed ? MOP_Store : MOP_Put, put, 2, mir_imm_none(), MIR_NONE);
   }
-  const MirValue done = dp_op(&e, MOP_VoidConst, NULL, 0, mir_imm_none(), MIR_VOID);
+  const MirValue done = dp_op(&e, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID);
   shim.blocks.ptr[0].term = (MirTerm){.kind = MT_RET, .value = done};
   shim.blocks.ptr[0].term_loc = MIR_LOC_NONE;
   return mir_add_func(m, &shim);
@@ -105,7 +105,7 @@ static void dp_grow_path(DpEmit *e, const DpRuntime *rt, uint32_t shim_id, const
   (void)dp_call(e, rt->grow, call, 2, MIR_VOID);
   MirValue out;
   if (ret == MIR_VOID) {
-    out = dp_op(e, MOP_VoidConst, NULL, 0, mir_imm_none(), MIR_VOID);
+    out = dp_op(e, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID);
   } else {
     const MirValue at = dp_at(e, blk, cells->result);
     out = dp_op(e, ret_borrowed ? MOP_Load : MOP_Take, &at, 1, mir_imm_ty(ret), ret);
@@ -226,7 +226,7 @@ static void dp_split(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound, 
   }
   MirValue result = dp_op(&e, MOP_Call, args, f->nparams, mir_imm_func(body_id), f->ret);
   if (f->ret == MIR_VOID) {
-    result = dp_op(&e, MOP_VoidConst, NULL, 0, mir_imm_none(), MIR_VOID);
+    result = dp_op(&e, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID);
   }
   f->blocks.ptr[run].term = (MirTerm){.kind = MT_RET, .value = result};
   f->blocks.ptr[run].term_loc = MIR_LOC_NONE;
@@ -676,7 +676,7 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
   for (size_t block = 0; block < func->blocks.len; block++) {
     const MirInstList *insts = &func->blocks.ptr[block].insts;
     for (size_t index = 0; index < insts->len; index++) {
-      if (insts->ptr[index].op == MOP_IConst && insts->ptr[index].res != MIR_NONE) {
+      if (mir_const_int(&insts->ptr[index]) && insts->ptr[index].res != MIR_NONE) {
         fixed[insts->ptr[index].res] = true;
       }
     }

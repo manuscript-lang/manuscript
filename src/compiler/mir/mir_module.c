@@ -624,7 +624,7 @@ bool *mir_unwind_entries(MsArena *arena, const MirModule *module, const bool *pa
   for (size_t b = 0; b < n; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].op == MOP_BConst && insts->ptr[i].res != MIR_NONE) is_true[insts->ptr[i].res] = insts->ptr[i].imm.a != 0;
+      if (mir_const_bool(&insts->ptr[i]) && insts->ptr[i].res != MIR_NONE) is_true[insts->ptr[i].res] = insts->ptr[i].imm.a != 0;
     }
   }
   for (bool changed = true; changed;) {
