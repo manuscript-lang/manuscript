@@ -78,6 +78,11 @@ fn Ptr[T].to_fn[F Callable]() CFn[F] { ... }
 // Widens this mutable pointer to a read-only `ConstPtr[T]`.
 fn Ptr[T].as_const() ConstPtr[T] { ... }
 
+// The pointer `count` bytes past this one, as C's `(char *)p + count`. The result is not
+// checked against any object: reaching outside the object it came from is undefined, as in C.
+// ms: effect ffi
+fn Ptr[T].offset_bytes(count Int) Ptr[T] { ... }
+
 // Reports whether both pointers hold the same address.
 fn Ptr[T].equals(other Ptr[T]) Bool { ... }
 
@@ -108,6 +113,16 @@ fn ConstPtr[T].copy(count UInt) List[T] {
 
 	return out
 }
+
+// The pointer `count` bytes past this one, as C's `(const char *)p + count`. The result is
+// not checked against any object: reaching outside the object it came from is undefined.
+// ms: effect ffi
+fn ConstPtr[T].offset_bytes(count Int) ConstPtr[T] { ... }
+
+// Drops the read-only promise, as C's `(T *)p` on a `const T *`. Writing through the
+// result is defined only if the memory behind `p` is writable, as in C.
+// ms: effect ffi
+fn ConstPtr[T].to_mut() Ptr[T] { ... }
 
 // Reports whether both pointers hold the same address.
 fn ConstPtr[T].equals(other ConstPtr[T]) Bool { ... }

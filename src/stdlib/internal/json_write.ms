@@ -41,7 +41,6 @@ import (
 	SH_SET,
 	SH_STRING,
 	SH_UINT,
-	msstd_sh_add,
 	msstd_sh_object_text,
 	msstd_sh_read_bytes,
 	msstd_sh_read_str,
@@ -93,7 +92,7 @@ extern fn msstd_sh_json_hook(
 
 // The address `off` bytes past `base`.
 fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
-	return msstd_sh_add(base, off.to_int() or 0)
+	return base.offset_bytes(off.to_int() or 0)
 }
 
 fn no_form(var w JsonWriter) Int {
@@ -364,7 +363,7 @@ fn step_tree(var e Encoder, first_case UInt) Int {
 	sh_member(e.table, e.mem_buf[4].to_uint64(), e.mem_buf)
 
 	payload_shape := e.mem_buf[1].to_uint64()
-	payload := msstd_sh_add(base, member_offset(e.mem_buf[2]))
+	payload := base.offset_bytes(member_offset(e.mem_buf[2]))
 	return step_tree_payload(e, case_num, payload_shape, payload)
 }
 
@@ -587,7 +586,7 @@ fn load_member(var e Encoder, f EncodeFrame, idx UInt) Bool {
 	sh_member(e.table, f.first + idx, e.mem_buf)
 	e.cur_name = e.mem_buf[0].to_uint64()
 	e.cur_shape = e.mem_buf[1].to_uint64()
-	e.cur_slot = msstd_sh_add(f.ptr, member_offset(e.mem_buf[2]))
+	e.cur_slot = f.ptr.offset_bytes(member_offset(e.mem_buf[2]))
 	sh_shape(e.table, e.cur_shape, e.sh_buf)
 
 	w0 := e.sh_buf[0].to_int()

@@ -41,7 +41,6 @@ import (
 	msstd_jr_map_op,
 	msstd_jr_parse_object,
 	msstd_jr_run_default,
-	msstd_sh_add,
 	msstd_sh_set_bytes,
 	msstd_sh_set_str,
 	sh_member,
@@ -454,7 +453,7 @@ fn decode_optional(var dc Dec, sp Shape, id UInt, slot Ptr[Void], depth Int) Boo
 
 	nullable := (sp.flags & SH_FLAG_NULLABLE) != 0
 	off := if nullable { 0 } else { member_offset(sp.extra) }
-	target := if off == 0 { slot } else { msstd_sh_add(slot.as_const(), off) }
+	target := if off == 0 { slot } else { slot.offset_bytes(off) }
 	if not decode_with(dc, sp.elem, id, target, depth + 1) { return false }
 
 	if not nullable { jr_write_u8(slot, 1) }
@@ -486,7 +485,7 @@ fn drop_fields(var dc Dec, fl Fields, upto UInt) Void {
 
 		e_shape := dc.mem[1].to_uint64()
 		e_off := member_offset(dc.mem[2])
-		msstd_jr_drop_slot(dc.table, e_shape, msstd_sh_add(fl.base.as_const(), e_off))
+		msstd_jr_drop_slot(dc.table, e_shape, fl.base.offset_bytes(e_off))
 		done += 1
 	}
 }
@@ -498,7 +497,7 @@ fn decode_field(var dc Dec, fl Fields, i UInt, depth Int) Bool {
 	f_off := member_offset(dc.mem[2])
 	f_flags := dc.mem[6].to_int()
 	fname := sh_str_at(dc.table, dc.mem[0].to_uint64())
-	slot := msstd_sh_add(fl.base.as_const(), f_off)
+	slot := fl.base.offset_bytes(f_off)
 	found := find_key(dc.doc, fl.id, fname)
 
 	if found != null {
@@ -662,7 +661,7 @@ fn decode_tree(var dc Dec, sp Shape, id UInt, slot Ptr[Void]) Int {
 	hooks := sh_opt_cptr(dc.table, 8)
 	if hooks == null { return TREE_NONE }
 
-	hk := msstd_sh_add(hooks, (sp.idx * 40).to_int() or 0).as_const()
+	hk := hooks.offset_bytes((sp.idx * 40).to_int() or 0)
 	desc := sh_opt_cptr(hk, 0)
 	ctor := sh_opt_cptr(hk, 32)
 	if desc == null or ctor == null { return TREE_NONE }

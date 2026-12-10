@@ -121,5 +121,24 @@ test "pointer_to, const_pointer_to, bytes_ptr, and list_ptr cross C cleanly" {
 	var empty_list List[UInt8] = []
 	expect_equal(memcmp(bytes_ptr(empty_bytes), list_ptr(empty_list).as_const(), 0), 0)?
 }
+
+test "offset_bytes moves a pointer by bytes and to_mut drops the read-only promise" {
+	mem := calloc(3, 4)
+	expect_true(mem != null)?
+
+	if mem != null {
+		mem.write(1)
+		mem.offset_bytes(4).write(2)
+		mem.offset_bytes(8).write(3)
+		third ConstPtr[Int32] := mem.offset_bytes(8).as_const()
+		expect_equal(third.read(), 3)?
+		back ConstPtr[Int32] := third.offset_bytes(-8)
+		expect_equal(back.read(), 1)?
+		back.to_mut().write(9)
+		expect_equal(mem.read(), 9)?
+		free(mem)
+	}
+}
+
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0

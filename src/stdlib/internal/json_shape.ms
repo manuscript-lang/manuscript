@@ -30,8 +30,6 @@ export SH_FLAG_JSON_TREE := 16
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
-export extern fn msstd_sh_add(base ConstPtr[Void], off Int) ConstPtr[Void]
-
 export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
 
 export extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
@@ -53,7 +51,7 @@ export fn sh_read_u8(p ConstPtr[Void]) UInt8 {
 
 // The address `off` bytes past `base`.
 fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
-	return msstd_sh_add(base, off.to_int() or 0)
+	return base.offset_bytes(off.to_int() or 0)
 }
 
 export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
@@ -131,7 +129,7 @@ export fn sh_some(table ConstPtr[Void], idx UInt, val ConstPtr[Void]) ConstPtr[V
 
 	if sh_read_u8(val) == 0 { return null }
 
-	return msstd_sh_add(val, sh_i32(sp, 28))
+	return val.offset_bytes(sh_i32(sp, 28))
 }
 
 export fn sh_active_case(table ConstPtr[Void], idx UInt, base ConstPtr[Void]) UInt {
@@ -253,7 +251,7 @@ export fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
 // Fields of a C request struct (see `JsonWriteReq` in shape.c): every field is one
 // 8-byte slot, so an offset is `8 * index`.
 export fn sh_i64(p ConstPtr[Void], off Int) Int {
-	return sh_read_i64(msstd_sh_add(p, off), 8)
+	return sh_read_i64(p.offset_bytes(off), 8)
 }
 
 export fn sh_flag(p ConstPtr[Void], off Int) Bool {
@@ -261,7 +259,7 @@ export fn sh_flag(p ConstPtr[Void], off Int) Bool {
 }
 
 export fn sh_ptr_field(p ConstPtr[Void], off Int) Ptr[Void]? {
-	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off)
+	q ConstPtr[Ptr[Void]?] := p.offset_bytes(off)
 	return q.read()
 }
 

@@ -258,7 +258,10 @@ bool fn_c_native_call(LowerFn *fn, MsTy receiver, MsSpan operation, const MirVal
     else if (ms_span_is_text(operation, "write") && argc == 2) {
       *out = c_store_val(fn, args[0], args[1], fn_val_ty(fn, args[1])) ? mir_b_unit(&fn->b) : MIR_NONE;
     }
-    else if ((ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_fn")) && argc == 1) *out = args[0];
+    else if ((ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_mut") || ms_span_is_text(operation, "to_fn")) && argc == 1) *out = args[0];
+    else if (ms_span_is_text(operation, "offset_bytes") && argc == 2) {
+      *out = fn_emit2(fn, MOP_PtrAdd, args[0], c_as_int(fn, args[1]), mir_imm_none(), MIR_PTR);
+    }
     else if (ms_span_is_text(operation, "equals") && argc == 2) *out = mir_b_icmp(&fn->b, MCC_EQ, args[0], args[1]);
     else if (ms_span_is_text(operation, "address") && argc == 1) *out = fn_emit1(fn, MOP_Conv, args[0], mir_imm_none(), MIR_UINT64);
     else *out = fn_fail_val(fn, "Ptr.%.*s has no lowering", (int)operation.len, (const char *)operation.ptr);

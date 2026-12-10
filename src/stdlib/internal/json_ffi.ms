@@ -50,8 +50,6 @@ export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8
 
 export extern fn msstd_decimal_parse(s String, out Ptr[Void]) UInt8
 
-export extern fn msstd_sh_add(base ConstPtr[Void], off Int) Ptr[Void]
-
 export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
 
 export extern fn msstd_sh_set_bytes(dst Ptr[Void], b Bytes) Void
@@ -99,17 +97,22 @@ export extern fn msstd_jr_tree_map_op(
 ) Ptr[Void]?
 
 // The address `off` bytes past `base`.
-export fn sh_at(base ConstPtr[Void], off UInt) Ptr[Void] {
-	return msstd_sh_add(base, off.to_int() or 0)
+export fn sh_at(base Ptr[Void], off UInt) Ptr[Void] {
+	return base.offset_bytes(off.to_int() or 0)
+}
+
+// The read-only address `off` bytes past `base`.
+export fn sh_cat(base ConstPtr[Void], off UInt) ConstPtr[Void] {
+	return base.offset_bytes(off.to_int() or 0)
 }
 
 export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
-	q ConstPtr[UInt32] := sh_at(p, off).as_const()
+	q ConstPtr[UInt32] := sh_cat(p, off)
 	return q.read().to_uint64()
 }
 
 export fn sh_opt_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void]? {
-	q ConstPtr[ConstPtr[Void]?] := sh_at(p, off).as_const()
+	q ConstPtr[ConstPtr[Void]?] := sh_cat(p, off)
 	return q.read()
 }
 
@@ -124,13 +127,13 @@ export fn sh_root(table ConstPtr[Void]) UInt {
 
 export fn sh_shape(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
 	img := sh_img(table)
-	sp := sh_at(img, sh_u32(img, 4) + idx * 32).as_const()
+	sp := sh_cat(img, sh_u32(img, 4) + idx * 32)
 	void memcpy(list_ptr(out), sp, 32)
 }
 
 export fn sh_member(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
 	img := sh_img(table)
-	mp := sh_at(img, sh_u32(img, 12) + idx * 32).as_const()
+	mp := sh_cat(img, sh_u32(img, 12) + idx * 32)
 	void memcpy(list_ptr(out), mp, 32)
 }
 
@@ -138,7 +141,7 @@ export fn sh_str_at(table ConstPtr[Void], name_off UInt) String {
 	if name_off == 4294967295 { return "" }
 
 	img := sh_img(table)
-	cstr ConstPtr[CChar] := sh_at(img, sh_u32(img, 20) + name_off).as_const()
+	cstr ConstPtr[CChar] := sh_cat(img, sh_u32(img, 20) + name_off)
 	return cstr.decode_utf8() or ""
 }
 
@@ -186,7 +189,7 @@ export fn jr_write_int(slot Ptr[Void], sz UInt, v Int) Void {
 }
 
 export fn jr_write_alt_tag(base Ptr[Void], flags Int, extra UInt, tag UInt32) Void {
-	dst := sh_at(base.as_const(), extra)
+	dst := sh_at(base, extra)
 
 	if (flags & SH_FLAG_BYTE_TAG) != 0 {
 		jr_write_u8(dst, (tag.to_int() & 255).to_uint8() or 0)
@@ -202,7 +205,7 @@ export fn jr_desc_size(desc ConstPtr[Void]) UInt {
 
 export fn jr_desc_valid(desc ConstPtr[Void]) Bool {
 	sz := jr_desc_size(desc)
-	p ConstPtr[UInt32] := msstd_sh_add(desc, 4).as_const()
+	p ConstPtr[UInt32] := desc.offset_bytes(4)
 	al := p.read()
 	return al <= 8 and sz > 0 and (sz % 8) == 0
 }
@@ -210,30 +213,30 @@ export fn jr_desc_valid(desc ConstPtr[Void]) Bool {
 export fn jr_ptr_field(slot Ptr[Void], elem_size, index UInt) Ptr[Void] {
 	p Ptr[Ptr[Void]?] := slot
 	base := p.read() or slot
-	return sh_at(base.as_const(), index * elem_size)
+	return sh_at(base, index * elem_size)
 }
 
 export fn jr_list_set_len(slot Ptr[Void], n UInt) Void {
-	jr_write_u64(sh_at(slot.as_const(), 8), n)
+	jr_write_u64(sh_at(slot, 8), n)
 }
 
 // Fields of the C `JsonReadReq` (shape.c): every field is one 8-byte slot.
 export fn sh_i64(p ConstPtr[Void], off Int) Int {
-	q ConstPtr[Int] := msstd_sh_add(p, off).as_const()
+	q ConstPtr[Int] := p.offset_bytes(off)
 	return q.read()
 }
 
 export fn sh_cptr(p ConstPtr[Void], off Int) ConstPtr[Void] {
-	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off).as_const()
+	q ConstPtr[ConstPtr[Void]?] := p.offset_bytes(off)
 	return q.read() or p
 }
 
 export fn sh_ptr_field(p ConstPtr[Void], off Int) Ptr[Void] {
-	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off).as_const()
-	return q.read() or msstd_sh_add(p, off)
+	q ConstPtr[Ptr[Void]?] := p.offset_bytes(off)
+	return q.read() or p.offset_bytes(off).to_mut()
 }
 
 export fn sh_opt_ptr_field(p ConstPtr[Void], off Int) Ptr[Void]? {
-	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off).as_const()
+	q ConstPtr[Ptr[Void]?] := p.offset_bytes(off)
 	return q.read()
 }
