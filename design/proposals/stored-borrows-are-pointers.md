@@ -53,10 +53,9 @@ A function that only reads either kind takes the elements one at a time, or is w
 
 **The type.** `&T` written as a type argument, a field type or a case payload resolves to the built-in type `Ref[T]`, printed `&T`. It is interned like any generic type, so `List[&Big]` and `List[Big]` differ. Normalised when interned, also after substitution: `&T` of text, bytes or an interface is `T` (a view by nature, `lower_ty_is_view`), and `&&T` is `&T`. So `List[&String]` (`split`, `lines`, `chars`) is `List[String]` as today. A `&T` result or parameter keeps its current meaning (`result_ref`).
 
-**Two conversions, recorded as facts** (`body_convert`, beside `MS_CONV_OPTIONAL_WRAP`):
+**A borrow type is a storage type.** No expression and no local has the type `&T`. Where an expression's type would be `&T` at the top level (an element read, a field read, a narrowed nullable, a pattern or `for` binding, a call whose result is a type parameter bound to `&K`), the checker gives it `T` and records `MS_CONV_DEREF` on the node (`body_expr`, one place). So member access, operators, receivers and inference see `T` and need no rule of their own. `&T` survives only inside another type (`List[&T]`, `&T?`, a field), and in a generic body's type parameter.
 
-- `MS_CONV_DEREF`, `&T` to `T`: wherever a `T` is expected and the value is not moved (a borrowing parameter, an operand, a receiver, `print`). Member access, index and operators on a `&T` look into `T` directly.
-- `MS_CONV_REF`, `T` to `&T`: where a `&T` is stored (`Holder(b)`, `out.append(x)`, a list literal typed `List[&T]`). The operand must be a place that outlives the store. The ownership pass already ties a look to its sources and rejects a temporary (`own/look_stores.c`).
+**Storing** is the one other conversion, `MS_CONV_REF` (`body_convert`, beside `MS_CONV_OPTIONAL_WRAP`): a `T` where `&T` is expected (`Holder(b)`, `out.append(x)`, a `K` argument for a parameter `T` bound to `&K`). The operand must be a place; the ownership pass ties the stored look to its sources (`own/look_stores.c`) and rejects a temporary (`own/borrows.c`), except an argument that only lives for the call.
 
 There is no conversion between `List[&T]` and `List[T]`, or between any two types that differ in a `&` argument.
 
