@@ -124,7 +124,11 @@ typedef struct MsPendingDefault {
 
 MS_LIST_DEFINE(MsPendingDefaultList, ms_pending_default_list, MsPendingDefault)
 
-typedef enum MsCheckPhase { MS_CHECK_RESOLUTION, MS_CHECK_TYPE } MsCheckPhase;
+/* What a report site passes: its diagnostic code. A site with no code of its own passes its phase's default. */
+typedef MsCode MsCheckPhase;
+#define MS_CHECK_RESOLUTION MS_CODE(2001, 0)
+#define MS_CHECK_TYPE MS_CODE(3000, 0)
+static inline bool ms_check_is_resolution(MsCheckPhase code) { return code / 100000u == 2; }
 
 /* Where in the oracle's order a diagnostic is found: imports, then the declaration passes, then each body. The
  * whole-module passes that look into bodies (names, mutation, returns) are SIDE; the body walk is WALK, whose

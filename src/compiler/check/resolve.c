@@ -148,7 +148,7 @@ static void report_unknown(const Resolver *resolver, const MsTypeRef *type) {
     ms_check_appendf(program, &text, "; declare it with 'type %S:' / 'enum %S:' / 'interface %S:', declare it as a type parameter, or import it", name, name, name);
   }
   ms_strbuild_free(&mp);
-  ms_check_report(program, resolver->module, type->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_report(program, resolver->module, type->pos, MS_CODE(2001, 2), ms_strbuild_finish(&text));
   if (ms_strbuild_length(&stmt) != 0) {
     const MsPos start = import_point(program->modules.ptr[resolver->module].source);
     ms_check_attach_fix(program, start, start, ms_strbuild_finish(&stmt));
@@ -177,10 +177,11 @@ static void report_unsatisfied(MsCheckProgram *program, uint32_t module, MsPos p
   const MsTy *args = ms_ty_args(&program->types, applied);
   for (size_t i = 0; def != NULL && i < def->variables.len && i < row->arg_count; i++) {
     MsString why = ms_string_empty();
+    MsCode code = MS_CHECK_TYPE;
     if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args[i]) &&
         !ms_check_bounds_hold_with(program, def->variables.ptr[i], args[i], def->variables.ptr, args, def->variables.len,
-                                   "use a type that implements it", &why)) {
-      ms_check_report(program, module, pos, MS_CHECK_TYPE, why);
+                                   "use a type that implements it", &why, &code)) {
+      ms_check_report(program, module, pos, code, why);
     }
   }
 }
@@ -197,8 +198,8 @@ void ms_check_flush_pending_bounds(MsCheckProgram *program) {
       const MsTy b = ms_ty_subst(&program->types, rec->bounds.ptr[at], &pd.owner, &pd.variable, 1);
       if (!ms_check_implements(program, pd.variable, b)) {
         MsStrBuild text = ms_strbuild_new();
-        ms_check_unsatisfied_message(program, pd.variable, b, "choose a default that already implements it", &text);
-        ms_check_report(program, pd.module, pd.pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        const MsCode code = ms_check_unsatisfied_message(program, pd.variable, b, "choose a default that already implements it", &text);
+        ms_check_report(program, pd.module, pd.pos, code, ms_strbuild_finish(&text));
       }
     }
   }
@@ -228,7 +229,7 @@ static MsTy apply(Resolver *resolver, MsTy base, const MsTypeRef *type) {
     if (required < arity) ms_check_appendf(program, &text, "%S takes %zu to %zu type arguments, found %zu; write ", name, required, arity, (size_t)type->args.len);
     else ms_check_appendf(program, &text, "%S requires %zu type arguments, found %zu; write ", name, arity, (size_t)type->args.len);
     append_sketch(&text, name, arity);
-    ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_report(program, resolver->module, type->pos, MS_CODE(3000, 20), ms_strbuild_finish(&text));
   }
   MsTy applied = args.len == arity ? resolver_apply(program, base, args.ptr, args.len) : base;
   if (args.len != arity) {
@@ -248,7 +249,7 @@ static void resolve_alias(Resolver *resolver, MsSymbol *symbol) {
   const MsDecl *decl = symbol->decl;
   if (symbol->alias_state == 2) return;
   if (symbol->alias_state == 1) {
-    ms_check_reportf(program, resolver->module, decl->pos, MS_CHECK_RESOLUTION,
+    ms_check_reportf(program, resolver->module, decl->pos, MS_CODE(2002, 0),
                      "type alias %N refers to itself; an alias names another type, so break the cycle with a type or enum", decl->u.alias.name);
     return;
   }
@@ -307,7 +308,7 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
     if (alias->ty == MS_TY_NONE) return alias->ty;
     if (ms_ty_builtin(&program->types, alias->ty) == MS_BUILTIN_TypeSet) {
       if (!resolver->allow_type_set && resolver->report) {
-        ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE,
+        ms_check_reportf(program, resolver->module, type->pos, MS_CODE(3000, 18),
                          "%N is a type set, which constrains a type parameter and has no values; write fn f[T %N](...) or use one of its members",
                          type->name, type->name);
         return MS_TY_NONE;
@@ -322,7 +323,7 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
       MsStrBuild msg = ms_strbuild_new();
       ms_check_appendf(program, &msg, "alias %N takes %u type arguments, found %zu; write ", type->name, alias->var_count, args.len);
       append_sketch(&msg, ms_names_span(program->names, type->name), alias->var_count);
-      ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE, ms_strbuild_finish(&msg));
+      ms_check_report(program, resolver->module, type->pos, MS_CODE(3000, 20), ms_strbuild_finish(&msg));
     }
     ms_ty_list_free(&args);
     return res;
@@ -340,7 +341,7 @@ MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound) {
   resolver->allow_type_set = allowed;
   const MsTyKind kind = resolved == MS_TY_NONE ? MS_TY_INVALID : ms_ty_kind(&program->types, resolved);
   if (kind == MS_TY_CONTRACT || resolved == MS_TY_NONE || !resolver->report) return resolved;
-  ms_check_reportf(program, resolver->module, bound->pos, MS_CHECK_TYPE,
+  ms_check_reportf(program, resolver->module, bound->pos, kind == MS_TY_VARIABLE ? MS_CODE(3000, 18) : MS_CHECK_TYPE,
                    kind == MS_TY_VARIABLE
                        ? "a bound must be an interface, but %N resolves to a type parameter; rename the type parameter or name an interface"
                        : "a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'",
@@ -353,7 +354,7 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
     const MsParam *p = params.ptr[i];
     for (uint32_t before = 0; resolver->report && before < i; before++) {
       if (params.ptr[before]->name == p->name) {
-        ms_check_reportf(resolver->program, resolver->module, p->pos, MS_CHECK_TYPE,
+        ms_check_reportf(resolver->program, resolver->module, p->pos, MS_CODE(3000, 18),
                          "duplicate parameter or field %N; each name may appear once, so rename one", p->name);
         break;
       }
@@ -387,7 +388,7 @@ static void reject_escaping_array(Resolver *resolver, MsPos pos, MsTy ty, const 
 MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result) {
   MsCheckProgram *program = resolver->program;
   if (resolver->report && params.len > MAX_DECLARED_PARAMS) {
-    ms_check_reportf(program, resolver->module, params.ptr[MAX_DECLARED_PARAMS]->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, resolver->module, params.ptr[MAX_DECLARED_PARAMS]->pos, MS_CODE(3000, 18),
                      "a function takes at most 32 parameters; pass a record instead");
   }
   MsTyParamList list = {0};
@@ -498,7 +499,7 @@ static void resolve_bounds(Resolver *resolver, const MsSymbol *symbol) {
   const MsTypeParams params = ms_check_decl_type_params(symbol->decl);
   if (resolver->report && symbol->kind == MS_SYMBOL_FN && symbol->var_count > MAX_FUNCTION_TYPE_PARAMS && params.len > 0) {
     const uint32_t at = params.len > MAX_FUNCTION_TYPE_PARAMS ? MAX_FUNCTION_TYPE_PARAMS : params.len - 1;
-    ms_check_reportf(program, resolver->module, params.ptr[at]->pos, MS_CHECK_TYPE,
+    ms_check_reportf(program, resolver->module, params.ptr[at]->pos, MS_CODE(3000, 18),
                      "a function takes at most 16 type parameters; group related ones into a record type");
   }
   const size_t scope = resolver->names.len - (params.len < symbol->var_count ? params.len : symbol->var_count);
@@ -512,7 +513,7 @@ static void resolve_bounds(Resolver *resolver, const MsSymbol *symbol) {
     }
     if (params.ptr[i]->def == NULL) {
       if (defaulted && resolver->report) {
-        ms_check_reportf(program, resolver->module, params.ptr[i]->pos, MS_CHECK_TYPE,
+        ms_check_reportf(program, resolver->module, params.ptr[i]->pos, MS_CODE(3000, 18),
                          "type parameter %N needs a default because an earlier parameter has one; give %N a default or move it before the defaulted parameters",
                          params.ptr[i]->name, params.ptr[i]->name);
       }
@@ -572,7 +573,7 @@ static void resolve_interface(Resolver *resolver, MsDef *def, const MsDecl *decl
     }
     const MsTy ty = resolver_function(resolver, m->func.params, m->func.result);
     if (self_misplaced(resolver->program, &m->func)) {
-      ms_check_reportf(resolver->program, resolver->module, m->pos, MS_CHECK_TYPE,
+      ms_check_reportf(resolver->program, resolver->module, m->pos, MS_CODE(3000, 18),
                        "Self can only be a whole parameter or result type of an interface operation; write 'other: Self', not 'List[Self]'");
     }
     ms_name_list_truncate(&resolver->names, mark);
@@ -710,7 +711,7 @@ static void report_edge(FinPass *pass, const FinEdge *edge) {
     for (size_t i = 0; i < 2; i++) if (edge->part[i] != MS_NAME_EMPTY) ms_check_appendf(program, &text, ".%N", edge->part[i]);
     ms_strbuild_append_text(&text, "; keep the same type arguments in the same positions along a recursive cycle");
   }
-  ms_check_report(pass->program, program->symbols.ptr[edge->owner].module, edge->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(pass->program, program->symbols.ptr[edge->owner].module, edge->pos, MS_CODE(3040, 0), ms_strbuild_finish(&text));
 }
 
 static void visit_fin(FinPass *pass, MsSymbolId id, const MsTy *args, size_t count) {

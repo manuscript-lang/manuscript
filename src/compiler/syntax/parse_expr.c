@@ -794,7 +794,7 @@ MS_NODISCARD static bool parse_primary_inner(Parser *p, MsExpr **out) {
         if (!parse_expression(p, 0, &key))
           return false;
         if (parse_kind(p) == MS_T_Comma || parse_kind(p) == MS_T_RBrace)
-          return parse_fail(p, parse_peek(p),
+          return parse_fail_code(p, parse_peek(p), MS_CODE(1001, 0),
                             ms_span_of_text("a brace literal is a Map and needs 'key: value' entries; there is no set literal, "
                                             "so write Set[T]() and call add(value), or [a, b].to_set() from a List"));
         if (!parse_need(p, MS_T_Colon) || !parse_expression(p, 0, &value))

@@ -151,7 +151,7 @@ static void check_literal_range(Body *body, const MsExpr *number, bool negated, 
   append_wide(&out, range.low);
   ms_strbuild_append_text(&out, " and ");
   append_wide(&out, range.high);
-  ms_check_report(body->program, body->module, number->pos, MS_CHECK_TYPE, ms_strbuild_finish(&out));
+  ms_check_report(body->program, body->module, number->pos, MS_CODE(3070, 0), ms_strbuild_finish(&out));
 }
 
 MsTy body_subscript(Body *body, const MsExpr *index) {
@@ -177,7 +177,7 @@ void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *lis
   ms_strbuild_append_text(&text, " is outside this list literal of ");
   append_wide(&text, length);
   ms_strbuild_append_text(&text, " element(s) and always faults");
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(body->program, body->module, expr->pos, MS_CODE(3070, 0), ms_strbuild_finish(&text));
 }
 
 static void check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
@@ -186,7 +186,7 @@ static void check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
   if (body->quiet || !int_range(body, ty, &range) || op < MS_B_ADD || op > MS_B_REM) return;
   Wide a = 0, b = 0, div = 1, val = 0;
   if ((op == MS_B_DIV || op == MS_B_REM) && fold_wide(body, expr->u.bin.right, range, &div) && div == 0) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3000, 7),
                      "division by zero always faults; guard the divisor or use a nonzero constant");
     return;
   }
@@ -220,7 +220,7 @@ static void report_missing_decimal(Body *body, const MsExpr *expr) {
         (ms_span_starts_with_text(msg, "Decimal literal requires") || ms_span_starts_with_text(msg, "unknown type Decimal") ||
          ms_span_starts_with_text(msg, "unknown binding Decimal"))) return;
   }
-  ms_check_report(program, body->module, expr->pos, MS_CHECK_RESOLUTION,
+  ms_check_report(program, body->module, expr->pos, MS_CODE(2002, 0),
                   ms_string_from_span(ms_span_of_text("Decimal literal requires the canonical Decimal import; add: import Decimal from \"@std/math/decimal.ms\"")));
   const MsPos start = {.offset = 0, .line = 1, .column = 1};
   ms_check_attach_fix(program, start, start, ms_string_from_span(ms_span_of_text("import Decimal from \"@std/math/decimal.ms\"\n")));
@@ -243,7 +243,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
   const NumberKind kind = number_kind(text);
   if (kind == NUMBER_DECIMAL) {
     if (!body->quiet && !decimal_exact(text))
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3070, 0), "%s",
                        "Decimal literal is not exact; use at most 34 significant digits and an exponent within -6176..6144");
     const MsSymbol *dec = body_find_symbol(body, ms_names_intern(body->program->names, ms_span_of_text("Decimal")));
     if (dec != NULL && dec->module >= body->program->user_modules) return dec->ty;
@@ -258,7 +258,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
       buf[text.len] = '\0';
       const bool narrow = sized != MS_TY_NONE && ms_ty_is(&body->program->types, sized, MS_BUILTIN_Float32);
       if (!(narrow ? isfinite(strtof(buf, NULL)) : isfinite(strtod(buf, NULL)))) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3070, 0), "%s",
                          narrow ? "Float literal is outside finite binary32 range; use a smaller magnitude (about 3.4e38 at most)"
                                 : "Float literal is outside finite binary64 range; use a smaller magnitude (about 1.8e308 at most)");
       }
@@ -269,7 +269,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
   if (typeset_ok(body, expected, 1)) return expected;
   Wide value = 0;
   if (!body->quiet && !(literal_value(text, &value) && (value <= (Wide)INT64_MAX || (negated && value == (Wide)INT64_MAX + 1)))) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3070, 0),
                      "Int literal is outside signed 64-bit range; use a value between -9223372036854775808 and 9223372036854775807, or BigInt");
   }
   return body_primitive(body, MS_BUILTIN_Int);
@@ -560,7 +560,7 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     }
     const MsTy common = rp != MS_TY_NONE && lp == MS_TY_NONE ? right : left;
     if (!body->quiet && body_has_foreign_variable(body, common)) {
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3080, 1),
                        "cannot infer the type of these operands: %T leaves a type parameter open; bind one side to a name with its full type first", common);
     } else if (!ms_ty_is_invalid(types, common) && !body->quiet && !ms_check_property(body->program, common, MS_PROPERTY_EQUAL)) {
       ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,

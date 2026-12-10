@@ -139,7 +139,7 @@ static void reject_pattern(Body *body, const MsPattern *pattern) {
 static void bind_pattern_from(Body *body, const MsPattern *pattern, MsTy ty, bool is_var, const MsExpr *source);
 
 static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_var) {
-  if (ty != MS_TY_NONE) (void)body_opaque_deniedf(body, pattern->pos, ty, "its fields cannot be destructured here");
+  if (ty != MS_TY_NONE) (void)body_opaque_deniedf(body, pattern->pos, ty, MS_CHECK_TYPE, "its fields cannot be destructured here");
   const MsDef *def = ty == MS_TY_NONE ? NULL : body_def(body, ty);
   for (uint32_t i = 0; i < pattern->u.fields.len; i++) {
     const MsPatternField *f = &pattern->u.fields.ptr[i];
@@ -212,7 +212,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     body_report_uninferred_none(body, stmt->u.bind.value->pos);
   } else if (stmt->u.bind.ty == NULL && value != MS_TY_NONE && !body->quiet && stmt->u.bind.value->kind != MS_E_MEMBER &&
              body_has_foreign_variable(body, value)) {
-    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CHECK_TYPE,
+    ms_check_reportf(body->program, body->module, stmt->u.bind.value->pos, MS_CODE(3080, 1),
                      "cannot infer the type of this value: %T leaves a type parameter open; annotate the binding with the full type", value);
   }
   const MsExpr *named = stmt->u.bind.value;
@@ -274,7 +274,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
     target = body_expr(body, stmt->u.assign.target, MS_TY_NONE);
     const MsRef *ref = ms_facts_ref(body->facts, stmt->u.assign.target->id);
     if (stmt->u.assign.target->kind == MS_E_MEMBER && (ref == NULL || ref->kind != MS_REF_FIELD) && !body->quiet) {
-      ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CODE(3000, 12),
                        "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
     }
   } else {

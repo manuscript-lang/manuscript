@@ -19,6 +19,11 @@ bool ms_project_error_message(MsProjectError *error, MsSpan message) {
   return false;
 }
 
+bool ms_project_import_error(MsProjectError *error, MsSpan message) {
+  *error = (MsProjectError){.kind = MS_PERR_MESSAGE, .code = MS_CODE(2002, 0), .message = message};
+  return false;
+}
+
 bool ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error) {
   if (error != NULL) {
     *error = (MsProjectError){.kind = MS_PERR_PATH, .op = ms_span_of_text(op), .path = path, .os_error = os_error};
@@ -401,7 +406,7 @@ static bool walk_entry(Scan *scan, MsSpan scan_root, bool all, MsSpan path, MsSp
     if (!ms_utf8_is_valid(child.ptr, child.len)) {
       const bool skip = e->kind == MS_PATH_DIRECTORY ? child.ptr[0] == '.'
                                                      : !(is_test_name(child) || (all && ms_span_ends_with_text(child, ".ms")));
-      ok = skip || ms_project_failf(scan->arena, scan->error,
+      ok = skip || ms_project_import_failf(scan->arena, scan->error,
                                     "discovered source path \"%S\" is not valid UTF-8; rename the file or directory using valid UTF-8",
                                     full);
       continue;
@@ -443,13 +448,13 @@ static MsSpan project_dir_of(MsSpan path) {
 static bool relative_target(MsArena *arena, MsSpan importer, MsSpan path, MsSpan *target, MsProjectError *error) {
   const MsSpan last = ms_path_file_name(path);
   if (last.len == 0 || ms_span_is_text(last, ".") || ms_span_is_text(last, "..")) {
-    return ms_project_failf(arena, error,
+    return ms_project_import_failf(arena, error,
                             "import path \"%S\" names a directory, not a module; end it with a file such as \"./name.ms\"",
                             path);
   }
   const MsSpan ext = ms_path_ext(path);
   if (!ms_span_is_text(ext, ".ms")) {
-    return ms_project_failf(arena, error, "import path requires .ms extension; write \"%S.ms\"",
+    return ms_project_import_failf(arena, error, "import path requires .ms extension; write \"%S.ms\"",
                             ms_span_of(path.ptr, path.len - ext.len));
   }
   *target = ms_project_join_clean(arena, project_dir_of(importer), path);
@@ -467,12 +472,12 @@ static bool unknown_alias(MsArena *arena, const MsManifest *manifest, MsSpan ali
   }
   ms_project_sort_spans(names, count, sizeof(MsSpan));
   if (count == 0) {
-    return ms_project_failf(arena, error,
+    return ms_project_import_failf(arena, error,
                             "unknown import alias %S; this project declares none, so add one under [aliases] in ms.toml, e.g. "
                             "\"@lib\" = \"./src/lib\" (use @std/... for the standard library)",
                             alias);
   }
-  return ms_project_failf(arena, error, "unknown import alias %S; declared aliases: %S", alias,
+  return ms_project_import_failf(arena, error, "unknown import alias %S; declared aliases: %S", alias,
                           ms_project_join_spans(arena, names, count, ", ", false));
 }
 
@@ -487,7 +492,7 @@ static bool alias_import(MsArena *arena, const MsManifest *manifest, MsSpan path
   (void)ms_project_split_byte(path, '/', &alias, &remainder);
   if (manifest != NULL && ms_manifest_find(&manifest->embeds, alias, &base)) {
     if (remainder.len != 0) {
-      return ms_project_failf(arena, error, "embed %S names a generated module, so import it as \"%S\" alone",
+      return ms_project_import_failf(arena, error, "embed %S names a generated module, so import it as \"%S\" alone",
                               alias, alias);
     }
     *target = embed_module_path(arena, manifest->root, alias);
@@ -499,14 +504,14 @@ static bool alias_import(MsArena *arena, const MsManifest *manifest, MsSpan path
   }
   if (ms_dir_exists(base)) {
     if (remainder.len == 0 || !ms_span_is_text(ms_path_ext(remainder), ".ms")) {
-      return ms_project_failf(arena, error, "directory alias requires a .ms path; write \"%S/<file>.ms\"", alias);
+      return ms_project_import_failf(arena, error, "directory alias requires a .ms path; write \"%S/<file>.ms\"", alias);
     }
     *target = ms_project_join_clean(arena, base, remainder);
     return true;
   }
   if (!ms_file_is_regular(base)) return ms_project_error_path(error, "stat", base, OS_ENOENT);
   if (remainder.len != 0 || !ms_span_is_text(ms_path_ext(base), ".ms")) {
-    return ms_project_failf(arena, error,
+    return ms_project_import_failf(arena, error,
                             "file alias does not accept a suffix; alias %S names one file, so import it as \"%S\" alone",
                             alias, alias);
   }
@@ -517,7 +522,7 @@ static bool alias_import(MsArena *arena, const MsManifest *manifest, MsSpan path
 static bool import_target(MsArena *arena, const MsManifest *manifest, MsSpan importer, MsSpan path, MsSpan *target,
                           MsProjectError *error) {
   if (ms_span_has_byte(path, '\\')) {
-    return ms_project_error_message(
+    return ms_project_import_error(
         error, ms_span_of_text("import paths use / separators; write \"./dir/file.ms\" instead of backslashes"));
   }
   if (ms_span_starts_with_text(path, "./") || ms_span_starts_with_text(path, "../")) {
@@ -525,12 +530,12 @@ static bool import_target(MsArena *arena, const MsManifest *manifest, MsSpan imp
   }
   if (ms_span_starts_with_text(path, "@")) return alias_import(arena, manifest, path, target, error);
   if (ms_span_starts_with_text(path, "/")) {
-    return ms_project_error_message(
+    return ms_project_import_error(
         error, ms_span_of_text("absolute import paths are not supported; write a relative path such as \"../name.ms\" "
                                "from this file, or declare an alias under [aliases] in ms.toml"));
   }
   const bool placeholder = path.len == 0 || ms_span_is_text(path, ".") || ms_span_is_text(path, "..");
-  return ms_project_failf(arena, error,
+  return ms_project_import_failf(arena, error,
                           "imports require a relative path or alias; write \"./%S\" for a file next to this one, "
                           "\"@std/name.ms\" for the standard library, or declare an alias under [aliases] in ms.toml",
                           placeholder ? ms_span_of_text("name.ms") : path);
@@ -565,7 +570,7 @@ bool ms_project_source_path(MsArena *arena, MsSpan root, MsSpan path, const MsOv
     }
   }
   if (!ms_project_path_inside(root, *canonical)) {
-    return ms_project_failf(arena, error,
+    return ms_project_import_failf(arena, error,
                             "path escapes project root: %S; keep imported files inside the directory containing ms.toml "
                             "(or the entry file's directory)",
                             full);

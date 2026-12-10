@@ -28,8 +28,8 @@ void finding_add_check(const MsCheckProgram *program, const MsNames *names, Find
 /* The findings of `ms check --only lint`. */
 void finding_add_lint(const MsLintFindingList *lint, FindingList *findings);
 
-/* The code a finding reports: its lint rule's, or the family of its phase and message. */
-const char *finding_code(const Finding *finding);
+/* The code a finding reports: its lint rule's, or the family its report site set, else its phase default. */
+const char *finding_code(const Finding *finding, char out[MS_CODE_TEXT]);
 
 /* Diagnostics by file, line and column; usable as an `ms_sort` comparator. */
 int64_t finding_compare(uint8_t *env, const uint8_t *left, const uint8_t *right);

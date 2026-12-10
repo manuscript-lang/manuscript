@@ -19,7 +19,8 @@ bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *s
   const size_t arity = def != NULL ? def->variables.len : 0;
   if (out->len <= arity) return true;
   if (!body->quiet)
-    ms_check_reportf(body->program, body->module, applied->pos, MS_CHECK_TYPE, "%N takes %zu type %s, found %zu; remove the extra ones",
+    ms_check_reportf(body->program, body->module, applied->pos, arity == 1 ? MS_CHECK_TYPE : MS_CODE(3000, 20),
+                     "%N takes %zu type %s, found %zu; remove the extra ones",
                      applied->u.apply.left->u.sym, arity, arity == 1 ? "argument" : "arguments", out->len);
   return false;
 }
@@ -175,7 +176,7 @@ static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
 }
 
 static void report_unknown(Body *body, MsPos pos, MsName name) {
-  ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
+  ms_check_reportf(body->program, body->module, pos, MS_CODE(2001, 1),
                    "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
                    name, name, name);
 }
@@ -186,7 +187,7 @@ void body_report_unknown_binding(Body *body, MsPos pos, MsName name) {
   for (size_t at = 0; at < 2; at++) {
     for (size_t i = 0; i < lists[at]->len; i++) {
       const MsCheckDiag *d = &lists[at]->ptr[i];
-      if (d->module == body->module && d->pos.offset == pos.offset && d->phase == MS_CHECK_RESOLUTION) return;
+      if (d->module == body->module && d->pos.offset == pos.offset && ms_check_is_resolution(d->phase)) return;
     }
   }
   report_unknown(body, pos, name);
@@ -236,7 +237,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     }
     if (changes && defaults) {
       if (!body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3000, 18),
                          "%N has both a var parameter and a parameter default, so it cannot be a function value; call %N from a closure that supplies the default",
                          name, name);
       }
@@ -255,7 +256,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (ms_span_is_text(text, "__LINE__")) return body_primitive(body, MS_BUILTIN_Int);
   if (ms_span_is_text(text, "__FILE__")) return body_primitive(body, MS_BUILTIN_String);
   if (ms_span_is_text(text, "fixture") && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION,
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(2001, 6),
                      "fixture is available only in tests with a local make_fixture factory; declare fn make_fixture() returning a concrete TestHooks implementer in this file");
     return MS_TY_NONE;
   }
@@ -318,7 +319,7 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
   uint32_t index = 0;
   const MsTyCase *kase = body_case_of(body, owner, expr->u.member.name, &index);
   if (kase != NULL) {
-    if (kase->fields.len == 0) (void)body_opaque_deniedf(body, expr->pos, owner, "case %N cannot be built here", expr->u.member.name);
+    if (kase->fields.len == 0) (void)body_opaque_deniedf(body, expr->pos, owner, MS_CHECK_TYPE, "case %N cannot be built here", expr->u.member.name);
     const MsTy inferred = !applied && kase->fields.len == 0 ? infer_case_owner(body, expr, owner, expected) : owner;
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_CASE, .index = index, .owner = inferred != MS_TY_NONE ? inferred : owner});
     *ty = inferred;
@@ -376,7 +377,7 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   uint32_t index = 0;
   if (body_field(body, receiver, expr->u.member.name, &ty, &index)) {
     if (ms_ty_kind(&body->program->types, receiver) == MS_TY_TYPE) {
-      (void)body_opaque_deniedf(body, expr->pos, receiver, "field %N is hidden", expr->u.member.name);
+      (void)body_opaque_deniedf(body, expr->pos, receiver, MS_CHECK_TYPE, "field %N is hidden", expr->u.member.name);
     }
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = receiver});
     return ty;
@@ -610,7 +611,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (shaped && ms_ty_param_count(types, expected) != expr->u.lambda.params.len) {
     if (!body->quiet) {
       const size_t want = ms_ty_param_count(types, expected);
-      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3000, 18),
                        "callback parameter count does not match its context; the context expects %zu parameter%s, "
                        "found %zu, so write exactly the parameters its context declares",
                        want, want == 1 ? "" : "s", (size_t)expr->u.lambda.params.len);
@@ -624,7 +625,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
     for (uint32_t before = 0; !body->quiet && before < i; before++) {
       if (expr->u.lambda.params.ptr[before]->name == p->name) {
-        ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+        ms_check_reportf(body->program, body->module, p->pos, MS_CODE(3000, 18),
                          "duplicate parameter or field %N; each name may appear once, so rename one", p->name);
         break;
       }
@@ -633,7 +634,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     ty = ty == MS_TY_NONE && shaped && i < ms_ty_param_count(types, expected) ? ms_ty_params(types, expected)[i].ty : ty;
     if (p->ty == NULL && ty != MS_TY_NONE && shaped && body_has_foreign_variable(body, ty)) ty = MS_TY_NONE;
     if (ty == MS_TY_NONE && p->ty == NULL && !miscounted && !body->quiet) {
-      ms_check_reportf(body->program, body->module, p->pos, MS_CHECK_TYPE,
+      ms_check_reportf(body->program, body->module, p->pos, MS_CODE(3080, 1),
                        "cannot infer callback parameter %N; provide a type or a known function context: a closure bound to a variable has none, "
                        "so write the parameter types and result, as in `fn(n Int) Int => n * 2`", p->name);
     }

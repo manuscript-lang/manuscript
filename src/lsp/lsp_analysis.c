@@ -378,7 +378,7 @@ static void append_diagnostic(MsStrBuild *out, bool *first, MsSpan source, const
   ms_strbuild_printf(out, "{\"range\":{\"start\":{\"line\":%zu,\"character\":%zu},\"end\":{\"line\":%zu,\"character\":%zu}},",
                      range.start.line, range.start.character, range.end.line, range.end.character);
   ms_strbuild_append_text(out, "\"severity\":1,\"source\":\"manuscript\",\"code\":");
-  lsp_json_string(out, ms_span_of_text(finding_code(finding)));
+  lsp_json_string(out, ms_span_of_text(finding_code(finding, (char[MS_CODE_TEXT]){0})));
   ms_strbuild_append_text(out, ",\"message\":");
   lsp_json_string(out, finding->diag.message);
   ms_strbuild_append_byte(out, '}');

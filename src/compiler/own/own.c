@@ -642,13 +642,13 @@ void ms_own_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char 
   va_end(ap);
 }
 
-void ms_own_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, const char *fmt, ...) {
+void ms_own_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCode code, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap;
   va_start(ap, fmt);
   ms_check_appendf_va(program, &text, own_fmt_ext, fmt, &ap);
   va_end(ap);
-  ms_check_report(program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_report(program, module, pos, code, ms_strbuild_finish(&text));
 }
 
 const MsExpr *ms_own_place_root(const MsExpr *expr, bool *indexed) {
@@ -785,7 +785,6 @@ bool ms_own_place_of(const MsFacts *facts, const MsNames *names, const MsExpr *e
     out->steps[i] = out->steps[out->count - 1 - i];
     out->steps[out->count - 1 - i] = tmp;
   }
-  out->root_expr = expr;
   return ms_own_is_name(expr) && ms_bind_of(facts, expr->id, &out->root);
 }
 
@@ -812,7 +811,7 @@ bool ms_own_takes_payload(const MsCheckProgram *program, const MsFacts *facts, c
 }
 
 void ms_own_note_if_var(MsCheckProgram *program, uint32_t module, MsPos pos, const MsExpr *cond) {
-  ms_own_reportf(program, module, pos,
+  ms_own_reportf(program, module, pos, MS_CHECK_TYPE,
                  "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `%E` is not one; read the "
                  "payload by testing `if value != null { ... }`, then write the changed value back with "
                  "`place[key] = value`, or use `var copy = x.clone()` only if you need an independent mutable copy",

@@ -284,7 +284,7 @@ static int64_t compare_collected(uint8_t *env, const uint8_t *left, const uint8_
   }
   const Finding *a = (const void *)left;
   const Finding *b = (const void *)right;
-  const int code = __builtin_strcmp(finding_code(a), finding_code(b));
+  const int code = __builtin_strcmp(finding_code(a, (char[MS_CODE_TEXT]){0}), finding_code(b, (char[MS_CODE_TEXT]){0}));
   if (code != 0) {
     return code < 0 ? -1 : 1;
   }
@@ -293,7 +293,7 @@ static int64_t compare_collected(uint8_t *env, const uint8_t *left, const uint8_
 
 static bool same_finding(const Finding *a, const Finding *b) {
   return ms_span_equal(a->file, b->file) && a->diag.pos.line == b->diag.pos.line &&
-         a->diag.pos.column == b->diag.pos.column && __builtin_strcmp(finding_code(a), finding_code(b)) == 0 &&
+         a->diag.pos.column == b->diag.pos.column && __builtin_strcmp(finding_code(a, (char[MS_CODE_TEXT]){0}), finding_code(b, (char[MS_CODE_TEXT]){0})) == 0 &&
          __builtin_strcmp(a->phase, b->phase) == 0 &&
          ms_span_equal(a->diag.message, b->diag.message);
 }

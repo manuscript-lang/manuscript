@@ -27,6 +27,9 @@ bool ms_project_error_message(MsProjectError *error, MsSpan message);
 bool ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error);
 bool ms_project_fail_span(MsSpan *error, MsSpan message);
 #define ms_project_failf(arena, error, ...) ms_project_error_message((error), ms_message_format((arena), __VA_ARGS__))
+/* The same for an error about a module, import, path or alias: it reports as MS2002, not the MS2001 default. */
+bool ms_project_import_error(MsProjectError *error, MsSpan message);
+#define ms_project_import_failf(arena, error, ...) ms_project_import_error((error), ms_message_format((arena), __VA_ARGS__))
 #define ms_project_fail_spanf(arena, error, ...) ms_project_fail_span((error), ms_message_format((arena), __VA_ARGS__))
 
 const void *ms_project_find_key(const void *base, size_t len, size_t stride, MsSpan key);

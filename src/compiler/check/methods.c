@@ -33,8 +33,8 @@ static void pending_add(Pending *pending, uint64_t key, size_t entry) {
   ms_name_heads_put(&pending->heads, key, (uint32_t)entry);
 }
 
-static void report(const Context *ctx, MsPos pos, const char *prefix, MsName name, const char *suffix) {
-  ms_check_reportf(ctx->program, ctx->module, pos, MS_CHECK_TYPE, "%s%N%s", prefix, name, suffix);
+static void report(const Context *ctx, MsPos pos, MsCode code, const char *prefix, MsName name, const char *suffix) {
+  ms_check_reportf(ctx->program, ctx->module, pos, code, "%s%N%s", prefix, name, suffix);
 }
 
 void ms_methods_free(MsMethodList *methods) {
@@ -79,13 +79,13 @@ static MsSymbolId receiver_symbol(Context *ctx, const MsDecl *decl, bool *primit
   }
   if (id == 0 && declared_here(program, ctx->module, receiver->name)) {
     if (!receiver_reported(program, ctx->module, decl, receiver->name)) {
-      ms_check_reportf(ctx->program, ctx->module, decl->pos, MS_CHECK_TYPE,
+      ms_check_reportf(ctx->program, ctx->module, decl->pos, MS_CODE(3012, 1),
                        "implementation receiver must be nominal source data; declare methods on a type or enum you declare, such as 'fn Point.show() String { ... }', not on built-in or function types");
     }
     return 0;
   }
   if (id == 0 || program->symbols.ptr[id].kind != MS_SYMBOL_TYPE) {
-    report(ctx, decl->pos, "inherent methods belong in the module that declares ", receiver->name,
+    report(ctx, decl->pos, MS_CHECK_TYPE, "inherent methods belong in the module that declares ", receiver->name,
            "; to add operations to another module's type, write a free function or a wrapper type");
     return 0;
   }
@@ -220,7 +220,8 @@ static void enter_own_variables(Context *ctx, const MsMethod *method, MsTyList *
     const MsTypeParam *p = method->func.type_params.ptr[i];
     for (size_t at = 0; at < ctx->resolver.names.len; at++) {
       if (ctx->resolver.names.ptr[at] == p->name) {
-        report(ctx, p->pos, "type parameter ", p->name, " shadows a type parameter of the receiver type; choose a different name");
+        report(ctx, p->pos, MS_CODE(3000, 18), "type parameter ", p->name,
+               " shadows a type parameter of the receiver type; choose a different name");
         break;
       }
     }
@@ -257,14 +258,14 @@ static void add_methods(Context *ctx, const MsDecl *decl, MsTy receiver) {
     enter_own_variables(ctx, method, &own);
     const MsTy sig = resolver_function(resolver, method->func.params, method->func.result);
     const FormRelation relation = earlier_form(ctx, receiver, method->func.name);
-    if (relation == FORM_SAME) report(ctx, method->pos, "duplicate operation ", method->func.name, "; rename or remove one of them");
+    if (relation == FORM_SAME) report(ctx, method->pos, MS_CHECK_TYPE, "duplicate operation ", method->func.name, "; rename or remove one of them");
     else if (relation == FORM_OVERLAP) {
-      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, ctx->module, method->pos, MS_CODE(3010, 1),
                        "duplicate or overlapping implementation of %N on %N: another receiver form of the same type could match the same application",
                        method->func.name, ms_ty_row(&program->types, receiver)->name);
     }
     if (ctx->open.len + own.len > MAX_METHOD_VARIABLES && ctx->resolver.report) {
-      ms_check_reportf(program, ctx->module, method->pos, MS_CHECK_TYPE,
+      ms_check_reportf(program, ctx->module, method->pos, MS_CODE(3000, 18),
                        "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type");
     }
     if (method->consuming && ms_span_is_text(ms_names_span(program->names, method->func.name), "close") && sig != MS_TY_NONE &&
@@ -358,7 +359,7 @@ static void add_block(Context *ctx, const MsDecl *decl) {
       ms_check_appendf(program, &text, "a method of %N names one receiver argument per type parameter, as in 'fn %N", sym->name, sym->name);
       append_parameter_names(ctx, sym, &text);
       ms_strbuild_append_text(&text, ".name()'");
-      ms_check_report(program, ctx->module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_report(program, ctx->module, decl->pos, MS_CODE(3000, 18), ms_strbuild_finish(&text));
       return;
     }
     enter_form_variables(ctx, sym, decl);

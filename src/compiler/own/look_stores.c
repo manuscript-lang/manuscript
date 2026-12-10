@@ -388,12 +388,12 @@ static void store_judge(Stores *pass) {
     const bool drop_order = holder != NULL && holder->is_closeable && holder->scope == source->scope &&
                             holder->decl_index < source->decl_index;
     if (store->holder_param || (holder != NULL && outlives(pass, store, source, holder))) {
-      ms_own_reportf(pass->program, pass->module, store->at,
+      ms_own_reportf(pass->program, pass->module, store->at, MS_CHECK_TYPE,
                      "this stores a value that looks at `%N` (bound at %u:%u) in a place that is used after `%N` ends; declare "
                      "the owner before the place that holds the view, or end the holder's use before the owner ends",
                      source->name, source->at.line, source->at.column, source->name);
     } else if (drop_order) {
-      ms_own_reportf(pass->program, pass->module, store->at,
+      ms_own_reportf(pass->program, pass->module, store->at, MS_CHECK_TYPE,
                      "this stores a value that looks at `%N` (bound at %u:%u) in a `Closeable` value declared earlier in the "
                      "same block, so `%N` would drop before `close()` runs; declare `%N` before the `Closeable` holder",
                      source->name, source->at.line, source->at.column, source->name, source->name);
@@ -441,15 +441,15 @@ static void report_change(Changes *pass, const MsExpr *place, const MsExpr *root
     if (c->pos.offset == binding->decl.offset) method = c;
   }
   if (binding->kind == MS_BK_SELF) {
-    ms_own_reportf(pass->program, pass->module, at,
+    ms_own_reportf(pass->program, pass->module, at, MS_CODE(3000, 19),
                    "cannot change `%S`: this method does not change its receiver; write `fn var` in its declaration to allow that",
                    written);
   } else if (binding->kind == MS_BK_PARAM) {
-    ms_own_reportf(pass->program, pass->module, at,
+    ms_own_reportf(pass->program, pass->module, at, MS_CODE(3000, 18),
                    "cannot change `%S`: parameter `%N` is not declared var; write `var %N <Type>` in the signature",
                    written, binding->name, binding->name);
   } else {
-    ms_own_reportf(pass->program, pass->module, at,
+    ms_own_reportf(pass->program, pass->module, at, MS_CODE(3060, 2),
                    "cannot change `%S`: `%N` is an immutable binding, immutable including its contents; declare it `var %N` to change it",
                    written, binding->name, binding->name);
   }
@@ -905,15 +905,15 @@ void ms_own_unused(MsCheckProgram *program, uint32_t m) {
     if (c->reads != 0) continue;
     const Plain *plain = plain_mention(&pass, c);
     if (plain != NULL) {
-      ms_own_reportf(program, m, c->pos,
+      ms_own_reportf(program, m, c->pos, MS_CODE(3000, 1),
                      "local binding %N is never read: the string on line %u writes {%N} as text, but only an f\"...\" string interpolates",
                      c->name, plain->pos.line, c->name);
     } else if (c->fed) {
-      ms_own_reportf(program, m, c->pos,
+      ms_own_reportf(program, m, c->pos, MS_CODE(3000, 1),
                      "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; "
                      "remove it, use it elsewhere, or write '_' to ignore it", c->name);
     } else {
-      ms_own_reportf(program, m, c->pos,
+      ms_own_reportf(program, m, c->pos, MS_CODE(3000, 1),
                      "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
     }
   }

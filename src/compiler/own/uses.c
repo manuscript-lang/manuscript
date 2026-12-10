@@ -111,7 +111,7 @@ static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
   if (owner != NULL && owner->kind == MS_E_CALL) return false;
   uint32_t local = 0;
   if (ms_own_is_name(owner) && ms_own_is_local(pass->facts, owner->id, &local) && local == pass->assigned) return false;
-  ms_own_reportf(pass->program, pass->module, expr->pos,
+  ms_own_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
                  "this field belongs to a borrowed call result, which keeps owning it; use the field in place, bind "
                  "the whole result and read the field from that, or `move` the owner; `.clone()` only if you need a "
                  "second owner");
@@ -193,7 +193,7 @@ static void visit_call(Uses *pass, const MsExpr *call) {
       ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone")) {
     const MsExpr *receiver = callee->u.member.left;
     if (pass->report && ms_own_look_record(pass->program, ms_facts_type(pass->facts, receiver->id))) {
-      ms_own_reportf(pass->program, pass->module, call->pos,
+      ms_own_reportf(pass->program, pass->module, call->pos, MS_CHECK_TYPE,
                      "a value with a `&` field looks at another value, so it has no copy of its own; "
                      "read its parts in place, or copy only the part you need, such as its items");
     }
@@ -685,7 +685,7 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
       const MsParam *p = c->params.ptr[i];
       const MsTy ty = ms_facts_type(facts, p->id);
       if (p->holding && ty != MS_TY_NONE && ms_ty_kind(&tc->program->types, ty) == MS_TY_FUNCTION) {
-        ms_own_reportf(tc->program, tc->module, p->pos,
+        ms_own_reportf(tc->program, tc->module, p->pos, MS_CHECK_TYPE,
                        "`&fn` does not exist, so `%N` takes no `hold`; write `%N fn(...) Type` (or `move` if the body keeps it)",
                        p->name, p->name);
       }
@@ -695,7 +695,7 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
   for (uint32_t i = 0; mask != 0 && i < c->params.len && i < 64; i++) {
     const MsParam *p = c->params.ptr[i];
     if (!ms_own_bit(mask, i)) continue;
-    ms_own_reportf(tc->program, tc->module, p->pos,
+    ms_own_reportf(tc->program, tc->module, p->pos, MS_CHECK_TYPE,
                    "the body keeps `%N`, so the signature must say so: write `move %N Type` so the caller hands it over at its last use",
                    p->name, p->name);
   }

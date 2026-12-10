@@ -433,14 +433,16 @@ static void c_diag_slice(Codec *c, const MsCheckDiagList *rlist, MsCheckDiagList
     if (c->enc && rlist->ptr[i].module != c->module) continue;
     MsCheckDiag d = c->enc ? rlist->ptr[i] : (MsCheckDiag){.module = c->module};
     c_pos(c, &d.pos);
-    uint8_t phase = c->enc ? (uint8_t)d.phase : 0, flags = c->enc ? (uint8_t)((d.has_end ? 1u : 0u) | (d.ends_decl ? 2u : 0u) | (d.has_fix ? 4u : 0u)) : 0;
-    c_u8(c, &phase); c_str(c, &d.message); c_u8(c, &flags);
+    uint32_t phase = c->enc ? d.phase : 0;
+    uint8_t flags = c->enc ? (uint8_t)((d.has_end ? 1u : 0u) | (d.ends_decl ? 2u : 0u) | (d.has_fix ? 4u : 0u)) : 0;
+    c_vu32(c, &phase); c_str(c, &d.message); c_u8(c, &flags);
     if (!c->enc) { d.has_end = (flags & 1u) != 0; d.ends_decl = (flags & 2u) != 0; d.has_fix = (flags & 4u) != 0; }
     if (d.has_end) c_pos(c, &d.end);
     c_u8(c, &d.stage); c_vu32(c, &d.anchor);
     if (!c->enc) {
-      if (phase > MS_CHECK_TYPE || d.stage > MS_STAGE_FINAL) c->in.ok = false;
-      d.phase = (MsCheckPhase)phase; d.fix_text = ms_string_empty();
+      if (phase / 100000u != 2 && phase / 100000u != 3) c->in.ok = false;
+      if (d.stage > MS_STAGE_FINAL) c->in.ok = false;
+      d.phase = phase; d.fix_text = ms_string_empty();
     }
     if (d.has_fix) { c_pos(c, &d.fix_pos); c_pos(c, &d.fix_end); c_str(c, &d.fix_text); }
     if (!c->enc) {

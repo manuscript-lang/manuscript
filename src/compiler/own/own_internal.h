@@ -116,8 +116,8 @@ bool ms_own_fresh_value(const MsFacts *facts, const MsExpr *value);
 void ms_own_expr_text(MsStrBuild *out, const MsNames *names, const MsExpr *expr);
 void ms_own_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...);
 #define ms_own_appendf(program, out, ...) ms_own_appendf_((program), (out), MS_FMT_ARGS(__VA_ARGS__))
-void ms_own_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, const char *fmt, ...);
-#define ms_own_reportf(program, module, pos, ...) ms_own_reportf_((program), (module), (pos), MS_FMT_ARGS(__VA_ARGS__))
+void ms_own_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCode code, const char *fmt, ...);
+#define ms_own_reportf(program, module, pos, code, ...) ms_own_reportf_((program), (module), (pos), (code), MS_FMT_ARGS(__VA_ARGS__))
 
 static inline const MsExpr *ms_own_member_root(const MsExpr *expr) {
   while (expr != NULL && expr->kind == MS_E_MEMBER) expr = expr->u.member.left;
@@ -149,7 +149,6 @@ void ms_own_module_callables(const MsModule *tree, unsigned flags, MsOwnCallable
 typedef enum MsOwnStepKind { MS_STEP_FIELD, MS_STEP_ELEMENT, MS_STEP_INDEX } MsOwnStepKind;
 typedef struct MsOwnStep { MsOwnStepKind kind; MsName name; uint64_t index; } MsOwnStep;
 typedef struct MsOwnPlace {
-  const MsExpr *root_expr;
   uint32_t root;
   MsOwnStep steps[32];
   uint8_t count;

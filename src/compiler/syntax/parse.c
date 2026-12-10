@@ -127,8 +127,11 @@ static MsSpan need_hint(Parser *p, MsTok k, MsToken found) {
 
 /* ---- failures, expected tokens, and end-of-statement ---- */
 
-bool parse_fail(Parser *p, MsToken t, MsSpan message) {
+bool parse_fail(Parser *p, MsToken t, MsSpan message) { return parse_fail_code(p, t, 0, message); }
+
+bool parse_fail_code(Parser *p, MsToken t, MsCode code, MsSpan message) {
   MsDiag *d = parse_diag(p, t.pos, message);
+  d->code = code;
   if (t.end.line > 0) {
     d->has_end = true;
     d->end = t.end;

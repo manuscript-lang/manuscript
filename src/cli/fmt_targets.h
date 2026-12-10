@@ -19,6 +19,7 @@ typedef struct FmtProblem {
   MsSpan message;
   bool manifest; /* a manifest error: phase resolution, at `position` */
   MsPos position;
+  MsCode code;
 } FmtProblem;
 
 MS_LIST_DEFINE(FmtProblemList, fmt_problem_list, FmtProblem)

@@ -323,7 +323,7 @@ static bool load_copy(Wiring *w, MsSpan id, const MsLockEntry *entry) {
     return ms_project_error_message(w->error, msg);
   }
   if (pkg.manifest->path_dependencies.len != 0 || pkg.manifest->is_workspace) {
-    return ms_project_failf(w->arena, w->error,
+    return ms_project_import_failf(w->arena, w->error,
                             "package %S uses a path dependency or [workspace]; a fetched package depends on urls only", id);
   }
   return wire_push(w, pkg);
@@ -331,10 +331,10 @@ static bool load_copy(Wiring *w, MsSpan id, const MsLockEntry *entry) {
 
 static bool load_member(Wiring *w, MsSpan alias, MsSpan directory, MsSpan *id) {
   if (!w->in_workspace) {
-    return ms_project_failf(w->arena, w->error,
-                            "%S is a path dependency, but no ancestor ms.toml has [workspace] members "
-                            "listing this project; add a workspace root or use a url dependency",
-                            alias);
+    return ms_project_import_failf(w->arena, w->error,
+                                   "%S is a path dependency, but no ancestor ms.toml has [workspace] members "
+                                   "listing this project; add a workspace root or use a url dependency",
+                                   alias);
   }
   const MsWorkspaceMember *member = workspace_member_by_dir(&w->workspace.members, directory);
   if (member == NULL) {
@@ -520,17 +520,25 @@ typedef struct Loader {
   ResolveCache resolve_cache;
   GraphDiagList diagnostics;
   bool recover, imports_only;
+  MsCode err_code; /* the code of the failure text a visit hands back */
   MsParsePartialFn partial;
 } Loader;
 
 static MsPos start_pos(void) { return (MsPos){.offset = 0, .line = 1, .column = 1}; }
 
-static MsGraphDiag resolution(MsSpan file, MsPos pos, MsSpan message) {
-  return (MsGraphDiag){.file = file, .phase = MS_GRAPH_RESOLUTION, .diag = {.pos = pos, .message = message}};
+static MsGraphDiag resolution(MsSpan file, MsPos pos, MsCode code, MsSpan message) {
+  return (MsGraphDiag){.file = file, .phase = MS_GRAPH_RESOLUTION, .diag = {.pos = pos, .code = code, .message = message}};
 }
 
-static MsGraphDiag failure_diag(const MsGraphDiag *diag, MsSpan text, bool is_diag, MsSpan file, MsPos pos) {
-  return is_diag ? *diag : resolution(file, pos, text);
+/* The diagnostic of an import that did not resolve. A module that is not there is MS2002, as an error says it is. */
+static MsGraphDiag unresolved(Loader *loader, MsSpan file, const MsImport *item, const MsProjectError *error, bool relative) {
+  const bool missing = error->kind == MS_PERR_PATH && error->os_error == ENOENT && item->path.len != 0;
+  return resolution(file, item->pos, missing ? MS_CODE(2002, 0) : error->code,
+                    ms_project_explain(loader->arena, error, item->path, relative));
+}
+
+static MsGraphDiag failure_diag(const Loader *loader, const MsGraphDiag *diag, MsSpan text, bool is_diag, MsSpan file, MsPos pos) {
+  return is_diag ? *diag : resolution(file, pos, loader->err_code, text);
 }
 
 static MsSpan logical_name(Loader *loader, MsSpan canonical) {
@@ -591,6 +599,7 @@ static bool read_source(Loader *loader, MsSpan canonical, MsSourceFile **out, Ms
     if (rel.ptr != canonical.ptr && package_verify_file(loader->arena, package, rel, ms_source_file_digest(*out), &error)) return true;
   }
   *err_text = ms_project_error_text(loader->arena, &error);
+  loader->err_code = error.code;
   return false;
 }
 
@@ -655,7 +664,7 @@ static bool import_module(Loader *loader, MsSpan importer, MsSpan file, const Ms
                                &target, &error)) {
       if (loader->recover && error.kind == MS_PERR_PATH && error.os_error == ENOENT) {
         graph_diag_list_push(&loader->diagnostics,
-                             resolution(file, item->pos, ms_project_explain(loader->arena, &error, item->path, false)));
+                             unresolved(loader, file, item, &error, false));
         const MsSpan canonical = ms_project_join_clean(loader->arena, importer_dir, item->path);
         const size_t *at = canonical.len == 0 ? NULL : loaded_map_get(&loader->loaded_map, canonical);
         if (at != NULL) {
@@ -669,7 +678,7 @@ static bool import_module(Loader *loader, MsSpan importer, MsSpan file, const Ms
                     index);
         return true;
       }
-      *out_diag = resolution(file, item->pos, ms_project_explain(loader->arena, &error, item->path, true));
+      *out_diag = unresolved(loader, file, item, &error, true);
       *is_diag = true;
       return false;
     }
@@ -680,7 +689,7 @@ static bool import_module(Loader *loader, MsSpan importer, MsSpan file, const Ms
   }
   if (visit(loader, target, index, out_diag, err_text, is_diag)) return true;
   if (!*is_diag) {
-    *out_diag = resolution(file, item->pos, *err_text);
+    *out_diag = resolution(file, item->pos, loader->err_code, *err_text);
     *is_diag = true;
   }
   return false;
@@ -699,6 +708,7 @@ static bool visit(Loader *loader, MsSpan canonical, int32_t *index, MsGraphDiag 
     ms_strbuild_append_text(&text, "; modules cannot import each other in a loop, so move the shared "
                                    "declarations into a third module that both import");
     *err_text = ms_message_take_builder(loader->arena, &text);
+    loader->err_code = MS_CODE(2002, 0);
     *is_diag = false;
     return false;
   }
@@ -746,8 +756,8 @@ static void fail_diags(Loader *loader, MsGraph *out, MsGraphDiag last, bool has_
 
 static void fail_error(MsArena *arena, MsSpan filename, const MsProjectError *error, MsGraph *out) {
   const MsGraphDiag diag = error->kind == MS_PERR_MANIFEST
-                               ? resolution(error->file, error->position, error->message)
-                               : resolution(filename, start_pos(), ms_project_explain(arena, error, (MsSpan){0}, true));
+                               ? resolution(error->file, error->position, error->code, error->message)
+                               : resolution(filename, start_pos(), error->code, ms_project_explain(arena, error, (MsSpan){0}, true));
   out->count = 0;
   out->diagnostic_count = 1;
   out->diagnostics = MS_PROJECT_DUP(MsGraphDiag, arena, &diag, 1);
@@ -760,9 +770,9 @@ static void add_discovered(Loader *loader, MsSpan file) {
   bool is_diag = false;
   int32_t index = MS_NO_MODULE;
   if (!ms_project_source_path(loader->arena, loader->root, file, loader->overlay, &canonical, &error)) {
-    graph_diag_list_push(&loader->diagnostics, resolution(file, start_pos(), ms_project_error_text(loader->arena, &error)));
+    graph_diag_list_push(&loader->diagnostics, resolution(file, start_pos(), error.code, ms_project_error_text(loader->arena, &error)));
   } else if (!visit(loader, canonical, &index, &out_diag, &err_text, &is_diag)) {
-    graph_diag_list_push(&loader->diagnostics, failure_diag(&out_diag, err_text, is_diag, file, start_pos()));
+    graph_diag_list_push(&loader->diagnostics, failure_diag(loader, &out_diag, err_text, is_diag, file, start_pos()));
   }
 }
 
@@ -804,7 +814,7 @@ static void load_graph(Loader *loader, MsSpan filename, MsSpan target, bool is_m
     loader->entry_canonical = entry;
     if (!visit(loader, entry, &index, &out_diag, &err_text, &is_diag)) {
       ms_span_list_free(&extras);
-      fail_diags(loader, out, failure_diag(&out_diag, err_text, is_diag, filename, start_pos()), true);
+      fail_diags(loader, out, failure_diag(loader, &out_diag, err_text, is_diag, filename, start_pos()), true);
       return;
     }
   }
@@ -817,7 +827,7 @@ static void load_graph(Loader *loader, MsSpan filename, MsSpan target, bool is_m
                              target.len == 0 || sources, &files, &error)) {
       const MsSpan message = error.kind == MS_PERR_PATH ? ms_project_explain(loader->arena, &error, (MsSpan){0}, true)
                                                         : ms_project_error_text(loader->arena, &error);
-      graph_diag_list_push(&loader->diagnostics, resolution(loader->manifest->file, start_pos(), message));
+      graph_diag_list_push(&loader->diagnostics, resolution(loader->manifest->file, start_pos(), error.code, message));
     }
     for (size_t i = 0; i < files.len; i++) add_discovered(loader, files.ptr[i]);
     ms_span_list_free(&files);

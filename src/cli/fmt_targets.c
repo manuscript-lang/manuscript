@@ -12,6 +12,7 @@ static void add_problem(MsArena *arena, FmtProblemList *problems, MsSpan target,
   if (error->kind == MS_PERR_MANIFEST) {
     problem.manifest = true;
     problem.position = error->position;
+    problem.code = error->code;
     problem.message = error->message;
   } else if (error->kind == MS_PERR_PATH) {
     problem.display = ms_display_of(arena, error->path);

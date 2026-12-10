@@ -110,6 +110,7 @@ MsSpan parse_bytes_take(Parser *p, size_t mark);
 MsName parse_numbered_name(Parser *p, const char *prefix, uint32_t number);
 MsSpan parse_describe(Parser *p, MsToken t);
 bool parse_fail(Parser *p, MsToken t, MsSpan message);
+bool parse_fail_code(Parser *p, MsToken t, MsCode code, MsSpan message); /* an error with a code other than MS1000 */
 bool parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message, MsSpan replacement);
 bool parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement);
 bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word);

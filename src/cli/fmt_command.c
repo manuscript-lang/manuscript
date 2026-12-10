@@ -249,7 +249,7 @@ static void report_problem(FmtOutcome *outcome, const FmtProblem *problem) {
     ms_strbuild_append(&outcome->console, problem->message);
     return;
   }
-  const MsDiag diag = {.pos = problem->position, .message = problem->message};
+  const MsDiag diag = {.pos = problem->position, .code = problem->code, .message = problem->message};
   ms_json_diag(&outcome->diagnostic, problem->display, "resolution", &diag);
   ms_strbuild_append(&outcome->console, problem->display);
   ms_strbuild_printf(&outcome->console, ":%u:%u: ", problem->position.line, problem->position.column);
