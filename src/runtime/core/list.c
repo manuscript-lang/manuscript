@@ -384,9 +384,18 @@ void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *en
   if (v->len >= 2) ms_sort_checked(v->ptr, v->len, d->size, cmp, env, ms_unwinding);
 }
 
+/* Releases the fresh sorted clone `out` when the comparator faulted. The fault unwinds past the caller,
+ * which never receives `out`; the stopped sort left it whole, so every element is still owned. */
+void msrt_list_sort_settle(MsList *out, const MsTypeDesc *d) {
+  if (!ms_unwinding()) return;
+  ms_list_drop_desc(out, d);
+  *out = (MsList){0};
+}
+
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out) {
   ms_list_clone_desc(v, d, out);
   msrt_list_sort(out, d, cmp, env);
+  msrt_list_sort_settle(out, d);
 }
 
 void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, int64_t desc,
@@ -400,10 +409,12 @@ void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsComp
     if (val < lo) lo = val;
     if (val > hi) hi = val;
   }
-  if (__builtin_sub_overflow(hi, lo, &spread))
+  if (__builtin_sub_overflow(hi, lo, &spread)) {
     msrt_list_sort(out, d, cmp, env);
-  else
+    msrt_list_sort_settle(out, d);
+  } else {
     msrt_list_sort_ints(out, desc);
+  }
 }
 
 static inline int64_t load_i64(const uint8_t *p, size_t i) {

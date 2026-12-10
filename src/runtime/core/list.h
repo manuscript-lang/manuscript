@@ -27,6 +27,7 @@ void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 
 void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);
+void msrt_list_sort_settle(MsList *out, const MsTypeDesc *d);
 void msrt_list_sort_ints(MsList *v, int64_t desc);
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out);
 void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, int64_t desc,
