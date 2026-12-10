@@ -391,11 +391,63 @@ static void enter_callable(Pass *pass, const MsOwnCallable *c) {
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
 }
 
+/* ---- address results ---- */
+
+/* The call a returned place is read out of when that call hands back a value rather than an address: a value that
+ * carries borrows in its fields, or a borrow from a function value, an interface operation or a declaration with
+ * no body. Such a value lives in this function's frame, so nothing in it can be the address a `&` result is. */
+static const MsExpr *carrier_of(Pass *pass, const MsExpr *expr) {
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
+    const MsExpr *left = carrier_of(pass, expr->u.bin.left);
+    return left != NULL ? left : carrier_of(pass, expr->u.bin.right);
+  }
+  const MsExpr *root = expr, *container = NULL;
+  for (;;) {
+    if (root->kind == MS_E_MEMBER) root = root->u.member.left;
+    else if (is_element(pass, root, &container)) root = container;
+    else break;
+  }
+  if (root->kind == MS_E_CALL) {
+    const MsCall *fact = ms_facts_call(pass->facts, root->id);
+    if (fact == NULL || fact->callee.kind == MS_REF_CASE || ms_own_call_place(pass->program, pass->facts, root) != MS_PLACE_NONE ||
+        ms_own_native_get(pass->program, pass->facts, root) == MS_NATIVE_GET_MAP) return NULL;
+    if (ms_own_is_fn_or_method(fact->callee.kind) && fact->callee.decl.module < pass->program->modules.len &&
+        ms_span_is_text(ms_names_span(pass->program->names, pass->program->modules.ptr[fact->callee.decl.module].id), "@std/internal/raw.ms")) return NULL;
+    return ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty) || classify_call(pass, root).mask != 0 ? root : NULL;
+  }
+  uint32_t local = 0;
+  if (!ms_own_is_name(root) || !ms_own_is_local(pass->facts, root->id, &local) || pass->depth >= 8) return NULL;
+  for (size_t i = 0; i < pass->views.len; i++) {
+    if (pass->views.ptr[i].local != local) continue;
+    pass->depth++;
+    const MsExpr *found = carrier_of(pass, pass->views.ptr[i].source);
+    pass->depth--;
+    if (found != NULL) return found;
+  }
+  return NULL;
+}
+
+static bool report_carried(Pass *pass, const MsOwnCallable *c) {
+  if (ms_own_place_result(pass->program, pass->self_module, c->node, c->func) == MS_PLACE_NONE) return false;
+  MsExprPtrList values = collect_returns(pass, c->params, c->body);
+  const MsExpr *carrier = NULL, *value = NULL;
+  for (size_t i = 0; carrier == NULL && i < values.len; i++) carrier = carrier_of(pass, value = values.ptr[i]);
+  ms_expr_ptr_list_free(&values);
+  if (carrier == NULL) return false;
+  ms_own_reportf(pass->program, pass->self_module, value->pos, MS_CODE(3000, 23),
+                 "a `&` result is the address of a part of a `hold` argument, but the call `%S(...)` at %u:%u hands its "
+                 "result back as a value, so this function has no address to return; return a field or entry of the "
+                 "argument, or the result of a named function or method that returns `&`",
+                 ms_own_place_text(pass->program->modules.ptr[pass->self_module].source, carrier->u.call.callee), carrier->pos.line, carrier->pos.column);
+  return true;
+}
+
 static void mixed_callable(void *ctx, const MsOwnCallable *c) {
   Pass *pass = ctx;
   enter_callable(pass, c);
   const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
   /* the result type narrows only the fresh/borrowed pair report_mixed names; report_declared reads the rest */
+  if (report_carried(pass, c)) return;
   const Reached reached = reached_by(pass, c->params, c->body, written_type(pass, c->func->result));
   if (!report_mixed(pass, pass->self_module, c->node, reached)) {
     report_declared(pass, pass->self_module, pos, c->func, c->method, &reached);
