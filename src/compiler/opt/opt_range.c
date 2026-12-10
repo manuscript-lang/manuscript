@@ -510,7 +510,7 @@ static void en_mark_unsafe(EntryCx *cx) {
         const MirInst *in = &f->blocks.ptr[b].insts.ptr[k];
         if (in->imm.tag != MI_FUNC) continue;
         const bool closure = m->funcs.ptr[in->imm.a].kind == MFK_CLOSURE;
-        if (!(in->op == MOP_Call && !closure) && !(in->op == MOP_ClosureNew && closure)) {
+        if (!(mir_call_fn(in) && !closure) && !(in->op == MOP_ClosureNew && closure)) {
           cx->unsafe[in->imm.a] = true;
         }
       }
@@ -575,11 +575,11 @@ static void en_worker(void *context, size_t worker, size_t index) {
     const MirBlockData *blk = &f->blocks.ptr[b];
     for (uint32_t k = 0; k < blk->insts.len; k++) {
       const MirInst *in = &blk->insts.ptr[k];
-      if (in->imm.tag != MI_FUNC || (in->op != MOP_Call && in->op != MOP_ClosureNew)) continue;
+      if (in->imm.tag != MI_FUNC || (!mir_call_fn(in) && in->op != MOP_ClosureNew)) continue;
       const uint32_t g = in->imm.a;
       if (pool->unsafe[g] || !pool->tracked[g]) continue;
       const MirFunc *callee = &m->funcs.ptr[g];
-      const uint32_t base = in->op == MOP_Call ? 0 : callee->nparams;
+      const uint32_t base = mir_call_fn(in) ? 0 : callee->nparams;
       bool pushed = false;
       for (uint32_t a = 0; a < in->nargs && base + a < en_slot_count(callee); a++) {
         if (!en_slot_tracked(callee, base + a)) continue;
@@ -631,7 +631,7 @@ bool opt_entry_ranges(MirModule *m) {
       const MirBlockData *blk = &f->blocks.ptr[b];
       for (uint32_t k = 0; k < blk->insts.len; k++) {
         const MirInst *in = &blk->insts.ptr[k];
-        if (in->imm.tag == MI_FUNC && (in->op == MOP_Call || in->op == MOP_ClosureNew) &&
+        if (in->imm.tag == MI_FUNC && (mir_call_fn(in) || in->op == MOP_ClosureNew) &&
             !cx.unsafe[in->imm.a] && cx.tracked[in->imm.a]) {
           cx.has_tracked_call[i] = true;
           break;

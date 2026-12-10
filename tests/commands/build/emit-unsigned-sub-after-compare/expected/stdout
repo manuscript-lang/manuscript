@@ -17,7 +17,7 @@ b0:
   %4: uint64 = iconst 2 !0:16:17
   %5: uint64 = call @split (%3, %4) !0:16:11
   drop %3 !0:16:11
-  %6: bool = call.rt @msrt_unwinding () !0:16:11
+  %6: bool = call @msrt_unwinding () !0:16:11
   br_if %6, b1(), b2() !0:16:11
 b1():
   br b6() !0:16:11
@@ -26,17 +26,17 @@ b2():
   %8: str = clone %7 !0:16:11:1
   %9: void = call @print[UInt64] (%5, %8) !0:16:5
   drop %8 !0:16:5
-  %10: bool = call.rt @msrt_unwinding () !0:16:5
+  %10: bool = call @msrt_unwinding () !0:16:5
   br_if %10, b3(), b5() !0:16:5
 b3():
   br b6() !0:16:5
 b4():
-  %11: void = call.rt @msrt_unwinding_resume () !0:16:11
+  %11: void = call @msrt_unwinding_resume () !0:16:11
   ret !0:16:11
 b5():
   ret !0:16:5
 b6():
-  %12: void = call.rt @msrt_unwinding_pause () !0:16:11
+  %12: void = call @msrt_unwinding_pause () !0:16:11
   br b4() !0:16:11
   scope "print" 1 0 16
 }
@@ -88,16 +88,16 @@ b0:
   %2: ptr = shape uint64 !1:197:36
   %3: ptr = slot uint64 !1:197:36
   store %3, %0 !1:197:36
-  %4: str = call.rt @msstd_value_to_string (%2, %3) !1:197:36
-  %5: bool = call.rt @msrt_unwinding () !1:197:36
+  %4: str = call @msstd_value_to_string (%2, %3) !1:197:36
+  %5: bool = call @msrt_unwinding () !1:197:36
   br_if %5, b1(), b2() !1:197:36
 b1():
   forget %4 !1:197:36
   ret !1:197:36
 b2():
-  %6: void = call.rt @msrt_io_write_stdout_end (%4, %1) !1:197:5
+  %6: void = call @msrt_io_write_stdout_end (%4, %1) !1:197:5
   drop %4 !1:197:5
-  %7: bool = call.rt @msrt_unwinding () !1:197:5
+  %7: bool = call @msrt_unwinding () !1:197:5
   br_if %7, b3(), b4() !1:197:5
 b3():
   ret !1:197:5

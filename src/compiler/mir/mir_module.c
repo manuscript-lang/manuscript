@@ -553,14 +553,14 @@ MirFunc mir_func_stand_in(MirModule *module, const MirFunc *func) {
 }
 
 static bool parks_directly(const MirModule *module, const MirInst *inst) {
-  if (inst->op == MOP_CallInd || inst->op == MOP_CallMethod || inst->op == MOP_FaultSite) return true;
-  return inst->op == MOP_CallRt && inst->imm.tag == MI_EXT &&
+  if (mir_call_ind(inst) || mir_call_method(inst) || inst->op == MOP_FaultSite) return true;
+  return mir_call_ext(inst) &&
          !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf;
 }
 
 bool mir_inst_parks(const MirModule *module, const bool *parks, const MirInst *inst) {
   return parks_directly(module, inst) ||
-         (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && parks[inst->imm.a]);
+         (mir_call_fn(inst) && parks[inst->imm.a]);
 }
 
 static bool func_parks(const MirModule *module, const MirFunc *func, const bool *known) {
@@ -568,7 +568,7 @@ static bool func_parks(const MirModule *module, const MirFunc *func, const bool 
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *in = &insts->ptr[i];
-      if (known != NULL ? (in->op == MOP_Call && in->imm.tag == MI_FUNC && known[in->imm.a])
+      if (known != NULL ? (mir_call_fn(in) && known[in->imm.a])
                         : parks_directly(module, in)) {
         return true;
       }
@@ -592,7 +592,7 @@ bool *mir_parking_funcs(MsArena *arena, const MirModule *module) {
 }
 
 bool mir_unwind_step(const MirModule *module, const bool *parks, const MirInst *inst, MirUnwindState *state) {
-  if (inst->op == MOP_CallRt && inst->imm.tag == MI_EXT && module->externs.ptr[inst->imm.a].role == MR_UNWINDING) {
+  if (mir_call_ext(inst) && module->externs.ptr[inst->imm.a].role == MR_UNWINDING) {
     *state = (MirUnwindState){.site = MIR_NONE};
     return true;
   }
@@ -684,13 +684,13 @@ void mir_func_replace_uses(MirFunc *func, MirValue from, MirValue to) {
 
 bool mir_call_temps_shared(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   MirTy result = MIR_NONE;
-  if ((MirOp)inst->op == MOP_CallRt) {
+  if (mir_call_ext(inst)) {
     const MirExtern *ext = &module->externs.ptr[inst->imm.a];
     if (!mir_extern_pins_argument(ext)) return true;
     result = ext->ret;
   } else if (inst->res != MIR_NONE) {
     result = mir_value_ty(func, inst->res);
-    if ((MirOp)inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a < module->funcs.len &&
+    if (mir_call_fn(inst) && inst->imm.a < module->funcs.len &&
         !module->funcs.ptr[inst->imm.a].ret_borrowed) {
       return true;
     }

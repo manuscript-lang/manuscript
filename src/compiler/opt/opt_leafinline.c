@@ -132,8 +132,8 @@ static bool is_leaf(const MirFunc *f) {
     const MirBlockData *blk = &f->blocks.ptr[b];
     count += blk->insts.len;
     for (size_t i = 0; i < blk->insts.len; i++) {
-      const MirOp op = (MirOp)blk->insts.ptr[i].op;
-      if (op == MOP_Call || op == MOP_CallInd || op == MOP_CallMethod || op == MOP_Slot) return false;
+      const MirInst *inst = &blk->insts.ptr[i];
+      if ((inst->op == MOP_Call && !mir_call_ext(inst)) || inst->op == MOP_Slot) return false;
     }
     for (uint32_t k = 0; k < mir_term_ntargets(&blk->term); k++) {
       if (mir_term_target_const(&blk->term, k)->block <= b) return false;
@@ -153,7 +153,7 @@ bool opt_leafinline(MirModule *m) {
     for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
       for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-        if (inst->op != MOP_Call || inst->imm.tag != MI_FUNC || inst->imm.a >= nfuncs || !leaf[inst->imm.a]) continue;
+        if (!mir_call_fn(inst) || inst->imm.a >= nfuncs || !leaf[inst->imm.a]) continue;
         (void)inline_at(m, f, bi, ii, &m->funcs.ptr[inst->imm.a]);
         changed = true;
         break; /* the rest of this block moved to a later block, which the walk reaches */

@@ -10,7 +10,7 @@
 enum { SD_MAX_ARGS = 64 };
 
 static const MirExtern *sm_extern_of(const MirModule *m, const MirInst *i) {
-  return i->op == MOP_CallRt && i->imm.tag == MI_EXT ? &m->externs.ptr[i->imm.a] : NULL;
+  return mir_call_ext(i) ? &m->externs.ptr[i->imm.a] : NULL;
 }
 
 static bool sm_has_value(const MirValue *v, uint32_t n, MirValue x) {
@@ -526,8 +526,8 @@ static bool sm_shields(const MirModule *m, MirFunc *f) {
       const MirInst *in = &b->insts.ptr[i];
       const MirExtern *d = sm_extern_of(m, in);
       const uint8_t role = d != NULL ? d->role : (uint8_t)MR_NONE;
-      const bool quiet = in->op == MOP_CallRt ? (d == NULL || d->leaf || d->noreturn)
-                                              : (in->op != MOP_CallInd && in->op != MOP_CallMethod && in->op != MOP_Call);
+      const bool quiet = mir_call_ext(in) ? (d == NULL || d->leaf || d->noreturn)
+                                              : (!mir_call_ind(in) && !mir_call_method(in) && !mir_call_fn(in));
       if (role == MR_SHIELD_ENTER) {
         is_open = true;
         at = i;

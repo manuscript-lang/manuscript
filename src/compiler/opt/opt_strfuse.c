@@ -62,11 +62,10 @@ static bool slot_untouched(MsArena *arena, const MirFunc *f, const MirPreds *pre
 
 static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_Put: case MOP_Store: case MOP_Take: case MOP_Call: case MOP_CallInd:
-  case MOP_CallMethod: case MOP_ListPush: case MOP_PtrStoreU:
+  case MOP_Put: case MOP_Store: case MOP_Take: case MOP_ListPush: case MOP_PtrStoreU:
     return true;
-  case MOP_CallRt:
-    if (inst->imm.tag != MI_EXT || !m->externs.ptr[inst->imm.a].leaf) {
+  case MOP_Call:
+    if (!mir_call_ext(inst) || !m->externs.ptr[inst->imm.a].leaf) {
       return true;
     }
     for (uint32_t i = 0; i < inst->nargs; i++) {
@@ -411,7 +410,7 @@ bool opt_bytesfast(MirModule *m) {
     for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
       for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
-        if (inst->op != MOP_CallRt || !bf_shape(&m->externs.ptr[inst->imm.a])) {
+        if (!mir_call_ext(inst) || !bf_shape(&m->externs.ptr[inst->imm.a])) {
           continue;
         }
         const MirExtern *e = &m->externs.ptr[inst->imm.a];
@@ -724,7 +723,7 @@ static bool pr_function(MirModule *m, uint32_t fi, OptCache *helpers) {
       const MirInst widen = opt_inst_make(m, MOP_Conv, &loop.bound, 1, mir_imm_none(), mir_new_value(f, MIR_UINT64), at);
       mir_block_insert(entry, (uint32_t)entry->insts.len, &widen);
       const MirValue args[2] = {slot, widen.res};
-      const MirInst call = opt_inst_make(m, MOP_CallRt, args, 2, mir_imm_ext(ext), mir_new_value(f, MIR_VOID), at);
+      const MirInst call = opt_inst_make(m, MOP_Call, args, 2, mir_imm_ext(ext), mir_new_value(f, MIR_VOID), at);
       mir_block_insert(entry, (uint32_t)entry->insts.len, &call);
       changed = true;
       break;

@@ -133,7 +133,7 @@ static inline bool mir_op_has_fault_site(MirOp op) {
 }
 
 static inline bool mir_op_is_call(MirOp op) {
-  return op == MOP_Call || op == MOP_CallInd || op == MOP_CallRt || op == MOP_CallMethod;
+  return op == MOP_Call;
 }
 
 typedef enum MirCc { MCC_EQ, MCC_NE, MCC_LT, MCC_LE, MCC_GT, MCC_GE, MCC_ULT, MCC_ULE, MCC_UGT, MCC_UGE } MirCc;
@@ -305,6 +305,13 @@ typedef struct MirInst {
 } MirInst;
 
 MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
+
+/* A `call` names its callee by its immediate: a function (MI_FUNC), a runtime function (MI_EXT), an interface
+ * method (MI_METHOD), or nothing, in which case the first operand is the function value. */
+static inline bool mir_call_fn(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_FUNC; }
+static inline bool mir_call_ext(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_EXT; }
+static inline bool mir_call_method(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_METHOD; }
+static inline bool mir_call_ind(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_NONE; }
 
 static inline bool mir_is_scope_mark(const MirInst *inst, MirScopeMark kind) {
   return inst->op == MOP_ScopeMark && inst->imm.i == (int64_t)kind;

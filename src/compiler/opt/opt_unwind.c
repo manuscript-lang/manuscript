@@ -12,7 +12,7 @@ static bool is_unwinding_call(const MirModule *m, const MirInst *inst) {
 }
 
 static bool calls_named(const MirModule *m, const MirInst *inst, MsName want) {
-  return want != MS_NAME_EMPTY && inst->op == MOP_CallRt && inst->imm.tag == MI_EXT &&
+  return want != MS_NAME_EMPTY && mir_call_ext(inst) &&
          m->externs.ptr[inst->imm.a].name == want;
 }
 

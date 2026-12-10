@@ -465,40 +465,26 @@ void emit_frame_slots(EmitCx *cx) {
                            inst->imm.tag == MI_INT ? (uint32_t)inst->imm.i : mir_slot_bytes(cx->layouts, inst->imm.a),
                            inst->imm.tag == MI_INT ? 16u : 8u);
         break;
-      case MOP_Call:
-      case MOP_CallInd:
-      case MOP_CallMethod: {
+      case MOP_Call: {
         const bool share = mir_call_temps_shared(cx->module, func, inst);
-        if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
-          const uint32_t b = mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res));
-          if (b > result_area) result_area = b;
-        }
-        for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-          MirTy type = emit_value_type(cx, inst->args[arg]);
-          if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) continue;
-          const uint32_t b = mir_slot_bytes(cx->layouts, type);
-          if (share && arg < SHARED_ARGS) {
-            if (b > shared_x[arg]) shared_x[arg] = b;
-          } else {
-            ms_strbuild_printf(cx->out, "  %%x%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
+        if (!mir_call_ext(inst)) {
+          if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
+            const uint32_t b = mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res));
+            if (b > result_area) result_area = b;
           }
+          for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+            MirTy type = emit_value_type(cx, inst->args[arg]);
+            if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) continue;
+            const uint32_t b = mir_slot_bytes(cx->layouts, type);
+            if (share && arg < SHARED_ARGS) {
+              if (b > shared_x[arg]) shared_x[arg] = b;
+            } else {
+              ms_strbuild_printf(cx->out, "  %%x%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
+            }
+          }
+          break;
         }
-        break;
-      }
-      case MOP_IfaceBorrow:
-        if (cx->borrowed != NULL && cx->borrowed[inst->res]) {
-          ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index,
-                             mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
-        }
-        break;
-      case MOP_StrData:
-        if (cx->pool == NULL || cx->pool[inst->res] == UINT32_MAX) {
-          ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
-        }
-        break;
-      case MOP_CallRt: {
         const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
-        const bool share = mir_call_temps_shared(cx->module, func, inst);
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           const uint32_t c_bytes = mir_c_slot_bytes(cx->layouts, def, arg);
           if (c_bytes == 0 && (emit_rt_direct(cx, def->params[arg].ty) || emit_wide_held(cx, inst->args[arg]))) continue;
@@ -520,6 +506,17 @@ void emit_frame_slots(EmitCx *cx) {
         if (res_b > result_area) result_area = res_b;
         break;
       }
+      case MOP_IfaceBorrow:
+        if (cx->borrowed != NULL && cx->borrowed[inst->res]) {
+          ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index,
+                             mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
+        }
+        break;
+      case MOP_StrData:
+        if (cx->pool == NULL || cx->pool[inst->res] == UINT32_MAX) {
+          ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
+        }
+        break;
       default: break;
       }
     }
@@ -710,11 +707,11 @@ static bool call_string_clone(EmitCx *cx, const MirInst *inst) {
 
 bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_Call) {
+  if (mir_call_fn(inst)) {
     emit_call_to(cx, inst, NULL, NULL);
     return true;
   }
-  if (inst->op == MOP_CallRt) {
+  if (mir_call_ext(inst)) {
     const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
     if (inst->res != MIR_NONE && inst->nargs == 1 &&
         ms_span_equal(ms_names_span(&cx->module->names, def->name), ms_span_of_text("msrt_string_clone"))) {
