@@ -240,9 +240,8 @@ static void owned_remove(Heap *h, Segment *s) {
 }
 
 static void segment_discard(Segment *s) {
-  for (uint32_t i = 1; i < s->high; i++) { /* its pages are all free and start over, purged or not */
+  for (uint32_t i = 1; i < s->high; i++) /* its pages are all free and start over, purged or not */
     if (s->pages[i].state == PAGE_FREE && s->pages[i].freed_ms == 0) purged_add(-((int64_t)1 << s->shift));
-  }
   s->cached_ms = ms_heap_now_ms();
   lock(&segment_cache_lock);
   for (size_t i = 0; i < SEGMENT_CACHE; i++) {
