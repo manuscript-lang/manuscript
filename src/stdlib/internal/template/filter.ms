@@ -139,7 +139,7 @@ fn keys_of(value &JsonValue) JsonValue {
 	members := value.as_map()
 	if members != null {
 		for key in members.keys() {
-			keys.append(JsonValue.StringValue(key))
+			keys.append(JsonValue.StringValue(key.clone()))
 		}
 	}
 	return JsonValue.ArrayValue(keys)
