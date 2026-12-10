@@ -7,11 +7,11 @@ import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 
 	to_csize from "@std/internal/c_int.ms",
+	conn_idle_list,
+	conn_idle_unlist,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
-	ms_serve_rt_conn_idle_list,
-	ms_serve_rt_conn_idle_unlist,
 	ms_serve_rt_conn_set,
 	ms_serve_rt_conn_set_h2_state,
 	ms_serve_rt_conn_take_h2,
@@ -225,7 +225,7 @@ fn wait_h2_input(rt_conn Ptr[Void], cptr Ptr[H2Conn], var taken Bool) Bool {
 
 	if idle {
 		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
-		ms_serve_rt_conn_idle_list(rt_conn)
+		conn_idle_list(rt_conn)
 	}
 
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
@@ -233,7 +233,7 @@ fn wait_h2_input(rt_conn Ptr[Void], cptr Ptr[H2Conn], var taken Bool) Bool {
 		rt_conn, if idle { serve_deadline_after(timeout_ns) } else { -1 }
 	)
 
-	if idle and ms_serve_rt_conn_idle_unlist(rt_conn) != 0 {
+	if idle and conn_idle_unlist(rt_conn) != 0 {
 		taken = true
 		return false
 	}
