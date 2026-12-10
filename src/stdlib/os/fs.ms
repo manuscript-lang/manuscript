@@ -147,7 +147,7 @@ export type OpenOptions {
 	exclusive Bool = false
 	// Permission bits, from 0 through 4095, given to a created file, subject to umask
 	// and OS policy. The default is 438 (0666).
-	permissions Int = 438
+	permissions UInt = 438
 }
 
 // The position a `seek` offset counts from.
@@ -179,15 +179,15 @@ export type FileInfo {
 	changed Timestamp
 	// POSIX mode bits: the file-type bits such as 0100000 for a regular file, plus
 	// permission and setuid, setgid, and sticky bits.
-	mode Int
+	mode UInt
 	// Only the permission, setuid, setgid, and sticky bits of `mode`, 0 through 4095.
-	permissions Int
+	permissions UInt
 	// Preferred I/O block size in bytes; unavailable fields are zero.
-	block_size Int
+	block_size UInt
 	// Allocated 512-byte blocks on POSIX hosts; unavailable fields are zero.
-	blocks Int
+	blocks UInt
 	// Device id the entry represents when it is a device file, otherwise 0.
-	rdev Int
+	rdev UInt
 	// Unbounded copies of the numeric fields `size`, `mode`, `device`, `inode`,
 	// `links`,
 	// `uid`, `gid`, `block_size`, `blocks`, and `rdev`, which cannot overflow.
@@ -196,15 +196,15 @@ export type FileInfo {
 	exact Map[String, BigInt]
 	// Id of the device that holds the file; with `inode` it identifies the file. 0
 	// where unavailable.
-	device Int
+	device UInt
 	// The file's index number on its device; 0 where unavailable.
-	inode Int
+	inode UInt
 	// Number of hard links to the file; 0 where unavailable.
-	links Int
+	links UInt
 	// Numeric id of the owning user; 0 where unavailable.
-	uid Int
+	uid UInt
 	// Numeric id of the owning group; 0 where unavailable.
-	gid Int
+	gid UInt
 	// Birth time of the file, or null when the host or filesystem does not record it.
 	created Timestamp?
 }
@@ -370,14 +370,14 @@ fn FileHandle.unlock() Void! {
 }
 
 // Sets the permission bits of the open file to `mode` (0 through 4095).
-fn FileHandle.chmod(mode Int) Void! {
+fn FileHandle.chmod(mode UInt) Void! {
 	return fs_file_chmod(self.native, mode)
 }
 
-// Sets the owner and group of the open file by numeric id; -1 leaves that id
+// Sets the owner and group of the open file by numeric id; null leaves that id
 // unchanged. Usually needs privilege.
-fn FileHandle.chown(uid, gid Int) Void! {
-	return fs_file_chown(self.native, uid, gid)
+fn FileHandle.chown(uid, gid UInt?) Void! {
+	return fs_file_chown(self.native, id_arg(uid), id_arg(gid))
 }
 
 // Sets the access and modification times of the open file. Returns ENOTSUP on hosts
@@ -524,21 +524,21 @@ export type FileEvent {
 export type FileSystemInfo {
 	// The host's numeric filesystem type code, such as the magic number reported by
 	// Linux; 0 where unavailable.
-	type_id Int
+	type_id UInt
 	// Size in bytes of the blocks that `blocks`, `blocks_free`, and `blocks_available`
 	// count.
-	block_size Int
+	block_size UInt
 	// Total number of blocks in the filesystem.
-	blocks Int
+	blocks UInt
 	// Number of unused blocks, including space reserved for privileged users.
-	blocks_free Int
+	blocks_free UInt
 	// Number of unused blocks available to unprivileged users.
-	blocks_available Int
+	blocks_available UInt
 	// Total number of file nodes, such as inodes, the filesystem can hold; 0 where
 	// unavailable.
-	files Int
+	files UInt
 	// Number of unused file nodes; 0 where unavailable.
-	files_free Int
+	files_free UInt
 }
 
 // Whether a copy asks the filesystem to clone file data (copy-on-write) instead of
@@ -815,7 +815,7 @@ fn write_held(path String, data Bytes, replace, held Bool) Void! {
 // Native permissions and Windows access policy still apply. A missing path returns
 // ENOENT.
 // ms: effect std.fs.read
-export fn access(path String, mode Int) Void! {
+export fn access(path String, mode UInt) Void! {
 	return fs_access(path, mode)
 }
 
@@ -842,17 +842,18 @@ fn append_held(path String, data Bytes, held Bool) Void! {
 // True (the default) follows a final symbolic link; False changes the link itself,
 // which returns ENOTSUP on hosts lacking this operation.
 // ms: effect std.fs.write
-export fn chmod(path String, mode Int, follow_links Bool = true) Void! {
+export fn chmod(path String, mode UInt, follow_links Bool = true) Void! {
 	return fs_chmod(path.view_bytes(), mode, follow: follow_links)
 }
 
-// Sets the owning user and group of `path` by numeric id; -1 leaves that id unchanged.
+// Sets the owning user and group of `path` by numeric id; null leaves that id
+// unchanged.
 // `follow_links` True (the default) follows a final symbolic link; False changes the link
 // itself, with ENOTSUP on hosts lacking this operation.
 // Usually needs privilege, and Windows returns ENOTSUP.
 // ms: effect std.fs.write
-export fn chown(path String, uid, gid Int, follow_links Bool = true) Void! {
-	return fs_chown(path, uid, gid, follow: follow_links)
+export fn chown(path String, uid, gid UInt?, follow_links Bool = true) Void! {
+	return fs_chown(path, id_arg(uid), id_arg(gid), follow: follow_links)
 }
 
 // Sets the length of the file at `path` to `size` bytes, following a final symbolic
@@ -1005,4 +1006,16 @@ export fn temporary(prefix String) TemporaryDirectory! {
 // ms: effect std.fs.read
 export fn stat_filesystem(path String) FileSystemInfo! {
 	return msstd_fs_stat_filesystem(path)
+}
+
+// `n` for a native that takes a signed count; a value too large for it reads as -1,
+// which the native rejects as invalid.
+fn signed(n UInt) Int {
+	return n.to_int() or -1
+}
+
+// The native id argument for `id`: -1 leaves the id unchanged.
+fn id_arg(id UInt?) Int {
+	if id == null { return -1 }
+	return signed(id)
 }

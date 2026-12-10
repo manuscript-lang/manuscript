@@ -205,27 +205,28 @@ fn read_target(msg Bytes, kind DnsKind, data UInt) ReadRecordOutcome {
 fn read_mx(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 	if length < 3 { return skip_record(kind) }
 
-	prio := get_u16(msg, data)
+	prio := msg.uint16_be(data).get_or(0)
 	rn := read_name(msg, data + 2)
 	if rn == null { return bad_record(kind) }
 
-	return kept_record(DnsRecord(
-		kind: kind, value: rn.text, priority: prio.to_int() or 0, weight: 0, port: 0
-	))
+	return kept_record(
+		DnsRecord(
+			kind: kind, value: rn.text, priority: prio, weight: 0, port: 0
+		)
+	)
 }
 
 fn read_srv(msg Bytes, kind DnsKind, data, length UInt) ReadRecordOutcome {
 	if length < 7 { return skip_record(kind) }
 
-	prio := get_u16(msg, data)
-	weight := get_u16(msg, data + 2)
-	port := get_u16(msg, data + 4)
+	prio := msg.uint16_be(data).get_or(0)
+	weight := msg.uint16_be(data + 2).get_or(0)
+	port := msg.uint16_be(data + 4).get_or(0)
 	rn := read_name(msg, data + 6)
 	if rn == null { return bad_record(kind) }
 
 	return kept_record(DnsRecord(
-		kind: kind, value: rn.text, priority: prio.to_int() or 0,
-		weight: weight.to_int() or 0, port: port.to_int() or 0
+		kind: kind, value: rn.text, priority: prio, weight: weight, port: port
 	))
 }
 

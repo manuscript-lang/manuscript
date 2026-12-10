@@ -27,4 +27,6 @@ Stay `Int` because the value is signed by meaning: `Duration` and `Timestamp` (d
 
 A reading that is later subtracted (`heap_used`, `resident`) faults on a decrease: write `if now > before { now - before } else { 0 }`.
 
-Open (not yet moved): `exit_code` (-1 for a signal), `FileStat` ids and block fields, `net` ports, `UserInfo.uid/gid` (C layout), `Instant.tick`.
+Also `UInt16` for ports and DNS priority/weight/port (`Url.port UInt16?`), and `UInt` for file ids, sizes and modes (`FileInfo`, `chmod`); `chown` ids are `UInt?` where null leaves the id.
+
+Open: `exit_code` (-1 for a signal), `UserInfo.uid/gid` and `Instant.tick`. The first two come from C rows, which carry an optional as a presence flag plus a value (as `created_present` does), so they need a row change.
