@@ -646,13 +646,6 @@ static void release(Moves *pass, bool drop) {
 
 static void check_callable(void *ctx, const MsOwnCallable *c) {
   Moves *pass = ctx;
-  for (uint32_t i = 0; i < c->params.len; i++) {
-    const MsParam *param = c->params.ptr[i];
-    const MsTy ty = ms_facts_type(pass->facts, param->id);
-    if (!param->borrowing || ty == MS_TY_NONE || ms_ty_has_variable(&pass->program->types, ty) || ms_class_of(pass->classes, ty) != MS_CLASS_COPY) continue;
-    ms_own_reportf(pass->program, pass->module, param->ty->pos, MS_CHECK_TYPE,
-                   "`%N` is a plain value that copies, so there is nothing to borrow; delete the `&`", param->name);
-  }
   if (c->body.len == 0) { release(pass, false); return; }
   pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
   pass->hold_result = c->func != NULL && ms_own_result_borrow_mask(pass->program, pass->module, c->node) != 0;
@@ -696,6 +689,7 @@ void ms_own_moves(MsCheckProgram *program, MsClassifier *classes, uint32_t modul
   Moves pass = {.program = program, .module = module, .facts = facts, .classes = classes,
                 .flags_len = facts->node_count,
                 .flags = facts->node_count ? ms_alloc_zeroed((size_t)facts->node_count * sizeof *pass.flags) : NULL};
+  ms_own_report_plain_borrows(program, classes, module);
   ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_TESTS, check_callable, &pass);
   release(&pass, true);
 }

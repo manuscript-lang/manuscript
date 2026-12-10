@@ -7,26 +7,46 @@
 
 enum { LOWER_THUNK_PARAMS = 33 };
 
-static void unwrap_iface_self(MirBuilder *b, MirValue *args, uint32_t at, MirTy target_ty, uint32_t own, MirTy ret,
-                              bool moved) {
+/* What a thunk owns when an interface argument turns out to be another type: the arguments it was given by value
+ * (`moved`, one flag per parameter) and, when it takes its receiver, the receiver's block. */
+typedef struct {
+  const bool *moved;
+  uint32_t count;
+  MirValue recv_block;
+  MirTy recv_ty;
+} IfaceMismatch;
+
+/* Branches to a return of false (or unreachable) unless `args[at]` holds the type behind vtable `own`, releasing
+ * what the thunk owns on that path first so nothing leaks. */
+static void require_same_iface(MirBuilder *b, const MirValue *args, uint32_t at, uint32_t own, MirTy ret, const IfaceMismatch *owned) {
   const MirValue same = mir_b_emit1(b, MOP_IfaceIs, args[at], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
   const MirBlock yes = lower_branch_fail(b, same, false, false);
-  if (moved) mir_b_drop(b, args[at]); /* another type: the value it holds was never taken */
+  for (uint32_t j = 1; j < owned->count; j++)
+    if (owned->moved[j]) mir_b_drop(b, args[j]);
+  if (owned->recv_block != MIR_NONE) {
+    mir_b_drop(b, mir_b_load_or_take(b, owned->recv_block, owned->recv_ty, true));
+    (void)mir_b_emit1(b, MOP_Free, owned->recv_block, mir_imm_none(), MIR_NONE);
+  }
   if (ret == MIR_BOOL)
     mir_b_ret(b, mir_b_bconst(b, false));
   else
     mir_b_unreachable(b);
   mir_b_switch_to(b, yes);
+}
+
+/* Replaces the interface value `args[at]`, already known to hold the right type, by the value inside it. */
+static void unwrap_iface_self(MirBuilder *b, MirValue *args, uint32_t at, MirTy target_ty, bool moved) {
   const MirValue data = mir_b_emit1(b, MOP_Leaf, args[at], mir_imm_kind(MWD_DATA), MIR_PTR);
   args[at] = target_ty == MIR_PTR ? data : mir_b_load_or_take(b, data, target_ty, moved);
 }
 
-/* An interface value whose payload moved into a call: free the box that held it (the payload itself is the callee's now). */
+/* An interface value whose payload moved into a call: free the block that held it unless it only viewed another
+ * value (the payload itself is the callee's now). */
 static void release_moved_iface(MirBuilder *b, MirValue iface) {
   const MirBlock boxed = mir_b_new_block(b), done = mir_b_new_block(b);
   const MirValue table = mir_b_emit1(b, MOP_Leaf, iface, mir_imm_kind(MWD_TABLE), MIR_INT);
   const MirValue tag = mir_b_binop(b, MOP_And, table, mir_b_iconst(b, MIR_IFACE_TAG_MASK));
-  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, MIR_IFACE_TAG_BOX)), boxed, done);
+  mir_b_cond(b, mir_b_icmp(b, MCC_NE, tag, mir_b_iconst(b, MIR_IFACE_TAG_VIEW)), boxed, done);
   mir_b_switch_to(b, boxed);
   (void)mir_b_emit1(b, MOP_Free, mir_b_emit1(b, MOP_Leaf, iface, mir_imm_kind(MWD_DATA), MIR_PTR), mir_imm_none(), MIR_NONE);
   mir_b_jmp(b, done);
@@ -54,18 +74,26 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   const MirValue block = args[0];
   /* A function that returns the address of a part takes its receiver by address, as the table hands it over. */
   const bool by_address = changes_receiver || (target.ret == MIR_PTR && sig->ret == MIR_PTR && target.params[0].ty == MIR_PTR);
-  if (!by_address) args[0] = mir_b_load_or_take(&b, args[0], data_ty, target.params[0].mode == MM_MOVE);
+  const bool takes_receiver = !by_address && target.params[0].mode == MM_MOVE;
   MirValue wrapped[LOWER_THUNK_PARAMS];
-  for (uint32_t i = 0; i < LOWER_THUNK_PARAMS; i++) wrapped[i] = MIR_NONE;
+  bool moved[LOWER_THUNK_PARAMS];
+  for (uint32_t i = 0; i < LOWER_THUNK_PARAMS; i++) wrapped[i] = MIR_NONE, moved[i] = false;
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) {
     if (params[i].ty == target.params[i].ty) continue;
     wrapped[i] = args[i];
-    unwrap_iface_self(&b, args, i, target.params[i].ty, own, target.ret, target.params[i].mode == MM_MOVE);
+    moved[i] = target.params[i].mode == MM_MOVE;
   }
+  /* Every argument is checked before anything is taken, so a mismatch has one thing to release. */
+  const IfaceMismatch owned = {moved, target.nparams, takes_receiver ? block : MIR_NONE, data_ty};
+  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++)
+    if (wrapped[i] != MIR_NONE) require_same_iface(&b, args, i, own, target.ret, &owned);
+  if (!by_address) args[0] = mir_b_load_or_take(&b, args[0], data_ty, takes_receiver);
+  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++)
+    if (wrapped[i] != MIR_NONE) unwrap_iface_self(&b, args, i, target.params[i].ty, moved[i]);
   const MirValue result = mir_b_call(&b, method, args, target.nparams);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++)
-    if (wrapped[i] != MIR_NONE && target.params[i].mode == MM_MOVE) release_moved_iface(&b, wrapped[i]);
-  if (!by_address && target.params[0].mode == MM_MOVE)
+    if (moved[i]) release_moved_iface(&b, wrapped[i]);
+  if (takes_receiver)
     (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   mir_b_ret(&b, result);
   return lower_b_finish(&b);
@@ -84,8 +112,13 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&fn.b, args, nparams);
   args[0] = mir_b_load(&fn.b, args[0], data_ty);
+  bool moved[LOWER_THUNK_PARAMS];
+  for (uint32_t i = 0; i < LOWER_THUNK_PARAMS; i++) moved[i] = i >= 1 && i < nparams && params[i].ty == iface_ty && mir_owns(sig->owned, i - 1);
+  const IfaceMismatch owned = {moved, nparams, MIR_NONE, data_ty};
   for (uint32_t i = 1; i < nparams; i++)
-    if (params[i].ty == iface_ty) unwrap_iface_self(&fn.b, args, i, data_ty, own, sig->ret, mir_owns(sig->owned, i - 1));
+    if (params[i].ty == iface_ty) require_same_iface(&fn.b, args, i, own, sig->ret, &owned);
+  for (uint32_t i = 1; i < nparams; i++)
+    if (params[i].ty == iface_ty) unwrap_iface_self(&fn.b, args, i, data_ty, moved[i]);
   MirValue result = MIR_NONE;
   const MsSpan op = ms_names_span(cx->program->names, operation);
   if (sig->ret == MIR_PTR) {

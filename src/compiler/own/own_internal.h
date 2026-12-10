@@ -31,6 +31,7 @@ typedef struct MsClassifier {
 MsClassifier ms_class_new(MsCheckProgram *program);
 void ms_class_free(MsClassifier *classifier);
 MsClass ms_class_of(MsClassifier *classifier, MsTy ty);
+void ms_own_report_plain_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 bool ms_class_owns_memory(const MsFacts *facts, MsClassifier *classifier, const MsExpr *expr);
 bool ms_class_holds_memory(MsClassifier *classifier, MsTy ty);
 
