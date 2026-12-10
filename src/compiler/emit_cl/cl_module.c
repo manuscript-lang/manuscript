@@ -599,8 +599,7 @@ bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
     else clx_leaves_at(cx, inst->res, at, true);
     return true;
   }
-  case MOP_ListLen: clx_copy_leaf(cx, inst->res, 0, inst->args[0], MIR_LIST_LEN_LEAF); return true;
-  case MOP_ListCap: clx_copy_leaf(cx, inst->res, 0, inst->args[0], MIR_LIST_CAP_LEAF); return true;
+  case MOP_Leaf: clx_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a)); return true;
   default: *handled = false; return true;
   }
 }

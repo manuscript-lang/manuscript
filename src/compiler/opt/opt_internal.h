@@ -87,7 +87,7 @@ static inline MirRole opt_ext_role(const MirModule *m, const MirInst *in) {
 
 static inline bool opt_is_ic(const MirInst *const *defs, MirValue v, int64_t *out) {
   const MirInst *d = v != MIR_NONE ? defs[v] : NULL;
-  if (d == NULL || d->op != MOP_IConst) return false;
+  if (d == NULL || !mir_const_int(d)) return false;
   *out = d->imm.i;
   return true;
 }

@@ -24,19 +24,16 @@ export extern fn msrt_promise_done(id Int) Bool
 
 // Starts `work` as a new promise and returns its id. The work is called with that id
 // and finishes with `msrt_promise_put`. `site` is the line a fault report names as the
-// start. The work is queued on the calling thread: its waiter runs it, or an idle
-// thread takes it.
-export extern fn msrt_promise_start(work fn(Int) Void, site String) Int
+// start. `how` picks the thread: SPAWN_ANY queues the work on the calling thread, where
+// its waiter runs it or an idle thread takes it; SPAWN_SPREAD uses the least loaded
+// thread; SPAWN_HERE is always a task on the calling thread; SPAWN_IDLE is SPAWN_HERE,
+// except that with no other task running the work waits for its waiter.
+export extern fn msrt_promise_spawn(work fn(Int) Void, site String, how Int) Int
 
-// As `msrt_promise_start`, but always a task on the calling thread.
-export extern fn msrt_promise_start_here(work fn(Int) Void, site String) Int
-
-// Like `msrt_promise_start_here`, but with no other task running the work waits for its
-// waiter.
-export extern fn msrt_promise_start_idle(work fn(Int) Void, site String) Int
-
-// As `msrt_promise_start`, but on the least loaded thread.
-export extern fn msrt_promise_start_spread(work fn(Int) Void, site String) Int
+export SPAWN_ANY Int := 0
+export SPAWN_SPREAD Int := 1
+export SPAWN_HERE Int := 2
+export SPAWN_IDLE Int := 3
 
 export extern fn msrt_promise_wait(id, timeout_ns Int) Int
 
@@ -133,9 +130,16 @@ export extern fn msrt_pipe_brief_wait(pipe Int) Int
 // is gone.
 export extern fn msrt_pipe_flush(pipe Int) Int
 
-export extern fn msrt_pipe_close_writer(pipe Int) Void
+// Drops one writer of the pipe (`reader` false) or the reader itself (`reader` true).
+extern fn msrt_pipe_close(pipe Int, reader Bool) Void
 
-export extern fn msrt_pipe_close_reader(pipe Int) Void
+export fn pipe_close_writer(pipe Int) Void {
+	msrt_pipe_close(pipe, false)
+}
+
+export fn pipe_close_reader(pipe Int) Void {
+	msrt_pipe_close(pipe, true)
+}
 
 // Raw descriptor wait + step primitives backing DescriptorSource and DescriptorSink in
 // @std/io/io.ms. `msrt_fd_wait` parks the task until `fd` is ready for `events` (1

@@ -25,7 +25,7 @@ static void rg_init_defs(RgFa *fa) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *i = &b->insts.ptr[ii];
-      if (i->res != MIR_NONE && i->op == MOP_ListLen) fa->lenof[i->res] = fa->lengths[i->args[0]];
+      if (i->res != MIR_NONE && mir_word_is(i, MWD_LEN)) fa->lenof[i->res] = fa->lengths[i->args[0]];
       /* A length read as UInt (or back as Int) is the same word, so it stays that list's length. */
       if (i->res != MIR_NONE && i->op == MOP_Conv && i->nargs == 1 && rg_tracked(f->values.ptr[i->res]) &&
           rg_tracked(f->values.ptr[i->args[0]])) {
@@ -408,9 +408,9 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
         exact[inst->res >> 6] |= UINT64_C(1) << (inst->res & 63);
       }
     } else if (e->kind == RG_EDIT_BOOL) {
-      *inst = (MirInst){.op = MOP_BConst, .imm = {.tag = MI_BOOL, .a = e->op}, .res = inst->res, .loc = inst->loc};
+      *inst = (MirInst){.op = MOP_Const, .imm = {.tag = MI_BOOL, .a = e->op}, .res = inst->res, .loc = inst->loc};
     } else {
-      *inst = (MirInst){.op = MOP_IConst, .imm = mir_imm_int(e->value), .res = inst->res, .loc = inst->loc};
+      *inst = (MirInst){.op = MOP_Const, .imm = mir_imm_int(e->value), .res = inst->res, .loc = inst->loc};
     }
   }
   f->exact = exact;
@@ -448,7 +448,7 @@ static bool rg_has_work(const MirFunc *f) {
     if (blk->term.kind == MT_CONDBR || blk->term.kind == MT_SWITCH) return true;
     for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
       switch ((MirOp)blk->insts.ptr[ii].op) {
-      case MOP_ListLen: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
+      case MOP_Leaf: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
       case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
       case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListAddr: case MOP_ICmp:
         return true;

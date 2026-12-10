@@ -329,15 +329,18 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Select: clx_set(cx, inst->res, 0, cl_select(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2))); return true;
-  case MOP_IConst: clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i)); return true;
-  case MOP_BConst: clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0)); return true;
-  case MOP_FConst: {
-    double val;
-    const int64_t bits = inst->imm.i;
-    __builtin_memcpy(&val, &bits, sizeof val);
-    clx_set(cx, inst->res, 0, cl_f64const(f, val));
+  case MOP_Const:
+    if (inst->imm.tag == MI_BOOL) {
+      clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0));
+    } else if (inst->imm.tag == MI_FLOAT) {
+      double val;
+      const int64_t bits = inst->imm.i;
+      __builtin_memcpy(&val, &bits, sizeof val);
+      clx_set(cx, inst->res, 0, cl_f64const(f, val));
+    } else if (inst->imm.tag == MI_INT) {
+      clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i));
+    }
     return true;
-  }
   case MOP_ICmp:
   case MOP_FCmp: {
     static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
@@ -356,7 +359,6 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Undef: clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len); return true;
-  case MOP_VoidConst: return true;
   default: *handled = false; return true;
   }
 }

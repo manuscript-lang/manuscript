@@ -714,7 +714,7 @@ static void unwrap_iface_self(MirBuilder *b, MirValue *args, uint32_t at, MirTy 
   else
     mir_b_unreachable(b);
   mir_b_switch_to(b, yes);
-  args[at] = mir_b_load(b, mir_b_emit1(b, MOP_IfaceData, args[at], mir_imm_none(), MIR_PTR), target_ty);
+  args[at] = mir_b_load(b, mir_b_emit1(b, MOP_Leaf, args[at], mir_imm_kind(MWD_DATA), MIR_PTR), target_ty);
 }
 
 static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName name, bool changes_receiver,

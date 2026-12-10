@@ -44,7 +44,7 @@ static inline bool fuse_exit_take(const FuseCtx *c, const Fusion *fu, const MirI
 
 static bool const_int_is(const FuseCtx *c, MirValue v, int64_t want) {
   const MirInst *d = fuse_def_inst(c, v);
-  return d != NULL && d->op == MOP_IConst && d->imm.i == want;
+  return d != NULL && mir_const_int(d) && d->imm.i == want;
 }
 
 static MirValue peel_slot(const FuseCtx *c, MirValue v) {
@@ -63,9 +63,8 @@ static bool is_unwind_op(const FuseCtx *c, const MirInst *inst) {
     case MOP_Drop:
     case MOP_DropIf:
     case MOP_Take:
-    case MOP_Load:
-    case MOP_IConst:
-    case MOP_BConst: return true;
+    case MOP_Load: return true;
+    case MOP_Const: return mir_const_int(inst) || mir_const_bool(inst);
     case MOP_Call: {
       const MsName name = mir_call_ext(inst) ? c->m->externs.ptr[inst->imm.a].name : MS_NAME_EMPTY;
       return name != MS_NAME_EMPTY && (name == c->pause_name || name == c->resume_name);
@@ -462,7 +461,7 @@ static bool match_loop(MsArena *arena, FuseCtx *c, MirBlock r, Fusion *fu) {
     return false;
   }
   const MirInst *len = fuse_def_inst(c, cmp->args[1]);
-  if (len == NULL || len->op != MOP_ListLen || c->uses[len->res] != 1 || c->defs[len->res].index == MIR_NONE)
+  if (len == NULL || !mir_word_is(len, MWD_LEN) || c->uses[len->res] != 1 || c->defs[len->res].index == MIR_NONE)
     return false;
   fu->reader = r;
   fu->count = len->res;

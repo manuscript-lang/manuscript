@@ -100,8 +100,8 @@ static void build_base(TestBuilder *tb) {
   tb->b_exit = add_blk(tb->f);
   tb->b_ret = tb->b_exit;
 
-  tb->zero = emit(&tb->m, tb->f, 0, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT);
-  tb->one = emit(&tb->m, tb->f, 0, MOP_IConst, NULL, 0, mir_imm_int(1), MIR_INT);
+  tb->zero = emit(&tb->m, tb->f, 0, MOP_Const, NULL, 0, mir_imm_int(0), MIR_INT);
+  tb->one = emit(&tb->m, tb->f, 0, MOP_Const, NULL, 0, mir_imm_int(1), MIR_INT);
   tb->slot_s = emit(&tb->m, tb->f, 0, MOP_Slot, NULL, 0, ty_imm(tb->list_ty), MIR_PTR);
   const MirValue l0 = emit(&tb->m, tb->f, 0, MOP_ListNew, &tb->zero, 1, mir_imm_none(), tb->list_ty);
   (void)emit(&tb->m, tb->f, 0, MOP_Put, (MirValue[]){tb->slot_s, l0}, 2, mir_imm_none(), MIR_NONE);
@@ -121,7 +121,7 @@ static void build_base(TestBuilder *tb) {
   set_br(&tb->m, tb->f, tb->b_site, tb->b_hdr, &bnext, 1);
 
   tb->v_list = emit(&tb->m, tb->f, tb->b_entry, MOP_Take, &tb->slot_s, 1, ty_imm(tb->list_ty), tb->list_ty);
-  tb->v_len = emit(&tb->m, tb->f, tb->b_entry, MOP_ListLen, &tb->v_list, 1, mir_imm_none(), MIR_INT);
+  tb->v_len = emit(&tb->m, tb->f, tb->b_entry, MOP_Leaf, &tb->v_list, 1, mir_imm_kind(MWD_LEN), MIR_INT);
   set_br(&tb->m, tb->f, tb->b_entry, tb->b_rdr, (MirValue[]){tb->zero, tb->zero}, 2);
 
   tb->v_ri = add_param(tb->f, tb->b_rdr, MIR_INT, MM_BORROW);
@@ -152,7 +152,7 @@ static void test_valid_baseline_and_relaxed(void) {
 
   /* Non-adjacent take/push/put with pure ops in between. */
   build_base(&tb);
-  const MirValue c2 = emit(&tb.m, tb.f, tb.b_site, MOP_IConst, NULL, 0, mir_imm_int(2), MIR_INT);
+  const MirValue c2 = emit(&tb.m, tb.f, tb.b_site, MOP_Const, NULL, 0, mir_imm_int(2), MIR_INT);
   const MirValue mul = emit(&tb.m, tb.f, tb.b_site, MOP_IMul, (MirValue[]){tb.v_bi, c2}, 2,
                             mir_imm_none(), MIR_INT);
   (void)mul;
@@ -160,7 +160,7 @@ static void test_valid_baseline_and_relaxed(void) {
   MirInstList list = {0};
   const MirInst *old = tb.f->blocks.ptr[tb.b_site].insts.ptr;
   mir_inst_list_push(&list, old[0]); /* take */
-  mir_inst_list_push(&list, old[4]); /* c2 = iconst 2 */
+  mir_inst_list_push(&list, old[4]); /* c2 = const 2 */
   mir_inst_list_push(&list, old[5]); /* mul = v_bi * 2 */
   mir_inst_list_push(&list, old[1]); /* list.push */
   mir_inst_list_push(&list, old[2]); /* put */

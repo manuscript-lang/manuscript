@@ -757,50 +757,36 @@ int32_t ms_serve_h2_submit_response(void *ng, int32_t sid, const void *nva, size
   nghttp2_data_provider2 prd = {.source.ptr = src, .read_callback = trampoline_read_cb};
   return (int32_t)nghttp2_submit_response2((nghttp2_session *)ng, sid, (const nghttp2_nv *)nva, nvlen, &prd);
 }
+/* The per-connection values a request keeps between calls: bytes cells 0..6, int-list cells 7..12 and string cells
+ * 13..15 (SLOT_* in http_serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. */
+enum { SLOT_BYTES = 7, SLOT_INTS = 6, SLOT_STRS = 3, SLOT_CELLS = SLOT_BYTES + SLOT_INTS + SLOT_STRS };
+typedef union {
+  MsBytes bytes;
+  MsList ints;
+  MsString text;
+} ServeCell;
 typedef struct {
-  MsBytes b[7];
-  MsList i[6];
-  MsString s[3];
+  ServeCell cell[SLOT_CELLS];
 } ServeSlots;
 void *ms_serve_slots_new(void) { return ms_alloc_zeroed(sizeof(ServeSlots)); }
 void ms_serve_slots_free(void *p) {
   if (p == NULL) return;
   ServeSlots *s = p;
-  for (size_t k = 0; k < 7; k++) ms_bytes_free(&s->b[k]);
-  for (size_t k = 0; k < 6; k++) ms_list_free(&s->i[k]);
-  for (size_t k = 0; k < 3; k++) ms_string_release(&s->s[k]);
+  for (size_t k = 0; k < SLOT_BYTES; k++) ms_bytes_free(&s->cell[k].bytes);
+  for (size_t k = 0; k < SLOT_INTS; k++) ms_list_free(&s->cell[SLOT_BYTES + k].ints);
+  for (size_t k = 0; k < SLOT_STRS; k++) ms_string_release(&s->cell[SLOT_BYTES + SLOT_INTS + k].text);
   ms_free(s);
 }
-void msstd_serve_slot_swap_bb(void *p, int64_t idx, MsBytes *v) {
-  ServeSlots *s = p;
-  MsBytes t = s->b[idx];
-  s->b[idx] = *v;
-  *v = t;
-}
-void msstd_serve_slot_swap_ints(void *p, int64_t idx, MsList *v) {
-  ServeSlots *s = p;
-  MsList t = s->i[idx];
-  s->i[idx] = *v;
-  *v = t;
-}
-void msstd_serve_slot_swap_str(void *p, int64_t idx, MsString *v) {
-  ServeSlots *s = p;
-  MsString t = s->s[idx];
-  s->s[idx] = *v;
-  *v = t;
+void msrt_serve_slot_swap(void *p, int64_t idx, uint8_t *value, const MsTypeDesc *desc) {
+  ServeCell *cell = &((ServeSlots *)p)->cell[idx];
+  uint8_t held[sizeof(ServeCell)];
+  __builtin_memcpy(held, cell, desc->size);
+  __builtin_memcpy(cell, value, desc->size);
+  __builtin_memcpy(value, held, desc->size);
 }
 void msstd_serve_copy_ints(const void *src, int64_t len, MsList *out) {
   *out = (MsList){0};
   if (len > 0) __builtin_memcpy(ms_list_extend(out, sizeof(int64_t), (size_t)len), src, (size_t)len * sizeof(int64_t));
-}
-void msstd_serve_slot_clone_bb(const void *p, int64_t idx, MsBytes *out) {
-  *out = ms_bytes_from_span(ms_bytes_span(&((const ServeSlots *)p)->b[idx]));
-}
-void msstd_serve_slot_clone_ints(const void *p, int64_t idx, MsList *out) {
-  msstd_serve_copy_ints(((const ServeSlots *)p)->i[idx].ptr, (int64_t)((const ServeSlots *)p)->i[idx].len, out);
-}
-void msstd_serve_slot_clone_str(const void *p, int64_t idx, MsString *out) {
-  *out = ms_string_from_span(ms_string_span(&((const ServeSlots *)p)->s[idx]));
 }
 void msstd_serve_copy_bb(const void *src, int64_t len, MsBytes *out) {
   *out = ms_bytes_from_span(ms_span_of((const uint8_t *)src, len > 0 ? (size_t)len : 0));

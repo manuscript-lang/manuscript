@@ -207,8 +207,9 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
   int64_t n = 0;
   RgItv c, x, y, r;
   switch ((MirOp)inst->op) {
-  case MOP_IConst: *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : top; return true;
-  case MOP_BConst: *out = inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top; return true;
+  case MOP_Const:
+    *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top;
+    return true;
   case MOP_IAdd: case MOP_IAddChk: case MOP_ISub: case MOP_ISubChk: case MOP_IMul: case MOP_IMulChk:
     return rg_eval_add_sub_mul(fa, inst, env, out);
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
@@ -228,7 +229,10 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
         !rg_get(fa, inst->args[2], env, &y)) return false;
     *out = rg_is_point(c) ? (c.lo != 0 ? x : y) : rg_join(x, y);
     return true;
-  case MOP_ListLen: *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len; return true;
+  case MOP_Leaf:
+    if (!mir_word_is(inst, MWD_LEN)) { *out = top; return true; }
+    *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len;
+    return true;
   case MOP_StrBytes: *out = len; return true;
   case MOP_Conv:
     *out = ty == MIR_INT && rg_int_range(fa->m, fa->f->values.ptr[inst->args[0]], &r) ? r : top;
@@ -304,7 +308,7 @@ static RgEnv rg_env_clone(MsArena *arena, const RgEnv *src) {
 
 static bool rg_bconst(const RgFa *fa, MirValue v, bool *out) {
   const MirInst *i = rg_def_inst(fa, v);
-  if (i == NULL || i->op != MOP_BConst || i->imm.tag != MI_BOOL) return false;
+  if (i == NULL || !mir_const_bool(i)) return false;
   *out = i->imm.a != 0;
   return true;
 }
@@ -617,8 +621,8 @@ static void rg_edit_inst(const RgSite *s) {
   RgItv x, y;
   int64_t n = 0;
   switch ((MirOp)s->inst->op) {
-  case MOP_ListLen:
-    if (rg_list_length(s->fa, s->inst->args[0], &n)) {
+  case MOP_Leaf:
+    if (mir_word_is(s->inst, MWD_LEN) && rg_list_length(s->fa, s->inst->args[0], &n)) {
       rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_INT, .block = s->bi, .index = s->ii, .value = n});
     }
     break;

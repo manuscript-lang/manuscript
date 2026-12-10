@@ -21,13 +21,13 @@ static bool is_int(MirTy ty) { IntShape s; return int_shape(ty, &s); }
 static bool is_float(MirTy ty) { return ty == MIR_FLOAT || ty == MIR_FLOAT32; }
 static MirValue emit1(LowerFn *fn, MirOp op, MirValue v, MirTy ty) { return fn_checked_emit(fn, op, &v, 1, (MirImm){0}, ty); }
 static MirValue cast1(LowerFn *fn, MirCast kind, MirValue v, MirTy ty) { return fn_checked_emit(fn, MOP_Cast, &v, 1, mir_imm_cast(kind, 0), ty); }
-static MirValue typed_const(LowerFn *fn, int64_t v, MirTy ty) { return fn_emit0(fn, MOP_IConst, mir_imm_int(v), ty); }
+static MirValue typed_const(LowerFn *fn, int64_t v, MirTy ty) { return fn_emit0(fn, MOP_Const, mir_imm_int(v), ty); }
 static MirValue as_type(LowerFn *fn, MirValue v, MirTy ty) { return ty == MIR_INT ? v : emit1(fn, MOP_Conv, v, ty); }
 static MirValue fcmp(LowerFn *fn, MirCc cc, MirValue l, MirValue r) { return mir_b_emit2(&fn->b, MOP_FCmp, l, r, mir_imm_cc(cc), MIR_BOOL); }
 static MirValue float_const(LowerFn *fn, double value, MirTy ty) {
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &value, sizeof value);
-  return mir_b_emit0(&fn->b, MOP_FConst, imm, ty);
+  return mir_b_emit0(&fn->b, MOP_Const, imm, ty);
 }
 static MirValue order_val(LowerFn *fn, MirValue gt, MirValue lt) {
   return mir_b_binop(&fn->b, MOP_ISub, cast1(fn, MCA_B2I, gt, MIR_INT), cast1(fn, MCA_B2I, lt, MIR_INT));
@@ -51,7 +51,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
       {"ftrunc", SK_FUNARY, MOP_FUn, MFU_TRUNC},
       {"float_bits", SK_FBITS, MOP_Cast, 64},       {"float32_bits", SK_FBITS, MOP_Cast, 32},
       {"bits_float", SK_BITSF, MOP_Cast, 64},       {"float32_bits_float", SK_BITSF, MOP_Cast, 32},
-      {"list_len", SK_LEN, MOP_ListLen, 0},         {"list_is_empty", SK_LEN, MOP_ListLen, 1},
+      {"list_len", SK_LEN, MOP_Leaf, 0},            {"list_is_empty", SK_LEN, MOP_Leaf, 1},
       {"str_bytes", SK_LEN, MOP_StrBytes, 0},       {"str_is_empty", SK_LEN, MOP_StrBytes, 1},
       {"fsign", SK_FSIGN, 0, 0},              {"fcompare", SK_FCOMPARE, 0, 0},
       {"fis_nan", SK_FNAN, 0, 0},             {"fis_finite", SK_FFINITE, 0, 0},
@@ -96,7 +96,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_LEN:
     if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
-    *out = emit1(fn, mop, args[0], MIR_INT);
+    *out = mop == MOP_Leaf ? mir_b_list_len(&fn->b, args[0]) : emit1(fn, mop, args[0], MIR_INT);
     if (p) *out = mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0));
     else *out = mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
     return true;
@@ -627,6 +627,12 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     if (by_addr && list_elem != MIR_NONE && arg_ty != list_elem &&
         fn_ty_data(fn, list_elem)->is_opt && fn_ty_data(fn, list_elem)->elem == arg_ty) {
       operands[i] = mir_b_opt_some(&fn->b, operands[i], list_elem);
+    }
+    if (by_addr && type_arg != MIR_NONE && (params[i].flags & MS_PARAM_VAR) != 0 && fn_val_ty(fn, operands[i]) == MIR_PTR) {
+      out->wanted[out->count++] = operands[i]; /* a `var` operand of type T is already the address of the caller's place: the native changes it in place */
+      if (!described) out->wanted[out->count++] = mir_b_type_desc(&fn->b, type_arg);
+      described = true;
+      continue;
     }
     const MirTy op_ty = fn_val_ty(fn, operands[i]);
     const bool moved = i < 32 && (fn->native_arg_moves >> i & 1u) != 0 && fn_drops(fn, op_ty);

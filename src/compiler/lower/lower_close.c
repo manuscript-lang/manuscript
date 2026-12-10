@@ -93,7 +93,7 @@ static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirT
     if (mir_needs_drop(cx->module, fty)) { val = mir_b_move_out(b, val, fty); lower_mask_set(words, fi); any_masked = true; }
     parts[count++] = (Part){val, close};
   }
-  if (any_masked) (void)mir_b_emit1(b, MOP_TypeRelease, holder, mir_type_mask_make(cx->module, type, words, nwords), MIR_NONE);
+  if (any_masked) (void)mir_b_emit1(b, MOP_Release, holder, mir_type_mask_make(cx->module, type, words, nwords), MIR_NONE);
   else mir_b_drop_if_owned(b, holder);
   close_taken(b, parts, count);
 }

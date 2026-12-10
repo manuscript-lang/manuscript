@@ -427,6 +427,14 @@ int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, i
 }
 
 int64_t msrt_promise_sleep(int64_t ns) { return ms_promise_sleep(ns); }
+int64_t msrt_promise_spawn(MsObj *work, const MsString *site, int64_t how) {
+  switch (how) {
+    case 1: return ms_promise_start_spread(work, site);
+    case 2: return ms_promise_start_here(work, site);
+    case 3: return ms_promise_start_idle(work, site);
+    default: return ms_promise_start(work, site);
+  }
+}
 int64_t msrt_promise_start(MsObj *work, const MsString *site) { return ms_promise_start(work, site); }
 int64_t msrt_promise_start_here(MsObj *work, const MsString *site) { return ms_promise_start_here(work, site); }
 int64_t msrt_promise_start_idle(MsObj *work, const MsString *site) { return ms_promise_start_idle(work, site); }

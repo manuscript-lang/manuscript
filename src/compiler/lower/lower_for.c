@@ -411,7 +411,7 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
     }
   }
   const MirTy index_ty = src.range ? counter_ty : MIR_INT;
-  const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1) : mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
+  const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1) : mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
   const MirVar index = mir_b_declare_var(&fn->b, index_ty, MM_BORROW);
   mir_b_def_var(&fn->b, index, src.start);
   /* The counter rule (`MIR_COUNTER_LIMIT`): a counter that starts below the limit cannot reach 2^63 - 1, so for such
@@ -419,9 +419,9 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
      bound is non-negative, the trip count an `Int` range has, instead of a full 64-bit word with extra induction
      variables. A start at or above the limit keeps its bound. */
   if (src.range && index_ty == MIR_UINT64) {
-    const MirValue top = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = INT64_MAX}, MIR_UINT64);
-    const MirValue half = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = INT64_MIN}, MIR_UINT64);
-    const MirValue near = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = MIR_COUNTER_LIMIT + 1}, MIR_UINT64);
+    const MirValue top = mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = INT64_MAX}, MIR_UINT64);
+    const MirValue half = mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = INT64_MIN}, MIR_UINT64);
+    const MirValue near = mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = MIR_COUNTER_LIMIT + 1}, MIR_UINT64);
     const MirValue small_start = mir_b_icmp(&fn->b, MCC_ULT, src.start, near);
     const MirValue clamped = mir_b_select(&fn->b, small_start, top, src.len);
     src.len = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_ULT, src.len, half), src.len, clamped);

@@ -573,8 +573,7 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->tbaa = NULL;
     return true;
   }
-  case MOP_ListLen: emit_copy_leaf(cx, inst->res, 0, inst->args[0], MIR_LIST_LEN_LEAF); return true;
-  case MOP_ListCap: emit_copy_leaf(cx, inst->res, 0, inst->args[0], MIR_LIST_CAP_LEAF); return true;
+  case MOP_Leaf: emit_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a)); return true;
   default:
     *handled = false;
     return true;

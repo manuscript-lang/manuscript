@@ -63,11 +63,11 @@ static MirValue lower_number(LowerFn *fn, const MsExpr *expr) {
     if (ty == MIR_FLOAT32) val = (double)(float)val;
     MirImm imm = {.tag = MI_FLOAT};
     __builtin_memcpy(&imm.i, &val, sizeof val);
-    return fn_emit0(fn, MOP_FConst, imm, ty);
+    return fn_emit0(fn, MOP_Const, imm, ty);
   }
   uint64_t bits = 0;
   if (!fn_number_bits(text, &bits)) return fn_fail_val(fn, "a number literal is not a whole number that fits 64 bits");
-  return ty == MIR_INT ? mir_b_iconst(&fn->b, (int64_t)bits) : fn_emit0(fn, MOP_IConst, mir_imm_int((int64_t)bits), ty);
+  return ty == MIR_INT ? mir_b_iconst(&fn->b, (int64_t)bits) : fn_emit0(fn, MOP_Const, mir_imm_int((int64_t)bits), ty);
 }
 
 static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
@@ -157,7 +157,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     const MirImm mask = fn_close_rest(fn, expr, base, data->id, ref->index);
     if (!fresh) return taken;
     mir_b_disown(&fn->b, base);
-    (void)mir_b_emit1(&fn->b, MOP_TypeRelease, base, mask, MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_Release, base, mask, MIR_NONE);
     return taken;
   }
   return field;
@@ -560,7 +560,7 @@ static MirValue lower_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (expr->op == MS_U_NOT) return mir_b_not(&fn->b, op);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return mir_b_emit1(&fn->b, MOP_FUn, op, mir_imm_kind(MFU_NEG), ty);
   MirValue neg;
-  return expr->op == MS_U_NEG && fn_object_negate(fn, op, &neg) ? neg : fn_emit2(fn, MOP_ISubChk, fn_emit0(fn, MOP_IConst, mir_imm_int(0), ty), op, mir_imm_none(), ty);
+  return expr->op == MS_U_NEG && fn_object_negate(fn, op, &neg) ? neg : fn_emit2(fn, MOP_ISubChk, fn_emit0(fn, MOP_Const, mir_imm_int(0), ty), op, mir_imm_none(), ty);
 }
 
 static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {

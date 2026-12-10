@@ -2,6 +2,10 @@ import (
 	panic from "@std/core.ms",
 	Duration from "@std/time.ms",
 
+	SPAWN_ANY,
+	SPAWN_HERE,
+	SPAWN_IDLE,
+	SPAWN_SPREAD,
 	Slot,
 	msrt_cancel_fire,
 	msrt_cancel_fired,
@@ -23,10 +27,7 @@ import (
 	msrt_promise_put,
 	msrt_promise_result,
 	msrt_promise_run_watched,
-	msrt_promise_start,
-	msrt_promise_start_here,
-	msrt_promise_start_idle,
-	msrt_promise_start_spread,
+	msrt_promise_spawn,
 	msrt_promise_take,
 	msrt_promise_wait,
 	msrt_promise_wait_any from "@std/internal/promises.ms",
@@ -276,7 +277,7 @@ export fn promise_when_idle[U](
 	move entry fn() U!,
 	site String = caller_frame()
 ) Promise[U] {
-	id := msrt_promise_start_idle(id => complete(id, entry()), site)
+	id := msrt_promise_spawn(id => complete(id, entry()), site, SPAWN_IDLE)
 	return Promise[U](id: id)
 }
 
@@ -302,12 +303,13 @@ export fn promise[U](
 	options PromiseOptions = PromiseOptions(),
 	site String = caller_frame()
 ) Promise[U] {
-	id := match options.placement {
-		Placement.Any => msrt_promise_start(id => complete(id, entry()), site)
-		Placement.Spread => msrt_promise_start_spread(id => complete(id, entry()), site)
-		Placement.Here => msrt_promise_start_here(id => complete(id, entry()), site)
+	how := match options.placement {
+		Placement.Any => SPAWN_ANY
+		Placement.Spread => SPAWN_SPREAD
+		Placement.Here => SPAWN_HERE
 	}
 
+	id := msrt_promise_spawn(id => complete(id, entry()), site, how)
 	limit(id, options)
 	return Promise[U](id: id)
 }

@@ -10,8 +10,14 @@ export extern fn msrt_test_capture_new() Int
 // starts from now on, to capture `id` (0: standard output).
 export extern fn msrt_test_capture_set(id Int) Void
 
-// Returns and clears what capture `id` has collected.
-export extern fn msrt_test_capture_take(id Int) String
+// Returns and clears what capture `id` has collected, or, with `fault`, the encoded
+// fault record of the last task under it that faulted ("" when none); taking either
+// clears it.
+extern fn msrt_test_capture_read(id Int, fault Bool) String
+
+export fn test_capture_take(id Int) String {
+	return msrt_test_capture_read(id, false)
+}
 
 // Ends capture `id`; later output of its tasks goes to standard output.
 export extern fn msrt_test_capture_free(id Int) Void
@@ -28,9 +34,9 @@ export extern fn msrt_test_deadline(on Bool) Void
 // next page is unreadable, so a read past the end faults every time.
 export extern fn msrt_test_edge_string(text String) String
 
-// The encoded fault record of the last task under capture `id` that faulted, or "";
-// taking it clears it.
-export extern fn msrt_test_capture_fault(id Int) String
+export fn test_capture_fault(id Int) String {
+	return msrt_test_capture_read(id, true)
+}
 
 // Appends `text` to the file at `path` (the test runner's results file), whole.
 export extern fn msrt_test_record(path, text String) Void

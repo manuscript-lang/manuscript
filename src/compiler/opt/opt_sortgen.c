@@ -120,7 +120,7 @@ static bool sg_set(SgEnv *env, MirValue v, SgVal val) {
 static bool sg_step(SgEnv *env, const MirInst *inst) {
   SgVal x = {0}, y = {0}, z = {0};
   switch ((MirOp)inst->op) {
-  case MOP_IConst: return sg_set(env, inst->res, (SgVal){SGK_NUM, inst->imm.i});
+  case MOP_Const: return mir_const_int(inst) && sg_set(env, inst->res, (SgVal){SGK_NUM, inst->imm.i});
   case MOP_Clone: return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && sg_set(env, inst->res, x);
   case MOP_ICmp:
     if (inst->imm.tag != MI_CC || inst->nargs < 2 || !sg_get(env, inst->args[0], &x) ||
@@ -146,8 +146,8 @@ static bool sg_step(SgEnv *env, const MirInst *inst) {
   case MOP_IfaceNew:
     return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_ARG &&
            sg_set(env, inst->res, (SgVal){SGK_BOXED, x.n});
-  case MOP_IfaceData:
-    return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_BOXED &&
+  case MOP_Leaf:
+    return mir_word_is(inst, MWD_DATA) && inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_BOXED &&
            sg_set(env, inst->res, (SgVal){SGK_PAYLOAD, x.n});
   case MOP_Load:
     return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_PAYLOAD &&
@@ -313,7 +313,7 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
   if (int_ext != MIR_NONE) {
     const MirValue list = site->in_place ? sg_push(&s, MOP_Load, &first, 1, mir_imm_ty(list_ty), list_ty)
                                          : sg_push_to(&s, MOP_Clone, &first, 1, mir_imm_none(), out);
-    const MirValue flag = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(desc ? 1 : 0), MIR_INT);
+    const MirValue flag = sg_push(&s, MOP_Const, NULL, 0, mir_imm_int(desc ? 1 : 0), MIR_INT);
     const MirValue run_args[2] = {list, flag};
     const MirValue void_res = site->in_place ? out : mir_new_value(f, MIR_VOID);
     (void)sg_push_to(&s, MOP_Call, run_args, 2, mir_imm_ext(int_ext), void_res);
@@ -327,8 +327,8 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
     const MirValue shadow_args[2] = {list, call.args[1]};
     const MirValue items = sg_push(&s, MOP_Call, shadow_args, 2, mir_imm_ext(shadow), list_ty);
     const MirValue buf = sg_push(&s, MOP_Call, shadow_args, 2, mir_imm_ext(shadow), list_ty);
-    const MirValue len = sg_push(&s, MOP_ListLen, &items, 1, mir_imm_none(), MIR_INT);
-    const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT);
+    const MirValue len = sg_push(&s, MOP_Leaf, &items, 1, mir_imm_kind(MWD_LEN), MIR_INT);
+    const MirValue zero = sg_push(&s, MOP_Const, NULL, 0, mir_imm_int(0), MIR_INT);
     if (site->in_place) {
       env = sg_comparator_env(&s, closure, site->elem, site->captures);
     }
@@ -345,8 +345,8 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
   } else {
     const MirValue work = site->in_place ? list : sg_push_to(&s, MOP_Clone, &first, 1, mir_imm_none(), out);
     const MirValue buf = sg_push(&s, MOP_Clone, &work, 1, mir_imm_none(), list_ty);
-    const MirValue len = sg_push(&s, MOP_ListLen, &work, 1, mir_imm_none(), MIR_INT);
-    const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT);
+    const MirValue len = sg_push(&s, MOP_Leaf, &work, 1, mir_imm_kind(MWD_LEN), MIR_INT);
+    const MirValue zero = sg_push(&s, MOP_Const, NULL, 0, mir_imm_int(0), MIR_INT);
     const MirValue env = sg_comparator_env(&s, closure, site->elem, site->captures);
     const MirValue run_args[5] = {buf, work, zero, len, env};
     (void)sg_push_to(&s, MOP_Call, run_args, 5, mir_imm_func(sort),
@@ -863,7 +863,7 @@ static void sg_use_difference_sort(MirModule *m, uint32_t fi, const SgSite *s, b
   __builtin_memcpy(args, call->args, sizeof(MirValue) * call->nargs);
   args[call->nargs++] = flag;
   call->args = args;
-  const MirInst konst = opt_inst_make(m, MOP_IConst, NULL, 0, mir_imm_int(desc ? 1 : 0), flag, loc);
+  const MirInst konst = opt_inst_make(m, MOP_Const, NULL, 0, mir_imm_int(desc ? 1 : 0), flag, loc);
   mir_block_insert(&f->blocks.ptr[s->block], s->index, &konst);
 }
 

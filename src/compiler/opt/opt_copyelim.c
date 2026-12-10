@@ -695,7 +695,7 @@ static bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f, const
         b->insts.ptr[taken[k].copy].op = MOP_MoveOut;
         words[taken[k].field / 32u] |= UINT32_C(1) << (taken[k].field % 32u);
       }
-      b->insts.ptr[di].op = MOP_TypeRelease;
+      b->insts.ptr[di].op = MOP_Release;
       b->insts.ptr[di].imm = mir_type_mask_make(m, type, words, nwords);
       return true;
     }

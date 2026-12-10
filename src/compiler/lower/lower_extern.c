@@ -94,7 +94,7 @@ static bool has_raw_pair(LowerFn *fn, MirValue optional, MirValue *out) {
   const MirValue present = mir_b_opt_is_some(&fn->b, optional);
   const MirValue payload = native_scalar(fn, mir_b_opt_get(&fn->b, optional, data->elem));
   out[0] = present;
-  const MirValue none = fn_val_ty(fn, payload) == MIR_UINT64 ? mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 0}, MIR_UINT64) : mir_b_iconst(&fn->b, 0);
+  const MirValue none = fn_val_ty(fn, payload) == MIR_UINT64 ? mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = 0}, MIR_UINT64) : mir_b_iconst(&fn->b, 0);
   out[1] = mir_b_select(&fn->b, present, payload, none);
   return true;
 }
@@ -135,7 +135,7 @@ uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces) {
 
 MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
   const MirValue status = mir_b_call_rt(&fn->b, fn_runtime_extern(fn, name, wanted, count, MIR_UINT8), wanted, count);
-  const MirValue present = mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_IConst, mir_imm_int(0), MIR_UINT8));
+  const MirValue present = mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_Const, mir_imm_int(0), MIR_UINT8));
   const LowerPick pick = lower_pick_begin(&fn->b, present, ret, MM_MOVE);
   const bool whole = fn->native_value_ty == ret;
   const MirTy payload = whole ? ret : fn_ty_data(fn, ret)->elem;
@@ -266,9 +266,9 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   const MirValue err_slot = mir_b_slot_with(&fn->b, MIR_STR, mir_b_str_cstr(&fn->b, ""), false);
   wanted[count++] = err_slot;
   const MirValue status = mir_b_call_rt(&fn->b, fn_runtime_extern(fn, name, wanted, count, MIR_UINT8), wanted, count);
-  const MirValue zero = fn_emit0(fn, MOP_IConst, mir_imm_int(0), MIR_UINT8);
+  const MirValue zero = fn_emit0(fn, MOP_Const, mir_imm_int(0), MIR_UINT8);
   MirValue failed = mir_b_icmp(&fn->b, MCC_NE, status, zero);
-  if (ends) failed = mir_b_emit2(&fn->b, MOP_And, failed, mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_IConst, mir_imm_int(MS_STATUS_NONE), MIR_UINT8)), mir_imm_none(), MIR_BOOL);
+  if (ends) failed = mir_b_emit2(&fn->b, MOP_And, failed, mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_Const, mir_imm_int(MS_STATUS_NONE), MIR_UINT8)), mir_imm_none(), MIR_BOOL);
   const LowerPick outer = lower_pick_begin(&fn->b, failed, ret, MM_MOVE);
   const MirValue said = mir_b_take(&fn->b, err_slot, MIR_STR);
   const MirValue err_args[3] = {status, said, status_words_text(fn, module)};
@@ -352,8 +352,10 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
   const MsSpan sym_name = ms_names_span(&fn->cx->module->names, name);
   const bool bundled = symbol->decl != NULL && !ms_check_is_user_module(fn->cx->program, symbol->module);
-  const bool fresh = bundled && fn_drops(fn, ret) && ms_own_result_borrow_mask(fn->cx->program, symbol->module, symbol->decl->id) == 0;
-  const MirExtern def = {.name = name, .params = mir_params, .nparams = count, .ret = ret, .fresh = fresh, .variadic = variadic,
+  const uint64_t borrows = bundled ? ms_own_result_borrow_mask(fn->cx->program, symbol->module, symbol->decl->id) : 0;
+  const bool fresh = bundled && fn_drops(fn, ret) && borrows == 0;
+  const bool views = bundled && ms_own_result_is_borrowed(fn->cx->program, symbol->module, symbol->decl->id) && count > 0 && mir_params[0].ty == ret; /* a `&T` result of a `T` argument is a view of it */
+  const MirExtern def = {.name = name, .params = mir_params, .nparams = count, .ret = ret, .fresh = fresh, .views = views, .variadic = variadic,
                          .nfixed = variadic ? (uint32_t)ms_ty_param_count(types, symbol->ty) : count,
                          .role = (uint8_t)fn_native_role(fn->cx->module, sym_name, count > 0 ? mir_params[0].ty : MIR_VOID),
                          .c_abi = !ms_span_starts_with_text(sym_name, "msrt_") && !ms_span_starts_with_text(sym_name, "msstd_")};

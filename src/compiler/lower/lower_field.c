@@ -225,7 +225,7 @@ static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value)
   const uint32_t id = fn_ty_data(fn, rty)->id;
   *value = mir_b_type_get(&fn->b, rec, id, ref->index, fn_type(fn, checked));
   const MirImm mask = fn_close_rest(fn, expr, rec, id, ref->index);
-  if (drops) (void)mir_b_emit1(&fn->b, MOP_TypeRelease, rec, mask, MIR_NONE);
+  if (drops) (void)mir_b_emit1(&fn->b, MOP_Release, rec, mask, MIR_NONE);
   return true;
 }
 
@@ -448,7 +448,7 @@ bool fn_take_opt_field(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName
   const MirTy fty = fn_node_ty(fn, m->id);
   const MirValue unboxed = mir_b_opt_unbox(&fn->b, old, od->elem);
   const MirValue taken = mir_b_move_out(&fn->b, mir_b_type_get(&fn->b, unboxed, rid, field->index, fty), fty);
-  (void)mir_b_emit1(&fn->b, MOP_TypeRelease, unboxed, mir_type_mask_one(fn->cx->module, rid, 0, field->index), MIR_NONE);
+  (void)mir_b_emit1(&fn->b, MOP_Release, unboxed, mir_type_mask_one(fn->cx->module, rid, 0, field->index), MIR_NONE);
   if (slot != MIR_NONE) mir_b_put(&fn->b, slot, taken);
   *out = taken;
   return !fn->failed;

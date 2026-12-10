@@ -79,7 +79,7 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     else one_moved(out, count, 0);
     return;
   case MOP_Drop: case MOP_Forget: case MOP_ListRelease: case MOP_AltUnbox:
-  case MOP_AltRelease: case MOP_TypeRelease: case MOP_ListGrow:
+  case MOP_Release: case MOP_ListGrow:
     one_moved(out, count, 0);
     return;
   case MOP_Put: case MOP_DropIf:

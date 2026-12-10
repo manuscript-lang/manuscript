@@ -477,7 +477,7 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     MirValue cap = mir_b_iconst(&fn->b, 0);
     if (call->arg_count == 1 && fn_ty_data(fn, fn_val_ty(fn, args[0]))->is_opt) {
       const MirValue asked = mir_b_opt_get(&fn->b, args[0], MIR_UINT64);
-      const MirValue limit = mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = (int64_t)1 << 27}, MIR_UINT64);
+      const MirValue limit = mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = (int64_t)1 << 27}, MIR_UINT64);
       const MirValue capped = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_UGT, asked, limit), limit, asked);
       cap = mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, args[0]), mir_b_emit1(&fn->b, MOP_Conv, capped, mir_imm_none(), MIR_INT), cap);
     }

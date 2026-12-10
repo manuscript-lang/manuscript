@@ -12,9 +12,8 @@ import (
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_set,
 	ms_serve_rt_conn_unadmit,
-	msstd_serve_rt_conn_unread,
-	msstd_serve_slot_swap_bb,
-	msstd_serve_slot_swap_str from "@std/internal/http.ms",
+	msrt_serve_slot_swap,
+	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1_BODY_LENGTH,
 	H1_BODY_NONE,
 	H1_DEC_DONE,
@@ -164,8 +163,8 @@ fn resolve_h1_target(
 	if tres.has_host and not tres.host.is_empty() {
 		h1_raw_hdrs_set(rh, "Host".view_bytes(), tres.host.view_bytes())
 	}
-	msstd_serve_slot_swap_str(slots, SLOT_PATH, tres.path)
-	msstd_serve_slot_swap_str(slots, SLOT_QUERY, tres.query)
+	msrt_serve_slot_swap(slots, SLOT_PATH, tres.path)
+	msrt_serve_slot_swap(slots, SLOT_QUERY, tres.query)
 	return target_refused(0, "")
 }
 
@@ -220,7 +219,7 @@ fn set_exchange_body(var bx ServeEx, slots Ptr[Void], head H1Body) Bool {
 	bx.dec_remaining = dec.remaining
 	bx.dec_size_len = dec.size_len
 	bx.dec_trailer_len = dec.trailer_len
-	msstd_serve_slot_swap_bb(slots, SLOT_DEC_LINE, dec.line)
+	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
 	return h1_body_is_done(dec)
 }
 
@@ -269,7 +268,7 @@ fn store_custom_method(slots Ptr[Void], hold unread Bytes, pres H1ParseRawResult
 	if pres.method_code != 0 { return }
 
 	var custom = unread.decode_utf8_range(0, pres.method_len) or ""
-	msstd_serve_slot_swap_str(slots, SLOT_METHOD, custom)
+	msrt_serve_slot_swap(slots, SLOT_METHOD, custom)
 }
 
 // Runs the handler for the staged request, then finishes the exchange.

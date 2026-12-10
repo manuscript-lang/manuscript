@@ -75,7 +75,7 @@ static void c_struct_xfer(LowerFn *fn, MirValue ptr, MirValue ms_slot, MirTy ty,
 static MirValue c_load_val(LowerFn *fn, MirValue ptr, MirTy ty) {
   if (ty == MIR_BOOL) {
     const MirValue byte = fn_emit1(fn, MOP_Load, ptr, (MirImm){.tag = MI_TY, .a = MIR_UINT8, .b = 1}, MIR_UINT8);
-    return fn_emit2(fn, MOP_ICmp, byte, fn_emit0(fn, MOP_IConst, mir_imm_int(0), MIR_UINT8), mir_imm_cc(MCC_NE), MIR_BOOL);
+    return fn_emit2(fn, MOP_ICmp, byte, fn_emit0(fn, MOP_Const, mir_imm_int(0), MIR_UINT8), mir_imm_cc(MCC_NE), MIR_BOOL);
   }
   if (c_scalar_size(fn->cx->module, ty) != 0) return fn_emit1(fn, MOP_Load, ptr, (MirImm){.tag = MI_TY, .a = ty, .b = 1}, ty);
   if (!mir_is_c_struct(fn->cx->module, ty)) return fn_fail_val(fn, "Ptr.get needs a C value or C struct");
@@ -205,7 +205,7 @@ MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const M
   mir_layouts_init(&layouts, fn->cx->module);
   const int64_t bytes = (int64_t)mir_type_mem(&layouts, elem).size;
   mir_layouts_free(&layouts);
-  if (ms_span_is_text(name, "raw_size") && argc == 0) return fn_emit0(fn, MOP_IConst, mir_imm_int(bytes), MIR_UINT64);
+  if (ms_span_is_text(name, "raw_size") && argc == 0) return fn_emit0(fn, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
   if (ms_span_is_text(name, "raw_at") && argc == 2) {
     const MirValue base = fn_val_ty(fn, args[0]) == MIR_PTR ? args[0] : mir_b_opt_get(&fn->b, args[0], MIR_PTR);
     return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, c_as_int(fn, args[1]), mir_b_iconst(&fn->b, bytes)), mir_imm_none(), MIR_PTR);
@@ -225,7 +225,7 @@ MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsC
     const MirMemLayout layout = c_element_layout(fn, fn_type(fn, call->type_args[0]));
     const uint32_t v = ms_span_is_text(name, "c_size") ? layout.size : layout.align;
     if (v == 0) return fn_fail_val(fn, "`%.*s` needs a C value or C struct", (int)name.len, (const char *)name.ptr);
-    return ret == MIR_UINT64 ? mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = (int64_t)v}, MIR_UINT64) : mir_b_iconst(&fn->b, (int64_t)v);
+    return ret == MIR_UINT64 ? mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = (int64_t)v}, MIR_UINT64) : mir_b_iconst(&fn->b, (int64_t)v);
   }
   if (ms_span_is_text(name, "const_ptr_at") && argc == 2 && call != NULL && call->type_arg_count >= 1) {
     uint32_t bytes = 0;
@@ -609,8 +609,8 @@ bool fn_c_place_write(LowerFn *fn, const MsExpr *place, MirValue value) {
 MirValue fn_c_zero(LowerFn *fn, MirTy ty) {
   const MirTyData *data = fn_ty_data(fn, ty);
   if (ty == MIR_BOOL) return mir_b_bconst(&fn->b, false);
-  if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return fn_emit0(fn, MOP_FConst, mir_imm_int(0), ty);
-  if (fn_c_value_size(ty) != 0 && ty != MIR_PTR) return fn_emit0(fn, MOP_IConst, mir_imm_int(0), ty);
+  if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return fn_emit0(fn, MOP_Const, (MirImm){.tag = MI_FLOAT}, ty);
+  if (fn_c_value_size(ty) != 0 && ty != MIR_PTR) return fn_emit0(fn, MOP_Const, mir_imm_int(0), ty);
   if (data->is_opt) return mir_b_opt_none(&fn->b, ty);
   if (mir_is_c_struct(fn->cx->module, ty)) return c_load_val(fn, c_zeroed_slot(fn, ty), ty);
   return MIR_NONE;

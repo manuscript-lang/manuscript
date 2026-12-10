@@ -302,7 +302,7 @@ static bool is_zero_const(const MirFunc *f, MirValue v) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       if (f->blocks.ptr[b].insts.ptr[i].res == v) {
-        return f->blocks.ptr[b].insts.ptr[i].op == MOP_IConst && f->blocks.ptr[b].insts.ptr[i].imm.i == 0;
+        return mir_const_int(&f->blocks.ptr[b].insts.ptr[i]) && f->blocks.ptr[b].insts.ptr[i].imm.i == 0;
       }
     }
   }
@@ -351,7 +351,7 @@ static SvPlan plan_of(const MirModule *m, const MirFunc *f, MirBlock blk_index, 
       if (!opt_inst_uses(inst, l) || ((inst->op == MOP_Drop || inst->op == MOP_Forget) && inst->nargs == 1)) {
         continue;
       }
-      if (inst->op == MOP_ListLen && inst->nargs == 1) {
+      if (mir_word_is(inst, MWD_LEN) && inst->nargs == 1) {
         first_only = false;
       } else if ((inst->op == MOP_ListGetU || inst->op == MOP_ListAddr || inst->op == MOP_ListAddrU) &&
                  inst->nargs == 2 && inst->args[0] == l && inst->args[1] != l) {
@@ -555,8 +555,7 @@ bool opt_fieldload(MirModule *m) {
 /* ---- opt_exit_drops ---- */
 
 static bool is_exit_tail(uint8_t op) {
-  return op == MOP_Drop || op == MOP_DropIf || op == MOP_Take || op == MOP_IConst || op == MOP_BConst ||
-         op == MOP_VoidConst;
+  return op == MOP_Drop || op == MOP_DropIf || op == MOP_Take || op == MOP_Const;
 }
 
 static bool exits_process(const MirFunc *f, const MirBlockData *b) {

@@ -40,7 +40,7 @@ static MirValue add_bin(LowerCx *cx, MirFunc *func, MirInstList *out, MirOp op, 
   return add(cx, func, out, op, args, 2, imm, ty, loc);
 }
 static MirValue add_ptr_add(LowerCx *cx, MirFunc *func, MirInstList *out, MirValue base, int64_t off, MirLoc loc) {
-  return add_bin(cx, func, out, MOP_PtrAdd, base, add(cx, func, out, MOP_IConst, NULL, 0, mir_imm_int(off), MIR_INT, loc),
+  return add_bin(cx, func, out, MOP_PtrAdd, base, add(cx, func, out, MOP_Const, NULL, 0, mir_imm_int(off), MIR_INT, loc),
                  mir_imm_none(), MIR_PTR, loc);
 }
 static void to_call_rt(MirInst *inst, uint32_t ext) { inst->op = MOP_Call; inst->imm = mir_imm_ext(ext); }
@@ -61,8 +61,8 @@ static void lower_list_drops(LowerCx *cx, MirFunc *func) {
       if ((set || last) && mir_needs_drop(cx->module, elem)) {
         MirValue at = inst.args[1];
         if (!set) {
-          const MirValue len = add(cx, func, &out, MOP_ListLen, inst.args, 1, mir_imm_none(), MIR_INT, inst.loc);
-          const MirValue one = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(1), MIR_INT, inst.loc);
+          const MirValue len = add(cx, func, &out, MOP_Leaf, inst.args, 1, mir_imm_kind(MWD_LEN), MIR_INT, inst.loc);
+          const MirValue one = add(cx, func, &out, MOP_Const, NULL, 0, mir_imm_int(1), MIR_INT, inst.loc);
           at = add_bin(cx, func, &out, MOP_ISub, len, one, mir_imm_none(), MIR_INT, inst.loc);
         }
         const MirValue old = add_bin(cx, func, &out, MOP_ListGetU, inst.args[0], at, mir_imm_none(), elem, inst.loc);
@@ -91,7 +91,7 @@ static bool hold_array_fields(LowerCx *cx, MirFunc *func, MirInstList *out, MirI
     if (field >= def->nfields || def->fields[field].ty != array || def->fields[field].borrowed) continue;
     if (args == NULL) args = mir_args_copy(cx->module, inst->args, inst->nargs);
     const uint32_t bytes = mir_type_mem(&cx->layouts, mir_ty_data(cx->module, array)->elem).size * mir_ty_data(cx->module, array)->id;
-    const MirValue size = add(cx, func, out, MOP_IConst, NULL, 0, mir_imm_int(bytes), MIR_INT, inst->loc);
+    const MirValue size = add(cx, func, out, MOP_Const, NULL, 0, mir_imm_int(bytes), MIR_INT, inst->loc);
     MirValue block;
     if (set) {
       block = add(cx, func, out, MOP_TypeGet, inst->args, 1, inst->imm, array, inst->loc);
@@ -133,14 +133,14 @@ static void lower_array_ops(LowerCx *cx, MirFunc *func) {
           const uint32_t glue = mir_glue_find(cx->glue, MG_CLONE, array, 0);
           mir_inst_list_push(&out, mir_inst(MOP_Call, mir_imm_func(glue), MIR_NONE, inst.loc, mir_args_copy(cx->module, pair, 2), 2));
         } else {
-          const MirValue size = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(bytes), MIR_INT, inst.loc);
+          const MirValue size = add(cx, func, &out, MOP_Const, NULL, 0, mir_imm_int(bytes), MIR_INT, inst.loc);
           const MirValue args[3] = {inst.res, inst.args[0], size};
           (void)add(cx, func, &out, MOP_MemCopy, args, 3, mir_imm_none(), MIR_NONE, inst.loc);
         }
         changed = true;
         continue;
       }
-      const MirValue stride = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(mir_type_mem(&cx->layouts, elem).size), MIR_INT, inst.loc);
+      const MirValue stride = add(cx, func, &out, MOP_Const, NULL, 0, mir_imm_int(mir_type_mem(&cx->layouts, elem).size), MIR_INT, inst.loc);
       const MirValue offset = add_bin(cx, func, &out, MOP_IMul, inst.args[1], stride, mir_imm_none(), MIR_INT, inst.loc);
       const MirValue at = add_bin(cx, func, &out, MOP_PtrAdd, inst.args[0], offset, mir_imm_none(), MIR_PTR, inst.loc);
       changed = true;
@@ -175,10 +175,10 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
       const MirValue tag_at = add_ptr_add(cx, func, &out, slot, 8, held.loc);
       const MirValue word = add(cx, func, &out, MOP_Load, &tag_at, 1, mir_imm_ty(MIR_INT), MIR_INT, held.loc);
       const MirValue tag = add_bin(cx, func, &out, MOP_Shift, word,
-                                   add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(62), MIR_INT, held.loc),
+                                   add(cx, func, &out, MOP_Const, NULL, 0, mir_imm_int(62), MIR_INT, held.loc),
                                    mir_imm_kind(MSH_USHR), MIR_INT, held.loc);
       const MirValue owns = add_bin(cx, func, &out, MOP_ICmp, tag,
-                                    add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT, held.loc),
+                                    add(cx, func, &out, MOP_Const, NULL, 0, mir_imm_int(0), MIR_INT, held.loc),
                                     mir_imm_cc(MCC_EQ), MIR_BOOL, held.loc);
       (void)add_bin(cx, func, &out, MOP_DropIf, owns, value, mir_imm_none(), MIR_NONE, held.loc);
     }
@@ -359,7 +359,7 @@ static void lower_closures(LowerCx *cx, MirFunc *func) {
       if (is_framed) {
         obj = add(cx, func, &out, MOP_Slot, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_PTR, loc);
       } else {
-        const MirValue sz = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_INT, loc);
+        const MirValue sz = add(cx, func, &out, MOP_Const, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_INT, loc);
         const MirTy int_p = MIR_INT;
         const uint32_t alloc_id = rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR);
         obj = add(cx, func, &out, MOP_Call, &sz, 1, mir_imm_ext(alloc_id), MIR_PTR, loc);
@@ -507,7 +507,7 @@ bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, M
         MirBlockData *b = &func->blocks.ptr[block];
         const MirLoc loc = b->insts.len > 0 ? b->insts.ptr[0].loc : b->term_loc;
         const MirValue count = mir_new_value(func, MIR_INT), done = mir_new_value(func, MIR_VOID);
-        const MirInst c = mir_inst(MOP_IConst, mir_imm_int((int64_t)b->insts.len + 1), count, loc, mir_args_copy(module, NULL, 0), 0);
+        const MirInst c = mir_inst(MOP_Const, mir_imm_int((int64_t)b->insts.len + 1), count, loc, mir_args_copy(module, NULL, 0), 0);
         const MirInst call = mir_inst(MOP_Call, mir_imm_ext(add_rt), done, loc, mir_args_copy(module, &count, 1), 1);
         const uint32_t at = block == 0 ? mir_entry_insert_at(func) : 0;
         mir_block_insert(b, at, &call);

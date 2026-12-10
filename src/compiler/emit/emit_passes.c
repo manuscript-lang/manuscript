@@ -15,7 +15,7 @@ static bool is_mask32(const EmitCx *cx, MirValue value) {
 
 static bool fits_32(const EmitCx *cx, const MirInst *def, bool *masked) {
   if (def == NULL) return false;
-  if (def->op == MOP_IConst) return def->imm.i >= 0 && def->imm.i <= UINT32_MAX;
+  if (mir_const_int(def)) return def->imm.i >= 0 && def->imm.i <= UINT32_MAX;
   if (def->op != MOP_And) return false;
   for (uint32_t side = 0; side < 2; side++) {
     const MirValue mask = def->args[side];

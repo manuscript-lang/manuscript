@@ -488,7 +488,14 @@ static void note_keeps(Borrows *pass, const MsExpr *expr) {
 static bool returned_view(const Borrows *pass, const MsExpr *value, MsName *local) {
   const MsExpr *callee = value->kind == MS_E_CALL ? value->u.call.callee : NULL;
   const MsCall *fact = callee != NULL ? ms_facts_call(pass->facts, value->id) : NULL;
-  if (fact == NULL || callee->kind != MS_E_MEMBER || ms_own_is_fn_or_method(fact->callee.kind)) return false;
+  if (fact == NULL || callee->kind != MS_E_MEMBER) return false;
+  if (ms_own_is_fn_or_method(fact->callee.kind)) { /* a Manuscript method is a view only when it declares a `&String` or `&Bytes` result itself */
+    const MsFunc *declared = ms_own_find_func(pass->program, &fact->callee);
+    if (declared == NULL || declared->result == NULL || !declared->result->is_ref || declared->result->args.len != 0 ||
+        !(ms_own_type_named(pass->program, declared->result, "String") || ms_own_type_named(pass->program, declared->result, "Bytes"))) {
+      return false;
+    }
+  }
   const MsTyTable *types = &pass->program->types;
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   if (!ms_own_declared_ref_result(pass->program, &fact->callee) || ty == MS_TY_NONE ||

@@ -309,7 +309,7 @@ uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t 
   return find_index(a, v, true, out);
 }
 
-static void trim_view(const MsString *s, bool at_start, bool at_end, MsString *out) {
+void msrt_string_trim_by(const MsString *s, bool at_start, bool at_end, MsString *out) {
   const MsSpan t = msrt_text(s);
   size_t b = 0, e = t.len;
   while (at_start && b < e) {
@@ -342,9 +342,9 @@ static void trim_view(const MsString *s, bool at_start, bool at_end, MsString *o
   }
 }
 
-void msrt_string_trim(const MsString *s, MsString *out) { trim_view(s, true, true, out); }
-void msrt_string_trim_start(const MsString *s, MsString *out) { trim_view(s, true, false, out); }
-void msrt_string_trim_end(const MsString *s, MsString *out) { trim_view(s, false, true, out); }
+void msrt_string_trim(const MsString *s, MsString *out) { msrt_string_trim_by(s, true, true, out); }
+void msrt_string_trim_start(const MsString *s, MsString *out) { msrt_string_trim_by(s, true, false, out); }
+void msrt_string_trim_end(const MsString *s, MsString *out) { msrt_string_trim_by(s, false, true, out); }
 
 static bool is_boundary(MsSpan text, size_t index) {
   return index == text.len || !ms_utf8_is_continuation(text.ptr[index]);

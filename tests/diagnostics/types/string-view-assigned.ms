@@ -13,5 +13,5 @@ export fn main() UInt {
 	text = text.trim()
 	return label.name.length() + text.length()
 }
-// expect-error: MS3000 12:29 `trim` borrows `label.name`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 13:17 `trim` borrows `text`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 12:29 `trim` returns a reference into `label.name`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 13:17 `trim` returns a reference into `text`, which this position would keep; use it in place, or `move` the owner instead

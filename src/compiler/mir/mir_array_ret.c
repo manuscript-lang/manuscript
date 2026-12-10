@@ -60,7 +60,7 @@ void mir_array_results(MirModule *module) {
       MirBlockData *block = &f->blocks.ptr[bi];
       if (block->term.kind != MT_RET || block->term.value == MIR_NONE) continue;
       const MirValue value = block->term.value;
-      const MirValue size = mir_array_emit(f, &block->insts, MOP_IConst, NULL, 0, mir_imm_int(array_bytes(&layouts, arrays[i])), MIR_INT, block->term_loc, module);
+      const MirValue size = mir_array_emit(f, &block->insts, MOP_Const, NULL, 0, mir_imm_int(array_bytes(&layouts, arrays[i])), MIR_INT, block->term_loc, module);
       const MirValue copy[3] = {ret_ptr, value, size};
       (void)mir_array_emit(f, &block->insts, MOP_MemCopy, copy, 3, mir_imm_none(), MIR_NONE, block->term_loc, module);
       (void)mir_array_emit(f, &block->insts, MOP_Forget, &value, 1, mir_imm_none(), MIR_NONE, block->term_loc, module);
