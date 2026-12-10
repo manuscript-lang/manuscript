@@ -144,10 +144,6 @@ fn ConstPtr[CChar].decode_utf8() String? {
 	return self.to_bytes().decode_utf8()
 }
 
-fn low_byte(n Int) UInt8 {
-	return n.to_uint8() or 0
-}
-
 // The scalar value of the UTF-16 unit `unit` at index `i`, joining a surrogate pair
 // with the unit after it; null on an unpaired surrogate. The pair's width is 2, else 1.
 // ms: effect ffi

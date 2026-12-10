@@ -47,6 +47,7 @@ import (
 	msstd_sh_read_str,
 	msstd_sh_text_at,
 	sh_active_case,
+	sh_at,
 	sh_cptr,
 	sh_flag,
 	sh_i64,
@@ -92,10 +93,6 @@ extern fn msstd_sh_json_hook(
 ) String
 
 // The address `off` bytes past `base`.
-fn sh_at(base ConstPtr[Void], off UInt) ConstPtr[Void] {
-	return msstd_sh_add(base, off.to_int() or 0)
-}
-
 fn no_form(var w &JsonWriter) Int {
 	w.lost = true
 	return NO_FORM

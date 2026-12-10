@@ -35,7 +35,6 @@ NANOS_PER_SECOND := 1000000000
 DAYS_PER_ERA := 146097
 DAYS_FROM_YEAR_0000_TO_1970 := 719468
 THURSDAY := 4
-MONOTONIC_DOMAIN := 1
 ZONE_NAME_MAX UInt := 4096
 
 fn overflow_fault(op_name, left_label, right_label &String, left, right Int) Void {
@@ -156,26 +155,18 @@ export fn time_duration_to_hours(value Int) Float {
 	return value.to_float() / 3.6e12
 }
 
-fn check_same_clock(a, b &Instant) Void {
-	if a.domain != b.domain {
-		panic("instants belong to different clock domains")
-	}
-}
-
 export fn time_instant_shift(value &Instant, duration Int) Instant {
 	tick := checked_add("Instant.shift", "value", "duration", value.tick, duration)
-	return Instant(domain: value.domain, tick: tick)
+	return Instant(tick: tick)
 }
 
 export fn time_instant_difference(left, other &Instant) Int {
-	check_same_clock(left, other)
 	return checked_subtract(
 		"Instant.difference", "value", "other", left.tick, other.tick
 	)
 }
 
 export fn time_instant_compare(left, other &Instant) Int {
-	check_same_clock(left, other)
 	if left.tick > other.tick { return 1 }
 	if left.tick < other.tick { return -1 }
 
@@ -183,7 +174,7 @@ export fn time_instant_compare(left, other &Instant) Int {
 }
 
 export fn time_clock_now() Instant {
-	return Instant(domain: MONOTONIC_DOMAIN, tick: clamp_int(process_nanos()))
+	return Instant(tick: clamp_int(process_nanos()))
 }
 
 export fn time_wall_clock_now() Timestamp {

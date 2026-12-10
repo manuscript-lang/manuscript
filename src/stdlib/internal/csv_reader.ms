@@ -34,8 +34,8 @@ export fn csv_reader(text, delimiter &String) Reader {
 	total := bytes.length()
 	return Reader(
 		text: text.clone(), bytes: bytes, total: total,
-		delimiter: delimiter.scalar_values()[0].to_uint8() or 0,
-		delimiter_text: delimiter.clone(), at: 0, quote: 0, delimiter_at: 0, line_at: 0
+		delimiter: delimiter.scalar_values()[0].to_uint8() or 0, at: 0, quote: 0,
+		delimiter_at: 0, line_at: 0
 	)
 }
 
@@ -60,7 +60,6 @@ export type Reader {
 	bytes Bytes
 	total UInt
 	delimiter UInt8
-	delimiter_text String
 	at, quote, delimiter_at, line_at UInt
 }
 

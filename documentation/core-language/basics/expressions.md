@@ -84,7 +84,7 @@ Decimal, BigInt, Duration, Instant, and Result rows apply only to the standard d
 
 - String ordering is lexicographic by Unicode scalar value, with no normalization, case folding, or collation.
 - Mixed numeric arithmetic, numeric truthiness, and operator overloads do not exist: `1 + 0.5`, `"a" + 1`, and `not 1` fail checking. Convert or interpolate instead.
-- Duration and Instant have no arithmetic operators; use their methods (`add`, `subtract`, `shift`, `difference`). Only the ordering operators apply to them, and Instants must share a clock domain.
+- Duration and Instant have no arithmetic operators; use their methods (`add`, `subtract`, `shift`, `difference`). Only the ordering operators apply to them, and
 - Bool, lists, maps, nullables, enums and records without their own `compare` have no order: `true < false` and `[1] < [2]` fail checking.
 
 See [equality and hashing](../types/equality-and-hashing.md), [type rules](../types/compatibility.md), and [numeric outcomes](numbers-and-booleans.md#runtime-numeric-outcomes).
