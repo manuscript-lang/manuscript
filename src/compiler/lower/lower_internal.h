@@ -23,7 +23,6 @@ typedef struct LowerTarget {
   const MsTy *variables;
   uint8_t receiver_flags;
   bool entry;
-  bool place; /* the place form: `hold` parameters arrive as addresses and the result is the address of the part */
 } LowerTarget;
 
 typedef struct LowerInstance {
@@ -507,6 +506,11 @@ static inline const MsExpr *fn_place_root(const MsExpr *e, bool index, bool unwr
   }
   return e;
 }
+/* A function written with a plain `&T` result and a body returns the address of a part of a `hold` parameter:
+ * each `hold` parameter arrives as an address and the result is an address. It is the only form of the function. */
+static inline bool lower_target_place(const LowerTarget *t) {
+  return t->func != NULL && !t->entry && t->func->result != NULL && t->func->result->is_ref && ms_func_has_body(t->func);
+}
 static inline bool fn_borrows_var_field(const LowerFn *fn, const MsStmt *stmt) {
   return stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_MEMBER &&
          ms_facts_use(fn->facts, stmt->u.bind.value->id) == MS_USE_BORROW;
@@ -514,7 +518,7 @@ static inline bool fn_borrows_var_field(const LowerFn *fn, const MsStmt *stmt) {
 static inline const MsExpr *fn_member_root(const MsExpr *e) { return fn_place_root(e, false, false); }
 static inline MsSymbolId fn_symbol_at(const Lower *cx, MsNodeRef d) { return ms_check_decl_symbol(cx->program, d.module, d.node); }
 static inline LowerTarget lower_method_target(const MsMethodEntry *e) {
-  return (LowerTarget){e->module, e->source->id, (uint32_t)e->variables.len, &e->source->func, e->source->func.name, e->ty, e->receiver, {NULL, 0}, e->variables.ptr, (uint8_t)((e->source->mutating ? MS_PARAM_VAR : 0) | (e->source->consuming ? MS_PARAM_MOVE : 0) | (e->source->holding ? MS_PARAM_HOLD : 0)), false, false};
+  return (LowerTarget){e->module, e->source->id, (uint32_t)e->variables.len, &e->source->func, e->source->func.name, e->ty, e->receiver, {NULL, 0}, e->variables.ptr, (uint8_t)((e->source->mutating ? MS_PARAM_VAR : 0) | (e->source->consuming ? MS_PARAM_MOVE : 0) | (e->source->holding ? MS_PARAM_HOLD : 0)), false};
 }
 static inline bool fn_is_text_literal(const MsExpr *e) { return e->kind == MS_E_TEXT && (e->u.text.len == 0 || (e->u.text.len == 1 && e->u.text.ptr[0].expr == NULL)); }
 static inline bool mir_is_narrow_int(MirTy ty) { return ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32 || ty == MIR_UINT8 || ty == MIR_UINT16 || ty == MIR_UINT32; }

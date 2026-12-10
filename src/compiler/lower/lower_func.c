@@ -64,7 +64,6 @@ static void instance_key(const LowerTarget *target, const MsTy *args, uint32_t n
   ms_strbuild_append_u64(out, target->node);
   if (target->receiver != MS_TY_NONE) { ms_strbuild_append_byte(out, '@'); ms_strbuild_append_u64(out, target->receiver); }
   for (uint32_t i = 0; i < nargs; i++) { ms_strbuild_append_byte(out, i == 0 ? ':' : ','); ms_strbuild_append_u64(out, args[i]); }
-  if (target->place) ms_strbuild_append_byte(out, '&');
 }
 
 static MsName instance_name(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs) {
@@ -75,7 +74,6 @@ static MsName instance_name(Lower *cx, const LowerTarget *target, const MsTy *ar
     lower_type_text(cx, NULL, args[i], &text);
   }
   ms_strbuild_append_text(&text, nargs > 0 ? "]" : "");
-  if (target->place) ms_strbuild_append_text(&text, ".place");
   const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   return name;
@@ -239,7 +237,7 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
 
 /* Whether a unit build gives `target` to its module's unit: source code that takes no type argument. */
 static bool is_unit_function(const Lower *cx, const LowerTarget *target, uint32_t nargs) {
-  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 && !target->entry && !target->place &&
+  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 && !target->entry &&
          (target->func == NULL || (target->func->type_params.len == 0 && !target->func->external && !target->func->bodiless));
 }
 
@@ -263,7 +261,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
-    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_HOLD) != 0);
+    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (lower_target_place(target) && (params[i].flags & MS_PARAM_HOLD) != 0);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
@@ -272,15 +270,15 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   const MirTy view_ret = wr != NULL && target->func->body.len != 0 && ms_own_written_ok_is_ref(cx->program, wr) &&
                          ms_own_result_is_borrowed(cx->program, target->module, target->node)
                          ? lower_result_view(cx, &subst, ms_ty_result(types, target->ty)) : plain_ret;
-  const MirTy ret = target->place ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
+  const MirTy ret = lower_target_place(target) ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
   const bool ext_user = is_unit_function(cx, target, nargs);
   MirFunc func;
   mir_func_init(cx->module, &func, ext_user ? lower_ext_func_name(cx, target) : instance_name(cx, target, args, nargs), mp, count, ret);
   func.display = lower_trace_name(cx, target->receiver, target->name);
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 && lower_name_is(cx, target->name, "close");
-  func.ret_borrowed = !target->place && view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
+  func.ret_borrowed = !lower_target_place(target) && view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
   if (func.ret_borrowed && lower_is_iface_or_opt(cx->module, ret)) { func.ret_borrowed = false; func.ret_view = true; }
-  else if (!target->place && !func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
+  else if (!lower_target_place(target) && !func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
     /* A returned record/collection holding `&` views of `hold` arguments keeps those arguments alive in callers. */
     func.ret_view = true;
   }
@@ -533,7 +531,7 @@ static bool lower_body(Lower *cx, uint32_t index) {
   const uint32_t nvars = facts->local_counts != NULL ? facts->local_counts[target->node] : 0;
   LowerFn fn = lower_fn_begin(cx, target->module, &stub, MFK_NORMAL, nvars, true);
   fn.func = target->func;
-  fn.place = target->place;
+  fn.place = lower_target_place(target);
   fn.keeps_scoped = stub.keeps_scoped;
   fn.b.func.closer = stub.closer;
   fn.subst = (LowerSubst){vars, instance.args, instance.nargs};

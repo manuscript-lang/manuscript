@@ -11,5 +11,5 @@ bool ms_own_call_is_place(const MsCheckProgram *program, const MsFacts *facts, c
   const MsCall *fact = ms_facts_call(facts, call->id);
   if (fact == NULL || !ms_own_is_fn_or_method(fact->callee.kind) || fact->callee.decl.module >= program->modules.len) return false;
   const MsFunc *func = ms_own_find_func(program, &fact->callee);
-  return func != NULL && !func->external && !func->bodiless && func->result != NULL && func->result->is_ref;
+  return func != NULL && ms_func_has_body(func) && func->result != NULL && func->result->is_ref;
 }

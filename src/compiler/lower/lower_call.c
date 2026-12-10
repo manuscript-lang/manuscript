@@ -609,7 +609,6 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
     if ((call->args[at].flags & MS_PARAM_VAR) != 0 || !ms_own_call_borrows(fn->cx->program, call, at)) continue;
     bufs->args[at] = mir_b_slot_with(&fn->b, fn_val_ty(fn, bufs->args[at]), bufs->args[at], false);
   }
-  target.place = place;
   const uint32_t func = fn_target_instance(fn, expr, call, &target);
   if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, bufs->args)) return MIR_NONE;
   MirValue result = mir_b_call(&fn->b, func, bufs->args, call->arg_count);

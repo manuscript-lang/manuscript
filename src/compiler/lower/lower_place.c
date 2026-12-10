@@ -16,7 +16,6 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
   const MsExpr *callee = fn_call_callee(expr);
   LowerTarget target;
   if (call->arg_count > LOWER_MAX_ARGS || !fn_callee_target(fn, call, &target)) return false;
-  target.place = true;
   MirValue args[LOWER_MAX_ARGS];
   const bool recv = call->callee.kind == MS_REF_METHOD && callee->kind == MS_E_MEMBER;
   for (uint32_t at = 0; at < call->arg_count; at++) {
