@@ -4,7 +4,6 @@
 
 #include "base/safe.h"
 
-
 typedef struct MsSysSignals MsSysSignals;
 enum { MS_SYS_SIGNAL_MAX = 64, MS_SYS_SIGNALS_FULL = -1 };
 typedef void (*MsSysSignalNotify)(void *context);
