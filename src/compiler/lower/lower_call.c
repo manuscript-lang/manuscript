@@ -467,7 +467,7 @@ static MirValue call_operation(LowerFn *fn, const MsExpr *expr, const MsCall *ca
   const uint32_t index = fn_operation_index(fn, fn_call_callee(expr), call->callee.index);
   const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[data->id];
   const MirTy declared = index < iface->nmethods ? iface->methods[index].ret : ret;
-  const MsPlaceResult place = index < iface->nmethods && declared == MIR_PTR && ret != MIR_PTR ? ms_own_call_place(fn->cx->program, fn->facts, expr) : MS_PLACE_NONE;
+  const MsPlaceResult place = index < iface->nmethods ? ms_own_call_place(fn->cx->program, fn->facts, expr) : MS_PLACE_NONE;
   if (place != MS_PLACE_NONE) {
     /* The operation returns the address of a part: a call that only reads it goes through the operation's reader. */
     MirTy given[LOWER_MAX_ARGS];

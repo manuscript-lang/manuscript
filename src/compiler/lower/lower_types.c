@@ -218,12 +218,7 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].ret_borrowed = declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
                               mir_needs_drop(cx->module, methods[i].ret);
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
-    /* Text, bytes and interface values are views by nature, whatever spelled the type: an operation of a generic
-     * interface is decided by the type it has here. */
-    const MirTyData *made = mir_ty_data(cx->module, methods[i].ret);
-    if (made->is_opt) made = mir_ty_data(cx->module, made->elem);
-    const bool view = made->kind == MK_STR || made->kind == MK_BYTES || made->kind == MK_IFACE;
-    if (!view && ms_own_written_place(cx->program, fn, written) != MS_PLACE_NONE) {
+    if (ms_own_written_place(cx->program, fn, written) != MS_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
        * not consume by address. */
       methods[i].ret = MIR_PTR;
