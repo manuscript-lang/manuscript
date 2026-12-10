@@ -135,6 +135,7 @@ MirValue mir_b_iconst(MirBuilder *builder, int64_t value);
 MirValue mir_b_bconst(MirBuilder *builder, bool value);
 MirValue mir_b_unit(MirBuilder *builder);
 MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue right); /* typed like `left` */
+MirValue mir_b_shift(MirBuilder *builder, MirShift kind, MirValue left, MirValue right); /* typed like `left` */
 
 /* `icmp`; ordered comparison of UInt64 operands uses `MCC_ULT..MCC_UGE`. */
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);

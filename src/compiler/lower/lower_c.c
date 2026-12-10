@@ -655,11 +655,11 @@ static MirTy c_entry_word(MirTy ty) {
 static MirValue c_entry_low_bits(MirBuilder *b, MirValue word, uint32_t bits, bool is_signed) {
   if (!is_signed) return mir_b_binop(b, MOP_And, word, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
   const MirValue shift = mir_b_iconst(b, (int64_t)(64 - bits));
-  return mir_b_binop(b, MOP_Sshr, mir_b_binop(b, MOP_Shl, word, shift), shift);
+  return mir_b_shift(b, MSH_SSHR, mir_b_shift(b, MSH_SHL, word, shift), shift);
 }
 
 static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
-  if (ty == MIR_FLOAT32) return mir_b_emit1(b, MOP_BitsF, mir_b_emit1(b, MOP_FBits, word, mir_imm_int(64), MIR_INT), mir_imm_int(32), MIR_FLOAT32);
+  if (ty == MIR_FLOAT32) return mir_b_emit1(b, MOP_Cast, mir_b_emit1(b, MOP_Cast, word, mir_imm_cast(MCA_FBITS, 64), MIR_INT), mir_imm_cast(MCA_BITSF, 32), MIR_FLOAT32);
   if (ty == MIR_BOOL) return mir_b_icmp(b, MCC_NE, c_entry_low_bits(b, word, 8, false), mir_b_iconst(b, 0));
   const uint32_t bits = fn_c_value_size(ty) * 8u;
   if (bits == 0 || bits == 64) return word;
@@ -668,8 +668,8 @@ static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
 }
 
 static MirValue c_entry_result(MirBuilder *b, MirValue value, MirTy ty) {
-  if (ty == MIR_BOOL) return mir_b_emit1(b, MOP_B2I, value, mir_imm_none(), MIR_INT);
-  if (ty == MIR_FLOAT32) return mir_b_emit1(b, MOP_BitsF, mir_b_emit1(b, MOP_FBits, value, mir_imm_int(32), MIR_INT), mir_imm_int(64), MIR_FLOAT);
+  if (ty == MIR_BOOL) return mir_b_emit1(b, MOP_Cast, value, mir_imm_cast(MCA_B2I, 0), MIR_INT);
+  if (ty == MIR_FLOAT32) return mir_b_emit1(b, MOP_Cast, mir_b_emit1(b, MOP_Cast, value, mir_imm_cast(MCA_FBITS, 32), MIR_INT), mir_imm_cast(MCA_BITSF, 64), MIR_FLOAT);
   return c_entry_word(ty) == ty ? value : mir_b_emit1(b, MOP_Conv, value, mir_imm_none(), MIR_INT);
 }
 

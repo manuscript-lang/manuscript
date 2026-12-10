@@ -134,8 +134,8 @@ static bool sg_step(SgEnv *env, const MirInst *inst) {
       return false;
     }
     return sg_set(env, inst->res, x.n != 0 ? y : z);
-  case MOP_B2I:
-    return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_NUM &&
+  case MOP_Cast:
+    return inst->imm.a == MCA_B2I && inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_NUM &&
            sg_set(env, inst->res, (SgVal){SGK_NUM, x.n != 0 ? 1 : 0});
   case MOP_IAdd: case MOP_ISub:
     if (inst->nargs < 2 || !sg_get(env, inst->args[0], &x) || !sg_get(env, inst->args[1], &y) ||
@@ -374,7 +374,7 @@ typedef struct SdScan {
   MirValue items, ends, env, n, min_run, zero, one;
 } SdScan;
 
-static inline MirValue sd_b2i(SdEm *e, MirValue f) { return mir_b_emit1(e->b, MOP_B2I, f, mir_imm_none(), MIR_INT); }
+static inline MirValue sd_b2i(SdEm *e, MirValue f) { return mir_b_emit1(e->b, MOP_Cast, f, mir_imm_cast(MCA_B2I, 0), MIR_INT); }
 static inline MirValue sd_at(SdEm *e, MirValue l, MirValue i) {
   return mir_b_emit2(e->b, MOP_ListAddrU, l, i, mir_imm_none(), MIR_PTR);
 }
@@ -526,7 +526,7 @@ static void sd_build_pivot(SdEm *e, const SdParts *parts) {
   MirValue a[6];
   mir_b_params(e->b, a, 6);
   const MirValue items = a[0], n = a[4], env = a[5], deep = ob_icmp_k(e->b, MCC_GE, n, 8);
-  const MirValue n8 = ob_int(e->b, MOP_Sshr, n, 3);
+  const MirValue n8 = ob_shift(e->b, MSH_SSHR, n, 3);
   MirValue refined[3];
   for (uint32_t k = 0; k < 3; k++) {
     const ObPick p = ob_pick(e->b, MIR_INT, deep);
@@ -562,7 +562,7 @@ static void sd_build_quick(SdEm *e, const SdParts *parts) {
   (void)mir_b_call(e->b, parts->mergesort, m_args, 5);
   sd_unit_ret(e);
   mir_b_switch_to(e->b, rest);
-  const MirValue n8 = ob_int(e->b, MOP_Sshr, n, 3);
+  const MirValue n8 = ob_shift(e->b, MSH_SSHR, n, 3);
   const MirValue pv = sd_ld(e, items, sd_call_pivot(e, parts->pivot, items, lo, n8,
                                                      mir_b_select(e->b, ob_icmp_k(e->b, MCC_GE, n, 64), n8, zero), env));
   const MirValue next = sd_addk(e, limit, -1);
@@ -584,7 +584,7 @@ static void sd_build_quick(SdEm *e, const SdParts *parts) {
 }
 
 static MirValue sd_end_of(SdEm *e, MirValue ends, MirValue k, MirValue one) {
-  return mir_b_binop(e->b, MOP_Sshr, sd_ldi(e, ends, k), one);
+  return mir_b_shift(e->b, MSH_SSHR, sd_ldi(e, ends, k), one);
 }
 
 static void sd_build_runs(SdEm *e, const SdParts *parts) {
@@ -599,7 +599,7 @@ static void sd_build_runs(SdEm *e, const SdParts *parts) {
   ob_pick_else(e->b, &pick, sd_end_of(e, ends, sd_addk(e, i, -1), one));
   const MirValue start = ob_pick_end(e->b, &pick, zero), last = sd_addk(e, j, -1);
   const MirValue finish = sd_end_of(e, ends, last, one);
-  const MirValue target = sd_add(e, start, mir_b_binop(e->b, MOP_Sshr, sd_sub(e, finish, start), one));
+  const MirValue target = sd_add(e, start, mir_b_shift(e->b, MSH_SSHR, sd_sub(e, finish, start), one));
   const MirVar kv = ob_ivar(e->b, sd_addk(e, i, 1));
   const ObLoop sloop = ob_loop(e->b);
   const MirValue kv_cur = sd_var(e, kv);
@@ -660,13 +660,13 @@ static MirValue sd_cut_runs(SdEm *e, const SdScan *s, MirValue min_run) {
   sd_set(e, bv, b1);
   ob_loop_end(e->b, &rloop);
   mir_b_jmp_enter(e->b, fjoin);
-  ob_pick_else(e->b, &pick, mir_b_binop(e->b, MOP_Or, mir_b_binop(e->b, MOP_Shl, end, s->one), s->one));
+  ob_pick_else(e->b, &pick, mir_b_binop(e->b, MOP_Or, mir_b_shift(e->b, MSH_SHL, end, s->one), s->one));
   const MirValue chunk = mir_b_select(e->b, sd_cmp(e, MCC_LT, left, min_run), left, min_run);
-  const MirValue entry = ob_pick_end(e->b, &pick, mir_b_binop(e->b, MOP_Shl, sd_add(e, pos, chunk), s->one));
+  const MirValue entry = ob_pick_end(e->b, &pick, mir_b_shift(e->b, MSH_SHL, sd_add(e, pos, chunk), s->one));
   const MirValue r = sd_var(e, rv);
   sd_st(e, s->ends, r, entry);
   sd_set(e, rv, sd_addk(e, r, 1));
-  sd_set(e, pv, mir_b_binop(e->b, MOP_Sshr, entry, s->one));
+  sd_set(e, pv, mir_b_shift(e->b, MSH_SSHR, entry, s->one));
   ob_loop_end(e->b, &loop);
   return sd_var(e, rv);
 }
@@ -677,7 +677,7 @@ static void sd_build_top(SdEm *e, const SdParts *parts) {
   const MirValue buf = a[0], items = a[1], n = a[3], env = a[4], zero = mir_b_iconst(e->b, 0), one = mir_b_iconst(e->b, 1);
   sd_ret_if_small(e, parts->ins, items, zero, n, n, env);
   const MirValue sixty_four = mir_b_iconst(e->b, 64), is_long = ob_icmp_k(e->b, MCC_GT, n, 4096);
-  const MirValue upper = sd_sub(e, n, mir_b_binop(e->b, MOP_Sshr, n, one));
+  const MirValue upper = sd_sub(e, n, mir_b_shift(e->b, MSH_SSHR, n, one));
   const MirValue short_min = mir_b_select(e->b, sd_cmp(e, MCC_LT, upper, sixty_four), upper, sixty_four);
   const MirVar sv = ob_ivar(e->b, sixty_four);
   const MirBlock min_join = ob_if(e->b, is_long);
@@ -692,7 +692,7 @@ static void sd_build_top(SdEm *e, const SdParts *parts) {
   const ObLoop dloop = ob_loop(e->b);
   const MirValue t = sd_var(e, tv);
   ob_brk_if(e->b, sd_cmp(e, MCC_LE, t, one), dloop.exit);
-  sd_set(e, tv, mir_b_binop(e->b, MOP_Sshr, t, one));
+  sd_set(e, tv, mir_b_shift(e->b, MSH_SSHR, t, one));
   sd_set(e, lv, sd_addk(e, sd_var(e, lv), 1));
   ob_loop_end(e->b, &dloop);
   const MirValue l = sd_var(e, lv), limit = sd_add(e, l, l);
@@ -714,7 +714,7 @@ static void sd_build_mergesort(SdEm *e, const SdParts *parts) {
   mir_b_params(e->b, a, 5);
   const MirValue items = a[0], buf = a[1], lo = a[2], hi = a[3], env = a[4], n = sd_sub(e, hi, lo);
   sd_ret_if_small(e, parts->ins, items, lo, hi, n, env);
-  const MirValue mid = sd_add(e, lo, ob_int(e->b, MOP_Sshr, n, 1));
+  const MirValue mid = sd_add(e, lo, ob_shift(e->b, MSH_SSHR, n, 1));
   const MirValue l[5] = {items, buf, lo, mid, env}, r[5] = {items, buf, mid, hi, env}, m[6] = {items, buf, lo, mid, hi, env};
   (void)mir_b_call(e->b, parts->mergesort, l, 5);
   (void)mir_b_call(e->b, parts->mergesort, r, 5);

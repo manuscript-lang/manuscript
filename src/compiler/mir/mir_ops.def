@@ -27,15 +27,10 @@ MIR_OP(SRem, "srem", MIR_K_NONE, 1, 0)
 MIR_OP(NarrowChk, "narrow.chk", MIR_K_NONE, 1, MIR_E_FAULTS)
 MIR_OP(BoundsChk, "bounds.chk", MIR_K_NONE, 1, MIR_E_FAULTS) /* `index`, `length`: faults unless 0 <= index < length; yields the index */
 MIR_OP(Conv, "conv", MIR_K_NONE, 1, 0)
-MIR_OP(INarrowOpt, "inarrow.opt", MIR_K_NONE, 1, 0)
 MIR_OP(And, "and", MIR_K_NONE, 1, 0)
 MIR_OP(Or, "or", MIR_K_NONE, 1, 0)
 MIR_OP(Xor, "xor", MIR_K_NONE, 1, 0)
-MIR_OP(Shl, "shl", MIR_K_NONE, 1, 0)
-MIR_OP(Sshr, "sshr", MIR_K_NONE, 1, 0)
-MIR_OP(Ushr, "ushr", MIR_K_NONE, 1, 0)
-MIR_OP(Rotl, "rotl", MIR_K_NONE, 1, 0)
-MIR_OP(Rotr, "rotr", MIR_K_NONE, 1, 0)
+MIR_OP(Shift, "shift", MIR_K_KIND, 1, 0) /* imm: a MirShift; `value`, `count`: Int shifts and rotates, the count taken modulo 64 */
 MIR_OP(UMulHi, "umulhi", MIR_K_NONE, 1, 0)
 MIR_OP(Not, "not", MIR_K_NONE, 1, 0)
 MIR_OP(ICmp, "icmp", MIR_K_CC, 1, 0)
@@ -43,12 +38,7 @@ MIR_OP(FCmp, "fcmp", MIR_K_CC, 1, 0)
 MIR_OP(FBin, "fbin", MIR_K_KIND, 1, 0) /* imm: a MirFBin; `a`, `b` floats of one type */
 MIR_OP(FUn, "fun", MIR_K_KIND, 1, 0) /* imm: a MirFUn; one float */
 MIR_OP(BitCount, "bitcount", MIR_K_KIND, 1, 0) /* imm: a MirBitCount; one Int */
-MIR_OP(I2F, "i2f", MIR_K_NONE, 1, 0)
-MIR_OP(U2F, "u2f", MIR_K_NONE, 1, 0)
-MIR_OP(FBits, "f.bits", MIR_K_INT, 1, 0) /* imm: 32 or 64, the width of the float */
-MIR_OP(BitsF, "bits.f", MIR_K_INT, 1, 0)
-MIR_OP(F2IOpt, "f2i.opt", MIR_K_NONE, 1, 0)
-MIR_OP(B2I, "b2i", MIR_K_NONE, 1, 0)
+MIR_OP(Cast, "cast", MIR_K_KIND, 1, 0) /* imm: a MirCast, `i` the float width (32 or 64) for f.bits and bits.f; one operand */
 MIR_OP(Select, "select", MIR_K_NONE, 1, 0)
 MIR_OP(TypeNew, "type.new", MIR_K_TYPE, 1, 0)
 MIR_OP(TypeGet, "type.get", MIR_K_FIELD, 1, 0)

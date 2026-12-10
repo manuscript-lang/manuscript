@@ -209,6 +209,9 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
  * immediate (MI_KIND, in `a`) names the member. The list gives each member's MIR text name. */
 #define MIR_FBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div")
 #define MIR_FUN_LIST(X) X(NEG, "neg") X(SQRT, "sqrt") X(ABS, "abs") X(FLOOR, "floor") X(CEIL, "ceil") X(TRUNC, "trunc")
+#define MIR_SHIFT_LIST(X) X(SHL, "shl") X(SSHR, "sshr") X(USHR, "ushr") X(ROTL, "rotl") X(ROTR, "rotr")
+#define MIR_CAST_LIST(X) \
+  X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
@@ -222,6 +225,18 @@ typedef enum MirFUn {
 #undef X
   MFU_COUNT
 } MirFUn;
+typedef enum MirShift {
+#define X(id, name) MSH_##id,
+  MIR_SHIFT_LIST(X)
+#undef X
+  MSH_COUNT
+} MirShift;
+typedef enum MirCast {
+#define X(id, name) MCA_##id,
+  MIR_CAST_LIST(X)
+#undef X
+  MCA_COUNT
+} MirCast;
 typedef enum MirBitCount {
 #define X(id, name) MBC_##id,
   MIR_BITCOUNT_LIST(X)
@@ -229,7 +244,7 @@ typedef enum MirBitCount {
   MBC_COUNT
 } MirBitCount;
 
-/* Whether `kind` names a member of the family `op` (FBin, FUn, BitCount) heads. */
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount) heads. */
 bool mir_kind_valid(MirOp op, uint32_t kind);
 /* The text name of member `kind` of `op`'s family. */
 const char *mir_kind_name(MirOp op, uint32_t kind);
@@ -718,6 +733,9 @@ static inline MirImm mir_imm_typemask(uint32_t def, uint32_t mask) {
 static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .a = id}; }
 static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
 static inline MirImm mir_imm_kind(uint32_t kind) { return (MirImm){.tag = MI_KIND, .a = kind}; }
+/* A Cast: `width` is 32 or 64 for the float bit-casts and 0 otherwise. */
+static inline MirImm mir_imm_cast(MirCast kind, int64_t width) { return (MirImm){.tag = MI_KIND, .a = kind, .i = width}; }
+static inline bool mir_is_cast(const MirInst *inst, MirCast kind) { return inst->op == MOP_Cast && inst->imm.a == (uint32_t)kind; }
 static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
 
 /* ---- JSON tree constructor thunk (mir_glue.c) ---- */

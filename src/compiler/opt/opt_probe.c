@@ -140,17 +140,17 @@ static MirValue pb_find(MirBuilder *b, MirModule *m, const PbShape *shape, MirVa
   h = ob_int(b, MOP_Or, h, PB_LIVE);
   const MirValue index = ob_load(b, map, PB_INDEX, MIR_PTR), slots = ob_load(b, map, PB_SLOTS, MIR_PTR);
   const MirValue mask = ob_load(b, map, PB_MASK, MIR_INT);
-  const MirVar pos = ob_ivar(b, ob_and(b, mir_b_binop(b, MOP_Xor, h, ob_int(b, MOP_Ushr, h, 32)), mask));
+  const MirVar pos = ob_ivar(b, ob_and(b, mir_b_binop(b, MOP_Xor, h, ob_shift(b, MSH_USHR, h, 32)), mask));
   const MirBlock header = mir_b_new_block(b), tagged = mir_b_new_block(b), check = mir_b_new_block(b);
   const MirBlock next = mir_b_new_block(b);
   mir_b_jmp(b, header);
   mir_b_switch_to(b, header);
   const MirValue at = mir_b_use_var(b, pos);
-  const MirValue entry = mir_b_load(b, ob_past(b, index, ob_int(b, MOP_Shl, at, 3)), MIR_INT);
+  const MirValue entry = mir_b_load(b, ob_past(b, index, ob_shift(b, MSH_SHL, at, 3)), MIR_INT);
   mir_b_cond_seal(b, ob_icmp_k(b, MCC_EQ, entry, 0), miss, tagged);
   mir_b_switch_to(b, tagged);
   const MirValue diff = mir_b_binop(b, MOP_Xor, entry, h);
-  mir_b_cond_enter(b, ob_icmp_k(b, MCC_EQ, ob_int(b, MOP_Ushr, diff, 32), 0), check, next);
+  mir_b_cond_enter(b, ob_icmp_k(b, MCC_EQ, ob_shift(b, MSH_USHR, diff, 32), 0), check, next);
   const MirValue number = ob_int(b, MOP_ISub, ob_int(b, MOP_And, entry, 0xffffffff), 1);
   const MirValue slot = ob_past(b, slots, ob_int(b, MOP_IMul, number, shape->stride));
   const MirValue found =
