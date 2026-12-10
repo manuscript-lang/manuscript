@@ -98,6 +98,14 @@ MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_exp
   return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
 }
 
+bool fn_native_address(LowerFn *fn, MsSpan op, MirValue container, MirValue key, MirValue *addr) {
+  const MirTy ty = fn_val_ty(fn, container);
+  const MirTyData *data = fn_ty_data(fn, ty);
+  if (!ms_span_is_text(op, "get") || !mir_ty_is_map_or_set(fn->cx->module, ty) || data->nargs < 2) return false;
+  *addr = map_rt_call(fn, "msrt_map_get_ptr", container, data->args[0], data->args[1], key, MIR_NONE, MIR_PTR);
+  return *addr != MIR_NONE;
+}
+
 MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call) {
   return ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, call->id)) ? fn_map_entry_view(fn, call) : MIR_NONE;
 }

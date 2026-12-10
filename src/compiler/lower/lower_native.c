@@ -829,7 +829,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const bool via_bound = !fn_is_standard_ty(fn->cx, call->callee.owner);
   if (via_bound) {
     if (!fn_is_standard_ty(fn->cx, read)) {
-      const uint32_t method = lower_operation_method(fn->cx, read, callee->u.member.name, NULL, 0, MS_TY_NONE);
+      const uint32_t method = lower_operation_method(fn->cx, read, callee->u.member.name, NULL, 0, MS_TY_NONE, false);
       if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].ret == ret && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) {
         result = mir_b_call(&fn->b, method, args, call->arg_count);
         return fn_own_result(fn, result), result;
