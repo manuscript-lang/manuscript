@@ -19,8 +19,6 @@ import (
 	msrt_io_write_stdout,
 	msrt_pipe_add_writer,
 	msrt_pipe_brief_wait,
-	pipe_close_reader,
-	pipe_close_writer,
 	msrt_pipe_ended,
 	msrt_pipe_flush,
 	msrt_pipe_new,
@@ -32,7 +30,9 @@ import (
 	msrt_promise_wait,
 	msrt_task_read_limit,
 	msrt_task_read_limit_restore,
-	msrt_task_reads_whole from "@std/internal/promises.ms",
+	msrt_task_reads_whole,
+	pipe_close_reader,
+	pipe_close_writer from "@std/internal/promises.ms",
 )
 
 // ---- Streams ------------------------------------------------------------------------------------------------------

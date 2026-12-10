@@ -6,13 +6,13 @@ import (
 
 	msstd_process_environment_map from "@std/internal/env.ms",
 	msrt_test_capture_current,
-	test_capture_fault,
 	msrt_test_capture_free,
 	msrt_test_capture_new,
 	msrt_test_capture_set,
-	test_capture_take,
 	msrt_test_deadline,
-	msrt_test_record from "@std/internal/test.ms",
+	msrt_test_record,
+	test_capture_fault,
+	test_capture_take from "@std/internal/test.ms",
 )
 
 /*

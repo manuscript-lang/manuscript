@@ -10,8 +10,9 @@ export extern fn msrt_test_capture_new() Int
 // starts from now on, to capture `id` (0: standard output).
 export extern fn msrt_test_capture_set(id Int) Void
 
-// Returns and clears what capture `id` has collected, or, with `fault`, the encoded fault
-// record of the last task under it that faulted ("" when none); taking either clears it.
+// Returns and clears what capture `id` has collected, or, with `fault`, the encoded
+// fault record of the last task under it that faulted ("" when none); taking either
+// clears it.
 extern fn msrt_test_capture_read(id Int, fault Bool) String
 
 export fn test_capture_take(id Int) String {
