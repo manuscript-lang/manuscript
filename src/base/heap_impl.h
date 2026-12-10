@@ -28,6 +28,12 @@ void *ms_heap_large_realloc(void *block, size_t size);
 void ms_heap_large_free(void *block);
 size_t ms_heap_large_usable(const void *block);
 
+/* Milliseconds on a clock that wraps (never 0), and whether a stamp taken from it is older than the decay. */
+uint32_t ms_heap_now_ms(void);
+bool ms_heap_aged(uint32_t stamp, uint32_t now);
+/* Unmaps cached large blocks that sat idle for the decay. */
+void ms_heap_large_purge(uint32_t now);
+
 /* The counter behind ms_heap_committed. */
 void ms_heap_committed_add(int64_t delta);
 

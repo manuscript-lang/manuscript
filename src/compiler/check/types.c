@@ -76,8 +76,18 @@ static void add_row(MsTyTable *table, const MsTyDesc *desc) {
                  .open = open, .has_invalid = invalid, .result_ref = desc->result_ref, .def = desc->def,
                  .result = desc->result, .arg_count = desc->arg_count, .param_count = desc->param_count,
                  .args_at = (uint32_t)table->args_pool.len, .params_at = (uint32_t)table->params_pool.len};
-  for (uint32_t i = 0; i < desc->arg_count; i++) ms_ty_list_push(&table->args_pool, desc->args[i]);
-  for (uint32_t i = 0; i < desc->param_count; i++) ms_ty_param_list_push(&table->params_pool, desc->params[i]);
+  /* The arrays may point into the pools themselves (a type applied to its own arguments): grow the pools first and
+   * follow the move, so the copy never reads a buffer that was freed. */
+  const MsTy *args = desc->args;
+  const MsTyParam *params = desc->params;
+  const uintptr_t old_args = (uintptr_t)table->args_pool.ptr, old_params = (uintptr_t)table->params_pool.ptr;
+  const size_t old_args_bytes = table->args_pool.len * sizeof(MsTy), old_params_bytes = table->params_pool.len * sizeof(MsTyParam);
+  ms_ty_list_reserve(&table->args_pool, desc->arg_count);
+  ms_ty_param_list_reserve(&table->params_pool, desc->param_count);
+  if ((uintptr_t)args - old_args < old_args_bytes) args = (const MsTy *)((uintptr_t)table->args_pool.ptr + ((uintptr_t)args - old_args));
+  if ((uintptr_t)params - old_params < old_params_bytes) params = (const MsTyParam *)((uintptr_t)table->params_pool.ptr + ((uintptr_t)params - old_params));
+  for (uint32_t i = 0; i < desc->arg_count; i++) ms_ty_list_push(&table->args_pool, args[i]);
+  for (uint32_t i = 0; i < desc->param_count; i++) ms_ty_param_list_push(&table->params_pool, params[i]);
   ms_ty_row_list_push(&table->rows, row);
 }
 

@@ -22,8 +22,7 @@ static size_t round_granule(size_t n) { return (n + MS_HEAP_GRANULE - 1) & ~(siz
 
 static atomic_flag cache_lock = ATOMIC_FLAG_INIT;
 static HeapLarge *cache_slots[CACHE_SLOTS];
-static uint64_t cache_stamps[CACHE_SLOTS];
-static uint64_t cache_clock;
+static uint32_t cache_stamps[CACHE_SLOTS]; /* ms_heap_now_ms when the block was cached */
 static size_t cache_bytes;
 
 static void cache_acquire(void) {
@@ -48,11 +47,11 @@ static bool cache_put(HeapLarge *header) {
     for (size_t i = 0; i < CACHE_SLOTS; i++)
       if (cache_slots[i] == NULL)
         empty = i;
-      else if (oldest == CACHE_SLOTS || cache_stamps[i] < cache_stamps[oldest])
+      else if (oldest == CACHE_SLOTS || (int32_t)(cache_stamps[i] - cache_stamps[oldest]) < 0)
         oldest = i;
     if (empty != CACHE_SLOTS && cache_bytes + header->committed <= CACHE_MAX_BYTES) {
       cache_slots[empty] = header;
-      cache_stamps[empty] = ++cache_clock;
+      cache_stamps[empty] = ms_heap_now_ms();
       cache_bytes += header->committed;
       break;
     }
@@ -63,6 +62,21 @@ static bool cache_put(HeapLarge *header) {
   cache_release();
   for (size_t i = 0; i < evictions; i++) block_unmap(evicted[i]);
   return true;
+}
+
+void ms_heap_large_purge(uint32_t now) {
+  if (!CACHE_ENABLED) return;
+  HeapLarge *old[CACHE_SLOTS];
+  size_t n = 0;
+  cache_acquire();
+  for (size_t i = 0; i < CACHE_SLOTS; i++) {
+    if (cache_slots[i] == NULL || !ms_heap_aged(cache_stamps[i], now)) continue;
+    cache_bytes -= cache_slots[i]->committed;
+    old[n++] = cache_slots[i];
+    cache_slots[i] = NULL;
+  }
+  cache_release();
+  for (size_t i = 0; i < n; i++) block_unmap(old[i]);
 }
 
 /* A cached mapping with at least `need` bytes committed, or NULL. A block that is about to grow (`grow`) takes the
@@ -107,6 +121,7 @@ static void *data_of(HeapLarge *header) { return (uint8_t *)header + HEAP_LARGE_
 
 void *ms_heap_large_alloc(size_t size, bool grow, bool *zeroed) {
   if (size > SIZE_MAX / 2) return NULL;
+  ms_heap_large_purge(ms_heap_now_ms()); /* a thread that only uses large blocks still gives idle ones back */
   const size_t need = round_granule(HEAP_LARGE_HEADER + size);
   HeapLarge *header = cache_take(need, grow);
   *zeroed = false;

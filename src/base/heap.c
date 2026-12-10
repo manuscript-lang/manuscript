@@ -2,6 +2,7 @@
  * hand-over of a finished thread's segments (see heap.h). Blocks above 64 KiB are heap_large.c. */
 #include <string.h>
 
+#include "base/clock.h"
 #include "base/fatal.h"
 #include "base/heap_impl.h"
 
@@ -41,7 +42,9 @@ typedef struct Page {
   uint8_t klass;
   uint8_t state;
   bool zero_bump; /* the never-used room is fresh from the system, so it reads as zero */
+  uint32_t freed_ms; /* when a free page was given back (see `now_ms`); 0 once its memory went back to the system */
 } Page;
+_Static_assert(sizeof(Page) == 64, "a page record is one cache line");
 
 struct Heap;
 typedef struct Segment {
@@ -49,7 +52,8 @@ typedef struct Segment {
   uint32_t shift;
   _Atomic(struct Heap *) heap; /* the owner; &no_heap while abandoned */
   uint32_t npages, high, zero_from, used_pages;
-  Page *free_pages;
+  uint64_t free_bits[SMALL_PAGES / 64]; /* bit i: slot i is a free page; reuse takes the lowest address first */
+  uint32_t cached_ms; /* when the empty segment went into the cache */
   struct Segment *owned_next, *owned_prev;
   struct Segment *avail_next, *avail_prev;
   struct Segment *abandoned_next;
@@ -63,6 +67,7 @@ typedef struct Heap {
   Page *full[CLASSES]; /* pages without room, kept to take blocks other threads gave back */
   Segment *owned;
   Segment *avail[2]; /* owned segments of each kind that still have a page to hand out */
+  uint32_t purged_ms; /* when this heap last looked for idle memory */
   _Atomic uint64_t remote_mask; /* classes that may have blocks given back by other threads */
   struct Heap *pool_next;
 } Heap;
@@ -113,6 +118,10 @@ static inline uint32_t class_bytes(size_t k) {
 
 /* ---- page lists ---- */
 
+static _Atomic int64_t purged_bytes; /* free pages whose memory went back to the system */
+static void purged_add(int64_t delta) { atomic_fetch_add_explicit(&purged_bytes, delta, memory_order_relaxed); }
+int64_t ms_heap_purged(void) { return atomic_load_explicit(&purged_bytes, memory_order_relaxed); }
+
 static void list_push(Page **head, Page *p) {
   p->prev = NULL;
   p->next = *head;
@@ -149,14 +158,57 @@ static bool page_has_room(const Page *p) { return p->free != NULL || p->bump < p
 
 /* ---- segments ---- */
 
+/* Memory that is free but still resident goes back to the system once it has sat unused for this long (jemalloc's
+ * decay): short enough that a program that shrinks soon gives the room back, long enough that a loop that frees and
+ * allocates the same pages does not pay a system call and a fault each round. */
+static _Atomic uint32_t decay_ms = 1000;
+
+void ms_heap_set_decay_ms(uint32_t ms) { atomic_store_explicit(&decay_ms, ms, memory_order_relaxed); }
+
+uint32_t ms_heap_now_ms(void) {
+  const uint32_t t = (uint32_t)(ms_clock_ns() / 1000000);
+  return t == 0 ? 1 : t;
+}
+
+bool ms_heap_aged(uint32_t stamp, uint32_t now) {
+  return stamp != 0 && (uint32_t)(now - stamp) >= atomic_load_explicit(&decay_ms, memory_order_relaxed);
+}
+
+static bool has_free_page(const Segment *s) {
+  for (size_t i = 0; i < SMALL_PAGES / 64; i++)
+    if (s->free_bits[i] != 0) return true;
+  return false;
+}
+
+static void free_page_add(Segment *s, uint32_t index) { s->free_bits[index / 64] |= (uint64_t)1 << (index % 64); }
+
+/* The free page with the lowest address, or UINT32_MAX. */
+static uint32_t free_page_take(Segment *s) {
+  for (size_t i = 0; i < SMALL_PAGES / 64; i++) {
+    if (s->free_bits[i] == 0) continue;
+    const uint32_t bit = (uint32_t)__builtin_ctzll(s->free_bits[i]);
+    s->free_bits[i] &= s->free_bits[i] - 1;
+    return (uint32_t)(i * 64) + bit;
+  }
+  return UINT32_MAX;
+}
+
 static Segment *segment_of(const void *block) { return (Segment *)((uintptr_t)block & HEAP_SEGMENT_MASK); }
 
 static void avail_push(Heap *h, Segment *s) {
   const size_t k = s->kind - 1;
-  s->avail_prev = NULL;
-  s->avail_next = h->avail[k];
-  if (h->avail[k] != NULL) h->avail[k]->avail_prev = s;
-  h->avail[k] = s;
+  Segment *prev = NULL, *next = h->avail[k];
+  while (next != NULL && next < s) { /* lowest address first, so the high ones empty out and go back */
+    prev = next;
+    next = next->avail_next;
+  }
+  s->avail_prev = prev;
+  s->avail_next = next;
+  if (next != NULL) next->avail_prev = s;
+  if (prev != NULL)
+    prev->avail_next = s;
+  else
+    h->avail[k] = s;
   s->in_avail = true;
 }
 
@@ -188,6 +240,10 @@ static void owned_remove(Heap *h, Segment *s) {
 }
 
 static void segment_discard(Segment *s) {
+  for (uint32_t i = 1; i < s->high; i++) { /* its pages are all free and start over, purged or not */
+    if (s->pages[i].state == PAGE_FREE && s->pages[i].freed_ms == 0) purged_add(-((int64_t)1 << s->shift));
+  }
+  s->cached_ms = ms_heap_now_ms();
   lock(&segment_cache_lock);
   for (size_t i = 0; i < SEGMENT_CACHE; i++) {
     if (segment_cache[i] != NULL) continue;
@@ -229,12 +285,56 @@ static Segment *segment_new(Heap *h, uint32_t kind) {
   s->high = 1; /* the first slot holds this header */
   s->zero_from = fresh ? 1 : s->npages;
   s->used_pages = 0;
-  s->free_pages = NULL;
+  memset(s->free_bits, 0, sizeof s->free_bits);
   s->in_avail = false;
   atomic_store_explicit(&s->heap, h, memory_order_release);
   owned_push(h, s);
   avail_push(h, s);
   return s;
+}
+
+/* ---- giving idle memory back ---- */
+
+/* Free pages that sat idle for the decay, and cached empty segments likewise, give their memory back to the system.
+ * They keep their place (a purged page is recommitted when it is next handed out), so addresses stay dense. Runs from
+ * the slow paths, at most once per decay per heap, so a thread that stops allocating also stops purging. */
+static void heap_purge(Heap *h, uint32_t now) {
+  const uint32_t decay = atomic_load_explicit(&decay_ms, memory_order_relaxed);
+  if ((uint32_t)(now - h->purged_ms) < decay / 4) return;
+  h->purged_ms = now;
+  for (Segment *s = h->owned; s != NULL; s = s->owned_next) {
+    const size_t page_bytes = (size_t)1 << s->shift;
+    uint32_t run_start = 0, run_len = 0; /* neighbouring aged pages go back in one call */
+    for (uint32_t index = 1; index <= s->high; index++) {
+      const bool take = index < s->high && (s->free_bits[index / 64] >> (index % 64) & 1) != 0 &&
+                        ms_heap_aged(s->pages[index].freed_ms, now);
+      if (take) {
+        if (run_len == 0) run_start = index;
+        run_len++;
+        s->pages[index].freed_ms = 0;
+        continue;
+      }
+      if (run_len == 0) continue;
+      ms_heap_os_decommit((uint8_t *)s + ((size_t)run_start << s->shift), run_len * page_bytes);
+      purged_add((int64_t)(run_len * page_bytes));
+      run_len = 0;
+    }
+  }
+  ms_heap_large_purge(now);
+  Segment *old[SEGMENT_CACHE];
+  size_t n = 0;
+  lock(&segment_cache_lock);
+  for (size_t i = 0; i < SEGMENT_CACHE; i++) {
+    Segment *c = segment_cache[i];
+    if (c == NULL || !ms_heap_aged(c->cached_ms, now)) continue;
+    segment_cache[i] = NULL;
+    old[n++] = c;
+  }
+  unlock(&segment_cache_lock);
+  for (size_t i = 0; i < n; i++) { /* an aged cached segment goes back whole: the cache keeps only recent ones */
+    ms_heap_committed_add(-(int64_t)MS_HEAP_SEGMENT_SIZE);
+    ms_heap_os_unmap(old[i], MS_HEAP_SEGMENT_SIZE);
+  }
 }
 
 /* ---- pages ---- */
@@ -250,14 +350,16 @@ static bool page_acquire(Heap *h, size_t k) {
       if (s == NULL) return false;
       break;
     }
-    if (s->free_pages != NULL || s->high < s->npages) break;
+    if (has_free_page(s) || s->high < s->npages) break;
     avail_remove(h, s);
   }
   Page *p;
   bool zero = false, carved = false;
-  if (s->free_pages != NULL) {
-    p = s->free_pages;
-    s->free_pages = p->next;
+  bool purged = false;
+  const uint32_t reuse = free_page_take(s);
+  if (reuse != UINT32_MAX) {
+    p = &s->pages[reuse];
+    purged = p->freed_ms == 0;
   } else {
     const uint32_t index = s->high++;
     p = &s->pages[index];
@@ -266,10 +368,14 @@ static bool page_acquire(Heap *h, size_t k) {
   }
   const size_t page_bytes = (size_t)1 << s->shift;
   uint8_t *start = (uint8_t *)s + ((size_t)(p - s->pages) << s->shift);
-  if (carved && !ms_heap_os_commit(start, page_bytes)) { /* committed when first carved (a no-op off Windows) */
-    s->high--;
+  if ((carved || purged) && !ms_heap_os_commit(start, page_bytes)) { /* a no-op off Windows */
+    if (carved)
+      s->high--;
+    else
+      free_page_add(s, (uint32_t)(p - s->pages));
     return false;
   }
+  if (purged) purged_add(-(int64_t)page_bytes);
   p->free = NULL;
   p->bump = start;
   p->bump_end = start + (page_bytes / bytes) * bytes;
@@ -301,10 +407,13 @@ static void segment_gained_room(Heap *h, Segment *s) {
 static void page_return(Heap *h, Segment *s, Page *p) {
   p->state = PAGE_FREE;
   p->prev = NULL;
-  p->next = s->free_pages;
-  s->free_pages = p;
+  p->next = NULL;
+  const uint32_t now = ms_heap_now_ms();
+  p->freed_ms = now;
+  free_page_add(s, (uint32_t)(p - s->pages));
   s->used_pages--;
   segment_gained_room(h, s);
+  heap_purge(h, now); /* `s` may be gone */
 }
 
 /* A block was freed into a page that was full, or that is now empty. */
@@ -434,8 +543,8 @@ static bool heap_adopt(Heap *h) {
     p->next = p->prev = NULL;
     if (p->used == 0) {
       p->state = PAGE_FREE;
-      p->next = s->free_pages;
-      s->free_pages = p;
+      p->freed_ms = ms_heap_now_ms();
+      free_page_add(s, i);
       s->used_pages--;
     } else if (page_has_room(p)) {
       list_push(&h->queue[p->klass], p);
@@ -454,7 +563,7 @@ static bool heap_adopt(Heap *h) {
       segment_release(h, s);
     else
       avail_push(h, s);
-  } else if (s->free_pages != NULL || s->high < s->npages) {
+  } else if (has_free_page(s) || s->high < s->npages) {
     avail_push(h, s);
   }
   return true;
@@ -538,6 +647,7 @@ static void *small_slow(size_t k, bool zero) {
     h = heap_create();
     if (h == NULL) return NULL;
   }
+  heap_purge(h, ms_heap_now_ms());
   for (;;) {
     Page *p = h->queue[k];
     if (p != NULL) {

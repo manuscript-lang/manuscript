@@ -233,11 +233,55 @@ static void random_stress(void) {
   }
 }
 
+/* Free pages and cached large blocks go back to the system after the decay, and come back intact when reused. */
+static void idle_memory_goes_back(void) {
+  enum { N = 4096, SIZE = 1000 };
+  static uint8_t *blocks[N];
+  ms_heap_set_decay_ms(0);
+  for (int i = 0; i < N; i++) {
+    blocks[i] = ms_heap_alloc(SIZE);
+    CHECK(blocks[i] != NULL);
+    fill(blocks[i], SIZE, (uint8_t)i);
+  }
+  for (int i = 0; i < N; i++) {
+    if (i < 64) continue; /* the first pages stay in use */
+    ms_heap_free(blocks[i]);
+  }
+  void *big[4];
+  for (int i = 0; i < 4; i++) big[i] = ms_heap_alloc((size_t)(200 << 10));
+  const int64_t mapped = ms_heap_committed();
+  for (int i = 0; i < 4; i++) ms_heap_free(big[i]); /* cached ... */
+  ms_heap_free(ms_heap_alloc((size_t)(100 << 10))); /* ... and the next large call gives them back */
+  CHECK(ms_heap_committed() < mapped);
+  void *probe = ms_heap_alloc(16); /* a slow path runs the purge */
+  ms_heap_free(probe);
+  for (int i = 0; i < 64; i++) ms_heap_free(ms_heap_alloc(48 << 10));
+  const int64_t purged = ms_heap_purged();
+  CHECK(purged > 0);
+  for (int i = 0; i < 64; i++) {
+    CHECK(holds(blocks[i], SIZE, (uint8_t)i)); /* live blocks are untouched */
+    ms_heap_free(blocks[i]);
+  }
+  for (int i = 0; i < N; i++) { /* purged pages are handed out again, writable */
+    blocks[i] = ms_heap_alloc(SIZE);
+    fill(blocks[i], SIZE, (uint8_t)(i * 3));
+  }
+  for (int i = 0; i < N; i++) {
+    CHECK(holds(blocks[i], SIZE, (uint8_t)(i * 3)));
+    ms_heap_free(blocks[i]);
+  }
+  ms_heap_set_decay_ms(1000);
+}
+
 int main(void) {
+  idle_memory_goes_back();
   classes_round_trip();
   blocks_do_not_overlap();
   zeroed_blocks_are_zero();
   growth_keeps_content();
+  cross_thread_frees();
+  random_stress();
+  ms_heap_set_decay_ms(0); /* every slow path purges: the same load again, with memory leaving and returning */
   cross_thread_frees();
   random_stress();
   if (failures != 0) return 1;

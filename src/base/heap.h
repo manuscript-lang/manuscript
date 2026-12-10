@@ -25,4 +25,10 @@ size_t ms_heap_usable(const void *block);
 /* Bytes mapped and usable from the system now (segments and large blocks), every thread. */
 int64_t ms_heap_committed(void);
 
+/* Free memory idle for `ms` milliseconds goes back to the system (default 1000); 0 gives it back at the next slow path. */
+void ms_heap_set_decay_ms(uint32_t ms);
+
+/* Bytes of free heap pages whose memory has gone back to the system (they are recommitted when handed out again). */
+int64_t ms_heap_purged(void);
+
 #endif
