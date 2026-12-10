@@ -24,7 +24,19 @@ export type NativeTerminalSize {
 	columns, rows UInt
 }
 
-extern fn msstd_terminal_tty_bits() Int
+extern fn uv_guess_handle(fd CInt) CInt
+
+// `uv_handle_type` of a terminal in libuv's stable public enumeration.
+UV_TTY CInt := 14
+
+// Which of standard input, output and error are terminals: bit 0, 1 and 2.
+fn msstd_terminal_tty_bits() Int {
+	var bits = 0
+	if uv_guess_handle(0) == UV_TTY { bits |= 1 }
+	if uv_guess_handle(1) == UV_TTY { bits |= 2 }
+	if uv_guess_handle(2) == UV_TTY { bits |= 4 }
+	return bits
+}
 
 extern fn ms_stdout_flush() Void
 

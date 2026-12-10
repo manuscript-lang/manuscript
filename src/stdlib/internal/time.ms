@@ -12,6 +12,7 @@ import (
 	ascii_digit from "@std/internal/ascii.ms",
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	to_csize from "@std/internal/c_int.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 	invalid_data, out_of_range from "@std/internal/errors.ms",
 	sys_env_tz,
 	sys_localtime_file,
@@ -25,8 +26,6 @@ extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 extern fn msrt_start_nanos() Int
-
-extern fn ms_sys_monotonic_ns() Int
 
 extern fn ms_tzdata_at(off CSize) ConstPtr[UInt8]
 
@@ -189,7 +188,7 @@ export fn time_instant_compare(left, other Instant) Int {
 export fn time_clock_now() Instant {
 	return Instant(
 		domain: MONOTONIC_DOMAIN,
-		tick: wrapping_subtract(ms_sys_monotonic_ns(), msrt_start_nanos())
+		tick: wrapping_subtract(monotonic_ns(), msrt_start_nanos())
 	)
 }
 

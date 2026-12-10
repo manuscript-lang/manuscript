@@ -63,7 +63,6 @@ static bool fd_nb(int fd) {
   bool on = false;
   return ms_sys_fd_get_nonblocking(fd, &on) && on;
 }
-int64_t msstd_terminal_tty_bits(void) { return (is_tty(0) ? 1 : 0) | (is_tty(1) ? 2 : 0) | (is_tty(2) ? 4 : 0); }
 uint8_t msstd_terminal_size(MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
   if (!is_tty(1)) return MS_STATUS_NOT_TERMINAL;

@@ -1,10 +1,8 @@
-/* runtime/sys/process.h: OS process identity, signal observers, and child groups. */
+/* runtime/sys/process.h: process signal observers, and child groups. */
 #ifndef MS_RUNTIME_SYS_PROCESS_H
 #define MS_RUNTIME_SYS_PROCESS_H
 
 #include "base/safe.h"
-
-typedef enum MsSysIdentity { MS_SYS_ID_UID, MS_SYS_ID_GID, MS_SYS_ID_EUID, MS_SYS_ID_EGID } MsSysIdentity;
 
 typedef struct MsSysSignals MsSysSignals;
 enum { MS_SYS_SIGNAL_MAX = 64, MS_SYS_SIGNALS_FULL = -1 };

@@ -11,27 +11,8 @@
 
 enum { SLOTS = 32, SIGNAL_INT = 2, SIGNAL_KILL = 9, SIGNAL_TERM = 15, EVENT_KINDS = 2 };
 
-/* ---- identity and groups ---- */
+/* ---- groups of a named user ---- */
 
-int64_t ms_sys_process_identity(MsSysIdentity which) {
-  (void)which;
-  return -1;
-}
-int ms_sys_process_groups(int64_t **l, size_t *c) {
-  (void)l;
-  (void)c;
-  return UV_ENOTSUP;
-}
-int ms_sys_process_set_groups(const int64_t *l, size_t c) {
-  (void)l;
-  (void)c;
-  return UV_ENOTSUP;
-}
-int ms_sys_process_set_identity(MsSysIdentity w, uint32_t id) {
-  (void)w;
-  (void)id;
-  return UV_ENOTSUP;
-}
 int ms_sys_process_user_groups(const char *n, int64_t **l, size_t *c) {
   (void)n;
   (void)l;

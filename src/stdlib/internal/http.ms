@@ -88,8 +88,6 @@ export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeConnection?!
 
 export extern fn ms_serve_realtime_seconds() Int
 
-export extern fn ms_sched_now() Int
-
 export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
 
 export extern fn ms_serve_int_to_ptr(v Int) Ptr[Void]
