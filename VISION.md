@@ -23,7 +23,7 @@ An agent does not get a program right in one shot. It writes, checks, reads feed
 - **Fast to run** means agents do not have to hand-tune. Natural code should already be fast, because the compiler does the general work.
 - **Safe** means errors show up as compiler diagnostics, not as crashes in production.
 
-Tooling is how agents use this. `ms check` reports type and ownership errors as `cause; fix`, with machine-applicable repairs, so the agent applies the fix instead of guessing. Linting flags code that is slow or risky. `--json` output and `ms check --test` give evidence that does not depend on the agent's own claims. `ms profile` shows where time goes. Each tool is judged by one question: does it help an agent write correct, fast programs with fewer attempts?
+Tooling is how agents use this. `ms check` reports type and ownership errors as `cause; fix`, with machine-applicable repairs, so the agent applies the fix instead of guessing. Linting flags code that is slow or risky. `--json` output and `ms check --test` give evidence that does not depend on the agent's own claims. Native profiles show where time goes. Each tool is judged by one question: does it help an agent write correct, fast programs with fewer attempts?
 
 ## Why Manuscript
 
