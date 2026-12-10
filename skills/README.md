@@ -2,6 +2,8 @@
 
 [AGENTS.md](../AGENTS.md#workflow-skills) routes sessions to repository workflows. `skills/` is the shared source; `.agents/skills/` and `.claude/skills/` hold discovery symlinks.
 
+Each skill encodes the instructions Chinmay repeats most for that kind of task, in his words. Keep it that way: add a skill only for something he asks for over and over, and cut guidance he never asks for.
+
 - [manuscript-change](manuscript-change/SKILL.md): common contract trace, checks, and wiki-update workflow.
 - [language-design](language-design/SKILL.md): syntax, types, semantics, design proposals, and Chinmay's design taste.
 - [simplify](simplify/SKILL.md): remove duplicated behavior, unnecessary work, special cases, and layers.
