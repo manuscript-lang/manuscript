@@ -2,7 +2,7 @@
 # the runners are Manuscript programs (tools/conform-run.ms, tools/command-fixtures.ms) and ms runs them.
 # MS runs the runners and replays the corpus and the command fixtures.
 # Called as: cmake -DMS=<built ms> -DSOURCE_DIR=<repo> [-DONLY=commands] [-DENFORCE=ON] -P Conform.cmake
-# Programs build as Debug (light LLVM optimization): faster than Release across run and test, same counts.
+# Programs build as Debug (light LLVM optimization): faster than Release, same counts; the run phase repeats as Release.
 # Prints `phase: passed/total` for parse, check, run and test, then `commands: passed/total`, and each failure.
 # The command fixtures must all pass. The corpus phases are reported; ENFORCE makes any difference fail the run
 # (turn it on when the port is complete).
@@ -15,7 +15,7 @@ endforeach()
 # Runs one runner and returns its `<name>: passed/total` line in `counted`, printing the failures it listed.
 function(replay name)
   execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "MS=${COMPILER}" CONFORM_BUILD_TYPE=Debug ${REPLAY_ENV} "${MS}" run ${ARGN}
+    COMMAND "${CMAKE_COMMAND}" -E env "MS=${COMPILER}" CONFORM_BUILD_TYPE=${BUILD_TYPE} ${REPLAY_ENV} "${MS}" run ${ARGN}
     WORKING_DIRECTORY "${SOURCE_DIR}"
     OUTPUT_VARIABLE output
     ERROR_VARIABLE errors)
@@ -38,6 +38,7 @@ endfunction()
 
 set(all_match ON)
 set(COMPILER "${MS}")
+set(BUILD_TYPE Debug)
 if(NOT ONLY STREQUAL "commands")
   foreach(phase IN ITEMS parse check run test)
     replay(${phase} tools/conform-run.ms -- --phase ${phase})
@@ -46,6 +47,18 @@ if(NOT ONLY STREQUAL "commands")
       set(all_match OFF)
     endif()
   endforeach()
+endif()
+
+# The run phase again as Release: the optimizing pipeline (opt passes, the emitter's cell and leaf plans) is a different
+# program from the Debug one, and a Release-only emit bug (IR LLVM cannot parse) passes every Debug phase above.
+if(NOT ONLY STREQUAL "commands")
+  set(BUILD_TYPE Release)
+  replay(run tools/conform-run.ms -- --phase run)
+  set(BUILD_TYPE Debug)
+  message("${counted} (Release)")
+  if(NOT matches)
+    set(all_match OFF)
+  endif()
 endif()
 
 # The fault fixtures again with each program written as three LLVM modules (large programs are; src/cli/pipeline.c), so a
