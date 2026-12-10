@@ -9,7 +9,7 @@ typedef struct Borrow {
   uint32_t binding, root, parts;
   MsName name;
   MsPos at;
-  bool mutable_, alias, loop, captured, method_value;
+  bool mutable_, alias, loop, captured, method_value, stored; /* `stored`: a holder took the borrow at `at`, after it was declared */
   const MsExpr *place;
 } Borrow;
 
@@ -291,7 +291,7 @@ static void tie_stored(Borrows *pass, uint32_t holder, MsName name, MsPos at, co
   }
   source_list_clear(&pass->extra);
   if (source.place == NULL && !origin_of_arg(pass, value, &source)) return;
-  Borrow borrow = {.binding = holder, .name = name, .at = at, .root = source.root, .place = source.place, .parts = source.parts};
+  Borrow borrow = {.binding = holder, .name = name, .at = at, .root = source.root, .place = source.place, .parts = source.parts, .stored = true};
   for (size_t next = 0; next <= pass->extra.len; next++) {
     /* A name for a value that holds borrows is not borrowed itself: the holder borrows what that value borrows. */
     const size_t count = pass->borrows.len;
@@ -367,7 +367,7 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
   if (pattern == NULL || value == NULL || !origin_of_arg(pass, value, &source)) return;
   if (pattern->kind == MS_P_NAME && ms_bind_of(pass->facts, pattern->id, &binding)) {
     if (stmt->u.bind.is_mutable && declared_view_call(pass, value, true) && !declares_view(pass, value)) note_keep(pass, value);
-    else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false)) {
+    else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false) && !holds_borrows(pass, value)) {
       ms_bind_id_list_push(&pass->view_vars, binding); ms_expr_ptr_list_push(&pass->view_calls, value);
     }
     if (value->kind == MS_E_MEMBER && (ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id)) ||
@@ -666,7 +666,7 @@ static void note_if_bind(Borrows *pass, const MsStmt *stmt) {
   const bool mut_probe = stmt->u.branch.is_mutable && ms_own_probe_parts(pass->program, pass->facts, stmt, &probe, &probe_key);
   if (!origin_of_arg(pass, cond, &source) && (!mut_probe || !origin_of_arg(pass, probe, &source))) return;
   uint32_t binding = 0;
-  if (stmt->u.branch.is_mutable && !mut_probe && stmt->u.branch.binding->kind == MS_P_NAME && declared_view_call(pass, cond, false) &&
+  if (stmt->u.branch.is_mutable && !mut_probe && stmt->u.branch.binding->kind == MS_P_NAME && declared_view_call(pass, cond, false) && !holds_borrows(pass, cond) &&
       ms_bind_of(pass->facts, stmt->u.branch.binding->id, &binding)) {
     ms_bind_id_list_push(&pass->view_vars, binding); ms_expr_ptr_list_push(&pass->view_calls, cond);
   }
@@ -893,6 +893,12 @@ static void reach_owners(Borrows *pass, size_t at) {
   }
 }
 
+/* A holder borrows from where it stores the borrow, not from its declaration: a change that runs before that is
+ * not a conflict, unless one loop holds both, where the store of one turn comes before the change of the next. */
+static bool stored_later(MsStmts body, const Borrow *borrow, const Change *change) {
+  return borrow->stored && change->at.offset < borrow->at.offset && !ms_own_loop_holds(body, change->at.offset, borrow->at.offset);
+}
+
 static void borrows_judge(Borrows *pass, MsStmts body) {
   for (size_t i = 0; i < pass->keeps.len; i++) report_keep(pass, &pass->keeps.ptr[i]);
   for (size_t i = 0, count = pass->changes.len; i < count; i++) if (pass->changes.ptr[i].through != NULL) reach_owners(pass, i);
@@ -934,6 +940,14 @@ static void borrows_judge(Borrows *pass, MsStmts body) {
     if (!queries.ptr[i].live_after || candidates.ptr[i].borrow_idx == reported_borrow) continue;
     const Borrow *borrow = &pass->borrows.ptr[candidates.ptr[i].borrow_idx];
     const Change *change = &pass->changes.ptr[candidates.ptr[i].change_idx];
+    if (stored_later(body, borrow, change)) { queries.ptr[i].live_after = false; continue; }
+    /* One holder that borrows what one change reaches, however many times it stored a borrow of it, is one finding. */
+    bool said = false;
+    for (size_t j = 0; j < i && !said; j++) {
+      said = queries.ptr[j].live_after && pass->borrows.ptr[candidates.ptr[j].borrow_idx].binding == borrow->binding &&
+             pass->changes.ptr[candidates.ptr[j].change_idx].node == change->node;
+    }
+    if (said) continue;
     report(pass, borrow, change, change->at);
     if (change->lambda != NULL) report(pass, borrow, change, change->lambda->pos);
     reported_borrow = candidates.ptr[i].borrow_idx;

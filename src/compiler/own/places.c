@@ -127,3 +127,22 @@ const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *p
   }
   return NULL;
 }
+
+typedef struct Span { uint32_t from, to; bool found; } Span;
+
+static void span_reach(void *ctx, const MsExpr *expr) { Span *span = ctx; if (expr->pos.offset > span->to) span->to = expr->pos.offset; }
+static void span_reach_stmt(void *ctx, const MsStmt *stmt) { Span *span = ctx; if (stmt->pos.offset > span->to) span->to = stmt->pos.offset; }
+
+static void span_loop(void *ctx, const MsStmt *stmt) {
+  Span *span = ctx;
+  if (span->found || (stmt->kind != MS_S_FOR && stmt->kind != MS_S_WHILE) || stmt->pos.offset > span->from) return;
+  Span reach = {.to = 0};
+  ms_walk_stmt(&(MsVisitor){.ctx = &reach, .stmt = span_reach_stmt, .expr = span_reach}, stmt);
+  span->found = reach.to >= span->to;
+}
+
+bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to) {
+  Span span = {.from = from, .to = to};
+  ms_walk_block(&(MsVisitor){.ctx = &span, .stmt = span_loop}, body);
+  return span.found;
+}
