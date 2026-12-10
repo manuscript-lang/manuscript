@@ -435,6 +435,12 @@ MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, co
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
 MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop);
 static inline MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) { return fn_convert_until(fn, expr, value, NULL); }
+/* Whether a function with a body takes a parameter with `flags` by address because its result (`ret`) keeps stored
+ * borrows: a `hold` parameter is what those borrows point into, so the callee needs where the caller keeps it.
+ * Read from the signature alone, so the caller and the callee agree. */
+static inline bool lower_held_by_address(const Lower *cx, MirTy ret, uint8_t flags) {
+  return (flags & MS_PARAM_HOLD) != 0 && (flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0 && mir_ty_holds_ref(cx->module, ret);
+}
 /* The address of a place reached through a stored borrow (`vs[0]`, `holder.big`) or a field path from one: the
  * borrow is that address. False when `place` is no such path. */
 bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr);

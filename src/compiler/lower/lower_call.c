@@ -288,6 +288,20 @@ static MirValue arg_special(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   return ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, ty);
 }
 
+/* Whether the function or method `call` names takes argument `index` by address (`lower_held_by_address`). */
+static bool held_by_address(LowerFn *fn, const MsCall *call, uint32_t index) {
+  const MsTyTable *types = &fn->cx->program->types;
+  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->callee_ty == MS_TY_NONE ||
+      ms_ty_kind(types, call->callee_ty) != MS_TY_FUNCTION) return false;
+  const MsFunc *func = ms_own_find_func(fn->cx->program, &call->callee);
+  const MsMethodEntry *method = call->callee.kind == MS_REF_METHOD && index == 0 ? ms_check_method_at(fn->cx->program, call->callee.decl.module, call->callee.decl.node) : NULL;
+  /* A method's receiver carries its modes on the method, not in the argument list. */
+  const uint8_t flags = method == NULL ? call->args[index].flags
+                        : (uint8_t)((method->source->holding ? MS_PARAM_HOLD : 0) | (method->source->consuming ? MS_PARAM_MOVE : 0) | (method->source->mutating ? MS_PARAM_VAR : 0));
+  const MsTy result = ms_ty_result(types, fn_subst(fn, call->callee_ty));
+  return func != NULL && !func->external && !func->bodiless && result != MS_TY_NONE && lower_held_by_address(fn->cx, fn_type(fn, result), flags);
+}
+
 static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirValue *out, VarSlot *slots,
                        uint32_t *nslots, bool receiver_var, bool native, MirValue *held) {
   uint32_t order_buf[LOWER_MAX_ARGS], *order = call->arg_count > LOWER_MAX_ARGS ? MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, uint32_t, call->arg_count) : order_buf;
@@ -321,6 +335,8 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       out[index] = written != NULL ? fn_var_slot(fn, written, &slots[*nslots], slots, *nslots) : MIR_NONE;
       *nslots += written != NULL;
       if (out[index] != MIR_NONE && written != NULL && slots[*nslots - 1].record == MIR_NONE && !slots[*nslots - 1].in_place && !fn_lend_writeback(fn, &slots[*nslots - 1])) return false;
+    } else if (is_wr && written != NULL && held_by_address(fn, call, index)) {
+      if (!fn_held_argument(fn, call, index, written, &out[index])) return false;
     } else if (is_wr) {
       const LowerWant want = fn_arg_moves(fn, expr, call, index, written) ? LW_MOVE : LW_BORROW;
       const MirTy saved_hint = fn->hint;

@@ -690,6 +690,8 @@ MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyDat
 
 MirTy mir_ty_list(MirModule *module, MirTy elem);
 MirTy mir_ty_ref(MirModule *module, MirTy elem);
+/* Whether a value of `ty` keeps a stored borrow anywhere inside it. */
+bool mir_ty_holds_ref(const MirModule *module, MirTy ty);
 /* The type `elem?`: an alternative with std MSTD_OPTION, made on first use. */
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
 /* The type `elem?` when the module has one (nothing is added). */

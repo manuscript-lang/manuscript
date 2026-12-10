@@ -369,6 +369,41 @@ bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out) {
 }
 
 MirTy mir_ty_list(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_LIST, .elem = elem}); }
+static bool holds_ref_in(const MirModule *module, MirTy ty, MirTyList *path) {
+  ty = mir_ty_unscoped(ty);
+  for (size_t i = 0; i < path->len; i++) if (path->ptr[i] == ty) return false;
+  const MirTyData *data = mir_ty_data(module, ty);
+  bool found = false;
+  mir_tylist_push(path, ty);
+  switch ((MirTyKind)data->kind) {
+  case MK_REF: found = true; break;
+  case MK_LIST: case MK_ARRAY: found = holds_ref_in(module, data->elem, path); break;
+  case MK_OBJ: for (uint32_t i = 0; i < data->nargs && !found; i++) found = holds_ref_in(module, data->args[i], path); break;
+  case MK_TYPE: {
+    const MirTypeDef *def = &module->type_defs.ptr[data->id];
+    for (uint32_t i = 0; i < def->nfields && !found; i++) found = holds_ref_in(module, def->fields[i].ty, path);
+    break;
+  }
+  case MK_ALT: {
+    const MirAltDef *def = &module->alts.ptr[data->id];
+    for (uint32_t c = 0; c < def->ncases && !found; c++) {
+      for (uint32_t f = 0; f < def->cases[c].nfields && !found; f++) found = holds_ref_in(module, def->cases[c].fields[f].ty, path);
+    }
+    break;
+  }
+  default: break;
+  }
+  mir_tylist_truncate(path, path->len - 1);
+  return found;
+}
+
+bool mir_ty_holds_ref(const MirModule *module, MirTy ty) {
+  MirTyList path = {0};
+  const bool found = holds_ref_in(module, ty, &path);
+  mir_tylist_free(&path);
+  return found;
+}
+
 MirTy mir_ty_ref(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_REF, .elem = elem}); }
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len) {
   return mir_ty_intern(module, &(MirTyData){.kind = MK_ARRAY, .elem = elem, .id = len});

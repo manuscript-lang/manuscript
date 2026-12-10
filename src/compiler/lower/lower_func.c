@@ -262,11 +262,14 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
     return MIR_NONE;
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
+  const bool bodied = target->func != NULL && !target->func->external && !target->func->bodiless;
+  const MirTy held_ret = lower_type(cx, &subst, ms_ty_result(types, target->ty));
   for (uint32_t i = 0; i < count; i++) {
     /* A function that returns the address of a part takes every parameter it does not consume by address. The part
      * is inside a `hold` one, but the check that says so gives up on some bodies (a method of a type set that
      * returns another parameter, issue 8761), and those must keep an address to return. */
-    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0);
+    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0) ||
+                            (bodied && lower_held_by_address(cx, held_ret, params[i].flags));
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
@@ -475,7 +478,8 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
   fn->param_vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
     const MirTy ty = fn_val_ty(fn, values[i]);
-    const bool held_place = fn->place && (params[i].flags & MS_PARAM_MOVE) == 0;
+    /* Held by address: for an address result, or for a result that keeps borrows of it (`lower_held_by_address`). */
+    const bool held_place = (params[i].flags & (MS_PARAM_MOVE | MS_PARAM_VAR)) == 0 && (fn->place || (ty == MIR_PTR && fn_type(fn, params[i].ty) != MIR_PTR));
     if ((params[i].flags & MS_PARAM_VAR) != 0 || held_place) {
       if (i < LOWER_MAX_CLOSING_PARAMS && (held_place || (fn->shared_params >> i & 1u) != 0 || fn_ty_data(fn, fn_type(fn, params[i].ty))->kind == MK_TYPE)) {
         const MirTy slot_ty = fn_type(fn, params[i].ty);
