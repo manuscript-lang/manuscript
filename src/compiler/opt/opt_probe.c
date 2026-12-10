@@ -392,7 +392,7 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       MirInst *call = &f->blocks.ptr[b].insts.ptr[i];
-      if (!mir_call_ext(call) || call->imm.tag != MI_EXT || call->nargs != 2 || call->res == MIR_NONE ||
+      if (!mir_call_ext(call) || call->nargs != 2 || call->res == MIR_NONE ||
           !ms_span_is_text(ms_names_span(&m->names, m->externs.ptr[call->imm.a].name), "msrt_string_split")) {
         continue;
       }

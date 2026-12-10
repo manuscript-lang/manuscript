@@ -676,7 +676,7 @@ bool fn_names_borrowed_place(LowerFn *fn, const MsExpr *expr) {
 static bool native_answers_view(const LowerFn *fn, const MsExpr *expr, MirValue value) {
   const MirInst *made = fn_just_made(fn, value);
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
-  if (made == NULL || !mir_call_ext(made) || made->imm.tag != MI_EXT || call == NULL || fn->cx->module->externs.ptr[made->imm.a].role != MR_VIEW_RESULT) return false;
+  if (made == NULL || !mir_call_ext(made) || call == NULL || fn->cx->module->externs.ptr[made->imm.a].role != MR_VIEW_RESULT) return false;
   const MsFunc *callee = ms_own_find_func(fn->cx->program, &call->callee);
   return callee != NULL && callee->result != NULL && callee->result->is_ref;
 }

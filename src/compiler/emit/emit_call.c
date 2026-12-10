@@ -468,21 +468,21 @@ void emit_frame_slots(EmitCx *cx) {
       case MOP_Call: {
         const bool share = mir_call_temps_shared(cx->module, func, inst);
         if (!mir_call_ext(inst)) {
-        if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
-          const uint32_t b = mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res));
-          if (b > result_area) result_area = b;
-        }
-        for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-          MirTy type = emit_value_type(cx, inst->args[arg]);
-          if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) continue;
-          const uint32_t b = mir_slot_bytes(cx->layouts, type);
-          if (share && arg < SHARED_ARGS) {
-            if (b > shared_x[arg]) shared_x[arg] = b;
-          } else {
-            ms_strbuild_printf(cx->out, "  %%x%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
+          if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
+            const uint32_t b = mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res));
+            if (b > result_area) result_area = b;
           }
-        }
-        break;
+          for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+            MirTy type = emit_value_type(cx, inst->args[arg]);
+            if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) continue;
+            const uint32_t b = mir_slot_bytes(cx->layouts, type);
+            if (share && arg < SHARED_ARGS) {
+              if (b > shared_x[arg]) shared_x[arg] = b;
+            } else {
+              ms_strbuild_printf(cx->out, "  %%x%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
+            }
+          }
+          break;
         }
         const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {

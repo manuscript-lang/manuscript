@@ -384,7 +384,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       if (inst->op == MOP_AltNew && inst->res != MIR_NONE && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) {
         is_opt_none[inst->res] = true;
       }
-      if (mir_call_ext(inst) && inst->res != MIR_NONE && inst->imm.tag == MI_EXT &&
+      if (mir_call_ext(inst) && inst->res != MIR_NONE &&
           cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) {
         cx->unwind_byte = true;
       }

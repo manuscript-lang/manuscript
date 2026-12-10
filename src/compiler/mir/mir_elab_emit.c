@@ -159,7 +159,7 @@ static bool el_exit_tail(const ElEm *em, const MirBlockData *old, size_t at, ElT
   const size_t rest = insts->len - at - 1;
   if (!old->cold || old->term.kind != MT_RET || rest == 0 || rest > 2) return false;
   const MirInst *resume = &insts->ptr[at + 1];
-  if (!mir_call_ext(resume) || resume->nargs != 0 || resume->imm.tag != MI_EXT) return false;
+  if (!mir_call_ext(resume) || resume->nargs != 0) return false;
   *tail = (ElTail){.resume = resume->imm, .loc = old->term_loc};
   if (rest == 1) return old->term.value == MIR_NONE;
   const MirInst *undef = &insts->ptr[at + 2];

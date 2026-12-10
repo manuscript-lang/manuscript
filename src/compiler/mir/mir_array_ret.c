@@ -74,7 +74,7 @@ void mir_array_results(MirModule *module) {
       bool changed = false;
       for (size_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         MirInst inst = f->blocks.ptr[bi].insts.ptr[ii];
-        if (!mir_call_fn(&inst) || inst.imm.tag != MI_FUNC || inst.imm.a >= nfuncs || !rewrite[inst.imm.a] || inst.res == MIR_NONE) {
+        if (!mir_call_fn(&inst) || inst.imm.a >= nfuncs || !rewrite[inst.imm.a] || inst.res == MIR_NONE) {
           mir_inst_list_push(&out, inst);
           continue;
         }
