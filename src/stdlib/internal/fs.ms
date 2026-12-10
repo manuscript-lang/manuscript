@@ -44,7 +44,7 @@ export extern fn msstd_fs_file_read_file(file NativeFile, max_bytes UInt?) Bytes
 
 export FILE_OP_SEEK Int := 7
 
-export fn fs_file_seek(file NativeFile, offset, origin Int) Int! {
+export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)
 }
 
