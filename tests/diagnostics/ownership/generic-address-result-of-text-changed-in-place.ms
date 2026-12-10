@@ -28,6 +28,3 @@ fn main() Void {
 	set_part(p, "b")
 	print(p.part())
 }
-// expect-exit: 1
-// expect-stderr: generic-address-result-of-text-changed-in-place.ms:22:15: cannot change this `var` in place: with the types used here the call gives text, bytes or an interface value, which is a view and not a part of its owner; change the owner itself, or build a value of your own to change
-// expect-stderr:   while lowering `set_part`

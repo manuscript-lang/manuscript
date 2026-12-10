@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "generic-address-result-of-text-changed-in-place.ms:22:15: cannot change this `var` in place: with the types used here the call gives text, bytes or an interface value, which is a view and not a part of its owner; change the owner itself, or build a value of your own to change\n  while lowering `set_part`\n\n"
+  }
+}

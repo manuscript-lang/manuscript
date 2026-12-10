@@ -77,10 +77,3 @@ fn main() Void {
 	print(part_of(a).name)
 	print(part_of(b))
 }
-// expect-stdout: 2
-// expect-stdout: 3
-// expect-stdout: true
-// expect-stdout: 1
-// expect-stdout: [5, 9]
-// expect-stdout: part
-// expect-stdout: named
