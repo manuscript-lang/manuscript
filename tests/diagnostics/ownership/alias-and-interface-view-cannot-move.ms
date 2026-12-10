@@ -43,7 +43,7 @@ fn bad_alias_move() List[List[String]] {
 	print(p[0])
 	return r
 }
-// expect-error: MS3000 26:12 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `g.clone()` is the last resort
-// expect-error: MS3000 32:19 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `g.clone()` is the last resort
-// expect-error: MS3000 36:19 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `g.clone()` is the last resort
-// expect-error: MS3000 42:11 `q` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `q.clone()` is the last resort
+// expect-error: MS3000 26:12 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 32:19 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 36:19 `g` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 42:11 `q` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place

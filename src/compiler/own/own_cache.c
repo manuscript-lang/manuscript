@@ -132,9 +132,9 @@ static void relay_visit_expr(void *ctx, const MsExpr *expr) {
   if (ms_own_is_try(expr) && !pass->ref_result && relays_borrowed_error(pass, expr->u.bin.left)) {
     ms_own_reportf(pass->program, pass->module, expr->pos, MS_CODE(3000, 11),
                    expr->u.bin.left->kind == MS_E_CALL
-                       ? "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; `%E.clone()?` relays a copy only as a last resort"
-                       : "`%E` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; `%E.clone()?` relays a copy only as a last resort",
-                   expr->u.bin.left, expr->u.bin.left);
+                       ? "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`"
+                       : "`%E` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`",
+                   expr->u.bin.left);
   }
   if (expr->kind == MS_E_APPLY && ms_own_is_name(expr->u.apply.left) && expr->u.apply.left != pass->callee) {
     pass->applied = expr->u.apply.left;

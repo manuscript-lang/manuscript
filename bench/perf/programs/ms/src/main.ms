@@ -29,7 +29,7 @@ fn got_line(var input ReadStream[String]) Bool {
 }
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn since(started Instant) Int {

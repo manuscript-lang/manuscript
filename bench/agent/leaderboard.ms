@@ -64,7 +64,7 @@ fn today() String {
 fn trials_file() String => f"{root()}/results/trials-{today()}.jsonl"
 
 fn text_at(doc JsonValue, key String) String {
-	return (doc.get(key) or JsonValue.Null).as_string() or ""
+	return ((doc.get(key) or JsonValue.Null).as_string() or "").clone()
 }
 
 fn seconds_of(text String) Float {
@@ -210,10 +210,8 @@ fn read_trial(dir String) Trial? {
 		trial: text_at(r, "trial_name"), challenge: cid.clone(),
 		category: text_at(meta, "category"),
 		tier: (meta.get("tier") or JsonValue.Null).as_int() or 0,
-		language: lang.clone(),
-		agent: (agent_cfg.get("name") or JsonValue.Null).as_string(),
-		model: (agent_cfg.get("model_name") or JsonValue.Null).as_string(),
-		pass: passed, errored: score == null,
+		language: lang.clone(), agent: text_at(agent_cfg, "name"),
+		model: text_at(agent_cfg, "model_name"), pass: passed, errored: score == null,
 		cases_passed: (detail.get("passed") or JsonValue.Null).as_int(),
 		cases_total: (detail.get("total") or JsonValue.Null).as_int(),
 		first_build_ok: (detail.get("first_build_ok") or JsonValue.Null).as_bool(),
@@ -225,7 +223,7 @@ fn read_trial(dir String) Trial? {
 		cost_usd: (ar.get("cost_usd") or JsonValue.Null).as_float() or 0.0,
 		turns: turns, wall_s: round(wall * 10.0) / 10.0,
 		input_by_source: JsonValue.ObjectValue(sources),
-		started: (r.get("started_at") or JsonValue.Null).as_string() or ""
+		started: text_at(r, "started_at")
 	)
 }
 

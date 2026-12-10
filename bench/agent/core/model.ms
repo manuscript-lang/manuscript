@@ -90,7 +90,7 @@ fn text_of(file String) String {
 
 fn field(doc JsonValue, key String) String {
 	value := doc.get(key)
-	if value != null { return value.as_string() or "" }
+	if value != null { return (value.as_string() or "").clone() }
 
 	return ""
 }
@@ -142,13 +142,13 @@ export fn load_languages(ids List[String]) List[Lang] {
 		items := d.get("context")
 		if items != null {
 			for item in (items.as_list() or []) {
-				context.append(item.as_string() or "")
+				context.append((item.as_string() or "").clone())
 			}
 		}
 
 		var template = entry.key.clone()
 		t := d.get("template")
-		if t != null { template = t.as_string() or entry.key.clone() }
+		if t != null { template = (t.as_string() or entry.key).clone() }
 		out.append(Lang(
 			entry.key.clone(), field(d, "name"), field(d, "solution"),
 			field(d, "build"), field(d, "run"), field(d, "notes"), template, context,
@@ -164,7 +164,7 @@ export fn load_languages(ids List[String]) List[Lang] {
 // Estimated USD from `pricing.json`; `tokens_in` excludes cached tokens.
 export fn cost_from_tokens(tokens_in, cached, tokens_out Int, model String) Float {
 	table := parse(text_of(f"{root()}/pricing.json")).get_or(JsonValue.Null)
-	var p = table.get("default") or JsonValue.Null
+	var p = (table.get("default") or JsonValue.Null).clone()
 	own := table.get(model)
 	if own != null { p = own.clone() }
 

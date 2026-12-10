@@ -25,7 +25,7 @@ A function that returns a part of an argument says so in its signature: `hold` b
 
 A borrow is a handle to a value that another binding owns. Until the borrow's last use there may be many readers or one writer. Binding a place borrows it without a marker: `x := a.b` is a shared borrow and `var x = a.b` is an exclusive one. A loop variable and a match payload borrow the same way.
 
-- A function can return a borrowed part of a parameter or receiver: `fn hold Box.list() &List[Int] { return self.items }`. A binding of that result borrows the original place; `xs := b.list()` reads it and `var xs = b.list()` changes it exclusively. A result without `&` is a new value, so a body that returns a part of any argument, held or not, without `.clone()` is an error: write `&` on the result for a held argument, or add `hold` and `&` for one that is not held.
+- A function can return a borrowed part of a parameter or receiver: `fn hold Box.list() &List[Int] { return self.items }`. A binding of that result borrows the original place: `xs := b.list()` reads it, and `var xs = b.list()` holds it in a variable that can later be assigned another borrowed result. The result is a value with no place behind it, so changing it in place (`xs.append(1)`, `xs.field = v`) is an error; change the part through its owner (`b.items.append(1)`). A result without `&` is a new value, so a body that returns a part of any argument, held or not, without `.clone()` is an error: write `&` on the result for a held argument, or add `hold` and `&` for one that is not held.
 - `nullable` and `Result` can carry borrowed payloads. When the relevant return paths borrow the payload, `ok(self.name)` or `self.slots.get(i)` keeps it borrowed; `null` needs no owner. A `Result` can own its success value while borrowing its error from an argument, and `?` preserves the ownership of the active case. Clone a borrowed payload before storing it in a new owner.
 - A `&` result must be a part of a `hold` argument on every return path; a part on one path and a new value on another is an error, so clone the part or make the new value a `hold` argument. `&` marks the payload of `&T?` and `&T!`, and it is never written at the top of a parameter type or at a call site. Interface operations and function types carry `hold` and `&` exactly as functions do, so a call through either borrows the way its signature says.
 - A call that borrows from a temporary must leave an owned result. It can move the whole temporary, but retaining a part requires a clonable result. To borrow a part of a non-clonable value, bind the argument first.
@@ -46,12 +46,13 @@ fn hold Box.list() &List[Int] {
 }
 
 fn grow(var b Box) UInt {
-    var xs = b.list()
-    xs.append(1)
-    return b.items.length()
+    xs := b.list()
+    before := xs.length()
+    b.items.append(1)
+    return before
 }
 ```
-`grow` returns the new length: `xs` borrows `b.items` through `list`, so `append` reaches `b`. `var xs = b.list().clone()` gives `xs` its own list.
+`grow` returns the old length: `xs` borrows `b.items` through `list` until its last use, and the change then goes through the owner, `b`. `var xs = b.list().clone()` gives `xs` its own list to change.
 
 The standard library writes the same marks: `List.first`, `List.last`, and `Map.get` borrow their element.
 

@@ -9,7 +9,7 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "`b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place, or write `b.cells.clone()` only if a second owner is truly needed",
+        "message": "`b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place",
         "position": {
           "file": "owned-array-field-move.ms",
           "line": 9,
@@ -21,7 +21,7 @@
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/owned-array-field-move.ms:9:25: type: `b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place, or write `b.cells.clone()` only if a second owner is truly needed\n   |\n 9 |     c := Board(cells: b.cells)\n   |                         ^\n1 error; fix them and re-run\n"
+      "stderr": "<DIR>/owned-array-field-move.ms:9:25: type: `b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place\n   |\n 9 |     c := Board(cells: b.cells)\n   |                         ^\n1 error; fix them and re-run\n"
     }
   }
 }

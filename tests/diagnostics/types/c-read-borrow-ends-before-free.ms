@@ -35,5 +35,5 @@ fn many_readers(p Ptr[Node], c ConstPtr[Node]) Int64 {
 	x := c.read()
 	return a.v + b.v + x.v
 }
-// expect-error: MS3000 15:10 cannot change `p` while `n` borrows it (binding of a part of it, at 14:5); finish using `n` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 21:5 cannot change `p` while `n` borrows it (mutable borrow, at 20:9); finish using `n` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
+// expect-error: MS3000 15:10 cannot change `p` while `n` borrows it (binding of a part of it, at 14:5); finish using `n` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 21:5 cannot change `p` while `n` borrows it (mutable borrow, at 20:9); finish using `n` before this, or reorder so the change comes after its last use

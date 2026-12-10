@@ -114,11 +114,11 @@ test "element Equal mutating either List retains both captured headers" {
 // expect-fix: 38:9-38:18 "var target ="
 // expect-error: MS3060 65:9 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
 // expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3000 32:14 this closure outlives the statement but captures `side`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`; bind `own := side.clone()` only as a last resort
-// expect-error: MS3000 32:14 this closure outlives the statement but captures `mutation`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`; bind `own := mutation.clone()` only as a last resort
-// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `left` with it, but `left` is used again at 69:9; move it at its last use, or `left.clone()` only if the original is still needed
-// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `right` with it, but `right` is used again at 70:9; move it at its last use, or `right.clone()` only if the original is still needed
+// expect-error: MS3000 32:14 this closure outlives the statement but captures `side`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`
+// expect-error: MS3000 32:14 this closure outlives the statement but captures `mutation`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`
+// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `left` with it, but `left` is used again at 69:9; move it at its last use, or keep the closure local so it borrows
+// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `right` with it, but `right` is used again at 70:9; move it at its last use, or keep the closure local so it borrows
 // expect-error: MS3030 32:14 this closure changes captured `calls`, so it cannot be returned, stored or passed to a moving parameter; keep the closure local, or have it return a new value instead of changing `calls`
-// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `calls` with it, but `calls` is used again at 84:28; move it at its last use, or `calls.clone()` only if the original is still needed
-// expect-error: MS3000 38:40 `right` is moved here but used again when the closure at 32:14 that captures it runs again; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `right.clone()` only if a second owner is truly needed
-// expect-error: MS3000 38:55 `left` is moved here but used again when the closure at 32:14 that captures it runs again; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `left.clone()` only if a second owner is truly needed
+// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `calls` with it, but `calls` is used again at 84:28; move it at its last use, or keep the closure local so it borrows
+// expect-error: MS3000 38:40 `right` is moved here but used again when the closure at 32:14 that captures it runs again; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 38:55 `left` is moved here but used again when the closure at 32:14 that captures it runs again; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last

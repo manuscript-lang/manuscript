@@ -42,7 +42,7 @@ type P {
 }
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn fib(n Int) Int {

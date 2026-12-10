@@ -15,4 +15,4 @@ fn main() Void {
 	t = "changed"
 	print(r)
 }
-// expect-error: MS3000 15:5 cannot reassign `t` while `r` borrows it (binding of a part of it, at 14:5); finish using `r` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
+// expect-error: MS3000 15:5 cannot reassign `t` while `r` borrows it (binding of a part of it, at 14:5); finish using `r` before this, or reorder so the change comes after its last use

@@ -81,7 +81,7 @@ export fn capture(
 	).wait() {
 		return Ran(
 			true, out.exit_code, out.stdout.decode_utf8() or "",
-			out.stderr.decode_utf8() or "", out.max_resident_bytes
+			out.stderr.decode_utf8() or "", (out.max_resident_bytes.to_int() or 0)
 		)
 	}
 	return Ran(false, 125, "", f"cannot start {program}\n")
