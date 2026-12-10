@@ -1,7 +1,7 @@
-/* compiler/lower/lower_place.c: place calls. A borrowing call that names a real part of its held arguments
- * (`ms_own_call_is_place`) is a place when those arguments are places: its callee is lowered a second time in
- * its place form, which takes each `hold` parameter by address and returns the address of the part. A `var`
- * bound to such a call and changed in place is an alias of that address, as a `var` bound to an entry is. */
+/* compiler/lower/lower_place.c: place calls. A call whose callee returns the address of a part of its held
+ * arguments (`ms_own_call_is_place`) is a place when those arguments are places: the callee takes each
+ * parameter it does not consume by address and returns the address of the part. A `var` bound to such a call
+ * and changed in place is an alias of that address, as a `var` bound to an entry is. */
 #include "compiler/lower/lower_internal.h"
 #include "compiler/syntax/walk.h"
 

@@ -166,7 +166,9 @@ fn hold SortedMap[K, V].ceiling(key K) SortedRef[K, V]? {
 	spot := ceiling_spot(self, key)
 	if spot == null { return null }
 
-	return SortedRef(self.key_chunks[spot.chunk][spot.at], self.value_chunks[spot.chunk][spot.at])
+	return SortedRef(
+		self.key_chunks[spot.chunk][spot.at], self.value_chunks[spot.chunk][spot.at]
+	)
 }
 
 // Returns the entry with the largest key that is at most `key` as a view of this map,
@@ -175,7 +177,9 @@ fn hold SortedMap[K, V].floor(key K) SortedRef[K, V]? {
 	spot := floor_spot(self, key)
 	if spot == null { return null }
 
-	return SortedRef(self.key_chunks[spot.chunk][spot.at], self.value_chunks[spot.chunk][spot.at])
+	return SortedRef(
+		self.key_chunks[spot.chunk][spot.at], self.value_chunks[spot.chunk][spot.at]
+	)
 }
 
 // Returns the entries with `low` <= key < `high`, in ascending order, as views of this
@@ -265,8 +269,7 @@ fn SortedMap[K Comparable, V].for_each(operation fn(K, V) Void) Void {
 
 // Internal: where one entry sits: its chunk, and its index in that chunk.
 type Spot {
-	chunk UInt
-	at UInt
+	chunk, at UInt
 }
 
 // Internal: the spot of the smallest key that is at least `key`, or `null`.

@@ -54,6 +54,12 @@ static void sf_set_def(SfEnv *e, MirValue r, uint8_t op, MirValue a0, MirValue a
   e->vals[r].a1 = a1;
 }
 
+/* Records what defines `i`'s result; the address of a field also keeps which field, where a constant keeps its bits. */
+static void sf_note_def(SfEnv *e, const MirInst *i) {
+  sf_set_def(e, i->res, i->op, i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
+  if (i->op == MOP_PtrField) e->vals[i->res].bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
+}
+
 static const SfVal *sf_def(const SfEnv *e, MirValue v) {
   return v < e->cap && e->vals[v].has_def ? &e->vals[v] : NULL;
 }
@@ -298,6 +304,32 @@ static bool sf_float_rule(SfFold *fold, MirInst *inst) {
   return sf_set_float(fold, inst, mir_fun_eval((MirFUn)inst->imm.a, p));
 }
 
+/* The type of the value kept at `addr` when `addr` is the address of a value (`ptr.of`) or of a field of one. */
+static MirTy sf_type_at(const SfEnv *e, MirValue addr) {
+  const SfVal *d = sf_def(e, addr);
+  if (d == NULL) return MIR_NONE;
+  if (d->op == MOP_PtrOf) return e->f->values.ptr[d->a0];
+  if (d->op != MOP_PtrField) return MIR_NONE;
+  const uint32_t def = (uint32_t)((uint64_t)d->bits >> 32), field = (uint32_t)d->bits;
+  const MirTy base = sf_type_at(e, d->a0);
+  if (base == MIR_NONE) return MIR_NONE;
+  const MirTyData *bd = mir_ty_data(e->m, base);
+  return bd->kind == MK_TYPE && bd->id == def && field < e->m->type_defs.ptr[def].nfields ? e->m->type_defs.ptr[def].fields[field].ty : MIR_NONE;
+}
+
+/* The value kept at `addr`, which `sf_type_at` answered for: the value itself, or a field read out of it. */
+static MirValue sf_value_at(SfEnv *e, OptInstVec *out, MirValue addr, MirLoc loc) {
+  const SfVal d = *sf_def(e, addr);
+  if (d.op == MOP_PtrOf) return d.a0;
+  const uint32_t def = (uint32_t)((uint64_t)d.bits >> 32), field = (uint32_t)d.bits;
+  const MirValue base = sf_value_at(e, out, d.a0, loc);
+  const MirValue r = mir_new_value(e->f, e->m->type_defs.ptr[def].fields[field].ty);
+  const MirInst get = opt_inst_make(e->m, MOP_TypeGet, &base, 1, mir_imm_field(def, field), r, loc);
+  opt_inst_vec_push(e->arena, out, &get);
+  sf_note_def(e, &get);
+  return r;
+}
+
 static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   SfEnv *e = fold->env;
   const bool is_bool = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_BOOL;
@@ -349,6 +381,11 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   }
   case MOP_FBin: case MOP_FUn:
     return sf_float_rule(fold, inst);
+  case MOP_Load:
+    /* A read through the address of a value reads the value: what is left of a reader (`ptr.of`, call, `load`)
+     * once the function it reads through is copied into it. */
+    if (inst->res == MIR_NONE || sf_type_at(e, inst->args[0]) != e->f->values.ptr[inst->res]) return true;
+    return sf_alias_to(fold, inst, sf_value_at(e, out, inst->args[0], inst->loc));
   case MOP_FaultSite: {
     const SfVal *d = sf_def(e, inst->args[0]);
     return d != NULL && (mir_op_info[d->op].effects & MIR_E_FAULTS) == 0 ? sf_set_bool(fold, inst, false) : true;
@@ -384,8 +421,7 @@ static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return false;
   }
   if (inst->res != MIR_NONE) {
-    sf_set_def(fold->env, inst->res, inst->op, inst->nargs > 0 ? inst->args[0] : MIR_NONE,
-               inst->nargs > 1 ? inst->args[1] : MIR_NONE);
+    sf_note_def(fold->env, inst);
   }
   return true;
 }
@@ -429,7 +465,7 @@ bool opt_simplify_fold(MirModule *m, MirFunc *f) {
       if (i->op == MOP_IConst && i->imm.tag == MI_INT) { sf_set_const(&env, i->res, SFK_INT, i->imm.i); }
       else if (i->op == MOP_FConst && i->imm.tag == MI_FLOAT) { sf_set_const(&env, i->res, SFK_FLOAT, i->imm.i); }
       else if (i->op == MOP_BConst && i->imm.tag == MI_BOOL) { sf_set_const(&env, i->res, SFK_BOOL, i->imm.a != 0); }
-      sf_set_def(&env, i->res, i->op, i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
+      sf_note_def(&env, i);
     }
   }
   OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);

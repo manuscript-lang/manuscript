@@ -263,6 +263,9 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
+    /* A function that returns the address of a part takes every parameter it does not consume by address. The part
+     * is inside a `hold` one, but the check that says so gives up on some bodies (a method of a type set that
+     * returns another parameter, issue 8761), and those must keep an address to return. */
     const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
@@ -525,6 +528,7 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   LowerFn fn = lower_fn_begin(cx, instance->target.module, stub, MFK_NORMAL, 0, false);
   MirValue args[LOWER_MAX_ARGS];
   mir_b_params(&fn.b, args, stub->nparams);
+  fn.b.func.loc.file = MIR_NONE; /* an adapter with no source of its own: no frame in a fault trace */
   for (uint32_t i = 0; i < stub->nparams; i++) {
     if (real->params[i].ty == MIR_PTR && stub->params[i].ty != MIR_PTR) args[i] = mir_b_ptr_of(&fn.b, args[i]);
   }

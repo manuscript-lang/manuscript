@@ -126,8 +126,30 @@ static void test_leaves_other_bodies_as_calls(void) {
   mir_module_free(&m);
 }
 
+/* A compiler-made adapter (no source file) that calls only leaves is copied too, and adds no frame of its own: the
+ * leaf's frames are called from the line of the call to the adapter. */
+static void test_copies_an_adapter_around_a_leaf(void) {
+  MirModule m;
+  mir_module_init(&m);
+  m.inline_leaves = true;
+  const uint32_t leaf = add_one(&m, "leaf", 3, MFK_NORMAL, false), adapter = add_caller(&m, leaf);
+  m.funcs.ptr[adapter].loc.file = MIR_NONE;
+  const uint32_t top = add_caller(&m, adapter);
+  CHECK(opt_leafinline(&m));
+  CHECK(verifies(&m));
+  CHECK(calls_in(&m, adapter) == 0 && calls_in(&m, top) == 0);
+  const MirFunc *f = &m.funcs.ptr[top];
+  CHECK(f->scopes.len == 4);
+  for (size_t k = 0; k < f->scopes.len; k++) {
+    CHECK(f->scopes.ptr[k].name == m.funcs.ptr[leaf].name && f->scopes.ptr[k].parent == 0);
+    CHECK(f->scopes.ptr[k].call_line == (k < 2 ? 20u : 21u));
+  }
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_copies_a_leaf_with_its_scope();
   test_leaves_other_bodies_as_calls();
+  test_copies_an_adapter_around_a_leaf();
   return failures == 0 ? 0 : 1;
 }

@@ -85,6 +85,8 @@ static void clx_plan_cells(ClCx *cx) {
     for (uint32_t i = 0; i < data->insts.len; i++) {
       const MirInst *inst = &data->insts.ptr[i];
       for (uint32_t arg = 0; arg < inst->nargs; arg++) note_use(cx, inst->args[arg], b, i);
+      /* A value whose address is taken is read through that address later: its cell is not handed on. */
+      if (inst->op == MOP_PtrOf && cx->cells[inst->args[0]].wide) cx->cells[inst->args[0]].local = false;
     }
     const MirTerm *term = &data->term;
     const uint32_t end = (uint32_t)data->insts.len;

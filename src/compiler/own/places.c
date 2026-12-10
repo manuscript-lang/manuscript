@@ -1,9 +1,9 @@
 /* compiler/own/places.c: which borrowing calls give the address of a part of their held arguments (a place).
  *
  * The answer is read from the callee's signature alone: a function or method called by name whose written
- * result is a plain `&T` returns the address of a part of a `hold` argument, and its own body check
- * (result_borrows.c) proves that on every path. A declaration with no Manuscript body (`extern`, `{ ... }`)
- * and a wrapped result (`&T?`, `&T!`) still carry the part by value (issue 8750). */
+ * result is `&T` or `&T?` returns the address of a part of a `hold` argument (null for `null`), and its own
+ * body check (result_borrows.c) proves that on every path. A declaration with no Manuscript body (`extern`,
+ * `{ ... }`) and a `&T!` result still carry the part by value. */
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/walk.h"
 

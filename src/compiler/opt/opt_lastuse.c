@@ -291,6 +291,15 @@ static void lu_family_call(LuCtx *x, LuFamily *fam, const MirInst *i) {
       !lu_is_scalar(m, f->values.ptr[i->res])) {
     lu_add(x, fam, i->res);
   }
+  /* A function that returns an address returns one inside what its arguments are or point at. */
+  if (mir_call_fn(i) && i->res != MIR_NONE && m->funcs.ptr[i->imm.a].ret == MIR_PTR) {
+    lu_add(x, fam, i->res);
+  }
+}
+
+/* The result is an address of, or inside, what the argument is or points at: a read through it is a use. */
+static inline bool lu_address_of(const MirInst *i) {
+  return i->op == MOP_PtrOf || i->op == MOP_PtrField || i->op == MOP_PtrAlt || i->op == MOP_PtrAdd;
 }
 
 static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t param_of) {
@@ -323,7 +332,7 @@ static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t
         lu_family_call(x, fam, i);
       } else if (lu_store_view(x, i, w)) {
         lu_add(x, fam, i->args[0]);
-      } else if (i->res != MIR_NONE && !lu_is_scalar(m, f->values.ptr[i->res])) {
+      } else if (i->res != MIR_NONE && (!lu_is_scalar(m, f->values.ptr[i->res]) || lu_address_of(i))) {
         lu_add(x, fam, i->res);
       }
     }
