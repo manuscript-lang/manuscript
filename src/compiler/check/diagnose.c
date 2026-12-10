@@ -135,6 +135,8 @@ static bool assignable(const Body *body, MsTy actual, MsTy expected) {
       ms_ty_has_invalid(types, expected) || ms_ty_shape(&body->program->types, actual) == ms_ty_shape(&body->program->types, expected)) {
     return true;
   }
+  const MsTy stored = ms_ty_unref(types, expected);
+  if (stored != expected) return assignable(body, actual, stored);
   const MsTyRow *left = ms_ty_row(types, actual), *right = ms_ty_row(types, expected);
   if ((left->open || right->open) && left->id == right->id && left->arg_count == right->arg_count) return true;
   const MsTy expected_inner = ms_ty_unwrap_nullable(types, expected);
@@ -399,6 +401,13 @@ void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
       ms_ty_is_invalid(types, expected) || ms_ty_is(types, actual, MS_BUILTIN_Never)) {
     return;
   }
+  const MsTy stored = ms_ty_unref(types, expected);
+  if (stored != expected) {
+    /* Stored as a borrow: the operand is first whatever the borrowed type needs, then its address is kept. */
+    body_convert(body, expr, actual, stored);
+    if (assignable(body, actual, stored)) record_conversion(body, expr, MS_CONV_REF, stored, expected);
+    return;
+  }
   const MsTy payload = ms_ty_unwrap_nullable(types, expected);
   if (payload != MS_TY_NONE) {
     if (payload == actual || interface_assignable(body, actual, payload) || void_pointer_assignable(body, actual, payload)) {
@@ -507,7 +516,7 @@ static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
     const MsMethodEntry *entry = &program->methods.ptr[i];
     MsTyList bound = {0};
     for (uint32_t at = 0; at < entry->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (ms_check_unify(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr) &&
+    if (ms_check_unify_receiver(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr) &&
         ms_check_bounds_satisfied(program, entry->variables.ptr, entry->shared, bound.ptr)) {
       ms_span_list_push(out, ms_names_span(program->names, entry->name));
     }
@@ -653,7 +662,7 @@ static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuil
     if (entry->name != name) continue;
     MsTyList bound = {0};
     for (uint32_t at = 0; at < entry->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (!ms_check_unify(types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr)) {
+    if (!ms_check_unify_receiver(types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr)) {
       ms_ty_list_free(&bound);
       continue;
     }

@@ -127,6 +127,11 @@ const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) {
   }
   FIND_BY_NODE(&facts->conversions, node);
 }
+const MsConversion *ms_facts_conversion_of(const MsFacts *facts, MsNode node, MsConversionKind kind) {
+  const MsConversion *last = ms_facts_conversion(facts, node);
+  for (; last != NULL && last >= facts->conversions.ptr && last->node == node; last--) if (last->kind == kind) return last;
+  return NULL;
+}
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node) { FIND_BY_NODE(&facts->closers, node); }
 
 /* ---- parsed standard-module cache (std_cache.h) ---- */

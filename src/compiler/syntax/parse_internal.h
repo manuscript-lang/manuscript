@@ -39,6 +39,7 @@ typedef struct Parser {
   size_t depth;
   MsStmt **queued;
   uint32_t nqueued, next_id, speculative;
+  bool receiver_params; /* reading the bounded parameters of a method receiver, where `&T Bound` is a borrow argument */
   uint64_t *type_brackets;
   ScratchList *scratch, *bytes;
   OffsetList *redundant_error;

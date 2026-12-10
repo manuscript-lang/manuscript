@@ -38,6 +38,8 @@ void msrt_post_list_index(int64_t operation, int64_t index, int64_t length);
 void msrt_post_collection_index(const char *operation, int64_t length, int64_t index);
 
 void msrt_bytes_copy(const MsList *b, MsList *out);
+/* A view of all of `b`: it owns nothing, and `b` must outlive it. */
+void msrt_bytes_borrow(const MsList *b, MsList *out);
 uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);

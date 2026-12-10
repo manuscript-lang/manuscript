@@ -51,6 +51,16 @@ static int position_of(const Pass *pass, const MsExpr *name) {
 
 static void add_view(Pass *pass, uint32_t local, const MsExpr *source) { view_list_push(&pass->views, (View){local, source}); }
 
+static bool stored_as_borrow(const Pass *pass, const MsExpr *expr) {
+  return ms_facts_conversion_of(pass->facts, expr->id, MS_CONV_REF) != NULL;
+}
+
+/* Whether `expr` is stored as a borrow or is a value that holds borrows: what stores it borrows what it does. */
+static bool holds_borrows(const Pass *pass, const MsExpr *expr) {
+  const MsTy ty = ms_facts_type(pass->facts, expr->id);
+  return stored_as_borrow(pass, expr) || (ty != MS_TY_NONE && ms_own_look_record(pass->program, ty));
+}
+
 static bool is_element(const Pass *pass, const MsExpr *expr, const MsExpr **container) {
   MsExpr *base = NULL, *pos = NULL;
   if (!ms_expr_index(expr, &base, &pos)) return false;
@@ -73,6 +83,14 @@ static void view_stmt(void *ctx, const MsStmt *stmt) {
               stmt->u.bind.value->kind == MS_E_CALL || ms_own_is_try(stmt->u.bind.value)) &&
              !(stmt->u.bind.value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE)) {
     if (ms_own_is_local(pass->facts, stmt->u.bind.pattern->id, &local)) add_view(pass, local, stmt->u.bind.value);
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL && holds_borrows(pass, stmt->u.bind.value)) {
+    /* A local that holds borrows reaches what every value stored in it reaches. */
+    if (ms_own_is_local(pass->facts, stmt->u.bind.pattern->id, &local)) add_view(pass, local, stmt->u.bind.value);
+  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && holds_borrows(pass, stmt->u.assign.value)) {
+    const MsExpr *root = stmt->u.assign.member_target && stmt->u.assign.target != NULL ? ms_own_place_root(stmt->u.assign.target, NULL) : NULL;
+    if (stmt->u.assign.member_target ? ms_own_is_name(root) && ms_own_is_local(pass->facts, root->id, &local) : ms_own_is_local(pass->facts, stmt->id, &local)) {
+      add_view(pass, local, stmt->u.assign.value);
+    }
   }
 }
 
@@ -89,6 +107,18 @@ static void view_expr(void *ctx, const MsExpr *expr) {
           ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
         add_view(pass, local, value);
       }
+    }
+  }
+  /* A local passed as a `var` argument that can hold borrows keeps the ones the call hands it. */
+  const MsCall *made = expr->kind == MS_E_CALL ? ms_facts_call(pass->facts, expr->id) : NULL;
+  for (uint32_t at = 0; made != NULL && at < made->arg_count; at++) {
+    const MsExpr *place = (made->args[at].flags & MS_PARAM_VAR) != 0 ? ms_own_call_arg_expr(expr, &made->args[at], NULL) : NULL;
+    const MsExpr *root = place != NULL ? ms_own_place_root(place, NULL) : NULL;
+    if (!ms_own_is_name(root) || !ms_own_is_local(pass->facts, root->id, &local) ||
+        !ms_own_look_record(pass->program, ms_facts_type(pass->facts, place->id))) continue;
+    for (uint32_t other = 0; other < made->arg_count; other++) {
+      const MsExpr *given = other != at && (made->args[other].flags & MS_PARAM_VAR) == 0 ? ms_own_call_arg_expr(expr, &made->args[other], NULL) : NULL;
+      if (given != NULL && (stored_as_borrow(pass, given) || (made->args[other].flags & MS_PARAM_HOLD) != 0)) add_view(pass, local, given);
     }
   }
   for (uint32_t arm = 0; expr->kind == MS_E_MATCH && arm < expr->u.match.arms.len; arm++) {
@@ -130,7 +160,9 @@ static Reach classify_place(Pass *pass, const MsExpr *expr) {
         viewed = true;
       }
     }
-    return viewed ? joined : OWNED;
+    /* A local that holds borrows is a new value: it reaches only what was stored in it. */
+    const MsTy held = ms_facts_type(pass->facts, root->id);
+    return viewed || (root == expr && held != MS_TY_NONE && ms_own_look_record(pass->program, held)) ? joined : OWNED;
   }
   const int pos = position_of(pass, root);
   return pos < 0 ? OWNED : (Reach){.mask = UINT64_C(1) << pos, .owned = false};
@@ -154,18 +186,33 @@ static Reach classify_call(Pass *pass, const MsExpr *call) {
   const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE && !fn_value;
   Reach out = NEUTRAL;
   uint32_t position = 0;
+  /* A value that holds borrows hands them on to a result that can hold borrows, whatever the signature says. */
+  const MsTy made = ms_facts_type(pass->facts, call->id);
+  const bool carries = made != MS_TY_NONE && ms_own_look_record(pass->program, made);
   if (receiver) {
-    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, 0)) out = join(out, classify(pass, callee->u.member.left));
+    const MsExpr *self = callee->u.member.left;
+    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, 0) || (carries && holds_borrows(pass, self))) out = join(out, classify(pass, self));
     position = 1;
   }
   for (uint32_t i = 0; i < call->u.call.args.len; i++, position++) {
-    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, position)) out = join(out, classify(pass, call->u.call.args.ptr[i].value));
+    const MsExpr *value = call->u.call.args.ptr[i].value;
+    if (kind == MS_REF_CASE || ms_own_call_borrows(pass->program, fact, position) || (carries && holds_borrows(pass, value))) out = join(out, classify(pass, value));
   }
-  return out.mask == 0 && !out.owned ? OWNED : out;
+  if (out.mask != 0 || out.owned) return out;
+  /* A call that borrows nothing answers a new value; one that only holds borrows reaches nothing yet. */
+  return carries ? NEUTRAL : OWNED;
 }
 
 static Reach classify(Pass *pass, const MsExpr *expr) {
-  if (!ms_class_owns_memory(pass->facts, pass->classes, expr)) return NEUTRAL;
+  if (!ms_class_owns_memory(pass->facts, pass->classes, expr) && !stored_as_borrow(pass, expr)) return NEUTRAL;
+  if ((expr->kind == MS_E_LIST || expr->kind == MS_E_MAP) && holds_borrows(pass, expr) && !stored_as_borrow(pass, expr)) {
+    Reach out = NEUTRAL; /* a new collection of borrows reaches what its items reach */
+    for (uint32_t i = 0; expr->kind == MS_E_LIST && i < expr->u.list.len; i++) out = join(out, classify(pass, expr->u.list.ptr[i]));
+    for (uint32_t i = 0; expr->kind == MS_E_MAP && i < expr->u.map.len; i++) {
+      out = join(out, join(classify(pass, expr->u.map.ptr[i].key), classify(pass, expr->u.map.ptr[i].value)));
+    }
+    return out;
+  }
   if (expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER) return classify_place(pass, expr);
   if (ms_own_is_try(expr)) return classify(pass, expr->u.bin.left);
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR &&
@@ -292,7 +339,11 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
                             const Reached *found) {
   const MsParams params = func->params;
   const uint64_t declared = declared_mask(pass, func, method), holds = declared & ~MS_RESULT_BORROWED;
-  if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
+  /* A result that holds borrows without being one (`List[&T]`, a record with a `&` field) is a new value. */
+  const MsTypeRef *made = func->result;
+  const bool wraps = made != NULL && (ms_own_type_named(pass->program, made, "Nullable") || ms_own_type_named(pass->program, made, "Result"));
+  const bool carries = made != NULL && !made->is_ref && !(wraps && ms_own_written_ok_is_ref(pass->program, made));
+  if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0 && !(carries && found->known && found->all.mask == 0)) {
     ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
     return;
   }
@@ -328,6 +379,12 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
                    "into the result; keep only parts of the held argument in the result, or return a new value built from them");
     return;
   }
+  if ((declared & MS_RESULT_BORROWED) != 0 && carries && reached.all.owned) {
+    ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
+                   "the result keeps a borrow of a value this function owns, and that value is gone when the function returns; "
+                   "borrow from a `hold` parameter, or return values the result owns");
+    return;
+  }
   if ((declared & MS_RESULT_BORROWED) != 0 && (used & holds) == 0) {
     ms_own_reportf(pass->program, module, pos, MS_CHECK_TYPE,
                    "a `&` result must be a part of a `hold` argument, but this body returns a new value; "
@@ -358,7 +415,8 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   pass->captures = ms_bind_captures(pass->facts, expr);
   MsExprPtrList values = collect_returns(pass, params, expr->u.lambda.body);
   uint64_t used = 0;
-  for (size_t i = 0; i < values.len; i++) used |= values.ptr[i]->kind == MS_E_CALL ? 0 : classify(pass, values.ptr[i]).mask;
+  /* A call's result is a new value, unless it is one that holds borrows of what it was given. */
+  for (size_t i = 0; i < values.len; i++) used |= values.ptr[i]->kind == MS_E_CALL && !holds_borrows(pass, values.ptr[i]) ? 0 : classify(pass, values.ptr[i]).mask;
   ms_expr_ptr_list_free(&values);
   ms_bind_id_list_free(&pass->captures);
   pass->lambda = outer;

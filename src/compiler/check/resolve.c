@@ -206,10 +206,22 @@ void ms_check_flush_pending_bounds(MsCheckProgram *program) {
   program->pending_defaults.len = 0;
 }
 
+/* A type argument. Written `&T` it is the borrow type, except straight under the `?` or `!` of a signature's own
+ * type: `&T?` as a result or parameter is the `&` of that position, not a stored borrow. */
+static MsTy resolver_argument(Resolver *resolver, const MsTypeRef *arg, bool position) {
+  const uint32_t depth = resolver->arg_depth;
+  resolver->arg_depth = position ? depth : depth + 1;
+  const MsTy ty = resolver_type(resolver, arg);
+  resolver->arg_depth = depth;
+  return arg->is_ref && !position && ty != MS_TY_NONE ? ms_ty_ref(&resolver->program->types, resolver->program->names, ty) : ty;
+}
+
 static MsTy apply(Resolver *resolver, MsTy base, const MsTypeRef *type) {
   MsTyList args = {0};
-  for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_type(resolver, type->args.ptr[i]));
   MsCheckProgram *program = resolver->program;
+  const MsBuiltin outer = ms_ty_builtin(&program->types, base);
+  const bool position = resolver->arg_depth == 0 && !resolver->stored && (outer == MS_BUILTIN_Nullable || outer == MS_BUILTIN_Result);
+  for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_argument(resolver, type->args.ptr[i], position));
   const uint32_t at = ms_ty_row(&program->types, base)->def;
   const MsDef *def = at == 0 ? NULL : ms_defs_get(&program->defs, at);
   const size_t arity = def == NULL ? 0 : def->variables.len;
@@ -316,7 +328,7 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
       return alias->ty;
     }
     MsTyList args = {0};
-    for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_type(resolver, type->args.ptr[i]));
+    for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_argument(resolver, type->args.ptr[i], false));
     MsTy res = MS_TY_NONE;
     if (args.len == alias->var_count) res = ms_ty_subst(&program->types, alias->ty, program->symbol_vars.ptr + alias->var_at, args.ptr, args.len);
     else if (resolver->report) {
@@ -359,7 +371,9 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
         break;
       }
     }
-    const MsTy ty = p->ty != NULL ? resolver_type(resolver, p->ty) : MS_TY_NONE;
+    MsTy ty = p->ty != NULL ? resolver_type(resolver, p->ty) : MS_TY_NONE;
+    /* A field or case payload written `&T` keeps a borrow. */
+    if (resolver->stored && ty != MS_TY_NONE && p->ty->is_ref) ty = ms_ty_ref(&resolver->program->types, resolver->program->names, ty);
     const uint8_t flags = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
     ms_ty_param_list_push(out, (MsTyParam){.name = p->name, .ty = ty, .flags = ms_ty_param_flags(&resolver->program->types, flags, ty)});
   }
@@ -594,14 +608,18 @@ static void resolve_symbol(Resolver *resolver, MsSymbol *symbol) {
   case MS_D_TYPE: {
     const bool prev_arr = resolver->allow_c_array;
     resolver->allow_c_array = decl->u.type.external;
+    resolver->stored = true;
     resolver_params(resolver, decl->u.type.fields, &def->fields);
+    resolver->stored = false;
     resolver->allow_c_array = prev_arr;
     break;
   }
   case MS_D_ENUM:
     for (uint32_t i = 0; i < decl->u.enumeration.cases.len; i++) {
       MsTyCase c = {.name = decl->u.enumeration.cases.ptr[i]->name};
+      resolver->stored = true;
       resolver_params(resolver, decl->u.enumeration.cases.ptr[i]->fields, &c.fields);
+      resolver->stored = false;
       ms_ty_case_list_push(&def->cases, c);
     }
     break;

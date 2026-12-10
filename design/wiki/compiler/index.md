@@ -9,6 +9,7 @@ Checking, ownership, MIR, optimizer, LLVM and Cranelift emission, build caches, 
 - [ownership-moves-and-copies.md](ownership-moves-and-copies.md): one owner, moves over hidden copies, drop elaboration, per-module ownership.
 - [ownership-views-and-borrows.md](ownership-views-and-borrows.md): views, borrowing natives, `get_or`, argument pinning.
 - [a-borrow-result-is-an-address-read-from-the-signature.md](a-borrow-result-is-an-address-read-from-the-signature.md): `&T` results are addresses; readers, `ptr.of`, live cells.
+- [a-stored-borrow-is-a-pointer-to-its-owner.md](a-stored-borrow-is-a-pointer-to-its-owner.md): `&T` in a type is `Ref[T]`, a pointer; holder rules; by-address lowering.
 - [lowering-borrows-what-the-checker-already-holds-as-a-borrow.md](lowering-borrows-what-the-checker-already-holds-as-a-borrow.md): lowering reuses checker borrow facts.
 - [mir-design.md](mir-design.md): language logic lives in MIR; glue, ops, layouts, evaluation order.
 - [mir-optimizer.md](mir-optimizer.md): checked arithmetic, parallel passes, inlining, unwinding-flag facts.

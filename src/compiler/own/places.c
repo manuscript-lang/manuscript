@@ -113,3 +113,36 @@ bool ms_own_call_takes_receiver(const MsCheckProgram *program, const MsFacts *fa
   return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM) && dies &&
          ms_own_call_answers(program, ms_facts_call(facts, call->id), &whole, &payload, &local) && payload && !whole;
 }
+
+/* The first step of the place `place` that reads through a stored borrow (`holder.big`, `refs[0]`), or NULL. A
+ * stored borrow only reads what it points at, so a change that reaches through one is refused. `whole` counts
+ * `place` itself, for a change made in place; an assignment to it replaces the borrow instead. */
+const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *place, bool whole) {
+  for (const MsExpr *at = place; at != NULL;) {
+    if ((whole || at != place) && ms_facts_conversion_of(facts, at->id, MS_CONV_DEREF) != NULL) return at;
+    MsExpr *left = NULL, *index = NULL;
+    if (at->kind == MS_E_MEMBER) at = at->u.member.left;
+    else if (ms_expr_index(at, &left, &index)) at = left;
+    else break;
+  }
+  return NULL;
+}
+
+typedef struct Span { uint32_t from, to; bool found; } Span;
+
+static void span_reach(void *ctx, const MsExpr *expr) { Span *span = ctx; if (expr->pos.offset > span->to) span->to = expr->pos.offset; }
+static void span_reach_stmt(void *ctx, const MsStmt *stmt) { Span *span = ctx; if (stmt->pos.offset > span->to) span->to = stmt->pos.offset; }
+
+static void span_loop(void *ctx, const MsStmt *stmt) {
+  Span *span = ctx;
+  if (span->found || (stmt->kind != MS_S_FOR && stmt->kind != MS_S_WHILE) || stmt->pos.offset > span->from) return;
+  Span reach = {.to = 0};
+  ms_walk_stmt(&(MsVisitor){.ctx = &reach, .stmt = span_reach_stmt, .expr = span_reach}, stmt);
+  span->found = reach.to >= span->to;
+}
+
+bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to) {
+  Span span = {.from = from, .to = to};
+  ms_walk_block(&(MsVisitor){.ctx = &span, .stmt = span_loop}, body);
+  return span.found;
+}

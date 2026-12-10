@@ -93,6 +93,14 @@ static inline MS_NODISCARD bool ms_check_unify(const MsTyTable *types, MsTy patt
   return ms_check_unify_ext(types, pattern, actual, vars, count, bound, false);
 }
 
+/* Whether everything `contract` asks for only reads the value: it has operations, and none answers a new value of
+ * the implementing type. A borrow `&T` meets such a contract when `T` does. */
+bool ms_check_contract_only_reads(MsCheckProgram *program, MsTy contract);
+
+/* As `ms_check_unify`, for the receiver a method is declared on: `List[&T]` is only a list whose elements are
+ * written as borrows, so a `List[String]` finds the methods of `List[T]` alone. */
+MS_NODISCARD bool ms_check_unify_receiver(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count, MsTy *bound);
+
 /* Whether `receiver` satisfies `contract`: it is the contract, a type variable bounded by it, a member of a
  * type set, a built-in comparable, or supplies every operation by its own methods. */
 MS_NODISCARD bool ms_check_implements(MsCheckProgram *program, MsTy receiver, MsTy contract);

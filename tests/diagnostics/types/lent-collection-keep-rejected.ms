@@ -14,7 +14,7 @@ fn kept_keys(hold m &Map[String, Int]) &List[String] {
 	return m.keys()
 }
 
-fn kept_values(hold m &Map[String, Int]) &List[Int] {
+fn kept_values(hold m &Map[String, Int]) &List[&Int] {
 	return m.values()
 }
 
@@ -25,6 +25,6 @@ fn mutate_while_used(m &Map[String, Int]) UInt {
 	return names.length()
 }
 // expect-error: MS3000 10:32 `slice` borrows `xs`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 14:14 `keys` borrows `m`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 18:14 `values` borrows `m`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 14:14 `keys` returns a reference into `m`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 18:14 `values` returns a reference into `m`, which this position would keep; use it in place, or `move` the owner instead
 // expect-error: MS3000 24:5 cannot change `table` while `names` borrows it (binding of a part of it, at 23:5); finish using `names` before this, or reorder so the change comes after its last use

@@ -96,9 +96,19 @@ MsTy ms_ty_intern(MsTyTable *table, const MsTyDesc *desc) {
       ms_ty_row(table, desc->args[0])->builtin == (uint8_t)MS_BUILTIN_Nullable) {
     return desc->args[0];
   }
+  if (desc->builtin == MS_BUILTIN_Ref && desc->arg_count == 1) {
+    /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/places.c):
+     * a borrow of one is the view itself. So is the type an invalid one stands for. */
+    if (ms_ty_ref_is_itself(table, desc->args[0])) return desc->args[0];
+  }
   const MsName row = ms_names_intern(&table->keys, pack_key(table, desc));
   if (row == table->rows.len) add_row(table, desc);
   return row;
+}
+
+MsTy ms_ty_ref(MsTyTable *table, MsNames *names, MsTy of) {
+  const MsName ref = ms_names_intern(names, ms_span_of_text("Ref"));
+  return ms_ty_intern(table, &(MsTyDesc){.name = ref, .id = ref, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Ref, .args = &of, .arg_count = 1});
 }
 
 uint8_t ms_ty_param_flags(const MsTyTable *table, uint8_t flags, MsTy ty) {
@@ -304,6 +314,11 @@ static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *ta
     ms_strbuild_append_text(out, wrap ? "(" : "");
     show_node(out, names, table, args[0], show);
     ms_strbuild_append_text(out, wrap ? ")?" : "?");
+    return;
+  }
+  if (ms_ty_is(table, ty, MS_BUILTIN_Ref) && count == 1) {
+    ms_strbuild_append_byte(out, '&');
+    show_node(out, names, table, args[0], show);
     return;
   }
   ms_strbuild_append(out, ms_names_span(names, ms_ty_row(table, ty)->name));
@@ -603,14 +618,21 @@ void ms_check_data_message(const MsCheckProgram *program, MsTy ty, MsDataReason 
 
 static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property);
 
+/* A field or payload written as a borrow copies as that borrow when its record is cloned: the copy is the same
+ * record type, looking at the same value. */
+static bool part_has(MsCheckProgram *program, MsTy part, MsProperty prop) {
+  if (prop == MS_PROPERTY_CLONABLE && ms_ty_unref(&program->types, part) != part) return true;
+  return property_in(program, part, prop);
+}
+
 static bool parts_have(MsCheckProgram *program, MsTy ty, MsProperty prop) {
   const MsDef *def = ms_check_def_of(program, ty);
   for (size_t i = 0; def != NULL && i < def->fields.len; i++) {
-    if (!property_in(program, ms_check_part_type(program, ty, def, def->fields.ptr[i].ty), prop)) return false;
+    if (!part_has(program, ms_check_part_type(program, ty, def, def->fields.ptr[i].ty), prop)) return false;
   }
   for (size_t i = 0; def != NULL && i < def->cases.len; i++) {
     for (size_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
-      if (!property_in(program, ms_check_part_type(program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), prop)) return false;
+      if (!part_has(program, ms_check_part_type(program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), prop)) return false;
     }
   }
   return true;
@@ -640,6 +662,7 @@ static bool declares_clone(MsCheckProgram *program, MsTy ty) {
 
 static bool look_record_within(const MsCheckProgram *program, MsTy ty, int depth) {
   if (depth > 8) return false;
+  if (ms_ty_is(&program->types, ty, MS_BUILTIN_Ref)) return true; /* a stored borrow, wherever it is written */
   for (size_t i = 0; i < ms_ty_arg_count(&program->types, ty); i++) {
     if (look_record_within(program, ms_ty_args(&program->types, ty)[i], depth + 1)) return true;
   }
@@ -729,6 +752,10 @@ static const MsPropertyKey *find_key(const MsPropertyKeyList *list, MsTy ty, MsP
 
 static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
   if (ms_ty_is_invalid(&program->types, ty) || ty == MS_TY_NONE) return true;
+  /* A borrow reads the value it borrows, so it compares and hashes as that value. It makes no copy of it: a list
+   * of borrows is cloned by the method that copies each value (`List[&T].clone()`). */
+  const MsTy borrowed = ms_ty_unref(&program->types, ty);
+  if (borrowed != ty) return (property == MS_PROPERTY_EQUAL || property == MS_PROPERTY_HASHABLE) && property_in(program, borrowed, property);
   if (property == MS_PROPERTY_DATA) {
     MsStrBuild path = ms_strbuild_new();
     MsDataReason reason;

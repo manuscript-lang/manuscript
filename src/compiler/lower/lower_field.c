@@ -74,12 +74,19 @@ bool fn_try_place_changeable(LowerFn *fn, const MsExpr *place) {
   return base != NULL && base->kind == MS_E_UNARY && base->op == MS_U_TRY && fn_try_place_changeable(fn, base->u.bin.left);
 }
 
+/* Whether `expr` reads through a stored borrow here: what it names lives at the borrow's address, not in the
+ * record or list the expression is written on (`fn_stored_place_address`). */
+static bool through_borrow(LowerFn *fn, const MsExpr *expr) {
+  const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
+  return read != NULL && fn_ty_data(fn, fn_type(fn, read->from))->kind == MK_REF;
+}
+
 static bool field_path(LowerFn *fn, const MsExpr *place, const MsExpr **fields, uint32_t *count, const MsExpr **root, bool allow_elem_root) {
   const MsExpr *chain[FIELD_PATH_MAX], *at = place;
   uint32_t len = 0;
   for (;;) {
     const MsRef *ref = at->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, at->id) : NULL;
-    if (ref == NULL || ref->kind != MS_REF_FIELD || len == FIELD_PATH_MAX) return false;
+    if (ref == NULL || ref->kind != MS_REF_FIELD || len == FIELD_PATH_MAX || through_borrow(fn, at) || through_borrow(fn, at->u.member.left)) return false;
     chain[len++] = at;
     const MsExpr *base = at->u.member.left;
     MirVar var; MirValue slot; MirTy ty; MsExpr *ctr = NULL, *key = NULL;
@@ -102,7 +109,10 @@ static bool read_path(LowerFn *fn, const MsExpr **fields, uint32_t count, MirVal
   for (uint32_t i = 0; i < count; i++) {
     const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, values[i]));
     if (data->kind != MK_TYPE) return false;
-    values[i + 1] = mir_b_type_get(&fn->b, values[i], data->id, ms_facts_ref(fn->facts, fields[i]->id)->index, fn_node_ty(fn, fields[i]->id));
+    const uint32_t at = ms_facts_ref(fn->facts, fields[i]->id)->index;
+    const MirTy held = fn->cx->module->type_defs.ptr[data->id].fields[at].ty;
+    values[i + 1] = mir_b_type_get(&fn->b, values[i], data->id, at, held);
+    if (fn_ty_data(fn, held)->kind == MK_REF) values[i + 1] = mir_b_load(&fn->b, values[i + 1], fn_ty_data(fn, held)->elem); /* a borrow field: the value behind it */
   }
   return true;
 }
@@ -223,7 +233,7 @@ static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value)
   mir_b_disown(&fn->b, slot);
   const MirValue rec = mir_b_load_or_take(&fn->b, slot, rty, drops);
   const uint32_t id = fn_ty_data(fn, rty)->id;
-  *value = mir_b_type_get(&fn->b, rec, id, ref->index, fn_type(fn, checked));
+  *value = mir_b_type_get(&fn->b, rec, id, ref->index, fn->cx->module->type_defs.ptr[id].fields[ref->index].ty);
   const MirImm mask = fn_close_rest(fn, expr, rec, id, ref->index);
   if (drops) (void)mir_b_emit1(&fn->b, MOP_Release, rec, mask, MIR_NONE);
   return true;
@@ -501,6 +511,7 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
 bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local, bool include_element_field, MirValue *addr) {
   *addr = MIR_NONE;
   if (place == NULL) return false;
+  if (fn_stored_place_address(fn, place, addr)) return true;
   if (list_element_addr(fn, place, addr)) return true;
   MirTy ety = MIR_VOID;
   if (include_closing_local && closing_local(fn, place, addr, &ety)) return true;

@@ -168,6 +168,16 @@ static bool same_bounds(MsCheckProgram *program, MsTy mine, MsTy theirs, const M
   return true;
 }
 
+/* Whether `borrow` is a borrow argument `&T` and `var` a variable no borrow can stand for: one of its bounds asks
+ * for more than reading the value. `List[&T]` and `List[T Clonable]` then never match the same list. */
+static bool borrow_excluded(MsCheckProgram *program, MsTy borrow, MsTy var) {
+  const MsTyTable *types = &program->types;
+  if (ms_ty_unref(types, borrow) == borrow || ms_ty_kind(types, var) != MS_TY_VARIABLE) return false;
+  const MsTyVariable *rec = ms_ty_variable(&program->types, var);
+  for (size_t i = 0; i < rec->bounds.len; i++) if (!ms_check_contract_only_reads(program, rec->bounds.ptr[i])) return true;
+  return false;
+}
+
 static FormRelation relate_forms(MsCheckProgram *program, MsTy mine, const MsMethodEntry *other) {
   const MsTyTable *types = &program->types;
   const MsTy theirs = other->receiver;
@@ -177,9 +187,13 @@ static FormRelation relate_forms(MsCheckProgram *program, MsTy mine, const MsMet
   bool same = true;
   MsTyList from = {0}, to = {0};
   for (size_t i = 0; i < ms_ty_arg_count(types, mine); i++) {
-    const MsTy a = ms_ty_args(types, mine)[i], b = ms_ty_args(types, theirs)[i];
+    MsTy a = ms_ty_args(types, mine)[i], b = ms_ty_args(types, theirs)[i];
+    if (ms_ty_unref(types, a) != a && ms_ty_unref(types, b) != b) { a = ms_ty_unref(types, a); b = ms_ty_unref(types, b); } /* two borrow forms relate as what they borrow */
     if (ms_ty_kind(types, a) == MS_TY_VARIABLE && ms_ty_kind(types, b) == MS_TY_VARIABLE) {
       ms_ty_list_push(&from, a); ms_ty_list_push(&to, b);
+    } else if (borrow_excluded(program, a, b) || borrow_excluded(program, b, a)) {
+      ms_ty_list_free(&from); ms_ty_list_free(&to);
+      return FORM_DISJOINT;
     } else if (a != b) {
       same = false;
       if (!ms_ty_has_variable(types, a) && !ms_ty_has_variable(types, b)) { ms_ty_list_free(&from); ms_ty_list_free(&to); return FORM_DISJOINT; }
@@ -489,7 +503,7 @@ void ms_check_methods(MsCheckProgram *program, uint32_t module) {
 
 /* ---- lookup ---- */
 
-bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count, MsTy *bound, bool tolerant) {
+static bool unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count, MsTy *bound, bool tolerant, bool through) {
   if (tolerant && (ms_ty_is_invalid(types, actual) || ms_ty_is_invalid(types, pattern))) return true;
   for (size_t i = 0; i < count; i++) {
     if (vars[i] != pattern) continue;
@@ -505,21 +519,32 @@ bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const
     return true;
   }
   if (!ms_ty_has_variable(types, pattern)) return pattern == actual;
+  /* A borrow `&T` against a text or interface, whose borrow is the type itself (`List[&T]` against `List[String]`). */
+  const MsTy held = ms_ty_unref(types, pattern);
+  if (through && held != pattern && ms_ty_unref(types, actual) == actual && ms_ty_ref_is_itself(types, actual)) return unify(types, held, actual, vars, count, bound, tolerant, through);
   const MsTyRow *want = ms_ty_row(types, pattern), *have = ms_ty_row(types, actual);
   if (want->id != have->id || want->kind != have->kind || want->arg_count != have->arg_count ||
       want->param_count != have->param_count || (!tolerant && want->result_ref != have->result_ref)) return false;
   for (uint32_t i = 0; i < want->arg_count; i++) {
-    if (!ms_check_unify_ext(types, ms_ty_args(types, pattern)[i], ms_ty_args(types, actual)[i], vars, count, bound, tolerant)) return false;
+    if (!unify(types, ms_ty_args(types, pattern)[i], ms_ty_args(types, actual)[i], vars, count, bound, tolerant, through)) return false;
   }
   for (uint32_t i = 0; i < want->param_count; i++) {
     const MsTyParam *l = &ms_ty_params(types, pattern)[i], *r = &ms_ty_params(types, actual)[i];
     /* `fn(T)` takes its argument and `fn(Int)` does not record that, since an Int copies: compare the modes the instance has. */
     const uint8_t want_modes = ms_ty_param_flags(types, l->flags, r->ty), have_modes = ms_ty_param_flags(types, r->flags, r->ty);
     if ((!tolerant && (want_modes & ~MS_PARAM_LIFTED) != (have_modes & ~MS_PARAM_LIFTED)) ||
-        !ms_check_unify_ext(types, l->ty, r->ty, vars, count, bound, tolerant)) return false;
+        !unify(types, l->ty, r->ty, vars, count, bound, tolerant, through)) return false;
   }
   if (want->kind != MS_TY_FUNCTION) return true;
-  return (want->result == MS_TY_NONE || have->result == MS_TY_NONE) ? tolerant : ms_check_unify_ext(types, want->result, have->result, vars, count, bound, tolerant);
+  return (want->result == MS_TY_NONE || have->result == MS_TY_NONE) ? tolerant : unify(types, want->result, have->result, vars, count, bound, tolerant, through);
+}
+
+bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count, MsTy *bound, bool tolerant) {
+  return unify(types, pattern, actual, vars, count, bound, tolerant, true);
+}
+
+bool ms_check_unify_receiver(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count, MsTy *bound) {
+  return unify(types, pattern, actual, vars, count, bound, false, false);
 }
 
 bool ms_check_bounds_satisfied(MsCheckProgram *program, const MsTy *vars, size_t count, const MsTy *bound) {
@@ -549,7 +574,7 @@ void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName 
     if (erow->kind != MS_TY_VARIABLE && erow->id != recv_id) continue;
     MsTy stack_bound[MAX_METHOD_VARIABLES], *bound = e->shared > MAX_METHOD_VARIABLES ? ms_alloc_zeroed(e->shared * sizeof *bound) : stack_bound;
     for (uint32_t at = 0; bound == stack_bound && at < e->shared; at++) bound[at] = MS_TY_NONE;
-    if (ms_check_unify(&program->types, e->receiver, receiver, e->variables.ptr, e->shared, bound) &&
+    if (ms_check_unify_receiver(&program->types, e->receiver, receiver, e->variables.ptr, e->shared, bound) &&
         ms_check_bounds_satisfied(program, e->variables.ptr, e->shared, bound)) {
       ms_method_match_list_push(out, (MsMethodMatch){.ty = ms_ty_subst(&program->types, e->ty, e->variables.ptr, bound, e->shared), .entry = e});
     }

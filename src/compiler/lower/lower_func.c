@@ -267,11 +267,17 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
     return MIR_NONE;
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
+  const bool bodied = target->func != NULL && !target->func->external && !target->func->bodiless;
+  bool keeps = bodied && mir_ty_holds_ref(cx->module, lower_type(cx, &subst, ms_ty_result(types, target->ty)));
+  for (uint32_t i = 0; bodied && !keeps && i < count; i++) {
+    keeps = (params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, &subst, params[i].ty));
+  }
   for (uint32_t i = 0; i < count; i++) {
     /* A function that returns the address of a part takes every parameter it does not consume by address. The part
      * is inside a `hold` one, but the check that says so gives up on some bodies (a method of a type set that
      * returns another parameter, issue 8761), and those must keep an address to return. */
-    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0);
+    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0) ||
+                            lower_held_by_address(keeps, params[i].flags);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
@@ -329,11 +335,57 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
 
 /* ---- single-pass prescan (`fn_find_shared`) & shared body setup/finish ---- */
 
-typedef struct BodyScan { LowerFn *fn; const MsExpr *callee, *applied; } BodyScan;
+typedef struct BodyScan { LowerFn *fn; const MsExpr *callee, *applied; bool stored, spread; } BodyScan;
 
 static void mark_changed(LowerFn *fn, const MsExpr *place) {
   const MsRef *ref = fn_name_fact(fn, place != NULL ? fn_place_root(place, true, false) : NULL);
   if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->holds_value[ref->local] |= LF_CHANGED;
+}
+
+/* The local `place` is rooted at is stored as a borrow: it lives in a cell, or names a part by its address. */
+static bool mark_borrow_stored(LowerFn *fn, const MsExpr *place) {
+  const MsExpr *root = fn_place_root(place, true, false);
+  const MsRef *ref = root != NULL ? fn_name_fact(fn, root) : NULL;
+  if (ref != NULL && ref->kind == MS_REF_PARAM) fn_share_owner(fn, root);
+  if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->local >= fn->nvars || (fn->holds_value[ref->local] & LF_BORROW_STORED) != 0) return false;
+  fn->holds_value[ref->local] |= LF_BORROW_STORED;
+  fn_share_owner(fn, root);
+  return true;
+}
+
+static bool local_borrow_stored(const LowerFn *fn, const MsRef *ref, uint32_t offset) {
+  return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_CASE || ref->kind == MS_REF_TYPE) && fn_borrow_stored(fn, ref->local + offset);
+}
+
+/* A name bound to a part of another local, and stored as a borrow, borrows that local in turn: a plain binding,
+ * a loop's item, or the binding of an `if`. */
+static void spread_borrow_stored(void *ctx, const MsStmt *stmt) {
+  BodyScan *scan = ctx;
+  LowerFn *fn = scan->fn;
+  const MsExpr *from = NULL;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
+      local_borrow_stored(fn, ms_facts_ref(fn->facts, stmt->u.bind.pattern->id), 0) && ms_facts_use(fn->facts, stmt->u.bind.value->id) != MS_USE_MOVE) {
+    from = stmt->u.bind.value;
+  } else if (stmt->kind == MS_S_FOR && local_borrow_stored(fn, ms_facts_ref(fn->facts, stmt->id), 0)) {
+    from = stmt->u.each.iter;
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME &&
+             local_borrow_stored(fn, ms_facts_ref(fn->facts, stmt->u.branch.binding->id), 0)) {
+    from = stmt->u.branch.cond;
+  }
+  if (from != NULL && mark_borrow_stored(fn, from)) scan->spread = true;
+}
+
+/* The same for what a `match` arm binds out of its subject. */
+static void spread_borrow_stored_arms(void *ctx, const MsExpr *expr) {
+  BodyScan *scan = ctx;
+  LowerFn *fn = scan->fn;
+  for (uint32_t arm = 0; expr->kind == MS_E_MATCH && arm < expr->u.match.arms.len; arm++) {
+    const MsArm *one = expr->u.match.arms.ptr[arm];
+    const MsRef *ref = ms_facts_ref(fn->facts, one->id);
+    for (uint32_t at = 0; at < one->bindings.len; at++) {
+      if (local_borrow_stored(fn, ref, at) && mark_borrow_stored(fn, expr->u.match.scrutinee)) scan->spread = true;
+    }
+  }
 }
 
 /* A `var` bound to a place call and changed in place aliases the part, so the owners it is held from need addresses. */
@@ -392,6 +444,7 @@ static void find_shared_method(BodyScan *scan, const MsExpr *expr) {
 static void body_scan_expr(void *ctx, const MsExpr *expr) {
   BodyScan *scan = ctx;
   LowerFn *fn = scan->fn;
+  if (ms_facts_conversion_of(fn->facts, expr->id, MS_CONV_REF) != NULL && mark_borrow_stored(fn, expr)) scan->stored = true;
   if (expr->kind == MS_E_NAME) {
     const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
     if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && (fn->holds_value[ref->local] & LF_NARROWED) == 0) {
@@ -404,6 +457,9 @@ static void body_scan_expr(void *ctx, const MsExpr *expr) {
     scan->callee = expr->u.call.callee;
     const MsCall *call = ms_facts_call(fn->facts, expr->id);
     for (uint32_t at = 0; call != NULL && at < call->arg_count; at++) {
+      /* An argument the callee takes by address so that something can keep borrows of it is stored as a borrow. */
+      const MsExpr *held = call->args[at].source == MS_ARG_WRITTEN && fn_held_by_address(fn, expr, call, at) ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+      if (held != NULL && mark_borrow_stored(fn, held)) scan->stored = true;
       const MsExpr *w = (call->args[at].flags & MS_PARAM_VAR) != 0 && call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
       const MsExpr *root = w != NULL ? fn_member_root(w) : NULL;
       mark_changed(fn, w);
@@ -432,8 +488,12 @@ void fn_find_shared(LowerFn *fn, MsStmts body) {
   fn->holds_value = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, uint8_t, (size_t)fn->nvars + 1);
   fn->var_last_store = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MsPos, (size_t)fn->nvars + 1);
   fn->param_writes = fn->param_moves = 0;
-  BodyScan scan = {fn, NULL, NULL};
+  BodyScan scan = {.fn = fn};
   ms_walk_block(&(const MsVisitor){.ctx = &scan, .stmt = body_scan_stmt, .expr = body_scan_expr}, body);
+  for (scan.spread = scan.stored; scan.spread;) {
+    scan.spread = false;
+    ms_walk_block(&(const MsVisitor){.ctx = &scan, .stmt = spread_borrow_stored, .expr = spread_borrow_stored_arms}, body);
+  }
   ms_walk_block(&(const MsVisitor){.ctx = fn, .stmt = share_place_binds}, body);
 }
 
@@ -480,7 +540,8 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
   fn->param_vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
     const MirTy ty = fn_val_ty(fn, values[i]);
-    const bool held_place = fn->place && (params[i].flags & MS_PARAM_MOVE) == 0;
+    /* Held by address: for an address result, or for a result that keeps borrows of it (`lower_held_by_address`). */
+    const bool held_place = (params[i].flags & (MS_PARAM_MOVE | MS_PARAM_VAR)) == 0 && (fn->place || (ty == MIR_PTR && fn_type(fn, params[i].ty) != MIR_PTR));
     if ((params[i].flags & MS_PARAM_VAR) != 0 || held_place) {
       if (i < LOWER_MAX_CLOSING_PARAMS && (held_place || (fn->shared_params >> i & 1u) != 0 || fn_ty_data(fn, fn_type(fn, params[i].ty))->kind == MK_TYPE)) {
         const MirTy slot_ty = fn_type(fn, params[i].ty);

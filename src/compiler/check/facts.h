@@ -82,7 +82,9 @@ typedef enum MsConversionKind {
   MS_CONV_OPTIONAL_WRAP,  /* `T` to `T?` */
   MS_CONV_FUNCTION_VALUE, /* a function or lambda used as a function value */
   MS_CONV_NARROW,         /* a nullable local read as its payload where `v != null` holds: `T?` to `T` */
-  MS_CONV_UINT_INDEX      /* a UInt used as a subscript: the same word read as an Int, where one above Int's maximum faults */
+  MS_CONV_UINT_INDEX,     /* a UInt used as a subscript: the same word read as an Int, where one above Int's maximum faults */
+  MS_CONV_DEREF,          /* a stored borrow read: `&T` to `T`, the value behind the pointer */
+  MS_CONV_REF             /* a place stored as a borrow: `T` to `&T`, the place's address */
 } MsConversionKind;
 
 /* The conversion applied to the expression `node` to give it type `to` (its own type is `from`). */
@@ -168,6 +170,9 @@ static inline MsUse ms_facts_use(const MsFacts *facts, MsNode node) {
 /* The call or conversion recorded for `node`, or NULL. */
 const MsCall *ms_facts_call(const MsFacts *facts, MsNode node);
 const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node);
+/* The conversion of `kind` recorded for `node`, or NULL: a node can carry a read (`MS_CONV_NARROW`,
+ * `MS_CONV_DEREF`) and then what its reader needs. `ms_facts_conversion` answers the last of them. */
+const MsConversion *ms_facts_conversion_of(const MsFacts *facts, MsNode node, MsConversionKind kind);
 /* The closer of the binding site `node`, or NULL when its type is not closed at scope end. */
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node);
 

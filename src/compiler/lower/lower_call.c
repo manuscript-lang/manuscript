@@ -288,6 +288,33 @@ static MirValue arg_special(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   return ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, ty);
 }
 
+/* The modes of argument `index` of `call`. A method's receiver carries its modes on the method, not in the argument list. */
+static uint8_t arg_modes(LowerFn *fn, const MsCall *call, uint32_t index) {
+  const MsMethodEntry *method = call->callee.kind == MS_REF_METHOD && index == 0 ? ms_check_method_at(fn->cx->program, call->callee.decl.module, call->callee.decl.node) : NULL;
+  return method == NULL ? call->args[index].flags
+                        : (uint8_t)((method->source->holding ? MS_PARAM_HOLD : 0) | (method->source->consuming ? MS_PARAM_MOVE : 0) | (method->source->mutating ? MS_PARAM_VAR : 0));
+}
+
+/* Whether the function or method `call` names takes argument `index` by address (`lower_held_by_address`). */
+bool fn_held_by_address(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t index) {
+  const MsTyTable *types = &fn->cx->program->types;
+  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->callee_ty == MS_TY_NONE ||
+      ms_ty_kind(types, call->callee_ty) != MS_TY_FUNCTION) return false;
+  const MsFunc *func = ms_own_find_func(fn->cx->program, &call->callee);
+  const uint8_t flags = arg_modes(fn, call, index);
+  if (func == NULL || func->external || func->bodiless || !lower_held_by_address(true, flags)) return false;
+  const MsTy callee = fn_subst(fn, call->callee_ty), result = ms_ty_result(types, callee);
+  if (result != MS_TY_NONE && mir_ty_holds_ref(fn->cx->module, fn_type(fn, result))) return true;
+  const uint32_t declared = (uint32_t)ms_ty_param_count(types, callee), receivers = call->arg_count - declared;
+  for (uint32_t at = 0; at < call->arg_count && declared <= call->arg_count; at++) {
+    if ((arg_modes(fn, call, at) & MS_PARAM_VAR) == 0) continue;
+    const MsExpr *receiver = at < receivers && expr->u.call.callee->kind == MS_E_MEMBER ? expr->u.call.callee->u.member.left : NULL;
+    const MsTy ty = at >= receivers ? ms_ty_params(types, callee)[at - receivers].ty : receiver != NULL ? fn_subst(fn, fn_read_type(fn, receiver)) : MS_TY_NONE;
+    if (ty != MS_TY_NONE && mir_ty_holds_ref(fn->cx->module, fn_type(fn, ty))) return true;
+  }
+  return false;
+}
+
 static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirValue *out, VarSlot *slots,
                        uint32_t *nslots, bool receiver_var, bool native, MirValue *held) {
   uint32_t order_buf[LOWER_MAX_ARGS], *order = call->arg_count > LOWER_MAX_ARGS ? MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, uint32_t, call->arg_count) : order_buf;
@@ -321,6 +348,8 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       out[index] = written != NULL ? fn_var_slot(fn, written, &slots[*nslots], slots, *nslots) : MIR_NONE;
       *nslots += written != NULL;
       if (out[index] != MIR_NONE && written != NULL && slots[*nslots - 1].record == MIR_NONE && !slots[*nslots - 1].in_place && !fn_lend_writeback(fn, &slots[*nslots - 1])) return false;
+    } else if (is_wr && written != NULL && fn_held_by_address(fn, expr, call, index)) {
+      if (!fn_held_argument(fn, call, index, written, &out[index])) return false;
     } else if (is_wr) {
       const LowerWant want = fn_arg_moves(fn, expr, call, index, written) ? LW_MOVE : LW_BORROW;
       const MirTy saved_hint = fn->hint;
@@ -430,10 +459,20 @@ uint32_t fn_target_instance(LowerFn *fn, const MsExpr *expr, const MsCall *call,
 static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsExpr *callee = fn_call_callee(expr);
   if (callee->kind != MS_E_MEMBER || call->arg_count == 0) return fn_fail_val(fn, "an interface operation needs an interface receiver");
-  const MsTy receiver = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
+  const MsTyTable *types = &fn->cx->program->types;
+  const MsTy borrow = fn_subst(fn, fn_read_type(fn, callee->u.member.left)), receiver = ms_ty_unref(types, borrow);
   MsTy written[16] = {0};
   const uint32_t nwritten = expr->u.call.args.len < 16 ? (uint32_t)expr->u.call.args.len : 16;
-  for (uint32_t at = 0; at < nwritten; at++) written[at] = fn_subst(fn, fn_read_type(fn, expr->u.call.args.ptr[at].value));
+  for (uint32_t at = 0; at < nwritten; at++) written[at] = ms_ty_unref(types, fn_subst(fn, fn_read_type(fn, expr->u.call.args.ptr[at].value)));
+  MirValue read[LOWER_MAX_ARGS];
+  if (receiver != borrow && call->arg_count <= LOWER_MAX_ARGS) {
+    /* A type parameter that stands for a borrow: the operation is the borrowed value's, read through each borrow. */
+    for (uint32_t at = 0; at < call->arg_count; at++) {
+      const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, args[at]));
+      read[at] = d->kind == MK_REF ? mir_b_load(&fn->b, args[at], d->elem) : args[at];
+    }
+    args = read;
+  }
   const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, written, nwritten, fn_subst(fn, call->callee_ty), false);
   if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) {
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);

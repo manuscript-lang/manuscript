@@ -39,7 +39,8 @@ typedef struct LowerSubst { const MsTy *vars, *args; size_t count; } LowerSubst;
 
 /* `LowerFn.shared` states (`SHARED`, `PLAIN`, `BORROWED`) and `holds_value` bitflags. */
 enum { LOWER_SHARED = 1, LOWER_SHARED_PLAIN = 2, LOWER_SHARED_BORROWED = 3 };
-enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4, LF_CHANGED = 8 /* changed in place: a `var` call, a `var` argument or a store into a part */ };
+enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4, LF_CHANGED = 8 /* changed in place: a `var` call, a `var` argument or a store into a part */,
+       LF_BORROW_STORED = 16 /* stored somewhere as a borrow, so the name needs the address of what it names */ };
 enum { LOWER_CLOSE_OPERAND = 0, LOWER_CLOSE_BASE = 1, LOWER_CLOSE_INDEXED = 2 };
 enum { LOWER_MAX_CLOSING_PARAMS = 32, LOWER_MAX_ARGS = 64 };
 
@@ -436,7 +437,22 @@ bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee);
 MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr);
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
-MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value);
+MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop);
+static inline MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) { return fn_convert_until(fn, expr, value, NULL); }
+/* Whether a function with a body takes a parameter with `flags` by address because something outlives the call
+ * and keeps stored borrows (`keeps`): its result, or what the caller passes for a `var` parameter. A `hold` parameter
+ * is what those borrows point into, so the callee needs where the caller keeps it. Read from the signature alone, so
+ * the caller and the callee agree. */
+static inline bool lower_held_by_address(bool keeps, uint8_t flags) {
+  return keeps && (flags & MS_PARAM_HOLD) != 0 && (flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0;
+}
+/* Whether the function or method `call` names takes argument `index` by address (`lower_held_by_address`). */
+bool fn_held_by_address(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t index);
+/* The address of a place reached through a stored borrow (`vs[0]`, `holder.big`) or a field path from one: the
+ * borrow is that address. False when `place` is no such path. */
+bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr);
+/* The conversion of `kind` the checker recorded on `expr`, or NULL. */
+const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind);
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr);
 bool fn_for(LowerFn *fn, const MsStmt *stmt);
 MirValue fn_text(LowerFn *fn, const MsExpr *expr);
@@ -557,7 +573,16 @@ static inline MirTy fn_type(LowerFn *fn, MsTy ty) { return lower_type(fn->cx, &f
 static inline MsTy fn_node_checked(const LowerFn *fn, MsNode id) { return fn_subst(fn, ms_facts_type(fn->facts, id)); }
 static inline MirTy fn_node_ty(LowerFn *fn, MsNode id) { return fn_type(fn, ms_facts_type(fn->facts, id)); }
 static inline MirLoc fn_loc(const LowerFn *fn, MsPos pos) { return (MirLoc){fn->file, pos.line, pos.column, fn->b.loc.scope}; }
-static inline bool fn_is_last(const LowerFn *fn, MsNode id) { return fn->facts->last != NULL && fn->facts->last[id] != 0; }
+/* Whether the name at `id` is its owner's last use, so the value can leave it there. A local stored somewhere as a
+ * borrow keeps its value to the end of its scope: what borrows it may be used after the owner's last use. */
+static inline bool fn_borrow_stored(const LowerFn *fn, uint32_t local) {
+  return fn->holds_value != NULL && local < fn->nvars && (fn->holds_value[local] & LF_BORROW_STORED) != 0;
+}
+static inline bool fn_is_last(const LowerFn *fn, MsNode id) {
+  if (fn->facts->last == NULL || fn->facts->last[id] == 0) return false;
+  const MsRef *ref = ms_facts_ref(fn->facts, id);
+  return ref == NULL || ref->kind != MS_REF_LOCAL || !fn_borrow_stored(fn, ref->local);
+}
 static inline bool fn_is_narrowed(const LowerFn *fn, const MsExpr *e) { return fn_read_type(fn, e) != ms_facts_type(fn->facts, e->id); }
 static inline bool fn_can_try_opt(const LowerFn *fn) { return fn_ty_data(fn, fn->ret)->is_opt || fn->ret == MIR_VOID || fn->decl_void; }
 static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_out) {
@@ -678,6 +703,15 @@ static inline MirValue lower_opt_view_at(MirBuilder *b, MirValue addr, MirTy opt
   const LowerPick pick = lower_pick_begin(b, mir_b_ptr_is_null(b, addr), opt, MM_BORROW);
   lower_pick_else(b, &pick, mir_b_opt_none(b, opt));
   return lower_pick_end(b, &pick, mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
+}
+/* A nullable view of the value a nullable borrow points at. */
+static inline MirValue lower_opt_view_through(MirBuilder *b, MirValue held, MirTy opt) {
+  const MirTy elem = mir_ty_data(b->module, opt)->elem, ref = mir_ty_data(b->module, mir_b_ty(b, held))->elem;
+  const LowerPick pick = lower_pick_begin(b, mir_b_opt_is_some(b, held), opt, MM_BORROW);
+  const MirValue addr = mir_b_emit1(b, MOP_Conv, mir_b_opt_get(b, held, ref), mir_imm_none(), MIR_PTR);
+  lower_pick_else(b, &pick, mir_ty_opt_boxed(b->module, elem) ? mir_b_emit1(b, MOP_Conv, addr, mir_imm_none(), opt)
+                                                               : mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
+  return lower_pick_end(b, &pick, mir_b_opt_none(b, opt));
 }
 static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail_when_true, bool cold) {
   const MirBlock fail = mir_b_new_block(b), pass = mir_b_new_block(b);

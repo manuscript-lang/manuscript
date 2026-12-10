@@ -155,7 +155,7 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_ANY: return true;                   case MT_NO_RES: return false;
   case MT_VOID: return t == MIR_VOID;         case MT_BOOL: return t == MIR_BOOL;
   case MT_INT: return t == MIR_INT;           case MT_UINT64: return t == MIR_UINT64;
-  case MT_STR: return t == MIR_STR;           case MT_PTR: return t == MIR_PTR || mvt_kind(c, t) == MK_ARRAY; /* an array is the address of its storage */
+  case MT_STR: return t == MIR_STR;           case MT_PTR: return t == MIR_PTR || mvt_kind(c, t) == MK_ARRAY || mvt_kind(c, t) == MK_REF; /* an array is the address of its storage, a stored borrow the address of its value */
   case MT_DROP: return mvt_drop(c, t);
   case MT_ANY_INT: return mvt_is_int(c, t);   case MT_ANY_FLT: return mvt_is_float(c, t);
   case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
@@ -309,7 +309,8 @@ static const char *mvt_custom(const MvtCx *c) {
                ((from == MIR_PTR && mvt_opt_elem(c, c->res, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)) ||
                 (c->res == MIR_PTR && mvt_opt_elem(c, from, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)));
     bool ok = c->has_res && ((mvt_is_int(c, from) && mvt_is_int(c, c->res)) || (mvt_is_float(c, from) && mvt_is_float(c, c->res)) ||
-                             (from == MIR_PTR && (c->res == MIR_UINT64 || mvt_kind(c, c->res) == MK_FN)) || opt);
+                             (from == MIR_PTR && (c->res == MIR_UINT64 || mvt_kind(c, c->res) == MK_FN || mvt_kind(c, c->res) == MK_REF)) ||
+                             (c->res == MIR_PTR && mvt_kind(c, from) == MK_REF) || opt);
     return mvt_want(ok, "conv takes matching int/float kinds or ptr/opt conversions");
   }
   case MOP_Slot: MVT_TRY(mvt_arity(c, 0));
@@ -319,7 +320,7 @@ static const char *mvt_custom(const MvtCx *c) {
     if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }
     MirTy t = mvt_t(c, 0);
     MirTyKind k = mvt_kind(c, t);
-    bool id = t == MIR_BOOL || k == MK_PTR || k == MK_OBJ || k == MK_IFACE || k == MK_FN;
+    bool id = t == MIR_BOOL || k == MK_PTR || k == MK_REF || k == MK_OBJ || k == MK_IFACE || k == MK_FN;
     return mvt_want(t == mvt_t(c, 1) && (mvt_is_int(c, t) || (id && (im->a == MCC_EQ || im->a == MCC_NE))) && mvt_res_is(c, MIR_BOOL),
                     "bad icmp");
   }

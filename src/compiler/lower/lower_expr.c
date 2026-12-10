@@ -146,7 +146,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   if (data->kind != MK_TYPE) return fn_fail_val(fn, "a field is read from a record (found MIR kind %d)", (int)data->kind);
   if (fn->cx->module->type_defs.ptr[data->id].c_union) return fn_c_union_get(fn, base, fn_node_ty(fn, expr->id));
   const MirValue field = fn_emit1(fn, MOP_TypeGet, base, mir_imm_field(data->id, ref->index),
-                                  late.kind == MS_REF_FIELD ? fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty : fn_node_ty(fn, expr->id));
+                                  fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty);
   const bool taken_at_last = taking && (fn_is_last(fn, expr->id) || left->kind == MS_E_CALL || left->kind == MS_E_BINARY);
   const bool moves = fn->placing_member != expr && (ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || taken_at_last) && (leaves || fn_val_drops(fn, field) || ms_check_holds_resource(fn->cx->program, member_ty));
   if (moves && !leaves && fn_move_field(fn, expr, ref->index)) return fn_val_drops(fn, field) ? fn_move_out(fn, field, fn_val_ty(fn, field)) : field;
@@ -269,6 +269,10 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   MirValue obj;
   if (fn_object_binary(fn, op, left, right, &obj)) return obj;
   const uint8_t kind = fn_ty_data(fn, operand)->kind;
+  if (kind == MK_REF) { /* two stored borrows compare as the values behind them */
+    const MirTy held = fn_ty_data(fn, operand)->elem;
+    return fn_compare_values(fn, op, mir_b_load(&fn->b, left, held), mir_b_load(&fn->b, right, held));
+  }
   if (kind == MK_ARRAY && (op == MS_B_EQ || op == MS_B_NE)) {
     const MirValue same = fn_array_equal(fn, left, right, operand);
     return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
@@ -490,12 +494,16 @@ static MirValue lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const bool entry_read = want == LW_BORROW && !moving && named->kind == MS_E_CALL && ms_own_native_get(fn->cx->program, fn->facts, named) == MS_NATIVE_GET_MAP &&
                           ms_ty_arg_count(&fn->cx->program->types, ms_facts_type(fn->facts, named->id)) == 1;
   const MirValue entry = entry_read ? fn_map_entry_view(fn, named) : MIR_NONE;
-  const MirValue left = entry != MIR_NONE ? entry : fn_expr(fn, named, moving ? LW_MOVE : LW_BORROW);
+  MirValue left = entry != MIR_NONE ? entry : fn_expr(fn, named, moving ? LW_MOVE : LW_BORROW);
   if (left == MIR_NONE || result_ty == MIR_VOID) return MIR_NONE;
+  /* A nullable borrow with a plain default: read the value the borrow points at, which this never owns. */
+  const bool through = fn_ty_data(fn, fn_ty_data(fn, fn_val_ty(fn, left))->elem)->kind == MK_REF && fn_ty_data(fn, result_ty)->kind != MK_REF &&
+                       result_ty != fn_val_ty(fn, left);
+  if (through) left = lower_opt_view_through(&fn->b, left, mir_ty_opt(fn->cx->module, result_ty));
   const MirTy opt_ty = fn_val_ty(fn, left);
-  const bool fresh_left = entry == MIR_NONE && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left)));
+  const bool fresh_left = entry == MIR_NONE && !through && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left)));
   const bool place = named->kind == MS_E_NAME || named->kind == MS_E_MEMBER || named->kind == MS_E_INDEX;
-  const bool owns = (fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) || (!place && named->kind != MS_E_CALL && fresh_left);
+  const bool owns = !through && ((fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) || (!place && named->kind != MS_E_CALL && fresh_left));
   const bool view_only = !owns && (fn->or_view == expr || want == LW_BORROW) && never_rhs && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
   if (!owns && !view_only && want == LW_BORROW && !never_rhs && fn_ty_data(fn, opt_ty)->elem == result_ty &&
       fn_drops(fn, result_ty) && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, expr->id))) {
@@ -745,14 +753,82 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   return fn_implicit_clone(fn, value, true);
 }
 
-MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
-  for (uint32_t at = 0; at < fn->npresolved; at++) if (fn->presolved[at].expr == expr) return fn->presolved[at].value;
+/* The value of `expr` before the conversion `stop`, or after them all when `stop` is NULL. */
+static MirValue expr_until(LowerFn *fn, const MsExpr *expr, LowerWant want, const MsConversion *stop) {
   const MirValue made = expr_value(fn, expr, want);
   if (expr->kind == MS_E_CALL || ((expr->kind == MS_E_BINARY || expr->kind == MS_E_UNARY) && fn_made_by_call(fn, made))) fn_unwind_site(fn, made);
   else if (made != MIR_NONE) fn_fault_site(fn, made);
   const MirValue value = take_ownership(fn, expr, made, want);
   fn->read_moves = want == LW_MOVE;
-  const MirValue converted = fn_convert(fn, expr, value);
+  const MirValue converted = fn_convert_until(fn, expr, value, stop);
   fn->read_moves = false;
   return converted;
+}
+
+/* `expr` stored as a borrow (MS_CONV_REF): the address of the place it names. A borrow read out of one store and
+ * put in another is the same address; anything else that is no place only lives for the call it is passed to. */
+static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversion *stored) {
+  const MirTy to = fn_type(fn, stored->to);
+  const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
+  if (read != NULL && fn_type(fn, read->from) == to) return expr_until(fn, expr, LW_BORROW, read);
+  MirValue addr = MIR_NONE;
+  /* A place that holds a nullable the checker knows is present: the borrow is of what it holds. */
+  const MsConversion *narrow = fn_conversion(fn, expr, MS_CONV_NARROW);
+  const MirTyData *held = narrow != NULL && expr->kind != MS_E_CALL && expr->kind != MS_E_BINARY ? fn_ty_data(fn, fn_type(fn, narrow->from)) : NULL;
+  if (held != NULL && held->is_opt && !fn_ty_data(fn, fn_ty_data(fn, to)->elem)->is_opt && fn_mutable_place_address(fn, expr, true, true, &addr)) {
+    addr = mir_b_ptr_alt(&fn->b, addr, held->id, MIR_OPT_SOME, 0);
+  } else if (!fn->failed && !fn_borrow_address(fn, expr, &addr)) {
+    if (fn->failed) return MIR_NONE;
+    /* A name for a part of another value has to give that part's address: a copy made here would not outlive
+     * this statement's turn of a loop. */
+    const MsRef *named = fn_name_fact(fn, fn_place_root(expr, true, false));
+    if (named != NULL && (named->kind == MS_REF_LOCAL || named->kind == MS_REF_PARAM)) {
+      (void)fn_fail(fn, "the borrow stored at %u:%u is of a value with no address here; bind the value it is a part of to a name and borrow from that", expr->pos.line, expr->pos.column);
+      return MIR_NONE;
+    }
+    const MirValue value = expr_until(fn, expr, LW_BORROW, stored);
+    if (value == MIR_NONE) return MIR_NONE;
+    addr = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
+  }
+  if (fn_val_ty(fn, addr) == to) return addr; /* a name bound to a stored borrow is that borrow */
+  if (fn_val_kind(fn, addr) == MK_REF) addr = mir_b_emit1(&fn->b, MOP_Conv, addr, mir_imm_none(), MIR_PTR);
+  return mir_b_emit1(&fn->b, MOP_Conv, addr, mir_imm_none(), to);
+}
+
+bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+  const MsConversion *read = fn_conversion(fn, place, MS_CONV_DEREF);
+  if (read != NULL && fn_ty_data(fn, fn_type(fn, read->from))->kind == MK_REF) {
+    const MirValue held = expr_until(fn, place, LW_BORROW, read);
+    if (held == MIR_NONE) return false;
+    *addr = mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR);
+    return true;
+  }
+  /* An owner that is never changed and has a borrow of it stored: its cell. */
+  const MsRef *owner = place->kind == MS_E_NAME ? fn_name_fact(fn, place) : NULL;
+  if (owner != NULL && owner->kind == MS_REF_LOCAL && owner->local < fn->nvars && fn->closing != NULL && fn->closing[owner->local] != MIR_NONE &&
+      !fn->closing_var[owner->local] && fn_borrow_stored(fn, owner->local)) {
+    *addr = fn->closing[owner->local];
+    return true;
+  }
+  const MsRef *ref = place->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, place->id) : NULL;
+  if (ref == NULL || ref->kind != MS_REF_FIELD) return false;
+  const MirTyData *d = fn_ty_data(fn, fn_type(fn, fn_read_type(fn, place->u.member.left)));
+  if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union || !fn_stored_place_address(fn, place->u.member.left, addr)) return false;
+  *addr = mir_b_ptr_field(&fn->b, *addr, d->id, ref->index);
+  return true;
+}
+
+MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
+  for (uint32_t at = 0; at < fn->npresolved; at++) if (fn->presolved[at].expr == expr) return fn->presolved[at].value;
+  /* Stored as a borrow where the borrow is a pointer here: a borrow of a text or interface is the value itself. */
+  const MsConversion *stored = fn_conversion(fn, expr, MS_CONV_REF);
+  if (stored != NULL && fn_ty_data(fn, fn_type(fn, stored->to))->kind != MK_REF) {
+    const MirValue value = expr_until(fn, expr, LW_BORROW, stored);
+    const uint8_t kind = value != MIR_NONE ? fn_val_kind(fn, value) : MK_VOID;
+    if (value == MIR_NONE || fn_fresh_owner(fn, value)) return value;
+    /* A text or bytes value has a form that owns nothing; an interface value has none, so it is copied. */
+    if (kind == MK_STR || kind == MK_BYTES) return fn_runtime_call(fn, fn_rt_name(fn, kind == MK_STR ? "msrt_string_borrow" : "msrt_bytes_borrow"), &value, 1, fn_val_ty(fn, value));
+    return fn_drops(fn, fn_val_ty(fn, value)) ? fn_clone(fn, value, fn_val_ty(fn, value)) : value;
+  }
+  return stored != NULL ? stored_borrow(fn, expr, stored) : expr_until(fn, expr, want, NULL);
 }

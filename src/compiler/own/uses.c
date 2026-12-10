@@ -142,7 +142,7 @@ static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
 }
 
 static void mark_move(Uses *pass, const MsExpr *expr) {
-  if (expr == NULL) return;
+  if (expr == NULL || ms_facts_conversion_of(pass->facts, expr->id, MS_CONV_REF) != NULL) return; /* stored as a borrow: nothing moves */
   if (ms_own_is_try(expr)) {
     if (ms_own_is_name(expr->u.bin.left) && place_root(pass, expr->u.bin.left)) set_use(pass, expr->id, MS_USE_MOVE);
     return;
@@ -193,7 +193,9 @@ static void visit_call(Uses *pass, const MsExpr *call) {
   if (call->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
       ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone")) {
     const MsExpr *receiver = callee->u.member.left;
-    if (pass->report && ms_own_look_record(pass->program, ms_facts_type(pass->facts, receiver->id))) {
+    /* A `clone` that answers a value with no borrow in it copied what the borrows point at. */
+    if (pass->report && ms_own_look_record(pass->program, ms_facts_type(pass->facts, receiver->id)) &&
+        ms_own_look_record(pass->program, ms_facts_type(pass->facts, call->id))) {
       ms_own_reportf(pass->program, pass->module, call->pos, MS_CHECK_TYPE,
                      "a value with a `&` field looks at another value, so it has no copy of its own; "
                      "read its parts in place, or copy only the part you need, such as its items");
@@ -581,7 +583,8 @@ static void note_reportable(void *ctx, const MsExpr *expr) {
   const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
   if (callee != NULL && expr->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
       ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone") &&
-      ms_own_look_record(pass->program, ms_facts_type(pass->facts, callee->u.member.left->id))) {
+      ms_own_look_record(pass->program, ms_facts_type(pass->facts, callee->u.member.left->id)) &&
+      ms_own_look_record(pass->program, ms_facts_type(pass->facts, expr->id))) {
     pass->dirty = true;
   }
 }

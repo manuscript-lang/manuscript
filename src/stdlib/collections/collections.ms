@@ -412,19 +412,6 @@ fn var List[T Clonable].fill(value T, start, end UInt) Void {
 	self.set(end - 1, value)
 }
 
-// Faults unless [start, end) lies within a list of length `n` and `target` is an index
-// in it.
-fn check_copy_bounds(n, target, start, end UInt) Void {
-	if end < start or end > n {
-		panic(
-			f"List.copy_within: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
-		)
-	}
-	if target > n {
-		panic(f"List.copy_within: target must be between 0 and {n}, found {target}")
-	}
-}
-
 // Copies the elements in [start, end) to begin at index `target`, in place. The
 // list never grows: copying stops at the end of the list. Source bounds must
 // satisfy 0 <= start <= end <= length() and a target must be within 0 through
@@ -877,21 +864,60 @@ export fn flatten[T Clonable](lists &List[List[T]]) List[T] {
 	return out
 }
 
-// Internal: reverses the elements of `items` in [start, end) in place, for `rotate`.
-fn reverse_span[T](var items List[T], start, end UInt) Void {
-	var low = start
-	var high = end - 1
-
-	while low < high {
-		items.swap(low, high)
-		low += 1
-		high -= 1
-	}
-}
-
-import msrt_list_distinct, msrt_list_join_fast from "@std/internal/collections.ms"
+import (
+	check_copy_bounds, msrt_list_distinct, msrt_list_join_fast, reverse_span
+) from "@std/internal/collections.ms"
 
 // The integer types a range counts over.
 type RangeInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64
 // The built-in integer and float types: the element types `sum` adds.
 export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float | Float32
+
+// ---- a list of borrows ----
+// `List[&T]` holds borrows of values that something else owns (`map.values()`). It reads
+// like a `List[T]`. The operations below are the ones that build a new list or value:
+// those that keep elements keep the same borrows, and `clone()` copies the values.
+
+// Returns a list that owns a deep copy of each borrowed value.
+fn List[&T Clonable].clone() List[T] {
+	return self.map(item => item.clone())
+}
+
+// Adds the borrowed values from left to right, as `List[T].sum()` does.
+fn List[&T Numeric].sum() T {
+	var total T = 0
+	for x in self {
+		total += x
+	}
+	return total
+}
+
+// Returns the borrows for which `predicate` is true, in their original order. No value
+// is copied.
+fn hold List[&T].filter(predicate fn(&T) Bool) List[&T] {
+	var out List[&T] = []
+	for item in self {
+		if predicate(item) { out.append(item) }
+	}
+	return out
+}
+
+// Appends the borrows `other` holds, in order. No value is copied.
+fn var List[&T].extend(other &List[&T]) Void {
+	for item in other {
+		self.append(item)
+	}
+}
+
+// Returns the same borrows ordered by `compare`, stably. No value is copied.
+fn hold List[&T].sorted(compare fn(&T, &T) Int) List[&T] {
+	var out List[&T] = []
+	out.extend(self)
+	out.sort((a, b) => compare(a, b))
+	return out
+}
+
+// Returns the same borrows in ascending natural order, stably. No value is copied.
+fn hold List[&T Comparable].sorted() List[&T] {
+	return self.sorted((a, b) => a.compare(b))
+}

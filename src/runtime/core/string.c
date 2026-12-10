@@ -342,6 +342,11 @@ void msrt_string_trim_by(const MsString *s, bool at_start, bool at_end, MsString
   }
 }
 
+void msrt_string_borrow(const MsString *s, MsString *out) {
+  *out = msrt_string_view_of(ms_string_span(s));
+  if (msrt_string_is_known_ascii(s)) msrt_string_mark_ascii(out);
+}
+
 void msrt_string_trim(const MsString *s, MsString *out) { msrt_string_trim_by(s, true, true, out); }
 void msrt_string_trim_start(const MsString *s, MsString *out) { msrt_string_trim_by(s, true, false, out); }
 void msrt_string_trim_end(const MsString *s, MsString *out) { msrt_string_trim_by(s, false, true, out); }

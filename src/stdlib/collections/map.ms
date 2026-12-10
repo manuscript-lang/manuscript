@@ -1,6 +1,24 @@
+// ms: allow_effect ffi
+
+import (
+	Ptr from "@std/c.ms",
+
+	raw_view from "@std/internal/raw.ms",
+)
+
 // A mutable key-value collection that remembers insertion order. Keys use their
 // `Hashable` implementation to decide equality.
 export extern type Map[T Hashable, U]
+
+// The entry slots a map has, live or removed: the range `msrt_map_key_at` and
+// `msrt_map_value_at` take.
+extern fn msrt_map_slots[K Hashable, V](hold map Map[K, V]) UInt
+
+// Where the key of the entry in `slot` lives, or null when that entry was removed.
+extern fn msrt_map_key_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[K]?
+
+// Where the value of the entry in `slot` lives, or null when that entry was removed.
+extern fn msrt_map_value_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[V]?
 
 // Makes room for `extra` more entries beyond the current length, so adding them does
 // not rehash. The entries are unchanged; `extra` of zero or below does nothing.
@@ -79,9 +97,21 @@ fn var Map[T, U].add_default_from(key T, create fn(&T) U) Void {
 // Removes every entry in place.
 fn var Map[T, U].clear() Void { ... }
 
-// Returns a new list that borrows each key, in insertion order: no key is copied, and
-// the map cannot change until the list's last use. Use `.clone()` to keep the keys.
-fn hold Map[T, U].keys() List[&T] { ... }
+// Returns a list of borrows of the keys, in insertion order: no key is copied, and the
+// map cannot change until the list's last use. `.clone()` gives a `List[T]` that owns
+// copies.
+fn hold Map[T, U].keys() List[&T] {
+	var out List[&T] = []
+
+	for slot in 0..msrt_map_slots(self) {
+		key := msrt_map_key_at(self, slot)
+		if key != null {
+			out.append(raw_view[T](key))
+		}
+	}
+
+	return out
+}
 
 // Calls `operation(key, value)` for each entry in insertion order.
 // A callback that takes `value` as `var` changes it in place, and the receiver must
@@ -189,10 +219,21 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 	return null
 }
 
-// Returns a new list that borrows each value, in insertion order: no value is copied,
-// and the map cannot change until the list's last use. Use `.clone()` to keep the
-// values.
-fn hold Map[T Hashable, U].values() List[&U] { ... }
+// Returns a list of borrows of the values, in insertion order: no value is copied, and
+// the map cannot change until the list's last use. `.clone()` gives a `List[U]` that
+// owns copies.
+fn hold Map[T Hashable, U].values() List[&U] {
+	var out List[&U] = []
+
+	for slot in 0..msrt_map_slots(self) {
+		value := msrt_map_value_at(self, slot)
+		if value != null {
+			out.append(raw_view[U](value))
+		}
+	}
+
+	return out
+}
 
 // Returns a new list of `MapEntry` records in insertion order. Each record holds a copy
 // of its key and value.
@@ -230,7 +271,7 @@ Keeps only the entries for which `keep(key, value)` is true, in place, like `Lis
 Example: `cache.retain((key, hits) => hits > 0)` evicts unused entries.
 */
 fn var Map[T Hashable & Clonable, U].retain(keep fn(&T, &U) Bool) Void {
-	doomed := self.keys().filter(key => not keep(key, self[key]))
+	doomed := self.keys().filter(key => not keep(key, self[key])).clone()
 	for key in doomed {
 		self.remove(key)
 	}
