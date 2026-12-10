@@ -75,7 +75,7 @@ void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
   size_t bytes = 0;
   if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
   uint32_t *offsets = ms_alloc_zeroed(bytes);
-  (void)mir_mem_layout(leaves, offsets);
+  (void)mir_type_layout(cx->layouts, clx_value_type(cx, value), offsets);
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
     if (load) clx_load_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
     else clx_store_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
@@ -124,6 +124,25 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
     const uint32_t off = inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
                                           : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1);
     clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, off)));
+    return true;
+  }
+  case MOP_PtrOf: {
+    /* A value kept in memory is read where it is; any other value gets a copy in the frame. */
+    const MirValue value = inst->args[0];
+    if (clx_is_wide(cx, value)) { clx_set(cx, inst->res, 0, clx_cell(cx, value)); return true; }
+    const uint32_t bytes = mir_type_mem(cx->layouts, clx_value_type(cx, value)).size;
+    const cl_val addr = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, bytes == 0 ? 8 : bytes, 3), 0);
+    clx_leaves_at(cx, value, addr, false);
+    clx_set(cx, inst->res, 0, addr);
+    return true;
+  }
+  case MOP_PtrAlt: {
+    uint32_t offset = 0;
+    bool boxed = false;
+    if (!mir_alt_field_place(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c, &offset, &boxed)) { cx->why = "a case field with no address"; return false; }
+    cl_val base = clx_arg(cx, inst, 0);
+    if (boxed) base = cl_load(cx->fb, CL_I64, CL_NOTRAP, base, 0);
+    clx_set(cx, inst->res, 0, cl_iadd(cx->fb, base, clx_const(cx, offset)));
     return true;
   }
   default: *handled = false; return true;

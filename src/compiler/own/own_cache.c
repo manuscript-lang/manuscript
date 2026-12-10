@@ -1,11 +1,11 @@
-/* compiler/own/own_cache.c: per-module ownership cache (MSOW v5), call operand overlaps, and borrowed error relays. */
+/* compiler/own/own_cache.c: per-module ownership cache (MSOW v6), call operand overlaps, and borrowed error relays. */
 #include "base/alloc.h"
 #include "base/sha256.h"
 #include "base/wire.h"
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/parse.h"
 
-enum { OWN_CACHE_VERSION = 5 };
+enum { OWN_CACHE_VERSION = 6 };
 
 /* ---- borrowed error relays & function value escapes ---- */
 

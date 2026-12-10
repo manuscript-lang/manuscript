@@ -434,9 +434,12 @@ static Access access_of(const MirModule *module, const MirInst *inst, uint32_t a
   switch ((MirOp)inst->op) {
   case MOP_Load: case MOP_Take: case MOP_PtrLoadU: return arg == 0 ? ACCESS_READ : ACCESS_ESCAPE;
   case MOP_Store: case MOP_Put: case MOP_PtrStoreU: return arg == 0 ? ACCESS_WRITE : ACCESS_ESCAPE;
-  case MOP_PtrField: case MOP_PtrAdd: return arg == 0 ? ACCESS_DERIVE : ACCESS_ESCAPE;
+  case MOP_PtrField: case MOP_PtrAlt: case MOP_PtrAdd: return arg == 0 ? ACCESS_DERIVE : ACCESS_ESCAPE;
   case MOP_MemCopy: return arg == 0 ? ACCESS_WRITE : ACCESS_READ;
   case MOP_Call:
+    /* A function that returns an address returns one inside what its arguments point at, so the cell stays live
+     * for as long as that result may be read. */
+    if (mir_call_fn(inst) && module->funcs.ptr[inst->imm.a].ret == MIR_PTR) return ACCESS_ESCAPE;
     return mir_call_ext(inst) && mir_extern_pins_argument(&module->externs.ptr[inst->imm.a]) ? ACCESS_ESCAPE : ACCESS_WRITE;
   default: return ACCESS_ESCAPE;
   }
@@ -515,7 +518,7 @@ static void scan_inst(const MirModule *module, const Scan *scan, const MirInst *
     }
     const Access how = access_of(module, inst, index);
     switch ((MirOp)inst->op) {
-    case MOP_Load: case MOP_Take: case MOP_Store: case MOP_Put: case MOP_PtrField: case MOP_MemCopy: break;
+    case MOP_Load: case MOP_Take: case MOP_Store: case MOP_Put: case MOP_PtrField: case MOP_PtrAlt: case MOP_MemCopy: break;
     case MOP_PtrAdd:
       if (index == 0 && inst->nargs == 2 && scan->fixed[inst->args[1]]) {
         break;

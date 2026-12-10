@@ -247,7 +247,7 @@ static void optional_shape(ShapeBuild *build, MirTy ty, MsShape *shape) {
     const MsSpan leaves = mir_leaves(layouts, ty);
     uint32_t offsets[64] = {0};
     if (leaves.len > 1 && leaves.len <= 64) {
-      (void)mir_mem_layout(leaves, offsets);
+      (void)mir_type_layout(layouts, ty, offsets);
       shape->extra = offsets[1];
       shape->elem = embed_shape(build, shape->elem, offsets + 1, leaves.len - 1);
     } else {
@@ -317,7 +317,7 @@ static void embed_leaves(ShapeBuild *build, MirTy ty, MsShape *copy, const uint3
   const MsSpan leaves = mir_leaves(build->layouts, ty);
   if (leaves.len != n) return;
   uint32_t *own = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, n + 1);
-  (void)mir_mem_layout(leaves, own);
+  (void)mir_type_layout(build->layouts, ty, own);
   copy->flags |= MS_SHAPE_EMBEDDED;
   copy->value = (uint32_t)build->members.len;
   member_list_push(&build->members, (MsShapeMember){.name = MS_SHAPE_NONE, .shape = MS_SHAPE_NONE, .count = (uint32_t)n});
@@ -371,7 +371,8 @@ static void record_shape(ShapeBuild *build, MirTy ty, const MirTyData *data, MsS
   }
   if (def->decimal) { shape->first = (uint32_t)build->members.len; return; }
   uint32_t *abs = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, leaves.len + 1);
-  (void)mir_mem_layout(leaves, abs);
+  if (def->indirect) __builtin_memcpy(abs, mir_record_block(layouts, data->id).offsets, leaves.len * sizeof *abs);
+  else (void)mir_type_layout(layouts, ty, abs);
   bool changed = false;
   (void)embed_fields(build, def, MS_SHAPE_NONE, abs, leaves.len, counts, offsets, kids, &changed);
   shape->first = (uint32_t)build->members.len;
@@ -456,7 +457,7 @@ static void alternative_shape(ShapeBuild *build, MirTy ty, const MirTyData *data
   const MirShape *flat = mir_shape(layouts, ty);
   const MsSpan leaves = boxed ? flat->block : flat->leaves;
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, leaves.len + 1);
-  (void)mir_mem_layout(leaves, offsets);
+  __builtin_memcpy(offsets, boxed ? flat->block_offsets : flat->offsets, leaves.len * sizeof *offsets);
   shape->kind = MS_SHAPE_ALTERNATIVE;
   shape->flags |= (def->opaque ? MS_SHAPE_NAME_ONLY : 0) | (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) |
                   (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0) |

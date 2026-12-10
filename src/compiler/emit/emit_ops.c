@@ -69,7 +69,7 @@ uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value) {
   size_t bytes = 0;
   if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
   uint32_t *offsets = ms_alloc_zeroed(bytes);
-  (void)mir_mem_layout(leaves, offsets);
+  (void)mir_type_layout(cx->layouts, emit_value_type(cx, value), offsets);
   return offsets;
 }
 
@@ -93,7 +93,7 @@ void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
   MsSpan leaves = emit_value_leaves(cx, value);
   if (leaves.len >= 4 && emit_wide_address(cx, value, cell, sizeof cell)) {
     ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n", base, cell,
-                       mir_mem_layout(leaves, NULL).size);
+                       mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
     return;
   }
   emit_leaves_at(cx, value, base, false);
@@ -252,6 +252,41 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
                                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
     emit_define_offset(cx, inst->res, inst->args[0], base);
     return true;
+  case MOP_PtrOf: {
+    /* A parameter passed behind a pointer is read where the caller keeps it; any other value gets a copy here. */
+    const MirValue value = inst->args[0];
+    for (uint32_t p = 0; p < cx->func->nparams; p++) {
+      if (cx->func->blocks.ptr[0].params.ptr[p].value != value || !emit_is_indirect(cx, cx->func->params[p].ty)) continue;
+      emit_register_name(base, sizeof base, "in", value);
+      emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
+      return true;
+    }
+    emit_register_name(base, sizeof base, "po", inst->res);
+    ms_strbuild_printf(cx->out, "  %s = alloca [%u x i8], align 8\n", base, mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
+    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
+    MirValue pair[2] = {inst->res, value};
+    MirInst store = *inst;
+    store.op = MOP_Store; store.args = pair; store.nargs = 2; store.res = MIR_NONE; store.imm = mir_imm_none();
+    return emit_memory_inst(cx, &store, handled);
+  }
+  case MOP_PtrAlt: {
+    uint32_t offset = 0;
+    bool boxed = false;
+    if (!mir_alt_field_place(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c, &offset, &boxed)) {
+      cx->why = "a case field with no address";
+      return false;
+    }
+    char from[40];
+    emit_pointer(cx, inst->args[0], from, sizeof from);
+    if (boxed) {
+      ms_strbuild_printf(cx->out, "  %%pa%u = load ptr, ptr %s\n", inst->res, from);
+      snprintf(from, sizeof from, "%%pa%u", inst->res);
+    }
+    const bool address = emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR;
+    ms_strbuild_printf(cx->out, address ? "  %%v%u = getelementptr i8, ptr %s, i64 %u\n" : "  %%pb%u = getelementptr i8, ptr %s, i64 %u\n", inst->res, from, offset);
+    if (!address) ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %%pb%u to i64\n", inst->res, inst->res);
+    return true;
+  }
   default:
     *handled = false;
     return true;

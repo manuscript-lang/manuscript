@@ -37,6 +37,8 @@ typedef struct Uses {
   MsBindIdList moved;
   MsBindIdList arms;
   uint32_t assigned;
+  MsBindIdList vars; /* the callable's `var` bindings: its `var` parameters, a `var` receiver and `var` locals */
+  bool ref_result; /* the callable's written result is `&T`: a returned place is a part of a held argument and moves nothing */
 } Uses;
 
 static bool place_root(const Uses *pass, const MsExpr *expr) {
@@ -289,11 +291,16 @@ static bool hands_whole_value(const Uses *pass, const MsStmt *stmt) {
           ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)));
 }
 
+static bool borrows_var_field(const Uses *pass, const MsStmt *stmt);
+
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   if (stmt->kind == MS_S_RETURN) {
-    mark_move(pass, stmt->u.expr);
+    const bool part = pass->ref_result && stmt->u.expr != NULL && (stmt->u.expr->kind == MS_E_NAME || stmt->u.expr->kind == MS_E_MEMBER);
+    if (!part) mark_move(pass, stmt->u.expr);
     (void)(stmt->u.expr != NULL && payload_of_owner(pass, stmt->u.expr));
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && borrows_var_field(pass, stmt)) {
+    set_use(pass, stmt->u.bind.value->id, MS_USE_BORROW);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
              (stmt->u.bind.is_mutable || binds_assigned_local(pass, stmt->u.bind.value))) {
     mark_move(pass, stmt->u.bind.is_mutable ? stmt->u.bind.value
@@ -513,7 +520,26 @@ static void consume_loops(void *ctx, const MsStmt *stmt) {
   }
 }
 
-static void prep_stmt(void *ctx, const MsStmt *stmt) { collect_views(ctx, stmt); note_swap_stmt(ctx, stmt); }
+static void prep_stmt(void *ctx, const MsStmt *stmt) {
+  Uses *pass = ctx;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) ms_bind_id_list_push(&pass->vars, stmt->u.bind.pattern->id);
+  collect_views(ctx, stmt); note_swap_stmt(ctx, stmt);
+}
+
+/* `var x = a.b`, a field path of a `var` binding that owns memory and holds no resource: `x` borrows the field
+ * exclusively and names it in place, so nothing moves out of `a`. */
+static bool borrows_var_field(const Uses *pass, const MsStmt *stmt) {
+  const MsExpr *value = stmt->u.bind.value, *at = value;
+  if (!stmt->u.bind.is_mutable || value->kind != MS_E_MEMBER) return false;
+  for (; at->kind == MS_E_MEMBER; at = at->u.member.left) {
+    const MsRef *ref = ms_facts_ref(pass->facts, at->id);
+    if (ref == NULL || ref->kind != MS_REF_FIELD) return false;
+  }
+  uint32_t binding = 0;
+  return ms_own_is_name(at) && ms_bind_of(pass->facts, at->id, &binding) && ms_bind_id_list_contains(&pass->vars, binding) &&
+         ms_class_owns_memory(pass->facts, pass->classes, value) && !ms_own_is_copy_expr(pass->classes, pass->facts, value) &&
+         !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id));
+}
 static void prep_expr(void *ctx, const MsExpr *expr) { borrow_expr(ctx, expr); note_swap_expr(ctx, expr); }
 /* The first run's `prep_expr` for a callable, which also records the nodes its skip tests read. */
 static void prep_first_expr(void *ctx, const MsExpr *expr) {
@@ -576,6 +602,10 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
   }
   pass->params = c->params;
   pass->body = c->body;
+  pass->ref_result = c->func != NULL && c->func->result != NULL && c->func->result->is_ref;
+  pass->vars.len = 0;
+  if (c->method != NULL && c->method->mutating) ms_bind_id_list_push(&pass->vars, c->node);
+  for (uint32_t i = 0; i < c->params.len; i++) if (c->params.ptr[i]->is_mutable) ms_bind_id_list_push(&pass->vars, c->params.ptr[i]->id);
   pass->arms.len = 0; pass->moved.len = 0; pass->swapped.len = 0; pass->swaps.len = 0;
   pass->moving = ms_own_moving_mask(pass->facts, c->params, c->consuming);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = pass->first ? prep_first_expr : prep_expr},
@@ -601,7 +631,7 @@ static void run_uses(MsCheckProgram *program, MsClassifier *classes, uint32_t mo
       ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr}, tree->decls[i]);
     }
   }
-  ms_bind_id_list_free(&pass.arms); ms_bind_id_list_free(&pass.moved);
+  ms_bind_id_list_free(&pass.arms); ms_bind_id_list_free(&pass.vars); ms_bind_id_list_free(&pass.moved);
   ms_bind_id_list_free(&pass.swapped); swap_cand_list_free(&pass.swaps);
 }
 

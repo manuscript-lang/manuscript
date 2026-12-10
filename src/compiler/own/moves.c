@@ -524,6 +524,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   uint32_t binding = 0;
   const MsTy ty = value != NULL ? ms_facts_type(pass->facts, value->id) : MS_TY_NONE;
   if (pass->instance || pass->depth != 0 || value == NULL || (value->kind != MS_E_MEMBER && value->kind != MS_E_NAME) ||
+      (value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, value->id) == MS_USE_BORROW) || /* `var x = a.b` of a `var` owner borrows the field in place */
       !ms_own_is_name(root) || !ms_bind_of(pass->facts, root->id, &binding) ||
       !ms_own_is_move_ty(pass->classes, ty) || ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
     return;
@@ -592,7 +593,9 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     flag_set(pass, stmt->u.bind.pattern->id, BF_VAR);
     MsExpr *src = NULL, *key = NULL;
-    if (ms_own_entry_read_parts(pass->program, pass->facts, stmt->u.bind.value, &src, &key) &&
+    if (ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_BORROW && stmt->u.bind.value->kind == MS_E_MEMBER) {
+      flag_set(pass, stmt->u.bind.pattern->id, BF_BORROWED); /* `var x = a.b` of a `var` owner names the field in place */
+    } else if (ms_own_entry_read_parts(pass->program, pass->facts, stmt->u.bind.value, &src, &key) &&
         ms_own_is_name(ms_own_place_root(src, NULL))) {
       flag_set(pass, stmt->u.bind.pattern->id, BF_BORROWED);
     }

@@ -1,9 +1,10 @@
 // conform: tags=ownership,tier-core
 // conform: phase=check
-// A `var` bound to the `&` result of a call holds a borrowed value with no place behind
-// it (issue 8691). Changing it in place is rejected, through a method, an interface
-// operation, a function value, a `var` argument or a field store; assigning the
-// variable anew stays legal.
+// A `var` bound to a call that returns `&T` names the part itself, so a change through
+// it reaches the owner (issues 8691, 8750). A result that comes back as a value has no
+// place behind it and still rejects the change: a call through an interface or a
+// function value, and a part inside a nullable (issue 8752). Assigning the variable
+// anew stays legal.
 
 type Item {
 	n Int
@@ -55,6 +56,12 @@ fn through_argument(var b Box) Void {
 	bump(xs)
 }
 
+fn through_if(var grid List[Item]) Void {
+	if var l = grid.first() {
+		l.n += 7
+	}
+}
+
 fn reassign(a, b Box) UInt {
 	var xs = a.list()
 	xs = b.list()
@@ -64,7 +71,6 @@ fn reassign(a, b Box) UInt {
 fn main() Void {
 	print(reassign(Box(Item(1, "a"), [1]), Box(Item(1, "b"), [1, 2])))
 }
-// expect-error: MS3000 36:5 cannot change `m` in place: it holds the borrowed result of `bx.pick()`, a value with no place behind it; change the owner's part directly, or bind `bx.pick().clone()` to change a copy
-// expect-error: MS3000 41:5 cannot change `xs` in place: it holds the borrowed result of `l.list()`, a value with no place behind it; change the owner's part directly, or bind `l.list().clone()` to change a copy
-// expect-error: MS3000 46:5 cannot change `xs` in place: it holds the borrowed result of `f(b)`, a value with no place behind it; change the owner's part directly, or bind `f(b).clone()` to change a copy
-// expect-error: MS3000 55:10 cannot change `xs` in place: it holds the borrowed result of `items_of(b)`, a value with no place behind it; change the owner's part directly, or bind `items_of(b).clone()` to change a copy
+// expect-error: MS3000 42:5 cannot change `xs` in place: `l.list()` is not a call of a function or method by name, so its result is a value with no place behind it; call the function by name, or change the part through its owner
+// expect-error: MS3000 47:5 cannot change `xs` in place: `f(b)` is not a call of a function or method by name, so its result is a value with no place behind it; call the function by name, or change the part through its owner
+// expect-error: MS3000 61:9 cannot change `l` in place: `grid.first()` hands back the part it borrows inside a nullable or a result, and `l` is a value read out of that; change the part through its owner

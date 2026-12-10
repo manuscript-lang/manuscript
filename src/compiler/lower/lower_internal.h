@@ -23,6 +23,8 @@ typedef struct LowerTarget {
   const MsTy *variables;
   uint8_t receiver_flags;
   bool entry;
+  bool place; /* the function itself, which takes `hold` parameters by address and returns an address; unset, a
+                 call reads the result through its reader (`lower_target_place`) */
 } LowerTarget;
 
 typedef struct LowerInstance {
@@ -37,7 +39,7 @@ typedef struct LowerSubst { const MsTy *vars, *args; size_t count; } LowerSubst;
 
 /* `LowerFn.shared` states (`SHARED`, `PLAIN`, `BORROWED`) and `holds_value` bitflags. */
 enum { LOWER_SHARED = 1, LOWER_SHARED_PLAIN = 2, LOWER_SHARED_BORROWED = 3 };
-enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4 };
+enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4, LF_CHANGED = 8 /* changed in place: a `var` call, a `var` argument or a store into a part */ };
 enum { LOWER_CLOSE_OPERAND = 0, LOWER_CLOSE_BASE = 1, LOWER_CLOSE_INDEXED = 2 };
 enum { LOWER_MAX_CLOSING_PARAMS = 32, LOWER_MAX_ARGS = 64 };
 
@@ -115,6 +117,7 @@ typedef struct LowerFnLocals {
   MirValue *closing;
   bool *closing_var;
   MirTy *closing_types, *c_view;
+  MirValue *part_addr;
   uint32_t nvars;
 } LowerFnLocals;
 
@@ -168,6 +171,7 @@ typedef struct LowerFn {
   bool *closing_var;
   MirTy *closing_types;
   MirTy *c_view; /* per local bound to `p.read()`: the C struct type; its variable holds the address */
+  MirValue *part_addr; /* per local bound to a nullable borrow in an address function: the part's address, or null */
   const DefaultExit *call_exit, *default_exit;
   const MsCall *default_call;
   const MsParams *default_params;
@@ -195,6 +199,8 @@ typedef struct LowerFn {
   uint32_t native_moves, update_thunk, bind_scope, nloops, loops_cap, nc_writebacks;
   bool keeps_scoped, default_has_self, has_last_receiver, read_moves, failed, returns_view, returns_borrow;
   bool decl_void, terminated, leaving, temps, temps_keep;
+  bool place; /* lowering a function that returns an address (`LowerTarget.place`) */
+  bool place_nullable; /* ...whose result is `&T?`: the address, or a null one for `null` */
   LowerTaken held[LOWER_MAX_ARGS]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
   uint32_t nheld;
 } LowerFn;
@@ -446,6 +452,7 @@ bool fn_adapt_function_args(LowerFn *fn, uint32_t func, const MsCall *call, MirV
 MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_checked);
 bool fn_callee_target(LowerFn *fn, const MsCall *call, LowerTarget *out);
 const MsExpr *fn_written_arg(const MsExpr *call, MsNode node);
+uint32_t fn_target_instance(LowerFn *fn, const MsExpr *expr, const MsCall *call, const LowerTarget *target);
 MirValue fn_default_argument(LowerFn *fn, const MsCall *call, const MsCallArg *arg, MirTy expected, const LowerOuterEnv *outer);
 const MsMethodEntry *fn_method_entry(const Lower *cx, uint32_t module, MsNode node);
 MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref);
@@ -467,6 +474,20 @@ void fn_probe_end(LowerFn *fn, bool falls_out);
 MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty);
 bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty);
+/* lower_place.c: place calls. A borrowing call that names a real part of its held arguments (`ms_own_call_is_place`)
+ * gives that part's address when called in its place form. */
+bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr);
+bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local);
+bool fn_names_outer_part(LowerFn *fn, const MsExpr *expr);
+bool fn_if_part(LowerFn *fn, const MsExpr *cnd, MirValue *tested, MirValue *cell);
+bool fn_if_part_bound(LowerFn *fn, uint32_t local, MirTy ty, MirValue cell);
+bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr);
+bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr);
+bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local);
+bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local);
+void fn_share_place_owners(LowerFn *fn, const MsExpr *call);
+void fn_share_owner(LowerFn *fn, const MsExpr *root);
+void fn_place_call_owners(LowerFn *fn, const MsExpr *call, void (*on)(void *ctx, const MsExpr *root), void *ctx);
 bool fn_var_slots_back(LowerFn *fn, VarSlot *slots, uint32_t count);
 MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSlot *earlier, uint32_t nearlier);
 void fn_presolve_keys(LowerFn *fn, const MsExpr *place);
@@ -495,10 +516,21 @@ static inline const MsExpr *fn_place_root(const MsExpr *e, bool index, bool unwr
   }
   return e;
 }
+/* A function written with a plain `&T` result and a body returns the address of a part of a `hold` parameter:
+ * each `hold` parameter arrives as an address and the result is an address. Its body is lowered once, in that
+ * form. A call that only reads goes through the function's reader, a generated adapter that puts each held
+ * argument in a slot, calls the function and loads the part. */
+static inline MsPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
+  return t->func == NULL || t->entry ? MS_PLACE_NONE : ms_own_place_result(cx->program, t->module, t->node, t->func);
+}
+static inline bool fn_borrows_var_field(const LowerFn *fn, const MsStmt *stmt) {
+  return stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_MEMBER &&
+         ms_facts_use(fn->facts, stmt->u.bind.value->id) == MS_USE_BORROW;
+}
 static inline const MsExpr *fn_member_root(const MsExpr *e) { return fn_place_root(e, false, false); }
 static inline MsSymbolId fn_symbol_at(const Lower *cx, MsNodeRef d) { return ms_check_decl_symbol(cx->program, d.module, d.node); }
 static inline LowerTarget lower_method_target(const MsMethodEntry *e) {
-  return (LowerTarget){e->module, e->source->id, (uint32_t)e->variables.len, &e->source->func, e->source->func.name, e->ty, e->receiver, {NULL, 0}, e->variables.ptr, (uint8_t)((e->source->mutating ? MS_PARAM_VAR : 0) | (e->source->consuming ? MS_PARAM_MOVE : 0)), false};
+  return (LowerTarget){e->module, e->source->id, (uint32_t)e->variables.len, &e->source->func, e->source->func.name, e->ty, e->receiver, {NULL, 0}, e->variables.ptr, (uint8_t)((e->source->mutating ? MS_PARAM_VAR : 0) | (e->source->consuming ? MS_PARAM_MOVE : 0) | (e->source->holding ? MS_PARAM_HOLD : 0)), false, false};
 }
 static inline bool fn_is_text_literal(const MsExpr *e) { return e->kind == MS_E_TEXT && (e->u.text.len == 0 || (e->u.text.len == 1 && e->u.text.ptr[0].expr == NULL)); }
 static inline bool mir_is_narrow_int(MirTy ty) { return ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32 || ty == MIR_UINT8 || ty == MIR_UINT16 || ty == MIR_UINT32; }
@@ -534,7 +566,7 @@ static inline uint32_t fn_scope(const LowerFn *fn) { return fn->open[fn->nopen -
 static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_ScopeOwn, v, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE); }
 static inline bool fn_scope_own_var(LowerFn *fn, MirVar var, MsTy leaves) { return fn_scope_own_var_in(fn, fn_scope(fn), var, leaves); }
 static inline void fn_loop_push(LowerFn *fn, MirBlock b, MirBlock c) { FN_PUSH(fn, fn->loops, fn->nloops, fn->loops_cap, ((LowerLoop){b, c, fn->nopen})); }
-static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->nvars}; }
+static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->part_addr, fn->nvars}; }
 static inline void fn_unwind_site(LowerFn *fn, MirValue r) { fn_unwind_site_forgetting(fn, r, NULL, 0); }
 static inline MirValue fn_relay_clone(LowerFn *fn, MirValue v) { return mir_b_clone(&fn->b, v, fn_val_ty(fn, v)); }
 static inline bool fn_bind_closing(LowerFn *fn, uint32_t local, MsTy checked, MirValue val, bool var) { return fn_bind_closing_in(fn, fn_scope(fn), local, checked, val, var); }
@@ -617,6 +649,14 @@ static inline LowerPick lower_pick_begin(MirBuilder *b, MirValue cond, MirTy ty,
 }
 static inline void lower_pick_else(MirBuilder *b, const LowerPick *p, MirValue then_val) { mir_b_br(b, p->join, &then_val, 1); mir_b_switch_to(b, p->alt); }
 static inline MirValue lower_pick_end(MirBuilder *b, const LowerPick *p, MirValue else_val) { mir_b_br(b, p->join, &else_val, 1); mir_b_enter(b, p->join); return p->result; }
+/* A nullable view of the part at `addr`, where a null address means none. A boxed nullable is that address. */
+static inline MirValue lower_opt_view_at(MirBuilder *b, MirValue addr, MirTy opt) {
+  const MirTy elem = mir_ty_data(b->module, opt)->elem;
+  if (mir_ty_opt_boxed(b->module, elem)) return mir_b_emit1(b, MOP_Conv, addr, mir_imm_none(), opt);
+  const LowerPick pick = lower_pick_begin(b, mir_b_ptr_is_null(b, addr), opt, MM_BORROW);
+  lower_pick_else(b, &pick, mir_b_opt_none(b, opt));
+  return lower_pick_end(b, &pick, mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
+}
 static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail_when_true, bool cold) {
   const MirBlock fail = mir_b_new_block(b), pass = mir_b_new_block(b);
   mir_b_cond_seal(b, cond, fail_when_true ? fail : pass, fail_when_true ? pass : fail);

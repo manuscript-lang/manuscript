@@ -66,6 +66,7 @@ void ms_own_module(MsOwnRun *run, uint32_t m) {
   PASS(TIER_STORES, ms_own_look_stores(program, m));
   if (run->checked_clean) {
     PASS(TIER_MOVES, ms_own_moves(program, classes, m));
+    PASS(TIER_CHANGES, ms_own_held_changes(program, m));
     if (program->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(program, classes, m));
     if (program->diagnostics.len == 0) PASS(TIER_RELAYS, ms_own_relays(program, classes, m));
   }

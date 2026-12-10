@@ -65,7 +65,7 @@ static void clx_plan_cells(ClCx *cx) {
     const MsSpan leaves = clx_value_leaves(cx, v);
     if (leaves.len <= cx->wide_leaves) continue;
     cells[v].offsets = MS_ARENA_NEW_ARRAY(cx->arena, uint32_t, leaves.len + 1);
-    cells[v].bytes = mir_mem_layout(leaves, cells[v].offsets).size;
+    cells[v].bytes = mir_type_layout(cx->layouts, clx_value_type(cx, v), cells[v].offsets).size;
     cells[v].wide = true;
   }
   cx->cells = cells;
@@ -85,6 +85,8 @@ static void clx_plan_cells(ClCx *cx) {
     for (uint32_t i = 0; i < data->insts.len; i++) {
       const MirInst *inst = &data->insts.ptr[i];
       for (uint32_t arg = 0; arg < inst->nargs; arg++) note_use(cx, inst->args[arg], b, i);
+      /* A value whose address is taken is read through that address later: its cell is not handed on. */
+      if (inst->op == MOP_PtrOf && cx->cells[inst->args[0]].wide) cx->cells[inst->args[0]].local = false;
     }
     const MirTerm *term = &data->term;
     const uint32_t end = (uint32_t)data->insts.len;
@@ -208,7 +210,7 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
         return true;
       }
       uint32_t *offsets = mir_block_offsets(cx->arena, shape);
-      const cl_val base = clx_alloc(cx, mir_mem_layout(shape->block, NULL).size);
+      const cl_val base = clx_alloc(cx, mir_block_size(shape));
       clx_set(cx, inst->res, 0, base);
       if (shape->niche == MIR_NICHE_NONE) cl_store(cx->fb, CL_NOTRAP, clx_const(cx, case_index), base, (int32_t)offsets[0]);
       const uint32_t first = fields->case_start[case_index];
