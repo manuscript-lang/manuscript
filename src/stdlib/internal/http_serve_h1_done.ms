@@ -7,10 +7,10 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, bytes_ptr from "@std/c.ms",
 
+	conn_shutdown_write,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
-	ms_serve_rt_conn_shutdown_write,
 	ms_serve_rt_conn_write_ptr,
 	msrt_serve_slot_swap,
 	msstd_serve_rt_conn_take_hijacked,
@@ -140,7 +140,7 @@ fn finish_started(ex_ptr Ptr[ServeEx], conn, slots Ptr[Void]) Bool {
 	closing := ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 
 	if ex_ptr.read().keep_alive == 0 or closing {
-		ms_serve_rt_conn_shutdown_write(conn)
+		conn_shutdown_write(conn)
 		return false
 	}
 
@@ -152,7 +152,7 @@ fn finish_failed(ex_ptr Ptr[ServeEx], conn, slots Ptr[Void], timed Bool) Bool {
 	box := ex_ptr.read()
 
 	if box.response_started != 0 {
-		ms_serve_rt_conn_shutdown_write(conn)
+		conn_shutdown_write(conn)
 		return false
 	}
 
@@ -170,7 +170,7 @@ fn finish_failed(ex_ptr Ptr[ServeEx], conn, slots Ptr[Void], timed Bool) Bool {
 	}
 
 	if drained {
-		ms_serve_rt_conn_shutdown_write(conn)
+		conn_shutdown_write(conn)
 	} else {
 		serve_drain_peer(conn)
 	}
@@ -224,7 +224,7 @@ fn finish_completed(ex_ptr Ptr[ServeEx], conn, slots Ptr[Void]) Bool {
 	if ok_open and drained and keeps_alive and not closing { return true }
 
 	if ok_open and drained {
-		ms_serve_rt_conn_shutdown_write(conn)
+		conn_shutdown_write(conn)
 	} else if ok_open {
 		serve_drain_peer(conn)
 	}
@@ -239,7 +239,7 @@ fn finish_upgrade(conn Ptr[Void], hijacked Bool) Void {
 		return
 	}
 
-	ms_serve_rt_conn_shutdown_write(conn)
+	conn_shutdown_write(conn)
 }
 
 // Finishes a request that neither upgraded nor was rejected.

@@ -8,7 +8,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	count_of from "@std/internal/c_int.ms",
 	timed_out from "@std/internal/errors.ms",
-	ms_serve_rt_conn_close,
+	conn_close,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
 	ms_serve_rt_conn_write_ptr,
@@ -60,7 +60,7 @@ fn write_h2_chunk(rc Ptr[Void], c &H2Conn, chunk &H2SendChunk) Bool {
 	wst := ms_serve_rt_conn_write_ptr(rc, chunk.ptr, chunk.len, dl).to_int()
 	if wst == MS_STATUS_OK { return true }
 
-	ms_serve_rt_conn_close(rc)
+	conn_close(rc)
 	return false
 }
 
@@ -76,7 +76,7 @@ export fn h2_writer_loop(raw Ptr[Void]) Void {
 		chunk := h2_send_next(ng)
 
 		if not chunk.ok {
-			ms_serve_rt_conn_close(rc)
+			conn_close(rc)
 			break
 		}
 

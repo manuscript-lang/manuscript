@@ -12,7 +12,7 @@ import (
 	zlib_decoder_new from "@std/internal/compress.ms",
 	invalid_data, limit_exceeded from "@std/internal/errors.ms",
 	NativeCurlTransfer,
-	msstd_curl_transfer_close,
+	curl_transfer_close,
 	msstd_curl_transfer_read from "@std/internal/http.ms",
 	closed_error, slice_bytes from "@std/internal/http_client_util.ms",
 )
@@ -28,7 +28,7 @@ export type CurlBody {
 
 fn move CurlBody.close() Void! {
 	self.closed = true
-	msstd_curl_transfer_close(self.transfer)
+	curl_transfer_close(self.transfer)
 }
 
 fn CurlBody.metadata() HttpResponseMetadata {
@@ -46,18 +46,18 @@ fn CurlBody.read_all_decoded() Bytes! {
 	made := zlib_decoder_new(0, self.max_response_bytes)
 
 	if made.is_error() {
-		msstd_curl_transfer_close(self.transfer)
+		curl_transfer_close(self.transfer)
 		return error(made.err().clone())
 	}
 
 	if dec := made {
 		var d = dec
 		res := self.read_all_gzip(d)
-		if res.is_error() { msstd_curl_transfer_close(self.transfer) }
+		if res.is_error() { curl_transfer_close(self.transfer) }
 		return res
 	}
 
-	msstd_curl_transfer_close(self.transfer)
+	curl_transfer_close(self.transfer)
 	return error(invalid_data())
 }
 
@@ -86,7 +86,7 @@ fn CurlBody.read_all_plain() Bytes! {
 		if chunk == null { return ok(out.build()) }
 
 		if max != null and chunk.length() > max - total {
-			msstd_curl_transfer_close(self.transfer)
+			curl_transfer_close(self.transfer)
 			return error(limit_exceeded())
 		}
 
@@ -126,7 +126,7 @@ fn var CurlBodyReader.ensure_decoder() Void! {
 	made := zlib_decoder_new(0, self.body.max_response_bytes)
 
 	if made.is_error() {
-		msstd_curl_transfer_close(self.body.transfer)
+		curl_transfer_close(self.body.transfer)
 		return error(made.err().clone())
 	}
 
@@ -172,7 +172,7 @@ fn var CurlBodyReader.finish_stream() Bytes?! {
 	tail_res := self.decoder.end()
 
 	if tail_res.is_error() {
-		msstd_curl_transfer_close(self.body.transfer)
+		curl_transfer_close(self.body.transfer)
 		return error(tail_res.err().clone())
 	}
 
@@ -190,7 +190,7 @@ fn var CurlBodyReader.decode_chunk(chunk Bytes) Bytes?! {
 	push_res := self.decoder.push(chunk)
 
 	if push_res.is_error() {
-		msstd_curl_transfer_close(self.body.transfer)
+		curl_transfer_close(self.body.transfer)
 		return error(push_res.err().clone())
 	}
 
@@ -208,7 +208,7 @@ fn var CurlBodyReader.plain_chunk(chunk Bytes) Bytes?! {
 		keep := max - self.total
 		self.total = max
 		self.overflow = true
-		msstd_curl_transfer_close(self.body.transfer)
+		curl_transfer_close(self.body.transfer)
 		if keep > 0 { return ok(chunk.slice(0, keep)?) }
 
 		return error(limit_exceeded())

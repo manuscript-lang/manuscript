@@ -86,9 +86,17 @@ export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void
 
 export extern fn msstd_fs_append_file(path String, data Bytes) Void!
 
-export extern fn msstd_fs_admit(bytes Int) Bool
+// The file-write pool: `take` true asks for room for `bytes` and returns whether it was
+// granted; false gives the room back.
+extern fn msstd_fs_pool(take Bool, bytes Int) Bool
 
-export extern fn msstd_fs_release() Void
+export fn fs_pool_admit(bytes Int) Bool {
+	return msstd_fs_pool(true, bytes)
+}
+
+export fn fs_pool_release() Void {
+	void msstd_fs_pool(false, 0)
+}
 
 export extern fn msstd_fs_open(path Bytes, mode_code Int, mode UInt) NativeFile!
 
