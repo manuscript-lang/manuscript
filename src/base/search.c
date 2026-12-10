@@ -271,6 +271,10 @@ size_t ms_find_short(const uint8_t *hay, size_t n, const uint8_t *needle, size_t
   return find_short_at(hay, n, needle, m, rare_offset(needle, m));
 }
 
+/* Searches after the first NEAR bytes: matches in text are usually a few bytes apart (words, fields), where
+ * the per-call setup of the long search costs more than scanning them directly. */
+#define NEAR 16
+
 /* The search of a long text, or of a one-byte needle in text of MS_SHORT_HAY bytes or more (m <= n, m >= 1).
  */
 size_t ms_find_big(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
@@ -278,12 +282,14 @@ size_t ms_find_big(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m
     const uint8_t *p = (const uint8_t *)__builtin_memchr(hay, needle[0], n);
     return p ? (size_t)(p - hay) : SIZE_MAX;
   }
-  return find_long(hay, n, needle, m, rare_index(needle, m));
+  /* Matches in text are usually a few bytes apart: look in the first NEAR bytes before choosing the rare byte
+   * for the long search, whose setup a caller that searches again from each match would pay every time. */
+  const size_t window = NEAR + m - 1 < n ? NEAR + m - 1 : n;
+  const size_t near_hit = find_short_at(hay, window, needle, m, rare_offset(needle, m));
+  if (near_hit != SIZE_MAX || n - NEAR < m) return near_hit;
+  const size_t far_hit = find_long(hay + NEAR, n - NEAR, needle, m, rare_index(needle, m));
+  return far_hit == SIZE_MAX ? SIZE_MAX : far_hit + NEAR;
 }
-
-/* Searches after the first NEAR bytes: matches in text are usually a few bytes apart (words, fields), where
- * the per-call setup of the long search costs more than scanning them directly. */
-#define NEAR 16
 
 MsNeedle ms_needle_for(MsSpan pattern, size_t text_len) {
   MsNeedle needle = {.pattern = pattern, .rare_index = 0, .prepared = false};
