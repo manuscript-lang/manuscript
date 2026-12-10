@@ -33,8 +33,27 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
   return true;
 }
 
+/* The address of the part a nullable borrow names, or a null address when it names nothing: an entry of a map. */
+static bool nullable_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  if (expr->kind != MS_E_CALL || ms_own_native_get(fn->cx->program, fn->facts, expr) != MS_NATIVE_GET_MAP) return false;
+  const MirValue map = fn_expr(fn, expr->u.call.callee->u.member.left, LW_BORROW);
+  MirTy entry = MIR_VOID;
+  *addr = map == MIR_NONE ? MIR_NONE : fn_entry_address(fn, map, expr->u.call.args.ptr[0].value, &entry);
+  return *addr != MIR_NONE;
+}
+
 bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   *addr = MIR_NONE;
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
+    /* `a or b` over a nullable borrow: the part `a` names when there is one, else `b`. */
+    MirValue found = MIR_NONE, other = MIR_NONE;
+    if (!nullable_address(fn, expr->u.bin.left, &found)) return false;
+    const LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, found), MIR_PTR, MM_BORROW);
+    if (!fn_borrow_address(fn, expr->u.bin.right, &other)) return false;
+    lower_pick_else(&fn->b, &pick, other);
+    *addr = lower_pick_end(&fn->b, &pick, found);
+    return true;
+  }
   if (is_place_call(fn, expr)) return call_place_address(fn, expr, addr);
   MirVar var = 0;
   if (expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;

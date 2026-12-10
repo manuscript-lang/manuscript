@@ -115,9 +115,6 @@ bool mir_ty_opt_boxed(const MirModule *module, MirTy inner) {
 
 static const MirLeaf one_word[1] = {MIR_LEAF_I64};
 static const MirShape empty_shape = {0};
-static const MirLeaf slot_kinds[MIR_LEAF_COUNT] = {MIR_LEAF_I64, MIR_LEAF_PTR, MIR_LEAF_F64, MIR_LEAF_F32,
-                                                   MIR_LEAF_N32, MIR_LEAF_U32, MIR_LEAF_N16, MIR_LEAF_U16,
-                                                   MIR_LEAF_N8,  MIR_LEAF_U8,  MIR_LEAF_I8};
 
 uint32_t mir_leaf_size(MirLeaf leaf) {
   switch (leaf) {
@@ -136,6 +133,17 @@ MirMemLayout mir_mem_layout(MsSpan leaves, uint32_t *offsets) {
     if (offsets != NULL) offsets[i] = offset;
   }
   return (MirMemLayout){.size = abi_c_size(&agg), .align = agg.align};
+}
+
+/* The offset just past the last leaf, before the padding that rounds the whole size up. */
+static uint32_t mir_mem_end(MsSpan leaves) {
+  AbiCAgg agg = abi_c_agg(ABI_C_STRUCT);
+  uint32_t end = 0;
+  for (size_t i = 0; i < leaves.len; i++) {
+    const uint32_t width = mir_leaf_size(leaves.ptr[i]);
+    end = abi_c_field(&agg, width, width) + width;
+  }
+  return end;
 }
 
 void mir_layouts_init(MirLayouts *layouts, const MirModule *module) {
@@ -203,11 +211,6 @@ static MirShape record_shape(MirLayouts *layouts, const MirField *fields, uint32
   return shape;
 }
 
-static uint32_t slot_kind(MirLeaf leaf) {
-  for (uint32_t k = 0; k < MIR_LEAF_COUNT; k++) if (slot_kinds[k] == leaf) return k;
-  return 0;
-}
-
 /* Where the payload of a two-case alternative that is `none` or one `some` value (an optional) puts case 1 when the
  * payload itself can say which case it is: a pointer word that is never 0, a string that is never the none word, or a
  * block behind a pointer that is null for none. Otherwise MIR_NICHE_NONE. */
@@ -248,16 +251,10 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   const uint8_t niche = alt_niche(layouts, alt, &niche_elem);
   if (niche != MIR_NICHE_NONE) return niche_shape(layouts, niche, niche_elem);
   MsSpan *cases = MS_ARENA_NEW_ARRAY(&layouts->arena, MsSpan, (size_t)def->ncases + 1);
-  uint32_t most[MIR_LEAF_COUNT] = {0}, total = 0, with_payload = 0;
+  uint32_t total = 0;
   for (uint32_t i = 0; i < def->ncases; i++) {
     cases[i] = record_shape(layouts, def->cases[i].fields, def->cases[i].nfields).leaves;
-    uint32_t seen[MIR_LEAF_COUNT] = {0};
-    for (size_t l = 0; l < cases[i].len; l++) {
-      const uint32_t k = slot_kind(cases[i].ptr[l]);
-      if (++seen[k] > most[k]) most[k] = seen[k];
-    }
     total += (uint32_t)cases[i].len;
-    with_payload += cases[i].len != 0 ? 1u : 0u;
   }
   /* An inline two-case alternative's tag is a byte (a boxed one keeps a word); with one payload-bearing case there is nothing to share, so its leaves
    * keep their declared order after the tag. */
@@ -267,25 +264,31 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   uint32_t *start = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)def->ncases + 1);
   uint32_t *slots = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)total + 1);
   uint32_t at = 0;
-  if (with_payload <= 1) {
-    for (uint32_t i = 0; i < def->ncases; i++) {
-      start[i] = at;
-      for (size_t l = 0; l < cases[i].len; l++) {
-        slots[at++] = (uint32_t)block.len;
-        mir_leaf_list_push(&block, cases[i].ptr[l]);
-      }
+  /* Each case's fields sit together, laid out as they are on their own, so a field has an address (`ptr.alt`).
+   * A case shares the words of an earlier case when its leaves begin the same way; otherwise it gets words of its
+   * own after the others. `runs` holds the first block index of each such group. */
+  uint32_t *runs = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)def->ncases + 1);
+  uint32_t nruns = 0;
+  for (uint32_t i = 0; i < def->ncases; i++) {
+    start[i] = at;
+    if (cases[i].len == 0) continue;
+    uint32_t run = UINT32_MAX;
+    for (uint32_t r = 0; r < nruns && run == UINT32_MAX; r++) {
+      const uint32_t end = r + 1 < nruns ? runs[r + 1] : (uint32_t)block.len;
+      bool same = r + 1 == nruns || cases[i].len <= end - runs[r];
+      for (uint32_t l = 0; same && l < cases[i].len && runs[r] + l < end; l++) same = block.ptr[runs[r] + l] == cases[i].ptr[l];
+      if (same) run = runs[r];
     }
-  } else {
-    uint32_t next[MIR_LEAF_COUNT] = {0};
-    for (uint32_t k = 0; k < MIR_LEAF_COUNT; k++) {
-      next[k] = (uint32_t)block.len;
-      for (uint32_t c = 0; c < most[k]; c++) mir_leaf_list_push(&block, slot_kinds[k]);
+    if (run == UINT32_MAX) {
+      uint32_t align = 1;
+      for (size_t l = 0; l < cases[i].len; l++) if (mir_leaf_size(cases[i].ptr[l]) > align) align = mir_leaf_size(cases[i].ptr[l]);
+      const uint32_t first = mir_leaf_size(cases[i].ptr[0]);
+      while ((mir_mem_end(ms_span_of(block.ptr, block.len)) + first - 1) / first * first % align != 0) mir_leaf_list_push(&block, MIR_LEAF_U8);
+      run = runs[nruns++] = (uint32_t)block.len;
     }
-    for (uint32_t i = 0; i < def->ncases; i++) {
-      uint32_t cursor[MIR_LEAF_COUNT];
-      __builtin_memcpy(cursor, next, sizeof cursor);
-      start[i] = at;
-      for (size_t l = 0; l < cases[i].len; l++) slots[at++] = cursor[slot_kind(cases[i].ptr[l])]++;
+    for (size_t l = 0; l < cases[i].len; l++) {
+      if (run + l == block.len) mir_leaf_list_push(&block, cases[i].ptr[l]);
+      slots[at++] = run + (uint32_t)l;
     }
   }
   start[def->ncases] = at;
