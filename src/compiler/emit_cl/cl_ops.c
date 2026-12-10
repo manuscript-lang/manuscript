@@ -75,7 +75,7 @@ void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
   size_t bytes = 0;
   if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
   uint32_t *offsets = ms_alloc_zeroed(bytes);
-  (void)mir_mem_layout(leaves, offsets);
+  (void)mir_type_layout(cx->layouts, clx_value_type(cx, value), offsets);
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
     if (load) clx_load_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
     else clx_store_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);

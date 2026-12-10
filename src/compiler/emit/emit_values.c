@@ -35,7 +35,7 @@ static void emit_if_phi(EmitCx *cx, const EmitIf *branch, const char *dst, const
 static uint32_t packed_bytes(EmitCx *cx, MirValue value, uint32_t at, bool *aligned) {
   MsSpan leaves = emit_value_leaves(cx, value);
   uint32_t *offsets = emit_leaf_offsets(cx, value);
-  const MirMemLayout layout = mir_mem_layout(leaves, NULL);
+  const MirMemLayout layout = mir_type_mem(cx->layouts, emit_value_type(cx, value));
   *aligned = at % layout.align == 0;
   const uint32_t bytes = leaves.len == 0 ? 0 : offsets[leaves.len - 1] + mir_leaf_size(leaves.ptr[leaves.len - 1]);
   ms_free(offsets);
@@ -355,7 +355,7 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       }
       uint32_t *offsets = mir_block_offsets(cx->arena, shape);
       char base[40], bytes[24];
-      const uint32_t size = mir_mem_layout(shape->block, NULL).size;
+      const uint32_t size = mir_block_size(shape);
       snprintf(bytes, sizeof bytes, "%u", size > 0 ? size : 1);
       emit_alloc(cx, inst->res, bytes, base, sizeof base);
       if (shape->niche == MIR_NICHE_NONE) {

@@ -472,38 +472,10 @@ bool opt_splitview(MirModule *m) {
 
 /* ---- opt_fieldload ---- */
 
+/* A field of a record in memory is laid out as its own type is (mir_layout.h), so any field that holds
+ * bytes can be read at its address. */
 static bool field_lies_alone(MirLayouts *layouts, uint32_t type_id, uint32_t field) {
-  const MirTypeDef *def = &layouts->module->type_defs.ptr[type_id];
-  const MsSpan field_leaves = mir_leaves(layouts, def->fields[field].ty);
-  if (field_leaves.len == 0) {
-    return false;
-  }
-  size_t total = 0, pos = 0;
-  uint32_t start = 0;
-  for (uint32_t i = 0; i < def->nfields; i++) {
-    if (i == field) {
-      start = (uint32_t)total;
-    }
-    total += mir_leaves(layouts, def->fields[i].ty).len;
-  }
-  uint8_t *all = MS_ARENA_NEW_ARRAY(&layouts->arena, uint8_t, total + 1);
-  for (uint32_t i = 0; i < def->nfields; i++) {
-    const MsSpan fl = mir_leaves(layouts, def->fields[i].ty);
-    if (fl.len > 0) {
-      __builtin_memcpy(all + pos, fl.ptr, fl.len);
-      pos += fl.len;
-    }
-  }
-  uint32_t *offsets = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, total + 1);
-  uint32_t *alone = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, field_leaves.len + 1);
-  (void)mir_mem_layout(ms_span_of(all, total), offsets);
-  (void)mir_mem_layout(field_leaves, alone);
-  for (uint32_t leaf = 0; leaf < field_leaves.len; leaf++) {
-    if (offsets[start + leaf] - offsets[start] != alone[leaf]) {
-      return false;
-    }
-  }
-  return true;
+  return mir_leaves(layouts, layouts->module->type_defs.ptr[type_id].fields[field].ty).len != 0;
 }
 
 static bool reads_only_fields(const MirBlockData *block, uint32_t at, uint32_t uses) {

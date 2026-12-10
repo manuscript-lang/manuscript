@@ -116,33 +116,6 @@ bool fn_take_field(LowerFn *fn, const MsExpr *place, MirValue *record, MirValue 
   return true;
 }
 
-static bool word_leaves(const MirModule *m, MirTy ty, uint32_t depth) {
-  const MirTyData *d = mir_ty_data(m, ty);
-  switch ((MirTyKind)d->kind) {
-  case MK_INT: case MK_FLOAT: case MK_UINT64: case MK_STR: case MK_BYTES: case MK_PTR: case MK_LIST: case MK_FN: case MK_IFACE: return true;
-  case MK_OBJ: return d->obj_class != MIR_OBJ_VALUE;
-  case MK_ALT: return d->is_opt && mir_ty_opt_boxed(m, d->elem);
-  case MK_TYPE: {
-    const MirTypeDef *def = &m->type_defs.ptr[d->id];
-    for (uint32_t i = 0; i < def->nfields; i++) if (depth == 0 || !word_leaves(m, def->fields[i].ty, depth - 1)) return false;
-    return true;
-  }
-  default: return false;
-  }
-}
-
-static bool field_leaves_stand_alone(const MirModule *m, uint32_t record, uint32_t field) {
-  const MirTy fty = m->type_defs.ptr[record].fields[field].ty;
-  const MirTyData *own = mir_ty_data(m, fty);
-  return mir_is_scalar(m, fty) || own->kind == MK_LIST || own->kind == MK_PTR || (own->kind == MK_OBJ && own->obj_class == MIR_OBJ_HANDLE) || word_leaves(m, fty, 4);
-}
-
-static bool field_cell_exact(const MirModule *m, uint32_t record, uint32_t field) {
-  if (field_leaves_stand_alone(m, record, field)) return true;
-  for (uint32_t i = 0; i < field; i++) if (!word_leaves(m, m->type_defs.ptr[record].fields[i].ty, 4)) return false;
-  return true;
-}
-
 static bool field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   const MsExpr *fields[FIELD_PATH_MAX], *root = NULL;
   uint32_t count = 0;
@@ -151,7 +124,7 @@ static bool field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   for (uint32_t i = 0; i < count; i++) {
     const MirTyData *d = fn_ty_data(fn, rty);
     const MsRef *ref = ms_facts_ref(fn->facts, fields[i]->id);
-    if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union || !field_cell_exact(fn->cx->module, d->id, ref->index)) return false;
+    if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union) return false;
     at = mir_b_ptr_field(&fn->b, at, d->id, ref->index);
     rty = fn_node_ty(fn, fields[i]->id);
   }
@@ -164,28 +137,12 @@ static bool element_field_address(LowerFn *fn, const MsExpr *place, MirValue *ad
   uint32_t len = 0;
   if (!field_path(fn, place, fields, &len, &base, false)) return false;
   MirTy rty = fn_node_ty(fn, base->id);
-  bool inexact = false;
   for (uint32_t i = 0; i < len; i++) {
-    const MirTyData *d = fn_ty_data(fn, rty);
-    if (d->kind != MK_TYPE) return false;
-    inexact = inexact || !field_cell_exact(fn->cx->module, d->id, ms_facts_ref(fn->facts, fields[i]->id)->index);
+    if (fn_ty_data(fn, rty)->kind != MK_TYPE) return false;
     rty = fn_node_ty(fn, fields[i]->id);
-  }
-  if (inexact) {
-    const MirTyData *outer = fn_ty_data(fn, fn_node_ty(fn, base->id));
-    const MirTyData *inner = fn_ty_data(fn, fn_node_ty(fn, fields[0]->id));
-    if (len != 2 || inner->kind != MK_TYPE || fn->cx->module->type_defs.ptr[outer->id].indirect ||
-        fn->cx->module->type_defs.ptr[inner->id].indirect ||
-        !field_leaves_stand_alone(fn->cx->module, inner->id, ms_facts_ref(fn->facts, fields[1]->id)->index)) return false;
   }
   MirTy ety = MIR_VOID; MirValue at = MIR_NONE;
   if (!fn_place_address(fn, base, &at, &ety)) return false;
-  if (inexact) {
-    const MirImm imm = {.tag = MI_FIELD, .a = fn_ty_data(fn, ety)->id, .b = ms_facts_ref(fn->facts, fields[0]->id)->index,
-                        .c = ms_facts_ref(fn->facts, fields[1]->id)->index + 1};
-    *addr = mir_b_emit1(&fn->b, MOP_PtrField, at, imm, MIR_PTR);
-    return true;
-  }
   for (uint32_t i = 0; i < len; i++) {
     at = mir_b_ptr_field(&fn->b, at, fn_ty_data(fn, ety)->id, ms_facts_ref(fn->facts, fields[i]->id)->index);
     ety = fn_node_ty(fn, fields[i]->id);

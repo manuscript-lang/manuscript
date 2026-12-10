@@ -55,7 +55,7 @@ static void c_struct_xfer(LowerFn *fn, MirValue ptr, MirValue ms_slot, MirTy ty,
   uint32_t *c_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
   uint32_t *ms_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
   (void)mir_c_layout(&layouts, ty, c_offs);
-  (void)mir_mem_layout(leaves, ms_offs);
+  (void)mir_type_layout(&layouts, ty, ms_offs);
   for (size_t i = 0; i < leaves.len; i++) {
     const MirTy lty = leaf_mir_ty((MirLeaf)leaves.ptr[i]);
     const MirValue c_addr = ptr_offset(fn, ptr, c_offs[i]), ms_addr = ptr_offset(fn, ms_slot, ms_offs[i]);

@@ -166,7 +166,7 @@ bool emit_wide_zero(EmitCx *cx, MirValue value) {
   char cell[24];
   cell_name(cx, value, cell, sizeof cell);
   ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %u, i1 false)\n", cell,
-                     mir_mem_layout(emit_value_leaves(cx, value), NULL).size);
+                     mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
   cx->wide->stored[value] = true;
   return true;
 }
@@ -204,7 +204,7 @@ bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t
   MsSpan leaves = emit_value_leaves(cx, value);
   if (leaves.len < 4) return false;
   uint32_t *layout = ms_alloc_zeroed(((size_t)leaves.len + 1) * sizeof *layout);
-  const uint32_t size = mir_mem_layout(leaves, layout).size;
+  const uint32_t size = mir_type_layout(cx->layouts, emit_value_type(cx, value), layout).size;
   bool same = true;
   for (uint32_t leaf = 0; at != NULL && leaf < leaves.len && same; leaf++) same = at[leaf] - at[0] == layout[leaf];
   ms_free(layout);
@@ -223,8 +223,8 @@ bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, 
   MsSpan dleaves = emit_value_leaves(cx, dst), sleaves = emit_value_leaves(cx, src);
   if (to + count > dleaves.len || from + count > sleaves.len) return false;
   uint32_t *doff = emit_leaf_offsets(cx, dst), *soff = emit_leaf_offsets(cx, src);
-  doff[dleaves.len] = mir_mem_layout(dleaves, doff).size;
-  soff[sleaves.len] = mir_mem_layout(sleaves, soff).size;
+  doff[dleaves.len] = mir_type_mem(cx->layouts, emit_value_type(cx, dst)).size;
+  soff[sleaves.len] = mir_type_mem(cx->layouts, emit_value_type(cx, src)).size;
   bool same = true;
   for (uint32_t i = 0; i < count && same; i++) {
     same = dleaves.ptr[to + i] == sleaves.ptr[from + i] && doff[to + i] - doff[to] == soff[from + i] - soff[from];
@@ -294,7 +294,7 @@ void emit_wide_alias(EmitCx *cx) {
             cx->pool[mid] != UINT32_MAX && cx->pool[mid] == cx->pool[inst->res]) {
           MsSpan rleaves = emit_value_leaves(cx, inst->res);
           uint32_t *roff = emit_leaf_offsets(cx, inst->res), *moff = emit_leaf_offsets(cx, mid);
-          const uint32_t rsize = mir_mem_layout(rleaves, roff).size, msize = mir_mem_layout(mleaves, moff).size;
+          const uint32_t rsize = mir_type_mem(cx->layouts, emit_value_type(cx, inst->res)).size, msize = mir_type_mem(cx->layouts, emit_value_type(cx, mid)).size;
           roff[rleaves.len] = rsize;
           bool same = roff[first] != 0 && roff[first] + msize <= rsize && msize == roff[first + mleaves.len] - roff[first];
           for (uint32_t l = 0; l < mleaves.len && same; l++) same = rleaves.ptr[first + l] == mleaves.ptr[l] && roff[first + l] - roff[first] == moff[l];

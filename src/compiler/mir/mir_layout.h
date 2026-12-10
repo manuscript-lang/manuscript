@@ -88,6 +88,11 @@ typedef struct MirShape {
   const uint32_t *slot_start; /* ncases + 1 entries; NULL unless an alternative */
   const uint32_t *slots;
   MsSpan block;               /* the heap block of a boxed alternative, tag first */
+  /* The memory image. A nested value is laid out as its own type is, at an offset aligned for that type, so a
+   * part of a value in memory is a value of the part's type at an address. Per leaf of `leaves` (and of `block`):
+   * its byte offset; `end` is the offset past the last leaf and `align` the widest leaf. */
+  const uint32_t *offsets, *block_offsets;
+  uint32_t end, align, block_end, block_align;
 } MirShape;
 
 /* One field of one case: its type and the leaf indices (into the alternative's leaf or block list) of its
@@ -154,6 +159,8 @@ const MirShape *mir_shape(MirLayouts *layouts, MirTy ty);
 /* The register leaves of `ty`. */
 MsSpan mir_leaves(MirLayouts *layouts, MirTy ty);
 MirMemLayout mir_type_mem(MirLayouts *layouts, MirTy ty);
+/* The memory image of `ty`: its size and alignment, and each leaf's byte offset when `offsets` is not NULL. */
+MirMemLayout mir_type_layout(MirLayouts *layouts, MirTy ty, uint32_t *offsets);
 const MirAltFields *mir_alt_fields(MirLayouts *layouts, uint32_t alt);
 
 /* The payload leaf of case `case_index` that fills slot `slot` of its alternative: operand `*operand` (a
@@ -224,6 +231,8 @@ bool mir_rt_scalar_option(MirLayouts *layouts, MirTy ty);
 bool mir_func_emit_ok(MirLayouts *layouts, const MirFunc *func, const char **why);
 bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32_t *start, uint32_t *count);
 uint32_t *mir_block_offsets(MsArena *arena, const MirShape *shape);
+/* The size in bytes of the heap block of a boxed alternative. */
+uint32_t mir_block_size(const MirShape *shape);
 /* Where field `field` of case `kase` sits in an alternative held in memory: its byte offset, and whether the block
  * is behind a pointer stored there. False when the field's words are not laid out as the field's own type is. */
 bool mir_alt_field_place(MirLayouts *layouts, uint32_t alt, uint32_t kase, uint32_t field, uint32_t *offset, bool *boxed);

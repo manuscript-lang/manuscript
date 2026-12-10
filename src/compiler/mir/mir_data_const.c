@@ -37,7 +37,7 @@ static void put_bits(uint8_t *dst, uint64_t bits, uint32_t width) {
 static void write_leaves(DataCx *cx, MirTy ty, const ConstLeafList *values, uint8_t *dst, uint32_t base, ConstRelocList *relocs) {
   const MsSpan leaves = mir_leaves(cx->layouts, ty);
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint32_t, leaves.len + 1);
-  (void)mir_mem_layout(leaves, offsets);
+  (void)mir_type_layout(cx->layouts, ty, offsets);
   for (size_t i = 0; i < leaves.len && i < values->len; i++) {
     const ConstLeaf *leaf = &values->ptr[i];
     if (leaf->is_data) {

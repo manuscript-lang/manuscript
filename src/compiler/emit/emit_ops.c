@@ -69,7 +69,7 @@ uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value) {
   size_t bytes = 0;
   if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
   uint32_t *offsets = ms_alloc_zeroed(bytes);
-  (void)mir_mem_layout(leaves, offsets);
+  (void)mir_type_layout(cx->layouts, emit_value_type(cx, value), offsets);
   return offsets;
 }
 
@@ -93,7 +93,7 @@ void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
   MsSpan leaves = emit_value_leaves(cx, value);
   if (leaves.len >= 4 && emit_wide_address(cx, value, cell, sizeof cell)) {
     ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n", base, cell,
-                       mir_mem_layout(leaves, NULL).size);
+                       mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
     return;
   }
   emit_leaves_at(cx, value, base, false);
