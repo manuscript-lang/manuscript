@@ -95,12 +95,6 @@ typedef struct MirTyTable {
 
 /* ---- operations ---- */
 
-typedef enum MirImmKind {
-  MIR_K_NONE, MIR_K_INT, MIR_K_FLOAT, MIR_K_BOOL, MIR_K_STR, MIR_K_FUNC, MIR_K_EXT, MIR_K_TY, MIR_K_TYPE,
-  MIR_K_FIELD, MIR_K_CASE, MIR_K_ALTFIELD, MIR_K_ALTMASK, MIR_K_TYPEMASK, MIR_K_VTABLE,
-  MIR_K_METHOD, MIR_K_CC, MIR_K_IDX, MIR_K_SCOPE, MIR_K_KIND
-} MirImmKind;
-
 enum {
   MIR_E_READS = 1, MIR_E_WRITES = 2, MIR_E_FAULTS = 4, MIR_E_OWNERSHIP = 8, MIR_E_ALLOC = 16, MIR_E_IO = 32,
   /* with MIR_E_FAULTS: the only fault is a refused allocation, which leaves every place the operands came from
@@ -109,7 +103,7 @@ enum {
 };
 
 typedef enum MirOp {
-#define MIR_OP(id, name, imm, res, fx) MOP_##id,
+#define MIR_OP(id, name, res, fx) MOP_##id,
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
   MOP_COUNT
@@ -117,7 +111,6 @@ typedef enum MirOp {
 
 typedef struct MirOpInfo {
   const char *name;
-  uint8_t imm;        /* a MirImmKind */
   uint8_t has_result;
   uint8_t effects;    /* MIR_E_* */
 } MirOpInfo;
@@ -254,8 +247,8 @@ double mir_fun_eval(MirFUn kind, double a);
 
 /* The member of a `scope.mark` (its integer immediate): hand-close, refill and lend a slot owner, or tell the
  * elaborator an owner was disowned or unpinned. Every one dies in `mir_elab`. */
-/* The low bits of an interface's table word hold its ownership tag (owned 0, boxed 1, view 2): `iface.table` and this mask. */
-enum { MIR_IFACE_TAG_MASK = 3 };
+/* The low bits of an interface's table word hold its ownership tag: read with `iface.table` and the mask. */
+enum { MIR_IFACE_TAG_OWNED = 0, MIR_IFACE_TAG_BOX = 1, MIR_IFACE_TAG_VIEW = 2, MIR_IFACE_TAG_MASK = 3 };
 
 typedef enum MirScopeMark { MSM_CLOSE = 1, MSM_REFILL, MSM_LEND, MSM_DISOWN, MSM_UNPIN } MirScopeMark;
 

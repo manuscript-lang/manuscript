@@ -425,7 +425,6 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
 }
 
-enum { TAG_OWNED = 0, TAG_BOX = 1, TAG_VIEW = 2, TAG_MASK = MIR_IFACE_TAG_MASK };
 
 /* The data block of `iface` as the address its vtable's functions take, written as a typed argument. */
 static void data_argument(EmitCx *cx, MirValue iface, char *out, size_t cap) {
@@ -436,7 +435,7 @@ static void data_argument(EmitCx *cx, MirValue iface, char *out, size_t cap) {
 
 static void untag(EmitCx *cx, MirValue iface, char *out, size_t cap) {
   uint32_t n = cx->next++;
-  ms_strbuild_printf(cx->out, "  %%t%u = and i64 %%v%u.1, %d\n", n, iface, -(TAG_MASK + 1));
+  ms_strbuild_printf(cx->out, "  %%t%u = and i64 %%v%u.1, %d\n", n, iface, -(MIR_IFACE_TAG_MASK + 1));
   emit_register_name(out, cap, "t", n);
 }
 
@@ -459,7 +458,7 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     MirTy type = emit_value_type(cx, inst->args[0]);
     bool framed = inst->op == MOP_IfaceBorrow && cx->borrowed != NULL && cx->borrowed[inst->res];
     if (!vtable_word(cx, inst->imm.a, table, sizeof table)) return false;
-    uint32_t tag = framed ? TAG_VIEW : (inst->op == MOP_IfaceNew ? TAG_OWNED : TAG_BOX);
+    uint32_t tag = framed ? MIR_IFACE_TAG_VIEW : (inst->op == MOP_IfaceNew ? MIR_IFACE_TAG_OWNED : MIR_IFACE_TAG_BOX);
     if (framed) {
       emit_text_name(object, sizeof object, "i", cx->cur_block, "_", cx->cur_index);
       ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n", inst->res, object);
@@ -484,7 +483,7 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        "  %%from%u = inttoptr i64 %%v%u to ptr\n  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%from%u, i64 %%k%u, i1 false)\n"
                        "  %%v%u.1 = add i64 %s, %u\n",
                        n, table, 8 * (2 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, n, n, n,
-                       n, n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, TAG_BOX);
+                       n, n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
     return true;
   }
   case MOP_CallMethod:
