@@ -1,0 +1,14 @@
+[Wiki](../index.md) › [Testing and conformance](index.md)
+
+# The conformance corpus is the golden suite
+
+- Decision (Chinmay, 2026-11-11): the corpus in `tests/` is the one golden suite for Manuscript behavior, run only by `tools/conform-run.ms` (`make conform`). Manuscript code is tested in `.ms`, never in strings inside C tests; retire a C test that an `.ms` fixture duplicates. C unit tests (`ctest --preset ci`) stay for C internals. See [corpus README](../../../tests/README.md), [development checks](../../../documentation/contributing/development.md).
+- Every bug fix lands with a regression test at the layer that fails for the right reason, and the test must fail on the unfixed code.
+- Decision: recorded expectations are a frozen contract (`ms run tools/conform-run.ms -- --record`). Fix regressions; do not hide them in an expect-fail list. Fixtures tagged `aliasing` are excluded because value semantics changed them on purpose.
+- Decision: expectations are trailing `// expect-` lines in the fixture's own `.ms` (project dirs: end of `conform.meta`), never a sidecar. They go after the program because a line added above shifts every position, including ones inside messages like "at 7:5". Record with `--record --inline`; do not hand-write positions you did not observe ([proposal](../../proposals/readable-conformance-tests.md)).
+- Decision: source tests return `Result` from `@std/test/test.ms` assertions, propagate with `?`, and run through `ms test`; no panic assertions, no host-language orchestration. Keep deliberate fault/`Never` subjects as embedded source fixtures. A faulting test runs inside a promise, not a fork, so every platform behaves the same.
+- Decision: after a rename or removal, migrate fixtures to the new spelling. Only reject fixtures keep removed syntax, to assert the diagnostic; a fixture that needs a removed name to pass is stale. `make repo-check` skips `tests/` (frozen inputs), so nested-`match` stays allowed there only when testing match semantics.
+- Verified: a runner reporting `0 tests, 0 failed` is a failure. New runners, shard scripts and report parsers need an empty-inventory guard plus a test injecting it (`CONFORM_SHARD=i/n` may select nothing in one shard only if the whole inventory is nonempty).
+- Order events with real synchronization, never random sleeps. Run on Debug; verify a platform-sensitive test on macOS and Windows before calling it done.
+- Decision (Chinmay, 2026-12): the corpus and `tests/commands` replay with the C `ms` only. A fixture where another implementation renders differently is a real difference: find which is right, do not record over it. `ms search` with no words sizes columns by the listing, so changing listed modules re-records `search/no-args`.
+- Published-suite and generated-input tests live in [generated-and-published-suite-tests.md](generated-and-published-suite-tests.md); speed of the corpus in [corpus-and-test-run-time.md](corpus-and-test-run-time.md).

@@ -1,6 +1,6 @@
 # Repository guidance
 
-Manuscript is a statically typed, natively compiled language implemented in C (`src/`). The earlier Rust implementation was deleted (`660429d4` in git history). Source `.ms` files are parsed, checked, and compiled to native executables.
+Manuscript is a statically typed, natively compiled language implemented in C (`src/`). Its vision ([VISION.md](VISION.md)): above all fast (to compile and to run) and safe, with deterministic tooling that helps agents write correct, fast programs. The earlier Rust implementation was deleted (`660429d4` in git history). Source `.ms` files are parsed, checked, and compiled to native executables.
 
 ## Start each session
 

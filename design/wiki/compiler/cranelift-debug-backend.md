@@ -1,0 +1,7 @@
+[Wiki](../index.md) › [Compiler and build](index.md)
+
+# Cranelift Debug back end
+
+- Decision (Chinmay, 2026-11-29): Debug never falls back to LLVM; a missing library or unlowerable program is a build error and `MS_CRANELIFT=off` is gone. Decision (2026-11-25): Cranelift is built by `manuscript-lang/cranelift-bundle` as a shared library with a C shim, loaded by path like libLLVM; no Cranelift patch lives here, and every MIR op must lower to it. `compiler/emit_cl` mirrors `compiler/emit` file for file; a rule decided in MIR is not decided again there. Evidence: [proposal](../../proposals/cranelift-debug-backend.md).
+- Verified (2026-11-25): a YAML parse program builds in Debug in 0.50 s wall instead of 1.33 s. Pitfalls: Cranelift's unsigned 64-bit to `f32` conversion panics on x64 (halve with a sticky bit); a `Float32` returned by an `msrt_*` function is already a double.
+- Verified: a value of more than `wide_leaves` (4 in Debug) leaves lives in a stack cell (`cl_func.c`): leaves load where read; copies, zeros, loads, stores and call arguments are one `cl_copy`/`cl_fill`; a block parameter is the cell address copied at block start. One Cranelift value per leaf made Debug code 5x larger. Never loop leaf by leaf over a possibly wide value: use `clx_copy_run`, `clx_zero_run`, `clx_leaves_at`. An edge argument that is itself a parameter of the target is copied to an edge temporary first. A block-local cell takes a pooled slot.
