@@ -226,7 +226,7 @@ fn define_type_desc_glue(
 	ms_cl_define_data(c, data_id, Bytes(raw), 64, 8, roffs, rkinds, rtargets, raddends)
 }
 
-fn declare_hook_fn(c UInt64, module MirModule, fn_idx1 UInt32) UInt32 {
+fn declare_hook_fn(c UInt64, module &MirModule, fn_idx1 UInt32) UInt32 {
 	if fn_idx1 == 0 { return 0 }
 
 	hf := module.funcs[fn_idx1.to_int() - 1]
@@ -276,7 +276,7 @@ fn register_copy_fn(c UInt64, var dt ClDataTable, ty UInt32) UInt32 {
 	return cfid
 }
 
-export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
+export fn type_desc_data_id(dt &ClDataTable, ty UInt32) UInt32 {
 	if ty == MIR_TY_STRING or ty == TY_ERROR_VAL { return dt.desc_string }
 	if ty == MIR_TY_BOOL { return dt.desc_bool }
 	if mir_is_bytes(ty) { return dt.desc_bytes }
@@ -315,11 +315,11 @@ export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	return dt.desc_int
 }
 
-export fn shape_table_data_id(dt ClDataTable, ty UInt32) UInt32 {
+export fn shape_table_data_id(dt &ClDataTable, ty UInt32) UInt32 {
 	return dt.shape_data.get(ty) or dt.desc_int
 }
 
-fn build_fn_name_to_idx(module MirModule) Map[String, Int] {
+fn build_fn_name_to_idx(module &MirModule) Map[String, Int] {
 	var out = Map[String, Int]()
 
 	for fi in 0..module.funcs.length() {
@@ -332,20 +332,20 @@ fn build_fn_name_to_idx(module MirModule) Map[String, Int] {
 	return out
 }
 
-fn declare_local_void1(c UInt64, name String) UInt32 {
+fn declare_local_void1(c UInt64, name &String) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
 }
 
-fn declare_local_void2(c UInt64, name String) UInt32 {
+fn declare_local_void2(c UInt64, name &String) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
 }
 
-fn declare_local_i64_1(c UInt64, name String) UInt32 {
+fn declare_local_i64_1(c UInt64, name &String) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
@@ -390,7 +390,7 @@ fn register_shape_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
 	dt.shape_eq_hash_tys.append(ty)
 }
 
-fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
+fn ensure_extra_desc(c UInt64, module &MirModule, var dt ClDataTable, ty UInt32) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
 
@@ -449,7 +449,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 // its result. A table repeats the members of the tables nested in it, so each default
 // function gets one wrapper for the whole module.
 fn shape_default_wrapper(
-	c UInt64, var dt ClDataTable, sb ShapeBuild, mi, thunk Int
+	c UInt64, var dt ClDataTable, sb &ShapeBuild, mi, thunk Int
 ) UInt32 {
 	target := (thunk - 1).to_uint32() or 0
 	existing := dt.shape_default_fns.get(target)
@@ -467,7 +467,7 @@ fn shape_default_wrapper(
 	return wfid
 }
 
-export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
+export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 	empty_u32 List[UInt32] := []
 	empty_i64 List[Int] := []
 	empty_bytes := "".view_bytes()
@@ -1069,31 +1069,31 @@ fn empty_cl_data_table() ClDataTable => ClDataTable(
 	vtable_map: Map[String, UInt32](), shape_data: Map[UInt32, UInt32]()
 )
 
-fn plan_fn_sym(plan MirCguPlan, name String) String {
+fn plan_fn_sym(plan &MirCguPlan, name &String) String {
 	return cgu_fn_symbol_by_name(plan, name) or f"ms_fn_{name}"
 }
 
-fn declare_import_void1(c UInt64, name String) UInt32 {
+fn declare_import_void1(c UInt64, name &String) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	return ms_cl_declare_func(c, name, sig, CL_IMPORT)
 }
 
-fn declare_import_void2(c UInt64, name String) UInt32 {
+fn declare_import_void2(c UInt64, name &String) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	return ms_cl_declare_func(c, name, sig, CL_IMPORT)
 }
 
-fn declare_import_i64_1(c UInt64, name String) UInt32 {
+fn declare_import_i64_1(c UInt64, name &String) UInt32 {
 	sig := ms_cl_sig_new(c)
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
 	return ms_cl_declare_func(c, name, sig, CL_IMPORT)
 }
 
-fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
+fn has_boxed_vtable(module &MirModule, cty, isid UInt32) Bool {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -1111,7 +1111,7 @@ fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
 }
 
 fn declare_import_hook_fn(
-	c UInt64, module MirModule, plan MirCguPlan, fn_idx1 UInt32
+	c UInt64, module &MirModule, plan &MirCguPlan, fn_idx1 UInt32
 ) UInt32 {
 	if fn_idx1 == 0 { return 0 }
 
@@ -1122,7 +1122,7 @@ fn declare_import_hook_fn(
 }
 
 fn ensure_extra_desc_common(
-	c UInt64, module MirModule, plan MirCguPlan, var dt ClDataTable,
+	c UInt64, module &MirModule, plan &MirCguPlan, var dt ClDataTable,
 	var defined_tds Map[String, UInt32], ty UInt32
 ) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
@@ -1206,7 +1206,7 @@ fn ensure_extra_desc_common(
 // descriptors (`ms_td_*`), exported interface vtables (`ms_vt_*`), exported shape
 // tables (`ms_sh_*`), and local error strings.
 export fn emit_static_data_common(
-	c UInt64, module MirModule, plan MirCguPlan
+	c UInt64, module &MirModule, plan &MirCguPlan
 ) ClDataTable {
 	empty_u32 List[UInt32] := []
 	empty_i64 List[Int] := []
@@ -1799,7 +1799,7 @@ export fn emit_static_data_common(
 }
 
 fn import_cgu_desc_ty(
-	c UInt64, module MirModule, plan MirCguPlan, var dt ClDataTable,
+	c UInt64, module &MirModule, plan &MirCguPlan, var dt ClDataTable,
 	var imported Map[String, UInt32], var visited Set[UInt32], ty UInt32
 ) Void {
 	if ty < MIR_TY_STRUCT_BASE { return }
@@ -1918,7 +1918,7 @@ fn import_cgu_desc_ty(
 // `CL_IMPORT` declarations for only the descriptors, vtables, and shape tables referenced
 // by `cgu.func_indices`.
 export fn emit_static_data_cgu(
-	c UInt64, module MirModule, plan MirCguPlan, cgu MirCgu
+	c UInt64, module &MirModule, plan &MirCguPlan, cgu &MirCgu
 ) ClDataTable {
 	empty_u32 List[UInt32] := []
 	empty_i64 List[Int] := []

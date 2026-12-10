@@ -14,35 +14,35 @@ fn counted(var counter Counter) Counter {
 	return counter.clone()
 }
 
-fn require_value[T](move cause Error, move value T?) T! {
+fn require_value[T](cause Error, value T?) T! {
 	return ok_or(value, cause)
 }
 
-fn require_lazy[T](create fn() Error, move value T?) T! {
+fn require_lazy[T](create fn() Error, value T?) T! {
 	if value != null { return ok(value) }
 	return error(create())
 }
 
-fn success_only[T](hold value T!) &T? {
+fn success_only[T](hold value &T!) &T? {
 	if item := value { return item }
 	return null
 }
 
 fn reduce_map[K Hashable, V, A Clonable](
-	values Map[K, V],
-	initial A,
-	step fn(A, K, V) A
+	values &Map[K, V],
+	initial &A,
+	step fn(&A, &K, &V) A
 ) A {
 	return values.fold[A](initial.clone(), step)
 }
 
-fn reduce_set[T Hashable, A Clonable](values Set[T], initial A, step fn(A, T) A) A {
+fn reduce_set[T Hashable, A Clonable](values &Set[T], initial &A, step fn(&A, &T) A) A {
 	return values.fold(initial.clone(), step)
 }
 
 fn locate[K Hashable, V Clonable](
-	values Map[K, V],
-	predicate fn(K, V) Bool
+	values &Map[K, V],
+	predicate fn(&K, &V) Bool
 ) MapEntry[K, V]? {
 	return values.find(predicate)
 }
@@ -319,7 +319,7 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 

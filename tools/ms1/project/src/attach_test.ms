@@ -22,7 +22,7 @@ URL := "file:///acme/pg"
 
 // A cache holding one package `@pg` pinned at v1.0.0 and a project that imports it;
 // returns the project's manifest.
-fn project_with_package(root, library String) String! {
+fn project_with_package(root, library &String) String! {
 	staging := join([root.clone(), "staging"])
 	create_directory(join([staging.clone(), "src"]), true)?
 	write_file(

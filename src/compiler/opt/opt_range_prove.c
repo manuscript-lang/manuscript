@@ -193,7 +193,7 @@ static void rl_inst(RgLen *c, const MirInst *i) {
     default: break;
     }
     uint32_t origin = r;
-    if ((i->op == MOP_ListGet || i->op == MOP_ListGetU) && i->nargs > 1) {
+    if (i->op == MOP_ListGetU && i->nargs > 1) {
       const uint64_t key[2] = {i->args[0], i->args[1]};
       origin = opt_cache_get(&c->reads, key, 2);
       if (origin == MIR_NONE) {

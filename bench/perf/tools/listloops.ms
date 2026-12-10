@@ -16,7 +16,7 @@ import (
 	build_ms, capture, env, finish, must, repeats, sample, usage from "./lib.ms",
 )
 
-fn run(work String, n Int) String! {
+fn run(work &String, n Int) String! {
 	copy(
 		"bench/perf/listloops/ms", f"{work}/ms",
 		CopyOptions(recursive: true, replace: true)

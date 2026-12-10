@@ -24,7 +24,7 @@ import (
 FIXTURE_DIRS List[String] := ["lang", "diagnostics", "format"]
 
 // Glob patterns for files named `name` anywhere below the fixture directories.
-export fn within(name String) List[String] {
+export fn within(name &String) List[String] {
 	return FIXTURE_DIRS.map(dir => f"{dir}/**/{name}")
 }
 
@@ -68,18 +68,18 @@ export type Meta {
 	deterministic Bool
 }
 
-export fn text_of(data Bytes) String {
+export fn text_of(data &Bytes) String {
 	return (data.decode_utf8() or "").clone()
 }
 
-export fn string_member(value JsonValue, key String) String {
+export fn string_member(value &JsonValue, key &String) String {
 	found := value.get(key)
 	if found != null { return found.as_string().clone() or "" }
 
 	return ""
 }
 
-export fn parent_length(path String) UInt {
+export fn parent_length(path &String) UInt {
 	var at = path.length()
 
 	while at > 0 {
@@ -94,7 +94,7 @@ export fn parent_length(path String) UInt {
 
 // The `key=value` pairs of the `// conform:` header lines of `text`: up to the first
 // line that is neither a comment nor blank.
-fn header_pairs(text String) List[List[String]] {
+fn header_pairs(text &String) List[List[String]] {
 	var pairs = List[List[String]]()
 
 	for line in text.split("\n") {
@@ -123,13 +123,13 @@ fn header_pairs(text String) List[List[String]] {
 }
 
 // The strings of a JSON list, or none when `value` is not one.
-fn json_strings(value String) List[String] {
+fn json_strings(value &String) List[String] {
 	document := parse(value).get_or(JsonValue.Null).as_list() or []
 	return document.map(item => (item.as_string() or "").clone())
 }
 
 // Reads one header line into `meta`; a key it does not know is ignored.
-fn apply_header(var meta Meta, key, value String) Void {
+fn apply_header(var meta Meta, key, value &String) Void {
 	if key == "tags" {
 		meta.tags.extend(
 			value.split(",").map(tag => tag.trim().clone()).filter(
@@ -154,7 +154,7 @@ fn apply_header(var meta Meta, key, value String) Void {
 
 // The header lines of `text`: `// conform: key=value`, up to the first line that is not
 // a comment or blank.
-export fn parse_meta(text String) Meta {
+export fn parse_meta(text &String) Meta {
 	var meta = Meta(
 		tags: [], phase: "", phases: [], args: [], timeout: 0, entry: "", origin: "",
 		deterministic: false
@@ -165,7 +165,7 @@ export fn parse_meta(text String) Meta {
 	return meta
 }
 
-export fn selected(id String, filters List[String]) Bool {
+export fn selected(id &String, filters &List[String]) Bool {
 	if filters.is_empty() { return true }
 
 	for filter in filters {
@@ -174,12 +174,12 @@ export fn selected(id String, filters List[String]) Bool {
 	return false
 }
 
-export fn read_text(path String) String {
+export fn read_text(path &String) String {
 	return text_of(read_file(path).wait().get_or("".to_bytes()))
 }
 
 // The directories below `root` that hold a `conform.meta`, each ending in `/`.
-export fn project_roots(root String) List[String] {
+export fn project_roots(root &String) List[String] {
 	return glob(root, GlobOptions(patterns: within("conform.meta"))).get_or([]).map(
 		entry => entry.path.slice(
 			0, entry.path.length() - "conform.meta".length()
@@ -189,7 +189,7 @@ export fn project_roots(root String) List[String] {
 
 // The files below `root` that may hold a fixture, sorted; `support` directories hold
 // shared files.
-fn candidate_files(root String) List[String] {
+fn candidate_files(root &String) List[String] {
 	var candidates = glob(root, GlobOptions(patterns: fixture_files())).get_or(
 		[]
 	).filter(
@@ -204,19 +204,21 @@ fn candidate_files(root String) List[String] {
 // The fixture of `phase` that `candidate` holds, when `filters` select it and its
 // header lists the phase.
 // The id of the fixture that `candidate` (a `conform.meta` or a `.ms` file) names.
-fn fixture_id(candidate String, is_dir Bool) String {
+fn fixture_id(candidate &String, is_dir Bool) String {
 	suffix := if is_dir { "/conform.meta" } else { ".ms" }
 	return candidate.slice(0, candidate.length() - suffix.length()).clone()
 }
 
 // A file that belongs to a fixture: `name` inside a project directory, else the id with
 // `suffix` beside the fixture.
-fn companion(root, id String, is_dir Bool, name, suffix String) String {
+fn companion(root, id &String, is_dir Bool, name, suffix &String) String {
 	if is_dir { return f"{root}/{id}/{name}" }
 	return f"{root}/{id}{suffix}"
 }
 
-fn fixture_of(root, phase, candidate String, projects, filters List[String]) Fixture? {
+fn fixture_of(
+	root, phase, candidate &String, projects, filters &List[String]
+) Fixture? {
 	is_dir := candidate.ends_with("conform.meta")
 	id := fixture_id(candidate, is_dir)
 	if not is_dir and under_project(id, projects) { return null }
@@ -259,7 +261,7 @@ fn fixture_of(root, phase, candidate String, projects, filters List[String]) Fix
 
 // The entry of a fixture that names none: `ms.toml` of a project, or the file's own
 // name.
-fn default_entry(id, path String, is_dir Bool) String {
+fn default_entry(id, path &String, is_dir Bool) String {
 	if not is_dir {
 		return id.slice(parent_length(id) + 1, id.length()) + ".ms"
 	}
@@ -271,7 +273,7 @@ fn default_entry(id, path String, is_dir Bool) String {
 // The recorded fixtures of `phase` under `root`, in id order. A directory named
 // `support` holds shared files, not fixtures, and nothing below a project directory is
 // a fixture.
-export fn fixtures(root, phase String, filters List[String]) List[Fixture] {
+export fn fixtures(root, phase &String, filters &List[String]) List[Fixture] {
 	var found = List[Fixture]()
 	projects := project_roots(root)
 
@@ -285,7 +287,7 @@ export fn fixtures(root, phase String, filters List[String]) List[Fixture] {
 
 // True when `id` names something below a project directory (ids and `projects` entries
 // are `/`-separated, each project ending in `/`).
-export fn under_project(id String, projects List[String]) Bool {
+export fn under_project(id &String, projects &List[String]) Bool {
 	for project in projects {
 		if project != "" and id.starts_with(project) { return true }
 	}
@@ -294,7 +296,7 @@ export fn under_project(id String, projects List[String]) Bool {
 
 // Copies the fixture's inputs into `work`: a project directory without its harness
 // files, or a single file with the support/ directory beside it.
-export fn materialize(fx Fixture, work String) Void {
+export fn materialize(fx &Fixture, work &String) Void {
 	if fx.is_dir {
 		void copy(
 			fx.path.clone(), work.clone(), CopyOptions(recursive: true, replace: true)
@@ -316,7 +318,7 @@ export fn materialize(fx Fixture, work String) Void {
 }
 
 // The `// conform:` header lines of `meta`, as `parse_meta` reads them.
-export fn render_meta(meta Meta) String {
+export fn render_meta(meta &Meta) String {
 	var out = f"// conform: tags={meta.tags.join(",")}\n"
 	if not meta.phases.is_empty() {
 		out += f"// conform: phase={meta.phases.join(",")}\n"
@@ -337,7 +339,7 @@ export fn render_meta(meta Meta) String {
 // The ids of every fixture under `root`, whatever its phase header says: a `.ms` file
 // outside
 // `support/` directories and outside project directories, or a project directory.
-export fn candidate_ids(root String) List[String] {
+export fn candidate_ids(root &String) List[String] {
 	projects := glob(root, GlobOptions(patterns: within("conform.meta"))).get_or(
 		[]
 	).map(

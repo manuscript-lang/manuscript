@@ -18,12 +18,12 @@ import (
 STDLIB := "src/stdlib"
 OUT := "tools/ms1/hir/src/std_exports_data.ms"
 
-fn read_text(path String) String! {
+fn read_text(path &String) String! {
 	raw := read_file(path).wait()?
 	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
 }
 
-fn collect_std_files(root, rel_dir String, var out List[String]) Void {
+fn collect_std_files(root, rel_dir &String, var out List[String]) Void {
 	full_dir := if rel_dir.is_empty() {
 		root.clone()
 	} else {
@@ -50,7 +50,7 @@ fn collect_std_files(root, rel_dir String, var out List[String]) Void {
 
 // A per-target file (`dl_impl_posix.ms`, `x_linux_amd64.ms`) is imported by its plain
 // name, which the loader resolves, so it is not a module to suggest.
-fn is_target_file(name String) Bool {
+fn is_target_file(name &String) Bool {
 	stem := name.slice(0, name.length() - 3)
 	for suffix in ["_linux", "_macos", "_windows", "_posix", "_amd64", "_arm64"] {
 		if stem.ends_with(suffix) { return true }
@@ -65,7 +65,7 @@ fn is_ident_ch(b UInt8) Bool {
 	)
 }
 
-fn scan_ident_at(line String, start Int) String {
+fn scan_ident_at(line &String, start Int) String {
 	bytes := line.view_bytes()
 	n := bytes.length()
 	var i = start
@@ -79,7 +79,7 @@ fn scan_ident_at(line String, start Int) String {
 }
 
 // Fast line-level scan of top-level `export` declarations in a `@std/` file.
-fn scan_row(spec, src String) String {
+fn scan_row(spec, src &String) String {
 	var fields = [spec.clone()]
 	bytes := src.view_bytes()
 	n := bytes.length()

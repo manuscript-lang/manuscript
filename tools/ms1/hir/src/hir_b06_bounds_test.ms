@@ -24,7 +24,7 @@ fn test_checker() Checker {
 	return cx
 }
 
-fn add_method(var cx Checker, name String, recv, ret UInt32) UInt32 {
+fn add_method(var cx Checker, name &String, recv, ret UInt32) UInt32 {
 	fid := cx.hir.funcs.length().to_uint32() or 0
 	cx.hir.funcs.append(HirFunc(
 		id: fid, name: name.clone(), exported: false, is_extern: false,

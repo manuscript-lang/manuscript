@@ -32,7 +32,7 @@ type DoctypeIds {
 }
 
 // The first position at or after `pos` that is not whitespace.
-fn skip_whitespace(b Bytes, size, pos UInt) UInt {
+fn skip_whitespace(b &Bytes, size, pos UInt) UInt {
 	var at = pos
 	while at < size and is_html_whitespace(b.get(at).to_int()) {
 		at += 1
@@ -41,7 +41,7 @@ fn skip_whitespace(b Bytes, size, pos UInt) UInt {
 }
 
 // The position of the next `quote` byte at or after `pos`, or `size`.
-fn find_quote(b Bytes, size, pos UInt, quote Int) UInt {
+fn find_quote(b &Bytes, size, pos UInt, quote Int) UInt {
 	var at = pos
 	while at < size and b.get(at).to_int() != quote {
 		at += 1
@@ -50,7 +50,7 @@ fn find_quote(b Bytes, size, pos UInt, quote Int) UInt {
 }
 
 // Reads one quoted identifier for the current keyword; false when none follows.
-fn read_identifier(b Bytes, size UInt, var ids DoctypeIds) Bool {
+fn read_identifier(b &Bytes, size UInt, var ids DoctypeIds) Bool {
 	ids.pos = skip_whitespace(b, size, ids.pos)
 	if ids.pos >= size { return false }
 
@@ -74,7 +74,7 @@ fn read_identifier(b Bytes, size UInt, var ids DoctypeIds) Bool {
 
 // Reads the `public` and `system` identifiers that follow the name, starting at the
 // keyword.
-fn read_identifiers(b Bytes, size, pos UInt) DoctypeIds {
+fn read_identifiers(b &Bytes, size, pos UInt) DoctypeIds {
 	var ids = DoctypeIds()
 	ids.key = go_lower(b.decode_utf8_range(pos, pos + 6) or "")
 	ids.pos = pos + 6
@@ -88,7 +88,7 @@ fn read_identifiers(b Bytes, size, pos UInt) DoctypeIds {
 
 // Whether a public identifier puts the document in quirks mode, given how many
 // identifiers there are.
-fn public_id_quirky(public_id String, count UInt) Bool {
+fn public_id_quirky(public_id &String, count UInt) Bool {
 	if QUIRKY_EXACT.contains(public_id) { return true }
 
 	for id in QUIRKY_IDS {
@@ -103,7 +103,7 @@ fn public_id_quirky(public_id String, count UInt) Bool {
 }
 
 // Whether the identifiers put the document in quirks mode.
-fn identifiers_quirky(keys, values List[String]) Bool {
+fn identifiers_quirky(keys, values &List[String]) Bool {
 	if keys.is_empty() { return false }
 	if keys[0] == "public" and public_id_quirky(go_lower(values[0]), keys.length()) {
 		return true
@@ -114,7 +114,7 @@ fn identifiers_quirky(keys, values List[String]) Bool {
 }
 
 // Records the identifiers as the doctype node's attributes.
-fn add_identifiers(var p Parser, node UInt, ids DoctypeIds) Void {
+fn add_identifiers(var p Parser, node UInt, ids &DoctypeIds) Void {
 	p.attr_start[node] = p.akey.length()
 	p.attr_count[node] = ids.keys.length()
 
@@ -127,7 +127,7 @@ fn add_identifiers(var p Parser, node UInt, ids DoctypeIds) Void {
 
 // Parses the contents of a doctype token into a doctype node under the document,
 // returning whether it puts the document in quirks mode.
-export fn add_doctype(var p Parser, text String) Bool {
+export fn add_doctype(var p Parser, text &String) Bool {
 	b := text.view_bytes()
 	size := b.length()
 	var space UInt = 0

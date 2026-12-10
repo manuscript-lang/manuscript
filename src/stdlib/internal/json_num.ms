@@ -19,7 +19,7 @@ export type I64Res {
 	val Int
 }
 
-export fn parse_u64_span(s String) U64Res {
+export fn parse_u64_span(s &String) U64Res {
 	raw := s.view_bytes()
 	n := raw.length()
 	var i UInt = 0
@@ -54,7 +54,7 @@ export fn parse_u64_span(s String) U64Res {
 	return U64Res(ok: true, neg: neg, mag: v)
 }
 
-export fn parse_i64_span(s String) I64Res {
+export fn parse_i64_span(s &String) I64Res {
 	r := parse_u64_span(s)
 	if not r.ok { return I64Res(ok: false, val: 0) }
 
@@ -73,7 +73,7 @@ export fn parse_i64_span(s String) I64Res {
 
 // The index after a valid exponent starting at `i`, `i` when there is none, or `NO_POS`
 // when an exponent marker has no digits.
-fn exponent_end(raw Bytes, n, i UInt) UInt {
+fn exponent_end(raw &Bytes, n, i UInt) UInt {
 	if not (byte_is(raw, n, i, 101) or byte_is(raw, n, i, 69)) { return i }
 
 	s := sign_end(raw, n, i + 1)
@@ -82,7 +82,7 @@ fn exponent_end(raw Bytes, n, i UInt) UInt {
 }
 
 // Whether `s` is `[+-]digits[.digits][e[+-]digits]` with at least one mantissa digit.
-export fn valid_float_text(s String) Bool {
+export fn valid_float_text(s &String) Bool {
 	raw := s.view_bytes()
 	n := raw.length()
 	start := sign_end(raw, n, 0)

@@ -12,7 +12,7 @@ type Holder {
 	big &Big
 }
 
-fn all(hold bigs List[Big]) List[&Big] {
+fn all(hold bigs &List[Big]) List[&Big] {
 	var out List[&Big] = []
 	for big in bigs {
 		out.append(big)

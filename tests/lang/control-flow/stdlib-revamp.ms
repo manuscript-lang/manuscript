@@ -12,13 +12,13 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 
 fn Key.hash() Int => self.id
 
-fn Key.compare(other Key) Int {
+fn Key.compare(other &Key) Int {
 	return self.id - other.id
 }
 

@@ -45,14 +45,14 @@ fn is_type_start(k UInt8) Bool {
 	return k == TK_IDENT or k == TK_FN or k == TK_LPAREN
 }
 
-fn tok_word_is(text String, tokens List[FmtTok], idx Int, word String) Bool {
+fn tok_word_is(text &String, tokens &List[FmtTok], idx Int, word &String) Bool {
 	if tokens[idx].kind != TK_IDENT {
 		return false
 	}
 	return fmt_slice(text, tokens[idx].lo.to_int(), tokens[idx].hi.to_int()) == word
 }
 
-fn read_name_item(text String, tokens List[FmtTok], a, b Int) NameItem? {
+fn read_name_item(text &String, tokens &List[FmtTok], a, b Int) NameItem? {
 	var names = List[Int]()
 	var mod_lo = 0
 	var mod_hi = 0
@@ -101,7 +101,7 @@ fn read_name_item(text String, tokens List[FmtTok], a, b Int) NameItem? {
 	)
 }
 
-fn name_gap_clean(text String, from, to Int, is_list Bool) Bool {
+fn name_gap_clean(text &String, from, to Int, is_list Bool) Bool {
 	bs := text.view_bytes()
 	var commas = 0
 	var newlines = 0
@@ -128,7 +128,7 @@ fn name_gap_clean(text String, from, to Int, is_list Bool) Bool {
 	return commas == 0 and newlines == 1
 }
 
-fn name_mergeable(text String, a, b NameItem, is_list Bool) Bool {
+fn name_mergeable(text &String, a, b &NameItem, is_list Bool) Bool {
 	if a.names.length() + b.names.length() > GROUP_LIMIT {
 		return false
 	}
@@ -143,7 +143,7 @@ fn name_mergeable(text String, a, b NameItem, is_list Bool) Bool {
 }
 
 fn emit_name_run(
-	text String, tokens List[FmtTok], items List[NameItem], first, last Int,
+	text &String, tokens &List[FmtTok], items &List[NameItem], first, last Int,
 	var edits List[FmtEdit]
 ) Void {
 	if last == first {
@@ -185,7 +185,7 @@ fn emit_name_run(
 }
 
 fn join_name_items(
-	text String, tokens List[FmtTok], items List[NameItem], is_list Bool,
+	text &String, tokens &List[FmtTok], items &List[NameItem], is_list Bool,
 	var edits List[FmtEdit]
 ) Void {
 	var first = 0
@@ -204,7 +204,7 @@ fn join_name_items(
 }
 
 fn join_name_list(
-	text String, tokens List[FmtTok], open Int, var edits List[FmtEdit]
+	text &String, tokens &List[FmtTok], open Int, var edits List[FmtEdit]
 ) Int {
 	var items = List[NameItem]()
 	var pending_names = List[Int]()
@@ -288,7 +288,7 @@ fn join_name_list(
 }
 
 fn join_name_block(
-	text String, tokens List[FmtTok], open Int, payloads Bool, var edits List[FmtEdit]
+	text &String, tokens &List[FmtTok], open Int, payloads Bool, var edits List[FmtEdit]
 ) Int {
 	var items = List[NameItem]()
 	var depth = 0
@@ -354,7 +354,7 @@ fn join_name_block(
 	return i
 }
 
-fn at_stmt_start(tokens List[FmtTok], i Int) Bool {
+fn at_stmt_start(tokens &List[FmtTok], i Int) Bool {
 	if i == 0 {
 		return true
 	}
@@ -365,7 +365,7 @@ fn at_stmt_start(tokens List[FmtTok], i Int) Bool {
 	)
 }
 
-fn fn_params_open(tokens List[FmtTok], i Int) Int? {
+fn fn_params_open(tokens &List[FmtTok], i Int) Int? {
 	var depth = 0
 	var j = i + 1
 
@@ -388,7 +388,7 @@ fn fn_params_open(tokens List[FmtTok], i Int) Int? {
 	return null
 }
 
-fn type_body_open(tokens List[FmtTok], i Int) Int? {
+fn type_body_open(tokens &List[FmtTok], i Int) Int? {
 	var depth = 0
 	var j = i + 1
 
@@ -412,7 +412,7 @@ fn type_body_open(tokens List[FmtTok], i Int) Int? {
 	return null
 }
 
-export fn fmt_group_names(text String, tokens List[FmtTok]) String? {
+export fn fmt_group_names(text &String, tokens &List[FmtTok]) String? {
 	var edits = List[FmtEdit]()
 	var i = 0
 

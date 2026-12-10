@@ -39,11 +39,11 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(move data Bytes, size UInt) ReadStream[Bytes] {
+fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data, size, 0))
 }
 
-fn read_all(move input ReadStream[Bytes]) Bytes! {
+fn read_all(input ReadStream[Bytes]) Bytes! {
 	var source = input
 	var out List[Bytes] = []
 
@@ -135,7 +135,7 @@ fn sample() List[ArchiveEntry] {
 }
 
 fn read_entries(
-	move input ReadStream[Bytes], options ArchiveOptions = ArchiveOptions()
+	input ReadStream[Bytes], options &ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
 	var entries = tar_entries(input, options)
 	var out List[ArchiveEntry] = []
@@ -257,14 +257,14 @@ test "decompressed streams reject bytes after the payload as decompress does" {
 }
 
 // One member of a tar archive: a file's header and data block, or a directory's header.
-fn member(path String, directory Bool) Bytes! {
+fn member(path &String, directory Bool) Bytes! {
 	data := if directory { "".to_bytes() } else { "x".to_bytes() }
 	archive := pack([ArchiveEntry(path.clone(), data, directory)], ArchiveFormat.Tar)?
 	return archive.slice(0, if directory { 512 } else { 1024 })
 }
 
 // Paths ending in `/` are directories.
-fn members(paths List[String]) Bytes! {
+fn members(paths &List[String]) Bytes! {
 	var archive = join([])
 
 	for path in paths {
@@ -312,7 +312,7 @@ test "tar entries accept distinct paths and sibling directories" {
 }
 
 // A ustar header block with a valid checksum.
-fn header(name String, size UInt, flag Int) Bytes {
+fn header(name &String, size UInt, flag Int) Bytes {
 	var block List[Int] = []
 	index_end UInt := 512
 	for index in 0..index_end {
@@ -367,7 +367,7 @@ fn header(name String, size UInt, flag Int) Bytes {
 }
 
 // Zero-pads `data` to a whole 512-byte block.
-fn padded(data Bytes) Bytes {
+fn padded(data &Bytes) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(data.clone())
 	for index in 0..(512 - data.length() % 512) % 512 {
@@ -401,7 +401,7 @@ test "tar entries frame members by a PAX size override as unpack does" {
 }
 
 // Replaces the byte at `at` with `value`.
-fn with_byte(data Bytes, at UInt, value Int) Bytes {
+fn with_byte(data &Bytes, at UInt, value Int) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(data.slice(0, at).get_or("".to_bytes()))
 	out.append(value.to_uint8() or 0)
@@ -452,7 +452,7 @@ test "gzip rejects reserved flags in whole and fragmented member headers" {
 }
 
 // "ok" with the entries' paths and sizes, or the error kind.
-fn outcome(entries List[ArchiveEntry]!) String {
+fn outcome(entries &List[ArchiveEntry]!) String {
 	if entries.is_error() { return entries.err().kind.clone() or "none" }
 
 	var text = "ok"

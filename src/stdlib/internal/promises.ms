@@ -159,7 +159,19 @@ export extern fn msrt_fd_write_step(
 
 export extern fn msrt_fd_close(fd Int) Void
 
-export extern fn msrt_task_reads_whole() Bool
+// The running task's read settings: `which` is TASK_READ_LIMIT (sets the limit, returns
+// the previous one), TASK_READ_LIMIT_RESTORE, TASK_READ_WHOLE (sets, returns the
+// previous setting) or TASK_READS_WHOLE (asks).
+extern fn msrt_task_read_ctl(which, value Int) Int
+
+export TASK_READ_LIMIT Int := 0
+export TASK_READ_LIMIT_RESTORE Int := 1
+export TASK_READ_WHOLE Int := 2
+export TASK_READS_WHOLE Int := 3
+
+export fn msrt_task_reads_whole() Bool {
+	return msrt_task_read_ctl(TASK_READS_WHOLE, 0) != 0
+}
 
 // A new promise whose work runs in the first task that waits on it, called with the
 // promise's id.
@@ -169,7 +181,7 @@ export extern fn msrt_promise_defer(work fn(Int) Void) Int
 // at exit.
 extern fn msrt_io_write_stdout_end(text, end String) Void
 
-export fn msrt_io_write_stdout(text String) Void {
+export fn msrt_io_write_stdout(text &String) Void {
 	msrt_io_write_stdout_end(text, "")
 }
 
@@ -182,12 +194,18 @@ export extern fn msrt_io_write_bytes_stderr(data Bytes) Void
 // Bounds every wait of the running task until it is restored: none lasts past
 // `timeout_ns` in all, and one that reaches it reports a timeout to its caller. A bound
 // already in force stays when it ends sooner. Returns the previous limit.
-export extern fn msrt_task_read_limit(timeout_ns Int) Int
+export fn msrt_task_read_limit(timeout_ns Int) Int {
+	return msrt_task_read_ctl(TASK_READ_LIMIT, timeout_ns)
+}
 
 // Tells the runtime whether the running task reads a stream to its end (1), so a
 // regular file may be read in one piece; otherwise a file comes in chunks. Returns the
 // previous setting.
-export extern fn msrt_task_read_whole(on Int) Int
+export fn msrt_task_read_whole(on Int) Int {
+	return msrt_task_read_ctl(TASK_READ_WHOLE, on)
+}
 
 // Puts back the limit `msrt_task_read_limit` returned.
-export extern fn msrt_task_read_limit_restore(previous Int) Void
+export fn msrt_task_read_limit_restore(previous Int) Void {
+	void msrt_task_read_ctl(TASK_READ_LIMIT_RESTORE, previous)
+}

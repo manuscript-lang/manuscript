@@ -14,7 +14,7 @@ fn tick(var counter Counter) UInt {
 	return 7
 }
 
-fn widen(move cause Error) Error => Error(f"wrapped {cause.message}", kind: "EWRAPPED")
+fn widen(cause Error) Error => Error(f"wrapped {cause.message}", kind: "EWRAPPED")
 
 fn parse(ok_value Bool) UInt! {
 	if ok_value { return ok(5) }
@@ -30,13 +30,13 @@ fn unexpected_int() UInt => panic("closure must not run")
 
 fn unexpected_optional() UInt? => panic("closure must not run")
 
-fn unexpected_recover(cause Error) UInt! {
+fn unexpected_recover(cause &Error) UInt! {
 	return panic("closure must not run")
 }
 
-fn unexpected_text(cause Error) UInt => panic("closure must not run")
+fn unexpected_text(cause &Error) UInt => panic("closure must not run")
 
-fn unexpected_widen(move cause Error) Error => panic("closure must not run")
+fn unexpected_widen(cause Error) Error => panic("closure must not run")
 
 test "nullable get_or_else returns the payload and is lazy" {
 	present UInt? := 0

@@ -4,7 +4,7 @@
 // plain values (`T Count`) copies nothing and needs none.
 type Count = Int | Float
 
-fn last[T](xs List[T]) T? {
+fn last[T](xs &List[T]) T? {
 	var best T? = null
 	for x in xs {
 		best = x
@@ -12,7 +12,7 @@ fn last[T](xs List[T]) T? {
 	return best
 }
 
-fn largest[T Count](xs List[T]) T {
+fn largest[T Count](xs &List[T]) T {
 	var best T = 0
 	for x in xs {
 		best = x
@@ -24,4 +24,4 @@ fn main() Void {
 	print(last(["a"]) or "-")
 	print(largest([1, 2]))
 }
-// expect-error: MS3000 10:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 10:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here

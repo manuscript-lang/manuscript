@@ -5,7 +5,7 @@ type Key {
 	value Int
 }
 
-fn Key.equals(other Key) Bool => true
+fn Key.equals(other &Key) Bool => true
 
 fn Key.hash() Int => 0
 

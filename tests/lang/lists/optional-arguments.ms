@@ -9,23 +9,23 @@ import (
 
 fn number(value Int?) Int => value or (-1)
 
-fn present[T](hold value T?) &T? => value
+fn present[T](hold value &T?) &T? => value
 
 fn nested(value Int??) Bool => value == null
 
 fn list_size(
-	value List[Int]?
+	value &List[Int]?
 ) Int => (((value or panic("called get() on null")).length()).to_int() or 0)
 
 fn flag(value Bool?) Bool => value or panic("called get() on null")
 
-fn success(value Int!?) UInt {
+fn success(value &Int!?) UInt {
 	return (
 		((value or panic("called get() on null")).clone().get_or(-1)).to_uint64() or 0
 	)
 }
 
-fn context[T](hold fallback T, hold value T?) &T {
+fn context[T](hold fallback &T, hold value &T?) &T {
 	inner := value
 	if inner != null { return inner }
 
@@ -74,11 +74,11 @@ fn ordered(first, second Int?) Int {
 	)
 }
 
-fn invoke(value (fn(Int) Int)?) Int => (value or panic("called get() on null"))(4)
+fn invoke(value &(fn(Int) Int)?) Int => (value or panic("called get() on null"))(4)
 
 fn increment(value Int) Int => value + 1
 
-fn calls_of(value Counter?) Int => (value or panic("called get() on null")).calls
+fn calls_of(value &Counter?) Int => (value or panic("called get() on null")).calls
 
 test "plain values and explicit optionals share the call contract" {
 	expect_equal(number(4), 4)?

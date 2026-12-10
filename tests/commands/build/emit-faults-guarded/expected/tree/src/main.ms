@@ -1,4 +1,4 @@
-fn pick(items List[Int], index UInt) Int {
+fn pick(items &List[Int], index UInt) Int {
 	if index >= items.length() { return 0 }
 	return items[index]
 }

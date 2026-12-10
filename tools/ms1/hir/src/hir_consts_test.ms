@@ -6,7 +6,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn graph_for(source String) ProjectGraph {
+fn graph_for(source &String) ProjectGraph {
 	mod := Module(
 		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source), deps: [],
 		spec_to_dep: Map[String, UInt32](), is_stdlib: false
@@ -19,7 +19,7 @@ fn graph_for(source String) ProjectGraph {
 	)
 }
 
-fn graph_with_decimal(source String) ProjectGraph {
+fn graph_with_decimal(source &String) ProjectGraph {
 	dec_src := "export type Decimal {\n\tw0 Int\n\tw1 Int\n\tw2 Int\n}\n"
 	var spec_to_dep = Map[String, UInt32]()
 	spec_to_dep["@std/math/decimal.ms"] = 1

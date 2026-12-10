@@ -2,7 +2,7 @@
 // conform: phase=run
 // conform: origin=tests/e2e/fault_locations_test.go:111 TestFaultSourceLocations
 
-fn crash(cause Error) Int {
+fn crash(cause &Error) Int {
 	return 1 / ("".length().to_int() or 0)
 }
 

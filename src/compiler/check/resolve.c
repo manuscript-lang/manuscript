@@ -371,11 +371,11 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
         break;
       }
     }
-    const uint8_t flags = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
     MsTy ty = p->ty != NULL ? resolver_type(resolver, p->ty) : MS_TY_NONE;
     /* A field or case payload written `&T` keeps a borrow. */
     if (resolver->stored && ty != MS_TY_NONE && p->ty->is_ref) ty = ms_ty_ref(&resolver->program->types, resolver->program->names, ty);
-    ms_ty_param_list_push(out, (MsTyParam){.name = p->name, .ty = ty, .flags = flags});
+    const uint8_t flags = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
+    ms_ty_param_list_push(out, (MsTyParam){.name = p->name, .ty = ty, .flags = ms_ty_param_flags(&resolver->program->types, flags, ty)});
   }
 }
 

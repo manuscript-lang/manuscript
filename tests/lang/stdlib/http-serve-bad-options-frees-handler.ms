@@ -9,7 +9,7 @@ import (
 	serve from "@std/net/net.ms",
 )
 
-fn ok_route(request HttpRequest) HttpResponse {
+fn ok_route(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
 }
 

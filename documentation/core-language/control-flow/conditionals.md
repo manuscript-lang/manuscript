@@ -83,7 +83,7 @@ The branches are one-line expressions on the same line. For statements in a bran
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn greeting(name String?) String {
+fn greeting(name &String?) String {
     if name != null {
         return "Hello, " + name
     } else {
@@ -94,7 +94,7 @@ fn greeting(name String?) String {
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn port(lookup Int!) Int {
+fn port(lookup &Int!) Int {
     if value := lookup {
         return value
     }

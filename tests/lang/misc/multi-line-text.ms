@@ -5,7 +5,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn banner(name String, count Int) String {
+fn banner(name &String, count Int) String {
 	return f"""
         Hello, {name}!
           {count} items, "quoted"\t\{literal\}

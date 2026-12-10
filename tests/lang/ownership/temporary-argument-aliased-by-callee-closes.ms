@@ -10,7 +10,7 @@ fn move Gate.close() Void! {
 	print(f"close {self.name}")
 }
 
-fn open(n String) Gate {
+fn open(n &String) Gate {
 	return Gate(name: n.clone())
 }
 

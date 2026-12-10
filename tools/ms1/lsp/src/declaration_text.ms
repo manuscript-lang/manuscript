@@ -22,7 +22,7 @@ import (
 
 // Where the header of a function declared at `start` ends: before its body or, with
 // none, at the end of its line.
-fn header_end(source String, start Int) Int {
+fn header_end(source &String, start Int) Int {
 	tokens := lex(0, source).tokens
 	var depth = 0
 
@@ -43,7 +43,7 @@ fn header_end(source String, start Int) Int {
 
 // The text of a type's hover: its keyword and name, with the type parameters that
 // follow the name.
-fn type_header(source String, ast Ast, decl UInt32, name_start Int) String {
+fn type_header(source &String, ast &Ast, decl UInt32, name_start Int) String {
 	tag := ast.tag(decl)
 	keyword := if tag == NK_ENUM_DECL {
 		"enum"
@@ -64,7 +64,7 @@ fn type_header(source String, ast Ast, decl UInt32, name_start Int) String {
 
 // The hover of the top-level declaration whose name starts at `at`: its header and the
 // comment above it.
-export fn declaration_text(source String, ast Ast, at Int) String? {
+export fn declaration_text(source &String, ast &Ast, at Int) String? {
 	for decl in ast.decls {
 		span := ast.span(decl)
 		if at < span.start.to_int() or at >= span.end.to_int() { continue }
@@ -97,7 +97,7 @@ export fn declaration_text(source String, ast Ast, at Int) String? {
 
 // The hover of the top-level constant whose name starts at `at`, shown as `name Type`
 // (`shown`), with the comment above it.
-export fn constant_declaration(source String, ast Ast, at Int, shown String) String {
+export fn constant_declaration(source &String, ast &Ast, at Int, shown &String) String {
 	var docs = ""
 
 	for decl in ast.decls {
@@ -116,7 +116,7 @@ export fn constant_declaration(source String, ast Ast, at Int, shown String) Str
 }
 
 // `text` with each whole word `from` written as `to`.
-export fn replace_word(text, from, to String) String {
+export fn replace_word(text, from, to &String) String {
 	var out = text.clone()
 	var at = find_name(out, 0, from)
 
@@ -132,7 +132,7 @@ export fn replace_word(text, from, to String) String {
 // `fn starts_with(prefix String) Bool` reads `fn String.starts_with(prefix String) Bool`,
 // and `T` stands for the receiver. With an empty `receiver` the line is shown as
 // written.
-export fn operation_text(source String, name_start Int, receiver String) String {
+export fn operation_text(source &String, name_start Int, receiver &String) String {
 	var line_start = name_start
 	while line_start > 0 and source.slice(line_start - 1, line_start) != "\n" {
 		line_start -= 1
@@ -165,7 +165,7 @@ export fn operation_text(source String, name_start Int, receiver String) String 
 
 // What follows the name of the function declared at `name_start`, up to its body:
 // `(p Point) Int`.
-export fn function_detail(source String, name_start Int, name String) String {
+export fn function_detail(source &String, name_start Int, name &String) String {
 	from := name_start + name.length()
 	return source.slice(from, header_end(source, name_start)).trim().clone()
 }

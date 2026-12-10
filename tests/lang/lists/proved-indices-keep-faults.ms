@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn ring(slots List[UInt], start, count UInt) UInt {
+fn ring(slots &List[UInt], start, count UInt) UInt {
 	cap := slots.length()
 	if cap == 0 {
 		return 0
@@ -15,7 +15,7 @@ fn ring(slots List[UInt], start, count UInt) UInt {
 	return total
 }
 
-fn unguarded_ring(slots List[UInt], start UInt) UInt {
+fn unguarded_ring(slots &List[UInt], start UInt) UInt {
 	cap := slots.length()
 	if cap == 0 {
 		return 0
@@ -24,7 +24,7 @@ fn unguarded_ring(slots List[UInt], start UInt) UInt {
 	return slots[start % cap]
 }
 
-fn dot(a, b List[UInt]) UInt {
+fn dot(a, b &List[UInt]) UInt {
 	n := a.length().min(b.length())
 	var total UInt = 0
 	for i in 0..n {
@@ -33,7 +33,7 @@ fn dot(a, b List[UInt]) UInt {
 	return total
 }
 
-fn scan(values List[UInt]) UInt {
+fn scan(values &List[UInt]) UInt {
 	n := values.length()
 	var i UInt = 0
 	var total UInt = 0
@@ -65,7 +65,7 @@ test "a scan stops at a sentinel or the end" {
 	expect_equal(scan([1, 2]), 3)?
 }
 
-fn largest(values List[UInt]) UInt {
+fn largest(values &List[UInt]) UInt {
 	var best UInt = 0
 	for i in 1..values.length() {
 		if values[i].compare(values[best]) > 0 {

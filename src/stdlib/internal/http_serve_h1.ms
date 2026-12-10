@@ -7,10 +7,10 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
+	conn_idle_list,
+	conn_idle_unlist,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
-	ms_serve_rt_conn_idle_list,
-	ms_serve_rt_conn_idle_unlist,
 	ms_serve_rt_conn_set,
 	msrt_serve_slot_swap from "@std/internal/http.ms",
 	H1RawHdrs, h1_make_ints from "@std/internal/http_h1_hdrs.ms",
@@ -38,11 +38,11 @@ fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], ulen, deadline Int) Bo
 
 	if waiting {
 		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
-		ms_serve_rt_conn_idle_list(rt_conn)
+		conn_idle_list(rt_conn)
 	}
 
 	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
-	if waiting and ms_serve_rt_conn_idle_unlist(rt_conn) != 0 { return false }
+	if waiting and conn_idle_unlist(rt_conn) != 0 { return false }
 
 	if waiting { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
 	if fst == MS_STATUS_OK { return true }
@@ -55,7 +55,7 @@ fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], ulen, deadline Int) Bo
 
 // Reads and serves the next request. Returns whether the connection can serve another.
 fn serve_next_h1_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim H1Limits, var rh H1RawHdrs
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim &H1Limits, var rh H1RawHdrs
 ) Bool {
 	var req_deadline = -1
 

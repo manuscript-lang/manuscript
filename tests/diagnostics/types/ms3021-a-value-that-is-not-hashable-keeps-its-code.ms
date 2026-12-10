@@ -2,7 +2,7 @@
 // conform: phase=check
 // A value that does not fit a Hashable position reports the Hashable code, not the
 // general mismatch code.
-fn takes(x Hashable) Void {
+fn takes(x &Hashable) Void {
 	...
 }
 

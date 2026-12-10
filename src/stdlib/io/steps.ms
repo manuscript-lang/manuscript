@@ -145,9 +145,7 @@ fn move Lines.close() Void! {
 // Reads lines of text from a byte stream such as `stdin()`. It splits `input` at
 // `\n` and removes a trailing `\r`. A line longer than `max_bytes` returns
 // `EOVERFLOW`, and a line that is not valid UTF-8 returns `EBADMSG`.
-export fn lines(
-	move input ReadStream[Bytes], max_bytes UInt? = null
-) ReadStream[String] {
+export fn lines(input ReadStream[Bytes], max_bytes UInt? = null) ReadStream[String] {
 	return ReadStream[String](
 		Lines(
 			input, "".to_bytes(), 0, false, BytesBuilder(), 0, false, max_bytes
@@ -157,7 +155,7 @@ export fn lines(
 
 type Mapped[T, U] {
 	input ReadStream[T]
-	f fn(T) U
+	f fn(&T) U
 }
 
 fn var Mapped[T, U].next() U?! {
@@ -174,13 +172,13 @@ fn move Mapped[T, U].close() Void! {
 
 // Returns a stream of `f` applied to each item of `input`. Closing it closes
 // `input`.
-export fn map[T, U](move input ReadStream[T], move f fn(T) U) ReadStream[U] {
+export fn map[T, U](input ReadStream[T], move f fn(&T) U) ReadStream[U] {
 	return ReadStream[U](Mapped[T, U](input, f))
 }
 
 type Filtered[T] {
 	input ReadStream[T]
-	keep fn(T) Bool
+	keep fn(&T) Bool
 }
 
 fn var Filtered[T].next() T?! {
@@ -202,7 +200,7 @@ fn move Filtered[T].close() Void! {
 
 // Returns a stream of the items of `input` for which `keep` is true, in order.
 // Closing it closes `input`.
-export fn filter[T](move input ReadStream[T], move keep fn(T) Bool) ReadStream[T] {
+export fn filter[T](input ReadStream[T], move keep fn(&T) Bool) ReadStream[T] {
 	return ReadStream[T](Filtered[T](input, keep))
 }
 
@@ -228,6 +226,6 @@ fn move Taker[T].close() Void! {
 // items are never read, so `take` can end an endless stream. A failed read does not
 // count as an item. A `count` of 0 gives an empty stream. Closing it closes
 // `input`.
-export fn take[T](move input ReadStream[T], count UInt) ReadStream[T] {
+export fn take[T](input ReadStream[T], count UInt) ReadStream[T] {
 	return ReadStream[T](Taker[T](input, count))
 }

@@ -19,15 +19,15 @@ fn accepted() Int! => ok(1)
 
 fn failing() Int! => error(Error("stop"))
 
-fn observed(value Resource?, tail Int = accepted()?) Bool! {
+fn observed(value &Resource?, tail Int = accepted()?) Bool! {
 	return ok((value != null) or tail > 0)
 }
 
-fn refused(value Resource?, tail Int = failing()?) Bool! {
+fn refused(value &Resource?, tail Int = failing()?) Bool! {
 	return ok((value != null) or tail > 0)
 }
 
-fn log_text(path String) String! {
+fn log_text(path &String) String! {
 	bytes := read_file(path).wait()?
 	return ok(expect_value(bytes.decode_utf8())?)
 }

@@ -23,7 +23,7 @@ fn is_integer_ty(ty UInt32) Bool {
 
 // The parts of the value `v` in order: a concatenation or conversion nothing else uses
 // is opened up, anything else is one part.
-fn parts_of(f MirFunc, var uses List[Int], v UInt32, var out List[UInt32]) Void {
+fn parts_of(f &MirFunc, var uses List[Int], v UInt32, var out List[UInt32]) Void {
 	i := v.to_int()
 
 	if f.ops[i] == MOP_STR_CONCAT and uses[i] == 1 {

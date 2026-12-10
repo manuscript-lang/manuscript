@@ -25,7 +25,7 @@ type Settings {
     level String = "info"
 }
 
-fn from_file(path String) Settings! {
+fn from_file(path &String) Settings! {
     bytes := read_file(path).wait()
     if bytes.is_error() and bytes.err().kind == "ENOENT" {
         return ok(Settings())

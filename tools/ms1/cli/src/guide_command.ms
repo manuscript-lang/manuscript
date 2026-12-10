@@ -41,7 +41,7 @@ type SearchOptions {
 	words List[String]
 }
 
-fn collect_sources(root, prefix String, var out List[StdSource]) Void! {
+fn collect_sources(root, prefix &String, var out List[StdSource]) Void! {
 	entries := list(join([root.clone(), prefix.clone()]).trim_end_chars("/"))?
 
 	for entry in entries.sorted((a, b) => a.name.compare(b.name)) {
@@ -72,14 +72,14 @@ fn load_guide() List[ApiModule]! {
 	return ok(guide_build(sources))
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone()).get()
 }
 
 fn doc_text() String! => ok(f"{guide_snapshot(load_guide()?)?}\n")
 
 // `text` cut to `limit` characters with an ellipsis.
-fn clip(text String, limit Int) String {
+fn clip(text &String, limit Int) String {
 	if text.length() <= limit { return text.clone() }
 	return f"{text.slice(0, limit - 1)}\u{2026}"
 }
@@ -92,14 +92,14 @@ type Described {
 	uses List[String] = []
 }
 
-fn described_of(m LibraryMatch) Described {
+fn described_of(m &LibraryMatch) Described {
 	return Described(
 		m.name.clone(), m.kind.clone(), m.definition.clone(), m.signature.clone(),
 		m.doc.clone(), m.effects.clone(), false
 	)
 }
 
-fn described_project(m ProjectMatch) Described {
+fn described_project(m &ProjectMatch) Described {
 	return Described(
 		m.name.clone(), m.kind.clone(), f"{m.path}:{m.line}:{m.column}",
 		m.signature.clone(), m.doc.clone(), m.effects.clone(), true, m.uses.clone()
@@ -109,7 +109,7 @@ fn described_project(m ProjectMatch) Described {
 // The most uses a project match lists.
 USES_SHOWN := 8
 
-fn uses_line(uses List[String]) String {
+fn uses_line(uses &List[String]) String {
 	shown := uses.take(USES_SHOWN).join(", ")
 	more := if uses.length() > USES_SHOWN { ", ..." } else { "" }
 	if uses.is_empty() { return "  used (0)\n" }
@@ -117,7 +117,7 @@ fn uses_line(uses List[String]) String {
 	return f"  used ({uses.length()}): {shown}{more}\n"
 }
 
-fn print_text(matches List[Described], project_total Int) String {
+fn print_text(matches &List[Described], project_total Int) String {
 	var out = ""
 	var projects = 0
 
@@ -147,7 +147,7 @@ fn print_text(matches List[Described], project_total Int) String {
 	return out
 }
 
-fn print_json(query String, matches List[Described], project_total Int) String {
+fn print_json(query &String, matches &List[Described], project_total Int) String {
 	found := matches.map(
 		m => SearchMatch(
 			m.name.clone(),
@@ -168,12 +168,12 @@ fn print_json(query String, matches List[Described], project_total Int) String {
 }
 
 // `text`, or null when it is empty, for a JSON field that is left out then.
-fn present(text String) String? {
+fn present(text &String) String? {
 	if text.is_empty() { return null }
 	return text.clone()
 }
 
-fn search_command_run(options SearchOptions) Int! {
+fn search_command_run(options &SearchOptions) Int! {
 	var limit = DEFAULT_LIMIT
 
 	if not options.limit.is_empty() {

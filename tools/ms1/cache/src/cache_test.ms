@@ -75,7 +75,7 @@ fn build_macho64_slice(with_uuid Bool, uuid_seed Int) Bytes {
 	return macho.build()
 }
 
-fn build_pe32_plus_with_rsds(multi_entry Bool, guid_age Bytes) Bytes {
+fn build_pe32_plus_with_rsds(multi_entry Bool, guid_age &Bytes) Bytes {
 	// Layout:
 	//   0x000..0x040: DOS header (e_lfanew = 0x40)
 	//   0x040..0x058: PE signature + COFF header (1 section, opt_size = 240)

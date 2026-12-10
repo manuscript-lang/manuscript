@@ -93,7 +93,7 @@ fn hex_nibble(n Int) UInt8 {
 	return (87 + n).to_uint8() or 97
 }
 
-fn sha256_prefix(data Bytes, hex_len Int) String {
+fn sha256_prefix(data &Bytes, hex_len Int) String {
 	digest := sha256(data)
 	var out = BytesBuilder()
 	var written = 0
@@ -113,13 +113,13 @@ fn sha256_prefix(data Bytes, hex_len Int) String {
 	return out.build().decode_utf8() or ""
 }
 
-fn hash12(text String) String => sha256_prefix(text.to_bytes(), 12)
+fn hash12(text &String) String => sha256_prefix(text.to_bytes(), 12)
 
-fn hash16(text String) String => sha256_prefix(text.to_bytes(), 16)
+fn hash16(text &String) String => sha256_prefix(text.to_bytes(), 16)
 
 // Normalizes a source path for order-independent provenance without collapsing distinct
 // user directories (unlike `display_source_file`, which strips user dirs for traces).
-export fn canonical_source_path(path String) String {
+export fn canonical_source_path(path &String) String {
 	if path.starts_with("@std/core/") {
 		return f"@std/{path.slice(10, path.length())}"
 	}
@@ -154,7 +154,7 @@ export fn canonical_source_path(path String) String {
 }
 
 // Extracts module index `mi` from a leading `m<mi>__` prefix, or -1 if absent.
-fn leading_module_index(name String) Int {
+fn leading_module_index(name &String) Int {
 	if not name.starts_with("m") { return -1 }
 
 	sep := name.index_of("__")
@@ -167,7 +167,7 @@ fn leading_module_index(name String) Int {
 }
 
 // Strips a leading `m<mi>__` prefix when present.
-fn strip_module_prefix(name String) String {
+fn strip_module_prefix(name &String) String {
 	mi := leading_module_index(name)
 	if mi < 0 { return name.clone() }
 
@@ -177,7 +177,7 @@ fn strip_module_prefix(name String) String {
 
 // Strips `M<digits>` / `M<digits>_<digits>...` generic instantiation segments so type
 // and function provenance stays stable when instantiation order changes.
-fn strip_generic_marks(text String) String {
+fn strip_generic_marks(text &String) String {
 	parts := text.split("__")
 	var kept = List[String]()
 
@@ -198,7 +198,7 @@ fn strip_generic_marks(text String) String {
 // Strips compiler counters (`.spec<N>`, `__lam_<N>`, `__bm_<N>`, `__idrop_<N>`,
 // `__ms_test_<N>` (the count of functions before it), etc.)
 // from a function name while preserving its semantic stem.
-fn strip_fn_counters(name String) String {
+fn strip_fn_counters(name &String) String {
 	if name.starts_with("__fnref_") {
 		return f"__fnref_{strip_fn_counters(name.slice(8, name.length()))}"
 	}
@@ -236,7 +236,7 @@ fn strip_fn_counters(name String) String {
 }
 
 // Sanitizes a stem for LLVM / Cranelift / linker symbol names (alphanumeric and `_`).
-fn safe_symbol_stem(raw String) String {
+fn safe_symbol_stem(raw &String) String {
 	bytes := raw.to_bytes()
 	var out = BytesBuilder()
 	var limit = bytes.length()
@@ -261,7 +261,7 @@ fn safe_symbol_stem(raw String) String {
 	return res
 }
 
-fn resolved_type_label(module MirModule, name String) String {
+fn resolved_type_label(module &MirModule, name &String) String {
 	mi := leading_module_index(name)
 	stripped := strip_generic_marks(strip_module_prefix(name))
 	if mi >= 0 and mi < module.source_files.length() {
@@ -271,7 +271,7 @@ fn resolved_type_label(module MirModule, name String) String {
 	return stripped
 }
 
-fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) String {
+fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e Set[Int]) String {
 	if ty == MIR_TY_VOID { return "v" }
 	if ty == MIR_TY_BOOL { return "b" }
 	if ty == MIR_TY_INT { return "i" }
@@ -437,7 +437,7 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 }
 
 // Returns the canonical structural key for `ty` using precomputed struct/enum keys.
-export fn cgu_type_key(module MirModule, plan MirCguPlan, ty UInt32) String {
+export fn cgu_type_key(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "v" }
 	if ty == MIR_TY_BOOL { return "b" }
 	if ty == MIR_TY_INT { return "i" }
@@ -531,7 +531,7 @@ export fn cgu_type_key(module MirModule, plan MirCguPlan, ty UInt32) String {
 }
 
 // Returns the canonical cross-CGU `MsTypeDesc` symbol (without leading `@`) for `ty`.
-export fn cgu_type_desc_sym(module MirModule, plan MirCguPlan, ty UInt32) String {
+export fn cgu_type_desc_sym(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 	if ty == MIR_TY_STRING { return "msrt_desc_string" }
 	if ty == MIR_TY_BOOL { return "msrt_desc_bool" }
 	if mir_is_bytes(ty) { return "msrt_desc_bytes" }
@@ -551,12 +551,12 @@ export fn cgu_type_desc_sym(module MirModule, plan MirCguPlan, ty UInt32) String
 	return f"ms_td_{hash16(cgu_type_key(module, plan, ty))}"
 }
 
-export fn cgu_is_runtime_desc_sym(sym String) Bool => sym.starts_with("msrt_desc_")
+export fn cgu_is_runtime_desc_sym(sym &String) Bool => sym.starts_with("msrt_desc_")
 
 // Names the functions a vtable's thunks call. Two instances of one generic type can
 // share their fields and interface and still run different method bodies, so the vtable
 // of each is told apart by the symbols of its methods.
-fn vtable_target_syms(module MirModule, plan MirCguPlan, cty, isid UInt32) String {
+fn vtable_target_syms(module &MirModule, plan &MirCguPlan, cty, isid UInt32) String {
 	var owner = ""
 
 	if cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
@@ -595,22 +595,22 @@ fn vtable_target_syms(module MirModule, plan MirCguPlan, cty, isid UInt32) Strin
 	return syms.join(",")
 }
 
-export fn cgu_vtable_sym(module MirModule, plan MirCguPlan, cty, isid UInt32) String {
+export fn cgu_vtable_sym(module &MirModule, plan &MirCguPlan, cty, isid UInt32) String {
 	c_key := cgu_type_key(module, plan, cty)
 	i_key := cgu_type_key(module, plan, MIR_TY_STRUCT_BASE + isid)
 	targets := vtable_target_syms(module, plan, cty, isid)
 	return f"ms_vt_{hash16(f"{c_key}::{i_key}::{targets}")}"
 }
 
-export fn cgu_shape_sym(module MirModule, plan MirCguPlan, st UInt32) String {
+export fn cgu_shape_sym(module &MirModule, plan &MirCguPlan, st UInt32) String {
 	return f"ms_sh_{hash16(cgu_type_key(module, plan, st))}"
 }
 
-export fn cgu_tree_ctor_sym(module MirModule, plan MirCguPlan, ty UInt32) String {
+export fn cgu_tree_ctor_sym(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 	return f"ms_jtc_{hash16(cgu_type_key(module, plan, ty))}"
 }
 
-export fn cgu_enum_unit_sym(plan MirCguPlan, ei, ci Int) String {
+export fn cgu_enum_unit_sym(plan &MirCguPlan, ei, ci Int) String {
 	key := if ei >= 0 and ei < plan.enum_ir_names.length() {
 		plan.enum_ir_names[ei].clone()
 	} else {
@@ -619,26 +619,26 @@ export fn cgu_enum_unit_sym(plan MirCguPlan, ei, ci Int) String {
 	return f".enum_unit.{key}.{ci}"
 }
 
-export fn cgu_sort_cmp_sym(module MirModule, plan MirCguPlan, et UInt32) String {
+export fn cgu_sort_cmp_sym(module &MirModule, plan &MirCguPlan, et UInt32) String {
 	return f".sortcmp.{hash16(cgu_type_key(module, plan, et))}"
 }
 
-export fn cgu_drop_struct_sym(plan MirCguPlan, si Int) String {
+export fn cgu_drop_struct_sym(plan &MirCguPlan, si Int) String {
 	return f"ms_drop_{plan.struct_ir_names[si]}"
 }
 
-export fn cgu_drop_enum_sym(plan MirCguPlan, ei Int) String {
+export fn cgu_drop_enum_sym(plan &MirCguPlan, ei Int) String {
 	return f"ms_drop_{plan.enum_ir_names[ei]}"
 }
 
-export fn cgu_fn_symbol_by_name(plan MirCguPlan, name String) String? {
+export fn cgu_fn_symbol_by_name(plan &MirCguPlan, name &String) String? {
 	idx := plan.fn_name_to_idx.get(name)
 	if idx == null { return null }
 
 	return plan.fn_symbols[idx].clone()
 }
 
-fn is_glue_func_name(name String) Bool {
+fn is_glue_func_name(name &String) Bool {
 	if name == "__env_free" or name == "__fn_slot_drop" or is_iface_thunk(name) {
 		return true
 	}
@@ -653,7 +653,7 @@ fn is_glue_func_name(name String) Bool {
 }
 
 // Infers owner source file index for every defined function (-1 = glue shard).
-fn compute_owner_files(module MirModule) List[Int] {
+fn compute_owner_files(module &MirModule) List[Int] {
 	n := module.funcs.length()
 	var owners = (0..n).map(_i => -1)
 
@@ -732,7 +732,7 @@ fn compute_owner_files(module MirModule) List[Int] {
 // Hashes a function's normalized body (opcodes, canonical types, constants, strings,
 // callee Pass-1 symbols) to disambiguate Pass-1 symbol collisions without global IDs.
 fn normalized_body_hash(
-	module MirModule, plan_stub MirCguPlan, pass1 List[String], f MirFunc
+	module &MirModule, plan_stub &MirCguPlan, pass1 &List[String], f &MirFunc
 ) String {
 	var b = BytesBuilder()
 	b.append_uint32_le(f.local_types.length().to_uint32() or 0)
@@ -813,7 +813,7 @@ fn normalized_body_hash(
 	return sha256_prefix(b.build(), 16)
 }
 
-fn collect_type_deps(module MirModule, ty UInt32, var structs, enums Set[Int]) Void {
+fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums Set[Int]) Void {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		collect_type_deps(module, ty - MIR_TY_NULLABLE_BASE, structs, enums)
 		return
@@ -890,7 +890,7 @@ fn collect_type_deps(module MirModule, ty UInt32, var structs, enums Set[Int]) V
 	}
 }
 
-fn collect_func_types(module MirModule, f MirFunc, var structs, enums Set[Int]) Void {
+fn collect_func_types(module &MirModule, f &MirFunc, var structs, enums Set[Int]) Void {
 	collect_type_deps(module, f.ret_type, structs, enums)
 	for lt in f.local_types { collect_type_deps(module, lt, structs, enums) }
 	for ty in f.tys { collect_type_deps(module, ty, structs, enums) }
@@ -920,7 +920,7 @@ fn collect_func_types(module MirModule, f MirFunc, var structs, enums Set[Int]) 
 }
 
 fn add_named_ref(
-	name_to_idx Map[String, Int], owned Set[Int], var refs Set[Int], name String
+	name_to_idx &Map[String, Int], owned &Set[Int], var refs Set[Int], name &String
 ) Void {
 	idx := name_to_idx.get(name)
 	if idx != null and not owned.contains(idx) {
@@ -929,7 +929,7 @@ fn add_named_ref(
 }
 
 fn collect_direct_drop_refs(
-	module MirModule, ty UInt32, name_to_idx Map[String, Int], owned Set[Int],
+	module &MirModule, ty UInt32, name_to_idx &Map[String, Int], owned &Set[Int],
 	var refs Set[Int]
 ) Void {
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -963,9 +963,9 @@ fn collect_direct_drop_refs(
 }
 
 fn build_single_cgu(
-	module MirModule, name String, is_common Bool, func_indices List[Int],
-	fn_symbols List[String], name_to_idx Map[String, Int], struct_ir_names,
-	enum_ir_names List[String]
+	module &MirModule, name &String, is_common Bool, func_indices &List[Int],
+	fn_symbols &List[String], name_to_idx &Map[String, Int], struct_ir_names,
+	enum_ir_names &List[String]
 ) MirCgu {
 	var sorted_funcs = func_indices.clone()
 
@@ -1140,7 +1140,7 @@ fn build_single_cgu(
 
 // Decides whether `module` should be split into per-file CGUs for the requested build
 // mode.
-export fn should_split_module(module MirModule, is_release, force_split Bool) Bool {
+export fn should_split_module(module &MirModule, is_release, force_split Bool) Bool {
 	var defined_files = Set[String]()
 	var defined_funcs = 0
 	var total_insts = 0
@@ -1172,7 +1172,7 @@ export fn should_split_module(module MirModule, is_release, force_split Bool) Bo
 }
 
 // Builds canonical order-independent symbol tables and partitions `module` into CGUs.
-export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
+export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 	var struct_keys = List[String]()
 	var struct_ir_names = List[String]()
 

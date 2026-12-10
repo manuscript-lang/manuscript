@@ -32,7 +32,7 @@ import (
 )
 
 // The functions the prelude and the module declare on the type named `head`.
-fn declared_on(cx Checker, head String) List[String] {
+fn declared_on(cx &Checker, head &String) List[String] {
 	var out = List[String]()
 	prefix := f"{head}__"
 	for fk in cx.fn_names() {
@@ -44,7 +44,7 @@ fn declared_on(cx Checker, head String) List[String] {
 }
 
 // The names a value of type `ty` has: fields, then the operations declared for it.
-export fn member_names(cx Checker, ty UInt32) List[String] {
+export fn member_names(cx &Checker, ty UInt32) List[String] {
 	var names = List[String]()
 
 	if is_struct_ty(ty) {
@@ -116,7 +116,7 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 
 // C's wording for the member list: everything up to 40 names, otherwise the names
 // sharing the written name's first letter and the total count.
-fn available_members(names List[String], member String) String {
+fn available_members(names &List[String], member &String) String {
 	total := names.distinct().length()
 	all := f"; available: {suggest_list(names, 40)}"
 	if total <= 40 { return all }
@@ -129,7 +129,7 @@ fn available_members(names List[String], member String) String {
 }
 
 // The hint for an optional or result whose payload has the member: unwrap it first.
-fn payload_hint(cx Checker, ty UInt32, member String, on_field Bool) String? {
+fn payload_hint(cx &Checker, ty UInt32, member &String, on_field Bool) String? {
 	optional := is_nullable_ty(ty)
 	if not optional and not is_result_ty(ty) { return null }
 
@@ -157,7 +157,7 @@ fn payload_hint(cx Checker, ty UInt32, member String, on_field Bool) String? {
 // Habits from other languages, in the order C tries them: a name the module declares
 // as a function, an optional or result read as in other languages, `is_none` on a
 // value that cannot be none.
-fn habit_before_payload(cx Checker, ty UInt32, member String) String? {
+fn habit_before_payload(cx &Checker, ty UInt32, member &String) String? {
 	if cx.fn_id(member) != null {
 		shown := type_show(cx.hir, ty)
 		return f"; {member} is a function here, not a method of {shown}: call it as {member}(value) with the value as an argument, or declare it as a method with `fn {shown}.{member}()`"
@@ -199,7 +199,7 @@ fn habit_before_payload(cx Checker, ty UInt32, member String) String? {
 }
 
 // The names a habit from another language maps to, as C's MEMBER_SYNONYMS lists them.
-fn synonyms_of(member String) List[String] {
+fn synonyms_of(member &String) List[String] {
 	if member == "byte_length" { return ["length"] }
 	if member == "len" or member == "size" or member == "count" {
 		return ["length", "scalar_length"]
@@ -234,7 +234,7 @@ fn synonyms_of(member String) List[String] {
 }
 
 // `toUpper` as `to_upper`.
-fn snake_case(name String) String {
+fn snake_case(name &String) String {
 	var out = ""
 
 	for i in 0..name.length() {
@@ -248,7 +248,7 @@ fn snake_case(name String) String {
 
 // `; did you mean 'a' or 'b'?` for the snake_case spelling of the name or a synonym
 // the type has.
-fn synonym_hint(member String, names List[String]) String? {
+fn synonym_hint(member &String, names &List[String]) String? {
 	var found = List[String]()
 	snake := snake_case(member)
 	if snake != member and names.contains(snake) { found.append(snake) }
@@ -266,7 +266,7 @@ fn synonym_hint(member String, names List[String]) String? {
 // The renames and habits that follow the payload hint: `some`/`every`, `Map.set`, then
 // synonyms.
 fn habit_after_payload(
-	cx Checker, ty UInt32, member String, names List[String]
+	cx &Checker, ty UInt32, member &String, names &List[String]
 ) String? {
 	collection := is_list_ty(ty) or is_map_ty(ty) or is_set_ty(ty)
 
@@ -290,7 +290,7 @@ fn habit_after_payload(
 // The interface in scope that declares a method called `member`, which a bound could
 // name. An interface hidden by the type variable's own name (`Box[Named Named]`) is
 // skipped so the hint falls back to `Contract`.
-fn prelude_interface_for(member String) String? {
+fn prelude_interface_for(member &String) String? {
 	if member == "clone" { return "Clonable" }
 	if member == "equals" { return "Equal" }
 	if member == "compare" { return "Comparable" }
@@ -303,7 +303,7 @@ fn prelude_interface_for(member String) String? {
 	return null
 }
 
-fn declaring_interface(cx Checker, shown, member String) String? {
+fn declaring_interface(cx &Checker, shown, member &String) String? {
 	for sid in 0..cx.hir.structs.length() {
 		st := cx.hir.structs[sid]
 		if not st.is_iface or cx.struct_decl_nodes[sid] == AST_NONE { continue }
@@ -328,7 +328,7 @@ fn declaring_interface(cx Checker, shown, member String) String? {
 	return null
 }
 
-fn is_bounded_type_variable(cx Checker, ty UInt32) Bool {
+fn is_bounded_type_variable(cx &Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) or cx.is_free_type_variable(ty) { return false }
 
 	sid := struct_idx(ty)
@@ -342,13 +342,13 @@ fn is_bounded_type_variable(cx Checker, ty UInt32) Bool {
 }
 
 // What to say of a member on a type parameter with no bound.
-fn free_variable_hint(cx Checker, shown, member String) String {
+fn free_variable_hint(cx &Checker, shown, member &String) String {
 	named := declaring_interface(cx, shown, member) or "Contract"
 	return f"; {shown} has no bound, so it has no operations: bound it where it is declared, as in `fn f[{shown} {named}]` for a function or `fn var Repository[{shown} {named}].add` for a method of a generic type"
 }
 
 // The rewrite for a method a nullable once had, or null when it never had one.
-fn removed_nullable_write(member String) String? {
+fn removed_nullable_write(member &String) String? {
 	if member == "map" or member == "and_then" or member == "ok_or_else" {
 		return "if x != null { ... }` and use `x"
 	}
@@ -367,7 +367,7 @@ fn removed_nullable_write(member String) String? {
 // Whether `ty` is the abstract `Self` of a method declared on a type set, and every
 // member of the set has a field or method `member`. Each member's own copy of the
 // method is checked with its real type, so the abstract check leaves such a use to it.
-export fn set_members_all_have(var cx Checker, ty UInt32, member String) Bool {
+export fn set_members_all_have(var cx Checker, ty UInt32, member &String) Bool {
 	bounds := cx.bounded_var_declared_bounds.get(ty)
 	if bounds == null or bounds.is_empty() { return false }
 
@@ -406,8 +406,8 @@ export fn set_members_all_have(var cx Checker, ty UInt32, member String) Bool {
 }
 
 export fn report_unknown_member(
-	var cx Checker, move span Span, ty UInt32, member String, on_field Bool = false,
-	unmet String = ""
+	var cx Checker, span Span, ty UInt32, member &String, on_field Bool = false,
+	unmet &String = ""
 ) Void {
 	if cx.has_error_ty(ty) { return }
 	if set_members_all_have(cx, ty, member) { return }
@@ -494,7 +494,7 @@ export fn report_unknown_member(
 // MS2001 for `Type.case` (`call` false) or `Type.case(...)` where the enum has no such
 // case: its cases are listed, and a bare name adds that a payload case needs the call.
 export fn report_unknown_case(
-	var cx Checker, move span Span, enum_name, case_name String, cases List[String],
+	var cx Checker, span Span, enum_name, case_name &String, cases &List[String],
 	call Bool
 ) Void {
 	kind := if call { "unknown alternative case" } else { "unknown or non-nullary alternative case" }
@@ -509,7 +509,7 @@ export fn report_unknown_case(
 // The type a name stands for when it is written before `.member` and nothing else of
 // that name is in scope (no local, constant or function): the name of a type is not a
 // value, so what follows it can only be an enum case.
-export fn type_named_before_member(var cx Checker, name String) UInt32? {
+export fn type_named_before_member(var cx Checker, name &String) UInt32? {
 	if cx.locals.get(name) != null { return null }
 	if cx.fn_id(name) != null { return null }
 	if cx.scopes[cx.scope_mod].consts.get(name) != null { return null }
@@ -524,7 +524,7 @@ export fn type_named_before_member(var cx Checker, name String) UInt32? {
 // enum with that case: a type with no cases has no static members, an interface or
 // nullable is not an alternative, and any other type is followed only by a case.
 export fn report_type_member(
-	var cx Checker, move span Span, owner UInt32, name, member String, call Bool
+	var cx Checker, span Span, owner UInt32, name, member &String, call Bool
 ) Void {
 	primitive := (
 		is_int_type(owner) or is_float_type(owner) or owner == TY_STRING
@@ -554,7 +554,7 @@ export fn report_type_member(
 // MS2001 for an arm that names a lowercase binding where the matched enum has no such
 // case: only a nullable's arm binds its payload with a lone name.
 export fn report_binding_not_a_case(
-	var cx Checker, move span Span, name, enum_name String, cases List[String]
+	var cx Checker, span Span, name, enum_name &String, cases &List[String]
 ) Void {
 	emit_point_resolution(
 		cx,
@@ -570,9 +570,7 @@ export fn report_binding_not_a_case(
 
 // MS2001 for an arm over a nullable that names a case it does not have (`Some(v)`,
 // `None`); a close name is suggested.
-export fn report_unknown_optional_case(
-	var cx Checker, move span Span, name String
-) Void {
+export fn report_unknown_optional_case(var cx Checker, span Span, name &String) Void {
 	close := suggest_closest(name, ["null", "some"])
 	hint := if close == null { "" } else { f"; did you mean '{close or ""}'?" }
 	emit_point_resolution(
@@ -583,7 +581,7 @@ export fn report_unknown_optional_case(
 }
 
 // MS2001 for a literal arm over a nullable.
-export fn report_optional_literal_arm(var cx Checker, move span Span) Void {
+export fn report_optional_literal_arm(var cx Checker, span Span) Void {
 	emit_point_resolution(
 		cx,
 		span.file,

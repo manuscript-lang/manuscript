@@ -28,7 +28,7 @@ test "sorted output is ordered" {
 	)?
 }
 
-fn is_ordered(xs List[Int]) Bool {
+fn is_ordered(xs &List[Int]) Bool {
 	for i in 1..xs.length() {
 		if xs[i - 1] > xs[i] { return false }
 	}

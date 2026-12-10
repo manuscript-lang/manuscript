@@ -82,7 +82,7 @@ export type FaultRecord {
 }
 
 // `fault` as the nested object a run document carries, its members in C's order.
-export fn fault_value(fault FaultRecord) JsonValue? {
+export fn fault_value(fault &FaultRecord) JsonValue? {
 	order := [
 		"kind", "message", "position", "trace", "trace_truncated", "cleanups_ran",
 		"cleanup_faults", "exit_code"
@@ -188,7 +188,7 @@ export type BenchDocument {
 }
 
 // A parsed document to nest in another one; a document that does not parse is left out.
-export fn nested(text String) JsonValue? {
+export fn nested(text &String) JsonValue? {
 	if text.is_empty() { return null }
 
 	parsed := parse(text)
@@ -198,12 +198,12 @@ export fn nested(text String) JsonValue? {
 }
 
 // `value` as one line, for an object a line of text carries.
-export fn render_compact[T Data](value T) String {
+export fn render_compact[T Data](value &T) String {
 	return json_compact(value).get()
 }
 
 export fn diagnostics_document(
-	diagnostics List[JsonDiag], text JsonText? = null
+	diagnostics &List[JsonDiag], text &JsonText? = null
 ) DiagnosticsDocument {
 	return DiagnosticsDocument(1, diagnostics.clone(), text.clone())
 }
@@ -213,7 +213,7 @@ export fn diagnostics_document(
 // `reason`, which C writes before the members after it, cannot sit where C puts it.
 // `ms build --json` ends with `stdout` and `diagnostics`; `ms run --json` with `stderr`,
 // `reason` and `diagnostics`.
-export fn render_build(document BuildDocument) String {
+export fn render_build(document &BuildDocument) String {
 	order := [
 		"format", "command", "build_type", "source_root", "output", "completed",
 		"exit_code", "reason", "artifacts", "stdout", "diagnostics"
@@ -221,7 +221,7 @@ export fn render_build(document BuildDocument) String {
 	return json_pretty_ordered(document, order).get()
 }
 
-export fn render_run(document RunDocument) String {
+export fn render_run(document &RunDocument) String {
 	order := [
 		"format", "source_root", "exit_code", "stdout", "stderr", "reason", "fault",
 		"diagnostics"

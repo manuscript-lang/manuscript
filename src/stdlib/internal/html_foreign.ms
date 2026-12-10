@@ -66,7 +66,7 @@ export fn adjust_foreign_attributes(var p Parser) Void {
 	}
 }
 
-export fn html_integration_point(p Parser, n UInt) Bool {
+export fn html_integration_point(p &Parser, n UInt) Bool {
 	if p.kind[n] != K_ELEMENT { return false }
 
 	if p.ns[n] == NS_MATH {
@@ -94,11 +94,11 @@ export fn html_integration_point(p Parser, n UInt) Bool {
 	return false
 }
 
-export fn math_text_integration_point(p Parser, n UInt) Bool {
+export fn math_text_integration_point(p &Parser, n UInt) Bool {
 	return p.ns[n] == NS_MATH and is_math_text_atom(p.atom[n])
 }
 
-export fn tok_font_has_style_attribute(p Parser) Bool {
+export fn tok_font_has_style_attribute(p &Parser) Bool {
 	for i in 0..p.tok_n {
 		key := p.tok_keys[i]
 		if key == "color" or key == "face" or key == "size" { return true }
@@ -119,7 +119,7 @@ fn foreign_text(var p Parser) Void {
 }
 
 // Whether the start tag leaves foreign content.
-fn is_breakout(p Parser) Bool {
+fn is_breakout(p &Parser) Bool {
 	if is_breakout_atom(p.tok_atom) { return true }
 	return p.tok_atom == A_FONT and tok_font_has_style_attribute(p)
 }
@@ -211,18 +211,18 @@ export fn parse_foreign_content(var p Parser) Bool {
 }
 
 // Whether the token is handled by the HTML rules at a MathML text integration point.
-fn math_text_exits(p Parser) Bool {
+fn math_text_exits(p &Parser) Bool {
 	if p.tok_ty == T_TEXT { return true }
 	return p.tok_ty == T_START and p.tok_atom != A_MGLYPH and p.tok_atom != A_MALIGNMARK
 }
 
 // Whether the node is a MathML annotation-xml and the token an svg start tag.
-fn annotation_svg(p Parser, n UInt) Bool {
+fn annotation_svg(p &Parser, n UInt) Bool {
 	if p.ns[n] != NS_MATH or p.atom[n] != A_ANNOTATION_XML { return false }
 	return p.tok_ty == T_START and p.tok_atom == A_SVG
 }
 
-export fn in_foreign_content(p Parser) Bool {
+export fn in_foreign_content(p &Parser) Bool {
 	n := oe_top(p)
 	if n == NONE or p.ns[n] == NS_HTML { return false }
 	if math_text_integration_point(p, n) and math_text_exits(p) { return false }

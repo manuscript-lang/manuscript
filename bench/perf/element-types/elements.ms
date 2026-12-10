@@ -25,7 +25,7 @@ type Job {
 	pri, id Int
 }
 
-fn Job.compare(other Job) Int {
+fn Job.compare(other &Job) Int {
 	return self.pri - other.pri
 }
 
@@ -33,7 +33,7 @@ type Pt {
 	x, y Int
 }
 
-fn Pt.equals(other Pt) Bool {
+fn Pt.equals(other &Pt) Bool {
 	return self.x == other.x and self.y == other.y
 }
 
@@ -143,7 +143,7 @@ fn map_groups() Int {
 }
 
 // 5. Optional[record]: return an optional record from a lookup, 10M times.
-fn find(xs List[Event], i UInt) Event? {
+fn find(xs &List[Event], i UInt) Event? {
 	if i % 4 == 0 { return null }
 	return xs[i % xs.length()].clone()
 }
@@ -202,7 +202,7 @@ fn pq_records() Int {
 }
 
 // 8. Generic Pair[Int, String] list and a generic helper.
-fn first_of[A Clonable, B](xs List[Pair[A, B]]) List[A] {
+fn first_of[A Clonable, B](xs &List[Pair[A, B]]) List[A] {
 	var out List[A] = []
 	for p in xs {
 		out.append(p.first.clone())
@@ -346,7 +346,7 @@ type Stack[T] {
 	items List[T] = []
 }
 
-fn var Stack[T].push(move v T) Void {
+fn var Stack[T].push(v T) Void {
 	self.items.append(v)
 }
 

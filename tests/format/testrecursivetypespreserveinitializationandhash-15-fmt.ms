@@ -6,10 +6,10 @@ type Pair {
 	right Int
 }
 
-fn hash(pair Pair) Int => return pair.hash()
+fn hash(pair &Pair) Int => return pair.hash()
 // expect-format: rewritten
 // expect-formatted: type Pair {
 // expect-formatted: \tleft, right Int
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn hash(pair Pair) Int => return pair.hash()
+// expect-formatted: fn hash(pair &Pair) Int => return pair.hash()

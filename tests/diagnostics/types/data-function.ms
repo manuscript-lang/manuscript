@@ -7,7 +7,7 @@ type Handler {
 	run fn() Int
 }
 
-fn need[T Data](value T) Int {
+fn need[T Data](value &T) Int {
 	return 1
 }
 

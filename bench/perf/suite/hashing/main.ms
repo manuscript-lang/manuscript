@@ -27,7 +27,7 @@ fn crc_table() List[Int] {
 	return t
 }
 
-fn crc32(table, data List[Int]) Int {
+fn crc32(table, data &List[Int]) Int {
 	var c = mask
 	for b in data {
 		c = table[(c ^ b) & 255] ^ (c >>> 8)
@@ -50,7 +50,7 @@ kconst := [
 
 // SHA-256 of `data`; the result is the first word of the digest xor-folded with the
 // last.
-fn sha256(data List[Int]) Int {
+fn sha256(data &List[Int]) Int {
 	var h = [
 		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
 		0x1f83d9ab, 0x5be0cd19

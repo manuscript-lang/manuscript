@@ -8,11 +8,11 @@ type Other {
 	id Int
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
 	return left.equals(right)
 }
 

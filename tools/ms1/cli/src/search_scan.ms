@@ -17,12 +17,12 @@ import (
 )
 
 // Whether the walk goes into the directory `name`.
-fn is_searched(name String) Bool {
+fn is_searched(name &String) Bool {
 	return not name.starts_with(".") and name != "node_modules" and name != "vendor"
 }
 
 // The `.ms` files below `dir`, directories in name order.
-fn source_files(dir String, var out List[String]) Void {
+fn source_files(dir &String, var out List[String]) Void {
 	listed := list(dir.clone())
 	if listed.is_error() { return }
 
@@ -45,7 +45,7 @@ type Found {
 	covered List[String] = []
 }
 
-fn search_input(file, cwd, query String, tests Bool) Found {
+fn search_input(file, cwd, query &String, tests Bool) Found {
 	loaded := load_checked(file, tests)
 	if loaded.is_error() { return Found() }
 
@@ -57,7 +57,7 @@ fn search_input(file, cwd, query String, tests Bool) Found {
 	)
 }
 
-fn compare_match(a, b ProjectMatch) Int {
+fn compare_match(a, b &ProjectMatch) Int {
 	if a.rank != b.rank { return a.rank - b.rank }
 
 	by_name := a.name.compare(b.name)
@@ -71,7 +71,7 @@ fn compare_match(a, b ProjectMatch) Int {
 	return a.column - b.column
 }
 
-fn same_place(a, b ProjectMatch) Bool {
+fn same_place(a, b &ProjectMatch) Bool {
 	return (
 		a.path == b.path and a.line == b.line and a.column == b.column
 		and a.name == b.name
@@ -79,7 +79,7 @@ fn same_place(a, b ProjectMatch) Bool {
 }
 
 // Every project symbol below `cwd` that fits `query`, best first, each place once.
-export fn scan_project(cwd, query String) List[ProjectMatch] {
+export fn scan_project(cwd, query &String) List[ProjectMatch] {
 	manifest := find_enclosing_manifest(cwd)
 	var root = cwd.clone()
 	var all = List[ProjectMatch]()

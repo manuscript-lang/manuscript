@@ -6,7 +6,7 @@ import (
 	stdout from "@std/io/io.ms",
 )
 
-fn say(s String) Void {
+fn say(s &String) Void {
 	stdout().write(s + "\n").get()
 }
 
@@ -18,15 +18,15 @@ fn move Res.close() Void! {
 	say(f"close {self.name}")
 }
 
-fn maybe(name String, present Bool) Res? {
+fn maybe(name &String, present Bool) Res? {
 	return if present { Res(name.clone()) } else { null }
 }
 
-fn make(name String) Res! {
+fn make(name &String) Res! {
 	return ok(Res(name.clone()))
 }
 
-fn keep(move r Res) Res {
+fn keep(r Res) Res {
 	return r
 }
 

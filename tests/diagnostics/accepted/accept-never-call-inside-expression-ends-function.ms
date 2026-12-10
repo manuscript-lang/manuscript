@@ -2,9 +2,9 @@
 // conform: phase=check
 import panic from "@std/core.ms"
 
-fn take(values List[Int]) Void => void
+fn take(values &List[Int]) Void => void
 
-fn show(label String) Void => void
+fn show(label &String) Void => void
 
 fn in_list() Int {
 	take([panic("no")])

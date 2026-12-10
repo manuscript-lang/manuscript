@@ -12,11 +12,11 @@ import (
 	expect_ok from "@std/test/test.ms",
 )
 
-fn paths(found List[WalkEntry]) List[String] {
+fn paths(found &List[WalkEntry]) List[String] {
 	return found.map(e => if e.directory { f"{e.path}/" } else { e.path.clone() })
 }
 
-fn total_size(tree FileTree, names List[String]) UInt! {
+fn total_size(tree &FileTree, names &List[String]) UInt! {
 	var total UInt = 0
 	for name in names {
 		total += (tree.read(name, null)?).length()

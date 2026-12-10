@@ -18,7 +18,7 @@ type WordResult {
 	next UInt
 }
 
-fn next_word(line Bytes, start UInt) WordResult? {
+fn next_word(line &Bytes, start UInt) WordResult? {
 	var at UInt = start
 	n := line.length()
 	while at < n and is_blank(line.get(at).to_int()) { at += 1 }
@@ -29,7 +29,7 @@ fn next_word(line Bytes, start UInt) WordResult? {
 	return WordResult(word: line.view(wstart, at).clone(), next: at)
 }
 
-fn add_server(var servers List[String], address Bytes) Void {
+fn add_server(var servers List[String], address &Bytes) Void {
 	var zone UInt = 0
 	n := address.length()
 	while zone < n and address.get(zone).to_int() != 37 { zone += 1 }
@@ -42,7 +42,7 @@ fn add_server(var servers List[String], address Bytes) Void {
 }
 
 // Parses the digits after `ndots:`, capped like the system resolver.
-fn ndots_value(word Bytes, from UInt) UInt {
+fn ndots_value(word &Bytes, from UInt) UInt {
 	var value UInt = 0
 	var i UInt = from
 
@@ -57,7 +57,7 @@ fn ndots_value(word Bytes, from UInt) UInt {
 	return value
 }
 
-fn read_options_ndots(line Bytes, start, cur_ndots UInt) UInt {
+fn read_options_ndots(line &Bytes, start, cur_ndots UInt) UInt {
 	var ndots = cur_ndots
 	var at UInt = start
 	prefix := "ndots:".view_bytes()
@@ -77,14 +77,14 @@ fn read_options_ndots(line Bytes, start, cur_ndots UInt) UInt {
 	return ndots
 }
 
-fn search_domain_length(word Bytes) UInt {
+fn search_domain_length(word &Bytes) UInt {
 	n := word.length()
 	if n > 0 and word.get(n - 1).to_int() == 46 { return n - 1 }
 
 	return n
 }
 
-fn read_search(line Bytes, start UInt) List[String] {
+fn read_search(line &Bytes, start UInt) List[String] {
 	var search List[String] = []
 	var at UInt = start
 
@@ -104,7 +104,7 @@ fn read_search(line Bytes, start UInt) List[String] {
 	return search
 }
 
-fn apply_line(var config DnsConfig, line Bytes) Void {
+fn apply_line(var config DnsConfig, line &Bytes) Void {
 	k := next_word(line, 0)
 	if k == null { return }
 
@@ -120,14 +120,14 @@ fn apply_line(var config DnsConfig, line Bytes) Void {
 	}
 }
 
-fn line_end(text Bytes, start UInt) UInt {
+fn line_end(text &Bytes, start UInt) UInt {
 	var at UInt = start
 	n := text.length()
 	while at < n and text.get(at).to_int() != 10 { at += 1 }
 	return at
 }
 
-export fn parse_resolv_conf(text Bytes) DnsConfig {
+export fn parse_resolv_conf(text &Bytes) DnsConfig {
 	var config = DnsConfig(servers: [], search: [], ndots: 1)
 	n := text.length()
 	var line_start UInt = 0

@@ -26,14 +26,14 @@ fn money(
 	c Int
 ) String => return f"{c / 100}.{if c % 100 < 10 { "0" } else { "" }}{c % 100}"
 
-fn valid_sku(s String) Bool => return (
+fn valid_sku(s &String) Bool => return (
 	not s.is_empty()
 	and s.scalar_values().all(
 		c => ((c >= 65 and c <= 90) or (c >= 48 and c <= 57) or c == 45)
 	)
 )
 
-fn valid_oid(s String) Bool => return (
+fn valid_oid(s &String) Bool => return (
 	not s.is_empty()
 	and s.scalar_values().all(
 		c => ((c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 45)
@@ -41,7 +41,7 @@ fn valid_oid(s String) Bool => return (
 )
 
 // 1 to 7 ASCII digits within lo..hi.
-fn number(s String, lo, hi Int) Int? {
+fn number(s &String, lo, hi Int) Int? {
 	if (
 		s.length() < 1 or s.length() > 7
 		or not s.scalar_values().all(c => (c >= 48 and c <= 57))
@@ -53,7 +53,7 @@ fn number(s String, lo, hi Int) Int? {
 	return if n >= lo and n <= hi { n } else { null }
 }
 
-fn place_order(var w Warehouse, t List[String]) String {
+fn place_order(var w Warehouse, t &List[String]) String {
 	id := t[1]
 	if not valid_oid(id) { return "error: bad order id" }
 	if w.orders.contains(id) { return f"error: order {id} already exists" }
@@ -113,7 +113,7 @@ fn place_order(var w Warehouse, t List[String]) String {
 	return f"ok {id} total={money(total)}"
 }
 
-fn report(w Warehouse) String {
+fn report(w &Warehouse) String {
 	var reserved = Map[String, Int]()
 	orders := w.orders.values()
 	for o in orders.filter(o => o.status == "placed") {
@@ -122,7 +122,7 @@ fn report(w Warehouse) String {
 		}
 	}
 
-	count := fn(s String) UInt => orders.count(o => o.status == s)
+	count := fn(s &String) UInt => orders.count(o => o.status == s)
 	rows := w.stock.keys().sorted((a, b) => a.compare(b)).map(
 		k => f"{k} stock={(w.stock.get(k) or panic("called Optional.get() on null"))} price={money(w.price.get(k) or panic("called Optional.get() on null"))} reserved={reserved.get_or(k, 0)}"
 	)
@@ -130,7 +130,7 @@ fn report(w Warehouse) String {
 	return f"{rows.join("\n")}{if rows.is_empty() { "" } else { "\n" }}orders placed={count("placed")} shipped={count("shipped")} cancelled={count("cancelled")}\nrevenue={money(revenue)}"
 }
 
-fn run_command(var w Warehouse, line String) String {
+fn run_command(var w Warehouse, line &String) String {
 	t := line.split(" ")
 	name := t[0]
 	arities Map[String, UInt] := {

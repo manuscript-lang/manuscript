@@ -48,7 +48,7 @@ type Trial {
 	code_tokens, builds Int?
 }
 
-fn lang_name(id String) String {
+fn lang_name(id &String) String {
 	if id == "ts" { return "TypeScript" }
 	if id == "go" { return "Go" }
 	if id == "rust" { return "Rust" }
@@ -63,17 +63,17 @@ fn today() String {
 
 fn trials_file() String => f"{root()}/results/trials-{today()}.jsonl"
 
-fn text_at(doc JsonValue, key String) String {
+fn text_at(doc &JsonValue, key &String) String {
 	return ((doc.get(key) or JsonValue.Null).as_string() or "").clone()
 }
 
-fn seconds_of(text String) Float {
+fn seconds_of(text &String) Float {
 	t := parse_timestamp(text).get()
 	return t.unix_seconds().to_float() + t.nanoseconds().to_float() / 1000000000.0
 }
 
 // Which kind of content a step's tool results add to the context.
-fn categorize(step JsonValue) String {
+fn categorize(step &JsonValue) String {
 	calls := (step.get("tool_calls") or JsonValue.Null).as_list() or []
 	text := calls.map(
 		c => dumps(
@@ -98,7 +98,7 @@ fn categorize(step JsonValue) String {
 	return "reads"
 }
 
-fn metric(step JsonValue, key String) Float {
+fn metric(step &JsonValue, key &String) Float {
 	return (
 		((step.get("metrics") or JsonValue.Null).get(key) or JsonValue.Null).as_float()
 		or 0.0
@@ -112,7 +112,7 @@ fn metric(step JsonValue, key String) Float {
 // previous step, credit the growth to the previous step's tool category (and its
 // completion tokens to "model output"), and split every step's prompt tokens by the
 // running composition. The total equals the sum of prompt tokens over agent steps.
-fn breakdown(steps List[JsonValue]) List[Float] {
+fn breakdown(steps &List[JsonValue]) List[Float] {
 	var comp = CATEGORIES.map(_c => 0.0)
 	var out = CATEGORIES.map(_c => 0.0)
 	var prev_prompt = 0.0
@@ -145,7 +145,7 @@ fn breakdown(steps List[JsonValue]) List[Float] {
 	return out
 }
 
-fn read_trial(dir String) Trial? {
+fn read_trial(dir &String) Trial? {
 	if not access(f"{dir}/result.json", 0).is_ok() { return null }
 
 	r := parse(must_read(f"{dir}/result.json")).get_or(JsonValue.Null)
@@ -227,7 +227,7 @@ fn read_trial(dir String) Trial? {
 	)
 }
 
-fn read_trials(path String) List[Trial] {
+fn read_trials(path &String) List[Trial] {
 	var rows = List[Trial]()
 	for line in nonblank_lines(read_text(path)) {
 		rows.append(parse[Trial](line).get())
@@ -235,7 +235,7 @@ fn read_trials(path String) List[Trial] {
 	return rows
 }
 
-fn collect(dirs List[String]) Int {
+fn collect(dirs &List[String]) Int {
 	var rows = read_trials(trials_file())
 
 	for jobs in dirs {
@@ -284,17 +284,17 @@ type Agg {
 	tokens, turns, wall, cost, code Float?
 }
 
-fn mean_of(values List[Float]) Float? {
+fn mean_of(values &List[Float]) Float? {
 	if values.is_empty() { return null }
 	return values.sum() / values.length().to_float()
 }
 
-fn mean_scaled_opt(values List[Float], scale Float) Float? {
+fn mean_scaled_opt(values &List[Float], scale Float) Float? {
 	if values.is_empty() { return null }
 	return mean_scaled(values, scale)
 }
 
-fn agg(rs List[Trial]) Agg {
+fn agg(rs &List[Trial]) Agg {
 	ok := rs.filter(r => r.pass)
 	coded := ok.filter(r => r.code_tokens != null)
 	return Agg(
@@ -307,7 +307,7 @@ fn agg(rs List[Trial]) Agg {
 	)
 }
 
-fn fmt(kind String, v Float?) String {
+fn fmt(kind &String, v Float?) String {
 	if v == null { return if kind == "n0" { "n/a" } else { "-" } }
 
 	x := v
@@ -324,7 +324,7 @@ type Row {
 	stats Agg
 }
 
-fn table(title String, rs List[Trial], key fn(Trial) String, label String) String {
+fn table(title &String, rs &List[Trial], key fn(&Trial) String, label &String) String {
 	var lines = [f"### {title}", ""]
 	lines.append(
 		f"| rank | {label} | trials | pass | first build ok | agent tokens | solution size (tokens) | turns | wall s | cost |"
@@ -352,7 +352,7 @@ fn table(title String, rs List[Trial], key fn(Trial) String, label String) Strin
 
 // Higher pass rate first, then lower cost; trials without a passing run sort last, then
 // input order.
-fn order(a, b Row, ai, bi Int) Int {
+fn order(a, b &Row, ai, bi Int) Int {
 	if a.stats.pass != b.stats.pass {
 		return if a.stats.pass > b.stats.pass { -1 } else { 1 }
 	}
@@ -364,12 +364,12 @@ fn order(a, b Row, ai, bi Int) Int {
 	return ai - bi
 }
 
-fn source_value(t Trial, c String) Float {
+fn source_value(t &Trial, c &String) Float {
 	return (t.input_by_source.get(c) or JsonValue.Null).as_float() or 0.0
 }
 
 // Where input tokens go, per language, averaged over passing trials.
-fn source_table(rows List[Trial]) String {
+fn source_table(rows &List[Trial]) String {
 	var lines = ["### Where the input tokens go (passing trials, mean per trial)", ""]
 	lines.append(
 		"Input tokens include cache reads. `base` is the system prompt plus the task, re-sent on every step, so it scales with turns; `docs` is the Manuscript docs bundle when the agent reads it;"
@@ -414,7 +414,7 @@ fn source_table(rows List[Trial]) String {
 	return lines.join("\n") + "\n"
 }
 
-fn render(src_arg String?) Int {
+fn render(src_arg &String?) Int {
 	var src = src_arg.clone() or ""
 
 	if src == "" {

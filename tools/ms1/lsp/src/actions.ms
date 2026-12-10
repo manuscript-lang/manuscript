@@ -39,7 +39,7 @@ type Request {
 	only List[String]
 }
 
-fn wanted(request Request, kind String) Bool {
+fn wanted(request &Request, kind &String) Bool {
 	if request.only.is_empty() { return true }
 
 	for want in request.only {
@@ -48,24 +48,24 @@ fn wanted(request Request, kind String) Bool {
 	return false
 }
 
-fn eligible(request Request, line Int) Bool => (
+fn eligible(request &Request, line Int) Bool => (
 	line >= request.first and line <= request.last
 )
 
-fn edit_json(from, to Position, text String) TextEdit => TextEdit(
+fn edit_json(from, to &Position, text &String) TextEdit => TextEdit(
 	Range(from.clone(), to.clone()), text.clone()
 )
 
 fn diagnostic_json(
-	from, to Position, message, code, source String
+	from, to &Position, message, code, source &String
 ) ActionDiagnostic => ActionDiagnostic(
 	Range(from.clone(), to.clone()), message.clone(), code.clone(), source.clone()
 )
 
 // One action, or nothing when its kind was not asked for.
 fn action(
-	request Request, title, kind String, move edits List[TextEdit],
-	diagnostic ActionDiagnostic?, preferred Bool
+	request &Request, title, kind &String, edits List[TextEdit],
+	diagnostic &ActionDiagnostic?, preferred Bool
 ) CodeAction? {
 	if not wanted(request, kind) { return null }
 
@@ -84,11 +84,11 @@ fn action(
 	)
 }
 
-fn push(var out List[CodeAction], item CodeAction?) Void {
+fn push(var out List[CodeAction], item &CodeAction?) Void {
 	if item != null { out.append(item.clone()) }
 }
 
-fn format_action(request Request, end Position) CodeAction? {
+fn format_action(request &Request, end &Position) CodeAction? {
 	formatted := format_source(request.source)
 	if not formatted.ok or formatted.text == request.source { return null }
 
@@ -99,7 +99,7 @@ fn format_action(request Request, end Position) CodeAction? {
 }
 
 // Trailing whitespace and the missing final newline.
-fn lexical_fixes(request Request, starts List[Int], var out List[CodeAction]) Void {
+fn lexical_fixes(request &Request, starts &List[Int], var out List[CodeAction]) Void {
 	bytes := request.source.view_bytes()
 
 	for item in lint_source(request.path, request.source) {
@@ -134,7 +134,7 @@ fn lexical_fixes(request Request, starts List[Int], var out List[CodeAction]) Vo
 	}
 }
 
-fn unused_imports(request Request, starts List[Int], var out List[CodeAction]) Void {
+fn unused_imports(request &Request, starts &List[Int], var out List[CodeAction]) Void {
 	for item in lint_source(request.path, request.source) {
 		if item.code != "MSL102" or not item.has_fix { continue }
 
@@ -158,7 +158,7 @@ fn unused_imports(request Request, starts List[Int], var out List[CodeAction]) V
 // ---- import statements by line ----
 
 // The source split into lines: every line start, then the end of the text.
-fn rows_of(source String) List[Int] {
+fn rows_of(source &String) List[Int] {
 	var rows = line_starts(source)
 	size := source.view_bytes().length()
 	if rows[rows.length() - 1] != size { rows.append(size) }
@@ -166,7 +166,7 @@ fn rows_of(source String) List[Int] {
 }
 
 // The line holding byte `offset`.
-fn line_of(rows List[Int], offset Int) Int {
+fn line_of(rows &List[Int], offset Int) Int {
 	var low = 0
 	var high = rows.length() - 1
 
@@ -181,7 +181,7 @@ fn line_of(rows List[Int], offset Int) Int {
 
 // For each import statement, the line its path text ends on, by its first line; -1
 // elsewhere.
-fn import_ends(source String, rows List[Int]) List[Int] {
+fn import_ends(source &String, rows &List[Int]) List[Int] {
 	lines := rows.length() - 1
 	var ends = rows.map(r => 0 - 1)
 	ast := parse(0, source)
@@ -220,7 +220,7 @@ fn import_ends(source String, rows List[Int]) List[Int] {
 }
 
 // The text after the last ` from ` of a statement, trimmed.
-fn import_path(statement String) String {
+fn import_path(statement &String) String {
 	var path = ""
 	var rest = statement.clone()
 
@@ -239,11 +239,11 @@ type Statement {
 	text, path String
 }
 
-fn is_crlf(source String) Bool => source.contains("\r\n")
+fn is_crlf(source &String) Bool => source.contains("\r\n")
 
 // Sorts every run of adjacent import statements by path, then text.
 fn organize_imports(
-	request Request, rows, starts List[Int], var out List[CodeAction]
+	request &Request, rows, starts &List[Int], var out List[CodeAction]
 ) Void {
 	source := request.source
 	lines := rows.length() - 1
@@ -327,7 +327,7 @@ type Site {
 	newline String
 }
 
-fn import_site(source String, rows, starts List[Int]) Site {
+fn import_site(source &String, rows, starts &List[Int]) Site {
 	lines := rows.length() - 1
 	ends := import_ends(source, rows)
 	newline := if is_crlf(source) { "\r\n" } else { "\n" }
@@ -391,7 +391,7 @@ fn is_word(b UInt8) Bool {
 }
 
 // The name an `unknown binding NAME` or `unknown type NAME` message is about.
-fn unresolved(message String) String? {
+fn unresolved(message &String) String? {
 	for prefix in ["unknown binding ", "unknown type "] {
 		if not message.starts_with(prefix) { continue }
 
@@ -416,7 +416,7 @@ fn unresolved(message String) String? {
 
 // How a file at `file` is written in an import of a file in directory `base`, or `null`
 // when no path names it.
-export fn import_spec(base, file String) String? {
+export fn import_spec(base, file &String) String? {
 	rel := relative(base, file)
 	if rel.is_error() { return null }
 
@@ -427,7 +427,7 @@ export fn import_spec(base, file String) String? {
 }
 
 // The edit that adds the import statement `statement` to the document `source`.
-export fn import_edit(source, statement String) TextEdit {
+export fn import_edit(source, statement &String) TextEdit {
 	starts := line_starts(source)
 	site := import_site(source, rows_of(source), starts)
 	text := (
@@ -438,7 +438,7 @@ export fn import_edit(source, statement String) TextEdit {
 
 // The import statements of other project files that export `name`, sorted.
 fn project_imports(
-	docs List[Open], roots List[String], path, name String, types_only Bool
+	docs &List[Open], roots &List[String], path, name &String, types_only Bool
 ) List[String] {
 	var out = List[String]()
 	base := dirname_of(path)
@@ -479,7 +479,7 @@ fn project_imports(
 	return out
 }
 
-fn dirname_of(path String) String {
+fn dirname_of(path &String) String {
 	at := path.last_index_of("/") or -1
 	if at <= 0 { return "/" }
 
@@ -487,8 +487,8 @@ fn dirname_of(path String) String {
 }
 
 fn add_imports(
-	request Request, docs List[Open], roots List[String], findings List[Finding], rows,
-	starts List[Int], var out List[CodeAction]
+	request &Request, docs &List[Open], roots &List[String], findings &List[Finding],
+	rows, starts &List[Int], var out List[CodeAction]
 ) Void {
 	site := import_site(request.source, rows, starts)
 
@@ -541,8 +541,8 @@ fn add_imports(
 
 // The `textDocument/codeAction` result for lines `first` to `last` of the document.
 export fn code_actions(
-	docs List[Open], roots List[String], uri String, version Int, path, source String,
-	overlay Map[String, String], first, last Int, only List[String]
+	docs &List[Open], roots &List[String], uri &String, version Int, path,
+	source &String, overlay &Map[String, String], first, last Int, only &List[String]
 ) String {
 	request := Request(
 		uri: uri.clone(), path: path.clone(), source: source.clone(), version: version,

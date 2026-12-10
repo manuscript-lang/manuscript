@@ -173,7 +173,7 @@ test "HTTP/2 negotiates through ALPN and reports the protocol on both sides" {
 	expect_equal(read_to_end(response.body)?, "HTTP/2.0".to_bytes())?
 }
 
-fn answer_ping(move connection Connection) Int {
+fn answer_ping(connection Connection) Int {
 	ping := recv(connection, 3.seconds())
 	pong := send(connection, "pong")
 	void connection.close()
@@ -182,7 +182,7 @@ fn answer_ping(move connection Connection) Int {
 	return 1
 }
 
-fn serve_one_tls(listener Listener) Int {
+fn serve_one_tls(listener &Listener) Int {
 	match listener.accept(3.seconds()).wait() {
 		ok(accepted) => {
 			var connection = accepted
@@ -246,7 +246,7 @@ test "connect_tls trusts only the system roots and tls_info rejects plain TCP" {
 	expect_false(client.info.tls_info().is_ok())?
 }
 
-fn count_until_eof(listener Listener) UInt? {
+fn count_until_eof(listener &Listener) UInt? {
 	var accepted = listener.accept(5.seconds()).wait()
 	if accepted.is_error() { return null }
 
@@ -288,7 +288,7 @@ test "raw TLS client that writes a large payload and closes at once loses no byt
 	expect_equal((wait_all([served])?)[0], 20000000)?
 }
 
-fn starttls_server(listener Listener, options TlsOptions) Int {
+fn starttls_server(listener &Listener, options &TlsOptions) Int {
 	var plain = listener.accept(3.seconds()).wait().get()
 	hello := recv(plain, 3.seconds())
 	if hello.is_error() { return 0 }

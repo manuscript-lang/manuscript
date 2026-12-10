@@ -52,12 +52,12 @@ type PairRow {
 	key, value String
 }
 
-fn read_text(path String) String! {
+fn read_text(path &String) String! {
 	raw := read_file(path).wait()?
 	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
 }
 
-fn strip_c_comment(line String) String {
+fn strip_c_comment(line &String) String {
 	cut := line.index_of("/*")
 	if cut != null {
 		return line.slice(0, cut).trim().clone()
@@ -71,7 +71,7 @@ fn strip_c_comment(line String) String {
 	return line.trim().clone()
 }
 
-fn extract_enum_constants(text, prefix String) List[ConstDef] {
+fn extract_enum_constants(text, prefix &String) List[ConstDef] {
 	var out = List[ConstDef]()
 	raw_lines := text.lines()
 	var i = 0
@@ -104,7 +104,7 @@ fn extract_enum_constants(text, prefix String) List[ConstDef] {
 	return out
 }
 
-fn parse_c_int_expr(expr String) String {
+fn parse_c_int_expr(expr &String) String {
 	cleaned := expr.replace("u", "").replace("U", "").trim().clone()
 	shift := cleaned.index_of("<<")
 	if shift == null { return cleaned }
@@ -120,7 +120,7 @@ fn parse_c_int_expr(expr String) String {
 	return v.to_string()
 }
 
-fn extract_string_array(text, array_name String) List[String] {
+fn extract_string_array(text, array_name &String) List[String] {
 	start := text.index_of(array_name)
 	if start == null { return [] }
 
@@ -214,11 +214,11 @@ fn generate_abi() String! {
 	return ok(lines.join("\n"))
 }
 
-fn quote_list(items List[String]) String {
+fn quote_list(items &List[String]) String {
 	return items.map(item => f"\"{item}\"").join(", ")
 }
 
-fn map_param_kind(raw_param String) String {
+fn map_param_kind(raw_param &String) String {
 	var p = raw_param.trim().clone()
 	if p.starts_with("handle ") {
 		p = p.slice(7, p.length()).trim().clone()
@@ -251,7 +251,7 @@ fn map_param_kind(raw_param String) String {
 	return "NS_VALUE"
 }
 
-fn extract_tag_value(tail, tag String) String {
+fn extract_tag_value(tail, tag &String) String {
 	at := tail.index_of(tag)
 	if at == null { return "" }
 
@@ -272,7 +272,7 @@ fn extract_tag_value(tail, tag String) String {
 }
 
 fn parse_runtime_header(
-	text String, var sigs List[NativeSigRow], var ops List[PairRow]
+	text &String, var sigs List[NativeSigRow], var ops List[PairRow]
 ) Void {
 	// Collapse multi-line C block comments to single lines for ms-sig/ms-op
 	// scanning.
@@ -296,7 +296,7 @@ fn parse_runtime_header(
 }
 
 fn scan_comment_line(
-	line String, var sigs List[NativeSigRow], var ops List[PairRow]
+	line &String, var sigs List[NativeSigRow], var ops List[PairRow]
 ) Void {
 	op_at := line.index_of("ms-op: ")
 
@@ -345,14 +345,14 @@ fn scan_comment_line(
 	))
 }
 
-fn strip_c_end(s String) String {
+fn strip_c_end(s &String) String {
 	end := s.index_of("*/")
 	if end != null { return s.slice(0, end).trim().clone() }
 
 	return s.trim().clone()
 }
 
-fn repr_word_count(repr String) Int {
+fn repr_word_count(repr &String) Int {
 	if repr == "value" { return 1 }
 
 	if repr.starts_with("inline") {
@@ -379,7 +379,7 @@ type GenFile {
 
 // The runtime area of a native: `msrt_string_len` is `string`,
 // `msstd_compress_decompress` is `compress`.
-fn sig_area(name String) String {
+fn sig_area(name &String) String {
 	start := (name.index_of("_") or 0) + 1
 	rest := name.slice(start, name.length())
 	at := rest.index_of("_")
@@ -391,7 +391,7 @@ fn sig_area(name String) String {
 // Writes the file holding one run of natives, named by the area it starts with; returns
 // that name.
 fn finish_sig_part(
-	first String, rows List[String], var files List[GenFile], taken List[String]
+	first &String, rows &List[String], var files List[GenFile], taken &List[String]
 ) String {
 	var name = first.clone()
 	var n = 2
@@ -591,7 +591,7 @@ fn generate_native_sigs() List[GenFile]! {
 	return ok(files)
 }
 
-fn check_or_write(mode, dir, name, content String) Void! {
+fn check_or_write(mode, dir, name, content &String) Void! {
 	path := f"{dir}/{name}"
 
 	if mode == "--check" {

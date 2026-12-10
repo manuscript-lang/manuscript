@@ -16,7 +16,7 @@ type Echo {
 	out WriteStream[String]
 }
 
-fn var Echo.write(move value Bytes) Void! {
+fn var Echo.write(value Bytes) Void! {
 	return self.out.write(value.decode_utf8() or "")
 }
 

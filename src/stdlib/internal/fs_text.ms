@@ -5,7 +5,7 @@
 import Bytes from "@std/bytes.ms"
 
 // The number of lines in `raw`: one per `\n`, plus an unterminated last line.
-export fn fs_line_total(raw Bytes) UInt {
+export fn fs_line_total(raw &Bytes) UInt {
 	var total UInt = 0
 	var at UInt = 0
 
@@ -22,13 +22,13 @@ export fn fs_line_total(raw Bytes) UInt {
 }
 
 // Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
-export fn fs_ends_with_newline(raw Bytes) Bool {
+export fn fs_ends_with_newline(raw &Bytes) Bool {
 	return raw.is_empty() or raw[raw.length() - 1] == 10
 }
 
 // The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
 // trailing `\r`.
-export fn fs_split_lines(text String, terminated Bool) List[String] {
+export fn fs_split_lines(text &String, terminated Bool) List[String] {
 	raw := text.view_bytes()
 	var out = List[String]()
 	var start UInt = 0

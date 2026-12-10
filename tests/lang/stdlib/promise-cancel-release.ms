@@ -6,7 +6,7 @@ import (
 )
 
 // Holds heap values across waits so a cancelled promise has something to release.
-fn hold(label String) UInt {
+fn hold(label &String) UInt {
 	var parts List[String] = []
 
 	for i in 0..600 {

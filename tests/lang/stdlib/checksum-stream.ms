@@ -30,7 +30,7 @@ fn move Chunks.close() Void! {
 	return ok()
 }
 
-fn chunked(move data Bytes, size UInt) ReadStream[Bytes] {
+fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data, size, 0))
 }
 

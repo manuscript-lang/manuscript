@@ -90,7 +90,7 @@ export fn is_extra_pair_val_op(op UInt8) Bool {
 }
 
 // The value operands of instruction `id`, in order (MIR_NONE operands are left out).
-export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
+export fn operands_of(f &MirFunc, id UInt32) List[UInt32] {
 	var out = List[UInt32]()
 	if id == MIR_NONE { return out }
 

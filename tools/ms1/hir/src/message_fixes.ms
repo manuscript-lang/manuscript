@@ -19,7 +19,7 @@ fn is_word_byte(b UInt8) Bool {
 
 // Extracts the single identifier named by a trailing `; did you mean 'name'?` hint.
 // Returns empty string when there is no suggestion or multiple suggestions.
-export fn single_suggestion(message String) String {
+export fn single_suggestion(message &String) String {
 	mark := "; did you mean '"
 	at := message.index_of(mark)
 	if at == null { return "" }
@@ -36,7 +36,7 @@ export fn single_suggestion(message String) String {
 	return rest.slice(0, close_q)
 }
 
-fn all_digits(text String) Bool {
+fn all_digits(text &String) Bool {
 	if text.is_empty() { return false }
 
 	bytes := text.view_bytes()
@@ -46,7 +46,7 @@ fn all_digits(text String) Bool {
 	return true
 }
 
-fn is_plain_text(text String) Bool {
+fn is_plain_text(text &String) Bool {
 	bytes := text.view_bytes()
 
 	for i in 0..bytes.length() {
@@ -59,7 +59,7 @@ fn is_plain_text(text String) Bool {
 
 // The replacement a rewrite rule gives the source text of a diagnostic's span, or null
 // when the rule does not apply to that text.
-fn rewrite_text(diag Diagnostic, text String) String? {
+fn rewrite_text(diag &Diagnostic, text &String) String? {
 	method := if diag.fix_atomic { text.clone() } else { f"({text})" }
 	digits := diag.fix_literal and all_digits(text)
 	if diag.fix_kind == FIX_CALL { return f"{text}()" }
@@ -80,7 +80,7 @@ fn rewrite_text(diag Diagnostic, text String) String? {
 
 // The edit of a diagnostic that rewrites the text it blames by a rule: the source text
 // of the span is read from the module.
-fn attach_rewrite_fix(move diag Diagnostic, graph ProjectGraph) Diagnostic {
+fn attach_rewrite_fix(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 	mid := diag.fix_span.file.to_int()
 	if mid < 0 or mid >= graph.modules.length() { return diag }
 
@@ -98,7 +98,7 @@ fn attach_rewrite_fix(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	return out
 }
 
-fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
+fn attach_fix_to_diag(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 	if diag.has_fix { return diag }
 	if diag.fix_kind != 0 { return attach_rewrite_fix(diag, graph) }
 	if diag.phase == "parse" { return diag }
@@ -184,7 +184,7 @@ fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 
 // Attaches replacement edits for single-suggestion diagnostics where the span starts
 // on an identifier word in the module source.
-export fn attach_message_fixes(var diags List[Diagnostic], graph ProjectGraph) Void {
+export fn attach_message_fixes(var diags List[Diagnostic], graph &ProjectGraph) Void {
 	var i = 0
 
 	while i < diags.length() {

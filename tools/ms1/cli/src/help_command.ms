@@ -13,7 +13,7 @@ INTERNAL := ["load", "parse-dir"]
 SUGGEST_LIMIT := 3
 DISTANCE_MAX := 64
 
-fn page_of(name String) HelpPage? {
+fn page_of(name &String) HelpPage? {
 	for page in help_pages() {
 		if page.name == name and name != "top" { return page.clone() }
 	}
@@ -21,19 +21,19 @@ fn page_of(name String) HelpPage? {
 }
 
 // The text of the page of `command`, empty for a command without one.
-export fn help_page_text(command String) String {
+export fn help_page_text(command &String) String {
 	page := page_of(command)
 	if page == null { return "" }
 
 	return text_of(page)
 }
 
-fn text_of(page HelpPage) String {
+fn text_of(page &HelpPage) String {
 	return f"{page.lines.join("\n")}\n"
 }
 
 // A page's text, or the command list for none.
-fn shown(page HelpPage?) String {
+fn shown(page &HelpPage?) String {
 	if page == null { return top_text() }
 	return text_of(page)
 }
@@ -43,7 +43,7 @@ fn top_text() String {
 }
 
 // The edit distance between two names; names past DISTANCE_MAX bytes are far.
-fn edit_distance(a, b String) Int {
+fn edit_distance(a, b &String) Int {
 	if a.length() > DISTANCE_MAX or b.length() > DISTANCE_MAX { return DISTANCE_MAX }
 
 	left := a.view_bytes()
@@ -70,7 +70,7 @@ fn edit_distance(a, b String) Int {
 	return previous[right.length()]
 }
 
-fn looks_like_path(name String) Bool {
+fn looks_like_path(name &String) Bool {
 	return (
 		name.contains("/") or name.contains("\\") or name.ends_with(".ms")
 		or name.ends_with(".toml")
@@ -83,7 +83,7 @@ fn commands_list() List[String] {
 	)
 }
 
-fn unknown_command(name String) Int {
+fn unknown_command(name &String) Int {
 	var text = f"unknown command: {name}\n"
 	var best = ""
 	var best_distance = SUGGEST_LIMIT
@@ -108,12 +108,12 @@ fn unknown_command(name String) Int {
 	return 2
 }
 
-fn is_help_flag(arg String) Bool {
+fn is_help_flag(arg &String) Bool {
 	return arg == "-h" or arg == "--help"
 }
 
 // True when `-h` or `--help` appears before a `--`.
-fn help_requested(args List[String]) Bool {
+fn help_requested(args &List[String]) Bool {
 	for arg in args {
 		if arg == "--" { return false }
 		if is_help_flag(arg) { return true }
@@ -123,7 +123,7 @@ fn help_requested(args List[String]) Bool {
 }
 
 // The status of a help request, or null when `args` asks for something else.
-export fn help_route(args List[String]) Int? {
+export fn help_route(args &List[String]) Int? {
 	if args.is_empty() {
 		void stdout().write(top_text()).get()
 		return 0
@@ -147,7 +147,7 @@ export fn help_route(args List[String]) Int? {
 	return 0
 }
 
-fn help_command(args List[String]) Int {
+fn help_command(args &List[String]) Int {
 	if help_requested(args) {
 		void stdout().write(shown(page_of("help"))).get()
 		return 0

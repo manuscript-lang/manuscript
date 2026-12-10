@@ -14,7 +14,7 @@ export type Queue[T] {
 
 // Adds a value and returns true, or returns false when a bounded queue is full. A
 // capacity of zero is always full.
-fn var Queue[T].enqueue(move value T) Bool {
+fn var Queue[T].enqueue(value T) Bool {
 	limit := self.capacity
 	if limit != null {
 		if self.length() >= limit { return false }
@@ -70,7 +70,7 @@ fn hold Queue[T].get(index UInt) &T? {
 
 // Internal: orders two values: negative when `left` dequeues first, zero when equal
 // and positive when `right` dequeues first.
-fn order[T Comparable](left, right T) Int {
+fn order[T Comparable](left, right &T) Int {
 	return left.compare(right)
 }
 
@@ -101,7 +101,7 @@ export type PriorityQueue[T Comparable] {
 
 // Adds a value and returns true, or returns false when a bounded queue is full. A
 // capacity of zero is always full.
-fn var PriorityQueue[T].enqueue(move value T) Bool {
+fn var PriorityQueue[T].enqueue(value T) Bool {
 	limit := self.capacity
 	if limit != null {
 		if self.heap.length() >= limit { return false }
@@ -143,7 +143,7 @@ fn PriorityQueue[T].length() UInt {
 }
 
 // Reports whether the entry at `a` dequeues before the entry at `b`.
-fn before[T Comparable](queue PriorityQueue[T], a, b UInt) Bool {
+fn before[T Comparable](queue &PriorityQueue[T], a, b UInt) Bool {
 	first := queue.heap[a]
 	second := queue.heap[b]
 	order := order(first.value, second.value)

@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn describe(r Int!) String {
+fn describe(r &Int!) String {
 	if r.is_error() { return f"failed: {r.err().message}" }
 	return "ok"
 }

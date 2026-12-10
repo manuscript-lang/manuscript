@@ -6,7 +6,7 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
-fn graph_for(source String) ProjectGraph {
+fn graph_for(source &String) ProjectGraph {
 	mod := Module(
 		id: 0, path: "main.ms", source: source.clone(), ast: parse(0, source), deps: [],
 		spec_to_dep: Map[String, UInt32](), is_stdlib: false
@@ -19,7 +19,7 @@ fn graph_for(source String) ProjectGraph {
 	)
 }
 
-fn graph_with_deps(main_src, dep_a_src, dep_b_src String) ProjectGraph {
+fn graph_with_deps(main_src, dep_a_src, dep_b_src &String) ProjectGraph {
 	var spec_to_dep = Map[String, UInt32]()
 	spec_to_dep["./a.ms"] = 1
 	spec_to_dep["./b.ms"] = 2

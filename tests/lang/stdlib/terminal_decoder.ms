@@ -6,16 +6,16 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn key(move name String, ctrl, alt, shift Bool) TerminalEvent {
+fn key(name String, ctrl, alt, shift Bool) TerminalEvent {
 	return TerminalEvent.Key(name, ctrl, alt, shift)
 }
 
-fn plain(move name String) TerminalEvent {
+fn plain(name String) TerminalEvent {
 	return key(name, false, false, false)
 }
 
 // Joins adjacent text events, so a split read compares equal to a whole one.
-fn merged(events List[TerminalEvent]) List[TerminalEvent] {
+fn merged(events &List[TerminalEvent]) List[TerminalEvent] {
 	var out = List[TerminalEvent]()
 
 	for event in events {
@@ -41,7 +41,7 @@ fn merged(events List[TerminalEvent]) List[TerminalEvent] {
 	return out
 }
 
-fn text_of(event TerminalEvent) String? {
+fn text_of(event &TerminalEvent) String? {
 	match event {
 		Text(text) => return text.clone()
 		_ => return null

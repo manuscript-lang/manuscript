@@ -14,7 +14,7 @@
           "file": "unimported-case-name-is-unknown.ms",
           "line": 8,
           "column": 13,
-          "offset": 291
+          "offset": 292
         }
       },
       {
@@ -25,7 +25,7 @@
           "file": "unimported-case-name-is-unknown.ms",
           "line": 9,
           "column": 14,
-          "offset": 306
+          "offset": 307
         }
       }
     ],

@@ -22,7 +22,7 @@ fn pick(b Bool) Shape? {
 	return null
 }
 
-fn take(x Shape?) Int {
+fn take(x &Shape?) Int {
 	s := x
 	if s != null { return s.area() }
 

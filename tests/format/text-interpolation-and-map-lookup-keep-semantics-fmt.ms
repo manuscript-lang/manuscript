@@ -15,7 +15,7 @@ fn halve(n Int) Int? {
 	return (n / 2)
 }
 
-fn describe(key Point, m Map[Point, String]) String {
+fn describe(key &Point, m &Map[Point, String]) String {
 	match m.get(key: key) {
 		v => {
 			return f"found {v}"
@@ -85,7 +85,7 @@ test "map lookup" {
 // expect-formatted: \treturn (n / 2)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn describe(key Point, m Map[Point, String]) String {
+// expect-formatted: fn describe(key &Point, m &Map[Point, String]) String {
 // expect-formatted: \tmatch m.get(key: key) {
 // expect-formatted: \t\tv => {
 // expect-formatted: \t\t\treturn f"found {v}"

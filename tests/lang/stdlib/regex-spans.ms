@@ -9,7 +9,7 @@ import (
 	expect_value from "@std/test/test.ms",
 )
 
-fn pairs(spans List[RegexSpan]) List[List[Int]] {
+fn pairs(spans &List[RegexSpan]) List[List[Int]] {
 	var out = List[List[Int]](reserve: spans.length())
 	for span in spans {
 		out.append([(span.start.to_int() or 0), (span.end.to_int() or 0)])
@@ -17,7 +17,7 @@ fn pairs(spans List[RegexSpan]) List[List[Int]] {
 	return out
 }
 
-fn slots(spans List[RegexSpan?]) List[List[UInt]?] {
+fn slots(spans &List[RegexSpan?]) List[List[UInt]?] {
 	var out = List[List[UInt]?](reserve: spans.length())
 
 	for span in spans {

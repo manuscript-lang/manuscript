@@ -23,7 +23,7 @@ enum Shape {
 	Empty
 }
 
-fn key(width Int8, move note String?) Key {
+fn key(width Int8, note String?) Key {
 	return Key(name: "a", inner: Inner(label: "z", width: width), count: 3, note: note)
 }
 

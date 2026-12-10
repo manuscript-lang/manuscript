@@ -5,7 +5,7 @@ type P {
 	n Int = 1
 }
 
-fn label(p P) String {
+fn label(p &P) String {
 	return "x"
 }
 

@@ -12,14 +12,14 @@ import (
 	fail from "@std/test/test.ms",
 )
 
-fn entries(value YamlValue) Map[String, YamlValue]! {
+fn entries(value &YamlValue) Map[String, YamlValue]! {
 	match value {
 		ObjectValue(values) => return ok(values.clone())
 		_ => return error(Error("expected YAML mapping"))
 	}
 }
 
-fn items(value YamlValue) List[YamlValue]! {
+fn items(value &YamlValue) List[YamlValue]! {
 	match value {
 		ArrayValue(values) => return ok(values.clone())
 		_ => return error(Error("expected YAML sequence"))
@@ -34,7 +34,7 @@ type ScalarCase {
 	text, expected String
 }
 
-fn scalar(text String, move expected String) Void! {
+fn scalar(text &String, expected String) Void! {
 	root := (entries(expect_ok(parse(text: text))?)?)
 	if root["a"] != YamlValue.StringValue(expected) {
 		return error(Error(f"scalar folding: {text}"))
@@ -538,7 +538,7 @@ test "YAML exact decimal syntax does not depend on binary64 conversion" {
 	}
 }
 
-fn failure(text String) String {
+fn failure(text &String) String {
 	match parse(text: text) {
 		ok(_) => return "accepted"
 		error(cause) => return cause.message
@@ -719,7 +719,7 @@ test "YAML compact mapping after a sequence marker follows the marker's spacing"
 	)
 }
 
-fn repeated(text String, count Int) String {
+fn repeated(text &String, count Int) String {
 	if count <= 0 { return "" }
 	if count == 1 { return text.clone() }
 

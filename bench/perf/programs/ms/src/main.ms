@@ -28,19 +28,19 @@ fn got_line(var input ReadStream[String]) Bool {
 	return false
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn since(started Instant) Int {
+fn since(started &Instant) Int {
 	return monotonic().difference(started).to_nanoseconds()
 }
 
-fn report(name String, ops Int, started Instant) Void {
+fn report(name &String, ops Int, started &Instant) Void {
 	say(f"{name} {ops} {since(started)}\n")
 }
 
-fn ident[T](hold x T) &T {
+fn ident[T](hold x &T) &T {
 	return x
 }
 

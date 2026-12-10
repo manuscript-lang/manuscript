@@ -12,7 +12,7 @@ fn var Cursor.next() &String? {
 	return self.items[self.at - 1]
 }
 
-fn walk(hold names List[String]) Cursor {
+fn walk(hold names &List[String]) Cursor {
 	return Cursor(names, 0)
 }
 

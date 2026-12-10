@@ -30,7 +30,7 @@ fn own_value_in_record() Holder {
 	return Holder(b)
 }
 
-fn result_without_hold(xs List[Big]) List[&Big] {
+fn result_without_hold(xs &List[Big]) List[&Big] {
 	var out List[&Big] = []
 	out.append(xs[0])
 	return out

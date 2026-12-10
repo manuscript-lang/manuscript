@@ -16,7 +16,7 @@ fn nested_arrays(n UInt) String! {
 	return ok("a = " + "[".repeat(n) + "]".repeat(n) + "\n")
 }
 
-fn parse_and_drop(text String) Int {
+fn parse_and_drop(text &String) Int {
 	value := parse(text)
 	if value.is_error() { return -1 }
 

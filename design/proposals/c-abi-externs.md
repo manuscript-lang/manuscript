@@ -79,7 +79,7 @@ export type Database {
 	raw Ptr[Sqlite3]
 }
 
-export fn open_database(path String) Database! {
+export fn open_database(path &String) Database! {
 	c_path := c_str(path)?
 	var db Ptr[Sqlite3]? = null
 	status := sqlite3_open(c_path.pointer(), pointer_to(db))

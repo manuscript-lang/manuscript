@@ -17,11 +17,11 @@ type Holder {
 	handle Handle
 }
 
-fn returned(hold handles List[Handle], i UInt) &Handle? {
+fn returned(hold handles &List[Handle], i UInt) &Handle? {
 	return handles[i]
 }
 
-fn from_map(hold handles Map[Int, Handle], key Int) &Handle? {
+fn from_map(hold handles &Map[Int, Handle], key Int) &Handle? {
 	return handles.get(key)
 }
 
@@ -40,17 +40,17 @@ export fn main() Int {
 	)
 }
 
-fn first(move handles List[Handle]) Handle {
+fn first(handles List[Handle]) Handle {
 	return handles[0]
 }
 
-fn first_or(move handles List[Handle]) Handle {
+fn first_or(handles List[Handle]) Handle {
 	return handles.get_or(0, Handle(0))
 }
 
 // A plain value read with `get` is rejected the same way; `.clone()` gives the new
 // owner a copy.
-fn copied(names List[String]) List[String] {
+fn copied(names &List[String]) List[String] {
 	var out = List[String]()
 	out.append(names[0])
 	return out

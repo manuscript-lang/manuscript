@@ -22,7 +22,7 @@ fn wide(n Int) String {
 	return out
 }
 
-fn doubled(seed String) String {
+fn doubled(seed &String) String {
 	var out = seed.clone()
 	for i in 0..3 {
 		out += f"<{out}>{i}"

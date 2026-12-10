@@ -20,7 +20,7 @@ fn move Door.close() Void! {
 	}
 }
 
-fn replace(move log String) Void {
+fn replace(log String) Void {
 	var doors = [Door(1, log.clone(), fail: true)]
 	doors.set(0, Door(9, log))
 }
@@ -35,7 +35,7 @@ test "replacement stays owned while the discarded entry closes" {
 	expect_equal(events, "1,9,")?
 }
 
-fn replace_in_map(move log String) Void {
+fn replace_in_map(log String) Void {
 	var doors Map[Int, Door] = {}
 	doors.add(0, Door(1, log.clone(), fail: true))
 	doors.add(0, Door(9, log))

@@ -5,7 +5,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn rolling_sum(code List[UInt32]) Int {
+fn rolling_sum(code &List[UInt32]) Int {
 	var acc = 0
 	for round in 0..5 {
 		for word in code {
@@ -15,7 +15,7 @@ fn rolling_sum(code List[UInt32]) Int {
 	return acc
 }
 
-fn rolling_product(values List[Int]) Int {
+fn rolling_product(values &List[Int]) Int {
 	var acc = 0
 	for value in values {
 		acc = (acc * 31 + value) & 0xFFFF_FFFF

@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn pick(values List[Int], index Int) Int {
+fn pick(values &List[Int], index Int) Int {
 	return values[index]
 }
 

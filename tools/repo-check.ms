@@ -31,7 +31,7 @@ import (
 )
 
 // Paths whose sources are not ours to rewrite, or are negative fixtures on purpose.
-fn skipped(path String) Bool {
+fn skipped(path &String) Bool {
 	return (
 		path.starts_with("vendor/") or path.starts_with("website/themes/")
 		or path.starts_with("tests/lang/") or path.starts_with("tests/diagnostics/")
@@ -48,7 +48,7 @@ fn skipped(path String) Bool {
 // one example needs a package download to check at all. `tools/ms1/` waits for its port
 // to
 // `UInt` lengths and indexes (Chinmay approved the exemption, 2026-12-09); remove it then.
-fn unlinted(path String) Bool {
+fn unlinted(path &String) Bool {
 	return (
 		path.starts_with("bench/") or path.starts_with("tests/checks/")
 		or path.starts_with("examples/tooling-demo/")
@@ -76,7 +76,7 @@ fn repository_files() List[String] {
 	return files
 }
 
-fn text_of(path String) String {
+fn text_of(path &String) String {
 	if bytes := read_file(path).wait() {
 		return (bytes.decode_utf8() or "").replace("\r\n", "\n")
 	}
@@ -87,7 +87,7 @@ fn text_of(path String) String {
 
 // The command lines that run `ms <head...> <paths...>` over `paths` in batches, so each
 // command line stays short.
-fn batches(head, paths List[String]) List[List[String]] {
+fn batches(head, paths &List[String]) List[List[String]] {
 	var found = List[List[String]]()
 	var at UInt = 0
 
@@ -104,7 +104,7 @@ fn batches(head, paths List[String]) List[List[String]] {
 }
 
 // Runs each of `commands` with `ms` one after another and counts the ones that fail.
-fn run_chunk(ms String, commands List[List[String]]) Int {
+fn run_chunk(ms &String, commands &List[List[String]]) Int {
 	var failing = 0
 	for arguments in commands {
 		if run_program(ms.clone(), arguments.clone()) != 0 { failing += 1 }
@@ -115,7 +115,7 @@ fn run_chunk(ms String, commands List[List[String]]) Int {
 // Runs every command with `ms`, as many at once as there are logical processors (at
 // most 8), and counts the ones that fail. The commands are independent checks of
 // different files, so the wall time falls with the processors instead of adding up.
-fn run_parallel(ms String, commands List[List[String]]) Int {
+fn run_parallel(ms &String, commands &List[List[String]]) Int {
 	var jobs = system_info().cpu_count
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
@@ -142,14 +142,14 @@ fn run_parallel(ms String, commands List[List[String]]) Int {
 
 // The directories (with a trailing slash) of the projects, each holding an `ms.toml`,
 // that are ours.
-fn project_dirs(files List[String]) List[String] {
+fn project_dirs(files &List[String]) List[String] {
 	return files.filter(
 		path => path.ends_with("/ms.toml") and not skipped(path.clone())
 	).map(path => (path.cut_suffix("ms.toml") or path).clone())
 }
 
 // The directory of the innermost project that holds `path`, or "" when none does.
-fn innermost_project(path String, dirs List[String]) String {
+fn innermost_project(path &String, dirs &List[String]) String {
 	var best = ""
 	for dir in dirs {
 		if path.starts_with(dir) and dir.length() > best.length() {
@@ -160,7 +160,7 @@ fn innermost_project(path String, dirs List[String]) String {
 }
 
 // The files with one of `extensions` that are ours.
-fn sources(files, extensions List[String]) List[String] {
+fn sources(files, extensions &List[String]) List[String] {
 	var found = List[String]()
 
 	for path in files {
@@ -177,7 +177,7 @@ fn sources(files, extensions List[String]) List[String] {
 // ---- merge conflict markers ----
 
 // The lines of our text files that a failed merge left behind.
-fn conflict_marker_issues(files List[String]) List[String] {
+fn conflict_marker_issues(files &List[String]) List[String] {
 	var issues = List[String]()
 	extensions := [
 		".ms", ".md", ".c", ".h", ".yml", ".yaml", ".toml", ".json", ".txt", ".cmake",
@@ -206,7 +206,7 @@ fn conflict_marker_issues(files List[String]) List[String] {
 // ---- release pins ----
 
 // `YYYY.M.PATCH`: a year, a month 1 to 12 and a patch, no leading zeros, so it is valid semver.
-fn plain_number(part String) Bool {
+fn plain_number(part &String) Bool {
 	if part == "0" { return true }
 	if part == "" or part.starts_with("0") { return false }
 
@@ -216,7 +216,7 @@ fn plain_number(part String) Bool {
 	return true
 }
 
-fn calendar_error(version String) String {
+fn calendar_error(version &String) String {
 	parts := version.split(".")
 	if parts.length() != 3 { return "write YYYY.M.PATCH, for example 2026.11.0" }
 	if not (
@@ -234,7 +234,7 @@ fn calendar_error(version String) String {
 }
 
 // The first `"version": "..."` value in a package.json text.
-fn manifest_version(manifest String) String {
+fn manifest_version(manifest &String) String {
 	marker := "\"version\": \""
 	at := manifest.index_of(marker)
 	if at == null { return "" }
@@ -271,13 +271,13 @@ fn release_pins() List[String] {
 
 // ---- workflow triggers ----
 
-fn indent_of(line String) UInt {
+fn indent_of(line &String) UInt {
 	return line.length() - line.trim_start().length()
 }
 
 // The child lines of `key:` at `indent`, up to the next sibling; empty when the key is
 // absent.
-fn block(lines List[String], key String, indent UInt) List[String]? {
+fn block(lines &List[String], key &String, indent UInt) List[String]? {
 	head := f"{" ".repeat(indent)}{key}:"
 	var found UInt? = null
 	var at UInt = 0
@@ -307,7 +307,7 @@ fn block(lines List[String], key String, indent UInt) List[String]? {
 
 // A problem with the workflow's triggers, or empty: it must run on every pull request
 // whatever files change.
-fn trigger_error(text String) String {
+fn trigger_error(text &String) String {
 	lines := text.split("\n")
 	on := block(lines, "on", 0) or []
 	unfiltered := "required checks must run on every pull request without path filters"
@@ -330,7 +330,7 @@ fn workflow_triggers() List[String] {
 
 // ---- wiki integrity ----
 
-fn parent_dir(path String) String {
+fn parent_dir(path &String) String {
 	at := path.last_index_of("/")
 	if at == null { return "" }
 
@@ -338,11 +338,11 @@ fn parent_dir(path String) String {
 }
 
 // The non-empty path segments of `text`, `.` dropped.
-fn segments(text String) List[String] {
+fn segments(text &String) List[String] {
 	return text.split("/").filter(p => p != "" and p != ".").map(p => p.clone())
 }
 
-fn resolve_rel(base, rel String) String {
+fn resolve_rel(base, rel &String) String {
 	var parts = segments(base)
 
 	for p in segments(rel) {
@@ -358,7 +358,7 @@ fn resolve_rel(base, rel String) String {
 	return parts.join("/")
 }
 
-fn path_exists(resolved String, file_set Set[String], files List[String]) Bool {
+fn path_exists(resolved &String, file_set &Set[String], files &List[String]) Bool {
 	if resolved == "" { return false }
 	if file_set.contains(resolved.clone()) { return true }
 
@@ -369,7 +369,7 @@ fn path_exists(resolved String, file_set Set[String], files List[String]) Bool {
 	return false
 }
 
-fn strip_inline_code(line String) String {
+fn strip_inline_code(line &String) String {
 	chars := line.chars()
 	var out = ""
 	var open_ticks = 0
@@ -403,7 +403,7 @@ fn strip_inline_code(line String) String {
 
 // The link targets of one line of Markdown outside inline code, a title after a space
 // dropped.
-fn line_targets(clean String) List[String] {
+fn line_targets(clean &String) List[String] {
 	var targets = List[String]()
 	var at UInt = 0
 
@@ -424,7 +424,7 @@ fn line_targets(clean String) List[String] {
 	return targets
 }
 
-fn link_targets(text String) List[String] {
+fn link_targets(text &String) List[String] {
 	var targets = List[String]()
 	var in_fence = false
 
@@ -441,14 +441,16 @@ fn link_targets(text String) List[String] {
 	return targets
 }
 
-fn before_marker(text, marker String) String {
+fn before_marker(text, marker &String) String {
 	at := text.index_of(marker)
 	if at == null { return text.clone() }
 
 	return text.slice(0, at).clone()
 }
 
-fn check_doc_links(path String, file_set Set[String], files List[String]) List[String] {
+fn check_doc_links(
+	path &String, file_set &Set[String], files &List[String]
+) List[String] {
 	var issues = List[String]()
 	base := parent_dir(path.clone())
 
@@ -474,7 +476,7 @@ fn check_doc_links(path String, file_set Set[String], files List[String]) List[S
 
 // The pages of each wiki domain (the files directly below `design/wiki/<domain>/`), and
 // the domains themselves; a domain with only an index has an empty set.
-fn wiki_domains(files List[String]) Map[String, Set[String]] {
+fn wiki_domains(files &List[String]) Map[String, Set[String]] {
 	var pages = Map[String, Set[String]]()
 
 	for f in files {
@@ -497,7 +499,7 @@ fn wiki_domains(files List[String]) Map[String, Set[String]] {
 }
 
 // The pages a domain index links: bare file names, other than itself.
-fn linked_pages(index_text String) Set[String] {
+fn linked_pages(index_text &String) Set[String] {
 	var linked = Set[String]()
 
 	for target in link_targets(index_text) {
@@ -515,7 +517,7 @@ fn linked_pages(index_text String) Set[String] {
 	return linked
 }
 
-fn wiki_index_issues(files List[String]) List[String] {
+fn wiki_index_issues(files &List[String]) List[String] {
 	var issues = List[String]()
 	domains := wiki_domains(files)
 
@@ -542,7 +544,7 @@ fn wiki_index_issues(files List[String]) List[String] {
 }
 
 // The directory or file a glob of `design/wiki/index.yml` starts at.
-fn glob_prefix(glob String) String {
+fn glob_prefix(glob &String) String {
 	if glob.ends_with("/**") {
 		return glob.slice(0, glob.length() - 3).clone()
 	}
@@ -553,7 +555,7 @@ fn glob_prefix(glob String) String {
 	return glob.clone()
 }
 
-fn wiki_yml_issues(files List[String]) List[String] {
+fn wiki_yml_issues(files &List[String]) List[String] {
 	var issues = List[String]()
 
 	for raw in text_of("design/wiki/index.yml").split("\n") {
@@ -571,7 +573,7 @@ fn wiki_yml_issues(files List[String]) List[String] {
 	return issues
 }
 
-fn wiki_issues(files List[String]) List[String] {
+fn wiki_issues(files &List[String]) List[String] {
 	var issues = wiki_index_issues(files.clone())
 	issues = issues.concat(wiki_yml_issues(files.clone()))
 
@@ -601,12 +603,12 @@ inventory := "documentation/contributing/dependency-licenses.json"
 notice_roots := ["website/themes/hugo-book", "skills"]
 notice_names := ["LICENSE", "COPYING", "PATENTS"]
 
-fn quoted(text String) String {
+fn quoted(text &String) String {
 	return f"\"{text.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 }
 
 // `key=value` field of a c-libs.lock line, or empty.
-fn field(line, key String) String {
+fn field(line, key &String) String {
 	for part in line.split(" ") {
 		if part.starts_with(f"{key}=") {
 			return part.slice(key.length() + 1, part.length()).clone()
@@ -616,7 +618,7 @@ fn field(line, key String) String {
 }
 
 // The license file a lock line vendors: the entry of `paths=` that names one.
-fn license_path(name, line String) String {
+fn license_path(name, line &String) String {
 	for entry in field(line.clone(), "paths").split(",") {
 		base := entry.split("/").last().clone() or ""
 		for stem in ["LICENSE", "LICENCE", "COPYING"] {
@@ -627,7 +629,7 @@ fn license_path(name, line String) String {
 	return ""
 }
 
-fn notices_under(files List[String]) List[String] {
+fn notices_under(files &List[String]) List[String] {
 	var found = List[String]()
 
 	for path in files {
@@ -644,7 +646,7 @@ fn notices_under(files List[String]) List[String] {
 	return found
 }
 
-fn libraries(lock String) List[String] {
+fn libraries(lock &String) List[String] {
 	var entries = List[String]()
 
 	for line in lock.split("\n") {
@@ -662,7 +664,7 @@ fn libraries(lock String) List[String] {
 	return entries
 }
 
-fn inventory_text(files List[String]) String {
+fn inventory_text(files &List[String]) String {
 	var notices = List[String]()
 
 	for path in notices_under(files) {

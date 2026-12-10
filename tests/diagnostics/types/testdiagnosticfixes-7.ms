@@ -5,7 +5,7 @@ type K {
 	v Float
 }
 
-fn K.equals(other K) Bool {
+fn K.equals(other &K) Bool {
 	return true
 }
 

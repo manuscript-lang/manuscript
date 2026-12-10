@@ -25,7 +25,7 @@ fn build(depth Int) Tree {
 	return Node(build(depth - 1), build(depth - 2))
 }
 
-fn count(tree Tree) Int {
+fn count(tree &Tree) Int {
 	match tree {
 		Leaf => return 1
 		Gap => return 0
@@ -33,7 +33,7 @@ fn count(tree Tree) Int {
 	}
 }
 
-fn sum(move chain Chain) Int {
+fn sum(chain Chain) Int {
 	match chain {
 		End => return 0
 		Link(value, rest) => return value + sum(rest)

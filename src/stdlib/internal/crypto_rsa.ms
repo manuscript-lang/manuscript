@@ -81,28 +81,30 @@ export fn crypto_rsa_generate(bits Int) Bytes! {
 	return export_generated(key, gen_ok)
 }
 
-export fn crypto_rsa_sign(private_key Bytes, alg HashAlgorithm, data Bytes) Bytes! {
+export fn crypto_rsa_sign(private_key &Bytes, alg HashAlgorithm, data &Bytes) Bytes! {
 	return rsa_sign_with(private_key, alg, data, false)
 }
 
-export fn crypto_rsa_sign_pss(private_key Bytes, alg HashAlgorithm, data Bytes) Bytes! {
+export fn crypto_rsa_sign_pss(
+	private_key &Bytes, alg HashAlgorithm, data &Bytes
+) Bytes! {
 	return rsa_sign_with(private_key, alg, data, true)
 }
 
 export fn crypto_rsa_verify(
-	public_key Bytes, alg HashAlgorithm, data, signature Bytes
+	public_key &Bytes, alg HashAlgorithm, data, signature &Bytes
 ) Bool {
 	return rsa_verify_with(public_key, alg, data, signature, false)
 }
 
 export fn crypto_rsa_verify_pss(
-	public_key Bytes, alg HashAlgorithm, data, signature Bytes
+	public_key &Bytes, alg HashAlgorithm, data, signature &Bytes
 ) Bool {
 	return rsa_verify_with(public_key, alg, data, signature, true)
 }
 
 export fn crypto_rsa_encrypt(
-	public_key Bytes, alg HashAlgorithm, message Bytes
+	public_key &Bytes, alg HashAlgorithm, message &Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(unsupported()) }
@@ -135,7 +137,7 @@ export fn crypto_rsa_encrypt(
 }
 
 export fn crypto_rsa_decrypt(
-	private_key Bytes, alg HashAlgorithm, ciphertext Bytes
+	private_key &Bytes, alg HashAlgorithm, ciphertext &Bytes
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(unsupported()) }
@@ -167,7 +169,7 @@ export fn crypto_rsa_decrypt(
 	return ok(memory_prefix(plain.memory, n))
 }
 
-fn rsa_private(v Bytes) Ptr[EvpPkey]? {
+fn rsa_private(v &Bytes) Ptr[EvpPkey]? {
 	parsed := parse_private(v)
 
 	if parsed.key != null and parsed.kind != K_RSA {
@@ -178,7 +180,7 @@ fn rsa_private(v Bytes) Ptr[EvpPkey]? {
 	return parsed.key
 }
 
-fn rsa_public(v Bytes) Ptr[EvpPkey]? {
+fn rsa_public(v &Bytes) Ptr[EvpPkey]? {
 	parsed := parse_public(v)
 	key := parsed.key
 
@@ -199,7 +201,7 @@ fn rsa_public(v Bytes) Ptr[EvpPkey]? {
 	return key
 }
 
-fn rsa_sign_with(private_key Bytes, alg HashAlgorithm, data Bytes, pss Bool) Bytes! {
+fn rsa_sign_with(private_key &Bytes, alg HashAlgorithm, data &Bytes, pss Bool) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(unsupported()) }
 
@@ -216,7 +218,7 @@ fn rsa_spec(md Ptr[EvpMd], pss Bool) SignSpec {
 }
 
 fn rsa_verify_with(
-	public_key Bytes, alg HashAlgorithm, data, signature Bytes, pss Bool
+	public_key &Bytes, alg HashAlgorithm, data, signature &Bytes, pss Bool
 ) Bool {
 	md := md_of(alg_index(alg))
 	if md == null { return false }

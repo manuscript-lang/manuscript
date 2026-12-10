@@ -12,7 +12,7 @@ type Holder {
 	big &Big
 }
 
-fn add(var out List[&Big], hold b Big) Void {
+fn add(var out List[&Big], hold b &Big) Void {
 	out.append(b)
 }
 
@@ -20,7 +20,7 @@ type Bag {
 	items List[&Big]
 }
 
-fn var Bag.add(hold big Big) Void {
+fn var Bag.add(hold big &Big) Void {
 	self.items.append(big)
 }
 

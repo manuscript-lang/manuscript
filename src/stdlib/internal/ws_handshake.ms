@@ -43,7 +43,7 @@ extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 extern fn ms_serve_realtime_seconds() Int
 
-fn ws_accept_key(challenge Bytes) String {
+fn ws_accept_key(challenge &Bytes) String {
 	var joined = BytesBuilder()
 	joined.append_bytes(challenge)
 	joined.append_bytes(WS_GUID.view_bytes())
@@ -73,7 +73,7 @@ export type WsAcceptOutcome {
 	response Bytes
 }
 
-fn reject_outcome(status Int, message String) WsAcceptOutcome {
+fn reject_outcome(status Int, message &String) WsAcceptOutcome {
 	return WsAcceptOutcome(
 		ok: false, status: status, message: message.clone(), subprotocol: "",
 		compress: false, response: Bytes([])
@@ -87,7 +87,7 @@ export type WsRequestFacts {
 }
 
 // The rejection a request's upgrade headers and method earn, or null.
-fn upgrade_problem(facts WsRequestFacts, fields HttpHeaders) WsAcceptOutcome? {
+fn upgrade_problem(facts &WsRequestFacts, fields &HttpHeaders) WsAcceptOutcome? {
 	if not facts.http11 {
 		return reject_outcome(400, "websocket: upgrade needs HTTP/1.1")
 	}
@@ -112,7 +112,7 @@ fn upgrade_problem(facts WsRequestFacts, fields HttpHeaders) WsAcceptOutcome? {
 	)
 }
 
-fn switching_response(accept, chosen String) Bytes {
+fn switching_response(accept, chosen &String) Bytes {
 	var resp = BytesBuilder()
 	resp.append_bytes(
 		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n".view_bytes()
@@ -126,7 +126,8 @@ fn switching_response(accept, chosen String) Bytes {
 }
 
 export fn ws_accept_request(
-	facts WsRequestFacts, fields HttpHeaders, allowed_origins, subprotocols List[String]
+	facts &WsRequestFacts, fields &HttpHeaders, allowed_origins,
+	subprotocols &List[String]
 ) WsAcceptOutcome {
 	problem := upgrade_problem(facts, fields)
 	if problem != null { return problem }
@@ -169,7 +170,7 @@ export type ParsedWsUrl {
 	dial_address, authority, tls_host, target String
 }
 
-export fn ws_parse_url(url String) ParsedWsUrl? {
+export fn ws_parse_url(url &String) ParsedWsUrl? {
 	raw := url.view_bytes()
 	wss := starts_with_ci(raw, "wss:".view_bytes())
 	if not wss and not starts_with_ci(raw, "ws:".view_bytes()) { return null }
@@ -193,7 +194,7 @@ export fn ws_parse_url(url String) ParsedWsUrl? {
 }
 
 // Whether a caller-set header may be sent: not one the handshake owns.
-fn settable_header(nb Bytes) Bool {
+fn settable_header(nb &Bytes) Bool {
 	if not header_valid_name(nb) { return false }
 	if starts_with_ci(nb, "sec-websocket-".view_bytes()) { return false }
 
@@ -203,7 +204,7 @@ fn settable_header(nb Bytes) Bool {
 	)
 }
 
-fn values_valid(fields HttpHeaders, name String) Bool {
+fn values_valid(fields &HttpHeaders, name &String) Bool {
 	vals := fields.get_all_bytes(name)
 	if vals == null { return true }
 
@@ -213,7 +214,7 @@ fn values_valid(fields HttpHeaders, name String) Bool {
 	return true
 }
 
-export fn ws_handshake_headers_valid(fields HttpHeaders) Bool {
+export fn ws_handshake_headers_valid(fields &HttpHeaders) Bool {
 	for name in fields.names() {
 		if not settable_header(name.view_bytes()) { return false }
 		if not values_valid(fields, name) { return false }
@@ -227,7 +228,7 @@ type SendField {
 	value Bytes
 }
 
-fn clean_header_value(value Bytes) Bytes {
+fn clean_header_value(value &Bytes) Bytes {
 	var out = BytesBuilder()
 	var i UInt = 0
 	n UInt := value.length()
@@ -242,7 +243,7 @@ fn clean_header_value(value Bytes) Bytes {
 	return trim_ows(out.build())
 }
 
-fn join_subprotocols(subprotocols List[String]) Bytes {
+fn join_subprotocols(subprotocols &List[String]) Bytes {
 	var out = BytesBuilder()
 	var i UInt = 0
 
@@ -257,7 +258,7 @@ fn join_subprotocols(subprotocols List[String]) Bytes {
 
 // The fields every client handshake sends.
 fn handshake_fields(
-	key String, subprotocols List[String], compression Bool
+	key &String, subprotocols &List[String], compression Bool
 ) List[SendField] {
 	var pairs List[SendField] = [
 		SendField(name: "Connection", value: "Upgrade".to_bytes()),
@@ -281,7 +282,7 @@ fn handshake_fields(
 // Adds the caller's values for the header `name`; returns the user agent they set, or
 // `agent` when they did not.
 fn add_caller_values(
-	var pairs List[SendField], fields HttpHeaders, name String, agent Bytes
+	var pairs List[SendField], fields &HttpHeaders, name &String, agent &Bytes
 ) Bytes {
 	vals := fields.get_all_bytes(name)
 	if vals == null { return agent.clone() }
@@ -321,7 +322,7 @@ fn sort_fields(var pairs List[SendField]) Void {
 }
 
 export fn ws_build_client_request(
-	url ParsedWsUrl, key String, subprotocols List[String], fields HttpHeaders,
+	url &ParsedWsUrl, key &String, subprotocols &List[String], fields &HttpHeaders,
 	compression Bool
 ) Bytes {
 	var pairs = handshake_fields(key, subprotocols, compression)
@@ -359,7 +360,7 @@ fn bad_head() ParsedHead {
 	return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 }
 
-fn find_crlf(buf Bytes, start UInt) UInt? {
+fn find_crlf(buf &Bytes, start UInt) UInt? {
 	n := buf.length()
 	var i UInt = start
 
@@ -372,7 +373,7 @@ fn find_crlf(buf Bytes, start UInt) UInt? {
 	return null
 }
 
-fn parse_status_line(line Bytes) Int? {
+fn parse_status_line(line &Bytes) Int? {
 	if (
 		line.length() < 12 or line.view(0, 7) != "HTTP/1.".view_bytes()
 		or line.get(8).to_int() != 32
@@ -397,7 +398,7 @@ fn parse_status_line(line Bytes) Int? {
 }
 
 // Adds one header line to `parsed`; false when the line is malformed.
-fn parse_header_line(line Bytes, var parsed HttpHeaders) Bool {
+fn parse_header_line(line &Bytes, var parsed HttpHeaders) Bool {
 	first_b := line.get(0).to_int()
 	if first_b == 32 or first_b == 9 { return false }
 
@@ -415,14 +416,14 @@ fn parse_header_line(line Bytes, var parsed HttpHeaders) Bool {
 }
 
 // The state of a head that has not ended yet: kind 2 once it exceeds `limit`.
-fn unfinished_head(buf Bytes, limit UInt) ParsedHead {
+fn unfinished_head(buf &Bytes, limit UInt) ParsedHead {
 	return ParsedHead(
 		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
 		used: 0
 	)
 }
 
-export fn ws_parse_response_head(buf Bytes, limit UInt) ParsedHead {
+export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null { return unfinished_head(buf, limit) }
 
@@ -453,14 +454,14 @@ export type WsCheckOutcome {
 	compress Bool
 }
 
-fn check_failure(code Int, message String) WsCheckOutcome {
+fn check_failure(code Int, message &String) WsCheckOutcome {
 	return WsCheckOutcome(
 		code: code, subprotocol: "", message: message.clone(), compress: false
 	)
 }
 
 // The first value of the header `name`, or empty.
-fn first_value(fields HttpHeaders, name String) Bytes {
+fn first_value(fields &HttpHeaders, name &String) Bytes {
 	vals := fields.get_all_bytes(name)
 	if vals == null or vals.is_empty() { return Bytes([]) }
 
@@ -468,13 +469,13 @@ fn first_value(fields HttpHeaders, name String) Bytes {
 }
 
 // A deflate offer must be absent or fix both context takeovers.
-fn offer_acceptable(offer DeflateOffer) Bool {
+fn offer_acceptable(offer &DeflateOffer) Bool {
 	if not offer.found { return true }
 	return offer.server_no_context_takeover and offer.client_no_context_takeover
 }
 
 export fn ws_check_response(
-	status Int, fields HttpHeaders, key String, offered List[String]
+	status Int, fields &HttpHeaders, key &String, offered &List[String]
 ) WsCheckOutcome {
 	accept := first_value(fields, "Sec-WebSocket-Accept")
 	protocol := first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""

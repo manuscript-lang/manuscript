@@ -18,7 +18,7 @@ extern fn dlerror() ConstPtr[CChar]?
 RTLD_NOW Int32 := 2
 
 // What the loader last said went wrong, or `fallback`.
-fn last_error(fallback String) String {
+fn last_error(fallback &String) String {
 	text := dlerror()
 
 	if text != null {
@@ -30,7 +30,7 @@ fn last_error(fallback String) String {
 }
 
 // Opens the library at `path`, or the running program itself when `path` is `null`.
-export fn sys_open(path String?) Ptr[Void]! {
+export fn sys_open(path &String?) Ptr[Void]! {
 	if path == null {
 		handle := dlopen(null, RTLD_NOW)
 		if handle == null { return error(Error(last_error("dlopen failed"))) }
@@ -46,7 +46,7 @@ export fn sys_open(path String?) Ptr[Void]! {
 }
 
 // The address of `name` in `handle`.
-export fn sys_symbol(handle Ptr[Void], name String) Ptr[Void]! {
+export fn sys_symbol(handle Ptr[Void], name &String) Ptr[Void]! {
 	text := c_str(name)?
 	address := dlsym(handle, text.pointer())
 	if address == null { return error(Error(last_error(f"no symbol {name}"))) }

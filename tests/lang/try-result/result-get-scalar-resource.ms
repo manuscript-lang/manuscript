@@ -27,7 +27,7 @@ fn success(id Int) Tag! {
 	return ok(Tag(id))
 }
 
-fn events(log String) String {
+fn events(log &String) String {
 	return read_file(log).wait().get().decode_utf8() or ""
 }
 

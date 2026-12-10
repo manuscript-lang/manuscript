@@ -29,7 +29,7 @@ esc := "\u{1b}"
 
 // Each row from `from` on, its line cleared first, joined by line breaks; the cursor
 // ends on the last row.
-fn redraw(rows List[String], from UInt) String {
+fn redraw(rows &List[String], from UInt) String {
 	var out = ""
 
 	for i in from..rows.length() {
@@ -74,14 +74,14 @@ export opaque type Screen {
 // `rows`) and `cursor_column` (0 is the left
 // edge).
 fn var Screen.draw(
-	terminal RawTerminal, rows List[String], cursor_row, cursor_column UInt
+	terminal &RawTerminal, rows &List[String], cursor_row, cursor_column UInt
 ) Void! {
 	return terminal.write(self.render(rows, cursor_row, cursor_column))
 }
 
 // The bytes that turn what was drawn last into `rows`, which also become what was
 // drawn last. `draw` writes them; tests and custom outputs can use them directly.
-fn var Screen.render(rows List[String], cursor_row, cursor_column UInt) String {
+fn var Screen.render(rows &List[String], cursor_row, cursor_column UInt) String {
 	var diff = first_difference(self.previous, rows)
 	drawn := self.previous.length()
 	unreachable := drawn > self.height and diff < drawn - self.height
@@ -145,7 +145,7 @@ export fn screen() Screen {
 	return Screen(previous: List[String](), cursor_row: 0, height: rows)
 }
 
-fn first_difference(before, after List[String]) UInt {
+fn first_difference(before, after &List[String]) UInt {
 	limit := if before.length() < after.length() { before.length() } else { after.length() }
 	var i UInt = 0
 	while i < limit and before[i] == after[i] { i += 1 }

@@ -3,11 +3,11 @@
 
 // `for piece in text.split(sep)` visits the pieces by byte offset with no list; the pieces are the ones
 // `split` returns, for every shape of text and separator.
-fn show(label String, parts List[String]) Void {
+fn show(label &String, parts &List[String]) Void {
 	print(f"{label}: {parts.length()} {parts}")
 }
 
-fn pieces(text, sep String) List[String] {
+fn pieces(text, sep &String) List[String] {
 	var out = List[String]()
 	for piece in text.split(sep) {
 		out.append(piece)

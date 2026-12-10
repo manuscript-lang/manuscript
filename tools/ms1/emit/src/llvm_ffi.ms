@@ -19,7 +19,7 @@ export extern fn ms_llvm_shim_compile_batch(
 export extern fn ms_llvm_shim_error() String
 
 export fn compile_llvm_ir(
-	library, triple, pipeline String, codegen_level Int, ir String
+	library, triple, pipeline &String, codegen_level Int, ir &String
 ) Bytes! {
 	if ms_llvm_shim_load(library) != 0 {
 		return error(Error(f"llvm load failed: {ms_llvm_shim_error()}"))
@@ -37,7 +37,7 @@ export fn compile_llvm_ir(
 }
 
 export fn compile_llvm_ir_batch(
-	library, triple, pipeline String, codegen_level Int, irs List[String]
+	library, triple, pipeline &String, codegen_level Int, irs &List[String]
 ) List[Bytes]! {
 	if irs.is_empty() { return ok([]) }
 	if ms_llvm_shim_load(library) != 0 {

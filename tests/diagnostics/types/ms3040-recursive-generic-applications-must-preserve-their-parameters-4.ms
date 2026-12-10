@@ -5,7 +5,7 @@ type Growing[T] {
 	next Int = grow([value])
 }
 
-fn grow[T](value T) Int {
+fn grow[T](value &T) Int {
 	item := Growing(value: value)
 	return 0
 }

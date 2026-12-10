@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,formatter,generics,tier-core
 // conform: phase=check,parse
 // conform: origin=pkg/checker/defaults_test.go:21 TestDefaultArgumentBoundaries
-fn f[T](value T, copy T = value) T {
+fn f[T](value &T, copy &T = value) T {
 	return copy
 }
 

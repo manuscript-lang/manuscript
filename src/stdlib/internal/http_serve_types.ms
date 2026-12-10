@@ -7,9 +7,9 @@ import (
 	count_of, to_csize from "@std/internal/c_int.ms",
 	clamp_int, monotonic_ns from "@std/internal/clock.ms",
 	timed_out from "@std/internal/errors.ms",
+	conn_admit,
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
-	ms_serve_rt_conn_admit,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
@@ -203,7 +203,7 @@ export fn swap_dec(var box ServeEx, slots Ptr[Void], var dec H1BodyDecoder) Void
 	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
 }
 
-export fn load_dec(box ServeEx, slots Ptr[Void]) H1BodyDecoder {
+export fn load_dec(box &ServeEx, slots Ptr[Void]) H1BodyDecoder {
 	var dec = H1BodyDecoder(
 		mode: box.dec_mode, state: box.dec_state, remaining: box.dec_remaining,
 		size_len: box.dec_size_len, trailer_len: box.dec_trailer_len,
@@ -304,7 +304,7 @@ export fn swap_request_hdrs(slots Ptr[Void], var h HeaderStore) Void {
 }
 
 // Writes the bytes in `out` to the connection and returns the I/O status.
-export fn write_out(rc Ptr[Void]?, hold out BytesBuilder, deadline Int) Int {
+export fn write_out(rc Ptr[Void]?, hold out &BytesBuilder, deadline Int) Int {
 	if rc == null { return MS_STATUS_OK }
 	return ms_serve_rt_conn_write_ptr(
 		rc, bytes_ptr(out.view(0, out.length())), out.length(), deadline
@@ -361,7 +361,7 @@ export type ErrorPlan {
 	force_close Bool
 }
 
-export fn error_plan(box ServeEx, timed Bool) ErrorPlan {
+export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
 	if timed {
 		return ErrorPlan(status: 504, reason: "request failed", force_close: false)
 	}
@@ -382,7 +382,7 @@ export fn error_plan(box ServeEx, timed Bool) ErrorPlan {
 // Why the connection cannot take another request, or empty after admitting it.
 export fn admission_problem(rt_conn Ptr[Void]) String {
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
-	if ms_serve_rt_conn_admit(rt_conn) == 0 { return "server busy" }
+	if conn_admit(rt_conn) == 0 { return "server busy" }
 
 	return ""
 }

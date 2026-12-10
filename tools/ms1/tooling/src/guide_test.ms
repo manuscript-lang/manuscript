@@ -49,7 +49,7 @@ export mode_names := 3
 hidden := 1
 """
 
-fn find_decl(modules List[ApiModule], path, name String) ApiDecl {
+fn find_decl(modules &List[ApiModule], path, name &String) ApiDecl {
 	for m in modules {
 		if m.path != path { continue }
 
@@ -61,7 +61,7 @@ fn find_decl(modules List[ApiModule], path, name String) ApiDecl {
 	return ApiDecl("", "", "", "")
 }
 
-fn lines(members List[ApiMember]) List[String] {
+fn lines(members &List[ApiMember]) List[String] {
 	return members.map(m => f"{m.kind} {m.name}: {m.signature}")
 }
 

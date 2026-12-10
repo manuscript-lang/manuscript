@@ -3,7 +3,7 @@
 import Command, FlagKind from "@std/cli/command.ms"
 
 // The subcommand of `root` named `name`.
-export fn child_of(root Command, name String) Command? {
+export fn child_of(root &Command, name &String) Command? {
 	for child in root.children {
 		if child.name == name { return child.clone() }
 	}
@@ -11,7 +11,7 @@ export fn child_of(root Command, name String) Command? {
 }
 
 // Whether `command` declares the flag spelled `arg` (`--name` or `-s`).
-export fn known(command Command, arg String) Bool {
+export fn known(command &Command, arg &String) Bool {
 	for flag in command.flags {
 		if arg == f"--{flag.name}" { return true }
 		if not flag.short.is_empty() and arg == f"-{flag.short}" { return true }
@@ -21,7 +21,7 @@ export fn known(command Command, arg String) Bool {
 }
 
 // Whether `arg` is a flag of `command` that consumes the next argument as its value.
-export fn takes_value(command Command, arg String) Bool {
+export fn takes_value(command &Command, arg &String) Bool {
 	for flag in command.flags {
 		if flag.kind == FlagKind.Bool { continue }
 		if arg == f"--{flag.name}" { return true }
@@ -32,6 +32,6 @@ export fn takes_value(command Command, arg String) Bool {
 }
 
 // Whether the command takes a file first: its first argument is named `file`.
-export fn takes_file(command Command) Bool {
+export fn takes_file(command &Command) Bool {
 	return not command.args.is_empty() and command.args[0].name == "file"
 }

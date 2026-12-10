@@ -31,7 +31,7 @@ fn is_word_byte(c UInt8) Bool {
 }
 
 // Lowercases text and splits on punctuation, underscores and camelCase.
-export fn split_words(text String) List[String] {
+export fn split_words(text &String) List[String] {
 	var words = List[String]()
 	var current = BytesBuilder()
 	var length = 0
@@ -65,7 +65,7 @@ export fn split_words(text String) List[String] {
 
 // Keeps the leading paragraph and at most 3 lines, so a native type with dozens of
 // members cannot flood a result.
-fn first_block(text String) String {
+fn first_block(text &String) String {
 	var s = text.clone()
 	at := s.index_of("\n\n")
 	if at != null { s = s.slice(0, at) }
@@ -83,7 +83,7 @@ fn first_block(text String) String {
 	return lines.take(3).join("\n") + "\n    ..."
 }
 
-fn trim_text(text String) String {
+fn trim_text(text &String) String {
 	bytes := text.view_bytes()
 	var from = 0
 	var to = bytes.length()
@@ -109,7 +109,7 @@ fn trim_text(text String) String {
 }
 
 fn new_entry(
-	path, short_module, name, kind, signature, doc String, effects List[String]
+	path, short_module, name, kind, signature, doc &String, effects &List[String]
 ) Entry {
 	return Entry(
 		path.clone(), name.clone(), kind.clone(), signature.clone(), doc.clone(),
@@ -117,7 +117,7 @@ fn new_entry(
 	)
 }
 
-fn standard_index(modules List[ApiModule]) List[Entry] {
+fn standard_index(modules &List[ApiModule]) List[Entry] {
 	var index = List[Entry]()
 
 	for m in modules {
@@ -146,14 +146,14 @@ STOP_WORDS List[String] := [
 ]
 
 // Drops filler so "sort by key" matches on "sort" and "key".
-fn significant_words(query String) List[String] {
+fn significant_words(query &String) List[String] {
 	all := split_words(query)
 	kept := all.filter(w => not STOP_WORDS.contains(w) and w != "i")
 	return if kept.is_empty() { all } else { kept }
 }
 
 // Scores one query word against a candidate word; `weight` scales the field.
-fn score_word(token, word String, weight Int) Int {
+fn score_word(token, word &String, weight Int) Int {
 	if token == word { return weight }
 	if word.starts_with(token) and token.length() >= 2 { return weight * 7 / 10 }
 	if token.length() >= 3 and word.contains(token) { return weight / 2 }
@@ -178,7 +178,7 @@ fn score_word(token, word String, weight Int) Int {
 	return 0
 }
 
-fn best_of(token String, words List[String], weight, best Int) Int {
+fn best_of(token &String, words &List[String], weight, best Int) Int {
 	var top = best
 
 	for w in words {
@@ -189,14 +189,14 @@ fn best_of(token String, words List[String], weight, best Int) Int {
 	return top
 }
 
-fn score_words(token String, e Entry) Int {
+fn score_words(token &String, e &Entry) Int {
 	var best = best_of(token, e.words, 100, 0)
 	best = best_of(token, e.module_words, 60, best)
 	if token.length() >= 4 { best = best_of(token, e.doc_words, 12, best) }
 	return best
 }
 
-fn synonyms(word String) List[String] {
+fn synonyms(word &String) List[String] {
 	if word == "sort" or word == "order" { return ["sorted"] }
 	if word == "uppercase" { return ["upper"] }
 	if word == "lowercase" { return ["lower"] }
@@ -214,7 +214,7 @@ fn synonyms(word String) List[String] {
 	return []
 }
 
-fn score_token(token String, e Entry) Int {
+fn score_token(token &String, e &Entry) Int {
 	var best = score_words(token, e)
 
 	for alias in synonyms(token) {
@@ -227,7 +227,7 @@ fn score_token(token String, e Entry) Int {
 
 // Rewards names whose own words the query spells out and penalizes names with extra
 // words it never mentioned.
-fn name_coverage(tokens List[String], e Entry) Int {
+fn name_coverage(tokens &List[String], e &Entry) Int {
 	var covered = 0
 	for w in e.words {
 		if tokens.contains(w) { covered += 1 }
@@ -235,7 +235,7 @@ fn name_coverage(tokens List[String], e Entry) Int {
 	return 15 * covered - 10 * (e.words.length() - covered)
 }
 
-fn compare_matches(a, b GuideMatch) Int {
+fn compare_matches(a, b &GuideMatch) Int {
 	if a.score != b.score { return if b.score < a.score { -1 } else { 1 } }
 
 	a_user := a.module != "prelude"
@@ -245,7 +245,7 @@ fn compare_matches(a, b GuideMatch) Int {
 	return f"{a.module}.{a.name}".compare(f"{b.module}.{b.name}")
 }
 
-fn bare(name String) String {
+fn bare(name &String) String {
 	cut := name.index_of("[")
 	if cut == null { return name.clone() }
 
@@ -254,7 +254,7 @@ fn bare(name String) String {
 
 // Ranks the standard declarations and members against a loose query.
 export fn guide_search(
-	modules List[ApiModule], query String, max_matches Int
+	modules &List[ApiModule], query &String, max_matches Int
 ) List[GuideMatch] {
 	tokens := significant_words(query)
 	if tokens.is_empty() { return [] }
@@ -322,7 +322,7 @@ export type LibraryMatch {
 	rank Int
 }
 
-fn library_match(m GuideMatch, rank Int) LibraryMatch {
+fn library_match(m &GuideMatch, rank Int) LibraryMatch {
 	has_effects := m.kind == "fn" and not m.effects.is_empty()
 	effects := if has_effects {
 		"effects: " + m.effects.join(", ")
@@ -339,7 +339,7 @@ fn library_match(m GuideMatch, rank Int) LibraryMatch {
 // fits it, then, for a phrase or when nothing else matched, the meaning-based ones. At
 // most `limit` come back; `project` counts the project matches already listed.
 export fn library_matches(
-	modules List[ApiModule], query String, words, limit, project Int
+	modules &List[ApiModule], query &String, words, limit, project Int
 ) List[LibraryMatch] {
 	concept := guide_search(modules, query, 50)
 	var library = List[LibraryMatch]()

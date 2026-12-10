@@ -197,21 +197,21 @@ export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_number(var out BytesBuilder, name String, val UInt) Void {
+export fn h1_write_header_number(var out BytesBuilder, name &String, val UInt) Void {
 	out.append_bytes(name.view_bytes())
 	out.append_bytes(": ".view_bytes())
 	h1_write_u64(out, val)
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_str(var out BytesBuilder, name, val String) Void {
+export fn h1_write_header_str(var out BytesBuilder, name, val &String) Void {
 	out.append_bytes(name.view_bytes())
 	out.append_bytes(": ".view_bytes())
 	out.append_bytes(val.view_bytes())
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_line(var out BytesBuilder, hold name, value Bytes) Void {
+export fn h1_write_header_line(var out BytesBuilder, hold name, value &Bytes) Void {
 	if not name.is_empty() {
 		header_store_append_canonical(out, name, 0, name.length())
 	}
@@ -220,7 +220,7 @@ export fn h1_write_header_line(var out BytesBuilder, hold name, value Bytes) Voi
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_chunk(var out BytesBuilder, hold data Bytes) Void {
+export fn h1_write_chunk(var out BytesBuilder, hold data &Bytes) Void {
 	if data.is_empty() { return }
 
 	h1_write_hex(out, data.length())
@@ -288,7 +288,7 @@ fn put_body_head(var out BytesBuilder, ct_code Int, keep_alive Bool) Void {
 
 // Appends the status line and the `Date` and `Content-Length` start of an allowed
 // response, from the cached date lines.
-fn put_allowed_start(var out BytesBuilder, status Int, hold dcache Bytes) Void {
+fn put_allowed_start(var out BytesBuilder, status Int, hold dcache &Bytes) Void {
 	if status == 200 and dcache.length() == 70 {
 		out.append_bytes(dcache)
 		return
@@ -307,7 +307,7 @@ fn put_allowed_start(var out BytesBuilder, status Int, hold dcache Bytes) Void {
 
 // Formats a whole response head and its body into `out`, replacing what it held.
 export fn h1_format_fast_response(
-	var out BytesBuilder, spec FastSpec, hold dcache Bytes, body Bytes
+	var out BytesBuilder, spec &FastSpec, hold dcache &Bytes, body &Bytes
 ) Void {
 	out.clear()
 

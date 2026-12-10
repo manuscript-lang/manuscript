@@ -6,7 +6,7 @@ type CustomerKey {
 	label String
 }
 
-fn CustomerKey.equals(other CustomerKey) Bool {
+fn CustomerKey.equals(other &CustomerKey) Bool {
 	return self.id == other.id
 }
 

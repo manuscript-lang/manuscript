@@ -8,7 +8,7 @@ export type Box[T] {
 	value T
 }
 
-export fn invoke[T Read[Int]](value T) Int {
+export fn invoke[T Read[Int]](value &T) Int {
 	return value.get()
 }
 // expect-exit: 0

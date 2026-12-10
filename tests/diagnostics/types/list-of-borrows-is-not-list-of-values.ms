@@ -7,11 +7,11 @@ type Big {
 	name String
 }
 
-fn owned(bigs List[Big]) Void {
+fn owned(bigs &List[Big]) Void {
 	print(bigs.length())
 }
 
-fn borrowed(bigs List[&Big]) Void {
+fn borrowed(bigs &List[&Big]) Void {
 	print(bigs.length())
 }
 

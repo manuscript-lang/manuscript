@@ -46,7 +46,7 @@ type Place {
 }
 
 // The line and column (both 1-based, the column in UTF-16 units) of a byte offset.
-fn place_of(source String, offset Int) Place {
+fn place_of(source &String, offset Int) Place {
 	bytes := source.view_bytes()
 	var line = 1
 	var column = 1
@@ -67,10 +67,10 @@ fn place_of(source String, offset Int) Place {
 	return Place(line, column)
 }
 
-fn shown_place(path String, at Place) String => f"{path}:{at.line}:{at.column}"
+fn shown_place(path &String, at &Place) String => f"{path}:{at.line}:{at.column}"
 
 // The declarations of module `m` that a search can name, in source order.
-fn declared_in(graph ProjectGraph, m Int) List[Declared] {
+fn declared_in(graph &ProjectGraph, m Int) List[Declared] {
 	module := graph.modules[m]
 	ast := module.ast
 	file := guide_file("", module.source, ast.clone())
@@ -130,7 +130,7 @@ fn declared_in(graph ProjectGraph, m Int) List[Declared] {
 
 // Where the header of a function ends: the body's `{` or `...`, or the end of the
 // line, outside brackets and strings.
-fn header_end(source String, from Int) Int {
+fn header_end(source &String, from Int) Int {
 	bytes := source.view_bytes()
 	var depth = 0
 	var i = from
@@ -167,7 +167,7 @@ fn header_end(source String, from Int) Int {
 // The written header of the function declared on the line holding `offset`, laid out as
 // the formatter would: `fn Shape.area() Int => width * height`. A header the formatter
 // cannot read (an interface operation has no body) keeps its source words.
-fn declaration_header(source String, offset Int) String {
+fn declaration_header(source &String, offset Int) String {
 	bytes := source.view_bytes()
 	var start = offset
 	while start > 0 and bytes.get(start - 1) != 10 {
@@ -192,7 +192,7 @@ fn declaration_header(source String, offset Int) String {
 
 // `NAME Type` for the declaration `d` among `known`: a constant with the type the checker
 // gave it, an alias with its target. Empty when the checker recorded none.
-fn typed_header(hir HirModule, known List[HirDeclType], d Declared) String {
+fn typed_header(hir &HirModule, known &List[HirDeclType], d &Declared) String {
 	for c in known {
 		if c.file.to_int() == d.module and c.name == d.name {
 			return f"{d.name} {type_show(hir, c.ty)}"
@@ -201,7 +201,7 @@ fn typed_header(hir HirModule, known List[HirDeclType], d Declared) String {
 	return ""
 }
 
-fn first_sentence(doc String) String {
+fn first_sentence(doc &String) String {
 	cut := doc.index_of(". ")
 	if cut == null { return doc.clone() }
 
@@ -209,7 +209,7 @@ fn first_sentence(doc String) String {
 }
 
 // The `effects:` text of a function: what it reaches and what its scope permits.
-fn effects_text(model MapModel, shown, source String, start, line Int) String {
+fn effects_text(model &MapModel, shown, source &String, start, line Int) String {
 	at := declared_at(model, shown, start)
 	if at < 0 { return "" }
 
@@ -244,7 +244,7 @@ type Uses {
 
 // Every place that names `d`: within its module by scope resolution, in another module
 // through the import that brings it in, and at the calls the checker resolved to it.
-fn uses_of(uses Uses, d Declared) List[String] {
+fn uses_of(uses &Uses, d &Declared) List[String] {
 	var places = List[String]()
 	own := uses.graph.modules[d.module]
 	for hit in uses.found[d.module] {
@@ -311,7 +311,7 @@ fn uses_of(uses Uses, d Declared) List[String] {
 }
 
 // Orders `path:line:column` by path, then line, then column.
-fn compare_place(a, b String) Int {
+fn compare_place(a, b &String) Int {
 	left := a.split(":")
 	right := b.split(":")
 	if left.length() < 3 or right.length() < 3 {
@@ -330,7 +330,7 @@ fn compare_place(a, b String) Int {
 // The project symbols of the checked program whose names fit `query`, with `root` the
 // directory their paths are shown relative to.
 export fn project_matches(
-	graph ProjectGraph, hir HirModule, model MapModel, root, query String
+	graph &ProjectGraph, hir &HirModule, model &MapModel, root, query &String
 ) List[ProjectMatch] {
 	var shown = List[String]()
 	var found = List[List[Occurrence]]()

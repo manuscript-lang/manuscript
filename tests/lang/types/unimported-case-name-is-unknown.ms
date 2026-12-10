@@ -4,7 +4,7 @@
 // import that enum from, so the bare name is unknown here.
 import FileInfo from "@std/os/fs.ms"
 
-export fn size(info FileInfo) Int {
+export fn size(info &FileInfo) Int {
 	mode := Read
 	built := Write(value: 1)
 	return 0

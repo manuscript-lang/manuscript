@@ -38,7 +38,7 @@ import (
 // A local whose value this function frees: it owns its value (it is not a view of
 // another owner, and not a loop name), and a parameter only when taken with `move`.
 // Interface locals always own their heap box even when they view another owner's data.
-fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
+fn owns(hir &HirModule, func &HirFunc, flow &Flow, facts &Facts, local Int) Bool {
 	if local < func.local_is_ptr.length() and func.local_is_ptr[local] { return false }
 
 	lty := func.local_types[local]
@@ -76,7 +76,7 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 
 // Whether some field path below `place` has left it or may have: dropping the whole
 // would free that field twice.
-fn partly_moved(flow Flow, state List[UInt8], place UInt32) Bool {
+fn partly_moved(flow &Flow, state &List[UInt8], place UInt32) Bool {
 	for child in flow.places.children[place.to_int()] {
 		st := state[child.to_int()]
 		if st != ST_LIVE or partly_moved(flow, state, child) { return true }
@@ -86,7 +86,7 @@ fn partly_moved(flow Flow, state List[UInt8], place UInt32) Bool {
 }
 
 // Whether `place` and every tracked descendant place have the same state `want`.
-fn all_below(flow Flow, state List[UInt8], place UInt32, want UInt8) Bool {
+fn all_below(flow &Flow, state &List[UInt8], place UInt32, want UInt8) Bool {
 	if state[place.to_int()] != want { return false }
 
 	for child in flow.places.children[place.to_int()] {
@@ -95,7 +95,7 @@ fn all_below(flow Flow, state List[UInt8], place UInt32, want UInt8) Bool {
 	return true
 }
 
-fn find_child(flow Flow, place, field UInt32) UInt32 {
+fn find_child(flow &Flow, place, field UInt32) UInt32 {
 	for child in flow.places.children[place.to_int()] {
 		if flow.places.field[child.to_int()] == field { return child }
 	}
@@ -119,7 +119,7 @@ fn intern_place(
 	return id
 }
 
-fn any_flagged_below(flow Flow, flagged List[Bool], place UInt32) Bool {
+fn any_flagged_below(flow &Flow, flagged &List[Bool], place UInt32) Bool {
 	idx := place.to_int()
 	if idx < flagged.length() and flagged[idx] { return true }
 
@@ -131,7 +131,9 @@ fn any_flagged_below(flow Flow, flagged List[Bool], place UInt32) Bool {
 	return false
 }
 
-fn is_flagged_place(place_parent List[UInt32], flagged List[Bool], place UInt32) Bool {
+fn is_flagged_place(
+	place_parent &List[UInt32], flagged &List[Bool], place UInt32
+) Bool {
 	var at = place
 
 	while at != NO_PLACE {
@@ -147,7 +149,7 @@ fn is_flagged_place(place_parent List[UInt32], flagged List[Bool], place UInt32)
 
 // The field index closed by a single field-close block emitted by HIR
 // (`HK_BLOCK([HK_LOCAL_DEF(__cl, HK_FIELD_GET(..., fi)), ...])`), or null.
-fn field_of_close_stmt(hir HirModule, stmt UInt32) UInt32? {
+fn field_of_close_stmt(hir &HirModule, stmt UInt32) UInt32? {
 	if hir.tag(stmt) != HK_BLOCK or hir.rhs(stmt) == 0 { return null }
 
 	first := hir.extra[hir.lhs(stmt).to_int()]
@@ -160,7 +162,7 @@ fn field_of_close_stmt(hir HirModule, stmt UInt32) UInt32? {
 }
 
 fn plan_close_field(
-	hir HirModule, flow Flow, state List[UInt8], field_stmt, parent_place, fi UInt32,
+	hir &HirModule, flow &Flow, state &List[UInt8], field_stmt, parent_place, fi UInt32,
 	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
 ) Bool {
 	child := find_child(flow, parent_place, fi)
@@ -202,7 +204,7 @@ fn plan_close_field(
 }
 
 fn plan_close_children(
-	hir HirModule, flow Flow, state List[UInt8], stmt, place UInt32, start_idx Int,
+	hir &HirModule, flow &Flow, state &List[UInt8], stmt, place UInt32, start_idx Int,
 	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
 ) Bool {
 	tag := hir.tag(stmt)
@@ -250,7 +252,7 @@ fn plan_close_children(
 }
 
 fn plan_close_place(
-	hir HirModule, flow Flow, state List[UInt8], stmt, place UInt32,
+	hir &HirModule, flow &Flow, state &List[UInt8], stmt, place UInt32,
 	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
 ) Void {
 	st := state[place.to_int()]
@@ -275,7 +277,7 @@ fn plan_close_place(
 
 // Whether `stmt` directly calls a `fn move T.close()` (which takes ownership of and
 // drops the receiver itself, so the enclosing scope must not emit a second `MOP_DROP`).
-fn is_move_close_stmt(hir HirModule, stmt UInt32) Bool {
+fn is_move_close_stmt(hir &HirModule, stmt UInt32) Bool {
 	if stmt == HIR_NONE { return false }
 
 	expr := if hir.tag(stmt) == HK_EXPR_STMT {
@@ -294,7 +296,7 @@ fn is_move_close_stmt(hir HirModule, stmt UInt32) Bool {
 	return cf.param_is_var.is_empty() or not cf.param_is_var[0]
 }
 
-fn record_drop(move site DropSite, is_end Bool, var ends, sets List[DropSite]) Void {
+fn record_drop(site DropSite, is_end Bool, var ends, sets List[DropSite]) Void {
 	if is_end {
 		ends.append(site)
 	} else {
@@ -303,7 +305,7 @@ fn record_drop(move site DropSite, is_end Bool, var ends, sets List[DropSite]) V
 }
 
 fn plan_drop_place(
-	hir HirModule, flow Flow, state List[UInt8], node, place, ty UInt32, is_end Bool,
+	hir &HirModule, flow &Flow, state &List[UInt8], node, place, ty UInt32, is_end Bool,
 	var place_parent, place_field List[UInt32], var place_index Map[Int, UInt32],
 	var flagged List[Bool], var ends, sets List[DropSite]
 ) Void {
@@ -366,7 +368,7 @@ fn plan_drop_place(
 	}
 }
 
-fn field_place_type(hir HirModule, flow Flow, func HirFunc, place UInt32) UInt32 {
+fn field_place_type(hir &HirModule, flow &Flow, func &HirFunc, place UInt32) UInt32 {
 	var chain = List[UInt32]()
 	var at = place
 
@@ -401,7 +403,7 @@ fn field_place_type(hir HirModule, flow Flow, func HirFunc, place UInt32) UInt32
 
 // Whether the call at `node` may park its task: a call to a function that does
 // (park.ms), or one whose target is not known.
-fn may_park(hir HirModule, parks List[Bool], node UInt32) Bool {
+fn may_park(hir &HirModule, parks &List[Bool], node UInt32) Bool {
 	if hir.tag(node) != HK_CALL { return true }
 
 	callee := hir.lhs(node).to_int()
@@ -409,7 +411,7 @@ fn may_park(hir HirModule, parks List[Bool], node UInt32) Bool {
 }
 
 export fn plan_drops(
-	hir HirModule, func HirFunc, flow Flow, facts Facts, parks List[Bool]
+	hir &HirModule, func &HirFunc, flow &Flow, facts &Facts, parks &List[Bool]
 ) FnOwnFacts {
 	locals := flow.places.locals
 	owners := (0..locals).map(l => owns(hir, func, flow, facts, l))
@@ -575,7 +577,7 @@ export fn plan_drops(
 
 // A site is conditional when its owner (or an ancestor place) needs a flag anywhere.
 fn flag_sites(
-	sites List[DropSite], place_parent List[UInt32], flagged List[Bool]
+	sites &List[DropSite], place_parent &List[UInt32], flagged &List[Bool]
 ) List[DropSite] {
 	return sites.map(
 		s => DropSite(

@@ -14,7 +14,7 @@ type Fact {
 	result Slot = Slot("", "")
 }
 
-fn attach(var facts List[Fact], at Int, move refs List[String]) Void {
+fn attach(var facts List[Fact], at Int, refs List[String]) Void {
 	facts[at].result.refs = refs
 	facts[at].result.mode = "own"
 	facts[at].result.mutating = true

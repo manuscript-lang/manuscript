@@ -7,16 +7,16 @@ type Point {
 	x Int
 }
 
-fn ident[T](hold x T) &T {
+fn ident[T](hold x &T) &T {
 	return x
 }
 
-fn pick[T](first Bool, move left T, move right T) T {
+fn pick[T](first Bool, left T, right T) T {
 	chosen := if not first { right } else { left }
 	return chosen
 }
 
-fn keep[T](hold value T) &T {
+fn keep[T](hold value &T) &T {
 	copy := value
 	return copy
 }
@@ -54,16 +54,16 @@ test "instances copy non-scalar arguments" {
 // expect-formatted: \tx Int
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn ident[T](hold x T) &T {
+// expect-formatted: fn ident[T](hold x &T) &T {
 // expect-formatted: \treturn x
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn pick[T](first Bool, move left, right T) T {
+// expect-formatted: fn pick[T](first Bool, left, right T) T {
 // expect-formatted: \tchosen := if not first { right } else { left }
 // expect-formatted: \treturn chosen
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn keep[T](hold value T) &T {
+// expect-formatted: fn keep[T](hold value &T) &T {
 // expect-formatted: \tcopy := value
 // expect-formatted: \treturn copy
 // expect-formatted: }

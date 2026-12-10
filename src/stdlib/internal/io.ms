@@ -61,7 +61,7 @@ export extern fn msstd_terminal_raw_mode() NativeRawTerminal!
 
 // The value of environment variable `name`, looked up case-insensitively on Windows;
 // null when it is unset.
-fn env_text(name String, win Bool) String? {
+fn env_text(name &String, win Bool) String? {
 	env := msstd_process_environment_map()
 	if env.is_error() { return null }
 
@@ -77,7 +77,7 @@ fn env_text(name String, win Bool) String? {
 
 // The number of colors a terminal named `term` shows, given `COLORTERM`
 // (`has_colorterm` says whether it was set at all).
-fn color_depth(win Bool, term, colorterm String, has_colorterm Bool) Int {
+fn color_depth(win Bool, term, colorterm &String, has_colorterm Bool) Int {
 	if term == "dumb" { return 0 }
 	if win {
 		return if not has_colorterm and term.contains(

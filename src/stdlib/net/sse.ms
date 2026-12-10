@@ -33,7 +33,7 @@ export type SseLimits {
 
 // The position of the next `byte` at or after `from`, reusing `known` while it is still
 // ahead.
-fn next_at(chunk Bytes, byte UInt8, known, from UInt) UInt {
+fn next_at(chunk &Bytes, byte UInt8, known, from UInt) UInt {
 	if known >= from { return known }
 	return chunk.index_of_byte(byte, from) or chunk.length()
 }
@@ -71,7 +71,7 @@ type Decoder {
 }
 
 // Records the first failure of `step` so later calls repeat it, and passes it on.
-fn var Decoder.remember(step Void!) Void! {
+fn var Decoder.remember(step &Void!) Void! {
 	if step.is_ok() { return ok(void) }
 
 	failure := step.err().clone()
@@ -82,7 +82,7 @@ fn var Decoder.remember(step Void!) Void! {
 // Handles the terminator at `end` of the line starting at `start`; a LF straight after
 // a CR is the second half of one CRLF and ends nothing.
 fn var Decoder.terminate(
-	chunk Bytes, start, end UInt, var events List[SseEvent]
+	chunk &Bytes, start, end UInt, var events List[SseEvent]
 ) Void! {
 	byte := chunk.get(end)
 
@@ -97,7 +97,7 @@ fn var Decoder.terminate(
 }
 
 // Completes every line that ends inside `chunk`, then holds the unterminated tail.
-fn var Decoder.lines(chunk Bytes, var events List[SseEvent]) Void! {
+fn var Decoder.lines(chunk &Bytes, var events List[SseEvent]) Void! {
 	total := chunk.length()
 	var start UInt = 0
 	var lf = chunk.index_of_byte(10, 0) or total
@@ -119,7 +119,7 @@ fn var Decoder.lines(chunk Bytes, var events List[SseEvent]) Void! {
 	return self.remember(self.hold(chunk.slice(start, total).get()))
 }
 
-fn var Decoder.step(move value Bytes, var out List[SseEvent]) Void! {
+fn var Decoder.step(value Bytes, var out List[SseEvent]) Void! {
 	var events = List[SseEvent]()
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
@@ -143,7 +143,7 @@ fn var Decoder.finish(var out List[SseEvent]) Void! {
 }
 
 // Buffers the unterminated tail of a chunk as part of the line being assembled.
-fn var Decoder.hold(segment Bytes) Void! {
+fn var Decoder.hold(segment &Bytes) Void! {
 	self.line_bytes += segment.length()
 	if exceeds(self.line_bytes, self.limits.max_line_bytes) {
 		return error(Error("SSE limit exceeded", kind: "EOVERFLOW"))
@@ -152,7 +152,7 @@ fn var Decoder.hold(segment Bytes) Void! {
 	self.line.append_bytes(segment)
 }
 
-fn var Decoder.apply(line String) Void {
+fn var Decoder.apply(line &String) Void {
 	if line.starts_with("data:") {
 		self.data.append(value_after(line, 5, line.starts_with("data: ")).clone())
 	} else if line.starts_with("event:") {
@@ -167,7 +167,7 @@ fn var Decoder.apply(line String) Void {
 }
 
 // Lines without a colon name a field with an empty value; other names are ignored.
-fn var Decoder.apply_other(line String) Void {
+fn var Decoder.apply_other(line &String) Void {
 	if line.index_of(":") != null { return }
 
 	if line == "data" {
@@ -182,14 +182,14 @@ fn var Decoder.apply_other(line String) Void {
 }
 
 // An ID containing NUL is ignored, so it neither replaces nor clears the last ID.
-fn var Decoder.identify(value String) Void {
+fn var Decoder.identify(value &String) Void {
 	if value.contains("\u{0}") { return }
 
 	self.last_id = value.clone()
 }
 
 // Only ASCII digits form a retry time; overflow and signs are ignored.
-fn var Decoder.reconnect(value String) Void {
+fn var Decoder.reconnect(value &String) Void {
 	if (value.is_empty() or value.starts_with("-") or value.starts_with("+")) { return }
 
 	milliseconds := value.parse_int()
@@ -205,7 +205,7 @@ dispatched. A malformed line or an exceeded limit fails the read, and the failur
 must be positive, otherwise the first read fails with `EINVAL`. Closing the result closes `input`.
 */
 export fn sse_events(
-	move input ReadStream[Bytes], limits SseLimits = SseLimits()
+	input ReadStream[Bytes], limits &SseLimits = SseLimits()
 ) ReadStream[SseEvent] {
 	var failure Error? = null
 	if not positive(limits.max_line_bytes) or not positive(limits.max_event_bytes) {
@@ -239,7 +239,7 @@ fn exceeds(value UInt, limit UInt?) Bool {
 // Finishes the line `chunk[start, end)` that ends at a terminator, joining it with any
 // bytes held from earlier chunks.
 fn complete(
-	var decoder Decoder, chunk Bytes, start, end UInt, var events List[SseEvent]
+	var decoder Decoder, chunk &Bytes, start, end UInt, var events List[SseEvent]
 ) Void! {
 	if decoder.line_bytes == 0 {
 		if exceeds(end - start, decoder.limits.max_line_bytes) {
@@ -256,7 +256,7 @@ fn complete(
 }
 
 fn end_line(
-	var decoder Decoder, bytes Bytes, start, end UInt, var events List[SseEvent]
+	var decoder Decoder, bytes &Bytes, start, end UInt, var events List[SseEvent]
 ) Void! {
 	var from = start
 
@@ -288,7 +288,7 @@ fn end_line(
 }
 
 // The value after the colon, skipping one leading space when `spaced`.
-fn value_after(line String, colon_end UInt, spaced Bool) String {
+fn value_after(line &String, colon_end UInt, spaced Bool) String {
 	if spaced { return line.slice(colon_end + 1, line.length()) }
 	return line.slice(colon_end, line.length())
 }

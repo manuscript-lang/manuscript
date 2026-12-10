@@ -77,7 +77,7 @@ type Greeting {
     times Int
 }
 
-fn greet(options Greeting) Int! {
+fn greet(options &Greeting) Int! {
     for round in 0..options.times {
         stdout().write(f"Hello, {options.name}!\n")?
     }

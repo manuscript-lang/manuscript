@@ -41,7 +41,7 @@ fn maybe_main(take Bool) Door? {
 	return null
 }
 
-fn keep(move d Door) Door {
+fn keep(d Door) Door {
 	return d
 }
 

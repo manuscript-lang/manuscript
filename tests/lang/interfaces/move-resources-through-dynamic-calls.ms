@@ -15,7 +15,7 @@ fn move Door.close() Void! {
 }
 
 interface Taker {
-	var fn take(move door Door) UInt
+	var fn take(door Door) UInt
 }
 
 type Counter {
@@ -23,7 +23,7 @@ type Counter {
 }
 
 // Only reads the door: it owns it, so it closes it at its end.
-fn var Counter.take(move door Door) UInt {
+fn var Counter.take(door Door) UInt {
 	self.seen += door.id
 	return self.seen
 }
@@ -38,23 +38,23 @@ fn move Door.finish() UInt {
 	return self.id
 }
 
-fn finish(move f Finisher) UInt {
+fn finish(f Finisher) UInt {
 	return f.finish()
 }
 
-fn apply(f fn(move Door) UInt, move door Door) UInt {
+fn apply(f fn(Door) UInt, door Door) UInt {
 	return f(door)
 }
 
-fn give(var t Taker, move door Door) UInt {
+fn give(var t Taker, door Door) UInt {
 	return t.take(door)
 }
 
-fn read(door Door) UInt {
+fn read(door &Door) UInt {
 	return door.id
 }
 
-fn keep(move door Door) UInt {
+fn keep(door Door) UInt {
 	var doors = [door]
 	return doors.length()
 }

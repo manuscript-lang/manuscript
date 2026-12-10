@@ -36,7 +36,7 @@ fn Shape.to_string() String {
 	return "shape"
 }
 
-fn show[V](v V) String {
+fn show[V](v &V) String {
 	return v.to_string()
 }
 

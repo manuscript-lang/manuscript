@@ -20,7 +20,7 @@ fn hold Bag.lowest() &Item? {
 	return self.items[best]
 }
 
-fn pick(hold bag Bag) &Item? {
+fn pick(hold bag &Bag) &Item? {
 	return bag.lowest()
 }
 

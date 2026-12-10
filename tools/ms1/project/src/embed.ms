@@ -19,7 +19,7 @@ type FoundEntry {
 }
 
 // Logical module path under the project root for an `[embed]` name such as `@assets`.
-export fn embed_module_path(root, name String) String {
+export fn embed_module_path(root, name &String) String {
 	stripped := if name.starts_with("@") {
 		name.slice(1, name.length())
 	} else {
@@ -28,7 +28,7 @@ export fn embed_module_path(root, name String) String {
 	return f"{root}/.ms-embed/{stripped}.ms"
 }
 
-fn walk_embed_dir(root, relative String, var found List[FoundEntry]) Void! {
+fn walk_embed_dir(root, relative &String, var found List[FoundEntry]) Void! {
 	dir := if relative.is_empty() {
 		root.clone()
 	} else {
@@ -60,7 +60,7 @@ fn walk_embed_dir(root, relative String, var found List[FoundEntry]) Void! {
 	}
 }
 
-fn check_embed_case(found List[FoundEntry]) Void! {
+fn check_embed_case(found &List[FoundEntry]) Void! {
 	if found.length() < 2 { return ok() }
 
 	var seen = Map[String, String]()
@@ -78,7 +78,7 @@ fn check_embed_case(found List[FoundEntry]) Void! {
 	}
 }
 
-fn escape_embed_path(text String) String! {
+fn escape_embed_path(text &String) String! {
 	var out = List[String]()
 	bs := text.as_bytes()
 
@@ -137,7 +137,7 @@ fn emit_load(var out List[String], first, last Int) Void {
 	}
 }
 
-export fn generate_embed_module(name, directory String) String! {
+export fn generate_embed_module(name, directory &String) String! {
 	var found = List[FoundEntry]()
 	walk_embed_dir(directory, "", found)?
 	check_embed_case(found)?

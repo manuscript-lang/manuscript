@@ -7,14 +7,14 @@ import (
 	monotonic from "@std/time.ms",
 )
 
-fn entries(value TomlValue) Map[String, TomlValue]! {
+fn entries(value &TomlValue) Map[String, TomlValue]! {
 	match value {
 		TableValue(values) => return ok(values.clone())
 		_ => return error(Error("expected TOML table"))
 	}
 }
 
-fn items(value TomlValue) List[TomlValue]! {
+fn items(value &TomlValue) List[TomlValue]! {
 	match value {
 		ArrayValue(values) => return ok(values.clone())
 		_ => return error(Error("expected TOML array"))
@@ -301,7 +301,7 @@ test "TOML nonfinite floats CRLF and repeated separators" {
 	expect_equal(root["integer"], TomlValue.IntValue(1000000))?
 }
 
-fn failure(text String) String {
+fn failure(text &String) String {
 	match parse(text: text) {
 		ok(_) => return "accepted"
 		error(cause) => return cause.message
@@ -367,7 +367,7 @@ test "TOML stringify requires a table root and honors max_bytes" {
 	expect_equal(stringify(value: root, max_bytes: 6), exact)?
 }
 
-fn repeated(text String, count Int) String {
+fn repeated(text &String, count Int) String {
 	if count <= 0 { return "" }
 	if count == 1 { return text.clone() }
 

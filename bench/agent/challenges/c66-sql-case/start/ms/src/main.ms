@@ -14,11 +14,11 @@ fn vnull() Val => Val()
 
 fn vint(n Int) Val => Val(k: 1, n: n)
 
-fn vtext(s String) Val => Val(k: 2, s: s.clone())
+fn vtext(s &String) Val => Val(k: 2, s: s.clone())
 
 fn vbool(b Bool) Val => Val(k: 3, n: if b { 1 } else { 0 })
 
-fn val_str(v Val) String {
+fn val_str(v &Val) String {
 	if v.k == 0 { return "NULL" }
 	if v.k == 1 { return f"{v.n}" }
 	if v.k == 2 { return v.s.clone() }
@@ -27,11 +27,11 @@ fn val_str(v Val) String {
 	return "false"
 }
 
-fn vkey(v Val) String {
+fn vkey(v &Val) String {
 	return f"{v.k}:{v.n}:{v.s.length()}:{v.s}|"
 }
 
-fn rowkey(row List[Val], idxs List[UInt]) String {
+fn rowkey(row &List[Val], idxs &List[UInt]) String {
 	var out = ""
 	for i in idxs {
 		out += vkey(row[i])
@@ -39,7 +39,7 @@ fn rowkey(row List[Val], idxs List[UInt]) String {
 	return out
 }
 
-fn err(msg String) Error => Error(msg.clone())
+fn err(msg &String) Error => Error(msg.clone())
 
 fn syn() Error => Error("syntax error")
 
@@ -70,9 +70,9 @@ fn is_alpha(c Int) Bool => (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c 
 
 fn is_digit(c Int) Bool => c >= 48 and c <= 57
 
-fn sub(src Bytes, a, b UInt) String => src.decode_utf8_range(a, b) or ""
+fn sub(src &Bytes, a, b UInt) String => src.decode_utf8_range(a, b) or ""
 
-fn lex(src Bytes) List[Chunk] {
+fn lex(src &Bytes) List[Chunk] {
 	kws := keywords()
 	var out = List[Chunk]()
 	var toks = List[Token]()
@@ -312,11 +312,11 @@ fn Parser.t(off Int = 0) String {
 
 fn Parser.num() Int => self.toks[self.pos].n
 
-fn Parser.is_kw(w String, off Int = 0) Bool => self.k(off) == 2 and self.t(off) == w
+fn Parser.is_kw(w &String, off Int = 0) Bool => self.k(off) == 2 and self.t(off) == w
 
-fn Parser.is_op(o String, off Int = 0) Bool => self.k(off) == 5 and self.t(off) == o
+fn Parser.is_op(o &String, off Int = 0) Bool => self.k(off) == 5 and self.t(off) == o
 
-fn var Parser.accept_kw(w String) Bool {
+fn var Parser.accept_kw(w &String) Bool {
 	if self.is_kw(w) {
 		self.pos += 1
 		return true
@@ -325,7 +325,7 @@ fn var Parser.accept_kw(w String) Bool {
 	return false
 }
 
-fn var Parser.accept_op(o String) Bool {
+fn var Parser.accept_op(o &String) Bool {
 	if self.is_op(o) {
 		self.pos += 1
 		return true
@@ -334,11 +334,11 @@ fn var Parser.accept_op(o String) Bool {
 	return false
 }
 
-fn var Parser.expect_kw(w String) Void! {
+fn var Parser.expect_kw(w &String) Void! {
 	if not self.accept_kw(w) { return error(syn()) }
 }
 
-fn var Parser.expect_op(o String) Void! {
+fn var Parser.expect_op(o &String) Void! {
 	if not self.accept_op(o) { return error(syn()) }
 }
 
@@ -350,13 +350,13 @@ fn var Parser.name() String! {
 	return ok(s)
 }
 
-fn var Parser.add(n Node) Int {
+fn var Parser.add(n &Node) Int {
 	id := self.nodes.length().to_int() or 0
 	self.nodes.append(n.clone())
 	return id
 }
 
-fn var Parser.bin(op String, l, r Int) Int {
+fn var Parser.bin(op &String, l, r Int) Int {
 	var a = List[Int]()
 	a.append(l)
 	a.append(r)
@@ -510,7 +510,7 @@ fn var Parser.parse_unary() Int! {
 	return self.parse_primary()
 }
 
-fn is_agg_name(s String) Bool => s == "COUNT" or s == "SUM" or s == "MIN" or s == "MAX"
+fn is_agg_name(s &String) Bool => s == "COUNT" or s == "SUM" or s == "MIN" or s == "MAX"
 
 fn var Parser.parse_primary() Int! {
 	kd := self.k()
@@ -838,7 +838,7 @@ type Table {
 	rows List[List[Val]] = List[List[Val]]()
 }
 
-fn get_table(db Map[String, Table], name String) Table! {
+fn get_table(db &Map[String, Table], name &String) Table! {
 	t := db.get(name)
 	if t != null { return ok(t.clone()) }
 
@@ -857,7 +857,7 @@ type Rctx {
 	gb List[UInt] = List[UInt]()
 }
 
-fn has_agg(nodes List[Node], id Int) Bool {
+fn has_agg(nodes &List[Node], id Int) Bool {
 	if nodes[id].kind == AGG { return true }
 
 	for a in nodes[id].args {
@@ -866,7 +866,7 @@ fn has_agg(nodes List[Node], id Int) Bool {
 	return false
 }
 
-fn resolve(var nodes List[Node], id Int, rc Rctx, in_agg Bool) Void! {
+fn resolve(var nodes List[Node], id Int, rc &Rctx, in_agg Bool) Void! {
 	kind := nodes[id].kind
 	if kind == LIT { return }
 
@@ -933,7 +933,7 @@ fn resolve(var nodes List[Node], id Int, rc Rctx, in_agg Bool) Void! {
 // ---------- eval ----------
 fn type_error() Error => Error("type error")
 
-fn cmp_vals(a, b Val) Int! {
+fn cmp_vals(a, b &Val) Int! {
 	if a.k == 1 and b.k == 1 {
 		if a.n < b.n { return ok(-1) }
 		if a.n > b.n { return ok(1) }
@@ -947,7 +947,7 @@ fn cmp_vals(a, b Val) Int! {
 }
 
 // three-valued compare: returns boolean/null Val
-fn cmp_op(op String, a, b Val) Val! {
+fn cmp_op(op &String, a, b &Val) Val! {
 	if a.k == 0 or b.k == 0 { return ok(vnull()) }
 
 	c := cmp_vals(a, b)?
@@ -955,7 +955,7 @@ fn cmp_op(op String, a, b Val) Val! {
 	return ok(vbool(r))
 }
 
-fn tern(v Val) Int! {
+fn tern(v &Val) Int! {
 	// -1 null, 0 false, 1 true
 	if v.k == 0 { return ok(-1) }
 	if v.k == 3 { return ok(v.n) }
@@ -968,7 +968,7 @@ fn from_tern(t Int) Val {
 	return vbool(t == 1)
 }
 
-fn like_match(t, p Bytes) Bool {
+fn like_match(t, p &Bytes) Bool {
 	tl := t.length()
 	pl := p.length()
 	var ti UInt = 0
@@ -1004,7 +1004,7 @@ fn like_match(t, p Bytes) Bool {
 	return pi == pl
 }
 
-fn ascii_map(s String, up Bool) String {
+fn ascii_map(s &String, up Bool) String {
 	var parts = List[String]()
 
 	for ch in s.chars() {
@@ -1018,7 +1018,7 @@ fn ascii_map(s String, up Bool) String {
 	return parts.join("")
 }
 
-fn eval(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! {
+fn eval(nodes &List[Node], id Int, row &List[Val], grp &List[List[Val]]) Val! {
 	kind := nodes[id].kind
 	if kind == LIT { return ok(nodes[id].lit.clone()) }
 	if kind == COL { return ok(row[nodes[id].col].clone()) }
@@ -1167,7 +1167,7 @@ fn eval(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! {
 	return eval_agg(nodes, id, grp)
 }
 
-fn eval_func(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! {
+fn eval_func(nodes &List[Node], id Int, row &List[Val], grp &List[List[Val]]) Val! {
 	opn := nodes[id].op.clone()
 	var vals = List[Val]()
 	for a in nodes[id].args {
@@ -1218,7 +1218,7 @@ fn eval_func(nodes List[Node], id Int, row List[Val], grp List[List[Val]]) Val! 
 	return ok(vtext(s.slice(lo - 1, hi)))
 }
 
-fn eval_agg(nodes List[Node], id Int, grp List[List[Val]]) Val! {
+fn eval_agg(nodes &List[Node], id Int, grp &List[List[Val]]) Val! {
 	opn := nodes[id].op.clone()
 	if nodes[id].star { return ok(vint(grp.length().to_int() or 0)) }
 
@@ -1271,12 +1271,12 @@ fn eval_agg(nodes List[Node], id Int, grp List[List[Val]]) Val! {
 	return ok(best)
 }
 
-fn cond_true(v Val) Bool! {
+fn cond_true(v &Val) Bool! {
 	t := tern(v)?
 	return ok(t == 1)
 }
 
-fn sort_cmp(a, b Val) Int {
+fn sort_cmp(a, b &Val) Int {
 	if a.k != b.k { return if a.k < b.k { -1 } else { 1 } }
 
 	if a.k == 1 or a.k == 3 {
@@ -1297,7 +1297,7 @@ type OutRow {
 	keys List[Val]
 }
 
-fn concat(a, b List[Val]) List[Val] {
+fn concat(a, b &List[Val]) List[Val] {
 	var out = List[Val]()
 	for v in a {
 		out.append(v.clone())
@@ -1309,8 +1309,8 @@ fn concat(a, b List[Val]) List[Val] {
 }
 
 fn project(
-	nodes List[Node], outn List[Int], ords List[OrderSpec], row List[Val],
-	grp List[List[Val]]
+	nodes &List[Node], outn &List[Int], ords &List[OrderSpec], row &List[Val],
+	grp &List[List[Val]]
 ) OutRow! {
 	var vals = List[Val]()
 	for n in outn {
@@ -1330,7 +1330,7 @@ fn project(
 	return ok(OutRow(vals: vals, keys: keys))
 }
 
-fn exec_select(db Map[String, Table], var st Stmt) String! {
+fn exec_select(db &Map[String, Table], var st Stmt) String! {
 	var tables = List[Table]()
 	var scope = List[ScopeCol]()
 	var widths = List[UInt]()
@@ -1622,7 +1622,7 @@ fn exec_select(db Map[String, Table], var st Stmt) String! {
 	return ok(lines.join("\n"))
 }
 
-fn order_cmp(a, b OutRow, ords List[OrderSpec]) Int {
+fn order_cmp(a, b &OutRow, ords &List[OrderSpec]) Int {
 	var i UInt = 0
 
 	while i < ords.length() {
@@ -1636,7 +1636,7 @@ fn order_cmp(a, b OutRow, ords List[OrderSpec]) Int {
 }
 
 // ---------- DML ----------
-fn check_row(t Table, row List[Val]) Void! {
+fn check_row(t &Table, row &List[Val]) Void! {
 	var i UInt = 0
 
 	while i < t.cols.length() {
@@ -1652,7 +1652,7 @@ fn check_row(t Table, row List[Val]) Void! {
 	}
 }
 
-fn check_pk(t Table, rows List[List[Val]]) Void! {
+fn check_pk(t &Table, rows &List[List[Val]]) Void! {
 	pk := t.pk
 	if pk == null { return }
 
@@ -1668,7 +1668,7 @@ fn check_pk(t Table, rows List[List[Val]]) Void! {
 	}
 }
 
-fn table_scope(name String, t Table) List[ScopeCol] {
+fn table_scope(name &String, t &Table) List[ScopeCol] {
 	var sc = List[ScopeCol]()
 	var i UInt = 0
 
@@ -1680,7 +1680,7 @@ fn table_scope(name String, t Table) List[ScopeCol] {
 	return sc
 }
 
-fn col_index(t Table, name String) UInt? => t.cols.find_index(c => c == name)
+fn col_index(t &Table, name &String) UInt? => t.cols.find_index(c => c == name)
 
 fn exec_insert(var db Map[String, Table], var st Stmt) String! {
 	t := get_table(db, st.table)?
@@ -1831,7 +1831,7 @@ fn exec_delete(var db Map[String, Table], var st Stmt) String! {
 	return ok(f"deleted {count}")
 }
 
-fn exec_create(var db Map[String, Table], st Stmt) String! {
+fn exec_create(var db Map[String, Table], st &Stmt) String! {
 	if db.contains(st.table) { return error(err(f"table {st.table} already exists")) }
 
 	var t = Table()
@@ -1857,14 +1857,14 @@ fn exec_create(var db Map[String, Table], st Stmt) String! {
 	return ok("ok")
 }
 
-fn exec_drop(var db Map[String, Table], st Stmt) String! {
+fn exec_drop(var db Map[String, Table], st &Stmt) String! {
 	if not db.contains(st.table) { return error(err(f"no such table: {st.table}")) }
 
 	db.remove(st.table.clone())
 	return ok("ok")
 }
 
-fn run_chunk(var db Map[String, Table], ch Chunk) String! {
+fn run_chunk(var db Map[String, Table], ch &Chunk) String! {
 	if ch.bad { return error(syn()) }
 
 	var p = Parser(toks: ch.toks.clone())

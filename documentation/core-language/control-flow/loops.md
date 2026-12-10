@@ -11,7 +11,7 @@ weight = 2
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn sum(values List[Int]) Int {
+fn sum(values &List[Int]) Int {
     var total = 0
     for value in values {
         total += value
@@ -81,7 +81,7 @@ The iterable is evaluated once. Traversal borrows the collection for the loop bo
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn total(values Map[String, Int]) Int {
+fn total(values &Map[String, Int]) Int {
     var sum = 0
 
     for entry in values {

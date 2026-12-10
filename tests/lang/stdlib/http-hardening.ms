@@ -23,11 +23,11 @@ import (
 	recv, send from "./support/conn.ms",
 )
 
-fn ok_route(request HttpRequest) HttpResponse {
+fn ok_route(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
 }
 
-fn slow_route(request HttpRequest) HttpResponse {
+fn slow_route(request &HttpRequest) HttpResponse {
 	void sleep(30.seconds()).wait()
 	return HttpResponse(status: 200, headers: headers(), body: "late".to_bytes())
 }
@@ -141,7 +141,7 @@ test "serve answers requests while handlers read and write files" {
 	root := dir.path()
 	payload := ("0123456789abcdef".repeat(262144)).to_bytes()
 
-	fn io_route(request HttpRequest) HttpResponse {
+	fn io_route(request &HttpRequest) HttpResponse {
 		path := f"{root}/slot{request.query}.bin"
 		wrote := write_file(path, payload.clone(), replace: true).wait()
 		if wrote.is_error() { return HttpResponse(500, "write".to_bytes()) }
@@ -194,7 +194,7 @@ test "serve answers 500 when a whole response exceeds max_response_bytes" {
 	) { return error(Error(f"expected a 500 reply, got: {head}")) }
 }
 
-fn raw_status(address, request String) String! {
+fn raw_status(address, request &String) String! {
 	var client = expect_ok(connect(address, timeout: 2.seconds()).wait())?
 	expect_ok(send(client, request))?
 

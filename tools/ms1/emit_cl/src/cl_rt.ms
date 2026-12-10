@@ -95,7 +95,9 @@ export type ClRt {
 	leave_blk UInt32 = 0
 }
 
-export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
+export fn rt_declare(
+	var rt ClRt, name &String, params &List[UInt32], ret UInt32
+) UInt32 {
 	found := rt.funcs.get(name)
 	if found != null { return found }
 
@@ -114,7 +116,7 @@ export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) 
 
 // The function the runtime sort calls to compare two elements of type `ty` through a
 // compare closure; its body is `emit_sort_thunk_bodies`.
-export fn sort_thunk(var rt ClRt, ty UInt32, sym_override String = "") UInt32 {
+export fn sort_thunk(var rt ClRt, ty UInt32, sym_override &String = "") UInt32 {
 	found := rt.sort_thunks.get(ty)
 	if found != null { return found }
 
@@ -245,7 +247,7 @@ export fn rt_fmodf(
 	var rt ClRt
 ) UInt32 => rt_declare(rt, "fmodf", [CL_F32, CL_F32], CL_F32)
 
-export fn emit_trap_here(b UInt64, rt ClRt) Void {
+export fn emit_trap_here(b UInt64, rt &ClRt) Void {
 	code := ms_cl_iconst(b, CL_I32, MS_EXIT_ABORT)
 	void ms_cl_call(b, rt.exit_id, [code], 0)
 	ms_cl_trap(b, 1)
@@ -293,7 +295,7 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 	ms_cl_jump(b, rt.leave_blk, empty)
 }
 
-export fn emit_cold_trap_block(b UInt64, rt ClRt) UInt32 {
+export fn emit_cold_trap_block(b UInt64, rt &ClRt) UInt32 {
 	trap_blk := ms_cl_block_new(b)
 	ms_cl_cold(b, trap_blk)
 	ms_cl_enter(b, trap_blk)
@@ -305,7 +307,7 @@ export type LineTable {
 	starts List[UInt32]
 }
 
-export fn build_line_table(src String) LineTable {
+export fn build_line_table(src &String) LineTable {
 	var starts = List[UInt32]()
 	starts.append(0)
 
@@ -319,8 +321,8 @@ export fn build_line_table(src String) LineTable {
 }
 
 export fn emit_srcloc_span(
-	b UInt64, tables List[LineTable], file, start, end UInt32, scope UInt32 = 0,
-	use_file_map Bool = false, file_map Map[Int, Int] = Map[Int, Int]()
+	b UInt64, tables &List[LineTable], file, start, end UInt32, scope UInt32 = 0,
+	use_file_map Bool = false, file_map &Map[Int, Int] = Map[Int, Int]()
 ) Void {
 	if file == 0 and start == 0 and end == 0 {
 		ms_cl_srcloc(b, 4294967295, 0, 0)
@@ -622,7 +624,7 @@ fn rt_ptr_add(b UInt64, ptr, off UInt32) UInt32 {
 }
 
 export fn emit_entry_wrapper(
-	c, b UInt64, module MirModule, dt ClDataTable, var rt ClRt, main_id, main_ret,
+	c, b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, main_id, main_ret,
 	tables UInt32
 ) String? {
 	empty List[UInt32] := []

@@ -23,7 +23,7 @@ type ServeOptions {
 	tags List[String]
 }
 
-fn serve(options ServeOptions) Int! {
+fn serve(options &ServeOptions) Int! {
 	return ok(options.port)
 }
 
@@ -79,7 +79,7 @@ fn app() Command {
 	)
 }
 
-fn run(argv List[String]) Matches! {
+fn run(argv &List[String]) Matches! {
 	parsed := app().parse(argv)
 	if parsed.is_error() { return error(parsed.err().clone()) }
 
@@ -89,7 +89,7 @@ fn run(argv List[String]) Matches! {
 	}
 }
 
-fn failure(argv List[String]) String! {
+fn failure(argv &List[String]) String! {
 	result := app().parse(argv)
 	if result.is_ok() { return error(Error("accepted", kind: "EIO")) }
 
@@ -257,7 +257,7 @@ test "schema mistakes are reported before parsing" {
 	)
 }
 
-fn handled(argv List[String]) Int! {
+fn handled(argv &List[String]) Int! {
 	tool := app()
 	parsed := tool.parse(argv)
 	if parsed.is_error() { return error(parsed.err().clone()) }

@@ -7,11 +7,11 @@ type Node {
 	next Node?
 }
 
-fn value_of(n Node?) Int? {
+fn value_of(n &Node?) Int? {
 	return n?.v
 }
 
-fn next_value_of(n Node?) Int? {
+fn next_value_of(n &Node?) Int? {
 	return n?.next?.v
 }
 
@@ -36,7 +36,7 @@ test "first of a temporary list of recursive nodes" {
 	expect_equal(value_of(chain().last()), 3)?
 }
 
-fn node_at(hold xs List[Node], i Int) &Node? {
+fn node_at(hold xs &List[Node], i Int) &Node? {
 	return xs[i]
 }
 

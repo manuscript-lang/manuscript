@@ -29,7 +29,7 @@ typedef struct FuseCtx {
   bool loop_faults;
 } FuseCtx;
 
-static inline bool fuse_is_list_get(const MirInst *i) { return i->op == MOP_ListGet || i->op == MOP_ListGetU; }
+static inline bool fuse_is_list_get(const MirInst *i) { return i->op == MOP_ListGetU; }
 
 static inline const MirInst *fuse_def_inst(const FuseCtx *c, MirValue v) {
   if (v == MIR_NONE || v >= c->f->values.len || c->defs[v].index == MIR_NONE) return NULL;

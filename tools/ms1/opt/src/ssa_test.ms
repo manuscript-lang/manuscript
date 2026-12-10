@@ -59,7 +59,7 @@ fn sum_loop(addr Bool) MirFunc {
 	return f
 }
 
-fn count_op(f MirFunc, op UInt8, local UInt32) Int {
+fn count_op(f &MirFunc, op UInt8, local UInt32) Int {
 	var n = 0
 	for blk in f.blocks {
 		for id in blk.insts {

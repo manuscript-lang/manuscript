@@ -21,9 +21,9 @@ type Sized {
 	height Int = 2
 }
 
-fn area(shape Sized) Int => shape.width * shape.height
+fn area(shape &Sized) Int => shape.width * shape.height
 
-fn shifted(point Point, by Int) Point {
+fn shifted(point &Point, by Int) Point {
 	return Point(point.x + by, point.y + by)
 }
 
@@ -88,9 +88,9 @@ test "struct records as keys and defaults" {
 // expect-formatted: \theight Int = 2
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn area(shape Sized) Int => shape.width * shape.height
+// expect-formatted: fn area(shape &Sized) Int => shape.width * shape.height
 // expect-formatted:
-// expect-formatted: fn shifted(point Point, by Int) Point {
+// expect-formatted: fn shifted(point &Point, by Int) Point {
 // expect-formatted: \treturn Point(point.x + by, point.y + by)
 // expect-formatted: }
 // expect-formatted:

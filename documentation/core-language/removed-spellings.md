@@ -19,6 +19,7 @@ When Manuscript removes or renames something, the old spelling does not fail qui
 | `x Int = 1` | `x Int := value`; a typed immutable binding uses `:=` |
 | `impl Type { ... }` with methods inside | `fn Type.name(...)`, one per method |
 | `fn f(ref x T)` | `fn f(x T)`; a result that is part of a parameter borrows it with no marker. `ref` is an ordinary name, so the old marker reads as a parameter `ref` followed by a stray name |
+| `fn f(move x T)` (a parameter marked `move`) | `fn f(x T)`: a parameter takes its argument; write `fn f(x &T)` to borrow it. `move` stays on a receiver that is consumed (`fn move T.close()`), on a callback the callee keeps and on bundled `extern fn` parameters |
 | `filesystem()` and other host getters | import the operation, such as `read_file` from `@std/os/fs.ms` |
 | `@std/concurrency/flow.ms` | `@std/concurrency/resilience.ms` |
 | `text.byte_length()` | `text.length()`, which counts bytes |
@@ -27,4 +28,4 @@ When Manuscript removes or renames something, the old spelling does not fail qui
 | `T!E` and `Result[T, E]` with a failure type of your own | `T!` with `error(Error("...", kind: ...))`; the failure is always `Error`, so tell failures apart by `kind`, or return a plain enum when every outcome is expected |
 | `list.get(i)` | `list[i]`: a negative index or one past the last element faults, as `get` did; `list.get_or(i, default)` supplies a fallback |
 
-`ms check --only types --fix` rewrites every row except seven (braced blocks, closures with parameters, `impl` blocks, host getters, a failure type of your own, a qualified result case and `list.get(i)`), because the new spelling depends on the program. Each row has a test in `tests/checks/removed/`, run by `make removed-check`, which checks both the error and the fix. A change that removes or renames a spelling adds its row and its test.
+`ms check --only types --fix` rewrites every row except eight (braced blocks, `move` parameters, closures with parameters, `impl` blocks, host getters, a failure type of your own, a qualified result case and `list.get(i)`), because the new spelling depends on the program. Each row has a test in `tests/checks/removed/`, run by `make removed-check`, which checks both the error and the fix. A change that removes or renames a spelling adds its row and its test.

@@ -28,7 +28,7 @@ fn total(accumulator, value Int) Int {
 	return accumulator + value
 }
 
-fn ordered(accumulator String, value Int) String {
+fn ordered(accumulator &String, value Int) String {
 	return f"{accumulator}{value}"
 }
 
@@ -39,7 +39,7 @@ fn compare(left, right Int) Int {
 	return 0
 }
 
-fn common_result[T](hold result T!) &T! {
+fn common_result[T](hold result &T!) &T! {
 	match result {
 		ok(value) => {
 			return ok(value)
@@ -355,7 +355,7 @@ fn parity(value Int) Int {
 	return value % 2
 }
 
-fn default_value(key String) Int {
+fn default_value(key &String) Int {
 	if key != "c" { return -1 }
 	return 3
 }
@@ -375,7 +375,7 @@ test "grouping and lazy map defaults" {
 
 	var calls List[Int] = []
 
-	create := fn(key String) {
+	create := fn(key &String) {
 		calls.append(1)
 		return 0
 	}

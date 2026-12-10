@@ -15,11 +15,11 @@ fn Marker.status() Int {
 	return self.id
 }
 
-fn use_it(marker Marker) Void {
+fn use_it(marker &Marker) Void {
 	return
 }
 
-fn make_from_parameter(move marker Marker) fn() Void {
+fn make_from_parameter(marker Marker) fn() Void {
 	return () => use_it(marker)
 }
 

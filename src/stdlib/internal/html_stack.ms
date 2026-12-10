@@ -25,7 +25,7 @@ import (
 )
 
 // Whether the atom is in the list.
-export fn atom_in(set List[Int], a Int) Bool {
+export fn atom_in(set &List[Int], a Int) Bool {
 	for x in set {
 		if x == a { return true }
 	}
@@ -33,7 +33,7 @@ export fn atom_in(set List[Int], a Int) Bool {
 }
 
 // The index of the open `p` in button scope, or `NONE`, from the cached scope marks.
-fn p_in_button_scope(p Parser) UInt {
+fn p_in_button_scope(p &Parser) UInt {
 	top := p.oe.length() - 1
 	mark_p := p.oe_p.get_or(top, 0)
 	mark_stop := p.oe_stop.get_or(top, 0)
@@ -55,7 +55,7 @@ fn scope_blocks(s, a Int) Bool {
 
 // The index of the nearest open element matching one of the atoms (-2 as the first atom
 // matches any heading) before a boundary of the scope, or `NONE`.
-export fn scope_index(p Parser, s, m1, m2, m3 Int) UInt {
+export fn scope_index(p &Parser, s, m1, m2, m3 Int) UInt {
 	if s == SCOPE_BUTTON and m1 == A_P and m2 == -1 { return p_in_button_scope(p) }
 
 	var i = p.oe.length()
@@ -86,7 +86,7 @@ export fn pop_until(var p Parser, s, m1, m2, m3 Int) Bool {
 	return true
 }
 
-export fn element_in_scope(p Parser, s, m1, m2, m3 Int) Bool {
+export fn element_in_scope(p &Parser, s, m1, m2, m3 Int) Bool {
 	return scope_index(p, s, m1, m2, m3) != NONE
 }
 

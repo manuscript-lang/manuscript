@@ -7,7 +7,7 @@ Strings are compared by Unicode scalar and lines by exact equality.
 // Returns the number of single-scalar insertions, deletions and substitutions that turn
 // `left` into `right` (Levenshtein distance). Example:
 // `edit_distance("kitten", "sitting")` is `3`; equal strings give 0.
-export fn edit_distance(left, right String) UInt {
+export fn edit_distance(left, right &String) UInt {
 	if left == right { return 0 }
 
 	a := left.scalar_values()
@@ -22,7 +22,7 @@ fn zeros(count UInt) List[UInt] {
 	return one.repeated(count)
 }
 
-fn distance_scalars(a, b List[Int]) UInt {
+fn distance_scalars(a, b &List[Int]) UInt {
 	cols := b.length()
 	if cols == 0 { return a.length() }
 
@@ -53,7 +53,7 @@ fn distance_scalars(a, b List[Int]) UInt {
 }
 
 // Returns the length of the longest common subsequence of two scalar lists.
-fn common_length(a, b List[Int]) UInt {
+fn common_length(a, b &List[Int]) UInt {
 	cols := b.length()
 	if cols == 0 { return 0 }
 
@@ -86,7 +86,7 @@ Returns how alike two strings are, from 0.0 (nothing shared) to 1.0 (equal): twi
 Two empty strings give 1.0. Use `close_matches` to rank a list of candidates by this score.
 Example: `similarity_ratio("abcd", "abd")` is about `0.857`.
 */
-export fn similarity_ratio(left, right String) Float {
+export fn similarity_ratio(left, right &String) Float {
 	if left == right { return 1.0 }
 
 	a := left.scalar_values()
@@ -122,8 +122,8 @@ Returns up to `options.limit` candidates whose `similarity_ratio` with `word` is
 Example: `close_matches("appel", ["ape", "apple", "peach"], CloseMatchesOptions(limit: 2))` is `["apple", "ape"]`.
 */
 export fn close_matches(
-	word String, candidates List[String],
-	options CloseMatchesOptions = CloseMatchesOptions()
+	word &String, candidates &List[String],
+	options &CloseMatchesOptions = CloseMatchesOptions()
 ) List[String] {
 	limit := options.limit
 	cutoff := options.cutoff
@@ -160,7 +160,7 @@ type Step {
 
 // The longest-common-subsequence table: `table[i][j]` is the length of the longest
 // common subsequence of `old[i..]` and `new[j..]`.
-fn lcs_table(old, new List[String]) List[List[UInt]] {
+fn lcs_table(old, new &List[String]) List[List[UInt]] {
 	var table = (0..old.length() + 1).map(_row => zeros(new.length() + 1))
 
 	for row in 0..old.length() {
@@ -177,14 +177,14 @@ fn lcs_table(old, new List[String]) List[List[UInt]] {
 
 // One cell of the table: one more than the diagonal when the lines match, else the
 // better neighbor.
-fn lcs_cell(table List[List[UInt]], same Bool, i, j UInt) UInt {
+fn lcs_cell(table &List[List[UInt]], same Bool, i, j UInt) UInt {
 	if same { return table[i + 1][j + 1] + 1 }
 	return table[i + 1][j].max(table[i][j + 1])
 }
 
 // Walks the longest common subsequence table to list the steps that turn `old` into
 // `new`, deletions before insertions within a change.
-fn middle_steps(old, new List[String], shift UInt) List[Step] {
+fn middle_steps(old, new &List[String], shift UInt) List[Step] {
 	table := lcs_table(old, new)
 	var steps List[Step] = []
 	var a UInt = 0
@@ -203,7 +203,7 @@ fn middle_steps(old, new List[String], shift UInt) List[Step] {
 
 // The step at `a`, `b`: keep (0) a matching line, else delete (1) or insert (2),
 // whichever keeps the longer common subsequence, preferring deletion.
-fn step_kind(old, new List[String], table List[List[UInt]], a, b UInt) Int {
+fn step_kind(old, new &List[String], table &List[List[UInt]], a, b UInt) Int {
 	if a < old.length() and b < new.length() and old[a] == new[b] { return 0 }
 
 	deletes := (
@@ -214,7 +214,7 @@ fn step_kind(old, new List[String], table List[List[UInt]], a, b UInt) Int {
 
 // Lists the steps that turn `old` into `new`. Matches common leading and trailing lines
 // directly, so only the differing middle pays for the quadratic table.
-fn line_steps(old, new List[String]) List[Step] {
+fn line_steps(old, new &List[String]) List[Step] {
 	var head UInt = 0
 	while head < old.length() and head < new.length() and old[head] == new[head] {
 		head += 1
@@ -275,7 +275,7 @@ Input lines carry no trailing newline. Each output line, including the last, end
 Example: `unified_diff(["a", "b"], ["a", "c"], UnifiedDiffOptions(context: 1))` is `"--- a\n+++ b\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n"`.
 */
 export fn unified_diff(
-	old, new List[String], options UnifiedDiffOptions = UnifiedDiffOptions()
+	old, new &List[String], options &UnifiedDiffOptions = UnifiedDiffOptions()
 ) String {
 	steps := line_steps(old, new)
 	if not steps.any(step => step.kind != 0) { return "" }
@@ -300,7 +300,7 @@ export fn unified_diff(
 }
 
 // Which steps appear in the output: every change and `context` steps around it.
-fn kept_steps(steps List[Step], context UInt) List[Bool] {
+fn kept_steps(steps &List[Step], context UInt) List[Bool] {
 	var keep = [false].repeated(steps.length())
 
 	for i in 0..steps.length() {
@@ -324,7 +324,7 @@ fn kept_steps(steps List[Step], context UInt) List[Bool] {
 }
 
 // One hunk: the `@@` header and the lines of `steps[start..end]`.
-fn hunk_text(steps List[Step], start, end UInt) String {
+fn hunk_text(steps &List[Step], start, end UInt) String {
 	var old_length UInt = 0
 	var new_length UInt = 0
 

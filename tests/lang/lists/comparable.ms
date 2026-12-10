@@ -11,11 +11,11 @@ type Version {
 	major Int
 }
 
-fn Version.compare(other Version) Int {
+fn Version.compare(other &Version) Int {
 	return self.major - other.major
 }
 
-fn larger[T Comparable](hold left, right T) &T {
+fn larger[T Comparable](hold left, right &T) &T {
 	return max(left, right)
 }
 

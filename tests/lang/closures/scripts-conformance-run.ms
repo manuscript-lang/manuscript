@@ -38,7 +38,7 @@ type Report {
 	fixture_errors List[FixtureError] = []
 }
 
-fn validate(report Report) Void! {
+fn validate(report &Report) Void! {
 	expect_equal(report.format, expected: 1)?
 	expect_true(report.completed)?
 	expect_equal(report.exit_code, expected: 0)?
@@ -74,7 +74,7 @@ fn validate(report Report) Void! {
 	expect_equal(skipped, expected: report.summary.skipped)?
 }
 
-fn inventory(suite String) List[String]! {
+fn inventory(suite &String) List[String]! {
 	var files List[String] = []
 
 	if suite == "all" or suite == "core" {
@@ -117,7 +117,7 @@ fn selected(index, shard, count Int) Bool {
 	return index % count == shard
 }
 
-fn run_conformance(args List[String]) Void! {
+fn run_conformance(args &List[String]) Void! {
 	if args.length() != 4 {
 		return fail(
 			"usage: conformance <ms executable> <all|core|stdlib> <shard> <count>"
@@ -160,7 +160,7 @@ fn run_conformance(args List[String]) Void! {
 	expect_equal(failed, expected: 0)?
 }
 
-fn run_file(ms, file String) Void! {
+fn run_file(ms, file &String) Void! {
 	output := run(
 		ms, ["test", file.clone(), "--json", "--timeout=30s"],
 		RunOptions(timeout: 3.minutes(), max_output_bytes: 16000000)
@@ -177,7 +177,7 @@ fn run_file(ms, file String) Void! {
 	}
 }
 
-fn check_output(status Int, text String) Void! {
+fn check_output(status Int, text &String) Void! {
 	expect_equal(status, expected: 0)?
 
 	report := parse[Report](text)?
@@ -238,7 +238,7 @@ test "shards cover every inventory entry exactly once" {
 	}
 }
 
-fn emit(text String) Void! {
+fn emit(text &String) Void! {
 	stdout().write(f"{text}\n")?
 }
 

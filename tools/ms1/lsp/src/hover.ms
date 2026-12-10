@@ -54,7 +54,7 @@ import (
 )
 
 // How many times `byte` is in `text`.
-fn count_of(text String, byte UInt8) Int {
+fn count_of(text &String, byte UInt8) Int {
 	var n = 0
 	for b in text.to_bytes().values() {
 		if b == byte { n += 1 }
@@ -66,7 +66,7 @@ fn count_of(text String, byte UInt8) Int {
 // cursor has moved on, so it can take in the `)`, `,`, `=` or `{` after it (see
 // manuscript-lang/manuscript#7598): those are cut when no bracket opened inside the
 // type is closed by them.
-export fn node_text(ast Ast, source String, node UInt32) String {
+export fn node_text(ast &Ast, source &String, node UInt32) String {
 	t := ast.span(node)
 	var text = source.slice(t.start.to_int(), t.end.to_int()).trim().clone()
 
@@ -86,7 +86,7 @@ export fn node_text(ast Ast, source String, node UInt32) String {
 }
 
 // The innermost function declaration around `at` inside `node`, or `AST_NONE`.
-fn function_around(ast Ast, node UInt32, at Int) UInt32 {
+fn function_around(ast &Ast, node UInt32, at Int) UInt32 {
 	if node == AST_NONE { return AST_NONE }
 
 	span := ast.span(node)
@@ -101,7 +101,7 @@ fn function_around(ast Ast, node UInt32, at Int) UInt32 {
 }
 
 // `fn(P, Q) R` for the function `decl` declares.
-fn signature_text(ast Ast, source String, decl UInt32) String? {
+fn signature_text(ast &Ast, source &String, decl UInt32) String? {
 	ex := ast.rhs(decl).to_int()
 	count := ast.extra[ex + 2].to_int()
 	var params = List[String]()
@@ -119,7 +119,7 @@ fn signature_text(ast Ast, source String, decl UInt32) String? {
 }
 
 // `fn(P, Q) R` for the function declared in a block with its name at `at`.
-fn local_fn_text(ast Ast, source String, at Int, name String) String? {
+fn local_fn_text(ast &Ast, source &String, at Int, name &String) String? {
 	for top in ast.decls {
 		decl := function_around(ast, top, at)
 		if decl == AST_NONE or ast.strings.get(ast.lhs(decl)) != name { continue }
@@ -131,7 +131,7 @@ fn local_fn_text(ast Ast, source String, at Int, name String) String? {
 }
 
 // The annotation of parameter `name` of the function declared around `at`.
-export fn param_type_text(ast Ast, source String, at Int, name String) String? {
+export fn param_type_text(ast &Ast, source &String, at Int, name &String) String? {
 	for top in ast.decls {
 		decl := function_around(ast, top, at)
 		if decl == AST_NONE { continue }
@@ -154,7 +154,7 @@ export fn param_type_text(ast Ast, source String, at Int, name String) String? {
 
 // The type of the payload field `name` of a case of enum `decl`, written at `at`: the
 // first field of that name whose type follows it.
-fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String {
+fn payload_type(ast &Ast, source &String, decl UInt32, at Int, name &String) String {
 	ex := ast.rhs(decl).to_int()
 	var cursor = ex + 2
 	var best = ""
@@ -188,7 +188,7 @@ fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String
 // The hover of the field or enum case declared at `at`: `name Type` or `Case Enum`,
 // with the comment above it.
 export fn member_declaration_text(
-	source String, ast Ast, at Int, name String, is_case Bool
+	source &String, ast &Ast, at Int, name &String, is_case Bool
 ) String? {
 	for decl in ast.decls {
 		span := ast.span(decl)
@@ -238,7 +238,7 @@ export type ImportTarget {
 }
 
 export fn import_target(
-	path, source String, overlay Map[String, String], ast Ast, at Int
+	path, source &String, overlay &Map[String, String], ast &Ast, at Int
 ) ImportTarget? {
 	var spec = ""
 	var orig = ""
@@ -285,7 +285,7 @@ export fn import_target(
 
 // The declaration an imported name comes from, shown as in its own module.
 fn import_text(
-	path, source String, overlay Map[String, String], ast Ast, at Int
+	path, source &String, overlay &Map[String, String], ast &Ast, at Int
 ) String? {
 	target := import_target(path, source, overlay, ast, at)
 	if target == null { return null }
@@ -329,7 +329,7 @@ export type Checked {
 	file UInt32
 }
 
-export fn checked(path String, overlay Map[String, String]) Checked? {
+export fn checked(path &String, overlay &Map[String, String]) Checked? {
 	loaded := load_project_overlay(path, overlay)
 	if loaded.is_error() { return null }
 
@@ -346,7 +346,7 @@ export fn checked(path String, overlay Map[String, String]) Checked? {
 // The type of lambda parameter `name` written at `at`. The checker inlines a lambda
 // into the function around it, so its parameter is one of that function's locals; with
 // several locals of the name, the type is shown only when they all agree.
-fn lambda_param_text(done Checked, at Int, name String) String? {
+fn lambda_param_text(done &Checked, at Int, name &String) String? {
 	hir := done.hir
 	var found String? = null
 
@@ -373,7 +373,7 @@ fn lambda_param_text(done Checked, at Int, name String) String? {
 
 // The type of the variable of the `for` statement written at `at`, from the locals of
 // the function around it.
-fn loop_type_text(done Checked, at Int) String? {
+fn loop_type_text(done &Checked, at Int) String? {
 	hir := done.hir
 	var best = 0
 
@@ -408,7 +408,7 @@ fn loop_type_text(done Checked, at Int) String? {
 
 // The type of the name `name` bound by a pattern of a `match` written at `at`
 // (`Circle(radius) => ...`): the arm whose body follows it.
-fn pattern_type_text(done Checked, at Int, name String) String? {
+fn pattern_type_text(done &Checked, at Int, name &String) String? {
 	hir := done.hir
 	var found String? = null
 	var nearest = -1
@@ -456,7 +456,7 @@ fn pattern_type_text(done Checked, at Int, name String) String? {
 }
 
 // The type of the local declared at `at`, from its definition in the checked project.
-fn local_type_text(done Checked, at Int) String? {
+fn local_type_text(done &Checked, at Int) String? {
 	hir := done.hir
 
 	for id in 1..hir.tags.length() {
@@ -475,7 +475,9 @@ fn local_type_text(done Checked, at Int) String? {
 
 // The type shown for a parameter or local: its annotation, else what the checker gave
 // it.
-export fn binding_type(done Checked?, ast Ast, source String, hit Occurrence) String? {
+export fn binding_type(
+	done &Checked?, ast &Ast, source &String, hit &Occurrence
+) String? {
 	if hit.kind == OCC_PARAM {
 		shown := param_type_text(ast, source, hit.def_start, hit.name)
 		if shown != null or done == null { return shown }
@@ -497,7 +499,7 @@ export fn binding_type(done Checked?, ast Ast, source String, hit Occurrence) St
 	return loop_type_text(done, hit.def_start)
 }
 
-fn occurrence_at(found List[Occurrence], offset Int) Occurrence? {
+fn occurrence_at(found &List[Occurrence], offset Int) Occurrence? {
 	for item in found {
 		if item.start <= offset and offset <= item.end { return item.clone() }
 	}
@@ -505,13 +507,13 @@ fn occurrence_at(found List[Occurrence], offset Int) Occurrence? {
 }
 
 // A bound's name; the parser measures it up to the `&` that follows (#7598).
-fn bound_name(text String) String {
+fn bound_name(text &String) String {
 	if not text.ends_with("&") { return text.clone() }
 	return text.slice(0, text.length() - 1).trim().clone()
 }
 
 // The bounds written for each type parameter of the declaration around `at`.
-fn bounds_around(ast Ast, source String, at Int) Map[String, List[String]] {
+fn bounds_around(ast &Ast, source &String, at Int) Map[String, List[String]] {
 	var found = Map[String, List[String]]()
 
 	for decl in ast.decls {
@@ -531,7 +533,7 @@ fn bounds_around(ast Ast, source String, at Int) Map[String, List[String]] {
 // The method `hit` of a type variable, as `name fn(P) R` of the interface that bounds
 // it.
 fn bound_text(
-	done Checked, std StdIndex, ast Ast, source String, hit MemberHit
+	done &Checked, std &StdIndex, ast &Ast, source &String, hit &MemberHit
 ) String? {
 	ty := member_receiver(done.hir, done.file, ast, hit)
 	if ty == null { return null }
@@ -557,7 +559,7 @@ fn bound_text(
 }
 
 // `fn(P) R` of member `name` of the interface `bound` declared in `text`.
-fn interface_signature(text, bound, name String) String? {
+fn interface_signature(text, bound, name &String) String? {
 	ast := parse(0, text)
 
 	for decl in ast.decls {
@@ -581,7 +583,8 @@ fn interface_signature(text, bound, name String) String? {
 }
 
 fn member_hover(
-	path, source String, overlay Map[String, String], ast Ast, std StdIndex, offset Int
+	path, source &String, overlay &Map[String, String], ast &Ast, std &StdIndex,
+	offset Int
 ) String {
 	hit := member_at(ast, source, offset)
 	if hit == null { return "null" }
@@ -600,7 +603,7 @@ fn member_hover(
 
 // The declaration of a built-in type or prelude function, which the bundled modules
 // give.
-fn std_type_text(std StdIndex, name String) String? {
+fn std_type_text(std &StdIndex, name &String) String? {
 	site := std.methods.get(f"type {name}")
 	if site != null { return site_declaration(site, name) }
 
@@ -618,7 +621,7 @@ fn std_type_text(std StdIndex, name String) String? {
 
 // The `name Type` of the top-level constant whose name starts at `at`: its annotation,
 // else the type of its checked initialiser (a plain integer constant is an `Int`).
-fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
+fn constant_text(done &Checked?, source &String, ast &Ast, at Int) String? {
 	for decl in ast.decls {
 		span := ast.span(decl)
 		if ast.tag(decl) != NK_CONST_DECL or at < span.start.to_int() { continue }
@@ -644,7 +647,9 @@ fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
 }
 
 // The declaration at `at` of this document, with the effects of a function.
-fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) String? {
+fn own_text(
+	path, source &String, overlay &Map[String, String], ast &Ast, at Int
+) String? {
 	text := declaration_text(source, ast, at)
 
 	if text == null {
@@ -663,7 +668,7 @@ fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) S
 }
 
 // A function every program loads (`print`), called without a declaration of its own.
-fn prelude_hover(source String, std StdIndex, offset Int) String {
+fn prelude_hover(source &String, std &StdIndex, offset Int) String {
 	tokens := lex(0, source).tokens
 
 	for i in 0..tokens.kinds.length() {
@@ -683,7 +688,8 @@ fn prelude_hover(source String, std StdIndex, offset Int) String {
 
 // The `textDocument/hover` result.
 export fn hover(
-	path, source String, overlay Map[String, String], std StdIndex, position Position
+	path, source &String, overlay &Map[String, String], std &StdIndex,
+	position &Position
 ) String {
 	offset := offset_at(source, position, true) or 0
 	ast := parse(0, source)
@@ -737,6 +743,6 @@ export fn hover(
 	return result_json(source, hit, f"```manuscript\n{hit.name} {shown or ""}\n```")
 }
 
-fn result_json(source String, hit Occurrence, text String) String {
+fn result_json(source &String, hit &Occurrence, text &String) String {
 	return hover_result(source, hit.start, hit.end, text)
 }

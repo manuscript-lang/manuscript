@@ -8,12 +8,12 @@ type Bag {
 	total UInt = 0
 }
 
-fn var Bag.set(move key String, value UInt) Void {
+fn var Bag.set(key String, value UInt) Void {
 	self.total += value
 	self.keys.append(key)
 }
 
-fn count_words(words List[String]) Map[String, UInt] {
+fn count_words(words &List[String]) Map[String, UInt] {
 	var counts = Map[String, UInt]()
 
 	for w in words {

@@ -10,7 +10,7 @@ export type LintFinding {
 }
 
 // A finding at `start` with the message of its rule.
-export fn lint_finding(code String, start UInt32, message String) LintFinding {
+export fn lint_finding(code &String, start UInt32, message &String) LintFinding {
 	return LintFinding(
 		code: code.clone(), message: message.clone(), start: start, end: start
 	)
@@ -18,7 +18,7 @@ export fn lint_finding(code String, start UInt32, message String) LintFinding {
 
 // A finding at `start` whose edit replaces source[from, to) with `replacement`.
 export fn lint_fix(
-	code String, start UInt32, message String, from, to UInt32, replacement String
+	code &String, start UInt32, message &String, from, to UInt32, replacement &String
 ) LintFinding {
 	return LintFinding(
 		code: code.clone(), message: message.clone(), start: start, end: start,

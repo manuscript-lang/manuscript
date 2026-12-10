@@ -64,7 +64,7 @@ test "builder length, clear, reserve, get, set and view" {
 	expect_equal(out.length(), 0)?
 }
 
-fn expect_null_text(value String?) Void! {
+fn expect_null_text(value &String?) Void! {
 	expect_true(value == null)?
 }
 // expect-exit: 0

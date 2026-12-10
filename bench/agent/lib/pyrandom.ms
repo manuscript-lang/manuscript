@@ -126,7 +126,7 @@ fn var Random.random() Float {
 // A uniformly chosen item, as `random.choice`. The index is bound before the
 // element is cloned because
 // `items[f()].clone()` evaluates `f()` twice (https://github.com/manuscript-lang/manuscript/issues/2161).
-fn var Random.choice(items List[String]) String {
+fn var Random.choice(items &List[String]) String {
 	at := self.below_index(items.length())
 	return items[at].clone()
 }
@@ -134,7 +134,7 @@ fn var Random.choice(items List[String]) String {
 // `k` distinct items in random order, as `random.sample` picks them from a population of at most 21 items
 // (CPython's pool method; larger populations use a different algorithm that is not
 // implemented here).
-fn var Random.sample(items List[String], k UInt) List[String] {
+fn var Random.sample(items &List[String], k UInt) List[String] {
 	n := items.length()
 	if n > 21 { panic("sample: only the pool method is implemented") }
 

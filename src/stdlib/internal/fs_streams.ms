@@ -31,7 +31,7 @@ type FileSink {
 	native NativeFile
 }
 
-fn var FileSink.write(move value Bytes) Void! {
+fn var FileSink.write(value Bytes) Void! {
 	return msstd_io_write_bytes(self.native, value)
 }
 
@@ -44,11 +44,11 @@ fn move FileSink.close() Void! {
 }
 
 // A stream of chunks read from the open file `native`; closing it closes the file.
-export fn fs_file_reader(move native NativeFile) ReadStream[Bytes] {
+export fn fs_file_reader(native NativeFile) ReadStream[Bytes] {
 	return ReadStream[Bytes](FileSource(native))
 }
 
 // A stream that writes to the open file `native`; flushing it syncs the file.
-export fn fs_file_writer(move native NativeFile) WriteStream[Bytes] {
+export fn fs_file_writer(native NativeFile) WriteStream[Bytes] {
 	return WriteStream[Bytes](FileSink(native))
 }

@@ -66,7 +66,7 @@ type Token {
 }
 
 // Whether the two bytes at `at` are `first` then `second`.
-fn pair(bytes Bytes, at UInt, first, second UInt8) Bool {
+fn pair(bytes &Bytes, at UInt, first, second UInt8) Bool {
 	return (
 		at + 1 < bytes.length() and bytes.get(at) == first
 		and bytes.get(at + 1) == second
@@ -74,7 +74,7 @@ fn pair(bytes Bytes, at UInt, first, second UInt8) Bool {
 }
 
 // The index after the text literal that opens at `at`.
-fn string_end(bytes Bytes, at UInt) UInt {
+fn string_end(bytes &Bytes, at UInt) UInt {
 	var end = at + 1
 
 	while end < bytes.length() and bytes.get(end) != 34 {
@@ -84,7 +84,7 @@ fn string_end(bytes Bytes, at UInt) UInt {
 	return end + 1
 }
 
-fn word_end(bytes Bytes, at UInt) UInt {
+fn word_end(bytes &Bytes, at UInt) UInt {
 	var end = at
 	while end < bytes.length() and is_word_byte(bytes.get(end)) { end += 1 }
 	return end
@@ -92,7 +92,7 @@ fn word_end(bytes Bytes, at UInt) UInt {
 
 // The token at `at`: a word (a name unless it starts with a digit), a comment, a text
 // literal, or one other byte. `in_block` says whether a block comment is open after it.
-fn next_token(bytes Bytes, at UInt, in_block Bool) Token {
+fn next_token(bytes &Bytes, at UInt, in_block Bool) Token {
 	if in_block {
 		closes := pair(bytes, at, 42, 47)
 		var width UInt = 1
@@ -118,7 +118,7 @@ fn next_token(bytes Bytes, at UInt, in_block Bool) Token {
 
 // Whether `word`, ending at `end`, is a name: not a keyword, and not the `f` or `r` of
 // a prefixed text literal.
-fn is_name(word String, bytes Bytes, end UInt) Bool {
+fn is_name(word &String, bytes &Bytes, end UInt) Bool {
 	prefix := (
 		(word == "f" or word == "r") and end < bytes.length() and bytes.get(end) == 34
 	)
@@ -131,7 +131,7 @@ type Scan {
 }
 
 // The identifiers written in code on one line.
-fn line_probes(module, line String, number UInt, var scan Scan) List[Probe] {
+fn line_probes(module, line &String, number UInt, var scan Scan) List[Probe] {
 	var found = List[Probe]()
 	bytes := line.to_bytes()
 	if (0..bytes.length()).any(i => bytes.get(i) >= 128) { return found }
@@ -155,7 +155,7 @@ fn line_probes(module, line String, number UInt, var scan Scan) List[Probe] {
 }
 
 // The identifiers written in code, with comments and text literals skipped.
-fn probes_of(module, text String) List[Probe] {
+fn probes_of(module, text &String) List[Probe] {
 	var found = List[Probe]()
 	var scan = Scan(in_block: false, in_text: false)
 
@@ -174,7 +174,7 @@ fn probes_of(module, text String) List[Probe] {
 	return found
 }
 
-fn uri_of(module String) String {
+fn uri_of(module &String) String {
 	name := if module.starts_with("core/") {
 		module.slice(5, module.length())
 	} else {
@@ -183,7 +183,7 @@ fn uri_of(module String) String {
 	return f"manuscript-stdlib:///{name}"
 }
 
-fn request(id Int, method, uri String, probe Probe) String {
+fn request(id Int, method, uri &String, probe &Probe) String {
 	where := (
 		"{\"line\":" + f"{probe.line}" + ",\"character\":" + f"{probe.column}" + "}"
 	)
@@ -201,7 +201,7 @@ fn request(id Int, method, uri String, probe Probe) String {
 }
 
 // The id of a reply, when it is a number.
-fn reply_id(doc JsonValue) Int? {
+fn reply_id(doc &JsonValue) Int? {
 	id := doc.get("id")
 	if id == null { return null }
 
@@ -209,7 +209,7 @@ fn reply_id(doc JsonValue) Int? {
 }
 
 // The replies the server wrote, by request id.
-fn replies_of(output Bytes) Map[Int, JsonValue] {
+fn replies_of(output &Bytes) Map[Int, JsonValue] {
 	var replies = Map[Int, JsonValue]()
 
 	for doc in json_frames(output) {
@@ -221,7 +221,7 @@ fn replies_of(output Bytes) Map[Int, JsonValue] {
 }
 
 // The lines of the bundled module `module`, empty when it cannot be read.
-fn source_lines(root, module String) List[String] {
+fn source_lines(root, module &String) List[String] {
 	for path in [f"{root}/src/stdlib/{module}", f"{root}/src/stdlib/core/{module}"] {
 		bytes := read_file(path).wait()
 		if bytes.is_error() { continue }
@@ -234,7 +234,7 @@ fn source_lines(root, module String) List[String] {
 
 // The text of line `at` of the bundled module a `manuscript-stdlib:` URI names; the
 // module is read once.
-fn line_of(root, uri String, at UInt, var sources Map[String, List[String]]) String {
+fn line_of(root, uri &String, at UInt, var sources Map[String, List[String]]) String {
 	module := uri.replace("manuscript-stdlib:///", "")
 	if sources.get(module) == null {
 		sources.add(module.clone(), source_lines(root, module.clone()))
@@ -246,7 +246,7 @@ fn line_of(root, uri String, at UInt, var sources Map[String, List[String]]) Str
 	return found[at].clone()
 }
 
-fn modules(root String) List[String] {
+fn modules(root &String) List[String] {
 	named := arguments().map(argument => argument.clone())
 	if not named.is_empty() { return named }
 
@@ -255,7 +255,7 @@ fn modules(root String) List[String] {
 }
 
 // The number at `path` below `node`, when there is one.
-fn number_in(node JsonValue, path List[String]) Int? {
+fn number_in(node &JsonValue, path &List[String]) Int? {
 	found := node.get_in(path)
 	if found == null { return null }
 
@@ -274,7 +274,7 @@ fn unsigned(value Int) UInt {
 }
 
 fn landing_of(
-	target JsonValue, root String, var sources Map[String, List[String]]
+	target &JsonValue, root &String, var sources Map[String, List[String]]
 ) Landing? {
 	line := number_in(target, ["range", "start", "line"])
 	from := number_in(target, ["range", "start", "character"])
@@ -297,7 +297,7 @@ fn landing_of(
 
 // The `WRONG` reports of a definition reply: a jump that lands on other text.
 fn wrong_jumps(
-	probe Probe, jump JsonValue?, root String, var sources Map[String, List[String]]
+	probe &Probe, jump &JsonValue?, root &String, var sources Map[String, List[String]]
 ) List[String] {
 	var reports = List[String]()
 	if jump == null { return reports }
@@ -317,7 +317,7 @@ fn wrong_jumps(
 	return reports
 }
 
-fn has_hover(hover JsonValue?) Bool {
+fn has_hover(hover &JsonValue?) Bool {
 	if hover == null { return false }
 
 	result := hover.get("result")
@@ -326,7 +326,7 @@ fn has_hover(hover JsonValue?) Bool {
 
 // The LSP input: initialize, open every module, then a definition and a hover request
 // for every probe (ids 2, 3, 4, ... in order).
-fn lsp_input(root String, swept List[String], probes List[Probe]) String {
+fn lsp_input(root &String, swept &List[String], probes &List[Probe]) String {
 	var parts = List[String]()
 	parts.append(lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
@@ -354,7 +354,7 @@ fn lsp_input(root String, swept List[String], probes List[Probe]) String {
 
 // The probes of every module, whose lines are kept in `sources`.
 fn load_probes(
-	root String, swept List[String], var sources Map[String, List[String]]
+	root &String, swept &List[String], var sources Map[String, List[String]]
 ) List[Probe] {
 	var probes = List[Probe]()
 

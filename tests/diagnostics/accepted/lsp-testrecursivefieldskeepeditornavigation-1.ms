@@ -8,7 +8,7 @@ type Node {
 	next Node?
 }
 
-fn read(node Node) Int {
+fn read(node &Node) Int {
 	return (node.next or panic("called get() on null")).value
 }
 // expect-exit: 0

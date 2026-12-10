@@ -12,7 +12,7 @@ import (
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.system.read
-fn std_diag_lines(src String) List[String] {
+fn std_diag_lines(src &String) List[String] {
 	hir := check_source_with_std(src)
 	return hir.diags.map(d => f"{d.code}: {d.message}")
 }

@@ -69,7 +69,7 @@ type WebSocketSink {
 
 // Sends one message. A text payload that is not valid UTF-8 returns EBADMSG, and a
 // payload over `max_message_bytes` returns EOVERFLOW.
-fn var WebSocketSink.write(move value WebSocketMessage) Void! {
+fn var WebSocketSink.write(value WebSocketMessage) Void! {
 	match value.kind {
 		Text => return ws_session_send(self.native, value.data, true)
 		Binary => return ws_session_send(self.native, value.data, false)
@@ -107,7 +107,7 @@ fn move WebSocket.close() Void! {
 }
 
 // Wraps a native WebSocket into a `WebSocket`.
-export fn web_socket_from(move native NativeWebSocket) WebSocket {
+export fn web_socket_from(native NativeWebSocket) WebSocket {
 	subprotocol := ws_session_subprotocol(native)
 	decoder := ws_decoder_new(native)
 	other := ws_session_share(native)

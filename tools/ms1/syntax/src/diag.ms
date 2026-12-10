@@ -33,19 +33,19 @@ CONTEXT_BEFORE Int := 60
 WINDOW Int := 160
 MARK_LIMIT Int := 80
 
-export fn normalize_diag_phase(phase String) String {
+export fn normalize_diag_phase(phase &String) String {
 	if phase == "ownership" { return "type" }
 	return phase.clone()
 }
 
-fn before_sep(text, sep String) String {
+fn before_sep(text, sep &String) String {
 	at := text.index_of(sep)
 	if at == null { return text.clone() }
 
 	return text.slice(0, at)
 }
 
-fn parse_code(cause String) String {
+fn parse_code(cause &String) String {
 	if cause.starts_with("string-literal match patterns") { return "MS1000" }
 	if cause.contains("indent") or cause.contains("suite") or cause.contains("tabs") {
 		return "MS1002"
@@ -60,7 +60,7 @@ fn parse_code(cause String) String {
 	return "MS1000"
 }
 
-fn resolution_code(cause String) String {
+fn resolution_code(cause &String) String {
 	if cause.starts_with("redundant prelude import ") { return "MS2003" }
 	if (
 		cause.contains("module") or cause.contains("import") or cause.contains("path")
@@ -86,14 +86,14 @@ fn type_rules() List[TypeRule] {
 	]
 }
 
-fn type_code(cause String) String {
+fn type_code(cause &String) String {
 	for rule in type_rules() {
 		if cause.contains(rule.needle) { return rule.code.clone() }
 	}
 	return "MS3000"
 }
 
-export fn classify_diag(phase, message String) String {
+export fn classify_diag(phase, message &String) String {
 	cause := before_sep(before_sep(message, "; "), " (in ")
 	norm := normalize_diag_phase(phase)
 	if norm == "parse" { return parse_code(cause) }
@@ -297,7 +297,7 @@ fn subcode_rules() List[SubcodeRule] {
 	]
 }
 
-export fn classify_subcode(family, message String) String? {
+export fn classify_subcode(family, message &String) String? {
 	cause := before_sep(message, "; ")
 	for rule in subcode_rules() {
 		if rule.family == family and cause.contains(rule.needle) {
@@ -307,7 +307,7 @@ export fn classify_subcode(family, message String) String? {
 	return null
 }
 
-export fn explain_diag_code(code String) DiagCodeInfo? {
+export fn explain_diag_code(code &String) DiagCodeInfo? {
 	want := code.lower()
 	for info in diag_code_table() {
 		if info.code.lower() == want { return info }
@@ -322,7 +322,7 @@ export fn explain_diag_code(code String) DiagCodeInfo? {
 	return null
 }
 
-export fn build_line_table(source String) LineTable {
+export fn build_line_table(source &String) LineTable {
 	var starts = List[UInt32]()
 	starts.append(0)
 
@@ -393,7 +393,7 @@ fn LineTable.line_text(line Int) String {
 	return self.source.slice(start, stop)
 }
 
-fn decode_utf8(bytes Bytes, at Int) Utf8Rune {
+fn decode_utf8(bytes &Bytes, at Int) Utf8Rune {
 	n := bytes.length()
 	if at >= n { return Utf8Rune(0xFFFD, 1) }
 
@@ -441,7 +441,7 @@ fn decode_utf8(bytes Bytes, at Int) Utf8Rune {
 	return Utf8Rune(0xFFFD, 1)
 }
 
-fn byte_index(line String, column Int) Int {
+fn byte_index(line &String, column Int) Int {
 	target := if column <= 0 { 0 } else { column - 1 }
 	bytes := line.view_bytes()
 	var columns = 0
@@ -481,7 +481,7 @@ fn cell_width(c Int) Int {
 	return if wide { 2 } else { 1 }
 }
 
-fn text_width(text String) Int {
+fn text_width(text &String) Int {
 	bytes := text.view_bytes()
 	var width = 0
 	var at = 0
@@ -505,7 +505,7 @@ fn control_picture(c Int) String {
 	return "\u{FFFD}"
 }
 
-fn expand_line(line String) String {
+fn expand_line(line &String) String {
 	bytes := line.view_bytes()
 	var out = List[String]()
 	var at = 0
@@ -532,7 +532,7 @@ fn expand_line(line String) String {
 	return out.join("")
 }
 
-fn repeat_char(ch String, count Int) String {
+fn repeat_char(ch &String, count Int) String {
 	if count <= 0 { return "" }
 	return (0..count).map(_i => ch.clone()).join("")
 }
@@ -543,7 +543,7 @@ type CellWindow {
 	reached_end Bool
 }
 
-fn slice_cells(text String, first, limit Int) CellWindow {
+fn slice_cells(text &String, first, limit Int) CellWindow {
 	bytes := text.view_bytes()
 	var cells = 0
 	var at = 0
@@ -570,7 +570,7 @@ fn slice_cells(text String, first, limit Int) CellWindow {
 	return CellWindow(text: out.join(""), from: from, reached_end: at >= bytes.length())
 }
 
-export fn render_snippet(table LineTable, start, end LineCol, has_end Bool) String {
+export fn render_snippet(table &LineTable, start, end &LineCol, has_end Bool) String {
 	if start.line < 1 or start.line > table.starts.length() { return "" }
 
 	line := table.line_text(start.line)

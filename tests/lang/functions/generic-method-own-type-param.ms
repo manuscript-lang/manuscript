@@ -6,7 +6,7 @@ type Counter {
 	hits Int
 }
 
-fn var Counter.rotate[T](move values List[T]) List[T] {
+fn var Counter.rotate[T](values List[T]) List[T] {
 	var out = values
 	var index = out.length() - 1
 
@@ -19,7 +19,7 @@ fn var Counter.rotate[T](move values List[T]) List[T] {
 	return out
 }
 
-fn Counter.size_of[T](values List[T]) UInt {
+fn Counter.size_of[T](values &List[T]) UInt {
 	return values.length()
 }
 

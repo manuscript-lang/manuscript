@@ -7,20 +7,20 @@ import (
 	Duration, parse_duration from "@std/time.ms",
 )
 
-fn read_number(data Bytes) UInt64! {
+fn read_number(data &Bytes) UInt64! {
 	decoded := data.uvarint(0).map_error(cause => wrap_error("read number", cause))?
 	return ok(decoded.value)
 }
 
-fn read_duration(text String) Duration! {
+fn read_duration(text &String) Duration! {
 	return parse_duration(text).map_error(cause => wrap_error("read duration", cause))
 }
 
-fn read_prefixed(text String) String! {
+fn read_prefixed(text &String) String! {
 	return ok_or(text.cut_prefix("name=").clone(), Error("missing prefix", kind: "ENOENT"))
 }
 
-fn sorted_index(values List[UInt], target UInt) UInt! {
+fn sorted_index(values &List[UInt], target UInt) UInt! {
 	position := values.binary_search(target)
 	if not position.found {
 		return error(Error("missing key", kind: "ENOENT", details: {"key": target.to_string()}))

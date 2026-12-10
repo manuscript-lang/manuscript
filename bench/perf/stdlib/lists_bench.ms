@@ -6,7 +6,7 @@ import (
 
 // Index of the greatest key; `key` is a known lambda at every call site (see
 // design/proposals/specialize-closure-args.md).
-fn best_index(points List[Point], key fn(Point) Int) UInt {
+fn best_index(points &List[Point], key fn(&Point) Int) UInt {
 	var best UInt = 0
 	var best_key = key(points.get_or(0, Point(x: 0, y: 0)))
 
@@ -22,7 +22,7 @@ fn best_index(points List[Point], key fn(Point) Int) UInt {
 	return best
 }
 
-fn best_index_loop(points List[Point], scale Int) UInt {
+fn best_index_loop(points &List[Point], scale Int) UInt {
 	var best UInt = 0
 	var best_key = points.get_or(0, Point(x: 0, y: 0)).y * scale
 
@@ -118,7 +118,7 @@ fn make_fixture() BenchData {
 }
 
 bench "list.callable_key" per 100000 {
-	best_index(fixture.points, fn(p Point) Int => p.y * fixture.scale)
+	best_index(fixture.points, fn(p &Point) Int => p.y * fixture.scale)
 }
 
 bench "list.callable_key_loop" per 100000 {
@@ -223,7 +223,7 @@ bench "list.max_by" per 100 {
 	var n = 0
 
 	for i in 0..100 {
-		best := fixture.small_points.max_by(fn(p Point) Int => p.y)
+		best := fixture.small_points.max_by(fn(p &Point) Int => p.y)
 		if best != null { n += best.x }
 	}
 
@@ -248,7 +248,7 @@ bench "list.max_by_loop" per 100 {
 
 bench "list.records_map" per 100000 {
 	mapped := fixture.data_23.map(fn(x Int) Point => Point(x, x + 1))
-	mapped.fold(0, fn(acc Int, p Point) Int => acc + p.y)
+	mapped.fold(0, fn(acc Int, p &Point) Int => acc + p.y)
 }
 
 bench "list.repeated empty" {

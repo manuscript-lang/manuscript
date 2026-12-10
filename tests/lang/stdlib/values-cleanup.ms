@@ -17,7 +17,7 @@ type Key {
 	label String
 }
 
-fn Key.equals(other Key) Bool {
+fn Key.equals(other &Key) Bool {
 	return self.id == other.id
 }
 
@@ -35,13 +35,13 @@ fn move Resource.close() Void! {
 	void write_file(f"{self.dir}/{self.id}", f"{inner_closed}", true).wait()
 }
 
-fn leave(move dir String) Int {
+fn leave(dir String) Int {
 	_outer := Resource(dir.clone(), 1)
 	_inner := Resource(dir, 2)
 	return 42
 }
 
-fn propagate(result Int!) Int! {
+fn propagate(result &Int!) Int! {
 	found := result.clone()?
 	return ok(found + 1)
 }

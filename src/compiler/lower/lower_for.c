@@ -275,7 +275,7 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
     mir_b_def_var(&fn->b, src->width, used);
     return piece;
   }
-  if (!src->cursor) return fn_checked_emit2(fn, MOP_ListGet, src->has_var ? mir_b_use_var(&fn->b, src->var) : src->list, index, mir_imm_none(), src->elem);
+  if (!src->cursor) return fn_list_at(fn, false, src->has_var ? mir_b_use_var(&fn->b, src->var) : src->list, index, src->elem);
   mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 1), mir_b_binop(&fn->b, MOP_IAdd, index, one));
   return fn_emit2(fn, MOP_ListTake, mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 0), src->list_ty), index, mir_imm_none(), src->elem);
 }

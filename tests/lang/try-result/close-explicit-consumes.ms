@@ -40,7 +40,7 @@ fn relocked(second_fails Bool) Void! {
 	void g.close()
 }
 
-fn ok_of(r Void!) Bool {
+fn ok_of(r &Void!) Bool {
 	if _ := r {
 		return true
 	}

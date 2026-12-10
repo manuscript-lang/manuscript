@@ -31,13 +31,13 @@ test "inlined callbacks" {
 
 	evens := items.filter(fn(v Int) Bool => v % 2 == 0)
 	expect_true((evens.length() == 3))?
-	expect_true((points.filter(fn(p Point) Bool => p.x > 2).length() == 2))?
+	expect_true((points.filter(fn(p &Point) Bool => p.x > 2).length() == 2))?
 	expect_true((items.fold(initial: 0, step: fn(a Int, v Int) Int => a + v) == 10))?
 	expect_true(
 		(
 			items.fold(
 				initial: "",
-				step: fn(a String, v Int) String => (a + f"{v}")
+				step: fn(a &String, v Int) String => (a + f"{v}")
 			) == "01234"
 		)
 	)?
@@ -100,13 +100,13 @@ test "inlined callbacks" {
 // expect-formatted:
 // expect-formatted: \tevens := items.filter(fn(v Int) Bool => v % 2 == 0)
 // expect-formatted: \texpect_true((evens.length() == 3))?
-// expect-formatted: \texpect_true((points.filter(fn(p Point) Bool => p.x > 2).length() == 2))?
+// expect-formatted: \texpect_true((points.filter(fn(p &Point) Bool => p.x > 2).length() == 2))?
 // expect-formatted: \texpect_true((items.fold(initial: 0, step: fn(a, v Int) Int => a + v) == 10))?
 // expect-formatted: \texpect_true(
 // expect-formatted: \t\t(
 // expect-formatted: \t\t\titems.fold(
 // expect-formatted: \t\t\t\tinitial: "",
-// expect-formatted: \t\t\t\tstep: fn(a String, v Int) String => (a + f"{v}")
+// expect-formatted: \t\t\t\tstep: fn(a &String, v Int) String => (a + f"{v}")
 // expect-formatted: \t\t\t) == "01234"
 // expect-formatted: \t\t)
 // expect-formatted: \t)?

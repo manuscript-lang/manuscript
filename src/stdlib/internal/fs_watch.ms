@@ -29,7 +29,7 @@ type SnapEntry {
 }
 
 // Stats `path`; a path that vanished below the root yields null.
-fn snapshot_stat(path Bytes, depth UInt) NativeStat?! {
+fn snapshot_stat(path &Bytes, depth UInt) NativeStat?! {
 	res := msstd_fs_stat_raw(path, false)
 	if res.is_ok() { return ok(res.get()) }
 
@@ -39,7 +39,7 @@ fn snapshot_stat(path Bytes, depth UInt) NativeStat?! {
 	return error(res.err().clone())
 }
 
-fn snapshot_entry(path Bytes, raw NativeStat) SnapEntry {
+fn snapshot_entry(path &Bytes, raw &NativeStat) SnapEntry {
 	return SnapEntry(
 		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
 		nanos: raw.m_ns
@@ -47,7 +47,7 @@ fn snapshot_entry(path Bytes, raw NativeStat) SnapEntry {
 }
 
 fn snapshot_children(
-	path Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
+	path &Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
 ) Void! {
 	entries := msstd_fs_scandir_typed(path)?
 	for entry in entries {
@@ -56,7 +56,7 @@ fn snapshot_children(
 }
 
 fn snapshot_visit(
-	path Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
+	path &Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
 		return error(limit_exceeded())
@@ -74,7 +74,7 @@ fn snapshot_visit(
 	return snapshot_children(path, depth, recursive, max, snap)
 }
 
-fn snapshot_take(root String, recursive Bool, max UInt) List[SnapEntry]! {
+fn snapshot_take(root &String, recursive Bool, max UInt) List[SnapEntry]! {
 	var snap = List[SnapEntry]()
 	snapshot_visit(root.view_bytes(), 0, recursive, max, snap)?
 	if snap.length() > 1 {
@@ -83,18 +83,18 @@ fn snapshot_take(root String, recursive Bool, max UInt) List[SnapEntry]! {
 	return ok(snap)
 }
 
-fn same_snap(a, b SnapEntry) Bool {
+fn same_snap(a, b &SnapEntry) Bool {
 	return (
 		a.mode == b.mode and a.size == b.size and a.seconds == b.seconds
 		and a.nanos == b.nanos
 	)
 }
 
-fn push_event(var out List[FileEvent], path Bytes, kind String) Void {
+fn push_event(var out List[FileEvent], path &Bytes, kind &String) Void {
 	out.append(FileEvent(normalize(lossy_utf8(path)), kind.clone()))
 }
 
-fn snapshot_diff(before, now List[SnapEntry]) List[FileEvent] {
+fn snapshot_diff(before, now &List[SnapEntry]) List[FileEvent] {
 	var out = List[FileEvent]()
 	var i UInt = 0
 	var j UInt = 0
@@ -188,7 +188,7 @@ fn move PollWatchSource.close() Void! {
 }
 
 export fn fs_watch_poll(
-	path String, recursive Bool, interval Duration, max_entries UInt?
+	path &String, recursive Bool, interval &Duration, max_entries UInt?
 ) ReadStream[FileEvent]! {
 	ns := interval.to_nanoseconds()
 	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
@@ -215,7 +215,7 @@ fn watch_limits_valid(max_entries, max_events UInt?) Bool {
 	return max_events == null or (max_events > 0 and max_events <= WATCH_MAX_EVENTS)
 }
 
-fn watch_target_valid(path, overflow String) Bool {
+fn watch_target_valid(path, overflow &String) Bool {
 	if overflow != "error" and overflow != "ignore" and overflow != "rescan" {
 		return false
 	}
@@ -223,7 +223,7 @@ fn watch_target_valid(path, overflow String) Bool {
 }
 
 export fn fs_watch_native_checked(
-	path String, recursive Bool, max_entries, max_events UInt?, overflow String
+	path &String, recursive Bool, max_entries, max_events UInt?, overflow &String
 ) RawWatcher! {
 	if not watch_limits_valid(max_entries, max_events) { return error(invalid_input()) }
 	if not watch_target_valid(path, overflow) { return error(invalid_input()) }

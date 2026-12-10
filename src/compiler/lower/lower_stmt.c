@@ -75,7 +75,7 @@ static bool bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bo
     fn_unwind_exit(fn);
     mir_b_switch_to(&fn->b, good);
     for (uint32_t at = 0; at < pattern->u.list.len; at++) {
-      const MirValue elem = fn_checked_emit2(fn, MOP_ListGet, value, mir_b_iconst(&fn->b, (int64_t)at), mir_imm_none(), data->elem);
+      const MirValue elem = fn_list_at(fn, false, value, mir_b_iconst(&fn->b, (int64_t)at), data->elem);
       if (!bind_parts(fn, pattern->u.list.ptr[at], elem, false, NULL, reassignable, false, MS_TY_NONE)) return false;
     }
     return true;

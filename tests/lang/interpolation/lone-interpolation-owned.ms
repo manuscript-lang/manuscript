@@ -10,7 +10,7 @@ type Holder {
 	text String
 }
 
-fn quoted(t Titled) String {
+fn quoted(t &Titled) String {
 	return f"{t.title}"
 }
 

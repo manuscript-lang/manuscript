@@ -1,7 +1,7 @@
 // conform: tags=formatter,parser,strings,tier-core,try-result
 // conform: phase=parse
 // conform: origin=documentation/core-language/types/optionals.md:111
-fn port_number(text String) Int! {
+fn port_number(text &String) Int! {
 	port := text.parse_int().ok_or()?
 	return ok(port)
 }

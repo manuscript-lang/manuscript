@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn shown[T](value T) String {
+fn shown[T](value &T) String {
 	return value.to_string()
 }
 

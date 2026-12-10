@@ -22,7 +22,7 @@ type TeScan {
 	bad_status Int
 }
 
-fn bad_framing(has_te Bool, status Int, move reason String) H1Framing {
+fn bad_framing(has_te Bool, status Int, reason String) H1Framing {
 	return H1Framing(
 		ok: false, has_te: has_te, kind: H1_BODY_NONE, length: 0, bad_status: status,
 		bad_reason: reason
@@ -40,7 +40,7 @@ fn is_blank(b UInt8) Bool {
 	return b == 32 or b == 9
 }
 
-fn skip_blanks(hold bv Bytes, from, to UInt) UInt {
+fn skip_blanks(hold bv &Bytes, from, to UInt) UInt {
 	var i = from
 	while i < to and is_blank(bv[i]) {
 		i += 1
@@ -49,7 +49,7 @@ fn skip_blanks(hold bv Bytes, from, to UInt) UInt {
 }
 
 // The index of the next comma in `bv[from..to]`, or `to`.
-fn coding_stop(hold bv Bytes, from, to UInt) UInt {
+fn coding_stop(hold bv &Bytes, from, to UInt) UInt {
 	var i = from
 	while i < to and bv[i] != 44 {
 		i += 1
@@ -59,7 +59,7 @@ fn coding_stop(hold bv Bytes, from, to UInt) UInt {
 
 // Counts the comma-separated codings in one value; anything but `chunked` is 501
 // and an empty coding is 400.
-fn scan_te_value(hold bv Bytes, vo, vl UInt) TeScan {
+fn scan_te_value(hold bv &Bytes, vo, vl UInt) TeScan {
 	chunked := "chunked".view_bytes()
 	var tokens UInt = 0
 	var i = vo
@@ -84,7 +84,7 @@ fn scan_te_value(hold bv Bytes, vo, vl UInt) TeScan {
 	return TeScan(tokens: tokens, bad_status: 0)
 }
 
-fn frame_chunked(hold rh H1RawHdrs, minor Int, g UInt) H1Framing {
+fn frame_chunked(hold rh &H1RawHdrs, minor Int, g UInt) H1Framing {
 	if minor == 0 {
 		return bad_framing(true, 400, "HTTP/1.0 does not support Transfer-Encoding")
 	}
@@ -115,7 +115,7 @@ fn frame_chunked(hold rh H1RawHdrs, minor Int, g UInt) H1Framing {
 }
 
 // The decimal value of a `Content-Length` field, or `NO_POS` when it is not one.
-fn parse_length(hold bv Bytes, vo, vl UInt) UInt {
+fn parse_length(hold bv &Bytes, vo, vl UInt) UInt {
 	if vl == 0 { return NO_POS }
 
 	var val UInt = 0
@@ -135,7 +135,7 @@ fn parse_length(hold bv Bytes, vo, vl UInt) UInt {
 	return val
 }
 
-fn frame_length(hold rh H1RawHdrs, g UInt) H1Framing {
+fn frame_length(hold rh &H1RawHdrs, g UInt) H1Framing {
 	bv := rh.blob.view(0, rh.blob.length())
 	first := rh.groups[(g * 4) + 2]
 	count := rh.groups[(g * 4) + 3]
@@ -157,7 +157,7 @@ fn frame_length(hold rh H1RawHdrs, g UInt) H1Framing {
 	return framed(H1_BODY_LENGTH, parsed, false)
 }
 
-export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
+export fn h1_request_framing_raw(minor Int, hold rh &H1RawHdrs) H1Framing {
 	g_te := find_raw_group_exact(rh, "Transfer-Encoding".view_bytes())
 	g_cl := find_raw_group_exact(rh, "Content-Length".view_bytes())
 	if g_te != NO_POS and g_cl != NO_POS {

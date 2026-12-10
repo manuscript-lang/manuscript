@@ -161,7 +161,7 @@ import (
 	mir_scope_of from "@mir/mir.ms",
 )
 
-fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) Void {
+fn emit_thunk_return_zero(b UInt64, module &MirModule, ret_type, sret_p UInt32) Void {
 	empty List[UInt32] := []
 
 	if ret_type == MIR_TY_VOID {
@@ -180,7 +180,7 @@ fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) V
 }
 
 fn emit_iface_thunks(
-	b UInt64, module MirModule, dt ClDataTable, var rt ClRt, fn_ids List[UInt32]
+	b UInt64, module &MirModule, dt &ClDataTable, var rt ClRt, fn_ids &List[UInt32]
 ) String? {
 	empty List[UInt32] := []
 
@@ -445,7 +445,7 @@ fn emit_iface_thunks(
 	return null
 }
 
-fn compute_borrow_loads(f MirFunc) List[Bool] {
+fn compute_borrow_loads(f &MirFunc) List[Bool] {
 	n := f.ops.length()
 	var out = [false].repeated(n)
 	if n == 0 { return out }
@@ -536,8 +536,8 @@ fn compute_borrow_loads(f MirFunc) List[Bool] {
 }
 
 fn compute_sret_elision(
-	module MirModule, f MirFunc, readonly_params List[Bool], var sret_dst Map[Int, Int],
-	var skip_store Set[Int]
+	module &MirModule, f &MirFunc, readonly_params &List[Bool],
+	var sret_dst Map[Int, Int], var skip_store Set[Int]
 ) Void {
 	n := f.ops.length()
 	if n == 0 { return }
@@ -707,7 +707,7 @@ fn compute_sret_elision(
 }
 
 fn mark_ssa_use(
-	v, bi, pos, nb Int, cand_idx, cand_blk, cand_pos List[Int],
+	v, bi, pos, nb Int, cand_idx, cand_blk, cand_pos &List[Int],
 	var use_blks List[List[Int]], var use_max Map[Int, Int], var cross_block List[Bool]
 ) Void {
 	if v < 0 or v >= cand_idx.length() { return }
@@ -729,7 +729,7 @@ fn mark_ssa_use(
 }
 
 fn compute_ssa_slots(
-	b UInt64, module MirModule, f MirFunc, sret_dst Map[Int, Int]
+	b UInt64, module &MirModule, f &MirFunc, sret_dst &Map[Int, Int]
 ) Map[Int, UInt32] {
 	var out = Map[Int, UInt32]()
 	n := f.ops.length()
@@ -1103,9 +1103,9 @@ fn compute_ssa_slots(
 }
 
 fn emit_cl_func(
-	b UInt64, module MirModule, f MirFunc, f_idx Int, dt ClDataTable, var rt ClRt,
-	fn_ids List[UInt32], my_id UInt32, tables List[LineTable],
-	use_file_map Bool = false, file_map Map[Int, Int] = Map[Int, Int]()
+	b UInt64, module &MirModule, f &MirFunc, f_idx Int, dt &ClDataTable, var rt ClRt,
+	fn_ids &List[UInt32], my_id UInt32, tables &List[LineTable],
+	use_file_map Bool = false, file_map &Map[Int, Int] = Map[Int, Int]()
 ) String? {
 	ms_cl_fn_begin(b, my_id)
 
@@ -1305,13 +1305,13 @@ fn emit_cl_func(
 	return null
 }
 
-export fn emit_cranelift_object(library String, module MirModule) Bytes! => (
+export fn emit_cranelift_object(library &String, module &MirModule) Bytes! => (
 	emit_cranelift_object_with_debug(library, module, "", [], [])
 )
 
 export fn emit_cranelift_object_with_debug(
-	library String, module MirModule, dwarf_dir String, file_paths,
-	file_sources List[String]
+	library &String, module &MirModule, dwarf_dir &String, file_paths,
+	file_sources &List[String]
 ) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
@@ -1514,7 +1514,7 @@ export fn emit_cranelift_object_with_debug(
 
 // Loads the Cranelift shared library once on the calling thread so subsequent
 // parallel `emit_cl_cgu` workers share the loaded symbols without racing.
-export fn preload_cranelift(library String) Void! {
+export fn preload_cranelift(library &String) Void! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
 	}
@@ -1523,7 +1523,9 @@ export fn preload_cranelift(library String) Void! {
 // Emits the multi-CGU `__ms_common` object: exported descriptors, vtables, shape
 // tables, drop/copy/eq/hash glue, interface thunks, and the `main` / `ms_entry_thunk`
 // entry point.
-export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) Bytes! {
+export fn emit_cl_common_cgu(
+	library &String, module &MirModule, plan &MirCguPlan
+) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
 	}
@@ -1632,8 +1634,8 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 // exported canonical function symbols, and an exported `ms_tables_<cgu_id>` fault
 // table.
 export fn emit_cl_cgu(
-	library String, module MirModule, plan MirCguPlan, cgu_idx Int, dwarf_dir String,
-	file_paths, file_sources List[String]
+	library &String, module &MirModule, plan &MirCguPlan, cgu_idx Int,
+	dwarf_dir &String, file_paths, file_sources &List[String]
 ) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))

@@ -8,24 +8,24 @@ type Person {
 }
 
 type Extractor {
-	get fn(hold Person) &String
+	get fn(hold &Person) &String
 }
 
-fn apply(f fn(hold Person) &String, p Person) String {
+fn apply(f fn(hold &Person) &String, p &Person) String {
 	return f(p).clone()
 }
 
-fn apply_direct(f fn(hold Person) &String, hold p Person) &String {
+fn apply_direct(f fn(hold &Person) &String, hold p &Person) &String {
 	return f(p)
 }
 
-fn get_name(hold p Person) &String => p.name
+fn get_name(hold p &Person) &String => p.name
 
-fn apply_second(f fn(Int, hold Person) &String, n Int, hold p Person) &String {
+fn apply_second(f fn(Int, hold &Person) &String, n Int, hold p &Person) &String {
 	return f(n, p)
 }
 
-fn max_key[T, K Comparable & Clonable](items List[T], key fn(hold T) &K) K? {
+fn max_key[T, K Comparable & Clonable](items &List[T], key fn(hold &T) &K) K? {
 	if items.length() == 0 {
 		return null
 	}
@@ -41,11 +41,11 @@ fn max_key[T, K Comparable & Clonable](items List[T], key fn(hold T) &K) K? {
 
 test "function types carry hold and & for closures and named functions" {
 	p := Person(name: "alice", tag: "admin")
-	expect_equal(apply(fn(q Person) &String => q.name, p), "alice")?
+	expect_equal(apply(fn(q &Person) &String => q.name, p), "alice")?
 	expect_equal(apply(q => q.tag, p), "admin")?
 	expect_equal(apply(get_name, p), "alice")?
 	expect_equal(apply_direct(q => q.name, p), "alice")?
-	expect_equal(apply_second(fn(n Int, hold q Person) &String {
+	expect_equal(apply_second(fn(n Int, hold q &Person) &String {
 		if n > 0 {
 			return q.name
 		}

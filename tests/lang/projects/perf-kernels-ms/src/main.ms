@@ -17,7 +17,7 @@ enum Tree {
 	Node(left, right Tree)
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	_ignored := stdout().write(text.clone())
 }
 
@@ -109,13 +109,13 @@ fn advance(var bodies List[Body], steps Int) Float {
 	return e
 }
 
-fn cell(g Grid, x, y Int) Int {
+fn cell(g &Grid, x, y Int) Int {
 	wx := (x + g.width) % g.width
 	wy := (y + g.height) % g.height
 	return g.cells[wy * g.width + wx]
 }
 
-fn neighbors(g Grid, x, y Int) Int {
+fn neighbors(g &Grid, x, y Int) Int {
 	var n = 0
 	var dy = -1
 
@@ -135,7 +135,7 @@ fn neighbors(g Grid, x, y Int) Int {
 	return n
 }
 
-fn step(g Grid) Grid {
+fn step(g &Grid) Grid {
 	var next = List[Int]()
 	var y = 0
 
@@ -237,7 +237,7 @@ fn make(depth Int) Tree {
 	return Node(make(depth - 1), make(depth - 1))
 }
 
-fn check(t Tree) Int {
+fn check(t &Tree) Int {
 	match t {
 		Leaf => {
 			return 1
@@ -300,7 +300,7 @@ fn wordfreq(n Int) UInt {
 	return m.length()
 }
 
-fn timed(name String, run fn() Int) Void {
+fn timed(name &String, run fn() Int) Void {
 	t := monotonic()
 	r := run()
 	say(f"{name} {monotonic().difference(t).to_nanoseconds() / 1000} {r}\n")

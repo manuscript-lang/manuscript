@@ -13,7 +13,7 @@ fn Box[T].name() String {
 	return "box"
 }
 
-fn wrong(item Named) String {
+fn wrong(item &Named) String {
 	match item {
 		Box(value) => {
 			return value.name()

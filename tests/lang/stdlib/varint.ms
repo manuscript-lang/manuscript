@@ -17,7 +17,7 @@ fn signed(value Int) Bytes {
 	return out.build()
 }
 
-fn expect_varint_error(data Bytes, at UInt, expected Error) Void! {
+fn expect_varint_error(data &Bytes, at UInt, expected &Error) Void! {
 	unsigned_result := data.uvarint(at)
 	expect_true(unsigned_result.is_error())?
 	expect_equal(unsigned_result.err(), expected)?

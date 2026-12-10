@@ -7,19 +7,19 @@ type Named {
 	tags List[String]?
 }
 
-fn width(text String?) UInt {
+fn width(text &String?) UInt {
 	return (text or "none").length()
 }
 
-fn same(text String?, other String) Bool {
+fn same(text &String?, other &String) Bool {
 	return (text or "none") == other
 }
 
-fn count(items List[Int]?) UInt {
+fn count(items &List[Int]?) UInt {
 	return (items or [1, 2, 3]).length()
 }
 
-fn label(named Named) UInt {
+fn label(named &Named) UInt {
 	return (named.name or "anonymous").length() + (named.tags or ["a", "b"]).length()
 }
 

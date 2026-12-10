@@ -5,7 +5,7 @@ import (
 	DirectoryEntry, FileInfo, GlobOptions, PathEntry from "@std/os/fs.ms",
 
 	invalid_input, limit_exceeded from "@std/internal/errors.ms",
-	msstd_fs_canonicalize from "@std/internal/fs.ms",
+	fs_canonicalize from "@std/internal/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs_ops.ms",
 	FS_MAX_DEPTH,
 	LIMIT_UNBOUNDED,
@@ -36,7 +36,7 @@ type GlobPatternSpec {
 	beyond CompiledGlob? = null
 }
 
-fn without_dot_segments(pattern String) String {
+fn without_dot_segments(pattern &String) String {
 	var parts = List[String]()
 
 	for seg in pattern.split("/") {
@@ -49,7 +49,7 @@ fn without_dot_segments(pattern String) String {
 	return f"{leading}{parts.join("/")}"
 }
 
-fn compile_pattern_one(pattern String) GlobPatternSpec! {
+fn compile_pattern_one(pattern &String) GlobPatternSpec! {
 	if has_nul_text(pattern) or pattern.view_bytes().decode_utf8() == null {
 		return error(invalid_input())
 	}
@@ -66,7 +66,7 @@ fn compile_pattern_one(pattern String) GlobPatternSpec! {
 	))
 }
 
-fn compile_pattern_list(patterns List[String]) List[GlobPatternSpec]! {
+fn compile_pattern_list(patterns &List[String]) List[GlobPatternSpec]! {
 	var specs = List[GlobPatternSpec]()
 	for p in patterns {
 		specs.append(compile_pattern_one(p)?)
@@ -75,7 +75,7 @@ fn compile_pattern_list(patterns List[String]) List[GlobPatternSpec]! {
 }
 
 fn pattern_hit(
-	spec GlobPatternSpec, rel_val, abs_val String, names_directory Bool
+	spec &GlobPatternSpec, rel_val, abs_val &String, names_directory Bool
 ) Bool! {
 	if spec.directories_only and not names_directory { return ok(false) }
 
@@ -87,7 +87,7 @@ fn pattern_hit(
 }
 
 fn any_hit(
-	specs List[GlobPatternSpec], rel_val, abs_val String, names_directory,
+	specs &List[GlobPatternSpec], rel_val, abs_val &String, names_directory,
 	skip_relative Bool
 ) Bool! {
 	for spec in specs {
@@ -98,7 +98,7 @@ fn any_hit(
 	return ok(false)
 }
 
-fn has_glob_character(part String) Bool {
+fn has_glob_character(part &String) Bool {
 	raw := part.view_bytes()
 	table := GLOB_CHARACTERS.view_bytes()
 	var i UInt = 0
@@ -112,7 +112,7 @@ fn has_glob_character(part String) Bool {
 	return false
 }
 
-fn pattern_base(root Bytes, pattern String) Bytes {
+fn pattern_base(root &Bytes, pattern &String) Bytes {
 	windows := path_host_windows()
 	pat_bytes := pattern.view_bytes()
 	var base = root.clone()
@@ -140,7 +140,7 @@ fn pattern_base(root Bytes, pattern String) Bytes {
 	return base
 }
 
-fn collect_starts(root Bytes, patterns List[String]) List[Bytes] {
+fn collect_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 	var starts = [root.clone()]
 	norm_root := bytes_clean(root)
 
@@ -170,11 +170,11 @@ fn compare_counts(a, b UInt) Int {
 	return 0
 }
 
-fn select_starts(root Bytes, patterns List[String]) List[Bytes] {
+fn select_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 	var all = collect_starts(root, patterns)
 
 	all.sort(
-		fn(a, b Bytes) Int {
+		fn(a, b &Bytes) Int {
 			if a.length() != b.length() {
 				return compare_counts(a.length(), b.length())
 			} return compare_bytes(a, b)
@@ -204,18 +204,18 @@ type GlobFound {
 	order UInt
 }
 
-fn is_target_directory(path Bytes) Bool {
+fn is_target_directory(path &Bytes) Bool {
 	st := fs_stat(path, true)
 	if info := st { return info.is_directory() }
 
 	return false
 }
 
-fn names_directory(path Bytes, info FileInfo) Bool {
+fn names_directory(path &Bytes, info &FileInfo) Bool {
 	return info.is_directory() or (info.is_symlink() and is_target_directory(path))
 }
 
-fn glob_entry(path Bytes, move rel String, info FileInfo) PathEntry {
+fn glob_entry(path &Bytes, rel String, info &FileInfo) PathEntry {
 	return PathEntry(
 		path: rel,
 		entry: DirectoryEntry(
@@ -225,14 +225,14 @@ fn glob_entry(path Bytes, move rel String, info FileInfo) PathEntry {
 	)
 }
 
-fn call_exclude(exclude (fn(PathEntry) Bool)?, entry PathEntry) Bool {
+fn call_exclude(exclude &(fn(&PathEntry) Bool)?, entry &PathEntry) Bool {
 	if exclude == null { return false }
 	return exclude(entry.clone())
 }
 
 // Whether the walk descends into `path`: a directory, or a symlink to one when
 // links are followed. A dangling or looping link is not entered.
-fn should_enter(path Bytes, info FileInfo, follow_links Bool) Bool! {
+fn should_enter(path &Bytes, info &FileInfo, follow_links Bool) Bool! {
 	if not (info.is_symlink() and follow_links) { return ok(info.is_directory()) }
 
 	target := fs_stat(path, true)
@@ -255,9 +255,9 @@ type GlobWalk {
 }
 
 fn var GlobWalk.walk_children(
-	path Bytes,
+	path &Bytes,
 	depth UInt,
-	exclude (fn(PathEntry) Bool)?,
+	exclude &(fn(&PathEntry) Bool)?,
 ) Void! {
 	children := fs_scandir_names(path)?
 
@@ -268,11 +268,11 @@ fn var GlobWalk.walk_children(
 }
 
 fn var GlobWalk.enter_directory(
-	path Bytes,
+	path &Bytes,
 	depth UInt,
-	exclude (fn(PathEntry) Bool)?,
+	exclude &(fn(&PathEntry) Bool)?,
 ) Void! {
-	canon := msstd_fs_canonicalize(path)?
+	canon := fs_canonicalize(path)?
 	if self.ancestors.contains(canon) { return ok() }
 
 	self.ancestors.append(canon)
@@ -282,7 +282,7 @@ fn var GlobWalk.enter_directory(
 	return res
 }
 
-fn var GlobWalk.add_found(move entry PathEntry) Void! {
+fn var GlobWalk.add_found(entry PathEntry) Void! {
 	if self.found.length() >= self.max_results { return error(limit_exceeded()) }
 
 	order := self.found.length()
@@ -292,9 +292,9 @@ fn var GlobWalk.add_found(move entry PathEntry) Void! {
 // Matches `path` against the patterns and records it when selected. Returns
 // whether the entry is excluded, in which case the walk does not descend.
 fn var GlobWalk.record_path(
-	path Bytes,
-	info FileInfo,
-	exclude (fn(PathEntry) Bool)?,
+	path &Bytes,
+	info &FileInfo,
+	exclude &(fn(&PathEntry) Bool)?,
 ) Bool! {
 	rel := lossy_utf8(fs_relative_bytes(self.root, path))
 	abs := lossy_utf8(bytes_to_slashes(path))
@@ -310,9 +310,9 @@ fn var GlobWalk.record_path(
 }
 
 fn var GlobWalk.visit_path(
-	path Bytes,
+	path &Bytes,
 	depth UInt,
-	exclude (fn(PathEntry) Bool)?,
+	exclude &(fn(&PathEntry) Bool)?,
 ) Void! {
 	if self.remaining == 0 or depth > FS_MAX_DEPTH {
 		return error(limit_exceeded())
@@ -327,7 +327,7 @@ fn var GlobWalk.visit_path(
 	return self.enter_directory(path, depth, exclude)
 }
 
-fn var GlobWalk.visit_start(start Bytes, exclude (fn(PathEntry) Bool)?) Void! {
+fn var GlobWalk.visit_start(start &Bytes, exclude &(fn(&PathEntry) Bool)?) Void! {
 	res := self.visit_path(start, 0, exclude)
 	if res.is_ok() { return ok() }
 
@@ -340,7 +340,7 @@ fn var GlobWalk.visit_start(start Bytes, exclude (fn(PathEntry) Bool)?) Void! {
 // The found entries ordered by path, keeping the first of any duplicate path.
 fn var GlobWalk.sorted_entries() List[PathEntry] {
 	self.found.sort(
-		fn(a, b GlobFound) Int {
+		fn(a, b &GlobFound) Int {
 			c := a.entry.path.compare(b.entry.path)
 			if c != 0 { return c } return compare_counts(a.order, b.order)
 		}
@@ -362,9 +362,9 @@ fn var GlobWalk.sorted_entries() List[PathEntry] {
 }
 
 fn run_glob_walk(
-	path String,
-	options GlobOptions,
-	exclude (fn(PathEntry) Bool)?,
+	path &String,
+	options &GlobOptions,
+	exclude &(fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
 	max_entries := options.max_entries or LIMIT_UNBOUNDED
 	max_results := options.max_results or LIMIT_UNBOUNDED
@@ -386,9 +386,9 @@ fn run_glob_walk(
 
 // Walks `path` returning sorted `PathEntry` matches for `options` and `exclude`.
 export fn fs_glob_entries(
-	path String,
-	options GlobOptions,
-	move exclude (fn(PathEntry) Bool)?,
+	path &String,
+	options &GlobOptions,
+	exclude (fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
 	res := run_glob_walk(path, options, exclude)
 	if res.is_ok() { return res }

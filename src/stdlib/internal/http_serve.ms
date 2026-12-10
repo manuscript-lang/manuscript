@@ -59,7 +59,7 @@ fn is_zero(v UInt?) Bool {
 }
 
 // The nanoseconds of an optional duration: -1 when absent, -2 when below `floor`.
-fn duration_ns(d Duration?, floor Int) Int {
+fn duration_ns(d &Duration?, floor Int) Int {
 	if d == null { return -1 }
 
 	ns := d.to_nanoseconds()
@@ -68,7 +68,7 @@ fn duration_ns(d Duration?, floor Int) Int {
 	return ns
 }
 
-fn check_config(config ServeConfig) Void! {
+fn check_config(config &ServeConfig) Void! {
 	if is_zero(config.max_requests) or is_zero(config.max_header_bytes) {
 		return error(invalid_input())
 	}
@@ -79,7 +79,7 @@ fn check_config(config ServeConfig) Void! {
 
 // The TLS context of the options (offering HTTP/1.1 unless the options say otherwise),
 // or an empty guard without TLS.
-fn build_tls(tls TlsOptions?) TlsCtxGuard! {
+fn build_tls(tls &TlsOptions?) TlsCtxGuard! {
 	if tls == null { return ok(TlsCtxGuard(ctx: null)) }
 
 	var opts = tls.clone()
@@ -92,8 +92,8 @@ fn build_tls(tls TlsOptions?) TlsCtxGuard! {
 }
 
 export fn http_serving_new(
-	address String,
-	config ServeConfig,
+	address &String,
+	config &ServeConfig,
 	move handler fn(Int) Int
 ) NativeServing! {
 	check_config(config)?

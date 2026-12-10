@@ -30,7 +30,7 @@ import (
 ARCHIVE_TAR := 0
 ARCHIVE_ZIP := 1
 
-fn has_bad_path_bytes(raw Bytes) Bool {
+fn has_bad_path_bytes(raw &Bytes) Bool {
 	for i in 0..raw.length() {
 		b := raw.get(i).to_int()
 		if b == 92 or b == 58 or b == 0 { return true }
@@ -39,7 +39,7 @@ fn has_bad_path_bytes(raw Bytes) Bool {
 	return false
 }
 
-fn components_valid(raw Bytes, len UInt) Bool {
+fn components_valid(raw &Bytes, len UInt) Bool {
 	var start UInt = 0
 
 	for i in 0..(len + 1) {
@@ -61,7 +61,7 @@ fn components_valid(raw Bytes, len UInt) Bool {
 	return true
 }
 
-fn path_valid(raw Bytes, directory Bool) Bool {
+fn path_valid(raw &Bytes, directory Bool) Bool {
 	n := raw.length()
 	if (
 		n == 0 or not is_valid(raw) or has_bad_path_bytes(raw)
@@ -82,7 +82,7 @@ fn path_valid(raw Bytes, directory Bool) Bool {
 	return components_valid(raw, check_len)
 }
 
-fn clean_path_bytes(raw Bytes, directory Bool) Bytes {
+fn clean_path_bytes(raw &Bytes, directory Bool) Bytes {
 	n := raw.length()
 	if directory and n > 0 and raw.get(n - 1).to_int() == 47 {
 		return raw.view(0, n - 1).clone()
@@ -91,12 +91,12 @@ fn clean_path_bytes(raw Bytes, directory Bool) Bytes {
 	return raw.clone()
 }
 
-fn clean_path_string(raw Bytes, directory Bool) String? {
+fn clean_path_string(raw &Bytes, directory Bool) String? {
 	cleaned := clean_path_bytes(raw, directory)
 	return cleaned.decode_utf8()
 }
 
-fn strip_dot_slash(raw Bytes) Bytes {
+fn strip_dot_slash(raw &Bytes) Bytes {
 	var at UInt = 0
 	n := raw.length()
 	while at + 1 < n and raw.get(at).to_int() == 46 and raw.get(at + 1).to_int() == 47 {
@@ -107,7 +107,7 @@ fn strip_dot_slash(raw Bytes) Bytes {
 	return raw.view(at, n).clone()
 }
 
-fn is_dot_bytes(raw Bytes) Bool {
+fn is_dot_bytes(raw &Bytes) Bool {
 	return raw.length() == 1 and raw.get(0).to_int() == 46
 }
 
@@ -115,7 +115,7 @@ type ArchiveNames {
 	kinds Map[String, Bool]
 }
 
-fn var ArchiveNames.add(key String, directory Bool) Bool {
+fn var ArchiveNames.add(key &String, directory Bool) Bool {
 	if self.kinds.contains(key) { return false }
 
 	self.kinds.add(key.clone(), directory)
@@ -123,7 +123,7 @@ fn var ArchiveNames.add(key String, directory Bool) Bool {
 }
 
 // Whether a proper prefix of `key` before a slash names a file, not a directory.
-fn ArchiveNames.under_file(key String) Bool {
+fn ArchiveNames.under_file(key &String) Bool {
 	kbytes := key.to_bytes()
 
 	for i in 0..kbytes.length() {
@@ -145,7 +145,7 @@ fn ArchiveNames.has_conflict() Bool {
 
 // The name of `entry` as stored: the cleaned path, with a trailing slash on
 // directories.
-fn member_name(entry ArchiveEntry) Bytes {
+fn member_name(entry &ArchiveEntry) Bytes {
 	cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
 	var arch = BytesBuilder()
 	arch.reserve(cbytes.length() + 1)
@@ -159,7 +159,7 @@ fn known_format(format Int) Bool {
 }
 
 // Checks every entry's path and rejects duplicates and files used as directories.
-fn pack_check(entries List[ArchiveEntry]) Void! {
+fn pack_check(entries &List[ArchiveEntry]) Void! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
 
 	for entry in entries {
@@ -177,7 +177,7 @@ fn pack_check(entries List[ArchiveEntry]) Void! {
 	if names.has_conflict() { return error(invalid_data()) }
 }
 
-fn pack_zip(var out BytesBuilder, entries List[ArchiveEntry]) Void! {
+fn pack_zip(var out BytesBuilder, entries &List[ArchiveEntry]) Void! {
 	var members = List[ZipMember](reserve: entries.length())
 	var too_long = false
 
@@ -196,7 +196,7 @@ fn pack_zip(var out BytesBuilder, entries List[ArchiveEntry]) Void! {
 	zip_pack(out, members)?
 }
 
-fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes UInt?) Void! {
+fn pack_tar(var out BytesBuilder, entries &List[ArchiveEntry], max_bytes UInt?) Void! {
 	for entry in entries {
 		if not tar_write_entry(out, member_name(entry), entry.data, entry.directory) {
 			return error(limit_exceeded())
@@ -207,7 +207,9 @@ fn pack_tar(var out BytesBuilder, entries List[ArchiveEntry], max_bytes UInt?) V
 	tar_finish(out)
 }
 
-export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes UInt?) Bytes! {
+export fn archive_pack(
+	entries &List[ArchiveEntry], format Int, max_bytes UInt?
+) Bytes! {
 	pack_check(entries)?
 	if not known_format(format) { return error(unsupported()) }
 
@@ -260,7 +262,7 @@ fn tar_regular(typeflag Int) Bool {
 }
 
 // Whether `file` is a regular file or a directory with a UTF-8 name.
-fn zip_supported(file ZipFile, kind ZipKind) Bool {
+fn zip_supported(file &ZipFile, kind &ZipKind) Bool {
 	return is_valid(file.name) and (kind.regular or kind.directory)
 }
 
@@ -272,7 +274,7 @@ type Unpacked {
 }
 
 // Validates and claims the name of the next entry; returns its cleaned path.
-fn var Unpacked.claim(raw Bytes, directory Bool) String! {
+fn var Unpacked.claim(raw &Bytes, directory Bool) String! {
 	if not path_valid(raw, directory) { return error(invalid_data()) }
 
 	cleaned := clean_path_string(raw, directory)
@@ -288,12 +290,12 @@ fn var Unpacked.claim(raw Bytes, directory Bool) String! {
 	return ok(cleaned)
 }
 
-fn var Unpacked.push(move path String, move body Bytes, directory Bool) Void {
+fn var Unpacked.push(path String, body Bytes, directory Bool) Void {
 	self.entries.append(ArchiveEntry(path: path, data: body, directory: directory))
 }
 
 // Rejects a member over the caps, cut short, or a directory with content.
-fn Unpacked.check_tar_sizes(item TarItem, directory Bool) Void! {
+fn Unpacked.check_tar_sizes(item &TarItem, directory Bool) Void! {
 	if self.limits.exceeds(item.size) { return error(limit_exceeded()) }
 	if item.truncated { return error(invalid_data()) }
 	if self.limits.exceeds(item.length) { return error(limit_exceeded()) }
@@ -301,7 +303,7 @@ fn Unpacked.check_tar_sizes(item TarItem, directory Bool) Void! {
 }
 
 // Adds the tar member `item`; `.` directories are skipped.
-fn var Unpacked.add_tar(data Bytes, item TarItem) Void! {
+fn var Unpacked.add_tar(data &Bytes, item &TarItem) Void! {
 	directory := item.typeflag == TAR_TYPE_DIR
 	if not (directory or tar_regular(item.typeflag)) { return error(unsupported()) }
 
@@ -321,7 +323,7 @@ fn var Unpacked.add_tar(data Bytes, item TarItem) Void! {
 }
 
 // Adds the zip member `file`.
-fn var Unpacked.add_zip(data Bytes, file ZipFile) Void! {
+fn var Unpacked.add_zip(data &Bytes, file &ZipFile) Void! {
 	kind := zip_kind(file)
 	if not zip_supported(file, kind) { return error(unsupported()) }
 	if (
@@ -341,7 +343,7 @@ fn var Unpacked.add_zip(data Bytes, file ZipFile) Void! {
 	self.push(cleaned, body, kind.directory)
 }
 
-fn var Unpacked.read_tar(data Bytes) Void! {
+fn var Unpacked.read_tar(data &Bytes) Void! {
 	var reader = tar_reader_new()
 
 	while true {
@@ -352,7 +354,7 @@ fn var Unpacked.read_tar(data Bytes) Void! {
 	}
 }
 
-fn var Unpacked.read_zip(data Bytes) Void! {
+fn var Unpacked.read_zip(data &Bytes) Void! {
 	files := zip_open(data)?
 	if (
 		self.limits.max_entries != null
@@ -373,7 +375,7 @@ fn move Unpacked.finish() List[ArchiveEntry]! {
 }
 
 export fn archive_unpack(
-	data Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes UInt?
+	data &Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes UInt?
 ) List[ArchiveEntry]! {
 	limits := ArchiveLimits(
 		max_entries: max_entries, max_entry: max_entry_bytes, remaining: max_total_bytes

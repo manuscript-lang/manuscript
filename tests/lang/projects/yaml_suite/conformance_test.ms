@@ -13,7 +13,7 @@ import (
 // outside `expect-fail.txt` must behave as the suite says; a listed case must still
 // fail. The list names what is not supported yet and only ever shrinks.
 
-fn canon(value YamlValue) String {
+fn canon(value &YamlValue) String {
 	match value {
 		Null => return "n"
 		BoolValue(flag) => return if flag { "t" } else { "f" }
@@ -38,7 +38,7 @@ fn canon(value YamlValue) String {
 }
 
 // The value of a YAML core-schema number spelling.
-fn number(text String) Float {
+fn number(text &String) Float {
 	f := text.parse_float()
 	if f != null { return f }
 
@@ -53,12 +53,12 @@ fn number(text String) Float {
 	return 0.0
 }
 
-fn exists(tree FileTree, path String) Bool {
+fn exists(tree &FileTree, path &String) Bool {
 	return tree.read(path, null).is_ok()
 }
 
 // Whether the parser agrees with the suite on one case directory.
-fn passes(tree FileTree, id String) Bool {
+fn passes(tree &FileTree, id &String) Bool {
 	text := tree.read(f"{id}/in.yaml", null).get_or("".to_bytes()).decode_utf8() or ""
 	parsed := parse_all(text)
 	if exists(tree, f"{id}/error") { return parsed.is_error() }

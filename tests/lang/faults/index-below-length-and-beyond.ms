@@ -2,7 +2,7 @@
 // conform: phase=run
 // A counter below the list's length reads in range; the same counter on a shorter list,
 // and on a list the loop shrinks, still faults with the index error.
-fn total(xs List[Int]) Int {
+fn total(xs &List[Int]) Int {
 	var t = 0
 	for i in 0..xs.length() {
 		t += xs[i]
@@ -10,7 +10,7 @@ fn total(xs List[Int]) Int {
 	return t
 }
 
-fn longer(xs, ys List[Int]) Int {
+fn longer(xs, ys &List[Int]) Int {
 	var t = 0
 	for i in 0..xs.length() {
 		t += ys[i]

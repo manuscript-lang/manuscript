@@ -1,7 +1,7 @@
 // conform: tags=diagnostics
 // conform: phase=check
 interface Same[V Equal] {
-    fn same(other V) Bool
+    fn same(other &V) Bool
 }
 type Box[T] {
     value T

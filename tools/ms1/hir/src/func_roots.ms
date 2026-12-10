@@ -8,7 +8,7 @@ export type Roots {
 	starts, ends, funcs List[Int]
 }
 
-fn contains(outer, inner Int, hir HirModule) Bool {
+fn contains(outer, inner Int, hir &HirModule) Bool {
 	a := hir.funcs[outer].span
 	b := hir.funcs[inner].span
 	return (
@@ -18,7 +18,7 @@ fn contains(outer, inner Int, hir HirModule) Bool {
 }
 
 // The outermost functions of each file of `hir`.
-export fn roots_by_file(hir HirModule, files Int) List[Roots] {
+export fn roots_by_file(hir &HirModule, files Int) List[Roots] {
 	var roots = (0..files).map(_f => Roots([], [], []))
 	var order = (0..hir.funcs.length()).map(i => i)
 	order.sort(
@@ -44,7 +44,7 @@ export fn roots_by_file(hir HirModule, files Int) List[Roots] {
 }
 
 // The outermost function of `file` that holds `offset`, or -1.
-export fn root_at(roots List[Roots], file, offset Int) Int {
+export fn root_at(roots &List[Roots], file, offset Int) Int {
 	if file >= roots.length() { return -1 }
 
 	r := roots[file]

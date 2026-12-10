@@ -12,7 +12,7 @@ import (
 	recv from "./support/conn.ms",
 )
 
-fn reply_once(var listener Listener, response String) Void! {
+fn reply_once(var listener Listener, response &String) Void! {
 	var conn = listener.accept(5.seconds()).wait()?
 	void recv(conn, 2.seconds())?
 	conn.output.write(response.to_bytes())?
@@ -20,7 +20,7 @@ fn reply_once(var listener Listener, response String) Void! {
 	return conn.close()
 }
 
-fn status_of(response String) Int! {
+fn status_of(response &String) Int! {
 	var listener = listen("127.0.0.1:0")?
 	url := f"http://{listener.address()}/"
 	answered := promise(

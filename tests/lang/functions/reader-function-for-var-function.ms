@@ -6,7 +6,7 @@ type P {
 	n Int
 }
 
-fn reads(p P) Void {
+fn reads(p &P) Void {
 	void p.n
 }
 
@@ -24,7 +24,7 @@ test "readers stand in for var functions" {
 	expect_equal(apply(p => void p.n), 1)?
 	expect_equal(apply(reads), 1)?
 
-	r := fn(p P) Void => void p.n
+	r := fn(p &P) Void => void p.n
 	expect_equal(apply(r), 1)?
 	expect_equal(apply((var p) => p.n += 5), 6)?
 	expect_equal(apply(bump), 2)?
@@ -62,7 +62,7 @@ test "scalars, strings, fields and returns" {
 	expect_equal(run_int(g), 3)?
 }
 
-fn each_len[T](xs List[T], f fn(var T) Void) UInt {
+fn each_len[T](xs &List[T], f fn(var T) Void) UInt {
 	return xs.length()
 }
 

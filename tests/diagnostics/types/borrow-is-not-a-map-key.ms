@@ -10,7 +10,7 @@ fn Big.hash() Int {
 	return self.name.hash()
 }
 
-fn Big.equals(other Big) Bool {
+fn Big.equals(other &Big) Bool {
 	return self.name == other.name
 }
 

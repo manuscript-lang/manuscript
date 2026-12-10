@@ -19,7 +19,7 @@ fn score(id Int) Int {
 	return id * 7919 % 1000
 }
 
-fn reply(status Int, text String) HttpResponse {
+fn reply(status Int, text &String) HttpResponse {
 	return HttpResponse(status, text.to_bytes())
 }
 
@@ -65,7 +65,7 @@ fn top(k Int) String {
 	return f"{out}]\n"
 }
 
-fn top_reply(query String) HttpResponse {
+fn top_reply(query &String) HttpResponse {
 	parts := query.split("=")
 	if parts.length() != 2 or parts[0] != "n" { return reply(400, "bad n\n") }
 
@@ -76,7 +76,7 @@ fn top_reply(query String) HttpResponse {
 	return reply(400, "bad n\n")
 }
 
-fn user_reply(path String) HttpResponse {
+fn user_reply(path &String) HttpResponse {
 	parts := path.split("/")
 	if parts.length() != 3 { return reply(404, "not found\n") }
 
@@ -92,7 +92,7 @@ fn user_reply(path String) HttpResponse {
 }
 
 // Resolve localhost, write 1 MiB to the connection's own file, read it back.
-fn io_reply(dir, slot String, payload Bytes) HttpResponse {
+fn io_reply(dir, slot &String, payload &Bytes) HttpResponse {
 	if addresses := lookup("localhost") {
 		path := f"{dir}/m{slot}.bin"
 		if got := write_and_read(path, payload) {
@@ -105,13 +105,13 @@ fn io_reply(dir, slot String, payload Bytes) HttpResponse {
 	return reply(500, "lookup failed\n")
 }
 
-fn write_and_read(path String, payload Bytes) Bytes! {
+fn write_and_read(path &String, payload &Bytes) Bytes! {
 	write_file(path, payload, replace: true).wait()?
 	return ok(read_file(path).wait()?)
 }
 
 // The benchmark endpoints.
-fn make_handler(dir String) fn(var HttpExchange) Void! {
+fn make_handler(dir &String) fn(var HttpExchange) Void! {
 	var text = "0123456789abcdef"
 	var i = 0
 
@@ -123,7 +123,7 @@ fn make_handler(dir String) fn(var HttpExchange) Void! {
 	payload := text.to_bytes()
 	dir_copy := dir.clone()
 
-	handler := fn(request HttpRequest) HttpResponse {
+	handler := fn(request &HttpRequest) HttpResponse {
 		if request.path == "/health" { return reply(200, "ok\n") }
 		if request.path == "/top" { return top_reply(request.query) }
 		if request.path == "/io" { return io_reply(dir_copy, request.query, payload) }
@@ -137,7 +137,7 @@ fn make_handler(dir String) fn(var HttpExchange) Void! {
 
 // Serves the benchmark endpoints on 127.0.0.1:<port> on the runtime's scheduler threads
 // until the server stops.
-fn serve_here(port, dir String) Int {
+fn serve_here(port, dir &String) Int {
 	options := HttpServerOptions()
 
 	if acquired := serve(

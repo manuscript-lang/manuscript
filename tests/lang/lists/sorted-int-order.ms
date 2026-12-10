@@ -27,11 +27,11 @@ fn shifted(left Int, right Int) Int {
 	return 1
 }
 
-fn by_key(left Item, right Item) Int {
+fn by_key(left &Item, right &Item) Int {
 	return ascending(left.key, right.key)
 }
 
-fn tags(items List[Item]) String {
+fn tags(items &List[Item]) String {
 	var out = ""
 	for item in items {
 		out = f"{out}{item.key}{item.tag} "

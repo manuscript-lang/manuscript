@@ -18,7 +18,7 @@ type Base64Encoding {
 	tail Bytes
 }
 
-fn var Base64Encoding.step(move value Bytes, var out List[String]) Void! {
+fn var Base64Encoding.step(value Bytes, var out List[String]) Void! {
 	data := self.tail.concat(value)
 	whole := data.length() - data.length() % 3
 	self.tail = data.slice(whole, data.length())?
@@ -39,7 +39,7 @@ fn var Base64Encoding.finish(var out List[String]) Void! {
 // with padding at the end. Set `url_safe: true` for the URL-safe alphabet. Closing the
 // result closes `input`.
 export fn base64_encoded(
-	move input ReadStream[Bytes], url_safe Bool = false
+	input ReadStream[Bytes], url_safe Bool = false
 ) ReadStream[String] {
 	return through[Bytes, String](
 		input, Base64Encoding(url_safe: url_safe, tail: join([]))
@@ -54,7 +54,7 @@ type Base64Decoding {
 	ended Bool = false
 }
 
-fn var Base64Decoding.step(move value String, var out List[Bytes]) Void! {
+fn var Base64Decoding.step(value String, var out List[Bytes]) Void! {
 	if self.ended and not value.is_empty() {
 		return error(invalid_data())
 	}
@@ -93,7 +93,7 @@ fn var Base64Decoding.finish(var out List[Bytes]) Void! {
 // text that ends inside a group fails at the end of the stream. Closing the result
 // closes `input`.
 export fn base64_decoded(
-	move input ReadStream[String], url_safe Bool = false
+	input ReadStream[String], url_safe Bool = false
 ) ReadStream[Bytes] {
 	return through[String, Bytes](input, Base64Decoding(url_safe: url_safe, tail: ""))
 }
@@ -102,7 +102,7 @@ type HexEncoding {
 	unused Int
 }
 
-fn var HexEncoding.step(move value Bytes, var out List[String]) Void! {
+fn var HexEncoding.step(value Bytes, var out List[String]) Void! {
 	out.append(hex_encode(value))
 }
 
@@ -112,7 +112,7 @@ fn var HexEncoding.finish(var out List[String]) Void! {
 
 // Encodes a byte stream as lowercase hexadecimal text chunks. Closing the result closes
 // `input`.
-export fn hex_encoded(move input ReadStream[Bytes]) ReadStream[String] {
+export fn hex_encoded(input ReadStream[Bytes]) ReadStream[String] {
 	return through[Bytes, String](input, HexEncoding(0))
 }
 
@@ -121,7 +121,7 @@ type HexDecoding {
 	tail String
 }
 
-fn var HexDecoding.step(move value String, var out List[Bytes]) Void! {
+fn var HexDecoding.step(value String, var out List[Bytes]) Void! {
 	text := self.tail.concat(value)
 	whole := text.length() - text.length() % 2
 	self.tail = text.slice(whole, text.length())
@@ -140,6 +140,6 @@ fn var HexDecoding.finish(var out List[Bytes]) Void! {
 
 // Decodes hexadecimal text chunks into bytes. Malformed text, or text that ends inside
 // a pair, fails the read with `EBADMSG`. Closing the result closes `input`.
-export fn hex_decoded(move input ReadStream[String]) ReadStream[Bytes] {
+export fn hex_decoded(input ReadStream[String]) ReadStream[Bytes] {
 	return through[String, Bytes](input, HexDecoding(tail: ""))
 }

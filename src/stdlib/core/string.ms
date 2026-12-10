@@ -36,7 +36,7 @@ fn var String.reserve(bytes UInt) Void {
 
 // Returns the text without `prefix` as a view, or `null` when the text does not start
 // with it. An empty prefix succeeds and returns the text unchanged.
-fn hold String.cut_prefix(prefix String) &String? {
+fn hold String.cut_prefix(prefix &String) &String? {
 	if self.starts_with(prefix) {
 		return self.view(prefix.length(), self.length())
 	}
@@ -45,7 +45,7 @@ fn hold String.cut_prefix(prefix String) &String? {
 
 // Returns the text without `suffix` as a view, or `null` when the text does not end
 // with it. An empty suffix succeeds and returns the text unchanged.
-fn hold String.cut_suffix(suffix String) &String? {
+fn hold String.cut_suffix(suffix &String) &String? {
 	if self.ends_with(suffix) {
 		return self.view(0, self.length() - suffix.length())
 	}
@@ -63,11 +63,11 @@ fn String.parse_bool() Bool? {
 	return null
 }
 
-fn is_true_word(word String) Bool {
+fn is_true_word(word &String) Bool {
 	return word == "true" or word == "t" or word == "1" or word == "yes" or word == "on"
 }
 
-fn is_false_word(word String) Bool {
+fn is_false_word(word &String) Bool {
 	return (
 		word == "false" or word == "f" or word == "0" or word == "no" or word == "off"
 	)
@@ -85,7 +85,7 @@ export type SplitParts {
 // Splits at the first exact separator. Returns `null` when the separator is empty or
 // does not occur.
 // Example: `"key=a=b".split_once("=")` is `before: "key"`, `after: "a=b"`.
-fn String.split_once(separator String) SplitParts? {
+fn String.split_once(separator &String) SplitParts? {
 	if separator.is_empty() { return null }
 
 	at := self.index_of(separator)
@@ -101,7 +101,7 @@ fn String.split_once(separator String) SplitParts? {
 // Splits at the last exact separator. Returns `null` when the separator is empty or
 // does not occur.
 // Example: `"a/b/c".rsplit_once("/")` is `before: "a/b"`, `after: "c"`.
-fn String.rsplit_once(separator String) SplitParts? {
+fn String.rsplit_once(separator &String) SplitParts? {
 	if separator.is_empty() { return null }
 
 	at := self.last_index_of(separator)
@@ -132,7 +132,7 @@ export enum NormalizationForm {
 // Normalizes `text` to this form, with the same budget and errors as
 // `String.normalize`. When `max_bytes` is omitted or `null` the output is not
 // bounded; a supplied bound counts UTF-8 bytes.
-fn NormalizationForm.normalize(text String, max_bytes UInt?) String! {
+fn NormalizationForm.normalize(text &String, max_bytes UInt?) String! {
 	kind := match self {
 		Nfc => 0
 		Nfd => 1
@@ -144,7 +144,7 @@ fn NormalizationForm.normalize(text String, max_bytes UInt?) String! {
 }
 
 // Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
-fn String.normalize(form String, max_bytes UInt?) String! {
+fn String.normalize(form &String, max_bytes UInt?) String! {
 	var kind = 0
 
 	if form == "NFD" {
@@ -161,7 +161,7 @@ fn String.normalize(form String, max_bytes UInt?) String! {
 }
 
 // Builds text from Unicode scalar values. Invalid scalars return `EINVAL`.
-export fn from_scalars(values List[Int]) String! {
+export fn from_scalars(values &List[Int]) String! {
 	return msrt_string_from_scalars(values)
 }
 
@@ -198,7 +198,7 @@ fn scalar_width(code Int) UInt {
 
 // Splits around runs of characters (one-scalar strings) for which `is_separator`
 // returns true. The result has no empty items.
-fn String.fields_by(is_separator fn(String) Bool) List[String] {
+fn String.fields_by(is_separator fn(&String) Bool) List[String] {
 	// ASCII text: a scalar index is a byte offset, so each field is one copy of its run
 	// instead of a builder per field.
 	if self.length() == self.scalar_length() { return ascii_fields(self, is_separator) }
@@ -223,7 +223,7 @@ fn String.fields_by(is_separator fn(String) Bool) List[String] {
 }
 
 // The runs of ASCII `text` between separators.
-fn ascii_fields(text String, is_separator fn(String) Bool) List[String] {
+fn ascii_fields(text &String, is_separator fn(&String) Bool) List[String] {
 	var out = List[String]()
 	var start UInt? = null
 	var i UInt = 0
@@ -247,7 +247,7 @@ fn ascii_fields(text String, is_separator fn(String) Bool) List[String] {
 // Unicode full case mapping, without locale or normalization, so "Straße" equals
 // "STRASSE". This is not Unicode default case folding: the dotless "ı" (U+0131)
 // uppercases to "I", so it compares equal to "i" and "I".
-fn String.equal_fold(other String) Bool {
+fn String.equal_fold(other &String) Bool {
 	// While both texts are ASCII the keys match byte for byte after ASCII lowercasing,
 	// so the first difference decides and no key is built. A non-ASCII byte on either
 	// side hands the whole comparison to the full case mapping.
@@ -276,38 +276,38 @@ fn ascii_lower(b UInt8) UInt8 {
 
 // Capital sharp s (U+1E9E) uppercases to itself but is the capital form of "ß", so it
 // is written as "ß" before the comparison.
-fn fold_key(text String) String {
+fn fold_key(text &String) String {
 	return text.replace("ẞ", "ß").upper().lower()
 }
 
 // Removes every leading and trailing scalar that occurs in `set`.
-fn String.trim_chars(set String) String {
+fn String.trim_chars(set &String) String {
 	return msrt_string_trim_chars(self, set, true, true)
 }
 
 // Removes every leading scalar that occurs in `set`.
-fn String.trim_start_chars(set String) String {
+fn String.trim_start_chars(set &String) String {
 	return msrt_string_trim_chars(self, set, true, false)
 }
 
 // Removes every trailing scalar that occurs in `set`.
-fn String.trim_end_chars(set String) String {
+fn String.trim_end_chars(set &String) String {
 	return msrt_string_trim_chars(self, set, false, true)
 }
 
 // Reports whether any scalar of `set` occurs in the text.
-fn String.contains_any(set String) Bool {
+fn String.contains_any(set &String) Bool {
 	return self.index_any(set) != null
 }
 
 // Returns the byte offset of the first scalar that occurs in `set`, or `null`.
-fn String.index_any(set String) UInt? {
+fn String.index_any(set &String) UInt? {
 	return msrt_string_index_any(self, set)
 }
 
 // Splits after each separator and keeps the separator at the end of each piece. An
 // empty separator splits into scalars.
-fn String.split_after(separator String) List[String] {
+fn String.split_after(separator &String) List[String] {
 	if separator.is_empty() { return self.chars().clone() }
 
 	var out = List[String]()
@@ -355,7 +355,7 @@ fn is_ascii_letter(b UInt8) Bool {
 
 // `title` for ASCII text: lowercase it once and copy the lowercase runs between the
 // first letters of words, which come from the uppercase alphabet by index.
-fn title_ascii(text String, bytes Bytes) String {
+fn title_ascii(text &String, bytes &Bytes) String {
 	lowered := text.lower()
 	var out = ""
 	var copied UInt = 0
@@ -381,7 +381,7 @@ fn title_ascii(text String, bytes Bytes) String {
 }
 
 // `title` for text with any non-ASCII scalar, one word at a time.
-fn title_scalars(text String) String {
+fn title_scalars(text &String) String {
 	var out = ""
 	var word = ""
 	var in_word = false
@@ -403,7 +403,7 @@ fn title_scalars(text String) String {
 }
 
 // The word with its first scalar titlecased and the rest lowercased in context.
-fn title_word(word String) String {
+fn title_word(word &String) String {
 	n := scalar_width(word.scalar_at(0, -1))
 	first := word.view(0, n)
 	lowered := word.lower()
@@ -455,7 +455,7 @@ fn greek_titlecase_of(code Int) Int {
 // mixed-case letter, and any other scalar takes its full uppercase mapping with every
 // cased scalar after the first lowercased (`ß` gives `Ss`, `ﬁ` gives `Fi`, `ŉ` gives
 // `ʼN`).
-fn title_scalar(c String) String {
+fn title_scalar(c &String) String {
 	code := c.scalar_at(0, -1)
 	special := special_title(code, c)
 	if special != null { return special }
@@ -482,7 +482,7 @@ fn title_scalar(c String) String {
 
 // The titlecase of a scalar with its own titlecase letter: the four digraph families
 // and the Greek letters with ypogegrammeni (category Lt); null for any other.
-fn special_title(code Int, c String) String? {
+fn special_title(code Int, c &String) String? {
 	if code >= 0x01C4 and code <= 0x01CC {
 		return ["ǅ", "ǈ", "ǋ"][(code - 0x01C4) / 3].clone()
 	}
@@ -497,7 +497,7 @@ fn special_title(code Int, c String) String? {
 
 // Replaces each scalar (a one-scalar string) with the result of `transform`; an
 // empty result deletes it.
-fn String.map_chars(transform fn(String) String) String {
+fn String.map_chars(transform fn(&String) String) String {
 	var out = ""
 	for c in self.chars() {
 		out += transform(c)
@@ -507,7 +507,7 @@ fn String.map_chars(transform fn(String) String) String {
 
 // Returns the byte offset of the first scalar (passed as a one-scalar string) for
 // which `predicate` returns true, or `null`.
-fn String.find_char(predicate fn(String) Bool) UInt? {
+fn String.find_char(predicate fn(&String) Bool) UInt? {
 	var at UInt = 0
 	n := self.length()
 
@@ -524,7 +524,7 @@ fn String.find_char(predicate fn(String) Bool) UInt? {
 // Replaces many patterns in one pass. At each position the first pair, in map
 // order, whose key matches wins, and its replacement is not rescanned. Empty keys
 // are ignored.
-fn String.replace_each(pairs Map[String, String]) String {
+fn String.replace_each(pairs &Map[String, String]) String {
 	if pairs.is_empty() { return self.clone() }
 
 	keys := pairs.keys().map(key => key.as_bytes())
@@ -569,7 +569,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 }
 
 // The next offset at or after `i` where some key's first byte occurs, or the length.
-fn nearest_key(bytes Bytes, keys List[Bytes], var nexts List[UInt], i UInt) UInt {
+fn nearest_key(bytes &Bytes, keys &List[Bytes], var nexts List[UInt], i UInt) UInt {
 	n := bytes.length()
 	var at = n
 
@@ -584,7 +584,7 @@ fn nearest_key(bytes Bytes, keys List[Bytes], var nexts List[UInt], i UInt) UInt
 }
 
 // The earliest key in map order that matches at `i`, or null.
-fn matching_key(bytes Bytes, keys List[Bytes], nexts List[UInt], i UInt) UInt? {
+fn matching_key(bytes &Bytes, keys &List[Bytes], nexts &List[UInt], i UInt) UInt? {
 	for j in 0..keys.length() {
 		if nexts[j] != i { continue }
 
@@ -595,7 +595,7 @@ fn matching_key(bytes Bytes, keys List[Bytes], nexts List[UInt], i UInt) UInt? {
 	return null
 }
 
-fn is_word_scalar(c String) Bool {
+fn is_word_scalar(c &String) Bool {
 	return unicode_is_alphanumeric(c.scalar_at(0, -1)) or c == "'"
 }
 
@@ -612,7 +612,7 @@ fn String.scalar_values() List[Int] {
 
 // Replaces the first occurrence of `old`; text without a match is unchanged. An
 // empty `old` matches at the start, so `new` is inserted there.
-fn String.replace_first(old, new String) String {
+fn String.replace_first(old, new &String) String {
 	return string_replace_first_impl(self, old, new)
 }
 
@@ -634,7 +634,7 @@ fn hold String.trim_end() &String {
 }
 
 // Counts non-overlapping occurrences; an empty part counts the scalars plus one.
-fn String.count(part String) UInt {
+fn String.count(part &String) UInt {
 	if part.is_empty() { return self.scalar_length() + 1 }
 
 	hay := self.view_bytes()
@@ -655,12 +655,12 @@ fn String.count(part String) UInt {
 
 // Returns the byte offset of the first match, or `null`. An empty `value` matches at
 // zero.
-fn String.index_of(value String) UInt? {
+fn String.index_of(value &String) UInt? {
 	return msrt_bytes_find_from(self.view_bytes(), value.view_bytes(), 0, -1).to_uint64()
 }
 
 // Returns the byte offset of the last match, or `null`. An empty `value` matches at
 // `length()`.
-fn String.last_index_of(value String) UInt? {
+fn String.last_index_of(value &String) UInt? {
 	return msrt_bytes_rfind(self.view_bytes(), value.view_bytes()).to_uint64()
 }

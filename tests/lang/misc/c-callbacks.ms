@@ -28,7 +28,7 @@ fn ascending(a, b ConstPtr[CInt]) CInt {
 fn descending(a, b ConstPtr[CInt]) CInt => ascending(b, a)
 
 fn sorted(
-	values List[CInt],
+	values &List[CInt],
 	compare CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt],
 ) List[CInt]! {
 	var mem = c_memory[CInt](values.length())?

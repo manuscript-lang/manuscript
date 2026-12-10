@@ -5,7 +5,7 @@ type Gate {
 	name String
 }
 
-fn take(move g Gate) Void {
+fn take(g Gate) Void {
 	print(g.name)
 }
 

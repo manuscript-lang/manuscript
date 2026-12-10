@@ -24,14 +24,14 @@ fn move Resource.close() Void! {
 	void write_file(self.marker, "closed", true).wait()
 }
 
-fn closed(marker String) Bool => read_file(marker).wait().is_ok()
+fn closed(marker &String) Bool => read_file(marker).wait().is_ok()
 
 fn mark(var counter Counter, digit Int) Int {
 	counter.value = counter.value * 10 + digit
 	return digit
 }
 
-fn generic[T Equal](left, right T) Bool => left == right
+fn generic[T Equal](left, right &T) Bool => left == right
 
 fn returning_match() Bool {
 	return true == match present(1) {
@@ -66,7 +66,7 @@ test "primitive equality captures operands once in order" {
 	expect_false(returning_match())?
 }
 
-fn conditional(marker String, take Bool) Int {
+fn conditional(marker &String, take Bool) Int {
 	if take {
 		_resource := Resource(marker.clone())
 		return 7
@@ -75,7 +75,7 @@ fn conditional(marker String, take Bool) Int {
 	return 8
 }
 
-fn matched(marker String) Int {
+fn matched(marker &String) Int {
 	return match present(1) {
 		value => {
 			var _resource = Resource(marker.clone())
@@ -87,7 +87,7 @@ fn matched(marker String) Int {
 }
 
 fn defaulted(
-	marker String,
+	marker &String,
 	value Int = match present(2) {
 		number => {
 			var _resource = Resource(marker.clone())
@@ -98,7 +98,7 @@ fn defaulted(
 	}
 ) Int => value
 
-fn nested(marker String) Void {
+fn nested(marker &String) Void {
 	callback := fn() Void {
 		_resource := Resource(marker.clone())
 		return
@@ -109,7 +109,7 @@ fn nested(marker String) Void {
 
 fn failed() Int! => error(Error("expected"))
 
-fn propagate(marker String) Int! {
+fn propagate(marker &String) Int! {
 	var _resource = Resource(marker.clone())
 	value := failed()?
 	return ok(value)
@@ -128,7 +128,7 @@ fn equality_propagate() Bool! {
 
 fn bool_failed() Bool! => error(Error("expected"))
 
-fn nested_results(marker String) Int! {
+fn nested_results(marker &String) Int! {
 	child := fn() Bool! {
 		var _resource = Resource(marker.clone())
 		value := bool_failed()?
@@ -141,7 +141,7 @@ fn nested_results(marker String) Int! {
 	return ok(value)
 }
 
-fn statement_match_try(marker String) Int! {
+fn statement_match_try(marker &String) Int! {
 	match present(1) {
 		unused1 => {
 			void unused1
@@ -155,7 +155,7 @@ fn statement_match_try(marker String) Int! {
 	return ok(-1)
 }
 
-fn value_match_loop_try(marker String) Int! {
+fn value_match_loop_try(marker &String) Int! {
 	var index = 0
 
 	while index < 2 {
@@ -225,7 +225,7 @@ test "cleanup remains owned by its source callable" {
 	expect_false(closed(f"{dir}/loop3"))?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-exit: 0

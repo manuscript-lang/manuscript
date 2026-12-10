@@ -7,7 +7,7 @@ export type CodeInfo {
 
 // --- Diagnostic code classification (src/compiler/syntax/diag_codes.c) ---
 
-fn before_sep(text, sep String) String {
+fn before_sep(text, sep &String) String {
 	at := text.index_of(sep)
 	if at == null {
 		return text.clone()
@@ -16,7 +16,7 @@ fn before_sep(text, sep String) String {
 	return text.view_bytes().view(0, at).decode_utf8() or text.clone()
 }
 
-fn parse_code(cause String) String {
+fn parse_code(cause &String) String {
 	if cause.starts_with("string-literal match patterns") {
 		return "MS1000"
 	}
@@ -35,7 +35,7 @@ fn parse_code(cause String) String {
 	return "MS1000"
 }
 
-fn resolution_code(cause String) String {
+fn resolution_code(cause &String) String {
 	if cause.starts_with("redundant prelude import ") {
 		return "MS2003"
 	}
@@ -51,7 +51,7 @@ fn resolution_code(cause String) String {
 	return "MS2001"
 }
 
-fn type_code(cause String) String {
+fn type_code(cause &String) String {
 	if cause.contains("duplicate argument") { return "MS3002" }
 	if cause.contains("missing argument") { return "MS3003" }
 	if cause.contains("unknown argument") { return "MS3004" }
@@ -71,7 +71,7 @@ fn type_code(cause String) String {
 	return "MS3000"
 }
 
-export fn classify_diag(phase, message String) String {
+export fn classify_diag(phase, message &String) String {
 	cause := before_sep(before_sep(message, "; "), " (in ")
 	if phase == "parse" {
 		return parse_code(cause)
@@ -89,7 +89,7 @@ export fn classify_diag(phase, message String) String {
 	return "MS0000"
 }
 
-export fn classify_subcode(family, message String) String? {
+export fn classify_subcode(family, message &String) String? {
 	cause := before_sep(message, "; ")
 
 	if family == "MS2001" {
@@ -144,7 +144,7 @@ export fn classify_subcode(family, message String) String? {
 	return null
 }
 
-fn ascii_upper(s String) String {
+fn ascii_upper(s &String) String {
 	bs := s.view_bytes()
 	var out = List[Int]()
 	var i = 0
@@ -164,7 +164,7 @@ fn ascii_upper(s String) String {
 	return from_scalars(out).get_or(s.clone())
 }
 
-export fn explain_code(code String) CodeInfo? {
+export fn explain_code(code &String) CodeInfo? {
 	k := ascii_upper(code)
 	if k == "MS0000" {
 		return CodeInfo(

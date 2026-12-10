@@ -9,7 +9,7 @@ fn first_two() Int {
 	return TABLE[0] + TABLE[1]
 }
 
-fn doubled(values List[Int]) List[Int] {
+fn doubled(values &List[Int]) List[Int] {
 	return values.map(v => v * 2)
 }
 

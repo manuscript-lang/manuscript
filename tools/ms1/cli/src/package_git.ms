@@ -5,7 +5,7 @@
 import RunOptions, run from "@std/os/process.ms"
 
 // `text` without the `user:password@` of any URL in it.
-export fn redact(text String) String {
+export fn redact(text &String) String {
 	cut := text.split_once("://")
 	if cut == null { return text.clone() }
 
@@ -16,20 +16,20 @@ export fn redact(text String) String {
 	return f"{cut.before}://{without_login(authority)}{redact(rest)}"
 }
 
-fn without_login(authority String) String {
+fn without_login(authority &String) String {
 	login := authority.rsplit_once("@")
 	if login == null { return authority.clone() }
 
 	return login.after.clone()
 }
 
-fn failure(args List[String], said String) String {
+fn failure(args &List[String], said &String) String {
 	return f"git {redact(args.join(" "))} failed: {redact(said.trim())}"
 }
 
 // Runs `git args` in `directory` (null for the working directory) with only `protocols`
 // allowed, and returns what git printed.
-export fn git_run(directory String?, protocols String, args List[String]) String! {
+export fn git_run(directory &String?, protocols &String, args &List[String]) String! {
 	var full = [
 		"-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c",
 		"advice.detachedHead=false", "-c", "http.lowSpeedLimit=1000", "-c",

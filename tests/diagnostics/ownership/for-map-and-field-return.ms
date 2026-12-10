@@ -52,7 +52,7 @@ fn bad_return_list_field() String {
 	}
 	return f"{xs.length()}"
 }
-// expect-error: MS3000 14:16 `entry` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 14:16 `entry` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `entry` a by-value parameter here
 // expect-error: MS3000 22:22 `entry.value` belongs to `entry`, so a new owner would get a hidden copy; use it in place
 // expect-error: MS3000 31:26 `entry.value` belongs to `entry`, so a new owner would get a hidden copy; use it in place
 // expect-error: MS3000 39:16 this closure outlives the statement but captures `entry`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`

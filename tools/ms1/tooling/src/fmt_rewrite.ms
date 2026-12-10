@@ -58,7 +58,7 @@ fn binary_op_symbol(op UInt32) String? {
 	return null
 }
 
-fn is_plain_index_expr(ast Ast, id UInt32) Bool {
+fn is_plain_index_expr(ast &Ast, id UInt32) Bool {
 	tag := ast.tag(id)
 	if tag == NK_IDENT or tag == NK_INT_LIT or tag == NK_STR_LIT {
 		return true
@@ -70,7 +70,7 @@ fn is_plain_index_expr(ast Ast, id UInt32) Bool {
 	return false
 }
 
-fn squeeze_spaces(s String) String {
+fn squeeze_spaces(s &String) String {
 	bs := s.view_bytes()
 	var parts = List[String]()
 	var seg = 0
@@ -96,7 +96,7 @@ fn squeeze_spaces(s String) String {
 	return parts.join("")
 }
 
-fn valid_utf8_boundary(src String, offset Int) Bool {
+fn valid_utf8_boundary(src &String, offset Int) Bool {
 	bs := src.view_bytes()
 	n := bs.length()
 	if offset < 0 or offset > n {
@@ -110,7 +110,7 @@ fn valid_utf8_boundary(src String, offset Int) Bool {
 	return b < 0x80 or b >= 0xC0
 }
 
-export fn fmt_compact(ast Ast, src String) String? {
+export fn fmt_compact(ast &Ast, src &String) String? {
 	var edits = List[FmtEdit]()
 	n := ast.tags.length()
 	var i = 1
@@ -182,7 +182,7 @@ export fn fmt_compact(ast Ast, src String) String? {
 
 // --- Redundant T!Error removal (src/compiler/syntax/format_syntax.c:77-92) ---
 
-export fn fmt_drop_default_error(ast Ast, src String) String? {
+export fn fmt_drop_default_error(ast &Ast, src &String) String? {
 	var edits = List[FmtEdit]()
 	n := ast.tags.length()
 	var i = 1
@@ -246,7 +246,7 @@ type BlockEdge {
 	open, close, chain Int
 }
 
-fn pair_blocks(tokens List[FmtTok]) List[BlockEdge]? {
+fn pair_blocks(tokens &List[FmtTok]) List[BlockEdge]? {
 	var edges = List[BlockEdge]()
 	var stack = List[Int]()
 	var is_blk = List[Bool]()
@@ -305,7 +305,7 @@ fn pair_blocks(tokens List[FmtTok]) List[BlockEdge]? {
 	return edges
 }
 
-fn split_blocks(text String, tokens List[FmtTok], edges List[BlockEdge]) String? {
+fn split_blocks(text &String, tokens &List[FmtTok], edges &List[BlockEdge]) String? {
 	n := edges.length()
 	var chain_multi = List[Bool]()
 	var c = 0
@@ -392,7 +392,7 @@ fn split_blocks(text String, tokens List[FmtTok], edges List[BlockEdge]) String?
 	return parts.join("")
 }
 
-fn reindent_blocks(text String, tokens List[FmtTok]) String? {
+fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 	lines := fmt_split_lines(text)
 	nlines := lines.length()
 	var want = List[Int]()
@@ -528,7 +528,7 @@ fn reindent_blocks(text String, tokens List[FmtTok]) String? {
 	return out.join("\n")
 }
 
-export fn fmt_normalize_blocks(text String, tokens List[FmtTok]) String? {
+export fn fmt_normalize_blocks(text &String, tokens &List[FmtTok]) String? {
 	edges := pair_blocks(tokens)
 
 	if edges != null {
@@ -543,7 +543,7 @@ export fn fmt_normalize_blocks(text String, tokens List[FmtTok]) String? {
 
 // --- Imports (src/compiler/syntax/format_import.c) ---
 
-export fn fmt_import_section(path String) Int {
+export fn fmt_import_section(path &String) Int {
 	if path.starts_with("\"@std/internal/") {
 		return 1
 	}
@@ -565,7 +565,7 @@ type ImportStmt {
 	commented Bool
 }
 
-fn sort_and_dedup_strings(items List[String]) List[String] {
+fn sort_and_dedup_strings(items &List[String]) List[String] {
 	arr := items.sorted()
 	var out = List[String]()
 	var m = 0
@@ -580,7 +580,7 @@ fn sort_and_dedup_strings(items List[String]) List[String] {
 	return out
 }
 
-fn render_merged_imports(merged List[ImportClause]) String {
+fn render_merged_imports(merged &List[ImportClause]) String {
 	count := merged.length()
 	if count == 0 {
 		return ""
@@ -644,7 +644,7 @@ fn render_merged_imports(merged List[ImportClause]) String {
 	return out.join("")
 }
 
-fn read_import_stmt(src String, tokens List[FmtTok], first, end Int) ImportStmt {
+fn read_import_stmt(src &String, tokens &List[FmtTok], first, end Int) ImportStmt {
 	lo := tokens[first].lo.to_int()
 	hi := tokens[end - 1].hi.to_int()
 	var names = List[String]()
@@ -693,14 +693,14 @@ fn read_import_stmt(src String, tokens List[FmtTok], first, end Int) ImportStmt 
 	return ImportStmt(lo, hi, clauses, commented)
 }
 
-fn clause_compare(a, b ImportClause) Int {
+fn clause_compare(a, b &ImportClause) Int {
 	by_section := fmt_import_section(a.path).compare(fmt_import_section(b.path))
 	if by_section != 0 { return by_section }
 
 	return a.path.compare(b.path)
 }
 
-fn render_import_run(stmts List[ImportStmt], from, to Int) String {
+fn render_import_run(stmts &List[ImportStmt], from, to Int) String {
 	var paths = List[String]()
 	var by_path = Map[String, List[String]]()
 	var s = from
@@ -753,7 +753,7 @@ fn render_import_run(stmts List[ImportStmt], from, to Int) String {
 	return render_merged_imports(merged)
 }
 
-fn import_gap_blank(src String, lo, hi Int) Bool {
+fn import_gap_blank(src &String, lo, hi Int) Bool {
 	bs := src.view_bytes()
 	var i = lo
 
@@ -769,7 +769,7 @@ fn import_gap_blank(src String, lo, hi Int) Bool {
 	return true
 }
 
-export fn fmt_group_imports(src String, tokens List[FmtTok]) String? {
+export fn fmt_group_imports(src &String, tokens &List[FmtTok]) String? {
 	var stmts = List[ImportStmt]()
 	var i = 0
 	ntok := tokens.length()
@@ -844,7 +844,7 @@ export fn fmt_group_imports(src String, tokens List[FmtTok]) String? {
 	return parts.join("")
 }
 
-export fn fmt_wrap_import(parts List[FmtTok], flat, src String) String? {
+export fn fmt_wrap_import(parts &List[FmtTok], flat, src &String) String? {
 	n := parts.length()
 	if (
 		n < 2 or parts[0].kind != TK_IMPORT or parts[1].kind == TK_LPAREN

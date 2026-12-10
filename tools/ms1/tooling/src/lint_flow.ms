@@ -29,10 +29,10 @@ type Flow {
 	falls, breaks Bool
 }
 
-fn either(a, b Flow) Flow => Flow(a.falls and b.falls, a.breaks or b.breaks)
+fn either(a, b &Flow) Flow => Flow(a.falls and b.falls, a.breaks or b.breaks)
 
 // Nodes in sequence: the later ones run only while the earlier ones fall through.
-fn sequence(scan Scan, hir HirModule, file UInt32, nodes List[UInt32]) Flow {
+fn sequence(scan &Scan, hir &HirModule, file UInt32, nodes &List[UInt32]) Flow {
 	var result = Flow(true, false)
 
 	for node in nodes {
@@ -47,7 +47,7 @@ fn sequence(scan Scan, hir HirModule, file UInt32, nodes List[UInt32]) Flow {
 	return result
 }
 
-fn flow_of(scan Scan, hir HirModule, file, id UInt32) Flow {
+fn flow_of(scan &Scan, hir &HirModule, file, id UInt32) Flow {
 	ast := scan.ast
 	tag := ast.tag(id)
 	if tag == NK_BREAK { return Flow(false, true) }
@@ -111,7 +111,7 @@ fn flow_of(scan Scan, hir HirModule, file, id UInt32) Flow {
 }
 
 fn scan_node(
-	scan Scan, hir HirModule, file, id UInt32, var findings List[LintFinding]
+	scan &Scan, hir &HirModule, file, id UInt32, var findings List[LintFinding]
 ) Void {
 	ast := scan.ast
 	kids := children(ast, id)
@@ -138,7 +138,7 @@ fn scan_node(
 
 // The unreachable statements of the file `scan` reads, given the checker's types for
 // it.
-export fn lint_unreachable(scan Scan, hir HirModule, file UInt32) List[LintFinding] {
+export fn lint_unreachable(scan &Scan, hir &HirModule, file UInt32) List[LintFinding] {
 	var findings = List[LintFinding]()
 	for decl in scan.ast.decls {
 		scan_node(scan, hir, file, decl, findings)

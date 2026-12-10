@@ -130,7 +130,7 @@ export fn lock_of(shared Ptr[WsShared]) Ptr[Void]? {
 	return shared.read().lock
 }
 
-export fn alloc_c_bytes(data Bytes) Ptr[UInt8]? {
+export fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
 	n := data.length()
 	sz := if n > 0 { n } else { 1 }
 	raw := malloc(to_csize(sz))
@@ -168,7 +168,7 @@ export fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
 	}
 }
 
-fn alloc_queue_node(data Bytes) Ptr[WsQueueNode]? {
+fn alloc_queue_node(data &Bytes) Ptr[WsQueueNode]? {
 	raw := malloc(to_csize(c_size[WsQueueNode]()))
 	if raw == null { return null }
 
@@ -190,7 +190,7 @@ fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
 }
 
 // The error a recorded write failure of `kind` reports.
-fn error_from_kind(kind Int, msg String) Error {
+fn error_from_kind(kind Int, msg &String) Error {
 	if kind == STATUS_EBADF { return resource_closed() }
 	if kind == STATUS_EINVAL { return invalid_input() }
 	if kind == STATUS_EOVERFLOW { return limit_exceeded() }
@@ -201,7 +201,7 @@ fn error_from_kind(kind Int, msg String) Error {
 }
 
 // The recorded failure code of an error.
-export fn kind_code_of(err Error) Int {
+export fn kind_code_of(err &Error) Int {
 	kind := err.kind.clone() or ""
 	if kind == "EBADF" { return STATUS_EBADF }
 	if kind == "EINVAL" { return STATUS_EINVAL }
@@ -214,7 +214,7 @@ export fn kind_code_of(err Error) Int {
 
 // The error a write reports for a failed connection write; `on_timeout` replaces the
 // timeout error's text when it is not empty.
-export fn map_write_error(err Error, on_timeout String) Error {
+export fn map_write_error(err &Error, on_timeout &String) Error {
 	kind := err.kind.clone() or ""
 	if kind == "EBADF" { return resource_closed() }
 	if kind == "EINVAL" { return invalid_input() }
@@ -226,7 +226,7 @@ export fn map_write_error(err Error, on_timeout String) Error {
 	return Error("limit exceeded", kind: "EIO")
 }
 
-fn timeout_error(on_timeout String) Error {
+fn timeout_error(on_timeout &String) Error {
 	if on_timeout.is_empty() { return timed_out() }
 	return Error(on_timeout.clone(), kind: "EIO")
 }
@@ -343,7 +343,7 @@ export fn ws_shared_begin_read(sh Ptr[WsShared]) Bool {
 }
 
 // Records the first write failure and drops what was queued.
-export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg String) Void {
+export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg &String) Void {
 	lock := lock_of(sh)
 	if lock == null { return }
 
@@ -404,7 +404,7 @@ export fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
 	return chunk
 }
 
-fn node_bytes(node WsQueueNode) Bytes {
+fn node_bytes(node &WsQueueNode) Bytes {
 	bptr := node.buf
 	if bptr == null or node.len == 0 { return Bytes([]) }
 
@@ -413,7 +413,7 @@ fn node_bytes(node WsQueueNode) Bytes {
 
 // Appends `wire` to the write queue. Returns whether another task is already
 // flushing it; fails with the recorded error once a write has failed.
-export fn ws_shared_enqueue(sh Ptr[WsShared], wire Bytes) Bool! {
+export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
 	node := alloc_queue_node(wire)
 	if node == null { return error(Error("out of memory", kind: "EIO")) }
 

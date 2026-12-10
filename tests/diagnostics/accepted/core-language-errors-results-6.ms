@@ -6,7 +6,7 @@ import (
 	hex_decode from "@std/data/encoding.ms",
 )
 
-fn decode(text String) Bytes! {
+fn decode(text &String) Bytes! {
 	bytes := hex_decode(text)?
 	return ok(bytes)
 }

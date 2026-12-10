@@ -13,7 +13,7 @@ type Producer {
 	order List[String]
 }
 
-fn var Producer.run(version String) String! {
+fn var Producer.run(version &String) String! {
 	count := self.counts.get_or(version, 0)
 	self.counts.add(version.clone(), count + 1)
 	self.order.append(version.clone())
@@ -31,7 +31,7 @@ fn var Producer.run(version String) String! {
 	return ok("correct")
 }
 
-fn producer(bad, mode String) Producer {
+fn producer(bad, mode &String) Producer {
 	return Producer(bad.clone(), mode.clone(), Map[String, Int](), List[String]())
 }
 

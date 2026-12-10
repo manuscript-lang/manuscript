@@ -40,7 +40,7 @@ fn Person.name_of() String {
     return self.name
 }
 
-fn mixed(p Person, fresh Bool) String {
+fn mixed(p &Person, fresh Bool) String {
     if fresh {
         return "new"
     }

@@ -30,7 +30,7 @@ export extern fn msrt_bytes_from_ptr(src ConstPtr[Void], len UInt) Bytes
 
 // The first `count` bytes of `memory`, copied, as after a native call that filled
 // only part of it. Faults when `count` exceeds the buffer.
-export fn memory_prefix(memory CMemory[UInt8], count UInt) Bytes {
+export fn memory_prefix(memory &CMemory[UInt8], count UInt) Bytes {
 	if count > memory.length() {
 		panic(
 			f"memory_prefix: count {count} exceeds the buffer's {memory.length()} bytes"
@@ -51,7 +51,7 @@ export fn scratch(count UInt) CMemory[UInt8] {
 
 // The whole file at `path` read through C stdio, for system files read before the
 // runtime's own I/O is wanted. Empty when the file is missing or a read fails.
-export fn c_read_file(path String) Bytes {
+export fn c_read_file(path &String) Bytes {
 	if name := c_str(path) {
 		if mode := c_str("rb") {
 			file := fopen(name.pointer(), mode.pointer())
@@ -62,7 +62,7 @@ export fn c_read_file(path String) Bytes {
 	return Bytes()
 }
 
-fn read_stream(guard CFileGuard) Bytes {
+fn read_stream(guard &CFileGuard) Bytes {
 	buf := scratch(4096)
 	var out = BytesBuilder()
 

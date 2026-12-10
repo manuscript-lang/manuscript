@@ -62,7 +62,7 @@ fn archive_format_code(format ArchiveFormat) Int {
 // Encodes `entries` as `format`. When `max_bytes` is supplied, it bounds the encoded
 // output.
 export fn pack(
-	entries List[ArchiveEntry], format ArchiveFormat, max_bytes UInt? = null
+	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt? = null
 ) Bytes! {
 	return archive_pack(entries, archive_format_code(format), max_bytes)
 }
@@ -70,7 +70,7 @@ export fn pack(
 // Decodes archive `data` in `format`, applying the entry and size limits in
 // `options`.
 export fn unpack(
-	data Bytes, format ArchiveFormat, options ArchiveOptions = ArchiveOptions()
+	data &Bytes, format ArchiveFormat, options &ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
 	return archive_unpack(
 		data, archive_format_code(format), options.max_entries, options.max_entry_bytes,
@@ -106,7 +106,7 @@ export type CompressOptions {
 // Compresses `data` as `format`. When `options.max_bytes` is supplied, it bounds the
 // encoded output.
 export fn compress(
-	data Bytes, format CompressionFormat, options CompressOptions = CompressOptions()
+	data &Bytes, format CompressionFormat, options &CompressOptions = CompressOptions()
 ) Bytes! {
 	return zlib_compress(
 		data, compression_format_code(format), options.level, options.max_bytes
@@ -116,7 +116,7 @@ export fn compress(
 // Decompresses `data` from `format`. Output beyond `max_bytes` stops with
 // `EOVERFLOW`.
 export fn decompress(
-	data Bytes, format CompressionFormat, max_bytes UInt? = null
+	data &Bytes, format CompressionFormat, max_bytes UInt? = null
 ) Bytes! {
 	return zlib_decompress(data, compression_format_code(format), max_bytes)
 }
@@ -164,7 +164,7 @@ fn move CompressingSource.close() Void! {
 // window in memory. `level` defaults to 6 and must be 0 to 9; otherwise reads fail
 // with `EINVAL`. Closing the result closes `input`.
 export fn compressed(
-	move input ReadStream[Bytes], format CompressionFormat, level Int = 6
+	input ReadStream[Bytes], format CompressionFormat, level Int = 6
 ) ReadStream[Bytes] {
 	made := zlib_encoder_new(compression_format_code(format), level)
 	var cause Error? = if made.is_error() { made.err().clone() } else { null }
@@ -194,13 +194,13 @@ fn var DecompressingSource.retire() Void {
 }
 
 // Records `err` as the failure every later read repeats; returns it.
-fn var DecompressingSource.fail(move err Error) Error {
+fn var DecompressingSource.fail(err Error) Error {
 	self.failure = err.clone()
 	return err
 }
 
 // Decodes `chunk`: the plain bytes it completes, possibly none.
-fn var DecompressingSource.inflate(chunk Bytes) Bytes! {
+fn var DecompressingSource.inflate(chunk &Bytes) Bytes! {
 	res := self.decoder.push(chunk)
 
 	if res.is_error() {
@@ -255,7 +255,7 @@ fn move DecompressingSource.close() Void! {
 // the total output, and exceeding it fails with `EOVERFLOW`. Closing the result closes
 // `input`.
 export fn decompressed(
-	move input ReadStream[Bytes], format CompressionFormat, max_bytes UInt? = null
+	input ReadStream[Bytes], format CompressionFormat, max_bytes UInt? = null
 ) ReadStream[Bytes] {
 	made := zlib_decoder_new(compression_format_code(format), max_bytes)
 	var cause Error? = if made.is_error() { made.err().clone() } else { null }
@@ -275,7 +275,7 @@ SIZE_FIELD_END UInt := 136
 
 // Internal: reads the octal (or base-256) size field of a tar header block; -1 when
 // the size is beyond any real member.
-fn tar_size(block Bytes) UInt {
+fn tar_size(block &Bytes) UInt {
 	first := block.get_or(124, 0).to_uint64()
 	var size UInt = 0
 
@@ -307,7 +307,7 @@ fn tar_size(block Bytes) UInt {
 
 // The decimal number in `from` up to `to` of `data`, or `NO_POS` when a byte is not a
 // digit or there are more than `limit` + 1 digits.
-fn pax_digits(data Bytes, from, to, limit UInt) UInt {
+fn pax_digits(data &Bytes, from, to, limit UInt) UInt {
 	var value UInt = 0
 
 	for i in from..to {
@@ -322,7 +322,7 @@ fn pax_digits(data Bytes, from, to, limit UInt) UInt {
 
 // The size a `key=value` record carries from just after its `space` to `end`, or
 // `NO_POS` when it is not a valid `size` record.
-fn pax_record_size(data Bytes, space, end UInt) UInt {
+fn pax_record_size(data &Bytes, space, end UInt) UInt {
 	eq := data.index_of_byte(61, space + 1)
 	if eq == null or eq >= end { return NO_POS }
 	if data.view(space + 1, eq) != "size".view_bytes() { return NO_POS }
@@ -333,7 +333,7 @@ fn pax_record_size(data Bytes, space, end UInt) UInt {
 
 // Internal: the decimal `size` among the `length key=value\n` records of a PAX
 // extended header, or `NO_POS`.
-fn pax_size(data Bytes) UInt {
+fn pax_size(data &Bytes) UInt {
 	var found UInt = NO_POS
 	var pos UInt = 0
 
@@ -353,7 +353,7 @@ fn pax_size(data Bytes) UInt {
 	return found
 }
 
-fn tar_is_zero(block Bytes) Bool {
+fn tar_is_zero(block &Bytes) Bool {
 	for byte in block.values() {
 		if byte != 0 { return false }
 	}
@@ -434,7 +434,7 @@ fn TarEntries.header(at, override UInt) TarHeader! {
 
 // The length of a final member the input ended inside: whole when its data is complete
 // but its padding is short, as `unpack` accepts it; otherwise 0.
-fn TarEntries.short_member(head TarHeader, at UInt, ended Bool) UInt {
+fn TarEntries.short_member(head &TarHeader, at UInt, ended Bool) UInt {
 	var slack UInt = 0
 	if head.padded > 0 { slack = head.padded - head.size }
 	if ended and not head.extension and self.buffer.length() >= at - slack {
@@ -471,7 +471,7 @@ fn TarEntries.member_length(ended Bool) UInt! {
 
 // Internal: applies `unpack`'s whole-archive path rules across members: no duplicate
 // path, no file that is also a directory, and no entry below a file.
-fn var TarEntries.admit(path String, directory Bool) Void! {
+fn var TarEntries.admit(path &String, directory Bool) Void! {
 	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
 	if self.names.contains(path.clone()) { return invalid }
 	if not directory and self.parents.contains(path.clone()) { return invalid }
@@ -530,7 +530,7 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 	}
 }
 
-fn var TarEntries.step(move value Bytes, var out List[ArchiveEntry]) Void! {
+fn var TarEntries.step(value Bytes, var out List[ArchiveEntry]) Void! {
 	if self.done { return ok() }
 
 	self.buffer = self.buffer.concat(value)
@@ -556,7 +556,7 @@ fn var TarEntries.finish(var out List[ArchiveEntry]) Void! {
 // is complete but whose padding is short. Unlike a compression stream, a tar has no
 // trailer to check. Closing the result closes `input`.
 export fn tar_entries(
-	move input ReadStream[Bytes], options ArchiveOptions = ArchiveOptions()
+	input ReadStream[Bytes], options &ArchiveOptions = ArchiveOptions()
 ) ReadStream[ArchiveEntry] {
 	var zeros = BytesBuilder()
 	for index in 0..1024 {

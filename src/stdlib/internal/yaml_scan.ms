@@ -165,7 +165,7 @@ fn scan_structural(var scan Scanner, c, next Int) Void {
 
 // Handles a colon, which is a mapping colon when it follows a JSON-like node or a
 // blank.
-fn scan_colon(var scan Scanner, next Int, target String) UInt {
+fn scan_colon(var scan Scanner, next Int, target &String) UInt {
 	if scan.json_node or separates_colon(next, scan.depth > 0) {
 		if target == ":" and scan.depth == 0 { return scan.index }
 
@@ -181,7 +181,7 @@ fn scan_colon(var scan Scanner, next Int, target String) UInt {
 
 // Handles a comment, which ends at the next line feed, or returns its offset when the
 // target is a comment.
-fn scan_comment(var scan Scanner, target String) UInt {
+fn scan_comment(var scan Scanner, target &String) UInt {
 	if target == "#" { return scan.index }
 
 	while scan.index < scan.chars.length() and scan.chars[scan.index] != 10 {
@@ -193,7 +193,7 @@ fn scan_comment(var scan Scanner, target String) UInt {
 }
 
 // Whether a `#` at the cursor starts a comment: at the start or after a blank.
-fn comment_start(scan Scanner) Bool {
+fn comment_start(scan &Scanner) Bool {
 	if scan.index == 0 { return true }
 
 	before := scan.chars[scan.index - 1]
@@ -202,7 +202,7 @@ fn comment_start(scan Scanner) Bool {
 
 // One step outside a quote: returns the offset of the requested marker, or
 // `KEEP_GOING`.
-fn scan_token(var scan Scanner, target String) UInt {
+fn scan_token(var scan Scanner, target &String) UInt {
 	c := scan.chars[scan.index]
 	next := scan.chars.get_or(scan.index + 1, 0)
 	if c == 35 and comment_start(scan) { return scan_comment(scan, target) }
@@ -221,7 +221,7 @@ fn scan_token(var scan Scanner, target String) UInt {
 
 // Runs the scan to the first `target` marker (`:` or `#`) outside quotes and flow
 // collections, returning its scalar offset or null.
-fn scan_run(var scan Scanner, target String) UInt? {
+fn scan_run(var scan Scanner, target &String) UInt? {
 	while scan.index < scan.chars.length() {
 		if scan.tag {
 			if not finish_tag(scan) { break }
@@ -241,7 +241,7 @@ fn scan_run(var scan Scanner, target String) UInt? {
 	return null
 }
 
-export fn scan_structure(text, target String) StructureScan {
+export fn scan_structure(text, target &String) StructureScan {
 	var state = StructureState()
 	return scan_structure_part(text, target, state)
 }
@@ -249,7 +249,7 @@ export fn scan_structure(text, target String) StructureScan {
 // Scans quoted and flow nodes, treating quotes and brackets inside plain text as
 // ordinary characters. `state` carries over between consecutive lines of one value.
 export fn scan_structure_part(
-	text, target String, var state StructureState
+	text, target &String, var state StructureState
 ) StructureScan {
 	var scan = Scanner(
 		chars: text.scalar_values(), quote: state.quote, depth: state.depth,
@@ -264,7 +264,7 @@ export fn scan_structure_part(
 	return StructureScan(closed: scan.quote == 0 and scan.depth == 0)
 }
 
-export fn quoted_or_nested(text String) Bool {
+export fn quoted_or_nested(text &String) Bool {
 	return (
 		text.contains("\"") or text.contains("'") or text.contains("[")
 		or text.contains("{")
@@ -273,7 +273,7 @@ export fn quoted_or_nested(text String) Bool {
 
 // Whether the colon at offset `at` is part of an anchor or alias name (the word it ends
 // starts with `&` or `*`; such a name runs to a blank), so it is not a mapping colon.
-fn names_node(text String, at UInt) Bool {
+fn names_node(text &String, at UInt) Bool {
 	// Quoted or bracketed text is scanned structurally, where a blank can sit inside
 	// it.
 	if quoted_or_nested(text) { return false }
@@ -294,7 +294,7 @@ fn names_node(text String, at UInt) Bool {
 // Whether the marker at offset `at` counts: a colon followed by a blank or the end, or
 // a
 // `#` at the start of the text or after a blank.
-fn marker_applies(text String, at UInt, colon Bool) Bool {
+fn marker_applies(text &String, at UInt, colon Bool) Bool {
 	if colon {
 		after := text.scalar_at(at + 1, -1)
 		return (
@@ -312,7 +312,7 @@ fn marker_applies(text String, at UInt, colon Bool) Bool {
 // The offset of the first marker in text with no quotes or brackets, or null. With
 // `colon`, the marker is a `:` followed by a blank or the end; otherwise it is a `#`
 // at the start of the text or after a blank.
-fn plain_boundary(text String, colon Bool) UInt? {
+fn plain_boundary(text &String, colon Bool) UInt? {
 	marker := if colon { ":" } else { "#" }
 	var offset UInt = 0
 
@@ -332,7 +332,7 @@ fn plain_boundary(text String, colon Bool) UInt? {
 
 // The offset of the first mapping colon (with `colon`) or comment `#` outside quoted
 // and flow values, or null.
-export fn boundary(text String, colon Bool) UInt? {
+export fn boundary(text &String, colon Bool) UInt? {
 	// Without the marker nothing can match; without quotes or brackets the first
 	// candidate decides.
 	if colon and not text.contains(":") { return null }
@@ -352,12 +352,12 @@ export fn boundary(text String, colon Bool) UInt? {
 
 // Whether `text` leaves no quote or flow collection open. An open one continues on the
 // next physical line.
-export fn complete(text String) Bool {
+export fn complete(text &String) Bool {
 	if not quoted_or_nested(text) { return true }
 	return scan_structure(text, "").closed
 }
 
-export fn uncomment(text String) String {
+export fn uncomment(text &String) String {
 	index := boundary(text, colon: false)
 
 	if index == null {
@@ -370,14 +370,14 @@ export fn uncomment(text String) String {
 	return blank_trim_end_view(text.view(0, index)).clone()
 }
 
-export fn indent(text String) Int {
+export fn indent(text &String) Int {
 	var result = 0
 	while text.scalar_at(count_of(result), default: 0) == 32 { result += 1 }
 	return result
 }
 
 // A document start or end marker at column zero cannot be node content.
-export fn document_marker(text String) Bool {
+export fn document_marker(text &String) Bool {
 	first := text.scalar_at(0, default: 0)
 	if first != 45 and first != 46 { return false }
 
@@ -389,23 +389,23 @@ export fn document_marker(text String) Bool {
 
 // A document-start marker followed by a space or tab, so content may follow on its
 // line.
-export fn inline_start(text String) Bool {
+export fn inline_start(text &String) Bool {
 	return text.starts_with("--- ") or text.starts_with("---\t")
 }
 
-export fn sequence(text String) Bool {
+export fn sequence(text &String) Bool {
 	if text.scalar_at(0, default: 0) != 45 { return false }
 	return (text == "-" or text.starts_with("- ") or text.starts_with("-\t"))
 }
 
 // Whether `text` opens an explicit mapping key: `?` alone or followed by a blank.
-export fn explicit_key(text String) Bool {
+export fn explicit_key(text &String) Bool {
 	if text.scalar_at(0, default: 0) != 63 { return false }
 	return (text == "?" or text.starts_with("? ") or text.starts_with("?\t"))
 }
 
 // Whether `text` starts with the indicator `code` followed by a blank or the end.
-export fn indicator(text String, code Int) Bool {
+export fn indicator(text &String, code Int) Bool {
 	if text.scalar_at(0, default: 0) != code { return false }
 
 	second := text.scalar_at(1, default: 0)
@@ -414,7 +414,7 @@ export fn indicator(text String, code Int) Bool {
 
 // The indentation of a line. A tab after it is separation, allowed before a scalar or a
 // flow collection but not before a block sequence entry, key or explicit key.
-export fn indentation(context Context, text String) Int! {
+export fn indentation(context &Context, text &String) Int! {
 	spaces := indent(text)
 
 	if text.scalar_at(count_of(spaces), -1) == 9 {
@@ -453,18 +453,18 @@ fn complex_byte(b UInt8) Bool {
 }
 
 // Whether the byte at `at` is a colon followed by a space or the end of the line.
-fn key_colon(data Bytes, at, end UInt) Bool {
+fn key_colon(data &Bytes, at, end UInt) Bool {
 	return data.get(at) == 58 and (at + 1 == end or data.get(at + 1) == 32)
 }
 
 // Whether the byte at `at` starts a sequence entry: a dash followed by a space or the
 // end.
-fn dash_start(data Bytes, at, end UInt) Bool {
+fn dash_start(data &Bytes, at, end UInt) Bool {
 	return data.get(at) == 45 and (at + 1 == end or data.get(at + 1) == 32)
 }
 
 // The offset of the first byte of line `pos` to `end` that is not a space.
-fn first_nonspace(data Bytes, pos, end UInt) UInt {
+fn first_nonspace(data &Bytes, pos, end UInt) UInt {
 	var at UInt = pos
 	while at < end and data.get(at) == 32 { at += 1 }
 	return at
@@ -481,7 +481,7 @@ fn next_named(b UInt8, token, named Bool) Bool {
 
 // The mapping-colon offset of the simple line bytes `start` to `end` (relative to the
 // line start `pos`), -1 for none, or -2 when a byte makes the line not simple.
-fn simple_colon(data Bytes, pos, start, end UInt) Int {
+fn simple_colon(data &Bytes, pos, start, end UInt) Int {
 	var colon = -1
 	var at UInt = start
 
@@ -508,7 +508,7 @@ fn simple_colon(data Bytes, pos, start, end UInt) Int {
 }
 
 // Appends the facts of the line at bytes `pos` to `end` of the document.
-fn classify_line(var context Context, data Bytes, pos, end UInt) Void {
+fn classify_line(var context Context, data &Bytes, pos, end UInt) Void {
 	at := first_nonspace(data, pos, end)
 	var simple = at < end and data.get(at) != 63
 	var colon = -1
@@ -529,7 +529,7 @@ fn classify_line(var context Context, data Bytes, pos, end UInt) Void {
 
 // Fills the per-line facts for `context.lines` from the bytes of the document they were
 // split from.
-export fn classify(var context Context, data Bytes) Void {
+export fn classify(var context Context, data &Bytes) Void {
 	context.simple = []
 	context.blank = []
 	context.dash = []

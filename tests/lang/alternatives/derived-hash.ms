@@ -16,7 +16,7 @@ enum Shape {
 	Line(a Int, b Int?)
 }
 
-fn code[T Hashable](value T) Int {
+fn code[T Hashable](value &T) Int {
 	return value.hash()
 }
 

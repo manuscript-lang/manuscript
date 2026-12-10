@@ -6,19 +6,19 @@ type Row {
 	fields List[String]
 }
 
-fn keep(line String) Row {
+fn keep(line &String) Row {
 	return Row(line.split(" "))
 }
 
-fn first_chars(hold text String) &List[String] {
+fn first_chars(hold text &String) &List[String] {
 	return text.chars()
 }
 
-fn kept_lines(hold text String) &List[String] {
+fn kept_lines(hold text &String) &List[String] {
 	return text.lines()
 }
 
-fn mutate_while_used(text String) UInt {
+fn mutate_while_used(text &String) UInt {
 	var line = text.clone()
 	parts := line.split(" ")
 	line = ""

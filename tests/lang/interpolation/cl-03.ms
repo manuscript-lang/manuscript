@@ -16,7 +16,7 @@ type Customer {
 	name String
 }
 
-fn customer_name(customer Customer) String {
+fn customer_name(customer &Customer) String {
 	value := customer.id.value
 	display_name := customer.name
 	return f"{value}: {display_name}"

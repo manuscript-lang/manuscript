@@ -71,7 +71,7 @@ export fn sys_groups() List[UInt]! {
 }
 
 // Makes `groups` the supplementary group ids of the process.
-export fn sys_set_groups(groups List[UInt]) Void! {
+export fn sys_set_groups(groups &List[UInt]) Void! {
 	var ids = groups.map(g => g.to_uint32() or 0)
 	done := setgroups(ids.length(), list_ptr(ids).as_const())
 	if done.value != 0 { return msstd_uv_fail(-done.code.to_int(), "setgroups", "") }

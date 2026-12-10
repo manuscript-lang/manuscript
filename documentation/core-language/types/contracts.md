@@ -23,7 +23,7 @@ fn Offset.apply(value Int) Int {
     return value + self.delta
 }
 
-fn adjusted(value Int, operation Increment) Int {
+fn adjusted(value Int, operation &Increment) Int {
     return operation.apply(value)
 }
 
@@ -58,7 +58,7 @@ A type satisfies an interface when it has one own method for each operation, wit
 
 - **Changing the receiver.** An operation that changes its receiver is `var fn` in the interface and `fn var Type.name` on the type. A method that does not change `self` also meets it.
 - **`var` parameters.** An operation that changes a caller's value declares the parameter `var` in both places; the call writes the argument plainly, as for any [function](../functions/function-values-and-closures.md).
-- **`move` parameters and receivers.** An operation that takes its argument declares it `move` in both places. A method that only reads the argument still writes `move` ([moving into a function](references.md#moving-into-a-function)).
+- **By-value and `&` parameters, and `move` receivers.** An operation declares each parameter the same way in both places: bare takes it, `&T` borrows it. A receiver that is consumed is `fn move Type.name` ([moving into a function](references.md#moving-into-a-function)).
 - **Returning a part.** An interface operation that returns a borrowed part of its receiver or arguments declares `hold` and `&` in both the interface and implementing methods (see [borrowing](references.md#borrowing)).
 - **Labels.** An implementation keeps the interface's argument labels, even though labels are not part of [function-value type identity](../functions/function-values-and-closures.md#function-type-compatibility).
 - A mismatch is not an error until the type is used as the interface; the diagnostic lists the first operation that is missing or differs.
@@ -113,14 +113,14 @@ A bound written on the receiver restricts one method without restricting the dat
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 interface SameValue[T Equal] {
-    fn same(other T) Bool
+    fn same(other &T) Bool
 }
 
 type Box[T] {
     value T
 }
 
-fn Box[T Equal].same(other T) Bool {
+fn Box[T Equal].same(other &T) Bool {
     return self.value == other
 }
 ```
@@ -157,7 +157,7 @@ A borrowed operand becomes a view: the interface value points at the operand wit
 
 <!-- manuscript-example: {"mode":"fragment","context":"interface Increment {\n    fn apply(amount Int) Int\n}\n\ntype Offset {\n    delta Int\n}\n\nfn Offset.apply(amount Int) Int {\n    return amount + self.delta\n}","given":[]} -->
 ```manuscript
-fn use_increment(operation Increment) Int {
+fn use_increment(operation &Increment) Int {
     return operation.apply(1)
 }
 
@@ -177,7 +177,7 @@ An interface type satisfies its own exact generic bound: `Converter[Int]` satisf
 
 <!-- manuscript-example: {"mode":"fragment","context":"interface Increment {\n    fn apply(amount Int) Int\n}\n\ntype Offset {\n    delta Int\n}\n\nfn Offset.apply(amount Int) Int {\n    return amount + self.delta\n}","given":["offset Offset","view Increment"]} -->
 ```manuscript
-fn invoke[T Increment](operation T) Int {
+fn invoke[T Increment](operation &T) Int {
     view Increment := operation
     return view.apply(1)
 }

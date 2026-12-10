@@ -11,7 +11,9 @@ import (
 )
 
 // Gives every alias of module `mi` an entry and returns their ids by name.
-export fn register_module_aliases(var cx Checker, mi Int, ast Ast) Map[String, UInt32] {
+export fn register_module_aliases(
+	var cx Checker, mi Int, ast &Ast
+) Map[String, UInt32] {
 	var scope = Map[String, UInt32]()
 
 	for decl in ast.decls {
@@ -32,7 +34,7 @@ export fn register_module_aliases(var cx Checker, mi Int, ast Ast) Map[String, U
 
 // Whether the alias is being resolved, so a use of it inside its own target is a cycle.
 export fn alias_is_resolving(
-	cx Checker, id UInt32
+	cx &Checker, id UInt32
 ) Bool => (cx.aliases[id.to_int()].resolving)
 
 export fn begin_alias(var cx Checker, id UInt32) Void {
@@ -49,7 +51,7 @@ export fn finish_alias(var cx Checker, id, ty UInt32) Void {
 }
 
 // The target of an alias with no parameters once it has resolved.
-export fn resolved_alias(cx Checker, id UInt32) UInt32? {
+export fn resolved_alias(cx &Checker, id UInt32) UInt32? {
 	if not cx.aliases[id.to_int()].resolved { return null }
 	return cx.aliases[id.to_int()].ty
 }

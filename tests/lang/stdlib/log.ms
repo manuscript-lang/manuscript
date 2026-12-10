@@ -41,7 +41,7 @@ type Payload {
 }
 
 // The text a test's file sink received so far.
-fn written(path String) String?! {
+fn written(path &String) String?! {
 	data := read_file(path).wait()?
 	return ok(data.decode_utf8())
 }
@@ -201,11 +201,11 @@ type CaptureTransport {
 	path, suffix String
 }
 
-fn CaptureTransport.write(data String) Void! {
+fn CaptureTransport.write(data &String) Void! {
 	return self.write_bytes(data.to_bytes())
 }
 
-fn CaptureTransport.write_bytes(data Bytes) Void! {
+fn CaptureTransport.write_bytes(data &Bytes) Void! {
 	if read_file(f"{self.path}{self.suffix}").wait().is_ok() {
 		return error(Error("logging: resource is closed", kind: "EBADF"))
 	}
@@ -246,12 +246,12 @@ test "source transports receive complete records and close through their contrac
 	expect_true(read_file(f"{path}.closed").wait().is_ok())?
 }
 
-fn log_from_child(logger Logger) Void! {
+fn log_from_child(logger &Logger) Void! {
 	child := logger.child("worker")?
 	return child.info("from child")
 }
 
-fn log_in_scope(path String) Void! {
+fn log_in_scope(path &String) Void! {
 	logger := create(
 		CaptureTransport(path.clone(), ".closed"), LoggerOptions(timestamp: false)
 	)?
@@ -284,7 +284,7 @@ test "unencodable fields are rejected and fields keep their shape under data" {
 	expect_equal((written(path)?), expected)?
 }
 
-fn chatter(logger Logger, name String) Void! {
+fn chatter(logger &Logger, name &String) Void! {
 	for n in 0..3 {
 		logger.info("m", name)?
 	}
@@ -318,11 +318,11 @@ type Memory {
 	path String
 }
 
-fn Memory.write(data String) Void! {
+fn Memory.write(data &String) Void! {
 	return append_file(self.path, data).wait()
 }
 
-fn Memory.write_bytes(data Bytes) Void! {
+fn Memory.write_bytes(data &Bytes) Void! {
 	return self.write(data.decode_utf8() or "")
 }
 
@@ -336,7 +336,7 @@ fn Memory.duplicate() Transport! {
 
 fn move Memory.close() Void! { return ok() }
 
-fn recorded(path String) String {
+fn recorded(path &String) String {
 	return written(path).get_or(null) or ""
 }
 

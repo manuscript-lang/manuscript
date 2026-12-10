@@ -100,27 +100,27 @@ fn BitSet.values() List[UInt] {
 }
 
 // Returns a new set of the members of either set.
-fn BitSet.union(other BitSet) BitSet {
+fn BitSet.union(other &BitSet) BitSet {
 	return combine(self, other, 0)
 }
 
 // Returns a new set of the members of both sets.
-fn BitSet.intersection(other BitSet) BitSet {
+fn BitSet.intersection(other &BitSet) BitSet {
 	return combine(self, other, 1)
 }
 
 // Returns a new set of the members of this set that are not in `other`.
-fn BitSet.difference(other BitSet) BitSet {
+fn BitSet.difference(other &BitSet) BitSet {
 	return combine(self, other, 2)
 }
 
 // Returns a new set of the members of exactly one of the sets.
-fn BitSet.symmetric_difference(other BitSet) BitSet {
+fn BitSet.symmetric_difference(other &BitSet) BitSet {
 	return combine(self, other, 3)
 }
 
 // Reports whether every member of this set is in `other`.
-fn BitSet.is_subset_of(other BitSet) Bool {
+fn BitSet.is_subset_of(other &BitSet) Bool {
 	for word in 0..self.words.length() {
 		right := other.words.get_or(word, 0)
 		if (self.words[word] & (~right)) != 0 { return false }
@@ -130,12 +130,12 @@ fn BitSet.is_subset_of(other BitSet) Bool {
 }
 
 // Reports whether every member of `other` is in this set.
-fn BitSet.is_superset_of(other BitSet) Bool {
+fn BitSet.is_superset_of(other &BitSet) Bool {
 	return other.is_subset_of(self)
 }
 
 // Reports whether the sets share no member.
-fn BitSet.is_disjoint_from(other BitSet) Bool {
+fn BitSet.is_disjoint_from(other &BitSet) Bool {
 	count := self.words.length().min(other.words.length())
 	for word in 0..count {
 		if (self.words[word] & other.words[word]) != 0 { return false }
@@ -152,7 +152,7 @@ fn trim(var set BitSet) Void {
 
 // Merges words pairwise. `mode` 0 is union, 1 intersection, 2 difference and 3
 // symmetric difference.
-fn combine(first, second BitSet, mode Int) BitSet {
+fn combine(first, second &BitSet, mode Int) BitSet {
 	// Words past the shorter operand are zero in an intersection; past the first set's
 	// end, zero in a difference.
 	var count = first.words.length().max(second.words.length())

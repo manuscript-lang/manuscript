@@ -8,15 +8,15 @@ type Doc {
 	label String
 }
 
-fn short(label String) Doc! {
+fn short(label &String) Doc! {
 	return ok(Doc([label.clone()], label.clone()))
 }
 
-fn long(label String, more List[String]) Doc! {
+fn long(label &String, more &List[String]) Doc! {
 	return ok(Doc(more.clone(), label.clone()))
 }
 
-fn count(label String, more List[String]) UInt {
+fn count(label &String, more &List[String]) UInt {
 	res := if more.is_empty() { short(label) } else { long(label, more) }
 	if res.is_error() { return 0 }
 

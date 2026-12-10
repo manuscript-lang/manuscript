@@ -36,7 +36,7 @@ fn Replay.matches_places() Bool {
 	return true
 }
 
-fn blanked(line String) String {
+fn blanked(line &String) String {
 	parsed := parse(line)
 	if parsed.is_error() { return line.clone() }
 
@@ -44,7 +44,7 @@ fn blanked(line String) String {
 }
 
 // `value` with the `code` and `message` of every diagnostic (an object with a range and a severity) emptied.
-fn blank(value JsonValue) JsonValue {
+fn blank(value &JsonValue) JsonValue {
 	// ms#7574: clone until match on a narrowed optional compiles.
 	match value.clone() {
 		ArrayValue(items) => return JsonValue.ArrayValue(items.map(item => blank(item)))
@@ -74,7 +74,7 @@ fn blank(value JsonValue) JsonValue {
 	}
 }
 
-fn lines_of(path String) List[String]? {
+fn lines_of(path &String) List[String]? {
 	raw := read_file(path).wait()
 	if raw.is_error() { return null }
 
@@ -87,7 +87,7 @@ fn lines_of(path String) List[String]? {
 }
 
 // The 0-based line of `needle` in the bundled module `name`, plus `extra`.
-fn stdlib_line(name, needle String, extra Int) Int? {
+fn stdlib_line(name, needle &String, extra Int) Int? {
 	source := standard_library_source(name)
 	if source == null { return null }
 
@@ -99,7 +99,7 @@ fn stdlib_line(name, needle String, extra Int) Int? {
 
 // `text` with every `@LINE:<module>|<text>@` (optionally `|<n>` before the last `@`)
 // replaced by the line that text starts on in the bundled module.
-fn resolve_lines(text String) String {
+fn resolve_lines(text &String) String {
 	var out = text.clone()
 
 	while true {
@@ -121,10 +121,10 @@ fn resolve_lines(text String) String {
 	return out
 }
 
-fn root_uri(root String) String => "file://" + root
+fn root_uri(root &String) String => "file://" + root
 
 // Runs the case in directory `root` and reports the messages the server sent.
-export fn replay(root, version String) Replay {
+export fn replay(root, version &String) Replay {
 	requests := lines_of(root + "/requests.jsonl")
 	expected := lines_of(root + "/expected.jsonl")
 	if requests == null or expected == null {
@@ -158,10 +158,10 @@ export fn replay(root, version String) Replay {
 }
 
 // Whether the replay of `root` sent exactly the recorded messages.
-export fn replays(root, version String) Bool => replay(root, version).matches()
+export fn replays(root, version &String) Bool => replay(root, version).matches()
 
 // Whether the replay of `root` sent the recorded messages, leaving the code and message
 // of each diagnostic aside.
-export fn replays_places(root, version String) Bool {
+export fn replays_places(root, version &String) Bool {
 	return replay(root, version).matches_places()
 }

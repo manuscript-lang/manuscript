@@ -110,7 +110,7 @@ type Threaded {
 
 // Follows blocks that only jump on. Such a block has no parameters, so what its jump
 // passes does not depend on it and replaces what the first edge passed (nothing).
-fn resolve_trampoline(f MirFunc, target UInt32, args List[UInt32]) Threaded {
+fn resolve_trampoline(f &MirFunc, target UInt32, args &List[UInt32]) Threaded {
 	var cur = target
 	var cur_args = args.clone()
 	var steps = 0
@@ -179,7 +179,7 @@ fn simplify_branches_and_thread(var f MirFunc) Void {
 	}
 }
 
-fn compute_reachable(f MirFunc) List[Bool] {
+fn compute_reachable(f &MirFunc) List[Bool] {
 	n := f.blocks.length()
 	var reach = f.blocks.map(b => false)
 	if n == 0 { return reach }

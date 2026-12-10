@@ -49,27 +49,27 @@ type Value {
 	number Int
 }
 
-fn read[T Mark = Value](value T) Int => return value.mark()
+fn read[T Mark = Value](value &T) Int => return value.mark()
 
 type Holder[T Mark = Value] {
 	value T
 }
 
 interface Factory {
-	fn create[T Mark = Value](value T) Int
+	fn create[T Mark = Value](value &T) Int
 }
 
 fn Value.mark() Int => return self.number
 
-fn Value.read[T Mark = Value](value T) Int => return value.mark()
+fn Value.read[T Mark = Value](value &T) Int => return value.mark()
 
 interface Relation[T] {
-	fn relation(value T) Int
+	fn relation(value &T) Int
 }
 
-fn Value.relation(value Value) Int => return value.number
+fn Value.relation(value &Value) Int => return value.number
 
-fn related[T Relation[T] = Value](value T) Int {
+fn related[T Relation[T] = Value](value &T) Int {
 	return value.relation(value)
 }
 
@@ -88,7 +88,7 @@ test "type defaults validate local and recursive interface implementations" {
 	expect_equal(read(Value(7)), 7)?
 }
 
-fn from_bound[S Reader[Int]](source S) UInt {
+fn from_bound[S Reader[Int]](source &S) UInt {
 	values := source.read()
 	ints List[Int] := values
 	return ints.length()
@@ -122,7 +122,7 @@ type ForwardLast[V = Int] {
 	value V
 }
 
-fn forward_read(value ForwardFirst) Int => value.value.value.value
+fn forward_read(value &ForwardFirst) Int => value.value.value.value
 
 test "a default may name a type declared later, through several hops" {
 	expect_equal(forward_read(ForwardFirst(ForwardMiddle(ForwardLast(5)))), 5)?

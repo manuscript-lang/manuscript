@@ -62,13 +62,13 @@ fn Duration.to_json() JsonValue {
 }
 
 // Adds signed nanoseconds; a result outside Duration's representable range faults.
-fn Duration.add(other Duration) Duration {
+fn Duration.add(other &Duration) Duration {
 	return Duration(nanos: time_duration_add(self.nanos, other.nanos))
 }
 
 // Subtracts signed nanoseconds; a result outside Duration's representable range
 // faults.
-fn Duration.subtract(other Duration) Duration {
+fn Duration.subtract(other &Duration) Duration {
 	return Duration(nanos: time_duration_subtract(self.nanos, other.nanos))
 }
 
@@ -94,7 +94,7 @@ fn Duration.abs() Duration {
 
 // Returns -1 when this duration is shorter than `other`, 0 when equal and 1 when
 // longer.
-fn Duration.compare(other Duration) Int {
+fn Duration.compare(other &Duration) Int {
 	if self.nanos < other.nanos { return -1 }
 	if self.nanos > other.nanos { return 1 }
 
@@ -103,21 +103,21 @@ fn Duration.compare(other Duration) Int {
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold Duration.min(hold other Duration) &Duration {
+fn hold Duration.min(hold other &Duration) &Duration {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold Duration.max(hold other Duration) &Duration {
+fn hold Duration.max(hold other &Duration) &Duration {
 	if other.compare(self) > 0 { return other }
 	return self
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
-fn hold Duration.clamp(hold low, high Duration) &Duration {
+fn hold Duration.clamp(hold low, high &Duration) &Duration {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
@@ -189,39 +189,39 @@ export type Instant {
 }
 
 // Shifts this monotonic instant by a duration.
-fn Instant.shift(duration Duration) Instant {
+fn Instant.shift(duration &Duration) Instant {
 	return time_instant_shift(self, duration.nanos)
 }
 
 // Returns this instant minus `other`: the time elapsed since `other`, negative when
 // `other` is later.
-fn Instant.difference(other Instant) Duration {
+fn Instant.difference(other &Instant) Duration {
 	return Duration(nanos: time_instant_difference(self, other))
 }
 
 // Returns -1 when this instant is earlier than `other`, 0 when equal and 1 when
 // later. Instants from different clock domains fault.
-fn Instant.compare(other Instant) Int {
+fn Instant.compare(other &Instant) Int {
 	return time_instant_compare(self, other)
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold Instant.min(hold other Instant) &Instant {
+fn hold Instant.min(hold other &Instant) &Instant {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold Instant.max(hold other Instant) &Instant {
+fn hold Instant.max(hold other &Instant) &Instant {
 	if other.compare(self) > 0 { return other }
 	return self
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
-fn hold Instant.clamp(hold low, high Instant) &Instant {
+fn hold Instant.clamp(hold low, high &Instant) &Instant {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
@@ -309,7 +309,7 @@ fn Timestamp.nanoseconds() Int {
 
 // Adds a duration to this wall-clock timestamp. A result outside years 1 through
 // 9999 returns `ERANGE`.
-fn Timestamp.shift(duration Duration) Timestamp! {
+fn Timestamp.shift(duration &Duration) Timestamp! {
 	// A start beyond this can never land in the calendar range: the carry below is at
 	// most about 2e10 seconds. It also keeps the sum from overflowing.
 	if self.seconds > 300000000000 or self.seconds < -300000000000 {
@@ -351,7 +351,7 @@ fn Timestamp.is_near() Bool {
 
 // The difference in nanoseconds of normalized fields of nearby timestamps, where the
 // subtraction and product cannot overflow, or null for any other pair.
-fn Timestamp.near_difference(other Timestamp) Int? {
+fn Timestamp.near_difference(other &Timestamp) Int? {
 	if not (self.is_near() and other.is_near()) { return null }
 
 	close := self.seconds - other.seconds
@@ -362,7 +362,7 @@ fn Timestamp.near_difference(other Timestamp) Int? {
 
 // Returns this timestamp minus `other` as a duration. A result that does not fit a
 // Duration returns `ERANGE`.
-fn Timestamp.difference(other Timestamp) Duration! {
+fn Timestamp.difference(other &Timestamp) Duration! {
 	near := self.near_difference(other)
 	if near != null { return ok(Duration(nanos: near)) }
 
@@ -389,7 +389,7 @@ fn Timestamp.difference(other Timestamp) Duration! {
 
 // Returns -1 when this timestamp is earlier than `other`, 0 when equal and 1 when
 // later, across the full calendar range.
-fn Timestamp.compare(other Timestamp) Int {
+fn Timestamp.compare(other &Timestamp) Int {
 	if self.seconds != other.seconds {
 		return if self.seconds > other.seconds { 1 } else { -1 }
 	}
@@ -402,21 +402,21 @@ fn Timestamp.compare(other Timestamp) Int {
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold Timestamp.min(hold other Timestamp) &Timestamp {
+fn hold Timestamp.min(hold other &Timestamp) &Timestamp {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold Timestamp.max(hold other Timestamp) &Timestamp {
+fn hold Timestamp.max(hold other &Timestamp) &Timestamp {
 	if other.compare(self) > 0 { return other }
 	return self
 }
 
 // Returns this value limited to `low` through `high`; `low` greater than `high` is
 // a programming fault.
-fn hold Timestamp.clamp(hold low, high Timestamp) &Timestamp {
+fn hold Timestamp.clamp(hold low, high &Timestamp) &Timestamp {
 	if low.compare(high) > 0 {
 		panic("clamp: low must not be greater than high")
 	}
@@ -429,7 +429,7 @@ fn hold Timestamp.clamp(hold low, high Timestamp) &Timestamp {
 // Breaks this timestamp into calendar fields in a time zone: `"UTC"`, `"Local"`, an
 // IANA name such as `"America/New_York"`, or a fixed offset such as `"+05:30"`. An
 // unknown zone returns `EINVAL`.
-fn Timestamp.calendar(zone String) Date! {
+fn Timestamp.calendar(zone &String) Date! {
 	resolved := load(zone)?
 	at := resolved.at(self.seconds)
 	return ok(time_timestamp_calendar(self, at.offset, at.abbreviation))
@@ -442,7 +442,7 @@ Tokens are replaced wherever they appear, even inside words (`"Dummy"` becomes `
 To include literal letters that spell a token, format the fields separately and join the pieces yourself.
 An unknown zone returns `EINVAL`.
 */
-fn Timestamp.format(pattern, zone String) String! {
+fn Timestamp.format(pattern, zone &String) String! {
 	resolved := load(zone)?
 	at := resolved.at(self.seconds)
 	return ok(time_timestamp_format(self, pattern, at.offset, at.abbreviation))
@@ -511,7 +511,7 @@ fn CalendarDate.day_of_year() Int {
 }
 
 // Returns -1 when this date is earlier than `other`, 0 when equal, and 1 when later.
-fn CalendarDate.compare(other CalendarDate) Int {
+fn CalendarDate.compare(other &CalendarDate) Int {
 	if self.year != other.year { return if self.year < other.year { -1 } else { 1 } }
 	if self.month != other.month {
 		return if self.month < other.month { -1 } else { 1 }
@@ -523,7 +523,7 @@ fn CalendarDate.compare(other CalendarDate) Int {
 
 // Returns the signed number of calendar days from `other` to this date
 // (`self - other`).
-fn CalendarDate.days_between(other CalendarDate) Int {
+fn CalendarDate.days_between(other &CalendarDate) Int {
 	return (
 		days_from_civil(self.year, self.month, self.day)
 		- days_from_civil(other.year, other.month, other.day)
@@ -584,7 +584,7 @@ fn CalendarDate.to_json() JsonValue {
 
 // Converts this date to midnight (`00:00:00`) in `zone` (default `"UTC"`), using the
 // same zone rules as `from_calendar`.
-fn CalendarDate.to_timestamp(zone String = "UTC") Timestamp! {
+fn CalendarDate.to_timestamp(zone &String = "UTC") Timestamp! {
 	return from_calendar(
 		CalendarFields(year: self.year, month: self.month, day: self.day), zone
 	)
@@ -609,7 +609,7 @@ export fn calendar_date(year, month, day Int) CalendarDate! {
 
 // Parses a strict ISO 8601 `YYYY-MM-DD` date string. Malformed text or an invalid
 // calendar date returns `EBADMSG`.
-export fn parse_date(text String) CalendarDate! {
+export fn parse_date(text &String) CalendarDate! {
 	raw := text.view_bytes()
 	if raw.length() != 10 or raw.get(4) != 45 or raw.get(7) != 45 {
 		return error(Error("invalid date", kind: "EBADMSG"))
@@ -665,7 +665,7 @@ fn civil_from_days(days Int) CalendarDate {
 }
 
 // The number written by `count` ASCII digits at `start`, or -1 when one is not a digit.
-fn parse_ascii_digits(data Bytes, start, count UInt) Int {
+fn parse_ascii_digits(data &Bytes, start, count UInt) Int {
 	var total = 0
 
 	for i in 0..count {
@@ -748,12 +748,12 @@ Fractions may have any number of ASCII digits. Each component truncates toward z
 Whitespace, exponents, missing units and other syntax return `EBADMSG`, even after an overflowing prefix.
 A well-formed span outside -9223372036854775808 through 9223372036854775807 nanoseconds returns `ERANGE`.
 */
-export fn parse_duration(text String) Duration! {
+export fn parse_duration(text &String) Duration! {
 	return ok(nanoseconds(parse_duration_nanos(text)?))
 }
 
 // Parses an RFC 3339 timestamp with an explicit time zone.
-export fn parse_timestamp(text String) Timestamp! {
+export fn parse_timestamp(text &String) Timestamp! {
 	return time_parse_timestamp(text)
 }
 
@@ -780,7 +780,7 @@ Builds a timestamp from calendar fields interpreted in a time zone (see `Timesta
 Fields outside their calendar range, such as month 13 or February 30, return `ERANGE`; an unknown zone returns `EINVAL`.
 A local time skipped or repeated by a daylight-saving change resolves to the earlier valid offset.
 */
-export fn from_calendar(fields CalendarFields, zone String) Timestamp! {
+export fn from_calendar(fields &CalendarFields, zone &String) Timestamp! {
 	resolved := load(zone)?
 	local := time_local_from_calendar(LocalFields(
 		year: fields.year, month: fields.month, day: fields.day, hour: fields.hour,
@@ -799,7 +799,7 @@ export fn local_zone() String {
 // pause the current task for at least that long. The timer has no task of its own, and
 // dropping the promise cancels it.
 // ms: effect std.clock.sleep
-export fn sleep(duration Duration) Promise[Void] {
+export fn sleep(duration &Duration) Promise[Void] {
 	return adopt[Void](msrt_promise_sleep(duration.nanos))
 }
 
@@ -858,7 +858,7 @@ fn Deadline.wait() Void {
 
 // Returns a deadline `duration` from now.
 // ms: effect std.clock.read
-export fn deadline_after(duration Duration) Deadline {
+export fn deadline_after(duration &Duration) Deadline {
 	return Deadline(at: monotonic().shift(duration))
 }
 
@@ -896,7 +896,7 @@ fn move TickSource.close() Void! {
 // Returns a ticker whose first tick comes one `period` from now. A period of zero or
 // less is a programming fault.
 // ms: effect std.clock.sleep
-export fn ticker(period Duration) ReadStream[Instant] {
+export fn ticker(period &Duration) ReadStream[Instant] {
 	if period.compare(nanoseconds(0)) <= 0 {
 		panic("ticker: period must be positive")
 	}
@@ -907,7 +907,7 @@ export fn ticker(period Duration) ReadStream[Instant] {
 
 // `n.milliseconds()`, `n.seconds()` and `n.minutes()` are the constructors above on the
 // receiver. A count whose nanoseconds do not fit in Int faults and names the range.
-fn unit_count(operation String, n, scale Int) Int {
+fn unit_count(operation &String, n, scale Int) Int {
 	low := (-9223372036854775807 - 1) / scale
 	high := 9223372036854775807 / scale
 	if n < low or n > high {

@@ -13,7 +13,7 @@ export type Cfg {
 	header List[Bool]
 }
 
-export fn build_cfg(f MirFunc) Cfg {
+export fn build_cfg(f &MirFunc) Cfg {
 	nb := f.blocks.length()
 	succ := (0..nb).map(b => successors(f, b).filter(s => s < nb))
 	var pred = (0..nb).map(_i => List[Int]())
@@ -67,7 +67,7 @@ export fn build_cfg(f MirFunc) Cfg {
 // The blocks of the loop headed by `h`: `h` and every block that reaches a retreating
 // edge into `h` without passing through `h`. Empty when the loop has another way in
 // (a predecessor of a body block outside the loop), which structured code never has.
-export fn loop_body(cfg Cfg, h Int) List[Bool] {
+export fn loop_body(cfg &Cfg, h Int) List[Bool] {
 	nb := cfg.succ.length()
 	var body = (0..nb).map(_i => false)
 	body[h] = true
@@ -106,4 +106,4 @@ export fn loop_body(cfg Cfg, h Int) List[Bool] {
 }
 
 // Whether the edge from `b` to `s` goes back to a block no later in reverse post order.
-export fn retreats(cfg Cfg, b, s Int) Bool => cfg.rpo_index[b] >= cfg.rpo_index[s]
+export fn retreats(cfg &Cfg, b, s Int) Bool => cfg.rpo_index[b] >= cfg.rpo_index[s]

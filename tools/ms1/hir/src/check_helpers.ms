@@ -47,7 +47,7 @@ import (
 	NK_TYPE_REF from "@syntax/ast.ms",
 )
 
-export fn null_check_var(ast Ast, cond UInt32, want_ne Bool) String {
+export fn null_check_var(ast &Ast, cond UInt32, want_ne Bool) String {
 	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return "" }
 
 	op := ast.lhs(cond)
@@ -69,7 +69,7 @@ export fn null_check_var(ast Ast, cond UInt32, want_ne Bool) String {
 
 // Every local that `cond` proves non-null when it is false: each `x == null` of an
 // `or` chain.
-export fn collect_null_vars(ast Ast, cond UInt32, var out List[String]) Void {
+export fn collect_null_vars(ast &Ast, cond UInt32, var out List[String]) Void {
 	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return }
 
 	if ast.lhs(cond) == BOP_OR {
@@ -83,7 +83,7 @@ export fn collect_null_vars(ast Ast, cond UInt32, var out List[String]) Void {
 	if not nv.is_empty() { out.append(nv) }
 }
 
-export fn collect_non_null_vars(ast Ast, cond UInt32, var out List[String]) Void {
+export fn collect_non_null_vars(ast &Ast, cond UInt32, var out List[String]) Void {
 	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return }
 
 	op := ast.lhs(cond)
@@ -99,7 +99,7 @@ export fn collect_non_null_vars(ast Ast, cond UInt32, var out List[String]) Void
 	if not nv.is_empty() { out.append(nv) }
 }
 
-export fn is_simple_default(ast Ast, node UInt32) Bool {
+export fn is_simple_default(ast &Ast, node UInt32) Bool {
 	if node == AST_NONE { return false }
 
 	t := ast.tag(node)
@@ -109,7 +109,7 @@ export fn is_simple_default(ast Ast, node UInt32) Bool {
 	)
 }
 
-export fn block_always_exits(ast Ast, blk UInt32) Bool {
+export fn block_always_exits(ast &Ast, blk UInt32) Bool {
 	if blk == AST_NONE { return false }
 
 	ex := ast.lhs(blk).to_int()
@@ -120,7 +120,7 @@ export fn block_always_exits(ast Ast, blk UInt32) Bool {
 	return last == NK_RETURN or last == NK_BREAK or last == NK_CONTINUE
 }
 
-export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
+export fn infer_if_ty(hir &HirModule, then_h, else_h UInt32) UInt32 {
 	if else_h == HIR_NONE { return TY_VOID }
 
 	tty := branch_value_ty(hir, then_h)
@@ -140,7 +140,7 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 
 // The node that gives a branch its value: the branch itself, or the last expression of
 // its block.
-export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
+export fn branch_value_node(hir &HirModule, node UInt32) UInt32 {
 	if node == HIR_NONE or hir.tag(node) != HK_BLOCK { return node }
 
 	cnt := hir.rhs(node).to_int()
@@ -153,7 +153,7 @@ export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
 }
 
 // Whether the literal `node` of type `ty` has no type of its own and can take `other`.
-export fn takes_type_of(hir HirModule, node, ty, other UInt32) Bool {
+export fn takes_type_of(hir &HirModule, node, ty, other UInt32) Bool {
 	if node == HIR_NONE { return false }
 	if hir.tag(node) == HK_LIST_NEW { return ty == TY_ANY and is_list_ty(other) }
 
@@ -163,7 +163,7 @@ export fn takes_type_of(hir HirModule, node, ty, other UInt32) Bool {
 	)
 }
 
-export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
+export fn branch_value_ty(hir &HirModule, node UInt32) UInt32 {
 	if node == HIR_NONE { return TY_VOID }
 	if hir.tag(node) == HK_IF {
 		return hir.ty(node)
@@ -187,7 +187,7 @@ export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 	return TY_VOID
 }
 
-export fn find_enum_case(en HirEnum, cname String) Int {
+export fn find_enum_case(en &HirEnum, cname &String) Int {
 	for i in 0..en.case_names.length() {
 		if en.case_names[i] == cname { return i }
 	}
@@ -224,7 +224,7 @@ fn hex_digit_val(b Int) Int {
 	return -1
 }
 
-export fn unescape_str(raw String) String {
+export fn unescape_str(raw &String) String {
 	bytes := raw.view_bytes()
 	n := bytes.length()
 	var parts = List[String]()
@@ -304,7 +304,7 @@ export fn unescape_str(raw String) String {
 	return parts.join("")
 }
 
-export fn find_param_index(names List[String], start Int, target String) Int {
+export fn find_param_index(names &List[String], start Int, target &String) Int {
 	for i in start..names.length() {
 		if names[i] == target { return i - start }
 	}
@@ -319,13 +319,13 @@ export fn is_recv_move_flag(flags UInt32) Bool => ((flags / 8) % 2) == 1
 
 export fn is_recv_hold_flag(flags UInt32) Bool => ((flags / 16) % 2) == 1
 
-export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
+export fn read_fn_ret_node(ast &Ast, ex, pcount Int) UInt32 {
 	idx := ex + 5 + pcount * 2
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
 }
 
 // Whether a type AST node is written with `&` (possibly wrapped in `T?` or `T!`).
-export fn type_node_is_borrow(ast Ast, start UInt32) Bool {
+export fn type_node_is_borrow(ast &Ast, start UInt32) Bool {
 	var node = start
 
 	// `T?` and `T!` wrap the type they follow: flags 2 and 3 with the inner type next.
@@ -341,23 +341,23 @@ export fn type_node_is_borrow(ast Ast, start UInt32) Bool {
 
 // Whether the declared result type is written with `&`: the result looks at an
 // argument.
-export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool => type_node_is_borrow(
+export fn ret_is_borrow(ast &Ast, ex, pcount Int) Bool => type_node_is_borrow(
 	ast, read_fn_ret_node(ast, ex, pcount)
 )
 
-export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {
+export fn read_fn_param_type_node(ast &Ast, ex, pcount, i Int) UInt32 {
 	idx := ex + 6 + pcount * 2 + i
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
 }
 
-export fn read_fn_param_var(ast Ast, ex, pcount, i Int) Bool {
+export fn read_fn_param_var(ast &Ast, ex, pcount, i Int) Bool {
 	idx := ex + 6 + pcount * 3 + i
 	return idx < ast.extra.length() and ast.extra[idx] != 0
 }
 
 // The modes of an interface method's parameters, the receiver first: a call through the
 // interface hands an argument on only where the method declares it `move`.
-export fn iface_param_modes(ast Ast, mdecl UInt32, pcount Int) List[UInt32] {
+export fn iface_param_modes(ast &Ast, mdecl UInt32, pcount Int) List[UInt32] {
 	mmode := ast.interface_method_mode(mdecl)
 	recv_mode UInt32 := if is_recv_move_flag(mmode) {
 		1
@@ -373,7 +373,7 @@ export fn iface_param_modes(ast Ast, mdecl UInt32, pcount Int) List[UInt32] {
 	return modes
 }
 
-export fn read_fn_param_default(ast Ast, ex, pcount, i Int) UInt32 {
+export fn read_fn_param_default(ast &Ast, ex, pcount, i Int) UInt32 {
 	idx := ex + 6 + pcount * 4 + i
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
 }

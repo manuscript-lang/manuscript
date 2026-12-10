@@ -52,7 +52,7 @@ fn is_odd(ty UInt32) Bool {
 	return is_fn_ty(ty) or is_nullable_ty(ty) or is_result_ty(ty)
 }
 
-fn operands_differ(cx Checker, op, left, right UInt32) Bool {
+fn operands_differ(cx &Checker, op, left, right UInt32) Bool {
 	if left == right { return false }
 	if is_simple(left) and is_simple(right) { return true }
 
@@ -83,19 +83,19 @@ fn operator_text(op UInt32) String {
 }
 
 // A method named without its call, beside the type it returns.
-fn uncalled_function(cx Checker, function, other UInt32) Bool {
+fn uncalled_function(cx &Checker, function, other UInt32) Bool {
 	if not is_fn_ty(function) or is_fn_ty(other) { return false }
 
 	i := fn_ty_idx(function)
 	return cx.hir.fn_sig_params[i].is_empty() and cx.hir.fn_sig_rets[i] == other
 }
 
-fn optional_hint(cx Checker, actual, other UInt32) String? {
+fn optional_hint(cx &Checker, actual, other UInt32) String? {
 	if not is_nullable_ty(actual) or is_nullable_ty(other) { return null }
 	return f"{type_show(cx.hir, actual)} may be absent; test it first with 'if x != null', or give a default with 'x or default'"
 }
 
-fn result_hint(cx Checker, actual, other UInt32) String? {
+fn result_hint(cx &Checker, actual, other UInt32) String? {
 	if not is_result_ty(actual) or cx.result_ok(actual) != other { return null }
 	return "unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'"
 }
@@ -110,7 +110,7 @@ fn text_times_int(a, b UInt32) Bool {
 	return (a == TY_STRING and b == TY_INT) or (a == TY_INT and b == TY_STRING)
 }
 
-fn operand_hint(cx Checker, op, a, b UInt32) String {
+fn operand_hint(cx &Checker, op, a, b UInt32) String {
 	if uncalled_function(cx, a, b) or uncalled_function(cx, b, a) {
 		return "this is a method, not a property; call it with parentheses, as in `xs.length()`"
 	}
@@ -132,7 +132,7 @@ fn operand_hint(cx Checker, op, a, b UInt32) String {
 
 // Reports operands that differ; true when it did, so the operator's own checks skip.
 export fn report_operand_mismatch(
-	var cx Checker, op, left, right UInt32, move at Span
+	var cx Checker, op, left, right UInt32, at Span
 ) Bool {
 	if cx.has_error_ty(left) or cx.has_error_ty(right) { return false }
 	if not operands_differ(cx, op, left, right) { return false }
@@ -146,11 +146,11 @@ export fn report_operand_mismatch(
 	return true
 }
 
-fn not_bool(cx Checker, ty UInt32) Bool {
+fn not_bool(cx &Checker, ty UInt32) Bool {
 	return not cx.has_error_ty(ty) and ty != TY_BOOL and ty != TY_NEVER
 }
 
-fn unwrap_index_hir(cx Checker, node UInt32) UInt32 {
+fn unwrap_index_hir(cx &Checker, node UInt32) UInt32 {
 	var cur = node
 
 	if cx.hir.tag(cur) == HK_BLOCK {
@@ -168,9 +168,7 @@ fn unwrap_index_hir(cx Checker, node UInt32) UInt32 {
 
 // `and`/`or` over a non-Bool operand: one message naming both types, and for `or` the
 // fallback the author probably meant.
-export fn report_logical_operands(
-	var cx Checker, op, lhs, rty UInt32, move at Span
-) Void {
+export fn report_logical_operands(var cx Checker, op, lhs, rty UInt32, at Span) Void {
 	lty := cx.hir.ty(lhs)
 	if cx.has_error_ty(lty) or cx.has_error_ty(rty) { return }
 	if not not_bool(cx, lty) and not not_bool(cx, rty) { return }
@@ -194,7 +192,7 @@ export fn report_logical_operands(
 }
 
 // A bare `return` in a function that returns a value.
-export fn bare_return_message(cx Checker, ret UInt32) String {
+export fn bare_return_message(cx &Checker, ret UInt32) String {
 	shown := type_show(cx.hir, ret)
 	fix := if is_result_ty(ret) {
 		"so write 'return ok(value)' for success or 'return error(e)' for failure"
@@ -205,7 +203,7 @@ export fn bare_return_message(cx Checker, ret UInt32) String {
 }
 
 // Whether an expression binds tighter than a suffix such as `()` or `.to_float()`.
-fn is_atomic(ast Ast, node UInt32) Bool {
+fn is_atomic(ast &Ast, node UInt32) Bool {
 	tag := ast.tag(node)
 	return (
 		tag == NK_IDENT or tag == NK_MEMBER or tag == NK_CALL or tag == NK_CALL_EXPR
@@ -217,7 +215,7 @@ fn is_atomic(ast Ast, node UInt32) Bool {
 // Marks the mismatch diagnostic at `at` with the repairing edit C attaches: call an
 // uncalled method, or turn the Int beside a Float into a Float.
 export fn attach_operand_fix(
-	var cx Checker, ast Ast, node UInt32, at Int, left, right UInt32
+	var cx Checker, ast &Ast, node UInt32, at Int, left, right UInt32
 ) Void {
 	ex := ast.rhs(node).to_int()
 	left_ast := ast.extra[ex]
@@ -250,7 +248,7 @@ export fn attach_operand_fix(
 	mark_fix(cx, ast, target, at, kind)
 }
 
-fn fix_target_span(ast Ast, target UInt32) Span {
+fn fix_target_span(ast &Ast, target UInt32) Span {
 	end_sp := ast.span(target)
 	var cur = target
 
@@ -268,7 +266,7 @@ fn fix_target_span(ast Ast, target UInt32) Span {
 }
 
 // Asks for the rewrite `kind` of the text of `target` on the diagnostic at `at`.
-export fn mark_fix(var cx Checker, ast Ast, target UInt32, at Int, kind UInt8) Void {
+export fn mark_fix(var cx Checker, ast &Ast, target UInt32, at Int, kind UInt8) Void {
 	cx.hir.diags[at].fix_span = fix_target_span(ast, target)
 	cx.hir.diags[at].fix_literal = ast.tag(target) == NK_INT_LIT
 	cx.hir.diags[at].fix_atomic = is_atomic(ast, target)

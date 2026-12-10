@@ -6,17 +6,17 @@ type Q {
 	name String
 }
 
-fn first(q Q) String {
+fn first(q &Q) String {
 	f := () => q.items[0]
 	return f()
 }
 
-fn named(q Q) String {
+fn named(q &Q) String {
 	f := fn() String { return q.name }
 	return f()
 }
 
-fn copied(q Q) String {
+fn copied(q &Q) String {
 	f := () => q.items[0].clone()
 	return f()
 }

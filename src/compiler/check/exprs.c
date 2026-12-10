@@ -645,11 +645,10 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const uint8_t ctx_modes = shaped && i < ms_ty_param_count(types, expected)
                                   ? (uint8_t)(ms_ty_params(types, expected)[i].flags & (MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD))
                                   : 0;
+    const uint8_t written = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
     ms_ty_param_list_push(&params, (MsTyParam){.name = p->name, .ty = ty,
-                                               .flags = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) |
-                                                                  (p->moving ? MS_PARAM_MOVE : 0) |
-                                                                  (p->holding ? MS_PARAM_HOLD : 0) |
-                                                                  (p->def != NULL ? MS_PARAM_LIFTED : 0) | ctx_modes)});
+                                               .flags = (uint8_t)(ms_ty_param_flags(types, (uint8_t)(written | ctx_modes), ty) |
+                                                                  (p->def != NULL ? MS_PARAM_LIFTED : 0))});
     if (p->def != NULL) (void)body_expr(body, p->def, ty);
   }
   MsTy result = expr->u.lambda.result != NULL ? resolver_type(&body->resolver, expr->u.lambda.result) : MS_TY_NONE;

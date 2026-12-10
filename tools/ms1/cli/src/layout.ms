@@ -25,12 +25,12 @@ export type Layout {
 	llvm, cranelift, lld, runtime String
 }
 
-fn present(path String) Bool {
+fn present(path &String) Bool {
 	return exists(path).get_or(false)
 }
 
 // `<start>/<relative>` or the same below the nearest ancestor of `start` that holds it; null when none does.
-fn upward(start, relative String) String? {
+fn upward(start, relative &String) String? {
 	var dir = canonicalize(start).get_or(start.clone())
 
 	for _step in 0..32 {
@@ -49,7 +49,7 @@ fn upward(start, relative String) String? {
 }
 
 // `<prefix>/lib/ms` when it holds the runtime archives.
-fn installed_under(prefix String) String? {
+fn installed_under(prefix &String) String? {
 	candidate := join([prefix.clone(), "lib", "ms"])
 	if present(join([candidate.clone(), "runtime", "archives"])) { return candidate }
 
@@ -99,14 +99,14 @@ fn install_root() String? {
 	return upward(".", ".artifacts/bootstrap/ms/lib/ms") or on_path()
 }
 
-fn shared_library(root, stem String) String {
+fn shared_library(root, stem &String) String {
 	if os() == Os.Windows { return join([root.clone(), "bin", f"{stem}.dll"]) }
 	if os() == Os.Macos { return join([root.clone(), "lib", f"lib{stem}.dylib"]) }
 
 	return join([root.clone(), "lib", f"lib{stem}.so"])
 }
 
-fn choose(variable, fallback String) String {
+fn choose(variable, fallback &String) String {
 	found := environment().get_or(Map[String, String]()).get(variable)
 	if found != null { return found.clone() }
 

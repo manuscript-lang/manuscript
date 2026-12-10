@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,generics,try-result,tier-core
 // conform: phase=check
 // Type arguments in an expression are written types: the rules for a result apply there too.
-fn id[T](move x T) T => x
+fn id[T](x T) T => x
 
 fn main() Void {
 	a := id[Int!String](ok(1))

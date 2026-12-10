@@ -15,7 +15,7 @@ import (
 	emit from "./records.ms",
 )
 
-fn exercise(mode String, path String) Void! {
+fn exercise(mode &String, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
 		var root = create(file_transport(path)?, timestamp: false)?
 		logger := root.child_json("{\"service\":\"api\"}")?
@@ -83,7 +83,7 @@ export fn main() Int {
 // expect-formatted: \temit from "./records.ms",
 // expect-formatted: )
 // expect-formatted:
-// expect-formatted: fn exercise(mode, path String) Void! {
+// expect-formatted: fn exercise(mode, path &String) Void! {
 // expect-formatted: \tif (mode == "file" or mode == "missing") {
 // expect-formatted: \t\tvar root = create(file_transport(path)?, timestamp: false)?
 // expect-formatted: \t\tlogger := root.child_json("{\\"service\\":\\"api\\"}")?

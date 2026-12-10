@@ -2,7 +2,7 @@
 // conform: phase=run
 import BigInt, parse_big_int from "@std/math/math.ms"
 
-fn parse(text String) BigInt {
+fn parse(text &String) BigInt {
 	return parse_big_int(text, 10, null).get()
 }
 

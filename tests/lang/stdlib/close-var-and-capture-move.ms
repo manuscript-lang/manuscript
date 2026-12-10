@@ -15,11 +15,11 @@ fn Door.id() Int {
 	return 1
 }
 
-fn open_handle(name String) Door {
+fn open_handle(name &String) Door {
 	return Door(name.clone())
 }
 
-fn consume(move d Door) Int {
+fn consume(d Door) Int {
 	owned := d
 	return owned.id()
 }

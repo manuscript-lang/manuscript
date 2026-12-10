@@ -19,7 +19,7 @@ fn Deque[T].is_empty() Bool {
 }
 
 // Adds a value after the last one.
-fn var Deque[T].push_back(move value T) Void {
+fn var Deque[T].push_back(value T) Void {
 	if self.size == self.slots.length() {
 		grow(self)
 	}
@@ -28,7 +28,7 @@ fn var Deque[T].push_back(move value T) Void {
 }
 
 // Adds a value before the first one.
-fn var Deque[T].push_front(move value T) Void {
+fn var Deque[T].push_front(value T) Void {
 	if self.size == self.slots.length() {
 		grow(self)
 	}
@@ -178,7 +178,7 @@ fn grow[T](var deque Deque[T]) Void {
 
 // Returns the ring-buffer index of the value `offset` places after the front. `offset`
 // is at most the capacity.
-fn slot_of[T](deque Deque[T], offset UInt) UInt {
+fn slot_of[T](deque &Deque[T], offset UInt) UInt {
 	at := deque.start + offset
 	capacity := deque.slots.length()
 	if at >= capacity { return at - capacity }

@@ -38,13 +38,13 @@ export interface Harness {
 	fn name() String
 	// The argv that runs the agent non-interactively in `workspace` and exits when
 	// done.
-	fn command(prompt, workspace String, model String?) List[String]
+	fn command(prompt, workspace &String, model &String?) List[String]
 	// Extracts usage from the harness's raw standard output.
-	fn parse(transcript String) Usage
+	fn parse(transcript &String) Usage
 }
 
 // The JSON event on each line of `transcript` that parses.
-export fn events(transcript String) List[JsonValue] {
+export fn events(transcript &String) List[JsonValue] {
 	var out = List[JsonValue]()
 
 	for line in transcript.split("\n") {
@@ -55,7 +55,7 @@ export fn events(transcript String) List[JsonValue] {
 	return out
 }
 
-export fn int_at(doc JsonValue, key String) Int {
+export fn int_at(doc &JsonValue, key &String) Int {
 	value := doc.get(key)
 	if value != null { return value.as_int() or 0 }
 
@@ -65,7 +65,8 @@ export fn int_at(doc JsonValue, key String) Int {
 // Runs the agent in `workspace`, saves its output to `transcript` and returns the
 // measured run.
 export fn run_agent(
-	h Harness, prompt, workspace String, timeout_s Int, transcript String, model String?
+	h &Harness, prompt, workspace &String, timeout_s Int, transcript &String,
+	model &String?
 ) AgentRun {
 	argv := h.command(prompt, workspace, model)
 	wrapper := ["-c", "cd \"$0\" && exec \"$@\"", workspace.clone()].concat(argv)

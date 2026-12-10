@@ -55,7 +55,7 @@ export type FixRun {
 	problems List[String] = []
 }
 
-fn fix_less(a, b SourceFix) Int {
+fn fix_less(a, b &SourceFix) Int {
 	if a.path != b.path {
 		return a.path.compare(b.path)
 	}
@@ -66,7 +66,7 @@ fn fix_less(a, b SourceFix) Int {
 }
 
 // What diagnostics call a file of a fetched package: `@<id>/<path below the package>`.
-fn package_display(packages List[Package], path String) String? {
+fn package_display(packages &List[Package], path &String) String? {
 	for package in packages {
 		if package.member or not path.starts_with(f"{package.root}/") { continue }
 
@@ -88,7 +88,7 @@ fn package_display(packages List[Package], path String) String? {
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn lint_run(
-	targets List[String], json, deny_warnings Bool, relative Bool = false
+	targets &List[String], json, deny_warnings Bool, relative Bool = false
 ) LintRun => lint_checked(
 	targets.map(target => check_input(target, false)), json, deny_warnings, relative
 )
@@ -98,7 +98,7 @@ export fn lint_run(
 // With `relative`, the text names files relative to the working directory, as a
 // collection of inputs does.
 export fn lint_checked(
-	inputs List[CheckedInput], json, deny_warnings Bool, relative Bool = false
+	inputs &List[CheckedInput], json, deny_warnings Bool, relative Bool = false
 ) LintRun {
 	cwd := working_directory().get_or("")
 	var diags = List[PrintableDiag]()
@@ -173,7 +173,7 @@ export fn lint_checked(
 // `--syntax`: the rules that need a parse and nothing else, over each file as given and
 // the code fences of each Markdown one. Code that does not parse is skipped; the check
 // owns it.
-export fn lint_syntax(targets List[String], json, deny_warnings Bool) LintRun {
+export fn lint_syntax(targets &List[String], json, deny_warnings Bool) LintRun {
 	var diags = List[PrintableDiag]()
 	var sources = Map[String, String]()
 	var unread = ""
@@ -213,7 +213,7 @@ export fn lint_syntax(targets List[String], json, deny_warnings Bool) LintRun {
 	)
 }
 
-fn position_text(source String, d PrintableDiag) String {
+fn position_text(source &String, d &PrintableDiag) String {
 	pos := if d.semantic {
 		offset_to_pos(source, d.span.start)
 	} else {
@@ -228,7 +228,7 @@ fn position_text(source String, d PrintableDiag) String {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 export fn apply_fixes(
-	all List[SourceFix], var run FixRun, var history Map[String, List[String]]
+	all &List[SourceFix], var run FixRun, var history Map[String, List[String]]
 ) Int {
 	var applied = 0
 	paths := all.map(fix => fix.path.clone()).sorted((a, b) => a.compare(b))
@@ -248,7 +248,7 @@ export fn apply_fixes(
 }
 
 fn fix_file(
-	path String, fixes List[SourceFix], var run FixRun,
+	path &String, fixes &List[SourceFix], var run FixRun,
 	var history Map[String, List[String]]
 ) Int {
 	raw := read_file(path.clone()).wait()

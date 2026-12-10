@@ -30,7 +30,7 @@ type AppendFixture {
 }
 
 fn build_append_hir(
-	elem_ty UInt32, move list_elems List[UInt32], move structs List[HirStruct]
+	elem_ty UInt32, list_elems List[UInt32], structs List[HirStruct]
 ) AppendFixture {
 	var hir = hir_module_new()
 	hir.structs = structs
@@ -56,7 +56,7 @@ fn build_append_hir(
 	return AppendFixture(hir, append_node)
 }
 
-fn count_op(f MirFunc, op UInt8) Int {
+fn count_op(f &MirFunc, op UInt8) Int {
 	var n = 0
 	for o in f.ops {
 		if o == op { n += 1 }
@@ -64,7 +64,7 @@ fn count_op(f MirFunc, op UInt8) Int {
 	return n
 }
 
-fn append_feeds_from(f MirFunc, op UInt8) Bool {
+fn append_feeds_from(f &MirFunc, op UInt8) Bool {
 	for i in 0..f.ops.length() {
 		if f.ops[i] != MOP_LIST_APPEND { continue }
 

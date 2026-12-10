@@ -10,7 +10,7 @@ import (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.env.read
 // ms: allow_effect std.system.read
-fn codes(fixture String) List[String]! {
+fn codes(fixture &String) List[String]! {
 	path := canonicalize(f"../../../tests/commands/check/{fixture}/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)

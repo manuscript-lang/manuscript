@@ -17,12 +17,12 @@ type Wrap[T] {
 	value T
 }
 
-fn keep[T](move v T) Int {
+fn keep[T](v T) Int {
 	void Wrap(v)
 	return 0
 }
 
-fn keep_optional[T](move v T) Int {
+fn keep_optional[T](v T) Int {
 	o T? := v
 	void o
 	return 1

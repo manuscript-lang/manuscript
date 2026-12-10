@@ -17,14 +17,14 @@ fn build(depth Int) Tree {
 	return Tree.Node(build(depth - 1), build(depth - 1), depth)
 }
 
-fn total(t Tree) Int {
+fn total(t &Tree) Int {
 	return match t {
 		Leaf => 0
 		Node(l, r, v) => total(l) + total(r) + v
 	}
 }
 
-fn eval(e Expr) Int {
+fn eval(e &Expr) Int {
 	return match e {
 		Num(n) => n
 		Add(l, r) => eval(l) + eval(r)

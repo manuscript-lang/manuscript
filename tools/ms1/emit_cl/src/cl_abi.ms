@@ -89,7 +89,7 @@ export fn is_float_ty(ty UInt32) Bool => ty == MIR_TY_FLOAT32 or ty == MIR_TY_FL
 export fn is_unsigned_ty(ty UInt32) Bool => (ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64)
 
 // A runtime object held as one word (BigInt): natives take and return it by value.
-export fn is_word_ty(module MirModule, ty UInt32) Bool {
+export fn is_word_ty(module &MirModule, ty UInt32) Bool {
 	return (
 		ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE
 		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
@@ -98,7 +98,7 @@ export fn is_word_ty(module MirModule, ty UInt32) Bool {
 
 // A payload-less enum (`Stdio`, `DnsKind`, ...): natives take its discriminant as
 // `i64`.
-export fn is_unit_enum(module MirModule, ty UInt32) Bool {
+export fn is_unit_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
@@ -111,7 +111,7 @@ export fn is_unit_enum(module MirModule, ty UInt32) Bool {
 
 // A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
 // optional.
-export fn is_int_record(module MirModule, ty UInt32) Bool {
+export fn is_int_record(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
 
 	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
@@ -142,7 +142,7 @@ export fn int_bits(ty UInt32) UInt32 {
 	return 64
 }
 
-export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
+export fn result_ok_type(module &MirModule, ty UInt32) UInt32 {
 	if mir_is_result(ty) { return mir_result_ok(module, ty) }
 
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
@@ -153,7 +153,7 @@ export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
 	return MIR_TY_VOID
 }
 
-export fn result_err_type(module MirModule, ty UInt32) UInt32 {
+export fn result_err_type(module &MirModule, ty UInt32) UInt32 {
 	if mir_is_result(ty) {
 		e := mir_result_err(module, ty)
 		return if e == 0 { MIR_TY_STRING } else { e }
@@ -179,7 +179,7 @@ fn u32_list3(a, b, c UInt32) List[UInt32] {
 	return out
 }
 
-fn result_layout(module MirModule, ok_id, err_id UInt32) TypeLayout {
+fn result_layout(module &MirModule, ok_id, err_id UInt32) TypeLayout {
 	ok_sz UInt32 := if ok_id == MIR_TY_VOID {
 		1
 	} else {
@@ -218,7 +218,7 @@ export fn map_or_set_idx(ty UInt32) Int {
 
 // The tag and every case's fields of an enum, as one block: the value of an inline
 // enum, and what a boxed enum's heap block holds.
-export fn enum_block_layout(module MirModule, en MirEnum) TypeLayout {
+export fn enum_block_layout(module &MirModule, en &MirEnum) TypeLayout {
 	if en.boxed { return boxed_block_layout(module, en) }
 
 	var off UInt32 = 8
@@ -240,7 +240,7 @@ export fn enum_block_layout(module MirModule, en MirEnum) TypeLayout {
 // A boxed enum's block holds the tag, then only the fields of the case it is, so the
 // cases share the space after the tag. The offsets are those of every flat field in its
 // own case; the size is the largest case.
-fn boxed_block_layout(module MirModule, en MirEnum) TypeLayout {
+fn boxed_block_layout(module &MirModule, en &MirEnum) TypeLayout {
 	var offs = List[UInt32]()
 	offs.append(0)
 
@@ -269,14 +269,14 @@ fn boxed_block_layout(module MirModule, en MirEnum) TypeLayout {
 
 // A boxed enum is held as the address of its heap block: its value is the address of
 // a word that holds it, as for any other one-word aggregate.
-export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
+export fn is_boxed_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
 	return idx < module.enums.length() and module.enums[idx].boxed
 }
 
-export fn type_layout(module MirModule, ty UInt32) TypeLayout {
+export fn type_layout(module &MirModule, ty UInt32) TypeLayout {
 	empty List[UInt32] := []
 	if ty == MIR_TY_VOID { return TypeLayout(0, 1, empty) }
 	if ty == MIR_TY_BOOL or ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 {
@@ -393,7 +393,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	return TypeLayout(8, 8, empty)
 }
 
-export fn same_abi_ty(module MirModule, a, b UInt32) Bool {
+export fn same_abi_ty(module &MirModule, a, b UInt32) Bool {
 	if a == b { return true }
 	if a == MIR_TY_VOID or b == MIR_TY_VOID { return a == b }
 	if is_scalar_ty(a) and is_scalar_ty(b) {
@@ -411,7 +411,7 @@ export fn same_abi_ty(module MirModule, a, b UInt32) Bool {
 // - Scalar return -> direct scalar return.
 // - `var` param or aggregate param -> CL_I64 pointer.
 // - Scalar param -> direct scalar param.
-export fn declare_internal_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
+export fn declare_internal_sig(c UInt64, module &MirModule, f &MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
 	if has_sret(f.ret_type) {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -438,7 +438,7 @@ export fn declare_internal_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 // - Aggregate return -> hidden first `sret` param (CL_I64), void return.
 // - Param 0 (`self`) -> always CL_I64 pointer.
 // - Params 1.. -> CL_I64 if `var` or aggregate, else direct scalar.
-export fn declare_thunk_sig(c UInt64, module MirModule, mf MirFunc) UInt32 {
+export fn declare_thunk_sig(c UInt64, module &MirModule, mf &MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
 	if has_sret(mf.ret_type) {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -483,7 +483,7 @@ export fn cl_ext(ty UInt32) UInt32 {
 }
 
 // Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms.
-export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
+export fn declare_extern_sig(c UInt64, module &MirModule, f &MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
 	kinds := described_kinds(module, f.name)
 	limit := described_count(kinds, f.ret_type)

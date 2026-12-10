@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,match,tier-core
 // conform: phase=check
 // conform: origin=pkg/tooling/format/format_layout_test.go:474 TestFormatExpressionLayouts
-fn choose(value Choice) Int {
+fn choose(value &Choice) Int {
 	match value {
 		long_variant(
 			first_payload_name,
@@ -12,4 +12,4 @@ fn choose(value Choice) Int {
 		_ => return 0
 	}
 }
-// expect-error: MS2001 4:17 unknown type Choice; declare it with 'type Choice:' / 'enum Choice:' / 'interface Choice:', declare it as a type parameter, or import it
+// expect-error: MS2001 4:18 unknown type Choice; declare it with 'type Choice:' / 'enum Choice:' / 'interface Choice:', declare it as a type parameter, or import it

@@ -128,7 +128,6 @@ static inline bool mir_op_has_fault_site(MirOp op) {
   switch (op) {
   case MOP_IBinChk:
   case MOP_NarrowChk: case MOP_BoundsChk:
-  case MOP_ListGet: case MOP_ListAddr:
     return true;
   default:
     return false;

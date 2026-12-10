@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,formatter,generics,tier-core
 // conform: phase=check,parse
 // conform: origin=documentation/core-language/types/contracts.md:146
-fn invoke[T Increment](operation T) Int {
+fn invoke[T Increment](operation &T) Int {
 	return Increment(operation).apply(1)
 }
 

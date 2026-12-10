@@ -65,7 +65,7 @@ export type Facts {
 	extra_aliases Map[Int, List[UInt32]] = Map[Int, List[UInt32]]()
 }
 
-fn set_below(flow Flow, var state List[UInt8], place UInt32, to UInt8) Void {
+fn set_below(flow &Flow, var state List[UInt8], place UInt32, to UInt8) Void {
 	state[place.to_int()] = to
 	for child in flow.places.children[place.to_int()] {
 		set_below(flow, state, child, to)
@@ -74,8 +74,8 @@ fn set_below(flow Flow, var state List[UInt8], place UInt32, to UInt8) Void {
 
 // Applies one event to the state of every place.
 export fn step(
-	flow Flow, taken Map[UInt32, Bool], alias List[UInt32], soft List[Bool],
-	var state List[UInt8], event Event
+	flow &Flow, taken &Map[UInt32, Bool], alias &List[UInt32], soft &List[Bool],
+	var state List[UInt8], event &Event
 ) Void {
 	if event.kind == FE_DEF or event.kind == FE_SET {
 		set_below(flow, state, event.place, ST_LIVE)
@@ -109,9 +109,9 @@ export fn step(
 // A liveness row holds, for each place, the earliest later use of it by its own name
 // (index `place`), and for each view local the earliest later use of the view (index
 // `places + local`).
-fn row_size(flow Flow) Int => (flow.places.count() + flow.places.locals)
+fn row_size(flow &Flow) Int => (flow.places.count() + flow.places.locals)
 
-fn use_slot(flow Flow, alias List[UInt32], place UInt32) Int {
+fn use_slot(flow &Flow, alias &List[UInt32], place UInt32) Int {
 	local := flow.places.root(place)
 	if alias[local.to_int()] == local { return place.to_int() }
 
@@ -121,14 +121,14 @@ fn use_slot(flow Flow, alias List[UInt32], place UInt32) Int {
 fn first_of(a, b UInt32) UInt32 => if a < b { a } else { b }
 
 // Forgets the uses of `place` and of every field path below it.
-fn kill_below(flow Flow, var row List[UInt32], place UInt32) Void {
+fn kill_below(flow &Flow, var row List[UInt32], place UInt32) Void {
 	row[place.to_int()] = NO_USE
 	for child in flow.places.children[place.to_int()] {
 		kill_below(flow, row, child)
 	}
 }
 
-fn first_below(flow Flow, row List[UInt32], place UInt32) UInt32 {
+fn first_below(flow &Flow, row &List[UInt32], place UInt32) UInt32 {
 	var found = row[place.to_int()]
 	for child in flow.places.children[place.to_int()] {
 		found = first_of(found, first_below(flow, row, child))
@@ -138,7 +138,7 @@ fn first_below(flow Flow, row List[UInt32], place UInt32) UInt32 {
 
 // The earliest use in `row` of anything that overlaps `place`: the place itself, a
 // path it is part of, or a path below it.
-export fn overlap_use(flow Flow, row List[UInt32], place UInt32) UInt32 {
+export fn overlap_use(flow &Flow, row &List[UInt32], place UInt32) UInt32 {
 	var found = first_below(flow, row, place)
 	var up = flow.places.parent[place.to_int()]
 
@@ -152,7 +152,7 @@ export fn overlap_use(flow Flow, row List[UInt32], place UInt32) UInt32 {
 
 // Applies one event, walking backward, to the earliest later use of each place.
 export fn back_step(
-	flow Flow, alias List[UInt32], var row List[UInt32], event Event
+	flow &Flow, alias &List[UInt32], var row List[UInt32], event &Event
 ) Void {
 	places := flow.places.count()
 
@@ -172,7 +172,7 @@ export fn back_step(
 }
 
 // The earliest use after the end of `block`: what its successors need.
-export fn live_out(flow Flow, live List[List[UInt32]], block Int) List[UInt32] {
+export fn live_out(flow &Flow, live &List[List[UInt32]], block Int) List[UInt32] {
 	succs := flow.blocks[block].succs
 	if succs.length() == 1 { return live[succs[0]].clone() }
 
@@ -191,7 +191,7 @@ export fn live_out(flow Flow, live List[List[UInt32]], block Int) List[UInt32] {
 
 // Earliest use of a single place slot `< places` after event `index` of `block`.
 fn next_use_slot(
-	flow Flow, alias List[UInt32], live List[List[UInt32]], block, index Int,
+	flow &Flow, alias &List[UInt32], live &List[List[UInt32]], block, index Int,
 	slot UInt32
 ) UInt32 {
 	slot_i := slot.to_int()
@@ -220,7 +220,7 @@ fn next_use_slot(
 }
 
 fn next_use_below(
-	flow Flow, alias List[UInt32], live List[List[UInt32]], block, index Int,
+	flow &Flow, alias &List[UInt32], live &List[List[UInt32]], block, index Int,
 	place UInt32
 ) UInt32 {
 	var found = next_use_slot(flow, alias, live, block, index, place)
@@ -233,7 +233,7 @@ fn next_use_below(
 // The earliest use of anything overlapping `place` after event `index` of `block`, or
 // NO_USE.
 export fn next_use(
-	flow Flow, alias List[UInt32], live List[List[UInt32]], block, index Int,
+	flow &Flow, alias &List[UInt32], live &List[List[UInt32]], block, index Int,
 	place UInt32
 ) UInt32 {
 	var found = next_use_below(flow, alias, live, block, index, place)
@@ -247,7 +247,7 @@ export fn next_use(
 	return found
 }
 
-fn build_preds(flow Flow) List[List[Int]] {
+fn build_preds(flow &Flow) List[List[Int]] {
 	n := flow.blocks.length()
 	var preds = (0..n).map(_b => List[Int]())
 	for b in 0..n {
@@ -271,7 +271,7 @@ fn record_slot(
 }
 
 fn record_kill_below(
-	flow Flow, var stamp List[Int], var val List[UInt32], var touched List[Int],
+	flow &Flow, var stamp List[Int], var val List[UInt32], var touched List[Int],
 	gen_id Int, place UInt32
 ) Void {
 	idx := place.to_int()
@@ -283,7 +283,9 @@ fn record_kill_below(
 
 // Backward liveness to a fixed point using precomputed per-block transfers and a
 // reverse-predecessor worklist.
-fn liveness(flow Flow, alias List[UInt32], preds List[List[Int]]) List[List[UInt32]] {
+fn liveness(
+	flow &Flow, alias &List[UInt32], preds &List[List[Int]]
+) List[List[UInt32]] {
 	n := flow.blocks.length()
 	size := row_size(flow)
 	if size == 0 { return (0..n).map(_b => List[UInt32]()) }
@@ -495,7 +497,7 @@ fn liveness(flow Flow, alias List[UInt32], preds List[List[Int]]) List[List[UInt
 // For each block start, whether each place is assigned again on every path before the
 // function returns, bit-packed 64 places per word. A field bound and refilled is a
 // partial move, not a view.
-fn refills(flow Flow, preds List[List[Int]]) List[List[Int]] {
+fn refills(flow &Flow, preds &List[List[Int]]) List[List[Int]] {
 	count := flow.places.count()
 	n := flow.blocks.length()
 	words := (count + 63) / 64
@@ -579,7 +581,7 @@ fn refills(flow Flow, preds List[List[Int]]) List[List[Int]] {
 // Whether `place` (or a path it is part of) is assigned again on every path after event
 // `index` of `block`.
 fn refilled_after(
-	flow Flow, filled List[List[Int]], block, index Int, place UInt32
+	flow &Flow, filled &List[List[Int]], block, index Int, place UInt32
 ) Bool {
 	events := flow.blocks[block].events
 	n := events.length()
@@ -619,7 +621,7 @@ fn refilled_after(
 }
 
 // Follows aliases to the owner.
-export fn owner_of(alias List[UInt32], local UInt32) UInt32 {
+export fn owner_of(alias &List[UInt32], local UInt32) UInt32 {
 	var at = local
 	while alias[at.to_int()] != at {
 		at = alias[at.to_int()]
@@ -631,7 +633,7 @@ export fn owner_of(alias List[UInt32], local UInt32) UInt32 {
 // before the place is assigned: on some path the path itself or one below it is used
 // first. A use of the whole record in between (a call with the record as its receiver)
 // does not count: the field is refilled before anything depends on it.
-fn used_before_set(flow Flow, block, index Int, place UInt32) Bool {
+fn used_before_set(flow &Flow, block, index Int, place UInt32) Bool {
 	var seen = flow.blocks.map(b => false)
 	var work = [block]
 	var from = [index + 1]
@@ -683,7 +685,7 @@ fn used_before_set(flow Flow, block, index Int, place UInt32) Bool {
 // Which locals view which owner. A binding views its source unless it is a `var`
 // taking the source at the source's last use; a name bound to different owners on
 // different paths owns its value.
-fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
+fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 	locals := flow.places.locals
 	var alias = (0..locals).map(l => l.to_uint32() or 0)
 	var taken = Map[UInt32, Bool]()
@@ -890,7 +892,7 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 	)
 }
 
-export fn analyze(flow Flow) Facts {
+export fn analyze(flow &Flow) Facts {
 	preds := build_preds(flow)
 	var views = resolve_views(flow, preds)
 	count := flow.places.count()

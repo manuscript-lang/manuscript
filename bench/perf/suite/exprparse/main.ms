@@ -38,7 +38,7 @@ fn gen(depth Int, var x Int, var out String) Void {
 	out += ")"
 }
 
-fn tokenize(text String) List[Tok] {
+fn tokenize(text &String) List[Tok] {
 	var toks List[Tok] = []
 	n := text.length()
 	var i UInt = 0
@@ -93,7 +93,7 @@ fn var Parser.expr() Expr {
 	}
 }
 
-fn eval(e Expr) Int {
+fn eval(e &Expr) Int {
 	match e {
 		Lit(v) => return v
 		Bin(op, l, r) => {

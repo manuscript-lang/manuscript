@@ -53,24 +53,24 @@ export opaque type HttpHeaders {
 
 // Appends a String value under a valid HTTP name; an invalid name returns EINVAL.
 // Requests and responses validate field values and framing again when they are sent.
-fn var HttpHeaders.append(name, value String) Void! {
+fn var HttpHeaders.append(name, value &String) Void! {
 	return header_store_append(self.store, name, value.view_bytes())
 }
 
 // Appends raw bytes, for the rare field whose value is not UTF-8 text.
-fn var HttpHeaders.append_bytes(name String, value Bytes) Void! {
+fn var HttpHeaders.append_bytes(name &String, value &Bytes) Void! {
 	return header_store_append(self.store, name, value)
 }
 
 // Returns the first value as text, or null for an absent name. A value that is not
 // valid UTF-8 is skipped; read it with get_all_bytes.
-fn HttpHeaders.get(name String) String? {
+fn HttpHeaders.get(name &String) String? {
 	return header_store_first_utf8(self.store, name)
 }
 
 // Returns every value as an owned list, empty for an absent name.
 // A received value that is not valid UTF-8 is left out; read it with get_all_bytes.
-fn HttpHeaders.get_all(name String) List[String] {
+fn HttpHeaders.get_all(name &String) List[String] {
 	var out List[String] = []
 	found := header_store_values(self.store, name)
 
@@ -86,12 +86,12 @@ fn HttpHeaders.get_all(name String) List[String] {
 
 // Returns the raw bytes of every value as an owned list, or null for an absent
 // name.
-fn HttpHeaders.get_all_bytes(name String) List[Bytes]? {
+fn HttpHeaders.get_all_bytes(name &String) List[Bytes]? {
 	return header_store_values(self.store, name)
 }
 
 // Reports whether the name has any value, whatever its encoding.
-fn HttpHeaders.contains(name String) Bool {
+fn HttpHeaders.contains(name &String) Bool {
 	return header_store_contains(self.store, name)
 }
 
@@ -102,7 +102,7 @@ fn HttpHeaders.names() List[String] {
 
 // Removes a name and its values; an absent name changes nothing. Previously returned
 // value lists remain unchanged.
-fn var HttpHeaders.remove(name String) Void {
+fn var HttpHeaders.remove(name &String) Void {
 	void header_store_remove(self.store, name)
 }
 
@@ -142,7 +142,7 @@ fn ClientResponse.metadata() HttpResponseMetadata {
 }
 
 // The token of the safe and common methods, or an empty string for the rest.
-fn common_token(method HttpMethod) String {
+fn common_token(method &HttpMethod) String {
 	match method {
 		Get => return "GET"
 		Head => return "HEAD"
@@ -210,8 +210,8 @@ fn move HttpClient.close() Void! {
 // body as a stream. `options.max_bytes` bounds the body (null sets no limit) and
 // `options.timeout` bounds the whole exchange (null waits without limit).
 fn HttpClient.request(
-	method HttpMethod, url String, body Writable = "",
-	options RequestOptions = RequestOptions()
+	method &HttpMethod, url &String, body &Writable = "",
+	options &RequestOptions = RequestOptions()
 ) StreamingResponse! {
 	raw := self.request_raw(method, url, body.as_bytes(), options)?
 	return ok(response(raw))
@@ -220,7 +220,8 @@ fn HttpClient.request(
 // Sends `body` as `Bytes` and returns the native response, for callers that buffer the
 // whole response body with `RawResponse.read_all`.
 fn HttpClient.request_raw(
-	method HttpMethod, url String, body Bytes, options RequestOptions = RequestOptions()
+	method &HttpMethod, url &String, body &Bytes,
+	options &RequestOptions = RequestOptions()
 ) RawResponse! {
 	request := CurlRequest(
 		method: method.to_string(), max_response_bytes: options.max_bytes,
@@ -233,8 +234,8 @@ fn HttpClient.request_raw(
 // Reads `body` to its end, then sends it as the request body. The upload is buffered,
 // not streamed, so the whole body must fit in memory.
 fn HttpClient.request_stream(
-	method HttpMethod, url String, move body ReadStream[Bytes],
-	options RequestOptions = RequestOptions()
+	method &HttpMethod, url &String, body ReadStream[Bytes],
+	options &RequestOptions = RequestOptions()
 ) StreamingResponse! {
 	data := read_all(body, null)?
 	return self.request(method, url, data, options)
@@ -313,13 +314,13 @@ export interface HttpExchange {
 	// Requests with HEAD and statuses without a body get the head alone. The rules of
 	// `send_headers` apply, `body` is bounded by `max_response_bytes`, and nothing else
 	// may be sent afterwards.
-	var fn send(status Int, headers HttpHeaders, body Bytes) Void!
+	var fn send(status Int, headers &HttpHeaders, body &Bytes) Void!
 	// Sends the status line and headers once, before any body is written. The status
 	// must be 200 through 599, header names cannot be `Content-Length`,
 	// `Transfer-Encoding`, or `Connection`, and header bytes are bounded by
 	// `max_header_bytes`. A second call returns EINVAL and a closed exchange returns
 	// EBADF.
-	var fn send_headers(status Int, headers HttpHeaders) Void!
+	var fn send_headers(status Int, headers &HttpHeaders) Void!
 	// Switches the connection to a WebSocket after checking the `Origin` header.
 	// Requests without an Origin are accepted. Otherwise the Origin must exactly match
 	// an entry of `allowed_origins` or, when that list is empty, the request's own
@@ -328,16 +329,16 @@ export interface HttpExchange {
 	// must be positive when given. An exchange that already sent headers or upgraded
 	// returns EINVAL, and a request that is not a valid WebSocket upgrade returns EIO.
 	var fn upgrade(
-		allowed_origins, subprotocols List[String] = [], max_message_bytes UInt? = null
+		allowed_origins, subprotocols &List[String] = [], max_message_bytes UInt? = null
 	) WebSocket!
 	// Writes one chunk of the response body and flushes it.
 	// `send_headers` must come first, and writing beyond `max_response_bytes` returns an
 	// `Error` of kind `EOVERFLOW`. A write on a HEAD request succeeds and drops the
 	// bytes, so a handler written for GET needs no HEAD case. Statuses 204 and 304
 	// cannot have a body, so a write returns EINVAL.
-	var fn write(data String) Void!
+	var fn write(data &String) Void!
 	// Writes one chunk of raw bytes with the same rules as write.
-	var fn write_bytes(data Bytes) Void!
+	var fn write_bytes(data &Bytes) Void!
 }
 
 // An `HttpExchange` over the Manuscript server exchange box.
@@ -375,16 +376,16 @@ fn var ServerExchange.read(max_bytes UInt?) Bytes?! {
 	return serve_exchange_read(self.addr, max_bytes)
 }
 
-fn var ServerExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
+fn var ServerExchange.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
 	return serve_exchange_send(self.addr, status, headers.store, body)
 }
 
-fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
+fn var ServerExchange.send_headers(status Int, headers &HttpHeaders) Void! {
 	return serve_exchange_send_headers(self.addr, status, headers.store)
 }
 
 fn var ServerExchange.upgrade(
-	allowed_origins, subprotocols List[String], max_message_bytes UInt?
+	allowed_origins, subprotocols &List[String], max_message_bytes UInt?
 ) WebSocket! {
 	options := WsUpgradeOptions(
 		headers: self.headers(), allowed_origins: allowed_origins.clone(),
@@ -394,17 +395,17 @@ fn var ServerExchange.upgrade(
 	return ok(web_socket_from(native))
 }
 
-fn var ServerExchange.write(data String) Void! {
+fn var ServerExchange.write(data &String) Void! {
 	return serve_exchange_write_bytes(self.addr, data.view_bytes())
 }
 
-fn var ServerExchange.write_bytes(data Bytes) Void! {
+fn var ServerExchange.write_bytes(data &Bytes) Void! {
 	return serve_exchange_write_bytes(self.addr, data)
 }
 
 // The `HttpMethod` a request line names; a token that is not one of the nine standard
 // methods is `Custom`.
-fn method_of(move text String) HttpMethod {
+fn method_of(text String) HttpMethod {
 	if text == "GET" { return HttpMethod.Get }
 	if text == "HEAD" { return HttpMethod.Head }
 	if text == "POST" { return HttpMethod.Post }
@@ -493,7 +494,7 @@ fn hold HttpServer.address() &String {
 // Waits until the server has stopped. Returns Ok after `close`, or the error that
 // ended accepting (`EIO` with the host's text). `timeout` bounds the wait, and the
 // server is cancelled when it passes.
-fn HttpServer.wait(timeout Duration? = null) Void! {
+fn HttpServer.wait(timeout &Duration? = null) Void! {
 	set_options(self.accepting, PromiseOptions(timeout: timeout.clone()))
 
 	ended := self.accepting.wait()
@@ -585,7 +586,7 @@ fn move ResponseSource.close() Void! {
 	return self.reader.close()
 }
 
-fn response(move raw RawResponse) StreamingResponse {
+fn response(raw RawResponse) StreamingResponse {
 	metadata := raw.metadata()
 	return StreamingResponse(
 		metadata: metadata,
@@ -605,7 +606,7 @@ export fn read_body(var exchange HttpExchange, limit UInt? = null) Bytes! {
 
 // Joins `head` with the chunks after it. A body that fits one chunk is returned without
 // copying.
-fn read_rest(var exchange HttpExchange, move head Bytes, limit UInt?) Bytes! {
+fn read_rest(var exchange HttpExchange, head Bytes, limit UInt?) Bytes! {
 	var total = head.length()
 	if not within(total, limit) {
 		return error(Error("limit exceeded", kind: "EOVERFLOW"))
@@ -627,7 +628,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit UInt?) Bytes! {
 }
 
 fn read_more(
-	var exchange HttpExchange, move chunks List[Bytes], total UInt, limit UInt?
+	var exchange HttpExchange, chunks List[Bytes], total UInt, limit UInt?
 ) Bytes! {
 	var parts = chunks
 	var size = total
@@ -650,19 +651,19 @@ fn read_more(
 }
 
 // Sends `response` whole: its status and headers, then its body.
-export fn reply(var exchange HttpExchange, response HttpResponse) Void! {
+export fn reply(var exchange HttpExchange, response &HttpResponse) Void! {
 	return exchange.send(response.status, response.headers, response.body)
 }
 
 // Builds a response with a UTF-8 text body and no headers.
-export fn text(status Int, body String) HttpResponse {
+export fn text(status Int, body &String) HttpResponse {
 	return HttpResponse(status: status, body: body.to_bytes())
 }
 
 // Builds a response whose body is `value` encoded as JSON, with
 // `Content-Type: application/json`. A value `stringify` cannot encode returns EIO with
 // its diagnostic.
-export fn json[T Data](status Int, value T) HttpResponse! {
+export fn json[T Data](status Int, value &T) HttpResponse! {
 	body := stringify(value)
 	if body.is_error() { return error(Error(body.err().message.clone(), kind: "EIO")) }
 
@@ -673,7 +674,7 @@ export fn json[T Data](status Int, value T) HttpResponse! {
 
 // Builds a redirect to `location` with an empty body. The status should be 301, 302,
 // 303, 307, or 308; the default 303 sends a followed POST on as a GET.
-export fn redirect(location String, status Int = 303) HttpResponse! {
+export fn redirect(location &String, status Int = 303) HttpResponse! {
 	var sent = headers()
 	sent.append("Location", location)?
 	return ok(HttpResponse(status: status, headers: sent, body: "".to_bytes()))
@@ -682,13 +683,13 @@ export fn redirect(location String, status Int = 303) HttpResponse! {
 // Adapts a handler that maps a whole request to a whole response into an exchange
 // handler for `serve`. The request body is read in full first.
 export fn buffered(
-	move handler fn(HttpRequest) HttpResponse
+	move handler fn(&HttpRequest) HttpResponse
 ) fn(var HttpExchange) Void! {
 	return fn(var exchange HttpExchange) => serve_buffered(handler, exchange)
 }
 
 fn serve_buffered(
-	handler fn(HttpRequest) HttpResponse,
+	handler fn(&HttpRequest) HttpResponse,
 	var exchange HttpExchange
 ) Void! {
 	body := read_body(exchange)?

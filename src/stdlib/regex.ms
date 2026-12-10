@@ -21,39 +21,39 @@ export extern type Regex
 
 // Tests whether any match occurs; anchor the pattern explicitly to require a
 // whole-string match.
-fn Regex.matches(text String) Bool {
+fn Regex.matches(text &String) Bool {
 	return re_matches(self, text)
 }
 
 // Returns the text of each nonoverlapping match in order, without capture groups.
 // A supplied `max_matches` is a strict budget: more matches return an error rather
 // than a truncated list. Zero-width matches follow the engine's rules.
-fn Regex.find_all(text String, max_matches UInt?) List[String]! {
+fn Regex.find_all(text &String, max_matches UInt?) List[String]! {
 	return re_find_all(self, text, max_matches)
 }
 
 // Replaces every nonoverlapping match with `replacement`, used literally: `$` and
 // capture names are not expanded. `max_bytes` optionally bounds the UTF-8 output;
 // exceeding it returns `EOVERFLOW`.
-fn Regex.replace_all(text, replacement String, max_bytes UInt?) String! {
+fn Regex.replace_all(text, replacement &String, max_bytes UInt?) String! {
 	return re_replace(self, text, replacement, false, max_bytes)
 }
 
 // Returns the first match as [whole, group1, ...]; groups that did not participate
 // are "". Empty list when nothing matches.
-fn Regex.capture(text String) List[String] {
+fn Regex.capture(text &String) List[String] {
 	return re_captures(self, text)
 }
 
 // Like capture for every nonoverlapping match, under find_all's match-count
 // budget.
-fn Regex.capture_all(text String, max_matches UInt?) List[List[String]]! {
+fn Regex.capture_all(text &String, max_matches UInt?) List[List[String]]! {
 	return re_captures_all(self, text, max_matches)
 }
 
 // Returns the first match's named groups that participated; empty map when nothing
 // matches.
-fn Regex.capture_named(text String) Map[String, String] {
+fn Regex.capture_named(text &String) Map[String, String] {
 	pairs := re_named_capture_pairs(self, text)
 	var named = Map[String, String]()
 	var at UInt = 0
@@ -67,7 +67,7 @@ fn Regex.capture_named(text String) Map[String, String] {
 }
 
 // Returns the UTF-8 byte range of the first match, or null when nothing matches.
-fn Regex.find_span(text String) RegexSpan? {
+fn Regex.find_span(text &String) RegexSpan? {
 	raw := re_find_span(self, text)
 	if raw != null { return RegexSpan(raw[0], raw[1]) }
 
@@ -76,20 +76,20 @@ fn Regex.find_span(text String) RegexSpan? {
 
 // Splits text around every match, always returning at least one piece. max_pieces
 // is a strict budget like find_all's.
-fn Regex.split(text String, max_pieces UInt?) List[String]! {
+fn Regex.split(text &String, max_pieces UInt?) List[String]! {
 	return re_split(self, text, max_pieces)
 }
 
 // Like `replace_all`, but expands `$1`, `${name}` and `$$` in `template` from each
 // match. The syntax is Rust's: write `${1}x`, not `$1x`.
-fn Regex.replace_template(text, template String, max_bytes UInt?) String! {
+fn Regex.replace_template(text, template &String, max_bytes UInt?) String! {
 	return re_replace(self, text, template, true, max_bytes)
 }
 
 // Returns the byte range of each match in `find_all` order, without copying the
 // matched text. `max_matches` is a strict output budget: more matches
 // return `EOVERFLOW`.
-fn Regex.find_all_spans(text String, max_matches UInt?) List[RegexSpan]! {
+fn Regex.find_all_spans(text &String, max_matches UInt?) List[RegexSpan]! {
 	raw := re_find_all_spans(self, text, max_matches)?
 	var out = List[RegexSpan](reserve: raw.length() / 2)
 	for index in 0..(raw.length() / 2) {
@@ -103,7 +103,7 @@ Returns the byte ranges of the first match as [whole, group1, ...], or an outer 
 A group that did not participate is an inner `null`; a participating empty group has start == end.
 `max_captures` bounds the slots, counting the whole match and unmatched groups. Exceeding it returns `EOVERFLOW`. The budget bounds the output, not input scanning or engine scratch space.
 */
-fn Regex.capture_spans(text String, max_captures UInt?) List[RegexSpan?]?! {
+fn Regex.capture_spans(text &String, max_captures UInt?) List[RegexSpan?]?! {
 	raw := re_capture_spans(self, text, max_captures)?
 	if raw.is_empty() { return ok(null) }
 
@@ -116,7 +116,7 @@ Like `capture_spans`, for every match in `capture_all` order; no match gives an 
 Exceeding one returns `EOVERFLOW`. These bound the output, not the search.
 */
 fn Regex.capture_all_spans(
-	text String, max_matches, max_captures UInt?
+	text &String, max_matches, max_captures UInt?
 ) List[List[RegexSpan?]]! {
 	raw := re_capture_all_spans(self, text, max_matches, max_captures)?
 	if raw.is_empty() { return ok(List[List[RegexSpan?]]()) }
@@ -146,11 +146,11 @@ export type RegexSpan {
 }
 
 // Compiles a regular expression. Invalid pattern syntax is returned as an error.
-export fn compile(pattern String) Regex! {
+export fn compile(pattern &String) Regex! {
 	return re_compile(pattern)
 }
 
-fn capture_slots(raw List[UInt], start, count UInt) List[RegexSpan?] {
+fn capture_slots(raw &List[UInt], start, count UInt) List[RegexSpan?] {
 	var out = List[RegexSpan?](reserve: count)
 
 	for index in 0..count {

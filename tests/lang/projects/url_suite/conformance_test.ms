@@ -13,19 +13,19 @@ import (
 // listed case must still fail, so the list only ever shrinks. A reason starting
 // `by design:` is a permanent decision. Case ids are `<table>#<index>`.
 
-fn text(tree FileTree, path String) String {
+fn text(tree &FileTree, path &String) String {
 	return tree.read(path, null).get_or("".to_bytes()).decode_utf8() or ""
 }
 
-fn field(item Case, key String) String {
+fn field(item &Case, key &String) String {
 	return item.fields.get_or(key, "").clone()
 }
 
-fn flag(item Case, key String) Bool {
+fn flag(item &Case, key &String) Bool {
 	return item.flags.get_or(key, false)
 }
 
-fn port_text(url Url) String {
+fn port_text(url &Url) String {
 	port := url.port
 	if port != null { return port.to_string() }
 
@@ -35,7 +35,7 @@ fn port_text(url Url) String {
 // `parse` table: the URL parses to the expected parts and formats back to the expected text;
 // user information and opaque URLs are not part of the `Url` type, so they must be
 // rejected.
-fn parse_ok(item Case) Bool {
+fn parse_ok(item &Case) Bool {
 	parsed := parse(field(item, "in"))
 	if flag(item, "has_user") or flag(item, "opaque") { return parsed.is_error() }
 	if parsed.is_error() { return false }
@@ -51,11 +51,11 @@ fn parse_ok(item Case) Bool {
 }
 
 // `parse_errors` table: whether Parse rejects the input.
-fn parse_error_ok(item Case) Bool {
+fn parse_error_ok(item &Case) Bool {
 	return parse(field(item, "in")).is_error() == flag(item, "err")
 }
 
-fn resolve_ok(item Case) Bool {
+fn resolve_ok(item &Case) Bool {
 	base := parse(field(item, "base"))
 	if base.is_error() { return false }
 
@@ -66,7 +66,7 @@ fn resolve_ok(item Case) Bool {
 	return formatted.is_ok() and formatted.get_or("") == field(item, "expected")
 }
 
-fn unescape_ok(item Case) Bool {
+fn unescape_ok(item &Case) Bool {
 	decoded := decode_component(field(item, "in"))
 	if flag(item, "err") { return decoded.is_error() }
 
@@ -74,13 +74,13 @@ fn unescape_ok(item Case) Bool {
 }
 
 // Encoding is checked as a round trip: the escaped text decodes back to the input.
-fn escape_ok(item Case) Bool {
+fn escape_ok(item &Case) Bool {
 	original := field(item, "in")
 	decoded := decode_component(encode_component(original))
 	return decoded.is_ok() and decoded.get_or("") == original
 }
 
-fn query_ok(item Case) Bool {
+fn query_ok(item &Case) Bool {
 	parsed := parse_query(field(item, "query"), null)
 	if not flag(item, "ok") { return parsed.is_error() }
 	if parsed.is_error() { return false }
@@ -107,7 +107,7 @@ fn query_ok(item Case) Bool {
 	return true
 }
 
-fn check(table String, index UInt, item Case) Bool {
+fn check(table &String, index UInt, item &Case) Bool {
 	if table == "parse" { return parse_ok(item) }
 	if table == "parse_errors" { return parse_error_ok(item) }
 	if table == "resolve" { return resolve_ok(item) }

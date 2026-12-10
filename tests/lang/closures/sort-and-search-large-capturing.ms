@@ -25,7 +25,7 @@ fn rows(count Int) List[Row] {
 	return out
 }
 
-fn ordered_stably(list List[Row], weights List[Int]) Bool {
+fn ordered_stably(list &List[Row], weights &List[Int]) Bool {
 	for i in 1..list.length() {
 		a := list[i - 1]
 		b := list[i]
@@ -80,7 +80,7 @@ test "sorted_by_key orders large lists by a captured key" {
 	}
 }
 
-fn reference(xs List[Int], value Int) UInt {
+fn reference(xs &List[Int], value Int) UInt {
 	var at UInt = 0
 	while at < xs.length() and xs[at] < value {
 		at += 1

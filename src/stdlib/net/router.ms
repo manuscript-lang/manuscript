@@ -47,7 +47,7 @@ export type RouteParams {
 
 // Returns the text captured for `name` as a view, or null when the pattern has no such
 // parameter.
-fn hold RouteParams.get(name String) &String? {
+fn hold RouteParams.get(name &String) &String? {
 	index := self.names.index_of(name)
 	if index != null { return self.values[index] }
 
@@ -56,7 +56,7 @@ fn hold RouteParams.get(name String) &String? {
 
 // Returns the text captured for `name`, or `fallback` when the pattern has no such
 // parameter.
-fn RouteParams.get_or(name, fallback String) String {
+fn RouteParams.get_or(name, fallback &String) String {
 	return self.get(name).clone() or fallback.clone()
 }
 
@@ -92,7 +92,7 @@ export type Route {
 	// first, as positions in `Router.groups`.
 	around List[UInt]
 	// Runs when the route matches, with the values the pattern captured.
-	handler fn(var HttpExchange, RouteParams) Void!
+	handler fn(var HttpExchange, &RouteParams) Void!
 }
 
 // Routes requests by method and path and wraps them in middleware.
@@ -115,9 +115,9 @@ export type Router {
 // `method` is GET and no HEAD route matches. An invalid pattern returns `EINVAL`, and
 // registering the same method and pattern shape twice returns `EEXIST`.
 fn var Router.route(
-	method HttpMethod,
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	method &HttpMethod,
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	segments := parse_pattern(pattern.clone())?
 	return insert(
@@ -132,8 +132,8 @@ fn var Router.route(
 // Registers `handler` for GET requests to `pattern`; shorthand for
 // `route(HttpMethod.Get, pattern, handler)`.
 fn var Router.get(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Get, pattern, handler)
 }
@@ -141,8 +141,8 @@ fn var Router.get(
 // Registers `handler` for HEAD requests to `pattern`; shorthand for
 // `route(HttpMethod.Head, pattern, handler)`.
 fn var Router.head(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Head, pattern, handler)
 }
@@ -150,8 +150,8 @@ fn var Router.head(
 // Registers `handler` for POST requests to `pattern`; shorthand for
 // `route(HttpMethod.Post, pattern, handler)`.
 fn var Router.post(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Post, pattern, handler)
 }
@@ -159,8 +159,8 @@ fn var Router.post(
 // Registers `handler` for PUT requests to `pattern`; shorthand for
 // `route(HttpMethod.Put, pattern, handler)`.
 fn var Router.put(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Put, pattern, handler)
 }
@@ -168,8 +168,8 @@ fn var Router.put(
 // Registers `handler` for PATCH requests to `pattern`; shorthand for
 // `route(HttpMethod.Patch, pattern, handler)`.
 fn var Router.patch(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Patch, pattern, handler)
 }
@@ -177,8 +177,8 @@ fn var Router.patch(
 // Registers `handler` for DELETE requests to `pattern`; shorthand for
 // `route(HttpMethod.Delete, pattern, handler)`.
 fn var Router.delete(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Delete, pattern, handler)
 }
@@ -186,8 +186,8 @@ fn var Router.delete(
 // Registers `handler` for OPTIONS requests to `pattern`; shorthand for
 // `route(HttpMethod.Options, pattern, handler)`.
 fn var Router.options(
-	pattern String,
-	move handler fn(var HttpExchange, RouteParams) Void!
+	pattern &String,
+	move handler fn(var HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Options, pattern, handler)
 }
@@ -198,7 +198,7 @@ fn var Router.options(
 // router holds functions, which have one owner, so `routes` is taken: build it
 // again to mount it elsewhere. An invalid prefix returns `EINVAL`, and a route that
 // duplicates an existing method and pattern shape returns `EEXIST`.
-fn var Router.mount(prefix String, move routes Router) Void! {
+fn var Router.mount(prefix &String, routes Router) Void! {
 	if prefix.ends_with("/") and prefix != "/" { return error(invalid_pattern(prefix)) }
 
 	var mounted = routes
@@ -244,7 +244,7 @@ fn move Router.handler() fn(var HttpExchange) Void! {
 // Runs `request` through the router without a socket and returns the response it
 // produced. A handler error is returned as is; the server would answer it with a
 // 500. A handler that sends nothing answers 204.
-fn Router.call(request HttpRequest) HttpResponse! {
+fn Router.call(request &HttpRequest) HttpResponse! {
 	owner := SlotOwner(
 		slot: new_slot(TestState(
 			status: 0, sent: false, complete: false, closed: false, head: headers(),
@@ -261,7 +261,7 @@ fn Router.call(request HttpRequest) HttpResponse! {
 }
 
 // Adds a route unless one with the same method and shape exists.
-fn insert(var routes List[Route], route Route) Void! {
+fn insert(var routes List[Route], route &Route) Void! {
 	shape := shape_of(route.segments)
 	for existing in routes {
 		if existing.method == route.method and shape_of(existing.segments) == shape {
@@ -279,7 +279,7 @@ fn insert(var routes List[Route], route Route) Void! {
 
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted
 // router's middleware group `own` outermost, and its own groups moved up by `offset`.
-fn remount(var route Route, base String, own, offset UInt) Void! {
+fn remount(var route Route, base &String, own, offset UInt) Void! {
 	tail := if route.pattern == "/" { "" } else { route.pattern.clone() }
 	pattern := if not (base + tail).is_empty() { base + tail } else { "/" }
 	route.segments = parse_pattern(pattern.clone())?
@@ -308,7 +308,7 @@ fn in_order[T](var from List[T]) List[T] {
 	return drain(stack)
 }
 
-fn invalid_pattern(pattern String) Error {
+fn invalid_pattern(pattern &String) Error {
 	return Error(
 		f"router: invalid pattern {pattern}", kind: "EINVAL",
 		details: {"pattern": pattern.clone()}
@@ -317,7 +317,7 @@ fn invalid_pattern(pattern String) Error {
 
 // Parses `pattern` into segments, rejecting empty or repeated names and a wildcard that
 // is not last.
-fn parse_pattern(pattern String) List[Segment]! {
+fn parse_pattern(pattern &String) List[Segment]! {
 	if not pattern.starts_with("/") { return error(invalid_pattern(pattern)) }
 
 	var segments List[Segment] = []
@@ -340,12 +340,12 @@ fn parse_pattern(pattern String) List[Segment]! {
 }
 
 // The segments of an absolute path; "/" has none.
-fn split_path(path String) List[String] {
+fn split_path(path &String) List[String] {
 	if path == "/" { return [] }
 	return path.view(1, path.length()).split("/").clone()
 }
 
-fn segment_of(part String) Segment {
+fn segment_of(part &String) Segment {
 	if part.starts_with(":") {
 		return Segment.Param(part.view(1, part.length()).clone())
 	}
@@ -356,7 +356,7 @@ fn segment_of(part String) Segment {
 	return Segment.Literal(part.clone())
 }
 
-fn segment_name(segment Segment) String? {
+fn segment_name(segment &Segment) String? {
 	match segment {
 		Literal(_) => return null
 		Param(name) => return name.clone()
@@ -364,7 +364,7 @@ fn segment_name(segment Segment) String? {
 	}
 }
 
-fn valid_segment(segment Segment, names List[String], last Bool) Bool {
+fn valid_segment(segment &Segment, names &List[String], last Bool) Bool {
 	match segment {
 		Literal(text) => return not text.is_empty() or last
 		Param(name) => return not name.is_empty() and not names.contains(name)
@@ -373,11 +373,11 @@ fn valid_segment(segment Segment, names List[String], last Bool) Bool {
 }
 
 // Patterns with the same shape match the same paths, whatever their parameter names.
-fn shape_of(segments List[Segment]) String {
+fn shape_of(segments &List[Segment]) String {
 	return segments.map(segment => shape_text(segment)).join("/")
 }
 
-fn shape_text(segment Segment) String {
+fn shape_text(segment &Segment) String {
 	match segment {
 		Literal(text) => return f"={text}"
 		Param(_) => return ":"
@@ -401,7 +401,7 @@ fn unrouted() Lookup {
 	return Lookup(params: RouteParams(names: [], values: []), allow: [], found: null)
 }
 
-fn lookup(routes List[Route], method String, parts List[String]) Lookup {
+fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 	var found UInt? = null
 	var fallback = false
 	var params = RouteParams(names: [], values: [])
@@ -432,15 +432,15 @@ fn lookup(routes List[Route], method String, parts List[String]) Lookup {
 }
 
 // A GET route also serves HEAD.
-fn serves(registered, requested String) Bool {
+fn serves(registered, requested &String) Bool {
 	return registered == requested or (registered == "GET" and requested == "HEAD")
 }
 
-fn names_of(segments List[Segment]) List[String] {
+fn names_of(segments &List[Segment]) List[String] {
 	return segments.flat_map(segment => name_list(segment))
 }
 
-fn name_list(segment Segment) List[String] {
+fn name_list(segment &Segment) List[String] {
 	name := segment_name(segment)
 	if name != null { return [name] }
 
@@ -448,7 +448,7 @@ fn name_list(segment Segment) List[String] {
 }
 
 // The captured values when `parts` match `segments`.
-fn capture(segments List[Segment], parts List[String]) List[String]? {
+fn capture(segments &List[Segment], parts &List[String]) List[String]? {
 	var values List[String] = []
 
 	for index in 0..segments.length() {
@@ -468,7 +468,7 @@ fn capture(segments List[Segment], parts List[String]) List[String]? {
 	return values
 }
 
-fn take_rest(segment Segment) Bool {
+fn take_rest(segment &Segment) Bool {
 	match segment {
 		Rest(_) => return true
 		_ => return false
@@ -476,7 +476,7 @@ fn take_rest(segment Segment) Bool {
 }
 
 // Whether `segment` matches `part`; a parameter adds the text to `values`.
-fn accepts(segment Segment, part String, var values List[String]) Bool {
+fn accepts(segment &Segment, part &String, var values List[String]) Bool {
 	match segment {
 		Literal(text) => return text == part
 		Param(_) => {
@@ -502,9 +502,9 @@ type Target {
 // borrow the routing table: each is called once by the middleware before it and owns
 // nothing.
 fn dispatch(
-	routes List[Route],
-	middleware List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
-	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
+	routes &List[Route],
+	middleware &List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
+	groups &List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
 	var exchange HttpExchange,
 ) Void! {
 	method := exchange.method().to_string()
@@ -529,7 +529,7 @@ fn dispatch(
 
 // Runs `middleware` from `at` on, then `last`.
 fn chain(
-	middleware List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
+	middleware &List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
 	at UInt,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
@@ -543,8 +543,8 @@ fn chain(
 
 // Runs the middleware groups `around` from `at` on, then `last`.
 fn chain_groups(
-	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
-	around List[UInt],
+	groups &List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
+	around &List[UInt],
 	at UInt,
 	var exchange HttpExchange,
 	last fn(var HttpExchange) Void!
@@ -562,9 +562,9 @@ fn chain_groups(
 
 // Runs the matched route, or answers 404, 405 or the OPTIONS listing.
 fn finish(
-	routes List[Route],
-	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
-	target Target,
+	routes &List[Route],
+	groups &List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
+	target &Target,
 	var exchange HttpExchange,
 ) Void! {
 	method := target.method
@@ -597,7 +597,7 @@ fn finish(
 
 // Methods with a route for the path, sorted and without repeats; GET adds HEAD, and
 // OPTIONS is always answered.
-fn allow_text(methods List[String]) String {
+fn allow_text(methods &List[String]) String {
 	var all = methods.clone()
 	if all.contains("GET") { all.append("HEAD") }
 	all.append("OPTIONS")
@@ -607,9 +607,7 @@ fn allow_text(methods List[String]) String {
 // Replaces `exchange` with one whose `headers()` reports `request` and everything else
 // passes through. Middleware uses it to hand later layers changed request headers,
 // since a received header set is a copy.
-export fn with_request_headers(
-	var exchange HttpExchange, move request HttpHeaders
-) Void {
+export fn with_request_headers(var exchange HttpExchange, request HttpHeaders) Void {
 	exchange = new_tap(exchange, headers(), request)
 }
 
@@ -640,7 +638,7 @@ fn with_request_id(var exchange HttpExchange, next fn(var HttpExchange) Void!) V
 	return next(exchange)
 }
 
-fn usable_id(id String) Bool {
+fn usable_id(id &String) Bool {
 	if id.length() < 1 or id.length() > 128 { return false }
 
 	bytes := id.view_bytes()
@@ -673,7 +671,7 @@ type AccessEntry {
 // duration in milliseconds. A handler that sends nothing is logged as 204 and one that
 // fails before sending as 500. A logging failure never fails the request.
 export fn access_log(
-	move logger Logger
+	logger Logger
 ) fn(var HttpExchange, fn(var HttpExchange) Void!) Void! {
 	return fn(
 		var exchange HttpExchange,
@@ -682,7 +680,7 @@ export fn access_log(
 }
 
 fn with_access_log(
-	logger Logger,
+	logger &Logger,
 	var exchange HttpExchange,
 	next fn(var HttpExchange) Void!
 ) Void! {

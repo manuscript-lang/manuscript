@@ -474,7 +474,7 @@ bool lists_in_place(LowerFn *fn, const MsExpr *expr) {
 static bool list_addr_on(LowerFn *fn, MirValue list, const MsExpr *key, MirValue *addr) {
   const MirValue at = fn_expr(fn, key, LW_BORROW);
   if (at == MIR_NONE) return false;
-  *addr = fn_checked_emit2(fn, MOP_ListAddr, list, at, mir_imm_none(), MIR_PTR);
+  *addr = fn_list_at(fn, true, list, at, MIR_PTR);
   return true;
 }
 

@@ -28,7 +28,7 @@ type ServeOptions {
     verbose Bool
 }
 
-fn serve(options ServeOptions) Result[Int, Error] {
+fn serve(options &ServeOptions) Result[Int, Error] {
     ...
 }
 

@@ -20,13 +20,13 @@ fn mk(n Int) Big {
 	return Big("a name that is long enough to live on the heap", xs)
 }
 
-fn wrap(b Big) Wrap => Wrap(b.clone(), "a tag that is long enough to live on the heap")
+fn wrap(b &Big) Wrap => Wrap(b.clone(), "a tag that is long enough to live on the heap")
 
-fn id(hold b Big) &Big => b
+fn id(hold b &Big) &Big => b
 
-fn pass[T](hold x T) &T => x
+fn pass[T](hold x &T) &T => x
 
-fn cap(move b Big) fn() UInt {
+fn cap(b Big) fn() UInt {
 	return () => b.items.length()
 }
 

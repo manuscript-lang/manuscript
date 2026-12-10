@@ -9,7 +9,7 @@ export fn is_space(c Int) Bool {
 }
 
 // Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
-export fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
+export fn bytes_equal_fold(data &Bytes, at UInt, name &Bytes) Bool {
 	for i in 0..name.length() {
 		if ascii_lower(data.get(at + i).to_int()) != name.get(i).to_int() {
 			return false
@@ -19,7 +19,7 @@ export fn bytes_equal_fold(data Bytes, at UInt, name Bytes) Bool {
 }
 
 // Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
-export fn needs_ascii_lowering(src Bytes, start, end UInt) Bool {
+export fn needs_ascii_lowering(src &Bytes, start, end UInt) Bool {
 	for i in start..end {
 		b := src.get(i).to_int()
 		if (b >= 65 and b <= 90) or b >= 128 { return true }
@@ -30,7 +30,7 @@ export fn needs_ascii_lowering(src Bytes, start, end UInt) Bool {
 
 // The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
 // unchanged).
-export fn lowered_text(src Bytes, start, end UInt) String {
+export fn lowered_text(src &Bytes, start, end UInt) String {
 	text := src.decode_utf8_range(start, end) or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
 
@@ -50,13 +50,13 @@ export fn lowered_text(src Bytes, start, end UInt) String {
 }
 
 // Line breaks are normalized to LF.
-export fn convert_newlines(text String) String {
+export fn convert_newlines(text &String) String {
 	if not text.contains("\r") { return text.clone() }
 	return text.replace("\r\n", "\n").replace("\r", "\n")
 }
 
 // Equality ignoring ASCII case.
-export fn ascii_equal_fold(a, b String) Bool {
+export fn ascii_equal_fold(a, b &String) Bool {
 	ab := a.view_bytes()
 	bb := b.view_bytes()
 	if ab.length() != bb.length() { return false }
@@ -70,7 +70,7 @@ export fn ascii_equal_fold(a, b String) Bool {
 }
 
 // The first byte that is not HTML whitespace, or the length of the text.
-export fn trim_left_len(text String) UInt {
+export fn trim_left_len(text &String) UInt {
 	b := text.view_bytes()
 	var i UInt = 0
 	while i < b.length() and is_space(b.get(i).to_int()) {
@@ -80,7 +80,7 @@ export fn trim_left_len(text String) UInt {
 }
 
 // Removes a leading CR, then a leading LF, from `text` (each only if present).
-export fn strip_leading_newline(text String) String {
+export fn strip_leading_newline(text &String) String {
 	var d = text.clone()
 	if d.starts_with("\r") {
 		d = d.view(1, d.length()).clone()
@@ -90,7 +90,7 @@ export fn strip_leading_newline(text String) String {
 }
 
 // Whether the text has no scalar other than HTML whitespace.
-export fn is_blank(text String) Bool {
+export fn is_blank(text &String) Bool {
 	return trim_left_len(text) == text.length()
 }
 
@@ -100,7 +100,7 @@ FOREIGN_ATTRIBUTES := [
 	"xlink:title", "xlink:type", "xml:base", "xml:lang", "xml:space", "xmlns:xlink"
 ]
 
-export fn is_foreign_attribute(key String) Bool {
+export fn is_foreign_attribute(key &String) Bool {
 	return FOREIGN_ATTRIBUTES.contains(key)
 }
 
@@ -145,7 +145,7 @@ export QUIRKY_IDS := [
 
 // Lower-cases each scalar with its single-scalar mapping, as Go's `strings.ToLower`
 // does.
-export fn go_lower(text String) String {
+export fn go_lower(text &String) String {
 	var out = ""
 
 	for c in text.chars() {
@@ -168,7 +168,7 @@ export fn is_html_whitespace(b Int) Bool {
 }
 
 // Whether `pos` is the start of a UTF-8 scalar (or the end) in `b`.
-export fn valid_boundary(b Bytes, pos UInt) Bool {
+export fn valid_boundary(b &Bytes, pos UInt) Bool {
 	if pos >= b.length() { return true }
 	return b.get(pos).to_int() < 128 or b.get(pos).to_int() >= 192
 }
@@ -193,7 +193,7 @@ export SVG_TAGS := {
 	"textpath": "textPath"
 }
 
-export fn svg_tag(name String) String {
+export fn svg_tag(name &String) String {
 	return (SVG_TAGS.get(name) or "").clone()
 }
 
@@ -228,6 +228,6 @@ export SVG_ATTRIBUTES := {
 	"zoomandpan": "zoomAndPan"
 }
 
-export fn svg_attribute(name String) String {
+export fn svg_attribute(name &String) String {
 	return (SVG_ATTRIBUTES.get(name) or "").clone()
 }

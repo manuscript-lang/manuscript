@@ -31,7 +31,7 @@ import (
 	is_unary_val_op from "@mir/operands.ms",
 )
 
-export fn resolve_subst(subst List[UInt32], id UInt32) UInt32 {
+export fn resolve_subst(subst &List[UInt32], id UInt32) UInt32 {
 	var cur = id
 	var steps = 0
 
@@ -56,7 +56,7 @@ export fn mark_live(id UInt32, var live List[Bool], var work List[UInt32]) Void 
 
 // Marks every value operand of `id` live directly without allocating a temporary list.
 export fn mark_inst_operands(
-	f MirFunc, id UInt32, var live List[Bool], var work List[UInt32]
+	f &MirFunc, id UInt32, var live List[Bool], var work List[UInt32]
 ) Void {
 	if id == MIR_NONE { return }
 
@@ -157,7 +157,7 @@ fn bump_use(id UInt32, var uses List[Int]) Void {
 }
 
 // Increments `uses[op]` for every value operand of `id` without allocating.
-export fn count_inst_uses(f MirFunc, id UInt32, var uses List[Int]) Void {
+export fn count_inst_uses(f &MirFunc, id UInt32, var uses List[Int]) Void {
 	if id == MIR_NONE { return }
 
 	i := id.to_int()
@@ -252,7 +252,7 @@ export fn count_inst_uses(f MirFunc, id UInt32, var uses List[Int]) Void {
 	}
 }
 
-export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Void {
+export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst &List[UInt32]) Void {
 	if id == MIR_NONE { return }
 
 	i := id.to_int()
@@ -351,7 +351,7 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 }
 
 // Rewrites every operand in the function through `subst`.
-export fn substitute_operands(var f MirFunc, subst List[UInt32]) Void {
+export fn substitute_operands(var f MirFunc, subst &List[UInt32]) Void {
 	for b in 0..f.blocks.length() {
 		for id in f.blocks[b].insts.clone() {
 			rewrite_inst_operands(f, id, subst)
@@ -360,14 +360,14 @@ export fn substitute_operands(var f MirFunc, subst List[UInt32]) Void {
 	}
 }
 
-fn remap_val(inst_map List[UInt32], id UInt32) UInt32 {
+fn remap_val(inst_map &List[UInt32], id UInt32) UInt32 {
 	if id == MIR_NONE { return MIR_NONE }
 	return inst_map[id.to_int()]
 }
 
 export fn clone_inst_into(
-	var dst MirFunc, dst_id UInt32, src MirFunc, src_id UInt32, inst_map,
-	local_map List[UInt32]
+	var dst MirFunc, dst_id UInt32, src &MirFunc, src_id UInt32, inst_map,
+	local_map &List[UInt32]
 ) Void {
 	si := src_id.to_int()
 	di := dst_id.to_int()

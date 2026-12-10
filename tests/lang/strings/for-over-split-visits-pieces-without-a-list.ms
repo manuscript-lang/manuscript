@@ -3,7 +3,7 @@
 // `for piece in text.split(sep)` visits the pieces by offset: empty pieces, a trailing separator,
 // an empty text, a multi-byte separator, an empty separator over multi-byte text,
 // `continue` and `break` all match the list the split would build.
-fn show(text, sep String) Void {
+fn show(text, sep &String) Void {
 	var out = ""
 	var n = 0
 

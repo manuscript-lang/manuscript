@@ -15,7 +15,7 @@ import (
 
 AUTHORITY_PUNCT := "!$%&'()*+,-.:;=[]_~"
 
-export fn starts_with_ci(s, prefix Bytes) Bool {
+export fn starts_with_ci(s, prefix &Bytes) Bool {
 	n := prefix.length()
 	if s.length() < n { return false }
 
@@ -27,7 +27,7 @@ fn is_authority_byte(b Int) Bool {
 	return AUTHORITY_PUNCT.view_bytes().index_of_byte(b.to_uint8() or 0) != null
 }
 
-fn valid_authority(value Bytes) Bool {
+fn valid_authority(value &Bytes) Bool {
 	var i UInt = 0
 	n := value.length()
 
@@ -45,7 +45,7 @@ fn is_base64_byte(b Int) Bool {
 }
 
 // Whether `text` is the Base64 text of 16 bytes.
-export fn valid_challenge_key(text Bytes) Bool {
+export fn valid_challenge_key(text &Bytes) Bool {
 	if text.length() != 24 { return false }
 	if text.get(22).to_int() != 61 or text.get(23).to_int() != 61 { return false }
 
@@ -60,7 +60,7 @@ export fn valid_challenge_key(text Bytes) Bool {
 	return true
 }
 
-export fn skip_space_at(s Bytes, start UInt) UInt {
+export fn skip_space_at(s &Bytes, start UInt) UInt {
 	var i UInt = start
 	n := s.length()
 	while i < n and (s.get(i).to_int() == 32 or s.get(i).to_int() == 9) {
@@ -69,7 +69,7 @@ export fn skip_space_at(s Bytes, start UInt) UInt {
 	return i
 }
 
-fn next_token_end(s Bytes, start UInt) UInt {
+fn next_token_end(s &Bytes, start UInt) UInt {
 	var i UInt = start
 	n := s.length()
 	while i < n and header_token_byte(s.get(i).to_int()) {
@@ -78,7 +78,7 @@ fn next_token_end(s Bytes, start UInt) UInt {
 	return i
 }
 
-fn skip_token_or_quoted(s Bytes, start UInt) UInt {
+fn skip_token_or_quoted(s &Bytes, start UInt) UInt {
 	n := s.length()
 	if start >= n or s.get(start).to_int() != 34 { return next_token_end(s, start) }
 
@@ -102,7 +102,7 @@ fn skip_token_or_quoted(s Bytes, start UInt) UInt {
 	return n
 }
 
-fn line_has_token(line, value Bytes) Bool {
+fn line_has_token(line, value &Bytes) Bool {
 	n := line.length()
 	var pos UInt = 0
 
@@ -121,7 +121,7 @@ fn line_has_token(line, value Bytes) Bool {
 }
 
 // Whether any `name` header line lists the token `value`.
-export fn token_list_contains(fields HttpHeaders, name, value String) Bool {
+export fn token_list_contains(fields &HttpHeaders, name, value &String) Bool {
 	lines := fields.get_all_bytes(name)
 	if lines == null { return false }
 
@@ -148,7 +148,7 @@ fn bad_params() ExtensionParams {
 }
 
 // The end of the parameter whose name ends at `kend`, past its value if it has one.
-fn param_end(line Bytes, kend UInt) UInt {
+fn param_end(line &Bytes, kend UInt) UInt {
 	after := skip_space_at(line, kend)
 	if after >= line.length() or line.get(after).to_int() != 61 { return after }
 
@@ -156,7 +156,7 @@ fn param_end(line Bytes, kend UInt) UInt {
 	return skip_space_at(line, skip_token_or_quoted(line, vstart))
 }
 
-fn param_terminated(line Bytes, after UInt) Bool {
+fn param_terminated(line &Bytes, after UInt) Bool {
 	if after >= line.length() { return true }
 
 	b := line.get(after).to_int()
@@ -164,7 +164,7 @@ fn param_terminated(line Bytes, after UInt) Bool {
 }
 
 // Reads the `;`-separated parameters that start at `start`.
-fn scan_params(line Bytes, start UInt) ExtensionParams {
+fn scan_params(line &Bytes, start UInt) ExtensionParams {
 	var pos UInt = start
 	var srv = false
 	var cli = false
@@ -186,7 +186,7 @@ fn scan_params(line Bytes, start UInt) ExtensionParams {
 	return ExtensionParams(ok: true, end: pos, server_flag: srv, client_flag: cli)
 }
 
-fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
+fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
 	var out = offer
 	n := line.length()
 	var pos UInt = 0
@@ -217,7 +217,7 @@ fn find_deflate_in_line(line Bytes, offer DeflateOffer) DeflateOffer {
 	}
 }
 
-export fn find_deflate(fields HttpHeaders) DeflateOffer {
+export fn find_deflate(fields &HttpHeaders) DeflateOffer {
 	var offer = DeflateOffer(
 		found: false, server_no_context_takeover: false,
 		client_no_context_takeover: false
@@ -231,7 +231,7 @@ export fn find_deflate(fields HttpHeaders) DeflateOffer {
 	return offer
 }
 
-export fn trim_ows(s Bytes) Bytes {
+export fn trim_ows(s &Bytes) Bytes {
 	n := s.length()
 	start := skip_space_at(s, 0)
 	var stop UInt = n
@@ -247,7 +247,7 @@ export fn trim_ows(s Bytes) Bytes {
 }
 
 // Whether the comma-separated `line` lists `want` as one of its items.
-fn comma_list_has(line, want Bytes) Bool {
+fn comma_list_has(line, want &Bytes) Bool {
 	n := line.length()
 	var start UInt = 0
 	var j UInt = 0
@@ -266,7 +266,7 @@ fn comma_list_has(line, want Bytes) Bool {
 }
 
 // The first offered subprotocol the peer's header lists, or empty.
-export fn select_subprotocol(fields HttpHeaders, offered List[String]) String {
+export fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String {
 	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
 	if lines == null or lines.is_empty() { return "" }
 
@@ -279,18 +279,18 @@ export fn select_subprotocol(fields HttpHeaders, offered List[String]) String {
 	return ""
 }
 
-export fn in_string_list(list List[String], value String) Bool {
+export fn in_string_list(list &List[String], value &String) Bool {
 	for item in list {
 		if item == value { return true }
 	}
 	return false
 }
 
-fn http_scheme(scheme Bytes) Bool {
+fn http_scheme(scheme &Bytes) Bool {
 	return header_eq_ci(scheme, "http") or header_eq_ci(scheme, "https")
 }
 
-fn origin_matches(origin Bytes, host String, tls Bool, allowed List[String]) Bool {
+fn origin_matches(origin &Bytes, host &String, tls Bool, allowed &List[String]) Bool {
 	sep := origin.index_of("://".to_bytes())
 	if sep == null { return false }
 
@@ -308,7 +308,7 @@ fn origin_matches(origin Bytes, host String, tls Bool, allowed List[String]) Boo
 
 // Whether the request's `Origin` is allowed: absent, listed, or the server's own.
 export fn origin_allowed(
-	fields HttpHeaders, host String, tls Bool, allowed List[String]
+	fields &HttpHeaders, host &String, tls Bool, allowed &List[String]
 ) Bool {
 	origins := fields.get_all_bytes("Origin")
 	if origins == null or origins.is_empty() { return true }

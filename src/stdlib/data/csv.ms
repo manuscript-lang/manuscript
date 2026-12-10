@@ -25,7 +25,7 @@ export type CsvOptions {
 }
 
 // A reader over `text`, or the error of invalid options.
-fn open_reader(text String, options CsvOptions) Reader! {
+fn open_reader(text &String, options &CsvOptions) Reader! {
 	valid := check_options(options)
 	if valid.is_error() { return error(valid.err().clone()) }
 
@@ -38,7 +38,7 @@ fn open_reader(text String, options CsvOptions) Reader! {
 // input returns an `Error` with kind `EBADMSG`, the line and column in `details`.
 // A CRLF inside a quoted cell reads as LF, so a cell holds one newline spelling
 // whatever the file's line ending was.
-export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String]]! {
+export fn parse(text &String, options &CsvOptions = CsvOptions()) List[List[String]]! {
 	rows_budget := budget(options.max_rows)
 	cells_budget := budget(options.max_cells)
 	var reader = open_reader(text, options)?
@@ -73,9 +73,9 @@ export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String
 // fresh text. `options` and errors are as for `parse`; malformed input fails after the
 // cells before it were visited.
 export fn each_cell(
-	text String,
-	f fn(UInt, UInt, String) Void,
-	options CsvOptions = CsvOptions()
+	text &String,
+	f fn(UInt, UInt, &String) Void,
+	options &CsvOptions = CsvOptions()
 ) Void! {
 	rows_budget := budget(options.max_rows)
 	cells_budget := budget(options.max_cells)
@@ -109,7 +109,7 @@ fn budget(limit UInt?) UInt {
 }
 
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
-fn check_options(options CsvOptions) Void! {
+fn check_options(options &CsvOptions) Void! {
 	scalars := options.delimiter.scalar_values()
 	if scalars.length() != 1 {
 		return error(Error("CSV: invalid input", kind: "EINVAL"))
@@ -134,7 +134,7 @@ type ByteScan {
 	at UInt
 }
 
-fn var ByteScan.next(data Bytes, from UInt) UInt {
+fn var ByteScan.next(data &Bytes, from UInt) UInt {
 	if self.at > from { return self.at - 1 }
 
 	found := data.index_of_byte(self.byte, from) or data.length()
@@ -160,7 +160,7 @@ type CsvRows {
 
 // Offset just past the last line end outside quotes in `data`, or 0 when the block
 // holds null.
-fn var CsvRows.boundary(data Bytes) UInt {
+fn var CsvRows.boundary(data &Bytes) UInt {
 	total := data.length()
 	var pos UInt = 0
 	var cut UInt = 0
@@ -210,7 +210,7 @@ fn CsvRows.check_size(size UInt) Void! {
 }
 
 // Holds a block with no record end until its record completes.
-fn var CsvRows.hold(move value Bytes) Void! {
+fn var CsvRows.hold(value Bytes) Void! {
 	size := self.pending_size + value.length()
 	if not value.is_empty() { self.pending.append(value) }
 	self.pending_size = size
@@ -220,7 +220,7 @@ fn var CsvRows.hold(move value Bytes) Void! {
 
 // The text of the complete records in `value` up to `cut` (and the pending bytes before
 // it); the rest stays pending.
-fn var CsvRows.take_records(move value Bytes, cut UInt) String! {
+fn var CsvRows.take_records(value Bytes, cut UInt) String! {
 	rest := value.length() - cut
 	var data = value
 	var end UInt = cut
@@ -245,7 +245,7 @@ fn var CsvRows.take_records(move value Bytes, cut UInt) String! {
 	return ok(decoded)
 }
 
-fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
+fn var CsvRows.step(value Bytes, var out List[List[String]]) Void! {
 	cut := self.boundary(value)
 	if cut == 0 { return self.hold(value) }
 
@@ -272,7 +272,7 @@ fn invalid_text() Error {
 	return Error("CSV: invalid UTF-8", kind: "EBADMSG")
 }
 
-fn write_rows(rows List[List[String]], var out List[List[String]]) Void! {
+fn write_rows(rows &List[List[String]], var out List[List[String]]) Void! {
 	out.extend(rows)
 }
 
@@ -286,7 +286,7 @@ record; exceeding it fails the read with `EOVERFLOW`. A malformed record fails t
 `EBADMSG`, and invalid `options` with `EINVAL`. Closing the result closes `input`.
 */
 export fn csv_rows(
-	move input ReadStream[Bytes], options CsvOptions = CsvOptions(),
+	input ReadStream[Bytes], options &CsvOptions = CsvOptions(),
 	max_record_bytes UInt? = null
 ) ReadStream[List[String]] {
 	return through[Bytes, List[String]](
@@ -310,7 +310,7 @@ export fn csv_rows(
 // line break. Every row, including the last, ends with the line ending. `max_bytes`
 // bounds the output and returns `EOVERFLOW` when exceeded.
 export fn stringify(
-	rows List[List[String]], options CsvOptions = CsvOptions(), max_bytes UInt? = null
+	rows &List[List[String]], options &CsvOptions = CsvOptions(), max_bytes UInt? = null
 ) String! {
 	limit := budget(max_bytes)
 	valid := check_options(options)
@@ -335,7 +335,7 @@ export fn stringify(
 // Appends one row without its line ending. A row of one empty cell is written as `""`
 // so it is not read back as an empty line.
 fn append_row(
-	var out String, row List[String], delimiter, specials String, crlf Bool
+	var out String, row &List[String], delimiter, specials &String, crlf Bool
 ) Void {
 	if row.length() == 1 and row[0] == "" {
 		out += "\"\""
@@ -356,7 +356,7 @@ fn append_row(
 }
 
 // `specials` is the quote, CR, LF and the one-byte delimiter.
-fn needs_quotes(field, specials String) Bool {
+fn needs_quotes(field, specials &String) Bool {
 	if field.is_empty() { return false }
 	if field.contains_any(specials) { return true }
 
@@ -366,11 +366,11 @@ fn needs_quotes(field, specials String) Bool {
 	return field == "\\."
 }
 
-fn replaced(text, old, new String) String {
+fn replaced(text, old, new &String) String {
 	return text.replace(old, new)
 }
 
-fn quote_field(field String, crlf Bool) String {
+fn quote_field(field &String, crlf Bool) String {
 	var quoted = replaced(field, "\"", "\"\"")
 	if crlf { quoted = replaced(replaced(quoted, "\r\n", "\n"), "\n", "\r\n") }
 	return f"\"{quoted}\""
@@ -382,7 +382,7 @@ type CsvRowsSink {
 	options CsvOptions
 }
 
-fn var CsvRowsSink.write(move value List[String]) Void! {
+fn var CsvRowsSink.write(value List[String]) Void! {
 	text := stringify([value], self.options)?
 	return self.output.write(text.to_bytes())
 }
@@ -401,7 +401,7 @@ options' line ending). Invalid `options` fail the first write with `EINVAL`. Wri
 `flush().wait()` uses that sink's completion condition; a pipe may retain up to its capacity of unread values. Closing the result closes `output`.
 */
 export fn csv_writer(
-	move output WriteStream[Bytes], options CsvOptions = CsvOptions()
+	output WriteStream[Bytes], options &CsvOptions = CsvOptions()
 ) WriteStream[List[String]] {
 	return WriteStream[List[String]](
 		CsvRowsSink(output: output, options: options.clone())

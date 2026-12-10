@@ -58,7 +58,7 @@ type HashConfig {
     algorithm String
 }
 
-fn hasher(parent Channel[String, Bytes], argument HashConfig) {
+fn hasher(parent &Channel[String, Bytes], argument &HashConfig) {
     while true {
         if chunk := parent.receive() {
             parent.send(digest(argument.algorithm, chunk))

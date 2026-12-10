@@ -22,7 +22,7 @@ type Sizes {
 	found Map[UInt32, Int]
 }
 
-fn var Sizes.of_all(module MirModule, tys List[UInt32]) Int {
+fn var Sizes.of_all(module &MirModule, tys &List[UInt32]) Int {
 	return tys.map(ty => self.of(module, ty)).sum()
 }
 
@@ -31,7 +31,7 @@ fn var Sizes.of_all(module MirModule, tys List[UInt32]) Int {
 // is boxed (tools/ms1/mir/src/boxing.ms): its value is one pointer, so the types met
 // by value form a graph without cycles (for any type a backend can lay out) and each is
 // measured once, however deep or wide it nests.
-fn var Sizes.of(module MirModule, ty UInt32) Int {
+fn var Sizes.of(module &MirModule, ty UInt32) Int {
 	if ty == MIR_TY_VOID { return 0 }
 
 	known := self.found.get(ty)
@@ -44,7 +44,7 @@ fn var Sizes.of(module MirModule, ty UInt32) Int {
 	return size
 }
 
-fn var Sizes.measure(module MirModule, ty UInt32) Int {
+fn var Sizes.measure(module &MirModule, ty UInt32) Int {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		if is_boxed_opt(module, ty) { return WORD }
 		return WORD + self.of(module, ty - MIR_TY_NULLABLE_BASE)
@@ -90,7 +90,7 @@ fn var Sizes.measure(module MirModule, ty UInt32) Int {
 // value (a register allocator may spill each one), the memory of every value of more
 // than a word (a backend keeps such a value in the frame, one slot per instruction),
 // every local's slot, and the copy of each call argument that crosses by address.
-export fn frame_bound(module MirModule, f MirFunc) Int {
+export fn frame_bound(module &MirModule, f &MirFunc) Int {
 	var sizes = Sizes(found: Map[UInt32, Int]())
 	var bytes = sizes.of_all(module, f.local_types)
 
@@ -119,7 +119,7 @@ export fn frame_bound(module MirModule, f MirFunc) Int {
 }
 
 // The argument values of the call instruction `i`.
-fn call_args(f MirFunc, i Int) List[UInt32] {
+fn call_args(f &MirFunc, i Int) List[UInt32] {
 	ex := f.b[i].to_int()
 
 	if f.ops[i] == MOP_IFACE_CALL {

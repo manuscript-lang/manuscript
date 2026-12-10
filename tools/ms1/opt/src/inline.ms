@@ -60,8 +60,8 @@ INLINE_GROWTH_SLACK Int := 200
 // The values the edges of the callee's terminator `cterm` pass, under the caller's ids,
 // onto the terminator of `dst_blk`.
 fn copy_edge_args(
-	var caller MirFunc, dst_blk UInt32, callee MirFunc, cterm UInt32,
-	inst_map List[UInt32]
+	var caller MirFunc, dst_blk UInt32, callee &MirFunc, cterm UInt32,
+	inst_map &List[UInt32]
 ) Void {
 	term := caller.blocks[dst_blk.to_int()].term
 
@@ -73,9 +73,9 @@ fn copy_edge_args(
 	}
 }
 
-fn count_live_insts(f MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
+fn count_live_insts(f &MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
 
-fn has_var_param(f MirFunc) Bool {
+fn has_var_param(f &MirFunc) Bool {
 	for pv in f.param_is_var {
 		if pv { return true }
 	}
@@ -85,7 +85,7 @@ fn has_var_param(f MirFunc) Bool {
 // The caller local a `var` parameter's argument names, or MIR_NONE: an address of a
 // local lets the inlined body use that local itself, as the call does through the
 // pointer.
-fn aliased_local(caller MirFunc, arg, param_ty UInt32) UInt32 {
+fn aliased_local(caller &MirFunc, arg, param_ty UInt32) UInt32 {
 	if arg == MIR_NONE or caller.ops[arg.to_int()] != MOP_LOCAL_ADDR { return MIR_NONE }
 
 	loc := caller.a[arg.to_int()]
@@ -96,7 +96,7 @@ fn aliased_local(caller MirFunc, arg, param_ty UInt32) UInt32 {
 }
 
 // Whether every `var` parameter of `callee` gets the address of a local of the caller.
-fn var_args_alias(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
+fn var_args_alias(caller &MirFunc, call_id UInt32, callee &MirFunc) Bool {
 	ex := caller.b[call_id.to_int()].to_int()
 
 	for k in 0..callee.param_is_var.length() {
@@ -111,7 +111,7 @@ fn var_args_alias(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
 	return true
 }
 
-fn method_short_name(full_name String) String {
+fn method_short_name(full_name &String) String {
 	sep := full_name.last_index_of("__") or -1
 	if sep >= 0 {
 		return full_name.slice(sep + 2, full_name.length())
@@ -120,7 +120,7 @@ fn method_short_name(full_name String) String {
 	return full_name.clone()
 }
 
-fn build_concrete_method_map(module MirModule) Map[String, Int] {
+fn build_concrete_method_map(module &MirModule) Map[String, Int] {
 	var by_name = Map[String, Int]()
 
 	for fi in 0..module.funcs.length() {
@@ -136,7 +136,8 @@ fn build_concrete_method_map(module MirModule) Map[String, Int] {
 }
 
 fn collect_iface_box_targets(
-	module MirModule, f MirFunc, id UInt32, by_name Map[String, Int], var out List[Int]
+	module &MirModule, f &MirFunc, id UInt32, by_name &Map[String, Int],
+	var out List[Int]
 ) Void {
 	i := id.to_int()
 	cty := f.tys[f.a[i].to_int()]
@@ -193,7 +194,7 @@ type CallGraph {
 	addr_taken List[Bool]
 }
 
-fn build_call_graph(module MirModule) CallGraph {
+fn build_call_graph(module &MirModule) CallGraph {
 	n := module.funcs.length()
 	var edges = List[List[Int]]()
 	var call_sites = List[Int]()
@@ -274,7 +275,7 @@ type SccOrder {
 	is_cyclic List[Bool]
 }
 
-fn compute_tarjan_sccs(edges List[List[Int]]) SccOrder {
+fn compute_tarjan_sccs(edges &List[List[Int]]) SccOrder {
 	n := edges.length()
 	var idx_arr = List[Int]()
 	var low_arr = List[Int]()
@@ -373,7 +374,7 @@ fn compute_tarjan_sccs(edges List[List[Int]]) SccOrder {
 
 // Whether the call `call_id` passes what `callee` takes, by type, and gets back what it
 // returns.
-fn call_matches(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
+fn call_matches(caller &MirFunc, call_id UInt32, callee &MirFunc) Bool {
 	ci := call_id.to_int()
 	if caller.tys[ci] != callee.ret_type { return false }
 
@@ -400,7 +401,7 @@ fn call_matches(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
 UNROLL_MAX_SIZE Int := 40
 UNROLL_MAX_CALLS Int := 2
 
-fn self_call_sites(f MirFunc, fi Int) List[Cursor] {
+fn self_call_sites(f &MirFunc, fi Int) List[Cursor] {
 	var sites = List[Cursor]()
 
 	for b in 0..f.blocks.length() {
@@ -417,7 +418,7 @@ fn self_call_sites(f MirFunc, fi Int) List[Cursor] {
 	return sites
 }
 
-fn is_unrollable(f MirFunc, fi Int, unrolled List[Bool]) Bool {
+fn is_unrollable(f &MirFunc, fi Int, unrolled &List[Bool]) Bool {
 	if unrolled[fi] or f.is_extern or f.blocks.is_empty() or has_var_param(f) {
 		return false
 	}
@@ -429,7 +430,7 @@ fn is_unrollable(f MirFunc, fi Int, unrolled List[Bool]) Bool {
 	)
 }
 
-fn apply_inline_subst(var f MirFunc, subst List[UInt32]) Void {
+fn apply_inline_subst(var f MirFunc, subst &List[UInt32]) Void {
 	if subst.is_empty() { return }
 
 	for b in 0..f.blocks.length() {
@@ -444,7 +445,7 @@ fn apply_inline_subst(var f MirFunc, subst List[UInt32]) Void {
 
 // Copies `f` into each of its own calls, last first, so a split moves only what is
 // after the sites still to do.
-fn unroll_self_calls(var f MirFunc, fi Int, snapshot MirFunc) Bool {
+fn unroll_self_calls(var f MirFunc, fi Int, snapshot &MirFunc) Bool {
 	sites := self_call_sites(f, fi)
 	var done = false
 	var subst = List[UInt32]()
@@ -470,9 +471,9 @@ type Cursor {
 }
 
 fn is_call_eligible(
-	caller MirFunc, caller_id Int, call_id UInt32, callee MirFunc, callee_id,
-	callee_insts Int, is_cyclic List[Bool], call_sites List[Int], addr_taken List[Bool],
-	cur_caller_insts, orig_caller_insts Int
+	caller &MirFunc, caller_id Int, call_id UInt32, callee &MirFunc, callee_id,
+	callee_insts Int, is_cyclic &List[Bool], call_sites &List[Int],
+	addr_taken &List[Bool], cur_caller_insts, orig_caller_insts Int
 ) Bool {
 	if callee_id == caller_id { return false }
 	if callee.is_extern or callee.blocks.is_empty() { return false }
@@ -503,7 +504,7 @@ fn reserve_inst(var f MirFunc, blk UInt32) UInt32 {
 }
 
 fn inline_call_at(
-	var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc, var subst List[UInt32]
+	var caller MirFunc, blk_idx, inst_pos Int, callee &MirFunc, var subst List[UInt32]
 ) Void {
 	call_id := caller.blocks[blk_idx].insts[inst_pos]
 	ci := call_id.to_int()
@@ -720,7 +721,7 @@ fn inline_call_at(
 
 // The range facts come first: an access proven in range has no unwinding test, and the
 // plain loop shapes list fusion (after promotion) matches need none.
-fn range_pipelines(var f MirFunc, uw Unwind) Void {
+fn range_pipelines(var f MirFunc, uw &Unwind) Void {
 	range_elide_func(f, uw)
 	void prune_unwind_tests(f, uw)
 }
@@ -827,7 +828,7 @@ export fn inline_module(var module MirModule) Void {
 // Whether `name` is a module-mangled symbol (`m<digits>__...`) from multi-file project
 // checking. When an executable has `main`, unreachable module-mangled exports and
 // `__`-prefixed compiler glue are pruned unless reached by live functions or types.
-fn is_mangled_module_fn(name String) Bool {
+fn is_mangled_module_fn(name &String) Bool {
 	if not name.starts_with("m") { return false }
 
 	sep := name.index_of("__")
@@ -851,7 +852,7 @@ fn mark_live_fn(fi, n Int, var is_live List[Bool], var queue List[Int]) Void {
 }
 
 fn mark_live_by_name(
-	by_name Map[String, Int], name String, n Int, var is_live List[Bool],
+	by_name &Map[String, Int], name &String, n Int, var is_live List[Bool],
 	var queue List[Int]
 ) Void {
 	found := by_name.get(name)
@@ -864,7 +865,7 @@ fn mark_live_by_name(
 // elements as live, enqueueing the shape hooks, defaults, and interface/closure glue
 // that belong to live types only.
 fn mark_live_type(
-	module MirModule, ty UInt32, by_name Map[String, Int], var seen_types Set[UInt32],
+	module &MirModule, ty UInt32, by_name &Map[String, Int], var seen_types Set[UInt32],
 	var is_live List[Bool], var queue List[Int]
 ) Void {
 	if ty == 0 or seen_types.contains(ty) { return }

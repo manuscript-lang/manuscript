@@ -5,7 +5,7 @@ enum Outcome {
 	Failure
 }
 
-fn value(outcome Outcome) Int {
+fn value(outcome &Outcome) Int {
 	return match outcome {
 		Success(number) => number
 	}

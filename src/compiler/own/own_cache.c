@@ -440,7 +440,8 @@ static void own_writes(Overlaps *pass, const MsExpr *call, PlaceList *out) {
     if (value == NULL) continue;
     const Mode mode = is_recv ? receiver_mode(pass, call, &fact->args[i]) : mode_of_flags(fact->args[i].flags);
     MsOwnPlace place;
-    if (mode != MODE_BORROW && ms_own_place_of(pass->facts, pass->program->names, value, true, &place)) place_list_push(out, place);
+    if (mode == MODE_BORROW || (mode != MODE_MUTATE && ms_own_is_copy_expr(pass->classes, pass->facts, value))) continue;
+    if (ms_own_place_of(pass->facts, pass->program->names, value, true, &place)) place_list_push(out, place);
   }
 }
 

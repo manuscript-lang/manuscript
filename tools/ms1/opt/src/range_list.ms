@@ -15,7 +15,7 @@ import (
 
 // Whether an instruction of `insts` strictly between positions `from` and `to` stores
 // to or drops local `loc`.
-fn writes_between(f MirFunc, insts List[UInt32], loc, from, to Int) Bool {
+fn writes_between(f &MirFunc, insts &List[UInt32], loc, from, to Int) Bool {
 	var i = from + 1
 
 	while i < to {
@@ -32,7 +32,7 @@ fn writes_between(f MirFunc, insts List[UInt32], loc, from, to Int) Bool {
 // The list local that value `w` is the list of, at position `here` of block `b`, or -1.
 // `w` is a load of the local in `b`, or the value stored into it there; nothing writes
 // the local between that and `here`.
-fn list_source(f MirFunc, b, w, here Int, ok List[Bool], pos, blk_of List[Int]) Int {
+fn list_source(f &MirFunc, b, w, here Int, ok &List[Bool], pos, blk_of &List[Int]) Int {
 	insts := f.blocks[b].insts
 	wi := w
 
@@ -69,14 +69,14 @@ fn list_source(f MirFunc, b, w, here Int, ok List[Bool], pos, blk_of List[Int]) 
 
 // The list local that `n`, a `LIST_LEN` in block `b`, measures at position `here`, or
 // -1.
-fn len_source(f MirFunc, b, n, here Int, ok List[Bool], pos, blk_of List[Int]) Int {
+fn len_source(f &MirFunc, b, n, here Int, ok &List[Bool], pos, blk_of &List[Int]) Int {
 	if n < 0 or f.ops[n] != MOP_LIST_LEN or blk_of[n] != b or pos[n] >= here {
 		return -1
 	}
 	return list_source(f, b, f.a[n].to_int(), here, ok, pos, blk_of)
 }
 
-fn find_fact(facts List[Fact], is_len Bool, var_loc, list_loc Int) Int {
+fn find_fact(facts &List[Fact], is_len Bool, var_loc, list_loc Int) Int {
 	for k in 0..facts.length() {
 		fact := facts[k]
 		if (
@@ -94,7 +94,7 @@ fn find_fact(facts List[Fact], is_len Bool, var_loc, list_loc Int) Int {
 // below-the-length fact at each branch that compares a counter with a length. `tix`
 // names the tracked locals; `ok` the list locals only a store or drop can change.
 export fn scan_list_facts(
-	f MirFunc, tix List[Int], ok List[Bool], blk_of List[Int]
+	f &MirFunc, tix &List[Int], ok &List[Bool], blk_of &List[Int]
 ) ListFacts {
 	var lf = ListFacts(
 		facts: List[Fact](), gen_at: [-1].repeated(f.ops.length()),
@@ -186,11 +186,11 @@ export fn scan_list_facts(
 	return lf
 }
 
-fn holds(st List[Interval], k Int) Bool => st[k].lo == 1 and st[k].hi == 1
+fn holds(st &List[Interval], k Int) Bool => st[k].lo == 1 and st[k].hi == 1
 
 // Applies instruction `ii`, a store or a drop, to the facts in `st`: it clears the
 // facts on the local it writes, and a store the scan marked sets its equality.
-export fn apply_writes(f MirFunc, ii Int, fr Frame, var st List[Interval]) Void {
+export fn apply_writes(f &MirFunc, ii Int, fr &Frame, var st List[Interval]) Void {
 	loc := f.a[ii].to_int()
 	facts := fr.lf.facts
 
@@ -211,7 +211,7 @@ export fn apply_writes(f MirFunc, ii Int, fr Frame, var st List[Interval]) Void 
 
 // Sets the fact block `b`'s branch proves on the edge to its then block, in `out`, the
 // state at the end of the block.
-export fn set_edge_fact(b Int, fr Frame, var out List[Interval]) Void {
+export fn set_edge_fact(b Int, fr &Frame, var out List[Interval]) Void {
 	k := fr.lf.edge_of[b]
 	if k < 0 { return }
 
@@ -223,7 +223,7 @@ export fn set_edge_fact(b Int, fr Frame, var out List[Interval]) Void {
 
 // Whether the `LIST_GET` `ii` in block `b` reads a list at a counter the facts prove
 // below its length and the intervals prove non-negative.
-export fn in_range(f MirFunc, b, ii Int, fr Frame, st, vals List[Interval]) Bool {
+export fn in_range(f &MirFunc, b, ii Int, fr &Frame, st, vals &List[Interval]) Bool {
 	list := f.a[ii].to_int()
 	idx := f.b[ii].to_int()
 	if f.ops[list] != MOP_LOCAL_LOAD or f.ops[idx] != MOP_LOCAL_LOAD { return false }

@@ -61,7 +61,7 @@ type Pair {
     count Int
 }
 
-fn parse_line(line String) Pair? {
+fn parse_line(line &String) Pair? {
     parts := line.split(" ")
     if parts.length() != 2 { return null }
 
@@ -71,12 +71,12 @@ fn parse_line(line String) Pair? {
     return Pair(name: parts[0].clone(), count: count)
 }
 
-fn bump(var seen Set[String], move word String) UInt {
+fn bump(var seen Set[String], word String) UInt {
     seen.add(word)
     return seen.length()
 }
 
-fn total(var counts Map[String, Int], items List[Pair]) Int {
+fn total(var counts Map[String, Int], items &List[Pair]) Int {
     var sum = 0
 
     for pair in items {

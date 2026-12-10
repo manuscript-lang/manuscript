@@ -346,7 +346,7 @@ fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
 fn Checker.promise_inner(pty UInt32) UInt32 => self.hir.promise_inners[promise_idx(pty)]
 
 fn var Checker.intern_fn_ty_full(
-	params List[UInt32], pvars List[Bool], pmodes List[UInt32], ret UInt32,
+	params &List[UInt32], pvars &List[Bool], pmodes &List[UInt32], ret UInt32,
 	ret_borrow Bool = false
 ) UInt32 {
 	for i in 0..self.hir.fn_sig_rets.length() {
@@ -387,12 +387,12 @@ fn var Checker.intern_fn_ty_full(
 }
 
 fn var Checker.intern_fn_ty_vars(
-	params List[UInt32], pvars List[Bool], ret UInt32
+	params &List[UInt32], pvars &List[Bool], ret UInt32
 ) UInt32 {
 	return self.intern_fn_ty_full(params, pvars, [], ret)
 }
 
-fn var Checker.intern_fn_ty(params List[UInt32], ret UInt32) UInt32 {
+fn var Checker.intern_fn_ty(params &List[UInt32], ret UInt32) UInt32 {
 	return self.intern_fn_ty_full(params, [], [], ret)
 }
 
@@ -450,7 +450,7 @@ fn var Checker.note_status_call(fid UInt32) Void {
 }
 
 // Whether the runtime has a native called `name`.
-fn var Checker.has_native(name String) Bool {
+fn var Checker.has_native(name &String) Bool {
 	if self.native_names.is_empty() {
 		for sig in native_sigs() {
 			self.native_names[sig.name.clone()] = true
@@ -462,7 +462,7 @@ fn var Checker.has_native(name String) Bool {
 }
 
 // Whether the runtime native `name` returns a value borrowing from its argument.
-fn var Checker.is_native_borrows(name String) Bool {
+fn var Checker.is_native_borrows(name &String) Bool {
 	void self.has_native(name)
 	return self.native_borrows.contains(name)
 }
@@ -470,7 +470,7 @@ fn var Checker.is_native_borrows(name String) Bool {
 // The function of the runtime symbol `sym`, made on first use: no source declares it,
 // and its span is the first use.
 fn var Checker.runtime_fn(
-	sym String, ptypes List[UInt32], rty UInt32, move span Span
+	sym &String, ptypes &List[UInt32], rty UInt32, span Span
 ) UInt32 {
 	existing := self.fn_id(sym)
 	var key = sym.clone()
@@ -506,7 +506,7 @@ fn var Checker.runtime_fn(
 }
 
 fn var Checker.extern_runtime_call(
-	sym String, ptypes List[UInt32], rty UInt32, args List[UInt32], move span Span
+	sym &String, ptypes &List[UInt32], rty UInt32, args &List[UInt32], span Span
 ) UInt32 {
 	fid := self.runtime_fn(sym, ptypes, rty, span.clone())
 	self.bump_purity(PURITY_EFFECTFUL)
@@ -518,7 +518,7 @@ fn var Checker.extern_runtime_call(
 }
 
 // A call that panics with `message`: the runtime's panic never returns.
-fn var Checker.panic_call(message UInt32, move span Span) UInt32 {
+fn var Checker.panic_call(message UInt32, span Span) UInt32 {
 	call := self.extern_runtime_call(
 		"msrt_panic", [TY_STRING], TY_VOID, [message], span
 	)
@@ -528,7 +528,7 @@ fn var Checker.panic_call(message UInt32, move span Span) UInt32 {
 
 // Returns the file index for a stdlib display path (e.g. `@std/core.ms`),
 // interning it into `hir.source_files` if not already loaded.
-fn var Checker.stdlib_file_id(display_path String) UInt32 {
+fn var Checker.stdlib_file_id(display_path &String) UInt32 {
 	for i in 0..self.hir.source_files.length() {
 		if self.hir.source_files[i] == display_path {
 			return i.to_uint32() or 0
@@ -544,7 +544,7 @@ fn var Checker.stdlib_file_id(display_path String) UInt32 {
 // Wraps `inner` in an inline fault-trace scope so faults inside it report
 // `name` in `file`, called from `call`.
 fn var Checker.wrap_inline_scope(
-	name String, file UInt32, move call Span, inner UInt32
+	name &String, file UInt32, call Span, inner UInt32
 ) UInt32 {
 	if inner == HIR_NONE { return inner }
 
@@ -631,7 +631,7 @@ fn var Checker.needs_close(ty UInt32, depth Int = 0) Bool {
 }
 
 fn var Checker.emit_close_for_val(
-	val_h, ty, local_lid UInt32, has_local Bool, move span Span, depth Int = 0,
+	val_h, ty, local_lid UInt32, has_local Bool, span Span, depth Int = 0,
 	fault_on_err Bool = true
 ) UInt32 {
 	if depth >= 8 or not self.needs_close(ty, depth) { return HIR_NONE }
@@ -967,7 +967,7 @@ fn var Checker.emit_close_for_val(
 	return HIR_NONE
 }
 
-fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
+fn var Checker.emit_close_for_local(lid UInt32, span Span) UInt32 {
 	lty := self.local_types[lid.to_int()]
 	if not self.needs_close(lty) { return HIR_NONE }
 
@@ -983,7 +983,7 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 
 // Makes, for each resource local of function `fid` that is so far declared, the
 // statement that closes it, for the exit a cancelled task takes (see `UnwindClose`).
-fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
+fn var Checker.record_unwind_closes(fid UInt32, span &Span) Void {
 	for lid in 0..self.local_types.length() {
 		if lid < self.local_temp.length() and self.local_temp[lid] { continue }
 
@@ -1004,7 +1004,7 @@ fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
 // the expression's end, not over its source. Tooling reads an expression's type from
 // the nodes that cover its source, and this must not become the type of
 // `promise(work)`.
-fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
+fn var Checker.emit_discard_close(expr UInt32, span Span) UInt32 {
 	if expr == HIR_NONE { return HIR_NONE }
 
 	ety := self.hir.ty(expr)
@@ -1032,17 +1032,17 @@ fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
 	return self.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
 }
 
-fn var Checker.emit_int_lit(ty UInt32, v Int, move span Span) UInt32 {
+fn var Checker.emit_int_lit(ty UInt32, v Int, span Span) UInt32 {
 	iid := self.hir.add_int(v)
 	return self.hir.add_node(HK_INT_LIT, ty, iid, 0, span)
 }
 
-fn var Checker.emit_float_lit(ty UInt32, text String, move span Span) UInt32 {
+fn var Checker.emit_float_lit(ty UInt32, text &String, span Span) UInt32 {
 	sid := self.hir.strings.intern(text)
 	return self.hir.add_node(HK_FLOAT_LIT, ty, sid, 0, span)
 }
 
-fn var Checker.emit_sign_cmp(a, b UInt32, move span Span) UInt32 {
+fn var Checker.emit_sign_cmp(a, b UInt32, span Span) UInt32 {
 	lt := self.hir.add_node(HK_CMP_LT, TY_BOOL, a, b, span.clone())
 	gt := self.hir.add_node(HK_CMP_GT, TY_BOOL, a, b, span.clone())
 	m1 := self.emit_int_lit(TY_INT, -1, span.clone())
@@ -1057,12 +1057,12 @@ fn var Checker.emit_sign_cmp(a, b UInt32, move span Span) UInt32 {
 	return self.hir.add_node(HK_IF, TY_INT, lt, ie1, span)
 }
 
-fn var Checker.emit_str_lit(text String, move span Span) UInt32 {
+fn var Checker.emit_str_lit(text &String, span Span) UInt32 {
 	sid := self.hir.strings.intern(text)
 	return self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
 }
 
-fn var Checker.emit_block_expr(ty UInt32, stmts List[UInt32], move span Span) UInt32 {
+fn var Checker.emit_block_expr(ty UInt32, stmts &List[UInt32], span Span) UInt32 {
 	bex := self.hir.extra.length().to_uint32() or 0
 	for st in stmts { void self.hir.push_extra(st) }
 	return self.hir.add_node(HK_BLOCK, ty, bex, stmts.length().to_uint32() or 0, span)
@@ -1070,14 +1070,14 @@ fn var Checker.emit_block_expr(ty UInt32, stmts List[UInt32], move span Span) UI
 
 // The function `name` names in the module being checked: the module's own and imported
 // ones first, then methods and runtime functions, which every module shares.
-fn Checker.fn_id(name String) UInt32? {
+fn Checker.fn_id(name &String) UInt32? {
 	found := self.scopes[self.scope_mod].fns.get(name)
 	if found != null { return found }
 
 	return self.method_fns.get(name)
 }
 
-fn Checker.struct_id(name String) UInt32? {
+fn Checker.struct_id(name &String) UInt32? {
 	found := self.scopes[self.scope_mod].structs.get(name)
 	if found != null { return found }
 	if name == "Error" and self.hir.error_struct_ty != TY_ERROR {
@@ -1088,10 +1088,10 @@ fn Checker.struct_id(name String) UInt32? {
 }
 
 fn Checker.alias_id(
-	name String
+	name &String
 ) UInt32? => (self.scopes[self.scope_mod].aliases.get(name))
 
-fn Checker.enum_id(name String) UInt32? => self.scopes[self.scope_mod].enums.get(name)
+fn Checker.enum_id(name &String) UInt32? => self.scopes[self.scope_mod].enums.get(name)
 
 // Every function name the module being checked can use.
 fn Checker.fn_names() List[String] {
@@ -1102,7 +1102,7 @@ fn Checker.fn_names() List[String] {
 	return out
 }
 
-fn Checker.resolve_type(name String) UInt32 {
+fn Checker.resolve_type(name &String) UInt32 {
 	sub := self.type_subst.get(name)
 	if sub != null { return sub }
 	if name == "Bytes" and self.scope_mod >= 0 and self.struct_id("Bytes") == null {
@@ -1147,7 +1147,7 @@ fn var Checker.error_ty() UInt32 {
 	return self.hir.error_struct_ty
 }
 
-fn var Checker.emit_error_msg(msg String, move span Span) UInt32 {
+fn var Checker.emit_error_msg(msg &String, span Span) UInt32 {
 	err_ty := self.error_ty()
 	sid := struct_idx(err_ty)
 	kind_ty := make_nullable_ty(TY_STRING)
@@ -1162,7 +1162,7 @@ fn var Checker.emit_error_msg(msg String, move span Span) UInt32 {
 	return self.hir.add_node(HK_STRUCT_INIT, err_ty, sid.to_uint32() or 0, ex, span)
 }
 
-fn var Checker.emit_error_with_kind(msg_h UInt32, kind String, move span Span) UInt32 {
+fn var Checker.emit_error_with_kind(msg_h UInt32, kind &String, span Span) UInt32 {
 	err_ty := self.error_ty()
 	sid := struct_idx(err_ty)
 	kind_ty := make_nullable_ty(TY_STRING)
@@ -1207,7 +1207,7 @@ fn Checker.result_err(ty UInt32) UInt32 {
 	return TY_ERROR
 }
 
-fn Checker.find_field(sty UInt32, field_name String) Int {
+fn Checker.find_field(sty UInt32, field_name &String) Int {
 	if not is_struct_ty(sty) { return -1 }
 
 	st := self.hir.structs[struct_idx(sty)]
@@ -1221,12 +1221,12 @@ fn Checker.find_field(sty UInt32, field_name String) Int {
 	return -1
 }
 
-fn var Checker.report(move span Span, code, message String) Void {
+fn var Checker.report(span Span, code, message &String) Void {
 	self.hir.diags.append(Diagnostic("type", span, message.clone(), code: code.clone()))
 }
 
 fn var Checker.report_with_fix(
-	move span Span, code, message String, move fix_span Span, replacement String
+	span Span, code, message &String, fix_span Span, replacement &String
 ) Void {
 	self.hir.diags.append(Diagnostic(
 		"type", span, message.clone(), code: code.clone(), has_fix: true,
@@ -1234,7 +1234,7 @@ fn var Checker.report_with_fix(
 	))
 }
 
-fn var Checker.report_resolution(move span Span, code, message String) Void {
+fn var Checker.report_resolution(span Span, code, message &String) Void {
 	self.hir.diags.append(
 		Diagnostic("resolution", span, message.clone(), code: code.clone())
 	)
@@ -1278,23 +1278,23 @@ fn var Checker.bump_purity(p UInt8) Void {
 	if p > self.current_purity { self.current_purity = p }
 }
 
-fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
+fn var Checker.declare_local(name &String, ty UInt32, mutable Bool) UInt32 {
 	return self.declare(name, ty, mutable, false, true)
 }
 
 // A local the compiler makes for itself that a scope still closes: no name in the
 // program refers to it, and its value is read in place.
-fn var Checker.declare_compiler(name String, ty UInt32, mutable Bool) UInt32 {
+fn var Checker.declare_compiler(name &String, ty UInt32, mutable Bool) UInt32 {
 	return self.declare(name, ty, mutable, true, true)
 }
 
 // A local the compiler makes for itself: no name in the program refers to it, and no
 // scope closes it.
-fn var Checker.declare_temp(name String, ty UInt32, mutable Bool) UInt32 {
+fn var Checker.declare_temp(name &String, ty UInt32, mutable Bool) UInt32 {
 	return self.declare(name, ty, mutable, true, false)
 }
 
-fn var Checker.declare(name String, ty UInt32, mutable, temp, scoped Bool) UInt32 {
+fn var Checker.declare(name &String, ty UInt32, mutable, temp, scoped Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
 	while self.local_sites.length() <= id.to_int() {
@@ -1331,7 +1331,7 @@ fn Checker.block_depth() Int {
 
 // The written name of a binding whose statement starts at `stmt_span`, after its `var`
 // or `for` keyword if it has one.
-fn Checker.name_span(stmt_span Span, name String, keyword Bool) Span {
+fn Checker.name_span(stmt_span &Span, name &String, keyword Bool) Span {
 	var at = stmt_span.start
 
 	if keyword and stmt_span.file.to_int() < self.sources.length() {
@@ -1351,7 +1351,7 @@ fn Checker.name_span(stmt_span Span, name String, keyword Bool) Span {
 
 // A binding written inside a block that reuses the name of one from an enclosing block.
 fn var Checker.check_shadow(
-	name String, depth Int, move stmt_span Span, keyword Bool
+	name &String, depth Int, stmt_span Span, keyword Bool
 ) Void {
 	if name.starts_with("_") or name == "self" or name.starts_with("__") { return }
 
@@ -1376,7 +1376,7 @@ fn var Checker.check_shadow(
 }
 
 // A loop variable, which belongs to the loop's block.
-fn var Checker.declare_loop_var(name String, ty UInt32, move stmt_span Span) UInt32 {
+fn var Checker.declare_loop_var(name &String, ty UInt32, stmt_span Span) UInt32 {
 	depth := self.block_depth() + 1
 	self.check_shadow(name, depth, stmt_span, false)
 
@@ -1385,7 +1385,7 @@ fn var Checker.declare_loop_var(name String, ty UInt32, move stmt_span Span) UIn
 	return id
 }
 
-fn var Checker.track_binding(lid UInt32, move stmt_span Span) Void {
+fn var Checker.track_binding(lid UInt32, stmt_span Span) Void {
 	name := self.local_names[lid.to_int()].clone()
 	if name.starts_with("_") { return }
 
@@ -1401,7 +1401,7 @@ fn var Checker.track_binding(lid UInt32, move stmt_span Span) Void {
 
 // The local a written name denotes, which counts as read there (0 unread, 1 only
 // feeding its own assignment, 2 read).
-fn var Checker.local_read(name String) UInt32? {
+fn var Checker.local_read(name &String) UInt32? {
 	found := self.locals.get(name)
 	if found == null { return null }
 
@@ -1433,7 +1433,7 @@ fn Checker.line_of_offset(file Int, offset UInt32) Int {
 	return if line > 1 { line - 1 } else { 1 }
 }
 
-fn Checker.plain_string_mention_line(file Int, after_start UInt32, name String) Int? {
+fn Checker.plain_string_mention_line(file Int, after_start UInt32, name &String) Int? {
 	if (file < 0 or file >= self.mod_asts.length() or file >= self.sources.length()) {
 		return null
 	}
@@ -1461,7 +1461,7 @@ fn Checker.plain_string_mention_line(file Int, after_start UInt32, name String) 
 	return null
 }
 
-fn var Checker.report_unread_bindings(is_stdlib List[Bool]) Void {
+fn var Checker.report_unread_bindings(is_stdlib &List[Bool]) Void {
 	if not self.hir.diags.is_empty() { return }
 
 	for k in 0..self.binding_sites.length() {
@@ -1488,7 +1488,7 @@ fn var Checker.report_unread_bindings(is_stdlib List[Bool]) Void {
 }
 
 fn var Checker.emit_return_with_closes(
-	expr, skip_lid UInt32, has_skip Bool, move span Span
+	expr, skip_lid UInt32, has_skip Bool, span Span
 ) UInt32 {
 	var closes = List[UInt32]()
 	var wi = self.writebacks.length() - 1
@@ -1564,7 +1564,7 @@ fn var Checker.emit_return_with_closes(
 
 // A `break` or `continue` leaves the loop body, so it puts back the `if var`
 // entries opened inside that body first.
-fn var Checker.exit_with_writebacks(exit_h UInt32, move span Span) UInt32 {
+fn var Checker.exit_with_writebacks(exit_h UInt32, span Span) UInt32 {
 	var stmts = List[UInt32]()
 	var wi = self.writebacks.length() - 1
 
@@ -1586,7 +1586,7 @@ fn var Checker.exit_with_writebacks(exit_h UInt32, move span Span) UInt32 {
 	)
 }
 
-fn Checker.lookup_method_fn(rty UInt32, mname String) UInt32? {
+fn Checker.lookup_method_fn(rty UInt32, mname &String) UInt32? {
 	sname := if is_struct_ty(rty) {
 		self.hir.structs[struct_idx(rty)].name.clone()
 	} else if is_enum_ty(rty) {
@@ -1606,7 +1606,7 @@ fn Checker.lookup_method_fn(rty UInt32, mname String) UInt32? {
 	return null
 }
 
-fn short_mod_file(path String) String {
+fn short_mod_file(path &String) String {
 	slash := path.last_index_of("/")
 	if slash != null {
 		return path.slice(slash + 1, path.length()).clone()
@@ -1635,7 +1635,7 @@ fn Checker.type_home_file(ty UInt32) String {
 	return short_mod_file(self.hir.source_files[home])
 }
 
-fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {
+fn var Checker.opaque_denied(span &Span, ty UInt32, what &String) Bool {
 	if self.scope_mod < 0 { return false }
 
 	var home = -1
@@ -1689,7 +1689,7 @@ fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {
 // capturing closure environments). Direct resources use `T__close`
 // (`close_moves_self`); structs containing nested resources get a synthesized
 // `__struct_close_{sid}` helper.
-fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
+fn var Checker.ensure_struct_close_fn(sid Int, span Span) Void {
 	if sid < 0 or sid >= self.hir.structs.length() { return }
 	if self.hir.structs[sid].is_iface { return }
 
@@ -1778,8 +1778,8 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 }
 
 fn mark_fn_param_if_local(
-	hir HirModule, node UInt32, param_types List[UInt32],
-	local_closures Map[UInt32, UInt32], var taken List[Bool]
+	hir &HirModule, node UInt32, param_types &List[UInt32],
+	local_closures &Map[UInt32, UInt32], var taken List[Bool]
 ) Bool {
 	if node == HIR_NONE { return false }
 
@@ -1824,7 +1824,7 @@ fn mark_fn_param_if_local(
 }
 
 fn scan_taken_fn_params(
-	hir HirModule, root UInt32, param_types List[UInt32], all_taken List[List[Bool]],
+	hir &HirModule, root UInt32, param_types &List[UInt32], all_taken &List[List[Bool]],
 	var taken List[Bool]
 ) Bool {
 	if root == HIR_NONE { return false }
@@ -2003,7 +2003,7 @@ fn scan_taken_fn_params(
 // Per function and parameter: whether a `fn`-typed parameter is transferred to an
 // extern runtime closure (such as `msrt_promise_start`), captured into a closure
 // environment, stored in a value, or returned.
-export fn taken_fn_params(hir HirModule) List[List[Bool]] {
+export fn taken_fn_params(hir &HirModule) List[List[Bool]] {
 	var all = List[List[Bool]]()
 
 	for i in 0..hir.funcs.length() {

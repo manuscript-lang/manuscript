@@ -27,7 +27,7 @@ test "operands retain evaluation order" {
 	expect_equal(main(), 0)?
 }
 
-fn present[T](hold value T) &T? {
+fn present[T](hold value &T) &T? {
 	return value
 }
 // expect-exit: 0

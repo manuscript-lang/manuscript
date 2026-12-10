@@ -25,18 +25,18 @@ import (
 	write_sdk_stubs from "./sdk_stubs.ms",
 )
 
-fn list_contains(xs List[String], target String) Bool {
+fn list_contains(xs &List[String], target &String) Bool {
 	for x in xs {
 		if x == target { return true }
 	}
 	return false
 }
 
-fn read_u16_le(data Bytes, at Int) Int {
+fn read_u16_le(data &Bytes, at Int) Int {
 	return data[at].to_int() + data[at + 1].to_int() * 256
 }
 
-fn read_u32_le(data Bytes, at Int) Int {
+fn read_u32_le(data &Bytes, at Int) Int {
 	b0 := data[at].to_int()
 	b1 := data[at + 1].to_int()
 	b2 := data[at + 2].to_int()
@@ -44,7 +44,7 @@ fn read_u32_le(data Bytes, at Int) Int {
 	return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
 }
 
-fn read_u64_le(data Bytes, at Int) Int {
+fn read_u64_le(data &Bytes, at Int) Int {
 	return read_u32_le(data, at) + read_u32_le(data, at + 4) * 4294967296
 }
 
@@ -129,7 +129,7 @@ fn build_synthetic_macho(with_debug Bool) Bytes {
 	return b.build()
 }
 
-fn pad_right(text String, width Int) String {
+fn pad_right(text &String, width Int) String {
 	var out = text.clone()
 	while out.length() < width {
 		out = f"{out} "
@@ -137,7 +137,7 @@ fn pad_right(text String, width Int) String {
 	return out
 }
 
-fn wrap_bsd_archive(member_name String, member Bytes) Bytes {
+fn wrap_bsd_archive(member_name &String, member &Bytes) Bytes {
 	name_bytes := member_name.to_bytes()
 	total_size := name_bytes.length() + member.length()
 	var b = BytesBuilder()

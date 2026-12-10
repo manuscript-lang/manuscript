@@ -72,7 +72,7 @@ import (
 // encloses it, else by its file name alone.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn json_file_name(path String) String {
+export fn json_file_name(path &String) String {
 	manifest := find_enclosing_manifest(dirname(path))
 	if manifest == null { return base_name(path) }
 
@@ -82,7 +82,7 @@ export fn json_file_name(path String) String {
 	return path.slice(root.length(), path.length())
 }
 
-fn base_name(path String) String {
+fn base_name(path &String) String {
 	var last = -1
 	bytes := path.view_bytes()
 
@@ -98,12 +98,12 @@ fn base_name(path String) String {
 	return path.clone()
 }
 
-fn json_pos(file String, lc LineCol, offset UInt32) JsonPos {
+fn json_pos(file &String, lc &LineCol, offset UInt32) JsonPos {
 	return JsonPos(file.clone(), lc.line, lc.column, offset.to_int())
 }
 
 fn diag_compare(
-	a, b Diagnostic, paths List[String], tables List[LineTable], fallback String
+	a, b &Diagnostic, paths &List[String], tables &List[LineTable], fallback &String
 ) Int {
 	af := a.span.file.to_int()
 	bf := b.span.file.to_int()
@@ -137,8 +137,8 @@ fn diag_compare(
 }
 
 fn sort_diags_in_place(
-	var diags List[Diagnostic], paths List[String], tables List[LineTable],
-	fallback String
+	var diags List[Diagnostic], paths &List[String], tables &List[LineTable],
+	fallback &String
 ) Void {
 	diags.sort((a, b) => diag_compare(a, b, paths, tables, fallback))
 }
@@ -181,7 +181,7 @@ export type CheckReport {
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 fn load_input_cached_full(
-	file String, include_tests, report_times, prune, defer_ast Bool,
+	file &String, include_tests, report_times, prune, defer_ast Bool,
 	var active_mod_keys List[String], var wrote_mods Bool, var deferred_raw List[Bytes],
 	var deferred_headers List[AstHeader]
 ) ProjectGraph! {
@@ -281,7 +281,7 @@ fn load_input_cached_full(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn load_input_cached_with_keys(
-	file String, include_tests, report_times, prune Bool,
+	file &String, include_tests, report_times, prune Bool,
 	var active_mod_keys List[String]
 ) ProjectGraph! {
 	var wrote_mods = false
@@ -303,7 +303,7 @@ export fn load_input_cached_with_keys(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn load_input_cached(
-	file String, include_tests, report_times Bool
+	file &String, include_tests, report_times Bool
 ) ProjectGraph! {
 	var unused = List[String]()
 	return load_input_cached_with_keys(file, include_tests, report_times, true, unused)
@@ -320,7 +320,7 @@ export fn load_input_cached(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 fn load_input(
-	file String, manifest, missing, report_times, prune, defer_ast Bool,
+	file &String, manifest, missing, report_times, prune, defer_ast Bool,
 	var active_mod_keys List[String], var wrote_mods Bool, var deferred_raw List[Bytes],
 	var deferred_headers List[AstHeader]
 ) ProjectGraph! {
@@ -344,7 +344,7 @@ export type CheckedProject {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.system.read
-export fn load_checked(file String, tests Bool) CheckedProject! {
+export fn load_checked(file &String, tests Bool) CheckedProject! {
 	manifest := file.ends_with("ms.toml") and tests
 	if not exists(file.clone())? { return error(Error("file not found")) }
 
@@ -365,7 +365,7 @@ export fn load_checked(file String, tests Bool) CheckedProject! {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 fn resolution_failure(
-	shown, file, msg, snippet String, at LineCol, offset UInt32, json_mode,
+	shown, file, msg, snippet &String, at &LineCol, offset UInt32, json_mode,
 	with_text Bool
 ) CheckReport {
 	place := f"{at.line}:{at.column}"
@@ -388,7 +388,7 @@ fn resolution_failure(
 // The line of a manifest at `offset` under a caret, as a diagnostic shows it, and the
 // line and column of the offset.
 // ms: allow_effect std.fs.read
-fn manifest_place(path String, offset UInt32) ManifestPlace! {
+fn manifest_place(path &String, offset UInt32) ManifestPlace! {
 	raw := read_file(path).wait()
 	if raw.is_error() {
 		return error(
@@ -454,7 +454,7 @@ export type CheckedInput {
 fn CheckedInput.failed() Bool => self.failure != null or not self.diags.is_empty()
 
 // ms: allow_effect std.env.read
-fn load_failure(file String, missing Bool, message String) LoadFailure {
+fn load_failure(file &String, missing Bool, message &String) LoadFailure {
 	// The path is only shown: when the working directory cannot be read, the path stays
 	// as given.
 	cwd := working_directory()
@@ -468,7 +468,7 @@ fn load_failure(file String, missing Bool, message String) LoadFailure {
 
 // Whether `ret` is an allowed return type for `fn main()`: `Void`, `Int`, `Void!`,
 // or `Int?!`.
-fn main_result_ok(hir HirModule, ret UInt32) Bool {
+fn main_result_ok(hir &HirModule, ret UInt32) Bool {
 	if ret == TY_ERROR or ret == TY_VOID or ret == TY_INT { return true }
 	if not is_result_ty(ret) { return false }
 
@@ -487,7 +487,7 @@ fn main_result_ok(hir HirModule, ret UInt32) Bool {
 // Validates the entry module's `main` declaration. With `declared_only`, a module
 // that declares no `main` is left alone (`ms check` of a library or test file).
 fn require_entry_main(
-	graph ProjectGraph, hir HirModule, declared_only Bool
+	graph &ProjectGraph, hir &HirModule, declared_only Bool
 ) Diagnostic? {
 	if graph.modules.is_empty() { return null }
 
@@ -581,7 +581,7 @@ export fn build_times_enabled() Bool {
 // `mark`.
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
-export fn report_time_step(enabled Bool, label String, var mark Instant) Void {
+export fn report_time_step(enabled Bool, label &String, var mark Instant) Void {
 	if not enabled { return }
 
 	now_mark := monotonic()
@@ -604,7 +604,7 @@ export fn report_time_step(enabled Bool, label String, var mark Instant) Void {
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
-export fn check_input(file String, all_std Bool) CheckedInput => check_input_tests(
+export fn check_input(file &String, all_std Bool) CheckedInput => check_input_tests(
 	file, all_std, file.ends_with("ms.toml")
 )
 
@@ -618,7 +618,7 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
-export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
+export fn check_input_entry(file &String) CheckedInput => check_input_with_entry(
 	file, false, false, true, false
 )
 
@@ -632,7 +632,7 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
-export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
+export fn check_input_tests(file &String, all_std, tests Bool) CheckedInput => (
 	check_input_with_entry(file, all_std, tests, false, false)
 )
 
@@ -646,7 +646,7 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
-export fn check_input_bench(file String) CheckedInput => (
+export fn check_input_bench(file &String) CheckedInput => (
 	check_input_with_entry(file, false, true, false, true)
 )
 
@@ -666,7 +666,7 @@ export type LoadedGraph {
 	deferred_headers List[AstHeader] = []
 }
 
-fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
+fn fill_input_modules(var input CheckedInput, graph &ProjectGraph) Void {
 	var max_id = -1
 	for m in graph.modules {
 		if m.id.to_int() > max_id { max_id = m.id.to_int() }
@@ -699,7 +699,7 @@ fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
-export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
+export fn load_graph_for_build(file &String, tests, prune Bool) LoadedGraph => (
 	load_graph(file, tests, prune, false, true)
 )
 
@@ -711,7 +711,7 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
-fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
+fn load_graph(file &String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 	report := build_times_enabled()
 	var mark = monotonic()
 	manifest := file.ends_with("ms.toml")
@@ -773,9 +773,8 @@ fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 fn finish_loaded_graph(
-	file String, manifest Bool, move graph ProjectGraph, active_mod_keys List[String],
-	wrote_mods, bench Bool, move deferred_raw List[Bytes],
-	move deferred_headers List[AstHeader]
+	file &String, manifest Bool, graph ProjectGraph, active_mod_keys &List[String],
+	wrote_mods, bench Bool, deferred_raw List[Bytes], deferred_headers List[AstHeader]
 ) LoadedGraph {
 	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
 
@@ -875,7 +874,7 @@ fn finish_loaded_graph(
 // Adds the ownership facts and diagnostics to `input` when the checker found nothing
 // that stops the analysis.
 // ms: allow_effect std.system.read
-fn attach_ownership(var input CheckedInput, hir HirModule) Void {
+fn attach_ownership(var input CheckedInput, hir &HirModule) Void {
 	if input.diags.any(d => d.late == false) { return }
 
 	tables := input.sources.map(source => build_line_table(source))
@@ -897,7 +896,7 @@ fn attach_ownership(var input CheckedInput, hir HirModule) Void {
 // ownership facts when it has none that stop the analysis.
 // ms: allow_effect std.system.read
 export fn check_test_facts(
-	file String, graph ProjectGraph, hir HirModule
+	file &String, graph &ProjectGraph, hir &HirModule
 ) CheckedInput {
 	var input = CheckedInput(file.clone(), false, null)
 	fill_input_modules(input, graph)
@@ -914,7 +913,7 @@ export fn check_test_facts(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.system.read
 export fn check_loaded_graph(
-	move loaded LoadedGraph, all_std, tests, need_main Bool
+	loaded LoadedGraph, all_std, tests, need_main Bool
 ) CheckedInput {
 	early := loaded.early
 	if early != null { return early.clone() }
@@ -994,7 +993,7 @@ export fn check_loaded_graph(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 fn check_input_with_entry(
-	file String, all_std, tests, need_main, bench Bool
+	file &String, all_std, tests, need_main, bench Bool
 ) CheckedInput {
 	loaded := load_graph(file, tests, not need_main, bench, false)
 	return check_loaded_graph(loaded, all_std, tests, need_main)
@@ -1009,7 +1008,7 @@ fn check_input_with_entry(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_file_report(
-	file String, json_mode, with_text Bool
+	file &String, json_mode, with_text Bool
 ) CheckReport => check_file_report_std(file, json_mode, with_text, false)
 
 // As `check_file_report`; `all_std` also checks every bundled standard-library body.
@@ -1022,7 +1021,7 @@ export fn check_file_report(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_file_report_std(
-	file String, json_mode, with_text, all_std Bool
+	file &String, json_mode, with_text, all_std Bool
 ) CheckReport => render_input(check_input(file, all_std), json_mode, with_text)
 
 // As `check_file_report_std`, with the paths in the text shown relative to `shown_from`
@@ -1036,13 +1035,13 @@ export fn check_file_report_std(
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 export fn check_file_report_shown(
-	file String, json_mode, with_text, all_std Bool, shown_from String
+	file &String, json_mode, with_text, all_std Bool, shown_from &String
 ) CheckReport {
 	return render_input(check_input(file, all_std), json_mode, with_text, shown_from)
 }
 
 // `path` relative to `from` when `from` is given (the way a collection shows paths).
-fn shown_path(path, from String) String {
+fn shown_path(path, from &String) String {
 	return if from.is_empty() { path.clone() } else { display_of(path, from) }
 }
 
@@ -1050,7 +1049,7 @@ fn shown_path(path, from String) String {
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn render_input(
-	input CheckedInput, json_mode, with_text Bool, shown_from String = ""
+	input &CheckedInput, json_mode, with_text Bool, shown_from &String = ""
 ) CheckReport {
 	file := input.file.clone()
 	failure := input.failure

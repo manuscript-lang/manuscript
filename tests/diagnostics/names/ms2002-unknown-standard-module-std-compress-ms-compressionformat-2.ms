@@ -5,7 +5,7 @@ import (
 	HashAlgorithm from "@std/crypto/crypto.ms",
 )
 
-fn choose(algorithm HashAlgorithm) Void {
+fn choose(algorithm &HashAlgorithm) Void {
 	return
 }
 

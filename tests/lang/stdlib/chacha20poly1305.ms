@@ -10,7 +10,7 @@ import (
 	expect_equal, expect_error, expect_true from "@std/test/test.ms",
 )
 
-fn bytes_of(hex String) Bytes {
+fn bytes_of(hex &String) Bytes {
 	return hex_decode(hex, null).get_or(Bytes([]))
 }
 

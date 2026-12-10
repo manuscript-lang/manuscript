@@ -2,7 +2,7 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/fault_locations_test.go:92 TestFaultSourceLocations
 
-fn deep(value Int!Error) Int {
+fn deep(value &Int!Error) Int {
 	return value.get()
 }
 
@@ -11,7 +11,7 @@ export fn main() Int {
 }
 // expect-format: rewritten
 // expect-formatted:
-// expect-formatted: fn deep(value Int!) Int {
+// expect-formatted: fn deep(value &Int!) Int {
 // expect-formatted: \treturn value.get()
 // expect-formatted: }
 // expect-formatted:

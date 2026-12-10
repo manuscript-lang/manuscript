@@ -530,7 +530,9 @@ static bool unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy 
   }
   for (uint32_t i = 0; i < want->param_count; i++) {
     const MsTyParam *l = &ms_ty_params(types, pattern)[i], *r = &ms_ty_params(types, actual)[i];
-    if ((!tolerant && (l->flags & ~MS_PARAM_LIFTED) != (r->flags & ~MS_PARAM_LIFTED)) ||
+    /* `fn(T)` takes its argument and `fn(Int)` does not record that, since an Int copies: compare the modes the instance has. */
+    const uint8_t want_modes = ms_ty_param_flags(types, l->flags, r->ty), have_modes = ms_ty_param_flags(types, r->flags, r->ty);
+    if ((!tolerant && (want_modes & ~MS_PARAM_LIFTED) != (have_modes & ~MS_PARAM_LIFTED)) ||
         !unify(types, l->ty, r->ty, vars, count, bound, tolerant, through)) return false;
   }
   if (want->kind != MS_TY_FUNCTION) return true;

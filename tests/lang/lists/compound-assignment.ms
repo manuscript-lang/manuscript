@@ -12,7 +12,7 @@ type Outer {
 	inner Counter
 }
 
-fn tally(values List[Int]) Int {
+fn tally(values &List[Int]) Int {
 	var total = values.sum()
 	return total
 }

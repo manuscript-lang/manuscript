@@ -14,11 +14,11 @@ The ownership layer (`src/compiler/own`) enforces Manuscript's one-owner memory 
   - **Move (owned values):** `String`, `Bytes`, `type` values, payload `enum`s, `List`, `Map`, `Set`, and other collections have one owner, move at their last use, and duplicate only through explicit `.clone()`.
   - **Resource (`Closeable`):** types with `move fn close() Void!` (and `type`/`enum`/`T?`/`T!`/collection values holding one) are move-only, never `Clonable`, and close deterministically at scope exit or replacement.
 - **Explicit parameter and result modes.** Signatures state how every parameter is treated; callers never rely on hidden body inference:
-  - **Borrow (default):** a plain parameter borrows its argument read-only.
+  - **Move (default):** `fn keep(item Item)` takes ownership of the argument; the caller's name is dead after the call. A scalar parameter copies.
   - **`var` (exclusive mutation):** `fn f(var xs List[Int])` mutates `xs` in place (`fn var Type.m(...)` for methods; `var fn m(...)` in interfaces). Call sites write `f(xs)`, never `f(var xs)`.
-  - **`move` (ownership transfer):** `move` takes ownership of the argument (`fn keep(move item Item)`). A body that stores, returns, or closes a non-`Copy` parameter must declare `move`.
+  - **`&T` (borrow):** `fn show(item &Item)` reads the argument in place and the caller keeps it. A body that stores, returns, or hands on a `&T` parameter is an error. A plain type takes no `&`. `move` stays on a receiver that consumes the value (`fn move Item.close()`) and on callback parameters (below).
   - **`hold` and `&T` (borrowed views):** `hold` before a parameter (`fn hold` on a receiver) ties the `&T` return value to that argument (`&` with no space: `&String`, `&List[U]`), keeping the source frozen until the result's last use. Returning a part without `&` requires an owned value or `.clone()`.
-  - **Function values:** a plain function-typed parameter borrows its callback (non-escaping); a callee that stores or returns a callback declares `move` on that parameter (`fn(move fn() Int) fn() Int`). `&fn` does not exist, so function-typed parameters take no `hold`.
+  - **Function values:** a function-typed parameter borrows its callback (non-escaping) unless the callee stores or returns it, which says `move` on that parameter (`fn(move fn() Int) fn() Int`). `&fn` does not exist, so function-typed parameters take no `hold`.
 - **`Clonable` and `Closeable`.**
   - Generic code that duplicates a value requires `T Clonable` (`value.clone()`). Native resource handles are never `Clonable`.
   - Overwriting or removing from a live container (`r.f = x`, `xs[i] = v`, `xs.set`, `xs.remove`, `m.add`, `m.remove`, `m.clear`) closes replaced resources first (`xs.pop()` returns ownership to the caller).

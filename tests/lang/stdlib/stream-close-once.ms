@@ -16,7 +16,7 @@ fn var Counted.next() Int?! {
 	return ok(null)
 }
 
-fn var Counted.write(move value Int) Void! {
+fn var Counted.write(value Int) Void! {
 	return ok()
 }
 
@@ -28,7 +28,7 @@ fn move Counted.close() Void! {
 	void append_file(self.log, "x").wait()
 }
 
-fn closes(log String) String {
+fn closes(log &String) String {
 	if bytes := read_file(log).wait() { return bytes.decode_utf8() or "" }
 	return ""
 }

@@ -26,13 +26,13 @@ import (
 
 // Where the distribution archive is unpacked: the prefix tools/ms1/scripts/bootstrap.ms
 // and ms1's layout search already know.
-export fn prefix(root String) String {
+export fn prefix(root &String) String {
 	return f"{root}/.artifacts/bootstrap/ms"
 }
 
 // The first file whose name starts with `manuscript-` and ends with `.tar.gz` (or
 // `.zip`, which Windows packages) in `dir`.
-fn archive_in(dir String) String? {
+fn archive_in(dir &String) String? {
 	listing := list(dir.clone())
 	if listing.is_error() { return null }
 
@@ -48,7 +48,7 @@ fn archive_in(dir String) String? {
 }
 
 // The entries of the distribution archive at `archive`.
-fn archive_entries(archive String) List[ArchiveEntry]! {
+fn archive_entries(archive &String) List[ArchiveEntry]! {
 	data := read_file(archive.clone()).wait()?
 	if archive.ends_with(".zip") { return unpack(data, ArchiveFormat.Zip) }
 
@@ -57,7 +57,7 @@ fn archive_entries(archive String) List[ArchiveEntry]! {
 
 // Unpacks the distribution archive into `dist`, dropping the leading directory of every
 // path (`--strip-components=1`), and marks the tools executable.
-fn unpack_dist(archive, dist String) Void! {
+fn unpack_dist(archive, dist &String) Void! {
 	for entry in archive_entries(archive.clone())? {
 		slash := entry.path.index_of("/")
 		if slash == null { continue }
@@ -83,7 +83,7 @@ fn unpack_dist(archive, dist String) Void! {
 // Unpacks the newest distribution archive into `prefix(root)` unless that archive is
 // already there (the digest in PREFIX/.archive-sha256 says which one is). Returns
 // false after saying why it could not.
-fn unpack_current(root String) Bool {
+fn unpack_current(root &String) Bool {
 	dist := prefix(root)
 	archive := archive_in(f"{root}/.artifacts/build/ci/dist")
 
@@ -115,7 +115,7 @@ fn unpack_current(root String) Bool {
 // Builds the compiler sources in `root`'s `tools/ms1/cli` with `compiler` into
 // `output`. The C shims are linked in because ms1 calls LLVM and Cranelift through
 // them.
-fn build_with(root, compiler, output String) Int {
+fn build_with(root, compiler, output &String) Int {
 	return run_program(
 		compiler,
 		[
@@ -130,7 +130,7 @@ fn build_with(root, compiler, output String) Int {
 // Unpacks the distribution archive and builds ms1 with its C `ms` into PREFIX/bin,
 // beside the runtime, LLVM, Cranelift and lld it links programs with. Returns the path
 // of ms1, or an empty string after saying why it could not.
-export fn build_ms1(root String) String {
+export fn build_ms1(root &String) String {
 	if not unpack_current(root) { return "" }
 
 	ms1 := f"{prefix(root)}/bin/ms1{exe()}"
@@ -140,7 +140,7 @@ export fn build_ms1(root String) String {
 }
 
 // ms1, then ms2 built by ms1; returns the path of ms2, or an empty string.
-export fn build_ms2(root String) String {
+export fn build_ms2(root &String) String {
 	ms1 := build_ms1(root)
 	if ms1.is_empty() { return "" }
 

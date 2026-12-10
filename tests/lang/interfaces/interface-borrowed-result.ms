@@ -31,7 +31,7 @@ fn Pet.checked() String! {
 	return ok(self.name.clone())
 }
 
-fn describe(label Label) String {
+fn describe(label &Label) String {
 	return label.text() + "/" + label.tags().length().to_string()
 }
 

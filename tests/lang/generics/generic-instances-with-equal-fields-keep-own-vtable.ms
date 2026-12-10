@@ -3,7 +3,7 @@
 import expect_equal from "@std/test/test.ms"
 
 interface Sink[T] {
-	fn put(value T) String
+	fn put(value &T) String
 }
 
 // The fields do not mention `T`, so `Port[Int]` and `Port[String]` have one layout.
@@ -11,7 +11,7 @@ type Port[T] {
 	id Int
 }
 
-fn Port[T].put(value T) String => f"{self.id}:{value}"
+fn Port[T].put(value &T) String => f"{self.id}:{value}"
 
 test "two instances with equal fields box with their own vtables" {
 	a := Port[Int](1)

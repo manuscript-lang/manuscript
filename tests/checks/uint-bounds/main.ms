@@ -1,5 +1,5 @@
 // Natural `UInt` loops keep every list read unchecked: the range analysis proves each
-// index in bounds (`cmake/UIntBounds.cmake` fails on any checked `list.get` in the
+// index in bounds (`cmake/UIntBounds.cmake` fails on any surviving `bounds.chk` in the
 // optimized MIR).
 import (
 	Bytes from "@std/bytes.ms",
@@ -7,7 +7,7 @@ import (
 )
 
 // Counting up against the length.
-fn sum_up(xs List[UInt]) UInt {
+fn sum_up(xs &List[UInt]) UInt {
 	var i UInt = 0
 	var total UInt = 0
 
@@ -20,7 +20,7 @@ fn sum_up(xs List[UInt]) UInt {
 }
 
 // A stride that is guarded by `i + 4 <= n`.
-fn sum_quads(xs List[UInt]) UInt {
+fn sum_quads(xs &List[UInt]) UInt {
 	n := xs.length()
 	var i UInt = 0
 	var total UInt = 0
@@ -34,13 +34,13 @@ fn sum_quads(xs List[UInt]) UInt {
 }
 
 // The first element, after an emptiness guard.
-fn first_byte(hold data Bytes) UInt {
+fn first_byte(hold data &Bytes) UInt {
 	if data.length() == 0 { return 0 }
 	return data[0].to_uint64()
 }
 
 // Counting down to zero.
-fn sum_down(xs List[UInt]) UInt {
+fn sum_down(xs &List[UInt]) UInt {
 	var i = xs.length()
 	var total UInt = 0
 

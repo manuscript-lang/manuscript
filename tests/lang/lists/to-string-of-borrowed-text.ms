@@ -3,7 +3,7 @@
 import expect_equal from "@std/test/test.ms"
 
 // `to_string` on a loop element that borrows its text gives an owned copy a list can keep.
-fn pass(s String) String {
+fn pass(s &String) String {
 	return s.to_string()
 }
 

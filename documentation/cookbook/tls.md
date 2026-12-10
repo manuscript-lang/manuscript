@@ -23,7 +23,7 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn read_text(path String) String! {
+fn read_text(path &String) String! {
     bytes := read_file(path).wait()?
     return ok_or(bytes.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))
 }
@@ -57,7 +57,7 @@ import (
     read_file from "@std/os/fs.ms",
 )
 
-fn read_text(path String) String! {
+fn read_text(path &String) String! {
     bytes := read_file(path).wait()?
     return ok_or(bytes.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))
 }
@@ -83,7 +83,7 @@ import (
     now from "@std/time.ms",
 )
 
-fn read_text(path String) String! {
+fn read_text(path &String) String! {
     bytes := read_file(path).wait()?
     return ok_or(bytes.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))
 }

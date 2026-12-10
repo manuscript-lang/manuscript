@@ -7,7 +7,7 @@ extern type Rec {
 	a, b Int64
 }
 
-fn change(p ConstPtr[Rec], q Ptr[Rec], n ConstPtr[Int64]) Int64 {
+fn change(p &ConstPtr[Rec], q &Ptr[Rec], n &ConstPtr[Int64]) Int64 {
 	var r = p.read()
 	var w = q.read()
 	w.a = 1

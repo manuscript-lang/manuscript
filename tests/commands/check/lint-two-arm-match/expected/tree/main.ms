@@ -1,15 +1,15 @@
-fn parse(text String) Int! {
+fn parse(text &String) Int! {
 	return ok(text.parse_int() or 0)
 }
 
-fn first(xs List[Int]) Int {
+fn first(xs &List[Int]) Int {
 	return match xs.first() {
 		null => 0
 		v => v
 	}
 }
 
-fn total(text String) Int {
+fn total(text &String) Int {
 	return match parse(text) {
 		ok(v) => v
 		error(_) => 0

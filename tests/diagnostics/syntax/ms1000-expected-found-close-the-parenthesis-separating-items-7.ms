@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-callback fn(value: Int) Int = fn(value) {
+callback fn(&value: Int) Int = fn(value) {
         value + 1
 }
-// expect-error: MS1000 3:18-3:19 expected ')', found ':'; close the parenthesis, separating items with commas
+// expect-error: MS1000 3:19-3:20 expected ')', found ':'; close the parenthesis, separating items with commas

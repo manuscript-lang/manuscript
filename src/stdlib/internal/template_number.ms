@@ -15,7 +15,7 @@ export type ExactNumber {
 // Marks a missing position; compared only with `==` and `!=`.
 NO_POS UInt := 18446744073709551615
 
-fn unsigned_digits(text String) String {
+fn unsigned_digits(text &String) String {
 	chars := text.chars()
 	var first UInt = 0
 	while first < chars.length() and chars[first] == "0" { first += 1 }
@@ -26,19 +26,19 @@ fn unsigned_digits(text String) String {
 	}
 }
 
-fn magnitude_compare(a, b String) Int {
+fn magnitude_compare(a, b &String) Int {
 	if a.length() != b.length() { return if a.length() < b.length() { -1 } else { 1 } }
 	return a.compare(b)
 }
 
 // The digit just before position `i`, or 0 at the start.
-fn digit_before(chars List[String], i UInt) Int {
+fn digit_before(chars &List[String], i UInt) Int {
 	if i == 0 { return 0 }
 	return chars[i - 1].parse_int() or 0
 }
 
 // Add or subtract unsigned decimal magnitudes. Subtraction requires a >= b.
-fn magnitude_sum(a, b String, subtract Bool) String {
+fn magnitude_sum(a, b &String, subtract Bool) String {
 	left := a.chars()
 	right := b.chars()
 	var i UInt = left.length()
@@ -68,7 +68,7 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 	return unsigned_digits(out.reverse())
 }
 
-fn decimal_order(exponent String, offset Int) String {
+fn decimal_order(exponent &String, offset Int) String {
 	if exponent == "0" { return f"{offset}" }
 
 	negative := exponent.starts_with("-")
@@ -100,7 +100,7 @@ fn decimal_order(exponent String, offset Int) String {
 	return if result_negative and result != "0" { f"-{result}" } else { result }
 }
 
-fn order_compare(a, b String) Int {
+fn order_compare(a, b &String) Int {
 	an := a.starts_with("-")
 	bn := b.starts_with("-")
 	if an != bn { return if an { -1 } else { 1 } }
@@ -116,7 +116,7 @@ fn number_digit(byte UInt8) Bool {
 	return byte >= 48 and byte <= 57
 }
 
-fn digits_end(chars Bytes, at UInt) UInt {
+fn digits_end(chars &Bytes, at UInt) UInt {
 	var end = at
 	while end < chars.length() and number_digit(chars.get(end)) { end += 1 }
 	return end
@@ -124,7 +124,7 @@ fn digits_end(chars Bytes, at UInt) UInt {
 
 // End of the integer part that starts at `start`, or `NO_POS` when it is not valid
 // JSON.
-fn integer_end(chars Bytes, start UInt) UInt {
+fn integer_end(chars &Bytes, start UInt) UInt {
 	first := chars.get(start)
 	if first == 48 { return start + 1 }
 	if first < 49 or first > 57 { return NO_POS }
@@ -133,7 +133,7 @@ fn integer_end(chars Bytes, start UInt) UInt {
 }
 
 // End of the optional fraction at `at`, or `NO_POS` when a `.` has no digits.
-fn fraction_end(chars Bytes, at UInt) UInt {
+fn fraction_end(chars &Bytes, at UInt) UInt {
 	if at >= chars.length() or chars.get(at) != 46 { return at }
 
 	end := digits_end(chars, at + 1)
@@ -144,7 +144,7 @@ fn fraction_end(chars Bytes, at UInt) UInt {
 
 // The exponent text after the coefficient that ends at `at` ("0" when absent), or null
 // when what follows is not a valid exponent.
-fn exponent_of(text String, chars Bytes, at UInt) String? {
+fn exponent_of(text &String, chars &Bytes, at UInt) String? {
 	n := chars.length()
 	if at == n { return "0" }
 	if chars.get(at) != 101 and chars.get(at) != 69 { return null }
@@ -166,7 +166,7 @@ type Lead {
 	first, zeros UInt
 }
 
-fn leading(chars Bytes, start, end UInt) Lead {
+fn leading(chars &Bytes, start, end UInt) Lead {
 	var first = start
 	var zeros UInt = 0
 
@@ -183,7 +183,7 @@ fn leading(chars Bytes, start, end UInt) Lead {
 
 // Validates a JSON number while locating its coefficient and exponent. Raw
 // NumberValue constructors need not have passed through the JSON parser.
-export fn exact_number(text String) ExactNumber? {
+export fn exact_number(text &String) ExactNumber? {
 	chars := text.to_bytes()
 	if chars.is_empty() { return null }
 
@@ -216,14 +216,14 @@ export fn sign_of(x, y Int) Int {
 }
 
 // Orders the decimal magnitude (position of the leading digit) of two nonzero numbers.
-fn magnitude_order(a, b ExactNumber) Int {
+fn magnitude_order(a, b &ExactNumber) Int {
 	if a.exponent == "0" and b.exponent == "0" { return sign_of(a.offset, b.offset) }
 	return order_compare(
 		decimal_order(a.exponent, a.offset), decimal_order(b.exponent, b.offset)
 	)
 }
 
-export fn number_compare(a, b ExactNumber) Int {
+export fn number_compare(a, b &ExactNumber) Int {
 	if a.negative != b.negative { return if a.negative { -1 } else { 1 } }
 
 	az := a.first == a.end
@@ -237,7 +237,7 @@ export fn number_compare(a, b ExactNumber) Int {
 
 // Most unequal coefficients differ immediately. For a shared prefix, use the
 // native string comparison instead of inspecting every byte in Manuscript.
-fn coefficient_compare(a, b ExactNumber) Int {
+fn coefficient_compare(a, b &ExactNumber) Int {
 	x := a.coefficient.get(a.first)
 	y := b.coefficient.get(b.first)
 	if x != y { return if x < y { -1 } else { 1 } }
@@ -245,7 +245,7 @@ fn coefficient_compare(a, b ExactNumber) Int {
 	return coefficient_text(a).compare(coefficient_text(b))
 }
 
-fn coefficient_text(number ExactNumber) String {
+fn coefficient_text(number &ExactNumber) String {
 	var end UInt = number.end
 
 	while end > number.first + 1 {
@@ -263,7 +263,7 @@ fn coefficient_text(number ExactNumber) String {
 
 // Common integer tokens compare directly without losing precision. Noncanonical
 // or out-of-range text continues through the general exact-number path.
-export fn exact_integer(text String) Int? {
+export fn exact_integer(text &String) Int? {
 	integer := text.parse_int()
 	if integer != null {
 		if text == f"{integer}" or text == "-0" { return integer }

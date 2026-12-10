@@ -5,7 +5,7 @@ enum Shape {
 	Empty
 }
 
-fn total(value Shape) Int {
+fn total(value &Shape) Int {
 	items := match value {
 		Items(xs) => xs
 		_ => return 0

@@ -179,7 +179,7 @@ export type ParsedKey {
 
 // The key of a PKCS#8 private key DER (Curve25519, ECDSA or RSA), or no key when it is
 // not one this module accepts.
-export fn parse_private(v Bytes) ParsedKey {
+export fn parse_private(v &Bytes) ParsedKey {
 	len := first_element(v)
 	if len == 0 { return no_key() }
 
@@ -193,7 +193,7 @@ export fn parse_private(v Bytes) ParsedKey {
 
 // The key of a canonical SubjectPublicKeyInfo DER (Curve25519, ECDSA or RSA), or no
 // key.
-export fn parse_public(v Bytes) ParsedKey {
+export fn parse_public(v &Bytes) ParsedKey {
 	vlen := v.length()
 
 	if vlen == 44 {
@@ -269,7 +269,7 @@ fn ec_kind(key Ptr[EvpPkey]) Int {
 	return K_NONE
 }
 
-fn der_equal(enc Ptr[UInt8]?, enc_len UInt, der Bytes, len UInt, clear Bool) Bool {
+fn der_equal(enc Ptr[UInt8]?, enc_len UInt, der &Bytes, len UInt, clear Bool) Bool {
 	enc_nn := enc
 	if enc_nn == null { return false }
 
@@ -335,7 +335,7 @@ fn ec_public_point(d ConstPtr[Bignum], curve Int, buf Ptr[Void]) UInt {
 // the named group. The parameters refer to their key names until the key is built, so
 // the builder and `fromdata` share this frame.
 fn ec_key_from_params(
-	d ConstPtr[Bignum], name_cstr String, point_ptr ConstPtr[Void], point_len UInt
+	d ConstPtr[Bignum], name_cstr &String, point_ptr ConstPtr[Void], point_len UInt
 ) Ptr[EvpPkey]? {
 	bld := OSSL_PARAM_BLD_new()
 	if bld == null { return null }
@@ -388,7 +388,7 @@ fn ec_key_fromdata(params Ptr[OsslParam]) Ptr[EvpPkey]? {
 // The key pair of the scalar `d`, with its public point computed into `buf`
 // (EC_POINT_MAX bytes).
 fn ec_pair_with_point(
-	d ConstPtr[Bignum], curve Int, name_cstr String, buf Ptr[Void]
+	d ConstPtr[Bignum], curve Int, name_cstr &String, buf Ptr[Void]
 ) Ptr[EvpPkey]? {
 	point_len := ec_public_point(d, curve, buf)
 	if point_len == 0 { return null }
@@ -396,7 +396,7 @@ fn ec_pair_with_point(
 	return ec_key_from_params(d, name_cstr, buf.as_const(), point_len)
 }
 
-fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr String) Ptr[EvpPkey]? {
+fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr &String) Ptr[EvpPkey]? {
 	buf := malloc(to_csize(EC_POINT_MAX))
 	if buf == null { return null }
 
@@ -446,7 +446,7 @@ fn parse_ec_private(inner ConstPtr[UInt8], inner_len UInt, curve Int) ParsedKey 
 	return ParsedKey(kind: curve_kind(curve), key: k0)
 }
 
-fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len UInt) Bool {
+fn rsa_private_valid(key Ptr[EvpPkey], der &Bytes, len UInt) Bool {
 	check := EVP_PKEY_CTX_new(key, null)
 	valid := check != null and EVP_PKEY_check(check) == 1
 	EVP_PKEY_CTX_free(check)
@@ -461,7 +461,7 @@ fn rsa_private_valid(key Ptr[EvpPkey], der Bytes, len UInt) Bool {
 	return der_equal(enc, n, der, len, true)
 }
 
-fn private_25519(v Bytes, last_oid, key_type, kind Int) ParsedKey {
+fn private_25519(v &Bytes, last_oid, key_type, kind Int) ParsedKey {
 	if not bytes_match_25519_pkcs8(v, last_oid) { return no_key() }
 
 	k := EVP_PKEY_new_raw_private_key(
@@ -472,7 +472,7 @@ fn private_25519(v Bytes, last_oid, key_type, kind Int) ParsedKey {
 	return ParsedKey(key: k, kind: kind)
 }
 
-fn public_25519(v Bytes, last_oid, key_type, kind Int) ParsedKey {
+fn public_25519(v &Bytes, last_oid, key_type, kind Int) ParsedKey {
 	if not bytes_match_25519_spki(v, last_oid) { return no_key() }
 
 	k := EVP_PKEY_new_raw_public_key(
@@ -483,14 +483,14 @@ fn public_25519(v Bytes, last_oid, key_type, kind Int) ParsedKey {
 	return ParsedKey(key: k, kind: kind)
 }
 
-fn parse_25519_private(v Bytes) ParsedKey {
+fn parse_25519_private(v &Bytes) ParsedKey {
 	x25519 := private_25519(v, 0x6e, EVP_PKEY_X25519, K_X25519)
 	if x25519.key != null { return x25519 }
 
 	return private_25519(v, 0x70, EVP_PKEY_ED25519, K_ED25519)
 }
 
-fn parse_25519_public(v Bytes) ParsedKey {
+fn parse_25519_public(v &Bytes) ParsedKey {
 	x25519 := public_25519(v, 0x6e, EVP_PKEY_X25519, K_X25519)
 	if x25519.key != null { return x25519 }
 
@@ -498,7 +498,7 @@ fn parse_25519_public(v Bytes) ParsedKey {
 }
 
 // The PrivateKeyInfo of a PKCS#8 DER, or null; the DER is copied and the copy wiped.
-fn pkcs8_info(v Bytes, len UInt) Ptr[Pkcs8PrivKeyInfo]? {
+fn pkcs8_info(v &Bytes, len UInt) Ptr[Pkcs8PrivKeyInfo]? {
 	raw := malloc(to_csize(len))
 	if raw == null { return null }
 
@@ -542,7 +542,7 @@ fn pkcs8_parts(info Ptr[Pkcs8PrivKeyInfo]) Pkcs8Parts? {
 	)
 }
 
-fn parse_pkcs8_private(v Bytes, len UInt) ParsedKey {
+fn parse_pkcs8_private(v &Bytes, len UInt) ParsedKey {
 	info := pkcs8_info(v, len)
 	if info == null { return no_key() }
 
@@ -565,7 +565,7 @@ fn parse_pkcs8_private(v Bytes, len UInt) ParsedKey {
 }
 
 // The EC private key of the PKCS#8 parts, whose algorithm parameter names the curve.
-fn parse_ec_parts(parts Pkcs8Parts) ParsedKey {
+fn parse_ec_parts(parts &Pkcs8Parts) ParsedKey {
 	var curve = NID_UNDEF
 	param := parts.param
 
@@ -580,7 +580,7 @@ fn parse_ec_parts(parts Pkcs8Parts) ParsedKey {
 	return parse_ec_private(inner, parts.inner_len, curve)
 }
 
-fn rsa_parsed(key Ptr[EvpPkey]?, v Bytes, len UInt) ParsedKey {
+fn rsa_parsed(key Ptr[EvpPkey]?, v &Bytes, len UInt) ParsedKey {
 	if key == null { return no_key() }
 	if (
 		EVP_PKEY_get_base_id(key).to_int() == EVP_PKEY_RSA
@@ -595,7 +595,7 @@ fn rsa_parsed(key Ptr[EvpPkey]?, v Bytes, len UInt) ParsedKey {
 
 // The key of a SubjectPublicKeyInfo DER that is already in canonical form and of a kind
 // this module accepts.
-fn parse_spki_public(v Bytes, vlen UInt) ParsedKey {
+fn parse_spki_public(v &Bytes, vlen UInt) ParsedKey {
 	raw := malloc(to_csize(vlen))
 	if raw == null { return no_key() }
 

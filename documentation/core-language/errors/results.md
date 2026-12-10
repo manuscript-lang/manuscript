@@ -52,7 +52,7 @@ Both calls return normally. The second returns an error value, and `show` choose
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn parse_port(text String) Int! {
+fn parse_port(text &String) Int! {
     port := ok_or(text.parse_int(), Error("missing port"))?
     return ok(port)
 }
@@ -169,7 +169,7 @@ Callbacks run sequentially in the caller's context; faults and cancellation prop
 ```manuscript
 import Decimal from "@std/math/decimal.ms"
 
-fn successful_price(outcome Decimal!) Decimal? {
+fn successful_price(outcome &Decimal!) Decimal? {
     return outcome.to_optional()
 }
 ```

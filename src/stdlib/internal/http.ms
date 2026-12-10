@@ -37,15 +37,15 @@ export CLIENT_CLOSED Int := 0
 export CLIENT_DECOMPRESS Int := 1
 export CLIENT_MAX_REDIRECTS Int := 2
 
-export fn client_is_closed(c NativeHttpClient) Bool {
+export fn client_is_closed(c &NativeHttpClient) Bool {
 	return msstd_curl_client_get(c, CLIENT_CLOSED) != 0
 }
 
-export fn client_decompress(c NativeHttpClient) Bool {
+export fn client_decompress(c &NativeHttpClient) Bool {
 	return msstd_curl_client_get(c, CLIENT_DECOMPRESS) != 0
 }
 
-export fn client_max_redirects(c NativeHttpClient) Int {
+export fn client_max_redirects(c &NativeHttpClient) Int {
 	return msstd_curl_client_get(c, CLIENT_MAX_REDIRECTS)
 }
 
@@ -110,13 +110,33 @@ export extern fn ms_serve_rt_conn_get(conn Ptr[Void], which Int) Int
 
 export extern fn ms_serve_rt_conn_set(conn Ptr[Void], which, val Int) Void
 
-export extern fn ms_serve_rt_conn_admit(conn Ptr[Void]) UInt8
+// Takes (`on` 1, returns 0 when the server is full) or gives back (`on` 0) the
+// connection's place under the server's connection limit.
+extern fn ms_serve_rt_conn_slot(conn Ptr[Void], on UInt8) UInt8
 
-export extern fn ms_serve_rt_conn_unadmit(conn Ptr[Void]) Void
+// ms: allow_effect ffi
+export fn conn_admit(conn Ptr[Void]) UInt8 {
+	return ms_serve_rt_conn_slot(conn, 1)
+}
 
-export extern fn ms_serve_rt_conn_idle_list(conn Ptr[Void]) Void
+// ms: allow_effect ffi
+export fn conn_unadmit(conn Ptr[Void]) Void {
+	void ms_serve_rt_conn_slot(conn, 0)
+}
 
-export extern fn ms_serve_rt_conn_idle_unlist(conn Ptr[Void]) UInt8
+// Lists (`on` 1) or unlists (`on` 0) the connection as idle; unlisting returns 1 when
+// the server already took it.
+extern fn ms_serve_rt_conn_idle(conn Ptr[Void], on UInt8) UInt8
+
+// ms: allow_effect ffi
+export fn conn_idle_list(conn Ptr[Void]) Void {
+	void ms_serve_rt_conn_idle(conn, 1)
+}
+
+// ms: allow_effect ffi
+export fn conn_idle_unlist(conn Ptr[Void]) UInt8 {
+	return ms_serve_rt_conn_idle(conn, 0)
+}
 
 export extern fn ms_serve_rt_conn_handshake(conn Ptr[Void], timeout_ns Int) UInt8
 

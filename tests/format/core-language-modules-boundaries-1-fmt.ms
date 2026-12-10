@@ -6,7 +6,7 @@ export type Item {
 	quantity Int
 }
 
-export fn total(items List[Item]) Int {
+export fn total(items &List[Item]) Int {
 	var result = 0
 	for item in items {
 		result += item.price * item.quantity
@@ -18,7 +18,7 @@ export fn total(items List[Item]) Int {
 // expect-formatted: \tprice, quantity Int
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: export fn total(items List[Item]) Int {
+// expect-formatted: export fn total(items &List[Item]) Int {
 // expect-formatted: \tvar result = 0
 // expect-formatted: \tfor item in items {
 // expect-formatted: \t\tresult += item.price * item.quantity

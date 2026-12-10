@@ -7,7 +7,7 @@ type Pair {
 	n Int
 }
 
-fn joined(a Array[String, 3]) String {
+fn joined(a &Array[String, 3]) String {
 	var out = ""
 	for s in a {
 		out += s
@@ -104,7 +104,7 @@ fn reset(var b Board) Void {
 	b.cells = ["r" + "1", "r" + "2", "r" + "3"]
 }
 
-fn first_len(b Board) Int => (b.cells[0].length().to_int() or 0)
+fn first_len(b &Board) Int => (b.cells[0].length().to_int() or 0)
 
 test "an array field is stored in its record and indexed in place" {
 	var b = make_board(1)

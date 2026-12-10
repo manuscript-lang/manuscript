@@ -56,9 +56,9 @@ fn bad_return_if_var_map_get() Box {
 	}
 	return Box(name: "none")
 }
-// expect-error: MS3000 15:12 `b` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 21:13 `b` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 15:12 `b` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `b` a by-value parameter here
+// expect-error: MS3000 21:13 `b` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `b` a by-value parameter here
 // expect-error: MS3000 27:12 this closure outlives the statement but captures `b`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`
-// expect-error: MS3000 35:16 `b` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 35:16 `b` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `b` a by-value parameter here
 // expect-error: MS3000 43:16 this closure outlives the statement but captures `b`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`
-// expect-error: MS3000 55:16 `b` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 55:16 `b` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `b` a by-value parameter here

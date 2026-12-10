@@ -26,7 +26,7 @@ fn read_small(s Small) Int {
 	}
 }
 
-fn read_wide(w Wide) Int {
+fn read_wide(w &Wide) Int {
 	match w {
 		Failed(why) => {
 			return why.length().to_int() or 0

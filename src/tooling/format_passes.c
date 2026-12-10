@@ -88,7 +88,7 @@ typedef struct NameGrouper {
 
 static bool opens(MsTok k) { return FMT_HAS(k, MS_TF_OPEN) || k == MS_T_BlockOpen; }
 static bool closes(MsTok k) { return FMT_HAS(k, MS_TF_CLOSE) || k == MS_T_BlockClose; }
-static bool type_start(MsTok k) { return k == MS_T_Name || k == MS_T_Fn || k == MS_T_LParen; }
+static bool type_start(MsTok k) { return k == MS_T_Name || k == MS_T_Fn || k == MS_T_LParen || k == MS_T_Amp; }
 
 static bool word_is(const NameGrouper *c, size_t i, const char *word) {
   return c->tok[i].kind == MS_T_Name && ms_span_is_text(fmt_token_text(c->text, &c->tok[i]), word);

@@ -59,6 +59,7 @@ struct MsParam {
   bool implied_default; /* `def` is the `null` a `T?` parameter or field gets without a written default */
   bool is_mutable;
   bool moving;
+  bool borrowing; /* written `x &T`: the callee reads the caller's value and the caller keeps it */
   bool holding; /* `hold x T`: the result keeps using the argument */
 };
 

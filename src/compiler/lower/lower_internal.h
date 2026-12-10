@@ -229,6 +229,9 @@ LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller);
 uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params, uint32_t nparams, MirTy ret);
 uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
+MsTy lower_apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty);
+const MsMethodEntry *lower_resolve_operation(Lower *cx, MsTy receiver, MsName name);
+uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
 uint32_t lower_named_method(Lower *cx, MsTy receiver, MsHook hook);
 uint32_t lower_own_method(Lower *cx, MsTy receiver, MsProperty property);
 MsTy lower_source_type(const Lower *cx, MirTy ty);
@@ -654,6 +657,12 @@ static inline MirValue fn_emit0(LowerFn *fn, MirOp op, MirImm imm, MirTy ty) { r
 static inline MirValue fn_emit1(LowerFn *fn, MirOp op, MirValue a, MirImm imm, MirTy ty) { return fn_emit(fn, op, &a, 1, imm, ty); }
 static inline MirValue fn_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) { return fn_emit(fn, op, (const MirValue[2]){a, b}, 2, imm, ty); }
 static inline MirValue fn_checked_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) { return fn_checked_emit(fn, op, (const MirValue[2]){a, b}, 2, imm, ty); }
+/* Element `index` of `list` (or its address): the index is checked against the length first, and the unchecked access reads the checked index. */
+static inline MirValue fn_list_at(LowerFn *fn, bool addr, MirValue list, MirValue index, MirTy ty) {
+  const MirValue length = mir_b_list_len(&fn->b, list);
+  const MirValue at = fn_checked_emit2(fn, MOP_BoundsChk, index, length, mir_imm_none(), MIR_INT);
+  return fn_emit2(fn, addr ? MOP_ListAddrU : MOP_ListGetU, list, at, mir_imm_none(), ty);
+}
 static inline MirValue fn_clone(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue fn_move_out(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_MoveOut, v, mir_imm_none(), ty); }
 static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_AltNew, v, mir_imm_case(mir_b_opt_alt(&fn->b, opt), MIR_OPT_SOME), opt); }

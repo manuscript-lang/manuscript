@@ -35,7 +35,7 @@ export fn is_comparison(k UInt8) Bool {
 	)
 }
 
-export fn is_block_lambda(ast Ast, id UInt32) Bool {
+export fn is_block_lambda(ast &Ast, id UInt32) Bool {
 	if id == AST_NONE or ast.tag(id) != NK_LAMBDA {
 		return false
 	}
@@ -48,7 +48,7 @@ export fn is_block_lambda(ast Ast, id UInt32) Bool {
 	return ast.rhs(body).to_int() > 1
 }
 
-export fn is_suite_expr(ast Ast, id UInt32) Bool {
+export fn is_suite_expr(ast &Ast, id UInt32) Bool {
 	var cur = id
 	while cur != AST_NONE and ast.tag(cur) == NK_UNARY {
 		cur = ast.rhs(cur)
@@ -83,15 +83,15 @@ export type Layout {
 	by_item Map[Int, Int]
 }
 
-export fn lay_is_trivia(node LayNode) Bool {
+export fn lay_is_trivia(node &LayNode) Bool {
 	return is_layout_token(node.tok.kind) or node.tok.kind == FTK_COMMENT
 }
 
-export fn lay_tok_text(l Layout, tok FmtTok) String {
+export fn lay_tok_text(l &Layout, tok &FmtTok) String {
 	return fmt_slice(l.src, tok.lo.to_int(), tok.hi.to_int())
 }
 
-export fn lay_line_indent(l Layout, line UInt32) Int {
+export fn lay_line_indent(l &Layout, line UInt32) Int {
 	idx := line.to_int() - 1
 	if idx < 0 or idx >= l.lines.length() {
 		return 0

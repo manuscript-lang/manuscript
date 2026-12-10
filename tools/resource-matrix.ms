@@ -62,7 +62,7 @@ type Operation {
 	name, setup, receiver, method, arguments, binds, uses String
 }
 
-fn setup_of(key String) String {
+fn setup_of(key &String) String {
 	if key == "list" { return "var items = [mk(1)]" }
 	if key == "map" {
 		return "var items = Map[Int, Marker]()\n    items.add(1, mk(1))"
@@ -122,7 +122,7 @@ fn operations() List[Operation] {
 }
 
 // The `index`th `|`-separated field of a table row, trimmed.
-fn field_of(row String, index Int) String {
+fn field_of(row &String, index Int) String {
 	return row.split("|")[index].trim().clone()
 }
 
@@ -152,7 +152,7 @@ fn exempt() List[String] {
 }
 
 // The type parameters of the standard type `name`, as the declarations write them.
-fn type_parameters(name String) List[String] {
+fn type_parameters(name &String) List[String] {
 	if name == "Map" { return ["T", "U"] }
 	if name == "Result" { return ["T", "E"] }
 
@@ -160,7 +160,7 @@ fn type_parameters(name String) List[String] {
 }
 
 // The words of a signature, split at the punctuation of types.
-fn words(text String) List[String] {
+fn words(text &String) List[String] {
 	var spaced = text.clone()
 	for mark in ["(", ")", "[", "]", ",", ":", "?", "!", "=", "&", "<", ">", ";"] {
 		spaced = spaced.replace(mark, " ")
@@ -174,7 +174,7 @@ type Signature {
 	outside, result String
 }
 
-fn signature_parts(text String) Signature {
+fn signature_parts(text &String) Signature {
 	var depth = 0
 	var parts = Signature(outside: "", result: "")
 
@@ -190,7 +190,7 @@ fn signature_parts(text String) Signature {
 
 // Whether the declaration `signature` changes its receiver, or takes or returns one of
 // `names` outside a callback.
-fn mentions_parameter(signature String, names List[String]) Bool {
+fn mentions_parameter(signature &String, names &List[String]) Bool {
 	if signature.contains("var fn") { return true }
 
 	parts := signature.split("fn ")
@@ -200,7 +200,7 @@ fn mentions_parameter(signature String, names List[String]) Bool {
 	return words(f"{found.outside} {found.result}").any(word => names.contains(word))
 }
 
-fn field(entry JsonValue, key String) String {
+fn field(entry &JsonValue, key &String) String {
 	value := entry.get(key)
 	if value != null { return (value.as_string() or "").clone() }
 
@@ -209,7 +209,7 @@ fn field(entry JsonValue, key String) String {
 
 // Every `Type.operation` of the standard type whose declaration mentions a type
 // parameter.
-fn declared_operations(ms, name String) List[String]! {
+fn declared_operations(ms, name &String) List[String]! {
 	ran := run(ms, ["search", f"prelude.{name}", "--json", "--limit", "300"]).wait()?
 	page := parse(ran.stdout.decode_utf8() or "")?
 	var found = List[String]()
@@ -233,7 +233,7 @@ fn declared_operations(ms, name String) List[String]! {
 
 // How many standard operations that mention a type parameter have neither a row nor a
 // reason.
-fn uncovered(ms String, ops List[Operation]) Int {
+fn uncovered(ms &String, ops &List[Operation]) Int {
 	var known = List[String]()
 	kinds := ["list", "map", "set", "optional", "result"]
 	titles := ["List", "Map", "Set", "Nullable", "Result"]
@@ -282,7 +282,7 @@ fn uncovered(ms String, ops List[Operation]) Int {
 
 // The program for `o`, called as `call_form` (`direct` or `bound`), with its resource
 // argument made as `arg_form`.
-fn program(o Operation, call_form, arg_form String) String {
+fn program(o &Operation, call_form, arg_form &String) String {
 	var lines = [o.setup.clone()]
 	var argument = ""
 
@@ -314,7 +314,7 @@ fn program(o Operation, call_form, arg_form String) String {
 }
 
 // How many times `prefix` + `id` appears as a line, for each id made.
-fn count(lines List[String], prefix String) Map[String, Int] {
+fn count(lines &List[String], prefix &String) Map[String, Int] {
 	var counts = Map[String, Int]()
 
 	for line in lines {
@@ -345,7 +345,7 @@ FORMS := [
 
 // Whether the checker accepts the program; a rejection is counted, and reported when it
 // is a parse error (this tool's bug) or when `filter` asks to see them.
-fn accepted(var tally Tally, case Case, filter String) Bool {
+fn accepted(var tally Tally, case &Case, filter &String) Bool {
 	verdict := run(case.ms.clone(), ["check", "--only", "types", case.file.clone()]).wait()
 	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
 
@@ -366,14 +366,14 @@ fn accepted(var tally Tally, case Case, filter String) Bool {
 }
 
 // The ids that the lines print after `prefix`.
-fn ids_after(lines List[String], prefix String) List[String] {
+fn ids_after(lines &List[String], prefix &String) List[String] {
 	return lines.filter(line => line.starts_with(prefix)).map(
 		line => line.slice(prefix.length(), line.length()).clone()
 	)
 }
 
 // Whether the resources made are not each closed exactly once.
-fn unbalanced(made, closed, lines List[String]) Bool {
+fn unbalanced(made, closed, lines &List[String]) Bool {
 	if made.length() != closed.length() { return true }
 
 	made_counts := count(lines, "made-")
@@ -387,7 +387,7 @@ fn unbalanced(made, closed, lines List[String]) Bool {
 }
 
 // Runs the accepted program in one build type and checks every resource closes once.
-fn run_build(var tally Tally, case Case, build String) Void {
+fn run_build(var tally Tally, case &Case, build &String) Void {
 	tally.checked += 1
 
 	ran := run(
@@ -424,7 +424,7 @@ fn run_build(var tally Tally, case Case, build String) Void {
 
 // Generates `o` in every form, checks it, and runs what the checker accepts.
 fn check_operation(
-	var tally Tally, ms, scratch String, o Operation, filter String
+	var tally Tally, ms, scratch &String, o &Operation, filter &String
 ) Void {
 	for form in FORMS {
 		name := f"{o.name}_{form[0]}_{form[1]}"

@@ -25,14 +25,14 @@ fn Door.peek() Int {
 	return self.swings
 }
 
-fn logged(path String) String {
+fn logged(path &String) String {
 	read := read_file(path).wait()
 	if bytes := read { return bytes.decode_utf8() or "" }
 
 	return ""
 }
 
-fn open_door(id Int, move log String) Door {
+fn open_door(id Int, log String) Door {
 	return Door(id, log, 0)
 }
 

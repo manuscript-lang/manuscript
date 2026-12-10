@@ -30,7 +30,7 @@ import (
 
 NO_PROJECT := "no ms.toml here or above; run `ms init` first"
 
-fn fail(name, message String) Int! {
+fn fail(name, message &String) Int! {
 	void stderr().write(f"ms {name}: {message}\n").get()
 	return ok(1)
 }
@@ -61,7 +61,7 @@ type Roots {
 
 // `path` as written from the working directory, so errors name the file the way the
 // person typed it.
-fn shown_from_here(path String) String {
+fn shown_from_here(path &String) String {
 	here := working_directory().get_or("")
 	prefix := if here.ends_with("/") { here.clone() } else { f"{here}/" }
 	if here.is_empty() or not path.starts_with(prefix) { return path.clone() }
@@ -69,7 +69,7 @@ fn shown_from_here(path String) String {
 	return path.slice(prefix.length(), path.length())
 }
 
-fn read_roots(manifest String) Roots! {
+fn read_roots(manifest &String) Roots! {
 	project := read_manifest(manifest.clone()).map_error(
 		cause => Error(f"{shown_from_here(manifest)}:{cause.message}")
 	)?
@@ -89,7 +89,7 @@ fn read_roots(manifest String) Roots! {
 	return ok(Roots(roots, workspace.root.clone()))
 }
 
-fn write_lock(lock_root String, resolved Resolved) Void! {
+fn write_lock(lock_root &String, resolved &Resolved) Void! {
 	path := join([lock_root.clone(), "ms.lock"])
 
 	if resolved.copies.is_empty() {
@@ -106,14 +106,14 @@ fn write_lock(lock_root String, resolved Resolved) Void! {
 	)?
 }
 
-fn alias_of(resolved Resolved, id String) String {
+fn alias_of(resolved &Resolved, id &String) String {
 	found := resolved.roots.find(root => root.id == id)
 	if found == null { return id.clone() }
 
 	return found.alias.clone()
 }
 
-fn print_copies(resolved Resolved) Void {
+fn print_copies(resolved &Resolved) Void {
 	for copy in resolved.copies {
 		effects := if copy.manifest.effects.is_empty() {
 			"none"
@@ -133,7 +133,7 @@ fn print_copies(resolved Resolved) Void {
 
 // Resolves the manifest's dependencies against its lock, fetching what is missing, and
 // writes the lock.
-fn install_manifest(manifest String, update List[String]) Resolved! {
+fn install_manifest(manifest &String, update &List[String]) Resolved! {
 	found := read_roots(manifest)?
 	old := read_lock(found.lock_root.clone())?
 	resolved := resolve(
@@ -149,7 +149,7 @@ type InstallOptions {
 	manifest String?
 }
 
-fn run_install(options InstallOptions) Int! {
+fn run_install(options &InstallOptions) Int! {
 	explicit := options.manifest.clone() or ""
 	found := if explicit.is_empty() { find_project() } else { ok(explicit.clone()) }
 	if found.is_error() { return fail("install", found.err().message.clone()) }
@@ -178,7 +178,7 @@ export fn install_command() Command {
 
 // `ms add` and `ms remove` edit one project's `[dependencies]`, so they refuse a workspace
 // root that has no `[project]` of its own.
-fn reject_workspace_root(manifest, name String) Void! {
+fn reject_workspace_root(manifest, name &String) Void! {
 	project := read_manifest(manifest.clone())
 	if project.is_ok() and project.get().is_workspace and project.get().name.is_empty() {
 		return error(Error(
@@ -188,7 +188,7 @@ fn reject_workspace_root(manifest, name String) Void! {
 }
 
 // Writes `text` to `path`.
-fn write_text(path, text String) Void! {
+fn write_text(path, text &String) Void! {
 	write_file(path.clone(), text.clone(), true).wait().map_error(
 		cause => Error(f"cannot write {path}; check that it is writable")
 	)?
@@ -196,7 +196,7 @@ fn write_text(path, text String) Void! {
 
 // Edits the manifest with `change`, installs, and puts the manifest back when the
 // install fails, so a dependency that cannot be installed is not left in.
-fn edit_and_install(manifest, original, edited String) Resolved! {
+fn edit_and_install(manifest, original, edited &String) Resolved! {
 	write_text(manifest, edited)?
 
 	installed := install_manifest(manifest, [])
@@ -215,11 +215,11 @@ type AddOptions {
 	allow Bool = false
 }
 
-fn check_requirement(text String) Void! {
+fn check_requirement(text &String) Void! {
 	void parse_requirement(text)?
 }
 
-fn pin_of(options AddOptions) DependencyEdit! {
+fn pin_of(options &AddOptions) DependencyEdit! {
 	named := [options.version.clone(), options.tag.clone(), options.sha.clone()].filter(
 		pin => not pin.is_empty()
 	)
@@ -262,7 +262,7 @@ fn pin_of(options AddOptions) DependencyEdit! {
 }
 
 // The effects the dependency `name` declares, or none.
-fn declared_effects(resolved Resolved, name String) List[String] {
+fn declared_effects(resolved &Resolved, name &String) List[String] {
 	root := resolved.roots.find(entry => entry.alias == name)
 	if root == null { return [] }
 
@@ -275,7 +275,7 @@ fn declared_effects(resolved Resolved, name String) List[String] {
 // After a successful install: allow the effects the new dependency declares, or say how
 // to.
 fn handle_effects(
-	manifest, edited, name String, effects List[String], allow Bool
+	manifest, edited, name &String, effects &List[String], allow Bool
 ) Void! {
 	if effects.is_empty() { return }
 
@@ -296,7 +296,7 @@ fn handle_effects(
 	void stdout().write(f"{name} is allowed {effects.join(" ")}\n").get()
 }
 
-fn add_to_project(options AddOptions) Void! {
+fn add_to_project(options &AddOptions) Void! {
 	edit := pin_of(options)?
 	manifest := find_project()?
 	reject_workspace_root(manifest, "add")?
@@ -317,7 +317,7 @@ fn add_to_project(options AddOptions) Void! {
 	)?
 }
 
-fn run_add(options AddOptions) Int! {
+fn run_add(options &AddOptions) Int! {
 	done := add_to_project(options)
 	if done.is_error() { return fail("add", done.err().message.clone()) }
 
@@ -349,7 +349,7 @@ type RemoveOptions {
 	name String
 }
 
-fn remove_from_project(name String) Void! {
+fn remove_from_project(name &String) Void! {
 	manifest := find_project()?
 	reject_workspace_root(manifest, "remove")?
 
@@ -366,7 +366,7 @@ fn remove_from_project(name String) Void! {
 	void stdout().write(f"removed {name}\n").get()
 }
 
-fn run_remove(options RemoveOptions) Int! {
+fn run_remove(options &RemoveOptions) Int! {
 	done := remove_from_project(options.name)
 	if done.is_error() { return fail("remove", done.err().message.clone()) }
 

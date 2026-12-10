@@ -12,13 +12,13 @@ export type FrameReader {
 }
 
 // Appends `chunk` to the bytes not yet cut into a frame.
-fn var FrameReader.push(chunk Bytes) Void {
+fn var FrameReader.push(chunk &Bytes) Void {
 	self.pending = self.pending.concat(chunk)
 }
 
 // The value of the `Content-Length` header in `head`, or -1 when it is missing,
 // repeated or not a number.
-fn content_length(head String) Int {
+fn content_length(head &String) Int {
 	var found = -1
 
 	for line in head.split("\n") {
@@ -76,6 +76,6 @@ fn var FrameReader.next() String? {
 }
 
 // The framed bytes of `body`: header, blank line, then the text.
-export fn frame(body String) String {
+export fn frame(body &String) String {
 	return f"Content-Length: {body.length()}\r\n\r\n{body}"
 }

@@ -13,7 +13,7 @@ type Chain {
 }
 
 // A tree whose every node is named `name` but the last leaf, named `leaf`.
-fn tree(depth Int, name, leaf String) Tree {
+fn tree(depth Int, name, leaf &String) Tree {
 	if depth == 0 { return Tree(leaf.clone(), []) }
 	return Tree(
 		name.clone(),

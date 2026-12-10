@@ -13,7 +13,7 @@ fn zero() Void {
 	return
 }
 
-fn identity[T](hold value T) &T {
+fn identity[T](hold value &T) &T {
 	return value
 }
 
@@ -49,7 +49,7 @@ fn Box.get() Int {
 // expect-formatted: \treturn
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn identity[T](hold value T) &T {
+// expect-formatted: fn identity[T](hold value &T) &T {
 // expect-formatted: \treturn value
 // expect-formatted: }
 // expect-formatted:

@@ -39,7 +39,7 @@ export type Receiver {
 	var_name, text String = ""
 }
 
-export fn guide_file(path, source String, move ast Ast) GuideFile {
+export fn guide_file(path, source &String, ast Ast) GuideFile {
 	lexed := lex(0, source)
 	return GuideFile(
 		path: path.clone(), source: source.clone(), ast: ast,
@@ -48,9 +48,9 @@ export fn guide_file(path, source String, move ast Ast) GuideFile {
 	)
 }
 
-export fn name_of(ast Ast, id UInt32) String => ast.strings.get(id).clone()
+export fn name_of(ast &Ast, id UInt32) String => ast.strings.get(id).clone()
 
-fn type_list(file GuideFile, nodes List[UInt32], recv Receiver) String {
+fn type_list(file &GuideFile, nodes &List[UInt32], recv &Receiver) String {
 	return nodes.map(n => type_text(file, n, recv)).join(", ")
 }
 
@@ -62,7 +62,7 @@ fn mode_prefix(mode UInt32) String {
 }
 
 // The written type of `node` (`Void` when there is none).
-export fn type_text(file GuideFile, node UInt32, recv Receiver) String {
+export fn type_text(file &GuideFile, node UInt32, recv &Receiver) String {
 	if node == AST_NONE { return "Void" }
 
 	ast := file.ast
@@ -132,7 +132,7 @@ export fn type_text(file GuideFile, node UInt32, recv Receiver) String {
 	return f"{name}[{type_list(file, args, recv)}]"
 }
 
-fn type_parameter(file GuideFile, info TypeParamInfo, recv Receiver) String {
+fn type_parameter(file &GuideFile, info &TypeParamInfo, recv &Receiver) String {
 	var text = info.name.clone()
 	var first = true
 
@@ -149,7 +149,9 @@ fn type_parameter(file GuideFile, info TypeParamInfo, recv Receiver) String {
 
 // `[T Bound & Other = Default, ...]` for the type parameters of `decl` after the first
 // `skip` (a method's receiver ones), or nothing.
-export fn type_parameters(file GuideFile, decl UInt32, skip Int, recv Receiver) String {
+export fn type_parameters(
+	file &GuideFile, decl UInt32, skip Int, recv &Receiver
+) String {
 	infos := file.ast.type_param_info_after(decl, skip)
 	if infos.is_empty() { return "" }
 
@@ -157,14 +159,14 @@ export fn type_parameters(file GuideFile, decl UInt32, skip Int, recv Receiver) 
 }
 
 // `[T, U]` naming the type parameters of `decl` without bounds.
-export fn type_arguments(file GuideFile, decl UInt32) String {
+export fn type_arguments(file &GuideFile, decl UInt32) String {
 	infos := file.ast.type_param_info(decl)
 	if infos.is_empty() { return "" }
 
 	return f"[{infos.map(i => i.name.clone()).join(", ")}]"
 }
 
-fn trimmed(text String) String {
+fn trimmed(text &String) String {
 	var from = 0
 	var to = text.length()
 	bytes := text.view_bytes()
@@ -181,7 +183,7 @@ fn is_blank(b UInt8) Bool => b == 32 or b == 9 or b == 10 or b == 13
 
 // A default written as more than a name keeps its source spelling, up to the delimiter
 // that ends the parameter.
-export fn default_text(file GuideFile, name_start, default_node UInt32) String {
+export fn default_text(file &GuideFile, name_start, default_node UInt32) String {
 	if default_node != AST_NONE and file.ast.tag(default_node) == NK_IDENT {
 		return name_of(file.ast, file.ast.lhs(default_node))
 	}
@@ -228,7 +230,7 @@ export fn default_text(file GuideFile, name_start, default_node UInt32) String {
 
 // Whether the written type is optional (`T?`), which makes a parameter or field default
 // to `null`.
-export fn is_optional_type(file GuideFile, node UInt32) Bool {
+export fn is_optional_type(file &GuideFile, node UInt32) Bool {
 	if node == AST_NONE or file.ast.tag(node) != NK_TYPE_REF { return false }
 
 	ast := file.ast
@@ -240,7 +242,7 @@ export fn is_optional_type(file GuideFile, node UInt32) Bool {
 }
 
 // `(a T, move b U = default)` for the parameters of the function `decl`.
-export fn parameters(file GuideFile, decl UInt32, recv Receiver) String {
+export fn parameters(file &GuideFile, decl UInt32, recv &Receiver) String {
 	ast := file.ast
 	ex := ast.rhs(decl).to_int()
 	pcount := ast.extra[ex + 2].to_int()

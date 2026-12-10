@@ -17,7 +17,7 @@ enum Tree {
 	Node(left, right Tree)
 }
 
-fn say(text String) Void {
+fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
@@ -109,13 +109,13 @@ fn advance(var bodies List[Body], steps Int) Float {
 	return e
 }
 
-fn cell(g Grid, x, y Int) Int {
+fn cell(g &Grid, x, y Int) Int {
 	wx := (x + g.width) % g.width
 	wy := (y + g.height) % g.height
 	return g.cells[wy * g.width + wx]
 }
 
-fn neighbors(g Grid, x, y Int) Int {
+fn neighbors(g &Grid, x, y Int) Int {
 	var n = 0
 	var dy = -1
 
@@ -135,7 +135,7 @@ fn neighbors(g Grid, x, y Int) Int {
 	return n
 }
 
-fn step(g Grid) Grid {
+fn step(g &Grid) Grid {
 	var next = List[Int]()
 	var y = 0
 
@@ -237,7 +237,7 @@ fn make(depth Int) Tree {
 	return Node(make(depth - 1), make(depth - 1))
 }
 
-fn check(t Tree) Int {
+fn check(t &Tree) Int {
 	match t {
 		Leaf => {
 			return 1
@@ -304,11 +304,11 @@ type Cx {
 	re, im Float
 }
 
-fn Cx.mul(o Cx) Cx => Cx(
+fn Cx.mul(o &Cx) Cx => Cx(
 	re: self.re * o.re - self.im * o.im, im: self.re * o.im + self.im * o.re
 )
 
-fn Cx.add(o Cx) Cx => Cx(re: self.re + o.re, im: self.im + o.im)
+fn Cx.add(o &Cx) Cx => Cx(re: self.re + o.re, im: self.im + o.im)
 
 fn Cx.norm2() Float => self.re * self.re + self.im * self.im
 
@@ -378,7 +378,7 @@ enum Op {
 	Dec
 }
 
-fn run_vm(code List[Op], iters Int) Int {
+fn run_vm(code &List[Op], iters Int) Int {
 	var stack = List[Int]()
 	var pc UInt = 0
 	var acc = 0
@@ -456,7 +456,7 @@ fn build(d, s Int) Expr {
 	return Expr.Mul(build(d - 1, s + 1), build(d - 1, s + 3))
 }
 
-fn eval(e Expr) Int {
+fn eval(e &Expr) Int {
 	match e {
 		Num(n) => {
 			return n
@@ -524,7 +524,7 @@ fn stencil(n UInt, iters Int) Int {
 	return s
 }
 
-fn timed(name String, run fn() Int) Void {
+fn timed(name &String, run fn() Int) Void {
 	t := monotonic()
 	r := run()
 	say(f"{name} {monotonic().difference(t).to_nanoseconds() / 1000} {r}\n")

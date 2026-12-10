@@ -31,10 +31,10 @@ REQ_CARET := 0
 REQ_TILDE := 1
 REQ_EXACT := 2
 
-fn quote(text String) String => f"\"{text}\""
+fn quote(text &String) String => f"\"{text}\""
 
 // `1.2.3` or `1.2.3-rc.1`, with no `v` and no build metadata.
-export fn parse_version(text String) Version! {
+export fn parse_version(text &String) Version! {
 	bad := f"{quote(text)} is not a version; write three numbers such as 1.2.3 (a suffix such as -rc.1 is allowed)"
 	if text.contains("+") { return error(Error(bad)) }
 
@@ -46,7 +46,7 @@ export fn parse_version(text String) Version! {
 
 // The version a git tag names: `v1.4.2` and `1.4.2` both name 1.4.2; anything else
 // names none.
-export fn version_of_tag(tag String) Version? {
+export fn version_of_tag(tag &String) Version? {
 	name := if tag.starts_with("v") {
 		tag.slice(1, tag.length())
 	} else {
@@ -58,16 +58,16 @@ export fn version_of_tag(tag String) Version? {
 	return parsed.get()
 }
 
-export fn version_bucket(version Version) Bucket {
+export fn version_bucket(version &Version) Bucket {
 	if version.major > 0 { return Bucket(BUCKET_MAJOR, version.major) }
 	if version.minor > 0 { return Bucket(BUCKET_MINOR, version.minor) }
 
 	return Bucket(BUCKET_PATCH, version.patch)
 }
 
-export fn bucket_equal(a, b Bucket) Bool => a.kind == b.kind and a.number == b.number
+export fn bucket_equal(a, b &Bucket) Bool => a.kind == b.kind and a.number == b.number
 
-fn all_digits(text String) Bool {
+fn all_digits(text &String) Bool {
 	if text.is_empty() { return false }
 
 	bytes := text.view_bytes()
@@ -81,18 +81,18 @@ fn all_digits(text String) Bool {
 }
 
 // A decimal number without a leading zero that fits in `Int`.
-fn number(part String) Int? {
+fn number(part &String) Int? {
 	if not all_digits(part) { return null }
 	if part.length() > 1 and part.starts_with("0") { return null }
 
 	return part.parse_int()
 }
 
-fn requirement_error(text, why String) Error {
+fn requirement_error(text, why &String) Error {
 	return Error(f"{quote(text)} is not a version requirement: {why}")
 }
 
-export fn parse_requirement(text String) Requirement! {
+export fn parse_requirement(text &String) Requirement! {
 	var op = REQ_CARET
 	var rest = text.clone()
 
@@ -166,7 +166,7 @@ export fn parse_requirement(text String) Requirement! {
 	return ok(requirement)
 }
 
-export fn requirement_bucket(requirement Requirement) Bucket {
+export fn requirement_bucket(requirement &Requirement) Bucket {
 	if requirement.major > 0 { return Bucket(BUCKET_MAJOR, requirement.major) }
 	if requirement.has_minor and requirement.minor > 0 {
 		return Bucket(BUCKET_MINOR, requirement.minor)
@@ -177,7 +177,7 @@ export fn requirement_bucket(requirement Requirement) Bucket {
 	)
 }
 
-export fn requirement_matches(requirement Requirement, version Version) Bool {
+export fn requirement_matches(requirement &Requirement, version &Version) Bool {
 	if not version.prerelease.is_empty() and requirement.pre.is_empty() { return false }
 	if not bucket_equal(
 		version_bucket(version.clone()), requirement_bucket(requirement.clone())
@@ -212,7 +212,7 @@ export fn requirement_matches(requirement Requirement, version Version) Bool {
 }
 
 // The form error messages use: `^1.2`, `~1.2.3`, `=0.4.1`.
-export fn requirement_text(requirement Requirement) String {
+export fn requirement_text(requirement &Requirement) String {
 	op := if requirement.op == REQ_CARET {
 		"^"
 	} else if requirement.op == REQ_TILDE {

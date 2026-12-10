@@ -3,7 +3,7 @@
 
 import expect_equal from "@std/test/test.ms"
 
-fn size_name[T](move value T) String {
+fn size_name[T](value T) String {
 	return f"{value}"
 }
 
@@ -11,7 +11,7 @@ fn wrap(n Int) String? {
 	return size_name[Int](n)
 }
 
-fn same[T](move value T) T {
+fn same[T](value T) T {
 	return value
 }
 

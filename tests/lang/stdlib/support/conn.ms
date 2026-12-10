@@ -7,7 +7,7 @@ import (
 )
 
 // Writes `text` to the connection and waits until it is handed to the socket.
-export fn send(var connection Connection, text String) Void! {
+export fn send(var connection Connection, text &String) Void! {
 	connection.output.write(text.to_bytes())?
 	return connection.output.flush()
 }
@@ -20,12 +20,12 @@ export fn send_bytes(var connection Connection, data Bytes) Void! {
 
 // The next chunk, or none at the peer's end of stream; a read that waits longer than
 // `timeout` fails.
-export fn recv(var connection Connection, timeout Duration) Bytes?! {
+export fn recv(var connection Connection, timeout &Duration) Bytes?! {
 	return within(connection.input, timeout)
 }
 
 // The next item of `input`; a wait longer than `timeout` fails and cancels the read.
-export fn within[T](var input ReadStream[T], timeout Duration) T?! {
+export fn within[T](var input ReadStream[T], timeout &Duration) T?! {
 	return promise(
 		() => input.next(),
 		options: PromiseOptions(

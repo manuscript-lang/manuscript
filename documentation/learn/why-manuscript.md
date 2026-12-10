@@ -15,7 +15,7 @@ This page covers the design choices behind Manuscript and the tradeoffs they mak
 Garbage collection adds pause latency and unpredictable memory use; manual lifetimes add notation that permeates every generic signature and closure. Manuscript takes a middle point:
 
 - Every heap value has one owner, with no GC and no reference counting.
-- Parameters borrow by default. Storing into a collection, returning, or passing to a `move` parameter transfers ownership; `.clone()` is the only copy.
+- Parameters take ownership unless written `&T` (borrow) or `var` (change in place). Storing into a collection, returning, or passing to a by-value parameter transfers ownership; `.clone()` is the only copy.
 - Functions that return a borrowed part of an input mark the source parameter with `hold` and the return type with `&` (for example `fn hold Box.list() &List[Int]`).
 
 **The tradeoff:** you cannot build cyclic pointer graphs with `&` fields. Graphs and trees with parent pointers use integer indices into an owning `List` (see [graphs and cycles](../core-language/types/graphs-and-cycles.md)). In return, signatures stay short, use-after-move is caught at compile time with both line numbers, and every `Closeable` closes on every exit (`return`, `?`, a fault, or cancellation).
@@ -52,7 +52,7 @@ fn Item.cents() Int {
     }
 }
 
-fn sum_by[T](items List[T], price fn(T) Int) Int {
+fn sum_by[T](items &List[T], price fn(&T) Int) Int {
     var total = 0
     for item in items {
         total += price(item)

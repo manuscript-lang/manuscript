@@ -13,7 +13,7 @@ fn grow(var list List[Int], value Int) Int {
 	return value
 }
 
-fn nested(items List[Int]) List[Int] {
+fn nested(items &List[Int]) List[Int] {
 	return items.map(
 		fn(value Int) Int => (
 			(

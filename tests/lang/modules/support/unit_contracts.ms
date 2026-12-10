@@ -21,6 +21,6 @@ export fn pair(n Int) Array[String, 2] {
 }
 
 // Takes the shape for good; faults when `n` is zero.
-export fn grow(move shape Shape, n Int) Shape {
+export fn grow(shape Shape, n Int) Shape {
 	return Wrapped(inner: shape, extra: 10 / n)
 }

@@ -51,13 +51,13 @@ test "HTML numeric references use replacement rules" {
 	expect_equal(unescape("&#x10FFFF;"), "\u{10ffff}")?
 }
 
-fn apply[T, U](text T, operation fn(T) U) U {
+fn apply[T, U](text &T, operation fn(&T) U) U {
 	return operation(text)
 }
 
 test "HTML unescape stored and generic calls preserve labels" {
 	convert := unescape
-	typed fn(String) String := unescape
+	typed fn(&String) String := unescape
 	expect_false(convert("&lt;") != "<" or typed("&gt;") != ">")?
 	expect_equal(apply[String, String]("&amp;", unescape), "&")?
 }
@@ -125,13 +125,13 @@ test "HTML unescape keeps a hexadecimal reference without digits literal" {
 // expect-formatted: \texpect_equal(unescape("&#x10FFFF;"), "\\u{10ffff}")?
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn apply[T, U](text T, operation fn(T) U) U {
+// expect-formatted: fn apply[T, U](text &T, operation fn(&T) U) U {
 // expect-formatted: \treturn operation(text)
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: test "HTML unescape stored and generic calls preserve labels" {
 // expect-formatted: \tconvert := unescape
-// expect-formatted: \ttyped fn(String) String := unescape
+// expect-formatted: \ttyped fn(&String) String := unescape
 // expect-formatted: \texpect_false(convert("&lt;") != "<" or typed("&gt;") != ">")?
 // expect-formatted: \texpect_equal(apply[String, String]("&amp;", unescape), "&")?
 // expect-formatted: }

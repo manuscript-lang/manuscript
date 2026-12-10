@@ -2,7 +2,7 @@
 // conform: phase=run
 // conform: origin=tests/e2e/fault_locations_test.go:92 TestFaultSourceLocations
 
-fn deep(value Int!) Int {
+fn deep(value &Int!) Int {
 	return value.get()
 }
 

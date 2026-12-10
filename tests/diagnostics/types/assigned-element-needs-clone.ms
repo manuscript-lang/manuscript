@@ -5,13 +5,13 @@ type Box {
 	s String
 }
 
-fn last(xs List[String]) String {
+fn last(xs &List[String]) String {
 	var best = ""
 	best = xs[xs.length() - 1]
 	return best
 }
 
-fn boxed(xs List[String]) Box {
+fn boxed(xs &List[String]) Box {
 	var b = Box("")
 	b.s = xs[0]
 	return b

@@ -74,7 +74,7 @@ fn u64_to_i64_wrapping(x UInt64) Int {
 }
 
 // The bytes of data after the header of `item`: none for links, devices and the like.
-fn body_size_of(item TarItem) UInt {
+fn body_size_of(item &TarItem) UInt {
 	return if is_header_only(item.typeflag) { 0 } else { item.size }
 }
 
@@ -89,14 +89,14 @@ export fn padding(size UInt) UInt {
 	return BLOCK - rem
 }
 
-fn is_zero_block(data Bytes, start UInt) Bool {
+fn is_zero_block(data &Bytes, start UInt) Bool {
 	for i in 0..BLOCK {
 		if data.get(start + i).to_int() != 0 { return false }
 	}
 	return true
 }
 
-fn parse_c_string(data Bytes, start, width UInt) Bytes {
+fn parse_c_string(data &Bytes, start, width UInt) Bytes {
 	var end UInt = start
 	limit := start + width
 	while end < limit and data.get(end).to_int() != 0 {
@@ -105,7 +105,7 @@ fn parse_c_string(data Bytes, start, width UInt) Bytes {
 	return data.view(start, end).clone()
 }
 
-fn bytes_eq(a, b Bytes) Bool {
+fn bytes_eq(a, b &Bytes) Bool {
 	if a.length() != b.length() { return false }
 
 	for i in 0..a.length() {
@@ -114,14 +114,14 @@ fn bytes_eq(a, b Bytes) Bool {
 	return true
 }
 
-fn bytes_has_byte(s Bytes, byte_val Int) Bool {
+fn bytes_has_byte(s &Bytes, byte_val Int) Bool {
 	for i in 0..s.length() {
 		if s.get(i).to_int() == byte_val { return true }
 	}
 	return false
 }
 
-fn bytes_starts_with(s, prefix Bytes) Bool {
+fn bytes_starts_with(s, prefix &Bytes) Bool {
 	if s.length() < prefix.length() { return false }
 
 	for i in 0..prefix.length() {
@@ -130,7 +130,7 @@ fn bytes_starts_with(s, prefix Bytes) Bool {
 	return true
 }
 
-fn spans_ascii_eq(data Bytes, start UInt, expected Bytes) Bool {
+fn spans_ascii_eq(data &Bytes, start UInt, expected &Bytes) Bool {
 	if start + expected.length() > data.length() { return false }
 
 	for i in 0..expected.length() {
@@ -139,7 +139,7 @@ fn spans_ascii_eq(data Bytes, start UInt, expected Bytes) Bool {
 	return true
 }
 
-export fn is_ascii(s Bytes) Bool {
+export fn is_ascii(s &Bytes) Bool {
 	for i in 0..s.length() {
 		b := s.get(i).to_int()
 		if b >= 128 or b == 0 { return false }
@@ -154,7 +154,7 @@ fn is_pad_byte(c Int) Bool {
 
 // The field `data[start..start + width]` without the spaces and NULs around it, up to
 // its first NUL.
-fn trimmed_field(data Bytes, start, width UInt) Bytes {
+fn trimmed_field(data &Bytes, start, width UInt) Bytes {
 	var from UInt = start
 	var end UInt = start + width
 	while from < end and is_pad_byte(data.get(from).to_int()) { from += 1 }
@@ -162,7 +162,7 @@ fn trimmed_field(data Bytes, start, width UInt) Bytes {
 	return parse_c_string(data, from, end - from)
 }
 
-fn parse_octal(data Bytes, start, width UInt) Int! {
+fn parse_octal(data &Bytes, start, width UInt) Int! {
 	s := trimmed_field(data, start, width)
 	limit := (u64_max() - u64_of(7)) / u64_of(8)
 	eight := u64_of(8)
@@ -180,7 +180,7 @@ fn parse_octal(data Bytes, start, width UInt) Int! {
 
 // Reads the binary number of a field whose first byte has its high bit set: big-endian
 // two's complement, with `lead` bit 6 marking a negative number.
-fn parse_base256(data Bytes, start, width UInt, lead Int) Int! {
+fn parse_base256(data &Bytes, start, width UInt, lead Int) Int! {
 	inverse := if (lead & 64) != 0 { 255 } else { 0 }
 	top_limit := u64_of(72057594037927935)
 	mult256 := u64_of(256)
@@ -198,7 +198,7 @@ fn parse_base256(data Bytes, start, width UInt, lead Int) Int! {
 	return ok(if inverse == 255 { -int_of(x) - 1 } else { int_of(x) })
 }
 
-fn parse_numeric(data Bytes, start, width UInt) Int! {
+fn parse_numeric(data &Bytes, start, width UInt) Int! {
 	if width == 0 { return ok(0) }
 
 	lead := data.get(start).to_int()
@@ -207,7 +207,7 @@ fn parse_numeric(data Bytes, start, width UInt) Int! {
 	return parse_base256(data, start, width, lead)
 }
 
-fn checksums_match(data Bytes, start UInt, expected Int) Bool {
+fn checksums_match(data &Bytes, start UInt, expected Int) Bool {
 	var unsigned_sum = 0
 	var signed_sum = 0
 
@@ -224,7 +224,7 @@ fn checksums_match(data Bytes, start UInt, expected Int) Bool {
 	return expected == unsigned_sum or expected == signed_sum
 }
 
-fn block_format(data Bytes, start UInt) Int {
+fn block_format(data &Bytes, start UInt) Int {
 	chk_res := parse_octal(data, start + 148, 8)
 	if chk_res.is_error() { return FORMAT_UNKNOWN }
 
@@ -249,7 +249,7 @@ fn block_format(data Bytes, start UInt) Int {
 }
 
 // Checks that each (offset, width) pair of `fields` holds a number.
-fn check_numbers(data Bytes, start UInt, fields List[UInt]) Void! {
+fn check_numbers(data &Bytes, start UInt, fields &List[UInt]) Void! {
 	var k UInt = 0
 
 	while k < fields.length() {
@@ -258,7 +258,7 @@ fn check_numbers(data Bytes, start UInt, fields List[UInt]) Void! {
 	}
 }
 
-fn validate_fields(data Bytes, start UInt, format Int) UInt! {
+fn validate_fields(data &Bytes, start UInt, format Int) UInt! {
 	size := parse_numeric(data, start + 124, 12)?
 	check_numbers(data, start, [100, 8, 108, 8, 116, 8, 136, 12])?
 	if size.to_uint64() == null { return error(invalid_data()) }
@@ -269,12 +269,12 @@ fn validate_fields(data Bytes, start UInt, format Int) UInt! {
 	return ok(size.to_uint64() or 0)
 }
 
-fn times_ok(data Bytes, start, width UInt) Bool {
+fn times_ok(data &Bytes, start, width UInt) Bool {
 	if data.get(start).to_int() == 0 { return true }
 	return parse_numeric(data, start, width).is_ok()
 }
 
-fn header_prefix(data Bytes, start UInt, format Int) Bytes {
+fn header_prefix(data &Bytes, start UInt, format Int) Bytes {
 	if format == FORMAT_USTAR_PAX {
 		return parse_c_string(data, start + 345, PREFIX_FIELD)
 	}
@@ -297,7 +297,7 @@ type Sign {
 	digits_at UInt
 }
 
-fn decimal_sign(s Bytes) Sign {
+fn decimal_sign(s &Bytes) Sign {
 	if s.is_empty() { return Sign(negative: false, digits_at: 0) }
 
 	first := s.get(0).to_int()
@@ -306,7 +306,7 @@ fn decimal_sign(s Bytes) Sign {
 	return Sign(negative: first == 45, digits_at: 1)
 }
 
-fn parse_dec(s Bytes) Int! {
+fn parse_dec(s &Bytes) Int! {
 	sign := decimal_sign(s)
 	if sign.digits_at >= s.length() { return error(invalid_data()) }
 
@@ -334,7 +334,7 @@ fn signed_magnitude(x UInt64, negative Bool) Int! {
 	return ok(-(int_of(x)))
 }
 
-fn pax_valid_record(key, value Bytes) Bool {
+fn pax_valid_record(key, value &Bytes) Bool {
 	if key.is_empty() or bytes_has_byte(key, 61) { return false }
 
 	value_key := (
@@ -354,7 +354,7 @@ type PaxSpan {
 
 // Finds the record that starts at `s[at]`: a decimal length, a space, `key=value`, and
 // a newline, the length counting the whole record.
-fn pax_span(s Bytes, at UInt) PaxSpan! {
+fn pax_span(s &Bytes, at UInt) PaxSpan! {
 	space := find_byte(s, at, s.length(), 32)
 	if space >= s.length() { return error(invalid_data()) }
 
@@ -374,7 +374,7 @@ fn pax_span(s Bytes, at UInt) PaxSpan! {
 
 // The decimal length of the record at `s[at]`, whose length field ends at `space`: at
 // least the length field and a minimal body, and within the rest of `s`.
-fn pax_length(s Bytes, at, space UInt) UInt! {
+fn pax_length(s &Bytes, at, space UInt) UInt! {
 	n := parse_dec(s.view(at, space).clone())?.to_uint64() or 0
 	if n < 5 or n > s.length() - at or n < space - at + 1 {
 		return error(invalid_data())
@@ -384,7 +384,7 @@ fn pax_length(s Bytes, at, space UInt) UInt! {
 }
 
 // The first index in `s[from..to]` holding `byte`, or `to` when none does.
-fn find_byte(s Bytes, from, to UInt, byte Int) UInt {
+fn find_byte(s &Bytes, from, to UInt, byte Int) UInt {
 	var at UInt = from
 	while at < to and s.get(at).to_int() != byte { at += 1 }
 	return at
@@ -392,7 +392,7 @@ fn find_byte(s Bytes, from, to UInt, byte Int) UInt {
 
 // Whether the sparse-map record `key` is the one expected next: offsets and byte counts
 // alternate, and a value holds no comma.
-fn sparse_record_ok(key, value Bytes, seen Int) Bool {
+fn sparse_record_ok(key, value &Bytes, seen Int) Bool {
 	is_off := bytes_eq(key, "GNU.sparse.offset".to_bytes())
 	want_offset := seen % 2 == 0
 	if want_offset != is_off { return false }
@@ -400,7 +400,7 @@ fn sparse_record_ok(key, value Bytes, seen Int) Bool {
 	return not bytes_has_byte(value, 44)
 }
 
-fn parse_pax(s Bytes) List[PaxRecord]! {
+fn parse_pax(s &Bytes) List[PaxRecord]! {
 	var out List[PaxRecord] = []
 	var at UInt = 0
 	var sparse_seen = 0
@@ -434,7 +434,7 @@ fn parse_pax(s Bytes) List[PaxRecord]! {
 	return ok(out)
 }
 
-fn parse_pax_time(s Bytes) Bool {
+fn parse_pax_time(s &Bytes) Bool {
 	var dot = s.length()
 
 	for i in 0..s.length() {
@@ -455,14 +455,14 @@ fn parse_pax_time(s Bytes) Bool {
 }
 
 // Whether the PAX field `key` is a time (`atime`, `mtime` or `ctime`).
-fn is_pax_time_key(key Bytes) Bool {
+fn is_pax_time_key(key &Bytes) Bool {
 	return (
 		bytes_eq(key, "atime".to_bytes()) or bytes_eq(key, "mtime".to_bytes())
 		or bytes_eq(key, "ctime".to_bytes())
 	)
 }
 
-fn merge_record(var item TarItem, record PaxRecord) Bool {
+fn merge_record(var item TarItem, record &PaxRecord) Bool {
 	key := record.key
 	val := record.value
 	if val.is_empty() { return true }
@@ -488,7 +488,7 @@ fn merge_record(var item TarItem, record PaxRecord) Bool {
 	return true
 }
 
-fn merge_pax(var item TarItem, records List[PaxRecord]) Bool {
+fn merge_pax(var item TarItem, records &List[PaxRecord]) Bool {
 	var sparse = false
 	sparse_prefix := "GNU.sparse.".to_bytes()
 
@@ -502,7 +502,7 @@ fn merge_pax(var item TarItem, records List[PaxRecord]) Bool {
 	return true
 }
 
-fn take_bytes(data Bytes, var r TarReader, n UInt) UInt? {
+fn take_bytes(data &Bytes, var r TarReader, n UInt) UInt? {
 	if n == NO_POS or n > data.length() - r.pos { return null }
 
 	start := r.pos
@@ -510,7 +510,7 @@ fn take_bytes(data Bytes, var r TarReader, n UInt) UInt? {
 	return start
 }
 
-fn place_data(data Bytes, var r TarReader, var item TarItem, body_size UInt) Void {
+fn place_data(data &Bytes, var r TarReader, var item TarItem, body_size UInt) Void {
 	available := if r.pos < data.length() { data.length() - r.pos } else { 0 }
 	item.start = r.pos
 	item.truncated = body_size > available
@@ -533,7 +533,7 @@ type Pending {
 
 // The start of the next header block, or nothing at the end of the archive; the end is
 // one zero block, or two.
-fn next_header(data Bytes, var r TarReader) UInt?! {
+fn next_header(data &Bytes, var r TarReader) UInt?! {
 	if take_bytes(data, r, r.pad) == null { return ok(null) }
 
 	r.pad = 0
@@ -548,7 +548,7 @@ fn next_header(data Bytes, var r TarReader) UInt?! {
 }
 
 // Checks the second zero block that ends an archive, when there is more data.
-fn check_end_marker(data Bytes, var r TarReader) Void! {
+fn check_end_marker(data &Bytes, var r TarReader) Void! {
 	if r.pos >= data.length() { return ok() }
 
 	second := take_bytes(data, r, BLOCK)
@@ -558,7 +558,7 @@ fn check_end_marker(data Bytes, var r TarReader) Void! {
 }
 
 // The entry a header block describes, before extended headers adjust it.
-fn header_item(data Bytes, hdr_start UInt, format Int, size UInt) TarItem {
+fn header_item(data &Bytes, hdr_start UInt, format Int, size UInt) TarItem {
 	prefix := header_prefix(data, hdr_start, format)
 	short_name := parse_c_string(data, hdr_start, NAME_FIELD)
 	var item = empty_tar_item()
@@ -580,7 +580,7 @@ fn header_item(data Bytes, hdr_start UInt, format Int, size UInt) TarItem {
 }
 
 // Takes the `declared` bytes of a special entry's body and returns where they start.
-fn special_body(data Bytes, var r TarReader, declared UInt) UInt! {
+fn special_body(data &Bytes, var r TarReader, declared UInt) UInt! {
 	if declared > MAX_SPECIAL { return error(invalid_data()) }
 
 	bstart := take_bytes(data, r, declared)
@@ -592,7 +592,7 @@ fn special_body(data Bytes, var r TarReader, declared UInt) UInt! {
 // Reads a PAX extended header. A local one is kept for the next entry; a global one is
 // an entry of its own, returned as `true` with `item` set up for it.
 fn read_pax(
-	data Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
+	data &Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
 ) Bool! {
 	bstart := special_body(data, r, declared)?
 	pending.pax = parse_pax(data.view(bstart, bstart + declared).clone())?
@@ -609,7 +609,7 @@ fn read_pax(
 
 // Reads a GNU long name or long link entry; a long name is kept for the next entry.
 fn read_long(
-	data Bytes, var r TarReader, item TarItem, declared UInt, var pending Pending
+	data &Bytes, var r TarReader, item &TarItem, declared UInt, var pending Pending
 ) Void! {
 	bstart := special_body(data, r, declared)?
 	if item.typeflag != TYPE_GNU_LONG_NAME { return ok() }
@@ -628,7 +628,7 @@ fn is_pax_header(typeflag Int) Bool {
 
 // The type of an old-style entry: a directory when its name ends in a slash, else a
 // regular file.
-fn old_style_type(name Bytes) Int {
+fn old_style_type(name &Bytes) Int {
 	if name.is_empty() or name.get(name.length() - 1).to_int() != 47 {
 		return TAR_TYPE_REG
 	}
@@ -638,7 +638,7 @@ fn old_style_type(name Bytes) Int {
 // Applies what the extended headers said to the entry that follows them, and places its
 // data.
 fn finish_item(
-	data Bytes, var r TarReader, var item TarItem, format Int, pending Pending
+	data &Bytes, var r TarReader, var item TarItem, format Int, pending &Pending
 ) Void! {
 	old_sparse := item.typeflag == TYPE_GNU_SPARSE
 	if pending.have_pax and not merge_pax(item, pending.pax) {
@@ -660,7 +660,7 @@ fn finish_item(
 // Reads the entry whose header block starts at `hdr_start`; returns nothing for an
 // extended header, which only informs the entry after it.
 fn read_entry(
-	data Bytes, var r TarReader, hdr_start UInt, var pending Pending
+	data &Bytes, var r TarReader, hdr_start UInt, var pending Pending
 ) TarItem?! {
 	format := block_format(data, hdr_start)
 	if format == FORMAT_UNKNOWN { return error(invalid_data()) }
@@ -687,7 +687,7 @@ fn is_long_header(typeflag Int) Bool {
 // Reads a PAX or GNU long entry; returns whether it is a global header, which is an
 // entry of its own.
 fn read_extended(
-	data Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
+	data &Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
 ) Bool! {
 	if is_long_header(item.typeflag) {
 		read_long(data, r, item, declared, pending)?
@@ -697,7 +697,7 @@ fn read_extended(
 	return read_pax(data, r, item, declared, pending)
 }
 
-export fn tar_next(data Bytes, var r TarReader) TarItem?! {
+export fn tar_next(data &Bytes, var r TarReader) TarItem?! {
 	var pending = Pending(
 		pax: [], have_pax: false, has_long_name: false, long_name: Bytes([])
 	)

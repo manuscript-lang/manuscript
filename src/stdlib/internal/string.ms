@@ -31,7 +31,7 @@ type ScalarSet {
 	wide List[Int]
 }
 
-export fn string_reverse_impl(hold text String) String {
+export fn string_reverse_impl(hold text &String) String {
 	raw := text.view_bytes()
 	n := raw.length()
 	if n <= 1 { return text.clone() }
@@ -62,7 +62,7 @@ export fn string_reverse_impl(hold text String) String {
 	return out.drain_string() or ""
 }
 
-export fn string_scalar_values_impl(hold text String) List[Int] {
+export fn string_scalar_values_impl(hold text &String) List[Int] {
 	raw := text.view_bytes()
 	n := raw.length()
 	var out = List[Int](reserve: text.scalar_length())
@@ -84,7 +84,7 @@ export fn string_scalar_values_impl(hold text String) List[Int] {
 	return out
 }
 
-export fn string_replace_first_impl(hold text, old, rep String) String {
+export fn string_replace_first_impl(hold text, old, rep &String) String {
 	if old.is_empty() {
 		if text.length() + rep.length() > 1073741824 { panic("limit exceeded") }
 		return rep + text
@@ -131,7 +131,7 @@ fn second_high(b0 Int) Int {
 }
 
 // The scalar at `bytes[at]` and its width, or U+FFFD with width 1 for invalid UTF-8.
-fn decode_rune(bytes Bytes, at, n UInt) Utf8Rune {
+fn decode_rune(bytes &Bytes, at, n UInt) Utf8Rune {
 	b0 := bytes[at].to_int()
 	if b0 < 0x80 { return Utf8Rune(b0, 1) }
 
@@ -154,7 +154,7 @@ fn decode_rune(bytes Bytes, at, n UInt) Utf8Rune {
 	return Utf8Rune(rune, size)
 }
 
-fn decode_rune_last(bytes Bytes, begin, end UInt) Utf8Rune {
+fn decode_rune_last(bytes &Bytes, begin, end UInt) Utf8Rune {
 	b := bytes[end - 1].to_int()
 	if b < 0x80 { return Utf8Rune(b, 1) }
 
@@ -172,7 +172,7 @@ fn decode_rune_last(bytes Bytes, begin, end UInt) Utf8Rune {
 	return r
 }
 
-export fn msrt_string_from_scalars(values List[Int]) String! {
+export fn msrt_string_from_scalars(values &List[Int]) String! {
 	var out = BytesBuilder()
 	out.reserve(values.length())
 
@@ -190,7 +190,7 @@ export fn msrt_string_from_scalars(values List[Int]) String! {
 	return ok(out.build().into_string() or "")
 }
 
-fn build_scalar_set(members Bytes) ScalarSet {
+fn build_scalar_set(members &Bytes) ScalarSet {
 	var m0 = 0
 	var m1 = 0
 	var m2 = 0
@@ -220,21 +220,21 @@ fn build_scalar_set(members Bytes) ScalarSet {
 	return ScalarSet(m0, m1, m2, wide)
 }
 
-fn set_has_ascii(s ScalarSet, b Int) Bool {
+fn set_has_ascii(s &ScalarSet, b Int) Bool {
 	if b < 48 { return (s.m0 & (1 << b)) != 0 }
 	if b < 96 { return (s.m1 & (1 << (b - 48))) != 0 }
 
 	return (s.m2 & (1 << (b - 96))) != 0
 }
 
-fn set_has(s ScalarSet, scalar Int) Bool {
+fn set_has(s &ScalarSet, scalar Int) Bool {
 	if scalar < 128 { return set_has_ascii(s, scalar) }
 	return s.wide.contains(scalar)
 }
 
 // The offset of the first ASCII byte of `tb` in `set`, or null; other bytes never
 // match.
-fn index_any_ascii(tb Bytes, ss ScalarSet) UInt? {
+fn index_any_ascii(tb &Bytes, ss &ScalarSet) UInt? {
 	for at in 0..tb.length() {
 		b := tb[at].to_int()
 		if b < 128 and set_has_ascii(ss, b) { return at }
@@ -244,7 +244,7 @@ fn index_any_ascii(tb Bytes, ss ScalarSet) UInt? {
 }
 
 // Byte offset of the first scalar of `text` that occurs in `set`, or null.
-export fn msrt_string_index_any(text, set String) UInt? {
+export fn msrt_string_index_any(text, set &String) UInt? {
 	if text.is_empty() or set.is_empty() { return null }
 
 	tb := text.view_bytes()
@@ -265,7 +265,7 @@ export fn msrt_string_index_any(text, set String) UInt? {
 }
 
 // The offset after the leading scalars of `tb[begin..end]` that are in `ss`.
-fn trim_start_offset(tb Bytes, ss ScalarSet, begin, end UInt) UInt {
+fn trim_start_offset(tb &Bytes, ss &ScalarSet, begin, end UInt) UInt {
 	var at = begin
 
 	while at < end {
@@ -279,7 +279,7 @@ fn trim_start_offset(tb Bytes, ss ScalarSet, begin, end UInt) UInt {
 }
 
 // The offset where the trailing scalars of `tb[begin..end]` that are in `ss` begin.
-fn trim_end_offset(tb Bytes, ss ScalarSet, begin, end UInt) UInt {
+fn trim_end_offset(tb &Bytes, ss &ScalarSet, begin, end UInt) UInt {
 	var at = end
 
 	while at > begin {
@@ -293,7 +293,7 @@ fn trim_end_offset(tb Bytes, ss ScalarSet, begin, end UInt) UInt {
 }
 
 // Text without the scalars of `set` at the start and, as selected, the end.
-export fn msrt_string_trim_chars(text, set String, from_start, from_end Bool) String {
+export fn msrt_string_trim_chars(text, set &String, from_start, from_end Bool) String {
 	if text.is_empty() or set.is_empty() { return text.clone() }
 
 	tb := text.view_bytes()
@@ -303,7 +303,7 @@ export fn msrt_string_trim_chars(text, set String, from_start, from_end Bool) St
 	return text.view(begin, end).clone()
 }
 
-fn ucd_norm(ucd Bytes, scalar Int) NormRec {
+fn ucd_norm(ucd &Bytes, scalar Int) NormRec {
 	code := scalar.to_uint64() or 0
 	top := ucd[92550 + code / 512].to_uint64()
 	mid_at := top * 32 + ((code / 16) % 32)
@@ -340,7 +340,7 @@ fn hangul_compose(first, second Int) Int? {
 }
 
 // The composition of `first` and `second` from the table, or 0.
-fn table_compose(ucd Bytes, first, second Int) Int {
+fn table_compose(ucd &Bytes, first, second Int) Int {
 	key := (first.to_uint64() or 0) * 2097152 + (second.to_uint64() or 0)
 	var low UInt = 0
 	var high UInt = 961
@@ -362,7 +362,7 @@ fn table_compose(ucd Bytes, first, second Int) Int {
 	return 0
 }
 
-fn compose_pair(ucd Bytes, first, second Int) Int {
+fn compose_pair(ucd &Bytes, first, second Int) Int {
 	hangul := hangul_compose(first, second)
 	if hangul != null { return hangul }
 
@@ -438,7 +438,7 @@ fn reorder_segment(var scalars, infos List[Int]) Void {
 	}
 }
 
-fn compose_segment(ucd Bytes, var scalars, infos List[Int]) Void {
+fn compose_segment(ucd &Bytes, var scalars, infos List[Int]) Void {
 	var written UInt = 0
 	var starter UInt = 0
 	var has_starter = false
@@ -527,7 +527,7 @@ fn Normalizer.unit(at UInt) Int {
 }
 
 // Adds the `units` UTF-16 units of the decomposition of `scalar` that start at `off`.
-fn var Normalizer.push_decomposed(scalar Int, rec NormRec, off, units UInt) Void! {
+fn var Normalizer.push_decomposed(scalar Int, rec &NormRec, off, units UInt) Void! {
 	var ui UInt = 0
 
 	while ui < units {
@@ -562,7 +562,7 @@ fn var Normalizer.add_scalar(scalar Int) Void! {
 
 // Copies an ASCII run of `tb` at `at` straight to the output, keeping the last byte of
 // a run that a later mark may follow; returns the bytes copied.
-fn var Normalizer.copy_ascii(tb Bytes, at UInt) UInt! {
+fn var Normalizer.copy_ascii(tb &Bytes, at UInt) UInt! {
 	n := tb.length()
 	var run_end = at + 1
 	while run_end < n and tb[run_end] < 128 { run_end += 1 }
@@ -578,7 +578,7 @@ fn var Normalizer.copy_ascii(tb Bytes, at UInt) UInt! {
 }
 
 // Normalizes the scalar or ASCII run at `tb[at]`; returns the bytes consumed.
-fn var Normalizer.consume(tb Bytes, at UInt) UInt! {
+fn var Normalizer.consume(tb &Bytes, at UInt) UInt! {
 	if tb[at] < 128 {
 		direct := self.copy_ascii(tb, at)?
 		if direct > 0 { return ok(direct) }
@@ -599,7 +599,7 @@ fn quick_check_mask(kind Int) Int {
 }
 
 // True when `tb` from `start` on (after an ASCII prefix) is already in the form.
-fn is_normalized(ucd, tb Bytes, start UInt, kind Int) Bool {
+fn is_normalized(ucd, tb &Bytes, start UInt, kind Int) Bool {
 	not_yes := quick_check_mask(kind)
 	n := tb.length()
 	var prev = 0
@@ -627,14 +627,14 @@ fn is_normalized(ucd, tb Bytes, start UInt, kind Int) Bool {
 }
 
 // The length of the ASCII prefix of `tb`.
-fn ascii_prefix(tb Bytes) UInt {
+fn ascii_prefix(tb &Bytes) UInt {
 	var at UInt = 0
 	while at < tb.length() and tb[at] < 128 { at += 1 }
 	return at
 }
 
 // The text itself when it fits `max_bytes`, else a limit error.
-fn within_limit(text String, max_bytes UInt?) String! {
+fn within_limit(text &String, max_bytes UInt?) String! {
 	if max_bytes != null and text.length() > max_bytes {
 		return error(limit_exceeded())
 	}
@@ -642,7 +642,7 @@ fn within_limit(text String, max_bytes UInt?) String! {
 }
 
 // A normalizer for the form code `kind`, whose output may not pass `max_bytes`.
-fn new_normalizer(move ucd Bytes, kind Int, max_bytes UInt?) Normalizer {
+fn new_normalizer(ucd Bytes, kind Int, max_bytes UInt?) Normalizer {
 	return Normalizer(
 		ucd: ucd, compose: kind == 0 or kind == 2, compat: kind == 2 or kind == 3,
 		limit: (max_bytes or 1073741824).min(1073741824), out: BytesBuilder(),
@@ -651,7 +651,7 @@ fn new_normalizer(move ucd Bytes, kind Int, max_bytes UInt?) Normalizer {
 }
 
 // Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
-export fn msrt_string_normalize_kind(text String, kind Int, max_bytes UInt?) String! {
+export fn msrt_string_normalize_kind(text &String, kind Int, max_bytes UInt?) String! {
 	tb := text.view_bytes()
 	ascii_end := ascii_prefix(tb)
 	ucd := msrt_ucd_bytes()

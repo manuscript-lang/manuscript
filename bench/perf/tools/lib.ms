@@ -27,13 +27,13 @@ import (
 )
 
 // Prints `message` and a newline to standard error.
-export fn note(message String) Void {
+export fn note(message &String) Void {
 	stderr().write(f"{message}\n").get()
 }
 
 // Reports `message` on standard error and returns the status a driver passes back from
 // `main`.
-export fn fail(message String) Int {
+export fn fail(message &String) Int {
 	note(message)
 	return 1
 }
@@ -48,7 +48,7 @@ export fn host() String {
 }
 
 // The value of environment variable `name`, or `fallback`.
-export fn env(name, fallback String) String {
+export fn env(name, fallback &String) String {
 	all := environment().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
@@ -74,7 +74,7 @@ export type Ran {
 // Runs `program` without a shell, optionally in directory `cwd`, and captures both
 // streams as text.
 export fn capture(
-	program String, arguments List[String], input String = "", cwd String? = null
+	program &String, arguments &List[String], input &String = "", cwd &String? = null
 ) Ran {
 	if out := run(
 		program, arguments, RunOptions(input: input.to_bytes(), cwd: cwd.clone())
@@ -89,7 +89,7 @@ export fn capture(
 
 // Runs `program` and returns its stdout, or fails the driver by returning an empty
 // string when it does not exit zero.
-export fn output_of(program String, arguments List[String]) String {
+export fn output_of(program &String, arguments &List[String]) String {
 	ran := capture(program, arguments)
 	if ran.ok and ran.code == 0 { return ran.stdout.clone() }
 
@@ -97,7 +97,7 @@ export fn output_of(program String, arguments List[String]) String {
 }
 
 // Median of a nonempty list of numbers; the mean of the middle pair for an even count.
-export fn median(values List[Float]) Float {
+export fn median(values &List[Float]) Float {
 	sorted := values.sorted()
 	n := sorted.length()
 	if n % 2 == 1 { return sorted[n / 2] }
@@ -106,21 +106,21 @@ export fn median(values List[Float]) Float {
 }
 
 // Median absolute deviation.
-export fn mad(values List[Float]) Float {
+export fn mad(values &List[Float]) Float {
 	m := median(values)
 	return median(values.map(v => if v > m { v - m } else { m - v }))
 }
 
-export fn minimum(values List[Float]) Float {
+export fn minimum(values &List[Float]) Float {
 	return values.fold(values[0], fn(a, v Float) Float => if v < a { v } else { a })
 }
 
-export fn maximum(values List[Float]) Float {
+export fn maximum(values &List[Float]) Float {
 	return values.fold(values[0], fn(a, v Float) Float => if v > a { v } else { a })
 }
 
 // Rotates `items` left by `by` positions.
-export fn rotate[T Clonable](items List[T], by UInt) List[T] {
+export fn rotate[T Clonable](items &List[T], by UInt) List[T] {
 	n := items.length()
 	var out = List[T](reserve: n)
 	for i in 0..n {
@@ -130,26 +130,26 @@ export fn rotate[T Clonable](items List[T], by UInt) List[T] {
 }
 
 // The SHA-256 of the file at `path` as lowercase hex.
-export fn file_sha256(path String) String {
+export fn file_sha256(path &String) String {
 	return hex_encode(sha256(read_file(path).wait().get()))
 }
 
 // Reads a UTF-8 text file.
-export fn read_text(path String) String {
+export fn read_text(path &String) String {
 	return read_file(path).wait().get().decode_utf8() or ""
 }
 
 // Fails with `text`.
-export fn invalid[T](text String) T! {
+export fn invalid[T](text &String) T! {
 	return error(Error(text.clone()))
 }
 
 // `text` unless it is longer than `width`; padded on the left to `width` columns.
-export fn right(text String, width UInt) String {
+export fn right(text &String, width UInt) String {
 	return text.pad_start(width, " ")
 }
 
-export fn left(text String, width UInt) String {
+export fn left(text &String, width UInt) String {
 	return text.pad_end(width, " ")
 }
 
@@ -179,7 +179,7 @@ export fn fixed(value Float, digits Int) String {
 }
 
 // Parses a positive repeat count.
-export fn repeats(text String) Int! {
+export fn repeats(text &String) Int! {
 	n := text.parse_int()
 	if n != null {
 		if n > 0 { return ok(n) }
@@ -188,19 +188,19 @@ export fn repeats(text String) Int! {
 }
 
 // The absolute form of `path`, relative to the working directory.
-export fn absolute(path String) String {
+export fn absolute(path &String) String {
 	if is_absolute(path) { return path.clone() }
 	return join([working_directory().get_or("."), path.clone().clone().clone().clone()])
 }
 
 // Runs `program` in directory `dir`; the caller's working directory is untouched, so
 // tasks may run children in different directories.
-export fn run_in(dir, program String, arguments List[String]) Ran {
+export fn run_in(dir, program &String, arguments &List[String]) Ran {
 	return capture(program, arguments, cwd: dir.clone())
 }
 
 // Fails with the program's stderr unless `ran` exited zero.
-export fn must(what String, ran Ran) String! {
+export fn must(what &String, ran &Ran) String! {
 	if ran.ok and ran.code == 0 { return ok(ran.stdout.clone()) }
 	return invalid(f"{what} failed ({ran.code}): {ran.stderr}")
 }
@@ -212,7 +212,7 @@ export fn ms_binary() String {
 
 // Builds the Manuscript project in `dir` to `out` (a file name inside `dir`'s parent is
 // fine; pass an absolute path).
-export fn build_ms(dir, out String) Void! {
+export fn build_ms(dir, out &String) Void! {
 	void remove(f"{dir}/ms.lock")
 
 	ran := run_in(
@@ -223,7 +223,7 @@ export fn build_ms(dir, out String) Void! {
 }
 
 // Builds the Go module in `dir` as a static binary.
-export fn build_go(dir, out String) Void! {
+export fn build_go(dir, out &String) Void! {
 	set_environment("CGO_ENABLED", "0").get()
 
 	go := env("GO", "go")
@@ -239,7 +239,7 @@ export fn build_go(dir, out String) Void! {
 }
 
 // Compiles one Rust source at the usual release settings plus `flags`.
-export fn build_rust(source, out String, flags List[String]) Void! {
+export fn build_rust(source, out &String, flags &List[String]) Void! {
 	var args = ["--edition", "2021", "-C", "opt-level=3", "-C", "codegen-units=1"]
 	args = args.concat(flags)
 	args = args.concat(["-o", out.clone(), source.clone()])
@@ -247,13 +247,13 @@ export fn build_rust(source, out String, flags List[String]) Void! {
 }
 
 // Runs `exe` with `input` on standard input and returns its standard output.
-export fn sample(exe String, arguments List[String], input String = "") String! {
+export fn sample(exe &String, arguments &List[String], input &String = "") String! {
 	return must(exe, capture(exe, arguments, input))
 }
 
 // Prints the text of `result` to standard output and returns 0, or reports its error
 // and returns 1.
-export fn finish(result String!) Int {
+export fn finish(result &String!) Int {
 	if text := result {
 		print(text)
 		return 0
@@ -264,7 +264,7 @@ export fn finish(result String!) Int {
 
 // Parses `--name value` pairs. A name outside `known` or a missing value is an error;
 // `required` names must be present.
-export fn options(args, known, required List[String]) Map[String, String]! {
+export fn options(args, known, required &List[String]) Map[String, String]! {
 	var found = Map[String, String]()
 	var i UInt = 0
 
@@ -289,7 +289,7 @@ export fn options(args, known, required List[String]) Map[String, String]! {
 }
 
 // Every ordering of `items`, in lexicographic order of position.
-export fn permutations[T Clonable](items List[T]) List[List[T]] {
+export fn permutations[T Clonable](items &List[T]) List[List[T]] {
 	if items.length() <= 1 { return [items.clone()] }
 
 	var out = List[List[T]]()
@@ -313,22 +313,22 @@ export fn permutations[T Clonable](items List[T]) List[List[T]] {
 }
 
 // Creates `path` and its parents; an existing directory is fine.
-export fn ensure_directory(path String) Void {
+export fn ensure_directory(path &String) Void {
 	create_directory(path, recursive: true).get()
 }
 
 // Writes `text` to `path`.
-export fn write_text(path, text String) Void {
+export fn write_text(path, text &String) Void {
 	write_file(path, text, replace: true).wait().get()
 }
 
 // Whether `path` exists.
-export fn exists(path String) Bool {
+export fn exists(path &String) Bool {
 	return access(path, 0).is_ok()
 }
 
 // Reports a usage error and returns status 2.
-export fn usage(message String) Int {
+export fn usage(message &String) Int {
 	note(message)
 	return 2
 }
@@ -351,7 +351,7 @@ export fn read_stdin() String {
 }
 
 // Runs `ms bench` for the bench/perf/stdlib suite and returns its JSON document.
-export fn stdlib_bench(ms String, samples Int, filter String) String! {
+export fn stdlib_bench(ms &String, samples Int, filter &String) String! {
 	var args = ["bench", "ms.toml", "--json", "--samples", f"{samples}"]
 	if filter != "" { args = args.concat(["--filter", filter.clone()]) }
 	return must("ms bench", run_in("bench/perf/stdlib", ms, args))
@@ -359,7 +359,7 @@ export fn stdlib_bench(ms String, samples Int, filter String) String! {
 
 // Workaround for #2167 (Map fields in stringify). JSON construction helpers; a record
 // holding a Map is not Data, so reports are built as JsonValue objects.
-export fn jstr(text String) JsonValue {
+export fn jstr(text &String) JsonValue {
 	return JsonValue.StringValue(text.clone())
 }
 
@@ -375,22 +375,22 @@ export fn jbool(b Bool) JsonValue {
 	return JsonValue.BoolValue(b)
 }
 
-export fn jobject(members Map[String, JsonValue]) JsonValue {
+export fn jobject(members &Map[String, JsonValue]) JsonValue {
 	return JsonValue.ObjectValue(members.clone())
 }
 
-export fn jlist(items List[JsonValue]) JsonValue {
+export fn jlist(items &List[JsonValue]) JsonValue {
 	return JsonValue.ArrayValue(items.clone())
 }
 
 // `value` as indented JSON followed by a newline.
-export fn dump(value JsonValue) String {
+export fn dump(value &JsonValue) String {
 	return stringify(value, StringifyOptions(indent: 2)).get_or("") + "\n"
 }
 
 // Runs `program` in `dir` with the parent's streams and returns its exit status (125
 // when it cannot start).
-export fn run_inherit(dir, program String, arguments List[String]) Int {
+export fn run_inherit(dir, program &String, arguments &List[String]) Int {
 	var code = 125
 
 	if child := spawn(
@@ -419,7 +419,9 @@ export type RssRun {
 
 // Runs `program arguments` and returns the child's peak resident set in KiB. The
 // child's output is captured in `ran`.
-export fn peak_run(program String, arguments List[String], input String = "") RssRun! {
+export fn peak_run(
+	program &String, arguments &List[String], input &String = ""
+) RssRun! {
 	ran := capture(program, arguments, input)
 	if not ran.ok or ran.code != 0 {
 		return invalid(f"{program} failed ({ran.code}): {ran.stderr}")

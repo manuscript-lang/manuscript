@@ -10,7 +10,7 @@ export type ClaudeCode {
 
 fn ClaudeCode.name() String => "claude_code"
 
-fn ClaudeCode.command(prompt, workspace String, model String?) List[String] {
+fn ClaudeCode.command(prompt, workspace &String, model &String?) List[String] {
 	var cmd = [
 		"claude", "-p", prompt.clone(), "--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--no-session-persistence"
@@ -20,7 +20,7 @@ fn ClaudeCode.command(prompt, workspace String, model String?) List[String] {
 	return cmd
 }
 
-fn ClaudeCode.parse(transcript String) Usage {
+fn ClaudeCode.parse(transcript &String) Usage {
 	for ev in events(transcript).reversed() {
 		if ((ev.get("type") or JsonValue.Null).as_string() or "") != "result" {
 			continue

@@ -17,7 +17,7 @@ fn is_alnum(b UInt8) Bool => is_digit(b) or is_alpha(b)
 fn is_blank(b UInt8) Bool => b == 32 or b == 9
 
 // The end of `bs[from, end)` with trailing spaces and tabs cut.
-fn trim_end(bs Bytes, from, end Int) Int {
+fn trim_end(bs &Bytes, from, end Int) Int {
 	var e = end
 	while e > from and is_blank(bs[e - 1]) {
 		e -= 1
@@ -26,7 +26,7 @@ fn trim_end(bs Bytes, from, end Int) Int {
 }
 
 // Whether byte `at` is outside any text literal, by the lexer.
-fn outside_text(tokens TokenList, at Int) Bool {
+fn outside_text(tokens &TokenList, at Int) Bool {
 	var low = 0
 	var high = tokens.kinds.length()
 
@@ -50,7 +50,7 @@ fn outside_text(tokens TokenList, at Int) Bool {
 // Whether the `//` at byte `slash` of the line `bs[from, end)` ends an expression and
 // holds only a number:
 // `mid := (lo + hi) // 2`, a Python floor division that compiles as `(lo + hi)`.
-fn floor_division_shape(bs Bytes, from, end, slash Int) Bool {
+fn floor_division_shape(bs &Bytes, from, end, slash Int) Bool {
 	before := trim_end(bs, from, slash)
 	last UInt8 := if before > from { bs[before - 1] } else { 0 }
 	operand_end := (
@@ -91,7 +91,7 @@ fn floor_division_shape(bs Bytes, from, end, slash Int) Bool {
 }
 
 // The offset of the first `//` in `bs[from, end)`, or -1.
-fn find_slashes(bs Bytes, from, end Int) Int {
+fn find_slashes(bs &Bytes, from, end Int) Int {
 	var i = from
 
 	while i + 1 < end {
@@ -103,7 +103,7 @@ fn find_slashes(bs Bytes, from, end Int) Int {
 	return -1
 }
 
-export fn lint_text(source String) List[LintFinding] {
+export fn lint_text(source &String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	bs := source.view_bytes()
 	n := bs.length()

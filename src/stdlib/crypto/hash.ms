@@ -18,7 +18,7 @@ Hashes `data` with 32-bit FNV-1a (offset 2166136261, prime 16777619).
 These hashes spread keys over buckets; they detect nothing adversarial and authenticate nothing.
 `fnv1a32("a".to_bytes())` returns 3826002220 (0xE40C292C).
 */
-export fn fnv1a32(data Bytes) UInt32 {
+export fn fnv1a32(data &Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
 		hash = (
@@ -30,7 +30,7 @@ export fn fnv1a32(data Bytes) UInt32 {
 
 // Hashes `data` with 32-bit FNV-1, which multiplies before it XORs in each byte.
 // `fnv1_32("a".to_bytes())` returns 84696446 (0x050C5D7E).
-export fn fnv1_32(data Bytes) UInt32 {
+export fn fnv1_32(data &Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
 		hash = (
@@ -42,7 +42,7 @@ export fn fnv1_32(data Bytes) UInt32 {
 
 // Hashes `data` with 64-bit FNV-1a (offset 14695981039346656037, prime 1099511628211).
 // `fnv1a64("a".to_bytes())` returns 12638187200555641996 (0xAF63DC4C8601EC8C).
-export fn fnv1a64(data Bytes) UInt64 {
+export fn fnv1a64(data &Bytes) UInt64 {
 	var hash = -3750763034362895579
 	for index in 0..data.length() {
 		hash = wrapping_multiply(hash ^ data.get(index).to_int(), 1099511628211)
@@ -52,7 +52,7 @@ export fn fnv1a64(data Bytes) UInt64 {
 
 // Hashes `data` with 64-bit FNV-1, which multiplies before it XORs in each byte.
 // `fnv1_64("a".to_bytes())` returns 12638153115695167422 (0xAF63BD4C8601B7BE).
-export fn fnv1_64(data Bytes) UInt64 {
+export fn fnv1_64(data &Bytes) UInt64 {
 	var hash = -3750763034362895579
 	for index in 0..data.length() {
 		hash = wrapping_multiply(hash, 1099511628211) ^ data.get(index).to_int()
@@ -112,7 +112,7 @@ fn crc64_tables(poly Int, count UInt) List[Int] {
 
 // Absorbs eight bytes of `data` at `index` into the register `crc` through the slicing
 // tables.
-fn crc64_word(crc Int, tables List[Int], data Bytes, index UInt) Int {
+fn crc64_word(crc Int, tables &List[Int], data &Bytes, index UInt) Int {
 	var word = 0
 	for k in 0..WORD_BYTES {
 		word = word | (data.get(index + k).to_int() << (8 * signed(k)))
@@ -128,7 +128,7 @@ fn crc64_word(crc Int, tables List[Int], data Bytes, index UInt) Int {
 
 // Runs `data` through the register `crc` with lookup tables, eight bytes per step when
 // `wide` and then one at a time.
-fn crc64_tabled(crc, poly Int, data Bytes, wide Bool) Int {
+fn crc64_tabled(crc, poly Int, data &Bytes, wide Bool) Int {
 	length := data.length()
 	tables := crc64_tables(poly, if wide { 8 } else { 1 })
 	var state = crc
@@ -149,7 +149,7 @@ fn crc64_tabled(crc, poly Int, data Bytes, wide Bool) Int {
 
 // Runs `data` through the register `crc` one bit at a time, for chunks too short to
 // repay building tables.
-fn crc64_bitwise(crc, poly Int, data Bytes) Int {
+fn crc64_bitwise(crc, poly Int, data &Bytes) Int {
 	var state = crc
 
 	for byte in data.values() {
@@ -178,7 +178,7 @@ export type Crc64 {
 }
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
-fn var Crc64.update(data Bytes) Void {
+fn var Crc64.update(data &Bytes) Void {
 	poly := self.polynomial.reflected()
 	length := data.length()
 	crc := self.state ^ (-1)
@@ -197,7 +197,7 @@ fn Crc64.value() UInt64 {
 
 // Computes the CRC-64 of `data` for `polynomial`.
 // `crc64(Crc64Polynomial.Ecma, "123456789".to_bytes())` returns 11051210869376104954 (0x995DC9BBDF1939FA).
-export fn crc64(polynomial Crc64Polynomial, data Bytes) UInt64 {
+export fn crc64(polynomial Crc64Polynomial, data &Bytes) UInt64 {
 	var sum = Crc64(polynomial: polynomial)
 	sum.update(data)
 	return sum.value()
@@ -216,7 +216,7 @@ export type MapHash {
 
 // Hashes the bytes with this seed. A final 64-bit avalanche step makes every output
 // bit depend on all input bits.
-fn MapHash.hash(data Bytes) UInt64 {
+fn MapHash.hash(data &Bytes) UInt64 {
 	var state = self.seed ^ (-3750763034362895579)
 
 	for index in 0..data.length() {
@@ -232,7 +232,7 @@ fn MapHash.hash(data Bytes) UInt64 {
 }
 
 // Hashes a string's UTF-8 bytes with this seed.
-fn MapHash.hash_string(text String) UInt64 {
+fn MapHash.hash_string(text &String) UInt64 {
 	return self.hash(text.view_bytes())
 }
 
@@ -245,7 +245,7 @@ export fn random_seed() Int {
 Reads `input` to the end and returns the CRC-64 of all its bytes with the given polynomial, as `crc64` does for
 bytes in hand. Retains no input bytes, and consumes and closes the stream. A failed read returns its error.
 */
-export fn crc64_of(move input ReadStream[Bytes], polynomial Crc64Polynomial) UInt64! {
+export fn crc64_of(input ReadStream[Bytes], polynomial Crc64Polynomial) UInt64! {
 	var sum = Crc64(polynomial: polynomial)
 	var source = input
 	for chunk in source {

@@ -9,7 +9,7 @@ import (
 DOC_FORMAT Int := 2
 
 // A field that is left out when it is empty.
-fn present(text String) String? => if text.is_empty() { null } else { text.clone() }
+fn present(text &String) String? => if text.is_empty() { null } else { text.clone() }
 
 type MemberDocument {
 	name, kind, signature, doc String
@@ -34,14 +34,14 @@ type SnapshotDocument {
 	modules List[ModuleDocument]
 }
 
-fn member_document(m ApiMember) MemberDocument {
+fn member_document(m &ApiMember) MemberDocument {
 	return MemberDocument(
 		m.name.clone(), m.kind.clone(), m.signature.clone(), m.doc.clone(),
 		present(m.contract)
 	)
 }
 
-fn declaration_document(d ApiDecl) DeclarationDocument {
+fn declaration_document(d &ApiDecl) DeclarationDocument {
 	return DeclarationDocument(
 		name: d.name.clone(),
 		kind: d.kind.clone(),
@@ -58,7 +58,7 @@ fn declaration_document(d ApiDecl) DeclarationDocument {
 }
 
 // `ms dev doc`: the whole snapshot as indented JSON.
-export fn guide_snapshot(modules List[ApiModule]) String! {
+export fn guide_snapshot(modules &List[ApiModule]) String! {
 	document := SnapshotDocument(
 		DOC_FORMAT,
 		modules.map(

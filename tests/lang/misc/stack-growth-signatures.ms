@@ -29,7 +29,7 @@ fn count(n Int, var seen Int) Void {
 	count(n - 1, seen)
 }
 
-fn label(n Int, text String) String {
+fn label(n Int, text &String) String {
 	if n == 0 { return text.clone() }
 	return label(n - 1, text)
 }

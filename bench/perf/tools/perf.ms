@@ -34,7 +34,7 @@ fn load() List[Group]! {
 	return parse_groups(read_text(f"{PERF}/groups.txt"))
 }
 
-fn show(groups List[Group]) Int {
+fn show(groups &List[Group]) Int {
 	for g in groups {
 		results := if g.results == "" { "-" } else { g.results.clone() }
 		note(f"{g.name} [{g.kind}] {results}")
@@ -46,7 +46,7 @@ fn show(groups List[Group]) Int {
 	return 0
 }
 
-fn select(groups List[Group], names List[String]) List[Group]! {
+fn select(groups &List[Group], names &List[String]) List[Group]! {
 	var picked = List[Group]()
 
 	for name in names {
@@ -68,7 +68,7 @@ fn select(groups List[Group], names List[String]) List[Group]! {
 	return ok(picked)
 }
 
-fn run_groups(groups List[Group], names List[String], samples Int) Int {
+fn run_groups(groups &List[Group], names &List[String], samples Int) Int {
 	var picked = List[Group]()
 
 	if found := select(groups, names) {
@@ -102,7 +102,7 @@ fn run_groups(groups List[Group], names List[String], samples Int) Int {
 	return status
 }
 
-fn check(groups List[Group]) Int {
+fn check(groups &List[Group]) Int {
 	entries := list(PERF).get_or([]).map(e => e.name.clone())
 	var problems = layout_problems(groups, entries)
 	readme := read_text(f"{PERF}/README.md")

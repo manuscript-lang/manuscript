@@ -27,7 +27,7 @@ export extern fn msrt_argv() List[String]
 
 export extern fn msstd_process_environment_map() Map[String, String]!
 
-export fn msstd_process_change_directory(path String) Void! {
+export fn msstd_process_change_directory(path &String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {
 		return error(invalid_input())
 	}
@@ -36,7 +36,7 @@ export fn msstd_process_change_directory(path String) Void! {
 	return msstd_uv_fail(uv_chdir(c.pointer()).to_int(), "chdir", path)
 }
 
-export fn msstd_process_environment_is_set(name String) Bool {
+export fn msstd_process_environment_is_set(name &String) Bool {
 	if name.contains("=") or name.contains("\u{0}") { return false }
 
 	if cname := c_str(name) {
@@ -50,7 +50,7 @@ export fn msstd_process_environment_is_set(name String) Bool {
 	return false
 }
 
-export fn msstd_process_set_environment(name String, value String?) Void! {
+export fn msstd_process_set_environment(name &String, value &String?) Void! {
 	if name.is_empty() or name.contains("\u{0}") or name.contains("=") {
 		return error(invalid_input())
 	}

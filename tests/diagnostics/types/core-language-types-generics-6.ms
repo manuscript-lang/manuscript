@@ -2,7 +2,7 @@
 // conform: phase=check,parse
 // conform: origin=documentation/core-language/types/generics.md:103
 
-fn fail[T](message String) T! => error(Error(message))
+fn fail[T](message &String) T! => error(Error(message))
 
 fn first() Int! => fail("empty")  // T = Int
 

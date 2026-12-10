@@ -7,19 +7,19 @@ type Node {
 	next Node?
 }
 
-fn parse(text String) Int! {
+fn parse(text &String) Int! {
 	return ok_or(text.parse_int(), Error("not a number"))
 }
 
-fn parse_digits(text String) String! {
+fn parse_digits(text &String) String! {
 	return ok(parse(text)?.to_string())
 }
 
-fn value_of(n Node?) Int? {
+fn value_of(n &Node?) Int? {
 	return n?.value
 }
 
-fn second_of(n Node?) Int? {
+fn second_of(n &Node?) Int? {
 	return n?.next?.value
 }
 
@@ -31,7 +31,7 @@ fn first_value() Int? {
 	return make().next?.value
 }
 
-fn mark(var marks List[Int], n Node?) Void {
+fn mark(var marks List[Int], n &Node?) Void {
 	marks.append(n?.value)
 	marks.append(99)
 }

@@ -65,7 +65,7 @@ type Wiring {
 	workspace Workspace?
 }
 
-fn loaded_id(wiring Wiring, id String) Package? {
+fn loaded_id(wiring &Wiring, id &String) Package? {
 	for package in wiring.loaded {
 		if package.id == id { return package.clone() }
 	}
@@ -75,7 +75,7 @@ fn loaded_id(wiring Wiring, id String) Package? {
 // ---- the index ----
 
 // The file hashes of a package from its index, checked against the lock's hash.
-fn read_files(cache, hash, id String) Map[String, String]! {
+fn read_files(cache, hash, id &String) Map[String, String]! {
 	path := index_path(cache, hash)
 	raw := read_file(path.clone()).wait().map_error(
 		cause => Error(f"open {path}: {cause.message}")
@@ -100,7 +100,7 @@ fn read_files(cache, hash, id String) Map[String, String]! {
 }
 
 // Whether `bytes` is the content the lock holds for `relative` in `package`.
-export fn verify_file(package Package, relative String, bytes Bytes) Void! {
+export fn verify_file(package &Package, relative &String, bytes &Bytes) Void! {
 	if package.member { return ok(void) }
 
 	expected := package.files.get(relative)
@@ -118,7 +118,7 @@ export fn verify_file(package Package, relative String, bytes Bytes) Void! {
 
 // ---- the lock entry a dependency names ----
 
-fn locked_for(wiring Wiring, dependency Dependency) LockEntry? {
+fn locked_for(wiring &Wiring, dependency &Dependency) LockEntry? {
 	if dependency.kind != SourceKind.Version {
 		id := copy_id(dependency.url, dependency.reference)
 		for entry in wiring.lock {
@@ -147,7 +147,7 @@ fn locked_for(wiring Wiring, dependency Dependency) LockEntry? {
 	return null
 }
 
-fn locked_error(dependency Dependency) Error {
+fn locked_error(dependency &Dependency) Error {
 	return Error(
 		f"ms.lock has no copy of {repo_key(dependency.url)} for {dependency.name} = {describe_dependency(dependency.clone())}; run `ms install` to resolve and pin it"
 	)
@@ -156,7 +156,7 @@ fn locked_error(dependency Dependency) Error {
 // ---- effects ----
 
 // Whether the effect pattern `declared` is inside what the pattern `allowed` permits.
-fn pattern_covers(allowed, declared String) Bool {
+fn pattern_covers(allowed, declared &String) Bool {
 	if allowed == "*" or allowed == declared { return true }
 
 	if allowed.ends_with(".*") {
@@ -175,7 +175,7 @@ fn pattern_covers(allowed, declared String) Bool {
 }
 
 // An effect of `declared` that no pattern of `allowed` covers.
-fn uncovered(allowed, declared List[String]) String? {
+fn uncovered(allowed, declared &List[String]) String? {
 	for effect in declared {
 		if not allowed.any(pattern => pattern_covers(pattern, effect)) {
 			return effect.clone()
@@ -184,14 +184,14 @@ fn uncovered(allowed, declared List[String]) String? {
 	return null
 }
 
-fn quoted_list(items List[String]) String {
+fn quoted_list(items &List[String]) String {
 	return f"[{items.map(item => f"\"{item}\"").join(", ")}]"
 }
 
 // What a project allows one package: the effects it declares must be covered by the
 // asker's `[effects]` entry for the alias, and by the asker's own effects.
 fn check_effects(
-	scope PackageManifest, alias, id, asker String, package PackageManifest
+	scope &PackageManifest, alias, id, asker &String, package &PackageManifest
 ) Void! {
 	label := if id.starts_with("workspace/") {
 		f"workspace member {id.slice(10, id.length())}"
@@ -229,7 +229,7 @@ fn check_effects(
 // ---- loading ----
 
 // The checks on a locked copy's manifest that need no wiring.
-fn check_copy(id String, entry LockEntry, package PackageManifest) Void! {
+fn check_copy(id &String, entry &LockEntry, package &PackageManifest) Void! {
 	if not package.embeds.is_empty() {
 		return error(
 			Error(
@@ -252,14 +252,14 @@ fn check_copy(id String, entry LockEntry, package PackageManifest) Void! {
 	}
 }
 
-fn read_package(id, manifest_file String) PackageManifest! {
+fn read_package(id, manifest_file &String) PackageManifest! {
 	return read_manifest(manifest_file).map_error(
 		cause => Error(f"package {id}: {cause.message}")
 	)
 }
 
 // Reads and checks one locked copy, and wires its own dependencies.
-fn load_copy(var wiring Wiring, id String, entry LockEntry) Package! {
+fn load_copy(var wiring Wiring, id &String, entry &LockEntry) Package! {
 	directory := join([wiring.cache.clone(), entry.sha256.clone()])
 	if not exists(directory.clone()).get_or(false) {
 		return error(Error(
@@ -292,7 +292,7 @@ fn load_copy(var wiring Wiring, id String, entry LockEntry) Package! {
 }
 
 // Loads the workspace member at `directory` once and returns its id.
-fn load_member(var wiring Wiring, alias, directory String) String! {
+fn load_member(var wiring Wiring, alias, directory &String) String! {
 	workspace := wiring.workspace
 	if workspace == null {
 		return error(Error(
@@ -331,8 +331,8 @@ fn load_member(var wiring Wiring, alias, directory String) String! {
 }
 
 fn wire_url(
-	var wiring Wiring, var deps Map[String, String], scope PackageManifest,
-	dependency Dependency, asker String
+	var wiring Wiring, var deps Map[String, String], scope &PackageManifest,
+	dependency &Dependency, asker &String
 ) Void! {
 	entry := locked_for(wiring, dependency)
 	if entry == null { return error(locked_error(dependency)) }
@@ -355,7 +355,7 @@ fn wire_url(
 // Wires every dependency of `scope`: its source directories land in the scope's entry
 // of
 // `wiring.scopes`.
-fn wire(var wiring Wiring, scope PackageManifest, asker String) Void! {
+fn wire(var wiring Wiring, scope &PackageManifest, asker &String) Void! {
 	if wiring.chain.length() >= MAX_DEPTH {
 		return error(Error(f"packages nest more than {MAX_DEPTH} deep at {asker}"))
 	}
@@ -379,7 +379,7 @@ fn wire(var wiring Wiring, scope PackageManifest, asker String) Void! {
 
 // Package files are named `@name/...`; a project path with that spelling would be
 // mistaken for package code.
-fn check_alias_collisions(project PackageManifest) Void! {
+fn check_alias_collisions(project &PackageManifest) Void! {
 	var names = project.dependencies.map(dependency => dependency.name.clone())
 	names.extend(project.path_dependencies.keys())
 	for name in names {
@@ -392,13 +392,13 @@ fn check_alias_collisions(project PackageManifest) Void! {
 }
 
 // The directory holding the lock: a workspace's root, else the project's.
-fn root_of(workspace Workspace?, project PackageManifest) String {
+fn root_of(workspace &Workspace?, project &PackageManifest) String {
 	if workspace == null { return project.root.clone() }
 	return workspace.root.clone()
 }
 
 // Attaches the packages `project` reaches. A project with no dependencies reaches none.
-export fn attach_packages(project PackageManifest) Attached! {
+export fn attach_packages(project &PackageManifest) Attached! {
 	if project.dependencies.is_empty() and project.path_dependencies.is_empty() {
 		return ok(Attached(Map[String, Map[String, String]](), []))
 	}

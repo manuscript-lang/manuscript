@@ -13,7 +13,7 @@ fn LocalError.message() String {
 	return self.detail.clone()
 }
 
-fn wrong(hold value LocalError) &Diagnostic {
+fn wrong(hold value &LocalError) &Diagnostic {
 	return value
 }
 // expect-exit: 0

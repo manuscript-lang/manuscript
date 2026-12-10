@@ -130,14 +130,14 @@ export enum HtmlNode {
 }
 
 // Escapes text for insertion into an HTML text or quoted attribute context.
-export fn escape(text String) String {
+export fn escape(text &String) String {
 	return escape_text(text)
 }
 
 // Decodes HTML5 named and numeric character references in text context, once. A
 // recognized reference may omit its semicolon; unrecognized text stays literal. Invalid
 // numeric references become U+FFFD. It does not parse markup or normalize text.
-export fn unescape(text String) String {
+export fn unescape(text &String) String {
 	return decode_references(text, false, true)
 }
 
@@ -265,7 +265,7 @@ fn budget(limit UInt?) UInt! {
 
 // Whether the tree under the document has at most `max_nodes` reachable nodes and nests
 // at most `max_depth` levels (the document is level zero).
-fn within_limits(p Parser, max_depth, max_nodes UInt) Bool {
+fn within_limits(p &Parser, max_depth, max_nodes UInt) Bool {
 	var stack List[UInt] = [1]
 	var depths List[UInt] = [0]
 	var count UInt = 0
@@ -290,7 +290,7 @@ fn within_limits(p Parser, max_depth, max_nodes UInt) Bool {
 
 // Parses HTML into a normalized tree and applies the limits in `options`. The result is
 // the `Document` node.
-export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
+export fn parse(text &String, options &HtmlOptions = HtmlOptions()) HtmlNode! {
 	max_bytes := budget(options.max_bytes)?
 	max_depth := budget(options.max_depth)?
 	max_nodes := budget(options.max_nodes)?
@@ -308,7 +308,7 @@ export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
 }
 
 // The namespace name of an element node: `svg`, `math`, or empty text for HTML.
-fn namespace_name(p Parser, id UInt) String {
+fn namespace_name(p &Parser, id UInt) String {
 	if p.ns[id] == NS_MATH { return "math" }
 	if p.ns[id] == NS_SVG { return "svg" }
 
@@ -316,7 +316,7 @@ fn namespace_name(p Parser, id UInt) String {
 }
 
 // Copies a doctype node, reading its identifiers from its attributes.
-fn doctype_node(p Parser, id UInt) HtmlNode {
+fn doctype_node(p &Parser, id UInt) HtmlNode {
 	var public_id = ""
 	var system_id = ""
 	start := p.attr_start[id]
@@ -330,7 +330,7 @@ fn doctype_node(p Parser, id UInt) HtmlNode {
 }
 
 // Copies node `id`, and everything under it, into an `HtmlNode`.
-fn node(p Parser, id UInt) HtmlNode {
+fn node(p &Parser, id UInt) HtmlNode {
 	kind := p.kind[id]
 	if kind == K_ELEMENT {
 		return HtmlNode.Element(
@@ -344,7 +344,7 @@ fn node(p Parser, id UInt) HtmlNode {
 	return HtmlNode.Document(children(p, id))
 }
 
-fn children(p Parser, id UInt) List[HtmlNode] {
+fn children(p &Parser, id UInt) List[HtmlNode] {
 	var out List[HtmlNode] = []
 	var at UInt = p.first[id]
 
@@ -356,7 +356,7 @@ fn children(p Parser, id UInt) List[HtmlNode] {
 	return out
 }
 
-fn attributes(p Parser, id UInt) List[HtmlAttribute] {
+fn attributes(p &Parser, id UInt) List[HtmlAttribute] {
 	var out List[HtmlAttribute] = []
 	start := p.attr_start[id]
 	for i in 0..p.attr_count[id] {

@@ -80,7 +80,7 @@ fn run_batch(n Int, here Bool) Int {
 	return total
 }
 
-fn echo_pipe(requests, replies Pipe[Int]) Void! {
+fn echo_pipe(requests, replies &Pipe[Int]) Void! {
 	var out = replies.writer()
 
 	while true {
@@ -118,7 +118,7 @@ fn run_pingpong(n Int) Int {
 	return total
 }
 
-fn produce(values Pipe[Int], n Int) Void! {
+fn produce(values &Pipe[Int], n Int) Void! {
 	var out = values.writer()
 	for i in 0..n {
 		out.write(i)?

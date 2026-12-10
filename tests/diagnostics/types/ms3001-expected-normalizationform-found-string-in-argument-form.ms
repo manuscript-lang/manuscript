@@ -2,7 +2,7 @@
 // conform: phase=check
 import NormalizationForm from "@std/string.ms"
 
-fn choose(form NormalizationForm) Void {
+fn choose(form &NormalizationForm) Void {
 	return
 }
 

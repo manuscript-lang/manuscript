@@ -23,7 +23,7 @@ import (
 // ms: allow_effect std.net.connect
 // ms: allow_effect std.net.listen
 
-fn build_headers(pairs List[List[String]]) HttpHeaders! {
+fn build_headers(pairs &List[List[String]]) HttpHeaders! {
 	var h = headers()
 	for p in pairs {
 		h.append(p[0], p[1])?
@@ -194,7 +194,7 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 }
 
 // ms: allow_effect std.clock.read
-fn raw_reply_once(var listener Listener, move raw Bytes) Void! {
+fn raw_reply_once(var listener Listener, raw Bytes) Void! {
 	var conn = listener.accept(5.seconds()).wait()?
 	void recv(conn, 2.seconds())?
 	conn.output.write(raw)?
@@ -205,8 +205,8 @@ fn raw_reply_once(var listener Listener, move raw Bytes) Void! {
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.net.listen
 fn send_raw_and_request(
-	client HttpClient, raw Bytes, method HttpMethod = HttpMethod.Get,
-	req_headers HttpHeaders = headers(), max_bytes UInt? = null
+	client &HttpClient, raw &Bytes, method &HttpMethod = HttpMethod.Get,
+	req_headers &HttpHeaders = headers(), max_bytes UInt? = null
 ) StreamingResponse! {
 	var listener = listen("127.0.0.1:0")?
 	url := f"http://{listener.address()}/"

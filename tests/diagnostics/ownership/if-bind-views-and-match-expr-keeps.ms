@@ -4,14 +4,14 @@
 // owned, and value-producing `match` expressions that do not borrow places
 // reject borrowed views in their arms.
 
-fn get_res(hold xs List[String]) &String! {
+fn get_res(hold xs &List[String]) &String! {
 	s := xs.first()
 	if s == null { return error(Error("empty")) }
 
 	return ok(s)
 }
 
-fn take_str(move s String) UInt => s.length()
+fn take_str(s String) UInt => s.length()
 
 fn move_if_bind_view() UInt {
 	xs := ["alpha".repeat(20)]
@@ -42,5 +42,5 @@ fn mixed_match_expr(flag Bool) String {
 	return res
 }
 // expect-error: MS3000 38:20 `first` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 19:25 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
-// expect-error: MS3000 28:16 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place
+// expect-error: MS3000 19:25 `s` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `s` a by-value parameter here
+// expect-error: MS3000 28:16 `s` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `s` a by-value parameter here

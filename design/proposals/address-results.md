@@ -77,7 +77,7 @@ type Person {
 	tags List[String]
 }
 
-fn through(f fn(hold Person) &List[String], hold p Person) &List[String] {
+fn through(f fn(hold &Person) &List[String], hold p &Person) &List[String] {
 	return f(p)
 }
 ```

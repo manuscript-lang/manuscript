@@ -5,7 +5,7 @@ type Request {
 	model String
 }
 
-fn f(text String) Request! {
+fn f(text &String) Request! {
 	request Request := parse(text)?
 	return ok(request)
 }

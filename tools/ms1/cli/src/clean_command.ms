@@ -63,7 +63,7 @@ export fn user_cache_dir() String {
 	return fallback_user_cache()
 }
 
-fn find_workspace_root(manifest_path String) String {
+fn find_workspace_root(manifest_path &String) String {
 	canon := canonicalize(manifest_path).get_or(normalize(manifest_path))
 	proj_dir := dirname(canon)
 	var cur = dirname(proj_dir)
@@ -104,7 +104,7 @@ fn find_workspace_root(manifest_path String) String {
 
 // Resolves `MANUSCRIPT_CACHE_DIR` when set, else `.ms-cache` for the enclosing
 // workspace/project, else standalone user cache.
-export fn resolve_cache_root(target_path String) String {
+export fn resolve_cache_root(target_path &String) String {
 	env := environment().get_or(Map[String, String]())
 	override := env.get("MANUSCRIPT_CACHE_DIR") or ""
 	if not override.is_empty() { return normalize(override) }
@@ -129,7 +129,7 @@ export fn resolve_cache_root(target_path String) String {
 	return join([root, ".ms-cache"])
 }
 
-fn run_clean(options CleanOptions) Int {
+fn run_clean(options &CleanOptions) Int {
 	if options.user and not options.path.is_empty() {
 		void (
 			stderr()

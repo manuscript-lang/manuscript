@@ -23,7 +23,7 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-fn const_fn(move name String, file UInt32, val Int) MirFunc {
+fn const_fn(name String, file UInt32, val Int) MirFunc {
 	var f = mir_func_new(name, true, 0, [], MIR_TY_INT)
 	f.span = Span(file, 1, 10)
 

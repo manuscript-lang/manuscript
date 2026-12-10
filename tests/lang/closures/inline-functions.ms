@@ -7,7 +7,7 @@ type Transform {
 	operation fn(Int) Int
 }
 
-fn apply[T](operation fn(T) T, value T) T {
+fn apply[T](operation fn(&T) T, value &T) T {
 	return operation(value)
 }
 

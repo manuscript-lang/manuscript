@@ -3,14 +3,14 @@
 import min from "@std/math/math.ms"
 
 // `text` with every run of whitespace written as one space and the ends trimmed.
-export fn one_spaced(text String) String {
+export fn one_spaced(text &String) String {
 	spaced := text.replace("\t", " ").replace("\n", " ").replace("\r", " ")
 	return spaced.split(" ").filter(word => not word.is_empty()).join(" ")
 }
 
 // Whether the bytes of `needle` appear in `haystack` in order, not necessarily next to
 // each other.
-export fn is_subsequence(needle, haystack String) Bool {
+export fn is_subsequence(needle, haystack &String) Bool {
 	n := needle.view_bytes()
 	h := haystack.view_bytes()
 	var i = 0
@@ -22,7 +22,7 @@ export fn is_subsequence(needle, haystack String) Bool {
 
 // The edit distance of `a` and `b` (insert, delete, replace, swap of neighbors);
 // `limit + 1` when the lengths already differ by more than `limit`.
-export fn edit_distance(a, b String, limit Int) Int {
+export fn edit_distance(a, b &String, limit Int) Int {
 	x := a.view_bytes()
 	y := b.view_bytes()
 	diff := if x.length() > y.length() { x.length() - y.length() } else { y.length() - x.length() }
@@ -53,15 +53,15 @@ export fn edit_distance(a, b String, limit Int) Int {
 }
 
 // `text` lowercased without `_`, `.` and spaces.
-fn fold(text String) String {
+fn fold(text &String) String {
 	return text.replace("_", "").replace(".", "").replace(" ", "").lower()
 }
 
-fn prefix_bytes(text String, n Int) String {
+fn prefix_bytes(text &String, n Int) String {
 	return text.view_bytes().view(0, n).decode_utf8() or ""
 }
 
-fn loose_rank(name, query String) Int {
+fn loose_rank(name, query &String) Int {
 	if query.is_empty() { return -1 }
 	if name == query { return 0 }
 	if name.starts_with(query) { return 1 }
@@ -91,7 +91,7 @@ fn loose_rank(name, query String) Int {
 // How well a name matches a query: 0 exact, 1 prefix, 2 substring, 3 ordered
 // subsequence, 4 near miss; -1 is no match. The last dotted segment of the name is
 // ranked too, and the better rank wins.
-export fn symbol_name_rank(name, query String) Int {
+export fn symbol_name_rank(name, query &String) Int {
 	folded := fold(query)
 	own := name.split(".").last() or name.clone()
 	best := loose_rank(fold(name), folded)

@@ -2,7 +2,7 @@
 // conform: phase=check
 import panic from "@std/core.ms"
 
-fn extract[T](hold value T?) &T {
+fn extract[T](hold value &T?) &T {
 	return value or panic("called get() on null")
 }
 

@@ -43,7 +43,7 @@ fn serve_spread(var listener Listener, count Int) Void! {
 	}
 }
 
-fn ask(address, text String) String! {
+fn ask(address, text &String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait()?
 	client.output.write(text.to_bytes())?
 

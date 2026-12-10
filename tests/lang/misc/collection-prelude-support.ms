@@ -5,28 +5,28 @@ import (
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
-fn slice(values List[Int]) List[Int]! => values.slice(0, 1).clone()
+fn slice(values &List[Int]) List[Int]! => values.slice(0, 1).clone()
 
-fn list_entries[T Clonable](values List[T]) List[ListEntry[T]] => values.entries()
+fn list_entries[T Clonable](values &List[T]) List[ListEntry[T]] => values.entries()
 
 fn map_entries[K Hashable, V Clonable](
-	values Map[K, V]
+	values &Map[K, V]
 ) List[MapEntry[K, V]] => values.entries()
 
 fn group[T Clonable, K Hashable](
-	values List[T],
-	key fn(T) K
+	values &List[T],
+	key fn(&T) K
 ) Map[K, List[T]] => values.group_by(key)
 
-fn index[T Equal](values List[T], value T) UInt? => values.index_of(value)
+fn index[T Equal](values &List[T], value &T) UInt? => values.index_of(value)
 
-fn first(values List[Int]) Int! => ok_or(
+fn first(values &List[Int]) Int! => ok_or(
 	values.first(), Error("missing", kind: "ENOENT")
 )
 
-fn unique[T Hashable & Clonable](values List[T]) Set[T] => values.to_set()
+fn unique[T Hashable & Clonable](values &List[T]) Set[T] => values.to_set()
 
-fn explain(hold cause Error) &String {
+fn explain(hold cause &Error) &String {
 	return cause.message
 }
 
@@ -42,7 +42,7 @@ test "public collection support types retain their standard runtime identities" 
 	pairs List[MapEntry[String, Int]] := map_entries(map)
 	pair MapEntry[String, Int] := MapEntry("a", 3)
 	found MapEntry[String, Int]? := map.find(
-		fn(key String, value Int) Bool => (value == 3)
+		fn(key &String, value Int) Bool => (value == 3)
 	)
 	expect_false(pairs[0] != pair or (found or panic("called get() on null")) != pair)?
 

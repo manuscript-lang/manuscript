@@ -9,7 +9,7 @@ type Visits {
 	count Int
 }
 
-fn mutate[T Clonable](var values List[T], mode String, move fill List[T]) Void {
+fn mutate[T Clonable](var values List[T], mode &String, fill List[T]) Void {
 	if mode == "remove" {
 		values.remove(0)
 	}
@@ -27,8 +27,8 @@ fn mutate[T Clonable](var values List[T], mode String, move fill List[T]) Void {
 }
 
 fn step[T Clonable](
-	var seen List[T], var visits Visits, var values List[T], move value T, mode String,
-	move fill List[T]
+	var seen List[T], var visits Visits, var values List[T], value T, mode &String,
+	fill List[T]
 ) Void {
 	seen.append(value)
 	if visits.count == 0 {
@@ -38,7 +38,7 @@ fn step[T Clonable](
 }
 
 fn observe[T Clonable](
-	var values List[T], mode String, fill List[T], callback Bool
+	var values List[T], mode &String, fill &List[T], callback Bool
 ) List[T]! {
 	var seen List[T] = []
 	var visits = Visits(0)
@@ -48,7 +48,7 @@ fn observe[T Clonable](
 			values
 			.clone()
 			.for_each(
-				fn(value T) => step(
+				fn(value &T) => step(
 					seen, visits, values, value.clone(), mode, fill.clone()
 				)
 			)
@@ -63,7 +63,7 @@ fn observe[T Clonable](
 	return ok(seen)
 }
 
-fn remaining[T Clonable](mode String, move items, fill List[T]) List[T] {
+fn remaining[T Clonable](mode &String, items, fill List[T]) List[T] {
 	var out = items
 	if mode == "remove" { out.remove(0) }
 	if mode == "splice" {
@@ -183,7 +183,7 @@ enum Choice {
 	label(value String)
 }
 
-fn score(value Choice) Int {
+fn score(value &Choice) Int {
 	match value {
 		number(count) => return count
 		label(text) => return text.length().to_int() or 0

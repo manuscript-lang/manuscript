@@ -4,13 +4,13 @@
 // for the duration of a call, so passing it alongside (or calling it with) an
 // overlapping place must be rejected to prevent use-after-free.
 
-fn run_with(cb fn() Void, xs List[String]) Void {
+fn run_with(cb fn() Void, xs &List[String]) Void {
 	s := xs[0]
 	cb()
 	print(s)
 }
 
-fn run_pop(cb fn() String?, xs List[String]) Void {
+fn run_pop(cb fn() String?, xs &List[String]) Void {
 	s := xs[0]
 	void cb()
 	print(s)
@@ -37,7 +37,7 @@ fn bad_bound_method_alias() Void {
 
 fn bad_call_closure_with_captured() Void {
 	var xs = ["A".repeat(120)]
-	cb := fn(other List[String]) Void {
+	cb := fn(other &List[String]) Void {
 		s := other[0]
 		void xs.pop()
 		print(s)

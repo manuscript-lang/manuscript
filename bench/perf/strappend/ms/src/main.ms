@@ -5,7 +5,7 @@ import (
 
 // Builds a about 1 MB string from pieces of each size and prints the best of 40 runs
 // per size in microseconds.
-fn run(piece String, count UInt) UInt {
+fn run(piece &String, count UInt) UInt {
 	var sb = ""
 	for i in 0..count {
 		sb += piece

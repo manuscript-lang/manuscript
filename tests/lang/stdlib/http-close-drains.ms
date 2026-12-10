@@ -13,13 +13,13 @@ import (
 	Duration, monotonic, nanoseconds, sleep from "@std/time.ms",
 )
 
-fn within(var input ReadStream[Bytes], timeout Duration) Bytes?! {
+fn within(var input ReadStream[Bytes], timeout &Duration) Bytes?! {
 	return promise(() => input.next()).with(
 		options: PromiseOptions(timeout: timeout.clone())
 	).wait()
 }
 
-fn send(var conn Connection, text String) Void! {
+fn send(var conn Connection, text &String) Void! {
 	conn.output.write(text.to_bytes())?
 	return conn.output.flush()
 }
@@ -27,7 +27,7 @@ fn send(var conn Connection, text String) Void! {
 // The handler announces itself in the directory the request names, so the test closes
 // the server only once a response is truly in progress, however slowly a loaded machine
 // reads the request, and concurrent runs never see each other's marker.
-fn handle(request HttpRequest) HttpResponse {
+fn handle(request &HttpRequest) HttpResponse {
 	for dir in request.headers.get_all("x-marker-dir") {
 		void write_file(f"{dir}/started", "started".to_bytes()).wait()
 	}

@@ -108,7 +108,7 @@ type Counter_Tally {
 	other Int
 }
 
-fn clone_Tally(tally Tally) Int {
+fn clone_Tally(tally &Tally) Int {
 	return tally.total + 1
 }
 
@@ -247,7 +247,7 @@ test "operations named like generated view methods stay callable" {
 // expect-formatted: \tother Int
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn clone_Tally(tally Tally) Int {
+// expect-formatted: fn clone_Tally(tally &Tally) Int {
 // expect-formatted: \treturn tally.total + 1
 // expect-formatted: }
 // expect-formatted:

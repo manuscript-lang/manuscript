@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-fn use(value Int!) Int {
+fn use(value &Int!) Int {
 	if n := value {
 		return n
 	}

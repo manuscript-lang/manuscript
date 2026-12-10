@@ -8,7 +8,7 @@ type Person {
 	address Address?
 }
 
-fn city_of(p Person) String {
+fn city_of(p &Person) String {
 	if p.address != null {
 		return p.address.city
 	}

@@ -3,7 +3,7 @@
 import expect_equal from "@std/test/test.ms"
 
 // Two arms that run the same checked stores on different operands.
-fn merge_sorted(left, right List[Int]) List[Int] {
+fn merge_sorted(left, right &List[Int]) List[Int] {
 	var out = [0].repeated(left.length() + right.length())
 	var i UInt = 0
 	var j UInt = 0
@@ -37,7 +37,7 @@ fn merge_sorted(left, right List[Int]) List[Int] {
 }
 
 // Arms that own different strings stay separate branches.
-fn pick(flag Bool, a, b String) String {
+fn pick(flag Bool, a, b &String) String {
 	if flag {
 		return a + "!"
 	} else {

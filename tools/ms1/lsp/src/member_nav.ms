@@ -26,7 +26,7 @@ export type MemberSite {
 
 // The type declared as `owner` whose member `name` has kind `kind`, among the modules
 // of the checked project.
-fn data_member(done Checked, owner, name String, tag, kind UInt8) MemberSite? {
+fn data_member(done &Checked, owner, name &String, tag, kind UInt8) MemberSite? {
 	for module in done.graph.modules {
 		for decl in module.ast.decls {
 			if module.ast.tag(decl) != tag { continue }
@@ -52,7 +52,7 @@ fn data_member(done Checked, owner, name String, tag, kind UInt8) MemberSite? {
 }
 
 // The method `receiver.name` declared in a module of the project.
-fn method_site(done Checked, receiver, name String) MemberSite? {
+fn method_site(done &Checked, receiver, name &String) MemberSite? {
 	for module in done.graph.modules {
 		if module.is_stdlib { continue }
 
@@ -73,7 +73,7 @@ fn method_site(done Checked, receiver, name String) MemberSite? {
 	return null
 }
 
-fn location(docs List[Open], site MemberSite, name String) String => encode(
+fn location(docs &List[Open], site &MemberSite, name &String) String => encode(
 	[Location(
 		uri_of_file(docs, site.path),
 		range_between(
@@ -85,7 +85,7 @@ fn location(docs List[Open], site MemberSite, name String) String => encode(
 // The declaration of the member whose name is written at `offset`, or `null` when it is
 // not a member of a project type.
 export fn member_site(
-	path, source String, overlay Map[String, String], offset Int
+	path, source &String, overlay &Map[String, String], offset Int
 ) MemberSite? {
 	ast := parse(0, source)
 	hit := member_at(ast, source, offset)
@@ -119,7 +119,8 @@ export fn member_site(
 // The `textDocument/definition` result for the member written at `position`, or `null`
 // when the cursor is not on a member of a project type.
 export fn member_definition(
-	docs List[Open], path, source String, overlay Map[String, String], position Position
+	docs &List[Open], path, source &String, overlay &Map[String, String],
+	position &Position
 ) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }

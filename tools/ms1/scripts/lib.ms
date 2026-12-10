@@ -47,12 +47,12 @@ export fn dist_arch() String {
 }
 
 // Prints `message` and a newline to standard error.
-export fn note(message String) Void {
+export fn note(message &String) Void {
 	void stderr().write(f"{message}\n").get()
 }
 
 // The value of environment variable `name`, or `fallback`.
-export fn env(name, fallback String) String {
+export fn env(name, fallback &String) String {
 	all := environment().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
@@ -69,14 +69,14 @@ export fn status(code Int) Int {
 // Runs `program` with the parent's streams and returns its exit status; the PATH is
 // searched. A program that cannot start, or one that ends with a status above 125,
 // reports 125.
-export fn run_program(program String, arguments List[String]) Int {
+export fn run_program(program &String, arguments &List[String]) Int {
 	return run_program_in(program, arguments, null)
 }
 
 // `run_program` in the directory `cwd` (the caller's when none). A path with a drive
 // letter in an argument reads as `host:file` to GNU tar, so a caller on Windows names
 // files relative to `cwd` instead.
-export fn run_program_in(program String, arguments List[String], cwd String?) Int {
+export fn run_program_in(program &String, arguments &List[String], cwd &String?) Int {
 	if child := spawn(
 		program,
 		arguments,
@@ -93,7 +93,7 @@ export fn run_program_in(program String, arguments List[String], cwd String?) In
 }
 
 // Runs `program` and returns its standard output; empty when it cannot run or fails.
-export fn capture(program String, arguments List[String]) String {
+export fn capture(program &String, arguments &List[String]) String {
 	if out := run(program, arguments).wait() {
 		if out.exit_code == 0 { return (out.stdout.decode_utf8() or "").clone() }
 	}
@@ -101,13 +101,13 @@ export fn capture(program String, arguments List[String]) String {
 }
 
 // Whether `program` runs and exits zero with `arguments`.
-export fn works(program String, arguments List[String]) Bool {
+export fn works(program &String, arguments &List[String]) Bool {
 	if out := run(program, arguments).wait() { return out.exit_code == 0 }
 	return false
 }
 
 // The SHA-256 of the file at `path` as lowercase hex.
-export fn file_sha256(path String) String {
+export fn file_sha256(path &String) String {
 	data := read_file(path).wait().get()
 	return hex_encode(sha256(data))
 }
@@ -174,7 +174,7 @@ export fn use_stats_runtime() Int {
 // The ms that runs the programs under test: `MS` (resolved against `root` when
 // relative), else the CMake build's ms (`cmake --preset ci`), which the Makefile also
 // names.
-export fn tool_ms(root String) String {
+export fn tool_ms(root &String) String {
 	named := env("MS", "")
 	if named == "" { return f"{root}/.artifacts/build/ci/src/cli/ms{exe()}" }
 	if named.starts_with("/") or named.contains(":") { return named }

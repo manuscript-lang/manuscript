@@ -27,7 +27,7 @@ fn optional(value Int?) Int => value or panic("called get() on null")
 
 fn defaulted(value Int = 3) Int => value
 
-fn identity[T](value T) T => value
+fn identity[T](value &T) T => value
 
 test "source call dispatch contracts" {
 	expect_equal(optional(4), 4)?
@@ -66,7 +66,7 @@ test "source call dispatch contracts" {
 // expect-formatted:
 // expect-formatted: fn defaulted(value Int = 3) Int => value
 // expect-formatted:
-// expect-formatted: fn identity[T](value T) T => value
+// expect-formatted: fn identity[T](value &T) T => value
 // expect-formatted:
 // expect-formatted: test "source call dispatch contracts" {
 // expect-formatted: \texpect_equal(optional(4), 4)?

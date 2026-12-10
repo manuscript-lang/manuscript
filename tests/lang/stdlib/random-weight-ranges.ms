@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_error, expect_null, expect_value from "@std/test/test.ms",
 )
 
-fn compare_draws(weights, ordinary List[Float]) Void! {
+fn compare_draws(weights, ordinary &List[Float]) Void! {
 	var scaled = seeded(1)
 	var reference = seeded(1)
 	var draws = seeded(1)

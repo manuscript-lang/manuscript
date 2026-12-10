@@ -34,6 +34,7 @@ typedef struct Parser {
   size_t ntokens, at;
   const MsBounds *bounds;
   size_t source_origin;
+  bool extern_params; /* parsing an extern fn: C never takes ownership of an argument */
   bool inline_statement, inline_return, bench_suite, ellipsis_body, enter_failed, has_skipped;
   size_t depth;
   MsStmt **queued;

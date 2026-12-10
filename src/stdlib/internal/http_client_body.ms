@@ -186,7 +186,7 @@ fn var CurlBodyReader.finish_stream() Bytes?! {
 
 // Decodes one gzip chunk: the first piece of its output, or null when it produced none
 // yet.
-fn var CurlBodyReader.decode_chunk(move chunk Bytes) Bytes?! {
+fn var CurlBodyReader.decode_chunk(chunk Bytes) Bytes?! {
 	push_res := self.decoder.push(chunk)
 
 	if push_res.is_error() {
@@ -201,7 +201,7 @@ fn var CurlBodyReader.decode_chunk(move chunk Bytes) Bytes?! {
 }
 
 // Passes one plain chunk through, cut at the response limit.
-fn var CurlBodyReader.plain_chunk(move chunk Bytes) Bytes?! {
+fn var CurlBodyReader.plain_chunk(chunk Bytes) Bytes?! {
 	max := self.body.max_response_bytes
 
 	if max != null and chunk.length() > max - self.total {
@@ -224,7 +224,7 @@ fn move CurlBodyReader.close() Void! {
 	return self.body.close()
 }
 
-export fn curl_body_reader(move body CurlBody) CurlBodyReader {
+export fn curl_body_reader(body CurlBody) CurlBodyReader {
 	return CurlBodyReader(
 		body: body, decoder: zlib_decoder_inactive(), decoder_init: false,
 		pending: Bytes([]), pending_pos: 0, total: 0, overflow: false, eof: false,
@@ -232,7 +232,7 @@ export fn curl_body_reader(move body CurlBody) CurlBodyReader {
 	)
 }
 
-fn stage_output_chunk(var r CurlBodyReader, move data Bytes) Bytes {
+fn stage_output_chunk(var r CurlBodyReader, data Bytes) Bytes {
 	if data.length() <= BODY_CHUNK { return data }
 
 	head := slice_bytes(data, 0, BODY_CHUNK)

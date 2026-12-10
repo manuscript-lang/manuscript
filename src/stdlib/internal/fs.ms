@@ -42,7 +42,11 @@ export extern fn msstd_fs_file_pwrite(
 
 export extern fn msstd_fs_file_read_file(file NativeFile, max_bytes UInt?) Bytes!
 
-export extern fn msstd_fs_file_seek(file NativeFile, offset, origin Int) Int!
+export FILE_OP_SEEK Int := 7
+
+export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
+	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)
+}
 
 export extern fn msstd_fs_file_stat_raw(file NativeFile) NativeStat!
 
@@ -62,11 +66,21 @@ export extern fn msstd_fs_watch_native(
 	path String, recursive Bool, max_events UInt?, overflow String
 ) RawWatcher!
 
-export extern fn msstd_fs_canonicalize(path Bytes) Bytes!
+// The text a path resolves to: `which` is PATH_REALPATH or PATH_READLINK.
+extern fn msstd_fs_path_text(path Bytes, which Int) Bytes!
+
+export PATH_REALPATH Int := 0
+export PATH_READLINK Int := 1
+
+export fn fs_canonicalize(path &Bytes) Bytes! {
+	return msstd_fs_path_text(path, PATH_REALPATH)
+}
 
 export extern fn msstd_fs_read_file(path String, max_bytes UInt?) Bytes!
 
-export extern fn msstd_fs_read_link(path Bytes) Bytes!
+export fn fs_read_link(path &Bytes) Bytes! {
+	return msstd_fs_path_text(path, PATH_READLINK)
+}
 
 export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void!
 

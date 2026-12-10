@@ -12,7 +12,7 @@ type Holder {
 	big &Big
 }
 
-fn all(hold bigs List[Big]) List[&Big] {
+fn all(hold bigs &List[Big]) List[&Big] {
 	var out List[&Big] = []
 	for big in bigs {
 		out.append(big)
@@ -20,23 +20,23 @@ fn all(hold bigs List[Big]) List[&Big] {
 	return out
 }
 
-fn ends(hold bigs List[Big], want Bool) List[&Big] {
+fn ends(hold bigs &List[Big], want Bool) List[&Big] {
 	if not want {
 		return []
 	}
 	return [bigs[0], bigs[bigs.length() - 1]]
 }
 
-fn wrap(hold big Big) Holder {
+fn wrap(hold big &Big) Holder {
 	holder := Holder(big)
 	return holder
 }
 
-fn add(var out List[&Big], hold big Big) Void {
+fn add(var out List[&Big], hold big &Big) Void {
 	out.append(big)
 }
 
-fn names(bigs List[&Big]) String {
+fn names(bigs &List[&Big]) String {
 	return bigs.map(big => big.name.clone()).join("")
 }
 

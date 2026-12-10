@@ -36,7 +36,7 @@ fn make_input(n UInt) List[UInt] {
 
 // Tokens: a literal is one byte (0..255); a match is two entries, 256 + length then
 // distance.
-fn compress(data List[UInt]) List[UInt] {
+fn compress(data &List[UInt]) List[UInt] {
 	var head List[UInt] = []
 	i_end UInt := 65536
 	for i in 0..i_end {
@@ -82,7 +82,7 @@ fn compress(data List[UInt]) List[UInt] {
 	return out
 }
 
-fn decompress(tokens List[UInt], size UInt) List[UInt] {
+fn decompress(tokens &List[UInt], size UInt) List[UInt] {
 	var out = List[UInt]()
 	var i UInt = 0
 

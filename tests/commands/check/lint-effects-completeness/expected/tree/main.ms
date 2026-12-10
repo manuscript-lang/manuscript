@@ -16,12 +16,12 @@ type Loud {
 	n Int
 }
 
-fn Loud.equals(other Loud) Bool {
+fn Loud.equals(other &Loud) Bool {
 	print("eq")
 	return self.n == other.n
 }
 
-fn compare_loud(a Loud, b Loud) Bool {
+fn compare_loud(a &Loud, b &Loud) Bool {
 	return a == b
 }
 

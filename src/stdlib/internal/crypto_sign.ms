@@ -77,7 +77,7 @@ export PAD_PSS := 6
 RSA_PSS_SALTLEN_DIGEST := -1
 
 // The signature of `data` under `key`, which stays the caller's.
-export fn digest_sign(key Ptr[EvpPkey], spec SignSpec, data Bytes) Bytes! {
+export fn digest_sign(key Ptr[EvpPkey], spec &SignSpec, data &Bytes) Bytes! {
 	max_sig := count_of(EVP_PKEY_get_size(key).to_int())
 	ctx := EVP_MD_CTX_new()
 
@@ -103,7 +103,7 @@ export fn digest_sign(key Ptr[EvpPkey], spec SignSpec, data Bytes) Bytes! {
 }
 
 // Whether `signature` signs `data` under `key`, which stays the caller's.
-export fn digest_verify(key Ptr[EvpPkey], spec SignSpec, data, signature Bytes) Bool {
+export fn digest_verify(key Ptr[EvpPkey], spec &SignSpec, data, signature &Bytes) Bool {
 	ctx := EVP_MD_CTX_new()
 	if ctx == null { return false }
 
@@ -122,7 +122,7 @@ export fn digest_verify(key Ptr[EvpPkey], spec SignSpec, data, signature Bytes) 
 
 // Sets the RSA padding of `pctx`, and for PSS a digest-length salt and MGF1 with the
 // message digest.
-fn configure(pctx Ptr[EvpPkeyCtx]?, spec SignSpec) Bool {
+fn configure(pctx Ptr[EvpPkeyCtx]?, spec &SignSpec) Bool {
 	if spec.pad == PAD_NONE { return true }
 	if pctx == null { return false }
 	if EVP_PKEY_CTX_set_rsa_padding(pctx, to_cint(spec.pad)) != 1 { return false }
@@ -140,7 +140,7 @@ fn configure(pctx Ptr[EvpPkeyCtx]?, spec SignSpec) Bool {
 
 EVP_PKEY_ED25519 := 1087
 
-export fn crypto_sign(seed, data Bytes) Bytes! {
+export fn crypto_sign(seed, data &Bytes) Bytes! {
 	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
@@ -153,7 +153,7 @@ export fn crypto_sign(seed, data Bytes) Bytes! {
 	return out
 }
 
-export fn crypto_public_key(seed Bytes) Bytes! {
+export fn crypto_public_key(seed &Bytes) Bytes! {
 	if seed.length() != 32 { return error(invalid_input()) }
 
 	key := EVP_PKEY_new_raw_private_key(
@@ -170,7 +170,7 @@ export fn crypto_public_key(seed Bytes) Bytes! {
 	return ok(memory_prefix(public, n))
 }
 
-export fn crypto_verify(key, data, signature Bytes) Bool {
+export fn crypto_verify(key, data, signature &Bytes) Bool {
 	if key.length() != 32 or signature.length() != 64 { return false }
 
 	pkey := EVP_PKEY_new_raw_public_key(

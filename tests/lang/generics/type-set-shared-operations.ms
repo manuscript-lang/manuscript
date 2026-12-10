@@ -5,7 +5,7 @@ import stdout from "@std/io/io.ms"
 
 type Whole = Int | Int8 | UInt16
 
-fn halfway[T Whole](low, high T) Float {
+fn halfway[T Whole](low, high &T) Float {
 	return (low.to_float() + high.to_float()) / 2.0
 }
 

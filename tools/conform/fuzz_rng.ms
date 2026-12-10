@@ -50,7 +50,7 @@ export fn chance(var rng Rng, percent Int) Bool {
 	return below(rng, 100) < percent
 }
 
-export fn pick(var rng Rng, items List[String]) String {
+export fn pick(var rng Rng, items &List[String]) String {
 	return items[index_below(rng, items.length())].clone()
 }
 

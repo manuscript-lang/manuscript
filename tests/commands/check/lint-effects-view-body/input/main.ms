@@ -5,7 +5,7 @@ import (
 	collect from "@std/io/streams.ms",
 )
 
-fn gather(move input ReadStream[Bytes]) List[String]! {
+fn gather(input ReadStream[Bytes]) List[String]! {
 	return collect(lines(input, null), null)
 }
 

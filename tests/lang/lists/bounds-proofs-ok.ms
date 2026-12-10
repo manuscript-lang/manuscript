@@ -3,7 +3,7 @@
 // conform: origin=range pass: relational bounds proofs
 import stdout from "@std/io/io.ms"
 
-fn next_sum(a List[Int]) Int {
+fn next_sum(a &List[Int]) Int {
 	var t = 0
 	for i in 0..a.length() {
 		if i + 1 < a.length() { t += a[i + 1] }
@@ -11,7 +11,7 @@ fn next_sum(a List[Int]) Int {
 	return t
 }
 
-fn mirror(a List[Int]) Int {
+fn mirror(a &List[Int]) Int {
 	var b = a.clone()
 
 	for i in 0..b.length() / 2 {
@@ -24,7 +24,7 @@ fn mirror(a List[Int]) Int {
 	return b[0] * 100 + b[b.length() - 1]
 }
 
-fn stride(a List[Int]) Int {
+fn stride(a &List[Int]) Int {
 	var t = 0
 	for i in 0..a.length() / 3 {
 		t = t + a[i * 3] + a[i * 3 + 2]
@@ -32,7 +32,7 @@ fn stride(a List[Int]) Int {
 	return t
 }
 
-fn search(a List[Int], want Int) UInt? {
+fn search(a &List[Int], want Int) UInt? {
 	var lo UInt = 0
 	var hi = a.length()
 
@@ -52,7 +52,7 @@ fn search(a List[Int], want Int) UInt? {
 	return null
 }
 
-fn nested(g List[List[Int]]) Int {
+fn nested(g &List[List[Int]]) Int {
 	var t = 0
 	for i in 0..g.length() {
 		for j in 0..g[i].length() {
@@ -67,7 +67,7 @@ fn found(at UInt?) String {
 	return f"{at}"
 }
 
-fn checked(a List[Int], i UInt) Int {
+fn checked(a &List[Int], i UInt) Int {
 	return a.get_or(index: i, -1)
 }
 

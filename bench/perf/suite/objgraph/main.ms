@@ -71,7 +71,7 @@ fn make(depth Int) Tree {
 	return Tree.Branch(make(depth - 1), make(depth - 1))
 }
 
-fn count(t Tree) Int {
+fn count(t &Tree) Int {
 	match t {
 		Leaf => return 1
 		Branch(l, r) => return 1 + count(l) + count(r)
@@ -83,7 +83,7 @@ type Link {
 	next Link?
 }
 
-fn sum(l Link?) Int {
+fn sum(l &Link?) Int {
 	x := l
 	if x != null { return x.value + sum(x.next) }
 

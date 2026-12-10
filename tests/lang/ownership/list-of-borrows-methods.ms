@@ -8,11 +8,11 @@ type Big {
 	size Int
 }
 
-fn Big.compare(other Big) Int {
+fn Big.compare(other &Big) Int {
 	return self.size.compare(other.size)
 }
 
-fn total(sizes List[Int]) Int {
+fn total(sizes &List[Int]) Int {
 	return sizes.sum()
 }
 

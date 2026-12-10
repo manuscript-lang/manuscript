@@ -58,7 +58,7 @@ RANGE_STATE_BUDGET Int := 250000
 
 // Locals referenced by a `MOP_BRIF` comparison in `f` (used to prioritize tracked
 // locals when `blocks * locals` exceeds `RANGE_STATE_BUDGET`).
-fn collect_branch_locals(f MirFunc) List[Bool] {
+fn collect_branch_locals(f &MirFunc) List[Bool] {
 	nlocs := f.local_types.length()
 	var in_cmp = [false].repeated(nlocs)
 
@@ -93,7 +93,7 @@ fn collect_branch_locals(f MirFunc) List[Bool] {
 // taken, that are not `var` parameters, and that are actually loaded without a
 // preceding store in the same block (within-block-only locals never read block-entry
 // states and are tracked locally in `run_block`).
-fn build_frame(f MirFunc) Frame {
+fn build_frame(f &MirFunc) Frame {
 	nlocs := f.local_types.length()
 	var addr_taken = (0..nlocs).map(
 		li => (
@@ -180,7 +180,7 @@ fn build_frame(f MirFunc) Frame {
 
 // Runs block `b` on state `st`, recording each instruction's interval in `vals`.
 fn run_block(
-	f MirFunc, b Int, fr Frame, var st, vals List[Interval], var proven List[Bool]
+	f &MirFunc, b Int, fr &Frame, var st, vals List[Interval], var proven List[Bool]
 ) Void {
 	var local_st = Map[Int, Interval]()
 
@@ -248,7 +248,7 @@ fn run_block(
 // with the compare and nothing in `b` may store to the local after it, or the load no
 // longer names the local at the branch.
 fn refine_load(
-	f MirFunc, b Int, fr Frame, load Int, op UInt8, is_then Bool, other Interval,
+	f &MirFunc, b Int, fr &Frame, load Int, op UInt8, is_then Bool, other &Interval,
 	var out List[Interval]
 ) Bool {
 	if f.ops[load] != MOP_LOCAL_LOAD or fr.blk_of[load] != b { return true }
@@ -280,7 +280,9 @@ fn refine_load(
 }
 
 // The state on the edge from block `b` to `s`, or null when the branch cannot go there.
-fn edge_state(f MirFunc, b, s Int, fr Frame, st, vals List[Interval]) List[Interval]? {
+fn edge_state(
+	f &MirFunc, b, s Int, fr &Frame, st, vals &List[Interval]
+) List[Interval]? {
 	var out = st.clone()
 	term := f.blocks[b].term
 	if term == MIR_NONE or f.ops[term.to_int()] != MOP_BRIF { return out }
@@ -315,7 +317,7 @@ fn edge_state(f MirFunc, b, s Int, fr Frame, st, vals List[Interval]) List[Inter
 }
 
 // The join of two states; a side that is empty (nothing has arrived) adds nothing.
-fn join_states(a, b List[Interval]) List[Interval] {
+fn join_states(a, b &List[Interval]) List[Interval] {
 	if a.is_empty() { return b.clone() }
 	if b.is_empty() { return a.clone() }
 
@@ -324,7 +326,7 @@ fn join_states(a, b List[Interval]) List[Interval] {
 
 // `joined` against `old`: a bound that moved goes to infinity, so a loop that keeps
 // growing a value reaches a fixed state in two steps.
-fn widen_state(old, joined List[Interval]) List[Interval] {
+fn widen_state(old, joined &List[Interval]) List[Interval] {
 	return (0..old.length()).map(
 		t => Interval(
 			if joined[t].lo < old[t].lo { INT64_MIN } else { joined[t].lo },
@@ -339,7 +341,7 @@ fn widen_state(old, joined List[Interval]) List[Interval] {
 // widened, so a bound grown by this loop's body goes to infinity but one passed down
 // from an outer loop does not. The caps for the block then apply.
 fn merge_into(
-	var sol Solved, s Int, edge List[Interval], retreating Bool, caps List[Cap]
+	var sol Solved, s Int, edge &List[Interval], retreating Bool, caps &List[Cap]
 ) Bool {
 	if retreating {
 		// Against what the block already holds, so a value that only passes through
@@ -374,7 +376,7 @@ fn merge_into(
 }
 
 // The fixpoint of the analysis, with `caps` applied at the loop heads they name.
-fn solve(f MirFunc, cfg Cfg, fr Frame, caps List[List[Cap]]) Solved {
+fn solve(f &MirFunc, cfg &Cfg, fr &Frame, caps &List[List[Cap]]) Solved {
 	nb := f.blocks.length()
 	var sol = Solved(
 		entry: (0..nb).map(_i => List[Interval]()),
@@ -420,7 +422,7 @@ fn solve(f MirFunc, cfg Cfg, fr Frame, caps List[List[Cap]]) Solved {
 }
 
 // Rewrites each checked operation whose operands cannot make it overflow.
-fn rewrite(var f MirFunc, vals List[Interval]) Void {
+fn rewrite(var f MirFunc, vals &List[Interval]) Void {
 	for blk in f.blocks {
 		for id in blk.insts {
 			ii := id.to_int()
@@ -448,11 +450,11 @@ fn rewrite(var f MirFunc, vals List[Interval]) Void {
 // A read the facts prove in range posts no fault, so the test the lowering put after it
 // (`v = list.get; u = unwinding; brif u, exit, cont`) can go when nothing else before
 // it left the byte set.
-fn clear_proven_tests(var f MirFunc, uw Unwind, proven List[Bool]) Void {
+fn clear_proven_tests(var f MirFunc, uw &Unwind, proven &List[Bool]) Void {
 	if proven.contains(true) { void prune_unwind_tests_with(f, uw, proven) }
 }
 
-fn has_checked_int_arith(f MirFunc) Bool {
+fn has_checked_int_arith(f &MirFunc) Bool {
 	for blk in f.blocks {
 		for id in blk.insts {
 			ii := id.to_int()
@@ -468,7 +470,7 @@ fn has_checked_int_arith(f MirFunc) Bool {
 	return false
 }
 
-export fn range_elide_func(var f MirFunc, uw Unwind) Void {
+export fn range_elide_func(var f MirFunc, uw &Unwind) Void {
 	if f.is_extern or f.blocks.is_empty() { return }
 
 	fr := build_frame(f)

@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_contains, expect_equal, expect_fault from "@std/test/test.ms"
 
-fn at(xs List[Int], i UInt) Int {
+fn at(xs &List[Int], i UInt) Int {
 	return xs[i]
 }
 

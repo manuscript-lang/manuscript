@@ -12,7 +12,7 @@ type Tagged {
 	labels Map[String, String] = Map[String, String]()
 }
 
-fn fail(text String) Int! {
+fn fail(text &String) Int! {
 	return error(Error(text.clone(), kind: "EBAD", details: {"at": "here"}))
 }
 

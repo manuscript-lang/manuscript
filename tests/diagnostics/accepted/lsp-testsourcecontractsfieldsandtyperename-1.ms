@@ -13,7 +13,7 @@ fn Box.read() String {
 	return self.label.clone()
 }
 
-fn message(value Reader) String {
+fn message(value &Reader) String {
 	return value.read()
 }
 

@@ -43,11 +43,11 @@ type Armor {
 	in_headers Bool
 }
 
-fn opens_block(line String) Bool {
+fn opens_block(line &String) Bool {
 	return line.starts_with(BEGIN) and line.ends_with(DASHES) and line.length() >= 16
 }
 
-fn open_armor(line String) Armor {
+fn open_armor(line &String) Armor {
 	return Armor(
 		label: line.view(BEGIN.length(), line.length() - DASHES.length()).clone(),
 		body: "", headers: Map[String, String](), in_headers: true
@@ -56,7 +56,7 @@ fn open_armor(line String) Armor {
 
 // Adds a line inside a block: a `Name: value` header while headers are allowed, else
 // body.
-fn add_line(var armor Armor, line String) Void {
+fn add_line(var armor Armor, line &String) Void {
 	if armor.in_headers and line.contains(":") {
 		at := line.index_of(":") or 0
 		armor.headers.add(
@@ -71,7 +71,7 @@ fn add_line(var armor Armor, line String) Void {
 }
 
 // The block that the `END` line `line` closes.
-fn close_block(armor Armor, line String) PemBlock! {
+fn close_block(armor &Armor, line &String) PemBlock! {
 	closing := line.view(END.length(), line.length())
 	if closing != f"{armor.label}{DASHES}" { return error(bad_armor()) }
 
@@ -86,7 +86,7 @@ fn close_block(armor Armor, line String) PemBlock! {
 // Parses every PEM block in `text`. Text outside blocks is ignored, and a text without
 // blocks gives an empty list. Mismatched, nested or unterminated armor, or a body that
 // is not valid Base64, returns an `Error` with kind `EBADMSG`.
-export fn parse(text String) List[PemBlock]! {
+export fn parse(text &String) List[PemBlock]! {
 	var blocks = List[PemBlock]()
 	var open = false
 	var armor = Armor(
@@ -120,7 +120,7 @@ export fn parse(text String) List[PemBlock]! {
 
 // Encodes one block with headers first, then the body in 64-character base64 lines,
 // ending with a newline.
-export fn encode_block(block PemBlock) String {
+export fn encode_block(block &PemBlock) String {
 	body := base64_encode(block.data)
 	var out = ""
 	out.reserve(body.length() + body.length() / 64 + block.label.length() * 2 + 40)
@@ -148,7 +148,7 @@ export fn encode_block(block PemBlock) String {
 }
 
 // Encodes blocks in order into one PEM text; the result parses back to equal blocks.
-export fn encode_all(blocks List[PemBlock]) String {
+export fn encode_all(blocks &List[PemBlock]) String {
 	var out = ""
 	for block in blocks {
 		out += encode_block(block)

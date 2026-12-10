@@ -13,7 +13,7 @@ type Six {
 	a, b, c, d, e, f Door
 }
 
-fn take_five(move s Six) List[Door] {
+fn take_five(s Six) List[Door] {
 	var xs List[Door] = []
 	xs.append(s.a)
 	xs.append(s.b)

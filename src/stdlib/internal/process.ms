@@ -69,12 +69,12 @@ fn einval[T]() T! {
 	return error(invalid_input())
 }
 
-fn has_nul(s String) Bool {
+fn has_nul(s &String) Bool {
 	return s.contains("\u{0}")
 }
 
 // Whether any of `items` holds a NUL byte.
-fn any_nul(items List[String]) Bool {
+fn any_nul(items &List[String]) Bool {
 	for item in items {
 		if has_nul(item) { return true }
 	}
@@ -83,7 +83,7 @@ fn any_nul(items List[String]) Bool {
 
 // Whether the environment names and values pair up and are usable: a name is nonempty,
 // has no `=`, and neither names nor values hold a NUL byte.
-fn env_valid(names, values List[String]) Bool {
+fn env_valid(names, values &List[String]) Bool {
 	if names.length() != values.length() { return false }
 
 	for name in names {
@@ -93,8 +93,8 @@ fn env_valid(names, values List[String]) Bool {
 }
 
 fn command_inputs_valid(
-	program String, arguments List[String], cwd String?, env_names,
-	env_values List[String]
+	program &String, arguments &List[String], cwd &String?, env_names,
+	env_values &List[String]
 ) Bool {
 	if program.is_empty() or has_nul(program) or any_nul(arguments) { return false }
 	if not env_valid(env_names, env_values) { return false }
@@ -104,7 +104,7 @@ fn command_inputs_valid(
 }
 
 // The `NAME=value` pairs of the inherited environment that `names` do not override.
-fn inherited_pairs(names List[String]) List[String] {
+fn inherited_pairs(names &List[String]) List[String] {
 	var pairs List[String] = []
 	win := msstd_system_os() == 2
 	var overridden = Map[String, Bool]()
@@ -125,7 +125,7 @@ fn inherited_pairs(names List[String]) List[String] {
 	return pairs
 }
 
-fn build_command_env(names, values List[String], inherit Bool) List[String] {
+fn build_command_env(names, values &List[String], inherit Bool) List[String] {
 	var pairs List[String] = if inherit { inherited_pairs(names) } else { [] }
 	for i in 0..names.length() {
 		pairs.append(f"{names[i]}={values[i]}")
@@ -133,7 +133,7 @@ fn build_command_env(names, values List[String], inherit Bool) List[String] {
 	return pairs
 }
 
-fn enrich_start_error[T](move res T!, program String, cwd String?) T! {
+fn enrich_start_error[T](res T!, program &String, cwd &String?) T! {
 	if res.is_ok() { return res }
 
 	err := res.err()
@@ -161,19 +161,19 @@ export type CommandSpec {
 
 // The environment of `spec` as `NAME=value` pairs on top of the inherited one, or an
 // empty list when `spec` sets none.
-fn spec_env(spec CommandSpec) List[String] {
+fn spec_env(spec &CommandSpec) List[String] {
 	if spec.env_names.is_empty() { return List[String]() }
 	return build_command_env(spec.env_names, spec.env_values, true)
 }
 
-fn spec_valid(spec CommandSpec) Bool {
+fn spec_valid(spec &CommandSpec) Bool {
 	return command_inputs_valid(
 		spec.program, spec.arguments, spec.cwd, spec.env_names, spec.env_values
 	)
 }
 
 export fn msstd_process_command_run(
-	spec CommandSpec, input Bytes, max_output_bytes UInt?, timeout Duration?
+	spec &CommandSpec, input &Bytes, max_output_bytes UInt?, timeout &Duration?
 ) CommandOutput! {
 	if not spec_valid(spec) { return einval() }
 
@@ -197,7 +197,7 @@ export fn msstd_process_command_run(
 }
 
 export fn msstd_process_command_spawn(
-	spec CommandSpec, stdin, stdout, stderr Stdio
+	spec &CommandSpec, stdin, stdout, stderr Stdio
 ) Subprocess! {
 	if not spec_valid(spec) { return einval() }
 	return enrich_start_error(
@@ -212,17 +212,31 @@ export fn msstd_process_command_spawn(
 
 // The runtime stream-table id of the child's pipe: 0 stdin, 1 stdout, 2 stderr; -1 when
 // there is no pipe.
-export extern fn msstd_process_subprocess_stream_id(
-	handle NativeSubprocess, which Int
-) Int
+export fn msstd_process_subprocess_stream_id(handle &NativeSubprocess, which Int) Int {
+	return msstd_process_subprocess_get(handle, which)
+}
+
+// A property of the child: `which` is 0, 1 or 2 for a stream id (taken from the child,
+// so ask once), SUBPROCESS_PID, or SUBPROCESS_MAX_RESIDENT (0 until the child has
+// exited).
+extern fn msstd_process_subprocess_get(handle NativeSubprocess, which Int) Int
+
+export SUBPROCESS_PID Int := 3
+export SUBPROCESS_MAX_RESIDENT Int := 4
 
 export extern fn msstd_process_subprocess_wait(
 	handle NativeSubprocess, timeout Duration?
 ) Int!
 
-export extern fn msstd_process_subprocess_max_resident(handle NativeSubprocess) UInt
+export fn msstd_process_subprocess_max_resident(handle &NativeSubprocess) UInt {
+	return (
+		msstd_process_subprocess_get(handle, SUBPROCESS_MAX_RESIDENT).to_uint64() or 0
+	)
+}
 
-export extern fn msstd_process_subprocess_pid(handle NativeSubprocess) Int
+export fn msstd_process_subprocess_pid(handle &NativeSubprocess) Int {
+	return msstd_process_subprocess_get(handle, SUBPROCESS_PID)
+}
 
 export extern fn msstd_process_subprocess_signal(
 	handle NativeSubprocess, signal Int
@@ -238,7 +252,7 @@ export fn msstd_process_cpu_usage() CpuUsage! {
 	))
 }
 
-fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op String) List[UInt]! {
+fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op &String) List[UInt]! {
 	if rc != 0 {
 		if raw != null { ms_free(raw) }
 		msstd_uv_fail(rc.to_int(), op, "")?
@@ -257,7 +271,7 @@ export fn msstd_process_groups() List[UInt]! {
 	return sys_groups()
 }
 
-fn msstd_process_user_groups(username String) List[UInt]! {
+fn msstd_process_user_groups(username &String) List[UInt]! {
 	if username.is_empty() or has_nul(username) { return einval() }
 
 	cname := c_str(username)?
@@ -276,7 +290,7 @@ fn msstd_process_user_groups(username String) List[UInt]! {
 	return finish_groups(rc, raw, count, "getgrouplist")
 }
 
-export fn msstd_process_initialize_groups(username String, gid UInt) Void! {
+export fn msstd_process_initialize_groups(username &String, gid UInt) Void! {
 	if gid > 2147483647 { return einval() }
 
 	found := msstd_process_user_groups(username)?
@@ -304,7 +318,7 @@ export extern fn msstd_process_send_signal(pid, signal Int) Void!
 
 export extern fn msstd_process_kill(pid, signal Int) Void!
 
-export fn msstd_process_set_groups(groups List[UInt]) Void! {
+export fn msstd_process_set_groups(groups &List[UInt]) Void! {
 	for g in groups {
 		if g > 2147483647 { return einval() }
 	}
@@ -316,7 +330,7 @@ export fn msstd_process_set_identity(kind Int, id UInt) Void! {
 	return sys_set_identity(kind, id.to_uint32() or 0)
 }
 
-export fn msstd_process_set_title(title String) Void! {
+export fn msstd_process_set_title(title &String) Void! {
 	if has_nul(title) or title.contains("\n") { return einval() }
 
 	ctitle := c_str(title)?
@@ -362,7 +376,7 @@ export fn msstd_system_set_priority(pid, priority Int) Void! {
 }
 
 export fn msstd_process_replace(
-	program String, arguments, env_names, env_values List[String]
+	program &String, arguments, env_names, env_values &List[String]
 ) Void! {
 	if msstd_system_os() == 2 {
 		return msstd_process_replace_raw(program, arguments, List[String]())

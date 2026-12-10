@@ -6,7 +6,7 @@ import (
 	open from "@std/os/fs.ms",
 )
 
-fn notes_reader(move path String) fn() Bytes! {
+fn notes_reader(path String) fn() Bytes! {
 	return () => {
 		file := open(path: path)?
 		return file.read_file(max_bytes: 1048576)

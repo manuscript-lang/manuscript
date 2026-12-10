@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn pick(first, second, third String?) String {
+fn pick(first, second, third &String?) String {
 	return (first or second or third or "fallback").clone()
 }
 

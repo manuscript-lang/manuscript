@@ -15,7 +15,7 @@ fn make() Out {
 	return Out(n: 1)
 }
 
-fn read(o Out) Int! {
+fn read(o &Out) Int! {
 	return ok(o.n)
 }
 

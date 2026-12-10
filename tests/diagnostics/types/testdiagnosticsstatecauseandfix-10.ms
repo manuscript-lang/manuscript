@@ -1,7 +1,7 @@
 // conform: tags=diagnostics,formatter,generics,tier-core
 // conform: phase=check,parse
 // conform: origin=pkg/checker/hints_test.go:29 TestDiagnosticsStateCauseAndFix
-fn g[T](x T) Int {
+fn g[T](x &T) Int {
 	return 0
 }
 

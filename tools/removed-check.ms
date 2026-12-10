@@ -25,7 +25,7 @@ import (
 )
 
 // The text after `// <key>: ` on a header line, or empty.
-fn header(source, key String) String {
+fn header(source, key &String) String {
 	prefix := f"// {key}: "
 	for line in source.lines() {
 		if line.starts_with(prefix) {
@@ -36,7 +36,7 @@ fn header(source, key String) String {
 }
 
 // The snippet without its header lines, so a header cannot satisfy a text check.
-fn body(source String) String {
+fn body(source &String) String {
 	var kept = List[String]()
 
 	for line in source.lines() {
@@ -55,7 +55,7 @@ fn body(source String) String {
 
 // The problem with `--fix` on a removed spelling: it must rewrite `old` to `fixed`.
 // Empty when it does.
-fn fix_problem(ms, name, source, old, fixed String) String {
+fn fix_problem(ms, name, source, old, fixed &String) String {
 	scratch := temporary("ms-removed-").get()
 	copy := f"{scratch.path()}/snippet.ms"
 	void write_file(copy.clone(), body(source), replace: true).wait().get()
@@ -72,7 +72,7 @@ fn fix_problem(ms, name, source, old, fixed String) String {
 
 // The problem with one removed-spelling fixture, or empty when it is right: the file
 // must not check, its error must name the replacement, and its fix must apply.
-fn problem(ms, name, path, source String) String {
+fn problem(ms, name, path, source &String) String {
 	old := header(source, "removed")
 	want := header(source, "use")
 	fixed := header(source, "fix")

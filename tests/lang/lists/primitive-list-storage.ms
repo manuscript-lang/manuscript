@@ -6,12 +6,12 @@ import (
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
-fn append_value[T Clonable](var values List[T], value T) List[T] {
+fn append_value[T Clonable](var values List[T], value &T) List[T] {
 	values.append(value)
 	return values.clone()
 }
 
-fn forwarded[T Clonable](values List[T]) List[T] {
+fn forwarded[T Clonable](values &List[T]) List[T] {
 	return values.clone()
 }
 

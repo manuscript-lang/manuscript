@@ -169,7 +169,7 @@ CONSTRUCTS := [
 ]
 
 // The `index`th `|`-separated field of a table row, trimmed.
-fn field_of(row String, index Int) String {
+fn field_of(row &String, index Int) String {
 	return row.split("|")[index].trim().clone()
 }
 
@@ -183,7 +183,7 @@ fn constructs() List[Construct] {
 }
 
 // The program for `construct` applied to `shape`.
-fn program(shape Shape, construct Construct) String {
+fn program(shape &Shape, construct &Construct) String {
 	see := "fn see(x @TY@) Void { return }\n\nfn see_all(xs List[@TY@]) Void { return }\n\nfn seeok(x @TY@) Void! { return ok() }\n\nfn see_marker(m Marker) Void { return }\n\nfn fail_int() Int! { return error(Error(\"x\")) }\n"
 	m1 := shape.make.replace("@ID@", "1")
 	m2 := shape.make.replace("@ID@", "2")
@@ -193,7 +193,7 @@ fn program(shape Shape, construct Construct) String {
 }
 
 // How many times `prefix` + `id` appears as a line.
-fn count(lines List[String], prefix String) Map[String, Int] {
+fn count(lines &List[String], prefix &String) Map[String, Int] {
 	var counts = Map[String, Int]()
 
 	for line in lines {
@@ -221,7 +221,7 @@ type Tally {
 
 // The tally of one combination the checker rejected; a program that does not parse is
 // this tool's bug.
-fn rejection_of(why, name String, show Bool, filter String) Tally {
+fn rejection_of(why, name &String, show Bool, filter &String) Tally {
 	var tally = Tally(0, 1, 0, [])
 
 	if why.contains(": parse:") {
@@ -235,7 +235,7 @@ fn rejection_of(why, name String, show Bool, filter String) Tally {
 }
 
 // Whether every resource made was closed exactly once.
-fn closed_once(lines List[String]) Bool {
+fn closed_once(lines &List[String]) Bool {
 	made := count(lines, "made-")
 	closed := count(lines, "closed-")
 	if closed.length() != made.length() { return false }
@@ -250,7 +250,7 @@ fn closed_once(lines List[String]) Bool {
 }
 
 // The tally of the accepted program run in one build type.
-fn build_tally(ms, name, file, build String) Tally {
+fn build_tally(ms, name, file, build &String) Tally {
 	var tally = Tally(1, 0, 0, [])
 	ran := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait()
 
@@ -293,7 +293,7 @@ fn build_tally(ms, name, file, build String) Tally {
 }
 
 // Adds `other` to `tally`.
-fn add(var tally Tally, other Tally) Void {
+fn add(var tally Tally, other &Tally) Void {
 	tally.checked += other.checked
 	tally.rejected += other.rejected
 	tally.failures += other.failures
@@ -302,7 +302,7 @@ fn add(var tally Tally, other Tally) Void {
 
 // Runs one combination: `ms check`, then the program in Debug and Release. Independent
 // of every other combination, so the matrix runs them concurrently.
-fn verify(ms, scratch String, cell Cell, show Bool, filter String) Tally {
+fn verify(ms, scratch &String, cell &Cell, show Bool, filter &String) Tally {
 	name := cell.name.clone()
 	file := f"{scratch}/{name}.ms"
 	void write_file(file, program(cell.shape.clone(), cell.construct.clone())).wait().get()
@@ -320,7 +320,7 @@ fn verify(ms, scratch String, cell Cell, show Bool, filter String) Tally {
 }
 
 // The combinations of shapes and constructs whose name contains `filter`.
-fn cells_of(filter String) List[Cell] {
+fn cells_of(filter &String) List[Cell] {
 	var cells List[Cell] = []
 
 	for shape in shapes() {

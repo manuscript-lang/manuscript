@@ -19,7 +19,7 @@ type Box {
 	o Opt[Int]
 }
 
-fn pick[T Clonable](o Opt[T], d T) T {
+fn pick[T Clonable](o &Opt[T], d &T) T {
 	return match o {
 		Opt.Has(v) => v.clone()
 		Opt.None => d.clone()
@@ -38,11 +38,11 @@ type Pair[A, B] {
 	b B
 }
 
-fn lift[T](xs List[Opt[T]]) UInt {
+fn lift[T](xs &List[Opt[T]]) UInt {
 	return xs.length()
 }
 
-fn both[A, B](e Either[A, B], a A, b B) Int {
+fn both[A, B](e &Either[A, B], a &A, b &B) Int {
 	return 7
 }
 

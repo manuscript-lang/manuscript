@@ -7,7 +7,7 @@ type Config {
 	limit UInt?
 }
 
-fn find(name String, limit UInt?, tag String?) UInt {
+fn find(name &String, limit UInt?, tag &String?) UInt {
 	l := limit
 	if l != null { return l }
 

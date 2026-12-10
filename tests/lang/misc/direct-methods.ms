@@ -30,11 +30,11 @@ fn Shape.bump(by Int) Int {
 	}
 }
 
-fn through_view(b Bumper, by Int) Int {
+fn through_view(b &Bumper, by Int) Int {
 	return b.bump(by)
 }
 
-fn guarded(c Counter, by Int) Int {
+fn guarded(c &Counter, by Int) Int {
 	if by < 0 { return 0 }
 	return c.bump(by)
 }
@@ -88,19 +88,19 @@ fn Chain.step(n Int) Int! {
 	return ok((self.parser.parse(n)?) + 1)
 }
 
-fn code(r Int!) Int {
+fn code(r &Int!) Int {
 	return r.clone().get_or(-1)
 }
 
-fn run_direct(chain Chain, n Int) Int {
+fn run_direct(chain &Chain, n Int) Int {
 	return code(chain.step(n))
 }
 
-fn run_view(chain Chain, n Int) Int {
+fn run_view(chain &Chain, n Int) Int {
 	return code(chain.step(n))
 }
 
-fn run_bound(chain Chain, n Int) Int {
+fn run_bound(chain &Chain, n Int) Int {
 	callback := chain.step
 	return code(callback(n))
 }

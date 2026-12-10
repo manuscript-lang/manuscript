@@ -20,7 +20,7 @@ import (
 	operands_of from "./operands.ms",
 )
 
-export fn verify_mir(module MirModule) List[String] {
+export fn verify_mir(module &MirModule) List[String] {
 	var errors = List[String]()
 	fn_count := module.funcs.length()
 
@@ -115,7 +115,7 @@ export fn verify_mir(module MirModule) List[String] {
 	return errors
 }
 
-fn dominates(idom List[Int], a, b Int) Bool {
+fn dominates(idom &List[Int], a, b Int) Bool {
 	var cur = b
 
 	while cur != a {
@@ -129,7 +129,7 @@ fn dominates(idom List[Int], a, b Int) Bool {
 
 // Block parameters come first, each edge passes what its target takes, and every value
 // is defined where it dominates its uses.
-fn verify_ssa(f MirFunc, var errors List[String]) Void {
+fn verify_ssa(f &MirFunc, var errors List[String]) Void {
 	n := f.blocks.length()
 	idom := build_cfg(f).idom
 	var def_blk = [-1].repeated(f.ops.length())
@@ -217,7 +217,7 @@ fn verify_ssa(f MirFunc, var errors List[String]) Void {
 }
 
 fn check_def(
-	f MirFunc, idom, def_blk, def_pos List[Int], b, pos Int, user, v UInt32,
+	f &MirFunc, idom, def_blk, def_pos &List[Int], b, pos Int, user, v UInt32,
 	var errors List[String]
 ) Void {
 	if v == MIR_NONE or v.to_int() >= def_blk.length() { return }

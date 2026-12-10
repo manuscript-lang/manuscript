@@ -6,7 +6,7 @@ type Node {
 	left Node?
 }
 
-fn find(node Node?, key Int) Bool {
+fn find(node &Node?, key Int) Bool {
 	return (node != null) and key > 0
 }
 // expect-exit: 0

@@ -7,11 +7,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr, bytes_ptr, list_ptr from "@std/c.ms",
 
+	conn_unadmit,
 	ms_serve_ptr_to_int,
 	ms_serve_rt_call_handler,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_set,
-	ms_serve_rt_conn_unadmit,
 	msrt_serve_slot_swap,
 	msstd_serve_rt_conn_unread from "@std/internal/http.ms",
 	H1_BODY_LENGTH,
@@ -58,7 +58,7 @@ fn try_result(state Int, stay Bool) H1TryResult {
 // Answers a request that cannot be served and closes the connection after the reply.
 // `consume_n` bytes of the request are dropped first.
 fn reject_h1_unread(
-	ex_ptr Ptr[ServeEx], consume_n UInt, status Int, reason String
+	ex_ptr Ptr[ServeEx], consume_n UInt, status Int, reason &String
 ) H1TryResult {
 	rt_conn := ex_ptr.read().rt_conn
 	if rt_conn != null and consume_n > 0 {
@@ -77,14 +77,14 @@ type H1Head {
 	length UInt
 }
 
-fn refuse_head(status Int, move reason String) H1Head {
+fn refuse_head(status Int, reason String) H1Head {
 	return H1Head(
 		status: status, reason: reason, has_te: false, kind: H1_BODY_NONE, length: 0
 	)
 }
 
 // The message for a bad `Host` header, or empty when it is fine.
-fn host_problem(hold unread Bytes, pres H1ParseRawResult) String {
+fn host_problem(hold unread &Bytes, pres &H1ParseRawResult) String {
 	if pres.minor == 1 and pres.hosts == 0 { return "missing required Host header" }
 	if pres.hosts > 1 { return "too many Host headers" }
 	if (
@@ -98,7 +98,7 @@ fn host_problem(hold unread Bytes, pres H1ParseRawResult) String {
 }
 
 // Checks the Host header and the body framing of a parsed request head.
-fn check_h1_head(hold unread Bytes, pres H1ParseRawResult, hold rh H1RawHdrs) H1Head {
+fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult, hold rh &H1RawHdrs) H1Head {
 	problem := host_problem(unread, pres)
 	if not problem.is_empty() { return refuse_head(400, problem.clone()) }
 	if not pres.has_te and not pres.has_cl { return refuse_head(0, "") }
@@ -125,7 +125,7 @@ type H1Target {
 	path_off, path_len, query_off, query_len UInt
 }
 
-fn target_refused(status Int, move reason String) H1Target {
+fn target_refused(status Int, reason String) H1Target {
 	return H1Target(
 		status: status, reason: reason, use_raw: 0, path_off: 0, path_len: 0,
 		query_off: 0, query_len: 0
@@ -135,7 +135,7 @@ fn target_refused(status Int, move reason String) H1Target {
 // Resolves the request target after the head is consumed. A clean target is read in
 // place; any other is decoded into the exchange's slots.
 fn resolve_h1_target(
-	hold unread Bytes, pres H1ParseRawResult, ex_ptr Ptr[ServeEx], var rh H1RawHdrs
+	hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[ServeEx], var rh H1RawHdrs
 ) H1Target {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
@@ -203,7 +203,7 @@ fn set_exchange_headers(var bx ServeEx, var rh H1RawHdrs) Void {
 
 // Sets the request body decoder of the exchange. Returns whether the body has nothing
 // left to read.
-fn set_exchange_body(var bx ServeEx, slots Ptr[Void], head H1Body) Bool {
+fn set_exchange_body(var bx ServeEx, slots Ptr[Void], head &H1Body) Bool {
 	if head.kind == H1_BODY_NONE {
 		bx.dec_mode = H1_BODY_NONE
 		bx.dec_state = H1_DEC_DONE
@@ -226,8 +226,8 @@ fn set_exchange_body(var bx ServeEx, slots Ptr[Void], head H1Body) Bool {
 // Sets up the exchange for a parsed request. Returns whether the request has no body
 // bytes left to read.
 fn start_exchange(
-	ex_ptr Ptr[ServeEx], slots Ptr[Void], pres H1ParseRawResult, head H1Body,
-	target H1Target
+	ex_ptr Ptr[ServeEx], slots Ptr[Void], pres &H1ParseRawResult, head &H1Body,
+	target &H1Target
 ) Bool {
 	var bx = ex_ptr.read()
 	reset_exchange(bx)
@@ -248,7 +248,7 @@ fn start_exchange(
 
 // Checks a request that parsed cleanly against the server's state and limits.
 fn late_h1_problem(
-	rt_conn Ptr[Void], pres H1ParseRawResult, head H1Body, lim H1Limits
+	rt_conn Ptr[Void], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
 ) H1Head {
 	if not pres.text { return refuse_head(400, "invalid UTF-8 request") }
 
@@ -264,7 +264,9 @@ fn late_h1_problem(
 }
 
 // Stores the method text when it is not one of the known methods.
-fn store_custom_method(slots Ptr[Void], hold unread Bytes, pres H1ParseRawResult) Void {
+fn store_custom_method(
+	slots Ptr[Void], hold unread &Bytes, pres &H1ParseRawResult
+) Void {
 	if pres.method_code != 0 { return }
 
 	var custom = unread.decode_utf8_range(0, pres.method_len) or ""
@@ -279,12 +281,12 @@ fn run_h1_handler(
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), deadline, watch_flag
 	).to_int()
-	ms_serve_rt_conn_unadmit(rt_conn)
+	conn_unadmit(rt_conn)
 	return finish_h1_request(ex_ptr, failure)
 }
 
 // Parses the request head in `unread` within the header limit of `lim`.
-fn parse_h1_unread(hold unread Bytes, lim H1Limits, var rh H1RawHdrs) H1ParseRawResult {
+fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var rh H1RawHdrs) H1ParseRawResult {
 	return h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, rh)
 }
 
@@ -292,7 +294,7 @@ fn parse_h1_unread(hold unread Bytes, lim H1Limits, var rh H1RawHdrs) H1ParseRaw
 // complete, runs the handler and finishes the request. The state of the result is 0
 // when more input is needed, 1 when the request was served, 2 when it was refused.
 export fn try_h1_unread(
-	ex_ptr Ptr[ServeEx], lim H1Limits, var rh H1RawHdrs
+	ex_ptr Ptr[ServeEx], lim &H1Limits, var rh H1RawHdrs
 ) H1TryResult {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn

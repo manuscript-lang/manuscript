@@ -296,7 +296,22 @@ typedef enum SvPlan { SV_KEEP, SV_FIRST, SV_FRAME } SvPlan;
 typedef struct SvGet {
   MirBlock block;
   uint32_t index;
+  bool replaced; /* its result becomes the first piece: the element read and the check on its index */
 } SvGet;
+
+enum { SV_PER_GET = 3, SV_MAX_GETS = 8 };
+
+static uint32_t value_uses(const MirFunc *f, MirValue v) {
+  uint32_t n = 0;
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      n += opt_inst_uses(&blk->insts.ptr[i], v);
+    }
+    n += opt_term_uses(&blk->term, v);
+  }
+  return n;
+}
 
 static bool is_zero_const(const MirFunc *f, MirValue v) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -309,9 +324,10 @@ static bool is_zero_const(const MirFunc *f, MirValue v) {
   return false;
 }
 
-static bool only_computes(const MirBlockData *blk, uint32_t from, uint32_t to) {
+static bool only_computes(const MirBlockData *blk, uint32_t from, uint32_t to, uint32_t skip) {
   for (uint32_t i = from; i < to; i++) {
-    if ((mir_op_info[blk->insts.ptr[i].op].effects &
+    if (i != skip &&
+        (mir_op_info[blk->insts.ptr[i].op].effects &
          (MIR_E_WRITES | MIR_E_FAULTS | MIR_E_IO | MIR_E_OWNERSHIP | MIR_E_ALLOC)) != 0) {
       return false;
     }
@@ -339,6 +355,43 @@ static MirBlock site_continuation(const MirModule *m, const MirFunc *f, MirBlock
   return next;
 }
 
+/* Element 0 of `l` as lowering spells it: `len = leaf.len l`, `at = bounds.chk 0, len`, a fault site on `at` that ends
+ * the block, and in the block it continues to `list.get.u l, at`, with the length used nowhere else. */
+static bool zero_element(const MirFunc *f, const MirBlockData *blk, uint32_t len_at, MirValue l, uint32_t *check_at,
+                         MirBlock *get_block, uint32_t *get_at) {
+  const MirInst *len = &blk->insts.ptr[len_at];
+  if (value_uses(f, len->res) != 1 || blk->term.kind != MT_CONDBR) {
+    return false;
+  }
+  const MirBlockData *next = &f->blocks.ptr[blk->term.b.block];
+  for (uint32_t c = len_at + 1; c < blk->insts.len; c++) {
+    const MirInst *check = &blk->insts.ptr[c];
+    if (check->op != MOP_BoundsChk || check->nargs != 2 || check->args[1] != len->res ||
+        !is_zero_const(f, check->args[0]) || value_uses(f, check->res) != 2) { /* its fault site and the read */
+      continue;
+    }
+    for (uint32_t g = 0; g < next->insts.len; g++) {
+      const MirInst *get = &next->insts.ptr[g];
+      if (get->op == MOP_ListGetU && get->nargs == 2 && get->args[0] == l && get->args[1] == check->res) {
+        *check_at = c;
+        *get_block = blk->term.b.block;
+        *get_at = g;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static bool sv_is_get(const SvGet *gets, uint32_t nget, MirBlock b, uint32_t i) {
+  for (uint32_t k = 0; k < nget; k++) {
+    if (gets[k].replaced && gets[k].block == b && gets[k].index == i) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static SvPlan plan_of(const MirModule *m, const MirFunc *f, MirBlock blk_index, uint32_t call, MirValue l, SvGet *gets,
                       uint32_t *nget, uint32_t max) {
   const MirBlock after = site_continuation(m, f, blk_index, call);
@@ -351,19 +404,25 @@ static SvPlan plan_of(const MirModule *m, const MirFunc *f, MirBlock blk_index, 
       if (!opt_inst_uses(inst, l) || ((inst->op == MOP_Drop || inst->op == MOP_Forget) && inst->nargs == 1)) {
         continue;
       }
+      uint32_t check_at = 0, get_at = 0;
+      MirBlock get_block = 0;
       if (mir_word_is(inst, MWD_LEN) && inst->nargs == 1) {
-        first_only = false;
-      } else if ((inst->op == MOP_ListGetU || inst->op == MOP_ListAddr || inst->op == MOP_ListAddrU) &&
-                 inst->nargs == 2 && inst->args[0] == l && inst->args[1] != l) {
-        first_only = false;
-      } else if (inst->op == MOP_ListGet && inst->nargs == 2 && inst->args[0] == l && inst->args[1] != l) {
-        const bool here = b == blk_index && i > call && only_computes(blk, call + 1, i);
-        const bool past_site = after != MIR_NONE && b == after && only_computes(blk, 0, i);
-        if ((here || past_site) && *nget < max && is_zero_const(f, inst->args[1])) {
+        const bool zero = zero_element(f, blk, i, l, &check_at, &get_block, &get_at);
+        const bool here = b == blk_index && check_at > call && only_computes(blk, call + 1, check_at, UINT32_MAX);
+        const bool past_site = after != MIR_NONE && b == after && only_computes(blk, 0, check_at, UINT32_MAX);
+        if (zero && (here || past_site) && only_computes(&f->blocks.ptr[get_block], 0, get_at, UINT32_MAX) &&
+            *nget + SV_PER_GET <= max) {
           gets[(*nget)++] = (SvGet){.block = b, .index = i};
+          gets[(*nget)++] = (SvGet){.block = b, .index = check_at, .replaced = true};
+          gets[(*nget)++] = (SvGet){.block = get_block, .index = get_at, .replaced = true};
         } else {
           first_only = false;
         }
+      } else if (inst->op == MOP_ListGetU && sv_is_get(gets, *nget, b, i)) {
+        continue;
+      } else if ((inst->op == MOP_ListGetU || inst->op == MOP_ListAddrU) &&
+                 inst->nargs == 2 && inst->args[0] == l && inst->args[1] != l) {
+        first_only = false;
       } else {
         escapes = true;
       }
@@ -400,9 +459,9 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
       if (list->kind != MK_LIST || list->elem != MIR_STR) {
         continue;
       }
-      SvGet gets[8];
+      SvGet gets[SV_MAX_GETS * SV_PER_GET];
       uint32_t nget = 0;
-      const SvPlan plan = plan_of(m, f, b, i, call->res, gets, &nget, 8);
+      const SvPlan plan = plan_of(m, f, b, i, call->res, gets, &nget, SV_MAX_GETS * SV_PER_GET);
       if (plan == SV_KEEP) {
         continue;
       }
@@ -429,21 +488,26 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
       call->res = piece;
       call->imm = mir_imm_ext(first);
       for (uint32_t k = 0; k < nget; k++) {
-        mir_func_replace_uses(f, f->blocks.ptr[gets[k].block].insts.ptr[gets[k].index].res, piece);
+        if (gets[k].replaced) {
+          mir_func_replace_uses(f, f->blocks.ptr[gets[k].block].insts.ptr[gets[k].index].res, piece);
+        }
       }
       for (uint32_t k = 0; k < nget; k++) {
         if (gets[k].index == UINT32_MAX) {
           continue;
         }
-        uint32_t dead[8], ndead = 0;
+        uint32_t dead[SV_MAX_GETS * SV_PER_GET], ndead = 0;
         for (uint32_t j = k; j < nget; j++) {
           if (gets[j].block == gets[k].block) {
-            dead[ndead++] = gets[j].index;
-            gets[j].index = j == k ? gets[j].index : UINT32_MAX;
+            uint32_t at = ndead++;
+            for (; at > 0 && dead[at - 1] > gets[j].index; at--) {
+              dead[at] = dead[at - 1];
+            }
+            dead[at] = gets[j].index;
+            gets[j].index = UINT32_MAX;
           }
         }
         mir_block_remove(&f->blocks.ptr[gets[k].block], dead, ndead);
-        gets[k].index = UINT32_MAX;
       }
       for (uint32_t x = 0; x < f->blocks.len; x++) {
         MirBlockData *other = &f->blocks.ptr[x];

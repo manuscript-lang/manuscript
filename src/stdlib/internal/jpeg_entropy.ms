@@ -78,7 +78,7 @@ fn jpeg_extend(value, size UInt) Int {
 
 // Builds the decoding table for `counts` codes of each length 1 through 16 and the
 // symbols `values`; oversubscribed counts return EBADMSG.
-export fn build_huffman(counts, values List[UInt]) JpegHuffman! {
+export fn build_huffman(counts, values &List[UInt]) JpegHuffman! {
 	var mincode = zero_words(HUFFMAN_LENGTHS + 1)
 	var maxcode List[UInt] = [NO_CODE].repeated(HUFFMAN_LENGTHS + 1)
 	var valptr = zero_words(HUFFMAN_LENGTHS + 1)
@@ -124,7 +124,7 @@ export type JpegBits {
 
 // Reads the next bit of the entropy-coded data, unstuffing `FF 00`; a marker or the end
 // of data sets `failed` and returns 0.
-fn var JpegBits.bit(data Bytes) UInt {
+fn var JpegBits.bit(data &Bytes) UInt {
 	if self.count == 0 {
 		if self.pos >= data.length() {
 			self.failed = true
@@ -160,7 +160,7 @@ fn var JpegBits.bit(data Bytes) UInt {
 }
 
 // Reads `n` bits as an unsigned number, most significant first.
-fn var JpegBits.take_bits(data Bytes, n UInt) UInt {
+fn var JpegBits.take_bits(data &Bytes, n UInt) UInt {
 	var v UInt = 0
 	for i in 0..n {
 		v = v * 2 + self.bit(data)
@@ -169,7 +169,7 @@ fn var JpegBits.take_bits(data Bytes, n UInt) UInt {
 }
 
 // Decodes one symbol, or null after setting `failed`.
-fn var JpegBits.symbol(data Bytes, table JpegHuffman) UInt? {
+fn var JpegBits.symbol(data &Bytes, table &JpegHuffman) UInt? {
 	var code UInt = 0
 
 	for length in 1..HUFFMAN_LENGTHS + 1 {
@@ -189,7 +189,7 @@ fn var JpegBits.symbol(data Bytes, table JpegHuffman) UInt? {
 
 // Reads a DC difference coded with `dc` into the component's running level; an invalid
 // size sets `failed`.
-fn var JpegBits.predict_dc(data Bytes, var comp JpegComponent, dc JpegHuffman) Void {
+fn var JpegBits.predict_dc(data &Bytes, var comp JpegComponent, dc &JpegHuffman) Void {
 	t := self.symbol(data, dc)
 
 	if t == null or t > 15 {
@@ -203,7 +203,7 @@ fn var JpegBits.predict_dc(data Bytes, var comp JpegComponent, dc JpegHuffman) V
 // Reads a `size`-bit coefficient into zigzag position `zi` of the block at `base`,
 // scaled by the scan's `al`; a position past 63 fails.
 fn var JpegBits.coefficient(
-	data Bytes, var comp JpegComponent, base, zi, size UInt
+	data &Bytes, var comp JpegComponent, base, zi, size UInt
 ) Void {
 	if zi > 63 {
 		self.failed = true
@@ -217,14 +217,14 @@ fn var JpegBits.coefficient(
 }
 
 // The block count of an end-of-band run of class `r`.
-fn var JpegBits.run_length(data Bytes, r UInt) UInt {
+fn var JpegBits.run_length(data &Bytes, r UInt) UInt {
 	if r == 0 { return 1 }
 	return pow2(r) + self.take_bits(data, r)
 }
 
 // A sequential block: the DC difference, then run-length coded AC coefficients.
 fn var JpegBits.baseline(
-	data Bytes, var comp JpegComponent, base UInt, dc, ac JpegHuffman
+	data &Bytes, var comp JpegComponent, base UInt, dc, ac &JpegHuffman
 ) Void {
 	self.predict_dc(data, comp, dc)
 	if self.failed { return }
@@ -256,7 +256,7 @@ fn var JpegBits.baseline(
 
 // A progressive first DC scan: the difference, scaled by `al`.
 fn var JpegBits.dc_first(
-	data Bytes, var comp JpegComponent, base UInt, dc JpegHuffman
+	data &Bytes, var comp JpegComponent, base UInt, dc &JpegHuffman
 ) Void {
 	self.predict_dc(data, comp, dc)
 	if self.failed { return }
@@ -265,7 +265,7 @@ fn var JpegBits.dc_first(
 }
 
 // A progressive DC refinement scan: one more bit of the level.
-fn var JpegBits.dc_refine(data Bytes, var comp JpegComponent, base UInt) Void {
+fn var JpegBits.dc_refine(data &Bytes, var comp JpegComponent, base UInt) Void {
 	if self.bit(data) == 1 {
 		comp.coef[base] = comp.coef[base] | (pow2(self.scan.al).to_int() or 0)
 	}
@@ -273,7 +273,7 @@ fn var JpegBits.dc_refine(data Bytes, var comp JpegComponent, base UInt) Void {
 
 // A progressive first AC scan over the band `ss` through `se`.
 fn var JpegBits.ac_first(
-	data Bytes, var comp JpegComponent, base UInt, ac JpegHuffman
+	data &Bytes, var comp JpegComponent, base UInt, ac &JpegHuffman
 ) Void {
 	if self.eobrun > 0 {
 		self.eobrun -= 1
@@ -304,7 +304,7 @@ fn var JpegBits.ac_first(
 }
 
 // Adds one correction bit to the nonzero coefficient at `at`.
-fn var JpegBits.refine_at(data Bytes, var comp JpegComponent, at UInt) Void {
+fn var JpegBits.refine_at(data &Bytes, var comp JpegComponent, at UInt) Void {
 	p1 := pow2(self.scan.al).to_int() or 0
 	if self.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
 		comp.coef[at] += if comp.coef[at] >= 0 { p1 } else { 0 - p1 }
@@ -314,7 +314,7 @@ fn var JpegBits.refine_at(data Bytes, var comp JpegComponent, at UInt) Void {
 // Corrects nonzero coefficients from zigzag position `zi` until `skip` zero ones have
 // passed; returns the position reached.
 fn var JpegBits.skip_zeros(
-	data Bytes, var comp JpegComponent, base, zi, skip UInt
+	data &Bytes, var comp JpegComponent, base, zi, skip UInt
 ) UInt {
 	var z = zi
 	var left = skip
@@ -347,7 +347,7 @@ fn var JpegBits.place(var comp JpegComponent, base, zi UInt, value Int) Void {
 }
 
 // The sign of a newly nonzero coefficient: `+1` or `-1` at the scan's bit position.
-fn var JpegBits.new_level(data Bytes) Int {
+fn var JpegBits.new_level(data &Bytes) Int {
 	p1 := pow2(self.scan.al).to_int() or 0
 	return if self.bit(data) == 1 { p1 } else { 0 - p1 }
 }
@@ -355,7 +355,7 @@ fn var JpegBits.new_level(data Bytes) Int {
 // The coded runs of a refinement scan, until the band ends or an end-of-band run
 // starts; returns the position reached.
 fn var JpegBits.refine_runs(
-	data Bytes, var comp JpegComponent, base UInt, ac JpegHuffman
+	data &Bytes, var comp JpegComponent, base UInt, ac &JpegHuffman
 ) UInt {
 	var zi UInt = self.scan.ss
 
@@ -383,7 +383,7 @@ fn var JpegBits.refine_runs(
 
 // A progressive AC refinement scan.
 fn var JpegBits.ac_refine(
-	data Bytes, var comp JpegComponent, base UInt, ac JpegHuffman
+	data &Bytes, var comp JpegComponent, base UInt, ac &JpegHuffman
 ) Void {
 	var zi UInt = self.scan.ss
 
@@ -407,7 +407,7 @@ fn var JpegBits.ac_refine(
 // sequential, or a progressive DC or AC pass, first or refining. Sets `failed` on
 // corrupt data.
 fn var JpegBits.block(
-	data Bytes, var comp JpegComponent, base UInt, dc, ac JpegHuffman
+	data &Bytes, var comp JpegComponent, base UInt, dc, ac &JpegHuffman
 ) Void {
 	if not self.scan.progressive {
 		self.baseline(data, comp, base, dc, ac)

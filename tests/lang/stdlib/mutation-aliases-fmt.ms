@@ -121,7 +121,7 @@ test "List splice moves replacement elements and handles nullable elements" {
 }
 
 interface ListSplicing {
-	var fn splice(start UInt, delete_count UInt, replacement List[Int]) Void
+	var fn splice(start UInt, delete_count UInt, replacement &List[Int]) Void
 	fn contents() List[Int]
 }
 
@@ -129,7 +129,7 @@ type ListAdapter {
 	values List[Int]
 }
 
-fn var ListAdapter.splice(start UInt, delete_count UInt, replacement List[Int]) Void {
+fn var ListAdapter.splice(start UInt, delete_count UInt, replacement &List[Int]) Void {
 	self.values.splice(start, delete_count, replacement.clone())
 }
 
@@ -267,7 +267,7 @@ test "List explicit and bound interface views splice through the adapter" {
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: interface ListSplicing {
-// expect-formatted: \tvar fn splice(start, delete_count UInt, replacement List[Int]) Void
+// expect-formatted: \tvar fn splice(start, delete_count UInt, replacement &List[Int]) Void
 // expect-formatted: \tfn contents() List[Int]
 // expect-formatted: }
 // expect-formatted:
@@ -275,7 +275,7 @@ test "List explicit and bound interface views splice through the adapter" {
 // expect-formatted: \tvalues List[Int]
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn var ListAdapter.splice(start, delete_count UInt, replacement List[Int]) Void {
+// expect-formatted: fn var ListAdapter.splice(start, delete_count UInt, replacement &List[Int]) Void {
 // expect-formatted: \tself.values.splice(start, delete_count, replacement.clone())
 // expect-formatted: }
 // expect-formatted:

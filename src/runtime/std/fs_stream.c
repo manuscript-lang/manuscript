@@ -389,6 +389,7 @@ void msstd_fs_file_name(const MsObj *h, MsString *out) {
   *out = ms_string_clone(&((const MsStream *)(const void *)h)->name);
 }
 uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsString *err) {
+  if (op == 7) return msstd_fs_file_seek(h, a, b, out, err); /* FILE_OP_SEEK in internal/fs.ms */
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   *out = 0;

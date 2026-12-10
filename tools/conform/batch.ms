@@ -30,7 +30,7 @@ size UInt := 12
 solitary := ["@std/os/", "@std/net/", "@std/process", "@std/time", "@std/concurrency/"]
 
 // Whether the expectation lines say: exit 0, every test passed, nothing on stderr.
-fn plain_pass(lines List[String]) Bool {
+fn plain_pass(lines &List[String]) Bool {
 	if lines.length() != 2 or lines[0] != "expect-exit: 0" { return false }
 	return (
 		lines[1].starts_with("expect-tests: passed=")
@@ -39,7 +39,7 @@ fn plain_pass(lines List[String]) Bool {
 }
 
 // Whether `fx` is one source file run with no arguments, input or timeout.
-fn plain_run(fx Fixture) Bool {
+fn plain_run(fx &Fixture) Bool {
 	return (
 		fx.phase == "test" and not fx.is_dir and fx.args.is_empty()
 		and fx.stdin.length() == 0 and fx.timeout <= 0
@@ -48,7 +48,7 @@ fn plain_run(fx Fixture) Bool {
 
 // Whether the recorded `report` has exit 0 and only the runner's own RUN and PASS lines
 // on stdout.
-fn quiet_report(fx Fixture) Bool {
+fn quiet_report(fx &Fixture) Bool {
 	report := fx.expected.get("report")
 	if report == null or fx.expected.get("exit_code") == null { return false }
 	if stringify(fx.expected.get("exit_code") or JsonValue.Null).get() != "0" {
@@ -68,7 +68,7 @@ fn quiet_report(fx Fixture) Bool {
 
 // Whether `fx` recorded a plain pass: one source file, no arguments or input, exit 0,
 // quiet stderr and only the runner's own RUN and PASS lines on stdout.
-fn batchable(fx Fixture) Bool {
+fn batchable(fx &Fixture) Bool {
 	if not plain_run(fx) { return false }
 	if not fx.inline.is_empty() { return plain_pass(fx.inline) }
 	if string_member(fx.expected, "stderr") != "" or not quiet_report(fx) {
@@ -83,7 +83,7 @@ fn batchable(fx Fixture) Bool {
 }
 
 // `test` with its `index` replaced.
-fn reindexed(one JsonValue, index UInt) JsonValue {
+fn reindexed(one &JsonValue, index UInt) JsonValue {
 	match one {
 		ObjectValue(fields) => {
 			var out = Map[String, JsonValue]()
@@ -104,7 +104,7 @@ fn reindexed(one JsonValue, index UInt) JsonValue {
 
 // The report `ms test` would have printed for `entry` alone, cut from a batch
 // report, or null when it has no tests.
-fn slice(report JsonValue, entry String) JsonValue? {
+fn slice(report &JsonValue, entry &String) JsonValue? {
 	prefix := f"{entry}::"
 	mine := (report.get("tests") or JsonValue.Null).as_list() or []
 	picked := mine.filter(one => string_member(one, "name").starts_with(prefix))
@@ -144,7 +144,7 @@ fn slice(report JsonValue, entry String) JsonValue? {
 }
 
 // The observation of one fixture, as `test_phase` forms it from its report.
-fn observation(report JsonValue) JsonValue {
+fn observation(report &JsonValue) JsonValue {
 	faultless := without_member(report, "fault")
 	var keys = List[String]()
 	shape(faultless, "", keys)
@@ -159,14 +159,14 @@ fn observation(report JsonValue) JsonValue {
 }
 
 // Whether the observation of one fixture is its expectation.
-fn matches(fx Fixture, observed JsonValue) Bool {
+fn matches(fx &Fixture, observed &JsonValue) Bool {
 	if fx.inline.is_empty() { return same(fx.expected, observed) }
 	return render_phase("test", observed) == fx.inline
 }
 
 // The ids of the fixtures of `group` whose observation inside one batch equals their
 // recording.
-fn matched(ms String, group List[Fixture], build_type String) List[String] {
+fn matched(ms &String, group &List[Fixture], build_type &String) List[String] {
 	scratch := temporary("ms-conform-").get()
 	void create_directory(f"{scratch.path()}/w").get()
 
@@ -202,7 +202,7 @@ fn matched(ms String, group List[Fixture], build_type String) List[String] {
 }
 
 // The ids of the fixtures of `chunk` that a batch of their directory neighbors proved.
-export fn proven(ms String, chunk List[Fixture], build_type String) List[String] {
+export fn proven(ms &String, chunk &List[Fixture], build_type &String) List[String] {
 	var directories = Map[String, List[Fixture]]()
 
 	for fx in chunk {

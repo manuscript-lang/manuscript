@@ -18,14 +18,14 @@ RESERVED := [
 	"lpt9"
 ]
 
-fn is_reserved(name String) Bool {
+fn is_reserved(name &String) Bool {
 	stem := name.split_once(".")
 	if stem == null { return RESERVED.contains(name.lower()) }
 
 	return RESERVED.contains(stem.before.lower())
 }
 
-fn has_bad_character(name String) Bool {
+fn has_bad_character(name &String) Bool {
 	return name.chars().any(
 		c => c.scalar_at(0) < 32 or c.scalar_at(
 			0
@@ -34,13 +34,13 @@ fn has_bad_character(name String) Bool {
 }
 
 // Whether Windows can create a file or directory called `name`.
-fn portable_name(name String) Bool {
+fn portable_name(name &String) Bool {
 	if name.ends_with(".") or name.ends_with(" ") { return false }
 	return not has_bad_character(name) and not is_reserved(name)
 }
 
 // The first component of `path` Windows cannot create, or null.
-fn unportable_part(path String) String? {
+fn unportable_part(path &String) String? {
 	parts := path.split("/")
 	bad := parts.find(part => not portable_name(part))
 	if bad == null { return null }
@@ -50,7 +50,7 @@ fn unportable_part(path String) String? {
 
 // The path of one `ls-files --stage` entry (`meta\tpath`) after the checks that need
 // one entry only; the error names the first problem.
-fn check_entry(key, entry String) String! {
+fn check_entry(key, entry &String) String! {
 	cut := entry.split_once("\t")
 	if cut == null { return ok("") }
 	if cut.before.starts_with("120000 ") {
@@ -71,7 +71,7 @@ fn check_entry(key, entry String) String! {
 
 // Rejects what Windows or macOS cannot create from git's index of the checkout in
 // `directory`: unportable names, symbolic links, and paths that differ only by case.
-export fn reject_unportable(key, directory, protocols String) Void! {
+export fn reject_unportable(key, directory, protocols &String) Void! {
 	listing := git_run(directory, protocols, ["ls-files", "-z", "--stage"])?
 	var seen = Map[String, String]()
 
@@ -91,7 +91,7 @@ export fn reject_unportable(key, directory, protocols String) Void! {
 	}
 }
 
-fn check_top_level(key, directory String) Void! {
+fn check_top_level(key, directory &String) Void! {
 	entries := list(directory.clone()).map_error(
 		cause => Error(
 			f"cannot read directory {directory}; check that it exists and is readable"
@@ -108,7 +108,7 @@ fn check_top_level(key, directory String) Void! {
 // Checks the downloaded package in `directory`: a manifest at the root with no entry
 // and no
 // `[embed]`, and no top-level name starting with `@`.
-export fn validate_package(key, directory String) Void! {
+export fn validate_package(key, directory &String) Void! {
 	manifest_path := join([directory.clone(), "ms.toml"])
 	present := exists(manifest_path.clone()).get_or(false)
 	if not present {

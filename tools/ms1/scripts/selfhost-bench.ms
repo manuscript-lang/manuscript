@@ -59,11 +59,11 @@ type BenchReport {
 	workloads List[WorkloadResult]
 }
 
-fn path_exists(path String) Bool {
+fn path_exists(path &String) Bool {
 	return exists(path).get_or(false)
 }
 
-fn absolutize(path String) String {
+fn absolutize(path &String) String {
 	if is_absolute(path) { return path.clone() }
 
 	cwd := working_directory()
@@ -72,7 +72,7 @@ fn absolutize(path String) String {
 	return resolve(cwd.get(), [path.clone()]).get_or(path.clone())
 }
 
-fn first_existing(candidates List[String]) String? {
+fn first_existing(candidates &List[String]) String? {
 	for candidate in candidates {
 		if not candidate.is_empty() and path_exists(candidate) {
 			return candidate.clone()
@@ -81,7 +81,9 @@ fn first_existing(candidates List[String]) String? {
 	return null
 }
 
-fn resolve_tool_var(explicit String?, env_name String, fallbacks List[String]) String? {
+fn resolve_tool_var(
+	explicit &String?, env_name &String, fallbacks &List[String]
+) String? {
 	if explicit != null and not explicit.is_empty() { return absolutize(explicit) }
 
 	from_env := env(env_name, "")
@@ -93,7 +95,7 @@ fn resolve_tool_var(explicit String?, env_name String, fallbacks List[String]) S
 	return null
 }
 
-fn shared_lib_name(base String) String {
+fn shared_lib_name(base &String) String {
 	os_name := host()
 	if os_name == "macos" { return f"lib{base}.dylib" }
 	if os_name == "windows" { return f"{base}.dll" }
@@ -110,7 +112,7 @@ fn llvm_fallbacks() List[String] {
 	return [bundled]
 }
 
-fn build_target_env(options BenchOptions) Map[String, String] {
+fn build_target_env(options &BenchOptions) Map[String, String] {
 	var vars = Map[String, String]()
 	llvm_path := resolve_tool_var(options.llvm, "MS_LLVM", llvm_fallbacks())
 	if llvm_path != null {
@@ -142,7 +144,7 @@ fn build_target_env(options BenchOptions) Map[String, String] {
 	return vars
 }
 
-fn select_workloads(selected, tmp_dir String) List[WorkloadSpec] {
+fn select_workloads(selected, tmp_dir &String) List[WorkloadSpec] {
 	suffix := exe()
 	all := [
 		WorkloadSpec("check-compiler", ["check", "tools/ms1/cli/ms.toml"]),
@@ -170,7 +172,7 @@ fn select_workloads(selected, tmp_dir String) List[WorkloadSpec] {
 	return []
 }
 
-fn tail_text(text String, max_lines Int) String {
+fn tail_text(text &String, max_lines Int) String {
 	trimmed := text.trim()
 	if trimmed.is_empty() { return "" }
 
@@ -199,7 +201,7 @@ type Measured {
 // process of its own (see `measure_once`): the host reports a child's peak as the
 // largest of any child this process has reaped, so only a process that reaped nothing
 // else measures one child exactly.
-fn measure_here(payload Payload) Measured {
+fn measure_here(payload &Payload) Measured {
 	start := monotonic()
 	out := run(
 		payload.program, payload.args.clone(),
@@ -218,8 +220,8 @@ fn measure_here(payload Payload) Measured {
 }
 
 fn measure_once(
-	label, program String, args List[String], proc_env Map[String, String],
-	timeout_secs Int, helper String
+	label, program &String, args &List[String], proc_env &Map[String, String],
+	timeout_secs Int, helper &String
 ) Sample! {
 	payload := Payload(program.clone(), args.clone(), proc_env.clone(), timeout_secs)
 	text := stringify(payload, StringifyOptions())?
@@ -274,7 +276,7 @@ fn measure_once(
 	return ok(Sample(wall_ms: measured.wall_ms, max_rss_bytes: measured.max_rss_bytes))
 }
 
-fn median_int(values List[Int]) Int {
+fn median_int(values &List[Int]) Int {
 	n := values.length()
 	if n == 0 { return 0 }
 
@@ -324,7 +326,8 @@ fn format_ratio(value Float) String {
 }
 
 fn run_workload(
-	spec WorkloadSpec, options BenchOptions, oracle_env, target_env Map[String, String]
+	spec &WorkloadSpec, options &BenchOptions, oracle_env,
+	target_env &Map[String, String]
 ) WorkloadResult! {
 	for _unused in 0..options.warmup {
 		void measure_once(
@@ -386,7 +389,7 @@ fn run_workload(
 	))
 }
 
-fn render_table(report BenchReport) String! {
+fn render_table(report &BenchReport) String! {
 	var table = Table(
 		columns: [
 			Align.Left, Align.Right, Align.Right, Align.Right, Align.Right, Align.Right,
@@ -415,7 +418,7 @@ fn render_table(report BenchReport) String! {
 	return ok(table.render())
 }
 
-fn validate_options(options BenchOptions) Void! {
+fn validate_options(options &BenchOptions) Void! {
 	if options.runs < 1 {
 		return error(Error(f"selfhost-bench: --runs must be >= 1, got {options.runs}"))
 	}
@@ -459,7 +462,7 @@ fn validate_options(options BenchOptions) Void! {
 	}
 }
 
-fn run_bench(options BenchOptions) Int! {
+fn run_bench(options &BenchOptions) Int! {
 	validate_options(options)?
 
 	tmp := temporary("ms-selfhost-bench-")?
@@ -502,7 +505,7 @@ fn run_bench(options BenchOptions) Int! {
 }
 
 // The measuring helper: one command, one JSON result on standard output.
-fn measure_main(text String) Int {
+fn measure_main(text &String) Int {
 	parsed := parse[Payload](text)
 
 	if parsed.is_error() {

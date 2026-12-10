@@ -66,12 +66,12 @@ export fn gen_new(seed Int) Gen {
 	)
 }
 
-export fn id(var g Gen, prefix String) String {
+export fn id(var g Gen, prefix &String) String {
 	g.next_id += 1
 	return f"{prefix}{g.next_id}"
 }
 
-export fn braced(code String) String {
+export fn braced(code &String) String {
 	return "{" + code + "}"
 }
 
@@ -112,7 +112,7 @@ export fn float_literal(var rng Rng) String {
 }
 
 // The characters of `word` once escapes are processed.
-export fn escaped_len(word String) UInt {
+export fn escaped_len(word &String) UInt {
 	var n UInt = 0
 	var skip = false
 
@@ -139,7 +139,7 @@ export fn int_leaf(var g Gen) IntExpr {
 	return IntExpr(code: int_code(n), ok: true, value: n)
 }
 
-fn binary(code String, left, right IntExpr, result Checked) IntExpr {
+fn binary(code &String, left, right &IntExpr, result &Checked) IntExpr {
 	return IntExpr(
 		code: code.clone(), ok: left.ok and right.ok and result.ok, value: result.value
 	)
@@ -266,7 +266,7 @@ fn str_leaf(var g Gen) StrExpr {
 STR_METHODS := ["upper", "lower", "trim", "reverse"]
 
 // A String expression built over `a`, in the form numbered `which` (0..8).
-fn str_compound(var g Gen, a StrExpr, which, depth Int) StrExpr {
+fn str_compound(var g Gen, a &StrExpr, which, depth Int) StrExpr {
 	if which <= 2 {
 		b := str_expr(g, depth - 1)
 		chars := if a.chars >= 0 and b.chars >= 0 { a.chars + b.chars } else { -1 }
@@ -354,13 +354,13 @@ export fn bool_expr(var g Gen, depth Int) String {
 	return bool_logic(g, which, depth)
 }
 
-fn list_code(items List[Int]) String {
+fn list_code(items &List[Int]) String {
 	parts := items.map(item => int_code(item))
 	return "[" + parts.join(", ") + "]"
 }
 
 // A list transformed element by element, the form numbered `which` (0..3).
-fn list_rewrite(var g Gen, base ListVar, which Int) ListExpr {
+fn list_rewrite(var g Gen, base &ListVar, which Int) ListExpr {
 	if which == 0 {
 		k := range(g.rng, 2, 9)
 		return ListExpr(
@@ -389,7 +389,7 @@ fn list_rewrite(var g Gen, base ListVar, which Int) ListExpr {
 
 // A list built from a slice of `base` or from `base` and more elements, the form
 // numbered `which` (4..8).
-fn list_combine(var g Gen, base ListVar, which Int) ListExpr {
+fn list_combine(var g Gen, base &ListVar, which Int) ListExpr {
 	if which == 4 {
 		other := g.lists[index_below(g.rng, g.lists.length())].clone()
 		return ListExpr(

@@ -11,7 +11,7 @@ type Outer {
 	tag String
 }
 
-fn take(move o Outer) String {
+fn take(o Outer) String {
 	{pair} := o
 	{a} := pair
 	var keep = a

@@ -34,7 +34,7 @@ import (
 	write_text from "./lib.ms",
 )
 
-fn execute(binary, cpu String) Void! {
+fn execute(binary, cpu &String) Void! {
 	if cpu == "" {
 		void must(binary, capture(binary, []))?
 		return ok()
@@ -43,7 +43,7 @@ fn execute(binary, cpu String) Void! {
 	void must(binary, capture("taskset", ["-c", cpu.clone(), binary.clone()]))?
 }
 
-fn run(opts Map[String, String], runs Int) String! {
+fn run(opts &Map[String, String], runs Int) String! {
 	out := absolute(opts.get_or("output", ""))
 	ensure_directory(out)
 

@@ -12,12 +12,12 @@ import (
 // paragraph and `a` as an attribute value, through the parser. An output is `x` and the
 // hex of its UTF-8 bytes.
 
-fn hex(value String) String {
+fn hex(value &String) String {
 	return f"x{hex_encode(value.to_bytes())}"
 }
 
 // The text between the « and » markers of the tree dump of `markup`.
-fn marked(markup String) String {
+fn marked(markup &String) String {
 	tree := parse(markup).get_or_else(cause => HtmlNode.Document([]))
 	parts := f"{tree}".split("«")
 	if parts.length() < 2 { return "<missing>" }
@@ -25,7 +25,7 @@ fn marked(markup String) String {
 	return parts[1].split("»")[0].clone()
 }
 
-fn answer(mode, input String) String {
+fn answer(mode, input &String) String {
 	if mode == "u" { return hex(unescape(input)) }
 	if mode == "t" { return hex(marked(f"<p>«{input}»</p>")) }
 

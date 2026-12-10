@@ -53,7 +53,7 @@ test "group_by keeps first-seen key order and element order across few and many 
 
 	expect_equal(total, 599 * 600 / 2)?
 
-	words := ["b", "a", "b", "c", "a", "b"].group_by(fn(w String) String => w.clone())
+	words := ["b", "a", "b", "c", "a", "b"].group_by(fn(w &String) String => w.clone())
 	expect_equal(words.keys(), ["b", "a", "c"])?
 	expect_equal(words.get("b"), ["b", "b", "b"])?
 	expect_equal(words.get("c"), ["c"])?
@@ -215,11 +215,11 @@ test "List join renders any element type" {
 	expect_equal(List[Int]().join(","), "")?
 }
 
-fn repeat_copy[T Clonable](value T) List[T]! {
+fn repeat_copy[T Clonable](value &T) List[T]! {
 	return filled(value, 2)
 }
 
-fn flatten_copy[T Clonable](values List[List[T]]) List[T] {
+fn flatten_copy[T Clonable](values &List[List[T]]) List[T] {
 	return flatten(values)
 }
 

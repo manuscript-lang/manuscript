@@ -61,7 +61,7 @@ fn faults_alone(tag UInt8) Bool {
 // For each function of `hir` by id, whether a call to it may park the task or post a
 // fault. A native does unless the table marks it `leaf`, as in C: many post a fault
 // (a slice out of range, a list index) and which ones is not kept apart from the rest.
-export fn parking_funcs(hir HirModule) List[Bool] {
+export fn parking_funcs(hir &HirModule) List[Bool] {
 	var parking_natives = Set[String]()
 	for sig in native_sigs() {
 		if not sig.leaf {

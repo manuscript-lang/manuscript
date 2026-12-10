@@ -90,15 +90,15 @@ export NETWORK_OPEN Int := 0
 export NETWORK_RESTRICTED Int := 1
 export NETWORK_ALLOW_LISTEN Int := 2
 
-export fn network_is_open(net NativeNetwork) Bool {
+export fn network_is_open(net &NativeNetwork) Bool {
 	return msstd_net_network_flag(net, NETWORK_OPEN)
 }
 
-export fn network_is_restricted(net NativeNetwork) Bool {
+export fn network_is_restricted(net &NativeNetwork) Bool {
 	return msstd_net_network_flag(net, NETWORK_RESTRICTED)
 }
 
-export fn network_allows_listen(net NativeNetwork) Bool {
+export fn network_allows_listen(net &NativeNetwork) Bool {
 	return msstd_net_network_flag(net, NETWORK_ALLOW_LISTEN)
 }
 

@@ -9,23 +9,23 @@ import (
 
 fn number(value Int?) Int => value or (-1)
 
-fn present[T](value T?) T? => value
+fn present[T](value &T?) T? => value
 
 fn nested(
 	value Int??
 ) Bool => (value or panic("called get() on null")).is_none()
 
 fn list_size(
-	value List[Int]?
+	value &List[Int]?
 ) Int => (value or panic("called get() on null")).length()
 
 fn flag(value Bool?) Bool => value or panic("called get() on null")
 
-fn success(value Int!Error?) UInt {
+fn success(value &Int!Error?) UInt {
 	return (value or panic("called get() on null")).get_or(-1)
 }
 
-fn context[T](value T?, fallback T) T {
+fn context[T](value &T?, fallback &T) T {
 	inner := value
 	if inner != null { return inner }
 
@@ -75,13 +75,13 @@ fn ordered(first Int?, second Int?) Int {
 }
 
 fn invoke(
-	value (fn(Int) Int)?
+	value &(fn(Int) Int)?
 ) Int => (value or panic("called get() on null"))(4)
 
 fn increment(value Int) Int => value + 1
 
 fn calls_of(
-	value Counter?
+	value &Counter?
 ) Int => (value or panic("called get() on null")).calls
 
 test "plain values and explicit optionals share the call contract" {
@@ -190,19 +190,19 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted:
 // expect-formatted: fn number(value Int?) Int => value or (-1)
 // expect-formatted:
-// expect-formatted: fn present[T](value T?) T? => value
+// expect-formatted: fn present[T](value &T?) T? => value
 // expect-formatted:
 // expect-formatted: fn nested(value Int??) Bool => (value or panic("called get() on null")).is_none()
 // expect-formatted:
-// expect-formatted: fn list_size(value List[Int]?) Int => (value or panic("called get() on null")).length()
+// expect-formatted: fn list_size(value &List[Int]?) Int => (value or panic("called get() on null")).length()
 // expect-formatted:
 // expect-formatted: fn flag(value Bool?) Bool => value or panic("called get() on null")
 // expect-formatted:
-// expect-formatted: fn success(value Int!?) UInt {
+// expect-formatted: fn success(value &Int!?) UInt {
 // expect-formatted: \treturn (value or panic("called get() on null")).get_or(-1)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn context[T](value T?, fallback T) T {
+// expect-formatted: fn context[T](value &T?, fallback &T) T {
 // expect-formatted: \tinner := value
 // expect-formatted: \tif inner != null { return inner }
 // expect-formatted:
@@ -251,11 +251,11 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted: \t)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn invoke(value (fn(Int) Int)?) Int => (value or panic("called get() on null"))(4)
+// expect-formatted: fn invoke(value &(fn(Int) Int)?) Int => (value or panic("called get() on null"))(4)
 // expect-formatted:
 // expect-formatted: fn increment(value Int) Int => value + 1
 // expect-formatted:
-// expect-formatted: fn calls_of(value Counter?) Int => (value or panic("called get() on null")).calls
+// expect-formatted: fn calls_of(value &Counter?) Int => (value or panic("called get() on null")).calls
 // expect-formatted:
 // expect-formatted: test "plain values and explicit optionals share the call contract" {
 // expect-formatted: \texpect_equal(number(4), 4)?

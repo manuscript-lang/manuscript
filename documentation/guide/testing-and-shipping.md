@@ -21,7 +21,7 @@ fn shipping(subtotal Int) Int {
     return 500
 }
 
-fn order_total(prices List[Int]) Int {
+fn order_total(prices &List[Int]) Int {
     subtotal := prices.sum()
     return subtotal + shipping(subtotal)
 }

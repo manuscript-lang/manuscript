@@ -9,11 +9,11 @@ type Drawn {
 	source Source
 }
 
-fn draw(move source Source, n Int) Drawn {
+fn draw(source Source, n Int) Drawn {
 	return Drawn(n, source)
 }
 
-fn through(make fn(move Source) Drawn, move start Source) Source {
+fn through(make fn(Source) Drawn, start Source) Source {
 	var cursor = start
 	var n = 0
 
@@ -33,7 +33,7 @@ fn through(make fn(move Source) Drawn, move start Source) Source {
 	return cursor
 }
 
-fn pick(move s Source, low Int) Source {
+fn pick(s Source, low Int) Source {
 	first := draw(s, low)
 
 	if first.value == 0 {

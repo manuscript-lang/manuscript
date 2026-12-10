@@ -7,11 +7,11 @@ type Box[T] {
 	value T
 }
 
-fn unwrap[T](hold box Box[T]) &T {
+fn unwrap[T](hold box &Box[T]) &T {
 	return box.value
 }
 
-fn same[T Equal](left T, right T) Bool {
+fn same[T Equal](left &T, right &T) Bool {
 	return left == right
 }
 
@@ -28,11 +28,11 @@ test "generic argument inference" {
 // expect-formatted: \tvalue T
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn unwrap[T](hold box Box[T]) &T {
+// expect-formatted: fn unwrap[T](hold box &Box[T]) &T {
 // expect-formatted: \treturn box.value
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn same[T Equal](left, right T) Bool {
+// expect-formatted: fn same[T Equal](left, right &T) Bool {
 // expect-formatted: \treturn left == right
 // expect-formatted: }
 // expect-formatted:

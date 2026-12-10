@@ -51,7 +51,7 @@ export fn string_table_new() StringTable {
 	return StringTable(items, index)
 }
 
-fn var StringTable.intern(text String) UInt32 {
+fn var StringTable.intern(text &String) UInt32 {
 	found := self.index.get(text)
 	if found != null { return found }
 

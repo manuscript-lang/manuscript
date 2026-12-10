@@ -5,5 +5,5 @@ enum Result[T] {
 	error(cause Error)
 }
 
-fn wrong(value Int!) Int => value.get()
+fn wrong(value &Int!) Int => value.get()
 // expect-error: MS2001 3:1 declaration Result reuses a prelude name; rename it, because Result always refers to the standard declaration

@@ -393,7 +393,7 @@ UCD_PALETTE := """
         """
 
 // A table digit: the byte's offset from `0`.
-fn table_digit(table Bytes, at UInt) UInt {
+fn table_digit(table &Bytes, at UInt) UInt {
 	return table.get(at).to_uint64() - 48
 }
 
@@ -471,7 +471,7 @@ export fn unicode_is_ascii(scalar Int) Bool {
 	return scalar >= 0 and scalar < 128
 }
 
-export fn unicode_in_category(scalar Int, category String) Bool {
+export fn unicode_in_category(scalar Int, category &String) Bool {
 	if category == "P" { return unicode_props(scalar) % 2 != 0 }
 	if category == "S" { return (unicode_props(scalar) / 2) % 2 != 0 }
 	if category == "M" { return (unicode_props(scalar) / 4) % 2 != 0 }
@@ -487,7 +487,7 @@ type Decoded {
 }
 
 // The byte at `at` when it is inside `bytes` and within `lo` through `hi`, else -1.
-fn utf8_byte(bytes Bytes, at UInt, lo, hi Int) Int {
+fn utf8_byte(bytes &Bytes, at UInt, lo, hi Int) Int {
 	if at >= bytes.length() { return -1 }
 
 	b := bytes.get(at).to_int()
@@ -500,14 +500,14 @@ fn invalid_scalar() Decoded {
 	return Decoded(rune: 0xFFFD, step: 1)
 }
 
-fn decode_two(bytes Bytes, at UInt, b0 Int) Decoded {
+fn decode_two(bytes &Bytes, at UInt, b0 Int) Decoded {
 	b1 := utf8_byte(bytes, at + 1, 0x80, 0xBF)
 	if b1 < 0 { return invalid_scalar() }
 
 	return Decoded(rune: (b0 - 0xC0) * 64 + (b1 - 0x80), step: 2)
 }
 
-fn decode_three(bytes Bytes, at UInt, b0 Int) Decoded {
+fn decode_three(bytes &Bytes, at UInt, b0 Int) Decoded {
 	lo := if b0 == 0xE0 { 0xA0 } else { 0x80 }
 	hi := if b0 == 0xED { 0x9F } else { 0xBF }
 	b1 := utf8_byte(bytes, at + 1, lo, hi)
@@ -517,7 +517,7 @@ fn decode_three(bytes Bytes, at UInt, b0 Int) Decoded {
 	return Decoded(rune: (b0 - 0xE0) * 4096 + (b1 - 0x80) * 64 + (b2 - 0x80), step: 3)
 }
 
-fn decode_four(bytes Bytes, at UInt, b0 Int) Decoded {
+fn decode_four(bytes &Bytes, at UInt, b0 Int) Decoded {
 	lo := if b0 == 0xF0 { 0x90 } else { 0x80 }
 	hi := if b0 == 0xF4 { 0x8F } else { 0xBF }
 	b1 := utf8_byte(bytes, at + 1, lo, hi)
@@ -534,7 +534,7 @@ fn decode_four(bytes Bytes, at UInt, b0 Int) Decoded {
 }
 
 // The scalar starting at byte `at`.
-fn decode_scalar(bytes Bytes, at UInt) Decoded {
+fn decode_scalar(bytes &Bytes, at UInt) Decoded {
 	b0 := bytes.get(at).to_int()
 	if b0 < 0x80 { return Decoded(rune: b0, step: 1) }
 	if b0 >= 0xC2 and b0 <= 0xDF { return decode_two(bytes, at, b0) }
@@ -559,7 +559,7 @@ fn is_unwidthable(rune Int) Bool {
 
 // A scan after the ASCII prefix of `at` printable bytes; a digit, `#` or `*` may start
 // a keycap sequence.
-fn width_scan_after(bytes Bytes, at UInt) WidthScan {
+fn width_scan_after(bytes &Bytes, at UInt) WidthScan {
 	if at == 0 {
 		return WidthScan(total: 0, head: 0, previous: 0, in_emoji: false, joiner: false)
 	}
@@ -629,7 +629,7 @@ fn var WidthScan.add(rune Int) Void {
 }
 
 // The length of the printable ASCII prefix of `bytes`.
-fn ascii_prefix(bytes Bytes) UInt {
+fn ascii_prefix(bytes &Bytes) UInt {
 	var at UInt = 0
 
 	while at < bytes.length() {
@@ -644,7 +644,7 @@ fn ascii_prefix(bytes Bytes) UInt {
 
 // Display width of text (ambiguous characters narrow); controls, U+2028 and U+2029 are
 // EBADMSG.
-export fn unicode_display_width(text String) UInt! {
+export fn unicode_display_width(text &String) UInt! {
 	bytes := text.view_bytes()
 	n := bytes.length()
 	var at = ascii_prefix(bytes)

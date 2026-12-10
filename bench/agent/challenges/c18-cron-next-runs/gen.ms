@@ -57,7 +57,7 @@ fn days_in_month(year, month Int) Int {
 fn pad(n Int, width UInt) String => f"{n}".pad_start(width, "0")
 
 // `YYYY-MM-DD HH:MM` for a count of minutes since the epoch, with `sep` between date and time.
-fn stamp(minutes Int, sep String) String {
+fn stamp(minutes Int, sep &String) String {
 	days := minutes / 1440
 	c := civil_from_days(days)
 	rest := minutes - days * 1440
@@ -65,7 +65,7 @@ fn stamp(minutes Int, sep String) String {
 }
 
 // The values a field selects, or none when it is malformed or out of range.
-fn parse_field(text String, lo, hi Int) List[Int]? {
+fn parse_field(text &String, lo, hi Int) List[Int]? {
 	var vals = Set[Int]()
 
 	for item in text.split(",") {
@@ -118,7 +118,7 @@ fn parse_field(text String, lo, hi Int) List[Int]? {
 	return out
 }
 
-fn solve(s String) String {
+fn solve(s &String) String {
 	var lines = s.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1] == "" { lines.pop() }
 
@@ -233,7 +233,7 @@ fn solve(s String) String {
 	return out.map(x => x + "\n").join("")
 }
 
-fn mk(name, s String) GenCase => make_case(name, s, solve(s))
+fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
 fn rand_field(var rnd Random, lo, hi Int) String {
 	a := f"*/{rnd.randint(1, 7)}"

@@ -23,7 +23,7 @@ export type Sides {
 }
 
 // One line per fixture of `chunk`: `ok`, or `DIFF <id>`.
-fn compare_chunk(sides Sides, chunk List[Fixture]) List[String] {
+fn compare_chunk(sides &Sides, chunk &List[Fixture]) List[String] {
 	var lines = List[String]()
 
 	for fx in chunk {
@@ -40,7 +40,9 @@ fn compare_chunk(sides Sides, chunk List[Fixture]) List[String] {
 }
 
 // The ids of the fixtures of `chosen` that the two sides observe differently.
-export fn differing(sides Sides, chosen List[Fixture], jobs_wanted UInt) List[String] {
+export fn differing(
+	sides &Sides, chosen &List[Fixture], jobs_wanted UInt
+) List[String] {
 	var jobs = jobs_wanted
 	if jobs > 8 { jobs = 8 }
 	if jobs < 1 { jobs = 1 }
@@ -74,7 +76,7 @@ export fn differing(sides Sides, chosen List[Fixture], jobs_wanted UInt) List[St
 	return found
 }
 
-export fn run_diff(root, corpus String, filter Filter, args Args) Int {
+export fn run_diff(root, corpus &String, filter &Filter, args &Args) Int {
 	ms_a := one(args, "ms-a", tool_ms(root))
 	ms_b := one(args, "ms-b", ms_a)
 	type_a := one(args, "build-type-a", "Release")

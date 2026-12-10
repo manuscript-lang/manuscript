@@ -25,7 +25,7 @@ enum Mode {
 	Slow
 }
 
-fn text[T Data](value T) String {
+fn text[T Data](value &T) String {
 	return stringify(value).get_or("")
 }
 

@@ -4,7 +4,7 @@ import (
 	HK_LOCAL_GET, HK_LOCAL_SET, HK_RES_ERR, HK_RES_OK, HirModule
 ) from "./hir.ms"
 
-fn is_neg_norm_if(hir HirModule, node, idx_local, len_local UInt32) Bool {
+fn is_neg_norm_if(hir &HirModule, node, idx_local, len_local UInt32) Bool {
 	if hir.tags[node.to_int()] != HK_IF {
 		return false
 	}
@@ -46,7 +46,7 @@ fn is_neg_norm_if(hir HirModule, node, idx_local, len_local UInt32) Bool {
 	)
 }
 
-export fn has_normalized_slice_block(hir HirModule) Bool {
+export fn has_normalized_slice_block(hir &HirModule) Bool {
 	for i in 0..hir.tags.length() {
 		if hir.tags[i] != HK_BLOCK {
 			continue

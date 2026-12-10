@@ -11,7 +11,7 @@ fn make(n Int) Map[String, String]! {
 	return ok(m)
 }
 
-fn found(n Int, key String) Bool {
+fn found(n Int, key &String) Bool {
 	r := make(n)
 	if r.is_ok() {
 		for entry in r.get_or(Map[String, String]()).entries() {

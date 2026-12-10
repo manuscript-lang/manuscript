@@ -7,7 +7,7 @@ type Handler {
 	run fn(Int) Int
 }
 
-fn pair(handlers List[Handler]) List[Handler] {
+fn pair(handlers &List[Handler]) List[Handler] {
 	return handlers.concat(handlers)
 }
 

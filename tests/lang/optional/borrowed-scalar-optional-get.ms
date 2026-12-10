@@ -11,13 +11,13 @@ type Marker {
 
 fn move Marker.close() Void! => error(Error("scalar marker closed"))
 
-fn inspect(value Marker?) Void {
+fn inspect(value &Marker?) Void {
 	void (value or panic("called get() on null")).id
 	void value != null
 	panic("borrowed owner remains alive")
 }
 
-fn collection(values List[Marker]) Void {
+fn collection(values &List[Marker]) Void {
 	void (values.first() or panic("called get() on null")).id
 	void values.length()
 	panic("collection owner remains alive")
@@ -63,7 +63,7 @@ type HeapMarker {
 
 fn move HeapMarker.close() Void! => error(Error("heap marker closed"))
 
-fn inspect_heap(value HeapMarker?) Void {
+fn inspect_heap(value &HeapMarker?) Void {
 	void (value or panic("called get() on null")).text.length()
 	void value != null
 	panic("heap owner remains alive")
@@ -78,13 +78,13 @@ test "heap resource nullable getters retain their existing borrow" {
 	)
 }
 
-fn collection_last(values List[Marker]) Void {
+fn collection_last(values &List[Marker]) Void {
 	void (values.last() or panic("called get() on null")).id
 	void values.length()
 	panic("last owner remains alive")
 }
 
-fn map_entry(values Map[String, Marker]) Void {
+fn map_entry(values &Map[String, Marker]) Void {
 	void (values.get("present") or panic("called get() on null")).id
 	void values.length()
 	panic("map owner remains alive")
@@ -96,28 +96,28 @@ fn make_map() Map[String, Marker] {
 	return values
 }
 
-fn collection_named(values List[Marker]) Void {
+fn collection_named(values &List[Marker]) Void {
 	entry := values.first()
 	void (entry or panic("called get() on null")).id
 	void values.length()
 	panic("named owner remains alive")
 }
 
-fn collection_missing(values List[Marker]) Void {
+fn collection_missing(values &List[Marker]) Void {
 	void (values.first() or panic("called get() on null")).id
 	void values.length()
 }
 
-fn map_missing(values Map[String, Marker]) Void {
+fn map_missing(values &Map[String, Marker]) Void {
 	void (values.get("absent") or panic("called get() on null")).id
 	void values.length()
 }
 
-fn read_generic[T](values List[T], read fn(T) Int) Int {
+fn read_generic[T](values &List[T], read fn(&T) Int) Int {
 	return read(values.first() or panic("called get() on null"))
 }
 
-fn generic_collection(values List[Marker]) Void {
+fn generic_collection(values &List[Marker]) Void {
 	void read_generic(values, value => value.id)
 	void values.length()
 	panic("generic owner remains alive")
@@ -184,20 +184,20 @@ test "Clonable results survive their temporary collection" {
 	expect_equal(text.length(), 17)?
 }
 
-fn labeled_map_entry(values Map[String, Marker]) Void {
+fn labeled_map_entry(values &Map[String, Marker]) Void {
 	void (values.get(key: "present") or panic("called get() on null")).id
 	void values.length()
 	panic("labeled map owner remains alive")
 }
 
-fn labeled_map_binding(values Map[String, Marker]) Void {
+fn labeled_map_binding(values &Map[String, Marker]) Void {
 	entry := values.get(key: "present")
 	void (entry or panic("called get() on null")).id
 	void values.length()
 	panic("labeled binding owner remains alive")
 }
 
-fn labeled_map_missing(values Map[String, Marker]) Void {
+fn labeled_map_missing(values &Map[String, Marker]) Void {
 	void (values.get(key: "absent") or panic("called get() on null")).id
 	void values.length()
 }

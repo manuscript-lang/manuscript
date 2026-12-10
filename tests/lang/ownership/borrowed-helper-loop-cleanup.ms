@@ -15,16 +15,16 @@ fn move Door.close() Void! {
 	append_file(self.log, f"{self.id},").wait()?
 }
 
-fn first[T](hold rows List[List[T]]) &List[T] {
+fn first[T](hold rows &List[List[T]]) &List[T] {
 	return rows[0]
 }
 
-fn logged(path String) String {
+fn logged(path &String) String {
 	if bytes := read_file(path).wait() { return bytes.decode_utf8() or "" }
 	return ""
 }
 
-fn break_borrowed(log String) Void! {
+fn break_borrowed(log &String) Void! {
 	rows := [[Door(1, log.clone()), Door(2, log.clone())]]
 
 	for door in first(rows) {
@@ -36,14 +36,14 @@ fn break_borrowed(log String) Void! {
 	expect_equal(rows[0][1].id, 2)?
 }
 
-fn return_borrowed(rows List[List[Door]]) Int {
+fn return_borrowed(rows &List[List[Door]]) Int {
 	for door in first(rows) {
 		return door.id
 	}
 	return -1
 }
 
-fn use_after_return(log String) Void! {
+fn use_after_return(log &String) Void! {
 	rows := [[Door(1, log.clone()), Door(2, log.clone())]]
 	expect_equal(return_borrowed(rows), 1)?
 	expect_equal(logged(log.clone()), "")?
@@ -76,14 +76,14 @@ fn fail() Void! {
 	return error(Error("stop"))
 }
 
-fn try_borrowed(rows List[List[Door]]) Void! {
+fn try_borrowed(rows &List[List[Door]]) Void! {
 	for door in first(rows) {
 		expect_equal(door.id, 1)?
 		fail()?
 	}
 }
 
-fn use_after_try(log String) Void! {
+fn use_after_try(log &String) Void! {
 	rows := [[Door(1, log.clone()), Door(2, log.clone())]]
 	expect_equal(try_borrowed(rows).is_error(), true)?
 	expect_equal(logged(log.clone()), "")?

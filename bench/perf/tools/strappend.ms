@@ -18,7 +18,7 @@ import (
 	summarize from "./strappend_table.ms",
 )
 
-fn run(work String, n UInt) String! {
+fn run(work &String, n UInt) String! {
 	copy(
 		"bench/perf/strappend/ms", f"{work}/ms",
 		CopyOptions(recursive: true, replace: true)

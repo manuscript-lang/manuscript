@@ -22,7 +22,7 @@ import (
 )
 
 // The probe lines the compiler printed on standard error, without their prefix.
-fn copies(text String) List[String] {
+fn copies(text &String) List[String] {
 	sites := text.split("\n").filter(line => line.starts_with("copy-probe\t")).map(
 		line => (line.slice(11, line.length()).clone())
 	)
@@ -44,7 +44,7 @@ fn files_to_sweep() List[String] {
 
 // The ms command that exercises `source`: a build for a program, a test run for a test
 // file, none (empty) for anything else.
-fn command_for(source, absolute, binary String) List[String] {
+fn command_for(source, absolute, binary &String) List[String] {
 	if source.contains("fn main(") {
 		return [
 			"build", absolute.clone(), "-o", binary.clone(), "--build-type", "Debug"
@@ -62,7 +62,7 @@ type Tally {
 
 // Runs `command` for the file `f` with the probe on and counts what it printed.
 fn sweep(
-	var tally Tally, ms, f String, command List[String], env Map[String, String]
+	var tally Tally, ms, f &String, command &List[String], env &Map[String, String]
 ) Void {
 	out := run(ms.clone(), command, RunOptions(timeout: seconds(120), env: env.clone())).wait()
 

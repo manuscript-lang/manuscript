@@ -84,12 +84,12 @@ fn prep_neighbor(which Int) Case {
 	return c
 }
 
-fn run_decode(c Case) Int! {
+fn run_decode(c &Case) Int! {
 	expect_equal(hex_decode(c.text, c.limit), c.expected)?
 	return ok(c.weight)
 }
 
-fn run_neighbor(c Case) Int! {
+fn run_neighbor(c &Case) Int! {
 	which := c.which
 
 	if which == 0 {

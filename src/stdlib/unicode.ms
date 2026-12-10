@@ -75,6 +75,6 @@ export fn is_mark(scalar Int) Bool {
 	return in_category(scalar, "M")
 }
 
-fn in_category(scalar Int, category String) Bool {
+fn in_category(scalar Int, category &String) Bool {
 	return unicode_in_category(scalar, category)
 }

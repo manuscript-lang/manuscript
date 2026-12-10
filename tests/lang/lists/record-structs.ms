@@ -21,9 +21,9 @@ type Sized {
 	height Int = 2
 }
 
-fn area(shape Sized) Int => shape.width * shape.height
+fn area(shape &Sized) Int => shape.width * shape.height
 
-fn shifted(point Point, by Int) Point {
+fn shifted(point &Point, by Int) Point {
 	return Point(point.x + by, point.y + by)
 }
 

@@ -39,7 +39,7 @@ export type AnalysisResult {
 }
 
 // The path a document is keyed by: what the project loader makes of it.
-export fn canonical_path(path String) String {
+export fn canonical_path(path &String) String {
 	return canonicalize(path).get_or(normalize(path))
 }
 
@@ -53,7 +53,7 @@ fn is_identifier(b UInt8) Bool {
 // Where a finding at `offset` ends: the end of the token holding it. A diagnostic
 // inside the interpolation of a text literal covers only the name there, not the rest
 // of the literal.
-fn finding_end(source String, offset Int) Int {
+fn finding_end(source &String, offset Int) Int {
 	tokens := lex(0, source).tokens
 	bytes := source.view_bytes()
 
@@ -83,7 +83,7 @@ fn finding_end(source String, offset Int) Int {
 // The findings and transitive dependencies of the document at `path`, reusing
 // `std_cache` for disk-backed `@std/*` modules.
 export fn analyze_cached(
-	path String, overlay Map[String, String], var std_cache StdParseCache
+	path &String, overlay &Map[String, String], var std_cache StdParseCache
 ) AnalysisResult {
 	var out = List[Finding]()
 	var deps = Set[String]()
@@ -146,7 +146,7 @@ export fn analyze_cached(
 }
 
 // The findings of the document at `path` (whose text is `overlay[path]`).
-export fn analyze(path String, overlay Map[String, String]) List[Finding] {
+export fn analyze(path &String, overlay &Map[String, String]) List[Finding] {
 	var unused = StdParseCache()
 	return analyze_cached(path, overlay, unused).findings
 }

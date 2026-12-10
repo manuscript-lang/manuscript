@@ -58,7 +58,7 @@ export fn is_plain_scalar(ty UInt32) Bool {
 
 // The probe for map or set type `ty` (keyed by `Int` or `String`), or "" when there is
 // none. A set holds a `Bool` per member, as a map does.
-export fn probe_sym(module MirModule, ty UInt32) String {
+export fn probe_sym(module &MirModule, ty UInt32) String {
 	if ty < MIR_TY_MAP_BASE or ty >= MIR_TY_PROMISE_BASE { return "" }
 
 	mi := map_or_set_idx(ty)
@@ -75,7 +75,7 @@ export fn probe_sym(module MirModule, ty UInt32) String {
 }
 
 // The definition of the probe `sym` names (see `probe_sym`).
-export fn probe_define(sym String) List[String] {
+export fn probe_define(sym &String) List[String] {
 	if sym.starts_with("@.probe_str.") { return probe_str_define(sym) }
 
 	parts := sym.split(".")
@@ -145,7 +145,7 @@ export fn probe_define(sym String) List[String] {
 // (`ms_hash_span` in src/base/hash.h): a string of fifteen bytes or fewer is stored in
 // its two words and hashed from them; a longer one is folded eight bytes at a time; the
 // rare short text kept outside its words is hashed by the runtime.
-fn fold(dst, a, k String) List[String] {
+fn fold(dst, a, k &String) List[String] {
 	return [
 		f"  %{dst}.xa = zext i64 {a} to i128", f"  %{dst}.p = mul i128 %{dst}.xa, {k}",
 		f"  %{dst}.l = trunc i128 %{dst}.p to i64",
@@ -248,7 +248,7 @@ fn string_match_ir() List[String] {
 	]
 }
 
-fn probe_str_define(sym String) List[String] {
+fn probe_str_define(sym &String) List[String] {
 	parts := sym.split(".")
 	stride := parts[2]
 	value_at := parts[3]
@@ -293,7 +293,9 @@ fn probe_str_define(sym String) List[String] {
 
 // The definitions of every probe called by the functions at `func_indices`, sorted by
 // probe symbol name for deterministic CGU output.
-export fn probe_definitions_for(module MirModule, func_indices List[Int]) List[String] {
+export fn probe_definitions_for(
+	module &MirModule, func_indices &List[Int]
+) List[String] {
 	var seen = Set[String]()
 
 	for fi in func_indices {
@@ -324,6 +326,6 @@ export fn probe_definitions_for(module MirModule, func_indices List[Int]) List[S
 }
 
 // The definitions of every probe the module's lookups call.
-export fn probe_definitions(module MirModule) List[String] => (
+export fn probe_definitions(module &MirModule) List[String] => (
 	probe_definitions_for(module, (0..module.funcs.length()).map(i => i))
 )

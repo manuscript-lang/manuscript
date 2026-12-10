@@ -13,7 +13,7 @@ Implemented, 2026-11-01. Direction (Chinmay): "let's revamp the error mechanism 
 ## Problem
 
 ```manuscript
-fn handle(cause Error) String {
+fn handle(cause &Error) String {
     match cause {                            // contract type pattern: narrowing
         IoError(e): return f"io {e.message()}"
         _: return cause.message()

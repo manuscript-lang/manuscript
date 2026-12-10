@@ -12,7 +12,7 @@ import (
 	Position from "./text.ms",
 )
 
-fn shown(source String, line, character Int) String {
+fn shown(source &String, line, character Int) String {
 	path := canonical_path(f"{working_directory().get_or(".")}/src/hover_probe.ms")
 	var overlay = Map[String, String]()
 	overlay[path.clone()] = source.clone()

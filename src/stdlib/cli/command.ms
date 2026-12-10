@@ -130,32 +130,32 @@ export type Matches {
 }
 
 // Returns the text of a flag or argument.
-fn Matches.string(name String) String {
+fn Matches.string(name &String) String {
 	return (self.values.get(name) or panic("called get() on null"))[0].clone()
 }
 
 // Returns an Int flag or argument value.
-fn Matches.int(name String) Int {
+fn Matches.int(name &String) Int {
 	return self.string(name).parse_int() or panic("called get() on null")
 }
 
 // Returns a Float flag or argument value.
-fn Matches.float(name String) Float {
+fn Matches.float(name &String) Float {
 	return self.string(name).parse_float() or panic("called get() on null")
 }
 
 // Returns a Bool flag value; absent is false.
-fn Matches.bool(name String) Bool {
+fn Matches.bool(name &String) Bool {
 	return self.string(name) == "true"
 }
 
 // Returns every value of a List flag or rest argument, in order; empty when absent.
-fn Matches.list(name String) List[String] {
+fn Matches.list(name &String) List[String] {
 	return self.values.get_or(name, []).clone()
 }
 
 // Returns the text, or null for an optional argument or flag that was not supplied.
-fn Matches.string_or_null(name String) String? {
+fn Matches.string_or_null(name &String) String? {
 	items := self.values.get(name)
 	if items != null {
 		if not items.is_empty() { return items[0].clone() }
@@ -164,7 +164,7 @@ fn Matches.string_or_null(name String) String? {
 }
 
 // Returns an Int value, or null when absent.
-fn Matches.int_or_null(name String) Int? {
+fn Matches.int_or_null(name &String) Int? {
 	text := self.string_or_null(name)
 	if text != null { return text.parse_int() }
 
@@ -172,7 +172,7 @@ fn Matches.int_or_null(name String) Int? {
 }
 
 // Returns a Float value, or null when absent.
-fn Matches.float_or_null(name String) Float? {
+fn Matches.float_or_null(name &String) Float? {
 	text := self.string_or_null(name)
 	if text != null { return text.parse_float() }
 
@@ -210,7 +210,7 @@ export type Command {
 	// Subcommands in help order; their names must be unique, nonempty and not `help`.
 	children List[Command] = []
 	// Runs after a successful parse; the returned Int is the exit status.
-	exec fn(Matches) Int! = m => ok(0)
+	exec fn(&Matches) Int! = m => ok(0)
 	// How usage errors read. Set it on the root; the default keeps the `cli:` wording.
 	usage UsageStyle = UsageStyle()
 }
@@ -218,7 +218,7 @@ export type Command {
 // Checks the command tree, resolves the subcommand chain, and validates flags and
 // arguments. Returns `Help` for `-h`, `--help`, a leading `help` word, or a group
 // invoked without a subcommand; an invalid schema or usage error returns `EINVAL`.
-fn Command.parse(argv List[String]) Parsed! {
+fn Command.parse(argv &List[String]) Parsed! {
 	check_schema(self, [], [self.name.clone()])?
 	return walk(self, argv)
 }
@@ -226,7 +226,7 @@ fn Command.parse(argv List[String]) Parsed! {
 // Parses `argv`, writes help to stdout or the error plus a usage hint to stderr,
 // and runs the handler. Returns the handler's status, 0 after help, 1 when the
 // handler fails and 2 for a usage error.
-fn Command.execute(argv List[String]) Int {
+fn Command.execute(argv &List[String]) Int {
 	parsed := self.parse(argv)
 
 	if parsed.is_error() {
@@ -262,7 +262,7 @@ fn Command.execute(argv List[String]) Int {
 // Runs the handler of the command `matches.path` names, as `parse` resolved it, and
 // returns its exit status. The path starts at this node's name; an unknown path is
 // an `EINVAL` error.
-fn Command.run(matches Matches) Int! {
+fn Command.run(matches &Matches) Int! {
 	if not matches.path.is_empty() and matches.path[0] == self.name {
 		node := node_at(self, matches.path, 1)
 		if node != null {
@@ -275,7 +275,7 @@ fn Command.run(matches Matches) Int! {
 
 // Returns the help text for the command reached by following `path` from this node,
 // or null for an unknown path.
-fn Command.help(path List[String] = []) String? {
+fn Command.help(path &List[String] = []) String? {
 	rendered := help_at(self, path, 0, [self.name.clone()], [])
 	if rendered.is_error() { return null }
 
@@ -283,7 +283,7 @@ fn Command.help(path List[String] = []) String? {
 }
 
 // Returns the child named `word`, or null; the result reads the child in place.
-fn hold Command.child(word String) &Command? {
+fn hold Command.child(word &String) &Command? {
 	for candidate in self.children {
 		if candidate.name == word { return candidate }
 	}
@@ -306,7 +306,7 @@ export enum Parsed {
 }
 
 // The command reached by following `path` from `from` on, or null for an unknown word.
-fn node_at(hold node Command, path List[String], from UInt) &Command? {
+fn node_at(hold node &Command, path &List[String], from UInt) &Command? {
 	if from >= path.length() { return node }
 
 	next := node.child(path[from])
@@ -319,8 +319,8 @@ fn node_at(hold node Command, path List[String], from UInt) &Command? {
 // and the persistent flags `inherited` so far; an unknown word is an error naming the
 // path reached.
 fn help_at(
-	node Command, words List[String], from UInt, names List[String],
-	inherited List[Flag]
+	node &Command, words &List[String], from UInt, names &List[String],
+	inherited &List[Flag]
 ) String! {
 	if from >= words.length() { return ok(render_help(node, names, inherited)) }
 
@@ -356,11 +356,11 @@ when absent. A field with no matching value, or of the wrong type, fails the run
 handler returns the exit status.
 */
 export fn command[T Data](
-	move name String,
-	move run fn(T) Int!,
-	move about String = "",
-	move flags List[Flag] = [],
-	move args List[Arg] = []
+	name String,
+	move run fn(&T) Int!,
+	about String = "",
+	flags List[Flag] = [],
+	args List[Arg] = []
 ) Command {
 	return Command(
 		name: name, about: about, flags: flags, args: args,
@@ -369,7 +369,7 @@ export fn command[T Data](
 }
 
 // Builds `T` from the JSON literals of the supplied values.
-fn decode[T Data](matches Matches) T! {
+fn decode[T Data](matches &Matches) T! {
 	var members = matches.fields.entries().map(
 		entry => (stringify(entry.key.clone()).get() + ":" + entry.value)
 	)
@@ -382,7 +382,7 @@ fn decode[T Data](matches Matches) T! {
 }
 
 // Renders one supplied value as the JSON literal for its kind.
-fn literal(kind FlagKind, text String) String {
+fn literal(kind FlagKind, text &String) String {
 	match kind {
 		Bool => return text.clone()
 		Int => return f"{(text.parse_int() or 0)}"
@@ -393,7 +393,7 @@ fn literal(kind FlagKind, text String) String {
 
 // Collects the JSON literal of every supplied flag and argument for `command`.
 fn collect_fields(
-	values Map[String, List[String]], flags List[Flag], args List[Arg]
+	values &Map[String, List[String]], flags &List[Flag], args &List[Arg]
 ) Map[String, String] {
 	var fields = Map[String, String]()
 
@@ -421,12 +421,12 @@ fn collect_fields(
 }
 
 // Maps a flag or argument name to its record field name.
-fn field_name(name String) String {
+fn field_name(name &String) String {
 	return name.replace("-", "_")
 }
 
 // Finds a flag by long name or one-letter alias.
-fn find_flag(flags List[Flag], key String, long Bool) Flag? {
+fn find_flag(flags &List[Flag], key &String, long Bool) Flag? {
 	for flag in flags {
 		if long and flag.name == key { return flag.clone() }
 		if not long and not flag.short.is_empty() and flag.short == key {
@@ -438,7 +438,7 @@ fn find_flag(flags List[Flag], key String, long Bool) Flag? {
 }
 
 // Stores one flag occurrence after checking it against the kind.
-fn store(var values Map[String, List[String]], flag Flag, value String) Void! {
+fn store(var values Map[String, List[String]], flag &Flag, value &String) Void! {
 	if not fits(flag.kind, flag.choices, value) {
 		return error(cli_invalid_value(
 			"flag", flag.name.clone(), value, expected_text(flag.kind, flag.choices)
@@ -456,7 +456,7 @@ fn store(var values Map[String, List[String]], flag Flag, value String) Void! {
 }
 
 // The index of the child of `node` called `word`, or null.
-fn child_index(node Command, word String) UInt? {
+fn child_index(node &Command, word &String) UInt? {
 	for index in 0..node.children.length() {
 		if node.children[index].name == word { return index }
 	}
@@ -480,7 +480,7 @@ type FlagUse {
 }
 
 // Finds the flag a token names, or the Bool flag `--no-name` negates.
-fn resolve_flag(flags List[Flag], key String, long Bool) FlagUse? {
+fn resolve_flag(flags &List[Flag], key &String, long Bool) FlagUse? {
 	flag := find_flag(flags, key, long)
 	if flag != null { return FlagUse(flag: flag, negated: false) }
 	if not long or not key.starts_with("no-") { return null }
@@ -494,7 +494,7 @@ fn resolve_flag(flags List[Flag], key String, long Bool) FlagUse? {
 }
 
 // Resolves subcommands, flags and positionals from `argv`.
-fn walk(root Command, argv List[String]) Parsed! {
+fn walk(root &Command, argv &List[String]) Parsed! {
 	return walk_from(
 		root,
 		Walk(
@@ -521,7 +521,7 @@ type Walk {
 
 // Applies a Bool flag: `--no-name` clears it, `--name=value` sets it, `--name` sets it
 // true. `at` is where the `=` is in `body`, if there is one.
-fn var Walk.apply_bool(flag Flag, negated Bool, body String, at UInt?) Void! {
+fn var Walk.apply_bool(flag &Flag, negated Bool, body &String, at UInt?) Void! {
 	if negated {
 		self.values[flag.name.clone()] = ["false"]
 		return ok()
@@ -534,7 +534,7 @@ fn var Walk.apply_bool(flag Flag, negated Bool, body String, at UInt?) Void! {
 }
 
 // Applies the flag a `-x`, `--name`, `--name=value` or `--name value` token names.
-fn var Walk.apply_flag(node Command, token String) Void! {
+fn var Walk.apply_flag(node &Command, token &String) Void! {
 	flags := self.inherited.concat(node.flags)
 	long := token.starts_with("--")
 	body := token.view(if long { 2 } else { 1 }, token.length())
@@ -560,7 +560,7 @@ fn var Walk.apply_flag(node Command, token String) Void! {
 }
 
 // Reads a token that is not a flag: a subcommand word, `help <path>`, or a positional.
-fn var Walk.positional(node Command, token String) Step! {
+fn var Walk.positional(node &Command, token &String) Step! {
 	if self.words.is_empty() {
 		next := child_index(node, token)
 		if next != null { return ok(Step.Enter(next)) }
@@ -576,7 +576,7 @@ fn var Walk.positional(node Command, token String) Step! {
 }
 
 // Reads one token.
-fn var Walk.consume(node Command, token String) Step! {
+fn var Walk.consume(node &Command, token &String) Step! {
 	if self.literal {
 		self.words.append(token.clone())
 		return ok(Step.Continue)
@@ -600,7 +600,7 @@ fn var Walk.consume(node Command, token String) Step! {
 }
 
 // Ends the parse at `node`: help for a group invoked bare, else the bound values.
-fn move Walk.finish(node Command) Parsed! {
+fn move Walk.finish(node &Command) Parsed! {
 	if not node.children.is_empty() and self.words.is_empty() {
 		return ok(Parsed.Help(render_help(node, self.path, self.inherited)))
 	}
@@ -619,7 +619,7 @@ fn move Walk.finish(node Command) Parsed! {
 
 // Resolves `argv` from the walk's position on at `node`. A subcommand word continues at
 // the child.
-fn walk_from(node Command, move state Walk) Parsed! {
+fn walk_from(node &Command, state Walk) Parsed! {
 	var w = state
 
 	while w.index < w.argv.length() {
@@ -642,7 +642,7 @@ fn walk_from(node Command, move state Walk) Parsed! {
 
 // Assigns one positional word to an argument, or the rest of them to a rest argument.
 fn bind_arg(
-	arg Arg, words List[String], var values Map[String, List[String]], var next UInt
+	arg &Arg, words &List[String], var values Map[String, List[String]], var next UInt
 ) Void! {
 	if arg.rest {
 		remaining := words.drop(next)
@@ -673,8 +673,8 @@ fn bind_arg(
 
 // Assigns positional words to the node's arguments.
 fn bind(
-	node Command, words List[String], var values Map[String, List[String]],
-	path List[String]
+	node &Command, words &List[String], var values Map[String, List[String]],
+	path &List[String]
 ) Void! {
 	var next UInt = 0
 	for arg in node.args {
@@ -690,7 +690,7 @@ fn bind(
 }
 
 // Applies the default of an absent flag or reports a missing required one.
-fn fill(var values Map[String, List[String]], flag Flag) Void! {
+fn fill(var values Map[String, List[String]], flag &Flag) Void! {
 	if values.contains(flag.name) { return ok() }
 
 	text := flag.default
@@ -714,7 +714,7 @@ fn fill(var values Map[String, List[String]], flag Flag) Void! {
 }
 
 // The `Usage:` line body for one node.
-fn usage_line(node Command, path List[String], inherited List[Flag]) String {
+fn usage_line(node &Command, path &List[String], inherited &List[Flag]) String {
 	var usage = "  " + path.join(" ")
 	if not node.children.is_empty() { usage += " <command>" }
 	if not node.flags.is_empty() or not inherited.is_empty() { usage += " [flags]" }
@@ -728,7 +728,7 @@ fn usage_line(node Command, path List[String], inherited List[Flag]) String {
 }
 
 // A titled two-column table of `rows`, empty for no rows.
-fn table_section(title String, rows List[List[String]]) String {
+fn table_section(title &String, rows &List[List[String]]) String {
 	if rows.is_empty() { return "" }
 
 	var table = Table(columns: [Align.Left, Align.Left], indent: 2)
@@ -739,7 +739,7 @@ fn table_section(title String, rows List[List[String]]) String {
 }
 
 // Renders usage, commands, arguments and flags for one node.
-fn render_help(node Command, path List[String], inherited List[Flag]) String {
+fn render_help(node &Command, path &List[String], inherited &List[Flag]) String {
 	var out = ""
 	if not node.about.is_empty() { out += f"{node.about}\n\n" }
 	out += f"Usage:\n{usage_line(node, path, inherited)}\n"
@@ -761,7 +761,7 @@ fn help_flag() Flag {
 }
 
 // Renders a titled flag list, aligned; empty for no flags.
-fn flag_section(title String, flags List[Flag]) String {
+fn flag_section(title &String, flags &List[Flag]) String {
 	if flags.is_empty() { return "" }
 
 	var table = Table(columns: [Align.Left, Align.Left], indent: 2)
@@ -783,21 +783,21 @@ fn flag_section(title String, flags List[Flag]) String {
 
 // Adds a help row. Help text is single-line: tabs and line breaks become spaces; a row
 // with other controls is omitted.
-fn help_row(var table Table, row List[String]) Void {
+fn help_row(var table Table, row &List[String]) Void {
 	var cells = row.map(cell => cell.replace_each({"\n": " ", "\t": " ", "\r": " "}))
 	if table.add(cells).is_error() { return }
 }
 
-fn styled(text, flag String, path List[String]) String {
+fn styled(text, flag &String, path &List[String]) String {
 	return text.replace("{flag}", flag).replace("{command}", path.drop(1).join(" "))
 }
 
-fn unknown_flag_error(style UsageStyle, name String, path List[String]) Error {
+fn unknown_flag_error(style &UsageStyle, name &String, path &List[String]) Error {
 	if style.unknown_flag.is_empty() { return cli_unknown_flag(name) }
 	return Error(styled(style.unknown_flag, name, path), kind: "EINVAL")
 }
 
-fn missing_value_error(style UsageStyle, name String, path List[String]) Error {
+fn missing_value_error(style &UsageStyle, name &String, path &List[String]) Error {
 	if style.missing_value.is_empty() { return cli_missing_value(name) }
 	return Error(styled(style.missing_value, name, path), kind: "EINVAL")
 }

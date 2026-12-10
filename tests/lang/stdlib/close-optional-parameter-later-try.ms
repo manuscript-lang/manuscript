@@ -17,7 +17,7 @@ fn fails() Int! {
 	return error(Error("later argument"))
 }
 
-fn take(n Int, door Door?) Void {
+fn take(n Int, door &Door?) Void {
 	return
 }
 

@@ -2,7 +2,7 @@
 // conform: phase=check
 import TextError from "@std/errors.ms"
 
-fn deep(value Int!) Int {
+fn deep(value &Int!) Int {
 	return value.get()
 }
 

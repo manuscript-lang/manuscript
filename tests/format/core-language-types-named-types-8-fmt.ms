@@ -8,7 +8,7 @@ enum Expr {
 	Add(left Expr, right Expr)
 }
 
-fn evaluate(expr Expr) Int {
+fn evaluate(expr &Expr) Int {
 	match expr {
 		Num(value) => return value
 		Add(left, right) => return evaluate(left) + evaluate(right)
@@ -29,7 +29,7 @@ test "recursive expression" {
 // expect-formatted: \tAdd(left, right Expr)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn evaluate(expr Expr) Int {
+// expect-formatted: fn evaluate(expr &Expr) Int {
 // expect-formatted: \tmatch expr {
 // expect-formatted: \t\tNum(value) => return value
 // expect-formatted: \t\tAdd(left, right) => return evaluate(left) + evaluate(right)

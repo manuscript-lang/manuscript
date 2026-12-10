@@ -29,7 +29,7 @@ fn move ListSource[T].close() Void! {
 }
 
 // Returns a stream that yields the items of `items` in order and then ends.
-export fn from_list[T](move items List[T]) ReadStream[T] {
+export fn from_list[T](items List[T]) ReadStream[T] {
 	var reversed = items
 	reversed.reverse()
 	return ReadStream[T](ListSource[T](reversed))
@@ -59,13 +59,13 @@ fn move BytesSource.close() Void! {
 
 // Returns a stream that yields `data` in chunks of at most `chunk_bytes` bytes and
 // then ends. A `chunk_bytes` below 1 makes the first read fail with `EINVAL`.
-export fn from_bytes(move data Bytes, chunk_bytes UInt = 65536) ReadStream[Bytes] {
+export fn from_bytes(data Bytes, chunk_bytes UInt = 65536) ReadStream[Bytes] {
 	return ReadStream[Bytes](BytesSource(data, 0, chunk_bytes))
 }
 
 // Combines the items of `input` in order into one value: `f` takes the value so far
 // and the next item, starting from `start`. A failed read returns its error.
-export fn fold[T, S](move input ReadStream[T], start S, f fn(S, T) S) S! {
+export fn fold[T, S](input ReadStream[T], start &S, f fn(&S, &T) S) S! {
 	var source = input
 	var total = start
 	for item in source {
@@ -76,7 +76,7 @@ export fn fold[T, S](move input ReadStream[T], start S, f fn(S, T) S) S! {
 
 // Returns every item of `input`, in order. More than `max_items` items returns
 // `EOVERFLOW`.
-export fn collect[T](move input ReadStream[T], max_items UInt? = null) List[T]! {
+export fn collect[T](input ReadStream[T], max_items UInt? = null) List[T]! {
 	var source = input
 	var items List[T] = []
 
@@ -95,7 +95,7 @@ export fn collect[T](move input ReadStream[T], max_items UInt? = null) List[T]! 
 }
 
 // Returns all bytes of `input`. More than `max_bytes` bytes returns `EOVERFLOW`.
-export fn read_all(move input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
+export fn read_all(input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
 	// A regular file comes in one piece while this task reads to the end; any other
 	// reader gets chunks.
 	previous := msrt_task_read_whole(1)
@@ -104,7 +104,7 @@ export fn read_all(move input ReadStream[Bytes], max_bytes UInt? = null) Bytes! 
 	return result
 }
 
-fn read_chunks(move input ReadStream[Bytes], max_bytes UInt?) Bytes! {
+fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	var source = input
 	var all = BytesBuilder()
 	var first Bytes? = null
@@ -143,7 +143,7 @@ fn read_chunks(move input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 
 // Moves every item of `input` to `output`, pulling the next item only after `write`
 // accepts the last, then flushes `output`. Returns the number of items moved.
-export fn copy[T](move input ReadStream[T], move output WriteStream[T]) Int! {
+export fn copy[T](input ReadStream[T], output WriteStream[T]) Int! {
 	var source = input
 	var sink = output
 	var count = 0
@@ -164,7 +164,7 @@ type BufferedSink {
 	buffered, limit UInt
 }
 
-fn var BufferedSink.write(move value Bytes) Void! {
+fn var BufferedSink.write(value Bytes) Void! {
 	if self.limit < 1 {
 		return error(Error("buffer size must be positive", kind: "EINVAL"))
 	}
@@ -237,7 +237,7 @@ fn move BufferedSink.close() Void! {
 // and `close` drain pending bytes. A `buffer_bytes` below 1 fails on the first write
 // or flush with `EINVAL`.
 export fn buffered_writer(
-	move output WriteStream[Bytes], buffer_bytes UInt = 65536
+	output WriteStream[Bytes], buffer_bytes UInt = 65536
 ) WriteStream[Bytes] {
 	return WriteStream[Bytes](BufferedSink(
 		output: output, buffer: BytesBuilder(), buffered: 0, limit: buffer_bytes
@@ -292,7 +292,7 @@ fn move BufferedSource.close() Void! {
 // at least `chunk_bytes` long pass through without extra copying. A `chunk_bytes`
 // below 1 fails on the first read with `EINVAL`.
 export fn buffered_reader(
-	move input ReadStream[Bytes], chunk_bytes UInt = 65536
+	input ReadStream[Bytes], chunk_bytes UInt = 65536
 ) ReadStream[Bytes] {
 	return ReadStream[Bytes](BufferedSource(
 		input: input, buffer: BytesBuilder(), buffered: 0, chunk: chunk_bytes,

@@ -4,7 +4,7 @@ type Row {
 	name String
 }
 
-fn relay(hold result Row!) &Row! {
+fn relay(hold result &Row!) &Row! {
 	return result
 }
 

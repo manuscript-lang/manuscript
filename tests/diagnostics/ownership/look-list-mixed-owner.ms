@@ -5,7 +5,7 @@ type Ref {
 	at Int
 }
 
-fn mix(hold names List[String]) List[Ref] {
+fn mix(hold names &List[String]) List[Ref] {
 	local := ["x"]
 	var out = List[Ref]()
 	out.append(Ref(names[0], 0))

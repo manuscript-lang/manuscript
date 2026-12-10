@@ -118,14 +118,10 @@ static MsClass compute_class(MsClassifier *classifier, MsTy ty) {
   const MsTyTable *table = &classifier->program->types;
   switch (ms_ty_kind(table, ty)) {
   case MS_TY_PRIMITIVE:
-    return ms_ty_is(table, ty, MS_BUILTIN_String) ? MS_CLASS_MOVE : MS_CLASS_COPY;
+  case MS_TY_NATIVE:
+    return ms_ty_is_plain_scalar(table, ty) ? MS_CLASS_COPY : MS_CLASS_MOVE;
   case MS_TY_INVALID:
     return MS_CLASS_COPY;
-  case MS_TY_NATIVE:
-    return (ms_ty_is(table, ty, MS_BUILTIN_Decimal) || ms_ty_is(table, ty, MS_BUILTIN_Ptr) ||
-            ms_ty_is(table, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(table, ty, MS_BUILTIN_CFn))
-               ? MS_CLASS_COPY
-               : MS_CLASS_MOVE;
   case MS_TY_ALTERNATIVE: {
     const MsDef *def = ms_defs_get(&classifier->program->defs, classifier->program->types.rows.ptr[ty].def);
     for (size_t i = 0; i < def->cases.len; i++) {

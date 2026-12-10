@@ -152,7 +152,7 @@ Reading a field is different from moving it: `rows := report.rows` borrows the f
 
 <!-- manuscript-example: {"mode":"fragment","context":"type Report {\n    rows List[Int]\n}","given":[]} -->
 ```manuscript
-fn rows_of(hold report Report) &List[Int] {
+fn rows_of(hold report &Report) &List[Int] {
     return report.rows
 }
 ```
@@ -177,7 +177,7 @@ type Room {
     door, spare Door
 }
 
-fn open_door(move r Room) List[Door] {
+fn open_door(r Room) List[Door] {
     var doors List[Door] = []
     doors.append(r.door)
     return doors
@@ -229,7 +229,7 @@ enum Expr {
     Add(left, right Expr)
 }
 
-fn evaluate(expr Expr) Int {
+fn evaluate(expr &Expr) Int {
     match expr {
         Num(value) => return value
         Add(left, right) => return evaluate(left) + evaluate(right)
@@ -312,7 +312,7 @@ type Rows = List[Int]
 type Handler = fn(Int) Int
 type Maybe[T] = T?
 
-fn total(rows Rows) Int {
+fn total(rows &Rows) Int {
     return rows.fold(0, (sum, x) => sum + x)
 }
 
@@ -354,7 +354,7 @@ fn var Branch.insert(key Int) Void {
     }
 }
 
-fn count(node Branch?) Int {
+fn count(node &Branch?) Int {
     if node != null {
         return 1 + count(node.left) + count(node.right)
     }

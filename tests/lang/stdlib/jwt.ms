@@ -25,7 +25,7 @@ type Session {
 	iss String
 }
 
-fn failure[T](hold result T!) Error! {
+fn failure[T](hold result &T!) Error! {
 	match result {
 		ok(_) => return error(Error("accepted"))
 		error(cause) => return ok(cause.clone())
@@ -661,13 +661,13 @@ test "verify rejects missing and nonstring algorithm names" {
 }
 
 // Sign NumberValue directly so JSON retains every decimal/exponent digit.
-fn dated_token(name, number String) String! {
+fn dated_token(name, number &String) String! {
 	var claims = Map[String, JsonValue]()
 	claims.add(name.clone(), JsonValue.NumberValue(number.clone()))
 	return sign_token(JsonValue.ObjectValue(claims), "secret".to_bytes())
 }
 
-fn expect_date_order(number String, at, order Int) Void! {
+fn expect_date_order(number &String, at, order Int) Void! {
 	secret := "secret".to_bytes()
 	exp := dated_token("exp", number)?
 	nbf := dated_token("nbf", number)?

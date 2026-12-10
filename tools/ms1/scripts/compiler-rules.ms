@@ -11,7 +11,7 @@ import read_file from "@std/os/fs.ms"
 
 MIR_FILE := "tools/ms1/mir/src/mir.ms"
 
-fn text_of(path String) String {
+fn text_of(path &String) String {
 	if bytes := read_file(path).wait() {
 		return (bytes.decode_utf8() or "").replace("\r\n", "\n")
 	}
@@ -19,7 +19,7 @@ fn text_of(path String) String {
 }
 
 // `export MOP_X UInt8 := 12  // ...` as its name and number, else none.
-fn opcode_of(line String) List[String]? {
+fn opcode_of(line &String) List[String]? {
 	if not line.starts_with("export MOP_") { return null }
 
 	parts := line.split(" UInt8 := ")
@@ -63,7 +63,7 @@ fn opcode_issues() List[String] {
 	return issues
 }
 
-fn raw_allocator_issues(files List[String]) List[String] {
+fn raw_allocator_issues(files &List[String]) List[String] {
 	var issues = List[String]()
 
 	for path in files {
@@ -93,6 +93,6 @@ fn raw_allocator_issues(files List[String]) List[String] {
 	return issues
 }
 
-export fn compiler_issues(files List[String]) List[String] {
+export fn compiler_issues(files &List[String]) List[String] {
 	return opcode_issues().concat(raw_allocator_issues(files))
 }

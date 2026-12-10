@@ -32,7 +32,7 @@ type InitFile {
 
 // A manifest name from the directory: lowercase letters, digits, `-` and `_`, else
 // `app`.
-fn project_name(absolute String) String {
+fn project_name(absolute &String) String {
 	var name = ""
 
 	for c in basename(absolute).lower().chars() {
@@ -64,12 +64,12 @@ fn project_name(absolute String) String {
 	return if start == end { "app" } else { name.slice(start, end) }
 }
 
-fn manifest(name, entry, extra String) String {
+fn manifest(name, entry, extra &String) String {
 	return f"[project]\nname = \"{name}\"\nsource = \"./src\"\n{entry}{extra}"
 }
 
 // The files to create, as paths below the project directory.
-fn plan(options InitOptions, absolute String) List[InitFile] {
+fn plan(options &InitOptions, absolute &String) List[InitFile] {
 	if options.workspace {
 		app := manifest(
 			"app", "entry = \"./src/main.ms\"\n",
@@ -101,7 +101,7 @@ fn plan(options InitOptions, absolute String) List[InitFile] {
 
 // Appends `addition` to the file at `path` unless a line passes `present`; creates the
 // file when it is missing.
-fn append_rule(path, addition String, present fn(String) Bool) Void! {
+fn append_rule(path, addition &String, present fn(&String) Bool) Void! {
 	var existing = ""
 
 	if exists(path).get_or(false) {
@@ -117,18 +117,18 @@ fn append_rule(path, addition String, present fn(String) Bool) Void! {
 	write_file(path, f"{existing}{separator}{addition}", replace: true).wait()?
 }
 
-fn ignores_cache(line String) Bool {
+fn ignores_cache(line &String) Bool {
 	return (
 		line == ".ms-cache" or line == ".ms-cache/" or line == "/.ms-cache"
 		or line == "/.ms-cache/"
 	)
 }
 
-fn pins_sources(line String) Bool {
+fn pins_sources(line &String) Bool {
 	return line.starts_with("*.ms ")
 }
 
-fn write_project(absolute String, files List[InitFile]) Void! {
+fn write_project(absolute &String, files &List[InitFile]) Void! {
 	for file in files {
 		path := normalize(join([absolute.clone(), file.name.clone()]))
 		create_directory(dirname(path), recursive: true)?
@@ -143,7 +143,7 @@ fn write_project(absolute String, files List[InitFile]) Void! {
 
 // A path spelled so a command reads it as a file, not an option, and quoted for pasting
 // into a shell.
-fn shell_path(path String) String {
+fn shell_path(path &String) String {
 	operand := if path.starts_with("-") { f"./{path}" } else { path.clone() }
 	var plain = true
 	for c in operand.chars() {
@@ -154,7 +154,7 @@ fn shell_path(path String) String {
 	return f"'{operand.replace("'", "'\\''")}'"
 }
 
-fn next_step(options InitOptions, directory String) String {
+fn next_step(options &InitOptions, directory &String) String {
 	manifest_path := shell_path(normalize(join([directory.clone(), "ms.toml"])))
 
 	if options.workspace {
@@ -167,7 +167,7 @@ fn next_step(options InitOptions, directory String) String {
 	return f"ms run {manifest_path} -- first second"
 }
 
-fn say_next(options InitOptions, directory String) Void {
+fn say_next(options &InitOptions, directory &String) Void {
 	void (
 		stdout()
 		.write(
@@ -177,12 +177,12 @@ fn say_next(options InitOptions, directory String) Void {
 	)
 }
 
-fn fail(message String, status Int) Int! {
+fn fail(message &String, status Int) Int! {
 	void stderr().write(f"{message}\n").get()
 	return ok(status)
 }
 
-fn run_init(options InitOptions) Int! {
+fn run_init(options &InitOptions) Int! {
 	if options.lib and options.workspace {
 		return fail(
 			"unexpected init argument: --workspace; ms init takes --lib or --workspace (not both) and at most one directory, e.g. ms init --lib greeter",

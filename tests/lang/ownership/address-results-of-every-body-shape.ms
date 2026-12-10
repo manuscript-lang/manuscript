@@ -35,7 +35,7 @@ fn hold R.sure() &List[Int] {
 	return self.items[0]
 }
 
-fn pick(hold first List[Int]?, hold second List[Int]) &List[Int] {
+fn pick(hold first &List[Int]?, hold second &List[Int]) &List[Int] {
 	if first != null { return first }
 	return second
 }
@@ -71,7 +71,7 @@ export fn main() Void {
 	print(q.peek() or "none")
 }
 
-fn okpart(hold r List[Int]!) &List[Int]? {
+fn okpart(hold r &List[Int]!) &List[Int]? {
 	if v := r { return v }
 	return null
 }

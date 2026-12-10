@@ -11,7 +11,7 @@ import (
 	mark_owners, type_needs_drop from "./needs_drop.ms",
 )
 
-fn record(move name String, move fields List[UInt32]) MirStruct {
+fn record(name String, fields List[UInt32]) MirStruct {
 	return MirStruct(name: name, field_types: fields)
 }
 

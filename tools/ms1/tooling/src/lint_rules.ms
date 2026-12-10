@@ -184,7 +184,7 @@ export fn lint_rules() List[LintRule] {
 }
 
 // The rule for `code`, matched case-insensitively.
-export fn lint_rule(code String) LintRule? {
+export fn lint_rule(code &String) LintRule? {
 	want := code.upper()
 	for rule in lint_rules() {
 		if rule.code == want { return rule }
@@ -193,7 +193,7 @@ export fn lint_rule(code String) LintRule? {
 }
 
 // Whether a finding of `code` fails `ms check --only lint` without `--deny-warnings`.
-export fn lint_is_error(code String) Bool {
+export fn lint_is_error(code &String) Bool {
 	rule := lint_rule(code)
 	if rule == null { return true }
 

@@ -71,7 +71,7 @@ fn limit_exceeded() Error {
 	return Error("TOML limit exceeded", kind: "EOVERFLOW")
 }
 
-fn scalar_value(value Scalar) TomlValue {
+fn scalar_value(value &Scalar) TomlValue {
 	match value {
 		StringScalar(text) => return TomlValue.StringValue(text.clone())
 		IntScalar(number) => return TomlValue.IntValue(number)
@@ -81,7 +81,7 @@ fn scalar_value(value Scalar) TomlValue {
 	}
 }
 
-fn table_value(doc Document, id, depth UInt, var budget Budget) TomlValue! {
+fn table_value(doc &Document, id, depth UInt, var budget Budget) TomlValue! {
 	var entries = Map[String, TomlValue]()
 	for entry in doc.entries[id] {
 		entries.add(
@@ -92,14 +92,14 @@ fn table_value(doc Document, id, depth UInt, var budget Budget) TomlValue! {
 }
 
 fn array_value(
-	doc Document, values List[Node], depth UInt, var budget Budget
+	doc &Document, values &List[Node], depth UInt, var budget Budget
 ) TomlValue! {
 	var result List[TomlValue] = []
 	for value in values { result.append(materialize(doc, value, (depth + 1), budget)?) }
 	return ok(TomlValue.ArrayValue(result))
 }
 
-fn table_array_value(doc Document, slot, depth UInt, var budget Budget) TomlValue! {
+fn table_array_value(doc &Document, slot, depth UInt, var budget Budget) TomlValue! {
 	var result List[TomlValue] = []
 	for id in doc.arrays[slot] {
 		result.append(materialize(doc, Node.TableNode(id), (depth + 1), budget)?)
@@ -107,7 +107,7 @@ fn table_array_value(doc Document, slot, depth UInt, var budget Budget) TomlValu
 	return ok(TomlValue.ArrayValue(result))
 }
 
-fn materialize(doc Document, node Node, depth UInt, var budget Budget) TomlValue! {
+fn materialize(doc &Document, node &Node, depth UInt, var budget Budget) TomlValue! {
 	if not within(depth, budget.max_depth) { return error(limit_exceeded()) }
 
 	budget.values += 1
@@ -126,7 +126,7 @@ fn materialize(doc Document, node Node, depth UInt, var budget Budget) TomlValue
 // Parses a TOML document into a `TableValue`, which is empty for an empty document.
 // Invalid TOML returns an `Error` with kind `EBADMSG` that reports the source line and
 // column. A limit in `options` that the document exceeds returns `EOVERFLOW`.
-export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
+export fn parse(text &String, options &TomlOptions = TomlOptions()) TomlValue! {
 	if not within(text.length(), options.max_bytes) {
 		return error(limit_exceeded())
 	}
@@ -149,7 +149,7 @@ type Writer {
 	started Bool
 }
 
-fn format_key(key String) String {
+fn format_key(key &String) String {
 	var bare = key != ""
 	for c in key.chars() {
 		if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(
@@ -177,7 +177,7 @@ fn format_float(value Float) String {
 	return text.concat(".0")
 }
 
-fn inline_table(values Map[String, TomlValue]) String {
+fn inline_table(values &Map[String, TomlValue]) String {
 	if values.is_empty() { return "{}" }
 
 	var out = "{ "
@@ -195,7 +195,7 @@ fn inline_table(values Map[String, TomlValue]) String {
 	return out
 }
 
-fn inline_value(value TomlValue) String {
+fn inline_value(value &TomlValue) String {
 	match value {
 		StringValue(text) => return quote_text(text, escape_c1: false)
 		IntValue(number) => return number.to_string()
@@ -210,7 +210,7 @@ fn inline_value(value TomlValue) String {
 	}
 }
 
-fn table_items(values List[TomlValue]) List[Map[String, TomlValue]] {
+fn table_items(values &List[TomlValue]) List[Map[String, TomlValue]] {
 	var tables List[Map[String, TomlValue]] = []
 
 	for item in values {
@@ -223,18 +223,18 @@ fn table_items(values List[TomlValue]) List[Map[String, TomlValue]] {
 	return tables
 }
 
-fn dotted(path List[String]) String {
+fn dotted(path &List[String]) String {
 	return path.map(key => format_key(key)).join(".")
 }
 
-fn emit_header(var writer Writer, header String) Void {
+fn emit_header(var writer Writer, header &String) Void {
 	if writer.started { writer.out += "\n" }
 	writer.out += header
 	writer.out += "\n"
 	writer.started = true
 }
 
-fn all_tables(values List[TomlValue]) Bool {
+fn all_tables(values &List[TomlValue]) Bool {
 	for item in values {
 		match item {
 			TableValue(_) => void
@@ -245,7 +245,7 @@ fn all_tables(values List[TomlValue]) Bool {
 	return true
 }
 
-fn section_kind(value TomlValue) Int {
+fn section_kind(value &TomlValue) Int {
 	match value {
 		TableValue(_) => return 1
 		ArrayValue(elements) => {
@@ -257,7 +257,8 @@ fn section_kind(value TomlValue) Int {
 }
 
 fn emit_one(
-	var writer Writer, path List[String], brackets String, table Map[String, TomlValue]
+	var writer Writer, path &List[String], brackets &String,
+	table &Map[String, TomlValue]
 ) Void {
 	if brackets == "[[" {
 		emit_header(writer, "[[".concat(dotted(path)).concat("]]"))
@@ -269,7 +270,7 @@ fn emit_one(
 }
 
 // Writes the `key = value` lines of a table, which come before its sections.
-fn emit_entries(var writer Writer, values Map[String, TomlValue]) Void {
+fn emit_entries(var writer Writer, values &Map[String, TomlValue]) Void {
 	for entry in values {
 		if section_kind(entry.value) == 0 {
 			writer.out += format_key(entry.key)
@@ -281,7 +282,7 @@ fn emit_entries(var writer Writer, values Map[String, TomlValue]) Void {
 }
 
 // Writes the section of a table value, or one section per table of a table array.
-fn emit_section(var writer Writer, path List[String], value TomlValue) Void {
+fn emit_section(var writer Writer, path &List[String], value &TomlValue) Void {
 	match value {
 		TableValue(table) => emit_one(
 			writer: writer, path: path, brackets: "[", table: table
@@ -292,7 +293,7 @@ fn emit_section(var writer Writer, path List[String], value TomlValue) Void {
 }
 
 fn emit_array_sections(
-	var writer Writer, path List[String], elements List[TomlValue]
+	var writer Writer, path &List[String], elements &List[TomlValue]
 ) Void {
 	if elements.is_empty() or not all_tables(elements) { return }
 
@@ -302,7 +303,7 @@ fn emit_array_sections(
 }
 
 fn emit_table(
-	var writer Writer, path List[String], values Map[String, TomlValue]
+	var writer Writer, path &List[String], values &Map[String, TomlValue]
 ) Void {
 	emit_entries(writer, values)
 
@@ -313,7 +314,7 @@ fn emit_table(
 	}
 }
 
-fn datetimes_valid(value TomlValue) Bool {
+fn datetimes_valid(value &TomlValue) Bool {
 	match value {
 		DateTimeValue(text) => return datetime_valid(text)
 		ArrayValue(values) => {
@@ -336,7 +337,7 @@ fn datetimes_valid(value TomlValue) Bool {
 // other values are written inline. A `value` that is not a `TableValue`, or that holds
 // a malformed date or time, returns `EINVAL`. Output longer than `max_bytes` returns
 // `EOVERFLOW`.
-export fn stringify(value TomlValue, max_bytes UInt? = null) String! {
+export fn stringify(value &TomlValue, max_bytes UInt? = null) String! {
 	if not datetimes_valid(value) {
 		return error(Error("invalid TOML input", kind: "EINVAL"))
 	}

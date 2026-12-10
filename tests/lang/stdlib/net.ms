@@ -81,7 +81,7 @@ test "a read cancelled by its timeout leaves the stream closable" {
 	client.close()?
 }
 
-fn accept_all(listener Listener) Void! {
+fn accept_all(listener &Listener) Void! {
 	while true {
 		_connection := listener.accept().wait()?
 	}
@@ -183,14 +183,14 @@ test "typed addresses preserve normalization and reject zones" {
 	expect_false((parse_cidr("::ffff:192.0.2.0/120")?).contains(ip))?
 }
 
-fn expect_ip_error(input String) Void! {
+fn expect_ip_error(input &String) Void! {
 	expect_equal(
 		(expect_error(parse_ip(input))?),
 		Error("invalid data", kind: "EBADMSG"),
 	)?
 }
 
-fn accept_one(l Listener) Int {
+fn accept_one(l &Listener) Int {
 	r := l.accept(2.seconds()).wait()
 
 	if r.is_ok() {
@@ -212,7 +212,7 @@ test "a promise accepts on a listener it owns" {
 
 // Accepts one connection and reads from it, all inside the promise that owns the
 // connection.
-fn accept_and_read(listener Listener) Int {
+fn accept_and_read(listener &Listener) Int {
 	var conn = listener.accept(2.seconds()).wait().get()
 	r := within(conn.input, 2.seconds())
 	if r.is_ok() and (r.get() != null) { return 1 }

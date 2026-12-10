@@ -40,22 +40,22 @@ fn BigRat.clone() BigRat {
 }
 
 // Returns the exact sum.
-fn BigRat.add(other BigRat) BigRat {
+fn BigRat.add(other &BigRat) BigRat {
 	return reduced(self.num * other.den + other.num * self.den, self.den * other.den)
 }
 
 // Returns the exact difference.
-fn BigRat.subtract(other BigRat) BigRat {
+fn BigRat.subtract(other &BigRat) BigRat {
 	return reduced(self.num * other.den - other.num * self.den, self.den * other.den)
 }
 
 // Returns the exact product.
-fn BigRat.multiply(other BigRat) BigRat {
+fn BigRat.multiply(other &BigRat) BigRat {
 	return reduced(self.num * other.num, self.den * other.den)
 }
 
 // Returns the exact quotient; a zero divisor returns EINVAL.
-fn BigRat.divide(other BigRat) BigRat! {
+fn BigRat.divide(other &BigRat) BigRat! {
 	return rat(self.num * other.den, self.den * other.num)
 }
 
@@ -85,18 +85,18 @@ fn BigRat.is_integer() Bool {
 }
 
 // Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
-fn BigRat.compare(other BigRat) Int {
+fn BigRat.compare(other &BigRat) Int {
 	return (self.num * other.den).compare(other.num * self.den)
 }
 
 // Returns the lesser value, or this value when they compare equal.
-fn BigRat.min(other BigRat) BigRat {
+fn BigRat.min(other &BigRat) BigRat {
 	if other.compare(self) < 0 { return other.clone() }
 	return self.clone()
 }
 
 // Returns the greater value, or this value when they compare equal.
-fn BigRat.max(other BigRat) BigRat {
+fn BigRat.max(other &BigRat) BigRat {
 	if other.compare(self) > 0 { return other.clone() }
 	return self.clone()
 }
@@ -185,7 +185,7 @@ fn BigRat.to_string() String {
 }
 
 // Returns `numerator / denominator` in lowest terms; a zero denominator returns EINVAL.
-export fn rat(numerator, denominator BigInt) BigRat! {
+export fn rat(numerator, denominator &BigInt) BigRat! {
 	if denominator.sign() == 0 {
 		return error(Error("bigrat: invalid input", kind: "EINVAL"))
 	}
@@ -200,7 +200,7 @@ export fn rat_of_int(value Int) BigRat {
 }
 
 // Returns an integer as a fraction.
-export fn rat_of_big_int(value BigInt) BigRat {
+export fn rat_of_big_int(value &BigInt) BigRat {
 	return BigRat(num: value.clone(), den: big(1))
 }
 
@@ -218,12 +218,12 @@ export fn rat_of_float(value Float) BigRat? {
 
 // Returns the exact value `mantissa * 2^exponent`. A result needing more than 16777216
 // bits faults.
-export fn rat_of_binary(mantissa BigInt, exponent Int) BigRat {
+export fn rat_of_binary(mantissa &BigInt, exponent Int) BigRat {
 	if exponent >= 0 { return BigRat(num: shl(mantissa, exponent), den: big(1)) }
 	return reduced(mantissa.clone(), shl(big(1), -exponent))
 }
 
-fn parse_digits(text String) BigInt! {
+fn parse_digits(text &String) BigInt! {
 	value := parse_big(text)
 	if value != null { return ok(value) }
 
@@ -233,7 +233,7 @@ fn parse_digits(text String) BigInt! {
 // Parses `a/b`, an integer, or a decimal with an optional exponent: `3/4`, `-12`,
 // `1.25`, `6.02e23`, `5e-3`. A zero denominator returns EINVAL, malformed text EBADMSG
 // and an exponent beyond 100000 in magnitude EOVERFLOW.
-export fn parse_rat(text String) BigRat! {
+export fn parse_rat(text &String) BigRat! {
 	slash := text.split("/")
 	if slash.length() > 2 { return error(bad_rat()) }
 	if slash.length() == 2 {
@@ -248,7 +248,7 @@ fn bad_rat() Error {
 }
 
 // The exponent after the `e` of a decimal, within the supported magnitude.
-fn decimal_exponent(parts List[String]) Int! {
+fn decimal_exponent(parts &List[String]) Int! {
 	if parts.length() > 2 { return error(bad_rat()) }
 	if parts.length() < 2 { return ok(0) }
 
@@ -262,7 +262,7 @@ fn decimal_exponent(parts List[String]) Int! {
 }
 
 // The number of digits after the point of a decimal split at `.`.
-fn fraction_digits(point List[String]) Int! {
+fn fraction_digits(point &List[String]) Int! {
 	if point.length() > 2 { return error(bad_rat()) }
 	if point.length() < 2 { return ok(0) }
 
@@ -276,7 +276,7 @@ fn fraction_digits(point List[String]) Int! {
 }
 
 // Parses an integer or decimal with an optional exponent.
-fn parse_decimal(text String) BigRat! {
+fn parse_decimal(text &String) BigRat! {
 	parts := text.lower().split("e")
 	exponent := decimal_exponent(parts)?
 	point := parts[0].split(".")
@@ -289,7 +289,7 @@ fn parse_decimal(text String) BigRat! {
 }
 
 // Keep malformed decimal syntax distinct from an exponent exceeding the integer range.
-fn parse_exponent(text String) Int! {
+fn parse_exponent(text &String) Int! {
 	parsed := parse_int(text, 10)
 	if value := parsed { return ok(value) }
 	if parsed.err().kind == "ERANGE" {
@@ -351,7 +351,7 @@ fn BigFloat.abs() BigFloat {
 }
 
 // Returns the sum, rounded once at the larger operand precision.
-fn BigFloat.add(other BigFloat) BigFloat {
+fn BigFloat.add(other &BigFloat) BigFloat {
 	bits := larger(self.prec, other.prec)
 	if self.mant.sign() == 0 {
 		return make(round_to(other.mant, other.exp, false, bits), bits)
@@ -375,12 +375,12 @@ fn BigFloat.add(other BigFloat) BigFloat {
 }
 
 // Returns the difference, rounded once at the larger operand precision.
-fn BigFloat.subtract(other BigFloat) BigFloat {
+fn BigFloat.subtract(other &BigFloat) BigFloat {
 	return self.add(other.negate())
 }
 
 // Returns the product, rounded once at the larger operand precision.
-fn BigFloat.multiply(other BigFloat) BigFloat {
+fn BigFloat.multiply(other &BigFloat) BigFloat {
 	bits := larger(self.prec, other.prec)
 	return make(
 		round_to(self.mant * other.mant, self.exp + other.exp, false, bits), bits
@@ -389,7 +389,7 @@ fn BigFloat.multiply(other BigFloat) BigFloat {
 
 // Returns the quotient, rounded once at the larger operand precision; a zero
 // divisor returns EINVAL.
-fn BigFloat.divide(other BigFloat) BigFloat! {
+fn BigFloat.divide(other &BigFloat) BigFloat! {
 	if other.mant.sign() == 0 {
 		return error(Error("bigfloat: invalid input", kind: "EINVAL"))
 	}
@@ -435,7 +435,7 @@ fn BigFloat.sqrt() BigFloat! {
 
 // Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`,
 // ignoring precision.
-fn BigFloat.compare(other BigFloat) Int {
+fn BigFloat.compare(other &BigFloat) Int {
 	if self.mant.sign() != other.mant.sign() {
 		return self.mant.sign().compare(other.mant.sign())
 	}
@@ -454,13 +454,13 @@ fn BigFloat.compare(other BigFloat) Int {
 }
 
 // Returns the lesser value, or this value when they compare equal.
-fn BigFloat.min(other BigFloat) BigFloat {
+fn BigFloat.min(other &BigFloat) BigFloat {
 	if other.compare(self) < 0 { return other.clone() }
 	return self.clone()
 }
 
 // Returns the greater value, or this value when they compare equal.
-fn BigFloat.max(other BigFloat) BigFloat {
+fn BigFloat.max(other &BigFloat) BigFloat {
 	if other.compare(self) > 0 { return other.clone() }
 	return self.clone()
 }
@@ -500,17 +500,17 @@ fn checked(precision Int) Int {
 	return precision
 }
 
-fn make(move value Binary, precision Int) BigFloat {
+fn make(value Binary, precision Int) BigFloat {
 	return BigFloat(mant: value.mant, exp: value.exp, prec: precision)
 }
 
-fn binary_of(value BigFloat) Binary {
+fn binary_of(value &BigFloat) Binary {
 	return Binary(mant: value.mant.clone(), exp: value.exp)
 }
 
 // Returns `value` rounded to `precision` bits; a precision outside 1 through 1000000 is
 // a fault.
-export fn big_float_of_big_int(value BigInt, precision Int) BigFloat {
+export fn big_float_of_big_int(value &BigInt, precision Int) BigFloat {
 	bits := checked(precision)
 	return make(round_to(value, 0, false, bits), bits)
 }
@@ -534,7 +534,7 @@ export fn big_float_of_float(value Float, precision Int) BigFloat? {
 }
 
 // Returns the rational rounded once to `precision` bits.
-export fn big_float_of_rat(value BigRat, precision Int) BigFloat {
+export fn big_float_of_rat(value &BigRat, precision Int) BigFloat {
 	bits := checked(precision)
 	return make(div_round(value.numerator(), value.denominator(), bits), bits)
 }
@@ -542,7 +542,7 @@ export fn big_float_of_rat(value BigRat, precision Int) BigFloat {
 // Parses an integer or decimal with optional exponent (`2`, `-0.1`, `6.02e23`) and
 // rounds once to `precision` bits. Malformed text returns EBADMSG and an exponent
 // beyond 100000 in magnitude EOVERFLOW.
-export fn parse_big_float(text String, precision Int) BigFloat! {
+export fn parse_big_float(text &String, precision Int) BigFloat! {
 	bits := checked(precision)
 	if text.contains("/") {
 		return error(Error("bigfloat: invalid data", kind: "EBADMSG"))
@@ -569,7 +569,7 @@ fn smaller(left, right Int) Int {
 
 // Adds a nonzero value too small to reach `prec` bits of `leading`: nudges `leading` by
 // a quarter unit toward the small value's sign.
-fn absorb(leading BigInt, exp, nudge, prec Int) Binary {
+fn absorb(leading &BigInt, exp, nudge, prec Int) Binary {
 	padding := prec + 4 - bit_length(leading)
 	var widened = leading.clone()
 	var low = exp
@@ -593,18 +593,18 @@ fn big(value Int) BigInt {
 	return big_int_of_int(value)
 }
 
-fn parse_big(text String) BigInt? {
+fn parse_big(text &String) BigInt? {
 	if value := parse_big_int(text, 10) { return value }
 	return null
 }
 
-fn shl(value BigInt, count Int) BigInt {
+fn shl(value &BigInt, count Int) BigInt {
 	if result := value.shift_left(count) { return result }
 
 	panic("bigrat: shift count out of range")
 }
 
-fn shr(value BigInt, count Int) BigInt {
+fn shr(value &BigInt, count Int) BigInt {
 	if result := value.shift_right(count) { return result }
 
 	panic("bigrat: shift count out of range")
@@ -617,13 +617,13 @@ fn pow10(count Int) BigInt {
 }
 
 // Returns the number of bits in the magnitude, 0 for zero.
-fn bit_length(value BigInt) Int {
+fn bit_length(value &BigInt) Int {
 	if value.sign() == 0 { return 0 }
 	return signed(value.abs().to_binary().length())
 }
 
 // Returns the floor of `numerator / denominator` for a positive denominator.
-fn floor_div(numerator, denominator BigInt) BigInt {
+fn floor_div(numerator, denominator &BigInt) BigInt {
 	quotient := numerator / denominator
 	if (numerator % denominator).sign() < 0 { return quotient - big_int_of_int(1) }
 
@@ -633,7 +633,7 @@ fn floor_div(numerator, denominator BigInt) BigInt {
 // Rounds `mant * 2^exp` to `prec` significant bits, ties to even. `sticky` says nonzero
 // bits lie below `mant`; when set, `mant` must carry at least `prec + 2` bits so the
 // discarded tail can only break a tie upward.
-fn round_to(mant BigInt, exp Int, sticky Bool, prec Int) Binary {
+fn round_to(mant &BigInt, exp Int, sticky Bool, prec Int) Binary {
 	magnitude := mant.abs()
 	bits := bit_length(magnitude)
 	if bits <= prec { return Binary(mant: mant.clone(), exp: exp) }
@@ -666,7 +666,7 @@ type Quotient {
 	sticky Bool
 }
 
-fn div_parts(numerator, denominator BigInt, prec Int) Quotient {
+fn div_parts(numerator, denominator &BigInt, prec Int) Quotient {
 	if numerator.sign() == 0 {
 		return Quotient(value: Binary(mant: big_int_of_int(0), exp: 0), sticky: false)
 	}
@@ -683,7 +683,7 @@ fn div_parts(numerator, denominator BigInt, prec Int) Quotient {
 }
 
 // Divides `numerator` by a positive `denominator`, rounding once to `prec` bits.
-fn div_round(numerator, denominator BigInt, prec Int) Binary {
+fn div_round(numerator, denominator &BigInt, prec Int) Binary {
 	parts := div_parts(numerator, denominator, prec)
 	return round_to(parts.value.mant, parts.value.exp, parts.sticky, prec)
 }
@@ -692,7 +692,7 @@ fn div_round(numerator, denominator BigInt, prec Int) Binary {
 // Rounds once, onto the binary64 grid: 53 significant bits for a normal result, fewer
 // as the value falls into the subnormal range.
 // `sticky` says nonzero bits lie below `value`, which then must carry at least 55 bits.
-fn binary_to_float(value Binary, sticky Bool) Float? {
+fn binary_to_float(value &Binary, sticky Bool) Float? {
 	if value.mant.sign() == 0 { return 0.0 }
 
 	magnitude := value.mant.abs()
@@ -715,7 +715,7 @@ fn binary_to_float(value Binary, sticky Bool) Float? {
 
 // `magnitude` shifted right by `shift` bits, rounded to nearest with ties to even; `sticky`
 // says nonzero bits lie below it.
-fn shifted_mantissa(magnitude BigInt, shift Int, sticky Bool) BigInt {
+fn shifted_mantissa(magnitude &BigInt, shift Int, sticky Bool) BigInt {
 	if shift > bit_length(magnitude) { return big_int_of_int(0) }
 
 	kept := shr(magnitude, shift)
@@ -728,7 +728,7 @@ fn shifted_mantissa(magnitude BigInt, shift Int, sticky Bool) BigInt {
 }
 
 // Reduces `numerator / denominator` for a nonzero denominator.
-fn reduced(numerator, denominator BigInt) BigRat {
+fn reduced(numerator, denominator &BigInt) BigRat {
 	divisor := numerator.gcd(denominator)
 	var top = numerator / divisor
 	var bottom = denominator / divisor

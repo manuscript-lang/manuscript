@@ -6,7 +6,7 @@ import (
 	system_info from "@std/os/system.ms",
 )
 
-fn length(values List[Int]) UInt {
+fn length(values &List[Int]) UInt {
 	return values.length()
 }
 

@@ -54,7 +54,7 @@ fn room_owner(var inbox ReadStream[Command]) Void! {
 }
 
 // Takes a socket apart: both ends move out of the record at its last use.
-fn split_socket(move socket WebSocket, var cmds WriteStream[Command]) Void! {
+fn split_socket(socket WebSocket, var cmds WriteStream[Command]) Void! {
 	return relay(socket.input, socket.output, cmds)
 }
 
@@ -62,7 +62,7 @@ fn split_socket(move socket WebSocket, var cmds WriteStream[Command]) Void! {
 // on to the room until it leaves. The socket's two ends arrive together, so the record
 // splits at its last use.
 fn relay(
-	move input ReadStream[WebSocketMessage], move output WriteStream[WebSocketMessage],
+	input ReadStream[WebSocketMessage], output WriteStream[WebSocketMessage],
 	var cmds WriteStream[Command]
 ) Void! {
 	cmds.write(Command.Join(forward(output)))?

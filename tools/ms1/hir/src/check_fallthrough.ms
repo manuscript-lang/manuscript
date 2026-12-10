@@ -44,12 +44,12 @@ fn maybe() Flow => Flow(reach: REACH_MAYBE)
 
 fn stops() Flow => Flow(reach: REACH_NO)
 
-fn join(a, b Flow) Flow => Flow(
+fn join(a, b &Flow) Flow => Flow(
 	reach: if a.reach > b.reach { a.reach } else { b.reach },
 	breaks: a.breaks or b.breaks
 )
 
-fn sequence(before, next Flow) Flow {
+fn sequence(before, next &Flow) Flow {
 	if before.reach == REACH_NO {
 		return Flow(reach: REACH_NO, breaks: before.breaks)
 	}
@@ -60,7 +60,7 @@ fn sequence(before, next Flow) Flow {
 	return Flow(reach: next.reach, breaks: before.breaks or next.breaks)
 }
 
-fn hir_block_flow(hir HirModule, node UInt32) Flow {
+fn hir_block_flow(hir &HirModule, node UInt32) Flow {
 	if node == HIR_NONE { return falls() }
 	if hir.tag(node) != HK_BLOCK { return hir_flow_of(hir, node) }
 
@@ -73,7 +73,7 @@ fn hir_block_flow(hir HirModule, node UInt32) Flow {
 	return flow
 }
 
-fn hir_if_flow(hir HirModule, node UInt32) Flow {
+fn hir_if_flow(hir &HirModule, node UInt32) Flow {
 	cond_f := hir_flow_of(hir, hir.lhs(node))
 	if cond_f.reach == REACH_NO { return cond_f }
 
@@ -88,7 +88,7 @@ fn hir_if_flow(hir HirModule, node UInt32) Flow {
 	return Flow(reach: branch_f.reach, breaks: cond_f.breaks or branch_f.breaks)
 }
 
-fn hir_match_flow(hir HirModule, node UInt32) Flow {
+fn hir_match_flow(hir &HirModule, node UInt32) Flow {
 	ex := hir.rhs(node).to_int()
 	arm_count := hir.extra[ex].to_int()
 	var flow = stops()
@@ -104,7 +104,7 @@ fn hir_match_flow(hir HirModule, node UInt32) Flow {
 	return flow
 }
 
-fn hir_while_flow(hir HirModule, node UInt32) Flow {
+fn hir_while_flow(hir &HirModule, node UInt32) Flow {
 	cond := hir.lhs(node)
 	cond_f := hir_flow_of(hir, cond)
 	forever := hir.tag(cond) == HK_BOOL_LIT and hir.lhs(cond) == 1
@@ -113,7 +113,7 @@ fn hir_while_flow(hir HirModule, node UInt32) Flow {
 	return Flow(reach: reach, breaks: cond_f.breaks)
 }
 
-fn hir_flow_of(hir HirModule, node UInt32) Flow {
+fn hir_flow_of(hir &HirModule, node UInt32) Flow {
 	if node == HIR_NONE { return falls() }
 
 	ty := hir.ty(node)
@@ -188,7 +188,7 @@ fn hir_flow_of(hir HirModule, node UInt32) Flow {
 
 // A plain function is reported at its `fn`, a method at its name after the receiver's
 // dot.
-fn fallthrough_at(cx Checker, at Span) Span {
+fn fallthrough_at(cx &Checker, at &Span) Span {
 	file := at.file.to_int()
 	if file >= cx.sources.length() { return at.clone() }
 
@@ -206,7 +206,7 @@ fn fallthrough_at(cx Checker, at Span) Span {
 }
 
 export fn check_hir_fallthrough(
-	var cx Checker, fn_idx Int, ast Ast, body_ast UInt32
+	var cx Checker, fn_idx Int, ast &Ast, body_ast UInt32
 ) Void {
 	if fn_idx < 0 or fn_idx >= cx.hir.funcs.length() { return }
 	if body_ast == AST_NONE or ast.tag(body_ast) != NK_BLOCK { return }

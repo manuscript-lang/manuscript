@@ -24,7 +24,7 @@ type Big {
     items List[Int]
 }
 
-fn take(b Big) List[Int] {
+fn take(b &Big) List[Int] {
     xs := b.items
     return xs
 }
@@ -125,16 +125,16 @@ type Big {
     items List[Int]
 }
 
-fn take(b Big) List[Int] {  // accepted: moves b.items; b.name is dropped at return
+fn take(b &Big) List[Int] {  // accepted: moves b.items; b.name is dropped at return
     return b.items
 }
 
-fn both(b Big) Int {
+fn both(b &Big) Int {
     xs := b.items  // moves items
     return xs.length() + b.name.length()  // accepted: name is still init
 }
 
-fn bad(b Big) Int {
+fn bad(b &Big) Int {
     xs := b.items
     return b.items.length()  // rejected: use of moved field `b.items`
 }

@@ -143,7 +143,7 @@ an optional exponent, as in `19.99`, `-0.5` or `1e3` (the `d` literal without it
 Text that is empty, malformed, has more than 34 significant digits, or has an exponent out of range returns EINVAL.
 Nothing is rounded.
 */
-export fn parse_decimal(text String) Decimal! {
+export fn parse_decimal(text &String) Decimal! {
 	var value = msstd_decimal_from_int(0)
 	if msstd_decimal_parse(text, value) != 0 {
 		return error(invalid_input())

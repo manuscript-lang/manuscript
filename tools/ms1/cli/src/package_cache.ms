@@ -9,7 +9,7 @@ import (
 	join from "@std/os/path.ms",
 )
 
-fn change_file(path String, locked Bool) Void {
+fn change_file(path &String, locked Bool) Void {
 	info := stat(path.clone())
 	if info.is_error() { return }
 
@@ -25,7 +25,7 @@ fn change_file(path String, locked Bool) Void {
 	void chmod(path.clone(), mode)
 }
 
-fn change_tree(directory String, locked Bool) Void {
+fn change_tree(directory &String, locked Bool) Void {
 	// Open first, so the directory can be read and emptied.
 	if not locked { void chmod(directory.clone(), 0x1ED) }
 
@@ -47,7 +47,7 @@ fn change_tree(directory String, locked Bool) Void {
 }
 
 // Makes the package in `directory` read-only.
-export fn protect(directory String) Void => change_tree(directory, true)
+export fn protect(directory &String) Void => change_tree(directory, true)
 
 // Makes the package in `directory` writable so it can be replaced or removed.
-export fn unprotect(directory String) Void => change_tree(directory, false)
+export fn unprotect(directory &String) Void => change_tree(directory, false)

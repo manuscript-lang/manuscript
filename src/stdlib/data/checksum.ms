@@ -13,7 +13,7 @@ Reads the input without copying it. Detects accidental corruption only; it does 
 `crc32("123456789".to_bytes())` returns 3421780262 (0xCBF43926).
 */
 // ms: allow_effect ffi
-export fn crc32(data Bytes) UInt32 {
+export fn crc32(data &Bytes) UInt32 {
 	if data.is_empty() { return 0 }
 	return zlib_crc32(0, data)
 }
@@ -25,7 +25,7 @@ the result is b * 65536 + a. Reads the input without copying it.
 `adler32("Wikipedia".to_bytes())` returns 300286872 (0x11E60398).
 */
 // ms: allow_effect ffi
-export fn adler32(data Bytes) UInt32 {
+export fn adler32(data &Bytes) UInt32 {
 	if data.is_empty() { return 1 }
 	return zlib_adler32(1, data)
 }
@@ -42,7 +42,7 @@ export type Crc32 {
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
 // ms: allow_effect ffi
-fn var Crc32.update(data Bytes) Void {
+fn var Crc32.update(data &Bytes) Void {
 	if data.is_empty() { return }
 
 	self.state = zlib_crc32(self.state, data)
@@ -65,7 +65,7 @@ export type Adler32 {
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
 // ms: allow_effect ffi
-fn var Adler32.update(data Bytes) Void {
+fn var Adler32.update(data &Bytes) Void {
 	if data.is_empty() { return }
 
 	self.state = zlib_adler32(self.state, data)
@@ -81,7 +81,7 @@ Reads `input` to the end and returns the CRC-32 of all its bytes, as `crc32` doe
 Retains no input bytes, and consumes and closes the stream. A failed read returns its error.
 */
 // ms: allow_effect std.clock.read
-export fn crc32_of(move input ReadStream[Bytes]) UInt32! {
+export fn crc32_of(input ReadStream[Bytes]) UInt32! {
 	var sum = Crc32()
 	var source = input
 	for chunk in source {
@@ -96,7 +96,7 @@ Reads `input` to the end and returns the Adler-32 of all its bytes, as `adler32`
 Retains no input bytes, and consumes and closes the stream. A failed read returns its error.
 */
 // ms: allow_effect std.clock.read
-export fn adler32_of(move input ReadStream[Bytes]) UInt32! {
+export fn adler32_of(input ReadStream[Bytes]) UInt32! {
 	var sum = Adler32()
 	var source = input
 	for chunk in source {

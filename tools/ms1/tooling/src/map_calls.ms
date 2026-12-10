@@ -26,7 +26,7 @@ import (
 )
 
 // `@std/core.ms` read as `core`.
-fn module_stem(path String) String {
+fn module_stem(path &String) String {
 	var stem = path.clone()
 	cut := stem.last_index_of("/")
 	if cut != null {
@@ -38,7 +38,7 @@ fn module_stem(path String) String {
 
 // How a standard method is shown, `Receiver.name` with the receiver's checked type as
 // shown, or null for a function.
-export fn method_label(hir HirModule, callee HirFunc) String? {
+export fn method_label(hir &HirModule, callee &HirFunc) String? {
 	// The checker names a method `m3__Type__name`, and an instance of a generic one
 	// `m3__Type__M5__name`.
 	pieces := callee.name.split("__").filter(
@@ -53,12 +53,12 @@ export fn method_label(hir HirModule, callee HirFunc) String? {
 
 // How a standard function is shown: `module.name` for a function, `Receiver.name` for
 // a method.
-fn callee_label(hir HirModule, callee HirFunc, stem String) String {
+fn callee_label(hir &HirModule, callee &HirFunc, stem &String) String {
 	return method_label(hir, callee) or f"{stem}.{written_name(callee.name)}"
 }
 
 // The fact of `file` whose declaration holds `offset`, or -1.
-export fn owner_of(model MapModel, file String, offset Int) Int {
+export fn owner_of(model &MapModel, file &String, offset Int) Int {
 	for i in 0..model.facts.length() {
 		f := model.facts[i]
 		if f.file == file and f.from <= offset and offset < f.to and is_callable(f) {
@@ -70,10 +70,10 @@ export fn owner_of(model MapModel, file String, offset Int) Int {
 }
 
 fn is_callable(
-	f MapFact
+	f &MapFact
 ) Bool => (f.kind == "fn" or f.kind == "method" or f.kind == "test")
 
-export fn declared_at(model MapModel, file String, offset Int) Int {
+export fn declared_at(model &MapModel, file &String, offset Int) Int {
 	for i in 0..model.facts.length() {
 		f := model.facts[i]
 		if f.file == file and f.from == offset and is_callable(f) { return i }
@@ -82,14 +82,14 @@ export fn declared_at(model MapModel, file String, offset Int) Int {
 	return -1
 }
 
-fn add_unique(var list List[String], value String) Void {
+fn add_unique(var list List[String], value &String) Void {
 	if not list.contains(value) { list.append(value.clone()) }
 }
 
 // Adds the calls the checker resolved to the facts of `model`. `paths` names each
 // module of `graph` as the facts do (empty for one outside the project).
 fn attach_calls(
-	var model MapModel, graph ProjectGraph, hir HirModule, paths List[String]
+	var model MapModel, graph &ProjectGraph, hir &HirModule, paths &List[String]
 ) Void {
 	var by_id = Map[UInt32, Int]()
 	for i in 0..hir.funcs.length() {
@@ -187,7 +187,7 @@ fn attach_calls(
 
 // A call through an interface value: the interface as shown and the method the checker
 // resolved (`HttpExchange.upgrade`).
-export fn interface_label(hir HirModule, node Int) String {
+export fn interface_label(hir &HirModule, node Int) String {
 	callee := hir.funcs[hir.extra[hir.b[node].to_int() + 1].to_int()]
 	pieces := callee.name.split("__")
 	return f"{type_show(hir, hir.tys[hir.a[node].to_int()])}.{pieces[pieces.length() - 1]}"
@@ -197,7 +197,7 @@ export fn interface_label(hir HirModule, node Int) String {
 // for a built-in method (the checker records the resolved operation on its node), and
 // the node's type for a value built by a constructor (`Shape(1, 1)`, `Failure.Bad(..)`,
 // `ok(..)`). A method the project declares is a call edge instead.
-fn attach_operations(var model MapModel, hir HirModule, paths List[String]) Void {
+fn attach_operations(var model MapModel, hir &HirModule, paths &List[String]) Void {
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
 		built := (
@@ -223,7 +223,7 @@ fn attach_operations(var model MapModel, hir HirModule, paths List[String]) Void
 }
 
 // A test or bench: code that checks the program rather than being part of it.
-fn is_check_fact(f MapFact) Bool => f.kind == "test" or f.kind == "bench"
+fn is_check_fact(f &MapFact) Bool => f.kind == "test" or f.kind == "bench"
 
 // Gives each function and method the effects of the standard functions it uses and of
 // every project callable it reaches. A test or bench has none: effects describe what
@@ -270,7 +270,7 @@ fn spread_effects(var model MapModel) Void {
 	}
 }
 
-export fn relative(root, path String) String {
+export fn relative(root, path &String) String {
 	prefix := if root.ends_with("/") { root.clone() } else { root + "/" }
 	if path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length())
@@ -281,13 +281,13 @@ export fn relative(root, path String) String {
 
 // The path each module of `graph` is shown by: relative to `root`, or empty for the
 // standard library.
-export fn module_paths(graph ProjectGraph, root String) List[String] {
+export fn module_paths(graph &ProjectGraph, root &String) List[String] {
 	return graph.modules.map(m => if m.is_stdlib { "" } else { relative(root, m.path) })
 }
 
 // The facts of the project modules of `graph` (those under `root`, shown relative to
 // it), with the call edges `hir` records.
-export fn map_project(graph ProjectGraph, hir HirModule, root String) MapModel {
+export fn map_project(graph &ProjectGraph, hir &HirModule, root &String) MapModel {
 	var files = List[Parsed]()
 	paths := module_paths(graph, root)
 

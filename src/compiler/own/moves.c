@@ -94,8 +94,8 @@ static void report_borrowed(Moves *pass, const MsExpr *expr) {
     return;
   }
   ms_own_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
-                 "`%N` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place",
-                 expr->u.sym);
+                 "`%N` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `%N` a by-value parameter here",
+                 expr->u.sym, expr->u.sym);
 }
 
 typedef struct CaptureUseScan { const MsFacts *facts; uint32_t binding; const MsExpr *use; bool changed; } CaptureUseScan;
@@ -187,6 +187,13 @@ static bool copy_is_written(Moves *pass, MsTy ty) {
   return kind != MS_TY_FUNCTION && kind != MS_TY_CONTRACT && kind != MS_TY_NATIVE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
 }
 
+/* A borrowed name handed to a new owner would be copied: every type that owns memory (a native one too) has that problem.
+ * A part of a record is checked by `copy_is_written`, which leaves natives to lowering, since it moves them out as leaves. */
+static bool name_would_copy(Moves *pass, MsTy ty) {
+  const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
+  return kind != MS_TY_FUNCTION && kind != MS_TY_CONTRACT && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
+}
+
 static bool variable_may_own(Moves *pass, MsTy ty) {
   const MsTyList bounds = ms_ty_variable(&pass->program->types, ty)->bounds;
   for (size_t at = 0; at < bounds.len; at++) {
@@ -213,7 +220,7 @@ static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
       concrete != MS_TY_NONE &&
       (ms_check_holds_resource(pass->program, concrete) ||
        ((any_data || (view && !pass->ref_result)) && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) &&
-        (copy_is_written(pass, concrete) || (ms_ty_kind(&pass->program->types, concrete) == MS_TY_CONTRACT && (any_data || !pass->hold_result)))) ||
+        (name_would_copy(pass, concrete) || (ms_ty_kind(&pass->program->types, concrete) == MS_TY_CONTRACT && (any_data || !pass->hold_result)))) ||
        (any_data && !pass->instance && ms_ty_kind(&pass->program->types, concrete) == MS_TY_VARIABLE && view && variable_may_own(pass, concrete)))) {
     report_borrowed(pass, value);
   }
@@ -639,6 +646,13 @@ static void release(Moves *pass, bool drop) {
 
 static void check_callable(void *ctx, const MsOwnCallable *c) {
   Moves *pass = ctx;
+  for (uint32_t i = 0; i < c->params.len; i++) {
+    const MsParam *param = c->params.ptr[i];
+    const MsTy ty = ms_facts_type(pass->facts, param->id);
+    if (!param->borrowing || ty == MS_TY_NONE || ms_ty_has_variable(&pass->program->types, ty) || ms_class_of(pass->classes, ty) != MS_CLASS_COPY) continue;
+    ms_own_reportf(pass->program, pass->module, param->ty->pos, MS_CHECK_TYPE,
+                   "`%N` is a plain value that copies, so there is nothing to borrow; delete the `&`", param->name);
+  }
   if (c->body.len == 0) { release(pass, false); return; }
   pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
   pass->hold_result = c->func != NULL && ms_own_result_borrow_mask(pass->program, pass->module, c->node) != 0;

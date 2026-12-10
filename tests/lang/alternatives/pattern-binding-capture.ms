@@ -9,35 +9,35 @@ enum Failure[T] {
 }
 
 // An advisory preserves the semantics of this fresh, capitalized binding.
-fn captured[T](result Failure[T]!) Int {
+fn captured[T](result &Failure[T]!) Int {
 	match result {
 		error(_) => return 1
 		ok(_) => return 7
 	}
 }
 
-fn failure_code[T](cause Failure[T]) Int {
+fn failure_code[T](cause &Failure[T]) Int {
 	match cause {
 		NotFound => return 1
 		Denied(_) => return 2
 	}
 }
 
-fn precise[T](result Failure[T]!) Int {
+fn precise[T](result &Failure[T]!) Int {
 	match result {
 		error(_) => return 0
 		ok(cause) => return failure_code(cause)
 	}
 }
 
-fn failure_reason(cause Failure[String]) String {
+fn failure_reason(cause &Failure[String]) String {
 	match cause {
 		NotFound => return "not found"
 		Denied(reason) => return reason.clone()
 	}
 }
 
-fn deliberate(result Failure[String]!) String {
+fn deliberate(result &Failure[String]!) String {
 	match result {
 		error(cause) => return cause.message.clone()
 		ok(found) => return failure_reason(found)

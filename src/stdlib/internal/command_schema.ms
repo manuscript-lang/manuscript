@@ -5,12 +5,12 @@ import (
 )
 
 // Keeps the flags that descendants also accept.
-export fn persistent_flags(flags List[Flag]) List[Flag] {
+export fn persistent_flags(flags &List[Flag]) List[Flag] {
 	return flags.filter(flag => flag.persistent)
 }
 
 // Describes what a flag accepts, for errors.
-export fn expected_text(kind FlagKind, choices List[String]) String {
+export fn expected_text(kind FlagKind, choices &List[String]) String {
 	if not choices.is_empty() { return "one of " + choices.join(", ") }
 
 	match kind {
@@ -22,7 +22,7 @@ export fn expected_text(kind FlagKind, choices List[String]) String {
 }
 
 // Names the value a flag takes in help, such as `int` or `dev|prod`.
-export fn value_hint(flag Flag) String {
+export fn value_hint(flag &Flag) String {
 	if not flag.choices.is_empty() { return flag.choices.join("|") }
 
 	match flag.kind {
@@ -49,7 +49,7 @@ export fn is_list(kind FlagKind) Bool {
 }
 
 // Returns whether `value` fits the flag's kind and choices.
-export fn fits(kind FlagKind, choices List[String], value String) Bool {
+export fn fits(kind FlagKind, choices &List[String], value &String) Bool {
 	if not choices.is_empty() and not choices.contains(value) { return false }
 
 	match kind {
@@ -66,14 +66,14 @@ export fn fits(kind FlagKind, choices List[String], value String) Bool {
 }
 
 // Checks one flag name or short against names already seen.
-fn claim(var seen List[String], key, label String) Void! {
+fn claim(var seen List[String], key, label &String) Void! {
 	if seen.contains(key) { return error(cli_invalid_schema(f"duplicate {label}")) }
 
 	seen.append(key.clone())
 }
 
 // Checks the flag names and shorts of a node, with those it inherits.
-fn check_flag_names(all List[Flag], where String, var names List[String]) Void! {
+fn check_flag_names(all &List[Flag], where &String, var names List[String]) Void! {
 	var shorts List[String] = []
 
 	for flag in all {
@@ -99,7 +99,7 @@ fn check_flag_names(all List[Flag], where String, var names List[String]) Void! 
 }
 
 // Checks that each default fits its flag.
-fn check_defaults(flags List[Flag]) Void! {
+fn check_defaults(flags &List[Flag]) Void! {
 	for flag in flags {
 		text := flag.default
 		if text != null and not fits(flag.kind, flag.choices, text) {
@@ -114,7 +114,7 @@ fn check_defaults(flags List[Flag]) Void! {
 
 // Checks one positional argument; `last` says it is the final one.
 fn check_arg(
-	arg Arg, last, optional_seen Bool, var names List[String], where String
+	arg &Arg, last, optional_seen Bool, var names List[String], where &String
 ) Void! {
 	if arg.name.is_empty() or names.contains(arg.name) {
 		return error(cli_invalid_schema(f"argument {arg.name} clashes in {where}"))
@@ -141,7 +141,7 @@ fn check_arg(
 }
 
 // Checks that subcommand names are usable and unique.
-fn check_child_names(children List[Command], where String) Void! {
+fn check_child_names(children &List[Command], where &String) Void! {
 	var words List[String] = []
 
 	for child in children {
@@ -159,7 +159,7 @@ fn check_child_names(children List[Command], where String) Void! {
 
 // Validates a node and everything below it; `inherited` holds ancestors' persistent
 // flags.
-export fn check_schema(node Command, inherited List[Flag], path List[String]) Void! {
+export fn check_schema(node &Command, inherited &List[Flag], path &List[String]) Void! {
 	where := path.join(" ")
 	var names List[String] = []
 	check_flag_names(inherited.concat(node.flags), where, names)?

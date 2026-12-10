@@ -28,7 +28,7 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
+fn emit_result_get(var cx Checker, recv_val, rty UInt32, span Span) UInt32 {
 	ok_ty := cx.result_ok(rty)
 	err_ty := cx.result_err(rty)
 	core_file := cx.stdlib_file_id("@std/core.ms")
@@ -61,8 +61,7 @@ fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 
 }
 
 export fn emit_result_method(
-	var cx Checker, recv_val, rty UInt32, mname String, args List[UInt32],
-	move span Span
+	var cx Checker, recv_val, rty UInt32, mname &String, args &List[UInt32], span Span
 ) UInt32 {
 	if mname == "is_ok" {
 		return cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, recv_val, 0, span)

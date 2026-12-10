@@ -100,7 +100,7 @@ export type Server {
 }
 
 // Remembers the folders of the client's `initialize` parameters.
-fn var Server.take_roots(params JsonValue) Void {
+fn var Server.take_roots(params &JsonValue) Void {
 	root := text_of(member(params, "rootUri"))
 
 	if root != null and not root.is_empty() {
@@ -136,21 +136,21 @@ fn Server.open_docs() List[Open] {
 }
 
 // The `workspace/symbol` result.
-fn Server.symbols(query String) String {
+fn Server.symbols(query &String) String {
 	return workspace_symbols(self.open_docs(), self.roots.clone(), query)
 }
 
 // The `.msversion` text the server reports as its version.
-export fn server_new(version String) Server => Server(version: version.clone())
+export fn server_new(version &String) Server => Server(version: version.clone())
 
-fn member(value JsonValue, key String) JsonValue? {
+fn member(value &JsonValue, key &String) JsonValue? {
 	found := value.get(key)
 	if found == null { return null }
 
 	return found.clone()
 }
 
-fn text_of(value JsonValue?) String? {
+fn text_of(value &JsonValue?) String? {
 	if value == null { return null }
 
 	// ms#7574: clone until match on a narrowed optional compiles.
@@ -161,7 +161,7 @@ fn text_of(value JsonValue?) String? {
 }
 
 // The request id as JSON text, or `null` for a notification.
-fn id_text(message JsonValue) String? {
+fn id_text(message &JsonValue) String? {
 	id := member(message, "id")
 	if id == null { return null }
 
@@ -173,23 +173,23 @@ fn id_text(message JsonValue) String? {
 	}
 }
 
-fn reply_result(id, result String) String => encode(reply(raw(id), raw(result)))
+fn reply_result(id, result &String) String => encode(reply(raw(id), raw(result)))
 
-fn reply_error(id String?, code Int, text String) String => encode(
+fn reply_error(id &String?, code Int, text &String) String => encode(
 	failure(raw(id or "null"), code, text)
 )
 
-fn capabilities(version String) String => encode(initialized(TOKEN_LEGEND, version))
+fn capabilities(version &String) String => encode(initialized(TOKEN_LEGEND, version))
 
 // The `textDocument.uri` of a request's parameters.
-fn document_uri(params JsonValue) String? {
+fn document_uri(params &JsonValue) String? {
 	document := member(params, "textDocument")
 	if document == null { return null }
 
 	return text_of(member(document, "uri"))
 }
 
-fn int_of(value JsonValue?) Int? {
+fn int_of(value &JsonValue?) Int? {
 	if value == null { return null }
 
 	// ms#7574: clone until match on a narrowed optional compiles.
@@ -200,7 +200,7 @@ fn int_of(value JsonValue?) Int? {
 }
 
 // The kinds a code action request is limited to; empty for any.
-fn only_kinds(context JsonValue?) List[String] {
+fn only_kinds(context &JsonValue?) List[String] {
 	if context == null { return List[String]() }
 
 	only := member(context, "only")
@@ -214,7 +214,7 @@ fn only_kinds(context JsonValue?) List[String] {
 }
 
 // Whether the client's `initialize` parameters say it takes snippets in completion.
-fn snippet_support(params JsonValue?) Bool {
+fn snippet_support(params &JsonValue?) Bool {
 	var at = params.clone() or JsonValue.Null
 	for key in [
 		"capabilities", "textDocument", "completion", "completionItem", "snippetSupport"
@@ -224,7 +224,7 @@ fn snippet_support(params JsonValue?) Bool {
 	return bool_of(at)
 }
 
-fn bool_of(value JsonValue?) Bool {
+fn bool_of(value &JsonValue?) Bool {
 	if value == null { return false }
 
 	// ms#7574: clone until match on a narrowed optional compiles.
@@ -234,7 +234,7 @@ fn bool_of(value JsonValue?) Bool {
 	}
 }
 
-fn position_of(value JsonValue?) Position? {
+fn position_of(value &JsonValue?) Position? {
 	if value == null { return null }
 
 	line := int_of(member(value, "line"))
@@ -245,7 +245,7 @@ fn position_of(value JsonValue?) Position? {
 }
 
 // The text after the editor's change `change`, or `null` for one that does not fit.
-fn changed_text(text String, change JsonValue) String? {
+fn changed_text(text &String, change &JsonValue) String? {
 	body := text_of(member(change, "text"))
 	if body == null { return null }
 
@@ -259,7 +259,7 @@ fn changed_text(text String, change JsonValue) String? {
 	return apply_edit(text, Range(start, end), body)
 }
 
-fn diagnostic_of(source String, starts List[Int], finding Finding) Diagnostic {
+fn diagnostic_of(source &String, starts &List[Int], finding &Finding) Diagnostic {
 	return Diagnostic(
 		range: Range(
 			position_at(source, starts, finding.start),
@@ -272,13 +272,13 @@ fn diagnostic_of(source String, starts List[Int], finding Finding) Diagnostic {
 	)
 }
 
-fn publish_message(uri String, version Int?, move diagnostics List[Diagnostic]) String {
+fn publish_message(uri &String, version Int?, diagnostics List[Diagnostic]) String {
 	return encode(publish(uri, version, diagnostics))
 }
 
 // Whether the message `body` makes the diagnostics of an earlier edit wait: a further
 // edit, or a completion request, is answered first.
-fn defers_publish(body String?) Bool {
+fn defers_publish(body &String?) Bool {
 	if body == null { return false }
 
 	parsed := parse(body)
@@ -308,7 +308,7 @@ fn Server.overlay() Map[String, String] {
 	return out
 }
 
-fn var Server.mark_changed(path String) Void {
+fn var Server.mark_changed(path &String) Void {
 	self.changed_files.add(path.clone())
 	void self.std_cache.entries.remove(path)
 	if not path.ends_with(".ms") {
@@ -316,7 +316,7 @@ fn var Server.mark_changed(path String) Void {
 	}
 }
 
-fn doc_affected(doc Doc, changed Set[String]) Bool {
+fn doc_affected(doc &Doc, changed &Set[String]) Bool {
 	if doc.has_graph_diags or doc.deps.is_empty() { return true }
 
 	for path in changed.values() {
@@ -377,7 +377,7 @@ fn var Server.publish(var out Outcome) Void {
 }
 
 // didOpen and didChange: stores the text. Returns false for parameters that do not fit.
-fn var Server.sync(open Bool, params JsonValue) Bool {
+fn var Server.sync(open Bool, params &JsonValue) Bool {
 	document := member(params, "textDocument")
 	if document == null { return false }
 
@@ -452,13 +452,13 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 	return true
 }
 
-fn fold_of(fold Fold) FoldingRange => FoldingRange(
+fn fold_of(fold &Fold) FoldingRange => FoldingRange(
 	fold.start, fold.end, if fold.imports { "imports" } else { "region" }
 )
 
 // The edit that replaces the whole text of `doc` by its formatted text, or the error
 // message.
-fn format_reply(id String, doc Doc) String {
+fn format_reply(id &String, doc &Doc) String {
 	formatted := format_source(doc.text)
 
 	if not formatted.ok {
@@ -482,7 +482,7 @@ fn format_reply(id String, doc Doc) String {
 
 // `value` with every `uri` string naming a bundled module in its canonical form
 // (`manuscript-stdlib:///bytes.ms`).
-fn normalized_uris(value JsonValue) JsonValue {
+fn normalized_uris(value &JsonValue) JsonValue {
 	// ms#7574: clone until match on a narrowed optional compiles.
 	match value.clone() {
 		ArrayValue(items) => return JsonValue.ArrayValue(
@@ -518,7 +518,7 @@ fn normalized_uris(value JsonValue) JsonValue {
 }
 
 // The `manuscript/standardLibrarySource` reply: the text of a bundled module.
-fn source_reply(id String, params JsonValue) String {
+fn source_reply(id &String, params &JsonValue) String {
 	uri := document_uri(params)
 	if (
 		uri == null or uri.contains("?") or uri.contains("#")
@@ -537,7 +537,7 @@ fn source_reply(id String, params JsonValue) String {
 
 // The reply to a request about one document (`textDocument/<kind>`), or `null` for a
 // kind this server does not serve.
-fn var Server.document_reply(id, kind String, params JsonValue) String? {
+fn var Server.document_reply(id, kind &String, params &JsonValue) String? {
 	if not SERVED.contains(kind) { return null }
 
 	uri := document_uri(params)
@@ -738,7 +738,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 
 // Handles one message body. `next` is the message queued behind it, if any: an edit
 // waits for it.
-fn var Server.handle(body String, next String?) Outcome {
+fn var Server.handle(body &String, next &String?) Outcome {
 	var out = Outcome()
 	parsed := parse(body)
 

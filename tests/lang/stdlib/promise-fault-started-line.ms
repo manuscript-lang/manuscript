@@ -21,7 +21,7 @@ fn middle(n Int) Int! {
 }
 
 // What follows `task started by:` in a fault report.
-fn started_by(reason Error) String {
+fn started_by(reason &Error) String {
 	parts := reason.details["report"].split("task started by:\n")
 	return parts[parts.length() - 1].trim().clone()
 }
@@ -33,7 +33,7 @@ test "a fault in a promise names the one line that started it" {
 }
 
 // A helper that starts a promise for its caller passes its caller's line on.
-fn started_for(n Int, site String = caller_frame()) Int! {
+fn started_for(n Int, site &String = caller_frame()) Int! {
 	p := promise[Int](() => boom(n), site: site)
 	return p.wait()
 }

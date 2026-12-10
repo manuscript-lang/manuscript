@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/nested-try-returns-in-source-order.ms
 import expect_true from "@std/test/test.ms"
 
-fn step(var log List[String], move name String, n Int) Int!Error {
+fn step(var log List[String], name String, n Int) Int!Error {
 	log.append(value: name.clone())
 	if n < 0 {
 		return error(cause: Error(name))
@@ -56,7 +56,7 @@ fn joined(var log List[String]) String!Error {
 	)
 }
 
-fn text(log List[String]) String {
+fn text(log &List[String]) String {
 	return log.join(separator: ",")
 }
 
@@ -88,7 +88,7 @@ test "nested try" {
 // expect-format: rewritten
 // expect-formatted: import expect_true from "@std/test/test.ms"
 // expect-formatted:
-// expect-formatted: fn step(var log List[String], move name String, n Int) Int! {
+// expect-formatted: fn step(var log List[String], name String, n Int) Int! {
 // expect-formatted: \tlog.append(value: name.clone())
 // expect-formatted: \tif n < 0 {
 // expect-formatted: \t\treturn error(cause: Error(name))
@@ -140,7 +140,7 @@ test "nested try" {
 // expect-formatted: \t)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn text(log List[String]) String {
+// expect-formatted: fn text(log &List[String]) String {
 // expect-formatted: \treturn log.join(separator: ",")
 // expect-formatted: }
 // expect-formatted:

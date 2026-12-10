@@ -2,7 +2,7 @@
 // conform: phase=run
 import HashAlgorithm, Hasher from "@std/crypto/crypto.ms"
 
-fn consume(move h Hasher) UInt {
+fn consume(h Hasher) UInt {
 	var copy = h
 	copy.update("b".to_bytes())
 	return copy.finish().length()

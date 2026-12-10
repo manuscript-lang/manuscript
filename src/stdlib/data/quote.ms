@@ -5,7 +5,7 @@ import Bytes from "@std/bytes.ms"
 // always escaped as \uXXXX. Pass `escape_c1: true` to escape U+0080 to U+009F too, and
 // `html_safe: true` to escape `<`, `>`, `&`, U+2028 and U+2029 so the result can sit in an
 // HTML script block or be read as JavaScript.
-export fn quote_text(text String, escape_c1, html_safe Bool = false) String {
+export fn quote_text(text &String, escape_c1, html_safe Bool = false) String {
 	bytes := text.view_bytes()
 	n := bytes.length()
 	if not any_needs_escape(bytes, escape_c1, html_safe) {
@@ -22,7 +22,7 @@ export fn quote_text(text String, escape_c1, html_safe Bool = false) String {
 
 // Whether any byte may belong to a character that needs an escape; when none does, the
 // text is quoted as it is.
-fn any_needs_escape(bytes Bytes, escape_c1, html_safe Bool) Bool {
+fn any_needs_escape(bytes &Bytes, escape_c1, html_safe Bool) Bool {
 	for i in 0..bytes.length() {
 		if may_need_escape(bytes, i, escape_c1, html_safe) { return true }
 	}
@@ -32,7 +32,7 @@ fn any_needs_escape(bytes Bytes, escape_c1, html_safe Bool) Bool {
 // Whether the byte at `i` may belong to a character that needs an escape: a control
 // character, a quote, a backslash or DEL; for `html_safe` also `<`, `>`, `&` and the
 // lead byte of U+2028 and U+2029; for `escape_c1` the lead byte of a C1 control.
-fn may_need_escape(bytes Bytes, i UInt, escape_c1, html_safe Bool) Bool {
+fn may_need_escape(bytes &Bytes, i UInt, escape_c1, html_safe Bool) Bool {
 	b := bytes.get(i).to_int()
 	if b < 32 or b == 34 or b == 92 or b == 127 { return true }
 	if html_safe and (is_html_unsafe(b) or b == 0xE2) { return true }
@@ -42,7 +42,7 @@ fn may_need_escape(bytes Bytes, i UInt, escape_c1, html_safe Bool) Bool {
 
 // Whether the bytes at `i` are the lead and a continuation of a C1 control (U+0080 to
 // U+009F).
-fn starts_c1(bytes Bytes, i UInt) Bool {
+fn starts_c1(bytes &Bytes, i UInt) Bool {
 	if bytes.get(i).to_int() != 0xC2 or i + 1 >= bytes.length() { return false }
 
 	next := bytes.get(i + 1).to_int()
@@ -50,7 +50,7 @@ fn starts_c1(bytes Bytes, i UInt) Bool {
 }
 
 // The short JSON escape of a character that has one, or empty.
-fn short_escape(c String, code Int) String {
+fn short_escape(c &String, code Int) String {
 	if c == "\"" { return "\\\"" }
 	if c == "\\" { return "\\\\" }
 	if code == 10 { return "\\n" }
@@ -77,7 +77,7 @@ fn is_html_unsafe(code Int) Bool {
 }
 
 // The character `c` as it is written inside the quotes.
-fn escaped(c String, code Int, escape_c1, html_safe Bool) String {
+fn escaped(c &String, code Int, escape_c1, html_safe Bool) String {
 	short := short_escape(c, code)
 	if short != "" { return short }
 	if needs_unicode_escape(code, escape_c1, html_safe) { return "\\u" + hex4(code) }

@@ -27,7 +27,7 @@ fn program(n, m Int) List[Op] {
 	]
 }
 
-fn run(code List[Op]) Int {
+fn run(code &List[Op]) Int {
 	var stack = List[Int]()
 	var vars = [0, 0, 0, 0]
 	var pc = 0

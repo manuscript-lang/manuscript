@@ -6,7 +6,7 @@ type Pair[A, B = A] {
 	second B
 }
 
-fn parse[T = String](text String) T? {
+fn parse[T = String](text &String) T? {
 	return null
 }
 

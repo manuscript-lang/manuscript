@@ -15,7 +15,7 @@ fn Point.with_x(x Int) Self {
 	return Point(x: x, y: self.y)
 }
 
-fn Box[T].added(item T) Self {
+fn Box[T].added(item &T) Self {
 	var xs = self.items.clone()
 	xs.append(item.clone())
 
@@ -23,7 +23,7 @@ fn Box[T].added(item T) Self {
 	return b
 }
 
-fn Box[T].pair(other Self) List[Self] {
+fn Box[T].pair(other &Self) List[Self] {
 	return [self.clone(), other.clone()]
 }
 

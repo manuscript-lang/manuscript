@@ -6,7 +6,7 @@ type Buffer {
 	out String
 }
 
-fn var Buffer.write(piece String) Void {
+fn var Buffer.write(piece &String) Void {
 	self.out += piece
 }
 

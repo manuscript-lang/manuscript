@@ -74,7 +74,7 @@ fn via_for_temp() Void {
 	print(held.text)
 }
 
-fn via_for_outer(xs List[String]) Void {
+fn via_for_outer(xs &List[String]) Void {
 	outer := "outer"
 	var held = View(outer)
 	for item in xs {

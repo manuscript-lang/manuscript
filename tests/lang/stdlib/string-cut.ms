@@ -52,7 +52,7 @@ test "large affix cuts preserve text and reject missing affixes" {
 
 // Independent byte comparisons verify exact matching without normalization: a valid
 // UTF-8 affix starts on a scalar boundary, so a byte match is a scalar match.
-fn check_affix(text, affix String, prefix Bool) Void! {
+fn check_affix(text, affix &String, prefix Bool) Void! {
 	actual := if prefix {
 		text.cut_prefix(affix).clone()
 	} else {

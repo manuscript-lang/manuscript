@@ -4,7 +4,7 @@ type View {
 	items &List[String]
 }
 
-fn make(prefix String, n Int) List[String] {
+fn make(prefix &String, n Int) List[String] {
 	var out = List[String]()
 	for i in 0..n {
 		out.append(f"{prefix}{i}")

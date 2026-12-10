@@ -19,11 +19,11 @@ fn hold User.label() &String {
     return self.name
 }
 
-fn add(var names List[String], user User) Void {
+fn add(var names List[String], user &User) Void {
     names.append(user.name.clone())
 }
 
-fn adopt(var users List[User], move user User) Void {
+fn adopt(var users List[User], user User) Void {
     users.append(user)
 }
 
@@ -51,7 +51,7 @@ A loop variable, a parameter and an element read are borrowed, so reading one ne
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn longest(items List[String]) String {
+fn longest(items &List[String]) String {
     var best = ""
     for s in items {
         if s.length() > best.length() {
@@ -61,7 +61,7 @@ fn longest(items List[String]) String {
     return best
 }
 
-fn has(items List[String], want String) Bool {
+fn has(items &List[String], want &String) Bool {
     for s in items {
         if s == want { return true }
     }
@@ -91,7 +91,7 @@ fn var Walk.next() &String? {
     return self.items[self.at - 1]
 }
 
-fn walk(hold names List[String]) Walk {
+fn walk(hold names &List[String]) Walk {
     return Walk(names, 0)
 }
 
@@ -132,7 +132,7 @@ fn var Node.insert(key Int) Void {
     }
 }
 
-fn keys(var out List[Int], node Node?) Void {
+fn keys(var out List[Int], node &Node?) Void {
     if node != null {
         keys(out, node.left)
         out.append(node.key)

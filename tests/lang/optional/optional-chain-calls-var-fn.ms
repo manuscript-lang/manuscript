@@ -13,7 +13,7 @@ fn var C.bump() UInt {
 	return self.n
 }
 
-fn var C.note(move s String) Void {
+fn var C.note(s String) Void {
 	self.log.append(s)
 }
 

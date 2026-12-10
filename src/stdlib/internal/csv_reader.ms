@@ -5,7 +5,7 @@ NO_POS UInt := 18446744073709551615
 
 // A malformed-input error at the one-based line and character column of byte offset
 // `at`.
-fn invalid_at(bytes Bytes, at UInt, reason String) Error {
+fn invalid_at(bytes &Bytes, at UInt, reason &String) Error {
 	var line UInt = 1
 	var start UInt = 0
 
@@ -29,7 +29,7 @@ fn invalid_at(bytes Bytes, at UInt, reason String) Error {
 }
 
 // A reader over `text` whose cells are separated by the one-byte `delimiter`.
-export fn csv_reader(text, delimiter String) Reader {
+export fn csv_reader(text, delimiter &String) Reader {
 	bytes := text.to_bytes()
 	total := bytes.length()
 	return Reader(
@@ -103,7 +103,7 @@ fn Reader.line_end_after(at UInt) UInt {
 
 // The cells of a line without quotes: the delimiter-separated pieces, with the one call
 // of `f` the whole line shares.
-fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, String) Void) UInt {
+fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) UInt {
 	var col UInt = 0
 	var last = line
 	if last > self.at and self.bytes[last - 1] == 13 { last -= 1 }
@@ -152,7 +152,7 @@ fn var Reader.scan_quoted(start UInt) QuoteScan! {
 }
 
 // The cell text between `start` and the closing quote, with doubled quotes unescaped.
-fn Reader.unescaped(start UInt, scan QuoteScan) String {
+fn Reader.unescaped(start UInt, scan &QuoteScan) String {
 	inner := self.text.view(start, scan.end - 1)
 	if scan.multiple { return inner.replace("\"\"", "\"") }
 	if scan.first_escape == NO_POS { return inner.clone() }
@@ -172,7 +172,7 @@ fn var Reader.quoted_cell(open UInt) QuotedCell! {
 
 // Reads the quoted cell at the cursor. Returns the cell count when it ends the record,
 // or null when another cell follows.
-fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, String) Void) UInt?! {
+fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UInt?! {
 	quoted := self.quoted_cell(self.at)?
 	at := quoted.end
 	ended := self.line_end_after(at)
@@ -195,7 +195,7 @@ fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, String) Void) UIn
 }
 
 // Reads the unquoted cell at the cursor; the result is as for `read_quoted_cell`.
-fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, String) Void) UInt?! {
+fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UInt?! {
 	at := self.at
 	stop := self.next_delimiter(at)
 	newline := self.next_line(at)
@@ -232,7 +232,7 @@ fn var Reader.skip_empty_lines() Void {
 // Reads the next record, skipping empty lines, and hands each cell to `f` as (row,
 // column, cell): a view of the input where the cell is plain, an owned text where
 // quotes were unescaped. Returns the cell count, or null at end of input.
-fn var Reader.read_record(row UInt, f fn(UInt, UInt, String) Void) UInt?! {
+fn var Reader.read_record(row UInt, f fn(UInt, UInt, &String) Void) UInt?! {
 	self.skip_empty_lines()
 	if self.at >= self.total { return ok(null) }
 

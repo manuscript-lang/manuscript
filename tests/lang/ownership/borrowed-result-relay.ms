@@ -11,12 +11,12 @@ type Cause {
 	text String
 }
 
-fn pick(hold causes List[Cause], at UInt) &Cause! {
+fn pick(hold causes &List[Cause], at UInt) &Cause! {
 	if at >= causes.length() { return error(Error("past the end", kind: "ERANGE")) }
 	return ok(causes[at])
 }
 
-fn text_of(hold causes List[Cause], at UInt) String! {
+fn text_of(hold causes &List[Cause], at UInt) String! {
 	cause := pick(causes, at).clone()?
 	return ok(cause.text)
 }
@@ -30,7 +30,7 @@ fn code_at(at UInt) Int! {
 	return ok(cause.code)
 }
 
-fn relay(hold outcome Cause!) &Cause! {
+fn relay(hold outcome &Cause!) &Cause! {
 	match outcome {
 		ok(value) => {
 			return ok(value)
@@ -41,7 +41,7 @@ fn relay(hold outcome Cause!) &Cause! {
 	}
 }
 
-fn code_of(hold outcome Cause!) Int! {
+fn code_of(hold outcome &Cause!) Int! {
 	cause := relay(outcome).clone()?
 	return ok(cause.code)
 }

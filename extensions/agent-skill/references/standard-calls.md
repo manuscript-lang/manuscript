@@ -2,12 +2,12 @@
 
 Every call of the core prelude types, with its exact name and signature, from the standard library's own declarations. Use these names as written; never translate a name from another language. A name outside the prelude is imported: `ms search <name>` prints its signature and its `import` line.
 
-Modes are part of each signature. A parameter with no mark borrows its argument; `move` takes it (the caller's name is dead afterwards, or pass `.clone()`); `var` before a method name means it changes the receiver, so the receiver must be a `var`; `hold` before a name marks a receiver or argument the result keeps using, and `&T` marks that result as a borrow of it (use it in place or `.clone()` it). `List[&String]` is a list of borrowed strings.
+Modes are part of each signature. A parameter with no mark takes its argument (the caller's name is dead afterwards, or pass `.clone()`); `&T` borrows it; `var` before a method name means it changes the receiver, so the receiver must be a `var`; `hold` before a name marks a receiver or argument the result keeps using, and `&T` marks that result as a borrow of it (use it in place or `.clone()` it). `List[&String]` is a list of borrowed strings.
 
 A map insert is `m.add(k, v)` or `m[k] = v`, a lookup with a default is `m.get_or(k, d)`, and `m.get(k)` is a nullable borrow. A list element is `xs[i]`:
 
 ```manuscript
-fn count(word String, var counts Map[String, Int]) Void {
+fn count(word &String, var counts Map[String, Int]) Void {
     counts.add(word.clone(), counts.get_or(word, 0) + 1)
 }
 ```

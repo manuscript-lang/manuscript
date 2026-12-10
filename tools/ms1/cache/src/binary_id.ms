@@ -30,7 +30,7 @@ fn hex_nibble(n Int) UInt8 {
 }
 
 // Encodes `data` as lowercase hexadecimal.
-export fn bytes_to_hex(data Bytes) String {
+export fn bytes_to_hex(data &Bytes) String {
 	var out = BytesBuilder()
 
 	for i in 0..data.length() {
@@ -43,19 +43,19 @@ export fn bytes_to_hex(data Bytes) String {
 }
 
 // Returns the 64-character lowercase SHA-256 hex digest of `data`.
-export fn sha256_hex(data Bytes) String {
+export fn sha256_hex(data &Bytes) String {
 	return bytes_to_hex(sha256(data))
 }
 
 // Returns the first `len` hex characters of the SHA-256 digest of `data`.
-export fn sha256_hex_prefix(data Bytes, len Int) String {
+export fn sha256_hex_prefix(data &Bytes, len Int) String {
 	full := sha256_hex(data)
 	if full.length() <= len { return full }
 
 	return full.view(0, len).clone()
 }
 
-fn u16_le(data Bytes, off Int) Int {
+fn u16_le(data &Bytes, off Int) Int {
 	if off < 0 or off > data.length() - 2 { return -1 }
 
 	v := data.uint16_le(off)
@@ -64,7 +64,7 @@ fn u16_le(data Bytes, off Int) Int {
 	return v.get().to_int()
 }
 
-fn u32_le(data Bytes, off Int) Int {
+fn u32_le(data &Bytes, off Int) Int {
 	if off < 0 or off > data.length() - 4 { return -1 }
 
 	v := data.uint32_le(off)
@@ -73,7 +73,7 @@ fn u32_le(data Bytes, off Int) Int {
 	return v.get().to_int()
 }
 
-fn u32_be(data Bytes, off Int) Int {
+fn u32_be(data &Bytes, off Int) Int {
 	if off < 0 or off > data.length() - 4 { return -1 }
 
 	v := data.uint32_be(off)
@@ -82,7 +82,7 @@ fn u32_be(data Bytes, off Int) Int {
 	return v.get().to_int()
 }
 
-fn u64_le(data Bytes, off Int) Int {
+fn u64_le(data &Bytes, off Int) Int {
 	if off < 0 or off > data.length() - 8 { return -1 }
 
 	v := data.int64_le(off)
@@ -98,7 +98,7 @@ fn align4(n Int) Int {
 	return n + (4 - rem)
 }
 
-fn read_chunk(h FileHandle, off, size Int) Bytes? {
+fn read_chunk(h &FileHandle, off, size Int) Bytes? {
 	if off < 0 or size <= 0 { return null }
 
 	res := h.read_at(off, size)
@@ -108,7 +108,7 @@ fn read_chunk(h FileHandle, off, size Int) Bytes? {
 }
 
 // Scans an ELF64 note region for NT_GNU_BUILD_ID (type 3, name "GNU\0").
-fn scan_elf_notes(data Bytes, off, size Int) Bytes? {
+fn scan_elf_notes(data &Bytes, off, size Int) Bytes? {
 	if off < 0 or size <= 0 or size > data.length() - off { return null }
 
 	end := off + size
@@ -148,7 +148,7 @@ fn scan_elf_notes(data Bytes, off, size Int) Bytes? {
 	return null
 }
 
-fn is_elf64_le(hdr Bytes) Bool {
+fn is_elf64_le(hdr &Bytes) Bool {
 	if hdr.length() < 64 { return false }
 	return (
 		hdr.get(0) == 127 and hdr.get(1) == 69 and hdr.get(2) == 76 and hdr.get(3) == 70
@@ -157,7 +157,7 @@ fn is_elf64_le(hdr Bytes) Bool {
 }
 
 // Reads ELF64 PT_NOTE (or SHT_NOTE) NT_GNU_BUILD_ID from `data`.
-fn parse_elf_build_id(data Bytes) Bytes? {
+fn parse_elf_build_id(data &Bytes) Bytes? {
 	if not is_elf64_le(data) { return null }
 
 	phoff := u64_le(data, 32)
@@ -218,7 +218,7 @@ fn parse_elf_build_id(data Bytes) Bytes? {
 }
 
 // Reads ELF64 PT_NOTE (or SHT_NOTE) NT_GNU_BUILD_ID via positional reads on `h`.
-fn elf_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
+fn elf_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 	if not is_elf64_le(hdr) { return null }
 
 	phoff := u64_le(hdr, 32)
@@ -285,7 +285,7 @@ fn elf_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 }
 
 // Reads Mach-O 64-bit LC_UUID (0x1b) starting at `base`.
-fn parse_macho64_uuid(data Bytes, base Int) Bytes? {
+fn parse_macho64_uuid(data &Bytes, base Int) Bytes? {
 	if base < 0 or base > data.length() - 32 { return null }
 
 	// MH_MAGIC_64 = 0xfeedfacf
@@ -322,7 +322,7 @@ fn parse_macho64_uuid(data Bytes, base Int) Bytes? {
 
 // Reads Mach-O single or fat universal UUID(s) from `data`.
 // Fails the whole universal binary if any slice lacks LC_UUID.
-fn parse_macho_build_id(data Bytes) Bytes? {
+fn parse_macho_build_id(data &Bytes) Bytes? {
 	if data.length() < 32 { return null }
 
 	single := parse_macho64_uuid(data, 0)
@@ -350,14 +350,14 @@ fn parse_macho_build_id(data Bytes) Bytes? {
 	return combined.build()
 }
 
-fn macho_uuid_from_handle(h FileHandle, base Int) Bytes? {
+fn macho_uuid_from_handle(h &FileHandle, base Int) Bytes? {
 	buf := read_chunk(h, base, HEADER_READ_CAP)
 	if buf == null { return null }
 
 	return parse_macho64_uuid(buf, 0)
 }
 
-fn macho_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
+fn macho_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 	if hdr.length() < 32 { return null }
 	if u32_le(hdr, 0) == 4277009103 {
 		return macho_uuid_from_handle(h, 0)
@@ -389,7 +389,7 @@ fn macho_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 }
 
 // Reads PE32+ CodeView RSDS GUID+age from the debug directory of `data`.
-fn parse_pe_build_id(data Bytes) Bytes? {
+fn parse_pe_build_id(data &Bytes) Bytes? {
 	if data.length() < 64 { return null }
 	if data.get(0) != 77 or data.get(1) != 90 { return null }
 
@@ -476,7 +476,7 @@ fn parse_pe_build_id(data Bytes) Bytes? {
 }
 
 // Reads PE32+ CodeView RSDS GUID+age via positional reads on `h`.
-fn pe_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
+fn pe_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 	if hdr.length() < 64 or hdr.get(0) != 77 or hdr.get(1) != 90 { return null }
 
 	pe_off := u32_le(hdr, 60)
@@ -552,7 +552,7 @@ fn pe_build_id_from_handle(h FileHandle, hdr Bytes) Bytes? {
 }
 
 // Computes the 16-hex binary ID directly from raw executable/library bytes.
-export fn binary_id_from_bytes(data Bytes) String {
+export fn binary_id_from_bytes(data &Bytes) String {
 	elf := parse_elf_build_id(data)
 	if elf != null { return sha256_hex_prefix(elf, CACHE_ID_LEN) }
 
@@ -568,7 +568,7 @@ export fn binary_id_from_bytes(data Bytes) String {
 // Computes a 16-hex content identity for the executable or shared library at `path`,
 // reading only headers/notes/UUID/RSDS and falling back to hashing the whole file
 // only when no embedded build ID exists.
-export fn binary_id(path String) String? {
+export fn binary_id(path &String) String? {
 	if path.is_empty() { return null }
 
 	var embedded Bytes? = null
@@ -597,7 +597,7 @@ export fn binary_id(path String) String? {
 }
 
 // Computes a 16-hex content identity for the currently running compiler binary.
-export fn compiler_id(fallback_tag String) String {
+export fn compiler_id(fallback_tag &String) String {
 	info := process_info()
 
 	if info.is_ok() {

@@ -218,7 +218,7 @@ fn md_sha3_name(index Int) String? {
 	}
 }
 
-export fn crypto_digest(alg HashAlgorithm, data Bytes) Bytes {
+export fn crypto_digest(alg HashAlgorithm, data &Bytes) Bytes {
 	md := md_of(alg_index(alg))
 	if md == null { return Bytes([]) }
 
@@ -236,11 +236,11 @@ export fn crypto_digest(alg HashAlgorithm, data Bytes) Bytes {
 	return memory_prefix(buf, n.to_uint64())
 }
 
-export fn sha1_digest(data Bytes) Bytes {
+export fn sha1_digest(data &Bytes) Bytes {
 	return crypto_digest(HashAlgorithm.Sha1, data)
 }
 
-export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
+export fn crypto_hmac(alg HashAlgorithm, key, data &Bytes) Bytes! {
 	idx := alg_index(alg)
 	name := md_name_cstr(idx)
 	if md_of(idx) == null or name == null { return error(unsupported()) }
@@ -253,7 +253,7 @@ export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 }
 
 export fn crypto_derive_key(
-	alg HashAlgorithm, password, salt Bytes, iterations, length UInt
+	alg HashAlgorithm, password, salt &Bytes, iterations, length UInt
 ) Bytes! {
 	md := md_of(alg_index(alg))
 	if md == null { return error(unsupported()) }
@@ -272,7 +272,9 @@ export fn crypto_derive_key(
 	return ok(memory_prefix(buf.memory, length))
 }
 
-export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) Bytes! {
+export fn crypto_hkdf(
+	alg HashAlgorithm, secret, salt, info &Bytes, length UInt
+) Bytes! {
 	idx := alg_index(alg)
 	md := md_of(idx)
 	name := md_name_cstr(idx)
@@ -291,7 +293,7 @@ export fn crypto_hkdf(alg HashAlgorithm, secret, salt, info Bytes, length UInt) 
 	return hkdf_expand(name, prk.memory, prk_len, info, length)
 }
 
-export fn crypto_constant_time_equal(left, right Bytes) Bool {
+export fn crypto_constant_time_equal(left, right &Bytes) Bool {
 	len := left.length()
 	if len != right.length() { return false }
 	if len == 0 { return true }
@@ -322,7 +324,7 @@ fn move CryptoHasher.close() Void! {
 	if mac_init != null { EVP_MAC_CTX_free(mac_init) }
 }
 
-fn var CryptoHasher.update(data Bytes) Void {
+fn var CryptoHasher.update(data &Bytes) Void {
 	if data.is_empty() { return }
 
 	md_cur := self.md_cur
@@ -344,7 +346,7 @@ fn var CryptoHasher.finish() Bytes {
 }
 
 // Writes the digest or MAC into `buf` and resets the hasher; the digest length.
-fn var CryptoHasher.finish_into(hold buf CMemory[UInt8]) UInt {
+fn var CryptoHasher.finish_into(hold buf &CMemory[UInt8]) UInt {
 	var n UInt = 0
 	md_cur := self.md_cur
 	md_init := self.md_init
@@ -391,7 +393,7 @@ export fn crypto_hasher_new(alg HashAlgorithm) CryptoHasher {
 	return CryptoHasher(md_init: md_init, md_cur: md_cur, mac_init: null, mac_cur: null)
 }
 
-export fn crypto_hmac_hasher_new(alg HashAlgorithm, key Bytes) CryptoHasher {
+export fn crypto_hmac_hasher_new(alg HashAlgorithm, key &Bytes) CryptoHasher {
 	name := md_name_cstr(alg_index(alg))
 	mac := EVP_MAC_fetch(null, bytes_ptr("HMAC\u{0000}".view_bytes()), null)
 	var mac_init_v Ptr[EvpMacCtx]? = null
@@ -444,7 +446,7 @@ export fn crypto_hmac_hasher_new(alg HashAlgorithm, key Bytes) CryptoHasher {
 
 // HMAC of `data` under `key` into `out`, which holds EVP_MAX_MD_SIZE bytes. The MAC
 // length, or null on failure.
-fn hmac_raw(name String, key, data Bytes, hold out CMemory[UInt8]) CSize? {
+fn hmac_raw(name &String, key, data &Bytes, hold out &CMemory[UInt8]) CSize? {
 	var n CSize = 0
 	ok_ptr := EVP_Q_mac(
 		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
@@ -459,8 +461,8 @@ fn hmac_raw(name String, key, data Bytes, hold out CMemory[UInt8]) CSize? {
 
 // HMAC of `data` under the first `key_len` bytes of `key`, into `out`.
 fn hmac_prk(
-	name String, hold key CMemory[UInt8], key_len CSize, data Bytes,
-	hold out CMemory[UInt8]
+	name &String, hold key &CMemory[UInt8], key_len CSize, data &Bytes,
+	hold out &CMemory[UInt8]
 ) CSize? {
 	var n CSize = 0
 	ok_ptr := EVP_Q_mac(
@@ -475,7 +477,7 @@ fn hmac_prk(
 
 // HKDF-Expand: T(i) = HMAC(PRK, T(i - 1) | info | i), concatenated up to `length`.
 fn hkdf_expand(
-	name String, hold prk CMemory[UInt8], prk_len CSize, info Bytes, length UInt
+	name &String, hold prk &CMemory[UInt8], prk_len CSize, info &Bytes, length UInt
 ) Bytes! {
 	block := secret_memory(EVP_MAX_MD_SIZE)
 	var prev = Bytes([])
