@@ -27,9 +27,9 @@ export STD_EXPORT_ROWS String := r"""
 @std/string.ms	T:SplitParts	T:NormalizationForm	V:from_scalars
 @std/crypto/blake2.ms	V:blake2b	V:blake2s
 @std/crypto/chacha20poly1305.ms	V:chacha20	V:poly1305	V:chacha20poly1305_seal	V:chacha20poly1305_open
-@std/crypto/crypto.ms	V:constant_time_equal	V:constant_time_select	V:constant_time_less_or_equal	V:xor_bytes	V:derive_key	V:open	V:public_key	V:seal	V:sha256	V:sha384	V:sha512	V:sign	V:verify	T:Curve	T:Hasher	V:digest	V:aes_ctr	V:aes_cbc_encrypt	V:aes_cbc_decrypt	V:ec_generate	V:public_key_der	V:ecdsa_sign	V:ecdsa_verify	V:ecdh_shared_secret	V:rsa_generate	V:rsa_sign	V:rsa_verify	V:rsa_sign_pss	V:rsa_verify_pss	V:rsa_encrypt	V:rsa_decrypt	T:HashAlgorithm
-@std/crypto/hash.ms	V:fnv1a32	V:fnv1_32	V:fnv1a64	V:fnv1_64	T:Crc64Polynomial	T:Crc64	V:crc64	T:MapHash	V:random_seed	V:crc64_of
-@std/data/checksum.ms	V:crc32	V:adler32	T:Crc32	T:Adler32	V:crc32_of	V:adler32_of
+@std/crypto/crypto.ms	V:constant_time_equal	V:constant_time_select	V:constant_time_less_or_equal	V:xor_bytes	V:open	V:public_key	V:seal	V:sign	V:verify	T:Curve	T:Hasher	V:digest	V:aes_ctr	V:aes_cbc_encrypt	V:aes_cbc_decrypt	V:ec_generate	V:public_key_der	V:ecdsa_sign	V:ecdsa_verify	V:ecdh_shared_secret	V:rsa_generate	V:rsa_sign	V:rsa_verify	V:rsa_sign_pss	V:rsa_verify_pss	V:rsa_encrypt	V:rsa_decrypt	T:HashAlgorithm
+@std/crypto/hash.ms	V:fnv1a32	V:fnv1_32	V:fnv1a64	V:fnv1_64	T:Crc64Polynomial	T:Crc64	V:crc64	T:MapHash	V:random_seed
+@std/data/checksum.ms	V:crc32	V:adler32	T:Crc32	T:Adler32
 @std/data/config.ms	V:parse_dotenv	V:parse_ini
 @std/data/csv.ms	T:CsvOptions	V:parse	V:each_cell	V:csv_rows	V:stringify	V:csv_writer
 @std/data/diff.ms	V:edit_distance	V:similarity_ratio	T:CloseMatchesOptions	V:close_matches	T:UnifiedDiffOptions	V:unified_diff
@@ -91,7 +91,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/test/iotest.ms	V:one_byte	V:fail_after	V:fail_writer_after	V:check_reader
 @std/test/property.ms	T:Source	V:source	T:Drawn	V:draw	T:Gen	V:ints	V:bools	V:floats	V:constant	V:element_of	V:one_of	V:optionals	V:lists	V:strings	V:pairs	T:Settings	V:settings	T:PropertyOptions	V:check
 @std/test/test.ms	T:TestHooks	V:caller_site	V:repr	V:catch_fault	V:expect_true	V:expect_false	V:expect_equal	V:expect_not_equal	V:expect_close	V:expect_contains	V:expect_value	V:expect_null	V:expect_ok	V:expect_error	V:expect_fault	V:fail	V:skip
-@std/text.ms	V:quote	V:quote_ascii	V:unquote	V:scalars
+@std/text.ms	V:quote	V:unquote
 @std/text/template.ms	T:TemplateExpr	T:TemplateBranch	T:TemplateNode	T:Template	V:compile	V:render	V:to_data	T:RenderOptions
 @std/time.ms	T:Duration	T:Instant	T:Timestamp	T:Date	T:CalendarDate	V:calendar_date	V:parse_date	V:nanoseconds	V:microseconds	V:milliseconds	V:seconds	V:minutes	V:hours	V:parse_duration	V:parse_timestamp	V:from_calendar	V:local_zone	V:sleep	V:timestamp	V:monotonic	V:now	T:Deadline	V:deadline_after	V:ticker
 @std/unicode.ms	V:is_alphabetic	V:is_alphanumeric	V:is_numeric	V:is_lowercase	V:is_uppercase	V:is_whitespace	V:is_control	V:is_ascii	V:is_digit	V:is_punctuation	V:is_symbol	V:is_mark

@@ -29,8 +29,6 @@ export extern fn msrt_bits_wrapping_subtract(left, right Int) Int
 
 export extern fn msrt_bits_wrapping_multiply(left, right Int) Int
 
-export extern fn msrt_numbers_parse_float(text String) Float!
-
 export extern fn msstd_bigint_equal(hold value, other BigInt) Bool
 
 export extern fn msrt_bigint_to_string(hold value BigInt) String

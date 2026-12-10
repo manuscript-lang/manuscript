@@ -8,7 +8,7 @@
 // present.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	FileHandle, OpenMode, open, read_file from "@std/os/fs.ms",
 	process_info from "@std/os/process.ms",
 )
@@ -44,7 +44,7 @@ export fn bytes_to_hex(data &Bytes) String {
 
 // Returns the 64-character lowercase SHA-256 hex digest of `data`.
 export fn sha256_hex(data &Bytes) String {
-	return bytes_to_hex(sha256(data))
+	return bytes_to_hex(HashAlgorithm.Sha256.digest(data))
 }
 
 // Returns the first `len` hex characters of the SHA-256 digest of `data`.

@@ -8,7 +8,6 @@ import (
 	aes_cbc_encrypt,
 	aes_ctr,
 	constant_time_equal,
-	derive_key,
 	ec_generate,
 	ecdh_shared_secret,
 	ecdsa_sign,
@@ -24,9 +23,6 @@ import (
 	rsa_verify,
 	rsa_verify_pss,
 	seal,
-	sha256,
-	sha384,
-	sha512,
 	sign,
 	verify from "@std/crypto/crypto.ms",
 	hex_decode, hex_encode from "@std/data/encoding.ms",
@@ -37,14 +33,14 @@ test "crypto known SHA256 HMAC and PBKDF2 vectors" {
 	expect_false(
 		(
 			hex_encode(
-				sha256("abc".to_bytes())
+				HashAlgorithm.Sha256.digest("abc".to_bytes())
 			) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 		)
 	)?
 	expect_false(
 		(
-			sha384("abc".to_bytes()).length() != 48
-			or sha512("abc".to_bytes()).length() != 64
+			HashAlgorithm.Sha384.digest("abc".to_bytes()).length() != 48
+			or HashAlgorithm.Sha512.digest("abc".to_bytes()).length() != 64
 		)
 	)?
 
@@ -59,7 +55,9 @@ test "crypto known SHA256 HMAC and PBKDF2 vectors" {
 		)
 	)?
 
-	derived := derive_key("password".to_bytes(), "salt".to_bytes(), 1, 32)?
+	derived := HashAlgorithm.Sha256.derive_key(
+		"password".to_bytes(), "salt".to_bytes(), 1, 32
+	)?
 	expect_false(
 		(
 			hex_encode(
@@ -150,9 +148,9 @@ test "incremental hashers match one-shot digests" {
 	var hasher = HashAlgorithm.Sha256.hasher()
 	hasher.update("a".to_bytes())
 	hasher.update("bc".to_bytes())
-	expect_equal(hasher.finish(), sha256("abc".to_bytes()))?
+	expect_equal(hasher.finish(), HashAlgorithm.Sha256.digest("abc".to_bytes()))?
 	hasher.update("abc".to_bytes())
-	expect_equal(hasher.finish(), sha256("abc".to_bytes()))?
+	expect_equal(hasher.finish(), HashAlgorithm.Sha256.digest("abc".to_bytes()))?
 
 	var mac = HashAlgorithm.Sha256.hmac_hasher("key".to_bytes())
 	mac.update("The quick brown fox jumps over the lazy dog".to_bytes())

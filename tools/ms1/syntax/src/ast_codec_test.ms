@@ -1,6 +1,6 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	ast_new from "./ast.ms",
@@ -196,7 +196,7 @@ test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and
 	v2.append(1)
 
 	v2_payload := v2.build()
-	v2_sum := sha256(v2_payload)
+	v2_sum := HashAlgorithm.Sha256.digest(v2_payload)
 	var v2_full = BytesBuilder()
 	v2_full.append_bytes(v2_payload)
 	v2_full.append_bytes(v2_sum.view(0, 8))
@@ -212,7 +212,7 @@ test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and
 	bad_flag.append(1)
 
 	bf_payload := bad_flag.build()
-	bf_sum := sha256(bf_payload)
+	bf_sum := HashAlgorithm.Sha256.digest(bf_payload)
 	var bf_full = BytesBuilder()
 	bf_full.append_bytes(bf_payload)
 	bf_full.append_bytes(bf_sum.view(0, 8))
@@ -230,7 +230,7 @@ test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and
 	huge_imp.append(15)
 
 	hi_payload := huge_imp.build()
-	hi_sum := sha256(hi_payload)
+	hi_sum := HashAlgorithm.Sha256.digest(hi_payload)
 	var hi_full = BytesBuilder()
 	hi_full.append_bytes(hi_payload)
 	hi_full.append_bytes(hi_sum.view(0, 8))
@@ -246,7 +246,7 @@ test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and
 	bodyless.append(0)
 
 	bl_payload := bodyless.build()
-	bl_sum := sha256(bl_payload)
+	bl_sum := HashAlgorithm.Sha256.digest(bl_payload)
 	var bl_full = BytesBuilder()
 	bl_full.append_bytes(bl_payload)
 	bl_full.append_bytes(bl_sum.view(0, 8))

@@ -3,8 +3,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 	HashAlgorithm, digest from "@std/crypto/crypto.ms",
-	Crc64Polynomial, crc64, crc64_of from "@std/crypto/hash.ms",
-	adler32, adler32_of, crc32, crc32_of from "@std/data/checksum.ms",
+	Crc64, Crc64Polynomial, crc64 from "@std/crypto/hash.ms",
+	Adler32, Crc32, adler32, crc32 from "@std/data/checksum.ms",
 	ReadStream, Source from "@std/io/io.ms",
 	expect_equal, fail from "@std/test/test.ms",
 )
@@ -39,12 +39,19 @@ test "stream checksums match the whole-value functions under every chunk size" {
 	size_list List[UInt] := [1, 3, 8, 100]
 
 	for size in size_list {
-		expect_equal(crc32_of(chunked(data.clone(), size))?, crc32(data.clone()))?
-		expect_equal(adler32_of(chunked(data.clone(), size))?, adler32(data.clone()))?
-		expect_equal(
-			crc64_of(chunked(data.clone(), size), Crc64Polynomial.Ecma)?,
-			crc64(Crc64Polynomial.Ecma, data.clone())
-		)?
+		var c32 = Crc32()
+		var a32 = Adler32()
+		var c64 = Crc64(polynomial: Crc64Polynomial.Ecma)
+
+		for chunk in chunked(data.clone(), size) {
+			c32.update(chunk)
+			a32.update(chunk)
+			c64.update(chunk)
+		}
+
+		expect_equal(c32.value(), crc32(data.clone()))?
+		expect_equal(a32.value(), adler32(data.clone()))?
+		expect_equal(c64.value(), crc64(Crc64Polynomial.Ecma, data.clone()))?
 	}
 }
 
@@ -68,9 +75,9 @@ test "digest of a stream matches the hasher" {
 	}
 }
 
-test "an empty stream has the empty checksum" {
-	expect_equal(crc32_of(chunked("".to_bytes(), 4))?, 0)?
-	expect_equal(adler32_of(chunked("".to_bytes(), 4))?, 1)?
+test "an empty input has the empty checksum" {
+	expect_equal(Crc32().value(), 0)?
+	expect_equal(Adler32().value(), 1)?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

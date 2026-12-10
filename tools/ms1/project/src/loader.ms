@@ -8,7 +8,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
@@ -70,7 +70,7 @@ export fn ast_mod_cache_key(compiler_id, source &String) String {
 	b.append_bytes(cid_raw)
 	b.append_bytes(source.view_bytes())
 
-	digest := sha256(b.build())
+	digest := HashAlgorithm.Sha256.digest(b.build())
 	var hex = BytesBuilder()
 
 	for i in 0..16 {

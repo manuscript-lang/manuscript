@@ -4,7 +4,6 @@ import (
 	msrt_bytes_find_from,
 	msrt_bytes_rare,
 	msrt_bytes_rfind from "@std/internal/runtime/bytes.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
 	ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
@@ -130,32 +129,14 @@ export enum NormalizationForm {
 	Nfkd
 }
 
-// Normalizes `text` to this form, with the same budget and errors as
-// `String.normalize`. When `max_bytes` is omitted or `null` the output is not
-// bounded; a supplied bound counts UTF-8 bytes.
-fn NormalizationForm.normalize(text &String, max_bytes UInt?) String! {
-	kind := match self {
+// Normalizes the text to `form`. `max_bytes` optionally bounds the UTF-8 output;
+// exceeding it returns `EOVERFLOW`.
+fn String.normalize(form NormalizationForm, max_bytes UInt?) String! {
+	kind := match form {
 		Nfc => 0
 		Nfd => 1
 		Nfkc => 2
 		Nfkd => 3
-	}
-
-	return msrt_string_normalize_kind(text, kind, max_bytes)
-}
-
-// Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
-fn String.normalize(form &String, max_bytes UInt?) String! {
-	var kind = 0
-
-	if form == "NFD" {
-		kind = 1
-	} else if form == "NFKC" {
-		kind = 2
-	} else if form == "NFKD" {
-		kind = 3
-	} else if form != "NFC" {
-		return error(invalid_input())
 	}
 
 	return msrt_string_normalize_kind(self, kind, max_bytes)

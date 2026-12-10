@@ -6,50 +6,24 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn normalize(form NormalizationForm, text &String) String! {
-	return form.normalize(text)
-}
-
-fn call[T](operation fn(&String, UInt?) T, text &String) T {
-	return operation(text, null)
-}
-
-test "typed Unicode forms retain normalization and bound dispatch" {
+test "typed Unicode forms normalize" {
 	decomposed := "é"
-	expect_equal(normalize(NormalizationForm.Nfc, decomposed).get(), "é")?
-	expect_equal(NormalizationForm.Nfd.normalize("é").get(), decomposed)?
-	expect_equal(NormalizationForm.Nfkc.normalize("ﬁ").get(), "fi")?
-	expect_equal(NormalizationForm.Nfkd.normalize("ﬁ").get(), "fi")?
-
-	for form in [
-		NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
-		NormalizationForm.Nfkd
-	] {
-		spelling := match form {
-			Nfc => "NFC"
-			Nfd => "NFD"
-			Nfkc => "NFKC"
-			Nfkd => "NFKD"
-		}
-
-		expect_equal(form.normalize("ﬁé").get(), "ﬁé".normalize(spelling).get())?
-	}
-
-	stored := NormalizationForm.Nfc.normalize
-	expect_equal(call(stored, decomposed).get(), "é")?
+	expect_equal(decomposed.normalize(NormalizationForm.Nfc).get(), "é")?
+	expect_equal("é".normalize(NormalizationForm.Nfd).get(), decomposed)?
+	expect_equal("ﬁ".normalize(NormalizationForm.Nfkc).get(), "fi")?
+	expect_equal("ﬁ".normalize(NormalizationForm.Nfkd).get(), "fi")?
 }
 
 test "typed normalization keeps UTF-8 byte budgets and domain errors" {
 	form := NormalizationForm.Nfc
-	expect_equal(form.normalize("é", 2).get(), "é")?
-	expect_equal(form.normalize("", 0).get(), "")?
+	expect_equal("é".normalize(form, 2).get(), "é")?
+	expect_equal("".normalize(form, 0).get(), "")?
 	expect_equal(
-		form.normalize("é", 1).err(), Error("limit exceeded", kind: "EOVERFLOW")
+		"é".normalize(form, 1).err(), Error("limit exceeded", kind: "EOVERFLOW")
 	)?
 	expect_equal(
-		form.normalize("x", 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
+		"x".normalize(form, 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
 	)?
-	expect_equal("x".normalize("nfc").err(), Error("invalid input", kind: "EINVAL"))?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

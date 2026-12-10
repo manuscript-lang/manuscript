@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	panic from "@std/core.ms",
-	infinity, parse_float from "@std/math/math.ms",
+	infinity from "@std/math/math.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 
@@ -14,7 +14,7 @@ test "parse_float reads integers decimals and exponents" {
 	expect_equal("5E-1".parse_float(), 0.5)?
 }
 
-test "parse_float accepts the special spellings of math.parse_float" {
+test "parse_float accepts the special spellings" {
 	expect_equal("Infinity".parse_float(), infinity)?
 	expect_equal("-Infinity".parse_float(), -infinity)?
 	expect_equal("+Infinity".parse_float(), infinity)?
@@ -29,11 +29,5 @@ test "parse_float returns none for invalid or out-of-range text" {
 		expect_equal(text.parse_float(), null)?
 	}
 }
-
-test "parse_float agrees with math.parse_float" {
-	for text in ["7", "-2.5e3", "1.", "oops", "1e999"] {
-		expect_equal(text.parse_float(), parse_float(text).to_optional())?
-	}
-}
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=3 failed=0

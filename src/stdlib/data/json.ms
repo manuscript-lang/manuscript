@@ -5,7 +5,6 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Data from "@std/core.ms",
 	ReadStream, WriteStream, through from "@std/io/io.ms",
-	parse_float from "@std/math/math.ms",
 
 	JsonLimits,
 	msstd_json_decode,
@@ -157,7 +156,7 @@ fn JsonValue.as_int() Int? {
 // its text does not parse to a finite number.
 fn JsonValue.as_float() Float? {
 	match self {
-		NumberValue(text) => return parse_float(text).to_optional()
+		NumberValue(text) => return text.parse_float()
 		_ => return null
 	}
 }

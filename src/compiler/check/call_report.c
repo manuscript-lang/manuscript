@@ -405,7 +405,7 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
                             : ms_span_is_text(name, "Int")
                                   ? "; parse text with text.parse_int() (Int?); Float has truncate_to_int()"
                                   : ms_span_is_text(name, "Float")
-                                        ? "; convert an Int with value.to_float(); parse text with parse_float (import parse_float from \"@std/math/math.ms\")" : "";
+                                        ? "; convert an Int with value.to_float(); parse text with text.parse_float() (Float?)" : "";
       ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
                        "this type has no source constructor: %S is built in; write a literal or call a standard function that returns it%s",
                        name, extra);

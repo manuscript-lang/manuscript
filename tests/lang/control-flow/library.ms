@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/library.ms
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	base64_decode, hex_decode, hex_encode from "@std/data/encoding.ms",
 	JsonOptions, JsonValue, StringifyOptions, parse, stringify from "@std/data/json.ms",
 	ArchiveEntry,
@@ -51,8 +51,7 @@ fn verify_json() Void! {
 		expect_false(
 			not (
 				stringify(
-					value: value,
-					options: StringifyOptions(max_bytes: 1024),
+					value: value, options: StringifyOptions(max_bytes: 1024)
 				)? == "{\"large\":9007199254740993,\"ok\":true}"
 			)
 		)?
@@ -66,7 +65,9 @@ fn verify_encoding() Void! {
 		expect_false(
 			not (
 				hex_encode(
-					data: sha256(data: "abc".to_bytes())
+					data: HashAlgorithm.Sha256.digest(
+						data: "abc".to_bytes()
+					)
 				) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 			)
 		)?
@@ -87,17 +88,14 @@ fn verify_binary() Void! {
 
 fn verify_compression() Void! {
 	compressed := compress(
-		data: "hello hello hello".to_bytes(),
-		format: CompressionFormat.Gzip,
-		options: CompressOptions(level: 6, max_bytes: 256),
+		data: "hello hello hello".to_bytes(), format: CompressionFormat.Gzip,
+		options: CompressOptions(level: 6, max_bytes: 256)
 	)?
 	(
 		expect_false(
 			not (
 				decompress(
-					data: compressed,
-					format: CompressionFormat.Gzip,
-					max_bytes: 17,
+					data: compressed, format: CompressionFormat.Gzip, max_bytes: 17
 				)? == "hello hello hello".to_bytes()
 			)
 		)?
@@ -107,9 +105,7 @@ fn verify_compression() Void! {
 fn verify_archive() Void! {
 	entries := [
 		ArchiveEntry(
-			path: "hello.txt",
-			data: "hello".to_bytes(),
-			directory: false,
+			path: "hello.txt", data: "hello".to_bytes(), directory: false
 		)
 	]
 	archive := pack(entries: entries, format: ArchiveFormat.Zip, max_bytes: 1024)?
@@ -120,9 +116,7 @@ fn verify_archive() Void! {
 					data: archive,
 					format: ArchiveFormat.Zip,
 					options: ArchiveOptions(
-						max_entries: 1,
-						max_entry_bytes: 5,
-						max_bytes: 5,
+						max_entries: 1, max_entry_bytes: 5, max_bytes: 5
 					),
 				)? == entries
 			)
@@ -207,8 +201,7 @@ test "malformed and bounded inputs return errors" {
 	failure1 Bytes! := error(Error("invalid data", kind: "EBADMSG"))
 	(
 		expect_equal(
-			base64_decode(text: "Zh==", url_safe: false, max_bytes: 10),
-			failure1,
+			base64_decode(text: "Zh==", url_safe: false, max_bytes: 10), failure1
 		)?
 	)
 
@@ -220,7 +213,7 @@ test "malformed and bounded inputs return errors" {
 	(
 		expect_equal(
 			failure3.err().message,
-			"invalid data: line 1, column 14: duplicate object key",
+			"invalid data: line 1, column 14: duplicate object key"
 		)?
 	)
 

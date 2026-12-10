@@ -100,13 +100,6 @@ export fn xor_bytes(left, right &Bytes) Bytes! {
 	return ok(out.build())
 }
 
-// Derives a key of `length` bytes with PBKDF2-HMAC-SHA-256 and the given iteration
-// count. Returns EINVAL for zero iterations or a length outside 1 through
-// 1048576. `HashAlgorithm.derive_key` accepts other hashes.
-export fn derive_key(password, salt &Bytes, iterations, length UInt) Bytes! {
-	return HashAlgorithm.Sha256.derive_key(password, salt, iterations, length)
-}
-
 // Authenticates and decrypts a value produced by `seal` using AES-GCM with a 16, 24 or
 // 32-byte key and the same 12-byte nonce and associated data. A key or nonce of the
 // wrong length returns EINVAL. Wrong associated data, an altered or too short
@@ -127,21 +120,6 @@ export fn public_key(seed &Bytes) Bytes! {
 // each message under the key.
 export fn seal(key, nonce, plaintext, associated_data &Bytes) Bytes! {
 	return crypto_seal(key, nonce, plaintext, associated_data)
-}
-
-// Returns the SHA-256 digest of the input.
-export fn sha256(data &Bytes) Bytes {
-	return HashAlgorithm.Sha256.digest(data)
-}
-
-// Returns the SHA-384 digest of the input.
-export fn sha384(data &Bytes) Bytes {
-	return HashAlgorithm.Sha384.digest(data)
-}
-
-// Returns the SHA-512 digest of the input.
-export fn sha512(data &Bytes) Bytes {
-	return HashAlgorithm.Sha512.digest(data)
 }
 
 // Signs data with a 32-byte Ed25519 private seed and returns the 64-byte signature. A

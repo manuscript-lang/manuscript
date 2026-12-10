@@ -1,6 +1,6 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	base64_decode, base64_encode, hex_encode from "@std/data/encoding.ms",
 
 	bench, words from "./harness.ms",
@@ -31,7 +31,11 @@ export fn bench_binary() Void {
 		blob.length(),
 		fn() Int => return hex_encode(blob).length()
 	)
-	bench("crypto.sha256", blob.length(), fn() Int => return sha256(blob).length())
+	bench(
+		"crypto.sha256",
+		blob.length(),
+		fn() Int => return (HashAlgorithm.Sha256.digest(blob).length())
+	)
 
 	bench(
 		"bytes.builder",

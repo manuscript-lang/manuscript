@@ -6,7 +6,7 @@
 // ordering.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 
 	Ast from "./ast.ms",
 	DiagNote, Diagnostic, Span, span_none, string_table_new from "./span.ms",
@@ -205,7 +205,7 @@ export fn encode_ast(ast &Ast, intrinsic_specs &List[String] = []) Bytes {
 	for grp in ast.receiver_arg_nodes { put_u32_list(b, grp) }
 
 	payload := b.build()
-	digest := sha256(payload)
+	digest := HashAlgorithm.Sha256.digest(payload)
 	var out = BytesBuilder()
 	out.append_bytes(payload)
 	out.append_bytes(digest.view(0, AST_TRAILER_LEN))
@@ -428,7 +428,7 @@ export fn decode_ast_header(raw &Bytes) AstHeader? {
 	ver := get_u32_le(data, r)
 	if not r.ok or ver != AST_CODEC_VERSION { return null }
 
-	expected_digest := sha256(data)
+	expected_digest := HashAlgorithm.Sha256.digest(data)
 	for i in 0..AST_TRAILER_LEN {
 		if raw.get(payload_len + i) != expected_digest.get(i) { return null }
 	}

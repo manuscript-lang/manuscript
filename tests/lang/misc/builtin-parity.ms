@@ -5,6 +5,7 @@ import (
 	filled, map_from_entries from "@std/collections/collections.ms",
 	big_int_of_int from "@std/math/math.ms",
 	compile from "@std/regex.ms",
+	NormalizationForm from "@std/string.ms",
 	expect_equal, expect_false, expect_true, fail from "@std/test/test.ms",
 )
 
@@ -397,25 +398,39 @@ test "grouping and lazy map defaults" {
 fn verify_text_and_numbers() Void! {
 	(
 		expect_equal(
-			common_result(result: "é".normalize(form: "NFC", max_bytes: 2))?, "é"
+			common_result(
+				result: "é".normalize(
+					form: NormalizationForm.Nfc, max_bytes: 2
+				)
+			)?,
+			"é",
 		)?
 	)
 	(
 		expect_equal(
-			common_result(result: "é".normalize(form: "NFD", max_bytes: 3))?, "é"
+			common_result(
+				result: "é".normalize(
+					form: NormalizationForm.Nfd, max_bytes: 3
+				)
+			)?,
+			"é",
 		)?
 	)
 	expect_true(
 		(
 			common_result(
-				result: "ﬁ".normalize(form: "NFKC", max_bytes: 2)
+				result: "ﬁ".normalize(
+					form: NormalizationForm.Nfkc, max_bytes: 2
+				)
 			)? == "fi"
 		)
 	)?
 	expect_true(
 		(
 			common_result(
-				result: "ﬁ".normalize(form: "NFKD", max_bytes: 2)
+				result: "ﬁ".normalize(
+					form: NormalizationForm.Nfkd, max_bytes: 2
+				)
 			)? == "fi"
 		)
 	)?
@@ -444,10 +459,8 @@ test "normalization, empty separators, and precision formatting" {
 	expect_equal("".replace_first(old: "", new: "-"), "-")?
 	expect_equal("é".concat(other: "🙂"), "é🙂")?
 
-	invalid String! := error(Error("invalid input", kind: "EINVAL"))
 	limit String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
-	expect_equal("é".normalize(form: "invalid", max_bytes: 8), invalid)?
-	expect_equal("é".normalize(form: "NFD", max_bytes: 2), limit)?
+	expect_equal("é".normalize(form: NormalizationForm.Nfd, max_bytes: 2), limit)?
 }
 
 fn verify_bigint_and_regex() Void! {

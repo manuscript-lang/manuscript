@@ -6,32 +6,36 @@ import (
 )
 
 type BudgetCase {
-	form, text, expected String
+	form NormalizationForm
+	text, expected String
 }
 
 test "normalization preserves all four forms and literal replacement characters" {
-	expect_equal("e\u{301}".normalize("NFC").get(), "é")?
-	expect_equal("é".normalize("NFD").get(), "e\u{301}")?
-	expect_equal("ﬁ①".normalize("NFKC").get(), "fi1")?
-	expect_equal("ﬁ①".normalize("NFKD").get(), "fi1")?
-	expect_equal("a\u{315}\u{300}".normalize("NFC").get(), "à\u{315}")?
-	expect_equal("a\u{315}\u{300}".normalize("NFD").get(), "a\u{300}\u{315}")?
-	expect_equal("각".normalize("NFD").get(), "각")?
-	expect_equal(NormalizationForm.Nfc.normalize("e\u{301}").get(), "é")?
-	expect_equal(NormalizationForm.Nfd.normalize("é").get(), "e\u{301}")?
-	expect_equal(NormalizationForm.Nfkc.normalize("ﬁ①").get(), "fi1")?
-	expect_equal(NormalizationForm.Nfkd.normalize("ﬁ①").get(), "fi1")?
+	expect_equal("e\u{301}".normalize(NormalizationForm.Nfc).get(), "é")?
+	expect_equal("é".normalize(NormalizationForm.Nfd).get(), "e\u{301}")?
+	expect_equal("ﬁ①".normalize(NormalizationForm.Nfkc).get(), "fi1")?
+	expect_equal("ﬁ①".normalize(NormalizationForm.Nfkd).get(), "fi1")?
+	expect_equal("a\u{315}\u{300}".normalize(NormalizationForm.Nfc).get(), "à\u{315}")?
+	expect_equal(
+		"a\u{315}\u{300}".normalize(NormalizationForm.Nfd).get(), "a\u{300}\u{315}"
+	)?
+	expect_equal("각".normalize(NormalizationForm.Nfd).get(), "각")?
 
-	for form in ["NFC", "NFD", "NFKC", "NFKD"] {
+	for form in [
+		NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
+		NormalizationForm.Nfkd
+	] {
 		expect_equal("a\u{fffd}\u{0}".normalize(form).get(), "a\u{fffd}\u{0}")?
 		expect_equal("".normalize(form, 0).get(), "")?
 	}
 }
 
-test "normalization keeps exact exceeded zero negative and invalid form budgets" {
+test "normalization keeps exact exceeded and zero budgets" {
 	for normalization in [
-		BudgetCase("NFC", "e\u{301}", "é"), BudgetCase("NFD", "é", "e\u{301}"),
-		BudgetCase("NFKC", "ﬁ①", "fi1"), BudgetCase("NFKD", "ﬁ①", "fi1")
+		BudgetCase(NormalizationForm.Nfc, "e\u{301}", "é"),
+		BudgetCase(NormalizationForm.Nfd, "é", "e\u{301}"),
+		BudgetCase(NormalizationForm.Nfkc, "ﬁ①", "fi1"),
+		BudgetCase(NormalizationForm.Nfkd, "ﬁ①", "fi1")
 	] {
 		size := normalization.expected.length()
 		expect_equal(
@@ -47,22 +51,19 @@ test "normalization keeps exact exceeded zero negative and invalid form budgets"
 			Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 	}
-
-	for form in ["", "nfc", "NFC\u{0}", "UNKNOWN"] {
-		expect_equal("é".normalize(form).err(), Error("invalid input", kind: "EINVAL"))?
-	}
 }
 
 test "normalization retains lookahead across a complete combining segment" {
 	text := "a" + "\u{315}\u{300}".repeat(32)
 	decomposed := "a" + "\u{300}".repeat(32) + "\u{315}".repeat(32)
 	composed := "à" + "\u{300}".repeat(31) + "\u{315}".repeat(32)
-	expect_equal(text.normalize("NFC").get(), composed.clone())?
-	expect_equal(text.normalize("NFD").get(), decomposed.clone())?
-	expect_equal(text.normalize("NFKC").get(), composed)?
-	expect_equal(text.normalize("NFKD").get(), decomposed)?
+	expect_equal(text.normalize(NormalizationForm.Nfc).get(), composed.clone())?
+	expect_equal(text.normalize(NormalizationForm.Nfd).get(), decomposed.clone())?
+	expect_equal(text.normalize(NormalizationForm.Nfkc).get(), composed)?
+	expect_equal(text.normalize(NormalizationForm.Nfkd).get(), decomposed)?
 	expect_equal(
-		text.normalize("NFC", 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
+		text.normalize(NormalizationForm.Nfc, 0).err(),
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)?
 }
 // expect-exit: 0

@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	from_scalars from "@std/string.ms",
+	NormalizationForm, from_scalars from "@std/string.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
@@ -24,7 +24,7 @@ test "Unicode scalar offsets differ from scalar count" {
 	expect_equal(text.scalar_at(7, -1), -1)?
 	expect_equal((from_scalars(text.scalar_values())?), text)?
 	expect_equal(text.slice(1, 7), "é🙂")?
-	expect_equal(("é".normalize("NFC")?), "é")?
+	expect_equal(("é".normalize(NormalizationForm.Nfc)?), "é")?
 }
 
 test "repeat is plain text and clamps nonpositive counts" {
@@ -36,9 +36,6 @@ test "repeat is plain text and clamps nonpositive counts" {
 	expect_equal("aa".replace("a", "xy"), "xyxy")?
 	expect_equal("a,,b".split(","), ["a", "", "b"])?
 	expect_equal(" \té \n".trim(), "é")?
-
-	invalid String! := error(Error("invalid input", kind: "EINVAL"))
-	expect_equal("a".normalize("invalid"), invalid)?
 
 	scalar_error String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(from_scalars([55296]), scalar_error)?

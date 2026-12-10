@@ -5,7 +5,7 @@
 // only code that uses the network; everything here reads the lock and the cache, so a
 // locked project builds offline.
 import (
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	Version from "@std/data/semver.ms",
 	environment from "@std/os/env.ms",
@@ -326,7 +326,9 @@ export fn index_tree(directory &String) String! {
 			cause => Error(f"read {file}: cannot read it")
 		)?
 		total += raw.length()
-		lines.append(f"{file}\u{0}{hex_encode(sha256(raw.clone()))}\n")
+		lines.append(
+			f"{file}\u{0}{hex_encode(HashAlgorithm.Sha256.digest(raw.clone()))}\n"
+		)
 		if total > MAX_PACKAGE_BYTES {
 			return error(
 				Error(
@@ -340,7 +342,9 @@ export fn index_tree(directory &String) String! {
 }
 
 // The package hash: the SHA-256 of the index, as 64 hexadecimal digits.
-export fn hash_index(index &String) String => hex_encode(sha256(index.to_bytes()))
+export fn hash_index(
+	index &String
+) String => hex_encode(HashAlgorithm.Sha256.digest(index.to_bytes()))
 
 test "repository keys drop the scheme, lowercase the host and trim the end" {
 	expect_equal(repo_key("https://GitHub.com/Acme/wire.git/"), "github.com/Acme/wire")?

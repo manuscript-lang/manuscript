@@ -9,7 +9,7 @@
 // repository root with `ms run tools/<name>.ms [-- arguments]`.
 import (
 	Bytes from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	JsonValue, parse from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
@@ -111,7 +111,7 @@ export fn works(program &String, arguments &List[String]) Bool {
 // The SHA-256 of the file at `path` as lowercase hex.
 export fn file_sha256(path &String) String {
 	data := read_file(path).wait().get()
-	return hex_encode(sha256(data))
+	return hex_encode(HashAlgorithm.Sha256.digest(data))
 }
 
 // Builds the counting runtime (`cmake --preset stats`: live blocks, parks and copies

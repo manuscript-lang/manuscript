@@ -3,6 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Decimal from "@std/math/decimal.ms",
+	NormalizationForm from "@std/string.ms",
 	Duration from "@std/time.ms",
 )
 
@@ -76,10 +77,9 @@ interface StringOperations {
 	// an empty list. The result borrows the receiver: use it in place, or `.clone()`
 	// it to keep it.
 	hold fn lines() List[&String]
-	// Normalizes to the form named by `form`, which must be exactly `"NFC"`, `"NFD"`,
-	// `"NFKC"` or `"NFKD"`. `max_bytes` optionally bounds the UTF-8 output. An invalid
-	// form or negative bound returns `EINVAL`; exceeding the bound returns `EOVERFLOW`.
-	fn normalize(form &String, max_bytes UInt?) String!
+	// Normalizes to `form`. `max_bytes` optionally bounds the UTF-8 output; exceeding
+	// the bound returns `EOVERFLOW`.
+	fn normalize(form NormalizationForm, max_bytes UInt?) String!
 	// Concatenates text without changing either operand.
 	fn concat(other &String) String
 	// Tests whether the exact text occurs, without normalization.
@@ -140,8 +140,8 @@ interface StringOperations {
 	fn to_bytes() Bytes
 	// Parses signed ASCII decimal digits; invalid text or Int overflow returns null.
 	fn parse_int() Int?
-	// Parses a decimal floating-point number with the syntax of `math.parse_float`;
-	// invalid or out-of-range text returns null.
+	// Parses an optional sign, digits, an optional fraction and exponent, or `NaN`,
+	// `Infinity`, `+Infinity` and `-Infinity`; invalid or out-of-range text returns null.
 	fn parse_float() Float?
 }
 

@@ -12,30 +12,17 @@ test "ASCII identity covers every byte and preserves exact byte budgets" {
 		NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
 		NormalizationForm.Nfkd
 	] {
-		expect_equal(form.normalize(text).get(), text.clone())?
-		expect_equal(form.normalize(text, null).get(), text.clone())?
-		expect_equal(form.normalize(text, 128).get(), text.clone())?
+		expect_equal(text.normalize(form).get(), text.clone())?
+		expect_equal(text.normalize(form, null).get(), text.clone())?
+		expect_equal(text.normalize(form, 128).get(), text.clone())?
 		expect_equal(
-			form.normalize(text, 127).err(), Error("limit exceeded", kind: "EOVERFLOW")
+			text.normalize(form, 127).err(), Error("limit exceeded", kind: "EOVERFLOW")
 		)?
 		expect_equal(
-			form.normalize(text, 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
+			text.normalize(form, 0).err(), Error("limit exceeded", kind: "EOVERFLOW")
 		)?
-		expect_equal(form.normalize("", 0).get(), "")?
-	}
-}
-
-test "ASCII identity retains spelling validation before normalization" {
-	for text in ["", "abc", "a\u{0}\u{7f}"] {
-		for form in ["", "nfc", "NFC\u{0}", "UNKNOWN"] {
-			expect_equal(
-				text.normalize(form).err(), Error("invalid input", kind: "EINVAL")
-			)?
-			expect_equal(
-				text.normalize(form, 0).err(), Error("invalid input", kind: "EINVAL")
-			)?
-		}
+		expect_equal("".normalize(form, 0).get(), "")?
 	}
 }
 // expect-exit: 0
-// expect-tests: passed=2 failed=0
+// expect-tests: passed=1 failed=0

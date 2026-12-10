@@ -1,6 +1,5 @@
 import (
 	Bytes from "@std/bytes.ms",
-	ReadStream from "@std/io/io.ms",
 
 	zlib_adler32, zlib_crc32 from "@std/internal/archive/checksum.ms",
 )
@@ -74,34 +73,4 @@ fn var Adler32.update(data &Bytes) Void {
 // Returns the current checksum without resetting or otherwise changing it.
 fn Adler32.value() UInt32 {
 	return self.state
-}
-
-/*
-Reads `input` to the end and returns the CRC-32 of all its bytes, as `crc32` does for bytes in hand.
-Retains no input bytes, and consumes and closes the stream. A failed read returns its error.
-*/
-// ms: allow_effect std.clock.read
-export fn crc32_of(input ReadStream[Bytes]) UInt32! {
-	var sum = Crc32()
-	var source = input
-	for chunk in source {
-		sum.update(chunk)
-	}
-	source.close()?
-	return ok(sum.value())
-}
-
-/*
-Reads `input` to the end and returns the Adler-32 of all its bytes, as `adler32` does for bytes in hand.
-Retains no input bytes, and consumes and closes the stream. A failed read returns its error.
-*/
-// ms: allow_effect std.clock.read
-export fn adler32_of(input ReadStream[Bytes]) UInt32! {
-	var sum = Adler32()
-	var source = input
-	for chunk in source {
-		sum.update(chunk)
-	}
-	source.close()?
-	return ok(sum.value())
 }

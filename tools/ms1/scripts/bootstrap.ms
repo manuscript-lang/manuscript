@@ -12,7 +12,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Flag, FlagKind, command from "@std/cli/command.ms",
 	Align, Table from "@std/cli/table.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	StringifyOptions, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
@@ -212,7 +212,7 @@ fn run_stage(
 	}
 
 	binary := read_file(output).wait()?
-	digest := hex_encode(sha256(binary))
+	digest := hex_encode(HashAlgorithm.Sha256.digest(binary))
 	return ok(StageResult(
 		stage: stage, compiler: compiler.clone(), output: output.clone(),
 		wall_ms: wall_ms, max_rss_bytes: completed.max_resident_bytes,

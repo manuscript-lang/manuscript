@@ -13,7 +13,7 @@
 // repository root with
 // `ms run bench/perf/tools/<name>.ms [-- arguments]`.
 import (
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	JsonValue, StringifyOptions, stringify from "@std/data/json.ms",
 	stderr, stdin from "@std/io/io.ms",
@@ -131,7 +131,7 @@ export fn rotate[T Clonable](items &List[T], by UInt) List[T] {
 
 // The SHA-256 of the file at `path` as lowercase hex.
 export fn file_sha256(path &String) String {
-	return hex_encode(sha256(read_file(path).wait().get()))
+	return hex_encode(HashAlgorithm.Sha256.digest(read_file(path).wait().get()))
 }
 
 // Reads a UTF-8 text file.

@@ -24,9 +24,9 @@ resilience   CIRCUIT_OPEN +7
 core         Callable, Clonable +30
 blake2       blake2b, blake2s
 chacha20poly1305 chacha20 +3
-crypto       Curve, HashAlgorithm +30
-hash         Crc64, Crc64Polynomial +8
-checksum     Adler32, Crc32 +4
+crypto       Curve, HashAlgorithm +26
+hash         Crc64, Crc64Polynomial +7
+checksum     Adler32, Crc32 +2
 config       parse_dotenv +1
 csv          CsvOptions, csv_rows +4
 diff         CloseMatchesOptions +5
@@ -62,7 +62,7 @@ big          BigFloat, BigRat +12
 bits         WideProduct +18
 complex      Complex, PolarParts +2
 decimal      Decimal, RoundingMode +1
-math         BigInt +73
+math         BigInt +72
 statistics   BinCounts, Regression +12
 fetch        FetchBody +7
 http         ClientResponse +21
@@ -90,7 +90,7 @@ golden       expect_golden +1
 iotest       check_reader +3
 property     Drawn, Gen +17
 test         TestHooks, caller_site +15
-text         quote, quote_ascii +2
+text         quote, unquote
 template     RenderOptions +7
 time         CalendarDate +24
 unicode      is_alphabetic +14

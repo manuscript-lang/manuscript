@@ -2,7 +2,7 @@
 // conform: phase=test,parse
 // conform: origin=tests/e2e/testdata/stdlib/numbers.ms
 import (
-	parse_float, parse_int from "@std/math/math.ms",
+	parse_int from "@std/math/math.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
@@ -10,7 +10,7 @@ test "numbers radix and signed boundaries" {
 	expect_equal((parse_int("7fffffffffffffff", 16)?), 9223372036854775807)?
 	expect_equal((parse_int("-9223372036854775808", 10)?), -9223372036854775808)?
 	expect_equal(255.to_hex(), "ff")?
-	expect_equal((parse_float("-1.25e2")?), -125.0)?
+	expect_equal("-1.25e2".parse_float(), -125.0)?
 	expect_equal(1.25.to_fixed(2), "1.25")?
 	expect_equal(1.9.truncate_to_int(), 1)?
 }
@@ -26,10 +26,8 @@ test "numbers reject whitespace separators overflow and invalid radix" {
 
 	radix_error Int! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(parse_int("1", 1), radix_error)?
-
-	float_error Float! := error(Error("invalid data", kind: "EBADMSG"))
 	for text in [" 1.0", "1_0", "1.", "0x1p2"] {
-		expect_equal(parse_float(text), float_error)?
+		expect_equal(text.parse_float(), null)?
 	}
 }
 // expect-exit: 0

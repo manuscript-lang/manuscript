@@ -4,43 +4,40 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 	expect_equal, expect_error, expect_ok from "@std/test/test.ms",
-	quote, quote_ascii, unquote from "@std/text.ms",
+	quote, unquote from "@std/text.ms",
 )
 
 test "text conversions and quoting" {
 	expect_equal("YES".parse_bool(), true)?
 	expect_equal("x".parse_bool(), null)?
 	expect_equal(quote("a\"b\n"), "\"a\\\"b\\n\"")?
-	expect_equal(quote_ascii("é🙂"), "\"\\u{e9}\\u{1f642}\"")?
+	expect_equal(quote("é🙂", ascii_only: true), "\"\\u{e9}\\u{1f642}\"")?
 	(expect_equal(expect_ok(unquote("\"a\\tb\\u{e9}\""))?, "a\tbé")?)
 	(
 		expect_equal(
-			expect_error(unquote("abc"))?,
-			Error("invalid input", kind: "EINVAL"),
+			expect_error(unquote("abc"))?, Error("invalid input", kind: "EINVAL")
 		)?
 	)
 	(
 		expect_equal(
-			expect_error(unquote("\"a\"b\""))?,
-			Error("invalid input", kind: "EINVAL"),
+			expect_error(unquote("\"a\"b\""))?, Error("invalid input", kind: "EINVAL")
 		)?
 	)
 	(
 		expect_equal(
-			expect_error(unquote("\"\\q\""))?,
-			Error("invalid input", kind: "EINVAL"),
+			expect_error(unquote("\"\\q\""))?, Error("invalid input", kind: "EINVAL")
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(unquote("\"\\u{d800}\""))?,
-			Error("invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL")
 		)?
 	)
 	(
 		expect_equal(
 			expect_ok(unquote(quote("tab\there \"q\" \\ é🙂\u{1}")))?,
-			"tab\there \"q\" \\ é🙂\u{1}",
+			"tab\there \"q\" \\ é🙂\u{1}"
 		)?
 	)
 }
@@ -84,8 +81,7 @@ test "text Unicode escapes reject signs nonhex digits and excess width" {
 	] {
 		(
 			expect_equal(
-				expect_error(unquote(text))?,
-				Error("invalid input", kind: "EINVAL"),
+				expect_error(unquote(text))?, Error("invalid input", kind: "EINVAL")
 			)?
 		)
 	}
@@ -107,7 +103,7 @@ test "text quoting round trips scalar and escape neighbors" {
 		text := "prefix " + (from_scalars([scalar])?) + " suffix"
 		(expect_equal(expect_ok(unquote(quote(text)))?, text)?)
 
-		ascii := quote_ascii(text)
+		ascii := quote(text, ascii_only: true)
 		for value in ascii.scalar_values() {
 			expect_equal(value < 128, true)?
 		}

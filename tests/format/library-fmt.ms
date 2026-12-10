@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/testdata/accept/library.ms
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	base64_decode, hex_decode, hex_encode from "@std/data/encoding.ms",
 	JsonOptions, JsonValue, parse, stringify from "@std/data/json.ms",
 	ArchiveEntry,
@@ -62,7 +62,9 @@ fn verify_encoding() Void! {
 		expect_false(
 			not (
 				hex_encode(
-					data: sha256(data: "abc".to_bytes())
+					data: HashAlgorithm.Sha256.digest(
+						data: "abc".to_bytes()
+					)
 				) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 			)
 		)?
