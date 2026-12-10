@@ -15,8 +15,7 @@ import (
 	MemoryUsage,
 	NetworkInterface,
 	RuntimeCounts,
-	SystemInfo,
-	UserInfo from "@std/os/system.ms",
+	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
 	clamp_int, process_nanos from "@std/internal/clock.ms",
@@ -73,7 +72,14 @@ export extern fn msstd_uv_fail(rc Int, op, name String) Void!
 
 export extern fn msstd_system_constants() Map[String, Int]
 
-export extern fn msstd_system_user_info() UserInfo!
+// The account row as the host reports it: ids are -1 where the host has none.
+export type UserRow {
+	username String
+	uid, gid Int
+	home, shell String
+}
+
+export extern fn msstd_system_user_info() UserRow!
 
 export extern fn msstd_system_cpus() List[CpuInfo]!
 
