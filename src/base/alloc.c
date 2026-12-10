@@ -203,7 +203,8 @@ void ms_alloc_counts_reset(void) {
 #endif
 
 static int64_t usable(const void *block) {
-  if (block == NULL || installed != NULL || !atomic_load_explicit(&tracking, memory_order_relaxed)) return 0;
+  if (block == NULL || installed != NULL || use_libc || !atomic_load_explicit(&tracking, memory_order_relaxed))
+    return 0;
   return (int64_t)ms_heap_usable(block);
 }
 

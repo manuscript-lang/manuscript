@@ -14,7 +14,8 @@ enum { MS_HEAP_SEGMENT_SIZE = 8 << 20, MS_HEAP_GRANULE = 64 << 10 };
 void *ms_heap_os_map(size_t reserve, size_t commit);
 /* Makes [base, base + size) usable (a no-op where mapped memory is already usable). False when refused. */
 bool ms_heap_os_commit(void *base, size_t size);
-/* Gives the pages of [base, base + size) back to the system; they read as zero when used again. */
+/* Gives the pages of [base, base + size) back to the system; their content is unspecified when used again (zero on
+ * Linux and Windows, possibly the old bytes on macOS). */
 void ms_heap_os_decommit(void *base, size_t size);
 void ms_heap_os_unmap(void *base, size_t reserve);
 /* Moves a mapping to a larger aligned reservation without copying its pages: the new base, or NULL where the

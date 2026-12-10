@@ -13,6 +13,13 @@ static size_t round_granule(size_t n) { return (n + MS_HEAP_GRANULE - 1) & ~(siz
  * size reuses warm memory instead of faulting a fresh mapping; the oldest entries go back to the system first. The
  * budget counts committed bytes, which is what the cache costs the process. */
 
+/* The counting runtime (MS_STATS) keeps no cache: a freed block is unmapped at once, so a read after free faults. */
+#ifdef MS_STATS
+#define CACHE_ENABLED false
+#else
+#define CACHE_ENABLED true
+#endif
+
 static atomic_flag cache_lock = ATOMIC_FLAG_INIT;
 static HeapLarge *cache_slots[CACHE_SLOTS];
 static uint64_t cache_stamps[CACHE_SLOTS];
@@ -31,9 +38,7 @@ static void block_unmap(HeapLarge *header) {
 }
 
 static bool cache_put(HeapLarge *header) {
-#ifdef MS_STATS
-  return false; /* unmapped at once, so a read after free faults */
-#else
+  if (!CACHE_ENABLED) return false;
   if (header->committed > CACHE_MAX_BYTES) return false;
   HeapLarge *evicted[CACHE_SLOTS];
   size_t evictions = 0;
@@ -58,7 +63,6 @@ static bool cache_put(HeapLarge *header) {
   cache_release();
   for (size_t i = 0; i < evictions; i++) block_unmap(evicted[i]);
   return true;
-#endif
 }
 
 /* A cached mapping with at least `need` bytes committed, or NULL. A block that is about to grow (`grow`) takes the

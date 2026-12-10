@@ -217,7 +217,8 @@ static Segment *segment_new(Heap *h, uint32_t kind) {
   }
   unlock(&segment_cache_lock);
   if (s == NULL) {
-    s = ms_heap_os_map(MS_HEAP_SEGMENT_SIZE, MS_HEAP_SEGMENT_SIZE);
+    s = ms_heap_os_map(MS_HEAP_SEGMENT_SIZE,
+                       MS_HEAP_GRANULE); /* the header; pages are committed as they are first used */
     if (s == NULL) return NULL;
     ms_heap_committed_add((int64_t)MS_HEAP_SEGMENT_SIZE);
     fresh = true;
@@ -253,7 +254,7 @@ static bool page_acquire(Heap *h, size_t k) {
     avail_remove(h, s);
   }
   Page *p;
-  bool zero = false;
+  bool zero = false, carved = false;
   if (s->free_pages != NULL) {
     p = s->free_pages;
     s->free_pages = p->next;
@@ -261,9 +262,14 @@ static bool page_acquire(Heap *h, size_t k) {
     const uint32_t index = s->high++;
     p = &s->pages[index];
     zero = index >= s->zero_from;
+    carved = true;
   }
   const size_t page_bytes = (size_t)1 << s->shift;
   uint8_t *start = (uint8_t *)s + ((size_t)(p - s->pages) << s->shift);
+  if (carved && !ms_heap_os_commit(start, page_bytes)) { /* committed when first carved (a no-op off Windows) */
+    s->high--;
+    return false;
+  }
   p->free = NULL;
   p->bump = start;
   p->bump_end = start + (page_bytes / bytes) * bytes;
@@ -440,6 +446,8 @@ static bool heap_adopt(Heap *h) {
     }
   }
   for (size_t k = 0; k < CLASSES; k++) cur_refresh(h, k);
+  /* A free that read the owner before it changed went to the old one: look at every class once. */
+  atomic_fetch_or_explicit(&h->remote_mask, ~(uint64_t)0, memory_order_seq_cst);
   if (s->used_pages == 0) {
     Segment *top = h->avail[s->kind - 1];
     if (top != NULL)
@@ -502,6 +510,28 @@ static inline void *take_bump(Page *p, bool zero) {
   return b;
 }
 
+/* Takes back what other threads gave to the first `limit` full pages of a class; a page that is then empty goes back
+ * to its segment, one with room joins the queue. True when the queue has a page again. */
+static bool full_scan(Heap *h, size_t k, size_t limit) {
+  bool found = false;
+  Page *next;
+  for (Page *q = h->full[k]; q != NULL && limit-- != 0; q = next) {
+    next = q->next;
+    page_collect(q);
+    if (q->used == 0) {
+      list_remove(&h->full[k], q);
+      page_return(h, segment_of(q), q);
+    } else if (q->free != NULL) {
+      list_remove(&h->full[k], q);
+      list_push(&h->queue[k], q);
+      q->state = PAGE_QUEUED;
+      found = true;
+    }
+  }
+  cur_refresh(h, k);
+  return found || h->queue[k] != NULL;
+}
+
 static void *small_slow(size_t k, bool zero) {
   Heap *h = tls_heap;
   if (h == NULL) {
@@ -512,6 +542,12 @@ static void *small_slow(size_t k, bool zero) {
     Page *p = h->queue[k];
     if (p != NULL) {
       if (atomic_load_explicit(&p->remote, memory_order_relaxed) != NULL) page_collect(p);
+      if (p->used == 0 && (p->next != NULL || p->prev != NULL)) { /* emptied by other threads' frees */
+        list_remove(&h->queue[k], p);
+        cur_refresh(h, k);
+        page_return(h, segment_of(p), p);
+        continue;
+      }
       if (p->free != NULL) return take_free(p, zero);
       if (p->bump < p->bump_end) return take_bump(p, zero);
       list_remove(&h->queue[k], p);
@@ -522,21 +558,12 @@ static void *small_slow(size_t k, bool zero) {
     }
     const uint64_t bit = (uint64_t)1 << (k & 63);
     if ((atomic_load_explicit(&h->remote_mask, memory_order_relaxed) & bit) != 0) {
-      atomic_fetch_and_explicit(&h->remote_mask, ~bit, memory_order_acquire);
-      bool found = false;
-      for (Page *q = h->full[k], *next; q != NULL; q = next) {
-        next = q->next;
-        page_collect(q);
-        if (q->free == NULL) continue;
-        list_remove(&h->full[k], q);
-        list_push(&h->queue[k], q);
-        q->state = PAGE_QUEUED;
-        found = true;
-      }
-      cur_refresh(h, k);
-      if (found) continue;
+      atomic_fetch_and_explicit(&h->remote_mask, ~bit, memory_order_seq_cst);
+      if (full_scan(h, k, SIZE_MAX)) continue;
     }
     if (heap_adopt(h)) continue;
+    /* The class bit can miss a free that raced with an adoption: before mapping more, look at a few full pages. */
+    if (full_scan(h, k, 8)) continue;
     if (!page_acquire(h, k)) return NULL;
   }
 }
@@ -585,16 +612,21 @@ void *ms_heap_alloc_zeroed(size_t size) {
 
 /* ---- free ---- */
 
+/* Once the block is on the page's list the owner may collect it, free the page and give the segment back, so nothing
+ * of the segment or page is read after the push: the owner and the class are read first (a Heap is never unmapped).
+ * The push comes before the class bit is set, and a fence orders the two, so an owner that cleared the bit and
+ * scanned before the push sees the bit again afterwards. */
 static void remote_free(Segment *s, Page *p, Block *b) {
   if (HEAP_CHECKS) check_free(b, p->block_size);
+  Heap *owner = atomic_load_explicit(&s->heap, memory_order_acquire);
+  const uint64_t bit = (uint64_t)1 << (p->klass & 63);
   Block *head = atomic_load_explicit(&p->remote, memory_order_relaxed);
   do {
     b->next = head;
   } while (!atomic_compare_exchange_weak_explicit(&p->remote, &head, b, memory_order_release, memory_order_relaxed));
-  Heap *owner = atomic_load_explicit(&s->heap, memory_order_acquire);
-  const uint64_t bit = (uint64_t)1 << (p->klass & 63);
+  atomic_thread_fence(memory_order_seq_cst);
   if ((atomic_load_explicit(&owner->remote_mask, memory_order_relaxed) & bit) == 0)
-    atomic_fetch_or_explicit(&owner->remote_mask, bit, memory_order_release);
+    atomic_fetch_or_explicit(&owner->remote_mask, bit, memory_order_seq_cst);
 }
 
 void ms_heap_free(void *block) {
