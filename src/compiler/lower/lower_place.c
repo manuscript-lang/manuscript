@@ -7,17 +7,15 @@
 
 enum { OK_CASE = 0 };
 
+static bool value_callee(const MsCall *call, const MsExpr *callee) {
+  const MsRefKind kind = call->callee.kind;
+  return kind == MS_REF_NONE || kind == MS_REF_FIELD || (callee->kind == MS_E_NAME && (kind == MS_REF_PARAM || kind == MS_REF_LOCAL));
+}
+
 static bool is_place_call(LowerFn *fn, const MsExpr *expr) {
   const MsCall *call = expr != NULL && expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
   return call != NULL && ms_ty_result_ref(&fn->cx->program->types, call->callee_ty) &&
-         ms_own_call_is_place(fn->cx->program, fn->facts, expr);
-}
-
-/* `raw_view[T](p)` (@std/internal/raw.ms) reads the `T` at `p`: its address is `p`. */
-static bool is_raw_view(LowerFn *fn, const MsExpr *expr) {
-  const MsCall *call = expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
-  const MsSymbolId id = call != NULL && call->callee.kind == MS_REF_FUNCTION ? fn_symbol_at(fn->cx, call->callee.decl) : 0;
-  return id != 0 && fn_is_raw_function(fn, id) && expr->u.call.args.len == 1 && lower_name_is(fn->cx, fn->cx->program->symbols.ptr[id].name, "raw_view");
+         ms_own_call_is_place(fn->cx->program, fn->facts, expr) && !lower_ty_is_view(fn->cx->module, fn_node_ty(fn, expr->id));
 }
 
 /* Whether `expr` is written as a place: a name, a field or entry path, or a call that returns an address. */
@@ -27,11 +25,29 @@ static bool names_place(LowerFn *fn, const MsExpr *expr) {
   return root != NULL && (root->kind == MS_E_NAME || (root->kind == MS_E_CALL && is_place_call(fn, root)));
 }
 
+bool fn_held_argument(LowerFn *fn, const MsCall *call, uint32_t at, const MsExpr *written, MirValue *out) {
+  /* A held argument that is a place gives its own address, so a change through the result reaches it; any other
+   * argument is a value put in a slot here. */
+  if (call != NULL && ms_own_call_borrows(fn->cx->program, call, at) && names_place(fn, written) && fn_borrow_address(fn, written, out)) return true;
+  const MirValue value = fn->failed ? MIR_NONE : fn_expr(fn, written, LW_BORROW);
+  if (value == MIR_NONE) return false;
+  *out = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
+  return true;
+}
+
+/* `raw_view[T](p)` (@std/internal/raw.ms) reads the `T` at `p`: its address is `p`. */
+static bool is_raw_view(LowerFn *fn, const MsExpr *expr) {
+  const MsCall *call = expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
+  const MsSymbolId id = call != NULL && call->callee.kind == MS_REF_FUNCTION ? fn_symbol_at(fn->cx, call->callee.decl) : 0;
+  return id != 0 && fn_is_raw_function(fn, id) && expr->u.call.args.len == 1 && lower_name_is(fn->cx, fn->cx->program->symbols.ptr[id].name, "raw_view");
+}
+
 static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
   const MsExpr *callee = fn_call_callee(expr);
   LowerTarget target = {0};
   const bool operation = call->callee.kind == MS_REF_OPERATION && callee->kind == MS_E_MEMBER;
+  if (value_callee(call, callee)) return fn_call_value_address(fn, expr, callee->kind == MS_E_NAME && call->callee.kind != MS_REF_NONE ? &call->callee : NULL, addr);
   if (call->arg_count > LOWER_MAX_ARGS || (!operation && !fn_callee_target(fn, call, &target))) return false;
   target.place = true;
   MirValue args[LOWER_MAX_ARGS];
@@ -51,15 +67,11 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
     const uint8_t flags = call->args[at].flags;
     if ((flags & MS_PARAM_VAR) != 0) { if (!fn_borrow_address(fn, written, &args[at])) return false; continue; }
     if ((flags & MS_PARAM_MOVE) != 0) { if ((args[at] = fn_expr(fn, written, LW_MOVE)) == MIR_NONE) return false; continue; }
-    if (ms_own_call_borrows(fn->cx->program, call, at) && names_place(fn, written) && fn_borrow_address(fn, written, &args[at])) continue;
-    const MirValue value = fn->failed ? MIR_NONE : fn_expr(fn, written, LW_BORROW);
-    if (value == MIR_NONE) return false;
-    args[at] = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
+    if (!fn_held_argument(fn, call, at, written, &args[at])) return false;
   }
   if (dynamic) {
     const MirTyData *iface = fn_ty_data(fn, fn_val_ty(fn, args[0]));
     const uint32_t index = fn_operation_index(fn, callee, call->callee.index);
-    if (index >= fn->cx->module->ifaces.ptr[iface->id].nmethods || fn->cx->module->ifaces.ptr[iface->id].methods[index].ret != MIR_PTR) return false;
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
     *addr = fn_emit(fn, MOP_Call, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = iface->id, .b = index}, MIR_PTR);
     fn_unwind_site(fn, *addr);
@@ -89,10 +101,7 @@ static MirValue present_part(LowerFn *fn, MirValue addr, MirTy opt) {
 }
 
 static uint32_t cell_of(const LowerFn *fn, const MsExpr *name) {
-  const MsRef *ref = name->kind == MS_E_NAME ? fn_name_fact(fn, name) : NULL;
-  if (ref == NULL || fn->closing == NULL) return UINT32_MAX;
-  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) return ref->local;
-  return ref->kind == MS_REF_PARAM && ref->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + ref->local : UINT32_MAX;
+  return name->kind == MS_E_NAME ? fn_cell_index(fn, fn_name_fact(fn, name), name->u.sym) : UINT32_MAX;
 }
 
 /* The address of a name or field path in an address function, stepping into each nullable on the way: a step
@@ -119,7 +128,7 @@ static bool part_path(LowerFn *fn, const MsExpr *expr, MirValue *addr, MirTy *ty
 /* The address of the part a nullable borrow names, or a null address when it names nothing: a call that returns
  * one, an entry of a map, or a nullable part of a parameter. */
 static bool nullable_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
-  if (ms_own_call_place(fn->cx->program, fn->facts, expr) == MS_PLACE_NULLABLE) return call_place_address(fn, expr, addr);
+  if (ms_own_call_place(fn->cx->program, fn->facts, expr) == MS_PLACE_NULLABLE && !lower_ty_is_view(fn->cx->module, fn_node_ty(fn, expr->id))) return call_place_address(fn, expr, addr);
   if (expr->kind != MS_E_CALL) {
     const uint32_t at = cell_of(fn, expr);
     if (at != UINT32_MAX && fn->part_addr[at] != MIR_NONE) { *addr = fn->part_addr[at]; return true; }
@@ -190,7 +199,16 @@ static bool held_from_places(LowerFn *fn, const MsExpr *expr) {
 bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
   if (!stmt->u.bind.is_mutable || fn->closing == NULL || fn->holds_value == NULL || fn->default_call != NULL || local >= fn->nvars ||
-      (fn->holds_value[local] & LF_CHANGED) == 0 || !is_place_call(fn, value) || !held_from_places(fn, value)) return false;
+      (fn->holds_value[local] & LF_CHANGED) == 0) return false;
+  if (!is_place_call(fn, value)) {
+    /* The check passed the change for every type this generic code may get; with text here there is no part. */
+    if (value->kind != MS_E_CALL || !ms_own_call_is_place(fn->cx->program, fn->facts, value)) return false;
+    const MsSpan file = fn->cx->module->files.ptr[fn->b.func.loc.file != MIR_NONE ? fn->b.func.loc.file : 0];
+    return fn_user_fail(fn, "%.*s:%u:%u: cannot change this `var` in place: with the types used here the call gives text, bytes or an interface value, "
+                            "which is a view and not a part of its owner; change the owner itself, or build a value of your own to change",
+                        (int)file.len, (const char *)file.ptr, value->pos.line, value->pos.column);
+  }
+  if (!held_from_places(fn, value)) return false;
   const MirTy ty = fn_node_ty(fn, value->id);
   MirValue addr = MIR_NONE;
   if (fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty) || !call_place_address(fn, value, &addr)) return false;

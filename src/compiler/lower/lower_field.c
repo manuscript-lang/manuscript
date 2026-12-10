@@ -14,10 +14,11 @@ static bool closing_local(const LowerFn *fn, const MsExpr *place, MirValue *slot
 
 bool fn_closing_param(const LowerFn *fn, const MsExpr *place, MirValue *slot, MirVar *var) {
   const MsRef *ref = fn_name_fact(fn, place);
-  if (ref == NULL || ref->kind != MS_REF_PARAM || fn->closing == NULL || fn->lambda != NULL ||
-      fn->default_call != NULL || fn->param_vars == NULL || ref->local >= LOWER_MAX_CLOSING_PARAMS ||
-      fn->closing[fn->nvars + ref->local] == MIR_NONE) return false;
-  *slot = fn->closing[fn->nvars + ref->local];
+  if (ref == NULL || ref->kind != MS_REF_PARAM || fn->closing == NULL || fn->default_call != NULL || fn->param_vars == NULL) return false;
+  /* Inside a lambda only its own parameters are parameters here: the others are captures. */
+  const uint32_t at = fn_cell_index(fn, ref, place->u.sym);
+  if (at == UINT32_MAX || fn->closing[at] == MIR_NONE || (fn->lambda != NULL && at < fn->nvars + LOWER_MAX_CLOSING_PARAMS)) return false;
+  *slot = fn->closing[at];
   *var = fn->param_vars[ref->local];
   return true;
 }

@@ -305,6 +305,7 @@ bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked);
 bool fn_cell_old_read(const LowerFn *fn, const MsRef *ref, MsName name, MirValue *value);
 void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue value);
 uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name);
+uint32_t fn_cell_index(const LowerFn *fn, const MsRef *ref, MsName name); /* the cell `name` has, set or not, or UINT32_MAX */
 bool fn_slot_hands_over(const LowerFn *fn, const MsExpr *name);
 bool fn_close_replaced(LowerFn *fn, MsTy checked, MirValue old);
 bool fn_bind_closing_in(LowerFn *fn, uint32_t scope, uint32_t local, MsTy checked, MirValue value, bool is_var);
@@ -449,6 +450,8 @@ void fn_lambda_mark_shared(LowerFn *fn, const MsExpr *lambda);
 uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures, uint32_t count);
 uint32_t fn_operation_index(LowerFn *fn, const MsExpr *callee, uint32_t index);
 MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref);
+bool fn_call_value_address(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue *addr);
+bool fn_held_argument(LowerFn *fn, const MsCall *call, uint32_t at, const MsExpr *written, MirValue *out);
 bool fn_adapt_function_args(LowerFn *fn, uint32_t func, const MsCall *call, MirValue *args);
 MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_checked);
 bool fn_callee_target(LowerFn *fn, const MsCall *call, LowerTarget *out);
@@ -521,6 +524,11 @@ static inline const MsExpr *fn_place_root(const MsExpr *e, bool index, bool unwr
  * each `hold` parameter arrives as an address and the result is an address. Its body is lowered once, in that
  * form. A call that only reads goes through the function's reader, a generated adapter that puts each held
  * argument in a slot, calls the function and loads the part. */
+/* Whether parameter `at` of a function type that returns an address arrives by address as a held one: neither
+ * `var`, nor consumed, nor a nullable that stands for a default. */
+static inline bool lower_fn_param_held(const MirTyData *fn, uint32_t at) {
+  return mir_fn_place(fn) && at < fn->nargs && fn->args[at] == MIR_PTR && !mir_owns(fn->owned, at) && !mir_param_is_var(fn->owned, at);
+}
 static inline MsPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
   return t->func == NULL || t->entry ? MS_PLACE_NONE : ms_own_place_result(cx->program, t->module, t->node, t->func);
 }
@@ -558,6 +566,14 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
   if (d->kind != MK_ALT || m->alts.ptr[d->id].std != MSTD_RESULT) return false;
   if (id_out != NULL) *id_out = d->id;
   return true;
+}
+/* Text, bytes and interface values are views by nature (own/places.c), whatever spelled the type: a `&` result of
+ * one of them, or of a nullable one, is the view by value, never an address. A generic function, operation or
+ * function type is decided by the type its result has in each use. */
+static inline bool lower_ty_is_view(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d->is_opt) d = mir_ty_data(m, d->elem);
+  return d->kind == MK_STR || d->kind == MK_BYTES || d->kind == MK_IFACE;
 }
 static inline bool lower_is_iface_or_opt(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);

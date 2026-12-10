@@ -243,10 +243,18 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
   const MirTyData *ldata = fn_ty_data(&fn, fn_node_ty(&fn, lambda.expr->id));
   const MsTy source_ty = ms_ty_subst(&cx->program->types, ms_facts_type(fn.facts, lambda.expr->id), lambda.subst.vars, lambda.subst.args, lambda.subst.count);
   fn.returns_view = !reserved.ret_borrowed && ms_ty_result_ref(&cx->program->types, source_ty) && lower_is_iface_or_opt(cx->module, reserved.ret);
+  fn.place = mir_fn_place(ldata);
   bool lifted[LOWER_MAX_ARGS + 1] = {false};
   for (uint32_t at = 1; at < reserved.nparams; at++) {
     const MirTy decl_ty = fn_type(&fn, ms_ty_params(&cx->program->types, source_ty)[at - 1].ty);
     if (mir_param_is_var(ldata->owned, at - 1)) { fn_bind_var_param(&fn, &fn.param_vars[at - 1], values[at], decl_ty); continue; }
+    if (fn.place && lower_fn_param_held(ldata, at - 1) && at - 1 < LOWER_MAX_CLOSING_PARAMS) {
+      /* A lambda that returns an address reads each parameter it does not consume at its address. */
+      const uint32_t cell = fn.nvars + LOWER_MAX_CLOSING_PARAMS + at - 1;
+      fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, decl_ty, MM_BORROW);
+      fn.closing[cell] = values[at]; fn.closing_var[cell] = true; fn.closing_types[cell] = decl_ty;
+      continue;
+    }
     const MirTy ty = fn_val_ty(&fn, values[at]);
     const MirMode mode = (MirMode)reserved.params[at].mode;
     const MsParam *written = at - 1 < lambda.expr->u.lambda.params.len ? lambda.expr->u.lambda.params.ptr[at - 1] : NULL;
@@ -409,7 +417,9 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   return fn_emit1(fn, MOP_ClosureNew, held, mir_imm_func(slot), to_ty);
 }
 
-MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
+/* Calls the function value `expr` calls. One whose type returns the address of a part gives that address in
+ * `addr`; a reading call loads the part from it. */
+static MirValue call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue *addr) {
   const MirValue callee = ref != NULL ? fn_convert(fn, expr->u.call.callee, fn_name_ref(fn, expr->u.call.callee, ref)) : fn_expr(fn, expr->u.call.callee, LW_BORROW);
   if (callee == MIR_NONE) return MIR_NONE;
   const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, callee));
@@ -445,6 +455,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     const uint32_t i = order[step];
     const MirTy pty = data->args[i];
     const MsExpr *w = written_args[i];
+    if (w == NULL && lower_fn_param_held(data, i)) return fn_fail_val(fn, "a call of a function value that returns `&` leaves out an argument it borrows from (at %u:%u)", expr->pos.line, expr->pos.column);
     if (w == NULL && facts && fact->args[i].source == MS_ARG_DEFAULT && (bound_params != NULL || fn_ty_data(fn, pty)->is_opt == false)) {
       const LowerOuterEnv caller = fn_env_capture(fn);
       fn->default_call = fact; fn->default_args = args + 1; fn->default_params = bound_params;
@@ -464,6 +475,8 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     if (mir_param_is_var(data->owned, i)) {
       args[i + 1] = fn_var_slot(fn, w, &slots[nslots], slots, nslots);
       nslots++;
+    } else if (lower_fn_param_held(data, i)) {
+      if (!fn_held_argument(fn, facts ? fact : NULL, i, w, &args[i + 1])) return MIR_NONE;
     } else {
       const bool moves = mir_owns(data->owned, i);
       args[i + 1] = fn_expr(fn, w, moves ? LW_MOVE : LW_BORROW);
@@ -487,8 +500,20 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   }
   for (uint32_t i = 0; i < data->nargs; i++) if (pending[i] != MIR_NONE) args[i + 1] = fn_pending_take(fn, pending[i], fn_val_ty(fn, args[i + 1]));
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue res = fn_emit(fn, MOP_Call, args, data->nargs + 1, (MirImm){0}, data->elem);
-  return fn_var_slots_back(fn, slots, nslots) ? res : MIR_NONE;
+  MirValue res = fn_emit(fn, MOP_Call, args, data->nargs + 1, (MirImm){0}, data->elem);
+  if (!fn_var_slots_back(fn, slots, nslots)) return MIR_NONE;
+  if (!mir_fn_place(data)) return res;
+  fn_unwind_site(fn, res); /* a fault inside leaves no address to read */
+  if (addr != NULL) { *addr = res; return res; }
+  const MirTy part = fn_node_ty(fn, expr->id);
+  return fn_ty_data(fn, part)->kind == MK_VOID ? mir_b_unit(&fn->b) : mir_b_load(&fn->b, res, part);
+}
+
+MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) { return call_value(fn, expr, ref, NULL); }
+
+bool fn_call_value_address(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue *addr) {
+  *addr = MIR_NONE;
+  return call_value(fn, expr, ref, addr) != MIR_NONE && *addr != MIR_NONE && !fn->failed;
 }
 
 static uint32_t build_forwarding_or_defaulting(Lower *cx, MirTy fn_ty, uint32_t callee, MsSymbolId id, bool defaulting) {
@@ -504,7 +529,11 @@ static uint32_t build_forwarding_or_defaulting(Lower *cx, MirTy fn_ty, uint32_t 
       const MirTy want = target.params[at - 1].ty;
       if (reserved.params[at].ty == want) { args[at - 1] = values[at]; continue; }
       const MsParam *w = at - 1 < decl->len ? decl->ptr[at - 1] : NULL;
-      if ((args[at - 1] = fn_unlift(&fn, values[at], w != NULL ? w->def : NULL, want, (MirMode)target.params[at - 1].mode)) == MIR_NONE) return MIR_NONE;
+      /* A function that returns an address takes the filled-in value at an address too. */
+      const bool held = want == MIR_PTR && mir_ty_data(cx->module, reserved.params[at].ty)->is_opt;
+      const MirTy filled = held ? mir_ty_data(cx->module, reserved.params[at].ty)->elem : want;
+      if ((args[at - 1] = fn_unlift(&fn, values[at], w != NULL ? w->def : NULL, filled, (MirMode)target.params[at - 1].mode)) == MIR_NONE) return MIR_NONE;
+      if (held) args[at - 1] = mir_b_slot_with(&fn.b, filled, args[at - 1], false);
     }
   }
   MirValue res = mir_b_call(&fn.b, callee, args, reserved.nparams - 1);
@@ -528,6 +557,8 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   if (data->kind != MK_FN || id == 0) return fn_fail_val(fn, "this function cannot be used as a value yet");
   const MsSymbol *named = &cx->program->symbols.ptr[id];
   uint32_t slot = MIR_NONE;
+  const bool written = named->native == MS_NATIVE_SOURCE && named->decl != NULL && named->decl->kind == MS_D_FN && !named->decl->u.fn.bodiless;
+  if (mir_fn_place(data) && !written) return fn_fail_val(fn, "a function with no Manuscript body has no address to return, so it cannot be a value of a type with a `&` result yet (at %u:%u)", expr->pos.line, expr->pos.column);
   if (named->native == MS_NATIVE_EXTERN) {
     if (!ms_check_is_user_module(cx->program, named->module)) return fn_fail_val(fn, "this function cannot be used as a value yet");
     slot = lower_closure_func(cx, fn_ty, NULL, 0);
@@ -551,11 +582,13 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     if (res != MIR_NONE && fn_fresh_owner(&body, res)) mir_b_disown(&body.b, res);
     if (!lower_closure_end(&body, slot, reserved.ret, res)) slot = MIR_NONE;
   } else {
-    const LowerTarget target = lower_symbol_target(cx, id);
+    LowerTarget target = lower_symbol_target(cx, id);
     MsTy bound[16] = {0};
     if (target.nvariables != 0 && (target.nvariables > 16 || !ms_check_unify(&cx->program->types, target.ty, fn_node_checked(fn, expr->id), target.variables, target.nvariables, bound))) {
       return fn_fail_val(fn, "a generic function's type arguments could not be found from its use as a value");
     }
+    target.place = mir_fn_place(data) && lower_target_place(cx, &target) == MS_PLACE_PART;
+    if (mir_fn_place(data) && !target.place) return fn_fail_val(fn, "a function that does not return the address of a part cannot be a value of a type with a `&` result (at %u:%u)", expr->pos.line, expr->pos.column);
     const uint32_t callee = lower_instance(cx, &target, target.nvariables != 0 ? bound : NULL, target.nvariables, &fn->subst);
     if (callee == MIR_NONE) return MIR_NONE;
     bool lifted = false;
@@ -592,6 +625,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   LowerTarget target;
   const MsExpr *left = expr->u.member.left;
   if (data->kind == MK_FN && (ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_METHOD) && !fn_callee_target(fn, &call, &target)) {
+    if (mir_fn_place(data)) return fn_fail_val(fn, "an operation with no Manuscript body has no address to return, so it cannot be a value of a type with a `&` result yet (at %u:%u)", expr->pos.line, expr->pos.column);
     const MsTy owner = fn_node_checked(fn, left->id);
     const MsSpan op = ms_names_span(cx->program->names, expr->u.member.name);
     const bool changes = fn_native_changes_receiver(fn, owner, op);
@@ -639,10 +673,25 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     LowerFn body = lower_closure_begin(cx, fn->module_index, slot, false, &reserved, &vals);
     MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
     args[0] = mir_b_closure_cap(&body.b, vals[0], 0, rty);
-    for (uint32_t at = 1; at < reserved.nparams; at++) args[at] = vals[at];
     const MirImm method = {.tag = MI_METHOD, .a = view->id, .b = fn_operation_index(fn, expr, ref->index)};
+    const MirMethodSig *op = &cx->module->ifaces.ptr[view->id].methods[method.b];
+    if (op->ret == MIR_PTR && !mir_fn_place(data)) {
+      /* The operation returns an address and this value's type reads the part: it calls the operation's reader. */
+      MirTy given[LOWER_MAX_ARGS];
+      if (reserved.nparams > LOWER_MAX_ARGS) return fn_fail_val(fn, "an interface operation takes too many arguments");
+      given[0] = rty;
+      for (uint32_t at = 1; at < reserved.nparams; at++) { given[at] = reserved.params[at].ty; args[at] = vals[at]; }
+      const uint32_t reader = lower_operation_reader(cx, rty, method.b, fn_ty_data(fn, reserved.ret)->is_opt, given, reserved.nparams, reserved.ret);
+      if (reader == MIR_NONE) return fn_fail_val(fn, "an interface operation's reader could not be built");
+      return finish_bound(fn, slot, &body, &reserved, mir_b_call(&body.b, reader, args, reserved.nparams), cx->module->funcs.ptr[reader].ret_borrowed, recv, fn_ty, "a bound operation could not be built");
+    }
+    /* An operation that returns an address takes an interface-typed argument as the value it is. */
+    for (uint32_t at = 1; at < reserved.nparams; at++) {
+      const bool by_value = at - 1 < op->nparams && reserved.params[at].ty == MIR_PTR && op->params[at - 1] != MIR_PTR;
+      args[at] = by_value ? mir_b_load(&body.b, vals[at], op->params[at - 1]) : vals[at];
+    }
     const MirValue result = mir_b_emit(&body.b, MOP_Call, args, reserved.nparams, method, reserved.ret);
-    return finish_bound(fn, slot, &body, &reserved, result, cx->module->ifaces.ptr[view->id].methods[method.b].ret_borrowed, recv, fn_ty, "a bound operation could not be built");
+    return finish_bound(fn, slot, &body, &reserved, result, op->ret_borrowed, recv, fn_ty, "a bound operation could not be built");
   }
   if (data->kind != MK_FN || ref->kind != MS_REF_METHOD) return fn_fail_val(fn, "this method cannot be used as a value yet (reference kind %d at %u:%u)", (int)ref->kind, expr->pos.line, expr->pos.column);
   const bool changes = (target.receiver_flags & MS_PARAM_VAR) != 0;
@@ -675,6 +724,8 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     for (uint32_t at = 0; at < nta; at++) conc[at] = fn_subst(fn, bound[at]);
     fn->last_vars = (LowerSubst){target.variables, conc, nta};
   }
+  target.place = mir_fn_place(data) && lower_target_place(cx, &target) == MS_PLACE_PART;
+  if (mir_fn_place(data) && !target.place) return fn_fail_val(fn, "a method that does not return the address of a part cannot be a value of a type with a `&` result (at %u:%u)", expr->pos.line, expr->pos.column);
   const uint32_t callee = lower_instance(cx, &target, nta != 0 ? bound : NULL, nta, &fn->subst);
   if (callee == MIR_NONE) return MIR_NONE;
   MirValue recv = changes ? shared : fn_expr(fn, left, LW_BORROW);
@@ -689,6 +740,8 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
   args[0] = mir_b_closure_cap(&body.b, vals[0], 0, rty);
   for (uint32_t at = 1; at < reserved.nparams; at++) args[at] = vals[at];
+  /* A method that returns an address reads the receiver the closure holds at its address there. */
+  if (target.place && !changes && (target.receiver_flags & MS_PARAM_MOVE) == 0) args[0] = mir_b_emit1(&body.b, MOP_ClosureCapAddr, vals[0], mir_imm_idx(0), MIR_PTR);
   if (owns && (target.receiver_flags & MS_PARAM_MOVE) != 0) args[0] = mir_b_clone(&body.b, args[0], rty);
   const MirValue result = mir_b_call(&body.b, callee, args, reserved.nparams);
   return finish_bound(fn, slot, &body, &reserved, result, cx->module->funcs.ptr[callee].ret_borrowed, recv, fn_ty, "a bound method could not be built");

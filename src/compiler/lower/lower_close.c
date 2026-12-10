@@ -403,7 +403,7 @@ bool fn_own_param(LowerFn *fn, uint32_t index, MsTy checked, MirValue value, Mir
 }
 
 void fn_init_closing(LowerFn *fn) {
-  const size_t count = (size_t)fn->nvars + LOWER_MAX_CLOSING_PARAMS + 1;
+  const size_t count = (size_t)fn->nvars + 2 * LOWER_MAX_CLOSING_PARAMS + 1;
   fn->closing = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
   fn->closing_var = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, count);
   fn->closing_types = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, count);
@@ -485,11 +485,16 @@ static uint32_t closing_index(const LowerFn *fn, const MsRef *ref, MsName name) 
   if (fn->closing == NULL || ref == NULL) return UINT32_MAX;
   if (ref->kind == MS_REF_PARAM && fn->lambda != NULL) {
     const MsParams *own = (const MsParams *)&fn->lambda->expr->u.lambda.params;
-    if (ref->local < own->len && own->ptr[ref->local]->name == name) return UINT32_MAX;
+    /* A lambda's own parameter has a cell only when it arrives by address (a lambda that returns an address);
+     * the cells before it are the enclosing function's parameters the lambda captures. */
+    const uint32_t cell = fn->nvars + LOWER_MAX_CLOSING_PARAMS + ref->local;
+    if (ref->local < own->len && own->ptr[ref->local]->name == name) return ref->local < LOWER_MAX_CLOSING_PARAMS && fn->closing[cell] != MIR_NONE ? cell : UINT32_MAX;
   }
   if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) return ref->local;
   return ref->kind == MS_REF_PARAM && ref->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + ref->local : UINT32_MAX;
 }
+
+uint32_t fn_cell_index(const LowerFn *fn, const MsRef *ref, MsName name) { return closing_index(fn, ref, name); }
 
 uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name) {
   const uint32_t at = closing_index(fn, ref, name);
