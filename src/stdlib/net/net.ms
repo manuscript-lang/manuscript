@@ -153,7 +153,7 @@ fn connection(native NativeHandle) Connection {
 	local := net_handle_address(native)
 	peer := net_connection_peer_address(native)
 	secured := tls_info_of(native)
-	tls TlsInfo? := if secured.is_ok() { secured.get().clone() } else { null }
+	tls TlsInfo? := if secured.is_ok() { secured.get() } else { null }
 	other := msstd_net_handle_share(native)
 	upgradable := msstd_net_handle_alias(native)
 	return Connection(

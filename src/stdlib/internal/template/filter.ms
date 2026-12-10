@@ -13,7 +13,7 @@ fn invalid(name, reason &String) Error {
 }
 
 fn arg_text(name &String, args &List[JsonValue], at UInt) String! {
-	if at >= args.length() { return error(invalid(name.clone(), "missing argument")) }
+	if at >= args.length() { return error(invalid(name, "missing argument")) }
 	return ok(to_text(args[at]))
 }
 
@@ -40,18 +40,18 @@ fn shape_filter(name &String, input &JsonValue) JsonValue? {
 }
 
 fn filter_join(name &String, input &JsonValue, args &List[JsonValue]) JsonValue! {
-	sep := arg_text(name.clone(), args, 0)?
+	sep := arg_text(name, args, 0)?
 	return ok(text_value(join_values(input, sep)))
 }
 
 fn filter_contains(name &String, input &JsonValue, args &List[JsonValue]) JsonValue! {
-	if args.is_empty() { return error(invalid(name.clone(), "missing argument")) }
+	if args.is_empty() { return error(invalid(name, "missing argument")) }
 	return ok(JsonValue.BoolValue(contains_value(input, args[0])))
 }
 
 fn filter_replace(name, text &String, args &List[JsonValue]) JsonValue! {
-	old := arg_text(name.clone(), args, 0)?
-	new := arg_text(name.clone(), args, 1)?
+	old := arg_text(name, args, 0)?
+	new := arg_text(name, args, 1)?
 	return ok(
 		text_value(
 			if old.is_empty() {
@@ -64,10 +64,10 @@ fn filter_replace(name, text &String, args &List[JsonValue]) JsonValue! {
 }
 
 fn filter_truncate(name, text &String, args &List[JsonValue]) JsonValue! {
-	count := arg_text(name.clone(), args, 0)?
+	count := arg_text(name, args, 0)?
 	limit := count.parse_int()
 	if (limit == null) or (limit) < 0 {
-		return error(invalid(name.clone(), "needs a count"))
+		return error(invalid(name, "needs a count"))
 	}
 
 	return ok(text_value(truncated(text, limit.to_uint64() or 0)))
@@ -116,7 +116,7 @@ fn length_of(value &JsonValue) UInt {
 
 fn reverse_value(value &JsonValue) JsonValue {
 	list := value.as_list()
-	if list != null { return JsonValue.ArrayValue(list.reversed().clone()) }
+	if list != null { return JsonValue.ArrayValue(list.reversed()) }
 
 	return text_value(to_text(value).reverse())
 }
@@ -139,7 +139,7 @@ fn keys_of(value &JsonValue) JsonValue {
 	members := value.as_map()
 	if members != null {
 		for key in members.keys() {
-			keys.append(JsonValue.StringValue(key.clone()))
+			keys.append(JsonValue.StringValue(key))
 		}
 	}
 	return JsonValue.ArrayValue(keys)

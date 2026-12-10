@@ -305,7 +305,7 @@ fn String.index_any(set &String) UInt? {
 // Splits after each separator and keeps the separator at the end of each piece. An
 // empty separator splits into scalars.
 fn String.split_after(separator &String) List[String] {
-	if separator.is_empty() { return self.chars().clone() }
+	if separator.is_empty() { return self.chars() }
 
 	var out = List[String]()
 	parts := self.split(separator)

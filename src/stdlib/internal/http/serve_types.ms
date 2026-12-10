@@ -240,7 +240,7 @@ export fn h2_date_value_str(var cache &H2DateCache) String {
 		cache.sec = now
 	}
 
-	return cache.cached.clone()
+	return cache.cached
 }
 
 export fn status_to_error(st Int) Error {

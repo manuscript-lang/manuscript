@@ -137,7 +137,7 @@ export fn chain_open(var context &Context, chain &List[UInt], depth UInt) Void! 
 	}
 
 	innermost := chain[chain.length() - 1]
-	raw := context.lines[context.index].clone()
+	raw := context.lines[context.index]
 	context.simple.set(context.index, false)
 	context.lines.set(
 		context.index, pad(col_of(innermost)).concat(raw.slice(innermost, raw.length()))
@@ -495,7 +495,7 @@ fn version_directive(
 	if seen { return error(invalid(context, "duplicate %YAML directive")) }
 
 	var parts List[String] = []
-	if words.length() == 2 { parts = words[1].split(".").clone() }
+	if words.length() == 2 { parts = words[1].split(".") }
 	if (
 		parts.length() != 2 or (parts[0].parse_int() == null)
 		or (parts[1].parse_int() == null)

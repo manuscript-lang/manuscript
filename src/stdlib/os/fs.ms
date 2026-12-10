@@ -950,7 +950,7 @@ export fn move(source, destination &String) Void! {
 
 	cause := renamed.err()
 	if cause.kind == "EIO" {
-		return fs_move_by_copy(source, destination, cause.clone())
+		return fs_move_by_copy(source, destination, cause)
 	}
 
 	return error(cause.clone())

@@ -174,9 +174,7 @@ fn with_modifiers(event &TerminalEvent, modifier Int) TerminalEvent {
 
 	match event {
 		Key(name, _, _, _) => {
-			return key(
-				name.clone(), bits / 4 % 2 == 1, bits / 2 % 2 == 1, bits % 2 == 1
-			)
+			return key(name, bits / 4 % 2 == 1, bits / 2 % 2 == 1, bits % 2 == 1)
 		}
 		Text(_) => return event.clone()
 		Resize(_, _) => return event.clone()
@@ -203,7 +201,7 @@ fn code_key(code Int) TerminalEvent? {
 
 // The first colon-separated sub-parameter of a CSI parameter, as a number.
 fn first_number(part &String) Int {
-	head := part.split(":")[0].clone()
+	head := part.split(":")[0]
 	return head.parse_int() or 0
 }
 
@@ -325,7 +323,7 @@ fn escape_at(buf &List[String], at UInt) Parsed {
 	if c < 32 or c == 127 { return decoded(control(c, true), 2) }
 	if c == 32 { return decoded(key("space", false, true, false), 2) }
 
-	return decoded(key(buf[at + 1].clone(), false, true, false), 2)
+	return decoded(key(buf[at + 1], false, true, false), 2)
 }
 
 // A paste longer than this many scalars keeps its most recent ones.

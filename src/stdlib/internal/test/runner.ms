@@ -119,7 +119,7 @@ fn fault_message(cause &Error) String {
 	for text in report.trim_end().split("\n") {
 		if text.starts_with("  at @std/internal/test/runner.ms:") { break }
 
-		kept.append(text.clone())
+		kept.append(text)
 	}
 
 	return kept.join("\u{2}")

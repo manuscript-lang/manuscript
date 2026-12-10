@@ -424,8 +424,7 @@ export fn msstd_process_info() ProcessInfo! {
 	return ok(ProcessInfo(
 		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),
 		executable: exe, arguments: msrt_argv(), os: sys.os.clone(),
-		architecture: sys.architecture.clone(), uid: sys_identity(0),
-		gid: sys_identity(1), effective_uid: sys_identity(2),
-		effective_gid: sys_identity(3)
+		architecture: sys.architecture, uid: sys_identity(0), gid: sys_identity(1),
+		effective_uid: sys_identity(2), effective_gid: sys_identity(3)
 	))
 }

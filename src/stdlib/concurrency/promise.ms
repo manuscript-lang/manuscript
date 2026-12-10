@@ -210,7 +210,7 @@ fn outcome(id, code Int) Error {
 	if code == 4 { return Error("the result was already taken", kind: "EBADF") }
 
 	report := msrt_promise_fault_report(id)
-	return Error("fault: " + report, kind: "EIO", details: {"report": report.clone()})
+	return Error("fault: " + report, kind: "EIO", details: {"report": report})
 }
 
 // Internal: applies `options` to the promise `id`.

@@ -425,7 +425,7 @@ type WindowsResolve {
 // Folds one nonempty slash-normalized component in; true once the result is fixed.
 fn var WindowsResolve.add(part &String) Bool {
 	root := root_of(true, part)
-	part_device := root.cut_suffix("/") or root.clone()
+	part_device := root.cut_suffix("/") or root
 
 	if not part_device.is_empty() {
 		if not self.device.is_empty() and not equal_fold(self.device, part_device) {
@@ -714,7 +714,7 @@ export fn relative_in(windows Bool, base_arg, target_arg &String) String! {
 	}
 
 	base := slash(windows, base_resolved)
-	target := slash(windows, target_resolved.clone())
+	target := slash(windows, target_resolved)
 	base_root := root_of(windows, base)
 	target_root := root_of(windows, target)
 	if not same_text(windows, base_root, target_root) { return ok(target_resolved) }

@@ -168,7 +168,7 @@ export fn set_token_attributes(var p &Parser, id UInt) Void {
 }
 
 export fn add_element(var p &Parser) Void {
-	data := if p.tok_atom == 0 { p.tok_data.clone() } else { "" }
+	data := if p.tok_atom == 0 { p.tok_data } else { "" }
 	id := alloc(p, K_ELEMENT, p.tok_atom, data)
 	if p.tok_n > 0 { set_token_attributes(p, id) }
 	add_child(p, id)
@@ -375,7 +375,7 @@ export fn add_leading_whitespace(var p &Parser) Bool {
 	cut := trim_left_len(d)
 
 	if cut > 0 {
-		ws := d.view(0, cut).clone()
+		ws := d.view(0, cut)
 		add_text(p, ws)
 		if cut == d.length() { return true }
 
@@ -412,7 +412,7 @@ export fn tok_whitespace_only(p &Parser) String {
 export fn add_implied_element(var p &Parser, atom Int) Void {
 	real_ty := p.tok_ty
 	real_atom := p.tok_atom
-	real_data := p.tok_data.clone()
+	real_data := p.tok_data
 	real_n := p.tok_n
 	p.tok_ty = T_START
 	p.tok_atom = atom

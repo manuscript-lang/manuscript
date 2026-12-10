@@ -187,7 +187,7 @@ export fn ws_parse_url(url &String) ParsedWsUrl? {
 	return ParsedWsUrl(
 		secure: wss,
 		dial_address: f"{host}:{http_url_part(parsed, CURLUPART_PORT, CURLU_DEFAULT_PORT)}",
-		authority: if port.is_empty() { host.clone() } else { f"{host}:{port}" },
+		authority: if port.is_empty() { host } else { f"{host}:{port}" },
 		tls_host: http_url_host(parsed),
 		target: if query.is_empty() { base_path } else { f"{base_path}?{query}" },
 	)

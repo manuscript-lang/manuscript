@@ -66,7 +66,7 @@ export type Url {
 // Writes the formatted URL as a JSON string; components `format` rejects fault.
 fn Url.to_json() JsonValue {
 	text := self.format().get_or_else(cause => panic(f"Url.to_json: {cause.message}"))
-	return JsonValue.StringValue(text.clone())
+	return JsonValue.StringValue(text)
 }
 
 // Formats URL components as an absolute hierarchical URL. Missing or malformed schemes

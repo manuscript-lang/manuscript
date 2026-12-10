@@ -240,7 +240,7 @@ fn flow_begin[V Clonable, B Build[V]](
 fn merge_failure(flow &Flow, cause &Error) Error {
 	if cause.kind != "EBADMSG" { return cause.clone() }
 
-	reason := cause.details.get_or("reason", "").clone()
+	reason := cause.details.get_or("reason", "")
 	return flow_invalid(flow, reason, cursor: flow.pos - blank_before(flow))
 }
 

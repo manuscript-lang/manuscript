@@ -84,7 +84,7 @@ fn check_flag_names(all &List[Flag], where &String, var names &List[String]) Voi
 			return error(cli_invalid_schema(f"flag help is reserved in {where}"))
 		}
 
-		claim(names, flag.name.clone(), f"flag {flag.name} in {where}")?
+		claim(names, flag.name, f"flag {flag.name} in {where}")?
 		if flag.short.is_empty() { continue }
 		if flag.short.length() != 1 or flag.short == "h" or flag.short == "-" {
 			return error(
@@ -94,7 +94,7 @@ fn check_flag_names(all &List[Flag], where &String, var names &List[String]) Voi
 			)
 		}
 
-		claim(shorts, flag.short.clone(), f"short -{flag.short} in {where}")?
+		claim(shorts, flag.short, f"short -{flag.short} in {where}")?
 	}
 }
 
@@ -153,7 +153,7 @@ fn check_child_names(children &List[Command], where &String) Void! {
 			)
 		}
 
-		claim(words, child.name.clone(), f"command {child.name} in {where}")?
+		claim(words, child.name, f"command {child.name} in {where}")?
 	}
 }
 

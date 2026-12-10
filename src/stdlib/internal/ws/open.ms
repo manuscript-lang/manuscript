@@ -156,10 +156,10 @@ fn client_handshake(
 
 	head := read_response_head(conn, start, budget)?
 	checked := ws_check_response(head.status, head.fields, key, options.subprotocols)
-	if checked.code != 0 { return error(Error(checked.message.clone(), kind: "EIO")) }
+	if checked.code != 0 { return error(Error(checked.message, kind: "EIO")) }
 
 	return ok(Handshaken(
-		compress: checked.compress, subprotocol: checked.subprotocol.clone(),
+		compress: checked.compress, subprotocol: checked.subprotocol,
 		leftover: head.leftover.clone()
 	))
 }
@@ -223,7 +223,7 @@ export fn ws_server_upgrade(
 		serve_exchange_reject_upgrade(
 			exchange_addr, ws_rejected_response(outcome.status)
 		)
-		return error(Error(outcome.message.clone(), kind: "EIO"))
+		return error(Error(outcome.message, kind: "EIO"))
 	}
 
 	conn := serve_exchange_hijack(exchange_addr, outcome.response)?
@@ -240,6 +240,6 @@ export fn ws_server_upgrade(
 		shared: sh, conn: conn, client: false, compress: outcome.compress,
 		has_limit: options.max_message_bytes != null,
 		max_message_bytes: options.max_message_bytes or 0,
-		subprotocol: outcome.subprotocol.clone(), leftover: leftover
+		subprotocol: outcome.subprotocol, leftover: leftover
 	))
 }

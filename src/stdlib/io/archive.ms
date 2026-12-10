@@ -473,8 +473,8 @@ fn TarEntries.member_length(ended Bool) UInt! {
 // path, no file that is also a directory, and no entry below a file.
 fn var TarEntries.admit(path &String, directory Bool) Void! {
 	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
-	if self.names.contains(path.clone()) { return invalid }
-	if not directory and self.parents.contains(path.clone()) { return invalid }
+	if self.names.contains(path) { return invalid }
+	if not directory and self.parents.contains(path) { return invalid }
 
 	var dir = path.clone()
 
@@ -504,7 +504,7 @@ fn var TarEntries.take(length UInt, var out &List[ArchiveEntry]) Void! {
 	if short != 0 { member = member.concat(self.end.slice(0, 512 - short)?) }
 
 	for entry in unpack(member.concat(self.end), ArchiveFormat.Tar, self.options)? {
-		self.admit(entry.path.clone(), entry.directory)?
+		self.admit(entry.path, entry.directory)?
 		self.count += 1
 		self.total += entry.data.length()
 		out.append(entry)

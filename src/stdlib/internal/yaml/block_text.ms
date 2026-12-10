@@ -144,7 +144,7 @@ fn block_lines(var context &Context, content_indent Int) List[String]! {
 
 		if spaces == 0 and document_marker(line) { break }
 
-		parts.append(line.slice(count_of(content_indent), line.length()).clone())
+		parts.append(line.slice(count_of(content_indent), line.length()))
 		context.index += 1
 	}
 
@@ -286,7 +286,7 @@ fn plain_continuation(var context &Context, remainder &String, base Int) String!
 			continue
 		}
 
-		next := uncomment(line.clone())
+		next := uncomment(line)
 		if (
 			blank_trim_view(next) == "" or indent(next) <= base or document_marker(next)
 		) {

@@ -55,7 +55,7 @@ export fn adjust_svg_attributes(var p &Parser) Void {
 // Splits the prefix of the namespaced attribute names off into their namespace.
 export fn adjust_foreign_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
-		key := p.tok_attrs[i].key.clone()
+		key := p.tok_attrs[i].key
 		if not key.starts_with("x") or not is_foreign_attribute(key) { continue }
 
 		colon := key.index_of(":")

@@ -129,7 +129,7 @@ fn ArchiveNames.under_file(key &String) Bool {
 	for i in 0..kbytes.length() {
 		if kbytes.get(i).to_int() != 47 { continue }
 
-		dir_val := self.kinds.get(key.view(0, i).clone())
+		dir_val := self.kinds.get(key.view(0, i))
 		if dir_val != null and not dir_val { return true }
 	}
 

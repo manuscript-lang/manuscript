@@ -83,7 +83,7 @@ fn decimal_order(exponent &String, offset Int) String {
 	delta := if offset < 0 {
 		delta_text.view(1, delta_text.length()).clone()
 	} else {
-		delta_text.clone()
+		delta_text
 	}
 	var result = ""
 	var result_negative = negative

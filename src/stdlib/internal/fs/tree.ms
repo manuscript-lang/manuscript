@@ -42,7 +42,7 @@ fn without_dot_segments(pattern &String) String {
 	for seg in pattern.split("/") {
 		if seg.is_empty() or seg == "." { continue }
 
-		parts.append(seg.clone())
+		parts.append(seg)
 	}
 
 	leading := if pattern.starts_with("/") { "/" } else { "" }
@@ -227,7 +227,7 @@ fn glob_entry(path &Bytes, rel String, info &FileInfo) PathEntry {
 
 fn call_exclude(exclude &(fn(&PathEntry) Bool)?, entry &PathEntry) Bool {
 	if exclude == null { return false }
-	return exclude(entry.clone())
+	return exclude(entry)
 }
 
 // Whether the walk descends into `path`: a directory, or a symlink to one when

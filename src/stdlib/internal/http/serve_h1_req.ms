@@ -105,7 +105,7 @@ fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Head {
 	if not pres.has_te and not pres.has_cl { return refuse_head(0, "") }
 
 	fr := h1_request_framing_raw(pres.minor, unread.view(0, pres.used))
-	if not fr.ok { return refuse_head(fr.bad_status, fr.bad_reason.clone()) }
+	if not fr.ok { return refuse_head(fr.bad_status, fr.bad_reason) }
 
 	return H1Head(
 		status: 0, reason: "", has_te: fr.has_te, kind: fr.kind, length: fr.length
@@ -165,7 +165,7 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 	msrt_serve_slot_swap(slots, SLOT_QUERY, tres.query)
 
 	var accepted = target_refused(0, "")
-	if tres.has_host { accepted.host = tres.host.clone() }
+	if tres.has_host { accepted.host = tres.host }
 	return accepted
 }
 

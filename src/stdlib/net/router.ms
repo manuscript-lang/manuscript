@@ -119,7 +119,7 @@ fn var Router.route(
 	pattern &String,
 	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
-	segments := parse_pattern(pattern.clone())?
+	segments := parse_pattern(pattern)?
 	return insert(
 		self.routes,
 		Route(
@@ -280,9 +280,9 @@ fn insert(var routes &List[Route], route &Route) Void! {
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted
 // router's middleware group `own` outermost, and its own groups moved up by `offset`.
 fn remount(var route &Route, base &String, own, offset UInt) Void! {
-	tail := if route.pattern == "/" { "" } else { route.pattern.clone() }
+	tail := if route.pattern == "/" { "" } else { route.pattern }
 	pattern := if not (base + tail).is_empty() { base + tail } else { "/" }
-	route.segments = parse_pattern(pattern.clone())?
+	route.segments = parse_pattern(pattern)?
 	route.pattern = pattern
 
 	var around List[UInt] = [own]
@@ -655,7 +655,7 @@ fn new_id() String! {
 	made := uuid_v4()
 	if made.is_error() { return error(Error(made.err().message.clone(), kind: "EIO")) }
 
-	return ok(made.get().clone())
+	return ok(made.get())
 }
 
 // One request as `access_log` writes it.

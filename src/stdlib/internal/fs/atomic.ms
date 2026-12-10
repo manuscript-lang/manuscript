@@ -111,7 +111,7 @@ fn finish_atomic(
 		}
 	}
 
-	synced := if prepared.is_error() { prepared.clone() } else { out.sync() }
+	synced := if prepared.is_error() { prepared } else { out.sync() }
 	closed := out.close()
 
 	if synced.is_error() {
