@@ -83,8 +83,7 @@ static void report(const Moves *pass, const MsExpr *expr, MsNode next) {
         &text, "; a resource has one owner and cannot be cloned, so move it only at its last use, or pass it where it is only read");
   } else {
     ms_own_appendf(pass->program, &text,
-                   "; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `%S.clone()` only if a second owner is truly needed",
-                   name);
+                   "; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last");
   }
   ms_check_report(pass->program, pass->module, expr->pos, MS_CODE(3000, 2), ms_strbuild_finish(&text));
 }
@@ -95,8 +94,8 @@ static void report_borrowed(Moves *pass, const MsExpr *expr) {
     return;
   }
   ms_own_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
-                 "`%N` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `%N.clone()` is the last resort",
-                 expr->u.sym, expr->u.sym);
+                 "`%N` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place",
+                 expr->u.sym);
 }
 
 typedef struct CaptureUseScan { const MsFacts *facts; uint32_t binding; const MsExpr *use; bool changed; } CaptureUseScan;
@@ -141,7 +140,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     const MsName sym = scan.use->u.sym;
     if (ms_own_look_record(pass->program, ty)) {
       ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE,
-                     "this closure outlives the statement but captures `%N`, which looks at a value another binding owns; keep the closure local so it borrows, or take the value by `move` into the closure; capture a `.clone()` of the part only as a last resort",
+                     "this closure outlives the statement but captures `%N`, which looks at a value another binding owns; keep the closure local so it borrows, or take the value by `move` into the closure",
                      sym);
       continue;
     }
@@ -154,14 +153,14 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     }
     if (!copy && flag_has(pass, scan.binding, BF_VARPARAM)) {
       ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CODE(3000, 18),
-                     "this closure outlives the statement but captures the `var` parameter `%N`, which the caller keeps; keep the closure local so it borrows, or take the parameter by `move`; bind `own := %N.clone()` only as a last resort",
-                     sym, sym);
+                     "this closure outlives the statement but captures the `var` parameter `%N`, which the caller keeps; keep the closure local so it borrows, or take the parameter by `move`",
+                     sym);
     } else if (!copy && (ms_bind_id_list_contains(&pass->outer, scan.binding) ||
                          (flag_has(pass, scan.binding, BF_BORROWED | BF_PLAINPARAM) &&
                           ms_ty_kind(&pass->program->types, ty) != MS_TY_FUNCTION))) {
       ms_own_reportf(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE,
-                     "this closure outlives the statement but captures `%N`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`; bind `own := %N.clone()` only as a last resort",
-                     sym, sym);
+                     "this closure outlives the statement but captures `%N`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`",
+                     sym);
     } else if (again && copy && flag_has(pass, scan.binding, BF_VAR)) {
       const MsPos later = spot_of(pass, use->next).pos;
       MsStrBuild text = ms_strbuild_new();
@@ -176,7 +175,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
       MsStrBuild text = ms_strbuild_new();
       ms_own_appendf(pass->program, &text, "this closure outlives the statement, so it takes `%N` with it, but `%N` is used again", sym, sym);
       if (later.line != 0) ms_own_appendf(pass->program, &text, " at %u:%u", later.line, later.column);
-      ms_own_appendf(pass->program, &text, "; move it at its last use, or `%N.clone()` only if the original is still needed", sym);
+      ms_own_appendf(pass->program, &text, "; move it at its last use, or keep the closure local so it borrows");
       ms_check_report(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
   }
@@ -246,15 +245,14 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   MsStrBuild text = ms_strbuild_new();
   if (looks) {
     ms_own_appendf(pass->program, &text,
-                   "`%S` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; use it in place, or write `",
+                   "`%S` looks at a value its record does not own (the field is written `&`), so a new owner would need a copy; use it in place, or make the field owned by dropping the `&`",
                    place_span);
   } else {
     ms_own_appendf(pass->program, &text, "`%S` belongs to `%N`, so a new owner %s", place_span, root->u.sym,
-                   !resource ? "would get a hidden copy; use it in place, or write `"
+                   !resource ? "would get a hidden copy; use it in place"
                              : (element ? "would close it a second time; use it in place, or take it out with `pop`"
                                         : "would close it a second time; use it in place"));
   }
-  if (!resource || looks) ms_own_appendf(pass->program, &text, "%S.clone()` only if a second owner is truly needed", place_span);
   if (!array && !element && !looks && !flag_has(pass, binding, BF_BORROWED | BF_PLAINPARAM | BF_VARPARAM)) {
     ms_strbuild_append_text(&text, ", or move it by using the field at the last use of the record");
   }
@@ -551,7 +549,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
     ms_own_appendf(pass->program, &text, "it has no `.clone()`, so use `%S` in place%s", place,
                    part ? "" : ", or take it with a `move` parameter");
   } else {
-    ms_own_appendf(pass->program, &text, "use `%S` in place%s%S%s, or copy it with `.clone()` as a last resort", place,
+    ms_own_appendf(pass->program, &text, "use `%S` in place%s%S%s", place,
                    part ? "" : ", change it in place through `",
                    part ? ms_span_of_text("") : ms_names_span(pass->program->names, root->u.sym), part ? "" : "`");
   }

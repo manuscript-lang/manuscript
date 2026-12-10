@@ -44,7 +44,7 @@ fn bad_pass_bound_method_alias() Void {
 	run_pop(f)
 	print(s)
 }
-// expect-error: MS3000 19:10 cannot change `xs` while `s` borrows it (binding of a part of it, at 18:5); finish using `s` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 29:14 cannot change `xs` while `s` borrows it (binding of a part of it, at 28:5); finish using `s` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 36:13 cannot change `xs` while `s` borrows it (binding of a part of it, at 35:5); finish using `s` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
-// expect-error: MS3000 44:13 cannot change `xs` while `s` borrows it (binding of a part of it, at 43:5); finish using `s` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
+// expect-error: MS3000 19:10 cannot change `xs` while `s` borrows it (binding of a part of it, at 18:5); finish using `s` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 29:14 cannot change `xs` while `s` borrows it (binding of a part of it, at 28:5); finish using `s` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 36:13 cannot change `xs` while `s` borrows it (binding of a part of it, at 35:5); finish using `s` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 44:13 cannot change `xs` while `s` borrows it (binding of a part of it, at 43:5); finish using `s` before this, or reorder so the change comes after its last use

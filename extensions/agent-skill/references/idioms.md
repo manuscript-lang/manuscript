@@ -232,8 +232,8 @@ fn main() Void {
 }
 ```
 
-- "`x` is moved here but used again": move it at its last use (reorder); clone only if two owners are needed.
-- "`x` is a view of another value, not an owner, and cannot be moved here": a loop variable, an element read and a parameter that is not `move` are borrowed; declare the parameter `move`, or read it in place; clone only if the copy must outlive the source.
+- "`x` is moved here but used again": move it at its last use (reorder, or read before the move).
+- "`x` is a view of another value, not an owner, and cannot be moved here": a loop variable, an element read and a parameter that is not `move` are borrowed; declare the parameter `move`, or read it in place.
 - "the result is a part of `u`, so the signature must say `hold`": a function that returns part of an argument writes `fn hold User.name() &String` (the result keeps the owner frozen); build a new value only if the caller must own it.
 - "parameter `c` is not declared var": changing a parameter needs `var c Cart` in the signature.
 - Numbers, booleans and payload-free enums copy; this only matters for text, lists, maps and records.

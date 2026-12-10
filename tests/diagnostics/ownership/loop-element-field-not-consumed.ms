@@ -39,6 +39,6 @@ fn inside_outer_loop(move taken List[Slot], cond Bool) String {
 	return ""
 }
 // expect-error: MS3000 24:12 this function returns a reference into its arguments at 22:18 but a new value here; return a new value on every path, or a borrow on every path (`&` result)
-// expect-error: MS3000 14:17 `s.value` belongs to `s`, so a new owner would get a hidden copy; use it in place, or write `s.value.clone()` only if a second owner is truly needed
-// expect-error: MS3000 22:18 `s.value` belongs to `s`, so a new owner would get a hidden copy; use it in place, or write `s.value.clone()` only if a second owner is truly needed
-// expect-error: MS3000 33:26 `s.value` belongs to `s`, so a new owner would get a hidden copy; use it in place, or write `s.value.clone()` only if a second owner is truly needed
+// expect-error: MS3000 14:17 `s.value` belongs to `s`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 22:18 `s.value` belongs to `s`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 33:26 `s.value` belongs to `s`, so a new owner would get a hidden copy; use it in place

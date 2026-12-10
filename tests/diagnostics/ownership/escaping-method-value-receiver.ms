@@ -28,5 +28,5 @@ fn bad_iface_uaf() fn() String {
 	print(g.greet())
 	return f
 }
-// expect-error: MS3000 20:10 `xs` is moved here but used again at 21:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `xs.clone()` only if a second owner is truly needed
-// expect-error: MS3000 27:10 `g` is moved here but used again at 28:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `g.clone()` only if a second owner is truly needed
+// expect-error: MS3000 20:10 `xs` is moved here but used again at 21:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 27:10 `g` is moved here but used again at 28:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last

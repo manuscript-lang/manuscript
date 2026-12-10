@@ -282,7 +282,7 @@ MirValue fn_implicit_clone_at(LowerFn *fn, MirValue value, bool own, const char 
       const char *base = strrchr(site, '/') != NULL ? strrchr(site, '/') + 1 : site;
       (void)fprintf(stderr, "copy-probe\t%.*s:%u:%u\t%s:%d\n", (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col, base, line);
     }
-    (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, and nothing copies behind your back; borrow it (a plain parameter or `&` view reads it in place), move it at its last use, or, only if a second owner is truly needed, write `.clone()`",
+    (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, and nothing copies behind your back; borrow it (a plain parameter or `&` view reads it in place), or move it at its last use",
                        (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col);
     return MIR_NONE;
   }

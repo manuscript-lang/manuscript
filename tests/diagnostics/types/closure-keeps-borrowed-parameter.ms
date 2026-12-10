@@ -16,4 +16,4 @@ export fn main() UInt {
 	read := size_reader(Big("a name that is long enough to live on the heap", [1, 2]))
 	return read()
 }
-// expect-error: MS3000 12:12 this closure outlives the statement but captures `big`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`; bind `own := big.clone()` only as a last resort
+// expect-error: MS3000 12:12 this closure outlives the statement but captures `big`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`

@@ -7,4 +7,4 @@ export fn main() UInt {
 	words.append(text.view(0, 5))
 	return words.length()
 }
-// expect-error: MS3000 7:23 `view` borrows `text`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 7:23 `view` borrows `text`, which this position would keep; use it in place, or `move` the owner instead

@@ -679,7 +679,7 @@ static void report_keep(Borrows *pass, const Keep *keep) {
   }
   if (!lends_collection(pass, keep->source.call) && ms_own_native_get(pass->program, pass->facts, keep->kept) != MS_NATIVE_GET_NONE) {
     ms_own_reportf(pass->program, pass->module, keep->kept->pos, MS_CHECK_TYPE,
-                   "`%E` reads an element that `%E` keeps, and this position would own it too; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort",
+                   "`%E` reads an element that `%E` keeps, and this position would own it too; use it in place, or `move` the owner instead",
                    keep->kept, keep->kept->u.call.callee->u.member.left);
     return;
   }
@@ -687,8 +687,8 @@ static void report_keep(Borrows *pass, const Keep *keep) {
   const MsCall *fact = ms_facts_call(pass->facts, base->id);
   const bool native = fact != NULL && !ms_own_is_fn_or_method(fact->callee.kind);
   ms_own_reportf(pass->program, pass->module, keep->kept->pos, MS_CHECK_TYPE,
-                 native ? "`%N` borrows `%S`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort"
-                        : "`%N` returns a reference into `%S`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort",
+                 native ? "`%N` borrows `%S`, which this position would keep; use it in place, or `move` the owner instead"
+                        : "`%N` returns a reference into `%S`, which this position would keep; use it in place, or `move` the owner instead",
                  native ? call_name(base) : call_name(keep->kept), ms_own_place_text(pass->source, keep->source.place));
 }
 
@@ -700,7 +700,7 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
   const MsSpan written = {pass->source.ptr + start.offset, change->end - start.offset};
   if (borrow->loop) {
     ms_own_reportf(pass->program, pass->module, at, moving,
-                   "cannot %s `%S` while the loop at %u:%u iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`); a `.clone()` to loop over copies everything",
+                   "cannot %s `%S` while the loop at %u:%u iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`)",
                    verb, written, borrow->at.line, borrow->at.column);
     return;
   }
@@ -708,10 +708,9 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
                      : borrow->method_value ? "borrows it (method value, at"
                      : borrow->mutable_ ? "borrows it (mutable borrow, at"
                                         : "borrows it (binding of a part of it, at";
-  const char *tail = (borrow->captured || borrow->method_value) ? "" : "; end its initializer with `.clone()` only if it needs its own value";
   ms_own_reportf(pass->program, pass->module, at, moving,
-                 "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or reorder so the change comes after its last use%s",
-                 verb, written, borrow->name, role, borrow->at.line, borrow->at.column, borrow->name, tail);
+                 "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or reorder so the change comes after its last use",
+                 verb, written, borrow->name, role, borrow->at.line, borrow->at.column, borrow->name);
 }
 
 static bool places_overlap(const Borrows *pass, const MsExpr *a, const MsExpr *b) {

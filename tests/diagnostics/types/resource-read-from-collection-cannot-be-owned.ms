@@ -60,4 +60,4 @@ fn copied(names List[String]) List[String] {
 // expect-error: MS3000 31:18 `handles[0]` belongs to `handles`, so a new owner would close it a second time; use it in place, or take it out with `pop`
 // expect-error: MS3000 33:22 `handles[1]` belongs to `handles`, so a new owner would close it a second time; use it in place, or take it out with `pop`
 // expect-error: MS3000 44:12 `handles[0]` belongs to `handles`, so a new owner would close it a second time; use it in place, or take it out with `pop`
-// expect-error: MS3000 55:16 `names[0]` belongs to `names`, so a new owner would get a hidden copy; use it in place, or write `names[0].clone()` only if a second owner is truly needed
+// expect-error: MS3000 55:16 `names[0]` belongs to `names`, so a new owner would get a hidden copy; use it in place

@@ -7,4 +7,4 @@ export fn main() UInt {
 	a.append(9)
 	return a.length()
 }
-// expect-error: MS3000 6:28 `slice` borrows `xs`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 6:28 `slice` borrows `xs`, which this position would keep; use it in place, or `move` the owner instead

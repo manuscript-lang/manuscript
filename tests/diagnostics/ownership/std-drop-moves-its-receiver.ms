@@ -9,4 +9,4 @@ fn main() Void {
 	xs.drop()
 	print(xs.length())
 }
-// expect-error: MS3000 9:5 `xs` is moved here but used again at 10:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `xs.clone()` only if a second owner is truly needed
+// expect-error: MS3000 9:5 `xs` is moved here but used again at 10:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last

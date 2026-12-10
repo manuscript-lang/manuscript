@@ -8,4 +8,4 @@ export fn main() UInt {
 	text = "other"
 	return word.length()
 }
-// expect-error: MS3000 8:5 cannot reassign `text` while `word` borrows it (binding of a part of it, at 7:5); finish using `word` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value
+// expect-error: MS3000 8:5 cannot reassign `text` while `word` borrows it (binding of a part of it, at 7:5); finish using `word` before this, or reorder so the change comes after its last use
