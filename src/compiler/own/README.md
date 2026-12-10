@@ -11,4 +11,5 @@ Consolidated modules:
 - `borrows.c`: borrow lifetime checking.
 - `live.c`: backward liveness analysis (`ms_live_compute`, `ms_live_compute_queries`). Each `(binding, field path)` gets a number per body; a live set is an array of next uses indexed by it.
 - `moves.c`: use-after-move checks and generic resource instance checks.
-- `look_stores.c`: `&T` store lifetime checks, immutable binding change checks, `Closeable` closer facts, and unused local diagnostics.
+- `look_stores.c`: `&T` store lifetime checks, `Closeable` closer facts, and unused local diagnostics.
+- `changes.c`: which places a change may reach: immutable bindings, parameters and receivers not declared `var`, and values behind a stored borrow.
