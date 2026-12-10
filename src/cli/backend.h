@@ -52,6 +52,11 @@ bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const Backend
 bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimize, bool tests, MsStrBuild *out,
                     MsStrBuild *why);
 
+/* Prints the fault sites left unproved after optimization (`ms build --emit faults`), then a count; `only` keeps the
+ * functions whose source path contains it. */
+bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool tests, MsSpan only, MsStrBuild *out,
+                       MsStrBuild *why);
+
 /* What the unit build (cli/units.c) shares with the rest of the back end. */
 /* The passes from lowered MIR to a finished module; `data` is the caller's to free. */
 bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why);
