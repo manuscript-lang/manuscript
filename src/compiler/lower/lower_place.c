@@ -54,10 +54,56 @@ static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) 
   return true;
 }
 
-/* The address of the part a nullable borrow names, or a null address when it names nothing: an entry of a map. */
+/* The address of the value inside the nullable at `addr`, or a null address when it holds none. */
+static MirValue present_part(LowerFn *fn, MirValue addr, MirTy opt) {
+  const MirValue held = mir_b_load(&fn->b, addr, opt);
+  const LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, held), MIR_PTR, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_ptr_alt(&fn->b, addr, mir_b_opt_alt(&fn->b, opt), MIR_OPT_SOME, 0));
+  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
+}
+
+static uint32_t cell_of(const LowerFn *fn, const MsExpr *name) {
+  const MsRef *ref = name->kind == MS_E_NAME ? fn_name_fact(fn, name) : NULL;
+  if (ref == NULL || fn->closing == NULL) return UINT32_MAX;
+  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) return ref->local;
+  return ref->kind == MS_REF_PARAM && ref->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + ref->local : UINT32_MAX;
+}
+
+/* The address of a name or field path in an address function, stepping into each nullable on the way: a step
+ * past a nullable is only written where the checker knows it holds a value. `ty` is the type at the address. */
+static bool part_path(LowerFn *fn, const MsExpr *expr, MirValue *addr, MirTy *ty) {
+  if (expr->kind == MS_E_NAME) {
+    const uint32_t at = cell_of(fn, expr);
+    if (at == UINT32_MAX || fn->closing[at] == MIR_NONE) return false;
+    const bool part = fn->part_addr[at] != MIR_NONE;
+    *addr = part ? fn->part_addr[at] : fn->closing[at];
+    *ty = part ? fn_ty_data(fn, fn->closing_types[at])->elem : fn->closing_types[at];
+    return true;
+  }
+  const MsRef *ref = expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
+  if (ref == NULL || ref->kind != MS_REF_FIELD || !part_path(fn, expr->u.member.left, addr, ty)) return false;
+  const MirTyData *d = fn_ty_data(fn, *ty);
+  if (d->is_opt) { *addr = mir_b_ptr_alt(&fn->b, *addr, d->id, MIR_OPT_SOME, 0); *ty = d->elem; d = fn_ty_data(fn, *ty); }
+  if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union) return false;
+  *addr = mir_b_ptr_field(&fn->b, *addr, d->id, ref->index);
+  *ty = fn->cx->module->type_defs.ptr[d->id].fields[ref->index].ty;
+  return true;
+}
+
+/* The address of the part a nullable borrow names, or a null address when it names nothing: a call that returns
+ * one, an entry of a map, or a nullable part of a parameter. */
 static bool nullable_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   if (ms_own_call_place(fn->cx->program, fn->facts, expr) == MS_PLACE_NULLABLE) return call_place_address(fn, expr, addr);
-  if (expr->kind != MS_E_CALL || ms_own_native_get(fn->cx->program, fn->facts, expr) != MS_NATIVE_GET_MAP) return false;
+  if (expr->kind != MS_E_CALL) {
+    const uint32_t at = cell_of(fn, expr);
+    if (at != UINT32_MAX && fn->part_addr[at] != MIR_NONE) { *addr = fn->part_addr[at]; return true; }
+    const MirTy opt = fn_node_ty(fn, expr->id);
+    MirValue held = MIR_NONE;
+    if (!fn_ty_data(fn, opt)->is_opt || !fn_names_outer_part(fn, expr) || !fn_borrow_address(fn, expr, &held)) return false;
+    *addr = present_part(fn, held, opt);
+    return true;
+  }
+  if (ms_own_native_get(fn->cx->program, fn->facts, expr) != MS_NATIVE_GET_MAP) return false;
   const MirValue map = fn_expr(fn, expr->u.call.callee->u.member.left, LW_BORROW);
   MirTy entry = MIR_VOID;
   *addr = map == MIR_NONE ? MIR_NONE : fn_entry_address(fn, map, expr->u.call.args.ptr[0].value, &entry);
@@ -83,8 +129,17 @@ bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
     return *addr != MIR_NONE;
   }
   MirVar var = 0;
-  if (expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;
-  return fn_mutable_place_address(fn, expr, true, true, addr);
+  const MsExpr *root = fn_place_root(expr, true, false);
+  const uint32_t cell = root != NULL ? cell_of(fn, root) : UINT32_MAX;
+  const bool part = cell != UINT32_MAX && fn->part_addr[cell] != MIR_NONE;
+  if (!part && expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;
+  if (!part && fn_mutable_place_address(fn, expr, true, true, addr)) return true;
+  /* A path through a nullable the checker knows is present: the address of what it holds. */
+  MirTy ty = MIR_VOID;
+  if (!fn->place || fn->failed || !part_path(fn, expr, addr, &ty)) return false;
+  const MirTyData *d = fn_ty_data(fn, ty);
+  if (d->is_opt && !fn_ty_data(fn, fn_type(fn, fn_read_type(fn, expr)))->is_opt) *addr = mir_b_ptr_alt(&fn->b, *addr, d->id, MIR_OPT_SOME, 0);
+  return true;
 }
 
 /* `var x = <place call>` where `x` is changed in place: `x` names the part itself. */
@@ -151,7 +206,16 @@ bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
   if (!fn->place || fn->default_call != NULL) return false;
   MirValue addr = MIR_NONE;
-  return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
+  const MirTy ty = fn_node_ty(fn, value->id);
+  if (!fn_ty_data(fn, ty)->is_opt) return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, ty, addr);
+  if (!nullable_address(fn, value, &addr)) return false;
+  /* A nullable borrow: the local reads as a nullable view kept in a cell here, and remembers the part's address. */
+  const LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, addr), ty, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_opt_none(&fn->b, ty));
+  const MirValue view = lower_pick_end(&fn->b, &pick, mir_b_opt_view(&fn->b, mir_b_load(&fn->b, addr, fn_ty_data(fn, ty)->elem), ty));
+  if (!fn_bind_address(fn, local, ty, mir_b_slot_with(&fn->b, ty, view, false))) return false;
+  fn->part_addr[local] = addr;
+  return true;
 }
 
 /* Calls `on` with the root name of every place the place call `expr` is held from, through chained place calls. */

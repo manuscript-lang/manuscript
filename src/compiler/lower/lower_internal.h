@@ -117,6 +117,7 @@ typedef struct LowerFnLocals {
   MirValue *closing;
   bool *closing_var;
   MirTy *closing_types, *c_view;
+  MirValue *part_addr;
   uint32_t nvars;
 } LowerFnLocals;
 
@@ -170,6 +171,7 @@ typedef struct LowerFn {
   bool *closing_var;
   MirTy *closing_types;
   MirTy *c_view; /* per local bound to `p.read()`: the C struct type; its variable holds the address */
+  MirValue *part_addr; /* per local bound to a nullable borrow in an address function: the part's address, or null */
   const DefaultExit *call_exit, *default_exit;
   const MsCall *default_call;
   const MsParams *default_params;
@@ -562,7 +564,7 @@ static inline uint32_t fn_scope(const LowerFn *fn) { return fn->open[fn->nopen -
 static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_ScopeOwn, v, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE); }
 static inline bool fn_scope_own_var(LowerFn *fn, MirVar var, MsTy leaves) { return fn_scope_own_var_in(fn, fn_scope(fn), var, leaves); }
 static inline void fn_loop_push(LowerFn *fn, MirBlock b, MirBlock c) { FN_PUSH(fn, fn->loops, fn->nloops, fn->loops_cap, ((LowerLoop){b, c, fn->nopen})); }
-static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->nvars}; }
+static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->part_addr, fn->nvars}; }
 static inline void fn_unwind_site(LowerFn *fn, MirValue r) { fn_unwind_site_forgetting(fn, r, NULL, 0); }
 static inline MirValue fn_relay_clone(LowerFn *fn, MirValue v) { return mir_b_clone(&fn->b, v, fn_val_ty(fn, v)); }
 static inline bool fn_bind_closing(LowerFn *fn, uint32_t local, MsTy checked, MirValue val, bool var) { return fn_bind_closing_in(fn, fn_scope(fn), local, checked, val, var); }
