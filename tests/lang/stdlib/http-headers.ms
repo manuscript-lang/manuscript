@@ -231,8 +231,6 @@ test "legacy Expires removes a cookie before the next request" {
 	}
 }
 
-// expect-exit: 0
-
 // The names a request carried that start with `x-`, in the order and case received.
 fn custom_names(var exchange HttpExchange) Void! {
 	var names List[String] = []
@@ -280,4 +278,5 @@ test "HTTP/2 requests keep wire order and lowercase names, and responses keep in
 	)
 	expect_equal(names.map(name => name.lower()), ["x-mid", "x-first", "x-last"])?
 }
+// expect-exit: 0
 // expect-tests: passed=7 failed=0
