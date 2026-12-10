@@ -351,6 +351,9 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     const SfVal *d = sf_def(e, inst->args[0]);
     return d != NULL && d->op == MOP_Not ? sf_alias_to(fold, inst, d->a0) : true;
   }
+  case MOP_Conv: /* a conversion to its own type: what a proven `bounds.chk` leaves */
+    return inst->nargs == 1 && inst->res != MIR_NONE && e->f->values.ptr[inst->args[0]] == e->f->values.ptr[inst->res]
+               ? sf_alias_to(fold, inst, inst->args[0]) : true;
   case MOP_ICmp:
     return sf_icmp_rule(fold, out, inst);
   case MOP_FCmp: {

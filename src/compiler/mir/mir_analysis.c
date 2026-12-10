@@ -8,7 +8,7 @@
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU: case MOP_ArrayGet:
+  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGetU: case MOP_ArrayGet:
   case MOP_ClosureCap: case MOP_Load: case MOP_Lit:
   case MOP_ConstView: case MOP_AltPlain:
     return true;
