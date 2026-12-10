@@ -82,7 +82,7 @@ int64_t opt_cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b);
 int64_t opt_cmp_u64(uint8_t *env, const uint8_t *a, const uint8_t *b);
 
 static inline MirRole opt_ext_role(const MirModule *m, const MirInst *in) {
-  return in->op == MOP_CallRt && in->imm.tag == MI_EXT ? (MirRole)m->externs.ptr[in->imm.a].role : MR_NONE;
+  return mir_call_ext(in) ? (MirRole)m->externs.ptr[in->imm.a].role : MR_NONE;
 }
 
 static inline bool opt_is_ic(const MirInst *const *defs, MirValue v, int64_t *out) {

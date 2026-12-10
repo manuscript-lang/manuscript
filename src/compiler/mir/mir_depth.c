@@ -32,7 +32,7 @@ static MirValue dp_at(DpEmit *e, MirValue base, int64_t off) {
 }
 
 static MirValue dp_call(DpEmit *e, uint32_t ext, const MirValue *args, uint32_t nargs, MirTy ret) {
-  return dp_op(e, MOP_CallRt, args, nargs, mir_imm_ext(ext), ret);
+  return dp_op(e, MOP_Call, args, nargs, mir_imm_ext(ext), ret);
 }
 
 static uint32_t dp_rt_extern(MirModule *m, const char *name, const MirTy *params, uint32_t nparams, MirTy ret,
@@ -302,7 +302,7 @@ static uint32_t dp_cg_edge(const DpCallGraph *g, uint32_t v, uint32_t k) {
 }
 
 static uint32_t dp_direct_callee(const MirInst *inst) {
-  return inst->op == MOP_Call && inst->imm.tag == MI_FUNC ? inst->imm.a : UINT32_MAX;
+  return mir_call_fn(inst) ? inst->imm.a : UINT32_MAX;
 }
 
 static DpCallGraph dp_cg_direct(MsArena *arena, const MirModule *m) {
@@ -367,10 +367,10 @@ static bool dp_has_indirect_call(const MirModule *m, const MirFunc *f) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
-      if (inst->op == MOP_CallInd || inst->op == MOP_CallMethod) {
+      if (mir_call_ind(inst) || mir_call_method(inst)) {
         return true;
       }
-      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a < m->funcs.len &&
+      if (mir_call_fn(inst) && inst->imm.a < m->funcs.len &&
           m->funcs.ptr[inst->imm.a].linkage == ML_IMPORT) {
         return true;
       }
@@ -436,10 +436,8 @@ static Access access_of(const MirModule *module, const MirInst *inst, uint32_t a
   case MOP_Store: case MOP_Put: case MOP_PtrStoreU: return arg == 0 ? ACCESS_WRITE : ACCESS_ESCAPE;
   case MOP_PtrField: case MOP_PtrAdd: return arg == 0 ? ACCESS_DERIVE : ACCESS_ESCAPE;
   case MOP_MemCopy: return arg == 0 ? ACCESS_WRITE : ACCESS_READ;
-  case MOP_Call: case MOP_CallInd: case MOP_CallMethod: return ACCESS_WRITE;
-  case MOP_CallRt:
-    return inst->imm.tag == MI_EXT && !mir_extern_pins_argument(&module->externs.ptr[inst->imm.a])
-               ? ACCESS_WRITE : ACCESS_ESCAPE;
+  case MOP_Call:
+    return mir_call_ext(inst) && mir_extern_pins_argument(&module->externs.ptr[inst->imm.a]) ? ACCESS_ESCAPE : ACCESS_WRITE;
   default: return ACCESS_ESCAPE;
   }
 }

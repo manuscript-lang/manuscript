@@ -392,7 +392,7 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       MirInst *call = &f->blocks.ptr[b].insts.ptr[i];
-      if (call->op != MOP_CallRt || call->imm.tag != MI_EXT || call->nargs != 2 || call->res == MIR_NONE ||
+      if (!mir_call_ext(call) || call->imm.tag != MI_EXT || call->nargs != 2 || call->res == MIR_NONE ||
           !ms_span_is_text(ms_names_span(&m->names, m->externs.ptr[call->imm.a].name), "msrt_string_split")) {
         continue;
       }
@@ -640,7 +640,7 @@ static bool gate_returns(MirModule *m, uint32_t fid, uint32_t *gate) {
         inst->nargs = 2;
       }
     }
-    const MirInst call = mir_inst(MOP_CallRt, mir_imm_ext(*gate), flag, loc, mir_args_copy(m, NULL, 0), 0);
+    const MirInst call = mir_inst(MOP_Call, mir_imm_ext(*gate), flag, loc, mir_args_copy(m, NULL, 0), 0);
     mir_block_insert(b, start, &call);
     changed = true;
   }
@@ -661,7 +661,7 @@ bool opt_exit_drops(MirModule *m) {
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
         const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
-        if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC) {
+        if (mir_call_fn(inst)) {
           ncalls[inst->imm.a]++;
           caller[inst->imm.a] = fi;
         }

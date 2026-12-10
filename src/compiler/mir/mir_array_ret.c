@@ -33,7 +33,7 @@ void mir_array_results(MirModule *module) {
     for (size_t bi = 0; bi < f->blocks.len; bi++) {
       for (size_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-        if (inst->imm.tag == MI_FUNC && inst->op != MOP_Call && inst->imm.a < nfuncs && module->funcs.ptr[inst->imm.a].linkage == ML_INTERNAL) rewrite[inst->imm.a] = false;
+        if (inst->imm.tag == MI_FUNC && !mir_call_fn(inst) && inst->imm.a < nfuncs && module->funcs.ptr[inst->imm.a].linkage == ML_INTERNAL) rewrite[inst->imm.a] = false;
       }
     }
   }
@@ -74,7 +74,7 @@ void mir_array_results(MirModule *module) {
       bool changed = false;
       for (size_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
         MirInst inst = f->blocks.ptr[bi].insts.ptr[ii];
-        if (inst.op != MOP_Call || inst.imm.tag != MI_FUNC || inst.imm.a >= nfuncs || !rewrite[inst.imm.a] || inst.res == MIR_NONE) {
+        if (!mir_call_fn(&inst) || inst.imm.tag != MI_FUNC || inst.imm.a >= nfuncs || !rewrite[inst.imm.a] || inst.res == MIR_NONE) {
           mir_inst_list_push(&out, inst);
           continue;
         }

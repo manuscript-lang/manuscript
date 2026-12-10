@@ -66,7 +66,7 @@ static uint32_t close_iface(Lower *cx, MsTy ty) {
   const MirTy ret = lower_type(cx, &none, ms_ty_result(&cx->program->types, def->operations.ptr[op].ty));
   MirBuilder b;
   const MirValue v = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, ret);
-  mir_b_ret(&b, mir_b_emit1(&b, MOP_CallMethod, v, (MirImm){.tag = MI_METHOD, .a = mir_ty_data(cx->module, mt)->id, .b = op}, ret));
+  mir_b_ret(&b, mir_b_emit1(&b, MOP_Call, v, (MirImm){.tag = MI_METHOD, .a = mir_ty_data(cx->module, mt)->id, .b = op}, ret));
   return lower_b_finish(&b);
 }
 

@@ -13,9 +13,9 @@ void clx_frame_areas(ClCx *cx) {
     const MirInstList *insts = &cx->func->blocks.ptr[b].insts;
     for (uint32_t i = 0; i < insts->len; i++) {
       const MirInst *inst = &insts->ptr[i];
-      if (inst->op != MOP_Call && inst->op != MOP_CallRt && inst->op != MOP_CallInd && inst->op != MOP_CallMethod) continue;
+      if (!mir_call_fn(inst) && !mir_call_ext(inst) && !mir_call_ind(inst) && !mir_call_method(inst)) continue;
       const bool share = mir_call_temps_shared(cx->module, cx->func, inst);
-      if ((MirOp)inst->op == MOP_CallRt) {
+      if (mir_call_ext(inst)) {
         const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
           const uint32_t cb = mir_c_slot_bytes(cx->layouts, def, arg);
@@ -384,20 +384,22 @@ static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
 bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
-  case MOP_Call: call_function(cx, inst, NULL, NULL); return true;
-  case MOP_CallInd: {
-    const cl_val code = cl_load(cx->fb, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 16);
-    call_function(cx, inst, &code, NULL);
+  case MOP_Call:
+    if (mir_call_ext(inst)) return call_runtime(cx, inst);
+    if (mir_call_ind(inst)) {
+      const cl_val code = cl_load(cx->fb, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 16);
+      call_function(cx, inst, &code, NULL);
+      return true;
+    }
+    if (mir_call_method(inst)) {
+      const cl_val table = cl_band(cx->fb, clx_get(cx, inst->args[0], 1), clx_const(cx, -4));
+      const cl_val code = cl_load(cx->fb, CL_I64, CL_NOTRAP, table, (int32_t)(8 * (1 + inst->imm.b)));
+      const cl_val data = clx_get(cx, inst->args[0], 0);
+      call_function(cx, inst, &code, &data);
+      return true;
+    }
+    call_function(cx, inst, NULL, NULL);
     return true;
-  }
-  case MOP_CallMethod: {
-    const cl_val table = cl_band(cx->fb, clx_get(cx, inst->args[0], 1), clx_const(cx, -4));
-    const cl_val code = cl_load(cx->fb, CL_I64, CL_NOTRAP, table, (int32_t)(8 * (1 + inst->imm.b)));
-    const cl_val data = clx_get(cx, inst->args[0], 0);
-    call_function(cx, inst, &code, &data);
-    return true;
-  }
-  case MOP_CallRt: return call_runtime(cx, inst);
   case MOP_FuncAddr: clx_set(cx, inst->res, 0, cl_func_addr(cx->fb, cx->mod->funcs[inst->imm.a])); return true;
   default: *handled = false; return true;
   }

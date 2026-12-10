@@ -97,11 +97,11 @@ static bool em_closer(ElEm *em, MirValue value, uint32_t *close) {
 static bool emit_shielded_close(ElEm *em, uint32_t at, MirValue value, uint32_t call_fn, uint32_t closer_fn,
                                 MirValue *result) {
   if (em->cx->shield_enter == MIR_NONE) return el_fail(em->cx, "a closing owner needs the shield calls");
-  em_push(em, at, MOP_CallRt, NULL, 0, mir_imm_ext(em->cx->shield_enter), MIR_VOID);
+  em_push(em, at, MOP_Call, NULL, 0, mir_imm_ext(em->cx->shield_enter), MIR_VOID);
   const MirTy ret = result != NULL ? em->m->funcs.ptr[call_fn].ret : MIR_VOID;
   const MirValue res = em_push(em, at, MOP_Call, &value, 1, mir_imm_func(call_fn), ret);
   if (result != NULL) *result = res;
-  em_push(em, at, MOP_CallRt, NULL, 0, mir_imm_ext(em->cx->shield_exit), MIR_VOID);
+  em_push(em, at, MOP_Call, NULL, 0, mir_imm_ext(em->cx->shield_exit), MIR_VOID);
   const MirFunc *closer = &em->m->funcs.ptr[closer_fn];
   if (closer->has_slot_close) {
     const MirValue left = em_push(em, at, MOP_Take, &value, 1, (MirImm){.tag = MI_TY, .a = closer->slot_close},
@@ -159,7 +159,7 @@ static bool el_exit_tail(const ElEm *em, const MirBlockData *old, size_t at, ElT
   const size_t rest = insts->len - at - 1;
   if (!old->cold || old->term.kind != MT_RET || rest == 0 || rest > 2) return false;
   const MirInst *resume = &insts->ptr[at + 1];
-  if (resume->op != MOP_CallRt || resume->nargs != 0 || resume->imm.tag != MI_EXT) return false;
+  if (!mir_call_ext(resume) || resume->nargs != 0 || resume->imm.tag != MI_EXT) return false;
   *tail = (ElTail){.resume = resume->imm, .loc = old->term_loc};
   if (rest == 1) return old->term.value == MIR_NONE;
   const MirInst *undef = &insts->ptr[at + 2];
@@ -184,7 +184,7 @@ static MirBlock chain_root(ElEm *em) {
   }
   const ElTail *tail = em->tail;
   const MirBlock root = new_cold_block(em);
-  em_push(em, root, MOP_CallRt, NULL, 0, tail->resume, MIR_VOID);
+  em_push(em, root, MOP_Call, NULL, 0, tail->resume, MIR_VOID);
   em->f->blocks.ptr[root].insts.ptr[0].loc = tail->loc;
   MirValue result = MIR_NONE;
   if (tail->has_undef) {

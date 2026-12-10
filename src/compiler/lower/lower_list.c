@@ -25,7 +25,7 @@ MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
   };
   const MirTyData *data = fn_ty_data(fn, ty);
   if (data->kind == MK_IFACE) {
-    return fn_emit1(fn, MOP_CallMethod, value, (MirImm){.tag = MI_METHOD, .a = data->id, .b = fn->cx->module->ifaces.ptr[data->id].nmethods - 1}, MIR_STR);
+    return fn_emit1(fn, MOP_Call, value, (MirImm){.tag = MI_METHOD, .a = data->id, .b = fn->cx->module->ifaces.ptr[data->id].nmethods - 1}, MIR_STR);
   }
   const char *scalar = ty < MIR_BUILTIN_TYPES ? SCALAR_TEXT[ty] : NULL;
   if (scalar != NULL) {
@@ -223,7 +223,7 @@ bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *ou
   const MirValue map_slot = collection_slot(fn, ret);
   const ListLoop loop = list_loop_begin(fn, args[0]);
   const MirValue element = fn_checked_emit2(fn, MOP_ListGet, args[0], loop.index, mir_imm_none(), elem_ty);
-  const MirValue key = mir_b_emit2(&fn->b, MOP_CallInd, args[1], element, mir_imm_none(), key_ty);
+  const MirValue key = mir_b_emit2(&fn->b, MOP_Call, args[1], element, mir_imm_none(), key_ty);
   const MirValue found = map_rt_call(fn, "msrt_map_get_ptr", mir_b_load(&fn->b, map_slot, ret), key_ty, group_ty,
                                      mir_b_slot_with(&fn->b, key_ty, key, false), MIR_NONE, MIR_PTR);
   const MirBlock add = mir_b_new_block(&fn->b), grow = mir_b_new_block(&fn->b), next = mir_b_new_block(&fn->b);

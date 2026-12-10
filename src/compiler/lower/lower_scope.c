@@ -426,8 +426,8 @@ bool fn_made_by_call(const LowerFn *fn, MirValue value) {
   while (at > 0 && insts->ptr[at - 1].res == MIR_NONE) at--;
   if (at == 0 || insts->ptr[at - 1].res != value) return false;
   const MirInst *call = &insts->ptr[at - 1];
-  if (call->op == MOP_CallRt && call->imm.tag == MI_EXT && fn->cx->module->externs.ptr[call->imm.a].leaf) return false;
-  return call->op == MOP_Call || call->op == MOP_CallInd || call->op == MOP_CallRt || call->op == MOP_CallMethod;
+  if (mir_call_ext(call) && fn->cx->module->externs.ptr[call->imm.a].leaf) return false;
+  return mir_call_fn(call) || mir_call_ind(call) || mir_call_ext(call) || mir_call_method(call);
 }
 
 void fn_unwind_exit(LowerFn *fn) {
@@ -462,7 +462,7 @@ void fn_unwind_site_forgetting(LowerFn *fn, MirValue result, const LowerTaken *f
   }
   MirMode mode = MM_BORROW;
   const MirInst *c = made ? &before->ptr[made_at] : NULL;
-  const bool dead = c != NULL && (c->op == MOP_Call || c->op == MOP_CallInd || c->op == MOP_CallMethod || c->op == MOP_CallRt) &&
+  const bool dead = c != NULL && (mir_call_fn(c) || mir_call_ind(c) || mir_call_method(c) || mir_call_ext(c)) &&
                     mir_result_mode(fn->cx->module, &fn->b.func, c, &mode) && mode == MM_MOVE;
   if (fn->terminated || fn->failed || fn->b.func.closer) return;
   if (fn->cx->unwinding == MIR_NONE) fn->cx->unwinding = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);

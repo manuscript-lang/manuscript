@@ -265,7 +265,7 @@ static bool emit_hint_pure(EmitCx *cx, EmitHints *hints, uint32_t index) {
     }
     for (uint32_t i = 0; pure && i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
-      pure = inst->op == MOP_Call ? emit_hint_pure(cx, hints, inst->imm.a)
+      pure = mir_call_fn(inst) ? emit_hint_pure(cx, hints, inst->imm.a)
                                   : mir_op_info[inst->op].effects == 0 && !mir_op_is_call((MirOp)inst->op);
     }
   }

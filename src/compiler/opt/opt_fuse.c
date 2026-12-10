@@ -66,8 +66,8 @@ static bool is_unwind_op(const FuseCtx *c, const MirInst *inst) {
     case MOP_Load:
     case MOP_IConst:
     case MOP_BConst: return true;
-    case MOP_CallRt: {
-      const MsName name = inst->imm.tag == MI_EXT ? c->m->externs.ptr[inst->imm.a].name : MS_NAME_EMPTY;
+    case MOP_Call: {
+      const MsName name = mir_call_ext(inst) ? c->m->externs.ptr[inst->imm.a].name : MS_NAME_EMPTY;
       return name != MS_NAME_EMPTY && (name == c->pause_name || name == c->resume_name);
     }
     default: return false;

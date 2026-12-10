@@ -43,7 +43,7 @@ static MirValue add_ptr_add(LowerCx *cx, MirFunc *func, MirInstList *out, MirVal
   return add_bin(cx, func, out, MOP_PtrAdd, base, add(cx, func, out, MOP_IConst, NULL, 0, mir_imm_int(off), MIR_INT, loc),
                  mir_imm_none(), MIR_PTR, loc);
 }
-static void to_call_rt(MirInst *inst, uint32_t ext) { inst->op = MOP_CallRt; inst->imm = mir_imm_ext(ext); }
+static void to_call_rt(MirInst *inst, uint32_t ext) { inst->op = MOP_Call; inst->imm = mir_imm_ext(ext); }
 static void to_call(MirInst *inst, uint32_t func) { inst->op = MOP_Call; inst->imm = mir_imm_func(func); }
 static void commit_block(MirBlockData *block, MirInstList *out, bool changed) {
   if (changed) mir_block_set_insts(block, out); else mir_inst_list_free(out);
@@ -97,7 +97,7 @@ static bool hold_array_fields(LowerCx *cx, MirFunc *func, MirInstList *out, MirI
       block = add(cx, func, out, MOP_TypeGet, inst->args, 1, inst->imm, array, inst->loc);
     } else {
       const MirTy int_p = MIR_INT;
-      block = add(cx, func, out, MOP_CallRt, &size, 1, mir_imm_ext(rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR)), array, inst->loc);
+      block = add(cx, func, out, MOP_Call, &size, 1, mir_imm_ext(rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR)), array, inst->loc);
     }
     const MirValue copy[3] = {block, inst->args[a], size};
     (void)add(cx, func, out, MOP_MemCopy, copy, 3, mir_imm_none(), MIR_NONE, inst->loc);
@@ -362,7 +362,7 @@ static void lower_closures(LowerCx *cx, MirFunc *func) {
         const MirValue sz = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_INT, loc);
         const MirTy int_p = MIR_INT;
         const uint32_t alloc_id = rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR);
-        obj = add(cx, func, &out, MOP_CallRt, &sz, 1, mir_imm_ext(alloc_id), MIR_PTR, loc);
+        obj = add(cx, func, &out, MOP_Call, &sz, 1, mir_imm_ext(alloc_id), MIR_PTR, loc);
       }
       for (uint32_t h = 0; h < 3; h++) {
         const MirValue fn_addr = add(cx, func, &out, MOP_FuncAddr, NULL, 0, mir_imm_func(header[h]), MIR_PTR, loc);
@@ -508,7 +508,7 @@ bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, M
         const MirLoc loc = b->insts.len > 0 ? b->insts.ptr[0].loc : b->term_loc;
         const MirValue count = mir_new_value(func, MIR_INT), done = mir_new_value(func, MIR_VOID);
         const MirInst c = mir_inst(MOP_IConst, mir_imm_int((int64_t)b->insts.len + 1), count, loc, mir_args_copy(module, NULL, 0), 0);
-        const MirInst call = mir_inst(MOP_CallRt, mir_imm_ext(add_rt), done, loc, mir_args_copy(module, &count, 1), 1);
+        const MirInst call = mir_inst(MOP_Call, mir_imm_ext(add_rt), done, loc, mir_args_copy(module, &count, 1), 1);
         const uint32_t at = block == 0 ? mir_entry_insert_at(func) : 0;
         mir_block_insert(b, at, &call);
         mir_block_insert(b, at, &c);

@@ -107,7 +107,7 @@ static void rl_slots(RgLen *c) {
       for (uint32_t n = 0; n < i->nargs; n++) {
         const MirValue a = i->args[n];
         if (!mir_bits_test(&c->candidates, a) || (rl_whole_access(i) && n == 0)) continue;
-        if (!(i->op == MOP_Call && returns && rl_last_read(b, ii, a))) mir_bits_set(&c->escaped, a);
+        if (!(mir_call_fn(i) && returns && rl_last_read(b, ii, a))) mir_bits_set(&c->escaped, a);
       }
     }
     if (rg_term_has_val(&b->term) && mir_bits_test(&c->candidates, b->term.value)) {

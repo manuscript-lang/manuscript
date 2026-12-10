@@ -447,7 +447,7 @@ static MirValue call_operation(LowerFn *fn, const MsExpr *expr, const MsCall *ca
   const uint32_t index = fn_operation_index(fn, fn_call_callee(expr), call->callee.index);
   const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[data->id];
   const MirTy declared = index < iface->nmethods ? iface->methods[index].ret : ret;
-  const MirValue result = fn_emit(fn, MOP_CallMethod, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = data->id, .b = index}, declared);
+  const MirValue result = fn_emit(fn, MOP_Call, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = data->id, .b = index}, declared);
   return declared == ret ? result : fn_view_as_plain(fn, result, ret);
 }
 

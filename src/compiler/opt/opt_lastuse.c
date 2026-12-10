@@ -285,9 +285,9 @@ static void lu_family_call(LuCtx *x, LuFamily *fam, const MirInst *i) {
   }
   MirMode mode = MM_MOVE;
   const bool has_mode = mir_result_mode(m, f, i, &mode);
-  const bool borrowed = (has_mode && mode == MM_BORROW && (i->op == MOP_Call || i->op == MOP_CallMethod)) ||
+  const bool borrowed = (has_mode && mode == MM_BORROW && (mir_call_fn(i) || mir_call_method(i))) ||
                         mir_result_views(m, f, i);
-  if (((i->op == MOP_CallRt && !fresh) || borrowed) && i->res != MIR_NONE &&
+  if (((mir_call_ext(i) && !fresh) || borrowed) && i->res != MIR_NONE &&
       !lu_is_scalar(m, f->values.ptr[i->res])) {
     lu_add(x, fam, i->res);
   }

@@ -143,8 +143,11 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
       const MirInst *inst = &blk->insts.ptr[ii];
       sparse_mark(&sc->ref_file, inst->loc.file, gen);
       switch ((MirOp)inst->op) {
-      case MOP_Call: case MOP_FuncAddr: sparse_mark(&sc->ref_fn, inst->imm.a, gen); break;
-      case MOP_CallRt: sparse_mark(&sc->ref_ext, inst->imm.a, gen); break;
+      case MOP_Call:
+        if (mir_call_fn(inst)) sparse_mark(&sc->ref_fn, inst->imm.a, gen);
+        else if (mir_call_ext(inst)) sparse_mark(&sc->ref_ext, inst->imm.a, gen);
+        break;
+      case MOP_FuncAddr: sparse_mark(&sc->ref_fn, inst->imm.a, gen); break;
       case MOP_StrLit: mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen); break;
       case MOP_BytesLit: mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen); break;
       case MOP_ConstView: mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
