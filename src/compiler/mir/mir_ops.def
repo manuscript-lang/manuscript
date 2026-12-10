@@ -2,30 +2,13 @@
 MIR_OP(Const, "const", 1, 0) /* imm: MI_INT an integer or null, MI_FLOAT a float (its bits), MI_BOOL a bool, MI_NONE the void value */
 MIR_OP(Lit, "lit", 1, 0) /* imm: MI_STR a string literal, MI_INT a bytes literal (the blob index) */
 MIR_OP(Undef, "undef", 1, 0)
-MIR_OP(IAdd, "iadd", 1, 0)
-MIR_OP(ISub, "isub", 1, 0)
-MIR_OP(IMul, "imul", 1, 0)
 MIR_OP(FaultSite, "fault.site", 1, MIR_E_FAULTS)
-MIR_OP(IAddChk, "iadd.chk", 1, MIR_E_FAULTS)
-MIR_OP(ISubChk, "isub.chk", 1, MIR_E_FAULTS)
-MIR_OP(IMulChk, "imul.chk", 1, MIR_E_FAULTS)
-MIR_OP(UAddChk, "uadd.chk", 1, MIR_E_FAULTS)
-MIR_OP(USubChk, "usub.chk", 1, MIR_E_FAULTS)
-MIR_OP(UMulChk, "umul.chk", 1, MIR_E_FAULTS)
-MIR_OP(SDivChk, "sdiv.chk", 1, MIR_E_FAULTS)
-MIR_OP(SRemChk, "srem.chk", 1, MIR_E_FAULTS)
-MIR_OP(UDivChk, "udiv.chk", 1, MIR_E_FAULTS)
-MIR_OP(URemChk, "urem.chk", 1, MIR_E_FAULTS)
-MIR_OP(SDiv, "sdiv", 1, 0)
-MIR_OP(SRem, "srem", 1, 0)
+MIR_OP(IBin, "ibin", 1, 0) /* imm: a MirIBin; `a`, `b` of one integer type (And, Or, Xor also bools): wrapping add, sub, mul, bit logic, high half of the unsigned product, and division and remainder whose operands the pass has proven safe */
+MIR_OP(IBinChk, "ibin.chk", 1, MIR_E_FAULTS) /* imm: a MirIChk; `a`, `b` of one integer type: faults on signed or unsigned overflow, division by zero or INT_MIN / -1 */
 MIR_OP(NarrowChk, "narrow.chk", 1, MIR_E_FAULTS)
 MIR_OP(BoundsChk, "bounds.chk", 1, MIR_E_FAULTS) /* `index`, `length`: faults unless 0 <= index < length; yields the index */
 MIR_OP(Conv, "conv", 1, 0)
-MIR_OP(And, "and", 1, 0)
-MIR_OP(Or, "or", 1, 0)
-MIR_OP(Xor, "xor", 1, 0)
 MIR_OP(Shift, "shift", 1, 0) /* imm: a MirShift; `value`, `count`: Int shifts and rotates, the count taken modulo 64 */
-MIR_OP(UMulHi, "umulhi", 1, 0)
 MIR_OP(Not, "not", 1, 0)
 MIR_OP(ICmp, "icmp", 1, 0)
 MIR_OP(FCmp, "fcmp", 1, 0)

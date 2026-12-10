@@ -106,7 +106,11 @@ typedef enum MirOp {
 #define MIR_OP(id, name, res, fx) MOP_##id,
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
-  MOP_COUNT
+  MOP_COUNT,
+  /* Names for the members of the `ibin` and `ibin.chk` families. They are never stored in an instruction: `mir_inst` and
+   * `mir_set_op` split each into its op and kind, and `mir_key` joins them back for a `switch` or comparison. */
+  MOP_IAdd = MOP_COUNT, MOP_ISub, MOP_IMul, MOP_And, MOP_Or, MOP_Xor, MOP_UMulHi, MOP_SDiv, MOP_SRem,
+  MOP_IAddChk, MOP_ISubChk, MOP_IMulChk, MOP_UAddChk, MOP_USubChk, MOP_UMulChk, MOP_SDivChk, MOP_SRemChk, MOP_UDivChk, MOP_URemChk
 } MirOp;
 
 typedef struct MirOpInfo {
@@ -121,9 +125,7 @@ extern const MirOpInfo mir_op_info[MOP_COUNT];
  * `fault.site` instruction. */
 static inline bool mir_op_has_fault_site(MirOp op) {
   switch (op) {
-  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
-  case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
-  case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk:
+  case MOP_IBinChk:
   case MOP_NarrowChk: case MOP_BoundsChk:
   case MOP_ListGet: case MOP_ListAddr:
     return true;
@@ -206,6 +208,11 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
 #define MIR_CAST_LIST(X) \
   X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
 #define MIR_WORD_LIST(X) X(LEN, "len") X(CAP, "cap") X(DATA, "data") X(TABLE, "table")
+#define MIR_IBIN_LIST(X) \
+  X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(AND, "and") X(OR, "or") X(XOR, "xor") X(UMULHI, "umulhi") X(SDIV, "sdiv") X(SREM, "srem")
+#define MIR_ICHK_LIST(X) \
+  X(IADD, "iadd") X(ISUB, "isub") X(IMUL, "imul") X(UADD, "uadd") X(USUB, "usub") X(UMUL, "umul") X(SDIV, "sdiv") X(SREM, "srem") \
+  X(UDIV, "udiv") X(UREM, "urem")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
@@ -237,6 +244,18 @@ typedef enum MirWord {
 #undef X
   MWD_COUNT
 } MirWord;
+typedef enum MirIBin {
+#define X(id, name) MIB_##id,
+  MIR_IBIN_LIST(X)
+#undef X
+  MIB_COUNT
+} MirIBin;
+typedef enum MirIChk {
+#define X(id, name) MIC_##id,
+  MIR_ICHK_LIST(X)
+#undef X
+  MIC_COUNT
+} MirIChk;
 typedef enum MirBitCount {
 #define X(id, name) MBC_##id,
   MIR_BITCOUNT_LIST(X)
@@ -244,7 +263,7 @@ typedef enum MirBitCount {
   MBC_COUNT
 } MirBitCount;
 
-/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf) heads. */
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk) heads. */
 bool mir_kind_valid(MirOp op, uint32_t kind);
 /* The text name of member `kind` of `op`'s family. */
 const char *mir_kind_name(MirOp op, uint32_t kind);
@@ -315,6 +334,24 @@ MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
 
 /* A `call` names its callee by its immediate: a function (MI_FUNC), a runtime function (MI_EXT), an interface
  * method (MI_METHOD), or nothing, in which case the first operand is the function value. */
+/* The op of `inst` with its family member folded in: the family names above (MOP_IAdd, MOP_UDivChk, ...) for the
+ * integer arithmetic families, the op otherwise. Switch on it and compare it to see which operation an instruction is. */
+static inline MirOp mir_key(const MirInst *inst) {
+  return inst->op == MOP_IBin ? (MirOp)(MOP_IAdd + inst->imm.a) : inst->op == MOP_IBinChk ? (MirOp)(MOP_IAddChk + inst->imm.a) : (MirOp)inst->op;
+}
+/* Whether `op` names a member of the `ibin` or `ibin.chk` family. */
+static inline bool mir_op_is_arith(MirOp op) { return op >= MOP_IAdd; }
+/* The effects of the operation `key` names (`mir_key`'s result, or a family name). */
+static inline uint32_t mir_key_effects(MirOp key) {
+  return key >= MOP_IAddChk ? MIR_E_FAULTS : key >= MOP_IAdd ? 0u : (uint32_t)mir_op_info[key].effects;
+}
+/* Set `inst` to `op`: a family name becomes its op and kind (the immediate is replaced), any other op keeps `imm`. */
+static inline void mir_set_op(MirInst *inst, MirOp op, MirImm imm) {
+  if (op >= MOP_IAddChk) { inst->op = MOP_IBinChk; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAddChk)}; }
+  else if (op >= MOP_IAdd) { inst->op = MOP_IBin; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAdd)}; }
+  else inst->op = (uint8_t)op;
+  inst->imm = imm;
+}
 static inline bool mir_call_fn(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_FUNC; }
 static inline bool mir_call_ext(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_EXT; }
 static inline bool mir_call_method(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_METHOD; }

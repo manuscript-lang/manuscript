@@ -365,7 +365,7 @@ void mir_narrow_range(const MirModule *module, MirTy from, MirTy to, int64_t *lo
 
 bool mir_sized_result_range(const MirModule *module, const MirFunc *func, const MirInst *inst, int64_t *lo,
                             int64_t *hi) {
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_UAddChk:
   case MOP_USubChk: case MOP_UMulChk: case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk: break;
   default: return false;

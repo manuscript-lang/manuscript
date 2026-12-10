@@ -43,9 +43,9 @@ static void rg_sum_range(MirOp op, RgItv x, RgItv y, RgWide *lo, RgWide *hi) {
 static bool rg_eval_add_sub_mul(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
-  const bool checked = inst->op == MOP_IAddChk || inst->op == MOP_ISubChk || inst->op == MOP_IMulChk;
+  const bool checked = mir_key(inst) == MOP_IAddChk || mir_key(inst) == MOP_ISubChk || mir_key(inst) == MOP_IMulChk;
   RgWide lo, hi;
-  rg_sum_range((MirOp)inst->op, x, y, &lo, &hi);
+  rg_sum_range(mir_key(inst), x, y, &lo, &hi);
   *out = rg_wrapped(checked || rg_is_exact(fa->f, inst->res), lo, hi);
   return true;
 }
@@ -53,7 +53,7 @@ static bool rg_eval_add_sub_mul(const RgFa *fa, const MirInst *inst, const RgEnv
 static bool rg_eval_unsigned(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
-  if (inst->op == MOP_USubChk && x.lo >= 0) {
+  if (mir_key(inst) == MOP_USubChk && x.lo >= 0) {
     /* A subtraction that does not fault never exceeds its minuend, whatever the subtrahend is. */
     const RgWide lo = y.lo >= 0 ? (RgWide)x.lo - y.hi : 0;
     *out = (RgItv){(int64_t)(lo > 0 ? lo : 0), x.hi};
@@ -61,7 +61,7 @@ static bool rg_eval_unsigned(const RgFa *fa, const MirInst *inst, const RgEnv *e
   }
   if (x.lo < 0 || y.lo < 0) { *out = RG_TOP; return true; }
   RgWide lo, hi;
-  rg_sum_range((MirOp)inst->op, x, y, &lo, &hi);
+  rg_sum_range(mir_key(inst), x, y, &lo, &hi);
   *out = rg_exact_itv(lo, hi);
   return true;
 }
@@ -73,7 +73,7 @@ static bool rg_eval_udiv(const RgFa *fa, const MirInst *inst, const RgEnv *env, 
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   if (y.lo < 1) return true;
   const bool nonneg = x.lo >= 0;
-  if (inst->op == MOP_URemChk) *out = (RgItv){0, nonneg && x.hi < y.hi - 1 ? x.hi : y.hi - 1};
+  if (mir_key(inst) == MOP_URemChk) *out = (RgItv){0, nonneg && x.hi < y.hi - 1 ? x.hi : y.hi - 1};
   else if (nonneg) *out = (RgItv){x.lo / y.hi, x.hi / y.lo};
   return true;
 }
@@ -81,7 +81,7 @@ static bool rg_eval_udiv(const RgFa *fa, const MirInst *inst, const RgEnv *env, 
 static bool rg_eval_div(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
-  if (inst->op == MOP_SDiv || inst->op == MOP_SDivChk) {
+  if (mir_key(inst) == MOP_SDiv || mir_key(inst) == MOP_SDivChk) {
     RgWide lo, hi;
     if (y.lo > 0 || y.hi < 0) { rg_corners(RG_DIV, x, y, &lo, &hi); *out = rg_clamp(lo, hi); }
     else *out = RG_TOP;
@@ -104,13 +104,13 @@ static bool rg_eval_bool_logic(const RgFa *fa, const MirInst *inst, const RgEnv 
   }
   const bool points = rg_is_point(x) && rg_is_point(y);
   *out = RG_BOOL;
-  if (inst->op == MOP_And) {
+  if (mir_key(inst) == MOP_And) {
     if (points) *out = rg_point(x.lo & y.lo);
     else if (x.hi == 0 || y.hi == 0) *out = rg_point(0);
-  } else if (inst->op == MOP_Or) {
+  } else if (mir_key(inst) == MOP_Or) {
     if (points) *out = rg_point(x.lo | y.lo);
     else if (x.lo == 1 || y.lo == 1) *out = rg_point(1);
-  } else if (inst->op == MOP_Xor) {
+  } else if (mir_key(inst) == MOP_Xor) {
     if (points) *out = rg_point(x.lo ^ y.lo);
   } else if (rg_is_point(x)) {
     *out = rg_point(1 - x.lo);
@@ -122,7 +122,7 @@ static bool rg_eval_int_bits(const RgFa *fa, const MirInst *inst, const RgEnv *e
   RgItv x, y;
   if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   *out = RG_TOP;
-  if (inst->op == MOP_And) {
+  if (mir_key(inst) == MOP_And) {
     if (x.lo >= 0 && y.lo >= 0) *out = (RgItv){0, x.hi < y.hi ? x.hi : y.hi};
     else if (x.lo >= 0) *out = (RgItv){0, x.hi};
     else if (y.lo >= 0) *out = (RgItv){0, y.hi};
@@ -206,7 +206,7 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
   const RgItv top = rg_type_top(ty), len = {0, (int64_t)1 << RGE_LEN_MAX_SHIFT};
   int64_t n = 0;
   RgItv c, x, y, r;
-  switch ((MirOp)inst->op) {
+  switch (mir_key(inst)) {
   case MOP_Const:
     *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top;
     return true;
@@ -337,8 +337,8 @@ static bool rg_prune_reach(const RgFa *fa, MirValue v, uint32_t pos) {
   if (rg_prune_live(fa, v, pos)) return true;
   const MirInst *d = rg_def_inst(fa, v);
   int64_t c = 0;
-  return d != NULL && (d->op == MOP_IAdd || d->op == MOP_IAddChk || d->op == MOP_ISub ||
-                       d->op == MOP_ISubChk) &&
+  return d != NULL && (mir_key(d) == MOP_IAdd || mir_key(d) == MOP_IAddChk || mir_key(d) == MOP_ISub ||
+                       mir_key(d) == MOP_ISubChk) &&
          rg_constant(fa, d->args[1], &c) && rg_prune_live(fa, d->args[0], pos);
 }
 
@@ -472,13 +472,13 @@ static void rg_refine_select(RgFa *fa, MirValue v, MirCc cc, int64_t k, bool tru
 
 static bool rg_narrow_step(const RgFa *fa, MirValue *v, RgWide *lo, RgWide *hi, RgEnv *env) {
   const MirInst *i = rg_def_inst(fa, *v);
-  if (i == NULL || (i->op != MOP_IAddChk && i->op != MOP_ISubChk)) return false;
+  if (i == NULL || (mir_key(i) != MOP_IAddChk && mir_key(i) != MOP_ISubChk)) return false;
   int64_t k0 = 0, k1 = 0;
   const bool c0 = rg_constant(fa, i->args[0], &k0), c1 = rg_constant(fa, i->args[1], &k1);
   if (c0 == c1) return false;
   MirValue p = c1 ? i->args[0] : i->args[1];
   RgWide plo = *lo + k1, phi = *hi + k1;
-  if (i->op == MOP_IAddChk) { plo = *lo - (c1 ? k1 : k0); phi = *hi - (c1 ? k1 : k0); }
+  if (mir_key(i) == MOP_IAddChk) { plo = *lo - (c1 ? k1 : k0); phi = *hi - (c1 ? k1 : k0); }
   else if (!c1) { plo = (RgWide)k0 - *hi; phi = (RgWide)k0 - *lo; }
   rg_env_narrow(env, p, plo, phi);
   *v = p; *lo = plo; *hi = phi;
@@ -561,7 +561,7 @@ void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
     }
   } else if (inst->op == MOP_Not) {
     rg_refine_cond(fa, inst->args[0], !truth, env);
-  } else if ((inst->op == MOP_And && truth) || (inst->op == MOP_Or && !truth)) {
+  } else if ((mir_key(inst) == MOP_And && truth) || (mir_key(inst) == MOP_Or && !truth)) {
     rg_refine_cond(fa, inst->args[0], truth, env);
     rg_refine_cond(fa, inst->args[1], truth, env);
   }
@@ -599,14 +599,14 @@ static bool rg_unsigned_le(const RgFa *fa, MirValue lo, MirValue hi, const RgEnv
 
 static void rg_edit_arith(const RgSite *s, bool is_signed) {
   RgItv x, y;
-  if (s->inst->op == MOP_USubChk && rg_unsigned_le(s->fa, s->inst->args[1], s->inst->args[0], s->env)) {
+  if (mir_key(s->inst) == MOP_USubChk && rg_unsigned_le(s->fa, s->inst->args[1], s->inst->args[0], s->env)) {
     rg_edit_op(s, MOP_ISub);
     return;
   }
   if (!rg_get(s->fa, s->inst->args[0], s->env, &x) || !rg_get(s->fa, s->inst->args[1], s->env, &y)) return;
   if (!is_signed && (x.lo < 0 || y.lo < 0)) return;
   RgWide lo, hi;
-  const MirOp raw = (MirOp)s->inst->op;
+  const MirOp raw = mir_key(s->inst);
   rg_sum_range(raw, x, y, &lo, &hi);
   const bool safe = raw == MOP_USubChk ? x.lo >= y.hi
                     : (rg_fits(lo, hi) || (is_signed && rg_flat_index_fits(s->fa, s->inst, s->bi, s->ii, s->env)));
@@ -620,7 +620,7 @@ static void rg_edit_arith(const RgSite *s, bool is_signed) {
 static void rg_edit_inst(const RgSite *s) {
   RgItv x, y;
   int64_t n = 0;
-  switch ((MirOp)s->inst->op) {
+  switch (mir_key(s->inst)) {
   case MOP_Leaf:
     if (mir_word_is(s->inst, MWD_LEN) && rg_list_length(s->fa, s->inst->args[0], &n)) {
       rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_INT, .block = s->bi, .index = s->ii, .value = n});
@@ -631,7 +631,7 @@ static void rg_edit_inst(const RgSite *s) {
   case MOP_SDivChk: case MOP_SRemChk:
     if (rg_get(s->fa, s->inst->args[0], s->env, &x) && rg_get(s->fa, s->inst->args[1], s->env, &y) &&
         (y.lo > 0 || y.hi < 0) && (!(y.lo <= -1 && -1 <= y.hi) || x.lo > INT64_MIN)) {
-      rg_edit_op(s, s->inst->op == MOP_SDivChk ? MOP_SDiv : MOP_SRem);
+      rg_edit_op(s, mir_key(s->inst) == MOP_SDivChk ? MOP_SDiv : MOP_SRem);
     }
     break;
   case MOP_ListGet: case MOP_ListAddr:

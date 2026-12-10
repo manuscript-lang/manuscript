@@ -325,10 +325,10 @@ bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimiz
 
 /* A division whose divisor is a constant other than 0 (and -1 for signed) cannot fault; the back end folds the check. */
 static bool divisor_constant_safe(const MirFunc *func, const MirInst *inst) {
-  if (inst->op != MOP_UDivChk && inst->op != MOP_URemChk && inst->op != MOP_SDivChk && inst->op != MOP_SRemChk) {
+  if (mir_key(inst) != MOP_UDivChk && mir_key(inst) != MOP_URemChk && mir_key(inst) != MOP_SDivChk && mir_key(inst) != MOP_SRemChk) {
     return false;
   }
-  const bool is_signed = inst->op == MOP_SDivChk || inst->op == MOP_SRemChk;
+  const bool is_signed = mir_key(inst) == MOP_SDivChk || mir_key(inst) == MOP_SRemChk;
   for (size_t b = 0; b < func->blocks.len; b++) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {

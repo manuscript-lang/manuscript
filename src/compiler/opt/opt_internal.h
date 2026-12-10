@@ -62,7 +62,7 @@ bool **opt_dead_flags(MsArena *arena, const MirFunc *f);
 void opt_sweep_dead(MirFunc *f, bool *const *dead, MsArena *arena);
 
 bool opt_imm_eq(const MirImm *a, const MirImm *b);
-bool opt_op_commutative(uint8_t op, const MirImm *imm);
+bool opt_op_commutative(const MirInst *inst);
 MirTarget opt_target_clone(MirModule *m, const MirTarget *t);
 bool opt_target_eq(const MirTarget *a, const MirTarget *b);
 void opt_term_set_br(MirTerm *t, MirTarget target);

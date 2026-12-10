@@ -56,7 +56,7 @@ b1(%8: int):
   br_if %9, b2(), b8() !0:5:5
 b2():
   %10: int = const 251 !0:6:9
-  %11: int = srem %8, %10 !0:6:9
+  %11: int = ibin.srem %8, %10 !0:6:9
   %12: opt<uint8> = cast.inarrow.opt %11 !0:6:31
   %13: int = alt.tag %12 !0:6:31
   %14: bool = icmp.ne %13, %4 !0:6:31
@@ -80,7 +80,7 @@ b6():
   %25: bytes = undef !0:6:13
   ret %25 !0:6:13
 b7():
-  %26: int = iadd %8, %5 !0:5:5
+  %26: int = ibin.add %8, %5 !0:5:5
   br b1(%26) !0:5:5
 b8():
   %27: bytes = take bytes %3 !0:8:5
@@ -158,7 +158,7 @@ b2():
   %13: int = const 8
   %14: ptr = ptr.add %0, %13
   %15: int = const 1
-  %16: int = iadd %5, %15
+  %16: int = ibin.add %5, %15
   store %14, %16
   ret
 }

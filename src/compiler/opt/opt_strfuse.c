@@ -526,7 +526,7 @@ static bool pr_counted(PrCtx *c, MirBlock header, MirBlock latch, PrLoop *loop) 
     return false;
   }
   const MirInst *step = c->def[lt->a.args[ci]];
-  return step != NULL && (step->op == MOP_IAdd || step->op == MOP_IAddChk) && step->nargs == 2 &&
+  return step != NULL && (mir_key(step) == MOP_IAdd || mir_key(step) == MOP_IAddChk) && step->nargs == 2 &&
          ((step->args[0] == loop->counter && pr_is_const(c, step->args[1], 1)) ||
           (step->args[1] == loop->counter && pr_is_const(c, step->args[0], 1)));
 }
