@@ -328,6 +328,12 @@ static inline bool mir_release_alt(const MirInst *inst) { return inst->op == MOP
 static inline bool mir_word_is(const MirInst *inst, MirWord kind) {
   return inst->op == MOP_Leaf && inst->imm.tag == MI_KIND && inst->imm.a == kind;
 }
+static inline bool mir_lit_str(const MirInst *inst) { return inst->op == MOP_Lit && inst->imm.tag == MI_STR; }
+static inline bool mir_lit_bytes(const MirInst *inst) { return inst->op == MOP_Lit && inst->imm.tag == MI_INT; }
+typedef enum MirScopeOp { MSO_BEGIN, MSO_OWN, MSO_END } MirScopeOp;
+static inline bool mir_is_scope_op(const MirInst *inst, MirScopeOp kind) {
+  return inst->op == MOP_Scope && inst->imm.i == kind;
+}
 static inline bool mir_is_scope_mark(const MirInst *inst, MirScopeMark kind) {
   return inst->op == MOP_ScopeMark && inst->imm.i == (int64_t)kind;
 }

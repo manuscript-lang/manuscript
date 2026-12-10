@@ -356,7 +356,15 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
   }
   /* Canonicalize op-specific global indices (data symbols, glue targets, blobs, strings). */
   switch ((MirOp)inst->op) {
-  case MOP_BytesLit: {
+  case MOP_Lit: {
+    if (mir_lit_str(inst)) {
+      const uint32_t id = inst->imm.a;
+      hash_span(h->ctx, ms_names_span(&h->module->strings, id));
+      if (id < h->data->strings.len) {
+        hash_data_sym_id_canon(h, h->data->strings.ptr[id]);
+      }
+      return;
+    }
     const uint32_t id = (uint32_t)inst->imm.i;
     if (id < h->module->blobs.len) {
       hash_span(h->ctx, h->module->blobs.ptr[id]);
@@ -392,14 +400,6 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     hash_ty_canon(h, (MirTy)inst->imm.a);
     hash_mir_ref_canon(h, mir_data_shape(h->data, (MirTy)inst->imm.a));
     return;
-  case MOP_StrLit: {
-    const uint32_t id = inst->imm.a;
-    hash_span(h->ctx, ms_names_span(&h->module->strings, id));
-    if (id < h->data->strings.len) {
-      hash_data_sym_id_canon(h, h->data->strings.ptr[id]);
-    }
-    return;
-  }
   default:
     break;
   }

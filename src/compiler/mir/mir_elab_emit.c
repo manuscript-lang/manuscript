@@ -511,23 +511,23 @@ static bool emit_marker(ElEm *em, uint32_t *cur, ElState *state, const MirInst *
     if (em_flag_of(&em->ckeys, value, &key)) (void)mh_put(cx->ma, &em->flags, key, em_bconst(em, *cur, !refill && inst->imm.i == MSM_CLOSE));
     return true;
   }
-  case MOP_ScopeBegin: return true;
-  case MOP_ScopeOwn: {
+  case MOP_Scope: {
+    if (mir_is_scope_op(inst, MSO_BEGIN)) return true;
+    if (mir_is_scope_op(inst, MSO_END)) {
+      MirValue first = MIR_NONE;
+      if (!cleanup_scope(em, cur, state, inst->imm.a, &first, MIR_NONE)) return false;
+      if (first == MIR_NONE) return true;
+      const MirBlock err = em_new_block(em), after = em_new_block(em);
+      em_drop_owned(em, after, first);
+      em_condbr(em, *cur, em_is_error(em, *cur, first), err, after);
+      if (!error_edge(em, err, state, inst->imm.a, first)) return false;
+      *cur = after;
+      return true;
+    }
     const bool had = el_get(state, value, &was);
     if (!el_apply(cx, state, inst)) return false;
     if (el_is_slot_owner(cx, value)) { em_set_held(em, *cur, value); if (had && was == EL_MOVED) return true; }
     if (em_flag_of(&em->ckeys, value, &key)) (void)mh_put(cx->ma, &em->flags, key, em_bconst(em, *cur, false));
-    return true;
-  }
-  case MOP_ScopeEnd: {
-    MirValue first = MIR_NONE;
-    if (!cleanup_scope(em, cur, state, inst->imm.a, &first, MIR_NONE)) return false;
-    if (first == MIR_NONE) return true;
-    const MirBlock err = em_new_block(em), after = em_new_block(em);
-    em_drop_owned(em, after, first);
-    em_condbr(em, *cur, em_is_error(em, *cur, first), err, after);
-    if (!error_edge(em, err, state, inst->imm.a, first)) return false;
-    *cur = after;
     return true;
   }
   default: *done = false; return true;
@@ -600,7 +600,7 @@ static bool emit_block(ElEm *em, uint32_t block, const ElState *entry, const ElF
   }
   size_t last_end = old.insts.len;
   for (size_t i = old.insts.len; i-- > first && last_end == old.insts.len;) {
-    last_end = old.insts.ptr[i].op == MOP_ScopeEnd ? i : last_end;
+    last_end = mir_is_scope_op(&old.insts.ptr[i], MSO_END) ? i : last_end;
   }
   ElTail tail;
   const bool shares = last_end < old.insts.len && el_exit_tail(em, &old, last_end, &tail);

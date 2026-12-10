@@ -386,10 +386,11 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;
-  case MOP_BytesLit:
+  case MOP_Lit:
   case MOP_ConstView: {
+    if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i;
-    const bool is_bytes = inst->op == MOP_BytesLit;
+    const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
     if (count == 0) {
       for (uint32_t l = 0; l < 3; l++) clx_set(cx, inst->res, l, clx_const(cx, 0));

@@ -9,8 +9,8 @@
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
   case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU: case MOP_ArrayGet:
-  case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
-  case MOP_BytesLit: case MOP_ConstView: case MOP_AltPlain:
+  case MOP_ClosureCap: case MOP_Load: case MOP_Lit:
+  case MOP_ConstView: case MOP_AltPlain:
     return true;
   case MOP_AltNew: return inst->nargs == 0; /* a case with no payload owns nothing */
   case MOP_Conv: return mir_ty_is_opt(module, mir_value_ty(func, inst->res));
@@ -492,11 +492,10 @@ bool mir_func_is_raw(const MirFunc *func, bool *closes) {
     const MirInstList *insts = &func->blocks.ptr[b].insts;
     for (size_t i = 0; i < insts->len; i++) {
       const MirOp op = (MirOp)insts->ptr[i].op;
-      if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd ||
-          op == MOP_ScopeMark) {
+      if (op == MOP_Scope || op == MOP_ScopeMark) {
         raw = true;
         if (closes == NULL) return true;
-        if (op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) *closes = true;
+        if (mir_is_scope_op(&insts->ptr[i], MSO_OWN) && insts->ptr[i].imm.b >= 2) *closes = true;
         if (*closes) return true;
       }
     }

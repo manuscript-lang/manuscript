@@ -1,7 +1,6 @@
 /* The MIR ops: id, text name, has a result, effects. The immediate each op takes is checked by the verifier's rule table (mir_verify_types.c). Family ops (fbin, fun, shift, bitcount, cast) name their member in a MI_KIND immediate. */
 MIR_OP(Const, "const", 1, 0) /* imm: MI_INT an integer or null, MI_FLOAT a float (its bits), MI_BOOL a bool, MI_NONE the void value */
-MIR_OP(StrLit, "str", 1, 0)
-MIR_OP(BytesLit, "bytes", 1, 0)
+MIR_OP(Lit, "lit", 1, 0) /* imm: MI_STR a string literal, MI_INT a bytes literal (the blob index) */
 MIR_OP(Undef, "undef", 1, 0)
 MIR_OP(IAdd, "iadd", 1, 0)
 MIR_OP(ISub, "isub", 1, 0)
@@ -98,7 +97,5 @@ MIR_OP(Shape, "shape", 1, 0)
 MIR_OP(FuncAddr, "func.addr", 1, 0)
 MIR_OP(DepthEnter, "depth.enter", 0, MIR_E_FAULTS|MIR_E_IO)
 MIR_OP(StackNear, "stack.near", 1, MIR_E_IO)
-MIR_OP(ScopeBegin, "scope.begin", 0, MIR_E_IO)
-MIR_OP(ScopeOwn, "scope.own", 0, MIR_E_IO)
-MIR_OP(ScopeEnd, "scope.end", 0, MIR_E_IO)
+MIR_OP(Scope, "scope", 0, MIR_E_IO) /* imm (SCOPE): `i` a MirScopeOp: begin scope `a` under parent `b`, own the operand in scope `a` (`b >= 2` closes it), or end scope `a` */
 MIR_OP(ScopeMark, "scope.mark", 0, MIR_E_IO) /* imm: a MirScopeMark; one operand */

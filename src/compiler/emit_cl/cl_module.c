@@ -214,7 +214,7 @@ bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
     clx_set(cx, inst->res, 0, clx_ref_address(cx, ref));
     return true;
   }
-  if (inst->op == MOP_StrLit) {
+  if (mir_lit_str(inst)) {
     bool is_static = false;
     uint64_t lo = 0, hi = 0;
     const uint32_t id = inst->imm.a;

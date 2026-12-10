@@ -27,7 +27,7 @@ b2():
   %3: int = leaf.len %1 !0:12:20
   drop %1 !0:12:20
   %4: uint64 = conv %3 !0:12:20
-  %5: str = str "\n" !0:12:20:1
+  %5: str = lit "\n" !0:12:20:1
   %6: str = clone %5 !0:12:20:1
   %7: void = call @print[UInt64] (%4, %6) !0:12:5
   drop %6 !0:12:5
@@ -42,7 +42,7 @@ b4():
 
 fn @fill(%0: int) -> bytes !0:0:0 {
 b0:
-  %1: bytes = bytes 0 !0:4:15
+  %1: bytes = lit 0 !0:4:15
   %2: bytes = clone %1 !0:4:15
   %3: ptr = slot bytes !0:4:15
   put %3, %2 !0:4:15
