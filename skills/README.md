@@ -7,9 +7,9 @@
 - [simplify](simplify/SKILL.md): remove duplicated behavior, unnecessary work, special cases, and layers.
 - [author-proposal](author-proposal/SKILL.md): structure, checked examples, and review flow for `design/proposals/`.
 - [documentation](documentation/SKILL.md): guides, generated API reference, Hugo book, and landing-page revamps.
-- [repository-maintenance](repository-maintenance/SKILL.md): packages, pins, CI, releases, and catalog upkeep.
-- [create-pr](create-pr/SKILL.md) / [create-issue](create-issue/SKILL.md) / [fix-issue](fix-issue/SKILL.md): PR, issue, and issue-to-close workflows.
-- [bug-bash](bug-bash/SKILL.md) / [perf-bash](perf-bash/SKILL.md) / [add-benchmark](add-benchmark/SKILL.md) / [ci-time](ci-time/SKILL.md): bug-bash, perf-bash, benchmarks, and 10-minute CI budget workflows.
+- [repository-maintenance](repository-maintenance/SKILL.md): packages, pins, CI and CI time, releases, and catalog upkeep.
+- [create-pr](create-pr/SKILL.md) / [fix-issue](fix-issue/SKILL.md): PR workflow; filing and fixing issues.
+- [bug-bash](bug-bash/SKILL.md) / [perf-bash](perf-bash/SKILL.md): bug and perf bashes, including adding a benchmark.
 
 ## Maintain the catalog
 

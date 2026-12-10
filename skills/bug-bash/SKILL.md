@@ -9,7 +9,7 @@ Scope is one area (type checker, formatter, a stdlib module, a backend). Read [m
 
 1. **List open work.** Search open issues and PRs for the area so nothing is duplicated.
 2. **Probe.** Write small `.ms` programs against current `main`, aimed at newer features and their boundaries (generics, interfaces, ownership, `?`, `T!`, `Clonable`, `Closeable`, cancellation). Check `ms` output, diagnostics, formatter round-trips, and native execution. Compare against the documented rule, not against what the implementation happens to do.
-3. **Triage each finding.** Wrong behavior or a misleading diagnostic: fix it. Design questions or large work: file an issue with [create-issue](../create-issue/SKILL.md), including the smallest repro. Do not guess at a language change; the user decides those.
+3. **Triage each finding.** Wrong behavior or a misleading diagnostic: fix it. Design questions or large work: file an issue with [fix-issue](../fix-issue/SKILL.md#filing-an-issue), including the smallest repro. Do not guess at a language change; the user decides those.
 4. **Fix with a regression test** at the layer that fails for the right reason ([wiki](../../design/wiki/testing-and-conformance/index.md)). A global change (for example how a type prints) can break frozen conformance fixtures: run `make conform` before pushing.
 5. **Check correctness against references.** Compare results with published test vectors or a reference library (Python is fine for answers, never for timings) on a Debug and a Release build. The same failure gives the same error kind on every platform (for example a missing program is ENOENT, a non-executable file EACCES).
 6. **Fix classes, not instances.** When the same kind of bug recurs, ask what is missing architecturally (one general mechanism, a generated check) and fix it once instead of patching each site. A new module gets a hardening pass: fuzz its decoders and parsers and fix what breaks.
@@ -23,13 +23,4 @@ Scope is one area (type checker, formatter, a stdlib module, a backend). Read [m
 - **Ship the fix.** Do not stop at findings: fix, test and merge, then probe again until a round finds nothing new.
 - **Consolidate.** When many sites need the same patch, the layering is wrong: merge the duplicated logic (for example place handling) into one place so the change stays small.
 
-## Standing rules
-
-Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md) and [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks) (root-cause fixes with regression tests, platform parity, auto-merged stacked PRs, `in progress` issue hygiene). Keep going until nothing new is found.
-
-## Areas
-
-Pick an area and probe it; this is a list of areas, not a status.
-
-- Stdlib, including against its docs; networking, file I/O and big programs; editor and LSP; docs and examples; packages and the build; Debug versus Release differences; compiler and move rules; lint autofixes; platform gaps and cross-compiling; cancel-cleanup leaks; compiler fuzzing; agent-facing diagnostics.
-- Startup time; the FFI and extern boundary; long-running servers (thread churn, parked-task unwind); LLVM on huge functions (#3928); incremental builds; package resolution at scale; unicode edge cases; numeric correctness.
+Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md) and [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks). Keep going until a round finds nothing new. Good areas: stdlib against its docs, networking and file I/O, LSP, packages and the build, Debug versus Release, move rules, lint autofixes, cancel-cleanup leaks, fuzzing, agent-facing diagnostics, long-running servers, the FFI boundary.

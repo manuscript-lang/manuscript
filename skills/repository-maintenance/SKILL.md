@@ -20,3 +20,7 @@ Use for cleanup, package moves, pins (`.node-version`, `.msversion`), CI/release
 - Run applicable Makefile checks: `make verify` is the fast gate; `make verify-full` adds `conform`, `removed-check`, `book-check`, and `dist-check`. Native input moves need `make dist-check`.
 - Report concrete check/publication evidence and limitations. Use [manuscript-change](../manuscript-change/SKILL.md#record-durable-lessons) for durable lessons, distinguishing current decisions from historical outcomes.
 - No merge queue: `main` may break briefly so PRs merge fast; a red `main` gets a fix thread at once. Split shared files by area so parallel PRs do not conflict, check in no scaffolding `.ms` files, and close Dependabot PRs. See [standing rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md).
+
+## CI time
+
+Read [the CI budget](../../design/wiki/repository/pull-request-ci-has-a-ten-minute-budget.md): two Linux jobs, each under 600 s. Measure from the latest PR run's step times and slowest-tests list, then profile one slow test. Remove redundant work (share a checker session, build once, cache setup, drop work another test covers) before shrinking an input. Keep IR verification on in PR CI, and never skip, shard or gate a test per platform or move it to `main` to meet the budget. Show before/after from CI runs and list every cut in the PR body with what it no longer covers.
