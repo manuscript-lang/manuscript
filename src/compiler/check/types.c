@@ -99,11 +99,7 @@ MsTy ms_ty_intern(MsTyTable *table, const MsTyDesc *desc) {
   if (desc->builtin == MS_BUILTIN_Ref && desc->arg_count == 1) {
     /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/places.c):
      * a borrow of one is the view itself. So is the type an invalid one stands for. */
-    const MsTyRow *of = ms_ty_row(table, desc->args[0]);
-    if (of->builtin == (uint8_t)MS_BUILTIN_Ref || of->builtin == (uint8_t)MS_BUILTIN_String || of->builtin == (uint8_t)MS_BUILTIN_Bytes ||
-        of->kind == (uint8_t)MS_TY_CONTRACT || of->kind == (uint8_t)MS_TY_INVALID || desc->args[0] == MS_TY_NONE) {
-      return desc->args[0];
-    }
+    if (ms_ty_ref_is_itself(table, desc->args[0])) return desc->args[0];
   }
   const MsName row = ms_names_intern(&table->keys, pack_key(table, desc));
   if (row == table->rows.len) add_row(table, desc);

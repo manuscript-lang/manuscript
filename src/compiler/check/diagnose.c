@@ -516,7 +516,7 @@ static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
     const MsMethodEntry *entry = &program->methods.ptr[i];
     MsTyList bound = {0};
     for (uint32_t at = 0; at < entry->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (ms_check_unify(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr) &&
+    if (ms_check_unify_receiver(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr) &&
         ms_check_bounds_satisfied(program, entry->variables.ptr, entry->shared, bound.ptr)) {
       ms_span_list_push(out, ms_names_span(program->names, entry->name));
     }
@@ -662,7 +662,7 @@ static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuil
     if (entry->name != name) continue;
     MsTyList bound = {0};
     for (uint32_t at = 0; at < entry->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (!ms_check_unify(types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr)) {
+    if (!ms_check_unify_receiver(types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr)) {
       ms_ty_list_free(&bound);
       continue;
     }

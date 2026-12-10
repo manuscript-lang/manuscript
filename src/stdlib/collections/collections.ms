@@ -895,3 +895,70 @@ import msrt_list_distinct, msrt_list_join_fast from "@std/internal/collections.m
 type RangeInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64
 // The built-in integer and float types: the element types `sum` adds.
 export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float | Float32
+
+// ---- a list of borrows ----
+// `List[&T]` holds borrows of values that something else owns (`map.values()`). It reads
+// like a `List[T]`. The operations below are the ones that build a new list or value:
+// those that keep elements keep the same borrows, and `clone()` copies the values.
+
+// Returns a list that owns a deep copy of each borrowed value.
+fn List[&T Clonable].clone() List[T] {
+	var out = List[T](reserve: self.length())
+	for item in self {
+		out.append(item.clone())
+	}
+	return out
+}
+
+// Adds the borrowed values from left to right, as `List[T].sum()` does.
+fn List[&T Numeric].sum() T {
+	var total T = 0
+	for x in self {
+		total += x
+	}
+	return total
+}
+
+// Returns the borrows for which `predicate` is true, in their original order. No value
+// is copied.
+fn hold List[&T].filter(predicate fn(T) Bool) List[&T] {
+	var out List[&T] = []
+	for item in self {
+		if predicate(item) { out.append(item) }
+	}
+	return out
+}
+
+// Returns the same borrows in reverse order. No value is copied.
+fn hold List[&T].reversed() List[&T] {
+	var out List[&T] = []
+	for item in self {
+		out.append(item)
+	}
+	out.reverse()
+	return out
+}
+
+// Returns the same borrows ordered by `compare`, stably. No value is copied.
+fn hold List[&T].sorted(compare fn(T, T) Int) List[&T] {
+	var out List[&T] = []
+	for item in self {
+		out.append(item)
+	}
+	out.sort((a, b) => compare(a, b))
+	return out
+}
+
+// Returns the same borrows in ascending natural order, stably. No value is copied.
+fn hold List[&T Comparable].sorted() List[&T] {
+	return self.sorted((a, b) => a.compare(b))
+}
+
+// Returns the borrow of the first of each group of equal values, in order.
+fn hold List[&T Equal].distinct() List[&T] {
+	var out List[&T] = []
+	for item in self {
+		if not out.contains(item) { out.append(item) }
+	}
+	return out
+}

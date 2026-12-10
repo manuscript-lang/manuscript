@@ -142,7 +142,7 @@ static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
 }
 
 static void mark_move(Uses *pass, const MsExpr *expr) {
-  if (expr == NULL) return;
+  if (expr == NULL || ms_facts_conversion_of(pass->facts, expr->id, MS_CONV_REF) != NULL) return; /* stored as a borrow: nothing moves */
   if (ms_own_is_try(expr)) {
     if (ms_own_is_name(expr->u.bin.left) && place_root(pass, expr->u.bin.left)) set_use(pass, expr->id, MS_USE_MOVE);
     return;

@@ -449,7 +449,9 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
       const uint32_t local = binding->local;
       /* An element that is a stored borrow: the name is the value at that address, which something else owns. */
       const MirTyData *held = fn_ty_data(fn, src.elem);
-      if (held->kind == MK_REF) {
+      const MsTyTable *checked = &fn->cx->program->types;
+      const MsTy written = ms_facts_type(fn->facts, stmt->id); /* a type parameter that stands for a borrow stays one */
+      if (held->kind == MK_REF && written != MS_TY_NONE && ms_ty_unref(checked, written) != written) {
         if (fn->local_owns != NULL && local < fn->nvars && fn_drops(fn, held->elem)) fn->local_owns[local] = 2;
         if (!fn_bind_address(fn, local, held->elem, item)) mir_b_def_var(&fn->b, fn_local(fn, local, held->elem), mir_b_load(&fn->b, item, held->elem));
       } else {

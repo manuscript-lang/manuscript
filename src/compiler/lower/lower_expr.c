@@ -774,6 +774,8 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
     if (value == MIR_NONE) return MIR_NONE;
     addr = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
   }
+  if (fn_val_ty(fn, addr) == to) return addr; /* a name bound to a stored borrow is that borrow */
+  if (fn_val_kind(fn, addr) == MK_REF) addr = mir_b_emit1(&fn->b, MOP_Conv, addr, mir_imm_none(), MIR_PTR);
   return mir_b_emit1(&fn->b, MOP_Conv, addr, mir_imm_none(), to);
 }
 

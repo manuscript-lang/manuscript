@@ -227,8 +227,24 @@ static bool shape_met(MsCheckProgram *program, MsTy receiver, MsTy contract) {
   return met;
 }
 
+/* Whether everything `contract` asks for only reads the value: it has operations, and none answers a new value of
+ * the implementing type. A borrow can do those through the value it borrows; it cannot make a value to borrow. */
+bool ms_check_contract_only_reads(MsCheckProgram *program, MsTy contract) {
+  const MsTyTable *types = &program->types;
+  if (ms_ty_kind(types, contract) != MS_TY_CONTRACT || ms_ty_is(types, contract, MS_BUILTIN_TypeSet)) return false;
+  const MsDef *def = contract_def(program, contract);
+  const MsTy own = program->symbols.ptr[def->symbol].ty;
+  for (size_t i = 0; i < def->operations.len; i++) {
+    const MsTy result = ms_ty_row(types, def->operations.ptr[i].ty)->result;
+    if (result != MS_TY_NONE && ms_ty_mentions(types, result, own)) return false;
+  }
+  return def->operations.len != 0;
+}
+
 bool ms_check_implements(MsCheckProgram *program, MsTy receiver, MsTy contract) {
   const MsTyTable *types = &program->types;
+  const MsTy held = ms_ty_unref(types, receiver);
+  if (held != receiver) return ms_check_contract_only_reads(program, contract) && ms_check_implements(program, held, contract);
   if (ms_ty_row(types, receiver)->id == ms_ty_row(types, contract)->id) return receiver == contract;
   const MsBuiltin b = ms_ty_builtin(types, contract);
   MsProperty prop = MS_PROPERTY_EQUAL;

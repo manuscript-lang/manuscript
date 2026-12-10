@@ -430,10 +430,20 @@ uint32_t fn_target_instance(LowerFn *fn, const MsExpr *expr, const MsCall *call,
 static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsExpr *callee = fn_call_callee(expr);
   if (callee->kind != MS_E_MEMBER || call->arg_count == 0) return fn_fail_val(fn, "an interface operation needs an interface receiver");
-  const MsTy receiver = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
+  const MsTyTable *types = &fn->cx->program->types;
+  const MsTy borrow = fn_subst(fn, fn_read_type(fn, callee->u.member.left)), receiver = ms_ty_unref(types, borrow);
   MsTy written[16] = {0};
   const uint32_t nwritten = expr->u.call.args.len < 16 ? (uint32_t)expr->u.call.args.len : 16;
-  for (uint32_t at = 0; at < nwritten; at++) written[at] = fn_subst(fn, fn_read_type(fn, expr->u.call.args.ptr[at].value));
+  for (uint32_t at = 0; at < nwritten; at++) written[at] = ms_ty_unref(types, fn_subst(fn, fn_read_type(fn, expr->u.call.args.ptr[at].value)));
+  MirValue read[LOWER_MAX_ARGS];
+  if (receiver != borrow && call->arg_count <= LOWER_MAX_ARGS) {
+    /* A type parameter that stands for a borrow: the operation is the borrowed value's, read through each borrow. */
+    for (uint32_t at = 0; at < call->arg_count; at++) {
+      const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, args[at]));
+      read[at] = d->kind == MK_REF ? mir_b_load(&fn->b, args[at], d->elem) : args[at];
+    }
+    args = read;
+  }
   const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, written, nwritten, fn_subst(fn, call->callee_ty), false);
   if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) {
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);

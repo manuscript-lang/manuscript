@@ -354,15 +354,17 @@ MS_NODISCARD static bool method_declaration(Parser *p, MsToken token, MsDecl **o
     return false;
   MsTypeParams bounds = {NULL, 0};
   MsTypeRefs args = {NULL, 0};
-  bool bounded = parse_kind(p) == MS_T_LBracket && parse_ahead(p, 1).kind == MS_T_Name &&
-                 (parse_ahead(p, 2).kind == MS_T_Name || parse_ahead(p, 2).kind == MS_T_Colon);
+  const size_t first = parse_kind(p) == MS_T_LBracket && parse_ahead(p, 1).kind == MS_T_Amp ? 2 : 1;
+  bool bounded = parse_kind(p) == MS_T_LBracket && parse_ahead(p, first).kind == MS_T_Name &&
+                 (parse_ahead(p, first + 1).kind == MS_T_Name || parse_ahead(p, first + 1).kind == MS_T_Colon);
   if (bounded) {
+    p->receiver_params = true;
     if (!parse_type_params(p, &bounds))
       return false;
     args.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, bounds.len ? bounds.len : 1);
     args.len = bounds.len;
     for (uint32_t i = 0; i < bounds.len; i++)
-      args.ptr[i] = parse_mk_named_type(p, bounds.ptr[i]->pos, bounds.ptr[i]->name, (MsTypeRefs){NULL, 0});
+      (args.ptr[i] = parse_mk_named_type(p, bounds.ptr[i]->pos, bounds.ptr[i]->name, (MsTypeRefs){NULL, 0}))->is_ref = bounds.ptr[i]->borrowed;
   } else if (parse_take(p, MS_T_LBracket) && !parse_type_args(p, &args)) {
     return false;
   }

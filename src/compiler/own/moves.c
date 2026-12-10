@@ -202,6 +202,7 @@ static bool variable_may_own(Moves *pass, MsTy ty) {
 
 static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
   uint32_t binding = 0;
+  if (ms_facts_conversion_of(pass->facts, value->id, MS_CONV_REF) != NULL) return; /* stored as a borrow: nothing is handed on */
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   const MsTy concrete = pass->instance && ty != MS_TY_NONE && ms_ty_has_variable(&pass->program->types, ty)
                             ? ms_ty_subst(&pass->program->types, ty, pass->subst_vars, pass->subst_args, pass->nsubst)

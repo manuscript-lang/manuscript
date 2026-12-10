@@ -25,6 +25,7 @@ typedef struct MsTypeParam {
   MsName name;
   MsTypeRefs bounds;
   MsTypeRef *def; /* default type argument, or NULL */
+  bool borrowed;  /* a method receiver's `[&T Bound]`: the receiver's argument is the borrow `&T` */
 } MsTypeParam;
 
 typedef MS_SLICE(MsParam *) MsParams;

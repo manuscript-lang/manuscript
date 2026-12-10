@@ -265,6 +265,14 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
       }
       continue;
     }
+    const MsTy declared = ms_ty_params(&cx->program->types, ms_facts_type(fn.facts, lambda.expr->id))[at - 1].ty;
+    if (fn_ty_data(&fn, ty)->kind == MK_REF && ms_ty_unref(&cx->program->types, declared) != declared) {
+      /* A parameter written as a borrow `&T`: its name reads the value behind it. */
+      const MirTy held = fn_ty_data(&fn, ty)->elem;
+      fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, held, MM_BORROW);
+      mir_b_def_var(&fn.b, fn.param_vars[at - 1], mir_b_load(&fn.b, values[at], held));
+      continue;
+    }
     fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, ty, mode);
     mir_b_def_var(&fn.b, fn.param_vars[at - 1], values[at]);
     if (mode == MM_MOVE && fn_drops(&fn, ty)) fn_own(&fn, fn_scope(&fn), values[at]);

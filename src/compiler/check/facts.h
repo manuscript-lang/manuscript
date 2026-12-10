@@ -170,6 +170,9 @@ static inline MsUse ms_facts_use(const MsFacts *facts, MsNode node) {
 /* The call or conversion recorded for `node`, or NULL. */
 const MsCall *ms_facts_call(const MsFacts *facts, MsNode node);
 const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node);
+/* The conversion of `kind` recorded for `node`, or NULL: a node can carry a read (`MS_CONV_NARROW`,
+ * `MS_CONV_DEREF`) and then what its reader needs. `ms_facts_conversion` answers the last of them. */
+const MsConversion *ms_facts_conversion_of(const MsFacts *facts, MsNode node, MsConversionKind kind);
 /* The closer of the binding site `node`, or NULL when its type is not closed at scope end. */
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node);
 

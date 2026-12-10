@@ -350,8 +350,11 @@ MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out) {
     return true;
   }
   size_t m = parse_mark(p);
+  const bool receiver = p->receiver_params;
+  p->receiver_params = false;
   for (;;) {
     MsToken name = {0};
+    const bool borrowed = receiver && parse_take(p, MS_T_Amp);
     if (!parse_need_token(p, MS_T_Name, &name))
       return false;
     MsTypeRefs bounds = {NULL, 0};
@@ -378,7 +381,7 @@ MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out) {
     if (parse_take(p, MS_T_Assign) && !parse_typ(p, &def))
       return false;
     MsTypeParam *tp = MS_ARENA_NEW(p->arena, MsTypeParam);
-    *tp = (MsTypeParam){.id = parse_new_id(p), .pos = name.pos, .name = parse_sym(p, name), .bounds = bounds, .def = def};
+    *tp = (MsTypeParam){.id = parse_new_id(p), .pos = name.pos, .name = parse_sym(p, name), .bounds = bounds, .def = def, .borrowed = borrowed};
     parse_push_ptr(p, tp);
     if (parse_list_stop(p, MS_T_RBracket))
       break;
