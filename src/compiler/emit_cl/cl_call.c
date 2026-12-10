@@ -466,8 +466,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     clx_set(cx, inst->res, 1, cl_iadd(f, table, clx_const(cx, MIR_IFACE_TAG_BOX)));
     return true;
   }
-  case MOP_IfaceData: clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0); return true;
-  case MOP_IfaceTable: clx_set(cx, inst->res, 0, clx_get(cx, inst->args[0], 1)); return true;
   case MOP_Clone: {
     const MirTyData *data = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]));
     if (data->kind != MK_IFACE) break;

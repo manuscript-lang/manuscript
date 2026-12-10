@@ -157,7 +157,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     const MirImm mask = fn_close_rest(fn, expr, base, data->id, ref->index);
     if (!fresh) return taken;
     mir_b_disown(&fn->b, base);
-    (void)mir_b_emit1(&fn->b, MOP_TypeRelease, base, mask, MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_Release, base, mask, MIR_NONE);
     return taken;
   }
   return field;

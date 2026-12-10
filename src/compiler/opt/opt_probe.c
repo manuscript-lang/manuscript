@@ -351,7 +351,7 @@ static SvPlan plan_of(const MirModule *m, const MirFunc *f, MirBlock blk_index, 
       if (!opt_inst_uses(inst, l) || ((inst->op == MOP_Drop || inst->op == MOP_Forget) && inst->nargs == 1)) {
         continue;
       }
-      if (inst->op == MOP_ListLen && inst->nargs == 1) {
+      if (mir_word_is(inst, MWD_LEN) && inst->nargs == 1) {
         first_only = false;
       } else if ((inst->op == MOP_ListGetU || inst->op == MOP_ListAddr || inst->op == MOP_ListAddrU) &&
                  inst->nargs == 2 && inst->args[0] == l && inst->args[1] != l) {

@@ -169,7 +169,7 @@ static void expand_index_check(Expander *e, const MirInst *inst, MirBlockData *c
     plain = mir_inst(inst->op == MOP_ListGet ? MOP_ListGetU : MOP_ListAddrU, inst->imm, inst->res, loc, args, inst->nargs);
   }
   if (e->checks) {
-    const MirValue len = is_bounds ? inst->args[1] : emit(e, cur, MOP_ListLen, &inst->args[0], 1, mir_imm_none(), MIR_INT, loc);
+    const MirValue len = is_bounds ? inst->args[1] : emit(e, cur, MOP_Leaf, &inst->args[0], 1, mir_imm_kind(MWD_LEN), MIR_INT, loc);
     const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, len, loc);
     const MirTy ints[2] = {MIR_INT, MIR_INT};
     const uint32_t post = post_fn(e, &e->post_index, "msrt_post_index", ints, 2);
@@ -297,8 +297,8 @@ static void expand_sdiv(Expander *e, const MirInst *inst, MirBlockData *cur) {
 }
 
 static MirValue emit_full_check(Expander *e, MirBlockData *cur, MirValue list, MirValue *cap_out, MirLoc loc) {
-  const MirValue len = emit(e, cur, MOP_ListLen, &list, 1, mir_imm_none(), MIR_INT, loc);
-  *cap_out = emit(e, cur, MOP_ListCap, &list, 1, mir_imm_none(), MIR_INT, loc);
+  const MirValue len = emit(e, cur, MOP_Leaf, &list, 1, mir_imm_kind(MWD_LEN), MIR_INT, loc);
+  *cap_out = emit(e, cur, MOP_Leaf, &list, 1, mir_imm_kind(MWD_CAP), MIR_INT, loc);
   return emit_cmp(e, cur, MOP_ICmp, MCC_EQ, len, *cap_out, loc);
 }
 
@@ -539,7 +539,7 @@ bool mir_expand(MirModule *module, bool checks) {
 /* ---- ownership shorthands ---- */
 
 static bool owned_expands(MirOp op) {
-  return op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease;
+  return op == MOP_AltUnbox || op == MOP_Release;
 }
 
 static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *func, MirBlockData *out, MirLoc loc,
@@ -581,7 +581,7 @@ bool mir_expand_owned(MirModule *module) {
           rebuilt.insts.ptr[rebuilt.insts.len - 1].res = inst->res;
           release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b,
                              inst->imm.c < 32 ? 1u << inst->imm.c : 0);
-        } else if (inst->op == MOP_AltRelease) {
+        } else if (mir_release_alt(inst)) {
           release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b, inst->imm.c);
         } else {
           const uint32_t type = inst->imm.a;

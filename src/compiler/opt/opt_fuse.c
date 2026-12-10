@@ -462,7 +462,7 @@ static bool match_loop(MsArena *arena, FuseCtx *c, MirBlock r, Fusion *fu) {
     return false;
   }
   const MirInst *len = fuse_def_inst(c, cmp->args[1]);
-  if (len == NULL || len->op != MOP_ListLen || c->uses[len->res] != 1 || c->defs[len->res].index == MIR_NONE)
+  if (len == NULL || !mir_word_is(len, MWD_LEN) || c->uses[len->res] != 1 || c->defs[len->res].index == MIR_NONE)
     return false;
   fu->reader = r;
   fu->count = len->res;

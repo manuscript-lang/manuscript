@@ -329,7 +329,7 @@ static bool cleanup_one(ElEm *em, uint32_t *at, MirValue value, ElSt kind, MirVa
   }
   if (el_is_part(kind)) {
     const ElPart *p = el_part_of(em->cx, kind);
-    em_push(em, *at, MOP_AltRelease, &value, 1, (MirImm){.tag = MI_ALTMASK, .a = p->alt, .b = p->cs, .c = p->mask}, MIR_NONE);
+    em_push(em, *at, MOP_Release, &value, 1, (MirImm){.tag = MI_ALTMASK, .a = p->alt, .b = p->cs, .c = p->mask}, MIR_NONE);
     return true;
   }
   if (kind == EL_CLOSED || kind == EL_MAYBE_CLOSED || kind == EL_CLOSED_OR_MOVED) return el_fail(em->cx, "only a memory slot owner is closed by hand");

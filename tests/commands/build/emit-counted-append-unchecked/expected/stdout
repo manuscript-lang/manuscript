@@ -24,7 +24,7 @@ b1():
   forget %1 !0:12:11
   ret !0:12:11
 b2():
-  %3: int = list.len %1 !0:12:20
+  %3: int = leaf.len %1 !0:12:20
   drop %1 !0:12:20
   %4: uint64 = conv %3 !0:12:20
   %5: str = str "\n" !0:12:20:1

@@ -205,6 +205,7 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
 #define MIR_SHIFT_LIST(X) X(SHL, "shl") X(SSHR, "sshr") X(USHR, "ushr") X(ROTL, "rotl") X(ROTR, "rotr")
 #define MIR_CAST_LIST(X) \
   X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
+#define MIR_WORD_LIST(X) X(LEN, "len") X(CAP, "cap") X(DATA, "data") X(TABLE, "table")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
@@ -230,6 +231,12 @@ typedef enum MirCast {
 #undef X
   MCA_COUNT
 } MirCast;
+typedef enum MirWord {
+#define X(id, name) MWD_##id,
+  MIR_WORD_LIST(X)
+#undef X
+  MWD_COUNT
+} MirWord;
 typedef enum MirBitCount {
 #define X(id, name) MBC_##id,
   MIR_BITCOUNT_LIST(X)
@@ -237,7 +244,7 @@ typedef enum MirBitCount {
   MBC_COUNT
 } MirBitCount;
 
-/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount) heads. */
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf) heads. */
 bool mir_kind_valid(MirOp op, uint32_t kind);
 /* The text name of member `kind` of `op`'s family. */
 const char *mir_kind_name(MirOp op, uint32_t kind);
@@ -313,6 +320,11 @@ static inline bool mir_call_ext(const MirInst *inst) { return inst->op == MOP_Ca
 static inline bool mir_call_method(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_METHOD; }
 static inline bool mir_call_ind(const MirInst *inst) { return inst->op == MOP_Call && inst->imm.tag == MI_NONE; }
 
+static inline bool mir_release_type(const MirInst *inst) { return inst->op == MOP_Release && inst->imm.tag == MI_TYPEMASK; }
+static inline bool mir_release_alt(const MirInst *inst) { return inst->op == MOP_Release && inst->imm.tag == MI_ALTMASK; }
+static inline bool mir_word_is(const MirInst *inst, MirWord kind) {
+  return inst->op == MOP_Leaf && inst->imm.tag == MI_KIND && inst->imm.a == kind;
+}
 static inline bool mir_is_scope_mark(const MirInst *inst, MirScopeMark kind) {
   return inst->op == MOP_ScopeMark && inst->imm.i == (int64_t)kind;
 }

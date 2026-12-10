@@ -228,7 +228,7 @@ bool el_apply(ElCx *cx, ElState *state, const MirInst *inst) {
   case MOP_ScopeEnd: apply_scope_end(cx, state, inst); return true;
   default: break;
   }
-  if (inst->op == MOP_AltRelease && el_get(state, inst->args[0], &kind) && el_is_part(kind)) {
+  if (mir_release_alt(inst) && el_get(state, inst->args[0], &kind) && el_is_part(kind)) {
     finish_owner(cx, state, inst->args[0]);
     return true;
   }
