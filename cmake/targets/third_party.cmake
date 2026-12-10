@@ -9,34 +9,6 @@ else()
   set(MS_THIRD_PARTY_SYSTEM SYSTEM)
 endif()
 
-# mimalloc builds with its own CMakeLists.txt and documented options: the static library only, no malloc override
-# (the runtime binds it through ms_alloc_install), no tests. Windows links the UCRT, which its mingw detection only
-# learns from MSYSTEM=UCRT64; without MI_MINGW_UCRT64 it attaches twice and prints a stray newline (#6208).
-set(MI_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(MI_BUILD_OBJECT OFF CACHE BOOL "" FORCE)
-set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(MI_OVERRIDE OFF CACHE BOOL "" FORCE)
-# MI_NO_GETENV: mimalloc scans the whole environment once per option (about 500K instructions per process);
-# src/base/alloc.c reads the two options people set from the environment instead.
-# Arenas commit lazily: with eager commit (the default where the OS overcommits) a program's first large
-# allocations cost about 1.5 ms more than the same code a second time, which was most of `map_put_get_8k`
-# (92 ns per op against 33) and half of `string_append_50k` in bench/perf/programs.
-set(MI_EXTRA_CPPDEFS "MI_DEFAULT_ARENA_EAGER_COMMIT=0;MI_NO_GETENV" CACHE STRING "" FORCE)
-if(WIN32)
-  set(MI_EXTRA_CPPDEFS "MI_MINGW_UCRT64;MI_DEFAULT_ARENA_EAGER_COMMIT=0;MI_NO_GETENV" CACHE STRING "" FORCE)
-endif()
-# mimalloc links libatomic when it finds one, which adds a shared library to ms that glibc does not ship (its
-# atomics are all word-sized and inline); an empty library path makes it skip the library.
-set(mi_has_libatomic FALSE CACHE INTERNAL "")
-set(MI_LIBPATH_atomic "" CACHE INTERNAL "")
-add_subdirectory(${MS_TP}/mimalloc EXCLUDE_FROM_ALL)
-# The project builds with CMAKE_C_EXTENSIONS OFF; mimalloc needs GNU extensions (syscall, madvise).
-set_target_properties(mimalloc-static PROPERTIES C_EXTENSIONS ON)
-add_library(mimalloc ALIAS mimalloc-static)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_link_libraries(mimalloc-static PUBLIC rt)
-endif()
-
 # llhttp builds with its own CMakeLists.txt: the static library only. Its configure step writes libllhttp.pc into
 # the source tree; that file is ignored by git.
 set(LLHTTP_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)

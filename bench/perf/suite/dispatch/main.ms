@@ -42,7 +42,7 @@ fn Tri.grow(by Int) Int {
 }
 
 fn shapes(n Int) Int {
-	var xs = List[Shape](reserve: n.to_uint64())  // workaround, #7169
+	var xs = List[Shape]()
 
 	for i in 0..n {
 		k := i % 3
@@ -103,7 +103,7 @@ fn fold_with[T](xs List[T], init Int, step fn(Int, T) Int) Int {
 }
 
 fn generics(n Int) Int {
-	var s = Stack[Int](items: List[Int](reserve: n.to_uint64()))  // workaround, #7169
+	var s = Stack[Int](items: List[Int]())
 	var t = 0
 
 	for i in 0..n {

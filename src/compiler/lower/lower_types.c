@@ -125,7 +125,10 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     }
     mir_layouts_free(&layouts);
     const uint32_t word_size = max_align >= 8 ? 8 : max_align >= 4 ? 4 : max_align >= 2 ? 2 : 1;
-    const MirTy word_ty = word_size == 8 ? MIR_UINT64 : word_size == 4 ? MIR_UINT32 : word_size == 2 ? MIR_UINT16 : MIR_UINT8;
+    const MirTy word_ty = word_size == 8   ? MIR_UINT64
+                          : word_size == 4 ? MIR_UINT32
+                          : word_size == 2 ? MIR_UINT16
+                                           : MIR_UINT8;
     const uint32_t total = (max_size + word_size - 1) / word_size * word_size;
     cx->module->type_defs.ptr[id].c_struct = true;
     cx->module->type_defs.ptr[id].c_union = true;
@@ -138,7 +141,8 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
       const MsExpr *value = decl->u.type.fields.ptr[i]->def;
       fields[i].borrowed = decl->u.type.fields.ptr[i]->ty != NULL && decl->u.type.fields.ptr[i]->ty->is_ref;
       if (value != NULL) {
-        fields[i].default_fn1 = 1 + lower_field_default(cx, cx->program->symbols.ptr[def->symbol].module, value, fields[i].ty, result, &subst);
+        fields[i].default_fn1 = 1 + lower_field_default(cx, cx->program->symbols.ptr[def->symbol].module, value,
+                                                        fields[i].ty, result, &subst);
       }
     }
   }
@@ -150,12 +154,15 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   td->nfields = (uint32_t)def->fields.len;
   if (ms_check_drops(cx->program, ty)) {
     /* A field that needs a release could be moved out of the record, and `drop` would then run on half a value. */
-    for (uint32_t i = 0; i < (uint32_t)def->fields.len; i++) {
-      if (mir_needs_drop(cx->module, fields[i].ty)) return (void)lower_fail(cx, "a standard type with its own `drop` holds only fields that need no release"), result;
-    }
+    for (uint32_t i = 0; i < (uint32_t)def->fields.len; i++)
+      if (mir_needs_drop(cx->module, fields[i].ty))
+        return (void)lower_fail(cx, "a standard type with its own `drop` holds only fields that need no release"),
+               result;
     const uint32_t drop = lower_named_method(cx, ty, MS_HOOK_DROP);
-    if (drop != MIR_NONE && cx->module->funcs.ptr[drop].params[0].mode != MM_MOVE) return (void)lower_fail(cx, "a standard type's `drop` takes its receiver: write `fn move T.drop() Void`"), result;
-    const uint32_t clone = ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE) ? lower_named_method(cx, ty, MS_HOOK_CLONE) : MIR_NONE;
+    if (drop != MIR_NONE && cx->module->funcs.ptr[drop].params[0].mode != MM_MOVE)
+      return (void)lower_fail(cx, "a standard type's `drop` takes its receiver: write `fn move T.drop() Void`"), result;
+    const uint32_t clone =
+        ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE) ? lower_named_method(cx, ty, MS_HOOK_CLONE) : MIR_NONE;
     td = &cx->module->type_defs.ptr[id];
     td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;
     td->clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
@@ -201,7 +208,8 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, count + 1);
     methods[i].nparams = (uint32_t)count;
     for (size_t p = 0; p < count; p++) {
-      methods[i].params[p] = (params[p].flags & MS_PARAM_VAR) != 0 && p < 32 ? MIR_PTR : lower_type(cx, &subst, params[p].ty);
+      methods[i].params[p] =
+          (params[p].flags & MS_PARAM_VAR) != 0 && p < 32 ? MIR_PTR : lower_type(cx, &subst, params[p].ty);
       if ((params[p].flags & MS_PARAM_MOVE) != 0 && p < 64) methods[i].owned |= UINT64_C(1) << p;
     }
     const MsMethod *declared = ms_check_operation_declaration(cx->program, ty, op);
@@ -212,7 +220,10 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
     if (ms_own_written_ok_is_ref(cx->program, written)) {
       const MirTy variant = lower_result_view(cx, &subst, ms_ty_result(&cx->program->types, fn));
-      if (variant != methods[i].ret) { methods[i].ret = variant; methods[i].ret_borrowed = false; }
+      if (variant != methods[i].ret) {
+        methods[i].ret = variant;
+        methods[i].ret_borrowed = false;
+      }
     }
   }
   const size_t text = def->operations.len;
@@ -250,7 +261,8 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
   if (ms_span_is_text(repr, "bytes_buffer")) return MIR_BYTES;
   const uint32_t size = inline_repr_size(repr);
   if (size != 0) {
-    const uint32_t id = mir_add_type(cx->module, mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)));
+    const uint32_t id =
+        mir_add_type(cx->module, mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)));
     lower_set_uniform_fields(cx->module, id, "word", MIR_INT, size / 8);
     cx->module->type_defs.ptr[id].native = true;
     cx->module->type_defs.ptr[id].decimal = ms_ty_is(table, ty, MS_BUILTIN_Decimal);
@@ -264,7 +276,9 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
   const MirObjClass cls = ms_span_is_text(repr, "collection") ? MIR_OBJ_COLLECTION
                           : ms_span_is_text(repr, "value")    ? MIR_OBJ_VALUE
                                                               : MIR_OBJ_HANDLE;
-  const MirTy object = mir_ty_obj(cx->module, cls, mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)), args, (uint32_t)count);
+  const MirTy object =
+      mir_ty_obj(cx->module, cls, mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)),
+                 args, (uint32_t)count);
   lower_source_list_push(&cx->sources, (LowerSource){object, ty});
   return object;
 }
@@ -273,23 +287,26 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
   const MsTyTable *table = &cx->program->types;
   const MsBuiltin builtin = ms_ty_builtin(table, ty);
   const MsTyKind kind = ms_ty_kind(table, ty);
-  if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE) return mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
-  if (builtin == MS_BUILTIN_List && kind == MS_TY_TYPE) return mir_ty_list(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
+  if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE)
+    return mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
+  if (builtin == MS_BUILTIN_List && kind == MS_TY_TYPE)
+    return mir_ty_list(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
   if (builtin == MS_BUILTIN_Bytes && kind == MS_TY_NATIVE) return MIR_BYTES;
   switch (kind) {
-  case MS_TY_PRIMITIVE: return primitive(builtin);
-  case MS_TY_TYPE: return lower_record(cx, ty);
-  case MS_TY_ALTERNATIVE: return lower_alt(cx, ty);
-  case MS_TY_CONTRACT: return lower_iface(cx, ty);
-  case MS_TY_FUNCTION: return lower_function(cx, ty);
-  case MS_TY_NATIVE: return lower_native(cx, ty);
-  case MS_TY_VARIABLE:
-  case MS_TY_INVALID: break;
+    case MS_TY_PRIMITIVE: return primitive(builtin);
+    case MS_TY_TYPE: return lower_record(cx, ty);
+    case MS_TY_ALTERNATIVE: return lower_alt(cx, ty);
+    case MS_TY_CONTRACT: return lower_iface(cx, ty);
+    case MS_TY_FUNCTION: return lower_function(cx, ty);
+    case MS_TY_NATIVE: return lower_native(cx, ty);
+    case MS_TY_VARIABLE:
+    case MS_TY_INVALID: break;
   }
   MsStrBuild shown = ms_strbuild_new();
   ms_ty_show_canonical(&shown, cx->program->names, &cx->program->types, ty);
   const MsSpan text = ms_strbuild_span(&shown);
-  (void)lower_fail(cx, "a type with no MIR form reached lowering: %.*s (kind %s)", (int)text.len, (const char *)text.ptr, ms_ty_kind_name(kind));
+  (void)lower_fail(cx, "a type with no MIR form reached lowering: %.*s (kind %s)", (int)text.len,
+                   (const char *)text.ptr, ms_ty_kind_name(kind));
   ms_strbuild_free(&shown);
   cx->failed = true;
   return MIR_VOID;
@@ -328,14 +345,16 @@ MirTy lower_type(Lower *cx, const LowerSubst *subst, MsTy ty) {
 }
 
 MsTy lower_source_type(const Lower *cx, MirTy ty) {
-  for (size_t i = 0; i < cx->sources.len; i++) if (cx->sources.ptr[i].mir == ty) return cx->sources.ptr[i].checked;
+  for (size_t i = 0; i < cx->sources.len; i++)
+    if (cx->sources.ptr[i].mir == ty) return cx->sources.ptr[i].checked;
   return MS_TY_NONE;
 }
 
 /* ---- descriptor glue, shape hooks, and field defaults ---- */
 
 static bool has_glue(const Lower *cx, MirTy ty) {
-  for (size_t i = 0; i < cx->glues.len; i++) if (cx->glues.ptr[i].ty == ty) return true;
+  for (size_t i = 0; i < cx->glues.len; i++)
+    if (cx->glues.ptr[i].ty == ty) return true;
   return false;
 }
 
@@ -343,7 +362,10 @@ static bool ensure(Lower *cx, MirTy ty) {
   const MirTyData *data = mir_ty_data(cx->module, ty);
   bool added = false;
   if (data->kind == MK_LIST) return ensure(cx, data->elem);
-  if (data->is_opt) { added = ensure(cx, data->elem); data = mir_ty_data(cx->module, ty); }
+  if (data->is_opt) {
+    added = ensure(cx, data->elem);
+    data = mir_ty_data(cx->module, ty);
+  }
   if (data->kind == MK_OBJ) {
     for (uint32_t at = 0; at < data->nargs; at++) added = ensure(cx, mir_ty_data(cx->module, ty)->args[at]) || added;
     if (mir_ty_data(cx->module, ty)->obj_class != MIR_OBJ_VALUE) return added;
@@ -376,7 +398,8 @@ static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next);
 static MirValue hash_value(LowerFn *fn, MirValue value) {
   const MirTy ty = fn_val_ty(fn, value);
   if (fn_ty_data(fn, ty)->kind == MK_ARRAY) return fn_array_hash(fn, value, ty, hash_value, combine_hash);
-  return fn_rt_cstr2(fn, "msrt_slot_hash", mir_b_type_desc(&fn->b, ty), mir_b_slot_with(&fn->b, ty, value, false), MIR_INT);
+  return fn_rt_cstr2(fn, "msrt_slot_hash", mir_b_type_desc(&fn->b, ty), mir_b_slot_with(&fn->b, ty, value, false),
+                     MIR_INT);
 }
 
 static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next) {
@@ -388,13 +411,15 @@ static MirValue hash_composite(LowerFn *fn, MirValue value, MirTy ty) {
   if (d->kind == MK_OBJ) return fn_rt_cstr1(fn, "msstd_bigint_hash", value, MIR_INT);
   if (d->is_opt) {
     LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, value), MIR_INT, MM_BORROW);
-    lower_pick_else(&fn->b, &pick, combine_hash(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, mir_b_opt_get(&fn->b, value, d->elem))));
+    lower_pick_else(&fn->b, &pick,
+                    combine_hash(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, mir_b_opt_get(&fn->b, value, d->elem))));
     return lower_pick_end(&fn->b, &pick, mir_b_iconst(&fn->b, 0));
   }
   if (d->kind != MK_ALT) {
     const MirTypeDef *def = &fn->cx->module->type_defs.ptr[d->id];
     MirValue h = mir_b_iconst(&fn->b, 0);
-    for (uint32_t f = 0; f < def->nfields; f++) h = combine_hash(fn, h, hash_value(fn, mir_b_type_get(&fn->b, value, d->id, f, def->fields[f].ty)));
+    for (uint32_t f = 0; f < def->nfields; f++)
+      h = combine_hash(fn, h, hash_value(fn, mir_b_type_get(&fn->b, value, d->id, f, def->fields[f].ty)));
     return h;
   }
   const MirAltDef *alt = &fn->cx->module->alts.ptr[d->id];
@@ -420,12 +445,11 @@ static MirValue hash_composite(LowerFn *fn, MirValue value, MirTy ty) {
 bool lower_glue_bodies(Lower *cx, bool *progressed) {
   static const char *const ERR = "a comparison or hash function could not be built";
   for (size_t fi = 0; fi < cx->module->funcs.len; fi++) {
-    const MirFunc *f = &cx->module->funcs.ptr[fi];
-    for (size_t bi = 0; bi < f->blocks.len; bi++) {
-      const MirBlockData *blk = &f->blocks.ptr[bi];
-      for (size_t ii = 0; ii < blk->insts.len; ii++) {
-        const MirInst *inst = &blk->insts.ptr[ii];
-        if (inst->op == MOP_TypeDesc && inst->imm.tag == MI_TY && ensure(cx, inst->imm.a)) *progressed = true;
+    /* ensure() adds functions, which can move the function and block arrays: read them again after every call. */
+    for (size_t bi = 0; bi < cx->module->funcs.ptr[fi].blocks.len; bi++) {
+      for (size_t ii = 0; ii < cx->module->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
+        const MirInst inst = cx->module->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
+        if (inst.op == MOP_TypeDesc && inst.imm.tag == MI_TY && ensure(cx, inst.imm.a)) *progressed = true;
       }
     }
   }
@@ -439,13 +463,15 @@ bool lower_glue_bodies(Lower *cx, bool *progressed) {
     const uint32_t own_eq = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_EQUAL);
     const MirValue l = mir_b_load(&eq.b, args[0], glue.ty), r = mir_b_load(&eq.b, args[1], glue.ty);
     const MirValue same = own_eq != MIR_NONE ? mir_b_call2(&eq.b, own_eq, l, r) : fn_compare_values(&eq, MS_B_EQ, l, r);
-    if (!synth_finish(&eq, glue.eq, same, ERR)) return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
+    if (!synth_finish(&eq, glue.eq, same, ERR))
+      return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
     LowerFn hash = synth_begin(cx, glue.hash, args, 1);
     const uint32_t own_hash = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_HASHABLE);
     const MirValue v = mir_b_load(&hash.b, args[0], glue.ty);
     const MirValue h = own_hash != MIR_NONE ? mir_b_call1(&hash.b, own_hash, v) : hash_composite(&hash, v, glue.ty);
     cx->glues.ptr[i].lowered = true;
-    if (!synth_finish(&hash, glue.hash, h, ERR)) return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
+    if (!synth_finish(&hash, glue.hash, h, ERR))
+      return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
   }
   return true;
 }
@@ -474,7 +500,8 @@ bool lower_default_bodies(Lower *cx, bool *progressed) {
       mir_b_ret(&fn.b, MIR_NONE);
     }
     if (!lower_fn_finish(&fn, item.func, ok, MFK_NORMAL, ML_INTERNAL, "a field default could not be built")) {
-      return lower_user_fail(cx, "  while lowering a field default at %u:%u", item.expr->pos.line, item.expr->pos.column);
+      return lower_user_fail(cx, "  while lowering a field default at %u:%u", item.expr->pos.line,
+                             item.expr->pos.column);
     }
     cx->defaults.ptr[i].lowered = true;
   }
@@ -483,7 +510,7 @@ bool lower_default_bodies(Lower *cx, bool *progressed) {
 
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer) {
   static const MsHook ARITH[] = {
-      [MS_B_ADD] = MS_HOOK_ADD, [MS_B_SUB] = MS_HOOK_SUBTRACT, [MS_B_MUL] = MS_HOOK_MULTIPLY,
+      [MS_B_ADD] = MS_HOOK_ADD,    [MS_B_SUB] = MS_HOOK_SUBTRACT,  [MS_B_MUL] = MS_HOOK_MULTIPLY,
       [MS_B_DIV] = MS_HOOK_DIVIDE, [MS_B_REM] = MS_HOOK_REMAINDER,
   };
   const MirTy operand = fn_val_ty(fn, left);
@@ -493,12 +520,14 @@ bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue righ
   if ((size_t)op < MS_COUNT_OF(ARITH) && ARITH[op] != 0) {
     const uint32_t method = lower_named_method(fn->cx, checked, ARITH[op]);
     const MirFunc *funcs = fn->cx->module->funcs.ptr;
-    if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].params[1].ty != fn_val_ty(fn, right)) return false;
+    if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].params[1].ty != fn_val_ty(fn, right))
+      return false;
     *answer = mir_b_call2(&fn->b, method, left, right);
     fn_own_result(fn, *answer);
     return true;
   }
-  if ((op != MS_B_LT && op != MS_B_GT && op != MS_B_LE && op != MS_B_GE) || operand != fn_val_ty(fn, right)) return false;
+  if ((op != MS_B_LT && op != MS_B_GT && op != MS_B_LE && op != MS_B_GE) || operand != fn_val_ty(fn, right))
+    return false;
   const uint32_t method = lower_named_method(fn->cx, checked, MS_HOOK_COMPARE);
   const MirFunc *funcs = fn->cx->module->funcs.ptr;
   if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].ret != MIR_INT) return false;
@@ -523,7 +552,8 @@ static uint32_t json_hook(Lower *cx, MirTy ty, MirTy tree_ty, uint32_t method) {
   LowerFn fn = synth_begin(cx, slot, args, 2);
   const MirValue tree = mir_b_call1(&fn.b, method, mir_b_load(&fn.b, args[0], ty));
   const MirValue holder = mir_b_slot_with(&fn.b, tree_ty, tree, true);
-  const MirValue status = fn_rt_cstr3(&fn, "msstd_json_w_value", args[1], mir_b_emit0(&fn.b, MOP_Shape, mir_imm_ty(tree_ty), MIR_PTR), holder, MIR_UINT8);
+  const MirValue status = fn_rt_cstr3(&fn, "msstd_json_w_value", args[1],
+                                      mir_b_emit0(&fn.b, MOP_Shape, mir_imm_ty(tree_ty), MIR_PTR), holder, MIR_UINT8);
   mir_b_drop(&fn.b, mir_b_take(&fn.b, holder, tree_ty));
   return synth_finish(&fn, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
 }
@@ -554,7 +584,8 @@ static bool build_shape_hooks(Lower *cx, MirTy ty, uint32_t *text_slot, uint32_t
 }
 
 static bool visited_hook(Lower *cx, MirTy ty) {
-  for (size_t i = 0; i < cx->hooked.len; i++) if (cx->hooked.ptr[i] == ty) return true;
+  for (size_t i = 0; i < cx->hooked.len; i++)
+    if (cx->hooked.ptr[i] == ty) return true;
   mir_idlist_push(&cx->hooked, ty);
   return false;
 }
@@ -567,12 +598,16 @@ static void walk_hook_fields(Lower *cx, const MirField *fields, uint32_t count) 
 
 static void walk_hooks(Lower *cx, MirTy ty) {
   const MirTyData *data = mir_ty_data(cx->module, ty);
-  if (data->kind == MK_LIST || data->is_opt) { walk_hooks(cx, data->elem); return; }
+  if (data->kind == MK_LIST || data->is_opt) {
+    walk_hooks(cx, data->elem);
+    return;
+  }
   if (data->kind == MK_OBJ) {
     const uint32_t nargs = data->nargs;
     for (uint32_t at = 0; at < nargs; at++) walk_hooks(cx, mir_ty_data(cx->module, ty)->args[at]);
     uint32_t text_slot = 0, json_slot = 0;
-    if (mir_ty_data(cx->module, ty)->obj_class == MIR_OBJ_HANDLE && !visited_hook(cx, ty) && build_shape_hooks(cx, ty, &text_slot, &json_slot)) {
+    if (mir_ty_data(cx->module, ty)->obj_class == MIR_OBJ_HANDLE && !visited_hook(cx, ty) &&
+        build_shape_hooks(cx, ty, &text_slot, &json_slot)) {
       mir_obj_hook_list_push(&cx->module->obj_hooks, (MirObjHook){ty, text_slot, json_slot});
     }
     return;
@@ -611,8 +646,10 @@ static const MsConversion *find_conversion(const MsFacts *facts, MsNode node) {
   size_t lo = 0, hi = facts->conversions.len;
   while (lo < hi) {
     const size_t mid = lo + (hi - lo) / 2;
-    if (facts->conversions.ptr[mid].node < node) lo = mid + 1;
-    else hi = mid;
+    if (facts->conversions.ptr[mid].node < node)
+      lo = mid + 1;
+    else
+      hi = mid;
   }
   return lo < facts->conversions.len && facts->conversions.ptr[lo].node == node ? &facts->conversions.ptr[lo] : NULL;
 }
@@ -625,25 +662,28 @@ static const MsMethodEntry *resolve_operation(Lower *cx, MsTy receiver, MsName n
   return found;
 }
 
-static uint32_t method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs, MsTy instantiated) {
+static uint32_t method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs,
+                                MsTy instantiated) {
   MsTy bound[16] = {0};
   const size_t count = entry->variables.len;
-  if (count > 16 || !ms_check_unify(&cx->program->types, entry->receiver, receiver, entry->variables.ptr, count, bound)) {
+  if (count > 16 || !ms_check_unify(&cx->program->types, entry->receiver, receiver, entry->variables.ptr, count, bound))
     return (void)lower_fail(cx, "an interface method does not fit its receiver type"), MIR_NONE;
-  }
   const size_t nparams = ms_ty_param_count(&cx->program->types, entry->ty);
   const MsTyParam *params = ms_ty_params(&cx->program->types, entry->ty);
-  for (uint32_t at = 0; at < nargs && at < nparams; at++) {
+  for (uint32_t at = 0; at < nargs && at < nparams; at++)
     (void)ms_check_unify(&cx->program->types, params[at].ty, args[at], entry->variables.ptr, count, bound);
-  }
-  if (instantiated != MS_TY_NONE) (void)ms_check_unify(&cx->program->types, entry->ty, instantiated, entry->variables.ptr, count, bound);
+  if (instantiated != MS_TY_NONE)
+    (void)ms_check_unify(&cx->program->types, entry->ty, instantiated, entry->variables.ptr, count, bound);
   const LowerTarget target = lower_method_target(entry);
   return lower_instance(cx, &target, bound, (uint32_t)count, NULL);
 }
 
-uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated) {
+uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs,
+                                MsTy instantiated) {
   const MsMethodEntry *entry = resolve_operation(cx, receiver, name);
-  return entry != NULL && ms_func_has_body(&entry->source->func) ? method_function(cx, entry, receiver, args, nargs, instantiated) : MIR_NONE;
+  return entry != NULL && ms_func_has_body(&entry->source->func)
+             ? method_function(cx, entry, receiver, args, nargs, instantiated)
+             : MIR_NONE;
 }
 
 uint32_t lower_named_method(Lower *cx, MsTy receiver, MsHook hook) {
@@ -658,7 +698,8 @@ uint32_t lower_own_method(Lower *cx, MsTy receiver, MsProperty property) {
   const uint32_t method = lower_named_method(cx, receiver, equal ? MS_HOOK_EQUALS : MS_HOOK_HASH);
   if (method == MIR_NONE) return MIR_NONE;
   const MirFunc *func = &cx->module->funcs.ptr[method];
-  const bool fits = equal ? func->nparams == 2 && func->ret == MIR_BOOL && func->params[0].mode != MM_MOVE && func->params[1].mode != MM_MOVE
+  const bool fits = equal ? func->nparams == 2 && func->ret == MIR_BOOL && func->params[0].mode != MM_MOVE &&
+                                func->params[1].mode != MM_MOVE
                           : func->nparams == 1 && func->ret == MIR_INT && func->params[0].mode != MM_MOVE;
   return fits ? method : MIR_NONE;
 }
@@ -668,8 +709,10 @@ enum { LOWER_THUNK_PARAMS = 33 };
 static void unwrap_iface_self(MirBuilder *b, MirValue *args, uint32_t at, MirTy target_ty, uint32_t own, MirTy ret) {
   const MirValue same = mir_b_emit1(b, MOP_IfaceIs, args[at], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
   const MirBlock yes = lower_branch_fail(b, same, false, false);
-  if (ret == MIR_BOOL) mir_b_ret(b, mir_b_bconst(b, false));
-  else mir_b_unreachable(b);
+  if (ret == MIR_BOOL)
+    mir_b_ret(b, mir_b_bconst(b, false));
+  else
+    mir_b_unreachable(b);
   mir_b_switch_to(b, yes);
   args[at] = mir_b_load(b, mir_b_emit1(b, MOP_IfaceData, args[at], mir_imm_none(), MIR_PTR), target_ty);
 }
@@ -693,11 +736,11 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   mir_b_params(&b, args, target.nparams);
   const MirValue block = args[0];
   if (!changes_receiver) args[0] = mir_b_load_or_take(&b, args[0], data_ty, target.params[0].mode == MM_MOVE);
-  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) {
+  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++)
     if (params[i].ty != target.params[i].ty) unwrap_iface_self(&b, args, i, target.params[i].ty, own, target.ret);
-  }
   const MirValue result = mir_b_call(&b, method, args, target.nparams);
-  if (!changes_receiver && target.params[0].mode == MM_MOVE) (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
+  if (!changes_receiver && target.params[0].mode == MM_MOVE)
+    (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   mir_b_ret(&b, result);
   return lower_b_finish(&b);
 }
@@ -707,22 +750,22 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   const uint32_t nparams = sig->nparams + 1;
   MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
   params[0] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
-  for (uint32_t i = 0; i < sig->nparams; i++) {
+  for (uint32_t i = 0; i < sig->nparams; i++)
     params[i + 1] = (MirParam){sig->params[i], (uint8_t)(mir_owns(sig->owned, i) ? MM_MOVE : MM_BORROW)};
-  }
   const MirFunc stub = {.name = name, .params = params, .nparams = nparams, .ret = sig->ret};
   LowerFn fn = lower_fn_begin(cx, 0, &stub, MFK_METHOD, 16, false);
   fn.b.func.linkage = ML_INTERNAL;
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&fn.b, args, nparams);
   args[0] = mir_b_load(&fn.b, args[0], data_ty);
-  for (uint32_t i = 1; i < nparams; i++) {
+  for (uint32_t i = 1; i < nparams; i++)
     if (params[i].ty == iface_ty) unwrap_iface_self(&fn.b, args, i, data_ty, own, sig->ret);
-  }
   MirValue result = MIR_NONE;
   const MsSpan op = ms_names_span(cx->program->names, operation);
   if (!fn_native_on(&fn, NULL, receiver, op, nparams, args, sig->ret, &result) || fn.failed) {
-    return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len, (const char *)op.ptr), MIR_NONE;
+    return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len,
+                            (const char *)op.ptr),
+           MIR_NONE;
   }
   if (sig->ret != MIR_VOID && result != MIR_NONE && fn_fresh_owner(&fn, result)) mir_b_disown(&fn.b, result);
   fn_scope_unwind(&fn, 0);
@@ -735,10 +778,17 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, 
   const MsDef *def = ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, iface)->def);
   uint32_t *methods = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint32_t, def->operations.len + 2);
   MsName text_name = MS_NAME_EMPTY;
-  if (!ms_names_find(cx->program->names, ms_span_of_text("to_string"), &text_name)) return (void)lower_fail(cx, "the text of an interface value needs `to_string`"), MIR_NONE;
+  if (!ms_names_find(cx->program->names, ms_span_of_text("to_string"), &text_name))
+    return (void)lower_fail(cx, "the text of an interface value needs `to_string`"), MIR_NONE;
   const MirTy iface_ty = lower_type(cx, subst, iface), recv_ty = lower_type(cx, subst, receiver);
   const uint32_t iface_id = mir_ty_data(cx->module, iface_ty)->id;
-  const MirVtable vtable = {name, iface_id, methods, (uint32_t)def->operations.len + 1, recv_ty, 0, lower_vtable_type_id(cx, iface, receiver)};
+  const MirVtable vtable = {name,
+                            iface_id,
+                            methods,
+                            (uint32_t)def->operations.len + 1,
+                            recv_ty,
+                            0,
+                            lower_vtable_type_id(cx, iface, receiver)};
   const uint32_t own = mir_add_vtable(cx->module, &vtable);
   for (size_t i = 0; i <= def->operations.len; i++) {
     const MsName operation = i < def->operations.len ? def->operations.ptr[i].name : text_name;
@@ -746,12 +796,16 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, 
     const MirMethodSig *sig = &cx->module->ifaces.ptr[iface_id].methods[i];
     if (entry == NULL || !ms_func_has_body(&entry->source->func)) {
       const MsSpan base = ms_names_span(&cx->module->names, name);
-      methods[i] = native_thunk(cx, receiver, operation, sig, recv_ty, lower_fmt_name(cx, "%.*s.native.%zu", (int)base.len, (const char *)base.ptr, i), iface_ty, own);
+      methods[i] =
+          native_thunk(cx, receiver, operation, sig, recv_ty,
+                       lower_fmt_name(cx, "%.*s.native.%zu", (int)base.len, (const char *)base.ptr, i), iface_ty, own);
     } else {
       methods[i] = method_function(cx, entry, receiver, NULL, 0, MS_TY_NONE);
       if (methods[i] != MIR_NONE) {
         const MsSpan mname = ms_names_span(&cx->module->names, cx->module->funcs.ptr[methods[i]].name);
-        methods[i] = method_thunk(cx, methods[i], recv_ty, lower_fmt_name(cx, "%.*s.vt", (int)mname.len, (const char *)mname.ptr), entry->source->mutating, sig, own);
+        methods[i] = method_thunk(cx, methods[i], recv_ty,
+                                  lower_fmt_name(cx, "%.*s.vt", (int)mname.len, (const char *)mname.ptr),
+                                  entry->source->mutating, sig, own);
       }
     }
     if (methods[i] == MIR_NONE) return MIR_NONE;
@@ -779,16 +833,20 @@ uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy if
 
 static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConversion *conv, MirValue value) {
   const uint32_t vtable = lower_vtable(fn->cx, &fn->subst, conv->from, conv->to);
-  if (vtable == MIR_NONE) return fn_fail_val(fn, "a value cannot be viewed as this interface: a method of the interface has no body for its type");
+  if (vtable == MIR_NONE)
+    return fn_fail_val(
+        fn, "a value cannot be viewed as this interface: a method of the interface has no body for its type");
   const MirImm imm = {.tag = MI_VTABLE, .a = vtable};
   const MirTy to = fn_type(fn, conv->to);
   const bool place = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER;
-  if (!place && fn->temps && fn_temp_closes(fn, conv->from) && fn_owns_result(fn, value) && fn_type(fn, conv->from) == fn_val_ty(fn, value)) {
+  if (!place && fn->temps && fn_temp_closes(fn, conv->from) && fn_owns_result(fn, value) &&
+      fn_type(fn, conv->from) == fn_val_ty(fn, value)) {
     const bool held = fn_val_drops(fn, value);
     const MirValue owned = fn_own_temporary(fn, conv->from, value);
     return held ? fn_emit1(fn, MOP_IfaceBorrow, owned, imm, to) : mir_b_emit1(&fn->b, MOP_IfaceNew, owned, imm, to);
   }
-  const bool shared = place ? ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || fn_names_borrowed_place(fn, expr) : !fn_fresh_owner(fn, value);
+  const bool shared = place ? ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || fn_names_borrowed_place(fn, expr)
+                            : !fn_fresh_owner(fn, value);
   if (!((shared && fn_val_drops(fn, value)) || (place && fn->returns_borrow))) {
     if (fn_fresh_owner(fn, value)) mir_b_disown(&fn->b, value);
     return fn_emit1(fn, MOP_IfaceNew, value, imm, to);
@@ -802,58 +860,64 @@ static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConve
 static MirValue value_cell(LowerFn *fn, MirValue value) {
   MirBlock blk = MIR_NONE;
   const MirInst *def = mir_b_def_inst(&fn->b, value, &blk);
-  if (def != NULL && def->op == MOP_ListGet) return fn_checked_emit(fn, MOP_ListAddr, def->args, 2, mir_imm_none(), MIR_PTR);
+  if (def != NULL && def->op == MOP_ListGet)
+    return fn_checked_emit(fn, MOP_ListAddr, def->args, 2, mir_imm_none(), MIR_PTR);
   return mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
 }
 
 static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConversion *conv, MirValue value) {
   switch (conv->kind) {
-  case MS_CONV_INTERFACE_VIEW:
-    return view_as_interface(fn, expr, conv, value);
-  case MS_CONV_OPTIONAL_WRAP: {
-    const MirTy to = fn_type(fn, conv->to);
-    if (fn_val_ty(fn, value) == to) return value;
-    const MsTy payload = ms_ty_args(&fn->cx->program->types, conv->to)[0];
-    const MsTyTable *types = &fn->cx->program->types;
-    if (payload != conv->from && !(fn_is_c_ptr_builtin(types, payload) && fn_is_c_ptr_builtin(types, conv->from))) {
-      const MsConversion inner = {conv->node, MS_CONV_INTERFACE_VIEW, conv->from, payload};
-      value = view_as_interface(fn, expr, &inner, value);
-      if (value == MIR_NONE) return MIR_NONE;
-      return fn_val_drops(fn, value) && !fn_fresh_owner(fn, value) ? mir_b_opt_view(&fn->b, value, to) : fn_opt_some(fn, value, to);
-    }
-    const MsRef *ref = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
-    /* A constant has no binding that keeps the value: a moving read already holds its own fresh copy of the static data. */
-    const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE && ref->kind != MS_REF_CONSTANT &&
-                      ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
-    if (!fn_val_drops(fn, value) || (!kept && fn_fresh_owner(fn, value))) return fn_opt_some(fn, value, to);
-    return mir_ty_opt_boxed(fn->cx->module, fn_val_ty(fn, value)) ? mir_b_emit1(&fn->b, MOP_Conv, value_cell(fn, value), mir_imm_none(), to) : mir_b_opt_view(&fn->b, value, to);
-  }
-  case MS_CONV_NARROW: {
-    const MirTy payload = fn_type(fn, conv->to);
-    const MsRef *ref = fn_name_fact(fn, expr);
-    const uint32_t param_at = ref != NULL ? ref->local + (fn->lambda != NULL ? 1u : 0u) : 0;
-    const bool borrowed_param = ref != NULL && ref->kind == MS_REF_PARAM && param_at < fn->b.func.nparams && fn->b.func.params[param_at].mode != MM_MOVE;
-    const bool moves = fn->narrow_take == expr || ((ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || (fn->read_moves && expr->kind == MS_E_NAME && fn_is_last(fn, expr->id))) && fn_fresh_owner(fn, value));
-    if (!borrowed_param && moves) {
-      MirTy taken = payload;
-      MirValue unboxed = value;
-      if (fn_val_ty(fn, value) == payload) mir_b_disown(&fn->b, value);
-      else unboxed = fn_take_payload(fn, value, &taken);
-      MirVar owner = 0;
-      if (expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE) {
-        mir_b_def_var(&fn->b, owner, mir_b_opt_none(&fn->b, fn_val_ty(fn, value)));
+    case MS_CONV_INTERFACE_VIEW: return view_as_interface(fn, expr, conv, value);
+    case MS_CONV_OPTIONAL_WRAP: {
+      const MirTy to = fn_type(fn, conv->to);
+      if (fn_val_ty(fn, value) == to) return value;
+      const MsTy payload = ms_ty_args(&fn->cx->program->types, conv->to)[0];
+      const MsTyTable *types = &fn->cx->program->types;
+      if (payload != conv->from && !(fn_is_c_ptr_builtin(types, payload) && fn_is_c_ptr_builtin(types, conv->from))) {
+        const MsConversion inner = {conv->node, MS_CONV_INTERFACE_VIEW, conv->from, payload};
+        value = view_as_interface(fn, expr, &inner, value);
+        if (value == MIR_NONE) return MIR_NONE;
+        return fn_val_drops(fn, value) && !fn_fresh_owner(fn, value) ? mir_b_opt_view(&fn->b, value, to)
+                                                                     : fn_opt_some(fn, value, to);
       }
-      if (fn->narrow_take == expr || fn_val_drops(fn, unboxed)) fn_own(fn, fn_scope(fn), unboxed);
-      return unboxed;
+      const MsRef *ref =
+          expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
+      /* A constant has no binding that keeps the value: a moving read already holds its own fresh copy of the static data. */
+      const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE &&
+                        ref->kind != MS_REF_CONSTANT && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
+      if (!fn_val_drops(fn, value) || (!kept && fn_fresh_owner(fn, value))) return fn_opt_some(fn, value, to);
+      return mir_ty_opt_boxed(fn->cx->module, fn_val_ty(fn, value))
+                 ? mir_b_emit1(&fn->b, MOP_Conv, value_cell(fn, value), mir_imm_none(), to)
+                 : mir_b_opt_view(&fn->b, value, to);
     }
-    return fn_val_ty(fn, value) == payload ? value : mir_b_opt_get(&fn->b, value, payload);
-  }
-  case MS_CONV_FUNCTION_VALUE:
-    return fn_adapt_function(fn, value, fn_type(fn, conv->to), conv->to);
-  case MS_CONV_UINT_INDEX:
-    return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
-  default:
-    return fn_fail_val(fn, "this conversion (kind %d) is not lowered yet", (int)conv->kind);
+    case MS_CONV_NARROW: {
+      const MirTy payload = fn_type(fn, conv->to);
+      const MsRef *ref = fn_name_fact(fn, expr);
+      const uint32_t param_at = ref != NULL ? ref->local + (fn->lambda != NULL ? 1u : 0u) : 0;
+      const bool borrowed_param = ref != NULL && ref->kind == MS_REF_PARAM && param_at < fn->b.func.nparams &&
+                                  fn->b.func.params[param_at].mode != MM_MOVE;
+      const bool moves =
+          fn->narrow_take == expr || ((ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE ||
+                                       (fn->read_moves && expr->kind == MS_E_NAME && fn_is_last(fn, expr->id))) &&
+                                      fn_fresh_owner(fn, value));
+      if (!borrowed_param && moves) {
+        MirTy taken = payload;
+        MirValue unboxed = value;
+        if (fn_val_ty(fn, value) == payload)
+          mir_b_disown(&fn->b, value);
+        else
+          unboxed = fn_take_payload(fn, value, &taken);
+        MirVar owner = 0;
+        if (expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE)
+          mir_b_def_var(&fn->b, owner, mir_b_opt_none(&fn->b, fn_val_ty(fn, value)));
+        if (fn->narrow_take == expr || fn_val_drops(fn, unboxed)) fn_own(fn, fn_scope(fn), unboxed);
+        return unboxed;
+      }
+      return fn_val_ty(fn, value) == payload ? value : mir_b_opt_get(&fn->b, value, payload);
+    }
+    case MS_CONV_FUNCTION_VALUE: return fn_adapt_function(fn, value, fn_type(fn, conv->to), conv->to);
+    case MS_CONV_UINT_INDEX: return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
+    default: return fn_fail_val(fn, "this conversion (kind %d) is not lowered yet", (int)conv->kind);
   }
 }
 
@@ -862,7 +926,8 @@ MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) {
   if (conv == NULL || value == MIR_NONE) return value;
   value = apply_conversion(fn, expr, conv, value);
   const MsConversion *next = conv + 1, *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
-  if (conv->kind == MS_CONV_NARROW && next < end && next->node == expr->id && value != MIR_NONE) value = apply_conversion(fn, expr, next, value);
+  if (conv->kind == MS_CONV_NARROW && next < end && next->node == expr->id && value != MIR_NONE)
+    value = apply_conversion(fn, expr, next, value);
   return value;
 }
 

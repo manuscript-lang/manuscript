@@ -23,7 +23,7 @@ fn make_input(n UInt) List[UInt] {
 		vocab.append(word)
 	}
 
-	var out = List[UInt](reserve: n + 16)  // workaround, #7169
+	var out = List[UInt]()
 
 	while out.length() < n {
 		x = lcg(x)
@@ -43,7 +43,7 @@ fn compress(data List[UInt]) List[UInt] {
 		head.append(NO_MATCH)
 	}
 
-	var out = List[UInt](reserve: data.length())  // workaround, #7169
+	var out = List[UInt]()
 	n := data.length()
 	var i UInt = 0
 
@@ -83,7 +83,7 @@ fn compress(data List[UInt]) List[UInt] {
 }
 
 fn decompress(tokens List[UInt], size UInt) List[UInt] {
-	var out = List[UInt](reserve: size)  // workaround, #7169
+	var out = List[UInt]()
 	var i UInt = 0
 
 	while i < tokens.length() {

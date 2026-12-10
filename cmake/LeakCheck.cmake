@@ -2,13 +2,13 @@
 # -DWORK=<scratch dir> -P cmake/LeakCheck.cmake`. A name is a path under FIXTURES; one ending in `.test` runs the
 # fixture's `test` blocks with `ms test`, any other builds the program and runs it. MS_FREE_AT_EXIT=1 keeps the
 # main-exit drops and makes the runtime release its own tables (pipe cells, scheduler, net and http threads, streams),
-# so a program that frees everything shows 0 in the `current` column of mimalloc's `allocated` row
-# (MIMALLOC_SHOW_STATS=1). A nonzero count is a leak in the program, the compiler's drops or the runtime. For
-# `ms test` the first `allocated` row is the test executable's and the second is the compiler's.
+# so a program that frees everything reports `allocated: 0` on standard error
+# (MS_HEAP_STATS=1). A nonzero count is a leak in the program, the compiler's drops or the runtime. For
+# `ms test` the row is the test executable's.
 cmake_minimum_required(VERSION 3.25)
 file(MAKE_DIRECTORY "${WORK}")
 set(ENV{MS_FREE_AT_EXIT} 1)
-set(ENV{MIMALLOC_SHOW_STATS} 1)
+set(ENV{MS_HEAP_STATS} 1)
 set(failures "")
 foreach(name IN LISTS NAMES)
   string(REGEX REPLACE "\\.test$" "" path "${name}")
@@ -32,7 +32,7 @@ foreach(name IN LISTS NAMES)
     list(APPEND failures "${name}: exited with '${status}'\n${out}${err}")
     continue()
   endif()
-  # The last column of the first `allocated` row is the live block bytes.
+  # The `allocated` row is the live block bytes.
   string(REGEX MATCH "(^|\n) *allocated *:[^\n]*" row "${err}")
   if(row STREQUAL "")
     string(LENGTH "${err}" err_length)

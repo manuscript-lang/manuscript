@@ -20,3 +20,4 @@ Cancellation, scheduling, memory, networking, stdlib rules and test helpers.
 - [stdlib-data-formats.md](stdlib-data-formats.md): YAML, XML, CSV, JSON template and image codec rules.
 - [stdlib-text-numbers-collections.md](stdlib-text-numbers-collections.md): strings, time zones, BigInt, collection decisions.
 - [test-helpers.md](test-helpers.md): `ms test` runner decisions, fixtures, fault assertions.
+- [the-heap-is-8-mib-segments-with-per-thread-pages.md](the-heap-is-8-mib-segments-with-per-thread-pages.md): in-tree allocator design; large blocks grow in place.
