@@ -6,7 +6,6 @@ import (
 
 	count_of, to_csize from "@std/internal/c_int.ms",
 	timed_out from "@std/internal/errors.ms",
-	ms_sched_now,
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
 	ms_serve_rt_conn_admit,
@@ -25,6 +24,7 @@ import (
 	h1_format_date from "@std/internal/http_h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http_h2_ffi.ms",
 	HeaderStore from "@std/internal/http_headers.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 export DRAIN_LIMIT UInt := 262144
@@ -121,7 +121,7 @@ export fn serve_addr_to_int(a UInt64) Int {
 export fn serve_deadline_after(t Int) Int {
 	if t < 0 { return -1 }
 
-	now := ms_sched_now()
+	now := monotonic_ns()
 	if t >= 9223372036854775807 - now { return 9223372036854775807 }
 
 	return now + t

@@ -3,6 +3,7 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	NativeConnection, NativeListener, NativeNetwork from "@std/internal/net.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 export extern type NativeHttpClient
@@ -87,8 +88,6 @@ export extern fn msstd_serve_rt_conn_hijack(conn Int) NativeConnection
 export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeConnection?!
 
 export extern fn ms_serve_realtime_seconds() Int
-
-export extern fn ms_sched_now() Int
 
 export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
 

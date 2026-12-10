@@ -44,9 +44,8 @@ import (
 	http_url_text from "@std/internal/http_url.ms",
 	NativeNetwork from "@std/internal/net.ms",
 	fold_host, ip_normalize, ip_parse, pad_ip16 from "@std/internal/net_ip.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
-
-extern fn ms_sys_monotonic_ns() Int
 
 // The method and limits of one request: the method, the cap on the response body and
 // the deadline.
@@ -200,11 +199,11 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 // answered.
 fn deadline_of(timeout Duration?) Int? {
 	if timeout == null { return null }
-	return ms_sys_monotonic_ns() + timeout.to_nanoseconds()
+	return monotonic_ns() + timeout.to_nanoseconds()
 }
 
 fn deadline_passed(deadline Int?) Bool {
-	return deadline != null and ms_sys_monotonic_ns() >= deadline
+	return deadline != null and monotonic_ns() >= deadline
 }
 
 fn redirect_action(status Int, method String) RedirectAction? {

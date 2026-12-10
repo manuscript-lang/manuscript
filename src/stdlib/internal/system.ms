@@ -18,6 +18,7 @@ import (
 	SystemInfo,
 	UserInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 // The host's memory, uptime, load, and parallelism numbers in one flat record;
@@ -30,9 +31,11 @@ export type MetricsSnapshot {
 
 extern fn msstd_sys_platform_bits() Int
 
-extern fn msstd_sys_cpu_count() Int
+extern fn uv_cpu_info(infos Ptr[Ptr[Void]?], count Ptr[CInt]) CInt
 
-extern fn msstd_sys_uname_field(kind Int) String!
+extern fn uv_free_cpu_info(infos Ptr[Void], count CInt) Void
+
+extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
 extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
 
@@ -63,8 +66,6 @@ extern fn ms_process_heap_stats(used, committed Ptr[Int]) Void
 extern fn ms_core_operations() Int
 
 extern fn ms_alloc_counts(allocs, bytes Ptr[Int]) Void
-
-extern fn ms_sys_monotonic_ns() Int
 
 extern fn msrt_start_nanos() Int
 
@@ -154,6 +155,30 @@ export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 	return ok(items)
 }
 
+// The number of logical processors libuv lists, or 1 when it cannot list them.
+fn cpu_count() Int {
+	var infos Ptr[Void]? = null
+	var count CInt = 0
+	if uv_cpu_info(pointer_to(infos), pointer_to(count)) < 0 { return 1 }
+
+	found := infos
+	if found != null { uv_free_cpu_info(found, count) }
+
+	return if count > 0 { count.to_int() } else { 1 }
+}
+
+// One text field of `uv_utsname_t`, four 256-byte NUL-terminated fields in the order
+// sysname, release, version, machine: `kind` 1 to 4.
+fn uname_field(kind Int) String! {
+	buf := c_memory[UInt8](1024)?
+	rc := uv_os_uname(buf.pointer())
+	if rc < 0 { msstd_uv_fail(rc.to_int(), "uname", "")? }
+
+	start := ((kind - 1) * 256).to_uint64() or 0
+	field := until_nul(buf.to_bytes().slice(start, start + 256)?)?
+	return ok(decode_utf8_or_enotsup(field)?.trim_end().clone())
+}
+
 export fn msstd_system_os() Int {
 	return msstd_sys_platform_bits() & 3
 }
@@ -184,7 +209,7 @@ export fn msstd_system_info() SystemInfo {
 	bits := msstd_sys_platform_bits()
 	arch := if (bits & 4) != 0 { "arm64".clone() } else { "amd64".clone() }
 	return SystemInfo(
-		os: os_name_of(bits & 3), architecture: arch, cpu_count: msstd_sys_cpu_count()
+		os: os_name_of(bits & 3), architecture: arch, cpu_count: cpu_count()
 	)
 }
 
@@ -197,15 +222,15 @@ export fn msstd_system_home_directory() String! {
 }
 
 export fn msstd_system_os_release() String! {
-	return msstd_sys_uname_field(2)
+	return uname_field(2)
 }
 
 export fn msstd_system_os_version() String! {
-	return msstd_sys_uname_field(3)
+	return uname_field(3)
 }
 
 export fn msstd_system_machine() String! {
-	return msstd_sys_uname_field(4)
+	return uname_field(4)
 }
 
 export fn msstd_process_available_memory() Int! {
@@ -217,7 +242,7 @@ export fn msstd_process_constrained_memory() Int! {
 }
 
 export fn msstd_process_elapsed() Duration! {
-	now := ms_sys_monotonic_ns()
+	now := monotonic_ns()
 	org := msrt_start_nanos()
 	return ok(Duration(nanos: if org == 0 { 0 } else { now - org }))
 }

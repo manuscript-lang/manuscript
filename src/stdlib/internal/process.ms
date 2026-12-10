@@ -27,6 +27,7 @@ import (
 	msstd_system_os,
 	msstd_uv_fail,
 	msstd_uv_is_err from "@std/internal/system.ms",
+	sys_groups, sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process_sys.ms",
 )
 
 // The runtime handle behind a `Subprocess`.
@@ -51,17 +52,9 @@ extern fn uv_os_getppid() CInt
 
 extern fn ms_free(p Ptr[Void]) Void
 
-extern fn ms_sys_process_identity(which CInt) Int
-
-extern fn ms_sys_process_groups(out Ptr[Ptr[Int]?], count Ptr[CSize]) CInt
-
 extern fn ms_sys_process_user_groups(
 	name ConstPtr[CChar], out Ptr[Ptr[Int]?], count Ptr[CSize]
 ) CInt
-
-extern fn ms_sys_process_set_groups(list Ptr[Int], count CSize) CInt
-
-extern fn ms_sys_process_set_identity(which CInt, id UInt32) CInt
 
 extern fn msstd_process_command_run_raw(
 	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
@@ -266,10 +259,7 @@ fn finish_groups(rc CInt, raw Ptr[Int]?, count CSize, op String) List[Int]! {
 }
 
 export fn msstd_process_groups() List[Int]! {
-	var raw Ptr[Int]? = null
-	var count CSize = 0
-	rc := ms_sys_process_groups(pointer_to(raw), pointer_to(count))
-	return finish_groups(rc, raw, count, "getgroups")
+	return sys_groups()
 }
 
 fn msstd_process_user_groups(username String) List[Int]! {
@@ -320,23 +310,17 @@ export extern fn msstd_process_send_signal(pid, signal Int) Void!
 export extern fn msstd_process_kill(pid, signal Int) Void!
 
 export fn msstd_process_set_groups(groups List[Int]) Void! {
-	var copy List[Int] = []
-
 	for g in groups {
 		if g < 0 or g > 2147483647 { return einval() }
-
-		copy.append(g)
 	}
 
-	rc := ms_sys_process_set_groups(list_ptr(copy), copy.length())
-	return msstd_uv_fail(rc.to_int(), "setgroups", "")
+	return sys_set_groups(groups)
 }
 
 export fn msstd_process_set_identity(kind, id Int) Void! {
 	if id < 0 or id > 2147483647 or kind < 0 or kind > 3 { return einval() }
 
-	rc := ms_sys_process_set_identity(kind.to_int32() or 0, id.to_uint32() or 0)
-	return msstd_uv_fail(rc.to_int(), "set identity", "")
+	return sys_set_identity(kind, id.to_uint32() or 0)
 }
 
 export fn msstd_process_set_title(title String) Void! {
@@ -433,8 +417,8 @@ export fn msstd_process_info() ProcessInfo! {
 	return ok(ProcessInfo(
 		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),
 		executable: exe, arguments: msrt_argv(), os: sys.os.clone(),
-		architecture: sys.architecture.clone(), uid: ms_sys_process_identity(0),
-		gid: ms_sys_process_identity(1), effective_uid: ms_sys_process_identity(2),
-		effective_gid: ms_sys_process_identity(3)
+		architecture: sys.architecture.clone(), uid: sys_identity(0),
+		gid: sys_identity(1), effective_uid: sys_identity(2),
+		effective_gid: sys_identity(3)
 	))
 }

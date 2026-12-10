@@ -43,14 +43,13 @@ import (
 	net_connect,
 	net_datagram_send,
 	net_lookup_family from "@std/internal/net_rt.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS := 5000000000
 
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
-
-extern fn ms_sys_monotonic_ns() Int
 
 fn to_csize(v Int) CSize {
 	return (if v > 0 { v } else { 0 }).to_uint64() or 0
@@ -85,7 +84,7 @@ fn io_error(msg String) Error {
 }
 
 fn remaining_ns(deadline Int) Int {
-	now := ms_sys_monotonic_ns()
+	now := monotonic_ns()
 	if now >= deadline { return 0 }
 
 	return deadline - now
@@ -326,7 +325,7 @@ fn query_all(
 
 fn dns_resolve(server, name String, kind DnsKind, timeout_ns Int) List[DnsRecord]! {
 	budget := if timeout_ns < 0 { DNS_DEFAULT_TIMEOUT_NS } else { timeout_ns }
-	deadline := ms_sys_monotonic_ns() + budget
+	deadline := monotonic_ns() + budget
 	config := load_config(server)
 	if config.servers.is_empty() { return error(unsupported()) }
 

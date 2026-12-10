@@ -38,11 +38,10 @@ import (
 	ws_parse_url,
 	ws_rejected_response from "@std/internal/ws_handshake.ms",
 	ws_shared_new from "@std/internal/ws_shared.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 WS_HEAD_LIMIT UInt := 1048576
-
-extern fn ms_sys_monotonic_ns() Int
 
 // What a client names when it dials.
 export type WsDialOptions {
@@ -64,7 +63,7 @@ export type WsUpgradeOptions {
 fn time_left(start, timeout_ns Int) Duration? {
 	if timeout_ns < 0 { return null }
 
-	left := timeout_ns - (ms_sys_monotonic_ns() - start)
+	left := timeout_ns - (monotonic_ns() - start)
 	return nanoseconds(if left > 0 { left } else { 0 })
 }
 
@@ -173,7 +172,7 @@ export fn ws_dial(
 	parsed := checked_url(url, options)
 	if parsed == null { return error(invalid_input()) }
 
-	start := ms_sys_monotonic_ns()
+	start := monotonic_ns()
 	conn := connect(
 		net, parsed, options.tls, time_left(start, options.timeout_ns or -1)
 	)?

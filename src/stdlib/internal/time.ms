@@ -18,6 +18,7 @@ import (
 	sys_localtime_link,
 	sys_wall_clock_now,
 	sys_windows_zone from "@std/internal/time_sys.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
@@ -25,8 +26,6 @@ extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 extern fn msrt_start_nanos() Int
-
-extern fn ms_sys_monotonic_ns() Int
 
 extern fn ms_tzdata_at(off CSize) ConstPtr[UInt8]
 
@@ -189,7 +188,7 @@ export fn time_instant_compare(left, other Instant) Int {
 export fn time_clock_now() Instant {
 	return Instant(
 		domain: MONOTONIC_DOMAIN,
-		tick: wrapping_subtract(ms_sys_monotonic_ns(), msrt_start_nanos())
+		tick: wrapping_subtract(monotonic_ns(), msrt_start_nanos())
 	)
 }
 

@@ -22,64 +22,15 @@
 
 #ifdef __APPLE__
 typedef int MsGroupId;
-typedef int MsGroupCount;
 #else
 typedef gid_t MsGroupId;
-typedef size_t MsGroupCount;
 #endif
 
 enum { FIRST_GROUPS = 32, PASSWD_BUFFER = 1024, SLOTS = 32, PIPE_LIMIT = 65536 };
 
 static int last_error(void) { return uv_translate_sys_error(errno); }
 
-/* ---- identity and groups ---- */
-
-int64_t ms_sys_process_identity(MsSysIdentity which) {
-  switch (which) {
-    case MS_SYS_ID_UID: return (int64_t)getuid();
-    case MS_SYS_ID_GID: return (int64_t)getgid();
-    case MS_SYS_ID_EUID: return (int64_t)geteuid();
-    case MS_SYS_ID_EGID: return (int64_t)getegid();
-  }
-  return -1;
-}
-
-int ms_sys_process_groups(int64_t **list, size_t *count) {
-  const int total = getgroups(0, NULL);
-  if (total < 0) return last_error();
-  gid_t *groups = ms_alloc(((size_t)total + 1) * sizeof *groups);
-  const int got = getgroups(total, groups);
-  if (got < 0) {
-    const int err = last_error();
-    ms_free(groups);
-    return err;
-  }
-  int64_t *out = ms_alloc(((size_t)total + 1) * sizeof *out);
-  for (int i = 0; i < got; i++) out[i] = (int64_t)groups[i];
-  ms_free(groups);
-  *list = out;
-  *count = (size_t)got;
-  return 0;
-}
-
-int ms_sys_process_set_groups(const int64_t *list, size_t count) {
-  gid_t *groups = ms_alloc((count + 1) * sizeof *groups);
-  for (size_t i = 0; i < count; i++) groups[i] = (gid_t)list[i];
-  const int err = setgroups((MsGroupCount)count, groups) == 0 ? 0 : last_error();
-  ms_free(groups);
-  return err;
-}
-
-int ms_sys_process_set_identity(MsSysIdentity which, uint32_t id) {
-  int status = -1;
-  switch (which) {
-    case MS_SYS_ID_UID: status = setuid((uid_t)id); break;
-    case MS_SYS_ID_GID: status = setgid((gid_t)id); break;
-    case MS_SYS_ID_EUID: status = seteuid((uid_t)id); break;
-    case MS_SYS_ID_EGID: status = setegid((gid_t)id); break;
-  }
-  return status == 0 ? 0 : last_error();
-}
+/* ---- groups of a named user ---- */
 
 static int primary_group(const char *name, gid_t *group) {
   const long hint = sysconf(_SC_GETPW_R_SIZE_MAX);

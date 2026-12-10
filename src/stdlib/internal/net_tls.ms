@@ -15,6 +15,7 @@ import (
 	NativeNetwork,
 	msstd_net_tls_upgrade from "@std/internal/net.ms",
 	net_connect, net_listen from "@std/internal/net_rt.ms",
+	monotonic_ns from "@std/internal/clock.ms",
 )
 
 SSL_VERIFY_PEER := 0x01
@@ -99,8 +100,6 @@ extern fn ms_net_conn_ssl(h NativeConnection) Ptr[Void]?
 extern fn ms_net_listener_set_tls(listener NativeListener, ctx Ptr[Void]?) Void
 
 extern fn msstd_net_connection_close(handle NativeConnection) Void
-
-extern fn ms_sys_monotonic_ns() Int
 
 fn usable_name(name String) Bool {
 	raw := name.view_bytes()
@@ -471,7 +470,7 @@ export fn tls_connect(
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
 
-	started := ms_sys_monotonic_ns()
+	started := monotonic_ns()
 	var conn_guard = TlsConnGuard(
 		conn: net_connect(net, address, timeout)?, close_on_drop: true
 	)
@@ -481,7 +480,7 @@ export fn tls_connect(
 		limit := timeout.to_nanoseconds()
 
 		if limit >= 0 {
-			left := limit - (ms_sys_monotonic_ns() - started)
+			left := limit - (monotonic_ns() - started)
 			rem_timeout = nanoseconds(if left > 0 { left } else { 0 })
 		}
 	}
