@@ -35,9 +35,8 @@ fn main() Void {
 			if elapsed < best { best = elapsed }
 		}
 
-		_written := stdout().write(
-			f"manuscript {shape} rows={count} best_us={best / 1000}\n"
-		)
+		void stdout().write(f"manuscript {shape} rows={count} best_us={best / 1000}\n")
+
 		rows := parse(text).get()
 		var best_write = 9223372036854775807
 		var written = 0
@@ -50,7 +49,7 @@ fn main() Void {
 			if elapsed < best_write { best_write = elapsed }
 		}
 
-		_wrote := stdout().write(
+		void stdout().write(
 			f"manuscript {shape}-write bytes={written} best_us={best_write / 1000}\n"
 		)
 	}

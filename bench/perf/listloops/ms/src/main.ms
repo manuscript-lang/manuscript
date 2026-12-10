@@ -4,7 +4,7 @@ import (
 )
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn k_fma(a, b List[Float32], var out List[Float32], n UInt) Void {

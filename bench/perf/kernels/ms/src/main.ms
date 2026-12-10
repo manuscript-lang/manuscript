@@ -18,7 +18,7 @@ enum Tree {
 }
 
 fn say(text String) Void {
-	_ignored := stdout().write(text.clone())
+	void stdout().write(text.clone())
 }
 
 fn sieve(n UInt) Int {

@@ -144,7 +144,7 @@ fn serve_here(port, dir String) Int {
 		address: f"127.0.0.1:{port}", handler: make_handler(dir), options: options
 	) {
 		server := acquired
-		_ignored := server.wait()
+		void server.wait()
 		return 0
 	}
 
