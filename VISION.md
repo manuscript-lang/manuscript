@@ -1,6 +1,11 @@
 # Manuscript: The Language for the Agentic Era
 
-**Manuscript is a programming language designed for agents to write and humans to understand.** Its design brings agent behavior, token efficiency, human readability, and precise program analysis together from the start.
+**Manuscript is a programming language designed for agents to write and humans to understand.** Above all, it must be fast and safe. Everything else is gravy.
+
+- **Fast** means two things: Manuscript programs compile quickly, and they run quickly. (This is about compiling Manuscript programs, not building the C compiler itself.)
+- **Safe** means the compiler catches mistakes before they run: types, ownership, exhaustive `match`, and `Result`.
+
+Smaller code, better linting, compact syntax and structured diagnostics all serve these two goals. They are not goals of their own.
 
 ## The shift
 
@@ -9,6 +14,16 @@ Software development is changing. Coding agents are moving from suggesting snipp
 Most of today’s languages and ecosystems were shaped around human authorship and decades of accumulated design decisions. Models are getting better at using them, but large codebases, intricate syntax, and slow read–edit–evaluate cycles still create friction for both agents and people.
 
 Manuscript begins with a different premise: if agents will write much of the code, we can design the language itself around that way of working. The language is a foundational part of the stack. Context systems and agent frameworks can help, but they still have to carry the complexity of the language they operate on. A language that is simple and regular by design can reduce a large share of that friction at its source.
+
+## Fast and safe, with tools that get agents there
+
+An agent does not get a program right in one shot. It writes, checks, reads feedback and fixes. Speed and safety decide how well that loop works:
+
+- **Fast to compile** means a short loop. The agent gets an answer in seconds, so it can try more times per task.
+- **Fast to run** means agents do not have to hand-tune. Natural code should already be fast, because the compiler does the general work.
+- **Safe** means errors show up as compiler diagnostics, not as crashes in production.
+
+Tooling is how agents use this. `ms check` reports type and ownership errors as `cause; fix`, with machine-applicable repairs, so the agent applies the fix instead of guessing. Linting flags code that is slow or risky. `--json` output and `ms check --test` give evidence that does not depend on the agent's own claims. `ms profile` shows where time goes. Each tool is judged by one question: does it help an agent write correct, fast programs with fewer attempts?
 
 ## Why Manuscript
 
@@ -22,7 +37,7 @@ The language and toolchain are being shaped through realistic work with frontier
 
 Agents spend context on source, APIs, diagnostics, and repeated repair attempts. Manuscript aims to reduce that cost across the whole development loop. Compact syntax, a small conceptual core, concise API discovery, and actionable feedback should let more useful work fit in the available context.
 
-Token efficiency must preserve meaning. We want code that is economical to generate and read while remaining clear to people and tractable for static analysis. We measure agent token use and outcomes, and use the evidence to refine the language rather than assuming brevity alone makes a design better.
+Token efficiency serves speed and safety; it is never the goal by itself. It must preserve meaning. We want code that is economical to generate and read while remaining clear to people and tractable for static analysis. We measure agent token use and outcomes, and use the evidence to refine the language rather than assuming brevity alone makes a design better.
 
 ## Where things stand
 
@@ -79,14 +94,15 @@ That is an opportunity, not an assumption that ecosystem challenges disappear. M
 
 ## Principles guiding the work
 
-1. Design for agent generation and human understanding together. Code should be straightforward to produce and straightforward to review.
-2. Keep the core language small and regular. Prefer familiar, composable concepts over a growing collection of special cases.
-3. Put language design at the foundation. Improve the conditions agents work in, rather than relying only on systems layered around language complexity.
-4. Make feedback actionable and structured. Compiler and tool messages should help people and agents decide what to do next.
-5. Make programs inspectable from their source. Derive checks and editor views from deterministic analysis wherever possible.
-6. Learn from actual agent use. Exercise agents on realistic applications, measure outcomes and token use, record where they struggle, and improve the language and tools based on what happens.
-7. Optimize context use without sacrificing readability or analysis. Keep source and tool output economical while preserving the information needed to understand and verify a change.
-8. Treat the toolchain and ecosystem as part of the language. Compilation, debugging, profiling, libraries, and deployment all contribute to whether Manuscript can serve real projects.
+1. Be fast and safe first. Fast to compile, fast to run, and mistakes caught before the program runs. Every other goal below serves these.
+2. Design for agent generation and human understanding together. Code should be straightforward to produce and straightforward to review.
+3. Keep the core language small and regular. Prefer familiar, composable concepts over a growing collection of special cases.
+4. Put language design at the foundation. Improve the conditions agents work in, rather than relying only on systems layered around language complexity.
+5. Make feedback actionable and structured. Compiler and tool messages should help people and agents decide what to do next.
+6. Make programs inspectable from their source. Derive checks and editor views from deterministic analysis wherever possible.
+7. Learn from actual agent use. Exercise agents on realistic applications, measure outcomes and token use, record where they struggle, and improve the language and tools based on what happens.
+8. Optimize context use without sacrificing readability or analysis. Keep source and tool output economical while preserving the information needed to understand and verify a change.
+9. Treat the toolchain and ecosystem as part of the language. Compilation, debugging, profiling, libraries, and deployment all contribute to whether Manuscript can serve real projects.
 
 
 ## What success looks like
