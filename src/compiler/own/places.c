@@ -1,8 +1,8 @@
 /* compiler/own/places.c: which borrowing calls give the address of a part of their held arguments (a place).
  *
- * The answer is read from the callee's signature alone: a function, method or interface operation whose written
+ * The answer is read from the callee's signature alone: a function or method called by name whose written
  * result is `&T` or `&T?` returns the address of a part of a `hold` argument (null for `null`), and its own
- * body check (result_borrows.c) proves that on every path. A function value follows its type the same way. A declaration with no Manuscript body (`extern`,
+ * body check (result_borrows.c) proves that on every path. A declaration with no Manuscript body (`extern`,
  * `{ ... }`) and a `&T!` result still carry the part by value. */
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/walk.h"
@@ -48,16 +48,7 @@ MsPlaceResult ms_own_call_place(const MsCheckProgram *program, const MsFacts *fa
     const MsFunc *op = ms_own_operation_func(program, &fact->callee);
     return op != NULL ? ms_own_written_place(program, fact->callee_ty, op->result) : MS_PLACE_NONE;
   }
-  const MsRefKind kind = fact->callee.kind;
-  if (kind == MS_REF_NONE || kind == MS_REF_FIELD || kind == MS_REF_PARAM || kind == MS_REF_LOCAL) {
-    /* A function value has no declaration to ask: whatever it holds follows its type. */
-    const MsTyTable *types = &program->types;
-    if (fact->callee_ty == MS_TY_NONE || ms_ty_kind(types, fact->callee_ty) != MS_TY_FUNCTION || !ms_ty_result_ref(types, fact->callee_ty)) return MS_PLACE_NONE;
-    const MsTy result = ms_ty_result(types, fact->callee_ty);
-    const bool view = ms_ty_is(types, result, MS_BUILTIN_String) || ms_ty_is(types, result, MS_BUILTIN_Bytes) || ms_ty_kind(types, result) == MS_TY_CONTRACT;
-    return view ? MS_PLACE_NONE : MS_PLACE_PART;
-  }
-  if (!ms_own_is_fn_or_method(kind) || fact->callee.decl.module >= program->modules.len) return MS_PLACE_NONE;
+  if (!ms_own_is_fn_or_method(fact->callee.kind) || fact->callee.decl.module >= program->modules.len) return MS_PLACE_NONE;
   return ms_own_place_result(program, fact->callee.decl.module, fact->callee.decl.node, ms_own_find_func(program, &fact->callee));
 }
 

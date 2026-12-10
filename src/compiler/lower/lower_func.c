@@ -569,7 +569,7 @@ static bool lower_body(Lower *cx, uint32_t index) {
                            (int)file.len, (const char *)file.ptr, moved_at.line, moved_at.column, (int)name.len, (const char *)name.ptr);
   }
   const MirFunc stub = cx->module->funcs.ptr[instance.func];
-  if (lower_target_place(cx, target) && !target->place && !lower_ty_is_view(cx->module, stub.ret)) {
+  if (lower_target_place(cx, target) && !target->place) {
     if (!lower_reader(cx, &instance, &stub)) return false;
     cx->instances.ptr[index].lowered = true;
     return true;

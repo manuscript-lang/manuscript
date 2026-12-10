@@ -678,8 +678,6 @@ static inline bool mir_owns(uint64_t owned, uint32_t index) {
 /* A function type's `var` parameters are the bits above its owned ones: such an argument is passed as the address
  * of a slot. */
 enum { MIR_FN_VAR_SHIFT = 32 };
-/* MK_FN: the function returns the address of a part, and takes each parameter it does not consume by address. */
-static inline bool mir_fn_place(const MirTyData *fn) { return fn->kind == MK_FN && fn->ret_borrowed && fn->elem == MIR_PTR; }
 static inline bool mir_param_is_var(uint64_t owned, uint32_t index) {
   return index < 32 && ((owned >> (MIR_FN_VAR_SHIFT + index)) & 1) != 0;
 }

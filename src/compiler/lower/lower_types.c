@@ -45,19 +45,15 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
   const MsTyParam *params = ms_ty_params(table, ty);
   MirTy *tys = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, count + 1);
   uint64_t owned = 0;
-  const MirTy ret = lower_type(cx, NULL, ms_ty_result(table, ty));
-  const MirTyData *rk = mir_ty_data(cx->module, ret);
-  /* A `&T` result is the address of a part, as a named function's is (lower_func.c). */
-  const bool place = ms_ty_result_ref(table, ty) && !lower_ty_is_view(cx->module, ret);
   for (size_t i = 0; i < count; i++) {
-    const bool var = (params[i].flags & MS_PARAM_VAR) != 0 && i < 32;
-    const bool by_addr = var || (place && (params[i].flags & (MS_PARAM_MOVE | MS_PARAM_LIFTED)) == 0);
+    const bool by_addr = (params[i].flags & MS_PARAM_VAR) != 0 && i < 32;
     const MirTy held = by_addr ? MIR_PTR : lower_type(cx, NULL, params[i].ty);
     tys[i] = (params[i].flags & MS_PARAM_LIFTED) != 0 && !by_addr ? mir_ty_opt(cx->module, held) : held;
     if ((params[i].flags & MS_PARAM_MOVE) != 0 && i < 32) owned |= UINT64_C(1) << i;
-    if (var) owned |= UINT64_C(1) << (MIR_FN_VAR_SHIFT + i);
+    if (by_addr) owned |= UINT64_C(1) << (MIR_FN_VAR_SHIFT + i);
   }
-  if (place) return mir_ty_fn(cx->module, tys, (uint32_t)count, MIR_PTR, owned, true);
+  const MirTy ret = lower_type(cx, NULL, ms_ty_result(table, ty));
+  const MirTyData *rk = mir_ty_data(cx->module, ret);
   const bool iface_view = rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
   const bool ret_borrowed = ms_ty_result_ref(table, ty) && mir_needs_drop(cx->module, ret) && !iface_view;
   return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
@@ -222,7 +218,12 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].ret_borrowed = declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
                               mir_needs_drop(cx->module, methods[i].ret);
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
-    if (!lower_ty_is_view(cx->module, methods[i].ret) && ms_own_written_place(cx->program, fn, written) != MS_PLACE_NONE) {
+    /* Text, bytes and interface values are views by nature, whatever spelled the type: an operation of a generic
+     * interface is decided by the type it has here. */
+    const MirTyData *made = mir_ty_data(cx->module, methods[i].ret);
+    if (made->is_opt) made = mir_ty_data(cx->module, made->elem);
+    const bool view = made->kind == MK_STR || made->kind == MK_BYTES || made->kind == MK_IFACE;
+    if (!view && ms_own_written_place(cx->program, fn, written) != MS_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
        * not consume by address. */
       methods[i].ret = MIR_PTR;
