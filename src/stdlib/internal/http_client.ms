@@ -8,6 +8,7 @@ import (
 	HttpResponseMetadata from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
+	monotonic_ns from "@std/internal/clock.ms",
 	invalid_input, permission_denied, timed_out from "@std/internal/errors.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
@@ -45,8 +46,6 @@ import (
 	NativeNetwork from "@std/internal/net.ms",
 	fold_host, ip_normalize, ip_parse, pad_ip16 from "@std/internal/net_ip.ms",
 )
-
-extern fn ms_sys_monotonic_ns() Int
 
 // The method and limits of one request: the method, the cap on the response body and
 // the deadline.
@@ -198,13 +197,13 @@ fn curl_host_allowed(client NativeHttpClient, host String) Bool {
 
 // The monotonic time, in nanoseconds, by which a request with `timeout` must be
 // answered.
-fn deadline_of(timeout Duration?) Int? {
+fn deadline_of(timeout Duration?) UInt? {
 	if timeout == null { return null }
-	return ms_sys_monotonic_ns() + timeout.to_nanoseconds()
+	return monotonic_ns() + (timeout.to_nanoseconds().to_uint64() or 0)
 }
 
-fn deadline_passed(deadline Int?) Bool {
-	return deadline != null and ms_sys_monotonic_ns() >= deadline
+fn deadline_passed(deadline UInt?) Bool {
+	return deadline != null and monotonic_ns() >= deadline
 }
 
 fn redirect_action(status Int, method String) RedirectAction? {
@@ -229,7 +228,9 @@ fn hop_sends_body(hop HopState, body Bytes) Bool {
 }
 
 // Starts the transfer for the current hop and reads its head.
-fn send_hop(client NativeHttpClient, hop HopState, body Bytes, deadline Int?) SentHop! {
+fn send_hop(
+	client NativeHttpClient, hop HopState, body Bytes, deadline UInt?
+) SentHop! {
 	send_body := hop_sends_body(hop, body)
 	plan := build_curl_header_lines(
 		hop.headers, msstd_curl_client_decompress(client), send_body

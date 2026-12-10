@@ -10,9 +10,8 @@
 // binaries and compared.
 import (
 	CopyOptions, copy, create_directory, temporary, write_file from "@std/os/fs.ms",
-	system_info from "@std/os/system.ms",
 
-	tool_ms from "../lib.ms",
+	cpu_jobs, tool_ms from "../lib.ms",
 	Args, number, one from "./args.ms",
 	Meta, render_meta from "./corpus.ms",
 	Sides, differing from "./diff.ms",
@@ -136,7 +135,7 @@ export fn fuzz(root String, args Args) Int {
 			type_b: build_type.clone()
 		),
 		chosen,
-		(number(args, "jobs", system_info().cpu_count).to_uint64() or 1),
+		(number(args, "jobs", cpu_jobs()).to_uint64() or 1),
 	)
 	save := one(args, "save", "")
 

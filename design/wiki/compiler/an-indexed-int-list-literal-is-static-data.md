@@ -1,5 +1,0 @@
-# An indexed Int list literal is static data
-
-The checker inlines a module constant at each use, so `kconst[i]` in a loop built the whole list (and leaked it) on every read: the hand-written `hashing` program held 4 GB and ran 30x slower than C. C reads a list of Int literals as `list.const.view`, a borrowed view of constant data (capacity 0).
-
-`LowerFn.const_list_view` does the same for ms1: when the base of a list index is a list literal whose every element is an Int literal, it emits `MOP_LIST_CONST_VIEW` (index into `MirFunc.list_consts`, copied by the inliner like a string constant). LLVM defines `@.lc.<func>.<n>` and builds the `%MsList` around it; Cranelift defines the same data. Only the index (a read) takes the view; a literal that is stored, passed or iterated is still built, so nothing can write to the static data. Not yet done: sized integer elements, negative literals written with unary minus, iteration (`for x in table`), `length()`, Float and String constant lists. Fixture: `tests/lang/lists/constant-int-lists-are-read-as-static-data.ms`; `hashing` went from 5.3 s to 0.19 s (C 0.17 s).

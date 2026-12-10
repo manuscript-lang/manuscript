@@ -135,6 +135,7 @@ MirValue mir_b_iconst(MirBuilder *builder, int64_t value);
 MirValue mir_b_bconst(MirBuilder *builder, bool value);
 MirValue mir_b_unit(MirBuilder *builder);
 MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue right); /* typed like `left` */
+MirValue mir_b_shift(MirBuilder *builder, MirShift kind, MirValue left, MirValue right); /* typed like `left` */
 
 /* `icmp`; ordered comparison of UInt64 operands uses `MCC_ULT..MCC_UGE`. */
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);
@@ -210,7 +211,7 @@ static inline void mir_b_drop_if_owned(MirBuilder *b, MirValue v) {
     mir_b_drop(b, v);
   }
 }
-static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeDisown, v, mir_imm_none(), MIR_NONE); }
+static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeMark, v, mir_imm_int(MSM_DISOWN), MIR_NONE); }
 static inline void mir_b_forget(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Forget, v, mir_imm_none(), MIR_NONE); }
 static inline MirValue mir_b_clone(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue mir_b_move_out(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_MoveOut, v, mir_imm_none(), ty); }

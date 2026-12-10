@@ -15,24 +15,28 @@ import (
 	MemoryUsage,
 	NetworkInterface,
 	RuntimeCounts,
-	SystemInfo,
-	UserInfo from "@std/os/system.ms",
+	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
+
+	clamp_int, process_nanos from "@std/internal/clock.ms",
 )
 
 // The host's memory, uptime, load, and parallelism numbers in one flat record;
 // `metrics` shapes it into `SystemMetrics`.
 export type MetricsSnapshot {
-	total_memory, free_memory, available_memory, uptime_nanos Int
+	total_memory, free_memory, available_memory UInt
+	uptime_nanos Int
 	load_1, load_5, load_15 Float
-	available_parallelism Int
+	available_parallelism UInt
 }
 
 extern fn msstd_sys_platform_bits() Int
 
-extern fn msstd_sys_cpu_count() Int
+extern fn uv_cpu_info(infos Ptr[Ptr[Void]?], count Ptr[CInt]) CInt
 
-extern fn msstd_sys_uname_field(kind Int) String!
+extern fn uv_free_cpu_info(infos Ptr[Void], count CInt) Void
+
+extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
 extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
 
@@ -58,21 +62,24 @@ extern fn uv_os_gethostname(buf Ptr[UInt8], size Ptr[CSize]) CInt
 
 extern fn uv_os_homedir(buf Ptr[UInt8], size Ptr[CSize]) CInt
 
-extern fn ms_process_heap_stats(used, committed Ptr[Int]) Void
+extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
 
-extern fn ms_core_operations() Int
+extern fn ms_core_operations() UInt
 
-extern fn ms_alloc_counts(allocs, bytes Ptr[Int]) Void
-
-extern fn ms_sys_monotonic_ns() Int
-
-extern fn msrt_start_nanos() Int
+extern fn ms_alloc_counts(allocs, bytes Ptr[UInt]) Void
 
 export extern fn msstd_uv_fail(rc Int, op, name String) Void!
 
 export extern fn msstd_system_constants() Map[String, Int]
 
-export extern fn msstd_system_user_info() UserInfo!
+// The account row as the host reports it: ids are -1 where the host has none.
+export type UserRow {
+	username String
+	uid, gid Int
+	home, shell String
+}
+
+export extern fn msstd_system_user_info() UserRow!
 
 export extern fn msstd_system_cpus() List[CpuInfo]!
 
@@ -85,10 +92,6 @@ export fn decode_utf8_or_enotsup(raw Bytes) String! {
 	if text != null { return ok(text) }
 
 	return error(Error("unsupported", kind: "ENOTSUP"))
-}
-
-fn clamp_i64(v UInt64) Int {
-	return v.to_int() or 9223372036854775807
 }
 
 // Fills `buf` with the home directory or the host name, `sz` holding its capacity in
@@ -127,12 +130,12 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 	loads := c_memory[Float](3)?
 	uv_loadavg(loads.pointer())
 
-	fm := clamp_i64(uv_get_free_memory())
+	fm := uv_get_free_memory()
 	return ok(MetricsSnapshot(
-		total_memory: clamp_i64(uv_get_total_memory()), free_memory: fm,
-		available_memory: fm, uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0,
-		load_1: loads[0], load_5: loads[1], load_15: loads[2],
-		available_parallelism: uv_available_parallelism().to_int()
+		total_memory: uv_get_total_memory(), free_memory: fm, available_memory: fm,
+		uptime_nanos: (up * 1000000000.0).truncate_to_int() or 0, load_1: loads[0],
+		load_5: loads[1], load_15: loads[2],
+		available_parallelism: uv_available_parallelism().to_uint64()
 	))
 }
 
@@ -152,6 +155,29 @@ export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 	}
 
 	return ok(items)
+}
+
+// The number of logical processors libuv lists, or 1 when it cannot list them.
+fn cpu_count() UInt {
+	var infos Ptr[Void]? = null
+	var count CInt = 0
+	if uv_cpu_info(pointer_to(infos), pointer_to(count)) < 0 { return 1 }
+
+	found := infos
+	if found != null { uv_free_cpu_info(found, count) }
+	return if count > 0 { count.to_int().to_uint64() or 1 } else { 1 }
+}
+
+// One text field of `uv_utsname_t`, four 256-byte NUL-terminated fields in the order
+// sysname, release, version, machine: `kind` 1 to 4.
+fn uname_field(kind Int) String! {
+	buf := c_memory[UInt8](1024)?
+	rc := uv_os_uname(buf.pointer())
+	if rc < 0 { msstd_uv_fail(rc.to_int(), "uname", "")? }
+
+	start := ((kind - 1) * 256).to_uint64() or 0
+	field := until_nul(buf.to_bytes().slice(start, start + 256)?)?
+	return ok(decode_utf8_or_enotsup(field)?.trim_end().clone())
 }
 
 export fn msstd_system_os() Int {
@@ -184,7 +210,7 @@ export fn msstd_system_info() SystemInfo {
 	bits := msstd_sys_platform_bits()
 	arch := if (bits & 4) != 0 { "arm64".clone() } else { "amd64".clone() }
 	return SystemInfo(
-		os: os_name_of(bits & 3), architecture: arch, cpu_count: msstd_sys_cpu_count()
+		os: os_name_of(bits & 3), architecture: arch, cpu_count: cpu_count()
 	)
 }
 
@@ -197,29 +223,27 @@ export fn msstd_system_home_directory() String! {
 }
 
 export fn msstd_system_os_release() String! {
-	return msstd_sys_uname_field(2)
+	return uname_field(2)
 }
 
 export fn msstd_system_os_version() String! {
-	return msstd_sys_uname_field(3)
+	return uname_field(3)
 }
 
 export fn msstd_system_machine() String! {
-	return msstd_sys_uname_field(4)
+	return uname_field(4)
 }
 
-export fn msstd_process_available_memory() Int! {
-	return ok(uv_get_available_memory().to_int() or 0)
+export fn msstd_process_available_memory() UInt! {
+	return ok(uv_get_available_memory())
 }
 
-export fn msstd_process_constrained_memory() Int! {
-	return ok(uv_get_constrained_memory().to_int() or 0)
+export fn msstd_process_constrained_memory() UInt! {
+	return ok(uv_get_constrained_memory())
 }
 
 export fn msstd_process_elapsed() Duration! {
-	now := ms_sys_monotonic_ns()
-	org := msrt_start_nanos()
-	return ok(Duration(nanos: if org == 0 { 0 } else { now - org }))
+	return ok(Duration(nanos: clamp_int(process_nanos())))
 }
 
 export fn msstd_process_memory_usage() MemoryUsage! {
@@ -227,11 +251,11 @@ export fn msstd_process_memory_usage() MemoryUsage! {
 	code := uv_resident_set_memory(pointer_to(resident))
 	if code != 0 { msstd_uv_fail(code.to_int(), "resident memory", "")? }
 
-	var used = 0
-	var committed = 0
+	var used UInt = 0
+	var committed UInt = 0
 	ms_process_heap_stats(pointer_to(used), pointer_to(committed))
 
-	total := resident.to_int() or 0
+	total := resident
 	ext := if total > committed { total - committed } else { 0 }
 	return ok(MemoryUsage(
 		heap_used: used, heap_total: committed, heap_system: committed, external: ext,
@@ -240,8 +264,8 @@ export fn msstd_process_memory_usage() MemoryUsage! {
 }
 
 export fn msstd_process_runtime_counts() RuntimeCounts! {
-	var allocs = 0
-	var bytes = 0
+	var allocs UInt = 0
+	var bytes UInt = 0
 	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
 	return ok(RuntimeCounts(
 		allocations: allocs, allocated_bytes: bytes, list_copies: 0, list_copy_bytes: 0,

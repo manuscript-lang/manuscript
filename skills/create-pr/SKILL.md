@@ -1,6 +1,6 @@
 ---
 name: create-pr
-description: Open or update a Manuscript pull request whose body states the problem, the proposed change, the alternatives considered, and how it was tested.
+description: Open or update a Manuscript pull request (four-section body, auto-merge), and file or fix GitHub issues.
 ---
 
 # Create a pull request
@@ -33,3 +33,8 @@ Use these four sections, in this order, then Documentation and Compatibility lin
 - PRs run the Linux legs only; the other platform legs run on `main` after merge. For a host-specific change, dispatch `.github/workflows/ci.yml` on the branch with `platforms: all` ([why](../../design/wiki/repository/pr-checks-skip-windows-so-dispatch-the-full-matrix.md)).
 - If the user holds a PR, turn off its auto-merge and say so.
 - Stacked PRs: auto-merge cannot be enabled on a PR whose base is another PR's branch. When the lower PR squash-merges, rebase the next one onto `main` dropping the old commits (`git rebase --onto origin/main <old base>`), retarget it to `main`, then enable auto-merge. Check every open PR for conflicts after each merge.
+
+## Issues
+
+- **Filing:** search issues and PRs first and link duplicates. One problem per issue, a title under about 70 characters naming the symptom. Body: Problem with the smallest repro that runs as written, Expected vs actual with exact output, Proposed direction (say so if the fix is unknown), Alternatives. Keep facts apart from hypotheses.
+- **Fixing:** add the `in progress` label, reproduce on current `main`, fix the root cause in the general layer (no special case; a workaround needs its own issue naming its removal condition), test at the layer that fails for the right reason, and open the PR with `Fixes #N` and auto-merge. Close an irreproducible bug with the evidence; a PR needing another design round is closed, not merged. After it merges, remove the label, close and verify every fixed issue, and delete workarounds the fix made obsolete.

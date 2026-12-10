@@ -118,12 +118,6 @@ interface StringOperations {
 	fn scalar_at(offset UInt, default Int?) Int
 	// Counts non-overlapping occurrences; an empty part counts the scalars plus one.
 	fn count(part String) UInt
-	// Returns the byte offset of the first match, or `null`. An empty `value` matches
-	// at zero.
-	fn index_of(value String) UInt?
-	// Returns the byte offset of the last match, or `null`. An empty `value` matches at
-	// `length()`.
-	fn last_index_of(value String) UInt?
 	hold fn trim_start() &String  // Removes Unicode whitespace at the start; borrows the receiver.
 	hold fn trim_end() &String  // Removes Unicode whitespace at the end; borrows the receiver.
 	/*

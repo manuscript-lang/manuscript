@@ -2,183 +2,30 @@
 
 # Compiler and build
 
-Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
+Checking, ownership, MIR, optimizer, LLVM and Cranelift emission, build caches, and faults.
 
-- [C variadic arguments are promoted once in lowering](c-variadic-arguments-are-promoted-once-in-lowering.md): `lower_extern.c` promotes; `mir_c_abi` places per ABI; Manuscript variadics are not planned.
-- [The Debug back end is Cranelift behind a shared library](the-debug-back-end-is-cranelift-behind-a-shared-library.md): Debug builds use `src/compiler/emit_cl/` when `libcranelift` is present.
-- [Large programs compile as parallel LLVM modules](large-programs-compile-as-parallel-llvm-modules.md): `emit_units.c` splits large Release modules across cores (`MS_UNITS`).
-- [Per-function MIR passes run on every core](per-function-mir-passes-run-on-every-core.md): `opt_parallel_funcs` runs `function_passes`, `simplify`, and `unwind thread` in parallel.
-- [Release builds keep functions internal so LLVM can specialize them](release-builds-keep-functions-internal-so-llvm-can-specialize-them.md): `emit_header` exports only `export` symbols and entry; fault tables use assembly labels.
-- [Compiler line cuts that measured as losses](compiler-line-cuts-that-measured-as-losses.md): ownership on MIR, dropping the text IR pass or copyelim, one backend walker; where `ms check` time goes.
-- [Optimized MIR is cached by its encoded input](optimized-mir-is-cached-by-its-encoded-input.md): why whole-module MIR caching and the MIR codec were removed; per-CGU objects are the cache.
-- [Runtime fast paths are generated MIR with a runtime twin](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): `opt_strfast`, `opt_viewfast`, `opt_bytesfast`, and `opt_probe` inline common paths by role.
-- [Strings record their spare room in the length word](strings-record-their-spare-room-in-the-length-word.md): bits 31..60 hold spare capacity for in-place `opt_appendfast` appends.
-- [Name lookups in a function are indexed, not scanned](name-lookups-in-a-function-are-indexed-not-scanned.md): per-name scope index keeps large-function checking fast.
-- [Addresses are LLVM pointers, handles stay words](addresses-are-llvm-pointers-handles-stay-words.md): MIR `ptr` is an LLVM `ptr` register; runtime handles stay `i64`.
-- [The unwinding flag is clear in normal code](the-unwinding-flag-is-clear-in-normal-code.md): one analysis feeds `opt_unwind_sites` and the emitter's `llvm.assume` facts.
-- [Debug suffixes hid lines from the copy-forwarding pass](debug-suffixes-hid-lines-from-the-copy-forwarding-pass.md): `emit_passes.c` strips/restores `, !dbg` when matching instructions.
-- [Fallible native calls share one error builder](fallible-native-calls-share-one-error-builder.md): status-to-`Error` conversion shares one helper instead of per-call inlining.
-- [Callback adapters do not change generic type identity](callback-adapters-do-not-change-generic-type-identity.md): reader conversion applies at callable boundaries while preserving nested callback modes.
-- [The region cell address must not assume an aligned frame address](the-region-cell-address-must-not-assume-an-aligned-frame-address.md): Windows x64 8-byte alignment trap on frame cell masks.
-- [Checker state must scale with the function, not the program](checker-state-must-scale-with-the-function-not-the-program.md): uid-indexed arrays avoid program-wide scans in `ms check`.
-- [Checked Int arithmetic is language behavior](checked-int-arithmetic-is-language-behavior.md): `Int` arithmetic faults on overflow.
-- [Compiler passes use the right algorithm and data structure for their input size](compiler-passes-use-the-right-algorithm-and-data-structure-f.md): keep passes linear (or n log n) in source size (`tools/scaling-check.ms`).
-- [A failed native becomes an `Error` in MIR, through core's one builder](native-failures-become-errors-in-mir-through-core.md): status, domain and words are built once in `core.ms`; back ends only return the raw failure.
-- [Stack growth is one MIR stage with two ops, run in every build](stack-growth-is-one-mir-stage-with-two-ops.md): `depth.ms` adds `stack.low` and `task.grow`; the backends only lower the ops.
-- [Inlined bodies are MIR scopes, so a fault trace keeps every frame](inlined-bodies-are-scopes-so-faults-keep-every-frame.md): `inline.ms` records scopes, LLVM writes ABI 3 tables, and a small recursive function unrolls once.
-- [A fault leaves by the same exit as a cancel, tested by an inline op](faults-leave-by-the-same-exit-as-cancels.md): promise faults give an error; trap paths post and return; `park.ms` seeds faults.
-- [Error is an indirect record, one pointer wide](error-is-an-indirect-record-one-pointer-wide.md): Rust-port design; the C port keeps `Error` inline, and why a re-enable was rejected.
-- [Evaluation order: receivers and operands are captured before later calls](evaluation-order-receivers-and-operands-are-captured-before.md): order local reads before mutating later calls.
-- [Fault locations name the failing operation's statement, without columns](fault-locations-name-the-failing-operation-s-statement-witho.md): fault capture and scope-end cleanup on unwind.
-- [Lowering borrows what the checker already holds as a borrow](lowering-borrows-what-the-checker-already-holds-as-a-borrow.md): `alt.view` (of an option), interface views, strict-copy gate, and `result_borrows`.
-- [The checker reports every operation it does not type](the-checker-reports-every-operation-it-does-not-type.md): every unclassified operand gets a diagnostic before lowering.
-- [Lowering must honor checker conversions and avoid probing with side effects](lowering-must-honor-checker-conversions-and-avoid-probing-wi.md): preserve implicit conversions during lowering.
-- [Moves and closes work on the owner's storage, never a copy](moves-and-closes-work-on-the-owner-s-storage-never-a-copy.md): moves, partial field moves, dynamic `move` calls, and idempotent closes.
-- [Emitted copies are moves between cells, and each kind is audited](emitted-copies-are-moves-between-cells-each-one-audited.md): `make memcpy-check` audit.
-- [The C compiler builds ms1 in Debug with the verifier on](the-c-compiler-builds-ms1-in-debug-with-the-verifier-on.md): block parameters keep the declaring scope; a narrowed optional match at its last use takes its payload.
-- [A name bound from an `if` that picks between calls owns it](a-name-bound-from-an-if-that-picks-between-calls-owns-it.md): `fresh_value` must see through `match` and `if` arms, or `.get()` of the bound Result double frees.
-- [A new owner takes a move or a written clone, never a hidden copy](a-new-owner-takes-a-move-or-a-written-clone-never-a-hidden-copy.md): `MS_COPY_PROBE` and `make copy-check`.
-- [The callee owns what it is handed, and the ownership verifier runs in every build](callee-owns-and-the-ownership-verifier-runs-in-every-build.md)
-- [Small natives are listed in `lower_intrinsics.c` and lowered to MIR, not called](small-natives-are-tagged-ms-op-and-lowered-to-mir.md): inline `native_ops` natives vs runtime calls.
-- [Native omissions are declared in the standard declaration](native-omissions-are-declared-in-the-standard-declaration.md): defaults live on `src/stdlib/*.ms` declarations.
-- [Omitted library entries must stay empty through module loading](omitted-library-entries-must-stay-empty-through-module-loadi.md): libraries omit entry points in `ms.toml`.
-- [Promises borrow their captures and never change them](promises-borrow-their-captures-and-never-change-them.md): local vs escaping `Promise` capture ownership.
-- [Names are dense ids ordered by intern order, not text](symbols-are-indexes-ordered-by-intern-order-not-text.md): sort alphabetically on text before output.
-- [Standard-library analyses run on demand](standard-library-analyses-run-on-demand.md): bundled stdlib callables analyze only when reached.
-- [Compiler change checklist](compiler-change-checklist.md): syntax, checking, lowering, MIR, LLVM/Cranelift, and build rules.
-- [LLVM resolves interface calls only from vtables it can read](llvm-resolves-interface-calls-from-vtables-it-can-read.md): `available_externally` vtables enable Release devirtualization.
-- [Values above eight leaves live in memory cells, not leaf bags](direct-llvm-records-are-memory-not-leaf-bags-above-eight-leaves.md): stack cell thresholds, `memcpy`, and sret/pointer params.
-- [Self-hosted LLVM emitter: entry-block allocas, own-layout shape tables](self-hosted-llvm-emits-allocas-in-the-entry-block-and-shape-tables-of-its-own-layout.md): `hoist_allocas`, `shape.ms`, caller defaults.
-- [LLVM facts need pointer provenance, and TBAA stays coarse](llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md): TBAA classes and vectorization constraints.
-- [Debug frames are allocas plus one spill per cross-block value](debug-frames-are-allocas-plus-one-spill-per-cross-block-value.md): slot sharing, wide cells, stack stubs, and in-place `var` cells.
-- [A `var` that hands on its payload needs a slot; an `if` over borrowed parameters views](a-var-that-hands-on-its-payload-or-an-arm-needs-a-slot-or-a-view.md): two ownership fixes and one open double close.
-- [Cranelift keeps wide values in stack cells](cranelift-keeps-wide-values-in-stack-cells.md): bulk copies instead of a load and store per leaf; 22 s to 14 s on the ms1 Debug build.
-- [There are no function-size tiers in the emitter](there-are-no-function-size-tiers-in-the-emitter.md): compile large functions normally; diagnose slow passes with `-time-passes`.
-- [A call not declared fresh pins its argument slots](a-call-not-declared-fresh-pins-its-argument-slots.md): pinning prevents clobbering inline-string views.
-- [Backends lower; the stack-depth protocol and layouts live in MIR](backends-only-lower-language-logic-lives-in-mir.md): `mir_depth.c` and shared layouts.
-- [Checks and list growth are MIR; the backends only lower](checks-and-list-growth-are-mir-the-backends-only-lower.md)
-- [F-strings and string joins are expanded in MIR](f-strings-and-joins-are-expanded-in-mir.md): `mir_expand` and `opt_strfuse` expand joins without numbered entry points.
-- [A look is checked against its owner's block, not only at returns](a-look-is-checked-against-its-owners-block.md): `src/compiler/own/look_stores.c` lifetime guards.
-- [A flagged owner moved into an operand is no longer live](a-flagged-owner-moved-into-an-operand-is-no-longer-live.md): drop elaboration tracks `move.out` vs owner slots.
-- [A bound name belongs to the scope outside its statement](a-bound-name-belongs-to-the-scope-outside-its-statement.md): narrowed bindings own in the enclosing scope.
-- [A borrowing native's result handed to a new owner is copied](a-borrowing-native-result-given-to-an-owner-is-copied.md): consuming positions clone borrowed views.
-- [A returned view of a temporary is rejected](a-returned-view-of-a-temporary-is-rejected.md): returning a view of a temporary is a compile error.
-- [A closure that keeps a borrowed value needs move or clone](a-closure-that-keeps-a-borrowed-value-needs-move-or-clone.md): escaping closures require `move` or `.clone()`.
-- [Lowering tables grow; a fixed cap turns a view into a copy](lowering-tables-grow-instead-of-capping.md): grow view-tracking tables dynamically.
-- [The C compiler uses LLVM inlining, not a custom MIR inliner](the-inliner-does-not-peel-a-recursive-callee-from-outside-its-cycle.md): `opt_inline*.c` removed; LLVM `default<O3>` inlines with exact `inlinedAt` fault traces and cross-CGU `available_externally`.
-- [`m.get(k) or d` answers a view of the entry or of `d`](a-map-get-or-answers-a-view-of-the-entry-or-the-fallback.md): `Map.get_or` returns a borrowed view without copying.
-- [Checker-made nodes must not look like source](checker-cleanup-nodes-sit-after-their-expression-and-runtime-externs-are-synthetic.md): `emit_discard_close`, `HirFunc.synthetic`.
-- [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
-- [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
-- [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `tools/ms1/own/src/check.ms` two-pass walk and the HIR facts it needs.
-- [The self-hosted compiler unwinds a cancelled task at the calls that may park](the-self-hosted-compiler-unwinds-a-cancelled-task-at-parking-calls.md): park analysis, the exit block, and what is not closed.
-- [An unwinding test goes when nothing before it left the byte set](an-unwinding-test-goes-when-nothing-before-it-left-the-byte-set.md): which drops and reads set the byte, and the list-length facts.
-- [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
-- [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
-- [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `tools/ms1/mir/src/needs_drop.ms`; no per-backend depth cutoff.
-- [Ownership of a module reads its bodies and callee signatures only](ownership-of-a-module-reads-its-bodies-and-callee-signatures-only.md): per-module passes, facts cached under the module key, no body-derived cross-module fact.
-- [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
-- [A C struct crosses a call by the shared classifier](a-c-struct-crosses-by-the-shared-classifier.md): which `extern type` is a C struct, and why every back end follows one classifier.
-- [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
-- [Self-hosted enums that contain themselves are boxed](self-hosted-enums-that-contain-themselves-are-boxed.md): `boxing.ms`, one pointer per boxed enum, drop glue loop, Cranelift word.
-- [List methods are hardcoded in check_methods](list-methods-are-hardcoded-in-check-methods.md): a stdlib method ms1 rejects must be added in three places.
-- [Call-argument errors share one wording module](call-argument-errors-share-one-wording-module.md): C's argument wording, return position, unknown-type reporting, std module hints.
-- [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
-- [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.
-- [A stdlib stub is its native, or a build error](a-stub-with-a-native-is-that-native-and-one-without-is-an-error.md): `panic` did nothing in ms1; `reachable_stubs`; `List.fill` still unlowered.
-- [A sort by a closure built in place calls its code directly](a-sort-by-a-closure-built-in-place-calls-its-code-directly.md): `emit_sort.ms`; comparator not inlined until LLVM may inline.
-- [Methods with their own type parameters are instantiated at the call](methods-with-their-own-type-parameters-are-instantiated-at-the-call.md): `fn T.m[U]` was never checked; the call now infers `U` and instantiates.
-- [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
-- [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
-- [Bytes print as `Bytes(1, 255)`](bytes-print-as-bytes-with-their-elements.md): the missing case in `emit_to_string`; `Bytes.split` still missing.
-- [Operands of different types have their own diagnostic](operand-mismatch-has-its-own-diagnostic.md): MS3001 pair message and hints, ported from C.
-- [Generic bodies are checked where nothing calls them](generic-bodies-are-checked-where-nothing-calls-them.md): unused generics report like C; type-variable rules.
-- [Prelude methods on built-in collections](prelude-methods-on-built-in-collections.md): List/Map/Set methods the prelude writes resolve like C.
-- [Test bodies are checked with the program](test-bodies-are-checked-with-the-program.md): plain check reports errors inside test blocks.
-- [Assigning to a non-field has its own message](assigning-a-non-field-has-its-own-message.md): MS3000 after the cause; interface signature unknowns.
-- [Unknown types are reported wherever a type is written](unknown-types-are-reported-everywhere-a-type-is-written.md): `T!E`, generic signatures, lambda annotations.
-- [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
-- [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
-- [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
-- [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.
-- [List append grows a copy of the header](list-append-grows-a-copy-of-the-header.md): keeps the list header in registers; 53 M to 44 M instructions on push/pop.
-- [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
-- [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
-- [A list or map of optionals answers the optional itself](a-list-or-map-of-optionals-answers-the-optional-itself.md): `pop` and `get` do not wrap a flattened optional.
-- [A self-referencing optional is one pointer to a block](a-self-referencing-optional-is-one-pointer-to-a-block.md): `boxed_opts`; objgraph builds on both back ends.
-- [List take and slice results alias their source](list-take-and-slice-results-must-be-cloned-before-the-source-drops.md): clone before the source drops; this broke fusion for four fuzz seeds.
-- [Dropping the stack-check add does not speed fib](dropping-the-stack-check-add-does-not-speed-fib.md): -5.5% instructions, no wall-time gain; do not build the guard gap.
-- [A trace names a closure by its enclosing function](a-trace-names-a-closure-by-its-enclosing-function.md): `MirFunc.display`; `__fnref_` adapters are not frames.
-- [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
-- [Concat chains become one join](concat-chains-become-one-join.md): `strjoin.ms` fuses f-string chains into `MOP_STR_JOIN`; one allocation.
-- [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
-- [A binding in an inner block may not reuse an outer name](a-binding-in-an-inner-block-may-not-reuse-an-outer-name.md): `check_shadow`, depth from open blocks; lambdas and payloads not covered.
-- [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
-- [A local binding nothing reads is reported](a-local-binding-nothing-reads-is-reported.md): MS3000 from `Checker.local_read` site marks; patterns and payloads not covered yet.
-- [BytesBuilder is its own type with the Bytes layout](bytesbuilder-is-its-own-type-with-the-bytes-layout.md): `TY_BYTES_BUILDER`; layout tests use `is_bytes_repr` / `mir_is_bytes`.
-- [An if var entry goes back through one write-back node](an-if-var-entry-goes-back-through-one-write-back-node.md): `HK_WRITEBACK`; no shape guesses in flow or own.
-- [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, standalone `?`, dropped Result calls.
-- [A negative list index faults: the check is one unsigned compare](a-negative-list-index-faults.md): no wrap block; a negative index is out of range.
-- [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
-- [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
-- [LLVM compare and sort helpers are defined only where used](llvm-helpers-are-defined-only-where-used.md): `emit_scalar_cmps`/`emit_sort_thunks` run after the bodies and skip unused ones.
-- [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
-- [An expanding generic call is rejected, not followed](an-expanding-generic-call-is-rejected-not-followed.md): MS3040 for generic functions; no endless instances.
-- [A literal takes the type it is written for](a-literal-takes-the-type-it-is-written-for.md): map literals follow the annotation, so `Int?` values keep their type.
-- [Runtime scalar operations are MIR instructions, not calls](runtime-scalar-ops-are-mir-instructions.md): `scalar_ops.ms` replaces annotated bit, wrapping and Float rounding natives; hashing 30x gap.
-- [An indexed Int list literal is static data](an-indexed-int-list-literal-is-static-data.md): `MOP_LIST_CONST_VIEW`; module list constants are no longer rebuilt and leaked per read.
-- [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
-- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
-- [One analysis decides whether a statement falls through](one-analysis-decides-whether-a-statement-falls-through.md): the fallthrough check and the unreachable lint share `ms_check_stmt_flow`.
-- [Diagnostics are listed declaration by declaration](diagnostics-are-listed-declaration-by-declaration.md): body findings in walk order, fallthrough last, signatures first.
-- [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
-- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
-- [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
-- [Derived equality and text are one function per type](derived-equality-and-text-are-one-function-per-type.md): a recursive record's `==` and `to_string` call a function made once per type, with no depth cutoff.
-- [A frame bound measures each type once and has no depth cutoff](a-frame-bound-measures-each-type-once-and-has-no-depth-cutoff.md): the stack-check frame bound counts a boxed type as one word, so no walk needs a depth.
-- [A boxed enum's unit case is one static block in LLVM](a-boxed-enums-unit-case-is-one-static-block-in-llvm.md): copies share it instead of leaking a block; Cranelift still allocates one per case.
-- [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
-- [`chars()`, `split` and `lines()` loops walk the text by offset](a-lines-loop-walks-the-text-by-offset.md): one shared walk; `lines` asks the runtime once per line for the line and the next offset.
-- [`scalar_at` without a default faults](scalar-at-without-a-default-faults.md): the default is no longer invented; the runtime fault leaves the function. Runtime-posted faults elsewhere still do not.
-- [`scalar_at` reads an ASCII byte in line](scalar-at-reads-an-ascii-byte-in-line.md): the LLVM emitter answers an in-range ASCII byte itself and calls the runtime otherwise.
-- [Boxed values use the runtime allocator](boxed-values-use-the-runtime-allocator.md): enum, optional, closure and interface boxes come from `msrt_alloc` (the in-tree heap), not libc.
-- [`List[T](reserve: n)` sets the starting capacity](list-reserve-sets-the-starting-capacity.md): lowering turns the hint into `MOP_LIST_NEW_CAP`, clamped like C.
-- [A built-in type's members come from the standard library](a-built-in-types-members-come-from-the-standard-library.md): `intrinsic_members` replaces the hand-written String, Int and Float lists.
-- [A constant without a written type has its value checked](a-constant-without-a-type-has-its-value-checked.md): untyped module constants report unknown names; inlined references stay silent.
-- [`String.view` borrows the text](string-view-borrows-the-text.md): `HK_STR_VIEW` calls `msrt_string_view`; a long view is no longer copied.
-- [A call reports the type arguments it leaves unbound](a-call-reports-the-type-arguments-it-leaves-unbound.md): MS3080 with C's `make[T, Int]` wording; silent after another error.
-- [An unknown-member hint follows C's order](an-unknown-member-hint-follows-cs-order.md): `member_hint.ms` ports habits, synonyms and the member lists.
-- [A call names its callee as written](a-call-names-its-callee-as-written.md): `values.map`, `m.add` in argument errors; ownership diagnostics are `late`.
-- [An unknown case and a missing arm are worded as in C](an-unknown-case-and-a-missing-arm-are-worded-as-in-c.md): payload names in the arms, sorted case lists, Result members.
-- [An unresolved import names the path that failed](an-unresolved-import-names-the-path-that-failed.md): `looked for` is the first missing part; one report per project.
-- [An index is an Int, and a failed call's written types are still looked up](an-index-is-an-int-and-a-failed-calls-types-are-still-looked-up.md): `checked_index`, lambda types under an unknown callee.
-- [A function type shows its var parameters](a-function-type-shows-its-var-parameters.md): `fn(var T) U` display; a var parameter with a default cannot be a function value.
-- [A generic type needs its type arguments](a-generic-type-needs-its-type-arguments.md): MS3000 arity error for a bare or mis-sized generic type, defaults counted.
-- [An import-removal edit follows the statement's tokens](an-import-removal-edit-follows-the-statements-tokens.md): `import_fix.ms` ports C's comma, comment and line rules for the MS2003 fix.
-- [An expression body is ordered as a body](an-expression-body-is-ordered-as-a-body.md): `=> value` bodies run to the end of their declaration for diagnostic order.
-- [A match on an unknown name reads no names in its arms](a-match-on-an-unknown-name-reads-no-names-in-its-arms.md): arms of a match on an unknown name add no unknown-binding errors; `self` is never unknown.
-- [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
-- [A list method missing its bound asks for the next form's argument](a-list-method-missing-its-bound-asks-for-the-next-form.md): `missing_member_parameter`, MS3003 for `sort()`/`sorted()` on a type with no `compare`.
-- [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
-- [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
-- [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
-- [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
-- [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Nullable[Int].null`.
-- [Inlined code gets the string and range passes](inlined-code-gets-the-string-and-range-passes.md): the join, grow, split-view and range passes also run on a function after a callee is inlined into it.
-- [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
-- [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown nullable cases, literal arms, lone lowercase names over an enum.
-- [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
-- [A valued `if` hands its branches on](a-valued-if-hands-its-branches-on.md): a branch value is an operand of the `if`, so `Ok(out)` takes `out`; fixes the `slice(..)?` double free.
-- [A view is never dropped by its holder](a-view-is-never-dropped-by-its-holder.md): borrowed struct fields, `for` items from a borrowing `next`, `&` interface results and fields of list entries are views, not owners.
-- [Closing a name bound to a field view is rejected](closing-a-name-bound-to-a-field-view-is-rejected.md): `inner := h.inner` is a view; `inner.close()` would close the field twice.
-- [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)
-- [A foreign keyword or reserved word says what to write](a-foreign-keyword-or-reserved-word-says-what-to-write.md)
-- [Every backend's objects go through one loop](every-backends-objects-go-through-one-loop.md): `ms_objects_make` keys, looks up, makes and stores units; a backend is a key and steps; LLVM's tables object is made last.
-- [A Debug unit is keyed by the functions other units want](a-debug-unit-is-keyed-by-the-functions-other-units-want.md): one object per module, bundled ones too; needs beside the object, calls per module; calls may only under-report; everything lowering reads is in the key.
-- [Per-file CGUs need order-independent symbols and keys](per-file-cgus-need-order-independent-symbols-and-keys.md): canonical symbols/boxing, `canonical_source_path` buckets, `Span(0,0,0)` filtering, cross-CGU exports, `--build-id=sha1`, and non-optional `EmitCtx.plan`.
-- [`bench --ops` counts follow each compiler's MIR shape](mir-ops-counts-follow-the-mir-shape-of-each-compiler.md): C counts SSA MIR, ms1 counts slot-form MIR; not comparable across compilers.
-- [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.
-- [Ownership diagnostics offer clone last](ownership-diagnostics-offer-clone-last.md)
-- [split, lines and fields return views](split-lines-and-fields-return-views-of-the-receiver.md): views are read from the declaration's `&`, not a `@borrows` mark.
-- [An owned-element array is a pointer to frame storage](an-owned-element-array-is-a-pointer-to-frame-storage.md): `MK_ARRAY` with `ArrayGet`/`ArraySet`; the checker rejects it as a result, field or type argument until holders carry it inline.
-- [An option is an alternative with a niche layout](an-option-is-an-alternative-with-a-niche-layout.md): no `opt.*` ops; niche layouts live in `alt_shape`; keep a word tag when no leaf shares it.
+- [compiler-change-checklist.md](compiler-change-checklist.md): rules and checks for any change under `src/compiler/`.
+- [checking.md](checking.md): checker soundness, shared flow analysis, synthetic nodes, names and literals.
+- [ownership-moves-and-copies.md](ownership-moves-and-copies.md): one owner, moves over hidden copies, drop elaboration, per-module ownership.
+- [ownership-views-and-borrows.md](ownership-views-and-borrows.md): views, borrowing natives, `get_or`, argument pinning.
+- [lowering-borrows-what-the-checker-already-holds-as-a-borrow.md](lowering-borrows-what-the-checker-already-holds-as-a-borrow.md): lowering reuses checker borrow facts.
+- [mir-design.md](mir-design.md): language logic lives in MIR; glue, ops, layouts, evaluation order.
+- [mir-optimizer.md](mir-optimizer.md): checked arithmetic, parallel passes, inlining, unwinding-flag facts.
+- [runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): inlined runtime paths by extern role.
+- [native-omissions-are-declared-in-the-standard-declaration.md](native-omissions-are-declared-in-the-standard-declaration.md): native facts live in the stdlib declaration.
+- [llvm-backend.md](llvm-backend.md): pointers, wide values, frames, debug info, helper definitions.
+- [llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md](llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md): optimizer facts for LLVM.
+- [llvm-resolves-interface-calls-from-vtables-it-can-read.md](llvm-resolves-interface-calls-from-vtables-it-can-read.md): devirtualization through readable vtables.
+- [release-builds-keep-functions-internal-so-llvm-can-specialize-them.md](release-builds-keep-functions-internal-so-llvm-can-specialize-them.md): internal linkage in Release.
+- [large-programs-compile-as-parallel-llvm-modules.md](large-programs-compile-as-parallel-llvm-modules.md): module splitting across cores.
+- [cranelift-debug-backend.md](cranelift-debug-backend.md): Debug back end decisions and pitfalls.
+- [c-abi.md](c-abi.md): C structs, pointers, variadics, extern types.
+- [error-is-an-indirect-record-one-pointer-wide.md](error-is-an-indirect-record-one-pointer-wide.md): `Error` representation.
+- [emitted-copies-are-moves-between-cells-each-one-audited.md](emitted-copies-are-moves-between-cells-each-one-audited.md): emitted copies as audited moves.
+- [strings-and-collections-codegen.md](strings-and-collections-codegen.md): string layout, appends, joins, list pop.
+- [concat-chains-become-one-join.md](concat-chains-become-one-join.md): concat chains fuse into one join.
+- [a-dying-string-grows-in-place.md](a-dying-string-grows-in-place.md): `s = s + x` appends in place.
+- [a-read-only-split-needs-no-heap-list.md](a-read-only-split-needs-no-heap-list.md): split views and loops without lists.
+- [build-and-caching.md](build-and-caching.md): object loop, CGU keys, Debug units, cache lessons.
+- [faults-and-unwinding.md](faults-and-unwinding.md): fault traces, inlining and unwinding.
+- [compile-speed.md](compile-speed.md): linear passes, on-demand stdlib analysis, rejected shrinks.

@@ -548,7 +548,7 @@ static void transfer_handle_drop(MsObj *obj) {
 }
 
 static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const MsString *url_s, const MsList *hdrs,
-                           const MsBytes *body_b, bool send_body, bool has_dl, int64_t dl) {
+                           const MsBytes *body_b, bool send_body, bool has_dl, uint64_t dl) {
   const MsCurlClient *cl = t->client;
   CURL *e = t->easy;
   char *url = ms_cstr_from_span(ms_string_span(url_s)), *method = ms_cstr_from_span(ms_string_span(method_s));
@@ -573,7 +573,7 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   if (cl->expire_idle) curl_easy_setopt(e, CURLOPT_MAXAGE_CONN, (long)((cl->idle_timeout_ns + 999999999) / 1000000000));
   if (cl->cookies) curl_easy_setopt(e, CURLOPT_COOKIEFILE, "");
   if (has_dl) {
-    const int64_t left = (dl - ms_sys_monotonic_ns()) / 1000000;
+    const int64_t left = (int64_t)(dl - (uint64_t)ms_sys_monotonic_ns()) / 1000000;
     curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, (long)(left < 1 ? 1 : left));
   }
   const MsSpan roots = ms_string_span(&cl->roots);
@@ -619,7 +619,7 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
 }
 uint8_t msstd_curl_transfer_start(const MsObj *c, const MsString *method, const MsString *url, const MsString *host,
                                   const MsList *hdrs, const MsBytes *body, uint8_t send_body, uint8_t has_dl,
-                                  int64_t dl, MsObj **out, MsString *err) {
+                                  uint64_t dl, MsObj **out, MsString *err) {
   *out = NULL;
   *err = ms_string_empty();
   const ClientHandle *cell = client_cell(c);

@@ -30,7 +30,9 @@ fn expect_process_error[T](outcome T!, expected Error) Void! {
 	match outcome {
 		ok(_) => return error(Error("process misuse succeeded"))
 		error(cause) => {
-			if cause.kind != expected.kind { return error(Error("wrong process error")) }
+			if cause.kind != expected.kind {
+				return error(Error("wrong process error"))
+			}
 		}
 	}
 }
@@ -47,46 +49,42 @@ fn expect_fs_error[T](outcome T!, expected Error) Void! {
 }
 
 test "process usage records report this process" {
-	cpu := cpu_usage()?
-	expect_false(cpu.user_microseconds < 0 or cpu.system_microseconds < 0)?
+	void cpu_usage()?
 
 	resources := resource_usage()?
-	expect_false(resources.max_resident_bytes <= 0)?
-	expect_false(resources.user_microseconds < 0 or resources.involuntary_switches < 0)?
+	expect_false(resources.max_resident_bytes == 0)?
 
 	memory := memory_usage()?
-	expect_false(memory.heap_used <= 0 or memory.resident <= 0)?
+	expect_false(memory.heap_used == 0 or memory.resident == 0)?
 	expect_false(memory.heap_total < memory.heap_used)?
 }
 
 test "set_identity and set_groups validate input and apply or refuse" {
 	expect_process_error(
-		set_identity(kind: IdentityKind.Uid, id: -1),
-		Error("invalid input", kind: "EINVAL"),
+		set_identity(kind: IdentityKind.Uid, id: 2147483648),
+		Error("invalid input", kind: "EINVAL")
 	)?
 	expect_process_error(
-		set_groups(groups: [-1]),
-		Error("invalid input", kind: "EINVAL"),
+		set_groups(groups: [2147483648]), Error("invalid input", kind: "EINVAL")
 	)?
 
 	info := process_info()?
 
-	if info.uid < 0 {
+	if info.uid == null {
 		// Windows has no ids.
 		expect_process_error(
 			set_identity(kind: IdentityKind.Uid, id: 0),
-			Error("operation not supported", kind: "ENOTSUP"),
+			Error("operation not supported", kind: "ENOTSUP")
 		)?
 		expect_process_error(
-			set_groups(groups: [0]),
-			Error("operation not supported", kind: "ENOTSUP"),
+			set_groups(groups: [0]), Error("operation not supported", kind: "ENOTSUP")
 		)?
 	} else {
 		// Setting the identity it already has changes nothing and needs no privilege.
-		set_identity(kind: IdentityKind.Uid, id: info.uid)?
-		set_identity(kind: IdentityKind.Gid, id: info.gid)?
-		set_identity(kind: IdentityKind.Euid, id: info.effective_uid)?
-		set_identity(kind: IdentityKind.Egid, id: info.effective_gid)?
+		set_identity(kind: IdentityKind.Uid, id: info.uid or 0)?
+		set_identity(kind: IdentityKind.Gid, id: info.gid or 0)?
+		set_identity(kind: IdentityKind.Euid, id: info.effective_uid or 0)?
+		set_identity(kind: IdentityKind.Egid, id: info.effective_gid or 0)?
 
 		groups := groups()?
 
@@ -94,8 +92,7 @@ test "set_identity and set_groups validate input and apply or refuse" {
 			set_groups(groups: groups)?
 		} else {
 			expect_process_error(
-				set_groups(groups: groups),
-				Error("permission denied", kind: "EACCES"),
+				set_groups(groups: groups), Error("permission denied", kind: "EACCES")
 			)?
 		}
 	}
@@ -105,12 +102,10 @@ test "replace rejects invalid programs before leaving this process" {
 	info := process_info()?
 	empty := replace(program: "", arguments: ["x"], environment: {})
 	missing := replace(
-		program: "/definitely/not/a/program",
-		arguments: ["x"],
-		environment: {},
+		program: "/definitely/not/a/program", arguments: ["x"], environment: {}
 	)
 
-	if info.uid < 0 {
+	if info.uid == null {
 		// Windows has no exec.
 		expect_process_error(empty, Error("operation not supported", kind: "ENOTSUP"))?
 		expect_process_error(missing, Error("operation not supported", kind: "ENOTSUP"))?
@@ -126,7 +121,7 @@ test "stat_filesystem describes the filesystem under a path" {
 	expect_false(info.blocks_available > info.blocks_free)?
 	expect_fs_error(
 		stat_filesystem(path: "/definitely/not/a/path"),
-		Error("file or directory not found", kind: "ENOENT"),
+		Error("file or directory not found", kind: "ENOENT")
 	)?
 }
 
@@ -150,9 +145,7 @@ test "polling and native watchers report a created file and close" {
 	temporary := expect_ok(temporary("manuscript-watch-"))?
 	root := temporary.path()
 	var polling = watch(
-		path: root,
-		recursive: false,
-		options: WatchOptions(interval: milliseconds(20)),
+		path: root, recursive: false, options: WatchOptions(interval: milliseconds(20))
 	)?
 	write_file(path: f"{root}/a.txt", data: "x", replace: false).wait()?
 	expect_true(saw(polling, join([root.clone(), "a.txt"]), "rename", 8)?)?
@@ -167,18 +160,12 @@ test "native watcher max_entries counts the paths under the root" {
 	t := expect_ok(temporary("ms-me-"))?
 	write_file(path: f"{t.path()}/a", data: "x", replace: false).wait()?
 	expect_fs_error(
-		watch(
-			path: t.path(),
-			recursive: true,
-			options: WatchOptions(max_entries: 1),
-		),
-		Error("limit exceeded", kind: "EOVERFLOW"),
+		watch(path: t.path(), recursive: true, options: WatchOptions(max_entries: 1)),
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)?
 
 	var w = watch(
-		path: t.path(),
-		recursive: true,
-		options: WatchOptions(max_entries: 2),
+		path: t.path(), recursive: true, options: WatchOptions(max_entries: 2)
 	)?
 	w.close()?
 }
@@ -189,23 +176,20 @@ test "polling options reject native-only settings" {
 	expect_fs_error(
 		watch(
 			path: t.path(),
-			options: WatchOptions(interval: milliseconds(20), max_events: 4),
+			options: WatchOptions(interval: milliseconds(20), max_events: 4)
 		),
 		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_fs_error(
 		watch(
 			path: t.path(),
-			options: WatchOptions(
-				interval: milliseconds(20),
-				overflow: "ignore",
-			),
+			options: WatchOptions(interval: milliseconds(20), overflow: "ignore")
 		),
 		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_fs_error(
 		watch(path: t.path(), options: WatchOptions(overflow: "bogus")),
-		Error("invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL")
 	)?
 
 	var w = watch(path: t.path(), options: polled)?

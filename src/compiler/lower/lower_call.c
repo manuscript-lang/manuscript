@@ -306,7 +306,10 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
     const bool is_wr = arg->source == MS_ARG_WRITTEN;
     const bool by_slot = is_wr && slots != NULL &&
                          (((arg->flags & MS_PARAM_VAR) != 0 && (index > 0 || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE)) || (index == 0 && receiver_var)) && *nslots < call->arg_count;
-    const uint32_t phase = by_slot ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
+    /* A `var` argument that is a place only takes its address after the other arguments ran; one that builds a value runs where it is written. */
+    const MsExpr *built = by_slot ? fn_written_arg(expr, arg->node.node) : NULL;
+    const bool builds = built != NULL && (built->kind == MS_E_LIST || built->kind == MS_E_MAP || built->kind == MS_E_CALL);
+    const uint32_t phase = by_slot && !builds ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
     const MsExpr *written = (is_wr && (step < call->arg_count || phase == step / call->arg_count)) ? fn_written_arg(expr, arg->node.node) : NULL;
     if (step < call->arg_count && written != NULL &&
         (by_slot || (index == 0 && (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE)) || (arg->flags & MS_PARAM_VAR) != 0)) {

@@ -235,3 +235,8 @@ export fn json_frames(output Bytes) List[JsonValue] {
 
 	return found
 }
+
+// The logical processors of this host, as a signed count for job arithmetic.
+export fn cpu_jobs() Int {
+	return system_info().cpu_count.to_int() or 1
+}

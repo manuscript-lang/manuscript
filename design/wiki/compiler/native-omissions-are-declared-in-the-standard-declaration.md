@@ -17,8 +17,3 @@ Verify: `make conform`; `extern_move_markers_match_the_runtime_flags`.
 Decision (Chinmay, 2026-11-03): the duration units are methods, `3.seconds()`, `500.milliseconds()`, `2.minutes()`, declared on `IntOperations` in `intrinsics.ms` and lowered by receiver type to the runtime's checked `msstd_time_int_*`; the property form `3.seconds` and its checker special case are gone. `.seconds` on a `Timestamp` is a field and is unchanged.
 
 Verified (2026-11-29): `equals` on a standard type that has no runtime `equals` (an `Int` behind `T Equal`) is the comparison `==` makes (`fn_value_operation`), not the shape walker; the walker made `List.contains` of Ints 40x slower ([result](../../../bench/perf/stdlib/results/lists-2026-11-29.md)).
-
-## Native type facts: self-hosted compiler reads one schema
-
-Decision (Chinmay, 2026-12-03): the self-hosted compiler reads which standard types copy as data, each extern type's `repr`, and the intrinsic methods (method, module, type) from `src/abi/native_types.json` through `tools/ms1/scripts/gen-abi.ms` (`tools/ms1/natives/src/native_sigs.ms`); it scans no comment. Chinmay ruled that no C code is deleted: C `ms` still reads the `ms-repr:` comments and `// ms: data` markers, so the schema and those comments must agree until C is retired.
-Verify: `ms run tools/ms1/scripts/gen-abi.ms -- --check tools/ms1/natives/src`.

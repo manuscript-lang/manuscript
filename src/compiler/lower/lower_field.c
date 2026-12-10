@@ -428,7 +428,7 @@ bool fn_put_place(LowerFn *fn, const MsExpr *place, MirValue value) {
   MirVar var; MirValue slot; MirTy rty; bool is_param = false;
   if (closing_cell(fn, place, &slot, &rty, &var, &is_param)) {
     if (is_param) { mir_b_put(&fn->b, slot, value); mir_b_def_var(&fn->b, var, mir_b_load(&fn->b, slot, fn_val_ty(fn, value))); }
-    else { const bool owns = fn_drops(fn, rty); if (owns) (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(3), MIR_NONE); mir_b_store_or_put(&fn->b, slot, value, owns); }
+    else { const bool owns = fn_drops(fn, rty); if (owns) (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(MSM_LEND), MIR_NONE); mir_b_store_or_put(&fn->b, slot, value, owns); }
     return !fn->failed;
   }
   if (!fn_owned_local(fn, place, &var)) return fn_fail(fn, "an assignment does not name an owning local");

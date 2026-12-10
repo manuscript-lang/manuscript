@@ -530,7 +530,7 @@ void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue val
   fn->cell_old_at = 0;
   mir_b_disown(&fn->b, old);
   if (!fn_was_moved(fn, old)) mir_b_drop(&fn->b, old);
-  (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(3), MIR_NONE);
+  (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(MSM_LEND), MIR_NONE);
   mir_b_store_or_put(&fn->b, slot, value, fn_drops(fn, ty));
 }
 
@@ -556,7 +556,7 @@ bool fn_closing_assign(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked,
   if (kind == LOWER_SHARED_BORROWED && owns) {
     if (!fn_discard_replaced(fn, checked, mir_b_take(&fn->b, slot, ty))) return false;
   } else if (scoped && kind != LOWER_SHARED_PLAIN && kind != LOWER_SHARED_BORROWED) {
-    (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(2), MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(MSM_REFILL), MIR_NONE);
   }
   mir_b_store_or_put(&fn->b, slot, value, owns);
   return !fn->failed;

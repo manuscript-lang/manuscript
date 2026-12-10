@@ -18,8 +18,11 @@ test "an unnamed promise waited on in place is closed" {
 		void sleep(1.milliseconds()).wait()
 	}
 
-	grown := (expect_ok(memory_usage())?).heap_used - before
-	if grown > 2000000 { return error(Error(f"heap grew {grown} bytes over 3000 waits")) }
+	now := (expect_ok(memory_usage())?).heap_used
+	grown := if now > before { now - before } else { 0 }
+	if grown > 2000000 {
+		return error(Error(f"heap grew {grown} bytes over 3000 waits"))
+	}
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

@@ -26,7 +26,7 @@ Counts on main at 2b72bde6: 16 `ms_cancelled()` sites and 11 callers of the jump
 
 Each fix was correct and each was one more remembered registration. The next C function that waits while holding something leaks again, and only a sweep that happens to cancel at that park finds it.
 
-The frozen Rust runtime had the rule this proposal restores ([natives end a cancelled call by returning](../wiki/runtime/natives-end-a-cancelled-call-by-returning.md)); the C port kept the compiler pass (`mir_cancel_edges.c`, not switched on) and `ms_sched_cancel_return()` (no callers) but wrote the natives with jumps.
+The frozen Rust runtime had the rule this proposal restores (natives end a cancelled call by returning); the C port kept the compiler pass (`mir_cancel_edges.c`, not switched on) and `ms_sched_cancel_return()` (no callers) but wrote the natives with jumps.
 
 ## Design
 
