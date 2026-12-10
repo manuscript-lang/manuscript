@@ -464,35 +464,28 @@ static bool emit_cast(EmitCx *cx, const MirInst *inst, uint32_t n) {
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (emit_narrow_inst(cx, inst)) return true;
-  typedef struct { const char *mnemonic; MirOp op; bool masked; } Binary;
-  static const Binary BINARIES[] = {
-      {"add", MOP_IAdd, false},  {"sub", MOP_ISub, false},  {"mul", MOP_IMul, false},
-      {"and", MOP_And, false},   {"or", MOP_Or, false},     {"xor", MOP_Xor, false},
-      {"sdiv", MOP_SDiv, false}, {"srem", MOP_SRem, false},
-  };
   static const char *const FBIN_MNEMONICS[MFB_COUNT] = {"fadd", "fsub", "fmul", "fdiv"}; /* by MirFBin */
   static const char *const SHIFT_MNEMONICS[MSH_COUNT] = {"shl", "ashr", "lshr", NULL, NULL}; /* by MirShift; rotates are intrinsics */
-  Binary kinded = {NULL, (MirOp)inst->op, false};
-  if (inst->op == MOP_FBin) kinded.mnemonic = FBIN_MNEMONICS[inst->imm.a];
-  if (inst->op == MOP_Shift) { kinded.mnemonic = SHIFT_MNEMONICS[inst->imm.a]; kinded.masked = true; }
-  const Binary *bin = kinded.mnemonic != NULL ? &kinded : NULL;
-  for (size_t i = 0; bin == NULL && i < MS_COUNT_OF(BINARIES); i++) if (BINARIES[i].op == mir_key(inst)) bin = &BINARIES[i];
-  if (bin != NULL) {
+  const char *mnemonic = emit_ibin_mnemonic(inst);
+  if (inst->op == MOP_FBin) mnemonic = FBIN_MNEMONICS[inst->imm.a];
+  if (inst->op == MOP_Shift) mnemonic = SHIFT_MNEMONICS[inst->imm.a];
+  const bool masked = inst->op == MOP_Shift;
+  if (mnemonic != NULL) {
     const char *type = emit_value_register_type(cx, inst->res);
     uint32_t n = cx->next++;
-    if (bin->masked && cx->is_iconst != NULL && cx->is_iconst[inst->args[1]]) {
-      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %lld\n", inst->res, bin->mnemonic, type, inst->args[0],
+    if (masked && cx->is_iconst != NULL && cx->is_iconst[inst->args[1]]) {
+      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %lld\n", inst->res, mnemonic, type, inst->args[0],
                          (long long)(cx->iconst[inst->args[1]] & 63));
-    } else if (bin->masked) {
+    } else if (masked) {
       ms_strbuild_printf(cx->out, "  %%m%u = and %s %%v%u, 63\n  %%v%u = %s %s %%v%u, %%m%u\n", n, type,
-                         inst->args[1], inst->res, bin->mnemonic, type, inst->args[0], n);
+                         inst->args[1], inst->res, mnemonic, type, inst->args[0], n);
     } else if (type[0] == 'd' && is_float32(cx, inst->res)) {
       char src[24];
-      ms_strbuild_printf(cx->out, "  %%t%u = %s double %%v%u, %%v%u\n", n, bin->mnemonic, inst->args[0], inst->args[1]);
+      ms_strbuild_printf(cx->out, "  %%t%u = %s double %%v%u, %%v%u\n", n, mnemonic, inst->args[0], inst->args[1]);
       emit_register_name(src, sizeof src, "t", n);
       round_to_float32(cx, inst->res, src);
     } else {
-      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %%v%u\n", inst->res, bin->mnemonic, type, inst->args[0], inst->args[1]);
+      ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %%v%u\n", inst->res, mnemonic, type, inst->args[0], inst->args[1]);
     }
     return true;
   }

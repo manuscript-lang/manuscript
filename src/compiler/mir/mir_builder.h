@@ -102,10 +102,6 @@ static inline const MirInst *mir_b_def_inst(const MirBuilder *builder, MirValue 
   return &builder->func.blocks.ptr[block].insts.ptr[builder->def_inst.ptr[value]];
 }
 
-static inline MirBlock mir_b_current(const MirBuilder *builder) {
-  return builder->cur;
-}
-
 static inline void mir_b_set_loc(MirBuilder *builder, MirLoc loc) {
   builder->loc = loc;
 }

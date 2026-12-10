@@ -53,11 +53,6 @@ enum {
 /* Size and alignment of a leaf in memory. */
 uint32_t mir_leaf_size(MirLeaf leaf);
 
-/* A sequence of leaves is a span of bytes (each byte one MirLeaf). */
-static inline MsSpan mir_leaf_span(const MirLeaf *leaves, size_t count) {
-  return ms_span_of(leaves, count);
-}
-
 typedef struct MirMemLayout {
   uint32_t size;  /* rounded up to the alignment */
   uint32_t align; /* the widest leaf, 1 for none */
