@@ -735,7 +735,6 @@ static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUN
 static inline MirImm mir_imm_kind(uint32_t kind) { return (MirImm){.tag = MI_KIND, .a = kind}; }
 /* A Cast: `width` is 32 or 64 for the float bit-casts and 0 otherwise. */
 static inline MirImm mir_imm_cast(MirCast kind, int64_t width) { return (MirImm){.tag = MI_KIND, .a = kind, .i = width}; }
-static inline bool mir_is_cast(const MirInst *inst, MirCast kind) { return inst->op == MOP_Cast && inst->imm.a == (uint32_t)kind; }
 static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
 
 /* ---- JSON tree constructor thunk (mir_glue.c) ---- */

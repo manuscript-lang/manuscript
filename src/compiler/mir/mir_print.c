@@ -205,7 +205,10 @@ static void put_block(PrintCx *cx, size_t index) {
       put(cx->out, " = ");
     }
     put(cx->out, mir_op_info[inst->op].name);
-    if (inst->imm.tag == MI_KIND) { put(cx->out, "."); put(cx->out, mir_kind_name((MirOp)inst->op, inst->imm.a)); }
+    if (inst->imm.tag == MI_KIND) {
+      put(cx->out, "."); put(cx->out, mir_kind_name((MirOp)inst->op, inst->imm.a));
+      if (inst->op == MOP_Cast && inst->imm.i != 0) { put(cx->out, " "); ms_strbuild_append_i64(cx->out, inst->imm.i); }
+    }
     else if (inst->imm.tag == MI_CC) { put(cx->out, "."); put(cx->out, cc_names[inst->imm.a]); }
     else if (inst->imm.tag != MI_NONE) { put(cx->out, " "); put_imm(cx, &inst->imm); }
     if (mir_op_is_call((MirOp)inst->op)) { put(cx->out, " ("); put_values(cx, inst->args, inst->nargs); put(cx->out, ")"); }

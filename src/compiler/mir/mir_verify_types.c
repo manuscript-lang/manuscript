@@ -287,7 +287,7 @@ static const char *mvt_custom(const MvtCx *c) {
                     "bad integer constant");
   case MOP_Cast:
     if (im->tag != MI_KIND || !mir_kind_valid(MOP_Cast, im->a)) { return "bad operation kind"; }
-    if ((im->a == MCA_FBITS || im->a == MCA_BITSF) && im->i != 32 && im->i != 64) { return "bad float width"; }
+    if (im->a == MCA_FBITS || im->a == MCA_BITSF ? im->i != 32 && im->i != 64 : im->i != 0) { return "bad float width"; }
     return mvt_table(c, &mvt_cast_rules[im->a]);
   case MOP_NarrowChk: { MVT_TRY(mvt_arity(c, 1));
     uint32_t bits = c->has_res ? mvt_int_bits(c, c->res) : 0;

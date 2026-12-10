@@ -1,4 +1,4 @@
-/* Generated from crates/ms-mir/src/ir/ops.rs ALL and info(); the oracle's `ops` mode checks it. */
+/* The MIR ops: id, text name, immediate kind, has a result, effects. Family ops (fbin, fun, shift, bitcount, cast) name their member in a MI_KIND immediate. */
 MIR_OP(IConst, "iconst", MIR_K_INT, 1, 0)
 MIR_OP(FConst, "fconst", MIR_K_FLOAT, 1, 0)
 MIR_OP(BConst, "bconst", MIR_K_BOOL, 1, 0)
