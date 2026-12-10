@@ -123,9 +123,6 @@ extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 extern fn msrt_native_failed(status UInt8) Void
 
-// Puts `value` first in `list`, which takes it.
-export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
-
 // Exchanges the elements at `i` and `j` of `list`.
 export extern fn msrt_list_swap[T](var list List[T], i, j UInt) Void
 
