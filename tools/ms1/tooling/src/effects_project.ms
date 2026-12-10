@@ -108,7 +108,7 @@ fn allow_fix(
 	)
 }
 
-fn add_edge(var nodes List[ReachNode], owner, target Int, pos UInt32) Void {
+fn add_edge(var nodes &List[ReachNode], owner, target Int, pos UInt32) Void {
 	for e in nodes[owner].edges {
 		if e.callee == target { return }
 	}
@@ -150,8 +150,8 @@ fn owner_of(
 // The callable node `call` (a call, an interface call or a `print`) reaches, added to
 // `nodes` for `print`.
 fn target_of(
-	hir &HirModule, call Int, by_func &Map[UInt32, Int], var nodes List[ReachNode],
-	var print_node Int
+	hir &HirModule, call Int, by_func &Map[UInt32, Int], var nodes &List[ReachNode],
+	var print_node &Int
 ) Int {
 	if hir.tags[call] == HK_IFACE_CALL {
 		return by_func.get(hir.extra[hir.b[call].to_int() + 1]) or -1
@@ -176,7 +176,7 @@ fn target_of(
 // defaults already followed, so mutually recursive defaults end.
 fn add_call_edges(
 	hir &HirModule, call, owner Int, pos UInt32, by_func &Map[UInt32, Int],
-	var nodes List[ReachNode], var print_node Int, var seen Set[Int]
+	var nodes &List[ReachNode], var print_node &Int, var seen &Set[Int]
 ) Void {
 	target := target_of(hir, call, by_func, nodes, print_node)
 	if target < 0 { return }
@@ -204,7 +204,7 @@ fn add_call_edges(
 
 // Replaces each edge to a generic's instance, in a callable that is not one, by the
 // edges of the instance, written where the call is.
-fn splice_instances(var nodes List[ReachNode], instances &Set[Int]) Void {
+fn splice_instances(var nodes &List[ReachNode], instances &Set[Int]) Void {
 	if instances.is_empty() { return }
 
 	for i in 0..nodes.length() {
@@ -223,7 +223,7 @@ fn splice_instances(var nodes List[ReachNode], instances &Set[Int]) Void {
 
 fn splice_edge(
 	nodes &List[ReachNode], instances &Set[Int], callee Int, pos UInt32,
-	var seen Set[Int], var out List[ReachEdge]
+	var seen &Set[Int], var out &List[ReachEdge]
 ) Void {
 	if not instances.contains(callee) {
 		for e in out {

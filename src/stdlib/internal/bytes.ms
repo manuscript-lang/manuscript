@@ -47,16 +47,16 @@ export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value Int, start UIn
 export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 
 // Empties the builder and keeps its buffer.
-export extern fn msrt_bytesbuilder_clear(var builder BytesBuilder) Void
+export extern fn msrt_bytesbuilder_clear(var builder &BytesBuilder) Void
 
 // Makes room for `extra` more bytes; zero does nothing.
-export extern fn msrt_bytesbuilder_reserve(var builder BytesBuilder, extra UInt) Void
+export extern fn msrt_bytesbuilder_reserve(var builder &BytesBuilder, extra UInt) Void
 
 // Overwrites the appended byte at `index`; an index or value out of range faults.
 export extern fn msrt_bytesbuilder_set(
-	var builder BytesBuilder, index UInt, value Int
+	var builder &BytesBuilder, index UInt, value Int
 ) Void
 
 // The bytes as text without a copy, or none when they are not valid UTF-8. The bytes
 // are consumed either way.
-export extern fn msrt_bytes_decode_utf8_take(var bytes Bytes) String?
+export extern fn msrt_bytes_decode_utf8_take(var bytes &Bytes) String?

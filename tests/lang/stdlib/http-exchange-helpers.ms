@@ -18,7 +18,7 @@ fn echo(request &HttpRequest) HttpResponse {
 	return text(201, f"{request.path}:{(request.body.decode_utf8() or "")}")
 }
 
-fn exchange_echo(var exchange HttpExchange) Void! {
+fn exchange_echo(var exchange &HttpExchange) Void! {
 	body := read_body(exchange, 8)?
 	return reply(exchange, text(200, f"{body.length()}"))
 }

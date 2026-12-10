@@ -2,7 +2,7 @@
 // conform: phase=check
 // A loop over a map's entries may read a value that an in-place change would replace; the keys view covers only
 // keys, so only a change of the key set (or of a value the loop reads) is rejected.
-fn bump(var n String) Void {
+fn bump(var n &String) Void {
 	n += "x"
 }
 

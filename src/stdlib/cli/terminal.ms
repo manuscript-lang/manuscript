@@ -353,7 +353,7 @@ fn normalise_paste(body &List[String]) String {
 }
 
 // Ends the run of plain characters as one Text event.
-fn end_run(var run List[String], var out List[TerminalEvent]) Void {
+fn end_run(var run &List[String], var out &List[TerminalEvent]) Void {
 	if run.is_empty() { return }
 
 	out.append(TerminalEvent.Text(concat_all(run)))
@@ -397,7 +397,7 @@ fn var TerminalDecoder.flush() List[TerminalEvent] {
 
 // Takes pasted characters from `buf` at `at`; returns where ordinary input resumes.
 fn var TerminalDecoder.take_paste(
-	buf &List[String], at UInt, var out List[TerminalEvent]
+	buf &List[String], at UInt, var out &List[TerminalEvent]
 ) UInt {
 	old := self.paste.length()
 	var taken = at
@@ -448,7 +448,7 @@ fn var TerminalDecoder.skip_discarded(b Int, i UInt) UInt {
 // Reads the escape sequence at `i`; returns where reading resumes, or `null` when it
 // is incomplete and was kept for the next call.
 fn var TerminalDecoder.take_escape(
-	buf &List[String], i UInt, var out List[TerminalEvent]
+	buf &List[String], i UInt, var out &List[TerminalEvent]
 ) UInt? {
 	r := escape_at(buf, i)
 
@@ -471,7 +471,7 @@ fn var TerminalDecoder.take_escape(
 
 // Handles the character at `i`; returns where reading resumes, or `null` to stop.
 fn var TerminalDecoder.step(
-	buf &List[String], i UInt, var run List[String], var out List[TerminalEvent]
+	buf &List[String], i UInt, var run &List[String], var out &List[TerminalEvent]
 ) UInt? {
 	b := code_of(buf[i])
 	if self.pasting { return self.take_paste(buf, i, out) }

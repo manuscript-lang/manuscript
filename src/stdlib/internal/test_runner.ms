@@ -167,8 +167,8 @@ fn move FixtureScope[F].close() Void! {
 // `after_all` methods, in this field order.
 type Fixture[F] {
 	make fn() F
-	before_all, before_each, after_each, after_all fn(var F) Void!
-	tests List[fn(var F) Void!]
+	before_all, before_each, after_each, after_all fn(var &F) Void!
+	tests List[fn(var &F) Void!]
 }
 
 // Runs a file's tests on one fixture: `make` and `before_all` once, `before_each` and

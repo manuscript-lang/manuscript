@@ -143,7 +143,7 @@ fn int_to_u8(v Int) UInt8 {
 	return out
 }
 
-fn push_u32_le(var out List[UInt8], v UInt32) Void {
+fn push_u32_le(var out &List[UInt8], v UInt32) Void {
 	vi := v.to_int()
 	out.append(int_to_u8(vi))
 	out.append(int_to_u8(vi / 256))
@@ -151,13 +151,13 @@ fn push_u32_le(var out List[UInt8], v UInt32) Void {
 	out.append(int_to_u8(vi / 16777216))
 }
 
-fn push_i64_le(var out List[UInt8], v Int) Void {
+fn push_i64_le(var out &List[UInt8], v Int) Void {
 	for k in 0..8 {
 		out.append(int_to_u8((v >>> (8 * k)) & 255))
 	}
 }
 
-fn push_zeros(var out List[UInt8], count Int) Void {
+fn push_zeros(var out &List[UInt8], count Int) Void {
 	for _i in 0..count {
 		out.append(0)
 	}
@@ -245,7 +245,7 @@ fn define_type_desc(
 	)
 }
 
-fn register_glue_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
+fn register_glue_fns(c UInt64, var dt &ClDataTable, ty UInt32) Void {
 	if dt.drop_fns.contains(ty) { return }
 
 	dsig := ms_cl_sig_new(c)
@@ -262,7 +262,7 @@ fn register_glue_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
 	dt.glue_tys.append(ty)
 }
 
-fn register_copy_fn(c UInt64, var dt ClDataTable, ty UInt32) UInt32 {
+fn register_copy_fn(c UInt64, var dt &ClDataTable, ty UInt32) UInt32 {
 	existing := dt.copy_fns.get(ty)
 	if existing != null { return existing }
 
@@ -352,7 +352,7 @@ fn declare_local_i64_1(c UInt64, name &String) UInt32 {
 	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
 }
 
-fn register_opt_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
+fn register_opt_eq_hash_fns(c UInt64, var dt &ClDataTable, ty UInt32) Void {
 	if dt.eq_fns.contains(ty) { return }
 
 	esig := ms_cl_sig_new(c)
@@ -371,7 +371,7 @@ fn register_opt_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
 	dt.opt_eq_hash_tys.append(ty)
 }
 
-fn register_shape_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
+fn register_shape_eq_hash_fns(c UInt64, var dt &ClDataTable, ty UInt32) Void {
 	if dt.eq_fns.contains(ty) { return }
 
 	esig := ms_cl_sig_new(c)
@@ -390,7 +390,7 @@ fn register_shape_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
 	dt.shape_eq_hash_tys.append(ty)
 }
 
-fn ensure_extra_desc(c UInt64, module &MirModule, var dt ClDataTable, ty UInt32) Void {
+fn ensure_extra_desc(c UInt64, module &MirModule, var dt &ClDataTable, ty UInt32) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
 
@@ -449,7 +449,7 @@ fn ensure_extra_desc(c UInt64, module &MirModule, var dt ClDataTable, ty UInt32)
 // its result. A table repeats the members of the tables nested in it, so each default
 // function gets one wrapper for the whole module.
 fn shape_default_wrapper(
-	c UInt64, var dt ClDataTable, sb &ShapeBuild, mi, thunk Int
+	c UInt64, var dt &ClDataTable, sb &ShapeBuild, mi, thunk Int
 ) UInt32 {
 	target := (thunk - 1).to_uint32() or 0
 	existing := dt.shape_default_fns.get(target)
@@ -1122,8 +1122,8 @@ fn declare_import_hook_fn(
 }
 
 fn ensure_extra_desc_common(
-	c UInt64, module &MirModule, plan &MirCguPlan, var dt ClDataTable,
-	var defined_tds Map[String, UInt32], ty UInt32
+	c UInt64, module &MirModule, plan &MirCguPlan, var dt &ClDataTable,
+	var defined_tds &Map[String, UInt32], ty UInt32
 ) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
@@ -1799,8 +1799,8 @@ export fn emit_static_data_common(
 }
 
 fn import_cgu_desc_ty(
-	c UInt64, module &MirModule, plan &MirCguPlan, var dt ClDataTable,
-	var imported Map[String, UInt32], var visited Set[UInt32], ty UInt32
+	c UInt64, module &MirModule, plan &MirCguPlan, var dt &ClDataTable,
+	var imported &Map[String, UInt32], var visited &Set[UInt32], ty UInt32
 ) Void {
 	if ty < MIR_TY_STRUCT_BASE { return }
 	if visited.contains(ty) { return }

@@ -12,7 +12,7 @@ fn make(prefix &String, n Int) List[String] {
 	return out
 }
 
-fn fill(var views List[View]) Void {
+fn fill(var views &List[View]) Void {
 	inner := make("inner", 3)
 	views.append(View(inner))
 }

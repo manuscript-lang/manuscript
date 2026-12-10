@@ -18,7 +18,7 @@ fn Key.hash() Int {
 	return 0
 }
 
-fn supplied(var log List[String], hold data &Bytes) &Bytes {
+fn supplied(var log &List[String], hold data &Bytes) &Bytes {
 	log.append("data")
 	return data
 }

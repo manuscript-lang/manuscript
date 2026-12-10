@@ -282,7 +282,7 @@ fn handshake_fields(
 // Adds the caller's values for the header `name`; returns the user agent they set, or
 // `agent` when they did not.
 fn add_caller_values(
-	var pairs List[SendField], fields &HttpHeaders, name &String, agent &Bytes
+	var pairs &List[SendField], fields &HttpHeaders, name &String, agent &Bytes
 ) Bytes {
 	vals := fields.get_all_bytes(name)
 	if vals == null { return agent.clone() }
@@ -304,7 +304,7 @@ fn add_caller_values(
 }
 
 // Sorts the fields by name, bytewise and stable.
-fn sort_fields(var pairs List[SendField]) Void {
+fn sort_fields(var pairs &List[SendField]) Void {
 	var i UInt = 1
 
 	while i < pairs.length() {
@@ -398,7 +398,7 @@ fn parse_status_line(line &Bytes) Int? {
 }
 
 // Adds one header line to `parsed`; false when the line is malformed.
-fn parse_header_line(line &Bytes, var parsed HttpHeaders) Bool {
+fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
 	first_b := line.get(0).to_int()
 	if first_b == 32 or first_b == 9 { return false }
 

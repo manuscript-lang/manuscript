@@ -420,7 +420,7 @@ fn resolve_extra_libs(
 // straight via `lld` and returns `ok(true)`, bypassing check/own/lower/opt/emit.
 fn try_link_from_manifest(
 	cache &Cache, prog_key, output, level &String, link_libs, mod_keys &List[String],
-	wrote_mods Bool, files &Layout, report Bool, var mark Instant
+	wrote_mods Bool, files &Layout, report Bool, var mark &Instant
 ) Bool! {
 	if cache.mode != CacheMode.On or prog_key.is_empty() { return ok(false) }
 
@@ -453,7 +453,7 @@ fn try_link_from_manifest(
 // Verifies (in `CacheMode.Verify`) and stores `.mslink` (when every `.o` is cached
 // and the cache is writable), then prunes `.ms-cache/` pinning all active keys.
 fn finish_link_manifest(
-	var cache Cache, link_key &String, uses_runtime Bool, obj_keys,
+	var cache &Cache, link_key &String, uses_runtime Bool, obj_keys,
 	mod_keys &List[String], all_objs_cached Bool
 ) Void! {
 	if cache.mode == CacheMode.Off { return ok(void) }
@@ -1490,7 +1490,7 @@ fn compile_cl_cgu_misses(
 	return ok(results)
 }
 
-fn write_temp_obj(var tmp_dir String, idx Int, data &Bytes) String! {
+fn write_temp_obj(var tmp_dir &String, idx Int, data &Bytes) String! {
 	if tmp_dir.is_empty() {
 		d := temporary_directory("ms1-objs-")
 		if d.is_error() {
@@ -2754,7 +2754,7 @@ fn failed_bench_early(options &BenchOptions, root, phase, message &String) Int {
 }
 
 // One line of a run: printed as it happens, or kept for the JSON document.
-fn say_line(options &BenchOptions, var out String, line &String) Void {
+fn say_line(options &BenchOptions, var out &String, line &String) Void {
 	if options.json {
 		out = f"{out}{line}"
 		return

@@ -89,12 +89,12 @@ fn reset() Int {
 	return cell.total
 }
 
-fn effect(var visits List[Int]) Int {
+fn effect(var visits &List[Int]) Int {
 	visits.append(7)
 	return 1
 }
 
-fn eager(var visits List[Int]) Int {
+fn eager(var visits &List[Int]) Int {
 	var cell = Cell(0)
 	cell.bump(effect(visits))
 	return cell.total

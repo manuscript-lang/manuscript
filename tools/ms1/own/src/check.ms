@@ -1727,7 +1727,7 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 // of a call: passing it alongside (or calling it with) an overlapping operand is an
 // error.
 fn OwnChecker.collect_expr_writes(
-	node UInt32, cmap &Map[Int, UInt32], var out List[Int]
+	node UInt32, cmap &Map[Int, UInt32], var out &List[Int]
 ) Void {
 	if node == HIR_NONE { return }
 
@@ -4202,7 +4202,7 @@ fn own_checker_new(
 }
 
 fn check_func_ownership(
-	hir &HirModule, func &HirFunc, var diags, move_diags List[Diagnostic],
+	hir &HirModule, func &HirFunc, var diags, move_diags &List[Diagnostic],
 	tables &List[LineTable], sources &List[String], cloned &List[Bool],
 	closures &Map[UInt32, UInt32], resources &List[Bool], cf &ClosureFacts,
 	captured_vars &Set[UInt32], parks &List[Bool], flow_ctx &FlowContext
@@ -4483,7 +4483,7 @@ fn find_env_field(hir &HirModule, block, local UInt32) Int {
 }
 
 fn mark_closure_owners(
-	hir &HirModule, id, fid UInt32, var owner_fn Map[UInt32, UInt32]
+	hir &HirModule, id, fid UInt32, var owner_fn &Map[UInt32, UInt32]
 ) Void {
 	if id == HIR_NONE { return }
 
@@ -4589,13 +4589,13 @@ type OwnBatchResult {
 	abs_move_diags List[IndexedDiag]
 }
 
-fn append_indexed_diags(fi Int, src List[Diagnostic], var dst List[IndexedDiag]) Void {
+fn append_indexed_diags(fi Int, src List[Diagnostic], var dst &List[IndexedDiag]) Void {
 	for i in 0..src.length() {
 		dst.append(IndexedDiag(idx: fi, ord: i, diag: src[i].clone()))
 	}
 }
 
-fn sort_and_collect_diags(items List[IndexedDiag], var out List[Diagnostic]) Void {
+fn sort_and_collect_diags(items List[IndexedDiag], var out &List[Diagnostic]) Void {
 	if items.is_empty() { return }
 
 	var sorted = items
@@ -4675,8 +4675,8 @@ fn check_own_batch(
 }
 
 fn merge_own_batch(
-	var batch OwnBatchResult, var funcs List[FnOwnFacts], var borrow_diags, move_diags,
-	abs_borrow_diags, abs_move_diags List[IndexedDiag]
+	var batch &OwnBatchResult, var funcs &List[FnOwnFacts], var borrow_diags,
+	move_diags, abs_borrow_diags, abs_move_diags &List[IndexedDiag]
 ) Void {
 	for k in 0..batch.indices.length() {
 		fi := batch.indices[k]

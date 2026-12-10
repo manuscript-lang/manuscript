@@ -129,7 +129,7 @@ fn json_strings(value &String) List[String] {
 }
 
 // Reads one header line into `meta`; a key it does not know is ignored.
-fn apply_header(var meta Meta, key, value &String) Void {
+fn apply_header(var meta &Meta, key, value &String) Void {
 	if key == "tags" {
 		meta.tags.extend(
 			value.split(",").map(tag => tag.trim().clone()).filter(

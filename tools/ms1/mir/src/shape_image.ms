@@ -239,7 +239,7 @@ export type ShapeBuild {
 	index Map[Int, Int] = Map[Int, Int]()
 }
 
-fn add_name(var b ShapeBuild, text &String) Int {
+fn add_name(var b &ShapeBuild, text &String) Int {
 	known := b.names.get(text)
 	if known != null { return known }
 
@@ -279,7 +279,7 @@ fn scalar_shape(ty UInt32) Shape? {
 export fn is_scalar_kind(kind Int) Bool => kind <= SK_BYTES
 
 // The shape number of `ty`, building it (and what it holds) on first use.
-export fn shape_of(module &MirModule, var b ShapeBuild, ty UInt32) Int {
+export fn shape_of(module &MirModule, var b &ShapeBuild, ty UInt32) Int {
 	known := b.index.get(ty.to_int())
 	if known != null { return known }
 
@@ -293,7 +293,7 @@ export fn shape_of(module &MirModule, var b ShapeBuild, ty UInt32) Int {
 	return at
 }
 
-fn build_shape(module &MirModule, var b ShapeBuild, ty UInt32) Shape {
+fn build_shape(module &MirModule, var b &ShapeBuild, ty UInt32) Shape {
 	simple := scalar_shape(ty)
 	if simple != null { return simple }
 
@@ -348,7 +348,7 @@ fn build_shape(module &MirModule, var b ShapeBuild, ty UInt32) Shape {
 	return s
 }
 
-fn record_shape(module &MirModule, var b ShapeBuild, ty UInt32, base &Shape) Shape {
+fn record_shape(module &MirModule, var b &ShapeBuild, ty UInt32, base &Shape) Shape {
 	var s = base.clone()
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].clone()
 	s.name = add_name(b, display_fn_name(st.name))
@@ -398,7 +398,7 @@ fn record_shape(module &MirModule, var b ShapeBuild, ty UInt32, base &Shape) Sha
 	return s
 }
 
-fn result_shape(module &MirModule, var b ShapeBuild, ty UInt32, base &Shape) Shape {
+fn result_shape(module &MirModule, var b &ShapeBuild, ty UInt32, base &Shape) Shape {
 	var s = base.clone()
 	s.kind = SK_ALTERNATIVE
 	s.flags = 2
@@ -442,7 +442,7 @@ fn result_shape(module &MirModule, var b ShapeBuild, ty UInt32, base &Shape) Sha
 }
 
 fn alternative_shape(
-	module &MirModule, var b ShapeBuild, ty UInt32, base &Shape
+	module &MirModule, var b &ShapeBuild, ty UInt32, base &Shape
 ) Shape {
 	var s = base.clone()
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].clone()
@@ -505,7 +505,7 @@ fn alternative_shape(
 	return s
 }
 
-fn put32(var out List[Int], v Int) Void {
+fn put32(var out &List[Int], v Int) Void {
 	var rest = v
 
 	for _i in 0..4 {

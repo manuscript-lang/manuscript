@@ -220,7 +220,7 @@ fn LoopRows.count() UInt {
 
 // Binds the variables of iteration `i` into `frame`, moving the element out of the
 // rows.
-fn var LoopRows.bind(var frame Map[String, JsonValue], names &LoopNames, i UInt) Void {
+fn var LoopRows.bind(var frame &Map[String, JsonValue], names &LoopNames, i UInt) Void {
 	item := self.items.pop() or JsonValue.Null
 
 	if self.keys.is_empty() {
@@ -265,7 +265,7 @@ fn loop_info(index, length UInt) JsonValue {
 
 // Binds a list item: just the item, or its position and the item.
 fn bind_item(
-	var frame Map[String, JsonValue], names &LoopNames, i UInt, item JsonValue
+	var frame &Map[String, JsonValue], names &LoopNames, i UInt, item JsonValue
 ) Void {
 	if names.second.is_empty() {
 		frame.add(names.first.clone(), item)
@@ -278,7 +278,7 @@ fn bind_item(
 
 // Binds an object entry: `{key, value}` under one name, or the key and the value.
 fn bind_entry(
-	var frame Map[String, JsonValue], names &LoopNames, key &String, value JsonValue
+	var frame &Map[String, JsonValue], names &LoopNames, key &String, value JsonValue
 ) Void {
 	if names.second.is_empty() {
 		var pair = Map[String, JsonValue]()

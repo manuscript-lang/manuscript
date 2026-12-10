@@ -21,7 +21,7 @@ fn found(k Int) Bool {
 	return {1: "one", 2: "two"}.get(k) != null
 }
 
-fn bump(var calls Int, k Int) Int {
+fn bump(var calls &Int, k Int) Int {
 	calls += 1
 	return k
 }

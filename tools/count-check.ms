@@ -59,7 +59,7 @@ fn fixtures() List[String] {
 
 // The `key=value` pairs of the `// expect-<build>:` headers of `source` that the
 // runtime's counts line `counts` lacks.
-fn check_counts(var tally Tally, f, build, source, counts &String) Void {
+fn check_counts(var tally &Tally, f, build, source, counts &String) Void {
 	have := counts.split(" ")
 
 	for header in after(source, f"// expect-{build}: ") {
@@ -97,7 +97,9 @@ fn failed_run(case &Case, build &String, ran &CommandOutput!) String {
 
 // The checks on what a clean run printed: no live blocks, the expected counts and
 // stdout.
-fn check_output(var tally Tally, case &Case, build &String, child &CommandOutput) Void {
+fn check_output(
+	var tally &Tally, case &Case, build &String, child &CommandOutput
+) Void {
 	out := child.stdout.decode_utf8() or ""
 	err := child.stderr.decode_utf8() or ""
 	counts := after(err, "ms-rt counts: ")
@@ -127,7 +129,7 @@ fn check_output(var tally Tally, case &Case, build &String, child &CommandOutput
 }
 
 // One fixture in one build: it must exit zero, leak nothing and meet its headers.
-fn check_build(var tally Tally, case &Case, build &String) Void {
+fn check_build(var tally &Tally, case &Case, build &String) Void {
 	ran := run(
 		case.ms.clone(), ["run", case.path.clone(), "--build-type", build.clone()]
 	).wait()

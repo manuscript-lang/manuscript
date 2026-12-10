@@ -57,7 +57,7 @@ import (
 )
 
 // A text token in the body: strip a leading newline and NULs, then insert it.
-fn in_body_text(var p Parser) Void {
+fn in_body_text(var p &Parser) Void {
 	var d = p.tok_data.clone()
 	t := oe_top(p)
 
@@ -77,7 +77,7 @@ fn in_body_text(var p Parser) Void {
 }
 
 // The end of input in the body: defer to the template modes when any are open.
-fn in_body_eof(var p Parser) Bool {
+fn in_body_eof(var p &Parser) Bool {
 	if not p.template_stack.is_empty() {
 		p.im = IM_IN_TEMPLATE
 		return false
@@ -89,7 +89,7 @@ fn in_body_eof(var p Parser) Bool {
 	return true
 }
 
-export fn in_body_im(var p Parser) Bool {
+export fn in_body_im(var p &Parser) Bool {
 	if p.tok_ty == T_TEXT {
 		in_body_text(p)
 		return true
@@ -109,7 +109,7 @@ export fn in_body_im(var p Parser) Bool {
 }
 
 // A form end tag.
-fn end_form(var p Parser) Bool {
+fn end_form(var p &Parser) Bool {
 	if oe_contains(p, A_TEMPLATE) {
 		i := scope_index(p, SCOPE_DEFAULT, A_FORM, -1, -1)
 		if i == NONE { return true }
@@ -133,7 +133,7 @@ fn end_form(var p Parser) Bool {
 }
 
 // A p end tag.
-fn end_p(var p Parser) Bool {
+fn end_p(var p &Parser) Bool {
 	if not element_in_scope(p, SCOPE_BUTTON, A_P, -1, -1) {
 		return imply(p, T_START, A_P)
 	}
@@ -143,7 +143,7 @@ fn end_p(var p Parser) Bool {
 }
 
 // A body or html end tag.
-fn end_body_or_html(var p Parser, rule Int) Bool {
+fn end_body_or_html(var p &Parser, rule Int) Bool {
 	if not element_in_scope(p, SCOPE_DEFAULT, A_BODY, -1, -1) { return true }
 
 	if rule == E_BODY {
@@ -155,7 +155,7 @@ fn end_body_or_html(var p Parser, rule Int) Bool {
 }
 
 // End tags that close an element in scope.
-fn end_scoped(var p Parser, rule, tag Int) Bool {
+fn end_scoped(var p &Parser, rule, tag Int) Bool {
 	if rule == E_LI {
 		void pop_until(p, SCOPE_LIST_ITEM, A_LI, -1, -1)
 	} else if rule == E_HEADING {
@@ -172,7 +172,7 @@ fn end_scoped(var p Parser, rule, tag Int) Bool {
 }
 
 // End tags that need their own handling.
-fn end_special(var p Parser, rule, tag Int) Bool {
+fn end_special(var p &Parser, rule, tag Int) Bool {
 	if rule == E_FORM { return end_form(p) }
 	if rule == E_P { return end_p(p) }
 
@@ -192,7 +192,7 @@ fn end_special(var p Parser, rule, tag Int) Bool {
 	return true
 }
 
-export fn in_body_end_tag(var p Parser) Bool {
+export fn in_body_end_tag(var p &Parser) Bool {
 	tag := p.tok_atom
 	rule := body_end_class(tag)
 	if rule == E_BODY or rule == E_HTML { return end_body_or_html(p, rule) }
@@ -206,7 +206,7 @@ export fn in_body_end_tag(var p Parser) Bool {
 	return end_special(p, rule, tag)
 }
 
-export fn text_im(var p Parser) Bool {
+export fn text_im(var p &Parser) Bool {
 	if p.tok_ty == T_ERROR {
 		void oe_pop(p)
 	} else if p.tok_ty == T_TEXT {

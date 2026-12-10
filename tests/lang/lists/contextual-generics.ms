@@ -33,12 +33,12 @@ type Events {
 	values List[Int]
 }
 
-fn record[T](var events Events, value Int) T? {
+fn record[T](var events &Events, value Int) T? {
 	events.values.append(value)
 	return null
 }
 
-fn combine[T](var events Events, hold first &T?, second &T?) &T? {
+fn combine[T](var events &Events, hold first &T?, second &T?) &T? {
 	events.values.append(3)
 	return first
 }

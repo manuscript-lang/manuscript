@@ -69,7 +69,7 @@ fn int_conv_always_fits(rty, target_ty UInt32) Bool {
 }
 
 fn emit_checked_int_narrow(
-	var cx Checker, recv_val, rty, target_ty UInt32, span Span
+	var cx &Checker, recv_val, rty, target_ty UInt32, span Span
 ) UInt32 {
 	if int_conv_always_fits(rty, target_ty) {
 		return cx.hir.add_node(HK_CAST, target_ty, recv_val, 0, span)
@@ -166,7 +166,7 @@ fn emit_checked_int_narrow(
 	return cx.emit_block_expr(res_ty, [d_v, if_h], span)
 }
 
-export fn ensure_decimal_ty(var cx Checker) UInt32 {
+export fn ensure_decimal_ty(var cx &Checker) UInt32 {
 	found := cx.intrinsic_type_ids.get("Decimal")
 	if found != null { return found }
 
@@ -194,7 +194,7 @@ export fn ensure_decimal_ty(var cx Checker) UInt32 {
 
 // The exactly equal Decimal: an unsigned 64-bit value keeps its range, every other
 // integer widens to Int first.
-fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, span Span) UInt32 {
+fn emit_int_to_decimal(var cx &Checker, recv_val, rty UInt32, span Span) UInt32 {
 	dty := ensure_decimal_ty(cx)
 	if rty == TY_UINT64 {
 		return cx.extern_runtime_call(
@@ -211,7 +211,7 @@ fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, span Span) UInt32 {
 }
 
 export fn emit_int_method(
-	var cx Checker, recv_val, rty UInt32, mname &String, args &List[UInt32], span Span
+	var cx &Checker, recv_val, rty UInt32, mname &String, args &List[UInt32], span Span
 ) UInt32 {
 	if mname == "to_int" or mname == "to_int64" {
 		return emit_checked_int_narrow(cx, recv_val, rty, TY_INT, span)
@@ -397,7 +397,7 @@ export fn emit_int_method(
 }
 
 export fn emit_float_method(
-	var cx Checker, recv_val, rty UInt32, mname &String, args &List[UInt32], span Span
+	var cx &Checker, recv_val, rty UInt32, mname &String, args &List[UInt32], span Span
 ) UInt32 {
 	if mname == "to_string" {
 		return cx.hir.add_node(HK_FLOAT_TO_STR, TY_STRING, recv_val, 0, span)
@@ -640,7 +640,7 @@ export fn emit_float_method(
 }
 
 export fn emit_bool_method(
-	var cx Checker, recv_val UInt32, mname &String, span Span
+	var cx &Checker, recv_val UInt32, mname &String, span Span
 ) UInt32 {
 	if mname == "to_string" {
 		t_sid := cx.hir.strings.intern("true")

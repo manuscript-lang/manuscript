@@ -80,10 +80,10 @@ export fn extern_decl_span(source &String, span &Span) Span {
 }
 
 export fn register_project_structs(
-	var cx Checker, graph &ProjectGraph, var mod_structs,
-	mod_enums List[Map[String, UInt32]], var mod_consts List[Map[String, Int]],
-	var mod_const_types List[Map[String, UInt32]],
-	var mod_const_exprs List[Map[String, ConstDeclRef]]
+	var cx &Checker, graph &ProjectGraph, var mod_structs,
+	mod_enums &List[Map[String, UInt32]], var mod_consts &List[Map[String, Int]],
+	var mod_const_types &List[Map[String, UInt32]],
+	var mod_const_exprs &List[Map[String, ConstDeclRef]]
 ) Void {
 	reprs := native_reprs()
 	repr_words := native_repr_words()
@@ -424,7 +424,7 @@ export fn register_project_structs(
 	check_c_structs(cx, graph)
 }
 
-fn collect_union_member_names(ast &Ast, node UInt32, var out List[String]) Void {
+fn collect_union_member_names(ast &Ast, node UInt32, var out &List[String]) Void {
 	if node == AST_NONE { return }
 
 	if ast.is_union_type(node) {

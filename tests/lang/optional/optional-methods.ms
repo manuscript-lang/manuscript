@@ -10,7 +10,7 @@ type Counter {
 	calls Int
 }
 
-fn fallback(var counter Counter) Int {
+fn fallback(var counter &Counter) Int {
 	counter.calls += 1
 	return 42
 }

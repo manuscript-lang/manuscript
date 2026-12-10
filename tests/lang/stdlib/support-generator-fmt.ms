@@ -7,7 +7,7 @@ export type Rng {
 	state UInt
 }
 
-export fn next(var rng Rng, bound UInt) UInt {
+export fn next(var rng &Rng, bound UInt) UInt {
 	rng.state = (rng.state * 1103515245 + 12345) % 2147483648
 	return (rng.state / 65536) % bound
 }
@@ -18,7 +18,7 @@ pieces := [
 	"*a", "!", "|", ">", "%", "---", "...", "@", "`", "?", "="
 ]
 
-export fn text(var rng Rng) String {
+export fn text(var rng &Rng) String {
 	var out = ""
 	for piece in 0..next(rng, 4) {
 		out += pieces[next(rng, pieces.length())]
@@ -27,7 +27,7 @@ export fn text(var rng Rng) String {
 }
 
 // Deletes, inserts or replaces one character-sized piece of source text.
-export fn mutate(var rng Rng, source &String) String {
+export fn mutate(var rng &Rng, source &String) String {
 	var chars = source.chars()
 	at := next(rng, chars.length() + 1)
 	kind := next(rng, 3)

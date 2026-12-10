@@ -10,7 +10,7 @@ fn move Job.close() Void! {
 	print("close")
 }
 
-fn reg(move f fn() Int, var sink List[fn() Int]) Job {
+fn reg(move f fn() Int, var sink &List[fn() Int]) Job {
 	sink.append(f)
 	return Job(id: 1)
 }
@@ -23,7 +23,7 @@ fn build(seed Int) List[Int] {
 	return xs
 }
 
-fn fill(var sink List[fn() Int]) Void {
+fn fill(var sink &List[fn() Int]) Void {
 	xs := build(1000)
 	j := reg(() => xs[3], sink)
 	print(j.id)

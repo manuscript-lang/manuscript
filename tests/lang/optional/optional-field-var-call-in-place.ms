@@ -41,7 +41,7 @@ fn count(node &Node?) Int {
 	return 1 + count(n.left) + count(n.right)
 }
 
-fn keys(var out List[Int], node &Node?) Void {
+fn keys(var out &List[Int], node &Node?) Void {
 	if node == null { return }
 
 	n := node

@@ -72,7 +72,7 @@ fn digit_byte(d Int) UInt8 {
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
-fn put_digits(var out BytesBuilder, word Int, count UInt) Void {
+fn put_digits(var out &BytesBuilder, word Int, count UInt) Void {
 	d0 := word / 52200625
 	r0 := word % 52200625
 	d1 := r0 / 614125
@@ -113,7 +113,7 @@ export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
 }
 
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
-fn put_group(var out BytesBuilder, word Int, count UInt) Void {
+fn put_group(var out &BytesBuilder, word Int, count UInt) Void {
 	for k in 0..signed(count) {
 		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8() or 0)
 	}
@@ -350,7 +350,7 @@ fn base32_block(values &List[Int], data &Bytes, at UInt) Int! {
 // Decodes the symbols `data[at..count]` of a last short block; unused bits must be
 // zero.
 fn base32_tail(
-	var out BytesBuilder, values &List[Int], data &Bytes, at, count UInt
+	var out &BytesBuilder, values &List[Int], data &Bytes, at, count UInt
 ) Void! {
 	var accumulator = 0
 	var held = 0
@@ -383,7 +383,7 @@ fn b64_has_ws(data &Bytes) Bool {
 
 // Encodes the last one or two bytes at `data[i]`, with `=` padding when `padded`.
 fn base64_encode_tail(
-	var out BytesBuilder, symbols &List[UInt8], data &Bytes, i UInt, padded Bool
+	var out &BytesBuilder, symbols &List[UInt8], data &Bytes, i UInt, padded Bool
 ) Void {
 	rem := data.length() - i
 	if rem == 0 { return }
@@ -418,7 +418,9 @@ export fn base64_decode(
 }
 
 // Decodes the whole four-symbol blocks in `raw[0..count]`.
-fn base64_blocks(var out BytesBuilder, table &List[Int], raw &Bytes, count UInt) Void! {
+fn base64_blocks(
+	var out &BytesBuilder, table &List[Int], raw &Bytes, count UInt
+) Void! {
 	var i UInt = 0
 
 	while i + 4 <= count {
@@ -475,7 +477,7 @@ fn has_unused_bits(rem UInt, b, c Int) Bool {
 }
 
 // Decodes the last two or three symbols at `raw[i]`; unused bits must be zero.
-fn base64_tail(var out BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt) Void! {
+fn base64_tail(var out &BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt) Void! {
 	if rem < 2 { return ok() }
 
 	a := table[raw.get(i).to_int()]
@@ -586,7 +588,7 @@ export fn utf16_encode(text &String, little_endian Bool = true) Bytes {
 	return out.build()
 }
 
-fn append_unit(var out BytesBuilder, code Int, little_endian Bool) Void {
+fn append_unit(var out &BytesBuilder, code Int, little_endian Bool) Void {
 	if little_endian {
 		out.append(to_u8(code % 256))
 		out.append(to_u8(code / 256))

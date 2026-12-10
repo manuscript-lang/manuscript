@@ -223,7 +223,7 @@ export fn text_value(value &String) JsonValue {
 }
 
 // `exit_code`, `timed_out` and `spawn_error` of a run.
-fn process_fields(var fields Map[String, JsonValue], out &Process) Void {
+fn process_fields(var fields &Map[String, JsonValue], out &Process) Void {
 	fields.add("exit_code", number(out.code))
 	if out.timed_out {
 		fields.add("timed_out", JsonValue.BoolValue(true))
@@ -398,7 +398,7 @@ export fn without_member(value &JsonValue, name &String) JsonValue {
 }
 
 // The key paths of a report, so a missing or extra field is a protocol break.
-export fn shape(value &JsonValue, path &String, var out List[String]) Void {
+export fn shape(value &JsonValue, path &String, var out &List[String]) Void {
 	match value {
 		ObjectValue(fields) => {
 			for field in fields.entries() {

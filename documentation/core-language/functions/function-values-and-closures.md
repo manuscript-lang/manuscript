@@ -65,7 +65,7 @@ An anonymous function may omit parameter types when context supplies them (argum
 
 ## Changing parameters
 
-A function that changes its caller's variable declares the parameter `var`, and its function type says so: `fn push_one(var values List[Int]) Void` has type `fn(var List[Int]) Void`. A call through the value passes the argument plainly, exactly as a direct call does (the type says it is changed), and the argument must be a variable or a field of one. An anonymous function declares a `var` parameter the same way.
+A function that changes its caller's variable declares the parameter `var`, and its function type says so: `fn push_one(var values &List[Int]) Void` has type `fn(var List[Int]) Void`. A call through the value passes the argument plainly, exactly as a direct call does (the type says it is changed), and the argument must be a variable or a field of one. An anonymous function declares a `var` parameter the same way.
 
 `fn(List[Int]) Void` and `fn(var List[Int]) Void` are different types:
 
@@ -86,18 +86,18 @@ The rule is general: any method whose callback type has a `var` position of one 
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn push_one(var values List[Int]) Void {
+fn push_one(var values &List[Int]) Void {
     values.append(1)
 }
 
-fn apply(change fn(var List[Int]) Void, var values List[Int]) Void {
+fn apply(change fn(var &List[Int]) Void, var values &List[Int]) Void {
     change(values)
 }
 
 fn changed() List[Int] {
     var values List[Int] = []
     apply(push_one, values)
-    apply(fn(var xs List[Int]) => xs.append(2), values)
+    apply(fn(var xs &List[Int]) => xs.append(2), values)
     return values
 }
 ```

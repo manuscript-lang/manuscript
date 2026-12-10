@@ -117,7 +117,7 @@ fn slow_seq_head(context &Context, base Int) SeqHead! {
 }
 
 // The next `- ` entry at column `base`, or a head that is not found.
-export fn sequence_head(var context Context, base Int) SeqHead! {
+export fn sequence_head(var context &Context, base Int) SeqHead! {
 	skip(context)
 	if context.index >= context.lines.length() { return ok(SeqHead()) }
 	if context.simple[context.index] { return ok(fast_seq_head(context, base)) }
@@ -128,7 +128,7 @@ export fn sequence_head(var context Context, base Int) SeqHead! {
 // Counts the levels a run of compact sequence indicators (`- - x`) opens and rewrites
 // the line once, keeping its comments in the virtual line so plain continuation can see
 // them.
-export fn chain_open(var context Context, chain &List[UInt], depth UInt) Void! {
+export fn chain_open(var context &Context, chain &List[UInt], depth UInt) Void! {
 	var level UInt = 1
 
 	while level <= chain.length() {
@@ -145,7 +145,7 @@ export fn chain_open(var context Context, chain &List[UInt], depth UInt) Void! {
 }
 
 // Moves the diagnostic column of the current line by `shift`.
-fn note_shift(var context Context, shift Int) Void {
+fn note_shift(var context &Context, shift Int) Void {
 	if shift == 0 { return }
 
 	if context.shift_row != context.index {
@@ -157,7 +157,7 @@ fn note_shift(var context Context, shift Int) Void {
 }
 
 // Updates the per-line facts of a simple line whose entry moves to `column`.
-fn move_facts(var context Context, item &String, column, shift Int) Void {
+fn move_facts(var context &Context, item &String, column, shift Int) Void {
 	if context.col[context.index] >= 0 {
 		context.col.set(context.index, context.col[context.index] + shift)
 	}
@@ -168,7 +168,7 @@ fn move_facts(var context Context, item &String, column, shift Int) Void {
 
 // Treats a compact mapping or sequence as a virtual indented first line. Its column
 // follows the indicator, so extra spaces move the nested base. Returns that column.
-export fn compact_open(var context Context, head &SeqHead, base Int) Int {
+export fn compact_open(var context &Context, head &SeqHead, base Int) Int {
 	marker := blank_trim_start(head.line).slice(1, blank_trim_start(head.line).length())
 	var gap = indent(marker)
 	if gap == 0 { gap = 1 }
@@ -437,7 +437,7 @@ export fn explicit_value_part(context &Context, base Int) ExplicitPart {
 
 // Rewrites an explicit value line whose collection starts after the indicator as a
 // virtual line at that column, and returns the column.
-export fn explicit_rewrite(var context Context, part &ExplicitPart) Int {
+export fn explicit_rewrite(var context &Context, part &ExplicitPart) Int {
 	context.simple.set(context.index, false)
 
 	content := part.column - 1
@@ -465,7 +465,7 @@ fn repeats_properties(props &NodeProps, content &String) Bool {
 // The indentation of the block that follows a node with no content of its own on the
 // line, or -1 when none does. Properties on a line of their own bind the node after
 // them, which only has to be indented past the parent.
-export fn nested_indent(var context Context, props &NodeProps, slot &Slot) Int! {
+export fn nested_indent(var context &Context, props &NodeProps, slot &Slot) Int! {
 	skip(context)
 	if context.index >= context.lines.length() { return ok(-1) }
 
@@ -517,7 +517,7 @@ fn tag_handle(handle &String) Bool {
 	)
 }
 
-fn tag_directive(var context Context, words &List[String]) Void! {
+fn tag_directive(var context &Context, words &List[String]) Void! {
 	if words.length() != 3 { return error(invalid(context, "invalid %TAG directive")) }
 
 	handle := words[1]
@@ -532,7 +532,7 @@ fn tag_directive(var context Context, words &List[String]) Void! {
 // Reads the directive lines before a document. `%YAML` accepts any 1.x version (the
 // spec asks a 1.2 parser to read it with a warning), `%TAG` declares a tag handle
 // prefix, and an unknown directive is ignored.
-fn directives(var context Context) Void! {
+fn directives(var context &Context) Void! {
 	var seen_version = false
 
 	while at_directive(context) {
@@ -599,7 +599,7 @@ export fn open_text(text &String, max_depth, max_values UInt?) Context! {
 }
 
 // Splits content after a `--- ` marker onto a line of its own.
-fn split_inline_start(var context Context) Void {
+fn split_inline_start(var context &Context) Void {
 	if context.index >= context.lines.length() { return }
 	if not inline_start(context.lines[context.index]) { return }
 
@@ -622,7 +622,7 @@ fn at_marker(context &Context, marker &String) Bool {
 
 // Reads the directives and `---` marker that open a document, and reports whether a
 // marker was present. Anchors and the value budget belong to a single document.
-export fn open_document(var context Context) Bool! {
+export fn open_document(var context &Context) Bool! {
 	context.sizes = Map[String, UInt]()
 	context.tag_handles = Map[String, String]()
 	context.values = 0
@@ -662,7 +662,7 @@ export fn has_body(context &Context) Bool {
 }
 
 // Reads the optional `...` marker that ends a document.
-export fn close_document(var context Context, marked, body Bool) Void {
+export fn close_document(var context &Context, marked, body Bool) Void {
 	skip(context)
 	context.absent_document = not marked and not body
 

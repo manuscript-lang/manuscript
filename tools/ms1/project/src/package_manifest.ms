@@ -205,8 +205,8 @@ fn read_git_source(fields &Map[String, String], name &String) Dependency! {
 }
 
 fn read_dependency(
-	root &String, entry &TomlEntry, var found List[Dependency],
-	var paths Map[String, String]
+	root &String, entry &TomlEntry, var found &List[Dependency],
+	var paths &Map[String, String]
 ) Void! {
 	var fields = Map[String, String]()
 	if entry.kind != TomlKind.Table {

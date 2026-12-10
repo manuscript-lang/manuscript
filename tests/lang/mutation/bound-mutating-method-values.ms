@@ -20,7 +20,7 @@ fn var Counter.step() Int {
 	return self.n
 }
 
-fn drain(var xs List[Int]) Void {
+fn drain(var xs &List[Int]) Void {
 	push := xs.append
 	push(7)
 	push(8)

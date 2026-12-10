@@ -19,11 +19,11 @@ fn later() UInt {
 	return empty[3]
 }
 
-fn bump_int(var x UInt) Void {
+fn bump_int(var x &UInt) Void {
 	x += 1
 }
 
-fn index(var calls UInt) UInt {
+fn index(var calls &UInt) UInt {
 	calls += 1
 	return 0
 }
@@ -87,12 +87,12 @@ fn move Door.close() Void! {
 	return ok()
 }
 
-fn at(var events List[UInt]) UInt {
+fn at(var events &List[UInt]) UInt {
 	events.append(1)
 	return 0
 }
 
-fn resource_argument(var events List[UInt]) Door {
+fn resource_argument(var events &List[UInt]) Door {
 	events.append(2)
 	return Door(9)
 }

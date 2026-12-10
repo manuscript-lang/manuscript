@@ -205,7 +205,7 @@ fn var Scan.step(re &Regex, data Ptr[Void], raw &Bytes) CInt {
 	return 0
 }
 
-export fn ms_re_copy_slots(re &Regex, data Ptr[Void], var slots List[UInt]) Void {
+export fn ms_re_copy_slots(re &Regex, data Ptr[Void], var slots &List[UInt]) Void {
 	pair_count := ms_re_slots(re)
 	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
 	ov := p.copy(pair_count * 2)

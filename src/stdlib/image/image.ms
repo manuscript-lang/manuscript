@@ -295,7 +295,7 @@ fn Image.convert(target ColorMode) Image {
 
 // Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height` that is
 // nearest in this image.
-fn Image.resample_nearest(x, y, width, height UInt, var out List[UInt8]) Void {
+fn Image.resample_nearest(x, y, width, height UInt, var out &List[UInt8]) Void {
 	n := self.mode.channels()
 	sx := x * self.width / width
 	sy := y * self.height / height
@@ -312,7 +312,7 @@ fn Image.channel_at(x, y, c UInt) UInt {
 
 // Appends the pixel of the scaled image at (`x`, `y`) of `width` by `height`, blended
 // from the four nearest source pixels.
-fn Image.resample_bilinear(x, y, width, height UInt, var out List[UInt8]) Void {
+fn Image.resample_bilinear(x, y, width, height UInt, var out &List[UInt8]) Void {
 	// Sample centers, in 1/256ths, clamped to the source.
 	center_x := ((2 * x + 1) * self.width * 128) / width
 	center_y := ((2 * y + 1) * self.height * 128) / height

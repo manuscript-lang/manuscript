@@ -27,7 +27,7 @@ fn is_nested_project(dir &String) Bool {
 // The directories below `dir` that hold their own ms.toml, as paths relative to the
 // walk's start (`prefix`), without descending into one. Hidden, vendored and linked
 // directories are not entered.
-fn collect_nested(dir, prefix &String, var found List[String]) Void {
+fn collect_nested(dir, prefix &String, var found &List[String]) Void {
 	entries := list(dir).get_or([])
 
 	for entry in entries.sorted(
@@ -66,7 +66,7 @@ export fn nested_projects_hint(dir &String) String {
 // benchmark files. The scan root, and the project root, are always entered; with
 // `include_source` the source directory is left to its own full scan.
 fn scan(
-	dir, root, source &String, include_source, all, first Bool, var found List[String]
+	dir, root, source &String, include_source, all, first Bool, var found &List[String]
 ) Void! {
 	entries := list(dir)?
 

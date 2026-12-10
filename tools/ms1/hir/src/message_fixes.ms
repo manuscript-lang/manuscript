@@ -184,7 +184,7 @@ fn attach_fix_to_diag(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 
 // Attaches replacement edits for single-suggestion diagnostics where the span starts
 // on an identifier word in the module source.
-export fn attach_message_fixes(var diags List[Diagnostic], graph &ProjectGraph) Void {
+export fn attach_message_fixes(var diags &List[Diagnostic], graph &ProjectGraph) Void {
 	var i = 0
 
 	while i < diags.length() {

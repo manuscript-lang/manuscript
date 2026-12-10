@@ -10,7 +10,7 @@ import (
 	nanoseconds, sleep from "@std/time.ms",
 )
 
-fn send(var conn Connection, text &String) Void! {
+fn send(var conn &Connection, text &String) Void! {
 	conn.output.write(text.to_bytes())?
 	return conn.output.flush()
 }

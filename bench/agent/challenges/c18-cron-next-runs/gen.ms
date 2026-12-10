@@ -235,7 +235,7 @@ fn solve(s &String) String {
 
 fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn rand_field(var rnd Random, lo, hi Int) String {
+fn rand_field(var rnd &Random, lo, hi Int) String {
 	a := f"*/{rnd.randint(1, 7)}"
 	b := f"{rnd.randint(lo, hi)}"
 	c := f"{lo}-{rnd.randint(lo, hi)}".replace(f"{lo}-{lo}", f"{lo}")
@@ -244,7 +244,7 @@ fn rand_field(var rnd Random, lo, hi Int) String {
 	return rnd.choice(["*", a, b, c, f"{d1},{d2}"])
 }
 
-fn rand_line(var rnd Random) String {
+fn rand_line(var rnd &Random) String {
 	var fields = List[String]()
 	rs := ranges()
 	fields.append(rand_field(rnd, 0, 59))

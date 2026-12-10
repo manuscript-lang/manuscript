@@ -9,7 +9,7 @@ fn move Resource.close() Void! {
 	print(f"closed {self.id}")
 }
 
-fn plain(var value Resource) Void {
+fn plain(var value &Resource) Void {
 	void [value.id][past_end()]
 }
 

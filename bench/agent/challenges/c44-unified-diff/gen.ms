@@ -150,14 +150,14 @@ fn words_pool() List[String] {
 	]
 }
 
-fn doc(var rnd Random, n Int) List[String] {
+fn doc(var rnd &Random, n Int) List[String] {
 	var out = List[String]()
 	pool := words_pool()
 	for _i in 0..n { out.append(rnd.choice(pool)) }
 	return out
 }
 
-fn edit(var rnd Random, a &List[String], k UInt) List[String] {
+fn edit(var rnd &Random, a &List[String], k UInt) List[String] {
 	var b = a.clone()
 	pool := words_pool()
 

@@ -60,7 +60,7 @@ INLINE_GROWTH_SLACK Int := 200
 // The values the edges of the callee's terminator `cterm` pass, under the caller's ids,
 // onto the terminator of `dst_blk`.
 fn copy_edge_args(
-	var caller MirFunc, dst_blk UInt32, callee &MirFunc, cterm UInt32,
+	var caller &MirFunc, dst_blk UInt32, callee &MirFunc, cterm UInt32,
 	inst_map &List[UInt32]
 ) Void {
 	term := caller.blocks[dst_blk.to_int()].term
@@ -137,7 +137,7 @@ fn build_concrete_method_map(module &MirModule) Map[String, Int] {
 
 fn collect_iface_box_targets(
 	module &MirModule, f &MirFunc, id UInt32, by_name &Map[String, Int],
-	var out List[Int]
+	var out &List[Int]
 ) Void {
 	i := id.to_int()
 	cty := f.tys[f.a[i].to_int()]
@@ -430,7 +430,7 @@ fn is_unrollable(f &MirFunc, fi Int, unrolled &List[Bool]) Bool {
 	)
 }
 
-fn apply_inline_subst(var f MirFunc, subst &List[UInt32]) Void {
+fn apply_inline_subst(var f &MirFunc, subst &List[UInt32]) Void {
 	if subst.is_empty() { return }
 
 	for b in 0..f.blocks.length() {
@@ -445,7 +445,7 @@ fn apply_inline_subst(var f MirFunc, subst &List[UInt32]) Void {
 
 // Copies `f` into each of its own calls, last first, so a split moves only what is
 // after the sites still to do.
-fn unroll_self_calls(var f MirFunc, fi Int, snapshot &MirFunc) Bool {
+fn unroll_self_calls(var f &MirFunc, fi Int, snapshot &MirFunc) Bool {
 	sites := self_call_sites(f, fi)
 	var done = false
 	var subst = List[UInt32]()
@@ -492,7 +492,7 @@ fn is_call_eligible(
 	return cur_caller_insts + callee_insts <= max_caller
 }
 
-fn reserve_inst(var f MirFunc, blk UInt32) UInt32 {
+fn reserve_inst(var f &MirFunc, blk UInt32) UInt32 {
 	id := f.ops.length().to_uint32() or 0
 	f.ops.append(0)
 	f.tys.append(0)
@@ -504,7 +504,7 @@ fn reserve_inst(var f MirFunc, blk UInt32) UInt32 {
 }
 
 fn inline_call_at(
-	var caller MirFunc, blk_idx, inst_pos Int, callee &MirFunc, var subst List[UInt32]
+	var caller &MirFunc, blk_idx, inst_pos Int, callee &MirFunc, var subst &List[UInt32]
 ) Void {
 	call_id := caller.blocks[blk_idx].insts[inst_pos]
 	ci := call_id.to_int()
@@ -721,12 +721,12 @@ fn inline_call_at(
 
 // The range facts come first: an access proven in range has no unwinding test, and the
 // plain loop shapes list fusion (after promotion) matches need none.
-fn range_pipelines(var f MirFunc, uw &Unwind) Void {
+fn range_pipelines(var f &MirFunc, uw &Unwind) Void {
 	range_elide_func(f, uw)
 	void prune_unwind_tests(f, uw)
 }
 
-export fn inline_module(var module MirModule) Void {
+export fn inline_module(var module &MirModule) Void {
 	specialise_closure_args(module)
 
 	cg := build_call_graph(module)
@@ -844,7 +844,7 @@ fn is_mangled_module_fn(name &String) Bool {
 	return true
 }
 
-fn mark_live_fn(fi, n Int, var is_live List[Bool], var queue List[Int]) Void {
+fn mark_live_fn(fi, n Int, var is_live &List[Bool], var queue &List[Int]) Void {
 	if fi >= 0 and fi < n and not is_live[fi] {
 		is_live[fi] = true
 		queue.append(fi)
@@ -852,8 +852,8 @@ fn mark_live_fn(fi, n Int, var is_live List[Bool], var queue List[Int]) Void {
 }
 
 fn mark_live_by_name(
-	by_name &Map[String, Int], name &String, n Int, var is_live List[Bool],
-	var queue List[Int]
+	by_name &Map[String, Int], name &String, n Int, var is_live &List[Bool],
+	var queue &List[Int]
 ) Void {
 	found := by_name.get(name)
 	if found != null {
@@ -865,8 +865,8 @@ fn mark_live_by_name(
 // elements as live, enqueueing the shape hooks, defaults, and interface/closure glue
 // that belong to live types only.
 fn mark_live_type(
-	module &MirModule, ty UInt32, by_name &Map[String, Int], var seen_types Set[UInt32],
-	var is_live List[Bool], var queue List[Int]
+	module &MirModule, ty UInt32, by_name &Map[String, Int],
+	var seen_types &Set[UInt32], var is_live &List[Bool], var queue &List[Int]
 ) Void {
 	if ty == 0 or seen_types.contains(ty) { return }
 
@@ -987,7 +987,7 @@ fn mark_live_type(
 	}
 }
 
-export fn prune_dead_funcs(var module MirModule) Void {
+export fn prune_dead_funcs(var module &MirModule) Void {
 	n := module.funcs.length()
 	if n == 0 { return }
 

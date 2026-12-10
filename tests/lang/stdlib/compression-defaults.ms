@@ -6,12 +6,12 @@ import (
 	expect_equal from "@std/test/test.ms",
 )
 
-fn supplied(var log List[String], hold data &Bytes) &Bytes {
+fn supplied(var log &List[String], hold data &Bytes) &Bytes {
 	log.append("data")
 	return data
 }
 
-fn chosen(var log List[String], format CompressionFormat) CompressionFormat {
+fn chosen(var log &List[String], format CompressionFormat) CompressionFormat {
 	log.append("format")
 	return format
 }

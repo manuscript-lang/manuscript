@@ -62,7 +62,7 @@ type Counter {
 	calls Int
 }
 
-fn next(var counter Counter) Int {
+fn next(var counter &Counter) Int {
 	counter.calls += 1
 	return counter.calls
 }

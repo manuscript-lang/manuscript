@@ -7,7 +7,7 @@ import (
 	milliseconds, sleep from "@std/time.ms",
 )
 
-fn faulting(var exchange HttpExchange) Void! {
+fn faulting(var exchange &HttpExchange) Void! {
 	xs List[Int] := []
 	n := xs[5]
 	if n > 5 { return ok() }

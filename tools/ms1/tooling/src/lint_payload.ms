@@ -87,7 +87,7 @@ fn payload_has_case(index &TypeMeta, ty, arm, name &String, slot Int) Bool {
 // Every capitalized binding of match `id` whose name is a type or a case.
 export fn shadowed_payloads(
 	scan &Scan, index &TypeMeta, id UInt32, scrutinee &String,
-	var findings List[LintFinding]
+	var findings &List[LintFinding]
 ) Void {
 	ast := scan.ast
 	at := ast.rhs(id).to_int()

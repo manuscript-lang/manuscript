@@ -144,7 +144,7 @@ fn load_input(
 // Runs `deflate` until the output buffer is no longer full, appending what it produced
 // to `acc`, and returns the byte count.
 fn deflate_pending(
-	strm Ptr[ZStream], out_buf Ptr[UInt8], flush Int, var acc BytesBuilder
+	strm Ptr[ZStream], out_buf Ptr[UInt8], flush Int, var acc &BytesBuilder
 ) UInt {
 	var total UInt = 0
 
@@ -397,7 +397,7 @@ fn var ZlibDecoder.account(produced UInt) Void! {
 
 // Runs `inflate` until the output buffer is no longer full, appending to `acc`.
 fn var ZlibDecoder.inflate_pending(
-	strm Ptr[ZStream], out_buf Ptr[UInt8], var acc BytesBuilder
+	strm Ptr[ZStream], out_buf Ptr[UInt8], var acc &BytesBuilder
 ) InflateStop! {
 	while true {
 		out_step := self.room_for(OUTPUT_CHUNK)

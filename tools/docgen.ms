@@ -183,7 +183,7 @@ type Tree {
 // Adds a page, taking the two collections it changes rather than the whole tree so a
 // caller can walk another part of the tree meanwhile.
 fn put_page(
-	var files Map[String, String], var order List[String], path, body &String
+	var files &Map[String, String], var order &List[String], path, body &String
 ) Void {
 	if not files.contains(path) { order.append(path.clone()) }
 	files[path.clone()] = body.clone()
@@ -201,7 +201,7 @@ fn var Tree.link(parent, line &String) Void {
 
 // Registers the directories above a module path that the tree does not hold yet and
 // returns the deepest one.
-fn add_directories(var tree Tree, parts &List[String]) String {
+fn add_directories(var tree &Tree, parts &List[String]) String {
 	var parent = ""
 
 	for at in 0..parts.length() - 1 {

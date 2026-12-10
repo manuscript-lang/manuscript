@@ -131,7 +131,7 @@ type Scan {
 }
 
 // The identifiers written in code on one line.
-fn line_probes(module, line &String, number UInt, var scan Scan) List[Probe] {
+fn line_probes(module, line &String, number UInt, var scan &Scan) List[Probe] {
 	var found = List[Probe]()
 	bytes := line.to_bytes()
 	if (0..bytes.length()).any(i => bytes.get(i) >= 128) { return found }
@@ -234,7 +234,7 @@ fn source_lines(root, module &String) List[String] {
 
 // The text of line `at` of the bundled module a `manuscript-stdlib:` URI names; the
 // module is read once.
-fn line_of(root, uri &String, at UInt, var sources Map[String, List[String]]) String {
+fn line_of(root, uri &String, at UInt, var sources &Map[String, List[String]]) String {
 	module := uri.replace("manuscript-stdlib:///", "")
 	if sources.get(module) == null {
 		sources.add(module.clone(), source_lines(root, module.clone()))
@@ -274,7 +274,7 @@ fn unsigned(value Int) UInt {
 }
 
 fn landing_of(
-	target &JsonValue, root &String, var sources Map[String, List[String]]
+	target &JsonValue, root &String, var sources &Map[String, List[String]]
 ) Landing? {
 	line := number_in(target, ["range", "start", "line"])
 	from := number_in(target, ["range", "start", "character"])
@@ -297,7 +297,7 @@ fn landing_of(
 
 // The `WRONG` reports of a definition reply: a jump that lands on other text.
 fn wrong_jumps(
-	probe &Probe, jump &JsonValue?, root &String, var sources Map[String, List[String]]
+	probe &Probe, jump &JsonValue?, root &String, var sources &Map[String, List[String]]
 ) List[String] {
 	var reports = List[String]()
 	if jump == null { return reports }
@@ -354,7 +354,7 @@ fn lsp_input(root &String, swept &List[String], probes &List[Probe]) String {
 
 // The probes of every module, whose lines are kept in `sources`.
 fn load_probes(
-	root &String, swept &List[String], var sources Map[String, List[String]]
+	root &String, swept &List[String], var sources &Map[String, List[String]]
 ) List[Probe] {
 	var probes = List[Probe]()
 

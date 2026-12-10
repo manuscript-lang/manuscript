@@ -29,7 +29,7 @@ fn not_found(target &String) String {
 }
 
 // The input for `path` in a collection, or the problem that it cannot be found.
-fn add_input(path, cwd &String, var selection CheckSelection) Void {
+fn add_input(path, cwd &String, var selection &CheckSelection) Void {
 	canonical := canonicalize(path)
 
 	if canonical.is_error() {
@@ -46,7 +46,7 @@ fn add_input(path, cwd &String, var selection CheckSelection) Void {
 // The manifests a directory or manifest target stands for: a workspace root names its
 // members.
 fn add_manifests(
-	target &String, directory Bool, cwd &String, var selection CheckSelection
+	target &String, directory Bool, cwd &String, var selection &CheckSelection
 ) Void {
 	found := manifests_of(target, directory)
 

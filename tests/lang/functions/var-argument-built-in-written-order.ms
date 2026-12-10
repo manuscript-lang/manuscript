@@ -11,7 +11,7 @@ fn move Door.close() Void! {
 	return ok(void)
 }
 
-fn front(var doors List[Door], door Door) UInt {
+fn front(var doors &List[Door], door Door) UInt {
 	doors.insert(0, door)
 	return doors.length()
 }

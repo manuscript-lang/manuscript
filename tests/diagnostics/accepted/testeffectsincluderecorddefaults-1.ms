@@ -5,7 +5,7 @@ type State {
 	count Int
 }
 
-fn increment(var state State) Int {
+fn increment(var state &State) Int {
 	state.count += 1
 	return state.count
 }

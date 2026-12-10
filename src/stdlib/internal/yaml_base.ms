@@ -122,12 +122,12 @@ fn exceeded() Error {
 
 // Counts an alias expansion against the value budget before the aliased value is
 // copied, so nested aliases cannot grow exponentially ahead of the limit.
-export fn charge(var context Context, size UInt) Void! {
+export fn charge(var context &Context, size UInt) Void! {
 	context.values += size
 	if not within(context.values, context.max_values) { return error(exceeded()) }
 }
 
-export fn count(var context Context, depth UInt) Void! {
+export fn count(var context &Context, depth UInt) Void! {
 	if not within(depth, context.max_depth) { return error(exceeded()) }
 
 	context.values += 1
@@ -190,7 +190,7 @@ export fn peek(flow &Flow) String {
 	return flow.text.slice(flow.pos, flow.pos + utf8_width(code))
 }
 
-export fn advance(var flow Flow) String {
+export fn advance(var flow &Flow) String {
 	if flow.pos >= flow.text.length() { return "" }
 
 	width := utf8_width(flow.text.scalar_at(flow.pos, default: 0))
@@ -205,7 +205,7 @@ export fn cur(flow &Flow) Int {
 	return flow.text.scalar_at(flow.pos, default: 0)
 }
 
-export fn step(var flow Flow) Int {
+export fn step(var flow &Flow) Int {
 	if flow.pos >= flow.text.length() { return 0 }
 
 	code := flow.text.scalar_at(flow.pos, default: 0)
@@ -213,7 +213,7 @@ export fn step(var flow Flow) Int {
 	return code
 }
 
-export fn flow_space(var flow Flow) Void {
+export fn flow_space(var flow &Flow) Void {
 	while true {
 		code := cur(flow)
 		if code != 32 and code != 9 and code != 10 { break }

@@ -328,7 +328,7 @@ test "valid named owner transfers preserve single close" {
 	expect_equal((events(path)?), "1,2,")?
 }
 
-fn after_pop(var items List[Door]) UInt {
+fn after_pop(var items &List[Door]) UInt {
 	_removed := items.pop()
 	return 0
 }

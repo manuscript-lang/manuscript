@@ -23,8 +23,8 @@ interface Observer {
 	fn reject(value &Resource?) Void!
 	fn broken(value &Resource?) Void
 	fn create(path &String, value &Resource?) Resource
-	fn change(var value Resource) Void
-	fn fault_with_var(var value Resource) Void
+	fn change(var value &Resource) Void
+	fn fault_with_var(var value &Resource) Void
 	fn result(value &Resource!) Bool
 }
 
@@ -49,11 +49,11 @@ fn Reader.create(path &String, value &Resource?) Resource {
 	return Resource(51, path.clone())
 }
 
-fn Reader.change(var value Resource) Void {
+fn Reader.change(var value &Resource) Void {
 	value.id += 1
 }
 
-fn Reader.fault_with_var(var value Resource) Void {
+fn Reader.fault_with_var(var value &Resource) Void {
 	void [value.id][past_end()]
 }
 

@@ -59,7 +59,7 @@ type Walker {
 	reported Set[String] = Set[String]()
 }
 
-fn Walker.reject(var cx Checker, node UInt32) Void {
+fn Walker.reject(var cx &Checker, node UInt32) Void {
 	cx.report(
 		self.ast.span(node).clone(),
 		"MS3070",
@@ -67,7 +67,7 @@ fn Walker.reject(var cx Checker, node UInt32) Void {
 	)
 }
 
-fn Walker.acceptable_all(var cx Checker, from, count Int) Bool {
+fn Walker.acceptable_all(var cx &Checker, from, count Int) Bool {
 	var every = true
 	for i in 0..count {
 		if not self.acceptable(cx, self.ast.extra[from + i]) { every = false }
@@ -77,7 +77,7 @@ fn Walker.acceptable_all(var cx Checker, from, count Int) Bool {
 
 // Whether the constant expression `node` holds only what a constant may; reports the
 // first part that is not.
-fn Walker.acceptable(var cx Checker, node UInt32) Bool {
+fn Walker.acceptable(var cx &Checker, node UInt32) Bool {
 	tag := self.ast.tag(node)
 	if (
 		tag == NK_INT_LIT or tag == NK_FLOAT_LIT or tag == NK_BOOL_LIT
@@ -196,7 +196,7 @@ fn Walker.references(node UInt32) List[String] {
 	return []
 }
 
-fn var Walker.visit(var cx Checker, name &String) Void {
+fn var Walker.visit(var cx &Checker, name &String) Void {
 	if self.state.get(name) == 1 {
 		if self.reported.contains(name) { return }
 
@@ -220,7 +220,7 @@ fn var Walker.visit(var cx Checker, name &String) Void {
 	self.state[name.clone()] = 2
 }
 
-export fn check_constants(var cx Checker, ast &Ast) Void {
+export fn check_constants(var cx &Checker, ast &Ast) Void {
 	var walker = Walker(
 		ast: ast.clone(), kinds: Map[String, UInt8](), values: Map[String, UInt32](),
 		decls: Map[String, UInt32]()

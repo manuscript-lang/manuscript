@@ -445,7 +445,7 @@ export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
 	return ok(busy)
 }
 
-fn link_node(var s WsShared, node Ptr[WsQueueNode]) Void {
+fn link_node(var s &WsShared, node Ptr[WsQueueNode]) Void {
 	tail := s.tail
 
 	if tail == null {

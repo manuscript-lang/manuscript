@@ -47,7 +47,7 @@ import (
 // `slice(start, end)` on a list or Bytes: a copy of [start, end), or an Error when
 // the bounds fall outside 0 <= start <= end <= length().
 export fn emit_list_join(
-	var cx Checker, recv_val, rty, sep_h UInt32, span Span
+	var cx &Checker, recv_val, rty, sep_h UInt32, span Span
 ) UInt32 {
 	ety := cx.list_elem(rty)
 	if ety == TY_STRING {
@@ -91,7 +91,7 @@ export fn emit_list_join(
 }
 
 export fn emit_list_chunks_windows(
-	var cx Checker, is_chunks Bool, recv_val, rty, sz_h UInt32, span Span
+	var cx &Checker, is_chunks Bool, recv_val, rty, sz_h UInt32, span Span
 ) UInt32 {
 	out_ty := cx.intern_list_ty(rty)
 	tag_n := cx.hir.tags.length()
@@ -174,7 +174,7 @@ export fn emit_list_chunks_windows(
 }
 
 export fn emit_list_truncate(
-	var cx Checker, recv_local, recv_val, ptr_h, rty, arg0 UInt32, span Span
+	var cx &Checker, recv_local, recv_val, ptr_h, rty, arg0 UInt32, span Span
 ) UInt32 {
 	tag_n := cx.hir.tags.length()
 	tgt_id := cx.declare_compiler(f"__ltr_n_{tag_n}", TY_INT, false)
@@ -207,7 +207,7 @@ export fn emit_list_truncate(
 }
 
 export fn emit_drain_bounds_check(
-	var cx Checker, st_id, en_id, len_id UInt32, span Span
+	var cx &Checker, st_id, en_id, len_id UInt32, span Span
 ) UInt32 {
 	g_sc0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
 	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
@@ -242,7 +242,7 @@ export fn emit_drain_bounds_check(
 	return cx.hir.add_node(HK_IF, TY_VOID, bad_r, dex, span)
 }
 
-fn emit_norm_slice_bound(var cx Checker, idx_id, len_id UInt32, span Span) UInt32 {
+fn emit_norm_slice_bound(var cx &Checker, idx_id, len_id UInt32, span Span) UInt32 {
 	g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 	is_neg := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, z0, span.clone())
@@ -256,7 +256,7 @@ fn emit_norm_slice_bound(var cx Checker, idx_id, len_id UInt32, span Span) UInt3
 }
 
 export fn emit_slice_result(
-	var cx Checker, recv_val, rty, start_h, end_h UInt32, span Span
+	var cx &Checker, recv_val, rty, start_h, end_h UInt32, span Span
 ) UInt32 {
 	res_ty := cx.make_result_ty(rty)
 	tag_n := cx.hir.tags.length()
@@ -330,7 +330,7 @@ export fn emit_slice_result(
 }
 
 export fn emit_list_slice_copy(
-	var cx Checker, recv_val, rty, start_h, end_h UInt32, span Span
+	var cx &Checker, recv_val, rty, start_h, end_h UInt32, span Span
 ) UInt32 {
 	ety := if rty == TY_BYTES {
 		TY_UINT8
@@ -382,7 +382,7 @@ export fn emit_list_slice_copy(
 	return cx.emit_block_expr(rty, stmts, span)
 }
 
-export fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, span Span) UInt32 {
+export fn emit_clamp_index(var cx &Checker, n_h, len_h UInt32, span Span) UInt32 {
 	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 	lt0 := cx.hir.add_node(HK_CMP_LT, TY_BOOL, n_h, z0, span.clone())
 	gtl := cx.hir.add_node(HK_CMP_GT, TY_BOOL, n_h, len_h, span.clone())
@@ -396,7 +396,7 @@ export fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, span Span) UInt32 
 }
 
 export fn emit_list_sort_body(
-	var cx Checker, out_id, recv_val, ptr_h, rty, cmp_h UInt32, span Span,
+	var cx &Checker, out_id, recv_val, ptr_h, rty, cmp_h UInt32, span Span,
 	by_key Bool = false
 ) List[UInt32] {
 	ety := cx.list_elem(rty)

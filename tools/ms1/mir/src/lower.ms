@@ -726,7 +726,7 @@ fn var LowerFn.finish_c_writebacks(mark Int, span Span) Void {
 }
 
 // The bytes a C value or C struct takes in C memory layout.
-fn c_elem_size_align(hir &HirModule, ty UInt32, var align Int) Int {
+fn c_elem_size_align(hir &HirModule, ty UInt32, var align &Int) Int {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		sid := (ty - MIR_TY_STRUCT_BASE).to_int()
 
@@ -6059,13 +6059,13 @@ fn var LowerFn.lower_match(hir &HirModule, node, ty UInt32, span Span) UInt32 {
 	return MIR_NONE
 }
 
-fn stub_extra2(var mf MirFunc, a, b UInt32) UInt32 {
+fn stub_extra2(var mf &MirFunc, a, b UInt32) UInt32 {
 	ex := mf.push_extra(a)
 	void mf.push_extra(b)
 	return ex
 }
 
-fn emit_stub_copy(var mf MirFunc, bb, v, ty UInt32, span Span) UInt32 {
+fn emit_stub_copy(var mf &MirFunc, bb, v, ty UInt32, span Span) UInt32 {
 	if ty == MIR_TY_STRING {
 		return mf.emit(bb, MOP_STR_CLONE, ty, v, 0, span)
 	}
@@ -6082,7 +6082,7 @@ fn emit_stub_copy(var mf MirFunc, bb, v, ty UInt32, span Span) UInt32 {
 	return v
 }
 
-fn lower_builtin_stub(hir &HirModule, var mf MirFunc, enable_drops Bool) Bool {
+fn lower_builtin_stub(hir &HirModule, var mf &MirFunc, enable_drops Bool) Bool {
 	base := mf.name.split("__M")[0]
 	sp := mf.span.clone()
 
@@ -6272,7 +6272,7 @@ fn lower_builtin_stub(hir &HirModule, var mf MirFunc, enable_drops Bool) Bool {
 
 fn lower_one_func(
 	hir &HirModule, f &HirFunc, facts &FnOwnFacts, enable_drops Bool, panic_fn UInt32,
-	closes &List[UnwindClose], int_list_ty UInt32, var funcs List[MirFunc],
+	closes &List[UnwindClose], int_list_ty UInt32, var funcs &List[MirFunc],
 	shared LowerShared
 ) LowerShared {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
@@ -6507,7 +6507,7 @@ fn func_uses_runtime(f &MirFunc) Bool {
 }
 
 // A function with no parameters that returns the default value `expr` of a field.
-fn expr_has_free_local(hir &HirModule, node UInt32, var defined Set[UInt32]) Bool {
+fn expr_has_free_local(hir &HirModule, node UInt32, var defined &Set[UInt32]) Bool {
 	if node == HIR_NONE { return false }
 
 	tag := hir.tag(node)
@@ -6571,7 +6571,7 @@ fn expr_has_free_local(hir &HirModule, node UInt32, var defined Set[UInt32]) Boo
 	return false
 }
 
-fn collect_default_locals(hir &HirModule, node UInt32, var ltypes List[UInt32]) Void {
+fn collect_default_locals(hir &HirModule, node UInt32, var ltypes &List[UInt32]) Void {
 	if node == HIR_NONE { return }
 
 	tag := hir.tag(node)
@@ -6621,7 +6621,7 @@ fn collect_default_locals(hir &HirModule, node UInt32, var ltypes List[UInt32]) 
 
 fn lower_default_func(
 	hir &HirModule, name &String, expr, ret, struct_ty UInt32,
-	earlier_tys &List[UInt32], var funcs List[MirFunc], shared LowerShared
+	earlier_tys &List[UInt32], var funcs &List[MirFunc], shared LowerShared
 ) LowerShared {
 	var ltypes = List[UInt32]()
 	ltypes.append(struct_ty)
@@ -6686,7 +6686,7 @@ fn is_hir_json_tree(hir &HirModule, ty UInt32) Bool {
 }
 
 fn ensure_json_w_value_extern(
-	var funcs List[MirFunc], var by_ty Map[UInt32, UInt32], tree_ty UInt32
+	var funcs &List[MirFunc], var by_ty &Map[UInt32, UInt32], tree_ty UInt32
 ) UInt32 {
 	existing := by_ty.get(tree_ty)
 	if existing != null { return existing }

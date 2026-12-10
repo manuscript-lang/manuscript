@@ -297,7 +297,7 @@ fn forms_overlap(cx &Checker, ast &Ast, decl, prev UInt32) Bool {
 }
 
 fn check_fn_decl_limits(
-	var cx Checker, mod &Module, decl UInt32, pcount Int, is_method Bool
+	var cx &Checker, mod &Module, decl UInt32, pcount Int, is_method Bool
 ) Void {
 	if pcount > MAX_FUNCTION_PARAMS {
 		pstart := mod.ast.fn_param_start(decl, MAX_FUNCTION_PARAMS)
@@ -337,8 +337,8 @@ fn check_fn_decl_limits(
 }
 
 fn check_same_module_method(
-	var cx Checker, graph &ProjectGraph, mod &Module, decl, rty UInt32, recv_base,
-	raw_name &String, var seen_methods Map[String, List[UInt32]]
+	var cx &Checker, graph &ProjectGraph, mod &Module, decl, rty UInt32, recv_base,
+	raw_name &String, var seen_methods &Map[String, List[UInt32]]
 ) Void {
 	expected_tp := receiver_decl_tparams(cx, graph, rty)
 	got_args := receiver_arg_count(mod.ast, decl)
@@ -448,7 +448,7 @@ fn c_type(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 // An extern that passes a C struct is a C function: every parameter and its result
 // are C types.
 fn check_c_function(
-	var cx Checker, graph &ProjectGraph, ast &Ast, decl UInt32, ex Int,
+	var cx &Checker, graph &ProjectGraph, ast &Ast, decl UInt32, ex Int,
 	raw_name &String, file UInt32, pnames &List[String], ptypes &List[UInt32], poff,
 	pcount Int, ret_node, ret_ty UInt32
 ) Void {
@@ -562,7 +562,7 @@ fn type_param_ref_name(ast &Ast, node UInt32, tparam_set &Set[String]) String {
 }
 
 fn check_extern_result(
-	var cx Checker, graph &ProjectGraph, span Span, ret_ty UInt32
+	var cx &Checker, graph &ProjectGraph, span Span, ret_ty UInt32
 ) Void {
 	errno_inner := c_errno_inner(cx, ret_ty)
 
@@ -662,7 +662,7 @@ fn check_extern_result(
 }
 
 fn validate_extern_fn(
-	var cx Checker, graph &ProjectGraph, mi Int, decl UInt32, raw_name &String, ex,
+	var cx &Checker, graph &ProjectGraph, mi Int, decl UInt32, raw_name &String, ex,
 	pcount Int, has_recv Bool, pnames &List[String], ptypes &List[UInt32],
 	pvars &List[Bool], pmodes &List[UInt32], ret_node, ret_ty UInt32
 ) Void {
@@ -775,8 +775,8 @@ fn validate_extern_fn(
 }
 
 export fn register_project_funcs(
-	var cx Checker, graph &ProjectGraph, mod_structs,
-	mod_enums &List[Map[String, UInt32]], var mod_fns List[Map[String, UInt32]]
+	var cx &Checker, graph &ProjectGraph, mod_structs,
+	mod_enums &List[Map[String, UInt32]], var mod_fns &List[Map[String, UInt32]]
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()

@@ -462,7 +462,7 @@ fn is_pax_time_key(key &Bytes) Bool {
 	)
 }
 
-fn merge_record(var item TarItem, record &PaxRecord) Bool {
+fn merge_record(var item &TarItem, record &PaxRecord) Bool {
 	key := record.key
 	val := record.value
 	if val.is_empty() { return true }
@@ -488,7 +488,7 @@ fn merge_record(var item TarItem, record &PaxRecord) Bool {
 	return true
 }
 
-fn merge_pax(var item TarItem, records &List[PaxRecord]) Bool {
+fn merge_pax(var item &TarItem, records &List[PaxRecord]) Bool {
 	var sparse = false
 	sparse_prefix := "GNU.sparse.".to_bytes()
 
@@ -502,7 +502,7 @@ fn merge_pax(var item TarItem, records &List[PaxRecord]) Bool {
 	return true
 }
 
-fn take_bytes(data &Bytes, var r TarReader, n UInt) UInt? {
+fn take_bytes(data &Bytes, var r &TarReader, n UInt) UInt? {
 	if n == NO_POS or n > data.length() - r.pos { return null }
 
 	start := r.pos
@@ -510,7 +510,7 @@ fn take_bytes(data &Bytes, var r TarReader, n UInt) UInt? {
 	return start
 }
 
-fn place_data(data &Bytes, var r TarReader, var item TarItem, body_size UInt) Void {
+fn place_data(data &Bytes, var r &TarReader, var item &TarItem, body_size UInt) Void {
 	available := if r.pos < data.length() { data.length() - r.pos } else { 0 }
 	item.start = r.pos
 	item.truncated = body_size > available
@@ -533,7 +533,7 @@ type Pending {
 
 // The start of the next header block, or nothing at the end of the archive; the end is
 // one zero block, or two.
-fn next_header(data &Bytes, var r TarReader) UInt?! {
+fn next_header(data &Bytes, var r &TarReader) UInt?! {
 	if take_bytes(data, r, r.pad) == null { return ok(null) }
 
 	r.pad = 0
@@ -548,7 +548,7 @@ fn next_header(data &Bytes, var r TarReader) UInt?! {
 }
 
 // Checks the second zero block that ends an archive, when there is more data.
-fn check_end_marker(data &Bytes, var r TarReader) Void! {
+fn check_end_marker(data &Bytes, var r &TarReader) Void! {
 	if r.pos >= data.length() { return ok() }
 
 	second := take_bytes(data, r, BLOCK)
@@ -580,7 +580,7 @@ fn header_item(data &Bytes, hdr_start UInt, format Int, size UInt) TarItem {
 }
 
 // Takes the `declared` bytes of a special entry's body and returns where they start.
-fn special_body(data &Bytes, var r TarReader, declared UInt) UInt! {
+fn special_body(data &Bytes, var r &TarReader, declared UInt) UInt! {
 	if declared > MAX_SPECIAL { return error(invalid_data()) }
 
 	bstart := take_bytes(data, r, declared)
@@ -592,7 +592,8 @@ fn special_body(data &Bytes, var r TarReader, declared UInt) UInt! {
 // Reads a PAX extended header. A local one is kept for the next entry; a global one is
 // an entry of its own, returned as `true` with `item` set up for it.
 fn read_pax(
-	data &Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
+	data &Bytes, var r &TarReader, var item &TarItem, declared UInt,
+	var pending &Pending
 ) Bool! {
 	bstart := special_body(data, r, declared)?
 	pending.pax = parse_pax(data.view(bstart, bstart + declared).clone())?
@@ -609,7 +610,7 @@ fn read_pax(
 
 // Reads a GNU long name or long link entry; a long name is kept for the next entry.
 fn read_long(
-	data &Bytes, var r TarReader, item &TarItem, declared UInt, var pending Pending
+	data &Bytes, var r &TarReader, item &TarItem, declared UInt, var pending &Pending
 ) Void! {
 	bstart := special_body(data, r, declared)?
 	if item.typeflag != TYPE_GNU_LONG_NAME { return ok() }
@@ -638,7 +639,7 @@ fn old_style_type(name &Bytes) Int {
 // Applies what the extended headers said to the entry that follows them, and places its
 // data.
 fn finish_item(
-	data &Bytes, var r TarReader, var item TarItem, format Int, pending &Pending
+	data &Bytes, var r &TarReader, var item &TarItem, format Int, pending &Pending
 ) Void! {
 	old_sparse := item.typeflag == TYPE_GNU_SPARSE
 	if pending.have_pax and not merge_pax(item, pending.pax) {
@@ -660,7 +661,7 @@ fn finish_item(
 // Reads the entry whose header block starts at `hdr_start`; returns nothing for an
 // extended header, which only informs the entry after it.
 fn read_entry(
-	data &Bytes, var r TarReader, hdr_start UInt, var pending Pending
+	data &Bytes, var r &TarReader, hdr_start UInt, var pending &Pending
 ) TarItem?! {
 	format := block_format(data, hdr_start)
 	if format == FORMAT_UNKNOWN { return error(invalid_data()) }
@@ -687,7 +688,8 @@ fn is_long_header(typeflag Int) Bool {
 // Reads a PAX or GNU long entry; returns whether it is a global header, which is an
 // entry of its own.
 fn read_extended(
-	data &Bytes, var r TarReader, var item TarItem, declared UInt, var pending Pending
+	data &Bytes, var r &TarReader, var item &TarItem, declared UInt,
+	var pending &Pending
 ) Bool! {
 	if is_long_header(item.typeflag) {
 		read_long(data, r, item, declared, pending)?
@@ -697,7 +699,7 @@ fn read_extended(
 	return read_pax(data, r, item, declared, pending)
 }
 
-export fn tar_next(data &Bytes, var r TarReader) TarItem?! {
+export fn tar_next(data &Bytes, var r &TarReader) TarItem?! {
 	var pending = Pending(
 		pax: [], have_pax: false, has_long_name: false, long_name: Bytes([])
 	)

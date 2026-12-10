@@ -9,7 +9,7 @@ import (
 	connect, serve from "@std/net/net.ms",
 )
 
-fn failing(var exchange HttpExchange) Void! {
+fn failing(var exchange &HttpExchange) Void! {
 	return error(
 		Error(
 			"the handler failed with a message that fills its own allocation",

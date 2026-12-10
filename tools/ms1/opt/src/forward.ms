@@ -112,7 +112,7 @@ fn fold_cmp(op UInt8, x, y Int) Bool {
 	return x >= y
 }
 
-fn rewrite_int(var f MirFunc, id UInt32, val Int, var ints Map[UInt32, Int]) Void {
+fn rewrite_int(var f &MirFunc, id UInt32, val Int, var ints &Map[UInt32, Int]) Void {
 	idx := f.add_int(val)
 	i := id.to_int()
 	f.ops[i] = MOP_ICONST
@@ -121,7 +121,7 @@ fn rewrite_int(var f MirFunc, id UInt32, val Int, var ints Map[UInt32, Int]) Voi
 	if f.tys[i] == MIR_TY_INT { ints.add(id, val) }
 }
 
-fn rewrite_bool(var f MirFunc, id UInt32, val Bool, var bools Map[UInt32, Int]) Void {
+fn rewrite_bool(var f &MirFunc, id UInt32, val Bool, var bools &Map[UInt32, Int]) Void {
 	i := id.to_int()
 	v := if val { 1 } else { 0 }
 	f.ops[i] = MOP_BCONST
@@ -130,14 +130,14 @@ fn rewrite_bool(var f MirFunc, id UInt32, val Bool, var bools Map[UInt32, Int]) 
 	bools.add(id, v)
 }
 
-fn set_subst(var subst List[UInt32], id, target UInt32) Void {
+fn set_subst(var subst &List[UInt32], id, target UInt32) Void {
 	resolved := resolve_subst(subst, target)
 	if resolved != MIR_NONE and resolved != id {
 		subst[id.to_int()] = resolved
 	}
 }
 
-fn neutralize_to_pure(var f MirFunc, id UInt32) Void {
+fn neutralize_to_pure(var f &MirFunc, id UInt32) Void {
 	i := id.to_int()
 	f.ops[i] = MOP_BCONST
 	f.a[i] = 0
@@ -145,8 +145,8 @@ fn neutralize_to_pure(var f MirFunc, id UInt32) Void {
 }
 
 fn fold_int_op(
-	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, var ints Map[UInt32, Int],
-	var subst List[UInt32]
+	var f &MirFunc, id UInt32, op UInt8, la, rb UInt32, var ints &Map[UInt32, Int],
+	var subst &List[UInt32]
 ) Void {
 	lx := ints.get(la)
 	ry := ints.get(rb)
@@ -210,8 +210,8 @@ fn fold_int_op(
 }
 
 fn fold_cmp_op(
-	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, ints &Map[UInt32, Int],
-	var bools Map[UInt32, Int]
+	var f &MirFunc, id UInt32, op UInt8, la, rb UInt32, ints &Map[UInt32, Int],
+	var bools &Map[UInt32, Int]
 ) Void {
 	l_ty := f.tys[la.to_int()]
 	r_ty := f.tys[rb.to_int()]
@@ -254,8 +254,8 @@ fn fold_cmp_op(
 }
 
 fn fold_bool_op(
-	var f MirFunc, id UInt32, op UInt8, la, rb UInt32, var bools Map[UInt32, Int],
-	var subst List[UInt32]
+	var f &MirFunc, id UInt32, op UInt8, la, rb UInt32, var bools &Map[UInt32, Int],
+	var subst &List[UInt32]
 ) Void {
 	lx := bools.get(la)
 	ry := bools.get(rb)
@@ -289,8 +289,8 @@ fn fold_bool_op(
 }
 
 fn fold_wrapper_and_agg(
-	var f MirFunc, enums &List[MirEnum], id UInt32, op UInt8, la, rb UInt32, var ints,
-	bools Map[UInt32, Int], var subst List[UInt32]
+	var f &MirFunc, enums &List[MirEnum], id UInt32, op UInt8, la, rb UInt32, var ints,
+	bools &Map[UInt32, Int], var subst &List[UInt32]
 ) Void {
 	if la == MIR_NONE { return }
 
@@ -384,9 +384,9 @@ fn fold_wrapper_and_agg(
 }
 
 fn fold_inst(
-	var f MirFunc, enums &List[MirEnum], id UInt32, cur_blk Int, addr_taken &List[Bool],
-	var last_store List[UInt32], var last_store_blk List[Int], var ints,
-	bools Map[UInt32, Int], var subst List[UInt32]
+	var f &MirFunc, enums &List[MirEnum], id UInt32, cur_blk Int,
+	addr_taken &List[Bool], var last_store &List[UInt32], var last_store_blk &List[Int],
+	var ints, bools &Map[UInt32, Int], var subst &List[UInt32]
 ) Void {
 	rewrite_inst_operands(f, id, subst)
 
@@ -518,7 +518,7 @@ export fn collect_addr_taken(f &MirFunc) List[Bool] {
 	return addr_taken
 }
 
-export fn forward_fold(var f MirFunc, enums &List[MirEnum]) Void {
+export fn forward_fold(var f &MirFunc, enums &List[MirEnum]) Void {
 	if f.blocks.is_empty() { return }
 
 	addr_taken := collect_addr_taken(f)

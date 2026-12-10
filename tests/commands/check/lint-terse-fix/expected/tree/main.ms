@@ -15,7 +15,7 @@ fn first(xs &List[Int]) Int {
 }
 
 // ms: allow_effect std.console.write
-fn counts(var m Map[String, Int], k &String) Void {
+fn counts(var m &Map[String, Int], k &String) Void {
 	var total = 0
 	total = m.get(k) or 0
 	m[k.clone()] = (m.get(k) or panic("called get() on null")) + 1
@@ -51,7 +51,7 @@ fn loop(xs &List[Int]) Int {
 }
 
 // ms: allow_effect std.console.write
-fn sorted(var xs List[Int]) Void {
+fn sorted(var xs &List[Int]) Void {
 	ys := xs.sort()
 	print(xs.reverse())
 	print(ys)

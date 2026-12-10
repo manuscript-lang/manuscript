@@ -12,7 +12,7 @@ fn total(a &Array[Int, 3]) Int {
 
 fn make() Array[Int, 3] => [4, 5, 6]
 
-fn bump(var a Array[Int, 3]) Void {
+fn bump(var a &Array[Int, 3]) Void {
 	a[0] = 99
 }
 

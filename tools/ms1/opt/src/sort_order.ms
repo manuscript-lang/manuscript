@@ -175,7 +175,7 @@ fn int_order(module &MirModule, g &MirFunc) Int {
 
 // Turns each sort of an `Int` list by a closure of the plain order into the integer
 // sort (`b` is 1 for the descending order).
-export fn specialize_int_sorts(var module MirModule) Void {
+export fn specialize_int_sorts(var module &MirModule) Void {
 	for fi in 0..module.funcs.length() {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
 

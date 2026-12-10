@@ -96,11 +96,11 @@ fn make_board(n Int) Board {
 	)
 }
 
-fn mark(var b Board, i Int) Void {
+fn mark(var b &Board, i Int) Void {
 	b.cells[i] += "!"
 }
 
-fn reset(var b Board) Void {
+fn reset(var b &Board) Void {
 	b.cells = ["r" + "1", "r" + "2", "r" + "3"]
 }
 

@@ -569,7 +569,7 @@ fn String.replace_each(pairs &Map[String, String]) String {
 }
 
 // The next offset at or after `i` where some key's first byte occurs, or the length.
-fn nearest_key(bytes &Bytes, keys &List[Bytes], var nexts List[UInt], i UInt) UInt {
+fn nearest_key(bytes &Bytes, keys &List[Bytes], var nexts &List[UInt], i UInt) UInt {
 	n := bytes.length()
 	var at = n
 

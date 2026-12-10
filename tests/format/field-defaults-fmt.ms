@@ -7,7 +7,7 @@ type Counter {
 	value Int = 0
 }
 
-fn mark(var counter Counter, value Int) Int {
+fn mark(var counter &Counter, value Int) Int {
 	counter.value = counter.value * 10 + value
 	return value
 }
@@ -34,7 +34,7 @@ type Box[T] {
 	copy T = value
 }
 
-fn unit_default(var calls List[Int]) Void {
+fn unit_default(var calls &List[Int]) Void {
 	calls.append(1)
 }
 

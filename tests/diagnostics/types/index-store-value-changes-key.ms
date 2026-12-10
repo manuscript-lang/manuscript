@@ -1,6 +1,6 @@
 // conform: tags=diagnostics,tier-core
 // conform: phase=check
-fn bump(var s String) Int {
+fn bump(var s &String) Int {
 	s = "x"
 	return 1
 }

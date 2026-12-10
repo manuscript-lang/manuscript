@@ -496,7 +496,7 @@ fn is_single_statement(lines &List[String], at, indent Int) Bool {
 	return true
 }
 
-fn blank_statement(var lines List[String], at, indent Int) Void {
+fn blank_statement(var lines &List[String], at, indent Int) Void {
 	for i in at..lines.length() {
 		if (
 			i > at and not is_blank_line_text(lines[i])
@@ -593,7 +593,7 @@ fn recover_statements(
 	return RecoveryOutcome(false, "", issues)
 }
 
-fn sort_diags_by_start(var diags List[Diagnostic]) Void {
+fn sort_diags_by_start(var diags &List[Diagnostic]) Void {
 	n := diags.length()
 	var i = 1
 

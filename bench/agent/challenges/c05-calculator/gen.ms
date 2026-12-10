@@ -143,7 +143,7 @@ fn solve(s &String) String {
 
 fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn rexpr(var rnd Random, d Int) String {
+fn rexpr(var rnd &Random, d Int) String {
 	if d == 0 or rnd.random() < 0.25 { return f"{rnd.randint(0, 99)}" }
 
 	r := rnd.random()

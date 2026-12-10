@@ -105,7 +105,7 @@ export fn ec_scalar_tlv(ibytes &Bytes, inner_len UInt) DerTlv {
 	return scalar
 }
 
-export fn append_pkcs8_25519_prefix(var out BytesBuilder, last_oid Int) Void {
+export fn append_pkcs8_25519_prefix(var out &BytesBuilder, last_oid Int) Void {
 	out.append(0x30)
 	out.append(0x2e)
 	out.append(0x02)
@@ -124,7 +124,7 @@ export fn append_pkcs8_25519_prefix(var out BytesBuilder, last_oid Int) Void {
 	out.append(0x20)
 }
 
-export fn append_spki_25519_prefix(var out BytesBuilder, last_oid Int) Void {
+export fn append_spki_25519_prefix(var out &BytesBuilder, last_oid Int) Void {
 	out.append(0x30)
 	out.append(0x2a)
 	out.append(0x30)

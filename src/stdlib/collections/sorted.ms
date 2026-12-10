@@ -344,7 +344,7 @@ fn lower_bound[K Comparable, V](map &SortedMap[K, V], c UInt, key &K) UInt {
 }
 
 // Splits chunk `c` into two halves.
-fn split[K Comparable, V](var map SortedMap[K, V], c UInt) Void {
+fn split[K Comparable, V](var map &SortedMap[K, V], c UInt) Void {
 	length := map.key_chunks[c].length()
 	half := length / 2
 	tail_keys := split_off(map.key_chunks[c], half)
@@ -354,14 +354,14 @@ fn split[K Comparable, V](var map SortedMap[K, V], c UInt) Void {
 }
 
 // Removes the entry at position `at` of chunk `c`, dropping the chunk when it empties.
-fn remove_at[K Comparable, V](var map SortedMap[K, V], c, at UInt) Void {
+fn remove_at[K Comparable, V](var map &SortedMap[K, V], c, at UInt) Void {
 	map.key_chunks[c].remove(at)
 	map.value_chunks[c].remove(at)
 	mend(map, c)
 }
 
 // Moves the entry at position `at` of chunk `c` out without copying it.
-fn take_at[K Comparable, V](var map SortedMap[K, V], c, at UInt) SortedEntry[K, V] {
+fn take_at[K Comparable, V](var map &SortedMap[K, V], c, at UInt) SortedEntry[K, V] {
 	entry := SortedEntry(
 		take_item(map.key_chunks[c], at), take_item(map.value_chunks[c], at)
 	)
@@ -371,7 +371,7 @@ fn take_at[K Comparable, V](var map SortedMap[K, V], c, at UInt) SortedEntry[K, 
 
 // Moves the elements from `at` to the end out of `items` into a new list, in order,
 // without copying them.
-fn split_off[T](var items List[T], at UInt) List[T] {
+fn split_off[T](var items &List[T], at UInt) List[T] {
 	var tail = List[T](reserve: items.length() - at)
 	while items.length() > at {
 		tail.append(items.pop() or panic("called get() on null"))
@@ -381,7 +381,7 @@ fn split_off[T](var items List[T], at UInt) List[T] {
 }
 
 // Moves the element at `at` out of `items`, shifting the later ones down by swaps.
-fn take_item[T](var items List[T], at UInt) T {
+fn take_item[T](var items &List[T], at UInt) T {
 	var i = at
 
 	while i < items.length() - 1 {
@@ -393,7 +393,7 @@ fn take_item[T](var items List[T], at UInt) T {
 }
 
 // Restores the chunk bookkeeping after an entry left chunk `c`.
-fn mend[K Comparable, V](var map SortedMap[K, V], c UInt) Void {
+fn mend[K Comparable, V](var map &SortedMap[K, V], c UInt) Void {
 	map.size -= 1
 
 	if map.key_chunks[c].is_empty() {

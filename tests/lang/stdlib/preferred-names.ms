@@ -72,11 +72,11 @@ fn RegexAdapter.replace_all(text, replacement &String, max_bytes UInt?) String! 
 	return self.pattern.replace_all(text, replacement, max_bytes)
 }
 
-fn add_generic[T Hashable](var items Set[T], value &T) Void {
+fn add_generic[T Hashable](var items &Set[T], value &T) Void {
 	items.add(value)
 }
 
-fn remove_generic[T Hashable](var items Set[T], value &T) Void {
+fn remove_generic[T Hashable](var items &Set[T], value &T) Void {
 	items.remove(value)
 }
 

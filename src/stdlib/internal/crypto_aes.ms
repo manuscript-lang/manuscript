@@ -307,7 +307,7 @@ fn cipher_final(run &AesRun, dec Bool) UInt? {
 
 // Runs `data` through the context in AES_CHUNK_MAX pieces and appends the output to
 // `out`; false on failure.
-fn cipher_stream(run &AesRun, data &Bytes, dec Bool, var out BytesBuilder) Bool {
+fn cipher_stream(run &AesRun, data &Bytes, dec Bool, var out &BytesBuilder) Bool {
 	var at UInt = 0
 
 	while at < data.length() {

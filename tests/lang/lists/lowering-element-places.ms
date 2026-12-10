@@ -12,15 +12,15 @@ type Row {
 	pt Pt
 }
 
-fn shift(var p Pt, dx Int) Void {
+fn shift(var p &Pt, dx Int) Void {
 	p.x += dx
 }
 
-fn shift_at(var pts List[Pt], i, dx Int) Void {
+fn shift_at(var pts &List[Pt], i, dx Int) Void {
 	shift(pts[i], dx)
 }
 
-fn grow(var rows List[Row], i, j Int) Void {
+fn grow(var rows &List[Row], i, j Int) Void {
 	rows[i].cells.append(j)
 	rows[i].pt.y = j
 }

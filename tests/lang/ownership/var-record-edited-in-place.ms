@@ -5,18 +5,18 @@ type Cursor {
 	pos, seen UInt
 }
 
-fn advance(var hold cursor Cursor) &String {
+fn advance(var hold cursor &Cursor) &String {
 	cursor.pos += 1
 	return cursor.items[cursor.pos - 1]
 }
 
-fn skip_blank(var cursor Cursor) Void {
+fn skip_blank(var cursor &Cursor) Void {
 	while cursor.pos < cursor.items.length() and cursor.items[cursor.pos] == "" {
 		cursor.pos += 1
 	}
 }
 
-fn scan(var cursor Cursor) String! {
+fn scan(var cursor &Cursor) String! {
 	var out = ""
 
 	while cursor.pos < cursor.items.length() {

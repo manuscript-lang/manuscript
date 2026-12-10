@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
-fn append_generic[T](var values List[T?], value &T) Void {
+fn append_generic[T](var values &List[T?], value &T) Void {
 	values.append(value)
 }
 

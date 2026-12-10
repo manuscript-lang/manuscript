@@ -110,7 +110,7 @@ fn part_is_dotted(parts &PathParts, j UInt) Bool {
 	return start < parts.ends[j - 1] and parts.chars[start] == 46
 }
 
-fn step_double_star(parts &PathParts, previous &Positions, var next Positions) Void {
+fn step_double_star(parts &PathParts, previous &Positions, var next &Positions) Void {
 	n := parts.starts.length()
 	if previous.has(0) { next.insert(0) }
 	for j in 1..(n + 1) {
@@ -132,7 +132,7 @@ fn segment_matches(
 }
 
 fn step_segment(
-	parts &PathParts, segment &GlobSegment, previous &Positions, var next Positions
+	parts &PathParts, segment &GlobSegment, previous &Positions, var next &Positions
 ) Void {
 	if segment.double_star {
 		step_double_star(parts, previous, next)

@@ -251,7 +251,7 @@ export fn c_ptr_arg_root(ast &Ast, node UInt32) UInt32 {
 // Reports a `Ptr[T]`/`ConstPtr[T]` read, write, step (`at`), or `cast[U]` whose `T`/`U`
 // C does not support, or `.pointer()` outside a direct extern call argument.
 export fn check_c_op_value(
-	var cx Checker, op UInt8, call_node, rty, ret_ty UInt32, span Span
+	var cx &Checker, op UInt8, call_node, rty, ret_ty UInt32, span Span
 ) Void {
 	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR or op == C_OP_CMEM_PTR {
 		if call_node != cx.c_ptr_arg {
@@ -300,7 +300,7 @@ export fn check_c_op_value(
 // `c_fn(f)`: C calls `f` through a bare address, so `f` is a top-level function (not a
 // closure, which has captures C has no place to keep) whose parameters and result are
 // values C can pass.
-fn check_c_fn_target(var cx Checker, args &List[UInt32], span Span) Void {
+fn check_c_fn_target(var cx &Checker, args &List[UInt32], span Span) Void {
 	if args.is_empty() { return }
 
 	arg := args[0]
@@ -322,7 +322,7 @@ fn check_c_fn_target(var cx Checker, args &List[UInt32], span Span) Void {
 // Reports each parameter and the result of a function C calls or is called through that
 // is not a value C passes.
 export fn check_c_signature(
-	var cx Checker, name &String, param_types &List[UInt32], rty UInt32, span Span
+	var cx &Checker, name &String, param_types &List[UInt32], rty UInt32, span Span
 ) Void {
 	for pty in param_types {
 		if pty != TY_ERROR and not is_c_value(cx, pty) {
@@ -345,7 +345,7 @@ export fn check_c_signature(
 // Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
 // `bytes_ptr`, `list_ptr`) and type-argument helpers (`c_size`, `c_align`).
 export fn check_c_fn_call(
-	var cx Checker, op UInt8, call_node, c_type_arg UInt32, args &List[UInt32],
+	var cx &Checker, op UInt8, call_node, c_type_arg UInt32, args &List[UInt32],
 	span Span
 ) Void {
 	if op == C_OP_SIZE or op == C_OP_ALIGN {
@@ -425,7 +425,7 @@ export fn check_c_fn_call(
 
 // Reports a bodiless operation of @std/c.ms named as a value: it compiles to
 // instructions, so it has no function to point at.
-export fn report_c_value(var cx Checker, name &String, span Span) Void {
+export fn report_c_value(var cx &Checker, name &String, span Span) Void {
 	cx.report(
 		span,
 		"MS3000",
@@ -435,7 +435,7 @@ export fn report_c_value(var cx Checker, name &String, span Span) Void {
 
 // Reports a C pointer (`Ptr[T]`/`ConstPtr[T]`, an `extern type` the program declares)
 // named as a constructor: only C makes one.
-export fn report_c_construct(var cx Checker, name &String, span Span) Void {
+export fn report_c_construct(var cx &Checker, name &String, span Span) Void {
 	cx.report(
 		span,
 		"MS3000",
@@ -493,7 +493,7 @@ export fn is_c_array(cx &Checker, ty UInt32) Bool {
 
 // Every field of a C struct the program declares is a C value or a C struct, and
 // no C struct holds itself. Pointer fields must be nullable (`Ptr[T]?`/`ConstPtr[T]?`).
-export fn check_c_structs(var cx Checker, graph &ProjectGraph) Void {
+export fn check_c_structs(var cx &Checker, graph &ProjectGraph) Void {
 	for sid in 0..cx.struct_decl_nodes.length() {
 		mi := cx.struct_mod_ids[sid]
 
@@ -579,7 +579,7 @@ fn c_scalar_bytes(ty UInt32) Int {
 // The C size of C value or C struct `ty` (`align` receives its alignment): each
 // field at its natural alignment in declaration order. Returns null when a nested
 // C struct is cyclic or holds a non-C field (already reported by `check_c_structs`).
-fn c_size_into(cx &Checker, ty UInt32, var align Int, within &List[Int]) Int? {
+fn c_size_into(cx &Checker, ty UInt32, var align &Int, within &List[Int]) Int? {
 	if not is_c_struct(cx, ty) {
 		if not is_c_value(cx, ty) { return null }
 
@@ -647,7 +647,7 @@ export fn c_errno_inner(cx &Checker, ty UInt32) UInt32 {
 // Reports C struct `ty` passed or returned by value by extern `name` (`what`: its
 // "passes parameter p as" or "returns") when it is over MAX_C_STRUCT_BYTES.
 export fn check_c_struct_bytes(
-	var cx Checker, name, what &String, ty UInt32, span Span
+	var cx &Checker, name, what &String, ty UInt32, span Span
 ) Void {
 	if not is_c_struct(cx, ty) { return }
 

@@ -106,7 +106,7 @@ fn var ReadStream[T].end() Void! {
 }
 
 // Internal: one read of `source` that waits at most `bound` in total.
-fn read_bounded[T](var source Source[T], bound &Duration) T?! {
+fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
 	var nanos = bound.to_nanoseconds()
 	if nanos < 0 { nanos = 0 }
 
@@ -186,7 +186,7 @@ fn move ClosedSink[T].close() Void! {
 
 // ---- Descriptors and standard input --------------------------------------------------------------------------------
 
-fn prepare_source(var s DescriptorSource) Void {
+fn prepare_source(var s &DescriptorSource) Void {
 	if s.prepared or s.id < 0 { return }
 
 	s.prepared = true
@@ -276,7 +276,7 @@ fn move DescriptorSource.close() Void! {
 // Bytes a descriptor may hold queued before `write` waits for it to drain.
 HIGH_WATER UInt := 1048576
 
-fn prepare_sink(var s DescriptorSink) Void {
+fn prepare_sink(var s &DescriptorSink) Void {
 	if s.prepared or s.id < 0 { return }
 
 	s.prepared = true
@@ -287,7 +287,7 @@ fn prepare_sink(var s DescriptorSink) Void {
 	s.nonblock = (mask & 1) != 0
 }
 
-fn drain_sink_now(var s DescriptorSink) Bool {
+fn drain_sink_now(var s &DescriptorSink) Bool {
 	while s.out_start < s.out.length() {
 		var step_err = ""
 		w := msrt_fd_write_step(
@@ -310,7 +310,7 @@ fn drain_sink_now(var s DescriptorSink) Bool {
 	return true
 }
 
-fn flush_sink_pending(var s DescriptorSink) Void! {
+fn flush_sink_pending(var s &DescriptorSink) Void! {
 	if s.id < 0 { return ok() }
 	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
 
@@ -636,9 +636,9 @@ export fn pipe[T](capacity UInt) Pipe[T] {
 export interface Transform[A, B] {
 	// Takes one input item and appends to `out` the output items it completes, possibly
 	// null.
-	var fn step(value A, var out List[B]) Void!
+	var fn step(value A, var out &List[B]) Void!
 	// Called once at the end of the input; appends any held-back items to `out`.
-	var fn finish(var out List[B]) Void!
+	var fn finish(var out &List[B]) Void!
 }
 
 // A transform over a stream: its output collects in `out`, reversed after each step so

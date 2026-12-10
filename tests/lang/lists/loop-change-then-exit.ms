@@ -4,7 +4,7 @@
 // the list is not read again.
 import stdout from "@std/io/io.ms"
 
-fn first_b(var xs List[String]) UInt {
+fn first_b(var xs &List[String]) UInt {
 	for x in xs {
 		if x == "b" {
 			xs.append("d")

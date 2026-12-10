@@ -199,7 +199,7 @@ fn main() Void {
 
 ## 4. One owner: borrow, `var` to change, `move` to keep, clone to copy
 
-A parameter takes its argument by default (`fn archive(cart Cart, ...)`); write `&` to borrow it (`fn summary(cart &Cart)`, the caller keeps it). A function that changes its argument says `var` (`fn add_gift(var cart Cart)`). Calls write none of these: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy and a last resort: each one allocates, so prefer a borrow, a move at the last use or a view.
+A parameter takes its argument by default (`fn archive(cart Cart, ...)`); write `&` to borrow it (`fn summary(cart &Cart)`, the caller keeps it). A function that changes its argument says `var` (`fn add_gift(var cart &Cart)`). Calls write none of these: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy and a last resort: each one allocates, so prefer a borrow, a move at the last use or a view.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -212,11 +212,11 @@ fn summary(cart &Cart) String {
     return f"{cart.owner} has {cart.items.length()} items"
 }
 
-fn add_gift(var cart Cart) Void {
+fn add_gift(var cart &Cart) Void {
     cart.items.append("gift card")
 }
 
-fn archive(cart Cart, var history List[Cart]) Void {
+fn archive(cart Cart, var history &List[Cart]) Void {
     history.append(cart)
 }
 
@@ -235,7 +235,7 @@ fn main() Void {
 - "`x` is moved here but used again": move it at its last use (reorder, or read before the move).
 - "`x` is a view of another value, not an owner, and cannot be moved here": a loop variable, an element read and a parameter that is not `move` are borrowed; declare the parameter `move`, or read it in place.
 - "the result is a part of `u`, so the signature must say `hold`": a function that returns part of an argument writes `fn hold User.name() &String` (the result keeps the owner frozen); build a new value only if the caller must own it.
-- "parameter `c` is not declared var": changing a parameter needs `var c Cart` in the signature.
+- "parameter `c` is not declared var": changing a parameter needs `var c &Cart` in the signature.
 - Numbers, booleans and payload-free enums copy; this only matters for text, lists, maps and records.
 
 ## 5. Parse text with a cursor type and an enum tree
@@ -480,7 +480,7 @@ fn var Shop.take(sku &String, qty Int) String {
     return f"ok {sku} stock={have - qty}"
 }
 
-fn run_command(var shop Shop, line &String) String {
+fn run_command(var shop &Shop, line &String) String {
     words := line.split(" ")
     qty := words.get_or(2, "").parse_int()
     if words.length() != 3 or qty == null {

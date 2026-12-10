@@ -137,7 +137,7 @@ export fn header_ascii_lower_text(text &String) String {
 }
 
 export fn header_store_append_canonical(
-	var out BytesBuilder, hold src &Bytes, off, len UInt
+	var out &BytesBuilder, hold src &Bytes, off, len UInt
 ) Void {
 	if len == 0 or off + len > src.length() { return }
 
@@ -172,7 +172,7 @@ export fn header_store_new() HeaderStore {
 	return HeaderStore(blob: BytesBuilder(), groups: [], vals: [])
 }
 
-export fn header_store_reset(var store HeaderStore) Void {
+export fn header_store_reset(var store &HeaderStore) Void {
 	store.blob.clear()
 	store.groups.clear()
 	store.vals.clear()
@@ -213,7 +213,7 @@ export fn header_store_find_group(hold store &HeaderStore, hold name &Bytes) UIn
 	return NO_POS
 }
 
-fn append_val_pair(var store HeaderStore, g, voff, vlen UInt) Void {
+fn append_val_pair(var store &HeaderStore, g, voff, vlen UInt) Void {
 	at := store.groups[g * 4 + 2] + store.groups[g * 4 + 3]
 	vc := store.vals.length() / 2
 	store.vals.append(0)
@@ -227,7 +227,7 @@ fn append_val_pair(var store HeaderStore, g, voff, vlen UInt) Void {
 	store.groups[g * 4 + 3] = store.groups[g * 4 + 3] + 1
 }
 
-fn add_raw(var store HeaderStore, hold name, value &Bytes) Void {
+fn add_raw(var store &HeaderStore, hold name, value &Bytes) Void {
 	g UInt := header_store_find_group(store, name)
 
 	if g != NO_POS {
@@ -252,7 +252,9 @@ fn add_raw(var store HeaderStore, hold name, value &Bytes) Void {
 	store.groups.append(1)
 }
 
-export fn header_store_append(var store HeaderStore, name &String, value &Bytes) Void! {
+export fn header_store_append(
+	var store &HeaderStore, name &String, value &Bytes
+) Void! {
 	nb := name.view_bytes()
 	if not header_valid_name(nb) {
 		return error(invalid_input())
@@ -261,7 +263,7 @@ export fn header_store_append(var store HeaderStore, name &String, value &Bytes)
 	add_raw(store, nb, value)
 }
 
-export fn header_store_remove(var store HeaderStore, name &String) Bool {
+export fn header_store_remove(var store &HeaderStore, name &String) Bool {
 	nb := name.view_bytes()
 	g UInt := header_store_find_group(store, nb)
 	if g == NO_POS { return false }
@@ -279,7 +281,7 @@ export fn header_store_remove(var store HeaderStore, name &String) Bool {
 	return true
 }
 
-export fn header_store_set(var store HeaderStore, name, value &String) Void {
+export fn header_store_set(var store &HeaderStore, name, value &String) Void {
 	nb := name.view_bytes()
 	vb := value.view_bytes()
 	g UInt := header_store_find_group(store, nb)
@@ -377,14 +379,14 @@ export fn header_store_names(hold store &HeaderStore) List[String] {
 }
 
 // Appends `n` zeros to `list`, which a reset store keeps the capacity of.
-fn append_zeros(var list List[UInt], n UInt) Void {
+fn append_zeros(var list &List[UInt], n UInt) Void {
 	for i in 0..n {
 		list.append(0)
 	}
 }
 
 export fn header_store_from_spans(
-	hold raw &Bytes, spans &List[UInt], count UInt, var store HeaderStore
+	hold raw &Bytes, spans &List[UInt], count UInt, var store &HeaderStore
 ) Void {
 	header_store_reset(store)
 	if count == 0 { return }
@@ -511,7 +513,7 @@ export fn header_search(
 // Inserts at group index `at`, which has room, the group named `noff`/`nlen` whose one
 // value is value `n.vc`.
 export fn header_insert_group(
-	var groups List[UInt], n &HeaderCounts, at, noff, nlen UInt
+	var groups &List[UInt], n &HeaderCounts, at, noff, nlen UInt
 ) Void {
 	var mg = n.gc
 
@@ -529,7 +531,7 @@ export fn header_insert_group(
 }
 
 // Removes group `g` of the `gc` groups; the caller drops its values.
-export fn header_remove_group(var groups List[UInt], gc, g UInt) Void {
+export fn header_remove_group(var groups &List[UInt], gc, g UInt) Void {
 	for j in g..gc - 1 {
 		for k in 0..GROUP_WIDTH {
 			groups[j * GROUP_WIDTH + k] = groups[(j + 1) * GROUP_WIDTH + k]
@@ -540,7 +542,7 @@ export fn header_remove_group(var groups List[UInt], gc, g UInt) Void {
 // Moves the values from index `at` up one slot, which the caller made room for, and the
 // starts of the groups other than `g` with them.
 export fn header_open_value(
-	var groups, vals List[UInt], n &HeaderCounts, g, at UInt
+	var groups, vals &List[UInt], n &HeaderCounts, g, at UInt
 ) Void {
 	var mv = n.vc
 
@@ -559,7 +561,7 @@ export fn header_open_value(
 // Removes `count` values from index `from`; the starts of the groups after them move
 // down.
 export fn header_drop_values(
-	var groups, vals List[UInt], n &HeaderCounts, from, count UInt
+	var groups, vals &List[UInt], n &HeaderCounts, from, count UInt
 ) Void {
 	for mv in from..n.vc - count {
 		vals[mv * 2] = vals[(mv + count) * 2]

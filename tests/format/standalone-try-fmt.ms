@@ -21,7 +21,7 @@ fn move State.close() Void! {
 	void write_file(self.marker, "closed", true).wait()
 }
 
-fn operation(var state State, fail Bool) Void! {
+fn operation(var state &State, fail Bool) Void! {
 	state.calls += 1
 	if fail { return error(Failure(42)) }
 }
@@ -34,7 +34,7 @@ fn exact(state State, fail Bool) String! {
 	return ok(f"done {work.calls}")
 }
 
-fn widened(var state State) Int! {
+fn widened(var state &State) Int! {
 	operation(state, fail: true).map_error(
 		cause => Error("failed", details: {"code": cause.code.to_string()})
 	)?

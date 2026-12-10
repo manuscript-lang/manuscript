@@ -94,11 +94,11 @@ export fn sh_member_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	return sh_at(img, sh_u32(img, 12) + idx * 32)
 }
 
-export fn sh_shape(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
+export fn sh_shape(table ConstPtr[Void], idx UInt, var out &List[UInt32]) Void {
 	void memcpy(list_ptr(out), sh_shape_ptr(table, idx), 32)
 }
 
-export fn sh_member(table ConstPtr[Void], idx UInt, var out List[UInt32]) Void {
+export fn sh_member(table ConstPtr[Void], idx UInt, var out &List[UInt32]) Void {
 	void memcpy(list_ptr(out), sh_member_ptr(table, idx), 32)
 }
 
@@ -157,7 +157,7 @@ export fn align_up(n, a UInt) UInt {
 }
 
 export fn sh_map_view(
-	table ConstPtr[Void], idx UInt, val ConstPtr[Void], var out4 List[UInt]
+	table ConstPtr[Void], idx UInt, val ConstPtr[Void], var out4 &List[UInt]
 ) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
 	kind := (sh_u32(sp, 0) & 255).to_int() or 0

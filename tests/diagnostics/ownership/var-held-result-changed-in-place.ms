@@ -28,26 +28,26 @@ fn items_of(hold b &Box) &List[Int] {
 	return b.items
 }
 
-fn through_record(var bx Box) Void {
+fn through_record(var bx &Box) Void {
 	var m = bx.pick()
 	m.n += 5
 }
 
-fn through_value(var b Box, f fn(hold &Box) &List[Int]) Void {
+fn through_value(var b &Box, f fn(hold &Box) &List[Int]) Void {
 	var xs = f(b)
 	xs.append(1)
 }
 
-fn bump(var xs List[Int]) Void {
+fn bump(var xs &List[Int]) Void {
 	xs.append(1)
 }
 
-fn through_argument(var b Box) Void {
+fn through_argument(var b &Box) Void {
 	var xs = items_of(b)
 	bump(xs)
 }
 
-fn through_if(var grid List[Item]) Void {
+fn through_if(var grid &List[Item]) Void {
 	if var l = grid.first() {
 		l.n += 7
 	}

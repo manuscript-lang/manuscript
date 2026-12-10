@@ -153,7 +153,7 @@ fn solve(s &String) String {
 
 fn mk(name, s &String) GenCase => make_case(name, s, solve(s))
 
-fn word(var rnd Random, n Int, alpha &List[String]) String {
+fn word(var rnd &Random, n Int, alpha &List[String]) String {
 	var out = ""
 	for _i in 0..n { out += rnd.choice(alpha) }
 	return out

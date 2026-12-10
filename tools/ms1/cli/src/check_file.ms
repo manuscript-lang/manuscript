@@ -137,7 +137,7 @@ fn diag_compare(
 }
 
 fn sort_diags_in_place(
-	var diags List[Diagnostic], paths &List[String], tables &List[LineTable],
+	var diags &List[Diagnostic], paths &List[String], tables &List[LineTable],
 	fallback &String
 ) Void {
 	diags.sort((a, b) => diag_compare(a, b, paths, tables, fallback))
@@ -182,8 +182,8 @@ export type CheckReport {
 // ms: allow_effect std.system.read
 fn load_input_cached_full(
 	file &String, include_tests, report_times, prune, defer_ast Bool,
-	var active_mod_keys List[String], var wrote_mods Bool, var deferred_raw List[Bytes],
-	var deferred_headers List[AstHeader]
+	var active_mod_keys &List[String], var wrote_mods &Bool,
+	var deferred_raw &List[Bytes], var deferred_headers &List[AstHeader]
 ) ProjectGraph! {
 	mode := cache_mode_from_env()
 
@@ -282,7 +282,7 @@ fn load_input_cached_full(
 // ms: allow_effect std.system.read
 export fn load_input_cached_with_keys(
 	file &String, include_tests, report_times, prune Bool,
-	var active_mod_keys List[String]
+	var active_mod_keys &List[String]
 ) ProjectGraph! {
 	var wrote_mods = false
 	var unused_raw = List[Bytes]()
@@ -321,8 +321,8 @@ export fn load_input_cached(
 // ms: allow_effect std.system.read
 fn load_input(
 	file &String, manifest, missing, report_times, prune, defer_ast Bool,
-	var active_mod_keys List[String], var wrote_mods Bool, var deferred_raw List[Bytes],
-	var deferred_headers List[AstHeader]
+	var active_mod_keys &List[String], var wrote_mods &Bool,
+	var deferred_raw &List[Bytes], var deferred_headers &List[AstHeader]
 ) ProjectGraph! {
 	if missing { return error(Error("file not found")) }
 	return load_input_cached_full(
@@ -581,7 +581,7 @@ export fn build_times_enabled() Bool {
 // `mark`.
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
-export fn report_time_step(enabled Bool, label &String, var mark Instant) Void {
+export fn report_time_step(enabled Bool, label &String, var mark &Instant) Void {
 	if not enabled { return }
 
 	now_mark := monotonic()
@@ -666,7 +666,7 @@ export type LoadedGraph {
 	deferred_headers List[AstHeader] = []
 }
 
-fn fill_input_modules(var input CheckedInput, graph &ProjectGraph) Void {
+fn fill_input_modules(var input &CheckedInput, graph &ProjectGraph) Void {
 	var max_id = -1
 	for m in graph.modules {
 		if m.id.to_int() > max_id { max_id = m.id.to_int() }
@@ -874,7 +874,7 @@ fn finish_loaded_graph(
 // Adds the ownership facts and diagnostics to `input` when the checker found nothing
 // that stops the analysis.
 // ms: allow_effect std.system.read
-fn attach_ownership(var input CheckedInput, hir &HirModule) Void {
+fn attach_ownership(var input &CheckedInput, hir &HirModule) Void {
 	if input.diags.any(d => d.late == false) { return }
 
 	tables := input.sources.map(source => build_line_table(source))

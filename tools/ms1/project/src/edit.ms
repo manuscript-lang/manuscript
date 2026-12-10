@@ -306,7 +306,7 @@ export fn allow_effects(text, name &String, effects &List[String]) String! {
 // Marks the lines of `name` in table `table_name` to drop, when it is there; the table
 // goes too when that empties it.
 fn mark_removal(
-	lines &List[String], table_name, name &String, var drop List[Bool]
+	lines &List[String], table_name, name &String, var drop &List[Bool]
 ) Bool {
 	items := table_items(lines, table_name)
 	if items == null { return false }

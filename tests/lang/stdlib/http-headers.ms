@@ -90,7 +90,7 @@ test "one header type preserves repeated values through buffered requests" {
 	)?
 }
 
-fn echo_headers(var exchange HttpExchange) Void! {
+fn echo_headers(var exchange &HttpExchange) Void! {
 	received := exchange.headers()
 	if received.get_all("X-DUP") != ["first", "second"] {
 		return error(Error("invalid data", kind: "EBADMSG"))
@@ -180,7 +180,7 @@ test "empty options and an omitted request body use checked defaults" {
 	expect_equal(response.metadata.status, 200)?
 }
 
-fn cookie_handler(var exchange HttpExchange) Void! {
+fn cookie_handler(var exchange &HttpExchange) Void! {
 	var fields = headers()
 
 	if exchange.path() == "/set" {

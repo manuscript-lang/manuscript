@@ -283,7 +283,7 @@ export fn index_path(
 	cache, hash &String
 ) String => f"{join([cache.clone(), hash.clone()])}.index"
 
-fn collect(directory, prefix &String, var files List[String]) Void! {
+fn collect(directory, prefix &String, var files &List[String]) Void! {
 	entries := list(directory.clone()).map_error(
 		cause => Error(f"read directory {directory}: cannot list it")
 	)?

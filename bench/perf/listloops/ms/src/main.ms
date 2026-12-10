@@ -7,44 +7,44 @@ fn say(text &String) Void {
 	void stdout().write(text.clone())
 }
 
-fn k_fma(a, b &List[Float32], var out List[Float32], n UInt) Void {
+fn k_fma(a, b &List[Float32], var out &List[Float32], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] * b[i] + 1.5
 	}
 }
 
-fn k_scale64(a &List[Float], var out List[Float], n UInt) Void {
+fn k_scale64(a &List[Float], var out &List[Float], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] * 2.0
 	}
 }
 
-fn k_intadd(a, b &List[Int], var out List[Int], n UInt) Void {
+fn k_intadd(a, b &List[Int], var out &List[Int], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i] + b[i]
 	}
 }
 
-fn k_stencil(a &List[Float32], var out List[Float32], n UInt) Void {
+fn k_stencil(a &List[Float32], var out &List[Float32], n UInt) Void {
 	for i in 0..n - 1 {
 		out[i] = a[i] + a[i + 1]
 	}
 }
 
-fn k_base(w, x &List[Float32], var out List[Float32], base, n UInt) Void {
+fn k_base(w, x &List[Float32], var out &List[Float32], base, n UInt) Void {
 	for i in 0..n {
 		out[i] = w[base + i] * x[i]
 	}
 }
 
-fn k_clamp(a &List[Float32], var out List[Float32], n UInt) Void {
+fn k_clamp(a &List[Float32], var out &List[Float32], n UInt) Void {
 	for i in 0..n {
 		v := a[i]
 		out[i] = if v < 0.0 { 0.0 } else { (if v > 1.0 { 1.0 } else { v }) }
 	}
 }
 
-fn k_conv(a &List[Int], var out List[Float], n UInt) Void {
+fn k_conv(a &List[Int], var out &List[Float], n UInt) Void {
 	for i in 0..n {
 		out[i] = a[i].to_float() * 0.5
 	}

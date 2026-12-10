@@ -10,7 +10,7 @@ UTF8_LEAD := [0, 0, 0xC0, 0xE0, 0xF0]
 UTF8_DIVISOR := [1, 1, 64, 4096, 262144]
 
 // Appends the UTF-8 encoding of scalar value `scalar`, which must be at most U+10FFFF.
-export fn append_utf8(var out BytesBuilder, scalar Int) Void {
+export fn append_utf8(var out &BytesBuilder, scalar Int) Void {
 	size := utf8_width(scalar)
 	var divisor = UTF8_DIVISOR[size]
 	out.append(to_u8(UTF8_LEAD[size] + scalar / divisor))

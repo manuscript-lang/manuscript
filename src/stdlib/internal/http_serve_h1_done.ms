@@ -69,7 +69,7 @@ fn body_complete(box &ServeEx) Bool {
 // Feeds what the connection has buffered to the decoder, then waits for more. Returns
 // the body bytes dropped, or `NO_POS` when the body is malformed or the wait failed.
 fn drain_round(
-	conn Ptr[Void], deadline Int, var dec H1BodyDecoder, var decoded BytesBuilder
+	conn Ptr[Void], deadline Int, var dec &H1BodyDecoder, var decoded &BytesBuilder
 ) UInt {
 	var dropped UInt = 0
 

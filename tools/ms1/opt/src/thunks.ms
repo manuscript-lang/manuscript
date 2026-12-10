@@ -63,7 +63,7 @@ fn build_thunk(
 
 // Builds the thunk of every slot of every vtable the module boxes into, where the
 // method fits it, and records it in `module.vtable_thunks`.
-export fn add_iface_thunks(var module MirModule) Void {
+export fn add_iface_thunks(var module &MirModule) Void {
 	var by_name = Map[String, Int]()
 
 	for fi in 0..module.funcs.length() {
@@ -145,7 +145,7 @@ export fn add_iface_thunks(var module MirModule) Void {
 // A thunk whose call the inliner did not fold would show as a frame of its own in a
 // fault trace, so the slot goes back to the emitter's text thunk and the body is
 // dropped.
-export fn drop_uninlined_thunks(var module MirModule) Void {
+export fn drop_uninlined_thunks(var module &MirModule) Void {
 	var dropped = List[String]()
 
 	for key in module.vtable_thunks.keys() {

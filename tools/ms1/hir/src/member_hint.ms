@@ -367,7 +367,7 @@ fn removed_nullable_write(member &String) String? {
 // Whether `ty` is the abstract `Self` of a method declared on a type set, and every
 // member of the set has a field or method `member`. Each member's own copy of the
 // method is checked with its real type, so the abstract check leaves such a use to it.
-export fn set_members_all_have(var cx Checker, ty UInt32, member &String) Bool {
+export fn set_members_all_have(var cx &Checker, ty UInt32, member &String) Bool {
 	bounds := cx.bounded_var_declared_bounds.get(ty)
 	if bounds == null or bounds.is_empty() { return false }
 
@@ -406,7 +406,7 @@ export fn set_members_all_have(var cx Checker, ty UInt32, member &String) Bool {
 }
 
 export fn report_unknown_member(
-	var cx Checker, span Span, ty UInt32, member &String, on_field Bool = false,
+	var cx &Checker, span Span, ty UInt32, member &String, on_field Bool = false,
 	unmet &String = ""
 ) Void {
 	if cx.has_error_ty(ty) { return }
@@ -494,7 +494,7 @@ export fn report_unknown_member(
 // MS2001 for `Type.case` (`call` false) or `Type.case(...)` where the enum has no such
 // case: its cases are listed, and a bare name adds that a payload case needs the call.
 export fn report_unknown_case(
-	var cx Checker, span Span, enum_name, case_name &String, cases &List[String],
+	var cx &Checker, span Span, enum_name, case_name &String, cases &List[String],
 	call Bool
 ) Void {
 	kind := if call { "unknown alternative case" } else { "unknown or non-nullary alternative case" }
@@ -509,7 +509,7 @@ export fn report_unknown_case(
 // The type a name stands for when it is written before `.member` and nothing else of
 // that name is in scope (no local, constant or function): the name of a type is not a
 // value, so what follows it can only be an enum case.
-export fn type_named_before_member(var cx Checker, name &String) UInt32? {
+export fn type_named_before_member(var cx &Checker, name &String) UInt32? {
 	if cx.locals.get(name) != null { return null }
 	if cx.fn_id(name) != null { return null }
 	if cx.scopes[cx.scope_mod].consts.get(name) != null { return null }
@@ -524,7 +524,7 @@ export fn type_named_before_member(var cx Checker, name &String) UInt32? {
 // enum with that case: a type with no cases has no static members, an interface or
 // nullable is not an alternative, and any other type is followed only by a case.
 export fn report_type_member(
-	var cx Checker, span Span, owner UInt32, name, member &String, call Bool
+	var cx &Checker, span Span, owner UInt32, name, member &String, call Bool
 ) Void {
 	primitive := (
 		is_int_type(owner) or is_float_type(owner) or owner == TY_STRING
@@ -554,7 +554,7 @@ export fn report_type_member(
 // MS2001 for an arm that names a lowercase binding where the matched enum has no such
 // case: only a nullable's arm binds its payload with a lone name.
 export fn report_binding_not_a_case(
-	var cx Checker, span Span, name, enum_name &String, cases &List[String]
+	var cx &Checker, span Span, name, enum_name &String, cases &List[String]
 ) Void {
 	emit_point_resolution(
 		cx,
@@ -570,7 +570,7 @@ export fn report_binding_not_a_case(
 
 // MS2001 for an arm over a nullable that names a case it does not have (`Some(v)`,
 // `None`); a close name is suggested.
-export fn report_unknown_optional_case(var cx Checker, span Span, name &String) Void {
+export fn report_unknown_optional_case(var cx &Checker, span Span, name &String) Void {
 	close := suggest_closest(name, ["null", "some"])
 	hint := if close == null { "" } else { f"; did you mean '{close or ""}'?" }
 	emit_point_resolution(
@@ -581,7 +581,7 @@ export fn report_unknown_optional_case(var cx Checker, span Span, name &String) 
 }
 
 // MS2001 for a literal arm over a nullable.
-export fn report_optional_literal_arm(var cx Checker, span Span) Void {
+export fn report_optional_literal_arm(var cx &Checker, span Span) Void {
 	emit_point_resolution(
 		cx,
 		span.file,

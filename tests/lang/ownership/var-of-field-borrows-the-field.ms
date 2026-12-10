@@ -16,11 +16,11 @@ type Crate {
 	box Box
 }
 
-fn bump(var xs List[Int]) Void {
+fn bump(var xs &List[Int]) Void {
 	xs.append(100)
 }
 
-fn param_owner(var b Box) Void {
+fn param_owner(var b &Box) Void {
 	var xs = b.items
 	xs.append(2)
 

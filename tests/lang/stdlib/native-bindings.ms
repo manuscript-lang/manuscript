@@ -126,7 +126,7 @@ test "stat_filesystem describes the filesystem under a path" {
 }
 
 // Reads events until one has `path` and `kind`, or `tries` events passed.
-fn saw(var events ReadStream[FileEvent], path, kind &String, tries Int) Bool! {
+fn saw(var events &ReadStream[FileEvent], path, kind &String, tries Int) Bool! {
 	for attempt in 0..tries {
 		next := within(events, 2.seconds())?
 		event := next

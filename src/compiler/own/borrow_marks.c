@@ -19,7 +19,7 @@ static void visit_params(Marks *m, MsParams params) {
     const MsParam *param = params.ptr[i];
     if (param->ty == NULL) continue;
     const MsTy ty = param->ty->id < m->nodes ? m->by_node[param->ty->id] : MS_TY_NONE;
-    if (param->borrowing && ty != MS_TY_NONE && !ms_ty_has_variable(&m->program->types, ty) &&
+    if (param->borrowing && !param->is_mutable && ty != MS_TY_NONE && !ms_ty_has_variable(&m->program->types, ty) &&
         ms_class_of(m->classes, ty) == MS_CLASS_COPY) {
       const MsSpan name = ms_names_span(m->program->names, param->name);
       const bool unnamed = name.len > 1 && name.ptr[0] == '_' && name.ptr[1] >= '0' && name.ptr[1] <= '9'; /* a function type's */

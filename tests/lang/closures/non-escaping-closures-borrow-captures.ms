@@ -35,7 +35,7 @@ fn nested(m &Matrix, names &List[String]) UInt {
 	return total(m, outer)
 }
 
-fn push(var out List[UInt], n UInt) Void {
+fn push(var out &List[UInt], n UInt) Void {
 	out.append(n)
 }
 
@@ -109,7 +109,7 @@ fn keep_opt(text &String) UInt {
 	return t
 }
 
-fn store(var fs List[fn() UInt], move f fn() UInt) Void {
+fn store(var fs &List[fn() UInt], move f fn() UInt) Void {
 	fs.append(f)
 }
 

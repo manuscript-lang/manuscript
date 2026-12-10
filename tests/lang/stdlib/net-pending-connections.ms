@@ -15,7 +15,7 @@ import (
 	recv from "./support/conn.ms",
 )
 
-fn echo(var pending PendingConnection) Void! {
+fn echo(var pending &PendingConnection) Void! {
 	var conn = pending.adopt()?
 	chunk := recv(conn, 2.seconds())?
 	data := chunk
@@ -25,7 +25,7 @@ fn echo(var pending PendingConnection) Void! {
 	return conn.close()
 }
 
-fn serve_spread(var listener Listener, count Int) Void! {
+fn serve_spread(var listener &Listener, count Int) Void! {
 	var served List[Promise[Void]] = []
 
 	for i in 0..count {

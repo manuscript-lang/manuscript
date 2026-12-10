@@ -162,7 +162,7 @@ fn var Counter.bump() Int {
     return self.n
 }
 
-fn tick(var counter Counter?) Int? {
+fn tick(var counter &Counter?) Int? {
     return counter?.bump()
 }
 ```

@@ -293,7 +293,7 @@ fn build_tally(ms, name, file, build &String) Tally {
 }
 
 // Adds `other` to `tally`.
-fn add(var tally Tally, other &Tally) Void {
+fn add(var tally &Tally, other &Tally) Void {
 	tally.checked += other.checked
 	tally.rejected += other.rejected
 	tally.failures += other.failures

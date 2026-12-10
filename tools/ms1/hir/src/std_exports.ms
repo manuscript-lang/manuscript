@@ -16,7 +16,7 @@ export fn std_export_index_new() StdExportIndex {
 	return StdExportIndex(false, Map[String, String](), Map[String, String](), [])
 }
 
-export fn ensure_std_exports(var idx StdExportIndex) Void {
+export fn ensure_std_exports(var idx &StdExportIndex) Void {
 	if idx.loaded { return }
 
 	idx.loaded = true

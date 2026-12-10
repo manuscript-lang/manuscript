@@ -43,7 +43,7 @@ fn matches_debug_info_name(data &Bytes, at Int) Bool {
 }
 
 fn note_debug_sections(
-	data &Bytes, base, command, size Int, var out MachoSymbols
+	data &Bytes, base, command, size Int, var out &MachoSymbols
 ) Void {
 	// LC_SEGMENT_64: nsects at offset 64, header size 72, section_64 size 80.
 	sections := read_u32_le(data, base + command + 64)
@@ -59,7 +59,7 @@ fn note_debug_sections(
 }
 
 fn note_symbol(
-	data &Bytes, base, entry, strings, string_size Int, var out MachoSymbols
+	data &Bytes, base, entry, strings, string_size Int, var out &MachoSymbols
 ) Void {
 	name := read_u32_le(data, base + entry)
 	sym_type := data[base + entry + 4].to_int()
@@ -89,7 +89,7 @@ fn note_symbol(
 }
 
 fn note_symbol_table(
-	data &Bytes, base, length, command Int, var out MachoSymbols
+	data &Bytes, base, length, command Int, var out &MachoSymbols
 ) Void {
 	sym_off := read_u32_le(data, base + command + 8)
 	sym_count := read_u32_le(data, base + command + 12)
@@ -107,7 +107,7 @@ fn note_symbol_table(
 	}
 }
 
-fn read_macho_object(data &Bytes, base, length Int, var out MachoSymbols) Void {
+fn read_macho_object(data &Bytes, base, length Int, var out &MachoSymbols) Void {
 	// MH_MAGIC_64 = 0xfeedfacf = 4277009103; header size = 32
 	if length < 32 or read_u32_le(data, base) != 4277009103 { return }
 
@@ -156,7 +156,7 @@ fn starts_with_bytes_at(data &Bytes, at Int, prefix &Bytes) Bool {
 
 // Scans a 64-bit Mach-O object or BSD archive (`!<arch>\n`) and appends global defined
 // and undefined symbols (and `__debug_info` presence) to `out`.
-export fn collect_macho_symbols(data &Bytes, var out MachoSymbols) Void {
+export fn collect_macho_symbols(data &Bytes, var out &MachoSymbols) Void {
 	magic := "!<arch>\n".to_bytes()
 
 	if not data.starts_with(magic) {

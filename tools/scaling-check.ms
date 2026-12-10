@@ -221,7 +221,7 @@ fn time_of(job &Job, index Int) Float {
 }
 
 // A test shape has one size and only has to pass.
-fn check_test_shape(var tally Tally, job &Job, shape &String, units Int) Void {
+fn check_test_shape(var tally &Tally, job &Job, shape &String, units Int) Void {
 	took := measure(job.ms.clone(), "test", job.files[0].clone(), [], job.limit)
 	tally.checked += 1
 
@@ -259,7 +259,7 @@ fn settled_ratio(job &Job, small, mid, big, shape_bound Float) Float {
 
 // One command on one shape: time three sizes and compare their growth with the bound.
 fn check_command(
-	var tally Tally, job &Job, shape &String, sizes_of &List[Int], bound Float
+	var tally &Tally, job &Job, shape &String, sizes_of &List[Int], bound Float
 ) Void {
 	// The smallest input is the fixed cost, and its first run pays for starting the
 	// tools a build uses: take the faster of two.
@@ -307,7 +307,7 @@ type Settings {
 }
 
 // One shape: write its inputs, then time each command that measures it.
-fn check_shape(var tally Tally, cfg &Settings, shape &String) Void {
+fn check_shape(var tally &Tally, cfg &Settings, shape &String) Void {
 	var files = List[String]()
 	sizes_of := sizes(shape.clone())
 
@@ -338,7 +338,7 @@ fn check_shape(var tally Tally, cfg &Settings, shape &String) Void {
 
 // The container program's phases at 10k and 100k: each phase's growth must stay in
 // bound.
-fn check_containers(var tally Tally, ms, root &String, bound Float, limit Int) Void {
+fn check_containers(var tally &Tally, ms, root &String, bound Float, limit Int) Void {
 	program := f"{root}/tests/checks/scaling/containers.ms"
 	mid := run_phases(ms.clone(), program.clone(), 10000, limit)
 	big := run_phases(ms.clone(), program.clone(), 100000, limit)

@@ -220,7 +220,7 @@ fn substitute(shape &Shape, owner &Owner, with &List[Shape]) Shape {
 
 // A mention for every declaration `shape` names, nested arguments included.
 fn collect(
-	var walk Walk, owner Int, shape &Shape, pos &Span, member &String,
+	var walk &Walk, owner Int, shape &Shape, pos &Span, member &String,
 	by_key &Map[String, Int]
 ) Void {
 	at := by_key.get(shape.head)
@@ -240,7 +240,7 @@ fn name_span(file, start UInt32, name &String) Span {
 }
 
 fn collect_fields(
-	var walk Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope, file UInt32,
+	var walk &Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope, file UInt32,
 	by_key &Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
@@ -257,7 +257,7 @@ fn collect_fields(
 }
 
 fn collect_cases(
-	var walk Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope, file UInt32,
+	var walk &Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope, file UInt32,
 	by_key &Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
@@ -291,7 +291,7 @@ fn collect_cases(
 }
 
 fn collect_operations(
-	var walk Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope,
+	var walk &Walk, owner Int, ast &Ast, decl UInt32, scope &ModuleScope,
 	by_key &Map[String, Int]
 ) Void {
 	ex := ast.rhs(decl).to_int()
@@ -322,7 +322,7 @@ fn collect_operations(
 
 // Marks the nodes that can reach a cycle: removing nodes without outgoing mentions, and
 // the mentions of them, leaves exactly those.
-fn mark_recursive(var walk Walk) Void {
+fn mark_recursive(var walk &Walk) Void {
 	for n in 0..walk.nodes.length() { walk.nodes[n].recursive = true }
 
 	var changed = true
@@ -343,7 +343,7 @@ fn mark_recursive(var walk Walk) Void {
 	}
 }
 
-fn report_mention(var walk Walk, owner Int, mention &Mention, target Int) Void {
+fn report_mention(var walk &Walk, owner Int, mention &Mention, target Int) Void {
 	site := f"{mention.pos.file}:{mention.pos.start}"
 	if walk.reported.contains(site) { return }
 
@@ -370,7 +370,7 @@ fn report_mention(var walk Walk, owner Int, mention &Mention, target Int) Void {
 
 // Follows the application of node `id` to `args`, comparing every mention of a
 // declaration that is being followed with the application followed for it.
-fn visit(var walk Walk, id Int, args &List[Shape]) Void {
+fn visit(var walk &Walk, id Int, args &List[Shape]) Void {
 	shown_args := args.map(a => shown(a))
 	application := f"{walk.nodes[id].key}[{shown_args.join(",")}]"
 	if walk.visited.contains(application) { return }
@@ -485,7 +485,7 @@ export fn check_finite_types(
 // Reports each growing mention in the user modules (`user[m]`) of the checker, and
 // keeps the declarations on its cycle from being instantiated. The names of each module
 // are the scopes the checker holds.
-export fn report_finite_types(var cx Checker, user &List[Bool]) Void {
+export fn report_finite_types(var cx &Checker, user &List[Bool]) Void {
 	found := check_finite_types(cx.mod_asts, cx.scopes, user)
 	for f in found.findings {
 		cx.report(f.span.clone(), "MS3040", f.message.clone())
@@ -503,7 +503,7 @@ type GenericSig {
 }
 
 fn unify_shape(
-	pattern, actual &Shape, owner &Owner, var bound Map[String, Shape]
+	pattern, actual &Shape, owner &Owner, var bound &Map[String, Shape]
 ) Void {
 	if actual.head.is_empty() { return }
 
@@ -620,8 +620,8 @@ fn infer_call_shapes(
 }
 
 fn scan_expr_mentions(
-	var walk Walk, owner_id Int, owner &Owner, ast &Ast, expr UInt32,
-	scope &ModuleScope, var env Map[String, Shape], sigs &List[GenericSig],
+	var walk &Walk, owner_id Int, owner &Owner, ast &Ast, expr UInt32,
+	scope &ModuleScope, var env &Map[String, Shape], sigs &List[GenericSig],
 	by_name &Map[String, Int]
 ) Void {
 	if expr == AST_NONE { return }
@@ -1008,7 +1008,7 @@ export fn check_finite_functions(
 }
 
 // Reports growing recursive generic function/type applications in user modules.
-export fn report_finite_functions(var cx Checker, user &List[Bool]) Void {
+export fn report_finite_functions(var cx &Checker, user &List[Bool]) Void {
 	found := check_finite_functions(cx.mod_asts, cx.scopes, user)
 
 	for f in found.findings {

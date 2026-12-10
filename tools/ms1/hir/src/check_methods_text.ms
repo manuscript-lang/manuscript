@@ -72,7 +72,7 @@ import (
 )
 
 export fn emit_str_method(
-	var cx Checker, recv_val UInt32, mname &String, args &List[UInt32], span Span
+	var cx &Checker, recv_val UInt32, mname &String, args &List[UInt32], span Span
 ) UInt32 {
 	argc := args.length()
 	if mname == "length" {
@@ -451,7 +451,8 @@ export fn emit_str_method(
 }
 
 export fn emit_bytes_method(
-	var cx Checker, recv_val, ptr_h UInt32, mname &String, args &List[UInt32], span Span
+	var cx &Checker, recv_val, ptr_h UInt32, mname &String, args &List[UInt32],
+	span Span
 ) UInt32 {
 	if mname == "length" {
 		return cx.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span)
@@ -656,7 +657,7 @@ export fn emit_bytes_method(
 }
 
 fn emit_bytes_set(
-	var cx Checker, recv_val, ptr_h, idx_h, val_raw UInt32, span Span
+	var cx &Checker, recv_val, ptr_h, idx_h, val_raw UInt32, span Span
 ) UInt32 {
 	val_h := coerce_expr(cx, val_raw, TY_UINT8, span.clone())
 	tag_n := cx.hir.tags.length()

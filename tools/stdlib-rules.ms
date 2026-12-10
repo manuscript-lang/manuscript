@@ -487,7 +487,7 @@ fn internal_externs(sources, tests &Map[String, String]) List[String] {
 }
 
 // The standard-library sources and the tests that import `@std/internal/`, by path.
-fn read_files(files &List[String], var sources, tests Map[String, String]) Void {
+fn read_files(files &List[String], var sources, tests &Map[String, String]) Void {
 	for path in files {
 		if path.starts_with("src/stdlib/") and path.ends_with(".ms") {
 			sources[path.clone()] = text_of(path.clone())

@@ -115,8 +115,8 @@ export fn permutations[T Clonable](values &List[T], size UInt? = null) List[List
 }
 
 fn extend_permutations[T Clonable](
-	values &List[T], k UInt, var used List[Bool], var chosen List[UInt],
-	var out List[List[T]]
+	values &List[T], k UInt, var used &List[Bool], var chosen &List[UInt],
+	var out &List[List[T]]
 ) Void {
 	if chosen.length() == k {
 		out.append(chosen.map(i => values[i].clone()))

@@ -6,7 +6,7 @@ fn failed_value() UInt! {
 	return error(Error("expected-default-error"))
 }
 
-fn stopped(var values List[Int], extra UInt = failed_value()?) UInt! {
+fn stopped(var values &List[Int], extra UInt = failed_value()?) UInt! {
 	return ok(values.length() + extra)
 }
 
@@ -24,7 +24,7 @@ fn default_count(values &List[Int]) UInt! {
 	return ok(values.length())
 }
 
-fn recursive(var values List[Int], remaining UInt = default_count(values)?) UInt! {
+fn recursive(var values &List[Int], remaining UInt = default_count(values)?) UInt! {
 	if remaining == 0 { return ok(values.length()) }
 
 	values.append(2)
@@ -40,12 +40,12 @@ test "recursive omitted default retains caller var binding" {
 	expect_equal(invoke().is_error(), true)?
 }
 
-fn grow(var values List[Int]) UInt {
+fn grow(var values &List[Int]) UInt {
 	values.append(9)
 	return values.length()
 }
 
-fn changed(var values List[Int], extra UInt = grow(values)) UInt {
+fn changed(var values &List[Int], extra UInt = grow(values)) UInt {
 	return values.length() * 10 + extra
 }
 

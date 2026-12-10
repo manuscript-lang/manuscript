@@ -67,7 +67,7 @@ import (
 )
 
 // The equality of two records, field by field: `p` holds the two parameters.
-fn equal_fields(var cx Checker, ty UInt32, p &List[UInt32], span &Span) UInt32 {
+fn equal_fields(var cx &Checker, ty UInt32, p &List[UInt32], span &Span) UInt32 {
 	st := cx.hir.structs[struct_idx(ty)].clone()
 	var acc = HIR_NONE
 
@@ -88,7 +88,7 @@ fn equal_fields(var cx Checker, ty UInt32, p &List[UInt32], span &Span) UInt32 {
 	return acc
 }
 
-fn equal_enum_cases(var cx Checker, ty UInt32, p &List[UInt32], span &Span) UInt32 {
+fn equal_enum_cases(var cx &Checker, ty UInt32, p &List[UInt32], span &Span) UInt32 {
 	en := cx.hir.enums[enum_idx(ty)].clone()
 	ga0 := cx.hir.add_node(HK_LOCAL_GET, ty, p[0], 0, span.clone())
 	gb0 := cx.hir.add_node(HK_LOCAL_GET, ty, p[1], 0, span.clone())
@@ -133,7 +133,7 @@ fn equal_enum_cases(var cx Checker, ty UInt32, p &List[UInt32], span &Span) UInt
 	return cx.hir.add_node(HK_AND, TY_BOOL, same_tag, payload_eq, span.clone())
 }
 
-export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, span Span) UInt32 {
+export fn emit_equal(var cx &Checker, lhs, rhs, ty UInt32, span Span) UInt32 {
 	// A type that declares its own `equals` compares through it.
 	if is_struct_ty(ty) or is_enum_ty(ty) {
 		own := cx.lookup_method_fn(ty, "equals")
@@ -431,7 +431,7 @@ fn display_type_name(name &String) String {
 	return disp
 }
 
-fn enum_text(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
+fn enum_text(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	en := cx.hir.enums[enum_idx(ety)].clone()
 	disp_name := display_type_name(en.name)
 	if en.is_opaque {
@@ -489,7 +489,7 @@ fn enum_text(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	return acc
 }
 
-fn emit_nested_to_string(var cx Checker, eh, ety UInt32, span Span) UInt32 {
+fn emit_nested_to_string(var cx &Checker, eh, ety UInt32, span Span) UInt32 {
 	if ety == TY_STRING {
 		tag_n := cx.hir.tags.length()
 		sid := cx.declare_compiler(f"__ns_{tag_n}", TY_STRING, false)
@@ -510,7 +510,7 @@ fn emit_nested_to_string(var cx Checker, eh, ety UInt32, span Span) UInt32 {
 	return emit_to_string(cx, eh, ety, span)
 }
 
-fn record_text(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
+fn record_text(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	st := cx.hir.structs[struct_idx(ety).to_int()].clone()
 	disp_name := display_type_name(st.name)
 	if st.is_opaque { return cx.emit_str_lit(disp_name, span.clone()) }
@@ -554,7 +554,7 @@ fn record_text(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	return acc
 }
 
-export fn emit_to_string(var cx Checker, eh, ety UInt32, span Span) UInt32 {
+export fn emit_to_string(var cx &Checker, eh, ety UInt32, span Span) UInt32 {
 	if ety == TY_STRING { return eh }
 
 	if ety == TY_VOID {
@@ -959,13 +959,13 @@ export fn is_word_ty(cx &Checker, ty UInt32) Bool {
 	return st.is_word and not st.is_foreign
 }
 
-fn hash_combine(var cx Checker, seed, next UInt32, span Span) UInt32 {
+fn hash_combine(var cx &Checker, seed, next UInt32, span Span) UInt32 {
 	return cx.extern_runtime_call(
 		"msrt_hash_combine", [TY_INT, TY_INT], TY_INT, [seed, next], span
 	)
 }
 
-export fn emit_hash(var cx Checker, eh, ety UInt32, span Span) UInt32 {
+export fn emit_hash(var cx &Checker, eh, ety UInt32, span Span) UInt32 {
 	if ety == TY_STRING {
 		return cx.extern_runtime_call(
 			"msrt_string_hash", [TY_STRING], TY_INT, [eh], span
@@ -1130,7 +1130,7 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, span Span) UInt32 {
 	return cx.emit_int_lit(TY_INT, 0, span)
 }
 
-fn hash_struct_fields(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
+fn hash_struct_fields(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	st := cx.hir.structs[struct_idx(ety)].clone()
 	var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
 
@@ -1146,7 +1146,7 @@ fn hash_struct_fields(var cx Checker, ety UInt32, p &List[UInt32], span &Span) U
 	return acc
 }
 
-fn hash_enum_cases(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
+fn hash_enum_cases(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	en := cx.hir.enums[enum_idx(ety)].clone()
 	var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
 	var cidx = en.case_field_types.length() - 1
@@ -1178,7 +1178,7 @@ fn hash_enum_cases(var cx Checker, ety UInt32, p &List[UInt32], span &Span) UInt
 	return acc
 }
 
-fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
+fn ensure_key_type_hooks(var cx &Checker, ty UInt32, var seen &Set[UInt32]) Void {
 	if seen.contains(ty) { return }
 
 	seen.add(ty)
@@ -1249,7 +1249,7 @@ fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
 	}
 }
 
-export fn synthesize_map_key_hooks(var cx Checker) Void {
+export fn synthesize_map_key_hooks(var cx &Checker) Void {
 	var seen = Set[UInt32]()
 	keys := cx.hir.map_keys.clone()
 	for kty in keys {

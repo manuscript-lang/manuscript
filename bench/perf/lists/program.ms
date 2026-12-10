@@ -49,7 +49,7 @@ fn compare(left, right Int) Int {
 
 fn main() Int => return 0
 
-fn callback_write(var values List[Int]) Int {
+fn callback_write(var values &List[Int]) Int {
 	var total = Total(0)
 
 	(

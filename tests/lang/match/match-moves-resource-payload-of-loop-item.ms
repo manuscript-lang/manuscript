@@ -13,7 +13,7 @@ enum Command {
 	Say(text String)
 }
 
-fn owner(var inbox ReadStream[Command]) Void! {
+fn owner(var inbox &ReadStream[Command]) Void! {
 	var members List[WriteStream[Int]] = []
 
 	for command in inbox {

@@ -434,7 +434,7 @@ export fn needs_lvalue_ptr(rty UInt32, mname &String) Bool {
 }
 
 // `-value` on a word type: the runtime's `negate`, or `HIR_NONE` when the type has none.
-export fn emit_word_negate(var cx Checker, operand, ty UInt32, span Span) UInt32 {
+export fn emit_word_negate(var cx &Checker, operand, ty UInt32, span Span) UInt32 {
 	name := f"msstd_{declared_name(cx.hir.structs[struct_idx(ty)].name).lower()}_negate"
 	if not has_native(cx, name) { return HIR_NONE }
 
@@ -442,12 +442,12 @@ export fn emit_word_negate(var cx Checker, operand, ty UInt32, span Span) UInt32
 }
 
 // Whether the runtime has a native called `name`.
-fn has_native(var cx Checker, name &String) Bool => cx.has_native(name)
+fn has_native(var cx &Checker, name &String) Bool => cx.has_native(name)
 
 // `left op right` on a word type, as C lowers it: the runtime's `msstd_<type>_<word>`,
 // or the word a type without it has instead. A comparison reads `compare` against
 // zero. `/` and `%` are `quotient` and `modulo`, which fault on a zero divisor.
-fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, span Span) UInt32 {
+fn emit_word_op(var cx &Checker, op, lhs, rhs, ty UInt32, span Span) UInt32 {
 	var word = ""
 	var fallback = ""
 
@@ -514,7 +514,7 @@ fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, span Span) UInt32 {
 }
 
 export fn emit_binary_op(
-	var cx Checker, op, lhs_raw, rhs_raw UInt32, span Span
+	var cx &Checker, op, lhs_raw, rhs_raw UInt32, span Span
 ) UInt32 {
 	lty_raw := cx.hir.ty(lhs_raw)
 	rty_raw := cx.hir.ty(rhs_raw)

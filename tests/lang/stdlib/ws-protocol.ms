@@ -17,7 +17,7 @@ import (
 	text_headers from "./support/http.ms",
 )
 
-fn write_bytes_flush(var connection Connection, data &Bytes) Void! {
+fn write_bytes_flush(var connection &Connection, data &Bytes) Void! {
 	connection.output.write(data.clone())?
 	return connection.output.flush()
 }
@@ -31,7 +31,7 @@ fn rol32(v, n Int) Int {
 	return u32((x << n) | (x >>> (32 - n)))
 }
 
-fn append_u32_be(var out BytesBuilder, v Int) Void {
+fn append_u32_be(var out &BytesBuilder, v Int) Void {
 	x := u32(v)
 	out.append((x >>> 24).to_uint8() or 0)
 	out.append(((x >>> 16) & 255).to_uint8() or 0)
@@ -144,7 +144,7 @@ type AcceptedRaw {
 }
 
 fn append_server_frame(
-	var out BytesBuilder, opcode Int, fin, rsv1 Bool, payload &Bytes
+	var out &BytesBuilder, opcode Int, fin, rsv1 Bool, payload &Bytes
 ) Void {
 	b0 := opcode % 16 + (if fin { 128 } else { 0 }) + (if rsv1 { 64 } else { 0 })
 	out.append(b0.to_uint8() or 0)
@@ -168,7 +168,7 @@ fn server_frame_bytes(opcode Int, fin, rsv1 Bool, payload &Bytes) Bytes {
 	return out.build()
 }
 
-fn read_until_head(var conn Connection, var buf BytesBuilder) String! {
+fn read_until_head(var conn &Connection, var buf &BytesBuilder) String! {
 	while true {
 		s := buf.view(0, buf.length()).clone()
 		idx := find_head_end(s)
@@ -206,7 +206,7 @@ fn find_head_end(b &Bytes) UInt? {
 	return null
 }
 
-fn read_at_least(var conn Connection, var buf BytesBuilder, need UInt) Bytes! {
+fn read_at_least(var conn &Connection, var buf &BytesBuilder, need UInt) Bytes! {
 	while buf.length() < need {
 		chunk := recv(conn, 2.seconds())?
 		if chunk == null { return error(Error("eof", kind: "EIO")) }
@@ -222,7 +222,7 @@ fn read_at_least(var conn Connection, var buf BytesBuilder, need UInt) Bytes! {
 	return ok(head)
 }
 
-fn read_client_frame(var conn Connection, var buf BytesBuilder) RawFrame! {
+fn read_client_frame(var conn &Connection, var buf &BytesBuilder) RawFrame! {
 	h := read_at_least(conn, buf, 2)?
 	b0 := h.get(0).to_int()
 	b1 := h.get(1).to_int()
@@ -290,7 +290,7 @@ fn raw_ws_accept(listener &Listener, extra_resp &String) AcceptedRaw! {
 	return ok(AcceptedRaw(conn: conn, head: head, buf: buf))
 }
 
-fn reject_exchange_handler(var exchange HttpExchange) Void! {
+fn reject_exchange_handler(var exchange &HttpExchange) Void! {
 	if exchange.path() == "/any" {
 		void exchange.upgrade(allowed_origins: ["https://allowed.test"])?
 		return ok()

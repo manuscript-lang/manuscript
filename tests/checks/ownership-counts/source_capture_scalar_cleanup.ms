@@ -64,7 +64,7 @@ fn borrowed_owner() Void {
 	void value.id
 }
 
-fn shared(var value Marker) Int {
+fn shared(var value &Marker) Int {
 	bump := value.bump
 	first := bump()
 	return first + bump(1)

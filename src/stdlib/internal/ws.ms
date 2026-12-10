@@ -371,7 +371,7 @@ fn truncated() Error {
 }
 
 // Reads more bytes into the decoder, or fails the session.
-fn read_more(native &NativeWebSocket, var decoder WsDecoder) Void! {
+fn read_more(native &NativeWebSocket, var decoder &WsDecoder) Void! {
 	body := decoder.in_message()
 	got := msstd_net_connection_read(native.conn, null, null)
 
@@ -473,7 +473,7 @@ fn handle_polled(
 	return handle_event(native, ev, in_body)
 }
 
-fn receive_loop(native &NativeWebSocket, var decoder WsDecoder) RawWebSocketMessage?! {
+fn receive_loop(native &NativeWebSocket, var decoder &WsDecoder) RawWebSocketMessage?! {
 	while true {
 		polled := decoder.poll()
 
@@ -488,7 +488,7 @@ fn receive_loop(native &NativeWebSocket, var decoder WsDecoder) RawWebSocketMess
 }
 
 export fn ws_session_receive(
-	native &NativeWebSocket, var decoder WsDecoder
+	native &NativeWebSocket, var decoder &WsDecoder
 ) RawWebSocketMessage?! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {

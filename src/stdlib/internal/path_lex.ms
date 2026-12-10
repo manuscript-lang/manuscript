@@ -294,7 +294,7 @@ fn is_clean(data &Bytes) Bool {
 // segments vanish, `..` removes the previous segment unless that is itself `..`, and a
 // leading `..` survives only under a relative root.
 fn push_segment(
-	var stack List[UInt], data &Bytes, start, end UInt, root_ends_slash Bool
+	var stack &List[UInt], data &Bytes, start, end UInt, root_ends_slash Bool
 ) Void {
 	size := end - start
 	dot := size == 1 and data[start].to_int() == 46
@@ -336,7 +336,7 @@ fn segment_stack(data &Bytes, root_bytes UInt, root_ends_slash Bool) List[UInt] 
 // Appends the kept segments, copied as views of valid text. Segments one separator
 // apart in the input are one run of the input: copy a run at a time, not a segment and
 // a separator at a time.
-fn append_runs(var out String, text &String, stack &List[UInt]) Void {
+fn append_runs(var out &String, text &String, stack &List[UInt]) Void {
 	var index UInt = 0
 	var first_run = true
 

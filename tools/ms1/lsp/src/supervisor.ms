@@ -56,7 +56,7 @@ type SupervisorState {
 }
 
 fn feed_frames(
-	var input ReadStream[Bytes], var out WriteStream[Event], source Int
+	var input &ReadStream[Bytes], var out &WriteStream[Event], source Int
 ) Void! {
 	var reader = FrameReader()
 
@@ -182,7 +182,7 @@ fn apply_change(text &String, change &JsonValue) String {
 	return f"{head}{new_text}{tail}"
 }
 
-fn sync_did_change(var docs Map[String, OpenDoc], params &JsonValue?) Void {
+fn sync_did_change(var docs &Map[String, OpenDoc], params &JsonValue?) Void {
 	if params == null { return }
 
 	td := json_member(params, "textDocument")
@@ -212,7 +212,7 @@ fn sync_did_change(var docs Map[String, OpenDoc], params &JsonValue?) Void {
 	docs[uri.clone()] = OpenDoc(uri: uri, version: version, text: text)
 }
 
-fn sync_did_open(var docs Map[String, OpenDoc], params &JsonValue?) Void {
+fn sync_did_open(var docs &Map[String, OpenDoc], params &JsonValue?) Void {
 	if params == null { return }
 
 	td := json_member(params, "textDocument")
@@ -226,7 +226,7 @@ fn sync_did_open(var docs Map[String, OpenDoc], params &JsonValue?) Void {
 	docs[uri.clone()] = OpenDoc(uri: uri, version: version, text: text)
 }
 
-fn sync_did_close(var docs Map[String, OpenDoc], params &JsonValue?) Void {
+fn sync_did_close(var docs &Map[String, OpenDoc], params &JsonValue?) Void {
 	if params == null { return }
 
 	td := json_member(params, "textDocument")
@@ -250,13 +250,13 @@ fn make_replay_initialize(raw &String) String {
 	}
 }
 
-fn write_frame(var out WriteStream[Bytes], body &String) Void {
+fn write_frame(var out &WriteStream[Bytes], body &String) Void {
 	void out.write(frame(body).to_bytes())
 	void out.flush()
 }
 
 fn start_worker(
-	var state SupervisorState, events &Pipe[Event], var readers List[Promise[Void]]
+	var state &SupervisorState, events &Pipe[Event], var readers &List[Promise[Void]]
 ) Subprocess! {
 	options := SpawnOptions(stderr: Stdio.Inherit, env: {"MS_LSP_WORKER": "1"})
 	child := spawn(state.exe.clone(), ["lsp"], options)?
@@ -274,7 +274,7 @@ fn start_worker(
 	return ok(child)
 }
 
-fn replay_state(var state SupervisorState, var to_worker WriteStream[Bytes]) Void {
+fn replay_state(var state &SupervisorState, var to_worker &WriteStream[Bytes]) Void {
 	init_raw := state.initialize_json.clone()
 	if init_raw == null { return }
 
@@ -296,7 +296,7 @@ fn replay_state(var state SupervisorState, var to_worker WriteStream[Bytes]) Voi
 }
 
 fn on_client(
-	var state SupervisorState, body &String, var worker_in List[WriteStream[Bytes]]
+	var state &SupervisorState, body &String, var worker_in &List[WriteStream[Bytes]]
 ) Void {
 	parsed := parse[JsonValue](body)
 
@@ -332,7 +332,7 @@ fn on_client(
 }
 
 fn on_worker(
-	var state SupervisorState, body &String, var client_out WriteStream[Bytes]
+	var state &SupervisorState, body &String, var client_out &WriteStream[Bytes]
 ) Void {
 	parsed := parse[JsonValue](body)
 
@@ -357,7 +357,7 @@ fn on_worker(
 	write_frame(client_out, body)
 }
 
-fn note_restart(var state SupervisorState) Bool {
+fn note_restart(var state &SupervisorState) Bool {
 	now := monotonic().tick
 	var kept = state.restarts.filter(ts => now - ts <= RESTART_WINDOW_NS)
 	kept.append(now)

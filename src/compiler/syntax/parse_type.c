@@ -264,8 +264,8 @@ MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, b
   return true;
 }
 
-/* A parameter's mode is written on the parameter: `var x T` changes the caller's value in place, `x &T` borrows it (the
- * caller keeps it) and a bare `x T` takes it. `&` is the mode, not part of the type, so it comes off the type here;
+/* A parameter's mode is written on the parameter: `var x &T` changes the caller's value in place and `x &T` reads it (the
+ * caller keeps it); a bare `x T` takes it. `&` is the mode, not part of the type, so it comes off the type here;
  * `x &T?` and `x &T!` borrow the optional and the result. Two exceptions keep `move`: a function-typed parameter borrows its
  * callback unless written `move` (a closure is not an owned value), and a bundled runtime `extern fn` borrows what C is
  * given unless written `move`. Returns false when the parameter takes its argument. */
@@ -297,10 +297,12 @@ static bool param_mode(Parser *p, MsToken at, MsTypeRef *ty, bool written_move, 
   }
   if (written_move)
     return parse_fail(p, at, ms_span_of_text("a parameter takes its argument unless it is `&T` (borrowed) or `var` (changed in place), so delete `move`; `move` stays on a method that consumes its receiver"));
+  if (is_mutable) {
+    if (!borrows) return parse_fail(p, at, ms_span_of_text("`var` borrows the argument to change it, so write `var x &T`"));
+    return takes || p->extern_params ? true : parse_fail(p, at, ms_span_of_text("only a function parameter is written `&T`; a field or case payload holds its value"));
+  }
   if (borrows && !takes)
     return parse_fail(p, at, ms_span_of_text("only a function parameter is written `&T`; a field or case payload holds its value"));
-  if (borrows && is_mutable)
-    return parse_fail(p, at, ms_span_of_text("`var` already borrows the argument to change it; write `var x T`, not `var x &T`"));
   if (holding && takes && !borrows && !is_mutable)
     return parse_fail(p, at, ms_span_of_text("`hold` keeps a borrowed argument in the result; write `hold x &T`"));
   *moving = takes && ty != NULL && !is_mutable && !borrows;

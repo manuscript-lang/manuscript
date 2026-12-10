@@ -55,13 +55,13 @@ fn all_return(value Int?) Int {
 	}
 }
 
-fn tick(var counter Counter) Int! {
+fn tick(var counter &Counter) Int! {
 	expect_equal(counter.count, 1)?
 	counter.count += 1
 	return ok(0)
 }
 
-fn values(var counter Counter) List[Int] {
+fn values(var counter &Counter) List[Int] {
 	counter.count += 1
 	return [7, 8]
 }
@@ -239,7 +239,7 @@ test "contextual values infer from later arms" {
 	expect_equal(list[0], 5)?
 }
 
-fn returned_argument(var counter Counter) Int! {
+fn returned_argument(var counter &Counter) Int! {
 	absent Int? := null
 	return ok(combine(
 		first: match absent {
@@ -349,7 +349,7 @@ test "indexing preserves zero and nested optionals" {
 	)
 }
 
-fn observed_optional(var counter Counter) Int? {
+fn observed_optional(var counter &Counter) Int? {
 	counter.count += 1
 	return 5
 }

@@ -10,7 +10,7 @@ type Counter {
 	calls Int
 }
 
-fn bump(var counter Counter) Int {
+fn bump(var counter &Counter) Int {
 	counter.calls += 1
 	return 9
 }

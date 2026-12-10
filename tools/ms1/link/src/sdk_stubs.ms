@@ -16,7 +16,9 @@ fn library_index(name &String) Int {
 	return 0
 }
 
-fn append_unique(var list List[String], var seen Map[String, Bool], name &String) Void {
+fn append_unique(
+	var list &List[String], var seen &Map[String, Bool], name &String
+) Void {
 	if seen.get(name) != null { return }
 
 	seen[name.clone()] = true

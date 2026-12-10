@@ -59,12 +59,12 @@ fn text(path &String) String! {
 	)
 }
 
-fn argument(var log List[String], mark &String, hold path &String) &String {
+fn argument(var log &List[String], mark &String, hold path &String) &String {
 	log.append(mark.clone())
 	return path
 }
 
-fn data_argument(var log List[String]) Bytes {
+fn data_argument(var log &List[String]) Bytes {
 	log.append("data")
 	return "new".to_bytes()
 }

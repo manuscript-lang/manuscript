@@ -105,7 +105,7 @@ fn find_child(flow &Flow, place, field UInt32) UInt32 {
 fn place_key(parent, field UInt32) Int => (parent.to_int() * 65536 + field.to_int())
 
 fn intern_place(
-	var place_parent, place_field List[UInt32], var place_index Map[Int, UInt32],
+	var place_parent, place_field &List[UInt32], var place_index &Map[Int, UInt32],
 	parent, field UInt32
 ) UInt32 {
 	key := place_key(parent, field)
@@ -163,7 +163,7 @@ fn field_of_close_stmt(hir &HirModule, stmt UInt32) UInt32? {
 
 fn plan_close_field(
 	hir &HirModule, flow &Flow, state &List[UInt8], field_stmt, parent_place, fi UInt32,
-	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
+	var flagged &List[Bool], var skips &List[UInt32], var conds &Map[UInt32, UInt32]
 ) Bool {
 	child := find_child(flow, parent_place, fi)
 
@@ -205,7 +205,7 @@ fn plan_close_field(
 
 fn plan_close_children(
 	hir &HirModule, flow &Flow, state &List[UInt8], stmt, place UInt32, start_idx Int,
-	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
+	var flagged &List[Bool], var skips &List[UInt32], var conds &Map[UInt32, UInt32]
 ) Bool {
 	tag := hir.tag(stmt)
 
@@ -253,7 +253,7 @@ fn plan_close_children(
 
 fn plan_close_place(
 	hir &HirModule, flow &Flow, state &List[UInt8], stmt, place UInt32,
-	var flagged List[Bool], var skips List[UInt32], var conds Map[UInt32, UInt32]
+	var flagged &List[Bool], var skips &List[UInt32], var conds &Map[UInt32, UInt32]
 ) Void {
 	st := state[place.to_int()]
 
@@ -296,7 +296,7 @@ fn is_move_close_stmt(hir &HirModule, stmt UInt32) Bool {
 	return cf.param_is_var.is_empty() or not cf.param_is_var[0]
 }
 
-fn record_drop(site DropSite, is_end Bool, var ends, sets List[DropSite]) Void {
+fn record_drop(site DropSite, is_end Bool, var ends, sets &List[DropSite]) Void {
 	if is_end {
 		ends.append(site)
 	} else {
@@ -306,8 +306,8 @@ fn record_drop(site DropSite, is_end Bool, var ends, sets List[DropSite]) Void {
 
 fn plan_drop_place(
 	hir &HirModule, flow &Flow, state &List[UInt8], node, place, ty UInt32, is_end Bool,
-	var place_parent, place_field List[UInt32], var place_index Map[Int, UInt32],
-	var flagged List[Bool], var ends, sets List[DropSite]
+	var place_parent, place_field &List[UInt32], var place_index &Map[Int, UInt32],
+	var flagged &List[Bool], var ends, sets &List[DropSite]
 ) Void {
 	st := state[place.to_int()]
 	if st == ST_MOVED or st == ST_UNINIT { return }

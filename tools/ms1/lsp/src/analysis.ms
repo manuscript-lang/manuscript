@@ -83,7 +83,7 @@ fn finding_end(source &String, offset Int) Int {
 // The findings and transitive dependencies of the document at `path`, reusing
 // `std_cache` for disk-backed `@std/*` modules.
 export fn analyze_cached(
-	path &String, overlay &Map[String, String], var std_cache StdParseCache
+	path &String, overlay &Map[String, String], var std_cache &StdParseCache
 ) AnalysisResult {
 	var out = List[Finding]()
 	var deps = Set[String]()

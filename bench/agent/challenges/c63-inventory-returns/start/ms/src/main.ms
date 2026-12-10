@@ -53,7 +53,7 @@ fn number(s &String, lo, hi Int) Int? {
 	return if n >= lo and n <= hi { n } else { null }
 }
 
-fn place_order(var w Warehouse, t &List[String]) String {
+fn place_order(var w &Warehouse, t &List[String]) String {
 	id := t[1]
 	if not valid_oid(id) { return "error: bad order id" }
 	if w.orders.contains(id) { return f"error: order {id} already exists" }
@@ -130,7 +130,7 @@ fn report(w &Warehouse) String {
 	return f"{rows.join("\n")}{if rows.is_empty() { "" } else { "\n" }}orders placed={count("placed")} shipped={count("shipped")} cancelled={count("cancelled")}\nrevenue={money(revenue)}"
 }
 
-fn run_command(var w Warehouse, line &String) String {
+fn run_command(var w &Warehouse, line &String) String {
 	t := line.split(" ")
 	name := t[0]
 	arities Map[String, UInt] := {

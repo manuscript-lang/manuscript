@@ -128,7 +128,7 @@ test "close cancels a handler parked on a request body and releases its stream" 
 	}
 }
 
-fn expect_file_reply(var conn Connection) Void! {
+fn expect_file_reply(var conn &Connection) Void! {
 	reply := expect_ok(recv(conn, 10.seconds()))?
 	text := (reply or Bytes([])).decode_utf8() or ""
 	if not text.starts_with(
@@ -163,7 +163,7 @@ test "serve answers requests while handlers read and write files" {
 	dir.close()?
 }
 
-fn oversized(var exchange HttpExchange) Void! {
+fn oversized(var exchange &HttpExchange) Void! {
 	return reply(exchange, text(200, "z".repeat(5000)))
 }
 

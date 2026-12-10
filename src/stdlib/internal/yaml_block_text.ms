@@ -124,7 +124,7 @@ fn detect_indent(context &Context, base Int) Int! {
 
 // The content of each line of a block scalar, up to the first line less indented than
 // `content_indent` or a document marker.
-fn block_lines(var context Context, content_indent Int) List[String]! {
+fn block_lines(var context &Context, content_indent Int) List[String]! {
 	var parts List[String] = []
 
 	while context.index < context.lines.length() {
@@ -224,7 +224,7 @@ fn chomp(text, mode &String, content Bool) String {
 // The text of the block scalar whose `|` or `>` header is `header`. A root block scalar
 // may start at column zero; an indentation indicator still counts from column zero.
 export fn block_string(
-	var context Context, header &String, base Int, header_line UInt, header_column Int
+	var context &Context, header &String, base Int, header_line UInt, header_column Int
 ) String! {
 	h := block_header(header, header_line, header_column)?
 	var content_indent = base
@@ -272,7 +272,7 @@ fn join_separator(blanks UInt) String {
 
 // A plain scalar's text with the more-indented lines that continue it, joined by the
 // folding rules. The caller has checked that a continuation is possible.
-fn plain_continuation(var context Context, remainder &String, base Int) String! {
+fn plain_continuation(var context &Context, remainder &String, base Int) String! {
 	var joined = remainder.clone()
 	var probe UInt = context.index
 	var blanks UInt = 0
@@ -312,7 +312,7 @@ fn plain_continuation(var context Context, remainder &String, base Int) String! 
 // lines that continue it. An inline comment ends a nonempty plain scalar, even when the
 // next line would otherwise have continuation indentation. Simple lines contain no
 // comments.
-export fn plain_remainder(var context Context, text &String, base Int) String! {
+export fn plain_remainder(var context &Context, text &String, base Int) String! {
 	remainder := blank_trim_end(text)
 	ended := (
 		not context.simple[context.index - 1]
@@ -371,8 +371,8 @@ fn opens_structure(text &String) Bool {
 // Appends the line at `context.index` to the joined flow text, cutting a comment out
 // and recording where it ended plain text.
 fn join_line(
-	var context Context, var joined String, var stops List[UInt],
-	var state StructureState
+	var context &Context, var joined &String, var stops &List[UInt],
+	var state &StructureState
 ) Void {
 	next := "\n".concat(context.lines[context.index])
 	scan := scan_structure_part(next, "#", state)
@@ -394,7 +394,7 @@ fn join_line(
 // plain text. `parent` is the column continuation lines must pass, or -1. The cursor
 // starts at the text's first byte.
 export fn flow_source(
-	var context Context, text &String, props &NodeProps, parent Int
+	var context &Context, text &String, props &NodeProps, parent Int
 ) Flow! {
 	var joined = text.clone()
 	var stops List[UInt] = []

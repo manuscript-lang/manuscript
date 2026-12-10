@@ -15,11 +15,11 @@ import (
 )
 
 // Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.
-export extern fn msstd_decimal_parse(text String, var value Decimal) UInt8
+export extern fn msstd_decimal_parse(text String, var value &Decimal) UInt8
 
 export extern fn msstd_decimal_from_int(value Int) Decimal
 
-extern fn msstd_decimal_parts(value Decimal, var lo UInt64, var hi, exp Int) Void
+extern fn msstd_decimal_parts(value Decimal, var lo &UInt64, var hi, exp &Int) Void
 
 extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
 
@@ -50,7 +50,7 @@ export fn msstd_decimal_negate(value Decimal) Decimal {
 	return msstd_decimal_make(n128.lo, n128.hi, exp)
 }
 
-fn msstd_decimal_split(value Decimal, var exp Int) BigInt {
+fn msstd_decimal_split(value Decimal, var exp &Int) BigInt {
 	var lo UInt64 = 0
 	var hi = 0
 	var e = 0
@@ -73,7 +73,7 @@ fn msstd_decimal_split(value Decimal, var exp Int) BigInt {
 
 // Stores the nonnegative `trimmed` coefficient, negated when `neg`, with exponent `exp`
 // in `out`; 2 when memory for the conversion is unavailable.
-fn store_coeff(hold trimmed &BigInt, neg Bool, exp Int, var out Decimal) UInt8 {
+fn store_coeff(hold trimmed &BigInt, neg Bool, exp Int, var out &Decimal) UInt8 {
 	p := msstd_big_bn(trimmed)
 	buf := c_memory[UInt8](16)
 
@@ -104,7 +104,7 @@ fn store_coeff(hold trimmed &BigInt, neg Bool, exp Int, var out Decimal) UInt8 {
 	return 0
 }
 
-fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out Decimal) UInt8 {
+fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out &Decimal) UInt8 {
 	s := coeff.sign()
 
 	if s == 0 {
@@ -231,7 +231,7 @@ fn ov_fault(op &String, left, right Decimal) Void {
 	)
 }
 
-fn round_dec_big(hold coeff &BigInt, exp Int, var out Decimal) Bool {
+fn round_dec_big(hold coeff &BigInt, exp Int, var out &Decimal) Bool {
 	s := coeff.sign()
 
 	if s == 0 {

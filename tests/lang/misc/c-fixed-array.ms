@@ -85,7 +85,7 @@ test "fixed array round-trips through C pointer" {
 	}
 }
 
-fn set_first(var s SmallArr, v Int32) Void {
+fn set_first(var s &SmallArr, v Int32) Void {
 	s.vals[0] = v
 }
 

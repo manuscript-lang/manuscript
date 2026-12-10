@@ -129,7 +129,7 @@ fn frontiers(preds &List[List[Int]], idom &List[Int]) List[List[Int]] {
 // The value a local has before anything stored it: zero of its type, made once at the
 // head of the entry block.
 fn zero_of(
-	var f MirFunc, var zeros Map[UInt32, UInt32], var made List[UInt32], ty UInt32
+	var f &MirFunc, var zeros &Map[UInt32, UInt32], var made &List[UInt32], ty UInt32
 ) UInt32 {
 	known := zeros.get(ty)
 	if known != null { return known }
@@ -153,7 +153,7 @@ fn zero_of(
 
 // Gives the function an entry block nothing branches to: a loop back to the first block
 // moves that block's body to a new block, and the entry jumps there.
-fn isolate_entry(var f MirFunc) Void {
+fn isolate_entry(var f &MirFunc) Void {
 	var looped = false
 	for blk in f.blocks {
 		if term_targets(f, blk.term).contains(0) { looped = true }
@@ -180,7 +180,7 @@ fn isolate_entry(var f MirFunc) Void {
 }
 
 // Promotes the scalar locals of `f`.
-export fn promote_locals(var f MirFunc) Void {
+export fn promote_locals(var f &MirFunc) Void {
 	if f.blocks.is_empty() or f.is_extern { return }
 
 	ok := promotable(f)
@@ -241,7 +241,7 @@ export fn promote_locals(var f MirFunc) Void {
 
 // One walk down the dominator tree, with the value each local has at that point.
 fn rename(
-	var f MirFunc, ok &List[Bool], idom, order &List[Int], phi_locals &List[List[Int]],
+	var f &MirFunc, ok &List[Bool], idom, order &List[Int], phi_locals &List[List[Int]],
 	phi_val &List[List[UInt32]]
 ) Void {
 	n := f.local_types.length()
@@ -390,7 +390,7 @@ fn rename(
 
 // Removes the block parameters nothing reads, and those every edge fills with one
 // value (or with the parameter itself), until none is left.
-fn prune_params(var f MirFunc) Void {
+fn prune_params(var f &MirFunc) Void {
 	var changed = true
 
 	while changed {
@@ -402,7 +402,7 @@ fn prune_params(var f MirFunc) Void {
 // Removes the block parameters no instruction reads, directly or through the parameters
 // it feeds: a value that only travels around a loop is dead, whatever number of
 // parameters it passes through.
-fn remove_dead_params(var f MirFunc) Bool {
+fn remove_dead_params(var f &MirFunc) Bool {
 	nb := f.blocks.length()
 	var live = [false].repeated(f.ops.length())
 	var work = List[UInt32]()
@@ -471,7 +471,7 @@ fn remove_dead_params(var f MirFunc) Bool {
 	return changed
 }
 
-fn prune_pass(var f MirFunc) Bool {
+fn prune_pass(var f &MirFunc) Bool {
 	nb := f.blocks.length()
 	var uses = [0].repeated(f.ops.length())
 
@@ -538,7 +538,7 @@ fn prune_pass(var f MirFunc) Bool {
 
 // Takes parameter `k` out of block `b` and the argument for it out of every edge into
 // the block.
-fn remove_param(var f MirFunc, b, k Int, edges &List[List[Int]]) Void {
+fn remove_param(var f &MirFunc, b, k Int, edges &List[List[Int]]) Void {
 	for edge in edges {
 		term := edge[0].to_uint32() or 0
 		args := edge_args_of(f, term, edge[1])
@@ -557,7 +557,7 @@ fn remove_param(var f MirFunc, b, k Int, edges &List[List[Int]]) Void {
 
 // Splits the record locals of every function into field locals, then promotes the
 // scalar locals.
-export fn promote_module_locals(var mir MirModule) Void {
+export fn promote_module_locals(var mir &MirModule) Void {
 	info := record_info(mir)
 
 	for idx in 0..mir.funcs.length() {

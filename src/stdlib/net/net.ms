@@ -177,7 +177,7 @@ closed; ETIMEDOUT when `timeout` elapses; and EIO when the handshake or verifica
 connection.
 */
 export fn start_tls(
-	var plain Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
+	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
 ) Connection! {
 	if options.server_name.is_empty() {
 		return error(Error("invalid input", kind: "EINVAL"))
@@ -192,7 +192,7 @@ export fn start_tls(
 // connection, consuming `plain` as `start_tls` does. `options` must hold a certificate
 // and key, otherwise EINVAL is returned; the other errors match `start_tls`.
 export fn accept_tls(
-	var plain Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
+	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
 ) Connection! {
 	upgraded := tls_accept(plain.native, options, timeout)?
 	return ok(connection(upgraded))
@@ -668,7 +668,7 @@ export fn restrict(
 // ms: effect std.net.listen
 export fn serve(
 	address &String,
-	move handler fn(var HttpExchange) Void!,
+	move handler fn(var &HttpExchange) Void!,
 	options &HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
 	config := ServeConfig(

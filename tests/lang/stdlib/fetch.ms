@@ -70,7 +70,7 @@ fn route(request &HttpRequest) HttpResponse {
 	)
 }
 
-fn try_append(var fields HttpHeaders, name, value &String) Void {
+fn try_append(var fields &HttpHeaders, name, value &String) Void {
 	void fields.append(name, value)
 }
 

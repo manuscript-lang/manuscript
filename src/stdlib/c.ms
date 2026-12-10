@@ -198,7 +198,7 @@ export fn c_align[T]() UInt { ... }
 // Passes the address of mutable C-typed `place` to an `extern fn` call. Valid only
 // as an `extern fn` call argument; writes from C are copied back into `place`.
 // ms: effect ffi
-export fn pointer_to[T](var place T) Ptr[T] { ... }
+export fn pointer_to[T](var place &T) Ptr[T] { ... }
 
 // Passes the read-only address of C-typed `place` to an `extern fn` call. Valid
 // only as an `extern fn` call argument.
@@ -214,7 +214,7 @@ export fn bytes_ptr(bytes &Bytes) ConstPtr[UInt8] { ... }
 // `extern fn` call. Valid only as an `extern fn` call argument; an empty list
 // yields a non-null sentinel.
 // ms: effect ffi
-export fn list_ptr[T](var list List[T]) Ptr[T] { ... }
+export fn list_ptr[T](var list &List[T]) Ptr[T] { ... }
 
 // An owned, NUL-terminated UTF-8 byte buffer for passing strings to C APIs.
 export opaque type CStr {

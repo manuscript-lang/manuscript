@@ -37,13 +37,13 @@ import (
 	next_is_not_raw_text from "@std/internal/html_tree.ms",
 )
 
-export fn adjust_math_attributes(var p Parser) Void {
+export fn adjust_math_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
 		if p.tok_keys[i] == "definitionurl" { p.tok_keys[i] = "definitionURL" }
 	}
 }
 
-export fn adjust_svg_attributes(var p Parser) Void {
+export fn adjust_svg_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
 		adjusted := svg_attribute(p.tok_keys[i])
 		if adjusted != "" { p.tok_keys[i] = adjusted }
@@ -51,7 +51,7 @@ export fn adjust_svg_attributes(var p Parser) Void {
 }
 
 // Splits the prefix of the namespaced attribute names off into their namespace.
-export fn adjust_foreign_attributes(var p Parser) Void {
+export fn adjust_foreign_attributes(var p &Parser) Void {
 	for i in 0..p.tok_n {
 		key := p.tok_keys[i].clone()
 		if not key.starts_with("x") or not is_foreign_attribute(key) { continue }
@@ -108,7 +108,7 @@ export fn tok_font_has_style_attribute(p &Parser) Bool {
 }
 
 // Text in foreign content: NUL becomes U+FFFD, and non-blank text ends frameset-ok.
-fn foreign_text(var p Parser) Void {
+fn foreign_text(var p &Parser) Void {
 	if p.frameset_ok {
 		cut := p.tok_data.replace("\u{0}", "")
 		p.frameset_ok = is_blank(cut)
@@ -125,7 +125,7 @@ fn is_breakout(p &Parser) Bool {
 }
 
 // Pops foreign elements until an HTML element or an integration point is current.
-fn pop_foreign(var p Parser) Void {
+fn pop_foreign(var p &Parser) Void {
 	var i = p.oe.length()
 
 	while i > 0 {
@@ -144,7 +144,7 @@ fn pop_foreign(var p Parser) Void {
 }
 
 // Adjusts the start tag's name and attributes for the namespace of the current node.
-fn adjust_for_namespace(var p Parser, v Int) Void {
+fn adjust_for_namespace(var p &Parser, v Int) Void {
 	if v == NS_MATH { adjust_math_attributes(p) }
 	if v != NS_SVG { return }
 
@@ -159,7 +159,7 @@ fn adjust_for_namespace(var p Parser, v Int) Void {
 }
 
 // A start tag in foreign content; false means it leaves foreign content and runs again.
-fn foreign_start(var p Parser) Bool {
+fn foreign_start(var p &Parser) Bool {
 	if is_breakout(p) {
 		pop_foreign(p)
 		return false
@@ -182,7 +182,7 @@ fn foreign_start(var p Parser) Bool {
 
 // An end tag in foreign content closes the matching foreign element, or runs in the
 // mode.
-fn foreign_end(var p Parser) Bool {
+fn foreign_end(var p &Parser) Bool {
 	var i = p.oe.length()
 
 	while i > 0 {
@@ -200,7 +200,7 @@ fn foreign_end(var p Parser) Bool {
 	return true
 }
 
-export fn parse_foreign_content(var p Parser) Bool {
+export fn parse_foreign_content(var p &Parser) Bool {
 	ty := p.tok_ty
 	if ty == T_TEXT { foreign_text(p) }
 	if ty == T_COMMENT { add_comment(p) }

@@ -216,7 +216,7 @@ fn is_gzip_framing(name &Bytes) Bool {
 	)
 }
 
-fn add_to_group(var groups List[HeaderGroup], canon &String, value &Bytes) Void {
+fn add_to_group(var groups &List[HeaderGroup], canon &String, value &Bytes) Void {
 	var gi UInt = 0
 
 	while gi < groups.length() {

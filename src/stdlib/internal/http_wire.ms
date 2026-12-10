@@ -266,7 +266,7 @@ fn content_type_index(code Int) UInt {
 }
 
 // Appends the media type of a content type code to `out`.
-export fn http_content_type_append(code Int, var out BytesBuilder) Void {
+export fn http_content_type_append(code Int, var out &BytesBuilder) Void {
 	out.append_bytes(CONTENT_TYPES[content_type_index(code)].view_bytes())
 }
 
@@ -482,7 +482,7 @@ fn good_target(path, query, host String, has_host Bool) HttpTargetResult {
 
 // Decodes percent escapes of the path into `out`. Returns null for a malformed escape,
 // 1 when an escape (or a raw byte) is NUL or `/`, else 0.
-fn percent_decode_path(hold data &Bytes, off, len UInt, var out BytesBuilder) UInt? {
+fn percent_decode_path(hold data &Bytes, off, len UInt, var out &BytesBuilder) UInt? {
 	var reserved UInt = 0
 	var i UInt = 0
 

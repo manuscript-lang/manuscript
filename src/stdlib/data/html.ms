@@ -142,7 +142,7 @@ export fn unescape(text &String) String {
 }
 
 // Runs the start-of-document and in-body modes.
-fn run_early_im(var p Parser, im Int) Bool {
+fn run_early_im(var p &Parser, im Int) Bool {
 	if im == IM_IN_BODY { return in_body_im(p) }
 	if im == IM_INITIAL { return initial_im(p) }
 	if im == IM_BEFORE_HTML { return before_html_im(p) }
@@ -154,7 +154,7 @@ fn run_early_im(var p Parser, im Int) Bool {
 }
 
 // Runs the table modes.
-fn run_table_im(var p Parser, im Int) Bool {
+fn run_table_im(var p &Parser, im Int) Bool {
 	if im == IM_IN_TABLE { return in_table_im(p) }
 	if im == IM_IN_CAPTION { return in_caption_im(p) }
 	if im == IM_IN_COLUMN_GROUP { return in_column_group_im(p) }
@@ -165,7 +165,7 @@ fn run_table_im(var p Parser, im Int) Bool {
 }
 
 // Runs the select, template and after-body modes.
-fn run_select_im(var p Parser, im Int) Bool {
+fn run_select_im(var p &Parser, im Int) Bool {
 	if im == IM_IN_SELECT { return in_select_im(p) }
 	if im == IM_IN_SELECT_IN_TABLE { return in_select_in_table_im(p) }
 	if im == IM_IN_TEMPLATE { return in_template_im(p) }
@@ -174,7 +174,7 @@ fn run_select_im(var p Parser, im Int) Bool {
 }
 
 // Runs the frameset modes; an ignored mode consumes the token.
-fn run_frameset_im(var p Parser, im Int) Bool {
+fn run_frameset_im(var p &Parser, im Int) Bool {
 	if im == IM_IN_FRAMESET { return in_frameset_im(p) }
 	if im == IM_AFTER_FRAMESET { return after_frameset_im(p) }
 	if im == IM_AFTER_AFTER_BODY { return after_after_body_im(p) }
@@ -184,7 +184,7 @@ fn run_frameset_im(var p Parser, im Int) Bool {
 }
 
 // Runs insertion mode `im` on the current token, in groups of modes by number.
-fn run_im(var p Parser, im Int) Bool {
+fn run_im(var p &Parser, im Int) Bool {
 	if im <= IM_TEXT { return run_early_im(p, im) }
 	if im <= IM_IN_CELL { return run_table_im(p, im) }
 	if im <= IM_AFTER_BODY { return run_select_im(p, im) }
@@ -194,7 +194,7 @@ fn run_im(var p Parser, im Int) Bool {
 
 // Parses a token the document implies, such as the `html` start tag, then restores the
 // real one.
-fn parse_implied_token(var p Parser, ty, atom Int) Void {
+fn parse_implied_token(var p &Parser, ty, atom Int) Void {
 	real_ty := p.tok_ty
 	real_atom := p.tok_atom
 	real_data := p.tok_data.clone()
@@ -213,7 +213,7 @@ fn parse_implied_token(var p Parser, ty, atom Int) Void {
 	p.has_self_closing = self_closing
 }
 
-fn parse_current_token(var p Parser) Void {
+fn parse_current_token(var p &Parser) Void {
 	if p.tok_ty == T_SELF_CLOSING {
 		p.has_self_closing = true
 		p.tok_ty = T_START
@@ -234,7 +234,7 @@ fn parse_current_token(var p Parser) Void {
 	p.has_self_closing = false
 }
 
-fn run(var p Parser) Void {
+fn run(var p &Parser) Void {
 	while true {
 		n := oe_top(p)
 		p.allow_cdata = n != NONE and p.ns[n] != NS_HTML
@@ -368,7 +368,7 @@ fn attributes(p &Parser, id UInt) List[HtmlAttribute] {
 	return out
 }
 
-fn service(var p Parser, consumed Bool) Bool {
+fn service(var p &Parser, consumed Bool) Bool {
 	var done = consumed
 
 	while true {

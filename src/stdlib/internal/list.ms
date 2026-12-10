@@ -40,7 +40,7 @@ fn StdList[T].is_empty() Bool {
 // Makes room for one more value: 4 slots first, then double, as the built-in list
 // grows. The slot count and the byte size fault on overflow like any integer
 // arithmetic.
-fn grow[T](var list StdList[T]) Void {
+fn grow[T](var list &StdList[T]) Void {
 	cap UInt := if list.cap == 0 { 4 } else { list.cap * 2 }
 	old Ptr[UInt8]? := list.ptr
 	fresh Ptr[T]? := msrt_realloc(old, cap * raw_size[T]())

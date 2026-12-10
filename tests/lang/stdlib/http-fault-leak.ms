@@ -13,7 +13,7 @@ import (
 	recv, send from "./support/conn.ms",
 )
 
-fn faulting(var exchange HttpExchange) Void! {
+fn faulting(var exchange &HttpExchange) Void! {
 	big := "x".repeat(40000000)
 	xs List[UInt] := []
 	n := xs[big.length()]
@@ -44,7 +44,7 @@ test "a faulting handler releases the values its frames own" {
 	}
 }
 
-fn hanging(var exchange HttpExchange) Void! {
+fn hanging(var exchange &HttpExchange) Void! {
 	sleep(30.seconds()).wait()?
 }
 

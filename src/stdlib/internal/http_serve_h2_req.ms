@@ -296,7 +296,7 @@ fn refused_h2_request(status Int, reason String) H2Request {
 }
 
 // Turns the checked fields into the request the handler sees.
-fn build_h2_request(var head H2Head) H2Request {
+fn build_h2_request(var head &H2Head) H2Request {
 	if head.status != 0 { return refused_h2_request(head.status, head.reason.clone()) }
 
 	var hdrs = header_store_new()
@@ -326,7 +326,7 @@ fn build_h2_request(var head H2Head) H2Request {
 
 // Runs the handler for an admitted request. Returns its failure code, 0 when it did
 // not fail.
-fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], var req H2Request) Int {
+fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], var req &H2Request) Int {
 	var ex = ex_ptr.read()
 	slots := ex.slots
 	rt_conn := ex.rt_conn
@@ -379,7 +379,7 @@ fn finish_h2_stream(
 // handler, else the handler's failure code (0 when it did not fail).
 fn start_h2_request(
 	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], cptr Ptr[H2Conn], sp Ptr[H2Stream],
-	var req H2Request
+	var req &H2Request
 ) Int {
 	var cache = H2DateCache(sec: -1, cached: "")
 	sid := sp.read().stream_id

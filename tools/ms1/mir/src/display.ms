@@ -95,7 +95,7 @@ export fn display_fn_name(name &String) String {
 // calls it what the source does. A lambda inside a lambda builds from the outer one,
 // which the next pass has named; passes repeat until none renames, so nesting has no
 // depth limit.
-export fn name_closures(var funcs List[MirFunc]) Void {
+export fn name_closures(var funcs &List[MirFunc]) Void {
 	var renamed = true
 
 	while renamed {

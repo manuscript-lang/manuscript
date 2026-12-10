@@ -177,7 +177,7 @@ fn pack_check(entries &List[ArchiveEntry]) Void! {
 	if names.has_conflict() { return error(invalid_data()) }
 }
 
-fn pack_zip(var out BytesBuilder, entries &List[ArchiveEntry]) Void! {
+fn pack_zip(var out &BytesBuilder, entries &List[ArchiveEntry]) Void! {
 	var members = List[ZipMember](reserve: entries.length())
 	var too_long = false
 
@@ -196,7 +196,7 @@ fn pack_zip(var out BytesBuilder, entries &List[ArchiveEntry]) Void! {
 	zip_pack(out, members)?
 }
 
-fn pack_tar(var out BytesBuilder, entries &List[ArchiveEntry], max_bytes UInt?) Void! {
+fn pack_tar(var out &BytesBuilder, entries &List[ArchiveEntry], max_bytes UInt?) Void! {
 	for entry in entries {
 		if not tar_write_entry(out, member_name(entry), entry.data, entry.directory) {
 			return error(limit_exceeded())

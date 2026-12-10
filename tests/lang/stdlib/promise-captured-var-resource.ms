@@ -18,7 +18,7 @@ fn var Door.swing() UInt {
 	return self.names.length()
 }
 
-fn use(var door Door) UInt! {
+fn use(var door &Door) UInt! {
 	return ok(door.swing())
 }
 

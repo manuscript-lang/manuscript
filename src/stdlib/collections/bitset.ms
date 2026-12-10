@@ -144,7 +144,7 @@ fn BitSet.is_disjoint_from(other &BitSet) Bool {
 }
 
 // Drops trailing zero words so equal sets have identical word lists.
-fn trim(var set BitSet) Void {
+fn trim(var set &BitSet) Void {
 	while not set.words.is_empty() and set.words[set.words.length() - 1] == 0 {
 		void set.words.pop()
 	}

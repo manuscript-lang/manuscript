@@ -22,7 +22,7 @@ fn odd(n Int) Int {
 	return even(n - 1) + 1
 }
 
-fn count(n Int, var seen Int) Void {
+fn count(n Int, var seen &Int) Void {
 	if n == 0 { return }
 
 	seen += 1

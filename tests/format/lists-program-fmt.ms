@@ -50,7 +50,7 @@ fn compare(left Int, right Int) Int {
 
 export fn main() Int => return 0
 
-fn callback_write(var values List[Int]) Int {
+fn callback_write(var values &List[Int]) Int {
 	var total = Total(0)
 
 	(
@@ -115,7 +115,7 @@ fn callback_write(var values List[Int]) Int {
 // expect-formatted:
 // expect-formatted: export fn main() Int => return 0
 // expect-formatted:
-// expect-formatted: fn callback_write(var values List[Int]) Int {
+// expect-formatted: fn callback_write(var values &List[Int]) Int {
 // expect-formatted: \tvar total = Total(0)
 // expect-formatted:
 // expect-formatted: \t(

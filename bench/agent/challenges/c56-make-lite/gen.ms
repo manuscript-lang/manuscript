@@ -39,7 +39,7 @@ fn strip_nl(text &String) String {
 	return chars.slice(start, end).clone().get_or([]).join("") + "\n"
 }
 
-fn add(var cs Cases, name, makefile &String, files, reqs &List[String]) Void {
+fn add(var cs &Cases, name, makefile &String, files, reqs &List[String]) Void {
 	cs.push(name, mk(makefile, files, reqs))
 }
 

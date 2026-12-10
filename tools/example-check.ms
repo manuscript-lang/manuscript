@@ -104,7 +104,7 @@ fn raw_line(line &String, commented Bool) String {
 }
 
 // Reads the marker JSON into `example`; false when it is not valid.
-fn apply_marker(var example Example, json &String) Bool {
+fn apply_marker(var example &Example, json &String) Bool {
 	if m := parse[Marker](json) {
 		example.mode = m.mode.clone()
 		example.given = (m.given or []).clone()
@@ -121,7 +121,7 @@ fn apply_marker(var example Example, json &String) Bool {
 // The example whose fence opens on line `at`, with what its marker above says.
 fn example_at(
 	path &String, lines &List[String], at UInt, commented Bool,
-	var problems List[String]
+	var problems &List[String]
 ) Example {
 	var example = Example(
 		file: path.clone(), line: at + 1, mode: "fragment", given: [], snippet: false,
@@ -152,7 +152,7 @@ fn fence_end(lines &List[String], from UInt, commented Bool) UInt {
 
 // The examples of one file. A fence written in `//` comments is read with the slashes
 // removed.
-fn examples_of(path, text &String, var problems List[String]) List[Example] {
+fn examples_of(path, text &String, var problems &List[String]) List[Example] {
 	var found = List[Example]()
 	lines := text.split("\n")
 	var at UInt = 0

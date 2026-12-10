@@ -19,12 +19,12 @@ type Log {
 	events String
 }
 
-fn mark(var log Log, event &String, value Int) Int {
+fn mark(var log &Log, event &String, value Int) Int {
 	log.events += event
 	return value
 }
 
-fn prepare(var log Log, value Int) fn() Int {
+fn prepare(var log &Log, value Int) fn() Int {
 	mark(log, "prepare;", 0)
 	return fn() Int {
 		return value

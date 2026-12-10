@@ -226,7 +226,7 @@ GROUPS UInt := 8
 OCTETS UInt := 4
 MAPPED_PREFIX UInt := 10
 
-fn append_u16_hex(var out BytesBuilder, value Int) Void {
+fn append_u16_hex(var out &BytesBuilder, value Int) Void {
 	if value == 0 {
 		out.append(48)
 		return
@@ -248,7 +248,7 @@ fn append_u16_hex(var out BytesBuilder, value Int) Void {
 	}
 }
 
-fn append_groups_text(var out BytesBuilder, groups &List[Int], from, to UInt) Void {
+fn append_groups_text(var out &BytesBuilder, groups &List[Int], from, to UInt) Void {
 	for i in from..to {
 		if i > from { out.append(58) }
 		append_u16_hex(out, groups[i])

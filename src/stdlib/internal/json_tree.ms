@@ -43,7 +43,7 @@ fn abort_frame(fr &TreeFrame, desc ConstPtr[Void]) Void {
 	if slot != null { ms_free(slot) }
 }
 
-fn abort_tree(var frames List[TreeFrame], desc ConstPtr[Void]) Void {
+fn abort_tree(var frames &List[TreeFrame], desc ConstPtr[Void]) Void {
 	while not frames.is_empty() {
 		fr := frames.pop()
 		if fr != null { abort_frame(fr, desc) }
@@ -94,7 +94,9 @@ fn insert_member(d &JsonDoc, desc ConstPtr[Void], fr &TreeFrame, val Ptr[Void]) 
 
 // Handles the next child of the frame at `top_idx`: a scalar is stored at once, a
 // container opens a new frame.
-fn tree_child(d &JsonDoc, env &TreeEnv, var frames List[TreeFrame], top_idx UInt) Bool {
+fn tree_child(
+	d &JsonDoc, env &TreeEnv, var frames &List[TreeFrame], top_idx UInt
+) Bool {
 	fr := frames[top_idx]
 	cid := doc_child(d, fr.node_id, fr.idx)
 	cnd := d.nodes[cid]
@@ -142,7 +144,7 @@ fn close_frame(env &TreeEnv, done &TreeFrame) Void {
 }
 
 // Closes the finished top frame and advances its parent past it.
-fn tree_finish(d &JsonDoc, env &TreeEnv, var frames List[TreeFrame]) Bool {
+fn tree_finish(d &JsonDoc, env &TreeEnv, var frames &List[TreeFrame]) Bool {
 	done := frames.pop()
 	if done != null { close_frame(env, done) }
 	if frames.is_empty() { return true }

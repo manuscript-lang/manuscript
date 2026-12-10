@@ -3167,7 +3167,7 @@ fn unwrap_promise_hk_call(hir &HirModule, node UInt32) UInt32 {
 	return HIR_NONE
 }
 
-fn mark_local_if_get(hir &HirModule, node UInt32, var escaped Set[UInt32]) Void {
+fn mark_local_if_get(hir &HirModule, node UInt32, var escaped &Set[UInt32]) Void {
 	if node == HIR_NONE { return }
 
 	tag := hir.tag(node)
@@ -3182,7 +3182,9 @@ fn mark_local_if_get(hir &HirModule, node UInt32, var escaped Set[UInt32]) Void 
 	}
 }
 
-fn collect_loop_declared_locals(hir &HirModule, root UInt32, var out Set[UInt32]) Void {
+fn collect_loop_declared_locals(
+	hir &HirModule, root UInt32, var out &Set[UInt32]
+) Void {
 	if root == HIR_NONE { return }
 
 	var stack = [root]
@@ -3345,7 +3347,7 @@ fn promise_captures_any(
 
 fn mark_loop_captured_promises(
 	hir &HirModule, id UInt32, loop_locals &Set[UInt32], copies &List[Bool],
-	var closure_defs Map[UInt32, UInt32], var bad Set[UInt32]
+	var closure_defs &Map[UInt32, UInt32], var bad &Set[UInt32]
 ) Void {
 	if id == HIR_NONE { return }
 
@@ -3529,7 +3531,7 @@ fn mark_loop_captured_promises(
 }
 
 fn local_promise_calls(
-	hir &HirModule, func &HirFunc, copies &List[Bool], var local_closures Set[UInt32]
+	hir &HirModule, func &HirFunc, copies &List[Bool], var local_closures &Set[UInt32]
 ) Set[UInt32] {
 	var out = Set[UInt32]()
 	if func.body == HIR_NONE { return out }

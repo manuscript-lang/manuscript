@@ -251,7 +251,7 @@ fn needs_escape(c Int) Bool {
 	return (c == 44 or c == 43 or c == 34 or c == 92 or c == 60 or c == 62 or c == 59)
 }
 
-fn escape_value(var out BytesBuilder, value &Bytes) Void {
+fn escape_value(var out &BytesBuilder, value &Bytes) Void {
 	n := value.length()
 
 	for i in 0..n {
@@ -269,7 +269,7 @@ fn is_printable(c Int) Bool {
 	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8() or 0) != null
 }
 
-fn append_hex_byte(var out BytesBuilder, b Int) Void {
+fn append_hex_byte(var out &BytesBuilder, b Int) Void {
 	out.append(hex_lower_char(b / 16))
 	out.append(hex_lower_char(b % 16))
 }
@@ -282,7 +282,7 @@ fn is_plain_text(val &Bytes) Bool {
 }
 
 // Appends the DER length octets of `n`.
-fn append_der_length(var header BytesBuilder, n UInt) Void {
+fn append_der_length(var header &BytesBuilder, n UInt) Void {
 	if n < 128 {
 		header.append(n.to_uint8() or 0)
 		return
@@ -306,7 +306,7 @@ fn append_der_length(var header BytesBuilder, n UInt) Void {
 	}
 }
 
-fn append_unknown_attribute(var out BytesBuilder, extra &DnExtra) Void {
+fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 	val := extra.value
 	n := val.length()
 	var header = BytesBuilder()
@@ -446,7 +446,7 @@ fn DnParts.rdns() List[DnRdn] {
 	return rdns
 }
 
-fn append_rdn(var out BytesBuilder, rdn &DnRdn) Void {
+fn append_rdn(var out &BytesBuilder, rdn &DnRdn) Void {
 	if rdn.is_extra {
 		ex := rdn.extra
 		if ex != null { append_unknown_attribute(out, ex) }

@@ -46,7 +46,7 @@ fn apply(f fn(Door) UInt, door Door) UInt {
 	return f(door)
 }
 
-fn give(var t Taker, door Door) UInt {
+fn give(var t &Taker, door Door) UInt {
 	return t.take(door)
 }
 

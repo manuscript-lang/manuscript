@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: the unmarked parameter was a borrow, so the common spelling hid the cheap case and `move` had to be written on every parameter that keeps its argument. A reader could not tell from `fn f(x T)` whether `x` survives the call.
-- Change: `x T` takes the argument (a move), `x &T` borrows it read-only, `var x T` changes it in place, `hold x &T` says the result keeps using it. Call sites are unchanged.
+- Change: `x T` takes the argument (a move), `x &T` borrows it read-only, `var x &T` changes it in place (Chinmay: "lets keep it explicit, var should also have a &"; `var x T` is an error), `hold x &T` says the result keeps using it. Call sites are unchanged.
 - Decision requested: none; this records the owner's direction and the edges the implementation had to choose.
 
 ## Rules
@@ -22,7 +22,7 @@
 7. Function types and interface operations carry the same marks: `fn(T) Int` takes, `fn(&T) Int` borrows. A function that only reads may stand in for one that takes; the reverse is an error, as before. Modes of plain types are normalised, so `fn(Int)` is `fn(move Int)`.
 
 ```
-fn archive(cart Cart, var history List[Cart]) Void { history.append(cart) }   // cart moves in
+fn archive(cart Cart, var history &List[Cart]) Void { history.append(cart) }   // cart moves in
 fn summary(cart &Cart) String { return cart.owner }                           // cart stays with the caller
 fn first(hold xs &List[Item]) &Item? { return xs.get(0) }                      // the result keeps using xs
 fn area(w, h Int) Int { return w * h }                                        // scalars copy: no &

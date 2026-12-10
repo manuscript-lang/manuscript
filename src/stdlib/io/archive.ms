@@ -494,7 +494,7 @@ fn var TarEntries.admit(path &String, directory Bool) Void! {
 
 // Splits the first `length` bytes off the buffer and unpacks them as one member into
 // `out`.
-fn var TarEntries.take(length UInt, var out List[ArchiveEntry]) Void! {
+fn var TarEntries.take(length UInt, var out &List[ArchiveEntry]) Void! {
 	var member = self.buffer.slice(0, length)?
 	self.buffer = self.buffer.slice(length, self.buffer.length())?
 
@@ -515,7 +515,7 @@ fn var TarEntries.take(length UInt, var out List[ArchiveEntry]) Void! {
 
 // Internal: emits the members the buffer holds completely. `ended` means no more
 // input will come.
-fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
+fn var TarEntries.drain(var out &List[ArchiveEntry], ended Bool) Void! {
 	while true {
 		if self.buffer.length() >= 512 and tar_is_zero(self.buffer.view(0, 512)) {
 			self.done = true
@@ -530,14 +530,14 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 	}
 }
 
-fn var TarEntries.step(value Bytes, var out List[ArchiveEntry]) Void! {
+fn var TarEntries.step(value Bytes, var out &List[ArchiveEntry]) Void! {
 	if self.done { return ok() }
 
 	self.buffer = self.buffer.concat(value)
 	return self.drain(out, false)
 }
 
-fn var TarEntries.finish(var out List[ArchiveEntry]) Void! {
+fn var TarEntries.finish(var out &List[ArchiveEntry]) Void! {
 	if self.done { return ok() }
 
 	self.drain(out, true)?

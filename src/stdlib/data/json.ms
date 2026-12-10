@@ -473,7 +473,7 @@ fn var JsonReading[T].advance(byte UInt8) T?! {
 	return ok(value)
 }
 
-fn var JsonReading[T].step(value Bytes, var out List[T]) Void! {
+fn var JsonReading[T].step(value Bytes, var out &List[T]) Void! {
 	if self.finished { return error(invalid_input()) }
 
 	failure := self.failure
@@ -490,7 +490,7 @@ fn var JsonReading[T].step(value Bytes, var out List[T]) Void! {
 	}
 }
 
-fn var JsonReading[T].finish(var out List[T]) Void! {
+fn var JsonReading[T].finish(var out &List[T]) Void! {
 	if self.finished { return error(invalid_input()) }
 
 	failure := self.failure

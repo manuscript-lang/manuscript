@@ -122,7 +122,7 @@ fn png_dimensions_ok(width, height UInt) Bool {
 
 // Reads the `IHDR` chunk into `info`.
 fn png_header_chunk(
-	var info PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?
+	var info &PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?
 ) Void! {
 	body := chunk.body
 	if info.have_header or chunk.length != 13 {
@@ -151,7 +151,7 @@ fn png_header_chunk(
 }
 
 // Takes the palette, transparency or pixel-data chunk into `info`.
-fn png_data_chunk(var info PngInfo, data &Bytes, chunk &Chunk) Void! {
+fn png_data_chunk(var info &PngInfo, data &Bytes, chunk &Chunk) Void! {
 	if chunk.kind == CHUNK_PLTE {
 		if (
 			info.idat_seen or chunk.length % 3 != 0 or chunk.length == 0
@@ -180,7 +180,7 @@ fn png_data_chunk(var info PngInfo, data &Bytes, chunk &Chunk) Void! {
 }
 
 // Takes one chunk into `info`; an unknown critical chunk is unsupported.
-fn png_apply(var info PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?) Void! {
+fn png_apply(var info &PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?) Void! {
 	kind := chunk.kind
 	if kind == CHUNK_IHDR { return png_header_chunk(info, data, chunk, max_pixels) }
 	if kind == CHUNK_PLTE or kind == CHUNK_TRNS or kind == CHUNK_IDAT {
@@ -196,7 +196,7 @@ fn png_apply(var info PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?) Void
 
 // Reads the chunk at `at`, checks its frame and checksum, applies it, and returns where
 // the next chunk starts.
-fn png_chunk_step(var info PngInfo, data &Bytes, at UInt, max_pixels UInt?) UInt! {
+fn png_chunk_step(var info &PngInfo, data &Bytes, at UInt, max_pixels UInt?) UInt! {
 	if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
 
 	length := be32(data, at)
@@ -313,7 +313,7 @@ fn png_sample(cur &List[UInt], px, depth UInt) UInt {
 }
 
 // Writes the palette entry `v` (and its alpha) at `out`.
-fn png_indexed_pixel(info &PngInfo, v, out UInt, var pixels List[UInt8]) Void! {
+fn png_indexed_pixel(info &PngInfo, v, out UInt, var pixels &List[UInt8]) Void! {
 	if v * 3 + 2 >= info.palette.length() {
 		return error(bad(f"PNG palette index {v} out of range"))
 	}
@@ -329,7 +329,7 @@ fn png_indexed_pixel(info &PngInfo, v, out UInt, var pixels List[UInt8]) Void! {
 }
 
 // Writes the gray sample `v` (and the alpha a `tRNS` color key gives) at `out`.
-fn png_gray_pixel(info &PngInfo, v, out UInt, var pixels List[UInt8]) Void {
+fn png_gray_pixel(info &PngInfo, v, out UInt, var pixels &List[UInt8]) Void {
 	top := depth_top(info.depth)
 	pixels[out] = byte_up(
 		if info.depth == 16 { v / 256 } else if info.depth == 8 { v } else { v * 255 / top }
@@ -346,7 +346,7 @@ fn png_gray_pixel(info &PngInfo, v, out UInt, var pixels List[UInt8]) Void {
 
 // Writes a gray+alpha, RGB or RGBA pixel, taking the high byte of 16-bit samples.
 fn png_color_pixel(
-	info &PngInfo, cur &List[UInt], px, out UInt, var pixels List[UInt8]
+	info &PngInfo, cur &List[UInt], px, out UInt, var pixels &List[UInt8]
 ) Void {
 	samples := png_channels(info.color)
 	width_bytes := info.depth / 8
@@ -379,7 +379,7 @@ fn png_keyed_out(info &PngInfo, cur &List[UInt], px UInt) Bool {
 
 // Writes pixel `px` of the unfiltered row `cur` at `out`.
 fn png_pixel(
-	info &PngInfo, cur &List[UInt], px, out UInt, var pixels List[UInt8]
+	info &PngInfo, cur &List[UInt], px, out UInt, var pixels &List[UInt8]
 ) Void! {
 	if info.color == 3 {
 		return png_indexed_pixel(info, png_sample(cur, px, info.depth), out, pixels)
@@ -464,14 +464,14 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Raster! {
 	return ok(Raster(info.width, info.height, m, out.take_pixels()))
 }
 
-fn put_be32(var out BytesBuilder, value UInt) Void {
+fn put_be32(var out &BytesBuilder, value UInt) Void {
 	out.append(byte_up((value >>> 24) & 255))
 	out.append(byte_up((value >>> 16) & 255))
 	out.append(byte_up((value >>> 8) & 255))
 	out.append(byte_up(value & 255))
 }
 
-fn png_chunk(var out BytesBuilder, kind &String, body &Bytes) Void {
+fn png_chunk(var out &BytesBuilder, kind &String, body &Bytes) Void {
 	put_be32(out, body.length())
 
 	tag := kind.to_bytes()
@@ -487,7 +487,7 @@ fn residual_cost(residual UInt) UInt {
 
 // Appends the row filtered with type `filter` to `out` and returns the sum of its
 // residuals' costs. The first `step` bytes have no left neighbour.
-fn filter_with(row, prev &List[UInt], step, filter UInt, var out List[UInt]) UInt {
+fn filter_with(row, prev &List[UInt], step, filter UInt, var out &List[UInt]) UInt {
 	var cost UInt = 0
 
 	for i in 0..row.length() {

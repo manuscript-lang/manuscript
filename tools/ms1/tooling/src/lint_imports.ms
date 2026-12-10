@@ -46,7 +46,7 @@ fn word(bs &Bytes, tokens &TokenList, i Int) String {
 
 // Parses one clause `a, b as c from "path"` starting at token `at`; returns the index
 // after it.
-fn parse_clause(bs &Bytes, tokens &TokenList, at Int, var clauses List[Clause]) Int {
+fn parse_clause(bs &Bytes, tokens &TokenList, at Int, var clauses &List[Clause]) Int {
 	var i = at
 	var bindings = List[Binding]()
 	n := tokens.kinds.length()

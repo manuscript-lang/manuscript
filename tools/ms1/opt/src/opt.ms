@@ -26,7 +26,7 @@ type IndexedFunc {
 	func MirFunc
 }
 
-fn optimize_func_in_place(var f MirFunc, enums &List[MirEnum], uw &Unwind) Void {
+fn optimize_func_in_place(var f &MirFunc, enums &List[MirEnum], uw &Unwind) Void {
 	forward_fold(f, enums)
 
 	if dead_code_sweep(f) {
@@ -56,7 +56,7 @@ fn optimize_batch(
 
 // The one rewrite that also runs without the optimizer, so a string built in a loop is
 // linear in every build.
-export fn grow_module_strings(var mir MirModule) Void {
+export fn grow_module_strings(var mir &MirModule) Void {
 	for idx in 0..mir.funcs.length() {
 		if mir.funcs[idx].is_extern or mir.funcs[idx].blocks.is_empty() { continue }
 
@@ -69,7 +69,7 @@ export fn grow_module_strings(var mir MirModule) Void {
 // per-function passes and inlining. If a worker fails and an error is returned, `mir`
 // is left in an indeterminate state and must be discarded by the caller.
 export fn optimize_mir_in_place(
-	var mir MirModule, max_workers Int = OPT_MAX_WORKERS
+	var mir &MirModule, max_workers Int = OPT_MAX_WORKERS
 ) Void! {
 	prune_dead_funcs(mir)
 

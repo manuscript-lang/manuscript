@@ -135,7 +135,7 @@ fn is_data_decl(tag UInt8) Bool {
 export fn fact_key(file, kind, name &String) String => f"{file}#{kind}#{name}"
 
 // The names a written type mentions, in the order it spells them.
-fn type_names(file &GuideFile, node UInt32, var out List[String]) Void {
+fn type_names(file &GuideFile, node UInt32, var out &List[String]) Void {
 	if node == AST_NONE { return }
 
 	ast := file.ast
@@ -482,7 +482,7 @@ fn callable_key(parsed &Parsed, decl UInt32) String {
 	return fact_key(parsed.path, "method", f"{name_of(ast, recv_of(ast, decl))}.{name}")
 }
 
-fn attach_refs(files &List[Parsed], var facts List[MapFact]) Void {
+fn attach_refs(files &List[Parsed], var facts &List[MapFact]) Void {
 	var known = Set[String]()
 	for f in facts {
 		known.add(f.key.clone())

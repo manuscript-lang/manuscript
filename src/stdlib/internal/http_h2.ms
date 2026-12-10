@@ -218,12 +218,14 @@ type H2Fields {
 	names, values List[Bytes]
 }
 
-fn add_field(var fields H2Fields, name &String, value Bytes) Void {
+fn add_field(var fields &H2Fields, name &String, value Bytes) Void {
 	fields.names.append(name.to_bytes())
 	fields.values.append(value)
 }
 
-fn add_group(var fields H2Fields, hold hdrs &HeaderStore, hold bv &Bytes, g UInt) Void {
+fn add_group(
+	var fields &H2Fields, hold hdrs &HeaderStore, hold bv &Bytes, g UInt
+) Void {
 	gb := g * 4
 	lname := lower_bytes_copy(bv, hdrs.groups[gb], hdrs.groups[gb + 1])
 	vfirst := hdrs.groups[gb + 2]
@@ -270,7 +272,7 @@ fn head_fields(hold hdrs &HeaderStore, head &H2Head) H2Fields {
 }
 
 // Points each nghttp2 name and value at the field bytes; empty ones point at `dummy`.
-fn fill_nva(var nva CMemory[NgNv], hold fields &H2Fields, dummy ConstPtr[UInt8]) Void {
+fn fill_nva(var nva &CMemory[NgNv], hold fields &H2Fields, dummy ConstPtr[UInt8]) Void {
 	var j UInt = 0
 
 	while j < fields.names.length() {

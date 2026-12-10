@@ -291,7 +291,7 @@ export fn re_capture_all_spans(
 
 // The slots of every match, led by the slot-pair count, within `budget`.
 fn collect_spans(
-	re &Regex, data Ptr[Void], raw &Bytes, pair_count UInt, var budget SpanBudget
+	re &Regex, data Ptr[Void], raw &Bytes, pair_count UInt, var budget &SpanBudget
 ) List[UInt]! {
 	var slots = zeros(pair_count * 2)
 	var out List[UInt] = []

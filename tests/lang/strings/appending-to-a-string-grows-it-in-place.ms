@@ -3,7 +3,7 @@
 // `s += piece` and `s = s + piece` grow `s` in place when the old string dies: a long loop is
 // linear, and the result is what the copy would give, including a piece that views `s`
 // itself, a piece computed from `s`, a branch that appends, and a `var` parameter.
-fn gen(depth Int, var x Int, var out String) Void {
+fn gen(depth Int, var x &Int, var out &String) Void {
 	if depth == 0 {
 		x = x * 31 % 1009
 		out += f"{x}"
@@ -17,7 +17,7 @@ fn gen(depth Int, var x Int, var out String) Void {
 	out += ")"
 }
 
-fn pad(var s String, n Int) Void {
+fn pad(var s &String, n Int) Void {
 	for i in 0..n {
 		s += "-"
 	}

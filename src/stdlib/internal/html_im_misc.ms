@@ -97,20 +97,20 @@ TEMPLATE_HEAD_TAGS := [
 TEMPLATE_TABLE_TAGS := [A_CAPTION, A_COLGROUP, A_TBODY, A_TFOOT, A_THEAD]
 
 // Inserts an option or optgroup, closing the option or group it follows.
-fn select_open_option(var p Parser, a Int) Void {
+fn select_open_option(var p &Parser, a Int) Void {
 	if top_atom(p) == A_OPTION { void oe_pop(p) }
 	if a == A_OPTGROUP and top_atom(p) == A_OPTGROUP { void oe_pop(p) }
 	add_element(p)
 }
 
 // Closes the select when one is in select scope.
-fn select_close(var p Parser) Bool {
+fn select_close(var p &Parser) Bool {
 	if pop_until(p, SCOPE_SELECT, A_SELECT, -1, -1) { reset_insertion_mode(p) }
 	return true
 }
 
 // A form control ends an open select first, and is otherwise dropped.
-fn select_form_control(var p Parser) Bool {
+fn select_form_control(var p &Parser) Bool {
 	if element_in_scope(p, SCOPE_SELECT, A_SELECT, -1, -1) {
 		return imply(p, T_END, A_SELECT)
 	}
@@ -120,7 +120,7 @@ fn select_form_control(var p Parser) Bool {
 }
 
 // A start tag in a select.
-fn select_start(var p Parser) Bool {
+fn select_start(var p &Parser) Bool {
 	a := p.tok_atom
 	if a == A_HTML { return in_body_im(p) }
 
@@ -138,14 +138,14 @@ fn select_start(var p Parser) Bool {
 }
 
 // An optgroup end tag closes the group, and the option inside it.
-fn select_end_optgroup(var p Parser) Void {
+fn select_end_optgroup(var p &Parser) Void {
 	var i = p.oe.length() - 1
 	if p.atom[p.oe[i]] == A_OPTION { i -= 1 }
 	if p.atom[p.oe[i]] == A_OPTGROUP { oe_truncate(p, i) }
 }
 
 // An end tag in a select.
-fn select_end(var p Parser) Bool {
+fn select_end(var p &Parser) Bool {
 	a := p.tok_atom
 
 	if a == A_OPTION {
@@ -160,7 +160,7 @@ fn select_end(var p Parser) Bool {
 	return true
 }
 
-export fn in_select_im(var p Parser) Bool {
+export fn in_select_im(var p &Parser) Bool {
 	ty := p.tok_ty
 
 	if ty == T_TEXT {
@@ -182,7 +182,7 @@ export fn in_select_im(var p Parser) Bool {
 }
 
 // Pops the open elements up to and including the nearest select.
-fn pop_to_select(var p Parser) Void {
+fn pop_to_select(var p &Parser) Void {
 	var i = p.oe.length()
 
 	while i > 0 {
@@ -196,7 +196,7 @@ fn pop_to_select(var p Parser) Void {
 }
 
 // A table part inside a select closes it and runs again in the reset mode.
-fn select_table_part(var p Parser) Bool {
+fn select_table_part(var p &Parser) Bool {
 	if p.tok_ty == T_END and not element_in_scope(p, SCOPE_TABLE, p.tok_atom, -1, -1) {
 		return true
 	}
@@ -206,7 +206,7 @@ fn select_table_part(var p Parser) Bool {
 	return false
 }
 
-export fn in_select_in_table_im(var p Parser) Bool {
+export fn in_select_in_table_im(var p &Parser) Bool {
 	is_tag := p.tok_ty == T_START or p.tok_ty == T_END
 	if is_tag and atom_in(SELECT_TABLE_PARTS, p.tok_atom) {
 		return select_table_part(p)
@@ -226,7 +226,7 @@ fn template_mode(a Int) Int {
 }
 
 // A start tag in a template.
-fn template_start(var p Parser) Bool {
+fn template_start(var p &Parser) Bool {
 	a := p.tok_atom
 	if atom_in(TEMPLATE_HEAD_TAGS, a) { return in_head_im(p) }
 
@@ -235,7 +235,7 @@ fn template_start(var p Parser) Bool {
 }
 
 // Pops the open elements up to and including the nearest HTML template.
-fn pop_to_template(var p Parser) Void {
+fn pop_to_template(var p &Parser) Void {
 	var i = p.oe.length()
 
 	while i > 0 {
@@ -251,7 +251,7 @@ fn pop_to_template(var p Parser) Void {
 }
 
 // End of input in a template: close it, if open, and reprocess in the reset mode.
-fn template_eof(var p Parser) Bool {
+fn template_eof(var p &Parser) Bool {
 	if not oe_contains(p, A_TEMPLATE) { return true }
 
 	generate_implied_end_tags(p, -1)
@@ -262,7 +262,7 @@ fn template_eof(var p Parser) Bool {
 	return false
 }
 
-export fn in_template_im(var p Parser) Bool {
+export fn in_template_im(var p &Parser) Bool {
 	ty := p.tok_ty
 	if ty == T_TEXT or ty == T_COMMENT or ty == T_DOCTYPE { return in_body_im(p) }
 	if ty == T_START { return template_start(p) }
@@ -277,7 +277,7 @@ export fn in_template_im(var p Parser) Bool {
 	return false
 }
 
-export fn after_body_im(var p Parser) Bool {
+export fn after_body_im(var p &Parser) Bool {
 	if p.tok_ty == T_ERROR { return true }
 
 	if p.tok_ty == T_TEXT {
@@ -300,7 +300,7 @@ export fn after_body_im(var p Parser) Bool {
 }
 
 // A start tag in a frameset.
-fn frameset_start(var p Parser) Bool {
+fn frameset_start(var p &Parser) Bool {
 	a := p.tok_atom
 	if a == A_HTML { return in_body_im(p) }
 
@@ -318,7 +318,7 @@ fn frameset_start(var p Parser) Bool {
 }
 
 // A frameset end tag pops it, unless it is the root, and may finish the frameset.
-fn frameset_end(var p Parser) Bool {
+fn frameset_end(var p &Parser) Bool {
 	if p.tok_atom != A_FRAMESET or oe_top_atom(p) == A_HTML { return true }
 
 	void oe_pop(p)
@@ -326,7 +326,7 @@ fn frameset_end(var p Parser) Bool {
 	return true
 }
 
-export fn in_frameset_im(var p Parser) Bool {
+export fn in_frameset_im(var p &Parser) Bool {
 	ty := p.tok_ty
 
 	if ty == T_COMMENT {
@@ -343,7 +343,7 @@ export fn in_frameset_im(var p Parser) Bool {
 	return true
 }
 
-export fn after_frameset_im(var p Parser) Bool {
+export fn after_frameset_im(var p &Parser) Bool {
 	if p.tok_ty == T_COMMENT {
 		add_comment(p)
 	} else if p.tok_ty == T_TEXT {
@@ -360,7 +360,7 @@ export fn after_frameset_im(var p Parser) Bool {
 	return true
 }
 
-export fn after_after_body_im(var p Parser) Bool {
+export fn after_after_body_im(var p &Parser) Bool {
 	if p.tok_ty == T_ERROR { return true }
 
 	if p.tok_ty == T_TEXT {
@@ -378,7 +378,7 @@ export fn after_after_body_im(var p Parser) Bool {
 	return false
 }
 
-export fn after_after_frameset_im(var p Parser) Bool {
+export fn after_after_frameset_im(var p &Parser) Bool {
 	if p.tok_ty == T_COMMENT {
 		append_doc_comment(p)
 	} else if p.tok_ty == T_TEXT {

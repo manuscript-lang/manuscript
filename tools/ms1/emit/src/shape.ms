@@ -242,7 +242,7 @@ export fn ctx_tree_ctor_sym(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 // `@.json_tree_ctor.N` (or canonical `@ms_jtc_<hash>` in multi-CGU): moves the payload
 // the runtime parsed into the case `kind` of the value at `out`.
 export fn tree_ctor_ir(
-	module &MirModule, ty UInt32, ctx &EmitCtx, var lines List[String]
+	module &MirModule, ty UInt32, ctx &EmitCtx, var lines &List[String]
 ) Void {
 	ei := (ty - MIR_TY_ENUM_BASE).to_int()
 	en := module.enums[ei]
@@ -369,8 +369,8 @@ fn bytes_literal(bytes &List[Int]) String {
 // the table. In multi-CGU mode, emits with external linkage under `ctx_shape_sym` and
 // uses canonical `ctx_type_desc_sym` for all descriptors.
 export fn shape_table_ir_ctx(
-	ctx &EmitCtx, module &MirModule, ty UInt32, var opts Map[UInt32, Layout],
-	var ctors Map[UInt32, Bool], var wrappers Set[String], var lines List[String]
+	ctx &EmitCtx, module &MirModule, ty UInt32, var opts &Map[UInt32, Layout],
+	var ctors &Map[UInt32, Bool], var wrappers &Set[String], var lines &List[String]
 ) Void {
 	var b = ShapeBuild()
 	root := shape_of(module, b, ty)
@@ -486,8 +486,8 @@ export fn shape_table_ir_ctx(
 }
 
 export fn shape_table_ir(
-	module &MirModule, ty UInt32, var opts Map[UInt32, Layout],
-	var ctors Map[UInt32, Bool], var lines List[String]
+	module &MirModule, ty UInt32, var opts &Map[UInt32, Layout],
+	var ctors &Map[UInt32, Bool], var lines &List[String]
 ) Void {
 	var wrappers = Set[String]()
 	shape_table_ir_ctx(emit_ctx_single(), module, ty, opts, ctors, wrappers, lines)

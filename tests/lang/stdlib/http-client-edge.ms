@@ -31,7 +31,7 @@ fn build_headers(pairs &List[List[String]]) HttpHeaders! {
 	return ok(h)
 }
 
-fn redirect_handler(var exchange HttpExchange) Void! {
+fn redirect_handler(var exchange &HttpExchange) Void! {
 	p := exchange.path()
 
 	if p == "/301" {
@@ -161,7 +161,7 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 	target_srv := expect_ok(serve("127.0.0.1:0", redirect_handler))?
 	target_base := f"http://{target_srv.address()}"
 
-	fn cross_handler(var exchange HttpExchange) Void! {
+	fn cross_handler(var exchange &HttpExchange) Void! {
 		h := build_headers([["Location", f"{target_base}/echo"]])?
 		return exchange.send(302, h, "".to_bytes())
 	}
@@ -194,7 +194,7 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 }
 
 // ms: allow_effect std.clock.read
-fn raw_reply_once(var listener Listener, raw Bytes) Void! {
+fn raw_reply_once(var listener &Listener, raw Bytes) Void! {
 	var conn = listener.accept(5.seconds()).wait()?
 	void recv(conn, 2.seconds())?
 	conn.output.write(raw)?

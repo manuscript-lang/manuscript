@@ -59,7 +59,7 @@ test "a response over the limit fails its request and the server answers the nex
 	}
 }
 
-fn hanging(var exchange HttpExchange) Void! {
+fn hanging(var exchange &HttpExchange) Void! {
 	sleep(30.seconds()).wait()?
 }
 
@@ -93,7 +93,7 @@ fn fault_or_ok(request &HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
 }
 
-fn read_until(var client Connection, marker &String) String! {
+fn read_until(var client &Connection, marker &String) String! {
 	var text = ""
 
 	while not text.contains(marker) {

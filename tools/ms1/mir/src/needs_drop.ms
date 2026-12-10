@@ -73,7 +73,7 @@ fn enum_owns(module &MirModule, structs, enums &List[Bool], ei Int) Bool {
 
 // Fills `owns_structs` and `owns_enums`. Answers only turn from false to true, so the
 // loop stops after at most one round per type and usually after two.
-export fn mark_owners(var module MirModule) Void {
+export fn mark_owners(var module &MirModule) Void {
 	var structs = (0..module.structs.length()).map(i => false)
 	var enums = (0..module.enums.length()).map(i => false)
 	var changed = true
@@ -136,7 +136,7 @@ export fn enum_needs_drop(module &MirModule, ei Int) Bool {
 	return type_needs_drop(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
 }
 
-fn push_type_children(module &MirModule, ty UInt32, var work List[UInt32]) Void {
+fn push_type_children(module &MirModule, ty UInt32, var work &List[UInt32]) Void {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 

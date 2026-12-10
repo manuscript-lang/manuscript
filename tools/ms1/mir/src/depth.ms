@@ -61,7 +61,7 @@ fn id32(n Int) UInt32 => n.to_uint32() or 0
 fn has_body(f &MirFunc) Bool => not f.is_extern and not f.blocks.is_empty()
 
 // The next function `f` calls directly from `cur` on, or -1 when there is none.
-fn next_callee(f &MirFunc, var cur Cursor) Int {
+fn next_callee(f &MirFunc, var cur &Cursor) Int {
 	while cur.block < f.blocks.length() {
 		insts := f.blocks[cur.block].insts
 
@@ -171,7 +171,7 @@ fn recursive_funcs(funcs &List[MirFunc]) List[Bool] {
 // The record the shim of `f` fills: its parameters, then its result. Records with the
 // same field types and var flags are shared, so a program makes one per signature, not
 // one per function.
-fn frame_struct(var mod MirModule, f &MirFunc, var made Map[String, UInt32]) UInt32 {
+fn frame_struct(var mod &MirModule, f &MirFunc, var made &Map[String, UInt32]) UInt32 {
 	var key = f"{f.ret_type}"
 	var types = List[UInt32]()
 	var ptrs = List[Bool]()
@@ -249,7 +249,7 @@ fn make_shim(f &MirFunc, fid Int, frame UInt32) MirFunc {
 // Makes room for a new entry block: every block moves up one place, so the old entry is
 // block 1 and every jump to a block still reaches the same code. Backends emit blocks
 // in order, so the old entry must stay ahead of the blocks it leads to.
-fn shift_blocks(var f MirFunc) Void {
+fn shift_blocks(var f &MirFunc) Void {
 	var shifted = [MirBlock([], MIR_NONE)]
 
 	for blk in f.blocks {
@@ -288,7 +288,7 @@ fn first_body_span(f &MirFunc) Span {
 
 // Puts the check first in `f`: the new block 0 asks `stack.low` and either runs the old
 // entry, now block 1, or the cold grow path, which runs `shim` on a new segment.
-fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, body_span Span) Void {
+fn add_check(var f &MirFunc, shim_id, frame, headroom UInt32, body_span Span) Void {
 	argc := f.param_count.to_int()
 	shift_blocks(f)
 
@@ -338,7 +338,7 @@ fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, body_span Span) Voi
 
 // `f` becomes the check and the grow path; its code is the new function `<name>.body`, which
 // the check calls when the stack has room. Returns the stub.
-fn split_body(var mod MirModule, f &MirFunc) MirFunc {
+fn split_body(var mod &MirModule, f &MirFunc) MirFunc {
 	var body = f.clone()
 	body.name = f"{f.name}.body"
 	body.exported = false
@@ -376,7 +376,7 @@ fn split_body(var mod MirModule, f &MirFunc) MirFunc {
 
 // Adds the stack check to every function that can recurse, and to every function with a
 // large frame. Returns whether any function changed.
-export fn insert_stack_checks(var mod MirModule) Bool {
+export fn insert_stack_checks(var mod &MirModule) Bool {
 	recursive := recursive_funcs(mod.funcs)
 	var made = Map[String, UInt32]()
 	count := mod.funcs.length()

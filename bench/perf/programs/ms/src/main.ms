@@ -23,7 +23,7 @@ enum Shape {
 	Tri(b Int)
 }
 
-fn got_line(var input ReadStream[String]) Bool {
+fn got_line(var input &ReadStream[String]) Bool {
 	if line := input.next() { return line != null }
 	return false
 }

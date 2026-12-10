@@ -92,7 +92,7 @@ export type Route {
 	// first, as positions in `Router.groups`.
 	around List[UInt]
 	// Runs when the route matches, with the values the pattern captured.
-	handler fn(var HttpExchange, &RouteParams) Void!
+	handler fn(var &HttpExchange, &RouteParams) Void!
 }
 
 // Routes requests by method and path and wraps them in middleware.
@@ -105,10 +105,10 @@ export type Router {
 	// Registered routes in registration order.
 	routes List[Route] = []
 	// Middleware in the order it wraps requests: the first one added runs outermost.
-	middleware List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!] = []
+	middleware List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!] = []
 	// The middleware of each mounted router, in mount order; a route names the groups
 	// around it.
-	groups List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]] = []
+	groups List[List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!]] = []
 }
 
 // Registers `handler` for `method` and `pattern`. A route also answers HEAD when
@@ -117,7 +117,7 @@ export type Router {
 fn var Router.route(
 	method &HttpMethod,
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	segments := parse_pattern(pattern.clone())?
 	return insert(
@@ -133,7 +133,7 @@ fn var Router.route(
 // `route(HttpMethod.Get, pattern, handler)`.
 fn var Router.get(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Get, pattern, handler)
 }
@@ -142,7 +142,7 @@ fn var Router.get(
 // `route(HttpMethod.Head, pattern, handler)`.
 fn var Router.head(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Head, pattern, handler)
 }
@@ -151,7 +151,7 @@ fn var Router.head(
 // `route(HttpMethod.Post, pattern, handler)`.
 fn var Router.post(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Post, pattern, handler)
 }
@@ -160,7 +160,7 @@ fn var Router.post(
 // `route(HttpMethod.Put, pattern, handler)`.
 fn var Router.put(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Put, pattern, handler)
 }
@@ -169,7 +169,7 @@ fn var Router.put(
 // `route(HttpMethod.Patch, pattern, handler)`.
 fn var Router.patch(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Patch, pattern, handler)
 }
@@ -178,7 +178,7 @@ fn var Router.patch(
 // `route(HttpMethod.Delete, pattern, handler)`.
 fn var Router.delete(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Delete, pattern, handler)
 }
@@ -187,7 +187,7 @@ fn var Router.delete(
 // `route(HttpMethod.Options, pattern, handler)`.
 fn var Router.options(
 	pattern &String,
-	move handler fn(var HttpExchange, &RouteParams) Void!
+	move handler fn(var &HttpExchange, &RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Options, pattern, handler)
 }
@@ -226,7 +226,7 @@ fn var Router.mount(prefix &String, routes Router) Void! {
 // the exchange it is given, so a middleware can pass on a wrapped one (see
 // `request_id` and `access_log`).
 fn var Router.use(
-	move middleware fn(var HttpExchange, fn(var HttpExchange) Void!) Void!
+	move middleware fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!
 ) Void {
 	self.middleware.append(middleware)
 }
@@ -235,8 +235,8 @@ fn var Router.use(
 // first. Unmatched paths answer 404. A path matched only under other methods answers
 // 405 with `Allow`, and OPTIONS on a known path answers 204 with `Allow`. `OPTIONS *`
 // answers 204 with the `Allow` of every registered method.
-fn move Router.handler() fn(var HttpExchange) Void! {
-	return fn(var exchange HttpExchange) => dispatch(
+fn move Router.handler() fn(var &HttpExchange) Void! {
+	return fn(var exchange &HttpExchange) => dispatch(
 		self.routes, self.middleware, self.groups, exchange
 	)
 }
@@ -261,7 +261,7 @@ fn Router.call(request &HttpRequest) HttpResponse! {
 }
 
 // Adds a route unless one with the same method and shape exists.
-fn insert(var routes List[Route], route &Route) Void! {
+fn insert(var routes &List[Route], route &Route) Void! {
 	shape := shape_of(route.segments)
 	for existing in routes {
 		if existing.method == route.method and shape_of(existing.segments) == shape {
@@ -279,7 +279,7 @@ fn insert(var routes List[Route], route &Route) Void! {
 
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted
 // router's middleware group `own` outermost, and its own groups moved up by `offset`.
-fn remount(var route Route, base &String, own, offset UInt) Void! {
+fn remount(var route &Route, base &String, own, offset UInt) Void! {
 	tail := if route.pattern == "/" { "" } else { route.pattern.clone() }
 	pattern := if not (base + tail).is_empty() { base + tail } else { "/" }
 	route.segments = parse_pattern(pattern.clone())?
@@ -294,7 +294,7 @@ fn remount(var route Route, base &String, own, offset UInt) Void! {
 
 // Empties `from` into a new list, last element first; popping the result walks `from`
 // in order.
-fn drain[T](var from List[T]) List[T] {
+fn drain[T](var from &List[T]) List[T] {
 	var stack List[T] = []
 	while not from.is_empty() {
 		stack.append(from.pop() or panic("called get() on null"))
@@ -303,7 +303,7 @@ fn drain[T](var from List[T]) List[T] {
 }
 
 // Empties `from` into a new list in the same order.
-fn in_order[T](var from List[T]) List[T] {
+fn in_order[T](var from &List[T]) List[T] {
 	var stack = drain(from)
 	return drain(stack)
 }
@@ -476,7 +476,7 @@ fn take_rest(segment &Segment) Bool {
 }
 
 // Whether `segment` matches `part`; a parameter adds the text to `values`.
-fn accepts(segment &Segment, part &String, var values List[String]) Bool {
+fn accepts(segment &Segment, part &String, var values &List[String]) Bool {
 	match segment {
 		Literal(text) => return text == part
 		Param(_) => {
@@ -503,9 +503,9 @@ type Target {
 // nothing.
 fn dispatch(
 	routes &List[Route],
-	middleware &List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
-	groups &List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
-	var exchange HttpExchange,
+	middleware &List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!],
+	groups &List[List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!]],
+	var exchange &HttpExchange,
 ) Void! {
 	method := exchange.method().to_string()
 	found := if exchange.path().starts_with("/") {
@@ -523,38 +523,38 @@ fn dispatch(
 		middleware,
 		0,
 		exchange,
-		fn(var last HttpExchange) => finish(routes, groups, target, last)
+		fn(var last &HttpExchange) => finish(routes, groups, target, last)
 	)
 }
 
 // Runs `middleware` from `at` on, then `last`.
 fn chain(
-	middleware &List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!],
+	middleware &List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!],
 	at UInt,
-	var exchange HttpExchange,
-	last fn(var HttpExchange) Void!
+	var exchange &HttpExchange,
+	last fn(var &HttpExchange) Void!
 ) Void! {
 	if at >= middleware.length() { return last(exchange) }
 	return middleware[at](
 		exchange,
-		fn(var next HttpExchange) => chain(middleware, at + 1, next, last)
+		fn(var next &HttpExchange) => chain(middleware, at + 1, next, last)
 	)
 }
 
 // Runs the middleware groups `around` from `at` on, then `last`.
 fn chain_groups(
-	groups &List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
+	groups &List[List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!]],
 	around &List[UInt],
 	at UInt,
-	var exchange HttpExchange,
-	last fn(var HttpExchange) Void!
+	var exchange &HttpExchange,
+	last fn(var &HttpExchange) Void!
 ) Void! {
 	if at >= around.length() { return last(exchange) }
 	return chain(
 		groups[around[at]],
 		0,
 		exchange,
-		fn(var next HttpExchange) => chain_groups(
+		fn(var next &HttpExchange) => chain_groups(
 			groups, around, at + 1, next, last
 		)
 	)
@@ -563,9 +563,9 @@ fn chain_groups(
 // Runs the matched route, or answers 404, 405 or the OPTIONS listing.
 fn finish(
 	routes &List[Route],
-	groups &List[List[fn(var HttpExchange, fn(var HttpExchange) Void!) Void!]],
+	groups &List[List[fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void!]],
 	target &Target,
-	var exchange HttpExchange,
+	var exchange &HttpExchange,
 ) Void! {
 	method := target.method
 	found := target.found
@@ -578,7 +578,7 @@ fn finish(
 			route.around,
 			0,
 			exchange,
-			fn(var last HttpExchange) => route.handler(last, found.params)
+			fn(var last &HttpExchange) => route.handler(last, found.params)
 		)
 	}
 
@@ -607,7 +607,7 @@ fn allow_text(methods &List[String]) String {
 // Replaces `exchange` with one whose `headers()` reports `request` and everything else
 // passes through. Middleware uses it to hand later layers changed request headers,
 // since a received header set is a copy.
-export fn with_request_headers(var exchange HttpExchange, request HttpHeaders) Void {
+export fn with_request_headers(var exchange &HttpExchange, request HttpHeaders) Void {
 	exchange = new_tap(exchange, headers(), request)
 }
 
@@ -615,14 +615,14 @@ export fn with_request_headers(var exchange HttpExchange, request HttpHeaders) V
 // is 1 to 128 visible ASCII characters (no spaces), otherwise a new UUID. The id is set
 // on the request headers the wrapped exchange reports, where handlers and later
 // middleware read it, and added to the response as `X-Request-Id`.
-export fn request_id() fn(var HttpExchange, fn(var HttpExchange) Void!) Void! {
+export fn request_id() fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void! {
 	return fn(
-		var exchange HttpExchange,
-		next fn(var HttpExchange) Void!
+		var exchange &HttpExchange,
+		next fn(var &HttpExchange) Void!
 	) => with_request_id(exchange, next)
 }
 
-fn with_request_id(var exchange HttpExchange, next fn(var HttpExchange) Void!) Void! {
+fn with_request_id(var exchange &HttpExchange, next fn(var &HttpExchange) Void!) Void! {
 	var request = exchange.headers()
 	var id = request.get("X-Request-Id") or ""
 
@@ -672,17 +672,17 @@ type AccessEntry {
 // fails before sending as 500. A logging failure never fails the request.
 export fn access_log(
 	logger Logger
-) fn(var HttpExchange, fn(var HttpExchange) Void!) Void! {
+) fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void! {
 	return fn(
-		var exchange HttpExchange,
-		next fn(var HttpExchange) Void!
+		var exchange &HttpExchange,
+		next fn(var &HttpExchange) Void!
 	) => with_access_log(logger, exchange, next)
 }
 
 fn with_access_log(
 	logger &Logger,
-	var exchange HttpExchange,
-	next fn(var HttpExchange) Void!
+	var exchange &HttpExchange,
+	next fn(var &HttpExchange) Void!
 ) Void! {
 	started := monotonic()
 	method := exchange.method().to_string()

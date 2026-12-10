@@ -17,7 +17,7 @@ fn bad_message(text &String) String {
 	return f"unknown or incomplete `// ms:` directive `{text}`; use `// ms: allow_effect <pattern>` or `// ms: effect <name>`"
 }
 
-fn record_bad(found &Directives, var findings List[LintFinding]) Void {
+fn record_bad(found &Directives, var findings &List[LintFinding]) Void {
 	for bad in found.bad {
 		findings.append(lint_finding("MSL136", bad.offset, bad_message(bad.text)))
 	}
@@ -26,7 +26,7 @@ fn record_bad(found &Directives, var findings List[LintFinding]) Void {
 // The issues of the directives above the declaration at `offset` and, for the first
 // declaration only, of the file header.
 fn declaration_issues(
-	lines &SourceLines, offset UInt32, first Bool, var findings List[LintFinding]
+	lines &SourceLines, offset UInt32, first Bool, var findings &List[LintFinding]
 ) Void {
 	if first { record_bad(directives_header(lines), findings) }
 

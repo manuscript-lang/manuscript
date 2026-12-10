@@ -202,7 +202,7 @@ fn var Poly.tag(key &Bytes) Bytes {
 	return out.build()
 }
 
-fn pad16(var out BytesBuilder, length UInt) Void {
+fn pad16(var out &BytesBuilder, length UInt) Void {
 	for index in length % 16..MAC_BLOCK {
 		if length % 16 != 0 {
 			out.append(0)
@@ -210,7 +210,7 @@ fn pad16(var out BytesBuilder, length UInt) Void {
 	}
 }
 
-fn put_le64(var out BytesBuilder, value UInt) Void {
+fn put_le64(var out &BytesBuilder, value UInt) Void {
 	for offset in 0..LENGTH_BYTES {
 		out.append(((value >>> byte_shift(offset)) & 255).to_uint8() or 0)
 	}
@@ -284,7 +284,7 @@ fn le32(data &Bytes, at UInt) Int {
 	return value
 }
 
-fn quarter(var state List[Int], a, b, c, d UInt) Void {
+fn quarter(var state &List[Int], a, b, c, d UInt) Void {
 	var va = state[a]
 	var vb = state[b]
 	var vc = state[c]
@@ -363,7 +363,7 @@ fn fits_counter(counter, length UInt) Bool {
 
 // XORs the keystream block `words` into `data` from `position` on, into `out`; returns
 // the position after the last byte used.
-fn xor_words(var out BytesBuilder, data &Bytes, words &List[Int], position UInt) UInt {
+fn xor_words(var out &BytesBuilder, data &Bytes, words &List[Int], position UInt) UInt {
 	var at = position
 
 	for word in words {

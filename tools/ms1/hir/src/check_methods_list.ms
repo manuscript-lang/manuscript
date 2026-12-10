@@ -58,7 +58,7 @@ import (
 // `contains`, or with `want_index` `index_of`, over a list: a loop that stops at the first
 // element equal to `needle`.
 fn emit_list_search(
-	var cx Checker, recv_val, rty, needle UInt32, want_index Bool, span Span
+	var cx &Checker, recv_val, rty, needle UInt32, want_index Bool, span Span
 ) UInt32 {
 	ety := cx.list_elem(rty)
 	needle_h := coerce_expr(cx, needle, ety, span.clone())
@@ -127,7 +127,7 @@ fn emit_list_search(
 }
 
 export fn emit_list_method(
-	var cx Checker, recv_val, ptr_h, recv_local, rty UInt32, mname &String,
+	var cx &Checker, recv_val, ptr_h, recv_local, rty UInt32, mname &String,
 	args &List[UInt32], span Span
 ) UInt32 {
 	if mname == "length" {

@@ -132,7 +132,7 @@ fn operand_hint(cx &Checker, op, a, b UInt32) String {
 
 // Reports operands that differ; true when it did, so the operator's own checks skip.
 export fn report_operand_mismatch(
-	var cx Checker, op, left, right UInt32, at Span
+	var cx &Checker, op, left, right UInt32, at Span
 ) Bool {
 	if cx.has_error_ty(left) or cx.has_error_ty(right) { return false }
 	if not operands_differ(cx, op, left, right) { return false }
@@ -168,7 +168,7 @@ fn unwrap_index_hir(cx &Checker, node UInt32) UInt32 {
 
 // `and`/`or` over a non-Bool operand: one message naming both types, and for `or` the
 // fallback the author probably meant.
-export fn report_logical_operands(var cx Checker, op, lhs, rty UInt32, at Span) Void {
+export fn report_logical_operands(var cx &Checker, op, lhs, rty UInt32, at Span) Void {
 	lty := cx.hir.ty(lhs)
 	if cx.has_error_ty(lty) or cx.has_error_ty(rty) { return }
 	if not not_bool(cx, lty) and not not_bool(cx, rty) { return }
@@ -215,7 +215,7 @@ fn is_atomic(ast &Ast, node UInt32) Bool {
 // Marks the mismatch diagnostic at `at` with the repairing edit C attaches: call an
 // uncalled method, or turn the Int beside a Float into a Float.
 export fn attach_operand_fix(
-	var cx Checker, ast &Ast, node UInt32, at Int, left, right UInt32
+	var cx &Checker, ast &Ast, node UInt32, at Int, left, right UInt32
 ) Void {
 	ex := ast.rhs(node).to_int()
 	left_ast := ast.extra[ex]
@@ -266,7 +266,7 @@ fn fix_target_span(ast &Ast, target UInt32) Span {
 }
 
 // Asks for the rewrite `kind` of the text of `target` on the diagnostic at `at`.
-export fn mark_fix(var cx Checker, ast &Ast, target UInt32, at Int, kind UInt8) Void {
+export fn mark_fix(var cx &Checker, ast &Ast, target UInt32, at Int, kind UInt8) Void {
 	cx.hir.diags[at].fix_span = fix_target_span(ast, target)
 	cx.hir.diags[at].fix_literal = ast.tag(target) == NK_INT_LIT
 	cx.hir.diags[at].fix_atomic = is_atomic(ast, target)

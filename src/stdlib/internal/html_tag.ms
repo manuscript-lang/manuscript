@@ -32,7 +32,7 @@ export fn raw_text_tag(atom Int) Int {
 	return RAW_NONE
 }
 
-export fn read_start_tag(var p Parser) Int {
+export fn read_start_tag(var p &Parser) Int {
 	read_tag(p, true)
 	if p.eof { return T_ERROR }
 
@@ -51,7 +51,7 @@ export fn read_start_tag(var p Parser) Int {
 }
 
 // Records the pending attribute spans as the next attribute of the tag.
-export fn push_attr(var p Parser) Void {
+export fn push_attr(var p &Parser) Void {
 	n := p.attr_n
 
 	if n < p.attr_ks.length() {
@@ -69,7 +69,7 @@ export fn push_attr(var p Parser) Void {
 	p.attr_n = n + 1
 }
 
-export fn read_tag(var p Parser, save_attr Bool) Void {
+export fn read_tag(var p &Parser, save_attr Bool) Void {
 	p.attr_n = 0
 	read_tag_name(p)
 	skip_white_space(p)
@@ -88,7 +88,7 @@ export fn read_tag(var p Parser, save_attr Bool) Void {
 	}
 }
 
-export fn read_tag_name(var p Parser) Void {
+export fn read_tag_name(var p &Parser) Void {
 	p.data_start = p.raw_end - 1
 
 	while true {
@@ -112,7 +112,7 @@ export fn read_tag_name(var p Parser) Void {
 	}
 }
 
-export fn read_tag_attr_key(var p Parser) Void {
+export fn read_tag_attr_key(var p &Parser) Void {
 	p.pk_s = p.raw_end
 
 	while true {
@@ -135,7 +135,7 @@ export fn read_tag_attr_key(var p Parser) Void {
 
 // Positions after the `=` of an attribute, or returns false when the attribute has no
 // value.
-fn attr_has_value(var p Parser) Bool {
+fn attr_has_value(var p &Parser) Bool {
 	skip_white_space(p)
 	if p.eof { return false }
 
@@ -152,7 +152,7 @@ fn attr_has_value(var p Parser) Bool {
 }
 
 // Reads a quoted attribute value; the opening quote is already consumed.
-fn read_quoted_attr_val(var p Parser, quote UInt8) Void {
+fn read_quoted_attr_val(var p &Parser, quote UInt8) Void {
 	p.pv_s = p.raw_end
 
 	idx := p.src.index_of_byte(quote, p.raw_end)
@@ -169,7 +169,7 @@ fn read_quoted_attr_val(var p Parser, quote UInt8) Void {
 }
 
 // Reads an unquoted attribute value; its first byte is already consumed.
-fn read_unquoted_attr_val(var p Parser) Void {
+fn read_unquoted_attr_val(var p &Parser) Void {
 	p.pv_s = p.raw_end - 1
 
 	while true {
@@ -193,7 +193,7 @@ fn read_unquoted_attr_val(var p Parser) Void {
 	}
 }
 
-export fn read_tag_attr_val(var p Parser) Void {
+export fn read_tag_attr_val(var p &Parser) Void {
 	p.pv_s = p.raw_end
 	p.pv_e = p.raw_end
 	if not attr_has_value(p) { return }

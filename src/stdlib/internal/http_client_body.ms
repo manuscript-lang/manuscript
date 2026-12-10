@@ -61,7 +61,7 @@ fn CurlBody.read_all_decoded() Bytes! {
 	return error(invalid_data())
 }
 
-fn CurlBody.read_all_gzip(var dec ZlibDecoder) Bytes! {
+fn CurlBody.read_all_gzip(var dec &ZlibDecoder) Bytes! {
 	var out = BytesBuilder()
 
 	while true {
@@ -232,7 +232,7 @@ export fn curl_body_reader(body CurlBody) CurlBodyReader {
 	)
 }
 
-fn stage_output_chunk(var r CurlBodyReader, data Bytes) Bytes {
+fn stage_output_chunk(var r &CurlBodyReader, data Bytes) Bytes {
 	if data.length() <= BODY_CHUNK { return data }
 
 	head := slice_bytes(data, 0, BODY_CHUNK)

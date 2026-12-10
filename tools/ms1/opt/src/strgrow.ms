@@ -118,7 +118,7 @@ fn untouched_between(
 
 // Lets every concatenation and join of `f` that is the last use of its first string
 // take it. Answers whether it changed anything.
-export fn grow_strings(var f MirFunc) Bool {
+export fn grow_strings(var f &MirFunc) Bool {
 	var has_str = false
 
 	for op in f.ops {

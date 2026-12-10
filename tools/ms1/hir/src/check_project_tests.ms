@@ -116,7 +116,7 @@ fn valid_hook_method(cx &Checker, mfid, res_void UInt32) Bool {
 }
 
 fn resolve_module_fixture(
-	var cx Checker, mod &Module, mi Int, mod_fns &List[Map[String, UInt32]],
+	var cx &Checker, mod &Module, mi Int, mod_fns &List[Map[String, UInt32]],
 	res_void UInt32
 ) ModuleFixture? {
 	factory := mod_fns[mi].get("make_fixture")
@@ -171,7 +171,7 @@ fn resolve_module_fixture(
 }
 
 fn wrap_file_runner(
-	var cx Checker, file Int, call, int_list, runner_ty UInt32, sp Span
+	var cx &Checker, file Int, call, int_list, runner_ty UInt32, sp Span
 ) UInt32 {
 	stmt := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call, 0, sp.clone())
 	body_ex := cx.hir.push_extra(stmt)
@@ -196,7 +196,7 @@ fn wrap_file_runner(
 // Synthesizes a no-op hook closure `(var fixture F) Void! => ok()` for an omitted
 // `TestHooks` lifecycle method.
 fn synthesize_noop_hook(
-	var cx Checker, file Int, hook_name &String, fixture_ty, res_void UInt32
+	var cx &Checker, file Int, hook_name &String, fixture_ty, res_void UInt32
 ) UInt32 {
 	sp := span_none()
 	hook_ty := cx.intern_fn_ty_vars([fixture_ty], [true], res_void)
@@ -221,7 +221,7 @@ fn synthesize_noop_hook(
 }
 
 fn hook_closure(
-	var cx Checker, file Int, hook_name &String, hook_fid UInt32?, fixture_ty,
+	var cx &Checker, file Int, hook_name &String, hook_fid UInt32?, fixture_ty,
 	res_void UInt32
 ) UInt32 {
 	if hook_fid != null {
@@ -233,7 +233,7 @@ fn hook_closure(
 // The closure of one `bench` block of a file without a fixture, of the type of a test:
 // `run_bench_block(body, operations)`, the driver that repeats and times the body.
 fn synthesize_bench_closure(
-	var cx Checker, index Int, body UInt32, per Int, run_bench UInt32
+	var cx &Checker, index Int, body UInt32, per Int, run_bench UInt32
 ) UInt32 {
 	sp := span_none()
 	res_void := cx.make_result_ty(TY_VOID)
@@ -269,7 +269,7 @@ fn synthesize_bench_closure(
 // The fixture was made, and `before_all` and `before_each` ran, before it is called, so
 // the setup is outside the timing.
 fn synthesize_bench_fixture_closure(
-	var cx Checker, index Int, body UInt32, per Int, mod_fx &ModuleFixture,
+	var cx &Checker, index Int, body UInt32, per Int, mod_fx &ModuleFixture,
 	run_bench UInt32
 ) UInt32 {
 	sp := span_none()
@@ -310,7 +310,7 @@ fn synthesize_bench_fixture_closure(
 // file's tests, as closures, and their indices; the entry hands one such closure per
 // file to `run_test_files`.
 fn synthesize_file_runner(
-	var cx Checker, file Int, closures, indices &List[UInt32], run_plain UInt32
+	var cx &Checker, file Int, closures, indices &List[UInt32], run_plain UInt32
 ) UInt32 {
 	sp := span_none()
 	int_list := cx.intern_list_ty(TY_INT)
@@ -343,7 +343,7 @@ fn synthesize_file_runner(
 // `make_fixture`, the four lifecycle hooks (no-op closures where omitted), the file's
 // tests (each taking `var fixture F`), and their global indices.
 fn synthesize_fixture_file_runner(
-	var cx Checker, file Int, closures, indices &List[UInt32], mod_fx &ModuleFixture,
+	var cx &Checker, file Int, closures, indices &List[UInt32], mod_fx &ModuleFixture,
 	run_fixture_inst UInt32
 ) UInt32 {
 	sp := span_none()
@@ -394,7 +394,7 @@ fn synthesize_fixture_file_runner(
 // The closure the file runner calls for test `k`: the test itself, or for a bench block
 // (`per` > 0) the driver that times it.
 fn test_closure(
-	var cx Checker, k Int, fid UInt32, per Int, fx &ModuleFixture?, run_bench UInt32
+	var cx &Checker, k Int, fid UInt32, per Int, fx &ModuleFixture?, run_bench UInt32
 ) UInt32 {
 	if per == 0 { return fn_value(cx, fid, span_none()) }
 	if fx == null { return synthesize_bench_closure(cx, k, fid, per, run_bench) }
@@ -409,7 +409,7 @@ fn test_closure(
 // with tests, in module order.
 // `test_mods[k]` is the module of test `k`; the tests of a module are consecutive.
 export fn synthesize_test_main(
-	var cx Checker, test_fids &List[UInt32], test_mods, test_per &List[Int], run_files,
+	var cx &Checker, test_fids &List[UInt32], test_mods, test_per &List[Int], run_files,
 	run_plain, run_bench UInt32, mod_fixtures &Map[Int, ModuleFixture]
 ) Void {
 	sp := span_none()
@@ -503,9 +503,9 @@ export fn header_status_words(source &String) String {
 // Registers each test block of the program's own modules as a function, so its body is
 // checked with the rest of the program, as C does; a test build also runs them.
 export fn register_tests(
-	var cx Checker, graph &ProjectGraph, mod_fns &List[Map[String, UInt32]],
-	var test_fids List[UInt32], var test_names List[String], var test_mods,
-	test_per List[Int], var mod_fixtures Map[Int, ModuleFixture], bench Bool
+	var cx &Checker, graph &ProjectGraph, mod_fns &List[Map[String, UInt32]],
+	var test_fids &List[UInt32], var test_names &List[String], var test_mods,
+	test_per &List[Int], var mod_fixtures &Map[Int, ModuleFixture], bench Bool
 ) Void {
 	var res_void = TY_ERROR
 

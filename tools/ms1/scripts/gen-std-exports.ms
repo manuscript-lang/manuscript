@@ -23,7 +23,7 @@ fn read_text(path &String) String! {
 	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
 }
 
-fn collect_std_files(root, rel_dir &String, var out List[String]) Void {
+fn collect_std_files(root, rel_dir &String, var out &List[String]) Void {
 	full_dir := if rel_dir.is_empty() {
 		root.clone()
 	} else {

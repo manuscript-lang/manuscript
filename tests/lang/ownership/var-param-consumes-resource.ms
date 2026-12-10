@@ -26,11 +26,11 @@ fn logged(path &String) String {
 	return ""
 }
 
-fn put(var slot Slot, door Door) Void {
+fn put(var slot &Slot, door Door) Void {
 	slot.door = door
 }
 
-fn stash(var doors List[Door], door Door) Void {
+fn stash(var doors &List[Door], door Door) Void {
 	doors.append(door)
 }
 

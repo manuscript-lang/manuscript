@@ -7,7 +7,7 @@ fn byLength(
 	left, right &String
 ) Int => ((left.length().to_int() or 0) - (right.length().to_int() or 0))
 
-fn record(var into List[Int], value Int) Void {
+fn record(var into &List[Int], value Int) Void {
 	into.append(value: value)
 	return
 }

@@ -20,7 +20,7 @@ fn sorted_copy(xs &List[Int]) List[Int] {
 	return out
 }
 
-fn rebuild(var xs List[Int]) List[Int] {
+fn rebuild(var xs &List[Int]) List[Int] {
 	xs.append(1)
 	return xs.clone()
 }

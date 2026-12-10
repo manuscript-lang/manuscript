@@ -20,7 +20,7 @@ export fn check_copy_bounds(n, target, start, end UInt) Void {
 }
 
 // Reverses the elements of `items` in [start, end) in place, for `rotate`.
-export fn reverse_span[T](var items List[T], start, end UInt) Void {
+export fn reverse_span[T](var items &List[T], start, end UInt) Void {
 	var low = start
 	var high = end - 1
 

@@ -7,7 +7,7 @@ import (
 	Rng, mutate, next, text from "./support/generator.ms",
 )
 
-fn generated(var rng Rng, depth Int) TomlValue {
+fn generated(var rng &Rng, depth Int) TomlValue {
 	var choices UInt = 7
 	if depth > 2 { choices = 4 }
 
@@ -34,7 +34,7 @@ fn generated(var rng Rng, depth Int) TomlValue {
 	return table(rng, depth + 1)
 }
 
-fn table(var rng Rng, depth Int) TomlValue {
+fn table(var rng &Rng, depth Int) TomlValue {
 	var entries Map[String, TomlValue] = {}
 	for item in 0..next(rng, 4) {
 		entries.add(text(rng), generated(rng, depth))

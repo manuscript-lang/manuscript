@@ -69,7 +69,7 @@ export fn null_check_var(ast &Ast, cond UInt32, want_ne Bool) String {
 
 // Every local that `cond` proves non-null when it is false: each `x == null` of an
 // `or` chain.
-export fn collect_null_vars(ast &Ast, cond UInt32, var out List[String]) Void {
+export fn collect_null_vars(ast &Ast, cond UInt32, var out &List[String]) Void {
 	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return }
 
 	if ast.lhs(cond) == BOP_OR {
@@ -83,7 +83,7 @@ export fn collect_null_vars(ast &Ast, cond UInt32, var out List[String]) Void {
 	if not nv.is_empty() { out.append(nv) }
 }
 
-export fn collect_non_null_vars(ast &Ast, cond UInt32, var out List[String]) Void {
+export fn collect_non_null_vars(ast &Ast, cond UInt32, var out &List[String]) Void {
 	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return }
 
 	op := ast.lhs(cond)

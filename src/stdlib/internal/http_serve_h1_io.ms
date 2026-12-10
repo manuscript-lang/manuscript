@@ -64,7 +64,7 @@ export fn cmp_canonical(hold bv &Bytes, aoff, alen, boff, blen UInt) Int {
 	return 0
 }
 
-export fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs &HeaderStore) Void {
+export fn write_sorted_h1_headers(var out &BytesBuilder, hold hdrs &HeaderStore) Void {
 	gcount := hdrs.groups.length() / 4
 	if gcount == 0 { return }
 
@@ -291,7 +291,7 @@ export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 
 // Writes the headers that tell how long the body is and what it holds.
 fn put_h1_content_headers(
-	var out BytesBuilder, hold staged &HeaderStore, hold first &Bytes, length UInt?
+	var out &BytesBuilder, hold staged &HeaderStore, hold first &Bytes, length UInt?
 ) Void {
 	if length != null and not header_store_contains(staged, "Content-Length") {
 		h1_write_header_number(out, "Content-Length", length)
@@ -304,7 +304,7 @@ fn put_h1_content_headers(
 // Writes the headers after the date, up to the empty line ending the head. Returns
 // whether the body is chunked.
 fn put_h1_head(
-	var out BytesBuilder, box &ServeEx, hold staged &HeaderStore, hold first &Bytes,
+	var out &BytesBuilder, box &ServeEx, hold staged &HeaderStore, hold first &Bytes,
 	length UInt?
 ) Bool {
 	allowed := body_allowed(box.status)

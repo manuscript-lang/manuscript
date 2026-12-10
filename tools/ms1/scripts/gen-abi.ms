@@ -272,7 +272,7 @@ fn extract_tag_value(tail, tag &String) String {
 }
 
 fn parse_runtime_header(
-	text &String, var sigs List[NativeSigRow], var ops List[PairRow]
+	text &String, var sigs &List[NativeSigRow], var ops &List[PairRow]
 ) Void {
 	// Collapse multi-line C block comments to single lines for ms-sig/ms-op
 	// scanning.
@@ -296,7 +296,7 @@ fn parse_runtime_header(
 }
 
 fn scan_comment_line(
-	line &String, var sigs List[NativeSigRow], var ops List[PairRow]
+	line &String, var sigs &List[NativeSigRow], var ops &List[PairRow]
 ) Void {
 	op_at := line.index_of("ms-op: ")
 
@@ -391,7 +391,7 @@ fn sig_area(name &String) String {
 // Writes the file holding one run of natives, named by the area it starts with; returns
 // that name.
 fn finish_sig_part(
-	first &String, rows &List[String], var files List[GenFile], taken &List[String]
+	first &String, rows &List[String], var files &List[GenFile], taken &List[String]
 ) String {
 	var name = first.clone()
 	var n = 2

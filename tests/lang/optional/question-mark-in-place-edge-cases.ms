@@ -25,7 +25,7 @@ fn closure() Void {
 	show(c?.get())
 }
 
-fn bump_at(var xs List[C?], i Int) Int? {
+fn bump_at(var xs &List[C?], i Int) Int? {
 	return xs[i]?.bump()
 }
 

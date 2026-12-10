@@ -7,7 +7,7 @@ import (
 	Rng, mutate, next, text from "./support/generator.ms",
 )
 
-fn generated(var rng Rng, depth Int) YamlValue {
+fn generated(var rng &Rng, depth Int) YamlValue {
 	var choices UInt = 6
 	if depth > 2 { choices = 4 }
 

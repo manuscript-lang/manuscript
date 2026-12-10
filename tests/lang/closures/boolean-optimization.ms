@@ -7,12 +7,12 @@ type Counter {
 	calls Int
 }
 
-fn touch(var counter Counter) Bool {
+fn touch(var counter &Counter) Bool {
 	counter.calls += 1
 	return true
 }
 
-fn unexpected(var counter Counter) Bool {
+fn unexpected(var counter &Counter) Bool {
 	counter.calls += 1
 	return false
 }

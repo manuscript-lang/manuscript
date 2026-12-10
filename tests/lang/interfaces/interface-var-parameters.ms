@@ -12,14 +12,14 @@ type Acc {
 
 // An interface operation changes a caller's value through a `var` parameter.
 interface Step {
-	var fn step(value Int, var out Acc) Void!
+	var fn step(value Int, var out &Acc) Void!
 }
 
 type Doubler {
 	count Int
 }
 
-fn var Doubler.step(value Int, var out Acc) Void! {
+fn var Doubler.step(value Int, var out &Acc) Void! {
 	self.count += 1
 	out.items.append(value * 2)
 }
@@ -29,7 +29,7 @@ type Reader {
 	seen Int
 }
 
-fn var Reader.step(value Int, var out Acc) Void! {
+fn var Reader.step(value Int, var out &Acc) Void! {
 	self.seen += (out.items.length().to_int() or 0) + value
 }
 
@@ -65,14 +65,14 @@ type Words {
 	count Int
 }
 
-fn var Words.step(value String, var out List[String]) Void! {
+fn var Words.step(value String, var out &List[String]) Void! {
 	for word in value.split(" ") {
 		self.count += 1
 		out.append(word.clone())
 	}
 }
 
-fn var Words.finish(var out List[String]) Void! {
+fn var Words.finish(var out &List[String]) Void! {
 	out.append(f"{self.count}")
 }
 
@@ -86,12 +86,12 @@ type Checked {
 	unused Bool = false
 }
 
-fn var Checked.step(value Int, var out List[Int]) Void! {
+fn var Checked.step(value Int, var out &List[Int]) Void! {
 	out.append(value)
 	if value < 0 { return error(Error("negative", kind: "EBADMSG")) }
 }
 
-fn var Checked.finish(var out List[Int]) Void! {
+fn var Checked.finish(var out &List[Int]) Void! {
 	return ok()
 }
 

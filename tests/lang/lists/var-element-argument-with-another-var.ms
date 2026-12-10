@@ -15,7 +15,7 @@ type Holder {
 	label String = ""
 }
 
-fn adopt(var holder Holder, var count Int, handle FileHandle) Void {
+fn adopt(var holder &Holder, var count &Int, handle FileHandle) Void {
 	holder.handles.append(handle)
 	count += 1
 }
@@ -37,7 +37,7 @@ type Plane {
 	steps Int
 }
 
-fn advance(var plane Plane, var total Int, at UInt) Void {
+fn advance(var plane &Plane, var total &Int, at UInt) Void {
 	plane.cells[at] += 1
 	plane.steps += 1
 	total += plane.cells[at]

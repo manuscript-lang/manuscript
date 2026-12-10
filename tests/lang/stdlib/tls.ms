@@ -30,7 +30,7 @@ import (
 	http_result, list_headers, text_headers from "./support/http.ms",
 )
 
-fn hello(var exchange HttpExchange) Void! {
+fn hello(var exchange &HttpExchange) Void! {
 	void exchange.send_headers(
 		status: 200, headers: (list_headers(Map[String, List[String]]())?)
 	)?
@@ -127,7 +127,7 @@ test "HTTPS trusts only the explicitly supplied local test root" {
 	)?
 }
 
-fn report_protocol(var exchange HttpExchange) Void! {
+fn report_protocol(var exchange &HttpExchange) Void! {
 	void exchange.send_headers(
 		status: 200, headers: (list_headers(Map[String, List[String]]())?)
 	)?

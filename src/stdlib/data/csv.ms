@@ -245,7 +245,7 @@ fn var CsvRows.take_records(value Bytes, cut UInt) String! {
 	return ok(decoded)
 }
 
-fn var CsvRows.step(value Bytes, var out List[List[String]]) Void! {
+fn var CsvRows.step(value Bytes, var out &List[List[String]]) Void! {
 	cut := self.boundary(value)
 	if cut == 0 { return self.hold(value) }
 
@@ -253,7 +253,7 @@ fn var CsvRows.step(value Bytes, var out List[List[String]]) Void! {
 	return write_rows(parse(text, self.options)?, out)
 }
 
-fn var CsvRows.finish(var out List[List[String]]) Void! {
+fn var CsvRows.finish(var out &List[List[String]]) Void! {
 	data := join(self.pending)
 	self.pending = []
 	self.pending_size = 0
@@ -272,7 +272,7 @@ fn invalid_text() Error {
 	return Error("CSV: invalid UTF-8", kind: "EBADMSG")
 }
 
-fn write_rows(rows &List[List[String]], var out List[List[String]]) Void! {
+fn write_rows(rows &List[List[String]], var out &List[List[String]]) Void! {
 	out.extend(rows)
 }
 
@@ -335,7 +335,7 @@ export fn stringify(
 // Appends one row without its line ending. A row of one empty cell is written as `""`
 // so it is not read back as an empty line.
 fn append_row(
-	var out String, row &List[String], delimiter, specials &String, crlf Bool
+	var out &String, row &List[String], delimiter, specials &String, crlf Bool
 ) Void {
 	if row.length() == 1 and row[0] == "" {
 		out += "\"\""

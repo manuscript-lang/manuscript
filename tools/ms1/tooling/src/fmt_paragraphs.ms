@@ -84,7 +84,7 @@ fn line_of_offset(starts &List[Int], offset Int) Int {
 	return lo + 1
 }
 
-fn para_before(lines &List[String], line_in Int, var breaks List[Bool]) Void {
+fn para_before(lines &List[String], line_in Int, var breaks &List[Bool]) Void {
 	if line_in < 1 or line_in > lines.length() {
 		return
 	}
@@ -403,7 +403,7 @@ fn stmt_line_of(ast &Ast, starts &List[Int], var_groups &Map[Int, Int], id UInt3
 }
 
 fn para_import_clauses(
-	src &String, lines &List[String], tokens &List[FmtTok], var breaks List[Bool]
+	src &String, lines &List[String], tokens &List[FmtTok], var breaks &List[Bool]
 ) Void {
 	// Separate clauses of a grouped `import (...)` when their section changes.
 	var i = 0

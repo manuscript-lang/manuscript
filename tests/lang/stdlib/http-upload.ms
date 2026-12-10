@@ -15,7 +15,7 @@ import (
 )
 
 // Reads `input` to its end and joins the chunks.
-fn read_to_end(var input ReadStream[Bytes]) Bytes! {
+fn read_to_end(var input &ReadStream[Bytes]) Bytes! {
 	var chunks List[Bytes] = []
 
 	while true {

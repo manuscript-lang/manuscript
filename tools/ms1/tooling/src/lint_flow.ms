@@ -111,7 +111,7 @@ fn flow_of(scan &Scan, hir &HirModule, file, id UInt32) Flow {
 }
 
 fn scan_node(
-	scan &Scan, hir &HirModule, file, id UInt32, var findings List[LintFinding]
+	scan &Scan, hir &HirModule, file, id UInt32, var findings &List[LintFinding]
 ) Void {
 	ast := scan.ast
 	kids := children(ast, id)

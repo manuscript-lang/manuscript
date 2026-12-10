@@ -30,7 +30,7 @@ type ActionText {
 	closed Bool
 }
 
-fn read_action(pieces &List[String], var index UInt) ActionText {
+fn read_action(pieces &List[String], var index &UInt) ActionText {
 	var chunks = List[String]()
 
 	while index < pieces.length() {

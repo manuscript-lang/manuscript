@@ -62,7 +62,7 @@ fn in_any_span(pos UInt32, spans &List[Span]) Bool {
 
 // Reports MS2002 once per user module that uses a Decimal literal (`12.50d`, `100d`)
 // without importing `Decimal` from `@std/math/decimal.ms`.
-export fn check_decimal_imports(var cx Checker, graph &ProjectGraph) Void {
+export fn check_decimal_imports(var cx &Checker, graph &ProjectGraph) Void {
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]
 		if mod.is_stdlib { continue }
@@ -169,7 +169,7 @@ fn is_known_const_binding(cx &Checker, name &String) Bool {
 // Walks a rejected constant initializer to report unknown types written in annotations
 // (such as lambda signatures) and unknown bindings outside calls/lambdas, matching C's
 // `scope_walk.c`.
-fn walk_const_type_unknowns(var cx Checker, ast &Ast, node UInt32, in_call Bool) Void {
+fn walk_const_type_unknowns(var cx &Checker, ast &Ast, node UInt32, in_call Bool) Void {
 	if node == AST_NONE { return }
 
 	tag := ast.tag(node)
@@ -317,6 +317,6 @@ fn walk_const_type_unknowns(var cx Checker, ast &Ast, node UInt32, in_call Bool)
 	}
 }
 
-export fn check_const_type_unknowns(var cx Checker, mod &Module, value UInt32) Void {
+export fn check_const_type_unknowns(var cx &Checker, mod &Module, value UInt32) Void {
 	walk_const_type_unknowns(cx, mod.ast, value, false)
 }

@@ -169,7 +169,7 @@ export fn check_version(what, url, reference &String, manifest &PackageManifest)
 }
 
 fn add_asks(
-	var asks List[Ask], asker &String, manifest &PackageManifest, nested Bool
+	var asks &List[Ask], asker &String, manifest &PackageManifest, nested Bool
 ) Void {
 	for dep in manifest.dependencies {
 		asks.append(
@@ -481,7 +481,7 @@ fn var Solver.locked_tag(repo &String, bucket &Bucket, members &List[Ask]) Strin
 }
 
 fn var Solver.pick_bucket(
-	repo &String, bucket &Bucket, wants &List[Ask], var next List[Choice]
+	repo &String, bucket &Bucket, wants &List[Ask], var next &List[Choice]
 ) Void! {
 	var members = List[Ask]()
 	var updating = false
@@ -515,7 +515,7 @@ fn var Solver.pick_bucket(
 }
 
 fn var Solver.pick_buckets(
-	repo &String, wants &List[Ask], var next List[Choice]
+	repo &String, wants &List[Ask], var next &List[Choice]
 ) Void! {
 	var seen = List[Bucket]()
 
@@ -541,7 +541,7 @@ fn var Solver.pick_buckets(
 	}
 }
 
-fn var Solver.pick_repo(repo &String, list &List[Ask], var next List[Choice]) Void! {
+fn var Solver.pick_repo(repo &String, list &List[Ask], var next &List[Choice]) Void! {
 	check_nested_https(list.clone())?
 
 	var pins = List[Ask]()

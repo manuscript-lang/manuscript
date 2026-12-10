@@ -23,7 +23,7 @@ import (
 
 STRING_MAX_LENGTH UInt := 2147483647
 
-fn append_bounded(var out BytesBuilder, chunk &Bytes, limit UInt) Bool {
+fn append_bounded(var out &BytesBuilder, chunk &Bytes, limit UInt) Bool {
 	add := chunk.length()
 	cur := out.length()
 	if add > limit - cur or add > STRING_MAX_LENGTH - cur { return false }
@@ -32,7 +32,7 @@ fn append_bounded(var out BytesBuilder, chunk &Bytes, limit UInt) Bool {
 	return true
 }
 
-fn append_dollar(var out BytesBuilder, limit UInt) Bool {
+fn append_dollar(var out &BytesBuilder, limit UInt) Bool {
 	cur := out.length()
 	if 1 > limit - cur or 1 > STRING_MAX_LENGTH - cur { return false }
 
@@ -134,7 +134,9 @@ fn dollar_key(tmpl &Bytes, at UInt) KeySpan {
 	return KeySpan(found: true, start: at, end: end, next: end)
 }
 
-fn append_group(var out BytesBuilder, limit UInt, raw, key &Bytes, ex &Expansion) Bool {
+fn append_group(
+	var out &BytesBuilder, limit UInt, raw, key &Bytes, ex &Expansion
+) Bool {
 	idx := find_group_index(ex, key)
 	if idx == NO_POS { return true }
 
@@ -146,7 +148,7 @@ fn append_group(var out BytesBuilder, limit UInt, raw, key &Bytes, ex &Expansion
 }
 
 fn expand_template(
-	var out BytesBuilder, limit UInt, raw, tmpl &Bytes, ex &Expansion
+	var out &BytesBuilder, limit UInt, raw, tmpl &Bytes, ex &Expansion
 ) Bool {
 	tlen := tmpl.length()
 	var at UInt = 0

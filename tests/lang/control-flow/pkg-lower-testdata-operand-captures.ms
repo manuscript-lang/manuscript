@@ -7,12 +7,12 @@ type Counter {
 	value Int
 }
 
-fn advance(var counter Counter) Int {
+fn advance(var counter &Counter) Int {
 	counter.value += 1
 	return counter.value
 }
 
-fn mixed(var counter Counter) List[Int] {
+fn mixed(var counter &Counter) List[Int] {
 	var value = 1
 	return [
 		value,

@@ -24,7 +24,7 @@ fn var Rng.next(limit UInt) UInt {
 
 // One random mutation of `data`: byte flips, truncation, extreme field values, or a
 // spliced range.
-fn mutate(data &Bytes, var rng Rng) Bytes {
+fn mutate(data &Bytes, var rng &Rng) Bytes {
 	n := data.length()
 	if n == 0 { return data.clone() }
 

@@ -41,7 +41,7 @@ type SearchOptions {
 	words List[String]
 }
 
-fn collect_sources(root, prefix &String, var out List[StdSource]) Void! {
+fn collect_sources(root, prefix &String, var out &List[StdSource]) Void! {
 	entries := list(join([root.clone(), prefix.clone()]).trim_end_chars("/"))?
 
 	for entry in entries.sorted((a, b) => a.name.compare(b.name)) {

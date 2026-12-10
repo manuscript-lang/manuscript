@@ -89,7 +89,7 @@ export fn tok_name(p &Parser) String {
 	return p.tok_data.clone()
 }
 
-export fn alloc(var p Parser, kind, atom Int, data &String) UInt {
+export fn alloc(var p &Parser, kind, atom Int, data &String) UInt {
 	id := p.kind.length()
 	p.kind.append(kind)
 	p.atom.append(atom)
@@ -106,7 +106,7 @@ export fn alloc(var p Parser, kind, atom Int, data &String) UInt {
 }
 
 // Links `child` before `old` under `parent`; `old` of `NONE` appends.
-export fn insert_before(var p Parser, parent, child, old UInt) Void {
+export fn insert_before(var p &Parser, parent, child, old UInt) Void {
 	var before UInt = p.last[parent]
 	var after UInt = NONE
 
@@ -132,11 +132,11 @@ export fn insert_before(var p Parser, parent, child, old UInt) Void {
 	p.next[child] = after
 }
 
-export fn append_child(var p Parser, parent, child UInt) Void {
+export fn append_child(var p &Parser, parent, child UInt) Void {
 	insert_before(p, parent, child, NONE)
 }
 
-export fn remove_child(var p Parser, parent, child UInt) Void {
+export fn remove_child(var p &Parser, parent, child UInt) Void {
 	before := p.prev[child]
 	after := p.next[child]
 	if p.first[parent] == child { p.first[parent] = after }
@@ -148,12 +148,12 @@ export fn remove_child(var p Parser, parent, child UInt) Void {
 	p.next[child] = NONE
 }
 
-export fn detach(var p Parser, child UInt) Void {
+export fn detach(var p &Parser, child UInt) Void {
 	pp := p.parent[child]
 	if pp != NONE { remove_child(p, pp, child) }
 }
 
-export fn reparent_children(var p Parser, dst, src UInt) Void {
+export fn reparent_children(var p &Parser, dst, src UInt) Void {
 	while p.first[src] != NONE {
 		child := p.first[src]
 		remove_child(p, src, child)
@@ -162,7 +162,7 @@ export fn reparent_children(var p Parser, dst, src UInt) Void {
 }
 
 // A copy of the node's type, atom, name and attributes (not its namespace).
-export fn clone_node(var p Parser, n UInt) UInt {
+export fn clone_node(var p &Parser, n UInt) UInt {
 	id := alloc(p, p.kind[n], p.atom[n], p.data[n].clone())
 	start := p.attr_start[n]
 	count := p.attr_count[n]
@@ -203,7 +203,7 @@ export fn oe_top_atom(p &Parser) Int {
 }
 
 // Computes the scope marks of open element `i` from the entry below it.
-export fn mark(var p Parser, i UInt) Void {
+export fn mark(var p &Parser, i UInt) Void {
 	n := p.oe[i]
 	html := p.ns[n] == NS_HTML
 	a := p.atom[n]
@@ -229,7 +229,7 @@ export fn mark(var p Parser, i UInt) Void {
 	}
 }
 
-export fn oe_remark(var p Parser, start UInt) Void {
+export fn oe_remark(var p &Parser, start UInt) Void {
 	while p.oe_p.length() > start {
 		p.oe_p.pop()
 		p.oe_stop.pop()
@@ -240,12 +240,12 @@ export fn oe_remark(var p Parser, start UInt) Void {
 	}
 }
 
-export fn oe_push(var p Parser, n UInt) Void {
+export fn oe_push(var p &Parser, n UInt) Void {
 	p.oe.append(n)
 	mark(p, p.oe.length() - 1)
 }
 
-export fn oe_pop(var p Parser) UInt {
+export fn oe_pop(var p &Parser) UInt {
 	if p.oe.is_empty() { return NONE }
 
 	p.oe_p.pop()
@@ -253,7 +253,7 @@ export fn oe_pop(var p Parser) UInt {
 	return p.oe.pop() or NONE
 }
 
-export fn oe_truncate(var p Parser, len UInt) Void {
+export fn oe_truncate(var p &Parser, len UInt) Void {
 	while p.oe.length() > len {
 		p.oe.pop()
 		p.oe_p.pop()
@@ -261,17 +261,17 @@ export fn oe_truncate(var p Parser, len UInt) Void {
 	}
 }
 
-export fn oe_insert(var p Parser, at, n UInt) Void {
+export fn oe_insert(var p &Parser, at, n UInt) Void {
 	p.oe.insert(at, n)
 	oe_remark(p, at)
 }
 
-export fn oe_set(var p Parser, i, n UInt) Void {
+export fn oe_set(var p &Parser, i, n UInt) Void {
 	p.oe[i] = n
 	oe_remark(p, i)
 }
 
-export fn oe_remove(var p Parser, n UInt) Void {
+export fn oe_remove(var p &Parser, n UInt) Void {
 	i := oe_index(p, n)
 
 	if i != NONE {
@@ -303,12 +303,12 @@ export fn afe_index(p &Parser, n UInt) UInt {
 	return NONE
 }
 
-export fn afe_remove(var p Parser, n UInt) Void {
+export fn afe_remove(var p &Parser, n UInt) Void {
 	i := afe_index(p, n)
 	if i != NONE { p.afe.remove(i) }
 }
 
-export fn afe_truncate_pop(var p Parser) UInt {
+export fn afe_truncate_pop(var p &Parser) UInt {
 	r := p.afe.pop()
 	return r or NONE
 }
@@ -330,12 +330,12 @@ export fn is_special_element(p &Parser, n UInt) Bool {
 	return is_svg_stop(a)
 }
 
-export fn delegate(var p Parser, im Int) Bool {
+export fn delegate(var p &Parser, im Int) Bool {
 	p.delegate_im = im
 	return false
 }
 
-export fn imply(var p Parser, ty, atom Int) Bool {
+export fn imply(var p &Parser, ty, atom Int) Bool {
 	p.implied_ty = ty
 	p.implied_atom = atom
 	return false

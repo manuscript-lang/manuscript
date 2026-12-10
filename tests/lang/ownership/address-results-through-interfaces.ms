@@ -55,7 +55,7 @@ fn generic[T Source](hold s &T) &Big => s.big()
 
 fn part_of[K](hold p &Part[K]) &K => p.part()
 
-fn grow(var s Source) Void {
+fn grow(var s &Source) Void {
 	var xs = s.items()
 	xs.append(9)
 }

@@ -251,7 +251,7 @@ type Request {
 }
 
 // Sets the flag `word` names; false when it is not a flag.
-fn apply_flag(var request Request, word &String) Bool {
+fn apply_flag(var request &Request, word &String) Bool {
 	if word == "--record" { request.recording = true }
 	else if word == "--only-missing" { request.only_missing = true }
 	else if word == "--no-stable-check" { request.stable = false }
@@ -301,7 +301,7 @@ fn dealt(items &List[Fixture], count UInt) List[List[Fixture]] {
 }
 
 // Counts a record line under its outcome; a rejection is printed too.
-fn count_line(var counts Map[String, Int], line &String) Void {
+fn count_line(var counts &Map[String, Int], line &String) Void {
 	key := if line.starts_with("REJECT") { "rejected" } else { line.clone() }
 	if key == "rejected" { print(line) }
 	counts.add(key.clone(), (counts.get(key) or 0) + 1)

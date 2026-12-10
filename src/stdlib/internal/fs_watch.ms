@@ -47,7 +47,7 @@ fn snapshot_entry(path &Bytes, raw &NativeStat) SnapEntry {
 }
 
 fn snapshot_children(
-	path &Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
+	path &Bytes, depth UInt, recursive Bool, max UInt, var snap &List[SnapEntry]
 ) Void! {
 	entries := msstd_fs_scandir_typed(path)?
 	for entry in entries {
@@ -56,7 +56,7 @@ fn snapshot_children(
 }
 
 fn snapshot_visit(
-	path &Bytes, depth UInt, recursive Bool, max UInt, var snap List[SnapEntry]
+	path &Bytes, depth UInt, recursive Bool, max UInt, var snap &List[SnapEntry]
 ) Void! {
 	if snap.length() >= max or depth > FS_OPS_MAX_DEPTH {
 		return error(limit_exceeded())
@@ -90,7 +90,7 @@ fn same_snap(a, b &SnapEntry) Bool {
 	)
 }
 
-fn push_event(var out List[FileEvent], path &Bytes, kind &String) Void {
+fn push_event(var out &List[FileEvent], path &Bytes, kind &String) Void {
 	out.append(FileEvent(normalize(lossy_utf8(path)), kind.clone()))
 }
 

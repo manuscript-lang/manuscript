@@ -38,7 +38,7 @@ escape_texts := [
 // has been consumed. With no empty lines the break folds to one space; with empty lines
 // each becomes a newline and the first break adds nothing. An escaped break adds
 // nothing even when no empty lines follow it.
-fn folded_break(var flow Flow, escaped Bool) String {
+fn folded_break(var flow &Flow, escaped Bool) String {
 	var result = ""
 
 	while true {
@@ -55,7 +55,7 @@ fn folded_break(var flow Flow, escaped Bool) String {
 }
 
 // The text of a `\x`, `\u` or `\U` escape, whose letter has been consumed.
-fn hex_escape(var flow Flow, letter &String) String! {
+fn hex_escape(var flow &Flow, letter &String) String! {
 	var digits = if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
 	var hex = ""
 
@@ -77,7 +77,7 @@ fn hex_escape(var flow Flow, letter &String) String! {
 }
 
 // Appends the text of the escape `letter`, which follows a backslash.
-fn escape_into(var flow Flow, var result String, letter &String) Void! {
+fn escape_into(var flow &Flow, var result &String, letter &String) Void! {
 	if letter == "" { return error(flow_invalid(flow, "invalid string escape")) }
 
 	at := escape_letters.index_of(letter)
@@ -101,7 +101,7 @@ fn escape_into(var flow Flow, var result String, letter &String) Void! {
 }
 
 // Reads the escape after a backslash into `result`.
-fn quoted_escape(var flow Flow, var result String) Void! {
+fn quoted_escape(var flow &Flow, var result &String) Void! {
 	letter := advance(flow)
 
 	if letter == "\n" {
@@ -114,7 +114,7 @@ fn quoted_escape(var flow Flow, var result String) Void! {
 
 // Handles a quote character inside a quoted scalar and reports whether it closes the
 // scalar: a doubled single quote is one literal quote.
-fn close_quote(var flow Flow, quote &String, var result, whitespace String) Bool {
+fn close_quote(var flow &Flow, quote &String, var result, whitespace &String) Bool {
 	result += whitespace
 	whitespace = ""
 
@@ -130,7 +130,7 @@ fn close_quote(var flow Flow, quote &String, var result, whitespace String) Bool
 // Reads one source character of a quoted scalar into `result`, holding blanks back in
 // `whitespace` until a later character shows they are not trailing. Reports whether the
 // closing quote was read.
-fn quoted_char(var flow Flow, quote &String, var result, whitespace String) Bool! {
+fn quoted_char(var flow &Flow, quote &String, var result, whitespace &String) Bool! {
 	c := advance(flow)
 	if c == "" { return error(flow_invalid(flow, "unterminated string")) }
 	if c == quote { return ok(close_quote(flow, quote, result, whitespace)) }
@@ -159,7 +159,7 @@ fn quoted_char(var flow Flow, quote &String, var result, whitespace String) Bool
 }
 
 // A single- or double-quoted scalar at the cursor, decoded.
-export fn quoted(var flow Flow) String! {
+export fn quoted(var flow &Flow) String! {
 	quote := advance(flow)
 	var result = ""
 	var whitespace = ""
@@ -346,7 +346,7 @@ export fn fold_plain(text &String) String {
 }
 
 // The name of an anchor or alias after its `&` or `*`.
-export fn anchor_name(var flow Flow) String! {
+export fn anchor_name(var flow &Flow) String! {
 	var name = ""
 	while peek(flow) != "" and not " \t\n,[]{}".contains(peek(flow)) {
 		name = name.concat(advance(flow))
@@ -357,7 +357,7 @@ export fn anchor_name(var flow Flow) String! {
 }
 
 // A verbatim tag `!<uri>`, with the cursor on its `<`.
-fn verbatim_tag(var flow Flow) String! {
+fn verbatim_tag(var flow &Flow) String! {
 	advance(flow)
 
 	var uri = ""
@@ -408,7 +408,7 @@ fn handle_tag(
 // The resolved tag at the cursor, which sits on `!`: a verbatim `!<uri>`, `!!name` (the
 // core schema unless a `%TAG` directive redeclares `!!`), `!handle!name` for a declared
 // handle, `!` alone (the non-specific tag), or a local `!name`.
-export fn tag_token(var flow Flow, handles &Map[String, String]) String! {
+export fn tag_token(var flow &Flow, handles &Map[String, String]) String! {
 	advance(flow)
 	if peek(flow) == "<" { return verbatim_tag(flow) }
 
@@ -456,7 +456,7 @@ export fn explicit_start(flow &Flow) Bool {
 }
 
 // Advances over a plain scalar to its end, `stop` or a delimiter or mapping colon.
-fn plain_end(var flow Flow, stop UInt, key, pair Bool) Void! {
+fn plain_end(var flow &Flow, stop UInt, key, pair Bool) Void! {
 	delimited := flow.delimited or key
 
 	while flow.pos < stop {
@@ -491,7 +491,7 @@ fn check_plain_leaf(flow &Flow, text &String, start UInt, key Bool) Void! {
 
 // The text of the plain leaf at the cursor, with continuation lines folded inside a
 // delimited collection. In a key or one-entry pair a colon ends it.
-export fn plain_leaf(var flow Flow, key, pair Bool) String! {
+export fn plain_leaf(var flow &Flow, key, pair Bool) String! {
 	start := flow.pos
 	while (flow.next_stop < flow.stops.length() and flow.stops[flow.next_stop] <= start) {
 		flow.next_stop += 1

@@ -149,18 +149,18 @@ fn pick(n Int) String {
 }
 
 fn bump(
-	var a0 Int,
-	var a1 Int,
-	var a2 Int,
-	var a3 Int,
-	var a4 Int,
-	var a5 Int,
-	var a6 Int,
-	var a7 Int,
-	var a8 Int,
-	var a9 Int,
-	var a10 Int,
-	var a11 Int,
+	var a0 &Int,
+	var a1 &Int,
+	var a2 &Int,
+	var a3 &Int,
+	var a4 &Int,
+	var a5 &Int,
+	var a6 &Int,
+	var a7 &Int,
+	var a8 &Int,
+	var a9 &Int,
+	var a10 &Int,
+	var a11 &Int,
 ) Void {
 	a0 += 1
 	a1 += 2

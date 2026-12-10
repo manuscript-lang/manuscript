@@ -130,7 +130,7 @@ type Parsed {
 // The method written at `site`: an operation is a member of an interface, any other a
 // function declaration. `null` when the type does not take it.
 fn site_item(
-	var files Map[String, Parsed], site &MethodSite, name, shown &String
+	var files &Map[String, Parsed], site &MethodSite, name, shown &String
 ) MethodItem? {
 	if not files.contains(site.path) {
 		raw := read_file(site.path).wait()

@@ -228,7 +228,7 @@ fn position_text(source &String, d &PrintableDiag) String {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 export fn apply_fixes(
-	all &List[SourceFix], var run FixRun, var history Map[String, List[String]]
+	all &List[SourceFix], var run &FixRun, var history &Map[String, List[String]]
 ) Int {
 	var applied = 0
 	paths := all.map(fix => fix.path.clone()).sorted((a, b) => a.compare(b))
@@ -248,8 +248,8 @@ export fn apply_fixes(
 }
 
 fn fix_file(
-	path &String, fixes &List[SourceFix], var run FixRun,
-	var history Map[String, List[String]]
+	path &String, fixes &List[SourceFix], var run &FixRun,
+	var history &Map[String, List[String]]
 ) Int {
 	raw := read_file(path.clone()).wait()
 

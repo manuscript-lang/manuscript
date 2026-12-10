@@ -78,7 +78,7 @@ export fn scope_index(p &Parser, s, m1, m2, m3 Int) UInt {
 	return NONE
 }
 
-export fn pop_until(var p Parser, s, m1, m2, m3 Int) Bool {
+export fn pop_until(var p &Parser, s, m1, m2, m3 Int) Bool {
 	i := scope_index(p, s, m1, m2, m3)
 	if i == NONE { return false }
 
@@ -103,7 +103,7 @@ fn context_stop(s, a Int) Bool {
 	return false
 }
 
-export fn clear_stack_to_context(var p Parser, s Int) Void {
+export fn clear_stack_to_context(var p &Parser, s Int) Void {
 	var i = p.oe.length()
 
 	while i > 0 {
@@ -118,7 +118,7 @@ export fn clear_stack_to_context(var p Parser, s Int) Void {
 
 // Pops elements whose end tags are implied, stopping before an element with atom
 // `skip_atom` (-1 for none).
-export fn generate_implied_end_tags(var p Parser, skip_atom Int) Void {
+export fn generate_implied_end_tags(var p &Parser, skip_atom Int) Void {
 	var i = p.oe.length()
 
 	while i > 0 {

@@ -66,7 +66,7 @@ export fn gen_new(seed Int) Gen {
 	)
 }
 
-export fn id(var g Gen, prefix &String) String {
+export fn id(var g &Gen, prefix &String) String {
 	g.next_id += 1
 	return f"{prefix}{g.next_id}"
 }
@@ -75,7 +75,7 @@ export fn braced(code &String) String {
 	return "{" + code + "}"
 }
 
-export fn int_literal(var rng Rng) Int {
+export fn int_literal(var rng &Rng) Int {
 	bucket := below(rng, 100)
 	if bucket < 70 { return range(rng, -50, 50) }
 	if bucket < 90 { return range(rng, -1000000, 1000000) }
@@ -93,7 +93,7 @@ export fn int_code(n Int) String {
 	return f"{n}"
 }
 
-export fn float_literal(var rng Rng) String {
+export fn float_literal(var rng &Rng) String {
 	kind := below(rng, 10)
 	if kind == 0 { return "0.0" }
 	if kind == 1 { return f"{range(rng, 0, 9)}.5" }
@@ -129,7 +129,7 @@ export fn escaped_len(word &String) UInt {
 	return n
 }
 
-export fn int_leaf(var g Gen) IntExpr {
+export fn int_leaf(var g &Gen) IntExpr {
 	if not g.ints.is_empty() and chance(g.rng, 55) {
 		v := g.ints[index_below(g.rng, g.ints.length())].clone()
 		return IntExpr(code: v.name.clone(), ok: true, value: v.value)
@@ -166,7 +166,7 @@ fn arithmetic(index, x, y Int) Checked {
 }
 
 // A binary Int expression: the operator is picked by `which` (0..8).
-fn int_arithmetic(var g Gen, which, depth Int) IntExpr {
+fn int_arithmetic(var g &Gen, which, depth Int) IntExpr {
 	a := int_expr(g, depth - 1)
 	b := int_expr(g, depth - 1)
 	index := arithmetic_index(which)
@@ -176,14 +176,14 @@ fn int_arithmetic(var g Gen, which, depth Int) IntExpr {
 	)
 }
 
-fn int_negation(var g Gen, depth Int) IntExpr {
+fn int_negation(var g &Gen, depth Int) IntExpr {
 	a := int_expr(g, depth - 1)
 	if a.value == MIN_INT { return IntExpr(code: f"(-{a.code})", ok: false, value: 0) }
 
 	return IntExpr(code: f"(-{a.code})", ok: a.ok, value: -a.value)
 }
 
-fn int_string_length(var g Gen) IntExpr {
+fn int_string_length(var g &Gen) IntExpr {
 	if g.strs.is_empty() { return int_leaf(g) }
 
 	s := g.strs[index_below(g.rng, g.strs.length())].clone()
@@ -194,7 +194,7 @@ fn int_string_length(var g Gen) IntExpr {
 	)
 }
 
-fn int_list_read(var g Gen) IntExpr {
+fn int_list_read(var g &Gen) IntExpr {
 	if g.lists.is_empty() { return int_leaf(g) }
 
 	l := g.lists[index_below(g.rng, g.lists.length())].clone()
@@ -211,7 +211,7 @@ fn int_list_read(var g Gen) IntExpr {
 }
 
 // An Int expression and its value; `ok` is false when evaluating it faults.
-export fn int_expr(var g Gen, depth Int) IntExpr {
+export fn int_expr(var g &Gen, depth Int) IntExpr {
 	if depth == 0 or chance(g.rng, 25) { return int_leaf(g) }
 
 	which := below(g.rng, 12)
@@ -223,7 +223,7 @@ export fn int_expr(var g Gen, depth Int) IntExpr {
 }
 
 // Retries until the expression does not fault.
-export fn safe_int(var g Gen, depth Int) IntExpr {
+export fn safe_int(var g &Gen, depth Int) IntExpr {
 	for _attempt in 0..24 {
 		e := int_expr(g, depth)
 		if e.ok { return e }
@@ -233,7 +233,7 @@ export fn safe_int(var g Gen, depth Int) IntExpr {
 	return IntExpr(code: int_code(n), ok: true, value: n)
 }
 
-export fn float_expr(var g Gen, depth Int) String {
+export fn float_expr(var g &Gen, depth Int) String {
 	if depth == 0 or chance(g.rng, 30) {
 		if not g.floats.is_empty() and chance(g.rng, 50) {
 			return pick(g.rng, g.floats)
@@ -251,7 +251,7 @@ export fn float_expr(var g Gen, depth Int) String {
 	return f"({a} / {b})"
 }
 
-fn str_leaf(var g Gen) StrExpr {
+fn str_leaf(var g &Gen) StrExpr {
 	if not g.strs.is_empty() and chance(g.rng, 45) {
 		v := g.strs[index_below(g.rng, g.strs.length())].clone()
 		return StrExpr(code: v.name.clone(), chars: v.chars)
@@ -266,7 +266,7 @@ fn str_leaf(var g Gen) StrExpr {
 STR_METHODS := ["upper", "lower", "trim", "reverse"]
 
 // A String expression built over `a`, in the form numbered `which` (0..8).
-fn str_compound(var g Gen, a &StrExpr, which, depth Int) StrExpr {
+fn str_compound(var g &Gen, a &StrExpr, which, depth Int) StrExpr {
 	if which <= 2 {
 		b := str_expr(g, depth - 1)
 		chars := if a.chars >= 0 and b.chars >= 0 { a.chars + b.chars } else { -1 }
@@ -292,7 +292,7 @@ fn str_compound(var g Gen, a &StrExpr, which, depth Int) StrExpr {
 	return StrExpr(code: f"{a.code}.replace({b.code}, {c.code})", chars: -1)
 }
 
-export fn str_expr(var g Gen, depth Int) StrExpr {
+export fn str_expr(var g &Gen, depth Int) StrExpr {
 	if depth == 0 or chance(g.rng, 35) { return str_leaf(g) }
 
 	a := str_expr(g, depth - 1)
@@ -300,7 +300,7 @@ export fn str_expr(var g Gen, depth Int) StrExpr {
 }
 
 // A comparison of two operands of one type, the form numbered `which` (0..3).
-fn bool_comparison(var g Gen, which, depth Int) String {
+fn bool_comparison(var g &Gen, which, depth Int) String {
 	if which == 0 {
 		a := safe_int(g, depth - 1)
 		b := safe_int(g, depth - 1)
@@ -329,7 +329,7 @@ fn bool_comparison(var g Gen, which, depth Int) String {
 }
 
 // A Bool built from other Bools or a String, the form numbered `which` (4..8).
-fn bool_logic(var g Gen, which, depth Int) String {
+fn bool_logic(var g &Gen, which, depth Int) String {
 	if which == 4 { return f"(not {bool_expr(g, depth - 1)})" }
 
 	if which <= 7 {
@@ -342,7 +342,7 @@ fn bool_logic(var g Gen, which, depth Int) String {
 	return f"{a.code}.is_empty()"
 }
 
-export fn bool_expr(var g Gen, depth Int) String {
+export fn bool_expr(var g &Gen, depth Int) String {
 	if depth == 0 or chance(g.rng, 20) {
 		if not g.bools.is_empty() and chance(g.rng, 50) { return pick(g.rng, g.bools) }
 		return if chance(g.rng, 50) { "true" } else { "false" }
@@ -360,7 +360,7 @@ fn list_code(items &List[Int]) String {
 }
 
 // A list transformed element by element, the form numbered `which` (0..3).
-fn list_rewrite(var g Gen, base &ListVar, which Int) ListExpr {
+fn list_rewrite(var g &Gen, base &ListVar, which Int) ListExpr {
 	if which == 0 {
 		k := range(g.rng, 2, 9)
 		return ListExpr(
@@ -389,7 +389,7 @@ fn list_rewrite(var g Gen, base &ListVar, which Int) ListExpr {
 
 // A list built from a slice of `base` or from `base` and more elements, the form
 // numbered `which` (4..8).
-fn list_combine(var g Gen, base &ListVar, which Int) ListExpr {
+fn list_combine(var g &Gen, base &ListVar, which Int) ListExpr {
 	if which == 4 {
 		other := g.lists[index_below(g.rng, g.lists.length())].clone()
 		return ListExpr(
@@ -427,7 +427,7 @@ fn list_combine(var g Gen, base &ListVar, which Int) ListExpr {
 }
 
 // A small bounded list expression with a tracked value.
-export fn list_expr(var g Gen, depth Int) ListExpr {
+export fn list_expr(var g &Gen, depth Int) ListExpr {
 	if depth == 0 or g.lists.is_empty() or chance(g.rng, 30) {
 		n := below(g.rng, 6)
 		items := (0..n).map(_index => range(g.rng, -30, 30))

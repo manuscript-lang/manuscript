@@ -17,18 +17,18 @@ type Counter {
 	value Int = 0
 }
 
-fn mark(var counter Counter, value Int) Int {
+fn mark(var counter &Counter, value Int) Int {
 	counter.value = counter.value * 10 + value
 	return value
 }
 
-fn chosen(var counter Counter) fn(Int, Int) Int {
+fn chosen(var counter &Counter) fn(Int, Int) Int {
 	mark(counter, 1)
 	return subtract
 }
 
 fn ordered(
-	var counter Counter,
+	var counter &Counter,
 	first Int = mark(counter, 3),
 	second Int = mark(counter, 4),
 	third Int = 0,

@@ -34,19 +34,19 @@ import (
 	open_cache from "./cache.ms",
 )
 
-fn push_u16_le(var b BytesBuilder, v Int) Void {
+fn push_u16_le(var b &BytesBuilder, v Int) Void {
 	b.append_uint16_le(v.to_uint16() or 0)
 }
 
-fn push_u32_le(var b BytesBuilder, v Int) Void {
+fn push_u32_le(var b &BytesBuilder, v Int) Void {
 	b.append_uint32_le(v.to_uint32() or 0)
 }
 
-fn push_u32_be(var b BytesBuilder, v Int) Void {
+fn push_u32_be(var b &BytesBuilder, v Int) Void {
 	b.append_uint32_be(v.to_uint32() or 0)
 }
 
-fn push_u64_le(var b BytesBuilder, v Int) Void {
+fn push_u64_le(var b &BytesBuilder, v Int) Void {
 	b.append_int64_le(v)
 }
 

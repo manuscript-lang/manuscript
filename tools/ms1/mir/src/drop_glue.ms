@@ -237,7 +237,7 @@ fn type_has_move_close(module &MirModule, ty UInt32, depth Int) Bool {
 // by a direct or synthesized `__struct_close_{sid}` call. Returns the active basic
 // block.
 fn emit_drop_unclosed(
-	module &MirModule, var f MirFunc, bb_in, ty, val UInt32, sp Span
+	module &MirModule, var f &MirFunc, bb_in, ty, val UInt32, sp Span
 ) UInt32 {
 	var bb = bb_in
 
@@ -477,7 +477,7 @@ fn type_has_close_hook(module &MirModule, ty UInt32, depth Int) Bool {
 // storage. Used by closure environment drop helpers, whose synthetic env records do not
 // carry HIR-synthesized `__struct_close_*` wrappers.
 fn emit_close_and_drop_val(
-	module &MirModule, var f MirFunc, bb_in, ty, val UInt32, sp Span
+	module &MirModule, var f &MirFunc, bb_in, ty, val UInt32, sp Span
 ) UInt32 {
 	var bb = bb_in
 
@@ -656,7 +656,7 @@ fn make_closure_env_clone(env_ty UInt32) MirFunc {
 	return f
 }
 
-export fn synthesize_drop_glue(var module MirModule) Void {
+export fn synthesize_drop_glue(var module &MirModule) Void {
 	var extra = List[MirFunc]()
 
 	for si in 0..module.structs.length() {

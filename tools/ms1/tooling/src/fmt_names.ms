@@ -144,7 +144,7 @@ fn name_mergeable(text &String, a, b &NameItem, is_list Bool) Bool {
 
 fn emit_name_run(
 	text &String, tokens &List[FmtTok], items &List[NameItem], first, last Int,
-	var edits List[FmtEdit]
+	var edits &List[FmtEdit]
 ) Void {
 	if last == first {
 		return
@@ -186,7 +186,7 @@ fn emit_name_run(
 
 fn join_name_items(
 	text &String, tokens &List[FmtTok], items &List[NameItem], is_list Bool,
-	var edits List[FmtEdit]
+	var edits &List[FmtEdit]
 ) Void {
 	var first = 0
 	var k = 1
@@ -204,7 +204,7 @@ fn join_name_items(
 }
 
 fn join_name_list(
-	text &String, tokens &List[FmtTok], open Int, var edits List[FmtEdit]
+	text &String, tokens &List[FmtTok], open Int, var edits &List[FmtEdit]
 ) Int {
 	var items = List[NameItem]()
 	var pending_names = List[Int]()
@@ -288,7 +288,8 @@ fn join_name_list(
 }
 
 fn join_name_block(
-	text &String, tokens &List[FmtTok], open Int, payloads Bool, var edits List[FmtEdit]
+	text &String, tokens &List[FmtTok], open Int, payloads Bool,
+	var edits &List[FmtEdit]
 ) Int {
 	var items = List[NameItem]()
 	var depth = 0

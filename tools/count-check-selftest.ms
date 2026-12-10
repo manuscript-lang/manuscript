@@ -38,7 +38,7 @@ fn gate(root, compiler, case_name &String) Gate {
 	return Gate(125, "cannot start the gate\n")
 }
 
-fn expect(var failures List[String], what &String, held Bool, shown &Gate) Void {
+fn expect(var failures &List[String], what &String, held Bool, shown &Gate) Void {
 	if not held { failures.append(f"{what}\n{shown.output}") }
 }
 

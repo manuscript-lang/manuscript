@@ -111,7 +111,7 @@ fn direct_args(f &MirFunc, call_id, env UInt32, body &MirFunc) List[UInt32]? {
 }
 
 // Puts instruction `op` before position `pos` of block `blk`; its id.
-fn emit_before(var f MirFunc, blk, pos Int, op UInt8, ty, a, b, call UInt32) UInt32 {
+fn emit_before(var f &MirFunc, blk, pos Int, op UInt8, ty, a, b, call UInt32) UInt32 {
 	span := f.spans[call.to_int()].clone()
 	id := f.emit(blk.to_uint32() or 0, op, ty, a, b, span)
 	f.blocks[blk].insts.pop()
@@ -149,7 +149,7 @@ fn makes_address(op UInt8) Bool {
 // `target` with `args`. A `var` first parameter takes the environment by address: the
 // call gets a local that holds it, and the inlined body then reads that local.
 fn call_directly(
-	var f MirFunc, blk, pos, target Int, args &List[UInt32], env_by_address Bool
+	var f &MirFunc, blk, pos, target Int, args &List[UInt32], env_by_address Bool
 ) Int {
 	i := f.blocks[blk].insts[pos].to_int()
 	var passed = args.clone()
@@ -182,7 +182,7 @@ fn call_directly(
 
 // Turns each `call` through a known closure in function `fi` into a direct call of the
 // closure's body; whether any was.
-export fn call_known_closures(var module MirModule, fi Int) Bool {
+export fn call_known_closures(var module &MirModule, fi Int) Bool {
 	bound := bound_closures(module.funcs[fi])
 	var changed = false
 
@@ -314,7 +314,7 @@ fn call_args(f &MirFunc, c Int) List[UInt32] {
 }
 
 // Makes the instruction at `pos` of block `blk` the call of `target` with `args`.
-fn set_call(var f MirFunc, blk, pos, target Int, args &List[UInt32]) Void {
+fn set_call(var f &MirFunc, blk, pos, target Int, args &List[UInt32]) Void {
 	i := f.blocks[blk].insts[pos].to_int()
 	ex := f.push_extra(args.length().to_uint32() or 0)
 	for arg in args { void f.push_extra(arg) }
@@ -402,7 +402,7 @@ fn count_insts(f &MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
 // Gives each call that passes a known closure to a function that only calls it a
 // private copy of that function, which calls the closure's body directly and so inlines
 // it.
-export fn specialise_closure_args(var module MirModule) Void {
+export fn specialise_closure_args(var module &MirModule) Void {
 	var made = Map[String, Int]()
 	var fi = 0
 
@@ -438,8 +438,8 @@ export fn specialise_closure_args(var module MirModule) Void {
 // Specialises the call at `pos` of block `b` of function `fi` for its first known
 // closure argument; how many positions to move on.
 fn specialise_call(
-	var module MirModule, fi, b, start Int, bound &List[UInt32],
-	var made Map[String, Int]
+	var module &MirModule, fi, b, start Int, bound &List[UInt32],
+	var made &Map[String, Int]
 ) Int {
 	var pos = start
 	id := module.funcs[fi].blocks[b].insts[pos]

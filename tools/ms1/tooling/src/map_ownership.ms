@@ -11,7 +11,7 @@ import (
 
 // Whether a value of `ty` is duplicated implicitly: a scalar, or an enum whose
 // payloads all are.
-fn copies(hir &HirModule, ty UInt32, var seen List[UInt32]) Bool {
+fn copies(hir &HirModule, ty UInt32, var seen &List[UInt32]) Bool {
 	if is_copy_type(ty) { return true }
 	if not is_enum_ty(ty) or seen.contains(ty) { return false }
 
@@ -33,7 +33,7 @@ fn base_name(ty &String) String {
 // at a value, and how many resources it closes at scope end. `paths` names each module
 // of the checked project as the facts do (empty for one outside the project).
 export fn attach_ownership(
-	var model MapModel, hir &HirModule, paths &List[String]
+	var model &MapModel, hir &HirModule, paths &List[String]
 ) Void {
 	closers := closer_types(hir)
 

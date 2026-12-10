@@ -39,11 +39,11 @@ fn describe(text &String) String! {
 	return ok(label)
 }
 
-fn order(var log List[String]) UInt {
+fn order(var log &List[String]) UInt {
 	return (double(add(trace(log, "a"), trace(log, "b"))))
 }
 
-fn trace(var log List[String], name String) UInt {
+fn trace(var log &List[String], name String) UInt {
 	log.append(name)
 	return 1
 }

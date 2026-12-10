@@ -28,7 +28,7 @@ export fn embed_module_path(root, name &String) String {
 	return f"{root}/.ms-embed/{stripped}.ms"
 }
 
-fn walk_embed_dir(root, relative &String, var found List[FoundEntry]) Void! {
+fn walk_embed_dir(root, relative &String, var found &List[FoundEntry]) Void! {
 	dir := if relative.is_empty() {
 		root.clone()
 	} else {
@@ -101,7 +101,7 @@ fn escape_embed_path(text &String) String! {
 	return ok(out.join(""))
 }
 
-fn emit_halves(var out List[String], first, last, depth Int) Void {
+fn emit_halves(var out &List[String], first, last, depth Int) Void {
 	if last - first == 1 {
 		for _i in 0..depth { out.append("    ") }
 		out.append(f"return file_{first}()\n")
@@ -117,7 +117,7 @@ fn emit_halves(var out List[String], first, last, depth Int) Void {
 	emit_halves(out, middle, last, depth)
 }
 
-fn emit_load(var out List[String], first, last Int) Void {
+fn emit_load(var out &List[String], first, last Int) Void {
 	middle := first + (last - first) / 2
 
 	if last - first > DISPATCH_LEAF {

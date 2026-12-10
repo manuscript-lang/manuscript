@@ -129,7 +129,7 @@ fn set_at_end(f &MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) Bool 
 
 // Makes each test of block `b` that is reached with the byte clear the constant false;
 // whether any was.
-fn clear_tests(var f MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) Bool {
+fn clear_tests(var f &MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) Bool {
 	var pending = entry
 	var changed = false
 	insts := f.blocks[b].insts.clone()
@@ -155,12 +155,12 @@ fn clear_tests(var f MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) B
 }
 
 // Rewrites the tests of `f` that cannot see the byte set; whether any was.
-export fn prune_unwind_tests(var f MirFunc, uw &Unwind) Bool {
+export fn prune_unwind_tests(var f &MirFunc, uw &Unwind) Bool {
 	return prune_unwind_tests_with(f, uw, [])
 }
 
 // The same, where the reads `safe` marks (by instruction id) are known not to fault.
-export fn prune_unwind_tests_with(var f MirFunc, uw &Unwind, safe &List[Bool]) Bool {
+export fn prune_unwind_tests_with(var f &MirFunc, uw &Unwind, safe &List[Bool]) Bool {
 	if not f.ops.contains(MOP_UNWINDING) { return false }
 
 	n := f.blocks.length()

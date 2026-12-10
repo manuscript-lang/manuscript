@@ -145,7 +145,7 @@ fn bmp_palette_full(bits UInt) UInt {
 }
 
 // Places the palette and pixel rows, and checks they fit in the file.
-fn bmp_layout(var info BmpInfo, data &Bytes) Void! {
+fn bmp_layout(var info &BmpInfo, data &Bytes) Void! {
 	info.palette_size = bmp_palette_size(info)?
 
 	// A 40-byte header stores its bit-field masks right after it; later headers include
@@ -176,7 +176,7 @@ fn bmp_row(info &BmpInfo) UInt {
 }
 
 // Records the shift and largest value of mask `k`, which must be contiguous.
-fn bmp_set_field(var info BmpInfo, k UInt) Void! {
+fn bmp_set_field(var info &BmpInfo, k UInt) Void! {
 	if info.masks[k] == 0 { return ok(void) }
 
 	shift := mask_shift(info.masks[k])
@@ -210,7 +210,7 @@ fn bmp_check_masks(info &BmpInfo) Void! {
 
 // Reads and checks the bit-field masks of a 32-bit image; legacy pixels are BGRA with
 // no mask.
-fn bmp_masks(var info BmpInfo, data &Bytes) Void! {
+fn bmp_masks(var info &BmpInfo, data &Bytes) Void! {
 	if info.bitfields {
 		info.masks = [
 			le32(data, 54), le32(data, 58), le32(data, 62),
@@ -305,7 +305,7 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Raster! {
 
 // Legacy 32-bit BI_RGB alpha is often unused zero; treat an all-zero channel as opaque.
 // An explicit alpha mask is always honored.
-fn bmp_opaque_legacy(info &BmpInfo, var pixels List[UInt8], count UInt) Void {
+fn bmp_opaque_legacy(info &BmpInfo, var pixels &List[UInt8], count UInt) Void {
 	if not info.alpha or info.bitfields or bmp_has_alpha(pixels, count) { return }
 
 	for i in 0..count {
@@ -321,18 +321,18 @@ fn bmp_has_alpha(pixels &List[UInt8], count UInt) Bool {
 	return false
 }
 
-fn put16(var out BytesBuilder, value UInt) Void {
+fn put16(var out &BytesBuilder, value UInt) Void {
 	out.append(byte_up(value & 255))
 	out.append(byte_up((value >>> 8) & 255))
 }
 
-fn put32(var out BytesBuilder, value UInt) Void {
+fn put32(var out &BytesBuilder, value UInt) Void {
 	put16(out, value & 65535)
 	put16(out, (value >>> 16) & 65535)
 }
 
 // The 14-byte file header: signature, file size, and where the pixels start.
-fn bmp_file_header(var out BytesBuilder, size, header UInt) Void {
+fn bmp_file_header(var out &BytesBuilder, size, header UInt) Void {
 	out.append(byte(66))
 	out.append(byte(77))
 	put32(out, size)
@@ -341,7 +341,7 @@ fn bmp_file_header(var out BytesBuilder, size, header UInt) Void {
 }
 
 // The info header's fixed fields; a 32-bit image declares bit-field compression.
-fn bmp_info_header(var out BytesBuilder, header, width, height, bytes_per UInt) Void {
+fn bmp_info_header(var out &BytesBuilder, header, width, height, bytes_per UInt) Void {
 	row := ((width * bytes_per * 8 + 31) / 32) * 4
 	put32(out, header)
 	put32(out, width)
@@ -357,7 +357,7 @@ fn bmp_info_header(var out BytesBuilder, header, width, height, bytes_per UInt) 
 }
 
 // Red, green, blue and alpha masks, then the color space and its unused fields.
-fn bmp_masks_block(var out BytesBuilder) Void {
+fn bmp_masks_block(var out &BytesBuilder) Void {
 	put32(out, 16711680)
 	put32(out, 65280)
 	put32(out, 255)
@@ -369,7 +369,7 @@ fn bmp_masks_block(var out BytesBuilder) Void {
 
 // Appends the pixel at `at` as blue, green, red and, with alpha, its alpha; gray
 // pixels are stored as RGB.
-fn bmp_store_pixel(var out BytesBuilder, pixels &List[UInt8], at, channels UInt) Void {
+fn bmp_store_pixel(var out &BytesBuilder, pixels &List[UInt8], at, channels UInt) Void {
 	red := pixels[at].to_int()
 	green := if channels >= 3 { pixels[at + 1].to_int() } else { red }
 	blue := if channels >= 3 { pixels[at + 2].to_int() } else { red }

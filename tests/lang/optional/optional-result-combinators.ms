@@ -9,7 +9,7 @@ type Counter {
 	calls UInt
 }
 
-fn tick(var counter Counter) UInt {
+fn tick(var counter &Counter) UInt {
 	counter.calls += 1
 	return 7
 }

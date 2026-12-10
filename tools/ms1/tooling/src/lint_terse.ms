@@ -120,7 +120,7 @@ fn count_in(text, pattern &String) Int {
 }
 
 // `for i in 0..xs.length() { ... }` that only reads `xs[i]` is `for x in xs { ... }`.
-fn index_loop(scan &Scan, stmt UInt32, var findings List[LintFinding]) Void {
+fn index_loop(scan &Scan, stmt UInt32, var findings &List[LintFinding]) Void {
 	ast := scan.ast
 	if ast.tag(stmt) != NK_FOR { return }
 
@@ -152,7 +152,7 @@ fn index_loop(scan &Scan, stmt UInt32, var findings List[LintFinding]) Void {
 }
 
 // `for x in xs: out.append(x)` is `out.extend(xs)`.
-fn append_all(scan &Scan, stmt UInt32, var findings List[LintFinding]) Void {
+fn append_all(scan &Scan, stmt UInt32, var findings &List[LintFinding]) Void {
 	ast := scan.ast
 	if ast.tag(stmt) != NK_FOR { return }
 
@@ -211,7 +211,7 @@ fn adds_in_place(scan &Scan, stmt UInt32, name &String) Bool {
 // A loop whose whole body appends one value to, or adds one value into, a fresh
 // accumulator.
 fn accumulate_loop(
-	scan &Scan, body &List[UInt32], at Int, var findings List[LintFinding]
+	scan &Scan, body &List[UInt32], at Int, var findings &List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -264,7 +264,7 @@ fn accumulate_loop(
 
 // `x := e` directly followed by `return x` is `return e`.
 fn temp_return(
-	scan &Scan, body &List[UInt32], at Int, var findings List[LintFinding]
+	scan &Scan, body &List[UInt32], at Int, var findings &List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -322,7 +322,7 @@ fn is_simple_literal(scan &Scan, id UInt32) Bool {
 
 // `var x = a` then `if c { x = b }` is `x := if c { b } else { a }`.
 fn default_then_reassign(
-	scan &Scan, body &List[UInt32], at Int, var findings List[LintFinding]
+	scan &Scan, body &List[UInt32], at Int, var findings &List[LintFinding]
 ) Void {
 	if at + 1 >= body.length() { return }
 
@@ -395,7 +395,7 @@ fn ok_unit(scan &Scan, id UInt32) Bool {
 
 // A final `return ok(unit)` in a `Void!` function, or `return` in a `Void` one: the end
 // of the body already returns it.
-fn trailing_return(scan &Scan, decl UInt32, var findings List[LintFinding]) Void {
+fn trailing_return(scan &Scan, decl UInt32, var findings &List[LintFinding]) Void {
 	ast := scan.ast
 	at := ast.rhs(decl).to_int()
 	if name_of_str(scan, ast.extra[at]) != "Void" { return }
@@ -439,7 +439,7 @@ fn trailing_return(scan &Scan, decl UInt32, var findings List[LintFinding]) Void
 fn name_of_str(scan &Scan, id UInt32) String => scan.ast.strings.get(id).clone()
 
 // Every statement list below `id`.
-fn lint_blocks(scan &Scan, id UInt32, var findings List[LintFinding]) Void {
+fn lint_blocks(scan &Scan, id UInt32, var findings &List[LintFinding]) Void {
 	if scan.ast.tag(id) == NK_BLOCK {
 		body := stmts_of(scan, id)
 

@@ -71,7 +71,7 @@ fn plain_ty(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 
 // Converts a nullable word struct (`{ i1, { i64 } }`) in `val` to an `i64` C pointer
 // (`0` = null).
-fn emit_opt_ptr_to_i64(lty, val, tag &String, var lines List[String]) String {
+fn emit_opt_ptr_to_i64(lty, val, tag &String, var lines &List[String]) String {
 	lines.append(f"  %opt_t{tag} = extractvalue {lty} {val}, 0")
 	lines.append(f"  %opt_w{tag} = extractvalue {lty} {val}, 1, 0")
 	lines.append(f"  %opt_i{tag} = select i1 %opt_t{tag}, i64 %opt_w{tag}, i64 0")
@@ -80,7 +80,7 @@ fn emit_opt_ptr_to_i64(lty, val, tag &String, var lines List[String]) String {
 
 // Converts an `i64` C pointer (`0` = null) in `raw` to a nullable word struct
 // `{ i1, { i64 } }` in `dest`.
-fn emit_i64_to_opt_ptr(lty, raw, dest, tag &String, var lines List[String]) Void {
+fn emit_i64_to_opt_ptr(lty, raw, dest, tag &String, var lines &List[String]) Void {
 	lines.append(f"  %op_nz{tag} = icmp ne i64 {raw}, 0")
 	lines.append(
 		f"  %op_s0{tag} = insertvalue {lty} zeroinitializer, i1 %op_nz{tag}, 0"
@@ -96,7 +96,7 @@ type Leaf {
 }
 
 // The leaves of C struct `ty` in field order, as `c_layout` lists their offsets.
-fn leaves_of(module &MirModule, ty UInt32, prefix &String, var out List[Leaf]) Void {
+fn leaves_of(module &MirModule, ty UInt32, prefix &String, var out &List[Leaf]) Void {
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
 
 	for fi in 0..st.field_types.length() {
@@ -126,7 +126,7 @@ fn mem_ty(ctx &EmitCtx, module &MirModule, ty UInt32) String {
 // Stores struct value `value` of type `ty` into C layout at `area`.
 fn store_c(
 	ctx &EmitCtx, module &MirModule, ty UInt32, value, area, tag &String,
-	var lines List[String]
+	var lines &List[String]
 ) Void {
 	sty := llvm_ty_ctx(ctx, module, ty)
 	layout := c_layout(module, ty)
@@ -160,7 +160,7 @@ fn store_c(
 // Loads a struct of type `ty` from C layout at `area` into `%v{id}`.
 fn load_c(
 	ctx &EmitCtx, module &MirModule, ty UInt32, area &String, id UInt32,
-	var lines List[String]
+	var lines &List[String]
 ) Void {
 	sty := llvm_ty_ctx(ctx, module, ty)
 	layout := c_layout(module, ty)
@@ -203,7 +203,7 @@ fn load_c(
 // Unaligned C load (`MOP_C_LOAD`) of a scalar, nullable pointer, or C struct at `addr`
 // into `%v{id}`.
 export fn emit_c_load(
-	ctx &EmitCtx, module &MirModule, ty, addr, id UInt32, var lines List[String]
+	ctx &EmitCtx, module &MirModule, ty, addr, id UInt32, var lines &List[String]
 ) Void {
 	lines.append(f"  %ca{id} = inttoptr i64 %v{addr} to ptr")
 
@@ -228,7 +228,7 @@ export fn emit_c_load(
 // Unaligned C store (`MOP_C_STORE`) of a scalar, Bool, nullable pointer, or C struct at
 // `addr`.
 export fn emit_c_store(
-	ctx &EmitCtx, module &MirModule, vty, addr, val, id UInt32, var lines List[String]
+	ctx &EmitCtx, module &MirModule, vty, addr, val, id UInt32, var lines &List[String]
 ) Void {
 	lines.append(f"  %ca{id} = inttoptr i64 %v{addr} to ptr")
 
@@ -317,7 +317,7 @@ export fn c_declare(
 // first.
 fn struct_args(
 	ctx &EmitCtx, module &MirModule, pty UInt32, arg &CArg, arg_id UInt32, tag &String,
-	var lines List[String]
+	var lines &List[String]
 ) List[String] {
 	area := f"%ca{tag}"
 	bytes := c_area_bytes(arg)
@@ -343,7 +343,7 @@ fn struct_args(
 // A scalar argument as C takes it.
 fn plain_arg(
 	ctx &EmitCtx, module &MirModule, pty, arg_id UInt32, tag &String,
-	var lines List[String]
+	var lines &List[String]
 ) String {
 	if pty == MIR_TY_BOOL {
 		lines.append(f"  %cb{tag} = zext i1 %v{arg_id} to i8")
@@ -370,7 +370,7 @@ fn plain_arg(
 // A scalar result into `%v{id}`.
 fn plain_result(
 	ctx &EmitCtx, module &MirModule, ty UInt32, call &String, id UInt32,
-	var lines List[String]
+	var lines &List[String]
 ) Void {
 	if ty == MIR_TY_BOOL {
 		lines.append(f"  %cr{id} = call i8 {call}")
@@ -401,7 +401,7 @@ fn plain_result(
 // `target` is what is called: `@name`, or the pointer a `CFn` holds.
 export fn emit_c_call(
 	ctx &EmitCtx, module &MirModule, callee &MirFunc, target &String,
-	args &List[UInt32], id, ty UInt32, var lines List[String]
+	args &List[UInt32], id, ty UInt32, var lines &List[String]
 ) Void {
 	sig := c_classify(module, callee, module.c_abi)
 	var strs List[String] = []

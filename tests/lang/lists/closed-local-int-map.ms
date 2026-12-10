@@ -10,7 +10,7 @@ import (
 	expect_true from "@std/test/test.ms",
 )
 
-fn effect(var visits List[Int], value Int) Int {
+fn effect(var visits &List[Int], value Int) Int {
 	visits.append(value)
 	return value
 }

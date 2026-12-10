@@ -7,7 +7,7 @@ Modes are part of each signature. A parameter with no mark takes its argument (t
 A map insert is `m.add(k, v)` or `m[k] = v`, a lookup with a default is `m.get_or(k, d)`, and `m.get(k)` is a nullable borrow. A list element is `xs[i]`:
 
 ```manuscript
-fn count(word &String, var counts Map[String, Int]) Void {
+fn count(word &String, var counts &Map[String, Int]) Void {
     counts.add(word.clone(), counts.get_or(word, 0) + 1)
 }
 ```

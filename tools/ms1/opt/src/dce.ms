@@ -132,7 +132,7 @@ fn resolve_trampoline(f &MirFunc, target UInt32, args &List[UInt32]) Threaded {
 	return Threaded(cur, cur_args)
 }
 
-fn simplify_branches_and_thread(var f MirFunc) Void {
+fn simplify_branches_and_thread(var f &MirFunc) Void {
 	for b in 0..f.blocks.length() {
 		term := f.blocks[b].term
 		if term == MIR_NONE { continue }
@@ -226,7 +226,7 @@ fn compute_reachable(f &MirFunc) List[Bool] {
 	return reach
 }
 
-fn merge_single_pred_blocks(var f MirFunc) Bool {
+fn merge_single_pred_blocks(var f &MirFunc) Bool {
 	n := f.blocks.length()
 	if n <= 1 { return false }
 
@@ -299,7 +299,7 @@ fn merge_single_pred_blocks(var f MirFunc) Bool {
 	return merged
 }
 
-export fn dead_code_sweep(var f MirFunc) Bool {
+export fn dead_code_sweep(var f &MirFunc) Bool {
 	if f.blocks.is_empty() { return false }
 
 	simplify_branches_and_thread(f)

@@ -438,7 +438,7 @@ fn find_flag(flags &List[Flag], key &String, long Bool) Flag? {
 }
 
 // Stores one flag occurrence after checking it against the kind.
-fn store(var values Map[String, List[String]], flag &Flag, value &String) Void! {
+fn store(var values &Map[String, List[String]], flag &Flag, value &String) Void! {
 	if not fits(flag.kind, flag.choices, value) {
 		return error(cli_invalid_value(
 			"flag", flag.name.clone(), value, expected_text(flag.kind, flag.choices)
@@ -642,7 +642,7 @@ fn walk_from(node &Command, state Walk) Parsed! {
 
 // Assigns one positional word to an argument, or the rest of them to a rest argument.
 fn bind_arg(
-	arg &Arg, words &List[String], var values Map[String, List[String]], var next UInt
+	arg &Arg, words &List[String], var values &Map[String, List[String]], var next &UInt
 ) Void! {
 	if arg.rest {
 		remaining := words.drop(next)
@@ -673,7 +673,7 @@ fn bind_arg(
 
 // Assigns positional words to the node's arguments.
 fn bind(
-	node &Command, words &List[String], var values Map[String, List[String]],
+	node &Command, words &List[String], var values &Map[String, List[String]],
 	path &List[String]
 ) Void! {
 	var next UInt = 0
@@ -690,7 +690,7 @@ fn bind(
 }
 
 // Applies the default of an absent flag or reports a missing required one.
-fn fill(var values Map[String, List[String]], flag &Flag) Void! {
+fn fill(var values &Map[String, List[String]], flag &Flag) Void! {
 	if values.contains(flag.name) { return ok() }
 
 	text := flag.default
@@ -783,7 +783,7 @@ fn flag_section(title &String, flags &List[Flag]) String {
 
 // Adds a help row. Help text is single-line: tabs and line breaks become spaces; a row
 // with other controls is omitted.
-fn help_row(var table Table, row &List[String]) Void {
+fn help_row(var table &Table, row &List[String]) Void {
 	var cells = row.map(cell => cell.replace_each({"\n": " ", "\t": " ", "\r": " "}))
 	if table.add(cells).is_error() { return }
 }
