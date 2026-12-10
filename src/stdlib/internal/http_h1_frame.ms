@@ -4,8 +4,10 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	H1_BODY_CHUNKED, H1_BODY_LENGTH, H1_BODY_NONE from "@std/internal/http_h1_body.ms",
-	H1RawHdrs, find_raw_group_exact from "@std/internal/http_h1_hdrs.ms",
-	NO_POS, header_eq_ci_range from "@std/internal/http_headers.ms",
+	NO_POS,
+	head_first_line,
+	head_line,
+	header_eq_ci_range from "@std/internal/http_headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -15,6 +17,28 @@ export type H1Framing {
 	kind, bad_status Int
 	length UInt
 	bad_reason String
+}
+
+// A header value in the request head: its offset and length.
+type Value {
+	off, len UInt
+}
+
+// The values of every header called `name` in the request head `bv`, in order.
+fn field_values(hold bv &Bytes, name &String) List[Value] {
+	var out List[Value] = []
+	n := name.view_bytes()
+	var pos = head_first_line(bv)
+
+	while true {
+		line := head_line(bv, pos)
+		if line == null { return out }
+
+		if header_eq_ci_range(bv, line.name_off, line.name_len, n) {
+			out.append(Value(off: line.value_off, len: line.value_len))
+		}
+		pos = line.next
+	}
 }
 
 type TeScan {
@@ -84,20 +108,15 @@ fn scan_te_value(hold bv &Bytes, vo, vl UInt) TeScan {
 	return TeScan(tokens: tokens, bad_status: 0)
 }
 
-fn frame_chunked(hold rh &H1RawHdrs, minor Int, g UInt) H1Framing {
+fn frame_chunked(hold bv &Bytes, minor Int, values &List[Value]) H1Framing {
 	if minor == 0 {
 		return bad_framing(true, 400, "HTTP/1.0 does not support Transfer-Encoding")
 	}
 
-	bv := rh.blob.view(0, rh.blob.length())
-	first := rh.groups[(g * 4) + 2]
-	count := rh.groups[(g * 4) + 3]
 	var tokens UInt = 0
-	var v UInt = 0
 
-	while v < count {
-		vi := (first + v) * 2
-		scan := scan_te_value(bv, rh.vals[vi], rh.vals[vi + 1])
+	for value in values {
+		scan := scan_te_value(bv, value.off, value.len)
 		if scan.bad_status == 501 {
 			return bad_framing(true, 501, "unsupported transfer-encoding")
 		}
@@ -106,7 +125,6 @@ fn frame_chunked(hold rh &H1RawHdrs, minor Int, g UInt) H1Framing {
 		}
 
 		tokens += scan.tokens
-		v += 1
 	}
 
 	if tokens != 1 { return bad_framing(true, 400, "invalid Transfer-Encoding") }
@@ -135,38 +153,33 @@ fn parse_length(hold bv &Bytes, vo, vl UInt) UInt {
 	return val
 }
 
-fn frame_length(hold rh &H1RawHdrs, g UInt) H1Framing {
-	bv := rh.blob.view(0, rh.blob.length())
-	first := rh.groups[(g * 4) + 2]
-	count := rh.groups[(g * 4) + 3]
+fn frame_length(hold bv &Bytes, values &List[Value]) H1Framing {
 	var parsed UInt = NO_POS
-	var v UInt = 0
 
-	while v < count {
-		vi := (first + v) * 2
-		val := parse_length(bv, rh.vals[vi], rh.vals[vi + 1])
+	for value in values {
+		val := parse_length(bv, value.off, value.len)
 		if val == NO_POS { return bad_framing(false, 400, "invalid Content-Length") }
 		if parsed != NO_POS and parsed != val {
 			return bad_framing(false, 400, "conflicting Content-Length")
 		}
 
 		parsed = val
-		v += 1
 	}
 
 	return framed(H1_BODY_LENGTH, parsed, false)
 }
 
-export fn h1_request_framing_raw(minor Int, hold rh &H1RawHdrs) H1Framing {
-	g_te := find_raw_group_exact(rh, "Transfer-Encoding".view_bytes())
-	g_cl := find_raw_group_exact(rh, "Content-Length".view_bytes())
-	if g_te != NO_POS and g_cl != NO_POS {
+// How the body of the request whose head is `bv` is framed.
+export fn h1_request_framing_raw(minor Int, hold bv &Bytes) H1Framing {
+	te := field_values(bv, "Transfer-Encoding")
+	cl := field_values(bv, "Content-Length")
+	if not te.is_empty() and not cl.is_empty() {
 		return bad_framing(
 			true, 400, "conflicting Content-Length and Transfer-Encoding"
 		)
 	}
-	if g_te != NO_POS { return frame_chunked(rh, minor, g_te) }
-	if g_cl != NO_POS { return frame_length(rh, g_cl) }
+	if not te.is_empty() { return frame_chunked(bv, minor, te) }
+	if not cl.is_empty() { return frame_length(bv, cl) }
 
 	return framed(H1_BODY_NONE, 0, false)
 }

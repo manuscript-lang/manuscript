@@ -818,10 +818,6 @@ void msrt_serve_slot_swap(void *p, int64_t idx, uint8_t *value, const MsTypeDesc
   __builtin_memcpy(cell, value, desc->size);
   __builtin_memcpy(value, held, desc->size);
 }
-void msstd_serve_copy_ints(const void *src, int64_t len, MsList *out) {
-  *out = (MsList){0};
-  if (len > 0) __builtin_memcpy(ms_list_extend(out, sizeof(int64_t), (size_t)len), src, (size_t)len * sizeof(int64_t));
-}
 void msstd_serve_copy_bb(const void *src, int64_t len, MsBytes *out) {
   *out = ms_bytes_from_span(ms_span_of((const uint8_t *)src, len > 0 ? (size_t)len : 0));
 }
