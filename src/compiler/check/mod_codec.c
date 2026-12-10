@@ -414,7 +414,7 @@ static void c_conv(Codec *c, MsConversion *cv, uint32_t nc, uint32_t *prev, bool
   uint8_t ckind = c->enc ? (uint8_t)cv->kind : 0;
   c_u8(c, &ckind); c_ty_ref(c, &cv->from); c_ty_ref(c, &cv->to);
   if (!c->enc) {
-    if (!c->in.ok || cv->node >= nc || (has_prev && cv->node < *prev) || ckind > MS_CONV_UINT_INDEX) { c->in.ok = false; return; }
+    if (!c->in.ok || cv->node >= nc || (has_prev && cv->node < *prev) || ckind > MS_CONV_REF) { c->in.ok = false; return; }
     *prev = cv->node; cv->kind = (MsConversionKind)ckind;
   }
 }

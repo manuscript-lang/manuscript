@@ -715,6 +715,12 @@ MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   body_set_type(body, expr->id, ty);
   if (expr->kind == MS_E_NAME) body_note_narrowing(body, expr, ty);
+  /* A borrow type is a storage type: an expression that reads one out gives the value behind it. */
+  const MsTy read = ms_ty_unref(&body->program->types, ty);
+  if (read != ty) {
+    ms_facts_add_conversion(body->facts, &(MsConversion){expr->id, MS_CONV_DEREF, ty, read});
+    ty = read;
+  }
   body_convert(body, expr, ty, expected);
   return ty;
 }

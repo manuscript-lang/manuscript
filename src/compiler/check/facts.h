@@ -82,7 +82,9 @@ typedef enum MsConversionKind {
   MS_CONV_OPTIONAL_WRAP,  /* `T` to `T?` */
   MS_CONV_FUNCTION_VALUE, /* a function or lambda used as a function value */
   MS_CONV_NARROW,         /* a nullable local read as its payload where `v != null` holds: `T?` to `T` */
-  MS_CONV_UINT_INDEX      /* a UInt used as a subscript: the same word read as an Int, where one above Int's maximum faults */
+  MS_CONV_UINT_INDEX,     /* a UInt used as a subscript: the same word read as an Int, where one above Int's maximum faults */
+  MS_CONV_DEREF,          /* a stored borrow read: `&T` to `T`, the value behind the pointer */
+  MS_CONV_REF             /* a place stored as a borrow: `T` to `&T`, the place's address */
 } MsConversionKind;
 
 /* The conversion applied to the expression `node` to give it type `to` (its own type is `from`). */

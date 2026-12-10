@@ -135,6 +135,8 @@ static bool assignable(const Body *body, MsTy actual, MsTy expected) {
       ms_ty_has_invalid(types, expected) || ms_ty_shape(&body->program->types, actual) == ms_ty_shape(&body->program->types, expected)) {
     return true;
   }
+  const MsTy stored = ms_ty_unref(types, expected);
+  if (stored != expected) return assignable(body, actual, stored);
   const MsTyRow *left = ms_ty_row(types, actual), *right = ms_ty_row(types, expected);
   if ((left->open || right->open) && left->id == right->id && left->arg_count == right->arg_count) return true;
   const MsTy expected_inner = ms_ty_unwrap_nullable(types, expected);
@@ -397,6 +399,13 @@ void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
   const MsTyTable *types = &body->program->types;
   if (actual == MS_TY_NONE || expected == MS_TY_NONE || actual == expected || ms_ty_is_invalid(types, actual) ||
       ms_ty_is_invalid(types, expected) || ms_ty_is(types, actual, MS_BUILTIN_Never)) {
+    return;
+  }
+  const MsTy stored = ms_ty_unref(types, expected);
+  if (stored != expected) {
+    /* Stored as a borrow: the operand is first whatever the borrowed type needs, then its address is kept. */
+    body_convert(body, expr, actual, stored);
+    if (assignable(body, actual, stored)) record_conversion(body, expr, MS_CONV_REF, stored, expected);
     return;
   }
   const MsTy payload = ms_ty_unwrap_nullable(types, expected);

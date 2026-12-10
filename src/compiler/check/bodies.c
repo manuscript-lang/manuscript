@@ -56,6 +56,7 @@ MsRef body_local_ref(const Body *body, const MsLocal *local) {
 }
 
 MsLocal *body_declare(Body *body, MsName name, MsTy ty, MsRefKind kind, bool is_var, MsNode site, MsPos pos) {
+  ty = ms_ty_unref(&body->program->types, ty); /* a name bound to a stored borrow reads the value behind it */
   ms_local_record_list_push(&body->program->bindings,
                             (MsLocalRecord){.module = body->module, .name = name, .ty = ty, .pos = pos});
   MsLocal local = {.name = name, .ty = ty, .kind = kind, .is_var = is_var, .site = site};
