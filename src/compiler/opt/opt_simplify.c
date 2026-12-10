@@ -218,7 +218,7 @@ static bool sb_thread_flag_branches(MirModule *m, MirFunc *f) {
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (mir_const_bool(i) && i->imm.tag == MI_BOOL && i->res != MIR_NONE) {
+      if (mir_const_bool(i) && i->res != MIR_NONE) {
         flag[i->res] = i->imm.a != 0 ? 2 : 1;
         any = true;
       }

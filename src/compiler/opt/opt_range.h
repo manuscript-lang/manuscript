@@ -134,7 +134,7 @@ static inline const MirInst *rg_def_inst(const RgFa *fa, MirValue v) {
 
 static inline bool rg_constant(const RgFa *fa, MirValue v, int64_t *out) {
   const MirInst *i = rg_def_inst(fa, v);
-  if (i == NULL || !mir_const_int(i) || i->imm.tag != MI_INT) return false;
+  if (i == NULL || !mir_const_int(i)) return false;
   *out = i->imm.i;
   return true;
 }

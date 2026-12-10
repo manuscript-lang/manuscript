@@ -160,7 +160,7 @@ static void test_valid_baseline_and_relaxed(void) {
   MirInstList list = {0};
   const MirInst *old = tb.f->blocks.ptr[tb.b_site].insts.ptr;
   mir_inst_list_push(&list, old[0]); /* take */
-  mir_inst_list_push(&list, old[4]); /* c2 = iconst 2 */
+  mir_inst_list_push(&list, old[4]); /* c2 = const 2 */
   mir_inst_list_push(&list, old[5]); /* mul = v_bi * 2 */
   mir_inst_list_push(&list, old[1]); /* list.push */
   mir_inst_list_push(&list, old[2]); /* put */

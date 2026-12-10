@@ -308,7 +308,7 @@ static RgEnv rg_env_clone(MsArena *arena, const RgEnv *src) {
 
 static bool rg_bconst(const RgFa *fa, MirValue v, bool *out) {
   const MirInst *i = rg_def_inst(fa, v);
-  if (i == NULL || !mir_const_bool(i) || i->imm.tag != MI_BOOL) return false;
+  if (i == NULL || !mir_const_bool(i)) return false;
   *out = i->imm.a != 0;
   return true;
 }
