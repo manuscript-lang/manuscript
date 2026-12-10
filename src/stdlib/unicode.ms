@@ -74,7 +74,3 @@ export fn is_symbol(scalar Int) Bool {
 export fn is_mark(scalar Int) Bool {
 	return unicode_in_category(scalar, "M")
 }
-
-fn unicode_in_category(scalar Int, category &String) Bool {
-	return unicode_in_category(scalar, category)
-}
