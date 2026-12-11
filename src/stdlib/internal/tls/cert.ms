@@ -23,7 +23,7 @@ import (
 	invalid_data,
 	invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
-	hex_lower_char from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
 	Asn1Object,
 	Asn1String,
 	Asn1Time,
@@ -146,17 +146,13 @@ fn to_cuint(v Int) CUInt {
 
 // ---- PEM certificates ----
 
-fn is_ascii_space(b Int) Bool {
-	return b == 32 or (b >= 9 and b <= 13)
-}
-
 fn ascii_trim_view(s &Bytes) Bytes {
 	n := s.length()
 	var start UInt = 0
-	while start < n and is_ascii_space(s.get(start).to_int()) { start += 1 }
+	while start < n and ascii_space(s.get(start).to_int()) { start += 1 }
 
 	var stop = n
-	while stop > start and is_ascii_space(s.get(stop - 1).to_int()) { stop -= 1 }
+	while stop > start and ascii_space(s.get(stop - 1).to_int()) { stop -= 1 }
 	return s.view(start, stop).clone()
 }
 
@@ -168,7 +164,7 @@ type PemCursor {
 
 fn var PemCursor.skip_space() Void {
 	n := self.raw.length()
-	while self.at < n and is_ascii_space(self.raw.get(self.at).to_int()) {
+	while self.at < n and ascii_space(self.raw.get(self.at).to_int()) {
 		self.at += 1
 	}
 }
@@ -198,7 +194,7 @@ fn var PemCursor.read_body(end_marker &Bytes) String {
 
 		for i in 0..line.length() {
 			b := line.get(i)
-			if not is_ascii_space(b.to_int()) { body.append(b) }
+			if not ascii_space(b.to_int()) { body.append(b) }
 		}
 	}
 
@@ -268,9 +264,7 @@ fn escape_value(var out &BytesBuilder, value &Bytes) Void {
 }
 
 fn is_printable(c Int) Bool {
-	if (c >= 48 and c <= 57) or (c >= 97 and c <= 122) or (c >= 65 and c <= 90) {
-		return true
-	}
+	if ascii_alnum(c) { return true }
 	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8() or 0) != null
 }
 

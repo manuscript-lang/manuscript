@@ -1,4 +1,8 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+
+	digits_end, number_scan from "@std/internal/json/lex.ms",
+)
 
 // Exact JSON-number comparison without Float rounding: validated coefficient bytes and
 // a small decimal-order offset. Only exponent-bearing comparisons need arbitrary signed
@@ -11,9 +15,6 @@ export type ExactNumber {
 	offset Int
 	exponent String
 }
-
-// Marks a missing position; compared only with `==` and `!=`.
-NO_POS UInt := 18446744073709551615
 
 fn unsigned_digits(text &String) String {
 	chars := text.chars()
@@ -112,55 +113,6 @@ fn order_compare(a, b &String) Int {
 	return if an { -comparison } else { comparison }
 }
 
-fn number_digit(byte UInt8) Bool {
-	return byte >= 48 and byte <= 57
-}
-
-fn digits_end(chars &Bytes, at UInt) UInt {
-	var end = at
-	while end < chars.length() and number_digit(chars.get(end)) { end += 1 }
-	return end
-}
-
-// End of the integer part that starts at `start`, or `NO_POS` when it is not valid
-// JSON.
-fn integer_end(chars &Bytes, start UInt) UInt {
-	first := chars.get(start)
-	if first == 48 { return start + 1 }
-	if first < 49 or first > 57 { return NO_POS }
-
-	return digits_end(chars, start)
-}
-
-// End of the optional fraction at `at`, or `NO_POS` when a `.` has no digits.
-fn fraction_end(chars &Bytes, at UInt) UInt {
-	if at >= chars.length() or chars.get(at) != 46 { return at }
-
-	end := digits_end(chars, at + 1)
-	if end == at + 1 { return NO_POS }
-
-	return end
-}
-
-// The exponent text after the coefficient that ends at `at` ("0" when absent), or null
-// when what follows is not a valid exponent.
-fn exponent_of(text &String, chars &Bytes, at UInt) String? {
-	n := chars.length()
-	if at == n { return "0" }
-	if chars.get(at) != 101 and chars.get(at) != 69 { return null }
-
-	start := at + 1
-	var digits = start
-	if digits < n and (chars.get(digits) == 43 or chars.get(digits) == 45) {
-		digits += 1
-	}
-
-	end := digits_end(chars, digits)
-	if end == digits or end != n { return null }
-
-	return text.view(start, text.length()).clone()
-}
-
 // Where the significant coefficient digits begin, and how many leading zeros preceded.
 type Lead {
 	first, zeros UInt
@@ -185,22 +137,19 @@ fn leading(chars &Bytes, start, end UInt) Lead {
 // NumberValue constructors need not have passed through the JSON parser.
 export fn exact_number(text &String) ExactNumber? {
 	chars := text.to_bytes()
-	if chars.is_empty() { return null }
+	n := chars.length()
+	scan := number_scan(chars, n, 0)
+	if not scan.ok or scan.end != n { return null }
 
 	negative := chars.get(0) == 45
-	var start UInt = 0
-	if negative { start = 1 }
-	if start == chars.length() { return null }
-
-	integer := integer_end(chars, start)
-	if integer == NO_POS { return null }
-
-	coefficient_end := fraction_end(chars, integer)
-	if coefficient_end == NO_POS { return null }
-
-	exponent := exponent_of(text, chars, coefficient_end)
-	if exponent == null { return null }
-
+	start UInt := if negative { 1 } else { 0 }
+	integer := digits_end(chars, n, start)
+	coefficient_end := chars.index_of_byte(101) or chars.index_of_byte(69) or n
+	exponent := if coefficient_end == n {
+		"0"
+	} else {
+		text.view(coefficient_end + 1, text.length()).clone()
+	}
 	lead := leading(chars, start, coefficient_end)
 	return ExactNumber(
 		negative: negative and lead.first != coefficient_end, coefficient: chars,

@@ -7,7 +7,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
 	memcpy from "@std/internal/c/memory.ms",
-	hex_lower_char from "@std/internal/text/ascii.ms",
+	ascii_lower, hex_lower_char, hex_value from "@std/internal/text/ascii.ms",
 )
 
 extern fn msstd_net_codecs_ready() CInt
@@ -49,22 +49,6 @@ type GroupsResult {
 	ended_v4 Bool
 }
 
-fn digit_value(byte, radix Int) Int {
-	var v = -1
-
-	if byte >= 48 and byte <= 57 {
-		v = byte - 48
-	} else if byte >= 97 and byte <= 102 {
-		v = byte - 97 + 10
-	} else if byte >= 65 and byte <= 70 {
-		v = byte - 65 + 10
-	}
-
-	if v >= 0 and v < radix { return v }
-
-	return -1
-}
-
 fn read_number(
 	text &Bytes, start UInt, radix Int, max_digits UInt, limit Int
 ) NumResult? {
@@ -74,8 +58,8 @@ fn read_number(
 	n := text.length()
 
 	while at < n {
-		d := digit_value(text.get(at).to_int(), radix)
-		if d < 0 { break }
+		d := hex_value(text.get(at).to_int())
+		if d < 0 or d >= radix { break }
 		if count == max_digits or (radix == 10 and count == 1 and value == 0) {
 			return null
 		}
@@ -435,7 +419,7 @@ export fn fold_host(host &String) String {
 
 	for i in 0..len {
 		b := raw.get(i).to_int()
-		lo := if b >= 65 and b <= 90 { b + 32 } else { b }
+		lo := ascii_lower(b)
 		out.append(lo.to_uint8() or 0)
 	}
 

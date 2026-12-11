@@ -4,6 +4,10 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	ascii_alnum,
+	ascii_digit,
+	ascii_letter,
+	ascii_space from "@std/internal/text/ascii.ms",
 	decode_rune from "@std/internal/text/utf8.ms",
 )
 
@@ -428,17 +432,14 @@ fn unicode_props(scalar Int) UInt {
 
 export fn unicode_is_alphabetic(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
-		return (scalar >= 65 and scalar <= 90) or (scalar >= 97 and scalar <= 122)
+		return ascii_letter(scalar)
 	}
 	return (unicode_props(scalar) / 8) % 2 != 0
 }
 
 export fn unicode_is_alphanumeric(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
-		return (
-			(scalar >= 48 and scalar <= 57) or (scalar >= 65 and scalar <= 90)
-			or (scalar >= 97 and scalar <= 122)
-		)
+		return ascii_alnum(scalar)
 	}
 
 	props := unicode_props(scalar)
@@ -446,7 +447,7 @@ export fn unicode_is_alphanumeric(scalar Int) Bool {
 }
 
 export fn unicode_is_numeric(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 { return scalar >= 48 and scalar <= 57 }
+	if scalar >= 0 and scalar < 128 { return ascii_digit(scalar) }
 	return (unicode_props(scalar) / 16) % 2 != 0
 }
 
@@ -462,7 +463,7 @@ export fn unicode_is_uppercase(scalar Int) Bool {
 
 export fn unicode_is_whitespace(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
-		return scalar == 32 or (scalar >= 9 and scalar <= 13)
+		return ascii_space(scalar)
 	}
 	return (unicode_props(scalar) / 128) % 2 != 0
 }
@@ -504,7 +505,7 @@ fn width_scan_after(bytes &Bytes, at UInt) WidthScan {
 	}
 
 	last := bytes.get(at - 1).to_int()
-	keycap := last == 35 or last == 42 or (last >= 48 and last <= 57)
+	keycap := last == 35 or last == 42 or ascii_digit(last)
 	return WidthScan(
 		total: at, head: if keycap { 1 } else { 0 }, previous: last, in_emoji: keycap,
 		joiner: false

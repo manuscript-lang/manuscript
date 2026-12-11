@@ -5,6 +5,7 @@ import (
 
 	ascii_alnum,
 	ascii_letter,
+	ascii_lower,
 	hex_upper_char,
 	hex_value from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
@@ -179,7 +180,7 @@ fn go_lower(data &Bytes) Bytes {
 		}
 
 		if c < 128 {
-			out.append((if c >= 65 and c <= 90 { c + 32 } else { c }).to_uint8() or 0)
+			out.append(ascii_lower(c).to_uint8() or 0)
 		} else if scalar != null {
 			out.append_bytes(scalar.lower().chars()[0].to_bytes())
 		} else {

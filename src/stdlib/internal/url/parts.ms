@@ -4,7 +4,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	ascii_letter from "@std/internal/text/ascii.ms",
+	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	count_byte,
 	dot_count_range,
 	empty,
@@ -36,7 +36,7 @@ export fn new_parts() Parts {
 
 // Whether `c` may follow the first letter of a scheme, but not start one.
 fn is_scheme_tail(c Int) Bool {
-	return (c >= 48 and c <= 57) or c == 43 or c == 45 or c == 46
+	return ascii_digit(c) or c == 43 or c == 45 or c == 46
 }
 
 // Go's getScheme: the length of the scheme (0 for none), or null for an empty scheme

@@ -4,7 +4,7 @@ import (
 	msrt_bytes_find_from,
 	msrt_bytes_rare,
 	msrt_bytes_rfind from "@std/internal/runtime/bytes.ms",
-	ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
@@ -324,7 +324,7 @@ fn title_ascii(text &String, bytes &Bytes) String {
 
 	for i in 0..bytes.length() {
 		b := bytes.get(i)
-		word := ascii_letter(b.to_int()) or (b >= 48 and b <= 57) or b == 39
+		word := ascii_alnum(b.to_int()) or b == 39
 
 		if word and not in_word and ascii_letter(b.to_int()) {
 			out += lowered.view(copied, i)
