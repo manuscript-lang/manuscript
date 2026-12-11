@@ -84,7 +84,7 @@ export extern fn msstd_serve_rt_new(
 	grace_ns Int,
 	tls_ctx Ptr[Void],
 	move handler fn(Int) Int,
-	conn_entry,
+	conn_entry CFn[fn(Ptr[ServeConn]) Void],
 	h2_drop CFn[fn(Ptr[Void]) Void]
 ) NativeServing!
 
@@ -118,82 +118,89 @@ export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeHandle?!
 
 export extern fn ms_serve_realtime_seconds() Int
 
+// A serving connection and a slot table, both owned by the C server runtime.
+export extern type ServeConn
+
+export extern type ServeSlots
+
 export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
 
 export extern fn ms_serve_int_to_ptr(v Int) Ptr[Void]
 
-export extern fn ms_serve_rt_conn_get(conn Ptr[Void], which Int) Int
+export extern fn ms_serve_rt_conn_get(conn Ptr[ServeConn], which Int) Int
 
-export extern fn ms_serve_rt_conn_set(conn Ptr[Void], which, val Int) Void
+export extern fn ms_serve_rt_conn_set(conn Ptr[ServeConn], which, val Int) Void
 
 // Takes (`on` 1, returns 0 when the server is full) or gives back (`on` 0) the
 // connection's place under the server's connection limit.
-extern fn ms_serve_rt_conn_slot(conn Ptr[Void], on UInt8) UInt8
+extern fn ms_serve_rt_conn_slot(conn Ptr[ServeConn], on UInt8) UInt8
 
 // ms: allow_effect ffi
-export fn conn_admit(conn Ptr[Void]) UInt8 {
+export fn conn_admit(conn Ptr[ServeConn]) UInt8 {
 	return ms_serve_rt_conn_slot(conn, 1)
 }
 
 // ms: allow_effect ffi
-export fn conn_unadmit(conn Ptr[Void]) Void {
+export fn conn_unadmit(conn Ptr[ServeConn]) Void {
 	void ms_serve_rt_conn_slot(conn, 0)
 }
 
 // Lists (`on` 1) or unlists (`on` 0) the connection as idle; unlisting returns 1 when
 // the server already took it.
-extern fn ms_serve_rt_conn_idle(conn Ptr[Void], on UInt8) UInt8
+extern fn ms_serve_rt_conn_idle(conn Ptr[ServeConn], on UInt8) UInt8
 
 // ms: allow_effect ffi
-export fn conn_idle_list(conn Ptr[Void]) Void {
+export fn conn_idle_list(conn Ptr[ServeConn]) Void {
 	void ms_serve_rt_conn_idle(conn, 1)
 }
 
 // ms: allow_effect ffi
-export fn conn_idle_unlist(conn Ptr[Void]) UInt8 {
+export fn conn_idle_unlist(conn Ptr[ServeConn]) UInt8 {
 	return ms_serve_rt_conn_idle(conn, 0)
 }
 
-export extern fn ms_serve_rt_conn_handshake(conn Ptr[Void], timeout_ns Int) UInt8
+export extern fn ms_serve_rt_conn_handshake(conn Ptr[ServeConn], timeout_ns Int) UInt8
 
-export extern fn msstd_serve_rt_conn_unread(conn Ptr[Void]) Bytes
+export extern fn msstd_serve_rt_conn_unread(conn Ptr[ServeConn]) Bytes
 
-export extern fn ms_serve_rt_conn_consume(conn Ptr[Void], n UInt) Void
+export extern fn ms_serve_rt_conn_consume(conn Ptr[ServeConn], n UInt) Void
 
-export extern fn ms_serve_rt_conn_fill(conn Ptr[Void], deadline_ns Int) UInt8
+export extern fn ms_serve_rt_conn_fill(conn Ptr[ServeConn], deadline_ns Int) UInt8
 
 export extern fn ms_serve_rt_conn_write_ptr(
-	conn Ptr[Void], ptr ConstPtr[UInt8]?, len UInt, deadline_ns Int
+	conn Ptr[ServeConn], ptr ConstPtr[UInt8]?, len UInt, deadline_ns Int
 ) UInt8
 
 // Ends the connection: `close` 0 shuts down its write side, 1 closes it.
-extern fn ms_serve_rt_conn_end(conn Ptr[Void], close Bool) Void
+extern fn ms_serve_rt_conn_end(conn Ptr[ServeConn], close Bool) Void
 
 // ms: allow_effect ffi
-export fn conn_shutdown_write(conn Ptr[Void]) Void {
+export fn conn_shutdown_write(conn Ptr[ServeConn]) Void {
 	ms_serve_rt_conn_end(conn, false)
 }
 
 // ms: allow_effect ffi
-export fn conn_close(conn Ptr[Void]) Void {
+export fn conn_close(conn Ptr[ServeConn]) Void {
 	ms_serve_rt_conn_end(conn, true)
 }
 
 export extern fn ms_serve_rt_call_handler(
-	conn Ptr[Void], exchange_addr, deadline_ns Int, watch_peer UInt8
+	conn Ptr[ServeConn], exchange_addr, deadline_ns Int, watch_peer UInt8
 ) Int32
 
-export extern fn ms_serve_slots_new() Ptr[Void]?
+export extern fn ms_serve_slots_new() Ptr[ServeSlots]?
 
-export extern fn ms_serve_slots_free(slots Ptr[Void]?) Void
+export extern fn ms_serve_slots_free(slots Ptr[ServeSlots]?) Void
 
 // Swaps `val` with the value in cell `idx` of `slots` (SLOT_* in http/serve_types.ms),
 // whose cell holds a value of `val`'s type.
-export extern fn msrt_serve_slot_swap[T](slots Ptr[Void], idx Int, var val &T) Void
+export extern fn msrt_serve_slot_swap[T](
+	slots Ptr[ServeSlots], idx Int, var val &T
+) Void
 
 export extern fn msstd_serve_copy_str(src Ptr[Void], len UInt) String
 
-export extern fn ms_serve_rt_conn_take_h2(conn Ptr[Void]) Ptr[Void]?
+export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[Void]?
 
 export extern fn ms_serve_rt_conn_set_h2_state(
 	conn, session, ng_session Ptr[Void]?, writer_token UInt64

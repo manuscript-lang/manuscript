@@ -17,6 +17,8 @@ import (
 	H1_PARSE_BAD,
 	H1_PARSE_PARTIAL,
 	h1_parse_request_raw from "@std/internal/http/h1_parse.ms",
+	ServeConn,
+	ServeSlots,
 	conn_unadmit,
 	ms_serve_ptr_to_int,
 	ms_serve_rt_call_handler,
@@ -194,7 +196,7 @@ fn reset_exchange(var bx &ServeEx) Void {
 // from its head gets them built now: `Transfer-Encoding` is dropped once the body is
 // framed, and the authority of an absolute-form target replaces `Host`.
 fn set_exchange_headers(
-	var bx &ServeEx, slots Ptr[Void], hold head &BytesBuilder, host &String,
+	var bx &ServeEx, slots Ptr[ServeSlots], hold head &BytesBuilder, host &String,
 	drop_te Bool
 ) Void {
 	req_bv := head.view(0, head.length())
@@ -220,7 +222,7 @@ fn set_exchange_headers(
 
 // Sets the request body decoder of the exchange. Returns whether the body has nothing
 // left to read.
-fn set_exchange_body(var bx &ServeEx, slots Ptr[Void], head &H1Body) Bool {
+fn set_exchange_body(var bx &ServeEx, slots Ptr[ServeSlots], head &H1Body) Bool {
 	if head.kind == H1_BODY_NONE {
 		bx.dec_mode = H1_BODY_NONE
 		bx.dec_state = H1_DEC_DONE
@@ -243,7 +245,7 @@ fn set_exchange_body(var bx &ServeEx, slots Ptr[Void], head &H1Body) Bool {
 // Sets up the exchange for a parsed request. Returns whether the request has no body
 // bytes left to read.
 fn start_exchange(
-	ex_ptr Ptr[ServeEx], slots Ptr[Void], pres &H1ParseRawResult, head &H1Body,
+	ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots], pres &H1ParseRawResult, head &H1Body,
 	target &H1Target
 ) Bool {
 	var bx = ex_ptr.read()
@@ -265,7 +267,7 @@ fn start_exchange(
 
 // Checks a request that parsed cleanly against the server's state and limits.
 fn late_h1_problem(
-	rt_conn Ptr[Void], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
+	rt_conn Ptr[ServeConn], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
 ) H1Head {
 	if not pres.text { return refuse_head(400, "invalid UTF-8 request") }
 
@@ -282,7 +284,7 @@ fn late_h1_problem(
 
 // Stores the method text when it is not one of the known methods.
 fn store_custom_method(
-	slots Ptr[Void], hold unread &Bytes, pres &H1ParseRawResult
+	slots Ptr[ServeSlots], hold unread &Bytes, pres &H1ParseRawResult
 ) Void {
 	if pres.method_code != 0 { return }
 
@@ -292,7 +294,7 @@ fn store_custom_method(
 
 // Runs the handler for the staged request, then finishes the exchange.
 fn run_h1_handler(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], deadline Int, body_done Bool
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], deadline Int, body_done Bool
 ) Bool {
 	watch_flag UInt8 := if body_done { 1 } else { 0 }
 	failure := ms_serve_rt_call_handler(
