@@ -111,10 +111,6 @@ export fn native_sigs_process() List[NativeSig] {
 			"Regex.split", "regular expression", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msstd_system_constants", [NS_MAP_MUT], false, "", "system", "", false,
-			false, false, "", ""
-		),
-		NativeSig(
 			"msstd_system_cpus", [NS_VEC_MUT, NS_ERR_SLOT], true, "", "system", "",
 			false, false, false, "", ""
 		),

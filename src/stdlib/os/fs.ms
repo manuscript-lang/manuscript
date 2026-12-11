@@ -40,18 +40,18 @@ import (
 	fs_copy from "@std/internal/fs/copy.ms",
 	NativeFile,
 	NativeWatcher,
+	file_read_whole,
 	fs_canonicalize,
 	fs_file_seek,
 	fs_pool_admit,
 	fs_pool_release,
 	fs_read_link,
+	fs_read_whole,
 	io_read,
 	msstd_fs_append_file,
 	msstd_fs_exists,
 	msstd_fs_file_clone,
-	msstd_fs_file_read_file,
 	msstd_fs_file_set_times,
-	msstd_fs_read_file,
 	msstd_fs_set_times,
 	msstd_fs_stat_filesystem,
 	msstd_fs_watch_close,
@@ -290,7 +290,7 @@ fn FileHandle.write_at(offset UInt, data &Writable) Void! {
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
 fn FileHandle.read_file(max_bytes UInt?) Bytes! {
-	return msstd_fs_file_read_file(self.native, max_bytes)
+	return file_read_whole(self.native, max_bytes)
 }
 
 // Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
@@ -724,7 +724,7 @@ fn move WritePermit.close() Void! {
 // ms: effect std.fs.read
 export fn read_file(path &String, max_bytes UInt? = null) Promise[Bytes] {
 	owned := path.clone()
-	return promise_when_idle(() => msstd_fs_read_file(owned, max_bytes))
+	return promise_when_idle(() => fs_read_whole(owned, max_bytes))
 }
 
 // Returns the target text stored in the symbolic link at `path`, without resolving it.

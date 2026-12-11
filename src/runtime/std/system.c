@@ -199,22 +199,21 @@ int64_t msstd_sys_platform_bits(void) {
   memcpy(&lo, &p, 1);
   return lo == 0 ? (b | 8) : b;
 }
-void msstd_system_constants(MsMap *out) {
-  *out = (MsMap){0};
+/* The host's signal and priority constant number `index`, in the order `constants()` names them (internal/process/
+ * system.ms); false when the host has none (Windows) or the index is past the table. */
+uint8_t ms_system_constant(uint64_t index, int64_t *value) {
 #ifndef _WIN32
-  static const struct {
-    const char *k;
-    int64_t v;
-  } tbl[] = {{"SIGHUP", SIGHUP},   {"SIGINT", SIGINT},   {"SIGQUIT", SIGQUIT}, {"SIGABRT", SIGABRT},
-             {"SIGKILL", SIGKILL}, {"SIGUSR1", SIGUSR1}, {"SIGSEGV", SIGSEGV}, {"SIGUSR2", SIGUSR2},
-             {"SIGPIPE", SIGPIPE}, {"SIGALRM", SIGALRM}, {"SIGTERM", SIGTERM}, {"SIGCHLD", SIGCHLD},
-             {"SIGCONT", SIGCONT}, {"SIGSTOP", SIGSTOP}, {"PRIORITY_LOW", 19}, {"PRIORITY_HIGH", -20}};
-  for (size_t i = 0; i < sizeof tbl / sizeof tbl[0]; i++) {
-    MsString k = text_str(tbl[i].k);
-    int64_t v = tbl[i].v;
-    ms_map_insert(out, &ms_desc_string, &ms_desc_int, (uint8_t *)&k, (uint8_t *)&v);
+  static const int64_t tbl[] = {SIGHUP,  SIGINT,  SIGQUIT, SIGABRT, SIGKILL, SIGUSR1, SIGSEGV, SIGUSR2,
+                                SIGPIPE, SIGALRM, SIGTERM, SIGCHLD, SIGCONT, SIGSTOP, 19,      -20};
+  if (index < sizeof tbl / sizeof tbl[0]) {
+    *value = tbl[index];
+    return 1;
   }
+#else
+  (void)index;
+  (void)value;
 #endif
+  return 0;
 }
 uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_passwd_t p;

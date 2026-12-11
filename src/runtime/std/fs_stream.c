@@ -1,5 +1,6 @@
 /* @std/fs file handles and @std/io descriptor streams on libuv. */
 #define _POSIX_C_SOURCE 200809L
+#include "abi/buf.h"
 #include "runtime/std/c_text.h"
 #include "runtime/std/fs_shared.h"
 
@@ -306,7 +307,9 @@ static void read_file_job(void *d) {
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
   ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->fail);
 }
-uint8_t msstd_fs_file_read_file(MsObj *h, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
+uint8_t ms_fs_file_read_whole(MsObj *h, uint8_t has_max, int64_t max, MsBuf *buf, MsErr *err) {
+  MsBytes data = {0}, *out = &data;
+  *buf = (MsBuf){0};
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   int64_t lim = 0;
@@ -337,6 +340,7 @@ uint8_t msstd_fs_file_read_file(MsObj *h, uint8_t has_max, int64_t max, MsBytes 
       ms_fail_status(&fail, MS_STATUS_CLOSED);
     }
   }
+  if (!ms_fail_failed(&fail)) *buf = (MsBuf){.ptr = data.ptr, .len = data.len, .cap = data.cap};
   return ms_fail_finish(&fail, err);
 }
 uint8_t msstd_fs_file_seek(MsObj *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {

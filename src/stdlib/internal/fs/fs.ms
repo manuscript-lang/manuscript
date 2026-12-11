@@ -6,7 +6,10 @@ import (
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
+	RawBuf,
+	msrt_bytes_adopt,
+	msrt_bytes_buffer,
+	msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	bytes_from_c from "@std/internal/c/text.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
@@ -77,7 +80,15 @@ export extern fn msstd_fs_file_pwrite(
 	file NativeFile, offset UInt, data Bytes, positioned Bool
 ) Void!
 
-export extern fn msstd_fs_file_read_file(file NativeFile, max_bytes UInt?) Bytes!
+extern fn ms_fs_file_read_whole(file NativeFile, max_bytes UInt?) RawBuf!
+
+// The rest of an open file (up to `max_bytes`): the runtime reads it into memory it
+// hands over.
+// ms: allow_effect ffi
+export fn file_read_whole(file &NativeFile, max_bytes UInt?) Bytes! {
+	raw := ms_fs_file_read_whole(file, max_bytes)?
+	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+}
 
 export FILE_OP_SEEK Int := 7
 
@@ -137,7 +148,15 @@ export fn fs_canonicalize(path &Bytes) Bytes! {
 	return path_text(path, PATH_REALPATH)
 }
 
-export extern fn msstd_fs_read_file(path String, max_bytes UInt?) Bytes!
+extern fn ms_fs_read_whole(path String, max_bytes UInt?) RawBuf!
+
+// The whole file at `path` (up to `max_bytes`): the runtime reads it into memory it
+// hands over.
+// ms: allow_effect ffi
+export fn fs_read_whole(path &String, max_bytes UInt?) Bytes! {
+	raw := ms_fs_read_whole(path, max_bytes)?
+	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+}
 
 // ms: allow_effect ffi
 export fn fs_read_link(path &Bytes) Bytes! {
