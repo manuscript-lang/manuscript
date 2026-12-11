@@ -14,6 +14,7 @@ import (
 	clamped, greater, lesser from "@std/internal/runtime/order.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	LocalFields,
+	date_from_days,
 	days_from_civil,
 	days_in_month,
 	is_leap,
@@ -606,17 +607,8 @@ export fn parse_date(text &String) CalendarDate! {
 // Inverse of `days_from_civil` for days in `-719162..2932896`
 // (`0001-01-01..9999-12-31`).
 fn civil_from_days(days Int) CalendarDate {
-	shifted := days + 719468
-	era := shifted / 146097
-	doe := shifted - era * 146097
-	yoe := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-	y := yoe + era * 400
-	doy := doe - (365 * yoe + yoe / 4 - yoe / 100)
-	mp := (5 * doy + 2) / 153
-	day := doy - (153 * mp + 2) / 5 + 1
-	month := if mp < 10 { mp + 3 } else { mp - 9 }
-	year := if month <= 2 { y + 1 } else { y }
-	return CalendarDate(year: year, month: month, day: day)
+	date := date_from_days(days)
+	return CalendarDate(year: date.year, month: date.month, day: date.day)
 }
 
 // The number written by `count` ASCII digits at `start`, or -1 when one is not a digit.

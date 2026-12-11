@@ -92,7 +92,10 @@ import (
 	fs_ends_with_newline, fs_line_total, fs_split_lines from "@std/internal/fs/text.ms",
 	fs_glob_entries from "@std/internal/fs/tree.ms",
 	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/watch.ms",
-	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	invalid_data,
+	invalid_input,
+	limit_exceeded,
+	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -392,7 +395,7 @@ fn FileHandle.set_times(accessed, modified &Timestamp) Void! {
 fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 	data := self.read_file(max_bytes)?
 	text := data.decode_utf8()
-	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
+	if text == null { return error(invalid_data()) }
 
 	raw := text.view_bytes()
 	if max_lines != null and fs_line_total(raw) > max_lines {
@@ -434,7 +437,7 @@ fn Directory.path() String {
 // `... | filter(...) | collect(null)`. Closing the stream closes the directory.
 fn var Directory.next() DirectoryEntry?! {
 	if self.closed {
-		return error(Error("resource is closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if self.index >= self.entries.length() { return ok(null) }
 
@@ -449,11 +452,8 @@ export opaque type RawWatcher {
 	native NativeWatcher
 }
 
-// Events one native call returned and the reader has not taken yet, newest first so
-// `pop` moves the next one out.
 type WatchSource {
 	watcher RawWatcher
-	pending List[FileEvent]
 }
 
 // Waits for the next change. null once the watched path itself has been removed (its
@@ -461,23 +461,11 @@ type WatchSource {
 // watcher that overflowed with policy `error` is `EOVERFLOW`; with the default `rescan`
 // it delivers one `rescan` event instead.
 fn var WatchSource.next() FileEvent?! {
-	while true {
-		event := self.pending.pop()
-		if event != null { return ok(event) }
+	event := msstd_fs_watch_next(self.watcher.native)?
+	if event == null { return ok(null) }
 
-		next := msstd_fs_watch_next(self.watcher.native)?
-		if next == null { return ok(null) }
-
-		// An empty batch only means nothing changed yet; only null ends the stream.
-		// Paths are spelled as `join` spells them on this host (Windows: backslashes).
-		var batch = next.map(
-			event => FileEvent(
-				host().normalize(event.path), event.kind.clone()
-			)
-		)
-		batch.reverse()
-		self.pending = batch
-	}
+	// Paths are spelled as `join` spells them on this host (Windows: backslashes).
+	return ok(FileEvent(host().normalize(event.path), event.kind.clone()))
 }
 
 // Stops the watcher and waits for its worker to stop.
@@ -486,7 +474,7 @@ fn move WatchSource.close() Void! {
 }
 
 fn watch_stream(watcher RawWatcher) ReadStream[FileEvent] {
-	return ReadStream[FileEvent](WatchSource(watcher, []))
+	return ReadStream[FileEvent](WatchSource(watcher))
 }
 
 // A temporary directory whose contents are removed when it is closed.

@@ -4,14 +4,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	ms_regex_compile,
-	ms_regex_copy_slots,
 	ms_regex_exec,
 	ms_regex_group_name,
 	ms_regex_offset,
-	ms_regex_scratch,
-	ms_regex_slots from "@std/internal/abi/data.ms",
-	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
+	ms_regex_scratch from "@std/internal/abi/data.ms",
+	RegexScratch from "@std/internal/abi/types.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
@@ -19,29 +16,12 @@ import (
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
 
-// Compiles `pattern`; a failure carries the engine's code, offset, and message.
-export fn ms_re_compile(pattern &Bytes, var failure &MsRegexFailure) Regex! {
-	return ms_regex_compile(pattern, failure)
-}
-
-export fn ms_re_slots(re &Regex) UInt {
-	return ms_regex_slots(re)
-}
-
 export fn msstd_re_group_name(re &Regex, group UInt) String {
 	return ms_regex_group_name(re, group)
 }
 
-export fn borrow_guard(re &Regex) RegexScratch {
-	return ms_regex_scratch(re)
-}
-
-fn run_match(re &Regex, scratch &RegexScratch, raw &Bytes, start UInt) Int {
-	return ms_regex_exec(re, scratch, raw, start)
-}
-
 export fn ms_re_has_match(re &Regex, raw &Bytes) Int {
-	return run_match(re, borrow_guard(re), raw, 0)
+	return ms_regex_exec(re, ms_regex_scratch(re), raw, 0)
 }
 
 export fn new_scan() Scan {
@@ -69,7 +49,7 @@ fn var Scan.step(re &Regex, data &RegexScratch, raw &Bytes) Int {
 	len := raw.length()
 
 	while self.pos <= len {
-		rc := run_match(re, data, raw, self.pos)
+		rc := ms_regex_exec(re, data, raw, self.pos)
 		if rc != 1 { return rc }
 
 		s := ms_regex_offset(data, 0)
@@ -86,10 +66,6 @@ fn var Scan.step(re &Regex, data &RegexScratch, raw &Bytes) Int {
 	}
 
 	return 0
-}
-
-export fn ms_re_copy_slots(re &Regex, data &RegexScratch, var slots &List[UInt]) Void {
-	ms_regex_copy_slots(data, slots)
 }
 
 export fn limit_exceeded[T]() T! {

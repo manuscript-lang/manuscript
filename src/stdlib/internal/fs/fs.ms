@@ -75,16 +75,16 @@ export fn fs_file_name(file &NativeFile) Bytes {
 	)
 }
 
-// The next event as a one-element batch, or null once the watcher ends.
+// The next event, or null once the watcher ends.
 // ms: allow_effect ffi
-export fn msstd_fs_watch_next(watcher &NativeWatcher) List[FileEvent]?! {
+export fn msstd_fs_watch_next(watcher &NativeWatcher) FileEvent?! {
 	raw := ms_fs_watch_next(watcher)?
 	if raw == null { return ok(null) }
 
 	bytes := msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap)
 	path := lossy_utf8(bytes)
 	kind := if raw.kind == 2 { "rescan" } else if raw.kind == 1 { "rename" } else { "change" }
-	return ok([FileEvent(path, kind)])
+	return ok(FileEvent(path, kind))
 }
 
 // The largest path any supported host returns: Windows' 32767 UTF-16 units are 98301

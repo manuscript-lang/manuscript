@@ -5,6 +5,7 @@ import (
 
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
+	date_from_days,
 	days_from_civil,
 	is_leap,
 	time_system_zone,
@@ -155,14 +156,7 @@ fn unknown_zone() Error {
 
 // The year of a day count since 1970-01-01.
 fn year_of_days(days Int) Int {
-	z := days + 719468
-	era := floor_div(z, 146097)
-	doe := z - era * 146097
-	yoe := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-	doy := doe - (365 * yoe + yoe / 4 - yoe / 100)
-	mp := (5 * doy + 2) / 153
-	month := if mp < 10 { mp + 3 } else { mp - 9 }
-	return yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+	return date_from_days(days).year
 }
 
 // An unsigned big-endian integer of `width` bytes.

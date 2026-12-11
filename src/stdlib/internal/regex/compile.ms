@@ -4,8 +4,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
+	ms_regex_compile from "@std/internal/abi/data.ms",
 	MsRegexFailure from "@std/internal/abi/types.ms",
-	ms_re_compile from "@std/internal/regex/engine.ms",
 	column_of,
 	duplicate_name,
 	screen_pattern,
@@ -54,7 +54,7 @@ export fn re_compile(pattern &String) Regex! {
 	}
 
 	var failure = MsRegexFailure(code: 0, offset: 0, message: "")
-	made := ms_re_compile(pat, failure)
+	made := ms_regex_compile(pat, failure)
 	if made.is_ok() { return made }
 
 	return error(compile_failure(pat, failure))

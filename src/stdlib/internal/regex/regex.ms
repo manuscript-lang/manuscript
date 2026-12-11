@@ -4,14 +4,14 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
+	ms_regex_copy_slots,
+	ms_regex_scratch,
+	ms_regex_slots from "@std/internal/abi/data.ms",
 	RegexScratch from "@std/internal/abi/types.ms",
-	borrow_guard,
 	budget_of,
 	engine_error,
 	limit_exceeded,
-	ms_re_copy_slots,
 	ms_re_has_match,
-	ms_re_slots,
 	msstd_re_group_name,
 	new_scan,
 	zero_budget from "@std/internal/regex/engine.ms",
@@ -22,12 +22,12 @@ import (
 // `regex/compile.ms` and replacement in `regex/replace.ms`.
 
 export fn re_matches(re &Regex, text &String) Bool {
-	return ms_re_has_match(re, text.view_bytes()).to_int() == 1
+	return ms_re_has_match(re, text.view_bytes()) == 1
 }
 
 export fn re_find_span(re &Regex, text &String) List[UInt]? {
 	raw := text.view_bytes()
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var sc = new_scan()
 	if sc.step(re, data, raw) == 1 { return [sc.s, sc.e] }
 
@@ -43,7 +43,7 @@ export fn re_find_all(re &Regex, text &String, max_matches UInt?) List[String]! 
 		return ok([])
 	}
 
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var out List[String] = []
 	var sc = new_scan()
 
@@ -68,7 +68,7 @@ export fn re_find_all_spans(re &Regex, text &String, max_matches UInt?) List[UIn
 		return ok([])
 	}
 
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var out List[UInt] = []
 	var sc = new_scan()
 	var matches UInt = 0
@@ -94,7 +94,7 @@ export fn re_split(re &Regex, text &String, max_pieces UInt?) List[String]! {
 
 	match_limit := if has_max { raw_limit - 1 } else { I64_MAX }
 	raw := text.view_bytes()
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var out List[String] = []
 	var sc = new_scan()
 	var piece_start UInt = 0
@@ -135,13 +135,13 @@ fn group_texts(text &String, slots &List[UInt], first, pair_count UInt) List[Str
 
 export fn re_captures(re &Regex, text &String) List[String] {
 	raw := text.view_bytes()
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var sc = new_scan()
 	if sc.step(re, data, raw) != 1 { return [] }
 
-	pair_count := ms_re_slots(re)
+	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
-	ms_re_copy_slots(re, data, slots)
+	ms_regex_copy_slots(data, slots)
 	return group_texts(text, slots, 0, pair_count)
 }
 
@@ -156,8 +156,8 @@ export fn re_captures_all(
 		return ok([])
 	}
 
-	data := borrow_guard(re)
-	pair_count := ms_re_slots(re)
+	data := ms_regex_scratch(re)
+	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
 	var out List[List[String]] = []
 	var sc = new_scan()
@@ -168,7 +168,7 @@ export fn re_captures_all(
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return limit_exceeded() }
 
-		ms_re_copy_slots(re, data, slots)
+		ms_regex_copy_slots(data, slots)
 		out.append(group_texts(text, slots, 0, pair_count))
 	}
 
@@ -177,13 +177,13 @@ export fn re_captures_all(
 
 export fn re_named_capture_pairs(re &Regex, text &String) List[String] {
 	raw := text.view_bytes()
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var sc = new_scan()
 	if sc.step(re, data, raw) != 1 { return [] }
 
-	pair_count := ms_re_slots(re)
+	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
-	ms_re_copy_slots(re, data, slots)
+	ms_regex_copy_slots(data, slots)
 
 	var out List[String] = []
 
@@ -204,7 +204,7 @@ export fn re_named_capture_pairs(re &Regex, text &String) List[String] {
 
 export fn re_capture_spans(re &Regex, text &String, max_captures UInt?) List[UInt]! {
 	limit := budget_of(max_captures)
-	pair_count := ms_re_slots(re)
+	pair_count := ms_regex_slots(re)
 	raw := text.view_bytes()
 
 	if pair_count > limit {
@@ -212,14 +212,14 @@ export fn re_capture_spans(re &Regex, text &String, max_captures UInt?) List[UIn
 		return ok([])
 	}
 
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	var sc = new_scan()
 	rc := sc.step(re, data, raw)
 	if rc == 0 { return ok([]) }
 	if rc < 0 { return engine_error(rc) }
 
 	var slots = zeros(pair_count * 2)
-	ms_re_copy_slots(re, data, slots)
+	ms_regex_copy_slots(data, slots)
 
 	var out = List[UInt](reserve: 1 + pair_count * 2)
 	out.append(pair_count)
@@ -245,7 +245,7 @@ fn var SpanBudget.charge(pair_count UInt) Bool {
 export fn re_capture_all_spans(
 	re &Regex, text &String, max_matches, max_captures UInt?
 ) List[UInt]! {
-	pair_count := ms_re_slots(re)
+	pair_count := ms_regex_slots(re)
 	raw := text.view_bytes()
 	var budget = SpanBudget(
 		max_matches: budget_of(max_matches), max_captures: budget_of(max_captures),
@@ -257,7 +257,7 @@ export fn re_capture_all_spans(
 		return ok([])
 	}
 
-	data := borrow_guard(re)
+	data := ms_regex_scratch(re)
 	return collect_spans(re, data, raw, pair_count, budget)
 }
 
@@ -275,7 +275,7 @@ fn collect_spans(
 		if rc < 0 { return engine_error(rc) }
 		if not budget.charge(pair_count) { return limit_exceeded() }
 
-		ms_re_copy_slots(re, data, slots)
+		ms_regex_copy_slots(data, slots)
 		if out.is_empty() { out.append(pair_count) }
 		out.extend(slots)
 	}

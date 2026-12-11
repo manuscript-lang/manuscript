@@ -202,9 +202,14 @@ type Civil {
 	year, month, day, hour, minute, second, nanosecond, weekday, day_of_year Int
 }
 
-fn civil_of(local_seconds, nanosecond Int) Civil {
-	days := floor_div(local_seconds, SECONDS_PER_DAY)
-	rest := floor_mod(local_seconds, SECONDS_PER_DAY)
+// A proleptic Gregorian date.
+export type YearMonthDay {
+	year, month, day Int
+}
+
+// The date of a day count since 1970-01-01, by the era-based civil calendar
+// algorithm (the inverse of `days_from_civil`).
+export fn date_from_days(days Int) YearMonthDay {
 	z := days + DAYS_FROM_YEAR_0000_TO_1970
 	era := floor_div(z, DAYS_PER_ERA)
 	doe := z - era * DAYS_PER_ERA
@@ -213,10 +218,17 @@ fn civil_of(local_seconds, nanosecond Int) Civil {
 	mp := (5 * doy + 2) / 153
 	month := if mp < 10 { mp + 3 } else { mp - 9 }
 	year := yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
-	day := doy - (153 * mp + 2) / 5 + 1
+	return YearMonthDay(year: year, month: month, day: doy - (153 * mp + 2) / 5 + 1)
+}
+
+fn civil_of(local_seconds, nanosecond Int) Civil {
+	days := floor_div(local_seconds, SECONDS_PER_DAY)
+	rest := floor_mod(local_seconds, SECONDS_PER_DAY)
+	date := date_from_days(days)
+	year := date.year
 	return Civil(
-		year: year, month: month, day: day, hour: rest / 3600, minute: rest % 3600 / 60,
-		second: rest % 60, nanosecond: nanosecond,
+		year: year, month: date.month, day: date.day, hour: rest / 3600,
+		minute: rest % 3600 / 60, second: rest % 60, nanosecond: nanosecond,
 		weekday: floor_mod(days + THURSDAY, 7),
 		day_of_year: days - days_from_civil(year, 1, 1) + 1
 	)

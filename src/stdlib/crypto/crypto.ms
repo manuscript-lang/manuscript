@@ -14,11 +14,8 @@ import (
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
-	crypto_aes_cbc_decrypt,
-	crypto_aes_cbc_encrypt,
-	crypto_aes_ctr,
-	crypto_open,
-	crypto_seal from "@std/internal/crypto/aes.ms",
+	ms_aes_open, ms_aes_seal, ms_aes_stream from "@std/internal/abi/crypto.ms",
+	AES_CBC, AES_CTR from "@std/internal/abi/types.ms",
 	crypto_ecdh_shared_secret,
 	crypto_ecdsa_generate,
 	crypto_ecdsa_sign,
@@ -107,7 +104,7 @@ export fn xor_bytes(left, right &Bytes) Bytes! {
 // wrong length returns EINVAL. Wrong associated data, an altered or too short
 // ciphertext, or the wrong key returns EAUTH.
 export fn open(key, nonce, ciphertext, associated_data &Bytes) Bytes! {
-	return crypto_open(key, nonce, ciphertext, associated_data)
+	return ms_aes_open(key, nonce, ciphertext, associated_data)
 }
 
 // Derives the Ed25519 public key (32 bytes) for a 32-byte private seed. A seed of any
@@ -121,7 +118,7 @@ export fn public_key(seed &Bytes) Bytes! {
 // of the wrong length returns EINVAL. The caller supplies a nonce that is unique for
 // each message under the key.
 export fn seal(key, nonce, plaintext, associated_data &Bytes) Bytes! {
-	return crypto_seal(key, nonce, plaintext, associated_data)
+	return ms_aes_seal(key, nonce, plaintext, associated_data)
 }
 
 // Signs data with a 32-byte Ed25519 private seed and returns the 64-byte signature. A
@@ -172,21 +169,21 @@ export fn digest(input ReadStream[Bytes], algorithm HashAlgorithm) Bytes! {
 // 24 or 32 bytes and `iv` is the 16-byte initial counter block. A wrong key or `iv`
 // length returns EINVAL. CTR does not authenticate; use `seal` when tampering matters.
 export fn aes_ctr(key, iv, data &Bytes) Bytes! {
-	return crypto_aes_ctr(key, iv, data)
+	return ms_aes_stream(AES_CTR, false, key, iv, data)
 }
 
 // Encrypts with AES in CBC mode and PKCS#7 padding. `key` is 16, 24 or 32 bytes; `iv`
 // is 16 bytes. A wrong key or `iv` length returns EINVAL. CBC does not authenticate;
 // use `seal` when tampering matters.
 export fn aes_cbc_encrypt(key, iv, plaintext &Bytes) Bytes! {
-	return crypto_aes_cbc_encrypt(key, iv, plaintext)
+	return ms_aes_stream(AES_CBC, false, key, iv, plaintext)
 }
 
 // Decrypts AES-CBC data and removes PKCS#7 padding. Returns EINVAL for a bad key or IV
 // length or a ciphertext length that is not a positive multiple of 16, and EAUTH for
 // invalid padding.
 export fn aes_cbc_decrypt(key, iv, ciphertext &Bytes) Bytes! {
-	return crypto_aes_cbc_decrypt(key, iv, ciphertext)
+	return ms_aes_stream(AES_CBC, true, key, iv, ciphertext)
 }
 
 // Generates an elliptic-curve private key on `curve` (usable for ECDSA and ECDH) and
