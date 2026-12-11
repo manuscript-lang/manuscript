@@ -3,7 +3,7 @@
 import (
 	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 
-	bytes_from_c, text_from_c from "@std/internal/c/text.ms",
+	text_from_c from "@std/internal/c/text.ms",
 	decode_utf8_or_enotsup,
 	msstd_uv_fail,
 	msstd_uv_is_err from "@std/internal/process/system.ms",
@@ -55,44 +55,40 @@ export fn msrt_argv() List[String] {
 	return arguments_from(0)
 }
 
-extern type NativeEnviron
+// libuv's `uv_env_item_t`.
+extern type UvEnvItem {
+	name, value ConstPtr[CChar]?
+}
 
-extern fn ms_env_open() NativeEnviron!
+extern fn uv_os_environ(items Ptr[Ptr[UvEnvItem]?], count Ptr[CInt]) CInt
 
-extern fn ms_env_count(env NativeEnviron) UInt
-
-extern fn ms_env_text(
-	env NativeEnviron, index UInt, value Bool, dst Ptr[UInt8], cap UInt
-) UInt
+extern fn uv_os_free_environ(items Ptr[UvEnvItem], count CInt) Void
 
 // The environment as a map; entries whose name or value is not UTF-8 are left out.
 // ms: allow_effect ffi
 export fn msstd_process_environment_map() Map[String, String]! {
-	env := ms_env_open()?
-	var out = Map[String, String]()
-	var i UInt = 0
-	count := ms_env_count(env)
+	var items Ptr[UvEnvItem]? = null
+	var count CInt = 0
+	rc := uv_os_environ(pointer_to(items), pointer_to(count))
+	if rc != 0 { msstd_uv_fail(rc.to_int(), "environ", "")? }
 
-	while i < count {
-		index := i
-		name := bytes_from_c(
-			(
-				buf
-			) => ms_env_text(env, index, false, buf.pointer(), buf.length())
-		)
-		value := bytes_from_c(
-			(
-				buf
-			) => ms_env_text(env, index, true, buf.pointer(), buf.length())
-		)
+	found := items
+	var out = Map[String, String]()
+	if found == null { return ok(out) }
+
+	rows := found.as_const().copy(count.to_int().to_uint64() or 0)
+
+	for row in rows {
+		name := row.name
+		value := row.value
+		if name == null or value == null { continue }
+
 		n := name.decode_utf8()
 		v := value.decode_utf8()
-		if n != null and v != null {
-			out.add(n, v)
-		}
-		i += 1
+		if n != null and v != null { out.add(n, v) }
 	}
 
+	uv_os_free_environ(found, count)
 	return ok(out)
 }
 

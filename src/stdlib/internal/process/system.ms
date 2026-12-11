@@ -10,6 +10,7 @@ import (
 	ConstPtr,
 	Ptr,
 	c_memory,
+	const_pointer_to,
 	pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
 	CpuInfo,
@@ -19,7 +20,6 @@ import (
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	bytes_from_c from "@std/internal/c/text.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 
@@ -34,25 +34,29 @@ export type MetricsSnapshot {
 
 extern fn msstd_sys_platform_bits() Int
 
-extern type UvCpuInfo
+extern fn uv_cpu_info(infos Ptr[Ptr[UvCpu]?], count Ptr[CInt]) CInt
 
-extern fn uv_cpu_info(infos Ptr[Ptr[UvCpuInfo]?], count Ptr[CInt]) CInt
-
-extern fn uv_free_cpu_info(infos Ptr[UvCpuInfo], count CInt) Void
+extern fn uv_free_cpu_info(infos Ptr[UvCpu], count CInt) Void
 
 extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
-extern type NativeIfaces
+// libuv's `uv_interface_address_t`; each address union is the 28 bytes of a
+// `sockaddr_in6`.
+extern type UvIface {
+	name ConstPtr[CChar]?
+	phys_addr Array[UInt8, 6]
+	is_internal CInt
+	address Array[UInt32, 7]
+	netmask Array[UInt32, 7]
+}
 
-extern fn ms_ifaces_open() NativeIfaces!
+extern fn uv_interface_addresses(items Ptr[Ptr[UvIface]?], count Ptr[CInt]) CInt
 
-extern fn ms_ifaces_count(h NativeIfaces) UInt
+extern fn uv_free_interface_addresses(items Ptr[UvIface], count CInt) Void
 
-extern fn ms_ifaces_text(
-	h NativeIfaces, index, kind UInt, dst Ptr[UInt8], cap UInt
-) UInt
+extern fn uv_ip_name(sa ConstPtr[Array[UInt32, 7]], dst Ptr[UInt8], size CSize) CInt
 
-extern fn ms_ifaces_field(h NativeIfaces, index, kind UInt) Int
+extern fn if_nametoindex(name ConstPtr[CChar]) CUInt
 
 extern fn uv_err_name(err CInt) ConstPtr[CChar]
 
@@ -119,42 +123,45 @@ export type UserRow {
 
 export extern fn msstd_system_user_info() UserRow!
 
-extern type NativeCpus
+// libuv's `uv_cpu_info_t`: the model text, the speed in MHz, and the times in ms.
+extern type UvCpuTimes {
+	user, nice, sys, idle, irq UInt64
+}
 
-extern fn ms_cpus_open() NativeCpus!
-
-extern fn ms_cpus_count(h NativeCpus) UInt
-
-extern fn ms_cpus_model(h NativeCpus, index UInt, dst Ptr[UInt8], cap UInt) UInt
-
-extern fn ms_cpus_field(h NativeCpus, index, field UInt) Int
+extern type UvCpu {
+	model ConstPtr[CChar]?
+	speed CInt
+	times UvCpuTimes
+}
 
 // The host's logical CPUs, one `CpuInfo` each.
 export fn msstd_system_cpus() List[CpuInfo]! {
-	h := ms_cpus_open()?
-	var out = List[CpuInfo]()
-	var i UInt = 0
-	count := ms_cpus_count(h)
+	var infos Ptr[UvCpu]? = null
+	var count CInt = 0
+	rc := uv_cpu_info(pointer_to(infos), pointer_to(count))
+	if rc < 0 { msstd_uv_fail(rc.to_int(), "cpus", "")? }
 
-	while i < count {
-		index := i
-		model := bytes_from_c(
-			(buf) => ms_cpus_model(h, index, buf.pointer(), buf.length())
-		)
+	found := infos
+	if found == null { return ok([]) }
+
+	rows := found.as_const().copy(count.to_int().to_uint64() or 0)
+	uv_free_cpu_info(found, count)
+
+	var out = List[CpuInfo]()
+
+	for row in rows {
+		model := row.model
+		if model == null { return error(Error("unsupported", kind: "ENOTSUP")) }
+
 		out.append(CpuInfo(
-			model: decode_utf8_or_enotsup(model)?, speed_mhz: cpu_field(h, index, 0),
-			user: cpu_field(h, index, 1), nice: cpu_field(h, index, 2),
-			system: cpu_field(h, index, 3), idle: cpu_field(h, index, 4),
-			irq: cpu_field(h, index, 5)
+			model: model.decode_utf8() or "",
+			speed_mhz: row.speed.to_int().to_uint64() or 0, user: row.times.user,
+			nice: row.times.nice, system: row.times.sys, idle: row.times.idle,
+			irq: row.times.irq
 		))
-		i += 1
 	}
 
 	return ok(out)
-}
-
-fn cpu_field(h &NativeCpus, index, field UInt) UInt {
-	return ms_cpus_field(h, index, field).to_uint64() or 0
 }
 
 export fn msstd_uv_is_err(rc CInt, name &String) Bool {
@@ -213,37 +220,86 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 	))
 }
 
+// The text of one address of a `uv_interface_address_t`, or null where libuv cannot
+// name it.
+fn ip_text(sa &Array[UInt32, 7]) String? {
+	buf := c_memory[UInt8](64).get()
+	if uv_ip_name(const_pointer_to(sa), buf.pointer(), 64) != 0 { return null }
+
+	field := buf.to_bytes().slice(0, 64)
+	if field.is_error() { return null }
+
+	return until_nul(field.get()).get_or(Bytes()).decode_utf8()
+}
+
+// "aa:bb:cc:dd:ee:ff", or "" for an all-zero address.
+fn mac_text(mac &Array[UInt8, 6]) String {
+	var any = false
+	var parts List[String] = []
+
+	for i in 0..6 {
+		b := mac[i]
+		if b != 0 { any = true }
+		parts.append(b.to_hex().pad_start(2, "0"))
+	}
+
+	return if any { parts.join(":") } else { "" }
+}
+
+// One `NetworkInterface` from libuv's row `index` (1-based, the scope id when the host
+// has no interface index), or null where libuv cannot name the interface or an address.
+fn interface_row(row &UvIface, index UInt) NetworkInterface? {
+	name_ptr := row.name
+	if name_ptr == null { return null }
+
+	name := name_ptr.decode_utf8()
+	address := ip_text(row.address)
+	netmask := ip_text(row.netmask)
+	if name == null or address == null or netmask == null { return null }
+
+	scope := if_nametoindex(name_ptr).to_uint64()
+	v6 := address.contains(":")
+	return NetworkInterface(
+		name: name,
+		address: address,
+		netmask: netmask,
+		family: if v6 { IpFamily.IPv6 } else { IpFamily.IPv4 },
+		mac: mac_text(row.phys_addr),
+		internal: row.is_internal != 0,
+		scope_id: if scope != 0 {
+			scope
+		} else {
+			index
+		}
+	)
+}
+
 // The interface addresses in the host's order, one `NetworkInterface` per address.
 fn interface_rows() List[NetworkInterface]! {
-	h := ms_ifaces_open()?
-	var out = List[NetworkInterface]()
-	var i UInt = 0
-	count := ms_ifaces_count(h)
+	var items Ptr[UvIface]? = null
+	var count CInt = 0
+	rc := uv_interface_addresses(pointer_to(items), pointer_to(count))
+	if rc < 0 { msstd_uv_fail(rc.to_int(), "interfaces", "")? }
 
-	while i < count {
-		index := i
-		out.append(NetworkInterface(
-			name: iface_text(h, index, 0)?,
-			address: iface_text(h, index, 1)?,
-			netmask: iface_text(h, index, 2)?,
-			family: if ms_ifaces_field(
-				h, index, 0
-			) == 1 { IpFamily.IPv6 } else { IpFamily.IPv4 },
-			mac: iface_text(h, index, 3)?,
-			internal: ms_ifaces_field(h, index, 1) == 1,
-			scope_id: ms_ifaces_field(h, index, 2).to_uint64() or 0,
-		))
-		i += 1
+	found := items
+	if found == null { return ok([]) }
+
+	rows := found.as_const().copy(count.to_int().to_uint64() or 0)
+	uv_free_interface_addresses(found, count)
+
+	var out = List[NetworkInterface]()
+	var index UInt = 0
+
+	for row in rows {
+		index += 1
+
+		item := interface_row(row, index)
+		if item == null { return error(Error("unsupported", kind: "ENOTSUP")) }
+
+		out.append(item)
 	}
 
 	return ok(out)
-}
-
-fn iface_text(h &NativeIfaces, index, kind UInt) String! {
-	raw := bytes_from_c(
-		(buf) => ms_ifaces_text(h, index, kind, buf.pointer(), buf.length())
-	)
-	return decode_utf8_or_enotsup(raw)
 }
 
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
@@ -266,7 +322,7 @@ export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 
 // The number of logical processors libuv lists, or 1 when it cannot list them.
 fn cpu_count() UInt {
-	var infos Ptr[UvCpuInfo]? = null
+	var infos Ptr[UvCpu]? = null
 	var count CInt = 0
 	if uv_cpu_info(pointer_to(infos), pointer_to(count)) < 0 { return 1 }
 

@@ -2,7 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr, list_ptr from "@std/c.ms",
+	ConstPtr, Ptr, list_ptr from "@std/c.ms",
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
@@ -205,35 +205,43 @@ export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) NativeStat!
 
 export extern fn msstd_fs_exists(path String, follow Bool) Int!
 
-extern type NativeDirList
+// `MsFsDirEntry`: the name (a `Bytes`, adopted below) and the kind.
+extern type DirEntry {
+	name_ptr ConstPtr[UInt8]?
+	name_len, name_cap UInt64
+	kind Int64
+}
 
-extern fn ms_fs_scandir_open(path Bytes) NativeDirList!
+// What `ms_fs_scandir` fills: the entries and how many.
+extern type DirList {
+	items Ptr[DirEntry]?
+	count UInt64
+}
 
-extern fn ms_fs_scandir_count(dir NativeDirList) UInt
+extern fn ms_fs_scandir(path Bytes) DirList!
 
-extern fn ms_fs_scandir_take_name(dir NativeDirList, index UInt) RawBuf
-
-extern fn ms_fs_scandir_kind(dir NativeDirList, index UInt) Int
+extern fn ms_fs_dir_free(items Ptr[DirEntry]) Void
 
 // The entries of directory `path`, each a name and a kind (0 unknown, 2 directory, 3
 // link).
 // ms: allow_effect ffi
 export fn msstd_fs_scandir_typed(path &Bytes) List[NativeDirEntry]! {
-	dir := ms_fs_scandir_open(path)?
-	var out = List[NativeDirEntry]()
-	var i UInt = 0
-	count := ms_fs_scandir_count(dir)
+	dir := ms_fs_scandir(path)?
+	items := dir.items
+	if items == null { return ok([]) }
 
-	while i < count {
-		index := i
-		raw := ms_fs_scandir_take_name(dir, index)
-		out.append(NativeDirEntry(
-			name: msrt_bytes_adopt(raw.ptr, raw.len, raw.cap),
-			kind: ms_fs_scandir_kind(dir, index)
-		))
-		i += 1
+	var out = List[NativeDirEntry]()
+
+	for entry in items.as_const().copy(dir.count) {
+		var name = Bytes()
+		text := entry.name_ptr
+		if text != null {
+			name = msrt_bytes_adopt(text.address(), entry.name_len, entry.name_cap)
+		}
+		out.append(NativeDirEntry(name: name, kind: entry.kind))
 	}
 
+	ms_fs_dir_free(items)
 	return ok(out)
 }
 
