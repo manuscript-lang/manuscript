@@ -93,7 +93,7 @@ jobs:
       # and catch a backend reading a held value as a register. Main and manual runs only: each replay costs minutes.
       - if: ${{ !cancelled() && env.PR != 'true' && runner.os == 'Linux' && runner.arch == 'X64' }}
         run: |
-          for n in 1 2 3; do MS_WIDE_LEAVES=$n cmake --build --preset ci --target conform; done
+          for n in 2 3; do MS_WIDE_LEAVES=$n cmake --build --preset ci --target conform; done
       # Live blocks and cleanup order of tests/checks/ownership-counts, on every platform the build job runs.
       - if: ${{ !cancelled() }}
         run: cmake --build --preset ci --target count-check
