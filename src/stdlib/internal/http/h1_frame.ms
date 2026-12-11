@@ -7,7 +7,9 @@ import (
 	NO_POS,
 	head_first_line,
 	head_line,
-	header_eq_ci_range from "@std/internal/http/headers.ms",
+	header_eq_ci_range,
+	ows_skip,
+	ows_trim_end from "@std/internal/http/headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -60,18 +62,6 @@ fn framed(kind Int, length UInt, has_te Bool) H1Framing {
 	)
 }
 
-fn is_blank(b UInt8) Bool {
-	return b == 32 or b == 9
-}
-
-fn skip_blanks(hold bv &Bytes, from, to UInt) UInt {
-	var i = from
-	while i < to and is_blank(bv[i]) {
-		i += 1
-	}
-	return i
-}
-
 // The index of the next comma in `bv[from..to]`, or `to`.
 fn coding_stop(hold bv &Bytes, from, to UInt) UInt {
 	var i = from
@@ -89,12 +79,9 @@ fn scan_te_value(hold bv &Bytes, vo, vl UInt) TeScan {
 	var i = vo
 
 	while i < vo + vl {
-		start := skip_blanks(bv, i, vo + vl)
+		start := ows_skip(bv, i, vo + vl)
 		stop := coding_stop(bv, start, vo + vl)
-		var end = stop
-		while end > start and is_blank(bv[end - 1]) {
-			end -= 1
-		}
+		end := ows_trim_end(bv, start, stop)
 		if end <= start { return TeScan(tokens: tokens, bad_status: 400) }
 
 		tokens += 1

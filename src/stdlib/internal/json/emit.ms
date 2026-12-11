@@ -1,7 +1,11 @@
 // The JSON text sink: a bounded byte builder with indentation, nesting levels and
 // string escaping, shared by the shape-driven encoder in json/write.ms.
 
-import Bytes, BytesBuilder from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+
+	hex_lower_char from "@std/internal/text/ascii.ms",
+)
 
 export MS_STATUS_OK := 0
 export MS_STATUS_INVALID_INPUT := 1
@@ -9,7 +13,6 @@ export MS_STATUS_LIMIT_EXCEEDED := 3
 export MS_STATUS_INVALID_DATA := 4
 export JSON_DEPTH_CEILING UInt := 100000
 export STRING_MAX_LENGTH UInt := 2147483647
-HEX_DIGITS := "0123456789abcdef"
 // Marks a missing position; compared only with `==` and `!=`.
 NO_POS UInt := 18446744073709551615
 SPACES := "                                                                "
@@ -194,17 +197,15 @@ fn w_escape(var w &JsonWriter, raw &Bytes, at UInt) UInt {
 		return at + 1
 	}
 
-	hex := HEX_DIGITS.view_bytes()
-
 	if c == 0xE2 {
 		w_put(w, "\\u202")
-		w_byte(w, hex.get(raw.get(at + 2).to_uint64() & 15).to_int())
+		w_byte(w, hex_lower_char(raw.get(at + 2).to_int() & 15).to_int())
 		return at + 3
 	}
 
 	w_put(w, "\\u00")
-	w_byte(w, hex.get(((c >>> 4) & 15).to_uint64() or 0).to_int())
-	w_byte(w, hex.get((c & 15).to_uint64() or 0).to_int())
+	w_byte(w, hex_lower_char((c >>> 4) & 15).to_int())
+	w_byte(w, hex_lower_char(c & 15).to_int())
 	return at + 1
 }
 

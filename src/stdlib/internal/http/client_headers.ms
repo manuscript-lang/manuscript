@@ -5,11 +5,13 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	slice_bytes, trim_ows from "@std/internal/http/client_util.ms",
-	header_eq_ci, header_valid_name from "@std/internal/http/headers.ms",
+	slice_bytes from "@std/internal/http/client_util.ms",
+	header_eq_ci,
+	header_valid_name,
+	header_valid_text,
+	trim_ows from "@std/internal/http/headers.ms",
 	HttpUrl,
 	http_url_host,
 	http_url_is_https,
@@ -27,11 +29,19 @@ export type CurlHeaderPlan {
 // Whether every header of `fields` has a valid name and valid values, and none is one
 // curl sets itself.
 export fn outgoing_headers_valid(fields &HttpHeaders) Bool {
+	return header_fields_valid(
+		fields, name => (header_valid_name(name) and not is_reserved_header(name))
+	)
+}
+
+// Whether every header of `fields` has a name `name_ok` accepts and only values free of
+// control bytes and valid as UTF-8.
+export fn header_fields_valid(fields &HttpHeaders, name_ok fn(&Bytes) Bool) Bool {
 	for name in fields.names() {
-		if not header_valid_name(name.view_bytes()) or is_reserved_header(name) {
-			return false
-		}
-		if not values_valid(fields, name) { return false }
+		if not name_ok(name.view_bytes()) { return false }
+
+		values := fields.get_all_bytes(name) or []
+		if not values.all(value => header_valid_text(value)) { return false }
 	}
 
 	return true
@@ -89,31 +99,11 @@ export fn add_referer(
 	}
 }
 
-fn valid_header_value(value &Bytes) Bool {
-	for i in 0..value.length() {
-		b := value.get(i).to_int()
-		if (b < 32 and b != 9) or b == 127 { return false }
-	}
-
-	return is_valid(value)
-}
-
-fn is_reserved_header(name &String) Bool {
+fn is_reserved_header(name &Bytes) Bool {
 	return (
-		header_eq_ci(name.view_bytes(), "Host")
-		or header_eq_ci(name.view_bytes(), "Content-Length")
-		or header_eq_ci(name.view_bytes(), "Transfer-Encoding")
+		header_eq_ci(name, "Host") or header_eq_ci(name, "Content-Length")
+		or header_eq_ci(name, "Transfer-Encoding")
 	)
-}
-
-fn values_valid(fields &HttpHeaders, name &String) Bool {
-	vals := fields.get_all_bytes(name)
-	if vals == null { return true }
-
-	for v in vals {
-		if not valid_header_value(v) { return false }
-	}
-	return true
 }
 
 fn has_header(fields &HttpHeaders, target &String) Bool {
