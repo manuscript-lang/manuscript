@@ -7,10 +7,10 @@ import (
 	Pair from "@std/collections/collections.ms",
 	panic from "@std/core.ms",
 	stderr from "@std/io/io.ms",
-	wrapping_add, wrapping_multiply from "@std/math/bits.ms",
+	wrapping_add from "@std/math/bits.ms",
 	max_int from "@std/math/math.ms",
 	environment from "@std/os/env.ms",
-	secure_int from "@std/random.ms",
+	SeededRandom, secure_int, seeded from "@std/random.ms",
 	expect_fault, fail from "@std/test/test.ms",
 	milliseconds, monotonic from "@std/time.ms",
 
@@ -36,8 +36,8 @@ export type Source {
 	choices List[Int]
 	// How many entries of `choices` the current generation has read.
 	pos UInt
-	// Pseudo-random state; fresh draws past the recorded prefix come from it.
-	state Int
+	// Fresh draws past the recorded prefix come from it.
+	random SeededRandom
 	// True while generating new input, false while replaying a recorded prefix (missing
 	// draws read as 0).
 	fresh Bool
@@ -46,19 +46,9 @@ export type Source {
 	invalid Bool
 }
 
-// Internal: returns the next 64 random bits as a signed Int (SplitMix64).
-fn var Source.next_bits() Int {
-	self.state = wrapping_add(self.state, -7046029254386353131)
-
-	var z = self.state
-	z = wrapping_multiply(z ^ (z >>> 30), -4658895280553007687)
-	z = wrapping_multiply(z ^ (z >>> 27), -7723592293110705685)
-	return z ^ (z >>> 31)
-}
-
 // Returns a source that generates fresh input from `seed`.
 export fn source(seed Int) Source {
-	return Source([], 0, seed, true, false)
+	return Source([], 0, seeded(seed), true, false)
 }
 
 // A generated value and the source after the draws that made it.
@@ -83,7 +73,7 @@ export fn draw(source Source, max Int) Drawn[Int] {
 		}
 		s.choices[s.pos] = value
 	} else if s.fresh {
-		bits := s.next_bits()
+		bits := s.random.next_bits()
 		positive := bits >>> 1
 		edge := (bits >>> 59) % 16
 
@@ -403,7 +393,9 @@ fn run_case[T](gen &Gen[T], property fn(&T) Void!, s Source) Outcome {
 		return Outcome(drawn.source, Error(f"fault: {message}"))
 	}
 
-	replayed := Source(drawn.source.choices.take(drawn.source.pos), 0, 0, false, false)
+	replayed := Source(
+		drawn.source.choices.take(drawn.source.pos), 0, seeded(0), false, false
+	)
 	drawn2 := gen.make(replayed)
 	again := drawn2.value
 	outcome := property(again)
@@ -432,7 +424,7 @@ fn simpler(candidate, current &List[Int]) Bool {
 }
 
 fn replay[T](gen &Gen[T], property fn(&T) Void!, choices &List[Int]) Outcome {
-	return run_case(gen, property, Source(choices.clone(), 0, 0, false, false))
+	return run_case(gen, property, Source(choices.clone(), 0, seeded(0), false, false))
 }
 
 // Tries `candidate`; returns the used draws when it still fails and is simpler than
@@ -638,7 +630,7 @@ fn report[T](name &String, gen &Gen[T], property fn(&T) Void!, found &Failure) V
 	used := failing.choices.take(failing.pos)
 	small := shrink(gen, property, used, 2000)
 	final := replay(gen, property, small)
-	drawn := gen.make(Source(small.clone(), 0, 0, false, false))
+	drawn := gen.make(Source(small.clone(), 0, seeded(0), false, false))
 	shown := drawn.value
 	reason := final.failure.clone() or found.message.clone()
 

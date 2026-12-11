@@ -55,11 +55,7 @@ fn append_labels(var out &BytesBuilder, raw &Bytes, length UInt) Bool {
 	var start UInt = 0
 
 	while length > 0 and start <= length {
-		var end = start
-		while end < length and raw.get(end).to_int() != 46 {
-			end += 1
-		}
-
+		end := raw.view(0, length).index_of_byte(46, start) or length
 		label := end - start
 		if label == 0 or label > DNS_LABEL_LIMIT { return false }
 

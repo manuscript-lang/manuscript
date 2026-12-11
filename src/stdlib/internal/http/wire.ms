@@ -545,25 +545,12 @@ fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTargetResult {
 	return good_target(raw_dec.decode_utf8() or "", "", "", false)
 }
 
-// The index of the first `byte` in `data[from..to]`, or null.
-fn find_byte(hold data &Bytes, byte UInt8, from, to UInt) UInt? {
-	var i = from
-
-	while i < to {
-		if data[i] == byte { return i }
-
-		i += 1
-	}
-
-	return null
-}
-
 // Parses the path and query of the target part `data[from..end]` (a fragment is
 // dropped).
 fn parse_path_query(hold data &Bytes, from, end UInt, has_host Bool, host String) HttpTargetResult {
-	frag := find_byte(data, 35, from, end)
+	frag := data.view(0, end).index_of_byte(35, from)
 	rest_end UInt := frag or end
-	q := find_byte(data, 63, from, rest_end)
+	q := data.view(0, rest_end).index_of_byte(63, from)
 	path_end UInt := q or rest_end
 	var query = ""
 

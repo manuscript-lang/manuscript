@@ -40,25 +40,16 @@ fn skip_whitespace(b &Bytes, size, pos UInt) UInt {
 	return at
 }
 
-// The position of the next `quote` byte at or after `pos`, or `size`.
-fn find_quote(b &Bytes, size, pos UInt, quote Int) UInt {
-	var at = pos
-	while at < size and b.get(at).to_int() != quote {
-		at += 1
-	}
-	return at
-}
-
 // Reads one quoted identifier for the current keyword; false when none follows.
 fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 	ids.pos = skip_whitespace(b, size, ids.pos)
 	if ids.pos >= size { return false }
 
-	quote := b.get(ids.pos).to_int()
+	quote := b.get(ids.pos)
 	if quote != 34 and quote != 39 { return false }
 
 	start := ids.pos + 1
-	end := find_quote(b, size, start, quote)
+	end := b.view(0, size).index_of_byte(quote, start) or size
 	ids.keys.append(ids.key.clone())
 	ids.values.append(b.view(start, end).decode_utf8() or "")
 	ids.pos = size.min(end + 1)

@@ -30,3 +30,16 @@ export fn nanos_left(started, limit UInt) UInt {
 export fn clamp_int(nanos UInt) Int {
 	return nanos.to_int() or 9223372036854775807
 }
+
+// Division rounded toward negative infinity, and its non-negative remainder for a
+// positive divisor; calendar math needs both for times before 1970.
+export fn floor_div(a, b Int) Int {
+	q := a / b
+	if a % b != 0 and (a < 0) != (b < 0) { return q - 1 }
+
+	return q
+}
+
+export fn floor_mod(a, b Int) Int {
+	return a - floor_div(a, b) * b
+}

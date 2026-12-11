@@ -160,19 +160,6 @@ fn ascii_trim_view(s &Bytes) Bytes {
 	return s.view(start, stop).clone()
 }
 
-fn find_newline(s &Bytes, at UInt) UInt {
-	n := s.length()
-	var i = at
-
-	while i < n {
-		if s.get(i).to_int() == 10 { return i }
-
-		i += 1
-	}
-
-	return n
-}
-
 // A read position in trimmed PEM text.
 type PemCursor {
 	raw Bytes
@@ -193,7 +180,7 @@ fn PemCursor.done() Bool {
 // The next line, trimmed; the cursor moves past its newline.
 fn var PemCursor.next_line() Bytes {
 	n := self.raw.length()
-	nl := find_newline(self.raw, self.at)
+	nl := self.raw.index_of_byte(10, self.at) or n
 	line := ascii_trim_view(self.raw.view(self.at, nl))
 	self.at = if nl < n { nl + 1 } else { nl }
 	return line

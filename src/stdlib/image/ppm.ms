@@ -30,9 +30,7 @@ fn skip_blanks(data &Bytes, start UInt) UInt {
 }
 
 fn comment_end(data &Bytes, start UInt) UInt {
-	var at UInt = start
-	while at < data.length() and data.get(at).to_int() != 10 { at += 1 }
-	return at
+	return data.index_of_byte(10, start) or data.length()
 }
 
 // Reads one header integer at `start`, skipping whitespace and `#` comments; returns
