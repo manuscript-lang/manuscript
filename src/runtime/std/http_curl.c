@@ -693,8 +693,15 @@ uint8_t ms_curl_transfer_read(const MsObj *obj, int64_t max, MsBuf *out, MsErr *
     const size_t avail = t->staged.len - t->staged_pos;
     if (avail > 0) {
       const size_t take = avail < limit ? avail : limit;
-      *out = buf_copy(t->staged.ptr + t->staged_pos, take);
-      t->staged_pos += take;
+      if (take == t->staged.len && t->staged_pos == 0 && t->staged.cap > 0) {
+        /* The whole staged run goes to Manuscript as is: hand over the buffer, no copy. */
+        *out = (MsBuf){.ptr = t->staged.ptr, .len = take, .cap = t->staged.cap};
+        t->staged = (MsBytes){0};
+        t->staged_pos = 0;
+      } else {
+        *out = buf_copy(t->staged.ptr + t->staged_pos, take);
+        t->staged_pos += take;
+      }
       if (t->staged_pos == t->staged.len)
         t->staged.len = t->staged_pos = 0;
       else if (t->staged_pos >= 65536 && t->staged_pos * 2 >= t->staged.len) {
