@@ -8,10 +8,8 @@ import (
 	base64_encode from "@std/data/encoding.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	scratch from "@std/internal/c/bytes.ms",
-	to_cint from "@std/internal/c/int.ms",
-	RAND_bytes from "@std/internal/c/openssl.ms",
 	sha1_digest from "@std/internal/crypto/crypto.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client_headers.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
 	header_canonical_name,
@@ -53,12 +51,10 @@ fn key_error() Error {
 }
 
 export fn ws_generate_key() String! {
-	buf := scratch(16)
-	if RAND_bytes(buf.pointer(), to_cint(16)) != to_cint(1) {
-		return error(key_error())
-	}
+	buf := entropy_bytes(16).get_or(Bytes([]))
+	if buf.length() != 16 { return error(key_error()) }
 
-	return ok(base64_encode(buf.to_bytes(), url_safe: false, padded: true))
+	return ok(base64_encode(buf, url_safe: false, padded: true))
 }
 
 export type WsAcceptOutcome {

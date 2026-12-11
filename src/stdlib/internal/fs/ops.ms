@@ -2,13 +2,12 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	c_memory from "@std/c.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi.ms",
-	RAND_bytes from "@std/internal/c/openssl.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile,
 	file_pread,
 	fs_canonicalize,
@@ -454,10 +453,8 @@ export fn fs_truncate(path &String, size UInt) Void! {
 }
 
 fn random_u32() Int {
-	if buf := c_memory[UInt8](4) {
-		if RAND_bytes(buf.pointer(), 4) == 1 {
-			if v := buf.to_bytes().uint32_le(0) { return v.to_int() }
-		}
+	if buf := entropy_bytes(4) {
+		if v := buf.uint32_le(0) { return v.to_int() }
 	}
 
 	mask UInt := 4294967295

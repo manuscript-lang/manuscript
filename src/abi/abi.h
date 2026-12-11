@@ -118,4 +118,23 @@ typedef struct MsH2Field {
 } MsH2Field;
 _Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
 
+/* The crypto shim (runtime/std/crypto.c). A streaming hasher is an opaque handle (`CryptoHasher` in abi.ms). Hash
+ * algorithms and AES modes cross as plain integers with these values, which abi.ms repeats as HASH_* and AES_*. */
+typedef MsObj MsCryptoHasher;
+
+typedef enum MsHashAlg {
+  MS_HASH_MD5 = 0,
+  MS_HASH_SHA1 = 1,
+  MS_HASH_SHA224 = 2,
+  MS_HASH_SHA256 = 3,
+  MS_HASH_SHA384 = 4,
+  MS_HASH_SHA512 = 5,
+  MS_HASH_SHA3_256 = 6,
+  MS_HASH_SHA3_384 = 7,
+  MS_HASH_SHA3_512 = 8,
+  MS_HASH_COUNT = 9
+} MsHashAlg;
+
+typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
+
 #endif

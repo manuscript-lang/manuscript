@@ -89,3 +89,21 @@ export type MsH2Event {
 export type MsH2Field {
 	name, value Bytes
 }
+
+// The crypto shim (runtime/std/crypto.c): a streaming hasher is an opaque handle, and a
+// hash algorithm and an AES mode are plain integers (`MsHashAlg`, `MsAesMode` in
+// abi/abi.h).
+export extern type CryptoHasher
+
+export HASH_MD5 := 0
+export HASH_SHA1 := 1
+export HASH_SHA224 := 2
+export HASH_SHA256 := 3
+export HASH_SHA384 := 4
+export HASH_SHA512 := 5
+export HASH_SHA3_256 := 6
+export HASH_SHA3_384 := 7
+export HASH_SHA3_512 := 8
+export AES_GCM := 0
+export AES_CTR := 1
+export AES_CBC := 2

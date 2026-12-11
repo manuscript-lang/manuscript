@@ -3,12 +3,9 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	pointer_to from "@std/c.ms",
 	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
 	max_int, min_int from "@std/math/math.ms",
 
-	scratch from "@std/internal/c/bytes.ms",
-	RAND_bytes from "@std/internal/c/openssl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
@@ -18,30 +15,25 @@ import (
 // `seed` modulo 2048.
 export extern fn msstd_random_v7_next(millis, seed Int) Int
 
-fn source_failed() Error {
-	return Error("the operating system's random source failed", kind: "EIO")
-}
+extern fn ms_random_bytes(count Int) Bytes!
+
+extern fn ms_random_u64() Int!
 
 // The operating system's entropy: exactly `count` bytes, `count` from 0 through 16 MiB.
+// Internal callers (DNS ids, WebSocket keys, temporary names) that are not a program's
+// random draw use this one, which carries no capability.
+export fn entropy_bytes(count UInt) Bytes! {
+	return ms_random_bytes(count.to_int() or -1)
+}
+
 // ms: effect std.random.read
 export fn os_bytes(count UInt) Bytes! {
-	if count > 16777216 { return error(invalid_input()) }
-	if count == 0 { return ok(Bytes([])) }
-
-	buf := scratch(count)
-	if RAND_bytes(buf.pointer(), (count.to_int() or 0).to_int32() or 0) != 1 {
-		return error(source_failed())
-	}
-
-	return ok(buf.to_bytes())
+	return entropy_bytes(count)
 }
 
 // 64 bits of operating system entropy without heap allocation.
 fn os_u64() Int! {
-	var value = 0
-	if RAND_bytes(pointer_to(value), 8) != 1 { return error(source_failed()) }
-
-	return ok(value)
+	return ms_random_u64()
 }
 
 // Returns an unbiased integer from `min` up to `min + width`, where `width` is the
