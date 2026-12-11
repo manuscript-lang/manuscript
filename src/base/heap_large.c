@@ -8,6 +8,10 @@ enum { RESERVE_FACTOR = 4, CACHE_SLOTS = 32, CACHE_MAX_BYTES = 64 << 20 };
 
 static size_t round_granule(size_t n) { return (n + MS_HEAP_GRANULE - 1) & ~(size_t)(MS_HEAP_GRANULE - 1); }
 
+/* A mapping reserves whole segment-sized cells, so no other mapping can share the cell of a block (ms_heap_owns). The extra
+ * address space is never touched and costs nothing but address space. */
+static size_t round_cell(size_t n) { return (n + MS_HEAP_SEGMENT_SIZE - 1) & ~(size_t)(MS_HEAP_SEGMENT_SIZE - 1); }
+
 /* ---- freed-mapping cache ----
  * A freed block keeps its pages (up to 64 MiB of them in all) so the next large block of that
  * size reuses warm memory instead of faulting a fresh mapping; the oldest entries go back to the system first. The
@@ -108,6 +112,7 @@ static HeapLarge *cache_take(size_t need, bool grow) {
 /* ---- blocks ---- */
 
 static HeapLarge *map_block(size_t reserve, size_t committed) {
+  reserve = round_cell(reserve);
   HeapLarge *header = ms_heap_os_map(reserve, committed);
   if (header == NULL) return NULL;
   header->kind = HEAP_KIND_LARGE;
@@ -146,8 +151,9 @@ void ms_heap_large_free(void *block) {
 /* The data moves to a new reservation `need` bytes of which are usable: remapped, else copied. */
 static HeapLarge *move_block(HeapLarge *old, size_t need, size_t size) {
   size_t reserve = need <= SIZE_MAX / RESERVE_FACTOR ? need * RESERVE_FACTOR : need;
+  reserve = round_cell(reserve);
   HeapLarge *moved = ms_heap_os_grow(old, old->reserve, reserve);
-  if (moved == NULL && reserve != need) moved = ms_heap_os_grow(old, old->reserve, reserve = need);
+  if (moved == NULL && reserve != round_cell(need)) moved = ms_heap_os_grow(old, old->reserve, reserve = round_cell(need));
   if (moved != NULL) {
     if (!ms_heap_os_commit((uint8_t *)moved + moved->committed, need - moved->committed)) return NULL;
     ms_heap_committed_add((int64_t)(need - moved->committed));
@@ -156,7 +162,7 @@ static HeapLarge *move_block(HeapLarge *old, size_t need, size_t size) {
     return moved;
   }
   moved = map_block(reserve, need);
-  if (moved == NULL && reserve != need) moved = map_block(need, need);
+  if (moved == NULL && reserve != round_cell(need)) moved = map_block(need, need);
   if (moved == NULL) return NULL;
   memcpy(data_of(moved), data_of(old),
          size < old->committed - HEAP_LARGE_HEADER ? size : old->committed - HEAP_LARGE_HEADER);

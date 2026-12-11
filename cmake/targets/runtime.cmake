@@ -124,9 +124,12 @@ add_test(NAME std_shape COMMAND shape_unit)
 ms_executable(http_psl_unit runtime/std SOURCES http_psl_unit.c LINK curl psl_static zlib nghttp2 openssl_ssl openssl_crypto)
 add_test(NAME std_psl COMMAND http_psl_unit)
 
+# The C library's allocator on the runtime heap: a program has one allocator (runtime/sys/malloc_override.c).
+ms_library(ms_malloc runtime/sys SOURCES malloc_override.c LINK ms_base)
+
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
-target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
+target_link_libraries(ms_runtime INTERFACE ms_malloc ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
   ms_std_time m openssl_crypto ms_std_bignum
   ms_std_net ms_std_process ms_std_fs pcre2 zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
