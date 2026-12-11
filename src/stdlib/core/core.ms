@@ -50,11 +50,9 @@ export type Error {
 // The runtime reports a failed native as a status number; lowering builds the `Error`
 // from the rows of `STATUS_ROWS` (`<number> <kind> <words>`). The message is `<words>`,
 // or `<words>: <text>` when the native explained itself, and `-` words mean the
-// native's own text is the whole message. A module that words a status differently
-// declares `// ms: words <number> <words>` at the top of its file, covering the externs
-// that file declares.
+// native's own text is the whole message.
 
-STATUS_ROWS := "1 EINVAL invalid input\n2 ERANGE value out of range\n3 EOVERFLOW limit exceeded\n4 EBADMSG invalid data\n5 ENOENT not found\n6 EEXIST already exists\n7 ENOTEMPTY directory not empty\n8 EACCES permission denied\n9 ENOTSUP operation not supported\n10 EBADF resource is closed\n11 EIO -\n12 EAGAIN service unavailable\n13 ETIMEDOUT operation timed out\n14 EOVERFLOW output limit exceeded\n15 ENOTTY not a terminal\n17 EBUSY resource is busy\n18 EAUTH authentication failed\n19 ENAMETOOLONG file name too long\n20 ELOOP too many symbolic links\n21 ENOSPC no space left on device\n22 EROFS read-only file system\n23 EXDEV cross-device link\n24 EMFILE too many open files\n"
+STATUS_ROWS := "1 EINVAL invalid input\n2 ERANGE value out of range\n3 EOVERFLOW limit exceeded\n4 EBADMSG invalid data\n5 ENOENT file or directory not found\n6 EEXIST already exists\n7 ENOTEMPTY directory not empty\n8 EACCES permission denied\n9 ENOTSUP operation not supported\n10 EBADF resource is closed\n11 EIO -\n12 EAGAIN service unavailable\n13 ETIMEDOUT operation timed out\n14 EOVERFLOW output limit exceeded\n15 ENOTTY not a terminal\n17 EBUSY resource is busy\n18 EAUTH authentication failed\n19 ENAMETOOLONG file name too long\n20 ELOOP too many symbolic links\n21 ENOSPC no space left on device\n22 EROFS read-only file system\n23 EXDEV cross-device link\n24 EMFILE too many open files\n"
 
 // The `<kind> <words>` row of a status; an unknown status is an authentication failure.
 fn status_row(status Int) String {
@@ -75,12 +73,10 @@ fn status_words(status Int) String {
 }
 
 // The `Error` of a failed runtime native: `status` is the native's status number,
-// `err` is the plain failure text the native filled in (abi/err_text.h), or empty. `overrides` holds the
-// `// ms: words NUMBER TEXT` lines of the file that declares the native, one per line, and takes the place of
-// the status's usual words. Lowering calls this for every `extern fn` that returns
-// `T!`.
+// `err` is the plain failure text the native filled in (abi/err_text.h), or empty. Lowering calls this for
+// every `extern fn` that returns `T!`.
 // ms: allow_effect ffi
-fn msstd_status_error(status UInt8, err Ptr[NativeErr], overrides &String) Error {
+fn msstd_status_error(status UInt8, err Ptr[NativeErr]) Error {
 	said := err_said(err)
 	number := status.to_int()
 
@@ -89,11 +85,11 @@ fn msstd_status_error(status UInt8, err Ptr[NativeErr], overrides &String) Error
 	msrt_native_failed(status)
 
 	kind := status_kind(number)
-	words := override_words(overrides, number) or status_words(number)
+	words := status_words(number)
 	return status_error_text(words, kind, said)
 }
 
-// The words `overrides` gives `number`, if any.
+// The words after `<number> ` in the row list `rows`, if any.
 fn override_words(overrides &String, number Int) String? {
 	if overrides.is_empty() { return null }
 

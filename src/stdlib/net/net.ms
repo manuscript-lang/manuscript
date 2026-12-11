@@ -51,6 +51,7 @@ import (
 	msstd_net_listener_accept_raw,
 	msstd_net_network,
 	msstd_net_network_close,
+	msstd_net_network_share,
 	msstd_net_pending_release,
 	net_connection_peer_address,
 	net_connection_read,
@@ -355,6 +356,11 @@ fn var PendingConnection.adopt() Connection! {
 export opaque type Network {
 	// The runtime handle; it is released when the last reference to this network ends.
 	native NativeNetwork
+}
+
+// Another reference to the same network: closing either closes both.
+fn Network.clone() Network {
+	return Network(native: msstd_net_network_share(self.native))
 }
 
 // Binds a UDP socket to `address` (`host:port`; port 0 picks a free port). A

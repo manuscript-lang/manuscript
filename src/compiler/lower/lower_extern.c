@@ -183,17 +183,6 @@ static MirValue build_result(LowerFn *fn, uint32_t alt, uint32_t which, MirValue
   return fn_emit1(fn, MOP_AltNew, payload, mir_imm_case(alt, which), ret);
 }
 
-static MirValue status_words_text(LowerFn *fn, uint32_t module) {
-  if (module >= fn->cx->program->modules.len) return mir_b_str_cstr(&fn->b, "");
-  MsDirectives header = ms_directives_header(fn->cx->program->modules.ptr[module].source);
-  MsStrBuild text = ms_strbuild_new();
-  for (size_t at = 0; at < header.words.len; at++) { ms_strbuild_append(&text, header.words.ptr[at]); ms_strbuild_append_byte(&text, '\n'); }
-  ms_directives_free(&header);
-  const MirValue literal = mir_b_str_lit(&fn->b, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  return literal;
-}
-
 /* An optional, or a record made only of optionals (`JsonLimits`), reaches a bundled native as presence flags with their
  * payloads; any other operand is one parameter. An optional pointer is already one parameter, as in C: null is 0. */
 static bool is_presence_operand(LowerFn *fn, MirValue operand) {
@@ -272,8 +261,8 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   MirValue failed = mir_b_icmp(&fn->b, MCC_NE, status, zero);
   if (ends) failed = mir_b_emit2(&fn->b, MOP_And, failed, mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_Const, mir_imm_int(MS_STATUS_NONE), MIR_UINT8)), mir_imm_none(), MIR_BOOL);
   const LowerPick outer = lower_pick_begin(&fn->b, failed, ret, MM_MOVE);
-  const MirValue err_args[3] = {status, err_slot, status_words_text(fn, module)};
-  lower_pick_else(&fn->b, &outer, build_result(fn, alt, 1, mir_b_call(&fn->b, error_fn, err_args, 3), ret));
+  const MirValue err_args[2] = {status, err_slot};
+  lower_pick_else(&fn->b, &outer, build_result(fn, alt, 1, mir_b_call(&fn->b, error_fn, err_args, 2), ret));
   const bool takes = fn_drops(fn, payload_ty);
   MirValue success;
   if (ends) {

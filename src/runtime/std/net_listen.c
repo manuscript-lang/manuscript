@@ -70,6 +70,7 @@ static Network *network_new(MsNetFilter *filter, bool allow_listen, MsString res
   n->resolver = resolver;
   return n;
 }
+MsObj *msstd_net_network_share(const MsObj *net) { return network_handle_new(network_of(net)); }
 MsObj *msstd_net_network(void) { return network_handle_new(network_new(NULL, true, ms_string_empty())); }
 static bool track(Network *n, MsObj *obj, bool is_network, bool is_client) {
   MsObj **gone = NULL;

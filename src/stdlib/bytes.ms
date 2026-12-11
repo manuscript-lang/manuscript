@@ -21,7 +21,6 @@ import (
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to
 // read text; invalid UTF-8 returns `null`. Indices and slice bounds count bytes from
 // zero.
-// ms: data
 export extern type Bytes
 
 // Borrows all of the bytes without copying, like `String.view_bytes`.

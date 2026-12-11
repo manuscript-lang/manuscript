@@ -3,8 +3,8 @@
  * A property follows from a type's shape: a type is Equal when its parts are, Hashable when it is Equal with
  * hashable parts and holds no resource, Clonable when it holds no resource or function, Data when it holds no
  * resource, function, interface value or runtime handle. A type's own `equals`, `hash` or `to_json` decides
- * Equal, Hashable and Data for it, and a bundled type vouches for Data and Clonable with a `// ms: data` or
- * `// ms: clonable` comment above its declaration. A recursive type is assumed to have the property while its own
+ * Equal, Hashable and Data for it. The bundled natives Bytes, BigInt and Decimal and `JsonValue` are Data and
+ * Clonable by construction (`native_is_data`). A recursive type is assumed to have the property while its own
  * check is open (Hashable needs an acyclic shape). */
 #ifndef MS_COMPILER_CHECK_PROPERTIES_H
 #define MS_COMPILER_CHECK_PROPERTIES_H
