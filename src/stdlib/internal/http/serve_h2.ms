@@ -6,16 +6,16 @@
 import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 
+	MsH2Event from "@std/internal/abi.ms",
 	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	h2_ev_take_all,
-	h2_ng_ptr,
+	h2_events,
 	h2_recv,
 	h2_session_free,
 	h2_session_new,
 	h2_submit_goaway,
 	h2_submit_rst from "@std/internal/http/h2.ms",
-	H2EventNode,
+	H2Session,
 	H2_EV_DATA,
 	H2_EV_END_STREAM,
 	H2_EV_GOAWAY,
@@ -23,9 +23,7 @@ import (
 	H2_EV_RST_STREAM,
 	H2_EV_WINDOW,
 	H2_INTERNAL_ERROR,
-	H2_NO_ERROR,
-	NgH2State from "@std/internal/http/h2_ffi.ms",
-	h2_event_free_node, h2_free_fields_list from "@std/internal/http/h2_nodes.ms",
+	H2_NO_ERROR from "@std/internal/http/h2_ffi.ms",
 	ServeConn,
 	conn_idle_list,
 	conn_idle_unlist,
@@ -70,25 +68,20 @@ import (
 )
 
 // Starts the task of a new stream from its request head.
-fn spawn_h2_stream(cptr Ptr[H2Conn], ev &H2EventNode) Void {
+fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 	var c = cptr.read()
 	rc := c.rt_conn
 	ng := c.ng
+	if rc == null or ng == null { return }
 
-	if rc == null or ng == null {
-		h2_free_fields_list(ev.fields)
-		return
-	}
-
-	ev_sid := ev.stream_id.to_int()
+	ev_sid := ev.stream_id
 	raw := ms_alloc_zeroed(to_csize(c_size[H2Stream]()))
 	ended := if ev.end_stream != 0 { 1 } else { 0 }
 	sp Ptr[H2Stream] := raw
 	sp.write(H2Stream(
 		conn: cptr, rt_conn: rc, stream_id: ev_sid, token: ms_token_new(0), task: 0,
-		inbox_head: null, inbox_tail: null, inbox_pos: 0, end_in: ended, reset: 0,
-		end_stream_init: ended, deadline_ns: serve_deadline_after(c.handler_timeout_ns),
-		fields: ev.fields, next: c.streams
+		end_in: ended, reset: 0, end_stream_init: ended,
+		deadline_ns: serve_deadline_after(c.handler_timeout_ns), next: c.streams
 	))
 	if ev_sid > c.last_stream_id { c.last_stream_id = ev_sid }
 	c.streams = sp
@@ -108,22 +101,18 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &H2EventNode) Void {
 	s2.task = tid
 }
 
-// A request head arrived: serve it, or answer that it was too large. Returns whether
-// the caller still owns the event's payload.
-fn on_h2_head(cptr Ptr[H2Conn], ev &H2EventNode, var cache &H2DateCache) Bool {
+// A request head arrived: serve it, or answer that it was too large.
+fn on_h2_head(cptr Ptr[H2Conn], ev &MsH2Event, var cache &H2DateCache) Void {
 	if ev.oversized != 0 {
-		send_h2_error(
-			cptr, cache, ev.stream_id.to_int(), 431, "request header fields too large"
-		)
-		return true
+		send_h2_error(cptr, cache, ev.stream_id, 431, "request header fields too large")
+		return
 	}
 
 	spawn_h2_stream(cptr, ev)
-	return false
 }
 
 // The peer is going away: answer with our own GOAWAY once.
-fn send_goaway(cptr Ptr[H2Conn], ng Ptr[NgH2State]) Void {
+fn send_goaway(cptr Ptr[H2Conn], ng Ptr[H2Session]) Void {
 	var c = cptr.read()
 	if c.goaway_sent != 0 { return }
 
@@ -131,26 +120,24 @@ fn send_goaway(cptr Ptr[H2Conn], ng Ptr[NgH2State]) Void {
 	h2_submit_goaway(ng, c.last_stream_id, H2_NO_ERROR)
 }
 
-// Handles one session event. Returns whether the caller still owns the event's payload.
+// Handles one session event.
 fn handle_h2_event(
-	cptr Ptr[H2Conn], ng Ptr[NgH2State], ev &H2EventNode, var cache &H2DateCache
-) Bool {
-	kind := ev.kind.to_int()
-	sid := ev.stream_id.to_int()
-	if kind == H2_EV_HEAD { return on_h2_head(cptr, ev, cache) }
-	if kind == H2_EV_DATA { return deliver_h2_data(cptr, sid, ev.data, ev.data_len) }
-
+	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, var cache &H2DateCache
+) Void {
+	kind := ev.kind
+	sid := ev.stream_id
+	if kind == H2_EV_HEAD { on_h2_head(cptr, ev, cache) }
+	if kind == H2_EV_DATA { deliver_h2_data(cptr, sid) }
 	if kind == H2_EV_END_STREAM { end_h2_input(cptr, sid) }
 	if kind == H2_EV_RST_STREAM { reset_h2_stream(cptr, sid) }
 	if kind == H2_EV_GOAWAY { send_goaway(cptr, ng) }
 	if kind == H2_EV_WINDOW { wake_h2_window(cptr, sid) }
-	return true
 }
 
 // Feeds the buffered input to the session and handles the events it produced. Returns
 // false when the session failed.
 fn pump_h2_unread(
-	rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[NgH2State], var cache &H2DateCache
+	rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session], var cache &H2DateCache
 ) Bool {
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	ulen := unread.length()
@@ -158,29 +145,19 @@ fn pump_h2_unread(
 	ms_serve_rt_conn_consume(rt_conn, ulen)
 	if got < 0 { return false }
 
-	var cur = h2_ev_take_all(ng)
-
-	while cur != null {
-		node := cur
-		if node == null { break }
-
-		ev := node.read()
-		next := ev.next
-		free_payload := handle_h2_event(cptr, ng, ev, cache)
-		h2_event_free_node(node, free_payload)
-		cur = next
+	for ev in h2_events(ng) {
+		handle_h2_event(cptr, ng, ev, cache)
 	}
-
 	h2_flush_writer(cptr)
 	return true
 }
 
 // The session of the connection: the one passed from the TLS handshake, or a new one.
-fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[NgH2State]? {
+fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[H2Session]? {
 	existing := ms_serve_rt_conn_take_h2(rt_conn)
 
 	if existing != null {
-		np Ptr[NgH2State] := existing
+		np Ptr[H2Session] := existing
 		return np
 	}
 
@@ -188,7 +165,7 @@ fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[NgH2State]? {
 }
 
 // Allocates the connection state and starts its writer task, or returns null.
-fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[NgH2State]) Ptr[H2Conn]? {
+fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[H2Session]) Ptr[H2Conn]? {
 	raw := ms_alloc_zeroed(to_csize(c_size[H2Conn]()))
 	cptr Ptr[H2Conn] := raw
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
@@ -201,7 +178,7 @@ fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[NgH2State]) Ptr[H2Conn]? {
 		max_header: ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER),
 		handler_timeout_ns: timeout_ns, streams: null
 	))
-	ms_serve_rt_conn_set_h2_state(rt_conn, ng, h2_ng_ptr(ng), out_tok)
+	ms_serve_rt_conn_set_h2_state(rt_conn, ng, out_tok)
 
 	writer := ms_serve_rt_spawn(c_fn(h2_writer_loop), cptr, 0)
 	var c = cptr.read()
@@ -235,7 +212,7 @@ fn wait_h2_input(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], var taken &Bool) Bool
 
 // Serves the connection until it closes, goes away, or is taken. Returns whether the
 // server took it.
-fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[NgH2State]) Bool {
+fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Bool {
 	var cache = H2DateCache(sec: -1, cached: "")
 	var taken = false
 
@@ -286,7 +263,7 @@ export fn serve_h2_conn(rt_conn Ptr[ServeConn]) Void {
 	ng_opt := open_h2_session(rt_conn)
 	if ng_opt == null { return }
 
-	ng Ptr[NgH2State] := ng_opt
+	ng Ptr[H2Session] := ng_opt
 	cptr := new_h2_conn(rt_conn, ng)
 
 	if cptr == null {
@@ -302,7 +279,7 @@ export fn serve_h2_conn(rt_conn Ptr[ServeConn]) Void {
 	ms_serve_rt_task_join(ce.writer_task)
 
 	if not taken {
-		ms_serve_rt_conn_set_h2_state(rt_conn, null, null, 0)
+		ms_serve_rt_conn_set_h2_state(rt_conn, null, 0)
 		h2_session_free(ng)
 	}
 

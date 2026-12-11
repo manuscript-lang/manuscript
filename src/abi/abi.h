@@ -92,4 +92,17 @@ _Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure,
                    sizeof(MsRegexFailure) == 32,
                "MsRegexFailure layout");
 
+typedef struct MsH2Event {
+  int64_t kind, stream_id, end_stream, oversized, error_code;
+} MsH2Event;
+_Static_assert(offsetof(MsH2Event, stream_id) == 8 && offsetof(MsH2Event, end_stream) == 16 &&
+                   offsetof(MsH2Event, oversized) == 24 && offsetof(MsH2Event, error_code) == 32 &&
+                   sizeof(MsH2Event) == 40,
+               "MsH2Event layout");
+
+typedef struct MsH2Field {
+  MsBytes name, value;
+} MsH2Field;
+_Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
+
 #endif
