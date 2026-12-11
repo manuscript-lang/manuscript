@@ -99,3 +99,8 @@ fn read_stream(guard &CFileGuard) Bytes {
 
 	return out.build()
 }
+
+// Whether the parse that moved `end` from `start` consumed exactly `len` bytes.
+export fn consumed_all(start ConstPtr[UInt8], end ConstPtr[UInt8]?, len Int) Bool {
+	return end != null and ((end.address() - start.address()).to_int() or -1) == len
+}

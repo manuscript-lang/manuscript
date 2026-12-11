@@ -4,6 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CChar,
 	CInt,
+	CLong,
 	CSize,
 	CStr,
 	CUInt,
@@ -16,8 +17,12 @@ import (
 	CertificateInfo from "@std/net/tls.ms",
 	Timestamp from "@std/time.ms",
 
-	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
+	consumed_all,
+	memory_prefix,
+	msrt_bytes_from_ptr,
+	scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
+	to_clong from "@std/internal/c/long.ms",
 	memcpy, ms_alloc, ms_free from "@std/internal/c/memory.ms",
 	auth_failed,
 	invalid_data,
@@ -34,7 +39,7 @@ import (
 	X509Store,
 	X509StoreCtx,
 	X509VerifyParam from "@std/internal/tls/openssl.ms",
-	tls_d2i_x509, tls_trust_system from "@std/internal/tls/sys.ms",
+	tls_trust_system from "@std/internal/tls/sys.ms",
 )
 
 NID_SUBJECT_ALT_NAME := 85
@@ -49,6 +54,8 @@ extern type OpenSslGeneralName {
 }
 
 extern fn X509_free(a Ptr[X509]?) Void
+
+extern fn d2i_X509(a Ptr[X509]?, pp Ptr[ConstPtr[UInt8]?], length CLong) Ptr[X509]?
 
 extern fn ASN1_TIME_set(s Ptr[Asn1Time]?, t Int64) Ptr[Asn1Time]?
 
@@ -539,13 +546,21 @@ fn dns_names_of(cert ConstPtr[X509]) List[String] {
 
 fn parse_x509_der(der &Bytes) Ptr[X509]? {
 	len := der.length()
-	if len == 0 { return null }
+	n := to_clong(len.to_int() or 0)
+	if len == 0 or n == null { return null }
 
 	raw := ms_alloc(to_csize(len))
 	void memcpy(raw, bytes_ptr(der), to_csize(len))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
-	cert := tls_d2i_x509(u8, len.to_int() or 0)
+	var p ConstPtr[UInt8]? = u8
+	var cert = d2i_X509(null, pointer_to(p), n)
+
+	if cert != null and not consumed_all(u8, p, len.to_int() or 0) {
+		X509_free(cert)
+		cert = null
+	}
+
 	ms_free(raw)
 	return cert
 }
