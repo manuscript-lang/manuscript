@@ -59,10 +59,11 @@ poison-check: build
 bench-gate: build
 	cd bench/perf/guards && "$(MS)" bench ms.toml --baseline baseline.json --fail-over 3
 
-# The C library allocator test (threads, fork, large blocks) repeated, since a race shows once in many runs. Nightly on main.
+# The allocator tests (the heap, and the C library allocator on it) repeated until one fails, since a race shows once in
+# many runs. Nightly on every platform.
 malloc-stress: build
-	cmake --build --preset ci --target malloc_unit
-	for i in $$(seq 1 200); do .artifacts/build/ci/src/runtime/sys/malloc_unit >/dev/null || exit 1; done
+	cmake --build --preset ci --target heap_unit malloc_unit
+	ctest --preset ci -R '^(base_heap|runtime_malloc)$$' --repeat until-fail:200 --output-on-failure
 
 # Random ownership programs; SEED and COUNT pick the run. Nightly on main.
 ownership-fuzz: build

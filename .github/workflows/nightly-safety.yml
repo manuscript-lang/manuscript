@@ -11,7 +11,7 @@ name: Nightly safety
 #   resource-matrix  every standard operation, call form and argument form closes each resource once
 #   stress-sched  runs the stdlib sweep under the scheduler stress mode
 #   bench-gate    `ms bench` on bench/perf/guards; fails when an allocation or copy count rose more than 3% over baseline.json
-#   malloc-stress  the C library allocator test (threads, fork, large blocks) 200 times; a race shows once in many runs
+#   allocator-stress  the heap test and the C library allocator test, 200 runs each on every platform; a race shows once in many runs
 #   perf-counts   instructions of the suite and guard programs under callgrind against bench/perf/counts.txt; opens an issue when one is over 3% higher
 
 on:
@@ -33,11 +33,48 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [cancel-sweep, conform-release, poison-check, view-matrix, close-matrix, resource-matrix, ownership-fuzz, stress-sched, bench-gate, malloc-stress]
+        check: [cancel-sweep, conform-release, poison-check, view-matrix, close-matrix, resource-matrix, ownership-fuzz, stress-sched, bench-gate]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/toolchain
       - run: make ${{ matrix.check }}
+
+  # The allocator is the one part every program shares, so its tests repeat on all six platforms, not only Linux.
+  allocator-stress:
+    name: allocator-stress ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: linux, arch: amd64, runner: ubuntu-24.04, shell: bash}
+          - {os: linux, arch: arm64, runner: ubuntu-24.04-arm, shell: bash}
+          - {os: darwin, arch: amd64, runner: macos-15-intel, shell: bash}
+          - {os: darwin, arch: arm64, runner: macos-15, shell: bash}
+          - {os: windows, arch: amd64, runner: windows-2025, shell: 'msys2 {0}'}
+          - {os: windows, arch: arm64, runner: windows-11-arm, shell: 'msys2 {0}'}
+    steps:
+      - if: runner.os == 'Windows' && runner.arch == 'X64'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/toolchain
+      - run: cmake --preset ci
+      - run: cmake --build --preset ci --target heap_unit malloc_unit
+      - run: ctest --preset ci -R '^(base_heap|runtime_malloc)$' --repeat until-fail:200 --output-on-failure
+      # A crash leaves the executables, so the offsets the test prints can be resolved against the same build.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: allocator-stress-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            .artifacts/build/ci/src/base/heap_unit*
+            .artifacts/build/ci/src/runtime/sys/malloc_unit*
+          retention-days: 7
 
   perf-counts:
     if: github.ref == 'refs/heads/main'

@@ -273,7 +273,32 @@ static void idle_memory_goes_back(void) {
   ms_heap_set_decay_ms(1000);
 }
 
+#ifdef _WIN32
+#include <windows.h>
+
+/* A crash prints what the log needs to find it: the exception, the address it touched, and the frames as offsets
+ * into this executable (resolve them with llvm-symbolizer against the same build). */
+static LONG WINAPI report_crash(EXCEPTION_POINTERS *info) {
+  const EXCEPTION_RECORD *record = info->ExceptionRecord;
+  const uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+  (void)fprintf(stderr, "heap_unit: exception %08lx at +%llx", (unsigned long)record->ExceptionCode,
+                (unsigned long long)((uintptr_t)record->ExceptionAddress - base));
+  if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
+    (void)fprintf(stderr, ", %s of %p", record->ExceptionInformation[0] == 1 ? "write" : "read",
+                  (void *)record->ExceptionInformation[1]);
+  void *frames[32];
+  const USHORT count = CaptureStackBackTrace(0, 32, frames, NULL);
+  for (USHORT i = 0; i < count; i++)
+    (void)fprintf(stderr, "\n  +%llx", (unsigned long long)((uintptr_t)frames[i] - base));
+  (void)fprintf(stderr, "\n");
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 int main(void) {
+#ifdef _WIN32
+  SetUnhandledExceptionFilter(report_crash);
+#endif
   idle_memory_goes_back();
   classes_round_trip();
   blocks_do_not_overlap();
