@@ -2,7 +2,7 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/testdata/stdlib/path.ms
 import (
-	basename_without, dirname, posix, windows from "@std/os/path.ms",
+	host, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
@@ -30,9 +30,9 @@ test "Windows paths use explicit dialect on every platform" {
 }
 
 test "module dirname and basename_without follow the host dialect" {
-	expect_equal(dirname(""), ".")?
-	expect_equal(basename_without("dir/file.txt", ".txt"), "file")?
-	expect_equal(basename_without("dir/file.txt", ".md"), "file.txt")?
+	expect_equal(host().dirname(""), ".")?
+	expect_equal(host().basename_without("dir/file.txt", ".txt"), "file")?
+	expect_equal(host().basename_without("dir/file.txt", ".md"), "file.txt")?
 }
 
 test "glob matching rejects NUL in the path as it does in the pattern" {

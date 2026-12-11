@@ -1,14 +1,14 @@
 /*
 Lexical path text: no function here touches the filesystem.
 
-Every function exists twice. The module-level one follows the host's rules (backslash and drive roots on Windows, slash elsewhere). `posix()` and `windows()` return the same operations for one chosen dialect, so a program can handle either spelling on any host.
+Every operation is a method of `Path`, the rules of one platform. `host()` follows the running host (backslash and drive roots on Windows, slash elsewhere); `posix()` and `windows()` choose a dialect, so a program can handle either spelling on any host.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import join, basename from "@std/os/path.ms"
+import host from "@std/os/path.ms"
 
-config := join(["/etc", "app", "main.toml"])
-name := basename(config)
+config := host().join(["/etc", "app", "main.toml"])
+name := host().basename(config)
 print(name)
 ```
 */
@@ -56,7 +56,7 @@ export type PathParts {
 
 // The path rules of one platform, POSIX or Windows. Get one from `posix()` or
 // `windows()` and call its methods; they are lexical and never touch the filesystem.
-// The module's own functions apply the rules of the running host.
+// `host()` returns the rules of the running host.
 export type Path {
 	// Whether these rules are the Windows ones (`true`) or the POSIX ones (`false`).
 	windows Bool
@@ -282,6 +282,11 @@ fn glob_in(windows Bool, path, pattern &String) Bool! {
 	return match_glob_raw(compiled, path)
 }
 
+// Returns the path rules of the running host: POSIX, or Windows on Windows.
+export fn host() Path {
+	return Path(windows: path_host_windows())
+}
+
 // Returns path operations using POSIX separators and parsing rules.
 export fn posix() Path {
 	return Path(windows: false)
@@ -290,104 +295,6 @@ export fn posix() Path {
 // Returns path operations using Windows separators and parsing rules.
 export fn windows() Path {
 	return Path(windows: true)
-}
-
-// Returns the final path component, excluding trailing separators.
-export fn basename(path &String) String {
-	return basename_in(path_host_windows(), path)
-}
-
-// Returns the basename with `suffix` removed when it matches exactly. A suffix equal to
-// the whole basename is not removed.
-export fn basename_without(path, suffix &String) String {
-	return basename_without_in(path_host_windows(), path, suffix)
-}
-
-// Returns the directory portion of a path, or `.` when it has none.
-export fn dirname(path &String) String {
-	return dirname_in(path_host_windows(), path)
-}
-
-// Returns the final extension, including its leading dot, or an empty string.
-export fn extension(path &String) String {
-	return extension_in(path_host_windows(), path)
-}
-
-// Reports whether a path is absolute according to the host path rules.
-export fn is_absolute(path &String) Bool {
-	return is_absolute_in(path_host_windows(), path)
-}
-
-// Joins path parts using the host separator and normalizes the result.
-export fn join(parts &List[String]) String {
-	return join_in(path_host_windows(), parts)
-}
-
-// Normalizes separators and dot segments without accessing the filesystem.
-export fn normalize(path &String) String {
-	return normalize_in(path_host_windows(), path)
-}
-
-// Computes a relative path from `base` to `target` using host path rules.
-export fn relative(base, target &String) String! {
-	return relative_in(path_host_windows(), base, target)
-}
-
-// Resolves path parts against a base using host path conventions.
-export fn resolve(base &String, parts &List[String]) String! {
-	return resolve_in(path_host_windows(), base, parts)
-}
-
-// Splits a path into its root, directory, base, extension, and name.
-export fn parse(path &String) PathParts {
-	return parse_in(path_host_windows(), path)
-}
-
-// Formats parsed path components as a path string.
-export fn format(parts &PathParts) String {
-	return format_in(path_host_windows(), parts)
-}
-
-// Returns the final component without its extension: `stem("a/b.tar.gz")` is `"b.tar"`
-// and a dotfile such as `.bashrc` keeps its whole name.
-export fn stem(path &String) String {
-	return parse(path).name
-}
-
-// Replaces the final extension, or adds one when there is null, keeping the directory:
-// `with_extension("a/b.txt", "md")` is `"a/b.md"`. A leading dot in `extension` is
-// optional and an empty `extension` removes the current one. A path with no final
-// component, such as `"/"`, comes back unchanged.
-export fn with_extension(path, extension &String) String {
-	parts := parse(path)
-	if parts.name.is_empty() { return path.clone() }
-
-	return format(PathParts(
-		root: parts.root.clone(), directory: parts.directory.clone(), base: "",
-		extension: extension.clone(), name: parts.name
-	))
-}
-
-// Returns the host's path separator.
-export fn separator() String {
-	return if path_host_windows() { "\\" } else { "/" }
-}
-
-// Returns the host's path-list delimiter.
-export fn delimiter() String {
-	return if path_host_windows() { ";" } else { ":" }
-}
-
-// On Windows, returns the `\\?\` namespaced form of an absolute path; elsewhere, and
-// for other paths, returns the path unchanged.
-export fn to_namespaced_path(path &String) String {
-	return namespaced_in(path_host_windows(), path)
-}
-
-// Tests a path against a glob pattern. To test many paths against one pattern, compile
-// it once with `compile_glob`.
-export fn matches_glob(path, pattern &String) Bool! {
-	return glob_in(path_host_windows(), path, pattern)
 }
 
 // A compiled glob pattern that can be reused across paths. It matches `*`, `?`, `[...]`
@@ -402,9 +309,4 @@ export opaque type Glob {
 // EINVAL.
 fn Glob.matches(path &String) Bool! {
 	return match_glob_raw(self.compiled, path)
-}
-
-// Compiles a glob pattern under the host path rules. Malformed patterns return EINVAL.
-export fn compile_glob(pattern &String) Glob! {
-	return ok(Glob(compiled: compile_glob_raw(path_host_windows(), pattern)?))
 }

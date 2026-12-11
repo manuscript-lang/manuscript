@@ -33,7 +33,7 @@ import (
 	Writable from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 	BigInt from "@std/math/math.ms",
-	normalize from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
 	msstd_fs_append_file,
@@ -471,7 +471,9 @@ fn var WatchSource.next() FileEvent?! {
 		// An empty batch only means nothing changed yet; only null ends the stream.
 		// Paths are spelled as `join` spells them on this host (Windows: backslashes).
 		var batch = next.map(
-			event => FileEvent(normalize(event.path), event.kind.clone())
+			event => FileEvent(
+				host().normalize(event.path), event.kind.clone()
+			)
 		)
 		batch.reverse()
 		self.pending = batch

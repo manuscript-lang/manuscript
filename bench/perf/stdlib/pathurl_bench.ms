@@ -1,13 +1,13 @@
 import (
 	sin, sqrt from "@std/math/math.ms",
 	encode_component, parse from "@std/net/url.ms",
-	basename, join, normalize from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 )
 
 bench "path.join_normalize" per 50000 {
 	var n UInt = 0
 	for i in 0..50000 {
-		n += normalize(join(["/a", "b/../c", "d.txt"])).length()
+		n += host().normalize(host().join(["/a", "b/../c", "d.txt"])).length()
 	}
 	n
 }
@@ -15,7 +15,7 @@ bench "path.join_normalize" per 50000 {
 bench "path.basename" per 100000 {
 	var n UInt = 0
 	for i in 0..100000 {
-		n += basename("/a/b/c/file.txt").length()
+		n += host().basename("/a/b/c/file.txt").length()
 	}
 	n
 }

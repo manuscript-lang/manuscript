@@ -20,7 +20,7 @@ import (
 	read_all from "@std/io/streams.ms",
 	environment, set_environment, working_directory from "@std/os/env.ms",
 	access, create_directory, read_file, remove, write_file from "@std/os/fs.ms",
-	is_absolute, join from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	monotonic from "@std/time.ms",
@@ -189,8 +189,10 @@ export fn repeats(text &String) Int! {
 
 // The absolute form of `path`, relative to the working directory.
 export fn absolute(path &String) String {
-	if is_absolute(path) { return path.clone() }
-	return join([working_directory().get_or("."), path.clone().clone().clone().clone()])
+	if host().is_absolute(path) { return path.clone() }
+	return host().join(
+		[working_directory().get_or("."), path.clone().clone().clone().clone()]
+	)
 }
 
 // Runs `program` in directory `dir`; the caller's working directory is untouched, so

@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	WatchOptions, create_directory, temporary, watch from "@std/os/fs.ms",
-	normalize from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	expect_equal, expect_ok, expect_true from "@std/test/test.ms",
 )
 
@@ -26,7 +26,7 @@ test "a full queue becomes one rescan event for the root" {
 
 	// Events are spelled as `join` spells paths on the host, so the root is compared in
 	// that spelling.
-	root := normalize(path)
+	root := host().normalize(path)
 	var rescan_path = ""
 	var seen = 0
 	var reads = 0
