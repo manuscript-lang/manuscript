@@ -5,8 +5,6 @@ import (
 	Regex from "@std/regex.ms",
 
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding/encoding.ms",
-	I64_MAX,
-	NO_POS,
 	RegexScratch,
 	borrow_guard,
 	budget_of,
@@ -16,6 +14,7 @@ import (
 	ms_re_slots,
 	msstd_re_group_name,
 	new_scan from "@std/internal/regex/engine.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 

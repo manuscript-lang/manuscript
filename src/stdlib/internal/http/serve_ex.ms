@@ -52,11 +52,9 @@ import (
 	http_detect_content_type,
 	http_detect_content_type_code from "@std/internal/http/wire.ms",
 	NativeHandle, msstd_net_handle_close from "@std/internal/net/net.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
-
-// A position that is absent; as a limit, no limit.
-NO_POS UInt := 18446744073709551615
 
 export fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
 	if header_eq_ci_range(bv, off, n, "Content-Length".view_bytes()) {

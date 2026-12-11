@@ -2,7 +2,6 @@
 
 import (
 	re_compile from "@std/internal/regex/compile.ms",
-	NO_POS from "@std/internal/regex/engine.ms",
 	re_capture_all_spans,
 	re_capture_spans,
 	re_captures,
@@ -14,6 +13,7 @@ import (
 	re_named_capture_pairs,
 	re_split from "@std/internal/regex/regex.ms",
 	re_replace from "@std/internal/regex/replace.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // A compiled regular expression that can be reused across input strings.

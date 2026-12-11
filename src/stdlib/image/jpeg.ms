@@ -3,21 +3,17 @@ import (
 	Raster, bad, pixel_count, unsupported from "@std/image/codec.ms",
 	jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
 
+	BLOCK_COEFS,
+	HUFFMAN_LENGTHS,
 	JpegBits,
 	JpegComponent,
 	JpegHuffman,
 	JpegScan,
+	NO_CODE,
 	build_huffman,
 	empty_huffman from "@std/internal/jpeg/entropy.ms",
 	jpeg_raster from "@std/internal/jpeg/raster.ms",
 )
-
-// Marks a missing component or Huffman code; compare with `==` and `!=` only.
-NO_CODE UInt := 18446744073709551615
-// Coefficients in one 8x8 block.
-BLOCK_COEFS UInt := 64
-// The longest Huffman code length, in bits.
-HUFFMAN_LENGTHS UInt := 16
 
 fn be16(data &Bytes, at UInt) UInt {
 	return data.get(at).to_uint64() * 256 + data.get(at + 1).to_uint64()

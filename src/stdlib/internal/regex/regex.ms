@@ -4,8 +4,6 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	I64_MAX,
-	NO_POS,
 	RegexScratch,
 	borrow_guard,
 	budget_of,
@@ -17,6 +15,7 @@ import (
 	msstd_re_group_name,
 	new_scan,
 	zero_budget from "@std/internal/regex/engine.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // Matching, captures, spans, and split over a compiled `Regex`. Compilation lives in

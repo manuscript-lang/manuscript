@@ -4,10 +4,8 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	byte_is, digits_end, sign_end from "@std/internal/json/lex.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 )
-
-// Marks a missing position; compared only with `==` and `!=`.
-NO_POS UInt := 18446744073709551615
 
 export type U64Res {
 	ok, neg Bool

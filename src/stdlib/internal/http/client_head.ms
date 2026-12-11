@@ -4,13 +4,12 @@
 import (
 	Bytes from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
+	max_int from "@std/math/math.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	header_eq_ci, trim_blanks from "@std/internal/http/headers.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
-
-I64_MAX := 9223372036854775807
 
 // A header field of a response head, as sent.
 export type RawField {
@@ -184,7 +183,7 @@ fn valid_content_length(val &Bytes) Bool {
 
 	for i in 0..val.length() {
 		d := val.get(i).to_int() - 48
-		if d < 0 or d > 9 or size > (I64_MAX - d) / 10 { return false }
+		if d < 0 or d > 9 or size > (max_int - d) / 10 { return false }
 
 		size = size * 10 + d
 	}

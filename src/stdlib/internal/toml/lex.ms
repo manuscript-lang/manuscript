@@ -6,6 +6,7 @@ import (
 	from_scalars from "@std/string.ms",
 
 	ascii_alnum, ascii_hex from "@std/internal/text/ascii.ms",
+	place_of from "@std/internal/text/utf8.ms",
 )
 
 // Byte values the parser tests.
@@ -58,25 +59,6 @@ export fn advance(var lex &Lexer) Int {
 	return b
 }
 
-// The 1-based line and scalar column of the byte offset.
-export fn locate(data &Bytes, pos UInt) List[Int] {
-	var line = 1
-	var column = 1
-
-	for index in 0..pos {
-		b := data.get(index).to_int()
-
-		if b == NEWLINE {
-			line += 1
-			column = 1
-		} else if b < 128 or b >= 192 {
-			column += 1
-		}
-	}
-
-	return [line, column]
-}
-
 // A malformed-input error at a one-based source position.
 export fn toml_invalid(line, column Int, reason &String) Error {
 	return Error(
@@ -86,8 +68,8 @@ export fn toml_invalid(line, column Int, reason &String) Error {
 }
 
 export fn invalid_at(lex &Lexer, pos UInt, reason &String) Error {
-	place := locate(lex.data, pos)
-	return toml_invalid(line: place[0], column: place[1], reason: reason)
+	place := place_of(lex.data, pos)
+	return toml_invalid(line: place.line, column: place.column, reason: reason)
 }
 
 export fn invalid(lex &Lexer, reason &String) Error {

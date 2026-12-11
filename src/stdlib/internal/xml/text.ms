@@ -4,8 +4,9 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
+	malformed_at from "@std/internal/runtime/errors.ms",
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
-	utf8_width from "@std/internal/text/utf8.ms",
+	place_of from "@std/internal/text/utf8.ms",
 )
 
 export fn is_space_code(code Int) Bool {
@@ -14,32 +15,8 @@ export fn is_space_code(code Int) Bool {
 
 // A malformed-input error at byte offset `at`, with its line, column and reason.
 export fn invalid_at(doc &String, at UInt, reason &String) Error {
-	var line UInt = 1
-	var column UInt = 1
-	var index UInt = 0
-	limit := doc.length()
-
-	while index < at and index < limit {
-		code := doc.scalar_at(index, default: 0)
-
-		if code == 0x0a {
-			line += 1
-			column = 1
-		} else {
-			column += 1
-		}
-
-		index += utf8_width(code)
-	}
-
-	return Error(
-		f"XML {line}:{column}: {reason}",
-		kind: "EBADMSG",
-		details: {
-			"line": line.to_string(), "column": column.to_string(),
-			"reason": reason.clone()
-		},
-	)
+	place := place_of(doc.view_bytes(), at)
+	return malformed_at("XML", place.line, place.column, reason)
 }
 
 fn within(code, low, high Int) Bool {
