@@ -11,6 +11,7 @@ import (
 	msrt_bytes_buffer,
 	msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	bytes_from_c from "@std/internal/c/text.ms",
+	lossy_utf8 from "@std/internal/fs/path.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -129,9 +130,8 @@ export fn msstd_fs_watch_next(watcher &NativeWatcher) List[FileEvent]?! {
 	raw := ms_fs_watch_next(watcher)?
 	if raw == null { return ok(null) }
 
-	path := (
-		msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap).decode_utf8() or ""
-	)
+	bytes := msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap)
+	path := lossy_utf8(bytes)
 	kind := if raw.kind == 2 { "rescan" } else if raw.kind == 1 { "rename" } else { "change" }
 	return ok([FileEvent(path, kind)])
 }
