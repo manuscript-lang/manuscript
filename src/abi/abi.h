@@ -95,8 +95,6 @@ _Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure,
 /* The zlib shim (runtime/std/zlib.c). An encoder and a decoder are opaque handles: `extern type ZlibEncoder` and
  * `ZlibDecoder` in stdlib/internal/abi.ms, each an MsObj the shim allocates and drops. Formats and flush modes cross
  * as plain integers with these values, which abi.ms repeats as ZLIB_*. */
-typedef MsObj MsNativeUrl;    /* `NativeUrl` in abi.ms: a parsed http(s) URL (runtime/std/url.c) */
-typedef MsObj MsRegexScratch; /* `RegexScratch` in abi.ms: the match buffer of one regex (runtime/std/regex.c) */
 typedef MsObj MsZlibEncoder;
 typedef MsObj MsZlibDecoder;
 
@@ -169,5 +167,9 @@ _Static_assert(offsetof(MsCertInfo, dns_names) == 48 && offsetof(MsCertInfo, not
                "MsCertInfo layout");
 
 typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
+
+typedef struct H2Session H2Session;
+typedef MsObj NativeUrl;
+typedef MsObj RegexScratch;
 
 #endif

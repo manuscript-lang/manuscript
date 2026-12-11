@@ -6,7 +6,7 @@
 import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 
-	MsH2Event from "@std/internal/abi.ms",
+	H2Session, MsH2Event from "@std/internal/abi.ms",
 	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	h2_events,
@@ -15,7 +15,6 @@ import (
 	h2_session_new,
 	h2_submit_goaway,
 	h2_submit_rst from "@std/internal/http/h2.ms",
-	H2Session,
 	H2_EV_DATA,
 	H2_EV_END_STREAM,
 	H2_EV_GOAWAY,

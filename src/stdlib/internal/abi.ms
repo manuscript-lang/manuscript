@@ -76,12 +76,6 @@ export ZLIB_PUSH := 0
 export ZLIB_SYNC := 1
 export ZLIB_FINISH := 2
 
-// The URL handle of the HTTP client (runtime/std/url.c).
-export extern type NativeUrl
-
-// A match buffer of one `Regex` (runtime/std/regex.c).
-export extern type RegexScratch
-
 export type MsH2Event {
 	kind, stream_id, end_stream, oversized, error_code Int
 }
@@ -138,3 +132,9 @@ export type MsCertInfo {
 	dns_names List[String]
 	not_before, not_after Int
 }
+
+export extern type H2Session
+
+export extern type NativeUrl
+
+export extern type RegexScratch
