@@ -17,6 +17,7 @@
 #else
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -491,6 +492,14 @@ static void core_names(MsNetCore *c) {
   len = sizeof addr;
   if (c->kind == MS_NET_CONNECTION && getpeername(sock_of(c), sa, &len) == 0) ms_net_address_text(sa, &c->peer);
 }
+/* A TCP stream sends each write at once. With Nagle on, a second small write waits for the ACK of the first, and the
+ * peer's delayed ACK holds that back for about 40 ms: a protocol that writes a reply in two pieces (TLS records of an
+ * HTTP/2 response) then pays 40 ms per request. Every stream-oriented runtime sets this (Go, libuv, curl). */
+static void core_nodelay(const MsNetCore *c) {
+  if (c->kind != MS_NET_CONNECTION || c->is_pipe) return;
+  const int on = 1;
+  (void)setsockopt(sock_of(c), IPPROTO_TCP, TCP_NODELAY, (const char *)&on, sizeof on);
+}
 static MsNetCore *core_open(MsNetKind kind, int family, int type, int *code) {
   const Sock s = sock_ready(socket(family, type | SOCK_ATOMIC, 0));
   if (s == NO_SOCK) {
@@ -549,6 +558,7 @@ static int connect_to(const struct sockaddr *sa, socklen_t len, int64_t deadline
     return code;
   }
   core_names(c);
+  core_nodelay(c);
   *out = c;
   return 0;
 }
@@ -648,6 +658,7 @@ static int accept_one(MsNetCore *l, int64_t deadline, MsNetCore **out) {
     if (s != NO_SOCK) {
       *out = ms_net_core_new(MS_NET_CONNECTION, l->is_pipe, (uintptr_t)s);
       core_names(*out);
+      core_nodelay(*out);
       return ms_net_core_leave(l, 0);
     }
     const int code = sock_error();
