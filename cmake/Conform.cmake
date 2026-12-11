@@ -61,7 +61,7 @@ if(NOT ONLY STREQUAL "commands")
   endif()
 endif()
 
-# The fault fixtures again with each program written as three LLVM modules (large programs are; src/cli/pipeline.c), so a
+# The fault fixtures again with each program written as three LLVM modules (large programs are; src/driver/pipeline.c), so a
 # trace that crosses modules is checked on every run, not only for a program big enough to split.
 if(NOT ONLY STREQUAL "commands")
   set(REPLAY_ENV MS_UNITS=3)

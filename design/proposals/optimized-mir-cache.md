@@ -32,7 +32,7 @@ Reading is bounds-checked. A count must not exceed the bytes left, a number must
 
 Interned tables (names, strings, types) are written in id order and re-interned on read. The decoder checks that every id comes back the same. The by-name indexes are rebuilt by `mir_decls_reindex`.
 
-`cli/backend.c` `optimize_cached` runs after `mir_pipeline_prepare` and before `mir_optimize`:
+`driver/backend.c` `optimize_cached` runs after `mir_pipeline_prepare` and before `mir_optimize`:
 
 1. Encode the module. Append the `compact` flag.
 2. The key is the 128-bit hash of those bytes. The cache generation directory is already scoped to the compiler binary, so a new compiler never reads an old entry.

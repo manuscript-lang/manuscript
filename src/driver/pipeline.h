@@ -1,10 +1,10 @@
-/* cli/pipeline.h: a checked program to an executable: LLVM IR from the back end, an object from the loaded LLVM library,
+/* driver/pipeline.h: a checked program to an executable: LLVM IR from the back end, an object from the loaded LLVM library,
  * then the linker. The commands that build, run and test call this after they have checked the program. */
-#ifndef MS_CLI_PIPELINE_H
-#define MS_CLI_PIPELINE_H
+#ifndef MS_DRIVER_PIPELINE_H
+#define MS_DRIVER_PIPELINE_H
 
 #include "base/strbuild.h"
-#include "cli/backend.h"
+#include "driver/backend.h"
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
 

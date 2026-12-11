@@ -43,7 +43,7 @@
 * With that, ownership facts of `m` are a function of the key's inputs, so they are stored under `SHA-256("ms-own-v4", mod_key[m])`.
 * `ms_own_check_cached`: for each user module, look the facts up; on a miss run `ms_own_module`. Standard modules always run. `MS_CACHE=verify` runs and compares bytes, as before.
 * Entries are stored after `ms_own_end`, and only when the whole run reported nothing. A finding in one module stops gated passes in later ones, so a module that looked clean in that run may not be (review finding; `gate_probe` in `cache_run`).
-* Deleted: `OwnDeps`, `compute_own_summary`, `compute_own_key`, the wave loop, the rerun-uncached-on-any-finding path, `own_key`, `has_own_key`, and the `own_key` field of the object key in `src/cli/backend.c`.
+* Deleted: `OwnDeps`, `compute_own_summary`, `compute_own_key`, the wave loop, the rerun-uncached-on-any-finding path, `own_key`, `has_own_key`, and the `own_key` field of the object key in `src/driver/backend.c`.
 * Codec `MSOW` v5 drops `result_borrows`.
 
 ### Borrowed errors
@@ -88,7 +88,7 @@ fn again(value String!String) String!String {
 | `src/compiler/own/own_cache.c` | key from `mod_key`; relay rule from types | `ctest -R cache_run`, new diagnostics fixture |
 | `src/compiler/check/program.h` | drop `own_key`, `has_own_key`, `own_cached` | build |
 | `src/compiler/check/mod_cache.c` | key covers written `&` in results and fields | `cache_run` (`ref_probe`, `field_probe`) |
-| `src/cli/backend.c` | object key without `own_key` | `cache_run` |
+| `src/driver/backend.c` | object key without `own_key` | `cache_run` |
 
 ## Alternatives considered
 

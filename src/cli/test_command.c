@@ -13,7 +13,7 @@
 #include "compiler/project/project.h"
 #include "tooling/diag_json.h"
 #include "cli/invocation.h"
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 #include "cli/test_document.h"
 #include "cli/invocation.h"
 #include "cli/test_run.h"

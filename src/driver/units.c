@@ -1,15 +1,15 @@
-/* cli/units.c: a Debug build as units, one object per module, each keyed before its module is lowered. */
+/* driver/units.c: a Debug build as units, one object per module, each keyed before its module is lowered. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "cli/units.h"
+#include "driver/units.h"
 
 #include <stdio.h>
 
 #include "base/alloc.h"
 #include "base/clock.h"
 #include "base/sort.h"
-#include "cli/cache_keys.h"
-#include "cli/key_hash.h"
+#include "driver/cache_keys.h"
+#include "driver/key_hash.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"

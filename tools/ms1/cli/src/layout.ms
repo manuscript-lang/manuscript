@@ -4,7 +4,7 @@
 // ms: allow_effect std.process.read
 
 // Where ms1 finds the files it links programs with, as an installed `ms` does
-// (src/cli/install_layout.h): under
+// (src/driver/install_layout.h): under
 // `<prefix>/lib/ms` for an executable at `<prefix>/bin/ms1`, else under `MS_HOME` (an install prefix), else under
 // `.artifacts/bootstrap/ms/lib/ms` found by walking up from the executable or the working directory, else under the
 // prefix of the first `ms` on PATH, so a copy of ms1 anywhere runs beside an installed

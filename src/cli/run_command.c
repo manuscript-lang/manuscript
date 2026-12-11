@@ -15,7 +15,7 @@
 #include "tooling/checked_input.h"
 #include "cli/fault_record.h"
 #include "cli/invocation.h"
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 
 enum { STATUS_FAILED = 1 };
 

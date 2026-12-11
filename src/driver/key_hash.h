@@ -1,7 +1,7 @@
-/* cli/key_hash.h: what every cache key is hashed from. Fixed-width little-endian numbers and length-prefixed spans,
+/* driver/key_hash.h: what every cache key is hashed from. Fixed-width little-endian numbers and length-prefixed spans,
  * so two different inputs never hash the same bytes. */
-#ifndef MS_CLI_KEY_HASH_H
-#define MS_CLI_KEY_HASH_H
+#ifndef MS_DRIVER_KEY_HASH_H
+#define MS_DRIVER_KEY_HASH_H
 
 #include "base/cache.h"
 #include "base/sha256.h"

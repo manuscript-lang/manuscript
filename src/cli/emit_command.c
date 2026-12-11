@@ -7,10 +7,10 @@
 
 #include "base/cstr.h"
 #include "base/file.h"
-#include "cli/backend.h"
+#include "driver/backend.h"
 #include "tooling/checked_input.h"
 #include "cli/invocation.h"
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 
 enum { STATUS_FAILED = 1 };
 

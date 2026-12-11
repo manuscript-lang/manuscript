@@ -105,7 +105,7 @@ keys on the build type; the pass reads no environment.
 | `src/compiler/opt/opt_leafinline.c` | new pass, 164 lines | `tests/unit/opt_leafinline_unit.c` (copies, scopes, non-leaves stay calls); `conform` (5,929 fixtures, Debug); closure and `keeps_scoped` callees are covered by `lang/closures/sort-with-capturing-comparator`, `lang/closures/resource-result-holds-moved-callback` |
 | `src/compiler/opt/opt_pipeline.c`, `opt_internal.h` | one early step | `MS_OPT_VERIFY=1` verifies the module after the step |
 | `tests/checks/ownership-counts` | six lower `expect-debug` counts | `make count-check` |
-| `src/compiler/mir/mir.h`, `src/cli/backend.c` | `inline_leaves`, set for Cranelift | `tests/commands/build/emit-counted-append-unchecked` (MIR dump unchanged) |
+| `src/compiler/mir/mir.h`, `src/driver/backend.c` | `inline_leaves`, set for Cranelift | `tests/commands/build/emit-counted-append-unchecked` (MIR dump unchanged) |
 
 ## Alternatives considered
 

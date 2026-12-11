@@ -14,7 +14,7 @@
 #include "cli/fault_record.h"
 #include "cli/invocation.h"
 #include "tooling/json_value.h"
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 #include "cli/test_command.h"
 #include "cli/test_document.h"
 #include "cli/invocation.h"

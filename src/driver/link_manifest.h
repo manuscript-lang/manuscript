@@ -1,10 +1,10 @@
-/* cli/link_manifest.h: `.mslink` v2 program link manifests (with test/bench names) and `ms build` output stamps. */
-#ifndef MS_CLI_LINK_MANIFEST_H
-#define MS_CLI_LINK_MANIFEST_H
+/* driver/link_manifest.h: `.mslink` v2 program link manifests (with test/bench names) and `ms build` output stamps. */
+#ifndef MS_DRIVER_LINK_MANIFEST_H
+#define MS_DRIVER_LINK_MANIFEST_H
 
 #include "base/arena.h"
 #include "base/cache.h"
-#include "cli/objects.h"
+#include "driver/objects.h"
 #include "compiler/project/project.h"
 
 typedef struct MsLinkKeyOptions {
