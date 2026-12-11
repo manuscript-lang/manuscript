@@ -66,6 +66,11 @@ jobs:
       - run: cmake --preset ci
       - run: cmake --build --preset ci --target heap_unit malloc_unit
       - run: ctest --preset ci -R '^(base_heap|runtime_malloc)$' --repeat until-fail:200 --output-on-failure
+      # The same tests as four processes at once: the crash this guards against showed under a loaded full ctest run, not alone.
+      - run: |
+          heap=$(find .artifacts/build/ci -name 'heap_unit*' -type f -perm -u+x | head -1)
+          mall=$(find .artifacts/build/ci -name 'malloc_unit*' -type f -perm -u+x | head -1)
+          seq 240 | xargs -P 4 -I{} sh -c "$heap > /dev/null && $mall > /dev/null"
       # A crash leaves the executables, so the offsets the test prints can be resolved against the same build.
       - if: failure()
         uses: actions/upload-artifact@v7
