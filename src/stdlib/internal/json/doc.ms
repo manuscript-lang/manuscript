@@ -400,6 +400,7 @@ fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 }
 
 export fn scan_into_doc(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	text &String, max_depth, max_values UInt, var d &JsonDoc, err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()

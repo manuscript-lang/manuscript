@@ -85,9 +85,11 @@ FRAME_MEMBERS := 3
 
 extern fn msstd_json_write_ready() CInt
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 extern fn msstd_json_write_register(cb CFn[fn(ConstPtr[Void]) UInt8]) Void
 
 extern fn msstd_sh_json_hook(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void], idx UInt, slot ConstPtr[Void], limit, width, base_depth UInt,
 	html_safe UInt8, rc_out Ptr[CInt], status_out, lost_out Ptr[UInt8]
 ) String
@@ -106,6 +108,7 @@ export fn member_offset(raw UInt32) Int {
 }
 
 fn is_plain_alt(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void], kind Int, first, count UInt, var mem_buf &List[UInt32]
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
@@ -123,6 +126,7 @@ fn is_plain_alt(
 }
 
 fn is_keyable(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void], key_idx UInt, var sh_buf, mem_buf &List[UInt32]
 ) Bool {
 	sh_shape(table, key_idx, sh_buf)
@@ -150,6 +154,7 @@ type EncodeFrame {
 	index, count, first, stride, key_off, val_off, elem_shape, val_shape UInt
 	k_kind, depth Int
 	k_plain, close_twice Bool
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	ptr ConstPtr[Void]
 }
 
@@ -157,15 +162,18 @@ type EncodeFrame {
 // until its kind handler returns; `cur_*` name the value the next step writes.
 type Encoder {
 	w JsonWriter
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void]
 	frames List[EncodeFrame]
 	sh_buf, mem_buf List[UInt32]
 	map_buf List[UInt]
 	cur_shape, cur_name UInt
 	cur_depth Int
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	cur_slot ConstPtr[Void]
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn new_frame(kind Int, count UInt, depth Int, ptr ConstPtr[Void]) EncodeFrame {
 	return EncodeFrame(
 		kind: kind, index: 0, count: count, first: 0, stride: 0, key_off: 0, val_off: 0,
@@ -192,6 +200,7 @@ fn push_frame(var e &Encoder, f EncodeFrame) Int {
 	return PUSHED
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_list(var e &Encoder, list_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, list_shape, e.sh_buf)
 
@@ -209,6 +218,7 @@ fn open_list(var e &Encoder, list_shape UInt, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_set(var e &Encoder, set_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, set_shape, e.sh_buf)
 
@@ -224,6 +234,7 @@ fn open_set(var e &Encoder, set_shape UInt, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_map(var e &Encoder, map_shape UInt, value ConstPtr[Void]) Int {
 	sh_shape(e.table, map_shape, e.sh_buf)
 
@@ -253,6 +264,7 @@ fn open_map(var e &Encoder, map_shape UInt, value ConstPtr[Void]) Int {
 }
 
 // Lists, sets and maps; FALL for any other kind.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_container(var e &Encoder, kind Int, value ConstPtr[Void]) Int {
 	if kind == SH_LIST { return open_list(e, e.cur_shape, value) }
 	if kind == SH_SET { return open_set(e, e.cur_shape, value) }
@@ -261,6 +273,7 @@ fn open_container(var e &Encoder, kind Int, value ConstPtr[Void]) Int {
 	return FALL
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn uint_text(value ConstPtr[Void], size UInt) String {
 	v := sh_read_u64(value, size)
 	if size == 8 { return v.to_string() }
@@ -268,6 +281,7 @@ fn uint_text(value ConstPtr[Void], size UInt) String {
 	return (v.to_int() or 0).to_string()
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn float_text(value ConstPtr[Void], size UInt) String {
 	if size == 4 {
 		fv := sh_read_f32(value)
@@ -279,6 +293,7 @@ fn float_text(value ConstPtr[Void], size UInt) String {
 }
 
 // Scalars; FALL for any other kind.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn write_scalar(var w &JsonWriter, kind Int, size UInt, value ConstPtr[Void]) Int {
 	if kind == SH_BOOL {
 		w_put(w, if sh_read_u8(value) != 0 { "true" } else { "false" })
@@ -321,6 +336,7 @@ fn step_json_hook(var e &Encoder) Int {
 // One case of a tree-shaped alternative (JSON null, bool, number, string, array,
 // object, or another nested value).
 fn step_tree_payload(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	var e &Encoder, case_num, payload_shape UInt, payload ConstPtr[Void]
 ) Int {
 	if case_num == 1 {
@@ -365,6 +381,7 @@ fn step_tree(var e &Encoder, first_case UInt) Int {
 	return step_tree_payload(e, case_num, payload_shape, payload)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn step_optional(var e &Encoder, value ConstPtr[Void]) Int {
 	elem := e.sh_buf[5].to_uint64()
 	some := sh_some(e.table, e.cur_shape, value)
@@ -380,6 +397,7 @@ fn step_optional(var e &Encoder, value ConstPtr[Void]) Int {
 	return DESCEND
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_record(var e &Encoder, value ConstPtr[Void]) Int {
 	first := e.sh_buf[3].to_uint64()
 	count := e.sh_buf[4].to_uint64()
@@ -392,6 +410,7 @@ fn open_record(var e &Encoder, value ConstPtr[Void]) Int {
 
 // An alternative is its case name, or `{"case": {members}}` when the case carries
 // fields.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_alternative(var e &Encoder, value ConstPtr[Void]) Int {
 	case_idx := sh_active_case(e.table, e.cur_shape, value)
 	sh_member(e.table, case_idx, e.mem_buf)
@@ -418,6 +437,7 @@ fn open_alternative(var e &Encoder, value ConstPtr[Void]) Int {
 	return push_frame(e, f)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn write_object(var e &Encoder, value ConstPtr[Void]) Int {
 	var found CInt = 0
 	txt := msstd_sh_object_text(e.table, e.cur_shape, value, pointer_to(found))
@@ -427,6 +447,7 @@ fn write_object(var e &Encoder, value ConstPtr[Void]) Int {
 	return WRITTEN
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Int {
 	if kind == SH_OPTIONAL { return step_optional(e, value) }
 	if kind == SH_RECORD { return open_record(e, value) }
@@ -477,6 +498,7 @@ fn encode_step(var e &Encoder) Int {
 	return step_kind(e, kind, e.sh_buf[1].to_uint64())
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn encode_value(var e &Encoder, shape UInt, slot ConstPtr[Void], depth Int) Int {
 	e.cur_shape = shape
 	e.cur_slot = slot
@@ -495,6 +517,7 @@ fn push_next(var e &Encoder, f &EncodeFrame, next UInt) Void {
 }
 
 // An array element: a value without a JSON form becomes `null`.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn emit_element(var e &Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void {
 	w_separate(e.w)
 
@@ -507,6 +530,7 @@ fn emit_element(var e &Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void
 
 // An object member: a value without a JSON form drops the whole member.
 fn emit_member(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	var e &Encoder, key &String, shape UInt, slot ConstPtr[Void], depth Int
 ) Void {
 	w_key(e.w, key)
@@ -550,6 +574,7 @@ fn step_set(var e &Encoder, f &EncodeFrame) Void {
 	emit_element(e, f.elem_shape, elem, f.depth + 1)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn map_key_text(var e &Encoder, f &EncodeFrame, key_ptr ConstPtr[Void]) String {
 	if f.k_kind == SH_STRING { return msstd_sh_read_str(key_ptr) }
 
@@ -678,6 +703,7 @@ fn result_status(w &JsonWriter, written Int, strict Bool) Int {
 
 // The C entry point: the single argument is the `JsonWriteReq` of shape.c, whose
 // 8-byte fields sit at the offsets below.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn cb_json_write(req ConstPtr[Void]) UInt8 {
 	table := sh_cptr(req, 0)
 	value := sh_cptr(req, 8)
