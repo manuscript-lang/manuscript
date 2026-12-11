@@ -70,6 +70,15 @@ test "a take in a loop and on one branch" {
 	expect_equal(total, 20 + 25 + 22 + 27)?
 }
 
+test "to_bytes of a dying text, heap, inline, non-ASCII and kept" {
+	expect_equal(padded("Ab", 20).to_bytes().length(), 44)?
+	expect_equal(padded("é", 3).to_bytes().length(), 10)?
+	expect_equal("hi".to_bytes().decode_utf8() or "bad", "hi")?
+	kept := padded("Ab", 20)
+	bytes := kept.to_bytes()
+	expect_equal(kept.length(), bytes.length())?
+}
+
 test "decode_utf8 of a dying buffer, long, short, invalid and viewed" {
 	long := big_bytes(100).decode_utf8() or "bad"
 	expect_equal(long.length(), 100)?
@@ -84,4 +93,4 @@ test "decode_utf8 of a dying buffer, long, short, invalid and viewed" {
 	expect_equal(first.length(), 30)?
 }
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=6 failed=0

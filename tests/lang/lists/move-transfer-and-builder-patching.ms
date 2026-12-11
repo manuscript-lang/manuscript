@@ -32,16 +32,16 @@ test "drain moves a range out and closes the gap" {
 
 test "bytes and strings change owner" {
 	text := "hello, ownership transfer across the inline limit"
-	bytes := text.to_bytes().into_string() or ""
+	bytes := text.to_bytes().decode_utf8() or ""
 	expect_equal(bytes, text)?
 
-	round := bytes.into_bytes().into_string() or ""
+	round := bytes.to_bytes().decode_utf8() or ""
 	expect_equal(round, text)?
-	expect_equal("hi".to_string().into_bytes().length(), 2)?
+	expect_equal("hi".to_string().to_bytes().length(), 2)?
 
 	var bad = BytesBuilder()
 	bad.append(255)
-	expect_null_text(bad.build().into_string())?
+	expect_null_text(bad.build().decode_utf8())?
 }
 
 test "builder length, clear, reserve, get, set and view" {
@@ -59,7 +59,7 @@ test "builder length, clear, reserve, get, set and view" {
 	expect_equal(out.length(), 0)?
 	for ignored in 0..40 { out.append(97) }
 
-	text := out.drain_string() or ""
+	text := out.drain().decode_utf8() or ""
 	expect_equal(text.length(), 40)?
 	expect_equal(out.length(), 0)?
 }

@@ -110,7 +110,7 @@ fn bundled_modules() List[Bundled] {
 		raw := read_file(f"{root}/{rel}").wait()
 		if raw.is_error() { continue }
 
-		text := raw.get().into_string()
+		text := raw.get().decode_utf8()
 		if text == null { continue }
 
 		name := if rel.starts_with("core/") {
@@ -425,7 +425,7 @@ fn module_text(path, spec &String, overlay &Map[String, String]) String? {
 	raw := read_file(file or "").wait()
 	if raw.is_error() { return null }
 
-	return raw.get().into_string()
+	return raw.get().decode_utf8()
 }
 
 fn module_items(

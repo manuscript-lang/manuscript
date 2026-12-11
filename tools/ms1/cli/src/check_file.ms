@@ -398,7 +398,7 @@ fn manifest_place(path &String, offset UInt32) ManifestPlace! {
 		)
 	}
 
-	text := raw.get().into_string()
+	text := raw.get().decode_utf8()
 	if text == null { return error(Error(f"{path} is not valid UTF-8")) }
 
 	table := build_line_table(text)

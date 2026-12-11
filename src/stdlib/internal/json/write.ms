@@ -699,7 +699,8 @@ fn cb_json_write(req ConstPtr[Void]) UInt8 {
 
 	status := result_status(e.w, written, sh_flag(req, 56))
 	sh_store_str(
-		req, 88, if status == MS_STATUS_OK { e.w.out.drain_string() or "" } else { "" }
+		req, 88,
+		if status == MS_STATUS_OK { e.w.out.drain().decode_utf8() or "" } else { "" }
 	)
 	return status.to_uint8() or 0
 }

@@ -361,7 +361,7 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 	write_sdk_stubs(dir, "arm64", syms)?
 
 	sys_raw := read_file(join([dir.clone(), "usr/lib/libSystem.tbd"])).wait()?
-	sys_text := sys_raw.into_string() or ""
+	sys_text := sys_raw.decode_utf8() or ""
 	expect_true(sys_text.contains("targets: [ arm64-macos ]"))?
 	expect_true(sys_text.contains("'_printf'"))?
 	expect_true(sys_text.contains("'dyld_stub_binder'"))?
@@ -374,7 +374,7 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 			]
 		)
 	).wait()?
-	sec_text := sec_raw.into_string() or ""
+	sec_text := sec_raw.decode_utf8() or ""
 	expect_true(sec_text.contains("'_SecTrustEvaluate'"))?
 
 	cf_raw := read_file(join(
@@ -383,7 +383,7 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 			"System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd"
 		]
 	)).wait()?
-	cf_text := cf_raw.into_string() or ""
+	cf_text := cf_raw.decode_utf8() or ""
 	expect_true(cf_text.contains("'_CFRelease'"))?
 
 	sc_raw := read_file(join(
@@ -392,7 +392,7 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 			"System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration.tbd",
 		]
 	)).wait()?
-	sc_text := sc_raw.into_string() or ""
+	sc_text := sc_raw.decode_utf8() or ""
 	expect_true(sc_text.contains("'_SCNetworkReachabilityCreateWithName'"))?
 	void remove(dir, recursive: true)
 }

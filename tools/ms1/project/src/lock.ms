@@ -211,7 +211,7 @@ export fn read_lock(root &String) List[LockEntry]! {
 	raw := read_file(path.clone()).wait().map_error(
 		cause => Error(f"open {path}: cannot read it")
 	)?
-	var text = raw.into_string() or ""
+	var text = raw.decode_utf8() or ""
 	if text.starts_with("\u{FEFF}") {
 		text = text.slice(3, text.length())
 	}

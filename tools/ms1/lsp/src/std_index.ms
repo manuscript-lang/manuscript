@@ -168,7 +168,7 @@ export fn std_index_build() StdIndex {
 		raw := read_file(path).wait()
 		if raw.is_error() { continue }
 
-		text := raw.get().into_string()
+		text := raw.get().decode_utf8()
 		if text == null { continue }
 
 		ast := parse(0, text)
@@ -252,7 +252,7 @@ export fn site_declaration(site &MethodSite, receiver &String) String? {
 	raw := read_file(site.path).wait()
 	if raw.is_error() { return null }
 
-	text := raw.get().into_string()
+	text := raw.get().decode_utf8()
 	if text == null { return null }
 	if site.operation { return operation_text(text, site.name_start, receiver) }
 

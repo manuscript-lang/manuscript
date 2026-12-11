@@ -502,7 +502,7 @@ export fn runtime_link_args(runtime_dir &String) List[String]! {
 	}
 
 	raw := read_file(manifest).wait()?
-	text := ok_or(raw.into_string(), Error(f"invalid UTF-8 in {manifest}"))?
+	text := ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {manifest}"))?
 	var args = List[String]()
 
 	for line in text.lines() {

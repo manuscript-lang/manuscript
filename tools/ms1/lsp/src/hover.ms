@@ -613,7 +613,7 @@ fn std_type_text(std &StdIndex, name &String) String? {
 	text := site_declaration(function, name)
 	if text == null { return null }
 
-	source := read_file(function.path).wait().get().into_string() or ""
+	source := read_file(function.path).wait().get().decode_utf8() or ""
 	return with_effects(
 		text, bundled_effects(source, parse(0, source), function.name_start)
 	)

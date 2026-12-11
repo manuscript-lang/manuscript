@@ -251,7 +251,7 @@ fn parse_file_worker(
 		return ok(not_utf8_file(id, path, data, bad))
 	}
 
-	text := data.into_string() or ""
+	text := data.decode_utf8() or ""
 	key := if not mod_dir.is_empty() and not compiler_id.is_empty() {
 		ast_mod_cache_key(compiler_id, text)
 	} else {

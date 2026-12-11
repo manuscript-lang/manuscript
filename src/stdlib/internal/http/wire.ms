@@ -443,7 +443,7 @@ fn var PathSegs.render(hold raw &Bytes, trailing Bool) String {
 	if trailing and not (out.length() == 1 and out.get(0) == 47) { out.append(47) }
 	if out.length() == 0 { return "/" }
 
-	return out.drain_string() or "/"
+	return out.drain().decode_utf8() or "/"
 }
 
 fn clean_posix_path(raw &Bytes) String {

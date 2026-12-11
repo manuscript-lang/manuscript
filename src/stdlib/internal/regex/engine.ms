@@ -100,7 +100,7 @@ fn name_at(bytes &List[UInt8], from, limit UInt) String {
 		p += 1
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 export type ScratchGuard {

@@ -291,7 +291,7 @@ export fn ip_text(ip &ParsedIp) String {
 		append_groups_text(out, groups, best_at + best_len, GROUPS)
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 fn has_bracket(text &Bytes) Bool {
@@ -440,7 +440,7 @@ export fn fold_host(host &String) String {
 		out.append(lo.to_uint8() or 0)
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 export fn pad_ip16(ip &ParsedIp) Bytes {

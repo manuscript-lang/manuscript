@@ -158,7 +158,7 @@ For example, `"draft draft".replace("draft", "ready")` produces `"ready ready"`,
 | `Bytes(values List[UInt8])` | Immutable bytes; `Bytes([104, 105])` types its literals as `UInt8`, so a value outside 0–255 is a compile error |
 | `Bytes` | `length() UInt`; `get(index UInt) UInt8`; `get_or(index UInt, default UInt8?) UInt8`; `[index] UInt8`; `concat(other Bytes) Bytes` |
 | `Bytes` | `decode_utf8() String?`; `decode_utf8_range(start Int, end Int) String?` |
-| `String`, `Bytes` | `String.into_bytes() Bytes` and `Bytes.into_string() String?` consume the receiver and reuse its buffer, so a large value is not copied; `to_bytes` and `decode_utf8` borrow and copy |
+| `String`, `Bytes` | `to_bytes` and `decode_utf8` reuse the buffer of a receiver that dies at the call (a temporary or a last use) where the optimizer can prove it, so a large value is not copied; otherwise they copy |
 | `Bytes` | `values() List[UInt8]`; a fresh mutable list of the bytes, one byte per element |
 
 `to_bytes` encodes UTF-8. `Bytes.decode_utf8` succeeds exactly for valid UTF-8 and returns `null` otherwise. `get(index)`, `get_or(index, default)` and `data[index]` return the byte as `UInt8`; convert with `to_int()` for arithmetic.`get` and `[]` fault when the index is out of range, while `get_or` returns its default. Bytes are immutable, so `data[i] = v` is rejected.
@@ -221,7 +221,7 @@ test "padding and fixed digits" {
 
 `Bytes` reads fixed-width numbers at an absolute offset: `int8`, `uint8`, and for each of `int16`, `int32`, `int64`, `uint16`, `uint32`, `float32`, `float64` a `_le` and `_be` spelling, such as `data.int32_le(at: 2)`. Each returns `T!`; bytes that are not all there give an `Error` of kind `"ERANGE"`. Signed reads return `Int8`, `Int16`, `Int32` and `Int` (64-bit); `uint8`, `uint16` and `uint32` reads return `UInt8`, `UInt16` and `UInt32`; `float32` returns `Float32` and `float64` returns `Float`.
 
-`BytesBuilder` also reports `length()`, empties itself with `clear()` (keeping its capacity), makes room with `reserve(extra)`, and reads or patches what it already holds with `get(index)`, `set(index, value)` and `view(start, end)`; use `set` to fill in a length prefix once the content is written. `drain_string()` returns the content as text without a copy, or `null` for invalid UTF-8. `BytesBuilder` writes with matching `append_int32_le(value)` and siblings; `append` adds one byte and `append_bytes` adds many.
+`BytesBuilder` also reports `length()`, empties itself with `clear()` (keeping its capacity), makes room with `reserve(extra)`, and reads or patches what it already holds with `get(index)`, `set(index, value)` and `view(start, end)`; use `set` to fill in a length prefix once the content is written. `drain().decode_utf8()` returns the content as text, or `null` for invalid UTF-8; the drained bytes usually move into the text without a copy. `BytesBuilder` writes with matching `append_int32_le(value)` and siblings; `append` adds one byte and `append_bytes` adds many.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

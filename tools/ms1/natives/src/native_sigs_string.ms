@@ -57,8 +57,8 @@ export fn native_sigs_string() List[NativeSig] {
 			"string", "", false, false, true, "", ""
 		),
 		NativeSig(
-			"msrt_string_into_bytes", [NS_STR_MUT, NS_VEC_MUT], false, "", "string", "",
-			false, false, true, "", ""
+			"msrt_string_to_bytes_take", [NS_STR_MUT, NS_VEC_MUT], false, "", "string",
+			"", false, false, true, "", ""
 		),
 		NativeSig(
 			"msrt_string_is_empty", [NS_STR_IN], true, "", "string", "", false, false,

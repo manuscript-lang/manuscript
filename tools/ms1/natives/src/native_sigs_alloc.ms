@@ -159,10 +159,6 @@ export fn native_sigs_alloc() List[NativeSig] {
 			"BytesBuilder.drain", "binary", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msrt_bytesbuilder_drain_string", [NS_VEC_MUT, NS_STR_MUT], true,
-			"BytesBuilder.drain_string", "binary", "", false, false, true, "", ""
-		),
-		NativeSig(
 			"msrt_bytesbuilder_length", [NS_VEC_IN], false, "BytesBuilder.length",
 			"binary", "", false, false, false, "", ""
 		),

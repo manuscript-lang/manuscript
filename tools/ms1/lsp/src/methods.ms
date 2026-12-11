@@ -136,7 +136,7 @@ fn site_item(
 		raw := read_file(site.path).wait()
 		if raw.is_error() { return null }
 
-		text := raw.get().into_string()
+		text := raw.get().decode_utf8()
 		if text == null { return null }
 
 		files[site.path.clone()] = Parsed(text: text.clone(), ast: parse(0, text))
