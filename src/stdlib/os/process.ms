@@ -328,6 +328,15 @@ fn run_command(
 Starts `program` directly, without a shell, searching the PATH, and returns a promise that finishes when it does. `arguments` are passed after the program name, `options.input` is written to its standard input, and its output is captured.
 Output beyond `options.max_output_bytes` in total across both streams returns EOVERFLOW, `options.timeout` returns ETIMEDOUT, and in both cases the child's process group is killed. Cancelling the calling task also kills it.
 `options.cwd` is the child's working directory (null inherits the caller's); `options.env` adds or replaces variables on top of the inherited environment, and a name that is empty or holds `=`, or a NUL byte anywhere, returns EINVAL. A `cwd` that does not exist returns ENOENT. Neither touches the caller's own directory or environment, so concurrent tasks can run children in different directories.
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import run from "@std/os/process.ms"
+
+output := run("echo", ["hi"]).wait()?
+print(output.stdout.decode_utf8() or "")
+print(output.exit_code)
+```
 */
 // ms: effect std.process.run
 export fn run(
