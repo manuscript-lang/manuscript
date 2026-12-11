@@ -2,12 +2,13 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
+	CInt, ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
 	count_of from "@std/internal/c/int.ms",
 	ldexp, log2 from "@std/internal/c/libm.ms",
+	memset from "@std/internal/c/memory.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	Bignum,
 	BnCtx,
@@ -62,8 +63,6 @@ extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
 extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
 
 extern fn BN_bn2lebinpad(a ConstPtr[Bignum], to Ptr[UInt8], tolen CInt) CInt
-
-extern fn memset(dst Ptr[UInt8], c CInt, n CSize) Ptr[UInt8]?
 
 MAX_BITS := 16777216
 export I64_MAX UInt := 9223372036854775807

@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	CSize, ConstPtr, bytes_ptr, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
 	is_valid from "@std/data/utf8.ms",
 	max_int, min_int from "@std/math/math.ms",
@@ -10,6 +10,7 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
+	memcmp, memcpy from "@std/internal/c/memory.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
@@ -19,12 +20,6 @@ import (
 	sys_wall_clock_now,
 	sys_windows_zone from "@std/internal/time/sys.ms",
 )
-
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
-
-// ms: allow MSL143 memcmp compares memory of any C type
-extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 extern fn ms_tzdata_at(off CSize) ConstPtr[UInt8]
 

@@ -2,10 +2,11 @@
 
 import (
 	BytesBuilder from "@std/bytes.ms",
-	CSize, Ptr, bytes_ptr, c_size from "@std/c.ms",
+	Ptr, bytes_ptr, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	count_of, to_csize from "@std/internal/c/int.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http/h2_ffi.ms",
@@ -59,12 +60,6 @@ export SLOT_PATH := 6
 export SLOT_QUERY := 7
 export SLOT_REQ_HDRS := 8
 export SLOT_STAGED_HDRS := 9
-
-// ms: allow MSL143 calloc returns memory with no C type
-export extern fn calloc(count, size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-export extern fn free(ptr Ptr[Void]?) Void
 
 export extern type H2Stream {
 	conn Ptr[H2Conn]?
@@ -298,13 +293,11 @@ export fn write_out(rc Ptr[ServeConn]?, hold out &BytesBuilder, deadline Int) In
 export fn new_serve_ex(
 	rt_conn Ptr[ServeConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
 ) Ptr[ServeEx]? {
-	raw := calloc(to_csize(1), to_csize(c_size[ServeEx]()))
-	if raw == null { return null }
-
+	raw := ms_alloc_zeroed(to_csize(c_size[ServeEx]()))
 	slots_opt := ms_serve_slots_new()
 
 	if slots_opt == null {
-		free(raw)
+		ms_free(raw)
 		return null
 	}
 
@@ -332,7 +325,7 @@ export fn new_serve_ex(
 export fn free_serve_ex(ex_ptr Ptr[ServeEx]) Void {
 	slots := ex_ptr.read().slots
 	if slots != null { ms_serve_slots_free(slots) }
-	free(ex_ptr)
+	ms_free(ex_ptr)
 }
 
 // The error response for a request whose handler failed or timed out.

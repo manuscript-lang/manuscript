@@ -5,9 +5,9 @@ import (
 	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
 	to_csize from "@std/internal/c/int.ms",
+	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	crypto_bytes_from,
 	crypto_failed,
-	free_opt,
 	to_cint_count from "@std/internal/crypto/crypto.ms",
 	Engine from "@std/internal/crypto/ossl.ms",
 	auth_failed, invalid_input from "@std/internal/runtime/errors.ms",
@@ -16,14 +16,6 @@ import (
 extern type EvpCipher
 
 extern type EvpCipherCtx
-
-extern fn malloc(size CSize) Ptr[UInt8]?
-
-extern fn calloc(count, size CSize) Ptr[UInt8]?
-
-extern fn free(ptr Ptr[UInt8]) Void
-
-extern fn memcpy(dst Ptr[UInt8], src ConstPtr[UInt8], n CSize) Ptr[UInt8]?
 
 extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
 
@@ -95,11 +87,10 @@ export fn crypto_seal(key, nonce, data, aad &Bytes) Bytes! {
 	run := aes_run_new(
 		aes_gcm_cipher(key.length()), if data_len > 0 { data_len } else { 1 }
 	)
-	tail := malloc(to_csize(GCM_TAG))
+	tail := ms_alloc(to_csize(GCM_TAG))
 
-	if run == null or tail == null {
-		aes_run_discard(run)
-		free_opt(tail)
+	if run == null {
+		ms_free(tail)
 		return error(invalid_input())
 	}
 
@@ -107,8 +98,8 @@ export fn crypto_seal(key, nonce, data, aad &Bytes) Bytes! {
 	EVP_CIPHER_CTX_free(run.ctx)
 
 	if not is_ok {
-		free(run.buf)
-		free(tail)
+		ms_free(run.buf)
+		ms_free(tail)
 		return error(invalid_input())
 	}
 
@@ -117,8 +108,8 @@ export fn crypto_seal(key, nonce, data, aad &Bytes) Bytes! {
 		out.append_bytes(crypto_bytes_from(run.buf, data_len))
 	}
 	out.append_bytes(crypto_bytes_from(tail, GCM_TAG))
-	free(run.buf)
-	free(tail)
+	ms_free(run.buf)
+	ms_free(tail)
 	return ok(out.build())
 }
 
@@ -130,11 +121,10 @@ export fn crypto_open(key, nonce, data, aad &Bytes) Bytes! {
 
 	len := data.length() - GCM_TAG
 	run := aes_run_new(aes_gcm_cipher(key.length()), if len > 0 { len } else { 1 })
-	tag := calloc(to_csize(GCM_TAG), to_csize(1))
+	tag := ms_alloc_zeroed(to_csize(GCM_TAG))
 
-	if run == null or tag == null {
-		aes_run_discard(run)
-		free_opt(tag)
+	if run == null {
+		ms_free(tag)
 		return error(auth_failed())
 	}
 
@@ -143,7 +133,7 @@ export fn crypto_open(key, nonce, data, aad &Bytes) Bytes! {
 	is_ok := (
 		gcm_open(run, key, nonce, aad, data.view(0, len)) and gcm_open_tag(run, tag)
 	)
-	free(tag)
+	ms_free(tag)
 
 	if not is_ok {
 		aes_run_free(run, true)
@@ -235,15 +225,15 @@ fn aes_cbc_cipher(key_len UInt) Ptr[EvpCipher]? {
 	return EVP_aes_256_cbc()
 }
 
-// A context and a `cap`-byte buffer for `cipher`, or null (with nothing left allocated)
-// when any is missing.
+// A context and a `cap`-byte buffer for `cipher`, or null when the cipher or context is
+// missing.
 fn aes_run_new(cipher Ptr[EvpCipher]?, cap UInt) AesRun? {
 	ctx := EVP_CIPHER_CTX_new()
-	buf := malloc(to_csize(cap))
+	buf := ms_alloc(to_csize(cap))
 
-	if cipher == null or ctx == null or buf == null {
+	if cipher == null or ctx == null {
 		EVP_CIPHER_CTX_free(ctx)
-		free_opt(buf)
+		ms_free(buf)
 		return null
 	}
 
@@ -253,12 +243,7 @@ fn aes_run_new(cipher Ptr[EvpCipher]?, cap UInt) AesRun? {
 fn aes_run_free(run &AesRun, wipe Bool) Void {
 	EVP_CIPHER_CTX_free(run.ctx)
 	if wipe { OPENSSL_cleanse(run.buf, to_csize(run.cap)) }
-	free(run.buf)
-}
-
-// Releases the run when there is one.
-fn aes_run_discard(run &AesRun?) Void {
-	if run != null { aes_run_free(run, false) }
+	ms_free(run.buf)
 }
 
 fn cipher_init(run &AesRun, key, iv &Bytes, dec Bool) Bool {

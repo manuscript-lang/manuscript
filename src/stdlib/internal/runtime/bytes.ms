@@ -1,7 +1,4 @@
-import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, ConstPtr from "@std/c.ms",
-)
+import Bytes, BytesBuilder from "@std/bytes.ms"
 
 /*
 Fixed-width number codecs for Bytes and BytesBuilder, written in Manuscript over one word reader and four float bit casts.
@@ -17,9 +14,6 @@ export extern fn msrt_float_to_bits(value Float) Int
 export extern fn msrt_float32_from_bits(bits Int) Float
 
 export extern fn msrt_float32_to_bits(value Float) Int
-
-// The C library's byte comparison: zero when the first `count` bytes of both are equal.
-export extern fn memcmp(left, right ConstPtr[UInt8], count UInt) CInt
 
 // The first offset of `needle` in `hay` at or after `start`, or -1; an empty needle
 // matches at `start`, and a `start` past the end finds nothing. `rare` is -1 or the

@@ -2,18 +2,11 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CChar,
-	CInt,
-	CSize,
-	CUInt,
-	CULong,
-	ConstPtr,
-	Ptr,
-	bytes_ptr,
-	c_size from "@std/c.ms",
+	CChar, CInt, CUInt, CULong, ConstPtr, Ptr, bytes_ptr, c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_cint, to_csize, to_cuint from "@std/internal/c/int.ms",
+	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	signed from "@std/internal/runtime/count.ms",
 	invalid_data,
 	invalid_input,
@@ -82,18 +75,6 @@ extern type GzHeader {
 	hcrc CInt
 	done CInt
 }
-
-// ms: allow MSL143 malloc returns memory with no C type
-extern fn malloc(size CSize) Ptr[Void]?
-
-// ms: allow MSL143 calloc returns memory with no C type
-extern fn calloc(count, size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-extern fn free(ptr Ptr[Void]?) Void
-
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn zlibVersion() ConstPtr[CChar]
 
@@ -195,24 +176,17 @@ type Chunks {
 	in_buf, out_buf Ptr[UInt8]
 }
 
-fn alloc_chunks() Chunks! {
-	strm := calloc(1, to_csize(c_size[ZStream]()))
-	in_buf := malloc(to_csize(INPUT_CHUNK))
-	out_buf := malloc(to_csize(OUTPUT_CHUNK))
-	if strm != null and in_buf != null and out_buf != null {
-		return ok(Chunks(strm: strm, in_buf: in_buf, out_buf: out_buf))
-	}
-
-	free(strm)
-	free(in_buf)
-	free(out_buf)
-	return error(failed())
+fn alloc_chunks() Chunks {
+	strm Ptr[ZStream] := ms_alloc_zeroed(to_csize(c_size[ZStream]()))
+	in_buf Ptr[UInt8] := ms_alloc(to_csize(INPUT_CHUNK))
+	out_buf Ptr[UInt8] := ms_alloc(to_csize(OUTPUT_CHUNK))
+	return Chunks(strm: strm, in_buf: in_buf, out_buf: out_buf)
 }
 
 fn free_chunks(strm Ptr[ZStream]?, in_buf, out_buf Ptr[UInt8]?) Void {
-	if in_buf != null { free(in_buf) }
-	if out_buf != null { free(out_buf) }
-	if strm != null { free(strm) }
+	if in_buf != null { ms_free(in_buf) }
+	if out_buf != null { ms_free(out_buf) }
+	if strm != null { ms_free(strm) }
 }
 
 export type ZlibEncoder {
@@ -230,7 +204,7 @@ fn move ZlibEncoder.close() Void! {
 
 	head := self.head
 	self.head = null
-	if head != null { free(head) }
+	if head != null { ms_free(head) }
 	free_chunks(strm, self.in_buf, self.out_buf)
 	self.in_buf = null
 	self.out_buf = null
@@ -295,18 +269,12 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	wbits := window_bits_for(format)?
 	check_level(level)?
 
-	chunks := alloc_chunks()?
+	chunks := alloc_chunks()
 	strm := chunks.strm
 	var head Ptr[GzHeader]? = null
 
 	if format == COMPRESS_GZIP {
-		head_raw := calloc(1, to_csize(c_size[GzHeader]()))
-
-		if head_raw == null {
-			free_chunks(strm, chunks.in_buf, chunks.out_buf)
-			return error(failed())
-		}
-
+		head_raw := ms_alloc_zeroed(to_csize(c_size[GzHeader]()))
 		hptr Ptr[GzHeader] := head_raw
 		var h = hptr.read()
 		h.os = to_cint(UNKNOWN_OS)
@@ -498,7 +466,7 @@ export fn zlib_decoder_inactive() ZlibDecoder {
 
 export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {
 	wbits := window_bits_for(format)?
-	chunks := alloc_chunks()?
+	chunks := alloc_chunks()
 	strm := chunks.strm
 	var limit UInt = 0
 

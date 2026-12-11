@@ -6,6 +6,7 @@
 import (
 	Ptr from "@std/c.ms",
 
+	ms_free from "@std/internal/c/memory.ms",
 	h2_chunk_free_all,
 	h2_chunk_set_next,
 	h2_chunk_wrap,
@@ -14,7 +15,6 @@ import (
 	CONN_SET_H2_ACTIVE_STREAMS,
 	H2Conn,
 	H2Stream,
-	free,
 	serve_token_free,
 	serve_token_post from "@std/internal/http/serve_types.ms",
 )
@@ -79,7 +79,7 @@ export fn free_h2_stream(sp Ptr[H2Stream]) Void {
 	h2_chunk_free_all(s.inbox_head)
 	h2_free_fields_list(s.fields)
 	serve_token_free(s.token)
-	free(sp)
+	ms_free(sp)
 }
 
 // Queues a chunk of request data on the stream. Returns whether the caller still owns

@@ -7,6 +7,7 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
+	memcpy, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H2ChunkNode,
 	H2EventNode,
 	H2NvNode,
@@ -33,9 +34,6 @@ import (
 	NgRstStream,
 	NgSession,
 	NgSessionCallbacks,
-	calloc,
-	free,
-	memcpy,
 	nghttp2_option_new,
 	nghttp2_option_set_no_auto_window_update,
 	nghttp2_session_callbacks_new,
@@ -72,16 +70,14 @@ fn cb_on_begin_headers(
 fn new_field_node(
 	name ConstPtr[UInt8], nl UInt, val ConstPtr[UInt8], vl UInt
 ) Ptr[H2NvNode]? {
-	raw := calloc(to_csize(1), to_csize(c_size[H2NvNode]()))
-	if raw == null { return null }
-
+	raw := ms_alloc_zeroed(to_csize(c_size[H2NvNode]()))
 	ncopy := copy_c_bytes(name, nl)
 	vcopy := copy_c_bytes(val, vl)
 
 	if ncopy == null or vcopy == null {
 		h2_free_u8(ncopy)
 		h2_free_u8(vcopy)
-		free(raw)
+		ms_free(raw)
 		return null
 	}
 
@@ -282,7 +278,7 @@ fn drain_whole_chunk(
 	out.chunks_head = next
 	if next == null { out.chunks_tail = null }
 	h2_free_u8(dp)
-	free(head)
+	ms_free(head)
 	if next == null and out.eof != 0 { data_flags.write(to_u32(H2_DATA_EOF)) }
 	return take.to_int() or 0
 }
