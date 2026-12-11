@@ -124,11 +124,6 @@ static bool held_record_get(EmitCx *cx, const MirInst *inst, uint32_t start, uin
   return true;
 }
 
-static bool is_indirect_record(const EmitCx *cx, MirTy type) {
-  const MirTyData *data = mir_ty_data(cx->module, type);
-  return data->kind == MK_TYPE && cx->module->type_defs.ptr[data->id].indirect;
-}
-
 static void store_field(EmitCx *cx, const MirRecordBlock *block, const char *base, uint32_t field, MirValue value) {
   uint32_t count = (uint32_t)emit_value_leaves(cx, value).len;
   for (uint32_t leaf = 0; leaf < count; leaf++) {
@@ -176,7 +171,7 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   char base[40], bytes[24];
   switch ((MirOp)inst->op) {
   case MOP_TypeNew:
-    if (is_indirect_record(cx, emit_value_type(cx, inst->res))) {
+    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->res))) {
       MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->res))->id);
       snprintf(bytes, sizeof bytes, "%u", block.size > 0 ? block.size : 1);
       emit_alloc(cx, inst->res, bytes, base, sizeof base);
@@ -199,7 +194,7 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   case MOP_TypeGet:
-    if (is_indirect_record(cx, emit_value_type(cx, inst->args[0]))) {
+    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->args[0]))) {
       MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
       emit_pointer(cx, inst->args[0], base, sizeof base);
       uint32_t f = inst->imm.b;
@@ -244,7 +239,7 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
   case MOP_TypeSet:
-    if (is_indirect_record(cx, emit_value_type(cx, inst->args[0]))) {
+    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->args[0]))) {
       MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
       emit_pointer(cx, inst->args[0], base, sizeof base);
       uint32_t f = inst->imm.b;

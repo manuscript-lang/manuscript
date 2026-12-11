@@ -405,11 +405,6 @@ static void round_to_float32(EmitCx *cx, MirValue res, const char *source) {
                      n, source, res, n);
 }
 
-static bool is_float32(EmitCx *cx, MirValue v) {
-  MsSpan leaves = emit_value_leaves(cx, v);
-  return leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32;
-}
-
 static bool emit_cast(EmitCx *cx, const MirInst *inst, uint32_t n) {
   const MirValue *args = inst->args;
   switch ((MirCast)inst->imm.a) {
@@ -479,7 +474,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     } else if (masked) {
       ms_strbuild_printf(cx->out, "  %%m%u = and %s %%v%u, 63\n  %%v%u = %s %s %%v%u, %%m%u\n", n, type,
                          inst->args[1], inst->res, mnemonic, type, inst->args[0], n);
-    } else if (type[0] == 'd' && is_float32(cx, inst->res)) {
+    } else if (type[0] == 'd' && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res))) {
       char src[24];
       ms_strbuild_printf(cx->out, "  %%t%u = %s double %%v%u, %%v%u\n", n, mnemonic, inst->args[0], inst->args[1]);
       emit_register_name(src, sizeof src, "t", n);
@@ -521,7 +516,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_FUn: {
     if (inst->imm.a == MFU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
     static const char *const FNS[MFU_COUNT] = {NULL, "sqrt", "fabs", "floor", "ceil", "trunc"}; /* by MirFUn */
-    if (inst->imm.a == MFU_SQRT && is_float32(cx, inst->res)) {
+    if (inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res))) {
       char src[24];
       ms_strbuild_printf(cx->out, "  %%t%u = call double @llvm.sqrt.f64(double %%v%u)\n", n, args[0]);
       emit_register_name(src, sizeof src, "t", n);

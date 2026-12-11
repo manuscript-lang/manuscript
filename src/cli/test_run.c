@@ -13,6 +13,21 @@
 #include "cli/test_records.h"
 #include "cli/clock.h"
 
+void test_options_env(MsArena *arena, const MsTestOptions *options, MsSpanList *env) {
+  if (options->runs > 0) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_RUNS=%z", (size_t)options->runs));
+  if (options->has_seed) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_SEED=%z", (size_t)options->seed));
+  if (options->fuzz_ms > 0) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_FUZZ_MS=%z", (size_t)options->fuzz_ms));
+  if (options->bench_time_ms > 0) {
+    ms_span_list_push(env, ms_message_format(arena, "MS_BENCH_TIME_MS=%z", (size_t)options->bench_time_ms));
+  }
+  if (options->bench_samples > 0) {
+    ms_span_list_push(env, ms_message_format(arena, "MS_BENCH_SAMPLES=%z", (size_t)options->bench_samples));
+  }
+  if (options->bench_iterations > 0) {
+    ms_span_list_push(env, ms_message_format(arena, "MS_BENCH_ITERATIONS=%z", (size_t)options->bench_iterations));
+  }
+}
+
 enum { GRACE_MS = 1000, NANOS_PER_MS = 1000000 };
 
 /* What a run is doing while its process lives: the records read so far and the limit each test has. */
@@ -82,15 +97,7 @@ static void run_together(const TestJob *job, const size_t *indices, size_t count
   if (options->timeout_ms > 0) {
     ms_span_list_push(&env, ms_message_format(arena, "MS_TEST_TIMEOUT_NS=%z", (size_t)options->timeout_ms * NANOS_PER_MS));
   }
-  if (options->runs > 0) {
-    ms_span_list_push(&env, ms_message_format(arena, "MS_TEST_RUNS=%z", (size_t)options->runs));
-  }
-  if (options->has_seed) {
-    ms_span_list_push(&env, ms_message_format(arena, "MS_TEST_SEED=%z", (size_t)options->seed));
-  }
-  if (options->fuzz_ms > 0) {
-    ms_span_list_push(&env, ms_message_format(arena, "MS_TEST_FUZZ_MS=%z", (size_t)options->fuzz_ms));
-  }
+  test_options_env(arena, options, &env);
   MsSpanList argv = {0};
   ms_span_list_push(&argv, job->executable);
   for (size_t i = 0; i < options->program.len; i++) {

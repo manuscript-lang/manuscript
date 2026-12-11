@@ -234,11 +234,6 @@ static cl_val round_to_float32(ClCx *cx, cl_val v) {
   return cl_cast(cx->fb, CL_FPROMOTE, CL_F64, cl_cast(cx->fb, CL_FDEMOTE, CL_F32, v));
 }
 
-static bool is_float32(ClCx *cx, MirValue v) {
-  MsSpan leaves = clx_value_leaves(cx, v);
-  return leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32;
-}
-
 static cl_val unsigned_to_float32(ClCx *cx, cl_val v) {
   cl_fn *f = cx->fb;
   cl_val top = cl_icmp(f, CL_SLT, v, clx_const(cx, 0));
@@ -300,7 +295,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   if (inst->op == MOP_IBin || inst->op == MOP_FBin || inst->op == MOP_Shift) {
     const cl_binop op = inst->op == MOP_IBin ? IBIN_OPS[inst->imm.a] : inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : SHIFT_OPS[inst->imm.a];
     cl_val v = cl_binary(cx->fb, op, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-    if (inst->op == MOP_FBin && is_float32(cx, inst->res)) v = round_to_float32(cx, v);
+    if (inst->op == MOP_FBin && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res))) v = round_to_float32(cx, v);
     clx_set(cx, inst->res, 0, v);
     return true;
   }
@@ -316,7 +311,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     static const cl_unop UNARIES[MFU_COUNT] = {0, CL_SQRT, CL_FABS, CL_FLOOR, CL_CEIL, CL_TRUNC}; /* by MirFUn; NEG has its own call */
     if (inst->imm.a == MFU_NEG) { clx_set(cx, inst->res, 0, cl_fneg(f, x)); return true; }
     cl_val v = cl_unary(f, UNARIES[inst->imm.a], x);
-    clx_set(cx, inst->res, 0, inst->imm.a == MFU_SQRT && is_float32(cx, inst->res) ? round_to_float32(cx, v) : v);
+    clx_set(cx, inst->res, 0, inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res)) ? round_to_float32(cx, v) : v);
     return true;
   }
   case MOP_Select: clx_set(cx, inst->res, 0, cl_select(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2))); return true;

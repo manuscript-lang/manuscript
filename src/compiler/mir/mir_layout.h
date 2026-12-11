@@ -240,4 +240,15 @@ uint32_t mir_block_size(const MirShape *shape);
  * is behind a pointer stored there. False when the field's words are not laid out as the field's own type is. */
 bool mir_alt_field_place(MirLayouts *layouts, uint32_t alt, uint32_t kase, uint32_t field, uint32_t *offset, bool *boxed);
 
+/* Whether `type` is a record held behind a pointer (a `type` declared indirect), and whether a value of `type` is one
+ * Float32 leaf: the backends ask the same two questions of a value and answer them here once. */
+static inline bool mir_is_indirect_record(const MirModule *module, MirTy type) {
+  const MirTyData *data = mir_ty_data(module, type);
+  return data->kind == MK_TYPE && module->type_defs.ptr[data->id].indirect;
+}
+static inline bool mir_is_float32(MirLayouts *layouts, MirTy type) {
+  const MsSpan leaves = mir_leaves(layouts, type);
+  return leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32;
+}
+
 #endif

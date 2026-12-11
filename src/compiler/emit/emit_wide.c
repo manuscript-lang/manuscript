@@ -70,6 +70,9 @@ const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
     const MirBlockData *data = &func->blocks.ptr[b];
     for (uint32_t p = 0; p < data->params.len; p++) {
       const MirValue v = data->params.ptr[p].value;
+      /* A parameter is held where its caller keeps it, and only a value above EMIT_DIRECT_BYTES travels by address:
+       * a smaller one with many leaves (nine Bool fields) arrives as registers and stays one. */
+      if (b == 0 && wide[v] && !emit_is_indirect(cx, emit_value_type(cx, v))) wide[v] = false;
       if (wide[v]) { plan->held[v] = true; plan->incoming[v] = b == 0; cells[v] = b != 0; }
     }
   }
