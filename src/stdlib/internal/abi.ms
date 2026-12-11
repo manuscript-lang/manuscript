@@ -56,3 +56,8 @@ export type MsUserRow {
 	uid, gid Int
 	home, shell String
 }
+
+export type MsRegexFailure {
+	code, offset Int
+	message String
+}

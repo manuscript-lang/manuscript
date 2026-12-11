@@ -36,6 +36,9 @@ void msrt_obj_drop(MsObj *object);
 void ms_obj_install_bounded_drop(void);
 MsObj *msrt_refbox_new(void *ptr, void (*on_drop)(void *ptr, void *cache));
 void *msrt_refbox_ptr(const void *object);
+/* A one-slot cache of a scratch value beside the box: take empties it, put fills it (0 when it was already full). */
+void *msrt_refbox_take_cache(const void *object);
+uint8_t msrt_refbox_put_cache(const void *object, void *value);
 
 int64_t msrt_drop_enter(void);
 void msrt_drop_defer(void (*run)(uint8_t *block), uint8_t *block);

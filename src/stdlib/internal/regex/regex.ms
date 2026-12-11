@@ -2,11 +2,11 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
 	I64_MAX,
 	NO_POS,
+	RegexScratch,
 	borrow_guard,
 	budget_of,
 	engine_error,
@@ -17,7 +17,6 @@ import (
 	msstd_re_group_name,
 	new_scan,
 	zero_budget from "@std/internal/regex/engine.ms",
-	Pcre2MatchData from "@std/internal/regex/pcre2.ms",
 )
 
 // Matching, captures, spans, and split over a compiled `Regex`. Compilation lives in
@@ -29,10 +28,7 @@ export fn re_matches(re &Regex, text &String) Bool {
 
 export fn re_find_span(re &Regex, text &String) List[UInt]? {
 	raw := text.view_bytes()
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return null }
-
+	data := borrow_guard(re)
 	var sc = new_scan()
 	if sc.step(re, data, raw) == 1 { return [sc.s, sc.e] }
 
@@ -48,10 +44,7 @@ export fn re_find_all(re &Regex, text &String, max_matches UInt?) List[String]! 
 		return ok([])
 	}
 
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	var out List[String] = []
 	var sc = new_scan()
 
@@ -76,10 +69,7 @@ export fn re_find_all_spans(re &Regex, text &String, max_matches UInt?) List[UIn
 		return ok([])
 	}
 
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	var out List[UInt] = []
 	var sc = new_scan()
 	var matches UInt = 0
@@ -105,10 +95,7 @@ export fn re_split(re &Regex, text &String, max_pieces UInt?) List[String]! {
 
 	match_limit := if has_max { raw_limit - 1 } else { I64_MAX }
 	raw := text.view_bytes()
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	var out List[String] = []
 	var sc = new_scan()
 	var piece_start UInt = 0
@@ -149,10 +136,7 @@ fn group_texts(text &String, slots &List[UInt], first, pair_count UInt) List[Str
 
 export fn re_captures(re &Regex, text &String) List[String] {
 	raw := text.view_bytes()
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return [] }
-
+	data := borrow_guard(re)
 	var sc = new_scan()
 	if sc.step(re, data, raw) != 1 { return [] }
 
@@ -173,10 +157,7 @@ export fn re_captures_all(
 		return ok([])
 	}
 
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	pair_count := ms_re_slots(re)
 	var slots = zeros(pair_count * 2)
 	var out List[List[String]] = []
@@ -197,10 +178,7 @@ export fn re_captures_all(
 
 export fn re_named_capture_pairs(re &Regex, text &String) List[String] {
 	raw := text.view_bytes()
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return [] }
-
+	data := borrow_guard(re)
 	var sc = new_scan()
 	if sc.step(re, data, raw) != 1 { return [] }
 
@@ -235,10 +213,7 @@ export fn re_capture_spans(re &Regex, text &String, max_captures UInt?) List[UIn
 		return ok([])
 	}
 
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	var sc = new_scan()
 	rc := sc.step(re, data, raw)
 	if rc == 0 { return ok([]) }
@@ -283,17 +258,13 @@ export fn re_capture_all_spans(
 		return ok([])
 	}
 
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	return collect_spans(re, data, raw, pair_count, budget)
 }
 
 // The slots of every match, led by the slot-pair count, within `budget`.
 fn collect_spans(
-	re &Regex, data Ptr[Pcre2MatchData], raw &Bytes, pair_count UInt,
-	var budget &SpanBudget
+	re &Regex, data &RegexScratch, raw &Bytes, pair_count UInt, var budget &SpanBudget
 ) List[UInt]! {
 	var slots = zeros(pair_count * 2)
 	var out List[UInt] = []
