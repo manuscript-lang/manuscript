@@ -28,6 +28,8 @@ extern void *__libc_realloc(void *, size_t) __attribute__((weak));
 #elif defined(_WIN32)
 /* Blocks the C runtime DLL made for itself (_strdup, _fullpath, _getcwd) are freed by the DLL's own free. */
 #include <windows.h>
+/* The CRT headers declare these names dllimport; defining them here is the point. */
+#pragma clang diagnostic ignored "-Winconsistent-dllimport"
 static void *ucrt_symbol(const char *name) {
   HMODULE ucrt = GetModuleHandleA("ucrtbase.dll");
   return ucrt == NULL ? NULL : (void *)GetProcAddress(ucrt, name);
