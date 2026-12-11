@@ -3,7 +3,8 @@
 // it freely.
 
 import (
-	within from "@std/internal/runtime/count.ms",
+	signed, within from "@std/internal/runtime/count.ms",
+	malformed_at from "@std/internal/runtime/errors.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -148,14 +149,7 @@ export fn source_column(context &Context, row UInt, column Int) Int {
 
 // A malformed-input error at a one-based source position.
 export fn yaml_invalid(line UInt, column Int, reason &String) Error {
-	return Error(
-		f"YAML {line}:{column}: {reason}",
-		kind: "EBADMSG",
-		details: {
-			"line": line.to_string(), "column": column.to_string(),
-			"reason": reason.clone()
-		},
-	)
+	return malformed_at("YAML", signed(line), column, reason)
 }
 
 // An error for syntax this configuration parser does not support.

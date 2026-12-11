@@ -8,6 +8,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	zlib_ws_inflate from "@std/internal/archive/compress.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	WS_CLOSE_NO_STATUS,
 	WS_MAX_CONTROL,
 	WS_OP_BINARY,
@@ -19,9 +20,6 @@ import (
 	valid_received_close_code from "@std/internal/ws/frame.ms",
 )
 
-export I64_MAX UInt := 9223372036854775807
-// Marks a missing length; compared only with `==` and `!=`.
-NO_POS UInt := 18446744073709551615
 STAGE_HEADER := 0
 STAGE_PAYLOAD := 1
 PHASE_NONE := 0

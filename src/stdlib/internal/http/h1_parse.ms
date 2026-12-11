@@ -9,9 +9,9 @@ import (
 	header_eq_ci_range,
 	skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
+	I64_MAX from "@std/internal/runtime/count.ms",
 )
 
-I64_MAX UInt := 9223372036854775807
 MAX_H1_BUF UInt := 1073741824
 export H1_PARSE_PARTIAL := 0
 export H1_PARSE_COMPLETE := 1

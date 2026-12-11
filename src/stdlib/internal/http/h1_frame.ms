@@ -4,15 +4,13 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	H1_BODY_CHUNKED, H1_BODY_LENGTH, H1_BODY_NONE from "@std/internal/http/h1_body.ms",
-	NO_POS,
 	head_first_line,
 	head_line,
 	header_eq_ci_range,
 	skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
-
-I64_MAX UInt := 9223372036854775807
 
 export type H1Framing {
 	ok, has_te Bool

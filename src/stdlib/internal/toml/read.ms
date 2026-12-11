@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	within from "@std/internal/runtime/count.ms",
+	place_of from "@std/internal/text/utf8.ms",
 	COMMA,
 	DOUBLE_QUOTE,
 	EQUALS,
@@ -23,7 +24,6 @@ import (
 	cursor,
 	invalid,
 	key_path,
-	locate,
 	peek,
 	slice_text,
 	space,
@@ -426,9 +426,9 @@ fn check_control_bytes(data &Bytes) Void! {
 	bad := find_control_byte(data)
 	if bad == null { return ok() }
 
-	place := locate(data, bad)
+	place := place_of(data, bad)
 	reason := if data[bad] == 13 { "bare carriage return" } else { "invalid control character" }
-	return error(toml_invalid(line: place[0], column: place[1], reason: reason))
+	return error(toml_invalid(line: place.line, column: place.column, reason: reason))
 }
 
 // Descends through the intermediate tables of a header path.

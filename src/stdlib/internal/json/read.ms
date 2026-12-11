@@ -8,7 +8,6 @@ import (
 	to_u8 from "@std/internal/c/int.ms",
 	Dec, decode_with from "@std/internal/json/decode.ms",
 	empty_doc, scan_into_doc from "@std/internal/json/doc.ms",
-	I64_MAX,
 	JSON_DEPTH_CEILING,
 	MS_STATUS_FAILED,
 	MS_STATUS_INVALID_DATA,
@@ -30,6 +29,7 @@ import (
 	format_mismatch from "@std/internal/json/mismatch.ms",
 	msstd_sh_read_str from "@std/internal/json/shape.ms",
 	build_tree from "@std/internal/json/tree.ms",
+	I64_MAX from "@std/internal/runtime/count.ms",
 )
 
 type LimitsResult {

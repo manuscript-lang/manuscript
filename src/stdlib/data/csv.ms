@@ -7,9 +7,6 @@ import (
 	Reader, csv_reader from "@std/internal/encoding/csv_reader.ms",
 )
 
-// A position or id that is absent.
-NO_POS UInt := 18446744073709551615
-
 // Delimiter and line ending for parsing or writing CSV, and the row and cell bounds
 // for `parse`. Invalid values return an `Error` with kind `EINVAL`.
 export type CsvOptions {

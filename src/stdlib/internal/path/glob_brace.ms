@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	ascii_letter from "@std/internal/text/ascii.ms",
 )
@@ -9,8 +10,6 @@ MAX_BRACE_RESULTS UInt := 1025
 MAX_BRACE_RANGE := 1024
 export MAX_NESTING := 64
 RANGE_LIMIT := 100000
-// A position that is absent.
-NO_POS UInt := 18446744073709551615
 
 export fn slice_bytes(data &Bytes, start, end UInt) Bytes {
 	clamped := if end < data.length() { end } else { data.length() }

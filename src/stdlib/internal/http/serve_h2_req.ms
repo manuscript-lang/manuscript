@@ -6,6 +6,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
+	max_int from "@std/math/math.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
@@ -28,7 +29,6 @@ import (
 	H2Conn,
 	H2DateCache,
 	H2Stream,
-	I64_MAX,
 	SLOT_METHOD,
 	SLOT_PATH,
 	SLOT_QUERY,
@@ -201,7 +201,7 @@ fn parse_h2_length(hold vb &Bytes) Int {
 
 	for ch in vb.values() {
 		digit := ch.to_int() - 48
-		if digit < 0 or digit > 9 or cv > (I64_MAX - digit) / 10 { return -1 }
+		if digit < 0 or digit > 9 or cv > (max_int - digit) / 10 { return -1 }
 
 		cv = (cv * 10) + digit
 	}

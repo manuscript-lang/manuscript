@@ -2,14 +2,11 @@ import (
 	Raster, byte, zeroed from "@std/image/codec.ms",
 	jpeg_dct_matrix from "@std/image/jpeg_tables.ms",
 
-	JpegComponent from "@std/internal/jpeg/entropy.ms",
+	BLOCK_COEFS, JpegComponent, NO_CODE from "@std/internal/jpeg/entropy.ms",
 )
 
-// A position or id that is absent.
-NO_CODE UInt := 18446744073709551615
 DCT_SIZE UInt := 8
 DCT_HALF UInt := 4
-BLOCK_COEFS UInt := 64
 
 // Inverse-transforms the rows of the block at coefficient offset `base`:
 // tmp[y][x] = sum_u M[x][u] * F[y][u], kept at scale 64. The matrix is symmetric (row

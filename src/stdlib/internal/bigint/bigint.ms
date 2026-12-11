@@ -62,7 +62,6 @@ extern fn BN_num_bits(a ConstPtr[Bignum]) CInt
 extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
 
 MAX_BITS := 16777216
-export I64_MAX UInt := 9223372036854775807
 export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
 
 export fn einval[T]() T! {

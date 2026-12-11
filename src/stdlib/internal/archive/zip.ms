@@ -5,7 +5,9 @@ import (
 	crc32 from "@std/data/checksum.ms",
 	decode_first from "@std/data/utf8.ms",
 
-	zlib_compress, zlib_decompress from "@std/internal/archive/compress.ms",
+	COMPRESS_DEFLATE,
+	zlib_compress,
+	zlib_decompress from "@std/internal/archive/compress.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
@@ -25,7 +27,6 @@ CREATOR_UNIX UInt := 3
 CREATOR_NTFS UInt := 11
 CREATOR_VFAT UInt := 14
 CREATOR_MAC UInt := 19
-COMPRESS_DEFLATE := 2
 DEFLATE_LEVEL := 5
 STORE_LIMIT UInt := 64
 DOS_DATE UInt := 33

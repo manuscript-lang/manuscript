@@ -3,6 +3,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	NO_POS from "@std/internal/runtime/count.ms",
 	hex_value from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
@@ -17,9 +18,6 @@ export type StrRead {
 	ok Bool
 	value String
 }
-
-// Marks a missing position; compared only with `==` and `!=`.
-NO_POS UInt := 18446744073709551615
 
 type UPair {
 	pos UInt

@@ -6,11 +6,10 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
 )
 
-// A position that is absent.
-NO_POS UInt := 18446744073709551615
 SNIFF_LEN UInt := 512
 HTML_TAGS List[String] := [
 	"<!DOCTYPE HTML", "<HTML", "<HEAD", "<SCRIPT", "<IFRAME", "<H1", "<DIV", "<FONT",

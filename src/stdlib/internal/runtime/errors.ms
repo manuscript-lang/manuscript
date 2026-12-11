@@ -40,3 +40,15 @@ export fn timed_out() Error {
 export fn auth_failed() Error {
 	return Error("authentication failed", kind: "EAUTH")
 }
+
+// A malformed-input error at a one-based line and column of a `format` document.
+export fn malformed_at(format &String, line, column Int, reason &String) Error {
+	return Error(
+		f"{format} {line}:{column}: {reason}",
+		kind: "EBADMSG",
+		details: {
+			"line": line.to_string(), "column": column.to_string(),
+			"reason": reason.clone()
+		},
+	)
+}

@@ -7,7 +7,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_cint, to_csize, to_cuint from "@std/internal/c/int.ms",
 	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	signed from "@std/internal/runtime/count.ms",
+	I64_MAX, signed from "@std/internal/runtime/count.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -16,12 +16,11 @@ import (
 
 COMPRESS_GZIP := 0
 COMPRESS_ZLIB := 1
-COMPRESS_DEFLATE := 2
+export COMPRESS_DEFLATE := 2
 INPUT_CHUNK UInt := 65536
 OUTPUT_CHUNK UInt := 16384
 OUTPUT_CALL_MAX UInt := 1073741824
 UNKNOWN_OS := 255
-I64_MAX UInt := 9223372036854775807
 Z_OK := 0
 Z_STREAM_END := 1
 Z_NO_FLUSH := 0
