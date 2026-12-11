@@ -4,6 +4,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Writable from "@std/core.ms",
 	environment from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
@@ -46,42 +47,11 @@ fn first_difference(expected, actual &String) String {
 	return f"line {line + 1}: golden has {want.length()} lines, actual has {got.length()}"
 }
 
-// Compares `actual` with the text in the golden file at `path`. Under
+// Compares `actual`, text or bytes, with the golden file at `path`. Under
 // `MS_UPDATE_GOLDEN=1` it rewrites the file instead. A mismatch names the file and the
-// first differing line.
-export fn expect_golden(path, actual &String, site &String = caller_site()) Void! {
-	if updating() {
-		create_directory(dirname(path), true)?
-		write_file(path, actual, replace: true).wait()?
-		return ok()
-	}
-
-	stored := read_file(path).wait()
-	if stored.is_error() {
-		return fail(
-			f"golden file {path} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it",
-			site,
-		)
-	}
-
-	text := stored.get().decode_utf8()
-	expected := text
-
-	if expected != null {
-		if expected == actual { return ok() }
-		return fail(
-			f"{path} differs from the output at {first_difference(expected, actual)}\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
-			site,
-		)
-	}
-
-	return fail(f"golden file {path} is not UTF-8; use expect_golden_bytes", site)
-}
-
-// Byte-for-byte version of `expect_golden`. A mismatch names the first differing
-// offset.
-export fn expect_golden_bytes(
-	path &String, actual &Bytes, site &String = caller_site()
+// first differing line, or the first differing byte when either side is not UTF-8.
+export fn expect_golden(
+	path &String, actual &Writable, site &String = caller_site()
 ) Void! {
 	if updating() {
 		create_directory(dirname(path), true)?
@@ -98,15 +68,26 @@ export fn expect_golden_bytes(
 	}
 
 	expected := stored.get()
-	if expected == actual { return ok() }
+	got := actual.view_bytes()
+	if expected == got { return ok() }
+
+	return fail(
+		f"{path} differs from the output at {difference(expected, got)}\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
+		site,
+	)
+}
+
+// Where two contents first differ: the line, with both sides, when both are UTF-8 text;
+// otherwise the byte offset.
+fn difference(expected, actual &Bytes) String {
+	want := expected.decode_utf8()
+	got := actual.decode_utf8()
+	if want != null and got != null { return first_difference(want, got) }
 
 	var offset UInt = 0
-	shared := if expected.length() < actual.length() { expected.length() } else { actual.length() }
+	shared := expected.length().min(actual.length())
 	while offset < shared and expected.get(offset) == actual.get(offset) {
 		offset += 1
 	}
-	return fail(
-		f"{path} differs from the output at byte {offset} (golden {expected.length()} bytes, actual {actual.length()})\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
-		site,
-	)
+	return f"byte {offset} (golden {expected.length()} bytes, actual {actual.length()})"
 }
