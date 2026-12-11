@@ -379,6 +379,68 @@ static bool lock_generation(MsSpan gen, bool exclusive, int *fd) {
   return taken;
 }
 
+/* Pin directories are `<gen_dir>/pin/<id>`, each beside its lock `<id>.lock`. The owner takes the lock before it makes
+ * the directory and holds it until close, so a prune never sees a live directory unlocked. */
+static void pin_lock_path(MsSpan pin_dir, MsStrBuild *out) {
+  ms_strbuild_append(out, pin_dir);
+  ms_strbuild_append_text(out, ".lock");
+}
+
+static void open_pins(MsCache *cache) {
+  static atomic_uint_fast64_t seq;
+  uv_timespec64_t now = {0};
+  (void)uv_clock_gettime(UV_CLOCK_REALTIME, &now);
+  MsStrBuild dir = ms_strbuild_new(), lock = ms_strbuild_new();
+  ms_path_append_joined(&dir, ms_string_span(&cache->gen_dir), ms_span_of_text("pin"));
+  const bool parent = ms_dir_make_all(ms_strbuild_span(&dir));
+  ms_strbuild_printf(&dir, "/%d-%lld-%09d-%llu", (int)uv_os_getpid(), (long long)now.tv_sec, (int)now.tv_nsec,
+                     (unsigned long long)atomic_fetch_add(&seq, 1));
+  pin_lock_path(ms_strbuild_span(&dir), &lock);
+  if (parent && ms_file_try_lock(ms_strbuild_span(&lock), true, &cache->pin_fd)) {
+    if (ms_dir_make_all(ms_strbuild_span(&dir))) {
+      cache->pin_dir = ms_strbuild_finish(&dir);
+    } else {
+      (void)ms_file_close_fd(cache->pin_fd);
+      ms_path_remove(ms_strbuild_span(&lock));
+    }
+  }
+  ms_strbuild_free(&dir);
+  ms_strbuild_free(&lock);
+}
+
+/* Removes a pin directory and then its lock, whose descriptor `fd` the caller holds. */
+static void close_pins(MsSpan pin_dir, int fd) {
+  MsStrBuild lock = ms_strbuild_new();
+  pin_lock_path(pin_dir, &lock);
+  ms_path_remove_tree(pin_dir);
+  (void)ms_file_close_fd(fd);
+  ms_path_remove(ms_strbuild_span(&lock));
+  ms_strbuild_free(&lock);
+}
+
+/* Removes the pin directories whose compiler has exited: the ones whose lock anyone can take. */
+static void prune_pins(const MsCache *cache) {
+  MsStrBuild parent = ms_strbuild_new();
+  ms_path_append_joined(&parent, ms_string_span(&cache->gen_dir), ms_span_of_text("pin"));
+  MsDirEntryList entries = {0};
+  if (ms_dir_list(ms_strbuild_span(&parent), &entries)) {
+    for (size_t i = 0; i < entries.len; i++) {
+      const MsSpan name = ms_string_span(&entries.ptr[i].name);
+      if (entries.ptr[i].kind != MS_PATH_FILE || !ms_span_ends_with(name, ms_span_of_text(".lock"))) continue;
+      MsStrBuild lock = ms_strbuild_new();
+      ms_path_append_joined(&lock, ms_strbuild_span(&parent), name);
+      int fd = -1;
+      if (ms_file_try_lock(ms_strbuild_span(&lock), true, &fd)) {
+        const MsSpan path = ms_strbuild_span(&lock);
+        close_pins(ms_span_of(path.ptr, path.len - 5), fd);
+      }
+      ms_strbuild_free(&lock);
+    }
+    ms_dir_entries_free(&entries);
+  }
+  ms_strbuild_free(&parent);
+}
+
 void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode mode, uint64_t max_bytes) {
   *cache = (MsCache){.mode = mode,
                      .root = ms_string_from_span(root),
@@ -386,6 +448,7 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
                      .obj_dir = ms_string_empty(),
                      .mod_dir = ms_string_empty(),
                      .link_dir = ms_string_empty(),
+                     .pin_dir = ms_string_empty(),
                      .compiler_id = ms_string_from_span(compiler_id),
                      .max_bytes = max_bytes,
                      .writable = false};
@@ -405,6 +468,7 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
   cache->writable = ms_dir_make_all(ms_string_span(&cache->gen_dir));
   if (cache->writable) {
     cache->locked = lock_generation(ms_string_span(&cache->gen_dir), false, &cache->lock_fd);
+    open_pins(cache);
     int64_t mtime_ns = 0;
     if (stat_info(ms_string_span(&cache->gen_dir), NULL, &mtime_ns, NULL))
       touch_if_stale(ms_string_span(&cache->gen_dir), mtime_ns);
@@ -412,6 +476,8 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
 }
 
 void ms_cache_close(MsCache *cache) {
+  if (!ms_string_is_empty(&cache->pin_dir)) close_pins(ms_string_span(&cache->pin_dir), cache->pin_fd);
+  ms_string_release(&cache->pin_dir);
   if (cache->locked) (void)ms_file_close_fd(cache->lock_fd);
   cache->locked = false;
   ms_string_release(&cache->root);
@@ -443,6 +509,38 @@ void ms_cache_link_path(const MsCache *cache, MsSpan key, MsStrBuild *out) {
   bucket_path(ms_string_span(&cache->link_dir), key, ".mslink", out);
 }
 
+/* Appends to `out` a name of the object `entry` that lives until the handle closes: a hard link in the pin directory,
+ * or a copy (of `bytes`, else of the entry) where the file system has no hard links. Without a pin directory it is
+ * `entry` itself. False when the entry is gone. */
+static bool pin_object(const MsCache *cache, MsSpan entry, MsSpan key, MsSpan bytes, MsStrBuild *out) {
+  if (ms_string_is_empty(&cache->pin_dir)) {
+    ms_strbuild_append(out, entry);
+    return true;
+  }
+  MsStrBuild pin = ms_strbuild_new();
+  ms_path_append_joined(&pin, ms_string_span(&cache->pin_dir), key);
+  ms_strbuild_append_text(&pin, ".o");
+  const MsSpan pin_path = ms_strbuild_span(&pin);
+  /* A pin of the same key made a moment ago by another thread of this handle is as good as ours. */
+  bool ok = ms_file_is_regular(pin_path) || ms_file_hard_link(entry, pin_path) || ms_file_is_regular(pin_path);
+  if (!ok) { /* no hard links here: a private copy, published whole by a rename */
+    static atomic_uint_fast64_t seq;
+    MsBytes copy = {0};
+    MsStrBuild tmp = ms_strbuild_new();
+    ms_strbuild_append(&tmp, pin_path);
+    ms_strbuild_printf(&tmp, ".tmp.%llu", (unsigned long long)atomic_fetch_add(&seq, 1));
+    ok = (bytes.len > 0 || (ms_file_read(entry, &copy) && copy.len > 0)) &&
+         ms_file_write(ms_strbuild_span(&tmp), bytes.len > 0 ? bytes : ms_bytes_span(&copy)) &&
+         ms_file_rename(ms_strbuild_span(&tmp), pin_path);
+    if (!ok) ms_path_remove(ms_strbuild_span(&tmp));
+    ms_strbuild_free(&tmp);
+    ms_bytes_free(&copy);
+  }
+  if (ok) ms_strbuild_append(out, pin_path);
+  ms_strbuild_free(&pin);
+  return ok;
+}
+
 bool ms_cache_lookup(const MsCache *cache, MsSpan key, MsStrBuild *path_out) {
   if (cache->mode == MS_CACHE_OFF || ms_string_is_empty(&cache->obj_dir)) return false;
   MsStrBuild candidate = ms_strbuild_new();
@@ -451,10 +549,10 @@ bool ms_cache_lookup(const MsCache *cache, MsSpan key, MsStrBuild *path_out) {
   uint64_t size = 0;
   int64_t mtime_ns = 0;
   bool is_dir = false;
-  const bool hit = stat_info(path, &size, &mtime_ns, &is_dir) && !is_dir && size > 0;
+  bool hit = stat_info(path, &size, &mtime_ns, &is_dir) && !is_dir && size > 0;
   if (hit) {
     touch_if_stale(path, mtime_ns);
-    ms_strbuild_append(path_out, path);
+    hit = pin_object(cache, path, key, (MsSpan){0}, path_out);
   }
   ms_strbuild_free(&candidate);
   return hit;
@@ -479,7 +577,11 @@ static bool bucket_store(MsCache *cache, MsSpan dir, MsSpan key, const char *ext
   ms_strbuild_printf(&tmp_path, "/.tmp.%d.%llu.", (int)uv_os_getpid(), (unsigned long long)id);
   ms_strbuild_append(&tmp_path, key);
   bool ok = ms_file_write(ms_strbuild_span(&tmp_path), bytes);
-  if (ok) {
+  /* Pin the private temporary before publishing it: a published entry may already be pruned by the time it is read. */
+  if (ok && path_out != NULL && !pin_object(cache, ms_strbuild_span(&tmp_path), key, bytes, path_out)) {
+    ms_path_remove(ms_strbuild_span(&tmp_path));
+    ok = false;
+  } else if (ok) {
     if (!ms_file_rename(ms_strbuild_span(&tmp_path), ms_strbuild_span(&final_path))) {
       ms_path_remove(ms_strbuild_span(&tmp_path));
       /* Another concurrent build may have placed the identical content-addressed entry first. */
@@ -492,7 +594,6 @@ static bool bucket_store(MsCache *cache, MsSpan dir, MsSpan key, const char *ext
     cache->writable = false;
   }
   if (ok) (void)__atomic_fetch_add(&cache->stored_bytes, (uint64_t)bytes.len, __ATOMIC_RELAXED);
-  if (ok && path_out != NULL) ms_strbuild_append(path_out, ms_strbuild_span(&final_path));
   ms_strbuild_free(&tmp_path);
   ms_strbuild_free(&final_path);
   ms_strbuild_free(&shard);
@@ -820,6 +921,7 @@ static void ledger_reset(MsCache *cache, uint64_t total) {
 void ms_cache_prune(MsCache *cache, const MsSpan *keep_keys, size_t keep_count) {
   if (cache->mode == MS_CACHE_OFF || !cache->writable || cache->max_bytes == 0) return;
   prune_generations(cache);
+  prune_pins(cache);
   if (!ledger_may_exceed(cache)) return;
   int64_t now_ns = 0;
   uv_timespec64_t now;

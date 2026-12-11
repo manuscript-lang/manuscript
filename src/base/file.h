@@ -29,6 +29,8 @@ MS_NODISCARD bool ms_dir_make_all(MsSpan path);
 /* Makes a fresh private directory named `prefix` plus a unique suffix inside `parent`. */
 MS_NODISCARD MS_NONNULL bool ms_dir_make_temp(MsSpan parent, MsSpan prefix, MsString *path);
 MS_NODISCARD bool ms_file_rename(MsSpan from, MsSpan to);
+/* Makes `to` a second name of the file `from`; false when the file system cannot or `to` exists. */
+MS_NODISCARD bool ms_file_hard_link(MsSpan from, MsSpan to);
 /* Removes a file or an empty directory; a missing path is fine. */
 void ms_path_remove(MsSpan path);
 /* Removes a directory and everything in it, or a file; a missing path is fine. */
