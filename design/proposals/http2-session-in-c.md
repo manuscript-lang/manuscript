@@ -36,12 +36,15 @@ h2_write_data(sess, stream, bytes)                  // moves the Bytes into the 
   - `MsH2Event {kind, stream_id, error_code Int; end_stream, oversized Bool; data Bytes; fields List[MsH2Field]}` with kinds HEAD, DATA, END_STREAM, RST_STREAM, GOAWAY, WINDOW.
   - `ms_h2_events(sess) List[MsH2Event]` drains the queue in order. C fills the rows from the callbacks; DATA bytes are copied once out of nghttp2's receive buffer into an `ms_alloc` block that Manuscript owns (`msrt_bytes_adopt`). nghttp2 gives no way to keep its buffer, so this is the one unavoidable copy (it exists today).
 - **Header staging stays in C.** Today `on_begin_headers`/`on_header` stage fields in a list and `on_frame_recv` turns them into a HEAD event. C does the same; the size cap (`max_header_bytes`) and `oversized` flag move with it. Only the Manuscript half of the callbacks (`h2_callbacks.ms`, `h2_nodes.ms`) is deleted.
-- **Output.** `ms_h2_next_output(sess) Bytes!` returns one frame batch from `nghttp2_session_mem_send2`. nghttp2 owns that memory until the next call, so C copies it once into an owned `MsBytes` (today `ms_serve_rt_conn_write_ptr` writes straight from nghttp2's buffer, so this adds one copy per batch; measured below). Alternative that keeps zero copy: `ms_h2_write_to(sess, conn, deadline)` writes from nghttp2's buffer to the connection in C, and Manuscript only sees a status. This proposal uses the second form.
+- **Output (decided: write in C, zero copy).** `ms_h2_flush(sess, conn, deadline) Int` loops `nghttp2_session_mem_send2` and writes each batch straight from nghttp2's buffer to the connection, as `ms_serve_rt_conn_write_ptr` does today; Manuscript sees only a status. The session lock is dropped before each socket write (nghttp2 keeps the buffer valid until the next `mem_send2`, and only the writer task calls it), so a slow peer never blocks `recv` or the steal path.
 - **Response bodies.** `ms_h2_write_data(sess, stream, Bytes)` takes ownership of the bytes and queues them as the stream's pending chunks (replaces `NgH2Out` and `H2ChunkNode`); `ms_h2_finish(sess, stream)` sets EOF; both call `nghttp2_session_resume_data`. The data-provider callback is in C.
 - **Request bodies.** DATA events carry the bytes; `ms_h2_consume(sess, stream, n)` returns window, as now. `H2Stream.inbox` becomes `List[Bytes]` plus an offset; the manual chunk free list goes away.
 - **Other natives.** `ms_h2_want_write`, `ms_h2_window_available`, `ms_h2_submit_rst`, `ms_h2_submit_goaway`. Settings (100 streams, 65535 window) are fixed inside `ms_h2_session_new`.
-- **Threads.** The session is used from the connection's reader and writer tasks, as now. nghttp2 is not thread safe, so C takes the session's `MsSpin` around each native; the reader and writer already alternate, so this is uncontended.
+- **Threads and locking.** nghttp2 is not thread safe. Three callers touch a session: the reader task (`recv`, events, submits), the writer task (`flush`), and the scheduler's steal path (`http_serve_rt.c:148`, `nghttp2_session_want_write` today with no session lock, a latent race). One `MsSpin` per session guards every native; `ms_h2_want_write` takes it, and the steal path calls that native. Lock order is `ServeRtConn` lock, then session lock; no native takes a connection lock. The lock is held only for nghttp2 calls and event copying, never across a socket write. Handoff to a thread or WebSocket moves the one `H2Session` reference with the connection (`take_h2`/`set_h2_state` take and return the handle instead of two raw pointers); `h2_handed` stays in the C connection.
 - **Edge cases.** Peer gone mid-stream: DATA after RST is dropped in C; a write to a closed stream returns false. Oversized headers: the HEAD event has `oversized` set and no fields. Handoff to WebSocket: `h2_handed` stays in the C connection.
+- **Files.** New `src/runtime/std/h2_session.c` (the session, callbacks, header staging, chunk queue, trampolines; `http_serve_rt.c` is 822 of 1000 lines). The process-wide `g_h2_on_header` and `g_h2_read_cb` function pointers and their trampolines go away with the Manuscript callbacks.
+- **Stdlib inventory.** `h2_ffi.ms`, `h2_callbacks.ms`, `h2_nodes.ms` (deleted or reduced to the abi rows); `h2.ms`; `serve_h2.ms`, `serve_h2_io.ms`, `serve_h2_req.ms`, `serve_h2_streams.ms`, `serve_types.ms` (`H2Stream.inbox_*`, `fields`, `ng`); `serve.ms` (`h2_drop_cb` CFn); `http.ms` (imports, `h2_drop`, `take_h2`, `set_h2_state`, callback externs).
+- **Copies.** Request DATA: one copy out of nghttp2's buffer into an owned `Bytes` (as today); consumers read slices of it with no second copy. Response DATA: one copy from the queued `Bytes` into nghttp2's `buf` in the data-provider callback (as today); the `Bytes` itself moves in.
 - **Deleted from stdlib:** `h2_ffi.ms` nghttp2 externs and records, `h2_callbacks.ms`, `h2_nodes.ms`, `msrt_bytes_from_ptr` use for chunks, `ms_serve_h2_set_on_header`, `ms_serve_h2_submit_response`.
 
 ## Fit with the language
@@ -52,14 +55,13 @@ h2_write_data(sess, stream, bytes)                  // moves the Bytes into the 
 
 ## Measured benefit
 
-Gate: HTTP/2 benchmarks in `bench/perf/` against a same-config main build; requests per second may not drop. Code size: expect about 900 fewer `.ms` lines.
+No HTTP/2 benchmark exists in `bench/perf/` today. The PR adds one (a keep-alive h2 client against the Manuscript server: small requests for the per-header allocation cost, a large body for the output path) and reports before and after against a same-config main build, median of many runs. Requests per second and p99 may not regress. Per-header `Bytes` allocation replaces a free list, so small-request throughput is the number to watch.
+
+Tests that must pass unchanged: `http2-cancelled-requests`, `http-long-handler-does-not-hold-h2`, `ws-protocol` (handoff), `http-headers`, `tls`, `tls-chain-constraints`.
 
 ## Alternatives considered
 
 - Wrap nghttp2 types in abi rows but keep Manuscript callbacks: still leaks frame and session calls.
 - Parse HTTP/2 in Manuscript (no nghttp2): out of scope, large and risky.
-- Copy output into `Bytes` (first form above): simpler API, one extra copy per output batch.
-
-## Unresolved questions
-
-None blocking; the output form (write in C vs return Bytes) is decided by the benchmark.
+- Return the output as `Bytes`: simpler API, one extra copy per batch (rejected; zero copy is the owner goal).
+- Do nothing: it works, but the Manuscript callbacks run on nghttp2's calling thread, and the steal path races the session today; the C object fixes both.
