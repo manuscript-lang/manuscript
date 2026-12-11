@@ -58,7 +58,7 @@ h2_write_data(sess, stream, bytes)                  // moves the Bytes into the 
 
 ## Measured benefit
 
-`bench/perf/h2/h2_requests.ms` (one keep-alive h2 connection; 200 small POSTs, then 200 one-megabyte responses), release build, same configuration, this branch against main, three runs each: small requests 22.5 vs 22.6 req/s (no change; both sit at about 44 ms per request, a pre-existing delay worth its own issue), large responses 78 to 137 vs 40 to 47 req/s (faster; chunks no longer pass through Manuscript `memcpy` loops). New test `http2-body-roundtrip` covers a 1 MB request body and a 300 KB response over h2. `http2-cancelled-requests` (leak and stream-limit check), `http-long-handler-does-not-hold-h2`, `ws-protocol`, `tls` and `tls-chain-constraints` pass unchanged.
+`bench/perf/h2/h2_requests.ms` (one keep-alive h2 connection; 200 small POSTs, then 200 one-megabyte responses), release build, same configuration, this branch against main, three runs each: small requests 22.5 vs 22.6 req/s (no change; both sit at about 44 ms per request, a pre-existing delay worth its own issue), large responses 50 to 137 vs 40 to 47 req/s (noisy, not slower; chunks no longer pass through Manuscript `memcpy` loops). New test `http2-body-roundtrip` covers a 1 MB request body and a 300 KB response over h2. `http2-cancelled-requests` (leak and stream-limit check), `http-long-handler-does-not-hold-h2`, `ws-protocol`, `tls` and `tls-chain-constraints` pass unchanged.
 
 ## Alternatives considered
 

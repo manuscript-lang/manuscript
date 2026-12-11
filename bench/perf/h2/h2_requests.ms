@@ -2,7 +2,12 @@
 // small body, then a few large responses. Prints requests per second.
 import (
 	FetchBody, FetchOptions, FetcherOptions, fetcher from "@std/net/fetch.ms",
-	HttpExchange, HttpMethod, HttpServerOptions, read_body, reply, text from "@std/net/http.ms",
+	HttpExchange,
+	HttpMethod,
+	HttpServerOptions,
+	read_body,
+	reply,
+	text from "@std/net/http.ms",
 	serve from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	monotonic from "@std/time.ms",
@@ -12,7 +17,9 @@ import (
 
 fn handler(var exchange &HttpExchange) Void! {
 	body := read_body(exchange)?
-	if exchange.path() == "/big" { return reply(exchange, text(200, "x".repeat(1000000))) }
+	if exchange.path() == "/big" {
+		return reply(exchange, text(200, "x".repeat(1000000)))
+	}
 
 	return reply(exchange, text(200, f"{body.length()}"))
 }
@@ -36,13 +43,14 @@ fn main() Void! {
 	for i in 0..200 {
 		void client.fetch(f"{base}/small", small).wait()?
 	}
+
 	small_secs := monotonic().difference(started).to_seconds()
 	print(f"small: {200.0 / small_secs} req/s")
-
 	started = monotonic()
 	for i in 0..200 {
 		void client.fetch(f"{base}/big", FetchOptions()).wait()?
 	}
+
 	big_secs := monotonic().difference(started).to_seconds()
 	print(f"big: {200.0 / big_secs} req/s")
 }

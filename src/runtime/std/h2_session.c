@@ -164,6 +164,7 @@ static int on_header(nghttp2_session *ng, const nghttp2_frame *frame, const uint
   (void)ng;
   (void)flags;
   H2Session *s = user;
+  if (frame->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
   if (s->head_stream != frame->hd.stream_id || s->head_oversized) return 0;
   s->head_bytes += (int64_t)(name_len + value_len + HEADER_OVERHEAD);
   if (s->max_header_bytes > 0 && s->head_bytes > s->max_header_bytes) {
@@ -226,12 +227,14 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
 }
 
 static int on_stream_close(nghttp2_session *ng, int32_t stream_id, uint32_t error_code, void *user) {
-  (void)ng;
   H2Session *s = user;
   Stream *st = stream_find(s, stream_id);
   if (st != NULL) {
-    queue_free(&st->out);
-    st->out_eof = true;
+    /* Request bytes nobody read still count against the connection's window; give them back. */
+    size_t unread = 0;
+    for (const Chunk *c = st->in.head; c != NULL; c = c->next) unread += c->data.len - c->pos;
+    if (unread > 0) (void)nghttp2_session_consume_connection(ng, unread);
+    stream_close(s, stream_id);
   }
   event_push(s, EV_RST_STREAM, stream_id, true, false, error_code);
   return 0;
