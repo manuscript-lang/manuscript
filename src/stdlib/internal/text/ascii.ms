@@ -15,6 +15,11 @@ export fn ascii_alnum(c Int) Bool {
 	return ascii_digit(c) or ascii_letter(c)
 }
 
+// Whether `c` is a space, tab, newline, vertical tab, form feed or carriage return.
+export fn ascii_space(c Int) Bool {
+	return c == 32 or (c >= 9 and c <= 13)
+}
+
 // Whether `c` is a hex digit of either case.
 export fn ascii_hex(c Int) Bool {
 	return hex_value(c) >= 0

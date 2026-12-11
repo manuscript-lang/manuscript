@@ -228,42 +228,46 @@ export fn sign_end(raw &Bytes, n, i UInt) UInt {
 	return i
 }
 
-fn scan_int_part(raw &Bytes, var sc &Scanner) Bool {
-	if byte_is(raw, sc.n, sc.pos, 48) {
-		sc.pos += 1
-		return true
-	}
-
-	e := digits_end(raw, sc.n, sc.pos)
-	ok := e > sc.pos
-	sc.pos = e
-	return ok
+// Where the JSON number at `start` ends and whether it is well formed; on failure `end`
+// is where the scan stopped.
+export type NumberScan {
+	end UInt
+	ok Bool
 }
 
-fn scan_frac_part(raw &Bytes, var sc &Scanner) Bool {
-	if not byte_is(raw, sc.n, sc.pos, 46) { return true }
+export fn number_scan(raw &Bytes, n, start UInt) NumberScan {
+	var i = if byte_is(raw, n, start, 45) { start + 1 } else { start }
 
-	e := digits_end(raw, sc.n, sc.pos + 1)
-	ok := e > sc.pos + 1
-	sc.pos = e
-	return ok
-}
+	if byte_is(raw, n, i, 48) {
+		i += 1
+	} else {
+		end := digits_end(raw, n, i)
+		if end == i { return NumberScan(end: i, ok: false) }
 
-fn scan_exp_part(raw &Bytes, var sc &Scanner) Bool {
-	if not (byte_is(raw, sc.n, sc.pos, 101) or byte_is(raw, sc.n, sc.pos, 69)) {
-		return true
+		i = end
 	}
 
-	s := sign_end(raw, sc.n, sc.pos + 1)
-	e := digits_end(raw, sc.n, s)
-	sc.pos = e
-	return e > s
+	if byte_is(raw, n, i, 46) {
+		end := digits_end(raw, n, i + 1)
+		if end == i + 1 { return NumberScan(end: end, ok: false) }
+
+		i = end
+	}
+
+	if not (byte_is(raw, n, i, 101) or byte_is(raw, n, i, 69)) {
+		return NumberScan(end: i, ok: true)
+	}
+
+	digits := sign_end(raw, n, i + 1)
+	end := digits_end(raw, n, digits)
+	return NumberScan(end: end, ok: end > digits)
 }
 
 // Scans a number at `sc.pos`; on failure `sc.pos` is where the scan stopped.
 export fn scan_number(raw &Bytes, var sc &Scanner) Bool {
-	if byte_is(raw, sc.n, sc.pos, 45) { sc.pos += 1 }
-	return scan_int_part(raw, sc) and scan_frac_part(raw, sc) and scan_exp_part(raw, sc)
+	scan := number_scan(raw, sc.n, sc.pos)
+	sc.pos = scan.end
+	return scan.ok
 }
 
 export fn starts_with_bytes(raw &Bytes, n, pos UInt, target &String) Bool {

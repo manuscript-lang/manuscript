@@ -3,6 +3,7 @@
 import (
 	log, parse_int, sqrt from "@std/math/math.ms",
 
+	ascii_digit from "@std/internal/text/ascii.ms",
 	is_leap from "@std/internal/time/time.ms",
 	Lexer, invalid_at from "@std/internal/toml/lex.ms",
 )
@@ -233,7 +234,7 @@ fn number_start(clean &String) Bool {
 	if clean == "inf" or clean == "nan" { return true }
 
 	first := clean.scalar_at(0, -1)
-	return first >= 48 and first <= 57
+	return ascii_digit(first)
 }
 
 fn decimal_int(lex &Lexer, text, clean &String, at UInt) Scalar! {

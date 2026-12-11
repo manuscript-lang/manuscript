@@ -1,4 +1,7 @@
-import signed from "@std/internal/runtime/count.ms"
+import (
+	signed from "@std/internal/runtime/count.ms",
+	ascii_alnum from "@std/internal/text/ascii.ms",
+)
 
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
@@ -166,12 +169,8 @@ fn valid_identifier(scalars &List[Int]) Bool {
 	if scalars.is_empty() { return false }
 
 	for scalar in scalars {
-		digit := scalar >= 48 and scalar <= 57
-		upper := scalar >= 65 and scalar <= 90
-		lower := scalar >= 97 and scalar <= 122
-		if not (digit or upper or lower or scalar == 45) { return false }
+		if not (ascii_alnum(scalar) or scalar == 45) { return false }
 	}
-
 	return true
 }
 

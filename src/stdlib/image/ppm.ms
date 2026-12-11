@@ -1,13 +1,11 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Raster, bad, byte_up, pixel_count, too_big from "@std/image/codec.ms",
+
+	ascii_space from "@std/internal/text/ascii.ms",
 )
 
 // ---- PPM / PGM ----
-
-fn is_space(b Int) Bool {
-	return b == 32 or b == 9 or b == 10 or b == 13 or b == 11 or b == 12
-}
 
 // The offset of the first byte at or after `start` that is not whitespace or inside a
 // `#` comment.
@@ -19,7 +17,7 @@ fn skip_blanks(data &Bytes, start UInt) UInt {
 
 		if b == 35 {
 			at = comment_end(data, at)
-		} else if is_space(b) {
+		} else if ascii_space(b) {
 			at += 1
 		} else {
 			break
@@ -97,7 +95,7 @@ fn ppm_header(data &Bytes) PpmHeader! {
 	}
 
 	// Exactly one whitespace byte separates the header from the raster.
-	if peak[1] >= data.length() or not is_space(data.get(peak[1]).to_int()) {
+	if peak[1] >= data.length() or not ascii_space(data.get(peak[1]).to_int()) {
 		return error(bad("missing separator after PNM header"))
 	}
 

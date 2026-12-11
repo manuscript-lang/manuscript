@@ -4,6 +4,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	number_scan from "@std/internal/json/lex.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
 
@@ -13,8 +14,6 @@ export MS_STATUS_LIMIT_EXCEEDED := 3
 export MS_STATUS_INVALID_DATA := 4
 export JSON_DEPTH_CEILING UInt := 100000
 export STRING_MAX_LENGTH UInt := 2147483647
-// Marks a missing position; compared only with `==` and `!=`.
-NO_POS UInt := 18446744073709551615
 SPACES := "                                                                "
 
 export type JsonLevel {
@@ -266,63 +265,10 @@ export fn w_key(var w &JsonWriter, key &String) Void {
 	if w.width > 0 { w_byte(w, 32) }
 }
 
-// The end of the run of ASCII digits starting at `i`.
-fn digits_end(raw &Bytes, n, i UInt) UInt {
-	var j = i
-	while j < n and raw.get(j).to_int() >= 48 and raw.get(j).to_int() <= 57 {
-		j += 1
-	}
-	return j
-}
-
-// The end of the integer part, or `NO_POS` when there is none.
-fn number_int_end(raw &Bytes, n, i UInt) UInt {
-	if i >= n { return NO_POS }
-	if raw.get(i).to_int() == 48 { return i + 1 }
-
-	end := digits_end(raw, n, i)
-	return if end == i { NO_POS } else { end }
-}
-
-// The end of the optional `.digits` part, or `NO_POS` when the dot has no digits.
-fn number_frac_end(raw &Bytes, n, i UInt) UInt {
-	if i >= n or raw.get(i).to_int() != 46 { return i }
-
-	end := digits_end(raw, n, i + 1)
-	return if end == i + 1 { NO_POS } else { end }
-}
-
-// The end of the optional exponent, or `NO_POS` when it has no digits.
-fn number_exp_end(raw &Bytes, n, i UInt) UInt {
-	if i >= n { return i }
-
-	e := raw.get(i).to_int()
-	if e != 101 and e != 69 { return i }
-
-	var start = i + 1
-
-	if start < n {
-		sign := raw.get(start).to_int()
-		if sign == 43 or sign == 45 { start += 1 }
-	}
-
-	end := digits_end(raw, n, start)
-	return if end == start { NO_POS } else { end }
-}
-
 fn valid_json_number(text &String) Bool {
 	raw := text.view_bytes()
-	n := raw.length()
-	var i UInt = 0
-	if n > 0 and raw.get(0).to_int() == 45 { i = 1 }
-	i = number_int_end(raw, n, i)
-	if i == NO_POS { return false }
-
-	i = number_frac_end(raw, n, i)
-	if i == NO_POS { return false }
-
-	i = number_exp_end(raw, n, i)
-	return i == n
+	scan := number_scan(raw, raw.length(), 0)
+	return scan.ok and scan.end == raw.length()
 }
 
 export fn w_number_text(var w &JsonWriter, s &String) Void {

@@ -21,6 +21,7 @@ import (
 	skip_space,
 	starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
+	ascii_digit from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -236,7 +237,7 @@ fn is_literal_start(c Int) Bool {
 }
 
 fn is_number_start(c Int) Bool {
-	return c == 45 or (c >= 48 and c <= 57)
+	return c == 45 or ascii_digit(c)
 }
 
 // Scans the value that starts at `sc.pos`, returning a status or `SCAN_OPENED`.

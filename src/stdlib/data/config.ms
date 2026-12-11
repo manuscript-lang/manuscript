@@ -1,3 +1,5 @@
+import ascii_digit, ascii_letter from "@std/internal/text/ascii.ms"
+
 /*
 Parses `.env` text into a map in file order, without touching the process environment.
 Use it to layer settings: read the file, then let real variables win, `values.add(name, value)`.
@@ -125,9 +127,7 @@ fn valid_name(name &String) Bool {
 }
 
 fn name_scalar(code, position Int) Bool {
-	letter := (code >= 97 and code <= 122) or (code >= 65 and code <= 90)
-	digit := code >= 48 and code <= 57
-	return letter or code == 95 or (digit and position > 0)
+	return ascii_letter(code) or code == 95 or (ascii_digit(code) and position > 0)
 }
 
 // The quote string a value opens with, or null for a bare value. The quote is one ASCII

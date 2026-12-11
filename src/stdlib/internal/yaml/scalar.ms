@@ -5,6 +5,7 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
+	ascii_digit from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 	Flow,
 	advance,
@@ -213,7 +214,7 @@ fn signed_digits(text &String) Bool {
 
 // Whether a first scalar can begin a number.
 fn number_start(first Int) Bool {
-	return first == 43 or first == 45 or first == 46 or (first >= 48 and first <= 57)
+	return first == 43 or first == 45 or first == 46 or ascii_digit(first)
 }
 
 // The `.inf` spellings, which take a sign, and the `.nan` spellings, which do not.

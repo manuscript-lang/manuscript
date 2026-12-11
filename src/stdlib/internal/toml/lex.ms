@@ -5,7 +5,7 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
-	ascii_hex from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_hex from "@std/internal/text/ascii.ms",
 )
 
 // Byte values the parser tests.
@@ -132,10 +132,7 @@ fn quote_char(quote Int) String {
 }
 
 export fn bare_key_byte(b Int) Bool {
-	return (
-		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
-		or b == 95 or b == 45
-	)
+	return ascii_alnum(b) or b == 95 or b == 45
 }
 
 // Whether a byte ends a bare value token.
