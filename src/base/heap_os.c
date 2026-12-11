@@ -5,6 +5,7 @@
 #include "base/heap_os.h"
 
 #include <stdatomic.h>
+#include <string.h>
 
 /* One bit per 8 MiB cell of a 57-bit address space (the widest user space any supported CPU gives), in two levels so
  * only the leaves that mappings reach cost memory: set while a mapping of at least a segment starts in the cell. A
@@ -57,41 +58,27 @@ bool ms_heap_owns(const void *block) {
 #ifdef _WIN32
 #include <windows.h>
 
-/* DIAGNOSTIC (temporary): why the last mapping failed. */
-_Atomic unsigned long ms_heap_diag_step, ms_heap_diag_error, ms_heap_diag_reserve;
-#define DIAG(step, reserve_value)                                        \
-  do {                                                                   \
-    atomic_store(&ms_heap_diag_step, (step));                            \
-    atomic_store(&ms_heap_diag_error, GetLastError());                   \
-    atomic_store(&ms_heap_diag_reserve, (unsigned long)(reserve_value)); \
-  } while (0)
+/* One reservation, never freed and taken again. Windows cannot free the unaligned head of a reservation, and
+ * reserving at an address found by probing races with every other thread that probes (they all find the same hole;
+ * measured: sixteen lost rounds in a row under the heap's own stress test, and a NULL from ms_heap_alloc). So the
+ * span is reserved once, the base is rounded up inside it, and a committed page just before the base keeps the
+ * span's start for the release. The slack is address space only. */
+enum { SPAN_TAG = 4096 };
 
 void *ms_heap_os_map(size_t reserve, size_t commit) {
-  if (reserve > SIZE_MAX - MS_HEAP_SEGMENT_SIZE) return NULL;
-  for (int attempt = 0; attempt < 16; attempt++) {
-    uint8_t *probe = VirtualAlloc(NULL, reserve + MS_HEAP_SEGMENT_SIZE, MEM_RESERVE, PAGE_NOACCESS);
-    if (probe == NULL) {
-      DIAG(1, reserve);
-      return NULL;
-    }
-    uint8_t *aligned =
-        (uint8_t *)(((uintptr_t)probe + MS_HEAP_SEGMENT_SIZE - 1) & ~(uintptr_t)(MS_HEAP_SEGMENT_SIZE - 1));
-    VirtualFree(probe, 0, MEM_RELEASE);
-    uint8_t *got = VirtualAlloc(aligned, reserve, MEM_RESERVE, PAGE_NOACCESS); /* another thread may have taken it */
-    if (got == NULL) continue;
-    if (VirtualAlloc(got, commit, MEM_COMMIT, PAGE_READWRITE) == NULL) {
-      DIAG(2, commit);
-      VirtualFree(got, 0, MEM_RELEASE);
-      return NULL;
-    }
-    if (!cell_mark(got, reserve, true)) {
-      VirtualFree(got, 0, MEM_RELEASE);
-      return NULL;
-    }
-    return got;
+  if (reserve > SIZE_MAX - MS_HEAP_SEGMENT_SIZE - SPAN_TAG) return NULL;
+  uint8_t *span = VirtualAlloc(NULL, reserve + MS_HEAP_SEGMENT_SIZE + SPAN_TAG, MEM_RESERVE, PAGE_NOACCESS);
+  if (span == NULL) return NULL;
+  uint8_t *base =
+      (uint8_t *)(((uintptr_t)span + SPAN_TAG + MS_HEAP_SEGMENT_SIZE - 1) & ~(uintptr_t)(MS_HEAP_SEGMENT_SIZE - 1));
+  uint8_t *tag = base - SPAN_TAG;
+  if (VirtualAlloc(tag, SPAN_TAG, MEM_COMMIT, PAGE_READWRITE) == NULL ||
+      VirtualAlloc(base, commit, MEM_COMMIT, PAGE_READWRITE) == NULL || !cell_mark(base, reserve, true)) {
+    VirtualFree(span, 0, MEM_RELEASE);
+    return NULL;
   }
-  DIAG(3, reserve);
-  return NULL;
+  memcpy(tag, &span, sizeof span);
+  return base;
 }
 
 static void *ms_heap_os_raw_map(size_t bytes) {
@@ -102,15 +89,13 @@ static void ms_heap_os_raw_unmap(void *base, size_t bytes) {
   VirtualFree(base, 0, MEM_RELEASE);
 }
 
-bool ms_heap_os_commit(void *base, size_t size) {
-  if (VirtualAlloc(base, size, MEM_COMMIT, PAGE_READWRITE) != NULL) return true;
-  DIAG(4, size);
-  return false;
-}
+bool ms_heap_os_commit(void *base, size_t size) { return VirtualAlloc(base, size, MEM_COMMIT, PAGE_READWRITE) != NULL; }
 void ms_heap_os_decommit(void *base, size_t size) { VirtualFree(base, size, MEM_DECOMMIT); }
 void ms_heap_os_unmap(void *base, size_t reserve) {
   cell_mark(base, reserve, false);
-  VirtualFree(base, 0, MEM_RELEASE);
+  void *span;
+  memcpy(&span, (uint8_t *)base - SPAN_TAG, sizeof span);
+  VirtualFree(span, 0, MEM_RELEASE);
 }
 void *ms_heap_os_grow(void *base, size_t old_reserve, size_t new_reserve) {
   (void)base;

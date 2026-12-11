@@ -2,6 +2,7 @@
  * and blocks that outlive their thread. */
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "base/heap.h"
@@ -161,14 +162,10 @@ static size_t random_size(uint64_t *state) {
 static uint8_t *make(size_t size) {
   const size_t total = size + sizeof(size_t);
   uint8_t *block = ms_heap_alloc(total);
-#ifdef _WIN32
-  if (block == NULL) {
-    extern _Atomic unsigned long ms_heap_diag_step, ms_heap_diag_error, ms_heap_diag_reserve;
-    (void)fprintf(stderr, "heap_unit: allocation of %zu failed: step %lu, error %lu, size %lu\n", total,
-                  (unsigned long)atomic_load(&ms_heap_diag_step), (unsigned long)atomic_load(&ms_heap_diag_error),
-                  (unsigned long)atomic_load(&ms_heap_diag_reserve));
+  if (block == NULL) { /* the heap must not fail under this load: report it instead of crashing on the write */
+    (void)fprintf(stderr, "heap_unit: ms_heap_alloc(%zu) returned NULL\n", total);
+    exit(1);
   }
-#endif
   memcpy(block, &size, sizeof size);
   memset(block + sizeof size, (int)(size & 0xFF), size);
   return block;
