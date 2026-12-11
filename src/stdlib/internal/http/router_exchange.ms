@@ -14,15 +14,14 @@ import (
 	read_body from "@std/net/http.ms",
 	WebSocket from "@std/net/websocket.ms",
 
-	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
 	msrt_pipe_new,
 	msrt_pipe_read,
 	msrt_pipe_write,
 	msrt_promise_drop,
 	msrt_promise_take,
-	msrt_promise_wait,
-	pipe_close_reader,
-	pipe_close_writer from "@std/internal/runtime/promises.ms",
+	msrt_promise_wait from "@std/internal/abi/runtime.ms",
+	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
+	pipe_close_reader, pipe_close_writer from "@std/internal/runtime/promises.ms",
 )
 
 // The value of a slot while one holder works on it; it returns to the slot when the

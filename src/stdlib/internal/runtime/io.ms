@@ -2,13 +2,15 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CInt from "@std/c.ms",
 
-	MsBuf from "@std/internal/abi.ms",
+	ms_host_fail, msstd_process_environment_map from "@std/internal/abi/process.ms",
+	ms_host_tty_bits,
+	ms_stdout_flush,
+	ms_sys_fs_redirect_null,
+	ms_terminal_read_bytes from "@std/internal/abi/runtime.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
-	msstd_process_environment_is_set,
-	msstd_process_environment_map from "@std/internal/process/env.ms",
-	ms_host_fail, msstd_system_os from "@std/internal/process/system.ms",
+	msstd_process_environment_is_set from "@std/internal/process/env.ms",
+	msstd_system_os from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -26,16 +28,9 @@ export type NativeTerminalSize {
 	columns, rows UInt
 }
 
-// Which of standard input, output and error are terminals: bit 0, 1 and 2.
-extern fn ms_host_tty_bits() Int
-
 fn msstd_terminal_tty_bits() Int {
 	return ms_host_tty_bits()
 }
-
-extern fn ms_stdout_flush() Void
-
-extern fn ms_sys_fs_redirect_null(which CInt) CInt
 
 export fn msstd_io_redirect_null(which Int) Void! {
 	if which < 0 or which >= 3 {
@@ -49,10 +44,6 @@ export fn msstd_io_redirect_null(which Int) Void! {
 		ms_host_fail(code.to_int(), "redirect", "standard stream")?
 	}
 }
-
-export extern fn msstd_io_stdout_status(flush Bool) Void!
-
-export extern fn msstd_terminal_raw_mode() NativeRawTerminal!
 
 // The value of environment variable `name`, looked up case-insensitively on Windows;
 // null when it is unset.
@@ -107,16 +98,6 @@ export fn msstd_terminal_capabilities() NativeTerminalCapabilities {
 	)
 }
 
-export extern fn msstd_terminal_size() NativeTerminalSize!
-
-export extern fn msstd_terminal_raw_terminal_close(handle NativeRawTerminal) Void
-
-export extern fn msstd_terminal_raw_terminal_share(
-	handle NativeRawTerminal
-) NativeRawTerminal
-
-extern fn ms_terminal_read_bytes(handle NativeRawTerminal, quick Bool) MsBuf?!
-
 // The next bytes typed on the terminal, null when a quick read found none.
 export fn msstd_terminal_raw_terminal_read_bytes(
 	handle &NativeRawTerminal, quick Bool
@@ -126,15 +107,3 @@ export fn msstd_terminal_raw_terminal_read_bytes(
 
 	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
 }
-
-export extern fn msstd_terminal_raw_terminal_set_restore(
-	handle NativeRawTerminal, text String
-) Void
-
-export extern fn msstd_terminal_raw_terminal_size(
-	handle NativeRawTerminal
-) NativeTerminalSize!
-
-export extern fn msstd_terminal_raw_terminal_write(
-	handle NativeRawTerminal, text String
-) Void!

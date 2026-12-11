@@ -11,7 +11,7 @@ import (
 	msrt_group_poll,
 	msrt_promise_drop,
 	msrt_promise_sleep,
-	msrt_promise_wait_any from "@std/internal/runtime/promises.ms",
+	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
 )
 
 // A fault the promise runtime raises returns through the frames of the work: the waiter

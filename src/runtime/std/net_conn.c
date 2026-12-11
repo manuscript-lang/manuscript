@@ -118,9 +118,6 @@ static Sock sock_of(const MsNetCore *c) { return (Sock)c->sock; }
 #define IN_PROGRESS (-EINPROGRESS)
 #endif
 static bool pending(int64_t code) { return code == UV_EAGAIN || code == IN_PROGRESS; }
-static void append_bytes(MsBytes *out, const uint8_t *data, size_t count) {
-  __builtin_memcpy(ms_list_extend(out, 1, count), data, count);
-}
 static bool unix_address(MsSpan path, struct sockaddr_storage *out, socklen_t *len) {
   struct sockaddr_un *un = (struct sockaddr_un *)(void *)out;
   if (path.len == 0 || path.len >= sizeof un->sun_path || ms_span_has_byte(path, 0)) return false;
@@ -296,11 +293,12 @@ static int net_read_into(MsNetCore *c, uint8_t *dst, size_t cap, int64_t timeout
     if (waited != 0) return ms_net_core_leave(c, waited);
   }
 }
-/* The server's own buffer: read into the scratch, then append. */
+/* The server's own buffer: reads land directly in its spare room, no staging copy. */
 static int net_read(MsNetCore *c, size_t capacity, int64_t timeout_ns, MsBytes *out) {
   size_t got = 0;
-  const int r = net_read_into(c, scratch, capacity < sizeof scratch ? capacity : sizeof scratch, timeout_ns, &got);
-  if (got > 0) append_bytes(out, scratch, got);
+  ms_list_reserve(out, 1, capacity);
+  const int r = net_read_into(c, out->ptr + out->len, capacity, timeout_ns, &got);
+  out->len += got;
   return r;
 }
 /* Reads on behalf of a task parked reading this socket, which then returns closed: the HTTP server moves an idle

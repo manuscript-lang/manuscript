@@ -5,11 +5,10 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration from "@std/time.ms",
 
-	NativeServing,
-	ServeConn,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_handshake,
-	msstd_serve_rt_new from "@std/internal/http/http.ms",
+	msstd_serve_rt_new from "@std/internal/abi/net.ms",
+	NativeServing, ServeConn from "@std/internal/http/http.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
 	CONN_HAS_TLS,

@@ -1,6 +1,6 @@
 // ms: allow_effect ffi
 
-import ms_host_fail from "@std/internal/process/system.ms"
+import ms_host_fail from "@std/internal/abi/process.ms"
 
 // Windows has no user, group or supplementary-group ids: reading an identity gives
 // nothing and changing one reports "not supported", as libuv names it.

@@ -1,0 +1,182 @@
+/* runtime/std/os.c: the small POSIX and libc queries of the standard library (wall clock, identity, groups, environment
+ * text, symlink targets, whole-file reads, float parsing). The standard library calls these `ms_os_*` natives and never
+ * a libc function. Results land in the caller's final `Bytes`/`List` with no staging copy. */
+#ifndef __APPLE__
+#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE 1
+#endif
+#include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <uv.h>
+#ifndef _WIN32
+#include <grp.h>
+#include <unistd.h>
+#endif
+#include "abi/abi.h"
+#include "abi/status.h"
+#include "base/alloc.h"
+#include "base/bytes.h"
+#include "base/list.h"
+#include "base/string.h"
+#include "runtime/std/fail.h"
+
+enum { ENV_START = 256, READ_CHUNK = 65536 };
+
+void ms_os_wall_clock(int64_t *sec, int64_t *nsec) {
+  uv_timespec64_t ts = {0, 0};
+  (void)uv_clock_gettime(UV_CLOCK_REALTIME, &ts);
+  *sec = ts.tv_sec;
+  *nsec = ts.tv_nsec;
+}
+
+/* A NUL-terminated copy of `text`; free it with ms_free. */
+static char *c_text(const MsString *text) {
+  const MsSpan s = ms_string_span(text);
+  char *copy = ms_alloc(s.len + 1);
+  if (s.len > 0) memcpy(copy, s.ptr, s.len);
+  copy[s.len] = '\0';
+  return copy;
+}
+
+/* The value of environment variable `name` as raw bytes; a missing variable is a failure. */
+uint8_t ms_os_env_bytes(const MsString *name, MsBytes *out, MsErr *err) {
+  char *key = c_text(name);
+  size_t size = ENV_START;
+  char *buffer = ms_alloc(size);
+  int rc = uv_os_getenv(key, buffer, &size);
+  if (rc == UV_ENOBUFS) {
+    ms_free(buffer);
+    buffer = ms_alloc(size);
+    rc = uv_os_getenv(key, buffer, &size);
+  }
+  ms_free(key);
+  if (rc == 0) *out = ms_bytes_from_span(ms_span_of((const uint8_t *)buffer, size));
+  ms_free(buffer);
+  return ms_fail_uv_finish(rc, "getenv", ms_string_span(name), err);
+}
+
+/* The target of the symlink at `path`, as raw bytes. */
+uint8_t ms_os_readlink(const MsString *path, MsBytes *out, MsErr *err) {
+  char *text = c_text(path);
+  uv_fs_t req;
+  const int rc = uv_fs_readlink(NULL, &req, text, NULL);
+  ms_free(text);
+  if (rc == 0) {
+    const char *target = (const char *)req.ptr;
+    *out = ms_bytes_from_span(ms_span_of((const uint8_t *)target, strlen(target)));
+  }
+  uv_fs_req_cleanup(&req);
+  return ms_fail_uv_finish(rc, "readlink", ms_string_span(path), err);
+}
+
+/* The whole file at `path`, read straight into the result's own buffer. */
+uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
+  char *text = c_text(path);
+  uv_fs_t req;
+  const int fd = uv_fs_open(NULL, &req, text, UV_FS_O_RDONLY, 0, NULL);
+  ms_free(text);
+  uv_fs_req_cleanup(&req);
+  if (fd < 0) return ms_fail_uv_finish(fd, "open", ms_string_span(path), err);
+  MsBytes bytes = {0};
+  int rc = 0;
+  for (;;) {
+    ms_list_reserve(&bytes, 1, READ_CHUNK);
+    uv_buf_t buf = uv_buf_init((char *)bytes.ptr + bytes.len, READ_CHUNK);
+    const int n = uv_fs_read(NULL, &req, fd, &buf, 1, -1, NULL);
+    uv_fs_req_cleanup(&req);
+    if (n < 0) rc = n;
+    if (n <= 0) break;
+    bytes.len += (size_t)n;
+  }
+  uv_fs_close(NULL, &req, fd, NULL);
+  uv_fs_req_cleanup(&req);
+  if (rc == 0)
+    *out = bytes;
+  else
+    ms_bytes_free(&bytes);
+  return ms_fail_uv_finish(rc, "read", ms_string_span(path), err);
+}
+
+/* `text` (already checked to be a JSON number) as a double or float. */
+double ms_os_parse_f64(const MsString *text) {
+  char *copy = c_text(text);
+  const double v = strtod(copy, NULL);
+  ms_free(copy);
+  return v;
+}
+float ms_os_parse_f32(const MsString *text) {
+  char *copy = c_text(text);
+  const float v = strtof(copy, NULL);
+  ms_free(copy);
+  return v;
+}
+
+/* ---- identity and groups (POSIX; Windows has none) ---- */
+/* The user id (0), group id (1), effective user id (2) or effective group id (3); -1 where the host has none. */
+int64_t ms_os_identity(int64_t which) {
+#ifdef _WIN32
+  (void)which;
+  return -1;
+#else
+  if (which == 0) return (int64_t)getuid();
+  if (which == 1) return (int64_t)getgid();
+  if (which == 2) return (int64_t)geteuid();
+  return (int64_t)getegid();
+#endif
+}
+
+uint8_t ms_os_set_identity(int64_t which, uint32_t id, MsErr *err) {
+#ifdef _WIN32
+  (void)which;
+  (void)id;
+  return ms_fail_uv_finish(UV_ENOTSUP, "set identity", ms_span_of(NULL, 0), err);
+#else
+  int rc = 0;
+  if (which == 0)
+    rc = setuid(id);
+  else if (which == 1)
+    rc = setgid(id);
+  else if (which == 2)
+    rc = seteuid(id);
+  else
+    rc = setegid(id);
+  return ms_fail_uv_finish(rc == 0 ? 0 : -errno, "set identity", ms_span_of(NULL, 0), err);
+#endif
+}
+
+uint8_t ms_os_groups(MsList *out, MsErr *err) {
+#ifdef _WIN32
+  (void)out;
+  return ms_fail_uv_finish(UV_ENOTSUP, "getgroups", ms_span_of(NULL, 0), err);
+#else
+  const int total = getgroups(0, NULL);
+  if (total < 0) return ms_fail_uv_finish(-errno, "getgroups", ms_span_of(NULL, 0), err);
+  if (total == 0) return ms_fail_uv_finish(0, "getgroups", ms_span_of(NULL, 0), err);
+  gid_t *ids = ms_alloc((size_t)total * sizeof *ids);
+  const int got = getgroups(total, ids);
+  if (got < 0) {
+    ms_free(ids);
+    return ms_fail_uv_finish(-errno, "getgroups", ms_span_of(NULL, 0), err);
+  }
+  uint64_t *dst = ms_list_extend(out, sizeof(uint64_t), (size_t)got);
+  for (int i = 0; i < got; i++) dst[i] = ids[i];
+  ms_free(ids);
+  return ms_fail_uv_finish(0, "getgroups", ms_span_of(NULL, 0), err);
+#endif
+}
+
+uint8_t ms_os_set_groups(const MsList *ids, MsErr *err) {
+#ifdef _WIN32
+  (void)ids;
+  return ms_fail_uv_finish(UV_ENOTSUP, "setgroups", ms_span_of(NULL, 0), err);
+#else
+  const uint64_t *src = (const uint64_t *)(const void *)ids->ptr;
+  gid_t *list = ms_alloc(ids->len * sizeof *list + 1);
+  for (size_t i = 0; i < ids->len; i++) list[i] = (gid_t)src[i];
+  const int rc = setgroups(ids->len, list);
+  ms_free(list);
+  return ms_fail_uv_finish(rc == 0 ? 0 : -errno, "setgroups", ms_span_of(NULL, 0), err);
+#endif
+}

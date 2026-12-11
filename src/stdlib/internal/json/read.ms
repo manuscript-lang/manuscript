@@ -5,6 +5,10 @@
 import (
 	ConstPtr, c_fn from "@std/c.ms",
 
+	msstd_json_read_ready,
+	msstd_json_read_register,
+	msstd_sh_read_str,
+	msstd_sh_set_err from "@std/internal/abi/data.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	Dec, decode_with from "@std/internal/json/decode.ms",
 	empty_doc, scan_into_doc from "@std/internal/json/doc.ms",
@@ -17,9 +21,6 @@ import (
 	STRING_MAX_LENGTH,
 	jr_desc_valid,
 	jr_zero,
-	msstd_json_read_ready,
-	msstd_json_read_register,
-	msstd_sh_set_err,
 	sh_cptr,
 	sh_i64,
 	sh_opt_ptr_field,
@@ -27,7 +28,6 @@ import (
 	sh_root,
 	sh_shape from "@std/internal/json/ffi.ms",
 	format_mismatch from "@std/internal/json/mismatch.ms",
-	msstd_sh_read_str from "@std/internal/json/shape.ms",
 	build_tree from "@std/internal/json/tree.ms",
 	I64_MAX from "@std/internal/runtime/count.ms",
 )

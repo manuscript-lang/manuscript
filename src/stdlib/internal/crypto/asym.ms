@@ -8,30 +8,19 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	PK_ECDSA, PK_RSA_PKCS1, PK_RSA_PSS from "@std/internal/abi.ms",
+	ms_ec_generate,
+	ms_ecdh,
+	ms_ed25519_public,
+	ms_ed25519_sign,
+	ms_ed25519_verify,
+	ms_pk_public_der,
+	ms_pk_sign,
+	ms_pk_verify,
+	ms_rsa_decrypt,
+	ms_rsa_encrypt,
+	ms_rsa_generate from "@std/internal/abi/crypto.ms",
 	alg_index, curve_index from "@std/internal/crypto/crypto.ms",
 )
-
-extern fn ms_rsa_generate(bits Int) Bytes!
-
-extern fn ms_ec_generate(curve Int) Bytes!
-
-extern fn ms_pk_public_der(private_key Bytes) Bytes!
-
-extern fn ms_pk_sign(scheme Int, private_key Bytes, alg Int, data Bytes) Bytes!
-
-extern fn ms_pk_verify(scheme Int, public_key Bytes, alg Int, data, sig Bytes) Bool
-
-extern fn ms_ed25519_sign(seed, data Bytes) Bytes!
-
-extern fn ms_ed25519_public(seed Bytes) Bytes!
-
-extern fn ms_ed25519_verify(key, data, sig Bytes) Bool
-
-extern fn ms_ecdh(private_key, peer_public_key Bytes) Bytes!
-
-extern fn ms_rsa_encrypt(public_key Bytes, alg Int, message Bytes) Bytes!
-
-extern fn ms_rsa_decrypt(private_key Bytes, alg Int, ciphertext Bytes) Bytes!
 
 export fn crypto_ecdsa_generate(curve Curve) Bytes! {
 	return ms_ec_generate(curve_index(curve))

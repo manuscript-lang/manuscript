@@ -1,0 +1,96 @@
+// ms: allow_effect ffi
+
+// Every native of the fs domain that Manuscript code calls: the one place these C
+// functions are declared.
+
+import (
+	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
+	FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
+	Timestamp from "@std/time.ms",
+
+	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi.ms",
+	NativeFile, NativeWatcher from "@std/internal/fs/fs.ms",
+)
+
+export extern fn msstd_io_close(file NativeFile) Void!
+
+export extern fn msstd_fs_file_clone(file NativeFile) FileHandle!
+
+export extern fn msstd_fs_file_clone_into(output, input NativeFile) Void!
+
+// Reads up to `cap` bytes into `dst` (a plain C ABI call: Manuscript allocated the
+// buffer and builds the
+// `Bytes`). `positioned` reads at `offset` instead of the stream position; `until_eof` ends the read with `null`
+// when no byte was read.
+export extern fn ms_io_read_into(
+	file NativeFile, offset Int, positioned, text, until_eof Bool, dst Ptr[UInt8],
+	cap UInt
+) UInt?!
+
+export extern fn msstd_io_write_bytes(file NativeFile, data Bytes) Void!
+
+export extern fn msstd_fs_file_pwrite(
+	file NativeFile, offset UInt, data Bytes, positioned Bool
+) Void!
+
+export extern fn ms_fs_file_read_whole(file NativeFile, max_bytes UInt?) MsBuf!
+
+export extern fn msstd_fs_file_stat_raw(file NativeFile) MsFsStatRaw!
+
+// Copies the file's name into `buf` and returns its length.
+export extern fn ms_fs_file_name_text(file NativeFile, buf Ptr[UInt8], cap UInt) UInt
+
+export extern fn msstd_fs_file_op(file NativeFile, op, a, b Int) Int!
+
+export extern fn msstd_fs_file_set_times(
+	file NativeFile, accessed, modified Timestamp
+) Void!
+
+export extern fn ms_fs_watch_next(watcher NativeWatcher) MsFsEvent?!
+
+export extern fn msstd_fs_watch_close(watcher NativeWatcher) Void
+
+export extern fn msstd_fs_watch_native(
+	path String, recursive Bool, max_events UInt?, overflow String
+) RawWatcher!
+
+// The text a path resolves to, written into `dst`: `which` is PATH_REALPATH or
+// PATH_READLINK.
+export extern fn ms_fs_path_into(path Bytes, which Int, dst Ptr[UInt8], cap UInt) UInt!
+
+export extern fn ms_fs_read_whole(path String, max_bytes UInt?) MsBuf!
+
+export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void!
+
+export extern fn msstd_fs_append_file(path String, data Bytes) Void!
+
+// The file-write pool: `take` true asks for room for `bytes` and returns whether it was
+// granted; false gives the room back.
+export extern fn msstd_fs_pool(take Bool, bytes Int) Bool
+
+export extern fn msstd_fs_open(path Bytes, mode_code Int, mode UInt) NativeFile!
+
+export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) MsFsStatRaw!
+
+export extern fn msstd_fs_exists(path String, follow Bool) Int!
+
+export extern fn msstd_fs_scandir_typed(path Bytes) List[MsFsDirEntry]!
+
+export extern fn msstd_fs_path_op(
+	op Int, path, other Bytes, a, b Int, follow Bool
+) Void!
+
+export extern fn msstd_fs_set_times(
+	path Bytes, accessed, modified Timestamp, follow Bool
+) Void!
+
+export extern fn msstd_fs_stat_filesystem(path String) FileSystemInfo!
+
+export extern fn msstd_fs_wait_tick(interval_ns Int) Void!
+
+// The temporary directory in `/` form, as the host spells it; empty when the host has
+// none.
+export extern fn ms_host_tmp_dir() Bytes
+
+export extern fn msstd_embed_bytes(encoded String) Bytes

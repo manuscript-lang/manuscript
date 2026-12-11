@@ -2,23 +2,18 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CLastError, ConstPtr, Ptr, list_ptr, pointer_to from "@std/c.ms",
+	Ptr, list_ptr, pointer_to from "@std/c.ms",
 	FileTime, GetSystemTimePreciseAsFileTime from "@std/c/win32.ms",
 	from_scalars from "@std/string.ms",
 	Timestamp from "@std/time.ms",
 
+	GetDynamicTimeZoneInformation,
+	GetEnvironmentVariableW,
+	SetLastError from "@std/internal/abi/time.ms",
 	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 )
-
-extern fn SetLastError(err_code UInt32) Void
-
-extern fn GetEnvironmentVariableW(
-	name ConstPtr[UInt16], buf Ptr[UInt16], size UInt32
-) CLastError[UInt32]
-
-extern fn GetDynamicTimeZoneInformation(out Ptr[UInt8]) UInt32
 
 // The scalar value of the UTF-16LE unit at `at` (below `limit`), joined with the unit
 // after it when they form a surrogate pair; U+FFFD for an unpaired surrogate.

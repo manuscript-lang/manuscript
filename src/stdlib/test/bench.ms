@@ -14,8 +14,8 @@ import (
 	fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
 
+	msstd_bench_sink from "@std/internal/abi/test.ms",
 	signed from "@std/internal/runtime/count.ms",
-	msstd_bench_sink from "@std/internal/test/test.ms",
 )
 
 /*

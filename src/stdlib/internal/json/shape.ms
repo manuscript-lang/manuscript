@@ -4,9 +4,9 @@
 // tables, optional and alternative layouts, map views and primitive slots.
 
 import (
-	Bytes from "@std/bytes.ms",
-	CChar, CInt, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
 
+	msstd_sh_add, msstd_sh_set_str from "@std/internal/abi/data.ms",
 	memcpy from "@std/internal/c/memory.ms",
 )
 
@@ -29,35 +29,6 @@ export SH_OBJECT := 17
 export SH_FLAG_TEXT_FORM := 4
 export SH_FLAG_JSON_FORM := 8
 export SH_FLAG_JSON_TREE := 16
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_add(base ConstPtr[Void], off Int) ConstPtr[Void]
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
-
-export extern fn msstd_sh_text_at(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void],
-	idx UInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	value ConstPtr[Void]
-) String
-
-export extern fn msstd_sh_object_text(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void],
-	idx UInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	value ConstPtr[Void],
-	found Ptr[CInt]
-) String
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_read_u8(p ConstPtr[Void]) UInt8 {

@@ -4,6 +4,7 @@ import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
+	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_process_available_memory,
 	msstd_process_constrained_memory,
 	msstd_process_elapsed,
@@ -21,7 +22,6 @@ import (
 	msstd_system_os,
 	msstd_system_os_release,
 	msstd_system_os_version,
-	msstd_system_user_info,
 	system_constants from "@std/internal/process/system.ms",
 )
 

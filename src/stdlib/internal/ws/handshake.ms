@@ -8,6 +8,7 @@ import (
 	base64_encode from "@std/data/encoding.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
+	ms_serve_realtime_seconds from "@std/internal/abi/net.ms",
 	sha1_digest from "@std/internal/crypto/crypto.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client_headers.ms",
@@ -17,7 +18,6 @@ import (
 	header_valid_name,
 	header_valid_text,
 	trim_blanks from "@std/internal/http/headers.ms",
-	ms_serve_realtime_seconds from "@std/internal/http/http.ms",
 	URL_HOST,
 	URL_PATH,
 	URL_PORT,

@@ -93,7 +93,7 @@ ms_library(ms_std_bignum runtime/std
 # @std/os/system, environment, child processes, signals, and process queries.
 ms_library(ms_std_process runtime/std
   SOURCES
-    system.c host.c process_memory.c proc.c
+    system.c host.c os.c process_memory.c proc.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
 # @std/fs and raw terminal natives.

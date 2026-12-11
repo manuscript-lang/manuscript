@@ -129,3 +129,7 @@ TO_DEC(uint64, msstd_decimal_from_uint)
 uint8_t msstd_decimal_parse(const MsString *text, MsDecimal *out) {
   return ms_decimal_parse(ms_string_span(text), out) ? MS_STATUS_OK : MS_STATUS_INVALID_INPUT;
 }
+/* The same parse into an erased slot of a decoded value (the JSON shape walker holds no typed Decimal). */
+uint8_t msstd_decimal_parse_slot(const MsString *text, void *slot) {
+  return msstd_decimal_parse(text, (MsDecimal *)slot);
+}

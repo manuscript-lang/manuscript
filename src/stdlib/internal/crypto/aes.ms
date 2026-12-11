@@ -4,13 +4,8 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	AES_CBC, AES_CTR from "@std/internal/abi.ms",
+	ms_aes_open, ms_aes_seal, ms_aes_stream from "@std/internal/abi/crypto.ms",
 )
-
-extern fn ms_aes_seal(key, nonce, data, aad Bytes) Bytes!
-
-extern fn ms_aes_open(key, nonce, data, aad Bytes) Bytes!
-
-extern fn ms_aes_stream(mode Int, decrypt Bool, key, iv, data Bytes) Bytes!
 
 export fn crypto_seal(key, nonce, data, aad &Bytes) Bytes! {
 	return ms_aes_seal(key, nonce, data, aad)

@@ -8,6 +8,7 @@
 //   - stream names: no exported type has a method named `next`, `receive`, `feed` or `write_bytes` outside the
 //     stream modules, because anything that yields values over time is a ReadStream or WriteStream;
 //   - adjacency: the methods of a type follow its declaration or another method of the same type;
+//   - boundary externs: an `extern fn` is declared only in the abi files (internal/abi.ms, internal/abi/);
 //   - internal externs: every `extern fn` in src/stdlib/internal is named by another standard-library file.
 // optional-defaults-allowed.txt and stream-names-allowed.txt list what predates a rule;
 // they only shrink.
@@ -475,6 +476,7 @@ fn internal_externs(sources, tests &Map[String, String]) List[String] {
 		path => path.starts_with("src/stdlib/internal/")
 	) {
 		for name in extern_names(sources[path].clone()) {
+			if compiler_bound(name.clone(), path.clone()) { continue }
 			if extern_used(name.clone(), path.clone(), sources, tests) { continue }
 
 			issues.append(
@@ -483,6 +485,41 @@ fn internal_externs(sources, tests &Map[String, String]) List[String] {
 		}
 	}
 
+	return issues
+}
+
+// Whether the compiler, not a source file, names the native: it binds the `msrt_`
+// natives to the built-in types' own methods, and writes the call to
+// `msstd_embed_bytes` into the programs it embeds files in.
+fn compiler_bound(name, path &String) Bool {
+	if name == "msstd_embed_bytes" { return true }
+	return name.starts_with("msrt_") and path.starts_with("src/stdlib/internal/abi/")
+}
+
+// Whether `path` may declare natives: the abi files, the C interop modules (`@std/c`,
+// the `c/` bindings and
+// `internal/c`).
+fn declares_natives(path &String) Bool {
+	if path == "src/stdlib/internal/abi.ms" or path == "src/stdlib/c.ms" { return true }
+	if path.starts_with("src/stdlib/internal/abi/") { return true }
+	if path.starts_with("src/stdlib/c/") or path.starts_with("src/stdlib/internal/c/") {
+		return true
+	}
+
+	return false
+}
+
+// Every native the standard library calls is declared in `internal/abi.ms` or
+// `internal/abi/`: the one list of what crosses the C boundary.
+fn boundary_externs(sources &Map[String, String]) List[String] {
+	var issues = List[String]()
+	for path in sources.keys().filter(path => not declares_natives(path)) {
+		for name in extern_names(sources[path].clone()) {
+			issues.append(
+				f"{path}: `extern fn {name}` is declared outside the abi files; move it to src/stdlib/internal/abi/ and import it"
+			)
+		}
+	}
 	return issues
 }
 
@@ -543,5 +580,6 @@ export fn stdlib_issues(files &List[String]) List[String] {
 		"has a stream-shaped name; return a ReadStream[T] or take a WriteStream[T] instead (see design/proposals/stream-redesign.md)",
 	))
 	issues.extend(internal_externs(sources, tests))
+	issues.extend(boundary_externs(sources))
 	return issues
 }

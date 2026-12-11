@@ -1,11 +1,6 @@
 // ms: allow_effect ffi
 
-// The monotonic clock: the same source the scheduler uses for its deadlines. A reading
-// is an unsigned count of nanoseconds from an arbitrary origin.
-extern fn ms_host_hrtime() UInt
-
-// The nanosecond count of the process start, on the same clock; 0 before it is set.
-extern fn msrt_start_nanos() Int
+import ms_host_hrtime, msrt_start_nanos from "@std/internal/abi/time.ms"
 
 // Nanoseconds on the monotonic clock; only differences mean anything.
 export fn monotonic_ns() UInt {

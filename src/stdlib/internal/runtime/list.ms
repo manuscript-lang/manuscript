@@ -7,6 +7,7 @@
 import (
 	Ptr from "@std/c.ms",
 
+	msrt_free, msrt_realloc from "@std/internal/abi/runtime.ms",
 	raw_at,
 	raw_index,
 	raw_put,
@@ -14,10 +15,6 @@ import (
 	raw_take,
 	raw_view from "@std/internal/runtime/raw.ms",
 )
-
-extern fn msrt_realloc(block Ptr[UInt8]?, bytes UInt) Ptr[UInt8]?
-
-extern fn msrt_free(block Ptr[UInt8]?) Void
 
 // Laid out as the runtime's list: the buffer, the number of values, the number of
 // slots. `cap` 0 means no buffer is owned; this type builds no views yet, so that is

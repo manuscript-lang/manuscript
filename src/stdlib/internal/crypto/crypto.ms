@@ -18,23 +18,15 @@ import (
 	HASH_SHA3_384,
 	HASH_SHA3_512,
 	HASH_SHA512 from "@std/internal/abi.ms",
+	ms_crypto_digest,
+	ms_crypto_equal,
+	ms_crypto_hasher_finish,
+	ms_crypto_hasher_new,
+	ms_crypto_hasher_update,
+	ms_crypto_hkdf,
+	ms_crypto_hmac,
+	ms_crypto_pbkdf2 from "@std/internal/abi/crypto.ms",
 )
-
-extern fn ms_crypto_digest(alg Int, data Bytes) Bytes!
-
-extern fn ms_crypto_hmac(alg Int, key, data Bytes) Bytes!
-
-extern fn ms_crypto_pbkdf2(alg Int, password, salt Bytes, iterations, length Int) Bytes!
-
-extern fn ms_crypto_hkdf(alg Int, secret, salt, info Bytes, length Int) Bytes!
-
-extern fn ms_crypto_equal(left, right Bytes) Bool
-
-extern fn ms_crypto_hasher_new(alg Int, key Bytes, hmac Bool) NativeHasher
-
-extern fn ms_crypto_hasher_update(hasher NativeHasher, data Bytes) Void
-
-extern fn ms_crypto_hasher_finish(hasher NativeHasher) Bytes
 
 export fn alg_index(alg HashAlgorithm) Int {
 	match alg {

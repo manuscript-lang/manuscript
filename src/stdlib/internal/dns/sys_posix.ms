@@ -3,9 +3,12 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	c_read_file from "@std/internal/c/bytes.ms",
+	ms_os_read_file from "@std/internal/abi.ms",
 )
 
 export fn dns_host_config_text() Bytes {
-	return c_read_file("/etc/resolv.conf")
+	raw := ms_os_read_file("/etc/resolv.conf")
+	if raw.is_error() { return Bytes() }
+
+	return raw.get()
 }

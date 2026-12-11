@@ -6,18 +6,10 @@ import (
 	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
 	max_int, min_int from "@std/math/math.ms",
 
+	ms_random_bytes, ms_random_u64 from "@std/internal/abi/crypto.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
-
-// The stamp `millis * 4096 + sequence` of the next version-7 UUID made at `millis`,
-// strictly greater than every earlier one. A new millisecond starts the sequence at
-// `seed` modulo 2048.
-export extern fn msstd_random_v7_next(millis, seed Int) Int
-
-extern fn ms_random_bytes(count Int) Bytes!
-
-extern fn ms_random_u64() Int!
 
 // The operating system's entropy: exactly `count` bytes, `count` from 0 through 16 MiB.
 // Internal callers (DNS ids, WebSocket keys, temporary names) that are not a program's

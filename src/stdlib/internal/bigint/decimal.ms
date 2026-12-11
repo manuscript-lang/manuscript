@@ -6,25 +6,19 @@ import (
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity from "@std/math/math.ms",
 
-	signed from "@std/internal/runtime/count.ms",
-	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
+	msstd_decimal_from_int,
+	msstd_decimal_make,
+	msstd_decimal_parts from "@std/internal/abi/crypto.ms",
 	BN_bn2lebinpad,
 	BN_lebin2bn,
 	BN_set_negative,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
-	msstd_bn_must from "@std/internal/runtime/math.ms",
+	msstd_bn_must from "@std/internal/abi/runtime.ms",
+	signed from "@std/internal/runtime/count.ms",
+	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
 )
-
-// Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.
-export extern fn msstd_decimal_parse(text String, var value &Decimal) UInt8
-
-export extern fn msstd_decimal_from_int(value Int) Decimal
-
-extern fn msstd_decimal_parts(value Decimal, var lo &UInt64, var hi, exp &Int) Void
-
-extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
 
 type Pair128 {
 	lo UInt64

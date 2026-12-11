@@ -1,25 +1,16 @@
 // ms: allow_effect ffi
 
 import (
-	Ptr from "@std/c.ms",
-
+	ms_arg_count,
+	ms_arg_text,
+	ms_host_chdir,
+	ms_host_cwd,
+	ms_host_env_is_set,
+	ms_host_set_env,
+	ms_host_unset_env from "@std/internal/abi/process.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
-
-extern fn ms_host_cwd() String!
-
-extern fn ms_host_chdir(path String) Void!
-
-extern fn ms_host_env_is_set(name String) Bool
-
-extern fn ms_host_set_env(name, value String) Void!
-
-extern fn ms_host_unset_env(name String) Void!
-
-extern fn ms_arg_count() UInt
-
-extern fn ms_arg_text(index UInt, dst Ptr[UInt8], cap UInt) UInt
 
 // The startup arguments from `first` on (0 includes the executable path), each a new
 // `String`.
@@ -49,8 +40,6 @@ export fn msrt_args() List[String] {
 export fn msrt_argv() List[String] {
 	return arguments_from(0)
 }
-
-export extern fn msstd_process_environment_map() Map[String, String]!
 
 export fn msstd_process_change_directory(path &String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {

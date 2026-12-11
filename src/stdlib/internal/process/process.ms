@@ -2,26 +2,34 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CSize, ConstPtr, Ptr, c_str, pointer_to from "@std/c.ms",
-	CommandOutput,
-	CpuUsage,
-	ProcessInfo,
-	ResourceUsage,
-	Stdio,
-	Subprocess from "@std/os/process.ms",
+	CInt, CSize, Ptr, c_str, pointer_to from "@std/c.ms",
+	CommandOutput, CpuUsage, ProcessInfo, Stdio, Subprocess from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
+	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	ms_host_error_is,
+	ms_host_executable,
+	ms_host_fail,
+	ms_host_pid,
+	ms_host_ppid,
+	ms_host_priority,
+	ms_host_set_priority,
+	ms_host_set_title,
+	ms_host_title,
+	ms_sys_process_user_groups,
+	msstd_process_command_run_raw,
+	msstd_process_command_spawn_raw,
+	msstd_process_environment_map,
+	msstd_process_replace_raw,
+	msstd_process_resource_usage,
+	msstd_process_subprocess_get from "@std/internal/abi/process.ms",
 	ms_free from "@std/internal/c/memory.ms",
-	msstd_fs_stat_raw from "@std/internal/fs/fs.ms",
-	msrt_argv, msstd_process_environment_map from "@std/internal/process/env.ms",
+	msrt_argv from "@std/internal/process/env.ms",
 	sys_groups,
 	sys_identity,
 	sys_set_groups,
 	sys_set_identity from "@std/internal/process/sys.ms",
-	ms_host_error_is,
-	ms_host_fail,
-	msstd_system_info,
-	msstd_system_os from "@std/internal/process/system.ms",
+	msstd_system_info, msstd_system_os from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -30,38 +38,6 @@ export extern type NativeSubprocess
 
 // The runtime handle behind a signal watcher.
 export extern type NativeSignals
-
-extern fn ms_host_priority(pid Int) Int!
-
-extern fn ms_host_set_priority(pid, priority Int) Void!
-
-extern fn ms_host_title() String!
-
-extern fn ms_host_set_title(title String) Void!
-
-extern fn ms_host_executable() String!
-
-extern fn ms_host_pid() Int
-
-extern fn ms_host_ppid() Int
-
-extern fn ms_sys_process_user_groups(
-	name ConstPtr[CChar], out Ptr[Ptr[UInt]?], count Ptr[CSize]
-) CInt
-
-extern fn msstd_process_command_run_raw(
-	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
-	cwd String?, has_env Bool, env_pairs List[String]
-) CommandOutput!
-
-extern fn msstd_process_command_spawn_raw(
-	program String, arguments List[String], stdin, stdout, stderr Stdio, cwd String?,
-	has_env Bool, env_pairs List[String]
-) Subprocess!
-
-extern fn msstd_process_replace_raw(
-	program String, arguments, env_pairs List[String]
-) Void!
 
 fn einval[T]() T! {
 	return error(invalid_input())
@@ -214,17 +190,8 @@ export fn msstd_process_subprocess_stream_id(handle &NativeSubprocess, which Int
 	return msstd_process_subprocess_get(handle, which)
 }
 
-// A property of the child: `which` is 0, 1 or 2 for a stream id (taken from the child,
-// so ask once), SUBPROCESS_PID, or SUBPROCESS_MAX_RESIDENT (0 until the child has
-// exited).
-extern fn msstd_process_subprocess_get(handle NativeSubprocess, which Int) Int
-
 export SUBPROCESS_PID Int := 3
 export SUBPROCESS_MAX_RESIDENT Int := 4
-
-export extern fn msstd_process_subprocess_wait(
-	handle NativeSubprocess, timeout Duration?
-) Int!
 
 export fn msstd_process_subprocess_max_resident(handle &NativeSubprocess) UInt {
 	return (
@@ -235,12 +202,6 @@ export fn msstd_process_subprocess_max_resident(handle &NativeSubprocess) UInt {
 export fn msstd_process_subprocess_pid(handle &NativeSubprocess) Int {
 	return msstd_process_subprocess_get(handle, SUBPROCESS_PID)
 }
-
-export extern fn msstd_process_subprocess_signal(
-	handle NativeSubprocess, signal Int
-) Void!
-
-export extern fn msstd_process_subprocess_close(handle NativeSubprocess) Void
 
 export fn msstd_process_cpu_usage() CpuUsage! {
 	usage := msstd_process_resource_usage()?
@@ -310,12 +271,6 @@ export fn msstd_process_initialize_groups(username &String, gid UInt) Void! {
 	return msstd_process_set_groups(groups)
 }
 
-export extern fn msstd_process_resource_usage() ResourceUsage!
-
-export extern fn msstd_process_send_signal(pid, signal Int) Void!
-
-export extern fn msstd_process_kill(pid, signal Int) Void!
-
 export fn msstd_process_set_groups(groups &List[UInt]) Void! {
 	for g in groups {
 		if g > 2147483647 { return einval() }
@@ -336,14 +291,6 @@ export fn msstd_process_set_title(title &String) Void! {
 export fn msstd_process_title() String! {
 	return ms_host_title()
 }
-
-export extern fn msstd_process_watch_signals(
-	signals List[Int], capacity Int?
-) NativeSignals!
-
-export extern fn msstd_process_signal_next(signals NativeSignals) Int!
-
-export extern fn msstd_process_signal_close(signals NativeSignals) Void
 
 export fn msstd_system_get_priority(pid Int) Int! {
 	if pid < 0 or pid > 2147483647 { return einval() }

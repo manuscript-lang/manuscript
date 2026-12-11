@@ -9,9 +9,9 @@ import (
 	JsonValue from "@std/data/json.ms",
 	ReadStream from "@std/io/io.ms",
 
+	msrt_promise_sleep from "@std/internal/abi/runtime.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
 	clamped, greater, lesser from "@std/internal/runtime/order.ms",
-	msrt_promise_sleep from "@std/internal/runtime/promises.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	LocalFields,
 	days_from_civil,

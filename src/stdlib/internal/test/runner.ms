@@ -5,15 +5,14 @@ import (
 	Placement, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	Instant, monotonic from "@std/time.ms",
 
-	msstd_process_environment_map from "@std/internal/process/env.ms",
+	msstd_process_environment_map from "@std/internal/abi/process.ms",
 	msrt_test_capture_current,
 	msrt_test_capture_free,
 	msrt_test_capture_new,
 	msrt_test_capture_set,
 	msrt_test_deadline,
-	msrt_test_record,
-	test_capture_fault,
-	test_capture_take from "@std/internal/test/test.ms",
+	msrt_test_record from "@std/internal/abi/test.ms",
+	test_capture_fault, test_capture_take from "@std/internal/test/test.ms",
 )
 
 /*

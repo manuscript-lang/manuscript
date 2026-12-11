@@ -1,29 +1,10 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-	CChar, CInt, CMemory, ConstPtr, Ptr, c_memory, c_str from "@std/c.ms",
+	Bytes from "@std/bytes.ms",
+	CMemory, ConstPtr, c_memory from "@std/c.ms",
 	panic from "@std/core.ms",
 )
-
-extern type CFile
-
-extern fn fopen(path, mode ConstPtr[CChar]) Ptr[CFile]?
-
-// ms: allow MSL143 fread fills memory of any C type
-extern fn fread(ptr Ptr[Void], size, nmemb UInt, stream Ptr[CFile]) UInt
-
-extern fn ferror(stream Ptr[CFile]) CInt
-
-extern fn fclose(stream Ptr[CFile]) CInt
-
-type CFileGuard {
-	file Ptr[CFile]
-}
-
-fn move CFileGuard.close() Void! {
-	void fclose(self.file)
-}
 
 // Copies `len` bytes starting at `src` into a fresh `Bytes` value.
 // ms: effect ffi
@@ -62,36 +43,6 @@ export fn scratch(count UInt) CMemory[UInt8] {
 	if memory := c_memory[UInt8](count) { return memory }
 
 	panic(f"scratch: out of memory for {count} bytes")
-}
-
-// The whole file at `path` read through C stdio, for system files read before the
-// runtime's own I/O is wanted. Empty when the file is missing or a read fails.
-export fn c_read_file(path &String) Bytes {
-	if name := c_str(path) {
-		if mode := c_str("rb") {
-			file := fopen(name.pointer(), mode.pointer())
-			if file != null { return read_stream(CFileGuard(file: file)) }
-		}
-	}
-
-	return Bytes()
-}
-
-fn read_stream(guard &CFileGuard) Bytes {
-	buf := scratch(4096)
-	var out = BytesBuilder()
-
-	while true {
-		got := fread(buf.pointer(), 1, buf.length(), guard.file)
-		if got > 0 {
-			out.append_bytes(msrt_bytes_from_ptr(buf.pointer().as_const(), got))
-		}
-		if got < buf.length() { break }
-	}
-
-	if ferror(guard.file).to_int() != 0 { return Bytes() }
-
-	return out.build()
 }
 
 // Whether the parse that moved `end` from `start` consumed exactly `len` bytes.
