@@ -6,8 +6,8 @@ import (
 	CertificateInfo from "@std/net/tls.ms",
 	Timestamp from "@std/time.ms",
 
-	MsCertInfo, MsDnEntry from "@std/internal/abi.ms",
 	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
+	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
 	auth_failed,
 	invalid_data,
 	invalid_input,

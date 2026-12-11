@@ -6,7 +6,6 @@ import (
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi.ms",
 	ms_host_tmp_dir,
 	msstd_fs_file_op,
 	msstd_fs_file_pwrite,
@@ -15,6 +14,7 @@ import (
 	msstd_fs_path_op,
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
 	LIMIT_UNBOUNDED,

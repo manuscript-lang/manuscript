@@ -4,8 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	RegexScratch from "@std/internal/abi.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
+	RegexScratch from "@std/internal/abi/types.ms",
 	borrow_guard,
 	budget_of,
 	engine_error,
