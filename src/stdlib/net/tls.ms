@@ -48,7 +48,7 @@ export type TlsInfo {
 // Client or server TLS settings, including roots, certificates, and ALPN protocols.
 export type TlsOptions {
 	// Host name a TLS client sends for server name indication and matches against the
-	// server certificate; it must be non-empty for `connect_tls_config`. HTTP and
+	// server certificate. HTTP and
 	// WebSocket clients take the name from the URL host and ignore this field, and
 	// servers do not use it.
 	server_name String = ""
