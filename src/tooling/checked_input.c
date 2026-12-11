@@ -1,6 +1,7 @@
 /* Owns checked_input.h. */
 #include "tooling/checked_input.h"
 #include "compiler/check/std_cache.h"
+#include "compiler/modcache/modcache.h"
 
 #include <stdio.h>
 
@@ -197,11 +198,13 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   const bool recover = extra != NULL && extra->recover;
   MsCache mod_cache;
   open_mod_cache(graph, checked->all_std || recover, &mod_cache);
+  MsModuleCache modules;
+  ms_modcache_open(&modules, &mod_cache);
   const MsCheckOptions check_options = {
       .lazy_std = !checked->all_std && !checked->eager_std,
       .all_std = checked->all_std,
       .cache = cache,
-      .mod_cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
+      .modules = mod_cache.mode != MS_CACHE_OFF ? &modules.store : NULL,
       .mod_keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
       .mod_any_stored = &checked->mod_any_stored,
   };

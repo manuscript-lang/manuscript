@@ -176,4 +176,14 @@ const MsConversion *ms_facts_conversion_of(const MsFacts *facts, MsNode node, Ms
 /* The closer of the binding site `node`, or NULL when its type is not closed at scope end. */
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node);
 
+/* Building the tables (check.c); the module cache rebuilds them when it restores a module. */
+void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t node_count);
+void ms_facts_add_call(MsFacts *facts, const MsCall *call);
+void ms_facts_add_conversion(MsFacts *facts, const MsConversion *conversion);
+void ms_facts_finish(MsFacts *facts);
+/* Rebuilds `call_at` for the calls as they stand (sorted, one per node). */
+void ms_facts_index_calls(MsFacts *facts);
+/* Marks in `conversion_bits` the conversions added since the last call (the list sorted by node). */
+void ms_facts_index_conversions(MsFacts *facts);
+
 #endif

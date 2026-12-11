@@ -1,5 +1,5 @@
 /* compiler/check/mod_cache.c: canonical module API hashing and `.msmod` cache orchestration. */
-#include "compiler/check/check_internal.h"
+#include "compiler/modcache/modcache.h"
 
 #include <stdio.h>
 
@@ -8,11 +8,11 @@
 #include "base/sha256.h"
 #include "base/sort.h"
 
-void ms_check_build_mod_id_scope(const MsCheckProgram *program, MsScope *out) {
+void ms_modcache_id_scope(const MsCheckProgram *program, MsScope *out) {
   for (uint32_t m = 0; m < program->modules.len; m++) ms_scope_put(out, program->modules.ptr[m].id, m);
 }
 
-bool ms_check_find_module_by_id(const MsCheckProgram *program, const MsScope *by_id, MsSpan id_span, uint32_t *out_module) {
+bool ms_modcache_find_module(const MsCheckProgram *program, const MsScope *by_id, MsSpan id_span, uint32_t *out_module) {
   MsName id = 0;
   if (!ms_names_find(program->names, id_span, &id)) return false;
   const uint32_t *found = ms_scope_get(by_id, id);
@@ -29,7 +29,7 @@ static int64_t compare_mod_id(uint8_t *env, const uint8_t *left, const uint8_t *
   return ms_span_compare(a.id, b.id);
 }
 
-void ms_check_hash_sorted_mods(MsSha256 *h, MsModIdItem *items, size_t n, const uint8_t (*hashes)[64]) {
+void ms_modcache_hash_sorted(MsSha256 *h, MsModIdItem *items, size_t n, const uint8_t (*hashes)[64]) {
   if (n > 1) ms_sort((uint8_t *)items, n, sizeof *items, compare_mod_id, NULL);
   ms_sha256_u32(h, (uint32_t)n);
   for (size_t i = 0; i < n; i++) {
@@ -38,7 +38,7 @@ void ms_check_hash_sorted_mods(MsSha256 *h, MsModIdItem *items, size_t n, const 
   }
 }
 
-void ms_check_cache_finish(MsCache *store, const char *label, uint32_t hits, uint32_t misses,
+void ms_modcache_finish(MsCache *store, const char *label, uint32_t hits, uint32_t misses,
                            const uint8_t (*keys)[32], const bool *eligible, uint32_t nuser, bool defer_prune,
                            MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now) {
   const bool stored = stored_now || (any_stored_out != NULL && *any_stored_out);
@@ -226,7 +226,7 @@ static void index_build(MsModIndex *idx, MsCheckProgram *program) {
   *idx = (MsModIndex){.module_count = (uint32_t)program->modules.len,
                       .method_count = (uint32_t)program->methods.len, .var_addr_len = program->types.rows.len};
   (void)ms_check_decl_symbol(program, 0, 0);
-  ms_check_build_mod_id_scope(program, &idx->mod_by_id);
+  ms_modcache_id_scope(program, &idx->mod_by_id);
   idx->fn_name = ms_names_intern(program->names, ms_span_of_text("fn"));
   const MsName inv_name = ms_names_intern(program->names, ms_span_of_text("<invalid>"));
   idx->invalid_ty = ms_ty_intern(&program->types, &(MsTyDesc){.name = inv_name, .id = inv_name, .kind = MS_TY_INVALID});
@@ -488,13 +488,13 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store)
   }
   MsSha256 prog_api;
   ms_sha256_init(&prog_api);
-  ms_check_hash_sorted_mods(&prog_api, order, program->user_modules, (const uint8_t (*)[64])glob_hashes);
+  ms_modcache_hash_sorted(&prog_api, order, program->user_modules, (const uint8_t (*)[64])glob_hashes);
   const size_t std_count = program->modules.len - program->user_modules;
   for (size_t i = 0; i < std_count; i++) {
     const uint32_t m = program->user_modules + (uint32_t)i;
     order[i] = (MsModIdItem){.module = m, .id = ms_names_span(program->names, program->modules.ptr[m].id)};
   }
-  ms_check_hash_sorted_mods(&prog_api, order, std_count, NULL);
+  ms_modcache_hash_sorted(&prog_api, order, std_count, NULL);
   uint8_t program_api_hash[MS_SHA256_HEX_LEN];
   ms_sha256_finish_hex(&prog_api, program_api_hash);
   ms_free(order); ms_free(glob_hashes);
@@ -527,7 +527,7 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store)
         stack[top++] = (uint32_t)t;
       }
     }
-    ms_check_hash_sorted_mods(&key_in, by_id, nclosure, (const uint8_t (*)[64])api_hashes);
+    ms_modcache_hash_sorted(&key_in, by_id, nclosure, (const uint8_t (*)[64])api_hashes);
     hash_effects(&key_in, info);
     hash_imports(&key_in, program, info, false);
     uint8_t full_hex[MS_SHA256_HEX_LEN];
@@ -570,9 +570,35 @@ void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module,
 
 void ms_mod_cache_end(MsModCache *mc, MsStrBuild *keep_keys_out, bool *any_stored_out) {
   if (mc->active) {
-    ms_check_cache_finish(mc->store, "mod", mc->hits, mc->misses, (const uint8_t (*)[32])mc->keys, mc->eligible,
+    ms_modcache_finish(mc->store, "mod", mc->hits, mc->misses, (const uint8_t (*)[32])mc->keys, mc->eligible,
                           mc->user_modules, true, keep_keys_out, any_stored_out, mc->misses > 0);
     index_free(&mc->index); ms_free(mc->keys); ms_free(mc->eligible);
   }
   *mc = (MsModCache){0};
+}
+
+/* ---- the MsModuleStore the checker is given ---- */
+
+static void store_begin(void *self, MsCheckProgram *program) {
+  MsModuleCache *mc = self;
+  ms_mod_cache_begin(&mc->state, program, mc->cache);
+}
+
+static bool store_try_load(void *self, MsCheckProgram *program, uint32_t module) {
+  return ms_mod_cache_try_load(&((MsModuleCache *)self)->state, program, module);
+}
+
+static void store_save(void *self, MsCheckProgram *program, uint32_t module, const MsCheckMarks *marks) {
+  ms_mod_cache_save(&((MsModuleCache *)self)->state, program, module, marks->bindings, marks->type_refs,
+                    marks->pending_bounds, marks->diagnostics, marks->ownership);
+}
+
+static void store_end(void *self, MsStrBuild *keep_keys, bool *any_stored) {
+  ms_mod_cache_end(&((MsModuleCache *)self)->state, keep_keys, any_stored);
+}
+
+void ms_modcache_open(MsModuleCache *out, MsCache *cache) {
+  *out = (MsModuleCache){.store = {.self = out, .begin = store_begin, .try_load = store_try_load, .save = store_save,
+                                   .end = store_end},
+                         .cache = cache};
 }

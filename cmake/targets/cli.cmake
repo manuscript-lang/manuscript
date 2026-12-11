@@ -1,6 +1,6 @@
 ms_library(ms_driver driver
   SOURCES install_layout.c cache_root.c cache_keys.c link_manifest.c objects.c units.c backend.c pipeline.c
-  LINK ms_base ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+  LINK ms_base ms_project ms_check ms_modcache ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
 
 ms_executable(ms cli
   SOURCES
