@@ -7,7 +7,6 @@ import (
 
 	h2_drop_cb from "@std/internal/http/h2.ms",
 	NativeServing,
-	ms_serve_int_to_ptr,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_handshake,
 	msstd_serve_rt_new from "@std/internal/http/http.ms",
@@ -104,7 +103,7 @@ export fn http_serving_new(
 		listener, config.max_requests or NO_LIMIT, config.max_body_bytes or NO_LIMIT,
 		config.max_response_bytes or NO_LIMIT,
 		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
-		duration_ns(config.grace, 0), tls_guard.ctx or ms_serve_int_to_ptr(0), handler,
+		duration_ns(config.grace, 0), tls_guard.ctx, handler,
 		c_fn(serve_conn_entry_cb), c_fn(h2_drop_cb)
 	)
 }

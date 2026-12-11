@@ -4,6 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CLong, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
+	Bio, EvpPkey, OpensslStack, Ssl, SslCipher, SslCtx, SslMethod, TlsCtx, X509, X509Store from "@std/internal/tls/openssl.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
@@ -18,86 +19,86 @@ import (
 SSL_VERIFY_PEER := 0x01
 SSL_VERIFY_FAIL_IF_NO_PEER_CERT := 0x02
 
-extern fn TLS_server_method() ConstPtr[Void]?
+extern fn TLS_server_method() ConstPtr[SslMethod]?
 
-extern fn TLS_client_method() ConstPtr[Void]?
+extern fn TLS_client_method() ConstPtr[SslMethod]?
 
-extern fn SSL_CTX_new(meth ConstPtr[Void]) Ptr[Void]?
+extern fn SSL_CTX_new(meth ConstPtr[SslMethod]) Ptr[SslCtx]?
 
-extern fn SSL_CTX_free(ctx Ptr[Void]?) Void
+extern fn SSL_CTX_free(ctx Ptr[SslCtx]?) Void
 
-extern fn SSL_CTX_get_cert_store(ctx Ptr[Void]) Ptr[Void]?
+extern fn SSL_CTX_get_cert_store(ctx Ptr[SslCtx]) Ptr[X509Store]?
 
-extern fn SSL_CTX_use_certificate(ctx, x Ptr[Void]) CInt
+extern fn SSL_CTX_use_certificate(ctx Ptr[SslCtx], x Ptr[X509]) CInt
 
-extern fn SSL_CTX_use_PrivateKey(ctx, pkey Ptr[Void]) CInt
+extern fn SSL_CTX_use_PrivateKey(ctx Ptr[SslCtx], pkey Ptr[EvpPkey]) CInt
 
-extern fn SSL_CTX_check_private_key(ctx ConstPtr[Void]) CInt
+extern fn SSL_CTX_check_private_key(ctx ConstPtr[SslCtx]) CInt
 
-extern fn SSL_CTX_set_verify(ctx Ptr[Void], mode CInt, cb Ptr[Void]?) Void
+extern fn SSL_CTX_set_verify(ctx Ptr[SslCtx], mode CInt, cb Ptr[UInt8]?) Void
 
-extern fn SSL_version(s ConstPtr[Void]) CInt
+extern fn SSL_version(s ConstPtr[Ssl]) CInt
 
-extern fn SSL_get_current_cipher(s ConstPtr[Void]) ConstPtr[Void]?
+extern fn SSL_get_current_cipher(s ConstPtr[Ssl]) ConstPtr[SslCipher]?
 
-extern fn SSL_CIPHER_get_protocol_id(c ConstPtr[Void]) UInt16
+extern fn SSL_CIPHER_get_protocol_id(c ConstPtr[SslCipher]) UInt16
 
 extern fn SSL_get0_alpn_selected(
-	s ConstPtr[Void], data Ptr[ConstPtr[UInt8]?], len Ptr[CUInt]
+	s ConstPtr[Ssl], data Ptr[ConstPtr[UInt8]?], len Ptr[CUInt]
 ) Void
 
-extern fn SSL_get1_peer_certificate(s ConstPtr[Void]) Ptr[Void]?
+extern fn SSL_get1_peer_certificate(s ConstPtr[Ssl]) Ptr[X509]?
 
-extern fn SSL_get_peer_cert_chain(s ConstPtr[Void]) ConstPtr[Void]?
+extern fn SSL_get_peer_cert_chain(s ConstPtr[Ssl]) ConstPtr[OpensslStack]?
 
-extern fn BIO_new_mem_buf(buf ConstPtr[Void]?, len CInt) Ptr[Void]?
+extern fn BIO_new_mem_buf(buf ConstPtr[UInt8], len CInt) Ptr[Bio]?
 
-extern fn BIO_free(a Ptr[Void]?) CInt
+extern fn BIO_free(a Ptr[Bio]?) CInt
 
-extern fn PEM_read_bio_X509(bp Ptr[Void], x, cb, u Ptr[Void]?) Ptr[Void]?
+extern fn PEM_read_bio_X509(bp Ptr[Bio], x, cb, u Ptr[UInt8]?) Ptr[X509]?
 
-extern fn PEM_read_bio_PrivateKey(bp Ptr[Void], x, cb, u Ptr[Void]?) Ptr[Void]?
+extern fn PEM_read_bio_PrivateKey(bp Ptr[Bio], x, cb, u Ptr[UInt8]?) Ptr[EvpPkey]?
 
-extern fn X509_free(a Ptr[Void]?) Void
+extern fn X509_free(a Ptr[X509]?) Void
 
-extern fn X509_dup(x Ptr[Void]) Ptr[Void]?
+extern fn X509_dup(x Ptr[X509]) Ptr[X509]?
 
-extern fn X509_cmp(a, b ConstPtr[Void]) CInt
+extern fn X509_cmp(a, b ConstPtr[X509]) CInt
 
-extern fn X509_STORE_add_cert(xs, x Ptr[Void]) CInt
+extern fn X509_STORE_add_cert(xs Ptr[X509Store], x Ptr[X509]) CInt
 
-extern fn EVP_PKEY_free(pkey Ptr[Void]?) Void
+extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
-extern fn OPENSSL_sk_num(st ConstPtr[Void]) CInt
+extern fn OPENSSL_sk_num(st ConstPtr[OpensslStack]) CInt
 
-extern fn OPENSSL_sk_value(st ConstPtr[Void], i CInt) Ptr[Void]?
+extern fn OPENSSL_sk_value(st ConstPtr[OpensslStack], i CInt) Ptr[X509]?
 
-extern fn i2d_X509(x Ptr[Void], out Ptr[Ptr[UInt8]?]?) CInt
+extern fn i2d_X509(x Ptr[X509], out Ptr[Ptr[UInt8]?]?) CInt
 
 extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
 extern fn ERR_clear_error() Void
 
-extern fn ms_net_tls_ctx_setup(ssl_ctx Ptr[Void], server UInt8) Void
+extern fn ms_net_tls_ctx_setup(ssl_ctx Ptr[SslCtx], server UInt8) Void
 
-extern fn SSL_CTX_ctrl(ctx Ptr[Void], cmd CInt, larg CLong, parg Ptr[Void]) CLong
+extern fn SSL_CTX_ctrl(ctx Ptr[SslCtx], cmd CInt, larg CLong, parg Ptr[X509]) CLong
 
 // OpenSSL's SSL_CTRL_EXTRA_CHAIN_CERT: SSL_CTX_add_extra_chain_cert is this macro.
 SSL_CTRL_EXTRA_CHAIN_CERT CInt := 14
 
-extern fn ms_net_tls_ctx_system_roots(ssl_ctx Ptr[Void]) CInt
+extern fn ms_net_tls_ctx_system_roots(ssl_ctx Ptr[SslCtx]) CInt
 
 extern fn ms_net_tls_ctx_wrap(
-	ssl_ctx Ptr[Void], has_alpn, server UInt8, alpn ConstPtr[UInt8]?, alpn_len UInt64
-) Ptr[Void]?
+	ssl_ctx Ptr[SslCtx], has_alpn, server UInt8, alpn ConstPtr[UInt8]?, alpn_len UInt64
+) Ptr[TlsCtx]?
 
-extern fn ms_net_tls_ctx_release(ctx Ptr[Void]?) Void
+extern fn ms_net_tls_ctx_release(ctx Ptr[TlsCtx]?) Void
 
-extern fn ms_net_ssl_verified(ssl ConstPtr[Void]) UInt8
+extern fn ms_net_ssl_verified(ssl ConstPtr[Ssl]) UInt8
 
-extern fn ms_net_conn_ssl(h NativeHandle) Ptr[Void]?
+extern fn ms_net_conn_ssl(h NativeHandle) Ptr[Ssl]?
 
-extern fn ms_net_listener_set_tls(listener NativeHandle, ctx Ptr[Void]?) Void
+extern fn ms_net_listener_set_tls(listener NativeHandle, ctx Ptr[TlsCtx]?) Void
 
 extern fn msstd_net_handle_close(handle NativeHandle) Void
 
@@ -107,7 +108,7 @@ fn usable_name(name &String) Bool {
 }
 
 type RawSslCtxGuard {
-	ctx Ptr[Void]?
+	ctx Ptr[SslCtx]?
 }
 
 fn move RawSslCtxGuard.close() Void! {
@@ -116,14 +117,14 @@ fn move RawSslCtxGuard.close() Void! {
 	if ctx != null { SSL_CTX_free(ctx) }
 }
 
-fn var RawSslCtxGuard.take() Ptr[Void]? {
+fn var RawSslCtxGuard.take() Ptr[SslCtx]? {
 	ctx := self.ctx
 	self.ctx = null
 	return ctx
 }
 
 export type TlsCtxGuard {
-	ctx Ptr[Void]?
+	ctx Ptr[TlsCtx]?
 }
 
 fn move TlsCtxGuard.close() Void! {
@@ -132,14 +133,14 @@ fn move TlsCtxGuard.close() Void! {
 	if ctx != null { ms_net_tls_ctx_release(ctx) }
 }
 
-fn var TlsCtxGuard.take() Ptr[Void]? {
+fn var TlsCtxGuard.take() Ptr[TlsCtx]? {
 	ctx := self.ctx
 	self.ctx = null
 	return ctx
 }
 
 type BioGuard {
-	bio Ptr[Void]?
+	bio Ptr[Bio]?
 }
 
 fn move BioGuard.close() Void! {
@@ -159,7 +160,7 @@ fn move TlsConnGuard.close() Void! {
 	}
 }
 
-fn bio_from_text(text &String) Ptr[Void]? {
+fn bio_from_text(text &String) Ptr[Bio]? {
 	raw := text.view_bytes()
 	n := raw.length()
 	if n == 0 or n > 0x7fffffff { return null }
@@ -167,7 +168,7 @@ fn bio_from_text(text &String) Ptr[Void]? {
 	return BIO_new_mem_buf(bytes_ptr(raw), to_cint(signed(n)))
 }
 
-fn add_pem_roots(ssl_ctx Ptr[Void], roots_pem &String) Bool {
+fn add_pem_roots(ssl_ctx Ptr[SslCtx], roots_pem &String) Bool {
 	store := SSL_CTX_get_cert_store(ssl_ctx)
 	if store == null { return false }
 
@@ -193,7 +194,7 @@ fn add_pem_roots(ssl_ctx Ptr[Void], roots_pem &String) Bool {
 
 // Adds each further certificate of `cert_bio` to the chain of `ssl_ctx`; false when one
 // cannot be added.
-fn add_chain_certs(ssl_ctx, cert_bio Ptr[Void]) Bool {
+fn add_chain_certs(ssl_ctx Ptr[SslCtx], cert_bio Ptr[Bio]) Bool {
 	while true {
 		extra := PEM_read_bio_X509(cert_bio, null, null, null)
 		if extra == null { return true }
@@ -210,7 +211,7 @@ fn add_chain_certs(ssl_ctx, cert_bio Ptr[Void]) Bool {
 }
 
 // Sets the private key read from `key_bio`, which must match the certificate.
-fn use_private_key(ssl_ctx, key_bio Ptr[Void]) Bool {
+fn use_private_key(ssl_ctx Ptr[SslCtx], key_bio Ptr[Bio]) Bool {
 	pkey := PEM_read_bio_PrivateKey(key_bio, null, null, null)
 
 	if pkey == null {
@@ -226,7 +227,7 @@ fn use_private_key(ssl_ctx, key_bio Ptr[Void]) Bool {
 	return key_ok
 }
 
-fn use_identity(ssl_ctx Ptr[Void], cert_pem, key_pem &String) Bool {
+fn use_identity(ssl_ctx Ptr[SslCtx], cert_pem, key_pem &String) Bool {
 	cert_bg := BioGuard(bio: bio_from_text(cert_pem))
 	key_bg := BioGuard(bio: bio_from_text(key_pem))
 	cert_bio := cert_bg.bio
@@ -267,7 +268,7 @@ fn encode_alpn(names &List[String]) Bytes? {
 }
 
 // Loads the trust roots: `options.roots_pem` when given, else the system roots.
-fn use_roots(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
+fn use_roots(ssl_ctx Ptr[SslCtx], options &TlsOptions) Bool {
 	if options.roots_pem.is_empty() {
 		return ms_net_tls_ctx_system_roots(ssl_ctx).to_int() == 1
 	}
@@ -276,7 +277,7 @@ fn use_roots(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
 
 // A server's certificate, and the roots it checks client certificates against when it
 // asks for them.
-fn configure_server(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
+fn configure_server(ssl_ctx Ptr[SslCtx], options &TlsOptions) Bool {
 	if not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem) {
 		return false
 	}
@@ -295,7 +296,7 @@ fn configure_server(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
 }
 
 // A client's optional certificate, and the roots it checks the server against.
-fn configure_client(ssl_ctx Ptr[Void], options &TlsOptions) Bool {
+fn configure_client(ssl_ctx Ptr[SslCtx], options &TlsOptions) Bool {
 	if (
 		not options.certificate_pem.is_empty()
 		and not use_identity(ssl_ctx, options.certificate_pem, options.private_key_pem)
@@ -316,12 +317,12 @@ fn flag_byte(on Bool) UInt8 {
 }
 
 // Applies the certificates, roots and verification for the side `server` selects.
-fn configure_ctx(ssl_ctx Ptr[Void], server Bool, options &TlsOptions) Bool {
+fn configure_ctx(ssl_ctx Ptr[SslCtx], server Bool, options &TlsOptions) Bool {
 	if server { return configure_server(ssl_ctx, options) }
 	return configure_client(ssl_ctx, options)
 }
 
-export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[Void]? {
+export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[TlsCtx]? {
 	if not server and options.require_client_certificate { return null }
 
 	meth := if server { TLS_server_method() } else { TLS_client_method() }
@@ -355,7 +356,7 @@ export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[Void]? {
 	)
 }
 
-fn cert_der(cert Ptr[Void]) Bytes? {
+fn cert_der(cert Ptr[X509]) Bytes? {
 	var der Ptr[UInt8]? = null
 	n := i2d_X509(cert, pointer_to(der)).to_int()
 	der_nn := der
@@ -370,7 +371,7 @@ fn cert_der(cert Ptr[Void]) Bytes? {
 	return out
 }
 
-fn tls_cipher_suite(cipher ConstPtr[Void]?) Int {
+fn tls_cipher_suite(cipher ConstPtr[SslCipher]?) Int {
 	if cipher == null { return 0 }
 	return SSL_CIPHER_get_protocol_id(cipher).to_int()
 }
@@ -381,13 +382,13 @@ fn tls_alpn(raw ConstPtr[UInt8]?, raw_len CUInt) String {
 }
 
 // Whether the first certificate of `chain` is `leaf`.
-fn chain_starts_with(chain ConstPtr[Void], leaf Ptr[Void]) Bool {
+fn chain_starts_with(chain ConstPtr[OpensslStack], leaf Ptr[X509]) Bool {
 	first := OPENSSL_sk_value(chain, 0) or leaf
 	return X509_cmp(first.as_const(), leaf.as_const()).to_int() == 0
 }
 
 // The DER of `leaf` as a list of one, or of none when there is no leaf.
-fn leaf_certificates(leaf Ptr[Void]?) List[Bytes] {
+fn leaf_certificates(leaf Ptr[X509]?) List[Bytes] {
 	var out List[Bytes] = []
 	if leaf == null { return out }
 
@@ -398,7 +399,7 @@ fn leaf_certificates(leaf Ptr[Void]?) List[Bytes] {
 
 // The DER certificates of the peer: its leaf unless the chain starts with it, then the
 // chain.
-fn peer_certificates(leaf Ptr[Void]?, chain ConstPtr[Void]?) List[Bytes] {
+fn peer_certificates(leaf Ptr[X509]?, chain ConstPtr[OpensslStack]?) List[Bytes] {
 	if chain == null { return leaf_certificates(leaf) }
 
 	chain_len := OPENSSL_sk_num(chain).to_int()

@@ -2,13 +2,15 @@
 
 import CInt, ConstPtr, Ptr, pointer_to from "@std/c.ms"
 
-extern fn d2i_X509(a Ptr[Void]?, pp Ptr[ConstPtr[UInt8]?], length Int64) Ptr[Void]?
+import X509, X509Store from "@std/internal/tls/openssl.ms"
 
-extern fn X509_free(a Ptr[Void]?) Void
+extern fn d2i_X509(a Ptr[X509]?, pp Ptr[ConstPtr[UInt8]?], length Int64) Ptr[X509]?
 
-extern fn X509_STORE_set_default_paths(xs Ptr[Void]) CInt
+extern fn X509_free(a Ptr[X509]?) Void
 
-export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
+extern fn X509_STORE_set_default_paths(xs Ptr[X509Store]) CInt
+
+export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[X509]? {
 	var p ConstPtr[UInt8]? = u8
 	cert := d2i_X509(null, pointer_to(p), len)
 	p_end := p
@@ -22,6 +24,6 @@ export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
 	return cert
 }
 
-export fn tls_trust_system(store Ptr[Void]) Void {
+export fn tls_trust_system(store Ptr[X509Store]) Void {
 	void X509_STORE_set_default_paths(store)
 }

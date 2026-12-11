@@ -2,13 +2,15 @@
 
 import CInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms"
 
-extern fn d2i_X509(a Ptr[Void]?, pp Ptr[ConstPtr[UInt8]?], length Int32) Ptr[Void]?
+import X509, X509Store from "@std/internal/tls/openssl.ms"
 
-extern fn X509_free(a Ptr[Void]?) Void
+extern fn d2i_X509(a Ptr[X509]?, pp Ptr[ConstPtr[UInt8]?], length Int32) Ptr[X509]?
 
-extern fn X509_STORE_load_store(xs Ptr[Void], store ConstPtr[UInt8]) CInt
+extern fn X509_free(a Ptr[X509]?) Void
 
-export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
+extern fn X509_STORE_load_store(xs Ptr[X509Store], store ConstPtr[UInt8]) CInt
+
+export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[X509]? {
 	n := len.to_int32()
 	if n == null { return null }
 
@@ -25,7 +27,7 @@ export fn tls_d2i_x509(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
 	return cert
 }
 
-export fn tls_trust_system(store Ptr[Void]) Void {
+export fn tls_trust_system(store Ptr[X509Store]) Void {
 	void X509_STORE_load_store(
 		store, bytes_ptr("org.openssl.winstore://\u{0000}".view_bytes())
 	)

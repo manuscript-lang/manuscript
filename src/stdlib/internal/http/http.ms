@@ -4,6 +4,7 @@ import (
 
 	text_from_c from "@std/internal/c/text.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
+	TlsCtx from "@std/internal/tls/openssl.ms",
 )
 
 export extern type NativeHttpClient
@@ -82,7 +83,7 @@ export extern fn msstd_serve_rt_new(
 	max_header UInt,
 	timeout_ns,
 	grace_ns Int,
-	tls_ctx Ptr[Void],
+	tls_ctx Ptr[TlsCtx]?,
 	move handler fn(Int) Int,
 	conn_entry,
 	h2_drop CFn[fn(Ptr[Void]) Void]
