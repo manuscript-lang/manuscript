@@ -28,8 +28,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/crypto/blake2.ms	V:blake2b	V:blake2s
 @std/crypto/chacha20poly1305.ms	V:chacha20	V:poly1305	V:chacha20poly1305_seal	V:chacha20poly1305_open
 @std/crypto/crypto.ms	V:constant_time_equal	V:constant_time_select	V:constant_time_less_or_equal	V:xor_bytes	V:open	V:public_key	V:seal	V:sign	V:verify	T:Curve	T:Hasher	V:digest	V:aes_ctr	V:aes_cbc_encrypt	V:aes_cbc_decrypt	V:ec_generate	V:public_key_der	V:ecdsa_sign	V:ecdsa_verify	V:ecdh_shared_secret	V:rsa_generate	V:rsa_sign	V:rsa_verify	V:rsa_sign_pss	V:rsa_verify_pss	V:rsa_encrypt	V:rsa_decrypt	T:HashAlgorithm
-@std/crypto/hash.ms	V:fnv1a32	V:fnv1_32	V:fnv1a64	V:fnv1_64	T:Crc64Polynomial	T:Crc64	V:crc64	T:MapHash	V:random_seed
-@std/data/checksum.ms	V:crc32	V:adler32	T:Crc32	T:Adler32
+@std/data/checksum.ms	V:crc32	V:adler32	T:Crc32	T:Adler32	V:fnv1a32	V:fnv1_32	V:fnv1a64	V:fnv1_64	T:Crc64Polynomial	T:Crc64	V:crc64	T:MapHash	V:random_seed
 @std/data/config.ms	V:parse_dotenv	V:parse_ini
 @std/data/csv.ms	T:CsvOptions	V:parse	V:each_cell	V:csv_rows	V:stringify	V:csv_writer
 @std/data/diff.ms	V:edit_distance	V:similarity_ratio	T:CloseMatchesOptions	V:close_matches	T:UnifiedDiffOptions	V:unified_diff

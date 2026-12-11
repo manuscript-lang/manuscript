@@ -29,8 +29,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/crypto/blake2.ms`: blake2b, blake2s
 - `@std/crypto/chacha20poly1305.ms`: chacha20, chacha20poly1305_open, chacha20poly1305_seal, poly1305
 - `@std/crypto/crypto.ms`: Curve, HashAlgorithm, Hasher, aes_cbc_decrypt, aes_cbc_encrypt, aes_ctr, constant_time_equal, constant_time_less_or_equal, constant_time_select, digest, ec_generate, ecdh_shared_secret, ecdsa_sign, ecdsa_verify, open, public_key, public_key_der, rsa_decrypt, rsa_encrypt, rsa_generate, rsa_sign, rsa_sign_pss, rsa_verify, rsa_verify_pss, seal, sign, verify, xor_bytes
-- `@std/crypto/hash.ms`: Crc64, Crc64Polynomial, MapHash, crc64, fnv1_32, fnv1_64, fnv1a32, fnv1a64, random_seed
-- `@std/data/checksum.ms`: Adler32, Crc32, adler32, crc32
+- `@std/data/checksum.ms`: Adler32, Crc32, Crc64, Crc64Polynomial, MapHash, adler32, crc32, crc64, fnv1_32, fnv1_64, fnv1a32, fnv1a64, random_seed
 - `@std/data/config.ms`: parse_dotenv, parse_ini
 - `@std/data/csv.ms`: CsvOptions, csv_rows, csv_writer, each_cell, parse, stringify
 - `@std/data/diff.ms`: CloseMatchesOptions, UnifiedDiffOptions, close_matches, edit_distance, similarity_ratio, unified_diff
