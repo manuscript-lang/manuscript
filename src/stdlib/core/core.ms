@@ -56,7 +56,7 @@ STATUS_ROWS := "1 EINVAL invalid input\n2 ERANGE value out of range\n3 EOVERFLOW
 
 // The `<kind> <words>` row of a status; an unknown status is an authentication failure.
 fn status_row(status Int) String {
-	return override_words(STATUS_ROWS, status) or "EAUTH authentication failed"
+	return row_after_number(STATUS_ROWS, status) or "EAUTH authentication failed"
 }
 
 // The kind of the `Error` a runtime status stands for (see the rows above).
@@ -89,13 +89,13 @@ fn msstd_status_error(status UInt8, err Ptr[NativeErr]) Error {
 	return status_error_text(words, kind, said)
 }
 
-// The words after `<number> ` in the row list `rows`, if any.
-fn override_words(overrides &String, number Int) String? {
-	if overrides.is_empty() { return null }
+// The text after `<number> ` in the first row of `rows` that starts with it, if any.
+fn row_after_number(rows &String, number Int) String? {
+	if rows.is_empty() { return null }
 
 	prefix := f"{number} "
 
-	for line in overrides.split("\n") {
+	for line in rows.split("\n") {
 		words := line.cut_prefix(prefix)
 		if words != null { return words.clone() }
 	}
