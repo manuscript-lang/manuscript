@@ -1,7 +1,7 @@
-/* cli/pipeline.c: see pipeline.h. */
+/* driver/pipeline.c: see pipeline.h. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,11 +15,11 @@
 #include "base/path.h"
 #include "base/process.h"
 #include "compiler/link/link.h"
-#include "cli/backend.h"
-#include "cli/cache_keys.h"
-#include "cli/clean_command.h"
-#include "cli/install_layout.h"
-#include "cli/link_manifest.h"
+#include "driver/backend.h"
+#include "driver/cache_keys.h"
+#include "driver/cache_root.h"
+#include "driver/install_layout.h"
+#include "driver/link_manifest.h"
 #include "compiler/emit/emit.h"
 #include "ms_runtime_paths.h"
 
@@ -92,7 +92,7 @@ static uint32_t wide_leaves(bool debug) {
 static bool poison_from_environment(void) { return env_number("MS_POISON_SLOTS", NULL); }
 
 /* `MS_UNITS=1` forces single-unit compilation; `MS_UNITS>=2` forces per-file CGUs even for small Release programs.
- * Unset (`units = 0`) gives a Debug program a unit per module (cli/units.c) and uses per-file CGUs for Release programs
+ * Unset (`units = 0`) gives a Debug program a unit per module (driver/units.c) and uses per-file CGUs for Release programs
  * above ~128 KiB of function IR. */
 enum { UNIT_BYTES = 64 << 10 };
 

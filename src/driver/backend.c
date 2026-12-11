@@ -1,15 +1,15 @@
-/* cli/backend.c: lowering, the MIR passes, the optimiser, CGU partitioning, and emission; cli/units.c builds a Debug
+/* driver/backend.c: lowering, the MIR passes, the optimiser, CGU partitioning, and emission; driver/units.c builds a Debug
  * program as a unit per module. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "cli/backend.h"
+#include "driver/backend.h"
 
 #include "base/alloc.h"
 #include "base/clock.h"
 #include "base/parallel.h"
 #include "base/env.h"
-#include "cli/cache_keys.h"
-#include "cli/units.h"
+#include "driver/cache_keys.h"
+#include "driver/units.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"

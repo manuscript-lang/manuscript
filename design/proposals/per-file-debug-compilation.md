@@ -43,7 +43,7 @@ Measured on `tools/ms1/cli/ms.toml` (285 modules, `ci` preset, 2-core Linux VM, 
    - `emit_hint_pure` (`emit.c:80`): return `false` immediately when `blocks.len == 0`.
    - `cl_module.c`: in per-file mode (`per_file = true`, `export_all = false`), emit `ML_EXPORT`/`entry` as `CL_EXPORT`, `ML_INTERNAL` functions and all `MirDataSym`s as `CL_LOCAL`, and `ML_IMPORT` (`blocks.len == 0`) as `CL_IMPORT`.
 
-4. **Per-file lowering, sound cache-before-lower keys, and race-free parallelism (`lower.h`, `lower_func.c`, `opt_pipeline.c`, `cli/backend.c`)**:
+4. **Per-file lowering, sound cache-before-lower keys, and race-free parallelism (`lower.h`, `lower_func.c`, `opt_pipeline.c`, `driver/backend.c`)**:
    - `ms_lower_file(program, module, is_entry, out_mir, error)`: seeds all non-generic, non-external, non-bodiless, non-deferred, non-empty-body functions and methods of `module` (plus `main.entry` if `is_entry`), then runs `lower_pending`.
    - Per-file `.o` cache key (computed *before* lowering; falls back to whole-program path if any module lacks `has_mod_key` or `has_own_key`, or for `tests`/`bench` in Stage 1):
      - `SHA-256("ms-file-obj-v1", mod_key[m], own_key[m], dep_generic_bodies[m], dep_ret_borrowed[m], compiler_id, cranelift_id, triple, is_entry, unchecked, count_ops, wide_leaves, poison_slots, opt_config)`.
@@ -61,7 +61,7 @@ Measured on `tools/ms1/cli/ms.toml` (285 modules, `ci` preset, 2-core Linux VM, 
 | `src/compiler/emit/emit.c`, `emit_containers.c`, `src/compiler/emit_cl/cl_module.c`, `cl_values.c`, `cl_emit.h` | guard `emit_hint_pure`, vtable `type_id` in `MOP_IfaceIs`, per-file `CL_EXPORT`/`CL_LOCAL`/`CL_IMPORT` | `ctest`, `conform` |
 | `src/compiler/lower/lower.h`, `lower_internal.h`, `lower_func.c`, `lower_conv.c` | `ms_lower_file`, `ms_lower_file_dep_hashes`, module-qualified `type_id` and external names | `ctest`, `conform`, `count-check` |
 | `src/compiler/own/own_cache.c`, `src/compiler/check/program.h` | save `own_key[32]` + `has_own_key` on `MsModuleInfo` | `cache_run` |
-| `src/cli/backend.c`, `cli/pipeline.c`, `cmake/CacheRun.cmake` | per-file Debug driver with cache-before-lower + `MS_CACHE=verify` + tests | `cache_run`, `MS_CACHE=verify`, `conform` |
+| `src/driver/backend.c`, `driver/pipeline.c`, `cmake/CacheRun.cmake` | per-file Debug driver with cache-before-lower + `MS_CACHE=verify` + tests | `cache_run`, `MS_CACHE=verify`, `conform` |
 
 ## Alternatives considered
 

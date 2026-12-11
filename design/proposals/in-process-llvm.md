@@ -34,7 +34,7 @@ Proposal, 2026-11-23, after the Debug pipeline change (#6542). Owner direction (
 | --- | --- | --- |
 | `src/base` | `dylib` | `base_dylib` unit test with a probe library |
 | `src/compiler/link` | `llvm_inproc`, `object.c` routing | conformance corpus with `MS_LLVM` set |
-| `src/cli/pipeline.c` | read `MS_LLVM` | same |
+| `src/driver/pipeline.c` | read `MS_LLVM` | same |
 | `toolchain/`, `.github/actions/toolchain` | lock, fetch script, env | CI on all platforms |
 
 ## Alternatives

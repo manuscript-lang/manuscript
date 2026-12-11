@@ -46,7 +46,7 @@ test "add then contains" (set BitSet, i UInt) {
 
 ## Detailed design (stage 1)
 
-- `ms_backend_faults` (`src/cli/backend.c`) lowers, prepares and optimizes like `--emit mir --opt`, then walks each non-glue function. A site is an instruction with `mir_op_has_fault_site` or a `MT_FAULT` terminator that still has a source line.
+- `ms_backend_faults` (`src/driver/backend.c`) lowers, prepares and optimizes like `--emit mir --opt`, then walks each non-glue function. A site is an instruction with `mir_op_has_fault_site` or a `MT_FAULT` terminator that still has a source line.
 - A division by a constant other than 0 (and -1 for signed) is skipped: the back end folds that check, so it is not a fault.
 - `--in <text>` keeps functions whose source path contains `<text>`. Output is `file:line: function: op not proved`, then one count line.
 - The optimizer drops functions `main` cannot reach, so a driver program must call the functions under study. Each site prints the file of its own instruction. The constant-divisor filter reads the divisor's single SSA definition. `ms check --faults` (reading exports, no driver) is the follow-up once the report is trusted.

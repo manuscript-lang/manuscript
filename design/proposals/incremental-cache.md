@@ -16,7 +16,7 @@
 ## Motivation
 
 - **Measured C-compiler baseline (`bench/perf/compile-time/results.md:19-30`, commit `9f09fd55`, 122k-line / 1,001-file project, 4 cores):** Cold Debug 5.94 s (Cranelift 2.9 s = 52%), Release 41.07 s (LLVM 33.8 s = 91%). Every one-line edit paid a full cold build.
-- **Verified self-hosted compiler scale (`9e94ea4b`):** `compiler/` is ~164k LOC across ~375 `.ms` files in 15 packages (`compiler/ms.toml`). Both C `ms` (`src/cli/pipeline.c`) and self-hosted `ms1` (`tools/ms1/cli/src/main.ms`) recompile every object from scratch on every `build`, `run`, `test`, and `bench`.
+- **Verified self-hosted compiler scale (`9e94ea4b`):** `compiler/` is ~164k LOC across ~375 `.ms` files in 15 packages (`compiler/ms.toml`). Both C `ms` (`src/driver/pipeline.c`) and self-hosted `ms1` (`tools/ms1/cli/src/main.ms`) recompile every object from scratch on every `build`, `run`, `test`, and `bench`.
 - **Verified LSP gap (`tools/ms1/lsp/src/analysis.ms:77-95`):** Every edit re-parses disk-loaded `@std/*` and re-checks the whole workspace.
 - **Non-goals:** Remote/distributed caches (content-addressed keys leave room later); caching parsed ASTs separately on disk; syntax/language changes; regressing Release `bench/perf/` speed.
 
@@ -87,7 +87,7 @@ Gated on measured warm-edit frontend cost after `#7826` and Stages 1–2. Every 
 
 ## Stages
 
-1. **C cache store + `ms clean` + `lld` `@args.rsp` + C `.o` cache (PR 1a):** `src/base/cache`, `ms clean`, response-file linking, `.o` cache wired into `src/cli/pipeline.c` (both LLVM and Cranelift). Gate: `ctest`, `lint`, `repo-check`, `conform`, `MS_CACHE=verify`.
+1. **C cache store + `ms clean` + `lld` `@args.rsp` + C `.o` cache (PR 1a):** `src/base/cache`, `ms clean`, response-file linking, `.o` cache wired into `src/driver/pipeline.c` (both LLVM and Cranelift). Gate: `ctest`, `lint`, `repo-check`, `conform`, `MS_CACHE=verify`.
 2. **C canonical symbols + per-file LLVM & Cranelift CGUs (PR 1b):** Stable content/path symbols in `mir_tables.c` & `mir_data.c`, self-contained per-file LLVM IR + unit-local `EmitDebug`/`MirTableInfo`, per-file Cranelift CGUs + `MsTableSet` ABI 4. Gate: 1-file edit hits unaffected `.o`s in Debug & Release; `MS_CACHE=verify` byte-identical; `bench/perf/` within 2%.
 3. **Manuscript compiler (`compiler/`) cache store + `ms clean` + `MS_BUILD_TIMES` + per-file multi-object `.o` cache (PR 2a/2b):** Matching `compiler/cache`, canonical symbols, sorted `boxing.ms`, main-thread preload + `threads="1"`, per-file LLVM/Cranelift CGUs, `@args.rsp`, `.o` cache across `build`/`run`/`test`/`bench`. Gate: `selfhost-check` no regressions, `MS_CACHE=verify` byte-identical, `ms2 == ms3`.
 4. **Binary `.msmod` frontend cache + LSP reuse (PR 3, gated on measurements + `#7826`):** Two-section `.msmod` with `input_hash`/`api_hash` (`may_park` + mono demand set) and LSP session cache. Gate: body edit skips downstream checking; `MS_CACHE=verify` byte-identical.

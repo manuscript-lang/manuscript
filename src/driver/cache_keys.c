@@ -1,8 +1,8 @@
-/* cli/cache_keys.c: see cache_keys.h. */
-#include "cli/cache_keys.h"
+/* driver/cache_keys.c: see cache_keys.h. */
+#include "driver/cache_keys.h"
 
 #include "base/alloc.h"
-#include "cli/key_hash.h"
+#include "driver/key_hash.h"
 
 static void hash_name(MsSha256 *ctx, const MsNames *names, MsName name) {
   hash_span(ctx, ms_names_span(names, name));

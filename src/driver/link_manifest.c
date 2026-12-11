@@ -1,5 +1,5 @@
-/* cli/link_manifest.c: see link_manifest.h. */
-#include "cli/link_manifest.h"
+/* driver/link_manifest.c: see link_manifest.h. */
+#include "driver/link_manifest.h"
 
 #include "base/alloc.h"
 #include "base/dir.h"
@@ -7,8 +7,8 @@
 #include "base/file.h"
 #include "base/path.h"
 #include "base/sort.h"
-#include "cli/cache_keys.h"
-#include "cli/key_hash.h"
+#include "driver/cache_keys.h"
+#include "driver/key_hash.h"
 #include "compiler/opt/opt.h"
 
 void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]) {

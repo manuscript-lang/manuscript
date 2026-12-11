@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-09, checked against `3354e1f5`; skeptical review: Revise, all 5 blocking findings addressed: a real bundled-function example, the `lexer.ms` cost explained, damaged cache entries heal instead of failing, the instance rule states the bundled case, wiki updated)
 * Authors: [chinmaymk](https://github.com/chinmaymk)
-* Implementation: this PR (`src/cli/units.c`)
+* Implementation: this PR (`src/driver/units.c`)
 * Extends: [per-file-debug-compilation.md](per-file-debug-compilation.md), [build-cache-redesign.md](build-cache-redesign.md)
 * Direction: "an unchanged module whose object is cached contributes only signatures and facts; Debug only; no perf regressions" (thread brief, 2026-12-09)
 
@@ -88,7 +88,7 @@ Precision, measured on ms1 (misses of 339 objects, before and after are the same
 | generic body | 25 after, 26 before |
 
 - New loss: a one-file program used to hit when an edit left its optimized MIR unchanged (a comment). Now that file's unit misses: one unit of opt + emit (6 ms above), against 30 ms of lowering and optimizing paid every build before.
-- The MIR-canonical hashing in `src/cli/cache_keys.c` (`hash_inst_canon`, `hash_ty_canon`, `*_def_canon`, about 700 lines) is no longer used by this path. It stays for Release and for test builds until the Stages below.
+- The MIR-canonical hashing in `src/driver/cache_keys.c` (`hash_inst_canon`, `hash_ty_canon`, `*_def_canon`, about 700 lines) is no longer used by this path. It stays for Release and for test builds until the Stages below.
 
 ### What a cached unit hands on without being lowered
 
@@ -123,9 +123,9 @@ Why two: the object key holds the wanted set, which depends on what the callers 
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/cli/units.c`, `units.h` (new) | units, keys, needs, calls, settling | `cache_run` 1, 1b, 1c, 1d; `conform` |
-| `src/cli/backend.c` | per-file Debug driver removed (−190 lines) | `ctest` |
-| `src/cli/objects.c` | a unit can arrive already keyed and looked up | `cache_run` |
+| `src/driver/units.c`, `units.h` (new) | units, keys, needs, calls, settling | `cache_run` 1, 1b, 1c, 1d; `conform` |
+| `src/driver/backend.c` | per-file Debug driver removed (−190 lines) | `ctest` |
+| `src/driver/objects.c` | a unit can arrive already keyed and looked up | `cache_run` |
 | `src/compiler/lower/lower_file.c`, `lower_func.c` | `ms_lower_unit` lowers a wanted set and reports needs; bundled functions are unit functions | `conform`, `count-check` |
 | `src/compiler/lower/lower_scope.c` | a closure's trace name is its function's display name, not its linker name | `tests/lang/closures/testfaultsourcelocations-21` |
 | `src/compiler/opt/opt_lastuse.c` | a drop placed at function start follows `depth.enter` (latent: any unit function that keeps its depth check) | `tests/checks/ownership-counts/close_failure_partial_record.ms` |

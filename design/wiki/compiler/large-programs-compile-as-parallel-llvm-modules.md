@@ -2,7 +2,7 @@
 
 # Large programs compile as parallel LLVM modules
 
-`src/cli/pipeline.c` cuts a program above 64 KiB of function text per module into up to one module per core (`MS_UNITS=n` forces a count, 1 is off; `src/compiler/emit/emit_units.c` does the cut). Each module is optimized, generated and assembled on its own thread; design in `design/proposals/module-units.md`. Router test on 4 cores (Rust-era measurement): Release 12.5 s to 3.9 s, Debug 4.4 s to 1.6 s.
+`src/driver/pipeline.c` cuts a program above 64 KiB of function text per module into up to one module per core (`MS_UNITS=n` forces a count, 1 is off; `src/compiler/emit/emit_units.c` does the cut). Each module is optimized, generated and assembled on its own thread; design in `design/proposals/module-units.md`. Router test on 4 cores (Rust-era measurement): Release 12.5 s to 3.9 s, Debug 4.4 s to 1.6 s.
 
 - Fault tables stay, so each module writes its own `ms_tables_<n>` and module 0 the `MsTableSet` (ABI 4); `ms_frames_install` joins them. Cost: the binary grows about 1% and start-up 0.4 ms.
 - The code generator's options are process-wide and differ between the generate and assemble steps, so every module finishes generating before any assembles.

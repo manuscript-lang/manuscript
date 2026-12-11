@@ -18,5 +18,6 @@ compiler/emit_cl: base abi compiler/mir compiler/mirdata
 compiler/link: base abi compiler/llvm
 tooling: base abi compiler/syntax compiler/project compiler/check compiler/own
 lsp: base abi compiler/syntax compiler/project compiler/check tooling
-cli: base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link tooling lsp runtime/std
+driver: base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link
+cli: driver base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link tooling lsp runtime/std
 lint:

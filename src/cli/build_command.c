@@ -14,7 +14,7 @@
 #include "tooling/diag_json.h"
 #include "tooling/checked_input.h"
 #include "cli/invocation.h"
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
 

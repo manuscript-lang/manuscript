@@ -38,7 +38,7 @@ Debug frames (`ms build --build-type Debug`, `llc -O2`) of the standard-library 
 | `src/compiler/emit/emit_wide.c` | which values are held, per-instruction loads, edge copies | e2e fixtures at `MS_WIDE_LEAVES=4` and the default |
 | `src/compiler/emit/emit_call.c`, `emit_term.c`, `emit_func.c` | pass cells, edge blocks, per-instruction text | same |
 | `src/compiler/mir/mir_slot_scope.c` | `mir_cell_conflicts` replaces the one-block slot scope | same |
-| `src/cli/pipeline.c`, `backend.c` | `wide_leaves` option | `ms build` Debug |
+| `src/driver/pipeline.c`, `backend.c` | `wide_leaves` option | `ms build` Debug |
 
 ## Alternatives
 
