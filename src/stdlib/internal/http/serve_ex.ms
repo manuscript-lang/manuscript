@@ -13,6 +13,7 @@ import (
 	header_canonical_name,
 	header_eq_ci_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
+	ServeSlots,
 	ms_serve_int_to_ptr,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_get,
@@ -423,7 +424,7 @@ fn flush_first(
 
 // Sends a response with no extra headers in one write.
 fn send_fast_h1(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, hold body &Bytes
+	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], status Int, hold body &Bytes
 ) Void! {
 	var fast = box_ptr.read()
 	blen UInt := body.length()
@@ -488,7 +489,7 @@ fn head_only_length(advertises Bool, hold body &Bytes, var fields &HttpHeaders) 
 
 // Sends a response whose status, headers and body are all given.
 fn send_staged(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, fields &HttpHeaders,
+	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], status Int, fields &HttpHeaders,
 	hold body &Bytes
 ) Void! {
 	blen UInt := body.length()
