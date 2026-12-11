@@ -175,6 +175,32 @@ fn over_limit(total UInt, max_bytes UInt?) Bool {
 
 // Stores a stream or header struct into the C allocation `dst` points at.
 
+// A zlib stream and its input and output chunks, allocated together.
+type Chunks {
+	strm Ptr[ZStream]
+	in_buf, out_buf Ptr[UInt8]
+}
+
+fn alloc_chunks() Chunks! {
+	strm := calloc(1, to_csize(c_size[ZStream]()))
+	in_buf := malloc(to_csize(INPUT_CHUNK))
+	out_buf := malloc(to_csize(OUTPUT_CHUNK))
+	if strm != null and in_buf != null and out_buf != null {
+		return ok(Chunks(strm: strm, in_buf: in_buf, out_buf: out_buf))
+	}
+
+	free(strm)
+	free(in_buf)
+	free(out_buf)
+	return error(failed())
+}
+
+fn free_chunks(strm Ptr[ZStream]?, in_buf, out_buf Ptr[UInt8]?) Void {
+	if in_buf != null { free(in_buf) }
+	if out_buf != null { free(out_buf) }
+	if strm != null { free(strm) }
+}
+
 export type ZlibEncoder {
 	active, finished Bool
 	strm Ptr[ZStream]?
@@ -185,26 +211,15 @@ export type ZlibEncoder {
 fn move ZlibEncoder.close() Void! {
 	strm := self.strm
 	self.strm = null
-
-	if self.active and strm != null {
-		self.active = false
-		void deflateEnd(strm)
-	}
-
+	if self.active and strm != null { void deflateEnd(strm) }
 	self.active = false
 
 	head := self.head
 	self.head = null
 	if head != null { free(head) }
-
-	ibuf := self.in_buf
+	free_chunks(strm, self.in_buf, self.out_buf)
 	self.in_buf = null
-	if ibuf != null { free(ibuf) }
-
-	obuf := self.out_buf
 	self.out_buf = null
-	if obuf != null { free(obuf) }
-	if strm != null { free(strm) }
 }
 
 // Compresses `data` and ends it with `flush_code`; more than `max_bytes` of output is
@@ -266,36 +281,15 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	wbits := window_bits_for(format)?
 	check_level(level)?
 
-	strm_raw := calloc(1, to_csize(c_size[ZStream]()))
-	if strm_raw == null { return error(failed()) }
-
-	strm Ptr[ZStream] := strm_raw
-	in_raw := malloc(to_csize(INPUT_CHUNK))
-
-	if in_raw == null {
-		free(strm_raw)
-		return error(failed())
-	}
-
-	in_buf Ptr[UInt8] := in_raw
-	out_raw := malloc(to_csize(OUTPUT_CHUNK))
-
-	if out_raw == null {
-		free(in_raw)
-		free(strm_raw)
-		return error(failed())
-	}
-
-	out_buf Ptr[UInt8] := out_raw
+	chunks := alloc_chunks()?
+	strm := chunks.strm
 	var head Ptr[GzHeader]? = null
 
 	if format == COMPRESS_GZIP {
 		head_raw := calloc(1, to_csize(c_size[GzHeader]()))
 
 		if head_raw == null {
-			free(out_raw)
-			free(in_raw)
-			free(strm_raw)
+			free_chunks(strm, chunks.in_buf, chunks.out_buf)
 			return error(failed())
 		}
 
@@ -306,8 +300,8 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 	}
 
 	var enc = ZlibEncoder(
-		active: false, finished: false, strm: strm, head: head, in_buf: in_buf,
-		out_buf: out_buf
+		active: false, finished: false, strm: strm, head: head, in_buf: chunks.in_buf,
+		out_buf: chunks.out_buf
 	)
 	ret := deflateInit2_(
 		strm, to_cint(level), to_cint(Z_DEFLATED), to_cint(wbits),
@@ -349,22 +343,11 @@ export type ZlibDecoder {
 fn move ZlibDecoder.close() Void! {
 	strm := self.strm
 	self.strm = null
-
-	if self.active and strm != null {
-		self.active = false
-		void inflateEnd(strm)
-	}
-
+	if self.active and strm != null { void inflateEnd(strm) }
 	self.active = false
-
-	ibuf := self.in_buf
+	free_chunks(strm, self.in_buf, self.out_buf)
 	self.in_buf = null
-	if ibuf != null { free(ibuf) }
-
-	obuf := self.out_buf
 	self.out_buf = null
-	if obuf != null { free(obuf) }
-	if strm != null { free(strm) }
 }
 
 fn ZlibDecoder.room_for(cap UInt) UInt {
@@ -501,27 +484,8 @@ export fn zlib_decoder_inactive() ZlibDecoder {
 
 export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {
 	wbits := window_bits_for(format)?
-	strm_raw := calloc(1, to_csize(c_size[ZStream]()))
-	if strm_raw == null { return error(failed()) }
-
-	strm Ptr[ZStream] := strm_raw
-	in_raw := malloc(to_csize(INPUT_CHUNK))
-
-	if in_raw == null {
-		free(strm_raw)
-		return error(failed())
-	}
-
-	in_buf Ptr[UInt8] := in_raw
-	out_raw := malloc(to_csize(OUTPUT_CHUNK))
-
-	if out_raw == null {
-		free(in_raw)
-		free(strm_raw)
-		return error(failed())
-	}
-
-	out_buf Ptr[UInt8] := out_raw
+	chunks := alloc_chunks()?
+	strm := chunks.strm
 	var limit UInt = 0
 
 	if max_bytes != null {
@@ -532,7 +496,7 @@ export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {
 	var dec = ZlibDecoder(
 		has_max: max_bytes != null, max_bytes: limit, total: 0,
 		gzip: format == COMPRESS_GZIP, ended: false, done: false, failure_kind: 0,
-		active: false, strm: strm, in_buf: in_buf, out_buf: out_buf
+		active: false, strm: strm, in_buf: chunks.in_buf, out_buf: chunks.out_buf
 	)
 	ret := inflateInit2_(
 		strm, to_cint(wbits), zlibVersion(), to_cint(c_size[ZStream]().to_int() or 0)
@@ -572,14 +536,6 @@ export fn zlib_ws_inflate(data &Bytes, max_bytes UInt?) Bytes! {
 	var padded = BytesBuilder()
 	padded.reserve(data.length() + 9)
 	padded.append_bytes(data)
-	padded.append(0)
-	padded.append(0)
-	padded.append(255)
-	padded.append(255)
-	padded.append(1)
-	padded.append(0)
-	padded.append(0)
-	padded.append(255)
-	padded.append(255)
+	padded.extend([0, 0, 255, 255, 1, 0, 0, 255, 255])
 	return zlib_decompress(padded.build(), COMPRESS_DEFLATE, max_bytes)
 }

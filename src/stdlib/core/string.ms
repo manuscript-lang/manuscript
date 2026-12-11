@@ -18,13 +18,13 @@ import (
 	unicode_display_width, unicode_is_alphanumeric from "@std/internal/text/unicode.ms",
 )
 
-// The UTF-8 encoding of the text.
-fn String.as_bytes() Bytes {
-	return self.to_bytes()
-}
+// Borrows the UTF-8 bytes of the text without copying. Like `view`, the result
+// borrows the receiver, which cannot change while the bytes are used; `.clone()`
+// keeps them. Use `to_bytes` for a copy.
+fn hold String.view_bytes() &Bytes { ... }
 
 // Returns the UTF-8 bytes and consumes the text. A heap string hands over its buffer
-// without a copy; `as_bytes` borrows and copies instead.
+// without a copy; `to_bytes` copies instead.
 fn move String.into_bytes() Bytes { ... }
 
 // Preallocates room for at least `bytes` total UTF-8 bytes so subsequent `+=` appends
@@ -501,7 +501,7 @@ fn String.find_char(predicate fn(&String) Bool) UInt? {
 fn String.replace_each(pairs &Map[String, String]) String {
 	if pairs.is_empty() { return self.clone() }
 
-	keys := pairs.keys().map(key => key.as_bytes())
+	keys := pairs.keys().map(key => key.to_bytes())
 	news := pairs.values()
 	bytes := self.view_bytes()
 	n := bytes.length()

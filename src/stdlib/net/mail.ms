@@ -208,7 +208,7 @@ export fn parse_message(raw &String) Message! {
 		return error(Error("mail: invalid message", kind: "EBADMSG"))
 	}
 
-	end := header_end(raw.as_bytes())
+	end := header_end(raw.view_bytes())
 	split := end.at
 	var head = raw.clone()
 	var body = ""

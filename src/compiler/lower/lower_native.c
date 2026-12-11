@@ -694,7 +694,7 @@ bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, ui
 
 static MirValue dispatch_call(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsName name, const MirValue *args,
                               uint32_t argc, MirValue *wanted, uint32_t count, MirTy ret, MirValue result_slot, bool mutates) {
-  if (slot != MIR_NONE && mutates) { wanted[0] = slot; return call_native(fn, name, wanted, count, ret, result_slot); }
+  if (slot != MIR_NONE && (mutates || name == fn->native_view_of)) { wanted[0] = slot; return call_native(fn, name, wanted, count, ret, result_slot); }
   if (mutates && (fn_place_changeable(fn, place) || is_try_place(fn, place))) return call_changing(fn, place, name, wanted, count, ret, result_slot);
   if (mutates && argc > 0 && wanted[0] == args[0] && fn_fresh_owner(fn, args[0])) {
     const MirTy ty = fn_val_ty(fn, args[0]);

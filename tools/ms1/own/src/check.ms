@@ -2267,11 +2267,11 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			} else {
 				src.length()
 			}
-			while (p < lim and src.as_bytes()[p] != 46 and src.as_bytes()[p] != 40) {
+			while (p < lim and src.view_bytes()[p] != 46 and src.view_bytes()[p] != 40) {
 				p += 1
 			}
 
-			if p < lim and src.as_bytes()[p] == 46 {
+			if p < lim and src.view_bytes()[p] == 46 {
 				ms_start := (p + 1).to_uint32() or ref_sp.start
 				ref_sp = Span(ref_sp.file, ms_start, ref_sp.end)
 			}
@@ -4237,12 +4237,13 @@ fn check_func_ownership(
 						src.length()
 					}
 					while (
-						p < lim and src.as_bytes()[p] != 46 and src.as_bytes()[p] != 40
+						p < lim and src.view_bytes()[p] != 46
+						and src.view_bytes()[p] != 40
 					) {
 						p += 1
 					}
 
-					if p < lim and src.as_bytes()[p] == 46 {
+					if p < lim and src.view_bytes()[p] == 46 {
 						ms_start := (p + 1).to_uint32() or ref_sp.start
 						ref_sp = Span(ref_sp.file, ms_start, ref_sp.end)
 					}
@@ -4311,12 +4312,13 @@ fn check_func_ownership(
 						src.length()
 					}
 					while (
-						p < lim and src.as_bytes()[p] != 46 and src.as_bytes()[p] != 40
+						p < lim and src.view_bytes()[p] != 46
+						and src.view_bytes()[p] != 40
 					) {
 						p += 1
 					}
 
-					if p < lim and src.as_bytes()[p] == 46 {
+					if p < lim and src.view_bytes()[p] == 46 {
 						ms_start := (p + 1).to_uint32() or ref_sp.start
 						ref_sp = Span(ref_sp.file, ms_start, ref_sp.end)
 					}

@@ -129,32 +129,11 @@ type Moments {
 fn centered_moments(values &List[Float]) Moments? {
 	if values.is_empty() { return null }
 
-	var scale = 0.0
-
-	for value in values {
-		if not value.is_finite() { return null }
-
-		scale = scale.max(value.abs())
-	}
-
+	scale := greatest_finite_magnitude(values)?
 	if scale == 0.0 { return Moments(squares: 0.0, exponent: 0) }
 
 	exponent := frexp(scale).exponent
-	origin := ldexp(values[0], -exponent)
-	var total = DeviationSum()
-	for value in values {
-		total.add(ldexp(value, -exponent) - origin)
-	}
-
-	center := total.value() / values.length().to_float()
-	var squares = DeviationSum()
-
-	for value in values {
-		delta := (ldexp(value, -exponent) - origin) - center
-		squares.add(delta * delta)
-	}
-
-	return Moments(squares: squares.value(), exponent: exponent)
+	return Moments(squares: scaled_squares(values, exponent), exponent: exponent)
 }
 
 // Returns the sum of squared distances from the mean divided by `divisor`, or null for
@@ -228,6 +207,17 @@ fn greatest_finite_magnitude(values &List[Float]) Float? {
 // The deviation of `values` after scaling them by 2^-exponent so squares cannot
 // underflow.
 fn scaled_deviation(values &List[Float], exponent Int, correction UInt) Float {
+	return sqrt(
+		scaled_squares(values, exponent) / (
+			values.length() - correction
+		).to_float()
+	)
+}
+
+// The compensated sum of squared deviations from the mean of `values` scaled by
+// 2^-exponent and shifted by the first value, so a large common offset keeps its
+// variation.
+fn scaled_squares(values &List[Float], exponent Int) Float {
 	origin := ldexp(values[0], -exponent)
 	var total = DeviationSum()
 	for value in values {
@@ -242,7 +232,7 @@ fn scaled_deviation(values &List[Float], exponent Int, correction UInt) Float {
 		squares.add(delta * delta)
 	}
 
-	return sqrt(squares.value() / (values.length() - correction).to_float())
+	return squares.value()
 }
 
 // Preserve ordinary rounding; avoid requiring the squared result to fit for extreme

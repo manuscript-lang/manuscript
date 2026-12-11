@@ -210,8 +210,8 @@ Data that a write accepts as either text or raw bytes. `String` and `Bytes` both
 Text is written as its UTF-8 encoding.
 */
 export interface Writable {
-	// The bytes to write, as a new value the writer may keep.
-	fn as_bytes() Bytes
+	// Borrows the bytes to write without copying; a writer that keeps them clones.
+	hold fn view_bytes() &Bytes
 }
 
 /*

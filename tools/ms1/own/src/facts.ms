@@ -105,7 +105,7 @@ export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 	if file_idx >= sources.length() or pname.is_empty() { return fn_span.clone() }
 
 	src := sources[file_idx]
-	bytes := src.as_bytes()
+	bytes := src.view_bytes()
 	n := bytes.length()
 	var i = fn_span.start.to_int()
 	if i < 0 or i >= n { return fn_span.clone() }
@@ -116,7 +116,7 @@ export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 
 	i += 1
 
-	pbytes := pname.as_bytes()
+	pbytes := pname.view_bytes()
 	plen := pbytes.length()
 	var depth = 1
 

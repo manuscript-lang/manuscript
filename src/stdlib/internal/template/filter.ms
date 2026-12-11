@@ -96,7 +96,7 @@ export fn apply_filter(
 fn truncated(text &String, limit UInt) String {
 	if text.length() <= limit { return text.clone() }
 
-	raw := text.as_bytes()
+	raw := text.view_bytes()
 	var end UInt = limit
 	while end > 0 and raw.get(end).to_int() >= 128 and raw.get(end).to_int() < 192 {
 		end -= 1

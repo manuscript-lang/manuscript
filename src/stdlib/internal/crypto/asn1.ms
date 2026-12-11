@@ -106,37 +106,15 @@ export fn ec_scalar_tlv(ibytes &Bytes, inner_len UInt) DerTlv {
 }
 
 export fn append_pkcs8_25519_prefix(var out &BytesBuilder, last_oid Int) Void {
-	out.append(0x30)
-	out.append(0x2e)
-	out.append(0x02)
-	out.append(0x01)
-	out.append(0x00)
-	out.append(0x30)
-	out.append(0x05)
-	out.append(0x06)
-	out.append(0x03)
-	out.append(0x2b)
-	out.append(0x65)
+	out.extend([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65])
 	out.append(last_oid.to_uint8() or 0)
-	out.append(0x04)
-	out.append(0x22)
-	out.append(0x04)
-	out.append(0x20)
+	out.extend([0x04, 0x22, 0x04, 0x20])
 }
 
 export fn append_spki_25519_prefix(var out &BytesBuilder, last_oid Int) Void {
-	out.append(0x30)
-	out.append(0x2a)
-	out.append(0x30)
-	out.append(0x05)
-	out.append(0x06)
-	out.append(0x03)
-	out.append(0x2b)
-	out.append(0x65)
+	out.extend([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65])
 	out.append(last_oid.to_uint8() or 0)
-	out.append(0x03)
-	out.append(0x21)
-	out.append(0x00)
+	out.extend([0x03, 0x21, 0x00])
 }
 
 PKCS8_25519_PREFIX UInt := 16

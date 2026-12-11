@@ -27,9 +27,9 @@ import (
 // ms: data
 export extern type Bytes
 
-// The bytes themselves, copied.
-fn Bytes.as_bytes() Bytes {
-	return self.clone()
+// Borrows all of the bytes without copying, like `String.view_bytes`.
+fn hold Bytes.view_bytes() &Bytes {
+	return self.view(0, self.length())
 }
 
 // Copies byte storage without changing the receiver.

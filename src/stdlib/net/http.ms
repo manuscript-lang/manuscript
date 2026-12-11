@@ -231,7 +231,7 @@ fn HttpClient.request(
 	method &HttpMethod, url &String, body &Writable = "",
 	options &RequestOptions = RequestOptions()
 ) StreamingResponse! {
-	raw := self.request_raw(method, url, body.as_bytes(), options)?
+	raw := self.request_raw(method, url, body.view_bytes(), options)?
 	return ok(response(raw))
 }
 
