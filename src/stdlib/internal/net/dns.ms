@@ -2,7 +2,6 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CSize from "@std/c.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
@@ -44,10 +43,6 @@ import (
 
 DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS := 5000000000
-
-fn to_csize(v Int) CSize {
-	return (if v > 0 { v } else { 0 }).to_uint64() or 0
-}
 
 type DnsNetGuard {
 	net NativeNetwork

@@ -70,6 +70,7 @@ import (
 	tls_info_of,
 	tls_listen,
 	tls_start from "@std/internal/net/tls.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, ws_dial from "@std/internal/ws/open.ms",
 )
 
@@ -124,7 +125,7 @@ fn ConnectionInfo.tls_info() TlsInfo! {
 	info := self.tls
 	if info != null { return ok(info.clone()) }
 
-	return error(Error("invalid input", kind: "EINVAL"))
+	return error(invalid_input())
 }
 
 /*
@@ -181,7 +182,7 @@ export fn start_tls(
 	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
 ) Connection! {
 	if options.server_name.is_empty() {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	upgraded := tls_start(plain.native, options, timeout)?
@@ -394,7 +395,7 @@ fn Network.connect(
 
 	if options != null {
 		if options.server_name.is_empty() {
-			return error(Error("invalid input", kind: "EINVAL"))
+			return error(invalid_input())
 		}
 		return ok(connection(tls_connect(self.native, address, options, timeout)?))
 	}
@@ -638,6 +639,17 @@ export fn restrict(
 // counts as disconnected. A faulting handler's frames release the heap values they own,
 // as a cancelled handler's do. Return an error response for expected failures instead
 // of faulting.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import buffered, text from "@std/net/http.ms"
+// import serve from "@std/net/net.ms"
+//
+// handler := buffered(request => text(200, f"hello {request.path}"))
+// server := serve("127.0.0.1:0", handler)?
+// print(server.address())
+// server.close()?
+// ```
 // ms: effect std.net.listen
 export fn serve(
 	address &String,

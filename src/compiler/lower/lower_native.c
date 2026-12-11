@@ -167,6 +167,8 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
   return false;
 }
 
+static MirValue wrap_bits(LowerFn *fn, MirValue v, IntShape shape, MirTy ty);
+
 static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   static const struct { const char *method, *op; } FLOAT_OPS[] = {
       {"is_nan", "fis_nan"}, {"is_finite", "fis_finite"}, {"compare", "fcompare"}, {"abs", "fabs"},
@@ -181,6 +183,13 @@ static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, u
     if (ms_span_is_text(op, "abs")) return fn_inline_scalar_op(fn, ty == MIR_INT ? "iabs" : "sized_abs", args, argc, ret, out);
     if (ms_span_is_text(op, "to_float") || ms_span_is_text(op, "to_float32")) {
       return fn_inline_scalar_op(fn, ty == MIR_UINT64 ? "uint_to_float" : "to_float", args, argc, ret, out);
+    }
+    if (argc == 1 && is_int(ret) && ms_span_ends_with_text(op, "_wrapping")) {
+      /* `to_uint8_wrapping()` and friends keep the low bits; the conversion op truncates. */
+      IntShape shape;
+      if (!int_shape(ret, &shape)) return false;
+      const MirValue wide = ty == ret ? args[0] : emit1(fn, MOP_Conv, args[0], ret);
+      return *out = wrap_bits(fn, wide, shape, ret), true;
     }
     for (size_t i = 0; i < MS_COUNT_OF(INT_CONVS); i++) {
       if (ms_span_is_text(op, INT_CONVS[i])) {

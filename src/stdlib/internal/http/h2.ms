@@ -8,7 +8,6 @@ import (
 	Ptr from "@std/c.ms",
 	HttpHeaders from "@std/net/http.ms",
 
-	H2Session, MsH2Event, MsH2Field from "@std/internal/abi.ms",
 	ms_h2_consume,
 	ms_h2_events,
 	ms_h2_finish,
@@ -24,6 +23,7 @@ import (
 	ms_h2_want_write,
 	ms_h2_window_available,
 	ms_h2_write_data from "@std/internal/abi/net.ms",
+	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
 	header_ascii_lower_text from "@std/internal/http/headers.ms",
 )
 

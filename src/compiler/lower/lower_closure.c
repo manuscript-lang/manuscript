@@ -309,7 +309,7 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
     else mir_b_def_var(&fn.b, fn.param_vars[at - 1], filled);
   }
   ok = ok && fn_stmts(&fn, lambda.expr->u.lambda.body) && !fn.failed;
-  fn_finish_body(&fn, true);
+  fn_finish_body(&fn, false);
   fn.b.func.ret_view = fn.returns_view;
   if (!lower_fn_finish(&fn, lambda.func, ok, MFK_CLOSURE, ML_INTERNAL, "a closure could not be built")) return false;
   cx->lambdas.ptr[index].lowered = true;

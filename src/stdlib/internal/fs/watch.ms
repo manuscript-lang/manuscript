@@ -7,18 +7,21 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
-	MsFsStatRaw from "@std/internal/abi.ms",
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw,
 	msstd_fs_wait_tick,
 	msstd_fs_watch_native from "@std/internal/abi/fs.ms",
+	MsFsStatRaw from "@std/internal/abi/types.ms",
 	FS_OPS_MAX_DEPTH from "@std/internal/fs/ops.ms",
 	LIMIT_UNBOUNDED,
 	bytes_join,
 	compare_bytes,
 	lossy_utf8,
 	wrap_fs_error from "@std/internal/fs/path.ms",
-	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	invalid_input,
+	limit_exceeded,
+	resource_closed,
+	unsupported from "@std/internal/runtime/errors.ms",
 )
 
 WATCH_MAX_EVENTS UInt := 1048576
@@ -64,7 +67,7 @@ fn snapshot_visit(
 		return error(limit_exceeded())
 	}
 	if path.decode_utf8() == null {
-		return error(Error("operation not supported", kind: "ENOTSUP"))
+		return error(unsupported())
 	}
 
 	raw := snapshot_stat(path, depth)?
@@ -164,7 +167,7 @@ fn var PollWatchSource.next() FileEvent?! {
 		queued := self.pending.pop()
 		if queued != null { return ok(queued) }
 		if self.closed {
-			return error(Error("resource is closed", kind: "EBADF"))
+			return error(resource_closed())
 		}
 		if self.gone { return ok(null) }
 

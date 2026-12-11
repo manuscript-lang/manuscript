@@ -26,6 +26,7 @@ import (
 	CurlBody from "@std/internal/http/client_body.ms",
 	NativeHttpClient from "@std/internal/http/http.ms",
 	within from "@std/internal/runtime/count.ms",
+	limit_exceeded, timed_out from "@std/internal/runtime/errors.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default
@@ -183,7 +184,7 @@ fn drain(body CurlBody, options &FetchOptions, started &Instant) FetchResponse! 
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
 	if not within(whole.length(), options.max_response_bytes) {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	return ok(FetchResponse(head: metadata, body: whole))
@@ -193,7 +194,7 @@ fn drain(body CurlBody, options &FetchOptions, started &Instant) FetchResponse! 
 // passed.
 fn read_failure(cause Error, options &FetchOptions, started &Instant) Error {
 	if expired(started, options.timeout) {
-		return Error("operation timed out", kind: "ETIMEDOUT")
+		return timed_out()
 	}
 	return cause
 }
@@ -271,6 +272,15 @@ export fn fetcher(
 // limits the body to 16 MiB, and limits the exchange to 30 seconds. Set
 // `FetchOptions` fields to change the body and time limits; for the redirect limit
 // and other client settings, use a `Fetcher`.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import fetch from "@std/net/fetch.ms"
+//
+// response := fetch("http://127.0.0.1:8080/status").wait()?
+// response.check_status()?
+// print(response.text()?)
+// ```
 // ms: effect std.net.connect
 export fn fetch(
 	url &String, options &FetchOptions = FetchOptions()

@@ -702,6 +702,14 @@ Components may repeat or appear in any order; `.5s` and `1.s` are valid. A bare 
 Fractions may have any number of ASCII digits. Each component truncates toward zero to whole nanoseconds, without floating-point rounding, and negative zero becomes zero.
 Whitespace, exponents, missing units and other syntax return `EBADMSG`, even after an overflowing prefix.
 A well-formed span outside -9223372036854775808 through 9223372036854775807 nanoseconds returns `ERANGE`.
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import parse_duration from "@std/time.ms"
+
+delay := parse_duration("1h30m")?
+print(delay.to_string())  // 1h30m0s
+```
 */
 export fn parse_duration(text &String) Duration! {
 	return ok(nanoseconds(parse_duration_nanos(text)?))

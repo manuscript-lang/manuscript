@@ -1,13 +1,5 @@
 // Integer conversions for native calls; an out-of-range value becomes 0.
-import CInt, CSize, CUInt from "@std/c.ms"
-
-export fn to_cint(value Int) CInt {
-	return value.to_int32() or 0
-}
-
-export fn to_cuint(value UInt) CUInt {
-	return value.to_uint32() or 0
-}
+import CSize from "@std/c.ms"
 
 export fn to_csize(value UInt) CSize {
 	return value

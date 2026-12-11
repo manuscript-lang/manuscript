@@ -3,12 +3,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	ZLIB_DEFLATE,
-	ZLIB_FINISH,
-	ZLIB_PUSH,
-	ZLIB_SYNC,
-	ZlibDecoder as NativeDecoder,
-	ZlibEncoder as NativeEncoder from "@std/internal/abi.ms",
 	ms_zlib_decode,
 	ms_zlib_decoder_close,
 	ms_zlib_decoder_inactive,
@@ -17,6 +11,12 @@ import (
 	ms_zlib_encoder_close,
 	ms_zlib_encoder_inactive,
 	ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
+	ZLIB_DEFLATE,
+	ZLIB_FINISH,
+	ZLIB_PUSH,
+	ZLIB_SYNC,
+	ZlibDecoder as NativeDecoder,
+	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
 )
 
 export COMPRESS_DEFLATE := ZLIB_DEFLATE

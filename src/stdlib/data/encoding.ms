@@ -115,7 +115,7 @@ export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
 fn put_group(var out &BytesBuilder, word Int, count UInt) Void {
 	for k in 0..signed(count) {
-		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8() or 0)
+		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8_wrapping())
 	}
 }
 
@@ -283,7 +283,7 @@ export fn base32_decode(
 		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
 		at += 8
 		put_group(out, word >>> 8, 4)
-		out.append((word & 255).to_uint8() or 0)
+		out.append(word.to_uint8_wrapping())
 	}
 
 	base32_tail(out, values, data, at, count)?
@@ -364,7 +364,7 @@ fn base32_tail(
 
 		if held >= 8 {
 			held -= 8
-			out.append(((accumulator >>> held) & 255).to_uint8() or 0)
+			out.append((accumulator >>> held).to_uint8_wrapping())
 			accumulator = accumulator & ((1 << held) - 1)
 		}
 	}
@@ -431,9 +431,9 @@ fn base64_blocks(
 		if ((a | b | c | d) & 128) != 0 { return invalid_data() }
 
 		g := ((a & 63) << 18) | ((b & 63) << 12) | ((c & 63) << 6) | (d & 63)
-		out.append(((g >>> 16) & 255).to_uint8() or 0)
-		out.append(((g >>> 8) & 255).to_uint8() or 0)
-		out.append((g & 255).to_uint8() or 0)
+		out.append((g >>> 16).to_uint8_wrapping())
+		out.append((g >>> 8).to_uint8_wrapping())
+		out.append(g.to_uint8_wrapping())
 		i += 4
 	}
 }
@@ -489,7 +489,7 @@ fn base64_tail(var out &BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt)
 
 	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
 	if rem == 3 {
-		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8() or 0)
+		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8_wrapping())
 	}
 }
 
@@ -504,6 +504,14 @@ fn budget(max_bytes UInt?) UInt {
 // Encodes bytes as standard Base64 by default; set `url_safe: true` for URL-safe text
 // and `padded: false` to omit `=`. Example:
 // `base64_encode("f".to_bytes(), padded: false)` returns `"Zg"`.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import base64_decode, base64_encode from "@std/data/encoding.ms"
+//
+// text := base64_encode("hello".to_bytes())  // aGVsbG8=
+// print(base64_decode(text)?.decode_utf8() or "")  // hello
+// ```
 export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) String {
 	n := data.length()
 	if n == 0 { return "" }
@@ -558,6 +566,13 @@ export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 }
 
 // Encodes each byte as two lowercase hexadecimal digits.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import hex_encode from "@std/data/encoding.ms"
+//
+// print(hex_encode("hi".to_bytes()))  // 6869
+// ```
 export fn hex_encode(data &Bytes) String {
 	var out = msrt_bytes_builder_with_capacity(data.length() * 2)
 
@@ -729,10 +744,6 @@ export fn ascii_decode(data &Bytes) String! {
 // arithmetic.
 fn masked(digit Int) Int {
 	return digit & 127
-}
-
-fn invalid_input[T]() T! {
-	return error(Error("invalid input", kind: "EINVAL"))
 }
 
 fn invalid_data[T]() T! {

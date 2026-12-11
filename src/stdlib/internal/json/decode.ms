@@ -5,7 +5,6 @@ import (
 	ConstPtr, Ptr, const_pointer_to, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 
-	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi.ms",
 	msstd_bigint_parse_dec,
 	msstd_decimal_parse_slot,
 	msstd_jr_drop_slot,
@@ -16,6 +15,7 @@ import (
 	msstd_sh_add,
 	msstd_sh_set_bytes,
 	msstd_sh_set_str from "@std/internal/abi/data.ms",
+	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi/os.ms",
 	memcpy, ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, doc_child, doc_key from "@std/internal/json/doc.ms",
 	KIND_ARRAY,

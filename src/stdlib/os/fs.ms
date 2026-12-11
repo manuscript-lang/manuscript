@@ -339,7 +339,7 @@ fn FileHandle.data_sync() Void! {
 /*
 Tries to take an advisory lock on the whole file without waiting: shared (many readers) or `exclusive` (one writer).
 Returns False when another handle holds a conflicting lock. The lock is advisory: it only excludes other lockers (`flock` on Unix, `LockFileEx` on Windows), and closing the handle releases it.
-Handles made by `clone` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
+Handles made by `duplicate` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
 */
 fn FileHandle.try_lock(exclusive Bool) Bool! {
 	taken := fs_file_try_lock(self.native, exclusive)?
@@ -824,6 +824,17 @@ export fn access(path &String, mode UInt) Void! {
 // Starts appending `data` (text or `Bytes`) to the end of the file and returns its
 // promise, creating the file with mode 0600 when absent. Writes every byte or fails,
 // possibly leaving a partial append.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import append_file, read_file, temporary, write_file from "@std/os/fs.ms"
+//
+// dir := temporary("demo")?
+// path := f"{dir.path()}/notes.txt"
+// write_file(path, "a").wait()?
+// append_file(path, "b").wait()?
+// print(read_file(path).wait()?.decode_utf8() or "")
+// ```
 // ms: effect std.fs.write
 export fn append_file(path &String, data &Writable) Promise[Void] {
 	payload := data.view_bytes().clone()

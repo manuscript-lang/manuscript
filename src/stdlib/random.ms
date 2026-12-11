@@ -39,7 +39,7 @@ export fn ulid() String! {
 	noise := random_bytes(10)?
 	var raw = BytesBuilder()
 	for place in 0..6 {
-		raw.append(((millis >>> (8 * (5 - place))) & 255).to_uint8() or 0)
+		raw.append(((millis >>> (8 * (5 - place))) & 255).to_uint8_wrapping())
 	}
 	raw.append_bytes(noise)
 
@@ -259,8 +259,8 @@ fn var SeededRandom.int(min, max_exclusive Int) Int {
 		bits := self.next_bits() >>> 1
 		rest := bits % span
 
-		// Redraw the few values past the last whole multiple of `span`, so null is
-		// likelier.
+		// Redraw the few values past the last whole multiple of `span`, so every
+		// result is equally likely.
 		if bits - rest <= max_int - (span - 1) { return min + rest }
 	}
 }
@@ -344,13 +344,21 @@ fn var SeededRandom.exponential() Float {
 }
 
 // Returns a shuffled list of the positions 0 through `count - 1`.
-// faults.
 fn var SeededRandom.permutation(count UInt) List[UInt] {
 	return self.shuffle(0..count)
 }
 
 // Returns a generator that starts from `seed`. Equal seeds give equal sequences. The
 // algorithm is SplitMix64.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import seeded from "@std/random.ms"
+//
+// var first = seeded(42)
+// var second = seeded(42)
+// print(first.float() == second.float())  // true
+// ```
 export fn seeded(seed Int) SeededRandom {
 	return SeededRandom(state: seed)
 }

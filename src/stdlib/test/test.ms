@@ -79,6 +79,16 @@ export fn expect_false(actual Bool, site &String = caller_site()) Void! {
 
 // Fails unless `actual` equals `expected` under `Equal`; the failure shows both
 // values.
+//
+// <!-- manuscript-example: {"mode":"test"} -->
+// ```manuscript
+// import expect_equal, expect_true from "@std/test/test.ms"
+//
+// test "sums" {
+//     expect_equal(1 + 1, 2)?
+//     expect_true("a".length() == 1)?
+// }
+// ```
 export fn expect_equal[T Equal](
 	actual, expected &T, site &String = caller_site()
 ) Void! {

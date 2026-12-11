@@ -193,7 +193,7 @@ fn var Poly.tag(key &Bytes) Bytes {
 
 	var out = BytesBuilder()
 	for word in [f0, f1, f2, f3] {
-		out.append_uint32_le((word & 4294967295).to_uint32() or 0)
+		out.append_uint32_le(word.to_uint32_wrapping())
 	}
 	return out.build()
 }
@@ -328,7 +328,7 @@ fn block(key &Bytes, counter UInt, nonce &Bytes) Bytes {
 	words := keystream(initial_state(key, counter, nonce))
 	var out = BytesBuilder()
 	for word in words {
-		out.append_uint32_le(word.to_uint32() or 0)
+		out.append_uint32_le(word.to_uint32_wrapping())
 	}
 	return out.build()
 }

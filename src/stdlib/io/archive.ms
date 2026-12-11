@@ -5,7 +5,7 @@ import (
 	Bytes, BytesBuilder, join from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	ZLIB_DEFLATE, ZLIB_GZIP, ZLIB_ZLIB from "@std/internal/abi.ms",
+	ZLIB_DEFLATE, ZLIB_GZIP, ZLIB_ZLIB from "@std/internal/abi/types.ms",
 	archive_pack, archive_unpack from "@std/internal/archive/archive.ms",
 	ZlibDecoder,
 	ZlibEncoder,
