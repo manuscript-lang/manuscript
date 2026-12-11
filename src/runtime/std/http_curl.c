@@ -6,7 +6,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
-#include "abi/buf.h"
+#include "abi/abi.h"
 #include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/chars.h"

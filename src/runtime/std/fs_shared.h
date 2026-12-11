@@ -16,7 +16,7 @@
 #include "base/ostext.h"
 #include "base/path.h"
 #include "base/strbuild.h"
-#include "abi/rows.h"
+#include "abi/abi.h"
 #include "base/string.h"
 #include "base/utf8.h"
 #include "runtime/core/isolate.h"
@@ -27,25 +27,12 @@
 #include "runtime/sys/fs.h"
 
 #define MS_FS_UNLIMITED INT64_MAX
-typedef struct MsFsStatRaw {
-  int64_t size, mode, block_size, blocks, rdev, device, inode, links, uid, gid, m_sec, m_ns, a_sec, a_ns, c_sec, c_ns,
-      b_sec, b_ns, created_present;
-} MsFsStatRaw;
-_Static_assert(sizeof(MsFsStatRaw) == 152, "NativeStat layout");
-
 typedef struct MsFsTimestamp {
   int64_t seconds, nanos;
 } MsFsTimestamp;
 typedef struct MsFsFilesystem {
   int64_t kind, block_size, blocks, blocks_free, blocks_available, files, files_free;
 } MsFsFilesystem;
-/* One watch event: the path text as a buffer Manuscript adopts, and the kind (0 change, 1 rename, 2 rescan). */
-typedef struct MsFsEvent {
-  uint8_t *path;
-  uint64_t path_len, path_cap;
-  int64_t kind;
-} MsFsEvent;
-
 enum {
   READ_CHUNK = 32 * 1024,
   READ_LARGEST = 1 << 20,

@@ -1,7 +1,7 @@
 /* runtime/core/list.c: consolidated List, sort, index fault, Bytes, and BytesBuilder natives. */
 #include "runtime/core/list.h"
 
-#include "abi/buf.h"
+#include "abi/abi.h"
 #include "abi/err_text.h"
 #include "base/alloc.h"
 #include "base/hash.h"
@@ -677,7 +677,7 @@ void msrt_list_into_bytes(MsList *list, MsBytes *out) {
   *list = empty_list;
 }
 
-/* Adopts a native's buffer (abi/buf.h) as `Bytes`: the memory is the list's storage from now on. */
+/* Adopts a native's buffer (abi/abi.h) as `Bytes`: the memory is the list's storage from now on. */
 void msrt_bytes_adopt(int64_t ptr, int64_t len, int64_t cap, MsBytes *out) {
   *out = (MsBytes){.ptr = (uint8_t *)(uintptr_t)ptr, .len = (size_t)len, .cap = (size_t)cap};
 }

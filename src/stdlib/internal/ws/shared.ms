@@ -26,16 +26,16 @@ export STATUS_EBADF := 10
 export STATUS_EIO := 11
 export STATUS_ETIMEDOUT := 13
 
-// A libuv mutex the websocket runtime owns.
-export extern type UvMutex
+// A mutex the websocket runtime owns.
+export extern type WsMutex
 
-extern fn ms_http_mutex_new() Ptr[UvMutex]?
+extern fn ms_http_mutex_new() Ptr[WsMutex]?
 
-extern fn ms_http_mutex_free(mutex Ptr[UvMutex]) Void
+extern fn ms_http_mutex_free(mutex Ptr[WsMutex]) Void
 
-export extern fn uv_mutex_lock(mutex Ptr[UvMutex]) Void
+export extern fn ms_ws_lock(mutex Ptr[WsMutex]) Void
 
-export extern fn uv_mutex_unlock(mutex Ptr[UvMutex]) Void
+export extern fn ms_ws_unlock(mutex Ptr[WsMutex]) Void
 
 export extern type WsQueueNode {
 	buf Ptr[UInt8]?
@@ -44,7 +44,7 @@ export extern type WsQueueNode {
 }
 
 export extern type WsShared {
-	lock Ptr[UvMutex]?
+	lock Ptr[WsMutex]?
 	refs, handles Int
 	client Bool
 	closed, failed, reading, flushing Int
@@ -86,11 +86,11 @@ fn move ReadGuard.close() Void! {
 	lock := sh.read().lock
 	if lock == null { return }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	s.reading = 0
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 }
 
 export type FlushGuard {
@@ -108,7 +108,7 @@ fn move FlushGuard.close() Void! {
 	lock := sh.read().lock
 	if lock == null { return }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	drain_queue_nodes(s.head)
@@ -116,10 +116,10 @@ fn move FlushGuard.close() Void! {
 	s.tail = null
 	s.flushing = 0
 	if s.write_kind == STATUS_OK { s.write_kind = STATUS_EBADF }
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 }
 
-export fn lock_of(shared Ptr[WsShared]) Ptr[UvMutex]? {
+export fn lock_of(shared Ptr[WsShared]) Ptr[WsMutex]? {
 	return shared.read().lock
 }
 
@@ -239,12 +239,12 @@ export fn ws_shared_adjust(sh Ptr[WsShared], refs, handles Int) Void {
 	lock := lock_of(sh)
 	if lock == null { return }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	s.refs += refs
 	s.handles += handles
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 }
 
 export fn ws_shared_release(sh Ptr[WsShared]) Void {
@@ -255,13 +255,13 @@ export fn ws_shared_release(sh Ptr[WsShared]) Void {
 		return
 	}
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	s.refs -= 1
 
 	rem := s.refs
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 	if rem != 0 { return }
 
 	final_s := sh.read()
@@ -276,13 +276,13 @@ export fn ws_shared_drop_handle(sh Ptr[WsShared]) Bool {
 	lock := lock_of(sh)
 	if lock == null { return false }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	s.handles -= 1
 
 	last := s.handles == 0
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 	return last
 }
 
@@ -291,12 +291,12 @@ export fn ws_shared_mark_closed(sh Ptr[WsShared]) Bool {
 	lock := lock_of(sh)
 	if lock == null { return false }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	first := s.closed == 0
 	s.closed = 1
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 	return first
 }
 
@@ -304,11 +304,11 @@ export fn ws_shared_mark_failed(sh Ptr[WsShared]) Void {
 	lock := lock_of(sh)
 	if lock == null { return }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	s.failed = 1
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 }
 
 // Claims the single reader slot; returns false when a receive is already running.
@@ -316,12 +316,12 @@ export fn ws_shared_begin_read(sh Ptr[WsShared]) Bool {
 	lock := lock_of(sh)
 	if lock == null { return false }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	free_slot := s.reading == 0
 	s.reading = 1
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 	return free_slot
 }
 
@@ -331,7 +331,7 @@ export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg &String) Void {
 	if lock == null { return }
 
 	msg_ptr := if kind == STATUS_EIO { alloc_c_bytes(msg.to_bytes()) } else { null }
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	free_u8(s.write_err_ptr)
@@ -342,7 +342,7 @@ export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg &String) Void {
 	s.head = null
 	s.tail = null
 	s.flushing = 0
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 }
 
 export fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
@@ -351,14 +351,14 @@ export fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
 
 	sent := "websocket: close sent"
 	msg_ptr := alloc_c_bytes(sent.to_bytes())
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	free_u8(s.write_err_ptr)
 	s.write_kind = STATUS_EIO
 	s.write_err_ptr = msg_ptr
 	s.write_err_len = if msg_ptr != null { sent.to_bytes().length() } else { 0 }
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 }
 
 // Takes the next queued chunk to write, or null (ending the flush) when none is left.
@@ -366,21 +366,21 @@ export fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
 	lock := lock_of(sh)
 	if lock == null { return null }
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 	head := s.head
 
 	if head == null {
 		s.flushing = 0
-		uv_mutex_unlock(lock)
+		ms_ws_unlock(lock)
 		return null
 	}
 
 	node := head.read()
 	s.head = node.next
 	if s.head == null { s.tail = null }
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 
 	chunk := node_bytes(node)
 	free_node(head)
@@ -407,7 +407,7 @@ export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
 		return error(resource_closed())
 	}
 
-	uv_mutex_lock(lock)
+	ms_ws_lock(lock)
 
 	var s = sh.read()
 
@@ -415,7 +415,7 @@ export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
 		sticky := error_from_kind(
 			s.write_kind, err_str_from_c(s.write_err_ptr, s.write_err_len)
 		)
-		uv_mutex_unlock(lock)
+		ms_ws_unlock(lock)
 		free_node(node)
 		return error(sticky)
 	}
@@ -424,7 +424,7 @@ export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
 
 	busy := s.flushing != 0
 	s.flushing = 1
-	uv_mutex_unlock(lock)
+	ms_ws_unlock(lock)
 	return ok(busy)
 }
 

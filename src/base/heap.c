@@ -74,7 +74,21 @@ typedef struct Heap {
 
 static Page empty_page;
 static Heap no_heap;
+#ifdef __APPLE__
+/* macOS allocates a thread-local variable's storage with malloc on the thread's first use. With the C library's malloc
+ * on this heap that would recurse, so the heap's per-thread pointer lives in the pthread key the thread-exit hook
+ * already needs (exit_key below). A key not made yet is ~0, which the lookup answers with NULL. */
+static _Atomic unsigned long exit_key_id = ~0ul;
+static Heap *tls_get(void) {
+  const unsigned long key = atomic_load_explicit(&exit_key_id, memory_order_relaxed);
+  return key == ~0ul ? NULL : (Heap *)pthread_getspecific((pthread_key_t)key);
+}
+static void tls_set(Heap *h) { (void)h; } /* register_exit stores it in the key */
+#else
 static _Thread_local Heap *tls_heap;
+static Heap *tls_get(void) { return tls_heap; }
+static void tls_set(Heap *h) { tls_heap = h; }
+#endif
 
 /* ---- shared state: a few short spin locks ---- */
 
@@ -439,7 +453,7 @@ static DWORD exit_slot = FLS_OUT_OF_INDEXES;
 static void heap_retire(Heap *h);
 static void NTAPI exit_callback(void *value) {
   if (value == NULL) return;
-  tls_heap = NULL;
+  tls_set(NULL);
   heap_retire(value);
 }
 static INIT_ONCE exit_once = INIT_ONCE_STATIC_INIT;
@@ -459,10 +473,15 @@ static pthread_key_t exit_key;
 static pthread_once_t exit_once = PTHREAD_ONCE_INIT;
 static void heap_retire(Heap *h);
 static void exit_callback(void *value) {
-  tls_heap = NULL;
+  tls_set(NULL);
   heap_retire(value);
 }
-static void exit_init(void) { pthread_key_create(&exit_key, exit_callback); }
+static void exit_init(void) {
+  pthread_key_create(&exit_key, exit_callback);
+#ifdef __APPLE__
+  atomic_store_explicit(&exit_key_id, (unsigned long)exit_key, memory_order_relaxed);
+#endif
+}
 static void register_exit(Heap *h) {
   pthread_once(&exit_once, exit_init);
   pthread_setspecific(exit_key, h);
@@ -493,7 +512,7 @@ static Heap *heap_create(void) {
   unlock(&pool_lock);
   memset(h, 0, sizeof *h);
   for (size_t k = 0; k < CLASSES; k++) h->cur[k] = &empty_page;
-  tls_heap = h;
+  tls_set(h);
   register_exit(h);
   return h;
 }
@@ -641,7 +660,7 @@ static bool full_scan(Heap *h, size_t k, size_t limit) {
 }
 
 static void *small_slow(size_t k, bool zero) {
-  Heap *h = tls_heap;
+  Heap *h = tls_get();
   if (h == NULL) {
     h = heap_create();
     if (h == NULL) return NULL;
@@ -683,7 +702,7 @@ void *ms_heap_alloc(size_t size) {
     return ms_heap_large_alloc(size, false, &zeroed);
   }
   const size_t k = class_of(size);
-  Heap *h = tls_heap;
+  Heap *h = tls_get();
   if (LIKELY(h != NULL && !HEAP_CHECKS)) {
     Page *p = h->cur[k];
     Block *b = p->free;
@@ -710,7 +729,7 @@ void *ms_heap_alloc_zeroed(size_t size) {
     return block;
   }
   const size_t k = class_of(size);
-  Heap *h = tls_heap;
+  Heap *h = tls_get();
   if (LIKELY(h != NULL && !HEAP_CHECKS)) {
     Page *p = h->cur[k];
     if (p->free != NULL) return take_free(p, true);
@@ -746,7 +765,7 @@ void ms_heap_free(void *block) {
     return;
   }
   Page *p = &s->pages[((uintptr_t)block - (uintptr_t)s) >> s->shift];
-  Heap *h = tls_heap;
+  Heap *h = tls_get();
   Block *b = block;
   if (LIKELY(atomic_load_explicit(&s->heap, memory_order_relaxed) == h)) {
     if (HEAP_CHECKS) check_free(b, p->block_size);
@@ -781,4 +800,20 @@ void *ms_heap_realloc(void *block, size_t size) {
   memcpy(moved, block, size < have ? size : have);
   ms_heap_free(block);
   return moved;
+}
+
+/* The heap's locks held across fork: a thread that is not the forking one may hold one, and the child would wait on
+ * it forever. The order is fixed, and unlocking in the child is the same store as in the parent. */
+void ms_heap_lock_all(void) {
+  lock(&pool_lock);
+  lock(&abandoned_lock);
+  lock(&segment_cache_lock);
+  ms_heap_large_lock();
+}
+
+void ms_heap_unlock_all(void) {
+  ms_heap_large_unlock();
+  unlock(&segment_cache_lock);
+  unlock(&abandoned_lock);
+  unlock(&pool_lock);
 }

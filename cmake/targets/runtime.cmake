@@ -47,11 +47,22 @@ ms_library(ms_values runtime/core
     list.c map.c string.c string_text.c ${ucd_c}
   LINK ms_base)
 
+# The C library's allocator on the runtime heap: a program has one allocator (runtime/sys/malloc_override.c).
+# Symbols on Linux and Windows, a registered zone on macOS (design/proposals/one-allocator.md).
+set(ms_malloc_lib "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+  ms_library(ms_malloc runtime/sys SOURCES malloc_override.c LINK ms_base)
+  set(ms_malloc_lib ms_malloc)
+elseif(APPLE)
+  ms_library(ms_malloc runtime/sys SOURCES malloc_zone_macos.c LINK ms_base)
+  set(ms_malloc_lib ms_malloc)
+endif()
+
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
 ms_library(ms_entry runtime/entry
   SOURCES
     start.c
-  LINK ms_abi ms_base ms_sys ms_io ms_core uv)
+  LINK ms_abi ms_base ms_sys ms_io ms_core ms_malloc uv)
 
 
 # Natives of the standard library modules, built on base and the vendored libraries.
@@ -82,7 +93,7 @@ ms_library(ms_std_bignum runtime/std
 # @std/os/system, environment, child processes, signals, and process queries.
 ms_library(ms_std_process runtime/std
   SOURCES
-    system.c process_memory.c proc.c
+    system.c host.c process_memory.c proc.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
 # @std/fs and raw terminal natives.
@@ -124,9 +135,14 @@ add_test(NAME std_shape COMMAND shape_unit)
 ms_executable(http_psl_unit runtime/std SOURCES http_psl_unit.c LINK curl psl_static zlib nghttp2 openssl_ssl openssl_crypto)
 add_test(NAME std_psl COMMAND http_psl_unit)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32)
+  ms_executable(malloc_unit runtime/sys SOURCES malloc_unit.c LINK ms_malloc ms_sys ms_base)
+  add_test(NAME runtime_malloc COMMAND malloc_unit)
+endif()
+
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
-target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
+target_link_libraries(ms_runtime INTERFACE ${ms_malloc_lib} ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
   ms_std_time m openssl_crypto ms_std_bignum
   ms_std_net ms_std_process ms_std_fs pcre2 zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")

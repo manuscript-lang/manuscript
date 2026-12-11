@@ -4,7 +4,7 @@ import (
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	RawBuf,
+	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi.ms",
 	msrt_bytes_adopt,
 	msrt_bytes_buffer,
 	msrt_list_into_bytes from "@std/internal/c/bytes.ms",
@@ -18,16 +18,6 @@ export extern type NativeFile
 
 // The runtime handle behind a `RawWatcher`.
 export extern type NativeWatcher
-
-export type NativeStat {
-	size, mode, block_size, blocks, rdev, device, inode, links, uid, gid UInt
-	m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present Int
-}
-
-export type NativeDirEntry {
-	name Bytes
-	kind Int
-}
 
 export extern fn msstd_io_close(file NativeFile) Void!
 
@@ -79,7 +69,7 @@ export extern fn msstd_fs_file_pwrite(
 	file NativeFile, offset UInt, data Bytes, positioned Bool
 ) Void!
 
-extern fn ms_fs_file_read_whole(file NativeFile, max_bytes UInt?) RawBuf!
+extern fn ms_fs_file_read_whole(file NativeFile, max_bytes UInt?) MsBuf!
 
 // The rest of an open file (up to `max_bytes`): the runtime reads it into memory it
 // hands over.
@@ -95,7 +85,7 @@ export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)
 }
 
-export extern fn msstd_fs_file_stat_raw(file NativeFile) NativeStat!
+export extern fn msstd_fs_file_stat_raw(file NativeFile) MsFsStatRaw!
 
 // Copies the file's name into `buf` and returns its length.
 extern fn ms_fs_file_name_text(file NativeFile, buf Ptr[UInt8], cap UInt) UInt
@@ -113,14 +103,7 @@ export extern fn msstd_fs_file_set_times(
 	file NativeFile, accessed, modified Timestamp
 ) Void!
 
-// One watch event as C hands it over: the path bytes and the kind (0 change, 1 rename,
-// 2 rescan).
-type RawWatchEvent {
-	path_ptr, path_len, path_cap UInt
-	kind Int
-}
-
-extern fn ms_fs_watch_next(watcher NativeWatcher) RawWatchEvent?!
+extern fn ms_fs_watch_next(watcher NativeWatcher) MsFsEvent?!
 
 // The next event as a one-element batch, or null once the watcher ends.
 // ms: allow_effect ffi
@@ -166,7 +149,7 @@ export fn fs_canonicalize(path &Bytes) Bytes! {
 	return path_text(path, PATH_REALPATH)
 }
 
-extern fn ms_fs_read_whole(path String, max_bytes UInt?) RawBuf!
+extern fn ms_fs_read_whole(path String, max_bytes UInt?) MsBuf!
 
 // The whole file at `path` (up to `max_bytes`): the runtime reads it into memory it
 // hands over.
@@ -199,11 +182,11 @@ export fn fs_pool_release() Void {
 
 export extern fn msstd_fs_open(path Bytes, mode_code Int, mode UInt) NativeFile!
 
-export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) NativeStat!
+export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) MsFsStatRaw!
 
 export extern fn msstd_fs_exists(path String, follow Bool) Int!
 
-export extern fn msstd_fs_scandir_typed(path Bytes) List[NativeDirEntry]!
+export extern fn msstd_fs_scandir_typed(path Bytes) List[MsFsDirEntry]!
 
 export extern fn msstd_fs_path_op(
 	op Int, path, other Bytes, a, b Int, follow Bool

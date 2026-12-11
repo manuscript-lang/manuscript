@@ -11,6 +11,7 @@ name: Nightly safety
 #   resource-matrix  every standard operation, call form and argument form closes each resource once
 #   stress-sched  runs the stdlib sweep under the scheduler stress mode
 #   bench-gate    `ms bench` on bench/perf/guards; fails when an allocation or copy count rose more than 3% over baseline.json
+#   malloc-stress  the C library allocator test (threads, fork, large blocks) 200 times; a race shows once in many runs
 #   perf-counts   instructions of the suite and guard programs under callgrind against bench/perf/counts.txt; opens an issue when one is over 3% higher
 
 on:
@@ -32,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [cancel-sweep, conform-release, poison-check, view-matrix, close-matrix, resource-matrix, ownership-fuzz, stress-sched, bench-gate]
+        check: [cancel-sweep, conform-release, poison-check, view-matrix, close-matrix, resource-matrix, ownership-fuzz, stress-sched, bench-gate, malloc-stress]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/toolchain

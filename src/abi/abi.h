@@ -1,0 +1,86 @@
+#ifndef MS_ABI_ABI_H
+#define MS_ABI_ABI_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "base/bytes.h"
+#include "base/list.h"
+#include "base/map.h"
+#include "base/string.h"
+
+_Static_assert(offsetof(MsString, tagged) == 8 && sizeof(MsString) == 16, "MsString layout");
+_Static_assert(offsetof(MsList, len) == 8 && offsetof(MsList, cap) == 16 && sizeof(MsList) == 24, "MsList layout");
+_Static_assert(sizeof(MsBytes) == sizeof(MsList), "MsBytes layout");
+_Static_assert(offsetof(MsMap, slots) == 0 && offsetof(MsMap, index) == 8 && offsetof(MsMap, len) == 16 &&
+                   offsetof(MsMap, used) == 24 && offsetof(MsMap, cap) == 32 && offsetof(MsMap, mask) == 40 &&
+                   offsetof(MsMap, desc) == 48 && sizeof(MsMap) == 56,
+               "MsMap layout");
+
+typedef struct MsBuf {
+  uint8_t *ptr;
+  uint64_t len, cap;
+} MsBuf;
+_Static_assert(sizeof(MsBuf) == 24, "MsBuf layout");
+
+typedef struct MsFsEvent {
+  uint8_t *path;
+  uint64_t path_len, path_cap;
+  int64_t kind;
+} MsFsEvent;
+_Static_assert(offsetof(MsFsEvent, kind) == 24 && sizeof(MsFsEvent) == 32, "MsFsEvent layout");
+
+typedef struct MsHostMetrics {
+  uint64_t total_memory, free_memory, available_memory;
+  int64_t uptime_nanos;
+  double load_1, load_5, load_15;
+  uint64_t available_parallelism;
+} MsHostMetrics;
+_Static_assert(offsetof(MsHostMetrics, uptime_nanos) == 24 && offsetof(MsHostMetrics, load_1) == 32 &&
+                   offsetof(MsHostMetrics, available_parallelism) == 56 && sizeof(MsHostMetrics) == 64,
+               "MsHostMetrics layout");
+
+typedef struct MsCpuRow {
+  MsString model;
+  int64_t speed_mhz, user, nice, system, idle, irq;
+} MsCpuRow;
+_Static_assert(offsetof(MsCpuRow, model) == 0 && offsetof(MsCpuRow, speed_mhz) == 16 &&
+                   offsetof(MsCpuRow, user) == 24 && offsetof(MsCpuRow, nice) == 32 &&
+                   offsetof(MsCpuRow, system) == 40 && offsetof(MsCpuRow, idle) == 48 &&
+                   offsetof(MsCpuRow, irq) == 56 && sizeof(MsCpuRow) == 64,
+               "MsCpuRow layout");
+
+typedef struct MsIfRow {
+  MsString name, address, netmask;
+  int64_t family;
+  MsString mac;
+  uint8_t internal;
+  int64_t scope_id;
+} MsIfRow;
+_Static_assert(offsetof(MsIfRow, name) == 0 && offsetof(MsIfRow, address) == 16 && offsetof(MsIfRow, netmask) == 32 &&
+                   offsetof(MsIfRow, family) == 48 && offsetof(MsIfRow, mac) == 56 &&
+                   offsetof(MsIfRow, internal) == 72 && offsetof(MsIfRow, scope_id) == 80 && sizeof(MsIfRow) == 88,
+               "MsIfRow layout");
+
+typedef struct MsFsDirEntry {
+  MsBytes name;
+  int64_t kind;
+} MsFsDirEntry;
+_Static_assert(offsetof(MsFsDirEntry, name) == 0 && offsetof(MsFsDirEntry, kind) == 24 && sizeof(MsFsDirEntry) == 32,
+               "MsFsDirEntry layout");
+
+typedef struct MsUserRow {
+  MsString username;
+  int64_t uid, gid;
+  MsString home, shell;
+} MsUserRow;
+_Static_assert(offsetof(MsUserRow, uid) == 16 && offsetof(MsUserRow, gid) == 24 && offsetof(MsUserRow, home) == 32 &&
+                   offsetof(MsUserRow, shell) == 48 && sizeof(MsUserRow) == 64,
+               "MsUserRow layout");
+
+typedef struct MsFsStatRaw {
+  int64_t size, mode, block_size, blocks, rdev, device, inode, links, uid, gid, m_sec, m_ns, a_sec, a_ns, c_sec, c_ns,
+      b_sec, b_ns, created_present;
+} MsFsStatRaw;
+_Static_assert(sizeof(MsFsStatRaw) == 152, "MsFsStatRaw layout");
+
+#endif

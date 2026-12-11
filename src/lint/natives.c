@@ -157,8 +157,7 @@ static bool allowed(const char *name, const bool *seen) {
   if (lint_text_starts_with(name, "msrt_") || lint_text_starts_with(name, "msstd_") || lint_text_equal(name, "main"))
     return true;
   for (size_t at = 0; at < name_count; at++)
-    if (lint_text_equal(names[at].text, name) && (names[at].header == SIZE_MAX || seen[names[at].header]))
-      return true;
+    if (lint_text_equal(names[at].text, name) && (names[at].header == SIZE_MAX || seen[names[at].header])) return true;
   return false;
 }
 
@@ -176,8 +175,10 @@ static bool defines(FILE *file, char *line, size_t *number) {
 
 void lint_natives_check(Lint *lint, const char *path) {
   if (!lint_text_starts_with(path, "src/runtime/") || !lint_text_ends_with(path, ".c")) return;
-  /* The glibc floor shims define C library symbols (stat, atexit, ...) and the entry their assembly calls. */
-  if (lint_text_starts_with(path, "src/runtime/sys/glibc_")) return;
+  /* The glibc floor shims define C library symbols (stat, atexit, ...) and the entry their assembly calls; the malloc
+   * override defines the C library's allocator the same way. */
+  if (lint_text_starts_with(path, "src/runtime/sys/glibc_") || lint_text_starts_with(path, "src/runtime/sys/malloc_"))
+    return;
   FILE *file = open_in(lint, path);
   if (file == NULL) return;
   bool *seen = calloc(header_count + 1, sizeof *seen);

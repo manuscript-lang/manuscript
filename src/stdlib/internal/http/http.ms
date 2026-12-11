@@ -2,7 +2,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
-	RawBuf, msrt_bytes_adopt from "@std/internal/c/bytes.ms",
+	MsBuf from "@std/internal/abi.ms",
+	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	TlsCtx from "@std/internal/c/openssl.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
@@ -62,9 +63,9 @@ export extern fn msstd_curl_transfer_start(
 	send_body, has_deadline Bool, deadline_ns UInt
 ) NativeCurlTransfer!
 
-extern fn ms_curl_transfer_head(t NativeCurlTransfer) RawBuf
+extern fn ms_curl_transfer_head(t NativeCurlTransfer) MsBuf
 
-extern fn ms_curl_transfer_read(t NativeCurlTransfer, max UInt) RawBuf?!
+extern fn ms_curl_transfer_read(t NativeCurlTransfer, max UInt) MsBuf?!
 
 // The raw response head, copied out of the transfer.
 // ms: allow_effect ffi
