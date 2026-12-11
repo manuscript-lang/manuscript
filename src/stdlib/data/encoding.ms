@@ -504,6 +504,14 @@ fn budget(max_bytes UInt?) UInt {
 // Encodes bytes as standard Base64 by default; set `url_safe: true` for URL-safe text
 // and `padded: false` to omit `=`. Example:
 // `base64_encode("f".to_bytes(), padded: false)` returns `"Zg"`.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import base64_decode, base64_encode from "@std/data/encoding.ms"
+//
+// text := base64_encode("hello".to_bytes())  // aGVsbG8=
+// print(base64_decode(text)?.decode_utf8() or "")  // hello
+// ```
 export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) String {
 	n := data.length()
 	if n == 0 { return "" }
@@ -558,6 +566,13 @@ export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 }
 
 // Encodes each byte as two lowercase hexadecimal digits.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import hex_encode from "@std/data/encoding.ms"
+//
+// print(hex_encode("hi".to_bytes()))  // 6869
+// ```
 export fn hex_encode(data &Bytes) String {
 	var out = msrt_bytes_builder_with_capacity(data.length() * 2)
 

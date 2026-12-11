@@ -272,6 +272,16 @@ export fn pow(base, exponent Float) Float {
 
 // Returns `base` raised to a nonnegative integer `exponent`, or null when the exponent
 // is negative or the result does not fit in Int. Example: `pow_int(2, 10)` is 1024.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import pow_int from "@std/math/math.ms"
+//
+// value := pow_int(2, 10)
+// if value != null {
+//     print(value)  // 1024
+// }
+// ```
 export fn pow_int(base, exponent Int) Int? {
 	if exponent < 0 { return null }
 
@@ -324,6 +334,16 @@ export type DivMod {
 // has the divisor's sign and `quotient * divisor + remainder` is the dividend. Returns
 // null for a zero divisor or the one overflowing case, `min_int` by -1.
 // Example: `divmod(-7, 2)` is quotient -4, remainder 1.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import divmod from "@std/math/math.ms"
+//
+// parts := divmod(7, 2)
+// if parts != null {
+//     print(f"{parts.quotient} remainder {parts.remainder}")  // 3 remainder 1
+// }
+// ```
 export fn divmod(dividend, divisor Int) DivMod? {
 	if divisor == 0 { return null }
 
@@ -345,6 +365,15 @@ export fn divmod(dividend, divisor Int) DivMod? {
 
 // Returns the non-negative greatest common divisor; `gcd(0, 0)` is zero. Faults like
 // `abs` when the result is 2^63, which Int cannot hold.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import gcd, parse_int, sqrt from "@std/math/math.ms"
+//
+// print(sqrt(16.0))         // 4
+// print(gcd(12, 18))        // 6
+// print(parse_int("ff", 16)?)  // 255
+// ```
 export fn gcd(left, right Int) Int {
 	var a = left.abs()
 	var b = right.abs()

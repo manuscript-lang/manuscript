@@ -9,6 +9,14 @@ import (
 
 // A mutable key-value collection that remembers insertion order. Keys use their
 // `Hashable` implementation to decide equality.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// var ages = Map[String, Int]()
+// ages["ada"] = 36
+// print(ages["ada"])    // 36
+// print(ages.length())  // 1
+// ```
 export extern type Map[T Hashable, U]
 
 // Makes room for `extra` more entries beyond the current length, so adding them does

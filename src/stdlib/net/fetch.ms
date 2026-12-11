@@ -271,6 +271,15 @@ export fn fetcher(
 // limits the body to 16 MiB, and limits the exchange to 30 seconds. Set
 // `FetchOptions` fields to change the body and time limits; for the redirect limit
 // and other client settings, use a `Fetcher`.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import fetch from "@std/net/fetch.ms"
+//
+// response := fetch("http://127.0.0.1:8080/status").wait()?
+// response.check_status()?
+// print(response.text()?)
+// ```
 // ms: effect std.net.connect
 export fn fetch(
 	url &String, options &FetchOptions = FetchOptions()

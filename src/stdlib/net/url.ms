@@ -411,6 +411,13 @@ export fn decode_component(text &String) String! {
 }
 
 // Percent-encodes one URL component using UTF-8 bytes.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import encode_component from "@std/net/url.ms"
+//
+// print(encode_component("a b&c"))  // a%20b%26c
+// ```
 export fn encode_component(text &String) String {
 	data := text.view_bytes()
 	var first UInt = 0
@@ -456,6 +463,15 @@ export fn format_query(entries &List[QueryEntry]) String {
 }
 
 // Parses an absolute URL into its components.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import parse from "@std/net/url.ms"
+//
+// url := parse("https://example.com:8080/a/b?x=1#top")?
+// print(url.host)  // example.com
+// print(url.path)  // /a/b
+// ```
 export fn parse(text &String) Url! {
 	var parts = new_parts()
 	if (
