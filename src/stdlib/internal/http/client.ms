@@ -28,10 +28,10 @@ import (
 	client_is_closed,
 	client_max_redirects,
 	curl_transfer_discard,
+	curl_transfer_head,
 	msstd_curl_client_detach,
 	msstd_curl_client_host_allowed,
 	msstd_curl_client_open,
-	msstd_curl_transfer_head,
 	msstd_curl_transfer_start,
 	msstd_http_client_close from "@std/internal/http/http.ms",
 	HttpUrl,
@@ -238,7 +238,7 @@ fn send_hop(
 		client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
 		plan.lines, body, send_body, deadline != null, deadline or 0
 	)?
-	head := decode_head(msstd_curl_transfer_head(transfer))?
+	head := decode_head(curl_transfer_head(transfer))?
 	if not content_lengths_valid(head.fields) {
 		return error(
 			Error(
