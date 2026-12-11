@@ -70,7 +70,31 @@ extern fn ms_alloc_counts(allocs, bytes Ptr[UInt]) Void
 
 export extern fn msstd_uv_fail(rc Int, op, name String) Void!
 
-export extern fn msstd_system_constants() Map[String, Int]
+// The host's constant number `index` (1 when it has one, written through `value`).
+extern fn ms_system_constant(index UInt, value Ptr[Int]) UInt8
+
+// The host's signal and priority constants, named in the order the runtime lists them.
+CONSTANT_NAMES := [
+	"SIGHUP", "SIGINT", "SIGQUIT", "SIGABRT", "SIGKILL", "SIGUSR1", "SIGSEGV",
+	"SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM", "SIGCHLD", "SIGCONT", "SIGSTOP",
+	"PRIORITY_LOW", "PRIORITY_HIGH"
+]
+
+// ms: allow_effect ffi
+export fn system_constants() Map[String, Int] {
+	var out = Map[String, Int]()
+	var index UInt = 0
+
+	for name in CONSTANT_NAMES {
+		var value = 0
+		if ms_system_constant(index, pointer_to(value)) != 0 {
+			out.add(name.clone(), value)
+		}
+		index += 1
+	}
+
+	return out
+}
 
 // The account row as the host reports it: ids are -1 where the host has none.
 export type UserRow {

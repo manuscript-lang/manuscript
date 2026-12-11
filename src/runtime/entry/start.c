@@ -53,17 +53,16 @@ static int64_t main_result, start_nanos;
 static _Atomic uint8_t pending_signal, bench_sink;
 static _Atomic int64_t test_timeout_ns = -1;
 
-static void list_of_arguments(int first, MsList *out) {
-  StringList list = {0};
-  if (argument_values != NULL && argument_count > first) {
-    string_list_reserve(&list, (size_t)(argument_count - first));
-    for (int i = first; i < argument_count; i++)
-      string_list_push(&list, ms_string_from_span(ms_span_of_text(argument_values[i])));
-  }
-  *out = *string_list_erased(&list);
+/* Plain C ABI access to the startup arguments: Manuscript builds the list. `ms_arg_text` copies argument `index` (0 is
+ * the executable) into `dst` and returns its length, which is more than `cap` when it did not fit. */
+uint64_t ms_arg_count(void) { return argument_values != NULL && argument_count > 0 ? (uint64_t)argument_count : 0; }
+uint64_t ms_arg_text(uint64_t index, uint8_t *dst, uint64_t cap) {
+  if (index >= ms_arg_count()) return 0;
+  const char *text = argument_values[index];
+  const uint64_t len = (uint64_t)ms_span_of_text(text).len;
+  if (len <= cap && len > 0) memcpy(dst, text, len);
+  return len;
 }
-void msrt_argv(MsList *out) { list_of_arguments(0, out); }
-void msrt_args(MsList *out) { list_of_arguments(1, out); }
 int64_t msrt_start_nanos(void) { return start_nanos; }
 int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }
 

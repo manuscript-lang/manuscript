@@ -9,7 +9,6 @@ import (
 	msstd_process_elapsed,
 	msstd_process_memory_usage,
 	msstd_process_runtime_counts,
-	msstd_system_constants,
 	msstd_system_cpus,
 	msstd_system_dev_null,
 	msstd_system_end_of_line,
@@ -22,7 +21,8 @@ import (
 	msstd_system_os,
 	msstd_system_os_release,
 	msstd_system_os_version,
-	msstd_system_user_info from "@std/internal/process/system.ms",
+	msstd_system_user_info,
+	system_constants from "@std/internal/process/system.ms",
 )
 
 // The operating system family the program was built for. A host outside the three named
@@ -202,7 +202,7 @@ export fn os() Os {
 // Returns native signal/error/loader/priority constants by name. Names and values vary
 // by host; missing entries do not imply a portable numeric default.
 export fn constants() Map[String, Int] {
-	return msstd_system_constants()
+	return system_constants()
 }
 
 // Returns the memory limit in bytes imposed on this process by its Linux cgroup, or 0
