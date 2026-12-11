@@ -235,6 +235,21 @@ fn var Router.use(
 // first. Unmatched paths answer 404. A path matched only under other methods answers
 // 405 with `Allow`, and OPTIONS on a known path answers 204 with `Allow`. `OPTIONS *`
 // answers 204 with the `Allow` of every registered method.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import Router from "@std/net/router.ms"
+// import reply, text from "@std/net/http.ms"
+// import serve from "@std/net/net.ms"
+//
+// var router = Router()
+// router.get("/users/:id", (var exchange, params) => {
+//     id := params.get_or("id", "?")
+//     return reply(exchange, text(200, f"user {id}"))
+// })?
+// server := serve("127.0.0.1:0", router.handler())?
+// server.close()?
+// ```
 fn move Router.handler() fn(var &HttpExchange) Void! {
 	return fn(var exchange &HttpExchange) => dispatch(
 		self.routes, self.middleware, self.groups, exchange

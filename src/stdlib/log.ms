@@ -206,6 +206,14 @@ keeps its shape. No fields, or `null`, write the message alone. A value that can
 such as a cyclic one, returns `EBADMSG`; encoding happens only when the level is enabled.
 The fields of `child` loggers are written under `context`. `Silent` is a threshold, not a
 record level, and returns `EINVAL`.
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import LoggerOptions, create, stdout_transport from "@std/log.ms"
+
+var logger = create(stdout_transport(), LoggerOptions(timestamp: false))?
+logger.info("started")?
+```
 */
 fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F? = null) Void! {
 	if level == LogLevel.Silent {
