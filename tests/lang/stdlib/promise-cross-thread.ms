@@ -14,10 +14,7 @@ import (
 )
 
 type Wide {
-	a Int
-	b Int
-	c Int
-	d Int
+	a, b, c, d Int
 }
 
 fn spin(n Int) Int {
@@ -140,14 +137,14 @@ test "spread promises return small and large values and cancel promptly" {
 
 	for k in 0..16 {
 		small := promise(
-			() => ok(k + 1),
-			options: PromiseOptions(placement: Placement.Spread),
+			() => ok(k + 1), options: PromiseOptions(placement: Placement.Spread)
 		)
 		wide := promise(
 			() => ok(Wide(a: k, b: k + 1, c: k + 2, d: k + 3)),
-			options: PromiseOptions(placement: Placement.Spread),
+			options: PromiseOptions(placement: Placement.Spread)
 		)
 		sum += small.wait()?
+
 		got := wide.wait()?
 		expect_equal(got.d, k + 3)?
 	}
@@ -160,13 +157,13 @@ test "spread promises return small and large values and cancel promptly" {
 		sleeper := promise(
 			() => sleep(30.seconds()).wait(),
 			options: PromiseOptions(
-				placement: Placement.Spread,
-				timeout: 1.milliseconds(),
+				placement: Placement.Spread, timeout: 1.milliseconds()
 			),
 		)
 		if k % 2 == 0 {
 			sleeper.cancel()
 		}
+
 		outcome := sleeper.wait()
 		expect_equal(outcome.is_error(), true)?
 	}
@@ -176,10 +173,7 @@ test "queued promise with timeout completes without stalling" {
 	var total = 0
 
 	for k in 0..20 {
-		p := promise(
-			() => ok(k),
-			options: PromiseOptions(timeout: 5.seconds()),
-		)
+		p := promise(() => ok(k), options: PromiseOptions(timeout: 5.seconds()))
 		total += p.wait()?
 	}
 
@@ -188,13 +182,8 @@ test "queued promise with timeout completes without stalling" {
 
 test "wait_all preserves optional null and non-null values in order" {
 	var list = List[Promise[Int?]]()
-
 	for k in 0..8 {
-		list.append(
-			promise(
-				() => if k % 2 == 0 { ok(null) } else { ok(k * 10) }
-			)
-		)
+		list.append(promise(() => if k % 2 == 0 { ok(null) } else { ok(k * 10) }))
 	}
 
 	values := wait_all(list)?

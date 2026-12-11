@@ -36,8 +36,7 @@ test "a half-closed partial request ends the connection" {
 		ended := (
 			expect_ok(
 				ends_promptly(
-					server.address(),
-					"GET /x HTTP/1.1\r\nHost: t\r\n",
+					server.address(), "GET /x HTTP/1.1\r\nHost: t\r\n"
 				)
 			)?
 		)

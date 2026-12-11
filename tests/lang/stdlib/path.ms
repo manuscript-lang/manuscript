@@ -46,8 +46,7 @@ test "POSIX resolution preserves resets separators and all input validation" {
 	expect_equal((paths.resolve("/base/", ["a", "", "b/"])?), "/base/a/b")?
 	expect_equal((paths.resolve("/base", ["a", "//root///", ".", "../é🙂", ""])?), "/é🙂")?
 	expect_equal(
-		(paths.resolve("/", ["", "////", "../", "", "é🙂//", "..", "a/"])?),
-		"/a",
+		(paths.resolve("/", ["", "////", "../", "", "é🙂//", "..", "a/"])?), "/a"
 	)?
 	expect_equal((paths.resolve("//", [])?), "/")?
 	expect_equal((paths.resolve("/base/", ["", "", ""])?), "/base")?

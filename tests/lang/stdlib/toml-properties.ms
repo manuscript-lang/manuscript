@@ -19,7 +19,9 @@ fn generated(var rng &Rng, depth Int) TomlValue {
 		return TomlValue.IntValue((next(rng, 200000).to_int() or 0) - 100000)
 	}
 	if kind == 2 {
-		return TomlValue.FloatValue(((next(rng, 2000).to_int() or 0) - 1000).to_float() / 8.0)
+		return TomlValue.FloatValue(
+			((next(rng, 2000).to_int() or 0) - 1000).to_float() / 8.0
+		)
 	}
 	if kind == 3 { return TomlValue.StringValue(text(rng)) }
 

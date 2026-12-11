@@ -22,8 +22,7 @@ fn Door.label() String {
 }
 
 type Pair {
-	a Door
-	b Door
+	a, b Door
 }
 
 fn maybe(n &String) Door? {

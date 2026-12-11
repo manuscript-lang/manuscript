@@ -40,27 +40,22 @@ test "glob keeps dot named and parent query results relative to their root" {
 		expect_equal(matched_paths(root, all)?, expected)?
 	}
 	expect_equal(
-		matched_paths(".", GlobOptions(patterns: ["*.txt"]))?,
-		["a.txt", "café.txt"],
+		matched_paths(".", GlobOptions(patterns: ["*.txt"]))?, ["a.txt", "café.txt"]
 	)?
 	expect_equal(matched_paths("src", all)?, ["b.txt", "deep/c.txt"])?
 	expect_equal(
 		matched_paths("src", GlobOptions(patterns: ["../*.txt"]))?,
-		["../a.txt", "../café.txt"],
+		["../a.txt", "../café.txt"]
 	)?
 	expect_equal(
 		matched_paths(
-			f"{directory.path()}/src/deep/..",
-			GlobOptions(patterns: ["../*.txt"]),
+			f"{directory.path()}/src/deep/..", GlobOptions(patterns: ["../*.txt"])
 		)?,
 		["../a.txt", "../café.txt"],
 	)?
 	expect_equal(
-		matched_paths(
-			".",
-			GlobOptions(patterns: ["**/*.txt"], exclude: ["src/**"]),
-		)?,
-		["a.txt", "café.txt"],
+		matched_paths(".", GlobOptions(patterns: ["**/*.txt"], exclude: ["src/**"]))?,
+		["a.txt", "café.txt"]
 	)?
 
 	selected := glob(".", all, fn(entry &PathEntry) Bool => entry.path == "src")?
@@ -86,8 +81,7 @@ test "glob patterns ignore dot segments and never match the root" {
 	expect_equal(matched_paths(root, GlobOptions(patterns: ["**/"]))?, ["a"])?
 	expect_equal(matched_paths(root, GlobOptions(patterns: ["x.ms/"]))?, [])?
 	expect_equal(
-		matched_paths(root, GlobOptions(patterns: ["**/*"], exclude: ["a/"]))?,
-		["x.ms"],
+		matched_paths(root, GlobOptions(patterns: ["**/*"], exclude: ["a/"]))?, ["x.ms"]
 	)?
 }
 
@@ -101,14 +95,11 @@ test "a pattern ending in /** matches a directory and what is in it, not a plain
 	expect_equal(matched_paths(root, GlobOptions(patterns: ["plain.ms/**"]))?, [])?
 	expect_equal(
 		matched_paths(root, GlobOptions(patterns: ["dir/**"]))?,
-		["dir", "dir/f.ms", "dir/sub", "dir/sub/g.ms"],
+		["dir", "dir/f.ms", "dir/sub", "dir/sub/g.ms"]
 	)?
 	expect_equal(
-		matched_paths(
-			root,
-			GlobOptions(patterns: ["**"], exclude: ["dir/**"]),
-		)?,
-		["plain.ms"],
+		matched_paths(root, GlobOptions(patterns: ["**"], exclude: ["dir/**"]))?,
+		["plain.ms"]
 	)?
 }
 // expect-exit: 0

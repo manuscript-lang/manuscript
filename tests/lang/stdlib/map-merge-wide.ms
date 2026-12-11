@@ -6,24 +6,11 @@ import (
 )
 
 type WideKey {
-	a Int
-	b Int
-	c Int
-	d Int
-	e Int
-	f Int
-	g Int
-	h Int
-	i Int
-	j Int
+	a, b, c, d, e, f, g, h, i, j Int
 }
 
 type WideValue {
-	first String
-	second String
-	third String
-	fourth String
-	fifth String
+	first, second, third, fourth, fifth String
 }
 
 fn key(i Int) WideKey => WideKey(i, i, i, i, i, i, i, i, i, i)

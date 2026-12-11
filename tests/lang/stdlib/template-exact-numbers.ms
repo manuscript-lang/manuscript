@@ -6,7 +6,7 @@ import (
 	compile from "@std/text/template.ms",
 )
 
-fn check(expression &String, data &String, expected &String) Void! {
+fn check(expression, data, expected &String) Void! {
 	template := compile(f"\{\{ if {expression} \}\}yes\{\{ else \}\}no\{\{ end \}\}")?
 	expect_equal((template.render(parse(data)?)?), expected)?
 }
@@ -25,17 +25,13 @@ test "underflow orders above zero" {
 
 test "large integer neighbors are distinct" {
 	check(
-		"left == right",
-		"{\"left\":9007199254740992,\"right\":9007199254740993}",
-		"no",
+		"left == right", "{\"left\":9007199254740992,\"right\":9007199254740993}", "no"
 	)?
 }
 
 test "large integer neighbors retain order" {
 	check(
-		"left < right",
-		"{\"left\":9007199254740992,\"right\":9007199254740993}",
-		"yes",
+		"left < right", "{\"left\":9007199254740992,\"right\":9007199254740993}", "yes"
 	)?
 }
 
@@ -61,16 +57,10 @@ test "signed zero remains false" {
 
 test "decimal coefficient and exponent normalizations agree" {
 	pairs := [
-		["1e99", "10e98"],
-		["1e-99", "0.1e-98"],
-		["1e0", "0.01e2"],
+		["1e99", "10e98"], ["1e-99", "0.1e-98"], ["1e0", "0.01e2"],
 		["-1.2300e+00002", "-123"],
-		[
-			"1e999999999999999999999999999999", "10e999999999999999999999999999998"
-		],
-		[
-			"1e-999999999999999999999999999999", "0.1e-999999999999999999999999999998"
-		],
+		["1e999999999999999999999999999999", "10e999999999999999999999999999998"],
+		["1e-999999999999999999999999999999", "0.1e-999999999999999999999999999998"]
 	]
 
 	for pair in pairs {
@@ -82,10 +72,8 @@ test "decimal coefficient and exponent normalizations agree" {
 
 test "coefficient suffixes and negative values preserve order" {
 	pairs := [
-		["1.001", "1.01"],
-		["-1.01", "-1.001"],
-		["-1e9999", "-1e9998"],
-		["-1e-9999", "0"],
+		["1.001", "1.01"], ["-1.01", "-1.001"], ["-1e9999", "-1e9998"],
+		["-1e-9999", "0"]
 	]
 
 	for pair in pairs {
@@ -123,16 +111,14 @@ test "exponents larger than machine integers never expand" {
 test "integer fast path agrees with exact decimal path at machine boundaries" {
 	pairs := [
 		["9223372036854775807", "9223372036854775807.0"],
-		["-9223372036854775808", "-9223372036854775808.0"],
-		["0", "-0"],
+		["-9223372036854775808", "-9223372036854775808.0"], ["0", "-0"]
 	]
 	for pair in pairs {
 		check("left == right", f"\{\"left\":{pair[0]},\"right\":{pair[1]}\}", "yes")?
 	}
 	check(
-		"left < right",
-		"{\"left\":9223372036854775807,\"right\":9223372036854775808}",
-		"yes",
+		"left < right", "{\"left\":9223372036854775807,\"right\":9223372036854775808}",
+		"yes"
 	)?
 }
 
@@ -157,17 +143,13 @@ test "malformed raw number payloads cannot acquire numeric ordering" {
 
 test "coefficient spans preserve decimal points and implicit trailing zeros" {
 	pairs := [
-		["1.2", "1.2000"],
-		["0.01200", "0.012"],
-		["120.000", "1.2e2"],
-		["-0.000", "0"],
-		["-0.00e99", "0.0"],
+		["1.2", "1.2000"], ["0.01200", "0.012"], ["120.000", "1.2e2"], ["-0.000", "0"],
+		["-0.00e99", "0.0"]
 	]
 	for pair in pairs {
 		check(
 			"left == right and left <= right and right <= left",
-			f"\{\"left\":{pair[0]},\"right\":{pair[1]}\}",
-			"yes",
+			f"\{\"left\":{pair[0]},\"right\":{pair[1]}\}", "yes"
 		)?
 	}
 	check("left < right", "{\"left\":1.2,\"right\":1.2001}", "yes")?

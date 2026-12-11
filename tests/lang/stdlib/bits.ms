@@ -45,7 +45,6 @@ test "shift counts of 64 or more shift every bit out, a negative count faults" {
 	expect_equal(min_int >> 1000, -1)?
 	expect_equal((-1) >>> 64, 0)?
 	expect_equal(1 << 63, min_int)?
-
 	void expect_fault(shift_negative)?
 }
 

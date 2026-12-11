@@ -18,8 +18,8 @@ import (
 	resolve_dns,
 	restrict,
 	with_resolver from "@std/net/net.ms",
-	expect_equal, expect_error, expect_false, expect_true from "@std/test/test.ms",
 	temporary from "@std/os/fs.ms",
+	expect_equal, expect_error, expect_false, expect_true from "@std/test/test.ms",
 
 	within from "./support/conn.ms",
 )
@@ -40,7 +40,7 @@ test "TCP loopback writes reads half close and EOF" {
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic("called get() on null"),
-		"hello".to_bytes(),
+		"hello".to_bytes()
 	)?
 	expect_equal(server.info.peer_address, client.info.local_address)?
 	client.output.end()?
@@ -57,13 +57,13 @@ test "Unix sockets carry bytes both ways and name only the listener" {
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic("called get() on null"),
-		"ping".to_bytes(),
+		"ping".to_bytes()
 	)?
 	server.output.write("pong".to_bytes())?
 	server.output.flush()?
 	expect_equal(
 		(within(client.input, 2.seconds())?) or panic("called get() on null"),
-		"pong".to_bytes(),
+		"pong".to_bytes()
 	)?
 	expect_equal(client.info.peer_address, path)?
 	expect_equal(client.info.local_address, "")?
@@ -112,7 +112,7 @@ test "closing the input leaves the output open and closing both ends the connect
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic("called get() on null"),
-		"still open".to_bytes(),
+		"still open".to_bytes()
 	)?
 
 	// Closing the output too closes the socket: the peer sees the end of the stream.
@@ -132,7 +132,7 @@ test "an empty Unix socket path is invalid input" {
 	expect_equal(expect_error(listen_unix(""))?, Error("invalid input", kind: "EINVAL"))?
 	expect_equal(
 		expect_error(connect_unix("", timeout: 1.seconds()).wait())?,
-		Error("invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL")
 	)?
 }
 
@@ -154,8 +154,7 @@ test "network restriction denies admission and close rejects acquisitions" {
 	expect_false(
 		(
 			(expect_error(scoped.listen("127.0.0.1:0"))?) != Error(
-				"permission denied",
-				kind: "EACCES",
+				"permission denied", kind: "EACCES"
 			)
 		)
 	)?
@@ -166,8 +165,7 @@ test "network restriction denies admission and close rejects acquisitions" {
 			(
 				expect_error(
 					closing.connect(
-						"127.0.0.1:1",
-						timeout: 1.seconds(),
+						"127.0.0.1:1", timeout: 1.seconds()
 					)
 				)?
 			) != Error("resource is closed", kind: "EBADF")
@@ -185,8 +183,7 @@ test "typed addresses preserve normalization and reject zones" {
 
 fn expect_ip_error(input &String) Void! {
 	expect_equal(
-		(expect_error(parse_ip(input))?),
-		Error("invalid data", kind: "EBADMSG"),
+		(expect_error(parse_ip(input))?), Error("invalid data", kind: "EBADMSG")
 	)?
 }
 
@@ -246,12 +243,9 @@ fn answer_mx(var served &DatagramSocket) Int! {
 			116, 0
 		]
 	)
-	served.output.write(
-		Datagram(
-			header.concat(question).concat(record).concat(name),
-			query.address.clone(),
-		)
-	)?
+	served.output.write(Datagram(
+		header.concat(question).concat(record).concat(name), query.address.clone()
+	))?
 	served.output.flush()?
 	return ok(1)
 }
@@ -266,9 +260,7 @@ test "resolve returns typed DNS records from the configured resolver" {
 	derived := with_resolver(server.address.clone())?
 	asking := promise(
 		() => derived.resolve_dns(
-			"example.test",
-			DnsKind.MX,
-			DnsOptions(timeout: 2.seconds()),
+			"example.test", DnsKind.MX, DnsOptions(timeout: 2.seconds())
 		)
 	)
 	var answering = server
@@ -291,7 +283,7 @@ test "an empty host listens on every interface, with or without IPv6" {
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic("called get() on null"),
-		"hi".to_bytes(),
+		"hi".to_bytes()
 	)?
 	listener.close()?
 

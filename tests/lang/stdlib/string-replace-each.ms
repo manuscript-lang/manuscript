@@ -11,13 +11,13 @@ test "replace_each picks the first map entry that matches at a position" {
 test "replace_each handles multibyte keys, empty keys and empty values" {
 	expect_equal(
 		"héllo 🦀 wörld".replace_each({"é": "E", "🦀": "crab", "ö": ""}),
-		"hEllo crab wrld",
+		"hEllo crab wrld"
 	)?
 	expect_equal("🦀🦀é".replace_each({"🦀": "🦀🦀"}), "🦀🦀🦀🦀é")?
 	expect_equal("abc".replace_each({"": "x", "b": "B"}), "aBc")?
 	expect_equal(
 		"a<b>&".replace_each({"<": "&lt;", ">": "&gt;", "&": "&amp;"}),
-		"a&lt;b&gt;&amp;",
+		"a&lt;b&gt;&amp;"
 	)?
 }
 

@@ -32,8 +32,7 @@ fn upgrade_silent(address &String) Void! {
 fn serve_silent(listener &Listener) Void! {
 	var plain = listener.accept(seconds(5)).wait()?
 	options := TlsOptions(
-		certificate_pem: certificate(),
-		private_key_pem: private_key(),
+		certificate_pem: certificate(), private_key_pem: private_key()
 	)
 	void accept_tls(plain, options, seconds(30))?
 }
@@ -46,7 +45,7 @@ fn main() Void! {
 		stop := cancel_switch()
 		client := promise(
 			() => upgrade_silent(address.clone()),
-			options: PromiseOptions(cancel: stop.signal()),
+			options: PromiseOptions(cancel: stop.signal())
 		)
 		void sleep(milliseconds(20 + round * 5)).wait()?
 		stop.cancel()
@@ -59,8 +58,7 @@ fn main() Void! {
 	for round in 0..6 {
 		stop := cancel_switch()
 		server := promise(
-			() => serve_silent(other),
-			options: PromiseOptions(cancel: stop.signal()),
+			() => serve_silent(other), options: PromiseOptions(cancel: stop.signal())
 		)
 		var raw = connect(where.clone(), timeout: seconds(5)).wait()?
 		void sleep(milliseconds(20 + round * 5)).wait()?

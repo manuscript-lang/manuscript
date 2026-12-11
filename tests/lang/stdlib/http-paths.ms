@@ -39,7 +39,6 @@ fn route(request &HttpRequest) HttpResponse {
 fn stream_route(var exchange &HttpExchange) Void! {
 	var chain_1 = Map[String, List[String]]()
 	chain_1.add(key: "Set-Cookie", value: ["a=1", "b=2"])
-
 	void exchange.send_headers(status: 200, headers: (list_headers(chain_1)?))?
 	void (http_result(exchange.write(f"{exchange.path()}|{exchange.query()}"))?)
 }

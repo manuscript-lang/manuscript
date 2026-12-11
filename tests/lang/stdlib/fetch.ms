@@ -54,9 +54,7 @@ fn route(request &HttpRequest) HttpResponse {
 
 	if request.path == "/big" {
 		return HttpResponse(
-			status: 200,
-			headers: headers(),
-			body: "0123456789".to_bytes(),
+			status: 200, headers: headers(), body: "0123456789".to_bytes()
 		)
 	}
 
@@ -85,8 +83,7 @@ test "fetch posts text and JSON bodies with default content types" {
 	server := serve("127.0.0.1:0", buffered(route))?
 	url := f"http://{server.address()}/echo"
 	text := fetch(
-		url,
-		FetchOptions(method: HttpMethod.Post, body: FetchBody.Text("hi")),
+		url, FetchOptions(method: HttpMethod.Post, body: FetchBody.Text("hi"))
 	).wait()?
 	expect_equal(text.text()?, "POST|text/plain; charset=utf-8|hi")?
 
@@ -104,9 +101,7 @@ test "fetch decodes JSON" {
 
 fn json_route(request &HttpRequest) HttpResponse {
 	return HttpResponse(
-		status: 200,
-		headers: headers(),
-		body: "{\"name\":\"ada\"}".to_bytes(),
+		status: 200, headers: headers(), body: "{\"name\":\"ada\"}".to_bytes()
 	)
 }
 
@@ -125,7 +120,7 @@ test "fetch does not restore Content-Type after a redirect drops its body" {
 	server := serve("127.0.0.1:0", buffered(route))?
 	response := fetch(
 		f"http://{server.address()}/chain",
-		FetchOptions(method: HttpMethod.Post, body: FetchBody.Text("hello")),
+		FetchOptions(method: HttpMethod.Post, body: FetchBody.Text("hello"))
 	).wait()?
 	expect_equal(response.head.status, 200)?
 	expect_equal(response.text()?, "GET||")?

@@ -74,6 +74,7 @@ test "to_bytes of a dying text, heap, inline, non-ASCII and kept" {
 	expect_equal(padded("Ab", 20).to_bytes().length(), 44)?
 	expect_equal(padded("é", 3).to_bytes().length(), 10)?
 	expect_equal("hi".to_bytes().decode_utf8() or "bad", "hi")?
+
 	kept := padded("Ab", 20)
 	bytes := kept.to_bytes()
 	expect_equal(kept.length(), bytes.length())?

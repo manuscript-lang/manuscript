@@ -52,21 +52,14 @@ fn answer(var conn &Connection) Bool {
 	return text.starts_with("HTTP/1.1 200 OK")
 }
 
-fn ask_two(var x &Connection, var y &Connection) Void! {
+fn ask_two(var x, y &Connection) Void! {
 	ask(x, "/fast")?
 	return ask(y, "/fast")
 }
 
 // Holds the thread of `held` and answers whether the others were served meanwhile.
 // `pair` is the connection the server dealt to the same thread as `held`.
-fn round(
-	var held &Connection,
-	var pair &Connection,
-	var w &Connection,
-	var x &Connection,
-	var y &Connection,
-	var z &Connection,
-) Bool! {
+fn round(var held, pair, w, x, y, z &Connection) Bool! {
 	started := monotonic()
 	ask(held, "/hold")?
 	ask(pair, "/fast")?
@@ -89,9 +82,7 @@ fn warm(var conn &Connection) Bool! {
 // and e, c and f.
 fn run() Bool! {
 	var server = serve(
-		address: "127.0.0.1:0",
-		handler: buffered(handle),
-		options: HttpServerOptions(),
+		address: "127.0.0.1:0", handler: buffered(handle), options: HttpServerOptions()
 	)?
 	var a = connect(server.address()).wait()?
 	var b = connect(server.address()).wait()?
@@ -100,12 +91,7 @@ fn run() Bool! {
 	var e = connect(server.address()).wait()?
 	var f = connect(server.address()).wait()?
 	warmed := (
-		warm(a)?
-		and warm(b)?
-		and warm(c)?
-		and warm(d)?
-		and warm(e)?
-		and warm(f)?
+		warm(a)? and warm(b)? and warm(c)? and warm(d)? and warm(e)? and warm(f)?
 	)
 	first := round(a, d, b, c, e, f)?
 	second := round(b, e, a, c, d, f)?

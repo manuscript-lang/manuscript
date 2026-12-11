@@ -3,7 +3,7 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	msrt_test_edge_string from "@std/internal/test/test.ms",
+	msrt_test_edge_string from "@std/internal/abi/test.ms",
 )
 
 // Whether `[a, b)` lies inside the text on scalar boundaries, so `view` accepts it and

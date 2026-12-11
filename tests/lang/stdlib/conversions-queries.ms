@@ -59,8 +59,7 @@ test "conversions and collection queries are callable" {
 	entries Map[String, Int] := {"b": 2, "a": 1}
 	expect_equal(entries.fold(0, (acc, k, v) => acc + v), 3)?
 	expect_equal(
-		(entries.find((k, v) => v == 1) or panic("called get() on null")).key,
-		"a",
+		(entries.find((k, v) => v == 1) or panic("called get() on null")).key, "a"
 	)?
 	expect_true((entries.any((k, v) => v == 1)))?
 	expect_true((entries.all((k, v) => v > 0)))?
@@ -80,8 +79,7 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 	(
 		expect_false(
 			require_value(
-				counted_cause(),
-				present,
+				counted_cause(), present
 			).get() != 0 or counter.calls != 1
 		)?
 	)
@@ -133,10 +131,7 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 	(
 		expect_equal(
 			(
-				ok_or(
-					nested_result.clone(),
-					Error("absent"),
-				).to_optional()
+				ok_or(nested_result.clone(), Error("absent")).to_optional()
 				or panic("called get() on null")
 			).err().message,
 			"nested",
@@ -184,7 +179,9 @@ test "Map fold uses ordered snapshots and returns independent accumulators" {
 	var chain_1 = Map[String, Int]()
 	chain_1.add("a", 3)
 
-	nested := chain_1.fold(success.clone(), (acc, k, v) => acc.clone().map(n => (n + v)))
+	nested := chain_1.fold(
+		success.clone(), (acc, k, v) => acc.clone().map(n => (n + v))
+	)
 	expect_equal(nested.get(), 5)?
 	expect_true(empty_calls.is_empty())?
 }
@@ -193,9 +190,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 	var empty_calls List[Int] = []
 	counter := Counter(2)
 	values Map[String, Counter] := {
-		"b": counter.clone(),
-		"a": Counter(1),
-		"c": Counter(3)
+		"b": counter.clone(), "a": Counter(1), "c": Counter(3)
 	}
 	var visits List[String] = []
 	found := (
@@ -222,8 +217,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 	original.value = Counter(9)
 	expect_false(not (source.contains("b")) or source["b"].calls != 2)?
 	expect_equal(
-		(source.find((k, v) => true) or panic("called get() on null")).key,
-		"b",
+		(source.find((k, v) => true) or panic("called get() on null")).key, "b"
 	)?
 	expect_true((source.find((k, v) => false) == null))?
 
@@ -250,17 +244,15 @@ test "Map predicates short circuit over snapshots including empty receivers" {
 	any_of := values.clone().any
 	expect_false(
 		(
-			not (
-				any_of(
-					(k, v) => {
-						seen.append(k.clone())
-						values.remove("a")
-						values.add("c", 99)
-						values.add("new", 4)
-						return v == 1
-					}
-				)
-			)
+			not (any_of(
+				(k, v) => {
+					seen.append(k.clone())
+					values.remove("a")
+					values.add("c", 99)
+					values.add("new", 4)
+					return v == 1
+				}
+			))
 			or seen != ["b", "a"]
 		)
 	)?
@@ -406,16 +398,14 @@ test "Set predicates short circuit over snapshots and keep empty identities" {
 	any_of := values.clone().any
 	expect_false(
 		(
-			not (
-				any_of(
-					v => {
-						seen.append(v)
-						values.remove(1)
-						values.add(4)
-						return v == 1
-					}
-				)
-			)
+			not (any_of(
+				v => {
+					seen.append(v)
+					values.remove(1)
+					values.add(4)
+					return v == 1
+				}
+			))
 			or seen != [2, 1]
 		)
 	)?

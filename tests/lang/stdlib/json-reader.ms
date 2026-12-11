@@ -33,9 +33,7 @@ fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 }
 
 // Reads every value as text, or the first error.
-fn decode(
-	input Bytes, size UInt, limits &JsonOptions = JsonOptions()
-) List[String]! {
+fn decode(input Bytes, size UInt, limits &JsonOptions = JsonOptions()) List[String]! {
 	var values = json_reader[JsonValue](chunked(input, size), limits)
 	var out List[String] = []
 

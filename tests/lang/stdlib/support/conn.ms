@@ -29,8 +29,7 @@ export fn within[T](var input &ReadStream[T], timeout &Duration) T?! {
 	return promise(
 		() => input.next(),
 		options: PromiseOptions(
-			timeout: timeout.clone().clone().clone(),
-			placement: Placement.Here,
+			timeout: timeout.clone().clone().clone(), placement: Placement.Here
 		),
 	).wait()
 }

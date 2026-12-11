@@ -66,8 +66,8 @@ fn tail() Void {
 	for i in 0..10 {
 		ids.add(i * 3)
 	}
-	print(ids.ceiling(4) or - 1)
-	print(ids.floor(4) or - 1)
+	print(ids.ceiling(4) or -1)
+	print(ids.floor(4) or -1)
 	print(ids.values().length())
 	print(ids.range(3, 10).length())
 }

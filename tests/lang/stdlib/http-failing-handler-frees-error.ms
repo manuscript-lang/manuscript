@@ -10,12 +10,9 @@ import (
 )
 
 fn failing(var exchange &HttpExchange) Void! {
-	return error(
-		Error(
-			"the handler failed with a message that fills its own allocation",
-			kind: "EIO",
-		)
-	)
+	return error(Error(
+		"the handler failed with a message that fills its own allocation", kind: "EIO"
+	))
 }
 
 fn fetch(address &String) Bool {
@@ -47,7 +44,6 @@ export fn main() Int {
 			if fetch(server.address()) { answered += 1 }
 		}
 		void server.close()
-
 		void stdout().write(f"answered {answered}\n")
 		return 0
 	}

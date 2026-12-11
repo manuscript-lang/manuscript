@@ -20,10 +20,8 @@ test "seeded sample picks distinct items" {
 		expect_true(item % 10 == 0 and item >= 10 and item <= 50)?
 	}
 	expect_equal(
-		picked[0] == picked[1] or picked[1] == picked[2] or picked[0] == picked[
-			2
-		],
-		false,
+		picked[0] == picked[1] or picked[1] == picked[2] or picked[0] == picked[2],
+		false
 	)?
 
 	var again = seeded(7)
@@ -38,8 +36,7 @@ test "seeded weighted_choice follows the weights" {
 		expect_equal(
 			expect_value(
 				rng.weighted_choice(
-					["a", "b", "c"],
-					[0.0, 1.0, 0.0],
+					["a", "b", "c"], [0.0, 1.0, 0.0]
 				).clone()
 			)?,
 			"b",
@@ -72,15 +69,10 @@ test "secure sample and weighted_choice" {
 	picked := expect_ok(sample([1, 2, 3, 4], 4))?
 	expect_equal(picked.sorted(), [1, 2, 3, 4])?
 	expect_equal(expect_ok(sample([1, 2, 3], 0))?, List[Int]())?
-
 	void expect_error(sample([1], 2))?
 	expect_equal(
-		expect_value(
-			expect_ok(weighted_choice(["a", "b"], [0.0, 2.0]).clone())?
-		)?,
-		"b",
+		expect_value(expect_ok(weighted_choice(["a", "b"], [0.0, 2.0]).clone())?)?, "b"
 	)?
-
 	void expect_error(weighted_choice(["a"], [0.0]))?
 	expect_null(expect_ok(weighted_choice(List[String](), List[Float]()).clone())?)?
 }

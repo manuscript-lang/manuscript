@@ -34,17 +34,12 @@ fn handle(request &HttpRequest) HttpResponse {
 }
 
 fn client_for() Fetcher! {
-	return fetcher(
-		FetcherOptions(
-			tls: TlsOptions(
-				roots_pem: certificate(),
-				alpn: ["h2", "http/1.1"],
-			)
-		)
-	)
+	return fetcher(FetcherOptions(
+		tls: TlsOptions(roots_pem: certificate(), alpn: ["h2", "http/1.1"])
+	))
 }
 
-fn ask(c &Fetcher, base &String, path &String) Promise[FetchResponse] {
+fn ask(c &Fetcher, base, path &String) Promise[FetchResponse] {
 	return c.fetch(f"{base}{path}", FetchOptions(timeout: 10.seconds()))
 }
 
@@ -62,15 +57,7 @@ fn finished(response &FetchResponse) Bool {
 
 // Holds the thread of `held` and answers whether the others were served meanwhile.
 // `pair` is the connection the server dealt to the same thread as `held`.
-fn round(
-	base &String,
-	held &Fetcher,
-	pair &Fetcher,
-	w &Fetcher,
-	x &Fetcher,
-	y &Fetcher,
-	z &Fetcher,
-) Bool {
+fn round(base &String, held, pair, w, x, y, z &Fetcher) Bool {
 	started := monotonic()
 	slow := ask(held, base, "/hold")
 	p1 := ask(pair, base, "/fast")
@@ -79,11 +66,7 @@ fn round(
 	p4 := ask(y, base, "/fast")
 	p5 := ask(z, base, "/fast")
 	served := (
-		answered(p1)
-		and answered(p2)
-		and answered(p3)
-		and answered(p4)
-		and answered(p5)
+		answered(p1) and answered(p2) and answered(p3) and answered(p4) and answered(p5)
 	)
 	others_ms := monotonic().difference(started).to_milliseconds()
 	held_ok := answered(slow)
@@ -97,10 +80,9 @@ fn run() Bool! {
 		handler: buffered(handle),
 		options: HttpServerOptions(
 			tls: TlsOptions(
-				certificate_pem: certificate(),
-				private_key_pem: private_key(),
-				alpn: ["h2", "http/1.1"],
-			),
+				certificate_pem: certificate(), private_key_pem: private_key(),
+				alpn: ["h2", "http/1.1"]
+			)
 		),
 	)?
 	base := f"https://{server.address()}"
@@ -114,12 +96,9 @@ fn run() Bool! {
 	// Three workers are dealt six connections in turn, so each thread has two: a and d,
 	// b and e, c and f. The warm-up opens them in that order.
 	warmed := (
-		answered(ask(a, base, "/warm"))
-		and answered(ask(b, base, "/warm"))
-		and answered(ask(c, base, "/warm"))
-		and answered(ask(d, base, "/warm"))
-		and answered(ask(e, base, "/warm"))
-		and answered(ask(f, base, "/warm"))
+		answered(ask(a, base, "/warm")) and answered(ask(b, base, "/warm"))
+		and answered(ask(c, base, "/warm")) and answered(ask(d, base, "/warm"))
+		and answered(ask(e, base, "/warm")) and answered(ask(f, base, "/warm"))
 	)
 	first := round(base, a, d, b, c, e, f)
 	second := round(base, b, e, a, c, d, f)

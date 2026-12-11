@@ -43,9 +43,7 @@ test "run reports the child's peak resident set" {
 
 test "spawn accepts cwd and env and reports the peak resident set after wait" {
 	child := spawn(
-		shell(),
-		print_probe(),
-		SpawnOptions(env: {"MS_PROBE": "spawned"}, cwd: root()),
+		shell(), print_probe(), SpawnOptions(env: {"MS_PROBE": "spawned"}, cwd: root())
 	)?
 	expect_equal(child.max_resident_bytes(), 0)?
 	expect_equal((child.wait()?), 0)?
@@ -55,8 +53,7 @@ test "spawn accepts cwd and env and reports the peak resident set after wait" {
 test "bad cwd and variable names are rejected" {
 	invalid CommandOutput! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(
-		run(shell(), print_cwd(), RunOptions(env: {"A=B": "x"})).wait(),
-		invalid,
+		run(shell(), print_cwd(), RunOptions(env: {"A=B": "x"})).wait(), invalid
 	)?
 
 	missing := run(shell(), print_cwd(), RunOptions(cwd: "/definitely/not/here")).wait().err()

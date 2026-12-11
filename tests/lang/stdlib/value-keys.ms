@@ -64,6 +64,5 @@ test "lists and maps of BigInt compare by value" {
 	expect_false([big.clone()] == [big_int_of_int(1601)])?
 	expect_true({"k": big.clone()} == {"k": big_int_of_int(1600)})?
 }
-
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

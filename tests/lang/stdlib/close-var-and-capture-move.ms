@@ -77,10 +77,8 @@ fn main() Void {
 	print("--var_move_reassign false")
 	var_move_reassign(false)
 	print("--captured true")
-
 	void captured(true)
 	print("--captured false")
-
 	void captured(false)
 	print("--end")
 }

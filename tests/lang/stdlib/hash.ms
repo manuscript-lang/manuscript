@@ -40,10 +40,7 @@ test "CRC64 chunks equal one pass" {
 test "seeded hash is deterministic per seed and differs between seeds" {
 	left := MapHash(seed: 1)
 	right := MapHash(seed: 2)
-	expect_equal(
-		left.hash("key".to_bytes()).to_string(),
-		left.hash("key").to_string(),
-	)?
+	expect_equal(left.hash("key".to_bytes()).to_string(), left.hash("key").to_string())?
 	expect_true(left.hash("key") != right.hash("key"))?
 	expect_true(left.hash("key") != left.hash("kez"))?
 }
@@ -55,8 +52,7 @@ test "CRC64 table paths equal the bitwise path" {
 			for index in 0..length {
 				raw.append(
 					(
-						(index * 73 + index / 7)
-						% 256
+						(index * 73 + index / 7) % 256
 					).to_uint8() or panic("called get() on null")
 				)
 			}
@@ -76,8 +72,7 @@ test "CRC64 table paths equal the bitwise path" {
 
 			chunked.update(Bytes(chunk))
 			expect_equal(
-				crc64(polynomial, data).to_string(),
-				chunked.value().to_string(),
+				crc64(polynomial, data).to_string(), chunked.value().to_string()
 			)?
 		}
 	}

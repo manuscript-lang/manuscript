@@ -36,10 +36,8 @@ fn exchange(address &String) String {
 
 		// The slow handler is parked by now; the second request arrives while it waits.
 		void sleep(nanoseconds(50000000)).wait()
+		void send(conn, "GET /fast HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")
 
-		void send(
-			conn, "GET /fast HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"
-		)
 		var text = ""
 
 		while true {

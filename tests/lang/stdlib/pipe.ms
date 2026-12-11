@@ -72,8 +72,7 @@ test "a write waits while the pipe holds more than its capacity, so the reader s
 	producer.wait()?
 	gate.close()?
 	expect_equal(
-		seen,
-		[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+		seen, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
 	)?
 }
 
@@ -165,14 +164,14 @@ test "a promise keeps the writer it captured after its maker returns" {
 	sender.wait()?
 }
 
-fn send_many(var out &WriteStream[Int], from Int, count Int) Void! {
+fn send_many(var out &WriteStream[Int], from, count Int) Void! {
 	for i in from..from + count {
 		out.write(i)?
 	}
 	return out.flush()
 }
 
-fn send_many_from(out WriteStream[Int], from Int, count Int) Promise[Void] {
+fn send_many_from(out WriteStream[Int], from, count Int) Promise[Void] {
 	return promise(() => send_many(out, from, count))
 }
 

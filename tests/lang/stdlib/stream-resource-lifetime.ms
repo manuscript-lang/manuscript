@@ -248,9 +248,7 @@ test "a nested result payload transfers its resource" {
 // failed handshake.
 fn wait_for_event(log, expected &String) Void! {
 	for attempt in 0..1000 {
-		if events(log).contains(
-			expected
-		) { return ok() }
+		if events(log).contains(expected) { return ok() }
 
 		void sleep(milliseconds(10)).wait()
 	}

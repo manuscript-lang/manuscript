@@ -21,13 +21,11 @@ fn done_command() Command {
 			command[DoneOptions](
 				name: "done",
 				args: [
-					Arg("id", kind: FlagKind.Int),
-					Arg("weight", kind: FlagKind.Float),
+					Arg("id", kind: FlagKind.Int), Arg("weight", kind: FlagKind.Float)
 				],
 				run: options => ok(
 					options.id + (
-						options.weight.truncate_to_int()
-						or 0
+						options.weight.truncate_to_int() or 0
 					)
 				),
 			)
@@ -54,8 +52,7 @@ test "Bool and List are not positional kinds" {
 	bad := Command(name: "x", args: [Arg("a", kind: FlagKind.Bool)])
 	(
 		expect_contains(
-			(expect_error(bad.parse([]))?).message,
-			"must be String, Int or Float",
+			(expect_error(bad.parse([]))?).message, "must be String, Int or Float"
 		)?
 	)
 }

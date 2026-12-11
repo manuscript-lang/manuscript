@@ -21,9 +21,7 @@ fn main() Void! {
 		stop := cancel_switch()
 		asking := promise(
 			() => network.resolve_dns(
-				"example.test",
-				DnsKind.A,
-				DnsOptions(timeout: seconds(30)),
+				"example.test", DnsKind.A, DnsOptions(timeout: seconds(30))
 			),
 			options: PromiseOptions(cancel: stop.signal()),
 		)

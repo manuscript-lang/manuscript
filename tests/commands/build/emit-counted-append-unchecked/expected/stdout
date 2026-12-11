@@ -100,24 +100,24 @@ b10():
 
 fn @print[UInt64](%0: uint64, %1: str) -> void !1:0:0 {
 b0:
-  %2: ptr = shape uint64 !1:200:36
-  %3: ptr = slot uint64 !1:200:36
-  store %3, %0 !1:200:36
-  %4: str = call @msstd_value_to_string (%2, %3) !1:200:36
-  %5: bool = call @msrt_unwinding () !1:200:36
-  br_if %5, b1(), b2() !1:200:36
+  %2: ptr = shape uint64 !1:136:36
+  %3: ptr = slot uint64 !1:136:36
+  store %3, %0 !1:136:36
+  %4: str = call @msstd_value_to_string (%2, %3) !1:136:36
+  %5: bool = call @msrt_unwinding () !1:136:36
+  br_if %5, b1(), b2() !1:136:36
 b1():
-  forget %4 !1:200:36
-  ret !1:200:36
+  forget %4 !1:136:36
+  ret !1:136:36
 b2():
-  %6: void = call @msrt_io_write_stdout_end (%4, %1) !1:200:5
-  drop %4 !1:200:5
-  %7: bool = call @msrt_unwinding () !1:200:5
-  br_if %7, b3(), b4() !1:200:5
+  %6: void = call @msrt_io_write_stdout_end (%4, %1) !1:136:5
+  drop %4 !1:136:5
+  %7: bool = call @msrt_unwinding () !1:136:5
+  br_if %7, b3(), b4() !1:136:5
 b3():
-  ret !1:200:5
+  ret !1:136:5
 b4():
-  ret !1:200:5
+  ret !1:136:5
   name %0 "value" param 0
   name %1 "end" param 0
 }

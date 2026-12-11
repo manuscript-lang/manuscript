@@ -17,9 +17,7 @@ fn ok_route(request &HttpRequest) HttpResponse {
 // releases the handler it was given.
 fn main() Void {
 	started := serve(
-		"127.0.0.1:0",
-		buffered(ok_route),
-		HttpServerOptions(timeout: 0.seconds()),
+		"127.0.0.1:0", buffered(ok_route), HttpServerOptions(timeout: 0.seconds())
 	)
 	print(started.is_error())
 }

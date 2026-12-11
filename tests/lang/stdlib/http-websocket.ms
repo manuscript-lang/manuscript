@@ -144,7 +144,6 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 		)?
 	)
 	expect_equal(socket.subprotocol, "echo")?
-
 	void (
 		expect_ok(socket.output.write(
 			WebSocketMessage(
@@ -152,6 +151,7 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 			)
 		))?
 	)
+
 	message := ((expect_ok(socket.input.next())?) or panic("called get() on null"))
 	(
 		expect_false(
@@ -331,6 +331,7 @@ test "HttpExchange.upgrade returns a WebSocket" {
 			)
 		))?
 	)
+
 	message := ((expect_ok(socket.input.next())?) or panic("called get() on null"))
 	expect_equal(message.data, "hi".to_bytes())?
 }

@@ -53,14 +53,12 @@ test "big integers support sign pow shifts and conversion" {
 	expect_equal(big_int_of_int(0).sign(), 0)?
 	expect_equal(five.bit_not().to_int(), -6)?
 	expect_equal(
-		(big_int_of_int(2).pow(100)?).to_string(),
-		"1267650600228229401496703205376",
+		(big_int_of_int(2).pow(100)?).to_string(), "1267650600228229401496703205376"
 	)?
 	expect_equal((five.shift_left(3)?).to_int(), 40)?
 	expect_equal((big_int_of_int(-5).shift_right(1)?).to_int(), -3)?
 	expect_equal(
-		(big_int_of_int(1).shift_left(70)?).to_float(),
-		1180591620717411303424.0,
+		(big_int_of_int(1).shift_left(70)?).to_float(), 1180591620717411303424.0
 	)?
 
 	invalid BigInt! := error(Error("invalid input", kind: "EINVAL"))
@@ -113,8 +111,7 @@ test "large division and divide-and-conquer text conversion stay exact across ra
 		divisor * divisor,
 		divisor * divisor + one,
 		divisor.shift_left(12000)? + (
-			divisor
-			* big_int_of_int(98765)
+			divisor * big_int_of_int(98765)
 		) + big_int_of_int(42),
 	]
 

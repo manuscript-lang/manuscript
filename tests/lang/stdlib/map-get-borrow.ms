@@ -14,18 +14,12 @@ test "reading through get leaves the map entry intact" {
 	var m = Map[String, Item]()
 	m.add(key: "a", value: Item(name: "x", tags: ["p", "q"]))
 	expect_equal((m.get("a") or panic("called get() on null")).name, "x")?
-	expect_equal(
-		(m.get("a") or panic("called get() on null")).tags.length(),
-		2,
-	)?
+	expect_equal((m.get("a") or panic("called get() on null")).tags.length(), 2)?
 	expect_true(m.get("a") != null)?
 	expect_true(m.get("zz") == null)?
 	expect_equal(m.get_or("zz", Item(name: "d", tags: [])).name, "d")?
 	expect_equal(m.get_or("a", Item(name: "d", tags: [])).name, "x")?
-	expect_equal(
-		(m.get("a") or panic("called get() on null")).tags.length(),
-		2,
-	)?
+	expect_equal((m.get("a") or panic("called get() on null")).tags.length(), 2)?
 }
 
 test "a kept value is a copy that later changes do not reach" {

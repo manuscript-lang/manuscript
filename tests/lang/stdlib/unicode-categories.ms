@@ -33,6 +33,5 @@ test "ASCII classes" {
 	expect_equal(is_hex_digit(70), true)?
 	expect_equal(is_hex_digit(103), false)?
 }
-
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

@@ -41,7 +41,6 @@ export fn main() Int {
 			void sleep(nanoseconds(100000000)).wait()
 			void conn.close()
 			void sleep(nanoseconds(500000000)).wait()
-
 			void stdout().write("done\n")
 			void server.close()
 			return 0
