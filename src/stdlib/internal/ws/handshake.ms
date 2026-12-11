@@ -20,11 +20,10 @@ import (
 	header_valid_text,
 	trim_blanks from "@std/internal/http/headers.ms",
 	ms_serve_realtime_seconds from "@std/internal/http/http.ms",
-	CURLUPART_HOST,
-	CURLUPART_PATH,
-	CURLUPART_PORT,
-	CURLUPART_QUERY,
-	CURLU_DEFAULT_PORT,
+	URL_HOST,
+	URL_PATH,
+	URL_PORT,
+	URL_QUERY,
 	http_url_host,
 	http_url_parse,
 	http_url_part from "@std/internal/http/url.ms",
@@ -176,17 +175,16 @@ export fn ws_parse_url(url &String) ParsedWsUrl? {
 	parsed := http_url_parse(if wss { f"https{rest}" } else { f"http{rest}" })
 	if parsed == null { return null }
 
-	host := http_url_part(parsed, CURLUPART_HOST, 0)
-	port := http_url_part(parsed, CURLUPART_PORT, 0)
-	path := http_url_part(parsed, CURLUPART_PATH, 0)
-	query := http_url_part(parsed, CURLUPART_QUERY, 0)
+	host := http_url_part(parsed, URL_HOST, false)
+	port := http_url_part(parsed, URL_PORT, false)
+	path := http_url_part(parsed, URL_PATH, false)
+	query := http_url_part(parsed, URL_QUERY, false)
 	base_path := if path.is_empty() { "/" } else { path }
 	return ParsedWsUrl(
-		secure: wss,
-		dial_address: f"{host}:{http_url_part(parsed, CURLUPART_PORT, CURLU_DEFAULT_PORT)}",
+		secure: wss, dial_address: f"{host}:{http_url_part(parsed, URL_PORT, true)}",
 		authority: if port.is_empty() { host } else { f"{host}:{port}" },
 		tls_host: http_url_host(parsed),
-		target: if query.is_empty() { base_path } else { f"{base_path}?{query}" },
+		target: if query.is_empty() { base_path } else { f"{base_path}?{query}" }
 	)
 }
 

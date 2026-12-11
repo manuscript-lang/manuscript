@@ -1,8 +1,4 @@
-/* runtime/std/shape.c: shape-driven text formatting, JSON ABI bridge, and PCRE2 refbox wrapper. */
-#ifndef PCRE2_CODE_UNIT_WIDTH
-#define PCRE2_CODE_UNIT_WIDTH 8
-#endif
-#include <pcre2.h>
+/* runtime/std/shape.c: shape-driven text formatting, JSON ABI bridge. */
 #include <stdatomic.h>
 #include <string.h>
 #include "abi/status.h"
@@ -231,33 +227,6 @@ void msstd_value_text(const MsShapeTable *table, const void *value, MsString *ou
 }
 void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out) {
   ms_shape_text_of(table, value, false, out);
-}
-
-typedef struct {
-  void *gen, *code, *ctx;
-  int64_t slots;
-} ReState;
-static void *re_alloc(PCRE2_SIZE n, void *u) {
-  (void)u;
-  return ms_alloc(n);
-}
-static void re_free(void *p, void *u) {
-  (void)u;
-  ms_free(p);
-}
-static void re_drop(void *p, void *c) {
-  ReState *s = p;
-  if (c != NULL) pcre2_match_data_free((pcre2_match_data *)c);
-  pcre2_match_context_free((pcre2_match_context *)s->ctx);
-  pcre2_code_free((pcre2_code *)s->code);
-  pcre2_general_context_free((pcre2_general_context *)s->gen);
-  ms_free(s);
-}
-void *msstd_re_gen(void) { return pcre2_general_context_create(re_alloc, re_free, NULL); }
-MsObj *msstd_re_wrap(void *gen, void *code, void *ctx, int64_t slots) {
-  ReState *s = ms_alloc(sizeof *s);
-  *s = (ReState){gen, code, ctx, slots};
-  return msrt_refbox_new(s, re_drop);
 }
 
 _Static_assert(sizeof(MsShape) == 32 && offsetof(MsShape, elem) == 20 && offsetof(MsShape, value) == 24 &&

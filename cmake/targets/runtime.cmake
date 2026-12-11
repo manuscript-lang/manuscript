@@ -68,7 +68,7 @@ ms_library(ms_entry runtime/entry
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    shape.c err_text.c
+    shape.c regex.c err_text.c
   LINK ms_base ms_values ms_core pcre2)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
@@ -105,7 +105,7 @@ ms_library(ms_std_fs runtime/std
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
-    net_rt.c net_conn.c net_listen.c http_curl.c http_serve_rt.c
+    net_rt.c net_conn.c net_listen.c http_curl.c url.c http_serve_rt.c
   LINK ms_base ms_values ms_std_text ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers
