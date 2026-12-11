@@ -4,6 +4,7 @@
 
 #include "abi/layout.h"
 #include "base/alloc.h"
+#include <stdio.h>
 #include <stdlib.h>
 
 static const char *clx_c_name(MsStrBuild *text, MsSpan name) {
@@ -302,9 +303,11 @@ bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cg
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   ClModule mod = {.module = module, .data = data, .cgu = cgu, .multi = multi, .per_file = options->per_file, .layouts = &layouts};
-  const char *threads = multi ? "1" : getenv("MS_CL_THREADS");
+  char threads[16] = "1";
+  if (!multi && options->threads != 0) (void)snprintf(threads, sizeof threads, "%u", options->threads);
+  const bool set_threads = multi || options->threads != 0;
   const char *const keys[] = {"opt_level", "threads"}, *vals[] = {"speed", threads};
-  mod.cl = cl_new(NULL, threads != NULL ? 2 : 1, keys, vals);
+  mod.cl = cl_new(NULL, set_threads ? 2 : 1, keys, vals);
   if (mod.cl == NULL) {
     ms_strbuild_printf(why, "Cranelift: %s", cl_error(NULL));
     mir_layouts_free(&layouts);

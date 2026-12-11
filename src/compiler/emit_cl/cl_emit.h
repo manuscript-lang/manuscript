@@ -15,6 +15,7 @@
 typedef struct ClOptions {
   bool export_all; /* every function gets an external symbol (needed when fault tables name them) */
   bool per_file;   /* per-file independent object: only ML_EXPORT/entry are CL_EXPORT; internal funcs & data are CL_LOCAL */
+  uint32_t threads; /* Cranelift worker threads for a single-unit build; 0 keeps its default */
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool places;     /* record each instruction's source line (DWARF line table and ranges for the fault tables) */
   const MirTableInfo *tables; /* when set, the object defines `ms_tables` for the runtime (needs `places`) */

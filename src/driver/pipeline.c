@@ -89,6 +89,12 @@ static uint32_t wide_leaves(bool debug) {
 /* `MS_POISON_SLOTS` (any non-empty value): a stack cell is filled with 0xDD where its occupant is last read, so a view
  * that outlives its slot reads garbage in every build instead of what the optimizer reuses the cell for. It changes
  * the generated code, so use it to find such bugs, not to ship. */
+static uint32_t cl_threads_from_environment(void) {
+  uint32_t threads = 0;
+  (void)env_number("MS_CL_THREADS", &threads);
+  return threads;
+}
+
 static bool poison_from_environment(void) { return env_number("MS_POISON_SLOTS", NULL); }
 
 /* `MS_UNITS=1` forces single-unit compilation; `MS_UNITS>=2` forces per-file CGUs even for small Release programs.
@@ -133,7 +139,7 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *request) {
                           .tests = request->tests, .bench = request->bench,
                           .count_ops = request->count_ops || ops_from_environment(),
                           .wide_leaves = wide_leaves(request->build_type == MS_BUILD_DEBUG),
-                          .poison_slots = poison_from_environment(),
+                          .poison_slots = poison_from_environment(), .cl_threads = cl_threads_from_environment(),
                           .cranelift = request->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
 
