@@ -22,6 +22,7 @@ import (
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
 	ms_serve_rt_conn_write_ptr,
+	RtConn, ServeSlots from "@std/internal/http/http.ms",
 	ms_serve_rt_token_park_at from "@std/internal/http/http.ms",
 	CONN_H2_HANDED,
 	CONN_SET_H2_WRITER_PARKED,
@@ -48,12 +49,12 @@ export fn h2_flush_writer(cptr Ptr[H2Conn]) Void {
 
 // Whether the writer has nothing left to do: the connection was handed off or the
 // reader stopped.
-fn writer_stopped(rc Ptr[Void], c &H2Conn) Bool {
+fn writer_stopped(rc Ptr[RtConn], c &H2Conn) Bool {
 	return ms_serve_rt_conn_get(rc, CONN_H2_HANDED) != 0 or c.pump_dead != 0
 }
 
 // Writes one chunk of session output; closes the connection when that fails.
-fn write_h2_chunk(rc Ptr[Void], c &H2Conn, chunk &H2SendChunk) Bool {
+fn write_h2_chunk(rc Ptr[RtConn], c &H2Conn, chunk &H2SendChunk) Bool {
 	dl := serve_deadline_after(c.write_timeout_ns)
 	wst := ms_serve_rt_conn_write_ptr(rc, chunk.ptr, chunk.len, dl).to_int()
 	if wst == MS_STATUS_OK { return true }
@@ -62,8 +63,7 @@ fn write_h2_chunk(rc Ptr[Void], c &H2Conn, chunk &H2SendChunk) Bool {
 	return false
 }
 
-export fn h2_writer_loop(raw Ptr[Void]) Void {
-	cptr Ptr[H2Conn] := raw
+export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
 
 	while true {
 		c := cptr.read()
@@ -100,7 +100,7 @@ export type H2Out {
 	sp Ptr[H2Stream]
 	cptr Ptr[H2Conn]
 	ng Ptr[NgH2State]
-	slots Ptr[Void]
+	slots Ptr[ServeSlots]
 	sid Int
 }
 
@@ -259,7 +259,7 @@ type H2HeadValues {
 
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
-	var box &ServeEx, slots Ptr[Void], hold staged &HttpHeaders, hold first &Bytes,
+	var box &ServeEx, slots Ptr[ServeSlots], hold staged &HttpHeaders, hold first &Bytes,
 	length UInt?
 ) H2HeadValues {
 	allowed := body_allowed(box.status)

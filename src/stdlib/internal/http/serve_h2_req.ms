@@ -19,6 +19,7 @@ import (
 	header_valid_value_range from "@std/internal/http/headers.ms",
 	conn_unadmit,
 	ms_serve_rt_call_handler,
+	RtConn from "@std/internal/http/http.ms",
 	msrt_serve_slot_swap from "@std/internal/http/http.ms",
 	flush_h2_first,
 	h2_flush_writer,
@@ -361,7 +362,7 @@ fn finish_h2_stream(
 // Answers or serves a request. Returns -1 when it was answered without running the
 // handler, else the handler's failure code (0 when it did not fail).
 fn start_h2_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], cptr Ptr[H2Conn], sp Ptr[H2Stream],
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[RtConn], cptr Ptr[H2Conn], sp Ptr[H2Stream],
 	var req &H2Request
 ) Int {
 	var cache = H2DateCache(sec: -1, cached: "")
@@ -383,8 +384,7 @@ fn start_h2_request(
 }
 
 // The task of one HTTP/2 stream: serves the request, then frees the stream.
-export fn h2_stream_entry(raw Ptr[Void]) Void {
-	sp Ptr[H2Stream] := raw
+export fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	cptr := sp.read().conn
 	rt_conn := sp.read().rt_conn
 	deadline := sp.read().deadline_ns

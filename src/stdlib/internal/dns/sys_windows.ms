@@ -63,6 +63,26 @@ fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
 	out.append(10)
 }
 
+fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
+	raw := msrt_bytes_from_ptr(info.as_const(), 264)
+
+	if raw.get(132).to_int() != 0 {
+		out.append_bytes("search ".view_bytes())
+
+		var i UInt = 132
+
+		while i < 264 {
+			b := raw.get(i)
+			if b.to_int() == 0 { break }
+
+			out.append(b)
+			i += 1
+		}
+
+		out.append(10)
+	}
+}
+
 export fn dns_host_config_text() Bytes {
 	var size UInt32 = 0
 	rc0 := GetNetworkParams(null, pointer_to(size)).to_int()
@@ -95,23 +115,6 @@ export fn dns_host_config_text() Bytes {
 		cur = node.next
 	}
 
-	raw := msrt_bytes_from_ptr(buf.as_const(), 264)
-
-	if raw.get(132).to_int() != 0 {
-		out.append_bytes("search ".view_bytes())
-
-		var i UInt = 132
-
-		while i < 264 {
-			b := raw.get(i)
-			if b.to_int() == 0 { break }
-
-			out.append(b)
-			i += 1
-		}
-
-		out.append(10)
-	}
-
+	append_search_list(out, buf)
 	return out.build()
 }

@@ -40,6 +40,7 @@ import (
 	ms_token_new,
 	msrt_shield_enter,
 	msrt_shield_exit,
+	RtConn from "@std/internal/http/http.ms",
 	msstd_serve_rt_conn_unread from "@std/internal/http/http.ms",
 	h2_flush_writer,
 	h2_writer_loop,
@@ -157,7 +158,7 @@ fn handle_h2_event(
 // Feeds the buffered input to the session and handles the events it produced. Returns
 // false when the session failed.
 fn pump_h2_unread(
-	rt_conn Ptr[Void], cptr Ptr[H2Conn], ng Ptr[NgH2State], var cache &H2DateCache
+	rt_conn Ptr[RtConn], cptr Ptr[H2Conn], ng Ptr[NgH2State], var cache &H2DateCache
 ) Bool {
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	ulen := unread.length()
@@ -183,7 +184,7 @@ fn pump_h2_unread(
 }
 
 // The session of the connection: the one passed from the TLS handshake, or a new one.
-fn open_h2_session(rt_conn Ptr[Void]) Ptr[NgH2State]? {
+fn open_h2_session(rt_conn Ptr[RtConn]) Ptr[NgH2State]? {
 	existing := ms_serve_rt_conn_take_h2(rt_conn)
 
 	if existing != null {
@@ -195,7 +196,7 @@ fn open_h2_session(rt_conn Ptr[Void]) Ptr[NgH2State]? {
 }
 
 // Allocates the connection state and starts its writer task, or returns null.
-fn new_h2_conn(rt_conn Ptr[Void], ng Ptr[NgH2State]) Ptr[H2Conn]? {
+fn new_h2_conn(rt_conn Ptr[RtConn], ng Ptr[NgH2State]) Ptr[H2Conn]? {
 	raw := calloc(to_csize(1), to_csize(c_size[H2Conn]()))
 	if raw == null { return null }
 
@@ -220,7 +221,7 @@ fn new_h2_conn(rt_conn Ptr[Void], ng Ptr[NgH2State]) Ptr[H2Conn]? {
 
 // Waits for input while no stream is open; the server may take an idle connection.
 // Returns false when the connection should stop, setting `taken` when it was taken.
-fn wait_h2_input(rt_conn Ptr[Void], cptr Ptr[H2Conn], var taken &Bool) Bool {
+fn wait_h2_input(rt_conn Ptr[RtConn], cptr Ptr[H2Conn], var taken &Bool) Bool {
 	idle := cptr.read().stream_count == 0
 
 	if idle {
@@ -244,7 +245,7 @@ fn wait_h2_input(rt_conn Ptr[Void], cptr Ptr[H2Conn], var taken &Bool) Bool {
 
 // Serves the connection until it closes, goes away, or is taken. Returns whether the
 // server took it.
-fn run_h2_conn(rt_conn Ptr[Void], cptr Ptr[H2Conn], ng Ptr[NgH2State]) Bool {
+fn run_h2_conn(rt_conn Ptr[RtConn], cptr Ptr[H2Conn], ng Ptr[NgH2State]) Bool {
 	var cache = H2DateCache(sec: -1, cached: "")
 	var taken = false
 
@@ -291,7 +292,7 @@ fn stop_h2_streams(cptr Ptr[H2Conn]) Void {
 	msrt_shield_exit()
 }
 
-export fn serve_h2_conn(rt_conn Ptr[Void]) Void {
+export fn serve_h2_conn(rt_conn Ptr[RtConn]) Void {
 	ng_opt := open_h2_session(rt_conn)
 	if ng_opt == null { return }
 

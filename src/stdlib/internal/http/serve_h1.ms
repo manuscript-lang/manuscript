@@ -12,6 +12,7 @@ import (
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
+	RtConn from "@std/internal/http/http.ms",
 	msrt_serve_slot_swap from "@std/internal/http/http.ms",
 	try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	H1Limits, try_h1_unread from "@std/internal/http/serve_h1_req.ms",
@@ -32,7 +33,7 @@ import (
 
 // Waits for more request bytes. While nothing is buffered the connection is idle and
 // the server may take it. Returns false when the connection should stop being served.
-fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], ulen, deadline Int) Bool {
+fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[RtConn], ulen, deadline Int) Bool {
 	waiting := ulen == 0
 
 	if waiting {
@@ -54,7 +55,7 @@ fn wait_for_input(ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], ulen, deadline Int) Bo
 
 // Reads and serves the next request. Returns whether the connection can serve another.
 fn serve_next_h1_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[Void], lim &H1Limits, var head &BytesBuilder
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[RtConn], lim &H1Limits, var head &BytesBuilder
 ) Bool {
 	var req_deadline = -1
 
@@ -75,7 +76,7 @@ fn serve_next_h1_request(
 	}
 }
 
-export fn serve_h1_conn(rt_conn Ptr[Void]) Void {
+export fn serve_h1_conn(rt_conn Ptr[RtConn]) Void {
 	lim := H1Limits(
 		max_hdr: ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER),
 		max_body: ms_serve_rt_conn_get(rt_conn, CONN_MAX_BODY),

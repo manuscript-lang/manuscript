@@ -4,6 +4,7 @@ import (
 
 	text_from_c from "@std/internal/c/text.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
+	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
 	TlsCtx from "@std/internal/tls/openssl.ms",
 )
 
@@ -18,6 +19,11 @@ export extern type NativeWorkerSpec
 export extern type NativeWorker
 
 export extern type NativeAccepted
+
+// A server connection the runtime owns, and the per-connection cells of request values.
+export extern type RtConn
+
+export extern type ServeSlots
 
 export extern fn msstd_http_client_close(handle NativeHttpClient) Void
 
@@ -85,8 +91,8 @@ export extern fn msstd_serve_rt_new(
 	grace_ns Int,
 	tls_ctx Ptr[TlsCtx]?,
 	move handler fn(Int) Int,
-	conn_entry,
-	h2_drop CFn[fn(Ptr[Void]) Void]
+	conn_entry CFn[fn(Ptr[RtConn]) Void],
+	h2_drop CFn[fn(Ptr[NgH2State]) Void]
 ) NativeServing!
 
 export extern fn msstd_serve_rt_spec(serving NativeServing) NativeWorkerSpec
@@ -119,92 +125,93 @@ export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeHandle?!
 
 export extern fn ms_serve_realtime_seconds() Int
 
-export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
+export extern fn ms_serve_ptr_to_int[T](p ConstPtr[T]) Int
 
-export extern fn ms_serve_int_to_ptr(v Int) Ptr[Void]
+export extern fn ms_serve_int_to_ptr[T](v Int) Ptr[T]
 
-export extern fn ms_serve_rt_conn_get(conn Ptr[Void], which Int) Int
+export extern fn ms_serve_rt_conn_get(conn Ptr[RtConn], which Int) Int
 
-export extern fn ms_serve_rt_conn_set(conn Ptr[Void], which, val Int) Void
+export extern fn ms_serve_rt_conn_set(conn Ptr[RtConn], which, val Int) Void
 
 // Takes (`on` 1, returns 0 when the server is full) or gives back (`on` 0) the
 // connection's place under the server's connection limit.
-extern fn ms_serve_rt_conn_slot(conn Ptr[Void], on UInt8) UInt8
+extern fn ms_serve_rt_conn_slot(conn Ptr[RtConn], on UInt8) UInt8
 
 // ms: allow_effect ffi
-export fn conn_admit(conn Ptr[Void]) UInt8 {
+export fn conn_admit(conn Ptr[RtConn]) UInt8 {
 	return ms_serve_rt_conn_slot(conn, 1)
 }
 
 // ms: allow_effect ffi
-export fn conn_unadmit(conn Ptr[Void]) Void {
+export fn conn_unadmit(conn Ptr[RtConn]) Void {
 	void ms_serve_rt_conn_slot(conn, 0)
 }
 
 // Lists (`on` 1) or unlists (`on` 0) the connection as idle; unlisting returns 1 when
 // the server already took it.
-extern fn ms_serve_rt_conn_idle(conn Ptr[Void], on UInt8) UInt8
+extern fn ms_serve_rt_conn_idle(conn Ptr[RtConn], on UInt8) UInt8
 
 // ms: allow_effect ffi
-export fn conn_idle_list(conn Ptr[Void]) Void {
+export fn conn_idle_list(conn Ptr[RtConn]) Void {
 	void ms_serve_rt_conn_idle(conn, 1)
 }
 
 // ms: allow_effect ffi
-export fn conn_idle_unlist(conn Ptr[Void]) UInt8 {
+export fn conn_idle_unlist(conn Ptr[RtConn]) UInt8 {
 	return ms_serve_rt_conn_idle(conn, 0)
 }
 
-export extern fn ms_serve_rt_conn_handshake(conn Ptr[Void], timeout_ns Int) UInt8
+export extern fn ms_serve_rt_conn_handshake(conn Ptr[RtConn], timeout_ns Int) UInt8
 
-export extern fn msstd_serve_rt_conn_unread(conn Ptr[Void]) Bytes
+export extern fn msstd_serve_rt_conn_unread(conn Ptr[RtConn]) Bytes
 
-export extern fn ms_serve_rt_conn_consume(conn Ptr[Void], n UInt) Void
+export extern fn ms_serve_rt_conn_consume(conn Ptr[RtConn], n UInt) Void
 
-export extern fn ms_serve_rt_conn_fill(conn Ptr[Void], deadline_ns Int) UInt8
+export extern fn ms_serve_rt_conn_fill(conn Ptr[RtConn], deadline_ns Int) UInt8
 
 export extern fn ms_serve_rt_conn_write_ptr(
-	conn Ptr[Void], ptr ConstPtr[UInt8]?, len UInt, deadline_ns Int
+	conn Ptr[RtConn], ptr ConstPtr[UInt8]?, len UInt, deadline_ns Int
 ) UInt8
 
 // Ends the connection: `close` 0 shuts down its write side, 1 closes it.
-extern fn ms_serve_rt_conn_end(conn Ptr[Void], close Bool) Void
+extern fn ms_serve_rt_conn_end(conn Ptr[RtConn], close Bool) Void
 
 // ms: allow_effect ffi
-export fn conn_shutdown_write(conn Ptr[Void]) Void {
+export fn conn_shutdown_write(conn Ptr[RtConn]) Void {
 	ms_serve_rt_conn_end(conn, false)
 }
 
 // ms: allow_effect ffi
-export fn conn_close(conn Ptr[Void]) Void {
+export fn conn_close(conn Ptr[RtConn]) Void {
 	ms_serve_rt_conn_end(conn, true)
 }
 
 export extern fn ms_serve_rt_call_handler(
-	conn Ptr[Void], exchange_addr, deadline_ns Int, watch_peer UInt8
+	conn Ptr[RtConn], exchange_addr, deadline_ns Int, watch_peer UInt8
 ) Int32
 
-export extern fn ms_serve_slots_new() Ptr[Void]?
+export extern fn ms_serve_slots_new() Ptr[ServeSlots]?
 
-export extern fn ms_serve_slots_free(slots Ptr[Void]?) Void
+export extern fn ms_serve_slots_free(slots Ptr[ServeSlots]?) Void
 
 // Swaps `val` with the value in cell `idx` of `slots` (SLOT_* in http/serve_types.ms),
 // whose cell holds a value of `val`'s type.
-export extern fn msrt_serve_slot_swap[T](slots Ptr[Void], idx Int, var val &T) Void
+export extern fn msrt_serve_slot_swap[T](slots Ptr[ServeSlots], idx Int, var val &T) Void
 
-export extern fn msstd_serve_copy_bb(src Ptr[Void], len UInt) BytesBuilder
+export extern fn msstd_serve_copy_bb(src ConstPtr[UInt8], len UInt) BytesBuilder
 
-export extern fn msstd_serve_copy_str(src Ptr[Void], len UInt) String
+export extern fn msstd_serve_copy_str(src ConstPtr[UInt8], len UInt) String
 
-export extern fn ms_serve_rt_conn_take_h2(conn Ptr[Void]) Ptr[Void]?
+export extern fn ms_serve_rt_conn_take_h2(conn Ptr[RtConn]) Ptr[NgH2State]?
 
 export extern fn ms_serve_rt_conn_set_h2_state(
-	conn, session, ng_session Ptr[Void]?, writer_token UInt64
+	conn Ptr[RtConn], session Ptr[NgH2State]?, ng_session Ptr[NgSession]?,
+	writer_token UInt64
 ) Void
 
-export extern fn ms_serve_rt_spawn(
-	entry CFn[fn(Ptr[Void]) Void],
-	arg Ptr[Void],
+export extern fn ms_serve_rt_spawn[T](
+	entry CFn[fn(Ptr[T]) Void],
+	arg Ptr[T],
 	detached UInt8,
 ) UInt64
 
@@ -225,10 +232,10 @@ export extern fn msrt_shield_enter() Void
 export extern fn msrt_shield_exit() Void
 
 export extern fn ms_serve_h2_set_on_header(
-	callbacks Ptr[Void],
+	callbacks Ptr[NgSessionCallbacks],
 	cb CFn[
 		fn(
-			Ptr[Void], Int32, ConstPtr[UInt8], CSize, ConstPtr[UInt8], CSize
+			Ptr[NgH2State], Int32, ConstPtr[UInt8], CSize, ConstPtr[UInt8], CSize
 		) CInt
 	],
 ) Void

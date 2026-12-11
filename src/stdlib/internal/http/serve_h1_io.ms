@@ -20,6 +20,7 @@ import (
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr,
 	msrt_serve_slot_swap,
+	ServeSlots from "@std/internal/http/http.ms",
 	msstd_serve_rt_conn_unread from "@std/internal/http/http.ms",
 	CONN_UNREAD_LEN,
 	MS_STATUS_OK,
@@ -130,7 +131,7 @@ export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 }
 
 // Whether decoded body bytes are waiting to be read.
-fn has_decoded(hold box &ServeEx, slots Ptr[Void]) Bool {
+fn has_decoded(hold box &ServeEx, slots Ptr[ServeSlots]) Bool {
 	var decoded = BytesBuilder()
 	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 
@@ -139,7 +140,7 @@ fn has_decoded(hold box &ServeEx, slots Ptr[Void]) Bool {
 	return waiting
 }
 
-fn body_is_finished(hold box &ServeEx, slots Ptr[Void]) Bool {
+fn body_is_finished(hold box &ServeEx, slots Ptr[ServeSlots]) Bool {
 	var dec = load_dec(box, slots)
 	done := h1_body_is_done(dec)
 	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
@@ -153,7 +154,7 @@ type H1Poll {
 	data Bytes
 }
 
-fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void], has_max Bool, max UInt) H1Poll {
+fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], has_max Bool, max UInt) H1Poll {
 	box := box_ptr.read()
 	if has_decoded(box, slots) {
 		return H1Poll(kind: 1, data: pop_decoded(box_ptr, has_max, max))
@@ -171,7 +172,7 @@ fn feed_error(box_ptr Ptr[ServeEx]) Error {
 
 // Reads more of the request from the connection. Returns false when the body ended
 // with the connection.
-fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[Void]) Bool! {
+fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool! {
 	box := box_ptr.read()
 	rc := box.rt_conn
 	if rc == null { return ok(false) }

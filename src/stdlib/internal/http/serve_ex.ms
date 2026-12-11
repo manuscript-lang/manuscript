@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Ptr, bytes_ptr from "@std/c.ms",
+	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
@@ -21,6 +21,7 @@ import (
 	msstd_serve_copy_str,
 	msstd_serve_rt_conn_hijack,
 	msstd_serve_rt_conn_take_hijacked,
+	ServeSlots from "@std/internal/http/http.ms",
 	msstd_serve_rt_conn_unread from "@std/internal/http/http.ms",
 	flush_h1_first,
 	read_h1_body,
@@ -100,12 +101,18 @@ export fn serve_exchange_method(addr Int) String {
 	return ""
 }
 
+// The request bytes the box points at, `addr` being an address inside `req_blob_addr`.
+fn blob_at(addr Int) ConstPtr[UInt8] {
+	p Ptr[UInt8] := ms_serve_int_to_ptr(addr)
+	return p.as_const()
+}
+
 export fn serve_exchange_path(addr Int) String {
 	box := box_from_addr(addr).read()
 	if box.use_raw_target != 0 {
 		return if box.raw_path_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(
+				blob_at(
 					box.req_blob_addr + (
 						box.raw_path_off.to_int() or 0
 					)
@@ -128,7 +135,7 @@ export fn serve_exchange_query(addr Int) String {
 	if box.use_raw_target != 0 {
 		return if box.raw_query_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(
+				blob_at(
 					box.req_blob_addr + (
 						box.raw_query_off.to_int() or 0
 					)
@@ -180,7 +187,7 @@ export fn serve_exchange_headers(addr Int) HttpHeaders {
 	if box.use_raw_req_hdrs == 0 { return slot_clone_headers(slots, SLOT_REQ_HDRS) }
 
 	head := msstd_serve_copy_bb(
-		ms_serve_int_to_ptr(box.req_blob_addr), box.req_blob_len
+		blob_at(box.req_blob_addr), box.req_blob_len
 	)
 	return headers_from_head(head.view(0, head.length()))
 }
@@ -423,7 +430,7 @@ fn flush_first(
 
 // Sends a response with no extra headers in one write.
 fn send_fast_h1(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, hold body &Bytes
+	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], status Int, hold body &Bytes
 ) Void! {
 	var fast = box_ptr.read()
 	blen UInt := body.length()
@@ -488,7 +495,7 @@ fn head_only_length(advertises Bool, hold body &Bytes, var fields &HttpHeaders) 
 
 // Sends a response whose status, headers and body are all given.
 fn send_staged(
-	box_ptr Ptr[ServeEx], slots Ptr[Void], status Int, fields &HttpHeaders,
+	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], status Int, fields &HttpHeaders,
 	hold body &Bytes
 ) Void! {
 	blen UInt := body.length()

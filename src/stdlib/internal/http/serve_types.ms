@@ -21,6 +21,7 @@ import (
 	ms_serve_slots_new,
 	ms_token_free,
 	ms_token_post,
+	RtConn, ServeSlots from "@std/internal/http/http.ms",
 	msrt_serve_slot_swap from "@std/internal/http/http.ms",
 	timed_out from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
@@ -66,7 +67,7 @@ export extern fn free(ptr Ptr[Void]?) Void
 
 export extern type H2Stream {
 	conn Ptr[H2Conn]?
-	rt_conn Ptr[Void]?
+	rt_conn Ptr[RtConn]?
 	stream_id Int64
 	token, task UInt64
 	inbox_head, inbox_tail Ptr[H2ChunkNode]?
@@ -77,7 +78,7 @@ export extern type H2Stream {
 }
 
 export extern type H2Conn {
-	rt_conn Ptr[Void]?
+	rt_conn Ptr[RtConn]?
 	ng Ptr[NgH2State]?
 	out_token, settle_token, writer_task UInt64
 	pump_dead, writer_done, goaway_sent, last_stream_id, stream_count, write_timeout_ns, max_body, max_header, handler_timeout_ns Int64
@@ -85,8 +86,8 @@ export extern type H2Conn {
 }
 
 export extern type ServeEx {
-	slots Ptr[Void]?
-	rt_conn Ptr[Void]?
+	slots Ptr[ServeSlots]?
+	rt_conn Ptr[RtConn]?
 	method_code, minor, dec_mode Int64
 	decoded_pos UInt64
 	dcache_sec, deadline_ns, max_response Int64
@@ -120,7 +121,7 @@ export fn serve_deadline_after(t Int) Int {
 	return now + t
 }
 
-export fn serve_drain_peer(c Ptr[Void]) Void {
+export fn serve_drain_peer(c Ptr[RtConn]) Void {
 	if ms_serve_rt_conn_get(c, CONN_CANCELLED) != 0 { return }
 
 	conn_shutdown_write(c)
@@ -154,7 +155,7 @@ export fn box_from_addr(addr Int) Ptr[ServeEx] {
 
 // A copy of the string, bytes or int list held in cell `idx` of `slots`; the cell keeps
 // its value.
-export fn slot_clone_str(slots Ptr[Void], idx Int) String {
+export fn slot_clone_str(slots Ptr[ServeSlots], idx Int) String {
 	var held = ""
 	msrt_serve_slot_swap(slots, idx, held)
 
@@ -163,7 +164,7 @@ export fn slot_clone_str(slots Ptr[Void], idx Int) String {
 	return copy
 }
 
-export fn slot_clone_headers(slots Ptr[Void], idx Int) HttpHeaders {
+export fn slot_clone_headers(slots Ptr[ServeSlots], idx Int) HttpHeaders {
 	var held = headers()
 	msrt_serve_slot_swap(slots, idx, held)
 
@@ -172,7 +173,7 @@ export fn slot_clone_headers(slots Ptr[Void], idx Int) HttpHeaders {
 	return copy
 }
 
-export fn swap_dec(var box &ServeEx, slots Ptr[Void], var dec &H1BodyDecoder) Void {
+export fn swap_dec(var box &ServeEx, slots Ptr[ServeSlots], var dec &H1BodyDecoder) Void {
 	box.dec_mode = dec.mode
 	box.dec_state = dec.state
 	box.dec_remaining = dec.remaining
@@ -181,7 +182,7 @@ export fn swap_dec(var box &ServeEx, slots Ptr[Void], var dec &H1BodyDecoder) Vo
 	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
 }
 
-export fn load_dec(box &ServeEx, slots Ptr[Void]) H1BodyDecoder {
+export fn load_dec(box &ServeEx, slots Ptr[ServeSlots]) H1BodyDecoder {
 	var dec = H1BodyDecoder(
 		mode: box.dec_mode, state: box.dec_state, remaining: box.dec_remaining,
 		size_len: box.dec_size_len, trailer_len: box.dec_trailer_len,
@@ -192,7 +193,7 @@ export fn load_dec(box &ServeEx, slots Ptr[Void]) H1BodyDecoder {
 }
 
 export fn refresh_dcache(
-	slots Ptr[Void], var dcache_sec &Int64, var dcache &BytesBuilder
+	slots Ptr[ServeSlots], var dcache_sec &Int64, var dcache &BytesBuilder
 ) Void {
 	now := ms_serve_realtime_seconds()
 	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, dcache)
@@ -207,7 +208,7 @@ export fn refresh_dcache(
 }
 
 export fn append_cached_date(
-	slots Ptr[Void], var dcache_sec &Int64, var out &BytesBuilder
+	slots Ptr[ServeSlots], var dcache_sec &Int64, var out &BytesBuilder
 ) Void {
 	var db = BytesBuilder()
 	refresh_dcache(slots, dcache_sec, db)
@@ -215,7 +216,7 @@ export fn append_cached_date(
 	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, db)
 }
 
-export fn date_value_str(slots Ptr[Void], var dcache_sec &Int64) String {
+export fn date_value_str(slots Ptr[ServeSlots], var dcache_sec &Int64) String {
 	var db = BytesBuilder()
 	refresh_dcache(slots, dcache_sec, db)
 
@@ -273,16 +274,16 @@ export fn method_name_from_code(code Int) String {
 	return ""
 }
 
-export fn swap_staged(slots Ptr[Void], var h &HttpHeaders) Void {
+export fn swap_staged(slots Ptr[ServeSlots], var h &HttpHeaders) Void {
 	msrt_serve_slot_swap(slots, SLOT_STAGED_HDRS, h)
 }
 
-export fn swap_request_hdrs(slots Ptr[Void], var h &HttpHeaders) Void {
+export fn swap_request_hdrs(slots Ptr[ServeSlots], var h &HttpHeaders) Void {
 	msrt_serve_slot_swap(slots, SLOT_REQ_HDRS, h)
 }
 
 // Writes the bytes in `out` to the connection and returns the I/O status.
-export fn write_out(rc Ptr[Void]?, hold out &BytesBuilder, deadline Int) Int {
+export fn write_out(rc Ptr[RtConn]?, hold out &BytesBuilder, deadline Int) Int {
 	if rc == null { return MS_STATUS_OK }
 	return ms_serve_rt_conn_write_ptr(
 		rc, bytes_ptr(out.view(0, out.length())), out.length(), deadline
@@ -292,7 +293,7 @@ export fn write_out(rc Ptr[Void]?, hold out &BytesBuilder, deadline Int) Int {
 // Allocates the exchange of one request, or returns null when memory runs out. A
 // stream of an HTTP/2 connection passes `sp`.
 export fn new_serve_ex(
-	rt_conn Ptr[Void], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
+	rt_conn Ptr[RtConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
 ) Ptr[ServeEx]? {
 	raw := calloc(to_csize(1), to_csize(c_size[ServeEx]()))
 	if raw == null { return null }
@@ -305,7 +306,7 @@ export fn new_serve_ex(
 	}
 
 	ex_ptr Ptr[ServeEx] := raw
-	slots Ptr[Void] := slots_opt
+	slots Ptr[ServeSlots] := slots_opt
 	is_h2 := sp != null
 	ex_ptr.write(ServeEx(
 		rt_conn: rt_conn, h2_stream: sp, slots: slots, ws_shared: 0, method_code: 0,
@@ -357,7 +358,7 @@ export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
 }
 
 // Why the connection cannot take another request, or empty after admitting it.
-export fn admission_problem(rt_conn Ptr[Void]) String {
+export fn admission_problem(rt_conn Ptr[RtConn]) String {
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
 	if conn_admit(rt_conn) == 0 { return "server busy" }
 
