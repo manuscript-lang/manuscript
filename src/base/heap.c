@@ -782,3 +782,19 @@ void *ms_heap_realloc(void *block, size_t size) {
   ms_heap_free(block);
   return moved;
 }
+
+/* The heap's locks held across fork: a thread that is not the forking one may hold one, and the child would wait on
+ * it forever. The order is fixed, and unlocking in the child is the same store as in the parent. */
+void ms_heap_lock_all(void) {
+  lock(&pool_lock);
+  lock(&abandoned_lock);
+  lock(&segment_cache_lock);
+  ms_heap_large_lock();
+}
+
+void ms_heap_unlock_all(void) {
+  ms_heap_large_unlock();
+  unlock(&segment_cache_lock);
+  unlock(&abandoned_lock);
+  unlock(&pool_lock);
+}

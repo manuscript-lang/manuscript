@@ -10,7 +10,10 @@ static size_t round_granule(size_t n) { return (n + MS_HEAP_GRANULE - 1) & ~(siz
 
 /* A mapping reserves whole segment-sized cells, so no other mapping can share the cell of a block (ms_heap_owns). The extra
  * address space is never touched and costs nothing but address space. */
-static size_t round_cell(size_t n) { return (n + MS_HEAP_SEGMENT_SIZE - 1) & ~(size_t)(MS_HEAP_SEGMENT_SIZE - 1); }
+static size_t round_cell(size_t n) {
+  if (n > SIZE_MAX - (MS_HEAP_SEGMENT_SIZE - 1)) return SIZE_MAX; /* no mapping can be that large: the map fails */
+  return (n + MS_HEAP_SEGMENT_SIZE - 1) & ~(size_t)(MS_HEAP_SEGMENT_SIZE - 1);
+}
 
 /* ---- freed-mapping cache ----
  * A freed block keeps its pages (up to 64 MiB of them in all) so the next large block of that
@@ -34,6 +37,9 @@ static void cache_acquire(void) {
   }
 }
 static void cache_release(void) { atomic_flag_clear_explicit(&cache_lock, memory_order_release); }
+
+void ms_heap_large_lock(void) { cache_acquire(); }
+void ms_heap_large_unlock(void) { cache_release(); }
 
 static void block_unmap(HeapLarge *header) {
   ms_heap_committed_add(-(int64_t)header->committed);

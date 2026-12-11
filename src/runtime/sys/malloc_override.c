@@ -78,11 +78,21 @@ void *realloc(void *block, size_t size) {
 
 void free(void *block) {
   if (block == NULL) return;
+  const int saved = errno; /* releasing memory may call the OS; free never changes errno */
   if (ms_heap_owns(block))
     ms_heap_free(block);
   else
     foreign_free(block);
+  errno = saved;
 }
+
+#ifndef _WIN32
+/* The heap's locks must not be held by a thread that does not exist in the child (see ms_heap_lock_all). */
+#include <pthread.h>
+__attribute__((constructor)) static void heap_fork_handlers(void) {
+  pthread_atfork(ms_heap_lock_all, ms_heap_unlock_all, ms_heap_unlock_all);
+}
+#endif
 
 static size_t usable_of(const void *block) { return block != NULL && ms_heap_owns(block) ? ms_heap_usable(block) : 0; }
 

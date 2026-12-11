@@ -58,6 +58,7 @@ bool ms_heap_owns(const void *block) {
 #include <windows.h>
 
 void *ms_heap_os_map(size_t reserve, size_t commit) {
+  if (reserve > SIZE_MAX - MS_HEAP_SEGMENT_SIZE) return NULL;
   for (int attempt = 0; attempt < 16; attempt++) {
     uint8_t *probe = VirtualAlloc(NULL, reserve + MS_HEAP_SEGMENT_SIZE, MEM_RESERVE, PAGE_NOACCESS);
     if (probe == NULL) return NULL;
@@ -108,6 +109,7 @@ void *ms_heap_os_grow(void *base, size_t old_reserve, size_t new_reserve) {
 
 /* An aligned anonymous mapping: one over-sized mapping with the unaligned head and tail given back. */
 static uint8_t *map_aligned(size_t reserve) {
+  if (reserve > SIZE_MAX - MS_HEAP_SEGMENT_SIZE) return NULL;
   const size_t span = reserve + MS_HEAP_SEGMENT_SIZE;
   uint8_t *raw = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (raw == MAP_FAILED) return NULL;
@@ -160,13 +162,15 @@ void *ms_heap_os_grow(void *base, size_t old_reserve, size_t new_reserve) {
     munmap(target, new_reserve);
     return NULL;
   }
+  /* The old range is unmarked before mremap releases it: once released another thread may map and mark it. */
+  cell_mark(base, old_reserve, false);
   void *moved = mremap(base, old_reserve, new_reserve, MREMAP_MAYMOVE | MREMAP_FIXED, target);
   if (moved == MAP_FAILED) {
+    cell_mark(base, old_reserve, true);
     cell_mark(target, new_reserve, false);
     munmap(target, new_reserve);
     return NULL;
   }
-  cell_mark(base, old_reserve, false);
   return moved;
 #else
   (void)base;

@@ -48,7 +48,9 @@ static void *zone_valloc(malloc_zone_t *zone, size_t size) { return zone_memalig
 
 static void zone_free(malloc_zone_t *zone, void *block) {
   (void)zone;
+  const int saved = errno;
   ms_heap_free(block);
+  errno = saved;
 }
 
 static void zone_free_definite_size(malloc_zone_t *zone, void *block, size_t size) {
@@ -87,7 +89,14 @@ static boolean_t zone_check(malloc_zone_t *zone) {
 }
 static void zone_print(malloc_zone_t *zone, boolean_t verbose) { (void)zone, (void)verbose; }
 static void zone_log(malloc_zone_t *zone, void *address) { (void)zone, (void)address; }
-static void zone_force(malloc_zone_t *zone) { (void)zone; }
+static void zone_lock(malloc_zone_t *zone) {
+  (void)zone;
+  ms_heap_lock_all();
+}
+static void zone_unlock(malloc_zone_t *zone) {
+  (void)zone;
+  ms_heap_unlock_all();
+}
 static void zone_statistics(malloc_zone_t *zone, malloc_statistics_t *stats) {
   (void)zone;
   memset(stats, 0, sizeof *stats);
@@ -103,14 +112,14 @@ static malloc_introspection_t introspection = {
     .check = zone_check,
     .print = zone_print,
     .log = zone_log,
-    .force_lock = zone_force,
-    .force_unlock = zone_force,
+    .force_lock = zone_lock,
+    .force_unlock = zone_unlock,
     .statistics = zone_statistics,
     .zone_locked = NULL,
     .enable_discharge_checking = NULL,
     .disable_discharge_checking = NULL,
     .discharge = NULL,
-    .reinit_lock = zone_force,
+    .reinit_lock = zone_unlock,
 };
 
 static malloc_zone_t zone = {
