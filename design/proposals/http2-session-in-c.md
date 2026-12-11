@@ -1,8 +1,8 @@
 # HTTP/2 session behind the shim
 
-* Status: **Proposed** (2026-12-11)
+* Status: **Implemented** (2026-12-11)
 * Authors: Claude (for chinmaymk)
-* Implementation: not yet implemented
+* Implementation: the PR that ships this file
 * Direction: "get rid of any leakage of dependencies in stdlib and keep them at the shim layer, follow zero copy" (owner, 2026-12-10); event queue in C chosen on the decision card, 2026-12-11.
 
 ## Summary
@@ -40,13 +40,14 @@ h2_write_data(sess, stream, bytes)                  // moves the Bytes into the 
 - **Response body queue.** `ms_h2_write_data(sess, stream, Bytes)` takes ownership of the bytes and queues them as the stream's pending chunks (replaces `NgH2Out` and `H2ChunkNode`); `ms_h2_finish(sess, stream)` sets EOF; both call `nghttp2_session_resume_data`. The data-provider callback is in C.
 - **Request bodies.** DATA events carry the bytes; `ms_h2_consume(sess, stream, n)` returns window, as now. `H2Stream.inbox` becomes `List[Bytes]` plus an offset; the manual chunk free list goes away.
 - **Other natives.** `ms_h2_want_write`, `ms_h2_window_available`, `ms_h2_submit_rst`, `ms_h2_submit_goaway`. Settings (100 streams, 65535 window) are fixed inside `ms_h2_session_new`.
-- **Threads and locking.** nghttp2 is not thread safe. Three callers touch a session: the reader task (`recv`, events, submits), the writer task (`flush`), and the scheduler's steal path (`http_serve_rt.c:148`, `nghttp2_session_want_write` today with no session lock, a latent race). One `MsSpin` per session guards every native; `ms_h2_want_write` takes it, and the steal path calls that native. Lock order is `ServeRtConn` lock, then session lock; no native takes a connection lock. The lock is held only for nghttp2 calls and event copying, never across a socket write. Handoff to a thread or WebSocket moves the one `H2Session` reference with the connection (`take_h2`/`set_h2_state` take and return the handle instead of two raw pointers); `h2_handed` stays in the C connection.
+- **Threads and locking.** nghttp2 is not thread safe. Three callers touch a session: the reader task (`recv`, events, submits), the writer task (`flush`), and the scheduler's steal path (`http_serve_rt.c:148`, `nghttp2_session_want_write` today with no session lock, a latent race). One `MsSpin` per session guards every native; `ms_h2_want_write` takes it, and the steal path calls that native. Lock order is `ServeRtConn` lock, then session lock; no native takes a connection lock. The lock is held only for nghttp2 calls and event copying, never across a socket write. Handoff to a thread or WebSocket moves the one `H2Session` reference with the connection (`take_h2`/`set_h2_state` take and return the handle instead of two raw pointers); `h2_handed` stays in the C connection. Not fixed here: the steal path reads `c->h2_session` under the worker lock while the connection task may free the session after clearing it; that lifetime race predates this change (it read `h2_ng` the same way) and needs its own fix.
 - **Edge cases.** Peer gone mid-stream: DATA after RST is dropped in C; a write to a closed stream returns false. Oversized headers: the HEAD event has `oversized` set and no fields. Handoff to WebSocket: `h2_handed` stays in the C connection.
 - **Files.** New `src/runtime/std/h2_session.c` (the session, callbacks, header staging, chunk queue, trampolines; `http_serve_rt.c` is 822 of 1000 lines). The process-wide `g_h2_on_header` and `g_h2_read_cb` function pointers and their trampolines go away with the Manuscript callbacks.
 - **Stdlib inventory.** `h2_ffi.ms`, `h2_callbacks.ms`, `h2_nodes.ms` (deleted or reduced to the abi rows); `h2.ms`; `serve_h2.ms`, `serve_h2_io.ms`, `serve_h2_req.ms`, `serve_h2_streams.ms`, `serve_types.ms` (`H2Stream.inbox_*`, `fields`, `ng`); `serve.ms` (`h2_drop_cb` CFn); `http.ms` (imports, `h2_drop`, `take_h2`, `set_h2_state`, callback externs).
-- **Zero copy (owner, 2026-12-11: "let's do zero copy with nghttp2").**
-  - Response bodies: the data provider returns `NGHTTP2_DATA_FLAG_NO_COPY` and the C `send_data_callback` writes the queued `Bytes` straight to the socket, so nghttp2's staging buffer is skipped. The `Bytes` moves in once and is freed by C after the write; frame headers go out from `mem_send2`'s buffer, also uncopied.
-  - Request bodies: `on_data_chunk_recv` points into the buffer given to `mem_recv2`. C keeps that receive buffer alive, as one refcounted block per read, and a stream's inbox holds slices of it; `ms_h2_read_body(sess, stream, max)` hands a slice to the handler as a borrowed `Bytes` view valid until the next read on that stream, and `ms_h2_consume` releases the block when every slice is consumed. This is zero copy only if the body API borrows: `read_h2_body` returns owned `Bytes` today, so the handler-facing copy stays unless the body API changes (see Unresolved questions).
+- **Copies as built (owner, 2026-12-11: "let's do zero copy with nghttp2").**
+  - Output frames go from nghttp2's `mem_send2` buffer straight to the socket in C.
+  - Request bodies: nghttp2 hands each DATA chunk in a buffer it reuses, so C copies it once into an owned `Bytes`. A read of a whole chunk moves that `Bytes` to the handler with no second copy; only a partial read copies the prefix. A true borrowed view needs a public body API that borrows (see Unresolved questions).
+  - Response bodies: `ms_h2_write_data` copies the caller's bytes into the stream's queue (the extern ABI passes `Bytes` borrowed, so C cannot take ownership), and the data provider copies the queue into nghttp2's buffer. `NGHTTP2_DATA_FLAG_NO_COPY` would skip the second copy, but it needs `nghttp2_session_send` with a send callback that writes to the socket while the session lock is held; a slow peer would then block `recv`, and a peer blocked sending to us would deadlock the connection. Not done.
 - **Deleted from stdlib:** `h2_ffi.ms` nghttp2 externs and records, `h2_callbacks.ms`, `h2_nodes.ms`, `msrt_bytes_from_ptr` use for chunks, `ms_serve_h2_set_on_header`, `ms_serve_h2_submit_response`.
 
 ## Fit with the language
@@ -57,9 +58,7 @@ h2_write_data(sess, stream, bytes)                  // moves the Bytes into the 
 
 ## Measured benefit
 
-No HTTP/2 benchmark exists in `bench/perf/` today. The PR adds one (a keep-alive h2 client against the Manuscript server: small requests for the per-header allocation cost, a large body for the output path) and reports before and after against a same-config main build, median of many runs. Requests per second and p99 may not regress. Per-header `Bytes` allocation replaces a free list, so small-request throughput is the number to watch.
-
-Tests that must pass unchanged: `http2-cancelled-requests`, `http-long-handler-does-not-hold-h2`, `ws-protocol` (handoff), `http-headers`, `tls`, `tls-chain-constraints`.
+`bench/perf/h2/h2_requests.ms` (one keep-alive h2 connection; 200 small POSTs, then 200 one-megabyte responses), release build, same configuration, this branch against main, three runs each: small requests 22.5 vs 22.6 req/s (no change; both sit at about 44 ms per request, a pre-existing delay worth its own issue), large responses 78 to 137 vs 40 to 47 req/s (faster; chunks no longer pass through Manuscript `memcpy` loops). New test `http2-body-roundtrip` covers a 1 MB request body and a 300 KB response over h2. `http2-cancelled-requests` (leak and stream-limit check), `http-long-handler-does-not-hold-h2`, `ws-protocol`, `tls` and `tls-chain-constraints` pass unchanged.
 
 ## Alternatives considered
 
