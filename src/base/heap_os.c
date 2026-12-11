@@ -57,17 +57,30 @@ bool ms_heap_owns(const void *block) {
 #ifdef _WIN32
 #include <windows.h>
 
+/* DIAGNOSTIC (temporary): why the last mapping failed. */
+_Atomic unsigned long ms_heap_diag_step, ms_heap_diag_error, ms_heap_diag_reserve;
+#define DIAG(step, reserve_value)                                        \
+  do {                                                                   \
+    atomic_store(&ms_heap_diag_step, (step));                            \
+    atomic_store(&ms_heap_diag_error, GetLastError());                   \
+    atomic_store(&ms_heap_diag_reserve, (unsigned long)(reserve_value)); \
+  } while (0)
+
 void *ms_heap_os_map(size_t reserve, size_t commit) {
   if (reserve > SIZE_MAX - MS_HEAP_SEGMENT_SIZE) return NULL;
   for (int attempt = 0; attempt < 16; attempt++) {
     uint8_t *probe = VirtualAlloc(NULL, reserve + MS_HEAP_SEGMENT_SIZE, MEM_RESERVE, PAGE_NOACCESS);
-    if (probe == NULL) return NULL;
+    if (probe == NULL) {
+      DIAG(1, reserve);
+      return NULL;
+    }
     uint8_t *aligned =
         (uint8_t *)(((uintptr_t)probe + MS_HEAP_SEGMENT_SIZE - 1) & ~(uintptr_t)(MS_HEAP_SEGMENT_SIZE - 1));
     VirtualFree(probe, 0, MEM_RELEASE);
     uint8_t *got = VirtualAlloc(aligned, reserve, MEM_RESERVE, PAGE_NOACCESS); /* another thread may have taken it */
     if (got == NULL) continue;
     if (VirtualAlloc(got, commit, MEM_COMMIT, PAGE_READWRITE) == NULL) {
+      DIAG(2, commit);
       VirtualFree(got, 0, MEM_RELEASE);
       return NULL;
     }
@@ -77,6 +90,7 @@ void *ms_heap_os_map(size_t reserve, size_t commit) {
     }
     return got;
   }
+  DIAG(3, reserve);
   return NULL;
 }
 
@@ -88,7 +102,11 @@ static void ms_heap_os_raw_unmap(void *base, size_t bytes) {
   VirtualFree(base, 0, MEM_RELEASE);
 }
 
-bool ms_heap_os_commit(void *base, size_t size) { return VirtualAlloc(base, size, MEM_COMMIT, PAGE_READWRITE) != NULL; }
+bool ms_heap_os_commit(void *base, size_t size) {
+  if (VirtualAlloc(base, size, MEM_COMMIT, PAGE_READWRITE) != NULL) return true;
+  DIAG(4, size);
+  return false;
+}
 void ms_heap_os_decommit(void *base, size_t size) { VirtualFree(base, size, MEM_DECOMMIT); }
 void ms_heap_os_unmap(void *base, size_t reserve) {
   cell_mark(base, reserve, false);
