@@ -1,5 +1,5 @@
-/* Owns the lexical rules of lint.h: trailing whitespace (MSL001), a missing final newline (MSL002) and a `//` that
- * reads like floor division (MSL133). */
+/* Owns the lexical rules of lint.h: trailing whitespace (MSL001), a missing final newline (MSL002), a `//` that
+ * reads like floor division (MSL133) and a pointer to Void (MSL143). */
 #include "base/chars.h"
 #include "compiler/syntax/lex.h"
 #include "tooling/lint.h"
@@ -12,14 +12,19 @@ typedef struct Tokens {
   MsLexed lex;
 } Tokens;
 
-/* Whether byte `at` is outside any text literal, by the lexer; an unlexable file reports false. */
-static bool outside_text(Tokens *tokens, size_t at) {
+/* Lexes the file on first use; false when it does not lex. */
+static bool lexed(Tokens *tokens) {
   if (!tokens->lexed) {
     MsDiag diag = {0};
     tokens->ok = ms_lex(tokens->arena, tokens->source, &tokens->lex, &diag);
     tokens->lexed = true;
   }
-  if (!tokens->ok) {
+  return tokens->ok;
+}
+
+/* Whether byte `at` is outside any text literal, by the lexer; an unlexable file reports false. */
+static bool outside_text(Tokens *tokens, size_t at) {
+  if (!lexed(tokens)) {
     return false;
   }
   size_t low = 0;
@@ -100,6 +105,32 @@ static bool floor_division_shape(MsSpan line, size_t slash) {
 
 static bool find_slashes(MsSpan body, size_t *slash) { return ms_span_find(body, ms_span_of_text("//"), slash); }
 
+static bool token_is(const MsLexed *lex, size_t at, MsTok kind, const char *text) {
+  const MsToken *token = &lex->tokens[at];
+  return token->kind == kind && (text == NULL || ms_span_is_text(ms_span_of(lex->source.ptr + token->pos.offset,
+                                                                      token->end.offset - token->pos.offset),
+                                                                 text));
+}
+
+/* `Ptr[Void]` and `ConstPtr[Void]` in any type position: a C handle with no type of its own. */
+static void pointers_to_void(Tokens *tokens, MsSpan file, MsLintFindingList *findings) {
+  if (!lexed(tokens)) {
+    return;
+  }
+  const MsLexed *lex = &tokens->lex;
+  for (size_t i = 0; i + 3 < lex->ntokens; i++) {
+    const bool constant = token_is(lex, i, MS_T_Name, "ConstPtr");
+    if ((constant || token_is(lex, i, MS_T_Name, "Ptr")) && token_is(lex, i + 1, MS_T_LBracket, NULL) &&
+        token_is(lex, i + 2, MS_T_Name, "Void") && token_is(lex, i + 3, MS_T_RBracket, NULL)) {
+      ms_lint_add(findings, "MSL143", file, lex->tokens[i].pos,
+                  ms_span_of_text(constant ? "`ConstPtr[Void]` hides what the pointer points at; declare `extern type Name` "
+                                             "and write `ConstPtr[Name]`"
+                                           : "`Ptr[Void]` hides what the pointer points at; declare `extern type Name` and "
+                                             "write `Ptr[Name]`"));
+    }
+  }
+}
+
 void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings) {
   Tokens tokens = {.arena = arena, .source = source};
   size_t offset = 0;
@@ -127,6 +158,7 @@ void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingLis
     }
     offset = next;
   }
+  pointers_to_void(&tokens, file, findings);
   if (source.len > 0 && source.ptr[source.len - 1] != '\n') {
     uint32_t newlines = 0;
     size_t last = source.len;
