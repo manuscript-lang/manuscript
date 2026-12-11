@@ -125,9 +125,9 @@ ms_executable(http_psl_unit runtime/std SOURCES http_psl_unit.c LINK curl psl_st
 add_test(NAME std_psl COMMAND http_psl_unit)
 
 # The C library's allocator on the runtime heap: a program has one allocator (runtime/sys/malloc_override.c).
-# Linux only for now; macOS and Windows take their own route (design/proposals/one-allocator.md).
+# Linux and Windows; macOS takes its own route (design/proposals/one-allocator.md).
 set(ms_malloc_lib "")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
   ms_library(ms_malloc runtime/sys SOURCES malloc_override.c LINK ms_base)
   set(ms_malloc_lib ms_malloc)
 endif()

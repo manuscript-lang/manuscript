@@ -25,6 +25,21 @@ extern void __libc_free(void *) __attribute__((weak));
 extern void *__libc_realloc(void *, size_t) __attribute__((weak));
 #define foreign_free(block) (__libc_free != NULL ? __libc_free(block) : (void)0)
 #define foreign_realloc(block, size) (__libc_realloc != NULL ? __libc_realloc(block, size) : NULL)
+#elif defined(_WIN32)
+/* Blocks the C runtime DLL made for itself (_strdup, _fullpath, _getcwd) are freed by the DLL's own free. */
+#include <windows.h>
+static void *ucrt_symbol(const char *name) {
+  HMODULE ucrt = GetModuleHandleA("ucrtbase.dll");
+  return ucrt == NULL ? NULL : (void *)GetProcAddress(ucrt, name);
+}
+static void foreign_free(void *block) {
+  void (*original)(void *) = (void (*)(void *))ucrt_symbol("free");
+  if (original != NULL) original(block);
+}
+static void *foreign_realloc(void *block, size_t size) {
+  void *(*original)(void *, size_t) = (void *(*)(void *, size_t))ucrt_symbol("realloc");
+  return original != NULL ? original(block, size) : NULL;
+}
 #else
 #define foreign_free(block) ((void)(block))
 #define foreign_realloc(block, size) ((void)(block), (void)(size), (void *)NULL)
@@ -69,7 +84,24 @@ void free(void *block) {
 
 static size_t usable_of(const void *block) { return block != NULL && ms_heap_owns(block) ? ms_heap_usable(block) : 0; }
 
+#ifdef _WIN32
+size_t _msize(void *block) {
+  if (block == NULL || ms_heap_owns(block)) return usable_of(block);
+  size_t (*original)(void *) = (size_t(*)(void *))ucrt_symbol("_msize");
+  return original != NULL ? original(block) : 0;
+}
+
+void *_recalloc(void *block, size_t count, size_t size) {
+  size_t total;
+  if (__builtin_mul_overflow(count, size, &total)) return nomem();
+  const size_t old = block != NULL ? _msize(block) : 0;
+  void *moved = realloc(block, total);
+  if (moved != NULL && total > old) memset((char *)moved + old, 0, total - old);
+  return moved;
+}
+#else
 size_t malloc_usable_size(void *block) { return usable_of(block); }
+#endif
 
 /* A block of `size` bytes aligned to `alignment`: a power-of-two size of at least the alignment sits on its own size. */
 static void *aligned(size_t alignment, size_t size) {
@@ -85,6 +117,20 @@ static void *aligned(size_t alignment, size_t size) {
   return malloc(pow2);
 }
 
+#ifdef _WIN32
+/* The CRT's aligned family frees with its own _aligned_free; here an aligned block is an ordinary heap block. */
+void *_aligned_malloc(size_t size, size_t alignment) { return aligned(alignment, size); }
+void _aligned_free(void *block) { free(block); }
+void *_aligned_realloc(void *block, size_t size, size_t alignment) {
+  if (alignment <= 16 || block == NULL) return block == NULL ? aligned(alignment, size) : realloc(block, size);
+  void *moved = aligned(alignment, size);
+  if (moved == NULL) return NULL;
+  const size_t old = _msize(block);
+  memcpy(moved, block, old < size ? old : size);
+  free(block);
+  return moved;
+}
+#else
 int posix_memalign(void **out, size_t alignment, size_t size) {
   if (alignment < sizeof(void *) || (alignment & (alignment - 1)) != 0) return EINVAL;
   void *block = aligned(alignment, size);
@@ -103,3 +149,4 @@ void *pvalloc(size_t size) {
   const size_t rounded = (size + 4095u) & ~(size_t)4095u;
   return aligned(4096, rounded < size ? SIZE_MAX : rounded);
 }
+#endif
