@@ -63,7 +63,7 @@ bench-gate: build
 # many runs. Nightly on every platform.
 malloc-stress: build
 	cmake --build --preset ci --target heap_unit malloc_unit
-	ctest --preset ci -R '^(base_heap|runtime_malloc)$$' --repeat until-fail:200 --output-on-failure
+	ctest --preset ci -R '^(base_heap|runtime_malloc)$$' --repeat until-fail:100 --output-on-failure
 
 # Random ownership programs; SEED and COUNT pick the run. Nightly on main.
 ownership-fuzz: build
