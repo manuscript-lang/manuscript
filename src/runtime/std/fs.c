@@ -258,18 +258,49 @@ uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsEr
                             (int64_t)j.fs_stat.f_ffree};
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsErr *err) {
+/* A directory listing as a snapshot: Manuscript reads each entry by index and builds the list. */
+typedef struct {
+  MsObj header;
+  MsList entries;
+} DirSnapshot;
+static void dir_snapshot_drop(MsObj *obj) {
+  DirSnapshot *d = (DirSnapshot *)(uintptr_t)obj;
+  MsFsDirEntry *items = (MsFsDirEntry *)(void *)d->entries.ptr;
+  for (size_t i = 0; i < d->entries.len; i++) ms_bytes_free(&items[i].name);
+  ms_list_free(&d->entries);
+  ms_free(d);
+}
+uint8_t ms_fs_scandir_open(const MsBytes *path, MsObj **out, MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = J_SCANDIR;
   ms_fs_run(&j, ms_fs_path_job);
   if (!ms_fail_failed(&j.fail)) {
-    *out = j.list;
+    DirSnapshot *d = ms_alloc_zeroed(sizeof *d);
+    d->header.drop = dir_snapshot_drop;
+    d->entries = j.list;
     j.list = (MsList){0};
+    *out = &d->header;
   }
   MsFsDirEntry *items = (MsFsDirEntry *)(void *)j.list.ptr;
   for (size_t i = 0; i < j.list.len; i++) ms_bytes_free(&items[i].name);
   ms_list_free(&j.list);
   return ms_fs_finish(&j, j.path, err);
+}
+uint64_t ms_fs_scandir_count(const MsObj *obj) {
+  return (uint64_t)((const DirSnapshot *)(const void *)obj)->entries.len;
+}
+/* Hands the name of entry `index` over to the caller (taken once; later calls give an empty name). */
+void ms_fs_scandir_take_name(MsObj *obj, uint64_t index, MsBuf *out) {
+  DirSnapshot *d = (DirSnapshot *)(void *)obj;
+  *out = (MsBuf){0};
+  if (index >= d->entries.len) return;
+  MsBytes *name = &((MsFsDirEntry *)(void *)d->entries.ptr)[index].name;
+  *out = (MsBuf){.ptr = name->ptr, .len = name->len, .cap = name->cap};
+  *name = (MsBytes){0};
+}
+int64_t ms_fs_scandir_kind(const MsObj *obj, uint64_t index) {
+  const DirSnapshot *d = (const DirSnapshot *)(const void *)obj;
+  return index < d->entries.len ? ((const MsFsDirEntry *)(const void *)d->entries.ptr)[index].kind : 0;
 }
 uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, int64_t a, int64_t b, uint8_t follow,
                          MsErr *err) {

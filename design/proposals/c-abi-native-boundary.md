@@ -20,7 +20,7 @@ Inventory on `0afe3307` (extern fns named `msrt_*`, `msstd_*`, `ms_*` in `src/st
 | --- | --- | --- |
 | `T!` (C writes an `MsString` error) | 72 | `ms_fs_read_whole`, `msstd_net_network_dial` |
 | `String`, `Bytes`, `&String`, `String?` | 41 | `msstd_net_handle_address`, `msrt_string_trim_by` |
-| `List`, `Map` | 16 | `msstd_system_cpus`, `msrt_map_remove_take` |
+| `List`, `Map` | 16 | `ms_cpus_open`, `msrt_map_remove_take` |
 | native handles and objects | 15 | `msstd_net_network_bind`, `msstd_re_wrap` |
 | `T`, `T?`, callbacks | 17 | `msrt_list_pop`, `msrt_promise_take` |
 

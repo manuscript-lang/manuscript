@@ -185,7 +185,37 @@ export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) NativeStat!
 
 export extern fn msstd_fs_exists(path String, follow Bool) Int!
 
-export extern fn msstd_fs_scandir_typed(path Bytes) List[NativeDirEntry]!
+extern type NativeDirList
+
+extern fn ms_fs_scandir_open(path Bytes) NativeDirList!
+
+extern fn ms_fs_scandir_count(dir NativeDirList) UInt
+
+extern fn ms_fs_scandir_take_name(dir NativeDirList, index UInt) RawBuf
+
+extern fn ms_fs_scandir_kind(dir NativeDirList, index UInt) Int
+
+// The entries of directory `path`, each a name and a kind (0 unknown, 2 directory, 3
+// link).
+// ms: allow_effect ffi
+export fn msstd_fs_scandir_typed(path &Bytes) List[NativeDirEntry]! {
+	dir := ms_fs_scandir_open(path)?
+	var out = List[NativeDirEntry]()
+	var i UInt = 0
+	count := ms_fs_scandir_count(dir)
+
+	while i < count {
+		index := i
+		raw := ms_fs_scandir_take_name(dir, index)
+		out.append(NativeDirEntry(
+			name: msrt_bytes_adopt(raw.ptr, raw.len, raw.cap),
+			kind: ms_fs_scandir_kind(dir, index)
+		))
+		i += 1
+	}
+
+	return ok(out)
+}
 
 export extern fn msstd_fs_path_op(
 	op Int, path, other Bytes, a, b Int, follow Bool
