@@ -7,11 +7,11 @@ import (
 	ascii_letter,
 	hex_upper_char,
 	hex_value from "@std/internal/text/ascii.ms",
+	utf8_sequence_size from "@std/internal/text/utf8.ms",
 	empty,
 	escape,
 	last_index,
 	lower_ascii,
-	sequence_width,
 	starts_with,
 	sub,
 	unescape,
@@ -171,7 +171,7 @@ fn go_lower(data &Bytes) Bytes {
 
 	while i < data.length() {
 		c := data.get(i).to_int()
-		var width UInt = if c < 128 { 1 } else { sequence_width(c) }
+		var width = utf8_sequence_size(c)
 		scalar := if width > 1 and i + width <= data.length() {
 			data.view(i, i + width).decode_utf8()
 		} else {

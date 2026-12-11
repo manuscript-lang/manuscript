@@ -3,7 +3,7 @@ import (
 	panic from "@std/core.ms",
 
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
-	append_utf8 from "@std/internal/text/utf8.ms",
+	Utf8Rune, append_utf8, decode_rune from "@std/internal/text/utf8.ms",
 )
 
 extern fn msrt_ucd_bytes() Bytes
@@ -15,11 +15,6 @@ export extern fn msrt_string_fields(hold text String) List[&String]
 
 // Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.
 export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
-
-type Utf8Rune {
-	rune Int
-	width UInt
-}
 
 type NormRec {
 	info Int
@@ -102,56 +97,6 @@ export fn string_replace_first_impl(hold text, old, rep &String) String {
 	out += rep
 	out += text.view(at + old.length(), text.length())
 	return out
-}
-
-// The encoded size a lead byte announces, or 0 for a byte that leads no sequence.
-fn utf8_size(b0 Int) UInt {
-	if b0 >= 0xC2 and b0 <= 0xDF { return 2 }
-	if b0 >= 0xE0 and b0 <= 0xEF { return 3 }
-	if b0 >= 0xF0 and b0 <= 0xF4 { return 4 }
-
-	return 0
-}
-
-// The lowest second byte a lead byte allows; the others rule out overlong forms.
-fn second_low(b0 Int) Int {
-	if b0 == 0xE0 { return 0xA0 }
-	if b0 == 0xF0 { return 0x90 }
-
-	return 0x80
-}
-
-// The highest second byte a lead byte allows; the others rule out surrogates and values
-// past U+10FFFF.
-fn second_high(b0 Int) Int {
-	if b0 == 0xED { return 0x9F }
-	if b0 == 0xF4 { return 0x8F }
-
-	return 0xBF
-}
-
-// The scalar at `bytes[at]` and its width, or U+FFFD with width 1 for invalid UTF-8.
-fn decode_rune(bytes &Bytes, at, n UInt) Utf8Rune {
-	b0 := bytes[at].to_int()
-	if b0 < 0x80 { return Utf8Rune(b0, 1) }
-
-	size := utf8_size(b0)
-	if size == 0 or at + size > n { return Utf8Rune(0xFFFD, 1) }
-
-	b1 := bytes[at + 1].to_int()
-	if b1 < second_low(b0) or b1 > second_high(b0) { return Utf8Rune(0xFFFD, 1) }
-
-	// The lead byte marks the size with that many high one bits: 0xC0, 0xE0 or 0xF0.
-	var rune = (b0 - (0x100 - (0x100 >> (size.to_int() or 0)))) * 64 + (b1 - 0x80)
-
-	for k in 2..size {
-		b := bytes[at + k].to_int()
-		if b < 0x80 or b > 0xBF { return Utf8Rune(0xFFFD, 1) }
-
-		rune = rune * 64 + (b - 0x80)
-	}
-
-	return Utf8Rune(rune, size)
 }
 
 fn decode_rune_last(bytes &Bytes, begin, end UInt) Utf8Rune {
