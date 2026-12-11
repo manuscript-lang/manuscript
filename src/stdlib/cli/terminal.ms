@@ -24,6 +24,7 @@ import (
 	msstd_terminal_raw_terminal_size,
 	msstd_terminal_raw_terminal_write,
 	msstd_terminal_size from "@std/internal/runtime/io.ms",
+	utf8_sequence_size from "@std/internal/text/utf8.ms",
 )
 
 // Character columns and rows of a terminal window.
@@ -532,15 +533,6 @@ fn resized(now &TerminalSize, before &TerminalSize?) Bool {
 	return false
 }
 
-fn scalar_width(lead UInt8) UInt {
-	b := lead.to_int()
-	if (b & 248) == 240 { return 4 }
-	if (b & 240) == 224 { return 3 }
-	if (b & 224) == 192 { return 2 }
-
-	return 1
-}
-
 fn incomplete_tail(raw &Bytes) UInt {
 	n := raw.length()
 	limit := n.min(3)
@@ -550,7 +542,7 @@ fn incomplete_tail(raw &Bytes) UInt {
 		byte := raw[n - back]
 
 		if (byte.to_int() & 192) != 128 {
-			if scalar_width(byte) > back { return back }
+			if utf8_sequence_size(byte.to_int()) > back { return back }
 			return 0
 		}
 

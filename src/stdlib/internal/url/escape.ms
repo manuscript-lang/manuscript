@@ -281,12 +281,3 @@ export fn valid_query(query &Bytes) Bool {
 
 	return true
 }
-
-// The width of the UTF-8 sequence a lead byte starts, or 0.
-export fn sequence_width(lead Int) UInt {
-	if lead >= 194 and lead <= 223 { return 2 }
-	if lead >= 224 and lead <= 239 { return 3 }
-	if lead >= 240 and lead <= 244 { return 4 }
-
-	return 0
-}
