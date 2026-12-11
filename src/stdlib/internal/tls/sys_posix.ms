@@ -1,8 +1,10 @@
 // ms: allow_effect ffi
 
-import CInt, ConstPtr, Ptr, pointer_to from "@std/c.ms"
+import (
+	CInt, ConstPtr, Ptr, pointer_to from "@std/c.ms",
 
-import X509, X509Store from "@std/internal/tls/openssl.ms"
+	X509, X509Store from "@std/internal/tls/openssl.ms",
+)
 
 extern fn d2i_X509(a Ptr[X509]?, pp Ptr[ConstPtr[UInt8]?], length Int64) Ptr[X509]?
 

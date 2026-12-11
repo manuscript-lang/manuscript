@@ -1,4 +1,5 @@
-// The PCRE2 objects the regex modules hold by pointer. Each is opaque: Manuscript never reads its fields.
+// The PCRE2 objects the regex modules hold by pointer. Each is opaque: Manuscript never
+// reads its fields.
 
 export extern type Pcre2General
 

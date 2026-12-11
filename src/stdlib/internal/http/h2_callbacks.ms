@@ -28,11 +28,11 @@ import (
 	NgGoaway,
 	NgH2Out,
 	NgH2State,
+	NgHeaders,
 	NgOption,
+	NgRstStream,
 	NgSession,
 	NgSessionCallbacks,
-	NgHeaders,
-	NgRstStream,
 	calloc,
 	free,
 	memcpy,
@@ -212,8 +212,11 @@ fn queue_head(st Ptr[NgH2State], stream_id Int32, has_end Bool) CInt {
 }
 
 fn on_headers_frame(
+	st Ptr[NgH2State],
 	// ms: allow MSL143 nghttp2 passes the frame as a union of frame structs
-	st Ptr[NgH2State], frame Ptr[Void], hd &NgFrameHd, has_end Bool
+	frame Ptr[Void],
+	hd &NgFrameHd,
+	has_end Bool
 ) CInt {
 	hp Ptr[NgHeaders] := frame
 	cat := hp.read().cat.to_int()

@@ -1,14 +1,18 @@
 // ms: allow_effect ffi
 
-import ConstPtr, Ptr, pointer_to from "@std/c.ms"
+import (
+	ConstPtr, Ptr, pointer_to from "@std/c.ms",
 
-import EvpPkey, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms"
+	EvpPkey, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms",
+)
 
 extern fn d2i_PKCS8_PRIV_KEY_INFO(
 	a Ptr[Pkcs8PrivKeyInfo]?, pp Ptr[ConstPtr[UInt8]?], length Int32
 ) Ptr[Pkcs8PrivKeyInfo]?
 
-extern fn d2i_PUBKEY(a Ptr[EvpPkey]?, pp Ptr[ConstPtr[UInt8]?], length Int32) Ptr[EvpPkey]?
+extern fn d2i_PUBKEY(
+	a Ptr[EvpPkey]?, pp Ptr[ConstPtr[UInt8]?], length Int32
+) Ptr[EvpPkey]?
 
 extern fn PKCS8_PRIV_KEY_INFO_free(a Ptr[Pkcs8PrivKeyInfo]?) Void
 

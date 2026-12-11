@@ -8,10 +8,11 @@ import (
 
 	signed from "@std/internal/runtime/count.ms",
 	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
+	Bignum,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
-	Bignum, msstd_bn_must from "@std/internal/runtime/math.ms",
+	msstd_bn_must from "@std/internal/runtime/math.ms",
 )
 
 // Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.

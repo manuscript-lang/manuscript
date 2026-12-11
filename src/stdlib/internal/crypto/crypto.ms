@@ -7,8 +7,8 @@ import (
 
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	to_cint, to_csize from "@std/internal/c/int.ms",
-	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
 	Engine, OsslLibCtx from "@std/internal/crypto/ossl.ms",
+	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
 )
 
 export extern type EvpMd
@@ -58,7 +58,9 @@ extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
 
 extern fn EVP_MD_CTX_free(ctx Ptr[EvpMdCtx]?) Void
 
-extern fn EVP_DigestInit_ex(ctx Ptr[EvpMdCtx], digest Ptr[EvpMd], impl Ptr[Engine]?) CInt
+extern fn EVP_DigestInit_ex(
+	ctx Ptr[EvpMdCtx], digest Ptr[EvpMd], impl Ptr[Engine]?
+) CInt
 
 extern fn EVP_MD_CTX_copy_ex(out, src Ptr[EvpMdCtx]) CInt
 
@@ -69,7 +71,8 @@ extern fn EVP_DigestFinal_ex(ctx Ptr[EvpMdCtx], md Ptr[UInt8], size Ptr[UInt32]?
 extern fn EVP_Q_mac(
 	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?,
 	subalg ConstPtr[UInt8], params Ptr[OsslParam]?, key ConstPtr[UInt8], keylen CSize,
-	data ConstPtr[UInt8], datalen CSize, out Ptr[UInt8], outsize CSize, outlen Ptr[CSize]?
+	data ConstPtr[UInt8], datalen CSize, out Ptr[UInt8], outsize CSize,
+	outlen Ptr[CSize]?
 ) Ptr[UInt8]?
 
 extern fn EVP_MAC_fetch(
@@ -468,8 +471,9 @@ fn hmac_prk(
 	var n CSize = 0
 	ok_ptr := EVP_Q_mac(
 		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
-		bytes_ptr(name.view_bytes()), null, key.pointer().as_const(), key_len, bytes_ptr(data),
-		to_csize(data.length()), out.pointer(), to_csize(EVP_MAX_MD_SIZE), pointer_to(n)
+		bytes_ptr(name.view_bytes()), null, key.pointer().as_const(), key_len,
+		bytes_ptr(data), to_csize(data.length()), out.pointer(),
+		to_csize(EVP_MAX_MD_SIZE), pointer_to(n)
 	)
 	if ok_ptr == null { return null }
 

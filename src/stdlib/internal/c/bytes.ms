@@ -79,7 +79,9 @@ fn read_stream(guard &CFileGuard) Bytes {
 
 	while true {
 		got := fread(buf.pointer(), 1, buf.length(), guard.file)
-		if got > 0 { out.append_bytes(msrt_bytes_from_ptr(buf.pointer().as_const(), got)) }
+		if got > 0 {
+			out.append_bytes(msrt_bytes_from_ptr(buf.pointer().as_const(), got))
+		}
 		if got < buf.length() { break }
 	}
 

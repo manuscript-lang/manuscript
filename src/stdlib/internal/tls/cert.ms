@@ -23,9 +23,17 @@ import (
 	invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
-	tls_d2i_x509, tls_trust_system from "@std/internal/tls/sys.ms",
-	Asn1Object, Asn1String, Asn1Time, OpensslStack, X509, X509Name, X509NameEntry, X509Store, X509StoreCtx,
+	Asn1Object,
+	Asn1String,
+	Asn1Time,
+	OpensslStack,
+	X509,
+	X509Name,
+	X509NameEntry,
+	X509Store,
+	X509StoreCtx,
 	X509VerifyParam from "@std/internal/tls/openssl.ms",
+	tls_d2i_x509, tls_trust_system from "@std/internal/tls/sys.ms",
 )
 
 NID_SUBJECT_ALT_NAME := 85
@@ -66,7 +74,9 @@ extern fn X509_get_issuer_name(a ConstPtr[X509]) ConstPtr[X509Name]?
 
 extern fn X509_NAME_entry_count(name ConstPtr[X509Name]) CInt
 
-extern fn X509_NAME_get_entry(name ConstPtr[X509Name], loc CInt) ConstPtr[X509NameEntry]?
+extern fn X509_NAME_get_entry(
+	name ConstPtr[X509Name], loc CInt
+) ConstPtr[X509NameEntry]?
 
 extern fn X509_NAME_ENTRY_get_data(ne ConstPtr[X509NameEntry]) ConstPtr[Asn1String]?
 
@@ -78,11 +88,15 @@ extern fn ASN1_STRING_get0_data(x ConstPtr[Asn1String]) ConstPtr[UInt8]?
 
 extern fn ASN1_STRING_length(x ConstPtr[Asn1String]) CInt
 
-extern fn OBJ_obj2txt(buf Ptr[UInt8], buf_len CInt, a ConstPtr[Asn1Object], no_name CInt) CInt
+extern fn OBJ_obj2txt(
+	buf Ptr[UInt8], buf_len CInt, a ConstPtr[Asn1Object], no_name CInt
+) CInt
 
 extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
-extern fn X509_get_ext_d2i(x ConstPtr[X509], nid CInt, crit, idx Ptr[CInt]?) Ptr[OpensslStack]?
+extern fn X509_get_ext_d2i(
+	x ConstPtr[X509], nid CInt, crit, idx Ptr[CInt]?
+) Ptr[OpensslStack]?
 
 extern fn GENERAL_NAMES_free(a Ptr[OpensslStack]?) Void
 
@@ -124,7 +138,9 @@ extern fn X509_VERIFY_PARAM_set1_host(
 	param Ptr[X509VerifyParam], name ConstPtr[CChar], namelen CSize
 ) CInt
 
-extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[X509VerifyParam], ipasc ConstPtr[CChar]) CInt
+extern fn X509_VERIFY_PARAM_set1_ip_asc(
+	param Ptr[X509VerifyParam], ipasc ConstPtr[CChar]
+) CInt
 
 extern fn X509_verify_cert(ctx Ptr[X509StoreCtx]) CInt
 
@@ -703,7 +719,8 @@ fn load_roots(store Ptr[X509Store]?, roots &List[Bytes]) Bool {
 }
 
 fn run_verify(
-	guard &VerifyGuard, leaf Ptr[X509], untrusted Ptr[OpensslStack], now &Timestamp, server_name &String
+	guard &VerifyGuard, leaf Ptr[X509], untrusted Ptr[OpensslStack], now &Timestamp,
+	server_name &String
 ) Bool {
 	ctx := guard.ctx
 	store := guard.store

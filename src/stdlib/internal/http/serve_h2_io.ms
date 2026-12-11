@@ -18,11 +18,12 @@ import (
 	h2_write_data from "@std/internal/http/h2.ms",
 	H2ChunkNode, H2SendChunk, NgH2State from "@std/internal/http/h2_ffi.ms",
 	h2_chunk_free from "@std/internal/http/h2_nodes.ms",
+	RtConn,
+	ServeSlots,
 	conn_close,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
 	ms_serve_rt_conn_write_ptr,
-	RtConn, ServeSlots from "@std/internal/http/http.ms",
 	ms_serve_rt_token_park_at from "@std/internal/http/http.ms",
 	CONN_H2_HANDED,
 	CONN_SET_H2_WRITER_PARKED,
@@ -64,7 +65,6 @@ fn write_h2_chunk(rc Ptr[RtConn], c &H2Conn, chunk &H2SendChunk) Bool {
 }
 
 export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
-
 	while true {
 		c := cptr.read()
 		rc := c.rt_conn
@@ -259,8 +259,8 @@ type H2HeadValues {
 
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
-	var box &ServeEx, slots Ptr[ServeSlots], hold staged &HttpHeaders, hold first &Bytes,
-	length UInt?
+	var box &ServeEx, slots Ptr[ServeSlots], hold staged &HttpHeaders,
+	hold first &Bytes, length UInt?
 ) H2HeadValues {
 	allowed := body_allowed(box.status)
 	date_val := if staged.contains("Date") {

@@ -3,8 +3,8 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	text_from_c from "@std/internal/c/text.ms",
-	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
+	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 	TlsCtx from "@std/internal/tls/openssl.ms",
 )
 
@@ -196,7 +196,9 @@ export extern fn ms_serve_slots_free(slots Ptr[ServeSlots]?) Void
 
 // Swaps `val` with the value in cell `idx` of `slots` (SLOT_* in http/serve_types.ms),
 // whose cell holds a value of `val`'s type.
-export extern fn msrt_serve_slot_swap[T](slots Ptr[ServeSlots], idx Int, var val &T) Void
+export extern fn msrt_serve_slot_swap[T](
+	slots Ptr[ServeSlots], idx Int, var val &T
+) Void
 
 export extern fn msstd_serve_copy_bb(src ConstPtr[UInt8], len UInt) BytesBuilder
 

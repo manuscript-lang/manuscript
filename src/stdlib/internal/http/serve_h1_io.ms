@@ -15,12 +15,12 @@ import (
 	h1_write_header_number,
 	h1_write_header_str,
 	h1_write_status_line from "@std/internal/http/h1_resp.ms",
+	ServeSlots,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr,
 	msrt_serve_slot_swap,
-	ServeSlots from "@std/internal/http/http.ms",
 	msstd_serve_rt_conn_unread from "@std/internal/http/http.ms",
 	CONN_UNREAD_LEN,
 	MS_STATUS_OK,
@@ -154,7 +154,9 @@ type H1Poll {
 	data Bytes
 }
 
-fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], has_max Bool, max UInt) H1Poll {
+fn poll_h1_body(
+	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], has_max Bool, max UInt
+) H1Poll {
 	box := box_ptr.read()
 	if has_decoded(box, slots) {
 		return H1Poll(kind: 1, data: pop_decoded(box_ptr, has_max, max))

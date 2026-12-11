@@ -6,7 +6,11 @@ import (
 	Regex from "@std/regex.ms",
 
 	to_csize from "@std/internal/c/int.ms",
-	Pcre2Code, Pcre2General, Pcre2MatchContext, Pcre2MatchData, RegexBox from "@std/internal/regex/pcre2.ms",
+	Pcre2Code,
+	Pcre2General,
+	Pcre2MatchContext,
+	Pcre2MatchData,
+	RegexBox from "@std/internal/regex/pcre2.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
@@ -40,10 +44,16 @@ extern fn msrt_refbox_take_cache(box Ptr[RegexBox]) Ptr[Pcre2MatchData]?
 
 extern fn msrt_refbox_put_cache(box Ptr[RegexBox], value Ptr[Pcre2MatchData]) UInt8
 
-// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`
-extern fn pcre2_pattern_info_8(code ConstPtr[Pcre2Code], what UInt32, where Ptr[Void]) CInt
+extern fn pcre2_pattern_info_8(
+	code ConstPtr[Pcre2Code],
+	what UInt32,
+	// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`
+	where Ptr[Void]
+) CInt
 
-extern fn pcre2_match_data_create_8(ovec UInt32, g Ptr[Pcre2General]) Ptr[Pcre2MatchData]?
+extern fn pcre2_match_data_create_8(
+	ovec UInt32, g Ptr[Pcre2General]
+) Ptr[Pcre2MatchData]?
 
 extern fn pcre2_match_data_free_8(md Ptr[Pcre2MatchData]) Void
 
@@ -211,7 +221,9 @@ fn var Scan.step(re &Regex, data Ptr[Pcre2MatchData], raw &Bytes) CInt {
 	return 0
 }
 
-export fn ms_re_copy_slots(re &Regex, data Ptr[Pcre2MatchData], var slots &List[UInt]) Void {
+export fn ms_re_copy_slots(
+	re &Regex, data Ptr[Pcre2MatchData], var slots &List[UInt]
+) Void {
 	pair_count := ms_re_slots(re)
 	p ConstPtr[Int64] := pcre2_get_ovector_pointer_8(data)
 	ov := p.copy(pair_count * 2)

@@ -9,12 +9,14 @@ import (
 	count_of from "@std/internal/c/int.ms",
 	ldexp, log2 from "@std/internal/c/libm.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	Bignum,
+	BnCtx,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
 	msstd_bn_ctx,
 	msstd_bn_is_no_inverse,
-	Bignum, BnCtx, msstd_bn_must from "@std/internal/runtime/math.ms",
+	msstd_bn_must from "@std/internal/runtime/math.ms",
 )
 
 extern fn BN_new() Ptr[Bignum]?
@@ -37,7 +39,9 @@ extern fn BN_cmp(a, b ConstPtr[Bignum]) CInt
 
 extern fn BN_mod_exp(r Ptr[Bignum], a, p, m ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
 
-extern fn BN_mod_inverse(ret Ptr[Bignum]?, a, n ConstPtr[Bignum], ctx Ptr[BnCtx]) Ptr[Bignum]?
+extern fn BN_mod_inverse(
+	ret Ptr[Bignum]?, a, n ConstPtr[Bignum], ctx Ptr[BnCtx]
+) Ptr[Bignum]?
 
 extern fn BN_lshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
 

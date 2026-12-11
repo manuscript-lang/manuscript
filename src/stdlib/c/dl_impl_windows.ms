@@ -1,8 +1,10 @@
 // ms: allow_effect ffi
 
 // Loading shared libraries on Windows: `LoadLibraryW`, `GetProcAddress`, `FreeLibrary`.
-import CChar, CLastError, ConstPtr, Ptr, c_str, c_wstr, pointer_to from "@std/c.ms"
-import DlHandle, DlSymbol from "@std/c/dl_types.ms"
+import (
+	CChar, CLastError, ConstPtr, Ptr, c_str, c_wstr, pointer_to from "@std/c.ms",
+	DlHandle, DlSymbol from "@std/c/dl_types.ms",
+)
 
 extern fn LoadLibraryW(path ConstPtr[UInt16]) CLastError[Ptr[DlHandle]?]
 
@@ -10,7 +12,9 @@ extern fn GetModuleHandleExW(
 	flags UInt32, name ConstPtr[UInt16]?, out Ptr[Ptr[DlHandle]?]
 ) Int32
 
-extern fn GetProcAddress(handle Ptr[DlHandle], name ConstPtr[CChar]) CLastError[Ptr[DlSymbol]?]
+extern fn GetProcAddress(
+	handle Ptr[DlHandle], name ConstPtr[CChar]
+) CLastError[Ptr[DlSymbol]?]
 
 extern fn FreeLibrary(handle Ptr[DlHandle]) Int32
 

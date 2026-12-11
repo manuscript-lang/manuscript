@@ -145,7 +145,9 @@ export extern fn nghttp2_session_callbacks_set_on_begin_headers_callback(
 export extern fn nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
 	cbs Ptr[NgSessionCallbacks],
 	cb CFn[
-		fn(Ptr[NgSession], UInt8, Int32, ConstPtr[UInt8], CSize, Ptr[NgH2State]) CInt
+		fn(
+			Ptr[NgSession], UInt8, Int32, ConstPtr[UInt8], CSize, Ptr[NgH2State]
+		) CInt
 	],
 ) Void
 
@@ -164,7 +166,9 @@ export extern fn nghttp2_option_new(opt Ptr[Ptr[NgOption]?]) CInt
 
 export extern fn nghttp2_option_del(opt Ptr[NgOption]) Void
 
-export extern fn nghttp2_option_set_no_auto_window_update(opt Ptr[NgOption], val CInt) Void
+export extern fn nghttp2_option_set_no_auto_window_update(
+	opt Ptr[NgOption], val CInt
+) Void
 
 export extern fn nghttp2_session_server_new2(
 	sess Ptr[Ptr[NgSession]?], cbs Ptr[NgSessionCallbacks], user Ptr[NgH2State],
@@ -215,7 +219,9 @@ export extern fn ms_serve_h2_submit_response(
 	nvlen CSize,
 	source_ptr Ptr[NgH2Out]?,
 	read_fn CFn[
-		fn(Ptr[NgSession], Int32, Ptr[UInt8], CSize, Ptr[UInt32], Ptr[NgH2Out]) Int64
+		fn(
+			Ptr[NgSession], Int32, Ptr[UInt8], CSize, Ptr[UInt32], Ptr[NgH2Out]
+		) Int64
 	],
 ) Int32
 

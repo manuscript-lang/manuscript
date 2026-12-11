@@ -11,9 +11,9 @@ import (
 	ec_scalar_tlv,
 	first_element from "@std/internal/crypto/asn1.ms",
 	crypto_d2i_pkcs8, crypto_d2i_pubkey from "@std/internal/crypto/der.ms",
+	Engine, EvpPkey, OsslLibCtx, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	BnCtx from "@std/internal/runtime/math.ms",
-	Engine, EvpPkey, OsslLibCtx, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms",
 )
 
 extern type EvpPkeyCtx
@@ -140,8 +140,10 @@ extern fn PKCS8_pkey_get0(
 ) CInt
 
 extern fn X509_ALGOR_get0(
+	paobj Ptr[ConstPtr[Asn1Object]?],
+	pptype Ptr[CInt],
 	// ms: allow MSL143 an ASN.1 value of the type its tag names; the caller types it
-	paobj Ptr[ConstPtr[Asn1Object]?], pptype Ptr[CInt], ppval Ptr[ConstPtr[Void]?],
+	ppval Ptr[ConstPtr[Void]?],
 	algor ConstPtr[X509Algor]
 ) Void
 
@@ -256,13 +258,25 @@ fn no_key() ParsedKey {
 fn ec_kind(key Ptr[EvpPkey]) Int {
 	name := scratch(32)
 	if EVP_PKEY_get_group_name(key, name.pointer(), 32, null) != 1 { return K_NONE }
-	if memcmp(name.pointer().as_const(), bytes_ptr("prime256v1\u{0000}".view_bytes()), 11) == 0 {
+	if (
+		memcmp(
+			name.pointer().as_const(), bytes_ptr("prime256v1\u{0000}".view_bytes()), 11
+		) == 0
+	) {
 		return K_P256
 	}
-	if memcmp(name.pointer().as_const(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10) == 0 {
+	if (
+		memcmp(
+			name.pointer().as_const(), bytes_ptr("secp384r1\u{0000}".view_bytes()), 10
+		) == 0
+	) {
 		return K_P384
 	}
-	if memcmp(name.pointer().as_const(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10) == 0 {
+	if (
+		memcmp(
+			name.pointer().as_const(), bytes_ptr("secp521r1\u{0000}".view_bytes()), 10
+		) == 0
+	) {
 		return K_P521
 	}
 
@@ -529,6 +543,7 @@ fn pkcs8_parts(info Ptr[Pkcs8PrivKeyInfo]) Pkcs8Parts? {
 	}
 
 	var param_type CInt = 0
+
 	// ms: allow MSL143 an ASN.1 value of the type its tag names; the caller types it
 	var param ConstPtr[Void]? = null
 	alg_nn := alg

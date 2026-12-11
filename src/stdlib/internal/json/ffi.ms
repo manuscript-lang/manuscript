@@ -84,47 +84,86 @@ export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
 
 export extern fn msstd_jr_parse_object(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], idx UInt, is_str CInt, s String, slot Ptr[Void]
+	table ConstPtr[Void],
+	idx UInt,
+	is_str CInt,
+	s String,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void]
 ) CInt
 
 export extern fn msstd_jr_run_default(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], mem_idx UInt, slot Ptr[Void], base ConstPtr[Void]
+	table ConstPtr[Void],
+	mem_idx UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void],
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	base ConstPtr[Void]
 ) CInt
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_jr_drop_slot(table ConstPtr[Void], idx UInt, slot Ptr[Void]) Void
 
 export extern fn msstd_jr_list_op(
+	op CInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	op CInt, slot Ptr[Void], table ConstPtr[Void], elem_idx, count UInt,
+	slot Ptr[Void],
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	table ConstPtr[Void],
+	elem_idx,
+	count UInt,
 	elem_size_out Ptr[UInt]
 ) Void
 
 export extern fn msstd_jr_map_op(
+	op CInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	op CInt, slot Ptr[Void], table ConstPtr[Void], k_idx, v_idx, count UInt, a,
+	slot Ptr[Void],
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	table ConstPtr[Void],
+	k_idx,
+	v_idx,
+	count UInt,
+	a,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	b Ptr[Void]?
 ) CInt
 
 export extern fn msstd_jr_ctor_prim(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	ctor ConstPtr[Void], kind Int, b UInt8, s String, out Ptr[Void]
+	ctor ConstPtr[Void],
+	kind Int,
+	b UInt8,
+	s String,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	out Ptr[Void]
 ) Void
 
 export extern fn msstd_jr_tree_arr_op(
+	op CInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	op CInt, list_slot Ptr[Void]?, arg ConstPtr[Void]?, a, b UInt, out Ptr[Void]?
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	list_slot Ptr[Void]?,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	arg ConstPtr[Void]?,
+	a,
+	b UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	out Ptr[Void]?
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 ) Ptr[Void]?
 
 export extern fn msstd_jr_tree_map_op(
+	op CInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	op CInt, map_slot Ptr[Void]?, desc ConstPtr[Void], key String, count UInt,
+	map_slot Ptr[Void]?,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	desc ConstPtr[Void],
+	key String,
+	count UInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	arg Ptr[Void]?
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 ) Ptr[Void]?
 
 // The address `off` bytes past `base`.

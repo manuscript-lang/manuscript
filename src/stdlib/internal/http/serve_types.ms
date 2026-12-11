@@ -9,6 +9,8 @@ import (
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http/h2_ffi.ms",
+	RtConn,
+	ServeSlots,
 	conn_admit,
 	conn_shutdown_write,
 	ms_serve_int_to_ptr,
@@ -21,7 +23,6 @@ import (
 	ms_serve_slots_new,
 	ms_token_free,
 	ms_token_post,
-	RtConn, ServeSlots from "@std/internal/http/http.ms",
 	msrt_serve_slot_swap from "@std/internal/http/http.ms",
 	timed_out from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
@@ -173,7 +174,9 @@ export fn slot_clone_headers(slots Ptr[ServeSlots], idx Int) HttpHeaders {
 	return copy
 }
 
-export fn swap_dec(var box &ServeEx, slots Ptr[ServeSlots], var dec &H1BodyDecoder) Void {
+export fn swap_dec(
+	var box &ServeEx, slots Ptr[ServeSlots], var dec &H1BodyDecoder
+) Void {
 	box.dec_mode = dec.mode
 	box.dec_state = dec.state
 	box.dec_remaining = dec.remaining

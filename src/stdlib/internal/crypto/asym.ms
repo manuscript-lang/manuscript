@@ -20,9 +20,9 @@ import (
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto/key.ms",
+	Engine, EvpPkey, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 	PAD_NONE, SignSpec, digest_sign, digest_verify from "@std/internal/crypto/sign.ms",
 	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
-	EvpPkey, Engine, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 )
 
 extern type EvpPkeyCtx

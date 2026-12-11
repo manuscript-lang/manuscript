@@ -7,12 +7,12 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
+	RtConn,
 	conn_idle_list,
 	conn_idle_unlist,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
-	RtConn from "@std/internal/http/http.ms",
 	msrt_serve_slot_swap from "@std/internal/http/http.ms",
 	try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	H1Limits, try_h1_unread from "@std/internal/http/serve_h1_req.ms",

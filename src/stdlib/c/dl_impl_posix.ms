@@ -3,8 +3,10 @@
 // Loading shared libraries on Linux and macOS: `dlopen`, `dlsym`, `dlclose` and
 // `dlerror`. The Manuscript link step adds glibc's libdl; a `--static` musl program
 // cannot load libraries and gets the loader's error.
-import CChar, ConstPtr, Ptr, c_str from "@std/c.ms"
-import DlHandle, DlSymbol from "@std/c/dl_types.ms"
+import (
+	CChar, ConstPtr, Ptr, c_str from "@std/c.ms",
+	DlHandle, DlSymbol from "@std/c/dl_types.ms",
+)
 
 extern fn dlopen(path ConstPtr[CChar]?, flags Int32) Ptr[DlHandle]?
 

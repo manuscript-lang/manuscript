@@ -1,4 +1,5 @@
-// OpenSSL objects shared by the crypto modules. Each is opaque: Manuscript only passes it back to OpenSSL.
+// OpenSSL objects shared by the crypto modules. Each is opaque: Manuscript only passes
+// it back to OpenSSL.
 
 // An ENGINE: always null, as OpenSSL 3 selects providers instead.
 export extern type Engine

@@ -9,8 +9,8 @@ import (
 	crypto_failed,
 	free_opt,
 	to_cint_count from "@std/internal/crypto/crypto.ms",
-	auth_failed, invalid_input from "@std/internal/runtime/errors.ms",
 	Engine from "@std/internal/crypto/ossl.ms",
+	auth_failed, invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 extern type EvpCipher

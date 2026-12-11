@@ -42,12 +42,19 @@ export extern fn msstd_sh_read_bytes(value ConstPtr[Void]) Bytes
 
 export extern fn msstd_sh_text_at(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], idx UInt, value ConstPtr[Void]
+	table ConstPtr[Void],
+	idx UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	value ConstPtr[Void]
 ) String
 
 export extern fn msstd_sh_object_text(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], idx UInt, value ConstPtr[Void], found Ptr[CInt]
+	table ConstPtr[Void],
+	idx UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	value ConstPtr[Void],
+	found Ptr[CInt]
 ) String
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -134,8 +141,11 @@ export fn sh_str_at(table ConstPtr[Void], name_off UInt) String {
 
 export fn sh_resolve(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], idx UInt, slot ConstPtr[Void]
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	table ConstPtr[Void],
+	idx UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot ConstPtr[Void]
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 ) ConstPtr[Void] {
 	flags := (sh_u32(sh_shape_ptr(table, idx), 0) >>> 8) & 255
 	if (flags & 1) != 0 { return sh_cptr(slot, 0) }
@@ -184,8 +194,12 @@ export fn align_up(n, a UInt) UInt {
 
 export fn sh_map_view(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], idx UInt, val ConstPtr[Void], var out4 &List[UInt]
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	table ConstPtr[Void],
+	idx UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	val ConstPtr[Void],
+	var out4 &List[UInt]
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 ) ConstPtr[Void]? {
 	sp := sh_shape_ptr(table, idx)
 	kind := (sh_u32(sp, 0) & 255).to_int() or 0

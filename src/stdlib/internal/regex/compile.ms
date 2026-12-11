@@ -7,12 +7,15 @@ import (
 
 	to_csize from "@std/internal/c/int.ms",
 	c_u32 from "@std/internal/regex/engine.ms",
+	Pcre2Code,
+	Pcre2CompileContext,
+	Pcre2General,
+	Pcre2MatchContext from "@std/internal/regex/pcre2.ms",
 	column_of,
 	duplicate_name,
 	screen_pattern,
 	unclosed_class,
 	unclosed_group from "@std/internal/regex/screen.ms",
-	Pcre2Code, Pcre2CompileContext, Pcre2General, Pcre2MatchContext from "@std/internal/regex/pcre2.ms",
 )
 
 RE_PATTERN_MAX UInt := 1048576
@@ -45,8 +48,12 @@ extern fn pcre2_compile_8(
 
 extern fn pcre2_code_free_8(code Ptr[Pcre2Code]) Void
 
-// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`
-extern fn pcre2_pattern_info_8(code ConstPtr[Pcre2Code], what UInt32, where Ptr[Void]) CInt
+extern fn pcre2_pattern_info_8(
+	code ConstPtr[Pcre2Code],
+	what UInt32,
+	// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`
+	where Ptr[Void]
+) CInt
 
 extern fn pcre2_match_context_create_8(g Ptr[Pcre2General]) Ptr[Pcre2MatchContext]?
 

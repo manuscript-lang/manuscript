@@ -40,7 +40,8 @@ DEF_MEM_LEVEL := 8
 Z_DEFAULT_STRATEGY := 0
 WS_DEFLATE_LEVEL := 1
 
-// zlib's private `internal_state`, its allocator hooks and the user data they take: always null here.
+// zlib's private `internal_state`, its allocator hooks and the user data they take:
+// always null here.
 extern type ZState
 
 extern type ZAllocFn

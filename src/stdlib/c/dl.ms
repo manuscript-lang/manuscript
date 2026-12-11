@@ -6,8 +6,8 @@
 // is.
 import (
 	CFn, Ptr from "@std/c.ms",
-	DlHandle from "@std/c/dl_types.ms",
 	sys_close, sys_open, sys_symbol from "@std/c/dl_impl.ms",
+	DlHandle from "@std/c/dl_types.ms",
 )
 
 // A loaded shared library. Single-owner and non-`Clonable`: closing it unloads the

@@ -10,7 +10,7 @@ import (
 	memory_prefix, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
 	EvpMd from "@std/internal/crypto/crypto.ms",
-	EvpPkey, Engine from "@std/internal/crypto/ossl.ms",
+	Engine, EvpPkey from "@std/internal/crypto/ossl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 

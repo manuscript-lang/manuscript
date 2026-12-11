@@ -90,8 +90,17 @@ extern fn msstd_json_write_register(cb CFn[fn(ConstPtr[Void]) UInt8]) Void
 
 extern fn msstd_sh_json_hook(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], idx UInt, slot ConstPtr[Void], limit, width, base_depth UInt,
-	html_safe UInt8, rc_out Ptr[CInt], status_out, lost_out Ptr[UInt8]
+	table ConstPtr[Void],
+	idx UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot ConstPtr[Void],
+	limit,
+	width,
+	base_depth UInt,
+	html_safe UInt8,
+	rc_out Ptr[CInt],
+	status_out,
+	lost_out Ptr[UInt8]
 ) String
 
 // The address `off` bytes past `base`.
@@ -109,7 +118,11 @@ export fn member_offset(raw UInt32) Int {
 
 fn is_plain_alt(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], kind Int, first, count UInt, var mem_buf &List[UInt32]
+	table ConstPtr[Void],
+	kind Int,
+	first,
+	count UInt,
+	var mem_buf &List[UInt32]
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
 
@@ -127,7 +140,10 @@ fn is_plain_alt(
 
 fn is_keyable(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], key_idx UInt, var sh_buf, mem_buf &List[UInt32]
+	table ConstPtr[Void],
+	key_idx UInt,
+	var sh_buf,
+	mem_buf &List[UInt32]
 ) Bool {
 	sh_shape(table, key_idx, sh_buf)
 
@@ -336,8 +352,11 @@ fn step_json_hook(var e &Encoder) Int {
 // One case of a tree-shaped alternative (JSON null, bool, number, string, array,
 // object, or another nested value).
 fn step_tree_payload(
+	var e &Encoder,
+	case_num,
+	payload_shape UInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	var e &Encoder, case_num, payload_shape UInt, payload ConstPtr[Void]
+	payload ConstPtr[Void]
 ) Int {
 	if case_num == 1 {
 		w_put(e.w, if sh_read_u8(payload) != 0 { "true" } else { "false" })
@@ -530,8 +549,12 @@ fn emit_element(var e &Encoder, shape UInt, slot ConstPtr[Void], depth Int) Void
 
 // An object member: a value without a JSON form drops the whole member.
 fn emit_member(
+	var e &Encoder,
+	key &String,
+	shape UInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	var e &Encoder, key &String, shape UInt, slot ConstPtr[Void], depth Int
+	slot ConstPtr[Void],
+	depth Int
 ) Void {
 	w_key(e.w, key)
 	if encode_value(e, shape, slot, depth) == NO_FORM { w_undo(e.w) }

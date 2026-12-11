@@ -4,7 +4,6 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CLong, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
-	Bio, EvpPkey, OpensslStack, Ssl, SslCipher, SslCtx, SslMethod, TlsCtx, X509, X509Store from "@std/internal/tls/openssl.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
@@ -14,6 +13,16 @@ import (
 	signed from "@std/internal/runtime/count.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
+	Bio,
+	EvpPkey,
+	OpensslStack,
+	Ssl,
+	SslCipher,
+	SslCtx,
+	SslMethod,
+	TlsCtx,
+	X509,
+	X509Store from "@std/internal/tls/openssl.ms",
 )
 
 SSL_VERIFY_PEER := 0x01

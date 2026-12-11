@@ -15,6 +15,8 @@ import (
 	H1_DEC_DONE,
 	h1_body_feed,
 	h1_body_is_done from "@std/internal/http/h1_body.ms",
+	RtConn,
+	ServeSlots,
 	conn_shutdown_write,
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
@@ -22,7 +24,6 @@ import (
 	ms_serve_rt_conn_write_ptr,
 	msrt_serve_slot_swap,
 	msstd_serve_rt_conn_take_hijacked,
-	RtConn, ServeSlots from "@std/internal/http/http.ms",
 	msstd_serve_rt_conn_unread from "@std/internal/http/http.ms",
 	flush_h1_first, try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	CONN_IS_CLOSING,
@@ -149,7 +150,9 @@ fn finish_started(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) 
 }
 
 // The handler failed or ran out of time: answer with an error when nothing was sent.
-fn finish_failed(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots], timed Bool) Bool {
+fn finish_failed(
+	ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots], timed Bool
+) Bool {
 	box := ex_ptr.read()
 
 	if box.response_started != 0 {
@@ -242,7 +245,9 @@ fn finish_upgrade(conn Ptr[RtConn], hijacked Bool) Void {
 }
 
 // Finishes a request that neither upgraded nor was rejected.
-fn finish_h1_ordinary(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots], failure Int) Bool {
+fn finish_h1_ordinary(
+	ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots], failure Int
+) Bool {
 	fast := ex_ptr.read()
 	late := fast.deadline_ns >= 0 and serve_deadline_after(0) > fast.deadline_ns
 	if failure != 0 or late {

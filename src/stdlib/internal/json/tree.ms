@@ -171,8 +171,13 @@ fn tree_finish(d &JsonDoc, env &TreeEnv, var frames &List[TreeFrame]) Bool {
 }
 
 export fn build_tree(
+	d &JsonDoc,
+	root_id UInt,
+	desc,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	d &JsonDoc, root_id UInt, desc, ctor ConstPtr[Void], out Ptr[Void]
+	ctor ConstPtr[Void],
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	out Ptr[Void]
 ) Bool {
 	env := TreeEnv(desc: desc, ctor: ctor, elem_size: jr_desc_size(desc))
 	root_nd := d.nodes[root_id]

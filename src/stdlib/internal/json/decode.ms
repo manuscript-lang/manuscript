@@ -155,7 +155,11 @@ fn misfit(var dc &Dec, sp &Shape, id UInt) Bool {
 
 fn find_member(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void], first, cnt UInt, name &String, var mem_buf &List[UInt32]
+	table ConstPtr[Void],
+	first,
+	cnt UInt,
+	name &String,
+	var mem_buf &List[UInt32]
 ) UInt? {
 	var i UInt = 0
 
@@ -454,8 +458,12 @@ fn decode_container(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) 
 }
 
 fn decode_heap_optional(
+	var dc &Dec,
+	sp &Shape,
+	id UInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int
+	slot Ptr[Void],
+	depth Int
 ) Bool {
 	blk := jr_alloc(load_shape(dc, sp.elem).size)
 
