@@ -45,6 +45,7 @@ import (
 	fs_pool_admit,
 	fs_pool_release,
 	fs_read_link,
+	io_read,
 	msstd_fs_append_file,
 	msstd_fs_exists,
 	msstd_fs_file_clone,
@@ -57,7 +58,6 @@ import (
 	msstd_fs_watch_next,
 	msstd_fs_write_file,
 	msstd_io_close,
-	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs/fs.ms",
 	fs_access,
 	fs_chmod,
@@ -264,7 +264,7 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
 fn FileHandle.read(max_bytes UInt?) Bytes?! {
-	return msstd_io_read(self.native, max_bytes)
+	return io_read(self.native, max_bytes)
 }
 
 // Writes all of `data` (text as UTF-8) at the current position; errors can leave a

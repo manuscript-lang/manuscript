@@ -19,10 +19,10 @@ import (
 	serve_addr_to_int from "@std/internal/http/serve_types.ms",
 	NativeHandle,
 	msstd_net_connection_is_closed,
-	msstd_net_connection_read,
 	msstd_net_connection_write_bytes,
 	msstd_net_handle_alias,
-	msstd_net_handle_close from "@std/internal/net/net.ms",
+	msstd_net_handle_close,
+	net_connection_read from "@std/internal/net/net.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -373,7 +373,7 @@ fn truncated() Error {
 // Reads more bytes into the decoder, or fails the session.
 fn read_more(native &NativeWebSocket, var decoder &WsDecoder) Void! {
 	body := decoder.in_message()
-	got := msstd_net_connection_read(native.conn, null, null)
+	got := net_connection_read(native.conn, null, null)
 
 	if got.is_error() {
 		cause := got.err()

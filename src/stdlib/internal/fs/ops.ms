@@ -10,10 +10,10 @@ import (
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
+	file_pread,
 	fs_canonicalize,
 	fs_file_name,
 	msstd_fs_file_op,
-	msstd_fs_file_pread,
 	msstd_fs_file_pwrite,
 	msstd_fs_file_stat_raw,
 	msstd_fs_open,
@@ -596,7 +596,7 @@ export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes!
 		if limit < want { want = limit }
 	}
 
-	return msstd_fs_file_pread(file, offset, want, true)
+	return file_pread(file, offset, want, true)
 }
 
 export fn fs_file_write_at(file &NativeFile, offset UInt, data &Bytes) Void! {
@@ -622,7 +622,7 @@ fn read_each(file &NativeFile, sizes &List[UInt], offset UInt?) List[Bytes]! {
 
 	for sz in sizes {
 		at := cur or 0
-		part := msstd_fs_file_pread(file, at, sz, cur != null)?
+		part := file_pread(file, at, sz, cur != null)?
 		if cur != null { cur = at + part.length() }
 		out.append(part)
 	}
@@ -637,7 +637,7 @@ export fn fs_file_read_vectors(
 	bad := vectors_invalid(sizes)
 
 	if bad or sizes.is_empty() {
-		void msstd_fs_file_pread(file, 0, 0, false)?
+		void file_pread(file, 0, 0, false)?
 		if bad { return error(invalid_input()) }
 
 		return ok([])

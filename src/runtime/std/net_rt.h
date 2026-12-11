@@ -105,6 +105,8 @@ int ms_net_core_leave(MsNetCore *core, int status);
 bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out);
 void ms_net_core_rouse_reader(MsNetCore *core);
 uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsErr *err);
+uint8_t ms_net_read_into(const MsObj *handle, uint8_t has_timeout, int64_t timeout_ns, uint8_t *dst, uint64_t cap,
+                         uint64_t *got, MsErr *err);
 uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsBytes *out, MsErr *err);
 uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *data, uint8_t has_to, int64_t to, MsErr *err);
 uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsErr *err);

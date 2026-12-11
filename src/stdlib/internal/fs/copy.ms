@@ -7,10 +7,10 @@ import (
 	NativeFile,
 	fs_canonicalize,
 	fs_read_link,
+	io_read,
 	msstd_fs_file_clone_into,
 	msstd_fs_set_times,
 	msstd_io_close,
-	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs/fs.ms",
 	fs_chmod,
 	fs_create_directory,
@@ -217,7 +217,7 @@ fn var Copier.copy_stream(output, input &NativeFile) Void! {
 	while true {
 		room := self.bytes
 		want := if room < COPY_CHUNK_BYTES { room + 1 } else { COPY_CHUNK_BYTES }
-		chunk := msstd_io_read(input, want)?
+		chunk := io_read(input, want)?
 		if chunk == null { break }
 
 		if chunk.length() > room {

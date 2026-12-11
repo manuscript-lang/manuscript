@@ -659,6 +659,23 @@ uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_
   return MS_STATUS_OK;
 }
 
+/* A `len`-byte list whose contents are unspecified until a plain C function fills them in place (`list_ptr`); the
+ * caller keeps only the bytes C wrote (`truncate`) before the list is read. */
+void msrt_bytes_buffer(int64_t len, MsList *out) {
+  if (len <= 0) {
+    *out = empty_list;
+    return;
+  }
+  const size_t sz = (size_t)len;
+  *out = (MsList){.ptr = ms_alloc(sz), .len = sz, .cap = sz};
+}
+
+/* The list's buffer as `Bytes`, without a copy: the two share one layout. */
+void msrt_list_into_bytes(MsList *list, MsBytes *out) {
+  *out = *list;
+  *list = empty_list;
+}
+
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
   if (len <= 0 || src == NULL) {
     *out = empty_list;

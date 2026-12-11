@@ -1,10 +1,11 @@
 import (
 	Bytes from "@std/bytes.ms",
-	CInt, Ptr, c_memory from "@std/c.ms",
+	CInt, Ptr, c_memory, list_ptr from "@std/c.ms",
 	Cidr, IpAddress from "@std/net/ip.ms",
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
+	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
 )
 
@@ -72,9 +73,29 @@ export fn net_connection_peer_address(handle &NativeHandle) String {
 	)
 }
 
-export extern fn msstd_net_connection_read(
-	handle NativeHandle, max_bytes UInt?, timeout Duration?
-) Bytes?!
+// Reads at most `cap` bytes into `dst`; `null` is the end of the stream. A plain C ABI
+// call: Manuscript allocates the buffer and builds the `Bytes`.
+extern fn ms_net_read_into(
+	handle NativeHandle, timeout Duration?, dst Ptr[UInt8], cap UInt
+) UInt?!
+
+// The next chunk of at most `max_bytes` (64 KiB when not given), or null at the end of
+// the stream.
+// ms: allow_effect ffi
+export fn net_connection_read(
+	handle &NativeHandle, max_bytes UInt?, timeout Duration?
+) Bytes?! {
+	cap := max_bytes or READ_CHUNK
+	var buf = msrt_bytes_buffer(if cap < READ_CHUNK { cap } else { READ_CHUNK })
+	room := buf.length()
+	got := ms_net_read_into(handle, timeout, list_ptr(buf), room)?
+	if got == null { return ok(null) }
+
+	buf.truncate(got)
+	return ok(msrt_list_into_bytes(buf))
+}
+
+READ_CHUNK UInt := 65536
 
 export extern fn msstd_net_connection_shutdown_write(handle NativeHandle) Void!
 
