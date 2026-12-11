@@ -360,6 +360,9 @@ void ms_http_mutex_free(MsHttpMutex *m) {
   }
 }
 
+void ms_ws_lock(MsHttpMutex *m) { uv_mutex_lock(&m->mutex); }
+void ms_ws_unlock(MsHttpMutex *m) { uv_mutex_unlock(&m->mutex); }
+
 struct MsNetFilter {
   atomic_uint references;
   struct MsNetFilter *parent;

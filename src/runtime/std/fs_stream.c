@@ -1,6 +1,6 @@
 /* @std/fs file handles and @std/io descriptor streams on libuv. */
 #define _POSIX_C_SOURCE 200809L
-#include "abi/buf.h"
+#include "abi/abi.h"
 #include "runtime/std/c_text.h"
 #include "runtime/std/fs_shared.h"
 

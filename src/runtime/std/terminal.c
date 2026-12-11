@@ -7,7 +7,7 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <uv.h>
-#include "abi/buf.h"
+#include "abi/abi.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/desc.h"

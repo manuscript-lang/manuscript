@@ -10,7 +10,7 @@
 #else
 #include <net/if.h>
 #endif
-#include "abi/rows.h"
+#include "abi/abi.h"
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
@@ -120,6 +120,17 @@ uint8_t ms_fail_finish_with(uint8_t st, MsString *text, MsErr *err) {
   return ms_fail_finish(&f, err);
 }
 
+uint8_t ms_fail_status_finish(uint8_t status, MsErr *err) {
+  MsFail f = ms_fail_new();
+  ms_fail_status(&f, status);
+  return ms_fail_finish(&f, err);
+}
+uint8_t ms_fail_uv_finish(int rc, const char *operation, MsSpan name, MsErr *err) {
+  MsFail f = ms_fail_new();
+  if (rc != 0) ms_fail_uv(&f, rc, operation, name);
+  return ms_fail_finish(&f, err);
+}
+
 /* ---- system, environment, and signal natives ---- */
 enum { MAX_SIG = 64, STAMP_SEQUENCE_BITS = 12, SEED_MASK = 0x7ff };
 typedef struct {
@@ -139,16 +150,8 @@ static bool text_ok(const char *t) {
   return ms_utf8_is_valid(s.ptr, s.len);
 }
 static MsString text_str(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }
-static uint8_t ret_status(uint8_t st, MsErr *err) {
-  MsFail f = ms_fail_new();
-  ms_fail_status(&f, st);
-  return ms_fail_finish(&f, err);
-}
-static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsErr *err) {
-  MsFail f = ms_fail_new();
-  if (rc != 0) ms_fail_uv(&f, rc, op, name);
-  return ms_fail_finish(&f, err);
-}
+static uint8_t ret_status(uint8_t st, MsErr *err) { return ms_fail_status_finish(st, err); }
+static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsErr *err) { return ms_fail_uv_finish(rc, op, name, err); }
 
 int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
   const int64_t fresh = (int64_t)((uint64_t)millis << STAMP_SEQUENCE_BITS) | (seed & SEED_MASK);
@@ -159,7 +162,7 @@ int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
       !atomic_compare_exchange_weak_explicit(&last_stamp, &last, next, memory_order_relaxed, memory_order_relaxed));
   return next;
 }
-uint8_t msstd_uv_fail(int64_t rc, const MsString *op, const MsString *name, MsErr *err) {
+uint8_t ms_host_fail(int64_t rc, const MsString *op, const MsString *name, MsErr *err) {
   MsFail f = ms_fail_new();
   if (rc != 0) {
     const MsSpan os = ms_string_span(op);

@@ -1,6 +1,6 @@
 /* @std/fs natives on libuv: path operations and whole-file reads and writes, run on the blocking pool. */
 #define _POSIX_C_SOURCE 200809L
-#include "abi/buf.h"
+#include "abi/abi.h"
 #include "runtime/std/fs_shared.h"
 
 void ms_fs_job_free(FsJob *j) {

@@ -2,7 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
+	CChar, CInt, CSize, ConstPtr, Ptr, c_str, pointer_to from "@std/c.ms",
 	CommandOutput,
 	CpuUsage,
 	ProcessInfo,
@@ -18,11 +18,10 @@ import (
 	sys_identity,
 	sys_set_groups,
 	sys_set_identity from "@std/internal/process/sys.ms",
-	decode_utf8_or_enotsup,
+	ms_host_error_is,
+	ms_host_fail,
 	msstd_system_info,
-	msstd_system_os,
-	msstd_uv_fail,
-	msstd_uv_is_err from "@std/internal/process/system.ms",
+	msstd_system_os from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -32,19 +31,19 @@ export extern type NativeSubprocess
 // The runtime handle behind a signal watcher.
 export extern type NativeSignals
 
-extern fn uv_os_getpriority(pid CInt, priority Ptr[CInt]) CInt
+extern fn ms_host_priority(pid Int) Int!
 
-extern fn uv_os_setpriority(pid, priority CInt) CInt
+extern fn ms_host_set_priority(pid, priority Int) Void!
 
-extern fn uv_get_process_title(buf Ptr[UInt8], size CSize) CInt
+extern fn ms_host_title() String!
 
-extern fn uv_set_process_title(title ConstPtr[CChar]) CInt
+extern fn ms_host_set_title(title String) Void!
 
-extern fn uv_exepath(buf Ptr[UInt8], size Ptr[CSize]) CInt
+extern fn ms_host_executable() String!
 
-extern fn uv_os_getpid() CInt
+extern fn ms_host_pid() Int
 
-extern fn uv_os_getppid() CInt
+extern fn ms_host_ppid() Int
 
 extern fn ms_sys_process_user_groups(
 	name ConstPtr[CChar], out Ptr[Ptr[UInt]?], count Ptr[CSize]
@@ -254,7 +253,7 @@ export fn msstd_process_cpu_usage() CpuUsage! {
 fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op &String) List[UInt]! {
 	if rc != 0 {
 		if raw != null { ms_free(raw) }
-		msstd_uv_fail(rc.to_int(), op, "")?
+		ms_host_fail(rc.to_int(), op, "")?
 	}
 
 	if raw != null {
@@ -280,7 +279,7 @@ fn msstd_process_user_groups(username &String) List[UInt]! {
 		cname.pointer(), pointer_to(raw), pointer_to(count)
 	)
 
-	if msstd_uv_is_err(rc, "ENOENT") {
+	if ms_host_error_is(rc.to_int(), "ENOENT") {
 		p := raw
 		if p != null { ms_free(p) }
 		return error(Error(f"user: unknown user {username}"))
@@ -331,21 +330,11 @@ export fn msstd_process_set_identity(kind Int, id UInt) Void! {
 
 export fn msstd_process_set_title(title &String) Void! {
 	if has_nul(title) or title.contains("\n") { return einval() }
-
-	ctitle := c_str(title)?
-	return msstd_uv_fail(
-		uv_set_process_title(ctitle.pointer()).to_int(), "set title", ""
-	)
+	return ms_host_set_title(title)
 }
 
 export fn msstd_process_title() String! {
-	buf := c_memory[UInt8](4096)?
-	rc := uv_get_process_title(buf.pointer(), 4096)
-	msstd_uv_fail(rc.to_int(), "title", "")?
-
-	raw := buf.to_bytes()
-	end := raw.index_of_byte(0) or raw.length()
-	return decode_utf8_or_enotsup(raw.slice(0, end)?)
+	return ms_host_title()
 }
 
 export extern fn msstd_process_watch_signals(
@@ -358,20 +347,14 @@ export extern fn msstd_process_signal_close(signals NativeSignals) Void
 
 export fn msstd_system_get_priority(pid Int) Int! {
 	if pid < 0 or pid > 2147483647 { return einval() }
-
-	var prio CInt = 0
-	rc := uv_os_getpriority(pid.to_int32() or 0, pointer_to(prio))
-	msstd_uv_fail(rc.to_int(), "getpriority", "")?
-	return ok(prio.to_int())
+	return ms_host_priority(pid)
 }
 
 export fn msstd_system_set_priority(pid, priority Int) Void! {
 	if pid < 0 or pid > 2147483647 or priority < -20 or priority > 19 {
 		return einval()
 	}
-
-	rc := uv_os_setpriority(pid.to_int32() or 0, priority.to_int32() or 0)
-	return msstd_uv_fail(rc.to_int(), "setpriority", "")
+	return ms_host_set_priority(pid, priority)
 }
 
 export fn msstd_process_replace(
@@ -390,40 +373,13 @@ export fn msstd_process_replace(
 	)
 }
 
-// Whether `uv_exepath` filled a buffer of `cap` bytes, as opposed to needing a bigger
-// one.
-fn exe_path_complete(rc CInt, sz CSize, cap UInt) Bool {
-	if msstd_uv_is_err(rc, "ENOBUFS") { return false }
-	return not (rc == 0 and sz >= cap - 1)
-}
-
-// The path of the running executable.
-fn executable_path() String! {
-	var cap UInt = 1024
-	var sz CSize = 0
-	var buf = c_memory[UInt8](cap)?
-	var rc CInt = 0
-
-	while true {
-		sz = cap
-		rc = uv_exepath(buf.pointer(), pointer_to(sz))
-		if exe_path_complete(rc, sz, cap) { break }
-
-		cap *= 2
-		buf = c_memory[UInt8](cap)?
-	}
-
-	msstd_uv_fail(rc.to_int(), "executable", "")?
-	return decode_utf8_or_enotsup(buf.to_bytes().slice(0, sz)?)
-}
-
 export fn msstd_process_info() ProcessInfo! {
-	exe := executable_path()?
+	exe := ms_host_executable()?
 	sys := msstd_system_info()
 	return ok(ProcessInfo(
-		pid: uv_os_getpid().to_int(), parent_pid: uv_os_getppid().to_int(),
-		executable: exe, arguments: msrt_argv(), os: sys.os.clone(),
-		architecture: sys.architecture, uid: sys_identity(0), gid: sys_identity(1),
-		effective_uid: sys_identity(2), effective_gid: sys_identity(3)
+		pid: ms_host_pid(), parent_pid: ms_host_ppid(), executable: exe,
+		arguments: msrt_argv(), os: sys.os.clone(), architecture: sys.architecture,
+		uid: sys_identity(0), gid: sys_identity(1), effective_uid: sys_identity(2),
+		effective_gid: sys_identity(3)
 	))
 }

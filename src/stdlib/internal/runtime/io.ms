@@ -4,10 +4,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt from "@std/c.ms",
 
-	RawBuf, msrt_bytes_adopt from "@std/internal/c/bytes.ms",
+	RawBuf from "@std/internal/abi.ms",
+	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	msstd_process_environment_is_set,
 	msstd_process_environment_map from "@std/internal/process/env.ms",
-	msstd_system_os, msstd_uv_fail from "@std/internal/process/system.ms",
+	ms_host_fail, msstd_system_os from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -25,18 +26,11 @@ export type NativeTerminalSize {
 	columns, rows UInt
 }
 
-extern fn uv_guess_handle(fd CInt) CInt
-
-// `uv_handle_type` of a terminal in libuv's stable public enumeration.
-UV_TTY CInt := 14
-
 // Which of standard input, output and error are terminals: bit 0, 1 and 2.
+extern fn ms_host_tty_bits() Int
+
 fn msstd_terminal_tty_bits() Int {
-	var bits = 0
-	if uv_guess_handle(0) == UV_TTY { bits |= 1 }
-	if uv_guess_handle(1) == UV_TTY { bits |= 2 }
-	if uv_guess_handle(2) == UV_TTY { bits |= 4 }
-	return bits
+	return ms_host_tty_bits()
 }
 
 extern fn ms_stdout_flush() Void
@@ -52,7 +46,7 @@ export fn msstd_io_redirect_null(which Int) Void! {
 
 	code := ms_sys_fs_redirect_null(which.to_int32() or 0)
 	if code != 0 {
-		msstd_uv_fail(code.to_int(), "redirect", "standard stream")?
+		ms_host_fail(code.to_int(), "redirect", "standard stream")?
 	}
 }
 
