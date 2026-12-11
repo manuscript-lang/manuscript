@@ -16,6 +16,7 @@
 #include "base/ostext.h"
 #include "base/path.h"
 #include "base/strbuild.h"
+#include "abi/rows.h"
 #include "base/string.h"
 #include "base/utf8.h"
 #include "runtime/core/isolate.h"
@@ -31,11 +32,7 @@ typedef struct MsFsStatRaw {
       b_sec, b_ns, created_present;
 } MsFsStatRaw;
 _Static_assert(sizeof(MsFsStatRaw) == 152, "NativeStat layout");
-typedef struct MsFsDirEntry {
-  MsBytes name;
-  int64_t kind;
-} MsFsDirEntry;
-_Static_assert(sizeof(MsFsDirEntry) == 32, "NativeDirEntry layout");
+
 typedef struct MsFsTimestamp {
   int64_t seconds, nanos;
 } MsFsTimestamp;

@@ -5,6 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <uv.h>
+#ifdef _WIN32
+#include <iphlpapi.h>
+#else
+#include <net/if.h>
+#endif
+#include "abi/rows.h"
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
@@ -210,6 +216,91 @@ uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
                        p.gid == (unsigned long)-1 ? -1 : (int64_t)p.gid, text_str(p.homedir), text_str(sh)};
   uv_os_free_passwd(&p);
   return ret_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
+}
+uint8_t msstd_system_cpus(MsBytes *out, MsErr *err) {
+  uv_cpu_info_t *cpus = NULL;
+  int n = 0;
+  const int rc = uv_cpu_info(&cpus, &n);
+  if (rc < 0) return ret_uv(rc, "cpus", no_span(), err);
+  for (int i = 0; i < n; i++)
+    if (!text_ok(cpus[i].model)) {
+      uv_free_cpu_info(cpus, n);
+      return ret_status(MS_STATUS_UNSUPPORTED, err);
+    }
+  *out = (MsBytes){0};
+  ms_list_reserve(out, sizeof(MsCpuRow), (size_t)n);
+  for (int i = 0; i < n; i++) {
+    MsCpuRow r = {text_str(cpus[i].model),         cpus[i].speed,
+                  (int64_t)cpus[i].cpu_times.user, (int64_t)cpus[i].cpu_times.nice,
+                  (int64_t)cpus[i].cpu_times.sys,  (int64_t)cpus[i].cpu_times.idle,
+                  (int64_t)cpus[i].cpu_times.irq};
+    ms_list_push(out, sizeof r, &r);
+  }
+  uv_free_cpu_info(cpus, n);
+  return ret_status(MS_STATUS_OK, err);
+}
+static bool ip_str(const uv_interface_address_t *it, bool mask, char *b, size_t n) {
+  const struct sockaddr *sa = mask ? (const struct sockaddr *)&it->netmask : (const struct sockaddr *)&it->address;
+  return sa->sa_family == AF_INET6 ? uv_ip6_name(mask ? &it->netmask.netmask6 : &it->address.address6, b, n) == 0
+                                   : uv_ip4_name(mask ? &it->netmask.netmask4 : &it->address.address4, b, n) == 0;
+}
+uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsErr *err) {
+  uv_interface_address_t *items = NULL;
+  int count = 0;
+  const int rc = uv_interface_addresses(&items, &count);
+  if (rc < 0) return ret_uv(rc, "interfaces", no_span(), err);
+  *out = (MsBytes){0};
+  const size_t n = (size_t)count;
+  ms_list_reserve(out, sizeof(MsIfRow), n);
+  bool ok = true;
+  for (size_t i = 0; i < n && ok; i++) {
+    char addr[64], mask[64], mac[18] = {0};
+    if (!ip_str(&items[i], false, addr, sizeof addr) || !ip_str(&items[i], true, mask, sizeof mask) ||
+        !text_ok(items[i].name)) {
+      ok = false;
+      break;
+    }
+    const uint8_t *m = (const uint8_t *)items[i].phys_addr;
+    if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5])
+      snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+    const uint32_t idx = if_nametoindex(items[i].name);
+    MsIfRow r = {text_str(items[i].name),
+                 text_str(addr),
+                 text_str(mask),
+                 ((const struct sockaddr *)&items[i].address)->sa_family == AF_INET6 ? 1 : 0,
+                 text_str(mac),
+                 items[i].is_internal != 0,
+                 idx != 0 ? (int64_t)idx : (int64_t)i + 1};
+    ms_list_push(out, sizeof r, &r);
+  }
+  uv_free_interface_addresses(items, count);
+  if (!ok) {
+    MsIfRow *rows = (MsIfRow *)(void *)out->ptr;
+    for (size_t i = 0; i < out->len; i++) {
+      ms_string_release(&rows[i].name);
+      ms_string_release(&rows[i].address);
+      ms_string_release(&rows[i].netmask);
+      ms_string_release(&rows[i].mac);
+    }
+    ms_free(out->ptr);
+    *out = (MsBytes){0};
+    return ret_status(MS_STATUS_UNSUPPORTED, err);
+  }
+  return ret_status(MS_STATUS_OK, err);
+}
+uint8_t msstd_process_environment_map(MsMap *out, MsErr *err) {
+  *out = (MsMap){0};
+  uv_env_item_t *items = NULL;
+  int n = 0;
+  const int rc = uv_os_environ(&items, &n);
+  if (rc != 0) return ret_uv(rc, "environ", no_span(), err);
+  for (int i = 0; i < n; i++)
+    if (text_ok(items[i].name) && text_ok(items[i].value)) {
+      MsString k = text_str(items[i].name), v = text_str(items[i].value);
+      ms_map_insert(out, &ms_desc_string, &ms_desc_string, (uint8_t *)&k, (uint8_t *)&v);
+    }
+  uv_os_free_environ(items, n);
+  return ret_status(MS_STATUS_OK, err);
 }
 static bool raise_self(int64_t pid, int sig) {
   if (!ms_sys_signal_self_by_raise() || pid != (int64_t)uv_os_getpid() || (sig != 2 && sig != 15)) return false;

@@ -10,9 +10,7 @@ import (
 	ConstPtr,
 	Ptr,
 	c_memory,
-	const_pointer_to,
 	pointer_to from "@std/c.ms",
-	IpFamily from "@std/net/ip.ms",
 	CpuInfo,
 	MemoryUsage,
 	NetworkInterface,
@@ -34,38 +32,15 @@ export type MetricsSnapshot {
 
 extern fn msstd_sys_platform_bits() Int
 
-extern fn uv_cpu_info(infos Ptr[Ptr[UvCpu]?], count Ptr[CInt]) CInt
+extern type UvCpuInfo
 
-extern fn uv_free_cpu_info(infos Ptr[UvCpu], count CInt) Void
+extern fn uv_cpu_info(infos Ptr[Ptr[UvCpuInfo]?], count Ptr[CInt]) CInt
+
+extern fn uv_free_cpu_info(infos Ptr[UvCpuInfo], count CInt) Void
 
 extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
-// The six bytes of a hardware address.
-extern type UvMac {
-	b0, b1, b2, b3, b4, b5 UInt8
-}
-
-// The 28 bytes of a `sockaddr_in6`, the largest member of libuv's address union.
-extern type UvSockAddr {
-	w0, w1, w2, w3, w4, w5, w6 UInt32
-}
-
-// libuv's `uv_interface_address_t`; each address union is the 28 bytes of a
-// `sockaddr_in6`.
-extern type UvIface {
-	name ConstPtr[CChar]?
-	phys_addr UvMac
-	is_internal CInt
-	address, netmask UvSockAddr
-}
-
-extern fn uv_interface_addresses(items Ptr[Ptr[UvIface]?], count Ptr[CInt]) CInt
-
-extern fn uv_free_interface_addresses(items Ptr[UvIface], count CInt) Void
-
-extern fn uv_ip_name(sa ConstPtr[UvSockAddr], dst Ptr[UInt8], size CSize) CInt
-
-extern fn if_nametoindex(name ConstPtr[CChar]) CUInt
+extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
 
 extern fn uv_err_name(err CInt) ConstPtr[CChar]
 
@@ -132,46 +107,7 @@ export type UserRow {
 
 export extern fn msstd_system_user_info() UserRow!
 
-// libuv's `uv_cpu_info_t`: the model text, the speed in MHz, and the times in ms.
-extern type UvCpuTimes {
-	user, nice, sys, idle, irq UInt64
-}
-
-extern type UvCpu {
-	model ConstPtr[CChar]?
-	speed CInt
-	times UvCpuTimes
-}
-
-// The host's logical CPUs, one `CpuInfo` each.
-export fn msstd_system_cpus() List[CpuInfo]! {
-	var infos Ptr[UvCpu]? = null
-	var count CInt = 0
-	rc := uv_cpu_info(pointer_to(infos), pointer_to(count))
-	if rc < 0 { msstd_uv_fail(rc.to_int(), "cpus", "")? }
-
-	found := infos
-	if found == null { return ok([]) }
-
-	rows := found.as_const().copy(count.to_int().to_uint64() or 0)
-	uv_free_cpu_info(found, count)
-
-	var out = List[CpuInfo]()
-
-	for row in rows {
-		model := row.model
-		if model == null { return error(Error("unsupported", kind: "ENOTSUP")) }
-
-		out.append(CpuInfo(
-			model: model.decode_utf8() or "",
-			speed_mhz: row.speed.to_int().to_uint64() or 0, user: row.times.user,
-			nice: row.times.nice, system: row.times.sys, idle: row.times.idle,
-			irq: row.times.irq
-		))
-	}
-
-	return ok(out)
-}
+export extern fn msstd_system_cpus() List[CpuInfo]!
 
 export fn msstd_uv_is_err(rc CInt, name &String) Bool {
 	return (uv_err_name(rc).decode_utf8() or "") == name
@@ -229,84 +165,8 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 	))
 }
 
-// The text of one address of a `uv_interface_address_t`, or null where libuv cannot
-// name it.
-fn ip_text(sa &UvSockAddr) String? {
-	buf := c_memory[UInt8](64).get()
-	if uv_ip_name(const_pointer_to(sa), buf.pointer(), 64) != 0 { return null }
-
-	field := buf.to_bytes().slice(0, 64)
-	if field.is_error() { return null }
-
-	return until_nul(field.get()).get_or(Bytes()).decode_utf8()
-}
-
-// "aa:bb:cc:dd:ee:ff", or "" for an all-zero address.
-fn mac_text(mac &UvMac) String {
-	var bytes List[UInt8] = [mac.b0, mac.b1, mac.b2, mac.b3, mac.b4, mac.b5]
-	if bytes.all(fn(b UInt8) Bool => b == 0) { return "" }
-
-	return bytes.map(fn(b UInt8) String => b.to_hex().pad_start(2, "0")).join(":")
-}
-
-// One `NetworkInterface` from libuv's row `index` (1-based, the scope id when the host
-// has no interface index), or null where libuv cannot name the interface or an address.
-fn interface_row(row &UvIface, index UInt) NetworkInterface? {
-	name_ptr := row.name
-	if name_ptr == null { return null }
-
-	name := name_ptr.decode_utf8()
-	address := ip_text(row.address)
-	netmask := ip_text(row.netmask)
-	if name == null or address == null or netmask == null { return null }
-
-	scope := if_nametoindex(name_ptr).to_uint64()
-	v6 := address.contains(":")
-	return NetworkInterface(
-		name: name,
-		address: address,
-		netmask: netmask,
-		family: if v6 { IpFamily.IPv6 } else { IpFamily.IPv4 },
-		mac: mac_text(row.phys_addr),
-		internal: row.is_internal != 0,
-		scope_id: if scope != 0 {
-			scope
-		} else {
-			index
-		}
-	)
-}
-
-// The interface addresses in the host's order, one `NetworkInterface` per address.
-fn interface_rows() List[NetworkInterface]! {
-	var items Ptr[UvIface]? = null
-	var count CInt = 0
-	rc := uv_interface_addresses(pointer_to(items), pointer_to(count))
-	if rc < 0 { msstd_uv_fail(rc.to_int(), "interfaces", "")? }
-
-	found := items
-	if found == null { return ok([]) }
-
-	rows := found.as_const().copy(count.to_int().to_uint64() or 0)
-	uv_free_interface_addresses(found, count)
-
-	var out = List[NetworkInterface]()
-	var index UInt = 0
-
-	for row in rows {
-		index += 1
-
-		item := interface_row(row, index)
-		if item == null { return error(Error("unsupported", kind: "ENOTSUP")) }
-
-		out.append(item)
-	}
-
-	return ok(out)
-}
-
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
-	var items = interface_rows()?
+	var items = msstd_system_network_interfaces_raw()?
 	var i UInt = 1
 
 	while i < items.length() {
@@ -325,7 +185,7 @@ export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 
 // The number of logical processors libuv lists, or 1 when it cannot list them.
 fn cpu_count() UInt {
-	var infos Ptr[UvCpu]? = null
+	var infos Ptr[UvCpuInfo]? = null
 	var count CInt = 0
 	if uv_cpu_info(pointer_to(infos), pointer_to(count)) < 0 { return 1 }
 

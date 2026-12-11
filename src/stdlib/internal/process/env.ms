@@ -55,42 +55,7 @@ export fn msrt_argv() List[String] {
 	return arguments_from(0)
 }
 
-// libuv's `uv_env_item_t`.
-extern type UvEnvItem {
-	name, value ConstPtr[CChar]?
-}
-
-extern fn uv_os_environ(items Ptr[Ptr[UvEnvItem]?], count Ptr[CInt]) CInt
-
-extern fn uv_os_free_environ(items Ptr[UvEnvItem], count CInt) Void
-
-// The environment as a map; entries whose name or value is not UTF-8 are left out.
-// ms: allow_effect ffi
-export fn msstd_process_environment_map() Map[String, String]! {
-	var items Ptr[UvEnvItem]? = null
-	var count CInt = 0
-	rc := uv_os_environ(pointer_to(items), pointer_to(count))
-	if rc != 0 { msstd_uv_fail(rc.to_int(), "environ", "")? }
-
-	found := items
-	var out = Map[String, String]()
-	if found == null { return ok(out) }
-
-	rows := found.as_const().copy(count.to_int().to_uint64() or 0)
-
-	for row in rows {
-		name := row.name
-		value := row.value
-		if name == null or value == null { continue }
-
-		n := name.decode_utf8()
-		v := value.decode_utf8()
-		if n != null and v != null { out.add(n, v) }
-	}
-
-	uv_os_free_environ(found, count)
-	return ok(out)
-}
+export extern fn msstd_process_environment_map() Map[String, String]!
 
 export fn msstd_process_change_directory(path &String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {

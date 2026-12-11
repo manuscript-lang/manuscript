@@ -2,7 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	ConstPtr, Ptr, list_ptr from "@std/c.ms",
+	Ptr, list_ptr from "@std/c.ms",
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
@@ -205,45 +205,7 @@ export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) NativeStat!
 
 export extern fn msstd_fs_exists(path String, follow Bool) Int!
 
-// `MsFsDirEntry`: the name (a `Bytes`, adopted below) and the kind.
-extern type DirEntry {
-	name_ptr ConstPtr[UInt8]?
-	name_len, name_cap UInt64
-	kind Int64
-}
-
-// What `ms_fs_scandir` fills: the entries and how many.
-extern type DirList {
-	items Ptr[DirEntry]?
-	count UInt64
-}
-
-extern fn ms_fs_scandir(path Bytes) DirList!
-
-extern fn ms_fs_dir_free(items Ptr[DirEntry]) Void
-
-// The entries of directory `path`, each a name and a kind (0 unknown, 2 directory, 3
-// link).
-// ms: allow_effect ffi
-export fn msstd_fs_scandir_typed(path &Bytes) List[NativeDirEntry]! {
-	dir := ms_fs_scandir(path)?
-	items := dir.items
-	if items == null { return ok([]) }
-
-	var out = List[NativeDirEntry]()
-
-	for entry in items.as_const().copy(dir.count) {
-		var name = Bytes()
-		text := entry.name_ptr
-		if text != null {
-			name = msrt_bytes_adopt(text.address(), entry.name_len, entry.name_cap)
-		}
-		out.append(NativeDirEntry(name: name, kind: entry.kind))
-	}
-
-	ms_fs_dir_free(items)
-	return ok(out)
-}
+export extern fn msstd_fs_scandir_typed(path Bytes) List[NativeDirEntry]!
 
 export extern fn msstd_fs_path_op(
 	op Int, path, other Bytes, a, b Int, follow Bool

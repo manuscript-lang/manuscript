@@ -258,19 +258,12 @@ uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsEr
                             (int64_t)j.fs_stat.f_ffree};
   return ms_fs_finish(&j, j.path, err);
 }
-/* The entries of a directory: an array of `MsFsDirEntry` whose names Manuscript adopts (mirrored by `DirEntry` in
- * internal/fs/fs.ms); `ms_fs_dir_free` releases the array itself. */
-typedef struct {
-  MsFsDirEntry *items;
-  uint64_t count;
-} MsFsDirList;
-uint8_t ms_fs_scandir(const MsBytes *path, MsFsDirList *out, MsErr *err) {
+uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = J_SCANDIR;
   ms_fs_run(&j, ms_fs_path_job);
-  *out = (MsFsDirList){0};
   if (!ms_fail_failed(&j.fail)) {
-    *out = (MsFsDirList){.items = (MsFsDirEntry *)(void *)j.list.ptr, .count = j.list.len};
+    *out = j.list;
     j.list = (MsList){0};
   }
   MsFsDirEntry *items = (MsFsDirEntry *)(void *)j.list.ptr;
@@ -278,7 +271,6 @@ uint8_t ms_fs_scandir(const MsBytes *path, MsFsDirList *out, MsErr *err) {
   ms_list_free(&j.list);
   return ms_fs_finish(&j, j.path, err);
 }
-void ms_fs_dir_free(MsFsDirEntry *items) { ms_free(items); }
 uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, int64_t a, int64_t b, uint8_t follow,
                          MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
