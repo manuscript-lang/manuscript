@@ -135,6 +135,11 @@ elseif(APPLE)
   set(ms_malloc_lib ms_malloc)
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32)
+  ms_executable(malloc_unit runtime/sys SOURCES malloc_unit.c LINK ms_malloc ms_base)
+  add_test(NAME runtime_malloc COMMAND malloc_unit)
+endif()
+
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ${ms_malloc_lib} ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
