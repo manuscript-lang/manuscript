@@ -70,6 +70,7 @@ import (
 	tls_info_of,
 	tls_listen,
 	tls_start from "@std/internal/net/tls.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, ws_dial from "@std/internal/ws/open.ms",
 )
 
@@ -124,7 +125,7 @@ fn ConnectionInfo.tls_info() TlsInfo! {
 	info := self.tls
 	if info != null { return ok(info.clone()) }
 
-	return error(Error("invalid input", kind: "EINVAL"))
+	return error(invalid_input())
 }
 
 /*
@@ -181,7 +182,7 @@ export fn start_tls(
 	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
 ) Connection! {
 	if options.server_name.is_empty() {
-		return error(Error("invalid input", kind: "EINVAL"))
+		return error(invalid_input())
 	}
 
 	upgraded := tls_start(plain.native, options, timeout)?
@@ -394,7 +395,7 @@ fn Network.connect(
 
 	if options != null {
 		if options.server_name.is_empty() {
-			return error(Error("invalid input", kind: "EINVAL"))
+			return error(invalid_input())
 		}
 		return ok(connection(tls_connect(self.native, address, options, timeout)?))
 	}

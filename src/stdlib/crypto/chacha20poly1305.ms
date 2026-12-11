@@ -196,7 +196,7 @@ fn var Poly.tag(key &Bytes) Bytes {
 	var out = BytesBuilder()
 	for word in [f0, f1, f2, f3] {
 		for offset in 0..WORD_BYTES {
-			out.append(((word >>> byte_shift(offset)) & 255).to_uint8() or 0)
+			out.append(((word >>> byte_shift(offset)) & 255).to_uint8_wrapping())
 		}
 	}
 	return out.build()
@@ -212,7 +212,7 @@ fn pad16(var out &BytesBuilder, length UInt) Void {
 
 fn put_le64(var out &BytesBuilder, value UInt) Void {
 	for offset in 0..LENGTH_BYTES {
-		out.append(((value >>> byte_shift(offset)) & 255).to_uint8() or 0)
+		out.append(((value >>> byte_shift(offset)) & 255).to_uint8_wrapping())
 	}
 }
 
@@ -345,7 +345,7 @@ fn block(key &Bytes, counter UInt, nonce &Bytes) Bytes {
 	var out = BytesBuilder()
 	for word in words {
 		for offset in 0..WORD_BYTES {
-			out.append(((word >>> byte_shift(offset)) & 255).to_uint8() or 0)
+			out.append(((word >>> byte_shift(offset)) & 255).to_uint8_wrapping())
 		}
 	}
 	return out.build()

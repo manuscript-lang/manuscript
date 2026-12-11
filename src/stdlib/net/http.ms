@@ -28,7 +28,7 @@ import (
 	serve_exchange_send_headers,
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
 	within from "@std/internal/runtime/count.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
+	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws/open.ms",
 	WsExchangeRef,
 	ws_guard_close_now,
@@ -664,7 +664,7 @@ export fn read_body(var exchange &HttpExchange, limit UInt? = null) Bytes! {
 fn read_rest(var exchange &HttpExchange, head Bytes, limit UInt?) Bytes! {
 	var total = head.length()
 	if not within(total, limit) {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	second := exchange.read()?
@@ -673,7 +673,7 @@ fn read_rest(var exchange &HttpExchange, head Bytes, limit UInt?) Bytes! {
 	if next != null {
 		total += next.length()
 		if not within(total, limit) {
-			return error(Error("limit exceeded", kind: "EOVERFLOW"))
+			return error(limit_exceeded())
 		}
 
 		return read_more(exchange, [head, next], total, limit)
@@ -695,7 +695,7 @@ fn read_more(
 		if bytes != null {
 			size += bytes.length()
 			if not within(size, limit) {
-				return error(Error("limit exceeded", kind: "EOVERFLOW"))
+				return error(limit_exceeded())
 			}
 
 			parts.append(bytes)

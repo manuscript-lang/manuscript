@@ -12,7 +12,8 @@ import (
 	wrapping_multiply from "@std/math/bits.ms",
 	secure_int from "@std/random.ms",
 
-	zlib_adler32, zlib_crc32 from "@std/internal/archive/checksum.ms",
+	ms_zlib_adler32 as zlib_adler32,
+	ms_zlib_crc32 as zlib_crc32 from "@std/internal/abi/crypto.ms",
 	signed from "@std/internal/runtime/count.ms",
 )
 

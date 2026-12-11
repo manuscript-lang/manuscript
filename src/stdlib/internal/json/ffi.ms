@@ -127,7 +127,7 @@ export fn jr_write_u64(slot Ptr[Void], v UInt64) Void {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn jr_write_int(slot Ptr[Void], sz UInt, v Int) Void {
 	if sz == 1 {
-		var n = (v & 255).to_uint8() or 0
+		var n = v.to_uint8_wrapping()
 		void memcpy(slot, const_pointer_to(n), 1)
 	} else if sz == 2 {
 		var n = (v & 65535).to_uint16() or 0
@@ -145,7 +145,7 @@ export fn jr_write_alt_tag(base Ptr[Void], flags Int, extra UInt, tag UInt32) Vo
 	dst := sh_at(base.as_const(), extra)
 
 	if (flags & SH_FLAG_BYTE_TAG) != 0 {
-		jr_write_u8(dst, (tag.to_int() & 255).to_uint8() or 0)
+		jr_write_u8(dst, tag.to_int().to_uint8_wrapping())
 	} else {
 		jr_write_i64(dst, tag.to_int())
 	}

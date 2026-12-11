@@ -15,7 +15,7 @@ import (
 )
 
 /*
-Tests Unicode scalar values (integers), using the Unicode data of the pinned Rust toolchain;
+Tests Unicode scalar values (integers), using the Unicode data tables compiled into the standard library;
 the `is_ascii_*`, `is_digit` and `is_hex_digit` checks match ASCII only.
 Every predicate returns false for negative values, surrogates and values above U+10FFFF.
 Example: `is_alphabetic("é".scalar_at(0))` is true; no case mapping or normalization is applied.

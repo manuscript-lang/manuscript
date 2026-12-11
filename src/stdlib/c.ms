@@ -130,7 +130,7 @@ fn ConstPtr[CChar].to_bytes() Bytes {
 		b := const_ptr_at(self, i).read()
 		if b == 0 { break }
 
-		out.append(((b.to_int() + 256) % 256).to_uint8() or 0)
+		out.append(((b.to_int() + 256) % 256).to_uint8_wrapping())
 		i += 1
 	}
 

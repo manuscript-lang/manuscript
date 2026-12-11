@@ -468,8 +468,8 @@ export fn zip_read(file &ZipFile, data &Bytes) Bytes! {
 // ---- writing ----
 
 fn put16(var out &BytesBuilder, v UInt) Void {
-	out.append((v & 255).to_uint8() or 0)
-	out.append(((v >> 8) & 255).to_uint8() or 0)
+	out.append(v.to_uint8_wrapping())
+	out.append((v >> 8).to_uint8_wrapping())
 }
 
 fn put32(var out &BytesBuilder, v UInt) Void {
