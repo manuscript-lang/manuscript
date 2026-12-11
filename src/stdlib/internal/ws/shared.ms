@@ -10,6 +10,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
 	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
+	msrt_shield_enter, msrt_shield_exit from "@std/internal/http/http.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -35,10 +36,6 @@ extern fn ms_http_mutex_free(mutex Ptr[WsMutex]) Void
 export extern fn ms_ws_lock(mutex Ptr[WsMutex]) Void
 
 export extern fn ms_ws_unlock(mutex Ptr[WsMutex]) Void
-
-extern fn msrt_shield_enter() Void
-
-extern fn msrt_shield_exit() Void
 
 export extern type WsQueueNode {
 	buf Ptr[UInt8]?

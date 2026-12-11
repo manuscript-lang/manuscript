@@ -257,13 +257,6 @@ export fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String 
 	return ""
 }
 
-export fn in_string_list(list &List[String], value &String) Bool {
-	for item in list {
-		if item == value { return true }
-	}
-	return false
-}
-
 fn http_scheme(scheme &Bytes) Bool {
 	return header_eq_ci(scheme, "http") or header_eq_ci(scheme, "https")
 }
@@ -277,7 +270,7 @@ fn origin_matches(origin &Bytes, host &String, tls Bool, allowed &List[String]) 
 
 	authority := origin.view(sep + 3, origin.length())
 	if authority.is_empty() or not valid_authority(authority) { return false }
-	if in_string_list(allowed, origin.decode_utf8() or "") { return true }
+	if allowed.contains(origin.decode_utf8() or "") { return true }
 	if not allowed.is_empty() { return false }
 
 	expected_scheme := if tls { "https" } else { "http" }

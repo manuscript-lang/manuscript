@@ -62,7 +62,6 @@ import (
 	oe_top_atom,
 	oe_truncate,
 	top_atom from "@std/internal/html/parser.ms",
-	atom_in,
 	element_in_scope,
 	generate_implied_end_tags,
 	pop_until from "@std/internal/html/stack.ms",
@@ -130,10 +129,10 @@ fn select_start(var p &Parser) Bool {
 	}
 
 	if a == A_SELECT { return select_close(p) }
-	if atom_in(SELECT_CONTROLS, a) { return select_form_control(p) }
-	if atom_in(SCRIPT_TAGS, a) { return in_head_im(p) }
+	if SELECT_CONTROLS.contains(a) { return select_form_control(p) }
+	if SCRIPT_TAGS.contains(a) { return in_head_im(p) }
 
-	if atom_in(SELECT_RAW, a) { next_is_not_raw_text(p) }
+	if SELECT_RAW.contains(a) { next_is_not_raw_text(p) }
 	return true
 }
 
@@ -208,7 +207,7 @@ fn select_table_part(var p &Parser) Bool {
 
 export fn in_select_in_table_im(var p &Parser) Bool {
 	is_tag := p.tok_ty == T_START or p.tok_ty == T_END
-	if is_tag and atom_in(SELECT_TABLE_PARTS, p.tok_atom) {
+	if is_tag and SELECT_TABLE_PARTS.contains(p.tok_atom) {
 		return select_table_part(p)
 	}
 
@@ -217,7 +216,7 @@ export fn in_select_in_table_im(var p &Parser) Bool {
 
 // The mode a template switches to for the first start tag in it.
 fn template_mode(a Int) Int {
-	if atom_in(TEMPLATE_TABLE_TAGS, a) { return IM_IN_TABLE }
+	if TEMPLATE_TABLE_TAGS.contains(a) { return IM_IN_TABLE }
 	if a == A_COL { return IM_IN_COLUMN_GROUP }
 	if a == A_TR { return IM_IN_TABLE_BODY }
 	if a == A_TD or a == A_TH { return IM_IN_ROW }
@@ -228,7 +227,7 @@ fn template_mode(a Int) Int {
 // A start tag in a template.
 fn template_start(var p &Parser) Bool {
 	a := p.tok_atom
-	if atom_in(TEMPLATE_HEAD_TAGS, a) { return in_head_im(p) }
+	if TEMPLATE_HEAD_TAGS.contains(a) { return in_head_im(p) }
 
 	set_template_top(p, template_mode(a))
 	return false

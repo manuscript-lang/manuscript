@@ -3,7 +3,7 @@
 import (
 	CInt, ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 
-	X509Store from "@std/internal/tls/openssl.ms",
+	X509Store from "@std/internal/c/openssl.ms",
 )
 
 extern fn X509_STORE_load_store(xs Ptr[X509Store], store ConstPtr[UInt8]) CInt

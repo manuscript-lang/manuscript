@@ -484,7 +484,7 @@ fn List[T Hashable & Clonable].counts() Map[T, UInt] {
 // Reports whether any element equals `value`, using the element type's `Equal`
 // implementation. An empty list returns false.
 fn List[T Equal].contains(value &T) Bool {
-	return self.any(x => x.equals(value))
+	return self.index_of(value) != null
 }
 
 // Returns the zero-based index of the first element equal to `value`, or `null`.

@@ -20,7 +20,6 @@ import (
 	jr_zero,
 	msstd_json_read_ready,
 	msstd_json_read_register,
-	msstd_sh_read_str,
 	msstd_sh_set_err,
 	sh_cptr,
 	sh_i64,
@@ -29,6 +28,7 @@ import (
 	sh_root,
 	sh_shape from "@std/internal/json/ffi.ms",
 	format_mismatch from "@std/internal/json/mismatch.ms",
+	msstd_sh_read_str from "@std/internal/json/shape.ms",
 	build_tree from "@std/internal/json/tree.ms",
 )
 

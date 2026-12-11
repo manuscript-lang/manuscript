@@ -9,34 +9,23 @@ import (
 
 	memory_prefix, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
-	EvpMd from "@std/internal/crypto/crypto.ms",
-	Engine, EvpPkey from "@std/internal/crypto/ossl.ms",
+	EVP_MD_CTX_free,
+	EVP_MD_CTX_new,
+	EVP_PKEY_CTX_set_rsa_mgf1_md,
+	EVP_PKEY_CTX_set_rsa_padding,
+	EVP_PKEY_ED25519,
+	EVP_PKEY_free,
+	EVP_PKEY_get_raw_public_key,
+	EVP_PKEY_get_size,
+	EVP_PKEY_new_raw_private_key,
+	EVP_PKEY_new_raw_public_key,
+	Engine,
+	EvpMd,
+	EvpMdCtx,
+	EvpPkey,
+	EvpPkeyCtx from "@std/internal/c/openssl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
-
-extern type EvpMdCtx
-
-extern type EvpPkeyCtx
-
-extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
-
-extern fn EVP_MD_CTX_free(ctx Ptr[EvpMdCtx]?) Void
-
-extern fn EVP_PKEY_new_raw_private_key(
-	key_type CInt, impl Ptr[Engine]?, priv ConstPtr[UInt8], len CSize
-) Ptr[EvpPkey]?
-
-extern fn EVP_PKEY_new_raw_public_key(
-	key_type CInt, impl Ptr[Engine]?, pub ConstPtr[UInt8], len CSize
-) Ptr[EvpPkey]?
-
-extern fn EVP_PKEY_get_raw_public_key(
-	pkey Ptr[EvpPkey], pub Ptr[UInt8], len Ptr[CSize]
-) CInt
-
-extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
-
-extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
 extern fn EVP_DigestSignInit(
 	ctx Ptr[EvpMdCtx], pctx Ptr[Ptr[EvpPkeyCtx]?]?, md Ptr[EvpMd]?, impl Ptr[Engine]?,
@@ -58,11 +47,7 @@ extern fn EVP_DigestVerify(
 	tbslen CSize
 ) CInt
 
-extern fn EVP_PKEY_CTX_set_rsa_padding(ctx Ptr[EvpPkeyCtx], pad CInt) CInt
-
 extern fn EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx Ptr[EvpPkeyCtx], saltlen CInt) CInt
-
-extern fn EVP_PKEY_CTX_set_rsa_mgf1_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
 
 // How a signature is made: `md` hashes the message (null for Ed25519), and `pad` is
 // the RSA padding (`PAD_NONE` for other keys).
@@ -137,8 +122,6 @@ fn configure(pctx Ptr[EvpPkeyCtx]?, spec &SignSpec) Bool {
 		and EVP_PKEY_CTX_set_rsa_mgf1_md(pctx, md) == 1
 	)
 }
-
-EVP_PKEY_ED25519 := 1087
 
 export fn crypto_sign(seed, data &Bytes) Bytes! {
 	if seed.length() != 32 { return error(invalid_input()) }

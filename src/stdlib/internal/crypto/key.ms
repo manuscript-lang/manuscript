@@ -7,63 +7,56 @@ import (
 	msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
 	memcmp, memcpy, ms_alloc, ms_free from "@std/internal/c/memory.ms",
+	Asn1Object,
+	CRYPTO_free,
+	EVP_PKEY_CTX_free,
+	EVP_PKEY_CTX_new,
+	EVP_PKEY_CTX_new_from_name,
+	EVP_PKEY_ED25519,
+	EVP_PKEY_free,
+	EVP_PKEY_new_raw_private_key,
+	EVP_PKEY_new_raw_public_key,
+	EvpPkey,
+	EvpPkeyCtx,
+	NID_P256,
+	NID_P384,
+	NID_P521,
+	NID_UNDEF,
+	OPENSSL_cleanse,
+	OSSL_PARAM_BLD_free,
+	OSSL_PARAM_BLD_new,
+	OSSL_PARAM_BLD_push_utf8_string,
+	OSSL_PARAM_BLD_to_param,
+	OSSL_PARAM_free,
+	OsslParam,
+	OsslParamBld,
+	PKCS8_PRIV_KEY_INFO_free,
+	Pkcs8PrivKeyInfo,
+	i2d_PUBKEY from "@std/internal/c/openssl.ms",
 	bytes_match_25519_pkcs8,
 	bytes_match_25519_spki,
 	ec_scalar_tlv,
 	first_element from "@std/internal/crypto/asn1.ms",
 	crypto_d2i_pkcs8, crypto_d2i_pubkey from "@std/internal/crypto/der.ms",
-	Engine, EvpPkey, OsslLibCtx, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
-	BnCtx from "@std/internal/runtime/math.ms",
+	Bignum, BnCtx from "@std/internal/runtime/math.ms",
 )
-
-extern type EvpPkeyCtx
 
 extern type EcGroup
 
 extern type EcPoint
 
-extern type Bignum
-
-extern type OsslParamBld
-
-extern type OsslParam
-
-extern type Asn1Object
-
 extern type X509Algor
-
-extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
-
-extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
 extern fn CRYPTO_clear_free(
 	ptr Ptr[UInt8]?, num CSize, file ConstPtr[UInt8]?, line CInt
 ) Void
-
-extern fn EVP_PKEY_new_raw_private_key(
-	key_type CInt, impl Ptr[Engine]?, priv ConstPtr[UInt8], len CSize
-) Ptr[EvpPkey]?
-
-extern fn EVP_PKEY_new_raw_public_key(
-	key_type CInt, impl Ptr[Engine]?, point_ptr ConstPtr[UInt8], len CSize
-) Ptr[EvpPkey]?
-
-extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
 extern fn EVP_PKEY_get_base_id(pkey Ptr[EvpPkey]) CInt
 
 extern fn EVP_PKEY_get_group_name(
 	pkey Ptr[EvpPkey], name Ptr[UInt8], name_sz CSize, gname_len Ptr[CSize]?
 ) CInt
-
-extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Engine]?) Ptr[EvpPkeyCtx]?
-
-extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?
-) Ptr[EvpPkeyCtx]?
-
-extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
 
 extern fn EVP_PKEY_fromdata_init(ctx Ptr[EvpPkeyCtx]) CInt
 
@@ -73,15 +66,7 @@ extern fn EVP_PKEY_fromdata(
 
 extern fn EVP_PKEY_check(ctx Ptr[EvpPkeyCtx]) CInt
 
-extern fn EVP_PKEY_public_check(ctx Ptr[EvpPkeyCtx]) CInt
-
 extern fn EVP_PKEY_private_check(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn OSSL_PARAM_BLD_new() Ptr[OsslParamBld]?
-
-extern fn OSSL_PARAM_BLD_push_utf8_string(
-	bld Ptr[OsslParamBld], key, buf ConstPtr[UInt8], bsize CSize
-) CInt
 
 extern fn OSSL_PARAM_BLD_push_BN(
 	bld Ptr[OsslParamBld], key ConstPtr[UInt8], bn ConstPtr[Bignum]
@@ -90,12 +75,6 @@ extern fn OSSL_PARAM_BLD_push_BN(
 extern fn OSSL_PARAM_BLD_push_octet_string(
 	bld Ptr[OsslParamBld], key, buf ConstPtr[UInt8], bsize CSize
 ) CInt
-
-extern fn OSSL_PARAM_BLD_to_param(bld Ptr[OsslParamBld]) Ptr[OsslParam]?
-
-extern fn OSSL_PARAM_BLD_free(bld Ptr[OsslParamBld]?) Void
-
-extern fn OSSL_PARAM_free(params Ptr[OsslParam]?) Void
 
 extern fn EC_GROUP_new_by_curve_name(nid CInt) Ptr[EcGroup]?
 
@@ -121,8 +100,6 @@ extern fn BN_clear_free(a Ptr[Bignum]?) Void
 
 extern fn i2d_PKCS8_PRIV_KEY_INFO(a Ptr[Pkcs8PrivKeyInfo], pp Ptr[Ptr[UInt8]?]) CInt
 
-extern fn PKCS8_PRIV_KEY_INFO_free(a Ptr[Pkcs8PrivKeyInfo]?) Void
-
 extern fn EVP_PKEY2PKCS8(pkey Ptr[EvpPkey]) Ptr[Pkcs8PrivKeyInfo]?
 
 extern fn EVP_PKCS82PKEY(p8 Ptr[Pkcs8PrivKeyInfo]) Ptr[EvpPkey]?
@@ -142,8 +119,6 @@ extern fn X509_ALGOR_get0(
 
 extern fn OBJ_obj2nid(o ConstPtr[Asn1Object]?) CInt
 
-extern fn i2d_PUBKEY(a Ptr[EvpPkey], pp Ptr[Ptr[UInt8]?]) CInt
-
 export K_NONE := 0
 export K_P256 := 1
 export K_P384 := 2
@@ -154,12 +129,7 @@ export K_RSA := 6
 EVP_PKEY_RSA := 6
 EVP_PKEY_EC := 408
 EVP_PKEY_X25519 := 1034
-EVP_PKEY_ED25519 := 1087
 EVP_PKEY_KEYPAIR := 135
-NID_UNDEF := 0
-NID_P256 := 415
-NID_P384 := 715
-NID_P521 := 716
 POINT_CONVERSION_UNCOMPRESSED := 4
 V_ASN1_OBJECT := 6
 EC_POINT_MAX UInt := 133

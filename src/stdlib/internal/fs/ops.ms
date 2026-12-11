@@ -2,12 +2,13 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CInt, Ptr, c_memory from "@std/c.ms",
+	c_memory from "@std/c.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi.ms",
+	RAND_bytes from "@std/internal/c/openssl.ms",
 	NativeFile,
 	file_pread,
 	fs_canonicalize,
@@ -31,15 +32,12 @@ import (
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	monotonic_ns from "@std/internal/time/clock.ms",
 )
 
 // The temporary directory in `/` form, as the host spells it; empty when the host has
 // none.
 extern fn ms_host_tmp_dir() Bytes
-
-extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
-
-extern fn ms_host_hrtime() UInt
 
 export FS_OPS_MAX_DEPTH UInt := 4096
 FS_READ_CHUNK UInt := 65536
@@ -463,7 +461,7 @@ fn random_u32() Int {
 	}
 
 	mask UInt := 4294967295
-	return (ms_host_hrtime() & mask).to_int() or 0
+	return (monotonic_ns() & mask).to_int() or 0
 }
 
 export fn fs_temporary_root() String {

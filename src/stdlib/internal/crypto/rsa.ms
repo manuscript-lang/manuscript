@@ -7,13 +7,24 @@ import (
 
 	memory_prefix, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
-	EvpMd, alg_index, md_of, secret_memory from "@std/internal/crypto/crypto.ms",
+	EVP_PKEY_CTX_free,
+	EVP_PKEY_CTX_new,
+	EVP_PKEY_CTX_new_from_name,
+	EVP_PKEY_CTX_set_rsa_mgf1_md,
+	EVP_PKEY_CTX_set_rsa_padding,
+	EVP_PKEY_free,
+	EVP_PKEY_generate,
+	EVP_PKEY_get_size,
+	EVP_PKEY_keygen_init,
+	EVP_PKEY_public_check,
+	EvpMd,
 	EvpPkey,
+	EvpPkeyCtx from "@std/internal/c/openssl.ms",
+	alg_index, md_of, secret_memory from "@std/internal/crypto/crypto.ms",
 	K_RSA,
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto/key.ms",
-	Engine, EvpPkey, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 	PAD_PKCS1,
 	PAD_PSS,
 	SignSpec,
@@ -21,24 +32,6 @@ import (
 	digest_verify from "@std/internal/crypto/sign.ms",
 	auth_failed, invalid_input, unsupported from "@std/internal/runtime/errors.ms",
 )
-
-extern type EvpPkeyCtx
-
-extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
-
-extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
-
-extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Engine]?) Ptr[EvpPkeyCtx]?
-
-extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?
-) Ptr[EvpPkeyCtx]?
-
-extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
-
-extern fn EVP_PKEY_keygen_init(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 
 extern fn EVP_PKEY_encrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
@@ -56,13 +49,7 @@ extern fn EVP_PKEY_decrypt(
 
 extern fn EVP_PKEY_CTX_set_rsa_keygen_bits(ctx Ptr[EvpPkeyCtx], bits CInt) CInt
 
-extern fn EVP_PKEY_CTX_set_rsa_padding(ctx Ptr[EvpPkeyCtx], pad CInt) CInt
-
-extern fn EVP_PKEY_CTX_set_rsa_mgf1_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
-
 extern fn EVP_PKEY_CTX_set_rsa_oaep_md(ctx Ptr[EvpPkeyCtx], md Ptr[EvpMd]) CInt
-
-extern fn EVP_PKEY_public_check(ctx Ptr[EvpPkeyCtx]) CInt
 
 RSA_PKCS1_OAEP_PADDING := 4
 
