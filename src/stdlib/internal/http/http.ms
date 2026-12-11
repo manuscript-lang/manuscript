@@ -2,6 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
+	RawBuf, msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
@@ -61,9 +62,25 @@ export extern fn msstd_curl_transfer_start(
 	send_body, has_deadline Bool, deadline_ns UInt
 ) NativeCurlTransfer!
 
-export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes
+extern fn ms_curl_transfer_head(t NativeCurlTransfer) RawBuf
 
-export extern fn msstd_curl_transfer_read(t NativeCurlTransfer, max UInt) Bytes?!
+extern fn ms_curl_transfer_read(t NativeCurlTransfer, max UInt) RawBuf?!
+
+// The raw response head, copied out of the transfer.
+// ms: allow_effect ffi
+export fn curl_transfer_head(t &NativeCurlTransfer) Bytes {
+	raw := ms_curl_transfer_head(t)
+	return msrt_bytes_adopt(raw.ptr, raw.len, raw.cap)
+}
+
+// The next body chunk (up to `max` bytes), or null once the body ends.
+// ms: allow_effect ffi
+export fn curl_transfer_read(t &NativeCurlTransfer, max UInt) Bytes?! {
+	raw := ms_curl_transfer_read(t, max)?
+	if raw == null { return ok(null) }
+
+	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+}
 
 // Ends the transfer: `discard` 0 closes it and waits, 1 drops it without waiting.
 extern fn msstd_curl_transfer_end(t NativeCurlTransfer, discard Bool) Void

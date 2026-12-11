@@ -3,7 +3,7 @@
 import (
 	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 
-	text_from_c from "@std/internal/c/text.ms",
+	bytes_from_c, text_from_c from "@std/internal/c/text.ms",
 	decode_utf8_or_enotsup,
 	msstd_uv_fail,
 	msstd_uv_is_err from "@std/internal/process/system.ms",
@@ -55,7 +55,46 @@ export fn msrt_argv() List[String] {
 	return arguments_from(0)
 }
 
-export extern fn msstd_process_environment_map() Map[String, String]!
+extern type NativeEnviron
+
+extern fn ms_env_open() NativeEnviron!
+
+extern fn ms_env_count(env NativeEnviron) UInt
+
+extern fn ms_env_text(
+	env NativeEnviron, index UInt, value Bool, dst Ptr[UInt8], cap UInt
+) UInt
+
+// The environment as a map; entries whose name or value is not UTF-8 are left out.
+// ms: allow_effect ffi
+export fn msstd_process_environment_map() Map[String, String]! {
+	env := ms_env_open()?
+	var out = Map[String, String]()
+	var i UInt = 0
+	count := ms_env_count(env)
+
+	while i < count {
+		index := i
+		name := bytes_from_c(
+			(
+				buf
+			) => ms_env_text(env, index, false, buf.pointer(), buf.length())
+		)
+		value := bytes_from_c(
+			(
+				buf
+			) => ms_env_text(env, index, true, buf.pointer(), buf.length())
+		)
+		n := name.decode_utf8()
+		v := value.decode_utf8()
+		if n != null and v != null {
+			out.add(n, v)
+		}
+		i += 1
+	}
+
+	return ok(out)
+}
 
 export fn msstd_process_change_directory(path &String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {

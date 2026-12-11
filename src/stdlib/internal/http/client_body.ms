@@ -13,7 +13,7 @@ import (
 	closed_error, slice_bytes from "@std/internal/http/client_util.ms",
 	NativeCurlTransfer,
 	curl_transfer_close,
-	msstd_curl_transfer_read from "@std/internal/http/http.ms",
+	curl_transfer_read from "@std/internal/http/http.ms",
 	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
@@ -65,7 +65,7 @@ fn CurlBody.read_all_gzip(var dec &ZlibDecoder) Bytes! {
 	var out = BytesBuilder()
 
 	while true {
-		chunk := msstd_curl_transfer_read(self.transfer, BODY_CHUNK)?
+		chunk := curl_transfer_read(self.transfer, BODY_CHUNK)?
 
 		if chunk == null {
 			out.append_bytes(dec.end()?)
@@ -82,7 +82,7 @@ fn CurlBody.read_all_plain() Bytes! {
 	var total UInt = 0
 
 	while true {
-		chunk := msstd_curl_transfer_read(self.transfer, BODY_CHUNK)?
+		chunk := curl_transfer_read(self.transfer, BODY_CHUNK)?
 		if chunk == null { return ok(out.build()) }
 
 		if max != null and chunk.length() > max - total {
@@ -153,7 +153,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 // Reads from the transfer until there is a chunk to hand out or the stream ends.
 fn var CurlBodyReader.read_chunk() Bytes?! {
 	while true {
-		chunk := msstd_curl_transfer_read(self.body.transfer, BODY_CHUNK)?
+		chunk := curl_transfer_read(self.body.transfer, BODY_CHUNK)?
 		if chunk == null { return self.finish_stream() }
 		if not self.body.gzip {
 			return self.plain_chunk(chunk)

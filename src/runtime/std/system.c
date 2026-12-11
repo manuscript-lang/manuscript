@@ -298,19 +298,39 @@ uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsErr *err) {
   }
   return ret_status(MS_STATUS_OK, err);
 }
-uint8_t msstd_process_environment_map(MsMap *out, MsErr *err) {
-  *out = (MsMap){0};
+/* A snapshot of the environment: Manuscript reads it by index and builds the map. */
+typedef struct {
+  MsObj header;
+  uv_env_item_t *items;
+  int count;
+} EnvSnapshot;
+static void env_snapshot_drop(MsObj *obj) {
+  EnvSnapshot *e = (EnvSnapshot *)(uintptr_t)obj;
+  uv_os_free_environ(e->items, e->count);
+  ms_free(e);
+}
+uint8_t ms_env_open(MsObj **out, MsErr *err) {
   uv_env_item_t *items = NULL;
   int n = 0;
   const int rc = uv_os_environ(&items, &n);
   if (rc != 0) return ret_uv(rc, "environ", no_span(), err);
-  for (int i = 0; i < n; i++)
-    if (text_ok(items[i].name) && text_ok(items[i].value)) {
-      MsString k = text_str(items[i].name), v = text_str(items[i].value);
-      ms_map_insert(out, &ms_desc_string, &ms_desc_string, (uint8_t *)&k, (uint8_t *)&v);
-    }
-  uv_os_free_environ(items, n);
+  EnvSnapshot *e = ms_alloc_zeroed(sizeof *e);
+  e->header.drop = env_snapshot_drop;
+  e->items = items;
+  e->count = n;
+  *out = &e->header;
   return ret_status(MS_STATUS_OK, err);
+}
+uint64_t ms_env_count(const MsObj *obj) { return (uint64_t)((const EnvSnapshot *)(const void *)obj)->count; }
+/* Copies the name (`value` 0) or value of entry `index` into `dst`; returns its length, more than `cap` when it did
+ * not fit. */
+uint64_t ms_env_text(const MsObj *obj, uint64_t index, uint8_t value, uint8_t *dst, uint64_t cap) {
+  const EnvSnapshot *e = (const EnvSnapshot *)(const void *)obj;
+  if (index >= (uint64_t)e->count) return 0;
+  const char *text = value != 0 ? e->items[index].value : e->items[index].name;
+  const uint64_t len = (uint64_t)ms_span_of_text(text).len;
+  if (len <= cap && len > 0) memcpy(dst, text, len);
+  return len;
 }
 static bool raise_self(int64_t pid, int sig) {
   if (!ms_sys_signal_self_by_raise() || pid != (int64_t)uv_os_getpid() || (sig != 2 && sig != 15)) return false;
