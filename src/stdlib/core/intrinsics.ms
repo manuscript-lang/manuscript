@@ -272,6 +272,15 @@ extern type Float64
 // UTF-8 text addressed by byte offsets; length is bytes, scalar_length counts Unicode
 // scalars, and chars() walks scalars. Every offset a method returns starts a scalar,
 // and methods named `scalar_*` count Unicode scalar values and scan the text.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// text := "  Hello, World  "
+// print(text.trim().lower())          // hello, world
+// print("a,b,c".split(",").length())  // 3
+// print("a-b".replace("-", "+"))      // a+b
+// print("hello".slice(1, 3))          // el
+// ```
 extern type String
 
 // The UTF-8 byte length, in constant time.
@@ -291,6 +300,13 @@ fn String.compare(other &String) Int { ... }
 // Text that ends in a newline yields no extra empty item, and empty text returns
 // an empty list. The result borrows the receiver: use it in place, or `.clone()`
 // it to keep it.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// for line in "one\ntwo\n".lines() {
+//     print(line)
+// }
+// ```
 fn hold String.lines() List[&String] { ... }
 
 // Concatenates text without changing either operand.
@@ -354,6 +370,14 @@ fn hold String.view(start, end UInt) &String { ... }
 fn String.to_bytes() Bytes { ... }
 
 // Parses signed ASCII decimal digits; invalid text or Int overflow returns null.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// count := "42".parse_int()
+// if count != null {
+//     print(count + 1)  // 43
+// }
+// ```
 fn String.parse_int() Int? { ... }
 
 // Parses an optional sign, digits, an optional fraction and exponent, or `NaN`,
