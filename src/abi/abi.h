@@ -92,6 +92,17 @@ _Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure,
                    sizeof(MsRegexFailure) == 32,
                "MsRegexFailure layout");
 
+/* The zlib shim (runtime/std/zlib.c). An encoder and a decoder are opaque handles: `extern type ZlibEncoder` and
+ * `ZlibDecoder` in stdlib/internal/abi.ms, each an MsObj the shim allocates and drops. Formats and flush modes cross
+ * as plain integers with these values, which abi.ms repeats as ZLIB_*. */
+typedef MsObj MsZlibEncoder;
+typedef MsObj MsZlibDecoder;
+
+typedef enum MsZlibFormat { MS_ZLIB_GZIP = 0, MS_ZLIB_ZLIB = 1, MS_ZLIB_DEFLATE = 2 } MsZlibFormat;
+
+/* PUSH keeps the stream open, SYNC flushes to a byte boundary, FINISH ends the stream. */
+typedef enum MsZlibFlush { MS_ZLIB_PUSH = 0, MS_ZLIB_SYNC = 1, MS_ZLIB_FINISH = 2 } MsZlibFlush;
+
 typedef struct MsH2Event {
   int64_t kind, stream_id, end_stream, oversized, error_code;
 } MsH2Event;
@@ -104,6 +115,58 @@ typedef struct MsH2Field {
   MsBytes name, value;
 } MsH2Field;
 _Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
+
+/* The crypto shim (runtime/std/crypto.c). A streaming hasher is an opaque handle (`CryptoHasher` in abi.ms). Hash
+ * algorithms and AES modes cross as plain integers with these values, which abi.ms repeats as HASH_* and AES_*. */
+typedef MsObj MsCryptoHasher;
+
+typedef enum MsHashAlg {
+  MS_HASH_MD5 = 0,
+  MS_HASH_SHA1 = 1,
+  MS_HASH_SHA224 = 2,
+  MS_HASH_SHA256 = 3,
+  MS_HASH_SHA384 = 4,
+  MS_HASH_SHA512 = 5,
+  MS_HASH_SHA3_256 = 6,
+  MS_HASH_SHA3_384 = 7,
+  MS_HASH_SHA3_512 = 8,
+  MS_HASH_COUNT = 9
+} MsHashAlg;
+
+/* The public-key shim (runtime/std/crypto_pk.c): keys cross as DER Bytes, a signature scheme and a curve as integers
+ * (abi.ms: PK_* and CURVE_*). */
+typedef enum MsPkScheme { MS_PK_ECDSA = 0, MS_PK_RSA_PKCS1 = 1, MS_PK_RSA_PSS = 2 } MsPkScheme;
+
+typedef enum MsCurve { MS_CURVE_P256 = 0, MS_CURVE_P384 = 1, MS_CURVE_P521 = 2, MS_CURVE_X25519 = 3 } MsCurve;
+
+/* The TLS shim (runtime/std/tls.c). A context is a `Ptr[TlsCtx]` (abi.ms); the rows below are filled by the shim and
+ * owned by the program afterwards. */
+typedef struct MsTlsInfo {
+  int64_t version, cipher_suite;
+  MsString alpn;
+  MsList certs; /* the peer's certificates, each an MsBytes of DER */
+  int64_t verified;
+} MsTlsInfo;
+_Static_assert(offsetof(MsTlsInfo, alpn) == 16 && offsetof(MsTlsInfo, certs) == 32 &&
+                   offsetof(MsTlsInfo, verified) == 56 && sizeof(MsTlsInfo) == 64,
+               "MsTlsInfo layout");
+
+typedef struct MsDnEntry {
+  MsString oid; /* dotted text of the attribute type */
+  MsBytes value; /* UTF-8 text of the value */
+} MsDnEntry;
+_Static_assert(offsetof(MsDnEntry, value) == 16 && sizeof(MsDnEntry) == 40, "MsDnEntry layout");
+
+typedef struct MsCertInfo {
+  MsList subject, issuer; /* MsDnEntry rows in the certificate's order */
+  MsList dns_names; /* MsString */
+  int64_t not_before, not_after; /* seconds since the epoch */
+} MsCertInfo;
+_Static_assert(offsetof(MsCertInfo, dns_names) == 48 && offsetof(MsCertInfo, not_before) == 72 &&
+                   sizeof(MsCertInfo) == 88,
+               "MsCertInfo layout");
+
+typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
 
 typedef struct H2Session H2Session;
 typedef MsObj NativeUrl;

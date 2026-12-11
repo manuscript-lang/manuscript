@@ -1,20 +1,15 @@
 // ms: allow_effect ffi
 
-import (
-	Bytes from "@std/bytes.ms",
-	CSize, CULong, ConstPtr, bytes_ptr from "@std/c.ms",
+import Bytes from "@std/bytes.ms"
 
-	ulong_low32, ulong_of from "@std/internal/c/long.ms",
-)
+extern fn ms_zlib_crc32(crc UInt32, data Bytes) UInt32
 
-extern fn crc32_z(crc CULong, buf ConstPtr[UInt8], len CSize) CULong
-
-extern fn adler32_z(adler CULong, buf ConstPtr[UInt8], len CSize) CULong
+extern fn ms_zlib_adler32(adler UInt32, data Bytes) UInt32
 
 export fn zlib_crc32(crc UInt32, data &Bytes) UInt32 {
-	return ulong_low32(crc32_z(ulong_of(crc), bytes_ptr(data), data.length()))
+	return ms_zlib_crc32(crc, data)
 }
 
 export fn zlib_adler32(adler UInt32, data &Bytes) UInt32 {
-	return ulong_low32(adler32_z(ulong_of(adler), bytes_ptr(data), data.length()))
+	return ms_zlib_adler32(adler, data)
 }

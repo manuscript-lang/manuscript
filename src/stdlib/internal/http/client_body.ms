@@ -7,6 +7,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	HttpResponseMetadata from "@std/net/http.ms",
 
+	ZLIB_GZIP from "@std/internal/abi.ms",
 	ZlibDecoder,
 	zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
@@ -43,7 +44,7 @@ fn CurlBody.read_all() Bytes! {
 }
 
 fn CurlBody.read_all_decoded() Bytes! {
-	made := zlib_decoder_new(0, self.max_response_bytes)
+	made := zlib_decoder_new(ZLIB_GZIP, self.max_response_bytes)
 
 	if made.is_error() {
 		curl_transfer_close(self.transfer)
@@ -123,7 +124,7 @@ fn var CurlBodyReader.emit_pending_slice() Bytes {
 fn var CurlBodyReader.ensure_decoder() Void! {
 	if not self.body.gzip or self.decoder_init { return ok() }
 
-	made := zlib_decoder_new(0, self.body.max_response_bytes)
+	made := zlib_decoder_new(ZLIB_GZIP, self.body.max_response_bytes)
 
 	if made.is_error() {
 		curl_transfer_close(self.body.transfer)

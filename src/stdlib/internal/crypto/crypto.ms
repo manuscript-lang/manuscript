@@ -1,218 +1,72 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CMemory, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	Bytes from "@std/bytes.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
-	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
-	to_cint, to_csize from "@std/internal/c/int.ms",
-	EVP_MD_CTX_free,
-	EVP_MD_CTX_new,
-	Engine,
-	EvpMd,
-	EvpMdCtx,
-	OPENSSL_cleanse,
-	OSSL_PARAM_BLD_free,
-	OSSL_PARAM_BLD_new,
-	OSSL_PARAM_BLD_push_utf8_string,
-	OSSL_PARAM_BLD_to_param,
-	OSSL_PARAM_free,
-	OsslLibCtx,
-	OsslParam from "@std/internal/c/openssl.ms",
-	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
+	CURVE_P256,
+	CURVE_P384,
+	CURVE_P521,
+	CURVE_X25519,
+	CryptoHasher as NativeHasher,
+	HASH_MD5,
+	HASH_SHA1,
+	HASH_SHA224,
+	HASH_SHA256,
+	HASH_SHA384,
+	HASH_SHA3_256,
+	HASH_SHA3_384,
+	HASH_SHA3_512,
+	HASH_SHA512 from "@std/internal/abi.ms",
 )
 
-extern type EvpMac
+extern fn ms_crypto_digest(alg Int, data Bytes) Bytes!
 
-extern type EvpMacCtx
+extern fn ms_crypto_hmac(alg Int, key, data Bytes) Bytes!
 
-extern fn EVP_md5() Ptr[EvpMd]?
+extern fn ms_crypto_pbkdf2(alg Int, password, salt Bytes, iterations, length Int) Bytes!
 
-extern fn EVP_sha1() Ptr[EvpMd]?
+extern fn ms_crypto_hkdf(alg Int, secret, salt, info Bytes, length Int) Bytes!
 
-extern fn EVP_sha224() Ptr[EvpMd]?
+extern fn ms_crypto_equal(left, right Bytes) Bool
 
-extern fn EVP_sha256() Ptr[EvpMd]?
+extern fn ms_crypto_hasher_new(alg Int, key Bytes, hmac Bool) NativeHasher
 
-extern fn EVP_sha384() Ptr[EvpMd]?
+extern fn ms_crypto_hasher_update(hasher NativeHasher, data Bytes) Void
 
-extern fn EVP_sha512() Ptr[EvpMd]?
-
-extern fn EVP_sha3_256() Ptr[EvpMd]?
-
-extern fn EVP_sha3_384() Ptr[EvpMd]?
-
-extern fn EVP_sha3_512() Ptr[EvpMd]?
-
-extern fn EVP_MD_get_size(md Ptr[EvpMd]) CInt
-
-extern fn EVP_Digest(
-	data ConstPtr[UInt8], count CSize, md Ptr[UInt8], size Ptr[UInt32]?,
-	digest Ptr[EvpMd], impl Ptr[Engine]?
-) CInt
-
-extern fn EVP_DigestInit_ex(
-	ctx Ptr[EvpMdCtx], digest Ptr[EvpMd], impl Ptr[Engine]?
-) CInt
-
-extern fn EVP_MD_CTX_copy_ex(out, src Ptr[EvpMdCtx]) CInt
-
-extern fn EVP_DigestUpdate(ctx Ptr[EvpMdCtx], data ConstPtr[UInt8], count CSize) CInt
-
-extern fn EVP_DigestFinal_ex(ctx Ptr[EvpMdCtx], md Ptr[UInt8], size Ptr[UInt32]?) CInt
-
-extern fn EVP_Q_mac(
-	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?,
-	subalg ConstPtr[UInt8], params Ptr[OsslParam]?, key ConstPtr[UInt8], keylen CSize,
-	data ConstPtr[UInt8], datalen CSize, out Ptr[UInt8], outsize CSize,
-	outlen Ptr[CSize]?
-) Ptr[UInt8]?
-
-extern fn EVP_MAC_fetch(
-	libctx Ptr[OsslLibCtx]?, algorithm ConstPtr[UInt8], properties ConstPtr[UInt8]?
-) Ptr[EvpMac]?
-
-extern fn EVP_MAC_free(mac Ptr[EvpMac]?) Void
-
-extern fn EVP_MAC_CTX_new(mac Ptr[EvpMac]) Ptr[EvpMacCtx]?
-
-extern fn EVP_MAC_CTX_free(ctx Ptr[EvpMacCtx]?) Void
-
-extern fn EVP_MAC_CTX_dup(src Ptr[EvpMacCtx]) Ptr[EvpMacCtx]?
-
-extern fn EVP_MAC_init(
-	ctx Ptr[EvpMacCtx], key ConstPtr[UInt8], keylen CSize, params Ptr[OsslParam]?
-) CInt
-
-extern fn EVP_MAC_update(ctx Ptr[EvpMacCtx], data ConstPtr[UInt8], datalen CSize) CInt
-
-extern fn EVP_MAC_final(
-	ctx Ptr[EvpMacCtx], out Ptr[UInt8], outl Ptr[CSize]?, outsize CSize
-) CInt
-
-extern fn PKCS5_PBKDF2_HMAC(
-	pass ConstPtr[UInt8], passlen CInt, salt ConstPtr[UInt8], saltlen, iter CInt,
-	digest Ptr[EvpMd], keylen CInt, out Ptr[UInt8]
-) CInt
-
-extern fn CRYPTO_memcmp(in_a, in_b ConstPtr[UInt8], len CSize) CInt
-
-EVP_MAX_MD_SIZE UInt := 64
-
-// A count or length as a C int; one that does not fit reads as 0.
-export fn to_cint_count(n UInt) CInt {
-	return to_cint(n.to_int() or 0)
-}
-
-// The first `n` bytes at `ptr`, copied.
-export fn crypto_bytes_from(ptr Ptr[UInt8], n UInt) Bytes {
-	u8 Ptr[UInt8] := ptr
-	return msrt_bytes_from_ptr(u8.as_const(), n)
-}
-
-// A buffer for key material: closing it wipes the bytes before freeing them.
-export type SecretMemory {
-	memory CMemory[UInt8]
-}
-
-fn move SecretMemory.close() Void! {
-	OPENSSL_cleanse(self.memory.pointer(), to_csize(self.memory.length()))
-}
-
-export fn secret_memory(count UInt) SecretMemory {
-	return SecretMemory(memory: scratch(count))
-}
-
-export fn crypto_failed() Error {
-	return Error("failed", kind: "EIO")
-}
+extern fn ms_crypto_hasher_finish(hasher NativeHasher) Bytes
 
 export fn alg_index(alg HashAlgorithm) Int {
 	match alg {
-		Md5 => return 0
-		Sha1 => return 1
-		Sha224 => return 2
-		Sha256 => return 3
-		Sha384 => return 4
-		Sha512 => return 5
-		Sha3_256 => return 6
-		Sha3_384 => return 7
-		Sha3_512 => return 8
+		Md5 => return HASH_MD5
+		Sha1 => return HASH_SHA1
+		Sha224 => return HASH_SHA224
+		Sha256 => return HASH_SHA256
+		Sha384 => return HASH_SHA384
+		Sha512 => return HASH_SHA512
+		Sha3_256 => return HASH_SHA3_256
+		Sha3_384 => return HASH_SHA3_384
+		Sha3_512 => return HASH_SHA3_512
 	}
 }
 
 export fn curve_index(curve Curve) Int {
 	match curve {
-		P256 => return 0
-		P384 => return 1
-		P521 => return 2
-		X25519 => return 3
+		P256 => return CURVE_P256
+		P384 => return CURVE_P384
+		P521 => return CURVE_P521
+		X25519 => return CURVE_X25519
 	}
 }
 
-export fn md_of(index Int) Ptr[EvpMd]? {
-	if index >= 6 { return md_sha3(index) }
-
-	match index {
-		0 => return EVP_md5()
-		1 => return EVP_sha1()
-		2 => return EVP_sha224()
-		3 => return EVP_sha256()
-		4 => return EVP_sha384()
-		5 => return EVP_sha512()
-		_ => return null
-	}
-}
-
-fn md_sha3(index Int) Ptr[EvpMd]? {
-	match index {
-		6 => return EVP_sha3_256()
-		7 => return EVP_sha3_384()
-		8 => return EVP_sha3_512()
-		_ => return null
-	}
-}
-
-fn md_name_cstr(index Int) String? {
-	if index >= 6 { return md_sha3_name(index) }
-
-	match index {
-		0 => return "MD5\u{0000}"
-		1 => return "SHA1\u{0000}"
-		2 => return "SHA224\u{0000}"
-		3 => return "SHA256\u{0000}"
-		4 => return "SHA384\u{0000}"
-		5 => return "SHA512\u{0000}"
-		_ => return null
-	}
-}
-
-fn md_sha3_name(index Int) String? {
-	match index {
-		6 => return "SHA3-256\u{0000}"
-		7 => return "SHA3-384\u{0000}"
-		8 => return "SHA3-512\u{0000}"
-		_ => return null
-	}
+// The bytes of a count as the native's Int; a count past Int's range reads as -1, which
+// the native rejects.
+fn int_of(n UInt) Int {
+	return n.to_int() or -1
 }
 
 export fn crypto_digest(alg HashAlgorithm, data &Bytes) Bytes {
-	md := md_of(alg_index(alg))
-	if md == null { return Bytes([]) }
-
-	buf := scratch(EVP_MAX_MD_SIZE)
-	var n UInt32 = 0
-	if (
-		EVP_Digest(
-			bytes_ptr(data), to_csize(data.length()), buf.pointer(), pointer_to(n), md,
-			null
-		) == 0
-	) {
-		return Bytes([])
-	}
-
-	return memory_prefix(buf, n.to_uint64())
+	return ms_crypto_digest(alg_index(alg), data).get_or(Bytes([]))
 }
 
 export fn sha1_digest(data &Bytes) Bytes {
@@ -220,277 +74,48 @@ export fn sha1_digest(data &Bytes) Bytes {
 }
 
 export fn crypto_hmac(alg HashAlgorithm, key, data &Bytes) Bytes! {
-	idx := alg_index(alg)
-	name := md_name_cstr(idx)
-	if md_of(idx) == null or name == null { return error(unsupported()) }
-
-	buf := scratch(EVP_MAX_MD_SIZE)
-	n := hmac_raw(name, key, data, buf)
-	if n == null { return error(crypto_failed()) }
-
-	return ok(memory_prefix(buf, n))
+	return ms_crypto_hmac(alg_index(alg), key, data)
 }
 
 export fn crypto_derive_key(
 	alg HashAlgorithm, password, salt &Bytes, iterations, length UInt
 ) Bytes! {
-	md := md_of(alg_index(alg))
-	if md == null { return error(unsupported()) }
-	if (iterations == 0 or iterations > 2147483647 or length == 0 or length > 1048576) {
-		return error(invalid_input())
-	}
-
-	buf := secret_memory(length)
-	ret := PKCS5_PBKDF2_HMAC(
-		bytes_ptr(password), to_cint_count(password.length()), bytes_ptr(salt),
-		to_cint_count(salt.length()), to_cint_count(iterations), md,
-		to_cint_count(length), buf.memory.pointer()
+	return ms_crypto_pbkdf2(
+		alg_index(alg), password, salt, int_of(iterations), int_of(length)
 	)
-	if ret != 1 { return error(crypto_failed()) }
-
-	return ok(memory_prefix(buf.memory, length))
 }
 
 export fn crypto_hkdf(
 	alg HashAlgorithm, secret, salt, info &Bytes, length UInt
 ) Bytes! {
-	idx := alg_index(alg)
-	md := md_of(idx)
-	name := md_name_cstr(idx)
-	if md == null or name == null { return error(unsupported()) }
-
-	size := EVP_MD_get_size(md).to_int().to_uint64() or 0
-	if length == 0 or length > 255 * size { return error(invalid_input()) }
-
-	// Extract: PRK = HMAC(salt, secret), with a zero salt of the digest size by
-	// default.
-	prk := secret_memory(EVP_MAX_MD_SIZE)
-	key := if salt.is_empty() { zero_bytes(size) } else { salt.clone() }
-	prk_len := hmac_raw(name, key, secret, prk.memory)
-	if prk_len == null { return error(crypto_failed()) }
-
-	return hkdf_expand(name, prk.memory, prk_len, info, length)
+	return ms_crypto_hkdf(alg_index(alg), secret, salt, info, int_of(length))
 }
 
 export fn crypto_constant_time_equal(left, right &Bytes) Bool {
-	len := left.length()
-	if len != right.length() { return false }
-	if len == 0 { return true }
-
-	return CRYPTO_memcmp(bytes_ptr(left), bytes_ptr(right), to_csize(len)) == 0
+	return ms_crypto_equal(left, right)
 }
 
+// A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 export type CryptoHasher {
-	md_init, md_cur Ptr[EvpMdCtx]?
-	mac_init, mac_cur Ptr[EvpMacCtx]?
+	raw NativeHasher
 }
 
 fn move CryptoHasher.close() Void! {
-	md_cur := self.md_cur
-	self.md_cur = null
-	if md_cur != null { EVP_MD_CTX_free(md_cur) }
-
-	md_init := self.md_init
-	self.md_init = null
-	if md_init != null { EVP_MD_CTX_free(md_init) }
-
-	mac_cur := self.mac_cur
-	self.mac_cur = null
-	if mac_cur != null { EVP_MAC_CTX_free(mac_cur) }
-
-	mac_init := self.mac_init
-	self.mac_init = null
-	if mac_init != null { EVP_MAC_CTX_free(mac_init) }
+	return ok()
 }
 
 fn var CryptoHasher.update(data &Bytes) Void {
-	if data.is_empty() { return }
-
-	md_cur := self.md_cur
-
-	if md_cur != null {
-		void EVP_DigestUpdate(md_cur, bytes_ptr(data), to_csize(data.length()))
-		return
-	}
-
-	mac_cur := self.mac_cur
-	if mac_cur != null {
-		void EVP_MAC_update(mac_cur, bytes_ptr(data), to_csize(data.length()))
-	}
+	ms_crypto_hasher_update(self.raw, data)
 }
 
 fn var CryptoHasher.finish() Bytes {
-	buf := scratch(EVP_MAX_MD_SIZE)
-	return memory_prefix(buf, self.finish_into(buf))
-}
-
-// Writes the digest or MAC into `buf` and resets the hasher; the digest length.
-fn var CryptoHasher.finish_into(hold buf &CMemory[UInt8]) UInt {
-	var n UInt = 0
-	md_cur := self.md_cur
-	md_init := self.md_init
-
-	if md_cur != null and md_init != null {
-		var len UInt32 = 0
-		void EVP_DigestFinal_ex(md_cur, buf.pointer(), pointer_to(len))
-		n = len.to_uint64()
-		void EVP_MD_CTX_copy_ex(md_cur, md_init)
-	} else {
-		mac_cur := self.mac_cur
-		mac_init := self.mac_init
-
-		if mac_cur != null and mac_init != null {
-			var out_len CSize = 0
-			void EVP_MAC_final(
-				mac_cur, buf.pointer(), pointer_to(out_len), to_csize(EVP_MAX_MD_SIZE)
-			)
-			n = out_len
-			self.mac_cur = null
-			EVP_MAC_CTX_free(mac_cur)
-			self.mac_cur = EVP_MAC_CTX_dup(mac_init)
-		}
-	}
-
-	return n
+	return ms_crypto_hasher_finish(self.raw)
 }
 
 export fn crypto_hasher_new(alg HashAlgorithm) CryptoHasher {
-	md := md_of(alg_index(alg))
-	md_init := EVP_MD_CTX_new()
-	md_cur := EVP_MD_CTX_new()
-
-	if (
-		md == null or md_init == null or md_cur == null
-		or EVP_DigestInit_ex(md_init, md, null) == 0
-		or EVP_MD_CTX_copy_ex(md_cur, md_init) == 0
-	) {
-		EVP_MD_CTX_free(md_cur)
-		EVP_MD_CTX_free(md_init)
-		return CryptoHasher(md_init: null, md_cur: null, mac_init: null, mac_cur: null)
-	}
-
-	return CryptoHasher(md_init: md_init, md_cur: md_cur, mac_init: null, mac_cur: null)
+	return CryptoHasher(raw: ms_crypto_hasher_new(alg_index(alg), Bytes([]), false))
 }
 
 export fn crypto_hmac_hasher_new(alg HashAlgorithm, key &Bytes) CryptoHasher {
-	name := md_name_cstr(alg_index(alg))
-	mac := EVP_MAC_fetch(null, bytes_ptr("HMAC\u{0000}".view_bytes()), null)
-	var mac_init_v Ptr[EvpMacCtx]? = null
-	if mac != null { mac_init_v = EVP_MAC_CTX_new(mac) }
-	EVP_MAC_free(mac)
-
-	mac_init := mac_init_v
-
-	if name == null or mac_init == null {
-		EVP_MAC_CTX_free(mac_init)
-		return CryptoHasher(md_init: null, md_cur: null, mac_init: null, mac_cur: null)
-	}
-
-	bld := OSSL_PARAM_BLD_new()
-	var params_v Ptr[OsslParam]? = null
-	if (
-		bld != null
-		and OSSL_PARAM_BLD_push_utf8_string(
-			bld, bytes_ptr("digest\u{0000}".view_bytes()), bytes_ptr(name.view_bytes()),
-			0
-		) != 0
-	) {
-		params_v = OSSL_PARAM_BLD_to_param(bld)
-	}
-	OSSL_PARAM_BLD_free(bld)
-
-	params := params_v
-	started := (
-		params != null
-		and EVP_MAC_init(mac_init, bytes_ptr(key), to_csize(key.length()), params) != 0
-	)
-	OSSL_PARAM_free(params)
-
-	if not started {
-		EVP_MAC_CTX_free(mac_init)
-		return CryptoHasher(md_init: null, md_cur: null, mac_init: null, mac_cur: null)
-	}
-
-	mac_cur := EVP_MAC_CTX_dup(mac_init)
-
-	if mac_cur == null {
-		EVP_MAC_CTX_free(mac_init)
-		return CryptoHasher(md_init: null, md_cur: null, mac_init: null, mac_cur: null)
-	}
-
-	return CryptoHasher(
-		md_init: null, md_cur: null, mac_init: mac_init, mac_cur: mac_cur
-	)
-}
-
-// HMAC of `data` under `key` into `out`, which holds EVP_MAX_MD_SIZE bytes. The MAC
-// length, or null on failure.
-fn hmac_raw(name &String, key, data &Bytes, hold out &CMemory[UInt8]) CSize? {
-	var n CSize = 0
-	ok_ptr := EVP_Q_mac(
-		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
-		bytes_ptr(name.view_bytes()), null, bytes_ptr(key), to_csize(key.length()),
-		bytes_ptr(data), to_csize(data.length()), out.pointer(),
-		to_csize(EVP_MAX_MD_SIZE), pointer_to(n)
-	)
-	if ok_ptr == null { return null }
-
-	return n
-}
-
-// HMAC of `data` under the first `key_len` bytes of `key`, into `out`.
-fn hmac_prk(
-	name &String, hold key &CMemory[UInt8], key_len CSize, data &Bytes,
-	hold out &CMemory[UInt8]
-) CSize? {
-	var n CSize = 0
-	ok_ptr := EVP_Q_mac(
-		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
-		bytes_ptr(name.view_bytes()), null, key.pointer().as_const(), key_len,
-		bytes_ptr(data), to_csize(data.length()), out.pointer(),
-		to_csize(EVP_MAX_MD_SIZE), pointer_to(n)
-	)
-	if ok_ptr == null { return null }
-
-	return n
-}
-
-// HKDF-Expand: T(i) = HMAC(PRK, T(i - 1) | info | i), concatenated up to `length`.
-fn hkdf_expand(
-	name &String, hold prk &CMemory[UInt8], prk_len CSize, info &Bytes, length UInt
-) Bytes! {
-	block := secret_memory(EVP_MAX_MD_SIZE)
-	var prev = Bytes([])
-	var out = BytesBuilder()
-	var counter = 1
-
-	while out.length() < length {
-		var msg = BytesBuilder()
-		msg.append_bytes(prev)
-		msg.append_bytes(info)
-		msg.append(counter.to_uint8() or 0)
-		counter += 1
-
-		n := hmac_prk(name, prk, prk_len, msg.build(), block.memory)
-		if n == null { return error(crypto_failed()) }
-
-		prev = memory_prefix(block.memory, n)
-
-		take := if length - out.length() < n { length - out.length() } else { n }
-		out.append_bytes(prev.view(0, take))
-	}
-
-	return ok(out.build())
-}
-
-fn zero_bytes(count UInt) Bytes {
-	var zeros = BytesBuilder()
-	var i UInt = 0
-
-	while i < count {
-		zeros.append(0)
-		i += 1
-	}
-
-	return zeros.build()
+	return CryptoHasher(raw: ms_crypto_hasher_new(alg_index(alg), key, true))
 }

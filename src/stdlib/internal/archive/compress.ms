@@ -2,450 +2,92 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CChar, CInt, CUInt, CULong, ConstPtr, Ptr, bytes_ptr, c_size from "@std/c.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	to_cint, to_csize, to_cuint from "@std/internal/c/int.ms",
-	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	I64_MAX, signed from "@std/internal/runtime/count.ms",
-	invalid_data,
-	invalid_input,
-	limit_exceeded,
-	unsupported from "@std/internal/runtime/errors.ms",
+	ZLIB_DEFLATE,
+	ZLIB_FINISH,
+	ZLIB_PUSH,
+	ZLIB_SYNC,
+	ZlibDecoder as NativeDecoder,
+	ZlibEncoder as NativeEncoder from "@std/internal/abi.ms",
 )
 
-COMPRESS_GZIP := 0
-COMPRESS_ZLIB := 1
-export COMPRESS_DEFLATE := 2
-INPUT_CHUNK UInt := 65536
-OUTPUT_CHUNK UInt := 16384
-OUTPUT_CALL_MAX UInt := 1073741824
-UNKNOWN_OS := 255
-Z_OK := 0
-Z_STREAM_END := 1
-Z_NO_FLUSH := 0
-Z_SYNC_FLUSH := 2
-Z_FINISH := 4
-Z_BUF_ERROR := -5
-Z_DEFLATED := 8
-DEF_MEM_LEVEL := 8
-Z_DEFAULT_STRATEGY := 0
+export COMPRESS_DEFLATE := ZLIB_DEFLATE
 WS_DEFLATE_LEVEL := 1
+NO_LIMIT := -1
 
-// zlib's private `internal_state`, its allocator hooks and the user data they take:
-// always null here.
-extern type ZState
+extern fn ms_zlib_encoder_inactive() NativeEncoder
 
-extern type ZAllocFn
+extern fn ms_zlib_encoder_new(format, level Int) NativeEncoder!
 
-extern type ZFreeFn
+extern fn ms_zlib_encode(
+	enc NativeEncoder, data Bytes, flush, max_bytes Int, var out &Bytes
+) Void!
 
-extern type ZUserData
+extern fn ms_zlib_encoder_close(enc NativeEncoder) Void
 
-extern type ZStream {
-	next_in ConstPtr[UInt8]?
-	avail_in CUInt
-	total_in CULong
-	next_out Ptr[UInt8]?
-	avail_out CUInt
-	total_out CULong
-	msg ConstPtr[CChar]?
-	state Ptr[ZState]?
-	zalloc Ptr[ZAllocFn]?
-	zfree Ptr[ZFreeFn]?
-	opaque Ptr[ZUserData]?
-	data_type CInt
-	adler CULong
-	reserved CULong
-}
+extern fn ms_zlib_decoder_inactive() NativeDecoder
 
-extern type GzHeader {
-	text CInt
-	time CULong
-	xflags CInt
-	os CInt
-	extra Ptr[UInt8]?
-	extra_len CUInt
-	extra_max CUInt
-	name Ptr[UInt8]?
-	name_max CUInt
-	comment Ptr[UInt8]?
-	comm_max CUInt
-	hcrc CInt
-	done CInt
-}
+extern fn ms_zlib_decoder_new(format, max_bytes Int) NativeDecoder!
 
-extern fn zlibVersion() ConstPtr[CChar]
+extern fn ms_zlib_decode(dec NativeDecoder, data Bytes, eof Bool, var out &Bytes) Void!
 
-extern fn deflateInit2_(
-	strm Ptr[ZStream], level, method, window_bits, mem_level, strategy CInt,
-	version ConstPtr[CChar], stream_size CInt
-) CInt
+extern fn ms_zlib_decoder_close(dec NativeDecoder) Void
 
-extern fn deflateSetHeader(strm Ptr[ZStream], head Ptr[GzHeader]) CInt
-
-extern fn deflate(strm Ptr[ZStream], flush CInt) CInt
-
-extern fn deflateEnd(strm Ptr[ZStream]) CInt
-
-extern fn inflateInit2_(
-	strm Ptr[ZStream], window_bits CInt, version ConstPtr[CChar], stream_size CInt
-) CInt
-
-extern fn inflate(strm Ptr[ZStream], flush CInt) CInt
-
-extern fn inflateReset(strm Ptr[ZStream]) CInt
-
-extern fn inflateEnd(strm Ptr[ZStream]) CInt
-
-fn failed() Error {
-	return Error("failed", kind: "EIO")
-}
-
-fn failure_error(kind Int) Error {
-	if kind == 3 { return limit_exceeded() }
-	return invalid_data()
-}
-
-fn window_bits_for(format Int) Int! {
-	if format == COMPRESS_GZIP { return ok(31) }
-	if format == COMPRESS_ZLIB { return ok(15) }
-	if format == COMPRESS_DEFLATE { return ok(-15) }
-
-	return error(unsupported())
-}
-
-fn check_level(level Int) Void! {
-	if level < 0 or level > 9 { return error(invalid_input()) }
-}
-
-// Copies the next `in_step` bytes of `data` into the C input buffer and points the
-// stream at them.
-fn load_input(
-	strm Ptr[ZStream], in_buf Ptr[UInt8], data &Bytes, in_off, in_step UInt
-) Void {
-	if in_step > 0 {
-		void memcpy(
-			in_buf, bytes_ptr(data.view(in_off, in_off + in_step)), to_csize(in_step)
-		)
-	}
-
-	var s_in = strm.read()
-	s_in.next_in = if in_step == 0 { null } else { in_buf.as_const() }
-	s_in.avail_in = to_cuint(in_step)
-}
-
-// Runs `deflate` until the output buffer is no longer full, appending what it produced
-// to `acc`, and returns the byte count.
-fn deflate_pending(
-	strm Ptr[ZStream], out_buf Ptr[UInt8], flush Int, var acc &BytesBuilder
-) UInt {
-	var total UInt = 0
-
-	while true {
-		var s = strm.read()
-		s.next_out = out_buf
-		s.avail_out = to_cuint(OUTPUT_CHUNK)
-		void deflate(strm, to_cint(flush))
-
-		s2 := strm.read()
-		produced := OUTPUT_CHUNK - s2.avail_out.to_uint64()
-		total += produced
-		if produced > 0 {
-			acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
-		}
-		if s2.avail_out.to_uint64() != 0 { break }
-	}
-
-	return total
-}
-
-fn over_limit(total UInt, max_bytes UInt?) Bool {
-	if max_bytes == null { return false }
+fn limit_of(max_bytes UInt?) Int {
+	if max_bytes == null { return NO_LIMIT }
 
 	limit := max_bytes
-	return total > limit
-}
-
-// Stores a stream or header struct into the C allocation `dst` points at.
-
-// A zlib stream and its input and output chunks, allocated together.
-type Chunks {
-	strm Ptr[ZStream]
-	in_buf, out_buf Ptr[UInt8]
-}
-
-fn alloc_chunks() Chunks {
-	strm Ptr[ZStream] := ms_alloc_zeroed(to_csize(c_size[ZStream]()))
-	in_buf Ptr[UInt8] := ms_alloc(to_csize(INPUT_CHUNK))
-	out_buf Ptr[UInt8] := ms_alloc(to_csize(OUTPUT_CHUNK))
-	return Chunks(strm: strm, in_buf: in_buf, out_buf: out_buf)
-}
-
-fn free_chunks(strm Ptr[ZStream]?, in_buf, out_buf Ptr[UInt8]?) Void {
-	if in_buf != null { ms_free(in_buf) }
-	if out_buf != null { ms_free(out_buf) }
-	if strm != null { ms_free(strm) }
+	return limit.to_int() or NO_LIMIT
 }
 
 export type ZlibEncoder {
-	active, finished Bool
-	strm Ptr[ZStream]?
-	head Ptr[GzHeader]?
-	in_buf, out_buf Ptr[UInt8]?
+	raw NativeEncoder
 }
 
 fn move ZlibEncoder.close() Void! {
-	strm := self.strm
-	self.strm = null
-	if self.active and strm != null { void deflateEnd(strm) }
-	self.active = false
-
-	head := self.head
-	self.head = null
-	if head != null { ms_free(head) }
-	free_chunks(strm, self.in_buf, self.out_buf)
-	self.in_buf = null
-	self.out_buf = null
+	ms_zlib_encoder_close(self.raw)
 }
 
-// Compresses `data` and ends it with `flush_code`; more than `max_bytes` of output is
-// an error.
-fn var ZlibEncoder.deflate_all(data &Bytes, flush_code Int, max_bytes UInt?) Bytes! {
-	if not self.active or self.finished { return ok(Bytes([])) }
-
-	strm := self.strm
-	in_buf := self.in_buf
-	out_buf := self.out_buf
-	if strm == null or in_buf == null or out_buf == null { return ok(Bytes([])) }
-
-	var acc = BytesBuilder()
-	var in_off UInt = 0
-	var total UInt = 0
-
-	while true {
-		in_rem := data.length() - in_off
-		in_step := in_rem.min(INPUT_CHUNK)
-		last := in_step == in_rem
-		load_input(strm, in_buf, data, in_off, in_step)
-		total += deflate_pending(
-			strm, out_buf, if last { flush_code } else { Z_NO_FLUSH }, acc
-		)
-		if over_limit(total, max_bytes) { return error(limit_exceeded()) }
-
-		in_off += in_step
-		if last { break }
-	}
-
-	return ok(acc.build())
-}
-
-fn var ZlibEncoder.encode_bytes(data &Bytes, flush_code Int) Bytes {
-	return self.deflate_all(data, flush_code, null).get_or(Bytes([]))
+fn var ZlibEncoder.encode(data &Bytes, flush Int, max_bytes UInt?) Bytes! {
+	var out = Bytes([])
+	ms_zlib_encode(self.raw, data, flush, limit_of(max_bytes), out)?
+	return ok(out)
 }
 
 fn var ZlibEncoder.push(data &Bytes) Bytes {
-	if data.is_empty() or not self.active or self.finished { return Bytes([]) }
-	return self.encode_bytes(data, Z_NO_FLUSH)
+	if data.is_empty() { return Bytes([]) }
+	return self.encode(data, ZLIB_PUSH, null).get_or(Bytes([]))
 }
 
 fn var ZlibEncoder.end() Bytes {
-	if not self.active or self.finished { return Bytes([]) }
-
-	out := self.encode_bytes(Bytes([]), Z_FINISH)
-	self.finished = true
-	return out
+	return self.encode(Bytes([]), ZLIB_FINISH, null).get_or(Bytes([]))
 }
 
 export fn zlib_encoder_inactive() ZlibEncoder {
-	return ZlibEncoder(
-		active: false, finished: true, strm: null, head: null, in_buf: null,
-		out_buf: null
-	)
+	return ZlibEncoder(raw: ms_zlib_encoder_inactive())
 }
 
 export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
-	wbits := window_bits_for(format)?
-	check_level(level)?
-
-	chunks := alloc_chunks()
-	strm := chunks.strm
-	var head Ptr[GzHeader]? = null
-
-	if format == COMPRESS_GZIP {
-		head_raw := ms_alloc_zeroed(to_csize(c_size[GzHeader]()))
-		hptr Ptr[GzHeader] := head_raw
-		var h = hptr.read()
-		h.os = to_cint(UNKNOWN_OS)
-		head = hptr
-	}
-
-	var enc = ZlibEncoder(
-		active: false, finished: false, strm: strm, head: head, in_buf: chunks.in_buf,
-		out_buf: chunks.out_buf
-	)
-	ret := deflateInit2_(
-		strm, to_cint(level), to_cint(Z_DEFLATED), to_cint(wbits),
-		to_cint(DEF_MEM_LEVEL), to_cint(Z_DEFAULT_STRATEGY), zlibVersion(),
-		to_cint(signed(c_size[ZStream]()))
-	)
-	if ret != to_cint(Z_OK) { return error(failed()) }
-
-	enc.active = true
-
-	hnonnull := enc.head
-	if hnonnull != null {
-		void deflateSetHeader(strm, hnonnull)
-	}
-	return ok(enc)
+	return ok(ZlibEncoder(raw: ms_zlib_encoder_new(format, level)?))
 }
 
 export fn zlib_compress(data &Bytes, format, level Int, max_bytes UInt?) Bytes! {
 	var enc = zlib_encoder_new(format, level)?
-	return enc.deflate_all(data, Z_FINISH, max_bytes)
-}
-
-// Where one `inflate` run stopped: its return code and the input it left unread.
-type InflateStop {
-	code Int
-	avail_in UInt
+	return enc.encode(data, ZLIB_FINISH, max_bytes)
 }
 
 export type ZlibDecoder {
-	has_max Bool
-	max_bytes, total UInt
-	gzip, ended, done Bool
-	failure_kind Int
-	active Bool
-	strm Ptr[ZStream]?
-	in_buf, out_buf Ptr[UInt8]?
+	raw NativeDecoder
 }
 
 fn move ZlibDecoder.close() Void! {
-	strm := self.strm
-	self.strm = null
-	if self.active and strm != null { void inflateEnd(strm) }
-	self.active = false
-	free_chunks(strm, self.in_buf, self.out_buf)
-	self.in_buf = null
-	self.out_buf = null
-}
-
-fn ZlibDecoder.room_for(cap UInt) UInt {
-	var want = cap
-	if want > OUTPUT_CALL_MAX { want = OUTPUT_CALL_MAX }
-
-	if self.has_max {
-		var left UInt = 0
-		if self.max_bytes >= self.total { left = self.max_bytes - self.total }
-		if left < want { want = left + 1 }
-	}
-
-	return want
-}
-
-fn var ZlibDecoder.corrupt() Error {
-	self.failure_kind = 4
-	return invalid_data()
-}
-
-// Counts `produced` output bytes against the limit.
-fn var ZlibDecoder.account(produced UInt) Void! {
-	self.total = if self.total > I64_MAX - produced { I64_MAX } else { self.total + produced }
-
-	if self.has_max and self.total > self.max_bytes {
-		self.failure_kind = 3
-		return error(limit_exceeded())
-	}
-}
-
-// Runs `inflate` until the output buffer is no longer full, appending to `acc`.
-fn var ZlibDecoder.inflate_pending(
-	strm Ptr[ZStream], out_buf Ptr[UInt8], var acc &BytesBuilder
-) InflateStop! {
-	while true {
-		out_step := self.room_for(OUTPUT_CHUNK)
-		var s = strm.read()
-		s.next_out = out_buf
-		s.avail_out = to_cuint(out_step)
-
-		code := inflate(strm, to_cint(Z_NO_FLUSH)).to_int()
-		s2 := strm.read()
-		produced := out_step - s2.avail_out.to_uint64()
-		if produced > 0 {
-			acc.append_bytes(msrt_bytes_from_ptr(out_buf.as_const(), produced))
-		}
-		self.account(produced)?
-		if code != Z_OK and code != Z_STREAM_END and code != Z_BUF_ERROR {
-			return error(self.corrupt())
-		}
-		if not (code == Z_OK and s2.avail_out.to_uint64() == 0) {
-			return ok(InflateStop(code: code, avail_in: s2.avail_in.to_uint64()))
-		}
-	}
-}
-
-// True once the input is spent at the end of a member; a finished stream with input
-// left is corrupt, and a gzip stream with more input starts the next member.
-fn var ZlibDecoder.at_end(strm Ptr[ZStream], consumed Bool) Bool! {
-	if self.done or (self.ended and not self.gzip) {
-		self.done = true
-		if not consumed { return error(self.corrupt()) }
-
-		return ok(true)
-	}
-
-	if self.ended {
-		if consumed { return ok(true) }
-
-		void inflateReset(strm)
-		self.ended = false
-	}
-
-	return ok(false)
-}
-
-fn var ZlibDecoder.drive(
-	strm Ptr[ZStream], in_buf, out_buf Ptr[UInt8], data &Bytes, eof Bool
-) Bytes! {
-	var acc = BytesBuilder()
-	in_len := data.length()
-	var in_off UInt = 0
-
-	while true {
-		if self.at_end(strm, in_off == in_len)? { break }
-
-		in_step := (in_len - in_off).min(INPUT_CHUNK)
-		load_input(strm, in_buf, data, in_off, in_step)
-
-		stop := self.inflate_pending(strm, out_buf, acc)?
-		in_off += in_step - stop.avail_in
-
-		if stop.code == Z_STREAM_END {
-			self.ended = true
-			continue
-		}
-
-		if in_off == in_len {
-			if eof { return error(self.corrupt()) }
-
-			break
-		}
-	}
-
-	return ok(acc.build())
+	ms_zlib_decoder_close(self.raw)
 }
 
 fn var ZlibDecoder.step(data &Bytes, eof Bool) Bytes! {
-	if self.failure_kind != 0 { return error(failure_error(self.failure_kind)) }
-	if not self.active { return ok(Bytes([])) }
-
-	strm := self.strm
-	in_buf := self.in_buf
-	out_buf := self.out_buf
-	if strm == null or in_buf == null or out_buf == null { return error(failed()) }
-
-	return self.drive(strm, in_buf, out_buf, data, eof)
+	var out = Bytes([])
+	ms_zlib_decode(self.raw, data, eof, out)?
+	return ok(out)
 }
 
 fn var ZlibDecoder.push(data &Bytes) Bytes! {
@@ -457,35 +99,11 @@ fn var ZlibDecoder.end() Bytes! {
 }
 
 export fn zlib_decoder_inactive() ZlibDecoder {
-	return ZlibDecoder(
-		has_max: false, max_bytes: 0, total: 0, gzip: false, ended: true, done: true,
-		failure_kind: 0, active: false, strm: null, in_buf: null, out_buf: null
-	)
+	return ZlibDecoder(raw: ms_zlib_decoder_inactive())
 }
 
 export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {
-	wbits := window_bits_for(format)?
-	chunks := alloc_chunks()
-	strm := chunks.strm
-	var limit UInt = 0
-
-	if max_bytes != null {
-		m := max_bytes
-		limit = m
-	}
-
-	var dec = ZlibDecoder(
-		has_max: max_bytes != null, max_bytes: limit, total: 0,
-		gzip: format == COMPRESS_GZIP, ended: false, done: false, failure_kind: 0,
-		active: false, strm: strm, in_buf: chunks.in_buf, out_buf: chunks.out_buf
-	)
-	ret := inflateInit2_(
-		strm, to_cint(wbits), zlibVersion(), to_cint(c_size[ZStream]().to_int() or 0)
-	)
-	if ret != to_cint(Z_OK) { return error(failed()) }
-
-	dec.active = true
-	return ok(dec)
+	return ok(ZlibDecoder(raw: ms_zlib_decoder_new(format, limit_of(max_bytes))?))
 }
 
 export fn zlib_decompress(data &Bytes, format Int, max_bytes UInt?) Bytes! {
@@ -494,8 +112,8 @@ export fn zlib_decompress(data &Bytes, format Int, max_bytes UInt?) Bytes! {
 }
 
 fn zlib_ws_deflate_inner(data &Bytes) Bytes! {
-	var enc = zlib_encoder_new(COMPRESS_DEFLATE, WS_DEFLATE_LEVEL)?
-	raw := enc.encode_bytes(data, Z_SYNC_FLUSH)
+	var enc = zlib_encoder_new(ZLIB_DEFLATE, WS_DEFLATE_LEVEL)?
+	raw := enc.encode(data, ZLIB_SYNC, null)?
 	n := raw.length()
 
 	if (

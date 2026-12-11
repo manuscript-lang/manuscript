@@ -4,13 +4,9 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
 
 	zlib_ws_deflate from "@std/internal/archive/compress.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	to_cint from "@std/internal/c/int.ms",
-	ms_alloc, ms_free from "@std/internal/c/memory.ms",
-	RAND_bytes from "@std/internal/c/openssl.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
 )
 
 export WS_OP_CONT := 0
@@ -97,16 +93,9 @@ type MaskKey {
 }
 
 fn new_mask_key() MaskKey? {
-	buf := ms_alloc(4)
+	raw := entropy_bytes(4).get_or(Bytes([]))
+	if raw.length() != 4 { return null }
 
-	if RAND_bytes(buf, to_cint(4)) != to_cint(1) {
-		ms_free(buf)
-		return null
-	}
-
-	u8 Ptr[UInt8] := buf
-	raw := msrt_bytes_from_ptr(u8.as_const(), 4)
-	ms_free(buf)
 	return MaskKey(raw: raw)
 }
 

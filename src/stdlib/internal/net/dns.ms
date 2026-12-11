@@ -6,9 +6,7 @@ import (
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	scratch from "@std/internal/c/bytes.ms",
-	to_cint from "@std/internal/c/int.ms",
-	RAND_bytes from "@std/internal/c/openssl.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
 	dns_host_config_text from "@std/internal/dns/sys.ms",
 	DnsConfig, parse_resolv_conf from "@std/internal/net/dns_conf.ms",
 	DNS_RCODE_NAME_ERROR,
@@ -95,10 +93,10 @@ fn turn_ns(deadline UInt) Int {
 }
 
 fn random_u16() UInt {
-	buf := scratch(2)
-	if RAND_bytes(buf.pointer(), to_cint(2)) != to_cint(1) { return 0 }
+	buf := entropy_bytes(2).get_or(Bytes([]))
+	if buf.length() != 2 { return 0 }
 
-	return get_u16(buf.to_bytes(), 0)
+	return get_u16(buf, 0)
 }
 
 fn same_peer(sender, server &String) Bool {

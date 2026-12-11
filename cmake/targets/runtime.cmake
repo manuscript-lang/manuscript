@@ -102,17 +102,29 @@ ms_library(ms_std_fs runtime/std
     fs.c fs_stream.c fs_watch.c terminal.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
+# @std/io/archive, zip, WebSocket and HTTP body compression, and the checksums: the only users of zlib.
+ms_library(ms_std_zlib runtime/std
+  SOURCES
+    zlib.c
+  LINK ms_base ms_values ms_std_text zlib)
+
+# @std/crypto symmetric half on libcrypto: random, digests, HMAC, key derivation, AES.
+ms_library(ms_std_crypto runtime/std
+  SOURCES
+    crypto.c crypto_pk.c
+  LINK ms_base ms_values ms_std_text openssl_crypto)
+
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
-    net_rt.c net_conn.c net_listen.c http_curl.c url.c h2_session.c http_serve_rt.c
+    net_rt.c net_conn.c net_listen.c tls.c http_curl.c url.c h2_session.c http_serve_rt.c
   LINK ms_base ms_values ms_std_text ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers
 endif()
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
-foreach(target ms_std_bignum ms_std_net)
+foreach(target ms_std_bignum ms_std_crypto ms_std_net)
   add_dependencies(${target} openssl_build)
 endforeach()
 
@@ -144,7 +156,7 @@ endif()
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ${ms_malloc_lib} ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
   ms_std_time m openssl_crypto ms_std_bignum
-  ms_std_net ms_std_process ms_std_fs pcre2 zlib)
+  ms_std_net ms_std_zlib ms_std_crypto ms_std_process ms_std_fs pcre2 zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.
   set(glibc_compat sys/glibc_stat.c sys/glibc_start.c)

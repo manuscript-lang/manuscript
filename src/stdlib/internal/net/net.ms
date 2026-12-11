@@ -5,8 +5,8 @@ import (
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
+	TlsCtx from "@std/internal/abi.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
-	TlsCtx from "@std/internal/c/openssl.ms",
 	text_from_c from "@std/internal/c/text.ms",
 )
 

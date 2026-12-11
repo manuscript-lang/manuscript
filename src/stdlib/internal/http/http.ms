@@ -2,9 +2,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
 
-	H2Session, MsBuf from "@std/internal/abi.ms",
+	H2Session, MsBuf, TlsCtx from "@std/internal/abi.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
-	TlsCtx from "@std/internal/c/openssl.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 )

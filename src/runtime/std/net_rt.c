@@ -493,7 +493,8 @@ int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx) {
   return SSL_CTX_set_default_verify_paths((SSL_CTX *)ssl_ctx) == 1 ? 1 : 0;
 #endif
 }
-void *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn, int64_t alpn_len) {
+MsNetTlsCtx *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn,
+                                 int64_t alpn_len) {
   MsNetTlsCtx *ctx = ms_alloc_zeroed(sizeof *ctx);
   atomic_init(&ctx->references, 1);
   ctx->ssl = ssl_ctx;
