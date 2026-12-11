@@ -173,7 +173,7 @@ fn go_lower(data &Bytes) Bytes {
 		c := data.get(i).to_int()
 		var width UInt = if c < 128 { 1 } else { sequence_width(c) }
 		scalar := if width > 1 and i + width <= data.length() {
-			data.decode_utf8_range(i, i + width)
+			data.view(i, i + width).decode_utf8()
 		} else {
 			null
 		}

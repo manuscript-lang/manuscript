@@ -256,7 +256,7 @@ fn coefficient_text(number &ExactNumber) String {
 	}
 
 	// The lexical scan already validated ASCII; these byte ranges are UTF-8.
-	return (number.coefficient.decode_utf8_range(number.first, end) or "").replace(
+	return (number.coefficient.view(number.first, end).decode_utf8() or "").replace(
 		".", ""
 	)
 }

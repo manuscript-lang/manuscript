@@ -14,9 +14,9 @@ fn format_int(fmt &String, value CInt) String! {
 	pattern := c_str(fmt)?
 	written := snprintf(mem.pointer(), 64, pattern.pointer(), value)
 	return ok(
-		mem.to_bytes().decode_utf8_range(
+		mem.to_bytes().view(
 			0, written.to_int().to_uint64() or 0
-		) or ""
+		).decode_utf8() or ""
 	)
 }
 
@@ -37,9 +37,9 @@ test "variadic call passes literals, longs, strings, doubles, and many arguments
 	)
 	expect_true(written == 22)?
 	expect_true(
-		mem.to_bytes().decode_utf8_range(
+		mem.to_bytes().view(
 			0, (written.to_int().to_uint64() or 0)
-		) == "7 -9 hi 2.50 1 2 3 4 5"
+		).decode_utf8() == "7 -9 hi 2.50 1 2 3 4 5"
 	)?
 }
 
@@ -48,9 +48,9 @@ test "variadic call with a literal double and no extra arguments" {
 	pattern := c_str("%.1f|")?
 	written := snprintf(mem.pointer(), 32, pattern.pointer(), 1.5)
 	expect_true(
-		mem.to_bytes().decode_utf8_range(
+		mem.to_bytes().view(
 			0, written.to_int().to_uint64() or 0
-		) == "1.5|"
+		).decode_utf8() == "1.5|"
 	)?
 
 	plain := c_str("plain")?
@@ -68,9 +68,9 @@ test "variadic call promotes narrow integers and Float32 like C" {
 	e Float32 := 1.5
 	written := snprintf(mem.pointer(), 64, pattern.pointer(), a, b, c, d, e)
 	expect_true(
-		mem.to_bytes().decode_utf8_range(
+		mem.to_bytes().view(
 			0, written.to_int().to_uint64() or 0
-		) == "-3 -300 250 65000 1.50"
+		).decode_utf8() == "-3 -300 250 65000 1.50"
 	)?
 }
 
@@ -84,8 +84,8 @@ test "variadic call passes more floats and integers than registers" {
 		6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5
 	)
 	expect_true(
-		mem.to_bytes().decode_utf8_range(
+		mem.to_bytes().view(
 			0, written.to_int().to_uint64() or 0
-		) == "1 1.5 2 2.5 3 3.5 4 4.5 5 5.5 6 6.5 7 7.5 8 8.5 9 9.5 10 10.5"
+		).decode_utf8() == "1 1.5 2 2.5 3 3.5 4 4.5 5 5.5 6 6.5 7 7.5 8 8.5 9 9.5 10 10.5"
 	)?
 }

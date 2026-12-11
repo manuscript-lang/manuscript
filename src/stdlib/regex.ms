@@ -136,7 +136,7 @@ fn Regex.capture_all_spans(
 /*
 A match or capture range in UTF-8 bytes, with an exclusive end; no normalization is applied.
 Example: a match of `é` in `aé` spans bytes 1 through 3, not scalar positions 1 through 2.
-Extract text with `data.decode_utf8_range(span.start, span.end)` on its original Bytes.
+Extract text with `data.view(span.start, span.end).decode_utf8()` on its original Bytes.
 */
 export type RegexSpan {
 	// Zero-based inclusive UTF-8 byte offset in the input string.

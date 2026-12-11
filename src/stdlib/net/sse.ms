@@ -273,7 +273,7 @@ fn end_line(
 	}
 
 	line := ok_or(
-		bytes.decode_utf8_range(from, end),
+		bytes.view(from, end).decode_utf8(),
 		Error("SSE line is not valid UTF-8", kind: "EBADMSG")
 	)?
 	if line.starts_with(":") { return ok() }

@@ -45,7 +45,7 @@ fn var FrameReader.next() String? {
 	at := self.pending.index_of(HEADER_END.to_bytes())
 	if at == null { return null }
 
-	head := self.pending.decode_utf8_range(0, at) or ""
+	head := self.pending.view(0, at).decode_utf8() or ""
 	length := content_length(head)
 
 	if length < 0 or length > MAX_BODY {
@@ -57,7 +57,7 @@ fn var FrameReader.next() String? {
 	end := start + length
 	if self.pending.length() < end { return null }
 
-	body := self.pending.decode_utf8_range(start, end)
+	body := self.pending.view(start, end).decode_utf8()
 	rest := self.pending.slice(end, self.pending.length())
 
 	if rest.is_error() {

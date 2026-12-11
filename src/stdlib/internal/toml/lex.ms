@@ -96,7 +96,7 @@ export fn invalid(lex &Lexer, reason &String) Error {
 
 // The text between two byte offsets of the document.
 export fn slice_text(lex &Lexer, start, end UInt) String {
-	return lex.data.decode_utf8_range(start, end) or ""
+	return lex.data.view(start, end).decode_utf8() or ""
 }
 
 // Skips blanks, and in multiline mode also newlines and comments.

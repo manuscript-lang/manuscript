@@ -38,7 +38,7 @@ fn Lines.check(size UInt) Void! {
 // UTF-8 fail with `EBADMSG` rather than becoming an empty line. The range is decoded
 // in place, without first copying the line into a `Bytes`.
 fn Lines.decode(start, stop UInt) String! {
-	text := self.data.decode_utf8_range(start, stop)
+	text := self.data.view(start, stop).decode_utf8()
 	if text != null { return ok(text) }
 
 	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
@@ -79,7 +79,7 @@ fn var Lines.take(stop UInt, terminated Bool) String! {
 	self.pending_cr = false
 	self.start = resume
 
-	text := all.decode_utf8_range(0, trimmed)
+	text := all.view(0, trimmed).decode_utf8()
 	if text != null { return ok(text) }
 
 	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))

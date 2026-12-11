@@ -38,7 +38,7 @@ test "compact collapses runs only" {
 	expect_equal(one, [7])?
 
 	var words = ["a", "A", "b"]
-	words.compact_by((a, b) => a.lower() == b.lower())
+	words.compact((a, b) => a.lower() == b.lower())
 	expect_equal(words, ["a", "b"])?
 }
 
@@ -58,11 +58,11 @@ test "rotate wraps in both directions" {
 	expect_equal(empty, List[Int]())?
 }
 
-test "is_sorted and is_sorted_by" {
+test "is_sorted with and without a comparator" {
 	expect_true([1, 2, 2, 5].is_sorted())?
 	expect_false([2, 1].is_sorted())?
 	expect_true(List[Int]().is_sorted())?
-	expect_true([3, 2, 1].is_sorted_by((a, b) => b - a))?
+	expect_true([3, 2, 1].is_sorted((a, b) => b - a))?
 }
 
 test "sorted_by_key is stable" {

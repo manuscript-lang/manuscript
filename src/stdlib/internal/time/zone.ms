@@ -64,7 +64,7 @@ fn Zone.type_at(t UInt) ZoneAt {
 	}
 	return ZoneAt(
 		offset: be_i32(self.data, at),
-		abbreviation: self.data.decode_utf8_range(start, stop) or ""
+		abbreviation: self.data.view(start, stop).decode_utf8() or ""
 	)
 }
 
@@ -242,14 +242,14 @@ fn var Scan.name() String {
 
 		finish := self.pos
 		if not self.eat(62) { self.bad = true }
-		return self.text.decode_utf8_range(start, finish) or ""
+		return self.text.view(start, finish).decode_utf8() or ""
 	}
 
 	while ascii_letter(self.peek()) {
 		self.pos += 1
 	}
 	if self.pos - start < 3 { self.bad = true }
-	return self.text.decode_utf8_range(start, self.pos) or ""
+	return self.text.view(start, self.pos).decode_utf8() or ""
 }
 
 // `[+-]hh[:mm[:ss]]` in seconds, the sign as written.

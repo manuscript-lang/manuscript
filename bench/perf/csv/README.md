@@ -28,7 +28,7 @@ Three runs each; ranges are best-of-200 per run.
 | quoted | 785-832 µs | 804-911 µs |
 | plain | 476-535 µs | 974-1212 µs |
 
-`parse` scans the input once as `Bytes` with `index_of_byte` and decodes each cell with `decode_utf8_range`; lines without quotes still take one native `split`.
+`parse` scans the input once as `Bytes` with `index_of_byte` and decodes each cell with `view(start, end).decode_utf8()`; lines without quotes still take one native `split`.
 
 ## 2026-11-15, Linux amd64, 4 cores, `stringify` without per-row strings
 
