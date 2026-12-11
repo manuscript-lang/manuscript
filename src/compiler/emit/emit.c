@@ -1,5 +1,6 @@
 #include "compiler/emit/emit_cx.h"
 
+#include "base/fatal.h"
 #include "base/file.h"
 #include "compiler/llvm/llvm_inproc.h"
 #include "compiler/mir/mir_analysis.h"
@@ -32,6 +33,15 @@ const char *emit_value_register_type(EmitCx *cx, MirValue value) {
 void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf) {
   if (emit_wide_name(cx->wide, out, value, leaf)) return;
   ms_strbuild_printf(out, leaf == 0 ? "%%v%u" : "%%v%u.%u", value, leaf);
+}
+
+/* A single-leaf value (an index, a count, a flag) is always a register `%vN`. Anything wider or held in a cell has no
+ * such register, so naming it here is a compiler bug: stop instead of emitting IR that reads the wrong thing. */
+void emit_scalar_name(EmitCx *cx, MsStrBuild *out, MirValue value) {
+  if (emit_value_leaves(cx, value).len != 1 || emit_wide_held(cx, value)) {
+    ms_fatal(MS_FATAL_INVARIANT, "emit_scalar_name on a value with no single register");
+  }
+  ms_strbuild_printf(out, "%%v%u", value);
 }
 
 void emit_append_escaped(MsStrBuild *out, MsSpan text) {
