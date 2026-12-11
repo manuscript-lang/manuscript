@@ -114,7 +114,27 @@ export extern fn msstd_fs_file_set_times(
 	file NativeFile, accessed, modified Timestamp
 ) Void!
 
-export extern fn msstd_fs_watch_next(watcher NativeWatcher) List[FileEvent]?!
+// One watch event as C hands it over: the path bytes and the kind (0 change, 1 rename,
+// 2 rescan).
+type RawWatchEvent {
+	path_ptr, path_len, path_cap UInt
+	kind Int
+}
+
+extern fn ms_fs_watch_next(watcher NativeWatcher) RawWatchEvent?!
+
+// The next event as a one-element batch, or null once the watcher ends.
+// ms: allow_effect ffi
+export fn msstd_fs_watch_next(watcher &NativeWatcher) List[FileEvent]?! {
+	raw := ms_fs_watch_next(watcher)?
+	if raw == null { return ok(null) }
+
+	path := (
+		msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap).decode_utf8() or ""
+	)
+	kind := if raw.kind == 2 { "rescan" } else if raw.kind == 1 { "rename" } else { "change" }
+	return ok([FileEvent(path, kind)])
+}
 
 export extern fn msstd_fs_watch_close(watcher NativeWatcher) Void
 

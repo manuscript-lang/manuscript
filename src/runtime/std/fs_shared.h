@@ -42,8 +42,11 @@ typedef struct MsFsTimestamp {
 typedef struct MsFsFilesystem {
   int64_t kind, block_size, blocks, blocks_free, blocks_available, files, files_free;
 } MsFsFilesystem;
+/* One watch event: the path text as a buffer Manuscript adopts, and the kind (0 change, 1 rename, 2 rescan). */
 typedef struct MsFsEvent {
-  MsString path, kind;
+  uint8_t *path;
+  uint64_t path_len, path_cap;
+  int64_t kind;
 } MsFsEvent;
 
 enum {
