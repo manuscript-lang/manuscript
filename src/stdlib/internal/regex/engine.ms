@@ -6,7 +6,7 @@ import (
 	Regex from "@std/regex.ms",
 
 	to_csize from "@std/internal/c/int.ms",
-	Pcre2Code, Pcre2CompileContext, Pcre2General, Pcre2MatchContext, Pcre2MatchData, RegexBox from "@std/internal/regex/pcre2.ms",
+	Pcre2Code, Pcre2General, Pcre2MatchContext, Pcre2MatchData, RegexBox from "@std/internal/regex/pcre2.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
