@@ -1,6 +1,4 @@
 import (
-	Bytes from "@std/bytes.ms",
-	ReadStream from "@std/io/io.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
@@ -10,7 +8,7 @@ import (
 )
 
 /*
-Conversions between text and quoted literals, plus scalar streaming.
+Conversions between text and quoted literals.
 Scalar classification lives in `@std/unicode.ms`; whole-string operations such as `parse_bool`,
 `fields_by`, `trim_chars` and `title` are methods on String.
 
@@ -20,21 +18,6 @@ import quote from "@std/text.ms"
 print(quote("a\tb"))           // a double-quoted literal with the escape written out
 ```
 */
-
-/*
-Quotes text as a double-quoted literal, using the escapes of Manuscript string literals.
-Printable Unicode stays as is; controls, bidi controls and U+2028/U+2029 become `\u{..}`.
-Braces stay as they are, because plain `"..."` text never interpolates. The result is valid source text for the same string.
-*/
-export fn quote(text &String) String {
-	return quote_with(text, false)
-}
-
-// Like `quote`, but every non-ASCII scalar is written as `\u{..}`, so the result is
-// pure ASCII.
-export fn quote_ascii(text &String) String {
-	return quote_with(text, true)
-}
 
 // Whether `c` is written as `\u{..}`: controls, bidi controls, U+2028 and U+2029, and
 // every non-ASCII scalar when `ascii_only`.
@@ -57,7 +40,14 @@ fn quote_escape(c Int, ascii_only Bool) String? {
 	return null
 }
 
-fn quote_with(text &String, ascii_only Bool) String {
+/*
+Quotes text as a double-quoted literal, using the escapes of Manuscript string literals.
+Printable Unicode stays as is unless `ascii_only`, which writes every non-ASCII scalar as
+`\u{..}`; controls, bidi controls and U+2028/U+2029 always become `\u{..}`. Braces stay as
+they are, because plain `"..."` text never interpolates. The result is valid source text for
+the same string.
+*/
+export fn quote(text &String, ascii_only Bool = false) String {
 	var out = "\""
 	var run_start UInt = 0
 	var i UInt = 0
@@ -166,43 +156,4 @@ export fn unquote(text &String) String! {
 	}
 
 	return from_scalars(out)
-}
-
-// Reads a string's scalars one at a time, decoding its UTF-8 bytes where it stands.
-type ScalarSource {
-	// The UTF-8 text, encoded once by `scalars`.
-	bytes Bytes
-	// Byte offset of the next scalar, always on a scalar boundary.
-	at UInt
-}
-
-// The next scalar as a one-scalar String, or null at the end.
-fn var ScalarSource.next() String?! {
-	if self.at >= self.bytes.length() { return ok(null) }
-
-	stop := self.at + scalar_width(self.bytes.get(self.at).to_int())
-	scalar := self.bytes.decode_utf8_range(self.at, stop)
-	self.at = stop
-	return ok(scalar)
-}
-
-// Releases nothing; the bytes are owned by the source.
-fn move ScalarSource.close() Void! {
-	return ok()
-}
-
-// Bytes in the scalar a lead byte starts.
-fn scalar_width(lead Int) UInt {
-	if lead < 128 { return 1 }
-	if lead < 224 { return 2 }
-	if lead < 240 { return 3 }
-
-	return 4
-}
-
-// A stream of the text's scalars, each as a one-scalar String. Unlike `get(index)`,
-// which walks from the start every time, the stream decodes the next scalar where it
-// stopped, so scanning long non-ASCII text is linear.
-export fn scalars(text &String) ReadStream[String] {
-	return ReadStream[String](ScalarSource(text.to_bytes(), 0))
 }

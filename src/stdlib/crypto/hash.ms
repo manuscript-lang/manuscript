@@ -6,7 +6,6 @@
 // and other secure digests, see `@std/crypto/crypto.ms`.
 import (
 	Bytes from "@std/bytes.ms",
-	ReadStream from "@std/io/io.ms",
 	wrapping_multiply from "@std/math/bits.ms",
 	secure_int from "@std/random.ms",
 
@@ -239,20 +238,6 @@ fn MapHash.hash_string(text &String) UInt64 {
 // Returns an unpredictable seed from the operating system.
 export fn random_seed() Int {
 	return secure_int(-9223372036854775807).get_or(0)
-}
-
-/*
-Reads `input` to the end and returns the CRC-64 of all its bytes with the given polynomial, as `crc64` does for
-bytes in hand. Retains no input bytes, and consumes and closes the stream. A failed read returns its error.
-*/
-export fn crc64_of(input ReadStream[Bytes], polynomial Crc64Polynomial) UInt64! {
-	var sum = Crc64(polynomial: polynomial)
-	var source = input
-	for chunk in source {
-		sum.update(chunk)
-	}
-	source.close()?
-	return ok(sum.value())
 }
 
 // 64-bit state is held in an Int; this reads its bit pattern as an unsigned word.

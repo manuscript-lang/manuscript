@@ -4,7 +4,7 @@
 // (`tools/ms1/cli/src/cache_keys.ms`).
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 
 	is_number from "./display.ms",
 	MIR_TY_BOOL,
@@ -94,7 +94,7 @@ fn hex_nibble(n Int) UInt8 {
 }
 
 fn sha256_prefix(data &Bytes, hex_len Int) String {
-	digest := sha256(data)
+	digest := HashAlgorithm.Sha256.digest(data)
 	var out = BytesBuilder()
 	var written = 0
 

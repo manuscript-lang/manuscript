@@ -3,7 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	map_from_entries from "@std/collections/collections.ms",
-	sha256, sha512 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	parse from "@std/data/html.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	stderr, stdout from "@std/io/io.ms",
@@ -14,10 +14,8 @@ import (
 )
 
 test "stdlib natives bound to a name behave like the call" {
-	digest := sha256
-	wide := sha512
-	expect_equal(digest(Bytes([1])), sha256(Bytes([1])))?
-	expect_equal(wide(Bytes([1])).length(), 64)?
+	digest := HashAlgorithm.Sha256.digest
+	expect_equal(digest(Bytes([1])), HashAlgorithm.Sha256.digest(Bytes([1])))?
 
 	page := parse
 	expect_true(page("<p>x</p>").is_ok())?

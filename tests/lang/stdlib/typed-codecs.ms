@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	Bytes from "@std/bytes.ms",
-	HashAlgorithm, sha256, sha384, sha512 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	ArchiveEntry,
 	ArchiveFormat,
 	ArchiveOptions,
@@ -25,13 +25,13 @@ fn call_digest[T](operation fn(&Bytes) T, data &Bytes) T {
 
 test "typed SHA selectors match their algorithms and retain bound operations" {
 	data := "abc".to_bytes()
-	expect_equal(digest(HashAlgorithm.Sha256, data), sha256(data))?
-	expect_equal(digest(HashAlgorithm.Sha384, data), sha384(data))?
-	expect_equal(digest(HashAlgorithm.Sha512, data), sha512(data))?
+	expect_equal(digest(HashAlgorithm.Sha256, data), HashAlgorithm.Sha256.digest(data))?
+	expect_equal(digest(HashAlgorithm.Sha384, data), HashAlgorithm.Sha384.digest(data))?
+	expect_equal(digest(HashAlgorithm.Sha512, data), HashAlgorithm.Sha512.digest(data))?
 
 	stored := HashAlgorithm.Sha384.digest
-	expect_equal(stored(data), sha384(data))?
-	expect_equal(call_digest(stored, data), sha384(data))?
+	expect_equal(stored(data), HashAlgorithm.Sha384.digest(data))?
+	expect_equal(call_digest(stored, data), HashAlgorithm.Sha384.digest(data))?
 
 	key := "key".to_bytes()
 	for algorithm in [HashAlgorithm.Sha256, HashAlgorithm.Sha384, HashAlgorithm.Sha512] {

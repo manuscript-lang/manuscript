@@ -1,7 +1,7 @@
 // TOML scalars for the parser (`@std/data/toml.ms`): date and time validation and the
 // classification of bare tokens as booleans, numbers and date-times.
 import (
-	log, parse_float, parse_int, sqrt from "@std/math/math.ms",
+	log, parse_int, sqrt from "@std/math/math.ms",
 
 	is_leap from "@std/internal/time/time.ms",
 	Lexer, invalid_at from "@std/internal/toml/lex.ms",
@@ -212,7 +212,9 @@ fn float_scalar(lex &Lexer, text, clean &String, at UInt) Scalar! {
 	if clean == "nan" { return ok(Scalar.FloatScalar(sqrt((-1.0)))) }
 
 	check_float(lex, clean, at)?
-	if value := parse_float(text.replace("_", "")) {
+
+	value := text.replace("_", "").parse_float()
+	if value != null {
 		return ok(Scalar.FloatScalar(value))
 	}
 

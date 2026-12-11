@@ -4,7 +4,7 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	CInt, ConstPtr, Ptr, bytes_ptr, c_memory from "@std/c.ms",
 	Decimal, RoundingMode from "@std/math/decimal.ms",
-	BigInt, big_int_of_int, infinity, parse_float from "@std/math/math.ms",
+	BigInt, big_int_of_int, infinity from "@std/math/math.ms",
 
 	signed from "@std/internal/runtime/count.ms",
 	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
@@ -193,7 +193,8 @@ export fn msstd_decimal_to_float(value Decimal) Float {
 	if adj < -325 { return saturated(s, false) }
 
 	prefix := if s < 0 { "-" } else { "" }
-	if f := parse_float(f"{prefix}{raw}e{exp}") { return f }
+	f := f"{prefix}{raw}e{exp}".parse_float()
+	if f != null { return f }
 
 	return saturated(s, adj >= 0)
 }

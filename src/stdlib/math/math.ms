@@ -70,7 +70,6 @@ import (
 	tanh as libm_tanh from "@std/internal/c/libm.ms",
 	msrt_float_to_bits from "@std/internal/runtime/bytes.ms",
 	invalid_data, invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
-	msrt_numbers_parse_float,
 	msstd_bigint_equal,
 	msstd_math_ceil,
 	msstd_math_floor,
@@ -83,7 +82,7 @@ import (
 /*
 Floating-point and integer math: trigonometric, exponential, logarithmic and rounding functions on `Float`;
 constants such as `pi` and `max_int`; `Int` helpers for bit manipulation, wrapping arithmetic and 128-bit word arithmetic;
-text parsing with `parse_float` and `parse_int`; and `BigInt`, an arbitrary-precision integer, with `factorial` and `binomial`.
+text parsing with `parse_int` (floats parse with `text.parse_float()`); and `BigInt`, an arbitrary-precision integer, with `factorial` and `binomial`.
 Float functions follow IEEE 754 rules for NaN, infinities and signed zero. For exact fractions see `@std/math/big.ms`,
 for complex numbers `@std/math/complex.ms`, and for summary statistics `@std/math/statistics.ms`.
 */
@@ -513,12 +512,6 @@ export log10e Float := 0.43429448190325176
 export sqrt2 Float := 1.4142135623730951
 // The square root of 1/2.
 export sqrt_half Float := 0.7071067811865476
-
-// Parses a decimal floating-point number using Manuscript's numeric syntax, plus `NaN`,
-// `Infinity`, `+Infinity` and `-Infinity`.
-export fn parse_float(text &String) Float! {
-	return msrt_numbers_parse_float(text)
-}
 
 fn radix_prefix(raw &Bytes, at, n UInt) Int {
 	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }

@@ -1,6 +1,9 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
-import expect_equal from "@std/test/test.ms"
+import (
+	NormalizationForm from "@std/string.ms",
+	expect_equal from "@std/test/test.ms",
+)
 
 test "ASCII normalization is identical under every form and byte budget" {
 	pattern := "aZ09\u{0}\t\n\u{7f}"
@@ -9,7 +12,10 @@ test "ASCII normalization is identical under every form and byte budget" {
 	for length in length_list {
 		text := pattern.repeat((length + 7) / 8).slice(0, length)
 
-		for form in ["NFC", "NFD", "NFKC", "NFKD"] {
+		for form in [
+			NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
+			NormalizationForm.Nfkd
+		] {
 			expect_equal(text.normalize(form).get(), text.clone())?
 			expect_equal(text.normalize(form, length).get(), text.clone())?
 
@@ -33,11 +39,17 @@ test "normalization falls back for Unicode before and after long ASCII prefixes"
 	for length in length_list {
 		ascii := "x".repeat(length)
 
-		for form in ["NFC", "NFD", "NFKC", "NFKD"] {
-			var expected = "e\u{301}fi"
-			if form == "NFC" { expected = "éﬁ" }
-			if form == "NFD" { expected = "e\u{301}ﬁ" }
-			if form == "NFKC" { expected = "éfi" }
+		for form in [
+			NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
+			NormalizationForm.Nfkd
+		] {
+			expected := match form {
+				Nfc => "éﬁ"
+				Nfd => "e\u{301}ﬁ"
+				Nfkc => "éfi"
+				Nfkd => "e\u{301}fi"
+			}
+
 			expect_equal(("éﬁ" + ascii).normalize(form).get(), expected + ascii)?
 			expect_equal((ascii + "éﬁ").normalize(form).get(), ascii + expected)?
 		}

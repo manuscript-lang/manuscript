@@ -12,7 +12,7 @@
 // Usage: ms run bench/perf/tools/workloads.ms [-- repeats]; MS picks the compiler;
 // BENCH_OUTPUT keeps the evidence directory.
 import (
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	JsonValue, parse from "@std/data/json.ms",
 	arguments from "@std/os/env.ms",
@@ -79,8 +79,13 @@ fn evidence(dir, name &String, n Int, input &String, measured &Measured) Void {
 	doc.add("name", jstr(name.clone()))
 	doc.add("repeats", jint(n))
 	doc.add("samples", jlist(samples))
-	doc.add("input_sha256", jstr(hex_encode(sha256(input.to_bytes()))))
-	doc.add("output_sha256", jstr(hex_encode(sha256(measured.expected.to_bytes()))))
+	doc.add(
+		"input_sha256", jstr(hex_encode(HashAlgorithm.Sha256.digest(input.to_bytes())))
+	)
+	doc.add(
+		"output_sha256",
+		jstr(hex_encode(HashAlgorithm.Sha256.digest(measured.expected.to_bytes())))
+	)
 	doc.add("binaries_sha256", jobject(binaries))
 	write_text(f"{dir}/samples.json", dump(jobject(doc)))
 }

@@ -10,7 +10,7 @@
 // Mirrors src/compiler/link/{link,link_job,link_linux,link_macos,link_windows}.c.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	canonicalize,
 	create_directory,
@@ -350,7 +350,7 @@ fn absolute_posix(path &String) String {
 // name wherever it was built.
 fn stage_object(dir, path &String) String! {
 	bytes := read_file(path).wait()?
-	staged := join([dir.clone(), f"{hex_encode(sha256(bytes))}.o"])
+	staged := join([dir.clone(), f"{hex_encode(HashAlgorithm.Sha256.digest(bytes))}.o"])
 	write_file(staged, bytes, replace: true).wait()?
 	return ok(staged)
 }

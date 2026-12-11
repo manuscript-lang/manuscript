@@ -1,6 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	base64_decode, base64_encode, hex_encode from "@std/data/encoding.ms",
 
 	words from "./src/harness.ms",
@@ -41,7 +41,7 @@ bench "encoding.hex_encode" per 157689 {
 }
 
 bench "crypto.sha256" per 157689 {
-	sha256(fixture.blob).length()
+	HashAlgorithm.Sha256.digest(fixture.blob).length()
 }
 
 bench "bytes.builder" per 100000 {

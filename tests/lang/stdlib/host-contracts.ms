@@ -5,33 +5,26 @@ import (
 	panic from "@std/core.ms",
 	CompressOptions, CompressionFormat, compress, decompress from "@std/io/archive.ms",
 	OpenMode, OpenOptions, Seek, open, temporary, write_file from "@std/os/fs.ms",
+	NormalizationForm from "@std/string.ms",
 	expect_equal, expect_error, expect_false from "@std/test/test.ms",
 )
 
 test "closed normalization forms reject spelling changes with their domain errors" {
 	data := "text".to_bytes()
-	normalization_error String! := error(Error("invalid input", kind: "EINVAL"))
-	for form in ["nfc", "NFC ", ""] {
-		expect_equal("text".normalize(form), normalization_error)?
-	}
-	for form in ["NFC", "NFD", "NFKC", "NFKD"] {
+	for form in [
+		NormalizationForm.Nfc, NormalizationForm.Nfd, NormalizationForm.Nfkc,
+		NormalizationForm.Nfkd
+	] {
 		expect_equal(("text".normalize(form)?), "text")?
 	}
 	for format in [
-		CompressionFormat.Gzip,
-		CompressionFormat.Zlib,
-		CompressionFormat.Deflate,
+		CompressionFormat.Gzip, CompressionFormat.Zlib, CompressionFormat.Deflate
 	] {
 		for level in [0, 9] {
 			expect_equal(
 				(
 					decompress(
-						compress(
-							data,
-							format,
-							CompressOptions(level: level),
-						)?,
-						format,
+						compress(data, format, CompressOptions(level: level))?, format
 					)?
 				),
 				data,
@@ -42,12 +35,8 @@ test "closed normalization forms reject spelling changes with their domain error
 	level_error Bytes! := error(Error("invalid input", kind: "EINVAL"))
 	for level in [-1, 10] {
 		expect_equal(
-			compress(
-				data,
-				CompressionFormat.Gzip,
-				CompressOptions(level: level),
-			),
-			level_error,
+			compress(data, CompressionFormat.Gzip, CompressOptions(level: level)),
+			level_error
 		)?
 	}
 }
@@ -55,12 +44,8 @@ test "closed normalization forms reject spelling changes with their domain error
 test "every open mode with and without exclusive creation opens" {
 	temporary := temporary("manuscript-open-modes-")?
 	modes := [
-		OpenMode.Read,
-		OpenMode.ReadWrite,
-		OpenMode.Write,
-		OpenMode.WriteRead,
-		OpenMode.Append,
-		OpenMode.AppendRead,
+		OpenMode.Read, OpenMode.ReadWrite, OpenMode.Write, OpenMode.WriteRead,
+		OpenMode.Append, OpenMode.AppendRead
 	]
 
 	for index in 0..modes.length() {
@@ -82,9 +67,7 @@ test "every open mode with and without exclusive creation opens" {
 	expect_equal(refused.kind, "EEXIST")?
 
 	fresh := open(
-		f"{temporary.path()}/fresh",
-		OpenMode.AppendRead,
-		OpenOptions(exclusive: true),
+		f"{temporary.path()}/fresh", OpenMode.AppendRead, OpenOptions(exclusive: true)
 	)?
 	void fresh.stat()?
 }
@@ -103,7 +86,6 @@ test "full byte counts positions EOF and stream aliases retain their contracts" 
 	expect_equal((handle.seek(0, Seek.Start)?), 0)?
 	expect_equal(((handle.read()?) or panic("called get() on null")).length(), 65536)?
 	expect_equal((handle.read_file()?).length(), 14464)?
-
 	void handle.seek(0, Seek.Start)?
 	handle.write("XY")?
 	expect_equal((handle.read_at(0, 2)?), "XY".to_bytes())?
@@ -131,9 +113,7 @@ test "full byte counts positions EOF and stream aliases retain their contracts" 
 test "a handle keeps its own position across append writes, seeks and reads" {
 	temporary := temporary("manuscript-position-")?
 	var handle = open(
-		f"{temporary.path()}/log",
-		OpenMode.AppendRead,
-		OpenOptions(permissions: 384),
+		f"{temporary.path()}/log", OpenMode.AppendRead, OpenOptions(permissions: 384)
 	)?
 	handle.write("abc")?
 	expect_equal((handle.seek(0, Seek.Current)?), 3)?

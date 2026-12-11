@@ -7,7 +7,7 @@
 // (src/compiler/project/attach.c).
 import (
 	Bytes from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
+	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	canonicalize, exists, read_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
@@ -109,7 +109,7 @@ export fn verify_file(package &Package, relative &String, bytes &Bytes) Void! {
 			f"{package.key}/{relative} is not in the locked package; run `ms install` to restore it"
 		))
 	}
-	if hex_encode(sha256(bytes)) != expected {
+	if hex_encode(HashAlgorithm.Sha256.digest(bytes)) != expected {
 		return error(Error(
 			f"{package.key}/{relative} in the cache does not match ms.lock; run `ms install` to restore it"
 		))
