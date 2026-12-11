@@ -1,7 +1,11 @@
 // Packed 3-level Unicode 17/16 property & width tables (0 mismatches vs PCRE2 +
 // unicode-width).
 
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+
+	decode_rune from "@std/internal/text/utf8.ms",
+)
 
 UCD_TOP := """
         000102030405060708090:0;0<0=0>0?101112131415161718191:1:1:1:1:1:
@@ -479,71 +483,6 @@ export fn unicode_in_category(scalar Int, category &String) Bool {
 	return false
 }
 
-// One decoded UTF-8 scalar and the bytes it took; invalid bytes decode as U+FFFD, one
-// at a time.
-type Decoded {
-	rune Int
-	step UInt
-}
-
-// The byte at `at` when it is inside `bytes` and within `lo` through `hi`, else -1.
-fn utf8_byte(bytes &Bytes, at UInt, lo, hi Int) Int {
-	if at >= bytes.length() { return -1 }
-
-	b := bytes.get(at).to_int()
-	if b < lo or b > hi { return -1 }
-
-	return b
-}
-
-fn invalid_scalar() Decoded {
-	return Decoded(rune: 0xFFFD, step: 1)
-}
-
-fn decode_two(bytes &Bytes, at UInt, b0 Int) Decoded {
-	b1 := utf8_byte(bytes, at + 1, 0x80, 0xBF)
-	if b1 < 0 { return invalid_scalar() }
-
-	return Decoded(rune: (b0 - 0xC0) * 64 + (b1 - 0x80), step: 2)
-}
-
-fn decode_three(bytes &Bytes, at UInt, b0 Int) Decoded {
-	lo := if b0 == 0xE0 { 0xA0 } else { 0x80 }
-	hi := if b0 == 0xED { 0x9F } else { 0xBF }
-	b1 := utf8_byte(bytes, at + 1, lo, hi)
-	b2 := utf8_byte(bytes, at + 2, 0x80, 0xBF)
-	if b1 < 0 or b2 < 0 { return invalid_scalar() }
-
-	return Decoded(rune: (b0 - 0xE0) * 4096 + (b1 - 0x80) * 64 + (b2 - 0x80), step: 3)
-}
-
-fn decode_four(bytes &Bytes, at UInt, b0 Int) Decoded {
-	lo := if b0 == 0xF0 { 0x90 } else { 0x80 }
-	hi := if b0 == 0xF4 { 0x8F } else { 0xBF }
-	b1 := utf8_byte(bytes, at + 1, lo, hi)
-	b2 := utf8_byte(bytes, at + 2, 0x80, 0xBF)
-	b3 := utf8_byte(bytes, at + 3, 0x80, 0xBF)
-	if b1 < 0 or b2 < 0 or b3 < 0 { return invalid_scalar() }
-
-	return Decoded(
-		rune: (b0 - 0xF0) * 262144 + (b1 - 0x80) * 4096 + (b2 - 0x80) * 64 + (
-			b3 - 0x80
-		),
-		step: 4,
-	)
-}
-
-// The scalar starting at byte `at`.
-fn decode_scalar(bytes &Bytes, at UInt) Decoded {
-	b0 := bytes.get(at).to_int()
-	if b0 < 0x80 { return Decoded(rune: b0, step: 1) }
-	if b0 >= 0xC2 and b0 <= 0xDF { return decode_two(bytes, at, b0) }
-	if b0 >= 0xE0 and b0 <= 0xEF { return decode_three(bytes, at, b0) }
-	if b0 >= 0xF0 and b0 <= 0xF4 { return decode_four(bytes, at, b0) }
-
-	return invalid_scalar()
-}
-
 // Whether `rune` is an emoji skin tone modifier.
 fn is_skin_tone(rune Int) Bool {
 	return rune >= 0x1F3FB and rune <= 0x1F3FF
@@ -653,8 +592,8 @@ export fn unicode_display_width(text &String) UInt! {
 	var scan = width_scan_after(bytes, at)
 
 	while at < n {
-		next := decode_scalar(bytes, at)
-		at += next.step
+		next := decode_rune(bytes, at, n)
+		at += next.width
 		if is_unwidthable(next.rune) {
 			return error(Error("invalid data", kind: "EBADMSG"))
 		}

@@ -54,10 +54,14 @@ export type Utf8Rune {
 // The scalar at `bytes[at]` and its width, or U+FFFD with width 1 for invalid or
 // truncated UTF-8, so a scan always moves forward.
 export fn decode_rune(bytes &Bytes, at, n UInt) Utf8Rune {
-	rune := utf8_decode(bytes, at, n)
+	lead := bytes[at].to_int()
+	if lead < 0x80 { return Utf8Rune(lead, 1) }
+
+	size := utf8_sequence_size(lead)
+	rune := decode_sequence(bytes, at, n, lead, size)
 	if rune < 0 { return Utf8Rune(0xFFFD, 1) }
 
-	return Utf8Rune(rune, utf8_width(rune))
+	return Utf8Rune(rune, size)
 }
 
 // Decodes the strict, shortest-form scalar at `start` using only bytes before `stop`.
@@ -68,8 +72,13 @@ export fn utf8_decode(data &Bytes, start, stop UInt) Int {
 	if start >= stop { return UTF8_INCOMPLETE }
 
 	lead := data[start].to_int()
-	size := utf8_sequence_size(lead)
-	if size == 1 { return lead }
+	if lead < 0x80 { return lead }
+
+	return decode_sequence(data, start, stop, lead, utf8_sequence_size(lead))
+}
+
+// Decodes the multibyte sequence that `lead`, of encoded `size`, starts at `start`.
+fn decode_sequence(data &Bytes, start, stop UInt, lead Int, size UInt) Int {
 	if size == 0 { return UTF8_INVALID }
 	if start + size > stop { return truncated(data, start, stop, lead) }
 
@@ -105,24 +114,17 @@ fn truncated(data &Bytes, start, stop UInt, lead Int) Int {
 	return UTF8_INCOMPLETE
 }
 
-// Whether `byte` may follow `lead` as its second byte.
+// Whether `byte` may follow `lead` as its second byte: a continuation byte, narrowed
+// after 0xE0 and 0xF0 to rule out overlong forms, after 0xED to rule out surrogates and
+// after 0xF4 to stop at U+10FFFF.
 fn second_fits(lead, byte Int) Bool {
-	return byte >= second_low(lead) and byte <= second_high(lead)
-}
+	if (byte & 0xC0) != 0x80 { return false }
 
-// The lowest second byte a lead byte allows; the others rule out overlong forms.
-fn second_low(lead Int) Int {
-	if lead == 0xE0 { return 0xA0 }
-	if lead == 0xF0 { return 0x90 }
-
-	return 0x80
-}
-
-// The highest second byte a lead byte allows; the others rule out surrogates and values
-// past U+10FFFF.
-fn second_high(lead Int) Int {
-	if lead == 0xED { return 0x9F }
-	if lead == 0xF4 { return 0x8F }
-
-	return 0xBF
+	return match lead {
+		0xE0 => byte >= 0xA0
+		0xED => byte <= 0x9F
+		0xF0 => byte >= 0x90
+		0xF4 => byte <= 0x8F
+		_ => true
+	}
 }
