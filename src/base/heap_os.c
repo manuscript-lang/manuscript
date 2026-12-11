@@ -6,26 +6,51 @@
 
 #include <stdatomic.h>
 
-/* One bit per 8 MiB cell of the lower 128 TiB (2 MiB of untouched zero pages): set while a mapping of at least a
- * segment starts in the cell. A block pointer lies in the first cell of its mapping, which no other mapping shares. */
-enum { CELL_SHIFT = 23, CELL_BITS = 47 - CELL_SHIFT };
-static _Atomic uint64_t cells[((size_t)1 << CELL_BITS) / 64];
+/* One bit per 8 MiB cell of a 57-bit address space (the widest user space any supported CPU gives), in two levels so
+ * only the leaves that mappings reach cost memory: set while a mapping of at least a segment starts in the cell. A
+ * block pointer lies in the first cell of its mapping, which no other mapping shares. Leaves come straight from the
+ * OS (the heap cannot call malloc) and live for the process. */
+enum { CELL_SHIFT = 23, LEAF_BITS = 16, ROOT_BITS = 57 - CELL_SHIFT - LEAF_BITS };
+static void *ms_heap_os_raw_map(size_t bytes);
+static void ms_heap_os_raw_unmap(void *base, size_t bytes);
+static _Atomic(_Atomic uint64_t *) roots[(size_t)1 << ROOT_BITS];
 
-static void cell_mark(const void *base, size_t reserve, bool on) {
-  if (reserve < MS_HEAP_SEGMENT_SIZE) return;
+static _Atomic uint64_t *leaf_of(size_t cell, bool create) {
+  const size_t root = cell >> LEAF_BITS;
+  if (root >= ((size_t)1 << ROOT_BITS)) return NULL;
+  _Atomic uint64_t *leaf = atomic_load_explicit(&roots[root], memory_order_acquire);
+  if (leaf != NULL || !create) return leaf;
+  const size_t bytes = ((size_t)1 << LEAF_BITS) / 8;
+  _Atomic uint64_t *fresh = ms_heap_os_raw_map(bytes);
+  if (fresh == NULL) return NULL;
+  _Atomic uint64_t *expected = NULL;
+  if (atomic_compare_exchange_strong_explicit(&roots[root], &expected, fresh, memory_order_acq_rel, memory_order_acquire))
+    return fresh;
+  ms_heap_os_raw_unmap(fresh, bytes);
+  return expected;
+}
+
+/* False when the table cannot record the mapping; the caller must then fail the mapping rather than leave it unseen. */
+static bool cell_mark(const void *base, size_t reserve, bool on) {
+  if (reserve < MS_HEAP_SEGMENT_SIZE) return true;
   const size_t cell = (size_t)((uintptr_t)base >> CELL_SHIFT);
-  if (cell >= ((size_t)1 << CELL_BITS)) return;
-  const uint64_t bit = (uint64_t)1 << (cell % 64);
+  _Atomic uint64_t *leaf = leaf_of(cell, on);
+  if (leaf == NULL) return !on;
+  const size_t at = cell & (((size_t)1 << LEAF_BITS) - 1);
+  const uint64_t bit = (uint64_t)1 << (at % 64);
   if (on)
-    atomic_fetch_or_explicit(&cells[cell / 64], bit, memory_order_release);
+    atomic_fetch_or_explicit(&leaf[at / 64], bit, memory_order_release);
   else
-    atomic_fetch_and_explicit(&cells[cell / 64], ~bit, memory_order_release);
+    atomic_fetch_and_explicit(&leaf[at / 64], ~bit, memory_order_release);
+  return true;
 }
 
 bool ms_heap_owns(const void *block) {
   const size_t cell = (size_t)((uintptr_t)block >> CELL_SHIFT);
-  if (cell >= ((size_t)1 << CELL_BITS)) return false;
-  return (atomic_load_explicit(&cells[cell / 64], memory_order_acquire) >> (cell % 64) & 1) != 0;
+  const _Atomic uint64_t *leaf = leaf_of(cell, false);
+  if (leaf == NULL) return false;
+  const size_t at = cell & (((size_t)1 << LEAF_BITS) - 1);
+  return (atomic_load_explicit(&leaf[at / 64], memory_order_acquire) >> (at % 64) & 1) != 0;
 }
 
 #ifdef _WIN32
@@ -44,10 +69,21 @@ void *ms_heap_os_map(size_t reserve, size_t commit) {
       VirtualFree(got, 0, MEM_RELEASE);
       return NULL;
     }
-    cell_mark(got, reserve, true);
+    if (!cell_mark(got, reserve, true)) {
+      VirtualFree(got, 0, MEM_RELEASE);
+      return NULL;
+    }
     return got;
   }
   return NULL;
+}
+
+static void *ms_heap_os_raw_map(size_t bytes) {
+  return VirtualAlloc(NULL, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+}
+static void ms_heap_os_raw_unmap(void *base, size_t bytes) {
+  (void)bytes;
+  VirtualFree(base, 0, MEM_RELEASE);
 }
 
 bool ms_heap_os_commit(void *base, size_t size) { return VirtualAlloc(base, size, MEM_COMMIT, PAGE_READWRITE) != NULL; }
@@ -85,9 +121,16 @@ static uint8_t *map_aligned(size_t reserve) {
 void *ms_heap_os_map(size_t reserve, size_t commit) {
   (void)commit; /* untouched pages cost nothing until used */
   uint8_t *base = map_aligned(reserve);
-  if (base != NULL) cell_mark(base, reserve, true);
-  return base;
+  if (base == NULL || cell_mark(base, reserve, true)) return base;
+  munmap(base, reserve);
+  return NULL;
 }
+
+static void *ms_heap_os_raw_map(size_t bytes) {
+  void *got = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  return got == MAP_FAILED ? NULL : got;
+}
+static void ms_heap_os_raw_unmap(void *base, size_t bytes) { munmap(base, bytes); }
 
 bool ms_heap_os_commit(void *base, size_t size) {
   (void)base;
@@ -112,13 +155,17 @@ void *ms_heap_os_grow(void *base, size_t old_reserve, size_t new_reserve) {
 #ifdef __linux__
   uint8_t *target = map_aligned(new_reserve);
   if (target == NULL) return NULL;
+  if (!cell_mark(target, new_reserve, true)) {
+    munmap(target, new_reserve);
+    return NULL;
+  }
   void *moved = mremap(base, old_reserve, new_reserve, MREMAP_MAYMOVE | MREMAP_FIXED, target);
   if (moved == MAP_FAILED) {
+    cell_mark(target, new_reserve, false);
     munmap(target, new_reserve);
     return NULL;
   }
   cell_mark(base, old_reserve, false);
-  cell_mark(moved, new_reserve, true);
   return moved;
 #else
   (void)base;
