@@ -157,7 +157,7 @@ For example, `"draft draft".replace("draft", "ready")` produces `"ready ready"`,
 | `String` | `to_bytes() Bytes`; `parse_int() Int?`; `parse_float() Float?` |
 | `Bytes(values List[UInt8])` | Immutable bytes; `Bytes([104, 105])` types its literals as `UInt8`, so a value outside 0–255 is a compile error |
 | `Bytes` | `length() UInt`; `get(index UInt) UInt8`; `get_or(index UInt, default UInt8?) UInt8`; `[index] UInt8`; `concat(other Bytes) Bytes` |
-| `Bytes` | `decode_utf8() String?`; `decode_utf8_range(start Int, end Int) String?` |
+| `Bytes` | `decode_utf8() String?` (decode a range with `view(start, end).decode_utf8()`) |
 | `String`, `Bytes` | `to_bytes` and `decode_utf8` reuse the buffer of a receiver that dies at the call (a temporary or a last use) where the optimizer can prove it, so a large value is not copied; otherwise they copy |
 | `Bytes` | `values() List[UInt8]`; a fresh mutable list of the bytes, one byte per element |
 

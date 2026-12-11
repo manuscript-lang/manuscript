@@ -49,7 +49,7 @@ test "set algebra matches Set" {
 	expect_equal(a.difference(b).values(), [1, 64, 130])?
 	expect_equal(a.symmetric_difference(b).values(), [1, 64, 130, 200])?
 	expect_true(small.is_subset_of(a))?
-	expect_true(a.is_superset_of(one))?
+	expect_true(one.is_subset_of(a))?
 	expect_true(two.is_disjoint_from(a))?
 	expect_false(a.is_disjoint_from(b))?
 	expect_true(BitSet().is_subset_of(a))?

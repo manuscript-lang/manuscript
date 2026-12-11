@@ -168,7 +168,7 @@ export fn make_part_with_body(section &Bytes, body Bytes?) Part! {
 		data_start = if blank == 0 { 2 } else { blank + 4 }
 	}
 
-	header_text := inner.decode_utf8_range(0, header_end)
+	header_text := inner.view(0, header_end).decode_utf8()
 	if header_text == null { return error(invalid_body()) }
 
 	headers := parse_headers(header_text)?

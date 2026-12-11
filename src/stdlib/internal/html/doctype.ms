@@ -60,7 +60,7 @@ fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 	start := ids.pos + 1
 	end := find_quote(b, size, start, quote)
 	ids.keys.append(ids.key.clone())
-	ids.values.append(b.decode_utf8_range(start, end) or "")
+	ids.values.append(b.view(start, end).decode_utf8() or "")
 	ids.pos = size.min(end + 1)
 
 	if ids.key == "public" {
@@ -76,7 +76,7 @@ fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 // keyword.
 fn read_identifiers(b &Bytes, size, pos UInt) DoctypeIds {
 	var ids = DoctypeIds()
-	ids.key = go_lower(b.decode_utf8_range(pos, pos + 6) or "")
+	ids.key = go_lower(b.view(pos, pos + 6).decode_utf8() or "")
 	ids.pos = pos + 6
 	if not valid_boundary(b, ids.pos) { ids.pos = size }
 	if ids.key == "" { ids.key = "?" }
@@ -132,7 +132,7 @@ export fn add_doctype(var p &Parser, text &String) Bool {
 		space += 1
 	}
 
-	name := b.decode_utf8_range(0, space) or ""
+	name := b.view(0, space).decode_utf8() or ""
 	node := alloc(p, K_DOCTYPE, 0, go_lower(name))
 	append_child(p, 1, node)
 

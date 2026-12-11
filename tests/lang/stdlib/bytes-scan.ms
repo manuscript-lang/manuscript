@@ -20,12 +20,12 @@ test "index_of_byte handles out-of-range arguments" {
 	expect_equal(Bytes([]).index_of_byte(0, 0), null)?
 }
 
-test "decode_utf8_range decodes a byte range" {
+test "a view decodes a byte range" {
 	data := "aé€b".to_bytes()
-	expect_equal(data.decode_utf8_range(0, data.length()), "aé€b")?
-	expect_equal(data.decode_utf8_range(1, 3), "é")?
-	expect_equal(data.decode_utf8_range(2, 3), null)?
-	expect_equal(data.decode_utf8_range(2, 2), "")?
+	expect_equal(data.view(0, data.length()).decode_utf8(), "aé€b")?
+	expect_equal(data.view(1, 3).decode_utf8(), "é")?
+	expect_equal(data.view(2, 3).decode_utf8(), null)?
+	expect_equal(data.view(2, 2).decode_utf8(), "")?
 }
 
 test "view borrows a range without copying" {

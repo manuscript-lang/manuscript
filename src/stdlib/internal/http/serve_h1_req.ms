@@ -288,7 +288,7 @@ fn store_custom_method(
 ) Void {
 	if pres.method_code != 0 { return }
 
-	var custom = unread.decode_utf8_range(0, pres.method_len) or ""
+	var custom = unread.view(0, pres.method_len).decode_utf8() or ""
 	msrt_serve_slot_swap(slots, SLOT_METHOD, custom)
 }
 

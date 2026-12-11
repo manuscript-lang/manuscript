@@ -682,9 +682,9 @@ fn var List[T].retain(keep fn(&T) Bool) Void {
 /*
 Collapses each run of consecutive elements that `same` calls equal into its first element, in place.
 `same(previous, next)` receives the last kept element and the candidate, so it runs once for each element after the first.
-Example: `var xs = [1, 1, 2, 1]` then `xs.compact_by((a, b) => a == b)` leaves `[1, 2, 1]`.
+Example: `var xs = [1, 1, 2, 1]` then `xs.compact((a, b) => a == b)` leaves `[1, 2, 1]`.
 */
-fn var List[T].compact_by(same fn(&T, &T) Bool) Void {
+fn var List[T].compact(same fn(&T, &T) Bool) Void {
 	if self.length() < 2 { return }
 
 	var kept UInt = 1
@@ -719,7 +719,7 @@ fn var List[T].rotate(by Int) Void {
 
 // Reports whether the list is already in the order `compare` defines, meaning no
 // element sorts after its successor. Empty and one-element lists are sorted.
-fn List[T].is_sorted_by(compare fn(&T, &T) Int) Bool {
+fn List[T].is_sorted(compare fn(&T, &T) Int) Bool {
 	for i in 1..self.length() {
 		if compare(self[i - 1], self[i]) > 0 { return false }
 	}
@@ -732,14 +732,14 @@ Sort first to remove every duplicate, or use `distinct()`, which keeps the first
 Example: `var xs = [1, 1, 2, 2, 1]` then `xs.compact()` leaves `[1, 2, 1]`.
 */
 fn var List[T Equal].compact() Void {
-	self.compact_by((a, b) => a.equals(b))
+	self.compact((a, b) => a.equals(b))
 }
 
 // Reports whether the list is in ascending natural order, the order `sorted()`
 // produces; empty and one-element lists are. Example: `[1, 2, 2, 5].is_sorted()` is
 // `true`.
 fn List[T Comparable].is_sorted() Bool {
-	return self.is_sorted_by((a, b) => a.compare(b))
+	return self.is_sorted((a, b) => a.compare(b))
 }
 
 // Returns a new list ordered by the natural order of `key(element)`. The receiver is

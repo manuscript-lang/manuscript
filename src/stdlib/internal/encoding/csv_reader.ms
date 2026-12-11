@@ -16,7 +16,7 @@ fn invalid_at(bytes &Bytes, at UInt, reason &String) Error {
 		}
 	}
 
-	before := bytes.decode_utf8_range(start, at) or ""
+	before := bytes.view(start, at).decode_utf8() or ""
 	column := before.scalar_length() + 1
 	return Error(
 		f"CSV {line}:{column}: {reason}",

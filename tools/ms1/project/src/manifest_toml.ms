@@ -128,7 +128,7 @@ fn is_bare(b Int) Bool {
 }
 
 fn text_between(scanner &Scanner, start, end Int) String {
-	return scanner.data.decode_utf8_range(start, end) or ""
+	return scanner.data.view(start, end).decode_utf8() or ""
 }
 
 // The position of the byte at `offset`.

@@ -16,7 +16,7 @@ test "bitset predicates agree with algebra for unequal and trailing zero words" 
 			left := BitSet(words: a.clone())
 			right := BitSet(words: b.clone())
 			expect_equal(left.is_subset_of(right), left.difference(right).is_empty())?
-			expect_equal(left.is_superset_of(right), right.difference(left).is_empty())?
+			expect_equal(right.is_subset_of(left), right.difference(left).is_empty())?
 			expect_equal(
 				left.is_disjoint_from(right), left.intersection(right).is_empty()
 			)?
@@ -35,11 +35,9 @@ test "bitset predicates find decisive first and last words" {
 		left.add(index)?
 		right.add(4095)?
 		expect_false(left.is_subset_of(right))?
-		expect_false(right.is_superset_of(left))?
 		expect_true(left.is_disjoint_from(right))?
 		right.add(index)?
 		expect_true(left.is_subset_of(right))?
-		expect_true(right.is_superset_of(left))?
 		expect_false(left.is_disjoint_from(right))?
 	}
 
@@ -47,7 +45,6 @@ test "bitset predicates find decisive first and last words" {
 	boundary.add(63)?
 	boundary.add(64)?
 	expect_true(boundary.is_subset_of(boundary))?
-	expect_true(boundary.is_superset_of(boundary))?
 	expect_false(boundary.is_disjoint_from(boundary))?
 }
 

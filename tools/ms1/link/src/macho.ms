@@ -75,7 +75,9 @@ fn note_symbol(
 	}
 	if length == 0 { return }
 
-	sym := data.decode_utf8_range(base + strings + name, base + strings + name + length)
+	sym := data.view(
+		base + strings + name, base + strings + name + length
+	).decode_utf8()
 	if sym == null { return }
 
 	// Undefined iff (type & N_TYPE(0x0e)) == 0 && n_value == 0

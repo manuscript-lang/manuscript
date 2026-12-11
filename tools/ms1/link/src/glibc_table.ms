@@ -55,7 +55,7 @@ fn split_fields(line &String) List[String] {
 		}
 
 		if i > start {
-			part := raw.decode_utf8_range(start, i) or ""
+			part := raw.view(start, i).decode_utf8() or ""
 			out.append(part)
 		}
 	}

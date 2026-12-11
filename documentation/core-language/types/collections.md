@@ -324,7 +324,7 @@ test "sorting and aggregates" {
 }
 ```
 
-Set `union`, `intersection`, `difference`, and `symmetric_difference` (values in exactly one operand) return new sets and leave both operands unchanged. `is_subset_of`, `is_superset_of`, and `is_disjoint_from` test the obvious relations; the empty set is a subset of, and disjoint from, every set.
+Set `union`, `intersection`, `difference`, and `symmetric_difference` (values in exactly one operand) return new sets and leave both operands unchanged. `is_subset_of` and `is_disjoint_from` test the obvious relations (write a superset test as `b.is_subset_of(a)`); the empty set is a subset of, and disjoint from, every set.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

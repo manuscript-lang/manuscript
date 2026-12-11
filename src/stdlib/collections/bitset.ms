@@ -129,11 +129,6 @@ fn BitSet.is_subset_of(other &BitSet) Bool {
 	return true
 }
 
-// Reports whether every member of `other` is in this set.
-fn BitSet.is_superset_of(other &BitSet) Bool {
-	return other.is_subset_of(self)
-}
-
 // Reports whether the sets share no member.
 fn BitSet.is_disjoint_from(other &BitSet) Bool {
 	count := self.words.length().min(other.words.length())
