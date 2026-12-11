@@ -9,7 +9,7 @@ import (
 	join from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 
-	msstd_fs_read_file from "@std/internal/fs/fs.ms",
+	fs_read_whole from "@std/internal/fs/fs.ms",
 	msrt_args,
 	msstd_process_change_directory,
 	msstd_process_environment_is_set,
@@ -138,7 +138,7 @@ export fn set_environment(name &String, value &String?) Void! {
 // ms: effect std.env.write
 // ms: effect std.fs.read
 export fn load_environment(path &String, max_bytes UInt? = null) Void! {
-	data := msstd_fs_read_file(path, max_bytes)?
+	data := fs_read_whole(path, max_bytes)?
 	text := data.decode_utf8()
 	if text == null {
 		return error(Error("environment: invalid data", kind: "EBADMSG"))

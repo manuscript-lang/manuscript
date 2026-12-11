@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
+#include "abi/buf.h"
 #include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/chars.h"
@@ -664,18 +665,24 @@ uint8_t msstd_curl_transfer_start(const MsObj *c, const MsString *method, const 
   *out = &h->header;
   return MS_STATUS_OK;
 }
-void msstd_curl_transfer_head(const MsObj *obj, MsBytes *out) {
+/* Copies `n` bytes into fresh `ms_alloc` memory that Manuscript adopts as `Bytes`. */
+static MsBuf buf_copy(const uint8_t *src, size_t n) {
+  if (n == 0) return (MsBuf){0};
+  uint8_t *p = ms_alloc(n);
+  __builtin_memcpy(p, src, n);
+  return (MsBuf){.ptr = p, .len = n, .cap = n};
+}
+void ms_curl_transfer_head(const MsObj *obj, MsBuf *out) {
   const TransferHandle *h = (const TransferHandle *)(const void *)obj;
-  if (h->transfer == NULL) {
-    *out = (MsBytes){0};
-    return;
-  }
+  *out = (MsBuf){0};
+  if (h->transfer == NULL) return;
   uv_mutex_lock(&h->transfer->lock);
-  *out = ms_bytes_from_span(ms_bytes_span(&h->transfer->head_raw));
+  const MsSpan head = ms_bytes_span(&h->transfer->head_raw);
+  *out = buf_copy(head.ptr, head.len);
   uv_mutex_unlock(&h->transfer->lock);
 }
-uint8_t msstd_curl_transfer_read(const MsObj *obj, int64_t max, MsBytes *out, MsErr *err) {
-  *out = (MsBytes){0};
+uint8_t ms_curl_transfer_read(const MsObj *obj, int64_t max, MsBuf *out, MsErr *err) {
+  *out = (MsBuf){0};
   ms_err_set(err, ms_string_empty());
   if (max <= 0) return MS_STATUS_INVALID_INPUT;
   MsCurlTransfer *t = ((const TransferHandle *)(const void *)obj)->transfer;
@@ -686,7 +693,7 @@ uint8_t msstd_curl_transfer_read(const MsObj *obj, int64_t max, MsBytes *out, Ms
     const size_t avail = t->staged.len - t->staged_pos;
     if (avail > 0) {
       const size_t take = avail < limit ? avail : limit;
-      __builtin_memcpy(ms_list_extend(out, 1, take), t->staged.ptr + t->staged_pos, take);
+      *out = buf_copy(t->staged.ptr + t->staged_pos, take);
       t->staged_pos += take;
       if (t->staged_pos == t->staged.len)
         t->staged.len = t->staged_pos = 0;

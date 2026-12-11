@@ -35,6 +35,16 @@ export extern fn msrt_bytes_from_ptr[T](src ConstPtr[T], len UInt) Bytes
 // ms: effect ffi
 export extern fn msrt_bytes_buffer(count UInt) List[UInt8]
 
+// A buffer a native hands over (abi/buf.h): `ptr` is the address of `cap` bytes of
+// runtime memory with `len` in use.
+export type RawBuf {
+	ptr, len, cap UInt
+}
+
+// Adopts a native's buffer as `Bytes` without a copy; the native keeps no claim on it.
+// ms: effect ffi
+export extern fn msrt_bytes_adopt(ptr, len, cap UInt) Bytes
+
 // The list's buffer as `Bytes`, taken without a copy.
 // ms: effect ffi
 export extern fn msrt_list_into_bytes(move list List[UInt8]) Bytes

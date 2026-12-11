@@ -2,6 +2,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
 
+	UTF8_INCOMPLETE,
+	UTF8_INVALID,
+	utf8_decode,
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -20,7 +23,7 @@ export fn is_valid(data &Bytes) Bool {
 	var at UInt = 0
 
 	while at < n {
-		value := decode_at(data, at, n)
+		value := utf8_decode(data, at, n)
 		if value < 0 { return false }
 
 		at += utf8_width(value)
@@ -62,87 +65,24 @@ fn Utf8Decode.scalar() Utf8Scalar? {
 	}
 }
 
-// Internal result codes: a scalar is nonnegative, so these cannot collide with one.
-INCOMPLETE := -1
-INVALID := -2
-
-// Lowest and highest allowed second byte for a lead byte; the other continuation bytes
-// span 128 through 191.
-fn second_low(lead Int) Int {
-	if lead == 224 { return 160 }
-	if lead == 240 { return 144 }
-
-	return 128
-}
-
-fn second_high(lead Int) Int {
-	if lead == 237 { return 159 }
-	if lead == 244 { return 143 }
-
-	return 191
-}
-
-// Decodes the scalar starting at start using only bytes before stop.
-// Returns the scalar, INCOMPLETE when the bytes seen are a proper prefix, or INVALID.
-fn decode_at(data &Bytes, start, stop UInt) Int {
-	if start >= stop { return INCOMPLETE }
-
-	lead := data.get(start).to_int()
-	if lead < 128 { return lead }
-	if lead < 194 or lead > 244 { return INVALID }
-
-	size := sequence_size(lead)
-	var value = lead - lead_base(size)
-
-	for step in 1..size {
-		if start + step >= stop { return INCOMPLETE }
-
-		byte := data.get(start + step).to_int()
-		if not continuation_ok(byte, lead, step) { return INVALID }
-
-		value = value * 64 + byte - 128
-	}
-
-	return value
-}
-
-// The length of the sequence a lead byte starts.
-fn sequence_size(lead Int) UInt {
-	if lead < 224 { return 2 }
-	return if lead < 240 { 3 } else { 4 }
-}
-
-// The lead byte of a sequence of `size` bytes with no payload bits.
-fn lead_base(size UInt) Int {
-	if size == 2 { return 192 }
-	return if size == 3 { 224 } else { 240 }
-}
-
-// Whether `byte` may sit at position `step` of a sequence led by `lead`: the second
-// byte has lead-specific bounds that rule out overlongs and surrogates.
-fn continuation_ok(byte, lead Int, step UInt) Bool {
-	if step == 1 { return byte >= second_low(lead) and byte <= second_high(lead) }
-	return byte >= 128 and byte <= 191
-}
-
 // Finds the scalar that ends at stop by trying each possible start, shortest suffix
 // first.
 fn decode_ending(data &Bytes, stop UInt) Int {
 	var incomplete = stop == 0
 
 	for width in 1..(stop.min(4) + 1) {
-		value := decode_at(data, stop - width, stop)
-		if value == INCOMPLETE {
+		value := utf8_decode(data, stop - width, stop)
+		if value == UTF8_INCOMPLETE {
 			incomplete = true
 		}
 		if value >= 0 and utf8_width(value) == width { return value }
 	}
 
-	return if incomplete { INCOMPLETE } else { INVALID }
+	return if incomplete { UTF8_INCOMPLETE } else { UTF8_INVALID }
 }
 
 fn decoded(value Int) Utf8Decode {
-	if value == INCOMPLETE { return Utf8Decode.Incomplete }
+	if value == UTF8_INCOMPLETE { return Utf8Decode.Incomplete }
 	if value < 0 { return Utf8Decode.InvalidData }
 
 	return Utf8Decode.Scalar(Utf8Scalar(value, utf8_width(value)))
@@ -157,7 +97,7 @@ export fn decode_first(data &Bytes, at UInt = 0) Utf8Decode {
 	if at > data.length() {
 		panic("utf8.decode_first: at must be between zero and the byte length")
 	}
-	return decoded(decode_at(data, at, data.length()))
+	return decoded(utf8_decode(data, at, data.length()))
 }
 
 /*

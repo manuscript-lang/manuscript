@@ -12,12 +12,6 @@ export fn native_sigs_alloc() List[NativeSig] {
 			"msrt_alloc", [NS_VALUE], false, "", "", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msrt_args", [NS_VEC_MUT], false, "", "", "", false, false, false, "", ""
-		),
-		NativeSig(
-			"msrt_argv", [NS_VEC_MUT], false, "", "", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msrt_bigint_to_string", [NS_VALUE, NS_STR_MUT], false, "", "big integer",
 			"", false, false, false, "", ""
 		),

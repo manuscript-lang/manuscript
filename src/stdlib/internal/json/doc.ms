@@ -21,6 +21,7 @@ import (
 	skip_space,
 	starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
+	utf8_width from "@std/internal/text/utf8.ms",
 )
 
 export type JsonNode {
@@ -339,14 +340,6 @@ fn is_continuation(raw &Bytes, i UInt) Bool {
 	return (raw.get(i).to_int() & 0xC0) == 0x80
 }
 
-fn utf8_width(b0 Int) UInt {
-	if b0 < 0x80 { return 1 }
-	if b0 < 0xE0 { return 2 }
-	if b0 < 0xF0 { return 3 }
-
-	return 4
-}
-
 // A 1-based line and column (counted in characters) for byte offset `at`.
 fn line_column(raw &Bytes, at UInt) String {
 	var nl UInt = 0
@@ -395,7 +388,7 @@ fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 		return f"{pos}: unexpected character U+{hex4_upper(cp.to_uint64() or 0)}"
 	}
 
-	ch := text.slice(at, at + utf8_width(raw.get(at).to_int()))
+	ch := text.slice(at, at + utf8_width(cp))
 	return f"{pos}: unexpected character `{ch}`"
 }
 

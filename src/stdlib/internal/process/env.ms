@@ -3,6 +3,7 @@
 import (
 	CChar, CInt, CSize, ConstPtr, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 
+	bytes_from_c, text_from_c from "@std/internal/c/text.ms",
 	decode_utf8_or_enotsup,
 	msstd_uv_fail,
 	msstd_uv_is_err from "@std/internal/process/system.ms",
@@ -21,11 +22,79 @@ extern fn uv_os_unsetenv(name ConstPtr[CChar]) CInt
 
 extern fn ms_path_from_os(buf Ptr[UInt8], size CSize) Void
 
-export extern fn msrt_args() List[String]
+extern fn ms_arg_count() UInt
 
-export extern fn msrt_argv() List[String]
+extern fn ms_arg_text(index UInt, dst Ptr[UInt8], cap UInt) UInt
 
-export extern fn msstd_process_environment_map() Map[String, String]!
+// The startup arguments from `first` on (0 includes the executable path), each a new
+// `String`.
+// ms: allow_effect ffi
+fn arguments_from(first UInt) List[String] {
+	var out = List[String]()
+	var i = first
+	count := ms_arg_count()
+
+	while i < count {
+		index := i
+		out.append(
+			text_from_c(
+				(buf) => ms_arg_text(index, buf.pointer(), buf.length())
+			)
+		)
+		i += 1
+	}
+
+	return out
+}
+
+export fn msrt_args() List[String] {
+	return arguments_from(1)
+}
+
+export fn msrt_argv() List[String] {
+	return arguments_from(0)
+}
+
+extern type NativeEnviron
+
+extern fn ms_env_open() NativeEnviron!
+
+extern fn ms_env_count(env NativeEnviron) UInt
+
+extern fn ms_env_text(
+	env NativeEnviron, index UInt, value Bool, dst Ptr[UInt8], cap UInt
+) UInt
+
+// The environment as a map; entries whose name or value is not UTF-8 are left out.
+// ms: allow_effect ffi
+export fn msstd_process_environment_map() Map[String, String]! {
+	env := ms_env_open()?
+	var out = Map[String, String]()
+	var i UInt = 0
+	count := ms_env_count(env)
+
+	while i < count {
+		index := i
+		name := bytes_from_c(
+			(
+				buf
+			) => ms_env_text(env, index, false, buf.pointer(), buf.length())
+		)
+		value := bytes_from_c(
+			(
+				buf
+			) => ms_env_text(env, index, true, buf.pointer(), buf.length())
+		)
+		n := name.decode_utf8()
+		v := value.decode_utf8()
+		if n != null and v != null {
+			out.add(n, v)
+		}
+		i += 1
+	}
+
+	return ok(out)
+}
 
 export fn msstd_process_change_directory(path &String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {

@@ -16,6 +16,7 @@ import (
 	string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/text/string.ms",
 	unicode_display_width, unicode_is_alphanumeric from "@std/internal/text/unicode.ms",
+	utf8_width from "@std/internal/text/utf8.ms",
 )
 
 // Borrows the UTF-8 bytes of the text without copying. Like `view`, the result
@@ -161,18 +162,8 @@ fn String.display_width() UInt! {
 	return unicode_display_width(self)
 }
 
-// Bytes of the UTF-8 encoding of the scalar value `code`; zero for a negative value.
 // A `replace_each` key whose first byte has not been searched for yet.
 NOT_LOCATED UInt := 18446744073709551615
-
-fn scalar_width(code Int) UInt {
-	if code < 0 { return 0 }
-	if code < 0x80 { return 1 }
-	if code < 0x800 { return 2 }
-	if code < 0x10000 { return 3 }
-
-	return 4
-}
 
 // Splits around runs of characters (one-scalar strings) for which `is_separator`
 // returns true. The result has no empty items.
@@ -306,7 +297,7 @@ fn String.capitalize() String {
 		return self.view(0, 1).upper().concat(self.view(1, self.length()))
 	}
 
-	n := scalar_width(first)
+	n := utf8_width(first)
 	return title_scalar(self.view(0, n)).concat(self.view(n, self.length()))
 }
 
@@ -374,7 +365,7 @@ fn title_scalars(text &String) String {
 
 // The word with its first scalar titlecased and the rest lowercased in context.
 fn title_word(word &String) String {
-	n := scalar_width(word.scalar_at(0, -1))
+	n := utf8_width(word.scalar_at(0, -1))
 	first := word.view(0, n)
 	lowered := word.lower()
 	head := first.lower()
@@ -482,7 +473,7 @@ fn String.find_char(predicate fn(&String) Bool) UInt? {
 	n := self.length()
 
 	while at < n {
-		width := scalar_width(self.scalar_at(at))
+		width := utf8_width(self.scalar_at(at))
 		if predicate(self.view(at, at + width)) { return at }
 
 		at += width

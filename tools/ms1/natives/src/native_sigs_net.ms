@@ -272,10 +272,6 @@ export fn native_sigs_net() List[NativeSig] {
 			false, false, false, "", ""
 		),
 		NativeSig(
-			"msstd_process_environment_map", [NS_MAP_MUT, NS_ERR_SLOT], true, "",
-			"process", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msstd_process_groups", [NS_VEC_MUT, NS_ERR_SLOT], true, "", "process", "",
 			false, false, false, "", ""
 		),
