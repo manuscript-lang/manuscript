@@ -5,3 +5,7 @@ export extern type Engine
 
 // An OSSL_LIB_CTX: always null, the default library context.
 export extern type OsslLibCtx
+
+export extern type EvpPkey
+
+export extern type Pkcs8PrivKeyInfo

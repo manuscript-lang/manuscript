@@ -10,7 +10,7 @@ import (
 	memory_prefix, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
 	EvpMd from "@std/internal/crypto/crypto.ms",
-	EvpPkey from "@std/internal/crypto/key.ms",
+	EvpPkey, Engine from "@std/internal/crypto/ossl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -23,15 +23,15 @@ extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
 extern fn EVP_MD_CTX_free(ctx Ptr[EvpMdCtx]?) Void
 
 extern fn EVP_PKEY_new_raw_private_key(
-	key_type CInt, impl Ptr[Void]?, priv ConstPtr[Void], len CSize
+	key_type CInt, impl Ptr[Engine]?, priv ConstPtr[UInt8], len CSize
 ) Ptr[EvpPkey]?
 
 extern fn EVP_PKEY_new_raw_public_key(
-	key_type CInt, impl Ptr[Void]?, pub ConstPtr[Void], len CSize
+	key_type CInt, impl Ptr[Engine]?, pub ConstPtr[UInt8], len CSize
 ) Ptr[EvpPkey]?
 
 extern fn EVP_PKEY_get_raw_public_key(
-	pkey Ptr[EvpPkey], pub Ptr[Void], len Ptr[CSize]
+	pkey Ptr[EvpPkey], pub Ptr[UInt8], len Ptr[CSize]
 ) CInt
 
 extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
@@ -39,22 +39,22 @@ extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
 extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
 extern fn EVP_DigestSignInit(
-	ctx Ptr[EvpMdCtx], pctx Ptr[Ptr[EvpPkeyCtx]?]?, md Ptr[EvpMd]?, impl Ptr[Void]?,
+	ctx Ptr[EvpMdCtx], pctx Ptr[Ptr[EvpPkeyCtx]?]?, md Ptr[EvpMd]?, impl Ptr[Engine]?,
 	pkey Ptr[EvpPkey]
 ) CInt
 
 extern fn EVP_DigestSign(
-	ctx Ptr[EvpMdCtx], sig Ptr[Void], siglen Ptr[CSize], tbs ConstPtr[Void],
+	ctx Ptr[EvpMdCtx], sig Ptr[UInt8], siglen Ptr[CSize], tbs ConstPtr[UInt8],
 	tbslen CSize
 ) CInt
 
 extern fn EVP_DigestVerifyInit(
-	ctx Ptr[EvpMdCtx], pctx Ptr[Ptr[EvpPkeyCtx]?]?, md Ptr[EvpMd]?, impl Ptr[Void]?,
+	ctx Ptr[EvpMdCtx], pctx Ptr[Ptr[EvpPkeyCtx]?]?, md Ptr[EvpMd]?, impl Ptr[Engine]?,
 	pkey Ptr[EvpPkey]
 ) CInt
 
 extern fn EVP_DigestVerify(
-	ctx Ptr[EvpMdCtx], sig ConstPtr[Void], siglen CSize, tbs ConstPtr[Void],
+	ctx Ptr[EvpMdCtx], sig ConstPtr[UInt8], siglen CSize, tbs ConstPtr[UInt8],
 	tbslen CSize
 ) CInt
 

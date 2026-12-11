@@ -22,24 +22,25 @@ import (
 	parse_public from "@std/internal/crypto/key.ms",
 	PAD_NONE, SignSpec, digest_sign, digest_verify from "@std/internal/crypto/sign.ms",
 	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
+	EvpPkey, Engine, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 )
 
 extern type EvpPkeyCtx
 
-extern fn CRYPTO_free(ptr Ptr[Void]?, file ConstPtr[Void]?, line CInt) Void
+extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
-extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
+extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 extern fn EVP_PKEY_get_raw_public_key(
-	pkey Ptr[EvpPkey], pub Ptr[Void], len Ptr[CSize]
+	pkey Ptr[EvpPkey], pub Ptr[UInt8], len Ptr[CSize]
 ) CInt
 
 extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
-extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Void]?) Ptr[EvpPkeyCtx]?
+extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Engine]?) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?
+	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?
 ) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
@@ -52,7 +53,7 @@ extern fn EVP_PKEY_derive_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_derive_set_peer(ctx Ptr[EvpPkeyCtx], peer Ptr[EvpPkey]) CInt
 
-extern fn EVP_PKEY_derive(ctx Ptr[EvpPkeyCtx], key Ptr[Void], keylen Ptr[CSize]) CInt
+extern fn EVP_PKEY_derive(ctx Ptr[EvpPkeyCtx], key Ptr[UInt8], keylen Ptr[CSize]) CInt
 
 extern fn EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx Ptr[EvpPkeyCtx], nid CInt) CInt
 

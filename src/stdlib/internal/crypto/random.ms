@@ -11,6 +11,7 @@ import (
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
+// ms: allow MSL143 RAND_bytes fills a buffer of any C type: bytes, or an Int
 extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 // The stamp `millis * 4096 + sequence` of the next version-7 UUID made at `millis`,
