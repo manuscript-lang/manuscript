@@ -10,25 +10,22 @@ import (
 	free_opt,
 	to_cint_count from "@std/internal/crypto/crypto.ms",
 	auth_failed, invalid_input from "@std/internal/runtime/errors.ms",
+	Engine from "@std/internal/crypto/ossl.ms",
 )
 
 extern type EvpCipher
 
 extern type EvpCipherCtx
 
-// ms: allow MSL143 malloc returns memory with no C type
-extern fn malloc(size CSize) Ptr[Void]?
+extern fn malloc(size CSize) Ptr[UInt8]?
 
-// ms: allow MSL143 calloc returns memory with no C type
-extern fn calloc(count, size CSize) Ptr[Void]?
+extern fn calloc(count, size CSize) Ptr[UInt8]?
 
-// ms: allow MSL143 free takes memory of any C type
-extern fn free(ptr Ptr[Void]) Void
+extern fn free(ptr Ptr[UInt8]) Void
 
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
+extern fn memcpy(dst Ptr[UInt8], src ConstPtr[UInt8], n CSize) Ptr[UInt8]?
 
-extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
+extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
 
 extern fn EVP_aes_128_cbc() Ptr[EvpCipher]?
 
@@ -53,34 +50,34 @@ extern fn EVP_CIPHER_CTX_new() Ptr[EvpCipherCtx]?
 extern fn EVP_CIPHER_CTX_free(ctx Ptr[EvpCipherCtx]?) Void
 
 extern fn EVP_EncryptInit_ex(
-	ctx Ptr[EvpCipherCtx], cipher Ptr[EvpCipher], impl Ptr[Void]?, key,
-	iv ConstPtr[Void]
+	ctx Ptr[EvpCipherCtx], cipher Ptr[EvpCipher], impl Ptr[Engine]?, key,
+	iv ConstPtr[UInt8]
 ) CInt
 
 extern fn EVP_EncryptUpdate(
-	ctx Ptr[EvpCipherCtx], out Ptr[Void]?, outl Ptr[CInt]?, in_data ConstPtr[Void],
+	ctx Ptr[EvpCipherCtx], out Ptr[UInt8]?, outl Ptr[CInt]?, in_data ConstPtr[UInt8],
 	inl CInt
 ) CInt
 
 extern fn EVP_EncryptFinal_ex(
-	ctx Ptr[EvpCipherCtx], out Ptr[Void], outl Ptr[CInt]?
+	ctx Ptr[EvpCipherCtx], out Ptr[UInt8], outl Ptr[CInt]?
 ) CInt
 
 extern fn EVP_DecryptInit_ex(
-	ctx Ptr[EvpCipherCtx], cipher Ptr[EvpCipher], impl Ptr[Void]?, key,
-	iv ConstPtr[Void]
+	ctx Ptr[EvpCipherCtx], cipher Ptr[EvpCipher], impl Ptr[Engine]?, key,
+	iv ConstPtr[UInt8]
 ) CInt
 
 extern fn EVP_DecryptUpdate(
-	ctx Ptr[EvpCipherCtx], out Ptr[Void]?, outl Ptr[CInt]?, in_data ConstPtr[Void],
+	ctx Ptr[EvpCipherCtx], out Ptr[UInt8]?, outl Ptr[CInt]?, in_data ConstPtr[UInt8],
 	inl CInt
 ) CInt
 
 extern fn EVP_DecryptFinal_ex(
-	ctx Ptr[EvpCipherCtx], out Ptr[Void], outl Ptr[CInt]?
+	ctx Ptr[EvpCipherCtx], out Ptr[UInt8], outl Ptr[CInt]?
 ) CInt
 
-extern fn EVP_CIPHER_CTX_ctrl(ctx Ptr[EvpCipherCtx], cmd, p1 CInt, p2 Ptr[Void]?) CInt
+extern fn EVP_CIPHER_CTX_ctrl(ctx Ptr[EvpCipherCtx], cmd, p1 CInt, p2 Ptr[UInt8]?) CInt
 
 extern fn EVP_CIPHER_CTX_set_padding(ctx Ptr[EvpCipherCtx], pad CInt) CInt
 
@@ -208,7 +205,7 @@ export fn crypto_aes_cbc_decrypt(key, iv, data &Bytes) Bytes! {
 type AesRun {
 	cipher Ptr[EvpCipher]
 	ctx Ptr[EvpCipherCtx]
-	buf Ptr[Void]
+	buf Ptr[UInt8]
 	cap UInt
 }
 
@@ -280,7 +277,7 @@ fn cipher_init(run &AesRun, key, iv &Bytes, dec Bool) Bool {
 }
 
 // One update over `input` into `buf`: the bytes produced, or null on failure.
-fn cipher_update(ctx Ptr[EvpCipherCtx], buf Ptr[Void]?, input &Bytes, dec Bool) UInt? {
+fn cipher_update(ctx Ptr[EvpCipherCtx], buf Ptr[UInt8]?, input &Bytes, dec Bool) UInt? {
 	var n CInt = 0
 	ret := if dec {
 		EVP_DecryptUpdate(
@@ -372,7 +369,7 @@ fn gcm_seal(run &AesRun, key, nonce, aad, data &Bytes) Bool {
 }
 
 // Finishes a GCM seal and reads the tag into `tail`.
-fn gcm_seal_tag(run &AesRun, tail Ptr[Void]) Bool {
+fn gcm_seal_tag(run &AesRun, tail Ptr[UInt8]) Bool {
 	var n CInt = 0
 	if EVP_EncryptFinal_ex(run.ctx, tail, pointer_to(n)) == 0 { return false }
 
@@ -394,7 +391,7 @@ fn gcm_open(run &AesRun, key, nonce, aad, cipher_text &Bytes) Bool {
 
 // Sets the expected tag and finishes the GCM open; `tag` doubles as the final output
 // buffer.
-fn gcm_open_tag(run &AesRun, tag Ptr[Void]) Bool {
+fn gcm_open_tag(run &AesRun, tag Ptr[UInt8]) Bool {
 	if (
 		EVP_CIPHER_CTX_ctrl(
 			run.ctx, to_cint_count(EVP_CTRL_AEAD_SET_TAG), to_cint_count(GCM_TAG), tag

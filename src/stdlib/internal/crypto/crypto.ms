@@ -8,6 +8,7 @@ import (
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	to_cint, to_csize from "@std/internal/c/int.ms",
 	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
+	Engine, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 )
 
 export extern type EvpMd
@@ -22,14 +23,11 @@ extern type OsslParamBld
 
 extern type OsslParam
 
-// ms: allow MSL143 malloc returns memory with no C type
-extern fn malloc(size CSize) Ptr[Void]?
+extern fn malloc(size CSize) Ptr[UInt8]?
 
-// ms: allow MSL143 calloc returns memory with no C type
-extern fn calloc(count, size CSize) Ptr[Void]?
+extern fn calloc(count, size CSize) Ptr[UInt8]?
 
-// ms: allow MSL143 free takes memory of any C type
-extern fn free(ptr Ptr[Void]) Void
+extern fn free(ptr Ptr[UInt8]) Void
 
 extern fn EVP_md5() Ptr[EvpMd]?
 
@@ -52,30 +50,30 @@ extern fn EVP_sha3_512() Ptr[EvpMd]?
 extern fn EVP_MD_get_size(md Ptr[EvpMd]) CInt
 
 extern fn EVP_Digest(
-	data ConstPtr[Void], count CSize, md Ptr[Void], size Ptr[UInt32]?,
-	digest Ptr[EvpMd], impl Ptr[Void]?
+	data ConstPtr[UInt8], count CSize, md Ptr[UInt8], size Ptr[UInt32]?,
+	digest Ptr[EvpMd], impl Ptr[Engine]?
 ) CInt
 
 extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
 
 extern fn EVP_MD_CTX_free(ctx Ptr[EvpMdCtx]?) Void
 
-extern fn EVP_DigestInit_ex(ctx Ptr[EvpMdCtx], digest Ptr[EvpMd], impl Ptr[Void]?) CInt
+extern fn EVP_DigestInit_ex(ctx Ptr[EvpMdCtx], digest Ptr[EvpMd], impl Ptr[Engine]?) CInt
 
 extern fn EVP_MD_CTX_copy_ex(out, src Ptr[EvpMdCtx]) CInt
 
-extern fn EVP_DigestUpdate(ctx Ptr[EvpMdCtx], data ConstPtr[Void], count CSize) CInt
+extern fn EVP_DigestUpdate(ctx Ptr[EvpMdCtx], data ConstPtr[UInt8], count CSize) CInt
 
-extern fn EVP_DigestFinal_ex(ctx Ptr[EvpMdCtx], md Ptr[Void], size Ptr[UInt32]?) CInt
+extern fn EVP_DigestFinal_ex(ctx Ptr[EvpMdCtx], md Ptr[UInt8], size Ptr[UInt32]?) CInt
 
 extern fn EVP_Q_mac(
-	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?,
-	subalg ConstPtr[Void], params Ptr[OsslParam]?, key ConstPtr[Void], keylen CSize,
-	data ConstPtr[Void], datalen CSize, out Ptr[Void], outsize CSize, outlen Ptr[CSize]?
-) Ptr[Void]?
+	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?,
+	subalg ConstPtr[UInt8], params Ptr[OsslParam]?, key ConstPtr[UInt8], keylen CSize,
+	data ConstPtr[UInt8], datalen CSize, out Ptr[UInt8], outsize CSize, outlen Ptr[CSize]?
+) Ptr[UInt8]?
 
 extern fn EVP_MAC_fetch(
-	libctx Ptr[Void]?, algorithm ConstPtr[Void], properties ConstPtr[Void]?
+	libctx Ptr[OsslLibCtx]?, algorithm ConstPtr[UInt8], properties ConstPtr[UInt8]?
 ) Ptr[EvpMac]?
 
 extern fn EVP_MAC_free(mac Ptr[EvpMac]?) Void
@@ -87,19 +85,19 @@ extern fn EVP_MAC_CTX_free(ctx Ptr[EvpMacCtx]?) Void
 extern fn EVP_MAC_CTX_dup(src Ptr[EvpMacCtx]) Ptr[EvpMacCtx]?
 
 extern fn EVP_MAC_init(
-	ctx Ptr[EvpMacCtx], key ConstPtr[Void], keylen CSize, params Ptr[OsslParam]?
+	ctx Ptr[EvpMacCtx], key ConstPtr[UInt8], keylen CSize, params Ptr[OsslParam]?
 ) CInt
 
-extern fn EVP_MAC_update(ctx Ptr[EvpMacCtx], data ConstPtr[Void], datalen CSize) CInt
+extern fn EVP_MAC_update(ctx Ptr[EvpMacCtx], data ConstPtr[UInt8], datalen CSize) CInt
 
 extern fn EVP_MAC_final(
-	ctx Ptr[EvpMacCtx], out Ptr[Void], outl Ptr[CSize]?, outsize CSize
+	ctx Ptr[EvpMacCtx], out Ptr[UInt8], outl Ptr[CSize]?, outsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_new() Ptr[OsslParamBld]?
 
 extern fn OSSL_PARAM_BLD_push_utf8_string(
-	bld Ptr[OsslParamBld], key, buf ConstPtr[Void], bsize CSize
+	bld Ptr[OsslParamBld], key, buf ConstPtr[UInt8], bsize CSize
 ) CInt
 
 extern fn OSSL_PARAM_BLD_to_param(bld Ptr[OsslParamBld]) Ptr[OsslParam]?
@@ -109,13 +107,13 @@ extern fn OSSL_PARAM_BLD_free(bld Ptr[OsslParamBld]?) Void
 extern fn OSSL_PARAM_free(params Ptr[OsslParam]?) Void
 
 extern fn PKCS5_PBKDF2_HMAC(
-	pass ConstPtr[Void], passlen CInt, salt ConstPtr[Void], saltlen, iter CInt,
-	digest Ptr[EvpMd], keylen CInt, out Ptr[Void]
+	pass ConstPtr[UInt8], passlen CInt, salt ConstPtr[UInt8], saltlen, iter CInt,
+	digest Ptr[EvpMd], keylen CInt, out Ptr[UInt8]
 ) CInt
 
-extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void
+extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
 
-extern fn CRYPTO_memcmp(in_a, in_b ConstPtr[Void], len CSize) CInt
+extern fn CRYPTO_memcmp(in_a, in_b ConstPtr[UInt8], len CSize) CInt
 
 EVP_MAX_MD_SIZE UInt := 64
 
@@ -125,7 +123,7 @@ export fn to_cint_count(n UInt) CInt {
 }
 
 // The first `n` bytes at `ptr`, copied.
-export fn crypto_bytes_from(ptr Ptr[Void], n UInt) Bytes {
+export fn crypto_bytes_from(ptr Ptr[UInt8], n UInt) Bytes {
 	u8 Ptr[UInt8] := ptr
 	return msrt_bytes_from_ptr(u8.as_const(), n)
 }
@@ -144,7 +142,7 @@ export fn secret_memory(count UInt) SecretMemory {
 }
 
 // Frees `ptr` when it is not null.
-export fn free_opt(ptr Ptr[Void]?) Void {
+export fn free_opt(ptr Ptr[UInt8]?) Void {
 	if ptr != null { free(ptr) }
 }
 
@@ -470,7 +468,7 @@ fn hmac_prk(
 	var n CSize = 0
 	ok_ptr := EVP_Q_mac(
 		null, bytes_ptr("HMAC\u{0000}".view_bytes()), null,
-		bytes_ptr(name.view_bytes()), null, key.pointer(), key_len, bytes_ptr(data),
+		bytes_ptr(name.view_bytes()), null, key.pointer().as_const(), key_len, bytes_ptr(data),
 		to_csize(data.length()), out.pointer(), to_csize(EVP_MAX_MD_SIZE), pointer_to(n)
 	)
 	if ok_ptr == null { return null }
