@@ -405,6 +405,43 @@ static void test_touch_throttling(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+/* The size ledger lets a prune skip the measure while the generation cannot be over its limit, and measures once it
+ * could be: stores of 50 bytes under a 100-byte limit are kept until the recorded total passes it. */
+static void test_ledger_defers_measure(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("ledger-test"));
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("eeeeeeeeeeeeeeee"), MS_CACHE_ON, 100);
+  const MsSpan blob = ms_span_of_text("01234567890123456789012345678901234567890123456789"); /* 50 bytes */
+  MsStrBuild path[3];
+  for (size_t i = 0; i < 3; i++) {
+    uint8_t key[MS_CACHE_KEY_LEN];
+    const char name[2] = {(char)('a' + i), '\0'};
+    ms_cache_key_hex(ms_span_of_text(name), key);
+    path[i] = ms_strbuild_new();
+    check(ms_cache_store(&cache, ms_span_of(key, MS_CACHE_KEY_LEN), blob, &path[i]), "ledger store");
+    set_mtime(ms_strbuild_span(&path[i]), 1700000000.0 + (double)i * 100.0);
+    if (i == 1) {
+      ms_cache_prune(&cache, NULL, 0); /* no ledger yet: measures 100 bytes, within the limit */
+      check(ms_file_is_regular(ms_strbuild_span(&path[0])), "a cache at its limit keeps its entries");
+    }
+  }
+  ms_cache_prune(&cache, NULL, 0); /* the ledger says 150 > 100: measures and evicts down to 80 */
+  check(!ms_file_is_regular(ms_strbuild_span(&path[0])), "past the limit the oldest entry goes");
+  check(!ms_file_is_regular(ms_strbuild_span(&path[1])), "and the next, down to 80%");
+  check(ms_file_is_regular(ms_strbuild_span(&path[2])), "the newest stays");
+  MsStrBuild size = ms_strbuild_new();
+  MsBytes text = {0};
+  ms_path_append_joined(&size, ms_string_span(&cache.gen_dir), ms_span_of_text("size"));
+  check(ms_file_read(ms_strbuild_span(&size), &text), "ledger written");
+  check(ms_span_equal(ms_bytes_span(&text), ms_span_of_text("50")), "ledger holds the measured size");
+  ms_bytes_free(&text);
+  ms_strbuild_free(&size);
+  for (size_t i = 0; i < 3; i++) ms_strbuild_free(&path[i]);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
 int main(void) {
   MsString base = ms_temp_dir();
   MsString tmp = ms_string_empty();
@@ -415,6 +452,7 @@ int main(void) {
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
   test_live_generation_survives_prune(ms_string_span(&tmp));
+  test_ledger_defers_measure(ms_string_span(&tmp));
   test_mod_bucket_and_lru_prune(ms_string_span(&tmp));
   test_link_bucket_and_lru_prune(ms_string_span(&tmp));
   test_touch_throttling(ms_string_span(&tmp));
