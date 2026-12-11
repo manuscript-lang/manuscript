@@ -264,7 +264,7 @@ fn fix_file(
 		return 0
 	}
 
-	text := raw.get().into_string() or ""
+	text := raw.get().decode_utf8() or ""
 	var out = ""
 	var at = 0
 	var picked = 0

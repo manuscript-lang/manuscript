@@ -43,9 +43,6 @@ export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
 // The offset of the first byte equal to `value` at or after `start`, or none.
 export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value Int, start UInt) UInt?
 
-// The bytes as text, or none when they are not valid UTF-8.
-export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
-
 // Empties the builder and keeps its buffer.
 export extern fn msrt_bytesbuilder_clear(var builder &BytesBuilder) Void
 
@@ -56,7 +53,3 @@ export extern fn msrt_bytesbuilder_reserve(var builder &BytesBuilder, extra UInt
 export extern fn msrt_bytesbuilder_set(
 	var builder &BytesBuilder, index UInt, value Int
 ) Void
-
-// The bytes as text without a copy, or none when they are not valid UTF-8. The bytes
-// are consumed either way.
-export extern fn msrt_bytes_decode_utf8_take(var bytes &Bytes) String?

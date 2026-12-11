@@ -412,7 +412,7 @@ fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
 	if not header_valid_text(val_bytes) { return false }
 
 	name_str := name_bytes.decode_utf8() or ""
-	return not parsed.append_bytes(name_str, val_bytes).is_error()
+	return not parsed.append(name_str, val_bytes).is_error()
 }
 
 // The state of a head that has not ended yet: kind 2 once it exceeds `limit`.

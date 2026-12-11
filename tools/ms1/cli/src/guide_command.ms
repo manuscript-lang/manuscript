@@ -51,7 +51,7 @@ fn collect_sources(root, prefix &String, var out &List[StdSource]) Void! {
 			collect_sources(root, f"{relative}/", out)?
 		} else if entry.name.ends_with(".ms") {
 			raw := read_file(join([root.clone(), relative.clone()])).wait()?
-			out.append(StdSource(relative.clone(), raw.into_string() or ""))
+			out.append(StdSource(relative.clone(), raw.decode_utf8() or ""))
 		}
 	}
 }

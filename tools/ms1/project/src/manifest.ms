@@ -80,7 +80,7 @@ export fn load_manifest(manifest_path &String) Manifest! {
 	canon := canon_path(manifest_path)
 	root := dirname(canon)
 	raw := read_file(canon).wait()?
-	text := ok_or(raw.into_string(), Error(f"invalid UTF-8 in {canon}"))?
+	text := ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {canon}"))?
 	top := ok_or(as_table(parse(text)?), Error("manifest root must be a TOML table"))?
 	proj := as_table(top.get("project")) or Map[String, TomlValue]()
 	var deps = Map[String, String]()

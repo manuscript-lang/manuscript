@@ -33,7 +33,7 @@ fn unescape(text &String) String? {
 		at += 3
 	}
 
-	return out.drain_string()
+	return out.drain().decode_utf8()
 }
 
 // Whether `uri` uses the `manuscript-stdlib:` scheme of the bundled modules.
@@ -110,7 +110,7 @@ export fn path_to_uri(path &String) String {
 		}
 	}
 
-	return out.drain_string() or path.clone()
+	return out.drain().decode_utf8() or path.clone()
 }
 
 // The module name of a `manuscript-stdlib:` URI (`manuscript-stdlib:///bytes.ms` names

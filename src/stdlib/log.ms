@@ -5,8 +5,7 @@
 // ms: allow_effect std.fs.write
 
 import (
-	Bytes from "@std/bytes.ms",
-	Data from "@std/core.ms",
+	Data, Writable from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	stdout, stdout_bytes from "@std/io/io.ms",
 	FileHandle, OpenMode, OpenOptions, open, remove, rename, stat from "@std/os/fs.ms",
@@ -35,13 +34,11 @@ export enum LogLevel {
 
 // A destination that accepts encoded log records and can be flushed and closed.
 export interface Transport {
-	// Accepts one encoded record as text and may return the original I/O cause. An
-	// error can follow a partial write to the destination, which is not rolled back.
-	// Each logger owns its transport (see `duplicate`), so an implementation needs no
-	// locking.
-	fn write(data &String) Void!
-	// Accepts one encoded record as bytes, with the same rules as `write`.
-	fn write_bytes(data &Bytes) Void!
+	// Accepts one encoded record, as text or bytes, and may return the original I/O
+	// cause. An error can follow a partial write to the destination, which is not
+	// rolled back. Each logger owns its transport (see `duplicate`), so an
+	// implementation needs no locking.
+	fn write(data &Writable) Void!
 	// Flushes the destination; what that guarantees depends on the destination.
 	fn flush() Void!
 	// Returns a new transport onto the same destination with its own handle. Each
@@ -132,11 +129,7 @@ type FileTransport {
 	closed Bool
 }
 
-fn FileTransport.write(data &String) Void! {
-	return self.write_bytes(data.to_bytes())
-}
-
-fn FileTransport.write_bytes(data &Bytes) Void! {
+fn FileTransport.write(data &Writable) Void! {
 	if self.closed { return error(log_closed()) }
 	return self.file.write(data)
 }
@@ -164,14 +157,9 @@ type StdoutTransport {
 	closed Bool
 }
 
-fn StdoutTransport.write(data &String) Void! {
+fn StdoutTransport.write(data &Writable) Void! {
 	if self.closed { return error(log_closed()) }
-	return stdout().write(data.clone())
-}
-
-fn StdoutTransport.write_bytes(data &Bytes) Void! {
-	if self.closed { return error(log_closed()) }
-	return stdout_bytes().write(data.clone())
+	return stdout_bytes().write(data.view_bytes().clone())
 }
 
 fn StdoutTransport.flush() Void! {
@@ -386,16 +374,12 @@ type RotatingTransport {
 	closed Bool
 }
 
-fn RotatingTransport.write(data &String) Void! {
-	return self.write_bytes(data.to_bytes())
-}
-
-fn RotatingTransport.write_bytes(data &Bytes) Void! {
+fn RotatingTransport.write(data &Writable) Void! {
 	if self.closed { return error(log_closed()) }
 
 	var size UInt = 0
 	if existing := stat(self.path) { size = existing.size }
-	if size > 0 and size + data.length() > self.max_bytes {
+	if size > 0 and size + data.view_bytes().length() > self.max_bytes {
 		rotate(self.path, self.keep)
 	}
 

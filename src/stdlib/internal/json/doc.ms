@@ -332,7 +332,7 @@ fn hex4_upper(cp UInt) String {
 	out.append(digits.get((cp >> 8) & 15))
 	out.append(digits.get((cp >> 4) & 15))
 	out.append(digits.get(cp & 15))
-	return out.drain_string() or "0000"
+	return out.drain().decode_utf8() or "0000"
 }
 
 fn is_continuation(raw &Bytes, i UInt) Bool {

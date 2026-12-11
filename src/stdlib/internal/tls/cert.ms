@@ -188,7 +188,7 @@ fn var PemCursor.read_body(end_marker &Bytes) String {
 
 	while not self.done() {
 		line := self.next_line()
-		if line == end_marker { return body.drain_string() or "" }
+		if line == end_marker { return body.drain().decode_utf8() or "" }
 		if line.index_of_byte(58) != null { return "" }
 
 		for i in 0..line.length() {
@@ -482,7 +482,7 @@ fn dn_text(name ConstPtr[Void]?) String {
 		append_rdn(out, rdns[idx])
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 // ---- Certificate parsing & verification ----

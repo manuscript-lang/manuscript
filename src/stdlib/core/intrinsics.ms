@@ -132,7 +132,8 @@ interface StringOperations {
 	// which cannot change while the view is used; `.clone()` keeps the text. Use
 	// `slice` for a copy.
 	hold fn view(start, end UInt) &String
-	// Encodes the string as UTF-8 bytes.
+	// Encodes the string as UTF-8 bytes. A heap string that dies at the call hands
+	// over its buffer instead of copying.
 	fn to_bytes() Bytes
 	// Parses signed ASCII decimal digits; invalid text or Int overflow returns null.
 	fn parse_int() Int?

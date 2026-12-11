@@ -266,7 +266,7 @@ fn read_string(var scanner &Scanner, at, end Int) Piece! {
 
 	if i >= end { return error(fail(scanner, at, "unterminated string")) }
 
-	return ok(Piece(i + 1, out.drain_string() or ""))
+	return ok(Piece(i + 1, out.drain().decode_utf8() or ""))
 }
 
 fn read_key(var scanner &Scanner, at, end Int) Piece! {

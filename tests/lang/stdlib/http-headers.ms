@@ -146,7 +146,7 @@ test "lookup returns membership and clone separates it" {
 test "string lookup leaves out values that are not UTF-8" {
 	var fields = headers()
 	void expect_ok(fields.append("Raw", "first"))?
-	void expect_ok(fields.append_bytes("raw", Bytes(values: [255])))?
+	void expect_ok(fields.append("raw", Bytes(values: [255])))?
 	expect_equal(fields.get_all("RAW"), ["first"])?
 	expect_equal(fields.get("RAW"), "first")?
 	expect_equal(fields.get("missing"), null)?

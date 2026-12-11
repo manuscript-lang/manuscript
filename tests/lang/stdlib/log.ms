@@ -1,8 +1,8 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
-	Bytes from "@std/bytes.ms",
 	promise from "@std/concurrency/promise.ms",
+	Writable from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 	LogLevel,
 	Logger,
@@ -201,11 +201,7 @@ type CaptureTransport {
 	path, suffix String
 }
 
-fn CaptureTransport.write(data &String) Void! {
-	return self.write_bytes(data.to_bytes())
-}
-
-fn CaptureTransport.write_bytes(data &Bytes) Void! {
+fn CaptureTransport.write(data &Writable) Void! {
 	if read_file(f"{self.path}{self.suffix}").wait().is_ok() {
 		return error(Error("logging: resource is closed", kind: "EBADF"))
 	}
@@ -318,12 +314,8 @@ type Memory {
 	path String
 }
 
-fn Memory.write(data &String) Void! {
+fn Memory.write(data &Writable) Void! {
 	return append_file(self.path, data).wait()
-}
-
-fn Memory.write_bytes(data &Bytes) Void! {
-	return self.write(data.decode_utf8() or "")
 }
 
 fn Memory.flush() Void! {

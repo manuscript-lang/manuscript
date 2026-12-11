@@ -21,8 +21,8 @@ fn stream_events(var exchange &HttpExchange) Void! {
 	sent.append("Content-Type", "text/event-stream")?
 	exchange.send_headers(200, sent)?
 	exchange.write("event: greet\r\ndata: h").get()
-	exchange.write_bytes("é".to_bytes().slice(0, 1).get()).get()
-	exchange.write_bytes("\u{e9}!\r".to_bytes().slice(1, 4).get()).get()
+	exchange.write("é".to_bytes().slice(0, 1).get()).get()
+	exchange.write("\u{e9}!\r".to_bytes().slice(1, 4).get()).get()
 	exchange.write("\n\r\n: keepalive\n\ndata: second\n\n").get()
 }
 

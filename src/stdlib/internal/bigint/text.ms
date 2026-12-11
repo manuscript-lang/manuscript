@@ -222,7 +222,7 @@ fn format_pow2(hold a &BigInt, radix Int, neg Bool) String {
 		out.append(dbytes.get(pow2_digit(mag, i, bpd)))
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 // Appends `val` in `radix`, left-padded with zeros to `pad` digits.
@@ -310,5 +310,5 @@ export fn msstd_bigint_to_string_radix(hold a &BigInt, radix Int) String {
 	levels := powers.length()
 	writer := Writer(chunks: chunks, powers: powers)
 	writer.emit(abs_a, levels, 0, out)
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }

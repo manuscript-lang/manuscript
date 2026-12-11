@@ -163,7 +163,7 @@ export fn headers_from_head(hold head &Bytes) HttpHeaders {
 		line := head_line(head, pos)
 		if line == null { return out }
 
-		void out.append_bytes(
+		void out.append(
 			header_canonical_name(
 				head.view(line.name_off, line.name_off + line.name_len)
 			),

@@ -2,6 +2,7 @@
 // conform: phase=test
 import (
 	Bytes from "@std/bytes.ms",
+	Writable from "@std/core.ms",
 	LoggerOptions, Transport, create from "@std/log.ms",
 	HttpClientOptions,
 	HttpExchange,
@@ -466,12 +467,8 @@ type Sink {
 	path String
 }
 
-fn Sink.write(data &String) Void! {
+fn Sink.write(data &Writable) Void! {
 	return append_file(self.path, data).wait()
-}
-
-fn Sink.write_bytes(data &Bytes) Void! {
-	return self.write(data.decode_utf8() or "")
 }
 
 fn Sink.flush() Void! {

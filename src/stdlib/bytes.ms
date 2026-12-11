@@ -5,8 +5,6 @@ import (
 	memcmp,
 	msrt_bytes_concat,
 	msrt_bytes_copy,
-	msrt_bytes_decode_utf8,
-	msrt_bytes_decode_utf8_take,
 	msrt_bytes_find_from,
 	msrt_bytes_index_of_byte,
 	msrt_bytes_read_word,
@@ -35,13 +33,6 @@ fn hold Bytes.view_bytes() &Bytes {
 // Copies byte storage without changing the receiver.
 fn Bytes.clone() Bytes {
 	return self.concat(self.view(0, 0))
-}
-
-// Decodes the bytes as UTF-8 text, or returns `null` when they are not valid. The bytes
-// move into the string without a copy, so the receiver is consumed; `decode_utf8`
-// borrows and copies instead.
-fn move Bytes.into_string() String? {
-	return msrt_bytes_decode_utf8_take(self)
 }
 
 // Tests whether `value` occurs as a byte subsequence.
@@ -201,10 +192,9 @@ fn Bytes.concat(other &Bytes) Bytes {
 // Returns the number of bytes, not the number of Unicode characters.
 fn Bytes.length() UInt { ... }
 
-// Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid.
-fn Bytes.decode_utf8() String? {
-	return msrt_bytes_decode_utf8(self)
-}
+// Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid. Bytes
+// that die at the call move into the text without a copy.
+fn Bytes.decode_utf8() String? { ... }
 
 // Decodes [start, end) as `decode_utf8` does, without copying the range into a new
 // Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
@@ -421,13 +411,6 @@ fn move BytesBuilder.build() Bytes { ... }
 // held in a field.
 fn var BytesBuilder.drain() Bytes {
 	return msrt_bytesbuilder_build(self)
-}
-
-// Returns the bytes appended so far as text without copying them, or `null` when they
-// are not valid UTF-8. The builder is empty afterwards either way, and keeps no buffer.
-fn var BytesBuilder.drain_string() String? {
-	var bytes = msrt_bytesbuilder_build(self)
-	return msrt_bytes_decode_utf8_take(bytes)
 }
 
 // Returns the number of bytes appended so far.

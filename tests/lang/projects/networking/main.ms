@@ -34,7 +34,7 @@ fn echo(var exchange &HttpExchange) Void! {
 	var fields = headers()
 	void fields.append("X-Test", "stream")?
 	exchange.send_headers(200, fields)?
-	return exchange.write_bytes("hello from streaming Manuscript".to_bytes())
+	return exchange.write("hello from streaming Manuscript")
 }
 
 fn exercise() Void! {

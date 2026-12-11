@@ -391,7 +391,7 @@ fn FileHandle.set_times(accessed, modified &Timestamp) Void! {
 // `max_bytes` or lines than `max_lines` returns EOVERFLOW.
 fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 	data := self.read_file(max_bytes)?
-	text := data.into_string()
+	text := data.decode_utf8()
 	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	raw := text.view_bytes()
@@ -675,7 +675,7 @@ export fn copy(
 // ms: effect std.fs.read
 export fn canonicalize(path &String) String! {
 	raw := fs_canonicalize(path.view_bytes())?
-	text := raw.into_string()
+	text := raw.decode_utf8()
 	if text == null {
 		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
 	}
@@ -732,7 +732,7 @@ export fn read_file(path &String, max_bytes UInt? = null) Promise[Bytes] {
 // ms: effect std.fs.read
 export fn read_symlink(path &String) String! {
 	raw := fs_read_link(path.view_bytes())?
-	text := raw.into_string()
+	text := raw.decode_utf8()
 	if text == null {
 		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
 	}

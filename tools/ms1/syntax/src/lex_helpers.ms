@@ -244,5 +244,5 @@ export fn lossy_utf8(s &Bytes) String {
 		}
 	}
 
-	return out.build().into_string() or ""
+	return out.build().decode_utf8() or ""
 }

@@ -69,7 +69,7 @@ export fn lossy_utf8(raw &Bytes) String {
 		}
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 export fn valid_fs_bytes(raw &Bytes) Bool {

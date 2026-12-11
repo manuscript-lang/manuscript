@@ -62,6 +62,7 @@ int64_t msrt_string_scalar_length(const MsString *s);
 uint8_t msrt_string_contains(const MsString *a, const MsString *v);
 void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out);
 void msrt_string_to_bytes(const MsString *s, MsList *out);
+void msrt_string_to_bytes_take(MsString *s, MsList *out);
 int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_default, int64_t fallback);
 
 void msrt_string_upper(const MsString *s, MsString *out);
