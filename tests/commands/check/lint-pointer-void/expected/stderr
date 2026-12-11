@@ -6,4 +6,12 @@
    |
  9 | extern fn tls_read(ctx ConstPtr[Void], n Int) Int
    |                        ^
-2 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+<DIR>/main.ms:23:30: warning MSL143: `Ptr[Void]` hides what the pointer points at; declare `extern type Name` and write `Ptr[Name]`
+    |
+ 23 | extern fn handle_new(out Ptr[Ptr[Void]?]) Int
+    |                              ^
+<DIR>/main.ms:26:10: warning MSL143: `Ptr[Void]` hides what the pointer points at; declare `extern type Name` and write `Ptr[Name]`
+    |
+ 26 |     data Ptr[Void]?
+    |          ^
+4 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

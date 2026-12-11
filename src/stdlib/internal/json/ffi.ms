@@ -40,22 +40,20 @@ export extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 // ms: allow MSL143 memset fills memory of any C type
 export extern fn memset(dst Ptr[Void], c CInt, n CSize) Ptr[Void]?
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+// ms: allow MSL143 ms_alloc_zeroed returns memory with no C type
 export extern fn ms_alloc_zeroed(size CSize) Ptr[Void]
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+// ms: allow MSL143 ms_free releases memory of any C type
 export extern fn ms_free(ptr Ptr[Void]) Void
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn strtod(s ConstPtr[CChar], end Ptr[Void]?) Float
+export extern fn strtod(s ConstPtr[CChar], end Ptr[Ptr[CChar]]?) Float
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn strtof(s ConstPtr[CChar], end Ptr[Void]?) Float32
+export extern fn strtof(s ConstPtr[CChar], end Ptr[Ptr[CChar]]?) Float32
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+// ms: allow MSL143 the BIGNUM is stored through a slot of the decoded value's own type
 export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
+// ms: allow MSL143 the decimal is written into a slot of the decoded value's own type
 export extern fn msstd_decimal_parse(s String, out Ptr[Void]) UInt8
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset

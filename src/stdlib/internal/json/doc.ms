@@ -404,7 +404,7 @@ export fn scan_into_doc(
 	max_depth,
 	max_values UInt,
 	var d &JsonDoc,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	// ms: allow MSL143 the error cell belongs to the decoded value of the caller's own type
 	err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()

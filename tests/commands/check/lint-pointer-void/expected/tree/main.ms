@@ -16,3 +16,12 @@ fn main() Void {
 
 // ms: allow MSL143 malloc returns memory with no C type
 extern fn raw_alloc(n Int) Ptr[Void]?
+
+// ms: allow MSL143 memcmp compares memory of any C type
+extern fn raw_compare(a, b ConstPtr[Void], n Int) Int
+
+extern fn handle_new(out Ptr[Ptr[Void]?]) Int
+
+extern type Box {
+    data Ptr[Void]?
+}
