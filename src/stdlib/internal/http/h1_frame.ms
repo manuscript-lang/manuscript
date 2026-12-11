@@ -9,7 +9,8 @@ import (
 	header_eq_ci_range,
 	skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
-	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
+	decimal_value from "@std/internal/text/ascii.ms",
 )
 
 export type H1Framing {
@@ -117,32 +118,11 @@ fn frame_chunked(hold bv &Bytes, minor Int, values &List[Value]) H1Framing {
 	return framed(H1_BODY_CHUNKED, 0, true)
 }
 
-// The decimal value of a `Content-Length` field, or `NO_POS` when it is not one.
-fn parse_length(hold bv &Bytes, vo, vl UInt) UInt {
-	if vl == 0 { return NO_POS }
-
-	var val UInt = 0
-	var k UInt = 0
-
-	while k < vl {
-		d := bv[vo + k].to_uint64()
-		if d < 48 or d > 57 { return NO_POS }
-
-		digit := d - 48
-		if val > (I64_MAX - digit) / 10 { return NO_POS }
-
-		val = (val * 10) + digit
-		k += 1
-	}
-
-	return val
-}
-
 fn frame_length(hold bv &Bytes, values &List[Value]) H1Framing {
 	var parsed UInt = NO_POS
 
 	for value in values {
-		val := parse_length(bv, value.off, value.len)
+		val := decimal_value(bv, value.off, value.len)
 		if val == NO_POS { return bad_framing(false, 400, "invalid Content-Length") }
 		if parsed != NO_POS and parsed != val {
 			return bad_framing(false, 400, "conflicting Content-Length")
