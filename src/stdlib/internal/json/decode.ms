@@ -5,6 +5,7 @@ import (
 	ConstPtr, Ptr, c_str, const_pointer_to, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 
+	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi.ms",
 	memcpy, ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, doc_child, doc_key from "@std/internal/json/doc.ms",
 	KIND_ARRAY,
@@ -45,9 +46,7 @@ import (
 	sh_member,
 	sh_opt_cptr,
 	sh_shape,
-	sh_str_at,
-	strtod,
-	strtof from "@std/internal/json/ffi.ms",
+	sh_str_at from "@std/internal/json/ffi.ms",
 	expect_kind, mismatch from "@std/internal/json/mismatch.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/num.ms",
 	SH_ALTERNATIVE,
@@ -237,13 +236,8 @@ fn decode_float(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	text := dc.doc.nodes[id].text
 	if not valid_float_text(text) { return misfit(dc, sp, id) }
 
-	cs_res := c_str(text)
-	if cs_res.is_error() { return misfit(dc, sp, id) }
-
-	cs := cs_res.get()
-
 	if sp.size == 4 {
-		fv := strtof(cs.pointer(), null)
+		fv := ms_os_parse_f32(text)
 		if not fv.is_finite() { return misfit(dc, sp, id) }
 
 		var x = fv
@@ -251,7 +245,7 @@ fn decode_float(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 		return true
 	}
 
-	dv := strtod(cs.pointer(), null)
+	dv := ms_os_parse_f64(text)
 	if not dv.is_finite() { return misfit(dc, sp, id) }
 
 	var x = dv

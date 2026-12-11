@@ -35,10 +35,6 @@ export SH_FLAG_BYTE_TAG := 2
 export SH_FLAG_HEAP_PAYLOAD := 32
 export SH_MEMBER_DEFAULT := 1
 
-export extern fn strtod(s ConstPtr[CChar], end Ptr[Ptr[CChar]]?) Float
-
-export extern fn strtof(s ConstPtr[CChar], end Ptr[Ptr[CChar]]?) Float32
-
 // ms: allow MSL143 the BIGNUM is stored through a slot of the decoded value's own type
 export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8
 

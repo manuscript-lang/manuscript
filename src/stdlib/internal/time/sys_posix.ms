@@ -2,42 +2,37 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CSSize, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
-	CLOCK_REALTIME, Timespec, clock_gettime from "@std/c/posix.ms",
+	pointer_to from "@std/c.ms",
 	Timestamp from "@std/time.ms",
 
-	c_read_file, memory_prefix, scratch from "@std/internal/c/bytes.ms",
-	count_of, to_csize from "@std/internal/c/int.ms",
+	ms_os_env_bytes,
+	ms_os_read_file,
+	ms_os_readlink,
+	ms_os_wall_clock from "@std/internal/abi.ms",
 )
 
-extern fn getenv(name ConstPtr[UInt8]) ConstPtr[CChar]?
-
-extern fn readlink(path ConstPtr[UInt8], buf Ptr[UInt8], bufsiz CSize) CSSize
-
-// Current UTC wall clock time via POSIX clock_gettime.
+// Current UTC wall clock time.
 export fn sys_wall_clock_now() Timestamp {
-	var ts = Timespec(sec: 0, nsec: 0)
-	void clock_gettime(CLOCK_REALTIME, pointer_to(ts))
-	return Timestamp(seconds: ts.sec, nanos: ts.nsec)
+	var sec = 0
+	var nsec = 0
+	ms_os_wall_clock(pointer_to(sec), pointer_to(nsec))
+	return Timestamp(seconds: sec, nanos: nsec)
 }
 
 // Raw bytes of the `TZ` environment variable, or null when unset.
 export fn sys_env_tz() Bytes? {
-	raw := getenv(bytes_ptr("TZ\u{0000}".view_bytes()))
-	if raw == null { return null }
+	raw := ms_os_env_bytes("TZ")
+	if raw.is_error() { return null }
 
-	return raw.to_bytes()
+	return raw.get()
 }
 
 // Raw symlink target of `/etc/localtime`, or null if missing/unreadable.
 export fn sys_localtime_link() Bytes? {
-	buf := scratch(4096)
-	n := readlink(
-		bytes_ptr("/etc/localtime\u{0000}".view_bytes()), buf.pointer(), to_csize(4095)
-	).to_int()
-	if n <= 0 { return null }
+	raw := ms_os_readlink("/etc/localtime")
+	if raw.is_error() { return null }
 
-	return memory_prefix(buf, count_of(n))
+	return raw.get()
 }
 
 // Windows registry timezone key name (empty on POSIX).
@@ -47,5 +42,8 @@ export fn sys_windows_zone() String {
 
 // Contents of `/etc/localtime`, or empty `Bytes` on missing/unreadable files.
 export fn sys_localtime_file() Bytes {
-	return c_read_file("/etc/localtime")
+	raw := ms_os_read_file("/etc/localtime")
+	if raw.is_error() { return Bytes() }
+
+	return raw.get()
 }
