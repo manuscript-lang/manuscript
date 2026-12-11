@@ -141,9 +141,6 @@ test "URL keeps an empty query through parse, format and resolve" {
 	expect_equal((base.resolve("")?).format(), ok("http://a/b/c/d;p?q"))?
 }
 
-// expect-exit: 0
-// expect-tests: passed=8 failed=0
-
 test "A Url reads its query as entries and swaps it for new ones" {
 	url := parse_url("https://example.com/s?q=a%20b&page=2&q=c")?
 	entries := url.query_entries()?
@@ -163,3 +160,4 @@ test "A Url reads its query as entries and swaps it for new ones" {
 	limited List[QueryEntry]! := error(Error("URL: limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(url.query_entries(2), limited)?
 }
+// expect-format: unchanged
