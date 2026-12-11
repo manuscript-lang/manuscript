@@ -14,6 +14,7 @@ typedef struct BackendOptions {
   bool bench;    /* with `tests`: the program's `bench` blocks run as the tests (ms_lower_benches) */
   bool unchecked; /* leave out the bounds checks of lists, bytes and strings (ReleaseFast) */
   bool count_ops; /* each block counts its operations (`ms bench --ops`) */
+  uint32_t cl_threads;  /* Cranelift worker threads for a single-unit Debug build; 0 keeps its default */
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool poison_slots;    /* EmitOptions.poison_slots */
   uint32_t units;       /* 0: auto (Debug: a unit per module); 1: force single-unit; >=2: force per-file CGU split */

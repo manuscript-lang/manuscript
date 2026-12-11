@@ -163,7 +163,7 @@ static bool cranelift_objects(MirModule *module, const MirData *data, BackendPro
                               const BackendOptions *options, MsStrBuild *why) {
   MsCache *cache = options->cache != NULL && options->cache->mode != MS_CACHE_OFF ? options->cache : NULL;
   PlanBuild *b = plan_build_new(module, data, kept, options, options->units == 1, false, cache);
-  b->cl = (ClOptions){.export_all = true, .places = true, .wide_leaves = options->wide_leaves, .tables = &kept->tables};
+  b->cl = (ClOptions){.export_all = true, .places = true, .threads = options->cl_threads, .wide_leaves = options->wide_leaves, .tables = &kept->tables};
   const ObjectBackend backend = {.ctx = b, .key = plan_key, .begin = cl_begin, .steps = {cl_emit}};
   const bool ok = ms_objects_make(&backend, cache, &kept->scratch, kept->units, kept->nunits, why);
   plan_build_free(b);
