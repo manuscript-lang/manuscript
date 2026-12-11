@@ -14,6 +14,6 @@ Verified: a bodiless inherent method of a standard type is a native receiver ope
 Apply when: adding a native method or a receiver-specific lowering arm; a name-only match collides with other receivers.
 Verify: `make conform`; `extern_move_markers_match_the_runtime_flags`.
 
-Decision (Chinmay, 2026-11-03): the duration units are methods, `3.seconds()`, `500.milliseconds()`, `2.minutes()`, declared on `IntOperations` in `intrinsics.ms` and lowered by receiver type to the runtime's checked `msstd_time_int_*`; the property form `3.seconds` and its checker special case are gone. `.seconds` on a `Timestamp` is a field and is unchanged.
+Decision (Chinmay, 2026-11-03): the duration units are methods, `3.seconds()`, `500.milliseconds()`, `2.minutes()`, declared as `Int.seconds` and friends in `time.ms` and lowered by receiver type to the runtime's checked `msstd_time_int_*`; the property form `3.seconds` and its checker special case are gone. `.seconds` on a `Timestamp` is a field and is unchanged.
 
 Verified (2026-11-29): `equals` on a standard type that has no runtime `equals` (an `Int` behind `T Equal`) is the comparison `==` makes (`fn_value_operation`), not the shape walker; the walker made `List.contains` of Ints 40x slower ([result](../../../bench/perf/stdlib/results/lists-2026-11-29.md)).
