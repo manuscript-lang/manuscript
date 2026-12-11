@@ -34,7 +34,9 @@ test "duration arithmetic retains full signed nanosecond range" {
 	expect_false(
 		(
 			minimum.multiply(0) != nanoseconds(0)
-			or nanoseconds(0).multiply(-9223372036854775808) != nanoseconds(0)
+			or nanoseconds(0).multiply(-9223372036854775808) != nanoseconds(
+				0
+			)
 		)
 	)?
 	expect_false(
@@ -45,7 +47,7 @@ test "duration arithmetic retains full signed nanosecond range" {
 	)?
 	expect_equal(
 		nanoseconds(-1).multiply(9223372036854775807),
-		nanoseconds((-9223372036854775807))
+		nanoseconds((-9223372036854775807)),
 	)?
 	expect_false(
 		(
@@ -67,7 +69,9 @@ test "duration safe addition subtraction negation and unit edges" {
 	expect_false(
 		(
 			minimum + maximum != nanoseconds(-1)
-			or minimum - nanoseconds(-1) != nanoseconds((-9223372036854775807))
+			or minimum - nanoseconds(-1) != nanoseconds(
+				(-9223372036854775807)
+			)
 		)
 	)?
 	expect_false(
@@ -84,18 +88,23 @@ test "duration safe addition subtraction negation and unit edges" {
 	)?
 	expect_equal((9223372036854).milliseconds().to_nanoseconds(), 9223372036854000000)?
 	expect_equal(
-		(-9223372036854).milliseconds().to_nanoseconds(), (-9223372036854000000)
+		(-9223372036854).milliseconds().to_nanoseconds(),
+		(-9223372036854000000),
 	)?
 	expect_false(
 		(
 			(9223372036).seconds().to_nanoseconds() != 9223372036000000000
-			or (-9223372036).seconds().to_nanoseconds() != -9223372036000000000
+			or (
+				-9223372036
+			).seconds().to_nanoseconds() != -9223372036000000000
 		)
 	)?
 	expect_false(
 		(
 			(153722867).minutes().to_nanoseconds() != 9223372020000000000
-			or (-153722867).minutes().to_nanoseconds() != -9223372020000000000
+			or (
+				-153722867
+			).minutes().to_nanoseconds() != -9223372020000000000
 		)
 	)?
 }

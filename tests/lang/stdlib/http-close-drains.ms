@@ -42,7 +42,8 @@ export fn main() Int {
 
 		if var conn = connect(server.address()).wait() {
 			void send(
-				conn, f"GET /slow HTTP/1.1\r\nHost: t\r\nX-Marker-Dir: {dir}\r\n\r\n"
+				conn,
+				f"GET /slow HTTP/1.1\r\nHost: t\r\nX-Marker-Dir: {dir}\r\n\r\n",
 			)
 
 			// Wait until the handler has started.
@@ -73,9 +74,14 @@ export fn main() Int {
 			}
 
 			void conn.close()
+
 			void remove(dir, recursive: true)
-			void stdout().write(f"answered: {text.starts_with("HTTP/1.1 200 OK")}\n")
-			void stdout().write(f"close waited for the handler: {close_ms >= 200}\n")
+			void stdout().write(
+				f"answered: {text.starts_with("HTTP/1.1 200 OK")}\n"
+			)
+			void stdout().write(
+				f"close waited for the handler: {close_ms >= 200}\n"
+			)
 			void stdout().write(f"close returned promptly: {close_ms < 2000}\n")
 			return 0
 		}

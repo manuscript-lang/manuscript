@@ -20,7 +20,7 @@ test "media types parse and format" {
 	expect_equal(media.params.get_or("q", ""), "a\"b")?
 	expect_equal(
 		parse_media_type("text/plain; charset=utf-8").get().to_string(),
-		"text/plain; charset=utf-8"
+		"text/plain; charset=utf-8",
 	)?
 	expect_true(parse_media_type("text").is_error())?
 	expect_true(parse_media_type("a/b; x=\"open").is_error())?
@@ -62,8 +62,10 @@ test "multipart round-trips fields and files" {
 	parts := [
 		form_part("title", "Hello".to_bytes()),
 		form_part(
-			"upload", "line1\r\nline2".to_bytes(), filename: "a b.txt",
-			content_type: "text/plain"
+			"upload",
+			"line1\r\nline2".to_bytes(),
+			filename: "a b.txt",
+			content_type: "text/plain",
 		),
 	]
 	body := encode_multipart(parts, "XyZ").get()
@@ -124,7 +126,7 @@ test "line breaks in field and file names cannot inject header lines" {
 	expect_equal(parts[0].data, "x".to_bytes())?
 	expect_equal(
 		MediaType(essence: "a/b", params: {"k": "v\nX: y"}).to_string(),
-		"a/b; k=\"v%0AX: y\""
+		"a/b; k=\"v%0AX: y\"",
 	)?
 }
 
@@ -139,7 +141,8 @@ test "a part may be only headers or empty, as RFC 2046 allows" {
 	expect_equal(closed[0].data, "".to_bytes())?
 
 	empty := parse_multipart(
-		"--b\r\n--b\r\nX-A: 2\r\n\r\nv\r\n--b--\r\n".to_bytes(), "b"
+		"--b\r\n--b\r\nX-A: 2\r\n\r\nv\r\n--b--\r\n".to_bytes(),
+		"b",
 	)?
 	expect_equal(empty.length(), 2)?
 	expect_equal(empty[0].headers.fields.length(), 0)?
@@ -148,7 +151,8 @@ test "a part may be only headers or empty, as RFC 2046 allows" {
 	// A section that is neither headers nor empty is still rejected.
 	expect_true(
 		parse_multipart(
-			"--b\r\nnot a header\r\n--b--\r\n".to_bytes(), "b"
+			"--b\r\nnot a header\r\n--b--\r\n".to_bytes(),
+			"b",
 		).is_error()
 	)?
 }
@@ -175,7 +179,8 @@ test "form_part writes a backslash literally and a quote as %22, and parse_multi
 	part := form_part("a\\b", "x".to_bytes(), "C:\\dir\\f \"1\".txt")
 	disposition := part.headers.get("Content-Disposition") or ""
 	expect_equal(
-		disposition, "form-data; name=\"a\\b\"; filename=\"C:\\dir\\f %221%22.txt\""
+		disposition,
+		"form-data; name=\"a\\b\"; filename=\"C:\\dir\\f %221%22.txt\"",
 	)?
 
 	back := parse_multipart(encode_multipart([part], "b")?, "b")?

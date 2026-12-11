@@ -46,7 +46,6 @@ test "cancelling a recursive watch after a burst of events releases the watcher 
 		options: PromiseOptions(cancel: switch.signal())
 	)
 	void reader.next()?
-
 	var i = 0
 
 	while i < 20 {

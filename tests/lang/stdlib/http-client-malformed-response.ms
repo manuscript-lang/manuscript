@@ -25,7 +25,7 @@ fn status_of(response &String) Int! {
 	url := f"http://{listener.address()}/"
 	answered := promise(
 		() => reply_once(listener, response.clone()),
-		options: PromiseOptions(placement: Placement.Here)
+		options: PromiseOptions(placement: Placement.Here),
 	)
 	got := fetch(url, FetchOptions(timeout: 5.seconds())).wait()
 	void answered.wait()

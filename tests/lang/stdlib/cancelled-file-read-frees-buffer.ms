@@ -25,7 +25,8 @@ fn main() Void! {
 		stop := cancel_switch()
 		target := path.clone()
 		reading := promise(
-			() => read_many(target), options: PromiseOptions(cancel: stop.signal())
+			() => read_many(target),
+			options: PromiseOptions(cancel: stop.signal()),
 		)
 		void sleep(microseconds(round * 500)).wait()?
 		stop.cancel()

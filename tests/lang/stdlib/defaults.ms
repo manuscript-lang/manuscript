@@ -20,13 +20,17 @@ type Capture {
 }
 
 fn Capture.run(
-	program &String, arguments &List[String], options &RunOptions = RunOptions()
+	program &String,
+	arguments &List[String],
+	options &RunOptions = RunOptions(),
 ) CommandOutput! {
 	return ok(CommandOutput(0, options.input.clone(), "".to_bytes(), 0))
 }
 
 fn Capture.spawn(
-	program &String, arguments &List[String], options &SpawnOptions
+	program &String,
+	arguments &List[String],
+	options &SpawnOptions,
 ) Subprocess! {
 	return error(Error("service unavailable", kind: "EAGAIN"))
 }
@@ -40,14 +44,17 @@ type Override {
 }
 
 fn Override.run(
-	program &String, arguments &List[String],
-	options &RunOptions = RunOptions(input: self.input.clone())
+	program &String,
+	arguments &List[String],
+	options &RunOptions = RunOptions(input: self.input.clone()),
 ) CommandOutput! {
 	return ok(CommandOutput(0, options.input.clone(), "".to_bytes(), 0))
 }
 
 fn Override.spawn(
-	program &String, arguments &List[String], options &SpawnOptions
+	program &String,
+	arguments &List[String],
+	options &SpawnOptions,
 ) Subprocess! {
 	return error(Error("service unavailable", kind: "EAGAIN"))
 }
@@ -63,7 +70,8 @@ test "concrete implementation defaults and interface defaults stay distinct" {
 
 	explicit := "explicit".to_bytes()
 	expect_equal(
-		(viewed("fake", [], RunOptions(input: explicit.clone()))?).stdout, explicit
+		(viewed("fake", [], RunOptions(input: explicit.clone()))?).stdout,
+		explicit,
 	)?
 }
 
@@ -75,7 +83,8 @@ test "CSV defaults are fresh and explicit options retain their meaning" {
 	second := CsvOptions()
 	expect_false(
 		(
-			first.delimiter != ";" or second.delimiter != ","
+			first.delimiter != ";"
+			or second.delimiter != ","
 			or second.line_ending != "\n"
 		)
 	)?
@@ -109,7 +118,8 @@ test "Base64 defaults support stored functions and explicit alphabets" {
 	bytes := Bytes([255])
 	expect_false(
 		(
-			base64_encode(bytes) != "/w==" or base64_encode(bytes, false) != "/w=="
+			base64_encode(bytes) != "/w=="
+			or base64_encode(bytes, false) != "/w=="
 		)
 	)?
 	expect_equal(base64_encode(bytes, true), "_w==")?
@@ -122,7 +132,8 @@ test "Base64 defaults support stored functions and explicit alphabets" {
 	expect_equal(typed(bytes, false, true), "/w==")?
 	expect_false(
 		(
-			(base64_decode("/w==")?) != bytes or (base64_decode("_w==", true)?) != bytes
+			(base64_decode("/w==")?) != bytes
+			or (base64_decode("_w==", true)?) != bytes
 		)
 	)?
 
@@ -153,7 +164,10 @@ test "Commands defaults cross concrete bound view and generic boundaries" {
 
 	forwarded := forward(view.run)
 	expect_equal(
-		(forwarded("fake", [], RunOptions(input: input.clone()))?).stdout.get(0), 42
+		(forwarded("fake", [], RunOptions(input: input.clone()))?).stdout.get(
+			0
+		),
+		42,
 	)?
 
 	invalid CommandOutput! := error(Error("invalid input", kind: "EINVAL"))

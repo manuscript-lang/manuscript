@@ -57,9 +57,12 @@ test "buffered_reader coalesces small chunks and passes large chunks through" {
 	expect_equal(chunks[1], "efgh".to_bytes())?
 	expect_equal(chunks[2], "ij".to_bytes())?
 
-	large := collect(buffered_reader(
-		from_bytes("0123456789".to_bytes(), chunk_bytes: 10), chunk_bytes: 4
-	))?
+	large := collect(
+		buffered_reader(
+			from_bytes("0123456789".to_bytes(), chunk_bytes: 10),
+			chunk_bytes: 4,
+		)
+	)?
 	expect_equal(large.length(), 1)?
 	expect_equal(large[0], "0123456789".to_bytes())?
 

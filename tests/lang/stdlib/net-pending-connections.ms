@@ -30,9 +30,12 @@ fn serve_spread(var listener &Listener, count Int) Void! {
 
 	for i in 0..count {
 		var pending = listener.accept_pending(2.seconds()).wait()?
-		served.append(promise(
-			() => echo(pending), options: PromiseOptions(placement: Placement.Spread)
-		))
+		served.append(
+			promise(
+				() => echo(pending),
+				options: PromiseOptions(placement: Placement.Spread),
+			)
+		)
 	}
 
 	for handler in served {

@@ -53,7 +53,11 @@ test "dotenv accepts empty text and a byte-order mark" {
 	expect_equal((expect_ok(parse_dotenv("\u{feff}A=1"))?).get_or("A", ""), "1")?
 	(
 		expect_equal(
-			(expect_ok(parse_dotenv("\r\nA=1\r\nB=2\r\n"))?).get_or("B", ""), "2"
+			(expect_ok(parse_dotenv("\r\nA=1\r\nB=2\r\n"))?).get_or(
+				"B",
+				"",
+			),
+			"2",
 		)?
 	)
 }
@@ -70,10 +74,13 @@ test "dotenv rejects malformed lines with their line number" {
 	(
 		expect_equal(
 			result,
-			error(Error(
-				"config: line 3: unexpected text after quoted value",
-				details: {"line": "3"}, kind: "EBADMSG"
-			)),
+			error(
+				Error(
+					"config: line 3: unexpected text after quoted value",
+					details: {"line": "3"},
+					kind: "EBADMSG",
+				)
+			),
 		)?
 	)
 }
@@ -105,10 +112,13 @@ test "ini rejects malformed lines" {
 	(
 		expect_equal(
 			result,
-			error(Error(
-				"config: line 2: expected key = value", details: {"line": "2"},
-				kind: "EBADMSG"
-			)),
+			error(
+				Error(
+					"config: line 2: expected key = value",
+					details: {"line": "2"},
+					kind: "EBADMSG",
+				)
+			),
 		)?
 	)
 }
@@ -129,7 +139,8 @@ test "ini detects comments before trimming empty assignment values" {
 			(
 				expect_equal(
 					(
-						ini.get("") or panic("called get() on null")
+						ini.get("")
+						or panic("called get() on null")
 					).get("empty") or panic("called get() on null"),
 					"",
 				)?
@@ -154,12 +165,14 @@ test "ini preserves literal markers and quoted whitespace" {
 	(expect_equal(values.get("inner") or panic("called get() on null"), "x\t;literal")?)
 	(
 		expect_equal(
-			values.get("quoted") or panic("called get() on null"), " # text ; 界 "
+			values.get("quoted") or panic("called get() on null"),
+			" # text ; 界 ",
 		)?
 	)
 	(
 		expect_equal(
-			values.get("single") or panic("called get() on null"), " ; text # é "
+			values.get("single") or panic("called get() on null"),
+			" ; text # é ",
 		)?
 	)
 	expect_equal(values.get("empty") or panic("called get() on null"), "")?
@@ -184,9 +197,11 @@ test "dotenv keeps CRLF inside a quoted value and accepts CRLF records" {
 
 test "INI comments follow quoted values" {
 	ini := (
-		expect_ok(parse_ini(
-			"a = \"x # y\" # comment\nb = 'p ; q' ; note\nc = \"plain\" # n\nd = \"k\"#tight\ne = \"q\"\nf = \"w\" tail\""
-		))?
+		expect_ok(
+			parse_ini(
+				"a = \"x # y\" # comment\nb = 'p ; q' ; note\nc = \"plain\" # n\nd = \"k\"#tight\ne = \"q\"\nf = \"w\" tail\""
+			)
+		)?
 	)
 	top := ini.get_or("", Map[String, String]())
 	expect_equal(top.get_or("a", ""), "x # y")?
@@ -199,9 +214,11 @@ test "INI comments follow quoted values" {
 
 test "INI comments after quotes may contain the quote and ignore tab-only markers" {
 	ini := (
-		expect_ok(parse_ini(
-			"a=\"x\" # note \"\nb='y' ; it's\nc=\"z\"  ;   \"q\"\nd=\"x\"\t#literal\ne='t'\t;literal"
-		))?
+		expect_ok(
+			parse_ini(
+				"a=\"x\" # note \"\nb='y' ; it's\nc=\"z\"  ;   \"q\"\nd=\"x\"\t#literal\ne='t'\t;literal"
+			)
+		)?
 	)
 	top := ini.get_or("", Map[String, String]())
 	expect_equal(top.get_or("a", ""), "x")?

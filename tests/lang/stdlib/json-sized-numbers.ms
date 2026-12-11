@@ -43,7 +43,8 @@ test "JSON reads sized numbers back" {
 test "JSON rejects sized numbers outside their range" {
 	head := "{\"signed\":0,\"wide\":0,\"single\":0,\"items\":[]"
 	expect_equal(
-		(expect_error(parse[Sized](head + ",\"small\":256}"))?).kind, "EBADMSG"
+		(expect_error(parse[Sized](head + ",\"small\":256}"))?).kind,
+		"EBADMSG",
 	)?
 	expect_equal((expect_error(parse[Sized](head + ",\"small\":-1}"))?).kind, "EBADMSG")?
 	expect_equal(

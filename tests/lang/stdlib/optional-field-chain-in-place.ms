@@ -12,22 +12,18 @@ type Node {
 
 fn var Node.insert(key Int) Void {
 	if key == self.key { return }
-
 	if key < self.key {
 		if self.left == null {
 			self.left = Node(key, null, null)
 			return
 		}
-
 		self.left?.insert(key)
 		return
 	}
-
 	if self.right == null {
 		self.right = Node(key, null, null)
 		return
 	}
-
 	self.right?.insert(key)
 }
 
@@ -35,11 +31,11 @@ fn Node.count() Int {
 	var total = 1
 	left := self.left
 	if left != null { total += left.count() }
-
 	right := self.right
 	if right != null { total += right.count() }
 	return total
 }
+
 
 fn var Node.reset(key Int) Void {
 	self.key = key
@@ -63,7 +59,6 @@ test "a method that clears a child's own children" {
 	var root = Node(5, Node(3, Node(1, null, null), null), null)
 	root.reset_left(9)
 	expect_equal(root.count(), 2)?
-
 	var lone = Node(1, null, null)
 	lone.reset_left(2)
 	expect_equal(lone.count(), 1)?

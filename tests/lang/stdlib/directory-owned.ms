@@ -48,14 +48,16 @@ test "copy honors CloneMode.Prefer and cleans up failed CloneMode.Require" {
 	expect_ok(write_file(source, "clone-payload", true).wait())?
 	expect_ok(copy(source, auto_dst, CopyOptions(clone: CloneMode.Prefer)))?
 	expect_equal(
-		expect_ok(read_file(auto_dst).wait())?.decode_utf8() or "", "clone-payload"
+		expect_ok(read_file(auto_dst).wait())?.decode_utf8() or "",
+		"clone-payload",
 	)?
 
 	req := copy(source, req_dst, CopyOptions(clone: CloneMode.Require))
 
 	if req.is_ok() {
 		expect_equal(
-			expect_ok(read_file(req_dst).wait())?.decode_utf8() or "", "clone-payload"
+			expect_ok(read_file(req_dst).wait())?.decode_utf8() or "",
+			"clone-payload",
 		)?
 	} else {
 		expect_false(stat(req_dst).is_ok())?

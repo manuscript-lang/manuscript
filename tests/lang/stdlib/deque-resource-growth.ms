@@ -21,7 +21,7 @@ fn events(log &String) String! {
 }
 
 // A nonzero start is required to exercise the old copying growth path.
-fn grow(log &String, front, wrapped Bool) Void! {
+fn grow(log &String, front Bool, wrapped Bool) Void! {
 	var queue = Deque[Door]()
 	for id in 0..4 {
 		queue.push_back(Door(id, log.clone()))
@@ -44,11 +44,11 @@ fn grow(log &String, front, wrapped Bool) Void! {
 	expect_equal(queue.length(), 5)?
 	expect_equal(
 		(queue.front() or panic("called get() on null")).id,
-		if front { 5 } else { (if wrapped { 1 } else { 0 }) }
+		if front { 5 } else { (if wrapped { 1 } else { 0 }) },
 	)?
 	expect_equal(
 		(queue.back() or panic("called get() on null")).id,
-		if front { (if wrapped { 4 } else { 3 }) } else { 5 }
+		if front { (if wrapped { 4 } else { 3 }) } else { 5 },
 	)?
 
 	// Popped values remain owned by these bindings until the helper exits.
@@ -143,7 +143,7 @@ test "grown resource deques close each owner once on error and fault exits" {
 	append_file(other, "").wait()?
 	expect_contains(
 		(expect_fault(() => interrupted(other.clone(), true).get())?),
-		"after deque growth"
+		"after deque growth",
 	)?
 	expect_once(other, [0, 1, 2, 3, 4, 5])?
 }

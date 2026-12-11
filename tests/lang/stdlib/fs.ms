@@ -33,9 +33,7 @@ fn expect_fs_error[T](outcome &T!, expected &Error) Void! {
 			if (
 				cause.kind != expected.kind
 				or (cause.message != expected.message and not named)
-			) {
-				return error(Error(f"wrong filesystem error: {cause}"))
-			}
+			) { return error(Error(f"wrong filesystem error: {cause}")) }
 		}
 	}
 }
@@ -55,7 +53,10 @@ test "glob queries reuse patterns without changing hidden paths limits or callba
 		expect_fs_error(
 			glob(
 				path: root,
-				options: GlobOptions(patterns: ["**/*.{txt,md}"], max_results: 2)
+				options: GlobOptions(
+					patterns: ["**/*.{txt,md}"],
+					max_results: 2,
+				),
 			),
 			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
@@ -63,19 +64,21 @@ test "glob queries reuse patterns without changing hidden paths limits or callba
 	(
 		expect_fs_error(
 			glob(path: root, options: GlobOptions(patterns: ["{a.txt,[}"])),
-			Error("invalid input", kind: "EINVAL")
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 
 	options := GlobOptions(patterns: ["*.txt"], exclude: ["sub/**"])
 	entries := (
-		expect_ok(glob(
-			path: root,
-			options: options.clone(),
-			exclude: fn(
-				entry &PathEntry
-			) Bool => entry.path == "missing.txt"
-		))?
+		expect_ok(
+			glob(
+				path: root,
+				options: options.clone(),
+				exclude: fn(
+					entry &PathEntry
+				) Bool => entry.path == "missing.txt"
+			)
+		)?
 	)
 	expect_equal(entries.length(), 1)?
 	expect_equal(entries[0].path, "a.txt")?
@@ -90,7 +93,9 @@ test "ordinary filesystem misuse retains typed cases" {
 	void (
 		expect_ok(
 			write_file(
-				path: f"{directory}/child", data: "x", replace: false
+				path: f"{directory}/child",
+				data: "x",
+				replace: false,
 			).wait()
 		)?
 	)
@@ -98,19 +103,20 @@ test "ordinary filesystem misuse retains typed cases" {
 	(
 		expect_fs_error(
 			remove(path: directory, recursive: false),
-			Error("directory not empty", kind: "ENOTEMPTY")
+			Error("directory not empty", kind: "ENOTEMPTY"),
 		)?
 	)
 	(expect_fs_error(list(path: file), Error("invalid input", kind: "EINVAL"))?)
 	(
 		expect_fs_error(
-			read_file(path: directory).wait(), Error("invalid input", kind: "EINVAL")
+			read_file(path: directory).wait(),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_fs_error(
 			create_directory(path: file, recursive: false),
-			Error("already exists", kind: "EEXIST")
+			Error("already exists", kind: "EEXIST"),
 		)?
 	)
 
@@ -119,7 +125,7 @@ test "ordinary filesystem misuse retains typed cases" {
 	(
 		expect_fs_error(
 			reader.seek(offset: -1, origin: Seek.Start),
-			Error("invalid input", kind: "EINVAL")
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	reader.close()?
@@ -135,22 +141,25 @@ test "filesystem scoped temporary directories and bounded file reads" {
 	directory = temporary.path()
 
 	path := f"{directory}/data.txt"
-	void (expect_ok(write_file(path: path, data: "hello", replace: false).wait())?)
+	void (
+		expect_ok(write_file(path: path, data: "hello", replace: false).wait())?
+	)
 	(
 		expect_equal(
-			expect_ok(read_file(path: path, max_bytes: 5).wait())?, "hello".to_bytes()
+			expect_ok(read_file(path: path, max_bytes: 5).wait())?,
+			"hello".to_bytes(),
 		)?
 	)
 	(
 		expect_fs_error(
 			read_file(path: path, max_bytes: 4).wait(),
-			Error("limit exceeded", kind: "EOVERFLOW")
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
 		expect_fs_error(
 			write_file(path: path, data: "changed", replace: false).wait(),
-			Error("already exists", kind: "EEXIST")
+			Error("already exists", kind: "EEXIST"),
 		)?
 	)
 	expect_equal((expect_ok(stat(path: path))?).size, 5)?
@@ -161,13 +170,14 @@ test "filesystem scoped temporary directories and bounded file reads" {
 	(
 		expect_equal(
 			(expect_ok(input.next())?) or panic("called get() on null"),
-			"hello".to_bytes()
+			"hello".to_bytes(),
 		)?
 	)
 	temporary.close()?
 	(
 		expect_fs_error(
-			stat(path: directory), Error("file or directory not found", kind: "ENOENT")
+			stat(path: directory),
+			Error("file or directory not found", kind: "ENOENT"),
 		)?
 	)
 }
@@ -175,8 +185,11 @@ test "filesystem scoped temporary directories and bounded file reads" {
 test "file handles positional I/O stream adapters and closed errors" {
 	temporary := expect_ok(temporary("manuscript-handles-"))?
 	path := f"{temporary.path()}/data.txt"
-	void (expect_ok(write_file(path: path, data: "abcdef", replace: false).wait())?)
-
+	void (
+		expect_ok(
+			write_file(path: path, data: "abcdef", replace: false).wait()
+		)?
+	)
 	var handle = (
 		expect_ok(
 			open(path, OpenMode.ReadWrite, OpenOptions(permissions: 384))
@@ -184,14 +197,16 @@ test "file handles positional I/O stream adapters and closed errors" {
 	)
 	(
 		expect_equal(
-			expect_ok(handle.read_at(offset: 2, max_bytes: 2))?, "cd".to_bytes()
+			expect_ok(handle.read_at(offset: 2, max_bytes: 2))?,
+			"cd".to_bytes(),
 		)?
 	)
 	expect_ok(handle.write_at(offset: 1, data: "XY"))?
+
 	void expect_ok(handle.truncate(4))?
 	expect_equal((expect_ok(handle.stat())?).size, 4)?
-	void expect_ok(handle.seek(offset: 0, origin: Seek.Start))?
 
+	void expect_ok(handle.seek(offset: 0, origin: Seek.Start))?
 	contents := expect_ok(read_all(input: handle.reader()?, max_bytes: null))?
 	expect_equal(contents, "aXYd".to_bytes())?
 	handle.close()?

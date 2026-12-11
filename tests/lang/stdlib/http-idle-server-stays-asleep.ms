@@ -53,7 +53,9 @@ fn warm(var conn &Connection) Bool! {
 // elsewhere.
 fn run() Bool! {
 	var server = serve(
-		address: "127.0.0.1:0", handler: buffered(handle), options: HttpServerOptions()
+		address: "127.0.0.1:0",
+		handler: buffered(handle),
+		options: HttpServerOptions(),
 	)?
 	var a = connect(server.address()).wait()?
 	var b = connect(server.address()).wait()?
@@ -62,7 +64,12 @@ fn run() Bool! {
 	var e = connect(server.address()).wait()?
 	var f = connect(server.address()).wait()?
 	warmed := (
-		warm(a)? and warm(b)? and warm(c)? and warm(d)? and warm(e)? and warm(f)?
+		warm(a)?
+		and warm(b)?
+		and warm(c)?
+		and warm(d)?
+		and warm(e)?
+		and warm(f)?
 	)
 
 	// Let the threads come to rest after the last answer.
@@ -73,7 +80,9 @@ fn run() Bool! {
 
 	after := resource_usage()?
 	cpu := (
-		after.user_microseconds - before.user_microseconds + after.system_microseconds
+		after.user_microseconds
+		- before.user_microseconds
+		+ after.system_microseconds
 		- before.system_microseconds
 	)
 	switches := after.voluntary_switches - before.voluntary_switches

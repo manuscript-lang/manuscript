@@ -93,7 +93,9 @@ test "Result keeps its error and composes on success only" {
 	propagated_cause.message = "four"
 	expect_equal(cause.message, "zero")?
 
-	produced String! := success.clone().and_then(value => error(cause.clone()))
+	produced String! := success.clone().and_then(
+		value => error(cause.clone())
+	)
 	expect_false(not (produced.is_error()))?
 
 	var produced_cause = produced.err().clone()

@@ -47,15 +47,23 @@ test "URL format rejects queries that would not round trip" {
 
 	for query in ["a#b", "a b", "%zz", "a%2"] {
 		bad := Url(
-			base.scheme.clone(), base.host.clone(), base.path.clone(), "",
-			query.clone(), base.port
+			base.scheme.clone(),
+			base.host.clone(),
+			base.path.clone(),
+			"",
+			query.clone(),
+			base.port,
 		)
 		if bad.format() != invalid { return fail(f"query {query}") }
 	}
 
 	good := Url(
-		base.scheme.clone(), base.host.clone(), base.path.clone(), "", "a=%41&b",
-		base.port
+		base.scheme.clone(),
+		base.host.clone(),
+		base.path.clone(),
+		"",
+		"a=%41&b",
+		base.port,
 	)
 	expect_equal((good.format()?), "http://h/p?a=%41&b")?
 }
@@ -130,7 +138,12 @@ test "URL keeps an empty query through parse, format and resolve" {
 	expect_equal((parse("http://a/b")?).format(), ok("http://a/b"))?
 
 	built := Url(
-		scheme: "http", host: "a", path: "/b", fragment: "", query: "", port: null
+		scheme: "http",
+		host: "a",
+		path: "/b",
+		fragment: "",
+		query: "",
+		port: null,
 	)
 	expect_equal(built.format(), ok("http://a/b?"))?
 

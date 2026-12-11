@@ -18,7 +18,9 @@ test "compression formats roundtrip and enforce expanded byte budgets" {
 	input := "hello hello hello".to_bytes()
 
 	for format in [
-		CompressionFormat.Gzip, CompressionFormat.Zlib, CompressionFormat.Deflate
+		CompressionFormat.Gzip,
+		CompressionFormat.Zlib,
+		CompressionFormat.Deflate,
 	] {
 		packed := compress(input, format)?
 		expect_equal((decompress(packed, format, 17)?), input)?
@@ -34,7 +36,7 @@ test "compression formats roundtrip and enforce expanded byte budgets" {
 test "ZIP and TAR preserve entries and independently enforce archive limits" {
 	entries := [
 		ArchiveEntry("a.txt", "hello".to_bytes(), directory: false),
-		ArchiveEntry("b.txt", "bye".to_bytes(), directory: false)
+		ArchiveEntry("b.txt", "bye".to_bytes(), directory: false),
 	]
 
 	for format in [ArchiveFormat.Zip, ArchiveFormat.Tar] {
@@ -44,7 +46,8 @@ test "ZIP and TAR preserve entries and independently enforce archive limits" {
 		limited List[ArchiveEntry]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 		expect_equal(unpack(packed, format, ArchiveOptions(max_entries: 1)), limited)?
 		expect_equal(
-			unpack(packed, format, ArchiveOptions(max_entry_bytes: 4)), limited
+			unpack(packed, format, ArchiveOptions(max_entry_bytes: 4)),
+			limited,
 		)?
 		expect_equal(unpack(packed, format, ArchiveOptions(max_bytes: 7)), limited)?
 	}

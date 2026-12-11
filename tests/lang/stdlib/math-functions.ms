@@ -43,7 +43,7 @@ import (
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
 
-fn near(actual, expected Float) Bool {
+fn near(actual Float, expected Float) Bool {
 	return (actual - expected).abs() < 0.000000001
 }
 

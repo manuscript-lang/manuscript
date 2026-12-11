@@ -34,12 +34,11 @@ test "serve caps the request header block" {
 
 	// The server may answer and close before the whole head is written.
 	void send(client, head)
-
 	reply := expect_ok(recv(client, 5.seconds()))?
 	text := (reply or panic("called get() on null")).decode_utf8() or ""
-	if not text.starts_with("HTTP/1.1 431") {
-		return error(Error(f"oversized header block was not rejected: {text}"))
-	}
+	if not text.starts_with(
+		"HTTP/1.1 431"
+	) { return error(Error(f"oversized header block was not rejected: {text}")) }
 }
 
 test "serve accepts a request with 200 header fields and then a small one on the same connection" {
@@ -51,26 +50,29 @@ test "serve accepts a request with 200 header fields and then a small one on the
 
 	first := expect_ok(recv(client, 3.seconds()))?
 	first_text := (first or panic("called get() on null")).decode_utf8() or ""
-	if not first_text.starts_with("HTTP/1.1 200") {
-		return error(Error(f"200 headers were rejected: {first_text}"))
-	}
+	if not first_text.starts_with(
+		"HTTP/1.1 200"
+	) { return error(Error(f"200 headers were rejected: {first_text}")) }
 
 	expect_ok(send(client, "GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"))?
 
 	second := expect_ok(recv(client, 3.seconds()))?
 	second_text := (second or panic("called get() on null")).decode_utf8() or ""
-	if not second_text.starts_with("HTTP/1.1 200") {
-		return error(Error(f"the next request failed: {second_text}"))
-	}
+	if not second_text.starts_with(
+		"HTTP/1.1 200"
+	) { return error(Error(f"the next request failed: {second_text}")) }
 }
 
 test "serve timeout closes idle connections" {
 	handler := ok_route
 	server := (
-		expect_ok(serve(
-			address: "127.0.0.1:0", handler: buffered(handler),
-			options: HttpServerOptions(timeout: 300.milliseconds())
-		))?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: buffered(handler),
+				options: HttpServerOptions(timeout: 300.milliseconds()),
+			)
+		)?
 	)
 	var silent = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
 	closed := expect_ok(recv(silent, 3.seconds()))?
@@ -92,10 +94,13 @@ test "serve timeout closes idle connections" {
 }
 
 test "serve rejects a zero request timeout" {
-	failure := expect_error(serve(
-		address: "127.0.0.1:0", handler: buffered(ok_route),
-		options: HttpServerOptions(timeout: 0.seconds())
-	))?
+	failure := expect_error(
+		serve(
+			address: "127.0.0.1:0",
+			handler: buffered(ok_route),
+			options: HttpServerOptions(timeout: 0.seconds()),
+		)
+	)?
 	expect_equal(failure, Error("invalid input", kind: "EINVAL"))?
 }
 
@@ -103,7 +108,8 @@ test "client honors response headers above 100 KiB up to max_header_bytes" {
 	server := (
 		expect_ok(
 			serve(
-				address: "127.0.0.1:0", handler: buffered(large_header_route)
+				address: "127.0.0.1:0",
+				handler: buffered(large_header_route),
 			)
 		)?
 	)

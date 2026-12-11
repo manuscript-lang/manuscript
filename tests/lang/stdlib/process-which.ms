@@ -15,7 +15,8 @@ import (
 
 type SearchEnvironment {
 	directory String
-	path, extensions String?
+	path String?
+	extensions String?
 }
 
 fn move SearchEnvironment.close() Void! {
@@ -37,10 +38,13 @@ fn saved_variable(values &Map[String, String], name &String) String? {
 
 fn save_search_environment() SearchEnvironment! {
 	values := environment()?
-	return ok(SearchEnvironment(
-		path: saved_variable(values, "PATH"),
-		extensions: saved_variable(values, "PATHEXT"), directory: working_directory()?
-	))
+	return ok(
+		SearchEnvironment(
+			path: saved_variable(values, "PATH"),
+			extensions: saved_variable(values, "PATHEXT"),
+			directory: working_directory()?,
+		)
+	)
 }
 
 fn make_program(path &String) Void! {
@@ -67,7 +71,8 @@ test "which preserves PATH order and rejects directories and nonexecutable files
 	make_program(expected)?
 	make_program(join([second.clone(), f"probe{suffix}"]))?
 	set_environment(
-		"PATH", f"{separator}{blocked}{separator}{first}{separator}{second}{separator}"
+		"PATH",
+		f"{separator}{blocked}{separator}{first}{separator}{second}{separator}",
 	)?
 	set_environment("PATHEXT", ".EXE;.CMD")?
 	expect_equal(which("probe"), expected)?

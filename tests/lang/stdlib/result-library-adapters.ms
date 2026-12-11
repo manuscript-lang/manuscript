@@ -17,19 +17,13 @@ fn read_duration(text &String) Duration! {
 }
 
 fn read_prefixed(text &String) String! {
-	return ok_or(
-		text.cut_prefix("name=").clone(), Error("missing prefix", kind: "ENOENT")
-	)
+	return ok_or(text.cut_prefix("name=").clone(), Error("missing prefix", kind: "ENOENT"))
 }
 
 fn sorted_index(values &List[UInt], target UInt) UInt! {
 	position := values.binary_search(target)
 	if not position.found {
-		return error(
-			Error(
-				"missing key", kind: "ENOENT", details: {"key": target.to_string()}
-			)
-		)
+		return error(Error("missing key", kind: "ENOENT", details: {"key": target.to_string()}))
 	}
 
 	return ok(position.index)

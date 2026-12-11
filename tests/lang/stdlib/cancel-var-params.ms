@@ -35,7 +35,7 @@ fn fill(n Int) Bag! {
 	return ok(bag)
 }
 
-fn merge(var a, b &Bag) Bag! {
+fn merge(var a &Bag, var b &Bag) Bag! {
 	for name in b.names {
 		tick()?
 		a.names.append(name.clone())

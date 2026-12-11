@@ -1,13 +1,10 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
-import (
-	JsonValue, stringify from "@std/data/json.ms",
-	expect_equal from "@std/test/test.ms",
-)
+import stringify, JsonValue from "@std/data/json.ms"
+import expect_equal from "@std/test/test.ms"
 
-// A record with its own text form, stored inside an optional or a Result, has its
-// leaves where the host puts them. The hook must still read the value in its own
-// layout.
+// A record with its own text form, stored inside an optional or a Result, has its leaves where the host puts them. The
+// hook must still read the value in its own layout.
 type Tag {
 	on Bool
 	n Int

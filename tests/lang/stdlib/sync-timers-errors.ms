@@ -56,7 +56,8 @@ test "ticker keeps its original cadence when the consumer misses ticks" {
 	first := ((ticks.next()?) or panic("called get() on null")).clone()
 
 	for pause in [
-		period.multiply(4).add(nanoseconds(1)), period.multiply(7).add(nanoseconds(3))
+		period.multiply(4).add(nanoseconds(1)),
+		period.multiply(7).add(nanoseconds(3)),
 	] {
 		sleep(pause).wait()?
 

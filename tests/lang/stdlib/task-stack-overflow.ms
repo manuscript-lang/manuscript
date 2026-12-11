@@ -10,7 +10,8 @@ fn forever(n Int) Int {
 
 fn main() Int {
 	p := promise(
-		() => ok(forever(0)), options: PromiseOptions(placement: Placement.Here)
+		() => ok(forever(0)),
+		options: PromiseOptions(placement: Placement.Here),
 	)
 	return p.wait().get_or(0)
 }

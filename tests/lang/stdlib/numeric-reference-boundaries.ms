@@ -604,10 +604,8 @@ test "BigInt shifts powers and bounds at the limits" {
 
 	negative_shift := one.shift_left(-1)
 	void expect_error(negative_shift)?
-
 	too_big := one.shift_left(16777217)
 	void expect_error(too_big)?
-
 	min := big_int_of_int(min_int)
 	expect_equal(min.negate().to_int(), null)?
 	expect_equal(min.abs().to_int(), null)?

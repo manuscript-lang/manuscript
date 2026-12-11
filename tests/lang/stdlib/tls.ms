@@ -54,7 +54,6 @@ test "TLS certificate parsing verification hostname and expiration" {
 			server_name: "stdlib.test", now: now
 		))?
 	)
-
 	failed Void! := error(Error("authentication failed", kind: "EAUTH"))
 	expect_false(
 		(
@@ -242,7 +241,6 @@ test "connect_tls trusts only the system roots and tls_info rejects plain TCP" {
 		).wait()
 	)?
 	void wait_all([served])?
-
 	plain := listen("127.0.0.1:0")?
 	var client = connect(plain.address(), timeout: 2.seconds()).wait()?
 	expect_false(client.info.tls_info().is_ok())?
@@ -352,6 +350,7 @@ test "start_tls rejects an untrusted server and an empty server name" {
 	expect_equal(
 		(recv(plain, 3.seconds())?) or panic("called get() on null"), "OK".to_bytes()
 	)?
+
 	void expect_error(
 		start_tls(plain, TlsOptions(server_name: "stdlib.test"), 3.seconds())
 	)?

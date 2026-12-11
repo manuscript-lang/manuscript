@@ -56,7 +56,8 @@ test "stringify round-trips and escapes" {
 test "indent puts elements on lines" {
 	doc := parse("<a><b><c/></b><d>t</d></a>").get()
 	expect_equal(
-		stringify(doc, "  "), "<a>\n  <b>\n    <c/>\n  </b>\n  <d>t</d>\n</a>\n"
+		stringify(doc, "  "),
+		"<a>\n  <b>\n    <c/>\n  </b>\n  <d>t</d>\n</a>\n",
 	)?
 }
 
@@ -75,7 +76,8 @@ test "stringify preserves compact and mixed content formatting" {
 test "stringify leaves comments and descendant text on indented lines" {
 	doc := parse("<a><!--comment--><b>text</b><c/></a>")?
 	expect_equal(
-		stringify(doc, "  "), "<a>\n  <!--comment-->\n  <b>text</b>\n  <c/>\n</a>\n"
+		stringify(doc, "  "),
+		"<a>\n  <!--comment-->\n  <b>text</b>\n  <c/>\n</a>\n",
 	)?
 
 	empty := XmlNode.XmlElement("a", [], [XmlNode.XmlText("")])
@@ -403,8 +405,10 @@ test "elements with many attributes keep their order and reject duplicates at an
 test "delimiter scans preserve empty spans Unicode and partial terminators" {
 	expect_equal(parse("<a><![CDATA[]]></a>").get().text(), "")?
 	expect_equal(
-		parse("<?p?><a k=''/>").get().attribute("k") or panic("called get() on null"),
-		""
+		parse("<?p?><a k=''/>").get().attribute("k") or panic(
+			"called get() on null"
+		),
+		"",
 	)?
 
 	text := "é日]]x?y".repeat(1000)

@@ -13,7 +13,7 @@ test "JSON-style quoting uses short and hexadecimal control escapes" {
 	expect_equal(quote_text("\u{80}", true), "\"\\u0080\"")?
 	expect_equal(
 		quote_text("a<b>&c\u{2028}\u{2029}d", false, true),
-		"\"a\\u003cb\\u003e\\u0026c\\u2028\\u2029d\""
+		"\"a\\u003cb\\u003e\\u0026c\\u2028\\u2029d\"",
 	)?
 	expect_equal(quote_text("a<b>&c"), "\"a<b>&c\"")?
 }

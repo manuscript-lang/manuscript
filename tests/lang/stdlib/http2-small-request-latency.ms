@@ -10,8 +10,8 @@ import (
 	text from "@std/net/http.ms",
 	serve from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
-	expect_ok, expect_true from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
+	expect_ok, expect_true from "@std/test/test.ms",
 
 	certificate, private_key from "./support/certificates.ms",
 )
@@ -21,9 +21,8 @@ fn handler(var exchange &HttpExchange) Void! {
 	return reply(exchange, text(200, f"{body.length()}"))
 }
 
-// A reply written as two small TLS records must not wait for the client's delayed ACK
-// (Nagle without TCP_NODELAY cost about 40 ms per request). Fifty requests took over
-// two seconds then; they take a few milliseconds now.
+// A reply written as two small TLS records must not wait for the client's delayed ACK (Nagle without TCP_NODELAY
+// cost about 40 ms per request). Fifty requests took over two seconds then; they take a few milliseconds now.
 test "small HTTP/2 requests on one connection do not wait for a delayed ACK" {
 	server_tls := TlsOptions(
 		certificate_pem: certificate(), private_key_pem: private_key(),
@@ -38,9 +37,7 @@ test "small HTTP/2 requests on one connection do not wait for a delayed ACK" {
 	)
 	client := expect_ok(fetcher(FetcherOptions(tls: client_tls)))?
 	url := f"https://{server.address()}/small"
-	options := FetchOptions(
-		method: HttpMethod.Post, body: FetchBody.Text("hello world")
-	)
+	options := FetchOptions(method: HttpMethod.Post, body: FetchBody.Text("hello world"))
 	void expect_ok(client.fetch(url, options).wait())?
 
 	started := monotonic()

@@ -38,11 +38,13 @@ test "JSON rejects an unknown case name" {
 
 test "JSON writes IpAddress and Cidr as strings" {
 	endpoint := Endpoint(
-		parse_ip("::1")?, parse_cidr("10.1.2.3/8")?, parse_ip("192.0.2.7")?
+		parse_ip("::1")?,
+		parse_cidr("10.1.2.3/8")?,
+		parse_ip("192.0.2.7")?,
 	)
 	expect_equal(
 		stringify(endpoint)?,
-		"{\"host\":\"::1\",\"network\":\"10.0.0.0/8\",\"fallback\":\"192.0.2.7\"}"
+		"{\"host\":\"::1\",\"network\":\"10.0.0.0/8\",\"fallback\":\"192.0.2.7\"}",
 	)?
 
 	bare := Endpoint(parse_ip("127.0.0.1")?, parse_cidr("::/0")?, null)

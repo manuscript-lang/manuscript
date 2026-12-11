@@ -121,7 +121,7 @@ test "List splice moves replacement elements and handles nullable elements" {
 }
 
 interface ListSplicing {
-	var fn splice(start, delete_count UInt, replacement &List[Int]) Void
+	var fn splice(start UInt, delete_count UInt, replacement &List[Int]) Void
 	fn contents() List[Int]
 }
 
@@ -129,7 +129,7 @@ type ListAdapter {
 	values List[Int]
 }
 
-fn var ListAdapter.splice(start, delete_count UInt, replacement &List[Int]) Void {
+fn var ListAdapter.splice(start UInt, delete_count UInt, replacement &List[Int]) Void {
 	self.values.splice(start, delete_count, replacement.clone())
 }
 

@@ -35,13 +35,15 @@ fn handle(request &HttpRequest) HttpResponse {
 	return HttpResponse(200, f"ok {request.path}\n".to_bytes())
 }
 
-fn fetch(address, path &String) String {
+fn fetch(address &String, path &String) String {
 	began := monotonic()
 
 	if var conn = connect(address).wait() {
 		connected := monotonic().difference(began).to_milliseconds()
-		void send(conn, f"GET {path} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")
-
+		void send(
+			conn,
+			f"GET {path} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
+		)
 		var text = ""
 		sent_at := monotonic().difference(began).to_milliseconds()
 
@@ -74,11 +76,14 @@ fn fetch(address, path &String) String {
 
 fn run(label &String, grace_ms Int) Bool {
 	options := HttpServerOptions(
-		timeout: nanoseconds(200000000), grace: nanoseconds(grace_ms * 1000000)
+		timeout: nanoseconds(200000000),
+		grace: nanoseconds(grace_ms * 1000000),
 	)
 
 	if acquired := serve(
-		address: "127.0.0.1:0", handler: buffered(handle), options: options
+		address: "127.0.0.1:0",
+		handler: buffered(handle),
+		options: options,
 	) {
 		var server = acquired
 		start := monotonic()
@@ -91,7 +96,10 @@ fn run(label &String, grace_ms Int) Bool {
 		if not slow.starts_with("HTTP/1.1 504") {
 			void stderr().write(f"{label} slow answer: {slow}\n")
 		}
-		void stdout().write(f"{label} fast: {fast.starts_with("HTTP/1.1 200 OK")}\n")
+
+		void stdout().write(
+			f"{label} fast: {fast.starts_with("HTTP/1.1 200 OK")}\n"
+		)
 		void server.close()
 		return true
 	}

@@ -111,7 +111,8 @@ test "empty intersections preserve owned string inputs" {
 	result.add("new independent owned identifier")
 	expect_equal(result.values(), ["new independent owned identifier"])?
 	expect_equal(
-		left.values(), ["a long owned document identifier", "another owned identifier"]
+		left.values(),
+		["a long owned document identifier", "another owned identifier"],
 	)?
 	expect_true(right.is_empty())?
 	expect_true(right.intersection(left).is_empty())?
@@ -208,7 +209,8 @@ test "List join renders any element type" {
 	expect_equal([1.5, 2.5].join(","), "1.5,2.5")?
 	expect_equal([true, false].join("/"), "true/false")?
 	expect_equal(
-		[JoinPoint(1), JoinPoint(2)].join(";"), "JoinPoint(x: 1);JoinPoint(x: 2)"
+		[JoinPoint(1), JoinPoint(2)].join(";"),
+		"JoinPoint(x: 1);JoinPoint(x: 2)",
 	)?
 	expect_equal(List[Int]().join(","), "")?
 }

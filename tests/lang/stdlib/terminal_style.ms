@@ -18,11 +18,12 @@ test "paint wraps text in the style and a reset" {
 	warning := Style(foreground: Color.Ansi(3), bold: true)
 	expect_equal(paint("careful", warning, 16), f"{esc}[1;33mcareful{esc}[0m")?
 	expect_equal(
-		paint("x", Style(background: Color.Ansi(9)), 16), f"{esc}[101mx{esc}[0m"
+		paint("x", Style(background: Color.Ansi(9)), 16),
+		f"{esc}[101mx{esc}[0m",
 	)?
 	expect_equal(
 		paint("x", Style(underline: true, italic: true, reverse: true), 16),
-		f"{esc}[3;4;7mx{esc}[0m"
+		f"{esc}[3;4;7mx{esc}[0m",
 	)?
 }
 
@@ -40,23 +41,26 @@ test "rgb and palette colors downgrade to what the terminal supports" {
 	expect_equal(paint("a", pink, 16), f"{esc}[95ma{esc}[0m")?
 	expect_equal(
 		paint("a", Style(foreground: Color.Indexed(196)), 256),
-		f"{esc}[38;5;196ma{esc}[0m"
+		f"{esc}[38;5;196ma{esc}[0m",
 	)?
 	expect_equal(
-		paint("a", Style(foreground: Color.Indexed(196)), 16), f"{esc}[91ma{esc}[0m"
+		paint("a", Style(foreground: Color.Indexed(196)), 16),
+		f"{esc}[91ma{esc}[0m",
 	)?
 	expect_equal(
 		paint("a", Style(background: Color.Rgb(10, 10, 10)), 256),
-		f"{esc}[48;5;232ma{esc}[0m"
+		f"{esc}[48;5;232ma{esc}[0m",
 	)?
 	expect_equal(
-		paint("a", Style(foreground: Color.Indexed(5)), 16), f"{esc}[35ma{esc}[0m"
+		paint("a", Style(foreground: Color.Indexed(5)), 16),
+		f"{esc}[35ma{esc}[0m",
 	)?
 }
 
 test "strip_ansi removes sequences and keeps text" {
 	expect_equal(
-		strip_ansi(f"{esc}[1;31mred{esc}[0m and {esc}[2Kplain"), "red and plain"
+		strip_ansi(f"{esc}[1;31mred{esc}[0m and {esc}[2Kplain"),
+		"red and plain",
 	)?
 	expect_equal(strip_ansi(f"{esc}]2;title\u{7}after"), "after")?
 	expect_equal(strip_ansi("no escapes"), "no escapes")?
@@ -80,7 +84,8 @@ test "wrap_text breaks at the width and carries styles across rows" {
 
 	styled := f"{esc}[31mabcdef{esc}[0m"
 	expect_equal(
-		wrap_text(styled, 4), [f"{esc}[31mabcd{esc}[0m", f"{esc}[31mef{esc}[0m"]
+		wrap_text(styled, 4),
+		[f"{esc}[31mabcd{esc}[0m", f"{esc}[31mef{esc}[0m"],
 	)?
 }
 
@@ -88,7 +93,8 @@ test "wrap_text keeps hyperlinks, titles and two-byte escapes whole" {
 	link := f"{esc}]8;;http://x{esc}\\go{esc}]8;;{esc}\\"
 	expect_equal(wrap_text(link, 2), [link])?
 	expect_equal(
-		wrap_text(f"{esc}]0;title\u{7}abcd", 2), [f"{esc}]0;title\u{7}ab", "cd"]
+		wrap_text(f"{esc}]0;title\u{7}abcd", 2),
+		[f"{esc}]0;title\u{7}ab", "cd"],
 	)?
 	expect_equal(wrap_text(f"ab{esc}7cd", 2), [f"ab{esc}7", "cd"])?
 	expect_equal(visible_width(f"{esc}]8;;http://x{esc}\\go{esc}]8;;{esc}\\")?, 2)?

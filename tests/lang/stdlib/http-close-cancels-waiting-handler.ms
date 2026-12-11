@@ -21,7 +21,9 @@ fn route(request &HttpRequest) HttpResponse {
 
 fn once(requests Int) Void! {
 	var server = serve(
-		"127.0.0.1:0", buffered(route), HttpServerOptions(grace: milliseconds(0))
+		"127.0.0.1:0",
+		buffered(route),
+		HttpServerOptions(grace: milliseconds(0)),
 	)?
 
 	if requests == 0 {

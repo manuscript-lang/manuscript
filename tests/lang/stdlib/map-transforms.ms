@@ -39,11 +39,7 @@ fn reverse_map[K Hashable, V, A Clonable](
 	return values.fold_right[A](initial.clone(), step)
 }
 
-fn reverse_set[T Hashable, A Clonable](
-	values &Set[T],
-	initial &A,
-	step fn(&A, &T) A
-) A {
+fn reverse_set[T Hashable, A Clonable](values &Set[T], initial &A, step fn(&A, &T) A) A {
 	return values.fold_right(initial.clone(), step)
 }
 
@@ -55,7 +51,8 @@ test "Map transformations and directional queries are callable" {
 	keyed := source.map_keys((k, v) => v)
 	expect_equal(keyed[2], 2)?
 	expect_equal(
-		(source.find_last((k, v) => true) or panic("called get() on null")).key, "a"
+		(source.find_last((k, v) => true) or panic("called get() on null")).key,
+		"a",
 	)?
 	expect_equal(source.fold_right("", (acc, k, v) => acc + k), "ab")?
 
@@ -102,7 +99,10 @@ test "Map value transformation copies ordered snapshots and keeps independent va
 
 test "Map key transformation retains first equal keys and last values" {
 	source Map[Int, Counter] := {
-		2: Counter(1), 1: Counter(2), 4: Counter(3), 3: Counter(4)
+		2: Counter(1),
+		1: Counter(2),
+		4: Counter(3),
+		3: Counter(4)
 	}
 	var created List[Key] = []
 

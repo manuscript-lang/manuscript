@@ -25,7 +25,8 @@ fn main() Void! {
 	for round in 0..30 {
 		stop := cancel_switch()
 		starting := promise(
-			() => start(), options: PromiseOptions(cancel: stop.signal())
+			() => start(),
+			options: PromiseOptions(cancel: stop.signal()),
 		)
 		void sleep(microseconds(round * 150)).wait()?
 		stop.cancel()

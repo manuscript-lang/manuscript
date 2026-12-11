@@ -43,16 +43,19 @@ test "complex polar form and elementary functions" {
 	expect_true(near(Complex(0.3, 0.4).sin().asin(), Complex(0.3, 0.4)))?
 	expect_true(near(Complex(0.3, 0.4).cos().acos(), Complex(0.3, 0.4)))?
 	expect_true(near(Complex(0.3, 0.4).tan().atan(), Complex(0.3, 0.4)))?
-	expect_true(near(
-		Complex(0.3, 0.4).sinh().divide(Complex(0.3, 0.4).cosh()),
-		Complex(0.3, 0.4).tanh()
-	))?
+	expect_true(
+		near(
+			Complex(0.3, 0.4).sinh().divide(Complex(0.3, 0.4).cosh()),
+			Complex(0.3, 0.4).tanh(),
+		)
+	)?
 }
 
 test "complex division by zero follows float rules" {
 	expect_true(
 		Complex(1.0, 1.0).divide(Complex(0.0, 0.0)).is_nan() or Complex(
-			1.0, 1.0
+			1.0,
+			1.0,
 		).divide(Complex(0.0, 0.0)).is_infinite()
 	)?
 	expect_equal(Complex(0.0, 0.0).pow(Complex(0.0, 0.0)), Complex(1.0, 0.0))?
@@ -83,8 +86,10 @@ test "complex exp keeps finite components when the radius overflows" {
 
 test "complex exp preserves tiny phase components after radius overflow" {
 	inputs := [
-		Complex(710.0, 5e-324), Complex(1000.0, 1e-300), Complex(1420.0, 5e-324),
-		Complex(1450.0, 5e-324)
+		Complex(710.0, 5e-324),
+		Complex(1000.0, 1e-300),
+		Complex(1420.0, 5e-324),
+		Complex(1450.0, 5e-324),
 	]
 	expected := [
 		1.1037400669496503e-15, 1.970071114017047e134, 2.4657495327684952e293,
@@ -175,7 +180,8 @@ test "complex trig keeps subnormal phases beyond a half exponential" {
 				hyperbolic_cosine := Complex(argument, phase).cosh()
 				expect_equal(hyperbolic_cosine.re, infinity)?
 				component_close(
-					hyperbolic_cosine.im, direction * sign * expected[index]
+					hyperbolic_cosine.im,
+					direction * sign * expected[index],
 				)?
 			}
 		}
@@ -221,11 +227,13 @@ test "complex divide keeps a finite quotient when the operands are near the Floa
 	tiny := Complex(5.0e-324, 5.0e-324)
 	expect_equal(tiny.divide(tiny), Complex(1.0, 0.0))?
 	expect_equal(
-		Complex(1.0e308, 0.0).divide(Complex(0.0, 1.0e308)), Complex(0.0, -1.0)
+		Complex(1.0e308, 0.0).divide(Complex(0.0, 1.0e308)),
+		Complex(0.0, -1.0),
 	)?
 	expect_equal(Complex(1.0e308, 0.0).divide(Complex(1.0e308, 0.0)), Complex(1.0, 0.0))?
 	expect_equal(
-		Complex(0.0, 1.0e308).divide(Complex(0.0, -1.0e308)), Complex(-1.0, 0.0)
+		Complex(0.0, 1.0e308).divide(Complex(0.0, -1.0e308)),
+		Complex(-1.0, 0.0),
 	)?
 }
 
@@ -286,9 +294,13 @@ test "complex tangent handles the largest finite phase" {
 // complex-distance check would accept zero for every small component here.
 test "complex inverse tangent preserves small imaginary components" {
 	inputs := [
-		Complex(1.0, 1e-30), Complex(0.0, 1e-30), Complex(2.0, 1e-300),
-		Complex(1e200, 1e200), Complex(1e308, 1e308), Complex(1e200, 1e100),
-		Complex(0.0, 1e200)
+		Complex(1.0, 1e-30),
+		Complex(0.0, 1e-30),
+		Complex(2.0, 1e-300),
+		Complex(1e200, 1e200),
+		Complex(1e308, 1e308),
+		Complex(1e200, 1e100),
+		Complex(0.0, 1e200),
 	]
 	expected := [5e-31, 1e-30, 2e-301, 5e-201, 5e-309, 1e-300, 1e-200]
 
@@ -325,7 +337,8 @@ test "complex inverse tangent preserves poles and ordinary controls" {
 	expect_true((near_pole.im / 345.7343375393868 - 1.0).abs() < 1e-12)?
 	expect_true(
 		near(
-			Complex(1.0, 0.5).atan(), Complex(0.847575660670829, 0.2388778612568591)
+			Complex(1.0, 0.5).atan(),
+			Complex(0.847575660670829, 0.2388778612568591),
 		)
 	)?
 	expect_true(near(Complex(0.3, 0.4).tan().atan(), Complex(0.3, 0.4)))?
@@ -350,7 +363,8 @@ test "inverse sine keeps large imaginary parts finite and conjugate-symmetric" {
 	component_close(Complex(0.0, 1e10).asin().im, 23.7189981105004)?
 	expect_true(
 		near(
-			Complex(0.0, 1e10).acos(), Complex(1.5707963267948966, -23.7189981105004)
+			Complex(0.0, 1e10).acos(),
+			Complex(1.5707963267948966, -23.7189981105004),
 		)
 	)?
 	component_close(Complex(0.5, 1e6).asin().im, 14.508657738524594)?
@@ -360,9 +374,12 @@ test "inverse sine keeps large imaginary parts finite and conjugate-symmetric" {
 	z := Complex(3.0, 4.0)
 	expect_true(near(z.asin(), Complex(0.6339838656391766, 2.305509031243477)))?
 	expect_true(near(z.conjugate().asin(), z.asin().conjugate()))?
-	expect_true(near(
-		z.multiply(Complex(-1.0, 0.0)).asin(), z.asin().multiply(Complex(-1.0, 0.0))
-	))?
+	expect_true(
+		near(
+			z.multiply(Complex(-1.0, 0.0)).asin(),
+			z.asin().multiply(Complex(-1.0, 0.0)),
+		)
+	)?
 }
 
 test "complex divide keeps a small part beside a part near the Float limit" {
@@ -373,7 +390,7 @@ test "complex divide keeps a small part beside a part near the Float limit" {
 	expect_equal(swapped.divide(Complex(1.0, 0.0)), swapped)?
 	expect_equal(
 		Complex(-1.0e308, 1.0e-100).divide(Complex(1.0, 0.0)),
-		Complex(-1.0e308, 1.0e-100)
+		Complex(-1.0e308, 1.0e-100),
 	)?
 	expect_equal(z.divide(Complex(2.0, 0.0)), Complex(5.0e307, 5.0e-101))?
 }

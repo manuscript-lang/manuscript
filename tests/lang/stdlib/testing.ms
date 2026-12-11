@@ -1,8 +1,17 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	expect_close, expect_contains, expect_equal, expect_error, expect_false,
-	expect_fault, expect_not_equal, expect_null, expect_ok, expect_true, expect_value,
+	expect_close,
+	expect_contains,
+	expect_equal,
+	expect_error,
+	expect_false,
+	expect_fault,
+	expect_not_equal,
+	expect_null,
+	expect_ok,
+	expect_true,
+	expect_value,
 	fail
 ) from "@std/test/test.ms"
 

@@ -19,7 +19,7 @@ import (
 // supervisor report each worker's process id on standard error.
 
 // `body` with its `@URI@` replaced by the document's URI.
-fn at(body, uri &String) String {
+fn at(body &String, uri &String) String {
 	return body.replace("@URI@", uri)
 }
 
@@ -29,7 +29,7 @@ fn frame(body &String) Bytes {
 }
 
 // Reads standard output until the text holds `needle`.
-fn wait_for(var output &ReadStream[Bytes], seen, needle &String) String! {
+fn wait_for(var output &ReadStream[Bytes], seen &String, needle &String) String! {
 	var text = seen.clone()
 
 	while not text.contains(needle) {
@@ -75,25 +75,38 @@ test "a killed worker is replaced and the open document is replayed" {
 	) { f"file://{here}/main.ms" } else { f"file:///{here}/main.ms" }
 	first := worker_pid(report)?
 	expect_true(first > 0)?
-	input.write(frame(at(
-		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}}",
-		uri,
-	)))?
 	input.write(
 		frame(
 			at(
-				"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}", uri
+				"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}}",
+				uri,
 			)
 		)
 	)?
-	input.write(frame(at(
-		"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"@URI@\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"fn answer() Int {\\n\\treturn 1\\n}\\n\"}}}",
-		uri,
-	)))?
-	input.write(frame(at(
-		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"@URI@\"}}}",
-		uri,
-	)))?
+	input.write(
+		frame(
+			at(
+				"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}",
+				uri,
+			)
+		)
+	)?
+	input.write(
+		frame(
+			at(
+				"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"@URI@\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"fn answer() Int {\\n\\treturn 1\\n}\\n\"}}}",
+				uri,
+			)
+		)
+	)?
+	input.write(
+		frame(
+			at(
+				"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"@URI@\"}}}",
+				uri,
+			)
+		)
+	)?
 	input.flush()?
 
 	before := wait_for(output, "", "\"name\":\"answer\"")?
@@ -103,10 +116,14 @@ test "a killed worker is replaced and the open document is replayed" {
 	second := worker_pid(report)?
 	expect_true(second > 0)?
 	expect_true(second != first)?
-	input.write(frame(at(
-		"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"@URI@\"}}}",
-		uri,
-	)))?
+	input.write(
+		frame(
+			at(
+				"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"@URI@\"}}}",
+				uri,
+			)
+		)
+	)?
 	input.flush()?
 
 	after := wait_for(output, "", "\"name\":\"answer\"")?

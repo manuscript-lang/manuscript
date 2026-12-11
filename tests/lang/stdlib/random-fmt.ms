@@ -33,7 +33,7 @@ test "float shuffle and choice use operating system entropy" {
 
 	shuffled := shuffle([1, 2, 3, 4, 5])?
 	expect_equal(
-		shuffled.sorted(fn(left, right Int) Int => left - right),
+		shuffled.sorted(fn(left Int, right Int) Int => left - right),
 		[1, 2, 3, 4, 5],
 	)?
 	expect_equal(choice([7])?, 7)?

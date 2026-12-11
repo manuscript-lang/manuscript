@@ -218,7 +218,8 @@ test "new direct keyed calls evaluate arguments after the receiver is chosen" {
 			unused2 => {
 				void unused2
 				2
-			} null => 3
+			}
+			null => 3
 		}
 	)
 	expect_equal(items.values(), [1, 2])?
@@ -227,7 +228,8 @@ test "new direct keyed calls evaluate arguments after the receiver is chosen" {
 			unused1 => {
 				void unused1
 				1
-			} null => 2
+			}
+			null => 2
 		}
 	)
 	expect_equal(items.values(), [2])?
