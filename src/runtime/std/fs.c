@@ -281,19 +281,24 @@ uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, 
   ms_fs_run(&j, ms_fs_path_job);
   return ms_fs_finish(&j, op == J_LINK ? ms_span_of(NULL, 0) : j.path, err);
 }
-uint8_t msstd_fs_path_text(const MsBytes *path, int64_t which, MsBytes *out, MsErr *err) {
+/* A plain C ABI path resolution into the caller's buffer: `which` 0 is realpath, 1 is readlink. A result longer than
+ * `cap` is NAME_TOO_LONG. */
+uint8_t ms_fs_path_into(const MsBytes *path, int64_t which, uint8_t *dst, uint64_t cap, uint64_t *got, MsErr *err) {
   const int64_t op = which == 1 ? J_READLINK : J_REALPATH;
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = op;
   ms_fs_run(&j, ms_fs_path_job);
-  if (!ms_fail_failed(&j.fail)) *out = ms_bytes_from_span(ms_strbuild_span(&j.text));
+  *got = 0;
+  if (!ms_fail_failed(&j.fail)) {
+    const MsSpan text = ms_strbuild_span(&j.text);
+    if (text.len > cap)
+      ms_fail_status(&j.fail, MS_STATUS_NAME_TOO_LONG);
+    else {
+      if (text.len > 0) memcpy(dst, text.ptr, text.len);
+      *got = text.len;
+    }
+  }
   return ms_fs_finish(&j, j.path, err);
-}
-uint8_t msstd_fs_read_link(const MsBytes *path, MsBytes *out, MsErr *err) {
-  return msstd_fs_path_text(path, 1, out, err);
-}
-uint8_t msstd_fs_canonicalize(const MsBytes *path, MsBytes *out, MsErr *err) {
-  return msstd_fs_path_text(path, 0, out, err);
 }
 uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *acc, const MsFsTimestamp *mod, uint8_t follow,
                            MsErr *err) {
