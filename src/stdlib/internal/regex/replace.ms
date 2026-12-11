@@ -17,6 +17,7 @@ import (
 	msstd_re_group_name,
 	new_scan from "@std/internal/regex/engine.ms",
 	Pcre2MatchData from "@std/internal/regex/pcre2.ms",
+	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
 // Replacement over a compiled `Regex`, with optional `$name` / `${name}` expansion of
@@ -42,10 +43,7 @@ fn append_dollar(var out &BytesBuilder, limit UInt) Bool {
 }
 
 fn is_name_byte(b Int) Bool {
-	return (
-		(b >= 48 and b <= 57) or (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
-		or b == 95
-	)
+	return ascii_alnum(b) or b == 95
 }
 
 fn parse_group_number(name &Bytes) UInt? {

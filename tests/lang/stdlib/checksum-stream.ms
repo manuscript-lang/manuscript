@@ -3,8 +3,13 @@
 import (
 	Bytes from "@std/bytes.ms",
 	HashAlgorithm, digest from "@std/crypto/crypto.ms",
-	Crc64, Crc64Polynomial, crc64 from "@std/crypto/hash.ms",
-	Adler32, Crc32, adler32, crc32 from "@std/data/checksum.ms",
+	Adler32,
+	Crc32,
+	Crc64,
+	Crc64Polynomial,
+	adler32,
+	crc32,
+	crc64 from "@std/data/checksum.ms",
 	ReadStream, Source from "@std/io/io.ms",
 	expect_equal, fail from "@std/test/test.ms",
 )

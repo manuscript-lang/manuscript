@@ -28,7 +28,6 @@ export enum RoundingMode {
 }
 
 // An exact decimal value. Conversions are explicit because binary floats may round.
-// ms: data
 export extern type Decimal
 
 // Returns an independent copy of this value.

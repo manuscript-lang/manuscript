@@ -545,9 +545,15 @@ static void append_statement(MsStrBuild *text, MsSpan name, MsSpan module_path) 
 }
 
 static bool renamed_module(MsSpan path, MsSpan *replacement) {
-  if (ms_span_is_text(path, "@std/concurrency/flow.ms")) {
-    *replacement = ms_span_of_text("@std/concurrency/resilience.ms");
-    return true;
+  static const char *const renames[][2] = {
+      {"@std/concurrency/flow.ms", "@std/concurrency/resilience.ms"},
+      {"@std/crypto/hash.ms", "@std/data/checksum.ms"},
+  };
+  for (size_t i = 0; i < sizeof renames / sizeof renames[0]; i++) {
+    if (ms_span_is_text(path, renames[i][0])) {
+      *replacement = ms_span_of_text(renames[i][1]);
+      return true;
+    }
   }
   return false;
 }

@@ -9,6 +9,7 @@ import (
 
 	scratch from "@std/internal/c/bytes.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	hex_lower_char from "@std/internal/text/ascii.ms",
 )
 
 // ms: allow MSL143 RAND_bytes fills a buffer of any C type: bytes, or an Int
@@ -81,10 +82,6 @@ export fn draw_int(min Int, max_exclusive Int?) Int! {
 	return draw_below(min, wrapping_subtract(max, min))
 }
 
-fn hex_byte(value Int) UInt8 {
-	return if value < 10 { (48 + value).to_uint8() or 0 } else { (87 + value).to_uint8() or 0 }
-}
-
 UUID_BYTES UInt := 16
 
 // A version-4 UUID.
@@ -104,8 +101,8 @@ export fn draw_uuid() String! {
 		if i == 4 or i == 6 or i == 8 or i == 10 {
 			out.append(45)
 		}
-		out.append(hex_byte(byte / 16))
-		out.append(hex_byte(byte % 16))
+		out.append(hex_lower_char(byte / 16))
+		out.append(hex_lower_char(byte % 16))
 	}
 
 	return ok(out.build().decode_utf8() or "")

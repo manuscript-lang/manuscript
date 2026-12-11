@@ -208,10 +208,6 @@ export fn native_sigs_fs() List[NativeSig] {
 			"",
 		),
 		NativeSig(
-			"msstd_fs_watch_next", [NS_OUT_SCALAR, NS_VEC_MUT, NS_ERR_SLOT], true, "",
-			"filesystem", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msstd_fs_write_file", [NS_STR_IN, NS_VEC_IN, NS_VALUE, NS_ERR_SLOT], true,
 			"", "filesystem", "", false, false, false, "", ""
 		),

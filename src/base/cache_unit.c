@@ -99,6 +99,57 @@ static void test_store_lookup_verify_corrupt(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+/* Replaces `path` with the cache entry of `key`. */
+static void entry_path(const MsCache *cache, const uint8_t key[MS_CACHE_KEY_LEN], MsStrBuild *path) {
+  ms_strbuild_clear(path);
+  ms_cache_obj_path(cache, ms_span_of(key, MS_CACHE_KEY_LEN), path);
+}
+
+/* Concurrent compilers share a generation, and one's prune evicts entries the other has looked up but not linked yet;
+ * the object path a lookup or store returns is a pin that outlives the entry until its handle closes. */
+static void test_pin_outlives_concurrent_prune(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("pin-test"));
+  MsCache linker, pruner;
+  ms_cache_open(&linker, ms_strbuild_span(&root), ms_span_of_text("ffffffffffffffff"), MS_CACHE_ON, 1);
+  ms_cache_open(&pruner, ms_strbuild_span(&root), ms_span_of_text("ffffffffffffffff"), MS_CACHE_ON, 1);
+  uint8_t key[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("pinned"), key);
+  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
+  MsStrBuild stored = ms_strbuild_new(), found = ms_strbuild_new(), entry = ms_strbuild_new();
+  check(ms_cache_store(&pruner, key_span, ms_span_of_text("OBJBYTES"), &stored), "store before lookup");
+  check(ms_cache_lookup(&linker, key_span, &found), "lookup by the linking compiler");
+  ms_cache_prune(&pruner, NULL, 0); /* over its 1-byte limit: evicts the unkept entry */
+  entry_path(&linker, key, &entry);
+  check(!ms_file_is_regular(ms_strbuild_span(&entry)), "the concurrent prune evicted the entry");
+  MsBytes bytes = {0};
+  check(ms_file_read(ms_strbuild_span(&found), &bytes), "the looked-up object is still readable");
+  check(ms_span_equal(ms_bytes_span(&bytes), ms_span_of_text("OBJBYTES")), "with its bytes");
+  ms_bytes_free(&bytes);
+  /* A pin directory whose lock nobody holds belongs to a compiler that exited: the next prune removes it. */
+  MsStrBuild dead = ms_strbuild_new(), dead_lock = ms_strbuild_new();
+  ms_path_append_joined(&dead, ms_string_span(&pruner.gen_dir), ms_span_of_text("pin/dead"));
+  ms_strbuild_append(&dead_lock, ms_strbuild_span(&dead));
+  ms_strbuild_append_text(&dead_lock, ".lock");
+  check(ms_dir_make_all(ms_strbuild_span(&dead)) && ms_file_write(ms_strbuild_span(&dead_lock), ms_span_of(NULL, 0)),
+        "make a dead pin directory");
+  ms_cache_prune(&pruner, NULL, 0);
+  check(!ms_dir_exists(ms_strbuild_span(&dead)) && !ms_file_is_regular(ms_strbuild_span(&dead_lock)),
+        "a prune removes a dead pin directory and its lock");
+  check(ms_dir_exists(ms_string_span(&linker.pin_dir)), "and leaves a live one");
+  ms_strbuild_free(&dead);
+  ms_strbuild_free(&dead_lock);
+  ms_cache_close(&pruner);
+  MsString pins = ms_string_from_span(ms_string_span(&linker.pin_dir));
+  ms_cache_close(&linker);
+  check(!ms_dir_exists(ms_string_span(&pins)), "closing the handle removes its pins");
+  ms_string_release(&pins);
+  ms_strbuild_free(&stored);
+  ms_strbuild_free(&found);
+  ms_strbuild_free(&entry);
+  ms_strbuild_free(&root);
+}
+
 static void test_generation_and_lru_prune(MsSpan tmp) {
   MsStrBuild root = ms_strbuild_new();
   ms_path_append_joined(&root, tmp, ms_span_of_text("prune-test"));
@@ -122,6 +173,9 @@ static void test_generation_and_lru_prune(MsSpan tmp) {
   check(ms_cache_store(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob, &p1), "store k1");
   check(ms_cache_store(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), blob, &p2), "store k2");
   check(ms_cache_store(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), blob, &p3), "store k3");
+  entry_path(&cache, k1, &p1); /* the stores returned pins; eviction acts on the entries */
+  entry_path(&cache, k2, &p2);
+  entry_path(&cache, k3, &p3);
   set_mtime(ms_strbuild_span(&p1), 1700000100.0);
   set_mtime(ms_strbuild_span(&p2), 1700000200.0);
   set_mtime(ms_strbuild_span(&p3), 1700000050.0); /* oldest mtime, but kept as active key */
@@ -420,6 +474,7 @@ static void test_ledger_defers_measure(MsSpan tmp) {
     ms_cache_key_hex(ms_span_of_text(name), key);
     path[i] = ms_strbuild_new();
     check(ms_cache_store(&cache, ms_span_of(key, MS_CACHE_KEY_LEN), blob, &path[i]), "ledger store");
+    entry_path(&cache, key, &path[i]);
     set_mtime(ms_strbuild_span(&path[i]), 1700000000.0 + (double)i * 100.0);
     if (i == 1) {
       ms_cache_prune(&cache, NULL, 0); /* no ledger yet: measures 100 bytes, within the limit */
@@ -451,6 +506,7 @@ int main(void) {
   test_binary_id_and_keys(ms_string_span(&tmp));
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
+  test_pin_outlives_concurrent_prune(ms_string_span(&tmp));
   test_live_generation_survives_prune(ms_string_span(&tmp));
   test_ledger_defers_measure(ms_string_span(&tmp));
   test_mod_bucket_and_lru_prune(ms_string_span(&tmp));

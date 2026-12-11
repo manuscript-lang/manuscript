@@ -12,7 +12,7 @@ import (
 	quote_text from "@std/data/quote.ms",
 
 	within from "@std/internal/runtime/count.ms",
-	ascii_digit from "@std/internal/text/ascii.ms",
+	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	Context, count, invalid, yaml_invalid from "@std/internal/yaml/base.ms",
 	block from "@std/internal/yaml/blocks.ms",
 	Parser from "@std/internal/yaml/build.ms",
@@ -263,7 +263,7 @@ export fn parse_all(
 }
 
 fn is_word(code Int) Bool {
-	return (code >= 97 and code <= 122) or (code >= 65 and code <= 90) or code == 95
+	return ascii_letter(code) or code == 95
 }
 
 // Whether every scalar of `key` is a letter, digit, `_` or `-`, and the first is a

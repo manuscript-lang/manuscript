@@ -14,7 +14,6 @@ import (
 // so each handle operation (`msstd_net_handle_*`) is one native.
 export extern type NativeHandle
 
-// ms: clonable
 export extern type NativeNetwork
 
 export extern fn msstd_net_ip_new(raw Bytes) IpAddress
@@ -41,6 +40,10 @@ export fn net_cidr_bytes(obj &Cidr) Bytes {
 }
 
 export extern fn msstd_net_network() NativeNetwork
+
+// Another handle to the same network; the network lives until its last handle is
+// released.
+export extern fn msstd_net_network_share(net NativeNetwork) NativeNetwork
 
 export extern fn msstd_net_handle_share(handle NativeHandle) NativeHandle
 

@@ -7,7 +7,10 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	ascii_alnum, hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
+	ascii_alnum,
+	ascii_lower,
+	hex_upper_char,
+	hex_value from "@std/internal/text/ascii.ms",
 )
 
 // The punctuation each escaping mode leaves as it is, by mode. Letters, digits and
@@ -258,7 +261,7 @@ export fn lower_ascii(data &Bytes) Bytes {
 
 	for i in 0..data.length() {
 		c := data.get(i).to_int()
-		out.append((if c >= 65 and c <= 90 { c + 32 } else { c }).to_uint8() or 0)
+		out.append(ascii_lower(c).to_uint8() or 0)
 	}
 
 	return out.build()

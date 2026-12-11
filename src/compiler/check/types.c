@@ -427,31 +427,13 @@ bool ms_check_def_opaque(const MsCheckProgram *program, const MsDef *def) {
   return decl != NULL && ((decl->kind == MS_D_TYPE && decl->u.type.opaque) || (decl->kind == MS_D_ENUM && decl->u.enumeration.opaque));
 }
 
-static bool has_marker(const MsCheckProgram *program, const MsDef *def, const char *word) {
-  const MsSymbol *sym = &program->symbols.ptr[def->symbol];
-  const MsSpan file = ms_names_span(program->names, program->modules.ptr[sym->module].id);
-  MsSpan name = {0};
-  MsStdSource source = {0};
-  if (!ms_span_starts_with_text(file, "@std/") || !ms_span_slice(file, 5, file.len, &name) ||
-      !ms_std_source_find(name, &source) || sym->decl == NULL) {
-    return false;
-  }
-  size_t end = sym->decl->pos.offset < source.text.len ? sym->decl->pos.offset : source.text.len;
-  while (end > 0 && source.text.ptr[end - 1] != '\n') end--;
-  while (end > 0) {
-    size_t start = end - 1;
-    while (start > 0 && source.text.ptr[start - 1] != '\n') start--;
-    const MsSpan line = ms_span_trim(ms_span_of(source.text.ptr + start, end - 1 - start));
-    if (!ms_span_starts_with_text(line, "//")) return false;
-    MsStrBuild marker = ms_strbuild_new();
-    ms_strbuild_append_text(&marker, "ms: ");
-    ms_strbuild_append_text(&marker, word);
-    const bool found = ms_span_equal(ms_span_trim(ms_span_of(line.ptr + 2, line.len - 2)), ms_strbuild_span(&marker));
-    ms_strbuild_free(&marker);
-    if (found) return true;
-    end = start;
-  }
-  return false;
+static bool has_own_method(MsCheckProgram *program, MsTy ty, const char *name, size_t params, MsBuiltin result, bool param_is_self);
+
+// Bundled natives that are plain values: Bytes and the number types, plus any native that converts itself to JSON.
+static bool native_is_data(MsCheckProgram *program, MsTy ty) {
+  const MsTyTable *types = &program->types;
+  return ms_ty_is(types, ty, MS_BUILTIN_Bytes) || ms_ty_is(types, ty, MS_BUILTIN_BigInt) || ms_ty_is(types, ty, MS_BUILTIN_Decimal) ||
+         has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false);
 }
 
 static MsName name_of(MsCheckProgram *program, const char *text) { return ms_names_intern(program->names, ms_span_of_text(text)); }
@@ -571,10 +553,10 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   }
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) return blocked(MS_DATA_COLLECTION, ty, reason, part);
   const MsDef *def = ms_check_def_of(program, ty);
-  if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return def != NULL && has_marker(program, def, "data") ? false : blocked(MS_DATA_HANDLE, ty, reason, part);
+  if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return native_is_data(program, ty) ? false : blocked(MS_DATA_HANDLE, ty, reason, part);
   if (ms_check_def_opaque(program, def)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_check_closeable(program, ty)) return blocked(MS_DATA_RESOURCE, ty, reason, part);
-  if ((def != NULL && has_marker(program, def, "data")) || has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
+  if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue) || has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   for (size_t i = 0; i < visiting->len; i++) if (visiting->ptr[i] == ty) return false;
   ms_ty_list_push(visiting, ty);
   bool found = false;
@@ -703,7 +685,7 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
   default: break;
   }
   const MsDef *def = ms_check_def_of(program, ty);
-  if (def != NULL && (has_marker(program, def, "clonable") || has_marker(program, def, "data"))) return true;
+  if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue) || (ms_ty_kind(types, ty) == MS_TY_NATIVE && native_is_data(program, ty))) return true;
   if (ms_check_closeable(program, ty) || ms_check_look_record(program, ty)) return false;
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return (ms_ty_is(types, ty, MS_BUILTIN_Decimal) || declares_clone(program, ty)) && args_have(program, ty, MS_PROPERTY_CLONABLE);
   if (ms_check_drops(program, ty)) return declares_clone(program, ty) && args_have(program, ty, MS_PROPERTY_CLONABLE);
@@ -786,7 +768,6 @@ bool ms_check_property(MsCheckProgram *program, MsTy ty, MsProperty property) { 
 void ms_directives_free(MsDirectives *d) {
   ms_span_list_free(&d->declared);
   ms_span_list_free(&d->allow);
-  ms_span_list_free(&d->words);
   ms_directive_bad_list_free(&d->bad);
 }
 
@@ -808,15 +789,11 @@ static void read_line(MsDirectives *d, MsSpan line, size_t offset, uint32_t line
     if (arg.len == 0) { push_bad(d, offset, line_no, rest); return; }
     ms_span_list_push(&d->allow, arg);
     d->has_allow = true;
-  } else if (ms_span_starts_with_text(rest, "words ")) {
-    ms_span_list_push(&d->words, ms_span_trim(after_prefix(rest, "words ")));
   } else if (ms_span_starts_with_text(rest, "effect ")) {
     const MsSpan arg = ms_span_trim(after_prefix(rest, "effect "));
     if (arg.len == 0) { push_bad(d, offset, line_no, rest); return; }
     ms_span_list_push(&d->declared, arg);
-  } else if (!ms_span_is_text(rest, "data") && !ms_span_is_text(rest, "clonable") &&
-             !ms_span_starts_with_text(rest, "status ") && !ms_span_starts_with_text(rest, "words ") &&
-             !ms_span_starts_with_text(rest, "allow ")) {  /* `allow <lint code> <reason>`: read by tooling/lint_settings.c */
+  } else if (!ms_span_starts_with_text(rest, "allow ")) {  /* `allow <lint code> <reason>`: read by tooling/lint_settings.c */
     push_bad(d, offset, line_no, rest);
   }
 }

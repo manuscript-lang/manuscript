@@ -5,7 +5,10 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	CANON_LOWER, header_eq_ci_range from "@std/internal/http/headers.ms",
+	CANON_LOWER,
+	header_eq_ci_range,
+	skip_blanks,
+	trim_blanks_end from "@std/internal/http/headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -122,14 +125,6 @@ fn parse_version(hold raw &Bytes, from, line_end UInt) Int? {
 	}
 
 	return (major * 10) + minor
-}
-
-fn skip_blanks(hold raw &Bytes, from UInt) UInt {
-	var i = from
-	while i < raw.length() and (raw[i] == 32 or raw[i] == 9) {
-		i += 1
-	}
-	return i
 }
 
 fn is_printable(b UInt8) Bool {
@@ -409,7 +404,7 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 	if colon0 == null { return }
 
 	colon UInt := colon0
-	vpos := skip_blanks(raw, colon + 1)
+	vpos := skip_blanks(raw, colon + 1, raw.length())
 	self.high = false
 
 	lnl0 := self.scan_value(raw, vpos)
@@ -422,11 +417,7 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 		return
 	}
 
-	var vend = if raw[lnl - 1] == 13 { lnl - 1 } else { lnl }
-	while vend > vpos and (raw[vend - 1] == 32 or raw[vend - 1] == 9) {
-		vend -= 1
-	}
-
+	vend := trim_blanks_end(raw, vpos, if raw[lnl - 1] == 13 { lnl - 1 } else { lnl })
 	nlen := colon - self.pos
 	if self.high and raw.view(vpos, vend).decode_utf8() == null {
 		self.valid_text = false

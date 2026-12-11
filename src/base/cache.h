@@ -4,6 +4,7 @@
  *   <root>/<compiler_id_16>/obj/<xx>/<key32>.o
  *   <root>/<compiler_id_16>/mod/<xx>/<key32>.msmod
  *   <root>/<compiler_id_16>/link/<xx>/<key32>.mslink
+ *   <root>/<compiler_id_16>/pin/<id>/<key32>.o, pin/<id>.lock   (per-handle hard links to the objects it uses)
  *
  * Keys are 32 lowercase hex characters (128-bit truncated SHA-256). Writes use a sibling temporary file
  * plus atomic rename; a read-only cache directory degrades cleanly to uncached mode. */
@@ -38,6 +39,9 @@ typedef struct MsCache {
   bool writable;
   bool locked; /* holds a shared lock on `<gen_dir>/.lock` until close, so pruning leaves this generation alone */
   int lock_fd; /* the descriptor of that lock; meaningful only while `locked` */
+  MsString pin_dir; /* `<gen_dir>/pin/<unique>`: second names of the objects this handle returned, so a prune by a
+                     * concurrent compiler cannot remove an object before this one links it; empty when unavailable */
+  int pin_fd; /* the exclusive lock on `<pin_dir>.lock` that marks the pins live; meaningful while `pin_dir` is set */
   uint64_t stored_bytes; /* bytes this handle stored since the last prune; updated atomically by stores */
 } MsCache;
 
@@ -78,10 +82,12 @@ void ms_cache_mod_path(const MsCache *cache, MsSpan key, MsStrBuild *out);
 /* Appends `<link_dir>/<key[0..2]>/<key>.mslink` to `out`. */
 void ms_cache_link_path(const MsCache *cache, MsSpan key, MsStrBuild *out);
 
-/* True when a non-empty cached `.o` exists for `key`; appends its path to `path_out` and refreshes its mtime. */
+/* True when a non-empty cached `.o` exists for `key`; appends the path of its pin (a second name that lives until
+ * `ms_cache_close`) to `path_out` and refreshes its mtime. Without a pin directory (a cache it cannot write) it
+ * appends the entry path itself. */
 MS_NODISCARD bool ms_cache_lookup(const MsCache *cache, MsSpan key, MsStrBuild *path_out);
 
-/* Atomically stores `bytes` for `key`; appends the stored path to `path_out`. Returns false if unwritable. */
+/* Atomically stores `bytes` for `key`; appends the path of its pin to `path_out`. Returns false if unwritable. */
 MS_NODISCARD bool ms_cache_store(MsCache *cache, MsSpan key, MsSpan bytes, MsStrBuild *path_out);
 
 /* In VERIFY mode: if an entry already exists for `key`, checks byte equality against `fresh_bytes`.

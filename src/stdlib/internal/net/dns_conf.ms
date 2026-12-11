@@ -30,10 +30,7 @@ fn next_word(line &Bytes, start UInt) WordResult? {
 }
 
 fn add_server(var servers &List[String], address &Bytes) Void {
-	var zone UInt = 0
-	n := address.length()
-	while zone < n and address.get(zone).to_int() != 37 { zone += 1 }
-
+	zone := address.index_of_byte(37) or address.length()
 	host := address.view(0, zone)
 	if ip_parse(host) == null { return }
 
@@ -121,10 +118,7 @@ fn apply_line(var config &DnsConfig, line &Bytes) Void {
 }
 
 fn line_end(text &Bytes, start UInt) UInt {
-	var at UInt = start
-	n := text.length()
-	while at < n and text.get(at).to_int() != 10 { at += 1 }
-	return at
+	return text.index_of_byte(10, start) or text.length()
 }
 
 export fn parse_resolv_conf(text &Bytes) DnsConfig {

@@ -149,6 +149,17 @@ bool ms_file_rename(MsSpan from, MsSpan to) {
   return ok;
 }
 
+bool ms_file_hard_link(MsSpan from, MsSpan to) {
+  MsOsText source = ms_os_text_new(from);
+  MsOsText target = ms_os_text_new(to);
+  uv_fs_t request;
+  const bool ok = uv_fs_link(NULL, &request, source.ptr, target.ptr, NULL) == 0;
+  uv_fs_req_cleanup(&request);
+  ms_os_text_free(&source);
+  ms_os_text_free(&target);
+  return ok;
+}
+
 void ms_path_remove(MsSpan path) {
   int result_ = 0;
   FS_CALL(uv_fs_unlink, path, NULL);

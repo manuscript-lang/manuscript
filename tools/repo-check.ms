@@ -11,7 +11,6 @@
 //   - every .ms source passes `ms check --only lint --deny-warnings`, except the benchmarks and the
 //     deliberate probes and demos named in `unlinted`,
 //   - .msversion is a calendar version and the VS Code extension carries it,
-//   - src/abi/native_types.json agrees with the `ms-repr:` and `// ms: data` comments C `ms` reads,
 //   - ci.yml runs on every pull request without path filters,
 //   - no file keeps a merge conflict marker (`<<<<<<< ` or `>>>>>>> ` at the start of a line),
 //   - design/wiki/ domain indexes, index.yml paths, and wiki/skill relative links stay valid.
@@ -26,7 +25,6 @@ import (
 	system_info from "@std/os/system.ms",
 
 	capture, env, file_sha256, note, run_program, tool_ms from "./lib.ms",
-	native_type_issues from "./native-type-rules.ms",
 	stdlib_issues from "./stdlib-rules.ms",
 )
 
@@ -759,7 +757,6 @@ fn main() Int {
 	failing := run_parallel(ms.clone(), commands)
 	var issues = release_pins()
 	issues = issues.concat(stdlib_issues(files.clone()))
-	issues = issues.concat(native_type_issues(files.clone()))
 	issues = issues.concat(workflow_triggers())
 	issues = issues.concat(wiki_issues(files.clone()))
 	issues = issues.concat(conflict_marker_issues(files.clone()))

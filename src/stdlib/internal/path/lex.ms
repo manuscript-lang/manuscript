@@ -5,11 +5,11 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	invalid_input from "@std/internal/runtime/errors.ms",
+	ascii_letter from "@std/internal/text/ascii.ms",
 )
 
 fn is_letter(text &String) Bool {
-	code := text.scalar_at(0, -1)
-	return (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
+	return ascii_letter(text.scalar_at(0, -1))
 }
 
 // The path with every backslash read as a slash under Windows rules; POSIX text is

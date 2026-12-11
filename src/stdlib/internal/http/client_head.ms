@@ -6,8 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	trim_ows from "@std/internal/http/client_util.ms",
-	header_eq_ci from "@std/internal/http/headers.ms",
+	header_eq_ci, trim_blanks from "@std/internal/http/headers.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
@@ -126,11 +125,7 @@ fn head_records(raw &Bytes) List[Bytes]! {
 }
 
 fn first_space(line &Bytes) UInt {
-	var space UInt = 0
-	while space < line.length() and line.get(space).to_int() != 32 {
-		space += 1
-	}
-	return space
+	return line.index_of_byte(32) or line.length()
 }
 
 fn read_digits(line &Bytes, from UInt) DigitRun {
@@ -172,7 +167,7 @@ fn head_fields(records &List[Bytes]) List[RawField]! {
 
 		if colon != null and colon > 0 {
 			name := line.slice(0, colon)?
-			val := trim_ows(line.slice(colon + 1, line.length())?)
+			val := trim_blanks(line.slice(colon + 1, line.length())?)
 			fields.append(RawField(name: name, value: val))
 		}
 
