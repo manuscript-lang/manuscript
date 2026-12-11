@@ -546,17 +546,18 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     program->stage = MS_STAGE_DECLARATIONS;
   }
   program->stage = MS_STAGE_WALK;
-  MsModCache mod_cache;
-  ms_mod_cache_begin(&mod_cache, program, opts->mod_cache);
+  const MsModuleStore *store = opts->modules;
+  if (store != NULL) store->begin(store->self, program);
   if (opts->lazy_std) defer_std_bodies(program);
   for (uint32_t i = 0; i < program->modules.len; i++) {
-    if (i < program->user_modules && ms_mod_cache_try_load(&mod_cache, program, i)) continue;
-    const size_t bf = program->bindings.len, tr = program->type_refs.len, pb = program->pending_bounds.len,
-                 df = program->diagnostics.len, of = program->ownership.len;
+    const bool cached = store != NULL && i < program->user_modules;
+    if (cached && store->try_load(store->self, program, i)) continue;
+    const MsCheckMarks marks = {program->bindings.len, program->type_refs.len, program->pending_bounds.len,
+                                program->diagnostics.len, program->ownership.len};
     ms_check_bodies(program, i, i < program->user_modules ? graph->modules[i].source : (MsSpan){0});
-    if (i < program->user_modules) ms_mod_cache_save(&mod_cache, program, i, bf, tr, pb, df, of);
+    if (cached) store->save(store->self, program, i, &marks);
   }
-  ms_mod_cache_end(&mod_cache, opts->mod_keep_keys, opts->mod_any_stored);
+  if (store != NULL) store->end(store->self, opts->mod_keep_keys, opts->mod_any_stored);
   if (opts->lazy_std) restore_reached(program);
   ms_check_release_rest(program);
   ms_check_flush_pending_bounds(program);

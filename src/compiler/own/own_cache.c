@@ -1,4 +1,5 @@
 /* compiler/own/own_cache.c: per-module ownership cache (MSOW v6), call operand overlaps, and borrowed error relays. */
+#include "compiler/modcache/modcache.h"
 #include "base/alloc.h"
 #include "base/sha256.h"
 #include "base/wire.h"
@@ -299,7 +300,7 @@ static bool c_own_facts(bool enc, const MsScope *id_scope, const OwnMethodIndex 
       if (has_method == 1) {
         const MsSpan mid = ms_wire_get_bytes(&in, ms_wire_get_u32(&in));
         const uint32_t ord = ms_wire_get_u32(&in);
-        if (!in.ok || !ms_check_find_module_by_id(program, id_scope, mid, &c.method.module) ||
+        if (!in.ok || !ms_modcache_find_module(program, id_scope, mid, &c.method.module) ||
             !own_method_node(mi, program, c.method.module, ord, &c.method.node)) {
           return false;
         }
@@ -333,7 +334,7 @@ void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *optio
   OwnMethodIndex mi = {0};
   own_method_index_init(&mi, &scratch, program);
   MsScope id_scope = {0};
-  ms_check_build_mod_id_scope(program, &id_scope);
+  ms_modcache_id_scope(program, &id_scope);
   uint8_t (*keys)[MS_CACHE_KEY_LEN] = ms_arena_alloc_array(&scratch, MS_CACHE_KEY_LEN, 1, user_modules);
   bool *key_valid = MS_ARENA_NEW_ARRAY(&scratch, bool, user_modules);
   bool *ran = MS_ARENA_NEW_ARRAY(&scratch, bool, user_modules);
@@ -370,7 +371,7 @@ void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *optio
     } else if (store->writable && ms_cache_mod_store(store, key, ms_strbuild_span(&enc))) stored++;
     ms_strbuild_free(&enc); ms_strbuild_free(&why);
   }
-  ms_check_cache_finish(store, "own", hits, misses, (const uint8_t (*)[32])keys, key_valid, user_modules,
+  ms_modcache_finish(store, "own", hits, misses, (const uint8_t (*)[32])keys, key_valid, user_modules,
                         options->defer_prune, program->diagnostics.len == 0 ? options->keep_keys : NULL,
                         options->any_stored, stored > 0);
   ms_scope_free(&id_scope);

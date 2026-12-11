@@ -1,5 +1,5 @@
 /* compiler/check/mod_codec.c: bidirectional binary `.msmod` codec and bounds-checked reader. */
-#include "compiler/check/check_internal.h"
+#include "compiler/modcache/modcache.h"
 
 #include "base/alloc.h"
 #include "base/wire.h"
@@ -55,7 +55,7 @@ static bool dec_mod(Codec *c, uint32_t sid, uint32_t *out_mod) {
   int32_t cached = c->str_mods[sid];
   if (cached == MOD_CACHE_UNSET) {
     uint32_t mod = 0;
-    const bool found = ms_check_find_module_by_id(c->prog, &c->index->mod_by_id, c->strs[sid], &mod);
+    const bool found = ms_modcache_find_module(c->prog, &c->index->mod_by_id, c->strs[sid], &mod);
     cached = found ? (int32_t)mod : MOD_CACHE_MISSING;
     c->str_mods[sid] = cached;
   }

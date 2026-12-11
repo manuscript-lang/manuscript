@@ -13,3 +13,4 @@
 - Verified: `ms test`/`ms bench` on Debug units (to drop the Cranelift whole-program path) added 67 lines, not a cut; do not retry as a shrink.
 
 - Layering (Chinmay 2026-12-10): `src/driver` is the build driver (pipeline, backend, units, object cache, cache keys, install layout, cache root); `src/cli` only parses arguments and runs commands over it. Driver files include no `cli/` header; a helper both need (such as the cache root) lives in `driver`.
+- `.msmod` lives in `compiler/modcache`, not `check`: the checker is given an `MsModuleStore` (hooks `begin`, `try_load`, `save`, `end`; `MsCheckOptions.modules`) and knows nothing of keys or bytes. Module-keyed helpers shared with the ownership cache and the unit planner are `ms_modcache_*`. New code that needs cache bytes or keys goes there; a `check` file must not include `modcache`.

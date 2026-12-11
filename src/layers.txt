@@ -6,7 +6,8 @@ runtime: base abi
 compiler/syntax: base
 compiler/project: base compiler/syntax
 compiler/check: base abi compiler/syntax compiler/project
-compiler/own: base compiler/syntax compiler/check
+compiler/modcache: base abi compiler/syntax compiler/project compiler/check
+compiler/own: base compiler/syntax compiler/check compiler/modcache
 compiler/lower: base abi compiler/syntax compiler/check compiler/own compiler/mir
 compiler/mir: base abi
 compiler/mirdata: base abi compiler/mir
@@ -16,8 +17,8 @@ compiler/llvm: base abi
 compiler/emit: base abi compiler/mir compiler/mirdata compiler/llvm
 compiler/emit_cl: base abi compiler/mir compiler/mirdata
 compiler/link: base abi compiler/llvm
-tooling: base abi compiler/syntax compiler/project compiler/check compiler/own
+tooling: base abi compiler/syntax compiler/project compiler/check compiler/modcache compiler/own
 lsp: base abi compiler/syntax compiler/project compiler/check tooling
-driver: base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link
+driver: base abi compiler/syntax compiler/project compiler/check compiler/modcache compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link
 cli: driver base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link tooling lsp runtime/std
 lint:
