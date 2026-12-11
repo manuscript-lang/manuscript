@@ -7,8 +7,8 @@ import (
 	to_u8 from "@std/internal/c/int.ms",
 	header_valid_name_range,
 	header_valid_value_range,
-	ows_skip,
-	ows_trim_end from "@std/internal/http/headers.ms",
+	skip_blanks,
+	trim_blanks_end from "@std/internal/http/headers.ms",
 	hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -47,8 +47,8 @@ fn u8(hold b &Bytes, i UInt) Int {
 // -1.
 fn parse_chunk_size_slice(hold bv &Bytes) Int {
 	stop := bv.index_of_byte(59, 0) or bv.length()
-	start := ows_skip(bv, 0, stop)
-	end := ows_trim_end(bv, start, stop)
+	start := skip_blanks(bv, 0, stop)
+	end := trim_blanks_end(bv, start, stop)
 	if end == start or (end - start) > 16 { return -1 }
 
 	var val = 0
