@@ -177,7 +177,7 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL140 | warning | Control flow (`if`, loops, `match`, closures) nested deeper than `nesting_depth`. Return early, use `?`, or call a helper |
 | MSL141 | warning | Cyclomatic complexity above `cyclomatic`: 1, plus one for each `if`, loop, `match` arm, `and`, `or` and `?` |
 | MSL142 | warning | Cognitive complexity above `cognitive`: each `if`, loop and `match` costs 1 plus its nesting depth, each `else` and each run of `and`/`or` costs 1 |
-| MSL143 | warning | `Ptr[Void]` or `ConstPtr[Void]` hides what a C pointer points at. Declare `extern type Name` and write `Ptr[Name]`; keep the `Void` form only for memory with no C type, allowed with `// ms: allow MSL143 <reason>`. `@std/` is not linted |
+| MSL143 | warning | `Ptr[Void]` or `ConstPtr[Void]` hides what a C pointer points at. Declare `extern type Name` and write `Ptr[Name]`; keep the `Void` form only for memory with no C type, allowed with `// ms: allow MSL143 <reason>`. `@std/` is linted only with `ms check --only lint --std` |
 | MSL154 | warning | A project with more than `project_lines` lines of code across its checked modules |
 | MSL155 | error | A `[lint.rules]` entry that names no rule, or a `// ms: allow <code>` comment with no reason |
 
