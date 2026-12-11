@@ -36,7 +36,7 @@ fn snapshot_stat(path &Bytes, depth UInt) NativeStat?! {
 	kind := res.err().kind.clone() or ""
 	if depth > 0 and kind == "ENOENT" { return ok(null) }
 
-	return error(res.err().clone())
+	return error(res.into_err())
 }
 
 fn snapshot_entry(path &Bytes, raw &NativeStat) SnapEntry {

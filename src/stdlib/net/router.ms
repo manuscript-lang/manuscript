@@ -255,7 +255,7 @@ fn Router.call(request &HttpRequest) HttpResponse! {
 	var exchange = test_exchange(request.clone(), state)
 	ran := dispatch(self.routes, self.middleware, self.groups, exchange)
 	outcome := finished(state)
-	if ran.is_error() { return error(ran.err().clone()) }
+	if ran.is_error() { return error(ran.into_err()) }
 
 	return outcome
 }

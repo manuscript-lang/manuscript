@@ -321,6 +321,16 @@ fn hold Result[T].err() &Error {
 	}
 }
 
+// Returns the error payload and consumes the result, so an error can be handed on
+// without a copy: `if r.is_error() { return error(r.into_err()) }`. An ok result raises
+// a fault.
+fn move Result[T].into_err() Error {
+	match self {
+		ok(_) => panic("called Result.into_err() on ok; check is_error first")
+		error(cause) => return cause
+	}
+}
+
 // Returns the successful payload; for an error, calls `create` once with that error
 // and returns its value.
 fn move Result[T].get_or_else(create fn(Error) T) T {

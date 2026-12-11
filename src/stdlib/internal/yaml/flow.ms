@@ -260,7 +260,7 @@ fn flow_entry[V Clonable, B Build[V]](
 		merged := merge_into(
 			p, flow.line, col_of(flow.pos) + 1, run.frames[t].entries, value
 		)
-		if merged.is_error() { return error(merge_failure(flow, merged.err().clone())) }
+		if merged.is_error() { return error(merge_failure(flow, merged.into_err())) }
 	} else {
 		run.frames[t].entries.add(name, value.clone())
 	}

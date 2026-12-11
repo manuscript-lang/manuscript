@@ -176,7 +176,7 @@ export fn ws_dial(
 
 	if shaken.is_error() {
 		msstd_net_handle_close(conn)
-		return error(shaken.err().clone())
+		return error(shaken.into_err())
 	}
 
 	sh := ws_shared_new(true)

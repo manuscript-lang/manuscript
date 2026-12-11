@@ -255,7 +255,7 @@ fn ask_servers(
 			continue
 		}
 
-		last_err = ans_res.err().clone()
+		last_err = ans_res.into_err()
 		if stops_asking(last_err) { break }
 	}
 

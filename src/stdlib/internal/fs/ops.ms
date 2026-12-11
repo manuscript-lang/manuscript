@@ -316,7 +316,7 @@ fn check_removal_target(joined, canon_cwd &Bytes) Void! {
 	}
 
 	kind := target_res.err().kind.clone() or ""
-	if kind != "ENOENT" { return error(target_res.err().clone()) }
+	if kind != "ENOENT" { return error(target_res.into_err()) }
 }
 
 fn removal_target(given &Bytes) Bytes! {
@@ -376,7 +376,7 @@ fn remove_tree(path &Bytes) Void! {
 		kind := st.err().kind.clone() or ""
 		if kind == "ENOENT" { return ok() }
 
-		return error(st.err().clone())
+		return error(st.into_err())
 	}
 
 	if st.get().mode / 4096 == 4 { return remove_tree_at(path, 0) }

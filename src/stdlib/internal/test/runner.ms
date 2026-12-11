@@ -206,7 +206,7 @@ export fn run_fixture_file[F](
 
 		teardown := scope.suite.after_each(scope.state)
 		if teardown.is_error() and not outcome.is_error() {
-			outcome = error(teardown.err().clone())
+			outcome = error(teardown.into_err())
 		}
 		report(results, index, began, outcome)
 	}
