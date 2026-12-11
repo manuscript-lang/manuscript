@@ -22,6 +22,13 @@
 #include "base/string.h"
 #include "runtime/std/fail.h"
 
+/* setgroups takes an int count on macOS and a size_t elsewhere. */
+#ifdef __APPLE__
+typedef int GroupCount;
+#else
+typedef size_t GroupCount;
+#endif
+
 enum { ENV_START = 256, READ_CHUNK = 65536 };
 
 void ms_os_wall_clock(int64_t *sec, int64_t *nsec) {
@@ -175,7 +182,7 @@ uint8_t ms_os_set_groups(const MsList *ids, MsErr *err) {
   const uint64_t *src = (const uint64_t *)(const void *)ids->ptr;
   gid_t *list = ms_alloc(ids->len * sizeof *list + 1);
   for (size_t i = 0; i < ids->len; i++) list[i] = (gid_t)src[i];
-  const int rc = setgroups(ids->len, list);
+  const int rc = setgroups((GroupCount)ids->len, list);
   ms_free(list);
   return ms_fail_uv_finish(rc == 0 ? 0 : -errno, "setgroups", ms_span_of(NULL, 0), err);
 #endif
