@@ -5,7 +5,7 @@
 #include "base/cache.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
-#include "compiler/mir/mir_cgu.h"
+#include "compiler/mirdata/mir_cgu.h"
 
 /* Resolves and caches a backend shared library's 16-hex build ID (call on the main thread before parallel CGU
  * hashing). */

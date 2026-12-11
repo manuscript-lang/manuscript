@@ -10,12 +10,8 @@ exchange a `MirModule` in memory; there is no text between them. Allowed include
 - `mir_layout.h`, `mir_layout.c`: boxing of recursive types, machine layout (leaves, alternative slots, closures, flags), C struct ABI classification (`mir_c_abi.h`), and backend layout queries.
 - `mir_analysis.h`, `mir_analysis.c`: ownership modes, terminator walks, predecessors, reverse post-order, dominators, bit sets, value ranges, framed values, and editing helpers.
 - `mir_pass.h`: pass interface declaring shared pass, ownership, and backend queries.
-- `mir_glue.c`: planning and emission for drop, clone, slot, block, closure, deep-recursion, and JSON-tree glue functions.
-- `mir_data.h`, `mir_data.c`: descriptor planning, descriptors, shape tables, vtables, globals, unit blocks, long string literals, constant bytes and lists as symbols with relocations.
-- `mir_cgu.h`, `mir_cgu.c`: per-file CGU partitioning, fault tables blob (`msrt_start`), trace metadata, and debug scalar info. `mir_symbols.c`: canonical order-independent symbol naming.
-- `mir_expand.c`: list checks and growth as explicit blocks; ownership shorthands as reads, drops and frees.
 - `mir_print.c`: the text form (`ms build --emit mir`), a dump only; passes exchange the in-memory module.
 - `mir_persist.c`: dense ID sets/maps and arena-backed `uint64_t` hash maps for ownership passes.
-- `mir_elab.c`, `mir_elab_emit.c`: drop elaboration (move-state dataflow over Raw scope markers and placement of drops, closes, and drop flags).
-- `mir_pipeline.h`, `mir_lower_ops.c`: pipeline driver (`prepare`, `finish`) and final lowering pass turning clone/drop ops into plain calls and copies.
-- `mir_verify.h`, `mir_verify.c`, `mir_verify_types.c`: MIR and ownership verifier. `mir_depth.c`: block-confined stack slots and depth-guard pass.
+- `mir_glue.h`: the table of generated glue functions a module carries (types and lookup only; `mirpass` makes them).
+- `mir_callgraph.c`: call graph and the functions that must keep a depth check. `mir_cells.c`: which stack slots and held cells are live together (the emitters share storage by it).
+- Single job: the IR itself (types, module, builder, layout, analyses, verifier, text form). Passes that rewrite it live in `compiler/mirpass`; static data, symbols and CGUs built from it in `compiler/mirdata`.

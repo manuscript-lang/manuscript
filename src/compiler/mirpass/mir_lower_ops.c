@@ -1,8 +1,8 @@
-/* compiler/mir/mir_lower_ops.c: MIR pipeline driver and lowering of clone, drop, and container ops. */
-#include "compiler/mir/mir_pipeline.h"
+/* compiler/mirpass/mir_lower_ops.c: MIR pipeline driver and lowering of clone, drop, and container ops. */
+#include "compiler/mirpass/mir_pipeline.h"
 
 #include "base/strbuild.h"
-#include "compiler/mir/mir_internal.h"
+#include "compiler/mirpass/pass_internal.h"
 
 typedef enum LowerKind { LK_PLAIN, LK_STR, LK_OBJ, LK_GLUE } LowerKind;
 

@@ -790,3 +790,13 @@ MirTy mir_list_elem(const MirModule *module, MirTy list_ty) {
   const MirTyData *data = mir_ty_data(module, list_ty);
   return data->kind == MK_BYTES ? MIR_UINT8 : data->elem;
 }
+
+void mir_glue_free(MirGlue *glue) { mir_glue_entry_list_free(&glue->entries); }
+
+uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a) {
+  for (size_t i = 0; i < glue->entries.len; i++) {
+    const MirGlueEntry *e = &glue->entries.ptr[i];
+    if (e->kind == kind && e->ty == ty && e->a == a) { return e->func; }
+  }
+  return MIR_NONE;
+}

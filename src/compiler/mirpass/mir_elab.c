@@ -1,5 +1,5 @@
-/* compiler/mir/mir_elab.c: drop elaboration (move-state tracking, dataflow fixpoint, scope markers, and driver). */
-#include "compiler/mir/mir_internal.h"
+/* compiler/mirpass/mir_elab.c: drop elaboration (move-state tracking, dataflow fixpoint, scope markers, and driver). */
+#include "compiler/mirpass/pass_internal.h"
 #include <stdio.h>
 
 #include "base/env.h"

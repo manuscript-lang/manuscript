@@ -1,5 +1,5 @@
-/* compiler/mir/mir_expand.c: expands safety checks, list growth, string joins, and ownership shorthands. */
-#include "compiler/mir/mir_internal.h"
+/* compiler/mirpass/mir_expand.c: expands safety checks, list growth, string joins, and ownership shorthands. */
+#include "compiler/mirpass/pass_internal.h"
 
 static bool is_join(const MirModule *module, const MirInst *inst) {
   if (!mir_call_ext(inst)) return false;
