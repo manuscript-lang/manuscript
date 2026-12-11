@@ -42,7 +42,7 @@ fn without_dot_segments(pattern &String) String {
 	for seg in pattern.split("/") {
 		if seg.is_empty() or seg == "." { continue }
 
-		parts.append(seg)
+		parts.append(seg.clone())
 	}
 
 	leading := if pattern.starts_with("/") { "/" } else { "" }

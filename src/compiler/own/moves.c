@@ -584,6 +584,9 @@ static void note_var(void *ctx, const MsStmt *stmt) {
              ms_own_is_name(ms_own_place_root(iter, NULL)) &&
              (list || ms_ty_is(types, source, MS_BUILTIN_Set) || ms_ty_is(types, source, MS_BUILTIN_Map))) {
       flag_set(pass, stmt->id, BF_PART | BF_BORROWED);
+    } else if (list && iter->kind == MS_E_CALL && call_borrows_place(pass, iter, false)) {
+      /* `for p in text.split(".")`: the items are views of `text`, so keeping one needs `.clone()` */
+      flag_set(pass, stmt->id, BF_PART | BF_BORROWED);
     }
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable) {

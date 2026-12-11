@@ -10,7 +10,7 @@ fn show(label &String, parts &List[String]) Void {
 fn pieces(text, sep &String) List[String] {
 	var out = List[String]()
 	for piece in text.split(sep) {
-		out.append(piece)
+		out.append(piece.clone())
 	}
 	return out
 }
@@ -62,9 +62,9 @@ fn main() Void {
 
 	for line in text.split("\n") {
 		for word in line.split(" ") {
-			keep.append(word)
+			keep.append(word.clone())
 		}
-		keep.append(line)
+		keep.append(line.clone())
 	}
 
 	print(f"{keep.length()} {keep[1]} {keep[keep.length() - 1]}")

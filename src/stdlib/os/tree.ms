@@ -55,7 +55,7 @@ fn clean(path &String) String! {
 			continue
 		}
 
-		parts.append(part)
+		parts.append(part.clone())
 	}
 
 	return ok(parts.join("/"))
