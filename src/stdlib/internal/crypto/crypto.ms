@@ -2,9 +2,12 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CMemory, Ptr from "@std/c.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
+	CURVE_P256,
+	CURVE_P384,
+	CURVE_P521,
+	CURVE_X25519,
 	CryptoHasher as NativeHasher,
 	HASH_MD5,
 	HASH_SHA1,
@@ -15,28 +18,7 @@ import (
 	HASH_SHA3_384,
 	HASH_SHA3_512,
 	HASH_SHA512 from "@std/internal/abi.ms",
-	scratch from "@std/internal/c/bytes.ms",
-	to_csize from "@std/internal/c/int.ms",
-	EvpMd, OPENSSL_cleanse from "@std/internal/c/openssl.ms",
 )
-
-extern fn EVP_md5() Ptr[EvpMd]?
-
-extern fn EVP_sha1() Ptr[EvpMd]?
-
-extern fn EVP_sha224() Ptr[EvpMd]?
-
-extern fn EVP_sha256() Ptr[EvpMd]?
-
-extern fn EVP_sha384() Ptr[EvpMd]?
-
-extern fn EVP_sha512() Ptr[EvpMd]?
-
-extern fn EVP_sha3_256() Ptr[EvpMd]?
-
-extern fn EVP_sha3_384() Ptr[EvpMd]?
-
-extern fn EVP_sha3_512() Ptr[EvpMd]?
 
 extern fn ms_crypto_digest(alg Int, data Bytes) Bytes!
 
@@ -54,23 +36,6 @@ extern fn ms_crypto_hasher_update(hasher NativeHasher, data Bytes) Void
 
 extern fn ms_crypto_hasher_finish(hasher NativeHasher) Bytes
 
-// A buffer for key material: closing it wipes the bytes before freeing them.
-export type SecretMemory {
-	memory CMemory[UInt8]
-}
-
-fn move SecretMemory.close() Void! {
-	OPENSSL_cleanse(self.memory.pointer(), to_csize(self.memory.length()))
-}
-
-export fn secret_memory(count UInt) SecretMemory {
-	return SecretMemory(memory: scratch(count))
-}
-
-export fn crypto_failed() Error {
-	return Error("failed", kind: "EIO")
-}
-
 export fn alg_index(alg HashAlgorithm) Int {
 	match alg {
 		Md5 => return HASH_MD5
@@ -87,33 +52,10 @@ export fn alg_index(alg HashAlgorithm) Int {
 
 export fn curve_index(curve Curve) Int {
 	match curve {
-		P256 => return 0
-		P384 => return 1
-		P521 => return 2
-		X25519 => return 3
-	}
-}
-
-export fn md_of(index Int) Ptr[EvpMd]? {
-	if index >= 6 { return md_sha3(index) }
-
-	match index {
-		0 => return EVP_md5()
-		1 => return EVP_sha1()
-		2 => return EVP_sha224()
-		3 => return EVP_sha256()
-		4 => return EVP_sha384()
-		5 => return EVP_sha512()
-		_ => return null
-	}
-}
-
-fn md_sha3(index Int) Ptr[EvpMd]? {
-	match index {
-		6 => return EVP_sha3_256()
-		7 => return EVP_sha3_384()
-		8 => return EVP_sha3_512()
-		_ => return null
+		P256 => return CURVE_P256
+		P384 => return CURVE_P384
+		P521 => return CURVE_P521
+		X25519 => return CURVE_X25519
 	}
 }
 

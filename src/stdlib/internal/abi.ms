@@ -107,3 +107,12 @@ export HASH_SHA3_512 := 8
 export AES_GCM := 0
 export AES_CTR := 1
 export AES_CBC := 2
+// The public-key shim (runtime/std/crypto_pk.c): keys are DER `Bytes`, and a signature
+// scheme and a curve are plain integers (`MsPkScheme`, `MsCurve` in abi/abi.h).
+export PK_ECDSA := 0
+export PK_RSA_PKCS1 := 1
+export PK_RSA_PSS := 2
+export CURVE_P256 := 0
+export CURVE_P384 := 1
+export CURVE_P521 := 2
+export CURVE_X25519 := 3

@@ -135,6 +135,12 @@ typedef enum MsHashAlg {
   MS_HASH_COUNT = 9
 } MsHashAlg;
 
+/* The public-key shim (runtime/std/crypto_pk.c): keys cross as DER Bytes, a signature scheme and a curve as integers
+ * (abi.ms: PK_* and CURVE_*). */
+typedef enum MsPkScheme { MS_PK_ECDSA = 0, MS_PK_RSA_PKCS1 = 1, MS_PK_RSA_PSS = 2 } MsPkScheme;
+
+typedef enum MsCurve { MS_CURVE_P256 = 0, MS_CURVE_P384 = 1, MS_CURVE_P521 = 2, MS_CURVE_X25519 = 3 } MsCurve;
+
 typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
 
 #endif

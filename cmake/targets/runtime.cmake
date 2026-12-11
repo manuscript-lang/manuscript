@@ -111,7 +111,7 @@ ms_library(ms_std_zlib runtime/std
 # @std/crypto symmetric half on libcrypto: random, digests, HMAC, key derivation, AES.
 ms_library(ms_std_crypto runtime/std
   SOURCES
-    crypto.c
+    crypto.c crypto_pk.c
   LINK ms_base ms_values ms_std_text openssl_crypto)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
