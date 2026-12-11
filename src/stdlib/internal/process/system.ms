@@ -40,21 +40,30 @@ extern fn uv_free_cpu_info(infos Ptr[UvCpu], count CInt) Void
 
 extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
+// The six bytes of a hardware address.
+extern type UvMac {
+	b0, b1, b2, b3, b4, b5 UInt8
+}
+
+// The 28 bytes of a `sockaddr_in6`, the largest member of libuv's address union.
+extern type UvSockAddr {
+	w0, w1, w2, w3, w4, w5, w6 UInt32
+}
+
 // libuv's `uv_interface_address_t`; each address union is the 28 bytes of a
 // `sockaddr_in6`.
 extern type UvIface {
 	name ConstPtr[CChar]?
-	phys_addr Array[UInt8, 6]
+	phys_addr UvMac
 	is_internal CInt
-	address Array[UInt32, 7]
-	netmask Array[UInt32, 7]
+	address, netmask UvSockAddr
 }
 
 extern fn uv_interface_addresses(items Ptr[Ptr[UvIface]?], count Ptr[CInt]) CInt
 
 extern fn uv_free_interface_addresses(items Ptr[UvIface], count CInt) Void
 
-extern fn uv_ip_name(sa ConstPtr[Array[UInt32, 7]], dst Ptr[UInt8], size CSize) CInt
+extern fn uv_ip_name(sa ConstPtr[UvSockAddr], dst Ptr[UInt8], size CSize) CInt
 
 extern fn if_nametoindex(name ConstPtr[CChar]) CUInt
 
@@ -222,7 +231,7 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 
 // The text of one address of a `uv_interface_address_t`, or null where libuv cannot
 // name it.
-fn ip_text(sa &Array[UInt32, 7]) String? {
+fn ip_text(sa &UvSockAddr) String? {
 	buf := c_memory[UInt8](64).get()
 	if uv_ip_name(const_pointer_to(sa), buf.pointer(), 64) != 0 { return null }
 
@@ -233,17 +242,11 @@ fn ip_text(sa &Array[UInt32, 7]) String? {
 }
 
 // "aa:bb:cc:dd:ee:ff", or "" for an all-zero address.
-fn mac_text(mac &Array[UInt8, 6]) String {
-	var any = false
-	var parts List[String] = []
+fn mac_text(mac &UvMac) String {
+	var bytes List[UInt8] = [mac.b0, mac.b1, mac.b2, mac.b3, mac.b4, mac.b5]
+	if bytes.all(fn(b UInt8) Bool => b == 0) { return "" }
 
-	for i in 0..6 {
-		b := mac[i]
-		if b != 0 { any = true }
-		parts.append(b.to_hex().pad_start(2, "0"))
-	}
-
-	return if any { parts.join(":") } else { "" }
+	return bytes.map(fn(b UInt8) String => b.to_hex().pad_start(2, "0")).join(":")
 }
 
 // One `NetworkInterface` from libuv's row `index` (1-based, the scope id when the host
