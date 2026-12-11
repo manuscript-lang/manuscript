@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "an interface holds a copy of a concrete value, so a `var` interface parameter cannot change this place; pass a value that already has the interface type, or take the parameter without `var`",
+        "position": {
+          "file": "concrete-place-to-var-interface-is-rejected.ms",
+          "line": 23,
+          "column": 9,
+          "offset": 452
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/concrete-place-to-var-interface-is-rejected.ms:23:9: type: an interface holds a copy of a concrete value, so a `var` interface parameter cannot change this place; pass a value that already has the interface type, or take the parameter without `var`\n    |\n 23 |     use(tally)\n    |         ^\n1 error; fix them and re-run\n"
+    }
+  }
+}

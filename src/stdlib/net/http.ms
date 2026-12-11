@@ -327,6 +327,12 @@ export interface HttpExchange {
 	// than 65536, or null at the end of the body. Reading past `max_body_bytes` returns
 	// an `Error` of kind `EOVERFLOW`, and a non-positive `max_bytes` returns EINVAL.
 	var fn read(max_bytes UInt?) Bytes?!
+	// Reads the whole request body once and returns it borrowed from the exchange, so
+	// it stays valid as long as the exchange does and later calls return the same
+	// bytes. A body over `max_body_bytes` returns `EOVERFLOW`, and `limit` also bounds
+	// it when given. A body that arrives in one chunk is not copied. Use `read` instead
+	// to stream a body piece by piece.
+	var fn body(limit UInt?) &Bytes!
 	// Sends a whole response: the status line, `headers`, and `body` with its length
 	// known, so the response carries `Content-Length` rather than chunked framing.
 	// Requests with HEAD and statuses without a body get the head alone. The rules of
@@ -361,6 +367,23 @@ export interface HttpExchange {
 type ServerExchange {
 	addr Int
 	ws_ref WsExchangeRef
+	held Bytes
+	has_held Bool
+}
+
+fn var hold ServerExchange.body(limit UInt?) &Bytes! {
+	if not self.has_held {
+		self.held = read_body(
+			ServerExchange(
+				addr: self.addr, ws_ref: WsExchangeRef(exchange_addr: self.addr),
+				held: Bytes(), has_held: false
+			),
+			limit,
+		)?
+		self.has_held = true
+	}
+
+	return ok(self.held)
 }
 
 fn var ServerExchange.close() Void {
@@ -442,9 +465,10 @@ fn method_of(text String) HttpMethod {
 export fn native_handler(move handler fn(var &HttpExchange) Void!) fn(Int) Int {
 	return fn(exchange_addr Int) {
 		guard := ws_guard_new(exchange_addr)
-		result := handler(
-			ServerExchange(addr: exchange_addr, ws_ref: ws_guard_ptr(guard))
-		)
+		result := handler(ServerExchange(
+			addr: exchange_addr, ws_ref: ws_guard_ptr(guard), held: Bytes(),
+			has_held: false
+		))
 		if result.is_error() { return 1 }
 
 		return 0

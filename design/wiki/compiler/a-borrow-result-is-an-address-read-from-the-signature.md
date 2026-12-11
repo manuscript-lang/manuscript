@@ -19,3 +19,5 @@ Decision (owner, 2026-12-10: "`&T` is supposed to be a reference", "don't derive
 - **Left:** a `&T` in a field or list element is still a value; the checker has no `&T` type (`List[&K]` is `List[K]` to it).
 
 Apply when: touching borrow results, `hold` lowering, alternative layout, or frame cell reuse. Proposal: [address-results.md](../../proposals/address-results.md).
+
+- **A case around a place views it** (2026-12-11): `return ok(self.data)` in a `&T!` function moves nothing (`ref_payload` in `own/uses.c`); it once emptied the field of a `var hold` receiver. An interface holds a copy of a concrete value, so a concrete place passed to a `var` interface parameter is rejected (`var_interface_arg`); it once crashed. Pass a temporary or a value that already has the interface type.
