@@ -1,5 +1,5 @@
 String.split (prelude)
-fn split(separator &String) List[String]
+fn split(separator &String) List[String] { ... }
 Splits at every exact separator, keeping empty pieces. Empty text with a nonempty
 separator yields `[""]`; an empty separator splits into scalars. The pieces
 borrow the receiver: use them in place, or `.clone()` the result to keep it.

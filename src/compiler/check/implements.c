@@ -359,14 +359,11 @@ void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, M
       (void)add_contract_op(program, standard_interface(program, "CloneOperations"), receiver, name, out);
     }
   } else if (kind == MS_TY_PRIMITIVE && out->len == 0) {
-    char own[48];
-    snprintf(own, sizeof own, "%sOperations", ms_builtin_name((MsBuiltin)program->types.rows.ptr[receiver].builtin));
-    if (!add_contract_op(program, standard_interface(program, own), receiver, name, out)) {
-      MsTyList shared = {0};
-      shared_contracts(program, receiver, &shared);
-      for (size_t i = 0; i < shared.len; i++) if (add_contract_op(program, shared.ptr[i], receiver, name, out)) break;
-      ms_ty_list_free(&shared);
-    }
+    /* A primitive's own methods are source methods of intrinsics.ms; only the interfaces shared by a type set remain. */
+    MsTyList shared = {0};
+    shared_contracts(program, receiver, &shared);
+    for (size_t i = 0; i < shared.len; i++) if (add_contract_op(program, shared.ptr[i], receiver, name, out)) break;
+    ms_ty_list_free(&shared);
   } else if (kind == MS_TY_VARIABLE && out->len == 0) add_variable_operations(program, receiver, name, out);
   const bool hash = is_name(program, name, "hash");
   if (out->len == 0 && kind != MS_TY_CONTRACT && kind != MS_TY_VARIABLE && (hash || is_name(program, name, "equals")) &&
@@ -377,10 +374,7 @@ void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, M
 
 void ms_check_native_names(MsCheckProgram *program, MsTy receiver, MsSpanList *out) {
   if (ms_ty_kind(&program->types, receiver) != MS_TY_PRIMITIVE) return;
-  char own[48];
-  snprintf(own, sizeof own, "%sOperations", ms_builtin_name((MsBuiltin)program->types.rows.ptr[receiver].builtin));
   MsTyList contracts = {0};
-  ms_ty_list_push(&contracts, standard_interface(program, own));
   shared_contracts(program, receiver, &contracts);
   for (size_t i = 0; i < contracts.len; i++) {
     const MsDef *def = contracts.ptr[i] == MS_TY_NONE ? NULL : contract_def(program, contracts.ptr[i]);

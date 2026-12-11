@@ -343,6 +343,12 @@ static StdFile *find_file(const Guide *g, MsSpan path) {
   return NULL;
 }
 
+/* The declaration of a primitive type, which intrinsics.ms holds. */
+static Symbol *primitive_symbol(const Guide *g, MsSpan name) {
+  const StdFile *file = find_file(g, ms_span_of_text("@std/intrinsics.ms"));
+  return file == NULL ? NULL : find_symbol(g, file, name, true);
+}
+
 /* The type a receiver names: declared in the file, imported by it, a primitive, or a prelude type. */
 static Symbol *resolve_receiver(const Guide *g, const StdFile *file, MsSpan name) {
   Symbol *own = find_symbol(g, file, name, true);
@@ -358,7 +364,7 @@ static Symbol *resolve_receiver(const Guide *g, const StdFile *file, MsSpan name
       }
     }
   }
-  Symbol *primitive = find_symbol(g, NULL, name, true);
+  Symbol *primitive = primitive_symbol(g, name);
   if (primitive != NULL) {
     return primitive;
   }
@@ -376,11 +382,6 @@ static Symbol *resolve_receiver(const Guide *g, const StdFile *file, MsSpan name
 }
 
 static void collect_symbols(Guide *g) {
-  for (size_t p = 0; p < MS_PRIMITIVE_TYPE_COUNT; p++) {
-    Symbol *s = MS_ARENA_NEW(g->arena, Symbol);
-    s->name = ms_span_of_text(MS_PRIMITIVE_TYPES[p]);
-    symbols_push(g->arena, &g->symbols, s);
-  }
   for (size_t f = 0; f < g->nfiles; f++) {
     const StdFile *file = &g->files[f];
     for (uint32_t d = 0; d < file->tree.ndecls; d++) {
@@ -701,14 +702,11 @@ static MsSpan declaration_text(Guide *g, Symbol *s, StdFile *file, bool opaque) 
   return keep(g, &b);
 }
 
-/* Whether `iface` holds fixed operations of the primitive `name`: an interface of intrinsics.ms named `<name>Operations`,
- * or one whose type parameter is bounded by a type set listing `name` (`IntegerOperations[T IntegerTypes]`). */
+/* Whether `iface` holds shared operations of the primitive `name`: an interface of intrinsics.ms whose type parameter is
+ * bounded by a type set listing `name` (`IntegerOperations[T IntegerTypes]`). */
 static bool operations_of(Guide *g, const Symbol *iface, MsSpan name) {
   if (iface->decl == NULL || iface->decl->kind != MS_D_INTERFACE || !ms_span_is_text(iface->file->path, "@std/intrinsics.ms")) {
     return false;
-  }
-  if (ms_span_equal(iface->name, ms_message_format(g->arena, "%SOperations", name, (MsSpan){0}))) {
-    return true;
   }
   const MsTypeParams params = iface->decl->u.iface.type_params;
   const Symbol *set = params.len == 1 && params.ptr[0]->bounds.len == 1
@@ -731,13 +729,6 @@ static bool has_member(const MsApiDecl *d, MsSpan name) {
   return false;
 }
 
-/* A primitive's documentation is the comment on its declaration in intrinsics.ms. */
-static MsSpan primitive_documentation(Guide *g, MsSpan name) {
-  const StdFile *file = find_file(g, ms_span_of_text("@std/intrinsics.ms"));
-  const Symbol *declared = file == NULL ? NULL : find_symbol(g, file, name, true);
-  return declared == NULL || declared->decl == NULL ? ms_span_of_text("") : comment_at(g, file, declared->decl->pos.offset);
-}
-
 static void document_symbol(Guide *g, Symbol *s) {
   if (s->built) {
     return;
@@ -748,12 +739,8 @@ static void document_symbol(Guide *g, Symbol *s) {
   d->name = s->name;
   d->kind = ms_span_of_text(kind_of(s));
   d->opaque = symbol_opaque(s);
-  if (s->decl == NULL) {
-    d->doc = primitive_documentation(g, s->name);
-  } else {
-    d->doc = comment_at(g, file, s->decl->pos.offset);
-    ms_declared_effects(g->arena, file->source, s->decl->pos.offset, &d->effects);
-  }
+  d->doc = comment_at(g, file, s->decl->pos.offset);
+  ms_declared_effects(g->arena, file->source, s->decl->pos.offset, &d->effects);
   d->declaration = declaration_text(g, s, file, d->opaque);
   if (s->decl != NULL && s->decl->kind == MS_D_CONST) {
     return;
@@ -795,7 +782,8 @@ static void document_symbol(Guide *g, Symbol *s) {
     method_member(g, s, &d->members, s->folded.ptr[i].method, (StdFile *)(uintptr_t)s->folded.ptr[i].file, false);
   }
   implementation_members(g, s, &d->members);
-  for (size_t i = 0; decl == NULL && i < g->symbols.len; i++) {
+  const bool primitive = primitive_symbol(g, s->name) == s;
+  for (size_t i = 0; primitive && i < g->symbols.len; i++) {
     const Symbol *iface = g->symbols.ptr[i];
     if (!operations_of(g, iface, s->name)) {
       continue;
@@ -876,7 +864,7 @@ void ms_guide_build(MsArena *arena, MsNames *names, MsGuide *out) {
   MsApiModule *prelude = &modules[count];
   prelude->path = ms_span_of_text("prelude");
   for (size_t p = 0; p < MS_PRIMITIVE_TYPE_COUNT; p++) {
-    Symbol *s = find_symbol(&g, NULL, ms_span_of_text(MS_PRIMITIVE_TYPES[p]), true);
+    Symbol *s = primitive_symbol(&g, ms_span_of_text(MS_PRIMITIVE_TYPES[p]));
     document_symbol(&g, s);
     ms_api_decls_push(arena, &prelude->decls, s->api);
   }

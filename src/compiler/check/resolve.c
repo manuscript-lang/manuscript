@@ -679,6 +679,7 @@ void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
   program->pending_bounds.len = pending_bounds;
   resolve_all_bounds(&resolver, module);
   for (MsSymbolId id = from; id < to; id++) if (program->symbols.ptr[id].module == module) resolve_symbol(&resolver, &program->symbols.ptr[id]);
+  program->properties.shared_stamp = 0; /* the shared interfaces of this module have their bounds now */
   resolver_free(&resolver);
 }
 
