@@ -83,7 +83,7 @@ export extern fn msstd_serve_rt_new(
 	max_header UInt,
 	timeout_ns,
 	grace_ns Int,
-	tls_ctx Ptr[TlsCtx]?,
+	tls_ctx Ptr[TlsCtx],
 	move handler fn(Int) Int,
 	conn_entry,
 	h2_drop CFn[fn(Ptr[Void]) Void]

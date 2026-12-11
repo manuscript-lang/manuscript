@@ -87,12 +87,12 @@ extern fn GENERAL_NAMES_free(a Ptr[OpensslStack]?) Void
 
 extern fn OPENSSL_sk_new_null() Ptr[OpensslStack]?
 
-extern fn // ms: allow MSL143 a stack holds elements of any C type
+// ms: allow MSL143 a stack holds elements of any C type
 extern fn OPENSSL_sk_push(st Ptr[OpensslStack], data Ptr[Void]) CInt
 
 extern fn OPENSSL_sk_num(st ConstPtr[OpensslStack]) CInt
 
-extern fn // ms: allow MSL143 a stack holds elements of any C type; the caller types the result
+// ms: allow MSL143 a stack holds elements of any C type; the caller types the result
 extern fn OPENSSL_sk_value(st ConstPtr[OpensslStack], i CInt) Ptr[Void]?
 
 extern fn OPENSSL_sk_free(st Ptr[OpensslStack]?) Void
