@@ -1,5 +1,6 @@
 /* @std/fs natives on libuv: path operations and whole-file reads and writes, run on the blocking pool. */
 #define _POSIX_C_SOURCE 200809L
+#include "abi/buf.h"
 #include "runtime/std/fs_shared.h"
 
 void ms_fs_job_free(FsJob *j) {
@@ -437,14 +438,15 @@ static void exec_whole(FsJob *j, void (*fn)(void *)) {
     fn(j);
   }
 }
-uint8_t msstd_fs_read_file(const MsString *path, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
+uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, int64_t max, MsBuf *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   if (!ms_fs_limit(has_max, max, &j.a))
     ms_fail_status(&j.fail, MS_STATUS_INVALID_INPUT);
   else
     exec_whole(&j, whole_read_exec);
+  *out = (MsBuf){0};
   if (!ms_fail_failed(&j.fail)) {
-    *out = j.data;
+    *out = (MsBuf){.ptr = j.data.ptr, .len = j.data.len, .cap = j.data.cap};
     j.data = (MsBytes){0};
   }
   return ms_fs_finish(&j, j.path, err);
