@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "base/bytes.h"
+#include "base/desc.h"
 #include "base/list.h"
 #include "base/map.h"
 #include "base/string.h"
@@ -82,5 +83,13 @@ typedef struct MsFsStatRaw {
       b_sec, b_ns, created_present;
 } MsFsStatRaw;
 _Static_assert(sizeof(MsFsStatRaw) == 152, "MsFsStatRaw layout");
+
+typedef struct MsRegexFailure {
+  int64_t code, offset;
+  MsString message;
+} MsRegexFailure;
+_Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure, message) == 16 &&
+                   sizeof(MsRegexFailure) == 32,
+               "MsRegexFailure layout");
 
 #endif

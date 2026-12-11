@@ -2,12 +2,12 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding/encoding.ms",
 	I64_MAX,
 	NO_POS,
+	RegexScratch,
 	borrow_guard,
 	budget_of,
 	engine_error,
@@ -16,7 +16,6 @@ import (
 	ms_re_slots,
 	msstd_re_group_name,
 	new_scan from "@std/internal/regex/engine.ms",
-	Pcre2MatchData from "@std/internal/regex/pcre2.ms",
 	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
@@ -200,7 +199,7 @@ fn var Replacement.copy_before(raw &Bytes, s, e UInt) Bool {
 }
 
 // Appends the replacement for the match whose slots `data` holds.
-fn var Replacement.emit(re &Regex, data Ptr[Pcre2MatchData], raw, repl &Bytes) Bool {
+fn var Replacement.emit(re &Regex, data &RegexScratch, raw, repl &Bytes) Bool {
 	if self.ex.group_count > 0 {
 		ms_re_copy_slots(re, data, self.ex.slots)
 		return expand_template(self.out, self.limit, raw, repl, self.ex)
@@ -213,7 +212,7 @@ fn var Replacement.emit(re &Regex, data Ptr[Pcre2MatchData], raw, repl &Bytes) B
 
 // Replaces every match of `re` in `raw`, expanding `$` references when `use_template`.
 fn var Replacement.run(
-	re &Regex, data Ptr[Pcre2MatchData], raw, repl &Bytes, use_template Bool
+	re &Regex, data &RegexScratch, raw, repl &Bytes, use_template Bool
 ) Void! {
 	var sc = new_scan()
 
@@ -241,10 +240,7 @@ export fn re_replace(
 	len := raw.length()
 	repl := with.view_bytes()
 	use_template := expand and repl.index_of_byte(36) != null
-	guard := borrow_guard(re)
-	data := guard.data
-	if data == null { return limit_exceeded() }
-
+	data := borrow_guard(re)
 	var rep = Replacement(
 		out: BytesBuilder(), limit: limit, copied: 0, ex: no_expansion(), matched: false
 	)
