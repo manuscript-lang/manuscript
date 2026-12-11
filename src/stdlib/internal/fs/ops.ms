@@ -7,7 +7,7 @@ import (
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	NativeDirEntry, NativeStat from "@std/internal/abi.ms",
+	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi.ms",
 	NativeFile,
 	file_pread,
 	fs_canonicalize,
@@ -105,7 +105,7 @@ fn kind_of_mode(mode UInt) FileKind {
 	return FileKind.File
 }
 
-export fn fs_build_file_info(name String, raw &NativeStat) FileInfo {
+export fn fs_build_file_info(name String, raw &MsFsStatRaw) FileInfo {
 	modified := split_time(raw.m_sec, raw.m_ns)
 	accessed := split_time(raw.a_sec, raw.a_ns)
 	changed := split_time(raw.c_sec, raw.c_ns)
@@ -155,7 +155,7 @@ export fn fs_scandir_names(path &Bytes) List[Bytes]! {
 	return ok(entries.map(entry => entry.name.clone()))
 }
 
-fn resolve_entry(dir &Bytes, raw &NativeDirEntry) DirectoryEntry {
+fn resolve_entry(dir &Bytes, raw &MsFsDirEntry) DirectoryEntry {
 	var is_dir = raw.kind == 2
 	var is_link = raw.kind == 3
 
@@ -281,7 +281,7 @@ fn trim_trailing_seps(path &Bytes) Bytes {
 	return path.view(0, n).clone()
 }
 
-fn refuse_ancestors(target &NativeStat, start &Bytes) Void! {
+fn refuse_ancestors(target &MsFsStatRaw, start &Bytes) Void! {
 	var ancestor = start.clone()
 
 	while true {

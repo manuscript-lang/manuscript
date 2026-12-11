@@ -27,12 +27,6 @@
 #include "runtime/sys/fs.h"
 
 #define MS_FS_UNLIMITED INT64_MAX
-typedef struct MsFsStatRaw {
-  int64_t size, mode, block_size, blocks, rdev, device, inode, links, uid, gid, m_sec, m_ns, a_sec, a_ns, c_sec, c_ns,
-      b_sec, b_ns, created_present;
-} MsFsStatRaw;
-_Static_assert(sizeof(MsFsStatRaw) == 152, "NativeStat layout");
-
 typedef struct MsFsTimestamp {
   int64_t seconds, nanos;
 } MsFsTimestamp;

@@ -134,14 +134,8 @@ uint8_t ms_fail_uv_finish(int rc, const char *operation, MsSpan name, MsErr *err
 /* ---- system, environment, and signal natives ---- */
 enum { MAX_SIG = 64, STAMP_SEQUENCE_BITS = 12, SEED_MASK = 0x7ff };
 typedef struct {
-  MsString username;
-  int64_t uid, gid;
-  MsString home, shell;
-} MsUserRow;
-typedef struct {
   int64_t u_us, s_us, rss, minf, majf, inb, oub, nvc, niv;
 } MsProcessResources;
-_Static_assert(sizeof(MsUserRow) == 64, "row layout");
 static _Atomic int64_t last_stamp;
 
 static MsSpan no_span(void) { return ms_span_of(NULL, 0); }
@@ -220,7 +214,7 @@ uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_os_free_passwd(&p);
   return ret_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
 }
-uint8_t msstd_system_cpus(MsBytes *out, MsErr *err) {
+uint8_t ms_system_cpu_rows(MsBytes *out, MsErr *err) {
   uv_cpu_info_t *cpus = NULL;
   int n = 0;
   const int rc = uv_cpu_info(&cpus, &n);
