@@ -746,10 +746,6 @@ fn masked(digit Int) Int {
 	return digit & 127
 }
 
-fn invalid_input[T]() T! {
-	return error(Error("invalid input", kind: "EINVAL"))
-}
-
 fn invalid_data[T]() T! {
 	return error(Error("invalid data", kind: "EBADMSG"))
 }

@@ -339,7 +339,7 @@ fn FileHandle.data_sync() Void! {
 /*
 Tries to take an advisory lock on the whole file without waiting: shared (many readers) or `exclusive` (one writer).
 Returns False when another handle holds a conflicting lock. The lock is advisory: it only excludes other lockers (`flock` on Unix, `LockFileEx` on Windows), and closing the handle releases it.
-Handles made by `clone` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
+Handles made by `duplicate` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
 */
 fn FileHandle.try_lock(exclusive Bool) Bool! {
 	taken := fs_file_try_lock(self.native, exclusive)?

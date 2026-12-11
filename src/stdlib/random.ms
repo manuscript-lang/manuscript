@@ -344,7 +344,6 @@ fn var SeededRandom.exponential() Float {
 }
 
 // Returns a shuffled list of the positions 0 through `count - 1`.
-// faults.
 fn var SeededRandom.permutation(count UInt) List[UInt] {
 	return self.shuffle(0..count)
 }

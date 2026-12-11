@@ -67,8 +67,6 @@ export opaque type Template {
 	html Bool
 }
 
-// A position or id that is absent.
-
 // Renders the template with `data` and the settings in `options`. When `data` is an
 // object, its members supply the root names.
 fn Template.render(data &JsonValue, options &RenderOptions = RenderOptions()) String! {
