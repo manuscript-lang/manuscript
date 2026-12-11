@@ -9,6 +9,7 @@ import (
 
 	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
+	floor_div, floor_mod from "@std/internal/time/clock.ms",
 )
 
 extern fn SetLastError(err_code UInt32) Void
@@ -18,17 +19,6 @@ extern fn GetEnvironmentVariableW(
 ) CLastError[UInt32]
 
 extern fn GetDynamicTimeZoneInformation(out Ptr[UInt8]) UInt32
-
-fn floor_div(a, b Int) Int {
-	q := a / b
-	if a % b != 0 and (a < 0) != (b < 0) { return q - 1 }
-
-	return q
-}
-
-fn floor_mod(a, b Int) Int {
-	return a - floor_div(a, b) * b
-}
 
 // The scalar value of the UTF-16LE unit at `at` (below `limit`), joined with the unit
 // after it when they form a surrogate pair; U+FFFD for an unpaired surrogate.

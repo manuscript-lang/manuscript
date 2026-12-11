@@ -4,9 +4,8 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
+	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	days_from_civil,
-	floor_div,
-	floor_mod,
 	is_leap,
 	time_system_zone,
 	time_system_zone_file,
@@ -393,10 +392,7 @@ fn read_footer(data &Bytes, at UInt) Footer! {
 	size := data.length()
 	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
 
-	var stop = at + 1
-	while stop < size and data.get(stop).to_int() != 10 {
-		stop += 1
-	}
+	stop := data.index_of_byte(10, at + 1) or size
 	if stop >= size or stop == at + 1 { return ok(bad_footer()) }
 
 	return ok(parse_rule(data.slice(at + 1, stop)?))

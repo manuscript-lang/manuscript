@@ -13,7 +13,7 @@ import (
 	memcmp, memcpy from "@std/internal/c/memory.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
-	clamp_int, process_nanos from "@std/internal/time/clock.ms",
+	clamp_int, floor_div, floor_mod, process_nanos from "@std/internal/time/clock.ms",
 	sys_env_tz,
 	sys_localtime_file,
 	sys_localtime_link,
@@ -179,17 +179,6 @@ export fn time_wall_clock_now() Timestamp {
 }
 
 // ---- civil calendar math (Howard Hinnant) ----
-
-export fn floor_div(a, b Int) Int {
-	q := a / b
-	if a % b != 0 and (a < 0) != (b < 0) { return q - 1 }
-
-	return q
-}
-
-export fn floor_mod(a, b Int) Int {
-	return a - floor_div(a, b) * b
-}
 
 export fn is_leap(year Int) Bool {
 	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)

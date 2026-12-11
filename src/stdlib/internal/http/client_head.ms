@@ -125,11 +125,7 @@ fn head_records(raw &Bytes) List[Bytes]! {
 }
 
 fn first_space(line &Bytes) UInt {
-	var space UInt = 0
-	while space < line.length() and line.get(space).to_int() != 32 {
-		space += 1
-	}
-	return space
+	return line.index_of_byte(32) or line.length()
 }
 
 fn read_digits(line &Bytes, from UInt) DigitRun {

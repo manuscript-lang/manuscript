@@ -180,11 +180,7 @@ fn header_end(data &Bytes) HeaderEnd {
 	var line UInt = 0
 
 	while line < size {
-		var stop = line
-		while stop < size and data.get(stop).to_int() != 10 {
-			stop += 1
-		}
-
+		stop := data.index_of_byte(10, line) or size
 		var text_end = stop
 		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
 

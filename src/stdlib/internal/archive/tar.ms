@@ -97,11 +97,8 @@ fn is_zero_block(data &Bytes, start UInt) Bool {
 }
 
 fn parse_c_string(data &Bytes, start, width UInt) Bytes {
-	var end UInt = start
 	limit := start + width
-	while end < limit and data.get(end).to_int() != 0 {
-		end += 1
-	}
+	end := data.view(0, limit).index_of_byte(0, start) or limit
 	return data.view(start, end).clone()
 }
 
@@ -355,7 +352,7 @@ type PaxSpan {
 // Finds the record that starts at `s[at]`: a decimal length, a space, `key=value`, and
 // a newline, the length counting the whole record.
 fn pax_span(s &Bytes, at UInt) PaxSpan! {
-	space := find_byte(s, at, s.length(), 32)
+	space := s.index_of_byte(32, at) or s.length()
 	if space >= s.length() { return error(invalid_data()) }
 
 	n := pax_length(s, at, space)?
@@ -366,7 +363,7 @@ fn pax_span(s &Bytes, at UInt) PaxSpan! {
 	if s.get(space + body_len).to_int() != 10 { return error(invalid_data()) }
 
 	rec_end := space + body_len
-	eq := find_byte(s, space + 1, rec_end, 61)
+	eq := s.view(0, rec_end).index_of_byte(61, space + 1) or rec_end
 	if eq >= rec_end { return error(invalid_data()) }
 
 	return ok(PaxSpan(key_start: space + 1, eq: eq, value_end: rec_end, next: at + n))
@@ -381,13 +378,6 @@ fn pax_length(s &Bytes, at, space UInt) UInt! {
 	}
 
 	return ok(n)
-}
-
-// The first index in `s[from..to]` holding `byte`, or `to` when none does.
-fn find_byte(s &Bytes, from, to UInt, byte Int) UInt {
-	var at UInt = from
-	while at < to and s.get(at).to_int() != byte { at += 1 }
-	return at
 }
 
 // Whether the sparse-map record `key` is the one expected next: offsets and byte counts
