@@ -22,6 +22,9 @@ runs:
     - if: runner.os == 'Linux'
       shell: bash
       run: |
+        # The runner image's package index is baked in and lags the mirror, which drops superseded versions (a 404 on
+        # libc6-dbg broke every Linux job), so refresh the index before resolving packages.
+        sudo apt-get update
         mkdir -p .artifacts/apt/partial
         sudo apt-get install -y -o Dir::Cache::archives="$PWD/.artifacts/apt" ninja-build ccache lld gdb clang-format-18
         # apt wrote the archives as root; the cache action's tar runs as the runner user.
