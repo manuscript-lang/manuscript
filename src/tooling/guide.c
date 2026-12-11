@@ -48,36 +48,6 @@ typedef struct Guide {
   MsSpan receiver;
 } Guide;
 
-static MsSpan primitive_documentation(MsSpan id) {
-  static const struct {
-    const char *name, *doc;
-  } DOCS[] = {
-      {"Bool", "Boolean truth values true and false; conditions require this type."},
-      {"Int", "Signed whole numbers with checked arithmetic; overflow and division by zero fault."},
-      {"Float", "Binary floating-point values, including signed zero, infinities and NaN."},
-      {"Int8", "Signed 8-bit whole numbers (-128 to 127); arithmetic faults when the result leaves the range."},
-      {"Int16", "Signed 16-bit whole numbers (-32768 to 32767); arithmetic faults when the result leaves the range."},
-      {"Int32", "Signed 32-bit whole numbers (-2147483648 to 2147483647); arithmetic faults when the result leaves the range."},
-      {"Int64", "Signed 64-bit whole numbers; the same type as Int while Int is 64 bits wide."},
-      {"UInt8", "Unsigned 8-bit whole numbers (0 to 255); arithmetic faults when the result leaves the range."},
-      {"UInt16", "Unsigned 16-bit whole numbers (0 to 65535); arithmetic faults when the result leaves the range."},
-      {"UInt32", "Unsigned 32-bit whole numbers (0 to 4294967295); arithmetic faults when the result leaves the range."},
-      {"UInt64", "Unsigned 64-bit whole numbers (0 to 18446744073709551615); arithmetic faults when the result leaves the range."},
-      {"UInt", "Unsigned 64-bit whole numbers; the same type as UInt64. Lengths, counts, capacities and indexes use it."},
-      {"Float32", "Binary32 floating-point values; each operation rounds to binary32, and literals need a Float32 type to adopt it."},
-      {"Float64", "Binary64 floating-point values; the same type as Float."},
-      {"String", "UTF-8 text addressed by byte offsets; length is bytes, scalar_length counts Unicode scalars, and chars() walks scalars."},
-      {"Void", "The single value void, used when an operation returns no useful payload."},
-      {"Never", "The return type of computations that cannot return a value, such as panic."},
-  };
-  for (size_t i = 0; i < sizeof DOCS / sizeof DOCS[0]; i++) {
-    if (ms_span_is_text(id, DOCS[i].name)) {
-      return ms_span_of_text(DOCS[i].doc);
-    }
-  }
-  return ms_span_of_text("");
-}
-
 /* ---- the source files ---- */
 
 static void classify_file(StdFile *file) {
@@ -761,6 +731,13 @@ static bool has_member(const MsApiDecl *d, MsSpan name) {
   return false;
 }
 
+/* A primitive's documentation is the comment on its declaration in intrinsics.ms. */
+static MsSpan primitive_documentation(Guide *g, MsSpan name) {
+  const StdFile *file = find_file(g, ms_span_of_text("@std/intrinsics.ms"));
+  const Symbol *declared = file == NULL ? NULL : find_symbol(g, file, name, true);
+  return declared == NULL || declared->decl == NULL ? ms_span_of_text("") : comment_at(g, file, declared->decl->pos.offset);
+}
+
 static void document_symbol(Guide *g, Symbol *s) {
   if (s->built) {
     return;
@@ -772,7 +749,7 @@ static void document_symbol(Guide *g, Symbol *s) {
   d->kind = ms_span_of_text(kind_of(s));
   d->opaque = symbol_opaque(s);
   if (s->decl == NULL) {
-    d->doc = primitive_documentation(s->name);
+    d->doc = primitive_documentation(g, s->name);
   } else {
     d->doc = comment_at(g, file, s->decl->pos.offset);
     ms_declared_effects(g->arena, file->source, s->decl->pos.offset, &d->effects);

@@ -3,7 +3,7 @@
 import (
 	DivMod, divmod, gcd, isqrt, lcm, max_int, min_int, pow_int from "@std/math/math.ms",
 	exists, temporary_directory, write_file from "@std/os/fs.ms",
-	join, stem, with_extension from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	SplitParts from "@std/string.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
@@ -75,19 +75,19 @@ test "gcd lcm and isqrt" {
 }
 
 test "path stem and with_extension" {
-	expect_equal(stem("a/b.tar.gz"), "b.tar")?
-	expect_equal(stem(".bashrc"), ".bashrc")?
-	expect_equal(stem("dir/"), "dir")?
-	expect_equal(with_extension("a/b.txt", "md"), join(["a", "b.md"]))?
-	expect_equal(with_extension("a/b.txt", ".md"), join(["a", "b.md"]))?
-	expect_equal(with_extension("a/b", "md"), join(["a", "b.md"]))?
-	expect_equal(with_extension("b.txt", ""), "b")?
-	expect_equal(with_extension("/", "md"), "/")?
+	expect_equal(host().stem("a/b.tar.gz"), "b.tar")?
+	expect_equal(host().stem(".bashrc"), ".bashrc")?
+	expect_equal(host().stem("dir/"), "dir")?
+	expect_equal(host().with_extension("a/b.txt", "md"), host().join(["a", "b.md"]))?
+	expect_equal(host().with_extension("a/b.txt", ".md"), host().join(["a", "b.md"]))?
+	expect_equal(host().with_extension("a/b", "md"), host().join(["a", "b.md"]))?
+	expect_equal(host().with_extension("b.txt", ""), "b")?
+	expect_equal(host().with_extension("/", "md"), "/")?
 
 	// The extension is borrowed, so one value serves two calls.
 	extension := "md"
-	first := with_extension("a.txt", extension)
-	second := with_extension("c.tar", extension)
+	first := host().with_extension("a.txt", extension)
+	second := host().with_extension("c.tar", extension)
 	expect_equal(first + second + extension, "a.mdc.mdmd")?
 }
 

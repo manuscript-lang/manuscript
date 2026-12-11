@@ -8,7 +8,7 @@
 import (
 	environment from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
-	dirname from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
 	compile from "@std/regex.ms",
 	monotonic, seconds from "@std/time.ms",
@@ -38,7 +38,7 @@ export fn must_read(path &String) String {
 
 // Replaces the file at `path`, creating its directory first.
 export fn write_text(path, text &String) Void {
-	create_directory(dirname(path), recursive: true).get()
+	create_directory(host().dirname(path), recursive: true).get()
 	write_file(path, text, replace: true).wait().get()
 }
 
