@@ -6,31 +6,29 @@ import (
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	count_of from "@std/internal/c/int.ms",
 	H2Head,
 	h2_consume,
 	h2_finish_out,
-	h2_send_next,
+	h2_inbox_len,
+	h2_read,
 	h2_submit_head,
 	h2_want_write,
 	h2_window_available,
 	h2_write_data from "@std/internal/http/h2.ms",
-	H2ChunkNode, H2SendChunk, NgH2State from "@std/internal/http/h2_ffi.ms",
-	h2_chunk_free from "@std/internal/http/h2_nodes.ms",
+	H2Session from "@std/internal/http/h2_ffi.ms",
 	ServeConn,
 	ServeSlots,
 	conn_close,
+	ms_h2_send_pending,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
-	ms_serve_rt_conn_write_ptr,
 	ms_serve_rt_token_park_at from "@std/internal/http/http.ms",
 	CONN_H2_HANDED,
 	CONN_SET_H2_WRITER_PARKED,
 	H2Conn,
 	H2DateCache,
 	H2Stream,
-	MS_STATUS_OK,
 	ServeEx,
 	body_allowed,
 	date_value_str,
@@ -54,16 +52,6 @@ fn writer_stopped(rc Ptr[ServeConn], c &H2Conn) Bool {
 	return ms_serve_rt_conn_get(rc, CONN_H2_HANDED) != 0 or c.pump_dead != 0
 }
 
-// Writes one chunk of session output; closes the connection when that fails.
-fn write_h2_chunk(rc Ptr[ServeConn], c &H2Conn, chunk &H2SendChunk) Bool {
-	dl := serve_deadline_after(c.write_timeout_ns)
-	wst := ms_serve_rt_conn_write_ptr(rc, chunk.ptr, chunk.len, dl).to_int()
-	if wst == MS_STATUS_OK { return true }
-
-	conn_close(rc)
-	return false
-}
-
 export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
 	while true {
 		c := cptr.read()
@@ -71,19 +59,14 @@ export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
 		ng := c.ng
 		if rc == null or ng == null or writer_stopped(rc, c) { break }
 
-		chunk := h2_send_next(ng)
+		sent := ms_h2_send_pending(ng, rc, serve_deadline_after(c.write_timeout_ns))
 
-		if not chunk.ok {
+		if sent < 0 {
 			conn_close(rc)
 			break
 		}
 
-		if chunk.len > 0 {
-			if not write_h2_chunk(rc, c, chunk) { break }
-
-			continue
-		}
-
+		if sent > 0 { continue }
 		if writer_stopped(rc, c) { break }
 
 		ms_serve_rt_conn_set(rc, CONN_SET_H2_WRITER_PARKED, 1)
@@ -99,7 +82,7 @@ export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
 export type H2Out {
 	sp Ptr[H2Stream]
 	cptr Ptr[H2Conn]
-	ng Ptr[NgH2State]
+	ng Ptr[H2Session]
 	slots Ptr[ServeSlots]
 	sid Int
 }
@@ -127,45 +110,14 @@ fn park_h2(token UInt64, deadline Int) Void! {
 	if pr == 2 { return error(Error("cancelled", kind: "ECANCELED")) }
 }
 
-// The bytes of an inbox chunk from `pos`, `take` of them.
-fn copy_h2_chunk(dp Ptr[UInt8]?, chunk_len, pos, take UInt) Bytes {
-	if dp == null or take == 0 { return Bytes() }
-	if pos == 0 { return msrt_bytes_from_ptr(dp.as_const(), take) }
-
-	full := msrt_bytes_from_ptr(dp.as_const(), chunk_len)
-	return full.view(pos, pos + take).clone()
-}
-
-// Moves the stream past `take` bytes of its first inbox chunk, freeing the chunk once
-// it is used up, and gives the window back to the peer.
-fn consume_h2_inbox(var s &H2Stream, head Ptr[H2ChunkNode], take UInt) Void {
-	ch := head.read()
-	s.inbox_pos += take
-
-	if s.inbox_pos >= ch.len {
-		s.inbox_head = ch.next
-		if s.inbox_head == null { s.inbox_tail = null }
-		s.inbox_pos = 0
-		h2_chunk_free(head)
-	}
-
-	cptr := s.conn
-	if cptr == null { return }
-
-	ng := cptr.read().ng
-	if ng != null { h2_consume(ng, s.stream_id, take) }
-	h2_flush_writer(cptr)
-}
-
-// Reads from the first inbox chunk of the stream.
+// Reads the next request bytes of the stream, at most `max`, and gives the window back
+// to the peer.
 fn pop_h2_chunk(
-	box_ptr Ptr[ServeEx], sp Ptr[H2Stream], head Ptr[H2ChunkNode], has_max Bool,
-	max UInt
+	box_ptr Ptr[ServeEx], sp Ptr[H2Stream], ng Ptr[H2Session], has_max Bool, max UInt
 ) Bytes! {
 	var box = box_ptr.read()
-	var s = sp.read()
-	ch := head.read()
-	avail := ch.len - s.inbox_pos
+	s := sp.read()
+	avail := h2_inbox_len(ng, s.stream_id)
 	take := if has_max and max < avail { max } else { avail }
 	max_body := box.max_body.to_uint64()
 
@@ -176,10 +128,24 @@ fn pop_h2_chunk(
 		}
 	}
 
-	out := copy_h2_chunk(ch.data, ch.len, s.inbox_pos, take)
-	consume_h2_inbox(s, head, take)
+	out := h2_read(ng, s.stream_id, take)
+	cptr := s.conn
+
+	if cptr != null {
+		h2_consume(ng, s.stream_id, take)
+		h2_flush_writer(cptr)
+	}
+
 	box.body_read += take
 	return ok(out)
+}
+
+// The session of the stream's connection, or null when either is gone.
+fn stream_session(s &H2Stream) Ptr[H2Session]? {
+	cptr := s.conn
+	if cptr == null { return null }
+
+	return cptr.read().ng
 }
 
 export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
@@ -189,10 +155,10 @@ export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 
 	while true {
 		s := sp.read()
-		head := s.inbox_head
+		ng := stream_session(s)
 
-		if head != null {
-			chunk := pop_h2_chunk(box_ptr, sp, head, has_max, max)?
+		if ng != null and h2_inbox_len(ng, s.stream_id) > 0 {
+			chunk := pop_h2_chunk(box_ptr, sp, ng, has_max, max)?
 			return ok(chunk)
 		}
 

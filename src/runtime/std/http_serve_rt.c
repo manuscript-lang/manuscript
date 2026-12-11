@@ -1,8 +1,7 @@
-/* runtime/std/http_serve_rt.c: scheduler stealing, guarded dispatch, net/TLS primitives, and nghttp2 trampolines. */
+/* runtime/std/http_serve_rt.c: scheduler stealing, guarded dispatch, and net/TLS primitives. */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
 #endif
-#include <nghttp2/nghttp2.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -21,11 +20,9 @@
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
+#include "runtime/std/h2_session.h"
 #include "runtime/std/net_rt.h"
 #include "runtime/sys/spin.h"
-
-typedef int32_t (*MsH2OnHeaderFn)(void *user, int32_t sid, const uint8_t *n, size_t nl, const uint8_t *v, size_t vl);
-typedef int64_t (*MsH2ReadFn)(void *user, int32_t sid, uint8_t *buf, size_t len, uint32_t *df, void *src);
 
 static const int64_t HANDSHAKE_NS = 10LL * 1000 * 1000 * 1000;
 enum { EMPTY_BACKOFF_TICKS = 20 };
@@ -44,7 +41,6 @@ typedef struct {
   MsNetTlsCtx *tls_ctx;
   MsObj *handler;
   void (*conn_entry)(void *);
-  void (*h2_drop)(void *);
 } ServeRtShared;
 typedef struct {
   MsObj header;
@@ -88,8 +84,7 @@ struct ServeRtConn {
   MsTaskHandle task;
   ServeRtConn *prev, *next;
   size_t listed_at;
-  void *h2_session;
-  nghttp2_session *h2_ng;
+  H2Session *h2_session;
   uint64_t h2_writer_token;
   atomic_bool h2_writer_parked, h2_handed;
   atomic_int_fast64_t h2_active_streams;
@@ -145,8 +140,8 @@ static void take_entry(void *arg) {
   ms_spin_lock(&from->lock);
   for (size_t i = 0; i < from->count && found < cap;) {
     ServeRtConn *c = from->listed[i];
-    if (c->h2 && (!atomic_load(&c->h2_writer_parked) || atomic_load(&c->h2_active_streams) != 0 || c->h2_ng == NULL ||
-                  nghttp2_session_want_write(c->h2_ng))) {
+    if (c->h2 && (!atomic_load(&c->h2_writer_parked) || atomic_load(&c->h2_active_streams) != 0 ||
+                  c->h2_session == NULL || ms_h2_want_write(c->h2_session))) {
       i++;
       continue;
     }
@@ -162,7 +157,6 @@ static void take_entry(void *arg) {
     if (c->h2) {
       atomic_store(&c->h2_handed, true);
       c->h2_session = NULL;
-      c->h2_ng = NULL;
     }
     batch[found++] = (TakeItem){.net_conn = c->net_conn, .first = first, .h2_session = sess};
     if (i < --from->count) {
@@ -181,7 +175,7 @@ static void take_entry(void *arg) {
         !worker_adopt_internal(w, batch[i].net_conn, batch[i].h2_session != NULL, batch[i].first, batch[i].h2_session,
                                true)) {
       ms_bytes_free(&batch[i].first);
-      if (batch[i].h2_session != NULL) to->shared->h2_drop(batch[i].h2_session);
+      if (batch[i].h2_session != NULL) ms_h2_session_free(batch[i].h2_session);
       msstd_net_connection_close(batch[i].net_conn);
       msrt_obj_drop(batch[i].net_conn);
     }
@@ -334,7 +328,7 @@ static void conn_task(void *arg) {
     c->hijacked = NULL;
   }
   if (close_untaken(c)) msrt_obj_drop(c->net_conn);
-  if (c->h2_session != NULL) c->worker->shared->h2_drop(c->h2_session);
+  if (c->h2_session != NULL) ms_h2_session_free(c->h2_session);
   ServeWorker *w = c->worker;
   if (c->prev != NULL)
     c->prev->next = c->next;
@@ -437,7 +431,7 @@ static void accepted_drop(MsObj *o) {
 }
 
 uint8_t msstd_serve_rt_new(const MsObj *l, int64_t mr, int64_t mb, int64_t mres, int64_t mh, int64_t to, int64_t gr,
-                           void *tls_ctx, MsObj *h, void (*ce)(void *), void (*hd)(void *), MsObj **out, MsErr *err) {
+                           void *tls_ctx, MsObj *h, void (*ce)(void *), MsObj **out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
   ServeRtShared *sh = ms_alloc_zeroed(sizeof *sh);
   atomic_init(&sh->refs, 1);
@@ -451,7 +445,6 @@ uint8_t msstd_serve_rt_new(const MsObj *l, int64_t mr, int64_t mb, int64_t mres,
   sh->tls_ctx = ms_net_tls_ctx_retain((MsNetTlsCtx *)tls_ctx);
   sh->handler = h;
   sh->conn_entry = ce;
-  sh->h2_drop = hd;
   ServeServing *sv = ms_alloc_zeroed(sizeof *sv);
   sv->header.drop = serving_drop;
   sv->shared = sh;
@@ -732,10 +725,9 @@ void *ms_serve_rt_conn_take_h2(void *p) {
   c->h2_session = NULL;
   return s;
 }
-void ms_serve_rt_conn_set_h2_state(void *p, void *session, void *ng_session, uint64_t wtok) {
+void ms_serve_rt_conn_set_h2_state(void *p, H2Session *session, uint64_t wtok) {
   ServeRtConn *c = p;
   c->h2_session = session;
-  c->h2_ng = ng_session;
   c->h2_writer_token = wtok;
   atomic_store(&c->h2_handed, false);
 }
@@ -746,32 +738,6 @@ int32_t ms_serve_rt_token_park_at(uint64_t token, int64_t deadline_ns) {
   const uint32_t r = ms_token_park_at(token, deadline_ns < 0 ? MS_NO_DEADLINE : deadline_ns);
   if ((r & MS_WAIT_CANCELLED) != 0) return 2;
   return (r & MS_WAIT_TIMEOUT) != 0 ? 1 : 0;
-}
-static atomic_uintptr_t g_h2_on_header, g_h2_read_cb;
-static int trampoline_on_header(nghttp2_session *s, const nghttp2_frame *f, const uint8_t *n, size_t nl,
-                                const uint8_t *v, size_t vl, uint8_t fl, void *user) {
-  (void)s;
-  (void)fl;
-  if (f->hd.type != NGHTTP2_HEADERS || f->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
-  MsH2OnHeaderFn fn = (MsH2OnHeaderFn)(uintptr_t)atomic_load_explicit(&g_h2_on_header, memory_order_acquire);
-  return fn != NULL ? (int)fn(user, f->hd.stream_id, n, nl, v, vl) : 0;
-}
-static ssize_t trampoline_read_cb(nghttp2_session *s, int32_t sid, uint8_t *buf, size_t len, uint32_t *df,
-                                  nghttp2_data_source *src, void *user) {
-  (void)s;
-  MsH2ReadFn fn = (MsH2ReadFn)(uintptr_t)atomic_load_explicit(&g_h2_read_cb, memory_order_acquire);
-  return fn != NULL ? (ssize_t)fn(user, sid, buf, len, df, src->ptr) : NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
-}
-void ms_serve_h2_set_on_header(void *cbs, MsH2OnHeaderFn fn) {
-  atomic_store_explicit(&g_h2_on_header, (uintptr_t)fn, memory_order_release);
-  nghttp2_session_callbacks_set_on_header_callback((nghttp2_session_callbacks *)cbs, trampoline_on_header);
-}
-int32_t ms_serve_h2_submit_response(void *ng, int32_t sid, const void *nva, size_t nvlen, void *src, MsH2ReadFn fn) {
-  if (src == NULL)
-    return (int32_t)nghttp2_submit_response2((nghttp2_session *)ng, sid, (const nghttp2_nv *)nva, nvlen, NULL);
-  atomic_store_explicit(&g_h2_read_cb, (uintptr_t)fn, memory_order_release);
-  nghttp2_data_provider2 prd = {.source.ptr = src, .read_callback = trampoline_read_cb};
-  return (int32_t)nghttp2_submit_response2((nghttp2_session *)ng, sid, (const nghttp2_nv *)nva, nvlen, &prd);
 }
 /* The per-connection values a request keeps between calls: bytes cells 0..4, string cells 5..7 and header cells
  * 8..9 (SLOT_* in http/serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. A header

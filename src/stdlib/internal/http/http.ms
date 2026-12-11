@@ -1,11 +1,11 @@
 import (
 	Bytes from "@std/bytes.ms",
-	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
+	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
 
 	MsBuf from "@std/internal/abi.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
-	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
+	H2Session from "@std/internal/http/h2_ffi.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 	TlsCtx from "@std/internal/tls/openssl.ms",
 )
@@ -104,8 +104,7 @@ export extern fn msstd_serve_rt_new(
 	grace_ns Int,
 	tls_ctx Ptr[TlsCtx]?,
 	move handler fn(Int) Int,
-	conn_entry CFn[fn(Ptr[ServeConn]) Void],
-	h2_drop CFn[fn(Ptr[NgH2State]) Void]
+	conn_entry CFn[fn(Ptr[ServeConn]) Void]
 ) NativeServing!
 
 export extern fn msstd_serve_rt_spec(serving NativeServing) NativeWorkerSpec
@@ -220,12 +219,17 @@ export extern fn msrt_serve_slot_swap[T](
 
 export extern fn msstd_serve_copy_str(src ConstPtr[UInt8], len UInt) String
 
-export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[NgH2State]?
+export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[H2Session]?
 
 export extern fn ms_serve_rt_conn_set_h2_state(
-	conn Ptr[ServeConn], session Ptr[NgH2State]?, ng_session Ptr[NgSession]?,
-	writer_token UInt64
+	conn Ptr[ServeConn], session Ptr[H2Session]?, writer_token UInt64
 ) Void
+
+// Writes the session's next output to the connection: 1 wrote, 0 nothing to send, -1
+// the session failed, -2 the write failed.
+export extern fn ms_h2_send_pending(
+	session Ptr[H2Session], conn Ptr[ServeConn], deadline_ns Int
+) Int
 
 export extern fn ms_serve_rt_spawn[T](
 	entry CFn[fn(Ptr[T]) Void],
@@ -248,15 +252,6 @@ export extern fn ms_token_free(id UInt64) CInt
 export extern fn msrt_shield_enter() Void
 
 export extern fn msrt_shield_exit() Void
-
-export extern fn ms_serve_h2_set_on_header(
-	callbacks Ptr[NgSessionCallbacks],
-	cb CFn[
-		fn(
-			Ptr[NgH2State], Int32, ConstPtr[UInt8], CSize, ConstPtr[UInt8], CSize
-		) CInt
-	],
-) Void
 
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int

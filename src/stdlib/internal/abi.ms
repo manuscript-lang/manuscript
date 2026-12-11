@@ -61,3 +61,11 @@ export type MsRegexFailure {
 	code, offset Int
 	message String
 }
+
+export type MsH2Event {
+	kind, stream_id, end_stream, oversized, error_code Int
+}
+
+export type MsH2Field {
+	name, value Bytes
+}

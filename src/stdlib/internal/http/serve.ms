@@ -5,7 +5,6 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration from "@std/time.ms",
 
-	h2_drop_cb from "@std/internal/http/h2.ms",
 	NativeServing,
 	ServeConn,
 	ms_serve_rt_conn_get,
@@ -104,7 +103,6 @@ export fn http_serving_new(
 		listener, config.max_requests or NO_LIMIT, config.max_body_bytes or NO_LIMIT,
 		config.max_response_bytes or NO_LIMIT,
 		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
-		duration_ns(config.grace, 0), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb),
-		c_fn(h2_drop_cb)
+		duration_ns(config.grace, 0), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb)
 	)
 }
