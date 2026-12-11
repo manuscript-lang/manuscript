@@ -90,7 +90,7 @@ export fn fs_replace_atomically(link &String, data &Bytes) Void! {
 				if existing.is_ok() { mode } else { null }
 			)
 		}
-		if opened.err().kind != "EEXIST" { return error(opened.err().clone()) }
+		if opened.err().kind != "EEXIST" { return error(opened.into_err()) }
 	}
 
 	return error(already_exists())

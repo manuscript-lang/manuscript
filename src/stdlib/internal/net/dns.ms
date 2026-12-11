@@ -77,8 +77,8 @@ fn move DnsTcpGuard.close() Void! {
 	msstd_net_handle_close(self.conn)
 }
 
-fn io_error(msg &String) Error {
-	return Error(msg.clone(), kind: "EIO")
+fn io_error(msg String) Error {
+	return Error(msg, kind: "EIO")
 }
 
 fn remaining_ns(deadline UInt) Int {
@@ -255,7 +255,7 @@ fn ask_servers(
 			continue
 		}
 
-		last_err = ans_res.err().clone()
+		last_err = ans_res.into_err()
 		if stops_asking(last_err) { break }
 	}
 

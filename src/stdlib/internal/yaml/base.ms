@@ -159,10 +159,10 @@ export fn yaml_invalid(line UInt, column Int, reason &String) Error {
 }
 
 // An error for syntax this configuration parser does not support.
-export fn yaml_unsupported(line UInt, reason &String) Error {
+export fn yaml_unsupported(line UInt, reason String) Error {
 	return Error(
 		f"YAML {line}: {reason}", kind: "ENOTSUP",
-		details: {"line": line.to_string(), "reason": reason.clone()}
+		details: {"line": line.to_string(), "reason": reason}
 	)
 }
 

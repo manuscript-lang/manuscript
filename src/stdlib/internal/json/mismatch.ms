@@ -29,11 +29,11 @@ export fn kind_word(k Int) String {
 	return "value"
 }
 
-export fn mismatch(var d &JsonDoc, id UInt, code Int, txt &String) Bool {
+export fn mismatch(var d &JsonDoc, id UInt, code Int, txt String) Bool {
 	d.has_err = true
 	d.err_node = id
 	d.err_code = code
-	d.err_text = txt.clone()
+	d.err_text = txt
 	return false
 }
 

@@ -204,7 +204,7 @@ fn var DecompressingSource.inflate(chunk &Bytes) Bytes! {
 	res := self.decoder.push(chunk)
 
 	if res.is_error() {
-		err := self.fail(res.err().clone())
+		err := self.fail(res.into_err())
 		self.retire()
 		return error(err)
 	}
@@ -219,7 +219,7 @@ fn var DecompressingSource.finish() Bytes! {
 
 	res := self.decoder.end()
 	self.retire()
-	if res.is_error() { return error(self.fail(res.err().clone())) }
+	if res.is_error() { return error(self.fail(res.into_err())) }
 
 	return ok(res.get_or(Bytes([])))
 }

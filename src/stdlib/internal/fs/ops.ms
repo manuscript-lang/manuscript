@@ -107,7 +107,7 @@ fn kind_of_mode(mode UInt) FileKind {
 	return FileKind.File
 }
 
-export fn fs_build_file_info(name &String, raw &NativeStat) FileInfo {
+export fn fs_build_file_info(name String, raw &NativeStat) FileInfo {
 	modified := split_time(raw.m_sec, raw.m_ns)
 	accessed := split_time(raw.a_sec, raw.a_ns)
 	changed := split_time(raw.c_sec, raw.c_ns)
@@ -129,8 +129,8 @@ export fn fs_build_file_info(name &String, raw &NativeStat) FileInfo {
 		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
 	}
 	return FileInfo(
-		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
-		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
+		name: name, size: raw.size, kind: kind_of_mode(raw.mode), modified: modified,
+		accessed: accessed, changed: changed, mode: raw.mode,
 		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
 		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
 		links: raw.links, uid: raw.uid, gid: raw.gid,
@@ -316,7 +316,7 @@ fn check_removal_target(joined, canon_cwd &Bytes) Void! {
 	}
 
 	kind := target_res.err().kind.clone() or ""
-	if kind != "ENOENT" { return error(target_res.err().clone()) }
+	if kind != "ENOENT" { return error(target_res.into_err()) }
 }
 
 fn removal_target(given &Bytes) Bytes! {
@@ -376,7 +376,7 @@ fn remove_tree(path &Bytes) Void! {
 		kind := st.err().kind.clone() or ""
 		if kind == "ENOENT" { return ok() }
 
-		return error(st.err().clone())
+		return error(st.into_err())
 	}
 
 	if st.get().mode / 4096 == 4 { return remove_tree_at(path, 0) }

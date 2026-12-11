@@ -436,13 +436,13 @@ fn saturating_local(seconds, offset Int) Int {
 	return seconds + offset
 }
 
-export fn time_timestamp_calendar(value &Timestamp, offset Int, zone &String) Date {
+export fn time_timestamp_calendar(value &Timestamp, offset Int, zone String) Date {
 	local := saturating_local(value.seconds, offset)
 	c := civil_of(local, value.nanos)
 	return Date(
 		year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute,
 		second: c.second, nanosecond: c.nanosecond, weekday: c.weekday,
-		day_of_year: c.day_of_year, offset_seconds: offset, zone: zone.clone()
+		day_of_year: c.day_of_year, offset_seconds: offset, zone: zone
 	)
 }
 

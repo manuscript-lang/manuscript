@@ -553,7 +553,7 @@ fn parse_x509_der(der &Bytes) Ptr[Void]? {
 	return cert
 }
 
-fn describe_der(der &Bytes) CertificateInfo? {
+fn describe_der(der Bytes) CertificateInfo? {
 	cert := parse_x509_der(der)
 	if cert == null { return null }
 
@@ -572,7 +572,7 @@ fn describe_der(der &Bytes) CertificateInfo? {
 	return CertificateInfo(
 		subject: subject, issuer: issuer, dns_names: dns_names,
 		not_before: Timestamp(seconds: from, nanos: 0),
-		not_after: Timestamp(seconds: to, nanos: 0), der: der.clone()
+		not_after: Timestamp(seconds: to, nanos: 0), der: der
 	)
 }
 

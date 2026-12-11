@@ -262,7 +262,7 @@ fn no_result(id Int) Error {
 // Stores how the work ended (its result or error) in the promise `id`.
 export fn complete[U](id Int, result U!) Void {
 	if result.is_error() {
-		msrt_promise_put(id, result.err().clone(), 1)
+		msrt_promise_put(id, result.into_err(), 1)
 		return
 	}
 
@@ -336,7 +336,7 @@ fn first_failure[T](
 
 		if not taken[at] and at != head {
 			result := pending[at].wait()
-			if result.is_error() { return result.err().clone() }
+			if result.is_error() { return result.into_err() }
 		}
 	}
 

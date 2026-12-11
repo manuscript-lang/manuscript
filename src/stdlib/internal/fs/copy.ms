@@ -207,7 +207,7 @@ fn var Copier.try_clone(
 
 	if require {
 		void msstd_io_close(input)
-		return error(cl_res.err().clone())
+		return error(cl_res.into_err())
 	}
 
 	return ok(false)

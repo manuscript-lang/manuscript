@@ -671,7 +671,7 @@ fn var Through[A, B].next() B?! {
 		// item.
 		if wrote.is_error() {
 			self.out = []
-			return error(wrote.err().clone())
+			return error(wrote.into_err())
 		}
 
 		if self.out.length() > 1 { self.out.reverse() }
