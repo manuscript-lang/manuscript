@@ -6,8 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	trim_ows from "@std/internal/http/client_util.ms",
-	header_eq_ci from "@std/internal/http/headers.ms",
+	header_eq_ci, trim_ows from "@std/internal/http/headers.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 

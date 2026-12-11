@@ -2,7 +2,7 @@
 // Parses JSON text into a flat node table (`JsonDoc`) and reports syntax errors.
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
 	KIND_ARRAY,
@@ -56,7 +56,6 @@ export type JsonDoc {
 
 // Returned by `scan_value` when it opened a non-empty container.
 SCAN_OPENED := -1
-HEX_UPPER := "0123456789ABCDEF"
 
 export fn empty_doc() JsonDoc {
 	return JsonDoc(
@@ -326,14 +325,8 @@ fn scan_doc(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
 	}
 }
 
-fn hex4_upper(cp UInt) String {
-	digits := HEX_UPPER.view_bytes()
-	var out = BytesBuilder()
-	out.append(digits.get((cp >> 12) & 15))
-	out.append(digits.get((cp >> 8) & 15))
-	out.append(digits.get((cp >> 4) & 15))
-	out.append(digits.get(cp & 15))
-	return out.drain().decode_utf8() or "0000"
+fn hex4_upper(cp Int) String {
+	return cp.to_hex().upper().pad_start(4, "0")
 }
 
 fn is_continuation(raw &Bytes, i UInt) Bool {
@@ -385,7 +378,7 @@ fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 
 	cp := text.scalar_at(at)
 	if cp < 0x20 or (cp >= 0x7F and cp <= 0x9F) {
-		return f"{pos}: unexpected character U+{hex4_upper(cp.to_uint64() or 0)}"
+		return f"{pos}: unexpected character U+{hex4_upper(cp)}"
 	}
 
 	ch := text.slice(at, at + utf8_width(cp))

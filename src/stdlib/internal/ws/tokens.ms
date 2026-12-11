@@ -9,7 +9,9 @@ import (
 
 	header_eq_ci,
 	header_eq_ci_range,
-	header_token_byte from "@std/internal/http/headers.ms",
+	header_token_byte,
+	ows_skip,
+	trim_ows from "@std/internal/http/headers.ms",
 	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
@@ -60,15 +62,6 @@ export fn valid_challenge_key(text &Bytes) Bool {
 	return true
 }
 
-export fn skip_space_at(s &Bytes, start UInt) UInt {
-	var i UInt = start
-	n := s.length()
-	while i < n and (s.get(i).to_int() == 32 or s.get(i).to_int() == 9) {
-		i += 1
-	}
-	return i
-}
-
 fn next_token_end(s &Bytes, start UInt) UInt {
 	var i UInt = start
 	n := s.length()
@@ -107,9 +100,9 @@ fn line_has_token(line, value &Bytes) Bool {
 	var pos UInt = 0
 
 	while true {
-		tstart := skip_space_at(line, pos)
+		tstart := ows_skip(line, pos, line.length())
 		tend := next_token_end(line, tstart)
-		pos = skip_space_at(line, tend)
+		pos = ows_skip(line, tend, line.length())
 		if tend == tstart or (pos < n and line.get(pos).to_int() != 44) {
 			return false
 		}
@@ -149,11 +142,11 @@ fn bad_params() ExtensionParams {
 
 // The end of the parameter whose name ends at `kend`, past its value if it has one.
 fn param_end(line &Bytes, kend UInt) UInt {
-	after := skip_space_at(line, kend)
+	after := ows_skip(line, kend, line.length())
 	if after >= line.length() or line.get(after).to_int() != 61 { return after }
 
-	vstart := skip_space_at(line, after + 1)
-	return skip_space_at(line, skip_token_or_quoted(line, vstart))
+	vstart := ows_skip(line, after + 1, line.length())
+	return ows_skip(line, skip_token_or_quoted(line, vstart), line.length())
 }
 
 fn param_terminated(line &Bytes, after UInt) Bool {
@@ -170,7 +163,7 @@ fn scan_params(line &Bytes, start UInt) ExtensionParams {
 	var cli = false
 
 	while pos < line.length() and line.get(pos).to_int() == 59 {
-		kstart := skip_space_at(line, pos + 1)
+		kstart := ows_skip(line, pos + 1, line.length())
 		kend := next_token_end(line, kstart)
 		if kend == kstart { return bad_params() }
 
@@ -192,11 +185,11 @@ fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
 	var pos UInt = 0
 
 	while true {
-		nstart := skip_space_at(line, pos)
+		nstart := ows_skip(line, pos, line.length())
 		nend := next_token_end(line, nstart)
 		if nend == nstart { return out }
 
-		params := scan_params(line, skip_space_at(line, nend))
+		params := scan_params(line, ows_skip(line, nend, line.length()))
 		if not params.ok { return out }
 
 		pos = params.end
@@ -229,21 +222,6 @@ export fn find_deflate(fields &HttpHeaders) DeflateOffer {
 		offer = find_deflate_in_line(line, offer)
 	}
 	return offer
-}
-
-export fn trim_ows(s &Bytes) Bytes {
-	n := s.length()
-	start := skip_space_at(s, 0)
-	var stop UInt = n
-	while (
-		stop > start
-		and (s.get(stop - 1).to_int() == 32 or s.get(stop - 1).to_int() == 9)
-	) {
-		stop -= 1
-	}
-	if stop <= start { return Bytes([]) }
-
-	return s.view(start, stop).clone()
 }
 
 // Whether the comma-separated `line` lists `want` as one of its items.
