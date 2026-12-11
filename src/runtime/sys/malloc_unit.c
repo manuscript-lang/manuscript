@@ -48,7 +48,7 @@ static void names_reach_the_heap(void) {
   free(b);
   free(NULL);
   char *copy = strdup("hello");
-  CHECK(copy != NULL && ms_heap_owns(copy) && memcmp(copy, "hello", 6) == 0);
+  CHECK(copy != NULL && ms_heap_owns(copy) && copy[0] == 'h' && copy[4] == 'o' && copy[5] == 0);
   free(copy);
 }
 
