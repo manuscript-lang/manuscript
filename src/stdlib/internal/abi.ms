@@ -61,3 +61,17 @@ export type MsRegexFailure {
 	code, offset Int
 	message String
 }
+
+// The zlib shim (runtime/std/zlib.c): an encoder and a decoder are opaque handles, and a
+// format and a flush mode are plain integers (`MsZlibFormat`, `MsZlibFlush` in abi/abi.h).
+export extern type ZlibEncoder
+
+export extern type ZlibDecoder
+
+export ZLIB_GZIP := 0
+export ZLIB_ZLIB := 1
+export ZLIB_DEFLATE := 2
+
+export ZLIB_PUSH := 0
+export ZLIB_SYNC := 1
+export ZLIB_FINISH := 2

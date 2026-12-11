@@ -5,6 +5,9 @@ import (
 	Bytes, BytesBuilder, join from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
+	ZLIB_DEFLATE,
+	ZLIB_GZIP,
+	ZLIB_ZLIB from "@std/internal/abi.ms",
 	archive_pack, archive_unpack from "@std/internal/archive/archive.ms",
 	ZlibDecoder,
 	ZlibEncoder,
@@ -84,9 +87,9 @@ export enum CompressionFormat {
 
 fn compression_format_code(format CompressionFormat) Int {
 	match format {
-		Gzip => return 0
-		Zlib => return 1
-		Deflate => return 2
+		Gzip => return ZLIB_GZIP
+		Zlib => return ZLIB_ZLIB
+		Deflate => return ZLIB_DEFLATE
 	}
 }
 

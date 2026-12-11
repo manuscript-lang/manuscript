@@ -92,4 +92,15 @@ _Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure,
                    sizeof(MsRegexFailure) == 32,
                "MsRegexFailure layout");
 
+/* The zlib shim (runtime/std/zlib.c). An encoder and a decoder are opaque handles: `extern type ZlibEncoder` and
+ * `ZlibDecoder` in stdlib/internal/abi.ms, each an MsObj the shim allocates and drops. Formats and flush modes cross
+ * as plain integers with these values, which abi.ms repeats as ZLIB_*. */
+typedef MsObj MsZlibEncoder;
+typedef MsObj MsZlibDecoder;
+
+typedef enum MsZlibFormat { MS_ZLIB_GZIP = 0, MS_ZLIB_ZLIB = 1, MS_ZLIB_DEFLATE = 2 } MsZlibFormat;
+
+/* PUSH keeps the stream open, SYNC flushes to a byte boundary, FINISH ends the stream. */
+typedef enum MsZlibFlush { MS_ZLIB_PUSH = 0, MS_ZLIB_SYNC = 1, MS_ZLIB_FINISH = 2 } MsZlibFlush;
+
 #endif
