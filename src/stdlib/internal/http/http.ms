@@ -1,5 +1,5 @@
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	text_from_c from "@std/internal/c/text.ms",
@@ -190,8 +190,6 @@ export extern fn ms_serve_slots_free(slots Ptr[Void]?) Void
 // Swaps `val` with the value in cell `idx` of `slots` (SLOT_* in http/serve_types.ms),
 // whose cell holds a value of `val`'s type.
 export extern fn msrt_serve_slot_swap[T](slots Ptr[Void], idx Int, var val &T) Void
-
-export extern fn msstd_serve_copy_bb(src Ptr[Void], len UInt) BytesBuilder
 
 export extern fn msstd_serve_copy_str(src Ptr[Void], len UInt) String
 

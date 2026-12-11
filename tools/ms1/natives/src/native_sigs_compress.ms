@@ -231,10 +231,6 @@ export fn native_sigs_compress() List[NativeSig] {
 			"filesystem", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msstd_fs_canonicalize", [NS_STR_IN, NS_STR_MUT, NS_ERR_SLOT], true, "",
-			"filesystem", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msstd_fs_chmod", [NS_STR_IN, NS_VALUE, NS_VALUE, NS_ERR_SLOT], true, "",
 			"filesystem", "", false, false, false, "", ""
 		),

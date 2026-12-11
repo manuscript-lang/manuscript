@@ -134,10 +134,6 @@ export fn native_sigs_fs() List[NativeSig] {
 			"filesystem", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msstd_fs_read_link", [NS_STR_IN, NS_STR_MUT, NS_ERR_SLOT], true, "",
-			"filesystem", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msstd_fs_release", [], false, "", "", "", false, false, false, "", ""
 		),
 		NativeSig(
