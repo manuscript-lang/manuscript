@@ -47,11 +47,22 @@ ms_library(ms_values runtime/core
     list.c map.c string.c string_text.c ${ucd_c}
   LINK ms_base)
 
+# The C library's allocator on the runtime heap: a program has one allocator (runtime/sys/malloc_override.c).
+# Symbols on Linux and Windows, a registered zone on macOS (design/proposals/one-allocator.md).
+set(ms_malloc_lib "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+  ms_library(ms_malloc runtime/sys SOURCES malloc_override.c LINK ms_base)
+  set(ms_malloc_lib ms_malloc)
+elseif(APPLE)
+  ms_library(ms_malloc runtime/sys SOURCES malloc_zone_macos.c LINK ms_base)
+  set(ms_malloc_lib ms_malloc)
+endif()
+
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
 ms_library(ms_entry runtime/entry
   SOURCES
     start.c
-  LINK ms_abi ms_base ms_sys ms_io ms_core uv)
+  LINK ms_abi ms_base ms_sys ms_io ms_core ms_malloc uv)
 
 
 # Natives of the standard library modules, built on base and the vendored libraries.
@@ -123,17 +134,6 @@ add_test(NAME std_shape COMMAND shape_unit)
 # The public suffix list is in the binary and libcurl uses it (cookies for `co.uk` are refused).
 ms_executable(http_psl_unit runtime/std SOURCES http_psl_unit.c LINK curl psl_static zlib nghttp2 openssl_ssl openssl_crypto)
 add_test(NAME std_psl COMMAND http_psl_unit)
-
-# The C library's allocator on the runtime heap: a program has one allocator (runtime/sys/malloc_override.c).
-# Symbols on Linux and Windows, a registered zone on macOS (design/proposals/one-allocator.md).
-set(ms_malloc_lib "")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
-  ms_library(ms_malloc runtime/sys SOURCES malloc_override.c LINK ms_base)
-  set(ms_malloc_lib ms_malloc)
-elseif(APPLE)
-  ms_library(ms_malloc runtime/sys SOURCES malloc_zone_macos.c LINK ms_base)
-  set(ms_malloc_lib ms_malloc)
-endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32)
   ms_executable(malloc_unit runtime/sys SOURCES malloc_unit.c LINK ms_malloc ms_base)

@@ -17,6 +17,7 @@
 
 #include "base/heap.h"
 #include "base/heap_os.h"
+#include "runtime/sys/malloc.h"
 
 /* A block the heap did not make (made before this runtime started, by the dynamic loader's own allocator) goes back to
  * the allocator that made it, found by name, so freeing it is correct and never touches the heap's pages. */
@@ -89,9 +90,9 @@ void free(void *block) {
 #ifndef _WIN32
 /* The heap's locks must not be held by a thread that does not exist in the child (see ms_heap_lock_all). */
 #include <pthread.h>
-__attribute__((constructor)) static void heap_fork_handlers(void) {
-  pthread_atfork(ms_heap_lock_all, ms_heap_unlock_all, ms_heap_unlock_all);
-}
+void ms_malloc_install(void) { pthread_atfork(ms_heap_lock_all, ms_heap_unlock_all, ms_heap_unlock_all); }
+#else
+void ms_malloc_install(void) {} /* the names are the whole override, and Windows has no fork */
 #endif
 
 static size_t usable_of(const void *block) { return block != NULL && ms_heap_owns(block) ? ms_heap_usable(block) : 0; }

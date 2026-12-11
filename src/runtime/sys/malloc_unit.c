@@ -18,6 +18,7 @@
 #endif
 
 #include "base/heap_os.h"
+#include "runtime/sys/malloc.h"
 
 static _Atomic int failures;
 
@@ -93,15 +94,7 @@ static void resizes_keep_contents(void) {
 
 #ifdef _WIN32
 static void alignments(void) {
-  for (size_t alignment = 16; alignment <= 4096; alignment <<= 1) {
-    for (size_t size = 1; size < 70000; size = size * 3 + 1) {
-      void *block = _aligned_malloc(size, alignment);
-      CHECK(block != NULL && ((uintptr_t)block & (alignment - 1)) == 0);
-      memset(block, 0xAB, size);
-      _aligned_free(block);
-    }
-  }
-}
+} /* _aligned_malloc is dllimport in the CRT headers; a reference would pull the DLL's own */
 #else
 static void alignments(void) {
   for (size_t alignment = 16; alignment <= 4096; alignment <<= 1) {
@@ -204,6 +197,7 @@ static void foreign_pointers_are_not_ours(void) {
 }
 
 int main(void) {
+  ms_malloc_install();
   names_reach_the_heap();
   sizes_and_limits();
   resizes_keep_contents();

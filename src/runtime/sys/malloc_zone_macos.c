@@ -11,6 +11,7 @@
 
 #include "base/heap.h"
 #include "base/heap_os.h"
+#include "runtime/sys/malloc.h"
 
 #define MS_MAX_ALIGN 4096u
 
@@ -142,12 +143,12 @@ static malloc_zone_t zone = {
     .claimed_address = zone_claimed_address,
 };
 
-/* Registered before main. `malloc` takes the first zone in the process's list, and the system keeps more than one
+/* Registered first thing at start (a static library member nothing references would never run a constructor). `malloc` takes the first zone in the process's list, and the system keeps more than one
  * (the default zone and a purgeable one), so every zone but ours is moved behind it: unregistered and registered again
  * goes to the end. Free and realloc still reach those zones for the blocks they made. */
 enum { MAX_ZONES = 32 };
 
-__attribute__((constructor)) static void ms_register_malloc_zone(void) {
+void ms_malloc_install(void) {
   malloc_zone_t *purgeable = malloc_default_purgeable_zone(); /* made now so it is in the list below */
   (void)purgeable;
   malloc_zone_register(&zone);
