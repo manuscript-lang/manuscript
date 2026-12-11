@@ -387,7 +387,8 @@ uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t h
     *out = &w->header;
   return ms_fail_finish_at(&fail, root, err);
 }
-uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsErr *err) {
+uint8_t ms_fs_watch_next(MsObj *handle, MsFsEvent *out, MsErr *err) {
+  *out = (MsFsEvent){0};
   MsFsWatcher *w = (MsFsWatcher *)handle;
   MsFail fail = ms_fail_new();
   for (;;) {
@@ -417,10 +418,12 @@ uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsErr *err) {
       w->head = (w->head + 1) % w->capacity;
       w->count--;
       uv_mutex_unlock(&w->lock);
-      const MsFsEvent item = {
-          .path = ev.path,
-          .kind = ms_string_from_span(ms_span_of_text(ev.rescan ? "rescan" : (ev.rename ? "rename" : "change")))};
-      ms_list_push(out, sizeof item, &item);
+      const MsSpan path = ms_string_span(&ev.path);
+      uint8_t *copy = path.len > 0 ? ms_alloc(path.len) : NULL;
+      if (path.len > 0) memcpy(copy, path.ptr, path.len);
+      *out = (MsFsEvent){
+          .path = copy, .path_len = path.len, .path_cap = path.len, .kind = ev.rescan ? 2 : (ev.rename ? 1 : 0)};
+      ms_string_release(&ev.path);
       ms_fail_free(&fail);
       ms_err_set(err, ms_string_empty());
       return MS_STATUS_OK;

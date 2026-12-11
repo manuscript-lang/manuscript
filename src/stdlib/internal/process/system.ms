@@ -11,7 +11,6 @@ import (
 	Ptr,
 	c_memory,
 	pointer_to from "@std/c.ms",
-	IpFamily from "@std/net/ip.ms",
 	CpuInfo,
 	MemoryUsage,
 	NetworkInterface,
@@ -19,7 +18,6 @@ import (
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	bytes_from_c from "@std/internal/c/text.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 
@@ -42,17 +40,7 @@ extern fn uv_free_cpu_info(infos Ptr[UvCpuInfo], count CInt) Void
 
 extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
-extern type NativeIfaces
-
-extern fn ms_ifaces_open() NativeIfaces!
-
-extern fn ms_ifaces_count(h NativeIfaces) UInt
-
-extern fn ms_ifaces_text(
-	h NativeIfaces, index, kind UInt, dst Ptr[UInt8], cap UInt
-) UInt
-
-extern fn ms_ifaces_field(h NativeIfaces, index, kind UInt) Int
+extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
 
 extern fn uv_err_name(err CInt) ConstPtr[CChar]
 
@@ -119,43 +107,7 @@ export type UserRow {
 
 export extern fn msstd_system_user_info() UserRow!
 
-extern type NativeCpus
-
-extern fn ms_cpus_open() NativeCpus!
-
-extern fn ms_cpus_count(h NativeCpus) UInt
-
-extern fn ms_cpus_model(h NativeCpus, index UInt, dst Ptr[UInt8], cap UInt) UInt
-
-extern fn ms_cpus_field(h NativeCpus, index, field UInt) Int
-
-// The host's logical CPUs, one `CpuInfo` each.
-export fn msstd_system_cpus() List[CpuInfo]! {
-	h := ms_cpus_open()?
-	var out = List[CpuInfo]()
-	var i UInt = 0
-	count := ms_cpus_count(h)
-
-	while i < count {
-		index := i
-		model := bytes_from_c(
-			(buf) => ms_cpus_model(h, index, buf.pointer(), buf.length())
-		)
-		out.append(CpuInfo(
-			model: decode_utf8_or_enotsup(model)?, speed_mhz: cpu_field(h, index, 0),
-			user: cpu_field(h, index, 1), nice: cpu_field(h, index, 2),
-			system: cpu_field(h, index, 3), idle: cpu_field(h, index, 4),
-			irq: cpu_field(h, index, 5)
-		))
-		i += 1
-	}
-
-	return ok(out)
-}
-
-fn cpu_field(h &NativeCpus, index, field UInt) UInt {
-	return ms_cpus_field(h, index, field).to_uint64() or 0
-}
+export extern fn msstd_system_cpus() List[CpuInfo]!
 
 export fn msstd_uv_is_err(rc CInt, name &String) Bool {
 	return (uv_err_name(rc).decode_utf8() or "") == name
@@ -213,41 +165,8 @@ export fn msstd_system_metrics() MetricsSnapshot! {
 	))
 }
 
-// The interface addresses in the host's order, one `NetworkInterface` per address.
-fn interface_rows() List[NetworkInterface]! {
-	h := ms_ifaces_open()?
-	var out = List[NetworkInterface]()
-	var i UInt = 0
-	count := ms_ifaces_count(h)
-
-	while i < count {
-		index := i
-		out.append(NetworkInterface(
-			name: iface_text(h, index, 0)?,
-			address: iface_text(h, index, 1)?,
-			netmask: iface_text(h, index, 2)?,
-			family: if ms_ifaces_field(
-				h, index, 0
-			) == 1 { IpFamily.IPv6 } else { IpFamily.IPv4 },
-			mac: iface_text(h, index, 3)?,
-			internal: ms_ifaces_field(h, index, 1) == 1,
-			scope_id: ms_ifaces_field(h, index, 2).to_uint64() or 0,
-		))
-		i += 1
-	}
-
-	return ok(out)
-}
-
-fn iface_text(h &NativeIfaces, index, kind UInt) String! {
-	raw := bytes_from_c(
-		(buf) => ms_ifaces_text(h, index, kind, buf.pointer(), buf.length())
-	)
-	return decode_utf8_or_enotsup(raw)
-}
-
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
-	var items = interface_rows()?
+	var items = msstd_system_network_interfaces_raw()?
 	var i UInt = 1
 
 	while i < items.length() {

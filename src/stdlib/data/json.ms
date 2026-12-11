@@ -71,7 +71,6 @@ fn user_name(doc JsonValue) String {
 `get_in` reads a chain of object members in one call and borrows the result: `doc.get_in(["user", "name"])`.
 */
 // A JSON document is Data, including its string-keyed object members.
-// ms: data
 export enum JsonValue {
 	// JSON null, represented without a payload value.
 	Null

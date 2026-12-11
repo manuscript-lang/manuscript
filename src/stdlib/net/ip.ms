@@ -60,7 +60,6 @@ fn IpFamily.to_string() String {
 }
 
 // A validated numeric IPv4/IPv6 address without a port or zone.
-// ms: data
 export extern type IpAddress
 
 // Returns canonical text; mapped IPv6 input is normalized to IPv4.
@@ -80,7 +79,6 @@ fn IpAddress.family() IpFamily {
 }
 
 // A validated, masked numeric CIDR range.
-// ms: data
 export extern type Cidr
 
 // Returns the canonical text of the masked range, such as `10.0.0.0/8`.

@@ -168,7 +168,7 @@ export type HirStruct {
 	is_iface Bool = false
 	// Stands for a type parameter that has no bound, so it has no operations.
 	unbounded Bool = false
-	// Listed as data in `src/abi/native_types.json`: a plain value that copies instead
+	// Marked `// ms: data` in the standard library: a plain value that copies instead
 	// of moving.
 	is_data Bool = false
 	// A runtime object the program holds as one word it passes to the runtime as is
@@ -204,7 +204,7 @@ export type HirEnum {
 	case_flat_offsets List[UInt32]
 	// The name of each payload field in `flat_field_types` order, for shape tables.
 	flat_field_names List[String] = []
-	// Listed as data in `src/abi/native_types.json`: copies instead of moving.
+	// Marked `// ms: data` in the standard library: copies instead of moving.
 	is_data, is_opaque Bool = false
 	// An instance of a generic enum names the declaration and the arguments it applies.
 	generic_base UInt32? = null

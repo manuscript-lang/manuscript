@@ -16,6 +16,7 @@
 #include "base/ostext.h"
 #include "base/path.h"
 #include "base/strbuild.h"
+#include "abi/rows.h"
 #include "base/string.h"
 #include "base/utf8.h"
 #include "runtime/core/isolate.h"
@@ -31,19 +32,18 @@ typedef struct MsFsStatRaw {
       b_sec, b_ns, created_present;
 } MsFsStatRaw;
 _Static_assert(sizeof(MsFsStatRaw) == 152, "NativeStat layout");
-typedef struct MsFsDirEntry {
-  MsBytes name;
-  int64_t kind;
-} MsFsDirEntry;
-_Static_assert(sizeof(MsFsDirEntry) == 32, "NativeDirEntry layout");
+
 typedef struct MsFsTimestamp {
   int64_t seconds, nanos;
 } MsFsTimestamp;
 typedef struct MsFsFilesystem {
   int64_t kind, block_size, blocks, blocks_free, blocks_available, files, files_free;
 } MsFsFilesystem;
+/* One watch event: the path text as a buffer Manuscript adopts, and the kind (0 change, 1 rename, 2 rescan). */
 typedef struct MsFsEvent {
-  MsString path, kind;
+  uint8_t *path;
+  uint64_t path_len, path_cap;
+  int64_t kind;
 } MsFsEvent;
 
 enum {
