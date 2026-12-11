@@ -27,8 +27,13 @@ static void url_drop(MsObj *o) {
   ms_free(h);
 }
 
+static MsObj *url_new(CURLU *url);
+
+static MsObj *url_clone(MsObj *o) { return url_new(curl_url_dup(((UrlHandle *)o)->url)); }
+
 static MsObj *url_new(CURLU *url) {
   UrlHandle *h = ms_alloc_zeroed(sizeof *h);
+  h->header.clone = url_clone;
   h->header.drop = url_drop;
   h->url = url;
   return &h->header;
@@ -67,9 +72,9 @@ static MsObj *http_handle(CURLU *url) {
   return NULL;
 }
 
-/* Sets the whole URL of `url` from `text` (a NUL-free span) with `flags`; false on a malformed or empty text. */
+/* Sets the whole URL of `url` from `text` with `flags`; false on a NUL byte or a malformed text. */
 static bool set_text(CURLU *url, MsSpan text, unsigned flags) {
-  if (text.len == 0 || ms_span_has_byte(text, 0)) return false;
+  if (ms_span_has_byte(text, 0)) return false;
   char *copy = ms_alloc(text.len + 1);
   memcpy(copy, text.ptr, text.len);
   copy[text.len] = '\0';
@@ -86,7 +91,10 @@ static uint8_t finish(MsObj *handle, MsObj **out, MsErr *err) {
 
 uint8_t ms_url_parse(const MsString *text, MsObj **out, MsErr *err) {
   CURLU *url = curl_url();
-  if (url == NULL) return finish(NULL, out, err);
+  if (url == NULL || ms_string_span(text).len == 0) {
+    curl_url_cleanup(url);
+    return finish(NULL, out, err);
+  }
   if (!set_text(url, ms_string_span(text), CURLU_PATH_AS_IS)) {
     curl_url_cleanup(url);
     return finish(NULL, out, err);
