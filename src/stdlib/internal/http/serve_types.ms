@@ -60,8 +60,10 @@ export SLOT_QUERY := 7
 export SLOT_REQ_HDRS := 8
 export SLOT_STAGED_HDRS := 9
 
+// ms: allow MSL143 calloc returns memory with no C type
 export extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 export extern fn free(ptr Ptr[Void]?) Void
 
 export extern type H2Stream {

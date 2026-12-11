@@ -47,7 +47,7 @@ import (
 DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS := 5000000000
 
-extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
+extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 fn to_csize(v Int) CSize {
 	return (if v > 0 { v } else { 0 }).to_uint64() or 0

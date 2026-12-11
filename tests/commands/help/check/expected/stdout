@@ -25,8 +25,9 @@ ms check --only types <file.ms|directory|ms.toml>... [--json [--with-text [--eac
   --std        Check every bundled standard-library body, not only those the program reaches
   --fix        Apply machine-applicable fixes (the `fix` field of --json diagnostics) in place, then report what remains
 
-ms check --only lint <file.ms|directory|ms.toml>... [--json] [--fix] [--deny-warnings] [--syntax]
+ms check --only lint <file.ms|directory|ms.toml>... [--json] [--fix] [--deny-warnings] [--syntax] [--std]
   Check source hygiene and semantic lint rules in independent inputs and their imports.
+  --std        Also lint every bundled standard-library module (it is checked in full first)
   A project lints all its source modules and test files, imported or not. Discovery skips hidden/vendor/node_modules directories,
   directory symlinks, and nested projects.
   Each rule is a warning or an error (`severity` in --json). Warnings are reported

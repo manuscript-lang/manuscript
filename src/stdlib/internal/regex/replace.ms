@@ -16,6 +16,7 @@ import (
 	ms_re_slots,
 	msstd_re_group_name,
 	new_scan from "@std/internal/regex/engine.ms",
+	Pcre2MatchData from "@std/internal/regex/pcre2.ms",
 )
 
 // Replacement over a compiled `Regex`, with optional `$name` / `${name}` expansion of
@@ -201,7 +202,7 @@ fn var Replacement.copy_before(raw &Bytes, s, e UInt) Bool {
 }
 
 // Appends the replacement for the match whose slots `data` holds.
-fn var Replacement.emit(re &Regex, data Ptr[Void], raw, repl &Bytes) Bool {
+fn var Replacement.emit(re &Regex, data Ptr[Pcre2MatchData], raw, repl &Bytes) Bool {
 	if self.ex.group_count > 0 {
 		ms_re_copy_slots(re, data, self.ex.slots)
 		return expand_template(self.out, self.limit, raw, repl, self.ex)
@@ -214,7 +215,7 @@ fn var Replacement.emit(re &Regex, data Ptr[Void], raw, repl &Bytes) Bool {
 
 // Replaces every match of `re` in `raw`, expanding `$` references when `use_template`.
 fn var Replacement.run(
-	re &Regex, data Ptr[Void], raw, repl &Bytes, use_template Bool
+	re &Regex, data Ptr[Pcre2MatchData], raw, repl &Bytes, use_template Bool
 ) Void! {
 	var sc = new_scan()
 

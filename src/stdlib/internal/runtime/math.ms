@@ -3,6 +3,11 @@ import (
 	BigInt from "@std/math/math.ms",
 )
 
+// OpenSSL's BIGNUM and BN_CTX.
+export extern type Bignum
+
+export extern type BnCtx
+
 export extern fn ms_wide_divide(high, low, divisor UInt64, remainder Ptr[UInt64]) UInt64
 
 export extern fn msstd_math_ceil(value Float) Float
@@ -35,11 +40,11 @@ export extern fn msrt_bigint_to_string(hold value BigInt) String
 
 export extern fn msrt_post_fault(kind Int, message String) Void
 
-export extern fn msstd_big_bn(hold value BigInt) ConstPtr[Void]?
+export extern fn msstd_big_bn(hold value BigInt) ConstPtr[Bignum]?
 
-export extern fn msstd_big_wrap(bn Ptr[Void]?) BigInt
+export extern fn msstd_big_wrap(bn Ptr[Bignum]?) BigInt
 
-export extern fn msstd_bn_ctx() Ptr[Void]
+export extern fn msstd_bn_ctx() Ptr[BnCtx]
 
 export extern fn msstd_bn_must(ok CInt) Void
 

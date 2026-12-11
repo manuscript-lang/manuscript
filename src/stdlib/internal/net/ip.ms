@@ -9,15 +9,16 @@ import (
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn msstd_net_codecs_ready() CInt
 
 extern fn msstd_net_set_ip_codecs(
 	pi,
-	pc CFn[fn(ConstPtr[UInt8]?, Int64, Ptr[Void]) CInt],
+	pc CFn[fn(ConstPtr[UInt8]?, Int64, Ptr[UInt8]) CInt],
 	ti,
-	tc CFn[fn(ConstPtr[UInt8], Ptr[Void]) CInt],
+	tc CFn[fn(ConstPtr[UInt8], Ptr[UInt8]) CInt],
 ) Void
 
 export type ParsedIp {
@@ -480,7 +481,7 @@ export fn unpack_cidr(raw &Bytes) ParsedCidr {
 	)
 }
 
-fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
+fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[UInt8]) CInt {
 	n := len.to_int().to_uint64() or 0
 	if ptr == null or n == 0 or n > 64 { return 0 }
 
@@ -493,7 +494,7 @@ fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
 	return 1
 }
 
-fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
+fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[UInt8]) CInt {
 	n := len.to_int().to_uint64() or 0
 	if ptr == null or n == 0 or n > 64 { return 0 }
 
@@ -505,7 +506,7 @@ fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
 	return 1
 }
 
-fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[Void]) CInt {
+fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
 	tb := ip_text(unpack_ip(msrt_bytes_from_ptr(raw18, 18))).view_bytes()
 	n := tb.length()
 	if n == 0 or n > 64 { return 0 }
@@ -514,7 +515,7 @@ fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[Void]) CInt {
 	return (n.to_int() or 0).to_int32() or 0
 }
 
-fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[Void]) CInt {
+fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
 	tb := cidr_text(unpack_cidr(msrt_bytes_from_ptr(raw18, 18))).view_bytes()
 	n := tb.length()
 	if n == 0 or n > 64 { return 0 }

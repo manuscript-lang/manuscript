@@ -7,6 +7,10 @@ import (
 
 	to_csize from "@std/internal/c/int.ms",
 	c_u32 from "@std/internal/regex/engine.ms",
+	Pcre2Code,
+	Pcre2CompileContext,
+	Pcre2General,
+	Pcre2MatchContext from "@std/internal/regex/pcre2.ms",
 	column_of,
 	duplicate_name,
 	screen_pattern,
@@ -23,34 +27,41 @@ PCRE2_MATCH_LIMIT := 10000000
 PCRE2_DEPTH_LIMIT := 250000
 PCRE2_HEAP_LIMIT := 32768
 
-extern fn msstd_re_gen() Ptr[Void]?
+extern fn msstd_re_gen() Ptr[Pcre2General]?
 
-extern fn msstd_re_wrap(gen, code, ctx Ptr[Void], slots Int64) Regex
+extern fn msstd_re_wrap(
+	gen Ptr[Pcre2General], code Ptr[Pcre2Code], ctx Ptr[Pcre2MatchContext], slots Int64
+) Regex
 
-extern fn pcre2_general_context_free_8(g Ptr[Void]) Void
+extern fn pcre2_general_context_free_8(g Ptr[Pcre2General]) Void
 
-extern fn pcre2_compile_context_create_8(g Ptr[Void]) Ptr[Void]?
+extern fn pcre2_compile_context_create_8(g Ptr[Pcre2General]) Ptr[Pcre2CompileContext]?
 
-extern fn pcre2_compile_context_free_8(cc Ptr[Void]) Void
+extern fn pcre2_compile_context_free_8(cc Ptr[Pcre2CompileContext]) Void
 
-extern fn pcre2_set_newline_8(cc Ptr[Void], value UInt32) CInt
+extern fn pcre2_set_newline_8(cc Ptr[Pcre2CompileContext], value UInt32) CInt
 
 extern fn pcre2_compile_8(
 	pat ConstPtr[UInt8], len CSize, opts UInt32, err Ptr[CInt], off Ptr[CSize],
-	cc Ptr[Void]
-) Ptr[Void]?
+	cc Ptr[Pcre2CompileContext]
+) Ptr[Pcre2Code]?
 
-extern fn pcre2_code_free_8(code Ptr[Void]) Void
+extern fn pcre2_code_free_8(code Ptr[Pcre2Code]) Void
 
-extern fn pcre2_pattern_info_8(code ConstPtr[Void], what UInt32, where Ptr[Void]) CInt
+extern fn pcre2_pattern_info_8(
+	code ConstPtr[Pcre2Code],
+	what UInt32,
+	// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`
+	where Ptr[Void]
+) CInt
 
-extern fn pcre2_match_context_create_8(g Ptr[Void]) Ptr[Void]?
+extern fn pcre2_match_context_create_8(g Ptr[Pcre2General]) Ptr[Pcre2MatchContext]?
 
-extern fn pcre2_set_match_limit_8(mc Ptr[Void], limit UInt32) CInt
+extern fn pcre2_set_match_limit_8(mc Ptr[Pcre2MatchContext], limit UInt32) CInt
 
-extern fn pcre2_set_depth_limit_8(mc Ptr[Void], limit UInt32) CInt
+extern fn pcre2_set_depth_limit_8(mc Ptr[Pcre2MatchContext], limit UInt32) CInt
 
-extern fn pcre2_set_heap_limit_8(mc Ptr[Void], limit UInt32) CInt
+extern fn pcre2_set_heap_limit_8(mc Ptr[Pcre2MatchContext], limit UInt32) CInt
 
 extern fn pcre2_get_error_message_8(code CInt, buf Ptr[UInt8], len CSize) CInt
 
@@ -97,7 +108,7 @@ fn compile_failure(pat &Bytes, ce CInt, off CSize) Error {
 
 // Builds the match context for a compiled pattern and wraps it as a `Regex`; takes
 // ownership of `gen` and `code`, freeing them when the pattern cannot be wrapped.
-fn wrap_compiled(gen, code Ptr[Void]) Regex! {
+fn wrap_compiled(gen Ptr[Pcre2General], code Ptr[Pcre2Code]) Regex! {
 	var backref UInt32 = 0
 	var captures UInt32 = 0
 	void pcre2_pattern_info_8(

@@ -64,9 +64,7 @@ fn write_h2_chunk(rc Ptr[ServeConn], c &H2Conn, chunk &H2SendChunk) Bool {
 	return false
 }
 
-export fn h2_writer_loop(raw Ptr[Void]) Void {
-	cptr Ptr[H2Conn] := raw
-
+export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
 	while true {
 		c := cptr.read()
 		rc := c.rt_conn

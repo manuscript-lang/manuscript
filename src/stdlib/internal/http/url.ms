@@ -19,18 +19,20 @@ export CURLUPART_QUERY := 8
 export CURLU_DEFAULT_PORT UInt := 1
 CURLU_PATH_AS_IS UInt := 16
 
-extern fn curl_url() Ptr[Void]?
+extern type CurlUrl
 
-extern fn curl_url_dup(u ConstPtr[Void]) Ptr[Void]?
+extern fn curl_url() Ptr[CurlUrl]?
 
-extern fn curl_url_cleanup(u Ptr[Void]?) Void
+extern fn curl_url_dup(u ConstPtr[CurlUrl]) Ptr[CurlUrl]?
+
+extern fn curl_url_cleanup(u Ptr[CurlUrl]?) Void
 
 extern fn curl_url_set(
-	u Ptr[Void], part CInt, content ConstPtr[UInt8], flags CUInt
+	u Ptr[CurlUrl], part CInt, content ConstPtr[UInt8], flags CUInt
 ) CInt
 
 extern fn curl_url_get(
-	u ConstPtr[Void], what CInt, part Ptr[Ptr[UInt8]?], flags CUInt
+	u ConstPtr[CurlUrl], what CInt, part Ptr[Ptr[UInt8]?], flags CUInt
 ) CInt
 
 extern fn curl_free(ptr Ptr[UInt8]?) Void
@@ -45,7 +47,7 @@ fn terminated(b &Bytes) Bytes {
 	return out.build()
 }
 
-fn url_part(raw ConstPtr[Void], which Int, flags UInt) String {
+fn url_part(raw ConstPtr[CurlUrl], which Int, flags UInt) String {
 	var out Ptr[UInt8]? = null
 	rc := curl_url_get(raw, to_cint(which), pointer_to(out), to_cuint(flags))
 	p := out
@@ -61,7 +63,7 @@ fn url_part(raw ConstPtr[Void], which Int, flags UInt) String {
 	return text
 }
 
-fn wrap_url(handle Ptr[Void]?) HttpUrl? {
+fn wrap_url(handle Ptr[CurlUrl]?) HttpUrl? {
 	if handle == null { return null }
 
 	scheme := url_part(handle.as_const(), CURLUPART_SCHEME, 0)
@@ -75,7 +77,7 @@ fn wrap_url(handle Ptr[Void]?) HttpUrl? {
 }
 
 export type HttpUrl {
-	raw Ptr[Void]?
+	raw Ptr[CurlUrl]?
 }
 
 fn move HttpUrl.close() Void! {

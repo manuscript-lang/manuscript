@@ -8,6 +8,7 @@ import (
 
 	signed from "@std/internal/runtime/count.ms",
 	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
+	Bignum,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
@@ -23,11 +24,11 @@ extern fn msstd_decimal_parts(value Decimal, var lo &UInt64, var hi, exp &Int) V
 
 extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
 
-extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Void]?) Ptr[Void]?
+extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
 
-extern fn BN_bn2lebinpad(a ConstPtr[Void], to Ptr[UInt8], tolen CInt) CInt
+extern fn BN_bn2lebinpad(a ConstPtr[Bignum], to Ptr[UInt8], tolen CInt) CInt
 
-extern fn BN_set_negative(b Ptr[Void], n CInt) Void
+extern fn BN_set_negative(b Ptr[Bignum], n CInt) Void
 
 type Pair128 {
 	lo UInt64

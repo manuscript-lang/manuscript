@@ -20,17 +20,22 @@ import (
 type TreeFrame {
 	node_id UInt
 	is_arr Bool
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	container Ptr[Void]
 	count, idx UInt
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	target Ptr[Void]
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	item_slot Ptr[Void]?
 }
 
 type TreeEnv {
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	desc, ctor ConstPtr[Void]
 	elem_size UInt
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn abort_frame(fr &TreeFrame, desc ConstPtr[Void]) Void {
 	if fr.is_arr {
 		void msstd_jr_tree_arr_op(2, fr.container, desc, fr.idx, 0, null)
@@ -43,6 +48,7 @@ fn abort_frame(fr &TreeFrame, desc ConstPtr[Void]) Void {
 	if slot != null { ms_free(slot) }
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn abort_tree(var frames &List[TreeFrame], desc ConstPtr[Void]) Void {
 	while not frames.is_empty() {
 		fr := frames.pop()
@@ -50,6 +56,7 @@ fn abort_tree(var frames &List[TreeFrame], desc ConstPtr[Void]) Void {
 	}
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_tree_frame(d &JsonDoc, node_id UInt, env &TreeEnv, target Ptr[Void]) TreeFrame {
 	nd := d.nodes[node_id]
 	if nd.kind == KIND_ARRAY {
@@ -79,6 +86,7 @@ fn open_tree_frame(d &JsonDoc, node_id UInt, env &TreeEnv, target Ptr[Void]) Tre
 	)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn put_prim(env &TreeEnv, nd &JsonNode, dst Ptr[Void]) Void {
 	msstd_jr_ctor_prim(
 		env.ctor, nd.kind, if nd.first != 0 { 1 } else { 0 }, nd.text, dst
@@ -87,6 +95,7 @@ fn put_prim(env &TreeEnv, nd &JsonNode, dst Ptr[Void]) Void {
 
 // Inserts the finished value in `val` under the key at `fr.idx` of the object frame
 // `fr`.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn insert_member(d &JsonDoc, desc ConstPtr[Void], fr &TreeFrame, val Ptr[Void]) Bool {
 	k := doc_key(d, fr.node_id, fr.idx)
 	return msstd_jr_tree_map_op(1, fr.container, desc, k, 0, val) != null
@@ -162,7 +171,13 @@ fn tree_finish(d &JsonDoc, env &TreeEnv, var frames &List[TreeFrame]) Bool {
 }
 
 export fn build_tree(
-	d &JsonDoc, root_id UInt, desc, ctor ConstPtr[Void], out Ptr[Void]
+	d &JsonDoc,
+	root_id UInt,
+	desc,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	ctor ConstPtr[Void],
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	out Ptr[Void]
 ) Bool {
 	env := TreeEnv(desc: desc, ctor: ctor, elem_size: jr_desc_size(desc))
 	root_nd := d.nodes[root_id]

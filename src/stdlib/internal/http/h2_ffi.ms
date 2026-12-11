@@ -98,8 +98,14 @@ export extern type NgH2Out {
 	next Ptr[NgH2Out]?
 }
 
+export extern type NgSession
+
+export extern type NgSessionCallbacks
+
+export extern type NgOption
+
 export extern type NgH2State {
-	ng Ptr[Void]?
+	ng Ptr[NgSession]?
 	max_header_bytes Int64
 	hdr_stream Int32
 	hdr_bytes Int64
@@ -115,93 +121,107 @@ export type H2SendChunk {
 	ptr ConstPtr[UInt8]?
 }
 
+// ms: allow MSL143 calloc returns memory with no C type
 export extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 malloc returns memory with no C type
 export extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 export extern fn free(ptr Ptr[Void]?) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 export extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size CSize) Ptr[Void]?
 
-export extern fn nghttp2_session_callbacks_new(cbs Ptr[Ptr[Void]?]) CInt
+export extern fn nghttp2_session_callbacks_new(cbs Ptr[Ptr[NgSessionCallbacks]?]) CInt
 
-export extern fn nghttp2_session_callbacks_del(cbs Ptr[Void]) Void
+export extern fn nghttp2_session_callbacks_del(cbs Ptr[NgSessionCallbacks]) Void
 
 export extern fn nghttp2_session_callbacks_set_on_begin_headers_callback(
-	cbs Ptr[Void],
-	cb CFn[fn(Ptr[Void], Ptr[NgHeaders], Ptr[Void]) CInt],
+	cbs Ptr[NgSessionCallbacks],
+	cb CFn[fn(Ptr[NgSession], Ptr[NgHeaders], Ptr[NgH2State]) CInt],
 ) Void
 
 export extern fn nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
-	cbs Ptr[Void],
-	cb CFn[fn(Ptr[Void], UInt8, Int32, ConstPtr[UInt8], CSize, Ptr[Void]) CInt],
+	cbs Ptr[NgSessionCallbacks],
+	cb CFn[
+		fn(
+			Ptr[NgSession], UInt8, Int32, ConstPtr[UInt8], CSize, Ptr[NgH2State]
+		) CInt
+	],
 ) Void
 
 export extern fn nghttp2_session_callbacks_set_on_frame_recv_callback(
-	cbs Ptr[Void],
-	cb CFn[fn(Ptr[Void], Ptr[Void], Ptr[Void]) CInt],
+	cbs Ptr[NgSessionCallbacks],
+	// ms: allow MSL143 nghttp2 passes the frame as a union of frame structs
+	cb CFn[fn(Ptr[NgSession], Ptr[Void], Ptr[NgH2State]) CInt],
 ) Void
 
 export extern fn nghttp2_session_callbacks_set_on_stream_close_callback(
-	cbs Ptr[Void],
-	cb CFn[fn(Ptr[Void], Int32, UInt32, Ptr[Void]) CInt],
+	cbs Ptr[NgSessionCallbacks],
+	cb CFn[fn(Ptr[NgSession], Int32, UInt32, Ptr[NgH2State]) CInt],
 ) Void
 
-export extern fn nghttp2_option_new(opt Ptr[Ptr[Void]?]) CInt
+export extern fn nghttp2_option_new(opt Ptr[Ptr[NgOption]?]) CInt
 
-export extern fn nghttp2_option_del(opt Ptr[Void]) Void
+export extern fn nghttp2_option_del(opt Ptr[NgOption]) Void
 
-export extern fn nghttp2_option_set_no_auto_window_update(opt Ptr[Void], val CInt) Void
+export extern fn nghttp2_option_set_no_auto_window_update(
+	opt Ptr[NgOption], val CInt
+) Void
 
 export extern fn nghttp2_session_server_new2(
-	sess Ptr[Ptr[Void]?], cbs, user, opt Ptr[Void]
+	sess Ptr[Ptr[NgSession]?], cbs Ptr[NgSessionCallbacks], user Ptr[NgH2State],
+	opt Ptr[NgOption]
 ) CInt
 
-export extern fn nghttp2_session_del(sess Ptr[Void]) Void
+export extern fn nghttp2_session_del(sess Ptr[NgSession]) Void
 
 export extern fn nghttp2_session_mem_recv2(
-	sess Ptr[Void], in ConstPtr[UInt8]?, inlen CSize
+	sess Ptr[NgSession], in ConstPtr[UInt8]?, inlen CSize
 ) Int64
 
 export extern fn nghttp2_session_mem_send2(
-	sess Ptr[Void], out Ptr[ConstPtr[UInt8]?]
+	sess Ptr[NgSession], out Ptr[ConstPtr[UInt8]?]
 ) Int64
 
-export extern fn nghttp2_session_want_write(sess Ptr[Void]) CInt
+export extern fn nghttp2_session_want_write(sess Ptr[NgSession]) CInt
 
 export extern fn nghttp2_session_consume(
-	sess Ptr[Void], stream_id Int32, size CSize
+	sess Ptr[NgSession], stream_id Int32, size CSize
 ) CInt
 
 export extern fn nghttp2_session_get_stream_remote_window_size(
-	sess Ptr[Void], stream_id Int32
+	sess Ptr[NgSession], stream_id Int32
 ) Int32
 
-export extern fn nghttp2_session_get_remote_window_size(sess Ptr[Void]) Int32
+export extern fn nghttp2_session_get_remote_window_size(sess Ptr[NgSession]) Int32
 
-export extern fn nghttp2_session_resume_data(sess Ptr[Void], stream_id Int32) CInt
+export extern fn nghttp2_session_resume_data(sess Ptr[NgSession], stream_id Int32) CInt
 
 export extern fn nghttp2_submit_settings(
-	sess Ptr[Void], flags UInt8, iv Ptr[NgSettingsEntry], niv CSize
+	sess Ptr[NgSession], flags UInt8, iv Ptr[NgSettingsEntry], niv CSize
 ) CInt
 
 export extern fn nghttp2_submit_rst_stream(
-	sess Ptr[Void], flags UInt8, stream_id Int32, err UInt32
+	sess Ptr[NgSession], flags UInt8, stream_id Int32, err UInt32
 ) CInt
 
 export extern fn nghttp2_submit_goaway(
-	sess Ptr[Void], flags UInt8, last_stream_id Int32, err UInt32,
+	sess Ptr[NgSession], flags UInt8, last_stream_id Int32, err UInt32,
 	opaque ConstPtr[UInt8]?, opaque_len CSize
 ) CInt
 
 export extern fn ms_serve_h2_submit_response(
-	ng_session Ptr[Void],
+	ng_session Ptr[NgSession],
 	stream_id Int32,
 	nva ConstPtr[NgNv],
 	nvlen CSize,
 	source_ptr Ptr[NgH2Out]?,
 	read_fn CFn[
-		fn(Ptr[Void], Int32, Ptr[UInt8], CSize, Ptr[UInt32], Ptr[Void]) Int64
+		fn(
+			Ptr[NgSession], Int32, Ptr[UInt8], CSize, Ptr[UInt32], Ptr[NgH2Out]
+		) Int64
 	],
 ) Int32
 

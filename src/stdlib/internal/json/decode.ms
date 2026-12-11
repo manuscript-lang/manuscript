@@ -77,6 +77,7 @@ import (
 // that `sh_shape` and `sh_member` fill from the table.
 export type Dec {
 	doc JsonDoc
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void]
 	strict Bool
 	sh, mem List[UInt32]
@@ -93,6 +94,7 @@ type Shape {
 // `base`.
 type Fields {
 	first, cnt, id UInt
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	base Ptr[Void]
 }
 
@@ -106,6 +108,7 @@ type MapCtx {
 	key Shape
 	name, v_idx, vsz, id UInt
 	depth Int
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	slot, k_sl, v_sl Ptr[Void]
 }
 
@@ -140,6 +143,7 @@ fn kind_type_name(kind Int) String {
 	return "value"
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn type_name(table ConstPtr[Void], kind Int, name UInt) String {
 	if name != NO_NAME { return sh_str_at(table, name) }
 	return kind_type_name(kind)
@@ -150,7 +154,12 @@ fn misfit(var dc &Dec, sp &Shape, id UInt) Bool {
 }
 
 fn find_member(
-	table ConstPtr[Void], first, cnt UInt, name &String, var mem_buf &List[UInt32]
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	table ConstPtr[Void],
+	first,
+	cnt UInt,
+	name &String,
+	var mem_buf &List[UInt32]
 ) UInt? {
 	var i UInt = 0
 
@@ -178,6 +187,7 @@ fn find_key(d &JsonDoc, id UInt, name &String) UInt? {
 	return null
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_bool(var dc &Dec, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_BOOL) { return false }
 
@@ -185,6 +195,7 @@ fn decode_bool(var dc &Dec, id UInt, slot Ptr[Void]) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_u64(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	text := dc.doc.nodes[id].text
 	if text.starts_with("-") { return misfit(dc, sp, id) }
@@ -208,6 +219,7 @@ fn int_fits(kind Int, size UInt, v Int) Bool {
 	return v >= -half and v < half
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_int(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 	if sp.kind == SH_UINT and sp.size == 8 { return decode_u64(dc, sp, id, slot) }
@@ -219,6 +231,7 @@ fn decode_int(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_float(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 
@@ -247,6 +260,7 @@ fn decode_float(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_string(var dc &Dec, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_STRING) { return false }
 
@@ -254,6 +268,7 @@ fn decode_string(var dc &Dec, id UInt, slot Ptr[Void]) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_bytes(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_STRING) { return false }
 
@@ -267,6 +282,7 @@ fn decode_bytes(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	}
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_scalar(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if sp.kind == SH_BOOL { return decode_bool(dc, id, slot) }
 	if sp.kind == SH_INT or sp.kind == SH_UINT { return decode_int(dc, sp, id, slot) }
@@ -277,6 +293,7 @@ fn decode_scalar(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_list(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_ARRAY) { return false }
 
@@ -302,6 +319,7 @@ fn decode_list(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool 
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_set(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_ARRAY) { return false }
 
@@ -329,6 +347,7 @@ fn decode_set(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn fill_bool_key(k_sl Ptr[Void], kn &String) Bool {
 	if kn != "true" and kn != "false" { return false }
 
@@ -336,6 +355,7 @@ fn fill_bool_key(k_sl Ptr[Void], kn &String) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn fill_int_key(key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	ir := parse_i64_span(kn)
 	if not ir.ok { return false }
@@ -344,6 +364,7 @@ fn fill_int_key(key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn fill_alt_key(var dc &Dec, key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	idx := find_member(dc.table, key.first, key.count, kn, dc.mem)
 	if idx == null { return false }
@@ -397,6 +418,7 @@ fn map_entry(var dc &Dec, mc &MapCtx, i UInt) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_map(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_OBJECT) { return false }
 
@@ -427,6 +449,7 @@ fn decode_map(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	return false
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_container(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if sp.kind == SH_LIST { return decode_list(dc, sp, id, slot, depth) }
 	if sp.kind == SH_SET { return decode_set(dc, sp, id, slot, depth) }
@@ -435,7 +458,12 @@ fn decode_container(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) 
 }
 
 fn decode_heap_optional(
-	var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int
+	var dc &Dec,
+	sp &Shape,
+	id UInt,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void],
+	depth Int
 ) Bool {
 	blk := jr_alloc(load_shape(dc, sp.elem).size)
 
@@ -448,6 +476,7 @@ fn decode_heap_optional(
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_optional(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if dc.doc.nodes[id].kind == KIND_NULL { return true }
 	if (sp.flags & SH_FLAG_HEAP_PAYLOAD) != 0 {
@@ -542,6 +571,7 @@ fn decode_fields_checked(var dc &Dec, fl &Fields, depth Int) Bool {
 	return decode_fields(dc, fl, depth)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_record(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	if not expect_kind(dc.doc, id, KIND_OBJECT) { return false }
 
@@ -566,6 +596,7 @@ fn pick_variant(var dc &Dec, sp &Shape, id UInt) AltPick {
 	return AltPick(idx: idx, pay: doc_child(dc.doc, id, 0), has_pay: true)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_alt(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	pk := pick_variant(dc, sp, id)
 	pidx := pk.idx
@@ -589,6 +620,7 @@ fn decode_alt(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_aggregate(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	boxed := (sp.flags & SH_FLAG_BOXED) != 0
 	base := if boxed { jr_alloc(sp.value) } else { slot }
@@ -608,11 +640,13 @@ fn decode_aggregate(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) 
 	return true
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_sum(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	if sp.kind == SH_OPTIONAL { return decode_optional(dc, sp, id, slot, depth) }
 	return decode_aggregate(dc, sp, id, slot, depth)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_decimal(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 	if msstd_decimal_parse(dc.doc.nodes[id].text, slot) == 0 { return true }
@@ -620,9 +654,11 @@ fn decode_decimal(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_bigint(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
 
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	var big Ptr[Void]? = null
 
 	if msstd_bigint_parse_dec(dc.doc.nodes[id].text, pointer_to(big)) == 0 {
@@ -637,6 +673,7 @@ fn decode_bigint(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_object(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	nd := dc.doc.nodes[id]
 	res := msstd_jr_parse_object(
@@ -648,6 +685,7 @@ fn decode_object(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, id)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_ext(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if sp.kind == SH_DECIMAL { return decode_decimal(dc, sp, id, slot) }
 	if sp.kind == SH_BIGINT { return decode_bigint(dc, sp, id, slot) }
@@ -658,6 +696,7 @@ fn decode_ext(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 
 // Decodes through the type's JSON tree constructor when the shape has one: `TREE_NONE`
 // when it has none, else `TREE_OK` or `TREE_FAIL`.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_tree(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Int {
 	if (sp.flags & SH_FLAG_JSON_TREE) == 0 { return TREE_NONE }
 
@@ -675,6 +714,7 @@ fn decode_tree(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Int {
 }
 
 // Decodes node `id` into `slot` as shape `idx`; on failure `dc.doc` records where.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn decode_with(var dc &Dec, idx, id UInt, slot Ptr[Void], depth Int) Bool {
 	sp := load_shape(dc, idx)
 	if depth >= MAX_DECODE_DEPTH { return misfit(dc, sp, id) }

@@ -9,14 +9,17 @@ import (
 // plain `MsErr`, and Manuscript copies its bytes into an exactly sized buffer, builds
 // the
 // `String` and frees the C text.
-// ms: effect ffi
-extern fn ms_err_len(err Ptr[Void]) UInt
+// The `MsErr` slot a native fills with its failure text.
+export extern type NativeErr
 
 // ms: effect ffi
-extern fn ms_err_take(err Ptr[Void], dst Ptr[UInt8]) Void
+extern fn ms_err_len(err Ptr[NativeErr]) UInt
+
+// ms: effect ffi
+extern fn ms_err_take(err Ptr[NativeErr], dst Ptr[UInt8]) Void
 
 // ms: allow_effect ffi
-export fn err_said(err Ptr[Void]) String {
+export fn err_said(err Ptr[NativeErr]) String {
 	len := ms_err_len(err)
 	if len == 0 { return "" }
 

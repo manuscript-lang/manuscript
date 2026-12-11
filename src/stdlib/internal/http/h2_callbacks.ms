@@ -29,7 +29,10 @@ import (
 	NgH2Out,
 	NgH2State,
 	NgHeaders,
+	NgOption,
 	NgRstStream,
+	NgSession,
+	NgSessionCallbacks,
 	calloc,
 	free,
 	memcpy,
@@ -51,8 +54,9 @@ import (
 	ms_serve_h2_set_on_header from "@std/internal/http/http.ms",
 )
 
-fn cb_on_begin_headers(sess Ptr[Void], frame Ptr[NgHeaders], user Ptr[Void]) CInt {
-	st Ptr[NgH2State] := user
+fn cb_on_begin_headers(
+	sess Ptr[NgSession], frame Ptr[NgHeaders], st Ptr[NgH2State]
+) CInt {
 	hd := frame.read().hd
 	if hd.frame_type.to_int() != H2_FRAME_HEADERS { return 0 }
 
@@ -106,10 +110,9 @@ fn stage_field(st Ptr[NgH2State], node Ptr[H2NvNode]) Void {
 
 // ms: allow MSL139 nghttp2 fixes the C signature of this callback
 fn cb_on_header(
-	user Ptr[Void], stream_id Int32, name ConstPtr[UInt8], namelen CSize,
+	st Ptr[NgH2State], stream_id Int32, name ConstPtr[UInt8], namelen CSize,
 	val ConstPtr[UInt8], valuelen CSize
 ) CInt {
-	st Ptr[NgH2State] := user
 	var s = st.read()
 	if s.hdr_stream != stream_id or s.hdr_oversized != 0 { return 0 }
 
@@ -146,8 +149,8 @@ fn queue_event(
 
 // ms: allow MSL139 nghttp2 fixes the C signature of this callback
 fn cb_on_data_chunk(
-	sess Ptr[Void], flags UInt8, stream_id Int32, data ConstPtr[UInt8], len CSize,
-	user Ptr[Void]
+	sess Ptr[NgSession], flags UInt8, stream_id Int32, data ConstPtr[UInt8], len CSize,
+	user Ptr[NgH2State]
 ) CInt {
 	n := len
 	if n == 0 { return 0 }
@@ -209,7 +212,11 @@ fn queue_head(st Ptr[NgH2State], stream_id Int32, has_end Bool) CInt {
 }
 
 fn on_headers_frame(
-	st Ptr[NgH2State], frame Ptr[Void], hd &NgFrameHd, has_end Bool
+	st Ptr[NgH2State],
+	// ms: allow MSL143 nghttp2 passes the frame as a union of frame structs
+	frame Ptr[Void],
+	hd &NgFrameHd,
+	has_end Bool
 ) CInt {
 	hp Ptr[NgHeaders] := frame
 	cat := hp.read().cat.to_int()
@@ -221,6 +228,7 @@ fn on_headers_frame(
 	return 0
 }
 
+// ms: allow MSL143 nghttp2 passes the frame as a union of frame structs
 fn on_goaway_frame(st Ptr[NgH2State], frame Ptr[Void]) CInt {
 	gp Ptr[NgGoaway] := frame
 	g := gp.read()
@@ -229,8 +237,8 @@ fn on_goaway_frame(st Ptr[NgH2State], frame Ptr[Void]) CInt {
 	return queue_event(st, H2_EV_GOAWAY, g.last_stream_id, 1, g.error_code)
 }
 
-fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
-	st Ptr[NgH2State] := user
+// ms: allow MSL143 nghttp2 passes the frame as a union of frame structs
+fn cb_on_frame_recv(sess Ptr[NgSession], frame Ptr[Void], st Ptr[NgH2State]) CInt {
 	fh_ptr Ptr[NgFrameHd] := frame
 	hd := fh_ptr.read()
 	ftype := hd.frame_type.to_int()
@@ -254,9 +262,8 @@ fn cb_on_frame_recv(sess, frame, user Ptr[Void]) CInt {
 }
 
 fn cb_on_stream_close(
-	sess Ptr[Void], stream_id Int32, error_code UInt32, user Ptr[Void]
+	sess Ptr[NgSession], stream_id Int32, error_code UInt32, st Ptr[NgH2State]
 ) CInt {
-	st Ptr[NgH2State] := user
 	remove_out(st, stream_id)
 	return queue_event(st, H2_EV_RST_STREAM, stream_id, 1, error_code)
 }
@@ -299,10 +306,9 @@ fn drain_partial_chunk(head Ptr[H2ChunkNode], buf Ptr[UInt8], cap UInt) Int64 {
 
 // ms: allow MSL139 nghttp2 fixes the C signature of this callback
 export fn cb_read_body(
-	user Ptr[Void], stream_id Int32, buf Ptr[UInt8], length CSize,
-	data_flags Ptr[UInt32], source Ptr[Void]
+	sess Ptr[NgSession], stream_id Int32, buf Ptr[UInt8], length CSize,
+	data_flags Ptr[UInt32], node Ptr[NgH2Out]
 ) Int64 {
-	node Ptr[NgH2Out] := source
 	out := node.read()
 	head := out.chunks_head
 
@@ -323,8 +329,8 @@ export fn cb_read_body(
 	return H2_ERR_DEFERRED
 }
 
-export fn build_callbacks() Ptr[Void]? {
-	var cbs Ptr[Void]? = null
+export fn build_callbacks() Ptr[NgSessionCallbacks]? {
+	var cbs Ptr[NgSessionCallbacks]? = null
 	if nghttp2_session_callbacks_new(pointer_to(cbs)) != 0 { return null }
 
 	c := cbs
@@ -346,8 +352,8 @@ export fn build_callbacks() Ptr[Void]? {
 	return cbs
 }
 
-export fn build_options() Ptr[Void]? {
-	var opt Ptr[Void]? = null
+export fn build_options() Ptr[NgOption]? {
+	var opt Ptr[NgOption]? = null
 	if nghttp2_option_new(pointer_to(opt)) != 0 { return null }
 
 	o := opt

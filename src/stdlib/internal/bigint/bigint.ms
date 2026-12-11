@@ -9,6 +9,8 @@ import (
 	count_of from "@std/internal/c/int.ms",
 	ldexp, log2 from "@std/internal/c/libm.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	Bignum,
+	BnCtx,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
@@ -17,47 +19,49 @@ import (
 	msstd_bn_must from "@std/internal/runtime/math.ms",
 )
 
-extern fn BN_new() Ptr[Void]?
+extern fn BN_new() Ptr[Bignum]?
 
-extern fn BN_free(a Ptr[Void]?) Void
+extern fn BN_free(a Ptr[Bignum]?) Void
 
-extern fn BN_dup(a ConstPtr[Void]?) Ptr[Void]?
+extern fn BN_dup(a ConstPtr[Bignum]?) Ptr[Bignum]?
 
-extern fn BN_add(r Ptr[Void], a, b ConstPtr[Void]) CInt
+extern fn BN_add(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
 
-extern fn BN_sub(r Ptr[Void], a, b ConstPtr[Void]) CInt
+extern fn BN_sub(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
 
-extern fn BN_mul(r Ptr[Void], a, b ConstPtr[Void], ctx Ptr[Void]) CInt
+extern fn BN_mul(r Ptr[Bignum], a, b ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
 
-extern fn BN_div(dv, rem Ptr[Void]?, m, d ConstPtr[Void], ctx Ptr[Void]) CInt
+extern fn BN_div(dv, rem Ptr[Bignum]?, m, d ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
 
-extern fn BN_nnmod(r Ptr[Void], m, d ConstPtr[Void], ctx Ptr[Void]) CInt
+extern fn BN_nnmod(r Ptr[Bignum], m, d ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
 
-extern fn BN_cmp(a, b ConstPtr[Void]) CInt
+extern fn BN_cmp(a, b ConstPtr[Bignum]) CInt
 
-extern fn BN_mod_exp(r Ptr[Void], a, p, m ConstPtr[Void], ctx Ptr[Void]) CInt
+extern fn BN_mod_exp(r Ptr[Bignum], a, p, m ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
 
-extern fn BN_mod_inverse(ret Ptr[Void]?, a, n ConstPtr[Void], ctx Ptr[Void]) Ptr[Void]?
+extern fn BN_mod_inverse(
+	ret Ptr[Bignum]?, a, n ConstPtr[Bignum], ctx Ptr[BnCtx]
+) Ptr[Bignum]?
 
-extern fn BN_lshift(r Ptr[Void], a ConstPtr[Void], n CInt) CInt
+extern fn BN_lshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
 
-extern fn BN_rshift(r Ptr[Void], a ConstPtr[Void], n CInt) CInt
+extern fn BN_rshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
 
-extern fn BN_set_negative(b Ptr[Void], n CInt) Void
+extern fn BN_set_negative(b Ptr[Bignum], n CInt) Void
 
-extern fn BN_is_negative(b ConstPtr[Void]) CInt
+extern fn BN_is_negative(b ConstPtr[Bignum]) CInt
 
-extern fn BN_is_zero(a ConstPtr[Void]) CInt
+extern fn BN_is_zero(a ConstPtr[Bignum]) CInt
 
-extern fn BN_is_one(a ConstPtr[Void]) CInt
+extern fn BN_is_one(a ConstPtr[Bignum]) CInt
 
-extern fn BN_num_bits(a ConstPtr[Void]) CInt
+extern fn BN_num_bits(a ConstPtr[Bignum]) CInt
 
-extern fn BN_clear_bit(a Ptr[Void], n CInt) CInt
+extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
 
-extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Void]?) Ptr[Void]?
+extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
 
-extern fn BN_bn2lebinpad(a ConstPtr[Void], to Ptr[UInt8], tolen CInt) CInt
+extern fn BN_bn2lebinpad(a ConstPtr[Bignum], to Ptr[UInt8], tolen CInt) CInt
 
 extern fn memset(dst Ptr[UInt8], c CInt, n CSize) Ptr[UInt8]?
 
@@ -83,7 +87,7 @@ fn bn_ok(ok Bool) Void {
 	msstd_bn_must(if ok { c1 } else { c0 })
 }
 
-fn bn_new() Ptr[Void] {
+fn bn_new() Ptr[Bignum] {
 	p := BN_new()
 	if p != null { return p }
 
@@ -91,7 +95,7 @@ fn bn_new() Ptr[Void] {
 	panic("bignum: out of memory")
 }
 
-fn bn_dup_ptr(p ConstPtr[Void]) Ptr[Void] {
+fn bn_dup_ptr(p ConstPtr[Bignum]) Ptr[Bignum] {
 	r := BN_dup(p)
 	if r != null { return r }
 
@@ -99,7 +103,7 @@ fn bn_dup_ptr(p ConstPtr[Void]) Ptr[Void] {
 	panic("bignum: out of memory")
 }
 
-fn bn_dup_val(hold a &BigInt) Ptr[Void] {
+fn bn_dup_val(hold a &BigInt) Ptr[Bignum] {
 	p := msstd_big_bn(a)
 	if p != null { return bn_dup_ptr(p) }
 

@@ -5,6 +5,7 @@ prelude      Bool, Callable +29
 bytes        Bytes, BytesBuilder +2
 c            CChar, CErrno, CFn +27
 dl           Library, open_library +1
+dl_types     DlHandle, DlSymbol
 win32        FileTime +2
 command      Arg, Command, Flag +5
 screen       Screen, screen

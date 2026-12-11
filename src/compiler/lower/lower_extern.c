@@ -195,10 +195,10 @@ static MirValue status_words_text(LowerFn *fn, uint32_t module) {
 }
 
 /* An optional, or a record made only of optionals (`JsonLimits`), reaches a bundled native as presence flags with their
- * payloads; any other operand is one parameter. */
+ * payloads; any other operand is one parameter. An optional pointer is already one parameter, as in C: null is 0. */
 static bool is_presence_operand(LowerFn *fn, MirValue operand) {
   const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, operand));
-  if (data->is_opt) return true;
+  if (data->is_opt) return fn_ty_data(fn, data->elem)->kind != MK_PTR;
   if (data->kind != MK_TYPE) return false;
   const MirTypeDef *def = &fn->cx->module->type_defs.ptr[data->id];
   for (uint32_t f = 0; f < def->nfields; f++) if (fn_ty_data(fn, def->fields[f].ty)->is_opt == false) return false;

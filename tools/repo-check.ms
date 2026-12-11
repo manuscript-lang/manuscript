@@ -744,6 +744,10 @@ fn main() Int {
 	var commands = batches(["fmt", "--check"], all_ms.clone())
 	commands = commands.concat(batches(lint.clone(), loose))
 	commands = commands.concat(whole.map(dir => lint.concat([f"{dir}ms.toml"])))
+
+	// The standard library is linted as the bundled `@std/` modules too, so the
+	// findings a program sees through `ms check --only lint --std` stay at zero.
+	commands = commands.concat([lint.concat(["--std", "src/stdlib"])])
 	commands = commands.concat(
 		batches(
 			["check", "--only", "lint", "--syntax"], sources(files, [".ms", ".md"])

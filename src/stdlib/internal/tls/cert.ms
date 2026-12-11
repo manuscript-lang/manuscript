@@ -23,6 +23,16 @@ import (
 	invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
+	Asn1Object,
+	Asn1String,
+	Asn1Time,
+	OpensslStack,
+	X509,
+	X509Name,
+	X509NameEntry,
+	X509Store,
+	X509StoreCtx,
+	X509VerifyParam from "@std/internal/tls/openssl.ms",
 	tls_d2i_x509, tls_trust_system from "@std/internal/tls/sys.ms",
 )
 
@@ -33,94 +43,110 @@ X509_CHECK_FLAG_NEVER_CHECK_SUBJECT := 0x20
 
 extern type OpenSslGeneralName {
 	name_type CInt
+	// ms: allow MSL143 a GENERAL_NAME union: the type of the value is named by `name_type`
 	ptr Ptr[Void]?
 }
 
+// ms: allow MSL143 malloc returns memory with no C type
 extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]?) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
-extern fn X509_free(a Ptr[Void]?) Void
+extern fn X509_free(a Ptr[X509]?) Void
 
-extern fn ASN1_TIME_set(s Ptr[Void]?, t Int64) Ptr[Void]?
+extern fn ASN1_TIME_set(s Ptr[Asn1Time]?, t Int64) Ptr[Asn1Time]?
 
-extern fn ASN1_TIME_diff(pday, psec Ptr[CInt], from, to ConstPtr[Void]) CInt
+extern fn ASN1_TIME_diff(pday, psec Ptr[CInt], from, to ConstPtr[Asn1Time]) CInt
 
-extern fn ASN1_TIME_free(a Ptr[Void]?) Void
+extern fn ASN1_TIME_free(a Ptr[Asn1Time]?) Void
 
-extern fn X509_get0_notBefore(x ConstPtr[Void]) ConstPtr[Void]?
+extern fn X509_get0_notBefore(x ConstPtr[X509]) ConstPtr[Asn1Time]?
 
-extern fn X509_get0_notAfter(x ConstPtr[Void]) ConstPtr[Void]?
+extern fn X509_get0_notAfter(x ConstPtr[X509]) ConstPtr[Asn1Time]?
 
-extern fn X509_get_subject_name(a ConstPtr[Void]) ConstPtr[Void]?
+extern fn X509_get_subject_name(a ConstPtr[X509]) ConstPtr[X509Name]?
 
-extern fn X509_get_issuer_name(a ConstPtr[Void]) ConstPtr[Void]?
+extern fn X509_get_issuer_name(a ConstPtr[X509]) ConstPtr[X509Name]?
 
-extern fn X509_NAME_entry_count(name ConstPtr[Void]) CInt
+extern fn X509_NAME_entry_count(name ConstPtr[X509Name]) CInt
 
-extern fn X509_NAME_get_entry(name ConstPtr[Void], loc CInt) ConstPtr[Void]?
+extern fn X509_NAME_get_entry(
+	name ConstPtr[X509Name], loc CInt
+) ConstPtr[X509NameEntry]?
 
-extern fn X509_NAME_ENTRY_get_data(ne ConstPtr[Void]) ConstPtr[Void]?
+extern fn X509_NAME_ENTRY_get_data(ne ConstPtr[X509NameEntry]) ConstPtr[Asn1String]?
 
-extern fn X509_NAME_ENTRY_get_object(ne ConstPtr[Void]) ConstPtr[Void]?
+extern fn X509_NAME_ENTRY_get_object(ne ConstPtr[X509NameEntry]) ConstPtr[Asn1Object]?
 
-extern fn ASN1_STRING_to_UTF8(out Ptr[Ptr[UInt8]?], in_str ConstPtr[Void]) CInt
+extern fn ASN1_STRING_to_UTF8(out Ptr[Ptr[UInt8]?], in_str ConstPtr[Asn1String]) CInt
 
-extern fn ASN1_STRING_get0_data(x ConstPtr[Void]) ConstPtr[UInt8]?
+extern fn ASN1_STRING_get0_data(x ConstPtr[Asn1String]) ConstPtr[UInt8]?
 
-extern fn ASN1_STRING_length(x ConstPtr[Void]) CInt
+extern fn ASN1_STRING_length(x ConstPtr[Asn1String]) CInt
 
-extern fn OBJ_obj2txt(buf Ptr[Void], buf_len CInt, a ConstPtr[Void], no_name CInt) CInt
+extern fn OBJ_obj2txt(
+	buf Ptr[UInt8], buf_len CInt, a ConstPtr[Asn1Object], no_name CInt
+) CInt
 
 extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
-extern fn X509_get_ext_d2i(x ConstPtr[Void], nid CInt, crit, idx Ptr[CInt]?) Ptr[Void]?
+extern fn X509_get_ext_d2i(
+	x ConstPtr[X509], nid CInt, crit, idx Ptr[CInt]?
+) Ptr[OpensslStack]?
 
-extern fn GENERAL_NAMES_free(a Ptr[Void]?) Void
+extern fn GENERAL_NAMES_free(a Ptr[OpensslStack]?) Void
 
-extern fn OPENSSL_sk_new_null() Ptr[Void]?
+extern fn OPENSSL_sk_new_null() Ptr[OpensslStack]?
 
-extern fn OPENSSL_sk_push(st, data Ptr[Void]) CInt
+// ms: allow MSL143 a stack holds elements of any C type
+extern fn OPENSSL_sk_push(st Ptr[OpensslStack], data Ptr[Void]) CInt
 
-extern fn OPENSSL_sk_num(st ConstPtr[Void]) CInt
+extern fn OPENSSL_sk_num(st ConstPtr[OpensslStack]) CInt
 
-extern fn OPENSSL_sk_value(st ConstPtr[Void], i CInt) Ptr[Void]?
+// ms: allow MSL143 a stack holds elements of any C type; the caller types the result
+extern fn OPENSSL_sk_value(st ConstPtr[OpensslStack], i CInt) Ptr[Void]?
 
-extern fn OPENSSL_sk_free(st Ptr[Void]?) Void
+extern fn OPENSSL_sk_free(st Ptr[OpensslStack]?) Void
 
-extern fn X509_STORE_new() Ptr[Void]?
+extern fn X509_STORE_new() Ptr[X509Store]?
 
-extern fn X509_STORE_free(v Ptr[Void]?) Void
+extern fn X509_STORE_free(v Ptr[X509Store]?) Void
 
-extern fn X509_STORE_add_cert(xs, x Ptr[Void]) CInt
+extern fn X509_STORE_add_cert(xs Ptr[X509Store], x Ptr[X509]) CInt
 
-extern fn X509_STORE_CTX_new() Ptr[Void]?
+extern fn X509_STORE_CTX_new() Ptr[X509StoreCtx]?
 
-extern fn X509_STORE_CTX_free(ctx Ptr[Void]?) Void
+extern fn X509_STORE_CTX_free(ctx Ptr[X509StoreCtx]?) Void
 
-extern fn X509_STORE_CTX_init(ctx, store, x509, chain Ptr[Void]) CInt
-
-extern fn X509_STORE_CTX_get0_param(ctx Ptr[Void]) Ptr[Void]?
-
-extern fn X509_VERIFY_PARAM_set_time(param Ptr[Void], t Int64) Void
-
-extern fn X509_VERIFY_PARAM_set_purpose(param Ptr[Void], purpose CInt) CInt
-
-extern fn X509_VERIFY_PARAM_set_hostflags(param Ptr[Void], flags CUInt) Void
-
-extern fn X509_VERIFY_PARAM_set1_host(
-	param Ptr[Void], name ConstPtr[CChar], namelen CSize
+extern fn X509_STORE_CTX_init(
+	ctx Ptr[X509StoreCtx], store Ptr[X509Store], x509 Ptr[X509], chain Ptr[OpensslStack]
 ) CInt
 
-extern fn X509_VERIFY_PARAM_set1_ip_asc(param Ptr[Void], ipasc ConstPtr[CChar]) CInt
+extern fn X509_STORE_CTX_get0_param(ctx Ptr[X509StoreCtx]) Ptr[X509VerifyParam]?
 
-extern fn X509_verify_cert(ctx Ptr[Void]) CInt
+extern fn X509_VERIFY_PARAM_set_time(param Ptr[X509VerifyParam], t Int64) Void
 
-extern fn a2i_IPADDRESS(ipasc ConstPtr[CChar]) Ptr[Void]?
+extern fn X509_VERIFY_PARAM_set_purpose(param Ptr[X509VerifyParam], purpose CInt) CInt
 
-extern fn ASN1_OCTET_STRING_free(a Ptr[Void]?) Void
+extern fn X509_VERIFY_PARAM_set_hostflags(param Ptr[X509VerifyParam], flags CUInt) Void
+
+extern fn X509_VERIFY_PARAM_set1_host(
+	param Ptr[X509VerifyParam], name ConstPtr[CChar], namelen CSize
+) CInt
+
+extern fn X509_VERIFY_PARAM_set1_ip_asc(
+	param Ptr[X509VerifyParam], ipasc ConstPtr[CChar]
+) CInt
+
+extern fn X509_verify_cert(ctx Ptr[X509StoreCtx]) CInt
+
+extern fn a2i_IPADDRESS(ipasc ConstPtr[CChar]) Ptr[Asn1String]?
+
+extern fn ASN1_OCTET_STRING_free(a Ptr[Asn1String]?) Void
 
 fn to_cuint(v Int) CUInt {
 	return v.to_uint32() or 0
@@ -349,7 +375,7 @@ fn group_label(index Int) String {
 }
 
 // The UTF-8 text of an attribute value, or null when OpenSSL cannot convert it.
-fn entry_value(data ConstPtr[Void]) Bytes? {
+fn entry_value(data ConstPtr[Asn1String]) Bytes? {
 	var utf8 Ptr[UInt8]? = null
 	len := ASN1_STRING_to_UTF8(pointer_to(utf8), data).to_int()
 	uptr := utf8
@@ -370,7 +396,7 @@ fn entry_value(data ConstPtr[Void]) Bytes? {
 }
 
 // The dotted text of an attribute type.
-fn entry_oid(obj ConstPtr[Void]) String {
+fn entry_oid(obj ConstPtr[Asn1Object]) String {
 	oid := scratch(80)
 	n := OBJ_obj2txt(oid.pointer(), to_cint(80), obj, to_cint(1)).to_int()
 	if n <= 0 { return "" }
@@ -405,7 +431,7 @@ fn var DnParts.add(oid String, val Bytes) Void {
 	}
 }
 
-fn var DnParts.add_entry(entry ConstPtr[Void]) Void {
+fn var DnParts.add_entry(entry ConstPtr[X509NameEntry]) Void {
 	data := X509_NAME_ENTRY_get_data(entry)
 	if data == null { return }
 
@@ -461,7 +487,7 @@ fn append_rdn(var out &BytesBuilder, rdn &DnRdn) Void {
 	}
 }
 
-fn dn_text(name ConstPtr[Void]?) String {
+fn dn_text(name ConstPtr[X509Name]?) String {
 	if name == null { return "" }
 
 	var parts = DnParts()
@@ -487,7 +513,7 @@ fn dn_text(name ConstPtr[Void]?) String {
 
 // ---- Certificate parsing & verification ----
 
-fn asn1_time_seconds(time ConstPtr[Void]?) Int? {
+fn asn1_time_seconds(time ConstPtr[Asn1Time]?) Int? {
 	if time == null { return null }
 
 	epoch := ASN1_TIME_set(null, 0)
@@ -506,7 +532,7 @@ fn asn1_time_seconds(time ConstPtr[Void]?) Int? {
 	return days.to_int() * 86400 + secs.to_int()
 }
 
-fn dns_names_of(cert ConstPtr[Void]) List[String] {
+fn dns_names_of(cert ConstPtr[X509]) List[String] {
 	var out List[String] = []
 	names := X509_get_ext_d2i(cert, to_cint(NID_SUBJECT_ALT_NAME), null, null)
 	if names == null { return out }
@@ -538,7 +564,7 @@ fn dns_names_of(cert ConstPtr[Void]) List[String] {
 	return out
 }
 
-fn parse_x509_der(der &Bytes) Ptr[Void]? {
+fn parse_x509_der(der &Bytes) Ptr[X509]? {
 	len := der.length()
 	if len == 0 { return null }
 
@@ -593,7 +619,7 @@ export fn tls_parse_certificates(
 }
 
 type X509StackGuard {
-	stack Ptr[Void]?
+	stack Ptr[OpensslStack]?
 }
 
 fn move X509StackGuard.close() Void! {
@@ -613,7 +639,8 @@ fn move X509StackGuard.close() Void! {
 }
 
 type VerifyGuard {
-	ctx, store Ptr[Void]?
+	ctx Ptr[X509StoreCtx]?
+	store Ptr[X509Store]?
 }
 
 fn move VerifyGuard.close() Void! {
@@ -626,7 +653,7 @@ fn move VerifyGuard.close() Void! {
 	if store != null { X509_STORE_free(store) }
 }
 
-fn set_verify_name(param Ptr[Void], server_name &String) Bool {
+fn set_verify_name(param Ptr[X509VerifyParam], server_name &String) Bool {
 	bracketed := (
 		server_name.length() >= 2 and server_name.starts_with("[")
 		and server_name.ends_with("]")
@@ -638,7 +665,7 @@ fn set_verify_name(param Ptr[Void], server_name &String) Bool {
 	return false
 }
 
-fn set_verify_host(param Ptr[Void], host &CStr) Bool {
+fn set_verify_host(param Ptr[X509VerifyParam], host &CStr) Bool {
 	ip := a2i_IPADDRESS(host.pointer())
 
 	if ip != null {
@@ -658,10 +685,10 @@ fn set_verify_host(param Ptr[Void], host &CStr) Bool {
 
 // Parses and pushes every certificate of `chain` onto `stack`; the first is the leaf,
 // returned. Null when the stack is missing or any certificate fails to parse.
-fn push_chain(stack Ptr[Void]?, chain &List[Bytes]) Ptr[Void]? {
+fn push_chain(stack Ptr[OpensslStack]?, chain &List[Bytes]) Ptr[X509]? {
 	if stack == null { return null }
 
-	var leaf Ptr[Void]? = null
+	var leaf Ptr[X509]? = null
 
 	for i in 0..chain.length() {
 		cert := parse_x509_der(chain[i])
@@ -675,7 +702,7 @@ fn push_chain(stack Ptr[Void]?, chain &List[Bytes]) Ptr[Void]? {
 }
 
 // Adds the trust anchors to `store`, or the system roots when there are none.
-fn load_roots(store Ptr[Void]?, roots &List[Bytes]) Bool {
+fn load_roots(store Ptr[X509Store]?, roots &List[Bytes]) Bool {
 	if store == null { return false }
 
 	for root_der in roots {
@@ -692,7 +719,8 @@ fn load_roots(store Ptr[Void]?, roots &List[Bytes]) Bool {
 }
 
 fn run_verify(
-	guard &VerifyGuard, leaf, untrusted Ptr[Void], now &Timestamp, server_name &String
+	guard &VerifyGuard, leaf Ptr[X509], untrusted Ptr[OpensslStack], now &Timestamp,
+	server_name &String
 ) Bool {
 	ctx := guard.ctx
 	store := guard.store

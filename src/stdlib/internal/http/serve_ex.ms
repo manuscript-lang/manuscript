@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Ptr, bytes_ptr from "@std/c.ms",
+	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
@@ -101,17 +101,19 @@ export fn serve_exchange_method(addr Int) String {
 	return ""
 }
 
+// The request bytes at `addr`, an address inside the request blob.
+fn blob_at(addr Int) ConstPtr[UInt8] {
+	p Ptr[UInt8] := ms_serve_int_to_ptr(addr)
+	return p.as_const()
+}
+
 export fn serve_exchange_path(addr Int) String {
 	box := box_from_addr(addr).read()
 	if box.use_raw_target != 0 {
 		return if box.raw_path_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(
-					box.req_blob_addr + (
-						box.raw_path_off.to_int() or 0
-					)
-				),
-				box.raw_path_len,
+				blob_at(box.req_blob_addr + (box.raw_path_off.to_int() or 0)),
+				box.raw_path_len
 			)
 		} else {
 			""
@@ -129,12 +131,8 @@ export fn serve_exchange_query(addr Int) String {
 	if box.use_raw_target != 0 {
 		return if box.raw_query_len > 0 {
 			msstd_serve_copy_str(
-				ms_serve_int_to_ptr(
-					box.req_blob_addr + (
-						box.raw_query_off.to_int() or 0
-					)
-				),
-				box.raw_query_len,
+				blob_at(box.req_blob_addr + (box.raw_query_off.to_int() or 0)),
+				box.raw_query_len
 			)
 		} else {
 			""
@@ -180,9 +178,7 @@ export fn serve_exchange_headers(addr Int) HttpHeaders {
 	if slots == null { return headers() }
 	if box.use_raw_req_hdrs == 0 { return slot_clone_headers(slots, SLOT_REQ_HDRS) }
 
-	head := msrt_bytes_from_ptr(
-		ms_serve_int_to_ptr(box.req_blob_addr), box.req_blob_len
-	)
+	head := msrt_bytes_from_ptr(blob_at(box.req_blob_addr), box.req_blob_len)
 	return headers_from_head(head)
 }
 

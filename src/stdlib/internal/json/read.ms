@@ -85,6 +85,7 @@ READ_IGNORE_UNKNOWN := 80
 READ_OUT := 88
 READ_ERR := 96
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn read_bounds(req ConstPtr[Void]) Bounds {
 	return Bounds(
 		has_b: sh_i64(req, 8) != 0, has_d: sh_i64(req, 24) != 0,
@@ -93,6 +94,7 @@ fn read_bounds(req ConstPtr[Void]) Bounds {
 	)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 	text := msstd_sh_read_str(sh_cptr(req, READ_TEXT))
 	desc := sh_cptr(req, READ_DESC)
@@ -115,6 +117,7 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 	return to_u8(MS_STATUS_FAILED)
 }
 
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn cb_decode(req ConstPtr[Void]) UInt8 {
 	table := sh_cptr(req, READ_TABLE)
 	text := msstd_sh_read_str(sh_cptr(req, READ_TEXT))

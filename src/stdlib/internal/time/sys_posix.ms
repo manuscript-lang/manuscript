@@ -10,9 +10,9 @@ import (
 	count_of, to_csize from "@std/internal/c/int.ms",
 )
 
-extern fn getenv(name ConstPtr[Void]) ConstPtr[CChar]?
+extern fn getenv(name ConstPtr[UInt8]) ConstPtr[CChar]?
 
-extern fn readlink(path ConstPtr[Void], buf Ptr[Void], bufsiz CSize) CSSize
+extern fn readlink(path ConstPtr[UInt8], buf Ptr[UInt8], bufsiz CSize) CSSize
 
 // Current UTC wall clock time via POSIX clock_gettime.
 export fn sys_wall_clock_now() Timestamp {
