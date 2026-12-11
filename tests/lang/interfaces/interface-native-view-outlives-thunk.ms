@@ -20,5 +20,19 @@ test "a native view through an interface borrows the caller's value" {
 	expect_equal(kept(long).decode_utf8(), long)?
 	expect_equal(kept(short.to_bytes()).decode_utf8(), "hi there")?
 }
+
+// The same view through a type parameter bounded by the interface.
+fn first_byte[T Writable](value &T) UInt {
+	data := value.view_bytes()
+	return data.length() * 1000 + data.get(0).to_uint64()
+}
+
+test "a native view through a bound type parameter borrows the caller's value" {
+	expect_equal(first_byte("abc"), 3097)?
+
+	long := "a text long enough to live on the heap, not inline"
+	expect_equal(first_byte(long), 50097)?
+	expect_equal(first_byte("abc".to_bytes()), 3097)?
+}
 // expect-exit: 0
-// expect-tests: passed=1 failed=0
+// expect-tests: passed=2 failed=0

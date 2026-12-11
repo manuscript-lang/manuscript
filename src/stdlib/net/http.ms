@@ -54,7 +54,7 @@ export opaque type HttpHeaders {
 // Appends a value, text or raw bytes, under a valid HTTP name; an invalid name returns
 // EINVAL. Requests and responses validate field values and framing again when they
 // are sent.
-fn var HttpHeaders.append(name &String, value &Writable) Void! {
+fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 	if not header_valid_name(name.view_bytes()) { return error(invalid_input()) }
 
 	key := header_ascii_lower_text(name)

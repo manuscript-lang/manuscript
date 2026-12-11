@@ -6,6 +6,7 @@
 // and other secure digests, see `@std/crypto/crypto.ms`.
 import (
 	Bytes from "@std/bytes.ms",
+	Writable from "@std/core.ms",
 	wrapping_multiply from "@std/math/bits.ms",
 	secure_int from "@std/random.ms",
 
@@ -206,16 +207,17 @@ export fn crc64(polynomial Crc64Polynomial, data &Bytes) UInt64 {
 A seeded, non-cryptographic 64-bit hash for hash tables and sharding.
 Equal seeds hash equal bytes to equal values on every platform; `random_seed()` draws a fresh seed per call,
 so hash values are not stable across runs. Do not use it to authenticate data or defend against chosen input.
-`table_hash := MapHash(seed: random_seed())` then `table_hash.hash("key".to_bytes())` buckets keys unpredictably.
+`table_hash := MapHash(seed: random_seed())` then `table_hash.hash("key")` buckets keys unpredictably.
 */
 export type MapHash {
 	// The seed mixed into every hash.
 	seed Int
 }
 
-// Hashes the bytes with this seed. A final 64-bit avalanche step makes every output
-// bit depend on all input bits.
-fn MapHash.hash(data &Bytes) UInt64 {
+// Hashes text (its UTF-8 bytes) or bytes with this seed. A final 64-bit avalanche step
+// makes every output bit depend on all input bits.
+fn MapHash.hash[T Writable](value &T) UInt64 {
+	data := value.view_bytes()
 	var state = self.seed ^ (-3750763034362895579)
 
 	for index in 0..data.length() {
@@ -228,11 +230,6 @@ fn MapHash.hash(data &Bytes) UInt64 {
 	state = wrapping_multiply(state ^ (state >>> 33), -49064778989728563)
 	state = wrapping_multiply(state ^ (state >>> 33), -4265267296055464877)
 	return unsigned(state ^ (state >>> 33))
-}
-
-// Hashes a string's UTF-8 bytes with this seed.
-fn MapHash.hash_string(text &String) UInt64 {
-	return self.hash(text.view_bytes())
 }
 
 // Returns an unpredictable seed from the operating system.

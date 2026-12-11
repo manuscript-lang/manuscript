@@ -42,10 +42,10 @@ test "seeded hash is deterministic per seed and differs between seeds" {
 	right := MapHash(seed: 2)
 	expect_equal(
 		left.hash("key".to_bytes()).to_string(),
-		left.hash_string("key").to_string(),
+		left.hash("key").to_string(),
 	)?
-	expect_true(left.hash_string("key") != right.hash_string("key"))?
-	expect_true(left.hash_string("key") != left.hash_string("kez"))?
+	expect_true(left.hash("key") != right.hash("key"))?
+	expect_true(left.hash("key") != left.hash("kez"))?
 }
 
 test "CRC64 table paths equal the bitwise path" {
