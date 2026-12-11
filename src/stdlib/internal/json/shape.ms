@@ -28,6 +28,7 @@ export SH_FLAG_TEXT_FORM := 4
 export SH_FLAG_JSON_FORM := 8
 export SH_FLAG_JSON_TREE := 16
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 export extern fn msstd_sh_add(base ConstPtr[Void], off Int) ConstPtr[Void]

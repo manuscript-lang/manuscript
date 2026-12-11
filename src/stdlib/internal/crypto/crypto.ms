@@ -22,10 +22,13 @@ extern type OsslParamBld
 
 extern type OsslParam
 
+// ms: allow MSL143 malloc returns memory with no C type
 extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 calloc returns memory with no C type
 extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
 extern fn EVP_md5() Ptr[EvpMd]?

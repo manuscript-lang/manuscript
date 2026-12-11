@@ -29,8 +29,10 @@ extern type WinFixedInfoHead {
 	dns_list WinIpAddrString
 }
 
+// ms: allow MSL143 malloc returns memory with no C type
 extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]?) Void
 
 extern fn GetNetworkParams(info Ptr[Void]?, len Ptr[UInt32]) UInt32

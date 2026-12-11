@@ -34,12 +34,16 @@ extern type Asn1Object
 
 extern type X509Algor
 
+// ms: allow MSL143 malloc returns memory with no C type
 extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
+// ms: allow MSL143 memcmp compares memory of any C type
 extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void

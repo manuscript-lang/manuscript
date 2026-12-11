@@ -24,12 +24,16 @@ export STATUS_EBADF := 10
 export STATUS_EIO := 11
 export STATUS_ETIMEDOUT := 13
 
+// ms: allow MSL143 malloc returns memory with no C type
 export extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 calloc returns memory with no C type
 export extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 export extern fn free(ptr Ptr[Void]?) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn ms_http_mutex_new() Ptr[Void]?

@@ -16,12 +16,16 @@ extern type EvpCipher
 
 extern type EvpCipherCtx
 
+// ms: allow MSL143 malloc returns memory with no C type
 extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 calloc returns memory with no C type
 extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn OPENSSL_cleanse(ptr Ptr[Void], len CSize) Void

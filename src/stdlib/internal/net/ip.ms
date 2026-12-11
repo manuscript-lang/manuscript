@@ -9,6 +9,7 @@ import (
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn msstd_net_codecs_ready() CInt

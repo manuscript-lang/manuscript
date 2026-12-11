@@ -34,8 +34,10 @@ export SH_FLAG_BYTE_TAG := 2
 export SH_FLAG_HEAP_PAYLOAD := 32
 export SH_MEMBER_DEFAULT := 1
 
+// ms: allow MSL143 memcpy copies memory of any C type
 export extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
+// ms: allow MSL143 memset fills memory of any C type
 export extern fn memset(dst Ptr[Void], c CInt, n CSize) Ptr[Void]?
 
 export extern fn ms_alloc_zeroed(size CSize) Ptr[Void]

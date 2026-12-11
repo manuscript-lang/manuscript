@@ -10,8 +10,10 @@ import (
 	to_csize from "@std/internal/c/int.ms",
 )
 
+// ms: allow MSL143 calloc returns memory with no C type
 extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
 extern fn SetLastError(err_code UInt32) Void

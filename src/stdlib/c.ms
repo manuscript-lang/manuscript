@@ -321,10 +321,13 @@ export fn c_wstr(text &String) CWStr! {
 // ms: effect ffi
 fn const_ptr_at[T](p &ConstPtr[T], index UInt) ConstPtr[T] { ... }
 
+// ms: allow MSL143 calloc returns memory with no C type
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size UInt64) Ptr[Void]?
 
 // An owned, zero-initialized C heap buffer of `T` elements. Single-owner,

@@ -20,8 +20,10 @@ import (
 	sys_windows_zone from "@std/internal/time/sys.ms",
 )
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
+// ms: allow MSL143 memcmp compares memory of any C type
 extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 extern fn ms_tzdata_at(off CSize) ConstPtr[UInt8]

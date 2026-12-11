@@ -10,6 +10,7 @@ extern type CFile
 
 extern fn fopen(path, mode ConstPtr[CChar]) Ptr[CFile]?
 
+// ms: allow MSL143 fread fills memory of any C type
 extern fn fread(ptr Ptr[Void], size, nmemb UInt, stream Ptr[CFile]) UInt
 
 extern fn ferror(stream Ptr[CFile]) CInt
