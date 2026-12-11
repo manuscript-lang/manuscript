@@ -12,11 +12,13 @@ import (
 	scratch from "@std/internal/c/bytes.ms",
 	to_cint from "@std/internal/c/int.ms",
 	sha1_digest from "@std/internal/crypto/crypto.ms",
+	header_fields_valid from "@std/internal/http/client_headers.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
 	header_canonical_name,
 	header_eq_ci,
 	header_valid_name,
-	header_valid_text from "@std/internal/http/headers.ms",
+	header_valid_text,
+	trim_ows from "@std/internal/http/headers.ms",
 	CURLUPART_HOST,
 	CURLUPART_PATH,
 	CURLUPART_PORT,
@@ -32,7 +34,6 @@ import (
 	select_subprotocol,
 	starts_with_ci,
 	token_list_contains,
-	trim_ows,
 	valid_challenge_key from "@std/internal/ws/tokens.ms",
 )
 
@@ -204,23 +205,8 @@ fn settable_header(nb &Bytes) Bool {
 	)
 }
 
-fn values_valid(fields &HttpHeaders, name &String) Bool {
-	vals := fields.get_all_bytes(name)
-	if vals == null { return true }
-
-	for val in vals {
-		if not header_valid_text(val) { return false }
-	}
-	return true
-}
-
 export fn ws_handshake_headers_valid(fields &HttpHeaders) Bool {
-	for name in fields.names() {
-		if not settable_header(name.view_bytes()) { return false }
-		if not values_valid(fields, name) { return false }
-	}
-
-	return true
+	return header_fields_valid(fields, settable_header)
 }
 
 type SendField {

@@ -1,21 +1,9 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Headers, Part, parse_headers from "@std/net/mime.ms",
+
+	ows_skip from "@std/internal/http/headers.ms",
 )
-
-// The length of the SP/HT run RFC 2046 permits before a delimiter line's CRLF.
-fn space_run(section &Bytes) UInt {
-	var padding UInt = 0
-
-	while padding < section.length() {
-		byte := section.get(padding)
-		if byte != 32 and byte != 9 { break }
-
-		padding += 1
-	}
-
-	return padding
-}
 
 // Where the blank line ends a header block in `inner` (just after the CRLF that opens
 // it): 0 for no headers, the offset of the CRLFCRLF, or null if there is none.
@@ -27,7 +15,7 @@ fn blank_line_at(inner &Bytes) UInt? {
 // Returns the byte offset where a part's body begins once the blank line after its
 // headers has arrived, or null if more bytes are needed.
 export fn find_part_data_start(section &Bytes) UInt? {
-	padding := space_run(section)
+	padding := ows_skip(section, 0, section.length())
 	framed := section.view(padding, section.length())
 	if framed.length() < 2 or not framed.starts_with("\r\n".view_bytes()) {
 		return null
@@ -147,7 +135,7 @@ fn named_part(headers Headers, data Bytes) Part {
 // CRLF, headers, a blank line and the body. When `body` is non-null, `section` holds
 // only the header block and `body` is moved directly into `Part.data`.
 export fn make_part_with_body(section &Bytes, body Bytes?) Part! {
-	padding := space_run(section)
+	padding := ows_skip(section, 0, section.length())
 	framed := section.view(padding, section.length())
 
 	// The next delimiter right after this one's line: a part with no headers and no

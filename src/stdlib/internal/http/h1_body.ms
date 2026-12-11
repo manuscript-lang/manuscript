@@ -5,7 +5,10 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	header_token_byte from "@std/internal/http/headers.ms",
+	header_valid_name_range,
+	header_valid_value_range,
+	ows_skip,
+	ows_trim_end from "@std/internal/http/headers.ms",
 	hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -40,17 +43,12 @@ fn u8(hold b &Bytes, i UInt) Int {
 	return b[i].to_int()
 }
 
-fn is_blank(b Int) Bool {
-	return b == 32 or b == 9
-}
-
 // The size in a chunk-size line, ignoring extensions and blanks around the digits, or
 // -1.
 fn parse_chunk_size_slice(hold bv &Bytes) Int {
-	var end UInt = bv.index_of_byte(59, 0) or bv.length()
-	var start UInt = 0
-	while start < end and is_blank(u8(bv, start)) { start += 1 }
-	while end > start and is_blank(u8(bv, end - 1)) { end -= 1 }
+	stop := bv.index_of_byte(59, 0) or bv.length()
+	start := ows_skip(bv, 0, stop)
+	end := ows_trim_end(bv, start, stop)
 	if end == start or (end - start) > 16 { return -1 }
 
 	var val = 0
@@ -72,18 +70,10 @@ fn has_bare_cr(hold bv &Bytes) Bool {
 // Whether a trailer line is `token: value` with a plain value.
 fn valid_trailer_slice(hold bv &Bytes) Bool {
 	colon := bv.index_of_byte(58, 0) or 0
-	if colon == 0 { return false }
-
-	for i in 0..colon {
-		if not header_token_byte(u8(bv, i)) { return false }
-	}
-
-	for i in (colon + 1)..bv.length() {
-		b := u8(bv, i)
-		if (b < 32 and b != 9) or b == 127 { return false }
-	}
-
-	return true
+	return (
+		header_valid_name_range(bv, 0, colon)
+		and header_valid_value_range(bv, colon + 1, bv.length() - colon - 1)
+	)
 }
 
 export type H1BodyDecoder {

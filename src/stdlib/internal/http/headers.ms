@@ -157,16 +157,29 @@ export fn header_append_canonical(
 	}
 }
 
-fn is_blank(b UInt8) Bool {
-	return b == 32 or b == 9
-}
-
-fn skip_blanks(hold head &Bytes, from, to UInt) UInt {
+// The first index of `data[from..to]` that is not optional whitespace (space or tab),
+// or `to`.
+export fn ows_skip(hold data &Bytes, from, to UInt) UInt {
 	var at = from
-	while at < to and is_blank(head[at]) {
+	while at < to and (data[at] == 32 or data[at] == 9) {
 		at += 1
 	}
 	return at
+}
+
+// The end of `data[from..to]` before its trailing optional whitespace.
+export fn ows_trim_end(hold data &Bytes, from, to UInt) UInt {
+	var end = to
+	while end > from and (data[end - 1] == 32 or data[end - 1] == 9) {
+		end -= 1
+	}
+	return end
+}
+
+// `data` without optional whitespace at its ends.
+export fn trim_ows(data &Bytes) Bytes {
+	start := ows_skip(data, 0, data.length())
+	return data.view(start, ows_trim_end(data, start, data.length())).clone()
 }
 
 // One header line of a request head: where its name and its trimmed value are, and
@@ -185,10 +198,8 @@ export fn head_line(hold head &Bytes, pos UInt) HeadLine? {
 	if colon >= end { return null }
 
 	var value_end = if head[end - 1] == 13 { end - 1 } else { end }
-	value_off := skip_blanks(head, colon + 1, value_end)
-	while value_end > value_off and is_blank(head[value_end - 1]) {
-		value_end -= 1
-	}
+	value_off := ows_skip(head, colon + 1, value_end)
+	value_end = ows_trim_end(head, value_off, value_end)
 	return HeadLine(
 		name_off: pos, name_len: colon - pos, value_off: value_off,
 		value_len: value_end - value_off, next: end + 1
