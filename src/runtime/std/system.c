@@ -127,20 +127,9 @@ typedef struct {
   MsString home, shell;
 } MsUserRow;
 typedef struct {
-  MsString model;
-  int64_t speed_mhz, user, nice, system, idle, irq;
-} MsCpuRow;
-typedef struct {
-  MsString name, address, netmask;
-  int64_t family;
-  MsString mac;
-  uint8_t internal;
-  int64_t scope_id;
-} MsIfRow;
-typedef struct {
   int64_t u_us, s_us, rss, minf, majf, inb, oub, nvc, niv;
 } MsProcessResources;
-_Static_assert(sizeof(MsUserRow) == 64 && sizeof(MsCpuRow) == 64 && sizeof(MsIfRow) == 88, "row layout");
+_Static_assert(sizeof(MsUserRow) == 64, "row layout");
 static _Atomic int64_t last_stamp;
 
 static MsSpan no_span(void) { return ms_span_of(NULL, 0); }
@@ -227,7 +216,18 @@ uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_os_free_passwd(&p);
   return ret_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
 }
-uint8_t msstd_system_cpus(MsBytes *out, MsErr *err) {
+/* The host's CPU list as a snapshot: Manuscript reads it by index and builds the `CpuInfo` list. */
+typedef struct {
+  MsObj header;
+  uv_cpu_info_t *cpus;
+  int count;
+} CpuSnapshot;
+static void cpu_snapshot_drop(MsObj *obj) {
+  CpuSnapshot *c = (CpuSnapshot *)(uintptr_t)obj;
+  uv_free_cpu_info(c->cpus, c->count);
+  ms_free(c);
+}
+uint8_t ms_cpus_open(MsObj **out, MsErr *err) {
   uv_cpu_info_t *cpus = NULL;
   int n = 0;
   const int rc = uv_cpu_info(&cpus, &n);
@@ -237,66 +237,99 @@ uint8_t msstd_system_cpus(MsBytes *out, MsErr *err) {
       uv_free_cpu_info(cpus, n);
       return ret_status(MS_STATUS_UNSUPPORTED, err);
     }
-  *out = (MsBytes){0};
-  ms_list_reserve(out, sizeof(MsCpuRow), (size_t)n);
-  for (int i = 0; i < n; i++) {
-    MsCpuRow r = {text_str(cpus[i].model),         cpus[i].speed,
-                  (int64_t)cpus[i].cpu_times.user, (int64_t)cpus[i].cpu_times.nice,
-                  (int64_t)cpus[i].cpu_times.sys,  (int64_t)cpus[i].cpu_times.idle,
-                  (int64_t)cpus[i].cpu_times.irq};
-    ms_list_push(out, sizeof r, &r);
-  }
-  uv_free_cpu_info(cpus, n);
+  CpuSnapshot *c = ms_alloc_zeroed(sizeof *c);
+  c->header.drop = cpu_snapshot_drop;
+  c->cpus = cpus;
+  c->count = n;
+  *out = &c->header;
   return ret_status(MS_STATUS_OK, err);
+}
+uint64_t ms_cpus_count(const MsObj *obj) { return (uint64_t)((const CpuSnapshot *)(const void *)obj)->count; }
+/* Copies the model of CPU `index` into `dst`; returns its length, more than `cap` when it did not fit. */
+uint64_t ms_cpus_model(const MsObj *obj, uint64_t index, uint8_t *dst, uint64_t cap) {
+  const CpuSnapshot *c = (const CpuSnapshot *)(const void *)obj;
+  if (index >= (uint64_t)c->count) return 0;
+  const uint64_t len = (uint64_t)ms_span_of_text(c->cpus[index].model).len;
+  if (len <= cap && len > 0) memcpy(dst, c->cpus[index].model, len);
+  return len;
+}
+/* Field `field` of CPU `index`: 0 speed in MHz, then user, nice, sys, idle and irq times in ms. */
+int64_t ms_cpus_field(const MsObj *obj, uint64_t index, uint64_t field) {
+  const CpuSnapshot *c = (const CpuSnapshot *)(const void *)obj;
+  if (index >= (uint64_t)c->count) return 0;
+  const uv_cpu_info_t *u = &c->cpus[index];
+  const uint64_t v[] = {(uint64_t)u->speed, u->cpu_times.user, u->cpu_times.nice,
+                        u->cpu_times.sys,   u->cpu_times.idle, u->cpu_times.irq};
+  return field < sizeof v / sizeof v[0] ? (int64_t)v[field] : 0;
 }
 static bool ip_str(const uv_interface_address_t *it, bool mask, char *b, size_t n) {
   const struct sockaddr *sa = mask ? (const struct sockaddr *)&it->netmask : (const struct sockaddr *)&it->address;
   return sa->sa_family == AF_INET6 ? uv_ip6_name(mask ? &it->netmask.netmask6 : &it->address.address6, b, n) == 0
                                    : uv_ip4_name(mask ? &it->netmask.netmask4 : &it->address.address4, b, n) == 0;
 }
-uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsErr *err) {
+/* The host's interface addresses as a snapshot, each one's text already formatted; Manuscript reads it by index
+ * and builds the `NetworkInterface` list. */
+typedef struct {
+  char address[64], netmask[64], mac[18];
+} IfText;
+typedef struct {
+  MsObj header;
+  uv_interface_address_t *items;
+  IfText *text;
+  int count;
+} IfSnapshot;
+static void if_snapshot_drop(MsObj *obj) {
+  IfSnapshot *s = (IfSnapshot *)(uintptr_t)obj;
+  uv_free_interface_addresses(s->items, s->count);
+  ms_free(s->text);
+  ms_free(s);
+}
+uint8_t ms_ifaces_open(MsObj **out, MsErr *err) {
   uv_interface_address_t *items = NULL;
   int count = 0;
   const int rc = uv_interface_addresses(&items, &count);
   if (rc < 0) return ret_uv(rc, "interfaces", no_span(), err);
-  *out = (MsBytes){0};
-  const size_t n = (size_t)count;
-  ms_list_reserve(out, sizeof(MsIfRow), n);
-  bool ok = true;
-  for (size_t i = 0; i < n && ok; i++) {
-    char addr[64], mask[64], mac[18] = {0};
-    if (!ip_str(&items[i], false, addr, sizeof addr) || !ip_str(&items[i], true, mask, sizeof mask) ||
-        !text_ok(items[i].name)) {
-      ok = false;
-      break;
+  IfText *text = ms_alloc_zeroed(sizeof *text * (size_t)(count > 0 ? count : 1));
+  for (int i = 0; i < count; i++) {
+    if (!ip_str(&items[i], false, text[i].address, sizeof text[i].address) ||
+        !ip_str(&items[i], true, text[i].netmask, sizeof text[i].netmask) || !text_ok(items[i].name)) {
+      uv_free_interface_addresses(items, count);
+      ms_free(text);
+      return ret_status(MS_STATUS_UNSUPPORTED, err);
     }
     const uint8_t *m = (const uint8_t *)items[i].phys_addr;
     if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5])
-      snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
-    const uint32_t idx = if_nametoindex(items[i].name);
-    MsIfRow r = {text_str(items[i].name),
-                 text_str(addr),
-                 text_str(mask),
-                 ((const struct sockaddr *)&items[i].address)->sa_family == AF_INET6 ? 1 : 0,
-                 text_str(mac),
-                 items[i].is_internal != 0,
-                 idx != 0 ? (int64_t)idx : (int64_t)i + 1};
-    ms_list_push(out, sizeof r, &r);
+      snprintf(text[i].mac, sizeof text[i].mac, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
   }
-  uv_free_interface_addresses(items, count);
-  if (!ok) {
-    MsIfRow *rows = (MsIfRow *)(void *)out->ptr;
-    for (size_t i = 0; i < out->len; i++) {
-      ms_string_release(&rows[i].name);
-      ms_string_release(&rows[i].address);
-      ms_string_release(&rows[i].netmask);
-      ms_string_release(&rows[i].mac);
-    }
-    ms_free(out->ptr);
-    *out = (MsBytes){0};
-    return ret_status(MS_STATUS_UNSUPPORTED, err);
-  }
+  IfSnapshot *s = ms_alloc_zeroed(sizeof *s);
+  s->header.drop = if_snapshot_drop;
+  s->items = items;
+  s->text = text;
+  s->count = count;
+  *out = &s->header;
   return ret_status(MS_STATUS_OK, err);
+}
+uint64_t ms_ifaces_count(const MsObj *obj) { return (uint64_t)((const IfSnapshot *)(const void *)obj)->count; }
+/* Copies text `kind` (0 name, 1 address, 2 netmask, 3 mac) of interface `index` into `dst`; returns its length, more
+ * than `cap` when it did not fit. */
+uint64_t ms_ifaces_text(const MsObj *obj, uint64_t index, uint64_t kind, uint8_t *dst, uint64_t cap) {
+  const IfSnapshot *s = (const IfSnapshot *)(const void *)obj;
+  if (index >= (uint64_t)s->count) return 0;
+  const char *texts[] = {s->items[index].name, s->text[index].address, s->text[index].netmask, s->text[index].mac};
+  if (kind >= sizeof texts / sizeof texts[0]) return 0;
+  const uint64_t len = (uint64_t)ms_span_of_text(texts[kind]).len;
+  if (len <= cap && len > 0) memcpy(dst, texts[kind], len);
+  return len;
+}
+/* Number `kind` of interface `index`: 0 is 1 for IPv6, 1 is 1 for loopback, 2 is the scope index. */
+int64_t ms_ifaces_field(const MsObj *obj, uint64_t index, uint64_t kind) {
+  const IfSnapshot *s = (const IfSnapshot *)(const void *)obj;
+  if (index >= (uint64_t)s->count) return 0;
+  const uv_interface_address_t *it = &s->items[index];
+  if (kind == 0) return ((const struct sockaddr *)&it->address)->sa_family == AF_INET6 ? 1 : 0;
+  if (kind == 1) return it->is_internal != 0;
+  const uint32_t idx = if_nametoindex(it->name);
+  return idx != 0 ? (int64_t)idx : (int64_t)index + 1;
 }
 /* A snapshot of the environment: Manuscript reads it by index and builds the map. */
 typedef struct {
