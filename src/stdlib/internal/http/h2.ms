@@ -23,7 +23,7 @@ import (
 	ms_h2_take_fields,
 	ms_h2_want_write,
 	ms_h2_window_available,
-	ms_h2_write_data from "@std/internal/http/h2_ffi.ms",
+	ms_h2_write_data from "@std/internal/abi/net.ms",
 	header_ascii_lower_text from "@std/internal/http/headers.ms",
 )
 

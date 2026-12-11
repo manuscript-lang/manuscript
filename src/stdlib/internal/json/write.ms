@@ -6,9 +6,17 @@
 
 import (
 	BytesBuilder from "@std/bytes.ms",
-	CFn, CInt, ConstPtr, Ptr, c_fn, pointer_to from "@std/c.ms",
+	CInt, ConstPtr, c_fn, pointer_to from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
 
+	msstd_json_write_ready,
+	msstd_json_write_register,
+	msstd_sh_add,
+	msstd_sh_json_hook,
+	msstd_sh_object_text,
+	msstd_sh_read_bytes,
+	msstd_sh_read_str,
+	msstd_sh_text_at from "@std/internal/abi/data.ms",
 	JsonWriter,
 	w_close,
 	w_fail,
@@ -41,11 +49,6 @@ import (
 	SH_SET,
 	SH_STRING,
 	SH_UINT,
-	msstd_sh_add,
-	msstd_sh_object_text,
-	msstd_sh_read_bytes,
-	msstd_sh_read_str,
-	msstd_sh_text_at,
 	sh_active_case,
 	sh_at,
 	sh_cptr,
@@ -82,26 +85,6 @@ FRAME_LIST := 0
 FRAME_SET := 1
 FRAME_MAP := 2
 FRAME_MEMBERS := 3
-
-extern fn msstd_json_write_ready() CInt
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-extern fn msstd_json_write_register(cb CFn[fn(ConstPtr[Void]) UInt8]) Void
-
-extern fn msstd_sh_json_hook(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void],
-	idx UInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	slot ConstPtr[Void],
-	limit,
-	width,
-	base_depth UInt,
-	html_safe UInt8,
-	rc_out Ptr[CInt],
-	status_out,
-	lost_out Ptr[UInt8]
-) String
 
 // The address `off` bytes past `base`.
 fn no_form(var w &JsonWriter) Int {

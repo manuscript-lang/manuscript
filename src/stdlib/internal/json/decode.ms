@@ -2,10 +2,20 @@
 // Decodes a parsed `JsonDoc` into a typed value laid out by a shape table.
 
 import (
-	ConstPtr, Ptr, c_str, const_pointer_to, pointer_to from "@std/c.ms",
+	ConstPtr, Ptr, const_pointer_to, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 
 	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi.ms",
+	msstd_bigint_parse_dec,
+	msstd_decimal_parse_slot,
+	msstd_jr_drop_slot,
+	msstd_jr_list_op,
+	msstd_jr_map_op,
+	msstd_jr_parse_object,
+	msstd_jr_run_default,
+	msstd_sh_add,
+	msstd_sh_set_bytes,
+	msstd_sh_set_str from "@std/internal/abi/data.ms",
 	memcpy, ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, doc_child, doc_key from "@std/internal/json/doc.ms",
 	KIND_ARRAY,
@@ -34,15 +44,6 @@ import (
 	jr_write_u64,
 	jr_write_u8,
 	jr_zero,
-	msstd_bigint_parse_dec,
-	msstd_decimal_parse,
-	msstd_jr_drop_slot,
-	msstd_jr_list_op,
-	msstd_jr_map_op,
-	msstd_jr_parse_object,
-	msstd_jr_run_default,
-	msstd_sh_add,
-	msstd_sh_set_bytes,
 	sh_member,
 	sh_opt_cptr,
 	sh_shape,
@@ -65,8 +66,7 @@ import (
 	SH_SET,
 	SH_STRING,
 	SH_UINT,
-	SH_VOID,
-	msstd_sh_set_str from "@std/internal/json/shape.ms",
+	SH_VOID from "@std/internal/json/shape.ms",
 	build_tree from "@std/internal/json/tree.ms",
 	member_offset from "@std/internal/json/write.ms",
 )
@@ -642,7 +642,7 @@ fn decode_sum(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_decimal(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
-	if msstd_decimal_parse(dc.doc.nodes[id].text, slot) == 0 { return true }
+	if msstd_decimal_parse_slot(dc.doc.nodes[id].text, slot) == 0 { return true }
 
 	return misfit(dc, sp, id)
 }

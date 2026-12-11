@@ -2,6 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
+	msrt_io_write_stdout_end, msrt_native_failed from "@std/internal/abi/runtime.ms",
 	NativeErr, err_said from "@std/internal/c/text.ms",
 )
 
@@ -117,71 +118,6 @@ fn status_error_text(words, kind, said String) Error {
 
 // Raises a programming fault with the supplied message and stops the current operation.
 export fn panic(message &String) Never { ... }
-
-// The process-wide output buffer; standard output is flushed at exit
-// (`msrt_io_*` natives).
-extern fn msrt_io_write_stdout_end(text, end String) Void
-
-// Ends the calling task as cancelled when `status` is a cancelled wait or the task was
-// asked to stop.
-extern fn msrt_native_failed(status UInt8) Void
-
-// Exchanges the elements at `i` and `j` of `list`.
-export extern fn msrt_list_swap[T](var list &List[T], i, j UInt) Void
-
-// Puts `value` last in `list`, which takes it.
-export extern fn msrt_list_append[T](var list &List[T], move value T) Void
-
-// Removes and returns the last element of `list`, or null when it is empty.
-export extern fn msrt_list_pop[T](var list &List[T]) T?
-
-// Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
-// caller;
-// the compiler checks `index` first.
-export extern fn msrt_list_insert[T](var list &List[T], index UInt, move value T) Void
-
-// Replaces the element at `index` of `list` with `value`, which `list` takes.
-export extern fn msrt_list_set[T](var list &List[T], index UInt, move value T) Void
-
-// Replaces the element at `index` of `list` with `value` and returns the old element.
-export extern fn msrt_list_replace[T](var list &List[T], index UInt, move value T) T
-
-// Replaces `count` elements of `list` from `start` with those of `replacement`, which
-// the call consumes.
-export extern fn msrt_list_splice[T](
-	var list &List[T], start, count Int, move replacement List[T]
-) Void
-
-// Whether `count` elements fit in a list of `length` elements from `start`; faults when
-// not.
-extern fn msrt_list_splice_check(length, start, count UInt) Void
-
-// Removes `count` elements of `list` from `start`, puts those of `replacement` in their
-// place and returns the removed ones in a list, for the caller to close.
-export extern fn msrt_list_splice_take[T](
-	var list &List[T], start, count Int, move replacement List[T]
-) List[T]
-
-// Removes the element of `list` at `index` and returns it in a list of one, for the
-// caller to close.
-export extern fn msrt_list_remove_take[T](var list &List[T], index UInt) List[T]
-
-// Removes the element of `list` at `index`.
-export extern fn msrt_list_remove[T](var list &List[T], index UInt) Void
-
-// Keeps the first `length` elements of `list`.
-export extern fn msrt_list_truncate[T](var list &List[T], length UInt) Void
-
-// Removes the elements of `list` from `start` up to `end` and returns them.
-export extern fn msrt_list_drain[T](var list &List[T], start, end UInt) List[T]
-
-// Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
-// `list`, and the closure as a comparison callback with its environment.
-export extern fn msrt_list_sort[T](var list &List[T], compare fn(&T, &T) Int) Void
-
-// A new list of the elements of `list` ordered stably by `compare`; passed like
-// `msrt_list_sort`.
-export extern fn msrt_list_sorted[T](hold list List[T], compare fn(&T, &T) Int) List[T]
 
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
@@ -587,148 +523,9 @@ fn UInt32.clone() UInt32 {
 fn UInt64.clone() UInt64 {
 	return self
 }
-
-// Whether `a` and `b` hold the same text.
-extern fn msrt_string_eq(hold a, b String) Bool
-
-// The order of `a` against `b` by bytes: negative, zero or positive.
-extern fn msrt_string_compare(hold a, b String) Int
-
-// Whether `a` begins with `v`.
-extern fn msrt_string_starts_with(hold a, v String) Bool
-
-// Whether `a` ends with `v`.
-extern fn msrt_string_ends_with(hold a, v String) Bool
-
-// The number of Unicode scalars in `s`.
-extern fn msrt_string_scalar_length(hold s String) UInt
-
-// Whether `v` occurs in `a`.
-extern fn msrt_string_contains(hold a, v String) Bool
-
-// The elements of `list` from `start` up to `end`, borrowed from it; a bad range is an
-// error.
-extern fn msrt_list_slice_view[T](hold list List[T], start, end UInt) &List[T]!
-
-// An independent copy of `list`.
-extern fn msrt_list_clone[T](hold list List[T]) List[T]
-
-// The scalar at byte `offset`, or `default` when it is not the start of one; without a
-// default, a bad offset faults. Lowering reads an ASCII byte in line and calls this for
-// the rest.
-extern fn msrt_string_scalar_at(hold s String, offset Int, default Int?) Int
-
-// The `_take` twins of `to_bytes`, `upper`, `lower` and `replace`: a receiver that dies
-// at the call gives them its storage.
-extern fn msrt_string_to_bytes_take(move s String) Bytes
-
-extern fn msrt_string_upper_take(move s String) String
-
-extern fn msrt_string_lower_take(move s String) String
-
-extern fn msrt_string_replace_take(move s String, hold old, replacement String) String
-
-// The bytes of `s` from `start` up to `end`, borrowed from `s`; a bound outside the
-// text or inside a scalar faults.
-extern fn msrt_string_view(hold s String, start, end UInt) &String
-
-// The scalar at byte offset `at` of `s`, which is the start of a scalar of the text.
-extern fn msrt_string_scalar_text(hold s String, at UInt) String
-
-// The lines of `s`, each borrowed from `s`.
-extern fn msrt_string_lines(hold s String) List[&String]
-
-// The bytes of `s` as a copy.
-extern fn msrt_string_to_bytes(hold s String) Bytes
-
-// The bytes of `s`, borrowed from `s`.
-extern fn msrt_string_view_bytes(hold s String) &Bytes
-
-// The bytes as text, or none when they are not valid UTF-8.
-extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
-
-// The `_take` twin of `decode_utf8`: the bytes are consumed either way.
-extern fn msrt_bytes_decode_utf8_take(move bytes Bytes) String?
-
-// `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
-extern fn msrt_int_to_string_radix(value, radix Int) String?
-
-// `value` read as unsigned, as text in base `radix`; passed like `msrt_int_to_string_radix`.
-extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
-
 // The map natives. The compiler passes the descriptors of `K` and `V` after `map`, a
 // key by address, and a `move` operand to the map; a result that is not a scalar is
 // written through a trailing out pointer.
 
-// Makes room for `extra` more entries.
-extern fn msrt_map_reserve[K Hashable, V](var map &Map[K, V], extra Int) Void
-
-// Stores `value` under `key` only when the key is absent; the map takes both.
-extern fn msrt_map_add_default[K Hashable, V](
-	var map &Map[K, V], move key K, move value V
-) Void
-
-// Removes every entry.
-extern fn msrt_map_clear[K Hashable, V](var map &Map[K, V]) Void
-
-// Whether an equal key is present.
-extern fn msrt_map_contains[K Hashable, V](hold map Map[K, V], key K) Bool
-
-// The value of an equal key, borrowed from `map`, or none.
-extern fn msrt_map_get[K Hashable, V](hold map Map[K, V], key K) &V?
-
-// The number of entries; the descriptors are unused.
-extern fn msrt_map_length[K Hashable, V](hold map Map[K, V]) Int
-
-// Stores `value` under `key`, which keeps its place when it is present.
-extern fn msrt_map_add[K Hashable, V](var map &Map[K, V], move key K, move value V) Void
-
-// Removes an equal key.
-extern fn msrt_map_remove[K Hashable, V](var map &Map[K, V], key K) Void
-
-// Stores `change` applied to the value of `key`, or to `initial` when the key is
-// absent. The compiler passes `change` as a callback that replaces the value at the
-// address it gets, then the closure itself.
-extern fn msrt_map_update[K Hashable, V](
-	var map &Map[K, V],
-	key K,
-	move initial V,
-	change fn(&V) V
-) Void
-
-// Copies every entry of `other` into `map`.
-extern fn msrt_map_merge[K Hashable, V](var map &Map[K, V], hold other Map[K, V]) Void
-
-// `remove`, `add` and `clear` that hand the replaced or removed values back as a list, so
-// the caller can close them.
-extern fn msrt_map_remove_take[K Hashable, V](var map &Map[K, V], key K) List[V]
-
-extern fn msrt_map_add_take[K Hashable, V](
-	var map &Map[K, V], move key K, move value V
-) List[V]
-
-extern fn msrt_map_clear_take[K Hashable, V](var map &Map[K, V]) List[V]
-
 // The set natives. The compiler passes the descriptor of `T` after `set` and a value by
 // address; a result that is not a scalar is written through a trailing out pointer.
-
-// Adds `value`, which the set takes, or drops it when an equal one is present.
-extern fn msrt_set_add[T Hashable](var set &Set[T], move value T) Void
-
-// The number of values; the descriptor is unused.
-extern fn msrt_set_length[T Hashable](hold set Set[T]) Int
-
-// Whether an equal value is present.
-extern fn msrt_set_contains[T Hashable](hold set Set[T], value T) Bool
-
-// Removes an equal value.
-extern fn msrt_set_remove[T Hashable](var set &Set[T], value T) Void
-
-// Removes every value.
-extern fn msrt_set_clear[T Hashable](var set &Set[T]) Void
-
-// Makes room for `extra` more values.
-extern fn msrt_set_reserve[T Hashable](var set &Set[T], extra Int) Void
-
-// Copies of the values in insertion order.
-extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]

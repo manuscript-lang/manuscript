@@ -1,20 +1,21 @@
 import (
 	ConstPtr from "@std/c.ms",
 
-	memcmp from "@std/internal/c/memory.ms",
 	msrt_bytes_concat,
 	msrt_bytes_copy,
 	msrt_bytes_find_from,
 	msrt_bytes_index_of_byte,
 	msrt_bytes_read_word,
 	msrt_bytes_rfind,
+	msrt_bytesbuilder_build,
 	msrt_bytesbuilder_clear,
 	msrt_bytesbuilder_reserve,
 	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
-	msrt_float_to_bits from "@std/internal/runtime/bytes.ms",
+	msrt_float_to_bits from "@std/internal/abi/runtime.ms",
+	memcmp from "@std/internal/c/memory.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
 )
 
@@ -594,21 +595,3 @@ fn put_uint64(var out &BytesBuilder, value UInt64, little Bool) Void {
 	put_word(out, high, 4, false)
 	put_word(out, low, 4, false)
 }
-
-// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
-extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
-
-// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
-// faults.
-extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
-
-// Appends one byte to `builder`.
-extern fn msrt_bytesbuilder_append(var builder &BytesBuilder, value UInt8) Void
-
-// Appends the bytes of `values` to `builder`.
-extern fn msrt_bytesbuilder_append_bytes(
-	var builder &BytesBuilder, hold values Bytes
-) Void
-
-// The appended bytes of `builder`, which is left empty.
-extern fn msrt_bytesbuilder_build(var builder &BytesBuilder) Bytes

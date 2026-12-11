@@ -312,7 +312,6 @@ Bytes held in the program's read-only data. `[embed]` modules call this with the
 string literal; the compiler decodes the text when it builds the program, so the running program holds the raw bytes
 and a read decodes nothing. The argument must be a string literal.
 */
-export extern fn msstd_embed_bytes(encoded String) Bytes
 
 /*
 A read-only tree over files held in the program. Generated modules for `[embed]` in `ms.toml` build one with

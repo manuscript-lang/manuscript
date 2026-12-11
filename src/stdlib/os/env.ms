@@ -9,11 +9,11 @@ import (
 	join from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 
+	msstd_process_environment_map from "@std/internal/abi/process.ms",
 	fs_read_whole from "@std/internal/fs/fs.ms",
 	msrt_args,
 	msstd_process_change_directory,
 	msstd_process_environment_is_set,
-	msstd_process_environment_map,
 	msstd_process_set_environment,
 	msstd_process_working_directory from "@std/internal/process/env.ms",
 	msstd_system_home_directory from "@std/internal/process/system.ms",

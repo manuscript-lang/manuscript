@@ -2,11 +2,6 @@ import (
 	panic from "@std/core.ms",
 	Duration from "@std/time.ms",
 
-	SPAWN_ANY,
-	SPAWN_HERE,
-	SPAWN_IDLE,
-	SPAWN_SPREAD,
-	Slot,
 	msrt_cancel_fire,
 	msrt_cancel_fired,
 	msrt_cancel_free,
@@ -30,7 +25,12 @@ import (
 	msrt_promise_spawn,
 	msrt_promise_take,
 	msrt_promise_wait,
-	msrt_promise_wait_any from "@std/internal/runtime/promises.ms",
+	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
+	SPAWN_ANY,
+	SPAWN_HERE,
+	SPAWN_IDLE,
+	SPAWN_SPREAD,
+	Slot from "@std/internal/runtime/promises.ms",
 )
 
 // Promises: operations whose results are taken once with `wait()`.

@@ -2,12 +2,13 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CSize, ConstPtr, bytes_ptr, pointer_to from "@std/c.ms",
+	bytes_ptr, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
 	is_valid from "@std/data/utf8.ms",
 	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
+	ms_tzdata_at, ms_tzdata_len from "@std/internal/abi/time.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
 	memcmp, memcpy from "@std/internal/c/memory.ms",
@@ -20,10 +21,6 @@ import (
 	sys_wall_clock_now,
 	sys_windows_zone from "@std/internal/time/sys.ms",
 )
-
-extern fn ms_tzdata_at(off CSize) ConstPtr[UInt8]
-
-extern fn ms_tzdata_len() CSize
 
 MIN_SECONDS := -62135596800
 MAX_SECONDS := 253402300799

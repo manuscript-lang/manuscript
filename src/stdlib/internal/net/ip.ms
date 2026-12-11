@@ -2,22 +2,14 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CFn, CInt, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
+	CInt, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
+	msstd_net_codecs_ready, msstd_net_set_ip_codecs from "@std/internal/abi/net.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
 	memcpy from "@std/internal/c/memory.ms",
 	ascii_lower, hex_lower_char, hex_value from "@std/internal/text/ascii.ms",
 )
-
-extern fn msstd_net_codecs_ready() CInt
-
-extern fn msstd_net_set_ip_codecs(
-	pi,
-	pc CFn[fn(ConstPtr[UInt8]?, Int64, Ptr[UInt8]) CInt],
-	ti,
-	tc CFn[fn(ConstPtr[UInt8], Ptr[UInt8]) CInt],
-) Void
 
 export type ParsedIp {
 	v6 Bool

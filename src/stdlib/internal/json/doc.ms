@@ -5,6 +5,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
+	msstd_sh_set_err from "@std/internal/abi/data.ms",
 	KIND_ARRAY,
 	KIND_BOOL,
 	KIND_NULL,
@@ -13,8 +14,7 @@ import (
 	KIND_STRING,
 	MS_STATUS_INVALID_DATA,
 	MS_STATUS_LIMIT_EXCEEDED,
-	MS_STATUS_OK,
-	msstd_sh_set_err from "@std/internal/json/ffi.ms",
+	MS_STATUS_OK from "@std/internal/json/ffi.ms",
 	Scanner,
 	read_string,
 	scan_number,

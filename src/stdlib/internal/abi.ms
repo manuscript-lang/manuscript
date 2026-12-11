@@ -1,5 +1,7 @@
-import Ptr from "@std/c.ms"
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
+)
 
 export type MsString {
 	low, tagged UInt
@@ -140,8 +142,9 @@ export extern type NativeUrl
 
 export extern type RegexScratch
 
-// The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups, environment text, symlinks, whole-file reads
-// and float parsing. Declared once here, so no other module names a libc function.
+// The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups, environment
+// text, symlinks, whole-file reads and float parsing. Declared once here, so no other
+// module names a libc function.
 export extern fn ms_os_wall_clock(sec, nsec Ptr[Int]) Void
 
 export extern fn ms_os_env_bytes(name String) Bytes!

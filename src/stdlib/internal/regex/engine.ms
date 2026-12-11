@@ -5,26 +5,19 @@ import (
 	Regex from "@std/regex.ms",
 
 	MsRegexFailure, RegexScratch from "@std/internal/abi.ms",
+	ms_regex_compile,
+	ms_regex_copy_slots,
+	ms_regex_exec,
+	ms_regex_group_name,
+	ms_regex_offset,
+	ms_regex_scratch,
+	ms_regex_slots from "@std/internal/abi/data.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
-
-extern fn ms_regex_compile(pattern Bytes, var failure &MsRegexFailure) Regex!
-
-extern fn ms_regex_slots(re Regex) UInt
-
-extern fn ms_regex_group_name(re Regex, group UInt) String
-
-extern fn ms_regex_scratch(re Regex) RegexScratch
-
-extern fn ms_regex_exec(re Regex, scratch RegexScratch, subject Bytes, start UInt) Int
-
-extern fn ms_regex_offset(scratch RegexScratch, slot UInt) UInt
-
-extern fn ms_regex_copy_slots(scratch RegexScratch, var slots &List[UInt]) Void
 
 // Compiles `pattern`; a failure carries the engine's code, offset, and message.
 export fn ms_re_compile(pattern &Bytes, var failure &MsRegexFailure) Regex! {

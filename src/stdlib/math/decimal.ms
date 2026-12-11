@@ -1,13 +1,12 @@
 // ms: allow_effect ffi
 
 import (
+	msstd_decimal_from_int, msstd_decimal_parse from "@std/internal/abi/crypto.ms",
 	msstd_decimal_add,
 	msstd_decimal_compare,
 	msstd_decimal_divide,
-	msstd_decimal_from_int,
 	msstd_decimal_multiply,
 	msstd_decimal_negate,
-	msstd_decimal_parse,
 	msstd_decimal_round,
 	msstd_decimal_subtract,
 	msstd_decimal_to_fixed,

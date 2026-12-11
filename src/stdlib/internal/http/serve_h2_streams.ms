@@ -6,8 +6,8 @@
 import (
 	Ptr from "@std/c.ms",
 
+	ms_serve_rt_conn_set, ms_task_cancel from "@std/internal/abi/net.ms",
 	ms_free from "@std/internal/c/memory.ms",
-	ms_serve_rt_conn_set, ms_task_cancel from "@std/internal/http/http.ms",
 	CONN_SET_H2_ACTIVE_STREAMS,
 	H2Conn,
 	H2Stream,

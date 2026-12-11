@@ -7,6 +7,7 @@ import (
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
+	msrt_bigint_to_string from "@std/internal/abi/runtime.ms",
 	DIGITS,
 	ebadmsg,
 	einval,
@@ -18,7 +19,6 @@ import (
 	msstd_big_to_le,
 	msstd_bigint_from_int,
 	msstd_bigint_to_int from "@std/internal/bigint/bigint.ms",
-	msrt_bigint_to_string from "@std/internal/runtime/math.ms",
 	radix_digit from "@std/internal/text/ascii.ms",
 )
 

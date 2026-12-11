@@ -1,10 +1,16 @@
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr, list_ptr from "@std/c.ms",
-	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
-	Timestamp from "@std/time.ms",
+	list_ptr from "@std/c.ms",
+	FileEvent from "@std/os/fs.ms",
 
-	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi.ms",
+	ms_fs_file_name_text,
+	ms_fs_file_read_whole,
+	ms_fs_path_into,
+	ms_fs_read_whole,
+	ms_fs_watch_next,
+	ms_io_read_into,
+	msstd_fs_file_op,
+	msstd_fs_pool from "@std/internal/abi/fs.ms",
 	msrt_bytes_adopt,
 	msrt_bytes_buffer,
 	msrt_list_into_bytes from "@std/internal/c/bytes.ms",
@@ -18,21 +24,6 @@ export extern type NativeFile
 
 // The runtime handle behind a `RawWatcher`.
 export extern type NativeWatcher
-
-export extern fn msstd_io_close(file NativeFile) Void!
-
-export extern fn msstd_fs_file_clone(file NativeFile) FileHandle!
-
-export extern fn msstd_fs_file_clone_into(output, input NativeFile) Void!
-
-// Reads up to `cap` bytes into `dst` (a plain C ABI call: Manuscript allocated the
-// buffer and builds the
-// `Bytes`). `positioned` reads at `offset` instead of the stream position; `until_eof` ends the read with `null`
-// when no byte was read.
-extern fn ms_io_read_into(
-	file NativeFile, offset Int, positioned, text, until_eof Bool, dst Ptr[UInt8],
-	cap UInt
-) UInt?!
 
 // The next chunk of at most `max_bytes` (and never more than 64 KiB), or null at the
 // end.
@@ -63,14 +54,6 @@ export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes
 
 IO_CHUNK UInt := 65536
 
-export extern fn msstd_io_write_bytes(file NativeFile, data Bytes) Void!
-
-export extern fn msstd_fs_file_pwrite(
-	file NativeFile, offset UInt, data Bytes, positioned Bool
-) Void!
-
-extern fn ms_fs_file_read_whole(file NativeFile, max_bytes UInt?) MsBuf!
-
 // The rest of an open file (up to `max_bytes`): the runtime reads it into memory it
 // hands over.
 // ms: allow_effect ffi
@@ -85,25 +68,12 @@ export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)
 }
 
-export extern fn msstd_fs_file_stat_raw(file NativeFile) MsFsStatRaw!
-
-// Copies the file's name into `buf` and returns its length.
-extern fn ms_fs_file_name_text(file NativeFile, buf Ptr[UInt8], cap UInt) UInt
-
 // ms: allow_effect ffi
 export fn fs_file_name(file &NativeFile) Bytes {
 	return bytes_from_c(
 		(buf) => ms_fs_file_name_text(file, buf.pointer(), buf.length())
 	)
 }
-
-export extern fn msstd_fs_file_op(file NativeFile, op, a, b Int) Int!
-
-export extern fn msstd_fs_file_set_times(
-	file NativeFile, accessed, modified Timestamp
-) Void!
-
-extern fn ms_fs_watch_next(watcher NativeWatcher) MsFsEvent?!
 
 // The next event as a one-element batch, or null once the watcher ends.
 // ms: allow_effect ffi
@@ -116,16 +86,6 @@ export fn msstd_fs_watch_next(watcher &NativeWatcher) List[FileEvent]?! {
 	kind := if raw.kind == 2 { "rescan" } else if raw.kind == 1 { "rename" } else { "change" }
 	return ok([FileEvent(path, kind)])
 }
-
-export extern fn msstd_fs_watch_close(watcher NativeWatcher) Void
-
-export extern fn msstd_fs_watch_native(
-	path String, recursive Bool, max_events UInt?, overflow String
-) RawWatcher!
-
-// The text a path resolves to, written into `dst`: `which` is PATH_REALPATH or
-// PATH_READLINK.
-extern fn ms_fs_path_into(path Bytes, which Int, dst Ptr[UInt8], cap UInt) UInt!
 
 // The largest path any supported host returns: Windows' 32767 UTF-16 units are 98301
 // UTF-8 bytes.
@@ -149,8 +109,6 @@ export fn fs_canonicalize(path &Bytes) Bytes! {
 	return path_text(path, PATH_REALPATH)
 }
 
-extern fn ms_fs_read_whole(path String, max_bytes UInt?) MsBuf!
-
 // The whole file at `path` (up to `max_bytes`): the runtime reads it into memory it
 // hands over.
 // ms: allow_effect ffi
@@ -164,14 +122,6 @@ export fn fs_read_link(path &Bytes) Bytes! {
 	return path_text(path, PATH_READLINK)
 }
 
-export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void!
-
-export extern fn msstd_fs_append_file(path String, data Bytes) Void!
-
-// The file-write pool: `take` true asks for room for `bytes` and returns whether it was
-// granted; false gives the room back.
-extern fn msstd_fs_pool(take Bool, bytes Int) Bool
-
 export fn fs_pool_admit(bytes Int) Bool {
 	return msstd_fs_pool(true, bytes)
 }
@@ -179,23 +129,3 @@ export fn fs_pool_admit(bytes Int) Bool {
 export fn fs_pool_release() Void {
 	void msstd_fs_pool(false, 0)
 }
-
-export extern fn msstd_fs_open(path Bytes, mode_code Int, mode UInt) NativeFile!
-
-export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) MsFsStatRaw!
-
-export extern fn msstd_fs_exists(path String, follow Bool) Int!
-
-export extern fn msstd_fs_scandir_typed(path Bytes) List[MsFsDirEntry]!
-
-export extern fn msstd_fs_path_op(
-	op Int, path, other Bytes, a, b Int, follow Bool
-) Void!
-
-export extern fn msstd_fs_set_times(
-	path Bytes, accessed, modified Timestamp, follow Bool
-) Void!
-
-export extern fn msstd_fs_stat_filesystem(path String) FileSystemInfo!
-
-export extern fn msstd_fs_wait_tick(interval_ns Int) Void!

@@ -21,9 +21,10 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
+	msstd_http_client_share from "@std/internal/abi/net.ms",
 	CurlRequest, http_client_send from "@std/internal/http/client.ms",
 	CurlBody from "@std/internal/http/client_body.ms",
-	NativeHttpClient, msstd_http_client_share from "@std/internal/http/http.ms",
+	NativeHttpClient from "@std/internal/http/http.ms",
 	within from "@std/internal/runtime/count.ms",
 )
 

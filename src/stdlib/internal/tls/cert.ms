@@ -7,16 +7,13 @@ import (
 	Timestamp from "@std/time.ms",
 
 	MsCertInfo, MsDnEntry from "@std/internal/abi.ms",
+	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
 	auth_failed,
 	invalid_data,
 	invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
 )
-
-extern fn ms_cert_describe(der Bytes, var info &MsCertInfo) Bool
-
-extern fn ms_cert_verify(chain, roots List[Bytes], server_name String, now Int) Bool
 
 fn ascii_trim_view(s &Bytes) Bytes {
 	n := s.length()

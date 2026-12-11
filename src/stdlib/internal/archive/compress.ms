@@ -9,29 +9,19 @@ import (
 	ZLIB_SYNC,
 	ZlibDecoder as NativeDecoder,
 	ZlibEncoder as NativeEncoder from "@std/internal/abi.ms",
+	ms_zlib_decode,
+	ms_zlib_decoder_close,
+	ms_zlib_decoder_inactive,
+	ms_zlib_decoder_new,
+	ms_zlib_encode,
+	ms_zlib_encoder_close,
+	ms_zlib_encoder_inactive,
+	ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
 )
 
 export COMPRESS_DEFLATE := ZLIB_DEFLATE
 WS_DEFLATE_LEVEL := 1
 NO_LIMIT := -1
-
-extern fn ms_zlib_encoder_inactive() NativeEncoder
-
-extern fn ms_zlib_encoder_new(format, level Int) NativeEncoder!
-
-extern fn ms_zlib_encode(
-	enc NativeEncoder, data Bytes, flush, max_bytes Int, var out &Bytes
-) Void!
-
-extern fn ms_zlib_encoder_close(enc NativeEncoder) Void
-
-extern fn ms_zlib_decoder_inactive() NativeDecoder
-
-extern fn ms_zlib_decoder_new(format, max_bytes Int) NativeDecoder!
-
-extern fn ms_zlib_decode(dec NativeDecoder, data Bytes, eof Bool, var out &Bytes) Void!
-
-extern fn ms_zlib_decoder_close(dec NativeDecoder) Void
 
 fn limit_of(max_bytes UInt?) Int {
 	if max_bytes == null { return NO_LIMIT }

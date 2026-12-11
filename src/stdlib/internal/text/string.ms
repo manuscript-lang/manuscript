@@ -2,19 +2,10 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 
+	msrt_ucd_bytes from "@std/internal/abi/runtime.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	Utf8Rune, append_utf8, decode_rune from "@std/internal/text/utf8.ms",
 )
-
-extern fn msrt_ucd_bytes() Bytes
-
-// `text` without leading (`at_start`) and trailing (`at_end`) white space, borrowed from `text`.
-export extern fn msrt_string_trim_by(hold text String, at_start, at_end Bool) &String
-
-export extern fn msrt_string_fields(hold text String) List[&String]
-
-// Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.
-export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
 
 type NormRec {
 	info Int

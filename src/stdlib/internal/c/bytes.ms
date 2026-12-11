@@ -1,8 +1,8 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-	CChar, CInt, CMemory, ConstPtr, Ptr, c_memory, c_str from "@std/c.ms",
+	Bytes from "@std/bytes.ms",
+	CMemory, ConstPtr, c_memory from "@std/c.ms",
 	panic from "@std/core.ms",
 )
 

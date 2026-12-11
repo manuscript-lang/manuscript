@@ -6,10 +6,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 
-	NativeFile,
-	io_read,
-	msstd_io_close,
-	msstd_io_write_bytes from "@std/internal/fs/fs.ms",
+	msstd_io_close, msstd_io_write_bytes from "@std/internal/abi/fs.ms",
+	NativeFile, io_read from "@std/internal/fs/fs.ms",
 	fs_file_sync from "@std/internal/fs/ops.ms",
 )
 

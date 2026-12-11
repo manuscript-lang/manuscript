@@ -1,24 +1,15 @@
 // ms: allow_effect ffi
 
 import (
-	Ptr from "@std/c.ms",
-
+	msrt_map_key_at,
+	msrt_map_slots,
+	msrt_map_value_at from "@std/internal/abi/runtime.ms",
 	raw_view from "@std/internal/runtime/raw.ms",
 )
 
 // A mutable key-value collection that remembers insertion order. Keys use their
 // `Hashable` implementation to decide equality.
 export extern type Map[T Hashable, U]
-
-// The entry slots a map has, live or removed: the range `msrt_map_key_at` and
-// `msrt_map_value_at` take.
-extern fn msrt_map_slots[K Hashable, V](hold map Map[K, V]) UInt
-
-// Where the key of the entry in `slot` lives, or null when that entry was removed.
-extern fn msrt_map_key_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[K]?
-
-// Where the value of the entry in `slot` lives, or null when that entry was removed.
-extern fn msrt_map_value_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[V]?
 
 // Makes room for `extra` more entries beyond the current length, so adding them does
 // not rehash. The entries are unchanged; `extra` of zero or below does nothing.

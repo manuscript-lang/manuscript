@@ -12,10 +12,11 @@ import (
 	WebSocket, web_socket_from from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
+	msstd_http_client_close from "@std/internal/abi/net.ms",
 	CurlRequest, http_client_send from "@std/internal/http/client.ms",
 	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http/client_body.ms",
 	header_ascii_lower_text, header_valid_name from "@std/internal/http/headers.ms",
-	NativeHttpClient, msstd_http_client_close from "@std/internal/http/http.ms",
+	NativeHttpClient from "@std/internal/http/http.ms",
 	serve_exchange_close,
 	serve_exchange_headers,
 	serve_exchange_method,

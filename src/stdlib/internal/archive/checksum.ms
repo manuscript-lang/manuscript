@@ -1,10 +1,10 @@
 // ms: allow_effect ffi
 
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
 
-extern fn ms_zlib_crc32(crc UInt32, data Bytes) UInt32
-
-extern fn ms_zlib_adler32(adler UInt32, data Bytes) UInt32
+	ms_zlib_adler32, ms_zlib_crc32 from "@std/internal/abi/crypto.ms",
+)
 
 export fn zlib_crc32(crc UInt32, data &Bytes) UInt32 {
 	return ms_zlib_crc32(crc, data)

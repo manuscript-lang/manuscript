@@ -6,60 +6,39 @@ import (
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
-	count_of from "@std/internal/c/int.ms",
-	ldexp, log2 from "@std/internal/c/libm.ms",
-	memset from "@std/internal/c/memory.ms",
-	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	BN_add,
+	BN_clear_bit,
+	BN_cmp,
+	BN_div,
+	BN_dup,
+	BN_free,
+	BN_is_negative,
+	BN_is_one,
+	BN_is_zero,
+	BN_lshift,
+	BN_mod_exp,
+	BN_mod_inverse,
+	BN_mul,
+	BN_new,
+	BN_nnmod,
+	BN_num_bits,
+	BN_rshift,
+	BN_sub from "@std/internal/abi/crypto.ms",
 	BN_bn2lebinpad,
 	BN_lebin2bn,
 	BN_set_negative,
-	Bignum,
-	BnCtx,
 	msrt_post_fault,
 	msstd_big_bn,
 	msstd_big_wrap,
 	msstd_bn_ctx,
 	msstd_bn_is_no_inverse,
-	msstd_bn_must from "@std/internal/runtime/math.ms",
+	msstd_bn_must from "@std/internal/abi/runtime.ms",
+	count_of from "@std/internal/c/int.ms",
+	ldexp, log2 from "@std/internal/c/libm.ms",
+	memset from "@std/internal/c/memory.ms",
+	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	Bignum from "@std/internal/runtime/math.ms",
 )
-
-extern fn BN_new() Ptr[Bignum]?
-
-extern fn BN_free(a Ptr[Bignum]?) Void
-
-extern fn BN_dup(a ConstPtr[Bignum]?) Ptr[Bignum]?
-
-extern fn BN_add(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
-
-extern fn BN_sub(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
-
-extern fn BN_mul(r Ptr[Bignum], a, b ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
-
-extern fn BN_div(dv, rem Ptr[Bignum]?, m, d ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
-
-extern fn BN_nnmod(r Ptr[Bignum], m, d ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
-
-extern fn BN_cmp(a, b ConstPtr[Bignum]) CInt
-
-extern fn BN_mod_exp(r Ptr[Bignum], a, p, m ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
-
-extern fn BN_mod_inverse(
-	ret Ptr[Bignum]?, a, n ConstPtr[Bignum], ctx Ptr[BnCtx]
-) Ptr[Bignum]?
-
-extern fn BN_lshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
-
-extern fn BN_rshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
-
-extern fn BN_is_negative(b ConstPtr[Bignum]) CInt
-
-extern fn BN_is_zero(a ConstPtr[Bignum]) CInt
-
-extern fn BN_is_one(a ConstPtr[Bignum]) CInt
-
-extern fn BN_num_bits(a ConstPtr[Bignum]) CInt
-
-extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
 
 MAX_BITS := 16777216
 export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"

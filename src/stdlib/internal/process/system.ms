@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Ptr, pointer_to from "@std/c.ms",
+	pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
 	CpuInfo,
 	MemoryUsage,
@@ -10,43 +10,24 @@ import (
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi.ms",
+	MsHostMetrics from "@std/internal/abi.ms",
+	ms_alloc_counts,
+	ms_core_operations,
+	ms_host_available_memory,
+	ms_host_constrained_memory,
+	ms_host_cpu_count,
+	ms_host_home_dir,
+	ms_host_hostname,
+	ms_host_metrics,
+	ms_host_resident_memory,
+	ms_host_uname,
+	ms_process_heap_stats,
+	ms_system_constant,
+	ms_system_cpu_rows,
+	msstd_sys_platform_bits,
+	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
-
-extern fn msstd_sys_platform_bits() Int
-
-extern fn msstd_system_network_interfaces_raw() List[MsIfRow]!
-
-extern fn ms_host_hostname() String!
-
-extern fn ms_host_home_dir() String!
-
-extern fn ms_host_uname(kind Int) String!
-
-extern fn ms_host_metrics() MsHostMetrics!
-
-extern fn ms_host_available_memory() UInt
-
-extern fn ms_host_constrained_memory() UInt
-
-extern fn ms_host_resident_memory() UInt!
-
-extern fn ms_host_cpu_count() UInt
-
-// Whether the host error number `rc` has the name `name` (`ENOENT`).
-export extern fn ms_host_error_is(rc Int, name String) Bool
-
-extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
-
-extern fn ms_core_operations() UInt
-
-extern fn ms_alloc_counts(allocs, bytes Ptr[UInt]) Void
-
-export extern fn ms_host_fail(rc Int, op, name String) Void!
-
-// The host's constant number `index` (1 when it has one, written through `value`).
-extern fn ms_system_constant(index UInt, value Ptr[Int]) UInt8
 
 // The host's signal and priority constants, named in the order the runtime lists them.
 CONSTANT_NAMES := [
@@ -70,10 +51,6 @@ export fn system_constants() Map[String, Int] {
 
 	return out
 }
-
-export extern fn msstd_system_user_info() MsUserRow!
-
-extern fn ms_system_cpu_rows() List[MsCpuRow]!
 
 export fn msstd_system_metrics() MsHostMetrics! {
 	return ms_host_metrics()

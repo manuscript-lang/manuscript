@@ -1,6 +1,6 @@
 import (
+	msrt_bits_trailing_zeros from "@std/internal/abi/runtime.ms",
 	AtomKind, GlobAtom, GlobSeq from "@std/internal/path/glob_syntax.ms",
-	msrt_bits_trailing_zeros from "@std/internal/runtime/math.ms",
 )
 
 export fn positions_new(n UInt) Positions {

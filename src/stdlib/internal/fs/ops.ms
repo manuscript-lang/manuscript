@@ -7,18 +7,16 @@ import (
 	Timestamp from "@std/time.ms",
 
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi.ms",
-	entropy_bytes from "@std/internal/crypto/random.ms",
-	NativeFile,
-	file_pread,
-	fs_canonicalize,
-	fs_file_name,
+	ms_host_tmp_dir,
 	msstd_fs_file_op,
 	msstd_fs_file_pwrite,
 	msstd_fs_file_stat_raw,
 	msstd_fs_open,
 	msstd_fs_path_op,
 	msstd_fs_scandir_typed,
-	msstd_fs_stat_raw from "@std/internal/fs/fs.ms",
+	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
+	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
 	LIMIT_UNBOUNDED,
 	bytes_basename,
 	bytes_clean,
@@ -33,10 +31,6 @@ import (
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
-
-// The temporary directory in `/` form, as the host spells it; empty when the host has
-// none.
-extern fn ms_host_tmp_dir() Bytes
 
 export FS_OPS_MAX_DEPTH UInt := 4096
 FS_READ_CHUNK UInt := 65536
