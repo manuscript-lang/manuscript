@@ -15,7 +15,7 @@ import (
 	H1_DEC_DONE,
 	h1_body_feed,
 	h1_body_is_done from "@std/internal/http/h1_body.ms",
-	RtConn,
+	ServeConn,
 	ServeSlots,
 	conn_shutdown_write,
 	ms_serve_rt_conn_consume,
@@ -43,7 +43,7 @@ import (
 )
 
 // Closes the connection a handler took over, once the request is done with it.
-fn close_hijacked(conn Ptr[RtConn]) Void {
+fn close_hijacked(conn Ptr[ServeConn]) Void {
 	hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(conn.address()))
 	if not hij.is_ok() { return }
 
@@ -71,7 +71,7 @@ fn body_complete(box &ServeEx) Bool {
 // Feeds what the connection has buffered to the decoder, then waits for more. Returns
 // the body bytes dropped, or `NO_POS` when the body is malformed or the wait failed.
 fn drain_round(
-	conn Ptr[RtConn], deadline Int, var dec &H1BodyDecoder, var decoded &BytesBuilder
+	conn Ptr[ServeConn], deadline Int, var dec &H1BodyDecoder, var decoded &BytesBuilder
 ) UInt {
 	var dropped UInt = 0
 
@@ -92,7 +92,9 @@ fn drain_round(
 }
 
 // Reads and drops the rest of a request body that the handler left unread.
-fn drain_h1_stream(box_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) Bool {
+fn drain_h1_stream(
+	box_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
+) Bool {
 	var box = box_ptr.read()
 	var dec = load_dec(box, slots)
 	var decoded = BytesBuilder()
@@ -118,7 +120,9 @@ fn drain_h1_stream(box_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]
 
 // Finishes reading the request body so the connection can serve the next request.
 // Returns false when the body is malformed, too long, or cut off.
-fn drain_h1_body(box_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) Bool {
+fn drain_h1_body(
+	box_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
+) Bool {
 	box := box_ptr.read()
 	if box.body_bad != 0 { return false }
 	if box.dec_mode == H1_BODY_NONE { return true }
@@ -133,7 +137,9 @@ fn drain_h1_body(box_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) 
 
 // The response was sent in full: keep the connection when the request body is drained
 // and neither side asked to close.
-fn finish_started(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) Bool {
+fn finish_started(
+	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
+) Bool {
 	if not drain_h1_body(ex_ptr, conn, slots) {
 		serve_drain_peer(conn)
 		return false
@@ -151,7 +157,7 @@ fn finish_started(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) 
 
 // The handler failed or ran out of time: answer with an error when nothing was sent.
 fn finish_failed(
-	ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots], timed Bool
+	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots], timed Bool
 ) Bool {
 	box := ex_ptr.read()
 
@@ -201,7 +207,7 @@ fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool {
 }
 
 // Ends a chunked response. Returns whether the write worked.
-fn write_last_chunk(box &ServeEx, conn Ptr[RtConn]) Bool {
+fn write_last_chunk(box &ServeEx, conn Ptr[ServeConn]) Bool {
 	end_chunk := "0\r\n\r\n".view_bytes()
 	st := ms_serve_rt_conn_write_ptr(
 		conn, bytes_ptr(end_chunk), end_chunk.length(), box.deadline_ns
@@ -210,7 +216,9 @@ fn write_last_chunk(box &ServeEx, conn Ptr[RtConn]) Bool {
 }
 
 // The handler returned normally: complete the response and decide on the connection.
-fn finish_completed(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]) Bool {
+fn finish_completed(
+	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
+) Bool {
 	box := ex_ptr.read()
 	keeps_alive := box.keep_alive != 0
 	var ok_open = true
@@ -235,7 +243,7 @@ fn finish_completed(ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots]
 }
 
 // Closes a connection whose request upgraded or whose upgrade was rejected.
-fn finish_upgrade(conn Ptr[RtConn], hijacked Bool) Void {
+fn finish_upgrade(conn Ptr[ServeConn], hijacked Bool) Void {
 	if hijacked {
 		close_hijacked(conn)
 		return
@@ -246,7 +254,7 @@ fn finish_upgrade(conn Ptr[RtConn], hijacked Bool) Void {
 
 // Finishes a request that neither upgraded nor was rejected.
 fn finish_h1_ordinary(
-	ex_ptr Ptr[ServeEx], conn Ptr[RtConn], slots Ptr[ServeSlots], failure Int
+	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots], failure Int
 ) Bool {
 	fast := ex_ptr.read()
 	late := fast.deadline_ns >= 0 and serve_deadline_after(0) > fast.deadline_ns

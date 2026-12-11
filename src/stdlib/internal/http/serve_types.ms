@@ -9,7 +9,7 @@ import (
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
 	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http/h2_ffi.ms",
-	RtConn,
+	ServeConn,
 	ServeSlots,
 	conn_admit,
 	conn_shutdown_write,
@@ -68,7 +68,7 @@ export extern fn free(ptr Ptr[Void]?) Void
 
 export extern type H2Stream {
 	conn Ptr[H2Conn]?
-	rt_conn Ptr[RtConn]?
+	rt_conn Ptr[ServeConn]?
 	stream_id Int64
 	token, task UInt64
 	inbox_head, inbox_tail Ptr[H2ChunkNode]?
@@ -79,7 +79,7 @@ export extern type H2Stream {
 }
 
 export extern type H2Conn {
-	rt_conn Ptr[RtConn]?
+	rt_conn Ptr[ServeConn]?
 	ng Ptr[NgH2State]?
 	out_token, settle_token, writer_task UInt64
 	pump_dead, writer_done, goaway_sent, last_stream_id, stream_count, write_timeout_ns, max_body, max_header, handler_timeout_ns Int64
@@ -88,7 +88,7 @@ export extern type H2Conn {
 
 export extern type ServeEx {
 	slots Ptr[ServeSlots]?
-	rt_conn Ptr[RtConn]?
+	rt_conn Ptr[ServeConn]?
 	method_code, minor, dec_mode Int64
 	decoded_pos UInt64
 	dcache_sec, deadline_ns, max_response Int64
@@ -122,7 +122,7 @@ export fn serve_deadline_after(t Int) Int {
 	return now + t
 }
 
-export fn serve_drain_peer(c Ptr[RtConn]) Void {
+export fn serve_drain_peer(c Ptr[ServeConn]) Void {
 	if ms_serve_rt_conn_get(c, CONN_CANCELLED) != 0 { return }
 
 	conn_shutdown_write(c)
@@ -286,7 +286,7 @@ export fn swap_request_hdrs(slots Ptr[ServeSlots], var h &HttpHeaders) Void {
 }
 
 // Writes the bytes in `out` to the connection and returns the I/O status.
-export fn write_out(rc Ptr[RtConn]?, hold out &BytesBuilder, deadline Int) Int {
+export fn write_out(rc Ptr[ServeConn]?, hold out &BytesBuilder, deadline Int) Int {
 	if rc == null { return MS_STATUS_OK }
 	return ms_serve_rt_conn_write_ptr(
 		rc, bytes_ptr(out.view(0, out.length())), out.length(), deadline
@@ -296,7 +296,7 @@ export fn write_out(rc Ptr[RtConn]?, hold out &BytesBuilder, deadline Int) Int {
 // Allocates the exchange of one request, or returns null when memory runs out. A
 // stream of an HTTP/2 connection passes `sp`.
 export fn new_serve_ex(
-	rt_conn Ptr[RtConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
+	rt_conn Ptr[ServeConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
 ) Ptr[ServeEx]? {
 	raw := calloc(to_csize(1), to_csize(c_size[ServeEx]()))
 	if raw == null { return null }
@@ -361,7 +361,7 @@ export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
 }
 
 // Why the connection cannot take another request, or empty after admitting it.
-export fn admission_problem(rt_conn Ptr[RtConn]) String {
+export fn admission_problem(rt_conn Ptr[ServeConn]) String {
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
 	if conn_admit(rt_conn) == 0 { return "server busy" }
 

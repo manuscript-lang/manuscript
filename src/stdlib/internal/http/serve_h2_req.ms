@@ -17,7 +17,7 @@ import (
 	header_eq_ci_range,
 	header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
-	RtConn,
+	ServeConn,
 	conn_unadmit,
 	ms_serve_rt_call_handler,
 	msrt_serve_slot_swap from "@std/internal/http/http.ms",
@@ -362,7 +362,7 @@ fn finish_h2_stream(
 // Answers or serves a request. Returns -1 when it was answered without running the
 // handler, else the handler's failure code (0 when it did not fail).
 fn start_h2_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[RtConn], cptr Ptr[H2Conn], sp Ptr[H2Stream],
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], sp Ptr[H2Stream],
 	var req &H2Request
 ) Int {
 	var cache = H2DateCache(sec: -1, cached: "")

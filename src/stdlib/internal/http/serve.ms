@@ -7,7 +7,7 @@ import (
 
 	h2_drop_cb from "@std/internal/http/h2.ms",
 	NativeServing,
-	RtConn,
+	ServeConn,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_handshake,
 	msstd_serve_rt_new from "@std/internal/http/http.ms",
@@ -27,7 +27,7 @@ DEFAULT_HEADER_BYTES UInt := 1048576
 // No limit.
 NO_LIMIT UInt := 18446744073709551615
 
-export fn serve_conn_entry_cb(rt_conn Ptr[RtConn]) Void {
+export fn serve_conn_entry_cb(rt_conn Ptr[ServeConn]) Void {
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 
 	if (

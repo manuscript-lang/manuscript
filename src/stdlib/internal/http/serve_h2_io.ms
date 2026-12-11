@@ -18,7 +18,7 @@ import (
 	h2_write_data from "@std/internal/http/h2.ms",
 	H2ChunkNode, H2SendChunk, NgH2State from "@std/internal/http/h2_ffi.ms",
 	h2_chunk_free from "@std/internal/http/h2_nodes.ms",
-	RtConn,
+	ServeConn,
 	ServeSlots,
 	conn_close,
 	ms_serve_rt_conn_get,
@@ -50,12 +50,12 @@ export fn h2_flush_writer(cptr Ptr[H2Conn]) Void {
 
 // Whether the writer has nothing left to do: the connection was handed off or the
 // reader stopped.
-fn writer_stopped(rc Ptr[RtConn], c &H2Conn) Bool {
+fn writer_stopped(rc Ptr[ServeConn], c &H2Conn) Bool {
 	return ms_serve_rt_conn_get(rc, CONN_H2_HANDED) != 0 or c.pump_dead != 0
 }
 
 // Writes one chunk of session output; closes the connection when that fails.
-fn write_h2_chunk(rc Ptr[RtConn], c &H2Conn, chunk &H2SendChunk) Bool {
+fn write_h2_chunk(rc Ptr[ServeConn], c &H2Conn, chunk &H2SendChunk) Bool {
 	dl := serve_deadline_after(c.write_timeout_ns)
 	wst := ms_serve_rt_conn_write_ptr(rc, chunk.ptr, chunk.len, dl).to_int()
 	if wst == MS_STATUS_OK { return true }

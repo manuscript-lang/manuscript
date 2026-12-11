@@ -101,7 +101,7 @@ export fn serve_exchange_method(addr Int) String {
 	return ""
 }
 
-// The request bytes the box points at, `addr` being an address inside `req_blob_addr`.
+// The request bytes at `addr`, an address inside the request blob.
 fn blob_at(addr Int) ConstPtr[UInt8] {
 	p Ptr[UInt8] := ms_serve_int_to_ptr(addr)
 	return p.as_const()

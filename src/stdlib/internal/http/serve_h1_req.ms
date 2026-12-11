@@ -17,7 +17,7 @@ import (
 	H1_PARSE_BAD,
 	H1_PARSE_PARTIAL,
 	h1_parse_request_raw from "@std/internal/http/h1_parse.ms",
-	RtConn,
+	ServeConn,
 	ServeSlots,
 	conn_unadmit,
 	ms_serve_ptr_to_int,
@@ -267,7 +267,7 @@ fn start_exchange(
 
 // Checks a request that parsed cleanly against the server's state and limits.
 fn late_h1_problem(
-	rt_conn Ptr[RtConn], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
+	rt_conn Ptr[ServeConn], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
 ) H1Head {
 	if not pres.text { return refuse_head(400, "invalid UTF-8 request") }
 
@@ -294,7 +294,7 @@ fn store_custom_method(
 
 // Runs the handler for the staged request, then finishes the exchange.
 fn run_h1_handler(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[RtConn], deadline Int, body_done Bool
+	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], deadline Int, body_done Bool
 ) Bool {
 	watch_flag UInt8 := if body_done { 1 } else { 0 }
 	failure := ms_serve_rt_call_handler(
