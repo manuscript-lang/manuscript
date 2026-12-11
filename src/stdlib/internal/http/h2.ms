@@ -15,6 +15,7 @@ import (
 	HttpHeaders from "@std/net/http.ms",
 
 	to_csize from "@std/internal/c/int.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	build_callbacks,
 	build_options,
 	cb_read_body from "@std/internal/http/h2_callbacks.ms",
@@ -26,8 +27,6 @@ import (
 	NgNv,
 	NgSession,
 	NgSettingsEntry,
-	calloc,
-	free,
 	ms_serve_h2_submit_response,
 	nghttp2_option_del,
 	nghttp2_session_callbacks_del,
@@ -58,9 +57,7 @@ import (
 )
 
 export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
-	raw := calloc(to_csize(1), to_csize(c_size[NgH2State]()))
-	if raw == null { return null }
-
+	raw := ms_alloc_zeroed(to_csize(c_size[NgH2State]()))
 	st Ptr[NgH2State] := raw
 	st.write(NgH2State(
 		ng: null, max_header_bytes: max_header_bytes, hdr_stream: 0, hdr_bytes: 0,
@@ -71,7 +68,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 	cbs := build_callbacks()
 
 	if cbs == null {
-		free(st)
+		ms_free(st)
 		return null
 	}
 
@@ -79,7 +76,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 
 	if opt == null {
 		nghttp2_session_callbacks_del(cbs)
-		free(st)
+		ms_free(st)
 		return null
 	}
 
@@ -89,14 +86,14 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 	nghttp2_option_del(opt)
 
 	if rc != 0 {
-		free(st)
+		ms_free(st)
 		return null
 	}
 
 	ng_val := ng
 
 	if ng_val == null {
-		free(st)
+		ms_free(st)
 		return null
 	}
 
@@ -135,7 +132,7 @@ export fn h2_session_free(raw Ptr[NgH2State]?) Void {
 		cur = next
 	}
 
-	free(st)
+	ms_free(st)
 }
 
 export fn h2_drop_cb(st Ptr[NgH2State]) Void {
@@ -254,9 +251,7 @@ fn fill_nva(var nva &CMemory[NgNv], hold fields &H2Fields, dummy ConstPtr[UInt8]
 }
 
 fn new_out(st Ptr[NgH2State], stream_id Int32) Ptr[NgH2Out]? {
-	raw := calloc(to_csize(1), to_csize(c_size[NgH2Out]()))
-	if raw == null { return null }
-
+	raw := ms_alloc_zeroed(to_csize(c_size[NgH2Out]()))
 	var s = st.read()
 	np Ptr[NgH2Out] := raw
 	np.write(NgH2Out(

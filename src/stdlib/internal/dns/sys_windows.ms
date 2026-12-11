@@ -2,10 +2,11 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CSize, Ptr, pointer_to from "@std/c.ms",
+	Ptr, pointer_to from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
+	ms_alloc, ms_free from "@std/internal/c/memory.ms",
 )
 
 ERROR_BUFFER_OVERFLOW := 111
@@ -29,12 +30,6 @@ extern type WinFixedInfoHead {
 	dns_list WinIpAddrString
 }
 
-// ms: allow MSL143 malloc returns memory with no C type
-extern fn malloc(size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-extern fn free(ptr Ptr[Void]?) Void
-
 extern fn GetNetworkParams(info Ptr[WinFixedInfoHead]?, len Ptr[UInt32]) UInt32
 
 type CMemGuard {
@@ -44,7 +39,7 @@ type CMemGuard {
 fn move CMemGuard.close() Void! {
 	p := self.raw
 	self.raw = null
-	if p != null { free(p) }
+	if p != null { ms_free(p) }
 }
 
 fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
@@ -89,9 +84,7 @@ export fn dns_host_config_text() Bytes {
 	sz := size.to_uint64()
 	if rc0 != ERROR_BUFFER_OVERFLOW or sz < 296 { return Bytes([]) }
 
-	block := malloc(to_csize(sz))
-	if block == null { return Bytes([]) }
-
+	block := ms_alloc(to_csize(sz))
 	info Ptr[WinFixedInfoHead] := block
 	mem := CMemGuard(raw: info)
 	buf := mem.raw

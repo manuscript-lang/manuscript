@@ -6,6 +6,7 @@ import (
 
 	msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
+	memcmp, memcpy, ms_alloc, ms_free from "@std/internal/c/memory.ms",
 	bytes_match_25519_pkcs8,
 	bytes_match_25519_spki,
 	ec_scalar_tlv,
@@ -31,14 +32,6 @@ extern type OsslParam
 extern type Asn1Object
 
 extern type X509Algor
-
-extern fn malloc(size CSize) Ptr[UInt8]?
-
-extern fn free(ptr Ptr[UInt8]) Void
-
-extern fn memcpy(dst Ptr[UInt8], src ConstPtr[UInt8], n CSize) Ptr[UInt8]?
-
-extern fn memcmp(a, b ConstPtr[UInt8], n CSize) CInt
 
 extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
 
@@ -411,11 +404,9 @@ fn ec_pair_with_point(
 }
 
 fn ec_pair_from_scalar(d ConstPtr[Bignum], curve Int, name_cstr &String) Ptr[EvpPkey]? {
-	buf := malloc(to_csize(EC_POINT_MAX))
-	if buf == null { return null }
-
+	buf := ms_alloc(to_csize(EC_POINT_MAX))
 	key := ec_pair_with_point(d, curve, name_cstr, buf)
-	free(buf)
+	ms_free(buf)
 	return key
 }
 
@@ -513,15 +504,13 @@ fn parse_25519_public(v &Bytes) ParsedKey {
 
 // The PrivateKeyInfo of a PKCS#8 DER, or null; the DER is copied and the copy wiped.
 fn pkcs8_info(v &Bytes, len UInt) Ptr[Pkcs8PrivKeyInfo]? {
-	raw := malloc(to_csize(len))
-	if raw == null { return null }
-
+	raw := ms_alloc(to_csize(len))
 	void memcpy(raw, bytes_ptr(v), to_csize(len))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
 	info_raw := crypto_d2i_pkcs8(u8, len.to_int() or 0)
 	OPENSSL_cleanse(raw, to_csize(len))
-	free(raw)
+	ms_free(raw)
 	if info_raw == null { return null }
 
 	info Ptr[Pkcs8PrivKeyInfo] := info_raw
@@ -612,14 +601,12 @@ fn rsa_parsed(key Ptr[EvpPkey]?, v &Bytes, len UInt) ParsedKey {
 // The key of a SubjectPublicKeyInfo DER that is already in canonical form and of a kind
 // this module accepts.
 fn parse_spki_public(v &Bytes, vlen UInt) ParsedKey {
-	raw := malloc(to_csize(vlen))
-	if raw == null { return no_key() }
-
+	raw := ms_alloc(to_csize(vlen))
 	void memcpy(raw, bytes_ptr(v), to_csize(vlen))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
 	key_raw := crypto_d2i_pubkey(u8, vlen.to_int() or 0)
-	free(raw)
+	ms_free(raw)
 	if key_raw == null { return no_key() }
 
 	key Ptr[EvpPkey] := key_raw

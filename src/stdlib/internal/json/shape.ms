@@ -5,7 +5,9 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CSize, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+	CChar, CInt, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+
+	memcpy from "@std/internal/c/memory.ms",
 )
 
 export SH_VOID := 0
@@ -27,9 +29,6 @@ export SH_OBJECT := 17
 export SH_FLAG_TEXT_FORM := 4
 export SH_FLAG_JSON_FORM := 8
 export SH_FLAG_JSON_TREE := 16
-
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_sh_add(base ConstPtr[Void], off Int) ConstPtr[Void]

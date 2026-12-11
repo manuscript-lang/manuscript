@@ -7,6 +7,7 @@ import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 
 	to_csize from "@std/internal/c/int.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	h2_ev_take_all,
 	h2_ng_ptr,
 	h2_recv,
@@ -63,8 +64,6 @@ import (
 	H2DateCache,
 	H2Stream,
 	MS_STATUS_OK,
-	calloc,
-	free,
 	serve_deadline_after,
 	serve_token_free,
 	serve_token_post from "@std/internal/http/serve_types.ms",
@@ -82,14 +81,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &H2EventNode) Void {
 	}
 
 	ev_sid := ev.stream_id.to_int()
-	raw := calloc(to_csize(1), to_csize(c_size[H2Stream]()))
-
-	if raw == null {
-		h2_free_fields_list(ev.fields)
-		h2_submit_rst(ng, ev_sid, H2_INTERNAL_ERROR)
-		return
-	}
-
+	raw := ms_alloc_zeroed(to_csize(c_size[H2Stream]()))
 	ended := if ev.end_stream != 0 { 1 } else { 0 }
 	sp Ptr[H2Stream] := raw
 	sp.write(H2Stream(
@@ -197,9 +189,7 @@ fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[NgH2State]? {
 
 // Allocates the connection state and starts its writer task, or returns null.
 fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[NgH2State]) Ptr[H2Conn]? {
-	raw := calloc(to_csize(1), to_csize(c_size[H2Conn]()))
-	if raw == null { return null }
-
+	raw := ms_alloc_zeroed(to_csize(c_size[H2Conn]()))
 	cptr Ptr[H2Conn] := raw
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 	out_tok := ms_token_new(0)
@@ -318,5 +308,5 @@ export fn serve_h2_conn(rt_conn Ptr[ServeConn]) Void {
 
 	serve_token_free(ce.out_token)
 	serve_token_free(ce.settle_token)
-	free(cptr)
+	ms_free(cptr)
 }

@@ -5,10 +5,11 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CSize, ConstPtr, Ptr, bytes_ptr, c_size from "@std/c.ms",
+	Ptr, bytes_ptr, c_size from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
+	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	invalid_data,
 	invalid_input,
 	limit_exceeded,
@@ -23,18 +24,6 @@ export STATUS_EBADMSG := 4
 export STATUS_EBADF := 10
 export STATUS_EIO := 11
 export STATUS_ETIMEDOUT := 13
-
-// ms: allow MSL143 malloc returns memory with no C type
-export extern fn malloc(size CSize) Ptr[Void]?
-
-// ms: allow MSL143 calloc returns memory with no C type
-export extern fn calloc(count, size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-export extern fn free(ptr Ptr[Void]?) Void
-
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 // A libuv mutex the websocket runtime owns.
 export extern type UvMutex
@@ -140,9 +129,7 @@ export fn lock_of(shared Ptr[WsShared]) Ptr[UvMutex]? {
 export fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
 	n := data.length()
 	sz := if n > 0 { n } else { 1 }
-	raw := malloc(to_csize(sz))
-	if raw == null { return null }
-
+	raw := ms_alloc(to_csize(sz))
 	if n > 0 { void memcpy(raw, bytes_ptr(data), to_csize(n)) }
 
 	u8 Ptr[UInt8] := raw
@@ -153,13 +140,13 @@ export fn free_u8(ptr Ptr[UInt8]?) Void {
 	if ptr == null { return }
 
 	p Ptr[UInt8] := ptr
-	free(p)
+	ms_free(p)
 }
 
 fn free_node(node Ptr[WsQueueNode]) Void {
 	n := node.read()
 	free_u8(n.buf)
-	free(node)
+	ms_free(node)
 }
 
 export fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
@@ -176,13 +163,11 @@ export fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
 }
 
 fn alloc_queue_node(data &Bytes) Ptr[WsQueueNode]? {
-	raw := malloc(to_csize(c_size[WsQueueNode]()))
-	if raw == null { return null }
-
+	raw := ms_alloc(to_csize(c_size[WsQueueNode]()))
 	buf := alloc_c_bytes(data)
 
 	if buf == null {
-		free(raw)
+		ms_free(raw)
 		return null
 	}
 
@@ -242,13 +227,7 @@ export fn ws_shared_new(client Bool) Ptr[WsShared]? {
 	lock := ms_http_mutex_new()
 	if lock == null { return null }
 
-	raw := calloc(1, to_csize(c_size[WsShared]()))
-
-	if raw == null {
-		ms_http_mutex_free(lock)
-		return null
-	}
-
+	raw := ms_alloc_zeroed(to_csize(c_size[WsShared]()))
 	sh Ptr[WsShared] := raw
 	sh.write(WsShared(
 		lock: lock, refs: 1, handles: 1, client: client, closed: 0, failed: 0,
@@ -275,7 +254,7 @@ export fn ws_shared_release(sh Ptr[WsShared]) Void {
 	lock := lock_of(sh)
 
 	if lock == null {
-		free(sh)
+		ms_free(sh)
 		return
 	}
 
@@ -292,7 +271,7 @@ export fn ws_shared_release(sh Ptr[WsShared]) Void {
 	drain_queue_nodes(final_s.head)
 	free_u8(final_s.write_err_ptr)
 	ms_http_mutex_free(lock)
-	free(sh)
+	ms_free(sh)
 }
 
 // Drops one handle; returns whether it was the last.

@@ -5,6 +5,7 @@ import (
 	ConstPtr, Ptr, c_str, const_pointer_to, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 
+	memcpy, ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, doc_child, doc_key from "@std/internal/json/doc.ms",
 	KIND_ARRAY,
 	KIND_BOOL,
@@ -32,8 +33,6 @@ import (
 	jr_write_u64,
 	jr_write_u8,
 	jr_zero,
-	memcpy,
-	ms_free,
 	msstd_bigint_parse_dec,
 	msstd_decimal_parse,
 	msstd_jr_drop_slot,

@@ -3,7 +3,9 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CFn, CInt, CSize, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+	CChar, CFn, CInt, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+
+	memcpy, memset, ms_alloc_zeroed from "@std/internal/c/memory.ms",
 )
 
 export MS_STATUS_OK := 0
@@ -33,18 +35,6 @@ export SH_FLAG_NULLABLE := 2
 export SH_FLAG_BYTE_TAG := 2
 export SH_FLAG_HEAP_PAYLOAD := 32
 export SH_MEMBER_DEFAULT := 1
-
-// ms: allow MSL143 memcpy copies memory of any C type
-export extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
-
-// ms: allow MSL143 memset fills memory of any C type
-export extern fn memset(dst Ptr[Void], c CInt, n CSize) Ptr[Void]?
-
-// ms: allow MSL143 ms_alloc_zeroed returns memory with no C type
-export extern fn ms_alloc_zeroed(size CSize) Ptr[Void]
-
-// ms: allow MSL143 ms_free releases memory of any C type
-export extern fn ms_free(ptr Ptr[Void]) Void
 
 export extern fn strtod(s ConstPtr[CChar], end Ptr[Ptr[CChar]]?) Float
 

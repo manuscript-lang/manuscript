@@ -2,15 +2,13 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CFn, CInt, CSize, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
+	CFn, CInt, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
+	memcpy from "@std/internal/c/memory.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
-
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn msstd_net_codecs_ready() CInt
 

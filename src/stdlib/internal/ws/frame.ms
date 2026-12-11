@@ -9,7 +9,7 @@ import (
 	zlib_ws_deflate from "@std/internal/archive/compress.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_cint from "@std/internal/c/int.ms",
-	free, malloc from "@std/internal/ws/shared.ms",
+	ms_alloc, ms_free from "@std/internal/c/memory.ms",
 )
 
 export WS_OP_CONT := 0
@@ -98,17 +98,16 @@ type MaskKey {
 }
 
 fn new_mask_key() MaskKey? {
-	buf := malloc(4)
-	if buf == null { return null }
+	buf := ms_alloc(4)
 
 	if RAND_bytes(buf, to_cint(4)) != to_cint(1) {
-		free(buf)
+		ms_free(buf)
 		return null
 	}
 
 	u8 Ptr[UInt8] := buf
 	raw := msrt_bytes_from_ptr(u8.as_const(), 4)
-	free(buf)
+	ms_free(buf)
 	return MaskKey(raw: raw)
 }
 

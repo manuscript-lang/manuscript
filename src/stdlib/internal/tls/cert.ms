@@ -18,6 +18,7 @@ import (
 
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
+	memcpy, ms_alloc, ms_free from "@std/internal/c/memory.ms",
 	auth_failed,
 	invalid_data,
 	invalid_input,
@@ -46,15 +47,6 @@ extern type OpenSslGeneralName {
 	// ms: allow MSL143 a GENERAL_NAME union: the type of the value is named by `name_type`
 	ptr Ptr[Void]?
 }
-
-// ms: allow MSL143 malloc returns memory with no C type
-extern fn malloc(size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-extern fn free(ptr Ptr[Void]?) Void
-
-// ms: allow MSL143 memcpy copies memory of any C type
-extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
 extern fn X509_free(a Ptr[X509]?) Void
 
@@ -568,14 +560,12 @@ fn parse_x509_der(der &Bytes) Ptr[X509]? {
 	len := der.length()
 	if len == 0 { return null }
 
-	raw := malloc(to_csize(len))
-	if raw == null { return null }
-
+	raw := ms_alloc(to_csize(len))
 	void memcpy(raw, bytes_ptr(der), to_csize(len))
 
 	u8 ConstPtr[UInt8] := raw.as_const()
 	cert := tls_d2i_x509(u8, len.to_int() or 0)
-	free(raw)
+	ms_free(raw)
 	return cert
 }
 

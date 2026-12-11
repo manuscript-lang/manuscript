@@ -23,12 +23,6 @@ extern type OsslParamBld
 
 extern type OsslParam
 
-extern fn malloc(size CSize) Ptr[UInt8]?
-
-extern fn calloc(count, size CSize) Ptr[UInt8]?
-
-extern fn free(ptr Ptr[UInt8]) Void
-
 extern fn EVP_md5() Ptr[EvpMd]?
 
 extern fn EVP_sha1() Ptr[EvpMd]?
@@ -142,11 +136,6 @@ fn move SecretMemory.close() Void! {
 
 export fn secret_memory(count UInt) SecretMemory {
 	return SecretMemory(memory: scratch(count))
-}
-
-// Frees `ptr` when it is not null.
-export fn free_opt(ptr Ptr[UInt8]?) Void {
-	if ptr != null { free(ptr) }
 }
 
 export fn crypto_failed() Error {

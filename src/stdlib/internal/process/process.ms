@@ -11,6 +11,7 @@ import (
 	Subprocess from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
+	ms_free from "@std/internal/c/memory.ms",
 	msstd_fs_stat_raw from "@std/internal/fs/fs.ms",
 	msrt_argv, msstd_process_environment_map from "@std/internal/process/env.ms",
 	sys_groups,
@@ -44,9 +45,6 @@ extern fn uv_exepath(buf Ptr[UInt8], size Ptr[CSize]) CInt
 extern fn uv_os_getpid() CInt
 
 extern fn uv_os_getppid() CInt
-
-// ms: allow MSL143 ms_free releases runtime memory of any C type
-extern fn ms_free(p Ptr[Void]) Void
 
 extern fn ms_sys_process_user_groups(
 	name ConstPtr[CChar], out Ptr[Ptr[UInt]?], count Ptr[CSize]

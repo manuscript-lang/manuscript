@@ -2,19 +2,14 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CLastError, CSize, ConstPtr, Ptr, list_ptr, pointer_to from "@std/c.ms",
+	CLastError, ConstPtr, Ptr, list_ptr, pointer_to from "@std/c.ms",
 	FileTime, GetSystemTimePreciseAsFileTime from "@std/c/win32.ms",
 	from_scalars from "@std/string.ms",
 	Timestamp from "@std/time.ms",
 
 	to_csize from "@std/internal/c/int.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 )
-
-// ms: allow MSL143 calloc returns memory with no C type
-extern fn calloc(count, size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-extern fn free(ptr Ptr[Void]) Void
 
 extern fn SetLastError(err_code UInt32) Void
 
@@ -81,9 +76,7 @@ export fn sys_wall_clock_now() Timestamp {
 // when unset.
 export fn sys_env_tz() Bytes? {
 	var name List[UInt16] = [84, 90, 0]
-	raw := calloc(to_csize(4099), to_csize(2))
-	if raw == null { return null }
-
+	raw := ms_alloc_zeroed(to_csize(4099 * 2))
 	u16 Ptr[UInt16] := raw
 	buf_len UInt32 := 4099
 	SetLastError(0)
@@ -93,14 +86,14 @@ export fn sys_env_tz() Bytes? {
 	code := res.code.to_int()
 
 	if count == 0 {
-		free(raw)
+		ms_free(raw)
 		if code == 0 { return Bytes([]) }
 
 		return null
 	}
 
 	if count >= 4098 {
-		free(raw)
+		ms_free(raw)
 
 		// Any value >= 4097 UTF-16 code units yields > 4096 UTF-8 bytes; mark as
 		// overlong.
@@ -112,7 +105,7 @@ export fn sys_env_tz() Bytes? {
 	}
 
 	units := u16.as_const().copy(count)
-	free(raw)
+	ms_free(raw)
 	return utf16_list_to_utf8(units, 0, count)
 }
 
@@ -124,13 +117,11 @@ export fn sys_localtime_link() Bytes? {
 // Windows TimeZoneKeyName from GetDynamicTimeZoneInformation, or empty string on
 // failure.
 export fn sys_windows_zone() String {
-	raw := calloc(to_csize(1), to_csize(512))
-	if raw == null { return "" }
-
+	raw := ms_alloc_zeroed(to_csize(512))
 	res := GetDynamicTimeZoneInformation(raw).to_int()
 
 	if res == 4294967295 {
-		free(raw)
+		ms_free(raw)
 		return ""
 	}
 
@@ -138,7 +129,7 @@ export fn sys_windows_zone() String {
 	// 86) for 128 WCHARs.
 	u16 Ptr[UInt16] := raw
 	units := u16.as_const().copy(214)
-	free(raw)
+	ms_free(raw)
 
 	bytes := utf16_list_to_utf8(units, 86, 128)
 	return bytes.decode_utf8() or ""

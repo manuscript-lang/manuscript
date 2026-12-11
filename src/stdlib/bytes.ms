@@ -1,7 +1,7 @@
 import (
 	ConstPtr from "@std/c.ms",
 
-	memcmp,
+	memcmp from "@std/internal/c/memory.ms",
 	msrt_bytes_concat,
 	msrt_bytes_copy,
 	msrt_bytes_find_from,

@@ -121,18 +121,6 @@ export type H2SendChunk {
 	ptr ConstPtr[UInt8]?
 }
 
-// ms: allow MSL143 calloc returns memory with no C type
-export extern fn calloc(count, size CSize) Ptr[Void]?
-
-// ms: allow MSL143 malloc returns memory with no C type
-export extern fn malloc(size CSize) Ptr[Void]?
-
-// ms: allow MSL143 free takes memory of any C type
-export extern fn free(ptr Ptr[Void]?) Void
-
-// ms: allow MSL143 memcpy copies memory of any C type
-export extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size CSize) Ptr[Void]?
-
 export extern fn nghttp2_session_callbacks_new(cbs Ptr[Ptr[NgSessionCallbacks]?]) CInt
 
 export extern fn nghttp2_session_callbacks_del(cbs Ptr[NgSessionCallbacks]) Void
