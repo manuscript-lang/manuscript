@@ -216,40 +216,31 @@ uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsErr *err) {
   }
   return ms_fail_finish(&fail, err);
 }
-static uint8_t stream_read_impl(MsObj *h, int64_t off, int64_t max, bool pos, bool txt, bool eof, MsBytes *out,
-                                MsErr *err) {
+/* A plain C ABI read into the caller's buffer: `off` is used when `pos` is set (else the stream's offset); `txt` flushes
+ * stdout first for the terminal streams; `eof` makes zero bytes the status NONE (end of the stream). `*got` is the
+ * byte count. Manuscript allocates `dst` (`cap` bytes) and builds the `Bytes`. */
+uint8_t ms_io_read_into(MsObj *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, uint8_t *dst, uint64_t cap,
+                        uint64_t *got, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
+  *got = 0;
   if (stream_admit(s, MS_ACCESS_READ, &fail)) {
-    if ((pos && off < 0) || max < 0 || (eof && max == 0))
+    if ((pos != 0 && off < 0) || (eof != 0 && cap == 0))
       ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
-    else if (max == 0)
-      *out = (MsBytes){0};
-    else {
-      const size_t cap = (size_t)max;
-      uint8_t *buf = ms_alloc(cap);
-      const int64_t start = pos ? off : stream_offset(s);
-      IoJob j = {.at = start, .buf = buf, .len = cap, .loop_fill = !eof && (pos || !s->waitable)};
+    else if (cap > 0) {
+      const int64_t start = pos != 0 ? off : stream_offset(s);
+      IoJob j = {.at = start, .buf = dst, .len = (size_t)cap, .loop_fill = eof == 0 && (pos != 0 || !s->waitable)};
       size_t n = 0;
-      if (stream_xfer(s, &j, "read", txt, &n, &fail)) {
-        if (!pos) stream_advance(s, start, (int64_t)n, false);
-        if (eof && n == 0)
+      if (stream_xfer(s, &j, "read", txt != 0, &n, &fail)) {
+        if (pos == 0) stream_advance(s, start, (int64_t)n, false);
+        if (eof != 0 && n == 0)
           ms_fail_status(&fail, MS_STATUS_NONE);
-        else {
-          *out = (MsBytes){.ptr = buf, .len = n, .cap = cap};
-          buf = NULL;
-        }
+        else
+          *got = n;
       }
-      ms_free(buf);
     }
   }
   return ms_fail_finish(&fail, err);
-}
-uint8_t msstd_io_read(MsObj *h, uint8_t has, int64_t max, MsBytes *out, MsErr *err) {
-  return stream_read_impl(h, 0, (has != 0 && max <= STREAM_CHUNK) ? max : STREAM_CHUNK, false, true, true, out, err);
-}
-uint8_t msstd_fs_file_pread(MsObj *h, int64_t off, int64_t max, uint8_t pos, MsBytes *out, MsErr *err) {
-  return stream_read_impl(h, off, max, pos != 0, false, false, out, err);
 }
 static uint8_t stream_write_impl(MsObj *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsErr *err) {
   MsStream *s = stream_of(h);

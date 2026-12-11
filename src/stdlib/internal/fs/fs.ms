@@ -2,10 +2,11 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
+	Ptr, list_ptr from "@std/c.ms",
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
+	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	bytes_from_c from "@std/internal/c/text.ms",
 )
 
@@ -31,13 +32,43 @@ export extern fn msstd_fs_file_clone(file NativeFile) FileHandle!
 
 export extern fn msstd_fs_file_clone_into(output, input NativeFile) Void!
 
-export extern fn msstd_io_read(file NativeFile, max_bytes UInt?) Bytes?!
+// Reads up to `cap` bytes into `dst` (a plain C ABI call: Manuscript allocated the
+// buffer and builds the
+// `Bytes`). `positioned` reads at `offset` instead of the stream position; `until_eof` ends the read with `null`
+// when no byte was read.
+extern fn ms_io_read_into(
+	file NativeFile, offset Int, positioned, text, until_eof Bool, dst Ptr[UInt8],
+	cap UInt
+) UInt?!
+
+// The next chunk of at most `max_bytes` (and never more than 64 KiB), or null at the
+// end.
+// ms: allow_effect ffi
+export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
+	limit := max_bytes or IO_CHUNK
+	cap := if limit < IO_CHUNK { limit } else { IO_CHUNK }
+	var buf = msrt_bytes_buffer(cap)
+	got := ms_io_read_into(file, 0, false, true, true, list_ptr(buf), cap)?
+	if got == null { return ok(null) }
+
+	buf.truncate(got)
+	return ok(msrt_list_into_bytes(buf))
+}
+
+// Reads `size` bytes at `offset` (or at the stream position when not `positioned`).
+// ms: allow_effect ffi
+export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes! {
+	var buf = msrt_bytes_buffer(size)
+	got := ms_io_read_into(
+		file, offset.to_int() or -1, positioned, false, false, list_ptr(buf), size
+	)?
+	buf.truncate(got or 0)
+	return ok(msrt_list_into_bytes(buf))
+}
+
+IO_CHUNK UInt := 65536
 
 export extern fn msstd_io_write_bytes(file NativeFile, data Bytes) Void!
-
-export extern fn msstd_fs_file_pread(
-	file NativeFile, offset, max_bytes UInt, positioned Bool
-) Bytes!
 
 export extern fn msstd_fs_file_pwrite(
 	file NativeFile, offset UInt, data Bytes, positioned Bool
