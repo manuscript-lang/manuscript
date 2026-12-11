@@ -6,7 +6,6 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
-	max_int from "@std/math/math.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
@@ -40,6 +39,8 @@ import (
 	serve_addr_to_int,
 	swap_request_hdrs from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
+	NO_POS, signed from "@std/internal/runtime/count.ms",
+	decimal_value from "@std/internal/text/ascii.ms",
 )
 
 PSEUDO_HEADERS List[String] := [":method", ":path", ":scheme", ":authority"]
@@ -116,7 +117,8 @@ fn var H2Head.pseudo(kind Int, hold vb &Bytes) Void {
 
 // Checks a `content-length` field against the others and the body limit.
 fn var H2Head.content_length(hold vb &Bytes, max_body Int) Void {
-	cv := parse_h2_length(vb)
+	n := decimal_value(vb, 0, vb.length())
+	cv := if n == NO_POS { -1 } else { signed(n) }
 
 	if cv < 0 {
 		self.fail(400, "invalid Content-Length")
@@ -191,22 +193,6 @@ fn new_h2_head() H2Head {
 		has_path: false, has_scheme: false, has_auth: false, saw_regular: false,
 		bad_text: false, cl_val: -1, fields: headers()
 	)
-}
-
-// The decimal value of a `content-length` field, or -1.
-fn parse_h2_length(hold vb &Bytes) Int {
-	if vb.is_empty() { return -1 }
-
-	var cv = 0
-
-	for ch in vb.values() {
-		digit := ch.to_int() - 48
-		if digit < 0 or digit > 9 or cv > (max_int - digit) / 10 { return -1 }
-
-		cv = (cv * 10) + digit
-	}
-
-	return cv
 }
 
 fn has_uppercase(hold nb &Bytes) Bool {

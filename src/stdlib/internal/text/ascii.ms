@@ -1,4 +1,10 @@
-// ASCII byte classes and conversions over byte codes, shared by the text parsers.
+// ASCII byte classes, conversions over byte codes, and decimal digit runs, shared by
+// the text parsers.
+import (
+	Bytes from "@std/bytes.ms",
+
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
+)
 
 // Whether `c` is `0`-`9`.
 export fn ascii_digit(c Int) Bool {
@@ -61,4 +67,26 @@ export fn radix_digit(c Int) Int {
 	if ascii_letter(c) { return ascii_lower(c) - 87 }
 
 	return 36
+}
+
+// The value of the ASCII decimal digits `bv[vo, vo + vl)`, or `NO_POS` when the range
+// is empty, holds a non-digit, or exceeds the `Int` range.
+export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
+	if vl == 0 { return NO_POS }
+
+	var val UInt = 0
+	var k UInt = 0
+
+	while k < vl {
+		d := bv[vo + k].to_uint64()
+		if d < 48 or d > 57 { return NO_POS }
+
+		digit := d - 48
+		if val > (I64_MAX - digit) / 10 { return NO_POS }
+
+		val = (val * 10) + digit
+		k += 1
+	}
+
+	return val
 }
