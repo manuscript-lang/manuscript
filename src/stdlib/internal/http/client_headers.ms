@@ -11,7 +11,7 @@ import (
 	header_eq_ci,
 	header_valid_name,
 	header_valid_text,
-	trim_ows from "@std/internal/http/headers.ms",
+	trim_blanks from "@std/internal/http/headers.ms",
 	HttpUrl,
 	http_url_host,
 	http_url_is_https,
@@ -126,7 +126,7 @@ fn append_field_lines(var lines &List[String], fields &HttpHeaders, name &String
 	if vals == null { return }
 
 	for v in vals {
-		trimmed := trim_ows(v)
+		trimmed := trim_blanks(v)
 
 		if trimmed.is_empty() {
 			lines.append(f"{name};")

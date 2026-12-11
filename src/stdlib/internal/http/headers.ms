@@ -157,9 +157,8 @@ export fn header_append_canonical(
 	}
 }
 
-// The first index of `data[from..to]` that is not optional whitespace (space or tab),
-// or `to`.
-export fn ows_skip(hold data &Bytes, from, to UInt) UInt {
+// The first index of `data[from..to]` that is not a blank (space or tab), or `to`.
+export fn skip_blanks(hold data &Bytes, from, to UInt) UInt {
 	var at = from
 	while at < to and (data[at] == 32 or data[at] == 9) {
 		at += 1
@@ -167,8 +166,8 @@ export fn ows_skip(hold data &Bytes, from, to UInt) UInt {
 	return at
 }
 
-// The end of `data[from..to]` before its trailing optional whitespace.
-export fn ows_trim_end(hold data &Bytes, from, to UInt) UInt {
+// The end of `data[from..to]` before its trailing blanks (spaces and tabs).
+export fn trim_blanks_end(hold data &Bytes, from, to UInt) UInt {
 	var end = to
 	while end > from and (data[end - 1] == 32 or data[end - 1] == 9) {
 		end -= 1
@@ -176,10 +175,10 @@ export fn ows_trim_end(hold data &Bytes, from, to UInt) UInt {
 	return end
 }
 
-// `data` without optional whitespace at its ends.
-export fn trim_ows(data &Bytes) Bytes {
-	start := ows_skip(data, 0, data.length())
-	return data.view(start, ows_trim_end(data, start, data.length())).clone()
+// `data` without blanks (spaces and tabs) at its ends.
+export fn trim_blanks(data &Bytes) Bytes {
+	start := skip_blanks(data, 0, data.length())
+	return data.view(start, trim_blanks_end(data, start, data.length())).clone()
 }
 
 // One header line of a request head: where its name and its trimmed value are, and
@@ -198,8 +197,8 @@ export fn head_line(hold head &Bytes, pos UInt) HeadLine? {
 	if colon >= end { return null }
 
 	var value_end = if head[end - 1] == 13 { end - 1 } else { end }
-	value_off := ows_skip(head, colon + 1, value_end)
-	value_end = ows_trim_end(head, value_off, value_end)
+	value_off := skip_blanks(head, colon + 1, value_end)
+	value_end = trim_blanks_end(head, value_off, value_end)
 	return HeadLine(
 		name_off: pos, name_len: colon - pos, value_off: value_off,
 		value_len: value_end - value_off, next: end + 1
