@@ -1,33 +1,34 @@
-/* abi/abi.h: every type that crosses the native boundary as a value, defined here in C and in src/stdlib/internal/abi.ms in
- * Manuscript, field for field and in the same order. The `_Static_assert`s pin each field's offset, so a reordered or retyped
- * field is a build error on this side; the Manuscript side is the record of the same name listed in the comment on each type.
- * A dependency's struct never appears in either file: the shim copies what it needs into these (owner, 2026-12-10). */
 #ifndef MS_ABI_ABI_H
 #define MS_ABI_ABI_H
 
 #include <stddef.h>
 #include <stdint.h>
 #include "base/bytes.h"
+#include "base/list.h"
+#include "base/map.h"
 #include "base/string.h"
 
-/* abi.ms `RawBuf`: a buffer a native hands to Manuscript. The memory comes from ms_alloc, so Manuscript adopts it as the
- * storage of a `Bytes` (`msrt_bytes_adopt`) without a copy; the native keeps no claim on it afterwards. */
+_Static_assert(offsetof(MsString, tagged) == 8 && sizeof(MsString) == 16, "MsString layout");
+_Static_assert(offsetof(MsList, len) == 8 && offsetof(MsList, cap) == 16 && sizeof(MsList) == 24, "MsList layout");
+_Static_assert(sizeof(MsBytes) == sizeof(MsList), "MsBytes layout");
+_Static_assert(offsetof(MsMap, slots) == 0 && offsetof(MsMap, index) == 8 && offsetof(MsMap, len) == 16 &&
+                   offsetof(MsMap, used) == 24 && offsetof(MsMap, cap) == 32 && offsetof(MsMap, mask) == 40 &&
+                   offsetof(MsMap, desc) == 48 && sizeof(MsMap) == 56,
+               "MsMap layout");
+
 typedef struct MsBuf {
   uint8_t *ptr;
   uint64_t len, cap;
 } MsBuf;
-_Static_assert(sizeof(MsBuf) == 24, "RawBuf layout");
+_Static_assert(sizeof(MsBuf) == 24, "MsBuf layout");
 
-/* abi.ms `RawWatchEvent`: one file watch event, the path as a buffer Manuscript adopts and the kind (0 change, 1 rename,
- * 2 rescan). */
 typedef struct MsFsEvent {
   uint8_t *path;
   uint64_t path_len, path_cap;
   int64_t kind;
 } MsFsEvent;
-_Static_assert(offsetof(MsFsEvent, kind) == 24 && sizeof(MsFsEvent) == 32, "RawWatchEvent layout");
+_Static_assert(offsetof(MsFsEvent, kind) == 24 && sizeof(MsFsEvent) == 32, "MsFsEvent layout");
 
-/* abi.ms `HostMetrics`: the host's memory, uptime, load and parallelism numbers (ms_host_metrics). */
 typedef struct MsHostMetrics {
   uint64_t total_memory, free_memory, available_memory;
   int64_t uptime_nanos;
@@ -36,7 +37,7 @@ typedef struct MsHostMetrics {
 } MsHostMetrics;
 _Static_assert(offsetof(MsHostMetrics, uptime_nanos) == 24 && offsetof(MsHostMetrics, load_1) == 32 &&
                    offsetof(MsHostMetrics, available_parallelism) == 56 && sizeof(MsHostMetrics) == 64,
-               "HostMetrics layout");
+               "MsHostMetrics layout");
 
 typedef struct MsCpuRow {
   MsString model;
@@ -46,7 +47,7 @@ _Static_assert(offsetof(MsCpuRow, model) == 0 && offsetof(MsCpuRow, speed_mhz) =
                    offsetof(MsCpuRow, user) == 24 && offsetof(MsCpuRow, nice) == 32 &&
                    offsetof(MsCpuRow, system) == 40 && offsetof(MsCpuRow, idle) == 48 &&
                    offsetof(MsCpuRow, irq) == 56 && sizeof(MsCpuRow) == 64,
-               "CpuInfo layout");
+               "MsCpuRow layout");
 
 typedef struct MsIfRow {
   MsString name, address, netmask;
@@ -58,13 +59,28 @@ typedef struct MsIfRow {
 _Static_assert(offsetof(MsIfRow, name) == 0 && offsetof(MsIfRow, address) == 16 && offsetof(MsIfRow, netmask) == 32 &&
                    offsetof(MsIfRow, family) == 48 && offsetof(MsIfRow, mac) == 56 &&
                    offsetof(MsIfRow, internal) == 72 && offsetof(MsIfRow, scope_id) == 80 && sizeof(MsIfRow) == 88,
-               "NetworkInterface layout");
+               "MsIfRow layout");
 
 typedef struct MsFsDirEntry {
   MsBytes name;
   int64_t kind;
 } MsFsDirEntry;
 _Static_assert(offsetof(MsFsDirEntry, name) == 0 && offsetof(MsFsDirEntry, kind) == 24 && sizeof(MsFsDirEntry) == 32,
-               "NativeDirEntry layout");
+               "MsFsDirEntry layout");
+
+typedef struct MsUserRow {
+  MsString username;
+  int64_t uid, gid;
+  MsString home, shell;
+} MsUserRow;
+_Static_assert(offsetof(MsUserRow, uid) == 16 && offsetof(MsUserRow, gid) == 24 && offsetof(MsUserRow, home) == 32 &&
+                   offsetof(MsUserRow, shell) == 48 && sizeof(MsUserRow) == 64,
+               "MsUserRow layout");
+
+typedef struct MsFsStatRaw {
+  int64_t size, mode, block_size, blocks, rdev, device, inode, links, uid, gid, m_sec, m_ns, a_sec, a_ns, c_sec, c_ns,
+      b_sec, b_ns, created_present;
+} MsFsStatRaw;
+_Static_assert(sizeof(MsFsStatRaw) == 152, "MsFsStatRaw layout");
 
 #endif

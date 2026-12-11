@@ -2,6 +2,7 @@
 
 import (
 	Ptr, pointer_to from "@std/c.ms",
+	IpFamily from "@std/net/ip.ms",
 	CpuInfo,
 	MemoryUsage,
 	NetworkInterface,
@@ -9,13 +10,13 @@ import (
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	HostMetrics from "@std/internal/abi.ms",
+	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 
 extern fn msstd_sys_platform_bits() Int
 
-extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
+extern fn msstd_system_network_interfaces_raw() List[MsIfRow]!
 
 extern fn ms_host_hostname() String!
 
@@ -23,7 +24,7 @@ extern fn ms_host_home_dir() String!
 
 extern fn ms_host_uname(kind Int) String!
 
-extern fn ms_host_metrics() HostMetrics!
+extern fn ms_host_metrics() MsHostMetrics!
 
 extern fn ms_host_available_memory() UInt
 
@@ -70,37 +71,56 @@ export fn system_constants() Map[String, Int] {
 	return out
 }
 
-// The account row as the host reports it: ids are -1 where the host has none.
-export type UserRow {
-	username String
-	uid, gid Int
-	home, shell String
-}
+export extern fn msstd_system_user_info() MsUserRow!
 
-export extern fn msstd_system_user_info() UserRow!
+extern fn ms_system_cpu_rows() List[MsCpuRow]!
 
-export extern fn msstd_system_cpus() List[CpuInfo]!
-
-export fn msstd_system_metrics() HostMetrics! {
+export fn msstd_system_metrics() MsHostMetrics! {
 	return ms_host_metrics()
 }
 
+export fn msstd_system_cpus() List[CpuInfo]! {
+	rows := ms_system_cpu_rows()?
+	out := rows.map(
+		row => CpuInfo(
+			model: row.model.clone(), speed_mhz: row.speed_mhz.to_uint64() or 0,
+			user: row.user.to_uint64() or 0, nice: row.nice.to_uint64() or 0,
+			system: row.system.to_uint64() or 0, idle: row.idle.to_uint64() or 0,
+			irq: row.irq.to_uint64() or 0
+		)
+	)
+	return ok(out)
+}
+
+// The interface addresses ordered by scope id, so an address with a scope follows the
+// unscoped ones.
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
-	var items = msstd_system_network_interfaces_raw()?
+	rows := msstd_system_network_interfaces_raw()?
+	var out = List[NetworkInterface]()
+
+	for row in rows {
+		family := if row.family == 1 { IpFamily.IPv6 } else { IpFamily.IPv4 }
+		out.append(NetworkInterface(
+			name: row.name.clone(), address: row.address.clone(),
+			netmask: row.netmask.clone(), family: family, mac: row.mac.clone(),
+			internal: row.internal, scope_id: row.scope_id.to_uint64() or 0
+		))
+	}
+
 	var i UInt = 1
 
-	while i < items.length() {
+	while i < out.length() {
 		var j = i
 
-		while j > 0 and items[j - 1].scope_id > items[j].scope_id {
-			items.swap(j - 1, j)
+		while j > 0 and out[j - 1].scope_id > out[j].scope_id {
+			out.swap(j - 1, j)
 			j -= 1
 		}
 
 		i += 1
 	}
 
-	return ok(items)
+	return ok(out)
 }
 
 export fn msstd_system_os() Int {

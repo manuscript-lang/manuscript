@@ -7,7 +7,7 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
-	NativeStat from "@std/internal/abi.ms",
+	MsFsStatRaw from "@std/internal/abi.ms",
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw,
 	msstd_fs_wait_tick,
@@ -31,7 +31,7 @@ type SnapEntry {
 }
 
 // Stats `path`; a path that vanished below the root yields null.
-fn snapshot_stat(path &Bytes, depth UInt) NativeStat?! {
+fn snapshot_stat(path &Bytes, depth UInt) MsFsStatRaw?! {
 	res := msstd_fs_stat_raw(path, false)
 	if res.is_ok() { return ok(res.get()) }
 
@@ -41,7 +41,7 @@ fn snapshot_stat(path &Bytes, depth UInt) NativeStat?! {
 	return error(res.into_err())
 }
 
-fn snapshot_entry(path &Bytes, raw &NativeStat) SnapEntry {
+fn snapshot_entry(path &Bytes, raw &MsFsStatRaw) SnapEntry {
 	return SnapEntry(
 		path: path.clone(), mode: raw.mode, size: raw.size, seconds: raw.m_sec,
 		nanos: raw.m_ns

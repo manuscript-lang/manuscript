@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt from "@std/c.ms",
 
-	RawBuf from "@std/internal/abi.ms",
+	MsBuf from "@std/internal/abi.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	msstd_process_environment_is_set,
 	msstd_process_environment_map from "@std/internal/process/env.ms",
@@ -115,7 +115,7 @@ export extern fn msstd_terminal_raw_terminal_share(
 	handle NativeRawTerminal
 ) NativeRawTerminal
 
-extern fn ms_terminal_read_bytes(handle NativeRawTerminal, quick Bool) RawBuf?!
+extern fn ms_terminal_read_bytes(handle NativeRawTerminal, quick Bool) MsBuf?!
 
 // The next bytes typed on the terminal, null when a quick read found none.
 export fn msstd_terminal_raw_terminal_read_bytes(
