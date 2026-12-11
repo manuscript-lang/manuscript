@@ -10,7 +10,7 @@ import (
 
 	CryptoHasher as NativeHasher,
 	ZlibDecoder as NativeDecoder,
-	ZlibEncoder as NativeEncoder from "@std/internal/abi.ms",
+	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
 	Bignum, BnCtx from "@std/internal/runtime/math.ms",
 )
 

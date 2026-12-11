@@ -10,7 +10,6 @@ import (
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	MsHostMetrics from "@std/internal/abi.ms",
 	ms_alloc_counts,
 	ms_core_operations,
 	ms_host_available_memory,
@@ -26,6 +25,7 @@ import (
 	ms_system_cpu_rows,
 	msstd_sys_platform_bits,
 	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
+	MsHostMetrics from "@std/internal/abi/types.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 

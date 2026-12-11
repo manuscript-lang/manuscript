@@ -3,7 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	ms_os_read_file from "@std/internal/abi.ms",
+	ms_os_read_file from "@std/internal/abi/os.ms",
 )
 
 export fn dns_host_config_text() Bytes {

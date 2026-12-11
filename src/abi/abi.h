@@ -93,8 +93,8 @@ _Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure,
                "MsRegexFailure layout");
 
 /* The zlib shim (runtime/std/zlib.c). An encoder and a decoder are opaque handles: `extern type ZlibEncoder` and
- * `ZlibDecoder` in stdlib/internal/abi.ms, each an MsObj the shim allocates and drops. Formats and flush modes cross
- * as plain integers with these values, which abi.ms repeats as ZLIB_*. */
+ * `ZlibDecoder` in stdlib/internal/abi/types.ms, each an MsObj the shim allocates and drops. Formats and flush modes cross
+ * as plain integers with these values, which abi/types.ms repeats as ZLIB_*. */
 typedef MsObj MsZlibEncoder;
 typedef MsObj MsZlibDecoder;
 
@@ -116,8 +116,8 @@ typedef struct MsH2Field {
 } MsH2Field;
 _Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
 
-/* The crypto shim (runtime/std/crypto.c). A streaming hasher is an opaque handle (`CryptoHasher` in abi.ms). Hash
- * algorithms and AES modes cross as plain integers with these values, which abi.ms repeats as HASH_* and AES_*. */
+/* The crypto shim (runtime/std/crypto.c). A streaming hasher is an opaque handle (`CryptoHasher` in abi/types.ms). Hash
+ * algorithms and AES modes cross as plain integers with these values, which abi/types.ms repeats as HASH_* and AES_*. */
 typedef MsObj MsCryptoHasher;
 
 typedef enum MsHashAlg {
@@ -134,12 +134,12 @@ typedef enum MsHashAlg {
 } MsHashAlg;
 
 /* The public-key shim (runtime/std/crypto_pk.c): keys cross as DER Bytes, a signature scheme and a curve as integers
- * (abi.ms: PK_* and CURVE_*). */
+ * (abi/types.ms: PK_* and CURVE_*). */
 typedef enum MsPkScheme { MS_PK_ECDSA = 0, MS_PK_RSA_PKCS1 = 1, MS_PK_RSA_PSS = 2 } MsPkScheme;
 
 typedef enum MsCurve { MS_CURVE_P256 = 0, MS_CURVE_P384 = 1, MS_CURVE_P521 = 2, MS_CURVE_X25519 = 3 } MsCurve;
 
-/* The TLS shim (runtime/std/tls.c). A context is a `Ptr[TlsCtx]` (abi.ms); the rows below are filled by the shim and
+/* The TLS shim (runtime/std/tls.c). A context is a `Ptr[TlsCtx]` (abi/types.ms); the rows below are filled by the shim and
  * owned by the program afterwards. */
 typedef struct MsTlsInfo {
   int64_t version, cipher_suite;

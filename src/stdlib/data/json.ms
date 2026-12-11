@@ -221,6 +221,19 @@ at compile time. The input, depth and value limits apply to the document before 
 
 The record-or-document choice comes from `T`, not from the text: `parse[Request]` reads an object as a
 record and `parse[JsonValue]` keeps it as a document.
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import parse from "@std/data/json.ms"
+
+type Request {
+    model String
+    stream Bool
+}
+
+request := parse[Request]("{\"model\":\"example\",\"stream\":true}")?
+print(request.model)  // example
+```
 */
 export fn parse[T Data = JsonValue](
 	text &String, options &JsonOptions = JsonOptions()

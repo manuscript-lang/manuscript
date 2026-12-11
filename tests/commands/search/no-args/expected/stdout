@@ -77,7 +77,7 @@ url          QueryEntry, Url +5
 websocket    RawWebSocketMessage +5
 env          arguments +7
 fs           CloneMode, CopyOptions +44
-path         Glob, Path, PathParts +20
+path         Glob, Path, PathParts +3
 process      CommandOutput +27
 system       CpuInfo, Endianness +26
 tree         EmbeddedTree, FileTree +7

@@ -7,7 +7,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	HttpResponseMetadata from "@std/net/http.ms",
 
-	ZLIB_GZIP from "@std/internal/abi.ms",
+	ZLIB_GZIP from "@std/internal/abi/types.ms",
 	ZlibDecoder,
 	zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",

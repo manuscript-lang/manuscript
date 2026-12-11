@@ -33,6 +33,16 @@ A name containing a path separator is checked without searching PATH. Otherwise 
 Candidates are tried as given, then on Windows with each `PATHEXT` extension (`.COM;.EXE;.BAT;.CMD` when unset); environment variable names are case-insensitive there.
 The result is a regular file the process may execute (any regular file on Windows). It is not made absolute or canonical.
 Example: `if path := which("git"): print(path)` prints the executable found on this host.
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import which from "@std/os/env.ms"
+
+path := which("sh")
+if path != null {
+    print(path)
+}
+```
 */
 // ms: effect std.env.read
 // ms: effect std.fs.read

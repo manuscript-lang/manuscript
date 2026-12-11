@@ -3,8 +3,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	AES_CBC, AES_CTR from "@std/internal/abi.ms",
 	ms_aes_open, ms_aes_seal, ms_aes_stream from "@std/internal/abi/crypto.ms",
+	AES_CBC, AES_CTR from "@std/internal/abi/types.ms",
 )
 
 export fn crypto_seal(key, nonce, data, aad &Bytes) Bytes! {

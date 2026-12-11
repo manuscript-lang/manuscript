@@ -299,7 +299,7 @@ export fn windows() Path {
 
 // A compiled glob pattern that can be reused across paths. It matches `*`, `?`, `[...]`
 // classes, `{a,b}` and `{1..3}` braces, `@(..)`, `+(..)`, `?(..)`, `!(..)` and `*(..)`
-// groups, and `**` segments, as `matches_glob` does.
+// groups, and `**` segments, as `Path.matches_glob` does.
 export opaque type Glob {
 	// The compiled pattern representation evaluated on each `matches` call.
 	compiled CompiledGlob

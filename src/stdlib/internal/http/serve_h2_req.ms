@@ -8,8 +8,8 @@ import (
 	Ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	H2Session, MsH2Field from "@std/internal/abi.ms",
 	ms_serve_rt_call_handler, msrt_serve_slot_swap from "@std/internal/abi/net.ms",
+	H2Session, MsH2Field from "@std/internal/abi/types.ms",
 	h2_finish_out, h2_submit_rst, h2_take_fields from "@std/internal/http/h2.ms",
 	H2_CANCEL, H2_INTERNAL_ERROR from "@std/internal/http/h2_ffi.ms",
 	header_eq_ci_range,

@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	RegexScratch from "@std/internal/abi.ms",
+	RegexScratch from "@std/internal/abi/types.ms",
 	borrow_guard,
 	budget_of,
 	engine_error,

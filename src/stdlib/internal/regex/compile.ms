@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	MsRegexFailure from "@std/internal/abi.ms",
+	MsRegexFailure from "@std/internal/abi/types.ms",
 	ms_re_compile from "@std/internal/regex/engine.ms",
 	column_of,
 	duplicate_name,

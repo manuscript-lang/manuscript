@@ -17,6 +17,14 @@ export type Run[K, T] {
 
 // Pairs each item with the one after it; a list with fewer than two items gives an
 // empty list. Example: `pairwise([1, 2, 3])` holds the pairs `(1, 2)` and `(2, 3)`.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import pairwise from "@std/collections/itertools.ms"
+//
+// pairs := pairwise([1, 2, 3])
+// print(pairs.length())  // 2
+// ```
 export fn pairwise[T Clonable](values &List[T]) List[Pair[T, T]] {
 	count := values.length()
 	if count < 2 { return [] }
