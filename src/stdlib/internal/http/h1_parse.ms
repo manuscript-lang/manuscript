@@ -7,8 +7,8 @@ import (
 
 	CANON_LOWER,
 	header_eq_ci_range,
-	ows_skip,
-	ows_trim_end from "@std/internal/http/headers.ms",
+	skip_blanks,
+	trim_blanks_end from "@std/internal/http/headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -404,7 +404,7 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 	if colon0 == null { return }
 
 	colon UInt := colon0
-	vpos := ows_skip(raw, colon + 1, raw.length())
+	vpos := skip_blanks(raw, colon + 1, raw.length())
 	self.high = false
 
 	lnl0 := self.scan_value(raw, vpos)
@@ -417,7 +417,7 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 		return
 	}
 
-	vend := ows_trim_end(raw, vpos, if raw[lnl - 1] == 13 { lnl - 1 } else { lnl })
+	vend := trim_blanks_end(raw, vpos, if raw[lnl - 1] == 13 { lnl - 1 } else { lnl })
 	nlen := colon - self.pos
 	if self.high and raw.view(vpos, vend).decode_utf8() == null {
 		self.valid_text = false

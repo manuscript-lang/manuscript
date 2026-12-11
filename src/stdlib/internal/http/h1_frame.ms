@@ -8,8 +8,8 @@ import (
 	head_first_line,
 	head_line,
 	header_eq_ci_range,
-	ows_skip,
-	ows_trim_end from "@std/internal/http/headers.ms",
+	skip_blanks,
+	trim_blanks_end from "@std/internal/http/headers.ms",
 )
 
 I64_MAX UInt := 9223372036854775807
@@ -79,9 +79,9 @@ fn scan_te_value(hold bv &Bytes, vo, vl UInt) TeScan {
 	var i = vo
 
 	while i < vo + vl {
-		start := ows_skip(bv, i, vo + vl)
+		start := skip_blanks(bv, i, vo + vl)
 		stop := coding_stop(bv, start, vo + vl)
-		end := ows_trim_end(bv, start, stop)
+		end := trim_blanks_end(bv, start, stop)
 		if end <= start { return TeScan(tokens: tokens, bad_status: 400) }
 
 		tokens += 1

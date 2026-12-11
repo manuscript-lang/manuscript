@@ -6,7 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	header_eq_ci, trim_ows from "@std/internal/http/headers.ms",
+	header_eq_ci, trim_blanks from "@std/internal/http/headers.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
@@ -171,7 +171,7 @@ fn head_fields(records &List[Bytes]) List[RawField]! {
 
 		if colon != null and colon > 0 {
 			name := line.slice(0, colon)?
-			val := trim_ows(line.slice(colon + 1, line.length())?)
+			val := trim_blanks(line.slice(colon + 1, line.length())?)
 			fields.append(RawField(name: name, value: val))
 		}
 

@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Headers, Part, parse_headers from "@std/net/mime.ms",
 
-	ows_skip from "@std/internal/http/headers.ms",
+	skip_blanks from "@std/internal/http/headers.ms",
 )
 
 // Where the blank line ends a header block in `inner` (just after the CRLF that opens
@@ -15,7 +15,7 @@ fn blank_line_at(inner &Bytes) UInt? {
 // Returns the byte offset where a part's body begins once the blank line after its
 // headers has arrived, or null if more bytes are needed.
 export fn find_part_data_start(section &Bytes) UInt? {
-	padding := ows_skip(section, 0, section.length())
+	padding := skip_blanks(section, 0, section.length())
 	framed := section.view(padding, section.length())
 	if framed.length() < 2 or not framed.starts_with("\r\n".view_bytes()) {
 		return null
@@ -135,7 +135,7 @@ fn named_part(headers Headers, data Bytes) Part {
 // CRLF, headers, a blank line and the body. When `body` is non-null, `section` holds
 // only the header block and `body` is moved directly into `Part.data`.
 export fn make_part_with_body(section &Bytes, body Bytes?) Part! {
-	padding := ows_skip(section, 0, section.length())
+	padding := skip_blanks(section, 0, section.length())
 	framed := section.view(padding, section.length())
 
 	// The next delimiter right after this one's line: a part with no headers and no
