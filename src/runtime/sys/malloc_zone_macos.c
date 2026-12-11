@@ -5,6 +5,7 @@
  * through the zone. Free and realloc ask each zone whether it owns a pointer (`size`), so blocks made before the zone
  * was registered stay with the default zone: this zone answers 0 for a pointer the heap did not make. */
 #include <errno.h>
+#include <mach/mach.h>
 #include <malloc/malloc.h>
 #include <string.h>
 
@@ -141,10 +142,24 @@ static malloc_zone_t zone = {
     .claimed_address = zone_claimed_address,
 };
 
-/* Registered before main; the old default zone is moved after ours so ours answers first and `malloc` uses it. */
+/* Registered before main. `malloc` takes the first zone in the process's list, and the system keeps more than one
+ * (the default zone and a purgeable one), so every zone but ours is moved behind it: unregistered and registered again
+ * goes to the end. Free and realloc still reach those zones for the blocks they made. */
+enum { MAX_ZONES = 32 };
+
 __attribute__((constructor)) static void ms_register_malloc_zone(void) {
-  malloc_zone_t *previous = malloc_default_zone();
+  malloc_zone_t *purgeable = malloc_default_purgeable_zone(); /* made now so it is in the list below */
+  (void)purgeable;
   malloc_zone_register(&zone);
-  malloc_zone_unregister(previous);
-  malloc_zone_register(previous);
+  vm_address_t *listed = NULL;
+  unsigned count = 0;
+  if (malloc_get_all_zones(mach_task_self(), NULL, &listed, &count) != KERN_SUCCESS) return;
+  malloc_zone_t *others[MAX_ZONES];
+  unsigned kept = 0;
+  for (unsigned at = 0; at < count && kept < MAX_ZONES; at++)
+    if ((malloc_zone_t *)listed[at] != &zone) others[kept++] = (malloc_zone_t *)listed[at];
+  for (unsigned at = 0; at < kept; at++) {
+    malloc_zone_unregister(others[at]);
+    malloc_zone_register(others[at]);
+  }
 }
