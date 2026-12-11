@@ -252,6 +252,10 @@ static bool prelude_case_name(MsSpan text) {
   return ms_span_is_text(text, "some") || ms_span_is_text(text, "null") || ms_span_is_text(text, "ok") || ms_span_is_text(text, "error");
 }
 
+static bool is_intrinsics_module(const MsCheckProgram *program, uint32_t module) {
+  return ms_span_is_text(ms_names_span(program->names, program->modules.ptr[module].id), "@std/intrinsics.ms");
+}
+
 void ms_check_declare(MsCheckProgram *program, uint32_t module) {
   const MsModule *tree = program->modules.ptr[module].tree;
   program->modules.ptr[module].symbols_from = (uint32_t)program->symbols.len;
@@ -276,7 +280,17 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
       ms_check_reportf(program, module, kase->pos, MS_CHECK_RESOLUTION,
                        "enum case %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", kase->name, kase->name);
     }
-    if (ms_builtin_primitive(text) != MS_BUILTIN_NONE || ms_scope_has(&program->modules.ptr[module].scope, name)) {
+    const MsBuiltin primitive = ms_builtin_primitive(text);
+    if (primitive != MS_BUILTIN_NONE && !user && decl->kind == MS_D_TYPE && decl->u.type.external && is_intrinsics_module(program, module)) {
+      /* The standard library declares each primitive once, for its documentation and for editors to jump to. The name still
+       * resolves to the primitive type, never to a type of its own. */
+      MsSymbol sym = {.name = name, .id = ms_check_unique_id(program, "symbol"), .kind = MS_SYMBOL_TYPE, .native = MS_NATIVE_SOURCE,
+                      .module = module, .exported = false, .decl = decl, .ty = resolver_primitive(program, primitive)};
+      ms_symbol_list_push(&program->symbols, sym);
+      ms_scope_put(&program->modules.ptr[module].scope, name, (MsSymbolId)program->symbols.len - 1);
+      continue;
+    }
+    if (primitive != MS_BUILTIN_NONE || ms_scope_has(&program->modules.ptr[module].scope, name)) {
       ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
                        "duplicate or intrinsic name %N; this name is already declared, imported, or built in, so rename one of them", name);
       continue;

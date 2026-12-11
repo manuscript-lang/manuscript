@@ -7,6 +7,72 @@ import (
 	Duration from "@std/time.ms",
 )
 
+// The primitive types, declared once so their documentation lives here and editors can
+// jump to them. Each name still resolves to the built-in type; the operations of a
+// primitive are the
+// `<Name>Operations` interfaces below.
+
+// Boolean truth values true and false; conditions require this type.
+extern type Bool
+
+// Signed whole numbers with checked arithmetic; overflow and division by zero fault.
+extern type Int
+
+// Binary floating-point values, including signed zero, infinities and NaN.
+extern type Float
+
+// Signed 8-bit whole numbers (-128 to 127); arithmetic faults when the result leaves
+// the range.
+extern type Int8
+
+// Signed 16-bit whole numbers (-32768 to 32767); arithmetic faults when the result
+// leaves the range.
+extern type Int16
+
+// Signed 32-bit whole numbers (-2147483648 to 2147483647); arithmetic faults when the
+// result leaves the range.
+extern type Int32
+
+// Signed 64-bit whole numbers; the same type as Int while Int is 64 bits wide.
+extern type Int64
+
+// Unsigned 8-bit whole numbers (0 to 255); arithmetic faults when the result leaves the
+// range.
+extern type UInt8
+
+// Unsigned 16-bit whole numbers (0 to 65535); arithmetic faults when the result leaves
+// the range.
+extern type UInt16
+
+// Unsigned 32-bit whole numbers (0 to 4294967295); arithmetic faults when the result
+// leaves the range.
+extern type UInt32
+
+// Unsigned 64-bit whole numbers (0 to 18446744073709551615); arithmetic faults when the
+// result leaves the range.
+extern type UInt64
+
+// Unsigned 64-bit whole numbers; the same type as UInt64. Lengths, counts, capacities
+// and indexes use it.
+extern type UInt
+
+// Binary32 floating-point values; each operation rounds to binary32, and literals need
+// a Float32 type to adopt it.
+extern type Float32
+
+// Binary64 floating-point values; the same type as Float.
+extern type Float64
+
+// UTF-8 text addressed by byte offsets; length is bytes, scalar_length counts Unicode
+// scalars, and chars() walks scalars.
+extern type String
+
+// The single value void, used when an operation returns no useful payload.
+extern type Void
+
+// The return type of computations that cannot return a value, such as panic.
+extern type Never
+
 // Every value has this operation, including unconstrained type parameters.
 interface ValueOperations {
 	fn to_string() String
