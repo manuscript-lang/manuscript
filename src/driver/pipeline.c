@@ -61,9 +61,12 @@ static bool ops_from_environment(void) {
 /* A value of more leaves than this lives in a stack cell, so recursion through a function with a big record holds
  * the record once, not once per register it spreads over, and a copy is one `memcpy` where a leaf bag is a load and a
  * store per leaf (a 66-leaf record copied 125 times made 8000 stores in one yaml function, and LLVM spent 21 s on the
- * module). `MS_WIDE_LEAVES` sets another number (0: never). */
+ * module). `MS_WIDE_LEAVES` sets another number (0: never). A string and an interface are two leaves and the emitter
+ * reads each as a register pair (`emit_string_op`, `call_string_clone`, the interface ops), so a number below
+ * MIN_WIDE_LEAVES would hold values those ops cannot read from a cell: it is raised to the minimum. */
 #define DEBUG_WIDE_LEAVES 4u
 #define RELEASE_WIDE_LEAVES 8u
+#define MIN_WIDE_LEAVES 2u
 
 /* Whether the environment variable `name` is set to something. Then `*number`, when asked for, is the number its
  * value starts with (0 when it starts with none). */
@@ -83,7 +86,7 @@ static bool env_number(const char *name, uint32_t *number) {
 static uint32_t wide_leaves(bool debug) {
   uint32_t number = debug ? DEBUG_WIDE_LEAVES : RELEASE_WIDE_LEAVES;
   (void)env_number("MS_WIDE_LEAVES", &number);
-  return number;
+  return number != 0 && number < MIN_WIDE_LEAVES ? MIN_WIDE_LEAVES : number;
 }
 
 /* `MS_POISON_SLOTS` (any non-empty value): a stack cell is filled with 0xDD where its occupant is last read, so a view
