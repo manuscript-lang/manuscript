@@ -69,3 +69,9 @@ export type MsH2Event {
 export type MsH2Field {
 	name, value Bytes
 }
+
+export extern type H2Session
+
+export extern type NativeUrl
+
+export extern type RegexScratch

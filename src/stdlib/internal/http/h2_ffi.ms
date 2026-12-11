@@ -7,7 +7,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
-	MsH2Event, MsH2Field from "@std/internal/abi.ms",
+	H2Session, MsH2Event, MsH2Field from "@std/internal/abi.ms",
 )
 
 export H2_EV_HEAD := 1
@@ -19,8 +19,6 @@ export H2_EV_WINDOW := 6
 export H2_NO_ERROR := 0
 export H2_INTERNAL_ERROR := 2
 export H2_CANCEL := 8
-
-export extern type H2Session
 
 export extern fn ms_h2_session_new(max_header_bytes Int) Ptr[H2Session]?
 

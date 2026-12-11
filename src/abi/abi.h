@@ -105,4 +105,8 @@ typedef struct MsH2Field {
 } MsH2Field;
 _Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
 
+typedef struct H2Session H2Session;
+typedef MsObj NativeUrl;
+typedef MsObj RegexScratch;
+
 #endif

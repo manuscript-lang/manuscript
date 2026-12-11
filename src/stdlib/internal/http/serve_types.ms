@@ -5,11 +5,11 @@ import (
 	Ptr, bytes_ptr, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
+	H2Session from "@std/internal/abi.ms",
 	count_of, to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
-	H2Session from "@std/internal/http/h2_ffi.ms",
 	ServeConn,
 	ServeSlots,
 	conn_admit,
