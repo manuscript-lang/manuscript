@@ -1,6 +1,7 @@
 /* start.c: process entry, CLI args, exit/stop hooks, worker configuration, and test/bench runtime support. */
 #define _POSIX_C_SOURCE 200809L
 
+#include "runtime/sys/malloc.h"
 #include "runtime/entry/entry.h"
 
 #include <stdatomic.h>
@@ -283,6 +284,7 @@ static void runtime_thread(void *argument) {
 }
 
 int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *const *argv) {
+  ms_malloc_install();
   ms_sys_standard_streams_open();
   ms_fault_install_base_hook();
   ms_map_set_unwinding(ms_unwinding);

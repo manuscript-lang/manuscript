@@ -33,6 +33,8 @@ uint32_t ms_heap_now_ms(void);
 bool ms_heap_aged(uint32_t stamp, uint32_t now);
 /* Unmaps cached large blocks that sat idle for the decay. */
 void ms_heap_large_purge(uint32_t now);
+void ms_heap_large_lock(void); /* for fork: hold every heap lock across it */
+void ms_heap_large_unlock(void);
 
 /* The counter behind ms_heap_committed. */
 void ms_heap_committed_add(int64_t delta);

@@ -9,6 +9,11 @@
 
 enum { MS_HEAP_SEGMENT_SIZE = 8 << 20, MS_HEAP_GRANULE = 64 << 10 };
 
+/* Whether `block` lies in a segment or a large block this heap mapped: the one test that tells a heap pointer from any other
+ * (libc's, a system library's, a stale one). Only a mapping of at least MS_HEAP_SEGMENT_SIZE counts, so no other mapping
+ * can share the segment-sized cell of a block; it never reads `block`. */
+bool ms_heap_owns(const void *block);
+
 /* `reserve` bytes of address space at an address that is a multiple of MS_HEAP_SEGMENT_SIZE, the first `commit` bytes
  * readable and writable (reserve and commit are multiples of MS_HEAP_GRANULE). NULL when the system refuses. */
 void *ms_heap_os_map(size_t reserve, size_t commit);

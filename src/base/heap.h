@@ -27,6 +27,8 @@ int64_t ms_heap_committed(void);
 
 /* Free memory idle for `ms` milliseconds goes back to the system (default 1000); 0 gives it back at the next slow path. */
 void ms_heap_set_decay_ms(uint32_t ms);
+void ms_heap_lock_all(void); /* around fork (pthread_atfork): holds every heap lock */
+void ms_heap_unlock_all(void);
 
 /* Bytes of free heap pages whose memory has gone back to the system (they are recommitted when handed out again). */
 int64_t ms_heap_purged(void);
