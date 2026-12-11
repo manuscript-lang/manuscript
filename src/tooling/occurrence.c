@@ -91,6 +91,21 @@ static MsSymbolId type_symbol(const Builder *b, MsTy ty) {
   return ms_defs_get(&b->program->defs, row->def)->symbol;
 }
 
+/* The symbol that declares the built-in type (a primitive or `Array`) written as `name`, in the standard library's
+ * intrinsics.ms, or 0. */
+static MsSymbolId builtin_symbol(const Builder *b, MsTy ty, MsName name) {
+  if (ty == MS_TY_NONE || (ms_ty_kind(&b->program->types, ty) != MS_TY_PRIMITIVE && !ms_ty_is(&b->program->types, ty, MS_BUILTIN_Array))) {
+    return 0;
+  }
+  const MsName file = ms_names_intern(b->program->names, ms_span_of_text("@std/intrinsics.ms"));
+  for (uint32_t m = b->program->user_modules; m < b->program->modules.len; m++) {
+    if (b->program->modules.ptr[m].id != file) continue;
+    const MsSymbolId *found = ms_scope_get(&b->program->modules.ptr[m].scope, name);
+    return found != NULL ? *found : 0;
+  }
+  return 0;
+}
+
 static MsSymbolId symbol_of_ref(const Builder *b, const MsRef *ref) {
   return ref->decl.node == 0 || ref->decl.module >= b->program->modules.len
              ? 0
@@ -659,6 +674,7 @@ static void type_sites(Builder *b, MsWrittenTypes *written) {
     /* A type alias to a type set or primitive (`type CChar = Int8`) has no nominal type: the alias declares it. */
     MsSymbolId symbol = type_symbol(b, site->ty);
     symbol = symbol != 0 ? symbol : site->alias;
+    symbol = symbol != 0 ? symbol : builtin_symbol(b, site->ty, site->name);
     /* `Self` in an interface is the contract's marker, not a mention of the interface. */
     const MsDecl *decl = b->program->symbols.ptr[symbol].decl;
     if (symbol != 0 && !(decl != NULL && decl->kind == MS_D_INTERFACE && ms_span_is_text(ms_names_span(program->names, site->name), "Self"))) {

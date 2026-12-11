@@ -7,7 +7,7 @@ import (
 	Writable from "@std/core.ms",
 	environment from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
-	dirname from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	caller_site, fail from "@std/test/test.ms",
 )
 
@@ -54,7 +54,7 @@ export fn expect_golden(
 	path &String, actual &Writable, site &String = caller_site()
 ) Void! {
 	if updating() {
-		create_directory(dirname(path), true)?
+		create_directory(host().dirname(path), true)?
 		write_file(path, actual, replace: true).wait()?
 		return ok()
 	}

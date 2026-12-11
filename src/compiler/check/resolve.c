@@ -455,7 +455,8 @@ MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
   if (resolver->module < resolver->program->user_modules) {
     ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){
         .module = resolver->module, .node = type->id, .ty = resolved, .offset = type->pos.offset,
-        .name = type->kind == MS_TYPE_NAMED ? type->name : MS_NAME_EMPTY, .alias = alias});
+        .name = type->kind == MS_TYPE_NAMED ? type->name : type->kind == MS_TYPE_ARRAY ? ms_names_intern(resolver->program->names, ms_span_of_text("Array")) : MS_NAME_EMPTY,
+        .alias = alias});
   }
   return resolved;
 }
@@ -678,6 +679,7 @@ void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
   program->pending_bounds.len = pending_bounds;
   resolve_all_bounds(&resolver, module);
   for (MsSymbolId id = from; id < to; id++) if (program->symbols.ptr[id].module == module) resolve_symbol(&resolver, &program->symbols.ptr[id]);
+  program->properties.shared_stamp = 0; /* the shared interfaces of this module have their bounds now */
   resolver_free(&resolver);
 }
 

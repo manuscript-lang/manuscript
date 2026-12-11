@@ -8,6 +8,5 @@ fn work() String {
 
 	return text
 }
-// expect-error: MS2001 6:51 unknown binding format; add: import format from "@std/os/path.ms"
-// expect-fix: 1:1-1:1 "import format from \"@std/os/path.ms\"\n"
+// expect-error: MS2001 6:51 unknown binding format; declare it with 'format := ...' before use, define 'fn format(...) T { ... }', or import it from a module
 // expect-error: MS2001 7:8 unknown binding enabled; declare it with 'enabled := ...' before use, define 'fn enabled(...) T { ... }', or import it from a module

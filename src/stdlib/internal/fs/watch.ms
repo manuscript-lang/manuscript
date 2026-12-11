@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 	FileEvent, RawWatcher from "@std/os/fs.ms",
-	normalize from "@std/os/path.ms",
+	host from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
 	msstd_fs_scandir_typed,
@@ -96,7 +96,7 @@ fn same_snap(a, b &SnapEntry) Bool {
 }
 
 fn push_event(var out &List[FileEvent], path &Bytes, kind String) Void {
-	out.append(FileEvent(normalize(lossy_utf8(path)), kind))
+	out.append(FileEvent(host().normalize(lossy_utf8(path)), kind))
 }
 
 fn snapshot_diff(before, now &List[SnapEntry]) List[FileEvent] {
