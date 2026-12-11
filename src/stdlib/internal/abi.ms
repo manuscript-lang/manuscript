@@ -75,3 +75,9 @@ export ZLIB_DEFLATE := 2
 export ZLIB_PUSH := 0
 export ZLIB_SYNC := 1
 export ZLIB_FINISH := 2
+
+// The URL handle of the HTTP client (runtime/std/url.c).
+export extern type NativeUrl
+
+// A match buffer of one `Regex` (runtime/std/regex.c).
+export extern type RegexScratch
