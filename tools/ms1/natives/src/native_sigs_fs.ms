@@ -46,11 +46,6 @@ export fn native_sigs_fs() List[NativeSig] {
 			true, "", "filesystem", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msstd_fs_file_read_file",
-			[NS_OUT_SCALAR, NS_HAS_RAW, NS_VALUE, NS_VEC_MUT, NS_ERR_SLOT], true, "",
-			"filesystem", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msstd_fs_file_read_lines",
 			[NS_OUT_SCALAR, NS_VALUE, NS_VALUE, NS_VEC_MUT, NS_ERR_SLOT], true, "",
 			"filesystem", "", false, false, false, "", ""
@@ -126,11 +121,6 @@ export fn native_sigs_fs() List[NativeSig] {
 		NativeSig(
 			"msstd_fs_open",
 			[NS_STR_IN, NS_STR_IN, NS_VALUE, NS_OUT_SCALAR, NS_ERR_SLOT], true, "",
-			"filesystem", "", false, false, false, "", ""
-		),
-		NativeSig(
-			"msstd_fs_read_file",
-			[NS_STR_IN, NS_HAS_RAW, NS_VALUE, NS_VEC_MUT, NS_ERR_SLOT], true, "",
 			"filesystem", "", false, false, false, "", ""
 		),
 		NativeSig(
