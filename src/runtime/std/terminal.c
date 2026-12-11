@@ -4,8 +4,10 @@
 #define _DARWIN_C_SOURCE 1
 #endif
 #include <signal.h>
+#include <string.h>
 #include <stdatomic.h>
 #include <uv.h>
+#include "abi/buf.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/desc.h"
@@ -291,8 +293,8 @@ static void read_free(void *p) {
   term_release(w->term);
   ms_free(w);
 }
-uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *h, uint8_t quick, MsBytes *out) {
-  *out = (MsBytes){0};
+uint8_t ms_terminal_read_bytes(const MsObj *h, uint8_t quick, MsBuf *out) {
+  *out = (MsBuf){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
   MsTerminal *t = of(h);
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
@@ -312,12 +314,15 @@ uint8_t msstd_terminal_raw_terminal_read_bytes(const MsObj *h, uint8_t quick, Ms
   if (w->len == 0)
     st = (w->ended || atomic_load(&t->closed)) ? MS_STATUS_CLOSED
                                                : (ms_task_read_limit_passed() ? MS_STATUS_TIMED_OUT : MS_STATUS_NONE);
-  else
-    *out = ms_bytes_from_span(ms_span_of(w->buf, w->len));
+  else {
+    uint8_t *copy = ms_alloc(w->len);
+    memcpy(copy, w->buf, w->len);
+    *out = (MsBuf){.ptr = copy, .len = w->len, .cap = w->len};
+  }
   read_free(w);
   if (cancelled()) {
-    ms_bytes_free(out);
-    *out = (MsBytes){0};
+    ms_free(out->ptr);
+    *out = (MsBuf){0};
     return MS_STATUS_CANCELLED;
   }
   return st;
