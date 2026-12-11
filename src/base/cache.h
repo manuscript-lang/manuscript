@@ -38,6 +38,7 @@ typedef struct MsCache {
   bool writable;
   bool locked; /* holds a shared lock on `<gen_dir>/.lock` until close, so pruning leaves this generation alone */
   int lock_fd; /* the descriptor of that lock; meaningful only while `locked` */
+  uint64_t stored_bytes; /* bytes this handle stored since the last prune; updated atomically by stores */
 } MsCache;
 
 /* Cache mode from `MS_CACHE`: unset/on -> ON, `off`/`0` -> OFF, `verify` -> VERIFY. */
@@ -116,8 +117,10 @@ MS_NODISCARD bool ms_cache_stat_file(MsSpan path, uint64_t *size_out, int64_t *m
 
 /* Prunes old `<compiler_id>` generation dirs beyond MS_CACHE_KEEP_GENERATIONS and sweeps LRU `.o`, `.msmod`,
  * `.mslink`, and `.stamp` files in the active generation down to 80% of `cache->max_bytes`, keeping any key
- * listed in `keep_keys`. Also removes stale `.tmp.*` files older than 1 hour. */
-void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_count);
+ * listed in `keep_keys`. Also removes stale `.tmp.*` files older than 1 hour. The active generation is measured
+ * only when its size ledger (`<gen_dir>/size`: the size at the last measure plus the bytes stores recorded since)
+ * is missing or above `max_bytes`; the old generations are always checked. */
+void ms_cache_prune(MsCache *cache, const MsSpan *keep_keys, size_t keep_count);
 
 /* Removes `root` (`.ms-cache/`) recursively. Sets `*existed` to true when `root` existed before removal. */
 bool ms_cache_clean(MsSpan root, bool *existed);

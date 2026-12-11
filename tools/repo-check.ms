@@ -747,7 +747,9 @@ fn main() Int {
 
 	// The standard library is linted as the bundled `@std/` modules too, so the
 	// findings a program sees through `ms check --only lint --std` stay at zero.
-	commands = commands.concat([lint.concat(["--std", "src/stdlib"])])
+	// `--std` loads every bundled module for each input it is given, so one input
+	// lints them all; naming the whole directory repeats that once per file (97 s).
+	commands = commands.concat([lint.concat(["--std", "src/stdlib/bytes.ms"])])
 	commands = commands.concat(
 		batches(
 			["check", "--only", "lint", "--syntax"], sources(files, [".ms", ".md"])

@@ -267,42 +267,14 @@ fn CWStr.pointer() ConstPtr[UInt16] { ... }
 // Encodes `text` as a NUL-terminated UTF-16LE wide string, rejecting embedded NUL
 // bytes.
 export fn c_wstr(text &String) CWStr! {
-	raw := text.to_bytes()
-	nul := raw.index_of_byte(0)
+	nul := text.view_bytes().index_of_byte(0)
 	if nul != null {
 		return error(Error(f"c_wstr: string contains NUL byte at offset {nul}"))
 	}
 
 	var units List[UInt16] = []
-	var i UInt = 0
-	n := raw.length()
 
-	while i < n {
-		b0 := raw.get(i).to_int()
-		var cp = b0
-
-		if b0 < 0x80 {
-			i += 1
-		} else if b0 < 0xE0 {
-			b1 := raw.get(i + 1).to_int()
-			cp = ((b0 - 0xC0) * 64) + (b1 - 0x80)
-			i += 2
-		} else if b0 < 0xF0 {
-			b1 := raw.get(i + 1).to_int()
-			b2 := raw.get(i + 2).to_int()
-			cp = ((b0 - 0xE0) * 4096) + ((b1 - 0x80) * 64) + (b2 - 0x80)
-			i += 3
-		} else {
-			b1 := raw.get(i + 1).to_int()
-			b2 := raw.get(i + 2).to_int()
-			b3 := raw.get(i + 3).to_int()
-			cp = (
-				((b0 - 0xF0) * 262144) + ((b1 - 0x80) * 4096) + ((b2 - 0x80) * 64)
-				+ (b3 - 0x80)
-			)
-			i += 4
-		}
-
+	for cp in text.scalar_values() {
 		if cp < 0x10000 {
 			units.append(cp.to_uint16() or 0)
 		} else {
