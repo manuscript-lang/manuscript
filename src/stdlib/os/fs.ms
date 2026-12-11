@@ -271,7 +271,7 @@ fn FileHandle.read(max_bytes UInt?) Bytes?! {
 // prefix. Does not truncate or reposition this handle. Writes at the end only when
 // the handle was opened in an append mode.
 fn FileHandle.write(data &Writable) Void! {
-	return msstd_io_write_bytes(self.native, data.as_bytes())
+	return msstd_io_write_bytes(self.native, data.view_bytes())
 }
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
@@ -284,7 +284,7 @@ fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 // position; a handle opened for append returns EINVAL because the host would ignore
 // the offset; errors can leave a prefix.
 fn FileHandle.write_at(offset UInt, data &Writable) Void! {
-	return fs_file_write_at(self.native, offset, data.as_bytes())
+	return fs_file_write_at(self.native, offset, data.view_bytes())
 }
 
 // Reads the remaining bytes from the current position; at the end of the file it
@@ -795,7 +795,7 @@ export fn temporary_directory(prefix &String) String! {
 // `replace` to overwrite it.
 // ms: effect std.fs.write
 export fn write_file(path &String, data &Writable, replace Bool = false) Promise[Void] {
-	payload := data.as_bytes()
+	payload := data.view_bytes().clone()
 	held := fs_pool_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
@@ -826,7 +826,7 @@ export fn access(path &String, mode UInt) Void! {
 // possibly leaving a partial append.
 // ms: effect std.fs.write
 export fn append_file(path &String, data &Writable) Promise[Void] {
-	payload := data.as_bytes()
+	payload := data.view_bytes().clone()
 	held := fs_pool_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
@@ -930,7 +930,7 @@ Example: `write_atomic("config.json", text).wait()`.
 */
 // ms: effect std.fs.write
 export fn write_atomic(path &String, data &Writable) Promise[Void] {
-	payload := data.as_bytes()
+	payload := data.view_bytes().clone()
 	owned := path.clone()
 	return promise(
 		() => fs_replace_atomically(owned, payload),

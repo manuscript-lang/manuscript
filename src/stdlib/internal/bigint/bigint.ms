@@ -614,16 +614,19 @@ fn to_twos_le(hold a &BigInt, len UInt) List[UInt8] {
 	void msstd_big_to_le(a, out, len)
 	if msstd_big_sign(a) > 0 { return out }
 
+	negate_twos(out)
+	return out
+}
+
+// Negates little-endian two's-complement bytes in place: inverts them and adds one.
+fn negate_twos(var out &List[UInt8]) Void {
 	var carry = 1
 
-	for i in 0..len {
-		inv := (~out[i].to_int()) & 255
-		sum := inv + carry
-		out[i] = (sum & 255).to_uint8() or zero
+	for i in 0..out.length() {
+		sum := ((~out[i].to_int()) & 255) + carry
+		out[i] = (sum & 255).to_uint8() or 0
 		carry = sum >>> 8
 	}
-
-	return out
 }
 
 fn bitwise_op(hold a, b &BigInt, op Int) BigInt {
@@ -644,17 +647,7 @@ fn bitwise_op(hold a, b &BigInt, op Int) BigInt {
 	}
 
 	neg := (out[len - 1].to_int() & 128) != 0
-
-	if neg {
-		var carry = 1
-
-		for i in 0..len {
-			inv := (~out[i].to_int()) & 255
-			sum := inv + carry
-			out[i] = (sum & 255).to_uint8() or zero
-			carry = sum >>> 8
-		}
-	}
+	if neg { negate_twos(out) }
 
 	bbytes := Bytes(out)
 	return msstd_big_from_le(if neg { 1 } else { 0 }, bbytes, len)

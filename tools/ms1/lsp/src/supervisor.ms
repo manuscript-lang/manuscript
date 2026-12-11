@@ -129,7 +129,7 @@ fn id_key_and_json(id &JsonValue?) List[String] {
 fn utf16_offset(text &String, line, character Int) Int {
 	var pos = 0
 	var cur_line = 0
-	bytes := text.as_bytes()
+	bytes := text.view_bytes()
 	n := bytes.length()
 
 	while pos < n and cur_line < line {

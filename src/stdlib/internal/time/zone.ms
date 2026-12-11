@@ -44,13 +44,8 @@ export type Zone {
 	fixed Int
 	data Bytes
 	count, times, time_size, indexes, types, abbrevs, abbrev_size UInt
-	has_footer Bool
-	std_name String
-	std_offset Int
-	dst_name String
-	dst_offset Int
-	has_dst Bool
-	start, end Rule
+	// The POSIX footer rule; `rule.ok` is false when there is none.
+	rule Footer
 }
 
 // The transition time of entry `i`.
@@ -75,13 +70,15 @@ fn Zone.type_at(t UInt) ZoneAt {
 
 // The footer rule's offset and abbreviation at `unix`.
 fn Zone.rule_at(unix Int) ZoneAt {
-	if not self.has_dst {
-		return ZoneAt(offset: self.std_offset, abbreviation: self.std_name.clone())
+	if not self.rule.has_dst {
+		return ZoneAt(
+			offset: self.rule.std_offset, abbreviation: self.rule.std_name.clone()
+		)
 	}
 
-	year := year_of_days(floor_div(unix + self.std_offset, 86400))
-	begin := rule_seconds(self.start, year) - self.std_offset
-	finish := rule_seconds(self.end, year) - self.dst_offset
+	year := year_of_days(floor_div(unix + self.rule.std_offset, 86400))
+	begin := rule_seconds(self.rule.start, year) - self.rule.std_offset
+	finish := rule_seconds(self.rule.end, year) - self.rule.dst_offset
 	var summer = false
 
 	if begin < finish {
@@ -91,10 +88,14 @@ fn Zone.rule_at(unix Int) ZoneAt {
 	}
 
 	if summer {
-		return ZoneAt(offset: self.dst_offset, abbreviation: self.dst_name.clone())
+		return ZoneAt(
+			offset: self.rule.dst_offset, abbreviation: self.rule.dst_name.clone()
+		)
 	}
 
-	return ZoneAt(offset: self.std_offset, abbreviation: self.std_name.clone())
+	return ZoneAt(
+		offset: self.rule.std_offset, abbreviation: self.rule.std_name.clone()
+	)
 }
 
 // The offset (seconds east of UTC) and abbreviation of this zone at a Unix time.
@@ -105,12 +106,12 @@ fn Zone.at(unix Int) ZoneAt {
 	}
 
 	if self.count == 0 {
-		if self.has_footer { return self.rule_at(unix) }
+		if self.rule.ok { return self.rule_at(unix) }
 		return self.type_at(0)
 	}
 
 	if unix < self.time(0) { return self.type_at(0) }
-	if unix >= self.time(self.count - 1) and self.has_footer {
+	if unix >= self.time(self.count - 1) and self.rule.ok {
 		return self.rule_at(unix)
 	}
 
@@ -334,8 +335,13 @@ fn no_rule() Rule {
 }
 
 fn bad_footer() Footer {
+	return standard_only(false, "", 0)
+}
+
+// A rule with one offset and no daylight saving time.
+fn standard_only(ok Bool, name String, offset Int) Footer {
 	return Footer(
-		ok: false, std_name: "", std_offset: 0, dst_name: "", dst_offset: 0,
+		ok: ok, std_name: name, std_offset: offset, dst_name: "", dst_offset: 0,
 		has_dst: false, start: no_rule(), end: no_rule()
 	)
 }
@@ -345,12 +351,7 @@ fn parse_rule(text &Bytes) Footer {
 	std_name := scan.name()
 	std_offset := -scan.clock()
 	if scan.bad { return bad_footer() }
-	if scan.peek() < 0 {
-		return Footer(
-			ok: true, std_name: std_name, std_offset: std_offset, dst_name: "",
-			dst_offset: 0, has_dst: false, start: no_rule(), end: no_rule()
-		)
-	}
+	if scan.peek() < 0 { return standard_only(true, std_name, std_offset) }
 
 	dst_name := scan.name()
 	var dst_offset = std_offset + 3600
@@ -371,24 +372,18 @@ fn parse_rule(text &Bytes) Footer {
 
 // A zone with no transition table.
 fn plain_zone(kind Int, name String, fixed Int) Zone {
-	empty := no_rule()
 	return Zone(
 		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
 		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
-		has_footer: false, std_name: name, std_offset: fixed, dst_name: "",
-		dst_offset: 0, has_dst: false, start: empty.clone(), end: empty.clone()
+		rule: standard_only(false, name, fixed)
 	)
 }
 
 // A zone that is only a POSIX rule, such as `EST5EDT,M3.2.0,M11.1.0` from a TZ setting.
-fn rule_zone(footer &Footer) Zone {
+fn rule_zone(footer Footer) Zone {
 	return Zone(
 		kind: 2, name: "", fixed: 0, data: "".to_bytes(), count: 0, times: 0,
-		time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
-		has_footer: true, std_name: footer.std_name.clone(),
-		std_offset: footer.std_offset, dst_name: footer.dst_name.clone(),
-		dst_offset: footer.dst_offset, has_dst: footer.has_dst,
-		start: footer.start.clone(), end: footer.end.clone()
+		time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0, rule: footer
 	)
 }
 
@@ -474,10 +469,7 @@ fn from_tzif(name &String, data &Bytes, whole Bool) Zone! {
 	return ok(Zone(
 		kind: 2, name: name.clone(), fixed: 0, data: data.clone(), count: count,
 		times: times, time_size: width, indexes: indexes, types: type_at,
-		abbrevs: abbrevs, abbrev_size: chars, has_footer: footer.ok,
-		std_name: footer.std_name.clone(), std_offset: footer.std_offset,
-		dst_name: footer.dst_name.clone(), dst_offset: footer.dst_offset,
-		has_dst: footer.has_dst, start: footer.start.clone(), end: footer.end.clone()
+		abbrevs: abbrevs, abbrev_size: chars, rule: footer
 	))
 }
 

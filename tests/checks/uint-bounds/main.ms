@@ -58,7 +58,7 @@ fn main() Void {
 	data List[UInt] := [one, 2, 3, 4, 5, 6, 7, 8].repeated(xs + 1)
 	print(
 		sum_up(data) + sum_quads(data) + sum_down(data) + first_byte(
-			"abc".as_bytes()
+			"abc".to_bytes()
 		)
 	)
 }

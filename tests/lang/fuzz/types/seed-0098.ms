@@ -33,4 +33,4 @@ export fn main() Int {
 	say(f"i7 = {i7}")
 	return 0
 }
-// expect-error: MS2001 16:18 unknown or ambiguous member no_such_method on String; available starting with 'n': normalize; 60 members in total
+// expect-error: MS2001 16:18 unknown or ambiguous member no_such_method on String; available starting with 'n': normalize; 59 members in total
