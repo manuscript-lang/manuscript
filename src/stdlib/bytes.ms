@@ -557,7 +557,7 @@ export type VarintRead[T] {
 fn put_word(var out &BytesBuilder, value Int, width UInt, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
-		out.append(((value >> ((8 * place).to_int() or 0)) & 255).to_uint8() or 0)
+		out.append(((value >> ((8 * place).to_int() or 0)) & 255).to_uint8_wrapping())
 	}
 }
 

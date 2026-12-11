@@ -13,6 +13,7 @@ import (
 	msstd_math_floor,
 	msstd_math_sqrt,
 	msstd_math_truncate from "@std/internal/abi/runtime.ms",
+	msstd_big_bits,
 	msstd_bigint_abs,
 	msstd_bigint_add,
 	msstd_bigint_bit_and,
@@ -786,6 +787,12 @@ fn BigInt.abs() BigInt {
 // Returns -1, 0 or 1 as the value is negative, zero or positive.
 fn BigInt.sign() Int {
 	return msstd_bigint_sign(self)
+}
+
+// Returns the number of bits in the magnitude, 0 for zero.
+// Example: `big_int_of_int(255).bit_length()` is 8.
+fn BigInt.bit_length() Int {
+	return msstd_big_bits(self)
 }
 
 // Returns `self` raised to a nonnegative `exponent`. A negative exponent returns

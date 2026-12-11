@@ -602,7 +602,7 @@ fn negate_twos(var out &List[UInt8]) Void {
 
 	for i in 0..out.length() {
 		sum := ((~out[i].to_int()) & 255) + carry
-		out[i] = (sum & 255).to_uint8() or 0
+		out[i] = sum.to_uint8_wrapping()
 		carry = sum >>> 8
 	}
 }

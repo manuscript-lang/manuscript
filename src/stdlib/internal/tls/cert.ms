@@ -160,7 +160,7 @@ fn append_der_length(var header &BytesBuilder, n UInt) Void {
 	var rem = n
 
 	while rem > 0 {
-		digits.append((rem % 256).to_uint8() or 0)
+		digits.append((rem % 256).to_uint8_wrapping())
 		rem /= 256
 	}
 

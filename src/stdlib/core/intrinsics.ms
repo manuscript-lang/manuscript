@@ -160,18 +160,32 @@ interface IntOperations {
 	fn to_int() Int
 	// Converts to Int8, or returns null when the value is outside Int8's range.
 	fn to_int8() Int8?
+	// Converts to Int8, keeping the low bits: a value outside its range wraps.
+	fn to_int8_wrapping() Int8
 	// Converts to Int16, or returns null when the value is outside Int16's range.
 	fn to_int16() Int16?
+	// Converts to Int16, keeping the low bits: a value outside its range wraps.
+	fn to_int16_wrapping() Int16
 	// Converts to Int32, or returns null when the value is outside Int32's range.
 	fn to_int32() Int32?
+	// Converts to Int32, keeping the low bits: a value outside its range wraps.
+	fn to_int32_wrapping() Int32
 	// Converts to UInt8, or returns null when the value is outside UInt8's range.
 	fn to_uint8() UInt8?
+	// Converts to UInt8, keeping the low bits: a value outside its range wraps.
+	fn to_uint8_wrapping() UInt8
 	// Converts to UInt16, or returns null when the value is outside UInt16's range.
 	fn to_uint16() UInt16?
+	// Converts to UInt16, keeping the low bits: a value outside its range wraps.
+	fn to_uint16_wrapping() UInt16
 	// Converts to UInt32, or returns null when the value is outside UInt32's range.
 	fn to_uint32() UInt32?
+	// Converts to UInt32, keeping the low bits: a value outside its range wraps.
+	fn to_uint32_wrapping() UInt32
 	// Converts to UInt64, or returns null when the value is negative.
 	fn to_uint64() UInt64?
+	// Converts to UInt64, keeping the low bits: a value outside its range wraps.
+	fn to_uint64_wrapping() UInt64
 }
 
 // Formatting and classification operations for floating-point values.
@@ -225,6 +239,8 @@ interface Int8Operations {
 interface Int16Operations {
 	// Converts to Int8, or returns null when the value is outside Int8's range.
 	fn to_int8() Int8?
+	// Converts to Int8, keeping the low bits: a value outside its range wraps.
+	fn to_int8_wrapping() Int8
 	// Converts to Int64; every value fits, so no check is needed.
 	fn to_int64() Int64
 	// Converts to Int; every value fits, so no check is needed.
@@ -235,8 +251,12 @@ interface Int16Operations {
 interface Int32Operations {
 	// Converts to Int8, or returns null when the value is outside Int8's range.
 	fn to_int8() Int8?
+	// Converts to Int8, keeping the low bits: a value outside its range wraps.
+	fn to_int8_wrapping() Int8
 	// Converts to Int16, or returns null when the value is outside Int16's range.
 	fn to_int16() Int16?
+	// Converts to Int16, keeping the low bits: a value outside its range wraps.
+	fn to_int16_wrapping() Int16
 	// Converts to Int64; every value fits, so no check is needed.
 	fn to_int64() Int64
 	// Converts to Int; every value fits, so no check is needed.
@@ -257,6 +277,8 @@ interface UInt16Operations {
 	fn to_int() Int
 	// Converts to UInt8, or returns null when the value is outside UInt8's range.
 	fn to_uint8() UInt8?
+	// Converts to UInt8, keeping the low bits: a value outside its range wraps.
+	fn to_uint8_wrapping() UInt8
 	// Converts to UInt64; every value fits, so no check is needed.
 	fn to_uint64() UInt64
 }
@@ -265,6 +287,8 @@ interface UInt16Operations {
 interface UInt32Operations {
 	// Converts to Int32, or returns null when the value is outside Int32's range.
 	fn to_int32() Int32?
+	// Converts to Int32, keeping the low bits: a value outside its range wraps.
+	fn to_int32_wrapping() Int32
 	// Converts to Int64; every value fits, so no check is needed.
 	fn to_int64() Int64
 	// Converts to Int; every value fits, so no check is needed.
@@ -277,10 +301,16 @@ interface UInt32Operations {
 interface UInt64Operations {
 	// Converts to Int, or returns null when the value is above Int's maximum.
 	fn to_int() Int?
+	// Converts to Int, keeping the low bits: a value outside its range wraps.
+	fn to_int_wrapping() Int
 	// Converts to UInt8, or returns null when the value is outside UInt8's range.
 	fn to_uint8() UInt8?
+	// Converts to UInt8, keeping the low bits: a value outside its range wraps.
+	fn to_uint8_wrapping() UInt8
 	// Converts to UInt32, or returns null when the value is outside UInt32's range.
 	fn to_uint32() UInt32?
+	// Converts to UInt32, keeping the low bits: a value outside its range wraps.
+	fn to_uint32_wrapping() UInt32
 }
 
 // Classification and conversion operations for Float32, a binary32 floating-point

@@ -39,7 +39,7 @@ export fn ulid() String! {
 	noise := random_bytes(10)?
 	var raw = BytesBuilder()
 	for place in 0..6 {
-		raw.append(((millis >>> (8 * (5 - place))) & 255).to_uint8() or 0)
+		raw.append(((millis >>> (8 * (5 - place))) & 255).to_uint8_wrapping())
 	}
 	raw.append_bytes(noise)
 

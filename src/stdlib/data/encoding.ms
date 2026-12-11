@@ -115,7 +115,7 @@ export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
 // Appends the first `count` bytes of the 32-bit `word`, most significant first.
 fn put_group(var out &BytesBuilder, word Int, count UInt) Void {
 	for k in 0..signed(count) {
-		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8() or 0)
+		out.append(((word >>> (24 - 8 * k)) & 255).to_uint8_wrapping())
 	}
 }
 
@@ -283,7 +283,7 @@ export fn base32_decode(
 		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
 		at += 8
 		put_group(out, word >>> 8, 4)
-		out.append((word & 255).to_uint8() or 0)
+		out.append(word.to_uint8_wrapping())
 	}
 
 	base32_tail(out, values, data, at, count)?
@@ -364,7 +364,7 @@ fn base32_tail(
 
 		if held >= 8 {
 			held -= 8
-			out.append(((accumulator >>> held) & 255).to_uint8() or 0)
+			out.append((accumulator >>> held).to_uint8_wrapping())
 			accumulator = accumulator & ((1 << held) - 1)
 		}
 	}
@@ -431,9 +431,9 @@ fn base64_blocks(
 		if ((a | b | c | d) & 128) != 0 { return invalid_data() }
 
 		g := ((a & 63) << 18) | ((b & 63) << 12) | ((c & 63) << 6) | (d & 63)
-		out.append(((g >>> 16) & 255).to_uint8() or 0)
-		out.append(((g >>> 8) & 255).to_uint8() or 0)
-		out.append((g & 255).to_uint8() or 0)
+		out.append((g >>> 16).to_uint8_wrapping())
+		out.append((g >>> 8).to_uint8_wrapping())
+		out.append(g.to_uint8_wrapping())
 		i += 4
 	}
 }
@@ -489,7 +489,7 @@ fn base64_tail(var out &BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt)
 
 	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
 	if rem == 3 {
-		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8() or 0)
+		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8_wrapping())
 	}
 }
 

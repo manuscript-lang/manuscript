@@ -615,8 +615,7 @@ fn pow10(count Int) BigInt {
 
 // Returns the number of bits in the magnitude, 0 for zero.
 fn bit_length(value &BigInt) Int {
-	if value.sign() == 0 { return 0 }
-	return signed(value.abs().to_binary().length())
+	return value.bit_length()
 }
 
 // Returns the floor of `numerator / denominator` for a positive denominator.
