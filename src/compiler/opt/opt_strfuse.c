@@ -257,7 +257,9 @@ bool opt_strfuse(MirModule *m) {
 
 /* ---- opt_bytesfast ---- */
 
-enum { BF_LEN = 8, BF_WINDOW = 16, BF_ERANGE = 2 };
+/* `msrt_bytes_read_word(bytes, at, width, little)` is fallible, so it lowers with the value slot and the failure
+ * text slot every `T!` native takes (lower_extern.c). */
+enum { BF_LEN = 8, BF_WINDOW = 16, BF_ERANGE = 2, BF_READ_PARAMS = 6 };
 
 /* An index or count parameter of a runtime extern is one machine word, declared `Int` or `UInt`; the helpers compute on
  * it as an `Int`, so a `UInt` is read through a no-op conversion and passed on to the slow call as it came. */
@@ -269,9 +271,9 @@ static MirValue bf_word(MirBuilder *b, MirTy ty, MirValue v) {
 
 static uint32_t bf_build_read_word(MirModule *m, uint32_t slow_ext, const MirExtern *e) {
   MirBuilder b;
-  mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text("bytes_read_word")), e->params, 5, e->ret);
-  MirValue ps[5];
-  mir_b_params(&b, ps, 5);
+  mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text("bytes_read_word")), e->params, BF_READ_PARAMS, e->ret);
+  MirValue ps[BF_READ_PARAMS];
+  mir_b_params(&b, ps, BF_READ_PARAMS);
   const MirValue bytes = ps[0], at = bf_word(&b, e->params[1].ty, ps[1]), width = bf_word(&b, e->params[2].ty, ps[2]);
   const MirValue little = ps[3], out = ps[4];
   const MirBlock check = mir_b_new_block(&b), fast = mir_b_new_block(&b), slow = mir_b_new_block(&b);
@@ -301,7 +303,7 @@ static uint32_t bf_build_read_word(MirModule *m, uint32_t slow_ext, const MirExt
   mir_b_store(&b, out, loaded);
   mir_b_ret(&b, ob_flag(&b, e->ret, 0));
   mir_b_switch_to(&b, slow);
-  mir_b_ret(&b, mir_b_call_rt(&b, slow_ext, ps, 5));
+  mir_b_ret(&b, mir_b_call_rt(&b, slow_ext, ps, BF_READ_PARAMS));
   mir_b_switch_to(&b, fail);
   mir_b_ret(&b, ob_flag(&b, e->ret, BF_ERANGE));
   return ob_finish(&b);
@@ -392,8 +394,9 @@ static bool bf_shape(const MirExtern *e) {
   const bool p0_bytes = e->nparams > 0 && (e->params[0].ty == MIR_BYTES || e->params[0].ty == MIR_PTR);
   const bool p1_int = e->nparams > 1 && (e->params[1].ty == MIR_INT || e->params[1].ty == MIR_UINT8);
   if (e->role == MR_BYTES_READ_WORD) {
-    return e->nparams == 5 && (e->ret == MIR_INT || e->ret == MIR_UINT8) && p0_bytes &&
-           bf_is_word(e->params[1].ty) && bf_is_word(e->params[2].ty) && e->params[3].ty == MIR_BOOL && e->params[4].ty == MIR_PTR;
+    return e->nparams == BF_READ_PARAMS && (e->ret == MIR_INT || e->ret == MIR_UINT8) && p0_bytes &&
+           bf_is_word(e->params[1].ty) && bf_is_word(e->params[2].ty) && e->params[3].ty == MIR_BOOL &&
+           e->params[4].ty == MIR_PTR && e->params[5].ty == MIR_PTR;
   }
   if (e->role == MR_BYTES_INDEX_OF_BYTE) {
     return e->nparams == 4 && (e->ret == MIR_BOOL || e->ret == MIR_UINT8) && p0_bytes && p1_int &&

@@ -6,32 +6,18 @@ import (
 	byte_up,
 	pixel_count,
 	too_big,
-	unsupported,
-	zeroed from "@std/image/codec.ms",
+	unsupported from "@std/image/codec.ms",
 
 	signed from "@std/internal/runtime/count.ms",
 )
 
 // ---- BMP ----
 
-fn le16(data &Bytes, at UInt) UInt {
-	return data.get(at).to_uint64() + data.get(at + 1).to_uint64() * 256
-}
-
-fn le32(data &Bytes, at UInt) UInt {
-	return le16(data, at) + le16(data, at + 2) * 65536
-}
-
-fn signed32(value UInt) Int {
-	if value >= 2147483648 { return (value.to_int() or 0) - 4294967296 }
-	return value.to_int() or 0
-}
-
 // A dimension at `at16` as a 16-bit field of the old header, or at `at32` as a signed
 // 32-bit field of the newer ones.
 fn bmp_raw_dimension(data &Bytes, old Bool, at16, at32 UInt) Int {
-	if old { return signed(le16(data, at16)) }
-	return signed32(le32(data, at32))
+	if old { return signed(data.uint16_le(at16).get_or(0).to_uint64()) }
+	return data.int32_le(at32).get_or(0).to_int()
 }
 
 fn mask_shift(mask UInt) Int {
@@ -73,10 +59,18 @@ fn bmp_fields(data &Bytes, header UInt) BmpInfo {
 		height: height.to_uint64() or 0,
 		raw_width: raw_width,
 		raw_height: height,
-		bits: if old { le16(data, 24) } else { le16(data, 28) },
-		compression: if old { 0 } else { le32(data, 30) },
-		colors: if old { 0 } else { le32(data, 46) },
-		offset: le32(data, 10),
+		bits: if old {
+			data.uint16_le(24).get_or(0).to_uint64()
+		} else {
+			data.uint16_le(28).get_or(0).to_uint64()
+		},
+		compression: if old {
+			0
+		} else {
+			data.uint32_le(30).get_or(0).to_uint64()
+		},
+		colors: if old { 0 } else { data.uint32_le(46).get_or(0).to_uint64() },
+		offset: data.uint32_le(10).get_or(0).to_uint64(),
 		header: header,
 		top_down: raw_height < 0,
 		bitfields: false,
@@ -115,7 +109,7 @@ fn bmp_supported(info &BmpInfo) Void! {
 fn bmp_header(data &Bytes) BmpInfo! {
 	if data.length() < 26 { return error(bad("truncated BMP header")) }
 
-	header := le32(data, 14)
+	header := data.uint32_le(14)?.to_uint64()
 	var sizes List[UInt] = [12, 40, 52, 56, 108, 124]
 	if not sizes.contains(header) {
 		return error(unsupported(f"BMP header size {header}"))
@@ -213,8 +207,14 @@ fn bmp_check_masks(info &BmpInfo) Void! {
 fn bmp_masks(var info &BmpInfo, data &Bytes) Void! {
 	if info.bitfields {
 		info.masks = [
-			le32(data, 54), le32(data, 58), le32(data, 62),
-			if info.header >= 56 { le32(data, 66) } else { 0 }
+			data.uint32_le(54).get_or(0).to_uint64(),
+			data.uint32_le(58).get_or(0).to_uint64(),
+			data.uint32_le(62).get_or(0).to_uint64(),
+			if info.header >= 56 {
+				data.uint32_le(66).get_or(0).to_uint64()
+			} else {
+				0
+			}
 		]
 	}
 	for k in 0..info.masks.length() {
@@ -224,10 +224,15 @@ fn bmp_masks(var info &BmpInfo, data &Bytes) Void! {
 	info.alpha = info.bits == 32 and (not info.bitfields or info.masks[3] != 0)
 }
 
-// The [r, g, b, a] of the 24- or 32-bit pixel at `at`.
+// The [r, g, b, a] of the 24- or 32-bit pixel at `at`. Reads bytes one by one: the
+// pixel loop is hot and `Bytes.uint32_le` is not yet inlined into it (#8847).
 fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
+	b0 := data.get(at).to_uint64()
+	b1 := data.get(at + 1).to_uint64()
+	b2 := data.get(at + 2).to_uint64()
+
 	if info.bitfields {
-		v := le32(data, at)
+		v := b0 | (b1 << 8) | (b2 << 16) | (data.get(at + 3).to_uint64() << 24)
 		a := if info.alpha { mask_channel(v, info.shifts[3], info.peaks[3]) } else { 255 }
 		return [
 			mask_channel(v, info.shifts[0], info.peaks[0]),
@@ -237,10 +242,7 @@ fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
 	}
 
 	a := if info.alpha { data.get(at + 3).to_uint64() } else { 255 }
-	return [
-		data.get(at + 2).to_uint64(), data.get(at + 1).to_uint64(),
-		data.get(at).to_uint64(), a
-	]
+	return [b2, b1, b0, a]
 }
 
 // The [r, g, b, a] of the palette pixel `x` of the row starting at `base`.
@@ -287,7 +289,7 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Raster! {
 	var m UInt = 3
 	if info.alpha { m = 4 }
 
-	var pixels = zeroed(count * m)
+	var pixels List[UInt8] = [0].repeated(count * m)
 
 	for y in 0..info.height {
 		for x in 0..info.width {

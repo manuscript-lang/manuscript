@@ -279,7 +279,39 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy receiver, Targe
   return ok;
 }
 
-static bool member_target(Body *body, const MsExpr *callee, Target *target) {
+static bool plain_literal(const MsExpr *expr) {
+  if (expr->kind == MS_E_NUMBER || (expr->kind == MS_E_UNARY && expr->op == MS_U_NEG)) {
+    return (expr->kind == MS_E_NUMBER ? expr : expr->u.bin.left)->kind == MS_E_NUMBER;
+  }
+  for (uint32_t i = 0; expr->kind == MS_E_LIST && i < expr->u.list.len; i++) {
+    if (!plain_literal(expr->u.list.ptr[i])) return false;
+  }
+  return expr->kind == MS_E_LIST;
+}
+
+/* The receiver's type. A literal receiver takes the type the call's result needs when the method returns its
+ * receiver's own type, so `var zeros List[UInt8] = [0].repeated(n)` reads `[0]` as `var row List[UInt8] = [0]` does. */
+static MsTy receiver_type(Body *body, const MsExpr *callee, MsTy expected) {
+  const MsTyTable *types = &body->program->types;
+  const MsExpr *left = callee->u.member.left;
+  if (expected == MS_TY_NONE || !plain_literal(left)) return body_expr(body, left, MS_TY_NONE);
+  expected = ms_ty_unref(types, expected);
+  const MsTy inner = ms_ty_unwrap_nullable(types, expected);
+  if (inner != MS_TY_NONE) expected = inner;
+  MsMethodMatchList found = {0};
+  if (!ms_ty_is_invalid(types, expected)) ms_check_find_method(body->program, expected, callee->u.member.name, &found);
+  bool adopts = found.len == 1 && ms_ty_result(types, found.ptr[0].ty) == expected;
+  ms_method_match_list_free(&found);
+  if (adopts) {
+    const bool quiet = body->quiet;
+    body->quiet = true;
+    adopts = body_expr(body, left, expected) == expected;
+    body->quiet = quiet;
+  }
+  return body_expr(body, left, adopts ? expected : MS_TY_NONE);
+}
+
+static bool member_target(Body *body, const MsExpr *callee, MsTy expected, Target *target) {
   const MsExpr *left = callee->u.member.left;
   const bool applied = left->kind == MS_E_APPLY && left->u.apply.left->kind == MS_E_NAME && left->u.apply.types.len != 0;
   const MsExpr *named = applied ? left->u.apply.left : left;
@@ -298,7 +330,7 @@ static bool member_target(Body *body, const MsExpr *callee, Target *target) {
     }
     if (!applied && sym == NULL && body_report_primitive_member(body, left, callee->pos, callee->u.member.name, true)) return false;
   }
-  const MsTy receiver = body_expr(body, left, MS_TY_NONE);
+  const MsTy receiver = receiver_type(body, callee, expected);
   MsTy field = MS_TY_NONE;
   uint32_t index = 0;
   if (body_field(body, receiver, callee->u.member.name, &field, &index)) {
@@ -340,7 +372,7 @@ bool body_resolve_target(Body *body, const MsExpr *callee, MsTy expected, Target
     return ok;
   }
   if (callee->kind == MS_E_NAME) return name_target(body, callee, expected, target);
-  if (callee->kind == MS_E_MEMBER) return member_target(body, callee, target);
+  if (callee->kind == MS_E_MEMBER) return member_target(body, callee, expected, target);
   target->sig = body_call_signature(body, callee->pos, body_expr(body, callee, MS_TY_NONE), &target->c_fn);
   target->ref = (MsRef){0};
   return target->sig != MS_TY_NONE && ms_ty_kind(&body->program->types, target->sig) == MS_TY_FUNCTION;

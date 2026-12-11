@@ -1,6 +1,6 @@
 import (
 	Bytes from "@std/bytes.ms",
-	bad, zero_words from "@std/image/codec.ms",
+	bad from "@std/image/codec.ms",
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
 )
 
@@ -79,9 +79,9 @@ fn jpeg_extend(value, size UInt) Int {
 // Builds the decoding table for `counts` codes of each length 1 through 16 and the
 // symbols `values`; oversubscribed counts return EBADMSG.
 export fn build_huffman(counts, values List[UInt]) JpegHuffman! {
-	var mincode = zero_words(HUFFMAN_LENGTHS + 1)
+	var mincode List[UInt] = [0].repeated(HUFFMAN_LENGTHS + 1)
 	var maxcode List[UInt] = [NO_CODE].repeated(HUFFMAN_LENGTHS + 1)
-	var valptr = zero_words(HUFFMAN_LENGTHS + 1)
+	var valptr List[UInt] = [0].repeated(HUFFMAN_LENGTHS + 1)
 	var code UInt = 0
 	var zi UInt = 0
 

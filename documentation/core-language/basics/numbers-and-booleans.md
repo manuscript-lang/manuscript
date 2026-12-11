@@ -40,6 +40,7 @@ Integer literals are `Int`, written in decimal, `0x` hexadecimal or `0b` binary.
 - Integer literals are checked against the signed 64-bit range. `9223372036854775808` is accepted only when directly negated (parentheses do not help).
 - A Float literal rounds to binary64; one that rounds to infinity is rejected.
 - A literal takes a sized type from an expected type or from the other operand of an operator: `x Int8 := 100` and `x / 2` both type the literal as `Int8`. It must fit that type (`x Int8 := 128` is rejected), and a negated literal is checked after negation (`-128` fits `Int8`).
+- A literal receiver takes the expected type when its method returns the receiver's own type: `zeros List[UInt8] := [0].repeated(n)` reads `[0]` as `List[UInt8]`, and `x UInt8 := 250.max(3)` reads `250` as `UInt8`.
 - Arithmetic made only of literals takes the type as a whole (`x Float32 := 0.1 + 0.2`, `y Int8 := 100 + 27`), and each step must fit. A literal never changes kind: `x Float32 := 1` is rejected.
 - A `Float32` literal is rounded once, directly from its decimal text to binary32 (not through `Float`). So `x Float32 := 340282356779733661637539395458142568447.0` is the largest finite `Float32`, while the overflow midpoint `...448.0` is rejected.
 - The default types remain `Int`/`Int64` and `Float`/`Float64`; choose a sized type explicitly when storage or precision matters.

@@ -20,7 +20,6 @@ import (
 	append_u16,
 	build_query,
 	dns_type_of_kind,
-	get_u16,
 	parse_response,
 	reverse_name from "@std/internal/net/dns_wire.ms",
 	ip_parse, parse_port, split_host_port from "@std/internal/net/ip.ms",
@@ -93,10 +92,7 @@ fn turn_ns(deadline UInt) Int {
 }
 
 fn random_u16() UInt {
-	buf := entropy_bytes(2).get_or(Bytes([]))
-	if buf.length() != 2 { return 0 }
-
-	return get_u16(buf, 0)
+	return entropy_bytes(2).get_or(Bytes([])).uint16_be(0).get_or(0).to_uint64()
 }
 
 fn same_peer(sender, server &String) Bool {
@@ -116,7 +112,10 @@ fn same_peer(sender, server &String) Bool {
 }
 
 fn is_reply(data &Bytes, sender, server &String, id UInt) Bool {
-	return data.length() >= 2 and same_peer(sender, server) and get_u16(data, 0) == id
+	return (
+		data.length() >= 2 and same_peer(sender, server)
+		and data.uint16_be(0).get_or(0).to_uint64() == id
+	)
 }
 
 fn exchange_udp(
@@ -168,7 +167,7 @@ fn exchange_tcp(
 	)?
 
 	head := read_exact(tcp.conn, 2, deadline)?
-	rlen := get_u16(head, 0)
+	rlen := head.uint16_be(0)?.to_uint64()
 	return read_exact(tcp.conn, rlen, deadline)
 }
 

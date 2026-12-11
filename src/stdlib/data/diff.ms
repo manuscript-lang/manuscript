@@ -17,17 +17,12 @@ export fn edit_distance(left, right &String) UInt {
 	return distance_scalars(a, b)
 }
 
-fn zeros(count UInt) List[UInt] {
-	var one List[UInt] = [0]
-	return one.repeated(count)
-}
-
 fn distance_scalars(a, b &List[Int]) UInt {
 	cols := b.length()
 	if cols == 0 { return a.length() }
 
 	var previous List[UInt] = (0..cols + 1).map(j => j)
-	var current = zeros(cols + 1)
+	var current List[UInt] = [0].repeated(cols + 1)
 
 	for i in 1..a.length() + 1 {
 		ai := a[i - 1]
@@ -57,8 +52,8 @@ fn common_length(a, b &List[Int]) UInt {
 	cols := b.length()
 	if cols == 0 { return 0 }
 
-	var previous = zeros(cols + 1)
-	var current = zeros(cols + 1)
+	var previous List[UInt] = [0].repeated(cols + 1)
+	var current List[UInt] = [0].repeated(cols + 1)
 
 	for i in 1..a.length() + 1 {
 		ai := a[i - 1]
@@ -161,7 +156,9 @@ type Step {
 // The longest-common-subsequence table: `table[i][j]` is the length of the longest
 // common subsequence of `old[i..]` and `new[j..]`.
 fn lcs_table(old, new &List[String]) List[List[UInt]] {
-	var table = (0..old.length() + 1).map(_row => zeros(new.length() + 1))
+	var table List[List[UInt]] = (0..old.length() + 1).map(
+		_row => [0].repeated(new.length() + 1)
+	)
 
 	for row in 0..old.length() {
 		i := old.length() - 1 - row

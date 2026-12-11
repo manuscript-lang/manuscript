@@ -22,8 +22,6 @@ export fn chacha20(key, nonce &Bytes, counter UInt, data &Bytes) Bytes! {
 	return ok(xor_stream(key, counter, nonce, data))
 }
 
-WORD_BYTES UInt := 4
-LENGTH_BYTES UInt := 8
 MAC_BLOCK UInt := 16
 KEY_WORDS UInt := 8
 NONCE_WORDS UInt := 3
@@ -195,9 +193,7 @@ fn var Poly.tag(key &Bytes) Bytes {
 
 	var out = BytesBuilder()
 	for word in [f0, f1, f2, f3] {
-		for offset in 0..WORD_BYTES {
-			out.append(((word >>> byte_shift(offset)) & 255).to_uint8() or 0)
-		}
+		out.append_uint32_le((word & 4294967295).to_uint32() or 0)
 	}
 	return out.build()
 }
@@ -210,17 +206,6 @@ fn pad16(var out &BytesBuilder, length UInt) Void {
 	}
 }
 
-fn put_le64(var out &BytesBuilder, value UInt) Void {
-	for offset in 0..LENGTH_BYTES {
-		out.append(((value >>> byte_shift(offset)) & 255).to_uint8() or 0)
-	}
-}
-
-// The bit shift that selects byte `offset` of a word.
-fn byte_shift(offset UInt) Int {
-	return (8 * offset).to_int() or 0
-}
-
 fn tag_for(key, nonce, associated_data, ciphertext &Bytes) Bytes! {
 	one_time := block(key, 0, nonce)
 	var mac = BytesBuilder()
@@ -228,8 +213,8 @@ fn tag_for(key, nonce, associated_data, ciphertext &Bytes) Bytes! {
 	pad16(mac, associated_data.length())
 	mac.append_bytes(ciphertext)
 	pad16(mac, ciphertext.length())
-	put_le64(mac, associated_data.length())
-	put_le64(mac, ciphertext.length())
+	mac.append_uint64_le(associated_data.length())
+	mac.append_uint64_le(ciphertext.length())
 	return poly1305(one_time.view(0, 32), mac.build())
 }
 
@@ -276,12 +261,11 @@ fn rotl32(value, count Int) Int {
 	return ((value << count) | (value >>> (32 - count))) & 4294967295
 }
 
+// Reads byte by byte rather than with `Bytes.uint32_le`, which is not yet inlined
+// into this hot loop (#8847).
 fn le32(data &Bytes, at UInt) Int {
-	var value = 0
-	for offset in 0..WORD_BYTES {
-		value = value | (data.get(at + offset).to_int() << byte_shift(offset))
-	}
-	return value
+	low := data.get(at).to_int() | (data.get(at + 1).to_int() << 8)
+	return low | (data.get(at + 2).to_int() << 16) | (data.get(at + 3).to_int() << 24)
 }
 
 fn quarter(var state &List[Int], a, b, c, d UInt) Void {
@@ -344,9 +328,7 @@ fn block(key &Bytes, counter UInt, nonce &Bytes) Bytes {
 	words := keystream(initial_state(key, counter, nonce))
 	var out = BytesBuilder()
 	for word in words {
-		for offset in 0..WORD_BYTES {
-			out.append(((word >>> byte_shift(offset)) & 255).to_uint8() or 0)
-		}
+		out.append_uint32_le(word.to_uint32() or 0)
 	}
 	return out.build()
 }
