@@ -141,6 +141,33 @@ typedef enum MsPkScheme { MS_PK_ECDSA = 0, MS_PK_RSA_PKCS1 = 1, MS_PK_RSA_PSS = 
 
 typedef enum MsCurve { MS_CURVE_P256 = 0, MS_CURVE_P384 = 1, MS_CURVE_P521 = 2, MS_CURVE_X25519 = 3 } MsCurve;
 
+/* The TLS shim (runtime/std/tls.c). A context is a `Ptr[TlsCtx]` (abi.ms); the rows below are filled by the shim and
+ * owned by the program afterwards. */
+typedef struct MsTlsInfo {
+  int64_t version, cipher_suite;
+  MsString alpn;
+  MsList certs; /* the peer's certificates, each an MsBytes of DER */
+  int64_t verified;
+} MsTlsInfo;
+_Static_assert(offsetof(MsTlsInfo, alpn) == 16 && offsetof(MsTlsInfo, certs) == 32 &&
+                   offsetof(MsTlsInfo, verified) == 56 && sizeof(MsTlsInfo) == 64,
+               "MsTlsInfo layout");
+
+typedef struct MsDnEntry {
+  MsString oid; /* dotted text of the attribute type */
+  MsBytes value; /* UTF-8 text of the value */
+} MsDnEntry;
+_Static_assert(offsetof(MsDnEntry, value) == 16 && sizeof(MsDnEntry) == 40, "MsDnEntry layout");
+
+typedef struct MsCertInfo {
+  MsList subject, issuer; /* MsDnEntry rows in the certificate's order */
+  MsList dns_names; /* MsString */
+  int64_t not_before, not_after; /* seconds since the epoch */
+} MsCertInfo;
+_Static_assert(offsetof(MsCertInfo, dns_names) == 48 && offsetof(MsCertInfo, not_before) == 72 &&
+                   sizeof(MsCertInfo) == 88,
+               "MsCertInfo layout");
+
 typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
 
 #endif

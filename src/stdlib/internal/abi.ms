@@ -116,3 +116,25 @@ export CURVE_P256 := 0
 export CURVE_P384 := 1
 export CURVE_P521 := 2
 export CURVE_X25519 := 3
+
+// The TLS shim (runtime/std/tls.c): a context is a `Ptr[TlsCtx]`, and the connection
+// and certificate facts come back in these rows.
+export extern type TlsCtx
+
+export type MsTlsInfo {
+	version, cipher_suite Int
+	alpn String
+	certs List[Bytes]
+	verified Int
+}
+
+export type MsDnEntry {
+	oid String
+	value Bytes
+}
+
+export type MsCertInfo {
+	subject, issuer List[MsDnEntry]
+	dns_names List[String]
+	not_before, not_after Int
+}
