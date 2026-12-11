@@ -8,9 +8,12 @@
  * ms_alloc aborts instead). Alignments up to 4096 are served from power-of-two size classes, which the heap places on
  * their own size, and from large blocks, which start on a page; a larger alignment fails with EINVAL.
  * Nothing here may call malloc: the heap maps memory itself (base/heap.h). */
+#ifdef __linux__ /* macOS and Windows take their own route (zone, CRT); see design/proposals/one-allocator.md */
 #include <errno.h>
+#include <malloc.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "base/heap.h"
@@ -101,3 +104,4 @@ void *pvalloc(size_t size) {
   const size_t rounded = (size + 4095u) & ~(size_t)4095u;
   return aligned(4096, rounded < size ? SIZE_MAX : rounded);
 }
+#endif

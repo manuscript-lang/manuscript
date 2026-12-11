@@ -153,7 +153,8 @@ static HeapLarge *move_block(HeapLarge *old, size_t need, size_t size) {
   size_t reserve = need <= SIZE_MAX / RESERVE_FACTOR ? need * RESERVE_FACTOR : need;
   reserve = round_cell(reserve);
   HeapLarge *moved = ms_heap_os_grow(old, old->reserve, reserve);
-  if (moved == NULL && reserve != round_cell(need)) moved = ms_heap_os_grow(old, old->reserve, reserve = round_cell(need));
+  if (moved == NULL && reserve != round_cell(need))
+    moved = ms_heap_os_grow(old, old->reserve, reserve = round_cell(need));
   if (moved != NULL) {
     if (!ms_heap_os_commit((uint8_t *)moved + moved->committed, need - moved->committed)) return NULL;
     ms_heap_committed_add((int64_t)(need - moved->committed));

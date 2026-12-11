@@ -24,7 +24,8 @@ static _Atomic uint64_t *leaf_of(size_t cell, bool create) {
   _Atomic uint64_t *fresh = ms_heap_os_raw_map(bytes);
   if (fresh == NULL) return NULL;
   _Atomic uint64_t *expected = NULL;
-  if (atomic_compare_exchange_strong_explicit(&roots[root], &expected, fresh, memory_order_acq_rel, memory_order_acquire))
+  if (atomic_compare_exchange_strong_explicit(&roots[root], &expected, fresh, memory_order_acq_rel,
+                                              memory_order_acquire))
     return fresh;
   ms_heap_os_raw_unmap(fresh, bytes);
   return expected;
