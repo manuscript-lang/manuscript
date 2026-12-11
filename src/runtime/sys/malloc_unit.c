@@ -68,7 +68,11 @@ static void sizes_and_limits(void) {
   errno = 0;
   CHECK(call_malloc((size_t)1 << 62) == NULL && errno == ENOMEM);
   void *p = malloc(100);
-  CHECK(call_realloc(p, 0) == NULL); /* freed, as glibc does */
+  void *none = call_realloc(p, 0);
+#ifdef __linux__
+  CHECK(none == NULL); /* freed, as glibc does; other systems may return a small block */
+#endif
+  free(none);
   void *q = realloc(NULL, 64);
   CHECK(q != NULL);
   free(q);
