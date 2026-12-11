@@ -516,7 +516,7 @@ fn decode_target_path(hold data &Bytes, off, len UInt) HttpTargetResult {
 	if len == 1 and u8(data, off) == 42 { return good_target("*", "", "", false) }
 
 	if is_plain_clean_path(data, off, len) {
-		ptext := data.decode_utf8_range(off, off + len)
+		ptext := data.view(off, off + len).decode_utf8()
 		if ptext == null { return bad_target("invalid UTF-8 URL") }
 
 		return good_target(ptext, "", "", false)
@@ -568,7 +568,7 @@ fn parse_path_query(hold data &Bytes, from, end UInt, has_host Bool, host String
 	var query = ""
 
 	if q != null and rest_end - q > 1 {
-		qtext := data.decode_utf8_range(q + 1, rest_end)
+		qtext := data.view(q + 1, rest_end).decode_utf8()
 		if qtext == null { return bad_target("invalid UTF-8 URL") }
 
 		query = qtext
@@ -695,7 +695,7 @@ fn parse_absolute_target(hold data &Bytes, off, end UInt) HttpTargetResult {
 		return bad_target("invalid Host")
 	}
 
-	host := data.decode_utf8_range(off + slen, auth_end) or ""
+	host := data.view(off + slen, auth_end).decode_utf8() or ""
 	return parse_path_query(data, auth_end, end, true, host)
 }
 

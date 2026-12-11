@@ -1,18 +1,24 @@
 // ms: allow_effect ffi
 
-import ConstPtr, Ptr, pointer_to from "@std/c.ms"
+import (
+	ConstPtr, Ptr, pointer_to from "@std/c.ms",
+
+	EvpPkey, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms",
+)
 
 extern fn d2i_PKCS8_PRIV_KEY_INFO(
-	a Ptr[Void]?, pp Ptr[ConstPtr[UInt8]?], length Int32
-) Ptr[Void]?
+	a Ptr[Pkcs8PrivKeyInfo]?, pp Ptr[ConstPtr[UInt8]?], length Int32
+) Ptr[Pkcs8PrivKeyInfo]?
 
-extern fn d2i_PUBKEY(a Ptr[Void]?, pp Ptr[ConstPtr[UInt8]?], length Int32) Ptr[Void]?
+extern fn d2i_PUBKEY(
+	a Ptr[EvpPkey]?, pp Ptr[ConstPtr[UInt8]?], length Int32
+) Ptr[EvpPkey]?
 
-extern fn PKCS8_PRIV_KEY_INFO_free(a Ptr[Void]?) Void
+extern fn PKCS8_PRIV_KEY_INFO_free(a Ptr[Pkcs8PrivKeyInfo]?) Void
 
-extern fn EVP_PKEY_free(pkey Ptr[Void]?) Void
+extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
-export fn crypto_d2i_pkcs8(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
+export fn crypto_d2i_pkcs8(u8 ConstPtr[UInt8], len Int) Ptr[Pkcs8PrivKeyInfo]? {
 	n := len.to_int32()
 	if n == null { return null }
 
@@ -29,7 +35,7 @@ export fn crypto_d2i_pkcs8(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
 	return info
 }
 
-export fn crypto_d2i_pubkey(u8 ConstPtr[UInt8], len Int) Ptr[Void]? {
+export fn crypto_d2i_pubkey(u8 ConstPtr[UInt8], len Int) Ptr[EvpPkey]? {
 	n := len.to_int32()
 	if n == null { return null }
 

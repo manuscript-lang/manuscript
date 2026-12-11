@@ -321,10 +321,13 @@ export fn c_wstr(text &String) CWStr! {
 // ms: effect ffi
 fn const_ptr_at[T](p &ConstPtr[T], index UInt) ConstPtr[T] { ... }
 
+// ms: allow MSL143 calloc returns memory with no C type
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
+// ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size UInt64) Ptr[Void]?
 
 // An owned, zero-initialized C heap buffer of `T` elements. Single-owner,
@@ -354,9 +357,7 @@ fn CMemory[T].to_bytes() Bytes {
 	p := self.raw
 	if p == null or self.len <= 0 { return Bytes() }
 
-	void_ptr Ptr[Void] := p
-	bytes Ptr[UInt8] := void_ptr
-	return msrt_bytes_from_ptr(bytes.as_const(), self.len * c_size[T]())
+	return msrt_bytes_from_ptr(p.as_const(), self.len * c_size[T]())
 }
 
 // Passes a mutable pointer to this buffer's elements to an `extern fn` call. Valid

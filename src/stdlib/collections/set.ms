@@ -189,11 +189,6 @@ fn Set[T].is_subset_of(other &Set[T]) Bool {
 	return self.all(v => other.contains(v))
 }
 
-// Reports whether every value of `other` is also in this set.
-fn Set[T].is_superset_of(other &Set[T]) Bool {
-	return other.is_subset_of(self)
-}
-
 // Reports whether the two sets have no value in common.
 fn Set[T].is_disjoint_from(other &Set[T]) Bool {
 	if self.is_empty() or other.is_empty() { return true }

@@ -147,7 +147,7 @@ fn read_end_tag(var p &Parser) Int {
 // The text of the current token range after newline, NUL and character-reference
 // handling.
 export fn token_text(var p &Parser) String {
-	var s = convert_newlines(p.src.decode_utf8_range(p.data_start, p.data_end) or "")
+	var s = convert_newlines(p.src.view(p.data_start, p.data_end).decode_utf8() or "")
 	if (p.convert_nul or p.tt == T_COMMENT) and s.contains("\u{0}") {
 		s = s.replace("\u{0}", "\u{FFFD}")
 	}
@@ -196,7 +196,7 @@ fn load_attr(var p &Parser, i UInt) Void {
 	span := p.attr_spans[i]
 	key := lowered_text(p.src, span.key_start, span.key_end)
 	var value = convert_newlines(
-		p.src.decode_utf8_range(span.value_start, span.value_end) or ""
+		p.src.view(span.value_start, span.value_end).decode_utf8() or ""
 	)
 	if value.contains("&") { value = decode_references(value, true, false) }
 

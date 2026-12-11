@@ -7,13 +7,14 @@
 import (
 	CFn, Ptr from "@std/c.ms",
 	sys_close, sys_open, sys_symbol from "@std/c/dl_impl.ms",
+	DlHandle from "@std/c/dl_types.ms",
 )
 
 // A loaded shared library. Single-owner and non-`Clonable`: closing it unloads the
 // library, so a `CFn` taken from it must not be called after that.
 export type Library {
 	// The loader's handle for this library.
-	handle Ptr[Void]
+	handle Ptr[DlHandle]
 }
 
 // The function named `name` in this library, as a C function pointer of signature `F`.

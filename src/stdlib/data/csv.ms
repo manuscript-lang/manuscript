@@ -231,7 +231,7 @@ fn var CsvRows.take_records(value Bytes, cut UInt) String! {
 	self.check_size(self.longest)?
 	self.check_size(rest)?
 
-	decoded := data.decode_utf8_range(0, end)
+	decoded := data.view(0, end).decode_utf8()
 	if decoded == null { return error(invalid_text()) }
 
 	return ok(decoded)

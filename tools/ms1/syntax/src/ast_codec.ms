@@ -316,7 +316,7 @@ fn get_str(data &Bytes, var r &AstReader) String {
 
 	if slen == 0 { return "" }
 
-	text := data.decode_utf8_range(r.at, r.at + slen)
+	text := data.view(r.at, r.at + slen).decode_utf8()
 	r.at += slen
 
 	if text == null {

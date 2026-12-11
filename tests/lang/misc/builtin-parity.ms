@@ -252,15 +252,13 @@ test "set algebra and enumeration preserve source values" {
 	expect_equal(left.difference(other: right).values(), [1, 2])?
 	expect_equal(left.symmetric_difference(other: right).values(), [1, 2, 4])?
 	expect_true([3].to_set().is_subset_of(other: left))?
-	expect_true(left.is_superset_of(other: [1, 3].to_set()))?
+	expect_true([1, 3].to_set().is_subset_of(other: left))?
 	expect_true(not left.is_subset_of(other: right))?
-	expect_true(not right.is_superset_of(other: left))?
 	expect_true(left.is_disjoint_from(other: [5].to_set()))?
 	expect_true(not left.is_disjoint_from(other: right))?
 
 	empty := Set[Int]()
 	expect_true(empty.is_subset_of(other: left))?
-	expect_true(left.is_superset_of(other: empty))?
 	expect_true(empty.is_disjoint_from(other: left))?
 
 	var observed_left List[Int] = []

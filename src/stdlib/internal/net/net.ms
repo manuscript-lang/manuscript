@@ -7,6 +7,7 @@ import (
 
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
+	TlsCtx from "@std/internal/tls/openssl.ms",
 )
 
 // A socket handle: one native type for a connection, a datagram socket and a listener,
@@ -196,6 +197,6 @@ export extern fn msstd_net_network_lookup_sys(
 ) List[String]!
 
 export extern fn msstd_net_tls_upgrade(
-	handle NativeHandle, ctx Ptr[Void], server_name String, consume_old Bool,
+	handle NativeHandle, ctx Ptr[TlsCtx], server_name String, consume_old Bool,
 	timeout Duration?
 ) NativeHandle!

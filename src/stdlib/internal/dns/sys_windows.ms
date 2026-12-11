@@ -25,18 +25,20 @@ extern type WinFixedInfoHead {
 	h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32 UInt32
 	d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15 UInt32
 	d16, d17, d18, d19, d20, d21, d22, d23, d24, d25, d26, d27, d28, d29, d30, d31, d32 UInt32
-	current_dns Ptr[Void]?
+	current_dns Ptr[WinIpAddrString]?
 	dns_list WinIpAddrString
 }
 
+// ms: allow MSL143 malloc returns memory with no C type
 extern fn malloc(size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]?) Void
 
-extern fn GetNetworkParams(info Ptr[Void]?, len Ptr[UInt32]) UInt32
+extern fn GetNetworkParams(info Ptr[WinFixedInfoHead]?, len Ptr[UInt32]) UInt32
 
 type CMemGuard {
-	raw Ptr[Void]?
+	raw Ptr[WinFixedInfoHead]?
 }
 
 fn move CMemGuard.close() Void! {
@@ -61,37 +63,8 @@ fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
 	out.append(10)
 }
 
-export fn dns_host_config_text() Bytes {
-	var size UInt32 = 0
-	rc0 := GetNetworkParams(null, pointer_to(size)).to_int()
-	sz := size.to_uint64()
-	if rc0 != ERROR_BUFFER_OVERFLOW or sz < 296 { return Bytes([]) }
-
-	mem := CMemGuard(raw: malloc(to_csize(sz)))
-	buf := mem.raw
-	if buf == null { return Bytes([]) }
-
-	rc := GetNetworkParams(buf, pointer_to(size)).to_int()
-	if rc != NO_ERROR { return Bytes([]) }
-
-	head_ptr Ptr[WinFixedInfoHead] := buf
-	head := head_ptr.read()
-	var out = BytesBuilder()
-	append_c_ip(out, head.dns_list)
-
-	var cur Ptr[WinIpAddrString]? = head.dns_list.next
-
-	while cur != null {
-		c := cur
-		if c == null { break }
-
-		node := c.read()
-		append_c_ip(out, node)
-		cur = node.next
-	}
-
-	u8 Ptr[UInt8] := buf
-	raw := msrt_bytes_from_ptr(u8.as_const(), 264)
+fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
+	raw := msrt_bytes_from_ptr(info.as_const(), 264)
 
 	if raw.get(132).to_int() != 0 {
 		out.append_bytes("search ".view_bytes())
@@ -108,6 +81,40 @@ export fn dns_host_config_text() Bytes {
 
 		out.append(10)
 	}
+}
 
+export fn dns_host_config_text() Bytes {
+	var size UInt32 = 0
+	rc0 := GetNetworkParams(null, pointer_to(size)).to_int()
+	sz := size.to_uint64()
+	if rc0 != ERROR_BUFFER_OVERFLOW or sz < 296 { return Bytes([]) }
+
+	block := malloc(to_csize(sz))
+	if block == null { return Bytes([]) }
+
+	info Ptr[WinFixedInfoHead] := block
+	mem := CMemGuard(raw: info)
+	buf := mem.raw
+	if buf == null { return Bytes([]) }
+
+	rc := GetNetworkParams(buf, pointer_to(size)).to_int()
+	if rc != NO_ERROR { return Bytes([]) }
+
+	head := buf.read()
+	var out = BytesBuilder()
+	append_c_ip(out, head.dns_list)
+
+	var cur Ptr[WinIpAddrString]? = head.dns_list.next
+
+	while cur != null {
+		c := cur
+		if c == null { break }
+
+		node := c.read()
+		append_c_ip(out, node)
+		cur = node.next
+	}
+
+	append_search_list(out, buf)
 	return out.build()
 }

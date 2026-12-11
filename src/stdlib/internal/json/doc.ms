@@ -400,7 +400,12 @@ fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 }
 
 export fn scan_into_doc(
-	text &String, max_depth, max_values UInt, var d &JsonDoc, err Ptr[Void]?
+	text &String,
+	max_depth,
+	max_values UInt,
+	var d &JsonDoc,
+	// ms: allow MSL143 the error cell belongs to the decoded value of the caller's own type
+	err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()
 	var sc = Scanner(

@@ -56,7 +56,7 @@ fn var Reader.text() String {
 		return ""
 	}
 
-	piece := self.bytes.decode_utf8_range(self.at, self.at + size) or ""
+	piece := self.bytes.view(self.at, self.at + size).decode_utf8() or ""
 	self.at += size
 	return piece.clone()
 }
@@ -94,7 +94,7 @@ fn exit_status(kind Int) Int {
 // The fault the record `bytes` holds, or null for anything that is not a version 2
 // record or is cut short.
 export fn read_fault_record(bytes &Bytes) FaultRecord? {
-	if bytes.length() < 5 or bytes.decode_utf8_range(0, 4) != "MSFR" { return null }
+	if bytes.length() < 5 or bytes.view(0, 4).decode_utf8() != "MSFR" { return null }
 
 	var reader = Reader(bytes.clone())
 	reader.at = 4

@@ -428,7 +428,7 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 	}
 
 	nlen := colon - self.pos
-	if self.high and raw.decode_utf8_range(vpos, vend) == null {
+	if self.high and raw.view(vpos, vend).decode_utf8() == null {
 		self.valid_text = false
 	}
 	note_header(raw, header_kind(raw, self.pos, nlen), vpos, vend - vpos, self.res)

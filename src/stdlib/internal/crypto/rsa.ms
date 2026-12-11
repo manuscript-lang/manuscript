@@ -13,6 +13,7 @@ import (
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto/key.ms",
+	Engine, EvpPkey, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 	PAD_PKCS1,
 	PAD_PSS,
 	SignSpec,
@@ -27,10 +28,10 @@ extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
 extern fn EVP_PKEY_get_size(pkey Ptr[EvpPkey]) CInt
 
-extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Void]?) Ptr[EvpPkeyCtx]?
+extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Engine]?) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[Void]?, name ConstPtr[Void], propq ConstPtr[Void]?
+	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?
 ) Ptr[EvpPkeyCtx]?
 
 extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
@@ -42,14 +43,14 @@ extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 extern fn EVP_PKEY_encrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_encrypt(
-	ctx Ptr[EvpPkeyCtx], out Ptr[Void], outlen Ptr[CSize], in_data ConstPtr[Void],
+	ctx Ptr[EvpPkeyCtx], out Ptr[UInt8], outlen Ptr[CSize], in_data ConstPtr[UInt8],
 	inlen CSize
 ) CInt
 
 extern fn EVP_PKEY_decrypt_init(ctx Ptr[EvpPkeyCtx]) CInt
 
 extern fn EVP_PKEY_decrypt(
-	ctx Ptr[EvpPkeyCtx], out Ptr[Void], outlen Ptr[CSize], in_data ConstPtr[Void],
+	ctx Ptr[EvpPkeyCtx], out Ptr[UInt8], outlen Ptr[CSize], in_data ConstPtr[UInt8],
 	inlen CSize
 ) CInt
 

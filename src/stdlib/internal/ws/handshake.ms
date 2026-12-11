@@ -39,7 +39,7 @@ import (
 WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_DEFLATE_RESPONSE := "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
 
-extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
+extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 extern fn ms_serve_realtime_seconds() Int
 

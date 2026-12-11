@@ -74,9 +74,6 @@ static int parse_arguments(int argc, char **argv, CheckOptions *options) {
     } else if (is_option(argument, "--fix")) {
       options->fix = true;
     } else if (is_option(argument, "--std")) {
-      if (options->lint) {
-        return refuse("--std needs --only types; use ms check <file> --only types --std", STATUS_USAGE);
-      }
       options->std = true;
     } else if (is_option(argument, "--syntax")) {
       if (!options->lint) {

@@ -384,8 +384,7 @@ fn start_h2_request(
 }
 
 // The task of one HTTP/2 stream: serves the request, then frees the stream.
-export fn h2_stream_entry(raw Ptr[Void]) Void {
-	sp Ptr[H2Stream] := raw
+export fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	cptr := sp.read().conn
 	rt_conn := sp.read().rt_conn
 	deadline := sp.read().deadline_ns

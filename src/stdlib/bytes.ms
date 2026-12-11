@@ -1,6 +1,5 @@
 import (
 	ConstPtr from "@std/c.ms",
-	panic from "@std/core.ms",
 
 	memcmp,
 	msrt_bytes_concat,
@@ -195,16 +194,6 @@ fn Bytes.length() UInt { ... }
 // Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid. Bytes
 // that die at the call move into the text without a copy.
 fn Bytes.decode_utf8() String? { ... }
-
-// Decodes [start, end) as `decode_utf8` does, without copying the range into a new
-// Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
-fn Bytes.decode_utf8_range(start, end UInt) String? {
-	n := self.length()
-	if end < start or end > n {
-		panic(f"Bytes.decode_utf8_range: bounds {start}..{end} are outside 0..{n}")
-	}
-	return self.view(start, end).decode_utf8()
-}
 
 // Reads one signed byte at `at`; a missing byte returns an `Error` of kind
 // `ERANGE`. Offsets are absolute, so a negative `at` is out of range.

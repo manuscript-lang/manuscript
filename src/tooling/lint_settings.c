@@ -74,7 +74,7 @@ static Allowance allowed_above(MsSpan source, size_t line, MsSpan code, uint32_t
 }
 
 static MsSpan source_of(const MsCheckProgram *program, MsSpan file) {
-  for (uint32_t i = 0; i < program->user_modules; i++) {
+  for (uint32_t i = 0; i < program->modules.len; i++) {
     if (ms_span_equal(ms_names_span(program->names, program->modules.ptr[i].file), file)) {
       return program->modules.ptr[i].source;
     }

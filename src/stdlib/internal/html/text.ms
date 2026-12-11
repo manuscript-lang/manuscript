@@ -31,7 +31,7 @@ export fn needs_ascii_lowering(src &Bytes, start, end UInt) Bool {
 // The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
 // unchanged).
 export fn lowered_text(src &Bytes, start, end UInt) String {
-	text := src.decode_utf8_range(start, end) or ""
+	text := src.view(start, end).decode_utf8() or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
 
 	var out = ""

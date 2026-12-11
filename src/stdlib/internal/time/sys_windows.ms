@@ -10,8 +10,10 @@ import (
 	to_csize from "@std/internal/c/int.ms",
 )
 
+// ms: allow MSL143 calloc returns memory with no C type
 extern fn calloc(count, size CSize) Ptr[Void]?
 
+// ms: allow MSL143 free takes memory of any C type
 extern fn free(ptr Ptr[Void]) Void
 
 extern fn SetLastError(err_code UInt32) Void
@@ -20,7 +22,7 @@ extern fn GetEnvironmentVariableW(
 	name ConstPtr[UInt16], buf Ptr[UInt16], size UInt32
 ) CLastError[UInt32]
 
-extern fn GetDynamicTimeZoneInformation(out Ptr[Void]) UInt32
+extern fn GetDynamicTimeZoneInformation(out Ptr[UInt8]) UInt32
 
 fn floor_div(a, b Int) Int {
 	q := a / b

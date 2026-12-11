@@ -45,6 +45,7 @@ extern fn uv_os_getpid() CInt
 
 extern fn uv_os_getppid() CInt
 
+// ms: allow MSL143 ms_free releases runtime memory of any C type
 extern fn ms_free(p Ptr[Void]) Void
 
 extern fn ms_sys_process_user_groups(

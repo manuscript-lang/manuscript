@@ -3,7 +3,9 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	text_from_c from "@std/internal/c/text.ms",
+	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
+	TlsCtx from "@std/internal/tls/openssl.ms",
 )
 
 export extern type NativeHttpClient
@@ -82,10 +84,10 @@ export extern fn msstd_serve_rt_new(
 	max_header UInt,
 	timeout_ns,
 	grace_ns Int,
-	tls_ctx Ptr[Void],
+	tls_ctx Ptr[TlsCtx]?,
 	move handler fn(Int) Int,
 	conn_entry CFn[fn(Ptr[ServeConn]) Void],
-	h2_drop CFn[fn(Ptr[Void]) Void]
+	h2_drop CFn[fn(Ptr[NgH2State]) Void]
 ) NativeServing!
 
 export extern fn msstd_serve_rt_spec(serving NativeServing) NativeWorkerSpec
@@ -123,9 +125,9 @@ export extern type ServeConn
 
 export extern type ServeSlots
 
-export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
+export extern fn ms_serve_ptr_to_int[T](p ConstPtr[T]) Int
 
-export extern fn ms_serve_int_to_ptr(v Int) Ptr[Void]
+export extern fn ms_serve_int_to_ptr[T](v Int) Ptr[T]
 
 export extern fn ms_serve_rt_conn_get(conn Ptr[ServeConn], which Int) Int
 
@@ -198,17 +200,18 @@ export extern fn msrt_serve_slot_swap[T](
 	slots Ptr[ServeSlots], idx Int, var val &T
 ) Void
 
-export extern fn msstd_serve_copy_str(src Ptr[Void], len UInt) String
+export extern fn msstd_serve_copy_str(src ConstPtr[UInt8], len UInt) String
 
-export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[Void]?
+export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[NgH2State]?
 
 export extern fn ms_serve_rt_conn_set_h2_state(
-	conn, session, ng_session Ptr[Void]?, writer_token UInt64
+	conn Ptr[ServeConn], session Ptr[NgH2State]?, ng_session Ptr[NgSession]?,
+	writer_token UInt64
 ) Void
 
-export extern fn ms_serve_rt_spawn(
-	entry CFn[fn(Ptr[Void]) Void],
-	arg Ptr[Void],
+export extern fn ms_serve_rt_spawn[T](
+	entry CFn[fn(Ptr[T]) Void],
+	arg Ptr[T],
 	detached UInt8,
 ) UInt64
 
@@ -229,10 +232,10 @@ export extern fn msrt_shield_enter() Void
 export extern fn msrt_shield_exit() Void
 
 export extern fn ms_serve_h2_set_on_header(
-	callbacks Ptr[Void],
+	callbacks Ptr[NgSessionCallbacks],
 	cb CFn[
 		fn(
-			Ptr[Void], Int32, ConstPtr[UInt8], CSize, ConstPtr[UInt8], CSize
+			Ptr[NgH2State], Int32, ConstPtr[UInt8], CSize, ConstPtr[UInt8], CSize
 		) CInt
 	],
 ) Void

@@ -2,7 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
-	err_said from "@std/internal/c/text.ms",
+	NativeErr, err_said from "@std/internal/c/text.ms",
 )
 
 // An expected failure as a plain value: a message, a short code callers can branch on,
@@ -80,7 +80,7 @@ fn status_words(status Int) String {
 // the status's usual words. Lowering calls this for every `extern fn` that returns
 // `T!`.
 // ms: allow_effect ffi
-fn msstd_status_error(status UInt8, err Ptr[Void], overrides &String) Error {
+fn msstd_status_error(status UInt8, err Ptr[NativeErr], overrides &String) Error {
 	said := err_said(err)
 	number := status.to_int()
 

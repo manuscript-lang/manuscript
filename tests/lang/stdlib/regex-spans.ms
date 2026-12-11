@@ -103,7 +103,7 @@ test "capture rows clear absent groups and retain all group indices" {
 	present := expect_value(rows[1][2].clone())?
 	(
 		expect_equal(
-			expect_value(bytes.decode_utf8_range(present.start, present.end))?, "🙂"
+			expect_value(bytes.view(present.start, present.end).decode_utf8())?, "🙂"
 		)?
 	)
 }

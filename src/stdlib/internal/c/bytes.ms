@@ -10,6 +10,7 @@ extern type CFile
 
 extern fn fopen(path, mode ConstPtr[CChar]) Ptr[CFile]?
 
+// ms: allow MSL143 fread fills memory of any C type
 extern fn fread(ptr Ptr[Void], size, nmemb UInt, stream Ptr[CFile]) UInt
 
 extern fn ferror(stream Ptr[CFile]) CInt
@@ -26,7 +27,7 @@ fn move CFileGuard.close() Void! {
 
 // Copies `len` bytes starting at `src` into a fresh `Bytes` value.
 // ms: effect ffi
-export extern fn msrt_bytes_from_ptr(src ConstPtr[Void], len UInt) Bytes
+export extern fn msrt_bytes_from_ptr[T](src ConstPtr[T], len UInt) Bytes
 
 // A `count`-byte list with unspecified contents; `list_ptr` hands the buffer to a plain
 // C function to fill in place, and the caller truncates it to the bytes C wrote before
@@ -58,7 +59,7 @@ export fn memory_prefix(memory &CMemory[UInt8], count UInt) Bytes {
 	}
 	if count == 0 { return Bytes() }
 
-	return msrt_bytes_from_ptr(memory.pointer(), count)
+	return msrt_bytes_from_ptr(memory.pointer().as_const(), count)
 }
 
 // A zeroed scratch buffer of `count` bytes for one native call; it frees itself at
@@ -88,7 +89,9 @@ fn read_stream(guard &CFileGuard) Bytes {
 
 	while true {
 		got := fread(buf.pointer(), 1, buf.length(), guard.file)
-		if got > 0 { out.append_bytes(msrt_bytes_from_ptr(buf.pointer(), got)) }
+		if got > 0 {
+			out.append_bytes(msrt_bytes_from_ptr(buf.pointer().as_const(), got))
+		}
 		if got < buf.length() { break }
 	}
 

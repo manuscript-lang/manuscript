@@ -76,6 +76,9 @@ const MsLintRule MS_LINT_RULES[] = {
      "split the branches into helpers, or raise `cyclomatic` under `[lint.limits]` in ms.toml"},
     {"MSL142", "Function too complex (cognitive)", MS_LINT_WARNING,
      "flatten nested branches with early exits and helpers, or raise `cognitive` under `[lint.limits]` in ms.toml"},
+    {"MSL143", "Pointer to Void", MS_LINT_WARNING,
+     "declare `extern type Name` for the C type and write `Ptr[Name]` or `ConstPtr[Name]`; keep `Ptr[Void]` only for "
+     "memory with no C type, and then allow it with `// ms: allow MSL143 <reason>`"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

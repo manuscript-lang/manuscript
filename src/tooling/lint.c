@@ -55,8 +55,10 @@ static int64_t compare_position(uint8_t *env, const uint8_t *left, const uint8_t
   return order;
 }
 
-static bool is_standard(MsSpan file) {
-  return ms_span_starts_with_text(file, "@std/");
+/* Standard-library modules are linted like any others, but only once every body of them is checked (`--std`): until
+ * then the bodies no user code reaches carry no facts, and the rules that read facts would misreport them. */
+static bool is_skipped(const MsCheckProgram *program, MsSpan file) {
+  return !program->all_std && ms_span_starts_with_text(file, "@std/");
 }
 
 void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *given,
@@ -67,14 +69,14 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLint
   for (size_t i = 0; i < program->modules.len; i++) {
     const MsModuleInfo *module = &program->modules.ptr[i];
     const MsSpan file = ms_names_span(program->names, module->file);
-    if (!is_standard(file)) {
+    if (!is_skipped(program, file)) {
       ms_lint_source(arena, file, module->source, findings);
     }
   }
   if (program->diagnostics.len == 0) {
     const size_t lexical = findings->len;
     for (uint32_t i = 0; i < program->modules.len; i++) {
-      if (!is_standard(ms_names_span(program->names, program->modules.ptr[i].file))) {
+      if (!is_skipped(program, ms_names_span(program->names, program->modules.ptr[i].file))) {
         ms_lint_imports(arena, program, i, findings);
         ms_lint_unreachable(arena, program, i, findings);
         ms_lint_matches(arena, program, i, findings);
@@ -94,7 +96,7 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLint
     }
     size_t kept = lexical;
     for (size_t i = lexical; i < findings->len; i++) {
-      if (!is_standard(findings->ptr[i].file)) {
+      if (!is_skipped(program, findings->ptr[i].file)) {
         findings->ptr[kept++] = findings->ptr[i];
       }
     }

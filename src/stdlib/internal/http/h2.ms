@@ -24,6 +24,7 @@ import (
 	NgH2Out,
 	NgH2State,
 	NgNv,
+	NgSession,
 	NgSettingsEntry,
 	calloc,
 	free,
@@ -82,7 +83,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 		return null
 	}
 
-	var ng Ptr[Void]? = null
+	var ng Ptr[NgSession]? = null
 	rc := nghttp2_session_server_new2(pointer_to(ng), cbs, st, opt)
 	nghttp2_session_callbacks_del(cbs)
 	nghttp2_option_del(opt)
@@ -105,7 +106,7 @@ export fn h2_session_new(max_header_bytes Int) Ptr[NgH2State]? {
 	return st
 }
 
-fn submit_settings(ng Ptr[Void]) Void! {
+fn submit_settings(ng Ptr[NgSession]) Void! {
 	var settings = c_memory[NgSettingsEntry](2)?
 	settings.set(0, NgSettingsEntry(settings_id: 3, value: 100))
 	settings.set(1, NgSettingsEntry(settings_id: 4, value: 65535))
@@ -137,12 +138,11 @@ export fn h2_session_free(raw Ptr[NgH2State]?) Void {
 	free(st)
 }
 
-export fn h2_drop_cb(raw Ptr[Void]) Void {
-	st Ptr[NgH2State] := raw
+export fn h2_drop_cb(st Ptr[NgH2State]) Void {
 	h2_session_free(st)
 }
 
-export fn h2_ng_ptr(st Ptr[NgH2State]) Ptr[Void]? {
+export fn h2_ng_ptr(st Ptr[NgH2State]) Ptr[NgSession]? {
 	return st.read().ng
 }
 
