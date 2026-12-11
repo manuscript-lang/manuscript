@@ -119,7 +119,8 @@ static Tlv ec_scalar_tlv(MsSpan s) {
 
 static const uint8_t pkcs8_25519[PKCS8_25519_PREFIX] = {0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
                                                         0x03, 0x2b, 0x65, 0,    0x04, 0x22, 0x04, 0x20};
-static const uint8_t spki_25519[SPKI_25519_PREFIX] = {0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0, 0x03, 0x21, 0x00};
+static const uint8_t spki_25519[SPKI_25519_PREFIX] = {0x30, 0x2a, 0x30, 0x05, 0x06, 0x03,
+                                                      0x2b, 0x65, 0,    0x03, 0x21, 0x00};
 
 static bool has_prefix(MsSpan s, const uint8_t *prefix, size_t n, size_t oid_at, uint8_t oid) {
   if (s.len < n) return false;
@@ -187,7 +188,8 @@ static EVP_PKEY *ec_pair(const BIGNUM *d, int nid, const char *group_name) {
   OSSL_PARAM_BLD_free(bld);
   if (params == NULL) return NULL;
   EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
-  if (ctx != NULL && (EVP_PKEY_fromdata_init(ctx) != 1 || EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_KEYPAIR, params) != 1)) {
+  if (ctx != NULL &&
+      (EVP_PKEY_fromdata_init(ctx) != 1 || EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_KEYPAIR, params) != 1)) {
     EVP_PKEY_free(key);
     key = NULL;
   }
@@ -227,8 +229,10 @@ static bool pkcs8_equal(EVP_PKEY *pkey, MsSpan der) {
   PKCS8_PRIV_KEY_INFO_free(again);
   if (enc == NULL) return false;
   const bool same = n >= 0 && (size_t)n == der.len && (der.len == 0 || CRYPTO_memcmp(enc, der.ptr, der.len) == 0);
-  if (n > 0) OPENSSL_clear_free(enc, (size_t)n);
-  else OPENSSL_free(enc);
+  if (n > 0)
+    OPENSSL_clear_free(enc, (size_t)n);
+  else
+    OPENSSL_free(enc);
   return same;
 }
 
@@ -259,7 +263,8 @@ static Key parse_pkcs8_private(MsSpan v) {
     const void *param = NULL;
     if (alg != NULL) X509_ALGOR_get0(&alg_oid, &param_type, &param, alg);
     if (param_type == V_ASN1_OBJECT && param != NULL) nid = OBJ_obj2nid((const ASN1_OBJECT *)param);
-    const Key key = inner == NULL ? none : parse_ec_private(ms_span_of(inner, inner_len > 0 ? (size_t)inner_len : 0), nid);
+    const Key key =
+        inner == NULL ? none : parse_ec_private(ms_span_of(inner, inner_len > 0 ? (size_t)inner_len : 0), nid);
     PKCS8_PRIV_KEY_INFO_free(info);
     return key;
   }
@@ -382,7 +387,8 @@ uint8_t ms_ec_generate(int64_t curve, MsBytes *out, MsErr *err) {
   EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
   if (ctx == NULL) return fail(MS_STATUS_INVALID_INPUT, err);
   EVP_PKEY *key = NULL;
-  const bool generated = EVP_PKEY_keygen_init(ctx) == 1 && EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, nids[curve]) > 0 &&
+  const bool generated = EVP_PKEY_keygen_init(ctx) == 1 &&
+                         EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, nids[curve]) > 0 &&
                          EVP_PKEY_generate(ctx, &key) == 1;
   EVP_PKEY_CTX_free(ctx);
   return export_generated(key, generated, out, err);
@@ -429,7 +435,8 @@ static uint8_t digest_sign(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, M
   EVP_PKEY_CTX *pctx = NULL;
   bool ok = EVP_DigestSignInit(ctx, &pctx, md, NULL, key) == 1;
   if (ok && (scheme == MS_PK_RSA_PKCS1 || scheme == MS_PK_RSA_PSS)) {
-    ok = pctx != NULL && EVP_PKEY_CTX_set_rsa_padding(pctx, scheme == MS_PK_RSA_PSS ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) == 1;
+    ok = pctx != NULL &&
+         EVP_PKEY_CTX_set_rsa_padding(pctx, scheme == MS_PK_RSA_PSS ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) == 1;
     if (ok && scheme == MS_PK_RSA_PSS)
       ok = md != NULL && EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, RSA_PSS_SALTLEN_DIGEST) == 1 &&
            EVP_PKEY_CTX_set_rsa_mgf1_md(pctx, md) == 1;
@@ -447,7 +454,8 @@ static bool digest_verify(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, Ms
   EVP_PKEY_CTX *pctx = NULL;
   bool ok = EVP_DigestVerifyInit(ctx, &pctx, md, NULL, key) == 1;
   if (ok && (scheme == MS_PK_RSA_PKCS1 || scheme == MS_PK_RSA_PSS)) {
-    ok = pctx != NULL && EVP_PKEY_CTX_set_rsa_padding(pctx, scheme == MS_PK_RSA_PSS ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) == 1;
+    ok = pctx != NULL &&
+         EVP_PKEY_CTX_set_rsa_padding(pctx, scheme == MS_PK_RSA_PSS ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) == 1;
     if (ok && scheme == MS_PK_RSA_PSS)
       ok = md != NULL && EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, RSA_PSS_SALTLEN_DIGEST) == 1 &&
            EVP_PKEY_CTX_set_rsa_mgf1_md(pctx, md) == 1;
@@ -457,9 +465,7 @@ static bool digest_verify(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, Ms
   return ok;
 }
 
-static bool scheme_accepts(MsPkScheme scheme, Kind kind) {
-  return scheme == MS_PK_ECDSA ? is_ec(kind) : kind == K_RSA;
-}
+static bool scheme_accepts(MsPkScheme scheme, Kind kind) { return scheme == MS_PK_ECDSA ? is_ec(kind) : kind == K_RSA; }
 
 /* An RSA public key that also passes OpenSSL's public check. */
 static Key rsa_public_checked(Key key) {

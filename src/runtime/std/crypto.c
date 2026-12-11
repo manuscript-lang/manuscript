@@ -12,16 +12,10 @@
 #include "base/bytes.h"
 #include "runtime/std/fail.h"
 
-enum {
-  MAX_RANDOM = 16777216,
-  MAX_PBKDF2_LENGTH = 1048576,
-  GCM_TAG = 16,
-  GCM_NONCE = 12,
-  AES_BLOCK = 16
-};
+enum { MAX_RANDOM = 16777216, MAX_PBKDF2_LENGTH = 1048576, GCM_TAG = 16, GCM_NONCE = 12, AES_BLOCK = 16 };
 
-static const char *const hash_names[MS_HASH_COUNT] = {"MD5",     "SHA1",     "SHA224",   "SHA256",  "SHA384",
-                                                      "SHA512",  "SHA3-256", "SHA3-384", "SHA3-512"};
+static const char *const hash_names[MS_HASH_COUNT] = {"MD5",    "SHA1",     "SHA224",   "SHA256",  "SHA384",
+                                                      "SHA512", "SHA3-256", "SHA3-384", "SHA3-512"};
 
 static const EVP_MD *md_of(int64_t alg) {
   switch (alg) {
@@ -110,8 +104,8 @@ uint8_t ms_crypto_pbkdf2(int64_t alg, const MsBytes *password, const MsBytes *sa
   const MsSpan pw = ms_bytes_span(password), sl = ms_bytes_span(salt);
   if (pw.len > INT32_MAX || sl.len > INT32_MAX) return ms_fail_status_finish(MS_STATUS_INVALID_INPUT, err);
   uint8_t *buf = ms_alloc((size_t)length);
-  if (PKCS5_PBKDF2_HMAC((const char *)pw.ptr, (int)pw.len, sl.ptr, (int)sl.len, (int)iterations, md, (int)length, buf) !=
-      1) {
+  if (PKCS5_PBKDF2_HMAC((const char *)pw.ptr, (int)pw.len, sl.ptr, (int)sl.len, (int)iterations, md, (int)length,
+                        buf) != 1) {
     OPENSSL_cleanse(buf, (size_t)length);
     ms_free(buf);
     return ms_fail_status_finish(MS_STATUS_FAILED, err);
@@ -127,7 +121,8 @@ uint8_t ms_crypto_hkdf(int64_t alg, const MsBytes *secret, const MsBytes *salt, 
   const EVP_MD *md = md_of(alg);
   if (md == NULL) return ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
   const int size = EVP_MD_get_size(md);
-  if (length <= 0 || size <= 0 || length > 255 * (int64_t)size) return ms_fail_status_finish(MS_STATUS_INVALID_INPUT, err);
+  if (length <= 0 || size <= 0 || length > 255 * (int64_t)size)
+    return ms_fail_status_finish(MS_STATUS_INVALID_INPUT, err);
   uint8_t zeros[EVP_MAX_MD_SIZE] = {0};
   uint8_t prk[EVP_MAX_MD_SIZE];
   /* Extract: PRK = HMAC(salt, secret), a zero salt of the digest size by default. */
@@ -221,8 +216,10 @@ static void hasher_start_hmac(Hasher *h, int64_t alg, MsSpan key) {
 MsObj *ms_crypto_hasher_new(int64_t alg, const MsBytes *key, uint8_t hmac) {
   Hasher *h = ms_alloc_zeroed(sizeof *h);
   h->header.drop = hasher_drop;
-  if (hmac) hasher_start_hmac(h, alg, ms_bytes_span(key));
-  else hasher_start_md(h, md_of(alg));
+  if (hmac)
+    hasher_start_hmac(h, alg, ms_bytes_span(key));
+  else
+    hasher_start_md(h, md_of(alg));
   return &h->header;
 }
 
@@ -230,8 +227,10 @@ void ms_crypto_hasher_update(MsObj *o, const MsBytes *data) {
   Hasher *h = (Hasher *)o;
   const MsSpan in = ms_bytes_span(data);
   if (in.len == 0) return;
-  if (h->md_cur != NULL) EVP_DigestUpdate(h->md_cur, in.ptr, in.len);
-  else if (h->mac_cur != NULL) EVP_MAC_update(h->mac_cur, in.ptr, in.len);
+  if (h->md_cur != NULL)
+    EVP_DigestUpdate(h->md_cur, in.ptr, in.len);
+  else if (h->mac_cur != NULL)
+    EVP_MAC_update(h->mac_cur, in.ptr, in.len);
 }
 
 /* The digest or MAC so far, and the hasher restarts. */
@@ -298,8 +297,8 @@ uint8_t ms_aes_seal(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes 
   if (ok) ok = EVP_EncryptFinal_ex(ctx, buf + n, &tail) != 0;
   if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, GCM_TAG, buf + n + tail) != 0;
   EVP_CIPHER_CTX_free(ctx);
-  const uint8_t status = ok ? finish_bytes(buf, (size_t)(n + tail + GCM_TAG), out)
-                            : ms_fail_status_finish(MS_STATUS_INVALID_INPUT, err);
+  const uint8_t status =
+      ok ? finish_bytes(buf, (size_t)(n + tail + GCM_TAG), out) : ms_fail_status_finish(MS_STATUS_INVALID_INPUT, err);
   OPENSSL_cleanse(buf, data.len + AES_BLOCK + GCM_TAG);
   ms_free(buf);
   return status;
@@ -325,7 +324,8 @@ uint8_t ms_aes_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes 
   if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, GCM_TAG, tag) != 0;
   if (ok) ok = EVP_DecryptFinal_ex(ctx, tag, &tail) > 0;
   EVP_CIPHER_CTX_free(ctx);
-  const uint8_t status = ok ? finish_bytes(buf, (size_t)n, out) : ms_fail_status_finish(MS_STATUS_AUTHENTICATION_FAILED, err);
+  const uint8_t status =
+      ok ? finish_bytes(buf, (size_t)n, out) : ms_fail_status_finish(MS_STATUS_AUTHENTICATION_FAILED, err);
   OPENSSL_cleanse(buf, len + AES_BLOCK);
   ms_free(buf);
   return status;
@@ -351,7 +351,8 @@ uint8_t ms_aes_stream(int64_t mode, uint8_t decrypt, const MsBytes *key_b, const
   }
   if (ok && cbc && decrypt) EVP_CIPHER_CTX_set_padding(ctx, 0);
   if (ok) ok = (n = aes_update(ctx, buf, data, decrypt)) >= 0;
-  if (ok && cbc) ok = (decrypt ? EVP_DecryptFinal_ex(ctx, buf + n, &tail) : EVP_EncryptFinal_ex(ctx, buf + n, &tail)) != 0;
+  if (ok && cbc)
+    ok = (decrypt ? EVP_DecryptFinal_ex(ctx, buf + n, &tail) : EVP_EncryptFinal_ex(ctx, buf + n, &tail)) != 0;
   EVP_CIPHER_CTX_free(ctx);
   size_t len = ok ? (size_t)(n + tail) : 0;
   uint8_t status = MS_STATUS_OK;
@@ -362,8 +363,10 @@ uint8_t ms_aes_stream(int64_t mode, uint8_t decrypt, const MsBytes *key_b, const
     const size_t pad = buf[len - 1];
     bool good = len == data.len && pad != 0 && pad <= AES_BLOCK && pad <= len;
     for (size_t i = 0; good && i < pad; i++) good = buf[len - 1 - i] == pad;
-    if (good) len -= pad;
-    else status = ms_fail_status_finish(MS_STATUS_AUTHENTICATION_FAILED, err);
+    if (good)
+      len -= pad;
+    else
+      status = ms_fail_status_finish(MS_STATUS_AUTHENTICATION_FAILED, err);
   }
   if (status == MS_STATUS_OK) status = finish_bytes(buf, len, out);
   OPENSSL_cleanse(buf, data.len + 2 * AES_BLOCK);

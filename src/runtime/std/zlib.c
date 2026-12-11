@@ -195,7 +195,8 @@ static uint8_t inflate_pending(Decoder *d, MsBytes *out, int *stop, MsErr *err) 
     out->len -= d->strm.avail_out;
     d->total = d->total > UINT64_MAX - produced ? UINT64_MAX : d->total + produced;
     if (d->has_max && d->total > d->max_bytes) return decoder_fail(d, MS_STATUS_LIMIT_EXCEEDED, err);
-    if (code != Z_OK && code != Z_STREAM_END && code != Z_BUF_ERROR) return decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+    if (code != Z_OK && code != Z_STREAM_END && code != Z_BUF_ERROR)
+      return decoder_fail(d, MS_STATUS_INVALID_DATA, err);
     *stop = code;
     if (!(code == Z_OK && d->strm.avail_out == 0)) return MS_STATUS_OK;
   }

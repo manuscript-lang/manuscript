@@ -62,7 +62,8 @@ static bool use_identity(SSL_CTX *ctx, const MsString *cert_pem, const MsString 
     if (extra == NULL) break;
     X509 *dup = X509_dup(extra);
     X509_free(extra);
-    if (dup == NULL) ok = false;
+    if (dup == NULL)
+      ok = false;
     else if (SSL_CTX_add_extra_chain_cert(ctx, dup) != 1) {
       X509_free(dup);
       ok = false;
@@ -95,7 +96,8 @@ static bool configure_server(SSL_CTX *ctx, const Identity *id) {
   if (!use_identity(ctx, id->certificate_pem, id->private_key_pem)) return false;
   if (ms_string_span(id->roots_pem).len == 0 && !id->require_client_certificate) return true;
   if (!use_roots(ctx, id->roots_pem)) return false;
-  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | (id->require_client_certificate ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT : 0), NULL);
+  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | (id->require_client_certificate ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT : 0),
+                     NULL);
   return true;
 }
 
@@ -108,7 +110,7 @@ static bool configure_client(SSL_CTX *ctx, const Identity *id) {
 /* A context for one side, or NULL when the arguments do not make a usable one. `alpn` is the wire form of the
  * protocol names (empty for none). A client cannot demand a client certificate. */
 MsNetTlsCtx *ms_tls_ctx_build(uint8_t server, const MsString *certificate_pem, const MsString *private_key_pem,
-                       const MsString *roots_pem, uint8_t require_client_certificate, const MsBytes *alpn) {
+                              const MsString *roots_pem, uint8_t require_client_certificate, const MsBytes *alpn) {
   if (!server && require_client_certificate) return NULL;
   const Identity id = {certificate_pem, private_key_pem, roots_pem, require_client_certificate != 0};
   SSL_CTX *ctx = SSL_CTX_new(server ? TLS_server_method() : TLS_client_method());
@@ -208,7 +210,8 @@ static void dn_entries(const X509_NAME *name, MsList *out) {
     char oid[OID_TEXT_MAX];
     const int n = OBJ_obj2txt(oid, OID_TEXT_MAX, obj, 1);
     MsDnEntry row = {.oid = n <= 0 ? ms_string_empty()
-                                   : ms_string_from_span(ms_span_of((const uint8_t *)oid, (size_t)(n < OID_TEXT_MAX ? n : OID_TEXT_MAX - 1))),
+                                   : ms_string_from_span(ms_span_of((const uint8_t *)oid,
+                                                                    (size_t)(n < OID_TEXT_MAX ? n : OID_TEXT_MAX - 1))),
                      .value = ms_bytes_from_span(ms_span_of(utf8, len > 0 ? (size_t)len : 0))};
     OPENSSL_free(utf8);
     ms_list_push(out, sizeof row, &row);
@@ -225,8 +228,9 @@ static void dns_names(X509 *cert, MsList *out) {
     const int len = ASN1_STRING_length(g->d.dNSName);
     const uint8_t *data = ASN1_STRING_get0_data(g->d.dNSName);
     if (len < 0 || (len > 0 && data == NULL)) continue;
-    const MsString name = len > 0 && ms_utf8_is_valid(data, (size_t)len) ? ms_string_from_span(ms_span_of(data, (size_t)len))
-                                                                         : ms_string_empty();
+    const MsString name = len > 0 && ms_utf8_is_valid(data, (size_t)len)
+                              ? ms_string_from_span(ms_span_of(data, (size_t)len))
+                              : ms_string_empty();
     ms_list_push(out, sizeof name, &name);
   }
   GENERAL_NAMES_free(names);
@@ -263,7 +267,8 @@ static bool set_verify_host(X509_VERIFY_PARAM *param, const char *host, size_t l
 
 /* The name a certificate is checked for: a bracketed IPv6 literal loses its brackets. */
 static bool set_verify_name(X509_VERIFY_PARAM *param, MsSpan name) {
-  if (name.len >= 2 && name.ptr[0] == '[' && name.ptr[name.len - 1] == ']') name = ms_span_of(name.ptr + 1, name.len - 2);
+  if (name.len >= 2 && name.ptr[0] == '[' && name.ptr[name.len - 1] == ']')
+    name = ms_span_of(name.ptr + 1, name.len - 2);
   if (name.len == 0 || memchr(name.ptr, 0, name.len) != NULL) return false;
   char *host = ms_alloc(name.len + 1);
   memcpy(host, name.ptr, name.len);

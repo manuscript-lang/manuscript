@@ -62,7 +62,8 @@ typedef enum MsNetTlsStep {
  * releases `ssl_ctx` when it fails). */
 void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server);
 int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx);
-MsNetTlsCtx *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn, int64_t alpn_len);
+MsNetTlsCtx *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn,
+                                 int64_t alpn_len);
 uint8_t ms_net_ssl_verified(const void *ssl);
 void *ms_net_conn_ssl(const MsObj *h);
 MsNetTlsCtx *ms_net_tls_ctx_retain(MsNetTlsCtx *ctx);
