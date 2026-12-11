@@ -40,6 +40,7 @@ import (
 	swap_dec,
 	swap_staged from "@std/internal/http/serve_types.ms",
 	msstd_net_handle_close from "@std/internal/net/net.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // Closes the connection a handler took over, once the request is done with it.
@@ -58,9 +59,6 @@ fn clear_decoded(slots Ptr[ServeSlots]) Void {
 	decoded.clear()
 	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
 }
-
-// Marks a failed drain round; compared only with `==`.
-NO_POS UInt := 18446744073709551615
 
 // Whether the whole request body has been decoded.
 fn body_complete(box &ServeEx) Bool {

@@ -2,15 +2,30 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	CInt, CSize, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
+	CRYPTO_free,
+	EVP_PKEY_CTX_free,
+	EVP_PKEY_CTX_new,
+	EVP_PKEY_CTX_new_from_name,
+	EVP_PKEY_free,
+	EVP_PKEY_generate,
+	EVP_PKEY_get_raw_public_key,
+	EVP_PKEY_keygen_init,
+	EvpPkey,
+	EvpPkeyCtx,
+	NID_P256,
+	NID_P384,
+	NID_P521,
+	NID_UNDEF,
+	RAND_bytes,
+	i2d_PUBKEY from "@std/internal/c/openssl.ms",
 	append_pkcs8_25519_prefix,
 	append_spki_25519_prefix from "@std/internal/crypto/asn1.ms",
 	alg_index, curve_index, md_of, secret_memory from "@std/internal/crypto/crypto.ms",
-	EvpPkey,
 	K_ED25519,
 	K_P256,
 	K_P384,
@@ -20,34 +35,9 @@ import (
 	export_generated,
 	parse_private,
 	parse_public from "@std/internal/crypto/key.ms",
-	Engine, EvpPkey, OsslLibCtx from "@std/internal/crypto/ossl.ms",
 	PAD_NONE, SignSpec, digest_sign, digest_verify from "@std/internal/crypto/sign.ms",
 	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
 )
-
-extern type EvpPkeyCtx
-
-extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
-
-extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
-
-extern fn EVP_PKEY_get_raw_public_key(
-	pkey Ptr[EvpPkey], pub Ptr[UInt8], len Ptr[CSize]
-) CInt
-
-extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
-
-extern fn EVP_PKEY_CTX_new(pkey Ptr[EvpPkey], impl Ptr[Engine]?) Ptr[EvpPkeyCtx]?
-
-extern fn EVP_PKEY_CTX_new_from_name(
-	libctx Ptr[OsslLibCtx]?, name ConstPtr[UInt8], propq ConstPtr[UInt8]?
-) Ptr[EvpPkeyCtx]?
-
-extern fn EVP_PKEY_CTX_free(ctx Ptr[EvpPkeyCtx]?) Void
-
-extern fn EVP_PKEY_keygen_init(ctx Ptr[EvpPkeyCtx]) CInt
-
-extern fn EVP_PKEY_generate(ctx Ptr[EvpPkeyCtx], ppkey Ptr[Ptr[EvpPkey]?]) CInt
 
 extern fn EVP_PKEY_derive_init(ctx Ptr[EvpPkeyCtx]) CInt
 
@@ -57,12 +47,6 @@ extern fn EVP_PKEY_derive(ctx Ptr[EvpPkeyCtx], key Ptr[UInt8], keylen Ptr[CSize]
 
 extern fn EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx Ptr[EvpPkeyCtx], nid CInt) CInt
 
-extern fn i2d_PUBKEY(a Ptr[EvpPkey], pp Ptr[Ptr[UInt8]?]) CInt
-
-NID_UNDEF := 0
-NID_P256 := 415
-NID_P384 := 715
-NID_P521 := 716
 ECDH_SECRET_MAX UInt := 66
 
 export fn crypto_ecdsa_generate(curve Curve) Bytes! {

@@ -4,10 +4,10 @@ import (
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
 )
 
-HUFFMAN_LENGTHS UInt := 16
-BLOCK_COEFS UInt := 64
+export HUFFMAN_LENGTHS UInt := 16
+export BLOCK_COEFS UInt := 64
 // A code that is absent: the largest code of a length with no codes.
-NO_CODE UInt := 18446744073709551615
+export NO_CODE UInt := 18446744073709551615
 
 // 2^n for a bit count.
 fn pow2(n UInt) UInt {

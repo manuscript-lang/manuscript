@@ -6,8 +6,6 @@ import (
 	ascii_lower, ascii_upper from "@std/internal/text/ascii.ms",
 )
 
-// A position that is absent.
-export NO_POS UInt := 18446744073709551615
 export CANON_UPPER List[UInt8] := [
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 33, 0, 35, 36, 37, 38, 39, 0, 0, 42, 43, 0, 45, 46, 0, 48, 49, 50,

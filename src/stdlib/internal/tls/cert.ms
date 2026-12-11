@@ -24,21 +24,25 @@ import (
 	count_of, to_cint, to_csize from "@std/internal/c/int.ms",
 	to_clong from "@std/internal/c/long.ms",
 	memcpy, ms_alloc, ms_free from "@std/internal/c/memory.ms",
-	auth_failed,
-	invalid_data,
-	invalid_input,
-	limit_exceeded from "@std/internal/runtime/errors.ms",
-	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
 	Asn1Object,
 	Asn1String,
 	Asn1Time,
+	CRYPTO_free,
+	OPENSSL_sk_num,
 	OpensslStack,
 	X509,
 	X509Name,
 	X509NameEntry,
 	X509Store,
 	X509StoreCtx,
-	X509VerifyParam from "@std/internal/tls/openssl.ms",
+	X509VerifyParam,
+	X509_STORE_add_cert,
+	X509_free from "@std/internal/c/openssl.ms",
+	auth_failed,
+	invalid_data,
+	invalid_input,
+	limit_exceeded from "@std/internal/runtime/errors.ms",
+	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
 	tls_trust_system from "@std/internal/tls/sys.ms",
 )
 
@@ -52,8 +56,6 @@ extern type OpenSslGeneralName {
 	// ms: allow MSL143 a GENERAL_NAME union: the type of the value is named by `name_type`
 	ptr Ptr[Void]?
 }
-
-extern fn X509_free(a Ptr[X509]?) Void
 
 extern fn d2i_X509(a Ptr[X509]?, pp Ptr[ConstPtr[UInt8]?], length CLong) Ptr[X509]?
 
@@ -91,8 +93,6 @@ extern fn OBJ_obj2txt(
 	buf Ptr[UInt8], buf_len CInt, a ConstPtr[Asn1Object], no_name CInt
 ) CInt
 
-extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
-
 extern fn X509_get_ext_d2i(
 	x ConstPtr[X509], nid CInt, crit, idx Ptr[CInt]?
 ) Ptr[OpensslStack]?
@@ -104,8 +104,6 @@ extern fn OPENSSL_sk_new_null() Ptr[OpensslStack]?
 // ms: allow MSL143 a stack holds elements of any C type
 extern fn OPENSSL_sk_push(st Ptr[OpensslStack], data Ptr[Void]) CInt
 
-extern fn OPENSSL_sk_num(st ConstPtr[OpensslStack]) CInt
-
 // ms: allow MSL143 a stack holds elements of any C type; the caller types the result
 extern fn OPENSSL_sk_value(st ConstPtr[OpensslStack], i CInt) Ptr[Void]?
 
@@ -114,8 +112,6 @@ extern fn OPENSSL_sk_free(st Ptr[OpensslStack]?) Void
 extern fn X509_STORE_new() Ptr[X509Store]?
 
 extern fn X509_STORE_free(v Ptr[X509Store]?) Void
-
-extern fn X509_STORE_add_cert(xs Ptr[X509Store], x Ptr[X509]) CInt
 
 extern fn X509_STORE_CTX_new() Ptr[X509StoreCtx]?
 

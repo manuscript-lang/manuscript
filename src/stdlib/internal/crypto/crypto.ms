@@ -7,21 +7,25 @@ import (
 
 	memory_prefix, msrt_bytes_from_ptr, scratch from "@std/internal/c/bytes.ms",
 	to_cint, to_csize from "@std/internal/c/int.ms",
-	Engine, OsslLibCtx from "@std/internal/crypto/ossl.ms",
+	EVP_MD_CTX_free,
+	EVP_MD_CTX_new,
+	Engine,
+	EvpMd,
+	EvpMdCtx,
+	OPENSSL_cleanse,
+	OSSL_PARAM_BLD_free,
+	OSSL_PARAM_BLD_new,
+	OSSL_PARAM_BLD_push_utf8_string,
+	OSSL_PARAM_BLD_to_param,
+	OSSL_PARAM_free,
+	OsslLibCtx,
+	OsslParam from "@std/internal/c/openssl.ms",
 	invalid_input, unsupported from "@std/internal/runtime/errors.ms",
 )
-
-export extern type EvpMd
-
-extern type EvpMdCtx
 
 extern type EvpMac
 
 extern type EvpMacCtx
-
-extern type OsslParamBld
-
-extern type OsslParam
 
 extern fn EVP_md5() Ptr[EvpMd]?
 
@@ -47,10 +51,6 @@ extern fn EVP_Digest(
 	data ConstPtr[UInt8], count CSize, md Ptr[UInt8], size Ptr[UInt32]?,
 	digest Ptr[EvpMd], impl Ptr[Engine]?
 ) CInt
-
-extern fn EVP_MD_CTX_new() Ptr[EvpMdCtx]?
-
-extern fn EVP_MD_CTX_free(ctx Ptr[EvpMdCtx]?) Void
 
 extern fn EVP_DigestInit_ex(
 	ctx Ptr[EvpMdCtx], digest Ptr[EvpMd], impl Ptr[Engine]?
@@ -91,24 +91,10 @@ extern fn EVP_MAC_final(
 	ctx Ptr[EvpMacCtx], out Ptr[UInt8], outl Ptr[CSize]?, outsize CSize
 ) CInt
 
-extern fn OSSL_PARAM_BLD_new() Ptr[OsslParamBld]?
-
-extern fn OSSL_PARAM_BLD_push_utf8_string(
-	bld Ptr[OsslParamBld], key, buf ConstPtr[UInt8], bsize CSize
-) CInt
-
-extern fn OSSL_PARAM_BLD_to_param(bld Ptr[OsslParamBld]) Ptr[OsslParam]?
-
-extern fn OSSL_PARAM_BLD_free(bld Ptr[OsslParamBld]?) Void
-
-extern fn OSSL_PARAM_free(params Ptr[OsslParam]?) Void
-
 extern fn PKCS5_PBKDF2_HMAC(
 	pass ConstPtr[UInt8], passlen CInt, salt ConstPtr[UInt8], saltlen, iter CInt,
 	digest Ptr[EvpMd], keylen CInt, out Ptr[UInt8]
 ) CInt
-
-extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
 
 extern fn CRYPTO_memcmp(in_a, in_b ConstPtr[UInt8], len CSize) CInt
 

@@ -10,6 +10,9 @@ import (
 	ldexp, log2 from "@std/internal/c/libm.ms",
 	memset from "@std/internal/c/memory.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	BN_bn2lebinpad,
+	BN_lebin2bn,
+	BN_set_negative,
 	Bignum,
 	BnCtx,
 	msrt_post_fault,
@@ -48,8 +51,6 @@ extern fn BN_lshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
 
 extern fn BN_rshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
 
-extern fn BN_set_negative(b Ptr[Bignum], n CInt) Void
-
 extern fn BN_is_negative(b ConstPtr[Bignum]) CInt
 
 extern fn BN_is_zero(a ConstPtr[Bignum]) CInt
@@ -60,12 +61,7 @@ extern fn BN_num_bits(a ConstPtr[Bignum]) CInt
 
 extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
 
-extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
-
-extern fn BN_bn2lebinpad(a ConstPtr[Bignum], to Ptr[UInt8], tolen CInt) CInt
-
 MAX_BITS := 16777216
-export I64_MAX UInt := 9223372036854775807
 export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
 
 export fn einval[T]() T! {

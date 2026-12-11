@@ -24,14 +24,6 @@ import (
 	NONE, Parser, oe_truncate from "@std/internal/html/parser.ms",
 )
 
-// Whether the atom is in the list.
-export fn atom_in(set &List[Int], a Int) Bool {
-	for x in set {
-		if x == a { return true }
-	}
-	return false
-}
-
 // The index of the open `p` in button scope, or `NONE`, from the cached scope marks.
 fn p_in_button_scope(p &Parser) UInt {
 	top := p.oe.length() - 1

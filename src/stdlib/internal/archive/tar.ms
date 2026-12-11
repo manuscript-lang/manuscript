@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
@@ -9,7 +10,6 @@ export NAME_FIELD UInt := 100
 export PREFIX_FIELD UInt := 155
 MAX_SPECIAL UInt := 1048576
 export MAX_USTAR_SIZE UInt := 8589934592
-I64_MAX UInt := 9223372036854775807
 export TAR_TYPE_REG_A := 0
 export TAR_TYPE_REG := 48
 TAR_TYPE_LINK := 49
@@ -28,8 +28,6 @@ FORMAT_V7 := 1
 FORMAT_USTAR_PAX := 2
 FORMAT_STAR := 3
 FORMAT_GNU := 4
-// A position or id that is absent.
-NO_POS UInt := 18446744073709551615
 
 export type TarItem {
 	name Bytes

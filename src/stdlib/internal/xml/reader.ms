@@ -2,6 +2,7 @@
 // comments, processing instructions, the XML declaration and the DOCTYPE, which is
 // skipped and never expanded.
 import (
+	ascii_alnum from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 	invalid_at,
 	is_encoding_name,
@@ -17,11 +18,7 @@ type Declared {
 
 fn public_id_char(c &String) Bool {
 	code := c.scalar_at(0)
-	alphanumeric := (
-		(code >= 0x41 and code <= 0x5a) or (code >= 0x61 and code <= 0x7a)
-		or (code >= 0x30 and code <= 0x39)
-	)
-	return alphanumeric or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
+	return ascii_alnum(code) or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
 }
 
 fn public_id_valid(text &String) Bool {

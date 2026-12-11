@@ -2,22 +2,20 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
+	CInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 
 	to_csize from "@std/internal/c/int.ms",
 	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
+	Engine, OPENSSL_cleanse from "@std/internal/c/openssl.ms",
 	crypto_bytes_from,
 	crypto_failed,
 	to_cint_count from "@std/internal/crypto/crypto.ms",
-	Engine from "@std/internal/crypto/ossl.ms",
 	auth_failed, invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 extern type EvpCipher
 
 extern type EvpCipherCtx
-
-extern fn OPENSSL_cleanse(ptr Ptr[UInt8], len CSize) Void
 
 extern fn EVP_aes_128_cbc() Ptr[EvpCipher]?
 

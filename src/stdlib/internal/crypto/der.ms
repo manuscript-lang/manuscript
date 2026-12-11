@@ -5,7 +5,10 @@ import (
 
 	consumed_all from "@std/internal/c/bytes.ms",
 	to_clong from "@std/internal/c/long.ms",
-	EvpPkey, Pkcs8PrivKeyInfo from "@std/internal/crypto/ossl.ms",
+	EVP_PKEY_free,
+	EvpPkey,
+	PKCS8_PRIV_KEY_INFO_free,
+	Pkcs8PrivKeyInfo from "@std/internal/c/openssl.ms",
 )
 
 extern fn d2i_PKCS8_PRIV_KEY_INFO(
@@ -15,10 +18,6 @@ extern fn d2i_PKCS8_PRIV_KEY_INFO(
 extern fn d2i_PUBKEY(
 	a Ptr[EvpPkey]?, pp Ptr[ConstPtr[UInt8]?], length CLong
 ) Ptr[EvpPkey]?
-
-extern fn PKCS8_PRIV_KEY_INFO_free(a Ptr[Pkcs8PrivKeyInfo]?) Void
-
-extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
 
 export fn crypto_d2i_pkcs8(u8 ConstPtr[UInt8], len Int) Ptr[Pkcs8PrivKeyInfo]? {
 	n := to_clong(len)

@@ -18,7 +18,6 @@ export NO_SHAPE UInt := 18446744073709551615
 export JSON_DEPTH_CEILING UInt := 100000
 export MAX_DECODE_DEPTH := 2048
 export STRING_MAX_LENGTH UInt := 2147483647
-export I64_MAX UInt := 9223372036854775807
 export KIND_NULL := 0
 export KIND_BOOL := 1
 export KIND_NUMBER := 2
@@ -49,9 +48,6 @@ export extern fn msstd_decimal_parse(s String, out Ptr[Void]) UInt8
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_sh_add(base ConstPtr[Void], off Int) Ptr[Void]
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
-
 // Stores `s` as the failure text of a JSON read: `dst` is the native's `MsErr` slot.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_sh_set_err(dst Ptr[Void], s String) Void
@@ -66,9 +62,6 @@ export extern fn msstd_json_read_register(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	decode_cb CFn[fn(ConstPtr[Void]) UInt8],
 ) Void
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_read_str(value ConstPtr[Void]) String
 
 export extern fn msstd_jr_parse_object(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset

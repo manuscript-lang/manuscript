@@ -128,3 +128,28 @@ fn second_fits(lead, byte Int) Bool {
 		_ => true
 	}
 }
+
+// The one-based line and scalar column of a byte offset in UTF-8 text.
+export type TextPlace {
+	line, column Int
+}
+
+// The place of byte offset `at` in `data`; an offset past the end is the end.
+export fn place_of(data &Bytes, at UInt) TextPlace {
+	var line = 1
+	var column = 1
+	end := if at < data.length() { at } else { data.length() }
+
+	for index in 0..end {
+		b := data[index]
+
+		if b == 10 {
+			line += 1
+			column = 1
+		} else if b < 128 or b >= 192 {
+			column += 1
+		}
+	}
+
+	return TextPlace(line: line, column: column)
+}

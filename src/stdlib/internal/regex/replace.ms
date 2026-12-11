@@ -5,8 +5,6 @@ import (
 	Regex from "@std/regex.ms",
 
 	msrt_bytes_builder_with_capacity from "@std/internal/encoding/encoding.ms",
-	I64_MAX,
-	NO_POS,
 	RegexScratch,
 	borrow_guard,
 	budget_of,
@@ -16,7 +14,8 @@ import (
 	ms_re_slots,
 	msstd_re_group_name,
 	new_scan from "@std/internal/regex/engine.ms",
-	ascii_alnum from "@std/internal/text/ascii.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
+	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
 )
 
 // Replacement over a compiled `Regex`, with optional `$name` / `${name}` expansion of
@@ -46,24 +45,9 @@ fn is_name_byte(b Int) Bool {
 }
 
 fn parse_group_number(name &Bytes) UInt? {
-	var at UInt = 0
-	if not name.is_empty() and name.get(0) == 43 { at = 1 }
-	if at == name.length() { return null }
-
-	var v UInt = 0
-
-	while at < name.length() {
-		d := name.get(at)
-		if d < 48 or d > 57 { return null }
-
-		digit := d.to_uint64() - 48
-		if v > (I64_MAX - digit) / 10 { return null }
-
-		v = v * 10 + digit
-		at += 1
-	}
-
-	return v
+	at UInt := if not name.is_empty() and name[0] == 43 { 1 } else { 0 }
+	value := decimal_value(name, at, name.length() - at)
+	return if value == NO_POS { null } else { value }
 }
 
 // The capture state a template expands against; `group_count` is 0 when the

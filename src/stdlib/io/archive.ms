@@ -14,12 +14,9 @@ import (
 	zlib_decompress,
 	zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/archive/compress.ms",
-	within from "@std/internal/runtime/count.ms",
+	NO_POS, within from "@std/internal/runtime/count.ms",
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
-
-// A position or id that is absent.
-NO_POS UInt := 18446744073709551615
 
 // One file or directory in an archive. Paths use forward slashes.
 export type ArchiveEntry {

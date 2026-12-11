@@ -5,15 +5,12 @@ import (
 	Regex from "@std/regex.ms",
 
 	MsRegexFailure from "@std/internal/abi.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
-
-export I64_MAX UInt := 9223372036854775807
-// A position that is absent.
-export NO_POS UInt := 18446744073709551615
 
 // A match buffer of one `Regex`, handed back to the pattern when it is dropped.
 export extern type RegexScratch

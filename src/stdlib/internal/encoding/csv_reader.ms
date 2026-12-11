@@ -1,31 +1,16 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
 
-// A position that is absent.
-NO_POS UInt := 18446744073709551615
+	NO_POS from "@std/internal/runtime/count.ms",
+	malformed_at from "@std/internal/runtime/errors.ms",
+	place_of from "@std/internal/text/utf8.ms",
+)
 
 // A malformed-input error at the one-based line and character column of byte offset
 // `at`.
 fn invalid_at(bytes &Bytes, at UInt, reason &String) Error {
-	var line UInt = 1
-	var start UInt = 0
-
-	for i in 0..at {
-		if bytes[i] == 10 {
-			line += 1
-			start = i + 1
-		}
-	}
-
-	before := bytes.view(start, at).decode_utf8() or ""
-	column := before.scalar_length() + 1
-	return Error(
-		f"CSV {line}:{column}: {reason}",
-		kind: "EBADMSG",
-		details: {
-			"line": line.to_string(), "column": column.to_string(),
-			"reason": reason.clone()
-		},
-	)
+	place := place_of(bytes, at)
+	return malformed_at("CSV", place.line, place.column, reason)
 }
 
 // A reader over `text` whose cells are separated by the one-byte `delimiter`.

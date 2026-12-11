@@ -43,7 +43,6 @@ import (
 	oe_pop,
 	oe_top_atom,
 	top_atom from "@std/internal/html/parser.ms",
-	atom_in,
 	clear_stack_to_context,
 	element_in_scope,
 	pop_until from "@std/internal/html/stack.ms",
@@ -157,7 +156,7 @@ fn table_start_structure(var p &Parser, a Int) Bool? {
 	if a == A_CAPTION { return open_table_child(p, IM_IN_CAPTION) }
 	if a == A_COLGROUP { return open_table_child(p, IM_IN_COLUMN_GROUP) }
 	if a == A_COL { return imply(p, T_START, A_COLGROUP) }
-	if atom_in(SECTIONS, a) { return open_table_child(p, IM_IN_TABLE_BODY) }
+	if SECTIONS.contains(a) { return open_table_child(p, IM_IN_TABLE_BODY) }
 	if a == A_TD or a == A_TH or a == A_TR { return imply(p, T_START, A_TBODY) }
 
 	return null
@@ -198,7 +197,7 @@ fn table_start(var p &Parser) Bool? {
 	r := table_start_structure(p, a)
 	if r != null { return r }
 	if a == A_TABLE { return not pop_until_table(p) }
-	if atom_in(HEAD_TAGS, a) { return in_head_im(p) }
+	if HEAD_TAGS.contains(a) { return in_head_im(p) }
 	if a == A_INPUT { return table_input(p) }
 	if a == A_FORM { return table_form(p) }
 	if a == A_SELECT { return table_select(p) }
@@ -223,7 +222,7 @@ fn table_end(var p &Parser) Bool? {
 		return true
 	}
 
-	if atom_in(TABLE_IGNORE_END, a) { return true }
+	if TABLE_IGNORE_END.contains(a) { return true }
 	if a == A_TEMPLATE { return in_head_im(p) }
 
 	return null
@@ -266,7 +265,7 @@ fn close_caption(var p &Parser, again Bool) Bool {
 // A start tag in a caption.
 fn caption_start(var p &Parser) Bool? {
 	a := p.tok_atom
-	if atom_in(CAPTION_RESTART, a) { return close_caption(p, false) }
+	if CAPTION_RESTART.contains(a) { return close_caption(p, false) }
 	if a == A_SELECT { return enter_select_in_table(p) }
 
 	return null
@@ -277,7 +276,7 @@ fn caption_end(var p &Parser) Bool? {
 	a := p.tok_atom
 	if a == A_CAPTION { return close_caption(p, true) }
 	if a == A_TABLE { return close_caption(p, false) }
-	if atom_in(CAPTION_IGNORE_END, a) { return true }
+	if CAPTION_IGNORE_END.contains(a) { return true }
 
 	return null
 }
@@ -363,7 +362,7 @@ fn table_body_start(var p &Parser) Bool? {
 	}
 
 	if a == A_TD or a == A_TH { return imply(p, T_START, A_TR) }
-	if atom_in(BODY_RESTART, a) {
+	if BODY_RESTART.contains(a) {
 		return leave_to(p, IM_IN_TABLE, A_TBODY, A_THEAD, A_TFOOT)
 	}
 
@@ -383,9 +382,9 @@ fn close_table_body(var p &Parser, a Int) Bool {
 // An end tag in a table section.
 fn table_body_end(var p &Parser) Bool? {
 	a := p.tok_atom
-	if atom_in(SECTIONS, a) { return close_table_body(p, a) }
+	if SECTIONS.contains(a) { return close_table_body(p, a) }
 	if a == A_TABLE { return leave_to(p, IM_IN_TABLE, A_TBODY, A_THEAD, A_TFOOT) }
-	if atom_in(BODY_IGNORE_END, a) { return true }
+	if BODY_IGNORE_END.contains(a) { return true }
 
 	return null
 }
@@ -423,7 +422,7 @@ fn row_start(var p &Parser) Bool? {
 		return true
 	}
 
-	if atom_in(ROW_RESTART, a) { return leave_to(p, IM_IN_TABLE_BODY, A_TR, -1, -1) }
+	if ROW_RESTART.contains(a) { return leave_to(p, IM_IN_TABLE_BODY, A_TR, -1, -1) }
 
 	return null
 }
@@ -439,12 +438,12 @@ fn row_end(var p &Parser) Bool? {
 
 	if a == A_TABLE { return leave_to(p, IM_IN_TABLE_BODY, A_TR, -1, -1) }
 
-	if atom_in(SECTIONS, a) {
+	if SECTIONS.contains(a) {
 		if element_in_scope(p, SCOPE_TABLE, a, -1, -1) { return imply(p, T_END, A_TR) }
 		return true
 	}
 
-	if atom_in(ROW_IGNORE_END, a) { return true }
+	if ROW_IGNORE_END.contains(a) { return true }
 
 	return null
 }
@@ -475,7 +474,7 @@ fn close_cell(var p &Parser) Void {
 fn cell_start(var p &Parser) Bool? {
 	a := p.tok_atom
 	if a == A_SELECT { return enter_select_in_table(p) }
-	if not atom_in(CELL_RESTART, a) { return null }
+	if not CELL_RESTART.contains(a) { return null }
 
 	if pop_until(p, SCOPE_TABLE, A_TD, A_TH, -1) {
 		clear_active_formatting_elements(p)
@@ -499,8 +498,8 @@ fn cell_end(var p &Parser) Bool? {
 		return true
 	}
 
-	if atom_in(CELL_IGNORE_END, a) { return true }
-	if not atom_in(CELL_CLOSE_END, a) { return null }
+	if CELL_IGNORE_END.contains(a) { return true }
+	if not CELL_CLOSE_END.contains(a) { return null }
 	if not element_in_scope(p, SCOPE_TABLE, a, -1, -1) { return true }
 
 	close_cell(p)

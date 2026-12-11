@@ -8,6 +8,12 @@ export extern type Bignum
 
 export extern type BnCtx
 
+export extern fn BN_set_negative(b Ptr[Bignum], n CInt) Void
+
+export extern fn BN_bn2lebinpad(a ConstPtr[Bignum], to Ptr[UInt8], tolen CInt) CInt
+
+export extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
+
 export extern fn ms_wide_divide(high, low, divisor UInt64, remainder Ptr[UInt64]) UInt64
 
 export extern fn msstd_math_ceil(value Float) Float

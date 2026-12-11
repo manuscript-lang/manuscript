@@ -7,10 +7,10 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	header_eq_ci, trim_blanks from "@std/internal/http/headers.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
+	decimal_value from "@std/internal/text/ascii.ms",
 )
-
-I64_MAX := 9223372036854775807
 
 // A header field of a response head, as sent.
 export type RawField {
@@ -49,7 +49,7 @@ export fn content_lengths_valid(fields &List[RawField]) Bool {
 
 	for f in fields {
 		if not header_eq_ci(f.name, "Content-Length") { continue }
-		if not valid_content_length(f.value) { return false }
+		if decimal_value(f.value, 0, f.value.length()) == NO_POS { return false }
 
 		if has_first {
 			if first != f.value { return false }
@@ -175,21 +175,6 @@ fn head_fields(records &List[Bytes]) List[RawField]! {
 	}
 
 	return ok(fields)
-}
-
-fn valid_content_length(val &Bytes) Bool {
-	if val.is_empty() { return false }
-
-	var size = 0
-
-	for i in 0..val.length() {
-		d := val.get(i).to_int() - 48
-		if d < 0 or d > 9 or size > (I64_MAX - d) / 10 { return false }
-
-		size = size * 10 + d
-	}
-
-	return true
 }
 
 fn count_field(fields &List[RawField], target &String) UInt {

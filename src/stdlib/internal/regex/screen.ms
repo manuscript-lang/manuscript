@@ -316,13 +316,6 @@ fn group_name_start(pat &Bytes, at UInt) UInt {
 	return 0
 }
 
-fn has_name(seen &List[Bytes], cur &Bytes) Bool {
-	for prev in seen {
-		if prev == cur { return true }
-	}
-	return false
-}
-
 export fn duplicate_name(pat &Bytes) UInt {
 	n := pat.length()
 	var seen List[Bytes] = []
@@ -345,7 +338,7 @@ export fn duplicate_name(pat &Bytes) UInt {
 		while end < n and pat.get(end) != 62 { end += 1 }
 
 		cur := pat.view(name, end)
-		if has_name(seen, cur) { return name }
+		if seen.contains(cur) { return name }
 
 		seen.append(cur.clone())
 		at += 1
