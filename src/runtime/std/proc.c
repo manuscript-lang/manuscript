@@ -179,27 +179,22 @@ static void sample_rss(uv_timer_t *t) {
   if (p > c->max_resident) c->max_resident = p;
   uv_mutex_unlock(&c->lock);
 }
-/* A pipe reads straight into the spare room of its output buffer: no staging chunk to copy from. */
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
+  (void)h;
   (void)n;
-  const MsChild *c = h->data;
-  MsRun *r = c->run;
-  ByteBuf *out = &r->output[h == (uv_handle_t *)&r->pipes[2] ? 1 : 0];
-  byte_buf_reserve(out, CHUNK);
-  *b = uv_buf_init((char *)(out->ptr + out->len), CHUNK);
+  *b = uv_buf_init(ms_alloc(CHUNK), CHUNK);
 }
 static void on_written(uv_write_t *w, int st) {
   (void)st;
   close_pipe(((MsChild *)w->data)->run, 0);
 }
 static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
-  (void)b;
   MsChild *c = s->data;
   MsRun *r = c->run;
   const int which = s == (uv_stream_t *)&r->pipes[2] ? 2 : 1;
   if (n > 0) {
     const size_t acc = (int64_t)n > r->remaining ? (size_t)r->remaining : (size_t)n;
-    r->output[which - 1].len += acc;
+    __builtin_memcpy(byte_buf_extend(&r->output[which - 1], acc), b->base, acc);
     r->remaining -= (int64_t)acc;
     if (acc != (size_t)n) {
       r->overflow = true;
@@ -208,6 +203,7 @@ static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     }
   } else if (n < 0)
     close_pipe(r, which);
+  ms_free(b->base);
   if (n < 0 || r->overflow) child_progress(c);
 }
 static void on_exit(uv_process_t *p, int64_t status, int sig) {
