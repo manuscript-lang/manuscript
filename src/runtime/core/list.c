@@ -707,5 +707,3 @@ uint8_t msrt_bytes_decode_utf8_take(MsBytes *b, MsString *out) {
   }
   return 1;
 }
-
-uint8_t msrt_bytesbuilder_drain_string(MsBytes *b, MsString *out) { return msrt_bytes_decode_utf8_take(b, out); }

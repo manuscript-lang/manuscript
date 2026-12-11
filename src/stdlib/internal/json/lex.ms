@@ -178,7 +178,7 @@ fn read_escaped(raw &Bytes, var sc &Scanner, start, end UInt) StrRead {
 
 		if ch == 34 {
 			sc.pos = at + 1
-			return StrRead(ok: true, value: out.drain_string() or "")
+			return StrRead(ok: true, value: out.drain().decode_utf8() or "")
 		}
 
 		if ch != 92 { return bad }

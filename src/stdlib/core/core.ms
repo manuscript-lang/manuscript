@@ -622,11 +622,10 @@ extern fn msrt_list_clone[T](hold list List[T]) List[T]
 // the rest.
 extern fn msrt_string_scalar_at(hold s String, offset Int, default Int?) Int
 
-// The UTF-8 bytes of `s`, taking its buffer when it is a heap string.
-extern fn msrt_string_into_bytes(move s String) Bytes
+// The `_take` twins of `to_bytes`, `upper`, `lower` and `replace`: a receiver that dies
+// at the call gives them its storage.
+extern fn msrt_string_to_bytes_take(move s String) Bytes
 
-// The `_take` twins of `upper`, `lower` and `replace`: a receiver that dies at the call
-// gives them its storage.
 extern fn msrt_string_upper_take(move s String) String
 
 extern fn msrt_string_lower_take(move s String) String
@@ -648,6 +647,12 @@ extern fn msrt_string_to_bytes(hold s String) Bytes
 
 // The bytes of `s`, borrowed from `s`.
 extern fn msrt_string_view_bytes(hold s String) &Bytes
+
+// The bytes as text, or none when they are not valid UTF-8.
+extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
+
+// The `_take` twin of `decode_utf8`: the bytes are consumed either way.
+extern fn msrt_bytes_decode_utf8_take(move bytes Bytes) String?
 
 // `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
 extern fn msrt_int_to_string_radix(value, radix Int) String?

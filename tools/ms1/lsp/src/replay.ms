@@ -78,7 +78,7 @@ fn lines_of(path &String) List[String]? {
 	raw := read_file(path).wait()
 	if raw.is_error() { return null }
 
-	text := raw.get().into_string()
+	text := raw.get().decode_utf8()
 	if text == null { return null }
 
 	return text.split("\n").filter(line => not line.trim().is_empty()).map(

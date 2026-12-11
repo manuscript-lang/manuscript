@@ -409,7 +409,7 @@ export fn ensure_glibc_stubs(lld, files_dir, arch &String) String! {
 	table_path := join([files_dir.clone(), "glibc.symbols"])
 	raw := read_file(table_path).wait()?
 	text := ok_or(
-		raw.into_string(),
+		raw.decode_utf8(),
 		Error(f"cannot read the symbol table for the glibc stubs in {table_path}")
 	)?
 	exports := parse_glibc_table(text)

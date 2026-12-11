@@ -90,7 +90,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/string.ms`: NormalizationForm, SplitParts, from_scalars
 - `@std/test/bench.ms`: run_bench_block, run_bench_fixture
 - `@std/test/boundary.ms`: finite_float_boundaries, float_boundaries, int_boundaries
-- `@std/test/golden.ms`: expect_golden, expect_golden_bytes
+- `@std/test/golden.ms`: expect_golden
 - `@std/test/iotest.ms`: check_reader, fail_after, fail_writer_after, one_byte
 - `@std/test/property.ms`: Drawn, Gen, PropertyOptions, Settings, Source, bools, check, constant, draw, element_of, floats, ints, lists, one_of, optionals, pairs, settings, source, strings
 - `@std/test/test.ms`: TestHooks, caller_site, catch_fault, expect_close, expect_contains, expect_equal, expect_error, expect_false, expect_fault, expect_not_equal, expect_null, expect_ok, expect_true, expect_value, fail, repr, skip

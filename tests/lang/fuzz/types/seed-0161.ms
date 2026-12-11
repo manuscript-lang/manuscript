@@ -61,4 +61,4 @@ export fn main() Int {
 	bad := "abc".no_such_method()
 	return 0
 }
-// expect-error: MS2001 61:18 unknown or ambiguous member no_such_method on String; available starting with 'n': normalize; 59 members in total
+// expect-error: MS2001 61:18 unknown or ambiguous member no_such_method on String; available starting with 'n': normalize; 58 members in total

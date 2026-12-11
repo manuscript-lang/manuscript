@@ -483,7 +483,7 @@ void msrt_string_fields(const MsString *s, MsList *out) {
 
 void msrt_string_to_bytes(const MsString *s, MsList *out) { *out = ms_bytes_from_span(msrt_text(s)); }
 
-void msrt_string_into_bytes(MsString *s, MsList *out) {
+void msrt_string_to_bytes_take(MsString *s, MsList *out) {
   const MsSpan text = msrt_text(s);
   if (text.len == 0 || !msrt_string_owns(s) || ms_string_is_inline(s)) {
     *out = ms_bytes_from_span(text);

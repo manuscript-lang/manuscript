@@ -1,15 +1,16 @@
-/* cli/units.c: a Debug build as units, one object per module, each keyed before its module is lowered. */
+/* driver/units.c: a Debug build as units, one object per module, each keyed before its module is lowered. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "cli/units.h"
+#include "compiler/modcache/modcache.h"
+#include "driver/units.h"
 
 #include <stdio.h>
 
 #include "base/alloc.h"
 #include "base/clock.h"
 #include "base/sort.h"
-#include "cli/cache_keys.h"
-#include "cli/key_hash.h"
+#include "driver/cache_keys.h"
+#include "driver/key_hash.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
@@ -241,7 +242,7 @@ static void unit_reach(UnitBuild *b, uint32_t m, MsSpan name) {
     for (uint32_t k = 0; k < fn.ncalls; k++) {
       const UnitCall call = unit->calls.ptr[fn.first + k];
       uint32_t to = 0;
-      if (!ms_check_find_module_by_id(b->program, &b->by_id, call.module, &to)) {
+      if (!ms_modcache_find_module(b->program, &b->by_id, call.module, &to)) {
         continue;
       }
       if (to == from.module) unit_need_list_push(&b->reach, (UnitNeed){to, call.name});
@@ -310,7 +311,7 @@ static bool needs_read(UnitBuild *b, MsSpan text, UnitNeedList *needs) {
   }
   for (uint32_t i = 0; i < count; i++) {
     if (!next_line(text, &at, &id) || !next_line(text, &at, &need.name) ||
-        !ms_check_find_module_by_id(b->program, &b->by_id, id, &need.module)) {
+        !ms_modcache_find_module(b->program, &b->by_id, id, &need.module)) {
       return false;
     }
     unit_need_list_push(needs, need);
@@ -702,7 +703,7 @@ bool ms_units_compile(MsCheckProgram *program, uint32_t entry_module, const Back
                  .mods = ms_alloc_zeroed((size_t)n * sizeof *b.mods), .used = ms_alloc((size_t)n * sizeof *b.used),
                  .table_symbols = ms_alloc((size_t)n * sizeof *b.table_symbols), .opt_cfg = ms_strbuild_new(),
                  .rank = ms_alloc_zeroed((size_t)n * sizeof *b.rank)};
-  ms_check_build_mod_id_scope(program, &b.by_id);
+  ms_modcache_id_scope(program, &b.by_id);
   if (b.cache != NULL) {
     b.dep_hashes = ms_alloc_zeroed((size_t)program->user_modules * sizeof *b.dep_hashes);
     ms_lower_unit_dep_hashes(program, b.dep_hashes);

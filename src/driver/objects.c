@@ -1,7 +1,7 @@
-/* cli/objects.c: see objects.h. */
+/* driver/objects.c: see objects.h. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "cli/objects.h"
+#include "driver/objects.h"
 
 #include <stdatomic.h>
 

@@ -59,7 +59,7 @@ export fn string_reverse_impl(hold text &String) String {
 		}
 	}
 
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 export fn string_scalar_values_impl(hold text &String) List[Int] {
@@ -187,7 +187,7 @@ export fn msrt_string_from_scalars(values &List[Int]) String! {
 		}
 	}
 
-	return ok(out.build().into_string() or "")
+	return ok(out.build().decode_utf8() or "")
 }
 
 fn build_scalar_set(members &Bytes) ScalarSet {
@@ -665,5 +665,5 @@ export fn msrt_string_normalize_kind(text &String, kind Int, max_bytes UInt?) St
 		at += nz.consume(tb, at)?
 	}
 	nz.flush()?
-	return ok(nz.out.build().into_string() or "")
+	return ok(nz.out.build().decode_utf8() or "")
 }

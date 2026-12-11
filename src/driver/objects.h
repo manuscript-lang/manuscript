@@ -1,7 +1,7 @@
-/* cli/objects.h: the one loop every backend's objects go through: key each unit, look it up in the object cache, make
+/* driver/objects.h: the one loop every backend's objects go through: key each unit, look it up in the object cache, make
  * the misses, check and store them. A backend is a key function and up to four steps. */
-#ifndef MS_CLI_OBJECTS_H
-#define MS_CLI_OBJECTS_H
+#ifndef MS_DRIVER_OBJECTS_H
+#define MS_DRIVER_OBJECTS_H
 
 #include "base/cache.h"
 #include "base/strbuild.h"

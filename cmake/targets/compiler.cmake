@@ -75,13 +75,17 @@ ms_library(ms_check compiler/check
     scope_walk.c targets.c check.c declare.c
     imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_target.c call_report.c match.c
-    diagnose.c externs.c mod_cache.c mod_codec.c
+    diagnose.c externs.c
   LINK ms_base ms_syntax ms_project)
+
+ms_library(ms_modcache compiler/modcache
+  SOURCES mod_cache.c mod_codec.c
+  LINK ms_base ms_syntax ms_project ms_check)
 
 ms_library(ms_own compiler/own
   SOURCES
     borrow_marks.c borrows.c changes.c live.c look_stores.c moves.c own.c own_cache.c places.c result_borrows.c uses.c
-  LINK ms_base ms_syntax ms_project ms_check)
+  LINK ms_base ms_syntax ms_project ms_check ms_modcache)
 
 ms_library(ms_opt compiler/opt
   SOURCES

@@ -118,7 +118,7 @@ fn pointer_ok(n, at, hops UInt) Bool {
 fn name_result(var out &BytesBuilder, used, end, at UInt) ReadNameResult {
 	if used == 0 { out.append(46) }
 	return ReadNameResult(
-		text: out.drain_string() or "", next: if end != 0 { end } else { at }
+		text: out.drain().decode_utf8() or "", next: if end != 0 { end } else { at }
 	)
 }
 
@@ -335,7 +335,7 @@ fn reverse_v4(ip &ParsedIp) String {
 		out.append_bytes(f"{ip.bytes.get(IPV4_LAST - k)}.".view_bytes())
 	}
 	out.append_bytes("in-addr.arpa".view_bytes())
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 fn reverse_v6(ip &ParsedIp) String {
@@ -350,7 +350,7 @@ fn reverse_v6(ip &ParsedIp) String {
 	}
 
 	out.append_bytes("ip6.arpa".view_bytes())
-	return out.drain_string() or ""
+	return out.drain().decode_utf8() or ""
 }
 
 export fn reverse_name(text &String) String? {

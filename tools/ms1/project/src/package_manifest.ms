@@ -266,7 +266,7 @@ export fn read_manifest(file &String) PackageManifest! {
 	raw := read_file(file.clone()).wait().map_error(
 		cause => Error(f"open {file}: {cause.message}")
 	)?
-	document := parse_manifest(raw.into_string() or "")?
+	document := parse_manifest(raw.decode_utf8() or "")?
 	var manifest = PackageManifest(root.clone(), file.clone())
 	var has_project = false
 

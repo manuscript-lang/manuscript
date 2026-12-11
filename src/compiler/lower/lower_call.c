@@ -484,7 +484,11 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
     return fn_drops(fn, ret) ? fn_clone(fn, args[0], ret) : args[0];
   }
   MirValue ans;
-  if (fn_is_standard_ty(fn->cx, receiver) && fn_native_on(fn, callee->u.member.left, receiver, op, call->arg_count, args, ret, &ans)) return ans;
+  /* A native whose result borrows the receiver is a view here too, as in a direct call (`fn_native_call`). */
+  fn_native_returns_view(fn, receiver, op, ms_own_result_is_view(fn->cx->program, call));
+  const bool native = fn_is_standard_ty(fn->cx, receiver) && fn_native_on(fn, callee->u.member.left, receiver, op, call->arg_count, args, ret, &ans);
+  fn->native_view_of = 0;
+  if (native) return ans;
   if ((ans = fn_value_operation(fn, op, args, call->arg_count, ret)) != MIR_NONE) return ans;
   if (fn_is_standard_ty(fn->cx, receiver) && (call->arg_count != 1 || ret != fn_val_ty(fn, args[0]))) return fn_native_call(fn, expr, call, args, ret);
   if (call->arg_count == 1 && ret == fn_val_ty(fn, args[0])) return fn_drops(fn, ret) ? fn_clone(fn, args[0], ret) : args[0];

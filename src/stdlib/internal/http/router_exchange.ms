@@ -4,7 +4,7 @@
 // router.ms: slots, the test exchange, and the tap that counts what an exchange sends.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	panic from "@std/core.ms",
+	Writable, panic from "@std/core.ms",
 	HttpExchange,
 	HttpHeaders,
 	HttpMethod,
@@ -171,11 +171,7 @@ fn var TestExchange.upgrade(
 	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
 }
 
-fn var TestExchange.write(data &String) Void! {
-	return self.write_bytes(data.to_bytes())
-}
-
-fn var TestExchange.write_bytes(data &Bytes) Void! {
+fn var TestExchange.write(data &Writable) Void! {
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
 		return error(resource_closed())
@@ -188,7 +184,7 @@ fn var TestExchange.write_bytes(data &Bytes) Void! {
 	}
 	if self.request.method.to_string() == "HEAD" { return ok() }
 
-	guard.items[0].body.append_bytes(data)
+	guard.items[0].body.append_bytes(data.view_bytes())
 }
 
 // The response a test exchange collected: 204 with no body when the handler sent
@@ -293,15 +289,9 @@ fn var Tap.upgrade(
 	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
 }
 
-fn var Tap.write(data &String) Void! {
-	sent := data.length()
+fn var Tap.write(data &Writable) Void! {
+	sent := data.view_bytes().length()
 	self.inner.write(data)?
-	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
-}
-
-fn var Tap.write_bytes(data &Bytes) Void! {
-	sent := data.length()
-	self.inner.write_bytes(data)?
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
 }
 

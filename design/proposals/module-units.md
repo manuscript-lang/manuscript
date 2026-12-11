@@ -33,7 +33,7 @@
 | `compiler/emit` (`emit_units.c`, `emit.c`) | cut, declare, hide | `MS_UNITS=3` over the run and test phases of the corpus |
 | `compiler/link` (`object.c`, `asm_tables.c`, `llvm_inproc.c`) | two-phase object step, per-unit tables, locked options | same, plus a fault in a late unit |
 | `runtime/core/frames.c` | join `MsTableSet` | `core_unit` set test |
-| `cli/pipeline.c` | threads, count, extra objects to the linker | same |
+| `driver/pipeline.c` | threads, count, extra objects to the linker | same |
 
 ## Alternatives
 

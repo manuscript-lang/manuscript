@@ -2,7 +2,7 @@
 #ifndef MS_CLI_BUILD_TYPE_H
 #define MS_CLI_BUILD_TYPE_H
 
-#include "cli/pipeline.h"
+#include "driver/pipeline.h"
 
 /* "Debug", "Release", "MinSizeRel" or "ReleaseFast". */
 const char *ms_build_type_name(MsBuildType type);

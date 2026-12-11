@@ -1,13 +1,17 @@
+ms_library(ms_driver driver
+  SOURCES install_layout.c cache_root.c cache_keys.c link_manifest.c objects.c units.c backend.c pipeline.c
+  LINK ms_base ms_project ms_check ms_modcache ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+
 ms_executable(ms cli
   SOURCES
-    install_layout.c pipeline.c backend.c command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c
+    command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c
     fault_record.c main.c check_command.c check_all_command.c fmt_command.c
     check_fix.c check_selection.c display.c files.c fmt_targets.c fmt_labels.c init_command.c
     invocation.c invocation_rules.c build_type.c build_command.c run_command.c test_command.c test_document.c
     bench_command.c test_records.c test_run.c clock.c package_cache.c
     manifest_edit.c package_commands.c package_fetch.c package_solve.c package_git.c package_validate.c help_command.c help_text.c
-    clean_command.c cache_keys.c link_manifest.c objects.c units.c
-  LINK ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
+    clean_command.c
+  LINK ms_driver ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
 file(STRINGS ${CMAKE_SOURCE_DIR}/.msversion MS_VERSION_TEXT LIMIT_COUNT 1)
 target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
@@ -15,6 +19,7 @@ set(MS_MINGW_DIR "" CACHE PATH "llvm-mingw root for Windows links (default: the 
 include(MsRuntimePackage)
 ms_add_musl_runtime()
 ms_package_runtime(ms ms_runtime)
+target_include_directories(ms_driver PRIVATE "${CMAKE_BINARY_DIR}/generated")
 # The runtime archives of this project (not the vendored libraries): `cmake --preset stats` builds only these for the
 # leak, cancel and count gates, which link programs with them and the ci build's compiler and vendored libraries.
 ms_collect_archives(ms_runtime ms_runtime_archives)

@@ -51,22 +51,19 @@ export opaque type HttpHeaders {
 	fields Map[String, HeaderField]
 }
 
-// Appends a String value under a valid HTTP name; an invalid name returns EINVAL.
-// Requests and responses validate field values and framing again when they are sent.
-fn var HttpHeaders.append(name, value &String) Void! {
-	return self.append_bytes(name, value.view_bytes())
-}
-
-// Appends raw bytes, for the rare field whose value is not UTF-8 text.
-fn var HttpHeaders.append_bytes(name &String, value &Bytes) Void! {
+// Appends a value, text or raw bytes, under a valid HTTP name; an invalid name returns
+// EINVAL. Requests and responses validate field values and framing again when they
+// are sent.
+fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 	if not header_valid_name(name.view_bytes()) { return error(invalid_input()) }
 
 	key := header_ascii_lower_text(name)
+	bytes := value.view_bytes().clone()
 
 	if self.fields.contains(key) {
-		self.fields[key].values.append(value.clone())
+		self.fields[key].values.append(bytes)
 	} else {
-		self.fields.add(key, HeaderField(name: name.clone(), values: [value.clone()]))
+		self.fields.add(key, HeaderField(name: name.clone(), values: [bytes]))
 	}
 }
 
@@ -357,9 +354,7 @@ export interface HttpExchange {
 	// `Error` of kind `EOVERFLOW`. A write on a HEAD request succeeds and drops the
 	// bytes, so a handler written for GET needs no HEAD case. Statuses 204 and 304
 	// cannot have a body, so a write returns EINVAL.
-	var fn write(data &String) Void!
-	// Writes one chunk of raw bytes with the same rules as write.
-	var fn write_bytes(data &Bytes) Void!
+	var fn write(data &Writable) Void!
 }
 
 // An `HttpExchange` over the Manuscript server exchange box.
@@ -420,12 +415,8 @@ fn var ServerExchange.upgrade(
 	return ok(web_socket_from(native))
 }
 
-fn var ServerExchange.write(data &String) Void! {
+fn var ServerExchange.write(data &Writable) Void! {
 	return serve_exchange_write_bytes(self.addr, data.view_bytes())
-}
-
-fn var ServerExchange.write_bytes(data &Bytes) Void! {
-	return serve_exchange_write_bytes(self.addr, data)
 }
 
 // The `HttpMethod` a request line names; a token that is not one of the nine standard

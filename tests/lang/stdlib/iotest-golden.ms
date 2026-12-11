@@ -7,7 +7,7 @@ import (
 	from_bytes, read_all from "@std/io/streams.ms",
 	OpenMode, OpenOptions, open, read_file, temporary, write_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
-	expect_golden, expect_golden_bytes from "@std/test/golden.ms",
+	expect_golden from "@std/test/golden.ms",
 	check_reader, fail_after, fail_writer_after, one_byte from "@std/test/iotest.ms",
 	expect_contains,
 	expect_equal,
@@ -70,8 +70,11 @@ test "golden comparison passes and names the first differing line" {
 	missing := expect_error(expect_golden(join([dir.path(), "none.txt"]), "a"))?
 	expect_contains(missing.message, "missing")?
 
-	bytes := expect_error(expect_golden_bytes(path, "a\nb\nd".to_bytes()))?
-	expect_contains(bytes.message, "byte 4")?
+	text_bytes := expect_error(expect_golden(path, "a\nb\nd".to_bytes()))?
+	expect_contains(text_bytes.message, "line 3")?
+
+	bytes := expect_error(expect_golden(path, Bytes([97, 10, 255])))?
+	expect_contains(bytes.message, "byte 2")?
 }
 // expect-exit: 0
 // expect-tests: passed=6 failed=0

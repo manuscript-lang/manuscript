@@ -1,8 +1,8 @@
-/* cli/units.h: a Debug build as units, one object per module. */
-#ifndef MS_CLI_UNITS_H
-#define MS_CLI_UNITS_H
+/* driver/units.h: a Debug build as units, one object per module. */
+#ifndef MS_DRIVER_UNITS_H
+#define MS_DRIVER_UNITS_H
 
-#include "cli/backend.h"
+#include "driver/backend.h"
 
 /* A Debug build of the program from the `main` of `entry_module`: every module the entry reaches is a unit with an
  * object of its own, which defines the functions the other units call in it. A unit whose object is in the cache is

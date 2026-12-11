@@ -145,7 +145,7 @@ fn var H2Head.regular(hold nb, vb &Bytes, max_body Int) Void {
 	}
 
 	if vb.decode_utf8() == null { self.bad_text = true }
-	void self.fields.append_bytes(nb.decode_utf8() or "", vb)
+	void self.fields.append(nb.decode_utf8() or "", vb)
 }
 
 fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {

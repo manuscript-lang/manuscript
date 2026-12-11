@@ -80,7 +80,7 @@ fn read_files(cache, hash, id &String) Map[String, String]! {
 	raw := read_file(path.clone()).wait().map_error(
 		cause => Error(f"open {path}: {cause.message}")
 	)?
-	text := raw.into_string() or ""
+	text := raw.decode_utf8() or ""
 	if hash_index(text) != hash {
 		return error(Error(
 			f"the index of package {id} does not match ms.lock; run `ms install` to restore it"

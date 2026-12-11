@@ -38,7 +38,7 @@ export fn text_of_file(docs &List[Open], path &String) String? {
 	raw := read_file(path).wait()
 	if raw.is_error() { return null }
 
-	return raw.get().into_string()
+	return raw.get().decode_utf8()
 }
 
 // The uri of the file at `path`: the open document's, else the file uri.
@@ -177,7 +177,7 @@ export fn workspace_symbols(
 			raw := read_file(path).wait()
 			if raw.is_error() { continue }
 
-			read := raw.get().into_string()
+			read := raw.get().decode_utf8()
 			if read == null { continue }
 
 			text = read.clone()

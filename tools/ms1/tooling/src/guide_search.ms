@@ -43,7 +43,7 @@ export fn split_words(text &String) List[String] {
 
 		if is_word_byte(c) {
 			if is_upper(c) and i > 0 and is_lower(previous) and length > 0 {
-				words.append(current.build().into_string() or "")
+				words.append(current.build().decode_utf8() or "")
 				current = BytesBuilder()
 				length = 0
 			}
@@ -51,7 +51,7 @@ export fn split_words(text &String) List[String] {
 			current.append(if is_upper(c) { c + 32 } else { c })
 			length += 1
 		} else if length > 0 {
-			words.append(current.build().into_string() or "")
+			words.append(current.build().decode_utf8() or "")
 			current = BytesBuilder()
 			length = 0
 		}
@@ -59,7 +59,7 @@ export fn split_words(text &String) List[String] {
 		previous = c
 	}
 
-	if length > 0 { words.append(current.build().into_string() or "") }
+	if length > 0 { words.append(current.build().decode_utf8() or "") }
 	return words
 }
 

@@ -26,7 +26,7 @@ export fn standard_library_source(module &String) StandardSource? {
 	text := read_file(path).wait()
 	if text.is_error() { return null }
 
-	source := text.get().into_string()
+	source := text.get().decode_utf8()
 	if source == null { return null }
 
 	return StandardSource(path: path.clone(), text: source.clone())

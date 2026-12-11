@@ -83,7 +83,7 @@ fn engine_message(ce CInt) String {
 	for k in 0..mlen {
 		bb.append(mbuf[k])
 	}
-	return bb.drain_string() or "invalid pattern"
+	return bb.drain().decode_utf8() or "invalid pattern"
 }
 
 // Maps a PCRE2 compile failure to the dialect's error, with the column of the cause.

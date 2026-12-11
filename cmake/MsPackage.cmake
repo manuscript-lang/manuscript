@@ -1,5 +1,5 @@
 # Assembles the distribution archive for this host: `ms`, the runtime archives, the startup files and the pinned
-# LLVM tools it links programs with, in the layout src/cli/install_layout.h describes.
+# LLVM tools it links programs with, in the layout src/driver/install_layout.h describes.
 #   -DMS_EXE=<ms> -DFILES=<startup-files dir> -DLIST=<generated/ms_runtime_list.cmake> -DSOURCE_DIR=<repo>
 #   -DBINARY_DIR=<build dir> -DOS=<Linux|Darwin|Windows> -DARCH=<processor> -DOUT=<directory for the archive>
 # Writes <OUT>/manuscript-<version>-<os>-<arch>.tar.gz (.zip on Windows) and its .sha256. The tools are downloaded once into <BINARY_DIR>/llvm-bundle

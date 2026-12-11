@@ -1,12 +1,12 @@
-/* cli/install_layout.h: where an installed `ms` finds the files it links programs with.
+/* driver/install_layout.h: where an installed `ms` finds the files it links programs with.
  *
  * A package unpacks to `<prefix>/bin/ms` and `<prefix>/lib/ms/`: `bin/lld`, `lib/<libLLVM>` (the shared LLVM library ms optimizes and generates code
  * with in-process), `files/` (the startup files),
  * and `runtime/` and `runtime-static/`, each with an `archives` file naming the runtime archives in link order, one
  * per line. A build tree has no `<prefix>/lib/ms`, so ms keeps the paths it was built with; the environment variables
  * (MS_LLVM, MS_LLD, MS_FILES, MS_RUNTIME) still override both. */
-#ifndef MS_CLI_INSTALL_LAYOUT_H
-#define MS_CLI_INSTALL_LAYOUT_H
+#ifndef MS_DRIVER_INSTALL_LAYOUT_H
+#define MS_DRIVER_INSTALL_LAYOUT_H
 
 #include "base/strbuild.h"
 

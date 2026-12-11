@@ -111,20 +111,37 @@ export extern fn msstd_fs_watch_native(
 	path String, recursive Bool, max_events UInt?, overflow String
 ) RawWatcher!
 
-// The text a path resolves to: `which` is PATH_REALPATH or PATH_READLINK.
-extern fn msstd_fs_path_text(path Bytes, which Int) Bytes!
+// The text a path resolves to, written into `dst`: `which` is PATH_REALPATH or
+// PATH_READLINK.
+extern fn ms_fs_path_into(path Bytes, which Int, dst Ptr[UInt8], cap UInt) UInt!
+
+// The largest path any supported host returns: Windows' 32767 UTF-16 units are 98301
+// UTF-8 bytes.
+PATH_RESULT_MAX UInt := 98304
+
+// ms: allow_effect ffi
+fn path_text(path &Bytes, which Int) Bytes! {
+	var buf = msrt_bytes_buffer(PATH_RESULT_MAX)
+	got := ms_fs_path_into(path, which, list_ptr(buf), PATH_RESULT_MAX)?
+	buf.truncate(got)
+
+	// The result keeps no more memory than its length.
+	return ok(msrt_list_into_bytes(buf).clone())
+}
 
 export PATH_REALPATH Int := 0
 export PATH_READLINK Int := 1
 
+// ms: allow_effect ffi
 export fn fs_canonicalize(path &Bytes) Bytes! {
-	return msstd_fs_path_text(path, PATH_REALPATH)
+	return path_text(path, PATH_REALPATH)
 }
 
 export extern fn msstd_fs_read_file(path String, max_bytes UInt?) Bytes!
 
+// ms: allow_effect ffi
 export fn fs_read_link(path &Bytes) Bytes! {
-	return msstd_fs_path_text(path, PATH_READLINK)
+	return path_text(path, PATH_READLINK)
 }
 
 export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void!

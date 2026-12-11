@@ -86,7 +86,7 @@ regex        Regex, RegexSpan +1
 string       NormalizationForm +2
 bench        keep, run_bench_block +1
 boundary     finite_float_boundaries +2
-golden       expect_golden +1
+golden       expect_golden
 iotest       check_reader +3
 property     Drawn, Gen +17
 test         TestHooks, caller_site +15

@@ -5,6 +5,7 @@ import (
 	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
+	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
 	FastSpec, h1_format_fast_response from "@std/internal/http/h1_resp.ms",
 	head_first_line,
@@ -18,7 +19,6 @@ import (
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr,
 	msrt_serve_slot_swap,
-	msstd_serve_copy_bb,
 	msstd_serve_copy_str,
 	msstd_serve_rt_conn_hijack,
 	msstd_serve_rt_conn_take_hijacked,
@@ -162,7 +162,7 @@ export fn headers_from_head(hold head &Bytes) HttpHeaders {
 		line := head_line(head, pos)
 		if line == null { return out }
 
-		void out.append_bytes(
+		void out.append(
 			header_canonical_name(
 				head.view(line.name_off, line.name_off + line.name_len)
 			),
@@ -178,8 +178,8 @@ export fn serve_exchange_headers(addr Int) HttpHeaders {
 	if slots == null { return headers() }
 	if box.use_raw_req_hdrs == 0 { return slot_clone_headers(slots, SLOT_REQ_HDRS) }
 
-	head := msstd_serve_copy_bb(blob_at(box.req_blob_addr), box.req_blob_len)
-	return headers_from_head(head.view(0, head.length()))
+	head := msrt_bytes_from_ptr(blob_at(box.req_blob_addr), box.req_blob_len)
+	return headers_from_head(head)
 }
 
 export fn serve_exchange_set_ws_shared(addr, sh Int) Void {

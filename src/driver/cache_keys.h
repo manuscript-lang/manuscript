@@ -1,6 +1,6 @@
-/* cli/cache_keys.h: sound, order-independent, thread-safe content-addressed keys for per-file CGU objects. */
-#ifndef MS_CLI_CACHE_KEYS_H
-#define MS_CLI_CACHE_KEYS_H
+/* driver/cache_keys.h: sound, order-independent, thread-safe content-addressed keys for per-file CGU objects. */
+#ifndef MS_DRIVER_CACHE_KEYS_H
+#define MS_DRIVER_CACHE_KEYS_H
 
 #include "base/cache.h"
 #include "compiler/emit/emit.h"

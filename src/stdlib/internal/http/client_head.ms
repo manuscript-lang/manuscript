@@ -94,7 +94,7 @@ export fn finish_headers(fields &List[RawField], strip_gzip Bool) HttpHeaders! {
 		}
 
 		name := f.name.decode_utf8() or ""
-		if out.append_bytes(name, f.value).is_error() { return error(invalid_data()) }
+		if out.append(name, f.value).is_error() { return error(invalid_data()) }
 	}
 
 	return ok(out)

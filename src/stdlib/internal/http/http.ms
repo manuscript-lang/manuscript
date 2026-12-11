@@ -1,5 +1,5 @@
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	text_from_c from "@std/internal/c/text.ms",
@@ -199,8 +199,6 @@ export extern fn ms_serve_slots_free(slots Ptr[ServeSlots]?) Void
 export extern fn msrt_serve_slot_swap[T](
 	slots Ptr[ServeSlots], idx Int, var val &T
 ) Void
-
-export extern fn msstd_serve_copy_bb(src ConstPtr[UInt8], len UInt) BytesBuilder
 
 export extern fn msstd_serve_copy_str(src ConstPtr[UInt8], len UInt) String
 
