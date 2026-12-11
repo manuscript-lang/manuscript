@@ -1,6 +1,6 @@
 /* runtime/std/tls.c: TLS contexts, the TLS facts of a connection, and X.509 certificates for @std/net/tls: the only
  * code besides net_rt.c that calls OpenSSL's SSL and X509 APIs. The standard library gives it PEM text, DER bytes and
- * options as plain values, gets back a context pointer (`TlsCtx` in abi.ms), or the rows MsTlsInfo, MsCertInfo and
+ * options as plain values, gets back a context pointer (`TlsCtx` in abi/types.ms), or the rows MsTlsInfo, MsCertInfo and
  * MsDnEntry (abi/abi.h), and never names an SSL_*, X509_* or ASN1_* function or type. */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L

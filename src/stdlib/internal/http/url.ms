@@ -3,11 +3,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	NativeUrl from "@std/internal/abi.ms",
 	ms_url_clone,
 	ms_url_parse,
 	ms_url_part,
 	ms_url_resolve from "@std/internal/abi/net.ms",
+	NativeUrl from "@std/internal/abi/types.ms",
 	header_ascii_lower_text from "@std/internal/http/headers.ms",
 )
 

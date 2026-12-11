@@ -9,7 +9,7 @@ import (
 	Map from "@std/collections/map.ms",
 	BigInt from "@std/math/math.ms",
 
-	MsBuf from "@std/internal/abi.ms",
+	MsBuf from "@std/internal/abi/types.ms",
 	NativeRawTerminal, NativeTerminalSize from "@std/internal/runtime/io.ms",
 	Bignum, BnCtx from "@std/internal/runtime/math.ms",
 )

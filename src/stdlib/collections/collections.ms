@@ -1,11 +1,21 @@
 import panic from "@std/core.ms"
 
-/*
-An ordered mutable collection with indexing, iteration and transformations.
-Start with a literal such as `["docs", "release"]`; use `var` when you want to append, remove or replace items.
-A list has one owner; `clone()` makes a deep copy, and `xs[i]` and accessors such as `first` borrow elements.
-`List[T]()` creates an empty list. `List[T](reserve: n)` also preallocates room for `n` items without changing the length; a negative `n` reserves nothing.
-*/
+// An ordered mutable collection with indexing, iteration and transformations. Start
+// with a literal such as `["docs", "release"]`; use `var` when you want to append,
+// remove or replace items. A list has one owner; `clone()` makes a deep copy, and
+// `xs[i]` and accessors such as `first` borrow elements.
+// `List[T]()` creates an empty list. `List[T](reserve: n)` also preallocates room for `n` items without changing the length; a negative `n` reserves nothing.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// var names = ["docs", "release"]
+// names.append("build")
+// print(names.length())   // 3
+// print(names[0])         // docs
+// for name in names {
+//     print(name)
+// }
+// ```
 export type List[T] {
 	// Constructor-only capacity hint in items: room for this many elements is allocated
 	// up front. The list starts empty. `null` or a negative value reserves nothing.
@@ -878,6 +888,10 @@ export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UIn
 // `List[&T]` holds borrows of values that something else owns (`map.values()`). It reads
 // like a `List[T]`. The operations below are the ones that build a new list or value:
 // those that keep elements keep the same borrows, and `clone()` copies the values.
+// `List[&T].sorted()` is the no-copy twin of `List[T].sorted()`, which needs `Clonable`
+// and copies every value. `hold self` says the result borrows what the receiver
+// borrows, so the owner (the map) cannot change while the result is in use. Example:
+// `for k in counts.keys().sorted() { ... }` copies no key.
 
 // Returns a list that owns a deep copy of each borrowed value.
 fn List[&T Clonable].clone() List[T] {
@@ -918,7 +932,8 @@ fn hold List[&T].sorted(compare fn(&T, &T) Int) List[&T] {
 	return out
 }
 
-// Returns the same borrows in ascending natural order, stably. No value is copied.
+// Returns the same borrows in ascending natural order, stably, as `List[T].sorted()`
+// does for values. No value is copied, so `T` needs `Comparable` but not `Clonable`.
 fn hold List[&T Comparable].sorted() List[&T] {
 	return self.sorted((a, b) => a.compare(b))
 }

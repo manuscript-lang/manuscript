@@ -4,6 +4,14 @@ import (
 	Bytes from "@std/bytes.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
+	ms_crypto_digest,
+	ms_crypto_equal,
+	ms_crypto_hasher_finish,
+	ms_crypto_hasher_new,
+	ms_crypto_hasher_update,
+	ms_crypto_hkdf,
+	ms_crypto_hmac,
+	ms_crypto_pbkdf2 from "@std/internal/abi/crypto.ms",
 	CURVE_P256,
 	CURVE_P384,
 	CURVE_P521,
@@ -17,15 +25,7 @@ import (
 	HASH_SHA3_256,
 	HASH_SHA3_384,
 	HASH_SHA3_512,
-	HASH_SHA512 from "@std/internal/abi.ms",
-	ms_crypto_digest,
-	ms_crypto_equal,
-	ms_crypto_hasher_finish,
-	ms_crypto_hasher_new,
-	ms_crypto_hasher_update,
-	ms_crypto_hkdf,
-	ms_crypto_hmac,
-	ms_crypto_pbkdf2 from "@std/internal/abi/crypto.ms",
+	HASH_SHA512 from "@std/internal/abi/types.ms",
 )
 
 export fn alg_index(alg HashAlgorithm) Int {

@@ -638,6 +638,17 @@ export fn restrict(
 // counts as disconnected. A faulting handler's frames release the heap values they own,
 // as a cancelled handler's do. Return an error response for expected failures instead
 // of faulting.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import buffered, text from "@std/net/http.ms"
+// import serve from "@std/net/net.ms"
+//
+// handler := buffered(request => text(200, f"hello {request.path}"))
+// server := serve("127.0.0.1:0", handler)?
+// print(server.address())
+// server.close()?
+// ```
 // ms: effect std.net.listen
 export fn serve(
 	address &String,

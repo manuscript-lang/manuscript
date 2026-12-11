@@ -17,7 +17,7 @@ import (
 	MsH2Field,
 	MsTlsInfo,
 	NativeUrl,
-	TlsCtx from "@std/internal/abi.ms",
+	TlsCtx from "@std/internal/abi/types.ms",
 	NativeAccepted,
 	NativeCurlTransfer,
 	NativeHttpClient,

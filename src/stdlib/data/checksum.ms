@@ -22,6 +22,13 @@ Uses polynomial 0x04C11DB7 (reflected 0xEDB88320), reflected input/output,
 initial register 0xFFFFFFFF and final XOR 0xFFFFFFFF. Empty input returns zero.
 Reads the input without copying it. Detects accidental corruption only; it does not authenticate data.
 `crc32("123456789".to_bytes())` returns 3421780262 (0xCBF43926).
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import crc32 from "@std/data/checksum.ms"
+
+print(crc32("hello".to_bytes()))
+```
 */
 export fn crc32(data &Bytes) UInt32 {
 	if data.is_empty() { return 0 }

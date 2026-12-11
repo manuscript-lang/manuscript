@@ -8,7 +8,7 @@
 //   - stream names: no exported type has a method named `next`, `receive`, `feed` or `write_bytes` outside the
 //     stream modules, because anything that yields values over time is a ReadStream or WriteStream;
 //   - adjacency: the methods of a type follow its declaration or another method of the same type;
-//   - boundary externs: an `extern fn` is declared only in the abi files (internal/abi.ms, internal/abi/);
+//   - boundary externs: an `extern fn` is declared only in the abi files (internal/abi/);
 //   - internal externs: every `extern fn` in src/stdlib/internal is named by another standard-library file.
 // optional-defaults-allowed.txt and stream-names-allowed.txt list what predates a rule;
 // they only shrink.
@@ -500,7 +500,7 @@ fn compiler_bound(name, path &String) Bool {
 // the `c/` bindings and
 // `internal/c`).
 fn declares_natives(path &String) Bool {
-	if path == "src/stdlib/internal/abi.ms" or path == "src/stdlib/c.ms" { return true }
+	if path == "src/stdlib/c.ms" { return true }
 	if path.starts_with("src/stdlib/internal/abi/") { return true }
 	if path.starts_with("src/stdlib/c/") or path.starts_with("src/stdlib/internal/c/") {
 		return true
@@ -509,8 +509,8 @@ fn declares_natives(path &String) Bool {
 	return false
 }
 
-// Every native the standard library calls is declared in `internal/abi.ms` or
-// `internal/abi/`: the one list of what crosses the C boundary.
+// Every native the standard library calls is declared in `internal/abi/`: the one list
+// of what crosses the C boundary.
 fn boundary_externs(sources &Map[String, String]) List[String] {
 	var issues = List[String]()
 	for path in sources.keys().filter(path => not declares_natives(path)) {

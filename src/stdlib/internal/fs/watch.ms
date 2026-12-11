@@ -7,11 +7,11 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
-	MsFsStatRaw from "@std/internal/abi.ms",
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw,
 	msstd_fs_wait_tick,
 	msstd_fs_watch_native from "@std/internal/abi/fs.ms",
+	MsFsStatRaw from "@std/internal/abi/types.ms",
 	FS_OPS_MAX_DEPTH from "@std/internal/fs/ops.ms",
 	LIMIT_UNBOUNDED,
 	bytes_join,

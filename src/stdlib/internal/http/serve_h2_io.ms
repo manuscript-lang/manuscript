@@ -6,11 +6,11 @@ import (
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	H2Session from "@std/internal/abi.ms",
 	ms_h2_send_pending,
 	ms_serve_rt_conn_get,
 	ms_serve_rt_conn_set,
 	ms_serve_rt_token_park_at from "@std/internal/abi/net.ms",
+	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	H2Head,
 	h2_consume,

@@ -351,6 +351,15 @@ fn var SeededRandom.permutation(count UInt) List[UInt] {
 
 // Returns a generator that starts from `seed`. Equal seeds give equal sequences. The
 // algorithm is SplitMix64.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import seeded from "@std/random.ms"
+//
+// var first = seeded(42)
+// var second = seeded(42)
+// print(first.float() == second.float())  // true
+// ```
 export fn seeded(seed Int) SeededRandom {
 	return SeededRandom(state: seed)
 }

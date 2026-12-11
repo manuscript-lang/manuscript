@@ -313,6 +313,15 @@ export fn windows() PathOperations {
 }
 
 // Returns the final path component, excluding trailing separators.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import basename, dirname, extension from "@std/os/path.ms"
+//
+// print(basename("/srv/app/main.ms"))   // main.ms
+// print(dirname("/srv/app/main.ms"))    // /srv/app
+// print(extension("/srv/app/main.ms"))  // .ms
+// ```
 export fn basename(path &String) String {
 	return basename_in(path_host_windows(), path)
 }
@@ -339,6 +348,14 @@ export fn is_absolute(path &String) Bool {
 }
 
 // Joins path parts using the host separator and normalizes the result.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import join, normalize from "@std/os/path.ms"
+//
+// print(join(["srv", "app", "main.ms"]))      // srv/app/main.ms
+// print(normalize("srv/./app/../main.ms"))    // srv/main.ms
+// ```
 export fn join(parts &List[String]) String {
 	return join_in(path_host_windows(), parts)
 }
