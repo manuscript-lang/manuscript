@@ -105,4 +105,17 @@ typedef enum MsZlibFormat { MS_ZLIB_GZIP = 0, MS_ZLIB_ZLIB = 1, MS_ZLIB_DEFLATE 
 /* PUSH keeps the stream open, SYNC flushes to a byte boundary, FINISH ends the stream. */
 typedef enum MsZlibFlush { MS_ZLIB_PUSH = 0, MS_ZLIB_SYNC = 1, MS_ZLIB_FINISH = 2 } MsZlibFlush;
 
+typedef struct MsH2Event {
+  int64_t kind, stream_id, end_stream, oversized, error_code;
+} MsH2Event;
+_Static_assert(offsetof(MsH2Event, stream_id) == 8 && offsetof(MsH2Event, end_stream) == 16 &&
+                   offsetof(MsH2Event, oversized) == 24 && offsetof(MsH2Event, error_code) == 32 &&
+                   sizeof(MsH2Event) == 40,
+               "MsH2Event layout");
+
+typedef struct MsH2Field {
+  MsBytes name, value;
+} MsH2Field;
+_Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
+
 #endif

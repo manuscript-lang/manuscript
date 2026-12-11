@@ -8,12 +8,9 @@ import (
 	Ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	h2_finish_out, h2_submit_rst from "@std/internal/http/h2.ms",
-	H2NvNode,
-	H2_CANCEL,
-	H2_INTERNAL_ERROR,
-	NgH2State from "@std/internal/http/h2_ffi.ms",
+	MsH2Field from "@std/internal/abi.ms",
+	h2_finish_out, h2_submit_rst, h2_take_fields from "@std/internal/http/h2.ms",
+	H2Session, H2_CANCEL, H2_INTERNAL_ERROR from "@std/internal/http/h2_ffi.ms",
 	header_eq_ci_range,
 	header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
@@ -167,26 +164,6 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 	}
 }
 
-// Checks the field in `node` and returns the node after it.
-fn var H2Head.take_node(node Ptr[H2NvNode]?, max_body Int) Ptr[H2NvNode]? {
-	nvp := node
-	if nvp == null { return null }
-
-	item := nvp.read()
-	np := item.name
-	vp := item.value
-	if np == null or vp == null { return item.next }
-
-	nb := msrt_bytes_from_ptr(np.as_const(), item.namelen)
-	vb := if item.valuelen > 0 {
-		msrt_bytes_from_ptr(vp.as_const(), item.valuelen)
-	} else {
-		Bytes()
-	}
-	self.field(nb, vb, max_body)
-	return item.next
-}
-
 fn new_h2_head() H2Head {
 	return H2Head(
 		status: 0, reason: "", method: "", auth: "", target: Bytes(), has_method: false,
@@ -244,13 +221,16 @@ fn pseudo_kind(hold nb &Bytes) Int {
 }
 
 // Checks every field of the stream's header list.
-fn read_h2_fields(fields Ptr[H2NvNode]?, max_body Int) H2Head {
+fn read_h2_fields(fields &List[MsH2Field], max_body Int) H2Head {
 	var head = new_h2_head()
-	var cur = fields
-	if cur == null { head.fail(400, "empty headers") }
-	while cur != null and head.status == 0 {
-		cur = head.take_node(cur, max_body)
+	if fields.is_empty() { head.fail(400, "empty headers") }
+
+	for item in fields {
+		if head.status != 0 { break }
+
+		head.field(item.name, item.value, max_body)
 	}
+
 	if head.status == 0 and not (head.has_method and head.has_path and head.has_scheme) {
 		head.fail(400, "missing required pseudo-header")
 	}
@@ -318,7 +298,7 @@ fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], var req &H2Request) Int
 // Completes a stream whose handler returned: answers a failure, sends an empty
 // response, or ends the response body.
 fn finish_h2_stream(
-	ex_ptr Ptr[ServeEx], cptr Ptr[H2Conn], ng Ptr[NgH2State], sid, failure Int
+	ex_ptr Ptr[ServeEx], cptr Ptr[H2Conn], ng Ptr[H2Session], sid, failure Int
 ) Void {
 	var cache = H2DateCache(sec: -1, cached: "")
 	var after = ex_ptr.read()
@@ -389,7 +369,11 @@ export fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 		return
 	}
 
-	var head = read_h2_fields(sp.read().fields, c.max_body)
+	var taken List[MsH2Field] = []
+	ng_fields := cptr.read().ng
+	if ng_fields != null { taken = h2_take_fields(ng_fields, sp.read().stream_id) }
+
+	var head = read_h2_fields(taken, c.max_body)
 	var req = build_h2_request(head)
 	failure := start_h2_request(ex_ptr, rt_conn, cptr, sp, req)
 	ng := cptr.read().ng

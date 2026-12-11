@@ -9,7 +9,7 @@ import (
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
-	H2ChunkNode, H2NvNode, NgH2State from "@std/internal/http/h2_ffi.ms",
+	H2Session from "@std/internal/http/h2_ffi.ms",
 	ServeConn,
 	ServeSlots,
 	conn_admit,
@@ -65,16 +65,13 @@ export extern type H2Stream {
 	rt_conn Ptr[ServeConn]?
 	stream_id Int64
 	token, task UInt64
-	inbox_head, inbox_tail Ptr[H2ChunkNode]?
-	inbox_pos UInt64
 	end_in, reset, end_stream_init, deadline_ns Int64
-	fields Ptr[H2NvNode]?
 	next Ptr[H2Stream]?
 }
 
 export extern type H2Conn {
 	rt_conn Ptr[ServeConn]?
-	ng Ptr[NgH2State]?
+	ng Ptr[H2Session]?
 	out_token, settle_token, writer_task UInt64
 	pump_dead, writer_done, goaway_sent, last_stream_id, stream_count, write_timeout_ns, max_body, max_header, handler_timeout_ns Int64
 	streams Ptr[H2Stream]?

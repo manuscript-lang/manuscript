@@ -81,3 +81,11 @@ export extern type NativeUrl
 
 // A match buffer of one `Regex` (runtime/std/regex.c).
 export extern type RegexScratch
+
+export type MsH2Event {
+	kind, stream_id, end_stream, oversized, error_code Int
+}
+
+export type MsH2Field {
+	name, value Bytes
+}

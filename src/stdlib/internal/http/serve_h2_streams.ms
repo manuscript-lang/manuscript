@@ -7,10 +7,6 @@ import (
 	Ptr from "@std/c.ms",
 
 	ms_free from "@std/internal/c/memory.ms",
-	h2_chunk_free_all,
-	h2_chunk_set_next,
-	h2_chunk_wrap,
-	h2_free_fields_list from "@std/internal/http/h2_nodes.ms",
 	ms_serve_rt_conn_set, ms_task_cancel from "@std/internal/http/http.ms",
 	CONN_SET_H2_ACTIVE_STREAMS,
 	H2Conn,
@@ -76,37 +72,14 @@ export fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
 
 export fn free_h2_stream(sp Ptr[H2Stream]) Void {
 	s := sp.read()
-	h2_chunk_free_all(s.inbox_head)
-	h2_free_fields_list(s.fields)
 	serve_token_free(s.token)
 	ms_free(sp)
 }
 
-// Queues a chunk of request data on the stream. Returns whether the caller still owns
-// the data.
-export fn deliver_h2_data(
-	cptr Ptr[H2Conn], stream_id Int, data Ptr[UInt8]?, len UInt
-) Bool {
-	if data == null { return true }
-
+// Request data arrived for the stream: wakes its task, which reads it from the session.
+export fn deliver_h2_data(cptr Ptr[H2Conn], stream_id Int) Void {
 	found := find_h2_stream(cptr, stream_id)
-	if found == null { return true }
-
-	ch := h2_chunk_wrap(data, len)
-	if ch == null { return true }
-
-	var s = found.read()
-	tail := s.inbox_tail
-
-	if tail != null {
-		h2_chunk_set_next(tail, ch)
-	} else {
-		s.inbox_head = ch
-	}
-
-	s.inbox_tail = ch
-	serve_token_post(s.token)
-	return false
+	if found != null { serve_token_post(found.read().token) }
 }
 
 // Wakes the stream's task when the window opens; stream 0 wakes every stream.
