@@ -1,5 +1,5 @@
-/* compiler/mir/mir_cgu.c: see mir_cgu.h. */
-#include "compiler/mir/mir_cgu.h"
+/* compiler/mirdata/mir_cgu.c: see mir_cgu.h. */
+#include "compiler/mirdata/mir_cgu.h"
 #include "compiler/mir/mir_internal.h"
 
 #include <stdio.h>

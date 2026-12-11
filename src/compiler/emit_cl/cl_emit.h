@@ -9,8 +9,8 @@
 
 #include "base/strbuild.h"
 #include "compiler/mir/mir.h"
-#include "compiler/mir/mir_cgu.h"
-#include "compiler/mir/mir_data.h"
+#include "compiler/mirdata/mir_cgu.h"
+#include "compiler/mirdata/mir_data.h"
 
 typedef struct ClOptions {
   bool export_all; /* every function gets an external symbol (needed when fault tables name them) */

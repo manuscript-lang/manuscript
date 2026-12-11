@@ -1,4 +1,4 @@
-/* compiler/mir/mir_pipeline.h: the passes between lowering and the emitter, in the order they run, over the
+/* compiler/mirpass/mir_pipeline.h: the passes between lowering and the emitter, in the order they run, over the
  * in-memory module (no text between passes).
  *
  *   prepare: drop elaboration, then verify
@@ -10,7 +10,7 @@
 #define MS_COMPILER_MIR_MIR_PIPELINE_H
 
 #include "base/strbuild.h"
-#include "compiler/mir/mir_data.h"
+#include "compiler/mirdata/mir_data.h"
 
 typedef struct MirPipelineOptions {
   bool verify;       /* verify after every pass */

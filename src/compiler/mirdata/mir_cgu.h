@@ -1,4 +1,4 @@
-/* compiler/mir/mir_cgu.h: partitions a renamed MirModule into self-contained per-file Codegen Units (CGUs)
+/* compiler/mirdata/mir_cgu.h: partitions a renamed MirModule into self-contained per-file Codegen Units (CGUs)
  * shared by both LLVM (Release) and Cranelift (Debug) back ends.
  *
  * Each CGU owns a canonically sorted slice of functions, its exact set of referenced external functions, externs,
@@ -10,7 +10,7 @@
 
 #include "base/arena.h"
 #include "compiler/mir/mir.h"
-#include "compiler/mir/mir_data.h"
+#include "compiler/mirdata/mir_data.h"
 
 /* ---- fault tables (runtime MsTables) & canonical symbols ---- */
 

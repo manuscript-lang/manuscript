@@ -7,7 +7,7 @@ ms_executable(ms cli
     bench_command.c test_records.c test_run.c clock.c package_cache.c
     manifest_edit.c package_commands.c package_fetch.c package_solve.c package_git.c package_validate.c help_command.c help_text.c
     clean_command.c cache_keys.c link_manifest.c objects.c units.c
-  LINK ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
+  LINK ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
 file(STRINGS ${CMAKE_SOURCE_DIR}/.msversion MS_VERSION_TEXT LIMIT_COUNT 1)
 target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 

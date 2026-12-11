@@ -12,7 +12,7 @@
 #include "base/arena.h"
 #include "compiler/emit/emit.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_data.h"
+#include "compiler/mirdata/mir_data.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
 

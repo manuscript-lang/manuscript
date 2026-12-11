@@ -11,5 +11,5 @@ Because the C emitter no longer marks user functions `noinline` (`emit_func.c` k
 See [bench/perf/iface](../../../bench/perf/iface/README.md) and [bench/perf/streams](../../../bench/perf/streams/README.md).
 
 Apply when: changing how vtables reach LLVM, how cross-CGU `available_externally` functions/vtables are emitted, or chasing the cost of an interface call in a release build.
-Evidence: `src/compiler/emit/emit.c`, `src/compiler/mir/mir_cgu.c`, [iface](../../../bench/perf/iface/README.md), [streams](../../../bench/perf/streams/README.md).
+Evidence: `src/compiler/emit/emit.c`, `src/compiler/mirdata/mir_cgu.c`, [iface](../../../bench/perf/iface/README.md), [streams](../../../bench/perf/streams/README.md).
 Verify: `make conform`; `bench/perf/iface`; `bench/perf/streams`.

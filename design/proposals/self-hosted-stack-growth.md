@@ -15,7 +15,7 @@
 
 - Repro: `promise(() => ok(depth(200000)), options: PromiseOptions(placement: Placement.Here))` with `fn depth(n Int) Int` recursing; the C `ms` prints 200000, the self-hosted build prints `stack overflow` (measured, Release and Debug).
 - Fixtures that fail only for this reason today: `lang/stdlib/promise-cancel-grown-stack`, `lang/functions/testrunawayrecursionisafault-1` (Debug).
-- C does this in `src/compiler/mir/mir_depth.c` with a heap block and a `<fn>.grow` shim, using MIR ops the self-hosted MIR does not have (pointer values, function addresses, typed load and store, runtime calls).
+- C does this in `src/compiler/mirpass/mir_depth.c` with a heap block and a `<fn>.grow` shim, using MIR ops the self-hosted MIR does not have (pointer values, function addresses, typed load and store, runtime calls).
 
 ## Proposed solution
 

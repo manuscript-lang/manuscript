@@ -1,10 +1,10 @@
-/* compiler/mir/mir_data_const.c: the static image of a constant list or map. The recipe (MirListConst) is read
+/* compiler/mirdata/mir_data_const.c: the static image of a constant list or map. The recipe (MirListConst) is read
  * against the value's type and written as the leaves the code generators would build, at the offsets
  * mir_mem_layout gives the whole type, so a use that loads the image sees what a built value holds. */
 #include "abi/layout.h"
 #include "base/map.h"
 #include "base/string.h"
-#include "compiler/mir/mir_data_internal.h"
+#include "compiler/mirdata/mir_data_internal.h"
 
 MS_LIST_DEFINE(ConstRelocList, const_reloc_list, MirReloc)
 

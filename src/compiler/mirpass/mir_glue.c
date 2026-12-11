@@ -1,5 +1,5 @@
-/* compiler/mir/mir_glue.c: glue demand analysis and drop/clone/closure/JSON-ctor generation. */
-#include "compiler/mir/mir_internal.h"
+/* compiler/mirpass/mir_glue.c: glue demand analysis and drop/clone/closure/JSON-ctor generation. */
+#include "compiler/mirpass/pass_internal.h"
 #include "base/strbuild.h"
 
 enum { GL_CLOSURE_CODE_OFFSET = 16, GL_DEEP_DROP_HEADROOM = 192 << 10, GL_MAX_CHAIN_FIELD = 32, TREE_CASES = 6 };
@@ -20,16 +20,6 @@ typedef struct GlTail {
 } GlTail;
 
 static const MirParam gl_ptr_param = {MIR_PTR, MM_BORROW};
-
-void mir_glue_free(MirGlue *glue) { mir_glue_entry_list_free(&glue->entries); }
-
-uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a) {
-  for (size_t i = 0; i < glue->entries.len; i++) {
-    const MirGlueEntry *e = &glue->entries.ptr[i];
-    if (e->kind == kind && e->ty == ty && e->a == a) { return e->func; }
-  }
-  return MIR_NONE;
-}
 
 static void mirgl_record(MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t func) {
   mir_glue_entry_list_push(&glue->entries, (MirGlueEntry){.kind = (uint8_t)kind, .a = a, .ty = ty, .func = func});

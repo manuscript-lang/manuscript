@@ -1,5 +1,5 @@
-/* compiler/mir/mir_symbols.c: canonical, order-independent linker symbol names for functions and static data. */
-#include "compiler/mir/mir_cgu.h"
+/* compiler/mirdata/mir_symbols.c: canonical, order-independent linker symbol names for functions and static data. */
+#include "compiler/mirdata/mir_cgu.h"
 #include "compiler/mir/mir_internal.h"
 
 #include "base/alloc.h"
