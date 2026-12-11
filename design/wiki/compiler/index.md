@@ -16,6 +16,7 @@ Checking, ownership, MIR, optimizer, LLVM and Cranelift emission, build caches, 
 - [runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): inlined runtime paths by extern role.
 - [native-omissions-are-declared-in-the-standard-declaration.md](native-omissions-are-declared-in-the-standard-declaration.md): native facts live in the stdlib declaration.
 - [llvm-backend.md](llvm-backend.md): pointers, wide values, frames, debug info, helper definitions.
+- [a-held-parameter-must-travel-by-address.md](a-held-parameter-must-travel-by-address.md): wide-value hold rule and the main-CI sweep.
 - [llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md](llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md): optimizer facts for LLVM.
 - [llvm-resolves-interface-calls-from-vtables-it-can-read.md](llvm-resolves-interface-calls-from-vtables-it-can-read.md): devirtualization through readable vtables.
 - [release-builds-keep-functions-internal-so-llvm-can-specialize-them.md](release-builds-keep-functions-internal-so-llvm-can-specialize-them.md): internal linkage in Release.

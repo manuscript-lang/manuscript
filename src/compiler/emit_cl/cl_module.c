@@ -407,11 +407,6 @@ bool clx_emit_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild
 
 /* ---- records (inline and indirect) ---- */
 
-static bool is_indirect_record(const ClCx *cx, MirTy type) {
-  const MirTyData *data = mir_ty_data(cx->module, type);
-  return data->kind == MK_TYPE && cx->module->type_defs.ptr[data->id].indirect;
-}
-
 static void store_field(ClCx *cx, const MirRecordBlock *block, cl_val base, uint32_t field, MirValue value) {
   const uint32_t count = (uint32_t)clx_value_leaves(cx, value).len;
   for (uint32_t l = 0; l < count; l++) {
@@ -442,7 +437,7 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_TypeNew:
-    if (is_indirect_record(cx, clx_value_type(cx, inst->res))) {
+    if (mir_is_indirect_record(cx->module, clx_value_type(cx, inst->res))) {
       const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->res))->id);
       const cl_val base = clx_alloc(cx, block.size);
       clx_set(cx, inst->res, 0, base);
@@ -459,7 +454,7 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   case MOP_TypeGet:
-    if (is_indirect_record(cx, clx_value_type(cx, inst->args[0]))) {
+    if (mir_is_indirect_record(cx->module, clx_value_type(cx, inst->args[0]))) {
       const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);
       const cl_val base = clx_arg(cx, inst, 0);
       const uint32_t f = inst->imm.b;
@@ -486,7 +481,7 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
   case MOP_TypeSet:
-    if (is_indirect_record(cx, clx_value_type(cx, inst->args[0]))) {
+    if (mir_is_indirect_record(cx->module, clx_value_type(cx, inst->args[0]))) {
       const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);
       const cl_val base = clx_arg(cx, inst, 0);
       const uint32_t f = inst->imm.b;

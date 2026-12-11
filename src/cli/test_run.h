@@ -38,6 +38,10 @@ MS_LIST_DEFINE(TestEntryList, test_entry_list, TestEntry)
 
 /* The outcomes of running `indices`, one run of the executable after another until each test has one. The standard
  * output the program wrote outside the tests goes to stdout. */
+/* The `MS_TEST_*` and `MS_BENCH_*` variables the test executable reads for the options that are set: the one place the
+ * protocol (src/stdlib/internal/test/runner.ms) meets the command line. */
+void test_options_env(MsArena *arena, const MsTestOptions *options, MsSpanList *env);
+
 void test_run_all(const TestJob *job, const size_t *indices, size_t count, TestEntryList *results);
 
 /* The first outcome of test `index` not yet taken, or NULL. */
