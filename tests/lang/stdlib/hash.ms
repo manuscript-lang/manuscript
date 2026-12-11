@@ -10,7 +10,7 @@ import (
 	fnv1_32,
 	fnv1_64,
 	fnv1a32,
-	fnv1a64 from "@std/crypto/hash.ms",
+	fnv1a64 from "@std/data/checksum.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 

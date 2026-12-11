@@ -6,7 +6,7 @@ Cryptographic hashes, message authentication, key derivation, encryption and sig
 It covers SHA-2 and SHA-3 digests (plus legacy MD5 and SHA-1), HMAC, PBKDF2 and HKDF (`HashAlgorithm`), AES-GCM (`seal` and `open`), AES-CTR and AES-CBC,
 Ed25519 (`sign` and `verify`), ECDSA and ECDH on P-256, P-384, P-521 and X25519 (`Curve`), RSA, and constant-time comparison helpers.
 Failures such as a wrong key length (EINVAL) or a failed authentication (EAUTH) return an `Error`; the `verify` functions return `false` instead.
-For non-cryptographic hashes and CRCs see `@std/crypto/hash.ms`, and for BLAKE2 and ChaCha20-Poly1305 see
+For non-cryptographic hashes and CRCs see `@std/data/checksum.ms`, and for BLAKE2 and ChaCha20-Poly1305 see
 `@std/crypto/blake2.ms` and `@std/crypto/chacha20poly1305.ms`.
 */
 import (
