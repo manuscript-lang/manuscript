@@ -748,7 +748,7 @@ static void emit_load(MsStrBuild *out, size_t first, size_t last) {
 bool ms_project_embed_generate(MsArena *arena, MsSpan name, MsSpan directory, MsSpan *source,
                                MsProjectError *error) {
   static const char PRELUDE[] =
-      "import (\n\tBytes from \"@std/bytes.ms\",\n\tEmbeddedTree, embedded_tree, msstd_embed_bytes from \"@std/os/tree.ms\",\n)\n"
+      "import (\n\tBytes from \"@std/bytes.ms\",\n\tmsstd_embed_bytes from \"@std/internal/abi/fs.ms\",\n\tEmbeddedTree, embedded_tree from \"@std/os/tree.ms\",\n)\n"
       "// Generated from an [embed] table of ms.toml; edit the files in the directory, not this\n"
       "// module. The compiler places the bytes of each file in the program's read-only data;\n"
       "// making the tree costs one map entry per file, and a read copies only the file asked\n"

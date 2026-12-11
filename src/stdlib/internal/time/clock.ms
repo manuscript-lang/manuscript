@@ -1,6 +1,6 @@
-import ms_host_hrtime, msrt_start_nanos from "@std/internal/abi/time.ms"
-
 // ms: allow_effect ffi
+
+import ms_host_hrtime, msrt_start_nanos from "@std/internal/abi/time.ms"
 
 // Nanoseconds on the monotonic clock; only differences mean anything.
 export fn monotonic_ns() UInt {
