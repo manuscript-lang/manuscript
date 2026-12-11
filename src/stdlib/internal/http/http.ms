@@ -3,10 +3,10 @@ import (
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
 	RawBuf, msrt_bytes_adopt from "@std/internal/c/bytes.ms",
+	TlsCtx from "@std/internal/c/openssl.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
-	TlsCtx from "@std/internal/tls/openssl.ms",
 )
 
 export extern type NativeHttpClient

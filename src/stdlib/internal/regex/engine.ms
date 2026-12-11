@@ -44,7 +44,7 @@ extern fn msrt_refbox_take_cache(box Ptr[RegexBox]) Ptr[Pcre2MatchData]?
 
 extern fn msrt_refbox_put_cache(box Ptr[RegexBox], value Ptr[Pcre2MatchData]) UInt8
 
-extern fn pcre2_pattern_info_8(
+export extern fn pcre2_pattern_info_8(
 	code ConstPtr[Pcre2Code],
 	what UInt32,
 	// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`

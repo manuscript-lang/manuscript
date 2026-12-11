@@ -8,13 +8,11 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_cint from "@std/internal/c/int.ms",
-	NativeHandle, NativeNetwork, msstd_net_tls_upgrade from "@std/internal/net/net.ms",
-	net_connect, net_listen from "@std/internal/net/rt.ms",
-	signed from "@std/internal/runtime/count.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
-	clamp_int, monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 	Bio,
+	CRYPTO_free,
+	EVP_PKEY_free,
 	EvpPkey,
+	OPENSSL_sk_num,
 	OpensslStack,
 	Ssl,
 	SslCipher,
@@ -22,7 +20,17 @@ import (
 	SslMethod,
 	TlsCtx,
 	X509,
-	X509Store from "@std/internal/tls/openssl.ms",
+	X509Store,
+	X509_STORE_add_cert,
+	X509_free from "@std/internal/c/openssl.ms",
+	NativeHandle,
+	NativeNetwork,
+	msstd_net_handle_close,
+	msstd_net_tls_upgrade from "@std/internal/net/net.ms",
+	net_connect, net_listen from "@std/internal/net/rt.ms",
+	signed from "@std/internal/runtime/count.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
+	clamp_int, monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
 
 SSL_VERIFY_PEER := 0x01
@@ -68,23 +76,13 @@ extern fn PEM_read_bio_X509(bp Ptr[Bio], x, cb, u Ptr[UInt8]?) Ptr[X509]?
 
 extern fn PEM_read_bio_PrivateKey(bp Ptr[Bio], x, cb, u Ptr[UInt8]?) Ptr[EvpPkey]?
 
-extern fn X509_free(a Ptr[X509]?) Void
-
 extern fn X509_dup(x Ptr[X509]) Ptr[X509]?
 
 extern fn X509_cmp(a, b ConstPtr[X509]) CInt
 
-extern fn X509_STORE_add_cert(xs Ptr[X509Store], x Ptr[X509]) CInt
-
-extern fn EVP_PKEY_free(pkey Ptr[EvpPkey]?) Void
-
-extern fn OPENSSL_sk_num(st ConstPtr[OpensslStack]) CInt
-
 extern fn OPENSSL_sk_value(st ConstPtr[OpensslStack], i CInt) Ptr[X509]?
 
 extern fn i2d_X509(x Ptr[X509], out Ptr[Ptr[UInt8]?]?) CInt
-
-extern fn CRYPTO_free(ptr Ptr[UInt8]?, file ConstPtr[UInt8]?, line CInt) Void
 
 extern fn ERR_clear_error() Void
 
@@ -108,8 +106,6 @@ extern fn ms_net_ssl_verified(ssl ConstPtr[Ssl]) UInt8
 extern fn ms_net_conn_ssl(h NativeHandle) Ptr[Ssl]?
 
 extern fn ms_net_listener_set_tls(listener NativeHandle, ctx Ptr[TlsCtx]?) Void
-
-extern fn msstd_net_handle_close(handle NativeHandle) Void
 
 fn usable_name(name &String) Bool {
 	raw := name.view_bytes()

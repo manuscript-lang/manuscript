@@ -42,7 +42,6 @@ import (
 	msstd_jr_run_default,
 	msstd_sh_add,
 	msstd_sh_set_bytes,
-	msstd_sh_set_str,
 	sh_member,
 	sh_opt_cptr,
 	sh_shape,
@@ -67,7 +66,8 @@ import (
 	SH_SET,
 	SH_STRING,
 	SH_UINT,
-	SH_VOID from "@std/internal/json/shape.ms",
+	SH_VOID,
+	msstd_sh_set_str from "@std/internal/json/shape.ms",
 	build_tree from "@std/internal/json/tree.ms",
 	member_offset from "@std/internal/json/write.ms",
 )

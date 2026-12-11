@@ -6,7 +6,7 @@ import (
 	Regex from "@std/regex.ms",
 
 	to_csize from "@std/internal/c/int.ms",
-	c_u32 from "@std/internal/regex/engine.ms",
+	c_u32, pcre2_pattern_info_8 from "@std/internal/regex/engine.ms",
 	Pcre2Code,
 	Pcre2CompileContext,
 	Pcre2General,
@@ -47,13 +47,6 @@ extern fn pcre2_compile_8(
 ) Ptr[Pcre2Code]?
 
 extern fn pcre2_code_free_8(code Ptr[Pcre2Code]) Void
-
-extern fn pcre2_pattern_info_8(
-	code ConstPtr[Pcre2Code],
-	what UInt32,
-	// ms: allow MSL143 PCRE2 writes a number or a pointer through `where`, by `what`
-	where Ptr[Void]
-) CInt
 
 extern fn pcre2_match_context_create_8(g Ptr[Pcre2General]) Ptr[Pcre2MatchContext]?
 

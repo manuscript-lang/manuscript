@@ -2,12 +2,13 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, CSize, Ptr from "@std/c.ms",
+	CSize from "@std/c.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
 	scratch from "@std/internal/c/bytes.ms",
 	to_cint from "@std/internal/c/int.ms",
+	RAND_bytes from "@std/internal/c/openssl.ms",
 	dns_host_config_text from "@std/internal/dns/sys.ms",
 	DnsConfig, parse_resolv_conf from "@std/internal/net/dns_conf.ms",
 	DNS_RCODE_NAME_ERROR,
@@ -46,8 +47,6 @@ import (
 
 DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS := 5000000000
-
-extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 fn to_csize(v Int) CSize {
 	return (if v > 0 { v } else { 0 }).to_uint64() or 0

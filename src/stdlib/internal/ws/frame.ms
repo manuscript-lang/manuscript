@@ -4,12 +4,13 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, Ptr from "@std/c.ms",
+	Ptr from "@std/c.ms",
 
 	zlib_ws_deflate from "@std/internal/archive/compress.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_cint from "@std/internal/c/int.ms",
 	ms_alloc, ms_free from "@std/internal/c/memory.ms",
+	RAND_bytes from "@std/internal/c/openssl.ms",
 )
 
 export WS_OP_CONT := 0
@@ -46,8 +47,6 @@ CLOSE_NAMES List[String] := [
 	" (policy violation)", " (message too big)", " (mandatory extension missing)",
 	" (internal server error)", " (TLS handshake error)"
 ]
-
-extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 export fn is_control_opcode(opcode Int) Bool {
 	return opcode == WS_OP_CLOSE or opcode == WS_OP_PING or opcode == WS_OP_PONG

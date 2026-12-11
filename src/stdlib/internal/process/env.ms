@@ -20,7 +20,7 @@ extern fn uv_os_setenv(name, val ConstPtr[CChar]) CInt
 
 extern fn uv_os_unsetenv(name ConstPtr[CChar]) CInt
 
-extern fn ms_path_from_os(buf Ptr[UInt8], size CSize) Void
+export extern fn ms_path_from_os(buf Ptr[UInt8], size CSize) Void
 
 extern fn ms_arg_count() UInt
 

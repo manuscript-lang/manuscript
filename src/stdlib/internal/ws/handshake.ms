@@ -5,12 +5,12 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, Ptr from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	scratch from "@std/internal/c/bytes.ms",
 	to_cint from "@std/internal/c/int.ms",
+	RAND_bytes from "@std/internal/c/openssl.ms",
 	sha1_digest from "@std/internal/crypto/crypto.ms",
 	header_fields_valid from "@std/internal/http/client_headers.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
@@ -19,6 +19,7 @@ import (
 	header_valid_name,
 	header_valid_text,
 	trim_blanks from "@std/internal/http/headers.ms",
+	ms_serve_realtime_seconds from "@std/internal/http/http.ms",
 	CURLUPART_HOST,
 	CURLUPART_PATH,
 	CURLUPART_PORT,
@@ -29,7 +30,6 @@ import (
 	http_url_part from "@std/internal/http/url.ms",
 	DeflateOffer,
 	find_deflate,
-	in_string_list,
 	origin_allowed,
 	select_subprotocol,
 	starts_with_ci,
@@ -39,10 +39,6 @@ import (
 
 WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_DEFLATE_RESPONSE := "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
-
-extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
-
-extern fn ms_serve_realtime_seconds() Int
 
 fn ws_accept_key(challenge &Bytes) String {
 	var joined = BytesBuilder()
@@ -469,7 +465,7 @@ export fn ws_check_response(
 	good := (
 		status == 101 and token_list_contains(fields, "Upgrade", "websocket")
 		and token_list_contains(fields, "Connection", "upgrade") and accept == expected
-		and (protocol.is_empty() or in_string_list(offered, protocol))
+		and (protocol.is_empty() or offered.contains(protocol))
 	)
 	if not good { return check_failure(1, "websocket: bad handshake") }
 

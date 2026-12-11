@@ -7,6 +7,7 @@ import (
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
+	RAND_bytes from "@std/internal/c/openssl.ms",
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
@@ -30,18 +31,14 @@ import (
 	valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
+	ms_path_from_os,
 	msstd_process_working_directory from "@std/internal/process/env.ms",
 	msstd_uv_is_err from "@std/internal/process/system.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	monotonic_ns from "@std/internal/time/clock.ms",
 )
 
 extern fn uv_os_tmpdir(buf Ptr[UInt8], size Ptr[CSize]) CInt
-
-extern fn ms_path_from_os(text Ptr[UInt8], size CSize) Void
-
-extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
-
-extern fn uv_hrtime() UInt64
 
 export FS_OPS_MAX_DEPTH UInt := 4096
 FS_READ_CHUNK UInt := 65536
@@ -497,7 +494,7 @@ fn random_u32() Int {
 	}
 
 	mask UInt64 := 4294967295
-	return (uv_hrtime() & mask).to_int() or 0
+	return (monotonic_ns() & mask).to_int() or 0
 }
 
 export fn fs_temporary_root() String {

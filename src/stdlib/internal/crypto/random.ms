@@ -3,17 +3,15 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, Ptr, pointer_to from "@std/c.ms",
+	pointer_to from "@std/c.ms",
 	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
 	max_int, min_int from "@std/math/math.ms",
 
 	scratch from "@std/internal/c/bytes.ms",
+	RAND_bytes from "@std/internal/c/openssl.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
 )
-
-// ms: allow MSL143 RAND_bytes fills a buffer of any C type: bytes, or an Int
-extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
 
 // The stamp `millis * 4096 + sequence` of the next version-7 UUID made at `millis`,
 // strictly greater than every earlier one. A new millisecond starts the sequence at
