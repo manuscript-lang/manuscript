@@ -72,7 +72,7 @@ fn main() Int {
 		checksum += 1
 	}
 
-	elapsed := monotonic().difference(start).to_nanoseconds()
+	elapsed := monotonic().difference(start).nanos
 	cpu := codec_bench_cpu_ns() - cpu_start
 	if cpu <= 0 { return 6 }
 

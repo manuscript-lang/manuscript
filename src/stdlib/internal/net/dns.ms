@@ -348,7 +348,7 @@ fn address_records(addrs &List[String], kind DnsKind) List[DnsRecord] {
 fn timeout_to_ns(timeout &Duration?) Int {
 	if timeout == null { return -1 }
 
-	tns := timeout.to_nanoseconds()
+	tns := timeout.nanos
 	return if tns >= 0 { tns } else { -1 }
 }
 

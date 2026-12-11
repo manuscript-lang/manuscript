@@ -36,7 +36,7 @@ test "duration parser accepts units, signs, components and Unicode microseconds"
 test "duration parser canonicalizes signed and sub-nanosecond zero" {
 	for text in ["0", "+0", "-0", "0s", "-0.0h", "+.0μs", ".9ns", "-.9ns", "0.9ns0.9ns"] {
 		value := parse_duration(text)?
-		expect_equal(value.to_nanoseconds(), 0)?
+		expect_equal(value.nanos, 0)?
 		expect_equal(value.to_string(), "0s")?
 	}
 }

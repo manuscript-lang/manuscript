@@ -49,7 +49,7 @@ fn written(path &String) String?! {
 test "logger writes typed escaped records and protects metadata" {
 	directory := temporary("manuscript-log-")?
 	path := f"{directory.path()}/out.ndjson"
-	var logger = create(file_transport(path.clone())?, LoggerOptions(timestamp: false))?
+	var logger = create(file_transport(path.clone())?, LoggerOptions(timestamp: false))
 	fields := Payload(9007199254740993, ok: true, Items([null, 1]), 0, "fake", 0)
 	logger.info("say \"hi\"\nnext", fields)?
 
@@ -63,7 +63,7 @@ test "non-object values are written under data" {
 	directory := temporary("manuscript-log-")?
 	path := f"{directory.path()}/out.ndjson"
 	file := open(path, OpenMode.Write, OpenOptions(permissions: 420))?
-	logger := create(handle_transport(file), LoggerOptions(timestamp: false))?
+	logger := create(handle_transport(file), LoggerOptions(timestamp: false))
 	logger.info("n", 7)?
 	logger.warn("l", ["a", "b"])?
 
@@ -77,7 +77,7 @@ test "levels filter methods and function values" {
 	file := open(path, OpenMode.Write, OpenOptions(permissions: 420))?
 	var logger = create(
 		handle_transport(file), LoggerOptions(level: LogLevel.Warn, timestamp: false)
-	)?
+	)
 	expect_false(
 		(
 			logger.is_enabled(LogLevel.Info) or not logger.is_enabled(LogLevel.Warn)
@@ -127,7 +127,7 @@ test "child bindings snapshot values and merge without mutating inputs" {
 	directory := temporary("manuscript-log-")?
 	path := f"{directory.path()}/out.ndjson"
 	file := open(path, OpenMode.Write, OpenOptions(permissions: 420))?
-	root := create(handle_transport(file), LoggerOptions(timestamp: false))?
+	root := create(handle_transport(file), LoggerOptions(timestamp: false))
 	var logger = root.child(Service("api"))?
 	child := logger.child(Request(7))?
 	logger.set_level(LogLevel.Fatal)
@@ -146,7 +146,7 @@ test "limits and unencodable values reject before writing" {
 	logger := create(
 		file_transport(path.clone())?,
 		LoggerOptions(timestamp: false, max_bytes: line.to_bytes().length())
-	)?
+	)
 	logger.info("x")?
 	expect_equal((written(path)?), line)?
 
@@ -156,10 +156,10 @@ test "limits and unencodable values reject before writing" {
 
 	zero := create(
 		file_transport(path.clone())?, LoggerOptions(timestamp: false, max_bytes: 0)
-	)?
+	)
 	expect_equal(zero.info(""), limited)?
 
-	unlimited := create(file_transport(path.clone())?, LoggerOptions(timestamp: false))?
+	unlimited := create(file_transport(path.clone())?, LoggerOptions(timestamp: false))
 	bad := JsonValue.NumberValue("NaN")
 	invalid_data Void! := error(Error("logging: invalid data", kind: "EBADMSG"))
 	expect_equal(unlimited.info("bad", bad), invalid_data)?
@@ -169,12 +169,12 @@ test "limits and unencodable values reject before writing" {
 test "file transport appends and flushes with scoped cleanup" {
 	directory := temporary("manuscript-log-")?
 	path := f"{directory.path()}/events.ndjson"
-	var logger = create(file_transport(path)?, LoggerOptions(timestamp: false))?
+	var logger = create(file_transport(path)?, LoggerOptions(timestamp: false))
 	logger.info("first")?
 	logger.flush()?
 	logger.close()?
 
-	var logger2 = create(file_transport(path)?, LoggerOptions(timestamp: false))?
+	var logger2 = create(file_transport(path)?, LoggerOptions(timestamp: false))
 	logger2.warn("second")?
 	logger2.close()?
 
@@ -192,7 +192,7 @@ test "file transport appends and flushes with scoped cleanup" {
 }
 
 test "stdout transport accepts records and leaves stdout open" {
-	logger := create(stdout_transport(), LoggerOptions(timestamp: false))?
+	logger := create(stdout_transport(), LoggerOptions(timestamp: false))
 	logger.info("stdout log")?
 	logger.flush()?
 }
@@ -231,7 +231,7 @@ test "source transports receive complete records and close through their contrac
 	path := f"{temporary.path()}/records.ndjson"
 	var logger = create(
 		CaptureTransport(path.clone(), ".closed"), LoggerOptions(timestamp: false)
-	)?
+	)
 	logger.info("source transport")?
 	logger.flush()?
 	expect_equal(
@@ -250,7 +250,7 @@ fn log_from_child(logger &Logger) Void! {
 fn log_in_scope(path &String) Void! {
 	logger := create(
 		CaptureTransport(path.clone(), ".closed"), LoggerOptions(timestamp: false)
-	)?
+	)
 	log_from_child(logger)?
 	return logger.info("parent after child")
 }
@@ -267,7 +267,7 @@ test "unencodable fields are rejected and fields keep their shape under data" {
 	directory := temporary("manuscript-log-")?
 	path := f"{directory.path()}/out.ndjson"
 	file := open(path, OpenMode.Write, OpenOptions(permissions: 420))?
-	logger := create(handle_transport(file), LoggerOptions(timestamp: false))?
+	logger := create(handle_transport(file), LoggerOptions(timestamp: false))
 	invalid Void! := error(Error("logging: invalid data", kind: "EBADMSG"))
 	nan := JsonValue.NumberValue("NaN")
 	expect_equal(logger.info("m", nan), invalid)?
@@ -289,7 +289,7 @@ fn chatter(logger &Logger, name &String) Void! {
 test "loggers on several threads never interleave a record" {
 	directory := temporary("manuscript-log-threads-")?
 	path := f"{directory.path()}/out.ndjson"
-	logger := create(file_transport(path.clone())?, LoggerOptions(timestamp: false))?
+	logger := create(file_transport(path.clone())?, LoggerOptions(timestamp: false))
 	first := logger.child("a")?
 	second := logger.child("b")?
 	a := promise(() => chatter(first, "a"))
@@ -335,7 +335,7 @@ fn recorded(path &String) String {
 test "messages are escaped and fields keep their shape under data" {
 	out_dir := temporary("manuscript-log-memory-")?
 	out := f"{out_dir.path()}/records"
-	logger := create(Memory(out.clone()), LoggerOptions(timestamp: false))?
+	logger := create(Memory(out.clone()), LoggerOptions(timestamp: false))
 	logger.info("a<b>&\"\n\t\u{1}é")?
 	logger.info("m", Items([null, 1]))?
 	logger.info("m", "text")?
@@ -349,7 +349,7 @@ test "messages are escaped and fields keep their shape under data" {
 test "child context merges per child and the newer value wins" {
 	out_dir := temporary("manuscript-log-memory-")?
 	out := f"{out_dir.path()}/records"
-	root := create(Memory(out.clone()), LoggerOptions(timestamp: false))?
+	root := create(Memory(out.clone()), LoggerOptions(timestamp: false))
 	api := root.child(Service("api"))?
 	both := api.child(Request(7))?
 	renamed := both.child(Service("worker"))?
@@ -367,7 +367,7 @@ test "child context merges per child and the newer value wins" {
 test "the time field is a millisecond count and the size limit counts the newline" {
 	out_dir := temporary("manuscript-log-memory-")?
 	out := f"{out_dir.path()}/records"
-	stamped := create(Memory(out.clone()))?
+	stamped := create(Memory(out.clone()))
 	stamped.info("t")?
 
 	line := recorded(out.clone())
@@ -379,14 +379,14 @@ test "the time field is a millisecond count and the size limit counts the newlin
 	exact := create(
 		Memory(quiet.clone()),
 		LoggerOptions(timestamp: false, max_bytes: plain.to_bytes().length())
-	)?
+	)
 	exact.info("ab")?
 	expect_equal(recorded(quiet.clone()), plain)?
 
 	tight := create(
 		Memory(quiet.clone()),
 		LoggerOptions(timestamp: false, max_bytes: plain.to_bytes().length() - 1)
-	)?
+	)
 	limited Void! := error(Error("logging: limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(tight.info("ab"), limited)?
 	expect_equal(recorded(quiet.clone()), plain)?
@@ -397,7 +397,7 @@ test "rotating transport moves a full file aside and keeps a bounded number of g
 	path := f"{directory.path()}/app.log"
 	var logger = create(
 		rotating_file_transport(path.clone(), 80, 2)?, LoggerOptions(timestamp: false)
-	)?
+	)
 	for index in 0..12 { logger.info(f"record number {index}")? }
 	logger.flush()?
 

@@ -42,7 +42,7 @@ fn main() Void {
 			started := monotonic()
 			checksum += run(piece, count)
 
-			elapsed := monotonic().difference(started).to_nanoseconds()
+			elapsed := monotonic().difference(started).nanos
 			if elapsed < best {
 				best = elapsed
 			}
@@ -59,7 +59,7 @@ fn main() Void {
 			started := monotonic()
 			checksum += fill(count)
 
-			elapsed := monotonic().difference(started).to_nanoseconds()
+			elapsed := monotonic().difference(started).nanos
 			if elapsed < best {
 				best = elapsed
 			}

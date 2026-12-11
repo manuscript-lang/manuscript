@@ -187,7 +187,7 @@ fn time_batch[F](body fn(var &F) Void!, var state &F, count Int) Int! {
 	for unused in 0..count {
 		body(state)?
 	}
-	return ok(monotonic().difference(started).to_nanoseconds())
+	return ok(monotonic().difference(started).nanos)
 }
 
 // Internal: returns the iteration count whose sample should take about `target`

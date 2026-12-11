@@ -54,7 +54,7 @@ fn main() Int {
 	if at != count { return 4 }
 
 	print("count " + at.to_string() + " checksum " + total.to_string())
-	print("spawn_ns " + spawned.difference(before).to_nanoseconds().to_string())
-	print("total_ns " + monotonic().difference(before).to_nanoseconds().to_string())
+	print("spawn_ns " + spawned.difference(before).nanos.to_string())
+	print("total_ns " + monotonic().difference(before).nanos.to_string())
 	return 0
 }

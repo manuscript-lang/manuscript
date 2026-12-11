@@ -62,7 +62,7 @@ fn var Histogram.record(value Int) Void {
 // Adds one duration as nanoseconds. A negative duration is recorded as 0, like
 // `record`.
 fn var Histogram.record_duration(elapsed &Duration) Void {
-	self.record(elapsed.to_nanoseconds())
+	self.record(elapsed.nanos)
 }
 
 // Runs `work`, records how long it took in nanoseconds on the monotonic clock, and

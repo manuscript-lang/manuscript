@@ -87,11 +87,11 @@ fn main() Void {
 	status("idle")
 
 	t2 := monotonic()
-	print("spawn ms " + (t1.difference(t0).to_nanoseconds() / 1000000).to_string())
+	print("spawn ms " + (t1.difference(t0).nanos / 1000000).to_string())
 	for p in promises {
 		p.cancel()
 	}
 
 	t3 := monotonic()
-	print("cancel ms " + (t3.difference(t2).to_nanoseconds() / 1000000).to_string())
+	print("cancel ms " + (t3.difference(t2).nanos / 1000000).to_string())
 }

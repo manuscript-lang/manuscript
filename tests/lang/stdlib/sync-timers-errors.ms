@@ -33,7 +33,7 @@ test "deadline expires and ticker paces" {
 	expect_false(d.is_expired())?
 	d.wait()
 	expect_true(d.is_expired())?
-	expect_equal(d.remaining().to_nanoseconds(), 0)?
+	expect_equal(d.remaining().nanos, 0)?
 
 	start := monotonic()
 	var count = 0
@@ -63,10 +63,10 @@ test "ticker keeps its original cadence when the consumer misses ticks" {
 
 		pending := ((ticks.next()?) or panic("called get() on null")).clone()
 		next := ((ticks.next()?) or panic("called get() on null")).clone()
-		pending_offset := pending.difference(first).to_nanoseconds()
-		next_offset := next.difference(first).to_nanoseconds()
-		expect_equal(pending_offset % period.to_nanoseconds(), 0)?
-		expect_equal(next_offset % period.to_nanoseconds(), 0)?
+		pending_offset := pending.difference(first).nanos
+		next_offset := next.difference(first).nanos
+		expect_equal(pending_offset % period.nanos, 0)?
+		expect_equal(next_offset % period.nanos, 0)?
 		expect_true(next.difference(pending).compare(period) > 0)?
 	}
 }

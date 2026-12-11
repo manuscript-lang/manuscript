@@ -49,7 +49,7 @@ fn main() Void {
 
 	print(
 		mode + " result " + r.to_string() + " ms " + (
-			monotonic().difference(t0).to_nanoseconds() / 1000000
+			monotonic().difference(t0).nanos / 1000000
 		).to_string()
 	)
 }

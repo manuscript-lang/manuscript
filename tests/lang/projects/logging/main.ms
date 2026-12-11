@@ -11,9 +11,9 @@ type Service {
 	service String
 }
 
-fn exercise(mode &String, path &String) Void! {
+fn exercise(mode, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
-		var root = create(file_transport(path)?, LoggerOptions(timestamp: false))?
+		var root = create(file_transport(path)?, LoggerOptions(timestamp: false))
 		logger := root.child(Service("api"))?
 		emit(logger)?
 		logger.flush()?
@@ -22,15 +22,15 @@ fn exercise(mode &String, path &String) Void! {
 	}
 
 	if mode == "limit" {
-		logger := create(stdout_transport(), LoggerOptions(max_bytes: 1))?
+		logger := create(stdout_transport(), LoggerOptions(max_bytes: 1))
 		logger.info("too large")?
 	} else if mode == "closed" {
-		var root = create(stdout_transport())?
+		var root = create(stdout_transport())
 		logger := root.child(Service("api"))?
 		root.close()?
 		logger.info("closed")?
 	} else {
-		root := create(stdout_transport())?
+		root := create(stdout_transport())
 		logger := root.child(Service("api"))?
 
 		if mode == "invalid" {
@@ -41,7 +41,7 @@ fn exercise(mode &String, path &String) Void! {
 		}
 	}
 
-	var logger = create(stdout_transport(), LoggerOptions(timestamp: false))?
+	var logger = create(stdout_transport(), LoggerOptions(timestamp: false))
 	logger.info("still open")?
 	logger.close()?
 }

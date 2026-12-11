@@ -35,7 +35,7 @@ fn make_fixture() BenchData {
 	return BenchData(
 		logger: create(
 			file_transport(f"{root}/log.txt").get(), LoggerOptions(timestamp: false)
-		).get(),
+		),
 		root: root.clone(),
 		scratch: scratch.clone(),
 		data: data,

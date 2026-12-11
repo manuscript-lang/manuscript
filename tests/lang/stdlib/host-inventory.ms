@@ -39,7 +39,7 @@ test "metrics report memory, uptime, load averages and parallelism" {
 	expect_true(m.total_memory > 0)?
 	expect_true(m.free_memory <= m.total_memory)?
 	expect_true(m.available_memory <= m.total_memory)?
-	expect_true(m.uptime.to_nanoseconds() > 0)?
+	expect_true(m.uptime.nanos > 0)?
 	expect_equal(m.load_average.length(), 3)?
 	for load in m.load_average {
 		expect_true(load >= 0.0)?

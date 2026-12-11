@@ -164,17 +164,17 @@ fn client_limits_valid(options &HttpClientOptions) Bool {
 	it := options.idle_timeout
 	if mh != null and mh == 0 { return false }
 
-	return it == null or it.to_nanoseconds() >= 0
+	return it == null or it.nanos >= 0
 }
 
 fn duration_ns_or_zero(d &Duration?) Int {
-	if d != null { return d.to_nanoseconds() }
+	if d != null { return d.nanos }
 	return 0
 }
 
 fn request_valid(request &CurlRequest, fields &HttpHeaders) Bool {
 	timeout := request.timeout
-	if timeout != null and timeout.to_nanoseconds() < 0 { return false }
+	if timeout != null and timeout.nanos < 0 { return false }
 
 	return (
 		header_valid_name(request.method.view_bytes())
@@ -200,7 +200,7 @@ fn curl_host_allowed(client &NativeHttpClient, host &String) Bool {
 // answered.
 fn deadline_of(timeout &Duration?) UInt? {
 	if timeout == null { return null }
-	return monotonic_ns() + (timeout.to_nanoseconds().to_uint64() or 0)
+	return monotonic_ns() + (timeout.nanos.to_uint64() or 0)
 }
 
 fn deadline_passed(deadline UInt?) Bool {

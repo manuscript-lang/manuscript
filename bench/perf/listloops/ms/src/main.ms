@@ -101,50 +101,50 @@ fn main() Void {
 	for _r in 0..reps {
 		k_fma(f1, f2, fo, n)
 	}
-	report("fma32", 2 * n, reps, monotonic().difference(t).to_nanoseconds())
+	report("fma32", 2 * n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 	for _r in 0..reps {
 		k_scale64(d1, d2, n)
 	}
-	report("scale64", n, reps, monotonic().difference(t).to_nanoseconds())
+	report("scale64", n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 	for _r in 0..reps {
 		k_intadd(i1, i2, io, n)
 	}
-	report("intadd", n, reps, monotonic().difference(t).to_nanoseconds())
+	report("intadd", n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 	for _r in 0..reps {
 		k_stencil(f1, fo, n)
 	}
-	report("stencil", n, reps, monotonic().difference(t).to_nanoseconds())
+	report("stencil", n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 	for _r in 0..reps {
 		k_base(f1, f2, fo, 8, n)
 	}
-	report("base", n, reps, monotonic().difference(t).to_nanoseconds())
+	report("base", n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 	for _r in 0..reps {
 		k_clamp(f1, fo, n)
 	}
-	report("clamp", n, reps, monotonic().difference(t).to_nanoseconds())
+	report("clamp", n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 	for _r in 0..reps {
 		k_conv(i1, d2, n)
 	}
-	report("conv", n, reps, monotonic().difference(t).to_nanoseconds())
+	report("conv", n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 
 	var s Float32 = 0.0
 	for _r in 0..reps {
 		s += k_dot(f1, f2, n)
 	}
-	report("dot32", 2 * n, reps, monotonic().difference(t).to_nanoseconds())
+	report("dot32", 2 * n, reps, monotonic().difference(t).nanos)
 	t = monotonic()
 
 	var w = 0
 	for r in 0..reps {
 		w += k_wrap32(u1, n) + ((r % 3).to_int() or 0)
 	}
-	report("wrap32", 16 * n, reps, monotonic().difference(t).to_nanoseconds())
+	report("wrap32", 16 * n, reps, monotonic().difference(t).nanos)
 	say(f"check {fo[5]} {d2[5]} {io[5]} {s} {w}\n")
 }

@@ -15,7 +15,7 @@ fn say(text &String) Void {
 }
 
 fn since(started &Instant) Int {
-	return monotonic().difference(started).to_nanoseconds()
+	return monotonic().difference(started).nanos
 }
 
 fn report(name &String, ops Int, started &Instant) Void {

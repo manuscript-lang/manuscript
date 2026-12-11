@@ -156,7 +156,7 @@ export fn msstd_process_command_run(
 	t := timeout
 
 	if t != null {
-		timeout_ns = t.to_nanoseconds()
+		timeout_ns = t.nanos
 		if timeout_ns < 0 { return einval() }
 	}
 

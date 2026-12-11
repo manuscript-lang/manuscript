@@ -18,7 +18,7 @@ fn median_ns(body fn() Int, budget, runs Int) Int {
 		started := monotonic()
 		void body()
 
-		elapsed := monotonic().difference(started).to_nanoseconds()
+		elapsed := monotonic().difference(started).nanos
 		samples.append(elapsed)
 		total += elapsed
 	}

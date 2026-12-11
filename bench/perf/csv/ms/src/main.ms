@@ -30,7 +30,7 @@ fn main() Void {
 		for _round in 0..200 {
 			started := monotonic()
 			result := parse(text)
-			elapsed := monotonic().difference(started).to_nanoseconds()
+			elapsed := monotonic().difference(started).nanos
 			count = result.get().length().to_int() or 0
 			if elapsed < best { best = elapsed }
 		}
@@ -44,7 +44,7 @@ fn main() Void {
 		for _round in 0..200 {
 			started := monotonic()
 			encoded := stringify(rows)
-			elapsed := monotonic().difference(started).to_nanoseconds()
+			elapsed := monotonic().difference(started).nanos
 			written = encoded.get().length().to_int() or 0
 			if elapsed < best_write { best_write = elapsed }
 		}

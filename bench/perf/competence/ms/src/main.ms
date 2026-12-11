@@ -327,7 +327,7 @@ fn chars(n Int) Int {
 fn timed(name &String, run fn() Int) Void {
 	t := monotonic()
 	r := run()
-	say(f"{name} {monotonic().difference(t).to_nanoseconds() / 1000} {r}\n")
+	say(f"{name} {monotonic().difference(t).nanos / 1000} {r}\n")
 }
 
 fn main() Int {

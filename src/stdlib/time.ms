@@ -123,11 +123,6 @@ fn hold Duration.clamp(hold low, high &Duration) &Duration {
 	return clamped(self, low, high)
 }
 
-// Converts this duration to an integer number of nanoseconds.
-fn Duration.to_nanoseconds() Int {
-	return self.nanos
-}
-
 // Converts this duration to an integer number of microseconds.
 fn Duration.to_microseconds() Int {
 	return time_duration_to_microseconds(self.nanos)
@@ -142,7 +137,7 @@ fn Duration.to_milliseconds() Int {
 // interpolation uses it too. A larger unit is followed by every smaller whole
 // unit down to seconds, so two minutes is `2m0s` and an exact hour is `1h0m0s`.
 fn Duration.to_string() String {
-	total := self.to_nanoseconds()
+	total := self.nanos
 	if total == 0 { return "0s" }
 
 	// Work on magnitudes of the truncated parts so the minimum Duration, which has
@@ -281,16 +276,6 @@ fn Timestamp.to_string() String {
 // Writes the RFC 3339 text as a JSON string.
 fn Timestamp.to_json() JsonValue {
 	return JsonValue.StringValue(self.to_string())
-}
-
-// Returns the whole Unix seconds represented by this timestamp.
-fn Timestamp.unix_seconds() Int {
-	return self.seconds
-}
-
-// Returns this timestamp's nanosecond component.
-fn Timestamp.nanoseconds() Int {
-	return self.nanos
 }
 
 // Adds a duration to this wall-clock timestamp. A result outside years 1 through
@@ -835,8 +820,8 @@ fn var TickSource.next() Instant?! {
 	sleep(tick.difference(monotonic()).max(nanoseconds(0))).wait()?
 
 	current := monotonic()
-	period := self.period.to_nanoseconds()
-	elapsed := current.difference(tick).to_nanoseconds()
+	period := self.period.nanos
+	elapsed := current.difference(tick).nanos
 
 	// Drop missed ticks, retaining the original phase without multiplying a tick
 	// count.

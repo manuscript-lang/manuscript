@@ -14,7 +14,7 @@ fn say(text &String) Void {
 }
 
 fn report(name &String, started &Instant) Void {
-	say(f"{name} {monotonic().difference(started).to_nanoseconds()}\n")
+	say(f"{name} {monotonic().difference(started).nanos}\n")
 }
 
 fn next(x Int) Int {

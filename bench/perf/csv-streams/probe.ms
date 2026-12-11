@@ -69,7 +69,7 @@ fn measure(item &Case) Void! {
 			checksum += read(item)?
 		}
 
-		ns := monotonic().difference(started).to_nanoseconds()
+		ns := monotonic().difference(started).nanos
 		if checksum != length * (item.operations.to_uint64() or 0) {
 			return error(Error("wrong checksum"))
 		}

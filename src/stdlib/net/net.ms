@@ -498,7 +498,7 @@ fn Network.web_socket(
 	to := options.timeout
 	var timeout_ns Int? = null
 	if to != null {
-		timeout_ns = to.to_nanoseconds()
+		timeout_ns = to.nanos
 	}
 
 	dial := WsDialOptions(

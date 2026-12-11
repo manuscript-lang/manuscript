@@ -20,7 +20,7 @@ import (
 
 test "timestamps preserve nanoseconds and shift across epoch" {
 	epoch := timestamp(0, 123)?
-	expect_false(epoch.unix_seconds() != 0 or epoch.nanoseconds() != 123)?
+	expect_false(epoch.seconds != 0 or epoch.nanos != 123)?
 	expect_equal((parse_timestamp(epoch.to_string())?), epoch)?
 
 	later := epoch.shift(2.seconds())?
@@ -181,7 +181,7 @@ test "timestamp parsing preserves maximum-width precision and offsets" {
 		"2024-02-29T12:30:45.123456789-23:59"
 	] {
 		parsed := parse_timestamp(text)?
-		expect_equal(parsed.nanoseconds(), 123456789)?
+		expect_equal(parsed.nanos, 123456789)?
 		expect_equal((parse_timestamp(parsed.to_string())?), parsed)?
 	}
 

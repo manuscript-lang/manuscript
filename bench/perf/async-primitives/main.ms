@@ -216,6 +216,6 @@ fn main() Void {
 		total = run_echo(n)
 	}
 
-	elapsed := monotonic().difference(before).to_nanoseconds()
+	elapsed := monotonic().difference(before).nanos
 	print(f"{mode} total {total} ns/op {elapsed / n}")
 }

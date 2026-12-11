@@ -193,7 +193,7 @@ fn nanos(limit &Duration?) Int {
 	own := limit
 
 	if own != null {
-		total := own.to_nanoseconds()
+		total := own.nanos
 		if total < 0 { return 0 }
 
 		return total

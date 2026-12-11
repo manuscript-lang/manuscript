@@ -69,7 +69,7 @@ fn text_at(doc &JsonValue, key &String) String {
 
 fn seconds_of(text &String) Float {
 	t := parse_timestamp(text).get()
-	return t.unix_seconds().to_float() + t.nanoseconds().to_float() / 1000000000.0
+	return t.seconds.to_float() + t.nanos.to_float() / 1000000000.0
 }
 
 // Which kind of content a step's tool results add to the context.

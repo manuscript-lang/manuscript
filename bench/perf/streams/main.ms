@@ -14,7 +14,7 @@ fn say(text &String) Void {
 }
 
 fn report(name &String, n Int, start &Instant, sum Int) Void {
-	ns := monotonic().difference(start).to_nanoseconds()
+	ns := monotonic().difference(start).nanos
 	say(f"{name} {ns.to_float() / n.to_float()} {sum}\n")
 }
 
