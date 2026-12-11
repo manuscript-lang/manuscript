@@ -259,8 +259,8 @@ fn var SeededRandom.int(min, max_exclusive Int) Int {
 		bits := self.next_bits() >>> 1
 		rest := bits % span
 
-		// Redraw the few values past the last whole multiple of `span`, so null is
-		// likelier.
+		// Redraw the few values past the last whole multiple of `span`, so every
+		// result is equally likely.
 		if bits - rest <= max_int - (span - 1) { return min + rest }
 	}
 }

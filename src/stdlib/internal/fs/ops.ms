@@ -28,7 +28,7 @@ import (
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
-	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	invalid_input, limit_exceeded, unsupported from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
 
@@ -136,7 +136,7 @@ export fn fs_file_stat(file &NativeFile) FileInfo! {
 	raw := msstd_fs_file_stat_raw(file)?
 	base := bytes_basename(fs_file_name(file))
 	text := base.decode_utf8()
-	if text == null { return error(Error("operation not supported", kind: "ENOTSUP")) }
+	if text == null { return error(unsupported()) }
 
 	return ok(fs_build_file_info(text, raw))
 }

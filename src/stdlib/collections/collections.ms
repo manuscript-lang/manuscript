@@ -826,7 +826,7 @@ export type SearchResult {
 export fn filled[T Clonable](value &T, count UInt, max_items UInt?) List[T]! {
 	limit := max_items or 9223372036854775807
 	if count > limit or count > MAX_LIST_ITEMS {
-		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+		return error(limit_exceeded())
 	}
 
 	return ok([value.clone()].repeated(count))
@@ -877,6 +877,7 @@ export fn flatten[T Clonable](lists &List[List[T]]) List[T] {
 import (
 	msrt_list_distinct, msrt_list_join_fast from "@std/internal/abi/runtime.ms",
 	check_copy_bounds, reverse_span from "@std/internal/runtime/collections.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // The integer types a range counts over.

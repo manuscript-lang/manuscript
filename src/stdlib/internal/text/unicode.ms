@@ -4,6 +4,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	invalid_data from "@std/internal/runtime/errors.ms",
 	ascii_alnum,
 	ascii_digit,
 	ascii_letter,
@@ -596,7 +597,7 @@ export fn unicode_display_width(text &String) UInt! {
 		next := decode_rune(bytes, at, n)
 		at += next.width
 		if is_unwidthable(next.rune) {
-			return error(Error("invalid data", kind: "EBADMSG"))
+			return error(invalid_data())
 		}
 
 		scan.add(next.rune)
