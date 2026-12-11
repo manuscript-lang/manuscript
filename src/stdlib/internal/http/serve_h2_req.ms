@@ -8,9 +8,9 @@ import (
 	Ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	MsH2Field from "@std/internal/abi.ms",
+	H2Session, MsH2Field from "@std/internal/abi.ms",
 	h2_finish_out, h2_submit_rst, h2_take_fields from "@std/internal/http/h2.ms",
-	H2Session, H2_CANCEL, H2_INTERNAL_ERROR from "@std/internal/http/h2_ffi.ms",
+	H2_CANCEL, H2_INTERNAL_ERROR from "@std/internal/http/h2_ffi.ms",
 	header_eq_ci_range,
 	header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",

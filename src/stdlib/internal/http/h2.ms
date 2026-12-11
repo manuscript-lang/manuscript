@@ -8,8 +8,7 @@ import (
 	Ptr from "@std/c.ms",
 	HttpHeaders from "@std/net/http.ms",
 
-	MsH2Event, MsH2Field from "@std/internal/abi.ms",
-	H2Session,
+	H2Session, MsH2Event, MsH2Field from "@std/internal/abi.ms",
 	ms_h2_consume,
 	ms_h2_events,
 	ms_h2_finish,

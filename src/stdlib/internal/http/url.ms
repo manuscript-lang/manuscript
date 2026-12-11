@@ -3,6 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	NativeUrl from "@std/internal/abi.ms",
 	header_ascii_lower_text from "@std/internal/http/headers.ms",
 )
 
@@ -12,8 +13,6 @@ export URL_HOST := 2
 export URL_PORT := 3
 export URL_PATH := 4
 export URL_QUERY := 5
-
-extern type NativeUrl
 
 extern fn ms_url_parse(text String) NativeUrl!
 

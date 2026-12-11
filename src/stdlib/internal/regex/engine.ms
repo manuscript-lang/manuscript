@@ -4,16 +4,13 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	MsRegexFailure from "@std/internal/abi.ms",
+	MsRegexFailure, RegexScratch from "@std/internal/abi.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
-
-// A match buffer of one `Regex`, handed back to the pattern when it is dropped.
-export extern type RegexScratch
 
 extern fn ms_regex_compile(pattern Bytes, var failure &MsRegexFailure) Regex!
 

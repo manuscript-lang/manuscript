@@ -6,6 +6,7 @@ import (
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
+	H2Session from "@std/internal/abi.ms",
 	count_of from "@std/internal/c/int.ms",
 	H2Head,
 	h2_consume,
@@ -16,7 +17,6 @@ import (
 	h2_want_write,
 	h2_window_available,
 	h2_write_data from "@std/internal/http/h2.ms",
-	H2Session from "@std/internal/http/h2_ffi.ms",
 	ServeConn,
 	ServeSlots,
 	conn_close,
