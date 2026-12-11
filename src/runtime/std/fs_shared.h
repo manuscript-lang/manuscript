@@ -16,7 +16,7 @@
 #include "base/ostext.h"
 #include "base/path.h"
 #include "base/strbuild.h"
-#include "abi/rows.h"
+#include "abi/abi.h"
 #include "base/string.h"
 #include "base/utf8.h"
 #include "runtime/core/isolate.h"
@@ -39,13 +39,6 @@ typedef struct MsFsTimestamp {
 typedef struct MsFsFilesystem {
   int64_t kind, block_size, blocks, blocks_free, blocks_available, files, files_free;
 } MsFsFilesystem;
-/* One watch event: the path text as a buffer Manuscript adopts, and the kind (0 change, 1 rename, 2 rescan). */
-typedef struct MsFsEvent {
-  uint8_t *path;
-  uint64_t path_len, path_cap;
-  int64_t kind;
-} MsFsEvent;
-
 enum {
   READ_CHUNK = 32 * 1024,
   READ_LARGEST = 1 << 20,

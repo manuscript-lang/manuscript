@@ -2,7 +2,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
 
-	RawBuf, msrt_bytes_adopt from "@std/internal/c/bytes.ms",
+	RawBuf from "@std/internal/abi.ms",
+	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	NgH2State, NgSession, NgSessionCallbacks from "@std/internal/http/h2_ffi.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",

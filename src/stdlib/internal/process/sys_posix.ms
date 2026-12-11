@@ -3,7 +3,7 @@
 import (
 	CErrno, CInt, CSize, CUInt, ConstPtr, Ptr, c_memory, list_ptr from "@std/c.ms",
 
-	msstd_uv_fail from "@std/internal/process/system.ms",
+	ms_host_fail from "@std/internal/process/system.ms",
 )
 
 // The process identity and group calls, straight from libc. An error code is the
@@ -50,7 +50,7 @@ export fn sys_set_identity(which Int, id UInt32) Void! {
 		setegid(id)
 	}
 	if done.value != 0 {
-		return msstd_uv_fail(-done.code.to_int(), "set identity", "")
+		return ms_host_fail(-done.code.to_int(), "set identity", "")
 	}
 }
 
@@ -58,12 +58,12 @@ export fn sys_set_identity(which Int, id UInt32) Void! {
 export fn sys_groups() List[UInt]! {
 	var out List[UInt] = []
 	total := getgroups(0, null)
-	if total.value < 0 { msstd_uv_fail(-total.code.to_int(), "getgroups", "")? }
+	if total.value < 0 { ms_host_fail(-total.code.to_int(), "getgroups", "")? }
 	if total.value == 0 { return ok(out) }
 
 	mem := c_memory[CUInt](total.value.to_int().to_uint64() or 0)?
 	got := getgroups(total.value, mem.pointer())
-	if got.value < 0 { msstd_uv_fail(-got.code.to_int(), "getgroups", "")? }
+	if got.value < 0 { ms_host_fail(-got.code.to_int(), "getgroups", "")? }
 	for i in 0..got.value.to_int() {
 		out.append(mem.get(i.to_uint64() or 0).to_uint64())
 	}
@@ -74,5 +74,5 @@ export fn sys_groups() List[UInt]! {
 export fn sys_set_groups(groups &List[UInt]) Void! {
 	var ids = groups.map(g => g.to_uint32() or 0)
 	done := setgroups(ids.length(), list_ptr(ids).as_const())
-	if done.value != 0 { return msstd_uv_fail(-done.code.to_int(), "setgroups", "") }
+	if done.value != 0 { return ms_host_fail(-done.code.to_int(), "setgroups", "") }
 }

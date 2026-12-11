@@ -4,7 +4,7 @@ import (
 	FileEvent, FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	RawBuf,
+	NativeDirEntry, NativeStat, RawBuf, RawWatchEvent from "@std/internal/abi.ms",
 	msrt_bytes_adopt,
 	msrt_bytes_buffer,
 	msrt_list_into_bytes from "@std/internal/c/bytes.ms",
@@ -18,16 +18,6 @@ export extern type NativeFile
 
 // The runtime handle behind a `RawWatcher`.
 export extern type NativeWatcher
-
-export type NativeStat {
-	size, mode, block_size, blocks, rdev, device, inode, links, uid, gid UInt
-	m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present Int
-}
-
-export type NativeDirEntry {
-	name Bytes
-	kind Int
-}
 
 export extern fn msstd_io_close(file NativeFile) Void!
 
@@ -112,13 +102,6 @@ export extern fn msstd_fs_file_op(file NativeFile, op, a, b Int) Int!
 export extern fn msstd_fs_file_set_times(
 	file NativeFile, accessed, modified Timestamp
 ) Void!
-
-// One watch event as C hands it over: the path bytes and the kind (0 change, 1 rename,
-// 2 rescan).
-type RawWatchEvent {
-	path_ptr, path_len, path_cap UInt
-	kind Int
-}
 
 extern fn ms_fs_watch_next(watcher NativeWatcher) RawWatchEvent?!
 

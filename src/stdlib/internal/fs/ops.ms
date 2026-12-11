@@ -2,14 +2,13 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CInt, CMemory, CSize, Ptr, c_memory, pointer_to from "@std/c.ms",
+	CInt, Ptr, c_memory from "@std/c.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	NativeDirEntry,
+	NativeDirEntry, NativeStat from "@std/internal/abi.ms",
 	NativeFile,
-	NativeStat,
 	file_pread,
 	fs_canonicalize,
 	fs_file_name,
@@ -31,17 +30,16 @@ import (
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
-	msstd_uv_is_err from "@std/internal/process/system.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
-extern fn uv_os_tmpdir(buf Ptr[UInt8], size Ptr[CSize]) CInt
-
-extern fn ms_path_from_os(text Ptr[UInt8], size CSize) Void
+// The temporary directory in `/` form, as the host spells it; empty when the host has
+// none.
+extern fn ms_host_tmp_dir() Bytes
 
 extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
-extern fn uv_hrtime() UInt64
+extern fn ms_host_hrtime() UInt
 
 export FS_OPS_MAX_DEPTH UInt := 4096
 FS_READ_CHUNK UInt := 65536
@@ -457,38 +455,6 @@ export fn fs_truncate(path &String, size UInt) Void! {
 	return error(wrap_fs_error(res.err(), path))
 }
 
-fn tmpdir_text(buf &CMemory[UInt8], sz CSize) String! {
-	ms_path_from_os(buf.pointer(), sz)
-	return ok(lossy_utf8(buf.to_bytes().slice(0, sz)?))
-}
-
-// Retries `uv_os_tmpdir` with the buffer size it asked for.
-fn tmpdir_grown(need UInt) String! {
-	var sz CSize = need
-	buf := c_memory[UInt8](need)?
-	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
-	if rc != 0 { return ok("") }
-
-	return tmpdir_text(buf, sz)
-}
-
-fn raw_tmpdir() String! {
-	var sz CSize = 1024
-	buf := c_memory[UInt8](1024)?
-	rc := uv_os_tmpdir(buf.pointer(), pointer_to(sz))
-
-	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
-		need := sz
-		if need == 0 { return ok("") }
-
-		return tmpdir_grown(need)
-	}
-
-	if rc != 0 { return ok("") }
-
-	return tmpdir_text(buf, sz)
-}
-
 fn random_u32() Int {
 	if buf := c_memory[UInt8](4) {
 		if RAND_bytes(buf.pointer(), 4) == 1 {
@@ -496,21 +462,21 @@ fn random_u32() Int {
 		}
 	}
 
-	mask UInt64 := 4294967295
-	return (uv_hrtime() & mask).to_int() or 0
+	mask UInt := 4294967295
+	return (ms_host_hrtime() & mask).to_int() or 0
 }
 
 export fn fs_temporary_root() String {
-	raw := raw_tmpdir().get_or("")
+	raw := ms_host_tmp_dir()
 	if raw.is_empty() { return "" }
-	if bytes_is_absolute(raw.view_bytes()) { return raw }
+	if bytes_is_absolute(raw) { return lossy_utf8(raw) }
 
 	cwd := msstd_process_working_directory()
 	if cwd_path := cwd {
-		return lossy_utf8(bytes_join(cwd_path.view_bytes(), raw.view_bytes()))
+		return lossy_utf8(bytes_join(cwd_path.view_bytes(), raw))
 	}
 
-	return raw
+	return lossy_utf8(raw)
 }
 
 fn valid_temp_prefix(prefix &String) Bool {

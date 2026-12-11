@@ -7,7 +7,7 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
-	NativeStat,
+	NativeStat from "@std/internal/abi.ms",
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw,
 	msstd_fs_wait_tick,
