@@ -40,7 +40,6 @@ import (
 	NativeHandle,
 	NativeNetwork,
 	msstd_net_connection_adopt,
-	msstd_net_connection_read,
 	msstd_net_connection_shutdown_write,
 	msstd_net_connection_write_bytes,
 	msstd_net_datagram_receive,
@@ -54,6 +53,7 @@ import (
 	msstd_net_network_close,
 	msstd_net_pending_release,
 	net_connection_peer_address,
+	net_connection_read,
 	net_handle_address from "@std/internal/net/net.ms",
 	net_bind_datagram,
 	net_connect,
@@ -78,7 +78,7 @@ type ConnectionSource {
 
 // Waits for the next chunk; null at the end of the stream.
 fn var ConnectionSource.next() Bytes?! {
-	return msstd_net_connection_read(self.native, null, null)
+	return net_connection_read(self.native, null, null)
 }
 
 // Closes the socket when the output end is already closed.

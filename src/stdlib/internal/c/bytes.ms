@@ -28,8 +28,9 @@ fn move CFileGuard.close() Void! {
 // ms: effect ffi
 export extern fn msrt_bytes_from_ptr(src ConstPtr[Void], len UInt) Bytes
 
-// A `count`-byte list with unspecified contents; `list_ptr` hands the buffer to a plain C function to fill in place,
-// and the caller truncates it to the bytes C wrote before anything reads it.
+// A `count`-byte list with unspecified contents; `list_ptr` hands the buffer to a plain
+// C function to fill in place, and the caller truncates it to the bytes C wrote before
+// anything reads it.
 // ms: effect ffi
 export extern fn msrt_bytes_buffer(count UInt) List[UInt8]
 

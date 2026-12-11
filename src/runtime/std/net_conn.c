@@ -275,17 +275,18 @@ static int64_t read_once(MsNetCore *c, uint8_t *buf, size_t len, bool *writes) {
   }
   return UV_EPROTO;
 }
-static int net_read(MsNetCore *c, size_t capacity, int64_t timeout_ns, MsBytes *out) {
+/* Reads at most `cap` bytes into `dst`; `*got` is the count. Returns 1 at the end of the stream. */
+static int net_read_into(MsNetCore *c, uint8_t *dst, size_t cap, int64_t timeout_ns, size_t *got) {
+  *got = 0;
   if (!ms_net_core_enter(c)) return MS_NET_CLOSED;
   const int64_t deadline = ms_sched_deadline_after(timeout_ns);
-  const size_t len = capacity < sizeof scratch ? capacity : sizeof scratch;
   for (;;) {
     if (atomic_load(&c->closed) || atomic_load(&c->broken)) return ms_net_core_leave(c, MS_NET_CLOSED);
     bool writes = false;
     const bool edge = will_try(c, false);
-    const int64_t n = read_once(c, scratch, len, &writes);
+    const int64_t n = read_once(c, dst, cap, &writes);
     if (n >= 0) {
-      append_bytes(out, scratch, (size_t)n);
+      *got = (size_t)n;
       return ms_net_core_leave(c, n == 0 ? 1 : 0);
     }
     if (!pending(n)) return ms_net_core_leave(c, (int)n);
@@ -293,6 +294,13 @@ static int net_read(MsNetCore *c, size_t capacity, int64_t timeout_ns, MsBytes *
     if (waited == MS_NET_ROUSED) return ms_net_core_leave(c, 0);
     if (waited != 0) return ms_net_core_leave(c, waited);
   }
+}
+/* The server's own buffer: read into the scratch, then append. */
+static int net_read(MsNetCore *c, size_t capacity, int64_t timeout_ns, MsBytes *out) {
+  size_t got = 0;
+  const int r = net_read_into(c, scratch, capacity < sizeof scratch ? capacity : sizeof scratch, timeout_ns, &got);
+  if (got > 0) append_bytes(out, scratch, got);
+  return r;
 }
 /* Reads on behalf of a task parked reading this socket, which then returns closed: the HTTP server moves an idle
  * connection with its first bytes to a less busy thread this way. */
@@ -325,14 +333,16 @@ void ms_net_core_rouse_reader(MsNetCore *c) {
     if (w->data) ms_task_wake_fd_remote(w->isolate, w->task, (int)c->sock);
   ms_spin_unlock(&c->lock);
 }
-uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to,
-                                  MsBytes *out, MsErr *err) {
+/* A plain C ABI read into the caller's buffer: Manuscript allocates `dst` and builds the `Bytes`. The status NONE is the
+ * end of the stream. */
+uint8_t ms_net_read_into(const MsObj *h, uint8_t has_to, int64_t to, uint8_t *dst, uint64_t cap, uint64_t *got,
+                         MsErr *err) {
   ms_err_set(err, ms_string_empty());
-  *out = (MsBytes){0};
-  if (has_max != 0 && max < 0) return MS_STATUS_INVALID_INPUT;
-  const size_t cap = has_max != 0 ? (size_t)max : READ_DEFAULT;
+  *got = 0;
   if (cap == 0) return MS_STATUS_OK;
-  const int r = net_read(ms_net_handle_core(h), cap, ms_net_timeout(has_to, to), out);
+  size_t n = 0;
+  const int r = net_read_into(ms_net_handle_core(h), dst, (size_t)cap, ms_net_timeout(has_to, to), &n);
+  *got = n;
   return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
 }
 uint8_t ms_net_connection_append(const MsObj *h, int64_t to, MsBytes *out, MsErr *err) {
