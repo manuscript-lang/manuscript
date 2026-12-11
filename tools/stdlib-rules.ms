@@ -498,7 +498,7 @@ fn compiler_bound(name, path &String) Bool {
 
 // Whether `path` may declare natives: the abi files, the C interop modules (`@std/c`,
 // the `c/` bindings and
-// `internal/c`) and the Windows-only system files.
+// `internal/c`).
 fn declares_natives(path &String) Bool {
 	if path == "src/stdlib/internal/abi.ms" or path == "src/stdlib/c.ms" { return true }
 	if path.starts_with("src/stdlib/internal/abi/") { return true }
@@ -506,7 +506,7 @@ fn declares_natives(path &String) Bool {
 		return true
 	}
 
-	return path.ends_with("sys_windows.ms")
+	return false
 }
 
 // Every native the standard library calls is declared in `internal/abi.ms` or
