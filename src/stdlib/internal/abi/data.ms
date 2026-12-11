@@ -8,7 +8,7 @@ import (
 	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
-	MsRegexFailure, RegexScratch from "@std/internal/abi.ms",
+	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
 	JsonLimits from "@std/internal/json/json.ms",
 )
 

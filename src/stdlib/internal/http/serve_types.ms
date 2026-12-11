@@ -5,7 +5,6 @@ import (
 	Ptr, bytes_ptr, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	H2Session from "@std/internal/abi.ms",
 	ms_serve_int_to_ptr,
 	ms_serve_realtime_seconds,
 	ms_serve_rt_conn_consume,
@@ -17,6 +16,7 @@ import (
 	ms_token_free,
 	ms_token_post,
 	msrt_serve_slot_swap from "@std/internal/abi/net.ms",
+	H2Session from "@std/internal/abi/types.ms",
 	count_of, to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",

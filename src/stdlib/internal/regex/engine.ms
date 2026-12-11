@@ -4,7 +4,6 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	MsRegexFailure, RegexScratch from "@std/internal/abi.ms",
 	ms_regex_compile,
 	ms_regex_copy_slots,
 	ms_regex_exec,
@@ -12,6 +11,7 @@ import (
 	ms_regex_offset,
 	ms_regex_scratch,
 	ms_regex_slots from "@std/internal/abi/data.ms",
+	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 

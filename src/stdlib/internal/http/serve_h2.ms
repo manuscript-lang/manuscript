@@ -6,7 +6,6 @@
 import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 
-	H2Session, MsH2Event from "@std/internal/abi.ms",
 	ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get,
@@ -21,6 +20,7 @@ import (
 	msrt_shield_enter,
 	msrt_shield_exit,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
+	H2Session, MsH2Event from "@std/internal/abi/types.ms",
 	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	h2_events,

@@ -9,7 +9,7 @@ import (
 	FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi.ms",
+	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi/types.ms",
 	NativeFile, NativeWatcher from "@std/internal/fs/fs.ms",
 )
 

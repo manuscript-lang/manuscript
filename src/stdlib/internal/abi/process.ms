@@ -9,7 +9,7 @@ import (
 	CommandOutput, ResourceUsage, Stdio, Subprocess from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
-	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi.ms",
+	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi/types.ms",
 	NativeSignals, NativeSubprocess from "@std/internal/process/process.ms",
 )
 

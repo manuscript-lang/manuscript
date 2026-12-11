@@ -8,7 +8,7 @@ import (
 	ms_os_env_bytes,
 	ms_os_read_file,
 	ms_os_readlink,
-	ms_os_wall_clock from "@std/internal/abi.ms",
+	ms_os_wall_clock from "@std/internal/abi/os.ms",
 )
 
 // Current UTC wall clock time.

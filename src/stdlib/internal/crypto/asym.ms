@@ -7,7 +7,6 @@ import (
 	Bytes from "@std/bytes.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
-	PK_ECDSA, PK_RSA_PKCS1, PK_RSA_PSS from "@std/internal/abi.ms",
 	ms_ec_generate,
 	ms_ecdh,
 	ms_ed25519_public,
@@ -19,6 +18,7 @@ import (
 	ms_rsa_decrypt,
 	ms_rsa_encrypt,
 	ms_rsa_generate from "@std/internal/abi/crypto.ms",
+	PK_ECDSA, PK_RSA_PKCS1, PK_RSA_PSS from "@std/internal/abi/types.ms",
 	alg_index, curve_index from "@std/internal/crypto/crypto.ms",
 )
 

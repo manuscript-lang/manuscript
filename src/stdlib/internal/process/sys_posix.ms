@@ -2,7 +2,7 @@
 
 import (
 	ms_os_groups, ms_os_identity, ms_os_set_groups, ms_os_set_identity
-) from "@std/internal/abi.ms"
+) from "@std/internal/abi/os.ms"
 
 // The process identity and group calls, through the `ms_os_*` natives.
 
