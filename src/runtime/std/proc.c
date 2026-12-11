@@ -607,39 +607,36 @@ int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
   }
   return res;
 }
-int64_t msrt_fd_read_step(int64_t fd, int64_t cap, uint8_t check_ready, MsBytes *out, MsErr *err) {
-  *out = (MsList){0};
+/* Plain C ABI descriptor steps: Manuscript owns the buffers. A read answers OK with `*got` bytes, OK with none when the
+ * descriptor is not ready, NONE at the end, or FAILED with text. */
+uint8_t ms_fd_read_into(int64_t fd, uint8_t check_ready, uint8_t *dst, uint64_t cap, uint64_t *got, MsErr *err) {
+  *got = 0;
   ms_err_set(err, ms_string_empty());
-  if (fd < 0) return 1;
-  if (check_ready != 0 && !ms_sys_fd_readable_now((int)fd)) return 2;
-  const size_t c = cap > 0 ? (size_t)cap : 65536;
-  uint8_t *blk = ms_alloc(c);
-  const int64_t r = xfer_sync((uv_file)fd, blk, c, false, -1);
+  if (fd < 0) return MS_STATUS_NONE;
+  if (check_ready != 0 && !ms_sys_fd_readable_now((int)fd)) return MS_STATUS_OK;
+  const int64_t r = xfer_sync((uv_file)fd, dst, (size_t)cap, false, -1);
   if (r > 0) {
-    const size_t n = (size_t)r;
-    if (n < c / 2) {
-      uint8_t *sm = ms_alloc(n);
-      __builtin_memcpy(sm, blk, n);
-      ms_free(blk);
-      blk = sm;
-    }
-    *out = (MsList){.ptr = blk, .len = n, .cap = n < c / 2 ? n : c};
-    return 0;
+    *got = (uint64_t)r;
+    return MS_STATUS_OK;
   }
-  ms_free(blk);
-  if (r == 0) return 1;
-  if (r == UV_EAGAIN) return 2;
+  if (r == 0) return MS_STATUS_NONE;
+  if (r == UV_EAGAIN) return MS_STATUS_OK;
   ms_err_set(err, fd_err_text("read", (int)r));
-  return 3;
+  return MS_STATUS_FAILED;
 }
-int64_t msrt_fd_write_step(int64_t fd, const MsList *data, int64_t start, MsErr *err) {
+/* Writes `src[start..len)`: OK with `*wrote` bytes, OK with none when the descriptor is full, or FAILED with text. */
+uint8_t ms_fd_write_from(int64_t fd, const uint8_t *src, uint64_t len, uint64_t start, uint64_t *wrote, MsErr *err) {
+  *wrote = 0;
   ms_err_set(err, ms_string_empty());
-  if (fd < 0 || start < 0 || (size_t)start >= data->len) return 0;
-  const int64_t r = xfer_sync((uv_file)fd, (uint8_t *)data->ptr + (size_t)start, data->len - (size_t)start, true, -1);
-  if (r > 0) return r;
-  if (r == UV_EAGAIN) return 0;
+  if (fd < 0 || start >= len) return MS_STATUS_OK;
+  const int64_t r = xfer_sync((uv_file)fd, (uint8_t *)(uintptr_t)src + start, (size_t)(len - start), true, -1);
+  if (r > 0) {
+    *wrote = (uint64_t)r;
+    return MS_STATUS_OK;
+  }
+  if (r == UV_EAGAIN) return MS_STATUS_OK;
   ms_err_set(err, fd_err_text("write", r < 0 ? (int)r : 0));
-  return -1;
+  return MS_STATUS_FAILED;
 }
 void msrt_fd_close(int64_t fd) { close_fd((int)fd); }
 uint8_t msrt_task_reads_whole(void) { return ms_task_reads_whole() ? 1 : 0; }

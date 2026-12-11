@@ -1,4 +1,9 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+	ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
+
+	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
+)
 
 // Runtime promise slots. Ids carry a generation: a stale
 // id never matches. Outcome codes of msrt_promise_wait: 0 ok, 1 the operation's own
@@ -149,13 +154,54 @@ export extern fn msrt_fd_wait(fd, events Int) Int
 
 export extern fn msrt_fd_prep(fd, flags Int, var file_left &UInt) Int
 
-export extern fn msrt_fd_read_step(
-	fd Int, cap UInt, check_ready Bool, var out &Bytes, var err &String
-) Int
+// A plain C ABI read into `dst`: `null` at the end, 0 when the descriptor is not ready,
+// else the byte count.
+extern fn ms_fd_read_into(fd Int, check_ready Bool, dst Ptr[UInt8], cap UInt) UInt?!
 
-export extern fn msrt_fd_write_step(
-	fd Int, hold data Bytes, start UInt, var err &String
-) Int
+// Writes `data` from `start`: the byte count, 0 when the descriptor is full.
+extern fn ms_fd_write_from(fd Int, src ConstPtr[UInt8], length, start UInt) UInt!
+
+// One read step: 0 and `out` set with a chunk, 1 at the end, 2 when not ready, 3 and
+// `err` set on failure.
+// ms: allow_effect ffi
+export fn fd_read_step(
+	fd Int, cap UInt, check_ready Bool, var out &Bytes, var err &String
+) Int {
+	room := if cap > 0 { cap } else { 65536 }
+	var buf = msrt_bytes_buffer(room)
+	result := ms_fd_read_into(fd, check_ready, list_ptr(buf), room)
+
+	if result.is_error() {
+		err = result.err().message.clone()
+		return 3
+	}
+
+	got := result.get()
+	if got == null { return 1 }
+	if got == 0 { return 2 }
+
+	buf.truncate(got)
+
+	whole := msrt_list_into_bytes(buf)
+
+	// A short read keeps no more memory than it uses.
+	out = if whole.length() < room / 2 { whole.clone() } else { whole }
+	return 0
+}
+
+// One write step: the byte count, 0 when the descriptor is full, -1 and `err` set on
+// failure.
+// ms: allow_effect ffi
+export fn fd_write_step(fd Int, data &Bytes, start UInt, var err &String) Int {
+	result := ms_fd_write_from(fd, bytes_ptr(data), data.length(), start)
+
+	if result.is_error() {
+		err = result.err().message.clone()
+		return -1
+	}
+
+	return result.get().to_int() or 0
+}
 
 export extern fn msrt_fd_close(fd Int) Void
 

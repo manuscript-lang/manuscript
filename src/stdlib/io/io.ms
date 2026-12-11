@@ -8,11 +8,11 @@ import (
 
 	resource_closed from "@std/internal/runtime/errors.ms",
 	msstd_io_redirect_null, msstd_io_stdout_status from "@std/internal/runtime/io.ms",
+	fd_read_step,
+	fd_write_step,
 	msrt_fd_close,
 	msrt_fd_prep,
-	msrt_fd_read_step,
 	msrt_fd_wait,
-	msrt_fd_write_step,
 	msrt_io_write_bytes_stderr,
 	msrt_io_write_bytes_stdout,
 	msrt_io_write_stderr,
@@ -247,7 +247,7 @@ fn var DescriptorSource.next() Bytes?! {
 		check_ready := not self.regular and not self.nonblock
 		var chunk = Bytes()
 		var err = ""
-		kind := msrt_fd_read_step(self.id, cap, check_ready, chunk, err)
+		kind := fd_read_step(self.id, cap, check_ready, chunk, err)
 
 		if kind == 0 {
 			self.file_left = remaining(self.file_left, chunk.length())
@@ -290,9 +290,7 @@ fn prepare_sink(var s &DescriptorSink) Void {
 fn drain_sink_now(var s &DescriptorSink) Bool {
 	while s.out_start < s.out.length() {
 		var step_err = ""
-		w := msrt_fd_write_step(
-			s.id, s.out.view(0, s.out.length()), s.out_start, step_err
-		)
+		w := fd_write_step(s.id, s.out.view(0, s.out.length()), s.out_start, step_err)
 		if w == 0 { return false }
 
 		if w < 0 {
