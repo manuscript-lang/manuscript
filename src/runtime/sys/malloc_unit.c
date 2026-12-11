@@ -48,7 +48,11 @@ static void names_reach_the_heap(void) {
   free(b);
   free(NULL);
   char *copy = strdup("hello");
+#ifdef _WIN32 /* the C runtime DLL makes this block itself: free must hand it back, not take it for ours */
+  CHECK(copy != NULL && !ms_heap_owns(copy) && copy[0] == 'h' && copy[4] == 'o' && copy[5] == 0);
+#else
   CHECK(copy != NULL && ms_heap_owns(copy) && copy[0] == 'h' && copy[4] == 'o' && copy[5] == 0);
+#endif
   free(copy);
 }
 
@@ -154,6 +158,9 @@ static void threads_free_each_others_blocks(void) {
     for (int s = 0; s < SLOTS; s++) free(atomic_exchange(&mailbox[t][s], NULL));
 }
 
+#ifdef _WIN32
+static void fork_while_threads_allocate(void) {} /* no fork on Windows */
+#else
 static void *busy(void *arg) {
   _Atomic int *stop = arg;
   while (!atomic_load(stop)) {
@@ -165,9 +172,6 @@ static void *busy(void *arg) {
 }
 
 /* A child forked while other threads allocate must still allocate (no heap lock held by a thread that is gone). */
-#ifdef _WIN32
-static void fork_while_threads_allocate(void) {} /* no fork on Windows */
-#else
 static void fork_while_threads_allocate(void) {
   _Atomic int stop = 0;
   pthread_t threads[4];
