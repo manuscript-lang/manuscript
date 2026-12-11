@@ -22,17 +22,16 @@ export fn invalid_filter_error(name, reason &String) Error {
 	)
 }
 
-export fn partial_depth_error(name &String, limit UInt) Error {
+export fn partial_depth_error(name String, limit UInt) Error {
 	return Error(
 		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
 		kind: "EOVERFLOW",
-		details: {"partial": name.clone()},
+		details: {"partial": name},
 	)
 }
 
-export fn unknown_partial_error(name &String) Error {
+export fn unknown_partial_error(name String) Error {
 	return Error(
-		f"template: unknown partial {name}", kind: "ENOENT",
-		details: {"partial": name.clone()}
+		f"template: unknown partial {name}", kind: "ENOENT", details: {"partial": name}
 	)
 }

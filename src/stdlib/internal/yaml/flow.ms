@@ -237,8 +237,8 @@ fn flow_begin[V Clonable, B Build[V]](
 
 // The error for a failed `<<` merge, pointed at the end of the merged value rather than
 // a later closing line when a plain value consumed trailing separation.
-fn merge_failure(flow &Flow, cause &Error) Error {
-	if cause.kind != "EBADMSG" { return cause.clone() }
+fn merge_failure(flow &Flow, cause Error) Error {
+	if cause.kind != "EBADMSG" { return cause }
 
 	reason := cause.details.get_or("reason", "")
 	return flow_invalid(flow, reason, cursor: flow.pos - blank_before(flow))

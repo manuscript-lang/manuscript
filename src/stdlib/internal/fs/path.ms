@@ -399,7 +399,7 @@ export fn bytes_join(first, second &Bytes) Bytes {
 	return bytes_clean(joined.build())
 }
 
-export fn fs_absolute_bytes(path &Bytes) Bytes {
+export fn fs_absolute_bytes(path Bytes) Bytes {
 	if bytes_is_absolute(path) { return bytes_clean(path) }
 
 	cwd := msstd_process_working_directory()
@@ -407,7 +407,7 @@ export fn fs_absolute_bytes(path &Bytes) Bytes {
 		return bytes_join(bytes_to_slashes(cwd_path.view_bytes().clone()), path)
 	}
 
-	return path.clone()
+	return path
 }
 
 export fn bytes_within_path(source, target &Bytes) Bool {

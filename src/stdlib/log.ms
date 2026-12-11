@@ -93,9 +93,9 @@ fn encode_fields[F Data](fields &F) String! {
 // The context of a child: the parent's object members with the child's added, or the
 // child's text alone when either side is not an object. This runs once per child, never
 // per record.
-fn merge_context(child &String, parent &String?) String! {
+fn merge_context(child String, parent &String?) String! {
 	base := parent.clone() or ""
-	if base == "" { return ok(child.clone()) }
+	if base == "" { return ok(child) }
 
 	left := parse(base)
 	right := parse(child)
@@ -105,7 +105,7 @@ fn merge_context(child &String, parent &String?) String! {
 
 	members := left.get().as_map()
 	added := right.get().as_map()
-	if (members == null) or (added == null) { return ok(child.clone()) }
+	if (members == null) or (added == null) { return ok(child) }
 
 	var merged = (members).clone()
 	for entry in added {

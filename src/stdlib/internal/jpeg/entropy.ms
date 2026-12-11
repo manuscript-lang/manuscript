@@ -78,7 +78,7 @@ fn jpeg_extend(value, size UInt) Int {
 
 // Builds the decoding table for `counts` codes of each length 1 through 16 and the
 // symbols `values`; oversubscribed counts return EBADMSG.
-export fn build_huffman(counts, values &List[UInt]) JpegHuffman! {
+export fn build_huffman(counts, values List[UInt]) JpegHuffman! {
 	var mincode = zero_words(HUFFMAN_LENGTHS + 1)
 	var maxcode List[UInt] = [NO_CODE].repeated(HUFFMAN_LENGTHS + 1)
 	var valptr = zero_words(HUFFMAN_LENGTHS + 1)
@@ -98,7 +98,7 @@ export fn build_huffman(counts, values &List[UInt]) JpegHuffman! {
 		code *= 2
 	}
 
-	return ok(JpegHuffman(true, mincode, maxcode, valptr, values.clone()))
+	return ok(JpegHuffman(true, mincode, maxcode, valptr, values))
 }
 
 // A table no DHT segment has defined.

@@ -107,7 +107,7 @@ fn override_words(overrides &String, number Int) String? {
 	return null
 }
 
-fn status_error_text(words &String, kind, said String) Error {
+fn status_error_text(words, kind, said String) Error {
 	if words == "-" {
 		if not said.is_empty() { return Error(said, kind: kind) }
 		return Error("failed", kind: kind)
@@ -116,7 +116,7 @@ fn status_error_text(words &String, kind, said String) Error {
 	if said.starts_with(f"{words}: ") { return Error(said, kind: kind) }
 	if not said.is_empty() { return Error(f"{words}: {said}", kind: kind) }
 
-	return Error(words.clone(), kind: kind)
+	return Error(words, kind: kind)
 }
 
 // Raises a programming fault with the supplied message and stops the current operation.

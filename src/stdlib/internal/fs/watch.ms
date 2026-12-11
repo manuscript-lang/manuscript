@@ -90,8 +90,8 @@ fn same_snap(a, b &SnapEntry) Bool {
 	)
 }
 
-fn push_event(var out &List[FileEvent], path &Bytes, kind &String) Void {
-	out.append(FileEvent(normalize(lossy_utf8(path)), kind.clone()))
+fn push_event(var out &List[FileEvent], path &Bytes, kind String) Void {
+	out.append(FileEvent(normalize(lossy_utf8(path)), kind))
 }
 
 fn snapshot_diff(before, now &List[SnapEntry]) List[FileEvent] {
