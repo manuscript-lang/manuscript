@@ -239,6 +239,8 @@ static MsBuiltin builtin_find(Origin origin, MsSpan text) {
 
 MsBuiltin ms_builtin_primitive(MsSpan name) { return builtin_find(ORIGIN_PRIMITIVE, name); }
 
+MsBuiltin ms_builtin_marker(MsSpan name) { return builtin_find(ORIGIN_MARKER, name); }
+
 MsBuiltin ms_builtin_from_id(MsSpan id) {
   MsSpan name = {0};
   return ms_span_starts_with_text(id, "@std/") && ms_span_slice(id, 5, id.len, &name) ? builtin_find(ORIGIN_STD, name) : MS_BUILTIN_NONE;

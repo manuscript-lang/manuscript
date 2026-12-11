@@ -73,6 +73,10 @@ extern type Void
 // The return type of computations that cannot return a value, such as panic.
 extern type Never
 
+// `Array[T, N]` holds exactly `N` values of `T` inline, with no heap allocation. An
+// expected `Array` type turns a list literal with exactly `N` elements into an array.
+extern type Array
+
 // Every value has this operation, including unconstrained type parameters.
 interface ValueOperations {
 	fn to_string() String

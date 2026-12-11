@@ -55,6 +55,8 @@ const char *ms_builtin_name(MsBuiltin builtin);
 
 /* The primitive spelled `name`, or MS_BUILTIN_NONE. */
 MsBuiltin ms_builtin_primitive(MsSpan name);
+/* The built-in type the checker builds itself (`Array`) that is named `name`, or MS_BUILTIN_NONE. */
+MsBuiltin ms_builtin_marker(MsSpan name);
 
 /* The standard type whose type id is `id` (`@std/List`), or MS_BUILTIN_NONE. */
 MsBuiltin ms_builtin_from_id(MsSpan id);

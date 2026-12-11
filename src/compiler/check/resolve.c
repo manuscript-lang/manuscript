@@ -455,7 +455,8 @@ MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
   if (resolver->module < resolver->program->user_modules) {
     ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){
         .module = resolver->module, .node = type->id, .ty = resolved, .offset = type->pos.offset,
-        .name = type->kind == MS_TYPE_NAMED ? type->name : MS_NAME_EMPTY, .alias = alias});
+        .name = type->kind == MS_TYPE_NAMED ? type->name : type->kind == MS_TYPE_ARRAY ? ms_names_intern(resolver->program->names, ms_span_of_text("Array")) : MS_NAME_EMPTY,
+        .alias = alias});
   }
   return resolved;
 }

@@ -1,6 +1,6 @@
 import (
 	hex_decode, hex_encode from "@std/data/encoding.ms",
-	PathOperations, PathParts, posix, windows from "@std/os/path.ms",
+	Path, PathParts, posix, windows from "@std/os/path.ms",
 	fail from "@std/test/test.ms",
 
 	files from "@oracle",
@@ -32,22 +32,16 @@ fn list_of(token &String) List[String] {
 fn parts_of(token &String) PathParts {
 	f := token.split(" ").map(item => text(item))
 	return PathParts(
-		root: f[0].clone(),
-		directory: f[1].clone(),
-		base: f[2].clone(),
-		extension: f[3].clone(),
-		name: f[4].clone(),
+		root: f[0].clone(), directory: f[1].clone(), base: f[2].clone(),
+		extension: f[3].clone(), name: f[4].clone()
 	)
 }
 
 fn parts_text(parts &PathParts) String {
 	return (
 		[
-			parts.root.clone(),
-			parts.directory.clone(),
-			parts.base.clone(),
-			parts.extension.clone(),
-			parts.name.clone(),
+			parts.root.clone(), parts.directory.clone(), parts.base.clone(),
+			parts.extension.clone(), parts.name.clone()
 		]
 		.map(item => hex(item))
 		.join(" ")
@@ -59,7 +53,7 @@ fn result(outcome &String!) String {
 	return "err InvalidInput"
 }
 
-fn answer(rules &PathOperations, f &List[String]) String {
+fn answer(rules &Path, f &List[String]) String {
 	op := f[0]
 	if op == "basename" { return hex(rules.basename(text(f[2]))) }
 	if op == "basename_without" {
@@ -68,9 +62,7 @@ fn answer(rules &PathOperations, f &List[String]) String {
 	if op == "dirname" { return hex(rules.dirname(text(f[2]))) }
 	if op == "extension" { return hex(rules.extension(text(f[2]))) }
 	if op == "is_absolute" {
-		return if rules.is_absolute(
-			text(f[2])
-		) { "1" } else { "0" }
+		return if rules.is_absolute(text(f[2])) { "1" } else { "0" }
 	}
 	if op == "normalize" { return hex(rules.normalize(text(f[2]))) }
 	if op == "namespaced" { return hex(rules.to_namespaced_path(text(f[2]))) }

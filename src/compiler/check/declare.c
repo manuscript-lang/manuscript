@@ -252,6 +252,13 @@ static bool prelude_case_name(MsSpan text) {
   return ms_span_is_text(text, "some") || ms_span_is_text(text, "null") || ms_span_is_text(text, "ok") || ms_span_is_text(text, "error");
 }
 
+/* The type a built-in declaration stands for: the primitive itself, or a bare row of the checker-built type of that name. */
+static MsTy declared_builtin(MsCheckProgram *program, MsName name, MsBuiltin primitive) {
+  if (primitive != MS_BUILTIN_NONE) return resolver_primitive(program, primitive);
+  const MsBuiltin marker = ms_builtin_marker(ms_names_span(program->names, name));
+  return marker == MS_BUILTIN_NONE ? MS_TY_NONE : ms_ty_intern(&program->types, &(MsTyDesc){.name = name, .id = name, .kind = MS_TY_TYPE, .builtin = marker});
+}
+
 static bool is_intrinsics_module(const MsCheckProgram *program, uint32_t module) {
   return ms_span_is_text(ms_names_span(program->names, program->modules.ptr[module].id), "@std/intrinsics.ms");
 }
@@ -281,11 +288,11 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
                        "enum case %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case", kase->name, kase->name);
     }
     const MsBuiltin primitive = ms_builtin_primitive(text);
-    if (primitive != MS_BUILTIN_NONE && !user && decl->kind == MS_D_TYPE && decl->u.type.external && is_intrinsics_module(program, module)) {
-      /* The standard library declares each primitive once, for its documentation and for editors to jump to. The name still
-       * resolves to the primitive type, never to a type of its own. */
+    if (!user && decl->kind == MS_D_TYPE && decl->u.type.external && is_intrinsics_module(program, module)) {
+      /* intrinsics.ms declares each built-in type (a primitive, or `Array`) once, for its documentation and for editors to
+       * jump to. The name still resolves to the built-in type, never to a type of its own. */
       MsSymbol sym = {.name = name, .id = ms_check_unique_id(program, "symbol"), .kind = MS_SYMBOL_TYPE, .native = MS_NATIVE_SOURCE,
-                      .module = module, .exported = false, .decl = decl, .ty = resolver_primitive(program, primitive)};
+                      .module = module, .exported = false, .decl = decl, .ty = declared_builtin(program, name, primitive)};
       ms_symbol_list_push(&program->symbols, sym);
       ms_scope_put(&program->modules.ptr[module].scope, name, (MsSymbolId)program->symbols.len - 1);
       continue;
