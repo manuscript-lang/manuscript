@@ -43,22 +43,24 @@ fn main() Void! {
 
 ## Take a URL apart
 
-Save as `link.ms`. `parse` accepts an absolute URL and returns an error for anything else. The query stays encoded in the `Url`; `parse_query` decodes it into key and value entries, and `encode_component` escapes a value you are about to put in a URL.
+Save as `link.ms`. `parse_url(text)?` turns text into a `Url` and fails for anything that is not an absolute URL. Its fields are the parts: `scheme`, `host`, `port`, `path`, `query` and `fragment`. `query_entries()` decodes the query, `with_query` swaps it, `resolve` joins a relative link and `format` writes the `Url` back to text.
 
-<!-- manuscript-example: {"mode":"run","stdout":"example.com 8443 /search top\nq=a b\npage=2\na%20b%26c\n"} -->
+<!-- manuscript-example: {"mode":"run","stdout":"example.com 8443 /search top\nq=a b\npage=2\nhttps://example.com:8443/search?q=x+y#top\nhttps://example.com:8443/next\na%20b%26c\n"} -->
 ```manuscript
-import encode_component, parse, parse_query from "@std/net/url.ms"
+import QueryEntry, encode_component, parse_url from "@std/net/url.ms"
 
 fn main() Void! {
-    link := parse("https://example.com:8443/search?q=a%20b&page=2#top")?
+    link := parse_url("https://example.com:8443/search?q=a%20b&page=2#top")?
     print(f"{link.host} {link.port or 443} {link.path} {link.fragment}")
-    for entry in parse_query((link.query or ""), null)? {
+    for entry in link.query_entries()? {
         print(f"{entry.key}={entry.value}")
     }
+    print(link.with_query([QueryEntry("q", "x y")]).format()?)
+    print(link.resolve("/next")?.format()?)
     print(encode_component("a b&c"))
 }
 ```
 
 - `port` is `null` when the URL names none, so `or` supplies the scheme's default.
-- `resolve(base, reference)` turns a relative link into an absolute one, and `format` writes a `Url` back to text.
+- `path` stays escaped and `fragment` is decoded; `decode_component` and `encode_component` convert one piece.
 - For the module API, run `ms search url`.

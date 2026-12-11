@@ -26,6 +26,13 @@ import (
 	resolve_reference from "@std/internal/url/parts.ms",
 )
 
+// `parse_url(text)?` turns text into a `Url`; `url.format()?` turns it back. The fields
+// are the accessors: `scheme`, `host`, `port`, `path`, `query` and `fragment`.
+// `url.query_entries()?` decodes the query and `url.with_query(entries)` replaces it.
+// `url.resolve(reference)?` joins a relative link. The language has no static methods and
+// only core may add methods to `String`, so the entry point is a function named for the
+// type, like `parse_ip`.
+//
 // URLs follow RFC 3986 as Go's `net/url` reads it, not the WHATWG URL Standard that
 // browsers implement: there is no IDNA, IPv4 canonicalization or default-port removal.
 // A parsed `Url` is an absolute hierarchical URL with a scheme. User information and
@@ -62,6 +69,22 @@ export type Url {
 	// True when the URL was written without `//`, as in `mailto:?subject=hi`; format
 	// then omits the empty authority, so the text round-trips.
 	omit_host Bool = false
+}
+
+// Decodes the query into entries in input order; a URL with no query has none. Fails
+// with EBADMSG on bad percent escapes and EOVERFLOW past `max_entries`.
+fn Url.query_entries(max_entries UInt? = null) List[QueryEntry]! {
+	query := self.query
+	if query == null { return ok(List[QueryEntry]()) }
+
+	return parse_query(query, max_entries)
+}
+
+// A copy of the URL whose query is `entries` encoded; no entries remove the query.
+fn Url.with_query(entries &List[QueryEntry]) Url {
+	var copy = self.clone()
+	copy.query = if entries.is_empty() { null } else { format_query(entries) }
+	return copy
 }
 
 // Writes the formatted URL as a JSON string; components `format` rejects fault.
@@ -455,8 +478,8 @@ export fn format_query(entries &List[QueryEntry]) String {
 	return out.build().decode_utf8() or ""
 }
 
-// Parses an absolute URL into its components.
-export fn parse(text &String) Url! {
+// Parses an absolute URL into its components: `parse_url("https://a.b/c?d=1")?`.
+export fn parse_url(text &String) Url! {
 	var parts = new_parts()
 	if (
 		not parse_parts(text.view_bytes(), parts) or parts.scheme.is_empty()
