@@ -35,6 +35,7 @@ X509_CHECK_FLAG_NEVER_CHECK_SUBJECT := 0x20
 
 extern type OpenSslGeneralName {
 	name_type CInt
+	// ms: allow MSL143 a GENERAL_NAME union: the type of the value is named by `name_type`
 	ptr Ptr[Void]?
 }
 

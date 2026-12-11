@@ -357,9 +357,7 @@ fn CMemory[T].to_bytes() Bytes {
 	p := self.raw
 	if p == null or self.len <= 0 { return Bytes() }
 
-	void_ptr Ptr[Void] := p
-	bytes Ptr[UInt8] := void_ptr
-	return msrt_bytes_from_ptr(bytes.as_const(), self.len * c_size[T]())
+	return msrt_bytes_from_ptr(p.as_const(), self.len * c_size[T]())
 }
 
 // Passes a mutable pointer to this buffer's elements to an `extern fn` call. Valid

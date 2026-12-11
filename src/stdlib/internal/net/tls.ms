@@ -51,7 +51,7 @@ extern fn SSL_get1_peer_certificate(s ConstPtr[Ssl]) Ptr[X509]?
 
 extern fn SSL_get_peer_cert_chain(s ConstPtr[Ssl]) ConstPtr[OpensslStack]?
 
-extern fn BIO_new_mem_buf(buf ConstPtr[Void]?, len CInt) Ptr[Bio]?
+extern fn BIO_new_mem_buf(buf ConstPtr[UInt8], len CInt) Ptr[Bio]?
 
 extern fn BIO_free(a Ptr[Bio]?) CInt
 

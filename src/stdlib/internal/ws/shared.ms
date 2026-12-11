@@ -36,13 +36,16 @@ export extern fn free(ptr Ptr[Void]?) Void
 // ms: allow MSL143 memcpy copies memory of any C type
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
-extern fn ms_http_mutex_new() Ptr[Void]?
+// A libuv mutex the websocket runtime owns.
+export extern type UvMutex
 
-extern fn ms_http_mutex_free(mutex Ptr[Void]) Void
+extern fn ms_http_mutex_new() Ptr[UvMutex]?
 
-export extern fn uv_mutex_lock(mutex Ptr[Void]) Void
+extern fn ms_http_mutex_free(mutex Ptr[UvMutex]) Void
 
-export extern fn uv_mutex_unlock(mutex Ptr[Void]) Void
+export extern fn uv_mutex_lock(mutex Ptr[UvMutex]) Void
+
+export extern fn uv_mutex_unlock(mutex Ptr[UvMutex]) Void
 
 extern fn msrt_shield_enter() Void
 
@@ -55,7 +58,7 @@ export extern type WsQueueNode {
 }
 
 export extern type WsShared {
-	lock Ptr[Void]?
+	lock Ptr[UvMutex]?
 	refs, handles Int
 	client Bool
 	closed, failed, reading, flushing Int
@@ -130,7 +133,7 @@ fn move FlushGuard.close() Void! {
 	uv_mutex_unlock(lock)
 }
 
-export fn lock_of(shared Ptr[WsShared]) Ptr[Void]? {
+export fn lock_of(shared Ptr[WsShared]) Ptr[UvMutex]? {
 	return shared.read().lock
 }
 

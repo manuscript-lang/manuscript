@@ -6,6 +6,7 @@
 // is.
 import (
 	CFn, Ptr from "@std/c.ms",
+	DlHandle from "@std/c/dl_types.ms",
 	sys_close, sys_open, sys_symbol from "@std/c/dl_impl.ms",
 )
 
@@ -13,7 +14,7 @@ import (
 // library, so a `CFn` taken from it must not be called after that.
 export type Library {
 	// The loader's handle for this library.
-	handle Ptr[Void]
+	handle Ptr[DlHandle]
 }
 
 // The function named `name` in this library, as a C function pointer of signature `F`.

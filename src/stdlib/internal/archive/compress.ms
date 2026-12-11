@@ -40,6 +40,15 @@ DEF_MEM_LEVEL := 8
 Z_DEFAULT_STRATEGY := 0
 WS_DEFLATE_LEVEL := 1
 
+// zlib's private `internal_state`, its allocator hooks and the user data they take: always null here.
+extern type ZState
+
+extern type ZAllocFn
+
+extern type ZFreeFn
+
+extern type ZUserData
+
 extern type ZStream {
 	next_in ConstPtr[UInt8]?
 	avail_in CUInt
@@ -48,10 +57,10 @@ extern type ZStream {
 	avail_out CUInt
 	total_out CULong
 	msg ConstPtr[CChar]?
-	state Ptr[Void]?
-	zalloc Ptr[Void]?
-	zfree Ptr[Void]?
-	opaque Ptr[Void]?
+	state Ptr[ZState]?
+	zalloc Ptr[ZAllocFn]?
+	zfree Ptr[ZFreeFn]?
+	opaque Ptr[ZUserData]?
 	data_type CInt
 	adler CULong
 	reserved CULong

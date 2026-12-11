@@ -47,7 +47,7 @@ CLOSE_NAMES List[String] := [
 	" (internal server error)", " (TLS handshake error)"
 ]
 
-extern fn RAND_bytes(buf Ptr[Void], num CInt) CInt
+extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
 
 export fn is_control_opcode(opcode Int) Bool {
 	return opcode == WS_OP_CLOSE or opcode == WS_OP_PING or opcode == WS_OP_PONG

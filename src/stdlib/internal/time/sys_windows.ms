@@ -22,7 +22,7 @@ extern fn GetEnvironmentVariableW(
 	name ConstPtr[UInt16], buf Ptr[UInt16], size UInt32
 ) CLastError[UInt32]
 
-extern fn GetDynamicTimeZoneInformation(out Ptr[Void]) UInt32
+extern fn GetDynamicTimeZoneInformation(out Ptr[UInt8]) UInt32
 
 fn floor_div(a, b Int) Int {
 	q := a / b

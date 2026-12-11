@@ -32,9 +32,11 @@ export type MetricsSnapshot {
 
 extern fn msstd_sys_platform_bits() Int
 
-extern fn uv_cpu_info(infos Ptr[Ptr[Void]?], count Ptr[CInt]) CInt
+extern type UvCpuInfo
 
-extern fn uv_free_cpu_info(infos Ptr[Void], count CInt) Void
+extern fn uv_cpu_info(infos Ptr[Ptr[UvCpuInfo]?], count Ptr[CInt]) CInt
+
+extern fn uv_free_cpu_info(infos Ptr[UvCpuInfo], count CInt) Void
 
 extern fn uv_os_uname(buf Ptr[UInt8]) CInt
 
@@ -159,7 +161,7 @@ export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 
 // The number of logical processors libuv lists, or 1 when it cannot list them.
 fn cpu_count() UInt {
-	var infos Ptr[Void]? = null
+	var infos Ptr[UvCpuInfo]? = null
 	var count CInt = 0
 	if uv_cpu_info(pointer_to(infos), pointer_to(count)) < 0 { return 1 }
 
