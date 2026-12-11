@@ -4,7 +4,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdatomic.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +18,7 @@
 
 #include "base/heap_os.h"
 #include "runtime/sys/malloc.h"
+#include "runtime/sys/sys.h"
 
 static _Atomic int failures;
 
@@ -116,7 +116,7 @@ enum { THREADS = 8, ROUNDS = 40000, SLOTS = 64 };
 static _Atomic(uint8_t *) mailbox[THREADS][SLOTS];
 
 /* Each thread allocates, fills and posts blocks, takes blocks other threads posted, verifies and frees them. */
-static void *hammer(void *arg) {
+static void hammer(void *arg) {
   const unsigned me = (unsigned)(uintptr_t)arg;
   unsigned seed = me * 2654435761u + 1;
   for (int round = 0; round < ROUNDS; round++) {
@@ -140,13 +140,16 @@ static void *hammer(void *arg) {
       free(mine);
     }
   }
-  return NULL;
 }
 
 static void threads_free_each_others_blocks(void) {
-  pthread_t threads[THREADS];
-  for (uintptr_t i = 0; i < THREADS; i++) CHECK(pthread_create(&threads[i], NULL, hammer, (void *)i) == 0);
-  for (int i = 0; i < THREADS; i++) pthread_join(threads[i], NULL);
+  MsSysThread *threads[THREADS];
+  for (uintptr_t i = 0; i < THREADS; i++) {
+    threads[i] = ms_sys_thread_spawn(0, hammer, (void *)i);
+    CHECK(threads[i] != NULL);
+  }
+  for (int i = 0; i < THREADS; i++)
+    if (threads[i] != NULL) ms_sys_thread_join(threads[i]);
   for (int t = 0; t < THREADS; t++)
     for (int s = 0; s < SLOTS; s++) free(atomic_exchange(&mailbox[t][s], NULL));
 }
@@ -154,21 +157,23 @@ static void threads_free_each_others_blocks(void) {
 #ifdef _WIN32
 static void fork_while_threads_allocate(void) {} /* no fork on Windows */
 #else
-static void *busy(void *arg) {
+static void busy(void *arg) {
   _Atomic int *stop = arg;
   while (!atomic_load(stop)) {
     void *a = malloc(100), *b = malloc(200000);
     free(a);
     free(b);
   }
-  return NULL;
 }
 
 /* A child forked while other threads allocate must still allocate (no heap lock held by a thread that is gone). */
 static void fork_while_threads_allocate(void) {
   _Atomic int stop = 0;
-  pthread_t threads[4];
-  for (int i = 0; i < 4; i++) CHECK(pthread_create(&threads[i], NULL, busy, &stop) == 0);
+  MsSysThread *threads[4];
+  for (int i = 0; i < 4; i++) {
+    threads[i] = ms_sys_thread_spawn(0, busy, &stop);
+    CHECK(threads[i] != NULL);
+  }
   for (int round = 0; round < 60; round++) {
     const pid_t child = fork();
     if (child == 0) {
@@ -181,7 +186,8 @@ static void fork_while_threads_allocate(void) {
     CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
   }
   atomic_store(&stop, 1);
-  for (int i = 0; i < 4; i++) pthread_join(threads[i], NULL);
+  for (int i = 0; i < 4; i++)
+    if (threads[i] != NULL) ms_sys_thread_join(threads[i]);
 }
 #endif
 

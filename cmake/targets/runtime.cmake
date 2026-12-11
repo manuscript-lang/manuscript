@@ -136,7 +136,7 @@ ms_executable(http_psl_unit runtime/std SOURCES http_psl_unit.c LINK curl psl_st
 add_test(NAME std_psl COMMAND http_psl_unit)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32)
-  ms_executable(malloc_unit runtime/sys SOURCES malloc_unit.c LINK ms_malloc ms_base)
+  ms_executable(malloc_unit runtime/sys SOURCES malloc_unit.c LINK ms_malloc ms_sys ms_base)
   add_test(NAME runtime_malloc COMMAND malloc_unit)
 endif()
 
