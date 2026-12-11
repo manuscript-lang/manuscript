@@ -95,11 +95,6 @@ export fn native_sigs_http() List[NativeSig] {
 			false, false, "", ""
 		),
 		NativeSig(
-			"msstd_io_read",
-			[NS_OUT_SCALAR, NS_HAS_RAW, NS_VALUE, NS_VEC_MUT, NS_ERR_SLOT], true, "",
-			"I/O", "", false, false, false, "", ""
-		),
-		NativeSig(
 			"msstd_io_redirect_null", [NS_VALUE, NS_ERR_SLOT], true, "", "I/O", "",
 			false, false, false, "", ""
 		),

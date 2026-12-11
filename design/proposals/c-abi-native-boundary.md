@@ -50,7 +50,7 @@ fn net_handle_address(handle &NativeHandle) String {
 
 1. Text and bytes getters whose value C already holds (this PR): net address, peer address, resolver, ip and cidr bytes, fs file name, serve address.
 2. `T!` natives: C returns a status code (`UInt8`) and, on failure, copies the error text into a buffer; Manuscript builds the `Error` from the status. Needs one shared `error_from_c` helper; the status-to-error mapping already lives in `internal/runtime/errors.ms`.
-3. Bytes results (`read`, `pread`, `read_file`): C writes into a caller buffer, Manuscript wraps it with `CMemory.to_bytes`. The hot paths (`msstd_net_connection_read`, `msstd_io_read`) are measured against main before moving.
+3. Bytes results (`read`, `pread`, `read_file`): C writes into a buffer Manuscript allocates (`msrt_bytes_buffer`), Manuscript takes it as `Bytes` without a copy (`msrt_list_into_bytes`). The hot paths (`msstd_net_connection_read`, `msstd_io_read`) are measured against main before moving.
 4. Handle results: C returns a `Ptr[Void]`; Manuscript wraps it in a record that closes it. This needs the drop of `NativeHandle` expressed in Manuscript, so it waits for slice 2.
 
 ## Alternatives considered

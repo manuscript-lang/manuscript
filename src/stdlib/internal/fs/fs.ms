@@ -8,6 +8,7 @@ import (
 
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	bytes_from_c from "@std/internal/c/text.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 // The runtime handle behind a `FileHandle`.
@@ -58,6 +59,8 @@ export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
 // Reads `size` bytes at `offset` (or at the stream position when not `positioned`).
 // ms: allow_effect ffi
 export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes! {
+	if size.to_int() == null { return error(invalid_input()) }
+
 	var buf = msrt_bytes_buffer(size)
 	got := ms_io_read_into(
 		file, offset.to_int() or -1, positioned, false, false, list_ptr(buf), size
