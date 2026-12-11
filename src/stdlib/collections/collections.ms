@@ -1,11 +1,21 @@
 import panic from "@std/core.ms"
 
-/*
-An ordered mutable collection with indexing, iteration and transformations.
-Start with a literal such as `["docs", "release"]`; use `var` when you want to append, remove or replace items.
-A list has one owner; `clone()` makes a deep copy, and `xs[i]` and accessors such as `first` borrow elements.
-`List[T]()` creates an empty list. `List[T](reserve: n)` also preallocates room for `n` items without changing the length; a negative `n` reserves nothing.
-*/
+// An ordered mutable collection with indexing, iteration and transformations. Start
+// with a literal such as `["docs", "release"]`; use `var` when you want to append,
+// remove or replace items. A list has one owner; `clone()` makes a deep copy, and
+// `xs[i]` and accessors such as `first` borrow elements.
+// `List[T]()` creates an empty list. `List[T](reserve: n)` also preallocates room for `n` items without changing the length; a negative `n` reserves nothing.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// var names = ["docs", "release"]
+// names.append("build")
+// print(names.length())   // 3
+// print(names[0])         // docs
+// for name in names {
+//     print(name)
+// }
+// ```
 export type List[T] {
 	// Constructor-only capacity hint in items: room for this many elements is allocated
 	// up front. The list starts empty. `null` or a negative value reserves nothing.
