@@ -2,6 +2,7 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.process.run
+// ms: allow_effect std.system.read
 
 // Ownership count gate (`make count-check`): runs the programs of
 // tests/checks/ownership-counts in Debug and Release against the counting runtime
@@ -16,6 +17,7 @@
 // runs the programs (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/count-check.ms [-- files]
 import (
+	Promise, promise from "@std/concurrency/promise.ms",
 	stdout from "@std/io/io.ms",
 	arguments,
 	change_directory,
@@ -23,6 +25,7 @@ import (
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
 	CommandOutput, run from "@std/os/process.ms",
+	system_info from "@std/os/system.ms",
 
 	tool_ms, use_stats_runtime from "./lib.ms",
 )
@@ -146,6 +149,65 @@ fn check_build(var tally &Tally, case &Case, build &String) Void {
 	check_output(tally, case, build, ran.get())
 }
 
+// Runs `cases[at]` in build `builds[at]`, in order; returns how many expectations it
+// checked and how many failed.
+fn run_cases(cases &List[Case], builds &List[String]) List[Int] {
+	var tally = Tally(checked: 0, failures: 0)
+	for at in 0..cases.length() {
+		check_build(tally, cases[at], builds[at])
+	}
+	return [tally.checked, tally.failures]
+}
+
+// Runs every fixture in both builds on as many workers as there are processors; the
+// totals.
+fn run_all(root &String, files &List[String], ms &String) Tally {
+	// The fixtures are independent programs, so as many run at once as there are
+	// logical processors (at most 8): one worker takes every `jobs`th case. A promise
+	// reads its captures until it is dropped, so each worker's cases outlive the loop
+	// that starts it.
+	var jobs = system_info().cpu_count
+	if jobs > 8 { jobs = 8 }
+	if jobs < 1 { jobs = 1 }
+
+	var cases = List[Case]()
+	var builds = List[String]()
+
+	for f in files {
+		source := read_file(f"{root}/{f}").wait().get().decode_utf8() or ""
+
+		for build in ["debug", "release"] {
+			cases.append(Case(
+				ms: ms.clone(), path: f"{root}/{f}", f: f.clone(),
+				source: source.clone()
+			))
+			builds.append(build.clone())
+		}
+	}
+
+	var workers = List[Promise[List[Int]]]()
+
+	for worker in 0..jobs {
+		mine := (0..cases.length()).filter(at => at % jobs == worker).map(
+			at => cases[at].clone()
+		)
+		kinds := (0..cases.length()).filter(at => at % jobs == worker).map(
+			at => builds[at].clone()
+		)
+		workers.append(promise(() => ok(run_cases(mine, kinds))))
+	}
+
+	var tally = Tally(checked: 0, failures: 0)
+
+	for worker in workers {
+		counted := worker.wait().get_or([0, 1])
+		tally.checked += counted[0]
+		tally.failures += counted[1]
+	}
+
+	return tally
+}
+
 fn main() Int {
 	code := use_stats_runtime()
 	if code != 0 { return code }
@@ -162,22 +224,7 @@ fn main() Int {
 	scratch := temporary("ms-counts-").get()
 	void change_directory(scratch.path()).get()
 
-	var tally = Tally(checked: 0, failures: 0)
-
-	for f in files {
-		source := read_file(f"{root}/{f}").wait().get().decode_utf8() or ""
-		for build in ["debug", "release"] {
-			check_build(
-				tally,
-				Case(
-					ms: ms.clone(), path: f"{root}/{f}", f: f.clone(),
-					source: source.clone()
-				),
-				build,
-			)
-		}
-	}
-
+	tally := run_all(root, files, ms)
 	void change_directory(root).get()
 	print(f"checked {tally.checked} expectations, {tally.failures} failing")
 

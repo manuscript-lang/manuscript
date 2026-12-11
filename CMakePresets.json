@@ -54,7 +54,7 @@
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true } },
+    { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
     { "name": "stats", "configurePreset": "stats", "output": { "outputOnFailure": true } },
     { "name": "sanitize", "configurePreset": "sanitize", "output": { "outputOnFailure": true } }

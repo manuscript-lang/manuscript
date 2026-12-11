@@ -491,6 +491,7 @@ static bool bucket_store(MsCache *cache, MsSpan dir, MsSpan key, const char *ext
     ms_path_remove(ms_strbuild_span(&tmp_path));
     cache->writable = false;
   }
+  if (ok) (void)__atomic_fetch_add(&cache->stored_bytes, (uint64_t)bytes.len, __ATOMIC_RELAXED);
   if (ok && path_out != NULL) ms_strbuild_append(path_out, ms_strbuild_span(&final_path));
   ms_strbuild_free(&tmp_path);
   ms_strbuild_free(&final_path);
@@ -752,9 +753,74 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, MsSpan ext2, int
   ms_dir_entries_free(&shards);
 }
 
-void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_count) {
+/* The size ledger of the generation: `<gen_dir>/size` holds the bytes the generation held at its last full measure plus
+ * what handles stored since, and `<gen_dir>/size.lock` serializes updates to it. Entries only ever arrive through
+ * stores, so while the ledger is below the limit the generation is too, and the measure (a stat of every entry, which
+ * made each build pay for the whole cache) can wait. Takes the lock and returns the ledger; false when it cannot. */
+static bool ledger_open(const MsCache *cache, MsStrBuild *file, int *lock_fd, uint64_t *bytes, bool *known) {
+  MsStrBuild lock = ms_strbuild_new();
+  ms_path_append_joined(file, ms_string_span(&cache->gen_dir), ms_span_of_text("size"));
+  ms_path_append_joined(&lock, ms_string_span(&cache->gen_dir), ms_span_of_text("size.lock"));
+  const bool taken = ms_file_try_lock(ms_strbuild_span(&lock), true, lock_fd);
+  ms_strbuild_free(&lock);
+  if (!taken) return false;
+  MsBytes text = {0};
+  *bytes = 0;
+  *known = ms_file_read(ms_strbuild_span(file), &text) && text.len > 0;
+  for (size_t i = 0; *known && i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    if (c < '0' || c > '9')
+      *known = false;
+    else
+      *bytes = *bytes * 10 + (uint64_t)(c - '0');
+  }
+  ms_bytes_free(&text);
+  return true;
+}
+
+static void ledger_write(MsSpan file, uint64_t bytes) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_printf(&text, "%llu", (unsigned long long)bytes);
+  (void)ms_file_write(file, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+}
+
+/* Adds what this handle stored to the ledger and says whether the generation may now be over its limit: true when the
+ * ledger is missing, unreadable or busy (the measure then settles it), or above `max_bytes`. */
+static bool ledger_may_exceed(MsCache *cache) {
+  MsStrBuild file = ms_strbuild_new();
+  int fd = -1;
+  uint64_t bytes = 0;
+  bool known = false;
+  bool over = true;
+  if (ledger_open(cache, &file, &fd, &bytes, &known) && known) {
+    bytes += __atomic_exchange_n(&cache->stored_bytes, 0, __ATOMIC_RELAXED);
+    over = bytes > cache->max_bytes;
+    ledger_write(ms_strbuild_span(&file), bytes);
+  }
+  if (fd >= 0) (void)ms_file_close_fd(fd);
+  ms_strbuild_free(&file);
+  return over;
+}
+
+/* Records `total`, the measured size of the generation, in the ledger when no one else is updating it. */
+static void ledger_reset(MsCache *cache, uint64_t total) {
+  MsStrBuild file = ms_strbuild_new();
+  int fd = -1;
+  uint64_t bytes = 0;
+  bool known = false;
+  if (ledger_open(cache, &file, &fd, &bytes, &known)) {
+    (void)__atomic_exchange_n(&cache->stored_bytes, 0, __ATOMIC_RELAXED);
+    ledger_write(ms_strbuild_span(&file), total);
+  }
+  if (fd >= 0) (void)ms_file_close_fd(fd);
+  ms_strbuild_free(&file);
+}
+
+void ms_cache_prune(MsCache *cache, const MsSpan *keep_keys, size_t keep_count) {
   if (cache->mode == MS_CACHE_OFF || !cache->writable || cache->max_bytes == 0) return;
   prune_generations(cache);
+  if (!ledger_may_exceed(cache)) return;
   int64_t now_ns = 0;
   uv_timespec64_t now;
   if (uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0)
@@ -781,6 +847,7 @@ void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_c
     }
     ms_free(kept.table);
   }
+  ledger_reset(cache, total);
   for (size_t i = 0; i < count; i++) {
     ms_string_release(&items[i].path);
     ms_string_release(&items[i].key);
