@@ -67,6 +67,15 @@ h2_write_data(sess, stream, bytes)                  // moves the Bytes into the 
 - Return the output as `Bytes`: simpler API, one extra copy per batch (rejected; zero copy is the owner goal).
 - Do nothing: it works, but the Manuscript callbacks run on nghttp2's calling thread, and the steal path races the session today; the C object fixes both.
 
-## Unresolved questions
+## Request body borrow
 
-- Request-body zero copy needs a borrowing read (`Bytes` view valid until consumed) in the public `Request` body API. Without it, one copy per request chunk into an owned `Bytes` remains, the same as today. That is a user-visible API change, so it waits for the owner; the response path and everything internal are zero copy either way.
+Owner approved (2026-12-11): `req.body` returns `&Bytes`. Built as `exchange.body(limit) &Bytes!` on `HttpExchange`: it reads the whole body once, keeps it in the exchange, and returns it borrowed. A second call returns the same bytes. `read` and `read_body` stay for streaming and for owned bytes. A one-chunk body is not copied; each chunk is still copied once from nghttp2's reused buffer into owned `Bytes` in C.
+
+```
+fn handler(var exchange &HttpExchange) Void! {
+	body := exchange.body(null)?
+	return reply(exchange, text(200, f"{body.length()}"))
+}
+```
+
+Two compiler faults surfaced and were fixed at the root, each with a regression test: a concrete place passed to a `var` interface parameter passed its own address and crashed; it is now a checked error, since an interface holds a copy (`concrete-place-to-var-interface-is-rejected`), and `ok(self.data)` in a `&T!` method moved the field out (`borrowed-result-case-keeps-its-owner`).

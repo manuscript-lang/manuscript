@@ -38,6 +38,7 @@ typedef struct Uses {
   MsBindIdList arms;
   uint32_t assigned;
   MsBindIdList vars; /* the callable's `var` bindings: its `var` parameters, a `var` receiver and `var` locals */
+  bool ref_payload; /* the callable's written result is `&T!`: a case built around a place views it */
   bool ref_result; /* the callable's written result is `&T`: a returned place is a part of a held argument and moves nothing */
 } Uses;
 
@@ -188,6 +189,20 @@ static bool arms_view_borrowed_params(const Uses *pass, const MsExpr *expr) {
   return yields;
 }
 
+/* The written place of a call argument that a `var` interface parameter would hold a copy of, or NULL. */
+static const MsExpr *var_interface_arg(const Uses *pass, const MsCall *fact, const MsExpr *call, uint32_t at) {
+  if (fact == NULL || (fact->args[at].flags & MS_PARAM_VAR) == 0) return NULL;
+  const MsExpr *value = ms_own_call_arg_expr(call, &fact->args[at], &(bool){false});
+  if (value == NULL || (value->kind != MS_E_NAME && value->kind != MS_E_MEMBER)) return NULL;
+  return ms_facts_conversion_of(pass->facts, value->id, MS_CONV_INTERFACE_VIEW) != NULL ? value : NULL;
+}
+
+static bool var_interface_place(const Uses *pass, const MsExpr *call) {
+  const MsCall *fact = ms_facts_call(pass->facts, call->id);
+  for (uint32_t at = 0; fact != NULL && at < fact->arg_count; at++) if (var_interface_arg(pass, fact, call, at) != NULL) return true;
+  return false;
+}
+
 static void visit_call(Uses *pass, const MsExpr *call) {
   const MsExpr *callee = call->u.call.callee;
   if (call->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
@@ -211,9 +226,16 @@ static void visit_call(Uses *pass, const MsExpr *call) {
     const MsExpr *value = call->u.call.args.ptr[i].value;
     uint32_t arg_idx = 0;
     const MsCallArg *arg = fact == NULL ? NULL : ms_own_call_arg_for(fact, value, &arg_idx);
+    if (pass->report && arg != NULL && var_interface_arg(pass, fact, call, arg_idx) != NULL) {
+      ms_own_reportf(pass->program, pass->module, value->pos, MS_CHECK_TYPE,
+                     "an interface holds a copy of a concrete value, so a `var` interface parameter cannot change this place; "
+                     "pass a value that already has the interface type, or take the parameter without `var`");
+    }
     if (constructor && stored_param(pass, value)) set_use(pass, value->id, MS_USE_MOVE);
     if (arg != NULL && ms_own_look_field(pass->program, fact, arg_idx)) continue;
-    if (constructor || (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0)) {
+    /* `ok(self.data)` in a `&T!` function builds the result around a part of a held argument: it moves nothing, as a returned place does. */
+    const bool part = (pass->ref_result || pass->ref_payload) && fact != NULL && fact->callee.kind == MS_REF_CASE && (value->kind == MS_E_NAME || value->kind == MS_E_MEMBER);
+    if (!part && (constructor || (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0))) {
       mark_move(pass, value);
     }
   }
@@ -581,6 +603,7 @@ static void note_reportable(void *ctx, const MsExpr *expr) {
     pass->dirty = true;
   }
   const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
+  if (callee != NULL && var_interface_place(pass, expr)) pass->dirty = true;
   if (callee != NULL && expr->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
       ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone") &&
       ms_own_look_record(pass->program, ms_facts_type(pass->facts, callee->u.member.left->id)) &&
@@ -606,6 +629,8 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
   pass->params = c->params;
   pass->body = c->body;
   pass->ref_result = c->func != NULL && c->func->result != NULL && c->func->result->is_ref;
+  pass->ref_payload = c->func != NULL && c->func->result != NULL && c->func->result->kind == MS_TYPE_NAMED && c->func->result->args.len == 1 &&
+                      c->func->result->args.ptr[0]->is_ref;
   pass->vars.len = 0;
   if (c->method != NULL && c->method->mutating) ms_bind_id_list_push(&pass->vars, c->node);
   for (uint32_t i = 0; i < c->params.len; i++) if (c->params.ptr[i]->is_mutable) ms_bind_id_list_push(&pass->vars, c->params.ptr[i]->id);

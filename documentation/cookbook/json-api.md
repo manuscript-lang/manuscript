@@ -21,7 +21,6 @@ import (
     HttpResponse,
     headers,
     json,
-    read_body,
     reply,
     text from "@std/net/http.ms",
     RouteParams, Router from "@std/net/router.ms",
@@ -46,7 +45,7 @@ fn greet(var exchange &HttpExchange, params &RouteParams) Void! {
 }
 
 fn sum(var exchange &HttpExchange, params &RouteParams) Void! {
-    body := read_body(exchange)?
+    body := exchange.body(null)?
     numbers := parse[Numbers](
         ok_or(body.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?
     )

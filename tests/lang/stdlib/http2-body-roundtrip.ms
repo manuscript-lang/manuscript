@@ -17,7 +17,10 @@ import (
 )
 
 fn handler(var exchange &HttpExchange) Void! {
-	body := read_body(exchange)?
+	body := exchange.body(null)?
+	again := exchange.body(null)?
+	if again.length() != body.length() { return error(Error("body changed")) }
+
 	return reply(exchange, text(200, f"{body.length()}:{"x".repeat(300000)}"))
 }
 

@@ -618,8 +618,8 @@ export fn restrict(
 }
 
 // Starts an HTTP server on `address` whose handler receives each request as an
-// exchange: read the body and write the response incrementally, or use `read_body`,
-// `reply`, and `buffered` from `@std/net/http.ms` for whole messages. Limits, timeouts,
+// exchange: read the body and write the response incrementally, or use `body` on the exchange and
+// `reply` and `buffered` from `@std/net/http.ms` for whole messages. Limits, timeouts,
 // and TLS come from `options`. A request beyond `max_requests` concurrent requests is
 // answered with 503, an oversized header block with 431, and a handler fault with 500.
 // An address that cannot be bound returns EIO, and invalid options return EINVAL. Close

@@ -10,7 +10,8 @@ import (
 	HttpMethod,
 	HttpRequest,
 	HttpResponse,
-	headers from "@std/net/http.ms",
+	headers,
+	read_body from "@std/net/http.ms",
 	WebSocket from "@std/net/websocket.ms",
 
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
@@ -68,6 +69,23 @@ export type TestState {
 type TestExchange {
 	request HttpRequest
 	state Int
+	held Bytes
+	has_held Bool
+}
+
+fn var hold TestExchange.body(limit UInt?) &Bytes! {
+	if not self.has_held {
+		self.held = read_body(
+			TestExchange(
+				request: self.request.clone(), state: self.state, held: Bytes(),
+				has_held: false
+			),
+			limit,
+		)?
+		self.has_held = true
+	}
+
+	return ok(self.held)
 }
 
 fn var TestExchange.close() Void {
@@ -273,6 +291,10 @@ fn var Tap.read(max_bytes UInt?) Bytes?! {
 	return self.inner.read(max_bytes)
 }
 
+fn var hold Tap.body(limit UInt?) &Bytes! {
+	return self.inner.body(limit)
+}
+
 fn var Tap.send_headers(status Int, headers &HttpHeaders) Void! {
 	self.inner.send_headers(status, with_extra(headers, self.extra))?
 	counted(status, 0, self.state)
@@ -304,7 +326,7 @@ export fn new_tap(
 
 // An in-process exchange for `request` whose responses collect in the slot `state`.
 export fn test_exchange(request HttpRequest, state Int) HttpExchange {
-	return TestExchange(request: request, state: state)
+	return TestExchange(request: request, state: state, held: Bytes(), has_held: false)
 }
 
 fn counted(status Int, bytes UInt, slot Int?) Void {
