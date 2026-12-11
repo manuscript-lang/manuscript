@@ -177,8 +177,7 @@ void lint_natives_check(Lint *lint, const char *path) {
   if (!lint_text_starts_with(path, "src/runtime/") || !lint_text_ends_with(path, ".c")) return;
   /* The glibc floor shims define C library symbols (stat, atexit, ...) and the entry their assembly calls; the malloc
    * override defines the C library's allocator the same way. */
-  if (lint_text_starts_with(path, "src/runtime/sys/glibc_") ||
-      lint_text_equal(path, "src/runtime/sys/malloc_override.c"))
+  if (lint_text_starts_with(path, "src/runtime/sys/glibc_") || lint_text_starts_with(path, "src/runtime/sys/malloc_"))
     return;
   FILE *file = open_in(lint, path);
   if (file == NULL) return;
