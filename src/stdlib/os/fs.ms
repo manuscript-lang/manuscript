@@ -826,6 +826,17 @@ export fn access(path &String, mode UInt) Void! {
 // Starts appending `data` (text or `Bytes`) to the end of the file and returns its
 // promise, creating the file with mode 0600 when absent. Writes every byte or fails,
 // possibly leaving a partial append.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import append_file, read_file, temporary, write_file from "@std/os/fs.ms"
+//
+// dir := temporary("demo")?
+// path := f"{dir.path()}/notes.txt"
+// write_file(path, "a").wait()?
+// append_file(path, "b").wait()?
+// print(read_file(path).wait()?.decode_utf8() or "")
+// ```
 // ms: effect std.fs.write
 export fn append_file(path &String, data &Writable) Promise[Void] {
 	payload := data.view_bytes().clone()

@@ -5,7 +5,7 @@ import (
 	decode_component,
 	encode_component,
 	format_query,
-	parse,
+	parse_url,
 	parse_query from "@std/net/url.ms",
 	fail from "@std/test/test.ms",
 
@@ -42,14 +42,14 @@ fn url_text(u &Url) String {
 }
 
 fn parsed(input &String) String {
-	outcome := parse(input)
+	outcome := parse_url(input)
 	if outcome.is_error() { return fault(outcome.err()) }
 
 	return url_text(outcome.get_or(Url("", "", "", "", null, null)))
 }
 
 fn formatted(input &String) String {
-	outcome := parse(input)
+	outcome := parse_url(input)
 	if outcome.is_error() { return fault(outcome.err()) }
 
 	rendered := outcome.get_or(Url("", "", "", "", null, null)).format()
@@ -59,7 +59,7 @@ fn formatted(input &String) String {
 }
 
 fn resolved(base, reference &String) String {
-	outcome := parse(base)
+	outcome := parse_url(base)
 	if outcome.is_error() { return fault(outcome.err()) }
 
 	joined := outcome.get_or(Url("", "", "", "", null, null)).resolve(reference)

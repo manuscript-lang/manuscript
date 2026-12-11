@@ -1,6 +1,6 @@
 import (
 	sin, sqrt from "@std/math/math.ms",
-	encode_component, parse from "@std/net/url.ms",
+	encode_component, parse_url from "@std/net/url.ms",
 	host from "@std/os/path.ms",
 )
 
@@ -24,7 +24,7 @@ bench "url.parse" per 20000 {
 	address := "https://example.com:8080/a/b?x=1&y=2#frag"
 	var n UInt = 0
 	for i in 0..20000 {
-		if parse(address).is_ok() { n += 1 }
+		if parse_url(address).is_ok() { n += 1 }
 	}
 	n
 }

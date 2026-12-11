@@ -619,6 +619,20 @@ fn move Pipe[T].close() Void! {
 
 // Makes an in-memory pipe whose writers wait while more than `capacity` values are
 // queued.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import pipe from "@std/io/io.ms"
+//
+// var channel = pipe[Int](4)
+// var writer = channel.writer()
+// writer.write(1)?
+// writer.write(2)?
+// writer.close()?
+// for value in channel.reader() {
+//     print(value)
+// }
+// ```
 export fn pipe[T](capacity UInt) Pipe[T] {
 	id := msrt_pipe_new(capacity)
 

@@ -2,12 +2,12 @@
 // conform: phase=test,parse
 // conform: origin=tests/e2e/testdata/accept/library-url.ms
 import (
-	decode_component, encode_component, parse from "@std/net/url.ms",
+	decode_component, encode_component, parse_url from "@std/net/url.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
 fn verify_url() Void! {
-	url := parse(text: "https://EXAMPLE.COM/a%2Fb?q=x#frag")?
+	url := parse_url(text: "https://EXAMPLE.COM/a%2Fb?q=x#frag")?
 	expect_equal(url.format()?, "https://example.com/a%2Fb?q=x#frag")?
 
 	next := url.resolve(reference: "../next")?

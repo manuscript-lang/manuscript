@@ -737,6 +737,16 @@ export fn redirect(location &String, status Int = 303) HttpResponse! {
 
 // Adapts a handler that maps a whole request to a whole response into an exchange
 // handler for `serve`. The request body is read in full first.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import buffered, text from "@std/net/http.ms"
+// import serve from "@std/net/net.ms"
+//
+// handler := buffered(request => text(200, f"hello {request.path}"))
+// server := serve("127.0.0.1:0", handler)?
+// server.close()?
+// ```
 export fn buffered(
 	move handler fn(&HttpRequest) HttpResponse
 ) fn(var &HttpExchange) Void! {

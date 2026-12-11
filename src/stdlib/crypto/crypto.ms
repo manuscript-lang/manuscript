@@ -290,12 +290,29 @@ export enum HashAlgorithm {
 
 // Returns the digest of `data` as `Bytes` of this algorithm's fixed length. It never
 // fails and leaves `data` unchanged.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import HashAlgorithm from "@std/crypto/crypto.ms"
+// import hex_encode from "@std/data/encoding.ms"
+//
+// digest := HashAlgorithm.Sha256.digest("abc".to_bytes())
+// print(hex_encode(digest))
+// ```
 fn HashAlgorithm.digest(data &Bytes) Bytes {
 	return crypto_digest(self, data)
 }
 
 // Computes HMAC of `data` under `key` with this algorithm. Any key length, including an
 // empty key, is accepted.
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import HashAlgorithm from "@std/crypto/crypto.ms"
+//
+// mac := HashAlgorithm.Sha256.hmac("key".to_bytes(), "message".to_bytes())?
+// print(mac.length())
+// ```
 fn HashAlgorithm.hmac(key, data &Bytes) Bytes! {
 	return crypto_hmac(self, key, data)
 }

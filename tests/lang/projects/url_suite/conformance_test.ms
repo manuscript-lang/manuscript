@@ -1,5 +1,5 @@
 import (
-	Url, decode_component, encode_component, parse, parse_query from "@std/net/url.ms",
+	Url, decode_component, encode_component, parse_url, parse_query from "@std/net/url.ms",
 	FileTree from "@std/os/tree.ms",
 	expect_equal from "@std/test/test.ms",
 
@@ -36,7 +36,7 @@ fn port_text(url &Url) String {
 // user information and opaque URLs are not part of the `Url` type, so they must be
 // rejected.
 fn parse_ok(item &Case) Bool {
-	parsed := parse(field(item, "in"))
+	parsed := parse_url(field(item, "in"))
 	if flag(item, "has_user") or flag(item, "opaque") { return parsed.is_error() }
 	if parsed.is_error() { return false }
 
@@ -52,11 +52,11 @@ fn parse_ok(item &Case) Bool {
 
 // `parse_errors` table: whether Parse rejects the input.
 fn parse_error_ok(item &Case) Bool {
-	return parse(field(item, "in")).is_error() == flag(item, "err")
+	return parse_url(field(item, "in")).is_error() == flag(item, "err")
 }
 
 fn resolve_ok(item &Case) Bool {
-	base := parse(field(item, "base"))
+	base := parse_url(field(item, "base"))
 	if base.is_error() { return false }
 
 	resolved := base.get_or(Url("", "", "", "", null, null)).resolve(field(item, "rel"))
