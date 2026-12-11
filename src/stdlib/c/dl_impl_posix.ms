@@ -19,7 +19,7 @@ extern fn dlerror() ConstPtr[CChar]?
 RTLD_NOW Int32 := 2
 
 // What the loader last said went wrong, or `fallback`.
-fn last_error(fallback &String) String {
+fn last_error(fallback String) String {
 	text := dlerror()
 
 	if text != null {
@@ -27,7 +27,7 @@ fn last_error(fallback &String) String {
 		if message != null { return message }
 	}
 
-	return fallback.clone()
+	return fallback
 }
 
 // Opens the library at `path`, or the running program itself when `path` is `null`.

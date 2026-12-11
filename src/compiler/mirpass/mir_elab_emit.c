@@ -1,6 +1,6 @@
-/* compiler/mir/mir_elab_emit.c: drop elaboration emission (blocks, edges, shared unwind chains, cleanup). */
+/* compiler/mirpass/mir_elab_emit.c: drop elaboration emission (blocks, edges, shared unwind chains, cleanup). */
 #include "base/sort.h"
-#include "compiler/mir/mir_internal.h"
+#include "compiler/mirpass/pass_internal.h"
 
 typedef struct ElTail {
   MirImm resume, undef_imm;

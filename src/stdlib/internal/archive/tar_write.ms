@@ -166,7 +166,7 @@ fn is_dots(seg &Bytes, count UInt) Bool {
 
 // Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the
 // one before it unless that is a `..` itself.
-fn push_segment(var stack &List[Bytes], seg &Bytes) Void {
+fn push_segment(var stack &List[Bytes], seg Bytes) Void {
 	if seg.is_empty() or is_dots(seg, 1) { return }
 
 	if (
@@ -177,7 +177,7 @@ fn push_segment(var stack &List[Bytes], seg &Bytes) Void {
 		return
 	}
 
-	stack.append(seg.clone())
+	stack.append(seg)
 }
 
 // Adds the segments of the slash-separated `part` to `stack`.

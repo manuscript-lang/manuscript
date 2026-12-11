@@ -306,7 +306,7 @@ fn var MultipartParts.finish_with_head(
 
 	if part.is_error() {
 		self.buffer = rem.clone()
-		return error(part.err().clone())
+		return error(part.into_err())
 	}
 
 	self.head_bytes = "".to_bytes()
@@ -325,7 +325,7 @@ fn var MultipartParts.finish_buffered(rem &Bytes, end UInt, var out &List[Part])
 		// A caller may read again after a failed step; preserve its held bytes.
 		self.pending.append_bytes(section.view(0, self.pending_size))
 		self.buffer = rem.clone()
-		return error(part.err().clone())
+		return error(part.into_err())
 	}
 
 	self.pending_size = 0

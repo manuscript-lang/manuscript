@@ -1,11 +1,11 @@
-/* compiler/mir/mir_data.c: descriptors, desc glue, vtables, globals, constants, unit blocks, and shape tables. */
+/* compiler/mirdata/mir_data.c: descriptors, desc glue, vtables, globals, constants, unit blocks, and shape tables. */
 #include <stdio.h>
 
 #include "abi/layout.h"
 #include "abi/shape.h"
 #include "base/map.h"
 #include "base/string.h"
-#include "compiler/mir/mir_data_internal.h"
+#include "compiler/mirdata/mir_data_internal.h"
 
 
 void mir_data_free(MirData *data) {

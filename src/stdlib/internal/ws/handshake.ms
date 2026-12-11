@@ -73,10 +73,10 @@ export type WsAcceptOutcome {
 	response Bytes
 }
 
-fn reject_outcome(status Int, message &String) WsAcceptOutcome {
+fn reject_outcome(status Int, message String) WsAcceptOutcome {
 	return WsAcceptOutcome(
-		ok: false, status: status, message: message.clone(), subprotocol: "",
-		compress: false, response: Bytes([])
+		ok: false, status: status, message: message, subprotocol: "", compress: false,
+		response: Bytes([])
 	)
 }
 
@@ -454,9 +454,9 @@ export type WsCheckOutcome {
 	compress Bool
 }
 
-fn check_failure(code Int, message &String) WsCheckOutcome {
+fn check_failure(code Int, message String) WsCheckOutcome {
 	return WsCheckOutcome(
-		code: code, subprotocol: "", message: message.clone(), compress: false
+		code: code, subprotocol: "", message: message, compress: false
 	)
 }
 

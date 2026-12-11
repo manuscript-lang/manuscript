@@ -107,7 +107,7 @@ fn override_words(overrides &String, number Int) String? {
 	return null
 }
 
-fn status_error_text(words &String, kind, said String) Error {
+fn status_error_text(words, kind, said String) Error {
 	if words == "-" {
 		if not said.is_empty() { return Error(said, kind: kind) }
 		return Error("failed", kind: kind)
@@ -116,7 +116,7 @@ fn status_error_text(words &String, kind, said String) Error {
 	if said.starts_with(f"{words}: ") { return Error(said, kind: kind) }
 	if not said.is_empty() { return Error(f"{words}: {said}", kind: kind) }
 
-	return Error(words.clone(), kind: kind)
+	return Error(words, kind: kind)
 }
 
 // Raises a programming fault with the supplied message and stops the current operation.
@@ -210,8 +210,8 @@ Data that a write accepts as either text or raw bytes. `String` and `Bytes` both
 Text is written as its UTF-8 encoding.
 */
 export interface Writable {
-	// The bytes to write, as a new value the writer may keep.
-	fn as_bytes() Bytes
+	// Borrows the bytes to write without copying; a writer that keeps them clones.
+	hold fn view_bytes() &Bytes
 }
 
 /*
@@ -317,6 +317,16 @@ fn move Result[T].get_or(default T) T {
 fn hold Result[T].err() &Error {
 	match self {
 		ok(_) => panic("called Result.err() on ok; check is_error first")
+		error(cause) => return cause
+	}
+}
+
+// Returns the error payload and consumes the result, so an error can be handed on
+// without a copy: `if r.is_error() { return error(r.into_err()) }`. An ok result raises
+// a fault.
+fn move Result[T].into_err() Error {
+	match self {
+		ok(_) => panic("called Result.into_err() on ok; check is_error first")
 		error(cause) => return cause
 	}
 }

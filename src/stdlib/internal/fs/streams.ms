@@ -7,8 +7,8 @@ import (
 	ReadStream, WriteStream from "@std/io/io.ms",
 
 	NativeFile,
+	io_read,
 	msstd_io_close,
-	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs/fs.ms",
 	fs_file_sync from "@std/internal/fs/ops.ms",
 )
@@ -19,7 +19,7 @@ type FileSource {
 }
 
 fn var FileSource.next() Bytes?! {
-	return msstd_io_read(self.native, null)
+	return io_read(self.native, null)
 }
 
 fn move FileSource.close() Void! {

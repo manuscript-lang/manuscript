@@ -36,7 +36,7 @@ fn snapshot_stat(path &Bytes, depth UInt) NativeStat?! {
 	kind := res.err().kind.clone() or ""
 	if depth > 0 and kind == "ENOENT" { return ok(null) }
 
-	return error(res.err().clone())
+	return error(res.into_err())
 }
 
 fn snapshot_entry(path &Bytes, raw &NativeStat) SnapEntry {
@@ -90,8 +90,8 @@ fn same_snap(a, b &SnapEntry) Bool {
 	)
 }
 
-fn push_event(var out &List[FileEvent], path &Bytes, kind &String) Void {
-	out.append(FileEvent(normalize(lossy_utf8(path)), kind.clone()))
+fn push_event(var out &List[FileEvent], path &Bytes, kind String) Void {
+	out.append(FileEvent(normalize(lossy_utf8(path)), kind))
 }
 
 fn snapshot_diff(before, now &List[SnapEntry]) List[FileEvent] {

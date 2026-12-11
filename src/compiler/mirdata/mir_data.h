@@ -1,4 +1,4 @@
-/* compiler/mir/mir_data.h: the static data every back end emits the same way: type descriptors, interface
+/* compiler/mirdata/mir_data.h: the static data every back end emits the same way: type descriptors, interface
  * vtables, globals, long string literals, constant byte strings and lists, and the shared blocks of
  * payloadless alternative cases. MIR decides what each symbol holds (name, alignment, bytes, and the addresses
  * inside it); the emitter only prints that in its own text, so no back end carries layout knowledge.
@@ -10,6 +10,8 @@
 
 #include "base/map.h"
 #include "compiler/mir/mir.h"
+#include "compiler/mir/mir_glue.h"
+#include "compiler/mir/mir_layout.h"
 
 /* What an address points at. */
 typedef enum MirRefKind { MREF_DATA, MREF_FUNC, MREF_RUNTIME } MirRefKind;
@@ -80,5 +82,27 @@ MirRef mir_data_shape(const MirData *data, MirTy ty);
  * false and `lo`, `hi` are the words; a longer one is static data (MirData.strings) whose address is the first
  * word and `hi` the second, flagged ASCII when every byte is. */
 void mir_str_lit_words(MsSpan text, bool *is_static, uint64_t *lo, uint64_t *hi);
+
+enum { MIR_DESC_SHARED = 5, MIR_DESC_POD = 6, MIR_DESC_LIST = 7, MIR_DESC_MAP = 8, MIR_DESC_SET = 9,
+       MIR_DESC_CUSTOM = 10 };
+enum { MIR_DESC_BYTES = 64, MIR_DESC_INNER0 = 16, MIR_DESC_INNER1 = 24, MIR_DESC_DROP = 32,
+       MIR_DESC_COPY = 40, MIR_DESC_EQ = 48, MIR_DESC_HASH = 56 };
+#define MIR_FORGOTTEN_SCOPE ((UINT32_C(1) << (32 - MIR_SCOPE_SHIFT)) - 1)
+
+typedef struct MirDescPlan {
+  MsSpan runtime;
+  uint32_t size, align, kind;
+  MirTy inner[2];
+  MirTy slot_glue;
+  bool has_eq_hash;
+  uint32_t eq, hash;
+} MirDescPlan;
+
+MirDescPlan mir_desc_plan(const MirModule *module, MirLayouts *layouts, MirTy key);
+
+/* ---- static data and shape tables (mir_data.c) ---- */
+
+void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out);
+void mir_shape_desc_types(const MirModule *module, MirLayouts *layouts, MirTy ty, MirIdList *out);
 
 #endif

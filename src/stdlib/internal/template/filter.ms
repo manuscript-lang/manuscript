@@ -74,7 +74,7 @@ fn filter_truncate(name, text &String, args &List[JsonValue]) JsonValue! {
 }
 
 export fn apply_filter(
-	name &String, input &JsonValue, args &List[JsonValue]
+	name &String, input JsonValue, args &List[JsonValue]
 ) JsonValue! {
 	text := to_text(input)
 	plain := text_filter(name, text)
@@ -88,7 +88,7 @@ export fn apply_filter(
 	if name == "truncate" { return filter_truncate(name, text, args) }
 
 	// `raw` and any other registered name pass through; unknown names fail at compile time.
-	return ok(input.clone())
+	return ok(input)
 }
 
 // Keeps at most `limit` bytes of `text` and adds `...` when it cut anything. The cut
@@ -96,7 +96,7 @@ export fn apply_filter(
 fn truncated(text &String, limit UInt) String {
 	if text.length() <= limit { return text.clone() }
 
-	raw := text.as_bytes()
+	raw := text.view_bytes()
 	var end UInt = limit
 	while end > 0 and raw.get(end).to_int() >= 128 and raw.get(end).to_int() < 192 {
 		end -= 1

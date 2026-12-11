@@ -12,7 +12,7 @@
 #include "base/arena.h"
 #include "compiler/emit/emit.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_data.h"
+#include "compiler/mirdata/mir_data.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
 
@@ -114,6 +114,7 @@ const EmitLeafKind *emit_leaf_kind(MirLeaf leaf);
 const char *emit_leaf_type(MirLeaf leaf);
 const char *emit_value_register_type(EmitCx *cx, MirValue value);
 void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf);
+void emit_scalar_name(EmitCx *cx, MsStrBuild *out, MirValue value);
 void emit_append_escaped(MsStrBuild *out, MsSpan text);
 void emit_symbol(MsStrBuild *out, MsSpan name);
 void emit_label(MsStrBuild *out, uint32_t block, uint32_t part);

@@ -190,11 +190,11 @@ fn drain(body CurlBody, options &FetchOptions, started &Instant) FetchResponse! 
 
 // Maps a body read failure to a fetch error, reporting ETIMEDOUT once the deadline has
 // passed.
-fn read_failure(cause &Error, options &FetchOptions, started &Instant) Error {
+fn read_failure(cause Error, options &FetchOptions, started &Instant) Error {
 	if expired(started, options.timeout) {
 		return Error("operation timed out", kind: "ETIMEDOUT")
 	}
-	return cause.clone()
+	return cause
 }
 
 type Outgoing {

@@ -255,13 +255,13 @@ fn Router.call(request &HttpRequest) HttpResponse! {
 	var exchange = test_exchange(request.clone(), state)
 	ran := dispatch(self.routes, self.middleware, self.groups, exchange)
 	outcome := finished(state)
-	if ran.is_error() { return error(ran.err().clone()) }
+	if ran.is_error() { return error(ran.into_err()) }
 
 	return outcome
 }
 
 // Adds a route unless one with the same method and shape exists.
-fn insert(var routes &List[Route], route &Route) Void! {
+fn insert(var routes &List[Route], route Route) Void! {
 	shape := shape_of(route.segments)
 	for existing in routes {
 		if existing.method == route.method and shape_of(existing.segments) == shape {
@@ -274,7 +274,7 @@ fn insert(var routes &List[Route], route &Route) Void! {
 			))
 		}
 	}
-	routes.append(route.clone())
+	routes.append(route)
 }
 
 // Rewrites a route moved out of a mounted router: its pattern under `base`, the mounted

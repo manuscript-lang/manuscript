@@ -10,10 +10,10 @@ import (
 	NativeDirEntry,
 	NativeFile,
 	NativeStat,
+	file_pread,
 	fs_canonicalize,
 	fs_file_name,
 	msstd_fs_file_op,
-	msstd_fs_file_pread,
 	msstd_fs_file_pwrite,
 	msstd_fs_file_stat_raw,
 	msstd_fs_open,
@@ -107,7 +107,7 @@ fn kind_of_mode(mode UInt) FileKind {
 	return FileKind.File
 }
 
-export fn fs_build_file_info(name &String, raw &NativeStat) FileInfo {
+export fn fs_build_file_info(name String, raw &NativeStat) FileInfo {
 	modified := split_time(raw.m_sec, raw.m_ns)
 	accessed := split_time(raw.a_sec, raw.a_ns)
 	changed := split_time(raw.c_sec, raw.c_ns)
@@ -129,8 +129,8 @@ export fn fs_build_file_info(name &String, raw &NativeStat) FileInfo {
 		"created_ns": bigint_from_seconds_nanos(created_ts.seconds, created_ts.nanos)
 	}
 	return FileInfo(
-		name: name.clone(), size: raw.size, kind: kind_of_mode(raw.mode),
-		modified: modified, accessed: accessed, changed: changed, mode: raw.mode,
+		name: name, size: raw.size, kind: kind_of_mode(raw.mode), modified: modified,
+		accessed: accessed, changed: changed, mode: raw.mode,
 		permissions: raw.mode % 4096, block_size: raw.block_size, blocks: raw.blocks,
 		rdev: raw.rdev, exact: exact, device: raw.device, inode: raw.inode,
 		links: raw.links, uid: raw.uid, gid: raw.gid,
@@ -316,7 +316,7 @@ fn check_removal_target(joined, canon_cwd &Bytes) Void! {
 	}
 
 	kind := target_res.err().kind.clone() or ""
-	if kind != "ENOENT" { return error(target_res.err().clone()) }
+	if kind != "ENOENT" { return error(target_res.into_err()) }
 }
 
 fn removal_target(given &Bytes) Bytes! {
@@ -376,7 +376,7 @@ fn remove_tree(path &Bytes) Void! {
 		kind := st.err().kind.clone() or ""
 		if kind == "ENOENT" { return ok() }
 
-		return error(st.err().clone())
+		return error(st.into_err())
 	}
 
 	if st.get().mode / 4096 == 4 { return remove_tree_at(path, 0) }
@@ -596,7 +596,7 @@ export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes!
 		if limit < want { want = limit }
 	}
 
-	return msstd_fs_file_pread(file, offset, want, true)
+	return file_pread(file, offset, want, true)
 }
 
 export fn fs_file_write_at(file &NativeFile, offset UInt, data &Bytes) Void! {
@@ -622,7 +622,7 @@ fn read_each(file &NativeFile, sizes &List[UInt], offset UInt?) List[Bytes]! {
 
 	for sz in sizes {
 		at := cur or 0
-		part := msstd_fs_file_pread(file, at, sz, cur != null)?
+		part := file_pread(file, at, sz, cur != null)?
 		if cur != null { cur = at + part.length() }
 		out.append(part)
 	}
@@ -637,7 +637,7 @@ export fn fs_file_read_vectors(
 	bad := vectors_invalid(sizes)
 
 	if bad or sizes.is_empty() {
-		void msstd_fs_file_pread(file, 0, 0, false)?
+		void file_pread(file, 0, 0, false)?
 		if bad { return error(invalid_input()) }
 
 		return ok([])

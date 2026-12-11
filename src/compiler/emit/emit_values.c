@@ -494,9 +494,11 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_ListNew: {
     uint32_t size = mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)), n = cx->next++, from = cx->cur_part;
     cx->cur_part += 1;
-    ms_strbuild_printf(out, "  %%o%ub = mul i64 %%v%u, %u\n  %%o%us = icmp ne i64 %%v%u, 0\n"
-                            "  br i1 %%o%us, label %%ln%u, label %%",
-                       n, inst->args[0], size > 0 ? size : 1, n, inst->args[0], n, n);
+    ms_strbuild_printf(out, "  %%o%ub = mul i64 ", n);
+    emit_scalar_name(cx, out, inst->args[0]);
+    ms_strbuild_printf(out, ", %u\n  %%o%us = icmp ne i64 ", size > 0 ? size : 1, n);
+    emit_scalar_name(cx, out, inst->args[0]);
+    ms_strbuild_printf(out, ", 0\n  br i1 %%o%us, label %%ln%u, label %%", n, n);
     emit_label(out, cx->cur_block, cx->cur_part);
     ms_strbuild_printf(out, "\nln%u:\n  %%o%ua = call ptr @msrt_alloc(i64 %%o%ub)\n  %%o%up = ptrtoint ptr %%o%ua to i64\n  br label %%", n, n, n, n, n);
     emit_label(out, cx->cur_block, cx->cur_part);
@@ -533,8 +535,9 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       emit_name(cx, out, inst->args[0], MIR_LIST_CAP_LEAF);
       ms_strbuild_printf(out, ", 0\n  %%q%u = select i1 %%t%u, i64 0, i64 ", n, n);
       emit_name(cx, out, inst->args[0], 0);
-      ms_strbuild_printf(out, "\n  %%gb%u = mul i64 %%v%u, %u\n  %%v%u = call i64 @msrt_realloc(i64 %%q%u, i64 %%gb%u)\n",
-                         n, inst->args[1], size > 0 ? size : 1, inst->res, n, n);
+      ms_strbuild_printf(out, "\n  %%gb%u = mul i64 ", n);
+      emit_scalar_name(cx, out, inst->args[1]);
+      ms_strbuild_printf(out, ", %u\n  %%v%u = call i64 @msrt_realloc(i64 %%q%u, i64 %%gb%u)\n", size > 0 ? size : 1, inst->res, n, n);
       emit_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF);
       emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[1], 0);
       return true;
@@ -547,10 +550,10 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       ms_strbuild_append_text(out, ", 1\n");
       return true;
     }
-    if (inst->op == MOP_ListSetU) emit_register_name(index, sizeof index, "v", inst->args[1]);
-    else {
+    {
       MsStrBuild len = ms_strbuild_new();
-      emit_name(cx, &len, inst->args[0], MIR_LIST_LEN_LEAF);
+      if (inst->op == MOP_ListSetU) emit_scalar_name(cx, &len, inst->args[1]);
+      else emit_name(cx, &len, inst->args[0], MIR_LIST_LEN_LEAF);
       snprintf(index, sizeof index, "%.*s", (int)ms_strbuild_length(&len), (const char *)ms_strbuild_span(&len).ptr);
       ms_strbuild_free(&len);
     }
@@ -573,7 +576,9 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_ListAddrU: {
     MirTy elem = mir_list_elem(cx->module, emit_value_type(cx, inst->args[0]));
     uint32_t n = cx->next++, stride = mir_type_mem(cx->layouts, elem).size;
-    ms_strbuild_printf(out, "  %%e%u = mul i64 %%v%u, %u\n  %%e%ub = inttoptr i64 ", n, inst->args[1], stride, n);
+    ms_strbuild_printf(out, "  %%e%u = mul i64 ", n);
+    emit_scalar_name(cx, out, inst->args[1]);
+    ms_strbuild_printf(out, ", %u\n  %%e%ub = inttoptr i64 ", stride, n);
     emit_name(cx, out, inst->args[0], 0);
     ms_strbuild_printf(out, " to ptr\n  %%e%up = getelementptr i8, ptr %%e%ub, i64 %%e%u\n", n, n, n);
     emit_text_name(base, sizeof base, "e", n, "p", MIR_NONE);

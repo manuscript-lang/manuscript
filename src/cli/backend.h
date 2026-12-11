@@ -4,7 +4,7 @@
 
 #include "cli/objects.h"
 #include "compiler/check/program.h"
-#include "compiler/mir/mir_cgu.h"
+#include "compiler/mirdata/mir_cgu.h"
 
 typedef struct BackendOptions {
   bool optimize; /* run the MIR optimiser; only `ms build --emit mir` leaves it off, to show the MIR before it */

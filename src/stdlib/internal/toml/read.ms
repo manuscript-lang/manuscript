@@ -196,13 +196,13 @@ fn assign(var reader &Reader, parent UInt, keys &List[String], value Node) Void!
 }
 
 // Adds a key that must not exist yet to an open table.
-fn assign_one(var reader &Reader, parent UInt, key &String, value Node) Void! {
+fn assign_one(var reader &Reader, parent UInt, key String, value Node) Void! {
 	if flags(reader, parent).sealed {
 		return error(reject(reader, "duplicate or closed key"))
 	}
 
 	before := reader.doc.entries[parent].length()
-	reader.doc.entries[parent].add_default(key.clone(), value)
+	reader.doc.entries[parent].add_default(key, value)
 	if reader.doc.entries[parent].length() == before {
 		return error(reject(reader, "duplicate or closed key"))
 	}

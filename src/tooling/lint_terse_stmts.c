@@ -3,6 +3,7 @@
  * (MSL126) and a final return the function already makes (MSL128); and the entry point that runs every terse rule
  * over a module. */
 #include <stdlib.h>
+#include <string.h>
 
 #include "base/message.h"
 #include "tooling/lint_terse.h"
@@ -314,6 +315,19 @@ static size_t count_in(MsSpan text, MsSpan pattern) {
   return count;
 }
 
+/* Whether some `pattern` in `text` is assigned, as in `xs[i] = v` or `xs[i] += v`. */
+static bool assigned_in(MsSpan text, MsSpan pattern) {
+  for (size_t i = 0; pattern.len > 0 && i + pattern.len <= text.len; i++) {
+    if (!ms_span_equal(ms_span_of(text.ptr + i, pattern.len), pattern)) continue;
+    size_t at = i + pattern.len;
+    while (at < text.len && text.ptr[at] == ' ') at++;
+    if (at + 1 < text.len && (text.ptr[at] == '<' || text.ptr[at] == '>') && text.ptr[at + 1] == text.ptr[at]) at += 2;
+    else if (at < text.len && memchr("+-*/%&|^", text.ptr[at], 8) != NULL) at++;
+    if (at < text.len && text.ptr[at] == '=' && (at + 1 >= text.len || text.ptr[at + 1] != '=')) return true;
+  }
+  return false;
+}
+
 static bool is_range(const TerseScan *scan, const MsExpr *e);
 
 /* `for i in 0..xs.length() { ... }` that only reads `xs[i]` is `for x in xs { ... }`. */
@@ -346,11 +360,11 @@ static void index_loop(const TerseScan *scan, const MsStmt *s) {
   ms_strbuild_append_byte(&pattern, '[');
   ms_strbuild_append(&pattern, ms_names_span(scan->program->names, name));
   ms_strbuild_append_byte(&pattern, ']');
-  const size_t indexed = terse_span(scan, s->pos.offset, body_end(s->u.each.body), &region)
-                             ? count_in(region, ms_strbuild_span(&pattern))
-                             : 0;
+  const bool spanned = terse_span(scan, s->pos.offset, body_end(s->u.each.body), &region);
+  const size_t indexed = spanned ? count_in(region, ms_strbuild_span(&pattern)) : 0;
+  const bool written = spanned && assigned_in(region, ms_strbuild_span(&pattern));
   ms_strbuild_free(&pattern);
-  if (uses.reads > 0 && uses.reads == indexed && !inside(scan, "for_each")) {
+  if (uses.reads > 0 && uses.reads == indexed && !written && !inside(scan, "for_each")) {
     MsStrBuild message = ms_strbuild_new();
     ms_strbuild_append_text(&message, "Loop over the list directly: `for item in ");
     ms_strbuild_append(&message, list);

@@ -197,14 +197,14 @@ fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
 }
 
 // The error a recorded write failure of `kind` reports.
-fn error_from_kind(kind Int, msg &String) Error {
+fn error_from_kind(kind Int, msg String) Error {
 	if kind == STATUS_EBADF { return resource_closed() }
 	if kind == STATUS_EINVAL { return invalid_input() }
 	if kind == STATUS_EOVERFLOW { return limit_exceeded() }
 	if kind == STATUS_EBADMSG { return invalid_data() }
 	if kind == STATUS_ETIMEDOUT { return timed_out() }
 
-	return Error(if msg.is_empty() { "failed" } else { msg.clone() }, kind: "EIO")
+	return Error(if msg.is_empty() { "failed" } else { msg }, kind: "EIO")
 }
 
 // The recorded failure code of an error.

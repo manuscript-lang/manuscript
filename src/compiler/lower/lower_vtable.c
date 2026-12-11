@@ -111,6 +111,7 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   fn.b.func.linkage = ML_INTERNAL;
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&fn.b, args, nparams);
+  const MirValue at = args[0];
   args[0] = mir_b_load(&fn.b, args[0], data_ty);
   bool moved[LOWER_THUNK_PARAMS];
   for (uint32_t i = 0; i < LOWER_THUNK_PARAMS; i++) moved[i] = i >= 1 && i < nparams && params[i].ty == iface_ty && mir_owns(sig->owned, i - 1);
@@ -129,7 +130,12 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
     mir_b_ret(&fn.b, result);
     return lower_b_finish(&fn.b);
   }
-  if (!fn_native_on(&fn, NULL, receiver, op, nparams, args, sig->ret, &result) || fn.failed) {
+  /* A view of the receiver is taken through the table's address of it: a loaded copy would die with this call. */
+  fn_native_returns_view(&fn, receiver, op, sig->ret_borrowed);
+  const bool done = sig->ret_borrowed ? fn_native_through(&fn, at, receiver, op, nparams, args, sig->ret, &result)
+                                      : fn_native_on(&fn, NULL, receiver, op, nparams, args, sig->ret, &result);
+  fn.native_view_of = 0;
+  if (!done || fn.failed) {
     return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len,
                             (const char *)op.ptr),
            MIR_NONE;

@@ -45,6 +45,7 @@ import (
 	fs_pool_admit,
 	fs_pool_release,
 	fs_read_link,
+	io_read,
 	msstd_fs_append_file,
 	msstd_fs_exists,
 	msstd_fs_file_clone,
@@ -57,7 +58,6 @@ import (
 	msstd_fs_watch_next,
 	msstd_fs_write_file,
 	msstd_io_close,
-	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs/fs.ms",
 	fs_access,
 	fs_chmod,
@@ -264,14 +264,14 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
 fn FileHandle.read(max_bytes UInt?) Bytes?! {
-	return msstd_io_read(self.native, max_bytes)
+	return io_read(self.native, max_bytes)
 }
 
 // Writes all of `data` (text as UTF-8) at the current position; errors can leave a
 // prefix. Does not truncate or reposition this handle. Writes at the end only when
 // the handle was opened in an append mode.
 fn FileHandle.write(data &Writable) Void! {
-	return msstd_io_write_bytes(self.native, data.as_bytes())
+	return msstd_io_write_bytes(self.native, data.view_bytes())
 }
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
@@ -284,7 +284,7 @@ fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 // position; a handle opened for append returns EINVAL because the host would ignore
 // the offset; errors can leave a prefix.
 fn FileHandle.write_at(offset UInt, data &Writable) Void! {
-	return fs_file_write_at(self.native, offset, data.as_bytes())
+	return fs_file_write_at(self.native, offset, data.view_bytes())
 }
 
 // Reads the remaining bytes from the current position; at the end of the file it
@@ -795,7 +795,7 @@ export fn temporary_directory(prefix &String) String! {
 // `replace` to overwrite it.
 // ms: effect std.fs.write
 export fn write_file(path &String, data &Writable, replace Bool = false) Promise[Void] {
-	payload := data.as_bytes()
+	payload := data.view_bytes().clone()
 	held := fs_pool_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
@@ -826,7 +826,7 @@ export fn access(path &String, mode UInt) Void! {
 // possibly leaving a partial append.
 // ms: effect std.fs.write
 export fn append_file(path &String, data &Writable) Promise[Void] {
-	payload := data.as_bytes()
+	payload := data.view_bytes().clone()
 	held := fs_pool_admit(payload.length().to_int() or 0)
 	owned := path.clone()
 	return promise(
@@ -930,7 +930,7 @@ Example: `write_atomic("config.json", text).wait()`.
 */
 // ms: effect std.fs.write
 export fn write_atomic(path &String, data &Writable) Promise[Void] {
-	payload := data.as_bytes()
+	payload := data.view_bytes().clone()
 	owned := path.clone()
 	return promise(
 		() => fs_replace_atomically(owned, payload),

@@ -407,7 +407,7 @@ fn run_case[T](gen &Gen[T], property fn(&T) Void!, s Source) Outcome {
 	drawn2 := gen.make(replayed)
 	again := drawn2.value
 	outcome := property(again)
-	return Outcome(drawn.source, outcome.err().clone())
+	return Outcome(drawn.source, outcome.into_err())
 }
 
 property_failed := "property returned an error"

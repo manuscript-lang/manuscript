@@ -382,9 +382,9 @@ fn trailing_filter(expr &Expr) String {
 	}
 }
 
-fn strip_filter(expr &Expr) Expr {
+fn strip_filter(expr Expr) Expr {
 	match expr {
 		Call(_, args) => return args[0].clone()
-		_ => return expr.clone()
+		_ => return expr
 	}
 }

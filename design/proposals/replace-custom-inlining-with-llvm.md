@@ -48,7 +48,7 @@
      - If `orig_scope < info->first_body` (a pre-existing MIR scope from `lower_default.c:323`), clone the owning function's body scope at `(parent, call_line)` and re-parent the MIR scope chain onto it so neither the callee nor the default-arg call line is lost.
    - Runtime `src/runtime/core/frames.c` (`MsTables` ABI 3) already walks arbitrary `parent` / `call_line` chains with zero runtime changes.
 
-4. **Cross-CGU inlining in multi-CGU Release builds (`src/compiler/mir/mir_cgu.c`, `src/compiler/emit/emit.c`, `src/cli/cache_keys.c`)**:
+4. **Cross-CGU inlining in multi-CGU Release builds (`src/compiler/mirdata/mir_cgu.c`, `src/compiler/emit/emit.c`, `src/cli/cache_keys.c`)**:
    - Store `uint32_t first_body` explicitly on `MirTableInfo` (`mir_cgu.h`) and use `info->first_body + li` in `emit_debug.c:416` and `cl_module.c:575` instead of `nscopes - nfuncs + 1`.
    - Gate `MirCgu.avail_funcs` behind `bool with_avail` on `mir_cgu_plan_build` (true only for multi-CGU LLVM Release; false for Cranelift Debug so Debug cache keys stay isolated).
    - Collect referenced external functions that are `MINL_ALWAYS` or small non-`MINL_NEVER` definitions (`inst_count <= 60`), bounded by a visited set and a per-CGU instruction cap (e.g. 2,000 insts for non-`MINL_ALWAYS`; `MINL_ALWAYS` always included), plus their transitive `ref_funcs`/`ref_externs`/`ref_data`/`files`. Exclude `avail_funcs` from `cgu->ref_funcs` (no duplicate `declare` + `define available_externally`).

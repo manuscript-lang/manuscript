@@ -17,9 +17,9 @@ import (
 	serve_exchange_upgrade_flags from "@std/internal/http/serve_ex.ms",
 	NativeHandle,
 	NativeNetwork,
-	msstd_net_connection_read,
 	msstd_net_connection_write_bytes,
-	msstd_net_handle_close from "@std/internal/net/net.ms",
+	msstd_net_handle_close,
+	net_connection_read from "@std/internal/net/net.ms",
 	net_connect from "@std/internal/net/rt.ms",
 	tls_connect from "@std/internal/net/tls.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
@@ -129,7 +129,7 @@ fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead!
 			return error(Error("malformed HTTP response", kind: "EIO"))
 		}
 
-		got := msstd_net_connection_read(conn, 8192, time_left(start, budget))?
+		got := net_connection_read(conn, 8192, time_left(start, budget))?
 		if got == null { return error(Error(ws_truncated_text(), kind: "EIO")) }
 
 		buf.append_bytes(got)
@@ -176,7 +176,7 @@ export fn ws_dial(
 
 	if shaken.is_error() {
 		msstd_net_handle_close(conn)
-		return error(shaken.err().clone())
+		return error(shaken.into_err())
 	}
 
 	sh := ws_shared_new(true)

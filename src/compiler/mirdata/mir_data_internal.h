@@ -1,8 +1,9 @@
-/* compiler/mir/mir_data_internal.h: what mir_data.c and mir_data_const.c share while building static data. */
+/* compiler/mirdata/mir_data_internal.h: what mir_data.c and mir_data_const.c share while building static data. */
 #ifndef MS_COMPILER_MIR_MIR_DATA_INTERNAL_H
 #define MS_COMPILER_MIR_MIR_DATA_INTERNAL_H
 
 #include "compiler/mir/mir_internal.h"
+#include "compiler/mirdata/mir_data.h"
 
 typedef struct DataCx {
   MirModule *module;

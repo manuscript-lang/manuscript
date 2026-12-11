@@ -80,7 +80,7 @@ fn check_embed_case(found &List[FoundEntry]) Void! {
 
 fn escape_embed_path(text &String) String! {
 	var out = List[String]()
-	bs := text.as_bytes()
+	bs := text.view_bytes()
 
 	for i in 0..bs.length() {
 		c := bs[i]

@@ -143,6 +143,7 @@ When every outcome is expected and the caller must handle each one, that is not 
 | `get() T` | Return the successful payload; on an error, [fault](faults.md) |
 | `get_or(default T?) T` | Return the successful payload, or `default` on an error |
 | `err() &Error` | Borrow the error; fault on success |
+| `into_err() Error` | Take the Result and return its error without a copy, to hand it on: `return error(r.into_err())`; fault on success |
 | `get_or_else(create fn(move Error) T) T` | Return the successful payload, or call `create` once with the original error on failure |
 | `or_else(create fn(move Error) T!) T!` | Take the Result: keep a success, or hand the error to `create` once and return its Result |
 | `map_error(transform fn(move Error) Error) T!` | Take the Result and hand an error to `transform` once; preserve a success unchanged |

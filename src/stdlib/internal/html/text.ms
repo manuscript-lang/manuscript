@@ -50,8 +50,8 @@ export fn lowered_text(src &Bytes, start, end UInt) String {
 }
 
 // Line breaks are normalized to LF.
-export fn convert_newlines(text &String) String {
-	if not text.contains("\r") { return text.clone() }
+export fn convert_newlines(text String) String {
+	if not text.contains("\r") { return text }
 	return text.replace("\r\n", "\n").replace("\r", "\n")
 }
 

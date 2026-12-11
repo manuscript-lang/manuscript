@@ -105,10 +105,9 @@ fn WsDecoder.byte_at(offset UInt) Int {
 	return self.input.get(self.start + offset).to_int()
 }
 
-fn WsDecoder.fail_text(text &String) WsPollResult {
+fn WsDecoder.fail_text(text String) WsPollResult {
 	return error_result(WsDecError(
-		kind: DEC_ERR_PROTOCOL, text: text.clone(), body: self.in_message(),
-		reply_close: false
+		kind: DEC_ERR_PROTOCOL, text: text, body: self.in_message(), reply_close: false
 	))
 }
 
@@ -399,8 +398,8 @@ fn error_result(err WsDecError) WsPollResult {
 	return WsPollResult(status: POLL_ERROR, event: null, err: err)
 }
 
-fn append_reason(existing, addition &String) String {
-	if existing.is_empty() { return addition.clone() }
+fn append_reason(existing, addition String) String {
+	if existing.is_empty() { return addition }
 	return f"{existing}, {addition}"
 }
 

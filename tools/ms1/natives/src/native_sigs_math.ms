@@ -207,22 +207,6 @@ export fn native_sigs_math() List[NativeSig] {
 			"network", "", false, false, false, "", ""
 		),
 		NativeSig(
-			"msstd_net_connection_read",
-			[
-				NS_VALUE, NS_HAS_RAW, NS_VALUE, NS_HAS_RAW, NS_VALUE, NS_VEC_MUT,
-				NS_ERR_SLOT
-			],
-			true,
-			"",
-			"network",
-			"",
-			false,
-			false,
-			false,
-			"",
-			"",
-		),
-		NativeSig(
 			"msstd_net_connection_share", [NS_VALUE], false, "", "network", "", false,
 			false, false, "", ""
 		),

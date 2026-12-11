@@ -40,7 +40,6 @@ import (
 	NativeHandle,
 	NativeNetwork,
 	msstd_net_connection_adopt,
-	msstd_net_connection_read,
 	msstd_net_connection_shutdown_write,
 	msstd_net_connection_write_bytes,
 	msstd_net_datagram_receive,
@@ -54,6 +53,7 @@ import (
 	msstd_net_network_close,
 	msstd_net_pending_release,
 	net_connection_peer_address,
+	net_connection_read,
 	net_handle_address from "@std/internal/net/net.ms",
 	net_bind_datagram,
 	net_connect,
@@ -78,7 +78,7 @@ type ConnectionSource {
 
 // Waits for the next chunk; null at the end of the stream.
 fn var ConnectionSource.next() Bytes?! {
-	return msstd_net_connection_read(self.native, null, null)
+	return net_connection_read(self.native, null, null)
 }
 
 // Closes the socket when the output end is already closed.
@@ -455,7 +455,7 @@ fn Network.request(
 		timeout: options.timeout.clone()
 	)
 	return http_one_shot_request(
-		self.native, url, request, options.headers, body.as_bytes()
+		self.native, url, request, options.headers, body.view_bytes()
 	)
 }
 
@@ -524,23 +524,13 @@ fn host_network() Network {
 	return Network(native: msstd_net_network())
 }
 
-// Binds a UDP socket to `address` (`host:port`; port 0 picks a free port). A restricted
-// network without listening permission, or an address outside its CIDRs, returns
-// EACCES.
+// `Network.bind_datagram` on the host network.
 // ms: effect std.net.listen
 export fn bind_datagram(address &String) DatagramSocket! {
 	return host_network().bind_datagram(address)
 }
 
-// Starts resolving `address` (`host:port`) and opening a TCP connection to the first
-// reachable permitted address, and returns its promise. With `tls`, it then completes a
-// TLS handshake.
-// `wait` gives EACCES for names or addresses a restricted network disallows, ETIMEDOUT when
-// `timeout` elapses, and EIO when every address refuses or the handshake or verification
-// fails.
-// `tls` verifies the server certificate against `tls.roots_pem` (the system roots when
-// empty) for `tls.server_name`, with at least TLS 1.2; an empty `server_name` or
-// invalid options give EINVAL. `timeout` bounds the whole attempt.
+// `Network.connect` on the host network.
 // ms: effect std.net.connect
 export fn connect(
 	address &String, tls &TlsOptions? = null, timeout &Duration? = null
@@ -554,9 +544,7 @@ export fn connect(
 	)
 }
 
-// Starts connecting to the Unix domain socket at `path` and returns its promise. Any
-// restricted network gives EACCES because Unix sockets bypass host and CIDR checks, and
-// an empty path gives EINVAL. `timeout` bounds the attempt.
+// `Network.connect_unix` on the host network.
 // ms: effect std.net.connect
 export fn connect_unix(path &String, timeout &Duration? = null) Promise[Connection] {
 	owned_path := path.clone()
@@ -567,26 +555,19 @@ export fn connect_unix(path &String, timeout &Duration? = null) Promise[Connecti
 	)
 }
 
-// Creates a reusable HTTP client with connection pooling that dials through this
-// network, so its restrictions and resolver apply to every request and redirect.
-// Invalid or negative options return EINVAL. Closing the network closes the client.
+// `Network.http_client` on the host network.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
 	return host_network().http_client(options)
 }
 
-// Listens for TCP connections on `address` (`host:port`; port 0 picks a free port). A
-// restricted network needs `allow_listen` and an IP-literal address inside its CIDRs,
-// otherwise EACCES is returned. An address that is not an IP literal with a port
-// returns EINVAL.
+// `Network.listen` on the host network.
 // ms: effect std.net.listen
 export fn listen(address &String) Listener! {
 	return host_network().listen(address)
 }
 
-// Listens for TCP connections on `address` and completes a TLS handshake for each
-// accepted connection, within `timeout` when supplied.
-// `options` must hold a certificate and key, otherwise EINVAL is returned.
+// `Network.listen_tls` on the host network.
 // ms: effect std.net.listen
 export fn listen_tls(
 	address &String, options &TlsOptions, timeout &Duration? = null
@@ -594,27 +575,19 @@ export fn listen_tls(
 	return host_network().listen_tls(address, options, timeout)
 }
 
-// Listens on a Unix domain socket at `path`.
-// Any restricted network returns EACCES, and an empty path returns EINVAL.
+// `Network.listen_unix` on the host network.
 // ms: effect std.net.listen
 export fn listen_unix(path &String) Listener! {
 	return host_network().listen_unix(path)
 }
 
-/*
-Resolves a host name to its IPv4 and IPv6 address strings through the network's resolver.
-More than `options.max_records` addresses returns EOVERFLOW, `options.timeout` bounds the lookup, and a failed lookup returns EIO.
-System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SIZE`, default 4), at most half of them at once, while other tasks keep running.
-*/
+// `Network.lookup` on the host network.
 // ms: effect std.net.connect
 export fn lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
 	return host_network().lookup(name, options)
 }
 
-// Performs one buffered HTTP request and returns the status, headers, and complete
-// body. Only `http` and `https` URLs without user info are accepted. Redirects are
-// returned, not followed, and no cookies or proxy settings apply. A body over
-// `options.max_bytes` returns EOVERFLOW; error statuses are ordinary responses.
+// `Network.request` on the host network.
 // ms: effect std.net.connect
 export fn request(
 	method &HttpMethod, url &String, body &Writable = "",
@@ -623,8 +596,7 @@ export fn request(
 	return host_network().request(method, url, body, options)
 }
 
-// Looks up DNS records of one `kind` for `name`; each record carries that kind.
-// `options.max_records` and `options.timeout` apply as for `lookup`.
+// `Network.resolve_dns` on the host network.
 // ms: effect std.net.connect
 export fn resolve_dns(
 	name &String, kind DnsKind, options &DnsOptions = DnsOptions()
@@ -632,12 +604,7 @@ export fn resolve_dns(
 	return host_network().resolve_dns(name, kind, options)
 }
 
-// Returns a derived network limited to the given host names and CIDR ranges. Names
-// match case-insensitively without a trailing dot, and IP-literal hosts also match
-// through `cidrs`. With `cidrs`, every resolved address must be inside one of them.
-// `allow_listen` permits listening within the CIDRs. Unix sockets are refused. A
-// derived restriction can only narrow its parent, and closing the parent closes the
-// child. Invalid host or CIDR text returns EINVAL.
+// `Network.restrict` on the host network.
 export fn restrict(
 	hosts &List[String], cidrs &List[String] = [], allow_listen Bool = false
 ) Network! {
@@ -809,10 +776,7 @@ fn serve_worker(spec &NativeWorkerSpec, input &Pipe[NativeAccepted]) Void! {
 	}
 }
 
-// Opens a WebSocket client connection to a `ws` or `wss` URL with the headers and
-// subprotocols in `options`. Handshake headers such as `Upgrade`, `Connection`, `Host`,
-// and `Sec-WebSocket-*` cannot be set. A server that selects a subprotocol that was not
-// offered fails the handshake. Failures are `Error` values.
+// `Network.web_socket` on the host network.
 // ms: effect std.net.connect
 export fn web_socket(
 	url &String, options &WebSocketOptions = WebSocketOptions()
@@ -820,10 +784,7 @@ export fn web_socket(
 	return host_network().web_socket(url, options)
 }
 
-// Returns a derived network that resolves names through the DNS server at `address`, an
-// IP literal with port, instead of the system resolver. The address must be allowed by
-// this network's restrictions, otherwise EACCES is returned. An address that is not an
-// IP literal with a port returns EINVAL.
+// `Network.with_resolver` on the host network.
 // ms: effect std.net.connect
 export fn with_resolver(address &String) Network! {
 	return host_network().with_resolver(address)

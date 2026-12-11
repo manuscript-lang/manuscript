@@ -47,7 +47,7 @@ fn CurlBody.read_all_decoded() Bytes! {
 
 	if made.is_error() {
 		curl_transfer_close(self.transfer)
-		return error(made.err().clone())
+		return error(made.into_err())
 	}
 
 	if dec := made {
@@ -127,7 +127,7 @@ fn var CurlBodyReader.ensure_decoder() Void! {
 
 	if made.is_error() {
 		curl_transfer_close(self.body.transfer)
-		return error(made.err().clone())
+		return error(made.into_err())
 	}
 
 	if dec := made {
@@ -173,7 +173,7 @@ fn var CurlBodyReader.finish_stream() Bytes?! {
 
 	if tail_res.is_error() {
 		curl_transfer_close(self.body.transfer)
-		return error(tail_res.err().clone())
+		return error(tail_res.into_err())
 	}
 
 	if tail := tail_res {
@@ -191,7 +191,7 @@ fn var CurlBodyReader.decode_chunk(chunk Bytes) Bytes?! {
 
 	if push_res.is_error() {
 		curl_transfer_close(self.body.transfer)
-		return error(push_res.err().clone())
+		return error(push_res.into_err())
 	}
 
 	if decoded := push_res {

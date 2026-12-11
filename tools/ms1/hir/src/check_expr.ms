@@ -6365,7 +6365,7 @@ fn check_if_expr(
 					p += 3
 					while (
 						p < src.length()
-						and (src.as_bytes()[p] == 32 or src.as_bytes()[p] == 9)
+						and (src.view_bytes()[p] == 32 or src.view_bytes()[p] == 9)
 					) {
 						p += 1
 					}
@@ -10589,7 +10589,7 @@ export fn caller_default_text(
 }
 
 fn caller_display_fn(name &String) String {
-	bs := name.as_bytes()
+	bs := name.view_bytes()
 
 	if bs.length() > 3 and bs[0] == 109 {
 		var i = 1

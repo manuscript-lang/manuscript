@@ -22,12 +22,12 @@ import (
 	ip_parse, parse_port, split_host_port from "@std/internal/net/ip.ms",
 	NativeHandle,
 	NativeNetwork,
-	msstd_net_connection_read,
 	msstd_net_connection_write_bytes,
 	msstd_net_datagram_receive,
 	msstd_net_handle_close,
 	msstd_net_network,
 	msstd_net_network_close,
+	net_connection_read,
 	net_network_resolver,
 	network_is_open from "@std/internal/net/net.ms",
 	net_allows_host,
@@ -77,8 +77,8 @@ fn move DnsTcpGuard.close() Void! {
 	msstd_net_handle_close(self.conn)
 }
 
-fn io_error(msg &String) Error {
-	return Error(msg.clone(), kind: "EIO")
+fn io_error(msg String) Error {
+	return Error(msg, kind: "EIO")
 }
 
 fn remaining_ns(deadline UInt) Int {
@@ -148,9 +148,7 @@ fn read_exact(conn &NativeHandle, count, deadline UInt) Bytes! {
 
 	while out.length() < count {
 		need := count - out.length()
-		chunk := msstd_net_connection_read(
-			conn, need, nanoseconds(remaining_ns(deadline))
-		)?
+		chunk := net_connection_read(conn, need, nanoseconds(remaining_ns(deadline)))?
 		if chunk == null or chunk.is_empty() { return error(resource_closed()) }
 
 		out.append_bytes(chunk)
@@ -255,7 +253,7 @@ fn ask_servers(
 			continue
 		}
 
-		last_err = ans_res.err().clone()
+		last_err = ans_res.into_err()
 		if stops_asking(last_err) { break }
 	}
 

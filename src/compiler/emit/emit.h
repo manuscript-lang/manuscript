@@ -8,8 +8,8 @@
 #include "base/strbuild.h"
 #include "compiler/llvm/llvm_inproc.h"
 #include "compiler/mir/mir.h"
-#include "compiler/mir/mir_cgu.h"
-#include "compiler/mir/mir_data.h"
+#include "compiler/mirdata/mir_cgu.h"
+#include "compiler/mirdata/mir_data.h"
 
 typedef struct EmitOptions {
   bool places;     /* tag each instruction with its source line for the fault tables */

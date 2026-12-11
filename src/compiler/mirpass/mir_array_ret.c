@@ -1,5 +1,5 @@
-/* compiler/mir/mir_array_ret.c: a function that returns an array writes it into storage the caller made. */
-#include "compiler/mir/mir_internal.h"
+/* compiler/mirpass/mir_array_ret.c: a function that returns an array writes it into storage the caller made. */
+#include "compiler/mirpass/pass_internal.h"
 
 static MirValue mir_array_emit(MirFunc *func, MirInstList *out, MirOp op, const MirValue *args, uint32_t count,
                                MirImm imm, MirTy ty, MirLoc loc, MirModule *module) {

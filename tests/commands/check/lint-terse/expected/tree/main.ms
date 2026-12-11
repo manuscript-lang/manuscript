@@ -98,6 +98,13 @@ fn run() Void! {
 	return ok()
 }
 
+// Writing `xs[k]` needs the index, so this loop is not MSL123.
+fn negate(var xs &List[Int]) Void {
+	for k in 0..xs.length() {
+		xs[k] = -xs[k]
+	}
+}
+
 fn main() Void {
 	print(empties([], {}, ""))
 	print(slices([1]))
