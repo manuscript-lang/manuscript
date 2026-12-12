@@ -96,42 +96,33 @@ export type Part {
 	filename String = ""
 }
 
-// One `extension=media type` pair per line. The first line of a media type holds the
-// extension `extension_for_media_type` returns.
-MEDIA_TYPES := """
-html=text/html; charset=utf-8
-htm=text/html; charset=utf-8
-css=text/css; charset=utf-8
-js=text/javascript; charset=utf-8
-mjs=text/javascript; charset=utf-8
-txt=text/plain; charset=utf-8
-csv=text/csv; charset=utf-8
-md=text/markdown; charset=utf-8
-xml=text/xml; charset=utf-8
-json=application/json
-pdf=application/pdf
-zip=application/zip
-gz=application/gzip
-tar=application/x-tar
-wasm=application/wasm
-toml=application/toml
-yaml=application/yaml
-yml=application/yaml
-png=image/png
-jpg=image/jpeg
-jpeg=image/jpeg
-gif=image/gif
-webp=image/webp
-svg=image/svg+xml
-ico=image/x-icon
-mp3=audio/mpeg
-wav=audio/wav
-mp4=video/mp4
-webm=video/webm
-woff=font/woff
-woff2=font/woff2
-ttf=font/ttf
-"""
+// The media type of each file extension; text types carry `charset=utf-8`.
+MEDIA_TYPES Map[String, String] := {
+	"html": "text/html; charset=utf-8", "htm": "text/html; charset=utf-8",
+	"css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8",
+	"mjs": "text/javascript; charset=utf-8", "txt": "text/plain; charset=utf-8",
+	"csv": "text/csv; charset=utf-8", "md": "text/markdown; charset=utf-8",
+	"xml": "text/xml; charset=utf-8", "json": "application/json",
+	"pdf": "application/pdf", "zip": "application/zip", "gz": "application/gzip",
+	"tar": "application/x-tar", "wasm": "application/wasm", "toml": "application/toml",
+	"yaml": "application/yaml", "yml": "application/yaml", "png": "image/png",
+	"jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
+	"svg": "image/svg+xml", "ico": "image/x-icon", "mp3": "audio/mpeg",
+	"wav": "audio/wav", "mp4": "video/mp4", "webm": "video/webm", "woff": "font/woff",
+	"woff2": "font/woff2", "ttf": "font/ttf"
+}
+// The first extension registered for each media type, parameters left out.
+FIRST_EXTENSIONS Map[String, String] := {
+	"text/html": "html", "text/css": "css", "text/javascript": "js",
+	"text/plain": "txt", "text/csv": "csv", "text/markdown": "md", "text/xml": "xml",
+	"application/json": "json", "application/pdf": "pdf", "application/zip": "zip",
+	"application/gzip": "gz", "application/x-tar": "tar", "application/wasm": "wasm",
+	"application/toml": "toml", "application/yaml": "yaml", "image/png": "png",
+	"image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
+	"image/svg+xml": "svg", "image/x-icon": "ico", "audio/mpeg": "mp3",
+	"audio/wav": "wav", "video/mp4": "mp4", "video/webm": "webm", "font/woff": "woff",
+	"font/woff2": "woff2", "font/ttf": "ttf"
+}
 
 // Returns the media type for a file extension, with or without the leading dot and in
 // any case, or null when unknown. Text types include `charset=utf-8`, as in
@@ -139,27 +130,17 @@ ttf=font/ttf
 export fn media_type_for_extension(extension &String) String? {
 	lowered := extension.lower()
 	key := lowered.cut_prefix(".") or lowered
-
-	for line in MEDIA_TYPES.lines() {
-		at := line.index_of("=") or 0
-		if line.view(0, at) == key { return line.view(at + 1, line.length()).clone() }
-	}
-
-	return null
+	return MEDIA_TYPES.get(key).clone()
 }
 
 // Returns the first extension, with its dot, registered for a media type (parameters
 // ignored), or null.
 export fn extension_for_media_type(media_type &String) String? {
 	wanted := media_type.split(";")[0].trim().lower()
+	found := FIRST_EXTENSIONS.get(wanted)
+	if found == null { return null }
 
-	for line in MEDIA_TYPES.lines() {
-		at := line.index_of("=") or 0
-		essence := line.view(at + 1, line.length()).split(";")[0]
-		if essence == wanted { return f".{line.view(0, at)}" }
-	}
-
-	return null
+	return f".{found}"
 }
 
 // Parses `type/subtype; name=value; name="quoted value"`. Names and the essence are
