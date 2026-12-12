@@ -3,6 +3,7 @@ import (
 
 	entity_key from "@std/internal/html/entity_keys.ms",
 	ascii_alnum, hex_value from "@std/internal/text/ascii.ms",
+	first_html_special from "@std/internal/text/scan.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
@@ -538,19 +539,16 @@ fn replacement(c Int) String {
 // `text` safe for an HTML text or quoted attribute context.
 export fn escape_text(text &String) String {
 	data := text.view_bytes()
+	size := data.length()
 	var out = BytesBuilder()
 	var start UInt = 0
+	var at = first_html_special(data, size, 0)
 
-	for i in 0..data.length() {
-		c := data.get(i).to_int()
-		if c < 34 or c > 62 { continue }
-
-		text_for := replacement(c)
-		if text_for.is_empty() { continue }
-
-		out.append_bytes(data.view(start, i))
-		out.append_bytes(text_for.view_bytes())
-		start = i + 1
+	while at < size {
+		out.append_bytes(data.view(start, at))
+		out.append_bytes(replacement(data.get(at).to_int()).view_bytes())
+		start = at + 1
+		at = first_html_special(data, size, start)
 	}
 
 	if start == 0 { return text.clone() }

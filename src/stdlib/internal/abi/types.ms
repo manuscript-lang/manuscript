@@ -135,14 +135,4 @@ export type MsCertInfo {
 
 export extern type H2Session
 
-export H2_EV_HEAD := 1
-export H2_EV_DATA := 2
-export H2_EV_END_STREAM := 3
-export H2_EV_RST_STREAM := 4
-export H2_EV_GOAWAY := 5
-export H2_EV_WINDOW := 6
-export H2_NO_ERROR := 0
-export H2_INTERNAL_ERROR := 2
-export H2_CANCEL := 8
-
 export extern type RegexScratch

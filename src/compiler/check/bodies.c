@@ -2,6 +2,7 @@
 #include "compiler/check/body.h"
 #include "base/alloc.h"
 #include "compiler/check/check_internal.h"
+#include "compiler/check/scope_walk.h"
 #include "compiler/syntax/walk.h"
 
 static MsName intern_s(const Body *body, const char *text) {
@@ -663,6 +664,9 @@ void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDe
   resolver_init(&body.resolver, program, module);
   body.typed.len = 0;
   body.next_local = 0;
+  const size_t before_names = program->diagnostics.len;
+  ms_check_names_body(program, module, decl, method);
+  ms_check_defer(program, before_names);
   if (method != NULL) method_decl(&body, method);
   else declaration(&body, decl);
   body_scope_reset(&body, 0);

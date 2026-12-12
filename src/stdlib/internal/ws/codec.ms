@@ -14,41 +14,44 @@ import (
 	valid_received_close_code from "@std/internal/ws/frame.ms",
 )
 
-STAGE_HEADER := 0
-STAGE_PAYLOAD := 1
-PHASE_NONE := 0
-PHASE_MORE := 1
-PHASE_FINAL := 2
-export POLL_WAIT := 0
-export POLL_EVENT := 1
-export POLL_ERROR := 2
-export EV_MESSAGE := 0
-export EV_PING := 1
-export EV_PONG := 2
-export EV_CLOSE := 3
-export DEC_ERR_PROTOCOL := 0
-export DEC_ERR_LIMIT := 1
-export DEC_ERR_INVALID_PAYLOAD := 2
-export DEC_ERR_OVERFLOW := 3
-export DEC_ERR_CORRUPT := 4
+enum Stage {
+	Header
+	Payload
+}
 
-export type WsEvent {
-	kind Int
-	text Bool
-	code Int
-	data Bytes
+enum Phase {
+	Idle
+	More
+	Final
+}
+
+// What a frame handed up: a data message, or a control frame.
+export enum WsEvent {
+	Message(text Bool, data Bytes)
+	Ping(data Bytes)
+	Pong
+	Close(code Int, data Bytes)
+}
+
+export enum DecodeFault {
+	Protocol
+	Limit
+	InvalidPayload
+	Overflow
+	Corrupt
 }
 
 export type WsDecError {
-	kind Int
+	kind DecodeFault
 	text String
 	body, reply_close Bool
 }
 
-export type WsPollResult {
-	status Int
-	event WsEvent?
-	err WsDecError?
+// One step of decoding: wait for more bytes, hand up an event, or fail.
+export enum WsPoll {
+	Wait
+	Event(event WsEvent)
+	Fault(fault WsDecError)
 }
 
 export type WsDecoder {
@@ -56,12 +59,14 @@ export type WsDecoder {
 	limit UInt
 	input BytesBuilder
 	start UInt
-	stage, opcode Int
+	stage Stage
+	opcode Int
 	fin, masked Bool
 	key0, key1, key2, key3 Int
 	remaining, mask_pos UInt
 	control BytesBuilder
-	message_phase, msg_kind Int
+	message_phase Phase
+	msg_kind Int
 	compressed Bool
 	wire_len UInt
 	message BytesBuilder
@@ -86,7 +91,7 @@ fn var WsDecoder.push(data &Bytes) Void {
 }
 
 fn WsDecoder.in_message() Bool {
-	return self.message_phase != PHASE_NONE
+	return self.message_phase != Phase.Idle
 }
 
 fn WsDecoder.avail_len() UInt {
@@ -97,31 +102,32 @@ fn WsDecoder.byte_at(offset UInt) Int {
 	return self.input.get(self.start + offset).to_int()
 }
 
-fn WsDecoder.fail_text(text String) WsPollResult {
-	return error_result(WsDecError(
-		kind: DEC_ERR_PROTOCOL, text: text, body: self.in_message(), reply_close: false
+fn WsDecoder.fail_text(text String) WsPoll {
+	return WsPoll.Fault(WsDecError(
+		kind: DecodeFault.Protocol, text: text, body: self.in_message(),
+		reply_close: false
 	))
 }
 
-fn WsDecoder.fail_limit() WsPollResult {
-	return error_result(WsDecError(
-		kind: DEC_ERR_LIMIT, text: "", body: self.in_message(), reply_close: true
+fn WsDecoder.fail_limit() WsPoll {
+	return WsPoll.Fault(WsDecError(
+		kind: DecodeFault.Limit, text: "", body: self.in_message(), reply_close: true
 	))
 }
 
 // The reason the sequence of frames is invalid at a frame with this opcode, or empty.
 fn WsDecoder.sequence_reason(opcode Int) String {
 	if opcode == WS_OP_TEXT or opcode == WS_OP_BINARY {
-		return if self.message_phase == PHASE_MORE { "data before FIN" } else { "" }
+		return if self.message_phase == Phase.More { "data before FIN" } else { "" }
 	}
 	if opcode == WS_OP_CONT {
-		return if self.message_phase != PHASE_MORE { "continuation after FIN" } else { "" }
+		return if self.message_phase != Phase.More { "continuation after FIN" } else { "" }
 	}
 
 	return f"bad opcode {opcode}"
 }
 
-fn WsDecoder.check_first_two(b0, b1 Int) WsPollResult? {
+fn WsDecoder.check_first_two(b0, b1 Int) WsPoll? {
 	opcode := b0 % 16
 	var reasons = reserved_reasons(b0, opcode, self.deflate)
 
@@ -139,9 +145,7 @@ fn WsDecoder.check_first_two(b0, b1 Int) WsPollResult? {
 	return self.fail_text(reasons)
 }
 
-fn var WsDecoder.accept_data_header(
-	opcode Int, length UInt, compressed Bool
-) WsPollResult? {
+fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) WsPoll? {
 	starts := opcode != WS_OP_CONT
 	var base UInt = 0
 	if not starts { base = self.wire_len }
@@ -180,7 +184,7 @@ fn var WsDecoder.begin_payload(b0, b1 Int, length, total UInt) Void {
 	fin := (b0 / 128) % 2 == 1
 	ext := extended_length_bytes(b1 % 128)
 	if opcode == WS_OP_TEXT or opcode == WS_OP_BINARY or opcode == WS_OP_CONT {
-		self.message_phase = if fin { PHASE_FINAL } else { PHASE_MORE }
+		self.message_phase = if fin { Phase.Final } else { Phase.More }
 	}
 	self.opcode = opcode
 	self.fin = fin
@@ -197,12 +201,12 @@ fn var WsDecoder.begin_payload(b0, b1 Int, length, total UInt) Void {
 	self.mask_pos = 0
 	self.control.clear()
 	self.start += total
-	self.stage = STAGE_PAYLOAD
+	self.stage = Stage.Payload
 }
 
-fn var WsDecoder.step_header() WsPollResult? {
+fn var WsDecoder.step_header() WsPoll? {
 	avail := self.avail_len()
-	if avail < 2 { return waiting() }
+	if avail < 2 { return WsPoll.Wait }
 
 	b0 := self.byte_at(0)
 	b1 := self.byte_at(1)
@@ -213,7 +217,7 @@ fn var WsDecoder.step_header() WsPollResult? {
 	ext := extended_length_bytes(short_len)
 	var total = 2 + ext
 	if b1 >= 128 { total += 4 }
-	if avail < total { return waiting() }
+	if avail < total { return WsPoll.Wait }
 
 	length := self.read_length(short_len)
 	if length == NO_POS { return self.fail_limit() }
@@ -276,12 +280,10 @@ fn var WsDecoder.append_payload(take UInt, to_control Bool) Void {
 	}
 }
 
-fn var WsDecoder.close_event(payload &Bytes) WsPollResult {
+fn var WsDecoder.close_event(payload &Bytes) WsPoll {
 	plen := payload.length()
 	if plen == 0 {
-		return event_result(WsEvent(
-			kind: EV_CLOSE, text: false, code: WS_CLOSE_NO_STATUS, data: Bytes([])
-		))
+		return WsPoll.Event(WsEvent.Close(WS_CLOSE_NO_STATUS, Bytes([])))
 	}
 	if plen == 1 { return self.fail_text("close payload has one byte") }
 
@@ -292,27 +294,25 @@ fn var WsDecoder.close_event(payload &Bytes) WsPollResult {
 
 	reason := payload.view(2, plen).clone()
 	if not is_valid(reason) {
-		return error_result(WsDecError(
-			kind: DEC_ERR_INVALID_PAYLOAD, text: "", body: self.in_message(),
+		return WsPoll.Fault(WsDecError(
+			kind: DecodeFault.InvalidPayload, text: "", body: self.in_message(),
 			reply_close: false
 		))
 	}
 
-	return event_result(WsEvent(kind: EV_CLOSE, text: false, code: code, data: reason))
+	return WsPoll.Event(WsEvent.Close(code, reason))
 }
 
-fn var WsDecoder.control_event() WsPollResult {
+fn var WsDecoder.control_event() WsPoll {
 	payload := self.control.drain()
 	if self.opcode == WS_OP_CLOSE { return self.close_event(payload) }
+	if self.opcode == WS_OP_PING { return WsPoll.Event(WsEvent.Ping(payload)) }
 
-	return event_result(WsEvent(
-		kind: if self.opcode == WS_OP_PING { EV_PING } else { EV_PONG }, text: false,
-		code: 0, data: payload
-	))
+	return WsPoll.Event(WsEvent.Pong)
 }
 
-fn var WsDecoder.finish_message() WsPollResult {
-	self.message_phase = PHASE_NONE
+fn var WsDecoder.finish_message() WsPoll {
+	self.message_phase = Phase.Idle
 
 	var data = self.message.drain()
 
@@ -322,8 +322,8 @@ fn var WsDecoder.finish_message() WsPollResult {
 
 		if inf.is_error() {
 			ek := inf.err().kind.clone() or ""
-			return error_result(WsDecError(
-				kind: if ek == "EOVERFLOW" { DEC_ERR_OVERFLOW } else { DEC_ERR_CORRUPT },
+			return WsPoll.Fault(WsDecError(
+				kind: if ek == "EOVERFLOW" { DecodeFault.Overflow } else { DecodeFault.Corrupt },
 				text: "",
 				body: false,
 				reply_close: false,
@@ -333,12 +333,10 @@ fn var WsDecoder.finish_message() WsPollResult {
 		data = inf.get()
 	}
 
-	return event_result(WsEvent(
-		kind: EV_MESSAGE, text: self.msg_kind == WS_OP_TEXT, code: 0, data: data
-	))
+	return WsPoll.Event(WsEvent.Message(self.msg_kind == WS_OP_TEXT, data))
 }
 
-fn var WsDecoder.step_payload() WsPollResult? {
+fn var WsDecoder.step_payload() WsPoll? {
 	avail := self.avail_len()
 	take := if avail < self.remaining { avail } else { self.remaining }
 
@@ -348,18 +346,18 @@ fn var WsDecoder.step_payload() WsPollResult? {
 		self.start += take
 	}
 
-	if self.remaining > 0 { return waiting() }
+	if self.remaining > 0 { return WsPoll.Wait }
 
-	self.stage = STAGE_HEADER
+	self.stage = Stage.Header
 	if self.opcode >= WS_OP_CLOSE { return self.control_event() }
 	if self.fin { return self.finish_message() }
 
 	return null
 }
 
-fn var WsDecoder.poll() WsPollResult {
+fn var WsDecoder.poll() WsPoll {
 	while true {
-		step := if self.stage == STAGE_HEADER {
+		step := if self.stage == Stage.Header {
 			self.step_header()
 		} else {
 			self.step_payload()
@@ -371,23 +369,11 @@ fn var WsDecoder.poll() WsPollResult {
 export fn new_ws_decoder(server, deflate, has_limit Bool, limit UInt) WsDecoder {
 	return WsDecoder(
 		server: server, deflate: deflate, has_limit: has_limit, limit: limit,
-		input: BytesBuilder(), start: 0, stage: STAGE_HEADER, opcode: 0, fin: false,
+		input: BytesBuilder(), start: 0, stage: Stage.Header, opcode: 0, fin: false,
 		masked: false, key0: 0, key1: 0, key2: 0, key3: 0, remaining: 0, mask_pos: 0,
-		control: BytesBuilder(), message_phase: PHASE_NONE, msg_kind: WS_OP_BINARY,
+		control: BytesBuilder(), message_phase: Phase.Idle, msg_kind: WS_OP_BINARY,
 		compressed: false, wire_len: 0, message: BytesBuilder()
 	)
-}
-
-fn waiting() WsPollResult {
-	return WsPollResult(status: POLL_WAIT, event: null, err: null)
-}
-
-fn event_result(event WsEvent) WsPollResult {
-	return WsPollResult(status: POLL_EVENT, event: event, err: null)
-}
-
-fn error_result(err WsDecError) WsPollResult {
-	return WsPollResult(status: POLL_ERROR, event: null, err: err)
 }
 
 fn append_reason(existing, addition String) String {

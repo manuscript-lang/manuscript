@@ -11,9 +11,14 @@ import (
 )
 
 MAX_H1_BUF UInt := 1073741824
-export H1_PARSE_PARTIAL := 0
-export H1_PARSE_COMPLETE := 1
-export H1_PARSE_BAD := 2
+
+// How far a message head parsed: more bytes are needed, it is whole, or it is bad.
+export enum HeadParse {
+	Partial
+	Complete
+	Bad
+}
+
 MALFORMED := "malformed HTTP request"
 TOO_LARGE := "request header fields too large"
 METHODS List[String] := [
@@ -24,7 +29,7 @@ KIND_NAMES List[String] := [
 ]
 
 export type H1ParseRawResult {
-	state Int
+	state HeadParse
 	used UInt
 	minor, method_code Int
 	method_len, target_off, target_len UInt
@@ -34,7 +39,7 @@ export type H1ParseRawResult {
 	bad_reason String
 }
 
-fn parse_result(state, status Int, reason String) H1ParseRawResult {
+fn parse_result(state HeadParse, status Int, reason String) H1ParseRawResult {
 	return H1ParseRawResult(
 		state: state, used: 0, minor: 1, method_code: 0, method_len: 0, target_off: 0,
 		target_len: 0, bad_status: status, hosts: 0, host_off: 0, host_len: 0,
@@ -44,11 +49,11 @@ fn parse_result(state, status Int, reason String) H1ParseRawResult {
 }
 
 fn partial_raw() H1ParseRawResult {
-	return parse_result(H1_PARSE_PARTIAL, 0, "")
+	return parse_result(HeadParse.Partial, 0, "")
 }
 
 fn bad_raw(status Int, reason String) H1ParseRawResult {
-	return parse_result(H1_PARSE_BAD, status, reason)
+	return parse_result(HeadParse.Bad, status, reason)
 }
 
 // The code of a well-known method (GET is 1), or 0.
@@ -222,7 +227,7 @@ fn set_request_line(
 }
 
 fn mark_complete(var res &H1ParseRawResult, used UInt, text Bool) Void {
-	res.state = H1_PARSE_COMPLETE
+	res.state = HeadParse.Complete
 	res.used = used
 	res.text = text
 }

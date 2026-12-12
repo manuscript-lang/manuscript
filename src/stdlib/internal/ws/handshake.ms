@@ -12,6 +12,7 @@ import (
 	sha1_digest from "@std/internal/crypto/crypto.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client_headers.ms",
+	HeadParse from "@std/internal/http/h1_parse.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
 	header_canonical_name, header_eq_ci, header_valid_name, header_valid_text,
 	trim_blanks from "@std/internal/http/headers.ms",
@@ -314,13 +315,14 @@ export fn ws_build_client_request(
 }
 
 export type ParsedHead {
-	kind, status Int
+	kind HeadParse
+	status Int
 	fields HttpHeaders
 	used UInt
 }
 
 fn bad_head() ParsedHead {
-	return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
+	return ParsedHead(kind: HeadParse.Bad, status: 0, fields: headers(), used: 0)
 }
 
 fn find_crlf(buf &Bytes, start UInt) UInt? {
@@ -378,11 +380,11 @@ fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
 	return not parsed.append(name_str, val_bytes).is_error()
 }
 
-// The state of a head that has not ended yet: kind 2 once it exceeds `limit`.
+// The state of a head that has not ended yet: `Bad` once it exceeds `limit`.
 fn unfinished_head(buf &Bytes, limit UInt) ParsedHead {
 	return ParsedHead(
-		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
-		used: 0
+		kind: if buf.length() > limit { HeadParse.Bad } else { HeadParse.Partial },
+		status: 0, fields: headers(), used: 0
 	)
 }
 
@@ -400,7 +402,9 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 		crlf := find_crlf(buf, pos)
 		if crlf == null { break }
 		if crlf == pos {
-			return ParsedHead(kind: 1, status: status, fields: parsed, used: crlf + 2)
+			return ParsedHead(
+				kind: HeadParse.Complete, status: status, fields: parsed, used: crlf + 2
+			)
 		}
 
 		line := buf.view(pos, crlf)
