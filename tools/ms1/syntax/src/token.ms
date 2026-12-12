@@ -75,6 +75,17 @@ export TK_THIN_ARROW UInt8 := 72
 export TK_STAR_EQ UInt8 := 73
 export TK_SLASH_EQ UInt8 := 74
 export TK_PERCENT_EQ UInt8 := 75
+export TK_CARET UInt8 := 76
+export TK_TILDE UInt8 := 77
+export TK_SHL UInt8 := 78
+export TK_SHR UInt8 := 79
+export TK_USHR UInt8 := 80
+export TK_AMP_EQ UInt8 := 81
+export TK_PIPE_EQ UInt8 := 82
+export TK_CARET_EQ UInt8 := 83
+export TK_SHL_EQ UInt8 := 84
+export TK_SHR_EQ UInt8 := 85
+export TK_USHR_EQ UInt8 := 86
 export TK_INVALID UInt8 := 255
 
 export fn is_contextual_name(kind UInt8) Bool {

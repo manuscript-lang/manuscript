@@ -18,7 +18,7 @@ export fn is_intrinsic_name(name &String) Bool {
 	return (
 		name == "Bool" or name == "Int" or name == "Float" or name == "Int8"
 		or name == "Int16" or name == "Int32" or name == "Int64" or name == "UInt8"
-		or name == "UInt16" or name == "UInt32" or name == "UInt64" or name == "Float32"
+		or name == "UInt16" or name == "UInt32" or name == "UInt64" or name == "UInt" or name == "Float32"
 		or name == "Float64" or name == "String" or name == "Void" or name == "Never"
 	)
 }

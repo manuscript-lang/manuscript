@@ -59,6 +59,7 @@ export NK_TYPE_ARRAY UInt8 := 62  // a=len (UInt32), b=elem_type_node
 export UOP_NEG UInt32 := 1
 export UOP_NOT UInt32 := 2
 export UOP_POS UInt32 := 3
+export UOP_BITNOT UInt32 := 4
 // Binary ops
 export BOP_ADD UInt32 := 1
 export BOP_SUB UInt32 := 2
@@ -74,6 +75,12 @@ export BOP_GE UInt32 := 11
 export BOP_AND UInt32 := 12
 export BOP_OR UInt32 := 13
 export BOP_RANGE UInt32 := 15
+export BOP_BITAND UInt32 := 16
+export BOP_BITOR UInt32 := 17
+export BOP_BITXOR UInt32 := 18
+export BOP_SHL UInt32 := 19
+export BOP_SHR UInt32 := 20
+export BOP_USHR UInt32 := 21
 
 export type Ast {
 	tags List[UInt8]

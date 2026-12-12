@@ -67,6 +67,17 @@ import (
 	TK_OR,
 	TK_PERCENT,
 	TK_PERCENT_EQ,
+	TK_AMP_EQ,
+	TK_CARET,
+	TK_CARET_EQ,
+	TK_PIPE_EQ,
+	TK_SHL,
+	TK_SHL_EQ,
+	TK_SHR,
+	TK_SHR_EQ,
+	TK_TILDE,
+	TK_USHR,
+	TK_USHR_EQ,
 	TK_PIPE,
 	TK_PLUS,
 	TK_PLUS_EQ,
@@ -1528,6 +1539,18 @@ fn lex_run(
 			continue
 		}
 
+		// Shifts and the operator-and-`=` forms of the bitwise operators
+		after := lx.peek_at(lx.pos + 2)
+		wide := bit_operator_kind(b, next, after, lx.peek_at(lx.pos + 3))
+
+		if wide != TK_INVALID {
+			for step in 0..bit_operator_length(wide) {
+				void lx.advance()
+			}
+			lx.tokens.push(wide, start_u, lx.pos.to_uint32() or 0)
+			continue
+		}
+
 		// Two-character operators
 		two_kind := two_byte_kind(b, next)
 
@@ -1822,6 +1845,28 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 	return lines
 }
 
+// The shift or bitwise operator-and-`=` token that starts with these four bytes, or `TK_INVALID`.
+fn bit_operator_kind(b, c1, c2, c3 UInt8) UInt8 {
+	if b == 62 and c1 == 62 and c2 == 62 {
+		return if c3 == 61 { TK_USHR_EQ } else { TK_USHR }
+	}
+	if b == 60 and c1 == 60 { return if c2 == 61 { TK_SHL_EQ } else { TK_SHL } }
+	if b == 62 and c1 == 62 { return if c2 == 61 { TK_SHR_EQ } else { TK_SHR } }
+	if c1 == 61 and b == 38 { return TK_AMP_EQ }
+	if c1 == 61 and b == 124 { return TK_PIPE_EQ }
+	if c1 == 61 and b == 94 { return TK_CARET_EQ }
+
+	return TK_INVALID
+}
+
+// How many bytes the token from `bit_operator_kind` spans.
+fn bit_operator_length(kind UInt8) Int {
+	if kind == TK_USHR_EQ { return 4 }
+	if kind == TK_USHR or kind == TK_SHL_EQ or kind == TK_SHR_EQ { return 3 }
+
+	return 2
+}
+
 fn two_byte_kind(b, next UInt8) UInt8 {
 	if b == 58 and next == 61 { return TK_COLON_EQ }
 	if b == 61 and next == 62 { return TK_ARROW }
@@ -1861,6 +1906,8 @@ fn single_byte_kind(b UInt8) UInt8 {
 	if b == 63 { return TK_QUESTION }
 	if b == 38 { return TK_AMP }
 	if b == 124 { return TK_PIPE }
+	if b == 94 { return TK_CARET }
+	if b == 126 { return TK_TILDE }
 
 	return TK_INVALID
 }

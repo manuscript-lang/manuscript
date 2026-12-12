@@ -1,7 +1,6 @@
 // Parser diagnostic formatting helpers: token descriptions, expected-token hints, and
 // foreign-keyword advice (port of src/compiler/syntax/parse_core.c and parse_tables.c).
 import (
-	NO_BITWISE_HINT from "./lex_helpers.ms",
 	TK_AMP,
 	TK_AND,
 	TK_ARROW,
@@ -50,6 +49,17 @@ import (
 	TK_OR,
 	TK_PERCENT,
 	TK_PERCENT_EQ,
+	TK_AMP_EQ,
+	TK_CARET,
+	TK_CARET_EQ,
+	TK_PIPE_EQ,
+	TK_SHL,
+	TK_SHL_EQ,
+	TK_SHR,
+	TK_SHR_EQ,
+	TK_TILDE,
+	TK_USHR,
+	TK_USHR_EQ,
 	TK_PIPE,
 	TK_PLUS,
 	TK_PLUS_EQ,
@@ -150,6 +160,17 @@ export fn tok_spelling(kind UInt8) String {
 	if kind == TK_BANG { return "!" }
 	if kind == TK_AMP { return "&" }
 	if kind == TK_PIPE { return "|" }
+	if kind == TK_CARET { return "^" }
+	if kind == TK_TILDE { return "~" }
+	if kind == TK_SHL { return "<<" }
+	if kind == TK_SHR { return ">>" }
+	if kind == TK_USHR { return ">>>" }
+	if kind == TK_AMP_EQ { return "&=" }
+	if kind == TK_PIPE_EQ { return "|=" }
+	if kind == TK_CARET_EQ { return "^=" }
+	if kind == TK_SHL_EQ { return "<<=" }
+	if kind == TK_SHR_EQ { return ">>=" }
+	if kind == TK_USHR_EQ { return ">>>=" }
 	if kind == TK_NEWLINE { return "NEWLINE" }
 	if kind == TK_EOF { return "EOF" }
 
@@ -415,7 +436,6 @@ export RANGE_CHAIN_MSG String := "a range cannot chain; write one 'start..end', 
 export TUPLE_MSG String := "Manuscript has no tuples; declare a type with 'type Pair { ... }' and named fields, or use a List when the items share one type"
 export SLICE_MSG String := "there is no slice syntax; call slice(start: 0, end: 2) on a List or String"
 export DESTRUCTURE_REMOVED_MSG String := "there is no destructuring; bind the value, then read its fields or items: p := f(), x := p.x, first := xs[0]"
-export PIPE_REMOVED_MSG String := "there is no pipe operator; call the function, f(x, a: 1), or the method, x.f(a: 1)"
 export PATTERN_PIPE_MSG String := "patterns cannot be combined with '|'; write one arm per case, and call a helper from each when they share a body"
 export MATCH_GUARD_MSG String := "match arms have no guards; bind the case, then test the condition with if/else in the arm body, or use if/else instead of match"
 export IMPORT_BRACES_MSG String := "imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, b) from \"path.ms\"' to wrap across lines"
@@ -473,12 +493,6 @@ export fn expression_hint(found_kind, before UInt8, word &String) String {
 	}
 	if found_kind == TK_GT and before == TK_LT {
 		return "'<>' is not an operator; write '!=' for inequality"
-	}
-	if (
-		(found_kind == TK_LT and before == TK_LT)
-		or (found_kind == TK_GT and before == TK_GT)
-	) {
-		return NO_BITWISE_HINT.clone()
 	}
 	if found_kind == TK_STAR and before == TK_STAR {
 		return "there is no '**' power operator; multiply explicitly or call a function from @std/math/math.ms"

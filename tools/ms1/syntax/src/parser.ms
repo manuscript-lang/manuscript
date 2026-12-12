@@ -12,6 +12,12 @@ import (
 	BOP_LE,
 	BOP_LT,
 	BOP_MOD,
+	BOP_BITAND,
+	BOP_BITOR,
+	BOP_BITXOR,
+	BOP_SHL,
+	BOP_SHR,
+	BOP_USHR,
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
@@ -67,10 +73,10 @@ import (
 	TypeParamList,
 	UOP_NEG,
 	UOP_NOT,
+	UOP_BITNOT,
 	UOP_POS,
 	ast_new,
 	dedent_multiline from "./ast.ms",
-	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex, lex_strict, unlexable_source from "./lexer.ms",
 	ASSIGN_TARGET_MSG,
 	CLOSURE_FN_ARROW_MSG,
@@ -97,7 +103,6 @@ import (
 	MATCH_GUARD_MSG,
 	NO_DEFAULT_MSG,
 	PATTERN_PIPE_MSG,
-	PIPE_REMOVED_MSG,
 	RANGE_CHAIN_MSG,
 	SLICE_MSG,
 	STANDALONE_MSG,
@@ -164,6 +169,17 @@ import (
 	TK_OR,
 	TK_PERCENT,
 	TK_PERCENT_EQ,
+	TK_AMP_EQ,
+	TK_CARET,
+	TK_CARET_EQ,
+	TK_PIPE_EQ,
+	TK_SHL,
+	TK_SHL_EQ,
+	TK_SHR,
+	TK_SHR_EQ,
+	TK_TILDE,
+	TK_USHR,
+	TK_USHR_EQ,
 	TK_PIPE,
 	TK_PLUS,
 	TK_PLUS_EQ,
@@ -438,6 +454,12 @@ fn Parser.compound_operator(kind UInt8) UInt8 {
 	if kind == TK_STAR_EQ { return TK_STAR }
 	if kind == TK_SLASH_EQ { return TK_SLASH }
 	if kind == TK_PERCENT_EQ { return TK_PERCENT }
+	if kind == TK_AMP_EQ { return TK_AMP }
+	if kind == TK_PIPE_EQ { return TK_PIPE }
+	if kind == TK_CARET_EQ { return TK_CARET }
+	if kind == TK_SHL_EQ { return TK_SHL }
+	if kind == TK_SHR_EQ { return TK_SHR }
+	if kind == TK_USHR_EQ { return TK_USHR }
 
 	return TK_INVALID
 }
@@ -616,7 +638,8 @@ fn is_mode_word(w &String) Bool => w == "var" or w == "move" or w == "hold"
 fn is_assign_op(k UInt8) Bool {
 	return (
 		k == TK_EQ or k == TK_PLUS_EQ or k == TK_MINUS_EQ or k == TK_STAR_EQ
-		or k == TK_SLASH_EQ or k == TK_PERCENT_EQ
+		or k == TK_SLASH_EQ or k == TK_PERCENT_EQ or k == TK_AMP_EQ or k == TK_PIPE_EQ
+		or k == TK_CARET_EQ or k == TK_SHL_EQ or k == TK_SHR_EQ or k == TK_USHR_EQ
 	)
 }
 
@@ -625,6 +648,12 @@ fn assign_binop(k UInt8) UInt32 {
 	if k == TK_MINUS_EQ { return BOP_SUB }
 	if k == TK_STAR_EQ { return BOP_MUL }
 	if k == TK_SLASH_EQ { return BOP_DIV }
+	if k == TK_AMP_EQ { return BOP_BITAND }
+	if k == TK_PIPE_EQ { return BOP_BITOR }
+	if k == TK_CARET_EQ { return BOP_BITXOR }
+	if k == TK_SHL_EQ { return BOP_SHL }
+	if k == TK_SHR_EQ { return BOP_SHR }
+	if k == TK_USHR_EQ { return BOP_USHR }
 
 	return BOP_MOD
 }
@@ -2604,8 +2633,12 @@ fn binop_prec(kind UInt8) Int {
 		return COMPARE_PREC
 	}
 	if kind == TK_DOT_DOT { return 6 }
-	if kind == TK_PLUS or kind == TK_MINUS { return 7 }
-	if kind == TK_STAR or kind == TK_SLASH or kind == TK_PERCENT { return 8 }
+	if kind == TK_PIPE { return 7 }
+	if kind == TK_CARET { return 8 }
+	if kind == TK_AMP { return 9 }
+	if kind == TK_SHL or kind == TK_SHR or kind == TK_USHR { return 10 }
+	if kind == TK_PLUS or kind == TK_MINUS { return 11 }
+	if kind == TK_STAR or kind == TK_SLASH or kind == TK_PERCENT { return 12 }
 
 	return 0
 }
@@ -2624,6 +2657,12 @@ fn binop_code(kind UInt8) UInt32 {
 	if kind == TK_GT_EQ { return BOP_GE }
 	if kind == TK_AND { return BOP_AND }
 	if kind == TK_DOT_DOT { return BOP_RANGE }
+	if kind == TK_AMP { return BOP_BITAND }
+	if kind == TK_PIPE { return BOP_BITOR }
+	if kind == TK_CARET { return BOP_BITXOR }
+	if kind == TK_SHL { return BOP_SHL }
+	if kind == TK_SHR { return BOP_SHR }
+	if kind == TK_USHR { return BOP_USHR }
 
 	return BOP_OR
 }
@@ -2683,13 +2722,8 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 					first_idx, first_idx + 1,
 					"'&&' is not an operator; write 'and' for logical and", "and"
 				)
-			} else {
-				self.error(
-					f"'&' is not an operator; write 'and' for logical and; {NO_BITWISE_HINT}"
-				)
+				return left
 			}
-
-			return left
 		}
 
 		if k == TK_PIPE {
@@ -2703,11 +2737,8 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 					first_idx, first_idx + 1,
 					"'||' is not an operator; write 'or' for logical or", "or"
 				)
-			} else {
-				self.error(PIPE_REMOVED_MSG)
+				return left
 			}
-
-			return left
 		}
 
 		prec := binop_prec(k)
@@ -2871,6 +2902,14 @@ fn var Parser.parse_unary() UInt32 {
 
 		operand := self.parse_unary()
 		return self.ast.add_node(NK_UNARY, UOP_NEG, operand, span)
+	}
+
+	if k == TK_TILDE {
+		span := self.cur_span()
+		self.pos += 1
+
+		operand := self.parse_unary()
+		return self.ast.add_node(NK_UNARY, UOP_BITNOT, operand, span)
 	}
 
 	primary := self.parse_primary()

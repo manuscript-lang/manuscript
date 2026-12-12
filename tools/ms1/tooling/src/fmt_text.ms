@@ -27,7 +27,11 @@ import (
 	TK_NEWLINE,
 	TK_NOT,
 	TK_OR,
+	TK_CARET,
 	TK_PERCENT,
+	TK_SHL,
+	TK_SHR,
+	TK_USHR,
 	TK_PIPE,
 	TK_PLUS,
 	TK_RBRACE,
@@ -512,7 +516,8 @@ fn brace_is_map(last_kind UInt8) Bool {
 	}
 	if (
 		last_kind == TK_PLUS or last_kind == TK_MINUS or last_kind == TK_STAR
-		or last_kind == TK_SLASH or last_kind == TK_PERCENT
+		or last_kind == TK_SLASH or last_kind == TK_PERCENT or last_kind == TK_CARET
+		or last_kind == TK_SHL or last_kind == TK_SHR or last_kind == TK_USHR
 	) {
 		return true
 	}

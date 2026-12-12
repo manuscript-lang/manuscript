@@ -704,7 +704,7 @@ export fn is_intrinsic_type_param(name &String) Bool {
 	return (
 		name == "Int" or name == "Int8" or name == "Int16" or name == "Int32"
 		or name == "Int64" or name == "UInt8" or name == "UInt16" or name == "UInt32"
-		or name == "UInt64" or name == "Float" or name == "Float32" or name == "Float64"
+		or name == "UInt64" or name == "UInt" or name == "Float" or name == "Float32" or name == "Float64"
 		or name == "Bool" or name == "String" or name == "Bytes" or name == "Void"
 		or name == "Never" or name == "Null" or name == "Equal" or name == "Comparable"
 		or name == "Hashable" or name == "Clonable"

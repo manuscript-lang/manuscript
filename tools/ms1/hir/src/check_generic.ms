@@ -39,7 +39,7 @@ fn primitive_type_by_name(name &String) UInt32 {
 	if name == "UInt8" { return TY_UINT8 }
 	if name == "UInt16" { return TY_UINT16 }
 	if name == "UInt32" { return TY_UINT32 }
-	if name == "UInt64" { return TY_UINT64 }
+	if name == "UInt64" or name == "UInt" { return TY_UINT64 }
 	if name == "Float" or name == "Float64" { return TY_FLOAT64 }
 	if name == "Float32" { return TY_FLOAT32 }
 	if name == "Bool" { return TY_BOOL }

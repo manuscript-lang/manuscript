@@ -2,7 +2,6 @@
 // (port of src/compiler/syntax/lex_scan.c and lex_layout.c).
 import Bytes, BytesBuilder from "@std/bytes.ms"
 
-export NO_BITWISE_HINT String := "there are no bitwise operators; call bit_and, bit_or, bit_xor, bit_not, shift_left or shift_right from @std/math/math.ms"
 export COMMENT_CR String := "lone carriage returns are not allowed in comments; use line endings of LF or CRLF"
 export COMMENT_BIDI String := "bidirectional text controls (U+202A..U+202E, U+2066..U+2069) are not allowed in comments because they can make source display differently from how it is read; remove the character"
 export TEXT_BIDI String := "bidirectional text controls (U+202A..U+202E, U+2066..U+2069) are not allowed in text because they can make source display differently from how it is read; write the escape instead, e.g. \\u{202E}"
@@ -18,7 +17,6 @@ export fn lex_character_hint(b UInt8) String {
 	if b == 33 { return "; write 'not x' for negation and '!=' for inequality" }
 	if b == 96 { return "; text uses double quotes with {expression} interpolation" }
 	if b == 35 { return "; comments start with '//' (or '/* */' for a block)" }
-	if b == 94 or b == 126 { return f"; {NO_BITWISE_HINT}" }
 	if b == 36 or b == 64 or b == 92 {
 		return "; this character is not part of Manuscript's syntax outside text"
 	}

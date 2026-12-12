@@ -1,5 +1,6 @@
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
+	emit_bitwise_not from "./check_bitwise.ms",
 	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
@@ -234,6 +235,9 @@ import (
 	BOP_DIV,
 	BOP_EQ,
 	BOP_MOD,
+	BOP_BITAND,
+	BOP_BITXOR,
+	UOP_BITNOT,
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
@@ -8434,6 +8438,8 @@ fn check_unary_expr(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 		return operand
 	}
 
+	if op == UOP_BITNOT { return emit_bitwise_not(cx, operand, span) }
+
 	if op == UOP_NEG and is_word_ty(cx, oty) {
 		negated := emit_word_negate(cx, operand, oty, span.clone())
 		if negated != HIR_NONE { return negated }
@@ -10262,7 +10268,10 @@ fn check_binary(var cx &Checker, ast &Ast, node UInt32, span Span) UInt32 {
 	rhs_ast := ast.extra[ex + 1]
 	var lhs_raw = HIR_NONE
 	var rhs_raw = HIR_NONE
-	is_num_op := ((op >= BOP_ADD and op <= BOP_MOD) or op == BOP_EQ or op == BOP_NE)
+	is_num_op := (
+		(op >= BOP_ADD and op <= BOP_MOD) or op == BOP_EQ or op == BOP_NE
+		or (op >= BOP_BITAND and op <= BOP_BITXOR)
+	)
 
 	if (
 		(

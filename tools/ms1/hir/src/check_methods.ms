@@ -1,6 +1,7 @@
 // Built-in method emitters, structural equality, to_string, and binary operators.
 import (
 	satisfies from "./check_bounds.ms",
+	emit_bitwise_op, is_bitwise_op, is_shift_op from "./check_bitwise.ms",
 	emit_equal, is_word_ty from "./check_methods_eq.ms",
 	report_logical_operands, report_operand_mismatch from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
@@ -635,6 +636,8 @@ export fn emit_binary_op(
 	var lhs = lhs_raw
 	var rhs = rhs_raw
 
+	if is_shift_op(op) { return emit_bitwise_op(cx, op, lhs_raw, rhs_raw, span) }
+
 	if is_int_type(lty_raw) and is_int_type(rty_raw) and lty_raw != rty_raw {
 		if cx.hir.tag(rhs) == HK_INT_LIT {
 			rhs = coerce_expr(cx, rhs, lty_raw, span.clone())
@@ -653,6 +656,8 @@ export fn emit_binary_op(
 
 	var lty = cx.hir.ty(lhs)
 	var rty = cx.hir.ty(rhs)
+
+	if is_bitwise_op(op) { return emit_bitwise_op(cx, op, lhs, rhs, span) }
 
 	if is_word_ty(cx, lty) and lty == rty {
 		word := emit_word_op(cx, op, lhs, rhs, lty, span.clone())

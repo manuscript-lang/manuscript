@@ -404,7 +404,7 @@ export fn report_unknown_type(var cx &Checker, span Span, name &String) Void {
 	}
 
 	var cands = [
-		"Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64",
+		"Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "UInt",
 		"Float", "Float32", "Float64", "Bool", "String", "Void", "Equal", "Stringable",
 		"Comparable", "Hashable", "Clonable", "Result", "Error", "List", "Map", "Set",
 		"ListEntry", "MapEntry"
@@ -440,7 +440,7 @@ fn is_known_type_name(cx &Checker, name &String) Bool {
 	if (
 		name == "Int" or name == "Int8" or name == "Int16" or name == "Int32"
 		or name == "Int64" or name == "UInt8" or name == "UInt16" or name == "UInt32"
-		or name == "UInt64" or name == "Float" or name == "Float32" or name == "Float64"
+		or name == "UInt64" or name == "UInt" or name == "Float" or name == "Float32" or name == "Float64"
 		or name == "Bool" or name == "String" or name == "Void" or name == "Never"
 		or name == "Promise" or name == "Range" or name == "?" or name == "!"
 		or is_prelude_type_name(name)

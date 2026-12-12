@@ -16,6 +16,7 @@ import (
 	fmt_spaces,
 	fmt_trim_start_spaces from "./fmt_text.ms",
 	TK_AMP,
+	TK_TILDE,
 	TK_BANG,
 	TK_COLON,
 	TK_COMMA,
@@ -140,7 +141,7 @@ export fn fmt_token_space(tokens &List[FmtTok], at Int) Bool {
 		return joins
 	}
 
-	if cur == TK_DOT_DOT or prev == TK_DOT_DOT or prev == TK_AMP {
+	if cur == TK_DOT_DOT or prev == TK_DOT_DOT or prev == TK_AMP or prev == TK_TILDE {
 		return false
 	}
 	if (

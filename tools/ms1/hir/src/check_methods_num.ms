@@ -28,6 +28,7 @@ import (
 	HK_SUB_CHECKED,
 	HirStruct from "./hir.ms",
 	TY_BOOL,
+	TY_ERROR,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
@@ -210,6 +211,21 @@ fn emit_int_to_decimal(var cx &Checker, recv_val, rty UInt32, span Span) UInt32 
 	return cx.extern_runtime_call("msstd_decimal_from_int", [TY_INT], dty, [wide], span)
 }
 
+// The integer type a `to_<type>_wrapping` method converts to, which keeps the low
+// bits of the value, or `TY_ERROR` when the name is not one.
+fn wrapping_target(mname &String) UInt32 {
+	if mname == "to_int_wrapping" or mname == "to_int64_wrapping" { return TY_INT }
+	if mname == "to_int8_wrapping" { return TY_INT8 }
+	if mname == "to_int16_wrapping" { return TY_INT16 }
+	if mname == "to_int32_wrapping" { return TY_INT32 }
+	if mname == "to_uint8_wrapping" { return TY_UINT8 }
+	if mname == "to_uint16_wrapping" { return TY_UINT16 }
+	if mname == "to_uint32_wrapping" { return TY_UINT32 }
+	if mname == "to_uint64_wrapping" or mname == "to_uint_wrapping" { return TY_UINT64 }
+
+	return TY_ERROR
+}
+
 export fn emit_int_method(
 	var cx &Checker, recv_val, rty UInt32, mname &String, args &List[UInt32], span Span
 ) UInt32 {
@@ -236,6 +252,10 @@ export fn emit_int_method(
 	}
 	if mname == "to_uint64" {
 		return emit_checked_int_narrow(cx, recv_val, rty, TY_UINT64, span)
+	}
+	wrapped := wrapping_target(mname)
+	if wrapped != TY_ERROR {
+		return cx.hir.add_node(HK_CAST, wrapped, recv_val, 0, span)
 	}
 	if mname == "to_float" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)

@@ -11,7 +11,11 @@ import (
 	TK_LT_EQ,
 	TK_MINUS,
 	TK_NEWLINE,
+	TK_CARET,
 	TK_PERCENT,
+	TK_SHL,
+	TK_SHR,
+	TK_USHR,
 	TK_PLUS,
 	TK_SLASH,
 	TK_STAR from "@syntax/token.ms",
@@ -24,7 +28,7 @@ export fn is_layout_token(k UInt8) Bool {
 export fn is_arith(k UInt8) Bool {
 	return (
 		k == TK_PLUS or k == TK_MINUS or k == TK_STAR or k == TK_SLASH
-		or k == TK_PERCENT
+		or k == TK_PERCENT or k == TK_CARET or k == TK_SHL or k == TK_SHR or k == TK_USHR
 	)
 }
 
