@@ -12,11 +12,7 @@ import (
 	stderr from "@std/io/io.ms",
 	canonicalize, create_directory, temporary from "@std/os/fs.ms",
 
-	Fixture,
-	materialize,
-	parent_length,
-	read_text,
-	string_member,
+	Fixture, materialize, parent_length, read_text, string_member,
 	text_of from "./corpus.ms",
 	inline_lines, program_text from "./expect.ms",
 	Job, Watched, watch from "./watch.ms",

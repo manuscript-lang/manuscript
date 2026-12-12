@@ -1,17 +1,7 @@
 // Ownership lattice and drop-elaboration facts for canonical HIR.
 import (
-	TY_BOOL,
-	TY_ERROR,
-	TY_FLOAT32,
-	TY_FLOAT64,
-	TY_INT,
-	TY_INT8,
-	TY_NEVER,
-	TY_NULL,
-	TY_UINT64,
-	TY_VOID,
-	is_nullable_ty,
-	nullable_inner from "@hir/types.ms",
+	TY_BOOL, TY_ERROR, TY_FLOAT32, TY_FLOAT64, TY_INT, TY_INT8, TY_NEVER, TY_NULL,
+	TY_UINT64, TY_VOID, is_nullable_ty, nullable_inner from "@hir/types.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 

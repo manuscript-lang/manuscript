@@ -3,25 +3,10 @@
 // stack, so the depth limit, not the call stack, bounds nesting.
 
 import (
-	Flow,
-	advance,
-	blank_before,
-	charge,
-	col_of,
-	collection_key,
-	count,
-	cur,
-	flow_invalid,
-	flow_position,
-	flow_space,
-	step from "@std/internal/yaml/base.ms",
+	Flow, advance, blank_before, charge, col_of, collection_key, count, cur,
+	flow_invalid, flow_position, flow_space, step from "@std/internal/yaml/base.ms",
 	Build, Parser, define_anchor, merge_into from "@std/internal/yaml/build.ms",
-	anchor_name,
-	explicit_start,
-	plain_kind,
-	plain_leaf,
-	quoted,
-	string_tag,
+	anchor_name, explicit_start, plain_kind, plain_leaf, quoted, string_tag,
 	tag_token from "@std/internal/yaml/scalar.ms",
 )
 

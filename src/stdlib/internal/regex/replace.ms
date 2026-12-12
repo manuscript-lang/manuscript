@@ -4,9 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	ms_regex_copy_slots,
-	ms_regex_group_name,
-	ms_regex_scratch,
+	ms_regex_copy_slots, ms_regex_group_name, ms_regex_scratch,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	RegexScratch from "@std/internal/abi/types.ms",

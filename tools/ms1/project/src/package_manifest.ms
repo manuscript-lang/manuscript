@@ -9,24 +9,13 @@
 // which `manifest_toml.ms` records while reading.
 import (
 	Version from "@std/data/semver.ms",
-	canonicalize,
-	create_directory,
-	exists,
-	read_file,
-	remove,
-	stat,
-	temporary_directory,
-	write_file from "@std/os/fs.ms",
+	canonicalize, create_directory, exists, read_file, remove, stat,
+	temporary_directory, write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_spec, is_hex from "./lock.ms",
-	Pos,
-	TomlDocument,
-	TomlEntry,
-	TomlKind,
-	error_at,
-	parse_manifest,
+	Pos, TomlDocument, TomlEntry, TomlKind, error_at, parse_manifest,
 	start_of_file from "./manifest_toml.ms",
 	Requirement, parse_requirement, parse_version from "./semver.ms",
 )

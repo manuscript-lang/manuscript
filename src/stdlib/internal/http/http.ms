@@ -2,14 +2,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
-	ms_curl_transfer_head,
-	ms_curl_transfer_read,
-	ms_serve_rt_address_text,
-	ms_serve_rt_conn_end,
-	ms_serve_rt_conn_idle,
-	ms_serve_rt_conn_slot,
-	msstd_curl_client_get,
-	msstd_curl_transfer_end from "@std/internal/abi/net.ms",
+	ms_curl_transfer_head, ms_curl_transfer_read, ms_serve_rt_address_text,
+	ms_serve_rt_conn_end, ms_serve_rt_conn_idle, ms_serve_rt_conn_slot,
+	msstd_curl_client_get, msstd_curl_transfer_end from "@std/internal/abi/net.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
 )

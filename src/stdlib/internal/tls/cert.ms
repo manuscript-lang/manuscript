@@ -8,9 +8,7 @@ import (
 
 	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
 	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
-	auth_failed,
-	invalid_data,
-	invalid_input,
+	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
 )

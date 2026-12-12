@@ -4,9 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	ms_host_fail, msstd_process_environment_map from "@std/internal/abi/process.ms",
-	ms_host_tty_bits,
-	ms_stdout_flush,
-	ms_sys_fs_redirect_null,
+	ms_host_tty_bits, ms_stdout_flush, ms_sys_fs_redirect_null,
 	ms_terminal_read_bytes from "@std/internal/abi/runtime.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	msstd_process_environment_is_set from "@std/internal/process/env.ms",

@@ -18,14 +18,7 @@ import (
 	args from "@std/os/process.ms",
 
 	generate from "./compile_time_project.ms",
-	absolute,
-	env,
-	fail,
-	ms_binary,
-	must,
-	now_ns,
-	run_in,
-	usage,
+	absolute, env, fail, ms_binary, must, now_ns, run_in, usage,
 	write_text from "./lib.ms",
 )
 

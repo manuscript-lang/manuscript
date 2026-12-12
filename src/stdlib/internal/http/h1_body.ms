@@ -5,9 +5,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	header_valid_name_range,
-	header_valid_value_range,
-	skip_blanks,
+	header_valid_name_range, header_valid_value_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
 	hex_value from "@std/internal/text/ascii.ms",
 )

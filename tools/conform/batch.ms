@@ -16,12 +16,7 @@ import (
 
 	Fixture, materialize, parent_length, read_text, string_member from "./corpus.ms",
 	render_phase from "./expect.ms",
-	invoke,
-	number,
-	read_report,
-	same,
-	shape,
-	text_value,
+	invoke, number, read_report, same, shape, text_value,
 	without_member from "./observe.ms",
 )
 

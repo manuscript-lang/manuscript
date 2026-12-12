@@ -3,24 +3,10 @@
 // nothing calls any more is dead code.
 import (
 	collect_addr_taken from "./forward.ms",
-	MIR_NONE,
-	MIR_TY_INT,
-	MIR_TY_VOID,
-	MOP_CALL,
-	MOP_CLOSURE,
-	MOP_CLOSURE_BORROW,
-	MOP_DROP,
-	MOP_FIELD_ADDR,
-	MOP_ICONST,
-	MOP_INDIRECT_CALL,
-	MOP_LIST_ELEM_ADDR,
-	MOP_LOCAL_ADDR,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_MAP_ELEM_ADDR,
-	MirFunc,
-	MirModule,
-	mir_scope_of from "@mir/mir.ms",
+	MIR_NONE, MIR_TY_INT, MIR_TY_VOID, MOP_CALL, MOP_CLOSURE, MOP_CLOSURE_BORROW,
+	MOP_DROP, MOP_FIELD_ADDR, MOP_ICONST, MOP_INDIRECT_CALL, MOP_LIST_ELEM_ADDR,
+	MOP_LOCAL_ADDR, MOP_LOCAL_LOAD, MOP_LOCAL_STORE, MOP_MAP_ELEM_ADDR, MirFunc,
+	MirModule, mir_scope_of from "@mir/mir.ms",
 	operands_of from "@mir/operands.ms",
 )
 

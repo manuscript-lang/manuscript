@@ -1,22 +1,9 @@
 // Structural and CFG verifier for packed SoA MIR.
 import (
 	build_cfg from "./cfg.ms",
-	MIR_NONE,
-	MOP_BLOCK_PARAM,
-	MOP_BRIF,
-	MOP_CALL,
-	MOP_DROP,
-	MOP_JMP,
-	MOP_LOCAL_ADDR,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_RET,
-	MirFunc,
-	MirModule,
-	block_param_count,
-	edge_args_of,
-	is_register_ty,
-	term_targets from "./mir.ms",
+	MIR_NONE, MOP_BLOCK_PARAM, MOP_BRIF, MOP_CALL, MOP_DROP, MOP_JMP, MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD, MOP_LOCAL_STORE, MOP_RET, MirFunc, MirModule, block_param_count,
+	edge_args_of, is_register_ty, term_targets from "./mir.ms",
 	operands_of from "./operands.ms",
 )
 

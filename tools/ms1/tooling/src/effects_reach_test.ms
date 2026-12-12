@@ -1,10 +1,7 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	ReachEdge,
-	ReachNode,
-	ReachScope,
-	reach_message,
+	ReachEdge, ReachNode, ReachScope, reach_message,
 	reach_violations from "./effects_reach.ms",
 )
 

@@ -7,10 +7,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	HttpHeaders from "@std/net/http.ms",
 
-	header_eq_ci,
-	header_eq_ci_range,
-	header_token_byte,
-	skip_blanks,
+	header_eq_ci, header_eq_ci_range, header_token_byte, skip_blanks,
 	trim_blanks from "@std/internal/http/headers.ms",
 	ascii_alnum from "@std/internal/text/ascii.ms",
 )

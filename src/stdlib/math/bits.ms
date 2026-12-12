@@ -3,14 +3,9 @@
 import (
 	pointer_to from "@std/c.ms",
 
-	ms_wide_divide,
-	msrt_bits_count_ones,
-	msrt_bits_leading_zeros,
-	msrt_bits_rotate_left,
-	msrt_bits_rotate_right,
-	msrt_bits_trailing_zeros,
-	msrt_bits_wrapping_add,
-	msrt_bits_wrapping_multiply,
+	ms_wide_divide, msrt_bits_count_ones, msrt_bits_leading_zeros,
+	msrt_bits_rotate_left, msrt_bits_rotate_right, msrt_bits_trailing_zeros,
+	msrt_bits_wrapping_add, msrt_bits_wrapping_multiply,
 	msrt_bits_wrapping_subtract from "@std/internal/abi/runtime.ms",
 	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
 )

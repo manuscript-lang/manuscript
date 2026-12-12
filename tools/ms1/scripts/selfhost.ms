@@ -13,10 +13,7 @@
 // variables (tools/ms1/cli/src/layout.ms). ms1 is built by the archive's C `ms`;
 // ms1 builds ms2.
 import (
-	ArchiveEntry,
-	ArchiveFormat,
-	CompressionFormat,
-	decompress,
+	ArchiveEntry, ArchiveFormat, CompressionFormat, decompress,
 	unpack from "@std/io/archive.ms",
 	chmod, create_directory, exists, list, read_file, write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",

@@ -8,12 +8,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
-	CopyOptions,
-	GlobOptions,
-	access,
-	copy,
-	glob,
-	read_file,
+	CopyOptions, GlobOptions, access, copy, glob, read_file,
 	remove from "@std/os/fs.ms",
 
 	inline_lines from "./expect.ms",

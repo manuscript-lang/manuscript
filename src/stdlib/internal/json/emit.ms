@@ -4,8 +4,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	MS_STATUS_INVALID_DATA,
-	MS_STATUS_LIMIT_EXCEEDED,
+	MS_STATUS_INVALID_DATA, MS_STATUS_LIMIT_EXCEEDED,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	JSON_DEPTH_CEILING from "@std/internal/json/ffi.ms",
 	number_scan from "@std/internal/json/lex.ms",

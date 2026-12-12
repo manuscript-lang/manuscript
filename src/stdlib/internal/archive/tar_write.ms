@@ -4,15 +4,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	BLOCK,
-	MAX_USTAR_SIZE,
-	NAME_FIELD,
-	PREFIX_FIELD,
-	TAR_TYPE_DIR,
-	TAR_TYPE_REG,
-	TYPE_X_HEADER,
-	is_ascii,
-	padding from "@std/internal/archive/tar.ms",
+	BLOCK, MAX_USTAR_SIZE, NAME_FIELD, PREFIX_FIELD, TAR_TYPE_DIR, TAR_TYPE_REG,
+	TYPE_X_HEADER, is_ascii, padding from "@std/internal/archive/tar.ms",
 )
 
 CHECKSUM_START UInt := 148

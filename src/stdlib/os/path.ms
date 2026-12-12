@@ -17,22 +17,9 @@ import (
 
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	basename_in,
-	basename_without_in,
-	dirname_in,
-	extension_of_base,
-	is_absolute_in,
-	join_in,
-	namespaced_in,
-	native,
-	normalize_in,
-	relative_in,
-	resolve_in,
-	root_of,
-	slash,
-	text_of,
-	trim_end_slashes,
-	trim_slash_end from "@std/internal/path/lex.ms",
+	basename_in, basename_without_in, dirname_in, extension_of_base, is_absolute_in,
+	join_in, namespaced_in, native, normalize_in, relative_in, resolve_in, root_of,
+	slash, text_of, trim_end_slashes, trim_slash_end from "@std/internal/path/lex.ms",
 )
 
 // A lexical path: its text and the rules that read it, POSIX or Windows. Build one with

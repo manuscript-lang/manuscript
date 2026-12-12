@@ -385,6 +385,7 @@ typedef struct MsImport {
   MsPos pos, clause, name_pos, local_pos;
   MsName name, local;
   MsSpan path;
+  bool is_namespace;
 } MsImport;
 
 typedef struct MsModule {

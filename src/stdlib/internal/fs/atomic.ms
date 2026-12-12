@@ -9,16 +9,8 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CopyOptions,
-	FileHandle,
-	OpenMode,
-	OpenOptions,
-	canonicalize,
-	copy,
-	open,
-	remove,
-	rename,
-	stat from "@std/os/fs.ms",
+	CopyOptions, FileHandle, OpenMode, OpenOptions, canonicalize, copy, open, remove,
+	rename, stat from "@std/os/fs.ms",
 	now from "@std/time.ms",
 
 	already_exists from "@std/internal/runtime/errors.ms",

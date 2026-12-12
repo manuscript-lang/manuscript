@@ -2,13 +2,8 @@ import (
 	Placement, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	expect_equal, expect_error, expect_true from "@std/test/test.ms",
 
-	msrt_group_free,
-	msrt_group_join,
-	msrt_group_new,
-	msrt_group_next,
-	msrt_group_poll,
-	msrt_promise_drop,
-	msrt_promise_sleep,
+	msrt_group_free, msrt_group_join, msrt_group_new, msrt_group_next, msrt_group_poll,
+	msrt_promise_drop, msrt_promise_sleep,
 	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
 )
 

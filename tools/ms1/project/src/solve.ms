@@ -12,14 +12,8 @@ import (
 
 	LockEntry, copy_id, entry_version, id_of_spec, is_hex, repo_key from "./lock.ms",
 	Dependency, PackageManifest, SourceKind from "./package_manifest.ms",
-	Bucket,
-	bucket_equal,
-	parse_requirement,
-	requirement_bucket,
-	requirement_matches,
-	requirement_text,
-	version_bucket,
-	version_of_tag from "./semver.ms",
+	Bucket, bucket_equal, parse_requirement, requirement_bucket, requirement_matches,
+	requirement_text, version_bucket, version_of_tag from "./semver.ms",
 )
 
 // A downloaded package: the lock entry that pins it and its manifest.

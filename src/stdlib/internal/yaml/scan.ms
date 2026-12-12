@@ -5,14 +5,8 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	count_of from "@std/internal/c/int.ms",
-	Context,
-	StructureScan,
-	StructureState,
-	blank_trim_end_view,
-	blank_trim_start,
-	col_of,
-	invalid,
-	separates_colon from "@std/internal/yaml/base.ms",
+	Context, StructureScan, StructureState, blank_trim_end_view, blank_trim_start,
+	col_of, invalid, separates_colon from "@std/internal/yaml/base.ms",
 	byte_at_scalar from "@std/internal/yaml/scalar.ms",
 )
 

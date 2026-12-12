@@ -3,25 +3,10 @@
 // (`msrt_string_split_view_into`); this pass picks it where the list never leaves the
 // function (design/wiki/compiler/a-read-only-split-needs-no-heap-list.md).
 import (
-	MIR_NONE,
-	MOP_DROP,
-	MOP_FIELD_SET,
-	MOP_LIST_APPEND,
-	MOP_LIST_CLEAR,
-	MOP_LIST_EXTEND,
-	MOP_LIST_GET,
-	MOP_LIST_LEN,
-	MOP_LIST_POP,
-	MOP_LIST_SET,
-	MOP_LOCAL_ADDR,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_MAP_CLEAR,
-	MOP_MAP_SET,
-	MOP_SCONST,
-	MOP_STR_SPLIT,
-	MOP_STR_SPLIT_FRAME,
-	MirFunc from "@mir/mir.ms",
+	MIR_NONE, MOP_DROP, MOP_FIELD_SET, MOP_LIST_APPEND, MOP_LIST_CLEAR, MOP_LIST_EXTEND,
+	MOP_LIST_GET, MOP_LIST_LEN, MOP_LIST_POP, MOP_LIST_SET, MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD, MOP_LOCAL_STORE, MOP_MAP_CLEAR, MOP_MAP_SET, MOP_SCONST,
+	MOP_STR_SPLIT, MOP_STR_SPLIT_FRAME, MirFunc from "@mir/mir.ms",
 	operands_of from "@mir/operands.ms",
 )
 

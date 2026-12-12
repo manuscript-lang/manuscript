@@ -229,19 +229,46 @@ bool ms_check_is_prelude_module(const MsCheckProgram *program, uint32_t module) 
   return false;
 }
 
+bool ms_check_namespace_target(const MsCheckProgram *program, uint32_t module, MsName local, uint32_t *target) {
+  const MsSymbolId *slot = ms_scope_get(&program->modules.ptr[module].namespaces, local);
+  if (slot == NULL || *slot == 0) return false;
+  if (target != NULL) *target = *slot - 1u;
+  return true;
+}
+
+MsSymbolId ms_check_namespace_symbol(const MsCheckProgram *program, uint32_t target, MsName name) {
+  const MsSymbolId *found = ms_scope_get(&program->modules.ptr[target].scope, name);
+  if (found != NULL && program->symbols.ptr[*found].module == target && program->symbols.ptr[*found].exported) {
+    return *found;
+  }
+  return 0;
+}
+
 void ms_check_bind_imports(MsCheckProgram *program, uint32_t module) {
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t i = 0; i < tree->nimports; i++) {
     const MsImport *import = &tree->imports[i];
-    MsSymbolId symbol = 0;
     uint32_t target = 0;
-    if (import_target(program, module, i, true, &target)) {
-      const MsSymbolId *found = ms_scope_get(&program->modules.ptr[target].scope, import->name);
-      if (found != NULL && program->symbols.ptr[*found].module == target && program->symbols.ptr[*found].exported) symbol = *found;
+    const bool has_target = import_target(program, module, i, true, &target);
+    if (import->is_namespace) {
+      const MsSymbolId *earlier = ms_scope_get(&program->modules.ptr[module].imports, import->local);
+      const MsSymbolId *earlier_ns = ms_scope_get(&program->modules.ptr[module].namespaces, import->local);
+      if ((earlier != NULL || earlier_ns != NULL) && ms_check_is_user_module(program, module)) {
+        report_collision(program, module, import, earlier != NULL ? *earlier : 0);
+      }
+      ms_scope_put(&program->modules.ptr[module].namespaces, import->local, has_target ? target + 1u : 0u);
+      continue;
+    }
+    MsSymbolId symbol = 0;
+    if (has_target) {
+      symbol = ms_check_namespace_symbol(program, target, import->name);
       if (symbol == 0 && ms_check_is_prelude_module(program, target)) symbol = prelude_symbol_elsewhere(program, target, import->name);
     }
     const MsSymbolId *earlier = ms_scope_get(&program->modules.ptr[module].imports, import->local);
-    if (earlier != NULL && ms_check_is_user_module(program, module)) report_collision(program, module, import, *earlier);
+    const MsSymbolId *earlier_ns = ms_scope_get(&program->modules.ptr[module].namespaces, import->local);
+    if ((earlier != NULL || earlier_ns != NULL) && ms_check_is_user_module(program, module)) {
+      report_collision(program, module, import, earlier != NULL ? *earlier : 0);
+    }
     ms_scope_put(&program->modules.ptr[module].imports, import->local, symbol);
   }
 }
@@ -697,6 +724,15 @@ void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan so
                        "%S is internal to the standard library and cannot be imported from outside it; import the public "
                        "module that exports what you need (find it with `ms search`)",
                        import->path);
+      continue;
+    }
+    if (import->is_namespace) {
+      const MsSymbolId *ns = ms_scope_get(&program->modules.ptr[module].namespaces, import->local);
+      if (ns != NULL && *ns == 0) {
+        const ImportView view = {.program = program, .module = module, .import = import,
+                                 .name = ms_names_span(program->names, import->local), .path = import->path};
+        report_unresolved(&view, i);
+      }
       continue;
     }
     const ImportView view = {.program = program, .module = module, .import = import,

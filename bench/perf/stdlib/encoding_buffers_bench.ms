@@ -1,11 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
-	Base32Options,
-	ascii85_decode,
-	ascii85_encode,
-	base32_decode,
-	base32_encode,
+	Base32Options, ascii85_decode, ascii85_encode, base32_decode, base32_encode,
 	base64_encode from "@std/data/encoding.ms",
 	expect_equal from "@std/test/test.ms",
 )

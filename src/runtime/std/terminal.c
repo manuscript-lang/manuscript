@@ -7,6 +7,11 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <uv.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <sys/ioctl.h>
+#endif
 #include "abi/abi.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
@@ -68,21 +73,18 @@ static bool fd_nb(int fd) {
 uint8_t msstd_terminal_size(MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
   if (!is_tty(1)) return MS_STATUS_NOT_TERMINAL;
-  uv_loop_t loop;
-  if (uv_loop_init(&loop) < 0) return MS_STATUS_UNSUPPORTED;
-  const bool was_nb = fd_nb(1);
-  uv_tty_t tty;
-  int cols = 0, rows = 0;
-  bool ok = false;
-  if (uv_tty_init(&loop, &tty, 1, 0) == 0) {
-    ok = uv_tty_get_winsize(&tty, &cols, &rows) == 0;
-    uv_close((uv_handle_t *)&tty, NULL);
-    (void)uv_run(&loop, UV_RUN_NOWAIT);
-  }
-  (void)ms_sys_fd_set_nonblocking(1, was_nb);
-  (void)uv_loop_close(&loop);
-  if (!ok) return MS_STATUS_UNSUPPORTED;
+#ifdef _WIN32
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) return MS_STATUS_UNSUPPORTED;
+  const int cols = info.srWindow.Right - info.srWindow.Left + 1;
+  const int rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+  if (cols <= 0 || rows <= 0) return MS_STATUS_UNSUPPORTED;
   *out = (MsTerminalSize){cols, rows};
+#else
+  struct winsize ws = {0};
+  if (ioctl(1, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0) return MS_STATUS_UNSUPPORTED;
+  *out = (MsTerminalSize){ws.ws_col, ws.ws_row};
+#endif
   return MS_STATUS_OK;
 }
 static bool write_all(MsTerminal *t, MsSpan data, bool park) {

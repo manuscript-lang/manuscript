@@ -500,7 +500,7 @@ static bool part_of_place(LowerFn *fn, const MsExpr *call, uint32_t depth) {
   const MsCall *fact = depth < 8 ? ms_facts_call(fn->facts, call->id) : NULL;
   if (fact == NULL || (fact->callee.kind != MS_REF_METHOD && fact->callee.kind != MS_REF_NATIVE && fact->callee.kind != MS_REF_FUNCTION)) return false;
   const MsExpr *callee = call->u.call.callee;
-  const bool has_recv = callee->kind == MS_E_MEMBER && fact->callee.kind != MS_REF_FUNCTION;
+  const bool has_recv = callee->kind == MS_E_MEMBER && !ms_ref_is_namespace_target(&fact->callee);
   for (uint32_t pos = 0; pos <= call->u.call.args.len + (has_recv ? 1u : 0u); pos++) {
     const MsExpr *src = ms_own_call_borrows(fn->cx->program, fact, pos) ? fn_call_arg(call, callee, has_recv, pos) : NULL;
     if (src != NULL && (src->kind != MS_E_CALL || part_of_place(fn, src, depth + 1))) return true;

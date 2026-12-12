@@ -6,16 +6,8 @@ import (
 	TypeMeta, type_of_node from "./lint_types.ms",
 	children from "./lint_walk.ms",
 	HirModule from "@hir/hir.ms",
-	NK_ASSIGN,
-	NK_CALL_EXPR,
-	NK_IDENT,
-	NK_LAMBDA,
-	NK_LET,
-	NK_MEMBER,
-	NK_NAMED_ARG,
-	NK_RETURN,
-	NK_TYPED_BIND,
-	NK_VAR from "@syntax/ast.ms",
+	NK_ASSIGN, NK_CALL_EXPR, NK_IDENT, NK_LAMBDA, NK_LET, NK_MEMBER, NK_NAMED_ARG,
+	NK_RETURN, NK_TYPED_BIND, NK_VAR from "@syntax/ast.ms",
 )
 
 fn is_name(scan &Scan, id UInt32, name &String) Bool {

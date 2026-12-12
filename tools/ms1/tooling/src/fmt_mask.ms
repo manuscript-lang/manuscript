@@ -3,19 +3,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	from_scalars from "@std/string.ms",
 
-	ByteRange,
-	FmtLexed,
-	LIT_BLOCK_INLINE,
-	LIT_BLOCK_LINE,
-	LIT_STRING,
-	LitSpan,
-	fmt_indent_of,
-	fmt_is_string_kind,
-	fmt_slice,
-	fmt_spaces,
-	fmt_split_lines,
-	fmt_trim_start_ws,
-	indent_columns from "./fmt_text.ms",
+	ByteRange, FmtLexed, LIT_BLOCK_INLINE, LIT_BLOCK_LINE, LIT_STRING, LitSpan,
+	fmt_indent_of, fmt_is_string_kind, fmt_slice, fmt_spaces, fmt_split_lines,
+	fmt_trim_start_ws, indent_columns from "./fmt_text.ms",
 )
 
 // --- Tab expansion & literal/block-comment masking ---

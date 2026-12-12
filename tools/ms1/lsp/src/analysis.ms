@@ -11,8 +11,7 @@ import (
 
 	check_project_hir from "@hir/check_project.ms",
 	check_ownership from "@own/check.ms",
-	StdParseCache,
-	collect_graph_diags,
+	StdParseCache, collect_graph_diags,
 	load_project_overlay_cached from "@project/loader.ms",
 	lex from "@syntax/lexer.ms",
 	TK_FSTRING, TK_RSTRING, TK_STRING from "@syntax/token.ms",

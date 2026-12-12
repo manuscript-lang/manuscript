@@ -54,10 +54,15 @@ static bool is_wildcard_name(const Body *body, const MsExpr *path) {
 }
 
 static bool qualifier_matches(Body *body, const MsExpr *left, MsTy matched) {
-  const bool applied = left->kind == MS_E_APPLY && left->u.apply.left->kind == MS_E_NAME && left->u.apply.types.len != 0;
+  const bool applied = left->kind == MS_E_APPLY && (left->u.apply.left->kind == MS_E_NAME || left->u.apply.left->kind == MS_E_MEMBER) &&
+                       left->u.apply.types.len != 0;
   const MsExpr *named = applied ? left->u.apply.left : left;
-  if (named->kind != MS_E_NAME) return true;
-  const MsSymbol *sym = body_find_local(body, named->u.sym) == NULL ? body_find_symbol(body, named->u.sym) : NULL;
+  const MsSymbol *sym = NULL;
+  if (named->kind == MS_E_NAME) {
+    sym = body_find_local(body, named->u.sym) == NULL ? body_find_symbol(body, named->u.sym) : NULL;
+  } else if (named->kind == MS_E_MEMBER) {
+    if (!body_find_namespace_member(body, named->u.member.left, named->u.member.name, named->pos, false, &sym)) return true;
+  } else return true;
   if (sym == NULL || sym->kind != MS_SYMBOL_TYPE || sym->ty == MS_TY_NONE) return false;
   body_set_ref(body, named->id, body_symbol_ref(body, sym));
   MsTyTable *types = &body->program->types;
