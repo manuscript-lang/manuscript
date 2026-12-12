@@ -26,6 +26,8 @@ MAC_BLOCK UInt := 16
 KEY_WORDS UInt := 8
 NONCE_WORDS UInt := 3
 STATE_WORDS UInt := 16
+BLOCKS UInt := 4
+WORD_SIZE UInt := 4
 
 // The little-endian 32-bit word at `at`, shifted right by `shift`; callers pass
 // offsets inside the key or block.
@@ -50,10 +52,12 @@ export fn poly1305(key, data &Bytes) Bytes! {
 	var position UInt = 0
 
 	while position < data.length() {
-		state.absorb(
-			message_block(data, position),
-			if data.length() - position >= 16 { 16777216 } else { 0 }
-		)
+		if data.length() - position >= MAC_BLOCK {
+			state.absorb(data.view(position, position + MAC_BLOCK), 16777216)
+		} else {
+			state.absorb(message_block(data, position), 0)
+		}
+
 		position += 16
 	}
 
@@ -354,7 +358,7 @@ fn xor_words(var out &BytesBuilder, data &Bytes, words &List[Int], position UInt
 
 		for offset in 0..(if room < 4 { room } else { 4 }) {
 			pad := (word >>> (8 * signed(offset))) & 255
-			out.append((data.get(at).to_int() ^ pad).to_uint8() or 0)
+			out.append((data.get(at).to_int() ^ pad).to_uint8_wrapping())
 			at += 1
 		}
 	}
@@ -362,17 +366,116 @@ fn xor_words(var out &BytesBuilder, data &Bytes, words &List[Int], position UInt
 	return at
 }
 
+// Four blocks at once: lane `k` of every vector is the state word of block
+// `counter + k`, so the rounds are plain lane-wise adds, xors and rotates with no
+// shuffles.
+fn rotl_lanes(value Simd[UInt32, 4], count Int) Simd[UInt32, 4] {
+	return value.shift_left(count) | value.shift_right(32 - count)
+}
+
+fn quarter_lanes(var state &List[Simd[UInt32, 4]], a, b, c, d UInt) Void {
+	var va = state[a]
+	var vb = state[b]
+	var vc = state[c]
+	var vd = state[d]
+	va += vb
+	vd = rotl_lanes(vd ^ va, 16)
+	vc += vd
+	vb = rotl_lanes(vb ^ vc, 12)
+	va += vb
+	vd = rotl_lanes(vd ^ va, 8)
+	vc += vd
+	vb = rotl_lanes(vb ^ vc, 7)
+	state.set(a, va)
+	state.set(b, vb)
+	state.set(c, vc)
+	state.set(d, vd)
+}
+
+// The 64 keystream words of four consecutive blocks starting at `counter`: word `j` of
+// block `k` is at index `j * 4 + k`.
+fn keystream_lanes(initial &List[Int], counter Int) List[Int] {
+	var state = initial.map(word => Simd[UInt32, 4](fill: word.to_uint32_wrapping()))
+	var counters List[UInt32] = [0, 1, 2, 3]
+	lanes Simd[UInt32, 4] := counters.load(0)
+	state.set(12, Simd[UInt32, 4](fill: counter.to_uint32_wrapping()) + lanes)
+
+	start := state.clone()
+
+	for round in 0..10 {
+		quarter_lanes(state, 0, 4, 8, 12)
+		quarter_lanes(state, 1, 5, 9, 13)
+		quarter_lanes(state, 2, 6, 10, 14)
+		quarter_lanes(state, 3, 7, 11, 15)
+		quarter_lanes(state, 0, 5, 10, 15)
+		quarter_lanes(state, 1, 6, 11, 12)
+		quarter_lanes(state, 2, 7, 8, 13)
+		quarter_lanes(state, 3, 4, 9, 14)
+	}
+
+	var words = [0].repeated(STATE_WORDS * BLOCKS)
+
+	for index in 0..STATE_WORDS {
+		sum := state[index] + start[index]
+		for lane in 0..BLOCKS {
+			words.set(index * BLOCKS + lane, sum.lane(signed(lane)).to_int())
+		}
+	}
+
+	return words
+}
+
+// XORs the bytes of one word at `at`, least significant byte first.
+fn xor_word(data &Bytes, var out &List[UInt8], at UInt, word Int) Void {
+	for byte in 0..WORD_SIZE {
+		pad := ((word >>> (8 * signed(byte))) & 255).to_uint8_wrapping()
+		out.set(at + byte, data.get(at + byte) ^ pad)
+	}
+}
+
+// XORs 256 bytes at `position` with the four blocks of `words`.
+fn xor_lanes(data &Bytes, var out &List[UInt8], position UInt, words &List[Int]) Void {
+	for lane in 0..BLOCKS {
+		for word in 0..STATE_WORDS {
+			at := position + lane * 64 + word * WORD_SIZE
+			xor_word(data, out, at, words[word * BLOCKS + lane])
+		}
+	}
+}
+
+// XORs the bytes of one block at `position` with its keystream `words`; the last block
+// may be partial.
+fn xor_block(data &Bytes, var out &List[UInt8], position UInt, words &List[Int]) Void {
+	var count UInt = data.length() - position
+	if count > 64 { count = 64 }
+
+	for offset in 0..count {
+		word := words[(offset / WORD_SIZE).to_int() or 0]
+		shift := 8 * ((offset % WORD_SIZE).to_int() or 0)
+		pad := ((word >>> shift) & 255).to_uint8_wrapping()
+		out.set(position + offset, data.get(position + offset) ^ pad)
+	}
+}
+
 fn xor_stream(key &Bytes, counter UInt, nonce, data &Bytes) Bytes {
-	var out = BytesBuilder()
+	n := data.length()
+	var out List[UInt8] = [0].repeated(n)
 	var state = initial_state(key, counter, nonce)
 	var position UInt = 0
 	var index = counter
 
-	while position < data.length() {
+	while position + 256 <= n {
+		xor_lanes(data, out, position, keystream_lanes(state, signed(index)))
+		position += 256
+		index += 4
+	}
+
+	while position < n {
 		state.set(12, signed(index))
-		position = xor_words(out, data, keystream(state), position)
+		xor_block(data, out, position, keystream(state))
+		position += 64
 		index += 1
 	}
 
-	return out.build()
+	return Bytes(out)
 }

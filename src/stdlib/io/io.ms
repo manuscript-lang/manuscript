@@ -61,7 +61,7 @@ export type ReadStream[T] {
 // its error. With `timeout`, a read that waits that long in total (a stalled socket)
 // fails with `ETIMEDOUT`. The source may be left mid-item, so close the stream
 // afterwards.
-fn var ReadStream[T].next(timeout &Duration? = null) T?! {
+fn var ReadStream[T].next(timeout &Duration?) T?! {
 	if self.closed { return ok(null) }
 
 	bound := timeout
@@ -684,13 +684,11 @@ export enum StdStream {
 // cannot be undone.
 // ms: effect std.console.write
 export fn redirect_to_null(stream StdStream) Void! {
-	var which = 2
-
-	match stream {
-		Input => which = 0
-		Output => which = 1
-		Error => which = 2
-	}
-
-	return msstd_io_redirect_null(which)
+	return msstd_io_redirect_null(
+		match stream {
+			Input => 0
+			Output => 1
+			Error => 2
+		}
+	)
 }

@@ -24,15 +24,15 @@ export enum DnsKind {
 
 // Returns the uppercase wire category.
 fn DnsKind.to_string() String {
-	match self {
-		A => return "A"
-		AAAA => return "AAAA"
-		CNAME => return "CNAME"
-		MX => return "MX"
-		NS => return "NS"
-		TXT => return "TXT"
-		PTR => return "PTR"
-		SRV => return "SRV"
+	return match self {
+		A => "A"
+		AAAA => "AAAA"
+		CNAME => "CNAME"
+		MX => "MX"
+		NS => "NS"
+		TXT => "TXT"
+		PTR => "PTR"
+		SRV => "SRV"
 	}
 }
 
@@ -44,9 +44,9 @@ export enum IpFamily {
 
 // Returns IPv4 or IPv6.
 fn IpFamily.to_string() String {
-	match self {
-		IPv4 => return "IPv4"
-		IPv6 => return "IPv6"
+	return match self {
+		IPv4 => "IPv4"
+		IPv6 => "IPv6"
 	}
 }
 

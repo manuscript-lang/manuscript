@@ -4,19 +4,15 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	ms_regex_exec, ms_regex_group_name, ms_regex_offset,
-	ms_regex_scratch from "@std/internal/abi/data.ms",
+	ms_regex_exec, ms_regex_offset, ms_regex_scratch from "@std/internal/abi/data.ms",
 	RegexScratch from "@std/internal/abi/types.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
-
-export fn msstd_re_group_name(re &Regex, group UInt) String {
-	return ms_regex_group_name(re, group)
-}
 
 export fn ms_re_has_match(re &Regex, raw &Bytes) Int {
 	return ms_regex_exec(re, ms_regex_scratch(re), raw, 0)
@@ -66,16 +62,8 @@ fn var Scan.step(re &Regex, data &RegexScratch, raw &Bytes) Int {
 	return 0
 }
 
-export fn limit_exceeded[T]() T! {
-	return error(Error("limit exceeded", kind: "EOVERFLOW"))
-}
-
-export fn invalid_input[T]() T! {
-	return error(Error("invalid input", kind: "EINVAL"))
-}
-
 export fn engine_error[T](rc Int) T! {
-	if rc == -1 { return limit_exceeded() }
+	if rc == -1 { return error(limit_exceeded()) }
 	return error(Error("regex match failed", kind: "EIO"))
 }
 
@@ -88,5 +76,5 @@ export fn budget_of(max UInt?) UInt {
 
 // A zero budget accepts only a subject with no match at all.
 export fn zero_budget(re &Regex, raw &Bytes) Void! {
-	if ms_re_has_match(re, raw) != 0 { return limit_exceeded() }
+	if ms_re_has_match(re, raw) != 0 { return error(limit_exceeded()) }
 }

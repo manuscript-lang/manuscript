@@ -182,18 +182,6 @@ fn ClientResponse.check_status() Void! {
 	))
 }
 
-// The token of the safe and common methods, or an empty string for the rest.
-fn common_token(method &HttpMethod) String {
-	match method {
-		Get => return "GET"
-		Head => return "HEAD"
-		Post => return "POST"
-		Put => return "PUT"
-		Patch => return "PATCH"
-		_ => return ""
-	}
-}
-
 // Known HTTP methods, plus extension tokens validated by outgoing operations.
 export enum HttpMethod {
 	// Requests the selected representation.
@@ -224,13 +212,25 @@ export enum HttpMethod {
 
 // Returns the method token; outgoing requests reject malformed Custom tokens.
 fn HttpMethod.to_string() String {
-	match self {
-		Delete => return "DELETE"
-		Connect => return "CONNECT"
-		Options => return "OPTIONS"
-		Trace => return "TRACE"
-		Custom(value) => return value.clone()
-		_ => return common_token(self)
+	return match self {
+		Delete => "DELETE"
+		Connect => "CONNECT"
+		Options => "OPTIONS"
+		Trace => "TRACE"
+		Custom(value) => value.clone()
+		_ => common_token(self)
+	}
+}
+
+// The token of the safe and common methods, or an empty string for the rest.
+fn common_token(method &HttpMethod) String {
+	return match method {
+		Get => "GET"
+		Head => "HEAD"
+		Post => "POST"
+		Put => "PUT"
+		Patch => "PATCH"
+		_ => ""
 	}
 }
 
@@ -291,19 +291,19 @@ export type RequestOptions {
 	headers HttpHeaders = headers()
 	// Largest accepted response body in bytes. A longer body returns EOVERFLOW; null
 	// sets no limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Time budget for the whole request; ETIMEDOUT when it elapses. null waits
 	// indefinitely.
-	timeout Duration? = null
+	timeout Duration?
 }
 
 // Connection, redirect, cookie, decompression, and TLS settings for an HTTP client.
 export type HttpClientOptions {
 	// Most redirects followed per request. 0 returns the redirect response itself, null
-	// sets no cap, and a negative count is rejected. Redirects that downgrade from
+	// sets no cap. Redirects that downgrade from
 	// HTTPS or carry user info are refused.
 	max_redirects UInt?
-	// Number of idle connections kept for reuse. Must be nonnegative; null sets no
+	// Number of idle connections kept for reuse. Null sets no
 	// explicit cap.
 	max_idle_connections UInt?
 	// Largest accepted size of a response header block, in bytes. Must be positive;
@@ -379,7 +379,7 @@ export interface HttpExchange {
 	// must be positive when given. An exchange that already sent headers or upgraded
 	// returns EINVAL, and a request that is not a valid WebSocket upgrade returns EIO.
 	var fn upgrade(
-		allowed_origins, subprotocols &List[String] = [], max_message_bytes UInt? = null
+		allowed_origins, subprotocols &List[String] = [], max_message_bytes UInt?
 	) WebSocket!
 	// Writes one chunk of the response body and flushes it.
 	// `send_headers` must come first, and writing beyond `max_response_bytes` returns an
@@ -468,20 +468,18 @@ fn var ServerExchange.write(data &Writable) Void! {
 	return serve_exchange_write_bytes(self.addr, data.view_bytes())
 }
 
+// The standard methods by token.
+STANDARD_METHODS Map[String, HttpMethod] := {
+	"GET": HttpMethod.Get, "HEAD": HttpMethod.Head, "POST": HttpMethod.Post,
+	"PUT": HttpMethod.Put, "PATCH": HttpMethod.Patch, "DELETE": HttpMethod.Delete,
+	"CONNECT": HttpMethod.Connect, "OPTIONS": HttpMethod.Options,
+	"TRACE": HttpMethod.Trace
+}
+
 // The `HttpMethod` a request line names; a token that is not one of the nine standard
 // methods is `Custom`.
 fn method_of(text String) HttpMethod {
-	if text == "GET" { return HttpMethod.Get }
-	if text == "HEAD" { return HttpMethod.Head }
-	if text == "POST" { return HttpMethod.Post }
-	if text == "PUT" { return HttpMethod.Put }
-	if text == "PATCH" { return HttpMethod.Patch }
-	if text == "DELETE" { return HttpMethod.Delete }
-	if text == "CONNECT" { return HttpMethod.Connect }
-	if text == "OPTIONS" { return HttpMethod.Options }
-	if text == "TRACE" { return HttpMethod.Trace }
-
-	return HttpMethod.Custom(value: text)
+	return STANDARD_METHODS.get(text) or HttpMethod.Custom(value: text)
 }
 
 // The closure the runtime calls for each request: it presents the exchange as an
@@ -508,7 +506,7 @@ export type HttpRequest {
 	// The percent-decoded request path with dot segments resolved, so `/a/../b` arrives
 	// as `/b`.
 	path String
-	// The raw query string without the leading `?`; empty when there is null.
+	// The raw query string without the leading `?`; empty when there is none.
 	query String
 	// The complete request body, at most `max_body_bytes` long.
 	body Bytes
@@ -520,7 +518,7 @@ export type HttpRequest {
 	protocol String = ""
 	// Reads the headers of a served request when `headers()` asks; null for one built
 	// by hand.
-	load (fn() HttpHeaders)? = null
+	load (fn() HttpHeaders)?
 }
 
 // Returns an owned copy of the request headers with every repeated value retained.
@@ -574,7 +572,7 @@ fn hold HttpServer.address() &String {
 // Waits until the server has stopped. Returns Ok after `close`, or the error that
 // ended accepting (`EIO` with the host's text). `timeout` bounds the wait, and the
 // server is cancelled when it passes.
-fn HttpServer.wait(timeout &Duration? = null) Void! {
+fn HttpServer.wait(timeout &Duration?) Void! {
 	set_options(self.accepting, PromiseOptions(timeout: timeout.clone()))
 
 	ended := self.accepting.wait()
@@ -588,9 +586,9 @@ export type HttpServerOptions {
 	// Most requests handled at once; further requests are answered with 503. Must be
 	// positive; null sets no cap.
 	max_requests UInt?
-	// Largest accepted request body, in bytes. Must be nonnegative; null sets no cap.
+	// Largest accepted request body, in bytes. Null sets no cap.
 	max_body_bytes UInt?
-	// Most response body bytes a handler may write, in bytes. Must be nonnegative; null
+	// Most response body bytes a handler may write, in bytes. Null
 	// sets no cap.
 	max_response_bytes UInt?
 	// Largest accepted request header block and largest response header block, in
@@ -676,7 +674,7 @@ fn response(raw RawResponse) StreamingResponse {
 
 // Reads the rest of the request body into one value. A body over `max_body_bytes` of
 // the server's options returns EOVERFLOW; `limit` also bounds it when given.
-export fn read_body(var exchange &HttpExchange, limit UInt? = null) Bytes! {
+export fn read_body(var exchange &HttpExchange, limit UInt?) Bytes! {
 	first := exchange.read()?
 	head := first
 	if head != null { return read_rest(exchange, head, limit) }

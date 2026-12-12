@@ -51,26 +51,15 @@ export interface Transport {
 // The number a level writes into the record's `level` field. Silent is a threshold that
 // no record reaches.
 fn level_value(level LogLevel) Int {
-	match level {
-		Trace => return 10
-		Debug => return 20
-		Info => return 30
-		Warn => return 40
-		Error => return 50
-		Fatal => return 60
-		Silent => return 70
+	return match level {
+		Trace => 10
+		Debug => 20
+		Info => 30
+		Warn => 40
+		Error => 50
+		Fatal => 60
+		Silent => 70
 	}
-}
-
-fn level_at(value Int) LogLevel {
-	if value == 10 { return LogLevel.Trace }
-	if value == 20 { return LogLevel.Debug }
-	if value == 30 { return LogLevel.Info }
-	if value == 40 { return LogLevel.Warn }
-	if value == 50 { return LogLevel.Error }
-	if value == 60 { return LogLevel.Fatal }
-
-	return LogLevel.Silent
 }
 
 // Milliseconds since the Unix epoch, the unit of the `time` field.
@@ -184,8 +173,8 @@ fn move StdoutTransport.close() Void! {
 // same destination), so loggers can write from several threads and closing one leaves
 // the others open.
 export opaque type Logger {
-	// The lowest level number that is written.
-	threshold Int
+	// The lowest level that is written.
+	threshold LogLevel
 	// Whether records carry a `time` field.
 	timestamp Bool
 	// The transport this logger writes to; each child owns a duplicate.
@@ -215,7 +204,7 @@ var logger = create(stdout_transport(), LoggerOptions(timestamp: false))
 logger.info("started")?
 ```
 */
-fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F? = null) Void! {
+fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F?) Void! {
 	if level == LogLevel.Silent {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
@@ -225,46 +214,46 @@ fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F? = null)
 
 	if value != null {
 		text := encode_fields(value)?
-		return emit(self, level_value(level), message, text)
+		return emit(self, level, message, text)
 	}
 
-	return emit(self, level_value(level), message, null)
+	return emit(self, level, message, null)
 }
 
 // Logs at Trace, the most detailed level, when enabled. A filtered call returns ok
 // without encoding the fields or touching the transport. Fields are encoded as in
 // `log`.
-fn Logger.trace[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.trace[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Trace, message, fields)
 }
 
 // Logs at Debug when enabled, for development diagnostics. Fields are encoded as in
 // `log`.
-fn Logger.debug[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.debug[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Debug, message, fields)
 }
 
 // Logs at Info when enabled. Ordinary operational records. Fields are encoded as in
 // `log`.
-fn Logger.info[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.info[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Info, message, fields)
 }
 
 // Logs at Warn when enabled. Returns encoding, size-limit and transport errors
 // unchanged. Fields are encoded as in `log`.
-fn Logger.warn[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.warn[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Warn, message, fields)
 }
 
 // Logs at Error when enabled. This records a failure for diagnosis; it does not
 // raise a fault. Fields are encoded as in `log`.
-fn Logger.error[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.error[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Error, message, fields)
 }
 
 // Logs at Fatal when enabled. Logging does not stop the process; the caller must
 // do that. Fields are encoded as in `log`.
-fn Logger.fatal[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.fatal[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Fatal, message, fields)
 }
 
@@ -282,19 +271,20 @@ fn Logger.child[F Data](fields &F) Logger! {
 
 // Tests whether records at `level` pass the threshold; `Silent` is never enabled.
 fn Logger.is_enabled(level LogLevel) Bool {
-	value := level_value(level)
-	return value >= self.threshold and value < 70
+	return (
+		level != LogLevel.Silent and level_value(level) >= level_value(self.threshold)
+	)
 }
 
 // Returns this logger's current threshold, independent of its parent or children.
 fn Logger.level() LogLevel {
-	return level_at(self.threshold)
+	return self.threshold
 }
 
 // Changes only this logger's threshold; existing child loggers keep the threshold
 // they copied.
 fn var Logger.set_level(level LogLevel) Void {
-	self.threshold = level_value(level)
+	self.threshold = level
 }
 
 // Flushes the logger's transport.
@@ -308,12 +298,12 @@ fn move Logger.close() Void! {
 	return self.transport.close()
 }
 
-// Writes one record at a level number. `data` is JSON text attached as is.
-fn emit(logger &Logger, level Int, message &String, data &String?) Void! {
+// Writes one record at `level`. `data` is JSON text attached as is.
+fn emit(logger &Logger, level LogLevel, message &String, data &String?) Void! {
 	msg := stringify(message)
 	if msg.is_error() { return error(encode_error(msg.err())) }
 
-	var line = f"\{\"level\":{level},\"msg\":{msg.get()}"
+	var line = f"\{\"level\":{level_value(level)},\"msg\":{msg.get()}"
 	if logger.timestamp { line += f",\"time\":{now_ms()}" }
 
 	context := logger.context
@@ -340,16 +330,13 @@ export type LoggerOptions {
 	// True adds a timestamp to every record.
 	timestamp Bool = true
 	// Maximum encoded bytes of one record; null adds no limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 }
 
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
 // settings in `options`.
 export fn create(transport Transport, options &LoggerOptions = LoggerOptions()) Logger {
-	return Logger(
-		level_value(options.level), options.timestamp, transport, options.max_bytes,
-		null
-	)
+	return Logger(options.level, options.timestamp, transport, options.max_bytes, null)
 }
 
 // Writes log records to the process standard-output stream.

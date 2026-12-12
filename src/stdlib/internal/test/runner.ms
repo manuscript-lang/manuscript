@@ -88,7 +88,9 @@ fn run_file(
 	if result.is_error() {
 		output(results, f"f{position}", msrt_test_capture_read(capture, false))
 		output(results, f"r{position}", msrt_test_capture_read(capture, true))
-		record(results, f"\u{1}MSFAULT {position}\u{1}{fault_message(result.err())}\n")
+		msrt_test_record(
+			results, f"\u{1}MSFAULT {position}\u{1}{fault_message(result.err())}\n"
+		)
 	}
 
 	msrt_test_capture_free(capture)
@@ -215,7 +217,7 @@ fn chosen(selected &List[Int], index Int) Bool {
 }
 
 fn start(results &String, file, index Int) Void {
-	record(results, f"\u{1}MSSTART {index} {file}\n")
+	msrt_test_record(results, f"\u{1}MSSTART {index} {file}\n")
 	msrt_test_deadline(true)
 }
 
@@ -247,16 +249,12 @@ fn report(results &String, index Int, started &Instant, outcome &Void!) Void {
 
 // Records one result line: `head` is `<index> <status> <nanos>`.
 fn line(results, head, message, site &String) Void {
-	record(results, f"\u{1}MSTEST {head}\u{1}{message}\u{1}{site}\n")
+	msrt_test_record(results, f"\u{1}MSTEST {head}\u{1}{message}\u{1}{site}\n")
 }
 
 // Records `text` as the output of `key` (a test index, or `f` and a file number).
 fn output(results, key, text &String) Void {
 	if text.is_empty() { return }
 
-	record(results, f"\u{1}MSOUT {key} {text.length()}\n{text}\n")
-}
-
-fn record(results, text &String) Void {
-	msrt_test_record(results, text)
+	msrt_test_record(results, f"\u{1}MSOUT {key} {text.length()}\n{text}\n")
 }

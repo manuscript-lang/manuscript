@@ -46,7 +46,7 @@ added padding; a table without rows renders as "".
 export type Table {
 	// One alignment per column; also fixes the number of cells every row must have.
 	columns List[Align]
-	// Spaces between columns; negative counts as 0.
+	// Spaces between adjacent columns; the default is 2.
 	padding UInt = 2
 	// Spaces before each non-blank line.
 	indent UInt = 0
@@ -121,9 +121,9 @@ fn Table.render() String {
 
 // Spaces placed before a cell: all spare for Right, half for Center, null for Left.
 fn Table.before(col, spare UInt) UInt {
-	match self.columns[col] {
-		Left => return 0
-		Right => return spare
-		Center => return spare / 2
+	return match self.columns[col] {
+		Left => 0
+		Right => spare
+		Center => spare / 2
 	}
 }

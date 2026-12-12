@@ -46,11 +46,11 @@ export enum ColorMode {
 
 // Returns the number of byte channels per pixel in this color mode.
 fn ColorMode.channels() UInt {
-	match self {
-		Gray => return 1
-		GrayAlpha => return 2
-		Rgb => return 3
-		Rgba => return 4
+	return match self {
+		Gray => 1
+		GrayAlpha => 2
+		Rgb => 3
+		Rgba => 4
 	}
 }
 
@@ -76,11 +76,6 @@ export type Image {
 	pixels List[UInt8]
 }
 
-// Returns the number of byte channels per pixel.
-fn Image.channel_count() UInt {
-	return self.mode.channels()
-}
-
 // Returns the pixel at `(x, y)` as RGBA, or null outside the image. Gray modes repeat
 // the luminance in red, green and blue, and modes without alpha report 255.
 fn Image.pixel(x, y UInt) Rgba? {
@@ -90,13 +85,13 @@ fn Image.pixel(x, y UInt) Rgba? {
 	at := (y * self.width + x) * n
 	p := self.pixels
 
-	match self.mode {
-		Gray => return Rgba(p[at].to_int(), p[at].to_int(), p[at].to_int(), 255)
-		GrayAlpha => return Rgba(
+	return match self.mode {
+		Gray => Rgba(p[at].to_int(), p[at].to_int(), p[at].to_int(), 255)
+		GrayAlpha => Rgba(
 			p[at].to_int(), p[at].to_int(), p[at].to_int(), p[at + 1].to_int()
 		)
-		Rgb => return Rgba(p[at].to_int(), p[at + 1].to_int(), p[at + 2].to_int(), 255)
-		Rgba => return Rgba(
+		Rgb => Rgba(p[at].to_int(), p[at + 1].to_int(), p[at + 2].to_int(), 255)
+		Rgba => Rgba(
 			p[at].to_int(), p[at + 1].to_int(), p[at + 2].to_int(), p[at + 3].to_int()
 		)
 	}
@@ -181,15 +176,10 @@ fn Image.flip_horizontal() Image {
 fn Image.flip_vertical() Image {
 	n := self.mode.channels()
 	row := self.width * n
-	var out = List[UInt8](reserve: self.pixels.length())
-
+	var out List[UInt8] = [0].repeated(self.pixels.length())
 	for y in 0..self.height {
-		start := (self.height - 1 - y) * row
-		for i in 0..row {
-			out.append(self.pixels[start + i])
-		}
+		copy_row(self.pixels, (self.height - 1 - y) * row, out, y * row, row)
 	}
-
 	return Image(self.width, self.height, self.mode, out)
 }
 
@@ -343,7 +333,7 @@ fn Image.resample_bilinear(x, y, width, height UInt, var out &List[UInt8]) Void 
 // size returns EINVAL, as `new_image` does, and a pixel count past `max_pixels` or the
 // 2^30 hard ceiling returns EOVERFLOW.
 fn Image.resize(
-	width, height UInt, method Resampling = Resampling.Bilinear, max_pixels UInt? = null
+	width, height UInt, method Resampling = Resampling.Bilinear, max_pixels UInt?
 ) Image! {
 	if width == 0 or height == 0 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
@@ -369,17 +359,11 @@ fn Image.resize(
 // `encode_jpeg` to set quality or chroma. JPEG and PPM cannot store alpha and return
 // EINVAL for `GrayAlpha` and `Rgba` images; convert them first.
 fn Image.encode(format ImageFormat) Bytes! {
-	match format {
-		Jpeg => return self.encode_jpeg(JpegOptions())
-		Png => return encode_png(
-			self.width, self.height, self.mode.channels(), self.pixels
-		)
-		Ppm => return encode_ppm(
-			self.width, self.height, self.mode.channels(), self.pixels
-		)
-		Bmp => return encode_bmp(
-			self.width, self.height, self.mode.channels(), self.pixels
-		)
+	return match format {
+		Jpeg => self.encode_jpeg(JpegOptions())
+		Png => encode_png(self.width, self.height, self.mode.channels(), self.pixels)
+		Ppm => encode_ppm(self.width, self.height, self.mode.channels(), self.pixels)
+		Bmp => encode_bmp(self.width, self.height, self.mode.channels(), self.pixels)
 	}
 }
 
@@ -462,9 +446,7 @@ export enum Resampling {
 // Creates an opaque black image: alpha modes are fully opaque. A non-positive size
 // returns EINVAL, and a pixel count past `max_pixels` or the 2^30 hard ceiling returns
 // EOVERFLOW.
-export fn new_image(
-	width, height UInt, mode ColorMode, max_pixels UInt? = null
-) Image! {
+export fn new_image(width, height UInt, mode ColorMode, max_pixels UInt?) Image! {
 	if width == 0 or height == 0 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
 	}
@@ -502,18 +484,33 @@ fn format_of_magic(a, b Int) ImageFormat? {
 // Decodes any supported format, detected from the leading bytes with
 // `detect_image_format`; an unrecognized format returns ENOTSUP. `max_pixels` rejects
 // larger images with EOVERFLOW before any allocation.
-export fn decode_image(data &Bytes, max_pixels UInt? = null) Image! {
+export fn decode_image(data &Bytes, max_pixels UInt?) Image! {
 	format := detect_image_format(data)
 	f := format
-
 	if f != null {
-		match f {
-			Jpeg => return decode_jpeg(data, max_pixels)
-			Png => return decode_png(data, max_pixels)
-			Ppm => return decode_ppm(data, max_pixels)
-			Bmp => return decode_bmp(data, max_pixels)
+		return match f {
+			Jpeg => decode_jpeg(data, max_pixels)
+			Png => decode_png(data, max_pixels)
+			Ppm => decode_ppm(data, max_pixels)
+			Bmp => decode_bmp(data, max_pixels)
 		}
 	}
 
 	return error(unsupported("unrecognized image format"))
+}
+
+// Copies `count` bytes of `from` starting at `start` over `into` starting at `at`.
+fn copy_row(from &List[UInt8], start UInt, var into &List[UInt8], at, count UInt) Void {
+	var done UInt = 0
+
+	while done + 32 <= count {
+		lanes Simd[UInt8, 32] := from.load(start + done)
+		into.store(at + done, lanes)
+		done += 32
+	}
+
+	while done < count {
+		into.set(at + done, from[start + done])
+		done += 1
+	}
 }

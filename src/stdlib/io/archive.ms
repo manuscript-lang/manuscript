@@ -32,11 +32,11 @@ export type ArchiveEntry {
 // no limit.
 export type ArchiveOptions {
 	// Maximum unpacked entries, including directories.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Maximum unpacked bytes for each entry; zero admits only empty data.
-	max_entry_bytes UInt? = null
+	max_entry_bytes UInt?
 	// Maximum unpacked file bytes summed across all entries.
-	max_bytes UInt? = null
+	max_bytes UInt?
 }
 
 // A supported archive format.
@@ -45,19 +45,12 @@ export enum ArchiveFormat {
 	Tar  // TAR files and directories.
 }
 
-fn archive_format_code(format ArchiveFormat) Int {
-	match format {
-		Tar => return 0
-		Zip => return 1
-	}
-}
-
 // Encodes `entries` as `format`. When `max_bytes` is supplied, it bounds the encoded
 // output.
 export fn pack(
-	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt? = null
+	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt?
 ) Bytes! {
-	return archive_pack(entries, archive_format_code(format), max_bytes)
+	return archive_pack(entries, format, max_bytes)
 }
 
 // Decodes archive `data` in `format`, applying the entry and size limits in
@@ -66,8 +59,7 @@ export fn unpack(
 	data &Bytes, format ArchiveFormat, options &ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
 	return archive_unpack(
-		data, archive_format_code(format), options.max_entries, options.max_entry_bytes,
-		options.max_bytes
+		data, format, options.max_entries, options.max_entry_bytes, options.max_bytes
 	)
 }
 
@@ -79,10 +71,10 @@ export enum CompressionFormat {
 }
 
 fn compression_format_code(format CompressionFormat) Int {
-	match format {
-		Gzip => return ZLIB_GZIP
-		Zlib => return ZLIB_ZLIB
-		Deflate => return ZLIB_DEFLATE
+	return match format {
+		Gzip => ZLIB_GZIP
+		Zlib => ZLIB_ZLIB
+		Deflate => ZLIB_DEFLATE
 	}
 }
 
@@ -93,7 +85,7 @@ export type CompressOptions {
 	// Other levels return `EINVAL`.
 	level Int = 6
 	// Maximum encoded bytes; `null` sets no limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 }
 
 // Compresses `data` as `format`. When `options.max_bytes` is supplied, it bounds the
@@ -108,9 +100,7 @@ export fn compress(
 
 // Decompresses `data` from `format`. Output beyond `max_bytes` stops with
 // `EOVERFLOW`.
-export fn decompress(
-	data &Bytes, format CompressionFormat, max_bytes UInt? = null
-) Bytes! {
+export fn decompress(data &Bytes, format CompressionFormat, max_bytes UInt?) Bytes! {
 	return zlib_decompress(data, compression_format_code(format), max_bytes)
 }
 
@@ -248,7 +238,7 @@ fn move DecompressingSource.close() Void! {
 // the total output, and exceeding it fails with `EOVERFLOW`. Closing the result closes
 // `input`.
 export fn decompressed(
-	input ReadStream[Bytes], format CompressionFormat, max_bytes UInt? = null
+	input ReadStream[Bytes], format CompressionFormat, max_bytes UInt?
 ) ReadStream[Bytes] {
 	made := zlib_decoder_new(compression_format_code(format), max_bytes)
 	var cause Error? = if made.is_error() { made.err().clone() } else { null }

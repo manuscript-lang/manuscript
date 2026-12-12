@@ -6,6 +6,12 @@ import (
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
+// The byte at `at` as an Int, or -1 past the end.
+export fn byte_at(data &Bytes, at UInt) Int {
+	if at >= data.length() { return -1 }
+	return data.get(at).to_int()
+}
+
 // The escape character that starts every terminal control sequence.
 export esc := "\u{1b}"
 
@@ -45,12 +51,12 @@ export fn hex_value(c Int) Int {
 
 // The lowercase hex digit for `v` in 0..16.
 export fn hex_lower_char(v Int) UInt8 {
-	return (if v < 10 { 48 + v } else { 87 + v }).to_uint8() or 0
+	return (if v < 10 { 48 + v } else { 87 + v }).to_uint8_wrapping()
 }
 
 // The uppercase hex digit for `v` in 0..16.
 export fn hex_upper_char(v Int) UInt8 {
-	return (if v < 10 { 48 + v } else { 55 + v }).to_uint8() or 0
+	return (if v < 10 { 48 + v } else { 55 + v }).to_uint8_wrapping()
 }
 
 // `c` with `A`-`Z` lowered.

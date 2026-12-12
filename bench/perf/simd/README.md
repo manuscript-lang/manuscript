@@ -21,3 +21,34 @@ Compare only runs from the same machine. The default target CPU is x86-64 (SSE2)
 | ms `Simd[Int16, 16]`, `--cpu native` (AVX2) | 16223 | 19.9x |
 
 The 2026-12-12 rows use revision 10eca863 for the first three and the merge of main with PR 8876 for the `--cpu native` row.
+
+## 2026-12-12 (stdlib byte scans)
+
+Same machine; Release and ReleaseFast, default and `--cpu native`; best of 7, microseconds, old `ms` against new. Kernels: `src/stdlib/internal/text/scan.ms` (32 bytes per step through `Bytes.load`, `bitmask` and `trailing_zeros`, scalar tail). Release, default target:
+
+| Case | before | after |
+| --- | ---: | ---: |
+| `utf8.is_valid`, 1.1 MB ASCII | 620 | 45 |
+| `utf8.is_valid`, 1.2 MB mixed | 879 | 132 |
+| ascii decode, 1.1 MB | 199 | 99 |
+| `json.parse`, string-heavy | 2257 | 1558 |
+| `json.stringify`, string-heavy | 3910 | 2073 |
+| `quote_text`, 1.1 MB plain | 947 | 199 |
+| `BitSet.is_empty`, 2M words | 1705 | 539 |
+
+ReleaseFast and `--cpu native` are never slower. Tried and dropped: `BitSet` union and the other merges (no change, allocation bound).
+
+## 2026-12-12 (lane shuffles, chacha20, hex, image)
+
+Same method; Release, default target, best of 7, microseconds. Lane shuffles: `rotate_lanes`, `reverse_lanes`, `interleave_low/high`, `even_lanes`, `odd_lanes`.
+
+| Case | before | after |
+| --- | ---: | ---: |
+| ChaCha20, 1 MB (4 blocks per step) | 5608 | 2800 |
+| ChaCha20-Poly1305 seal, 1 MB | 8831 | 4555 |
+| `hex_encode`, 1.1 MB | 1270 | 656 |
+| `hex_decode`, 2.2 MB | 1295 | 453 |
+| `Image.flip_vertical`, 2000x2000 RGB | 4942 | 2787 |
+| `List.repeated`, 2.2 MB | 1047 | 352 |
+
+No change, left alone: base64, `Image.flip_horizontal`, `Image.convert`, `List` sum/index_of/contains (memory bound).

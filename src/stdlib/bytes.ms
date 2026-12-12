@@ -98,6 +98,11 @@ fn Bytes.get(index UInt) UInt8 {
 	return self[index]
 }
 
+// Reads the `N` bytes from `index` as one `Simd[UInt8, N]`; `N` comes from the type the
+// result is given, as in `lanes Simd[UInt8, 16] := data.load(at)`. Bytes `index` to
+// `index + N - 1` must all lie in the bytes; otherwise it faults.
+fn Bytes.load[N](index UInt) Simd[UInt8, N] { ... }
+
 // Returns an unsigned byte, or `default` when the index is out of range.
 fn Bytes.get_or(index UInt, default UInt8) UInt8 {
 	if index < self.length() {

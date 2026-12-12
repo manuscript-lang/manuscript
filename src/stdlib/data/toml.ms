@@ -52,7 +52,7 @@ export enum TomlValue {
 // deeply nested or very large documents.
 export type TomlOptions {
 	// Maximum UTF-8 input bytes before CRLF normalization; null adds no budget.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Maximum value depth, including scalar leaves and implicit tables, with the root
 	// at one.
 	max_depth UInt? = 10000
@@ -68,12 +68,12 @@ type Budget {
 }
 
 fn scalar_value(value &Scalar) TomlValue {
-	match value {
-		StringScalar(text) => return TomlValue.StringValue(text.clone())
-		IntScalar(number) => return TomlValue.IntValue(number)
-		FloatScalar(number) => return TomlValue.FloatValue(number)
-		BoolScalar(flag) => return TomlValue.BoolValue(flag)
-		DateScalar(text) => return TomlValue.DateTimeValue(text.clone())
+	return match value {
+		StringScalar(text) => TomlValue.StringValue(text.clone())
+		IntScalar(number) => TomlValue.IntValue(number)
+		FloatScalar(number) => TomlValue.FloatValue(number)
+		BoolScalar(flag) => TomlValue.BoolValue(flag)
+		DateScalar(text) => TomlValue.DateTimeValue(text.clone())
 	}
 }
 
@@ -111,11 +111,11 @@ fn materialize(doc &Document, node &Node, depth UInt, var budget &Budget) TomlVa
 		return error(limit_exceeded())
 	}
 
-	match node {
-		Leaf(value) => return ok(scalar_value(value))
-		TableNode(id) => return table_value(doc, id, depth, budget)
-		ArrayNode(values) => return array_value(doc, values, depth, budget)
-		TableArray(slot) => return table_array_value(doc, slot, depth, budget)
+	return match node {
+		Leaf(value) => ok(scalar_value(value))
+		TableNode(id) => table_value(doc, id, depth, budget)
+		ArrayNode(values) => array_value(doc, values, depth, budget)
+		TableArray(slot) => table_array_value(doc, slot, depth, budget)
 	}
 }
 
@@ -333,7 +333,7 @@ fn datetimes_valid(value &TomlValue) Bool {
 // other values are written inline. A `value` that is not a `TableValue`, or that holds
 // a malformed date or time, returns `EINVAL`. Output longer than `max_bytes` returns
 // `EOVERFLOW`.
-export fn stringify(value &TomlValue, max_bytes UInt? = null) String! {
+export fn stringify(value &TomlValue, max_bytes UInt?) String! {
 	if not datetimes_valid(value) {
 		return error(Error("invalid TOML input", kind: "EINVAL"))
 	}

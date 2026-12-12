@@ -43,7 +43,7 @@ export type Error {
 	// - `EAUTH`: authentication failed
 	//
 	// Your own code uses its own prefix, such as `"EQUOTA"`.
-	kind String? = null
+	kind String?
 	// Extra facts about the failure, such as the path or operation, keyed by name.
 	details Map[String, String] = Map[String, String]()
 }
@@ -215,17 +215,17 @@ export enum Result[T] {
 
 // Reports whether this result contains a successful value.
 fn Result[T].is_ok() Bool {
-	match self {
-		ok(_) => return true
-		error(_) => return false
+	return match self {
+		ok(_) => true
+		error(_) => false
 	}
 }
 
 // Reports whether this result contains an expected error.
 fn Result[T].is_error() Bool {
-	match self {
-		ok(_) => return false
-		error(_) => return true
+	return match self {
+		ok(_) => false
+		error(_) => true
 	}
 }
 
@@ -269,52 +269,52 @@ fn move Result[T].into_err() Error {
 // Returns the successful payload; for an error, calls `create` once with that error
 // and returns its value.
 fn move Result[T].get_or_else(create fn(Error) T) T {
-	match self {
-		ok(value) => return value
-		error(cause) => return create(cause)
+	return match self {
+		ok(value) => value
+		error(cause) => create(cause)
 	}
 }
 
 // Returns this result when it is successful; for an error, calls `create` once with
 // that error and returns the Result it produces.
 fn move Result[T].or_else(create fn(Error) T!) T! {
-	match self {
-		ok(value) => return ok(value)
-		error(cause) => return create(cause)
+	return match self {
+		ok(value) => ok(value)
+		error(cause) => create(cause)
 	}
 }
 
 // Transforms only an error, preserving a successful payload unchanged. Use it to add
 // context: `r.map_error(e => wrap_error("read config", e))`.
 fn move Result[T].map_error(transform fn(Error) Error) T! {
-	match self {
-		ok(value) => return ok(value)
-		error(cause) => return error(transform(cause))
+	return match self {
+		ok(value) => ok(value)
+		error(cause) => error(transform(cause))
 	}
 }
 
 // Transforms only a successful payload, preserving an error unchanged.
 fn move Result[T].map[U](transform fn(T) U) U! {
-	match self {
-		ok(value) => return ok(transform(value))
-		error(cause) => return error(cause)
+	return match self {
+		ok(value) => ok(transform(value))
+		error(cause) => error(cause)
 	}
 }
 
 // Calls `transform` only on success and returns the Result it produces; an error
 // passes through.
 fn move Result[T].and_then[U](transform fn(T) U!) U! {
-	match self {
-		ok(value) => return transform(value)
-		error(cause) => return error(cause)
+	return match self {
+		ok(value) => transform(value)
+		error(cause) => error(cause)
 	}
 }
 
 // Returns some with the original success payload, or null for an error.
 fn move Result[T].to_optional() T? {
-	match self {
-		ok(value) => return value
-		error(_cause) => return null
+	return match self {
+		ok(value) => value
+		error(_cause) => null
 	}
 }
 
@@ -390,23 +390,15 @@ export fn wrap_error(context &String, cause &Error) Error {
 export fn join_errors(errors &List[Error]) Error? {
 	if errors.is_empty() { return null }
 
-	var text = ""
-
-	for i in 0..errors.length() {
-		if i > 0 {
-			text += "\n"
-		}
-		text += errors[i].message
-	}
-
+	text := errors.map(e => e.message.clone()).join("\n")
 	return Error(text, null, {"count": errors.length().to_string()})
 }
 
 // A nullable copies its payload; `null` stays `null`.
 fn Nullable[T Clonable].clone() T? {
-	match self {
-		value => return value.clone()
-		null => return null
+	return match self {
+		value => value.clone()
+		null => null
 	}
 }
 

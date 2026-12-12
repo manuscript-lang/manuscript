@@ -56,7 +56,7 @@ fn encode_alpn(names &List[String]) Bytes? {
 		n := raw.length()
 		if n == 0 or n > 255 or total > 65535 - 1 - n { return null }
 
-		out.append(n.to_uint8() or 0)
+		out.append(n.to_uint8_wrapping())
 		out.append_bytes(raw)
 		total += 1 + n
 	}

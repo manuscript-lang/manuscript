@@ -205,7 +205,7 @@ test "jpeg decodes libjpeg vectors within tolerance" {
 		img := decode_image(hex_decode(v.jpeg, null).get()).get()
 		expect_equal(img.width, v.width)?
 		expect_equal(img.height, v.height)?
-		expect_equal(img.channel_count(), v.channels)?
+		expect_equal(img.mode.channels(), v.channels)?
 
 		var worst = 0
 
@@ -264,7 +264,7 @@ test "jpeg gray round trip and alpha rejection" {
 	}
 
 	back := decode_image(img.encode_jpeg(JpegOptions(quality: 100)).get()).get()
-	expect_equal(back.channel_count(), 1)?
+	expect_equal(back.mode.channels(), 1)?
 	expect_equal(new_image(2, 2, ColorMode.Rgba).get().encode_jpeg().is_ok(), false)?
 }
 // expect-exit: 0

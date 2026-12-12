@@ -4,13 +4,13 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	ms_regex_copy_slots, ms_regex_scratch,
+	ms_regex_copy_slots, ms_regex_group_name, ms_regex_scratch,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	RegexScratch from "@std/internal/abi/types.ms",
-	budget_of, engine_error, limit_exceeded, msstd_re_group_name,
-	new_scan from "@std/internal/regex/engine.ms",
+	budget_of, engine_error, new_scan from "@std/internal/regex/engine.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
 )
 
@@ -63,7 +63,7 @@ fn expansion_for(re &Regex) Expansion {
 	var names = List[String](reserve: group_count)
 	names.append("")
 	for g in 1..group_count {
-		names.append(msstd_re_group_name(re, g))
+		names.append(ms_regex_group_name(re, g))
 	}
 
 	var cell List[UInt] = [0]
@@ -207,8 +207,8 @@ fn var Replacement.run(
 			if use_template { self.ex = expansion_for(re) }
 		}
 
-		if not self.copy_before(raw, sc.s, sc.e) { return limit_exceeded() }
-		if not self.emit(re, data, raw, repl) { return limit_exceeded() }
+		if not self.copy_before(raw, sc.s, sc.e) { return error(limit_exceeded()) }
+		if not self.emit(re, data, raw, repl) { return error(limit_exceeded()) }
 	}
 }
 
@@ -227,13 +227,13 @@ export fn re_replace(
 	rep.run(re, data, raw, repl, use_template)?
 
 	if not rep.matched {
-		if len > limit { return limit_exceeded() }
+		if len > limit { return error(limit_exceeded()) }
 		return ok(text.clone())
 	}
 
 	if len > rep.copied {
 		if not append_bounded(rep.out, raw.view(rep.copied, len), limit) {
-			return limit_exceeded()
+			return error(limit_exceeded())
 		}
 	}
 	return ok(rep.out.build().decode_utf8() or "")

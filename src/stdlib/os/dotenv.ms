@@ -24,7 +24,7 @@ import (
 // `@std/data/config.ms`.
 // ms: effect std.env.write
 // ms: effect std.fs.read
-export fn load_dotenv(path &PathLike, max_bytes UInt? = null) Void! {
+export fn load_dotenv(path &PathLike, max_bytes UInt?) Void! {
 	data := fs_read_whole(path.path_text(), max_bytes)?
 	text := data.decode_utf8()
 	if text == null {

@@ -1,14 +1,14 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_builder_with_capacity,
-	msrt_bytes_read_word from "@std/internal/abi/runtime.ms",
+	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	ASCII85_VALUES, BASE32_HEX_SYMBOLS, BASE32_HEX_VALUES, BASE32_SYMBOLS,
 	BASE32_VALUES, BASE64_SYMBOLS, BASE64_URL_SYMBOLS, BASE64_URL_VALUES, BASE64_VALUES,
 	HEX_SYMBOLS, HEX_VALUES from "@std/internal/encoding/tables.ms",
 	NO_POS, signed from "@std/internal/runtime/count.ms",
 	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
+	first_non_ascii from "@std/internal/text/scan.ms",
 	append_utf8, utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -61,7 +61,7 @@ fn big_endian_word(data &Bytes, at, count UInt) Int {
 
 // The byte for base-85 digit `d`.
 fn digit_byte(d Int) UInt8 {
-	return (33 + d).to_uint8() or 0
+	return (33 + d).to_uint8_wrapping()
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
@@ -84,7 +84,7 @@ Decodes unframed ASCII85. ASCII bytes 0 through 32 are ignored, and `z` is valid
 Rejects Adobe delimiters, one-digit tails, invalid characters and groups that overflow 32 bits.
 Decoded output above it returns `EOVERFLOW` before the output is allocated.
 */
-export fn ascii85_decode(text &String, max_bytes UInt? = null) Bytes! {
+export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	var state = Ascii85State(
 		out: BytesBuilder(), room: (max_bytes or NO_POS), made: 0, word: 0, digits: 0
@@ -260,7 +260,7 @@ Padding must be exact and only at the end; `padded: false` forbids `=`. Whitespa
 Output exceeding it returns `EOVERFLOW`.
 */
 export fn base32_decode(
-	text &String, options &Base32Options = Base32Options(), max_bytes UInt? = null
+	text &String, options &Base32Options = Base32Options(), max_bytes UInt?
 ) Bytes! {
 	data := text.view_bytes()
 	count := base32_symbol_count(data, options)?
@@ -399,7 +399,7 @@ Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphab
 Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 */
 export fn base64_decode(
-	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
+	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt?
 ) Bytes! {
 	raw := text.view_bytes()
 	layout := base64_layout(raw, padded, (max_bytes or NO_POS))?
@@ -482,7 +482,7 @@ fn base64_tail(var out &BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt)
 		return error(invalid_data())
 	}
 
-	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8_wrapping())
 	if rem == 3 {
 		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8_wrapping())
 	}
@@ -529,27 +529,66 @@ export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) 
 	return out.build().decode_utf8() or ""
 }
 
+// Which of 16 bytes are `0`-`9`, `a`-`f` or `A`-`F`.
+fn is_hex_digit(chars Simd[UInt8, 16]) Simd[Bool, 16] {
+	digit := (chars - Simd[UInt8, 16](fill: 48)) < Simd[UInt8, 16](fill: 10)
+	letter := (
+		(
+			(chars | Simd[UInt8, 16](fill: 32)) - Simd[UInt8, 16](fill: 97)
+		) < Simd[UInt8, 16](fill: 6)
+	)
+	return digit | letter
+}
+
+// The values 0 to 15 of 16 hex digits that `is_hex_digit` accepted.
+fn hex_value(chars Simd[UInt8, 16]) Simd[UInt8, 16] {
+	digit := chars - Simd[UInt8, 16](fill: 48)
+	letter := (chars | Simd[UInt8, 16](fill: 32)) - Simd[UInt8, 16](fill: 87)
+	return digit.select(digit < Simd[UInt8, 16](fill: 10), letter)
+}
+
+// The lowercase hex digit characters of 16 values from 0 to 15.
+fn hex_digits(values Simd[UInt8, 16]) Simd[UInt8, 16] {
+	digit := values + Simd[UInt8, 16](fill: 48)
+	letter := values + Simd[UInt8, 16](fill: 87)
+	return digit.select(values < Simd[UInt8, 16](fill: 10), letter)
+}
+
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
 // returns
 // `EBADMSG`. `max_bytes` bounds decoded output as in `base32_decode`.
-export fn hex_decode(text &String, max_bytes UInt? = null) Bytes! {
+export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	half := data.length() / 2
 	if half > (max_bytes or NO_POS) { return error(limit_exceeded()) }
 	if data.length() % 2 != 0 { return error(invalid_data()) }
 
-	var out = BytesBuilder()
+	var out List[UInt8] = [0].repeated(half)
+	var i UInt = 0
 
-	for i in 0..half {
+	while i + 16 <= half {
+		first Simd[UInt8, 16] := data.load(2 * i)
+		second Simd[UInt8, 16] := data.load(2 * i + 16)
+		high := first.even_lanes(second)
+		low := first.odd_lanes(second)
+		if not (is_hex_digit(high) & is_hex_digit(low)).all() {
+			return error(invalid_data())
+		}
+
+		out.store(i, hex_value(high).shift_left(4) | hex_value(low))
+		i += 16
+	}
+
+	while i < half {
 		high := HEX_VALUES[data.get(2 * i).to_uint64()]
 		low := HEX_VALUES[data.get(2 * i + 1).to_uint64()]
 		if (high | low) > 15 { return error(invalid_data()) }
 
-		if i == 0 { out = msrt_bytes_builder_with_capacity(half) }
-		out.append((masked(high) * 16 + masked(low)).to_uint8() or 0)
+		out.set(i, (masked(high) * 16 + masked(low)).to_uint8_wrapping())
+		i += 1
 	}
 
-	return ok(out.build())
+	return ok(Bytes(out))
 }
 
 // Encodes each byte as two lowercase hexadecimal digits.
@@ -561,15 +600,27 @@ export fn hex_decode(text &String, max_bytes UInt? = null) Bytes! {
 // print(hex_encode("hi".to_bytes()))  // 6869
 // ```
 export fn hex_encode(data &Bytes) String {
-	var out = msrt_bytes_builder_with_capacity(data.length() * 2)
+	n := data.length()
+	var out List[UInt8] = [0].repeated(n * 2)
+	var i UInt = 0
 
-	for i in 0..data.length() {
-		byte := data.get(i).to_int()
-		out.append(HEX_SYMBOLS[byte / 16])
-		out.append(HEX_SYMBOLS[byte % 16])
+	while i + 16 <= n {
+		lanes Simd[UInt8, 16] := data.load(i)
+		high := hex_digits(lanes.shift_right(4))
+		low := hex_digits(lanes & Simd[UInt8, 16](fill: 15))
+		out.store(2 * i, high.interleave_low(low))
+		out.store(2 * i + 16, high.interleave_high(low))
+		i += 16
 	}
 
-	return out.build().decode_utf8() or ""
+	while i < n {
+		byte := data.get(i).to_int()
+		out.set(2 * i, HEX_SYMBOLS[byte / 16])
+		out.set(2 * i + 1, HEX_SYMBOLS[byte % 16])
+		i += 1
+	}
+
+	return Bytes(out).decode_utf8() or ""
 }
 
 // Encodes text as UTF-16 code units, little-endian unless `little_endian` is false.
@@ -655,25 +706,9 @@ fn utf16_scalar(data &Bytes, little_endian Bool, index, unit_count UInt) Int! {
 	return ok(65536 + (code - 55296) * 1024 + (next - 56320))
 }
 
-// Checks eight bytes at a time for any high bit (0x80..0xFF).
+// Whether every byte is ASCII (below 0x80).
 fn is_ascii_bytes(data &Bytes) Bool {
-	n := data.length()
-	var i UInt = 0
-
-	while i + 8 <= n {
-		word := msrt_bytes_read_word(data, i, 8, true).get_or(0)
-		if (word & (-9187201950435737472)) != 0 { return false }
-
-		i += 8
-	}
-
-	while i < n {
-		if data.get(i) >= 128 { return false }
-
-		i += 1
-	}
-
-	return true
+	return first_non_ascii(data, data.length(), 0) == data.length()
 }
 
 // Encodes text as ISO-8859-1, one byte per scalar. A scalar above U+00FF returns

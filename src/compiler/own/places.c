@@ -74,15 +74,18 @@ static void note_payload_match(void *ctx, const MsExpr *expr) {
   }
 }
 
-static void count_whole_returns(void *ctx, const MsStmt *stmt) {
+static void count_whole_return(void *ctx, const MsExpr *value) {
   WholeReturn *c = ctx;
-  if (stmt->kind != MS_S_RETURN || stmt->u.expr == NULL) return;
   c->returns++;
-  const MsRef *ref = stmt->u.expr->kind == MS_E_NAME ? ms_facts_ref(c->facts, stmt->u.expr->id) : NULL;
+  const MsRef *ref = value->kind == MS_E_NAME ? ms_facts_ref(c->facts, value->id) : NULL;
   if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-    for (uint32_t at = 0; at < c->npayloads; at++) c->payload_returns += c->payloads[at] == stmt->u.expr->u.sym ? 1u : 0u;
+    for (uint32_t at = 0; at < c->npayloads; at++) c->payload_returns += c->payloads[at] == value->u.sym ? 1u : 0u;
   }
   if (ref != NULL && ref->kind == MS_REF_PARAM) { c->same = c->params == 0 || c->local == ref->local; c->local = ref->local; c->params++; }
+}
+
+static void count_whole_returns(void *ctx, const MsStmt *stmt) {
+  if (stmt->kind == MS_S_RETURN) ms_each_returned(stmt->u.expr, count_whole_return, ctx);
 }
 
 /* What a call's callee hands back, read from its `return`s: `whole` when each returns the same parameter (`local`),
@@ -145,4 +148,27 @@ bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to) {
   Span span = {.from = from, .to = to};
   ms_walk_block(&(MsVisitor){.ctx = &span, .stmt = span_loop}, body);
   return span.found;
+}
+
+/* `p` when `value` is `p.read()` of a C struct through a named `Ptr` or `ConstPtr`: the binding borrows C memory. */
+const MsExpr *ms_own_c_read_pointer(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value) {
+  const MsExpr *callee = value->kind == MS_E_CALL ? value->u.call.callee : NULL;
+  if (callee == NULL || callee->kind != MS_E_MEMBER || !ms_own_is_name(callee->u.member.left) ||
+      !ms_span_is_text(ms_names_span(program->names, callee->u.member.name), "read") ||
+      ms_ty_kind(&program->types, ms_facts_type(facts, value->id)) != MS_TY_TYPE) {
+    return NULL;
+  }
+  MsTy pointer = ms_facts_type(facts, callee->u.member.left->id);
+  if (ms_ty_is(&program->types, pointer, MS_BUILTIN_Nullable)) pointer = ms_ty_args(&program->types, pointer)[0];
+  return ms_ty_is(&program->types, pointer, MS_BUILTIN_Ptr) || ms_ty_is(&program->types, pointer, MS_BUILTIN_ConstPtr)
+             ? callee->u.member.left : NULL;
+}
+
+/* Whether `value` names a place rather than building a value that holds borrows (`text.split("\n")`). */
+bool ms_own_names_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value) {
+  value = value != NULL ? ms_own_strip_try(value) : NULL;
+  if (value == NULL) return false;
+  MsExpr *left = NULL, *index = NULL;
+  if (value->kind == MS_E_NAME || value->kind == MS_E_MEMBER || ms_expr_index(value, &left, &index)) return true;
+  return value->kind == MS_E_CALL && ms_own_call_is_place(program, facts, value);
 }

@@ -5,6 +5,7 @@ import (
 
 	NO_POS from "@std/internal/runtime/count.ms",
 	hex_value from "@std/internal/text/ascii.ms",
+	first_string_special from "@std/internal/text/scan.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
@@ -116,16 +117,8 @@ export fn skip_space(raw &Bytes, var sc &Scanner) Void {
 }
 
 fn find_special_str(raw &Bytes, n, start UInt) UInt {
-	var i = start
-
-	while i < n {
-		c := raw.get(i).to_int()
-		if c < 32 or c == 34 or c == 92 { return i }
-
-		i += 1
-	}
-
-	return NO_POS
+	found := first_string_special(raw, n, start)
+	return if found < n { found } else { NO_POS }
 }
 
 // The byte a `\` escape of `e` stands for when it is a single-character escape, else
@@ -158,7 +151,7 @@ fn apply_escape(raw &Bytes, var sc &Scanner, var out &BytesBuilder) Bool {
 	if b < 0 { return false }
 
 	sc.pos += 1
-	out.append(b.to_uint8() or 0)
+	out.append(b.to_uint8_wrapping())
 	return true
 }
 

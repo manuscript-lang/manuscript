@@ -26,6 +26,8 @@ void ms_walk_decl(const MsVisitor *v, const MsDecl *decl);
 void ms_walk_callable(const MsVisitor *v, MsParams params, MsStmts body);
 void ms_walk_block(const MsVisitor *v, MsStmts body);
 void ms_walk_stmt(const MsVisitor *v, const MsStmt *stmt);
+/* Calls `each` with what a `return` hands back: its value, or for `return match ...` each arm value, as a `return` in the arm would. */
+void ms_each_returned(const MsExpr *value, void (*each)(void *ctx, const MsExpr *value), void *ctx);
 void ms_walk_expr(const MsVisitor *v, const MsExpr *expr);
 void ms_walk_pattern(const MsPattern *pattern, void (*on_name)(void *ctx, const MsPattern *name), void *ctx);
 

@@ -141,7 +141,7 @@ type Opnd {
 	kind Int
 	text String
 	terms List[Term]
-	reg UInt? = null
+	reg UInt?
 }
 
 type Instr {

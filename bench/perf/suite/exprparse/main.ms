@@ -67,9 +67,9 @@ fn tokenize(text &String) List[Tok] {
 }
 
 fn symbol(t Tok) Int {
-	match t {
-		Sym(c) => return c
-		Num(_) => return 0
+	return match t {
+		Sym(c) => c
+		Num(_) => 0
 	}
 }
 

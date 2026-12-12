@@ -75,7 +75,7 @@ export type Ran {
 // Runs `program` without a shell, optionally in directory `cwd`, and captures both
 // streams as text.
 export fn capture(
-	program &String, arguments &List[String], input &String = "", cwd &String? = null
+	program &String, arguments &List[String], input &String = "", cwd &String?
 ) Ran {
 	if out := run(
 		program, arguments, RunOptions(input: input.to_bytes(), cwd: cwd.clone())

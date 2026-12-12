@@ -202,6 +202,7 @@ typedef struct LowerFn {
   bool decl_void, terminated, leaving, temps, temps_keep;
   bool place; /* lowering a function that returns an address (`LowerTarget.place`) */
   bool place_nullable; /* ...whose result is `&T?`: the address, or a null one for `null` */
+  const MsExpr *return_match; /* the `match` a `return` yields: each arm value is returned from its own arm */
   LowerTaken held[LOWER_MAX_ARGS]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
   uint32_t nheld;
 } LowerFn;
@@ -346,7 +347,8 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
 bool fn_simd_unary(LowerFn *fn, MsUnaryOp op, MirValue operand, MirValue *out);
 bool fn_simd_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
 MirValue fn_simd_load(LowerFn *fn, MirValue list, MirValue index, MirTy vec);
-void fn_simd_store(LowerFn *fn, MirValue list, MirValue index, MirValue vec);
+MirValue fn_simd_check_range(LowerFn *fn, MirValue list, MirValue index, MirTy vec);
+void fn_simd_store(LowerFn *fn, MirValue list, MirValue first, MirValue vec);
 MirValue fn_simd_fill(LowerFn *fn, MirValue lane, MirTy vec);
 void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty);
 bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len);

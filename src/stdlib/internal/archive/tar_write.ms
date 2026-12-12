@@ -251,7 +251,7 @@ fn common_fields(var blk &BytesBuilder, mode, size UInt, flag Int, devices Bool)
 	put_octal(blk, 116, 8, 0)
 	put_octal(blk, 124, 12, size)
 	put_octal(blk, 136, 12, 0)
-	blk.set(156, flag.to_uint8() or 0)
+	blk.set(156, flag.to_uint8_wrapping())
 
 	if devices {
 		put_octal(blk, 329, 8, 0)

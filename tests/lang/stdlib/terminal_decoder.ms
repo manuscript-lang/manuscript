@@ -42,9 +42,9 @@ fn merged(events &List[TerminalEvent]) List[TerminalEvent] {
 }
 
 fn text_of(event &TerminalEvent) String? {
-	match event {
-		Text(text) => return text.clone()
-		_ => return null
+	return match event {
+		Text(text) => text.clone()
+		_ => null
 	}
 }
 

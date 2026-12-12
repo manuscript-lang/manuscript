@@ -160,7 +160,7 @@ export fn ldexp(fraction Float, exponent Int) Float {
 
 	if clamped > 4096 { clamped = 4096 } else if clamped < -4096 { clamped = -4096 }
 
-	return libm_ldexp(fraction, clamped.to_int32() or 0)
+	return libm_ldexp(fraction, clamped.to_int32_wrapping())
 }
 
 // Splits `value` into an integer truncated toward zero and its fractional remainder,
@@ -832,7 +832,7 @@ export fn big_int_of_int(value Int) BigInt {
 // and white space are not accepted. Pass `max_digits` to bound the work on untrusted
 // text. A bad digit or empty text is EBADMSG, more digits than `max_digits` is
 // EOVERFLOW, and an unsupported radix is EINVAL.
-export fn parse_big_int(text &String, radix Int = 10, max_digits UInt? = null) BigInt! {
+export fn parse_big_int(text &String, radix Int = 10, max_digits UInt?) BigInt! {
 	return msstd_bigint_parse(text, radix, max_digits)
 }
 

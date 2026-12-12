@@ -206,9 +206,9 @@ fn CaptureTransport.write(data &Writable) Void! {
 		return error(Error("logging: resource is closed", kind: "EBADF"))
 	}
 
-	match append_file(self.path, data).wait() {
-		ok(_) => return ok()
-		error(cause) => return error(cause)
+	return match append_file(self.path, data).wait() {
+		ok(_) => ok()
+		error(cause) => error(cause)
 	}
 }
 

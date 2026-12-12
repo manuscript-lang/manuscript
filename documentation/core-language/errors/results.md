@@ -70,7 +70,7 @@ Every failure is an `Error`, and an `Error` owns everything in it, so a failure 
 ```manuscript
 export type Error {
     message String
-    kind String? = null
+    kind String?
     details Map[String, String] = Map[String, String]()
 }
 ```

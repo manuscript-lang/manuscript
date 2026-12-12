@@ -276,11 +276,11 @@ export fn c_wstr(text &String) CWStr! {
 
 	for cp in text.scalar_values() {
 		if cp < 0x10000 {
-			units.append(cp.to_uint16() or 0)
+			units.append(cp.to_uint16_wrapping())
 		} else {
 			adj := cp - 0x10000
-			units.append((0xD800 + (adj / 1024)).to_uint16() or 0)
-			units.append((0xDC00 + (adj % 1024)).to_uint16() or 0)
+			units.append((0xD800 + (adj / 1024)).to_uint16_wrapping())
+			units.append((0xDC00 + (adj % 1024)).to_uint16_wrapping())
 		}
 	}
 

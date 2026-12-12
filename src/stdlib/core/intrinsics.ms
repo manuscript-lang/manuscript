@@ -356,7 +356,7 @@ fn String.upper() String { ... }
 
 // Returns the Unicode scalar value that starts at byte `offset`. An offset outside
 // the text or inside a scalar returns `default`, and without one raises a fault.
-fn String.scalar_at(offset UInt, default Int? = null) Int { ... }
+fn String.scalar_at(offset UInt, default Int?) Int { ... }
 
 // Copies the bytes [start, end). Bounds outside the text clamp to it, and a start
 // at or past the end gives `""`. A bound inside a scalar moves inward (start
@@ -413,6 +413,8 @@ export type SimdSigned = Int | Int8 | Int16 | Int32 | Float32 | Float
 export type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
 // The lane types of a `Simd` that divides: the float types.
 export type SimdFloat = Float32 | Float
+// The lane types of a `Simd` that shifts: the integers.
+export type SimdInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64
 
 // Adds lane by lane. Integer lanes wrap around instead of faulting, so a vector add
 // never stops the program.
@@ -478,6 +480,43 @@ fn Simd[T SimdBits, N].any() Bool { ... }
 
 // Whether every lane is true, or for integer lanes every lane is not zero.
 fn Simd[T SimdBits, N].all() Bool { ... }
+
+// Bit `i` of the result is set where lane `i` is true, or for integer lanes not zero;
+// with 64 lanes the last lane is the sign bit. With `trailing_zeros` it finds the first
+// matching lane of a comparison.
+fn Simd[T SimdBits, N].bitmask() Int { ... }
+
+// Shifts every lane left by `count` bits and drops the bits shifted out. A `count` of
+// the lane width or more gives zero and a negative `count` faults, as `<<` does.
+fn Simd[T SimdInteger, N].shift_left(count Int) Simd[T, N] { ... }
+
+// Shifts every lane right by `count` bits: logically for unsigned lanes, and for signed
+// lanes copying the sign bit. A `count` of the lane width or more gives zero (or the
+// sign bit for a negative signed lane) and a negative `count` faults, as `>>` does.
+fn Simd[T SimdInteger, N].shift_right(count Int) Simd[T, N] { ... }
+
+// Rotates the lanes toward lane 0: lane `i` of the result is lane `i + count` of this
+// vector, wrapping around. `count` is taken modulo `N`, so a negative count rotates the
+// other way. A written count compiles to one shuffle.
+fn Simd[T, N].rotate_lanes(count Int) Simd[T, N] { ... }
+
+// The lanes in reverse order.
+fn Simd[T, N].reverse_lanes() Simd[T, N] { ... }
+
+// The low halves of the two vectors interleaved: lane 0 of this, lane 0 of `other`,
+// lane 1 of this, lane 1 of `other`, and so on for the first `N / 2` lanes of each.
+fn Simd[T, N].interleave_low(other Simd[T, N]) Simd[T, N] { ... }
+
+// The high halves of the two vectors interleaved, as `interleave_low` does for the low
+// halves.
+fn Simd[T, N].interleave_high(other Simd[T, N]) Simd[T, N] { ... }
+
+// The even lanes (0, 2, 4, ...) of this vector followed by those of `other`: the
+// inverse of `interleave_low` and `interleave_high` taken together.
+fn Simd[T, N].even_lanes(other Simd[T, N]) Simd[T, N] { ... }
+
+// The odd lanes (1, 3, 5, ...) of this vector followed by those of `other`.
+fn Simd[T, N].odd_lanes(other Simd[T, N]) Simd[T, N] { ... }
 
 // The lane at `index`; an index outside 0 to N - 1 faults.
 fn Simd[T, N].lane(index Int) T { ... }

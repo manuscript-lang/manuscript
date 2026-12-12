@@ -131,15 +131,8 @@ export fn close_matches(
 		}
 	}
 
-	ranked := scored.sorted((a, b) => compare_scores(a.score, b.score))
+	ranked := scored.sorted((a, b) => b.score.compare(a.score))
 	return ranked.take(limit).map(s => s.text.clone())
-}
-
-fn compare_scores(left, right Float) Int {
-	if left > right { return -1 }
-	if left < right { return 1 }
-
-	return 0
 }
 
 // What a line diff does with one line.

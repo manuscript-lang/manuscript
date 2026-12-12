@@ -156,7 +156,7 @@ fn Subprocess.stderr() ReadStream[Bytes] {
 // Waits for the child to exit and returns its exit status, or -1 for a child ended by a
 // signal on Unix. Returns ETIMEDOUT if `timeout` elapses first, leaving the child
 // running.
-fn Subprocess.wait(timeout &Duration? = null) Int! {
+fn Subprocess.wait(timeout &Duration?) Int! {
 	return msstd_process_subprocess_wait(self.native, timeout)
 }
 
@@ -358,7 +358,7 @@ Each read yields the next signal number; the stream never ends on its own. Dropp
 Use scope-owned `Closeable` resources for shutdown cleanup, since cancellation may prevent code after a read from running.
 */
 // ms: effect std.process.signal
-export fn watch_signals(signals &List[Int], capacity Int? = null) ReadStream[Int]! {
+export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
 	native := msstd_process_watch_signals(signals, capacity)?
 	return ok(ReadStream[Int](SignalSource(native)))
 }

@@ -19,7 +19,7 @@ export fn csv_reader(hold text, delimiter &String) Reader {
 	total := bytes.length()
 	return Reader(
 		text: text, bytes: bytes, total: total,
-		delimiter: delimiter.scalar_values()[0].to_uint8() or 0, at: 0, quote: 0,
+		delimiter: delimiter.scalar_values()[0].to_uint8_wrapping(), at: 0, quote: 0,
 		delimiter_at: 0, line_at: 0
 	)
 }

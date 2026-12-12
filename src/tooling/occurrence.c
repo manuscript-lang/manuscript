@@ -445,6 +445,15 @@ static void use_call(Builder *b, const MsExpr *expr, const MsCall *call, MsTy ty
     }
     return;
   }
+  /* `Array[T, N](fill: v)` and `Simd[T, N](fill: v)` build a value of a type with no declaration: the label has the type of what it labels. */
+  const bool filled = call->constructor && (ms_ty_is(types, ty, MS_BUILTIN_Simd) || ms_ty_is(types, ty, MS_BUILTIN_Array));
+  for (uint32_t index = 0; filled && index < expr->u.call.args.len; index++) {
+    const MsArg *arg = &expr->u.call.args.ptr[index];
+    if (arg->has_name) {
+      add(b, member_id(b, MS_ID_FIELD, 0, arg->name, 0), arg->name, b->module, arg->pos.offset, false, false,
+          ms_facts_type(&b->program->modules.ptr[b->module].facts, arg->value->id), 0);
+    }
+  }
   /* A prelude constructor (`ok`, `error`, `some`) builds a case of the type it returns. */
   const MsSymbolId parent = call->constructor ? type_symbol(b, ty) : 0;
   if (parent != 0 && written->kind == MS_E_NAME) {

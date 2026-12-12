@@ -45,7 +45,7 @@ import (
 	cli_invalid_schema, cli_invalid_value, cli_missing_required, cli_missing_value,
 	cli_too_many_arguments, cli_unknown_command,
 	cli_unknown_flag from "@std/internal/process/command_errors.ms",
-	check_schema, expected_text, fits, is_bool, is_list, persistent_flags,
+	check_schema, expected_text, fits, persistent_flags,
 	value_hint from "@std/internal/process/command_schema.ms",
 )
 
@@ -127,12 +127,12 @@ fn Matches.string(name &String) String {
 
 // Returns an Int flag or argument value.
 fn Matches.int(name &String) Int {
-	return self.string(name).parse_int() or panic("called get() on null")
+	return self.string(name).parse_int() or panic(f"argument {name} is not an Int")
 }
 
 // Returns a Float flag or argument value.
 fn Matches.float(name &String) Float {
-	return self.string(name).parse_float() or panic("called get() on null")
+	return self.string(name).parse_float() or panic(f"argument {name} is not a Float")
 }
 
 // Returns a Bool flag value; absent is false.
@@ -374,11 +374,11 @@ fn decode[T Data](matches &Matches) T! {
 
 // Renders one supplied value as the JSON literal for its kind.
 fn literal(kind FlagKind, text &String) String {
-	match kind {
-		Bool => return text.clone()
-		Int => return f"{(text.parse_int() or 0)}"
-		Float => return f"{(text.parse_float() or 0.0)}"
-		_ => return stringify(text).get_or("\"\"")
+	return match kind {
+		Bool => text.clone()
+		Int => f"{(text.parse_int() or 0)}"
+		Float => f"{(text.parse_float() or 0.0)}"
+		_ => stringify(text).get_or("\"\"")
 	}
 }
 
@@ -391,7 +391,7 @@ fn collect_fields(
 	for flag in flags {
 		items := values.get_or(flag.name, [])
 
-		if is_list(flag.kind) {
+		if flag.kind == FlagKind.List {
 			fields[field_name(flag.name)] = stringify(items).get()
 		} else if not items.is_empty() {
 			fields[field_name(flag.name)] = literal(flag.kind, items[0])
@@ -436,7 +436,7 @@ fn store(var values &Map[String, List[String]], flag &Flag, value &String) Void!
 		))
 	}
 
-	if is_list(flag.kind) {
+	if flag.kind == FlagKind.List {
 		var items = values.get_or(flag.name, []).clone()
 		items.append(value.clone())
 		values[flag.name.clone()] = items
@@ -477,7 +477,7 @@ fn resolve_flag(flags &List[Flag], key &String, long Bool) FlagUse? {
 	if not long or not key.starts_with("no-") { return null }
 
 	positive := find_flag(flags, key.view(3, key.length()), true)
-	if positive != null and is_bool(positive.kind) {
+	if positive != null and positive.kind == FlagKind.Bool {
 		return FlagUse(flag: positive, negated: true)
 	}
 
@@ -534,7 +534,7 @@ fn var Walk.apply_flag(node &Command, token &String) Void! {
 	use := ok_or(
 		resolve_flag(flags, key, long), unknown_flag_error(self.style, token, self.path)
 	)?
-	if is_bool(use.flag.kind) {
+	if use.flag.kind == FlagKind.Bool {
 		return self.apply_bool(use.flag, use.negated, body, cut)
 	}
 
@@ -690,12 +690,12 @@ fn fill(var values &Map[String, List[String]], flag &Flag) Void! {
 		return ok()
 	}
 
-	if is_bool(flag.kind) {
+	if flag.kind == FlagKind.Bool {
 		values[flag.name.clone()] = ["false"]
 		return ok()
 	}
 
-	if is_list(flag.kind) {
+	if flag.kind == FlagKind.List {
 		values[flag.name.clone()] = []
 		return ok()
 	}
@@ -759,7 +759,7 @@ fn flag_section(title &String, flags &List[Flag]) String {
 	for flag in flags {
 		var label = if not flag.short.is_empty() { f"-{flag.short}, " } else { "    " }
 		label += f"--{flag.name}"
-		if not is_bool(flag.kind) { label += f" <{value_hint(flag)}>" }
+		if not flag.kind == FlagKind.Bool { label += f" <{value_hint(flag)}>" }
 
 		var help = flag.help.clone()
 		text := flag.default

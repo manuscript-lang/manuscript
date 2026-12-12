@@ -11,7 +11,6 @@ import (
 
 	msstd_random_v7_next from "@std/internal/abi/crypto.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
-	hex_lower_char from "@std/internal/text/ascii.ms",
 )
 
 // The namespace for fully qualified domain names, for `uuid_v5`.
@@ -28,25 +27,7 @@ UUID_BYTES UInt := 16
 // entropy. Entropy failures return an `Error`.
 // ms: effect std.random.read
 export fn uuid_v4() String! {
-	data := entropy_bytes(UUID_BYTES)?
-	var out = BytesBuilder()
-
-	for i in 0..UUID_BYTES {
-		var byte = data.get(i).to_int()
-		if i == 6 {
-			byte = (byte & 15) | 64
-		}
-		if i == 8 {
-			byte = (byte & 63) | 128
-		}
-		if i == 4 or i == 6 or i == 8 or i == 10 {
-			out.append(45)
-		}
-		out.append(hex_lower_char(byte / 16))
-		out.append(hex_lower_char(byte % 16))
-	}
-
-	return ok(out.build().decode_utf8() or "")
+	return ok(format_uuid(entropy_bytes(UUID_BYTES)?, 4))
 }
 
 /*
@@ -83,7 +64,7 @@ export fn uuid_v7() String! {
 	for place in 0..6 {
 		raw.append(((time >>> (8 * (5 - place))) & 255).to_uint8_wrapping())
 	}
-	raw.append((sequence >>> 8).to_uint8() or 0)
+	raw.append((sequence >>> 8).to_uint8_wrapping())
 	raw.append(sequence.to_uint8_wrapping())
 
 	var place UInt = 2
@@ -136,16 +117,14 @@ fn uuid_to_bytes(text &String) Bytes! {
 
 // Stamps the version and RFC 9562 variant onto the first 16 bytes and renders them as
 // lowercase `8-4-4-4-12` text.
-BLOCK_BYTES UInt := 16
-
 fn format_uuid(source &Bytes, version Int) String {
 	var raw = BytesBuilder()
 
-	for place in 0..BLOCK_BYTES {
+	for place in 0..UUID_BYTES {
 		var byte = source.get(place).to_int()
 		if place == 6 { byte = ((byte & 15) | (version * 16)) }
 		if place == 8 { byte = ((byte & 63) | 128) }
-		raw.append(byte.to_uint8() or 0)
+		raw.append(byte.to_uint8_wrapping())
 	}
 
 	hex := hex_encode(raw.build())

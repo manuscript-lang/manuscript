@@ -76,7 +76,7 @@ export fn fold[T, S](input ReadStream[T], start &S, f fn(&S, &T) S) S! {
 
 // Returns every item of `input`, in order. More than `max_items` items returns
 // `EOVERFLOW`.
-export fn collect[T](input ReadStream[T], max_items UInt? = null) List[T]! {
+export fn collect[T](input ReadStream[T], max_items UInt?) List[T]! {
 	var source = input
 	var items List[T] = []
 
@@ -95,7 +95,7 @@ export fn collect[T](input ReadStream[T], max_items UInt? = null) List[T]! {
 }
 
 // Returns all bytes of `input`. More than `max_bytes` bytes returns `EOVERFLOW`.
-export fn read_all(input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
+export fn read_all(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	// A regular file comes in one piece while this task reads to the end; any other
 	// reader gets chunks.
 	previous := msrt_task_read_whole(1)
@@ -104,7 +104,7 @@ export fn read_all(input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
 	return result
 }
 
-fn read_chunks(input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
+fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	var source = input
 	var all = BytesBuilder()
 	var first Bytes? = null

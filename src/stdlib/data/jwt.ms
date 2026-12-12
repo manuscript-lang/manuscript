@@ -40,17 +40,17 @@ export type JwtCheck {
 	// with kind `EBADMSG`.
 	algorithm JwtAlgorithm = JwtAlgorithm.Hs256
 	// When set, the `iss` claim must equal it.
-	issuer String? = null
+	issuer String?
 	// When set, the `aud` claim, a string or a list of strings, must include it.
-	audience String? = null
+	audience String?
 	// Seconds of clock skew tolerated when checking `exp` and `nbf`.
 	leeway Int = 0
 	// The Unix time in seconds to judge `exp` and `nbf` against; null uses the current
 	// time.
-	at Int? = null
+	at Int?
 	// Optional maximum token length in bytes accepted before any decoding; when set,
 	// larger tokens return an Error with kind `EBADMSG`. `null` imposes no limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 }
 
 type JwtHeader {
@@ -171,20 +171,20 @@ fn check_header(header &JsonValue, check &JwtCheck) Void! {
 }
 
 fn header_algorithm_matches(value &JsonValue, algorithm JwtAlgorithm) Bool {
-	match value {
-		StringValue(name) => return name == algorithm_name(algorithm)
-		_ => return false
+	return match value {
+		StringValue(name) => name == algorithm_name(algorithm)
+		_ => false
 	}
 }
 
 fn algorithm_name(algorithm JwtAlgorithm) String {
-	match algorithm {
-		Hs256 => return "HS256"
-		Hs384 => return "HS384"
-		Hs512 => return "HS512"
-		Rs256 => return "RS256"
-		Es256 => return "ES256"
-		EdDsa => return "EdDSA"
+	return match algorithm {
+		Hs256 => "HS256"
+		Hs384 => "HS384"
+		Hs512 => "HS512"
+		Rs256 => "RS256"
+		Es256 => "ES256"
+		EdDsa => "EdDSA"
 	}
 }
 
@@ -202,11 +202,11 @@ fn decode_json[T Data](part &String, limit UInt?) T! {
 }
 
 fn hmac_hash(algorithm JwtAlgorithm) HashAlgorithm? {
-	match algorithm {
-		Hs256 => return HashAlgorithm.Sha256
-		Hs384 => return HashAlgorithm.Sha384
-		Hs512 => return HashAlgorithm.Sha512
-		_ => return null
+	return match algorithm {
+		Hs256 => HashAlgorithm.Sha256
+		Hs384 => HashAlgorithm.Sha384
+		Hs512 => HashAlgorithm.Sha512
+		_ => null
 	}
 }
 
@@ -549,7 +549,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 		pad := raw.get(start).to_int() >= 128
 		if pad { size += 1 }
 		body.append(2)
-		body.append(size.to_uint8() or 0)
+		body.append(size.to_uint8_wrapping())
 		if pad { body.append(0) }
 		for place in start..((piece + 1) * half) {
 			body.append(raw.get(place))
@@ -560,7 +560,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 	var out = BytesBuilder()
 	out.append(48)
 	if inner.length() >= 128 { out.append(129) }
-	out.append(inner.length().to_uint8() or 0)
+	out.append(inner.length().to_uint8_wrapping())
 	out.append_bytes(inner)
 	return out.build()
 }

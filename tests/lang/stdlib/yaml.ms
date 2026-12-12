@@ -13,16 +13,16 @@ import (
 )
 
 fn entries(value &YamlValue) Map[String, YamlValue]! {
-	match value {
-		ObjectValue(values) => return ok(values.clone())
-		_ => return error(Error("expected YAML mapping"))
+	return match value {
+		ObjectValue(values) => ok(values.clone())
+		_ => error(Error("expected YAML mapping"))
 	}
 }
 
 fn items(value &YamlValue) List[YamlValue]! {
-	match value {
-		ArrayValue(values) => return ok(values.clone())
-		_ => return error(Error("expected YAML sequence"))
+	return match value {
+		ArrayValue(values) => ok(values.clone())
+		_ => error(Error("expected YAML sequence"))
 	}
 }
 
@@ -539,9 +539,9 @@ test "YAML exact decimal syntax does not depend on binary64 conversion" {
 }
 
 fn failure(text &String) String {
-	match parse(text: text) {
-		ok(_) => return "accepted"
-		error(cause) => return cause.message
+	return match parse(text: text) {
+		ok(_) => "accepted"
+		error(cause) => cause.message
 	}
 }
 

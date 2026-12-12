@@ -307,7 +307,7 @@ fn var Tap.write(data &Writable) Void! {
 
 // `state` is a slot counting what is sent, which the caller made and reads afterwards.
 export fn new_tap(
-	inner HttpExchange, extra, request HttpHeaders, state Int? = null
+	inner HttpExchange, extra, request HttpHeaders, state Int?
 ) HttpExchange {
 	return Tap(inner: inner, extra: extra, request: request, state: state)
 }

@@ -16,7 +16,7 @@ import (
 	ms_free from "@std/internal/c/memory.ms",
 	arguments_from from "@std/internal/process/env.ms",
 	sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process/sys.ms",
-	msstd_system_info, msstd_system_os from "@std/internal/process/system.ms",
+	msstd_system_info, msstd_system_is_windows from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -66,7 +66,7 @@ fn command_inputs_valid(
 // The `NAME=value` pairs of the inherited environment that `names` do not override.
 fn inherited_pairs(env &Map[String, String]) List[String] {
 	var pairs List[String] = []
-	win := msstd_system_os() == 2
+	win := msstd_system_is_windows()
 	var overridden = Map[String, Bool]()
 
 	for entry in env {
@@ -225,20 +225,9 @@ export fn msstd_process_initialize_groups(username &String, gid UInt) Void! {
 
 	found := msstd_process_user_groups(username)?
 	var groups = [gid]
-
 	for g in found {
-		var seen = false
-
-		for existing in groups {
-			if existing == g {
-				seen = true
-				break
-			}
-		}
-
-		if not seen { groups.append(g) }
+		if not groups.contains(g) { groups.append(g) }
 	}
-
 	return msstd_process_set_groups(groups)
 }
 
@@ -251,7 +240,7 @@ export fn msstd_process_set_groups(groups &List[UInt]) Void! {
 
 export fn msstd_process_set_identity(kind Int, id UInt) Void! {
 	if id > 2147483647 or kind < 0 or kind > 3 { return einval() }
-	return sys_set_identity(kind, id.to_uint32() or 0)
+	return sys_set_identity(kind, id.to_uint32_wrapping())
 }
 
 export fn msstd_process_set_title(title &String) Void! {
@@ -274,7 +263,7 @@ export fn msstd_system_set_priority(pid, priority Int) Void! {
 export fn msstd_process_replace(
 	program &String, arguments &List[String], env &Map[String, String]
 ) Void! {
-	if msstd_system_os() == 2 {
+	if msstd_system_is_windows() {
 		return msstd_process_replace_raw(program, arguments, List[String]())
 	}
 	if not command_inputs_valid(program, arguments, null, env) {

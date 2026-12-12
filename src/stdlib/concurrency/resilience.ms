@@ -65,7 +65,7 @@ Waiting uses `sleep`, so cancelling the task ends the wait. The operation always
 export fn retry[T](
 	policy &RetryPolicy,
 	operation fn(Int) T!,
-	retryable & (fn(&Error) Bool)? = null
+	retryable & (fn(&Error) Bool)?
 ) T! {
 	var attempt = 1
 
@@ -195,7 +195,7 @@ export type CircuitBreaker {
 	// The current run of failures.
 	failures Int = 0
 	// When the circuit opened, or `null` while closed.
-	opened Instant? = null
+	opened Instant?
 }
 
 // Reports whether the circuit is open and still cooling down, so a call fails at
@@ -313,7 +313,7 @@ export type Throttle {
 	// The least time between two allowed actions.
 	interval Duration
 	// When the last action was allowed, or `null` before the first.
-	last Instant? = null
+	last Instant?
 }
 
 // Reports whether an action may happen now, and if so counts it. It never waits.

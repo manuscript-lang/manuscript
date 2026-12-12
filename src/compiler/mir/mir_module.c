@@ -60,6 +60,11 @@ static const char *const vbin_names[] = {
     MIR_VBIN_LIST(X)
 #undef X
 };
+static const char *const vshuf_names[] = {
+#define X(id, name) name,
+    MIR_VSHUF_LIST(X)
+#undef X
+};
 static const char *const vred_names[] = {
 #define X(id, name) name,
     MIR_VRED_LIST(X)
@@ -69,7 +74,22 @@ static const char *const vred_names[] = {
 static uint32_t kind_count(MirOp op) {
   if (op == MOP_VecBin) return MVB_COUNT;
   if (op == MOP_VecReduce) return MVR_COUNT;
+  if (op == MOP_VecShuffle) return MVS_COUNT;
   return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_Shift ? MSH_COUNT : op == MOP_Cast ? MCA_COUNT : op == MOP_BitCount ? MBC_COUNT : op == MOP_Leaf ? MWD_COUNT : op == MOP_IBin ? MIB_COUNT : op == MOP_IBinChk ? MIC_COUNT : 0;
+}
+
+uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, uint32_t i) {
+  const uint32_t half = lanes / 2;
+  switch (kind) {
+  case MVS_ROT: return (uint32_t)(((int64_t)i + amount) % (int64_t)lanes);
+  case MVS_ZIP_LO: return (i & 1) != 0 ? lanes + i / 2 : i / 2;
+  case MVS_ZIP_HI: return (i & 1) != 0 ? lanes + half + i / 2 : half + i / 2;
+  case MVS_EVEN: return 2 * i;
+  case MVS_ODD: return 2 * i + 1;
+  case MVS_REVERSE: return lanes - 1 - i;
+  case MVS_COUNT: break;
+  }
+  return i;
 }
 
 bool mir_kind_valid(MirOp op, uint32_t kind) {
@@ -80,6 +100,7 @@ const char *mir_kind_name(MirOp op, uint32_t kind) {
   if (!mir_kind_valid(op, kind)) return "?";
   if (op == MOP_VecBin) return vbin_names[kind];
   if (op == MOP_VecReduce) return vred_names[kind];
+  if (op == MOP_VecShuffle) return vshuf_names[kind];
   return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : op == MOP_Shift ? shift_names[kind] : op == MOP_Cast ? cast_names[kind] : op == MOP_Leaf ? leaf_names[kind] : op == MOP_IBin ? ibin_names[kind] : op == MOP_IBinChk ? ichk_names[kind] : bitcount_names[kind];
 }
 

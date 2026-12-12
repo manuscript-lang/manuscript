@@ -20,7 +20,7 @@ SAFE_PUNCTUATION := [
 
 // Whether `byte` is one of the bytes of `set`.
 fn in_set(set &String, byte Int) Bool {
-	return set.view_bytes().index_of_byte(byte.to_uint8() or 0, 0) != null
+	return set.view_bytes().index_of_byte(byte.to_uint8_wrapping(), 0) != null
 }
 
 // Whether byte c is percent-escaped in mode m (0..6).
@@ -57,7 +57,7 @@ export fn escape(text &Bytes, mode Int) Bytes {
 			out.append(hex_upper_char(c / 16))
 			out.append(hex_upper_char(c % 16))
 		} else {
-			out.append(c.to_uint8() or 0)
+			out.append(c.to_uint8_wrapping())
 		}
 	}
 
@@ -132,7 +132,7 @@ fn decode_units(text &Bytes, mode Int) Bytes {
 			byte = 32
 		}
 
-		out.append(byte.to_uint8() or 0)
+		out.append(byte.to_uint8_wrapping())
 		i += width
 	}
 
@@ -248,7 +248,7 @@ export fn lower_ascii(data &Bytes) Bytes {
 
 	for i in 0..data.length() {
 		c := data.get(i).to_int()
-		out.append(ascii_lower(c).to_uint8() or 0)
+		out.append(ascii_lower(c).to_uint8_wrapping())
 	}
 
 	return out.build()

@@ -82,7 +82,7 @@ fn bind_flags(v6, any_host, datagram Bool) UInt8 {
 		(if v6 { 1 } else { 0 }) + (if any_host { 2 } else { 0 })
 		+ (if datagram { 4 } else { 0 })
 	)
-	return val.to_uint8() or 0
+	return val.to_uint8_wrapping()
 }
 
 export fn net_listen(net &NativeNetwork, address &String) NativeHandle! {

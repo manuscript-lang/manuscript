@@ -4,11 +4,12 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	within from "@std/internal/runtime/count.ms",
+	byte_at from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 	COMMA, DOUBLE_QUOTE, EQUALS, HASH, LEFT_BRACE, LEFT_BRACKET, Lexer, NEWLINE,
 	RIGHT_BRACE, RIGHT_BRACKET, SINGLE_QUOTE, SPACE, TAB, advance, bare_key_byte,
-	byte_at, cursor, invalid, key_path, peek, slice_text, space, string_value,
-	token_end, toml_invalid from "@std/internal/toml/lex.ms",
+	cursor, invalid, key_path, peek, slice_text, space, string_value, token_end,
+	toml_invalid from "@std/internal/toml/lex.ms",
 	Scalar, classify, date_valid from "@std/internal/toml/scalar.ms",
 )
 
@@ -118,10 +119,10 @@ fn last_table(reader &Reader, slot UInt, dotted Bool) UInt! {
 }
 
 fn existing_child(var reader &Reader, node &Node, dotted Bool) UInt! {
-	match node {
-		TableNode(id) => return open_table(reader, id, dotted)
-		TableArray(slot) => return last_table(reader, slot, dotted)
-		_ => return error(reject(reader, "key is already a value"))
+	return match node {
+		TableNode(id) => open_table(reader, id, dotted)
+		TableArray(slot) => last_table(reader, slot, dotted)
+		_ => error(reject(reader, "key is already a value"))
 	}
 }
 

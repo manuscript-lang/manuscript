@@ -46,8 +46,8 @@ import (
 	fs_file_chown, fs_file_data_sync, fs_file_read_at, fs_file_read_vectors,
 	fs_file_stat, fs_file_sync, fs_file_truncate, fs_file_try_lock, fs_file_unlock,
 	fs_file_write_at, fs_file_write_vectors, fs_hard_link, fs_list,
-	fs_open_directory_entries, fs_open_flags, fs_open_raw, fs_remove, fs_rename,
-	fs_stat, fs_temporary_directory, fs_temporary_remove, fs_temporary_root,
+	fs_open_directory_entries, fs_open_raw, fs_remove, fs_rename, fs_stat,
+	fs_temporary_directory, fs_temporary_remove, fs_temporary_root,
 	fs_truncate from "@std/internal/fs/ops.ms",
 	fs_file_reader, fs_file_writer from "@std/internal/fs/streams.ms",
 	fs_ends_with_newline, fs_line_total, fs_split_lines from "@std/internal/fs/text.ms",
@@ -225,7 +225,7 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
-fn FileHandle.read(max_bytes UInt? = null) Bytes?! {
+fn FileHandle.read(max_bytes UInt?) Bytes?! {
 	return io_read(self.native, max_bytes)
 }
 
@@ -238,7 +238,7 @@ fn FileHandle.write(data &Writable) Void! {
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
 // A short or empty result means the end of the file was reached.
-fn FileHandle.read_at(offset UInt, max_bytes UInt? = null) Bytes! {
+fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 	return fs_file_read_at(self.native, offset, max_bytes)
 }
 
@@ -251,7 +251,7 @@ fn FileHandle.write_at(offset UInt, data &Writable) Void! {
 
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
-fn FileHandle.read_file(max_bytes UInt? = null) Bytes! {
+fn FileHandle.read_file(max_bytes UInt?) Bytes! {
 	return file_read_whole(self.native, max_bytes)
 }
 
@@ -365,10 +365,10 @@ fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 }
 
 fn seek_origin(origin Seek) Int {
-	match origin {
-		Start => return 0
-		Current => return 1
-		End => return 2
+	return match origin {
+		Start => 0
+		Current => 1
+		End => 2
 	}
 }
 
@@ -533,13 +533,13 @@ export type CopyOptions {
 	clone CloneMode = CloneMode.Off
 	// Most files, directories, and links visited, counting the root. Exceeding it
 	// returns EOVERFLOW. null sets no limit.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Most file bytes copied in total. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Called with each source and destination path; the entry is skipped when it
 	// returns False. null copies everything.
-	filter (fn(&String, &String) Bool)? = null
+	filter (fn(&String, &String) Bool)?
 }
 
 /*
@@ -549,15 +549,15 @@ Every field has a default, so `WatchOptions()` watches natively with no limits a
 */
 export type WatchOptions {
 	// Polling period, which must be positive. null watches with native OS events.
-	interval Duration? = null
+	interval Duration?
 	// Most paths under the root, counted when the watcher starts. Exceeding it returns
 	// EOVERFLOW. null sets no limit.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Most queued native events. Native watchers only. null sets no limit.
-	max_events UInt? = null
+	max_events UInt?
 	// What a native watcher does when its queue overflows; null means `Rescan`.
 	// Native watchers only.
-	overflow WatchOverflow? = null
+	overflow WatchOverflow?
 }
 
 // A matched path together with its filesystem entry metadata.
@@ -580,16 +580,16 @@ export type GlobOptions {
 	follow_links Bool = false
 	// Most filesystem entries visited while searching. Exceeding it returns EOVERFLOW.
 	// null sets no limit.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Most distinct matches returned. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_results UInt? = null
+	max_results UInt?
 }
 
 /*
 Returns entries matching the include patterns of `options`, sorted by path. `path` is the root; each result's
 `path` is relative to it and always `/`-separated. `exclude` skips an entry (and does not enter a skipped directory) when it
-returns True. A pattern ending in `/` matches directories only, as in a shell. A malformed pattern, one over 4096 bytes, or a negative limit returns EINVAL.
+returns True. A pattern ending in `/` matches directories only, as in a shell. A malformed pattern, one over 4096 bytes, returns EINVAL.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
@@ -603,7 +603,7 @@ print(sources.length())
 export fn glob(
 	path &PathLike,
 	options &GlobOptions,
-	exclude (fn(&PathEntry) Bool)? = null,
+	exclude (fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
 	return fs_glob_entries(path.path_text(), options, exclude)
 }
@@ -659,12 +659,12 @@ export fn create_symlink(path &PathLike, target &String) Void! {
 }
 
 // Lists a directory in native order. A directory with more than `max_entries` entries
-// returns EOVERFLOW rather than a shortened list, and a negative `max_entries` returns
-// EINVAL; null sets no limit. A name that is not valid UTF-8 is listed with U+FFFD in
-// place of each invalid byte, so it no longer addresses the entry. The same holds for
+// returns EOVERFLOW rather than a shortened list; null sets no limit. A name that is
+// not valid UTF-8 is listed with U+FFFD in place of each invalid byte, so it no longer
+// addresses the entry. The same holds for
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
-export fn list(path &PathLike, max_entries UInt? = null) List[DirectoryEntry]! {
+export fn list(path &PathLike, max_entries UInt?) List[DirectoryEntry]! {
 	return fs_list(path.path_text(), max_entries)
 }
 
@@ -685,7 +685,7 @@ fn move WritePermit.close() Void! {
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
-export fn read_file(path &PathLike, max_bytes UInt? = null) Promise[Bytes] {
+export fn read_file(path &PathLike, max_bytes UInt?) Promise[Bytes] {
 	owned := path.path_text().clone()
 	return promise_when_idle(() => fs_read_whole(owned, max_bytes))
 }
@@ -873,8 +873,7 @@ export fn open(
 	path &PathLike, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()
 ) FileHandle! {
 	native := fs_open_raw(
-		path.path_text().view_bytes(), fs_open_flags(mode, options.exclusive),
-		options.permissions
+		path.path_text().view_bytes(), mode, options.exclusive, options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }

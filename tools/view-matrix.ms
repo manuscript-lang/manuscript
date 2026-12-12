@@ -43,22 +43,20 @@ type Operation {
 	name, binds, shown, expected String
 }
 
-fn op(name, binds, shown, expected String) Operation {
-	return Operation(name, binds, shown, expected)
-}
-
 fn operations() List[Operation] {
 	return [
-		op("trim", "v := s.trim()", "v", "ab cd"),
-		op("trim_start", "v := s.trim_start()", "v", "ab cd "),
-		op("trim_end", "v := s.trim_end()", "v", " ab cd"),
-		op("slice", "v := s.slice(1, 4)", "v", "ab "),
-		op("split", "v := s.split(\" \")", "v.join(\"|\")", "|ab|cd|"),
-		op(
+		Operation("trim", "v := s.trim()", "v", "ab cd"),
+		Operation("trim_start", "v := s.trim_start()", "v", "ab cd "),
+		Operation("trim_end", "v := s.trim_end()", "v", " ab cd"),
+		Operation("slice", "v := s.slice(1, 4)", "v", "ab "),
+		Operation("split", "v := s.split(\" \")", "v.join(\"|\")", "|ab|cd|"),
+		Operation(
 			"trim_then_split", "t := s.trim()\n    v := t.split(\" \")",
 			"v.join(\"|\")", "ab|cd"
 		),
-		op("trim_twice", "t := s.trim()\n    v := t.trim_start()", "v", "ab cd"),
+		Operation(
+			"trim_twice", "t := s.trim()\n    v := t.trim_start()", "v", "ab cd"
+		),
 	]
 }
 

@@ -48,9 +48,9 @@ fn Box[T].get() T {
 }
 
 fn Shape.area() Int {
-	match self {
-		Circle(r) => return r * r * 3
-		Square(s) => return s * s
+	return match self {
+		Circle(r) => r * r * 3
+		Square(s) => s * s
 	}
 }
 

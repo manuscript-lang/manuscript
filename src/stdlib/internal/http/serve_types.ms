@@ -242,18 +242,16 @@ export fn body_allowed(status Int) Bool {
 	return status >= 200 and status != 204 and status != 304
 }
 
-export fn method_name_from_code(code Int) String {
-	if code == 1 { return "GET" }
-	if code == 2 { return "HEAD" }
-	if code == 3 { return "POST" }
-	if code == 4 { return "PUT" }
-	if code == 5 { return "PATCH" }
-	if code == 6 { return "DELETE" }
-	if code == 7 { return "OPTIONS" }
-	if code == 8 { return "CONNECT" }
-	if code == 9 { return "TRACE" }
+// The method tokens by the runtime's code, which starts at 1; code 0 means none.
+METHOD_TOKENS List[String] := [
+	"", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"
+]
 
-	return ""
+export fn method_name_from_code(code Int) String {
+	at := code.to_uint64_wrapping()
+	if code < 0 or at >= METHOD_TOKENS.length() { return "" }
+
+	return METHOD_TOKENS[at].clone()
 }
 
 export fn swap_staged(slots Ptr[ServeSlots], var h &HttpHeaders) Void {

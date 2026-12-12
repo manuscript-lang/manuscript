@@ -8,6 +8,7 @@ import (
 	MS_STATUS_OK from "@std/internal/json/ffi.ms",
 	number_scan from "@std/internal/json/lex.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",
+	first_escape_candidate from "@std/internal/text/scan.ms",
 )
 
 SPACES := "                                                                "
@@ -53,7 +54,7 @@ fn w_byte(var w &JsonWriter, b Int) Void {
 		return
 	}
 
-	w.out.append(b.to_uint8() or 0)
+	w.out.append(b.to_uint8_wrapping())
 }
 
 fn w_newline(var w &JsonWriter, level UInt) Void {
@@ -159,7 +160,8 @@ fn find_special(raw &Bytes, n, start UInt, html_safe Bool) UInt {
 	var i = start
 
 	while i < n {
-		if is_special_byte(raw, n, i, html_safe) { return i }
+		i = first_escape_candidate(raw, n, i, html_safe)
+		if i >= n or is_special_byte(raw, n, i, html_safe) { return i }
 
 		i += 1
 	}

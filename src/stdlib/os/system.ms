@@ -9,7 +9,7 @@ import (
 	ms_host_hostname, msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_process_elapsed, msstd_process_memory_usage, msstd_process_runtime_counts,
 	msstd_system_cpus, msstd_system_dev_null, msstd_system_end_of_line,
-	msstd_system_endianness, msstd_system_info, msstd_system_machine,
+	msstd_system_info, msstd_system_is_big_endian, msstd_system_machine,
 	msstd_system_metrics, msstd_system_network_interfaces, msstd_system_os,
 	msstd_system_os_release, msstd_system_os_version,
 	system_constants from "@std/internal/process/system.ms",
@@ -157,8 +157,7 @@ export enum Endianness {
 
 // Returns the host's native byte order.
 export fn endianness() Endianness {
-	if msstd_system_endianness() == "BE" { return Endianness.Big }
-	return Endianness.Little
+	return if msstd_system_is_big_endian() { Endianness.Big } else { Endianness.Little }
 }
 
 // Returns the host's line-ending sequence.
@@ -173,12 +172,12 @@ export fn dev_null() String {
 
 // Returns the operating system family this program runs on.
 export fn os() Os {
-	code := msstd_system_os()
-	if code == 0 { return Os.Linux }
-	if code == 1 { return Os.Macos }
-	if code == 2 { return Os.Windows }
-
-	return Os.Other
+	return match msstd_system_os() {
+		0 => Os.Linux
+		1 => Os.Macos
+		2 => Os.Windows
+		_ => Os.Other
+	}
 }
 
 // Returns native signal/error/loader/priority constants by name. Names and values vary

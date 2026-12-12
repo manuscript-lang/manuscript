@@ -161,7 +161,7 @@ fn parse_v6(text &Bytes) ParsedIp? {
 
 	var out = BytesBuilder()
 	for i in 0..GROUPS {
-		out.append_uint16_be(groups[i].to_uint16() or 0)
+		out.append_uint16_be(groups[i].to_uint16_wrapping())
 	}
 	return ParsedIp(v6: true, bytes: out.build())
 }
@@ -174,7 +174,7 @@ export fn ip_parse(text &Bytes) ParsedIp? {
 
 		var out = BytesBuilder()
 		for b in v4.bytes {
-			out.append(b.to_uint8() or 0)
+			out.append(b.to_uint8_wrapping())
 		}
 		return ParsedIp(v6: false, bytes: out.build())
 	}
@@ -366,7 +366,7 @@ fn ip_mask(ip &ParsedIp, bits Int) ParsedIp {
 			masked = orig - (orig % step)
 		}
 
-		out.append(masked.to_uint8() or 0)
+		out.append(masked.to_uint8_wrapping())
 	}
 
 	return ParsedIp(v6: ip.v6, bytes: out.build())
@@ -403,8 +403,8 @@ export fn cidr_contains(cidr &ParsedCidr, ip &ParsedIp) Bool {
 
 export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes &Bytes) Bytes {
 	var out = BytesBuilder()
-	out.append((if v6 { 1 } else { 0 }).to_uint8() or 0)
-	out.append(bits.to_uint8() or 0)
+	out.append((if v6 { 1 } else { 0 }).to_uint8_wrapping())
+	out.append(bits.to_uint8_wrapping())
 
 	n := if ip_bytes.length() < 16 { ip_bytes.length() } else { 16 }
 	if n > 0 {
@@ -462,7 +462,7 @@ fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
 	if n == 0 or n > 64 { return 0 }
 
 	void memcpy(out64, bytes_ptr(tb), n)
-	return (n.to_int() or 0).to_int32() or 0
+	return (n.to_int() or 0).to_int32_wrapping()
 }
 
 fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
@@ -471,7 +471,7 @@ fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
 	if n == 0 or n > 64 { return 0 }
 
 	void memcpy(out64, bytes_ptr(tb), n)
-	return (n.to_int() or 0).to_int32() or 0
+	return (n.to_int() or 0).to_int32_wrapping()
 }
 
 export fn net_ip_register_codecs() Void {

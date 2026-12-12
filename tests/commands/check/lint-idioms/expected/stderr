@@ -1,0 +1,25 @@
+<DIR>/main.ms:4:12: warning MSL157: `lines()` splits fixed text every time it runs; write the pieces as a List or Map `const` so nothing is parsed at run time
+   |
+ 4 |     return LINES.lines().first() or ""
+   |            ^
+<DIR>/main.ms:8:12: warning MSL156: `2172649472.to_uint32()` converts a literal at run time; give the binding or parameter the type (`x UInt8 := 2172649472`) so the literal takes it and is range-checked at compile time
+   |
+ 8 |     return 2172649472.to_uint32() or 0
+   |            ^
+<DIR>/main.ms:20:1: warning MSL158: `twice` only passes its parameters to `double`; call `double` where `twice` is called, or give the wrapper work of its own
+    |
+ 20 | fn twice(x Int) Int {
+    | ^
+<DIR>/main.ms:66:5: warning MSL116: `shadow` reaches std.console.write: shadow -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+    |
+ 66 |     print(LINES.lines().length())
+    |     ^
+<DIR>/main.ms:69:1: warning MSL160: an `Internal:` comment marks a helper that callers should not use; write it as an unexported function and describe what it does
+    |
+ 69 | // Internal: only for the zip writer.
+    | ^
+<DIR>/main.ms:71:5: warning MSL116: `helper` reaches std.console.write: helper -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+    |
+ 71 |     print("x")
+    |     ^
+6 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

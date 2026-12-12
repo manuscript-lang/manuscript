@@ -2,12 +2,12 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-// A module constant used where a nullable is moved in (a field, an error's `kind`, a list
-// item) gives the new owner its own copy; where it is only read, it is borrowed.
+// A module constant used where a nullable is moved in (a field, an error's `kind`, a
+// list item) gives the new owner its own copy; where it is only read, it is borrowed.
 QUOTA := "EQUOTA-a-kind-long-enough-to-live-on-the-heap"
 
 type Labelled {
-	label String? = null
+	label String?
 }
 
 fn over_quota() Int! {
