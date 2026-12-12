@@ -25,8 +25,8 @@ import (
 	NativeHandle,
 	NativeNetwork,
 	net_connection_read,
-	net_network_resolver,
 	network_is_open from "@std/internal/net/net.ms",
+	dns_server_valid,
 	net_bind_datagram,
 	net_connect,
 	net_datagram_send,
@@ -362,13 +362,16 @@ fn limit_records(found List[DnsRecord], max_records UInt?) List[DnsRecord] {
 }
 
 export fn net_resolve_dns(
-	net &NativeNetwork, name &String, kind DnsKind, max_records UInt?,
-	timeout &Duration?
+	name &String, kind DnsKind, max_records UInt?, timeout &Duration?, server &String?
 ) List[DnsRecord]! {
+	net := msstd_net_network()
 	failure := request_error(net, name, kind)
 	if failure != null { return error(failure) }
 
-	resolver := net_network_resolver(net)
+	resolver := server.clone() or ""
+	if not resolver.is_empty() and not dns_server_valid(resolver) {
+		return error(invalid_input())
+	}
 
 	if is_address_kind(kind) and resolver.is_empty() {
 		family := if kind == DnsKind.A { 4 } else { 6 }

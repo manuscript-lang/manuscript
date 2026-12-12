@@ -24,13 +24,12 @@
 /* ---- Network handle, membership, and system DNS lookup ---- */
 typedef struct Member {
   MsObj *object;
-  bool network, client;
+  bool client;
 } Member;
 typedef struct Network {
   atomic_uint handles;
   uv_mutex_t lock;
   bool closed;
-  MsString resolver;
   Member *members;
   size_t count, capacity, swept;
 } Network;
@@ -43,7 +42,6 @@ static void drop_object(MsObj *o) { o->drop(o); }
 static void network_free(Network *n) {
   for (size_t i = 0; i < n->count; i++) drop_object(n->members[i].object);
   ms_free(n->members);
-  ms_string_release(&n->resolver);
   uv_mutex_destroy(&n->lock);
   ms_free(n);
 }
@@ -60,15 +58,13 @@ static MsObj *network_handle_new(Network *n) {
   h->network = n;
   return &h->header;
 }
-static Network *network_new(MsString resolver) {
+static Network *network_new(void) {
   Network *n = ms_alloc_zeroed(sizeof *n);
   (void)uv_mutex_init(&n->lock);
-  n->resolver = resolver;
   return n;
 }
-MsObj *msstd_net_network_share(const MsObj *net) { return network_handle_new(network_of(net)); }
-MsObj *msstd_net_network(void) { return network_handle_new(network_new(ms_string_empty())); }
-static bool track(Network *n, MsObj *obj, bool is_network, bool is_client) {
+MsObj *msstd_net_network(void) { return network_handle_new(network_new()); }
+static bool track(Network *n, MsObj *obj, bool is_client) {
   MsObj **gone = NULL;
   size_t gone_count = 0;
   uv_mutex_lock(&n->lock);
@@ -78,8 +74,8 @@ static bool track(Network *n, MsObj *obj, bool is_network, bool is_client) {
       size_t kept = 0;
       for (size_t i = 0; i < n->count; i++) {
         const Member m = n->members[i];
-        const bool closed = m.client ? ms_http_client_handle_closed(m.object)
-                                     : !m.network && atomic_load(&ms_net_handle_core(m.object)->closed);
+        const bool closed =
+            m.client ? ms_http_client_handle_closed(m.object) : atomic_load(&ms_net_handle_core(m.object)->closed);
         if (closed) {
           if (gone == NULL) gone = ms_alloc((n->count - i) * sizeof *gone);
           gone[gone_count++] = m.object;
@@ -92,7 +88,7 @@ static bool track(Network *n, MsObj *obj, bool is_network, bool is_client) {
       n->capacity = n->capacity == 0 ? 8 : n->capacity * 2;
       n->members = ms_realloc(n->members, n->capacity * sizeof *n->members);
     }
-    n->members[n->count++] = (Member){.object = obj, .network = is_network, .client = is_client};
+    n->members[n->count++] = (Member){.object = obj, .client = is_client};
   }
   uv_mutex_unlock(&n->lock);
   for (size_t i = 0; i < gone_count; i++) drop_object(gone[i]);
@@ -113,8 +109,6 @@ static void close_network(Network *n) {
     const Member m = members[i];
     if (m.client)
       msstd_http_client_close(m.object);
-    else if (m.network)
-      close_network(network_of(m.object));
     else
       msstd_net_connection_close(m.object);
     drop_object(m.object);
@@ -130,7 +124,7 @@ static bool is_open(Network *n) {
 }
 static uint8_t adopt_socket(Network *n, uint8_t status, MsObj *socket, MsObj **out) {
   if (status != MS_STATUS_OK) return status;
-  if (!track(n, msstd_net_connection_alias(socket), false, false)) {
+  if (!track(n, msstd_net_connection_alias(socket), false)) {
     msstd_net_connection_close(socket);
     drop_object(socket);
     return MS_STATUS_CLOSED;
@@ -138,22 +132,7 @@ static uint8_t adopt_socket(Network *n, uint8_t status, MsObj *socket, MsObj **o
   *out = socket;
   return MS_STATUS_OK;
 }
-static MsObj *derive_network(Network *parent, MsString resolver) {
-  MsObj *child = network_handle_new(network_new(resolver));
-  if (!track(parent, network_handle_new(network_of(child)), true, false)) close_network(network_of(child));
-  return child;
-}
 uint8_t msstd_net_network_is_open(const MsObj *net) { return is_open(network_of(net)) ? 1 : 0; }
-uint64_t ms_net_network_resolver_text(const MsObj *net, uint8_t *buf, uint64_t cap) {
-  return ms_string_copy_out(&network_of(net)->resolver, buf, cap);
-}
-uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *addr, MsObj **out, MsErr *err) {
-  Network *n = network_of(net);
-  ms_err_set(err, ms_string_empty());
-  if (!is_open(n)) return MS_STATUS_CLOSED;
-  *out = derive_network(n, ms_string_clone(addr));
-  return MS_STATUS_OK;
-}
 uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to,
                                MsObj **out, MsErr *err) {
   Network *n = network_of(net);
@@ -259,9 +238,7 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   ms_list_free(&found);
   return ms_net_finish(code, "lookup", err);
 }
-bool ms_net_network_adopt_client(const MsObj *net, MsObj *client) {
-  return track(network_of(net), client, false, true);
-}
+bool ms_net_network_adopt_client(const MsObj *net, MsObj *client) { return track(network_of(net), client, true); }
 void ms_net_network_forget_client(const MsObj *net, MsObj *client) {
   Network *n = network_of(net);
   uv_mutex_lock(&n->lock);
