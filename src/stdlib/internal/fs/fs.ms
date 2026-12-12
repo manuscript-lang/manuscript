@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	list_ptr from "@std/c.ms",
-	FileEvent from "@std/os/fs.ms",
+	FileEvent, FileEventKind from "@std/os/fs.ms",
 
 	ms_fs_file_name_text,
 	ms_fs_file_read_whole,
@@ -83,7 +83,13 @@ export fn msstd_fs_watch_next(watcher &NativeWatcher) FileEvent?! {
 
 	bytes := msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap)
 	path := lossy_utf8(bytes)
-	kind := if raw.kind == 2 { "rescan" } else if raw.kind == 1 { "rename" } else { "change" }
+	kind := if raw.kind == 2 {
+		FileEventKind.Rescan
+	} else if raw.kind == 1 {
+		FileEventKind.Rename
+	} else {
+		FileEventKind.Change
+	}
 	return ok(FileEvent(path, kind))
 }
 

@@ -3,7 +3,11 @@
 import (
 	PromiseOptions, cancel_switch, promise from "@std/concurrency/promise.ms",
 	WriteStream, pipe from "@std/io/io.ms",
-	WatchOptions, create_directory, temporary, watch from "@std/os/fs.ms",
+	FileEventKind,
+	WatchOptions,
+	create_directory,
+	temporary,
+	watch from "@std/os/fs.ms",
 	expect_ok, expect_true from "@std/test/test.ms",
 )
 
@@ -22,7 +26,7 @@ fn follow(root, last &String, seen WriteStream[Int]) Void! {
 		found := event
 
 		if found != null {
-			if (found.path == last) or (found.kind == "rescan") {
+			if (found.path == last) or (found.kind == FileEventKind.Rescan) {
 				out.write(1)?
 			}
 		} else {
@@ -46,6 +50,7 @@ test "cancelling a recursive watch after a burst of events releases the watcher 
 		options: PromiseOptions(cancel: switch.signal())
 	)
 	void reader.next()?
+
 	var i = 0
 
 	while i < 20 {

@@ -4,6 +4,8 @@ import (
 	PromiseOptions from "@std/concurrency/promise.ms",
 	ReadStream from "@std/io/io.ms",
 	FileEvent,
+	FileEventKind,
+	WatchOverflow,
 	WatchOptions,
 	create_directory,
 	stat_filesystem,
@@ -123,7 +125,9 @@ test "stat_filesystem describes the filesystem under a path" {
 }
 
 // Reads events until one has `path` and `kind`, or `tries` events passed.
-fn saw(var events &ReadStream[FileEvent], path, kind &String, tries Int) Bool! {
+fn saw(
+	var events &ReadStream[FileEvent], path &String, kind FileEventKind, tries Int
+) Bool! {
 	for attempt in 0..tries {
 		next := within(events, 2.seconds())?
 		event := next
@@ -145,12 +149,20 @@ test "polling and native watchers report a created file and close" {
 		path: root, recursive: false, options: WatchOptions(interval: milliseconds(20))
 	)?
 	write_file(path: f"{root}/a.txt", data: "x", replace: false).wait()?
-	expect_true(saw(polling, host().join([root.clone(), "a.txt"]), "rename", 8)?)?
+	expect_true(
+		saw(
+			polling, host().join([root.clone(), "a.txt"]), FileEventKind.Rename, 8
+		)?
+	)?
 	polling.close()?
 
 	var native = watch(path: root, recursive: false)?
 	write_file(path: f"{root}/b.txt", data: "y", replace: false).wait()?
-	expect_true(saw(native, host().join([root.clone(), "b.txt"]), "rename", 8)?)?
+	expect_true(
+		saw(
+			native, host().join([root.clone(), "b.txt"]), FileEventKind.Rename, 8
+		)?
+	)?
 }
 
 test "native watcher max_entries counts the paths under the root" {
@@ -180,13 +192,11 @@ test "polling options reject native-only settings" {
 	expect_fs_error(
 		watch(
 			path: t.path(),
-			options: WatchOptions(interval: milliseconds(20), overflow: "ignore")
+			options: WatchOptions(
+				interval: milliseconds(20), overflow: WatchOverflow.Ignore
+			),
 		),
 		Error("invalid input", kind: "EINVAL"),
-	)?
-	expect_fs_error(
-		watch(path: t.path(), options: WatchOptions(overflow: "bogus")),
-		Error("invalid input", kind: "EINVAL")
 	)?
 
 	var w = watch(path: t.path(), options: polled)?

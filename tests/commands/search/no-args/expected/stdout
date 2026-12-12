@@ -64,7 +64,7 @@ complex      Complex, PolarParts +2
 decimal      Decimal, RoundingMode +1
 math         BigInt +72
 statistics   BinCounts, Regression +12
-fetch        FetchBody +7
+fetch        FetchBody +6
 http         ClientResponse +21
 ip           Cidr, DnsKind +5
 mail         Address, Message +4
@@ -76,7 +76,7 @@ tls          CertificateInfo +4
 url          QueryEntry, Url +5
 websocket    RawWebSocketMessage +5
 env          arguments +7
-fs           CloneMode, CopyOptions +44
+fs           CloneMode, CopyOptions +46
 path         Glob, Path, PathParts +3
 process      CommandOutput +25
 system       CpuInfo, Endianness +26
@@ -91,6 +91,6 @@ iotest       check_reader +3
 property     Drawn, Gen +17
 test         TestHooks, caller_site +15
 text         quote, unquote
-template     RenderOptions +7
+template     RenderOptions +4
 time         CalendarDate +24
 unicode      is_alphabetic +14

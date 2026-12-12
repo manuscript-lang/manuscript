@@ -1,8 +1,6 @@
 import JsonValue from "@std/data/json.ms"
 
-// The parsed form of a template, shared by the parser and the renderer. The public
-// `TemplateExpr`, `TemplateBranch` and `TemplateNode` names in `@std/text/template.ms`
-// are opaque aliases of these.
+// The parsed form of a template, shared by the parser and the renderer.
 
 // A parsed template expression: a literal, a path, a filter call or an operator.
 export enum Expr {

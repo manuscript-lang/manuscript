@@ -4,6 +4,7 @@ import (
 	OpenMode,
 	OpenOptions,
 	WatchOptions,
+	WatchOverflow,
 	append_file,
 	open,
 	read_file,
@@ -61,7 +62,6 @@ fn exercise(path &String) Void! {
 			)? == "HELLO".to_bytes()
 		)
 	)?
-
 	void common_result(result: file.sync())?
 	void common_result(result: file.truncate(size: 3))?
 	expect_equal((common_result(result: file.stat())?).size, 3)?
@@ -72,13 +72,12 @@ fn exercise(path &String) Void! {
 			path: path,
 			recursive: false,
 			options: WatchOptions(
-				max_entries: 4,
-				max_events: 16,
-				overflow: "error",
+				max_entries: 4, max_events: 16, overflow: WatchOverflow.Error
 			),
 		)
 	)?
 	void common_result(result: append_file(path: path, data: "!").wait())?
+
 	events := watcher.next()?
 	expect_true(events != null)?
 	watcher.close()?
@@ -88,8 +87,7 @@ fn exercise(path &String) Void! {
 		not (
 			common_result(
 				result: paths.resolve(
-					base: "/work",
-					parts: ["a", "../b"],
+					base: "/work", parts: ["a", "../b"]
 				)
 			)? == "/work/b"
 		)
@@ -103,7 +101,6 @@ fn exercise(path &String) Void! {
 
 	memory := common_result(result: memory_usage())?
 	expect_true(memory.heap_system > 0)?
-
 	void common_result(result: remove(path: path, recursive: false))?
 }
 
