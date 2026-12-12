@@ -55,6 +55,8 @@ fn main() Void {
 }
 ```
 
+Code generic over the lane type bounds it with the type set the method takes (`SimdNumber`, `SimdSigned`, `SimdBits` or `SimdFloat`, imported from `@std/intrinsics.ms`): `fn twice[T SimdNumber, N](v Simd[T, N]) Simd[T, N] { return v + v }`.
+
 A `Simd` cannot cross the native boundary: an `extern fn` rejects it.
 
 ## A whole kernel

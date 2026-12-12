@@ -41,6 +41,16 @@ static bool lanes_allow(Body *body, MsTy vec, const char *method) {
   return ok;
 }
 
+/* An operator the lanes do not allow. Lanes that are an open type parameter are fixed by bounding it, as the method asks. */
+static void report_missing(Body *body, const MsExpr *expr, const char *spelled, const char *method, MsTy vec) {
+  const MsTyTable *types = &body->program->types;
+  const bool open = ms_ty_kind(types, ms_ty_args(types, vec)[0]) == MS_TY_VARIABLE;
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   open ? "`%s` is the vector method `%s`, and the lane type of %T is not bounded to the types `%s` takes; bound the type parameter with the type set `ms search Simd.%s` shows, imported from \"@std/intrinsics.ms\", as in `fn f[T SimdNumber, N]`"
+                        : "`%s` is the vector method `%s`, which %T does not have: see `ms search Simd.%s` for the lane types it takes",
+                   spelled, method, vec, method, method);
+}
+
 static MsTy mask_of(Body *body, MsTy vec) {
   const MsTyTable *types = &body->program->types;
   const MsTy args[2] = {body_primitive(body, MS_BUILTIN_Bool), ms_ty_args(types, vec)[1]};
@@ -67,9 +77,7 @@ MsTy body_simd_binary(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
                        "a vector operator takes two vectors of one type, found %T and %T; fill a vector with `Simd[T, N](fill: x)` for a single value", left, right);
     }
   } else if (!lanes_allow(body, vec, method) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                     "`%s` is the vector method `%s`, which %T does not have: see `ms search Simd.%s` for the lane types it takes",
-                     ms_binary_str(op), method, vec, method);
+    report_missing(body, expr, ms_binary_str(op), method, vec);
   }
   return result;
 }
@@ -83,10 +91,6 @@ MsTy body_simd_unary(Body *body, const MsExpr *expr, MsTy value) {
     if (!body->quiet) ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "not requires Bool lanes, found %T; flip the bits of integer lanes with `~`", value);
     return value;
   }
-  if (!lanes_allow(body, value, method) && !body->quiet) {
-    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                     "the unary operator is the vector method `%s`, which %T does not have: see `ms search Simd.%s` for the lane types it takes",
-                     method, value, method);
-  }
+  if (!lanes_allow(body, value, method) && !body->quiet) report_missing(body, expr, "the unary operator", method, value);
   return value;
 }

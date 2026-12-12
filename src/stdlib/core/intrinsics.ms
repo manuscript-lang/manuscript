@@ -406,13 +406,13 @@ extern type Array
 extern type Simd
 
 // The lane types of a `Simd` that do arithmetic and ordering: every number type.
-type SimdNumber = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float32 | Float
+export type SimdNumber = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float32 | Float
 // The lane types of a `Simd` that negates: the signed integers and the floats.
-type SimdSigned = Int | Int8 | Int16 | Int32 | Float32 | Float
+export type SimdSigned = Int | Int8 | Int16 | Int32 | Float32 | Float
 // The lane types of a `Simd` with bit operations: the integers and `Bool`.
-type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
+export type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
 // The lane types of a `Simd` that divides: the float types.
-type SimdFloat = Float32 | Float
+export type SimdFloat = Float32 | Float
 
 // Adds lane by lane. Integer lanes wrap around instead of faulting, so a vector add
 // never stops the program.

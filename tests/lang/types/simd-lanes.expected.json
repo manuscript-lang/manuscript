@@ -48,19 +48,24 @@
           "index": 7,
           "name": "simd-lanes.ms::unary operators negate and flip every lane",
           "status": "passed"
+        },
+        {
+          "index": 8,
+          "name": "simd-lanes.ms::generic code over the lane type bounds it with a type set",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 8,
-        "selected": 8,
-        "passed": 8,
+        "available": 9,
+        "selected": 9,
+        "passed": 9,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "8 tests, 0 failed\n",
+      "stdout": "9 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [
