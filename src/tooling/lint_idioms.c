@@ -51,7 +51,7 @@ static bool is_constant_text(const Scan *scan, const MsExpr *expr) {
   if (is_plain_text(expr)) {
     return true;
   }
-  if (expr->kind != MS_E_NAME) {
+  if (expr->kind != MS_E_NAME || ms_facts_ref(&scan->module->facts, expr->id)->kind != MS_REF_CONSTANT) {
     return false;
   }
   for (uint32_t i = 0; i < scan->module->tree->ndecls; i++) {
@@ -112,11 +112,41 @@ static bool passes_params_in_order(const MsFunc *func, const MsExpr *call) {
   return true;
 }
 
+/* Whether the call passes every argument as written, with no default filled in and no conversion applied to an
+ * argument or to the result: only then is calling the target directly the same program. */
+static bool is_plain_forward(const Scan *scan, const MsExpr *call) {
+  const MsFacts *facts = &scan->module->facts;
+  const MsCall *info = ms_facts_call(facts, call->id);
+  if (info == NULL || info->arg_count != call->u.call.args.len || ms_facts_conversion(facts, call->id) != NULL) {
+    return false;
+  }
+  for (uint32_t i = 0; i < info->arg_count; i++) {
+    if (info->args[i].source != MS_ARG_WRITTEN || ms_facts_conversion(facts, call->u.call.args.ptr[i].value->id) != NULL) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* Whether the module's function `name` is itself only a call to `back`: two wrappers of each other. */
+static bool forwards_back(const Scan *scan, MsName name, MsName back) {
+  for (uint32_t i = 0; i < scan->module->tree->ndecls; i++) {
+    const MsDecl *decl = scan->module->tree->decls[i];
+    if (decl->kind != MS_D_FN || decl->u.fn.name != name) {
+      continue;
+    }
+    const MsExpr *call = only_call(decl->u.fn.body);
+    return call != NULL && call->u.call.callee->kind == MS_E_NAME && call->u.call.callee->u.sym == back;
+  }
+  return false;
+}
+
 static void forwarding_wrapper(const Scan *scan, const MsDecl *decl) {
   const MsFunc *func = &decl->u.fn;
   const MsExpr *call = only_call(func->body);
   if (decl->is_exported || call == NULL || func->type_params.len != 0 || call->u.call.callee->kind != MS_E_NAME ||
-      call->u.call.callee->u.sym == func->name || !passes_params_in_order(func, call)) {
+      call->u.call.callee->u.sym == func->name || !passes_params_in_order(func, call) ||
+      !is_plain_forward(scan, call) || forwards_back(scan, call->u.call.callee->u.sym, func->name)) {
     return;
   }
   const MsSpan target = ms_names_span(scan->program->names, call->u.call.callee->u.sym);

@@ -179,7 +179,7 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL142 | warning | Cognitive complexity above `cognitive`: each `if`, loop and `match` costs 1 plus its nesting depth, each `else` and each run of `and`/`or` costs 1 |
 | MSL143 | warning | `Ptr[Void]` or `ConstPtr[Void]` hides what a C pointer points at. Declare `extern type Name` and write `Ptr[Name]`; keep the `Void` form only for memory with no C type, allowed with `// ms: allow MSL143 <reason>`. `@std/` is linted only with `ms check --only lint --std` |
 | MSL144 | warning | `5.to_uint8()` converts a literal at run time and returns an optional to unwrap. Give the binding the type, `x UInt8 := 5`; the literal takes it and is range-checked at compile time |
-| MSL145 | warning | `LINES.lines()` or `"a,b".split(",")` on fixed text splits it every time it runs. Write a List or Map `const`. Files named `*_test.ms` and `test` blocks are skipped |
+| MSL145 | warning | `LINES.lines()` or `"a,b".split(",")` on fixed text splits it every time it runs. Write a List or Map `const`. Files named `*_test.ms` and `test` blocks are skipped by MSL144 to MSL146 |
 | MSL146 | warning | An unexported function whose whole body is one call that passes its parameters on unchanged, in order. Call the target directly, or give the wrapper work of its own |
 | MSL147 | error | A whole word that `[lint.banned]` lists, in code, text or comments. Off without that table |
 | MSL154 | warning | A project with more than `project_lines` lines of code across its checked modules |
@@ -210,7 +210,7 @@ cyclomatic     = 10
 cognitive      = 15
 ```
 
-- A rule set `"off"` reports nothing; `"warning"` and `"error"` replace its severity. A code that is no rule is MSL155. Settings apply to every `.ms` file of the project, and not to `@std`.
+- A rule set `"off"` reports nothing; `"warning"` and `"error"` replace its severity. A code that is no rule is MSL155. Settings apply to every `.ms` file of the project, and to `@std` only under `--std`, where the named project's settings apply to the bundled modules too.
 - To allow one finding, write `// ms: allow MSL138 <reason>` in the comment block directly above the line it points at (the `fn` line for a function). The reason is required. There is no file-wide or project-wide allowance, and the file and project limits can only be changed in `ms.toml`.
 - `[lint.banned]` maps a word (letters, digits, underscore; matched case-sensitively, whole word) to the advice the finding prints. A project sets its own list; with none, MSL147 reports nothing. This repository lints the bundled standard library through `tools/stdlib-lint/ms.toml`, which carries its list.
 - Limits count lines of code, not blank lines or lines holding only a `//` comment.

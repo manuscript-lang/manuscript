@@ -31,4 +31,36 @@ fn main() Void {
     print(typed())
     print(twice(2))
     print(exported_twice(2))
+    print(coerces(1))
+    print(supplies(1))
+    print(ping(1))
+    shadow("a")
+}
+
+fn maybe(x Int?) Int? {
+    return x
+}
+
+fn coerces(x Int) Int? {
+    return maybe(x)
+}
+
+fn defaulted(x Int, y Int = 2) Int {
+    return x + y
+}
+
+fn supplies(x Int) Int {
+    return defaulted(x)
+}
+
+fn ping(x Int) Int {
+    return pong(x)
+}
+
+fn pong(x Int) Int {
+    return ping(x)
+}
+
+fn shadow(LINES String) Void {
+    print(LINES.lines().length())
 }

@@ -10,4 +10,8 @@
     |
  20 | fn twice(x Int) Int {
     | ^
-3 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+<DIR>/main.ms:65:5: warning MSL116: `shadow` reaches std.console.write: shadow -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+    |
+ 65 |     print(LINES.lines().length())
+    |     ^
+4 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
