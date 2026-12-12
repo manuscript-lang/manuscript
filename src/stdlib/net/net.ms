@@ -539,14 +539,9 @@ export fn serve(
 
 	// The accept loop owns the listener; each worker owns a share of the options and
 	// handler and a pipe of accepted connections.
-	workers := workers_for(options)
+	workers := msrt_runtime_limit()
 	accepting := promise(() => accept_loop(listening, workers))
 	return ok(HttpServer(accepting: accepting, bound: bound, stopped: false))
-}
-
-// The number of worker promises: one per scheduler thread.
-fn workers_for(options &HttpServerOptions) Int {
-	return msrt_runtime_limit()
 }
 
 // The serving, which the accept loop owns and releases (and so closes the listener)

@@ -62,17 +62,6 @@ fn level_value(level LogLevel) Int {
 	}
 }
 
-fn level_at(value Int) LogLevel {
-	if value == 10 { return LogLevel.Trace }
-	if value == 20 { return LogLevel.Debug }
-	if value == 30 { return LogLevel.Info }
-	if value == 40 { return LogLevel.Warn }
-	if value == 50 { return LogLevel.Error }
-	if value == 60 { return LogLevel.Fatal }
-
-	return LogLevel.Silent
-}
-
 // Milliseconds since the Unix epoch, the unit of the `time` field.
 fn now_ms() Int {
 	now := now()
@@ -184,8 +173,8 @@ fn move StdoutTransport.close() Void! {
 // same destination), so loggers can write from several threads and closing one leaves
 // the others open.
 export opaque type Logger {
-	// The lowest level number that is written.
-	threshold Int
+	// The lowest level that is written.
+	threshold LogLevel
 	// Whether records carry a `time` field.
 	timestamp Bool
 	// The transport this logger writes to; each child owns a duplicate.
@@ -282,19 +271,20 @@ fn Logger.child[F Data](fields &F) Logger! {
 
 // Tests whether records at `level` pass the threshold; `Silent` is never enabled.
 fn Logger.is_enabled(level LogLevel) Bool {
-	value := level_value(level)
-	return value >= self.threshold and value < 70
+	return (
+		level != LogLevel.Silent and level_value(level) >= level_value(self.threshold)
+	)
 }
 
 // Returns this logger's current threshold, independent of its parent or children.
 fn Logger.level() LogLevel {
-	return level_at(self.threshold)
+	return self.threshold
 }
 
 // Changes only this logger's threshold; existing child loggers keep the threshold
 // they copied.
 fn var Logger.set_level(level LogLevel) Void {
-	self.threshold = level_value(level)
+	self.threshold = level
 }
 
 // Flushes the logger's transport.
@@ -346,10 +336,7 @@ export type LoggerOptions {
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
 // settings in `options`.
 export fn create(transport Transport, options &LoggerOptions = LoggerOptions()) Logger {
-	return Logger(
-		level_value(options.level), options.timestamp, transport, options.max_bytes,
-		null
-	)
+	return Logger(options.level, options.timestamp, transport, options.max_bytes, null)
 }
 
 // Writes log records to the process standard-output stream.

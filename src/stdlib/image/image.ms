@@ -76,11 +76,6 @@ export type Image {
 	pixels List[UInt8]
 }
 
-// Returns the number of byte channels per pixel.
-fn Image.channel_count() UInt {
-	return self.mode.channels()
-}
-
 // Returns the pixel at `(x, y)` as RGBA, or null outside the image. Gray modes repeat
 // the luminance in red, green and blue, and modes without alpha report 255.
 fn Image.pixel(x, y UInt) Rgba? {
