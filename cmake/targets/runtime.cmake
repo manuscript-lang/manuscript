@@ -65,10 +65,26 @@ ms_library(ms_entry runtime/entry
   LINK ms_abi ms_base ms_sys ms_io ms_core ms_malloc uv)
 
 
+# Embedded HTML5 entity table (html_entities.bin) and Unicode property/width table (ucd_props.bin).
+set(html_entities_c ${MS_GEN}/html_entities.c)
+add_custom_command(
+  OUTPUT ${html_entities_c}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/src/runtime/std/html_entities.bin -DOUTPUT=${html_entities_c} -DSYMBOL=ms_html_entities
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/runtime/std/html_entities.bin ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  COMMENT "Embedding html_entities.bin")
+set(ucd_props_c ${MS_GEN}/ucd_props.c)
+add_custom_command(
+  OUTPUT ${ucd_props_c}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/src/runtime/std/ucd_props.bin -DOUTPUT=${ucd_props_c} -DSYMBOL=ms_ucd_props
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/runtime/std/ucd_props.bin ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  COMMENT "Embedding ucd_props.bin")
+
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    shape.c regex.c err_text.c
+    shape.c regex.c err_text.c ${html_entities_c} ${ucd_props_c}
   LINK ms_base ms_values ms_core pcre2)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).

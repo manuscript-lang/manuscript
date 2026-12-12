@@ -5,6 +5,7 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #endif
 #include <pcre2.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "abi/abi.h"
 #include "abi/status.h"
@@ -12,7 +13,6 @@
 #include "base/bytes.h"
 #include "base/string.h"
 #include "base/utf8.h"
-#include "runtime/core/alloc.h"
 #include "runtime/std/fail.h"
 
 enum {
@@ -31,10 +31,13 @@ enum {
 };
 
 typedef struct ReState {
+  MsObj header;
   pcre2_general_context *gen;
   pcre2_code *code;
   pcre2_match_context *ctx;
   int64_t slots;
+  _Atomic uintptr_t cache;
+  _Atomic uint32_t refs;
 } ReState;
 
 static void *re_alloc(PCRE2_SIZE n, void *unused) {
@@ -47,16 +50,23 @@ static void re_free(void *p, void *unused) {
   ms_free(p);
 }
 
-static void re_drop(void *p, void *cache) {
-  ReState *s = p;
-  if (cache != NULL) pcre2_match_data_free((pcre2_match_data *)cache);
+static MsObj *re_clone(MsObj *o) {
+  atomic_fetch_add_explicit(&((ReState *)o)->refs, 1, memory_order_relaxed);
+  return o;
+}
+
+static void re_drop(MsObj *o) {
+  ReState *s = (ReState *)o;
+  if (atomic_fetch_sub_explicit(&s->refs, 1, memory_order_acq_rel) != 1) return;
+  pcre2_match_data *cache = (pcre2_match_data *)atomic_load_explicit(&s->cache, memory_order_relaxed);
+  if (cache != NULL) pcre2_match_data_free(cache);
   pcre2_match_context_free(s->ctx);
   pcre2_code_free(s->code);
   pcre2_general_context_free(s->gen);
   ms_free(s);
 }
 
-static ReState *state_of(const MsObj *re) { return msrt_refbox_ptr(re); }
+static ReState *state_of(const MsObj *re) { return (ReState *)(uintptr_t)re; }
 
 static MsString engine_message(int code) {
   PCRE2_UCHAR text[MESSAGE_MAX];
@@ -96,8 +106,14 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, MsObj 
   pcre2_set_depth_limit(ctx, DEPTH_LIMIT);
   pcre2_set_heap_limit(ctx, HEAP_LIMIT);
   ReState *state = ms_alloc(sizeof *state);
-  *state = (ReState){gen, compiled, ctx, (int64_t)captures + 1};
-  *out = msrt_refbox_new(state, re_drop);
+  *state = (ReState){.header = {.clone = re_clone, .drop = re_drop},
+                     .gen = gen,
+                     .code = compiled,
+                     .ctx = ctx,
+                     .slots = (int64_t)captures + 1,
+                     .refs = 1};
+  atomic_init(&state->cache, 0);
+  *out = &state->header;
   return MS_STATUS_OK;
 }
 
@@ -133,14 +149,19 @@ typedef struct Scratch {
 
 static void scratch_drop(MsObj *o) {
   Scratch *scratch = (Scratch *)o;
-  if (msrt_refbox_put_cache(scratch->re, scratch->data) == 0) pcre2_match_data_free(scratch->data);
+  ReState *s = state_of(scratch->re);
+  uintptr_t expected = 0;
+  if (!atomic_compare_exchange_strong_explicit(&s->cache, &expected, (uintptr_t)scratch->data, memory_order_release,
+                                               memory_order_relaxed)) {
+    pcre2_match_data_free(scratch->data);
+  }
   scratch->re->drop(scratch->re);
   ms_free(scratch);
 }
 
 MsObj *ms_regex_scratch(const MsObj *re) {
   ReState *s = state_of(re);
-  pcre2_match_data *data = msrt_refbox_take_cache(re);
+  pcre2_match_data *data = (pcre2_match_data *)atomic_exchange_explicit(&s->cache, 0, memory_order_acquire);
   if (data == NULL) data = pcre2_match_data_create((uint32_t)s->slots, s->gen);
   Scratch *scratch = ms_alloc_zeroed(sizeof *scratch);
   scratch->header.drop = scratch_drop;

@@ -1,4 +1,5 @@
 /* runtime/std/bignum.c: OpenSSL BIGNUM-backed BigInt (via MsRefBox) and inline24 Decimal FFI bridge. */
+#include <stdatomic.h>
 #include <openssl/bn.h>
 #include <openssl/crypto.h>
 #include <openssl/err.h>
@@ -9,13 +10,34 @@
 #include "base/desc.h"
 #include "base/hash.h"
 #include "base/wide.h"
-#include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/std/shape_text.h"
 
 #define TO_DEC(n, f)                                   \
   void msrt_##n##_to_decimal(int64_t v, MsDecimal *o); \
   void msrt_##n##_to_decimal(int64_t v, MsDecimal *o) { f(v, o); }
+
+typedef struct {
+  MsObj header;
+  BIGNUM *bn;
+  _Atomic uint32_t refs;
+} MsBignum;
+
+static MsObj *bn_zero_clone(MsObj *o) { return o; }
+static void bn_zero_drop(MsObj *o) { (void)o; }
+static MsBignum bn_zero_singleton = {.header = {.clone = bn_zero_clone, .drop = bn_zero_drop}, .bn = NULL};
+
+static MsObj *bn_clone(MsObj *o) {
+  atomic_fetch_add_explicit(&((MsBignum *)o)->refs, 1, memory_order_relaxed);
+  return o;
+}
+
+static void bn_drop(MsObj *o) {
+  MsBignum *b = (MsBignum *)o;
+  if (atomic_fetch_sub_explicit(&b->refs, 1, memory_order_acq_rel) != 1) return;
+  if (b->bn != NULL) BN_free(b->bn);
+  ms_free(b);
+}
 
 static void bn_must(int ok) {
   if (ok != 0) return;
@@ -24,7 +46,7 @@ static void bn_must(int ok) {
   ms_fault_text(reason == BN_R_BIGNUM_TOO_LONG ? MS_FAULT_KIND_OVERFLOW : MS_FAULT_KIND_OUT_OF_MEMORY,
                 reason == BN_R_BIGNUM_TOO_LONG ? "bignum: result exceeds limit" : "bignum: out of memory");
 }
-static const BIGNUM *bn_of(const MsObj *a) { return msrt_refbox_ptr(a); }
+static const BIGNUM *bn_of(const MsObj *a) { return ((const MsBignum *)a)->bn; }
 void msrt_bigint_to_string(const MsObj *a, MsString *out) {
   const BIGNUM *bn = bn_of(a);
   if (bn == NULL) {
@@ -38,10 +60,6 @@ void msrt_bigint_to_string(const MsObj *a, MsString *out) {
 }
 static void cell_text(const void *c, MsString *out) { msrt_bigint_to_string(c, out); }
 static const MsShapeBigIntOps big_ops = {cell_text};
-static void bn_drop(void *p, void *c) {
-  (void)c;
-  if (p != NULL) BN_free((BIGNUM *)p);
-}
 const void *msstd_big_bn(const MsObj *a) { return bn_of(a); }
 void msstd_bn_must(int32_t ok) { bn_must(ok); }
 void *msstd_bn_ctx(void) {
@@ -59,7 +77,10 @@ MsObj *msstd_big_wrap(void *p) {
     BN_free(bn);
     bn = NULL;
   }
-  return msrt_refbox_new(bn, bn_drop);
+  if (bn == NULL) return &bn_zero_singleton.header;
+  MsBignum *b = ms_alloc(sizeof *b);
+  *b = (MsBignum){.header = {.clone = bn_clone, .drop = bn_drop}, .bn = bn, .refs = 1};
+  return &b->header;
 }
 uint8_t msstd_bn_is_no_inverse(void) {
   const bool none = ERR_GET_REASON(ERR_peek_last_error()) == BN_R_NO_INVERSE;
