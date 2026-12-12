@@ -22,12 +22,8 @@ type TwoAdic {
 	twos Int
 }
 
-fn small(value Int) BigInt {
-	return msstd_bigint_from_int(value)
-}
-
 fn is_even(value &BigInt) Bool {
-	return (value % small(2)).sign() == 0
+	return (value % msstd_bigint_from_int(2)).sign() == 0
 }
 
 // Splits a positive value into its odd part and the power of two that divides it.
@@ -36,7 +32,7 @@ fn two_adic(value &BigInt) TwoAdic {
 	var twos = 0
 
 	while is_even(odd) {
-		odd /= small(2)
+		odd /= msstd_bigint_from_int(2)
 		twos += 1
 	}
 
@@ -52,14 +48,14 @@ fn small_primes() List[Int] {
 
 fn is_small_prime(n &BigInt) Bool {
 	for p in small_primes() {
-		if n.compare(small(p)) == 0 { return true }
+		if n.compare(msstd_bigint_from_int(p)) == 0 { return true }
 	}
 	return false
 }
 
 fn has_small_factor(n &BigInt) Bool {
 	for p in small_primes() {
-		if (n % small(p)).sign() == 0 { return true }
+		if (n % msstd_bigint_from_int(p)).sign() == 0 { return true }
 	}
 	return false
 }
@@ -68,15 +64,17 @@ fn has_small_factor(n &BigInt) Bool {
 // fixed bases can be fooled by a composite built for them, so the requested rounds
 // are repeated with secret random bases.
 fn deterministic_bound() BigInt {
-	return msstd_bigint_parse("3317044064679887385961981", 10, null).get_or(small(0))
+	return msstd_bigint_parse("3317044064679887385961981", 10, null).get_or(
+		msstd_bigint_from_int(0)
+	)
 }
 
 export fn bigint_probable_prime(n &BigInt, rounds UInt) Bool {
-	if n.compare(small(2)) < 0 { return false }
+	if n.compare(msstd_bigint_from_int(2)) < 0 { return false }
 	if is_small_prime(n) { return true }
 	if has_small_factor(n) { return false }
 
-	parts := two_adic(n - small(1))
+	parts := two_adic(n - msstd_bigint_from_int(1))
 	if not fixed_bases_pass(n, parts, rounds) { return false }
 	if n.compare(deterministic_bound()) < 0 { return true }
 
@@ -87,7 +85,9 @@ fn fixed_bases_pass(n &BigInt, parts &TwoAdic, rounds UInt) Bool {
 	primes := small_primes()
 	fixed := if rounds < primes.length() { rounds } else { primes.length() }
 	for index in 0..fixed {
-		if not strong_probable(n, small(primes[index]), parts.odd, parts.twos) {
+		if not strong_probable(
+			n, msstd_bigint_from_int(primes[index]), parts.odd, parts.twos
+		) {
 			return false
 		}
 	}
@@ -106,9 +106,9 @@ fn random_bases_pass(n &BigInt, parts &TwoAdic, rounds UInt) Bool {
 // One Miller-Rabin round: whether `n` (odd, with n - 1 = odd_part * 2^twos) is a strong
 // probable prime to `base`.
 fn strong_probable(n, base, odd_part &BigInt, twos Int) Bool {
-	one := small(1)
+	one := msstd_bigint_from_int(1)
 	minus_one := n - one
-	var x = base.pow_mod(odd_part, n).get_or(small(0))
+	var x = base.pow_mod(odd_part, n).get_or(msstd_bigint_from_int(0))
 	if x.compare(one) == 0 or x.compare(minus_one) == 0 { return true }
 
 	for _step in 1..twos {
@@ -128,14 +128,14 @@ fn random_base(n &BigInt) BigInt {
 		panic("is_probable_prime: the operating system entropy source failed")
 	}
 
-	var value = small(0)
-	base := small(256)
+	var value = msstd_bigint_from_int(0)
+	base := msstd_bigint_from_int(256)
 	for byte in data.get().values() {
-		value = value * base + small(byte.to_int())
+		value = value * base + msstd_bigint_from_int(byte.to_int())
 	}
 
-	span := n - small(3)
-	return value % span + small(2)
+	span := n - msstd_bigint_from_int(3)
+	return value % span + msstd_bigint_from_int(2)
 }
 
 fn square_times(value &BigInt, times Int, modulus &BigInt) BigInt {
@@ -149,23 +149,29 @@ fn square_times(value &BigInt, times Int, modulus &BigInt) BigInt {
 // Returns a square root of `value` modulo the odd prime `modulus`, or null when there
 // is none. A modulus that is below 3, even, or provably composite is EINVAL.
 export fn bigint_mod_sqrt(value, modulus &BigInt) BigInt?! {
-	if modulus.compare(small(3)) < 0 or is_even(modulus) {
+	if modulus.compare(msstd_bigint_from_int(3)) < 0 or is_even(modulus) {
 		return error(invalid_input())
 	}
 
 	target := nonnegative_residue(value, modulus)
 	absent BigInt? := null
-	if target.sign() == 0 { return ok(small(0)) }
+	if target.sign() == 0 { return ok(msstd_bigint_from_int(0)) }
 
-	half := (modulus - small(1)) / small(2)
-	if target.pow_mod(half, modulus).get_or(small(0)).compare(small(1)) != 0 {
+	half := (modulus - msstd_bigint_from_int(1)) / msstd_bigint_from_int(2)
+	if (
+		target.pow_mod(half, modulus).get_or(msstd_bigint_from_int(0)).compare(
+			msstd_bigint_from_int(1)
+		) != 0
+	) {
 		return ok(absent)
 	}
 
-	var root = small(0)
+	var root = msstd_bigint_from_int(0)
 
-	if (modulus % small(4)).compare(small(3)) == 0 {
-		root = target.pow_mod((modulus + small(1)) / small(4), modulus).get_or(small(0))
+	if (modulus % msstd_bigint_from_int(4)).compare(msstd_bigint_from_int(3)) == 0 {
+		root = target.pow_mod(
+			(modulus + msstd_bigint_from_int(1)) / msstd_bigint_from_int(4), modulus
+		).get_or(msstd_bigint_from_int(0))
 	} else {
 		root = tonelli_root(target, modulus)?
 	}
@@ -186,14 +192,16 @@ fn nonnegative_residue(value, modulus &BigInt) BigInt {
 
 // Tonelli-Shanks for a modulus congruent to 1 modulo 4.
 fn tonelli_root(target, modulus &BigInt) BigInt! {
-	one := small(1)
+	one := msstd_bigint_from_int(1)
 	minus_one := modulus - one
 	parts := two_adic(minus_one)
-	non_residue := find_non_residue(modulus, minus_one / small(2))?
+	non_residue := find_non_residue(modulus, minus_one / msstd_bigint_from_int(2))?
 	var m = parts.twos
-	var c = non_residue.pow_mod(parts.odd, modulus).get_or(small(0))
-	var t = target.pow_mod(parts.odd, modulus).get_or(small(0))
-	var root = target.pow_mod((parts.odd + one) / small(2), modulus).get_or(small(0))
+	var c = non_residue.pow_mod(parts.odd, modulus).get_or(msstd_bigint_from_int(0))
+	var t = target.pow_mod(parts.odd, modulus).get_or(msstd_bigint_from_int(0))
+	var root = target.pow_mod(
+		(parts.odd + one) / msstd_bigint_from_int(2), modulus
+	).get_or(msstd_bigint_from_int(0))
 
 	while t.compare(one) != 0 {
 		i := squaring_steps_to_one(t, m, modulus)
@@ -216,7 +224,7 @@ fn squaring_steps_to_one(t &BigInt, limit Int, modulus &BigInt) Int {
 	var i = 0
 	var probe = t.clone()
 
-	while probe.compare(small(1)) != 0 and i < limit {
+	while probe.compare(msstd_bigint_from_int(1)) != 0 and i < limit {
 		probe = probe * probe % modulus
 		i += 1
 	}
@@ -225,9 +233,9 @@ fn squaring_steps_to_one(t &BigInt, limit Int, modulus &BigInt) Int {
 }
 
 fn find_non_residue(modulus, half &BigInt) BigInt! {
-	one := small(1)
+	one := msstd_bigint_from_int(1)
 	minus_one := modulus - one
-	var candidate = small(2)
+	var candidate = msstd_bigint_from_int(2)
 
 	while true {
 		criterion := candidate.pow_mod(half, modulus)?

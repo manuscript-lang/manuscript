@@ -23,7 +23,7 @@ import (
 	msstd_process_replace_raw,
 	msstd_process_subprocess_get from "@std/internal/abi/process.ms",
 	ms_free from "@std/internal/c/memory.ms",
-	msrt_argv from "@std/internal/process/env.ms",
+	arguments_from from "@std/internal/process/env.ms",
 	sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process/sys.ms",
 	msstd_system_info, msstd_system_os from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
@@ -309,8 +309,8 @@ export fn msstd_process_info() ProcessInfo! {
 	sys := msstd_system_info()
 	return ok(ProcessInfo(
 		pid: ms_host_pid(), parent_pid: ms_host_ppid(), executable: exe,
-		arguments: msrt_argv(), os: sys.os.clone(), architecture: sys.architecture,
-		uid: sys_identity(0), gid: sys_identity(1), effective_uid: sys_identity(2),
-		effective_gid: sys_identity(3)
+		arguments: arguments_from(0), os: sys.os.clone(),
+		architecture: sys.architecture, uid: sys_identity(0), gid: sys_identity(1),
+		effective_uid: sys_identity(2), effective_gid: sys_identity(3)
 	))
 }

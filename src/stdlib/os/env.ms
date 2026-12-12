@@ -11,7 +11,7 @@ import (
 
 	msstd_process_environment_map from "@std/internal/abi/process.ms",
 	fs_read_whole from "@std/internal/fs/fs.ms",
-	msrt_args,
+	arguments_from,
 	msstd_process_change_directory,
 	msstd_process_environment_is_set,
 	msstd_process_set_environment,
@@ -24,7 +24,7 @@ import (
 // native argv.
 // ms: effect std.env.read
 export fn arguments() List[String] {
-	return msrt_args()
+	return arguments_from(1)
 }
 
 /*

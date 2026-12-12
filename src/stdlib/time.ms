@@ -13,6 +13,7 @@ import (
 	out_of_range from "@std/internal/runtime/errors.ms",
 	clamped, greater, lesser from "@std/internal/runtime/order.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
+	sys_wall_clock_now from "@std/internal/time/sys.ms",
 	LocalFields,
 	date_from_days,
 	days_from_civil,
@@ -38,8 +39,7 @@ import (
 	time_parse_timestamp,
 	time_timestamp_calendar,
 	time_timestamp_format,
-	time_timestamp_to_string,
-	time_wall_clock_now from "@std/internal/time/time.ms",
+	time_timestamp_to_string from "@std/internal/time/time.ms",
 	load, local_name from "@std/internal/time/zone.ms",
 )
 
@@ -770,7 +770,7 @@ export fn monotonic() Instant {
 // It can jump when the system clock is adjusted, so use `monotonic` for elapsed time.
 // ms: effect std.clock.read
 export fn now() Timestamp {
-	return time_wall_clock_now()
+	return sys_wall_clock_now()
 }
 
 // A point on the monotonic clock to wait for or check against, such as the end of a

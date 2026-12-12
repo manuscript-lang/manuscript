@@ -18,7 +18,6 @@ import (
 	sys_env_tz,
 	sys_localtime_file,
 	sys_localtime_link,
-	sys_wall_clock_now,
 	sys_windows_zone from "@std/internal/time/sys.ms",
 )
 
@@ -169,10 +168,6 @@ export fn time_instant_compare(left, other &Instant) Int {
 
 export fn time_clock_now() Instant {
 	return Instant(tick: clamp_int(process_nanos()))
-}
-
-export fn time_wall_clock_now() Timestamp {
-	return sys_wall_clock_now()
 }
 
 // ---- civil calendar math (Howard Hinnant) ----
