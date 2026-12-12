@@ -47,7 +47,7 @@ fn main() Void {
 
 </div>
 
-## Effects: what can this code reach?
+### Effects: what can this code reach?
 
 Agents edit code fast, and a small edit can add a file write or a network call. Manuscript makes that visible. A function is pure unless a comment permits what it reaches, and the checker follows every call path.
 
