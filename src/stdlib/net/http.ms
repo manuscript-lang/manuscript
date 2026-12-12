@@ -514,7 +514,7 @@ export type HttpRequest {
 	// The percent-decoded request path with dot segments resolved, so `/a/../b` arrives
 	// as `/b`.
 	path String
-	// The raw query string without the leading `?`; empty when there is null.
+	// The raw query string without the leading `?`; empty when there is none.
 	query String
 	// The complete request body, at most `max_body_bytes` long.
 	body Bytes

@@ -1,7 +1,4 @@
-import (
-	signed from "@std/internal/runtime/count.ms",
-	ascii_alnum from "@std/internal/text/ascii.ms",
-)
+import ascii_alnum from "@std/internal/text/ascii.ms"
 
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
@@ -11,14 +8,14 @@ fn compare_prerelease(left, right &List[String]) Int {
 	if left.is_empty() { return 1 }
 	if right.is_empty() { return -1 }
 
-	count := if right.length() < left.length() { right.length() } else { left.length() }
+	count := left.length().min(right.length())
 
 	for index in 0..count {
 		order := compare_identifier(left[index], right[index])
 		if order != 0 { return order }
 	}
 
-	return compare_ints(signed(left.length()), signed(right.length()))
+	return left.length().compare(right.length())
 }
 
 // A parsed semantic version as defined by Semantic Versioning 2.0.0.
@@ -42,7 +39,7 @@ fn Version.compare(other &Version) Int {
 	for pair in [
 		[self.major, other.major], [self.minor, other.minor], [self.patch, other.patch]
 	] {
-		order := compare_ints(pair[0], pair[1])
+		order := pair[0].compare(pair[1])
 		if order != 0 { return order }
 	}
 
@@ -142,13 +139,6 @@ fn split_first(text, separator &String) List[String] {
 	return [text.clone()]
 }
 
-fn compare_ints(left, right Int) Int {
-	if left < right { return -1 }
-	if left > right { return 1 }
-
-	return 0
-}
-
 // Digits only, at least one; the caller has already rejected non-ASCII through scalar
 // values.
 fn all_digits(scalars &List[Int]) Bool {
@@ -181,7 +171,7 @@ fn compare_identifier(left, right &String) Int {
 	right_numeric := all_digits(right.scalar_values())
 
 	if left_numeric and right_numeric {
-		by_length := compare_ints(signed(left.length()), signed(right.length()))
+		by_length := left.length().compare(right.length())
 		if by_length != 0 { return by_length }
 
 		return left.compare(right)

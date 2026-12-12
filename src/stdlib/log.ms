@@ -214,10 +214,10 @@ fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F?) Void! 
 
 	if value != null {
 		text := encode_fields(value)?
-		return emit(self, level_value(level), message, text)
+		return emit(self, level, message, text)
 	}
 
-	return emit(self, level_value(level), message, null)
+	return emit(self, level, message, null)
 }
 
 // Logs at Trace, the most detailed level, when enabled. A filtered call returns ok
@@ -298,12 +298,12 @@ fn move Logger.close() Void! {
 	return self.transport.close()
 }
 
-// Writes one record at a level number. `data` is JSON text attached as is.
-fn emit(logger &Logger, level Int, message &String, data &String?) Void! {
+// Writes one record at `level`. `data` is JSON text attached as is.
+fn emit(logger &Logger, level LogLevel, message &String, data &String?) Void! {
 	msg := stringify(message)
 	if msg.is_error() { return error(encode_error(msg.err())) }
 
-	var line = f"\{\"level\":{level},\"msg\":{msg.get()}"
+	var line = f"\{\"level\":{level_value(level)},\"msg\":{msg.get()}"
 	if logger.timestamp { line += f",\"time\":{now_ms()}" }
 
 	context := logger.context
