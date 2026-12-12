@@ -176,15 +176,10 @@ fn Image.flip_horizontal() Image {
 fn Image.flip_vertical() Image {
 	n := self.mode.channels()
 	row := self.width * n
-	var out = List[UInt8](reserve: self.pixels.length())
-
+	var out List[UInt8] = [0].repeated(self.pixels.length())
 	for y in 0..self.height {
-		start := (self.height - 1 - y) * row
-		for i in 0..row {
-			out.append(self.pixels[start + i])
-		}
+		copy_row(self.pixels, (self.height - 1 - y) * row, out, y * row, row)
 	}
-
 	return Image(self.width, self.height, self.mode, out)
 }
 
@@ -509,4 +504,20 @@ export fn decode_image(data &Bytes, max_pixels UInt?) Image! {
 	}
 
 	return error(unsupported("unrecognized image format"))
+}
+
+// Copies `count` bytes of `from` starting at `start` over `into` starting at `at`.
+fn copy_row(from &List[UInt8], start UInt, var into &List[UInt8], at, count UInt) Void {
+	var done UInt = 0
+
+	while done + 32 <= count {
+		lanes Simd[UInt8, 32] := from.load(start + done)
+		into.store(at + done, lanes)
+		done += 32
+	}
+
+	while done < count {
+		into.set(at + done, from[start + done])
+		done += 1
+	}
 }

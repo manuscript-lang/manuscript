@@ -1,7 +1,7 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	chacha20,
 	chacha20poly1305_open,
 	chacha20poly1305_seal,
@@ -100,5 +100,41 @@ test "chacha20 rejects data past the 32-bit block counter" {
 	expect_equal(chacha20(key, nonce, last - 1, data128).is_error(), false)?
 	expect_equal(chacha20(key, nonce, last - 1, data129).is_error(), true)?
 }
+
 // expect-exit: 0
 // expect-tests: passed=6 failed=0
+
+test "a long message matches block by block encryption" {
+	key := Bytes(
+		[
+			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+			21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+		]
+	)
+	nonce := Bytes([0, 0, 0, 9, 0, 0, 0, 74, 0, 0, 0, 0])
+
+	for length in [255, 256, 257, 511, 512, 1000, 1537] {
+		size := length.to_uint64() or 0
+		var plain = BytesBuilder()
+		for i in 0..length {
+			plain.append((i * 7 % 251).to_uint8() or 0)
+		}
+
+		data := plain.build()
+		whole := chacha20(key, nonce, 3, data).get()
+		var pieces = BytesBuilder()
+		var at UInt = 0
+		var counter UInt = 3
+
+		while at < size {
+			stop := (at + 64).min(size)
+			pieces.append_bytes(
+				chacha20(key, nonce, counter, data.view(at, stop)).get()
+			)
+			at = stop
+			counter += 1
+		}
+
+		expect_equal(whole, pieces.build())?
+	}
+}

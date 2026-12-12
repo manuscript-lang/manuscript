@@ -346,7 +346,8 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
 bool fn_simd_unary(LowerFn *fn, MsUnaryOp op, MirValue operand, MirValue *out);
 bool fn_simd_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
 MirValue fn_simd_load(LowerFn *fn, MirValue list, MirValue index, MirTy vec);
-void fn_simd_store(LowerFn *fn, MirValue list, MirValue index, MirValue vec);
+MirValue fn_simd_check_range(LowerFn *fn, MirValue list, MirValue index, MirTy vec);
+void fn_simd_store(LowerFn *fn, MirValue list, MirValue first, MirValue vec);
 MirValue fn_simd_fill(LowerFn *fn, MirValue lane, MirTy vec);
 void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty);
 bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len);

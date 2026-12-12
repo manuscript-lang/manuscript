@@ -218,7 +218,7 @@ static void put_block(PrintCx *cx, size_t index) {
     if (inst->op == MOP_Scope) { static const char *const scope_ops[] = {".begin", ".own", ".end"}; put(cx->out, scope_ops[inst->imm.i]); }
     if (inst->imm.tag == MI_KIND) {
       put(cx->out, "."); put(cx->out, mir_kind_name((MirOp)inst->op, inst->imm.a));
-      if (inst->op == MOP_Cast && inst->imm.i != 0) { put(cx->out, " "); ms_strbuild_append_i64(cx->out, inst->imm.i); }
+      if ((inst->op == MOP_Cast || inst->op == MOP_VecShuffle) && inst->imm.i != 0) { put(cx->out, " "); ms_strbuild_append_i64(cx->out, inst->imm.i); }
     }
     else if (inst->imm.tag == MI_CC) { put(cx->out, "."); put(cx->out, cc_names[inst->imm.a]); }
     else if (inst->imm.tag != MI_NONE) { put(cx->out, " "); put_imm(cx, &inst->imm); }

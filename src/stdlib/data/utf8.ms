@@ -2,6 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
 
+	first_non_ascii from "@std/internal/text/scan.ms",
 	UTF8_INCOMPLETE,
 	UTF8_INVALID,
 	utf8_decode,
@@ -23,6 +24,9 @@ export fn is_valid(data &Bytes) Bool {
 	var at UInt = 0
 
 	while at < n {
+		at = first_non_ascii(data, n, at)
+		if at >= n { break }
+
 		value := utf8_decode(data, at, n)
 		if value < 0 { return false }
 
