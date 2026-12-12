@@ -47,6 +47,21 @@ test "HTML escaping preserves Unicode and escapes all markup characters" {
 	expect_equal(escape(""), "")?
 }
 
+test "HTML escaping finds a markup character at every offset around a vector boundary" {
+	low UInt := 28
+	high UInt := 70
+
+	for size in low..high {
+		for at in 0..size {
+			after := size - at - 1
+			expect_equal(
+				escape("a".repeat(at) + "<" + "b".repeat(after)),
+				"a".repeat(at) + "&lt;" + "b".repeat(after)
+			)?
+		}
+	}
+}
+
 test "HTML parses nested elements attributes entities and comments" {
 	doc := parse(
 		"<DIV id='main' title='A &amp; B' hidden>Hello <b>é🙂</b> &lt;world&gt;<!--note--><br></DIV>"
@@ -213,4 +228,4 @@ test "unescape maps the HTML5 nGt and nLt references to two scalars" {
 	expect_equal(unescape("&nGtv;"), "\u{226b}\u{338}")?
 }
 // expect-exit: 0
-// expect-tests: passed=11 failed=0
+// expect-tests: passed=12 failed=0
