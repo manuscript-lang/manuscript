@@ -7,7 +7,6 @@ import (
 	ms_net_cidr_raw,
 	ms_net_handle_text,
 	ms_net_ip_raw,
-	ms_net_network_resolver_text,
 	ms_net_read_into,
 	msstd_net_network_is_open from "@std/internal/abi/net.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
@@ -68,11 +67,4 @@ READ_CHUNK UInt := 65536
 
 export fn network_is_open(net &NativeNetwork) Bool {
 	return msstd_net_network_is_open(net)
-}
-
-// ms: allow_effect ffi
-export fn net_network_resolver(net &NativeNetwork) String {
-	return text_from_c(
-		(buf) => ms_net_network_resolver_text(net, buf.pointer(), buf.length())
-	)
 }

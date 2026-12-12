@@ -17,7 +17,7 @@ import (
 	RequestOptions,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
-	Network, http_client from "@std/net/net.ms",
+	http_client from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
@@ -206,23 +206,13 @@ fn outgoing(options &FetchOptions) Outgoing {
 	return Outgoing(headers: fields, body: data)
 }
 
-// Creates a reusable fetcher on `net`, whose resolver applies to every request and
-// redirect; null uses the host network.
+// Creates a reusable fetcher: one HTTP client that every request goes through.
 // ms: effect std.net.connect
-export fn fetcher(
-	options &FetcherOptions = FetcherOptions(), net &Network? = null
-) Fetcher! {
+export fn fetcher(options &FetcherOptions = FetcherOptions()) Fetcher! {
 	settings := HttpClientOptions(
 		max_redirects: options.max_redirects, decompress: options.decompress,
 		cookies: options.cookies, tls: options.tls.clone()
 	)
-	restricted := net
-
-	if restricted != null {
-		client := restricted.http_client(settings)?
-		return ok(Fetcher(client: client))
-	}
-
 	client := http_client(settings)?
 	return ok(Fetcher(client: client))
 }

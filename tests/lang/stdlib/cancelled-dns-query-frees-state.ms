@@ -7,7 +7,7 @@
 import (
 	PromiseOptions, cancel_switch, promise from "@std/concurrency/promise.ms",
 	DnsKind from "@std/net/ip.ms",
-	DnsOptions, bind_datagram, with_resolver from "@std/net/net.ms",
+	DnsOptions, bind_datagram, resolve_dns from "@std/net/net.ms",
 	milliseconds, seconds, sleep from "@std/time.ms",
 )
 
@@ -15,15 +15,14 @@ fn main() Void! {
 	// The server is bound but never answers, so each lookup waits until it is
 	// cancelled.
 	silent := bind_datagram("127.0.0.1:0")?
-	network := with_resolver(silent.address.clone())?
+	server := silent.address.clone()
 
 	for round in 0..8 {
 		stop := cancel_switch()
 		asking := promise(
-			() => network.resolve_dns(
-				"example.test",
-				DnsKind.A,
-				DnsOptions(timeout: seconds(30)),
+			() => resolve_dns(
+				"example.test", DnsKind.A,
+				DnsOptions(timeout: seconds(30), resolver: server.clone())
 			),
 			options: PromiseOptions(cancel: stop.signal()),
 		)
