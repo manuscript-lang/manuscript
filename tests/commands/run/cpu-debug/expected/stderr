@@ -1,0 +1,1 @@
+--cpu only affects optimized LLVM builds, and Debug writes Cranelift code; add --build-type Release or remove the flag

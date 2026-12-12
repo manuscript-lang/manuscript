@@ -16,6 +16,21 @@ Element-wise loops over `List[T]` (`for i in 0..n: out[i] = ...`) in GFLOPS (one
 
 Run `ms run bench/perf/tools/listloops.ms -- 7` (best of N). Compare only runs from the same machine.
 
+## Sized-integer loops and `--cpu native` (2026-12-12)
+
+`claude/project-thread-b7pu1r` on top of 10eca863; linux/amd64, Intel Xeon at 2.10 GHz (AVX2, AVX-512), four vCPUs, one thread; LLVM 23.1.1; best of 5. Source: `sized/src/main.ms` (4096 elements, one operation per element; `fma32` counts two). Build each column with `ms build bench/perf/listloops/sized/ms.toml --build-type <type> [--cpu native]`.
+
+| Kernel | Release | ReleaseFast | ReleaseFast `--cpu native` | Release `--cpu native` |
+| --- | ---: | ---: | ---: | ---: |
+| add32 `Int32` | 1.58 | 14.68 | 19.44 | 1.49 |
+| sub16 `Int16` | 1.56 | 26.75 | 37.84 | 1.52 |
+| add8 `UInt8` | 1.59 | 44.56 | 41.52 | 1.56 |
+| fma32 `Float32` | 21.24 | 20.26 | 28.48 | 28.33 |
+
+- A checked sized add is a 64-bit `sadd.with.overflow` plus a range check with a fault exit; the exit stops LLVM's vectorizer, so `Release` loops over `Int8` to `UInt32` stay scalar at about 1.5 GFLOPS. `ReleaseFast` now wraps a sized result at its own width (a mask or a shift pair, which LLVM reads as a truncation), so the same loops vectorize: 9x to 28x.
+- `--cpu native` lets LLVM use AVX2 (`ymm`: 0 instructions in the default build, 208 with it). It helps float loops under `Release` too (`fma32` 21.2 to 28.3).
+- Element addresses were already `getelementptr` (the October change above); no further List hoisting or `noalias` was needed for these kernels, since LLVM already vectorizes them past C's speed (`fma32` 12.7 for C at SSE2 in the October run).
+
 ## Sums wrapped at 32 bits (2026-12-01)
 
 Issue #7514, `claude/project-thread-613nor` on top of 2e0271a9; linux/amd64, Intel Xeon at 2.10 GHz, four vCPUs, one thread; clang 18 `-O3` for C; LLVM 23.1.1. GFLOPS, higher is better; four operations per element.

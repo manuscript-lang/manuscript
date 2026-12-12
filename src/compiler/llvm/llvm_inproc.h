@@ -16,6 +16,8 @@ typedef struct LlvmInlinedScope {
 typedef struct LlvmSettings {
   MsSpan library;      /* absolute path of the shared libLLVM */
   MsSpan triple;
+  MsSpan cpu;          /* the target CPU to schedule and select for (LLVM's -mcpu); empty for the baseline, x86-64 on x86 */
+  MsSpan features;     /* LLVM's feature list for that CPU, "+avx2,-sse4a"; empty for the CPU's own */
   const char *pipeline; /* the optimizer's pass pipeline (LLVM's textual syntax); NULL to skip the optimizer */
   bool vectorize;
   bool verify;         /* check the IR after every pass */
@@ -42,6 +44,9 @@ MS_NODISCARD MS_NONNULL bool llvm_compile(const LlvmSettings *settings, MsSpan i
 
 /* Loads the library at `path` (once); on failure `why` holds the reason. Call it before compiling from several threads. */
 MS_NODISCARD MS_NONNULL bool llvm_load(MsSpan path, MsStrBuild *why);
+
+/* Appends the name and the feature list of the CPU this process runs on, which `--cpu native` compiles for. */
+MS_NODISCARD MS_NONNULL bool llvm_host_cpu(MsSpan library, MsStrBuild *cpu, MsStrBuild *features, MsStrBuild *why);
 
 void llvm_buffer_free(LlvmBuffer *buffer);
 
