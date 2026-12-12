@@ -459,9 +459,6 @@ uint8_t msstd_net_connection_is_closed(const MsObj *h) { return atomic_load(&ms_
 uint64_t ms_net_handle_text(const MsObj *h, int which, uint8_t *buf, uint64_t cap) {
   return ms_string_copy_out(which == 0 ? &ms_net_handle_core(h)->local : &ms_net_handle_core(h)->peer, buf, cap);
 }
-void msstd_net_connection_peer_address(const MsObj *h, MsString *out) {
-  *out = ms_string_clone(&ms_net_handle_core(h)->peer);
-}
 uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
   if (raw == 0) return MS_STATUS_INVALID_INPUT;

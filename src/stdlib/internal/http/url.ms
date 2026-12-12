@@ -1,11 +1,7 @@
-// ms: allow_effect ffi
-
 import (
 	Bytes from "@std/bytes.ms",
+	Url, parse_url from "@std/net/url.ms",
 
-	ms_url_clone, ms_url_parse, ms_url_part,
-	ms_url_resolve from "@std/internal/abi/net.ms",
-	NativeUrl from "@std/internal/abi/types.ms",
 	header_ascii_lower_text from "@std/internal/http/headers.ms",
 )
 
@@ -17,31 +13,61 @@ export URL_PATH := 4
 export URL_QUERY := 5
 
 export type HttpUrl {
-	raw NativeUrl
+	url Url
+}
+
+fn is_http_scheme(scheme &String) Bool {
+	return scheme == "http" or scheme == "https"
 }
 
 export fn http_url_parse(text &String) HttpUrl? {
-	made := ms_url_parse(text)
-	if not made.is_ok() { return null }
+	parsed := parse_url(text)
+	if not parsed.is_ok() { return null }
 
-	return HttpUrl(raw: made.get())
+	u := parsed.get()
+	if not is_http_scheme(u.scheme) { return null }
+
+	return HttpUrl(url: u)
 }
 
 export fn http_url_clone(url &HttpUrl) HttpUrl {
-	return HttpUrl(raw: ms_url_clone(url.raw))
+	return HttpUrl(url: url.url.clone())
 }
 
 export fn http_url_resolve(base &HttpUrl, location &Bytes) HttpUrl? {
-	made := ms_url_resolve(base.raw, location)
-	if not made.is_ok() { return null }
+	text := location.decode_utf8()
+	if text == null { return null }
 
-	return HttpUrl(raw: made.get())
+	resolved := base.url.resolve(text)
+	if not resolved.is_ok() { return null }
+
+	u := resolved.get()
+	if not is_http_scheme(u.scheme) { return null }
+
+	return HttpUrl(url: u)
+}
+
+fn url_port_text(url &Url, default_port Bool) String {
+	p := url.port
+	if p != null { return p.to_int().to_string() }
+	if default_port { return if url.scheme == "https" { "443" } else { "80" } }
+
+	return ""
 }
 
 // One part of the URL as text, "" when absent: `which` is a `URL_*` value, and
 // `default_port` fills in the scheme's port when the URL names none.
 export fn http_url_part(url &HttpUrl, which Int, default_port Bool) String {
-	return ms_url_part(url.raw, which, default_port)
+	if which == URL_SCHEME { return url.url.scheme.clone() }
+	if which == URL_HOST { return url.url.host.clone() }
+	if which == URL_PORT { return url_port_text(url.url, default_port) }
+	if which == URL_PATH {
+		return if url.url.path.is_empty() { "/" } else { url.url.path.clone() }
+	}
+	if which == URL_QUERY { return (url.url.query or "").clone() }
+
+	formatted := url.url.format()
+	return if formatted.is_ok() { formatted.get() } else { "" }
 }
 
 export fn http_url_text(url &HttpUrl) String {
@@ -49,26 +75,15 @@ export fn http_url_text(url &HttpUrl) String {
 }
 
 export fn http_url_host(url &HttpUrl) String {
-	host := http_url_part(url, URL_HOST, false)
-	b := host.view_bytes()
-	n := b.length()
-
-	if n >= 2 and b.get(0) == 91 and b.get(n - 1) == 93 {
-		inner := b.view(1, n - 1).decode_utf8() or ""
-		return header_ascii_lower_text(inner)
-	}
-
-	return header_ascii_lower_text(host)
+	return header_ascii_lower_text(url.url.host)
 }
 
 export fn http_url_is_https(url &HttpUrl) Bool {
-	return http_url_part(url, URL_SCHEME, false) == "https"
+	return url.url.scheme == "https"
 }
 
 export fn http_url_same_origin(a, b &HttpUrl) Bool {
-	if http_url_part(a, URL_SCHEME, false) != http_url_part(b, URL_SCHEME, false) {
-		return false
-	}
+	if a.url.scheme != b.url.scheme { return false }
 	if http_url_host(a) != http_url_host(b) { return false }
 
 	return http_url_part(a, URL_PORT, true) == http_url_part(b, URL_PORT, true)

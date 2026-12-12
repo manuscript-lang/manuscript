@@ -169,7 +169,6 @@ _Static_assert(offsetof(MsCertInfo, dns_names) == 48 && offsetof(MsCertInfo, not
 typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
 
 typedef struct H2Session H2Session;
-typedef MsObj NativeUrl;
 typedef MsObj RegexScratch;
 
 #endif

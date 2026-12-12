@@ -10,7 +10,7 @@ import (
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
-	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo, NativeUrl,
+	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
 	NativeAccepted, NativeCurlTransfer, NativeHttpClient, NativeServing, NativeWorker,
 	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/http.ms",
@@ -201,14 +201,6 @@ export extern fn msrt_shield_exit() Void
 
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int
-
-export extern fn ms_url_parse(text String) NativeUrl!
-
-export extern fn ms_url_resolve(base NativeUrl, location Bytes) NativeUrl!
-
-export extern fn ms_url_clone(url NativeUrl) NativeUrl
-
-export extern fn ms_url_part(url NativeUrl, part Int, default_port Bool) String
 
 export extern fn msstd_net_codecs_ready() CInt
 

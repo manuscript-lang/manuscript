@@ -110,7 +110,7 @@ static void close_network(Network *n) {
     if (m.client)
       msstd_http_client_close(m.object);
     else
-      msstd_net_connection_close(m.object);
+      msstd_net_handle_close(m.object);
     drop_object(m.object);
   }
   ms_free(members);
@@ -124,8 +124,8 @@ static bool is_open(Network *n) {
 }
 static uint8_t adopt_socket(Network *n, uint8_t status, MsObj *socket, MsObj **out) {
   if (status != MS_STATUS_OK) return status;
-  if (!track(n, msstd_net_connection_alias(socket), false)) {
-    msstd_net_connection_close(socket);
+  if (!track(n, msstd_net_handle_alias(socket), false)) {
+    msstd_net_handle_close(socket);
     drop_object(socket);
     return MS_STATUS_CLOSED;
   }
@@ -156,14 +156,6 @@ static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, 
 uint8_t msstd_net_network_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
                                MsErr *err) {
   return net_bind(net, target, port, flags, out, err);
-}
-uint8_t msstd_net_network_bind_listener(const MsObj *net, const MsString *target, int64_t port, uint8_t flags,
-                                        MsObj **out, MsErr *err) {
-  return msstd_net_network_bind(net, target, port, flags, out, err);
-}
-uint8_t msstd_net_network_bind_dgram(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                                     MsErr *err) {
-  return msstd_net_network_bind(net, target, port, flags, out, err);
 }
 
 /* A blocking getaddrinfo on the I/O pool; a caller that stops waiting leaves the job to free itself. */
