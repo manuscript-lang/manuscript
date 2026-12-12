@@ -91,14 +91,14 @@ static MsSymbolId type_symbol(const Builder *b, MsTy ty) {
   return ms_defs_get(&b->program->defs, row->def)->symbol;
 }
 
-/* The symbol that declares the built-in type (a primitive or `Array`) written as `name`, in the standard library's
+/* The symbol that declares the built-in type (a primitive, `Array` or `Simd`) written as `name`, in the standard library's
  * intrinsics.ms, or 0. */
 static MsSymbolId builtin_symbol(const Builder *b, MsTy ty, MsName name) {
-  if (ty == MS_TY_NONE || (ms_ty_kind(&b->program->types, ty) != MS_TY_PRIMITIVE && !ms_ty_is(&b->program->types, ty, MS_BUILTIN_Array))) {
+  if (ty == MS_TY_NONE || (ms_ty_kind(&b->program->types, ty) != MS_TY_PRIMITIVE && !ms_ty_is(&b->program->types, ty, MS_BUILTIN_Array) && !ms_ty_is(&b->program->types, ty, MS_BUILTIN_Simd))) {
     return 0;
   }
   const MsName file = ms_names_intern(b->program->names, ms_span_of_text("@std/intrinsics.ms"));
-  for (uint32_t m = b->program->user_modules; m < b->program->modules.len; m++) {
+  for (uint32_t m = 0; m < b->program->modules.len; m++) {
     if (b->program->modules.ptr[m].id != file) continue;
     const MsSymbolId *found = ms_scope_get(&b->program->modules.ptr[m].scope, name);
     return found != NULL ? *found : 0;

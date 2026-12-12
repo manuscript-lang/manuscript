@@ -177,6 +177,7 @@ static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, u
   static const char *const INT_CONVS[] = {"to_int", "to_int8", "to_int16", "to_int32", "to_int64", "to_uint8", "to_uint16", "to_uint32", "to_uint64"};
   if (argc == 0) return false;
   const MirTy ty = fn_val_ty(fn, args[0]);
+  if (fn_ty_data(fn, ty)->kind == MK_VEC) return fn_simd_method(fn, op, args, argc, ret, out);
   if (is_int(ty)) {
     if (ms_span_is_text(op, "compare")) return fn_inline_scalar_op(fn, "icompare", args, argc, ret, out);
     if (ms_span_is_text(op, "sign")) return fn_inline_scalar_op(fn, "isign", args, argc, ret, out);
@@ -397,6 +398,16 @@ static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName 
     return true;
   }
   if (fn_drops(fn, list->elem)) return false;
+  if (ms_span_is_text(op, "msrt_list_load") && argc == 2 && fn_ty_data(fn, ret)->kind == MK_VEC && fn_ty_data(fn, ret)->elem == list->elem) {
+    return *out = fn_simd_load(fn, args[0], args[1], ret), true;
+  }
+  if (ms_span_is_text(op, "msrt_list_store") && argc == 3 && fn_val_ty(fn, args[2]) != MIR_NONE && fn_ty_data(fn, fn_val_ty(fn, args[2]))->kind == MK_VEC &&
+      fn_ty_data(fn, fn_val_ty(fn, args[2]))->elem == list->elem) {
+    if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;
+    fn_simd_store(fn, ed.owned, args[1], args[2]);
+    *out = mir_b_unit(&fn->b);
+    return list_edit_put(fn, &ed, ed.owned);
+  }
   if ((ms_span_is_text(op, "msrt_list_set") || ms_span_is_text(op, "msrt_list_replace")) && argc == 3 &&
       fn_val_ty(fn, args[2]) == list->elem && (ret == MIR_VOID || ret == list->elem)) {
     if (!list_edit_prepare(fn, place, &slot)) return false;

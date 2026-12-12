@@ -77,7 +77,7 @@ typedef struct EmitCx {
   bool avail;              /* emitting an `available_externally` copy of a cross-CGU callee */
 } EmitCx;
 
-typedef enum EmitWiden { EMIT_SAME, EMIT_SEXT, EMIT_ZEXT, EMIT_BOOL, EMIT_FPEXT } EmitWiden;
+typedef enum EmitWiden { EMIT_SAME, EMIT_SEXT, EMIT_ZEXT, EMIT_BOOL, EMIT_FPEXT, EMIT_VBOOL } EmitWiden;
 
 typedef struct EmitLeafKind {
   const char *reg;
@@ -148,6 +148,7 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
 void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count);
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- calls and slots (emit_call.c) ---- */

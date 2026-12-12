@@ -405,6 +405,7 @@ static void set_place(ClCx *cx, MirLoc loc, uint32_t body) {
 
 static bool lower_instruction(ClCx *cx, const MirInst *inst) {
   bool handled = false, ok = clx_scalar_op(cx, inst, &handled);
+  if (!handled) ok = clx_vector_op(cx, inst, &handled);
   if (!handled) ok = clx_checked_op(cx, inst, &handled);
   if (!handled) ok = clx_record_op(cx, inst, &handled);
   if (!handled) ok = clx_data_op(cx, inst, &handled);

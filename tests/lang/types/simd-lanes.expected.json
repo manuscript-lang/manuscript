@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "simd-lanes.ms::lanes add, subtract and multiply and wrap at the lane width",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "simd-lanes.ms::min and max follow the lane signedness",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "simd-lanes.ms::comparison masks drive select and any, all",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "simd-lanes.ms::load and store move lanes between a list and a vector",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "simd-lanes.ms::bit operations act on every lane",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "simd-lanes.ms::a vector copies and Bool masks reduce",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "simd-lanes.ms::operators work lane by lane",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "7 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

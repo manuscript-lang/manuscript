@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Simd[T, N] holds N lanes of a number or Bool type, with N a power of two from 2 to 64 and at most 512 bits in all",
+        "position": {
+          "file": "simd-bad-shape.ms",
+          "line": 4,
+          "column": 7,
+          "offset": 79
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Simd[T, N] holds N lanes of a number or Bool type, with N a power of two from 2 to 64 and at most 512 bits in all",
+        "position": {
+          "file": "simd-bad-shape.ms",
+          "line": 4,
+          "column": 25,
+          "offset": 97
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/simd-bad-shape.ms:4:7: type: Simd[T, N] holds N lanes of a number or Bool type, with N a power of two from 2 to 64 and at most 512 bits in all\n   |\n 4 |     a Simd[Int16, 3] := Simd[Int16, 3](fill: 1)\n   |       ^\n<DIR>/simd-bad-shape.ms:4:25: type: Simd[T, N] holds N lanes of a number or Bool type, with N a power of two from 2 to 64 and at most 512 bits in all\n   |\n 4 |     a Simd[Int16, 3] := Simd[Int16, 3](fill: 1)\n   |                         ^\n2 errors; fix them and re-run\n"
+    }
+  }
+}

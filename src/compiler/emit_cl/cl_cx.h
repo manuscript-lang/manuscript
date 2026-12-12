@@ -106,6 +106,7 @@ void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t f
 void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
 void clx_fault_if(ClCx *cx, cl_val condition, ClPost post, const cl_val *args, uint32_t nargs);
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled);
+bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled);

@@ -365,6 +365,10 @@ MirValue fn_array_fill(LowerFn *fn, const MsExpr *expr) {
   MirBuilder *b = &fn->b;
   const MirTy ty = fn_node_ty(fn, expr->id);
   const MirTyData *data = fn_ty_data(fn, ty);
+  if (data->kind == MK_VEC) {
+    const MirValue lane = fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
+    return lane == MIR_NONE ? MIR_NONE : fn_simd_fill(fn, lane, ty);
+  }
   const MsTy checked = fn_subst(fn, ms_facts_type(fn->facts, expr->id));
   uint32_t len = 0;
   MsTy elem_checked = MS_TY_NONE;

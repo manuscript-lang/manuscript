@@ -231,7 +231,8 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   return true;
 }
 
-/* `Array[T, N](fill: v)`: an array of N copies of `v`; the type is written in the call, so no target is resolved. */
+/* `Array[T, N](fill: v)`: an array of N copies of `v`; the type is written in the call, so no target is resolved.
+ * `Simd[T, N](fill: v)` is the vector of N copies of the number `v`. */
 bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
   const MsExpr *callee = call->u.call.callee;
   if (callee->kind != MS_E_APPLY || callee->u.apply.types.len != 1 || callee->u.apply.types.ptr[0]->kind != MS_TYPE_ARRAY ||
@@ -242,7 +243,9 @@ bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
   ms_ty_list_free(&args);
   MsTy elem = MS_TY_NONE;
   *result = MS_TY_NONE;
-  if (array == MS_TY_NONE || !ms_ty_array(&body->program->types, array, NULL, &elem)) return true;
+  const bool simd = array != MS_TY_NONE && ms_ty_is(&body->program->types, array, MS_BUILTIN_Simd);
+  if (simd) elem = ms_ty_args(&body->program->types, array)[0];
+  if (array == MS_TY_NONE || (!simd && !ms_ty_array(&body->program->types, array, NULL, &elem))) return true;
   const MsArg *given_ptr = call->u.call.args.ptr;
   const uint32_t given_len = (uint32_t)call->u.call.args.len;
   const bool shaped = given_len == 1 && given_ptr[0].has_name &&
@@ -251,7 +254,7 @@ bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
     ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "%T is built with one argument, `fill: value`", array);
   }
   for (uint32_t i = 0; i < given_len; i++) (void)body_expect(body, given_ptr[i].value, elem, (Context){0});
-  if (shaped && !ms_check_property(body->program, elem, MS_PROPERTY_CLONABLE) && !body->quiet) {
+  if (shaped && !simd && !ms_check_property(body->program, elem, MS_PROPERTY_CLONABLE) && !body->quiet) {
     ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE, "fill copies its value into every element, but %T cannot be cloned", elem);
   }
   body_set_type(body, callee->id, array);

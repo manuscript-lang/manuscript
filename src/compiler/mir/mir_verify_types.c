@@ -120,6 +120,8 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
   [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
   [MOP_Select] = R_C,
+  [MOP_VecSplat] = R_C, [MOP_VecBin] = R_C, [MOP_VecCmp] = R_C, [MOP_VecSelect] = R_C, [MOP_VecLoad] = R_C,
+  [MOP_VecStore] = R_C, [MOP_VecLane] = R_C, [MOP_VecReduce] = R_C,
   [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_Release] = R_C,
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
@@ -272,6 +274,40 @@ static const char *mvt_closure_new(const MvtCx *c) {
     return mvt_fmt(c->v->arena, "%s return borrow mismatch", mvt_name(c, callee->name));
   }
   return NULL;
+}
+
+static inline bool mvt_is_vec(const MvtCx *c, MirTy t) { return mvt_kind(c, t) == MK_VEC; }
+static inline bool mvt_is_mask(const MvtCx *c, MirTy t) { return mvt_is_vec(c, t) && mir_ty_data(c->m, t)->elem == MIR_BOOL; }
+static inline bool mvt_same_lanes(const MvtCx *c, MirTy a, MirTy b) { return mir_ty_data(c->m, a)->id == mir_ty_data(c->m, b)->id; }
+
+/* The vector instructions: lanes are plain data, so a vector is never dropped or borrowed. */
+static const char *mvt_vector(const MvtCx *c) {
+  const MirImm *im = &c->in->imm;
+  switch ((MirOp)c->in->op) {
+  case MOP_VecSplat: MVT_TRY(mvt_arity(c, 1));
+    return mvt_want(c->has_res && mvt_is_vec(c, c->res) && mvt_t(c, 0) == mir_ty_data(c->m, c->res)->elem, "vec.splat takes one lane of the result's lane type");
+  case MOP_VecBin: MVT_TRY(mvt_arity(c, 2));
+    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecBin, im->a)) { return "bad operation kind"; }
+    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == mvt_t(c, 0) && mvt_res_is(c, mvt_t(c, 0)), "vec.bin takes two vectors of one type");
+  case MOP_VecCmp: MVT_TRY(mvt_arity(c, 2));
+    if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }
+    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == mvt_t(c, 0) && c->has_res && mvt_is_mask(c, c->res) && mvt_same_lanes(c, c->res, mvt_t(c, 0)),
+                    "vec.cmp takes two vectors of one type and yields a bool vector of the same lanes");
+  case MOP_VecSelect: MVT_TRY(mvt_arity(c, 3));
+    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_is_vec(c, mvt_t(c, 1)) && mvt_t(c, 2) == mvt_t(c, 1) && mvt_same_lanes(c, mvt_t(c, 0), mvt_t(c, 1)) &&
+                    mvt_res_is(c, mvt_t(c, 1)), "vec.select takes a bool vector and two vectors of one type");
+  case MOP_VecLoad: MVT_TRY(mvt_arity(c, 1));
+    return mvt_want(mvt_t(c, 0) == MIR_PTR && c->has_res && mvt_is_vec(c, c->res), "vec.load takes an address and yields a vector");
+  case MOP_VecStore: MVT_TRY(mvt_arity(c, 2));
+    return mvt_want(mvt_t(c, 0) == MIR_PTR && mvt_is_vec(c, mvt_t(c, 1)) && !c->has_res, "vec.store takes an address and a vector");
+  case MOP_VecLane: MVT_TRY(mvt_arity(c, 2));
+    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == MIR_INT && mvt_res_is(c, mir_ty_data(c->m, mvt_t(c, 0))->elem), "vec.lane takes a vector and a lane index");
+  case MOP_VecReduce: MVT_TRY(mvt_arity(c, 1));
+    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecReduce, im->a)) { return "bad operation kind"; }
+    if (!mvt_is_vec(c, mvt_t(c, 0))) { return "vec.reduce takes a vector"; }
+    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_res_is(c, MIR_BOOL), "vec.reduce takes a bool vector and yields a bool");
+  default: return "missing vector rule";
+  }
 }
 
 static const char *mvt_custom(const MvtCx *c) {
@@ -434,6 +470,8 @@ static const char *mvt_custom(const MvtCx *c) {
     bool ok = w && mvt_t(c, 0) == MIR_PTR && (store ? mvt_t(c, 1) == MIR_INT && !c->has_res : mvt_res_is(c, MIR_INT));
     return mvt_want(ok, store ? "bad ptr.storeu" : "bad ptr.loadu");
   }
+  case MOP_VecSplat: case MOP_VecBin: case MOP_VecCmp: case MOP_VecSelect: case MOP_VecLoad: case MOP_VecStore: case MOP_VecLane:
+  case MOP_VecReduce: return mvt_vector(c);
   case MOP_StackNear: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && im->i >= 0 && mvt_res_is(c, MIR_BOOL), "bad stack.near");
   case MOP_Scope:

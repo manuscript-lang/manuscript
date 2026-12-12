@@ -937,3 +937,12 @@ fn hold List[&T].sorted(compare fn(&T, &T) Int) List[&T] {
 fn hold List[&T Comparable].sorted() List[&T] {
 	return self.sorted((a, b) => a.compare(b))
 }
+
+// Reads the `N` elements from `index` as one `Simd[T, N]`; `N` comes from the type the
+// result is given, as in
+// `lanes Simd[Int16, 16] := scores.load(at)`. Elements `index` to `index + N - 1` must all lie in the list; otherwise it faults.
+fn List[T Numeric].load[N](index UInt) Simd[T, N] { ... }
+
+// Writes the `N` lanes of `lanes` over the elements from `index` in place. Elements
+// `index` to `index + N - 1` must all lie in the list; otherwise it faults.
+fn var List[T Numeric].store[N](index UInt, lanes Simd[T, N]) Void { ... }
