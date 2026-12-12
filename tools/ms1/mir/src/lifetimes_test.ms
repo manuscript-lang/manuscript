@@ -35,7 +35,7 @@ fn two_loads(keep Bool) MirFunc {
 }
 
 fn load_ids(f &MirFunc) List[Int] {
-	return (0..f.ops.length()).filter(i => f.ops[i] == MOP_LOCAL_LOAD)
+	return (0..f.ops.length().to_int_wrapping()).filter(i => f.ops[i] == MOP_LOCAL_LOAD)
 }
 
 test "a copy read only by its field reads is given back after the last one" {

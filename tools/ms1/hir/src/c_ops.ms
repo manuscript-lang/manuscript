@@ -93,7 +93,10 @@ export fn c_op_of(name &String) UInt8 {
 // Whether module `mi` is @std/c.ms, the one module whose bodiless operations and
 // extern types are C's own.
 export fn is_c_module(graph &ProjectGraph, mi Int) Bool {
-	if mi < 0 or mi >= graph.modules.length() or not graph.modules[mi].is_stdlib {
+	if (
+		mi < 0 or mi >= graph.modules.length().to_int_wrapping()
+		or not graph.modules[mi].is_stdlib
+	) {
 		return false
 	}
 
@@ -118,7 +121,7 @@ export fn is_c_pointer(cx &Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
 
 	sid := struct_idx(ty)
-	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return false }
 
 	return cx.hir.structs[sid].is_c_ptr
 }
@@ -129,7 +132,7 @@ export fn c_fn_signature(cx &Checker, ty UInt32) UInt32 {
 	if not is_struct_ty(ty) { return ty }
 
 	sid := struct_idx(ty)
-	if sid < 0 or sid >= cx.hir.structs.length() { return ty }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return ty }
 
 	st := cx.hir.structs[sid]
 	if not st.is_c_fn or st.type_args.is_empty() { return ty }
@@ -219,7 +222,7 @@ fn is_opaque_extern(cx &Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
 
 	sid := struct_idx(ty)
-	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return false }
 
 	st := cx.hir.structs[sid]
 	return st.is_foreign and not st.is_c_ptr and not st.is_c_struct
@@ -449,7 +452,8 @@ export fn is_c_struct(cx &Checker, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0 and sid < cx.hir.structs.length() and cx.hir.structs[sid].is_c_struct
+		sid >= 0 and sid < cx.hir.structs.length().to_int_wrapping()
+		and cx.hir.structs[sid].is_c_struct
 		and not cx.hir.structs[sid].field_types.is_empty()
 	)
 }
@@ -486,7 +490,7 @@ export fn is_c_array(cx &Checker, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0 and sid < cx.hir.structs.length()
+		sid >= 0 and sid < cx.hir.structs.length().to_int_wrapping()
 		and cx.hir.structs[sid].c_array_len > 0
 	)
 }
@@ -494,7 +498,7 @@ export fn is_c_array(cx &Checker, ty UInt32) Bool {
 // Every field of a C struct the program declares is a C value or a C struct, and
 // no C struct holds itself. Pointer fields must be nullable (`Ptr[T]?`/`ConstPtr[T]?`).
 export fn check_c_structs(var cx &Checker, graph &ProjectGraph) Void {
-	for sid in 0..cx.struct_decl_nodes.length() {
+	for sid in 0..cx.struct_decl_nodes.length().to_int_wrapping() {
 		mi := cx.struct_mod_ids[sid]
 
 		// `extern type X {}` declares no field: it is not a C struct, as for the C compiler.
@@ -516,7 +520,7 @@ export fn check_c_structs(var cx &Checker, graph &ProjectGraph) Void {
 		file := ast.span(decl).file
 		name := ast.strings.get(ast.lhs(decl)).clone()
 
-		for fi in 0..st.field_types.length() {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
 			ft := st.field_types[fi]
 			var checked_ft = ft
 			while is_c_array(cx, checked_ft) {
@@ -525,7 +529,7 @@ export fn check_c_structs(var cx &Checker, graph &ProjectGraph) Void {
 
 			fname := st.field_names[fi].clone()
 
-			if fi < st.field_borrows.length() and st.field_borrows[fi] {
+			if fi < st.field_borrows.length().to_int_wrapping() and st.field_borrows[fi] {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",

@@ -132,7 +132,7 @@ export fn encode_ast(ast &Ast, intrinsic_specs &List[String] = []) Bytes {
 		0
 	}
 	put_vu32(b, str_count.to_uint32() or 0)
-	for i in 1..ast.strings.items.length() {
+	for i in 1..ast.strings.items.length().to_int_wrapping() {
 		put_str(b, ast.strings.items[i])
 	}
 	put_u32_list(b, ast.decls)
@@ -208,7 +208,7 @@ export fn encode_ast(ast &Ast, intrinsic_specs &List[String] = []) Bytes {
 	digest := HashAlgorithm.Sha256.digest(payload)
 	var out = BytesBuilder()
 	out.append_bytes(payload)
-	out.append_bytes(digest.view(0, AST_TRAILER_LEN))
+	out.append_bytes(digest.view(0, AST_TRAILER_LEN.to_uint64_wrapping()))
 	return out.build()
 }
 
@@ -220,42 +220,42 @@ type AstReader {
 fn rem_allows(data &Bytes, r &AstReader, count, min_bytes Int) Bool {
 	if not r.ok or count < 0 { return false }
 
-	rem := data.length() - r.at
+	rem := data.length().to_int_wrapping() - r.at
 	return count <= rem / min_bytes
 }
 
 fn get_u8(data &Bytes, var r &AstReader) UInt8 {
-	if not r.ok or r.at >= data.length() {
+	if not r.ok or r.at >= data.length().to_int_wrapping() {
 		r.ok = false
 		return 0
 	}
 
-	v := data.get(r.at)
+	v := data.get(r.at.to_uint64_wrapping())
 	r.at += 1
 	return v
 }
 
 fn get_u32_le(data &Bytes, var r &AstReader) UInt32 {
-	if not r.ok or r.at + 4 > data.length() {
+	if not r.ok or r.at + 4 > data.length().to_int_wrapping() {
 		r.ok = false
 		return 0
 	}
 
-	b0 := data.get(r.at).to_int()
-	b1 := data.get(r.at + 1).to_int()
-	b2 := data.get(r.at + 2).to_int()
-	b3 := data.get(r.at + 3).to_int()
+	b0 := data.get(r.at.to_uint64_wrapping()).to_int()
+	b1 := data.get((r.at + 1).to_uint64_wrapping()).to_int()
+	b2 := data.get((r.at + 2).to_uint64_wrapping()).to_int()
+	b3 := data.get((r.at + 3).to_uint64_wrapping()).to_int()
 	r.at += 4
 	return (b0 + b1 * 256 + b2 * 65536 + b3 * 16777216).to_uint32() or 0
 }
 
 fn get_i64_le(data &Bytes, var r &AstReader) Int {
-	if not r.ok or r.at + 8 > data.length() {
+	if not r.ok or r.at + 8 > data.length().to_int_wrapping() {
 		r.ok = false
 		return 0
 	}
 
-	v := data.int64_le(r.at)
+	v := data.int64_le(r.at.to_uint64_wrapping())
 
 	if v.is_error() {
 		r.ok = false
@@ -267,12 +267,12 @@ fn get_i64_le(data &Bytes, var r &AstReader) Int {
 }
 
 fn get_vu32(data &Bytes, var r &AstReader) UInt32 {
-	if not r.ok or r.at >= data.length() {
+	if not r.ok or r.at >= data.length().to_int_wrapping() {
 		r.ok = false
 		return 0
 	}
 
-	b0 := data.get(r.at).to_int()
+	b0 := data.get(r.at.to_uint64_wrapping()).to_int()
 	r.at += 1
 	if b0 < 128 { return b0.to_uint32() or 0 }
 
@@ -280,12 +280,12 @@ fn get_vu32(data &Bytes, var r &AstReader) UInt32 {
 	var mult = 128
 
 	for step in 1..5 {
-		if r.at >= data.length() {
+		if r.at >= data.length().to_int_wrapping() {
 			r.ok = false
 			return 0
 		}
 
-		b := data.get(r.at).to_int()
+		b := data.get(r.at.to_uint64_wrapping()).to_int()
 		r.at += 1
 
 		if step == 4 and b >= 16 {
@@ -309,14 +309,16 @@ fn get_vu32(data &Bytes, var r &AstReader) UInt32 {
 fn get_str(data &Bytes, var r &AstReader) String {
 	slen := get_vu32(data, r).to_int()
 
-	if not r.ok or slen < 0 or slen > data.length() - r.at {
+	if not r.ok or slen < 0 or slen > data.length().to_int_wrapping() - r.at {
 		r.ok = false
 		return ""
 	}
 
 	if slen == 0 { return "" }
 
-	text := data.view(r.at, r.at + slen).decode_utf8()
+	text := data.view(
+		r.at.to_uint64_wrapping(), (r.at + slen).to_uint64_wrapping()
+	).decode_utf8()
 	r.at += slen
 
 	if text == null {
@@ -401,7 +403,7 @@ fn get_str_list(data &Bytes, var r &AstReader) List[String] {
 		return []
 	}
 
-	var out = List[String](reserve: n)
+	var out = List[String](reserve: n.to_uint64_wrapping())
 
 	for _i in 0..n {
 		s := get_str(data, r)
@@ -417,20 +419,26 @@ fn get_str_list(data &Bytes, var r &AstReader) List[String] {
 // decodes only the leading graph header (`has_diags`, `import_paths`,
 // `intrinsic_specs`, and `body_offset`) without decoding the AST body.
 export fn decode_ast_header(raw &Bytes) AstHeader? {
-	if raw.length() < 12 + AST_TRAILER_LEN { return null }
+	if raw.length().to_int_wrapping() < 12 + AST_TRAILER_LEN { return null }
 	if (raw.get(0) != 77 or raw.get(1) != 83 or raw.get(2) != 77 or raw.get(3) != 65) {
 		return null
 	}
 
-	payload_len := raw.length() - AST_TRAILER_LEN
-	data := raw.view(0, payload_len)
+	payload_len := raw.length().to_int_wrapping() - AST_TRAILER_LEN
+	data := raw.view(0, payload_len.to_uint64_wrapping())
 	var r = AstReader(at: 4, ok: true)
 	ver := get_u32_le(data, r)
 	if not r.ok or ver != AST_CODEC_VERSION { return null }
 
 	expected_digest := HashAlgorithm.Sha256.digest(data)
 	for i in 0..AST_TRAILER_LEN {
-		if raw.get(payload_len + i) != expected_digest.get(i) { return null }
+		if (
+			raw.get(
+				(payload_len + i).to_uint64_wrapping()
+			) != expected_digest.get(i.to_uint64_wrapping())
+		) {
+			return null
+		}
 	}
 
 	has_diags_byte := get_u8(data, r).to_int()
@@ -452,17 +460,19 @@ export fn decode_ast_header(raw &Bytes) AstHeader? {
 // trailer were already verified by `decode_ast_header`, avoiding a redundant SHA-256
 // pass on `.mslink` misses.
 export fn decode_ast_verified(raw &Bytes, file_id UInt32, header &AstHeader) Ast? {
-	if raw.length() < 12 + AST_TRAILER_LEN { return null }
+	if raw.length().to_int_wrapping() < 12 + AST_TRAILER_LEN { return null }
 
-	payload_len := raw.length() - AST_TRAILER_LEN
+	payload_len := raw.length().to_int_wrapping() - AST_TRAILER_LEN
 	if header.body_offset < 11 or header.body_offset >= payload_len { return null }
 
-	data := raw.view(0, payload_len)
+	data := raw.view(0, payload_len.to_uint64_wrapping())
 	var r = AstReader(at: header.body_offset, ok: true)
 	nc := get_vu32(data, r).to_int()
 	if nc < 1 or not rem_allows(data, r, nc, 3) { return null }
 
-	tags := data.view(r.at, r.at + nc).values()
+	tags := data.view(
+		r.at.to_uint64_wrapping(), (r.at + nc).to_uint64_wrapping()
+	).values()
 	r.at += nc
 
 	var a = List[UInt32]()
@@ -591,7 +601,7 @@ export fn decode_ast_verified(raw &Bytes, file_id UInt32, header &AstHeader) Ast
 	if link_decls.length() != link_names.length() { return null }
 
 	var extern_link_names = Map[UInt32, String]()
-	for i in 0..link_decls.length() {
+	for i in 0..link_decls.length().to_int_wrapping() {
 		extern_link_names[link_decls[i]] = link_names[i].clone()
 	}
 
@@ -614,7 +624,7 @@ export fn decode_ast_verified(raw &Bytes, file_id UInt32, header &AstHeader) Ast
 		receiver_arg_nodes.append(grp)
 	}
 
-	if not r.ok or r.at != data.length() { return null }
+	if not r.ok or r.at != data.length().to_int_wrapping() { return null }
 
 	// Validate structural parallel-list invariants and top-level decl bounds.
 	if (

@@ -15,7 +15,7 @@ import (
 // of the standard library are followed; a project function's own effects are the map
 // facts'.
 export fn std_effects(graph &ProjectGraph, hir &HirModule) List[List[String]] {
-	roots := roots_by_file(hir, graph.modules.length())
+	roots := roots_by_file(hir, graph.modules.length().to_int_wrapping())
 	var reached = hir.funcs.map(_f => List[String]())
 	var edges = hir.funcs.map(_f => List[Int]())
 	var declares = hir.funcs.map(_f => false)
@@ -27,23 +27,31 @@ export fn std_effects(graph &ProjectGraph, hir &HirModule) List[List[String]] {
 		}
 	)
 
-	for i in 0..hir.funcs.length() {
+	for i in 0..hir.funcs.length().to_int_wrapping() {
 		span := hir.funcs[i].span
 		file := span.file.to_int()
 
-		if file < graph.modules.length() and graph.modules[file].is_stdlib {
-			reached[i] = declared_effects_in(lines[file], span.start.to_int())
-			declares[i] = not reached[i].is_empty()
+		if (
+			file < graph.modules.length().to_int_wrapping()
+			and graph.modules[file].is_stdlib
+		) {
+			reached[i.to_uint64_wrapping()] = declared_effects_in(
+				lines[file], span.start.to_int()
+			)
+			declares[i.to_uint64_wrapping()] = not reached[i].is_empty()
 		}
 	}
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		tag := hir.tags[n]
 		if tag != HK_CALL and tag != HK_FN_VALUE and tag != HK_PRINT { continue }
 
 		site := hir.spans[n]
 		file := site.file.to_int()
-		if file >= graph.modules.length() or not graph.modules[file].is_stdlib {
+		if (
+			file >= graph.modules.length().to_int_wrapping()
+			or not graph.modules[file].is_stdlib
+		) {
 			continue
 		}
 
@@ -69,7 +77,7 @@ export fn std_effects(graph &ProjectGraph, hir &HirModule) List[List[String]] {
 	while changed {
 		changed = false
 
-		for f in 0..edges.length() {
+		for f in 0..edges.length().to_int_wrapping() {
 			// A function that declares its effects keeps them: its body is not
 			// followed.
 			if declares[f] { continue }

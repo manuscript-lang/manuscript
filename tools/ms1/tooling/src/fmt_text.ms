@@ -85,10 +85,10 @@ export fn fmt_slice(s &String, lo, hi Int) String {
 	var a = lo
 	var b = hi
 	if a < 0 { a = 0 }
-	if b > n { b = n }
+	if b > n.to_int_wrapping() { b = n.to_int_wrapping() }
 	if a >= b { return "" }
 
-	return bs.view(a, b).decode_utf8() or ""
+	return bs.view(a.to_uint64_wrapping(), b.to_uint64_wrapping()).decode_utf8() or ""
 }
 
 export fn fmt_chars(s &String) Int {
@@ -97,7 +97,7 @@ export fn fmt_chars(s &String) Int {
 	var i = 0
 	n := bs.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		b := bs[i].to_int()
 		if b < 0x80 or b >= 0xC0 {
 			count += 1
@@ -127,7 +127,7 @@ export fn fmt_spaces(count Int) String {
 export fn fmt_indent_of(line &String) Int {
 	bs := line.view_bytes()
 	var i = 0
-	while i < bs.length() and bs[i] == 32 {
+	while i < bs.length().to_int_wrapping() and bs[i] == 32 {
 		i += 1
 	}
 	return i
@@ -138,7 +138,7 @@ export fn indent_columns(line &String) Int {
 	var cols = 0
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		b := bs[i]
 
 		if b == 32 {
@@ -159,7 +159,7 @@ export fn fmt_is_blank(line &String) Bool {
 	bs := line.view_bytes()
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		b := bs[i]
 		if b != 32 and b != 9 and b != 13 {
 			return false
@@ -174,19 +174,19 @@ export fn fmt_is_blank(line &String) Bool {
 export fn fmt_trim_start_spaces(line &String) String {
 	bs := line.view_bytes()
 	var i = 0
-	while i < bs.length() and bs[i] == 32 {
+	while i < bs.length().to_int_wrapping() and bs[i] == 32 {
 		i += 1
 	}
-	return fmt_slice(line, i, bs.length())
+	return fmt_slice(line, i, bs.length().to_int_wrapping())
 }
 
 export fn fmt_trim_start_ws(line &String) String {
 	bs := line.view_bytes()
 	var i = 0
-	while i < bs.length() and (bs[i] == 32 or bs[i] == 9) {
+	while i < bs.length().to_int_wrapping() and (bs[i] == 32 or bs[i] == 9) {
 		i += 1
 	}
-	return fmt_slice(line, i, bs.length())
+	return fmt_slice(line, i, bs.length().to_int_wrapping())
 }
 
 export fn fmt_trim_end_ws(line &String) String {
@@ -195,7 +195,7 @@ export fn fmt_trim_end_ws(line &String) String {
 	while end > 0 and (bs[end - 1] == 32 or bs[end - 1] == 9 or bs[end - 1] == 13) {
 		end -= 1
 	}
-	return fmt_slice(line, 0, end)
+	return fmt_slice(line, 0, end.to_int_wrapping())
 }
 
 export fn fmt_is_string_kind(k UInt8) Bool {
@@ -221,10 +221,14 @@ export fn fmt_normalize_crlf(text &String) String {
 	var i = 0
 	n := bs.length()
 
-	while i < n {
-		if bs[i] == 13 and i + 1 < n and bs[i + 1] == 10 {
+	while i < n.to_int_wrapping() {
+		if bs[i] == 13 and i + 1 < n.to_int_wrapping() and bs[i + 1] == 10 {
 			if i > seg_start {
-				parts.append(bs.view(seg_start, i).decode_utf8() or "")
+				parts.append(
+					bs.view(
+						seg_start.to_uint64_wrapping(), i.to_uint64_wrapping()
+					).decode_utf8() or ""
+				)
 			}
 			seg_start = i + 1
 		}
@@ -232,8 +236,8 @@ export fn fmt_normalize_crlf(text &String) String {
 		i += 1
 	}
 
-	if seg_start < n {
-		parts.append(bs.view(seg_start, n).decode_utf8() or "")
+	if seg_start < n.to_int_wrapping() {
+		parts.append(bs.view(seg_start.to_uint64_wrapping(), n).decode_utf8() or "")
 	}
 	return parts.join("")
 }
@@ -245,9 +249,13 @@ export fn fmt_split_lines(text &String) List[String] {
 	var i = 0
 	n := bs.length()
 
-	while i <= n {
-		if i == n or bs[i] == 10 {
-			lines.append(bs.view(start, i).decode_utf8() or "")
+	while i <= n.to_int_wrapping() {
+		if i == n.to_int_wrapping() or bs[i] == 10 {
+			lines.append(
+				bs.view(
+					start.to_uint64_wrapping(), i.to_uint64_wrapping()
+				).decode_utf8() or ""
+			)
 			start = i + 1
 		}
 
@@ -266,7 +274,7 @@ export fn fmt_tabify(text &String) String {
 	var out = List[String]()
 	var i = 0
 
-	while i < lines.length() {
+	while i < lines.length().to_int_wrapping() {
 		line := lines[i]
 		spaces := fmt_indent_of(line)
 		tabs := spaces / 4
@@ -282,7 +290,7 @@ export fn fmt_tabify(text &String) String {
 				t += 1
 			}
 
-			prefix.append(fmt_slice(line, tabs * 4, line.length()))
+			prefix.append(fmt_slice(line, tabs * 4, line.length().to_int_wrapping()))
 			out.append(prefix.join(""))
 		}
 
@@ -311,7 +319,7 @@ export fn fmt_apply_edits(src &String, edits &List[FmtEdit]) String {
 	var copied = 0
 	var idx = 0
 
-	while idx < sorted.length() {
+	while idx < sorted.length().to_int_wrapping() {
 		e := sorted[idx]
 
 		if e.start >= copied {
@@ -328,8 +336,8 @@ export fn fmt_apply_edits(src &String, edits &List[FmtEdit]) String {
 	}
 
 	n := src.length()
-	if copied < n {
-		out.append(fmt_slice(src, copied, n))
+	if copied < n.to_int_wrapping() {
+		out.append(fmt_slice(src, copied, n.to_int_wrapping()))
 	}
 	return out.join("")
 }
@@ -348,7 +356,7 @@ fn skip_fstr_interp(bs &Bytes, start Int) Int {
 	var i = start
 	var depth = 1
 
-	while i < n and depth > 0 {
+	while i < n.to_int_wrapping() and depth > 0 {
 		c := bs[i]
 
 		if c == 123 {
@@ -359,7 +367,9 @@ fn skip_fstr_interp(bs &Bytes, start Int) Int {
 			i += 1
 		} else if c == 34 {
 			i = skip_quoted_string(bs, i, false, false)
-		} else if (c == 114 or c == 102) and i + 1 < n and bs[i + 1] == 34 {
+		} else if (
+			(c == 114 or c == 102) and i + 1 < n.to_int_wrapping() and bs[i + 1] == 34
+		) {
 			if i == 0 or not is_ascii_ident_byte(bs[i - 1]) {
 				i = skip_quoted_string(bs, i + 1, c == 114, c == 102)
 			} else {
@@ -378,10 +388,13 @@ fn skip_quoted_string(bs &Bytes, start Int, is_raw, is_fstr Bool) Int {
 	var i = start
 
 	// Check triple quote """
-	if i + 2 < n and bs[i] == 34 and bs[i + 1] == 34 and bs[i + 2] == 34 {
+	if (
+		i + 2 < n.to_int_wrapping() and bs[i] == 34 and bs[i + 1] == 34
+		and bs[i + 2] == 34
+	) {
 		i += 3
 
-		while i + 2 < n {
+		while i + 2 < n.to_int_wrapping() {
 			if not is_raw and bs[i] == 92 {
 				i += 2
 				continue
@@ -399,12 +412,12 @@ fn skip_quoted_string(bs &Bytes, start Int, is_raw, is_fstr Bool) Int {
 			i += 1
 		}
 
-		return n
+		return n.to_int_wrapping()
 	}
 
 	i += 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		if not is_raw and bs[i] == 92 {
 			i += 2
 			continue
@@ -425,7 +438,7 @@ fn skip_quoted_string(bs &Bytes, start Int, is_raw, is_fstr Bool) Int {
 		i += 1
 	}
 
-	return n
+	return n.to_int_wrapping()
 }
 
 export fn fmt_scan_block_comments(src &String) List[ByteRange] {
@@ -434,7 +447,7 @@ export fn fmt_scan_block_comments(src &String) List[ByteRange] {
 	var blocks = List[ByteRange]()
 	var i = 0
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		b := bs[i]
 
 		if b == 34 {
@@ -442,29 +455,29 @@ export fn fmt_scan_block_comments(src &String) List[ByteRange] {
 			continue
 		}
 
-		if (b == 114 or b == 102) and i + 1 < n and bs[i + 1] == 34 {
+		if (b == 114 or b == 102) and i + 1 < n.to_int_wrapping() and bs[i + 1] == 34 {
 			if i == 0 or not is_ascii_ident_byte(bs[i - 1]) {
 				i = skip_quoted_string(bs, i + 1, b == 114, b == 102)
 				continue
 			}
 		}
 
-		if b == 47 and i + 1 < n and bs[i + 1] == 47 {
+		if b == 47 and i + 1 < n.to_int_wrapping() and bs[i + 1] == 47 {
 			i += 2
-			while i < n and bs[i] != 10 {
+			while i < n.to_int_wrapping() and bs[i] != 10 {
 				i += 1
 			}
 			continue
 		}
 
 		// Block comments do not nest (matches @syntax/lexer.ms).
-		if b == 47 and i + 1 < n and bs[i + 1] == 42 {
+		if b == 47 and i + 1 < n.to_int_wrapping() and bs[i + 1] == 42 {
 			start := i
 			i += 2
 
 			var closed = false
 
-			while i + 1 < n {
+			while i + 1 < n.to_int_wrapping() {
 				if bs[i] == 42 and bs[i + 1] == 47 {
 					i += 2
 					closed = true
@@ -475,7 +488,7 @@ export fn fmt_scan_block_comments(src &String) List[ByteRange] {
 			}
 
 			if not closed {
-				i = n
+				i = n.to_int_wrapping()
 			}
 			blocks.append(ByteRange(start, i))
 			continue
@@ -521,11 +534,11 @@ fn next_line_continues(bs &Bytes, after_nl Int) Bool {
 	n := bs.length()
 	var i = after_nl
 
-	while i < n {
-		while i < n and (bs[i] == 32 or bs[i] == 9 or bs[i] == 13) {
+	while i < n.to_int_wrapping() {
+		while i < n.to_int_wrapping() and (bs[i] == 32 or bs[i] == 9 or bs[i] == 13) {
 			i += 1
 		}
-		if i >= n {
+		if i >= n.to_int_wrapping() {
 			return false
 		}
 
@@ -534,8 +547,8 @@ fn next_line_continues(bs &Bytes, after_nl Int) Bool {
 			continue
 		}
 
-		if bs[i] == 47 and i + 1 < n and bs[i + 1] == 47 {
-			while i < n and bs[i] != 10 {
+		if bs[i] == 47 and i + 1 < n.to_int_wrapping() and bs[i + 1] == 47 {
+			while i < n.to_int_wrapping() and bs[i] != 10 {
 				i += 1
 			}
 			continue
@@ -554,7 +567,7 @@ fn build_line_starts(bs &Bytes) List[Int] {
 	var i = 0
 	n := bs.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		if bs[i] == 10 {
 			starts.append(i + 1)
 		}
@@ -574,13 +587,13 @@ fn offset_line_col(starts &List[Int], bs &Bytes, offset Int) LineCol {
 	var lo = 0
 	var hi = starts.length()
 
-	while lo + 1 < hi {
-		mid := (lo + hi) / 2
+	while lo + 1 < hi.to_int_wrapping() {
+		mid := (lo + hi.to_int_wrapping()) / 2
 
 		if starts[mid] <= offset {
 			lo = mid
 		} else {
-			hi = mid
+			hi = mid.to_uint64_wrapping()
 		}
 	}
 
@@ -589,7 +602,7 @@ fn offset_line_col(starts &List[Int], bs &Bytes, offset Int) LineCol {
 	var leading = true
 	var i = line_start
 
-	while i < offset and i < bs.length() {
+	while i < offset and i < bs.length().to_int_wrapping() {
 		b := bs[i]
 
 		if leading and b == 9 {
@@ -639,11 +652,13 @@ export fn build_fmt_tokens(src &String) FmtLexed {
 		hi := res.tokens.ends[i].to_int()
 
 		if k == TK_NEWLINE {
-			if out.length() > line_start_count {
+			if out.length().to_int_wrapping() > line_start_count {
 				is_stmt_level := delims.is_empty() or delims[delims.length() - 1] == 66
 				in_var_group := (
 					not var_groups.is_empty()
-					and var_groups[var_groups.length() - 1] == delims.length()
+					and var_groups[
+						var_groups.length() - 1
+					] == delims.length().to_int_wrapping()
 				)
 
 				if is_stmt_level {
@@ -665,7 +680,7 @@ export fn build_fmt_tokens(src &String) FmtLexed {
 				}
 			}
 
-			line_start_count = out.length()
+			line_start_count = out.length().to_int_wrapping()
 			i += 1
 			continue
 		}
@@ -692,12 +707,14 @@ export fn build_fmt_tokens(src &String) FmtLexed {
 		} else if k == TK_LPAREN {
 			delims.append(40)
 			if last_kind == TK_VAR {
-				var_groups.append(delims.length())
+				var_groups.append(delims.length().to_int_wrapping())
 			}
 		} else if k == TK_RPAREN {
 			if (
 				not var_groups.is_empty()
-				and var_groups[var_groups.length() - 1] == delims.length()
+				and var_groups[
+					var_groups.length() - 1
+				] == delims.length().to_int_wrapping()
 			) {
 				var_groups.pop()
 			}

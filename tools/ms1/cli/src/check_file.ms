@@ -87,13 +87,13 @@ fn base_name(path &String) String {
 	var last = -1
 	bytes := path.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 		if b == 47 or b == 92 { last = i }
 	}
 
-	if last >= 0 and last + 1 < path.length() {
-		return path.slice(last + 1, path.length())
+	if last >= 0 and last + 1 < path.length().to_int_wrapping() {
+		return path.slice((last + 1).to_uint64_wrapping(), path.length())
 	}
 
 	return path.clone()
@@ -108,12 +108,12 @@ fn diag_compare(
 ) Int {
 	af := a.span.file.to_int()
 	bf := b.span.file.to_int()
-	ap := if af >= 0 and af < paths.length() {
+	ap := if af >= 0 and af < paths.length().to_int_wrapping() {
 		base_name(paths[af])
 	} else {
 		base_name(fallback)
 	}
-	bp := if bf >= 0 and bf < paths.length() {
+	bp := if bf >= 0 and bf < paths.length().to_int_wrapping() {
 		base_name(paths[bf])
 	} else {
 		base_name(fallback)
@@ -121,12 +121,12 @@ fn diag_compare(
 	by_name := ap.compare(bp)
 	if by_name != 0 { return by_name }
 
-	alc := if af >= 0 and af < tables.length() {
+	alc := if af >= 0 and af < tables.length().to_int_wrapping() {
 		tables[af].line_col(a.span.start)
 	} else {
 		LineCol(1, 1)
 	}
-	blc := if bf >= 0 and bf < tables.length() {
+	blc := if bf >= 0 and bf < tables.length().to_int_wrapping() {
 		tables[bf].line_col(b.span.start)
 	} else {
 		LineCol(1, 1)
@@ -225,14 +225,14 @@ fn load_input_cached_full(
 	if not mod_log.miss_keys.is_empty() {
 		var handled = Set[String]()
 
-		for i in 0..mod_log.miss_keys.length() {
+		for i in 0..mod_log.miss_keys.length().to_int_wrapping() {
 			k := mod_log.miss_keys[i]
 			if handled.contains(k) { continue }
 
 			handled.add(k.clone())
 
 			mi := mod_log.miss_mod_indices[i]
-			intrinsics := if i < mod_log.miss_intrinsic_specs.length() {
+			intrinsics := if i < mod_log.miss_intrinsic_specs.length().to_int_wrapping() {
 				mod_log.miss_intrinsic_specs[i].clone()
 			} else {
 				List[String]()
@@ -474,7 +474,12 @@ fn main_result_ok(hir &HirModule, ret UInt32) Bool {
 	if not is_result_ty(ret) { return false }
 
 	ri := result_idx(ret)
-	if ri >= hir.result_oks.length() or ri >= hir.result_errs.length() { return false }
+	if (
+		ri >= hir.result_oks.length().to_int_wrapping()
+		or ri >= hir.result_errs.length().to_int_wrapping()
+	) {
+		return false
+	}
 
 	ok_ty := hir.result_oks[ri]
 	err_ty := hir.result_errs[ri]
@@ -527,7 +532,8 @@ fn require_entry_main(
 		pcount := entry.ast.extra[ex + 2].to_int()
 		recv_idx := ex + 3 + pcount * 2 + 1
 		has_recv := (
-			recv_idx < entry.ast.extra.length() and entry.ast.extra[recv_idx] != 0
+			recv_idx < entry.ast.extra.length().to_int_wrapping()
+			and entry.ast.extra[recv_idx] != 0
 		)
 		if has_recv { continue }
 		if entry.ast.strings.get(entry.ast.lhs(decl)) != "main" { continue }
@@ -672,9 +678,9 @@ fn fill_input_modules(var input &CheckedInput, graph &ProjectGraph) Void {
 	for m in graph.modules {
 		if m.id.to_int() > max_id { max_id = m.id.to_int() }
 	}
-	input.paths = [""].repeated(max_id + 1)
-	input.sources = [""].repeated(max_id + 1)
-	input.stdlib = [false].repeated(max_id + 1)
+	input.paths = [""].repeated((max_id + 1).to_uint64_wrapping())
+	input.sources = [""].repeated((max_id + 1).to_uint64_wrapping())
+	input.stdlib = [false].repeated((max_id + 1).to_uint64_wrapping())
 	input.dir = if graph.modules.is_empty() {
 		lexical_path(input.file).dirname().text
 	} else {
@@ -683,9 +689,9 @@ fn fill_input_modules(var input &CheckedInput, graph &ProjectGraph) Void {
 
 	for m in graph.modules {
 		id := m.id.to_int()
-		input.paths[id] = m.path.clone()
-		input.sources[id] = m.source.clone()
-		input.stdlib[id] = m.is_stdlib
+		input.paths[id.to_uint64_wrapping()] = m.path.clone()
+		input.sources[id.to_uint64_wrapping()] = m.source.clone()
+		input.stdlib[id.to_uint64_wrapping()] = m.is_stdlib
 		if not m.is_stdlib { input.user_ids.append(id) }
 	}
 }
@@ -881,7 +887,7 @@ fn attach_ownership(var input &CheckedInput, hir &HirModule) Void {
 	tables := input.sources.map(source => build_line_table(source))
 	m_res := metrics()
 	own_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
-	own := check_ownership(hir, tables, input.sources, own_workers)
+	own := check_ownership(hir, tables, input.sources, own_workers.to_int_wrapping())
 
 	if not own.diags.is_empty() {
 		input.diags = input.diags.filter(
@@ -1072,7 +1078,7 @@ export fn render_input(
 
 	for d in all_diags {
 		fi := d.span.file.to_int()
-		has_mod := fi >= 0 and fi < paths.length()
+		has_mod := fi >= 0 and fi < paths.length().to_int_wrapping()
 		fpath := if has_mod { paths[fi].clone() } else { file.clone() }
 		fdisp := json_file_name(fpath)
 		tbl := if has_mod { tables[fi].clone() } else { empty_table.clone() }

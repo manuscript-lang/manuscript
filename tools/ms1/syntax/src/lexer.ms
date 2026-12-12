@@ -201,12 +201,12 @@ fn keyword_kind(word &String) UInt8 {
 }
 
 fn Lexer.peek_at(offset Int) UInt8 {
-	if offset < 0 or offset >= self.bytes.length() { return 0 }
-	return self.bytes.get(offset)
+	if offset < 0 or offset >= self.bytes.length().to_int_wrapping() { return 0 }
+	return self.bytes.get(offset.to_uint64_wrapping())
 }
 
 fn var Lexer.advance() UInt8 {
-	b := self.bytes.get(self.pos)
+	b := self.bytes.get(self.pos.to_uint64_wrapping())
 	self.pos += 1
 
 	if b == 10 {
@@ -283,7 +283,7 @@ fn Lexer.bang_is_result_suffix() Bool {
 	if self.pos == 0 or self.tokens.length() == 0 { return false }
 
 	last := self.last_tok_kind()
-	before := self.bytes.get(self.pos - 1)
+	before := self.bytes.get((self.pos - 1).to_uint64_wrapping())
 	after_type := (
 		last == TK_IDENT or last == TK_RBRACKET or last == TK_RPAREN
 		or last == TK_QUESTION or last == TK_BANG
@@ -299,12 +299,28 @@ fn Lexer.bang_is_result_suffix() Bool {
 fn Lexer.trailing_semicolon() Bool {
 	n := self.bytes.length()
 	var i = self.pos + 1
-	while i < n and (self.bytes.get(i) == 32 or self.bytes.get(i) == 9) {
+	while (
+		i < n.to_int_wrapping()
+		and (
+			self.bytes.get(i.to_uint64_wrapping()) == 32
+			or self.bytes.get(i.to_uint64_wrapping()) == 9
+		)
+	) {
 		i += 1
 	}
-	if i >= n or self.bytes.get(i) == 10 { return true }
-	if self.bytes.get(i) == 47 and self.peek_at(i + 1) == 47 { return true }
-	if self.bytes.get(i) == 13 and (i + 1 >= n or self.bytes.get(i + 1) == 10) {
+	if i >= n.to_int_wrapping() or self.bytes.get(i.to_uint64_wrapping()) == 10 {
+		return true
+	}
+	if self.bytes.get(i.to_uint64_wrapping()) == 47 and self.peek_at(i + 1) == 47 {
+		return true
+	}
+	if (
+		self.bytes.get(i.to_uint64_wrapping()) == 13
+		and (
+			i + 1 >= n.to_int_wrapping()
+			or self.bytes.get((i + 1).to_uint64_wrapping()) == 10
+		)
+	) {
 		return true
 	}
 
@@ -352,7 +368,7 @@ fn var Lexer.close_delim(b UInt8) Bool {
 		return false
 	}
 
-	top := self.delims.length() - 1
+	top := self.delims.length().to_int_wrapping() - 1
 	open := self.delims[top]
 	expected := lex_closer_of(open)
 
@@ -385,8 +401,8 @@ fn var Lexer.skip_line_comment() Void {
 	n := self.bytes.length()
 	var i = self.pos
 
-	while i < n {
-		b := self.bytes.get(i)
+	while i < n.to_int_wrapping() {
+		b := self.bytes.get(i.to_uint64_wrapping())
 		if b == 10 { break }
 
 		if b == 13 and self.peek_at(i + 1) != 10 {
@@ -415,8 +431,8 @@ fn var Lexer.skip_block_comment() Void {
 
 	var closed = false
 
-	while self.pos < n {
-		b := self.bytes.get(self.pos)
+	while self.pos < n.to_int_wrapping() {
+		b := self.bytes.get(self.pos.to_uint64_wrapping())
 
 		if b == 42 and self.peek_at(self.pos + 1) == 47 {
 			void self.advance()
@@ -448,12 +464,16 @@ fn var Lexer.skip_block_comment() Void {
 		return
 	}
 
-	while self.pos < n and self.bytes.get(self.pos) == 32 {
+	while (
+		self.pos < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) == 32
+	) {
 		void self.advance()
 	}
 
 	if (
-		self.pos < n and self.bytes.get(self.pos) == 47
+		self.pos < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) == 47
 		and self.peek_at(self.pos + 1) == 47
 	) {
 		self.skip_line_comment()
@@ -461,8 +481,12 @@ fn var Lexer.skip_block_comment() Void {
 	}
 
 	if (
-		self.pos < n and self.bytes.get(self.pos) != 10
-		and not (self.bytes.get(self.pos) == 13 and self.peek_at(self.pos + 1) == 10)
+		self.pos < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) != 10
+		and not (
+			self.bytes.get(self.pos.to_uint64_wrapping()) == 13
+			and self.peek_at(self.pos + 1) == 10
+		)
 	) {
 		self.fail(
 			"code cannot follow a block comment on the same line; start a new line"
@@ -474,7 +498,7 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 	n := self.bytes.length()
 	backslash_off := self.pos - 1
 
-	if self.pos >= n {
+	if self.pos >= n.to_int_wrapping() {
 		self.fail(
 			"unterminated text escape; a backslash needs a following character, e.g. \\n",
 			code: "MS1001",
@@ -485,7 +509,7 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 	c := self.advance()
 
 	if c == 117 {
-		if self.pos >= n {
+		if self.pos >= n.to_int_wrapping() {
 			self.fail(
 				"Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}",
 				code: "MS1001",
@@ -510,7 +534,10 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 		var val = 0
 		var overflow = false
 
-		while self.pos < n and self.bytes.get(self.pos) != 125 {
+		while (
+			self.pos < n.to_int_wrapping()
+			and self.bytes.get(self.pos.to_uint64_wrapping()) != 125
+		) {
 			ch := self.advance()
 			d := hex_digit_value(ch)
 
@@ -535,8 +562,8 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 		digits := self.pos - start
 
 		if (
-			self.pos >= n or digits < 1 or digits > 6 or overflow or val > 1114111
-			or (val >= 55296 and val <= 57343)
+			self.pos >= n.to_int_wrapping() or digits < 1 or digits > 6 or overflow
+			or val > 1114111 or (val >= 55296 and val <= 57343)
 		) {
 			self.fail(
 				"invalid Unicode scalar escape; use 1 to 6 hexadecimal digits for a value up to 10FFFF that is not a surrogate (D800-DFFF)",
@@ -558,7 +585,9 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 		var esc = ""
 
 		if is_graphic(c) {
-			ch := self.source.slice(self.pos - 1, self.pos)
+			ch := self.source.slice(
+				(self.pos - 1).to_uint64_wrapping(), self.pos.to_uint64_wrapping()
+			)
 			esc = f" \\{ch}"
 		} else {
 			q := quote_rune_at(self.bytes, self.source, self.pos - 1)
@@ -581,7 +610,7 @@ fn is_blank_slice(bytes &Bytes, start, end Int) Bool {
 	var i = start
 
 	while i < end {
-		b := bytes.get(i)
+		b := bytes.get(i.to_uint64_wrapping())
 		if b != 32 and b != 9 { return false }
 
 		i += 1
@@ -595,8 +624,8 @@ fn var Lexer.scan_interpolation(open_off Int) Bool {
 	var depth = 1
 	start := self.pos
 
-	while self.pos < n {
-		b := self.bytes.get(self.pos)
+	while self.pos < n.to_int_wrapping() {
+		b := self.bytes.get(self.pos.to_uint64_wrapping())
 
 		if (
 			b == 10 or b == 13 or (b == 47 and self.peek_at(self.pos + 1) == 47)
@@ -623,7 +652,10 @@ fn var Lexer.scan_interpolation(open_off Int) Bool {
 			continue
 		}
 
-		after_word := self.pos > 0 and is_ident_cont(self.bytes.get(self.pos - 1))
+		after_word := (
+			self.pos > 0
+			and is_ident_cont(self.bytes.get((self.pos - 1).to_uint64_wrapping()))
+		)
 
 		if b == 102 and self.peek_at(self.pos + 1) == 34 and not after_word {
 			void self.advance()
@@ -676,7 +708,7 @@ fn var Lexer.scan_single_string(interpolating Bool, outer_interp_off Int) Bool {
 	opened := self.pos
 	void self.advance()
 
-	while self.pos < n {
+	while self.pos < n.to_int_wrapping() {
 		b := self.advance()
 		if b == 34 { return true }
 
@@ -750,7 +782,7 @@ fn var Lexer.scan_raw_line() Bool {
 	void self.advance()
 	void self.advance()
 
-	while self.pos < n {
+	while self.pos < n.to_int_wrapping() {
 		b := self.advance()
 		if b == 34 { return true }
 
@@ -790,13 +822,17 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 	prefix_len := if raw { 4 } else { 3 }
 	for _k in 0..prefix_len { void self.advance() }
 	if (
-		self.pos < n and self.bytes.get(self.pos) == 13
+		self.pos < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) == 13
 		and self.peek_at(self.pos + 1) == 10
 	) {
 		void self.advance()
 	}
 
-	if self.pos >= n or self.bytes.get(self.pos) != 10 {
+	if (
+		self.pos >= n.to_int_wrapping()
+		or self.bytes.get(self.pos.to_uint64_wrapping()) != 10
+	) {
 		self.fail_at(
 			opened,
 			"multi-line text must start on the line after its opening '\"\"\"'; add a line break after the opening quotes",
@@ -807,7 +843,7 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 	var line_starts = List[Int]()
 	var line_start = self.pos + 1
 
-	while self.pos < n {
+	while self.pos < n.to_int_wrapping() {
 		b := self.advance()
 
 		if b == 10 {
@@ -832,8 +868,15 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 				if ls >= quote { continue }
 
 				var le = ls
-				while le < n and self.bytes.get(le) != 10 { le += 1 }
-				if le > ls and self.bytes.get(le - 1) == 13 { le -= 1 }
+				while (
+					le < n.to_int_wrapping()
+					and self.bytes.get(le.to_uint64_wrapping()) != 10
+				) {
+					le += 1
+				}
+				if le > ls and self.bytes.get((le - 1).to_uint64_wrapping()) == 13 {
+					le -= 1
+				}
 				if is_blank_slice(self.bytes, ls, le) { continue }
 
 				var has_prefix = le - ls >= indent_len
@@ -842,7 +885,13 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 					var k = 0
 
 					while k < indent_len {
-						if self.bytes.get(ls + k) != self.bytes.get(line_start + k) {
+						if (
+							self.bytes.get(
+								(
+									ls + k
+								).to_uint64_wrapping()
+							) != self.bytes.get((line_start + k).to_uint64_wrapping())
+						) {
 							has_prefix = false
 							break
 						}
@@ -899,8 +948,8 @@ fn var Lexer.scan_digits(radix Int, after_digit_init Bool) Bool {
 	n := self.bytes.length()
 	var after_digit = after_digit_init
 
-	while self.pos < n {
-		b := self.bytes.get(self.pos)
+	while self.pos < n.to_int_wrapping() {
+		b := self.bytes.get(self.pos.to_uint64_wrapping())
 		ok := (
 			(radix == 10 and is_digit(b)) or (radix == 16 and is_hex_digit(b))
 			or (radix == 2 and is_binary_digit(b))
@@ -911,7 +960,7 @@ fn var Lexer.scan_digits(radix Int, after_digit_init Bool) Bool {
 		} else if b == 95 {
 			nb := self.peek_at(self.pos + 1)
 			next_ok := (
-				self.pos + 1 < n
+				self.pos + 1 < n.to_int_wrapping()
 				and (
 					(radix == 10 and is_digit(nb)) or (radix == 16 and is_hex_digit(nb))
 					or (radix == 2 and is_binary_digit(nb))
@@ -938,11 +987,14 @@ fn var Lexer.scan_digits(radix Int, after_digit_init Bool) Bool {
 
 fn var Lexer.fail_number_suffix(start Int) Void {
 	n := self.bytes.length()
-	while self.pos < n and is_ident_cont(self.bytes.get(self.pos)) {
+	while (
+		self.pos < n.to_int_wrapping()
+		and is_ident_cont(self.bytes.get(self.pos.to_uint64_wrapping()))
+	) {
 		void self.advance()
 	}
 
-	word := self.source.slice(start, self.pos)
+	word := self.source.slice(start.to_uint64_wrapping(), self.pos.to_uint64_wrapping())
 
 	if word.starts_with("0X") or word.starts_with("0B") {
 		low := if word.starts_with("0B") { "b" } else { "x" }
@@ -969,15 +1021,23 @@ fn var Lexer.scan_number() Void {
 	n := self.bytes.length()
 	start := self.pos
 	first := self.advance()
-	zero := first == 48 and self.pos < n
+	zero := first == 48 and self.pos < n.to_int_wrapping()
 
-	if zero and (self.bytes.get(self.pos) == 120 or self.bytes.get(self.pos) == 98) {
-		radix := if self.bytes.get(self.pos) == 98 { 2 } else { 16 }
+	if (
+		zero
+		and (
+			self.bytes.get(self.pos.to_uint64_wrapping()) == 120
+			or self.bytes.get(self.pos.to_uint64_wrapping()) == 98
+		)
+	) {
+		radix := if self.bytes.get(
+			self.pos.to_uint64_wrapping()
+		) == 98 { 2 } else { 16 }
 		void self.advance()
 
 		nb := self.peek_at(self.pos)
 		first_ok := (
-			self.pos < n
+			self.pos < n.to_int_wrapping()
 			and (
 				(radix == 16 and is_hex_digit(nb))
 				or (radix == 2 and is_binary_digit(nb))
@@ -994,7 +1054,10 @@ fn var Lexer.scan_number() Void {
 
 		if not self.scan_digits(radix, false) { return }
 
-		if self.pos < n and is_ident_cont(self.bytes.get(self.pos)) {
+		if (
+			self.pos < n.to_int_wrapping()
+			and is_ident_cont(self.bytes.get(self.pos.to_uint64_wrapping()))
+		) {
 			self.fail(
 				"invalid digit in a hexadecimal or binary literal; 0x takes 0-9 and a-f, 0b takes 0 and 1",
 				code: "MS1001",
@@ -1006,7 +1069,13 @@ fn var Lexer.scan_number() Void {
 		return
 	}
 
-	if zero and (is_digit(self.bytes.get(self.pos)) or self.bytes.get(self.pos) == 95) {
+	if (
+		zero
+		and (
+			is_digit(self.bytes.get(self.pos.to_uint64_wrapping()))
+			or self.bytes.get(self.pos.to_uint64_wrapping()) == 95
+		)
+	) {
 		self.fail(
 			"leading zeros are not allowed in numeric literals; write the number without them, e.g. 42 instead of 042",
 			code: "MS1001",
@@ -1019,8 +1088,9 @@ fn var Lexer.scan_number() Void {
 	var is_float = false
 
 	if (
-		self.pos + 1 < n and self.bytes.get(self.pos) == 46
-		and is_digit(self.bytes.get(self.pos + 1))
+		self.pos + 1 < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) == 46
+		and is_digit(self.bytes.get((self.pos + 1).to_uint64_wrapping()))
 	) {
 		is_float = true
 		void self.advance()
@@ -1028,34 +1098,52 @@ fn var Lexer.scan_number() Void {
 	}
 
 	if (
-		self.pos < n
-		and (self.bytes.get(self.pos) == 101 or self.bytes.get(self.pos) == 69)
+		self.pos < n.to_int_wrapping()
+		and (
+			self.bytes.get(self.pos.to_uint64_wrapping()) == 101
+			or self.bytes.get(self.pos.to_uint64_wrapping()) == 69
+		)
 	) {
 		is_float = true
 		void self.advance()
 		if (
-			self.pos < n
-			and (self.bytes.get(self.pos) == 43 or self.bytes.get(self.pos) == 45)
+			self.pos < n.to_int_wrapping()
+			and (
+				self.bytes.get(self.pos.to_uint64_wrapping()) == 43
+				or self.bytes.get(self.pos.to_uint64_wrapping()) == 45
+			)
 		) {
 			void self.advance()
 		}
 
-		if self.pos >= n or not is_digit(self.bytes.get(self.pos)) {
+		if (
+			self.pos >= n.to_int_wrapping()
+			or not is_digit(self.bytes.get(self.pos.to_uint64_wrapping()))
+		) {
 			self.fail("an exponent requires digits; write e.g. 1e3 or 2.5e-4")
 			return
 		}
 
-		while self.pos < n and is_digit(self.bytes.get(self.pos)) {
+		while (
+			self.pos < n.to_int_wrapping()
+			and is_digit(self.bytes.get(self.pos.to_uint64_wrapping()))
+		) {
 			void self.advance()
 		}
 	}
 
-	if self.pos < n and self.bytes.get(self.pos) == 100 {
+	if (
+		self.pos < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) == 100
+	) {
 		is_float = true
 		void self.advance()
 	}
 
-	if self.pos < n and is_ident_start(self.bytes.get(self.pos)) {
+	if (
+		self.pos < n.to_int_wrapping()
+		and is_ident_start(self.bytes.get(self.pos.to_uint64_wrapping()))
+	) {
 		self.fail_number_suffix(start)
 		return
 	}
@@ -1067,7 +1155,7 @@ fn var Lexer.scan_number() Void {
 
 // The depth of the innermost open delimiter that closer `b` closes, or -1.
 fn Lexer.opener_index_of(b UInt8) Int {
-	var j = self.delims.length() - 1
+	var j = self.delims.length().to_int_wrapping() - 1
 
 	while j >= 0 {
 		if lex_closer_of(self.delims[j]) == b { return j }
@@ -1090,7 +1178,7 @@ fn starts_declaration(kind UInt8) Bool {
 // closed, so they are reported at the end of the file, and the declaration starts
 // afresh. The invalid token tells the parser the broken declaration ended here.
 fn var Lexer.cut_off_delimiters(at Int) Void {
-	top := self.delims.length() - 1
+	top := self.delims.length().to_int_wrapping() - 1
 
 	if not self.has_lost {
 		self.has_lost = true
@@ -1119,7 +1207,7 @@ fn var Lexer.resync(token_start Int) Void {
 	// below consumes it.
 	repairs := (
 		self.pos <= token_start
-		and self.opener_index_of(self.bytes.get(token_start)) >= 0
+		and self.opener_index_of(self.bytes.get(token_start.to_uint64_wrapping())) >= 0
 	)
 
 	if not repairs {
@@ -1135,8 +1223,11 @@ fn var Lexer.resync(token_start Int) Void {
 	// an opener of an earlier line closes it.
 	var local = 0
 
-	while self.pos < n and self.bytes.get(self.pos) != 10 {
-		b := self.bytes.get(self.pos)
+	while (
+		self.pos < n.to_int_wrapping()
+		and self.bytes.get(self.pos.to_uint64_wrapping()) != 10
+	) {
+		b := self.bytes.get(self.pos.to_uint64_wrapping())
 		if b == 47 and self.peek_at(self.pos + 1) == 47 { in_comment = true }
 
 		if not in_comment {
@@ -1148,7 +1239,7 @@ fn var Lexer.resync(token_start Int) Void {
 			} else if closes >= 0 and local > 0 {
 				local -= 1
 			} else if closes >= 0 {
-				while self.delims.length() > closes {
+				while self.delims.length().to_int_wrapping() > closes {
 					void self.delims.pop()
 					void self.delim_lines.pop()
 					void self.delim_cols.pop()
@@ -1192,7 +1283,7 @@ export fn unlexable_source(source &String) Bool {
 			bytes.length() >= 3 and bytes.get(0) == 239 and bytes.get(1) == 187
 			and bytes.get(2) == 191
 		)
-		or utf8_invalid_at(bytes) < bytes.length()
+		or utf8_invalid_at(bytes) < bytes.length().to_int_wrapping()
 	)
 }
 
@@ -1202,10 +1293,10 @@ fn lex_run(
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var lx = Lexer(
-		file: file, source: source.clone(), bytes: bytes, pos: 0, line: base_line,
-		col: 1, at_line_start: true, tokens: token_list_new(), diags: [], delims: [],
-		delim_lines: [], delim_cols: [], has_lost: false, lost_open: 0, lost_line: 0,
-		lost_col: 0, failed: false, open_at_end: false
+		file: file, source: source.clone(), bytes: bytes.clone(), pos: 0,
+		line: base_line, col: 1, at_line_start: true, tokens: token_list_new(),
+		diags: [], delims: [], delim_lines: [], delim_cols: [], has_lost: false,
+		lost_open: 0, lost_line: 0, lost_col: 0, failed: false, open_at_end: false
 	)
 
 	if (
@@ -1220,7 +1311,7 @@ fn lex_run(
 
 	bad_utf8 := utf8_invalid_at(lx.bytes)
 
-	if bad_utf8 < n {
+	if bad_utf8 < n.to_int_wrapping() {
 		lx.fail_at(bad_utf8, INVALID_UTF8)
 		return LexRunResult(lx.tokens.clone(), lx.diags.clone(), false)
 	}
@@ -1228,23 +1319,26 @@ fn lex_run(
 	var token_start = 0
 	var line_delim_depth = 0
 
-	while lx.pos < n {
+	while lx.pos < n.to_int_wrapping() {
 		if lx.failed {
 			if strict { break }
 
 			if tolerant {
 				if lx.open_at_end { break }
 
-				while lx.delims.length() > line_delim_depth {
+				while lx.delims.length().to_int_wrapping() > line_delim_depth {
 					void lx.delims.pop()
 					void lx.delim_lines.pop()
 					void lx.delim_cols.pop()
 				}
 
-				while lx.pos < n and lx.bytes.get(lx.pos) != 10 {
+				while (
+					lx.pos < n.to_int_wrapping()
+					and lx.bytes.get(lx.pos.to_uint64_wrapping()) != 10
+				) {
 					void lx.advance()
 				}
-				if lx.pos < n { void lx.advance() }
+				if lx.pos < n.to_int_wrapping() { void lx.advance() }
 				lx.failed = false
 				continue
 			}
@@ -1254,15 +1348,20 @@ fn lex_run(
 		}
 
 		if tolerant and lx.at_line_start {
-			line_delim_depth = lx.delims.length()
+			line_delim_depth = lx.delims.length().to_int_wrapping()
 		}
 		token_start = lx.pos
 
-		b := lx.bytes.get(lx.pos)
+		b := lx.bytes.get(lx.pos.to_uint64_wrapping())
 
 		if b == 32 {
 			var end = lx.pos + 1
-			while end < n and lx.bytes.get(end) == 32 { end += 1 }
+			while (
+				end < n.to_int_wrapping()
+				and lx.bytes.get(end.to_uint64_wrapping()) == 32
+			) {
+				end += 1
+			}
 			lx.skip_plain(end)
 			continue
 		}
@@ -1388,13 +1487,18 @@ fn lex_run(
 		if is_ident_start(b) {
 			start := lx.pos
 			var end = start + 1
-			while end < n and is_ident_cont(lx.bytes.get(end)) { end += 1 }
+			while (
+				end < n.to_int_wrapping()
+				and is_ident_cont(lx.bytes.get(end.to_uint64_wrapping()))
+			) {
+				end += 1
+			}
 
 			at_margin := lx.col == 1
 			lx.at_line_start = false
 			lx.skip_plain(end)
 
-			word := source.view(start, lx.pos)
+			word := source.view(start.to_uint64_wrapping(), lx.pos.to_uint64_wrapping())
 			kind := keyword_kind(word)
 			if (
 				not strict and not tolerant and at_margin and starts_declaration(kind)
@@ -1458,7 +1562,7 @@ fn lex_run(
 	if not lx.failed and (lx.has_lost or not lx.delims.is_empty()) {
 		lx.open_at_end = true
 
-		top := lx.delims.length() - 1
+		top := lx.delims.length().to_int_wrapping() - 1
 		open := if lx.has_lost { lx.lost_open } else { lx.delims[top] }
 		ol := if lx.has_lost { lx.lost_line } else { lx.delim_lines[top] }
 		oc := if lx.has_lost { lx.lost_col } else { lx.delim_cols[top] }
@@ -1479,17 +1583,21 @@ fn lex_run(
 
 fn cont_starts_with(bytes &Bytes, at Int, needle &String) Bool {
 	nb := needle.view_bytes()
-	if at + nb.length() > bytes.length() { return false }
+	if at + nb.length().to_int_wrapping() > bytes.length().to_int_wrapping() {
+		return false
+	}
 
-	for i in 0..nb.length() {
-		if bytes.get(at + i) != nb.get(i) { return false }
+	for i in 0..nb.length().to_int_wrapping() {
+		if bytes.get((at + i).to_uint64_wrapping()) != nb.get(i.to_uint64_wrapping()) {
+			return false
+		}
 	}
 	return true
 }
 
 fn cont_prefixes_text(bytes &Bytes, at Int, prefix &String) Bool {
 	if not cont_starts_with(bytes, at, prefix) { return false }
-	return at == 0 or not is_ident_cont(bytes.get(at - 1))
+	return at == 0 or not is_ident_cont(bytes.get((at - 1).to_uint64_wrapping()))
 }
 
 // Which physical lines lie inside a multi-line comment or text literal that began on an
@@ -1511,31 +1619,43 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 	var leading_line = 0
 	var first_token = 0
 
-	while pos < n {
+	while pos < n.to_int_wrapping() {
 		first := line - 1
-		if col == 1 and first < roots.length() and roots[first] {
+		if col == 1 and first < roots.length().to_int_wrapping() and roots[first] {
 			depth = 0
 		}
 
-		b := bytes.get(pos)
+		b := bytes.get(pos.to_uint64_wrapping())
 
-		if b == 47 and pos + 1 < n and bytes.get(pos + 1) == 47 {
-			while pos < n and bytes.get(pos) != 10 {
+		if (
+			b == 47 and pos + 1 < n.to_int_wrapping()
+			and bytes.get((pos + 1).to_uint64_wrapping()) == 47
+		) {
+			while (
+				pos < n.to_int_wrapping() and bytes.get(pos.to_uint64_wrapping()) != 10
+			) {
 				pos += 1
 				col += 1
 			}
-		} else if b == 47 and pos + 1 < n and bytes.get(pos + 1) == 42 {
+		} else if (
+			b == 47 and pos + 1 < n.to_int_wrapping()
+			and bytes.get((pos + 1).to_uint64_wrapping()) == 42
+		) {
 			pos += 2
 			col += 2
 
-			while pos < n {
-				if pos + 1 < n and bytes.get(pos) == 42 and bytes.get(pos + 1) == 47 {
+			while pos < n.to_int_wrapping() {
+				if (
+					pos + 1 < n.to_int_wrapping()
+					and bytes.get(pos.to_uint64_wrapping()) == 42
+					and bytes.get((pos + 1).to_uint64_wrapping()) == 47
+				) {
 					pos += 2
 					col += 2
 					break
 				}
 
-				c := bytes.get(pos)
+				c := bytes.get(pos.to_uint64_wrapping())
 				pos += 1
 
 				if c == 10 {
@@ -1555,8 +1675,8 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 			pos += 2
 			col += 2
 
-			while pos < n {
-				c := bytes.get(pos)
+			while pos < n.to_int_wrapping() {
+				c := bytes.get(pos.to_uint64_wrapping())
 				pos += 1
 
 				if c == 10 {
@@ -1579,7 +1699,13 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 
 				line_start := pos - (col - 1)
 				var at = if line_start < 0 { 0 } else { line_start }
-				while at < n and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+				while (
+					at < n.to_int_wrapping()
+					and (
+						bytes.get(at.to_uint64_wrapping()) == 32
+						or bytes.get(at.to_uint64_wrapping()) == 9
+					)
+				) {
 					at += 1
 				}
 				first_token = at
@@ -1591,12 +1717,13 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 			col += step
 
 			body := (
-				pos < n
+				pos < n.to_int_wrapping()
 				and (
-					bytes.get(pos) == 10
+					bytes.get(pos.to_uint64_wrapping()) == 10
 					or (
-						bytes.get(pos) == 13 and pos + 1 < n
-						and bytes.get(pos + 1) == 10
+						bytes.get(pos.to_uint64_wrapping()) == 13
+						and pos + 1 < n.to_int_wrapping()
+						and bytes.get((pos + 1).to_uint64_wrapping()) == 10
 					)
 				)
 			)
@@ -1606,14 +1733,14 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 			invalid_text_header = not body
 
 			if body and not closing_invalid {
-				while pos < n {
+				while pos < n.to_int_wrapping() {
 					if cont_starts_with(bytes, pos, "\"\"\"") {
 						pos += 3
 						col += 3
 						break
 					}
 
-					c := bytes.get(pos)
+					c := bytes.get(pos.to_uint64_wrapping())
 					pos += 1
 
 					if c == 10 {
@@ -1623,8 +1750,8 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 						col += 1
 					}
 
-					if not raw and c == 92 and pos < n {
-						c2 := bytes.get(pos)
+					if not raw and c == 92 and pos < n.to_int_wrapping() {
+						c2 := bytes.get(pos.to_uint64_wrapping())
 						pos += 1
 
 						if c2 == 10 {
@@ -1640,8 +1767,8 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 			pos += 1
 			col += 1
 
-			while pos < n {
-				c := bytes.get(pos)
+			while pos < n.to_int_wrapping() {
+				c := bytes.get(pos.to_uint64_wrapping())
 				pos += 1
 
 				if c == 10 {
@@ -1653,8 +1780,8 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 				col += 1
 				if c == 34 { break }
 
-				if c == 92 and pos < n {
-					c2 := bytes.get(pos)
+				if c == 92 and pos < n.to_int_wrapping() {
+					c2 := bytes.get(pos.to_uint64_wrapping())
 					pos += 1
 
 					if c2 == 10 {
@@ -1687,7 +1814,7 @@ export fn lex_continuations(source &String, roots &List[Bool]) List[Bool] {
 		var ln = first + 1
 
 		while ln <= last and ln < count {
-			lines[ln] = true
+			lines[ln.to_uint64_wrapping()] = true
 			ln += 1
 		}
 	}

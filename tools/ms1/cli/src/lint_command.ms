@@ -165,7 +165,7 @@ export fn lint_checked(
 		),
 		json_text,
 		lines,
-		warnings,
+		warnings.to_int_wrapping(),
 		fixes,
 	)
 }
@@ -209,7 +209,7 @@ export fn lint_syntax(targets &List[String], json, deny_warnings Bool) LintRun {
 		},
 		render(findings_document(diags, sources)),
 		[],
-		warnings,
+		warnings.to_int_wrapping(),
 	)
 }
 
@@ -276,10 +276,10 @@ fn fix_file(
 
 		previous = fix.clone()
 
-		valid := fix.start <= fix.end and fix.end <= text.length()
+		valid := fix.start <= fix.end and fix.end <= text.length().to_int_wrapping()
 		if not valid or (picked > 0 and fix.start < last_end) { continue }
 
-		out = f"{out}{text.slice(at, fix.start)}{fix.replacement}"
+		out = f"{out}{text.slice(at.to_uint64_wrapping(), fix.start.to_uint64_wrapping())}{fix.replacement}"
 		at = fix.end
 		last_end = fix.end
 		picked += 1
@@ -287,7 +287,7 @@ fn fix_file(
 
 	if picked == 0 { return 0 }
 
-	result := f"{out}{text.slice(at, text.length())}"
+	result := f"{out}{text.slice(at.to_uint64_wrapping(), text.length())}"
 	var seen = (history.get(path) or []).clone()
 	if seen.is_empty() { seen.append(text.clone()) }
 

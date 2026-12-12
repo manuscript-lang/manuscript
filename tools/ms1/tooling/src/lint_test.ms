@@ -68,8 +68,15 @@ test "findings print with their rule severity" {
 
 fn apply(source &String, finding &LintFinding) String {
 	bs := source.to_bytes()
-	head := bs.view(0, finding.fix_start.to_int()).decode_utf8() or ""
-	tail := bs.view(finding.fix_end.to_int(), bs.length()).decode_utf8() or ""
+	head := (
+		bs.view(0, finding.fix_start.to_int().to_uint64_wrapping()).decode_utf8() or ""
+	)
+	tail := (
+		bs.view(
+			finding.fix_end.to_int().to_uint64_wrapping(), bs.length()
+		).decode_utf8()
+		or ""
+	)
 	return head + finding.replacement + tail
 }
 
@@ -123,7 +130,7 @@ test "grouped imports drop an unused clause or the whole group" {
 }
 
 test "an index loop that only reads xs[i] is MSL123" {
-	src := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length() {\n\t\ttotal += xs[i]\n\t}\n\treturn total\n}\n"
+	src := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length().to_int_wrapping() {\n\t\ttotal += xs[i]\n\t}\n\treturn total\n}\n"
 	found := lint_source("main.ms", src)
 	expect_equal(found.map(f => f.code.clone()), ["MSL123"])?
 	expect_equal(
@@ -131,12 +138,12 @@ test "an index loop that only reads xs[i] is MSL123" {
 		"Loop over the list directly: `for item in xs:` instead of indexing xs[i]"
 	)?
 
-	other := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length() {\n\t\ttotal += xs[i] * i\n\t}\n\treturn total\n}\n"
+	other := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length().to_int_wrapping() {\n\t\ttotal += xs[i] * i\n\t}\n\treturn total\n}\n"
 	expect_equal(codes("main.ms", other).length(), 0)?
 }
 
 test "an index read in an f-string counts as a use of the counter" {
-	src := "fn f(xs List[String]) Void {\n\tfor i in 0..xs.length() {\n\t\tprint(f\"{i}: {xs[i]}\")\n\t}\n}\n"
+	src := "fn f(xs List[String]) Void {\n\tfor i in 0..xs.length().to_int_wrapping() {\n\t\tprint(f\"{i}: {xs[i]}\")\n\t}\n}\n"
 	expect_equal(codes("main.ms", src).length(), 0)?
 }
 

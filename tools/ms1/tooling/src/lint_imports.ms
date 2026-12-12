@@ -40,7 +40,11 @@ type Statement {
 
 fn word(bs &Bytes, tokens &TokenList, i Int) String {
 	return (
-		bs.view(tokens.starts[i].to_int(), tokens.ends[i].to_int()).decode_utf8() or ""
+		bs.view(
+			tokens.starts[i].to_int().to_uint64_wrapping(),
+			tokens.ends[i].to_int().to_uint64_wrapping()
+		).decode_utf8()
+		or ""
 	)
 }
 
@@ -53,14 +57,14 @@ fn parse_clause(bs &Bytes, tokens &TokenList, at Int, var clauses &List[Clause])
 	start := tokens.starts[i]
 
 	while (
-		i < n and tokens.kinds[i] != TK_EOF and tokens.kinds[i] != TK_RPAREN
-		and word(bs, tokens, i) != "from"
+		i < n.to_int_wrapping() and tokens.kinds[i] != TK_EOF
+		and tokens.kinds[i] != TK_RPAREN and word(bs, tokens, i) != "from"
 	) {
 		if is_contextual_name(tokens.kinds[i]) {
 			first := i
 			var local = i
 			if (
-				i + 2 < n and word(bs, tokens, i + 1) == "as"
+				i + 2 < n.to_int_wrapping() and word(bs, tokens, i + 1) == "as"
 				and is_contextual_name(tokens.kinds[i + 2])
 			) {
 				local = i + 2
@@ -74,13 +78,13 @@ fn parse_clause(bs &Bytes, tokens &TokenList, at Int, var clauses &List[Clause])
 			i += 1
 		}
 
-		while i < n and tokens.kinds[i] == TK_NEWLINE {
+		while i < n.to_int_wrapping() and tokens.kinds[i] == TK_NEWLINE {
 			i += 1
 		}
 
-		if i < n and tokens.kinds[i] == TK_COMMA {
+		if i < n.to_int_wrapping() and tokens.kinds[i] == TK_COMMA {
 			i += 1
-			while i < n and tokens.kinds[i] == TK_NEWLINE {
+			while i < n.to_int_wrapping() and tokens.kinds[i] == TK_NEWLINE {
 				i += 1
 			}
 		} else {
@@ -90,10 +94,10 @@ fn parse_clause(bs &Bytes, tokens &TokenList, at Int, var clauses &List[Clause])
 
 	var end = start
 
-	if i < n and word(bs, tokens, i) == "from" {
+	if i < n.to_int_wrapping() and word(bs, tokens, i) == "from" {
 		i += 1
 
-		if i < n and tokens.kinds[i] == TK_STRING {
+		if i < n.to_int_wrapping() and tokens.kinds[i] == TK_STRING {
 			end = tokens.ends[i]
 			i += 1
 		}
@@ -118,7 +122,7 @@ fn statements(bs &Bytes, tokens &TokenList) List[Statement] {
 	n := tokens.kinds.length()
 	var i = 0
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		if tokens.kinds[i] != TK_IMPORT or (i > 0 and tokens.kinds[i - 1] != TK_NEWLINE) {
 			i += 1
 			continue
@@ -128,11 +132,14 @@ fn statements(bs &Bytes, tokens &TokenList) List[Statement] {
 		var clauses = List[Clause]()
 		i += 1
 
-		if i < n and tokens.kinds[i] == TK_LPAREN {
+		if i < n.to_int_wrapping() and tokens.kinds[i] == TK_LPAREN {
 			open := i
 			i += 1
 
-			while i < n and tokens.kinds[i] != TK_RPAREN and tokens.kinds[i] != TK_EOF {
+			while (
+				i < n.to_int_wrapping() and tokens.kinds[i] != TK_RPAREN
+				and tokens.kinds[i] != TK_EOF
+			) {
 				before := i
 
 				if tokens.kinds[i] == TK_NEWLINE or tokens.kinds[i] == TK_COMMA {
@@ -146,11 +153,12 @@ fn statements(bs &Bytes, tokens &TokenList) List[Statement] {
 
 			close := i
 			grouped := has_from(bs, tokens, open, close)
-			var end = if close < n { tokens.ends[close] } else { start }
+			var end = if close < n.to_int_wrapping() { tokens.ends[close] } else { start }
 
 			// `import (a, b) from "path"`: the trailing path belongs to every clause.
 			if (
-				close + 2 < n and word(bs, tokens, close + 1) == "from"
+				close + 2 < n.to_int_wrapping()
+				and word(bs, tokens, close + 1) == "from"
 				and tokens.kinds[close + 2] == TK_STRING
 			) {
 				end = tokens.ends[close + 2]
@@ -161,7 +169,7 @@ fn statements(bs &Bytes, tokens &TokenList) List[Statement] {
 				clauses,
 				start,
 				end,
-				if close < n {
+				if close < n.to_int_wrapping() {
 					tokens.ends[close]
 				} else {
 					end
@@ -187,14 +195,14 @@ fn used_words(
 	var used = Set[String]()
 	var inside = Set[UInt32]()
 	for statement in imports {
-		for i in 0..tokens.kinds.length() {
+		for i in 0..tokens.kinds.length().to_int_wrapping() {
 			if tokens.starts[i] >= statement.start and tokens.ends[i] <= statement.end {
 				inside.add(tokens.starts[i])
 			}
 		}
 	}
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		if inside.contains(tokens.starts[i]) { continue }
 
 		kind := tokens.kinds[i]
@@ -219,7 +227,7 @@ fn is_space(
 
 fn skip_blank(bs &Bytes, at Int) Int {
 	var i = at
-	while i < bs.length() and is_blank(bs[i]) {
+	while i < bs.length().to_int_wrapping() and is_blank(bs[i]) {
 		i += 1
 	}
 	return i
@@ -235,7 +243,7 @@ fn line_start_of(bs &Bytes, at Int) Int {
 
 fn line_end_of(bs &Bytes, at Int) Int {
 	var i = at
-	while i < bs.length() and bs[i] != 10 {
+	while i < bs.length().to_int_wrapping() and bs[i] != 10 {
 		i += 1
 	}
 	return i
@@ -259,7 +267,8 @@ fn line_removal(bs &Bytes, start, end Int) Removal {
 	line_end := line_end_of(bs, end)
 	if all_space(bs, line_start, start) and all_space(bs, end, line_end) {
 		return Removal(
-			line_start, line_end + if line_end < bs.length() { 1 } else { 0 }
+			line_start,
+			line_end + if line_end < bs.length().to_int_wrapping() { 1 } else { 0 }
 		)
 	}
 
@@ -275,7 +284,7 @@ fn group_removal(
 	}
 
 	var end = skip_blank(bs, clause.end.to_int())
-	if end < bs.length() and bs[end] == 44 { end += 1 }
+	if end < bs.length().to_int_wrapping() and bs[end] == 44 { end += 1 }
 	return line_removal(bs, clause.start.to_int(), end)
 }
 
@@ -283,16 +292,16 @@ fn group_removal(
 fn statement_removal(bs &Bytes, tokens &TokenList, statement &Statement) Removal? {
 	var path = 0
 	while (
-		path < tokens.kinds.length()
+		path < tokens.kinds.length().to_int_wrapping()
 		and (tokens.starts[path] < statement.start or tokens.kinds[path] != TK_STRING)
 	) {
 		path += 1
 	}
-	if path == tokens.kinds.length() { return null }
+	if path == tokens.kinds.length().to_int_wrapping() { return null }
 
 	start := statement.start.to_int()
 	line_end := line_end_of(bs, tokens.ends[path].to_int())
-	to := line_end + if line_end < bs.length() { 1 } else { 0 }
+	to := line_end + if line_end < bs.length().to_int_wrapping() { 1 } else { 0 }
 	line_start := line_start_of(bs, start)
 	return Removal(
 		if all_space(bs, line_start, start) { line_start } else { start }, to
@@ -305,14 +314,17 @@ fn name_removal(bs &Bytes, binding &Binding) Removal? {
 	end := binding.local_end.to_int()
 	after := skip_blank(bs, end)
 
-	if after < bs.length() and bs[after] == 44 {
+	if after < bs.length().to_int_wrapping() and bs[after] == 44 {
 		next := skip_blank(bs, after + 1)
 		line_start := line_start_of(bs, start)
 		var newline = 0
 
-		if next + 1 < bs.length() and bs[next] == 13 and bs[next + 1] == 10 {
+		if (
+			next + 1 < bs.length().to_int_wrapping() and bs[next] == 13
+			and bs[next + 1] == 10
+		) {
 			newline = 2
-		} else if next < bs.length() and bs[next] == 10 {
+		} else if next < bs.length().to_int_wrapping() and bs[next] == 10 {
 			newline = 1
 		}
 

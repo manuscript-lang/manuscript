@@ -218,9 +218,9 @@ test "list and map resource closes emit valid iconst indices and pointer list_fr
 	lf := mir.funcs[3]
 	var saw_list_free = false
 
-	for i in 0..lf.ops.length() {
+	for i in 0..lf.ops.length().to_int_wrapping() {
 		if lf.ops[i] == MOP_ICONST {
-			expect_true(lf.a[i].to_int() < lf.ints.length())?
+			expect_true(lf.a[i].to_int() < lf.ints.length().to_int_wrapping())?
 		}
 
 		if lf.ops[i] == MOP_LIST_FREE_RAW {
@@ -235,10 +235,10 @@ test "list and map resource closes emit valid iconst indices and pointer list_fr
 	mf := mir.funcs[4]
 	var saw_map_iconst = false
 
-	for i in 0..mf.ops.length() {
+	for i in 0..mf.ops.length().to_int_wrapping() {
 		if mf.ops[i] == MOP_ICONST {
 			saw_map_iconst = true
-			expect_true(mf.a[i].to_int() < mf.ints.length())?
+			expect_true(mf.a[i].to_int() < mf.ints.length().to_int_wrapping())?
 		}
 	}
 
@@ -344,7 +344,7 @@ test "closed struct local skips move-close field and drops only unclosed fields"
 	var slot_or_handle_drops = 0
 	f3 := mir.funcs[3]
 
-	for i in 0..f3.ops.length() {
+	for i in 0..f3.ops.length().to_int_wrapping() {
 		if f3.ops[i] == MOP_DROP {
 			if f3.tys[i] == TY_STRING {
 				str_drops += 1

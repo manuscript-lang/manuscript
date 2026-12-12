@@ -147,6 +147,6 @@ export fn derive_fn(
 		param_defaults: pdefs, local_is_ptr: cx.local_is_ptr.clone(), synthetic: true
 	)
 	return_to_fn(cx, saved)
-	cx.hir.funcs[fid.to_int()] = made
+	cx.hir.funcs[fid.to_int().to_uint64_wrapping()] = made
 	return fid
 }

@@ -188,7 +188,7 @@ export fn branch_value_ty(hir &HirModule, node UInt32) UInt32 {
 }
 
 export fn find_enum_case(en &HirEnum, cname &String) Int {
-	for i in 0..en.case_names.length() {
+	for i in 0..en.case_names.length().to_int_wrapping() {
 		if en.case_names[i] == cname { return i }
 	}
 	return -1
@@ -231,11 +231,20 @@ export fn unescape_str(raw &String) String {
 	var i = 0
 	var run = 0
 
-	while i < n {
-		if bytes.get(i).to_int() == 92 and i + 1 < n {
-			if i > run { parts.append(raw.slice(run, i)) }
+	while i < n.to_int_wrapping() {
+		if (
+			bytes.get(i.to_uint64_wrapping()).to_int() == 92
+			and i + 1 < n.to_int_wrapping()
+		) {
+			if i > run {
+				parts.append(
+					raw.slice(
+						run.to_uint64_wrapping(), i.to_uint64_wrapping()
+					)
+				)
+			}
 
-			nx := bytes.get(i + 1).to_int()
+			nx := bytes.get((i + 1).to_uint64_wrapping()).to_int()
 
 			if nx == 110 {
 				parts.append("\n")
@@ -261,13 +270,19 @@ export fn unescape_str(raw &String) String {
 			} else if nx == 48 {
 				parts.append(encode_utf8_scalar(0))
 				i += 2
-			} else if nx == 117 and i + 2 < n and bytes.get(i + 2).to_int() == 123 {
+			} else if (
+				nx == 117 and i + 2 < n.to_int_wrapping()
+				and bytes.get((i + 2).to_uint64_wrapping()).to_int() == 123
+			) {
 				var j = i + 3
 				var cp = 0
 				var ok_hex = false
 
-				while j < n and bytes.get(j).to_int() != 125 {
-					d := hex_digit_val(bytes.get(j).to_int())
+				while (
+					j < n.to_int_wrapping()
+					and bytes.get(j.to_uint64_wrapping()).to_int() != 125
+				) {
+					d := hex_digit_val(bytes.get(j.to_uint64_wrapping()).to_int())
 
 					if d < 0 {
 						ok_hex = false
@@ -279,15 +294,26 @@ export fn unescape_str(raw &String) String {
 					j += 1
 				}
 
-				if ok_hex and j < n and bytes.get(j).to_int() == 125 {
+				if (
+					ok_hex and j < n.to_int_wrapping()
+					and bytes.get(j.to_uint64_wrapping()).to_int() == 125
+				) {
 					parts.append(encode_utf8_scalar(cp))
 					i = j + 1
 				} else {
-					parts.append(raw.slice(i, i + 2))
+					parts.append(
+						raw.slice(
+							i.to_uint64_wrapping(), (i + 2).to_uint64_wrapping()
+						)
+					)
 					i += 2
 				}
 			} else {
-				parts.append(raw.slice(i, i + 2))
+				parts.append(
+					raw.slice(
+						i.to_uint64_wrapping(), (i + 2).to_uint64_wrapping()
+					)
+				)
 				i += 2
 			}
 
@@ -300,12 +326,14 @@ export fn unescape_str(raw &String) String {
 
 	if run == 0 { return raw.clone() }
 
-	if run < n { parts.append(raw.slice(run, n)) }
+	if run < n.to_int_wrapping() {
+		parts.append(raw.slice(run.to_uint64_wrapping(), n))
+	}
 	return parts.join("")
 }
 
 export fn find_param_index(names &List[String], start Int, target &String) Int {
-	for i in start..names.length() {
+	for i in start..names.length().to_int_wrapping() {
 		if names[i] == target { return i - start }
 	}
 	return -1
@@ -321,7 +349,7 @@ export fn is_recv_hold_flag(flags UInt32) Bool => ((flags / 16) % 2) == 1
 
 export fn read_fn_ret_node(ast &Ast, ex, pcount Int) UInt32 {
 	idx := ex + 5 + pcount * 2
-	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+	return if idx < ast.extra.length().to_int_wrapping() { ast.extra[idx] } else { AST_NONE }
 }
 
 // Whether a type AST node is written with `&` (possibly wrapped in `T?` or `T!`).
@@ -347,12 +375,12 @@ export fn ret_is_borrow(ast &Ast, ex, pcount Int) Bool => type_node_is_borrow(
 
 export fn read_fn_param_type_node(ast &Ast, ex, pcount, i Int) UInt32 {
 	idx := ex + 6 + pcount * 2 + i
-	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+	return if idx < ast.extra.length().to_int_wrapping() { ast.extra[idx] } else { AST_NONE }
 }
 
 export fn read_fn_param_var(ast &Ast, ex, pcount, i Int) Bool {
 	idx := ex + 6 + pcount * 3 + i
-	return idx < ast.extra.length() and ast.extra[idx] != 0
+	return idx < ast.extra.length().to_int_wrapping() and ast.extra[idx] != 0
 }
 
 // The modes of an interface method's parameters, the receiver first: a call through the
@@ -375,5 +403,5 @@ export fn iface_param_modes(ast &Ast, mdecl UInt32, pcount Int) List[UInt32] {
 
 export fn read_fn_param_default(ast &Ast, ex, pcount, i Int) UInt32 {
 	idx := ex + 6 + pcount * 4 + i
-	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+	return if idx < ast.extra.length().to_int_wrapping() { ast.extra[idx] } else { AST_NONE }
 }

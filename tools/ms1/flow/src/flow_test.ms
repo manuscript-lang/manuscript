@@ -22,7 +22,7 @@ fn checked(src &String) HirModule {
 }
 
 fn local(hir &HirModule, func Int, name &String) UInt32 {
-	for i in 0..hir.funcs[func].local_names.length() {
+	for i in 0..hir.funcs[func].local_names.length().to_int_wrapping() {
 		if hir.funcs[func].local_names[i] == name { return i.to_uint32() or 0 }
 	}
 	return 4294967295
@@ -34,7 +34,7 @@ fn state_at_exit(flow &Flow, place UInt32) UInt8 {
 	var joined = ST_MOVED
 	var first = true
 
-	for b in 0..flow.blocks.length() {
+	for b in 0..flow.blocks.length().to_int_wrapping() {
 		if not facts.reachable[b] { continue }
 
 		var state = facts.entry[b].clone()
@@ -343,7 +343,7 @@ test "var-receiver bound method closure builds flow cleanly" {
 			return bump()
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -390,8 +390,12 @@ test "ok_or takes a fresh nullable without FE_TEMP and discarded ok_or emits FE_
 			void ok_or(opt, Error("missing"))
 		}
 	""")
-	take_idx := hir.funcs.find_index(f => f.name == "take_fresh") or -1
-	discard_idx := hir.funcs.find_index(f => f.name == "discard_ok_or") or -1
+	take_idx := (
+		hir.funcs.find_index(f => f.name == "take_fresh") or 18446744073709551615
+	).to_int_wrapping()
+	discard_idx := (
+		hir.funcs.find_index(f => f.name == "discard_ok_or") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(take_idx >= 0)?
 	expect_true(discard_idx >= 0)?
 
@@ -431,7 +435,7 @@ test "binding a capturing closure to a local does not emit FE_TEMP" {
 			return f()
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -458,7 +462,7 @@ test "Map.get binding and nullable-or alias the map as views" {
 			return (got or "").length() + a.length()
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -466,9 +470,16 @@ test "Map.get binding and nullable-or alias the map as views" {
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
-	m_idx := hir.funcs[run_idx].local_names.find_index(n => n == "m") or -1
-	got_idx := hir.funcs[run_idx].local_names.find_index(n => n == "got") or -1
-	a_idx := hir.funcs[run_idx].local_names.find_index(n => n == "a") or -1
+	m_idx := (
+		hir.funcs[run_idx].local_names.find_index(n => n == "m") or 18446744073709551615
+	).to_int_wrapping()
+	got_idx := (
+		hir.funcs[run_idx].local_names.find_index(n => n == "got")
+		or 18446744073709551615
+	).to_int_wrapping()
+	a_idx := (
+		hir.funcs[run_idx].local_names.find_index(n => n == "a") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(m_idx >= 0 and got_idx >= 0 and a_idx >= 0)?
 
 	facts := analyze(flow)
@@ -499,8 +510,12 @@ test "owned interface box and capturing closure populate owned_boxes and owned_c
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	named_idx := hir.funcs.find_index(f => f.name == "make_named") or -1
-	adder_idx := hir.funcs.find_index(f => f.name == "make_adder") or -1
+	named_idx := (
+		hir.funcs.find_index(f => f.name == "make_named") or 18446744073709551615
+	).to_int_wrapping()
+	adder_idx := (
+		hir.funcs.find_index(f => f.name == "make_adder") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(named_idx >= 0 and adder_idx >= 0)?
 
 	named_flow := build(
@@ -579,7 +594,7 @@ test "taking a loop item from a temporary list sets item_after and copies it" {
 			return out
 		}
 	""")
-	esc_idx := hir.funcs.find_index(f => f.name == "escapes") or -1
+	esc_idx := (hir.funcs.find_index(f => f.name == "escapes") or 18446744073709551615).to_int_wrapping()
 	expect_true(esc_idx >= 0)?
 
 	esc_flow := build(
@@ -600,7 +615,9 @@ test "taking a loop item from a temporary list sets item_after and copies it" {
 	}
 	expect_equal(copy_append, 1)?
 
-	own_idx := hir.funcs.find_index(f => f.name == "owned_append") or -1
+	own_idx := (
+		hir.funcs.find_index(f => f.name == "owned_append") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(own_idx >= 0)?
 
 	own_flow := build(
@@ -635,7 +652,9 @@ test "Map.get on resource values aliases the map as a view without FE_TEMP" {
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	read_idx := hir.funcs.find_index(f => f.name == "read_map") or -1
+	read_idx := (
+		hir.funcs.find_index(f => f.name == "read_map") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(read_idx >= 0)?
 
 	flow := build(
@@ -667,7 +686,7 @@ test "closure capturing a borrowed fn param is not marked as owned_closures" {
 	"""))
 	expect_equal(hir.diags.length(), 0)?
 
-	wrap_idx := hir.funcs.find_index(f => f.name == "wrap") or -1
+	wrap_idx := (hir.funcs.find_index(f => f.name == "wrap") or 18446744073709551615).to_int_wrapping()
 	expect_true(wrap_idx >= 0)?
 
 	flow := build(
@@ -699,7 +718,7 @@ test "bound method on a fresh resource temporary owns the closure without FE_TEM
 	"""))
 	expect_equal(hir.diags.length(), 0)?
 
-	ord_idx := hir.funcs.find_index(f => f.name == "ordinary") or -1
+	ord_idx := (hir.funcs.find_index(f => f.name == "ordinary") or 18446744073709551615).to_int_wrapping()
 	expect_true(ord_idx >= 0)?
 
 	flow := build(
@@ -739,7 +758,7 @@ test "returning a bound method moves the receiver before its scope close" {
 	"""))
 	expect_equal(hir.diags.length(), 0)?
 
-	esc_idx := hir.funcs.find_index(f => f.name == "escaped") or -1
+	esc_idx := (hir.funcs.find_index(f => f.name == "escaped") or 18446744073709551615).to_int_wrapping()
 	expect_true(esc_idx >= 0)?
 
 	flow := build(
@@ -780,7 +799,7 @@ test "unviewed value-block temporary ends at statement end instead of block exit
 			return n
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	func := hir.funcs[run_idx]
@@ -791,7 +810,7 @@ test "unviewed value-block temporary ends at statement end instead of block exit
 	def_stmt := hir.extra[hir.lhs(func.body).to_int()]
 	var temp_id Int = -1
 
-	for i in 0..func.local_temp.length() {
+	for i in 0..func.local_temp.length().to_int_wrapping() {
 		if func.local_temp[i] {
 			temp_id = i
 			break
@@ -830,7 +849,7 @@ test "viewed value-block temporary stays live until enclosing block exit" {
 			return s.length()
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	func := hir.funcs[run_idx]
@@ -884,9 +903,15 @@ test "taking a non-copy field from a fresh struct temporary marks temp_field_mov
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	direct_idx := hir.funcs.find_index(f => f.name == "take_direct") or -1
-	chained_idx := hir.funcs.find_index(f => f.name == "take_chained") or -1
-	read_idx := hir.funcs.find_index(f => f.name == "read_only") or -1
+	direct_idx := (
+		hir.funcs.find_index(f => f.name == "take_direct") or 18446744073709551615
+	).to_int_wrapping()
+	chained_idx := (
+		hir.funcs.find_index(f => f.name == "take_chained") or 18446744073709551615
+	).to_int_wrapping()
+	read_idx := (
+		hir.funcs.find_index(f => f.name == "read_only") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(direct_idx >= 0 and chained_idx >= 0 and read_idx >= 0)?
 
 	direct := build(
@@ -955,7 +980,7 @@ test "returning a narrowed optional across a scope close moves its owner instead
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	load_idx := hir.funcs.find_index(f => f.name == "load") or -1
+	load_idx := (hir.funcs.find_index(f => f.name == "load") or 18446744073709551615).to_int_wrapping()
 	expect_true(load_idx >= 0)?
 
 	flow := build(
@@ -993,7 +1018,7 @@ test "nested list indexing binds as a view of the enclosing list" {
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	idx := hir.funcs.find_index(f => f.name == "inspect") or -1
+	idx := (hir.funcs.find_index(f => f.name == "inspect") or 18446744073709551615).to_int_wrapping()
 	expect_true(idx >= 0)?
 
 	flow := build(
@@ -1029,7 +1054,7 @@ test "calling a &-returning method on a field path binds as a view" {
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	idx := hir.funcs.find_index(f => f.name == "read_item") or -1
+	idx := (hir.funcs.find_index(f => f.name == "read_item") or 18446744073709551615).to_int_wrapping()
 	expect_true(idx >= 0)?
 
 	flow := build(
@@ -1057,7 +1082,7 @@ test "inline list method on struct field views the field instead of owning it" {
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	idx := hir.funcs.find_index(f => f.name == "tail_len") or -1
+	idx := (hir.funcs.find_index(f => f.name == "tail_len") or 18446744073709551615).to_int_wrapping()
 	expect_true(idx >= 0)?
 
 	flow := build(
@@ -1069,7 +1094,7 @@ test "inline list method on struct field views the field instead of owning it" {
 	blk := local(hir, idx, "blk")
 	var found_slice_temp = false
 
-	for i in 0..hir.funcs[idx].local_names.length() {
+	for i in 0..hir.funcs[idx].local_names.length().to_int_wrapping() {
 		if hir.funcs[idx].local_names[i].starts_with("__lsl_s_") {
 			found_slice_temp = true
 			expect_equal(flow.places.root(facts.alias[i]), blk)?
@@ -1105,11 +1130,11 @@ test "promise in loop capturing non-copy loop local owns its closure" {
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	idx := hir.funcs.find_index(f => f.name == "run") or -1
+	idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(idx >= 0)?
 
 	var fn_takes = hir.funcs.map(f => f.param_names.map(_p => false))
-	for i in 0..hir.funcs.length() {
+	for i in 0..hir.funcs.length().to_int_wrapping() {
 		if hir.funcs[i].name.starts_with("promise") and not fn_takes[i].is_empty() {
 			fn_takes[i][0] = true
 		}
@@ -1133,10 +1158,10 @@ test "closure capturing a taken fn param is marked as owned_closures" {
 	"""))
 	expect_equal(hir.diags.length(), 0)?
 
-	wrap_idx := hir.funcs.find_index(f => f.name == "wrap") or -1
+	wrap_idx := (hir.funcs.find_index(f => f.name == "wrap") or 18446744073709551615).to_int_wrapping()
 	expect_true(wrap_idx >= 0)?
 
-	take_idx := hir.funcs.find_index(f => f.name == "take_cb") or -1
+	take_idx := (hir.funcs.find_index(f => f.name == "take_cb") or 18446744073709551615).to_int_wrapping()
 	expect_true(take_idx >= 0)?
 
 	var fn_takes = hir.funcs.map(f => f.param_names.map(_p => false))
@@ -1172,10 +1197,10 @@ test "loop-captured promise closure hoisted into arg block temp is owned" {
 	"""))
 	expect_equal(hir.diags.length(), 0)?
 
-	main_idx := hir.funcs.find_index(f => f.name == "main") or -1
+	main_idx := (hir.funcs.find_index(f => f.name == "main") or 18446744073709551615).to_int_wrapping()
 	expect_true(main_idx >= 0)?
 
-	spawn_idx := hir.funcs.find_index(f => f.name == "spawn") or -1
+	spawn_idx := (hir.funcs.find_index(f => f.name == "spawn") or 18446744073709551615).to_int_wrapping()
 	expect_true(spawn_idx >= 0)?
 
 	var fn_takes = hir.funcs.map(f => f.param_names.map(_p => false))
@@ -1225,7 +1250,7 @@ test "flow_context_new and build_with_context match build across multiple functi
 		expect_equal(shared.copies, direct.copies)?
 		expect_equal(shared.has_close, direct.has_close)?
 		expect_equal(shared.unhandled.length(), direct.unhandled.length())?
-		for bi in 0..direct.blocks.length() {
+		for bi in 0..direct.blocks.length().to_int_wrapping() {
 			expect_equal(
 				shared.blocks[bi].events.map(e => e.kind),
 				direct.blocks[bi].events.map(e => e.kind)
@@ -1306,7 +1331,7 @@ test "temporary list for-loop emits FE_TEMP on the iterable list" {
 			}
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -1349,7 +1374,7 @@ test "binding a hold interface call emits FE_TEMP on the boxed receiver" {
 			return s.length()
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -1376,7 +1401,7 @@ test "value-returned looking container marks owns_self while still aliasing its 
 
 		fn refs(hold names List[String]) List[Ref] {
 			var out = List[Ref]()
-			for i in 0..names.length() {
+			for i in 0..names.length().to_int_wrapping() {
 				out.append(Ref(names[i]))
 			}
 			return out
@@ -1388,7 +1413,7 @@ test "value-returned looking container marks owns_self while still aliasing its 
 			return rs[0].name.length()
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -1424,7 +1449,7 @@ test "borrowed-ok Result temporary and local track err_only drops while ? consum
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(
@@ -1462,7 +1487,7 @@ test "a fresh struct temporary is judged by its own close method, not by another
 	hir := checked(src)
 	expect_equal(hir.diags.length(), 0)?
 
-	idx := hir.funcs.find_index(f => f.name == "take_direct") or -1
+	idx := (hir.funcs.find_index(f => f.name == "take_direct") or 18446744073709551615).to_int_wrapping()
 	expect_true(idx >= 0)?
 
 	flow := build(
@@ -1479,14 +1504,16 @@ test "mutable compiler temporary in a read value block is not marked copy" {
 	""")
 	expect_equal(hir.diags.length(), 0)?
 
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	func := hir.funcs[run_idx]
 	flow := build(hir, func, cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE)
 	expect_equal(flow.unhandled.length(), 0)?
 
-	acc := func.local_names.find_index(n => n.starts_with("__la_")) or -1
+	acc := (
+		func.local_names.find_index(n => n.starts_with("__la_")) or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(acc >= 0)?
 	expect_equal(flow.copies[acc], false)?
 }
@@ -1503,7 +1530,7 @@ test "moving a loop item of a temporary list into a call copies it" {
 			}
 		}
 	""")
-	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	run_idx := (hir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_idx >= 0)?
 
 	flow := build(

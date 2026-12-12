@@ -652,7 +652,9 @@ test "nullable wrap of a field is a view and is not dropped at exit" {
 	expect_equal(own.diags.length(), 0)?
 	expect_equal(own.funcs[0].exit_drops.length(), 1)?
 
-	r_idx := hir.funcs[0].local_names.find_index(n => n == "r") or -1
+	r_idx := (
+		hir.funcs[0].local_names.find_index(n => n == "r") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(r_idx >= 0)?
 	expect_equal(own.funcs[0].exit_drops[0].local_id.to_int(), r_idx)?
 }
@@ -752,9 +754,15 @@ test "unwind_drops are emitted in reverse declaration order (LIFO)" {
 	waits := own.funcs[fi]
 	expect_equal(waits.unwind_drops.length(), 3)?
 
-	first_id := hir.funcs[fi].local_names.find_index(n => n == "first") or -1
-	second_id := hir.funcs[fi].local_names.find_index(n => n == "second") or -1
-	third_id := hir.funcs[fi].local_names.find_index(n => n == "third") or -1
+	first_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "first") or 18446744073709551615
+	).to_int_wrapping()
+	second_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "second") or 18446744073709551615
+	).to_int_wrapping()
+	third_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "third") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(first_id >= 0 and second_id > first_id and third_id > second_id)?
 	expect_equal(waits.unwind_drops[0].local_id.to_int(), third_id)?
 	expect_equal(waits.unwind_drops[1].local_id.to_int(), second_id)?
@@ -985,7 +993,9 @@ test "nullable wrap of a field allows reading the field afterward without copy e
 	expect_equal(own.diags.length(), 0)?
 	expect_equal(own.funcs[0].exit_drops.length(), 1)?
 
-	r_idx := hir.funcs[0].local_names.find_index(n => n == "r") or -1
+	r_idx := (
+		hir.funcs[0].local_names.find_index(n => n == "r") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(r_idx >= 0)?
 	expect_equal(own.funcs[0].exit_drops[0].local_id.to_int(), r_idx)?
 }
@@ -1006,8 +1016,12 @@ test "Map.get binding and Map.get or fallback are owned and dropped at exit" {
 	own := check_ownership(hir, [], [src])
 	expect_equal(own.diags.length(), 0)?
 
-	got_idx := hir.funcs[0].local_names.find_index(n => n == "got") or -1
-	a_idx := hir.funcs[0].local_names.find_index(n => n == "a") or -1
+	got_idx := (
+		hir.funcs[0].local_names.find_index(n => n == "got") or 18446744073709551615
+	).to_int_wrapping()
+	a_idx := (
+		hir.funcs[0].local_names.find_index(n => n == "a") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(got_idx >= 0 and a_idx >= 0)?
 	expect_true(own.funcs[0].exit_drops.any(d => d.local_id.to_int() == got_idx))?
 	expect_true(own.funcs[0].exit_drops.any(d => d.local_id.to_int() == a_idx))?
@@ -1052,9 +1066,15 @@ test "match on move param moves scrutinee without exit drop at return" {
 
 	fi := with_name(hir, "remap")
 	facts := own.funcs[fi]
-	r_id := hir.funcs[fi].local_names.find_index(n => n == "r") or -1
-	val_id := hir.funcs[fi].local_names.find_index(n => n == "value") or -1
-	cause_id := hir.funcs[fi].local_names.find_index(n => n == "cause") or -1
+	r_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "r") or 18446744073709551615
+	).to_int_wrapping()
+	val_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "value") or 18446744073709551615
+	).to_int_wrapping()
+	cause_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "cause") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(r_id >= 0 and val_id >= 0 and cause_id >= 0)?
 	expect_equal(facts.owner_locals[val_id], true)?
 	expect_equal(facts.owner_locals[cause_id], true)?
@@ -1093,11 +1113,21 @@ test "match on named local used after match keeps payload as view" {
 
 	fi := with_name(hir, "peek")
 	facts := own.funcs[fi]
-	r_id := hir.funcs[fi].local_names.find_index(n => n == "r") or -1
-	s_id := hir.funcs[fi].local_names.find_index(n => n == "s") or -1
-	e_id := hir.funcs[fi].local_names.find_index(n => n == "e") or -1
-	s2_id := hir.funcs[fi].local_names.find_index(n => n == "s2") or -1
-	e2_id := hir.funcs[fi].local_names.find_index(n => n == "e2") or -1
+	r_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "r") or 18446744073709551615
+	).to_int_wrapping()
+	s_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "s") or 18446744073709551615
+	).to_int_wrapping()
+	e_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "e") or 18446744073709551615
+	).to_int_wrapping()
+	s2_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "s2") or 18446744073709551615
+	).to_int_wrapping()
+	e2_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "e2") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(r_id >= 0 and s_id >= 0 and e_id >= 0 and s2_id >= 0 and e2_id >= 0)?
 	expect_equal(facts.owner_locals[s_id], false)?
 	expect_equal(facts.owner_locals[e_id], false)?
@@ -1135,9 +1165,16 @@ test "match with mixed taking and fallthrough arms flags scrutinee and drops arm
 
 	fi := with_name(hir, "mixed")
 	facts := own.funcs[fi]
-	r_id := hir.funcs[fi].local_names.find_index(n => n == "r") or -1
-	scrut_id := hir.funcs[fi].local_names.find_index(n => n == "__match_scrut") or -1
-	s_id := hir.funcs[fi].local_names.find_index(n => n == "s") or -1
+	r_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "r") or 18446744073709551615
+	).to_int_wrapping()
+	scrut_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "__match_scrut")
+		or 18446744073709551615
+	).to_int_wrapping()
+	s_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "s") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(r_id >= 0 and scrut_id >= 0 and s_id >= 0)?
 	expect_equal(facts.owner_locals[s_id], true)?
 	expect_equal(facts.needs_drop_flag[scrut_id], true)?
@@ -1483,7 +1520,9 @@ test "copy-capturing closure local still gets an exit drop to free its heap env"
 	expect_equal(own.diags.length(), 0)?
 
 	fi := with_name(hir, "count_below")
-	pred_id := hir.funcs[fi].local_names.find_index(n => n == "pred") or -1
+	pred_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "pred") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(pred_id >= 0)?
 	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == pred_id))?
 }
@@ -1496,7 +1535,7 @@ test "value-returned list of view records gets an exit drop to free its backing 
 
 		fn refs(hold names List[String]) List[Ref] {
 			var out = List[Ref]()
-			for i in 0..names.length() {
+			for i in 0..names.length().to_int_wrapping() {
 				out.append(Ref(names[i]))
 			}
 			return out
@@ -1515,7 +1554,9 @@ test "value-returned list of view records gets an exit drop to free its backing 
 	expect_equal(own.diags.length(), 0)?
 
 	fi := with_name(hir, "run")
-	rs_id := hir.funcs[fi].local_names.find_index(n => n == "rs") or -1
+	rs_id := (
+		hir.funcs[fi].local_names.find_index(n => n == "rs") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(rs_id >= 0)?
 	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == rs_id))?
 }
@@ -1533,7 +1574,10 @@ test "synthesized list to_string accumulator gets overwrite and exit drops" {
 	expect_equal(own.diags.length(), 0)?
 
 	fi := with_name(hir, "run")
-	acc := hir.funcs[fi].local_names.find_index(n => n.starts_with("__la_")) or -1
+	acc := (
+		hir.funcs[fi].local_names.find_index(n => n.starts_with("__la_"))
+		or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(acc >= 0)?
 	expect_true(own.funcs[fi].overwrite_drops.any(d => d.local_id.to_int() == acc))?
 	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == acc))?

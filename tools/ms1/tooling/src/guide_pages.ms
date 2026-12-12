@@ -69,13 +69,13 @@ fn trimmed(text &String) String {
 	bytes := text.view_bytes()
 	var from = 0
 	var to = bytes.length()
-	while from < to and is_blank_byte(bytes[from]) {
+	while from < to.to_int_wrapping() and is_blank_byte(bytes[from]) {
 		from += 1
 	}
-	while to > from and is_blank_byte(bytes[to - 1]) {
+	while to.to_int_wrapping() > from and is_blank_byte(bytes[to - 1]) {
 		to -= 1
 	}
-	return text.slice(from, to)
+	return text.slice(from.to_uint64_wrapping(), to)
 }
 
 // The first non-empty line of a doc, cut at a word boundary.
@@ -85,22 +85,22 @@ export fn first_line(doc &String, limit Int) String {
 		if line.is_empty() { continue }
 
 		chars := line.scalar_length()
-		if chars <= limit { return line }
+		if chars.to_int_wrapping() <= limit { return line }
 
 		head := scalar_prefix(line, limit - 1)
 		var cut = -1
 		headb := head.view_bytes()
 
-		for i in 0..headb.length() {
-			if headb[headb.length() - 1 - i] == 32 {
-				cut = headb.length() - 1 - i
+		for i in 0..headb.length().to_int_wrapping() {
+			if headb[(headb.length() - 1).to_int_wrapping() - i] == 32 {
+				cut = ((headb.length() - 1).to_int_wrapping() - i)
 				break
 			}
 		}
 
 		if cut < limit / 2 { cut = limit - 1 }
 
-		take := if cut < chars { cut } else { chars }
+		take := if cut < chars.to_int_wrapping() { cut } else { chars.to_int_wrapping() }
 		return scalar_prefix(line, take) + "…"
 	}
 
@@ -114,7 +114,9 @@ fn one_line(text &String, limit Int) String {
 		joined = joined.slice(0, joined.length() - 1)
 	}
 	joined = trimmed(joined)
-	if joined.scalar_length() > limit { return scalar_prefix(joined, limit - 1) + "…" }
+	if joined.scalar_length().to_int_wrapping() > limit {
+		return scalar_prefix(joined, limit - 1) + "…"
+	}
 
 	return joined
 }
@@ -122,25 +124,25 @@ fn one_line(text &String, limit Int) String {
 // Limits a full doc to `limit` bytes without cutting a character.
 fn cap_doc(doc &String, limit Int) String {
 	text := trimmed(doc)
-	if text.length() <= limit { return text }
+	if text.length().to_int_wrapping() <= limit { return text }
 
 	var chars = text.scalar_length()
 	var bytes = text.length()
 
-	while bytes > limit {
+	while bytes.to_int_wrapping() > limit {
 		chars = if chars > 20 { chars - 20 } else { 0 }
-		bytes = scalar_prefix(text, chars).length()
+		bytes = scalar_prefix(text, chars.to_int_wrapping()).length()
 	}
 
-	return scalar_prefix(text, chars) + "…"
+	return scalar_prefix(text, chars.to_int_wrapping()) + "…"
 }
 
 // The text with lines beyond `limit` replaced by `...`.
 fn clip_lines(text &String, limit Int) String {
 	lines := text.split("\n")
-	if lines.length() <= limit { return text.clone() }
+	if lines.length().to_int_wrapping() <= limit { return text.clone() }
 
-	return lines.take(limit).join("\n") + "\n..."
+	return lines.take(limit.to_uint64_wrapping()).join("\n") + "\n..."
 }
 
 fn trim_newlines_end(text &String) String {
@@ -155,22 +157,31 @@ fn trim_newlines_end(text &String) String {
 // Keeps the head and tail of long text, where errors and summaries usually sit.
 fn clip_text(s &String, limit Int) String {
 	bytes := s.view_bytes()
-	if bytes.length() <= limit { return s.clone() }
+	if bytes.length().to_int_wrapping() <= limit { return s.clone() }
 
 	room := if limit > 48 { limit - 48 } else { 0 }
 	head := room * 2 / 3
 	tail := room / 3
-	omitted := bytes.length() - head - tail
-	first := lossy_utf8(bytes.slice(0, head).get())
-	last := lossy_utf8(bytes.slice(bytes.length() - tail, bytes.length()).get())
+	omitted := bytes.length().to_int_wrapping() - head - tail
+	first := lossy_utf8(bytes.slice(0, head.to_uint64_wrapping()).get())
+	last := lossy_utf8(
+		bytes.slice(
+			(bytes.length().to_int_wrapping() - tail).to_uint64_wrapping(),
+			bytes.length()
+		).get()
+	)
 	return f"{first}\n[... {omitted} bytes omitted ...]\n{last}"
 }
 
 // ---- the index and pages ----
 
 fn pad_to(text &String, width Int) String {
-	pad := width - text.scalar_length()
-	return if pad > 0 { text + " ".repeat(pad) } else { text.clone() }
+	pad := width - text.scalar_length().to_int_wrapping()
+	return if pad > 0 {
+		text + " ".repeat(pad.to_uint64_wrapping())
+	} else {
+		text.clone()
+	}
 }
 
 fn index_lines(modules &List[ApiModule], width Int) String {
@@ -181,7 +192,12 @@ fn index_lines(modules &List[ApiModule], width Int) String {
 		var shown = 0
 
 		for d in m.decls {
-			if line.length() + 2 + d.name.length() > width and shown > 0 { break }
+			if (
+				(line.length() + 2 + d.name.length()).to_int_wrapping() > width
+				and shown > 0
+			) {
+				break
+			}
 
 			line += " " + d.name + ","
 			shown += 1
@@ -191,7 +207,7 @@ fn index_lines(modules &List[ApiModule], width Int) String {
 			line = line.slice(0, line.length() - 1)
 		}
 
-		rest := m.decls.length() - shown
+		rest := m.decls.length().to_int_wrapping() - shown
 		if rest > 0 { line += f" +{rest}" }
 		out += line + "\n"
 	}
@@ -206,7 +222,10 @@ export fn guide_index(modules &List[ApiModule]) String {
 
 	while true {
 		body := index_lines(modules, width)
-		if header.length() + body.length() <= INDEX_BUDGET or width <= 24 {
+		if (
+			(header.length() + body.length()).to_int_wrapping() <= INDEX_BUDGET
+			or width <= 24
+		) {
 			return header + body
 		}
 
@@ -222,11 +241,11 @@ fn import_line(m &ApiModule) String {
 fn module_page(m &ApiModule) String {
 	var out = f"{m.path}: {import_line(m)}\n"
 
-	for i in 0..m.decls.length() {
+	for i in 0..m.decls.length().to_int_wrapping() {
 		d := m.decls[i]
 
 		if i == MODULE_LINES {
-			out += f"... {m.decls.length() - MODULE_LINES} more; narrow with `ms search <words>`\n"
+			out += f"... {m.decls.length().to_int_wrapping() - MODULE_LINES} more; narrow with `ms search <words>`\n"
 			break
 		}
 
@@ -264,11 +283,11 @@ fn declaration_page(m &ApiModule, d &ApiDecl) String {
 
 	out += f"members ({d.members.length()}):\n"
 
-	for i in 0..d.members.length() {
+	for i in 0..d.members.length().to_int_wrapping() {
 		line := f"  {one_line(d.members[i].signature, LINE_WIDTH)}\n"
 
-		if out.length() + line.length() > PAGE_BUDGET - 160 {
-			out += f"  ... {d.members.length() - i} more; use `ms search {short_name(m.path)}.{bare(d.name)}.<member>`\n"
+		if (out.length() + line.length()).to_int_wrapping() > PAGE_BUDGET - 160 {
+			out += f"  ... {d.members.length().to_int_wrapping() - i} more; use `ms search {short_name(m.path)}.{bare(d.name)}.<member>`\n"
 			break
 		}
 
@@ -332,9 +351,9 @@ fn split_path(raw &String) List[String] {
 	count := path.length()
 	bytes := path.view_bytes()
 
-	while i <= count {
-		if i == count or (bytes[i] == 46 and parts.length() < 2) {
-			parts.append(path.slice(from, i))
+	while i <= count.to_int_wrapping() {
+		if i == count.to_int_wrapping() or (bytes[i] == 46 and parts.length() < 2) {
+			parts.append(path.slice(from.to_uint64_wrapping(), i.to_uint64_wrapping()))
 			from = i + 1
 		}
 
@@ -345,7 +364,7 @@ fn split_path(raw &String) List[String] {
 }
 
 fn find_module(modules &List[ApiModule], name &String) Int {
-	for i in 0..modules.length() {
+	for i in 0..modules.length().to_int_wrapping() {
 		if short_name(modules[i].path) == name or package_name(modules[i].path) == name {
 			return i
 		}
@@ -375,7 +394,7 @@ export fn guide_page(modules &List[ApiModule], path &String) GuidePage {
 
 	var found = -1
 
-	for i in 0..module.decls.length() {
+	for i in 0..module.decls.length().to_int_wrapping() {
 		if bare(module.decls[i].name) == parts[1] {
 			found = i
 			break

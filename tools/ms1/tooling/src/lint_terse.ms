@@ -70,7 +70,7 @@ fn reads_of(scan &Scan, id UInt32, name &String) Int {
 	if scan.ast.tag(id) == NK_FSTR_LIT {
 		total += interpolation_words(scan.ast.strings.get(scan.ast.lhs(id)).clone()).filter(
 			w => (w == name)
-		).length()
+		).length().to_int_wrapping()
 	}
 	for child in children(scan.ast, id) {
 		total += reads_of(scan, child, name)
@@ -116,10 +116,10 @@ fn iter_of(
 
 // How often `pattern` occurs in `text`, without overlaps.
 fn count_in(text, pattern &String) Int {
-	return text.split(pattern).length() - 1
+	return (text.split(pattern).length() - 1).to_int_wrapping()
 }
 
-// `for i in 0..xs.length() { ... }` that only reads `xs[i]` is `for x in xs { ... }`.
+// `for i in 0..xs.length().to_int_wrapping() { ... }` that only reads `xs[i]` is `for x in xs { ... }`.
 fn index_loop(scan &Scan, stmt UInt32, var findings &List[LintFinding]) Void {
 	ast := scan.ast
 	if ast.tag(stmt) != NK_FOR { return }
@@ -141,7 +141,10 @@ fn index_loop(scan &Scan, stmt UInt32, var findings &List[LintFinding]) Void {
 	region_start := start_of(scan, stmt).to_int()
 	region_end := ast.span(stmt).end.to_int()
 	region := (
-		scan.source.view_bytes().view(region_start, region_end).decode_utf8() or ""
+		scan.source.view_bytes().view(
+			region_start.to_uint64_wrapping(), region_end.to_uint64_wrapping()
+		).decode_utf8()
+		or ""
 	)
 	indexed := count_in(region, f"{array}[{name}]")
 
@@ -198,7 +201,8 @@ fn adds_in_place(scan &Scan, stmt UInt32, name &String) Bool {
 	start := start_of(scan, stmt).to_int()
 	rest := (
 		scan.source.view_bytes().view(
-			start, scan.ast.span(stmt).end.to_int()
+			start.to_uint64_wrapping(),
+			scan.ast.span(stmt).end.to_int().to_uint64_wrapping()
 		).decode_utf8()
 		or ""
 	)
@@ -213,7 +217,7 @@ fn adds_in_place(scan &Scan, stmt UInt32, name &String) Bool {
 fn accumulate_loop(
 	scan &Scan, body &List[UInt32], at Int, var findings &List[LintFinding]
 ) Void {
-	if at + 1 >= body.length() { return }
+	if at + 1 >= body.length().to_int_wrapping() { return }
 
 	ast := scan.ast
 	first := mutable_bound(scan, body[at])
@@ -266,7 +270,7 @@ fn accumulate_loop(
 fn temp_return(
 	scan &Scan, body &List[UInt32], at Int, var findings &List[LintFinding]
 ) Void {
-	if at + 1 >= body.length() { return }
+	if at + 1 >= body.length().to_int_wrapping() { return }
 
 	ast := scan.ast
 	first := body[at]
@@ -324,7 +328,7 @@ fn is_simple_literal(scan &Scan, id UInt32) Bool {
 fn default_then_reassign(
 	scan &Scan, body &List[UInt32], at Int, var findings &List[LintFinding]
 ) Void {
-	if at + 1 >= body.length() { return }
+	if at + 1 >= body.length().to_int_wrapping() { return }
 
 	ast := scan.ast
 	first := body[at]
@@ -349,7 +353,9 @@ fn default_then_reassign(
 		return
 	}
 
-	later := (at + 2..body.length()).map(i => writes_to(scan, body[i], name)).sum()
+	later := (at + 2..body.length().to_int_wrapping()).map(
+		i => writes_to(scan, body[i], name)
+	).sum()
 	reads := reads_of(scan, cond, name) + reads_of(scan, replacement, name)
 	if later > 0 or reads > 0 { return }
 
@@ -357,12 +363,12 @@ fn default_then_reassign(
 	bytes := scan.source.view_bytes()
 	var to = last_end(scan, replacement).to_int()
 	while (
-		to < bytes.length()
+		to < bytes.length().to_int_wrapping()
 		and (bytes[to] == 32 or bytes[to] == 9 or bytes[to] == 10 or bytes[to] == 13)
 	) {
 		to += 1
 	}
-	if to >= bytes.length() or bytes[to] != 125 { return }
+	if to >= bytes.length().to_int_wrapping() or bytes[to] != 125 { return }
 
 	to += 1
 
@@ -420,9 +426,12 @@ fn trailing_return(scan &Scan, decl UInt32, var findings &List[LintFinding]) Voi
 		from -= 1
 	}
 
-	if to + 1 < bytes.length() and bytes[to] == 13 and bytes[to + 1] == 10 {
+	if (
+		to + 1 < bytes.length().to_int_wrapping() and bytes[to] == 13
+		and bytes[to + 1] == 10
+	) {
 		to += 2
-	} else if to < bytes.length() and bytes[to] == 10 {
+	} else if to < bytes.length().to_int_wrapping() and bytes[to] == 10 {
 		to += 1
 	}
 
@@ -443,7 +452,7 @@ fn lint_blocks(scan &Scan, id UInt32, var findings &List[LintFinding]) Void {
 	if scan.ast.tag(id) == NK_BLOCK {
 		body := stmts_of(scan, id)
 
-		for at in 0..body.length() {
+		for at in 0..body.length().to_int_wrapping() {
 			accumulate_loop(scan, body, at, findings)
 			temp_return(scan, body, at, findings)
 			default_then_reassign(scan, body, at, findings)

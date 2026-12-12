@@ -76,7 +76,8 @@ fn note_symbol(
 	if length == 0 { return }
 
 	sym := data.view(
-		base + strings + name, base + strings + name + length
+		(base + strings + name).to_uint64_wrapping(),
+		(base + strings + name + length).to_uint64_wrapping()
 	).decode_utf8()
 	if sym == null { return }
 
@@ -148,10 +149,12 @@ fn parse_decimal(data &Bytes, start, count Int) Int {
 
 fn starts_with_bytes_at(data &Bytes, at Int, prefix &Bytes) Bool {
 	plen := prefix.length()
-	if not within(data.length(), at, plen) { return false }
+	if not within(data.length().to_int_wrapping(), at, plen.to_int_wrapping()) {
+		return false
+	}
 
 	for i in 0..plen {
-		if data[at + i] != prefix[i] { return false }
+		if data[at + i.to_int_wrapping()] != prefix[i] { return false }
 	}
 	return true
 }
@@ -162,7 +165,7 @@ export fn collect_macho_symbols(data &Bytes, var out &MachoSymbols) Void {
 	magic := "!<arch>\n".to_bytes()
 
 	if not data.starts_with(magic) {
-		read_macho_object(data, 0, data.length(), out)
+		read_macho_object(data, 0, data.length().to_int_wrapping(), out)
 		return
 	}
 
@@ -170,19 +173,19 @@ export fn collect_macho_symbols(data &Bytes, var out &MachoSymbols) Void {
 	total := data.length()
 	var at = magic.length()
 
-	while within(total, at, 60) {
-		size := parse_decimal(data, at + 48, 10)
+	while within(total.to_int_wrapping(), at.to_int_wrapping(), 60) {
+		size := parse_decimal(data, (at + 48).to_int_wrapping(), 10)
 		body := at + 60
-		if not within(total, body, size) { return }
+		if not within(total.to_int_wrapping(), body.to_int_wrapping(), size) { return }
 
-		skip := if starts_with_bytes_at(data, at, bsd_long) {
-			parse_decimal(data, at + 3, 13)
+		skip := if starts_with_bytes_at(data, at.to_int_wrapping(), bsd_long) {
+			parse_decimal(data, (at + 3).to_int_wrapping(), 13)
 		} else {
 			0
 		}
 		if skip <= size {
-			read_macho_object(data, body + skip, size - skip, out)
+			read_macho_object(data, body.to_int_wrapping() + skip, size - skip, out)
 		}
-		at = body + size + (size % 2)
+		at = (body.to_int_wrapping() + size + (size % 2)).to_uint64_wrapping()
 	}
 }

@@ -75,7 +75,7 @@ export fn type_text(file &GuideFile, node UInt32, recv &Receiver) String {
 		var params = List[String]()
 
 		for i in 0..count {
-			mode := if fex + 1 + count + i < ast.extra.length() {
+			mode := if fex + 1 + count + i < ast.extra.length().to_int_wrapping() {
 				ast.extra[fex + 1 + count + i]
 			} else {
 				0
@@ -170,13 +170,13 @@ fn trimmed(text &String) String {
 	var from = 0
 	var to = text.length()
 	bytes := text.view_bytes()
-	while from < to and is_blank(bytes[from]) {
+	while from < to.to_int_wrapping() and is_blank(bytes[from]) {
 		from += 1
 	}
-	while to > from and is_blank(bytes[to - 1]) {
+	while to.to_int_wrapping() > from and is_blank(bytes[to - 1]) {
 		to -= 1
 	}
-	return text.slice(from, to)
+	return text.slice(from.to_uint64_wrapping(), to)
 }
 
 fn is_blank(b UInt8) Bool => b == 32 or b == 9 or b == 10 or b == 13
@@ -190,35 +190,41 @@ export fn default_text(file &GuideFile, name_start, default_node UInt32) String 
 
 	count := file.kinds.length()
 	var first = 0
-	while first < count and file.starts[first] < name_start {
+	while first < count.to_int_wrapping() and file.starts[first] < name_start {
 		first += 1
 	}
 
 	var i = first
 
-	while i < count {
+	while i < count.to_int_wrapping() {
 		if file.kinds[i] != TK_EQ {
 			i += 1
 			continue
 		}
 
-		if i + 1 >= count { break }
+		if i + 1 >= count.to_int_wrapping() { break }
 
 		begin := file.starts[i + 1].to_int()
 		var depth = 0
 
-		for j in (i + 1)..count {
+		for j in (i + 1)..count.to_int_wrapping() {
 			kind := file.kinds[j]
 			at := file.starts[j].to_int()
 
 			if kind == TK_LPAREN or kind == TK_LBRACKET or kind == TK_LBRACE {
 				depth += 1
 			} else if kind == TK_RPAREN or kind == TK_RBRACKET or kind == TK_RBRACE {
-				if depth == 0 { return trimmed(file.source.slice(begin, at)) }
+				if depth == 0 {
+					return trimmed(file.source.slice(
+						begin.to_uint64_wrapping(), at.to_uint64_wrapping()
+					))
+				}
 
 				depth -= 1
 			} else if (kind == TK_COMMA or kind == TK_NEWLINE) and depth == 0 {
-				return trimmed(file.source.slice(begin, at))
+				return trimmed(file.source.slice(
+					begin.to_uint64_wrapping(), at.to_uint64_wrapping()
+				))
 			}
 		}
 

@@ -94,14 +94,14 @@ export fn type_meta(hir &HirModule) TypeMeta {
 	var promises = Set[UInt32]()
 	var unflushed = unflushed_methods(hir)
 
-	for sid in 0..hir.structs.length() {
+	for sid in 0..hir.structs.length().to_int_wrapping() {
 		ty := TY_STRUCT_BASE + (sid.to_uint32() or 0)
 		shown := type_show(hir, ty)
 		type_names.add(shown.clone())
 		if shown.starts_with("Promise[") { promises.add(ty) }
 	}
 
-	for eid in 0..hir.enums.length() {
+	for eid in 0..hir.enums.length().to_int_wrapping() {
 		def := hir.enums[eid]
 		name := type_show(hir, TY_ENUM_BASE + (eid.to_uint32() or 0))
 		type_names.add(name.clone())

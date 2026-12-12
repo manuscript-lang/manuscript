@@ -39,11 +39,13 @@ export fn attach_ownership(
 
 	for func in hir.funcs {
 		file := func.span.file.to_int()
-		if file >= paths.length() or paths[file].is_empty() { continue }
+		if file >= paths.length().to_int_wrapping() or paths[file].is_empty() {
+			continue
+		}
 
 		var at = -1
 
-		for i in 0..model.facts.length() {
+		for i in 0..model.facts.length().to_int_wrapping() {
 			f := model.facts[i]
 			if (
 				f.file == paths[file] and f.from == func.span.start.to_int()
@@ -58,18 +60,22 @@ export fn attach_ownership(
 		// A method's first checker parameter is its receiver.
 		skip := if model.facts[at].kind == "method" { 1 } else { 0 }
 
-		for i in 0..model.facts[at].slots.length() {
+		for i in 0..model.facts[at].slots.length().to_int_wrapping() {
 			param := i + skip
-			if param >= func.param_types.length() { continue }
+			if param >= func.param_types.length().to_int_wrapping() { continue }
 
 			var seen = List[UInt32]()
 			model.facts[at].slots[i].mode = if copies(
 				hir, func.param_types[param], seen
 			) {
 				"copy"
-			} else if param < func.param_modes.length() and func.param_modes[param] == 1 {
+			} else if param < func.param_modes.length().to_int_wrapping() and func.param_modes[
+				param
+			] == 1 {
 				"move"
-			} else if param < func.param_modes.length() and func.param_modes[param] == 2 {
+			} else if param < func.param_modes.length().to_int_wrapping() and func.param_modes[
+				param
+			] == 2 {
 				"hold"
 			} else {
 				"borrow"

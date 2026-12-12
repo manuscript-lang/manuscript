@@ -8,11 +8,15 @@ import (
 ANY_INDENT Int := -1
 
 fn strip_cr(line &String) String {
-	if line.ends_with("\r") { return fmt_slice(line, 0, line.length() - 1) }
+	if line.ends_with("\r") {
+		return fmt_slice(line, 0, (line.length() - 1).to_int_wrapping())
+	}
 	return line.clone()
 }
 
-fn drop_prefix(text &String, n Int) String => fmt_slice(text, n, text.length())
+fn drop_prefix(
+	text &String, n Int
+) String => fmt_slice(text, n, text.length().to_int_wrapping())
 
 // The text of a block comment given as whole lines (top to bottom): markers removed,
 // the common indentation of the interior lines removed, and the blank lines next to the
@@ -23,14 +27,14 @@ fn block_text(lines &List[String]) String {
 	first := if first0.starts_with("/*") { drop_prefix(first0, 2) } else { "" }
 	last0 := strip_cr(lines[count - 1].trim_end())
 	last := if last0.ends_with("*/") {
-		fmt_slice(last0, 0, last0.length() - 2)
+		fmt_slice(last0, 0, (last0.length() - 2).to_int_wrapping())
 	} else {
 		last0.clone()
 	}
 
 	if count == 1 {
 		one := if first.ends_with("*/") {
-			fmt_slice(first, 0, first.length() - 2)
+			fmt_slice(first, 0, (first.length() - 2).to_int_wrapping())
 		} else {
 			first.clone()
 		}
@@ -46,21 +50,23 @@ fn block_text(lines &List[String]) String {
 
 	var common = -1
 
-	for i in 1..rows.length() {
+	for i in 1..rows.length().to_int_wrapping() {
 		if rows[i].trim().is_empty() { continue }
 
 		lead := rows[i].to_bytes().length() - rows[i].trim_start().to_bytes().length()
-		if common < 0 or lead < common { common = lead }
+		if common < 0 or lead.to_int_wrapping() < common {
+			common = lead.to_int_wrapping()
+		}
 	}
 
 	if common < 0 { common = 0 }
 
 	var cut = List[String]()
 
-	for i in 0..rows.length() {
+	for i in 0..rows.length().to_int_wrapping() {
 		if i == 0 {
 			cut.append(rows[i].trim_start().clone())
-		} else if common <= rows[i].to_bytes().length() {
+		} else if common <= rows[i].to_bytes().length().to_int_wrapping() {
 			cut.append(drop_prefix(rows[i], common))
 		} else {
 			cut.append("")
@@ -69,13 +75,13 @@ fn block_text(lines &List[String]) String {
 
 	var from = 0
 	var to = cut.length()
-	while from < to and cut[from].trim().is_empty() {
+	while from < to.to_int_wrapping() and cut[from].trim().is_empty() {
 		from += 1
 	}
-	while to > from and cut[to - 1].trim().is_empty() {
+	while to.to_int_wrapping() > from and cut[to - 1].trim().is_empty() {
 		to -= 1
 	}
-	return (from..to).map(i => cut[i].clone()).join("\n")
+	return (from..to.to_int_wrapping()).map(i => cut[i].clone()).join("\n")
 }
 
 // The comment block directly above line `line` (0-based) of `lines`; a nonnegative
@@ -127,7 +133,7 @@ fn quoted_end(line &String, start Int) Int {
 	if bs[i] == 102 { i += 1 }
 	i += 1
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		if bs[i] == 92 {
 			i += 2
 			continue
@@ -151,7 +157,7 @@ fn trailing_comment(line_text &String) String {
 	bs := line.view_bytes()
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		if bs[i] == 34 {
 			formatted := (
 				i > 0 and bs[i - 1] == 102 and (i == 1 or not is_word_byte(bs[i - 2]))
@@ -163,7 +169,7 @@ fn trailing_comment(line_text &String) String {
 			continue
 		}
 
-		if bs[i] == 47 and i + 1 < bs.length() and bs[i + 1] == 47 {
+		if bs[i] == 47 and i + 1 < bs.length().to_int_wrapping() and bs[i + 1] == 47 {
 			if fmt_slice(line, 0, i).trim().is_empty() { return "" }
 
 			var rest = drop_prefix(line, i + 2)

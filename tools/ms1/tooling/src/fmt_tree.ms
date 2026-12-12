@@ -38,17 +38,19 @@ export fn lay_layout_tokens(lines &List[String], tokens &List[FmtTok]) List[FmtT
 	var last = List[Int]()
 	var z = 0
 
-	while z < nlines + 2 {
+	while z < (nlines + 2).to_int_wrapping() {
 		last.append(0)
 		z += 1
 	}
 
 	var i = 0
 
-	while i < tokens.length() {
+	while i < tokens.length().to_int_wrapping() {
 		t := tokens[i]
-		if not is_layout_token(t.kind) and t.line.to_int() <= nlines {
-			last[t.line.to_int()] = t.col.to_int() - 1 + (t.hi.to_int() - t.lo.to_int())
+		if not is_layout_token(t.kind) and t.line.to_int() <= nlines.to_int_wrapping() {
+			last[t.line.to_int().to_uint64_wrapping()] = (
+				t.col.to_int() - 1 + (t.hi.to_int() - t.lo.to_int())
+			)
 		}
 		i += 1
 	}
@@ -57,27 +59,27 @@ export fn lay_layout_tokens(lines &List[String], tokens &List[FmtTok]) List[FmtT
 	var offset = 0
 	var row = 0
 
-	while row < nlines {
+	while row < nlines.to_int_wrapping() {
 		line := lines[row]
 		llen := line.length()
 		tail := last[row + 1]
 
-		if tail <= llen {
-			rest := fmt_slice(line, tail, llen)
+		if tail <= llen.to_int_wrapping() {
+			rest := fmt_slice(line, tail, llen.to_int_wrapping())
 			at := rest.index_of("//")
 
 			if at != null {
-				col := tail + at
-				ctext := fmt_trim_end_ws(fmt_slice(line, col, llen))
+				col := tail + at.to_int_wrapping()
+				ctext := fmt_trim_end_ws(fmt_slice(line, col, llen.to_int_wrapping()))
 				lo := (offset + col).to_uint32() or 0
-				hi := (offset + col + ctext.length()).to_uint32() or 0
+				hi := (offset + col + ctext.length().to_int_wrapping()).to_uint32() or 0
 				ln := (row + 1).to_uint32() or 1
 				cc := (col + 1).to_uint32() or 1
 				comments.append(FmtTok(FTK_COMMENT, lo, hi, ln, cc, ln, cc))
 			}
 		}
 
-		offset += llen + 1
+		offset += (llen + 1).to_int_wrapping()
 		row += 1
 	}
 
@@ -85,8 +87,11 @@ export fn lay_layout_tokens(lines &List[String], tokens &List[FmtTok]) List[FmtT
 	var next = 0
 	var ti = 0
 
-	while ti < tokens.length() {
-		while next < comments.length() and comments[next].lo <= tokens[ti].lo {
+	while ti < tokens.length().to_int_wrapping() {
+		while (
+			next < comments.length().to_int_wrapping()
+			and comments[next].lo <= tokens[ti].lo
+		) {
 			result.append(comments[next].clone())
 			next += 1
 		}
@@ -105,7 +110,7 @@ export fn lay_sequence_tree(
 	var nodes = List[LayNode]()
 	ntok := tokens.length()
 
-	while at[0] < ntok and tokens[at[0]].kind != close_kind {
+	while at[0] < ntok.to_int_wrapping() and tokens[at[0]].kind != close_kind {
 		tok := tokens[at[0]]
 		at[0] += 1
 
@@ -115,7 +120,7 @@ export fn lay_sequence_tree(
 			code.append(tok.clone())
 
 			nc := code.length()
-			space = nc > 1 and fmt_token_space(code, nc - 1)
+			space = nc > 1 and fmt_token_space(code, (nc - 1).to_int_wrapping())
 		}
 
 		var end_kind UInt8? = null
@@ -144,7 +149,7 @@ export fn lay_sequence_tree(
 			children := lay_sequence_tree(l, tokens, at, code, end_kind)
 			var close_tok = tok.clone()
 
-			if at[0] < ntok {
+			if at[0] < ntok.to_int_wrapping() {
 				close_tok = tokens[at[0]].clone()
 				code.append(close_tok.clone())
 				at[0] += 1
@@ -153,7 +158,7 @@ export fn lay_sequence_tree(
 			var force = false
 			var ci = 0
 
-			while ci < children.length() {
+			while ci < children.length().to_int_wrapping() {
 				if children[ci].tok.kind == TK_NEWLINE {
 					force = true
 				}
@@ -161,13 +166,13 @@ export fn lay_sequence_tree(
 			}
 
 			gid := l.groups.length()
-			l.by_open[tok.lo.to_int()] = gid
+			l.by_open[tok.lo.to_int()] = gid.to_int_wrapping()
 
 			var fi = 0
 
-			while fi < children.length() {
+			while fi < children.length().to_int_wrapping() {
 				if not lay_is_trivia(children[fi]) {
-					l.by_item[children[fi].tok.lo.to_int()] = gid
+					l.by_item[children[fi].tok.lo.to_int()] = gid.to_int_wrapping()
 					break
 				}
 
@@ -177,7 +182,7 @@ export fn lay_sequence_tree(
 			l.groups.append(LayGroup(
 				tok.clone(), close_tok, children, force, false, items, items, false
 			))
-			grp = gid
+			grp = gid.to_int_wrapping()
 		}
 
 		nodes.append(LayNode(tok.clone(), space, grp))
@@ -193,7 +198,7 @@ fn mark_param_group(var l &Layout, open_offset Int) Void {
 	}
 
 	g := l.groups[gid]
-	l.groups[gid] = LayGroup(
+	l.groups[gid.to_uint64_wrapping()] = LayGroup(
 		g.open.clone(), g.close.clone(), g.nodes.clone(), g.force, true, true, g.callee,
 		g.is_list
 	)
@@ -205,14 +210,14 @@ export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void 
 	var ti = 0
 	ntok := tokens.length()
 
-	while ti < ntok {
+	while ti < ntok.to_int_wrapping() {
 		k := tokens[ti].kind
 
 		if k == TK_FN {
 			var depth = 0
 			var j = ti + 1
 
-			while j < ntok {
+			while j < ntok.to_int_wrapping() {
 				jk := tokens[j].kind
 
 				if jk == TK_LBRACKET {
@@ -234,17 +239,17 @@ export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void 
 			// Scan enum body for CaseName(...)
 			var j = ti + 1
 			while (
-				j < ntok and tokens[j].kind != FTK_BLOCK_OPEN
+				j < ntok.to_int_wrapping() and tokens[j].kind != FTK_BLOCK_OPEN
 				and tokens[j].kind != TK_NEWLINE
 			) {
 				j += 1
 			}
 
-			if j < ntok and tokens[j].kind == FTK_BLOCK_OPEN {
+			if j < ntok.to_int_wrapping() and tokens[j].kind == FTK_BLOCK_OPEN {
 				var bdepth = 1
 				j += 1
 
-				while j < ntok and bdepth > 0 {
+				while j < ntok.to_int_wrapping() and bdepth > 0 {
 					jk := tokens[j].kind
 
 					if jk == FTK_BLOCK_OPEN {
@@ -272,7 +277,7 @@ export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void 
 	n := ast.tags.length()
 	var i = 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		id := i.to_uint32() or 0
 		tag := ast.tag(id)
 
@@ -300,7 +305,7 @@ export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void 
 					}
 
 					g := l.groups[gid]
-					l.groups[gid] = LayGroup(
+					l.groups[gid.to_uint64_wrapping()] = LayGroup(
 						g.open.clone(), g.close.clone(), g.nodes.clone(), force,
 						g.parameters, true, g.callee, g.is_list
 					)
@@ -311,7 +316,7 @@ export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void 
 
 			if gid != null {
 				g := l.groups[gid]
-				l.groups[gid] = LayGroup(
+				l.groups[gid.to_uint64_wrapping()] = LayGroup(
 					g.open.clone(), g.close.clone(), g.nodes.clone(), g.force,
 					g.parameters, g.items, g.callee, true
 				)
@@ -324,7 +329,7 @@ export fn mark_layout_flags(var l &Layout, ast &Ast, tokens &List[FmtTok]) Void 
 
 			if gid != null {
 				g := l.groups[gid]
-				l.groups[gid] = LayGroup(
+				l.groups[gid.to_uint64_wrapping()] = LayGroup(
 					g.open.clone(), g.close.clone(), g.nodes.clone(), g.force, true,
 					true, g.callee, g.is_list
 				)

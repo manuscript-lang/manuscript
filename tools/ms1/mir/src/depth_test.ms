@@ -112,7 +112,9 @@ test "a function with a large frame is checked, and a very large one splits into
 // A tower of `levels` records: the bottom holds `width` ints and each higher one holds
 // two of the one below.
 fn tower(levels, width Int) MirModule {
-	var structs = [MirStruct(name: "L0", field_types: [MIR_TY_INT].repeated(width))]
+	var structs = [MirStruct(
+		name: "L0", field_types: [MIR_TY_INT].repeated(width.to_uint64_wrapping())
+	)]
 
 	for level in 1..levels {
 		below := MIR_TY_STRUCT_BASE + ((level - 1).to_uint32() or 0)

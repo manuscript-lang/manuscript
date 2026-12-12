@@ -50,7 +50,7 @@ export fn member_names(cx &Checker, ty UInt32) List[String] {
 	if is_struct_ty(ty) {
 		idx := struct_idx(ty)
 
-		if idx >= 0 and idx < cx.hir.structs.length() {
+		if idx >= 0 and idx < cx.hir.structs.length().to_int_wrapping() {
 			st := cx.hir.structs[idx]
 			names.extend(st.field_names.clone())
 			names.extend(declared_on(cx, st.name))
@@ -82,7 +82,7 @@ export fn member_names(cx &Checker, ty UInt32) List[String] {
 		}
 	} else if is_enum_ty(ty) {
 		idx := enum_idx(ty)
-		if idx >= 0 and idx < cx.hir.enums.length() {
+		if idx >= 0 and idx < cx.hir.enums.length().to_int_wrapping() {
 			names.extend(declared_on(cx, cx.hir.enums[idx].name))
 		}
 	} else if is_int_type(ty) or is_float_type(ty) or ty == TY_STRING {
@@ -125,7 +125,7 @@ fn available_members(names &List[String], member &String) String {
 	same := names.filter(n => n.starts_with(first))
 	if same.is_empty() { return all }
 
-	return f"; available starting with '{first}': {suggest_list(same, same.length() + 1)}; {total} members in total"
+	return f"; available starting with '{first}': {suggest_list(same, (same.length() + 1).to_int_wrapping())}; {total} members in total"
 }
 
 // The hint for an optional or result whose payload has the member: unwrap it first.
@@ -237,8 +237,8 @@ fn synonyms_of(member &String) List[String] {
 fn snake_case(name &String) String {
 	var out = ""
 
-	for i in 0..name.length() {
-		c := name.slice(i, i + 1)
+	for i in 0..name.length().to_int_wrapping() {
+		c := name.slice(i.to_uint64_wrapping(), (i + 1).to_uint64_wrapping())
 		lower := c.lower()
 		out = if c == lower { f"{out}{c}" } else { f"{out}_{lower}" }
 	}
@@ -279,7 +279,7 @@ fn habit_after_payload(
 		return "; a List has no `get`, write xs[i] (negative indexes count from the end and an index out of range faults), or xs.get_or(i, default) for a fallback"
 	}
 	if is_map_ty(ty) and member == "set" {
-		return f"; write m[key] = value or m.add(key, value) to insert or replace a Map entry; available: {suggest_list(names, names.length())}"
+		return f"; write m[key] = value or m.add(key, value) to insert or replace a Map entry; available: {suggest_list(names, names.length().to_int_wrapping())}"
 	}
 
 	return synonym_hint(member, names)
@@ -304,7 +304,7 @@ fn prelude_interface_for(member &String) String? {
 }
 
 fn declaring_interface(cx &Checker, shown, member &String) String? {
-	for sid in 0..cx.hir.structs.length() {
+	for sid in 0..cx.hir.structs.length().to_int_wrapping() {
 		st := cx.hir.structs[sid]
 		if not st.is_iface or cx.struct_decl_nodes[sid] == AST_NONE { continue }
 
@@ -332,11 +332,12 @@ fn is_bounded_type_variable(cx &Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) or cx.is_free_type_variable(ty) { return false }
 
 	sid := struct_idx(ty)
-	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return false }
 
 	st := cx.hir.structs[sid]
 	return (
-		st.is_iface and not st.unbounded and sid < cx.struct_decl_nodes.length()
+		st.is_iface and not st.unbounded
+		and sid < cx.struct_decl_nodes.length().to_int_wrapping()
 		and cx.struct_decl_nodes[sid] == AST_NONE
 	)
 }
@@ -465,15 +466,19 @@ export fn report_unknown_member(
 		hint = f"{hint}; this call returns its Result directly, not a Promise, so drop `.wait()`"
 	}
 
-	source := if span.file.to_int() < cx.sources.length() {
+	source := if span.file.to_int() < cx.sources.length().to_int_wrapping() {
 		cx.sources[span.file.to_int()].clone()
 	} else {
 		""
 	}
-	after_name := span.start.to_int() + member.length()
+	after_name := span.start.to_int() + member.length().to_int_wrapping()
 	bare_call := (
-		waits and span.start > 0 and after_name + 2 <= source.length()
-		and source.slice(after_name, after_name + 2) == "()"
+		waits
+		and span.start > 0
+		and after_name + 2 <= source.length().to_int_wrapping()
+		and source.slice(
+			after_name.to_uint64_wrapping(), (after_name + 2).to_uint64_wrapping()
+		) == "()"
 	)
 	emit_point_resolution(
 		cx,

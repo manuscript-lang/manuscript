@@ -37,7 +37,7 @@ export fn enclosing_type(hir &HirModule, file UInt32, a, b Int) UInt32? {
 	var best UInt32? = null
 	var width = 0
 
-	for id in 1..hir.tags.length() {
+	for id in 1..hir.tags.length().to_int_wrapping() {
 		span := hir.spans[id]
 		if span.file != file or span.start.to_int() > a or span.end.to_int() < b {
 			continue
@@ -61,7 +61,7 @@ export fn expression_hover(
 ) String? {
 	tokens := lex(0, source).tokens
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		a := tokens.starts[i].to_int()
 		b := tokens.ends[i].to_int()
 		if offset < a or offset > b or not is_literal(tokens.kinds[i]) { continue }
@@ -69,10 +69,13 @@ export fn expression_hover(
 		ty := type_over(hir, file, a.to_uint32() or 0, b.to_uint32() or 0)
 		if ty == null { return null }
 
-		return result(source, a, b, source.slice(a, b), type_show(hir, ty))
+		return result(
+			source, a, b, source.slice(a.to_uint64_wrapping(), b.to_uint64_wrapping()),
+			type_show(hir, ty)
+		)
 	}
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		a := tokens.starts[i].to_int()
 		b := tokens.ends[i].to_int()
 		if offset < a or offset > b { continue }
@@ -92,7 +95,7 @@ export fn expression_hover(
 		}
 	}
 
-	for id in 1..ast.tags.length() {
+	for id in 1..ast.tags.length().to_int_wrapping() {
 		node := id.to_uint32() or 0
 		if ast.tag(node) != NK_BINARY { continue }
 
@@ -106,7 +109,10 @@ export fn expression_hover(
 		ty := enclosing_type(hir, file, a, b)
 		if ty == null { return null }
 
-		return result(source, a, b, source.slice(a, b), type_show(hir, ty))
+		return result(
+			source, a, b, source.slice(a.to_uint64_wrapping(), b.to_uint64_wrapping()),
+			type_show(hir, ty)
+		)
 	}
 
 	return null

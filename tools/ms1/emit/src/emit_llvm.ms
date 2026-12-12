@@ -377,7 +377,7 @@ fn is_unit_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
-	if idx >= module.enums.length() { return false }
+	if idx >= module.enums.length().to_int_wrapping() { return false }
 
 	return (
 		not module.enums[idx].boxed and module.enums[idx].flat_field_types.is_empty()
@@ -411,7 +411,7 @@ fn is_int_record(module &MirModule, ty UInt32) Bool {
 fn is_borrowed_field_get(module &MirModule, f &MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
 
-	if vi > 0 and vi < f.ops.length() {
+	if vi > 0 and vi < f.ops.length().to_int_wrapping() {
 		op := f.ops[vi]
 		if (
 			op == MOP_LOCAL_ADDR or op == MOP_FIELD_ADDR or op == MOP_LIST_ELEM_ADDR
@@ -421,17 +421,19 @@ fn is_borrowed_field_get(module &MirModule, f &MirFunc, val_id UInt32) Bool {
 		}
 	}
 
-	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
+	if vi <= 0 or vi >= f.ops.length().to_int_wrapping() or f.ops[vi] != MOP_FIELD_GET {
+		return false
+	}
 
 	sty := f.tys[f.a[vi].to_int()]
 	if sty < MIR_TY_STRUCT_BASE or sty >= MIR_TY_ENUM_BASE { return false }
 
 	si := (sty - MIR_TY_STRUCT_BASE).to_int()
-	if si >= module.structs.length() { return false }
+	if si >= module.structs.length().to_int_wrapping() { return false }
 
 	fi := f.b[vi].to_int()
 	st := module.structs[si]
-	return fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
+	return fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[fi]
 }
 
 fn is_extern_direct(ty UInt32) Bool {
@@ -460,17 +462,23 @@ fn int_bits(ty UInt32) Int {
 
 fn is_unsigned(ty UInt32) Bool => ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64
 
-fn hex_digit(n Int) String => "0123456789ABCDEF".slice(n, n + 1)
+fn hex_digit(n Int) String => "0123456789ABCDEF".slice(
+	n.to_uint64_wrapping(), (n + 1).to_uint64_wrapping()
+)
 
 fn llvm_escape_bytes(text &String) String {
 	raw := text.view_bytes()
 	var parts = List[String]()
 
-	for i in 0..raw.length() {
-		b := raw.get(i).to_int()
+	for i in 0..raw.length().to_int_wrapping() {
+		b := raw.get(i.to_uint64_wrapping()).to_int()
 
 		if b >= 32 and b <= 126 and b != 34 and b != 92 {
-			parts.append(text.slice(i, i + 1))
+			parts.append(
+				text.slice(
+					i.to_uint64_wrapping(), (i + 1).to_uint64_wrapping()
+				)
+			)
 		} else {
 			parts.append(f"\\{hex_digit(b / 16)}{hex_digit(b % 16)}")
 		}
@@ -1091,19 +1099,21 @@ fn emit_str_op(f &MirFunc, op UInt8, id, a, b UInt32, var lines &List[String]) B
 // follows it branches to. That test must be the last instruction of the block and the
 // one its branch reads; otherwise -1.
 fn unwind_exit_after(f &MirFunc, insts &List[UInt32], term UInt32, ii Int) Int {
-	if ii + 2 != insts.length() or term == MIR_NONE { return -1 }
+	if ii + 2 != insts.length().to_int_wrapping() or term == MIR_NONE { return -1 }
 	if f.ops[insts[ii + 1].to_int()] != MOP_UNWINDING { return -1 }
 	if f.ops[term.to_int()] != MOP_BRIF or f.a[term.to_int()] != insts[ii + 1] {
 		return (-1)
 	}
 
 	exit := f.extra[f.b[term.to_int()].to_int()].to_int()
-	if exit >= f.blocks.length() or not f.blocks[exit].leaves { return -1 }
+	if exit >= f.blocks.length().to_int_wrapping() or not f.blocks[exit].leaves {
+		return -1
+	}
 
 	// The fault path is an edge of its own into the exit and passes what the branch's
 	// edge does, so a value the access or the test defines is not there to pass.
 	for arg in edge_args_of(f, term, 0) {
-		for k in ii..insts.length() {
+		for k in ii..insts.length().to_int_wrapping() {
 			if insts[k] == arg { return -1 }
 		}
 	}
@@ -2241,7 +2251,10 @@ fn emit_iface_box_op(
 
 		for ai in 0..argc {
 			av := f.extra[ex + 3 + ai]
-			is_var := (1 + ai) < mf.param_is_var.length() and mf.param_is_var[1 + ai]
+			is_var := (
+				(1 + ai) < mf.param_is_var.length().to_int_wrapping()
+				and mf.param_is_var[1 + ai]
+			)
 			p_ty := llvm_ty_ctx(ctx, module, mf.local_types[1 + ai])
 			a_ty := llvm_ty_ctx(ctx, module, f.tys[av.to_int()])
 
@@ -2590,8 +2603,8 @@ fn emit_scalar_enum_res_op(
 			var high = 0
 			var scale = 1
 
-			for bi in 0..raw.length() {
-				byte := raw.get(bi).to_int()
+			for bi in 0..raw.length().to_int_wrapping() {
+				byte := raw.get(bi.to_uint64_wrapping()).to_int()
 
 				// The top byte of the low word is signed in an `i64` constant.
 				weight := if bi == 7 and byte >= 128 { byte - 256 } else { byte }
@@ -2605,7 +2618,12 @@ fn emit_scalar_enum_res_op(
 				scale = if bi == 7 { 1 } else { scale * 256 }
 			}
 
-			tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
+			tag := (
+				(
+					4611686018427387904 + raw.length() * 72057594037927936
+				).to_int_wrapping()
+				+ high
+			)
 			lines.append(
 				f"  %s0_{id} = insertvalue %MsString undef, ptr inttoptr (i64 {low} to ptr), 0"
 			)
@@ -2613,7 +2631,7 @@ fn emit_scalar_enum_res_op(
 			return true
 		}
 
-		tagged := STATIC_STR_TAG + raw.length()
+		tagged := STATIC_STR_TAG + raw.length().to_int_wrapping()
 		lines.append(
 			f"  %s0_{id} = insertvalue %MsString undef, ptr @.str.{f_idx}.{a}, 0"
 		)
@@ -2638,7 +2656,9 @@ fn emit_struct_local_op(
 
 		while fi < fc {
 			val_id := f.extra[ex + 1 + fi]
-			fty := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
+			fty := if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[
+				fi
+			] {
 				"ptr"
 			} else {
 				field_ty(ctx, module, st.field_types[fi])
@@ -2675,7 +2695,7 @@ fn emit_struct_local_op(
 		fty := llvm_ty_ctx(ctx, module, f.tys[val_id.to_int()])
 		var base_ptr = f"%l{a}"
 
-		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+		if lid < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[lid] {
 			lines.append(f"  %lp{id} = load ptr, ptr %l{a}")
 			base_ptr = f"%lp{id}"
 		}
@@ -2729,7 +2749,7 @@ fn emit_struct_local_op(
 		lid := a.to_int()
 		lty := llvm_ty_ctx(ctx, module, f.local_types[lid])
 
-		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+		if lid < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[lid] {
 			lines.append(f"  %lp{id} = load ptr, ptr %l{a}")
 			lines.append(f"  %v{id} = load {lty}, ptr %lp{id}")
 		} else {
@@ -2742,7 +2762,7 @@ fn emit_struct_local_op(
 	if op == MOP_LOCAL_ADDR {
 		lid := a.to_int()
 
-		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+		if lid < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[lid] {
 			lines.append(f"  %v{id} = load ptr, ptr %l{a}")
 		} else {
 			lines.append(f"  %v{id} = getelementptr i8, ptr %l{a}, i64 0")
@@ -2759,7 +2779,7 @@ fn emit_struct_local_op(
 		vty := llvm_ty_ctx(ctx, module, f.tys[b.to_int()])
 		if vty != lty { return true }
 
-		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+		if lid < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[lid] {
 			if is_borrowed_field_get(module, f, b) {
 				lines.append(f"  store ptr %v{b}, ptr %l{a}")
 			} else {
@@ -3261,8 +3281,11 @@ fn emit_call_op(
 
 		while ai < argc {
 			arg_id := f.extra[ex + 1 + ai]
-			is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
-			pty := if ai < callee.local_types.length() {
+			is_var := (
+				ai < callee.param_is_var.length().to_int_wrapping()
+				and callee.param_is_var[ai]
+			)
+			pty := if ai < callee.local_types.length().to_int_wrapping() {
 				callee.local_types[ai]
 			} else {
 				f.tys[arg_id.to_int()]
@@ -3300,7 +3323,7 @@ fn emit_call_op(
 				st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
 				sty := llvm_ty_ctx(ctx, module, pty)
 
-				for fi in 0..st.field_types.length() {
+				for fi in 0..st.field_types.length().to_int_wrapping() {
 					fty := st.field_types[fi]
 					oty := llvm_ty_ctx(ctx, module, fty)
 					lines.append(
@@ -3386,7 +3409,7 @@ fn emit_call_op(
 
 				if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
 					fn_idx := (inner_id - MIR_TY_FN_BASE).to_int()
-					fargc := if fn_idx < module.fn_param_counts.length() {
+					fargc := if fn_idx < module.fn_param_counts.length().to_int_wrapping() {
 						module.fn_param_counts[fn_idx]
 					} else {
 						1
@@ -3661,7 +3684,10 @@ fn emit_call_op(
 
 	while ai < argc {
 		arg_id := f.extra[ex + 1 + ai]
-		is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
+		is_var := (
+			ai < callee.param_is_var.length().to_int_wrapping()
+			and callee.param_is_var[ai]
+		)
 		arg_ty := f.tys[arg_id.to_int()]
 
 		if is_var {
@@ -3875,7 +3901,7 @@ fn emit_inst(
 fn build_fn_name_to_idx(module &MirModule) Map[String, Int] {
 	var out = Map[String, Int]()
 
-	for fi in 0..module.funcs.length() {
+	for fi in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -3886,7 +3912,7 @@ fn build_fn_name_to_idx(module &MirModule) Map[String, Int] {
 }
 
 fn find_concrete_method(module &MirModule, name &String) Int {
-	for fi in 0..module.funcs.length() {
+	for fi in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[fi]
 		if not f.is_extern and not f.blocks.is_empty() and f.name == name {
 			return fi
@@ -3908,7 +3934,7 @@ fn ctx_find_concrete_method(ctx &EmitCtx, module &MirModule, name &String) Int {
 // The label the next instruction of the function goes under: a block can be several
 // LLVM blocks, and an edge leaves from the last of them.
 fn current_label(lines &List[String], b_idx Int) String {
-	var k = lines.length() - 1
+	var k = lines.length().to_int_wrapping() - 1
 
 	while k >= 0 {
 		ln := lines[k]
@@ -3930,7 +3956,7 @@ fn note_edges(
 	f &MirFunc, term UInt32, label &String, var incoming &List[List[List[String]]]
 ) Void {
 	targets := term_targets(f, term)
-	for e in 0..targets.length() {
+	for e in 0..targets.length().to_int_wrapping() {
 		note_edge(f, term, e, label, incoming)
 	}
 }
@@ -3943,8 +3969,8 @@ fn note_edge(
 	t := term_targets(f, term)[e].to_int()
 	args := edge_args_of(f, term, e)
 
-	for k in 0..args.length() {
-		while incoming[t].length() <= k {
+	for k in 0..args.length().to_int_wrapping() {
+		while incoming[t].length().to_int_wrapping() <= k {
 			incoming[t].append(List[String]())
 		}
 		incoming[t][k].append(f"[ %v{args[k]}, %{label} ]")
@@ -3957,7 +3983,7 @@ fn emit_phis(
 	ctx &EmitCtx, module &MirModule, f &MirFunc, phi_at &List[Int],
 	incoming &List[List[List[String]]], var lines &List[String]
 ) Void {
-	var b_idx = f.blocks.length() - 1
+	var b_idx = f.blocks.length().to_int_wrapping() - 1
 
 	while b_idx >= 0 {
 		n := block_param_count(f, b_idx.to_uint32() or 0)
@@ -3966,13 +3992,17 @@ fn emit_phis(
 			k := n - 1 - k_rev
 			id := f.blocks[b_idx].insts[k]
 			ty := llvm_ty_ctx(ctx, module, f.tys[id.to_int()])
-			edges := if k < incoming[b_idx].length() { incoming[b_idx][k].clone() } else { [] }
+			edges := if k < incoming[b_idx].length().to_int_wrapping() {
+				incoming[b_idx][k].clone()
+			} else {
+				[]
+			}
 			text := if edges.is_empty() {
 				f"  %v{id} = freeze {ty} poison"
 			} else {
 				f"  %v{id} = phi {ty} {edges.join(", ")}"
 			}
-			lines.insert(phi_at[b_idx], text)
+			lines.insert(phi_at[b_idx].to_uint64_wrapping(), text)
 		}
 
 		b_idx -= 1
@@ -3983,7 +4013,7 @@ fn hoist_allocas(var lines &List[String], at, from Int) Void {
 	n := lines.length()
 	var alloca_idx = List[Int]()
 
-	for k in from..n {
+	for k in from..n.to_int_wrapping() {
 		ln := lines[k]
 		if ln.starts_with("  %") and ln.contains(" = alloca ") {
 			alloca_idx.append(k)
@@ -3998,26 +4028,26 @@ fn hoist_allocas(var lines &List[String], at, from Int) Void {
 
 	// Move non-alloca body lines right into `[from + h .. n)`, leaving lines past the
 	// last alloca untouched in place.
-	var write = n - 1
-	var ai = h - 1
-	var k = n - 1
+	var write = n.to_int_wrapping() - 1
+	var ai = h.to_int_wrapping() - 1
+	var k = n.to_int_wrapping() - 1
 
 	while k >= from {
 		if ai >= 0 and k == alloca_idx[ai] {
 			ai -= 1
 		} else {
-			if write != k { lines[write] = lines[k].clone() }
+			if write != k { lines[write.to_uint64_wrapping()] = lines[k].clone() }
 			write -= 1
 		}
 
 		k -= 1
 	}
 
-	for mi in 0..middle.length() {
-		lines[at + h + mi] = middle[mi].clone()
+	for mi in 0..middle.length().to_int_wrapping() {
+		lines[(at + h.to_int_wrapping() + mi).to_uint64_wrapping()] = middle[mi].clone()
 	}
 	for hi in 0..h {
-		lines[at + hi] = hoisted[hi].clone()
+		lines[(at + hi.to_int_wrapping()).to_uint64_wrapping()] = hoisted[hi].clone()
 	}
 }
 
@@ -4034,7 +4064,7 @@ fn has_boxed_vtable(module &MirModule, cty, isid UInt32) Bool {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if (
 				f.ops[i] == MOP_IFACE_BOX and f.tys[f.a[i].to_int()] == cty
 				and f.b[i] == isid
@@ -4060,7 +4090,7 @@ fn emit_iface_vtables(ctx &EmitCtx, module &MirModule, var lines &List[String]) 
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_IFACE_BOX { continue }
 
 			cty := f.tys[f.a[i].to_int()]
@@ -4073,7 +4103,7 @@ fn emit_iface_vtables(ctx &EmitCtx, module &MirModule, var lines &List[String]) 
 			iface := module.structs[isid.to_int()]
 			var vt_entries = List[String]()
 
-			for mi in 0..iface.iface_methods.length() {
+			for mi in 0..iface.iface_methods.length().to_int_wrapping() {
 				built := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
 
 				if built != null {
@@ -4099,9 +4129,9 @@ fn emit_iface_vtables(ctx &EmitCtx, module &MirModule, var lines &List[String]) 
 				}
 				lines.append(f"define internal {rty_s} {tsym}({pdecls.join(", ")}) \{")
 
-				sep := mf.name.last_index_of("__") or -1
+				sep := (mf.name.last_index_of("__") or 18446744073709551615).to_int_wrapping()
 				mname := if sep >= 0 {
-					mf.name.slice(sep + 2, mf.name.length())
+					mf.name.slice((sep + 2).to_uint64_wrapping(), mf.name.length())
 				} else {
 					mf.name.clone()
 				}
@@ -4211,7 +4241,8 @@ fn emit_iface_vtables(ctx &EmitCtx, module &MirModule, var lines &List[String]) 
 						for pi in 1..cf.param_count.to_int() {
 							cpt := llvm_ty_ctx(ctx, module, cf.local_types[pi])
 							p_is_var := (
-								pi < cf.param_is_var.length() and cf.param_is_var[pi]
+								pi < cf.param_is_var.length().to_int_wrapping()
+								and cf.param_is_var[pi]
 							)
 
 							if (
@@ -4372,13 +4403,13 @@ type DebugMeta {
 
 fn span_line(module &MirModule, file_id, offset UInt32) Int {
 	fi := file_id.to_int()
-	if fi < 0 or fi >= module.source_line_starts.length() { return 1 }
+	if fi < 0 or fi >= module.source_line_starts.length().to_int_wrapping() { return 1 }
 
 	starts := module.source_line_starts[fi]
 	if starts.is_empty() { return 1 }
 
 	var lo = 0
-	var hi = starts.length() - 1
+	var hi = starts.length().to_int_wrapping() - 1
 
 	while lo < hi {
 		mid := (lo + hi + 1) / 2
@@ -4386,7 +4417,7 @@ fn span_line(module &MirModule, file_id, offset UInt32) Int {
 		if starts[mid] <= offset {
 			lo = mid
 		} else {
-			hi = mid - 1
+			hi = (mid - 1)
 		}
 	}
 
@@ -4403,7 +4434,7 @@ fn var DebugMeta.intern_str(text &String) UInt32 {
 	self.str_offsets[text.clone()] = off
 	self.str_bytes.append(llvm_escape_bytes(text))
 	self.str_bytes.append("\\00")
-	self.str_len += text.length() + 1
+	self.str_len += (text.length() + 1).to_int_wrapping()
 	return off
 }
 
@@ -4480,13 +4511,13 @@ fn var DebugMeta.alloc_sp(
 	if self.use_file_map {
 		mapped := self.file_map.get(fi)
 		if mapped != null { fmd = 5 + mapped }
-	} else if fi >= 0 and fi < module.source_files.length() {
+	} else if fi >= 0 and fi < module.source_files.length().to_int_wrapping() {
 		fmd = 5 + fi
 	}
 
 	line := if is_hidden { 0 } else { span_line(module, file_id, offset) }
 	dname := if is_hidden { "" } else { display_fn_name(shown) }
-	fname := if fi >= 0 and fi < module.source_files.length() {
+	fname := if fi >= 0 and fi < module.source_files.length().to_int_wrapping() {
 		display_source_file(module.source_files[fi])
 	} else {
 		""
@@ -4525,12 +4556,16 @@ fn var DebugMeta.add_scopes(module &MirModule, f &MirFunc) List[Int] {
 	var scope_map = [0]
 	in_adapter := is_trace_hidden_adapter(f.name)
 
-	for s in 0..f.scopes.length() {
+	for s in 0..f.scopes.length().to_int_wrapping() {
 		sc := f.scopes[s]
 
 		if is_trace_hidden_adapter(sc.name) {
 			p := sc.parent.to_int()
-			mapped := if p >= 0 and p < scope_map.length() { scope_map[p] } else { 0 }
+			mapped := if p >= 0 and p < scope_map.length().to_int_wrapping() {
+				scope_map[p]
+			} else {
+				0
+			}
 			scope_map.append(mapped)
 			continue
 		}
@@ -4542,7 +4577,8 @@ fn var DebugMeta.add_scopes(module &MirModule, f &MirFunc) List[Int] {
 		var steps = 0
 
 		while (
-			parent > 0 and parent <= f.scopes.length() and steps < f.scopes.length()
+			parent > 0 and parent <= f.scopes.length().to_int_wrapping()
+			and steps < f.scopes.length().to_int_wrapping()
 			and is_trace_hidden_adapter(f.scopes[parent - 1].name)
 		) {
 			call_sp = f.scopes[parent - 1].call.clone()
@@ -4552,12 +4588,12 @@ fn var DebugMeta.add_scopes(module &MirModule, f &MirFunc) List[Int] {
 
 		name_off := self.intern_str(display_fn_name(sc.name))
 		fi := sc.file.to_int()
-		file_off := if fi >= 0 and fi < module.source_files.length() {
+		file_off := if fi >= 0 and fi < module.source_files.length().to_int_wrapping() {
 			self.intern_str(display_source_file(module.source_files[fi]))
 		} else {
 			4294967295
 		}
-		mapped_parent := if parent >= 0 and parent < scope_map.length() {
+		mapped_parent := if parent >= 0 and parent < scope_map.length().to_int_wrapping() {
 			scope_map[parent]
 		} else {
 			0
@@ -4577,7 +4613,7 @@ fn var DebugMeta.add_scopes(module &MirModule, f &MirFunc) List[Int] {
 				f"  %MsScopeEntry \{ i32 {name_off}, i32 {file_off}, i32 {mapped_parent}, i32 {call_line} \}"
 			)
 		)
-		scope_map.append(self.scope_entries.length())
+		scope_map.append(self.scope_entries.length().to_int_wrapping())
 	}
 
 	return scope_map
@@ -4594,7 +4630,9 @@ fn emit_func_with_dbg(
 	var lines &List[String]
 ) Void {
 	params := (0..f.param_count.to_int()).map(
-		p => if p < f.param_is_var.length() and f.param_is_var[p] {
+		p => if p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[
+			p
+		] {
 			f"ptr %l{p}"
 		} else {
 			f"{field_ty(ctx, module, f.local_types[p])} %p{p}"
@@ -4628,10 +4666,12 @@ fn emit_func_with_dbg(
 	)
 	lines.append("entry:")
 
-	for l in 0..f.local_types.length() {
-		if l < f.param_is_var.length() and f.param_is_var[l] { continue }
+	for l in 0..f.local_types.length().to_int_wrapping() {
+		if l < f.param_is_var.length().to_int_wrapping() and f.param_is_var[l] {
+			continue
+		}
 
-		if l < f.local_is_ptr.length() and f.local_is_ptr[l] {
+		if l < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[l] {
 			lines.append(f"  %l{l} = alloca ptr")
 		} else {
 			lines.append(f"  %l{l} = alloca {field_ty(ctx, module, f.local_types[l])}")
@@ -4641,7 +4681,9 @@ fn emit_func_with_dbg(
 	entry_end := lines.length()
 
 	for p in 0..f.param_count.to_int() {
-		if p < f.param_is_var.length() and f.param_is_var[p] { continue }
+		if p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p] {
+			continue
+		}
 
 		lines.append(
 			f"  store {field_ty(ctx, module, f.local_types[p])} %p{p}, ptr %l{p}"
@@ -4666,23 +4708,25 @@ fn emit_func_with_dbg(
 	// Where each block's `phi` lines go, and the values each edge brings to the block's
 	// parameters as `[ %v, %label ]`, by block and parameter.
 	var phi_at = [0].repeated(f.blocks.length())
-	var incoming = (0..f.blocks.length()).map(_i => List[List[String]]())
+	var incoming = (0..f.blocks.length().to_int_wrapping()).map(
+		_i => List[List[String]]()
+	)
 
-	for b_idx in 0..f.blocks.length() {
+	for b_idx in 0..f.blocks.length().to_int_wrapping() {
 		blk := f.blocks[b_idx]
 		lines.append(f"bb{b_idx}:")
-		phi_at[b_idx] = lines.length()
+		phi_at[b_idx.to_uint64_wrapping()] = lines.length().to_int_wrapping()
 
 		var last_loc_file UInt32 = 4294967295
 		var last_loc_line = -1
 		var last_loc_scope = -1
 
-		for ii in 0..blk.insts.length() {
+		for ii in 0..blk.insts.length().to_int_wrapping() {
 			id := blk.insts[ii]
 			if f.ops[id.to_int()] == MOP_BLOCK_PARAM { continue }
 
 			next_is_unwind := (
-				ii + 1 < blk.insts.length()
+				ii + 1 < blk.insts.length().to_int_wrapping()
 				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
 			)
 			before := lines.length()
@@ -4698,7 +4742,7 @@ fn emit_func_with_dbg(
 			)
 
 			if after_checked_access {
-				prev_exit := unwind_exit_after(f, blk.insts, blk.term, ii - 1)
+				prev_exit := unwind_exit_after(f, blk.insts, blk.term, (ii - 1))
 
 				if prev_exit >= 0 {
 					// The access branched to the exit itself when it faulted.
@@ -4742,8 +4786,9 @@ fn emit_func_with_dbg(
 					var steps = 0
 
 					while (
-						inner_scope > 0 and inner_scope <= f.scopes.length()
-						and steps < f.scopes.length()
+						inner_scope > 0
+						and inner_scope <= f.scopes.length().to_int_wrapping()
+						and steps < f.scopes.length().to_int_wrapping()
 						and is_trace_hidden_adapter(f.scopes[inner_scope - 1].name)
 					) {
 						sp = f.scopes[inner_scope - 1].call.clone()
@@ -4751,7 +4796,7 @@ fn emit_func_with_dbg(
 						steps += 1
 					}
 
-					line_scope := if inner_scope >= 0 and inner_scope < scope_map.length() {
+					line_scope := if inner_scope >= 0 and inner_scope < scope_map.length().to_int_wrapping() {
 						scope_map[inner_scope]
 					} else {
 						0
@@ -4788,7 +4833,7 @@ fn emit_func_with_dbg(
 						fi := sp.file.to_int()
 						file_off := if (
 							not synthetic and fi >= 0
-							and fi < module.source_files.length()
+							and fi < module.source_files.length().to_int_wrapping()
 						) {
 							dbg.intern_source_file(module, fi)
 						} else {
@@ -4869,7 +4914,9 @@ fn emit_func_with_dbg(
 	}
 
 	emit_phis(ctx, module, f, phi_at, incoming, lines)
-	hoist_allocas(lines, entry_allocas_at, body_from)
+	hoist_allocas(
+		lines, entry_allocas_at.to_int_wrapping(), body_from.to_int_wrapping()
+	)
 	lines.append("}")
 	lines.append("")
 }
@@ -5192,7 +5239,7 @@ fn extern_param_types(
 
 	for p in 0..count {
 		pty := f.local_types[p]
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 
 		while (ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE)) {
 			ptys.append("ptr")
@@ -5337,7 +5384,9 @@ fn emit_mir_func_decl(
 ) Void {
 	f := module.funcs[f_idx]
 	params := (0..f.param_count.to_int()).map(
-		p => if p < f.param_is_var.length() and f.param_is_var[p] {
+		p => if p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[
+			p
+		] {
 			"ptr"
 		} else {
 			field_ty(ctx, module, f.local_types[p])
@@ -5554,7 +5603,7 @@ fn emit_debug_tables_and_cu(
 	lines.append("!3 = !{}")
 	lines.append("!4 = !DISubroutineType(types: !3)")
 
-	for li in 0..local_files.length() {
+	for li in 0..local_files.length().to_int_wrapping() {
 		fp := dbg_quote(module.source_files[local_files[li]])
 		lines.append(f"!{5 + li} = !DIFile(filename: \"{fp}\", directory: \"\")")
 	}
@@ -5579,8 +5628,10 @@ export fn emit_llvm_ir(module &MirModule) String {
 	for st in module.structs {
 		if st.is_iface { continue }
 
-		ftys := (0..st.field_types.length()).map(
-			fi => if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
+		ftys := (0..st.field_types.length().to_int_wrapping()).map(
+			fi => if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[
+				fi
+			] {
 				"ptr"
 			} else {
 				field_ty(ctx, module, st.field_types[fi])
@@ -5599,7 +5650,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 
 	var any_boxed = false
 
-	for ei in 0..module.enums.length() {
+	for ei in 0..module.enums.length().to_int_wrapping() {
 		en := module.enums[ei]
 		if not en.boxed { continue }
 
@@ -5607,11 +5658,11 @@ export fn emit_llvm_ir(module &MirModule) String {
 
 		// One static block for each case without fields, so building it allocates
 		// nothing.
-		for ci in 0..en.case_names.length() {
-			stop := if ci + 1 < en.case_flat_offsets.length() {
+		for ci in 0..en.case_names.length().to_int_wrapping() {
+			stop := if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 				en.case_flat_offsets[ci + 1].to_int()
 			} else {
-				en.flat_field_types.length()
+				en.flat_field_types.length().to_int_wrapping()
 			}
 			if stop != en.case_flat_offsets[ci].to_int() { continue }
 
@@ -5651,7 +5702,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 
 		var shape_eq_hash = List[UInt32]()
 
-		for si in 0..module.structs.length() {
+		for si in 0..module.structs.length().to_int_wrapping() {
 			st := module.structs[si]
 			sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
 			needs_shape_eh := (
@@ -5714,7 +5765,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 			}
 		}
 
-		for ei in 0..module.enums.length() {
+		for ei in 0..module.enums.length().to_int_wrapping() {
 			en := module.enums[ei]
 			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 			ename := en.name
@@ -5759,14 +5810,14 @@ export fn emit_llvm_ir(module &MirModule) String {
 
 		emit_drop_glue_funcs(ctx, module, lines)
 
-		for li in 0..module.list_elems.length() {
+		for li in 0..module.list_elems.length().to_int_wrapping() {
 			ed := ctx_type_desc_sym(ctx, module, module.list_elems[li])
 			lines.append(
 				f"@.desc_list.{li} = private unnamed_addr constant %MsTypeDesc \{ i32 24, i32 8, i32 7, i32 0, ptr {ed}, ptr null, ptr null, ptr null, ptr null, ptr null \}"
 			)
 		}
 
-		for mi in 0..module.map_keys.length() {
+		for mi in 0..module.map_keys.length().to_int_wrapping() {
 			kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
 			vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 			lines.append(
@@ -5780,7 +5831,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 		for sf in module.funcs {
 			if sf.blocks.is_empty() { continue }
 
-			for si in 0..sf.ops.length() {
+			for si in 0..sf.ops.length().to_int_wrapping() {
 				if sf.ops[si] != MOP_CALL { continue }
 
 				callee := module.funcs[sf.a[si].to_int()]
@@ -5848,10 +5899,10 @@ export fn emit_llvm_ir(module &MirModule) String {
 			f"@.ms_nl = private unnamed_addr constant %MsString \{ ptr @.ms_nl_bytes, i64 {nl_tag} \}"
 		)
 
-		for f_idx in 0..module.funcs.length() {
+		for f_idx in 0..module.funcs.length().to_int_wrapping() {
 			f := module.funcs[f_idx]
 
-			for s_idx in 0..f.strings.length() {
+			for s_idx in 0..f.strings.length().to_int_wrapping() {
 				s := f.strings[s_idx]
 				n := s.view_bytes().length()
 				esc := llvm_escape_bytes(s)
@@ -5860,7 +5911,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 				)
 			}
 
-			for k in 0..f.list_consts.length() {
+			for k in 0..f.list_consts.length().to_int_wrapping() {
 				items := f.list_consts[k].map(v => f"i64 {v}").join(", ")
 				lines.append(
 					f"@.lc.{f_idx}.{k} = private unnamed_addr constant [{f.list_consts[k].length()} x i64] [{items}]"
@@ -5882,7 +5933,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 		declared["free"] = true
 	}
 
-	for f_idx in 0..module.funcs.length() {
+	for f_idx in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
@@ -5911,7 +5962,9 @@ export fn emit_llvm_ir(module &MirModule) String {
 		syms.scan_lines(lines, 0)
 		emit_scalar_cmps(syms, lines)
 		emit_sort_thunks(ctx, module, syms, lines)
-		emit_generated_sorts(ctx, module, (0..module.funcs.length()).map(i => i), lines)
+		emit_generated_sorts(
+			ctx, module, (0..module.funcs.length().to_int_wrapping()).map(i => i), lines
+		)
 	}
 
 	if dbg.enabled {
@@ -5930,7 +5983,7 @@ export fn emit_llvm_ir(module &MirModule) String {
 
 		emit_debug_tables_and_cu(
 			module, dbg, "@.ms_tables_unit", true,
-			(0..module.source_files.length()).map(i => i), "", lines
+			(0..module.source_files.length().to_int_wrapping()).map(i => i), "", lines
 		)
 	}
 
@@ -5973,8 +6026,8 @@ fn var IrSymIndex.scan_line(ln &String) Void {
 	n := raw.length()
 	var i = 0
 
-	while i < n {
-		at := raw.index_of_byte(64, i)
+	while i < n.to_int_wrapping() {
+		at := raw.index_of_byte(64, i.to_uint64_wrapping())
 		if at == null { return }
 
 		start := at + 1
@@ -6021,12 +6074,12 @@ fn var IrSymIndex.scan_line(ln &String) Void {
 			}
 		}
 
-		i = end
+		i = end.to_int_wrapping()
 	}
 }
 
 fn var IrSymIndex.scan_lines(lines &List[String], from Int) Void {
-	for k in from..lines.length() {
+	for k in from..lines.length().to_int_wrapping() {
 		self.scan_line(lines[k])
 	}
 }
@@ -6071,7 +6124,7 @@ fn register_td_candidate(
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		if idx < module.promise_inners.length() {
+		if idx < module.promise_inners.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, module.promise_inners[idx], sym_to_ty, visited
 			)
@@ -6086,12 +6139,12 @@ fn register_td_candidate(
 
 	if ty >= MIR_TY_SET_BASE {
 		idx := (ty - MIR_TY_SET_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, module.map_keys[idx], sym_to_ty, visited
 			)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, module.map_vals[idx], sym_to_ty, visited
 			)
@@ -6101,12 +6154,12 @@ fn register_td_candidate(
 
 	if ty >= MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, module.map_keys[idx], sym_to_ty, visited
 			)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, module.map_vals[idx], sym_to_ty, visited
 			)
@@ -6116,7 +6169,7 @@ fn register_td_candidate(
 
 	if ty >= MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		if idx < module.list_elems.length() {
+		if idx < module.list_elems.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, module.list_elems[idx], sym_to_ty, visited
 			)
@@ -6126,7 +6179,7 @@ fn register_td_candidate(
 
 	if ty >= MIR_TY_ENUM_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= 0 and ei < module.enums.length() {
+		if ei >= 0 and ei < module.enums.length().to_int_wrapping() {
 			for ft in module.enums[ei].flat_field_types {
 				register_td_candidate(module, plan, ft, sym_to_ty, visited)
 			}
@@ -6136,7 +6189,7 @@ fn register_td_candidate(
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= 0 and si < module.structs.length() {
+		if si >= 0 and si < module.structs.length().to_int_wrapping() {
 			for ft in module.structs[si].field_types {
 				register_td_candidate(module, plan, ft, sym_to_ty, visited)
 			}
@@ -6159,8 +6212,10 @@ fn emit_cgu_type_defs(
 
 		seen_s.add(sname.clone())
 
-		ftys := (0..st.field_types.length()).map(
-			fi => if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
+		ftys := (0..st.field_types.length().to_int_wrapping()).map(
+			fi => if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[
+				fi
+			] {
 				"ptr"
 			} else {
 				field_ty(ctx, module, st.field_types[fi])
@@ -6200,7 +6255,7 @@ fn emit_worker_cgu_ir(
 	var owned_syms = Set[String]()
 	var body_lines = List[String]()
 
-	for local_i in 0..cgu.func_indices.length() {
+	for local_i in 0..cgu.func_indices.length().to_int_wrapping() {
 		f_idx := cgu.func_indices[local_i]
 		owned_syms.add(ctx.plan.fn_symbols[f_idx].clone())
 		emit_func_with_dbg(
@@ -6255,10 +6310,10 @@ fn emit_worker_cgu_ir(
 	emit_cgu_type_defs(ctx, module, cgu.used_structs, cgu.used_enums, lines)
 
 	for eu in eu_syms {
-		dot := eu.last_index_of(".") or -1
+		dot := (eu.last_index_of(".") or 18446744073709551615).to_int_wrapping()
 
 		if dot >= 0 {
-			ci_s := eu.slice(dot + 1, eu.length())
+			ci_s := eu.slice((dot + 1).to_uint64_wrapping(), eu.length())
 			lines.append(
 				f"@{eu} = private unnamed_addr constant \{ i64 \} \{ i64 {ci_s} \}"
 			)
@@ -6275,10 +6330,10 @@ fn emit_worker_cgu_ir(
 			)
 		}
 
-		for local_i in 0..cgu.func_indices.length() {
+		for local_i in 0..cgu.func_indices.length().to_int_wrapping() {
 			f := module.funcs[cgu.func_indices[local_i]]
 
-			for s_idx in 0..f.strings.length() {
+			for s_idx in 0..f.strings.length().to_int_wrapping() {
 				s := f.strings[s_idx]
 				n := s.view_bytes().length()
 				if n <= 15 { continue }
@@ -6289,7 +6344,7 @@ fn emit_worker_cgu_ir(
 				)
 			}
 
-			for k in 0..f.list_consts.length() {
+			for k in 0..f.list_consts.length().to_int_wrapping() {
 				items := f.list_consts[k].map(v => f"i64 {v}").join(", ")
 				lines.append(
 					f"@.lc.{local_i}.{k} = private unnamed_addr constant [{f.list_consts[k].length()} x i64] [{items}]"
@@ -6386,7 +6441,7 @@ export fn collect_worker_td_types(module &MirModule, plan &MirCguPlan) List[UInt
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if op == MOP_VALUE_COPY {
@@ -6426,7 +6481,7 @@ export fn collect_worker_td_types(module &MirModule, plan &MirCguPlan) List[UInt
 
 				while ai < argc {
 					arg_id := f.extra[ex + 1 + ai]
-					pty := if ai < callee.local_types.length() {
+					pty := if ai < callee.local_types.length().to_int_wrapping() {
 						callee.local_types[ai]
 					} else {
 						f.tys[arg_id.to_int()]
@@ -6462,7 +6517,8 @@ export fn collect_worker_td_types(module &MirModule, plan &MirCguPlan) List[UInt
 
 					raw_record := is_raw_record(kinds, ki, limit, pty)
 					is_var := (
-						ai < callee.param_is_var.length() and callee.param_is_var[ai]
+						ai < callee.param_is_var.length().to_int_wrapping()
+						and callee.param_is_var[ai]
 					)
 					span := kind_span(module, kinds, ki, limit, pty)
 					by_address := (
@@ -6545,17 +6601,17 @@ fn emit_common_cgu_ir(
 		defined_tds.add("ms_td_i16")
 		defined_tds.add("ms_td_i32")
 
-		s_syms := (0..module.structs.length()).map(
+		s_syms := (0..module.structs.length().to_int_wrapping()).map(
 			i => cgu_type_desc_sym(
 				module, plan, MIR_TY_STRUCT_BASE + (i.to_uint32() or 0)
 			)
 		)
-		var s_order = (0..module.structs.length()).map(i => i)
+		var s_order = (0..module.structs.length().to_int_wrapping()).map(i => i)
 
 		s_order.sort(
 			(a, b) => {
 				cmp := s_syms[a].compare(s_syms[b])
-				if cmp != 0 { return cmp } return a - b
+				if cmp != 0 { return cmp } return (a - b)
 			}
 		)
 
@@ -6630,17 +6686,17 @@ fn emit_common_cgu_ir(
 			}
 		}
 
-		e_syms := (0..module.enums.length()).map(
+		e_syms := (0..module.enums.length().to_int_wrapping()).map(
 			i => cgu_type_desc_sym(
 				module, plan, MIR_TY_ENUM_BASE + (i.to_uint32() or 0)
 			)
 		)
-		var e_order = (0..module.enums.length()).map(i => i)
+		var e_order = (0..module.enums.length().to_int_wrapping()).map(i => i)
 
 		e_order.sort(
 			(a, b) => {
 				cmp := e_syms[a].compare(e_syms[b])
-				if cmp != 0 { return cmp } return a - b
+				if cmp != 0 { return cmp } return (a - b)
 			}
 		)
 
@@ -6694,17 +6750,17 @@ fn emit_common_cgu_ir(
 
 		emit_drop_glue_funcs(ctx, module, common_body)
 
-		l_syms := (0..module.list_elems.length()).map(
+		l_syms := (0..module.list_elems.length().to_int_wrapping()).map(
 			i => cgu_type_desc_sym(
 				module, plan, MIR_TY_LIST_BASE + (i.to_uint32() or 0)
 			)
 		)
-		var l_order = (0..module.list_elems.length()).map(i => i)
+		var l_order = (0..module.list_elems.length().to_int_wrapping()).map(i => i)
 
 		l_order.sort(
 			(a, b) => {
 				cmp := l_syms[a].compare(l_syms[b])
-				if cmp != 0 { return cmp } return a - b
+				if cmp != 0 { return cmp } return (a - b)
 			}
 		)
 
@@ -6720,17 +6776,17 @@ fn emit_common_cgu_ir(
 			)
 		}
 
-		m_syms := (0..module.map_keys.length()).map(
+		m_syms := (0..module.map_keys.length().to_int_wrapping()).map(
 			i => cgu_type_desc_sym(
 				module, plan, MIR_TY_MAP_BASE + (i.to_uint32() or 0)
 			)
 		)
-		var m_order = (0..module.map_keys.length()).map(i => i)
+		var m_order = (0..module.map_keys.length().to_int_wrapping()).map(i => i)
 
 		m_order.sort(
 			(a, b) => {
 				cmp := m_syms[a].compare(m_syms[b])
-				if cmp != 0 { return cmp } return a - b
+				if cmp != 0 { return cmp } return (a - b)
 			}
 		)
 
@@ -6753,7 +6809,7 @@ fn emit_common_cgu_ir(
 		for sf in module.funcs {
 			if sf.blocks.is_empty() { continue }
 
-			for si in 0..sf.ops.length() {
+			for si in 0..sf.ops.length().to_int_wrapping() {
 				if sf.ops[si] != MOP_CALL { continue }
 
 				callee := module.funcs[sf.a[si].to_int()]
@@ -6821,7 +6877,7 @@ fn emit_common_cgu_ir(
 		}
 
 		for sf in module.funcs {
-			for si in 0..sf.ops.length() {
+			for si in 0..sf.ops.length().to_int_wrapping() {
 				if sf.ops[si] != MOP_CALL { continue }
 
 				callee := module.funcs[sf.a[si].to_int()]
@@ -6872,26 +6928,26 @@ fn emit_common_cgu_ir(
 				module, plan, module.native_failure_ty, sym_to_ty, visited
 			)
 		}
-		for si in 0..module.structs.length() {
+		for si in 0..module.structs.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0), sym_to_ty,
 				visited
 			)
 		}
-		for ei in 0..module.enums.length() {
+		for ei in 0..module.enums.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0), sym_to_ty,
 				visited
 			)
 		}
-		for li in 0..module.list_elems.length() {
+		for li in 0..module.list_elems.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_LIST_BASE + (li.to_uint32() or 0), sym_to_ty,
 				visited
 			)
 		}
 
-		for mi in 0..module.map_keys.length() {
+		for mi in 0..module.map_keys.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_MAP_BASE + (mi.to_uint32() or 0), sym_to_ty,
 				visited
@@ -6902,19 +6958,19 @@ fn emit_common_cgu_ir(
 			)
 		}
 
-		for pi in 0..module.promise_inners.length() {
+		for pi in 0..module.promise_inners.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0), sym_to_ty,
 				visited
 			)
 		}
-		for ri in 0..module.result_oks.length() {
+		for ri in 0..module.result_oks.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_RESULT_BASE + (ri.to_uint32() or 0), sym_to_ty,
 				visited
 			)
 		}
-		for fi in 0..module.fn_param_counts.length() {
+		for fi in 0..module.fn_param_counts.length().to_int_wrapping() {
 			register_td_candidate(
 				module, plan, MIR_TY_FN_BASE + (fi.to_uint32() or 0), sym_to_ty, visited
 			)
@@ -6932,7 +6988,10 @@ fn emit_common_cgu_ir(
 				register_td_candidate(module, plan, f.ret_type, sym_to_ty, visited)
 			}
 			for p in 0..f.param_count.to_int() {
-				if p < f.local_types.length() and f.local_types[p] >= MIR_TY_STRUCT_BASE {
+				if (
+					p < f.local_types.length().to_int_wrapping()
+					and f.local_types[p] >= MIR_TY_STRUCT_BASE
+				) {
 					register_td_candidate(
 						module, plan, f.local_types[p], sym_to_ty, visited
 					)
@@ -6978,7 +7037,7 @@ fn emit_common_cgu_ir(
 		var need_slot_eq_hash = false
 		var pi = 0
 
-		while pi < pending.length() {
+		while pi < pending.length().to_int_wrapping() {
 			sym := pending[pi]
 			pi += 1
 			if defined_tds.contains(sym) { continue }
@@ -6994,7 +7053,7 @@ fn emit_common_cgu_ir(
 			}
 
 			var fresh_syms = IrSymIndex()
-			fresh_syms.scan_lines(common_body, before)
+			fresh_syms.scan_lines(common_body, before.to_int_wrapping())
 
 			for ns in sorted_set(fresh_syms.td) {
 				if not defined_tds.contains(ns) and not queued.contains(ns) {
@@ -7060,21 +7119,21 @@ fn emit_common_cgu_ir(
 		lines.append("declare void @free(ptr)")  // allocator: the libc fallback of a program without the runtime
 	}
 
-	var all_s = (0..module.structs.length()).map(i => i)
+	var all_s = (0..module.structs.length().to_int_wrapping()).map(i => i)
 
 	all_s.sort(
 		(a, b) => {
 			cmp := plan.struct_ir_names[a].compare(plan.struct_ir_names[b])
-			if cmp != 0 { return cmp } return a - b
+			if cmp != 0 { return cmp } return (a - b)
 		}
 	)
 
-	var all_e = (0..module.enums.length()).map(i => i)
+	var all_e = (0..module.enums.length().to_int_wrapping()).map(i => i)
 
 	all_e.sort(
 		(a, b) => {
 			cmp := plan.enum_ir_names[a].compare(plan.enum_ir_names[b])
-			if cmp != 0 { return cmp } return a - b
+			if cmp != 0 { return cmp } return (a - b)
 		}
 	)
 
@@ -7115,7 +7174,7 @@ fn collect_boxed_ifaces(module &MirModule) Set[Int] {
 	for mf in module.funcs {
 		if mf.is_extern or mf.blocks.is_empty() { continue }
 
-		for mi in 0..mf.ops.length() {
+		for mi in 0..mf.ops.length().to_int_wrapping() {
 			if mf.ops[mi] == MOP_IFACE_BOX {
 				cty := mf.tys[mf.a[mi].to_int()]
 				isid := mf.b[mi]
@@ -7134,7 +7193,7 @@ export fn prepare_llvm_cgu_shared(module &MirModule, plan &MirCguPlan) LlvmCguSh
 	base_declared := runtime_declared_set()
 	var sym_to_fidx = Map[String, Int]()
 
-	for i in 0..plan.fn_symbols.length() {
+	for i in 0..plan.fn_symbols.length().to_int_wrapping() {
 		sym := plan.fn_symbols[i]
 		if not sym.is_empty() and not sym_to_fidx.contains(sym) {
 			sym_to_fidx[sym.clone()] = i
@@ -7189,7 +7248,7 @@ export fn emit_llvm_cgus(module &MirModule, plan &MirCguPlan) LlvmCguOutputs {
 
 	shared := prepare_llvm_cgu_shared(module, plan)
 	var cgu_irs = [emit_llvm_common_cgu_ir(shared, module, plan)]
-	for ci in 1..plan.cgus.length() {
+	for ci in 1..plan.cgus.length().to_int_wrapping() {
 		cgu_irs.append(emit_llvm_worker_cgu_ir(shared, module, plan.cgus[ci]))
 	}
 	if not shared.dbg_on {
@@ -7209,8 +7268,8 @@ fn inline_str_const(s &String) String {
 	var high = 0
 	var scale = 1
 
-	for bi in 0..raw.length() {
-		byte := raw.get(bi).to_int()
+	for bi in 0..raw.length().to_int_wrapping() {
+		byte := raw.get(bi.to_uint64_wrapping()).to_int()
 		weight := if bi == 7 and byte >= 128 { byte - 256 } else { byte }
 
 		if bi < 8 {
@@ -7222,7 +7281,10 @@ fn inline_str_const(s &String) String {
 		scale = if bi == 7 { 1 } else { scale * 256 }
 	}
 
-	tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
+	tag := (
+		(4611686018427387904 + raw.length() * 72057594037927936).to_int_wrapping()
+		+ high
+	)
 	return f"\{ ptr inttoptr (i64 {low} to ptr), i64 {tag} \}"
 }
 
@@ -7563,17 +7625,17 @@ fn emit_glue_copy_shim(shim_sym, target_sym &String, var lines &List[String]) Vo
 fn emit_drop_glue_funcs(ctx &EmitCtx, module &MirModule, var lines &List[String]) Void {
 	var emitted_drops = Set[String]()
 	var emitted_copies = Set[String]()
-	var s_order = (0..module.structs.length()).map(i => i)
+	var s_order = (0..module.structs.length().to_int_wrapping()).map(i => i)
 
 	if ctx.multi {
-		s_names := (0..module.structs.length()).map(
+		s_names := (0..module.structs.length().to_int_wrapping()).map(
 			i => ctx_struct_name(ctx, module, i)
 		)
 
 		s_order.sort(
 			(a, b) => {
 				cmp := s_names[a].compare(s_names[b])
-				if cmp != 0 { return cmp } return a - b
+				if cmp != 0 { return cmp } return (a - b)
 			}
 		)
 	}
@@ -7605,7 +7667,7 @@ fn emit_drop_glue_funcs(ctx &EmitCtx, module &MirModule, var lines &List[String]
 				emit_glue_drop_stack_check(dsym, "%slot", lines)
 			}
 
-			for fi in 0..st.field_types.length() {
+			for fi in 0..st.field_types.length().to_int_wrapping() {
 				if struct_field_unowned(st, fi) { continue }
 
 				ft := st.field_types[fi]
@@ -7630,7 +7692,7 @@ fn emit_drop_glue_funcs(ctx &EmitCtx, module &MirModule, var lines &List[String]
 			lines.append(f"  %whole = load %struct.{sname}, ptr %src")
 			lines.append(f"  store %struct.{sname} %whole, ptr %dst")
 
-			for fi in 0..st.field_types.length() {
+			for fi in 0..st.field_types.length().to_int_wrapping() {
 				if struct_field_unowned(st, fi) { continue }
 
 				ft := st.field_types[fi]
@@ -7655,15 +7717,17 @@ fn emit_drop_glue_funcs(ctx &EmitCtx, module &MirModule, var lines &List[String]
 		}
 	}
 
-	var e_order = (0..module.enums.length()).map(i => i)
+	var e_order = (0..module.enums.length().to_int_wrapping()).map(i => i)
 
 	if ctx.multi {
-		e_names := (0..module.enums.length()).map(i => ctx_enum_name(ctx, module, i))
+		e_names := (0..module.enums.length().to_int_wrapping()).map(
+			i => ctx_enum_name(ctx, module, i)
+		)
 
 		e_order.sort(
 			(a, b) => {
 				cmp := e_names[a].compare(e_names[b])
-				if cmp != 0 { return cmp } return a - b
+				if cmp != 0 { return cmp } return (a - b)
 			}
 		)
 	}
@@ -7717,19 +7781,19 @@ fn emit_drop_glue_funcs(ctx &EmitCtx, module &MirModule, var lines &List[String]
 			)
 			lines.append("  %tag = load i32, ptr %tp")
 			lines.append("  switch i32 %tag, label %done [")
-			for ci in 0..en.case_names.length() {
+			for ci in 0..en.case_names.length().to_int_wrapping() {
 				lines.append(f"    i32 {ci}, label %c{ci}")
 			}
 			lines.append("  ]")
 
-			for ci in 0..en.case_names.length() {
+			for ci in 0..en.case_names.length().to_int_wrapping() {
 				lines.append(f"c{ci}:")
 
 				start := en.case_flat_offsets[ci].to_int()
-				end := if ci + 1 < en.case_flat_offsets.length() {
+				end := if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 					en.case_flat_offsets[ci + 1].to_int()
 				} else {
-					en.flat_field_types.length()
+					en.flat_field_types.length().to_int_wrapping()
 				}
 				ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 				tail := if en.boxed and end > start and en.flat_field_types[end - 1] == ety {
@@ -7837,19 +7901,19 @@ fn emit_enum_copy(
 	lines.append(f"  %tp = getelementptr %enum.{ename}, ptr {from}, i32 0, i32 0")
 	lines.append("  %tag = load i32, ptr %tp")
 	lines.append("  switch i32 %tag, label %done [")
-	for ci in 0..en.case_names.length() {
+	for ci in 0..en.case_names.length().to_int_wrapping() {
 		lines.append(f"    i32 {ci}, label %c{ci}")
 	}
 	lines.append("  ]")
 
-	for ci in 0..en.case_names.length() {
+	for ci in 0..en.case_names.length().to_int_wrapping() {
 		lines.append(f"c{ci}:")
 
 		start := en.case_flat_offsets[ci].to_int()
-		end := if ci + 1 < en.case_flat_offsets.length() {
+		end := if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 			en.case_flat_offsets[ci + 1].to_int()
 		} else {
-			en.flat_field_types.length()
+			en.flat_field_types.length().to_int_wrapping()
 		}
 
 		// A case with no fields is a shared static block the drop never frees, so a
@@ -7985,13 +8049,13 @@ fn emit_type_descs(ctx &EmitCtx, module &MirModule, var lines &List[String]) Voi
 	var start = 0
 	var need_slot_eq_hash = false
 
-	while start < lines.length() {
-		fresh := (start..lines.length()).map(at => lines[at].clone())
-		start = lines.length()
+	while start < lines.length().to_int_wrapping() {
+		fresh := (start..lines.length().to_int_wrapping()).map(at => lines[at].clone())
+		start = lines.length().to_int_wrapping()
 
 		parts := fresh.join("\n").split("@.desc_t.")
 
-		for pi in 1..parts.length() {
+		for pi in 1..parts.length().to_int_wrapping() {
 			ty := leading_number(parts[pi])
 			if done.contains(ty) { continue }
 

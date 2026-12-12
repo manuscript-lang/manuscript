@@ -54,7 +54,10 @@ fn absolutize(path &String) String {
 	cwd := working_directory()
 	if cwd.is_error() { return path.clone() }
 
-	return lexical_path(cwd.get()).resolve([path.clone()]).get_or(path.clone())
+	resolved := lexical_path(cwd.get()).resolve([path.clone()])
+	if resolved.is_error() { return path.clone() }
+
+	return resolved.get().text.clone()
 }
 
 fn first_existing(candidates &List[String]) String? {
@@ -158,8 +161,11 @@ fn tail_text(text &String, max_lines Int) String {
 	if trimmed.is_empty() { return "" }
 
 	lines := trimmed.split("\n")
-	if lines.length() <= max_lines { return trimmed.clone() }
-	if tail := lines.slice(lines.length() - max_lines, lines.length()) {
+	if lines.length().to_int_wrapping() <= max_lines { return trimmed.clone() }
+	if tail := lines.slice(
+		(lines.length().to_int_wrapping() - max_lines).to_uint64_wrapping(),
+		lines.length()
+	) {
 		return tail.join("\n")
 	}
 
@@ -214,8 +220,8 @@ fn run_stage(
 	digest := hex_encode(HashAlgorithm.Sha256.digest(binary))
 	return ok(StageResult(
 		stage: stage, compiler: compiler.clone(), output: output.clone(),
-		wall_ms: wall_ms, max_rss_bytes: completed.max_resident_bytes,
-		size_bytes: binary.length(), sha256: digest
+		wall_ms: wall_ms, max_rss_bytes: completed.max_resident_bytes.to_int_wrapping(),
+		size_bytes: binary.length().to_int_wrapping(), sha256: digest
 	))
 }
 
@@ -271,14 +277,19 @@ fn differing_ranges(left, right &String) String {
 	var found = 0
 	var i = 0
 
-	while i < n and found < 16 {
-		if a.get(i) == b.get(i) {
+	while i < n.to_int_wrapping() and found < 16 {
+		if a.get(i.to_uint64_wrapping()) == b.get(i.to_uint64_wrapping()) {
 			i += 1
 			continue
 		}
 
 		start := i
-		while i < n and a.get(i) != b.get(i) { i += 1 }
+		while (
+			i < n.to_int_wrapping()
+			and a.get(i.to_uint64_wrapping()) != b.get(i.to_uint64_wrapping())
+		) {
+			i += 1
+		}
 		text += f"\n    {start}..{i} ({i - start} bytes)"
 		found += 1
 	}

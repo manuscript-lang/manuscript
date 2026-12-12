@@ -132,14 +132,14 @@ fn utf16_offset(text &String, line, character Int) Int {
 	bytes := text.view_bytes()
 	n := bytes.length()
 
-	while pos < n and cur_line < line {
+	while pos < n.to_int_wrapping() and cur_line < line {
 		if bytes[pos] == 10 { cur_line += 1 }
 		pos += 1
 	}
 
 	var col = 0
 
-	while pos < n and col < character {
+	while pos < n.to_int_wrapping() and col < character {
 		if bytes[pos] == 10 or bytes[pos] == 13 { break }
 
 		b := bytes[pos].to_int()
@@ -159,7 +159,7 @@ fn utf16_offset(text &String, line, character Int) Int {
 		}
 	}
 
-	return if pos > n { n } else { pos }
+	return if pos > n.to_int_wrapping() { n.to_int_wrapping() } else { pos }
 }
 
 fn apply_change(text &String, change &JsonValue) String {
@@ -177,8 +177,8 @@ fn apply_change(text &String, change &JsonValue) String {
 	ec := json_int(json_member(end_val, "character")) or 0
 	s_off := utf16_offset(text, sl, sc)
 	e_off := utf16_offset(text, el, ec)
-	head := text.slice(0, s_off)
-	tail := text.slice(e_off, text.length())
+	head := text.slice(0, s_off.to_uint64_wrapping())
+	tail := text.slice(e_off.to_uint64_wrapping(), text.length())
 	return f"{head}{new_text}{tail}"
 }
 
@@ -362,7 +362,7 @@ fn note_restart(var state &SupervisorState) Bool {
 	var kept = state.restarts.filter(ts => now - ts <= RESTART_WINDOW_NS)
 	kept.append(now)
 	state.restarts = kept
-	return state.restarts.length() <= RESTART_LIMIT
+	return state.restarts.length().to_int_wrapping() <= RESTART_LIMIT
 }
 
 export fn supervise() Int {

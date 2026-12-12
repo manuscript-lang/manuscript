@@ -68,7 +68,9 @@ fn count_of(text &String, byte UInt8) Int {
 // type is closed by them.
 export fn node_text(ast &Ast, source &String, node UInt32) String {
 	t := ast.span(node)
-	var text = source.slice(t.start.to_int(), t.end.to_int()).trim().clone()
+	var text = source.slice(
+		t.start.to_int().to_uint64_wrapping(), t.end.to_int().to_uint64_wrapping()
+	).trim().clone()
 
 	while not text.is_empty() {
 		last := text.slice(text.length() - 1, text.length())
@@ -358,7 +360,7 @@ fn lambda_param_text(done &Checked, at Int, name &String) String? {
 			continue
 		}
 
-		for i in 0..func.local_names.length() {
+		for i in 0..func.local_names.length().to_int_wrapping() {
 			if func.local_names[i] != name { continue }
 
 			shown := type_show(hir, func.local_types[i])
@@ -377,7 +379,7 @@ fn loop_type_text(done &Checked, at Int) String? {
 	hir := done.hir
 	var best = 0
 
-	for id in 1..hir.tags.length() {
+	for id in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[id] != HK_FOR_RANGE and hir.tags[id] != HK_FOR_LIST { continue }
 
 		span := hir.spans[id]
@@ -398,7 +400,7 @@ fn loop_type_text(done &Checked, at Int) String? {
 			and func.span.end >= span.end
 		)
 		local := hir.a[best].to_int()
-		if inside and local < func.local_types.length() {
+		if inside and local < func.local_types.length().to_int_wrapping() {
 			return type_show(hir, func.local_types[local])
 		}
 	}
@@ -413,7 +415,7 @@ fn pattern_type_text(done &Checked, at Int, name &String) String? {
 	var found String? = null
 	var nearest = -1
 
-	for id in 1..hir.tags.length() {
+	for id in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[id] != HK_MATCH { continue }
 
 		span := hir.spans[id]
@@ -438,7 +440,9 @@ fn pattern_type_text(done &Checked, at Int, name &String) String? {
 						func.span.file == span.file and func.span.start <= span.start
 						and func.span.end >= span.end
 					)
-					if not inside or lid >= func.local_names.length() { continue }
+					if not inside or lid >= func.local_names.length().to_int_wrapping() {
+						continue
+					}
 					if func.local_names[lid] != name { continue }
 
 					if start > at and (nearest < 0 or start < nearest) {
@@ -459,7 +463,7 @@ fn pattern_type_text(done &Checked, at Int, name &String) String? {
 fn local_type_text(done &Checked, at Int) String? {
 	hir := done.hir
 
-	for id in 1..hir.tags.length() {
+	for id in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[id] != HK_LOCAL_DEF { continue }
 
 		span := hir.spans[id]
@@ -675,13 +679,15 @@ fn own_text(
 fn prelude_hover(source &String, std &StdIndex, offset Int) String {
 	tokens := lex(0, source).tokens
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		a := tokens.starts[i].to_int()
 		b := tokens.ends[i].to_int()
 		if tokens.kinds[i] != TK_IDENT or offset < a or offset > b { continue }
 		if a > 0 and source.view_bytes()[a - 1] == 46 { return "null" }
 
-		text := std_type_text(std, source.slice(a, b))
+		text := std_type_text(
+			std, source.slice(a.to_uint64_wrapping(), b.to_uint64_wrapping())
+		)
 		if text == null { return "null" }
 
 		return hover_result(source, a, b, text)

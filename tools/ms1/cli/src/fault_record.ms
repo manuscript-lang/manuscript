@@ -27,23 +27,23 @@ type Reader {
 }
 
 fn var Reader.u8() Int {
-	if not self.ok or self.at >= self.bytes.length() {
+	if not self.ok or self.at >= self.bytes.length().to_int_wrapping() {
 		self.ok = false
 		return 0
 	}
 
-	value := self.bytes.get(self.at).to_int()
+	value := self.bytes.get(self.at.to_uint64_wrapping()).to_int()
 	self.at += 1
 	return value
 }
 
 fn var Reader.u32() Int {
-	if not self.ok or self.bytes.length() - self.at < 4 {
+	if not self.ok or self.bytes.length().to_int_wrapping() - self.at < 4 {
 		self.ok = false
 		return 0
 	}
 
-	value := self.bytes.uint32_le(self.at).get().to_int()
+	value := self.bytes.uint32_le(self.at.to_uint64_wrapping()).get().to_int()
 	self.at += 4
 	return value
 }
@@ -51,12 +51,17 @@ fn var Reader.u32() Int {
 fn var Reader.text() String {
 	size := self.u32()
 
-	if not self.ok or self.bytes.length() - self.at < size {
+	if not self.ok or self.bytes.length().to_int_wrapping() - self.at < size {
 		self.ok = false
 		return ""
 	}
 
-	piece := self.bytes.view(self.at, self.at + size).decode_utf8() or ""
+	piece := (
+		self.bytes.view(
+			self.at.to_uint64_wrapping(), (self.at + size).to_uint64_wrapping()
+		).decode_utf8()
+		or ""
+	)
 	self.at += size
 	return piece.clone()
 }

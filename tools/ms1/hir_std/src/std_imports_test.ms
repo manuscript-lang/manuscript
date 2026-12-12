@@ -73,7 +73,7 @@ test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
 
 	var bytes_lits = 0
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] == HK_LIST_LIT and hir.tys[n] == TY_BYTES {
 			bytes_lits += 1
 

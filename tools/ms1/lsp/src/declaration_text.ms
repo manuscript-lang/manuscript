@@ -26,7 +26,7 @@ fn header_end(source &String, start Int) Int {
 	tokens := lex(0, source).tokens
 	var depth = 0
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		if tokens.starts[i].to_int() < start { continue }
 
 		kind := tokens.kinds[i]
@@ -38,7 +38,7 @@ fn header_end(source &String, start Int) Int {
 		}
 	}
 
-	return source.length()
+	return source.length().to_int_wrapping()
 }
 
 // The text of a type's hover: its keyword and name, with the type parameters that
@@ -52,14 +52,24 @@ fn type_header(source &String, ast &Ast, decl UInt32, name_start Int) String {
 	} else {
 		"type"
 	}
-	var end = name_start + ast.strings.get(ast.lhs(decl)).length()
+	var end = name_start + ast.strings.get(ast.lhs(decl)).length().to_int_wrapping()
 
-	if source.slice(end, end + 1) == "[" {
-		close := end + (source.slice(end, source.length()).index_of("]") or 0)
+	if source.slice(end.to_uint64_wrapping(), (end + 1).to_uint64_wrapping()) == "[" {
+		close := (
+			end
+			+ (
+				(
+					source.slice(
+						end.to_uint64_wrapping(), source.length()
+					).index_of("]")
+					or 0
+				).to_int_wrapping()
+			)
+		)
 		end = close + 1
 	}
 
-	return f"{keyword} {source.slice(name_start, end)}"
+	return f"{keyword} {source.slice(name_start.to_uint64_wrapping(), end.to_uint64_wrapping())}"
 }
 
 // The hover of the top-level declaration whose name starts at `at`: its header and the
@@ -71,14 +81,22 @@ export fn declaration_text(source &String, ast &Ast, at Int) String? {
 
 		tag := ast.tag(decl)
 		var start = span.start.to_int()
-		if start >= 7 and source.slice(start - 7, start) == "export " {
+		if (
+			start >= 7
+			and source.slice(
+				(start - 7).to_uint64_wrapping(), start.to_uint64_wrapping()
+			) == "export "
+		) {
 			start -= 7
 		}
 
 		var header = ""
 
 		if tag == NK_FN_DECL {
-			header = source.slice(start, header_end(source, start)).trim().clone()
+			header = source.slice(
+				start.to_uint64_wrapping(),
+				header_end(source, start).to_uint64_wrapping()
+			).trim().clone()
 		} else if tag == NK_CONST_DECL {
 			return null
 		} else {
@@ -105,7 +123,14 @@ export fn constant_declaration(source &String, ast &Ast, at Int, shown &String) 
 		if at < span.start.to_int() or at >= span.end.to_int() { continue }
 
 		var start = span.start.to_int()
-		if start >= 7 and source.slice(start - 7, start) == "export " { start -= 7 }
+		if (
+			start >= 7
+			and source.slice(
+				(start - 7).to_uint64_wrapping(), start.to_uint64_wrapping()
+			) == "export "
+		) {
+			start -= 7
+		}
 
 		line := position_at(source, line_starts(source), start).line + 1
 		docs = declaration_comment(source, start, line)
@@ -121,8 +146,15 @@ export fn replace_word(text, from, to &String) String {
 	var at = find_name(out, 0, from)
 
 	while at >= 0 {
-		out = out.slice(0, at) + to + out.slice(at + from.length(), out.length())
-		at = find_name(out, at + to.length(), from)
+		out = (
+			out.slice(0, at.to_uint64_wrapping())
+			+ to
+			+ out.slice(
+				(at + from.length().to_int_wrapping()).to_uint64_wrapping(),
+				out.length()
+			)
+		)
+		at = find_name(out, at + to.length().to_int_wrapping(), from)
 	}
 
 	return out
@@ -134,17 +166,25 @@ export fn replace_word(text, from, to &String) String {
 // written.
 export fn operation_text(source &String, name_start Int, receiver &String) String {
 	var line_start = name_start
-	while line_start > 0 and source.slice(line_start - 1, line_start) != "\n" {
+	while (
+		line_start > 0
+		and source.slice(
+			(line_start - 1).to_uint64_wrapping(), line_start.to_uint64_wrapping()
+		) != "\n"
+	) {
 		line_start -= 1
 	}
 
-	written := source.slice(line_start, header_end(source, line_start)).trim().clone()
+	written := source.slice(
+		line_start.to_uint64_wrapping(),
+		header_end(source, line_start).to_uint64_wrapping()
+	).trim().clone()
 	fn_at := find_name(written, 0, "fn")
 	var header = written.clone()
 
 	if fn_at >= 0 and not receiver.is_empty() {
-		modes := written.slice(0, fn_at).trim()
-		rest := written.slice(fn_at + 3, written.length())
+		modes := written.slice(0, fn_at.to_uint64_wrapping()).trim()
+		rest := written.slice((fn_at + 3).to_uint64_wrapping(), written.length())
 		header = if modes.is_empty() {
 			f"fn {receiver}.{rest}"
 		} else {
@@ -166,6 +206,8 @@ export fn operation_text(source &String, name_start Int, receiver &String) Strin
 // What follows the name of the function declared at `name_start`, up to its body:
 // `(p Point) Int`.
 export fn function_detail(source &String, name_start Int, name &String) String {
-	from := name_start + name.length()
-	return source.slice(from, header_end(source, name_start)).trim().clone()
+	from := name_start + name.length().to_int_wrapping()
+	return source.slice(
+		from.to_uint64_wrapping(), header_end(source, name_start).to_uint64_wrapping()
+	).trim().clone()
 }

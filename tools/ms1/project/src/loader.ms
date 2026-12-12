@@ -74,7 +74,7 @@ export fn ast_mod_cache_key(compiler_id, source &String) String {
 	var hex = BytesBuilder()
 
 	for i in 0..16 {
-		byte := digest.get(i).to_int()
+		byte := digest.get(i.to_uint64_wrapping()).to_int()
 		hex.append(hex_nibble(byte >> 4))
 		hex.append(hex_nibble(byte & 15))
 	}
@@ -118,16 +118,16 @@ export type StdParseCache {
 }
 
 fn retag_ast_file(var ast &Ast, file_id UInt32) Void {
-	for i in 1..ast.spans.length() {
+	for i in 1..ast.spans.length().to_int_wrapping() {
 		ast.spans[i].file = file_id
 	}
 
-	for i in 0..ast.diags.length() {
+	for i in 0..ast.diags.length().to_int_wrapping() {
 		ast.diags[i].span.file = file_id
 		if ast.diags[i].has_fix {
 			ast.diags[i].fix_span.file = file_id
 		}
-		for j in 0..ast.diags[i].notes.length() {
+		for j in 0..ast.diags[i].notes.length().to_int_wrapping() {
 			ast.diags[i].notes[j].span.file = file_id
 		}
 	}
@@ -197,7 +197,7 @@ fn collect_intrinsic_specs(ast &Ast, intrinsic_mods &Map[String, String]) List[S
 	var out = List[String]()
 	var seen = Set[String]()
 
-	for ni in 1..ast.tags.length() {
+	for ni in 1..ast.tags.length().to_int_wrapping() {
 		if ast.tags[ni] != NK_MEMBER { continue }
 
 		mname := ast.strings.get(ast.b[ni])
@@ -249,7 +249,7 @@ fn parse_file_worker(
 
 	data := raw_res.get()
 	bad := utf8_invalid_at(data)
-	if bad < data.length() {
+	if bad < data.length().to_int_wrapping() {
 		return ok(not_utf8_file(id, path, data, bad))
 	}
 
@@ -572,7 +572,7 @@ fn collect_manifest_seeds(
 fn topo_visit(
 	u Int, modules &List[Module], var seen &List[Bool], var order &List[UInt32]
 ) Void {
-	seen[u] = true
+	seen[u.to_uint64_wrapping()] = true
 
 	for dep_id in modules[u].deps {
 		v := dep_id.to_int()
@@ -786,7 +786,7 @@ fn load_project_opts(
 			mc_cid := mod_cfg.compiler_id.clone()
 			mc_read := mod_cfg.read_enabled
 			mc_defer := effective_defer and not cacheable
-			slot_task.append(tasks.length())
+			slot_task.append(tasks.length().to_int_wrapping())
 			tasks.append(promise(
 				() => parse_file_worker(
 					id, p_copy.clone(),
@@ -799,7 +799,7 @@ fn load_project_opts(
 
 		var next_wave = List[String]()
 
-		for wi in 0..wave.length() {
+		for wi in 0..wave.length().to_int_wrapping() {
 			ti := slot_task[wi]
 			var pf = if ti >= 0 {
 				tasks[ti].wait()?
@@ -904,7 +904,7 @@ fn load_project_opts(
 					mod_log.hit_keys.append(pf.cache_key.clone())
 				} else {
 					mod_log.miss_keys.append(pf.cache_key.clone())
-					mod_log.miss_mod_indices.append(mod_idx)
+					mod_log.miss_mod_indices.append(mod_idx.to_int_wrapping())
 					mod_log.miss_intrinsic_specs.append(mod_intrinsics)
 				}
 			}
@@ -917,11 +917,11 @@ fn load_project_opts(
 		wave = next_wave
 	}
 
-	for i in 0..modules.length() {
+	for i in 0..modules.length().to_int_wrapping() {
 		var dep_ids = List[UInt32]()
 		var smap = Map[String, UInt32]()
 
-		for j in 0..raw_deps[i].length() {
+		for j in 0..raw_deps[i].length().to_int_wrapping() {
 			did := path_to_id.get(raw_deps[i][j])
 
 			if did != null {
@@ -939,14 +939,14 @@ fn load_project_opts(
 		target := path_to_id.get(bad.key)
 		if target == null { continue }
 
-		for mi in 0..modules.length() {
+		for mi in 0..modules.length().to_int_wrapping() {
 			if not modules[mi].deps.contains(target) { continue }
 
 			if (
-				effective_defer and mi < mod_log.deferred_raw.length()
+				effective_defer and mi < mod_log.deferred_raw.length().to_int_wrapping()
 				and not mod_log.deferred_raw[mi].is_empty()
 			) {
-				raw_b := mod_log.deferred_raw.replace(mi, Bytes())
+				raw_b := mod_log.deferred_raw.replace(mi.to_uint64_wrapping(), Bytes())
 				dec := decode_ast_verified(
 					raw_b, modules[mi].id, mod_log.deferred_headers[mi]
 				)
@@ -969,7 +969,7 @@ fn load_project_opts(
 
 	var seen = modules.map(m => false)
 	var topo_order = List[UInt32]()
-	for i in 0..modules.length() {
+	for i in 0..modules.length().to_int_wrapping() {
 		if not seen[i] { topo_visit(i, modules, seen, topo_order) }
 	}
 
@@ -1033,11 +1033,11 @@ fn source_root_of(canon &String, more_roots &List[String]) String {
 fn spec_basename(spec &String) String {
 	bytes := spec.view_bytes()
 	var last_slash = -1
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 47 { last_slash = i }
+	for i in 0..bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 47 { last_slash = i }
 	}
-	if last_slash >= 0 and last_slash + 1 < bytes.length() {
-		return spec.view(last_slash + 1, bytes.length()).clone()
+	if last_slash >= 0 and last_slash + 1 < bytes.length().to_int_wrapping() {
+		return spec.view((last_slash + 1).to_uint64_wrapping(), bytes.length()).clone()
 	}
 
 	return spec.clone()
@@ -1097,13 +1097,13 @@ fn find_import_span_for_dep(mod &Module, dep_id UInt32) UInt32 {
 		if mod.ast.tag(decl) != NK_IMPORT_DECL { continue }
 
 		ex := mod.ast.lhs(decl).to_int()
-		if ex >= mod.ast.extra.length() { continue }
+		if ex >= mod.ast.extra.length().to_int_wrapping() { continue }
 
 		groups := mod.ast.extra[ex].to_int()
 		var cursor = ex + 1
 
 		for _g in 0..groups {
-			if cursor + 1 >= mod.ast.extra.length() { break }
+			if cursor + 1 >= mod.ast.extra.length().to_int_wrapping() { break }
 
 			path_id := mod.ast.extra[cursor]
 			nc := mod.ast.extra[cursor + 1].to_int()
@@ -1124,21 +1124,23 @@ fn find_import_span_for_dep(mod &Module, dep_id UInt32) UInt32 {
 fn dfs_cycles(
 	u Int, graph &ProjectGraph, var state, stack &List[Int], var out &List[Diagnostic]
 ) Bool {
-	state[u] = 1
+	state[u.to_uint64_wrapping()] = 1
 	stack.append(u)
 
 	for dep_u in graph.modules[u].deps {
 		v := dep_u.to_int()
-		if v < 0 or v >= graph.modules.length() { continue }
+		if v < 0 or v >= graph.modules.length().to_int_wrapping() { continue }
 		if graph.modules[v].is_stdlib { continue }
 
 		if state[v] == 1 {
 			var first = 0
-			while first < stack.length() and stack[first] != v { first += 1 }
+			while first < stack.length().to_int_wrapping() and stack[first] != v {
+				first += 1
+			}
 
 			var chain = ""
 
-			for k in first..stack.length() {
+			for k in first..stack.length().to_int_wrapping() {
 				nm := spec_basename(graph.modules[stack[k]].path)
 				chain = f"{chain}{nm} -> "
 			}
@@ -1154,21 +1156,21 @@ fn dfs_cycles(
 				code: "MS2002",
 			))
 			void stack.pop()
-			state[u] = 2
+			state[u.to_uint64_wrapping()] = 2
 			return true
 		}
 
 		if state[v] == 0 {
 			if dfs_cycles(v, graph, state, stack, out) {
 				void stack.pop()
-				state[u] = 2
+				state[u.to_uint64_wrapping()] = 2
 				return true
 			}
 		}
 	}
 
 	void stack.pop()
-	state[u] = 2
+	state[u.to_uint64_wrapping()] = 2
 	return false
 }
 
@@ -1218,13 +1220,13 @@ export fn collect_graph_diags(graph &ProjectGraph) List[Diagnostic] {
 			if m.ast.tag(decl) != NK_IMPORT_DECL { continue }
 
 			ex := m.ast.lhs(decl).to_int()
-			if ex >= m.ast.extra.length() { continue }
+			if ex >= m.ast.extra.length().to_int_wrapping() { continue }
 
 			groups := m.ast.extra[ex].to_int()
 			var cursor = ex + 1
 
 			for _g in 0..groups {
-				if cursor + 1 >= m.ast.extra.length() { break }
+				if cursor + 1 >= m.ast.extra.length().to_int_wrapping() { break }
 
 				path_id := m.ast.extra[cursor]
 				name_count := m.ast.extra[cursor + 1].to_int()
@@ -1251,7 +1253,7 @@ export fn collect_graph_diags(graph &ProjectGraph) List[Diagnostic] {
 	if out.is_empty() {
 		var state = graph.modules.map(_m => 0)
 		var stack = List[Int]()
-		for i in 0..graph.modules.length() {
+		for i in 0..graph.modules.length().to_int_wrapping() {
 			if not graph.modules[i].is_stdlib and state[i] == 0 {
 				if dfs_cycles(i, graph, state, stack, out) { break }
 			}
@@ -1262,17 +1264,17 @@ export fn collect_graph_diags(graph &ProjectGraph) List[Diagnostic] {
 }
 
 fn dfs_has_cycle(u Int, graph &ProjectGraph, var state &List[Int]) Bool {
-	state[u] = 1
+	state[u.to_uint64_wrapping()] = 1
 
 	for dep_u in graph.modules[u].deps {
 		v := dep_u.to_int()
-		if v < 0 or v >= graph.modules.length() { continue }
+		if v < 0 or v >= graph.modules.length().to_int_wrapping() { continue }
 		if graph.modules[v].is_stdlib { continue }
 		if state[v] == 1 { return true }
 		if state[v] == 0 and dfs_has_cycle(v, graph, state) { return true }
 	}
 
-	state[u] = 2
+	state[u.to_uint64_wrapping()] = 2
 	return false
 }
 
@@ -1280,7 +1282,7 @@ fn dfs_has_cycle(u Int, graph &ProjectGraph, var state &List[Int]) Bool {
 // without touching any `m.ast`.
 export fn has_module_cycle(graph &ProjectGraph) Bool {
 	var state = graph.modules.map(_m => 0)
-	for i in 0..graph.modules.length() {
+	for i in 0..graph.modules.length().to_int_wrapping() {
 		if not graph.modules[i].is_stdlib and state[i] == 0 {
 			if dfs_has_cycle(i, graph, state) { return true }
 		}
@@ -1323,11 +1325,13 @@ fn hydrate_batch(items &List[HydrateItem]) HydrateBatchOut {
 }
 
 fn apply_hydrated_batch(var graph &ProjectGraph, var batch &HydrateBatchOut) Void {
-	for k in 0..batch.mod_indices.length() {
+	for k in 0..batch.mod_indices.length().to_int_wrapping() {
 		mi := batch.mod_indices[k]
 
 		if batch.ok_flags[k] {
-			graph.modules[mi].ast = batch.asts.replace(k, ast_new())
+			graph.modules[mi].ast = batch.asts.replace(
+				k.to_uint64_wrapping(), ast_new()
+			)
 		} else {
 			graph.modules[mi].ast = parse(
 				graph.modules[mi].id, graph.modules[mi].source
@@ -1351,7 +1355,7 @@ export fn hydrate_deferred_asts(
 	}
 	for mi in 0..limit {
 		if not deferred_raw[mi].is_empty() {
-			pending.append(mi)
+			pending.append(mi.to_int_wrapping())
 		}
 	}
 
@@ -1365,12 +1369,12 @@ export fn hydrate_deferred_asts(
 	if workers > 8 { workers = 8 }
 
 	cap := pending.length() / 4
-	if workers > cap { workers = cap }
+	if workers > cap.to_int_wrapping() { workers = cap.to_int_wrapping() }
 
 	if workers <= 1 or pending.length() < 8 {
 		for mi in pending {
-			raw_b := deferred_raw.replace(mi, Bytes())
-			hdr := if mi < deferred_headers.length() {
+			raw_b := deferred_raw.replace(mi.to_uint64_wrapping(), Bytes())
+			hdr := if mi < deferred_headers.length().to_int_wrapping() {
 				deferred_headers[mi].clone()
 			} else {
 				AstHeader()
@@ -1393,10 +1397,10 @@ export fn hydrate_deferred_asts(
 		var w_indices = List[Int]()
 		var k = w
 
-		while k < pending.length() {
+		while k < pending.length().to_int_wrapping() {
 			mi := pending[k]
-			raw_b := deferred_raw.replace(mi, Bytes())
-			hdr := if mi < deferred_headers.length() {
+			raw_b := deferred_raw.replace(mi.to_uint64_wrapping(), Bytes())
+			hdr := if mi < deferred_headers.length().to_int_wrapping() {
 				deferred_headers[mi].clone()
 			} else {
 				AstHeader()
@@ -1416,10 +1420,10 @@ export fn hydrate_deferred_asts(
 
 	var local_k = 0
 
-	while local_k < pending.length() {
+	while local_k < pending.length().to_int_wrapping() {
 		mi := pending[local_k]
-		raw_b := deferred_raw.replace(mi, Bytes())
-		hdr := if mi < deferred_headers.length() {
+		raw_b := deferred_raw.replace(mi.to_uint64_wrapping(), Bytes())
+		hdr := if mi < deferred_headers.length().to_int_wrapping() {
 			deferred_headers[mi].clone()
 		} else {
 			AstHeader()
@@ -1431,7 +1435,7 @@ export fn hydrate_deferred_asts(
 		local_k += workers
 	}
 
-	for wi in 0..tasks.length() {
+	for wi in 0..tasks.length().to_int_wrapping() {
 		waited := tasks[wi].wait()
 
 		if waited.is_ok() {

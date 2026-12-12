@@ -145,7 +145,7 @@ fn check_type_ref_arg_bounds(var cx &Checker, ast &Ast, node UInt32) Void {
 
 	name_id := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
-	if ex + 1 >= ast.extra.length() { return }
+	if ex + 1 >= ast.extra.length().to_int_wrapping() { return }
 
 	if name_id == 0 {
 		if ast.is_union_type(node) {
@@ -155,7 +155,10 @@ fn check_type_ref_arg_bounds(var cx &Checker, ast &Ast, node UInt32) Void {
 			check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 1])
 		} else if ast.extra[ex] == 3 {
 			check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 1])
-			if ex + 2 < ast.extra.length() and ast.extra[ex + 2] != AST_NONE {
+			if (
+				ex + 2 < ast.extra.length().to_int_wrapping()
+				and ast.extra[ex + 2] != AST_NONE
+			) {
 				check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 2])
 			}
 		}
@@ -222,7 +225,7 @@ fn check_bounds(var cx &Checker, mod &Module) Void {
 				def_subst["Self"] = TY_INT
 			}
 
-			for idx in 0..infos.length() {
+			for idx in 0..infos.length().to_int_wrapping() {
 				info := infos[idx]
 
 				if idx < recv_cnt {
@@ -296,8 +299,8 @@ fn check_bounds(var cx &Checker, mod &Module) Void {
 
 		if not decl_infos.is_empty() {
 			targs := arguments(cx, mod.ast, decl, cx.scope_mod)
-			for ti in 0..decl_infos.length() {
-				if ti < targs.length() {
+			for ti in 0..decl_infos.length().to_int_wrapping() {
+				if ti < targs.length().to_int_wrapping() {
 					cx.type_subst[decl_infos[ti].name.clone()] = targs[ti]
 				}
 			}
@@ -443,8 +446,8 @@ fn check_all_defaults(
 
 				args := arguments(cx, mod.ast, decl, mi)
 				cx.type_subst = Map[String, UInt32]()
-				for ti in 0..tparams.length() {
-					if ti < args.length() {
+				for ti in 0..tparams.length().to_int_wrapping() {
+					if ti < args.length().to_int_wrapping() {
 						cx.type_subst[tparams[ti].clone()] = args[ti]
 					}
 				}
@@ -498,14 +501,16 @@ fn check_all_defaults(
 					}
 
 					if not is_gen and not uses_local {
-						cx.hir.structs[sid.to_int()].field_defaults[fi] = val
+						cx.hir.structs[sid.to_int()].field_defaults[
+							fi.to_uint64_wrapping()
+						] = val
 					}
 
 					if not is_gen and uses_local {
 						while (
 							cx.hir.structs[
 								sid.to_int()
-							].field_local_defaults.length() <= fi
+							].field_local_defaults.length().to_int_wrapping() <= fi
 						) {
 							(
 								cx
@@ -515,7 +520,9 @@ fn check_all_defaults(
 								.append(HIR_NONE)
 							)
 						}
-						cx.hir.structs[sid.to_int()].field_local_defaults[fi] = val
+						cx.hir.structs[sid.to_int()].field_local_defaults[
+							fi.to_uint64_wrapping()
+						] = val
 					}
 				}
 
@@ -529,7 +536,7 @@ fn check_all_defaults(
 
 	var loaded = -1
 
-	for fid in 0..cx.hir.funcs.length() {
+	for fid in 0..cx.hir.funcs.length().to_int_wrapping() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE { continue }
 
@@ -563,8 +570,8 @@ fn check_all_defaults(
 		if is_gen {
 			args := arguments(cx, mod.ast, decl, mi)
 			cx.type_subst = cx.fn_substs[fid].clone()
-			for ti in 0..tparams.length() {
-				if ti < args.length() {
+			for ti in 0..tparams.length().to_int_wrapping() {
+				if ti < args.length().to_int_wrapping() {
 					cx.type_subst[tparams[ti].clone()] = args[ti]
 				}
 			}
@@ -583,7 +590,7 @@ fn check_all_defaults(
 		cx.moved_locals.clear()
 
 		// A method has `self` before its parameters, a method of an interface too.
-		has_recv := cx.hir.funcs[fid].param_types.length() > pcount
+		has_recv := cx.hir.funcs[fid].param_types.length().to_int_wrapping() > pcount
 		var slot_offset = 0
 
 		if has_recv {
@@ -597,7 +604,9 @@ fn check_all_defaults(
 
 		for i in 0..pcount {
 			slot := slot_offset + i
-			if slot >= cx.hir.funcs[fid].param_types.length() { break }
+			if slot >= cx.hir.funcs[fid].param_types.length().to_int_wrapping() {
+				break
+			}
 
 			pn := cx.hir.funcs[fid].param_names[slot].clone()
 			pt_node := if is_gen {
@@ -642,15 +651,15 @@ fn check_all_defaults(
 				}
 
 				if not is_gen and not lazy {
-					cx.hir.funcs[fid].param_defaults[slot] = val
-					if val.to_int() >= start_n {
+					cx.hir.funcs[fid].param_defaults[slot.to_uint64_wrapping()] = val
+					if val.to_int() >= start_n.to_int_wrapping() {
 						cx.hir.default_first[val] = start_n.to_uint32() or 0
 					}
 				}
 			}
 
 			p_mut := (
-				slot < cx.hir.funcs[fid].param_is_var.length()
+				slot < cx.hir.funcs[fid].param_is_var.length().to_int_wrapping()
 				and cx.hir.funcs[fid].param_is_var[slot]
 			)
 			void cx.declare_local(pn, pt, p_mut)
@@ -733,13 +742,13 @@ fn check_project_hir_opts(
 		m => if m.is_stdlib {
 			List[UInt32]()
 		} else {
-			(0..m.ast.tags.length()).map(_i => HIR_NONE)
+			(0..m.ast.tags.length().to_int_wrapping()).map(_i => HIR_NONE)
 		}
 	)
 	cx.hir.ast_decls = graph.modules.map(_m => Map[UInt32, UInt32]())
 	cx.sources = graph.modules.map(m => if m.is_stdlib { "" } else { m.source.clone() })
 
-	for mi in 0..graph.modules.length() {
+	for mi in 0..graph.modules.length().to_int_wrapping() {
 		mod := graph.modules[mi]
 		if is_c_module(graph, mi) { cx.c_mod_id = mi }
 		if mod.is_stdlib { continue }
@@ -762,7 +771,8 @@ fn check_project_hir_opts(
 				pcount := mod.ast.extra[ex + 2].to_int()
 				recv_idx := ex + 3 + pcount * 2 + 1
 				has_recv := (
-					recv_idx < mod.ast.extra.length() and mod.ast.extra[recv_idx] != 0
+					recv_idx < mod.ast.extra.length().to_int_wrapping()
+					and mod.ast.extra[recv_idx] != 0
 				)
 
 				if not has_recv {
@@ -785,7 +795,7 @@ fn check_project_hir_opts(
 		cx, graph, mod_structs, mod_enums, mod_consts, mod_const_types, mod_const_exprs
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
-	for mi in 0..graph.modules.length() {
+	for mi in 0..graph.modules.length().to_int_wrapping() {
 		cx.scopes[mi].fns = module_fn_scope(graph, mi, mod_fns)
 	}
 
@@ -801,7 +811,7 @@ fn check_project_hir_opts(
 	var run_fixture UInt32? = null
 
 	if include_tests {
-		for mi in 0..graph.modules.length() {
+		for mi in 0..graph.modules.length().to_int_wrapping() {
 			if not graph.modules[mi].path.ends_with("/internal/test/runner.ms") {
 				continue
 			}
@@ -812,7 +822,7 @@ fn check_project_hir_opts(
 		}
 
 		if bench {
-			for mi in 0..graph.modules.length() {
+			for mi in 0..graph.modules.length().to_int_wrapping() {
 				path := graph.modules[mi].path.replace("\\", "/")
 
 				if graph.modules[mi].is_stdlib and path.ends_with("/test/bench.ms") {
@@ -823,7 +833,7 @@ fn check_project_hir_opts(
 			}
 		}
 
-		for i in 0..cx.hir.funcs.length() {
+		for i in 0..cx.hir.funcs.length().to_int_wrapping() {
 			if cx.hir.funcs[i].name == "main" {
 				cx.hir.funcs[i].name = "__ms_user_main"
 			}
@@ -871,7 +881,7 @@ fn check_project_hir_opts(
 
 	var words_of = Map[Int, String]()
 
-	for i in 0..cx.hir.funcs.length() {
+	for i in 0..cx.hir.funcs.length().to_int_wrapping() {
 		if not cx.hir.funcs[i].is_extern { continue }
 
 		mi := cx.body_mod_ids[i].to_int()
@@ -883,7 +893,7 @@ fn check_project_hir_opts(
 
 	var checked = cx.hir.funcs.map(_f => false)
 
-	for i in 0..cx.hir.funcs.length() {
+	for i in 0..cx.hir.funcs.length().to_int_wrapping() {
 		fn_i := cx.hir.funcs[i]
 		is_shape_hook := (
 			(
@@ -909,7 +919,7 @@ fn check_project_hir_opts(
 	var funcs_kept = 0
 
 	while true {
-		while head < cx.pending_funcs.length() {
+		while head < cx.pending_funcs.length().to_int_wrapping() {
 			i := cx.pending_funcs[head].to_int()
 			head += 1
 			while checked.length() < cx.hir.funcs.length() {
@@ -917,7 +927,7 @@ fn check_project_hir_opts(
 			}
 			if checked[i] { continue }
 
-			checked[i] = true
+			checked[i.to_uint64_wrapping()] = true
 
 			// A lambda's body was checked where it is written.
 			if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern {
@@ -977,18 +987,18 @@ fn check_project_hir_opts(
 
 			is_close_fn := cx.hir.funcs[i].name.ends_with("__close")
 
-			for p in 0..cx.hir.funcs[i].param_names.length() {
+			for p in 0..cx.hir.funcs[i].param_names.length().to_int_wrapping() {
 				p_move := (
 					(p == 0 and recv_is_move)
 					or (
-						p < cx.hir.funcs[i].param_modes.length()
+						p < cx.hir.funcs[i].param_modes.length().to_int_wrapping()
 						and cx.hir.funcs[i].param_modes[p] == 1
 					)
 				)
 				pmut := (
 					p_move
 					or (
-						p < cx.hir.funcs[i].param_is_var.length()
+						p < cx.hir.funcs[i].param_is_var.length().to_int_wrapping()
 						and cx.hir.funcs[i].param_is_var[p]
 					)
 				)
@@ -1032,20 +1042,20 @@ fn check_project_hir_opts(
 
 		synthesize_map_key_hooks(cx)
 		synthesize_pending_iface_boxes(cx)
-		if head < cx.pending_funcs.length() { continue }
+		if head < cx.pending_funcs.length().to_int_wrapping() { continue }
 		if specialised { break }
 
 		// What the program reaches is checked; now the generics nothing instantiates,
 		// without reporting on them.
 		specialised = true
-		kept = cx.hir.diags.length()
-		funcs_kept = cx.hir.funcs.length()
+		kept = cx.hir.diags.length().to_int_wrapping()
+		funcs_kept = cx.hir.funcs.length().to_int_wrapping()
 		loaded = -1
 
 		// A program's generics are checked in every module of its own: a mistake in one
 		// is reported though nothing calls it. Tooling asks for one module only, and
 		// hears nothing of it.
-		for mi in 0..graph.modules.length() {
+		for mi in 0..graph.modules.length().to_int_wrapping() {
 			if focus >= 0 and mi != focus { continue }
 			if focus < 0 and graph.modules[mi].is_stdlib { continue }
 
@@ -1057,11 +1067,11 @@ fn check_project_hir_opts(
 	}
 
 	if focus >= 0 {
-		cx.hir.diags.truncate(kept)
-	} else if cx.hir.diags.length() > kept {
+		cx.hir.diags.truncate(kept.to_uint64_wrapping())
+	} else if cx.hir.diags.length().to_int_wrapping() > kept {
 		var abstract_keys = Set[String]()
 
-		for di in kept..cx.hir.diags.length() {
+		for di in kept..cx.hir.diags.length().to_int_wrapping() {
 			dg := cx.hir.diags[di]
 			abstract_keys.add(f"{dg.span.file}:{dg.span.start}:{dg.code}")
 		}
@@ -1071,7 +1081,7 @@ fn check_project_hir_opts(
 		while di >= 0 {
 			dg := cx.hir.diags[di]
 			if abstract_keys.contains(f"{dg.span.file}:{dg.span.start}:{dg.code}") {
-				void cx.hir.diags.remove(di)
+				void cx.hir.diags.remove(di.to_uint64_wrapping())
 			}
 			di -= 1
 		}
@@ -1080,7 +1090,7 @@ fn check_project_hir_opts(
 	// Mark abstract generic specializations so ownership checking inspects them
 	// while MIR lowering skips emitting code for them.
 	if focus < 0 {
-		for fi in funcs_kept..cx.hir.funcs.length() {
+		for fi in funcs_kept..cx.hir.funcs.length().to_int_wrapping() {
 			cx.hir.funcs[fi].is_abstract = true
 		}
 	}
@@ -1129,7 +1139,9 @@ fn check_project_hir_opts(
 
 			// A body written `=> value` is spanned by its arrow, and runs to the end of
 			// its declaration.
-			stop := if mod.source.view_bytes().get(at.start.to_int()) == 123 {
+			stop := if mod.source.view_bytes().get(
+				at.start.to_int().to_uint64_wrapping()
+			) == 123 {
 				at.end
 			} else {
 				mod.ast.span(decl).end

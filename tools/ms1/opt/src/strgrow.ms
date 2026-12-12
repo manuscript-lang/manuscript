@@ -52,7 +52,7 @@ fn first_part(f &MirFunc, id UInt32) UInt32 {
 // The position in `insts` of the drop of local `l` that follows position `from`, with
 // nothing between that names `l`, or -1.
 fn drop_after(f &MirFunc, insts &List[UInt32], from, l Int) Int {
-	for k in (from + 1)..insts.length() {
+	for k in (from + 1)..insts.length().to_int_wrapping() {
 		i := insts[k].to_int()
 		if not names_local(f.ops[i]) or f.a[i].to_int() != l { continue }
 		if f.ops[i] == MOP_DROP and f.b[i] == MIR_NONE { return k }
@@ -85,7 +85,7 @@ fn reach(f &MirFunc, edges &List[List[Int]], start Int) List[Bool] {
 
 		for next in edges[at] {
 			if not seen[next] {
-				seen[next] = true
+				seen[next.to_uint64_wrapping()] = true
 				work.append(next)
 			}
 		}
@@ -102,15 +102,19 @@ fn untouched_between(
 	f &MirFunc, fwd, back &List[List[Int]], bv, pv, bj, p, l Int
 ) Bool {
 	if bv == bj { return not block_names(f, bv, pv + 1, p, l) }
-	if block_names(f, bv, pv + 1, f.blocks[bv].insts.length(), l) { return false }
+	if block_names(f, bv, pv + 1, f.blocks[bv].insts.length().to_int_wrapping(), l) {
+		return false
+	}
 	if block_names(f, bj, 0, p, l) { return false }
 
 	from_load := reach(f, fwd, bv)
 	to_join := reach(f, back, bj)
 
-	for x in 0..f.blocks.length() {
+	for x in 0..f.blocks.length().to_int_wrapping() {
 		if x == bv or x == bj or not from_load[x] or not to_join[x] { continue }
-		if block_names(f, x, 0, f.blocks[x].insts.length(), l) { return false }
+		if block_names(f, x, 0, f.blocks[x].insts.length().to_int_wrapping(), l) {
+			return false
+		}
 	}
 
 	return true
@@ -136,20 +140,20 @@ export fn grow_strings(var f &MirFunc) Bool {
 	var fwd = List[List[Int]]()
 	var back = f.blocks.map(b => List[Int]())
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		fwd.append(successors(f, b))
 		for next in fwd[b] {
 			back[next].append(b)
 		}
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		blk := f.blocks[b]
 
-		for k in 0..blk.insts.length() {
+		for k in 0..blk.insts.length().to_int_wrapping() {
 			id := blk.insts[k]
-			block_of[id.to_int()] = b
-			pos_of[id.to_int()] = k
+			block_of[id.to_int().to_uint64_wrapping()] = b
+			pos_of[id.to_int().to_uint64_wrapping()] = k
 			count_inst_uses(f, id, uses)
 		}
 
@@ -158,11 +162,11 @@ export fn grow_strings(var f &MirFunc) Bool {
 
 	var changed = false
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		insts := f.blocks[b].insts.clone()
 		var gone = List[Int]()
 
-		for p in 0..insts.length() {
+		for p in 0..insts.length().to_int_wrapping() {
 			id := insts[p]
 			i := id.to_int()
 			if f.ops[i] != MOP_STR_CONCAT and f.ops[i] != MOP_STR_JOIN { continue }
@@ -179,8 +183,8 @@ export fn grow_strings(var f &MirFunc) Bool {
 			// `var` parameter, and no one else can reach it during the call; any other
 			// pointer-backed local may name part of a larger value.
 			if (
-				l >= f.param_count.to_int() and l < f.local_is_ptr.length()
-				and f.local_is_ptr[l]
+				l >= f.param_count.to_int()
+				and l < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[l]
 			) {
 				continue
 			}
@@ -195,7 +199,7 @@ export fn grow_strings(var f &MirFunc) Bool {
 				continue
 			}
 
-			f.ops[i] = (
+			f.ops[i.to_uint64_wrapping()] = (
 				if f.ops[
 					i
 				] == MOP_STR_CONCAT { MOP_STR_APPEND } else { MOP_STR_JOIN_GROW }
@@ -205,9 +209,9 @@ export fn grow_strings(var f &MirFunc) Bool {
 		}
 
 		if not gone.is_empty() {
-			kept := (0..insts.length()).filter(k => not gone.contains(k)).map(
-				k => insts[k]
-			)
+			kept := (0..insts.length().to_int_wrapping()).filter(
+				k => not gone.contains(k)
+			).map(k => insts[k])
 			f.blocks[b].insts = kept
 		}
 	}

@@ -453,7 +453,7 @@ fn is_iface_mir_ty(hir &HirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
 
 	si := (ty - MIR_TY_STRUCT_BASE).to_int()
-	return si < hir.structs.length() and hir.structs[si].is_iface
+	return si < hir.structs.length().to_int_wrapping() and hir.structs[si].is_iface
 }
 
 fn is_fresh_iface_expr(hir &HirModule, node UInt32) Bool {
@@ -498,7 +498,7 @@ fn var LowerFn.own_iface_val(hir &HirModule, expr, val, ty UInt32, span Span) UI
 fn LowerFn.scalar_call_fits(op UInt8, vals &List[UInt32], ty UInt32) Bool {
 	want := if is_float_scalar_op(op) { TY_FLOAT64 } else { TY_INT }
 	count := if is_scalar_binop(op) { 2 } else { 1 }
-	if vals.length() != count or ty != want { return false }
+	if vals.length().to_int_wrapping() != count or ty != want { return false }
 
 	for v in vals {
 		if self.func.tys[v.to_int()] != want { return false }
@@ -692,9 +692,9 @@ fn var LowerFn.lower_c_op(
 }
 
 fn var LowerFn.finish_c_writebacks(mark Int, span Span) Void {
-	if self.c_wb_dest.length() <= mark { return }
+	if self.c_wb_dest.length().to_int_wrapping() <= mark { return }
 
-	for wi in mark..self.c_wb_dest.length() {
+	for wi in mark..self.c_wb_dest.length().to_int_wrapping() {
 		dest := self.c_wb_dest[wi]
 		slot := self.c_wb_slot[wi]
 		vty := self.c_wb_ty[wi]
@@ -718,7 +718,7 @@ fn var LowerFn.finish_c_writebacks(mark Int, span Span) Void {
 		)
 	}
 
-	while self.c_wb_dest.length() > mark {
+	while self.c_wb_dest.length().to_int_wrapping() > mark {
 		void self.c_wb_dest.pop()
 		void self.c_wb_slot.pop()
 		void self.c_wb_ty.pop()
@@ -730,7 +730,7 @@ fn c_elem_size_align(hir &HirModule, ty UInt32, var align &Int) Int {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		sid := (ty - MIR_TY_STRUCT_BASE).to_int()
 
-		if sid < hir.structs.length() and hir.structs[sid].is_c_struct {
+		if sid < hir.structs.length().to_int_wrapping() and hir.structs[sid].is_c_struct {
 			if hir.structs[sid].c_array_len > 0 {
 				var ea = 1
 				es := c_elem_size_align(hir, hir.structs[sid].c_array_elem, ea)
@@ -792,7 +792,10 @@ fn is_hir_c_array(hir &HirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
 
 	sid := (ty - MIR_TY_STRUCT_BASE).to_int()
-	return sid < hir.structs.length() and hir.structs[sid].c_array_len > 0
+	return (
+		sid < hir.structs.length().to_int_wrapping()
+		and hir.structs[sid].c_array_len > 0
+	)
 }
 
 fn var LowerFn.c_zeroed_slot(hir &HirModule, ty UInt32, span Span) UInt32 {
@@ -876,7 +879,7 @@ fn var LowerFn.after_call(hir &HirModule, node, result UInt32, span Span) UInt32
 
 	sites := (self.unwind_drops.get(node) or List[DropSite]()).clone()
 	var cache_key = ""
-	for pi in 0..self.pend_local.length() {
+	for pi in 0..self.pend_local.length().to_int_wrapping() {
 		cache_key += f"p{self.pend_local[pi]}:{self.pend_flag[pi]},"
 	}
 
@@ -915,7 +918,10 @@ fn var LowerFn.after_call(hir &HirModule, node, result UInt32, span Span) UInt32
 
 	for site in sites {
 		lid := site.local_id
-		if not self.drops_enabled or lid.to_int() >= self.func.local_types.length() {
+		if (
+			not self.drops_enabled
+			or lid.to_int() >= self.func.local_types.length().to_int_wrapping()
+		) {
 			continue
 		}
 
@@ -985,7 +991,7 @@ fn var LowerFn.close_at_unwind(hir &HirModule, site &DropSite, span Span) Void {
 	stmt := self.unwind_closes.get(site.local_id)
 	lid_i := site.local_id.to_int()
 	has_temp_close := (
-		stmt == null and lid_i < self.func.local_types.length()
+		stmt == null and lid_i < self.func.local_types.length().to_int_wrapping()
 		and type_has_close(hir, self.shared.close_fns, self.func.local_types[lid_i], 0)
 	)
 	if stmt == null and not has_temp_close { return }
@@ -1038,7 +1044,7 @@ fn var LowerFn.close_at_unwind(hir &HirModule, site &DropSite, span Span) Void {
 fn LowerFn.place_root(place UInt32) UInt32 {
 	var at = place
 
-	while at.to_int() < self.place_parent.length() {
+	while at.to_int() < self.place_parent.length().to_int_wrapping() {
 		p := self.place_parent[at.to_int()]
 		if p == PLACE_NONE { break }
 
@@ -1054,7 +1060,7 @@ fn LowerFn.drop_flag_for(place UInt32) UInt32? {
 	while at != PLACE_NONE {
 		fid := self.drop_flags.get(at)
 		if fid != null { return fid }
-		if at.to_int() >= self.place_parent.length() { break }
+		if at.to_int() >= self.place_parent.length().to_int_wrapping() { break }
 
 		at = self.place_parent[at.to_int()]
 	}
@@ -1097,7 +1103,7 @@ fn var LowerFn.set_place_flags(place UInt32, live Bool, span Span) Void {
 	self.set_drop_flag(place, live, span.clone())
 
 	idx := place.to_int()
-	if idx >= self.place_children.length() { return }
+	if idx >= self.place_children.length().to_int_wrapping() { return }
 
 	children := self.place_children[idx].clone()
 	for child in children {
@@ -1132,7 +1138,7 @@ fn var LowerFn.defer_overwrite_close(ty, tmp, fid UInt32, span Span) Void {
 	}
 	void self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, flag, val, span)
 
-	top := self.deferred_scopes.length() - 1
+	top := self.deferred_scopes.length().to_int_wrapping() - 1
 	self.deferred_scopes[top].append(
 		DeferredClose(tmp, ty, flag, self.max_declared_lid)
 	)
@@ -1150,10 +1156,10 @@ fn var LowerFn.drain_top_deferred(
 ) Void {
 	if self.deferred_scopes.is_empty() { return }
 
-	top := self.deferred_scopes.length() - 1
+	top := self.deferred_scopes.length().to_int_wrapping() - 1
 
 	while not self.deferred_scopes[top].is_empty() {
-		last := self.deferred_scopes[top].length() - 1
+		last := self.deferred_scopes[top].length().to_int_wrapping() - 1
 		if self.deferred_scopes[top][last].after_lid < min_after_lid { break }
 
 		dc := self.deferred_scopes[top].pop() or DeferredClose(0, 0, 0, 0)
@@ -1162,10 +1168,10 @@ fn var LowerFn.drain_top_deferred(
 }
 
 fn var LowerFn.drain_deferred_down_to(hir &HirModule, min_depth Int, span Span) Void {
-	var si = self.deferred_scopes.length() - 1
+	var si = self.deferred_scopes.length().to_int_wrapping() - 1
 
 	while si >= min_depth {
-		var di = self.deferred_scopes[si].length() - 1
+		var di = self.deferred_scopes[si].length().to_int_wrapping() - 1
 
 		while di >= 0 {
 			dc := self.deferred_scopes[si][di]
@@ -1183,7 +1189,7 @@ fn var LowerFn.emit_field_drop(
 	var chain = List[UInt32]()
 	var at = site.local_id
 
-	while at.to_int() < self.place_parent.length() {
+	while at.to_int() < self.place_parent.length().to_int_wrapping() {
 		p := self.place_parent[at.to_int()]
 		if p == PLACE_NONE { break }
 
@@ -1192,7 +1198,7 @@ fn var LowerFn.emit_field_drop(
 	}
 
 	root := at
-	if root.to_int() >= self.func.local_types.length() { return }
+	if root.to_int() >= self.func.local_types.length().to_int_wrapping() { return }
 
 	fid := if site.conditional {
 		self.drop_flag_for(site.local_id) or MIR_NONE
@@ -1215,7 +1221,7 @@ fn var LowerFn.emit_field_drop(
 	var cur_ty = self.func.local_types[root.to_int()]
 	var cur_v = self.func.emit(self.cur, MOP_LOCAL_LOAD, cur_ty, root, 0, span.clone())
 	var null_dones = List[UInt32]()
-	var ci = chain.length() - 1
+	var ci = chain.length().to_int_wrapping() - 1
 	var ok = true
 
 	while ci >= 0 {
@@ -1246,7 +1252,7 @@ fn var LowerFn.emit_field_drop(
 		fi := chain[ci]
 		sid := struct_idx(cur_ty)
 
-		if fi.to_int() >= hir.structs[sid].field_types.length() {
+		if fi.to_int() >= hir.structs[sid].field_types.length().to_int_wrapping() {
 			ok = false
 			break
 		}
@@ -1274,7 +1280,7 @@ fn var LowerFn.emit_field_drop(
 		}
 	}
 
-	var ni = null_dones.length() - 1
+	var ni = null_dones.length().to_int_wrapping() - 1
 
 	while ni >= 0 {
 		nd := null_dones[ni]
@@ -1375,7 +1381,7 @@ fn var LowerFn.emit_drop_site(
 ) Void {
 	lid := site.local_id
 	is_field := (
-		lid.to_int() < self.place_parent.length()
+		lid.to_int() < self.place_parent.length().to_int_wrapping()
 		and self.place_parent[lid.to_int()] != PLACE_NONE
 	)
 
@@ -1386,7 +1392,7 @@ fn var LowerFn.emit_drop_site(
 		return
 	}
 
-	if lid.to_int() >= self.func.local_types.length() { return }
+	if lid.to_int() >= self.func.local_types.length().to_int_wrapping() { return }
 
 	lty := self.func.local_types[lid.to_int()]
 	fid := if site.conditional {
@@ -1502,17 +1508,23 @@ fn var LowerFn.emit_unclosed_drop_local(
 
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
-		if sid >= hir.structs.length() { return }
+		if sid >= hir.structs.length().to_int_wrapping() { return }
 
 		s := hir.structs[sid]
 		if s.is_iface { return }
 
-		var fi = s.field_types.length() - 1
+		var fi = s.field_types.length().to_int_wrapping() - 1
 
 		while fi >= 0 {
 			if (
-				(fi < s.field_is_ptr.length() and s.field_is_ptr[fi])
-				or (fi < s.field_borrows.length() and s.field_borrows[fi])
+				(
+					fi < s.field_is_ptr.length().to_int_wrapping()
+					and s.field_is_ptr[fi]
+				)
+				or (
+					fi < s.field_borrows.length().to_int_wrapping()
+					and s.field_borrows[fi]
+				)
 			) {
 				fi -= 1
 				continue
@@ -1562,7 +1574,7 @@ fn var LowerFn.emit_unclosed_drop_local(
 
 	if mir_is_result(ty) {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
-		if ri >= hir.result_oks.length() { return }
+		if ri >= hir.result_oks.length().to_int_wrapping() { return }
 
 		ok_ty := hir.result_oks[ri]
 		err_ty := hir.result_errs[ri]
@@ -1605,7 +1617,7 @@ fn var LowerFn.emit_unclosed_drop_local(
 
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
-		if li >= hir.list_elems.length() { return }
+		if li >= hir.list_elems.length().to_int_wrapping() { return }
 
 		et := hir.list_elems[li]
 
@@ -1675,7 +1687,7 @@ fn var LowerFn.emit_unclosed_drop_local(
 
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_RESULT_BASE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
-		if mi >= hir.map_vals.length() { return }
+		if mi >= hir.map_vals.length().to_int_wrapping() { return }
 
 		vt := hir.map_vals[mi]
 		vlty := find_list_ty(hir, vt)
@@ -1697,11 +1709,11 @@ fn var LowerFn.emit_unclosed_drop_local(
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		eid := (ty - MIR_TY_ENUM_BASE).to_int()
-		if eid >= hir.enums.length() { return }
+		if eid >= hir.enums.length().to_int_wrapping() { return }
 
 		en := hir.enums[eid]
 
-		for cidx in 0..en.case_field_types.length() {
+		for cidx in 0..en.case_field_types.length().to_int_wrapping() {
 			cfts := en.case_field_types[cidx]
 			var any_unclosed = false
 
@@ -1732,7 +1744,7 @@ fn var LowerFn.emit_unclosed_drop_local(
 			self.func.terminate(self.cur, MOP_BRIF, eq, bex, span.clone())
 			self.cur = arm_blk
 
-			var fi = cfts.length() - 1
+			var fi = cfts.length().to_int_wrapping() - 1
 
 			while fi >= 0 {
 				ft := cfts[fi]
@@ -1780,7 +1792,9 @@ fn var LowerFn.emit_arm_drops(
 	for site in sites.clone() {
 		lid := site.local_id
 		if not lids.contains(lid) { continue }
-		if lid.to_int() >= self.func.local_types.length() { continue }
+		if lid.to_int() >= self.func.local_types.length().to_int_wrapping() {
+			continue
+		}
 
 		lty := self.func.local_types[lid.to_int()]
 		fid := if site.conditional {
@@ -1799,7 +1813,7 @@ fn var LowerFn.emit_close_drops(hir &HirModule, node UInt32, span Span) Void {
 	if lids == null { return }
 
 	for lid in lids {
-		if lid.to_int() >= self.func.local_types.length() { continue }
+		if lid.to_int() >= self.func.local_types.length().to_int_wrapping() { continue }
 
 		void self.func.emit(
 			self.cur, MOP_DROP, self.func.local_types[lid.to_int()], lid, MIR_NONE,
@@ -1936,7 +1950,7 @@ fn var LowerFn.lower_for_split(
 	)
 	self.loop_continues.append(step)
 	self.loop_exits.append(exit)
-	self.loop_deferred_depths.append(self.deferred_scopes.length())
+	self.loop_deferred_depths.append(self.deferred_scopes.length().to_int_wrapping())
 	self.lower_stmt(hir, body_h)
 	void self.loop_deferred_depths.pop()
 	void self.loop_continues.pop()
@@ -1975,14 +1989,14 @@ fn var LowerFn.lower_stmt(hir &HirModule, node UInt32, keep_temps Bool = false) 
 	sc_lid := self.shared.scope_close_local.get(node)
 	if (
 		sc_lid != null
-		and sc_lid.to_int() < self.owner_locals.length()
+		and sc_lid.to_int() < self.owner_locals.length().to_int_wrapping()
 		and not self.owner_locals[sc_lid.to_int()]
 		and not (
-			sc_lid.to_int() < self.func.local_is_ptr.length()
+			sc_lid.to_int() < self.func.local_is_ptr.length().to_int_wrapping()
 			and self.func.local_is_ptr[sc_lid.to_int()]
 		)
 		and not (
-			sc_lid.to_int() < self.func.param_is_var.length()
+			sc_lid.to_int() < self.func.param_is_var.length().to_int_wrapping()
 			and self.func.param_is_var[sc_lid.to_int()]
 		)
 	) {
@@ -2130,7 +2144,7 @@ fn var LowerFn.lower_stmt_node(
 	if node != HIR_NONE {
 		span := hir.span(node).clone()
 		if not keep_temps {
-			self.drop_temps(hir, mark, span.clone())
+			self.drop_temps(hir, mark.to_int_wrapping(), span.clone())
 		}
 
 		tag := hir.tag(node)
@@ -2189,13 +2203,15 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 
 			if sc_lid != null and i >= close_tail_start {
 				while (
-					drop_idx < block_drops.length()
+					drop_idx < block_drops.length().to_int_wrapping()
 					and self.place_root(block_drops[drop_idx].local_id) > sc_lid
 				) {
 					ds := block_drops[drop_idx]
 					ds_is_field := (
-						ds.local_id.to_int() < self.place_parent.length()
-						and self.place_parent[ds.local_id.to_int()] != PLACE_NONE
+						ds.local_id.to_int() < self.place_parent.length().to_int_wrapping()
+						and self.place_parent[
+							ds.local_id.to_int()
+						] != PLACE_NONE
 					)
 					if not ds_is_field {
 						self.drain_top_deferred(hir, ds.local_id, span.clone())
@@ -2206,10 +2222,10 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 			}
 
 			if sc_lid != null and sc_lid != partial_moved_root {
-				var si = self.deferred_scopes.length() - 1
+				var si = self.deferred_scopes.length().to_int_wrapping() - 1
 
 				while si >= 0 {
-					var di = self.deferred_scopes[si].length() - 1
+					var di = self.deferred_scopes[si].length().to_int_wrapping() - 1
 
 					while di >= 0 {
 						dc := self.deferred_scopes[si][di]
@@ -2236,7 +2252,7 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 				p := self.place_of_expr(hir, rhs)
 				if (
 					p != null and not is_copy_type(hir.ty(rhs))
-					and p.to_int() < self.place_parent.length()
+					and p.to_int() < self.place_parent.length().to_int_wrapping()
 					and self.place_parent[p.to_int()] != PLACE_NONE
 				) {
 					partial_moved_root = self.place_root(p)
@@ -2247,10 +2263,10 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			while drop_idx < block_drops.length() {
+			while drop_idx < block_drops.length().to_int_wrapping() {
 				ds := block_drops[drop_idx]
 				ds_is_field := (
-					ds.local_id.to_int() < self.place_parent.length()
+					ds.local_id.to_int() < self.place_parent.length().to_int_wrapping()
 					and self.place_parent[ds.local_id.to_int()] != PLACE_NONE
 				)
 				if not ds_is_field {
@@ -2332,8 +2348,10 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 			if ret_sites != null {
 				for site in ret_sites.clone() {
 					is_field := (
-						site.local_id.to_int() < self.place_parent.length()
-						and self.place_parent[site.local_id.to_int()] != PLACE_NONE
+						site.local_id.to_int() < self.place_parent.length().to_int_wrapping()
+						and self.place_parent[
+							site.local_id.to_int()
+						] != PLACE_NONE
 					)
 					site_root := self.place_root(site.local_id)
 					is_moved_remainder := is_field and site_root == ret_moved_root
@@ -2341,10 +2359,12 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 					if not is_moved_remainder {
 						// Drain any deferred overwrites that happened after this local
 						// was declared, across all active scopes in LIFO order.
-						var si = self.deferred_scopes.length() - 1
+						var si = self.deferred_scopes.length().to_int_wrapping() - 1
 
 						while si >= 0 {
-							var di = self.deferred_scopes[si].length() - 1
+							var di = (
+								self.deferred_scopes[si].length().to_int_wrapping() - 1
+							)
 
 							while di >= 0 {
 								dc := self.deferred_scopes[si][di]
@@ -2364,7 +2384,7 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 
 			self.drain_deferred_down_to(hir, 0, span.clone())
 
-			var ofi = self.owned_for_loops.length() - 1
+			var ofi = self.owned_for_loops.length().to_int_wrapping() - 1
 
 			while ofi >= 0 {
 				ofl := self.owned_for_loops[ofi]
@@ -2387,7 +2407,7 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 		if tag == HK_LOCAL_SET {
 			self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
 		} else if (
-			local_id.to_int() < self.user_locals.length()
+			local_id.to_int() < self.user_locals.length().to_int_wrapping()
 			and self.user_locals[local_id.to_int()] and local_id > self.max_declared_lid
 		) {
 			self.max_declared_lid = local_id
@@ -2470,7 +2490,7 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 
 		cond_mark := self.pend_local.length()
 		cond := self.lower_expr(hir, hir.lhs(node))
-		self.drop_temps(hir, cond_mark, span.clone())
+		self.drop_temps(hir, cond_mark.to_int_wrapping(), span.clone())
 
 		ex := self.func.push_extra(body)
 		void self.func.push_extra(exit)
@@ -2478,7 +2498,9 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 		self.cur = body
 		self.loop_continues.append(head)
 		self.loop_exits.append(exit)
-		self.loop_deferred_depths.append(self.deferred_scopes.length())
+		self.loop_deferred_depths.append(
+			self.deferred_scopes.length().to_int_wrapping()
+		)
 		self.lower_stmt(hir, hir.rhs(node))
 		void self.loop_deferred_depths.pop()
 		void self.loop_continues.pop()
@@ -2523,7 +2545,9 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 		self.cur = body
 		self.loop_continues.append(step)
 		self.loop_exits.append(exit)
-		self.loop_deferred_depths.append(self.deferred_scopes.length())
+		self.loop_deferred_depths.append(
+			self.deferred_scopes.length().to_int_wrapping()
+		)
 		self.lower_stmt(hir, hir.extra[ex + 2])
 		void self.loop_deferred_depths.pop()
 		void self.loop_continues.pop()
@@ -2601,7 +2625,8 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 		list_v := self.lower_expr(hir, list_h)
 		ety := self.func.local_types[vid.to_int()]
 		is_owned_loop := (
-			self.drops_enabled and vid.to_int() < self.owner_locals.length()
+			self.drops_enabled
+			and vid.to_int() < self.owner_locals.length().to_int_wrapping()
 			and self.owner_locals[vid.to_int()]
 		)
 		if is_owned_loop {
@@ -2650,7 +2675,9 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 		self.set_place_flags(vid, true, span.clone())
 		self.loop_continues.append(step)
 		self.loop_exits.append(exit)
-		self.loop_deferred_depths.append(self.deferred_scopes.length())
+		self.loop_deferred_depths.append(
+			self.deferred_scopes.length().to_int_wrapping()
+		)
 		if is_owned_loop {
 			self.owned_for_loops.append(
 				OwnedForLoop(
@@ -2698,7 +2725,7 @@ fn var LowerFn.lower_stmt_body(hir &HirModule, node UInt32) Void {
 			and self.record_close_result(hir, hir.ty(expr), v, span.clone())
 		) {
 			if self.pend_local.length() > before {
-				self.forget_temps(self.pend_local.length() - 1)
+				self.forget_temps((self.pend_local.length() - 1).to_int_wrapping())
 			}
 		}
 		return
@@ -2867,7 +2894,7 @@ fn var LowerFn.lower_expr(hir &HirModule, node UInt32) UInt32 {
 
 // Forgets the temporaries made since `mark`.
 fn var LowerFn.forget_temps(mark Int) Void {
-	while self.pend_local.length() > mark {
+	while self.pend_local.length().to_int_wrapping() > mark {
 		void self.pend_local.pop()
 		void self.pend_ty.pop()
 		void self.pend_flag.pop()
@@ -2898,7 +2925,10 @@ fn var LowerFn.record_close_result(
 
 	c_eri := (cret_ty - MIR_TY_RESULT_BASE).to_int()
 	f_eri := (self.func.ret_type - MIR_TY_RESULT_BASE).to_int()
-	if c_eri >= hir.result_errs.length() or f_eri >= hir.result_errs.length() {
+	if (
+		c_eri >= hir.result_errs.length().to_int_wrapping()
+		or f_eri >= hir.result_errs.length().to_int_wrapping()
+	) {
 		return false
 	}
 
@@ -2985,7 +3015,7 @@ fn var LowerFn.own_borrowed_error(hir &HirModule, expr, val UInt32, span Span) U
 	if not mir_is_result(rty) { return val }
 
 	ri := (rty - MIR_TY_RESULT_BASE).to_int()
-	if ri >= hir.result_errs.length() { return val }
+	if ri >= hir.result_errs.length().to_int_wrapping() { return val }
 
 	err_ty := hir.result_errs[ri]
 	if (
@@ -3219,7 +3249,7 @@ fn var LowerFn.emit_close_struct_temp(
 	hir &HirModule, ty, loc UInt32, span Span, depth Int
 ) Void {
 	si := (ty - MIR_TY_STRUCT_BASE).to_int()
-	if si >= hir.structs.length() { return }
+	if si >= hir.structs.length().to_int_wrapping() { return }
 
 	s := hir.structs[si]
 
@@ -3228,12 +3258,16 @@ fn var LowerFn.emit_close_struct_temp(
 		return
 	}
 
-	var fi = s.field_types.length() - 1
+	var fi = s.field_types.length().to_int_wrapping() - 1
 
 	while fi >= 0 {
 		if (
-			(fi < s.field_is_ptr.length() and s.field_is_ptr[fi])
-			or (fi < s.field_borrows.length() and s.field_borrows[fi])
+			(
+				fi < s.field_is_ptr.length().to_int_wrapping() and s.field_is_ptr[fi]
+			)
+			or (
+				fi < s.field_borrows.length().to_int_wrapping() and s.field_borrows[fi]
+			)
 		) {
 			fi -= 1
 			continue
@@ -3265,7 +3299,7 @@ fn var LowerFn.drop_struct_temp_except(
 	if ty < MIR_TY_STRUCT_BASE { return }
 
 	si := (ty - MIR_TY_STRUCT_BASE).to_int()
-	if si >= hir.structs.length() { return }
+	if si >= hir.structs.length().to_int_wrapping() { return }
 
 	s := hir.structs[si]
 	if s.is_iface { return }
@@ -3273,12 +3307,17 @@ fn var LowerFn.drop_struct_temp_except(
 	loc := self.func.add_local(ty)
 	void self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, loc, val, span.clone())
 
-	var fi = s.field_types.length() - 1
+	var fi = s.field_types.length().to_int_wrapping() - 1
 
 	while fi >= 0 {
 		if (
-			fi == skip_field or (fi < s.field_is_ptr.length() and s.field_is_ptr[fi])
-			or (fi < s.field_borrows.length() and s.field_borrows[fi])
+			fi == skip_field
+			or (
+				fi < s.field_is_ptr.length().to_int_wrapping() and s.field_is_ptr[fi]
+			)
+			or (
+				fi < s.field_borrows.length().to_int_wrapping() and s.field_borrows[fi]
+			)
 		) {
 			fi -= 1
 			continue
@@ -3306,7 +3345,7 @@ fn var LowerFn.emit_close_list_temp(
 	hir &HirModule, ty, loc UInt32, span Span, depth Int
 ) Void {
 	li := (ty - MIR_TY_LIST_BASE).to_int()
-	if li >= hir.list_elems.length() { return }
+	if li >= hir.list_elems.length().to_int_wrapping() { return }
 
 	et := hir.list_elems[li]
 	lv := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, loc, 0, span.clone())
@@ -3378,7 +3417,7 @@ fn var LowerFn.emit_close_result_temp(
 	hir &HirModule, ty, loc UInt32, span Span, depth Int
 ) Void {
 	ri := (ty - MIR_TY_RESULT_BASE).to_int()
-	if ri >= hir.result_oks.length() { return }
+	if ri >= hir.result_oks.length().to_int_wrapping() { return }
 
 	ok_ty := hir.result_oks[ri]
 	err_ty := hir.result_errs[ri]
@@ -3426,7 +3465,7 @@ fn var LowerFn.emit_close_map_temp(
 ) Void {
 	mi := (ty - MIR_TY_MAP_BASE).to_int()
 
-	if mi >= hir.map_vals.length() {
+	if mi >= hir.map_vals.length().to_int_wrapping() {
 		void self.func.emit(self.cur, MOP_DROP, ty, loc, MIR_NONE, span)
 		return
 	}
@@ -3504,7 +3543,7 @@ fn var LowerFn.emit_list_set_node(hir &HirModule, node UInt32, span Span) Void {
 	if has_close or needs_drop {
 		old := self.func.emit(self.cur, MOP_LIST_SET, ety, pv, mex, span.clone())
 		void self.after_call(hir, node, old, span.clone())
-		self.forget_temps(incoming_mark)
+		self.forget_temps(incoming_mark.to_int_wrapping())
 
 		old_loc := self.func.add_local(ety)
 		void self.func.emit(
@@ -3572,7 +3611,7 @@ fn var LowerFn.emit_drop_result_err_only(
 	if ty < MIR_TY_RESULT_BASE { return }
 
 	ri := (ty - MIR_TY_RESULT_BASE).to_int()
-	if ri >= hir.result_errs.length() { return }
+	if ri >= hir.result_errs.length().to_int_wrapping() { return }
 
 	err_ty := hir.result_errs[ri]
 	var outer_done UInt32 = MIR_NONE
@@ -3619,7 +3658,7 @@ fn var LowerFn.emit_drop_result_err_only(
 // Drops (or closes, for resource values), last made first, the temporaries made since
 // `mark` except the last `keep`, which the path leaving the statement early does not own.
 fn var LowerFn.release_temps(hir &HirModule, mark, keep Int, span Span) Void {
-	var at = self.pend_local.length() - keep
+	var at = self.pend_local.length().to_int_wrapping() - keep
 
 	while at > mark {
 		at -= 1
@@ -3742,7 +3781,10 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 				if ttag == HK_LOCAL_GET or ttag == HK_LOCAL_ADDR {
 					lid := hir.lhs(tail_node).to_int()
-					if (lid < self.owner_locals.length() and not self.owner_locals[lid]) {
+					if (
+						lid < self.owner_locals.length().to_int_wrapping()
+						and not self.owner_locals[lid]
+					) {
 						tail_borrows_temp = true
 					}
 				}
@@ -3750,7 +3792,9 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 			if not tail_borrows_temp {
 				keep := self.pend_local.length() - last_mark
-				self.release_temps(hir, mark, keep, span)
+				self.release_temps(
+					hir, mark.to_int_wrapping(), keep.to_int_wrapping(), span
+				)
 
 				var kept_locals = List[UInt32]()
 				var kept_tys = List[UInt32]()
@@ -3762,9 +3806,9 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 					kept_flags.append(self.pend_flag[k])
 				}
 
-				self.forget_temps(mark)
+				self.forget_temps(mark.to_int_wrapping())
 
-				for k in 0..kept_locals.length() {
+				for k in 0..kept_locals.length().to_int_wrapping() {
 					self.pend_local.append(kept_locals[k])
 					self.pend_ty.append(kept_tys[k])
 					self.pend_flag.append(kept_flags[k])
@@ -3835,7 +3879,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 		rhs_mark := self.pend_local.length()
 		rv := self.lower_expr(hir, hir.rhs(node))
-		self.drop_temps(hir, rhs_mark, span.clone())
+		self.drop_temps(hir, rhs_mark.to_int_wrapping(), span.clone())
 
 		if not self.func.is_terminated(self.cur) {
 			void self.func.emit(
@@ -3937,11 +3981,12 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 				self.cur, MOP_LOCAL_STORE, TY_VOID, res_loc, fb_owned, span.clone()
 			)
 			self.release_temps(
-				hir, none_mark, if rhs_kept { 1 } else { 0 }, span.clone()
+				hir, none_mark.to_int_wrapping(), if rhs_kept { 1 } else { 0 },
+				span.clone()
 			)
 		}
 
-		self.forget_temps(none_mark)
+		self.forget_temps(none_mark.to_int_wrapping())
 
 		none_end := self.cur
 
@@ -4077,7 +4122,9 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 		if mir_is_result(rty) {
 			idx := (rty - MIR_TY_RESULT_BASE).to_int()
-			if idx < hir.result_errs.length() { err_ty = hir.result_errs[idx] }
+			if idx < hir.result_errs.length().to_int_wrapping() {
+				err_ty = hir.result_errs[idx]
+			}
 		}
 
 		ev := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, err_ty, rv, 0, span.clone())
@@ -4087,7 +4134,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 		self.release_temps(hir, 0, owned, span.clone())
 		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
 
-		var ofi = self.owned_for_loops.length() - 1
+		var ofi = self.owned_for_loops.length().to_int_wrapping() - 1
 
 		while ofi >= 0 {
 			ofl := self.owned_for_loops[ofi]
@@ -4571,7 +4618,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 		if mty >= MIR_TY_MAP_BASE and mty < MIR_TY_RESULT_BASE {
 			mi := (mty - MIR_TY_MAP_BASE).to_int()
 
-			if mi < hir.map_vals.length() {
+			if mi < hir.map_vals.length().to_int_wrapping() {
 				vt := hir.map_vals[mi]
 				vlty := find_list_ty(hir, vt)
 
@@ -4641,7 +4688,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 		if mty >= MIR_TY_MAP_BASE and mty < MIR_TY_RESULT_BASE {
 			mi := (mty - MIR_TY_MAP_BASE).to_int()
 
-			if mi < hir.map_vals.length() {
+			if mi < hir.map_vals.length().to_int_wrapping() {
 				vt := hir.map_vals[mi]
 				vlty := find_list_ty(hir, vt)
 
@@ -4670,7 +4717,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 		if mty >= MIR_TY_MAP_BASE and mty < MIR_TY_RESULT_BASE {
 			mi := (mty - MIR_TY_MAP_BASE).to_int()
 
-			if mi < hir.map_vals.length() {
+			if mi < hir.map_vals.length().to_int_wrapping() {
 				vt := hir.map_vals[mi]
 				vlty := find_list_ty(hir, vt)
 
@@ -4848,7 +4895,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 		res := self.func.emit(self.cur, MOP_LIST_INSERT, TY_VOID, pv, mex, span.clone())
 		void self.after_call(hir, node, res, span)
-		self.forget_temps(incoming_mark)
+		self.forget_temps(incoming_mark.to_int_wrapping())
 		return res
 	}
 
@@ -4906,8 +4953,12 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 		if mir_is_result(ty) {
 			idx := (ty - MIR_TY_RESULT_BASE).to_int()
-			if idx < hir.result_oks.length() { ok_ty = hir.result_oks[idx] }
-			if idx < hir.result_errs.length() { err_ty = hir.result_errs[idx] }
+			if idx < hir.result_oks.length().to_int_wrapping() {
+				ok_ty = hir.result_oks[idx]
+			}
+			if idx < hir.result_errs.length().to_int_wrapping() {
+				err_ty = hir.result_errs[idx]
+			}
 		}
 
 		has_close := type_has_close(hir, self.shared.close_fns, err_ty, 0)
@@ -5336,7 +5387,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 		made := self.func.emit(self.cur, MOP_CALL, ty, sig_fn, mex, span.clone())
 
 		// What C wrote through a `pointer_to` argument goes back into its place.
-		self.finish_c_writebacks(cwb_mark, span)
+		self.finish_c_writebacks(cwb_mark.to_int_wrapping(), span)
 		return made
 	}
 
@@ -5401,10 +5452,18 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 			vals.append(fv)
 
 			if (
-				self.drops_enabled and not self.func.is_terminated(self.cur)
-				and fv != MIR_NONE and fi + 1 < fc
-				and not (fi < st.field_borrows.length() and st.field_borrows[fi])
-				and not (fi < st.field_is_ptr.length() and st.field_is_ptr[fi])
+				self.drops_enabled
+				and not self.func.is_terminated(self.cur)
+				and fv != MIR_NONE
+				and fi + 1 < fc
+				and not (
+					fi < st.field_borrows.length().to_int_wrapping()
+					and st.field_borrows[fi]
+				)
+				and not (
+					fi < st.field_is_ptr.length().to_int_wrapping()
+					and st.field_is_ptr[fi]
+				)
 			) {
 				fty := hir.ty(fnode)
 
@@ -5472,7 +5531,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 
 		if self.temp_field_moves.contains(node) {
 			if hir.close_temps.contains(lhs) and self.pend_local.length() > before {
-				self.forget_temps(self.pend_local.length() - 1)
+				self.forget_temps((self.pend_local.length() - 1).to_int_wrapping())
 			}
 
 			v := self.func.emit(
@@ -5571,14 +5630,14 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 				made = self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
 			}
 
-			self.finish_c_writebacks(cwb_mark, span.clone())
+			self.finish_c_writebacks(cwb_mark.to_int_wrapping(), span.clone())
 
 			res := self.after_call(hir, node, made, span.clone())
 			return self.keep_copy(node, res, span)
 		}
 
 		made := self.lower_status_call(hir, callee, mex, raw_ty, ty, span.clone())
-		self.finish_c_writebacks(cwb_mark, span.clone())
+		self.finish_c_writebacks(cwb_mark.to_int_wrapping(), span.clone())
 
 		res := self.after_call(hir, node, made, span.clone())
 		return self.keep_copy(node, res, span)
@@ -5589,7 +5648,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 		cond := self.lower_expr(hir, hir.lhs(node))
 
 		if ty == TY_VOID {
-			self.drop_temps(hir, cond_mark, span.clone())
+			self.drop_temps(hir, cond_mark.to_int_wrapping(), span.clone())
 
 			// The sites keyed to a `?` are the scope ends of its error path, emitted
 			// there; the condition's value continuing must not drop them too.
@@ -5745,7 +5804,7 @@ fn var LowerFn.lower_expr_node(hir &HirModule, node UInt32) UInt32 {
 	}
 
 	var acc = self.lower_expr(hir, cur)
-	var si = spine.length() - 1
+	var si = spine.length().to_int_wrapping() - 1
 
 	while si >= 0 {
 		n := spine[si]
@@ -5838,9 +5897,12 @@ fn var LowerFn.lower_branch_val_info(hir &HirModule, node UInt32) BranchVal {
 		and branch_tail_is_temp(hir, self.temp_nodes, node)
 	)
 	if not self.func.is_terminated(self.cur) {
-		self.release_temps(hir, mark, if kept { 1 } else { 0 }, hir.span(node).clone())
+		self.release_temps(
+			hir, mark.to_int_wrapping(), if kept { 1 } else { 0 },
+			hir.span(node).clone()
+		)
 	}
-	self.forget_temps(mark)
+	self.forget_temps(mark.to_int_wrapping())
 	return BranchVal(val: v, is_temp: kept)
 }
 
@@ -6009,7 +6071,7 @@ fn var LowerFn.lower_match(hir &HirModule, node, ty UInt32, span Span) UInt32 {
 			}
 
 			if (
-				lid.to_int() < self.owner_locals.length()
+				lid.to_int() < self.owner_locals.length().to_int_wrapping()
 				and self.owner_locals[lid.to_int()]
 			) {
 				arm_took = true
@@ -6100,7 +6162,7 @@ fn lower_builtin_stub(hir &HirModule, var mf &MirFunc, enable_drops Bool) Bool {
 		}
 
 		li := (p0_ty - MIR_TY_LIST_BASE).to_int()
-		if li >= hir.list_elems.length() { return false }
+		if li >= hir.list_elems.length().to_int_wrapping() { return false }
 
 		entry_ty := hir.list_elems[li]
 		if entry_ty < MIR_TY_STRUCT_BASE or entry_ty >= MIR_TY_ENUM_BASE {
@@ -6108,7 +6170,10 @@ fn lower_builtin_stub(hir &HirModule, var mf &MirFunc, enable_drops Bool) Bool {
 		}
 
 		si := (entry_ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= hir.structs.length() or hir.structs[si].field_types.length() < 2 {
+		if (
+			si >= hir.structs.length().to_int_wrapping()
+			or hir.structs[si].field_types.length() < 2
+		) {
 			return false
 		}
 
@@ -6178,7 +6243,12 @@ fn lower_builtin_stub(hir &HirModule, var mf &MirFunc, enable_drops Bool) Bool {
 
 		li := (p0_ty - MIR_TY_LIST_BASE).to_int()
 		mi := (ret_ty - MIR_TY_MAP_BASE).to_int()
-		if li >= hir.list_elems.length() or mi >= hir.map_keys.length() { return false }
+		if (
+			li >= hir.list_elems.length().to_int_wrapping()
+			or mi >= hir.map_keys.length().to_int_wrapping()
+		) {
+			return false
+		}
 
 		et := hir.list_elems[li]
 		kt := hir.map_keys[mi]
@@ -6292,7 +6362,7 @@ fn lower_one_func(
 	mf.is_extern = (f.is_extern or f.is_abstract) and f.c_op == C_OP_NONE
 	mf.c_abi = f.is_c_abi
 	mf.variadic = f.is_variadic or f.variadic_fixed >= 0
-	mf.nfixed = if f.variadic_fixed >= 0 { f.variadic_fixed } else { f.param_types.length() }
+	mf.nfixed = if f.variadic_fixed >= 0 { f.variadic_fixed } else { f.param_types.length().to_int_wrapping() }
 	mf.param_is_var = f.param_is_var.clone()
 	mf.recv_move = (
 		f.recv_move or (not f.param_modes.is_empty() and f.param_modes[0] == 1)
@@ -6327,8 +6397,8 @@ fn lower_one_func(
 		err_only_temps: facts.err_only_temps.clone(),
 		err_only_locals: facts.err_only_locals.clone(), func_ret_borrow: f.ret_borrow
 	)
-	for pi in 0..f.param_types.length() {
-		if pi >= f.param_modes.length() or f.param_modes[pi] != 1 {
+	for pi in 0..f.param_types.length().to_int_wrapping() {
+		if pi >= f.param_modes.length().to_int_wrapping() or f.param_modes[pi] != 1 {
 			lf.borrowed_params.add(pi.to_uint32() or 0)
 		}
 	}
@@ -6382,13 +6452,16 @@ fn lower_one_func(
 
 	lf.place_parent = facts.place_parent.clone()
 	lf.place_field = facts.place_field.clone()
-	for _p in 0..lf.place_parent.length() {
+	for _p in 0..lf.place_parent.length().to_int_wrapping() {
 		lf.place_children.append(List[UInt32]())
 	}
 
-	for p in 0..lf.place_parent.length() {
+	for p in 0..lf.place_parent.length().to_int_wrapping() {
 		parent := lf.place_parent[p]
-		if parent == PLACE_NONE or parent.to_int() >= lf.place_children.length() {
+		if (
+			parent == PLACE_NONE
+			or parent.to_int() >= lf.place_children.length().to_int_wrapping()
+		) {
 			continue
 		}
 
@@ -6397,7 +6470,7 @@ fn lower_one_func(
 		lf.place_child_map[place_child_key(parent, lf.place_field[p])] = pu
 	}
 
-	for lid in 0..facts.needs_drop_flag.length() {
+	for lid in 0..facts.needs_drop_flag.length().to_int_wrapping() {
 		if not facts.needs_drop_flag[lid] { continue }
 
 		fid := lf.func.local_types.length().to_uint32() or 0
@@ -6412,7 +6485,8 @@ fn lower_one_func(
 		root := lf.place_root(lu).to_int()
 		init_v := lf.func.emit(
 			lf.cur, MOP_BCONST, TY_BOOL,
-			if root < f.param_names.length() { 1 } else { 0 }, 0, span_none()
+			if root < f.param_names.length().to_int_wrapping() { 1 } else { 0 }, 0,
+			span_none()
 		)
 		void lf.func.emit(lf.cur, MOP_LOCAL_STORE, TY_VOID, fid, init_v, span_none())
 	}
@@ -6423,7 +6497,7 @@ fn lower_one_func(
 	if mir_is_result(f.ret_type) {
 		f_eri := (f.ret_type - MIR_TY_RESULT_BASE).to_int()
 
-		if f_eri < hir.result_errs.length() {
+		if f_eri < hir.result_errs.length().to_int_wrapping() {
 			fn_err_ty := hir.result_errs[f_eri]
 			var need_close_err = false
 			var need_incompat = false
@@ -6432,7 +6506,7 @@ fn lower_one_func(
 				if mir_is_result(cret_ty) {
 					c_eri := (cret_ty - MIR_TY_RESULT_BASE).to_int()
 
-					if c_eri < hir.result_errs.length() {
+					if c_eri < hir.result_errs.length().to_int_wrapping() {
 						if hir.result_errs[c_eri] == fn_err_ty {
 							need_close_err = true
 						} else {
@@ -6468,8 +6542,12 @@ fn lower_one_func(
 	if not lf.func.is_terminated(lf.cur) {
 		is_void_res := (
 			mir_is_result(f.ret_type)
-			and (f.ret_type - MIR_TY_RESULT_BASE).to_int() < hir.result_oks.length()
-			and hir.result_oks[(f.ret_type - MIR_TY_RESULT_BASE).to_int()] == TY_VOID
+			and (
+				f.ret_type - MIR_TY_RESULT_BASE
+			).to_int() < hir.result_oks.length().to_int_wrapping()
+			and hir.result_oks[
+				(f.ret_type - MIR_TY_RESULT_BASE).to_int()
+			] == TY_VOID
 		)
 
 		if is_void_res {
@@ -6579,10 +6657,10 @@ fn collect_default_locals(hir &HirModule, node UInt32, var ltypes &List[UInt32])
 	if tag == HK_LOCAL_DEF {
 		lid := hir.lhs(node).to_int()
 		rhs := hir.rhs(node)
-		while ltypes.length() <= lid {
+		while ltypes.length().to_int_wrapping() <= lid {
 			ltypes.append(TY_INT)
 		}
-		ltypes[lid] = hir.ty(rhs)
+		ltypes[lid.to_uint64_wrapping()] = hir.ty(rhs)
 		collect_default_locals(hir, rhs, ltypes)
 		return
 	}
@@ -6637,7 +6715,7 @@ fn lower_default_func(
 	if not earlier_tys.is_empty() {
 		rec_v := lf.func.emit(lf.cur, MOP_LOCAL_LOAD, struct_ty, 0, 0, span_none())
 
-		for k in 0..earlier_tys.length() {
+		for k in 0..earlier_tys.length().to_int_wrapping() {
 			fv := lf.func.emit(
 				lf.cur, MOP_FIELD_GET, earlier_tys[k], rec_v, k.to_uint32() or 0,
 				span_none()
@@ -6667,7 +6745,7 @@ fn is_hir_json_tree(hir &HirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	ei := (ty - MIR_TY_ENUM_BASE).to_int()
-	if ei >= hir.enums.length() { return false }
+	if ei >= hir.enums.length().to_int_wrapping() { return false }
 
 	en := hir.enums[ei]
 	if (
@@ -6810,7 +6888,7 @@ fn lower_c_entry(hir &HirModule, target &HirFunc, enter_fn UInt32) MirFunc {
 		f"__cfn_{target.name}",
 		false,
 		target.param_names.length().to_uint32() or 0,
-		(0..target.param_types.length()).map(
+		(0..target.param_types.length().to_int_wrapping()).map(
 			k => if is_word[k] { TY_INT } else { target.param_types[k] }
 		),
 		if ret_word { TY_INT } else { target.ret_type },
@@ -6825,7 +6903,7 @@ fn lower_c_entry(hir &HirModule, target &HirFunc, enter_fn UInt32) MirFunc {
 
 	var args = List[UInt32]()
 
-	for k in 0..target.param_types.length() {
+	for k in 0..target.param_types.length().to_int_wrapping() {
 		raw := lf.func.emit(
 			lf.cur, MOP_LOCAL_LOAD,
 			if is_word[k] { TY_INT } else { target.param_types[k] }, k.to_uint32() or 0,
@@ -6887,8 +6965,12 @@ fn lower_adapter(hir &HirModule, target &HirFunc) MirFunc {
 		(target.param_names.length() + 1).to_uint32() or 0, ltypes, target.ret_type
 	)
 	var vars = [true]
-	for k in 0..target.param_names.length() {
-		vars.append(k < target.param_is_var.length() and target.param_is_var[k])
+	for k in 0..target.param_names.length().to_int_wrapping() {
+		vars.append(
+			k < target.param_is_var.length().to_int_wrapping() and target.param_is_var[
+				k
+			]
+		)
 	}
 	mf.param_is_var = vars.clone()
 	mf.span = target.span.clone()
@@ -6898,7 +6980,7 @@ fn lower_adapter(hir &HirModule, target &HirFunc) MirFunc {
 	span := target.span.clone()
 	var args = List[UInt32]()
 
-	for k in 0..target.param_names.length() {
+	for k in 0..target.param_names.length().to_int_wrapping() {
 		local := (k + 1).to_uint32() or 0
 		args.append(
 			if vars[k + 1] {
@@ -6942,7 +7024,7 @@ export fn lower_hir_with_own(
 	hir &HirModule, own &OwnResult, enable_drops Bool
 ) MirModule {
 	var facts_by_fn = Map[UInt32, Int]()
-	for i in 0..own.funcs.length() {
+	for i in 0..own.funcs.length().to_int_wrapping() {
 		facts_by_fn[own.funcs[i].fn_id] = i
 	}
 
@@ -6950,7 +7032,7 @@ export fn lower_hir_with_own(
 	var adapters = Map[UInt32, UInt32]()
 	var adapted = List[HirFunc]()
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] != HK_FN_VALUE or adapters.contains(hir.a[n]) { continue }
 
 		adapters[hir.a[n]] = (hir.funcs.length() + adapted.length()).to_uint32() or 0
@@ -7003,7 +7085,7 @@ export fn lower_hir_with_own(
 	var list_elems = hir.list_elems.clone()
 	var int_list_idx = -1
 
-	for i in 0..list_elems.length() {
+	for i in 0..list_elems.length().to_int_wrapping() {
 		if list_elems[i] == TY_INT {
 			int_list_idx = i
 			break
@@ -7011,7 +7093,7 @@ export fn lower_hir_with_own(
 	}
 
 	if int_list_idx < 0 {
-		int_list_idx = list_elems.length()
+		int_list_idx = list_elems.length().to_int_wrapping()
 		list_elems.append(TY_INT)
 	}
 
@@ -7039,7 +7121,7 @@ export fn lower_hir_with_own(
 	}
 
 	var scope_close_local = Map[UInt32, UInt32]()
-	for i in 0..hir.scope_closes.length() {
+	for i in 0..hir.scope_closes.length().to_int_wrapping() {
 		scope_close_local[hir.scope_closes[i]] = hir.scope_close_locals[i]
 	}
 
@@ -7056,7 +7138,7 @@ export fn lower_hir_with_own(
 	var c_calls = Map[UInt32, UInt32]()
 	c_base := (hir.funcs.length() + adapted.length()).to_uint32() or 0
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] == HK_CALL {
 			callee := hir.a[n].to_int()
 			if hir.funcs[callee].c_op != C_OP_CFN { continue }
@@ -7119,22 +7201,26 @@ export fn lower_hir_with_own(
 	for target in c_entry_targets {
 		funcs.append(lower_c_entry(hir, target, c_enter_fn))
 	}
-	for k in 0..c_sig_types.length() {
+	for k in 0..c_sig_types.length().to_int_wrapping() {
 		funcs.append(lower_c_call_sig(hir, c_sig_types[k], k))
 	}
 	name_closures(funcs)
 
 	var default_funcs = List[List[UInt32]]()
 
-	for si in 0..hir.structs.length() {
+	for si in 0..hir.structs.length().to_int_wrapping() {
 		s := hir.structs[si]
 		var ids = List[UInt32]()
 
-		for fi in 0..s.field_types.length() {
-			closed := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+		for fi in 0..s.field_types.length().to_int_wrapping() {
+			closed := if fi < s.field_defaults.length().to_int_wrapping() {
+				s.field_defaults[fi]
+			} else {
+				HIR_NONE
+			}
 			expr := if closed != HIR_NONE {
 				closed
-			} else if fi < s.field_local_defaults.length() {
+			} else if fi < s.field_local_defaults.length().to_int_wrapping() {
 				s.field_local_defaults[fi]
 			} else {
 				HIR_NONE
@@ -7191,7 +7277,7 @@ export fn lower_hir_with_own(
 	var struct_eq_hooks = List[UInt32]()
 	var struct_hash_hooks = List[UInt32]()
 
-	for si in 0..hir.structs.length() {
+	for si in 0..hir.structs.length().to_int_wrapping() {
 		s := hir.structs[si]
 		sty := MIR_TY_STRUCT_BASE + s.id
 		var th UInt32 = 0
@@ -7252,7 +7338,7 @@ export fn lower_hir_with_own(
 	var enum_eq_hooks = List[UInt32]()
 	var enum_hash_hooks = List[UInt32]()
 
-	for ei in 0..hir.enums.length() {
+	for ei in 0..hir.enums.length().to_int_wrapping() {
 		en := hir.enums[ei]
 		ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 		var th UInt32 = 0
@@ -7365,7 +7451,7 @@ export fn lower_hir_with_own(
 
 	var enums = List[MirEnum]()
 
-	for ei in 0..hir.enums.length() {
+	for ei in 0..hir.enums.length().to_int_wrapping() {
 		e := hir.enums[ei]
 		enums.append(MirEnum(
 			name: e.name.clone(), flat_field_types: e.flat_field_types.clone(),
@@ -7388,11 +7474,11 @@ export fn lower_hir_with_own(
 		ps => {
 			if ps.is_empty() { return false } p0 := ps[0]
 			if not is_struct_ty(p0) { return false } si := struct_idx(p0)
-			return si < structs.length() and structs[si].is_word
+			return si < structs.length().to_int_wrapping() and structs[si].is_word
 		}
 	)
 
-	fn_param_counts := hir.fn_sig_params.map(ps => ps.length())
+	fn_param_counts := hir.fn_sig_params.map(ps => ps.length().to_int_wrapping())
 	var module = MirModule(
 		funcs: funcs, structs: structs, uses_runtime: uses_rt, enums: enums,
 		list_elems: list_elems, map_keys: hir.map_keys.clone(),
@@ -7404,7 +7490,7 @@ export fn lower_hir_with_own(
 		fn_arg_is_word: fn_arg_is_word, fn_param_counts: fn_param_counts
 	)
 	boxed := boxed_enums(module)
-	for i in 0..boxed.length() {
+	for i in 0..boxed.length().to_int_wrapping() {
 		module.enums[i].boxed = boxed[i]
 	}
 	module.boxed_opts = boxed_opts(module)
@@ -7448,7 +7534,8 @@ fn hir_type_fully_moved_by_close(
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
 		return (
-			sid < hir.structs.length() and struct_close_moves_self(hir, sid, close_fns)
+			sid < hir.structs.length().to_int_wrapping()
+			and struct_close_moves_self(hir, sid, close_fns)
 		)
 	}
 
@@ -7468,15 +7555,19 @@ fn hir_type_has_move_close(
 
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
-		if sid >= hir.structs.length() { return false }
+		if sid >= hir.structs.length().to_int_wrapping() { return false }
 		if struct_close_moves_self(hir, sid, close_fns) { return true }
 
 		s := hir.structs[sid]
 		if s.is_iface { return false }
 
-		for fi in 0..s.field_types.length() {
-			if fi < s.field_is_ptr.length() and s.field_is_ptr[fi] { continue }
-			if fi < s.field_borrows.length() and s.field_borrows[fi] { continue }
+		for fi in 0..s.field_types.length().to_int_wrapping() {
+			if fi < s.field_is_ptr.length().to_int_wrapping() and s.field_is_ptr[fi] {
+				continue
+			}
+			if fi < s.field_borrows.length().to_int_wrapping() and s.field_borrows[fi] {
+				continue
+			}
 			if hir_type_has_move_close(hir, close_fns, s.field_types[fi], depth + 1) {
 				return true
 			}
@@ -7487,7 +7578,7 @@ fn hir_type_has_move_close(
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= hir.enums.length() { return false }
+		if ei >= hir.enums.length().to_int_wrapping() { return false }
 
 		for ft in hir.enums[ei].flat_field_types {
 			if hir_type_has_move_close(hir, close_fns, ft, depth + 1) { return true }
@@ -7498,7 +7589,7 @@ fn hir_type_has_move_close(
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
 		return (
-			li < hir.list_elems.length()
+			li < hir.list_elems.length().to_int_wrapping()
 			and hir_type_has_move_close(hir, close_fns, hir.list_elems[li], depth + 1)
 		)
 	}
@@ -7510,7 +7601,7 @@ fn hir_type_has_move_close(
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_RESULT_BASE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
 		return (
-			mi < hir.map_vals.length()
+			mi < hir.map_vals.length().to_int_wrapping()
 			and hir_type_has_move_close(hir, close_fns, hir.map_vals[mi], depth + 1)
 		)
 	}
@@ -7518,7 +7609,7 @@ fn hir_type_has_move_close(
 	if mir_is_result(ty) {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
 		return (
-			ri < hir.result_oks.length()
+			ri < hir.result_oks.length().to_int_wrapping()
 			and hir_type_has_move_close(hir, close_fns, hir.result_oks[ri], depth + 1)
 		)
 	}
@@ -7527,7 +7618,7 @@ fn hir_type_has_move_close(
 }
 
 fn find_list_ty(hir &HirModule, et UInt32) UInt32 {
-	for i in 0..hir.list_elems.length() {
+	for i in 0..hir.list_elems.length().to_int_wrapping() {
 		if hir.list_elems[i] == et {
 			return MIR_TY_LIST_BASE + (i.to_uint32() or 0)
 		}
@@ -7543,14 +7634,18 @@ fn type_has_close(
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= hir.structs.length() { return false }
+		if si >= hir.structs.length().to_int_wrapping() { return false }
 
 		s := hir.structs[si]
 		if s.is_iface { return false }
 
-		for fi in 0..s.field_types.length() {
-			if fi < s.field_is_ptr.length() and s.field_is_ptr[fi] { continue }
-			if fi < s.field_borrows.length() and s.field_borrows[fi] { continue }
+		for fi in 0..s.field_types.length().to_int_wrapping() {
+			if fi < s.field_is_ptr.length().to_int_wrapping() and s.field_is_ptr[fi] {
+				continue
+			}
+			if fi < s.field_borrows.length().to_int_wrapping() and s.field_borrows[fi] {
+				continue
+			}
 			if type_has_close(hir, close_fns, s.field_types[fi], depth + 1) {
 				return true
 			}
@@ -7561,7 +7656,7 @@ fn type_has_close(
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= hir.enums.length() { return false }
+		if ei >= hir.enums.length().to_int_wrapping() { return false }
 
 		for ft in hir.enums[ei].flat_field_types {
 			if type_has_close(hir, close_fns, ft, depth + 1) { return true }
@@ -7572,7 +7667,7 @@ fn type_has_close(
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
 		return (
-			li < hir.list_elems.length()
+			li < hir.list_elems.length().to_int_wrapping()
 			and type_has_close(hir, close_fns, hir.list_elems[li], depth + 1)
 		)
 	}
@@ -7580,7 +7675,7 @@ fn type_has_close(
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
 		return (
-			mi < hir.map_vals.length()
+			mi < hir.map_vals.length().to_int_wrapping()
 			and type_has_close(hir, close_fns, hir.map_vals[mi], depth + 1)
 		)
 	}
@@ -7591,7 +7686,7 @@ fn type_has_close(
 
 	if ty >= MIR_TY_RESULT_BASE {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
-		if ri >= hir.result_oks.length() { return false }
+		if ri >= hir.result_oks.length().to_int_wrapping() { return false }
 
 		return (
 			type_has_close(hir, close_fns, hir.result_oks[ri], depth + 1)

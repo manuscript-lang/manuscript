@@ -80,8 +80,8 @@ fn method_name_start(source &String, recv_start UInt32) UInt32 {
 	var i = recv_start.to_int()
 	var depth = 0
 
-	while i < n {
-		c := bytes.get(i)
+	while i < n.to_int_wrapping() {
+		c := bytes.get(i.to_uint64_wrapping())
 
 		if c == 91 {
 			depth += 1
@@ -120,10 +120,10 @@ fn type_node_has_nested_self(ast &Ast, node UInt32, top_level Bool) Bool {
 	name_id := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
 
-	if name_id == 0 and ex + 1 < ast.extra.length() {
+	if name_id == 0 and ex + 1 < ast.extra.length().to_int_wrapping() {
 		kind := ast.extra[ex]
 		if type_node_has_nested_self(ast, ast.extra[ex + 1], false) { return true }
-		if kind == 3 and ex + 2 < ast.extra.length() {
+		if kind == 3 and ex + 2 < ast.extra.length().to_int_wrapping() {
 			return type_node_has_nested_self(ast, ast.extra[ex + 2], false)
 		}
 
@@ -134,7 +134,10 @@ fn type_node_has_nested_self(ast &Ast, node UInt32, top_level Bool) Bool {
 		return not top_level
 	}
 
-	if name_id != 0 and ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
+	if (
+		name_id != 0 and ex + 1 < ast.extra.length().to_int_wrapping()
+		and ast.extra[ex + 1] > 0
+	) {
 		tc := ast.extra[ex + 1].to_int()
 		for k in 0..tc {
 			if type_node_has_nested_self(ast, ast.extra[ex + 2 + k], false) {
@@ -164,10 +167,13 @@ fn receiver_decl_tparams(cx &Checker, graph &ProjectGraph, rty UInt32) List[Stri
 	if is_struct_ty(rty) {
 		sid := struct_idx(rty)
 
-		if sid >= 0 and sid < cx.struct_mod_ids.length() {
+		if sid >= 0 and sid < cx.struct_mod_ids.length().to_int_wrapping() {
 			home := cx.struct_mod_ids[sid]
 			d := cx.struct_decl_nodes[sid]
-			if home >= 0 and home < graph.modules.length() and d != AST_NONE {
+			if (
+				home >= 0 and home < graph.modules.length().to_int_wrapping()
+				and d != AST_NONE
+			) {
 				return graph.modules[home].ast.type_params(d)
 			}
 		}
@@ -179,7 +185,10 @@ fn receiver_decl_tparams(cx &Checker, graph &ProjectGraph, rty UInt32) List[Stri
 		eid := enum_idx(rty).to_uint32() or 0
 		home := cx.enum_mod_ids.get(eid) or -1
 		d := cx.enum_decl_nodes.get(eid) or AST_NONE
-		if home >= 0 and home < graph.modules.length() and d != AST_NONE {
+		if (
+			home >= 0 and home < graph.modules.length().to_int_wrapping()
+			and d != AST_NONE
+		) {
 			return graph.modules[home].ast.type_params(d)
 		}
 	}
@@ -189,7 +198,7 @@ fn receiver_decl_tparams(cx &Checker, graph &ProjectGraph, rty UInt32) List[Stri
 
 fn receiver_arg_count(ast &Ast, decl UInt32) Int {
 	args := ast.receiver_args(decl)
-	if not args.is_empty() { return args.length() }
+	if not args.is_empty() { return args.length().to_int_wrapping() }
 
 	return ast.receiver_type_param_count(decl)
 }
@@ -209,10 +218,10 @@ fn receiver_node_shape(cx &Checker, ast &Ast, node UInt32) String {
 	ex := ast.rhs(node).to_int()
 
 	if name_id == 0 {
-		if ex + 1 < ast.extra.length() and ast.extra[ex] == 2 {
+		if ex + 1 < ast.extra.length().to_int_wrapping() and ast.extra[ex] == 2 {
 			return f"{receiver_node_shape(cx, ast, ast.extra[ex + 1])}?"
 		}
-		if ex + 2 < ast.extra.length() and ast.extra[ex] == 3 {
+		if ex + 2 < ast.extra.length().to_int_wrapping() and ast.extra[ex] == 3 {
 			return f"{receiver_node_shape(cx, ast, ast.extra[ex + 1])}!{receiver_node_shape(cx, ast, ast.extra[ex + 2])}"
 		}
 
@@ -224,7 +233,7 @@ fn receiver_node_shape(cx &Checker, ast &Ast, node UInt32) String {
 
 	var out = name.clone()
 
-	if ex + 1 < ast.extra.length() {
+	if ex + 1 < ast.extra.length().to_int_wrapping() {
 		argc := ast.extra[ex + 1].to_int()
 
 		if argc > 0 {
@@ -249,7 +258,10 @@ fn receiver_slot_shapes(cx &Checker, ast &Ast, decl UInt32) List[String] {
 	var out = List[String]()
 
 	for i in 0..rc {
-		if i < tparams.length() and is_concrete_type_name(cx, tparams[i]) {
+		if (
+			i < tparams.length().to_int_wrapping()
+			and is_concrete_type_name(cx, tparams[i])
+		) {
 			out.append(tparams[i].clone())
 		} else {
 			out.append("VAR")
@@ -261,7 +273,7 @@ fn receiver_slot_shapes(cx &Checker, ast &Ast, decl UInt32) List[String] {
 
 fn receiver_slot_bounds(ast &Ast, decl UInt32, slot Int) String {
 	infos := ast.type_param_info(decl)
-	if slot < 0 or slot >= infos.length() { return "" }
+	if slot < 0 or slot >= infos.length().to_int_wrapping() { return "" }
 
 	var names = infos[slot].bounds.filter(
 		b => ast.tag(b) == NK_TYPE_REF and ast.lhs(b) != 0
@@ -277,7 +289,7 @@ fn forms_overlap(cx &Checker, ast &Ast, decl, prev UInt32) Bool {
 
 	var same = true
 
-	for i in 0..a.length() {
+	for i in 0..a.length().to_int_wrapping() {
 		sa := a[i]
 		sb := b[i]
 
@@ -310,7 +322,7 @@ fn check_fn_decl_limits(
 
 	all_tparams := mod.ast.type_params(decl)
 
-	if all_tparams.length() > MAX_FUNCTION_TYPE_PARAMS {
+	if all_tparams.length().to_int_wrapping() > MAX_FUNCTION_TYPE_PARAMS {
 		f := mod.ast.span(decl).file
 
 		if is_method {
@@ -342,7 +354,7 @@ fn check_same_module_method(
 ) Void {
 	expected_tp := receiver_decl_tparams(cx, graph, rty)
 	got_args := receiver_arg_count(mod.ast, decl)
-	if not expected_tp.is_empty() and got_args != expected_tp.length() {
+	if not expected_tp.is_empty() and got_args != expected_tp.length().to_int_wrapping() {
 		cx.report(
 			mod.ast.span(decl).clone(),
 			"MS3000",
@@ -384,14 +396,17 @@ fn is_user_extern(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	if (
-		sid < 0 or sid >= cx.struct_decl_nodes.length()
-		or sid >= cx.struct_mod_ids.length()
+		sid < 0 or sid >= cx.struct_decl_nodes.length().to_int_wrapping()
+		or sid >= cx.struct_mod_ids.length().to_int_wrapping()
 	) {
 		return false
 	}
 
 	home := cx.struct_mod_ids[sid]
-	if home < 0 or home >= graph.modules.length() or graph.modules[home].is_stdlib {
+	if (
+		home < 0 or home >= graph.modules.length().to_int_wrapping()
+		or graph.modules[home].is_stdlib
+	) {
 		return false
 	}
 
@@ -428,7 +443,9 @@ fn crosses_callback(cx &Checker, graph &ProjectGraph, ty UInt32) Bool {
 		ret == TY_VOID
 		or (crosses_element(cx, graph, ret) and not is_user_extern(cx, graph, ret))
 	)
-	if params.length() > MAX_CALLBACK_PARAMS or not result_ok { return false }
+	if params.length().to_int_wrapping() > MAX_CALLBACK_PARAMS or not result_ok {
+		return false
+	}
 
 	for pty in params {
 		if not crosses_element(cx, graph, pty) { return false }
@@ -499,13 +516,13 @@ fn reportable_extern_error(cx &Checker, err_ty UInt32) Bool {
 	if not is_enum_ty(err_ty) { return false }
 
 	eid := enum_idx(err_ty)
-	if eid < 0 or eid >= cx.hir.enums.length() { return false }
+	if eid < 0 or eid >= cx.hir.enums.length().to_int_wrapping() { return false }
 
 	en := cx.hir.enums[eid]
 	if en.case_names.is_empty() { return false }
 
-	for i in 0..en.flat_field_types.length() {
-		fname := if i < en.flat_field_names.length() {
+	for i in 0..en.flat_field_types.length().to_int_wrapping() {
+		fname := if i < en.flat_field_names.length().to_int_wrapping() {
 			en.flat_field_names[i].clone()
 		} else {
 			""
@@ -697,7 +714,7 @@ fn validate_extern_fn(
 		pn := pnames[poff + i]
 		ty := ptypes[poff + i]
 		is_var := pvars[poff + i]
-		pmode := if poff + i < pmodes.length() { pmodes[poff + i] } else { 0.to_uint32() or 0 }
+		pmode := if poff + i < pmodes.length().to_int_wrapping() { pmodes[poff + i] } else { 0.to_uint32() or 0 }
 		has_def := read_fn_param_default(mod.ast, ex, pcount, i) != AST_NONE
 		pstart := mod.ast.fn_param_start(decl, i)
 		pspan := Span(decl_span.file, pstart, pstart)
@@ -920,7 +937,7 @@ export fn register_project_funcs(
 			body_node := mod.ast.extra[ex + 3 + pcount * 2]
 			recv_var := is_recv_var_flag(flags)
 			recv_idx := ex + 3 + pcount * 2 + 1
-			recv_id := if recv_idx < mod.ast.extra.length() {
+			recv_id := if recv_idx < mod.ast.extra.length().to_int_wrapping() {
 				mod.ast.extra[recv_idx]
 			} else {
 				0
@@ -1000,7 +1017,10 @@ export fn register_project_funcs(
 
 					if is_struct_ty(rty) {
 						sid := struct_idx(rty)
-						if sid >= 0 and sid < cx.struct_mod_ids.length() {
+						if (
+							sid >= 0
+							and sid < cx.struct_mod_ids.length().to_int_wrapping()
+						) {
 							home = cx.struct_mod_ids[sid]
 						}
 					} else if is_enum_ty(rty) {
@@ -1052,13 +1072,14 @@ export fn register_project_funcs(
 
 				has_recv_pat := not mod.ast.receiver_args(decl).is_empty()
 
-				for ti in 0..tparams.length() {
+				for ti in 0..tparams.length().to_int_wrapping() {
 					if (
 						not has_recv_pat
 						and ti < recv_tpc
 						and not expected_tp.is_empty()
 						and (
-							ti >= expected_tp.length() or tparams[ti] != expected_tp[ti]
+							ti >= expected_tp.length().to_int_wrapping()
+							or tparams[ti] != expected_tp[ti]
 						)
 					) {
 						if cx.resolve_type(tparams[ti]) == TY_ERROR {
@@ -1076,7 +1097,7 @@ export fn register_project_funcs(
 						continue
 					}
 
-					if ti < targs.length() {
+					if ti < targs.length().to_int_wrapping() {
 						cx.type_subst[tparams[ti].clone()] = targs[ti]
 					}
 				}
@@ -1168,7 +1189,7 @@ export fn register_project_funcs(
 					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
 				}
 
-				for bi in 0..bad_recv_tparams.length() {
+				for bi in 0..bad_recv_tparams.length().to_int_wrapping() {
 					report_unknown_type(
 						cx,
 						type_param_span_at(
@@ -1242,7 +1263,7 @@ export fn register_project_funcs(
 			// A method declared on a type set (`type Length = Meters | Feet`) is
 			// expanded onto each concrete member type with `Self` bound to that member.
 			if recv_id != 0 and cx.type_sets.contains(recv_base) {
-				cx.body_nodes[id.to_int()] = AST_NONE
+				cx.body_nodes[id.to_int().to_uint64_wrapping()] = AST_NONE
 
 				var ts_queue = List[String]()
 				ts_queue.append(recv_base.clone())

@@ -53,11 +53,14 @@ fn count_op(f &MirFunc, op UInt8) Int {
 }
 
 fn has_copied_list_append(f &MirFunc) Bool {
-	for i in 0..f.ops.length() {
+	for i in 0..f.ops.length().to_int_wrapping() {
 		if f.ops[i] != MOP_LIST_APPEND { continue }
 
 		val := f.b[i].to_int()
-		if val > 0 and val < f.ops.length() and f.ops[val] == MOP_VALUE_COPY {
+		if (
+			val > 0 and val < f.ops.length().to_int_wrapping()
+			and f.ops[val] == MOP_VALUE_COPY
+		) {
 			return true
 		}
 	}

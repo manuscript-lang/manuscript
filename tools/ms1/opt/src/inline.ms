@@ -73,7 +73,9 @@ fn copy_edge_args(
 	}
 }
 
-fn count_live_insts(f &MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
+fn count_live_insts(
+	f &MirFunc
+) Int => f.blocks.map(b => b.insts.length()).sum().to_int_wrapping()
 
 fn has_var_param(f &MirFunc) Bool {
 	for pv in f.param_is_var {
@@ -89,7 +91,7 @@ fn aliased_local(caller &MirFunc, arg, param_ty UInt32) UInt32 {
 	if arg == MIR_NONE or caller.ops[arg.to_int()] != MOP_LOCAL_ADDR { return MIR_NONE }
 
 	loc := caller.a[arg.to_int()]
-	if loc.to_int() >= caller.local_types.length() { return MIR_NONE }
+	if loc.to_int() >= caller.local_types.length().to_int_wrapping() { return MIR_NONE }
 	if caller.local_types[loc.to_int()] != param_ty { return MIR_NONE }
 
 	return loc
@@ -99,7 +101,7 @@ fn aliased_local(caller &MirFunc, arg, param_ty UInt32) UInt32 {
 fn var_args_alias(caller &MirFunc, call_id UInt32, callee &MirFunc) Bool {
 	ex := caller.b[call_id.to_int()].to_int()
 
-	for k in 0..callee.param_is_var.length() {
+	for k in 0..callee.param_is_var.length().to_int_wrapping() {
 		if not callee.param_is_var[k] { continue }
 
 		arg := caller.extra[ex + 1 + k]
@@ -112,9 +114,9 @@ fn var_args_alias(caller &MirFunc, call_id UInt32, callee &MirFunc) Bool {
 }
 
 fn method_short_name(full_name &String) String {
-	sep := full_name.last_index_of("__") or -1
+	sep := (full_name.last_index_of("__") or 18446744073709551615).to_int_wrapping()
 	if sep >= 0 {
-		return full_name.slice(sep + 2, full_name.length())
+		return full_name.slice((sep + 2).to_uint64_wrapping(), full_name.length())
 	}
 
 	return full_name.clone()
@@ -123,7 +125,7 @@ fn method_short_name(full_name &String) String {
 fn build_concrete_method_map(module &MirModule) Map[String, Int] {
 	var by_name = Map[String, Int]()
 
-	for fi in 0..module.funcs.length() {
+	for fi in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -142,16 +144,19 @@ fn collect_iface_box_targets(
 	i := id.to_int()
 	cty := f.tys[f.a[i].to_int()]
 	isid := f.b[i].to_int()
-	if isid >= module.structs.length() { return }
+	if isid >= module.structs.length().to_int_wrapping() { return }
 
 	iface := module.structs[isid]
 	has_struct := (
-		cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE
-		and (cty - MIR_TY_STRUCT_BASE).to_int() < module.structs.length()
+		cty >= MIR_TY_STRUCT_BASE
+		and cty < MIR_TY_ENUM_BASE
+		and (
+			cty - MIR_TY_STRUCT_BASE
+		).to_int() < module.structs.length().to_int_wrapping()
 	)
 	has_enum := (
 		cty >= MIR_TY_ENUM_BASE and cty < MIR_TY_LIST_BASE
-		and (cty - MIR_TY_ENUM_BASE).to_int() < module.enums.length()
+		and (cty - MIR_TY_ENUM_BASE).to_int() < module.enums.length().to_int_wrapping()
 	)
 	cs_name := if has_struct {
 		module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name.clone()
@@ -161,9 +166,9 @@ fn collect_iface_box_targets(
 		""
 	}
 
-	for mi in 0..iface.iface_methods.length() {
+	for mi in 0..iface.iface_methods.length().to_int_wrapping() {
 		mfi := iface.iface_methods[mi].to_int()
-		if mfi >= module.funcs.length() { continue }
+		if mfi >= module.funcs.length().to_int_wrapping() { continue }
 
 		// A slot with a thunk is reached through it; the thunk calls the method.
 		thunk := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
@@ -211,7 +216,7 @@ fn build_call_graph(module &MirModule) CallGraph {
 	for st in module.structs {
 		for mf_id in st.iface_methods {
 			mfi := mf_id.to_int()
-			if mfi < n { addr_taken[mfi] = true }
+			if mfi < n.to_int_wrapping() { addr_taken[mfi.to_uint64_wrapping()] = true }
 		}
 	}
 
@@ -231,8 +236,9 @@ fn build_call_graph(module &MirModule) CallGraph {
 				if op == MOP_CALL {
 					callee := f.a[i].to_int()
 
-					if callee < n {
-						call_sites[callee] += 1
+					if callee < n.to_int_wrapping() {
+						callee_at := callee.to_uint64_wrapping()
+						call_sites[callee_at] += 1
 
 						if not seen_edge.contains(callee) {
 							seen_edge.add(callee, true)
@@ -242,8 +248,8 @@ fn build_call_graph(module &MirModule) CallGraph {
 				} else if op == MOP_CLOSURE {
 					lifted := f.a[i].to_int()
 
-					if lifted < n {
-						addr_taken[lifted] = true
+					if lifted < n.to_int_wrapping() {
+						addr_taken[lifted.to_uint64_wrapping()] = true
 
 						// The body is a callee once a call through the closure is
 						// direct.
@@ -255,12 +261,16 @@ fn build_call_graph(module &MirModule) CallGraph {
 				} else if op == MOP_IFACE_CALL {
 					ex := f.b[i].to_int()
 					mf_id := f.extra[ex + 1].to_int()
-					if mf_id < n { addr_taken[mf_id] = true }
+					if mf_id < n.to_int_wrapping() {
+						addr_taken[mf_id.to_uint64_wrapping()] = true
+					}
 				} else if op == MOP_IFACE_BOX {
 					var targets = List[Int]()
 					collect_iface_box_targets(module, f, id, by_name, targets)
 					for t in targets {
-						if t < n { addr_taken[t] = true }
+						if t < n.to_int_wrapping() {
+							addr_taken[t.to_uint64_wrapping()] = true
+						}
 					}
 				}
 			}
@@ -301,31 +311,33 @@ fn compute_tarjan_sccs(edges &List[List[Int]]) SccOrder {
 		idx_arr[start] = next_idx
 		low_arr[start] = next_idx
 		next_idx += 1
-		tstack.append(start)
+		tstack.append(start.to_int_wrapping())
 		on_stack[start] = true
-		frame_node.append(start)
+		frame_node.append(start.to_int_wrapping())
 		frame_edge.append(0)
 
 		while not frame_node.is_empty() {
-			top := frame_node.length() - 1
+			top := frame_node.length().to_int_wrapping() - 1
 			v := frame_node[top]
 			ei := frame_edge[top]
 
-			if ei < edges[v].length() {
-				frame_edge[top] = ei + 1
+			if ei < edges[v].length().to_int_wrapping() {
+				frame_edge[top.to_uint64_wrapping()] = ei + 1
 
 				w := edges[v][ei]
 
 				if idx_arr[w] < 0 {
-					idx_arr[w] = next_idx
-					low_arr[w] = next_idx
+					idx_arr[w.to_uint64_wrapping()] = next_idx
+					low_arr[w.to_uint64_wrapping()] = next_idx
 					next_idx += 1
 					tstack.append(w)
-					on_stack[w] = true
+					on_stack[w.to_uint64_wrapping()] = true
 					frame_node.append(w)
 					frame_edge.append(0)
 				} else if on_stack[w] {
-					if idx_arr[w] < low_arr[v] { low_arr[v] = idx_arr[w] }
+					if idx_arr[w] < low_arr[v] {
+						low_arr[v.to_uint64_wrapping()] = idx_arr[w]
+					}
 				}
 
 				continue
@@ -336,7 +348,9 @@ fn compute_tarjan_sccs(edges &List[List[Int]]) SccOrder {
 
 			if not frame_node.is_empty() {
 				parent := frame_node[frame_node.length() - 1]
-				if low_arr[v] < low_arr[parent] { low_arr[parent] = low_arr[v] }
+				if low_arr[v] < low_arr[parent] {
+					low_arr[parent.to_uint64_wrapping()] = low_arr[v]
+				}
 			}
 
 			if low_arr[v] == idx_arr[v] {
@@ -344,21 +358,21 @@ fn compute_tarjan_sccs(edges &List[List[Int]]) SccOrder {
 
 				while not tstack.is_empty() {
 					w := tstack.pop() or 0
-					on_stack[w] = false
+					on_stack[w.to_uint64_wrapping()] = false
 					scc.append(w)
 					if w == v { break }
 				}
 
 				if scc.length() > 1 {
 					for u in scc {
-						is_cyclic[u] = true
+						is_cyclic[u.to_uint64_wrapping()] = true
 					}
 				} else if scc.length() == 1 {
 					u := scc[0]
 
 					for dst in edges[u] {
 						if dst == u {
-							is_cyclic[u] = true
+							is_cyclic[u.to_uint64_wrapping()] = true
 							break
 						}
 					}
@@ -380,7 +394,10 @@ fn call_matches(caller &MirFunc, call_id UInt32, callee &MirFunc) Bool {
 
 	ex := caller.b[ci].to_int()
 	argc := caller.extra[ex].to_int()
-	if argc != callee.param_count.to_int() or argc > callee.local_types.length() {
+	if (
+		argc != callee.param_count.to_int()
+		or argc > callee.local_types.length().to_int_wrapping()
+	) {
 		return false
 	}
 
@@ -404,10 +421,10 @@ UNROLL_MAX_CALLS Int := 2
 fn self_call_sites(f &MirFunc, fi Int) List[Cursor] {
 	var sites = List[Cursor]()
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		insts := f.blocks[b].insts
 
-		for p in 0..insts.length() {
+		for p in 0..insts.length().to_int_wrapping() {
 			id := insts[p].to_int()
 			if f.ops[id] == MOP_CALL and f.a[id].to_int() == fi {
 				sites.append(Cursor(b, p))
@@ -425,7 +442,7 @@ fn is_unrollable(f &MirFunc, fi Int, unrolled &List[Bool]) Bool {
 
 	calls := self_call_sites(f, fi).length()
 	return (
-		calls > 0 and calls <= UNROLL_MAX_CALLS
+		calls > 0 and calls.to_int_wrapping() <= UNROLL_MAX_CALLS
 		and count_live_insts(f) <= UNROLL_MAX_SIZE
 	)
 }
@@ -433,8 +450,8 @@ fn is_unrollable(f &MirFunc, fi Int, unrolled &List[Bool]) Bool {
 fn apply_inline_subst(var f &MirFunc, subst &List[UInt32]) Void {
 	if subst.is_empty() { return }
 
-	for b in 0..f.blocks.length() {
-		for k in 0..f.blocks[b].insts.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
+		for k in 0..f.blocks[b].insts.length().to_int_wrapping() {
 			rewrite_inst_operands(f, f.blocks[b].insts[k], subst)
 		}
 		if f.blocks[b].term != MIR_NONE {
@@ -517,12 +534,14 @@ fn inline_call_at(
 	local_base := caller.local_types.length().to_uint32() or 0
 
 	// A local the callee holds by pointer stays one in the caller.
-	while caller.local_is_ptr.length() < local_base.to_int() {
+	while caller.local_is_ptr.length().to_int_wrapping() < local_base.to_int() {
 		caller.local_is_ptr.append(false)
 	}
-	for l in 0..callee.local_types.length() {
+	for l in 0..callee.local_types.length().to_int_wrapping() {
 		caller.local_is_ptr.append(
-			l < callee.local_is_ptr.length() and callee.local_is_ptr[l]
+			l < callee.local_is_ptr.length().to_int_wrapping() and callee.local_is_ptr[
+				l
+			]
 		)
 	}
 	caller.local_types.extend(callee.local_types)
@@ -559,11 +578,15 @@ fn inline_call_at(
 	}
 
 	// Split caller.blocks[blk_idx] at inst_pos in place so head stays untouched.
-	tail_insts := ((inst_pos + 1)..caller.blocks[blk_idx].insts.length()).map(
-		k => caller.blocks[blk_idx].insts[k]
-	)
+	tail_insts := (
+		(inst_pos + 1)..caller
+		.blocks[blk_idx]
+		.insts
+		.length()
+		.to_int_wrapping()
+	).map(k => caller.blocks[blk_idx].insts[k])
 	orig_term := caller.blocks[blk_idx].term
-	while caller.blocks[blk_idx].insts.length() > inst_pos {
+	while caller.blocks[blk_idx].insts.length().to_int_wrapping() > inst_pos {
 		void caller.blocks[blk_idx].insts.pop()
 	}
 	caller.blocks[blk_idx].term = MIR_NONE
@@ -584,7 +607,7 @@ fn inline_call_at(
 	// Allocate callee blocks + continuation block.
 	blk_base := caller.blocks.length().to_uint32() or 0
 
-	for idx in 0..callee.blocks.length() {
+	for idx in 0..callee.blocks.length().to_int_wrapping() {
 		made_blk := caller.new_block()
 		caller.blocks[made_blk.to_int()].cold = callee.blocks[idx].cold
 		caller.blocks[made_blk.to_int()].leaves = callee.blocks[idx].leaves
@@ -594,19 +617,19 @@ fn inline_call_at(
 
 	// A `var` parameter is the caller's local its argument addresses; any other callee
 	// local is a fresh one.
-	var local_map = (0..callee.local_types.length()).map(
+	var local_map = (0..callee.local_types.length().to_int_wrapping()).map(
 		l => (local_base + (l.to_uint32() or 0))
 	)
-	var by_alias = [false].repeated(argc)
+	var by_alias = [false].repeated(argc.to_uint64_wrapping())
 
-	for k in 0..callee.param_is_var.length() {
+	for k in 0..callee.param_is_var.length().to_int_wrapping() {
 		if not callee.param_is_var[k] { continue }
 
 		loc := aliased_local(caller, args[k], callee.local_types[k])
 		if loc == MIR_NONE { continue }
 
-		local_map[k] = loc
-		by_alias[k] = true
+		local_map[k.to_uint64_wrapping()] = loc
+		by_alias[k.to_uint64_wrapping()] = true
 	}
 
 	// Store call arguments into callee parameter locals and jump to callee entry.
@@ -628,12 +651,12 @@ fn inline_call_at(
 	// operand references resolve regardless of block order.
 	var inst_map = callee.ops.map(o => MIR_NONE)
 
-	for cb in 0..callee.blocks.length() {
+	for cb in 0..callee.blocks.length().to_int_wrapping() {
 		dst_blk := blk_base + (cb.to_uint32() or 0)
 
 		for cid in callee.blocks[cb].insts {
 			new_id := reserve_inst(caller, dst_blk)
-			inst_map[cid.to_int()] = new_id
+			inst_map[cid.to_int().to_uint64_wrapping()] = new_id
 
 			inner := mir_scope_of(callee, cid)
 			caller.set_scope(
@@ -643,7 +666,7 @@ fn inline_call_at(
 	}
 
 	// Pass 2: clone callee instructions and terminators into caller.
-	for cb in 0..callee.blocks.length() {
+	for cb in 0..callee.blocks.length().to_int_wrapping() {
 		dst_blk := blk_base + (cb.to_uint32() or 0)
 
 		for cid in callee.blocks[cb].insts {
@@ -653,7 +676,9 @@ fn inline_call_at(
 
 			// An instruction with no source position stands at the call.
 			made := inst_map[cid.to_int()].to_int()
-			if caller.spans[made].end == 0 { caller.spans[made] = call_span.clone() }
+			if caller.spans[made].end == 0 {
+				caller.spans[made.to_uint64_wrapping()] = call_span.clone()
+			}
 		}
 
 		cterm := callee.blocks[cb].term
@@ -712,10 +737,10 @@ fn inline_call_at(
 	caller.blocks[cont_blk.to_int()].term = orig_term
 
 	if has_ret and ret_val != MIR_NONE {
-		while subst.length() <= ci {
+		while subst.length().to_int_wrapping() <= ci {
 			subst.append(MIR_NONE)
 		}
-		subst[ci] = ret_val
+		subst[ci.to_uint64_wrapping()] = ret_val
 	}
 }
 
@@ -742,7 +767,9 @@ export fn inline_module(var module &MirModule) Void {
 		// as C
 		// does: its calls stay calls, and each copy is the function as written.
 		var did_inline = call_known_closures(module, fi)
-		if did_inline { live_insts[fi] = count_live_insts(module.funcs[fi]) }
+		if did_inline {
+			live_insts[fi.to_uint64_wrapping()] = count_live_insts(module.funcs[fi])
+		}
 
 		start_unrollable := is_unrollable(module.funcs[fi], fi, unrolled)
 		start_copy := if start_unrollable {
@@ -752,11 +779,13 @@ export fn inline_module(var module &MirModule) Void {
 		}
 		orig_insts := live_insts[fi]
 		var cur_insts = orig_insts
-		var caller = module.funcs.replace(fi, mir_func_new("", false, 0, [], 0))
+		var caller = module.funcs.replace(
+			fi.to_uint64_wrapping(), mir_func_new("", false, 0, [], 0)
+		)
 		var subst = List[UInt32]()
 		var blk_idx = 0
 
-		while blk_idx < caller.blocks.length() {
+		while blk_idx < caller.blocks.length().to_int_wrapping() {
 			// Scan back-to-front so each splice moves only the short tail after the
 			// call instead of repeatedly copying all remaining calls in the block.
 			var inst_pos = caller.blocks[blk_idx].insts.length()
@@ -768,7 +797,12 @@ export fn inline_module(var module &MirModule) Void {
 				if caller.ops[id.to_int()] != MOP_CALL { continue }
 
 				callee_id := caller.a[id.to_int()].to_int()
-				if callee_id == fi or callee_id >= module.funcs.length() { continue }
+				if (
+					callee_id == fi
+					or callee_id >= module.funcs.length().to_int_wrapping()
+				) {
+					continue
+				}
 
 				callee_size := live_insts[callee_id]
 				if not is_call_eligible(
@@ -779,7 +813,8 @@ export fn inline_module(var module &MirModule) Void {
 				}
 
 				inline_call_at(
-					caller, blk_idx, inst_pos, module.funcs[callee_id], subst
+					caller, blk_idx, inst_pos.to_int_wrapping(),
+					module.funcs[callee_id], subst
 				)
 				cur_insts += callee_size
 				did_inline = true
@@ -789,12 +824,12 @@ export fn inline_module(var module &MirModule) Void {
 		}
 
 		apply_inline_subst(caller, subst)
-		module.funcs[fi] = caller
+		module.funcs[fi.to_uint64_wrapping()] = caller
 
 		// A sibling on a cycle inlined into it can leave it small and self-recursive.
 		if start_unrollable or is_unrollable(module.funcs[fi], fi, unrolled) {
 			snapshot := if start_unrollable { start_copy } else { module.funcs[fi].clone() }
-			unrolled[fi] = true
+			unrolled[fi.to_uint64_wrapping()] = true
 			if unroll_self_calls(module.funcs[fi], fi, snapshot) { did_inline = true }
 		}
 
@@ -820,7 +855,7 @@ export fn inline_module(var module &MirModule) Void {
 			grow_strings(module.funcs[fi])
 			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
 			range_elide_func(module.funcs[fi], uw)
-			live_insts[fi] = count_live_insts(module.funcs[fi])
+			live_insts[fi.to_uint64_wrapping()] = count_live_insts(module.funcs[fi])
 		}
 	}
 }
@@ -836,8 +871,8 @@ fn is_mangled_module_fn(name &String) Bool {
 
 	digits := name.slice(1, sep).view_bytes()
 
-	for i in 0..digits.length() {
-		b := digits.get(i).to_int()
+	for i in 0..digits.length().to_int_wrapping() {
+		b := digits.get(i.to_uint64_wrapping()).to_int()
 		if b < 48 or b > 57 { return false }
 	}
 
@@ -846,7 +881,7 @@ fn is_mangled_module_fn(name &String) Bool {
 
 fn mark_live_fn(fi, n Int, var is_live &List[Bool], var queue &List[Int]) Void {
 	if fi >= 0 and fi < n and not is_live[fi] {
-		is_live[fi] = true
+		is_live[fi.to_uint64_wrapping()] = true
 		queue.append(fi)
 	}
 }
@@ -876,22 +911,26 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= module.structs.length() { return }
+		if si >= module.structs.length().to_int_wrapping() { return }
 
 		st := module.structs[si]
 		for df in st.field_default_funcs {
-			mark_live_fn(df.to_int() - 1, n, is_live, queue)
+			mark_live_fn(df.to_int() - 1, n.to_int_wrapping(), is_live, queue)
 		}
 		for hf in [st.text_hook_fn, st.json_hook_fn, st.eq_hook_fn, st.hash_hook_fn] {
-			mark_live_fn(hf.to_int() - 1, n, is_live, queue)
+			mark_live_fn(hf.to_int() - 1, n.to_int_wrapping(), is_live, queue)
 		}
 		for mf_id in st.iface_methods {
-			mark_live_fn(mf_id.to_int(), n, is_live, queue)
+			mark_live_fn(mf_id.to_int(), n.to_int_wrapping(), is_live, queue)
 		}
 
 		if st.is_iface {
-			mark_live_by_name(by_name, f"__iface_drop_{si}", n, is_live, queue)
-			mark_live_by_name(by_name, f"__iface_copy_{si}", n, is_live, queue)
+			mark_live_by_name(
+				by_name, f"__iface_drop_{si}", n.to_int_wrapping(), is_live, queue
+			)
+			mark_live_by_name(
+				by_name, f"__iface_copy_{si}", n.to_int_wrapping(), is_live, queue
+			)
 		}
 
 		for ft in st.field_types {
@@ -902,11 +941,11 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= module.enums.length() { return }
+		if ei >= module.enums.length().to_int_wrapping() { return }
 
 		en := module.enums[ei]
 		for hf in [en.text_hook_fn, en.json_hook_fn, en.eq_hook_fn, en.hash_hook_fn] {
-			mark_live_fn(hf.to_int() - 1, n, is_live, queue)
+			mark_live_fn(hf.to_int() - 1, n.to_int_wrapping(), is_live, queue)
 		}
 		for ft in en.flat_field_types {
 			mark_live_type(module, ft, by_name, seen_types, is_live, queue)
@@ -916,7 +955,7 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		if idx < module.list_elems.length() {
+		if idx < module.list_elems.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.list_elems[idx], by_name, seen_types, is_live, queue
 			)
@@ -926,12 +965,12 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.map_keys[idx], by_name, seen_types, is_live, queue
 			)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.map_vals[idx], by_name, seen_types, is_live, queue
 			)
@@ -941,7 +980,7 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_SET_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.map_keys[idx], by_name, seen_types, is_live, queue
 			)
@@ -958,12 +997,12 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
-		if idx < module.result_oks.length() {
+		if idx < module.result_oks.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.result_oks[idx], by_name, seen_types, is_live, queue
 			)
 		}
-		if idx < module.result_errs.length() {
+		if idx < module.result_errs.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.result_errs[idx], by_name, seen_types, is_live, queue
 			)
@@ -973,7 +1012,7 @@ fn mark_live_type(
 
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		if idx < module.promise_inners.length() {
+		if idx < module.promise_inners.length().to_int_wrapping() {
 			mark_live_type(
 				module, module.promise_inners[idx], by_name, seen_types, is_live, queue
 			)
@@ -982,8 +1021,10 @@ fn mark_live_type(
 	}
 
 	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
-		mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
-		mark_live_by_name(by_name, "__env_free", n, is_live, queue)
+		mark_live_by_name(
+			by_name, "__fn_slot_drop", n.to_int_wrapping(), is_live, queue
+		)
+		mark_live_by_name(by_name, "__env_free", n.to_int_wrapping(), is_live, queue)
 	}
 }
 
@@ -1030,20 +1071,20 @@ export fn prune_dead_funcs(var module &MirModule) Void {
 			)
 		)
 		if is_root {
-			mark_live_fn(fi, n, is_live, queue)
+			mark_live_fn(fi.to_int_wrapping(), n.to_int_wrapping(), is_live, queue)
 		}
 	}
 
 	var qhead = 0
 
-	while qhead < queue.length() {
+	while qhead < queue.length().to_int_wrapping() {
 		fi := queue[qhead]
 		qhead += 1
 
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		mark_live_fn(f.tail_callee, n, is_live, queue)
+		mark_live_fn(f.tail_callee, n.to_int_wrapping(), is_live, queue)
 		mark_live_type(module, f.ret_type, by_name, seen_types, is_live, queue)
 		for lt in f.local_types {
 			mark_live_type(module, lt, by_name, seen_types, is_live, queue)
@@ -1057,34 +1098,44 @@ export fn prune_dead_funcs(var module &MirModule) Void {
 
 				if op == MOP_CALL or op == MOP_CLOSURE {
 					target := f.a[i].to_int()
-					mark_live_fn(target, n, is_live, queue)
+					mark_live_fn(target, n.to_int_wrapping(), is_live, queue)
 
 					if op == MOP_CLOSURE {
-						mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
-						mark_live_by_name(by_name, "__env_free", n, is_live, queue)
+						mark_live_by_name(
+							by_name, "__fn_slot_drop", n.to_int_wrapping(), is_live,
+							queue
+						)
+						mark_live_by_name(
+							by_name, "__env_free", n.to_int_wrapping(), is_live, queue
+						)
 
-						if f.b[i] != MIR_NONE and f.b[i].to_int() < f.tys.length() {
+						if (
+							f.b[i] != MIR_NONE
+							and f.b[i].to_int() < f.tys.length().to_int_wrapping()
+						) {
 							env_ty := f.tys[f.b[i].to_int()]
 							mark_live_type(
 								module, env_ty, by_name, seen_types, is_live, queue
 							)
 							mark_live_by_name(
-								by_name, f"__env_drop_{env_ty}", n, is_live, queue
+								by_name, f"__env_drop_{env_ty}", n.to_int_wrapping(),
+								is_live, queue
 							)
 							mark_live_by_name(
-								by_name, f"__env_clone_{env_ty}", n, is_live, queue
+								by_name, f"__env_clone_{env_ty}", n.to_int_wrapping(),
+								is_live, queue
 							)
 						}
 					}
 				} else if op == MOP_IFACE_CALL {
 					ex := f.b[i].to_int()
 					target := f.extra[ex + 1].to_int()
-					mark_live_fn(target, n, is_live, queue)
+					mark_live_fn(target, n.to_int_wrapping(), is_live, queue)
 				} else if op == MOP_IFACE_BOX {
 					var targets = List[Int]()
 					collect_iface_box_targets(module, f, id, by_name, targets)
 					for t in targets {
-						mark_live_fn(t, n, is_live, queue)
+						mark_live_fn(t, n.to_int_wrapping(), is_live, queue)
 					}
 
 					cty := f.tys[f.a[i].to_int()]
@@ -1093,10 +1144,18 @@ export fn prune_dead_funcs(var module &MirModule) Void {
 						module, MIR_TY_STRUCT_BASE + f.b[i], by_name, seen_types,
 						is_live, queue
 					)
-					mark_live_by_name(by_name, f"__idrop_{cty}", n, is_live, queue)
-					mark_live_by_name(by_name, f"__icopy_{cty}", n, is_live, queue)
-					mark_live_by_name(by_name, f"__ibcopy_{cty}", n, is_live, queue)
-					mark_live_by_name(by_name, f"__itext_{cty}", n, is_live, queue)
+					mark_live_by_name(
+						by_name, f"__idrop_{cty}", n.to_int_wrapping(), is_live, queue
+					)
+					mark_live_by_name(
+						by_name, f"__icopy_{cty}", n.to_int_wrapping(), is_live, queue
+					)
+					mark_live_by_name(
+						by_name, f"__ibcopy_{cty}", n.to_int_wrapping(), is_live, queue
+					)
+					mark_live_by_name(
+						by_name, f"__itext_{cty}", n.to_int_wrapping(), is_live, queue
+					)
 				} else if op == MOP_IFACE_SLOT_DROP or op == MOP_IFACE_TO_STRING {
 					mark_live_type(
 						module, MIR_TY_STRUCT_BASE + f.b[i], by_name, seen_types,
@@ -1111,14 +1170,20 @@ export fn prune_dead_funcs(var module &MirModule) Void {
 					env_ty := f.b[i]
 					mark_live_type(module, env_ty, by_name, seen_types, is_live, queue)
 					mark_live_by_name(
-						by_name, f"__env_drop_{env_ty}", n, is_live, queue
+						by_name, f"__env_drop_{env_ty}", n.to_int_wrapping(), is_live,
+						queue
 					)
 					mark_live_by_name(
-						by_name, f"__env_clone_{env_ty}", n, is_live, queue
+						by_name, f"__env_clone_{env_ty}", n.to_int_wrapping(), is_live,
+						queue
 					)
 				} else if op == MOP_CLOSURE_SLOT_DROP or op == MOP_CLOSURE_BORROW {
-					mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
-					mark_live_by_name(by_name, "__env_free", n, is_live, queue)
+					mark_live_by_name(
+						by_name, "__fn_slot_drop", n.to_int_wrapping(), is_live, queue
+					)
+					mark_live_by_name(
+						by_name, "__env_free", n.to_int_wrapping(), is_live, queue
+					)
 				}
 			}
 		}
@@ -1135,11 +1200,11 @@ export fn prune_dead_funcs(var module &MirModule) Void {
 
 	// Clear hook/default references to pruned functions so emitters never reference
 	// undefined symbols.
-	for si in 0..module.structs.length() {
-		for di in 0..module.structs[si].field_default_funcs.length() {
+	for si in 0..module.structs.length().to_int_wrapping() {
+		for di in 0..module.structs[si].field_default_funcs.length().to_int_wrapping() {
 			df := module.structs[si].field_default_funcs[di].to_int() - 1
-			if df >= 0 and df < n and not is_live[df] {
-				module.structs[si].field_default_funcs[di] = 0
+			if df >= 0 and df < n.to_int_wrapping() and not is_live[df] {
+				module.structs[si].field_default_funcs[di.to_uint64_wrapping()] = 0
 			}
 		}
 
@@ -1169,7 +1234,7 @@ export fn prune_dead_funcs(var module &MirModule) Void {
 		}
 	}
 
-	for ei in 0..module.enums.length() {
+	for ei in 0..module.enums.length().to_int_wrapping() {
 		if (
 			module.enums[ei].text_hook_fn != 0
 			and not is_live[module.enums[ei].text_hook_fn.to_int() - 1]

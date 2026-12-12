@@ -42,9 +42,9 @@ fn body_stores(fr &Frame, body &List[Bool], t Int) List[Int] {
 fn on_every_cycle(cfg &Cfg, body &List[Bool], h, s Int) Bool {
 	if s == h { return true }
 
-	var seen = (0..cfg.succ.length()).map(_i => false)
+	var seen = (0..cfg.succ.length().to_int_wrapping()).map(_i => false)
 	var work = [h]
-	seen[h] = true
+	seen[h.to_uint64_wrapping()] = true
 
 	while not work.is_empty() {
 		b := work.pop() or 0
@@ -53,7 +53,7 @@ fn on_every_cycle(cfg &Cfg, body &List[Bool], h, s Int) Bool {
 			if n == h { return false }
 			if not body[n] or n == s or seen[n] { continue }
 
-			seen[n] = true
+			seen[n.to_uint64_wrapping()] = true
 			work.append(n)
 		}
 	}
@@ -63,7 +63,7 @@ fn on_every_cycle(cfg &Cfg, body &List[Bool], h, s Int) Bool {
 
 // Whether the loop at `h` contains another loop that holds block `s`.
 fn in_inner_loop(cfg &Cfg, bodies &List[List[Bool]], h, s Int) Bool {
-	for h2 in 0..bodies.length() {
+	for h2 in 0..bodies.length().to_int_wrapping() {
 		if h2 == h or bodies[h2].is_empty() or not bodies[h][h2] { continue }
 		if bodies[h2][s] { return true }
 	}
@@ -204,7 +204,7 @@ export fn loop_caps(f &MirFunc, cfg &Cfg, fr &Frame, sol &Solved) List[List[Cap]
 	var caps = (0..nb).map(_i => List[Cap]())
 	bodies := (0..nb).map(
 		h => if cfg.header[h] and sol.reached[h] {
-			loop_body(cfg, h)
+			loop_body(cfg, h.to_int_wrapping())
 		} else {
 			List[Bool]()
 		}
@@ -213,20 +213,22 @@ export fn loop_caps(f &MirFunc, cfg &Cfg, fr &Frame, sol &Solved) List[List[Cap]
 	for h in 0..nb {
 		if bodies[h].is_empty() { continue }
 
-		trips := trip_count(f, cfg, fr, sol, bodies, h)
+		trips := trip_count(f, cfg, fr, sol, bodies, h.to_int_wrapping())
 		if trips == null { continue }
 
-		for t in 0..fr.locs.length() {
+		for t in 0..fr.locs.length().to_int_wrapping() {
 			stores := body_stores(fr, bodies[h], t)
 			if stores.length() != 1 { continue }
 
 			st := stores[0].to_int()
-			if in_inner_loop(cfg, bodies, h, fr.blk_of[st]) { continue }
+			if in_inner_loop(cfg, bodies, h.to_int_wrapping(), fr.blk_of[st]) {
+				continue
+			}
 
 			step := step_of(f, fr, sol.vals, st, fr.locs[t])
 			if step == null { continue }
 
-			start := start_of(cfg, sol, bodies[h], h, t)
+			start := start_of(cfg, sol, bodies[h], h.to_int_wrapping(), t)
 			if iv_is_bot(start) { continue }
 
 			cap := grown(start, step, trips)

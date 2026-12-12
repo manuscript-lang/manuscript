@@ -37,16 +37,20 @@ export fn fstr_interpolations(body &String) List[FstrExpr] {
 	var found = List[FstrExpr]()
 	var i = 0
 
-	while i < n {
-		b := bytes.get(i).to_int()
+	while i < n.to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 
-		if b == 92 and i + 1 < n {
+		if b == 92 and i + 1 < n.to_int_wrapping() {
 			is_scalar := (
-				bytes.get(i + 1).to_int() == 117 and i + 2 < n
-				and bytes.get(i + 2).to_int() == 123
+				bytes.get((i + 1).to_uint64_wrapping()).to_int() == 117
+				and i + 2 < n.to_int_wrapping()
+				and bytes.get((i + 2).to_uint64_wrapping()).to_int() == 123
 			)
 			i += 2
-			while is_scalar and i < n and bytes.get(i - 1).to_int() != 125 {
+			while (
+				is_scalar and i < n.to_int_wrapping()
+				and bytes.get((i - 1).to_uint64_wrapping()).to_int() != 125
+			) {
 				i += 1
 			}
 			continue
@@ -69,12 +73,14 @@ export fn fstr_interpolations(body &String) List[FstrExpr] {
 // the file: past the `f"` of the token that starts at `token_start`, and the text
 // before it.
 export fn fstr_expression(body &String, found &FstrExpr, file, token_start UInt32) Ast {
-	var ast = parse_expr_source(body.slice(found.open + 1, found.close))
+	var ast = parse_expr_source(body.slice(
+		(found.open + 1).to_uint64_wrapping(), found.close.to_uint64_wrapping()
+	))
 	base := token_start + ((found.open + 3).to_uint32() or 0)
 
-	for si in 0..ast.spans.length() {
+	for si in 0..ast.spans.length().to_int_wrapping() {
 		at := ast.spans[si]
-		ast.spans[si] = Span(file, base + at.start, base + at.end)
+		ast.spans[si.to_uint64_wrapping()] = Span(file, base + at.start, base + at.end)
 	}
 
 	return ast
@@ -88,8 +94,8 @@ fn interpolation_close(bytes &Bytes, open Int) Int {
 	var depth = 1
 	var j = open + 1
 
-	while j < n {
-		c := bytes.get(j).to_int()
+	while j < n.to_int_wrapping() {
+		c := bytes.get(j.to_uint64_wrapping()).to_int()
 
 		if c == 34 {
 			j = skip_text_literal(bytes, j)
@@ -106,15 +112,17 @@ fn interpolation_close(bytes &Bytes, open Int) Int {
 		j += 1
 	}
 
-	return n
+	return n.to_int_wrapping()
 }
 
 // The index just past the text literal whose opening `"` is at `at`. A raw literal has
 // no escapes; an `f` literal's own interpolations may hold literals too.
 fn skip_text_literal(bytes &Bytes, at Int) Int {
 	n := bytes.length()
-	prefix := if at > 0 and (at < 2 or not is_ident_byte(bytes.get(at - 2).to_int())) {
-		bytes.get(at - 1).to_int()
+	prefix := if at > 0 and (
+		at < 2 or not is_ident_byte(bytes.get((at - 2).to_uint64_wrapping()).to_int())
+	) {
+		bytes.get((at - 1).to_uint64_wrapping()).to_int()
 	} else {
 		0
 	}
@@ -122,17 +130,23 @@ fn skip_text_literal(bytes &Bytes, at Int) Int {
 	is_fstr := prefix == 102
 	var j = at + 1
 
-	while j < n {
-		c := bytes.get(j).to_int()
+	while j < n.to_int_wrapping() {
+		c := bytes.get(j.to_uint64_wrapping()).to_int()
 		if c == 34 { return j + 1 }
 
 		if c == 92 and not is_raw {
 			is_scalar := (
-				j + 2 < n and bytes.get(j + 1).to_int() == 117
-				and bytes.get(j + 2).to_int() == 123
+				j + 2 < n.to_int_wrapping()
+				and bytes.get((j + 1).to_uint64_wrapping()).to_int() == 117
+				and bytes.get((j + 2).to_uint64_wrapping()).to_int() == 123
 			)
 			j += 2
-			while is_scalar and j < n and bytes.get(j - 1).to_int() != 125 { j += 1 }
+			while (
+				is_scalar and j < n.to_int_wrapping()
+				and bytes.get((j - 1).to_uint64_wrapping()).to_int() != 125
+			) {
+				j += 1
+			}
 			continue
 		}
 
@@ -144,7 +158,7 @@ fn skip_text_literal(bytes &Bytes, at Int) Int {
 		j += 1
 	}
 
-	return n
+	return n.to_int_wrapping()
 }
 
 fn is_ident_byte(c Int) Bool {

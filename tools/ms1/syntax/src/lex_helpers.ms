@@ -60,12 +60,12 @@ fn to_hex_lower(val Int) String {
 
 	while v > 0 {
 		d := v % 16
-		rev.append(digits.slice(d, d + 1))
+		rev.append(digits.slice(d.to_uint64_wrapping(), (d + 1).to_uint64_wrapping()))
 		v /= 16
 	}
 
 	var out = ""
-	var k = rev.length() - 1
+	var k = rev.length().to_int_wrapping() - 1
 
 	while k >= 0 {
 		out = f"{out}{rev[k]}"
@@ -76,11 +76,11 @@ fn to_hex_lower(val Int) String {
 }
 
 export fn is_bidi_control(bytes &Bytes, i Int) Bool {
-	if i + 3 > bytes.length() { return false }
+	if i + 3 > bytes.length().to_int_wrapping() { return false }
 
-	b0 := bytes.get(i)
-	b1 := bytes.get(i + 1)
-	b2 := bytes.get(i + 2)
+	b0 := bytes.get(i.to_uint64_wrapping())
+	b1 := bytes.get((i + 1).to_uint64_wrapping())
+	b2 := bytes.get((i + 2).to_uint64_wrapping())
 	if b0 != 226 { return false }
 	if b1 == 128 and b2 >= 170 and b2 <= 174 { return true }
 	if b1 == 129 and b2 >= 166 and b2 <= 169 { return true }
@@ -93,8 +93,8 @@ export fn utf8_invalid_at(bytes &Bytes) Int {
 	n := bytes.length()
 	var i = 0
 
-	while i < n {
-		b0 := bytes.get(i).to_int()
+	while i < n.to_int_wrapping() {
+		b0 := bytes.get(i.to_uint64_wrapping()).to_int()
 
 		if b0 < 128 {
 			i += 1
@@ -102,9 +102,9 @@ export fn utf8_invalid_at(bytes &Bytes) Int {
 		}
 
 		if b0 >= 194 and b0 <= 223 {
-			if i + 1 >= n { return i }
+			if i + 1 >= n.to_int_wrapping() { return i }
 
-			b1 := bytes.get(i + 1).to_int()
+			b1 := bytes.get((i + 1).to_uint64_wrapping()).to_int()
 			if b1 < 128 or b1 > 191 { return i }
 
 			i += 2
@@ -112,10 +112,10 @@ export fn utf8_invalid_at(bytes &Bytes) Int {
 		}
 
 		if b0 >= 224 and b0 <= 239 {
-			if i + 2 >= n { return i }
+			if i + 2 >= n.to_int_wrapping() { return i }
 
-			b1 := bytes.get(i + 1).to_int()
-			b2 := bytes.get(i + 2).to_int()
+			b1 := bytes.get((i + 1).to_uint64_wrapping()).to_int()
+			b2 := bytes.get((i + 2).to_uint64_wrapping()).to_int()
 			if b1 < 128 or b1 > 191 or b2 < 128 or b2 > 191 { return i }
 			if b0 == 224 and b1 < 160 { return i }
 			if b0 == 237 and b1 >= 160 { return i }
@@ -125,11 +125,11 @@ export fn utf8_invalid_at(bytes &Bytes) Int {
 		}
 
 		if b0 >= 240 and b0 <= 244 {
-			if i + 3 >= n { return i }
+			if i + 3 >= n.to_int_wrapping() { return i }
 
-			b1 := bytes.get(i + 1).to_int()
-			b2 := bytes.get(i + 2).to_int()
-			b3 := bytes.get(i + 3).to_int()
+			b1 := bytes.get((i + 1).to_uint64_wrapping()).to_int()
+			b2 := bytes.get((i + 2).to_uint64_wrapping()).to_int()
+			b3 := bytes.get((i + 3).to_uint64_wrapping()).to_int()
 			if b1 < 128 or b1 > 191 or b2 < 128 or b2 > 191 or b3 < 128 or b3 > 191 {
 				return i
 			}
@@ -143,31 +143,31 @@ export fn utf8_invalid_at(bytes &Bytes) Int {
 		return i
 	}
 
-	return n
+	return n.to_int_wrapping()
 }
 
 export fn decode_utf8_scalar(bytes &Bytes, i Int) Int {
 	n := bytes.length()
-	if i >= n { return 0 }
+	if i >= n.to_int_wrapping() { return 0 }
 
-	b0 := bytes.get(i).to_int()
+	b0 := bytes.get(i.to_uint64_wrapping()).to_int()
 	if b0 < 128 { return b0 }
 
-	if b0 >= 194 and b0 <= 223 and i + 1 < n {
-		b1 := bytes.get(i + 1).to_int()
+	if b0 >= 194 and b0 <= 223 and i + 1 < n.to_int_wrapping() {
+		b1 := bytes.get((i + 1).to_uint64_wrapping()).to_int()
 		return (b0 - 192) * 64 + (b1 - 128)
 	}
 
-	if b0 >= 224 and b0 <= 239 and i + 2 < n {
-		b1 := bytes.get(i + 1).to_int()
-		b2 := bytes.get(i + 2).to_int()
+	if b0 >= 224 and b0 <= 239 and i + 2 < n.to_int_wrapping() {
+		b1 := bytes.get((i + 1).to_uint64_wrapping()).to_int()
+		b2 := bytes.get((i + 2).to_uint64_wrapping()).to_int()
 		return (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
 	}
 
-	if b0 >= 240 and b0 <= 244 and i + 3 < n {
-		b1 := bytes.get(i + 1).to_int()
-		b2 := bytes.get(i + 2).to_int()
-		b3 := bytes.get(i + 3).to_int()
+	if b0 >= 240 and b0 <= 244 and i + 3 < n.to_int_wrapping() {
+		b1 := bytes.get((i + 1).to_uint64_wrapping()).to_int()
+		b2 := bytes.get((i + 2).to_uint64_wrapping()).to_int()
+		b3 := bytes.get((i + 3).to_uint64_wrapping()).to_int()
 		return (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
 	}
 
@@ -210,11 +210,11 @@ export fn quote_rune_at(bytes &Bytes, source &String, i Int) String {
 		return f"'\\u\{{hex}\}'"
 	}
 
-	w := utf8_width(bytes.get(i).to_int())
+	w := utf8_width(bytes.get(i.to_uint64_wrapping()).to_int())
 	end := i + w
 
-	if end <= bytes.length() {
-		ch := source.view(i, end)
+	if end <= bytes.length().to_int_wrapping() {
+		ch := source.view(i.to_uint64_wrapping(), end.to_uint64_wrapping())
 		return f"'{ch}'"
 	}
 
@@ -230,13 +230,13 @@ export fn lossy_utf8(s &Bytes) String {
 	var at = 0
 	n := s.length()
 
-	while at < n {
-		rest := s.slice(at, n).get()
+	while at < n.to_int_wrapping() {
+		rest := s.slice(at.to_uint64_wrapping(), n).get()
 		bad := utf8_invalid_at(rest)
-		out.append_bytes(rest.slice(0, bad).get())
+		out.append_bytes(rest.slice(0, bad.to_uint64_wrapping()).get())
 		at += bad
 
-		if bad < rest.length() {
+		if bad < rest.length().to_int_wrapping() {
 			out.append(239)
 			out.append(191)
 			out.append(189)

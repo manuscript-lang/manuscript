@@ -40,24 +40,28 @@ fn is_ident_byte(b UInt8) Bool {
 }
 
 fn step_back_keyword(source &String, pos Int, kw &String) Int {
-	if pos > source.length() { return -1 }
+	if pos > source.length().to_int_wrapping() { return -1 }
 
 	bytes := source.view_bytes()
 	var i = pos
 
 	while i > 0 {
-		b := bytes.get(i - 1).to_int()
+		b := bytes.get((i - 1).to_uint64_wrapping()).to_int()
 		if b != 32 and b != 9 and b != 10 and b != 13 { break }
 
 		i -= 1
 	}
 
 	klen := kw.length()
-	if i < klen { return -1 }
+	if i < klen.to_int_wrapping() { return -1 }
 
-	start := i - klen
-	if source.slice(start, i) != kw { return -1 }
-	if start > 0 and is_ident_byte(bytes.get(start - 1)) { return -1 }
+	start := i - klen.to_int_wrapping()
+	if source.slice(start.to_uint64_wrapping(), i.to_uint64_wrapping()) != kw {
+		return -1
+	}
+	if start > 0 and is_ident_byte(bytes.get((start - 1).to_uint64_wrapping())) {
+		return -1
+	}
 
 	return start
 }
@@ -278,11 +282,11 @@ export fn register_project_structs(
 		}
 	}
 
-	mod_aliases := (0..graph.modules.length()).map(
+	mod_aliases := (0..graph.modules.length().to_int_wrapping()).map(
 		mi => register_module_aliases(cx, mi, graph.modules[mi].ast)
 	)
 	cx.scopes = []
-	for mi in 0..graph.modules.length() {
+	for mi in 0..graph.modules.length().to_int_wrapping() {
 		cx.scopes.append(module_scope(
 			cx.hir.error_struct_ty, graph, mi, mod_structs, mod_enums, mod_consts,
 			mod_const_types, mod_const_exprs, mod_aliases
@@ -301,7 +305,10 @@ export fn register_project_structs(
 			ex := mod.ast.rhs(decl).to_int()
 			pcount := mod.ast.extra[ex + 2].to_int()
 			recv_idx := ex + 3 + pcount * 2 + 1
-			if recv_idx >= mod.ast.extra.length() or mod.ast.extra[recv_idx] == 0 {
+			if (
+				recv_idx >= mod.ast.extra.length().to_int_wrapping()
+				or mod.ast.extra[recv_idx] == 0
+			) {
 				continue
 			}
 

@@ -72,8 +72,8 @@ fn all_digits(text &String) Bool {
 
 	bytes := text.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i).to_int()
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 		if b < 48 or b > 57 { return false }
 	}
 
@@ -135,11 +135,11 @@ export fn parse_requirement(text &String) Requirement! {
 
 	var values = [0, 0, 0]
 
-	for i in 0..parts.length() {
+	for i in 0..parts.length().to_int_wrapping() {
 		value := number(parts[i])
 		if value == null { return error(bad) }
 
-		values[i] = value
+		values[i.to_uint64_wrapping()] = value
 	}
 
 	requirement := Requirement(

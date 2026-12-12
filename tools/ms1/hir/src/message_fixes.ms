@@ -40,8 +40,13 @@ fn all_digits(text &String) Bool {
 	if text.is_empty() { return false }
 
 	bytes := text.view_bytes()
-	for i in 0..bytes.length() {
-		if bytes.get(i) < 48 or bytes.get(i) > 57 { return false }
+	for i in 0..bytes.length().to_int_wrapping() {
+		if (
+			bytes.get(i.to_uint64_wrapping()) < 48
+			or bytes.get(i.to_uint64_wrapping()) > 57
+		) {
+			return false
+		}
 	}
 	return true
 }
@@ -49,8 +54,8 @@ fn all_digits(text &String) Bool {
 fn is_plain_text(text &String) Bool {
 	bytes := text.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 		if b == 34 or b == 123 or b == 125 or b == 10 { return false }
 	}
 
@@ -82,14 +87,16 @@ fn rewrite_text(diag &Diagnostic, text &String) String? {
 // of the span is read from the module.
 fn attach_rewrite_fix(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 	mid := diag.fix_span.file.to_int()
-	if mid < 0 or mid >= graph.modules.length() { return diag }
+	if mid < 0 or mid >= graph.modules.length().to_int_wrapping() { return diag }
 
 	raw := graph.modules[mid].source
 	lo := diag.fix_span.start.to_int()
 	hi := diag.fix_span.end.to_int()
-	if lo < 0 or hi > raw.length() or lo >= hi { return diag }
+	if lo < 0 or hi > raw.length().to_int_wrapping() or lo >= hi { return diag }
 
-	replacement := rewrite_text(diag, raw.slice(lo, hi))
+	replacement := rewrite_text(
+		diag, raw.slice(lo.to_uint64_wrapping(), hi.to_uint64_wrapping())
+	)
 	if replacement == null { return diag }
 
 	var out = diag.clone()
@@ -106,16 +113,16 @@ fn attach_fix_to_diag(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 	if diag.message.contains("String does not convert to Error implicitly") {
 		mid := diag.span.file.to_int()
 
-		if mid >= 0 and mid < graph.modules.length() {
+		if mid >= 0 and mid < graph.modules.length().to_int_wrapping() {
 			raw := graph.modules[mid].source
 			lo := diag.span.start.to_int()
 			hi := diag.span.end.to_int()
 
-			if lo >= 0 and hi <= raw.length() and lo < hi {
+			if lo >= 0 and hi <= raw.length().to_int_wrapping() and lo < hi {
 				var out = diag.clone()
 				out.has_fix = true
 				out.fix_span = out.span.clone()
-				out.fix_replacement = f"Error({raw.slice(lo, hi)})"
+				out.fix_replacement = f"Error({raw.slice(lo.to_uint64_wrapping(), hi.to_uint64_wrapping())})"
 				return out
 			}
 		}
@@ -130,13 +137,13 @@ fn attach_fix_to_diag(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 	) {
 		mid := diag.span.file.to_int()
 
-		if mid >= 0 and mid < graph.modules.length() {
+		if mid >= 0 and mid < graph.modules.length().to_int_wrapping() {
 			raw := graph.modules[mid].source
 			lo := diag.span.start.to_int()
 			hi := diag.span.end.to_int()
 
-			if lo >= 0 and hi <= raw.length() and lo < hi {
-				text := raw.slice(lo, hi)
+			if lo >= 0 and hi <= raw.length().to_int_wrapping() and lo < hi {
+				text := raw.slice(lo.to_uint64_wrapping(), hi.to_uint64_wrapping())
 
 				if is_plain_text(text) {
 					var out = diag.clone()
@@ -161,14 +168,17 @@ fn attach_fix_to_diag(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 	if name.is_empty() { return diag }
 
 	mid := diag.span.file.to_int()
-	if mid < 0 or mid >= graph.modules.length() { return diag }
+	if mid < 0 or mid >= graph.modules.length().to_int_wrapping() { return diag }
 
 	raw := graph.modules[mid].source.view_bytes()
 	off := diag.span.start.to_int()
-	if off < 0 or off >= raw.length() { return diag }
+	if off < 0 or off >= raw.length().to_int_wrapping() { return diag }
 
 	var word_len = 0
-	while off + word_len < raw.length() and is_word_byte(raw.get(off + word_len)) {
+	while (
+		off + word_len < raw.length().to_int_wrapping()
+		and is_word_byte(raw.get((off + word_len).to_uint64_wrapping()))
+	) {
 		word_len += 1
 	}
 	if word_len == 0 { return diag }
@@ -187,8 +197,8 @@ fn attach_fix_to_diag(diag Diagnostic, graph &ProjectGraph) Diagnostic {
 export fn attach_message_fixes(var diags &List[Diagnostic], graph &ProjectGraph) Void {
 	var i = 0
 
-	while i < diags.length() {
-		diags[i] = attach_fix_to_diag(diags[i].clone(), graph)
+	while i < diags.length().to_int_wrapping() {
+		diags[i.to_uint64_wrapping()] = attach_fix_to_diag(diags[i].clone(), graph)
 		i += 1
 	}
 }

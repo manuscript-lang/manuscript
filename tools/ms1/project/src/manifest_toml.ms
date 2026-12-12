@@ -114,8 +114,8 @@ type Scanner {
 }
 
 fn byte_at(scanner &Scanner, at Int) Int {
-	if at < 0 or at >= scanner.data.length() { return -1 }
-	return scanner.data.get(at).to_int()
+	if at < 0 or at >= scanner.data.length().to_int_wrapping() { return -1 }
+	return scanner.data.get(at.to_uint64_wrapping()).to_int()
 }
 
 fn is_blank(b Int) Bool => b == SPACE or b == TAB
@@ -128,7 +128,12 @@ fn is_bare(b Int) Bool {
 }
 
 fn text_between(scanner &Scanner, start, end Int) String {
-	return scanner.data.view(start, end).decode_utf8() or ""
+	return (
+		scanner.data.view(
+			start.to_uint64_wrapping(), end.to_uint64_wrapping()
+		).decode_utf8()
+		or ""
+	)
 }
 
 // The position of the byte at `offset`.
@@ -139,10 +144,10 @@ fn position_at(var scanner &Scanner, offset Int) Pos {
 		scanner.cursor_line_start = 0
 	}
 
-	limit := if offset < scanner.data.length() { offset } else { scanner.data.length() }
+	limit := if offset < scanner.data.length().to_int_wrapping() { offset } else { scanner.data.length().to_int_wrapping() }
 
 	for i in scanner.cursor..limit {
-		if scanner.data.get(i).to_int() == NEWLINE {
+		if scanner.data.get(i.to_uint64_wrapping()).to_int() == NEWLINE {
 			scanner.cursor_line += 1
 			scanner.cursor_line_start = i + 1
 		}
@@ -162,7 +167,10 @@ fn fail(var scanner &Scanner, offset Int, why &String) Error {
 // The offset of the newline that ends the line holding `at`, or the end of the text.
 fn line_end_of(scanner &Scanner, at Int) Int {
 	var end = at
-	while end < scanner.data.length() and byte_at(scanner, end) != NEWLINE {
+	while (
+		end < scanner.data.length().to_int_wrapping()
+		and byte_at(scanner, end) != NEWLINE
+	) {
 		end += 1
 	}
 	return end
@@ -180,7 +188,7 @@ fn skip_blank(scanner &Scanner, at, end Int) Int {
 fn skip_space(scanner &Scanner, at Int, lines Bool) Int {
 	var i = at
 
-	while i < scanner.data.length() {
+	while i < scanner.data.length().to_int_wrapping() {
 		b := byte_at(scanner, i)
 
 		if is_blank(b) or (lines and (b == NEWLINE or b == RETURN)) {
@@ -260,7 +268,7 @@ fn read_string(var scanner &Scanner, at, end Int) Piece! {
 			continue
 		}
 
-		out.append(scanner.data.get(i))
+		out.append(scanner.data.get(i.to_uint64_wrapping()))
 		i += 1
 	}
 
@@ -287,7 +295,7 @@ fn read_key(var scanner &Scanner, at, end Int) Piece! {
 // The index of the entry `key` of `table` that holds a table's fields, made when
 // missing; -1 when `key` is taken by another kind of value.
 fn table_entry(var scanner &Scanner, table Int, key &String, key_at &Pos) Int {
-	for i in 0..scanner.document.entries.length() {
+	for i in 0..scanner.document.entries.length().to_int_wrapping() {
 		entry := scanner.document.entries[i]
 		if entry.table == table and entry.key == key {
 			return if entry.kind == TomlKind.Table { i } else { -1 }
@@ -298,19 +306,21 @@ fn table_entry(var scanner &Scanner, table Int, key &String, key_at &Pos) Int {
 		table: table, key: key.clone(), kind: TomlKind.Table, key_at: key_at.clone(),
 		value_at: key_at.clone()
 	))
-	return scanner.document.entries.length() - 1
+	return (scanner.document.entries.length() - 1).to_int_wrapping()
 }
 
 // `[dependencies.name]`: the fields below it belong to the dependency `name` of the
 // `[dependencies]` table.
 fn read_dependency_header(var scanner &Scanner, at, close Int) Void! {
-	piece := read_key(scanner, at + 1 + DEPENDENCY_HEADER.length(), close)?
+	piece := read_key(
+		scanner, at + 1 + DEPENDENCY_HEADER.length().to_int_wrapping(), close
+	)?
 	if piece.after != close {
 		return error(fail(scanner, at, "unsupported table header"))
 	}
 
 	var table = -1
-	for t in 0..scanner.document.tables.length() {
+	for t in 0..scanner.document.tables.length().to_int_wrapping() {
 		if scanner.document.tables[t].name == "dependencies" { table = t }
 	}
 
@@ -318,7 +328,7 @@ fn read_dependency_header(var scanner &Scanner, at, close Int) Void! {
 
 	if table < 0 {
 		scanner.document.tables.append(TomlTable("dependencies", here.clone()))
-		table = scanner.document.tables.length() - 1
+		table = (scanner.document.tables.length() - 1).to_int_wrapping()
 	}
 
 	for entry in scanner.document.entries {
@@ -380,7 +390,7 @@ fn read_element(var scanner &Scanner, at, closer Int) Element! {
 	var i = at
 	var depth = 0
 
-	while i < scanner.data.length() and byte_at(scanner, i) != NEWLINE {
+	while i < scanner.data.length().to_int_wrapping() and byte_at(scanner, i) != NEWLINE {
 		b := byte_at(scanner, i)
 		if depth == 0 and (b == COMMA or b == closer or b == HASH) { break }
 
@@ -414,20 +424,26 @@ fn read_array(var scanner &Scanner, at Int, var entry &TomlEntry) Int! {
 
 	var i = skip_space(scanner, at + 1, true)
 
-	while i < scanner.data.length() and byte_at(scanner, i) != RIGHT_BRACKET {
+	while (
+		i < scanner.data.length().to_int_wrapping()
+		and byte_at(scanner, i) != RIGHT_BRACKET
+	) {
 		element := read_element(scanner, i, RIGHT_BRACKET)?
 		entry.fields.append(element.field.clone())
 		i = element.after
 		i = skip_space(scanner, i, true)
 
-		if i < scanner.data.length() and byte_at(scanner, i) == COMMA {
+		if i < scanner.data.length().to_int_wrapping() and byte_at(scanner, i) == COMMA {
 			i = skip_space(scanner, i + 1, true)
-		} else if i >= scanner.data.length() or byte_at(scanner, i) != RIGHT_BRACKET {
+		} else if (
+			i >= scanner.data.length().to_int_wrapping()
+			or byte_at(scanner, i) != RIGHT_BRACKET
+		) {
 			return error(fail(scanner, i, "expected `,` or `]` in an array"))
 		}
 	}
 
-	if i >= scanner.data.length() {
+	if i >= scanner.data.length().to_int_wrapping() {
 		return error(fail(scanner, at, "unterminated array"))
 	}
 
@@ -553,7 +569,7 @@ fn read_field(var scanner &Scanner, index, at, end Int) Void! {
 }
 
 fn read_assignment(var scanner &Scanner, at, end Int) Void! {
-	table := scanner.document.tables.length() - 1
+	table := scanner.document.tables.length().to_int_wrapping() - 1
 	key_at := position_at(scanner, at)
 	if scanner.open >= 0 { return read_field(scanner, scanner.open, at, end) }
 
@@ -600,13 +616,13 @@ fn read_line(var scanner &Scanner, end Int) Void! {
 export fn parse_manifest(text &String) TomlDocument! {
 	bom := if text.starts_with("\u{FEFF}") { 3 } else { 0 }
 	raw := text.view_bytes()
-	data := raw.slice(bom, raw.length())?
+	data := raw.slice(bom.to_uint64_wrapping(), raw.length())?
 	var scanner = Scanner(
 		data: data.clone(), bom: bom, at: 0, resume: 0, cursor: 0, cursor_line: 0,
 		cursor_line_start: 0, open: -1, document: TomlDocument()
 	)
 
-	while scanner.at <= data.length() {
+	while scanner.at <= data.length().to_int_wrapping() {
 		end := line_end_of(scanner, scanner.at)
 		scanner.resume = end + 1
 		read_line(scanner, end)?

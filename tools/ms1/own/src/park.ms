@@ -72,10 +72,12 @@ export fn parking_funcs(hir &HirModule) List[Bool] {
 	var parks = hir.funcs.map(f => f.is_extern and parking_natives.contains(f.name))
 	var files = hir.source_files.length()
 	for f in hir.funcs {
-		if f.span.file.to_int() >= files { files = f.span.file.to_int() + 1 }
+		if f.span.file.to_int() >= files.to_int_wrapping() {
+			files = (f.span.file.to_int() + 1).to_uint64_wrapping()
+		}
 	}
 
-	roots := roots_by_file(hir, files)
+	roots := roots_by_file(hir, files.to_int_wrapping())
 	func_holder := hir.funcs.map(
 		f => if f.is_extern {
 			-1
@@ -86,12 +88,12 @@ export fn parking_funcs(hir &HirModule) List[Bool] {
 	var call_holders = List[Int]()
 	var call_callees = List[Int]()
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		tag := hir.tags[n]
 
 		if faults_alone(tag) or tag == HK_INDIRECT_CALL or tag == HK_IFACE_CALL {
 			h := root_at(roots, hir.spans[n].file.to_int(), hir.spans[n].start.to_int())
-			if h >= 0 { parks[h] = true }
+			if h >= 0 { parks[h.to_uint64_wrapping()] = true }
 			continue
 		}
 
@@ -103,7 +105,7 @@ export fn parking_funcs(hir &HirModule) List[Bool] {
 			callee_root := func_holder[callee]
 
 			if parks[callee] or (callee_root >= 0 and parks[callee_root]) {
-				parks[h] = true
+				parks[h.to_uint64_wrapping()] = true
 			} else {
 				call_holders.append(h)
 				call_callees.append(callee)
@@ -116,7 +118,7 @@ export fn parking_funcs(hir &HirModule) List[Bool] {
 	while changed {
 		changed = false
 
-		for i in 0..call_holders.length() {
+		for i in 0..call_holders.length().to_int_wrapping() {
 			h := call_holders[i]
 			if parks[h] { continue }
 
@@ -124,13 +126,13 @@ export fn parking_funcs(hir &HirModule) List[Bool] {
 			callee_root := func_holder[callee]
 
 			if parks[callee] or (callee_root >= 0 and parks[callee_root]) {
-				parks[h] = true
+				parks[h.to_uint64_wrapping()] = true
 				changed = true
 			}
 		}
 	}
 
-	return (0..parks.length()).map(
+	return (0..parks.length().to_int_wrapping()).map(
 		f => parks[f] or (func_holder[f] >= 0 and parks[func_holder[f]])
 	)
 }

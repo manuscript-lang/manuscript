@@ -149,7 +149,7 @@ fn ascii_upper(s &String) String {
 	var out = List[Int]()
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		b := bs[i].to_int()
 
 		if b >= 97 and b <= 122 {

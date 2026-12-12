@@ -19,12 +19,12 @@ export fn edit_distance(a, b &String) Int {
 	var cur = List[Int]()
 
 	for j in 0..(n + 1) {
-		prev.append(j)
+		prev.append(j.to_int_wrapping())
 		cur.append(0)
 	}
 
 	for i in 1..(m + 1) {
-		cur[0] = i
+		cur[0] = i.to_int_wrapping()
 
 		ai := lower_byte(ab.get(i - 1))
 
@@ -66,7 +66,7 @@ export fn suggest_closest(name &String, candidates &List[String]) String? {
 		related := name_low.starts_with(cand_low) or cand_low.starts_with(name_low)
 		max_d := if related { prefix_limit } else { limit }
 		d := edit_distance(name, cand)
-		if d < 0 or d > max_d { continue }
+		if d < 0 or d > max_d.to_int_wrapping() { continue }
 
 		var better = false
 
@@ -107,7 +107,7 @@ export fn suggest_list(names &List[String], limit Int) String {
 	unique.sort()
 
 	var shown = unique.length()
-	if shown > limit { shown = limit }
+	if shown.to_int_wrapping() > limit { shown = limit.to_uint64_wrapping() }
 
 	var out = ""
 
@@ -116,6 +116,6 @@ export fn suggest_list(names &List[String], limit Int) String {
 		out = f"{out}{unique[i]}"
 	}
 
-	if unique.length() > limit { out = f"{out}, ..." }
+	if unique.length().to_int_wrapping() > limit { out = f"{out}, ..." }
 	return out
 }

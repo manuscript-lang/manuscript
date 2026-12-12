@@ -116,7 +116,7 @@ fn resolve_trampoline(f &MirFunc, target UInt32, args &List[UInt32]) Threaded {
 	var steps = 0
 	limit := f.blocks.length()
 
-	while steps < limit {
+	while steps < limit.to_int_wrapping() {
 		blk := f.blocks[cur.to_int()]
 		if not blk.insts.is_empty() or blk.term == MIR_NONE { break }
 		if f.ops[blk.term.to_int()] != MOP_JMP { break }
@@ -133,7 +133,7 @@ fn resolve_trampoline(f &MirFunc, target UInt32, args &List[UInt32]) Threaded {
 }
 
 fn simplify_branches_and_thread(var f &MirFunc) Void {
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		term := f.blocks[b].term
 		if term == MIR_NONE { continue }
 
@@ -142,7 +142,7 @@ fn simplify_branches_and_thread(var f &MirFunc) Void {
 
 		if op == MOP_JMP {
 			t := resolve_trampoline(f, f.a[ti], edge_args_of(f, term, 0))
-			f.a[ti] = t.target
+			f.a[ti.to_uint64_wrapping()] = t.target
 			f.set_edge_args(term, 0, t.args)
 			continue
 		}
@@ -164,15 +164,15 @@ fn simplify_branches_and_thread(var f &MirFunc) Void {
 				}
 			}
 
-			f.extra[ex] = t1.target
-			f.extra[ex + 1] = t2.target
+			f.extra[ex.to_uint64_wrapping()] = t1.target
+			f.extra[(ex + 1).to_uint64_wrapping()] = t2.target
 			f.set_edge_args(term, 0, t1.args.clone())
 			f.set_edge_args(term, 1, t2.args.clone())
 
 			if t1.target == t2.target and t1.args == t2.args {
-				f.ops[ti] = MOP_JMP
-				f.a[ti] = t1.target
-				f.b[ti] = 0
+				f.ops[ti.to_uint64_wrapping()] = MOP_JMP
+				f.a[ti.to_uint64_wrapping()] = t1.target
+				f.b[ti.to_uint64_wrapping()] = 0
 				f.set_edge_args(term, 1, [])
 			}
 		}
@@ -203,7 +203,7 @@ fn compute_reachable(f &MirFunc) List[Bool] {
 			t := f.a[ti].to_int()
 
 			if not reach[t] {
-				reach[t] = true
+				reach[t.to_uint64_wrapping()] = true
 				void queue.enqueue(t)
 			}
 		} else if op == MOP_BRIF {
@@ -212,12 +212,12 @@ fn compute_reachable(f &MirFunc) List[Bool] {
 			t2 := f.extra[ex + 1].to_int()
 
 			if not reach[t1] {
-				reach[t1] = true
+				reach[t1.to_uint64_wrapping()] = true
 				void queue.enqueue(t1)
 			}
 
 			if not reach[t2] {
-				reach[t2] = true
+				reach[t2.to_uint64_wrapping()] = true
 				void queue.enqueue(t2)
 			}
 		}
@@ -245,13 +245,17 @@ fn merge_single_pred_blocks(var f &MirFunc) Bool {
 
 		if op == MOP_JMP {
 			t := f.a[ti].to_int()
-			pred_count[t] += 1
+			t_at := t.to_uint64_wrapping()
+			pred_count[t_at] += 1
 		} else if op == MOP_BRIF {
 			ex := f.b[ti].to_int()
 			t1 := f.extra[ex].to_int()
 			t2 := f.extra[ex + 1].to_int()
-			pred_count[t1] += 1
-			pred_count[t2] += 1
+			t1_at := t1.to_uint64_wrapping()
+			pred_count[t1_at] += 1
+
+			t2_at := t2.to_uint64_wrapping()
+			pred_count[t2_at] += 1
 		}
 	}
 
@@ -266,7 +270,9 @@ fn merge_single_pred_blocks(var f &MirFunc) Bool {
 			if f.ops[ti] != MOP_JMP { break }
 
 			b := f.a[ti].to_int()
-			if b == 0 or b == a or not reach[b] or pred_count[b] != 1 { break }
+			if b == 0 or b == a.to_int_wrapping() or not reach[b] or pred_count[b] != 1 {
+				break
+			}
 
 			// The one edge into `b` gives its parameters their values.
 			var b_insts = f.blocks[b].insts.clone()
@@ -276,9 +282,11 @@ fn merge_single_pred_blocks(var f &MirFunc) Bool {
 			if nparams > 0 {
 				var subst = f.ops.map(_o => MIR_NONE)
 				for k in 0..nparams {
-					subst[b_insts[k].to_int()] = args[k]
+					subst[b_insts[k].to_int().to_uint64_wrapping()] = args[k]
 				}
-				b_insts = (nparams..b_insts.length()).map(k => b_insts[k])
+				b_insts = (nparams..b_insts.length().to_int_wrapping()).map(
+					k => b_insts[k]
+				)
 				substitute_operands(f, subst)
 			}
 
@@ -290,8 +298,8 @@ fn merge_single_pred_blocks(var f &MirFunc) Bool {
 			f.terminate(
 				b.to_uint32() or 0, MOP_RET, MIR_NONE, MIR_NONE, f.spans[ti].clone()
 			)
-			reach[b] = false
-			pred_count[b] = 0
+			reach[b.to_uint64_wrapping()] = false
+			pred_count[b.to_uint64_wrapping()] = 0
 			merged = true
 		}
 	}
@@ -310,7 +318,7 @@ export fn dead_code_sweep(var f &MirFunc) Bool {
 	reach := compute_reachable(f)
 	var dummy_terms = List[UInt32]()
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		if reach[b] { continue }
 
 		f.blocks[b].insts = List[UInt32]()
@@ -335,10 +343,10 @@ export fn dead_code_sweep(var f &MirFunc) Bool {
 	var live = f.ops.map(o => false)
 	var work = List[UInt32]()
 	for dt in dummy_terms {
-		if dt != MIR_NONE { live[dt.to_int()] = true }
+		if dt != MIR_NONE { live[dt.to_int().to_uint64_wrapping()] = true }
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		if not reach[b] { continue }
 
 		for id in f.blocks[b].insts {
@@ -351,12 +359,12 @@ export fn dead_code_sweep(var f &MirFunc) Bool {
 
 	var whead = 0
 
-	while whead < work.length() {
+	while whead < work.length().to_int_wrapping() {
 		mark_inst_operands(f, work[whead], live, work)
 		whead += 1
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		if not reach[b] { continue }
 
 		f.blocks[b].insts = f.blocks[b].insts.filter(id => live[id.to_int()])
@@ -364,7 +372,7 @@ export fn dead_code_sweep(var f &MirFunc) Bool {
 
 	// Zero eliminated instruction opcodes so backend scans over f.ops
 	// (e.g. MOP_IFACE_BOX vtable discovery) never see ghost instructions.
-	for i in 1..f.ops.length() {
+	for i in 1..f.ops.length().to_int_wrapping() {
 		if not live[i] { kill_inst(f, i) }
 	}
 	return merged

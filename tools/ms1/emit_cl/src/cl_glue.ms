@@ -90,7 +90,7 @@ fn emit_drop_body(
 		st := module.structs[si]
 		lay := type_layout(module, ty)
 
-		for fi in 0..st.field_types.length() {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
 			if struct_field_unowned(st, fi) { continue }
 
 			ft := st.field_types[fi]
@@ -123,12 +123,12 @@ fn emit_drop_body(
 		tag := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, base, 0)
 		done_blk := ms_cl_block_new(b)
 
-		for ci in 0..en.case_names.length() {
+		for ci in 0..en.case_names.length().to_int_wrapping() {
 			start := en.case_flat_offsets[ci].to_int()
-			stop := if ci + 1 < en.case_flat_offsets.length() {
+			stop := if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 				en.case_flat_offsets[ci + 1].to_int()
 			} else {
-				en.flat_field_types.length()
+				en.flat_field_types.length().to_int_wrapping()
 			}
 			var any_drop = false
 
@@ -278,7 +278,7 @@ fn emit_copy_body(
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		st := module.structs[si]
 
-		for fi in 0..st.field_types.length() {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
 			if struct_field_unowned(st, fi) { continue }
 
 			ft := st.field_types[fi]
@@ -320,12 +320,12 @@ fn emit_copy_body(
 		tag := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, sbase, 0)
 		done_blk := ms_cl_block_new(b)
 
-		for ci in 0..en.case_names.length() {
+		for ci in 0..en.case_names.length().to_int_wrapping() {
 			start := en.case_flat_offsets[ci].to_int()
-			stop := if ci + 1 < en.case_flat_offsets.length() {
+			stop := if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 				en.case_flat_offsets[ci + 1].to_int()
 			} else {
-				en.flat_field_types.length()
+				en.flat_field_types.length().to_int_wrapping()
 			}
 			var any_copy = false
 
