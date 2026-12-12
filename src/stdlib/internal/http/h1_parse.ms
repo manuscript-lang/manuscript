@@ -202,9 +202,7 @@ fn note_connection(hold raw &Bytes, vpos, vlen UInt, var res &H1ParseRawResult) 
 }
 
 // Records what the header `kind` (see `header_kind`) with this value implies.
-fn note_header(
-	hold raw &Bytes, kind Int, vpos, vlen UInt, var res &H1ParseRawResult
-) Void {
+fn note_header(hold raw &Bytes, kind Int, vpos, vlen UInt, var res &H1ParseRawResult) Void {
 	if kind == 1 { note_host(vpos, vlen, res) }
 	if kind == 2 { note_connection(raw, vpos, vlen, res) }
 	if kind == 3 and header_eq_ci_range(raw, vpos, vlen, "100-continue".view_bytes()) {
