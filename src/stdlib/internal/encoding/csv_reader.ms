@@ -25,14 +25,14 @@ export fn csv_reader(hold text, delimiter &String) Reader {
 }
 
 // A quoted cell and the offset just past its closing quote.
-export type QuotedCell {
+type QuotedCell {
 	cell String
 	end UInt
 }
 
 // Where a quoted cell ends: just past its closing quote, with the first doubled quote
 // (or NO_POS) and whether there are more.
-export type QuoteScan {
+type QuoteScan {
 	end, first_escape UInt
 	multiple Bool
 }

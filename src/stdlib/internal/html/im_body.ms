@@ -192,7 +192,7 @@ fn end_special(var p &Parser, rule, tag Int) Bool {
 	return true
 }
 
-export fn in_body_end_tag(var p &Parser) Bool {
+fn in_body_end_tag(var p &Parser) Bool {
 	tag := p.tok_atom
 	rule := body_end_class(tag)
 	if rule == E_BODY or rule == E_HTML { return end_body_or_html(p, rule) }

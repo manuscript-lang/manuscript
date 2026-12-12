@@ -18,7 +18,7 @@ type DfsFrame {
 	nd, next UInt
 }
 
-export fn kind_word(k Int) String {
+fn kind_word(k Int) String {
 	if k == KIND_NULL { return "null" }
 	if k == KIND_BOOL { return "boolean" }
 	if k == KIND_NUMBER { return "number" }

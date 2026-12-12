@@ -181,7 +181,7 @@ export fn trim_blanks(data &Bytes) Bytes {
 
 // One header line of a request head: where its name and its trimmed value are, and
 // where the next line starts.
-export type HeadLine {
+type HeadLine {
 	name_off, name_len, value_off, value_len, next UInt
 }
 

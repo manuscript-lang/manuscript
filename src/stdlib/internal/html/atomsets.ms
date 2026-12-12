@@ -126,7 +126,7 @@ export fn is_implied_end(atom Int) Bool {
 }
 
 // HTML default-scope boundaries.
-export fn is_scope_stop(atom Int) Bool {
+fn is_scope_stop(atom Int) Bool {
 	return in_set(SCOPE_STOP_ATOMS, atom)
 }
 

@@ -130,7 +130,7 @@ fn second_fits(lead, byte Int) Bool {
 }
 
 // The one-based line and scalar column of a byte offset in UTF-8 text.
-export type TextPlace {
+type TextPlace {
 	line, column Int
 }
 

@@ -11,7 +11,7 @@ import (
 
 DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 
-export fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
+fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
@@ -33,7 +33,7 @@ export fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 	}
 }
 
-export fn h1_write_hex(var out &BytesBuilder, val UInt) Void {
+fn h1_write_hex(var out &BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return

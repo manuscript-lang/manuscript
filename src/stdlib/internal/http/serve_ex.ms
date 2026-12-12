@@ -59,7 +59,7 @@ import (
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
-export fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
+fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
 	if header_eq_ci_range(bv, off, n, "Content-Length".view_bytes()) {
 		return true
 	}
@@ -75,7 +75,7 @@ export fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
 
 // Checks response headers: 1 for a reserved name or an invalid value, 2 for more than
 // `limit` bytes on the wire, else 0. Names are valid by construction.
-export fn check_response_headers(hold hdrs &HttpHeaders, limit UInt) Int {
+fn check_response_headers(hold hdrs &HttpHeaders, limit UInt) Int {
 	var bytes UInt = 0
 
 	for name in hdrs.names() {

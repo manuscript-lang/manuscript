@@ -113,7 +113,7 @@ export fn jr_write_u8(slot Ptr[Void], v UInt8) Void {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn jr_write_i64(slot Ptr[Void], v Int) Void {
+fn jr_write_i64(slot Ptr[Void], v Int) Void {
 	var x = v
 	void memcpy(slot, const_pointer_to(x), 8)
 }

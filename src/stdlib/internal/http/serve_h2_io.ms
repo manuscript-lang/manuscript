@@ -77,7 +77,7 @@ export fn h2_writer_loop(cptr Ptr[H2Conn]) Void {
 }
 
 // The pieces of an exchange's HTTP/2 stream that writing needs.
-export type H2Out {
+type H2Out {
 	sp Ptr[H2Stream]
 	cptr Ptr[H2Conn]
 	ng Ptr[H2Session]

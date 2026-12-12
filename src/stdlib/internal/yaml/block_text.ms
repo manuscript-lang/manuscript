@@ -53,8 +53,16 @@ export type NodeProps {
 // The chomping indicator (`+`, `-` or empty) and explicit indentation digit of a block
 // scalar header.
 type BlockHeader {
-	mode String
+	mode Chomp
 	explicit Int
+}
+
+// How a block scalar treats its final line breaks: the default keeps one, `-` strips
+// them all, `+` keeps them all.
+enum Chomp {
+	Clip
+	Strip
+	Keep
 }
 
 fn bad_header(line UInt, column Int) Error {
@@ -63,15 +71,15 @@ fn bad_header(line UInt, column Int) Error {
 
 // Reads the indicators after the `|` or `>` of a block scalar header.
 fn block_header(header &String, line UInt, column Int) BlockHeader! {
-	var mode = ""
+	var mode Chomp? = null
 	var explicit = 0
 	var offset UInt = 0
 
 	for c in header.slice(1, header.length()).split("") {
 		offset += 1
 
-		if (c == "+" or c == "-") and mode == "" {
-			mode = c
+		if (c == "+" or c == "-") and mode == null {
+			mode = if c == "+" { Chomp.Keep } else { Chomp.Strip }
 		} else if "123456789".contains(c) and explicit == 0 {
 			explicit = c.parse_int() or 0
 		} else {
@@ -79,7 +87,7 @@ fn block_header(header &String, line UInt, column Int) BlockHeader! {
 		}
 	}
 
-	return ok(BlockHeader(mode: mode, explicit: explicit))
+	return ok(BlockHeader(mode: mode or Chomp.Clip, explicit: explicit))
 }
 
 // Whether a line holds nothing after its leading spaces.
@@ -200,8 +208,8 @@ fn has_content(parts &List[String]) Bool {
 
 // Applies the chomping indicator: `-` strips every final line break, `+` keeps them
 // all, and the default keeps one.
-fn chomp(text, mode &String, content Bool) String {
-	if mode == "+" { return text.clone() }
+fn chomp(text &String, mode Chomp, content Bool) String {
+	if mode == Chomp.Keep { return text.clone() }
 
 	// Count the final run of line feeds once: trimming one scalar at a time is
 	// quadratic.
@@ -216,7 +224,9 @@ fn chomp(text, mode &String, content Bool) String {
 	if trailing == pieces.length() { trailing -= 1 }
 
 	result := text.slice(0, text.length() - trailing)
-	if mode != "-" and content and text.ends_with("\n") { return result.concat("\n") }
+	if mode != Chomp.Strip and content and text.ends_with("\n") {
+		return result.concat("\n")
+	}
 
 	return result
 }

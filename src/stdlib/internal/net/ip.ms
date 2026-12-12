@@ -15,7 +15,7 @@ export type ParsedIp {
 	bytes Bytes
 }
 
-export type ParsedCidr {
+type ParsedCidr {
 	addr ParsedIp
 	bits Int
 }
@@ -339,7 +339,7 @@ export fn join_host_port(host &String, port Int) String {
 	return f"{host}:{port}"
 }
 
-export fn ip_mask(ip &ParsedIp, bits Int) ParsedIp {
+fn ip_mask(ip &ParsedIp, bits Int) ParsedIp {
 	var size UInt = 4
 	if ip.v6 { size = 16 }
 

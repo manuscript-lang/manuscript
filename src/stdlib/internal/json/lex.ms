@@ -14,7 +14,7 @@ export type Scanner {
 	open List[Int]
 }
 
-export type StrRead {
+type StrRead {
 	ok Bool
 	value String
 }
@@ -228,7 +228,7 @@ export fn sign_end(raw &Bytes, n, i UInt) UInt {
 
 // Where the JSON number at `start` ends and whether it is well formed; on failure `end`
 // is where the scan stopped.
-export type NumberScan {
+type NumberScan {
 	end UInt
 	ok Bool
 }

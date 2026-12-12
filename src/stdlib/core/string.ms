@@ -10,8 +10,8 @@ import (
 	ascii_alnum, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 	msrt_string_from_scalars,
 	msrt_string_index_any,
-	msrt_string_normalize_kind,
 	msrt_string_trim_chars,
+	normalize_text,
 	string_replace_first_impl,
 	string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/text/string.ms",
@@ -121,14 +121,9 @@ export enum NormalizationForm {
 // Normalizes the text to `form`. `max_bytes` optionally bounds the UTF-8 output;
 // exceeding it returns `EOVERFLOW`.
 fn String.normalize(form NormalizationForm, max_bytes UInt?) String! {
-	kind := match form {
-		Nfc => 0
-		Nfd => 1
-		Nfkc => 2
-		Nfkd => 3
-	}
-
-	return msrt_string_normalize_kind(self, kind, max_bytes)
+	compose := form == NormalizationForm.Nfc or form == NormalizationForm.Nfkc
+	compat := form == NormalizationForm.Nfkc or form == NormalizationForm.Nfkd
+	return normalize_text(self, compose, compat, max_bytes)
 }
 
 // Builds text from Unicode scalar values. Invalid scalars return `EINVAL`.

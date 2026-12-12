@@ -19,7 +19,7 @@ export fn bytes_equal_fold(data &Bytes, at UInt, name &Bytes) Bool {
 }
 
 // Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
-export fn needs_ascii_lowering(src &Bytes, start, end UInt) Bool {
+fn needs_ascii_lowering(src &Bytes, start, end UInt) Bool {
 	for i in start..end {
 		b := src.get(i).to_int()
 		if (b >= 65 and b <= 90) or b >= 128 { return true }

@@ -45,7 +45,7 @@ fn parse_result(state, status Int, reason String) H1ParseRawResult {
 	)
 }
 
-export fn partial_raw() H1ParseRawResult {
+fn partial_raw() H1ParseRawResult {
 	return parse_result(H1_PARSE_PARTIAL, 0, "")
 }
 
@@ -145,7 +145,7 @@ fn skip_printable(hold raw &Bytes, from UInt) UInt {
 
 // Which headers the parser tracks: 1 Host, 2 Connection, 3 Expect, 4 Upgrade,
 // 5 Content-Length, 6 Transfer-Encoding, else 0.
-export fn header_kind(hold raw &Bytes, pos, nlen UInt) Int {
+fn header_kind(hold raw &Bytes, pos, nlen UInt) Int {
 	var k UInt = 0
 
 	while k < KIND_NAMES.length() {
@@ -202,7 +202,7 @@ fn note_connection(hold raw &Bytes, vpos, vlen UInt, var res &H1ParseRawResult) 
 }
 
 // Records what the header `kind` (see `header_kind`) with this value implies.
-export fn note_header(
+fn note_header(
 	hold raw &Bytes, kind Int, vpos, vlen UInt, var res &H1ParseRawResult
 ) Void {
 	if kind == 1 { note_host(vpos, vlen, res) }

@@ -15,7 +15,7 @@ import (
 	serve_token_post from "@std/internal/http/serve_types.ms",
 )
 
-export fn find_h2_stream(cptr Ptr[H2Conn], stream_id Int) Ptr[H2Stream]? {
+fn find_h2_stream(cptr Ptr[H2Conn], stream_id Int) Ptr[H2Stream]? {
 	var cur = cptr.read().streams
 
 	while cur != null {

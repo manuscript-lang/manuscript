@@ -20,7 +20,7 @@ import (
 // that governs the time after the last transition.
 
 // The offset and abbreviation of a zone at one moment.
-export type ZoneAt {
+type ZoneAt {
 	// Seconds east of UTC.
 	offset Int
 	// The abbreviation, such as `EST`, or the fixed offset's own text.

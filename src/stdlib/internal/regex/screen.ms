@@ -8,7 +8,7 @@ import (
 	ascii_digit, ascii_hex from "@std/internal/text/ascii.ms",
 )
 
-export type ScreenRes {
+type ScreenRes {
 	why String
 	at, next UInt
 }
