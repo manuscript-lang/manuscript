@@ -1,6 +1,6 @@
 # Manuscript
 
-**Simple like Go. Safe and fast like Rust.**
+**Simple, Safe, Fast programming language for agents**
 
 A compiled language for code written by agents. No GC, no lifetimes, no `async`, one tool.
 
