@@ -77,7 +77,8 @@ fn location(docs &List[Open], site &MemberSite, name &String) String => encode(
 	[Location(
 		uri_of_file(docs, site.path),
 		range_between(
-			site.text, line_starts(site.text), site.start, site.start + name.length()
+			site.text, line_starts(site.text), site.start,
+			site.start + name.length().to_int_wrapping()
 		),
 	)]
 )

@@ -340,7 +340,7 @@ export fn foreign_decl_advice(kind UInt8, word &String) ForeignDeclAdvice? {
 export WHILE_BINDING_MSG String := "while takes a condition, not a binding; to loop while a value is present write 'while true { ... }', test it inside with 'if value != null { ... }' (or 'if name := result { ... }'), and leave with 'else { break }'"
 // What `for i, x in items` gets: a loop binds one name or one pattern.
 export FOR_COMMA_MSG String := "for binds one name or one pattern; to read positions, loop over the entries, e.g. 'for entry in items.entries() { ... }' and use entry.index and entry.value (a Map's entries() give entry.key and entry.value), or destructure each element with 'for [a, b] in pairs { ... }'"
-export FOR_VAR_MSG String := "a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over their positions: 'for i in 0..items.length() { items[i].update() }'"
+export FOR_VAR_MSG String := "a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over their positions: 'for i in 0..items.length().to_int_wrapping() { items[i].update() }'"
 export IF_LET_MSG String := "'if let' was removed; test a nullable with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"
 export ENUM_BODY_MSG String := "enum variants have no field or method bodies; write 'Name' or 'Name(field: Type)', use 'type' for type fields, and write methods after the enum as 'fn Name.method(...)'"
 export NO_DEFAULT_MSG String := "function types and case payloads cannot have defaults; put the default on a named function parameter or a type field instead"

@@ -59,31 +59,41 @@ fn split_lines(source &String) List[LineSlice] {
 
 	for i in 0..n {
 		if bytes.get(i) == 10 {
-			out.append(LineSlice(start, i + 1))
-			start = i + 1
+			out.append(LineSlice(start, (i + 1).to_int_wrapping()))
+			start = (i + 1).to_int_wrapping()
 		}
 	}
 
-	if start < n { out.append(LineSlice(start, n)) }
+	if start < n.to_int_wrapping() {
+		out.append(LineSlice(start, n.to_int_wrapping()))
+	}
 	return out
 }
 
 fn trim_start_off(bytes &Bytes, start, end Int) Int {
 	var at = start
-	while at < end and is_ascii_space(bytes.get(at)) { at += 1 }
+	while at < end and is_ascii_space(bytes.get(at.to_uint64_wrapping())) { at += 1 }
 	return at
 }
 
 fn trim_end_off(bytes &Bytes, start, end Int) Int {
 	var hi = end
-	while hi > start and is_ascii_space(bytes.get(hi - 1)) { hi -= 1 }
+	while hi > start and is_ascii_space(bytes.get((hi - 1).to_uint64_wrapping())) {
+		hi -= 1
+	}
 	return hi
 }
 
 fn leading_space(line &String) Int {
 	bytes := line.view_bytes()
 	var at = 0
-	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+	while (
+		at < bytes.length().to_int_wrapping()
+		and (
+			bytes.get(at.to_uint64_wrapping()) == 32
+			or bytes.get(at.to_uint64_wrapping()) == 9
+		)
+	) {
 		at += 1
 	}
 	return at
@@ -91,16 +101,20 @@ fn leading_space(line &String) Int {
 
 fn is_blank_line_text(line &String) Bool {
 	bytes := line.view_bytes()
-	lo := trim_start_off(bytes, 0, bytes.length())
-	return lo >= bytes.length()
+	lo := trim_start_off(bytes, 0, bytes.length().to_int_wrapping())
+	return lo >= bytes.length().to_int_wrapping()
 }
 
 fn starts_with_bytes(bytes &Bytes, start, end Int, word &String) Bool {
 	wb := word.view_bytes()
-	if end - start < wb.length() { return false }
+	if end - start < wb.length().to_int_wrapping() { return false }
 
-	for i in 0..wb.length() {
-		if bytes.get(start + i) != wb.get(i) { return false }
+	for i in 0..wb.length().to_int_wrapping() {
+		if bytes.get((start + i).to_uint64_wrapping()) != wb.get(
+			i.to_uint64_wrapping()
+		) {
+			return false
+		}
 	}
 	return true
 }
@@ -109,22 +123,22 @@ fn starts_with_bytes(bytes &Bytes, start, end Int, word &String) Bool {
 fn after_keyword(bytes &Bytes, start, end Int, keyword &String) Int {
 	if not starts_with_bytes(bytes, start, end, keyword) { return -1 }
 
-	next := start + keyword.length()
-	if next < end and is_ascii_ident(bytes.get(next)) { return -1 }
+	next := start + keyword.length().to_int_wrapping()
+	if next < end and is_ascii_ident(bytes.get(next.to_uint64_wrapping())) { return -1 }
 
 	return next
 }
 
 fn ident_length(bytes &Bytes, start, end Int) Int {
 	var at = start
-	while at < end and is_ascii_ident(bytes.get(at)) { at += 1 }
+	while at < end and is_ascii_ident(bytes.get(at.to_uint64_wrapping())) { at += 1 }
 	return at - start
 }
 
 fn is_candidate_line(bytes &Bytes, start, end Int) Bool {
 	if start >= end { return false }
 
-	b0 := bytes.get(start)
+	b0 := bytes.get(start.to_uint64_wrapping())
 	if b0 == 32 or b0 == 9 { return false }
 
 	lo := trim_start_off(bytes, start, end)
@@ -136,7 +150,9 @@ fn is_candidate_line(bytes &Bytes, start, end Int) Bool {
 
 fn constant_start(bytes &Bytes, start, end Int) Bool {
 	name_len := ident_length(bytes, start, end)
-	if name_len == 0 or is_ascii_digit(bytes.get(start)) { return false }
+	if name_len == 0 or is_ascii_digit(bytes.get(start.to_uint64_wrapping())) {
+		return false
+	}
 
 	rest := trim_start_off(bytes, start + name_len, end)
 	return starts_with_bytes(bytes, rest, end, ":=")
@@ -147,13 +163,15 @@ fn function_start(bytes &Bytes, start, end Int) Bool {
 	if after_fn < 0 { return false }
 
 	rest := trim_start_off(bytes, after_fn, end)
-	if rest >= end or not is_ascii_ident_start(bytes.get(rest)) { return false }
+	if rest >= end or not is_ascii_ident_start(bytes.get(rest.to_uint64_wrapping())) {
+		return false
+	}
 
 	name_len := ident_length(bytes, rest, end)
 	after := trim_start_off(bytes, rest + name_len, end)
 	if after >= end { return false }
 
-	c := bytes.get(after)
+	c := bytes.get(after.to_uint64_wrapping())
 	return c == 40 or c == 91
 }
 
@@ -184,7 +202,7 @@ fn root_start(bytes &Bytes, start, end Int) Bool {
 
 	if after_bench >= 0 {
 		rest := trim_start_off(bytes, after_bench, end)
-		return rest < end and bytes.get(rest) == 34
+		return rest < end and bytes.get(rest.to_uint64_wrapping()) == 34
 	}
 
 	return false
@@ -200,7 +218,7 @@ fn is_declaration_line(bytes &Bytes, start, end Int) Bool {
 
 fn contains_closer(bytes &Bytes, start, end Int) Bool {
 	for i in start..end {
-		c := bytes.get(i)
+		c := bytes.get(i.to_uint64_wrapping())
 		if c == 41 or c == 93 or c == 125 { return true }
 	}
 
@@ -218,7 +236,7 @@ fn single_root(ast &Ast) Bool {
 }
 
 fn find_probe_index(probes &List[Probe], start Int) Int {
-	for i in 0..probes.length() {
+	for i in 0..probes.length().to_int_wrapping() {
 		if probes[i].start == start { return i }
 	}
 	return -1
@@ -228,7 +246,7 @@ fn var Split.record_probe(probe Probe) Void {
 	idx := find_probe_index(self.probes, probe.start)
 
 	if idx >= 0 {
-		self.probes[idx] = probe
+		self.probes[idx.to_uint64_wrapping()] = probe
 	} else {
 		self.probes.append(probe)
 	}
@@ -242,11 +260,11 @@ fn var Split.probe_root(
 ) Void {
 	bytes := self.source.view_bytes()
 	var start = self.starts[self.starts.length() - 1]
-	if not root_start(bytes, start, bytes.length()) { return }
+	if not root_start(bytes, start, bytes.length().to_int_wrapping()) { return }
 
 	var end = offset
 
-	for next in index..self.lines.length() {
+	for next in index..self.lines.length().to_int_wrapping() {
 		ln := self.lines[next]
 		if not self.continuations[next] and root_start(bytes, ln.start, ln.end) {
 			break
@@ -264,7 +282,7 @@ fn var Split.probe_root(
 
 	if not contains_closer(bytes, offset, end) { return }
 
-	chunk := self.source.slice(start, end)
+	chunk := self.source.slice(start.to_uint64_wrapping(), end.to_uint64_wrapping())
 	parsed := parse_chunk(file, chunk, start, start_line + 1)
 	ok := parsed.diags.is_empty()
 	single := ok and single_root(parsed)
@@ -284,7 +302,7 @@ fn var Split.find_starts(
 	bytes := self.source.view_bytes().clone()
 	var offset = 0
 
-	for index in 0..self.lines.length() {
+	for index in 0..self.lines.length().to_int_wrapping() {
 		ln := self.lines[index]
 		line_len := ln.end - ln.start
 
@@ -302,7 +320,9 @@ fn var Split.find_starts(
 		) {
 			last := self.starts[self.starts.length() - 1]
 
-			if lex_ends_open(self.source.slice(last, offset)) {
+			if lex_ends_open(self.source.slice(
+				last.to_uint64_wrapping(), offset.to_uint64_wrapping()
+			)) {
 				if self.attempted_start != last {
 					self.attempted_start = last
 					self.probe_root(file, index, offset, parse_chunk)
@@ -322,7 +342,7 @@ fn var Split.find_starts(
 fn count_newlines(bytes &Bytes, start, end Int) Int {
 	var count = 0
 	for i in start..end {
-		if bytes.get(i) == 10 { count += 1 }
+		if bytes.get(i.to_uint64_wrapping()) == 10 { count += 1 }
 	}
 	return count
 }
@@ -332,11 +352,11 @@ fn blank_line_text(line &String) String {
 	var spaces = 0
 	var tail_start = bytes.length()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 
 		if b == 13 or b == 10 {
-			tail_start = i
+			tail_start = i.to_uint64_wrapping()
 			break
 		}
 
@@ -352,7 +372,13 @@ fn blank_line_text(line &String) String {
 
 fn blank_chunk_text(chunk &String) String {
 	lines := split_lines(chunk)
-	out := lines.map(ln => blank_line_text(chunk.slice(ln.start, ln.end)))
+	out := lines.map(
+		ln => blank_line_text(
+			chunk.slice(
+				ln.start.to_uint64_wrapping(), ln.end.to_uint64_wrapping()
+			)
+		)
+	)
 	return out.join("")
 }
 
@@ -365,19 +391,19 @@ fn is_dangling(c UInt8) Bool {
 
 fn without_trailing_word(bytes &Bytes, length Int) Int {
 	if (
-		length > 3 and bytes.get(length - 4) == 32
+		length > 3 and bytes.get((length - 4).to_uint64_wrapping()) == 32
 		and starts_with_bytes(bytes, length - 3, length, "and")
 	) {
 		return length - 3
 	}
 	if (
-		length > 2 and bytes.get(length - 3) == 32
+		length > 2 and bytes.get((length - 3).to_uint64_wrapping()) == 32
 		and starts_with_bytes(bytes, length - 2, length, "or")
 	) {
 		return length - 2
 	}
 	if (
-		length > 3 and bytes.get(length - 4) == 32
+		length > 3 and bytes.get((length - 4).to_uint64_wrapping()) == 32
 		and starts_with_bytes(bytes, length - 3, length, "not")
 	) {
 		return length - 3
@@ -387,10 +413,10 @@ fn without_trailing_word(bytes &Bytes, length Int) Int {
 }
 
 fn padded_line(line &String, code_len, width Int) String {
-	var parts = [line.slice(0, code_len)]
+	var parts = [line.slice(0, code_len.to_uint64_wrapping())]
 	for _i in code_len..width { parts.append(" ") }
-	if width < line.length() {
-		parts.append(line.slice(width, line.length()))
+	if width < line.length().to_int_wrapping() {
+		parts.append(line.slice(width.to_uint64_wrapping(), line.length()))
 	}
 	return parts.join("")
 }
@@ -408,18 +434,26 @@ fn trim_dangling(
 		width -= 1
 	}
 
-	var length = trim_end_off(bytes, 0, width)
+	var length = trim_end_off(bytes, 0, width.to_int_wrapping())
 
 	for i in 0..length {
-		c := bytes.get(i)
-		if c == 34 or (c == 47 and i + 1 < length and bytes.get(i + 1) == 47) {
+		c := bytes.get(i.to_uint64_wrapping())
+		if (
+			c == 34
+			or (
+				c == 47 and i + 1 < length
+				and bytes.get((i + 1).to_uint64_wrapping()) == 47
+			)
+		) {
 			return null
 		}
 	}
 
 	for _attempt in 0..MAX_TRIMS {
 		var kept = length
-		while kept > 0 and is_dangling(bytes.get(kept - 1)) { kept -= 1 }
+		while kept > 0 and is_dangling(bytes.get((kept - 1).to_uint64_wrapping())) {
+			kept -= 1
+		}
 		kept = without_trailing_word(bytes, kept)
 		if kept == length { return null }
 
@@ -430,7 +464,9 @@ fn trim_dangling(
 		length = trim_end_off(bytes, 0, kept)
 
 		var trial = lines.clone()
-		trial[at] = padded_line(line, length, width)
+		trial[at.to_uint64_wrapping()] = padded_line(
+			line, length, width.to_int_wrapping()
+		)
 
 		text := trial.join("")
 		parsed := parse_chunk(file, text, 0, 1)
@@ -454,7 +490,9 @@ fn diag_line_in_chunk(
 ) Int {
 	rel := d.span.start.to_int() - base_offset
 	var n = 0
-	while n < chunk_line_starts.length() and chunk_line_starts[n] <= rel {
+	while (
+		n < chunk_line_starts.length().to_int_wrapping() and chunk_line_starts[n] <= rel
+	) {
 		n += 1
 	}
 	return if n == 0 { 1 } else { n }
@@ -472,10 +510,10 @@ fn offending_line(
 	}
 
 	if attempt == 0 and issue.message.starts_with("text line is indented less") {
-		while line > 1 and line <= lines.length() {
+		while line > 1 and line <= lines.length().to_int_wrapping() {
 			ln := lines[line - 1]
 			bytes := ln.view_bytes()
-			hi := trim_end_off(bytes, 0, bytes.length())
+			hi := trim_end_off(bytes, 0, bytes.length().to_int_wrapping())
 			if hi >= 3 and starts_with_bytes(bytes, hi - 3, hi, "\"\"\"") {
 				break
 			}
@@ -488,7 +526,7 @@ fn offending_line(
 }
 
 fn is_single_statement(lines &List[String], at, indent Int) Bool {
-	for i in (at + 1)..lines.length() {
+	for i in (at + 1)..lines.length().to_int_wrapping() {
 		if not is_blank_line_text(lines[i]) {
 			return leading_space(lines[i]) <= indent
 		}
@@ -497,7 +535,7 @@ fn is_single_statement(lines &List[String], at, indent Int) Bool {
 }
 
 fn blank_statement(var lines &List[String], at, indent Int) Void {
-	for i in at..lines.length() {
+	for i in at..lines.length().to_int_wrapping() {
 		if (
 			i > at and not is_blank_line_text(lines[i])
 			and leading_space(lines[i]) <= indent
@@ -505,7 +543,7 @@ fn blank_statement(var lines &List[String], at, indent Int) Void {
 			return
 		}
 
-		lines[i] = blank_line_text(lines[i])
+		lines[i.to_uint64_wrapping()] = blank_line_text(lines[i])
 	}
 }
 
@@ -515,9 +553,12 @@ fn stand_in_line(line &String, indent Int) String? {
 	while room > 0 and (bytes.get(room - 1) == 10 or bytes.get(room - 1) == 13) {
 		room -= 1
 	}
-	if room < indent + 3 { return null }
+	if room.to_int_wrapping() < indent + 3 { return null }
 
-	return line.slice(0, indent) + "..." + line.slice(indent + 3, bytes.length())
+	return (
+		line.slice(0, indent.to_uint64_wrapping()) + "..."
+		+ line.slice((indent + 3).to_uint64_wrapping(), bytes.length())
+	)
 }
 
 fn recover_statements(
@@ -534,7 +575,11 @@ fn recover_statements(
 
 	for sl in slices {
 		line_starts.append(sl.start)
-		lines.append(chunk.slice(sl.start, sl.end))
+		lines.append(
+			chunk.slice(
+				sl.start.to_uint64_wrapping(), sl.end.to_uint64_wrapping()
+			)
+		)
 	}
 
 	var issues = List[Diagnostic]()
@@ -544,7 +589,7 @@ fn recover_statements(
 		line := offending_line(
 			lines, line_starts, issue, base_offset, base_line, attempt
 		)
-		if line < 2 or line > lines.length() {
+		if line < 2 or line > lines.length().to_int_wrapping() {
 			return RecoveryOutcome(false, "", issues)
 		}
 
@@ -577,7 +622,7 @@ fn recover_statements(
 			stood := stand_in_line(lines[at], indent)
 
 			if stood != null {
-				lines[at] = stood
+				lines[at.to_uint64_wrapping()] = stood
 
 				again_text := lines.join("")
 				again := parse_chunk(file, again_text, base_offset, base_line + 1)
@@ -597,16 +642,16 @@ fn sort_diags_by_start(var diags &List[Diagnostic]) Void {
 	n := diags.length()
 	var i = 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		cur := diags[i].clone()
 		var j = i
 
 		while j > 0 and diags[j - 1].span.start > cur.span.start {
-			diags[j] = diags[j - 1].clone()
+			diags[j.to_uint64_wrapping()] = diags[j - 1].clone()
 			j -= 1
 		}
 
-		diags[j] = cur
+		diags[j.to_uint64_wrapping()] = cur
 		i += 1
 	}
 }
@@ -634,7 +679,7 @@ export fn parse_partial(
 	}
 
 	split.starts[0] = 0
-	split.starts.append(source.length())
+	split.starts.append(source.length().to_int_wrapping())
 
 	var diags = List[Diagnostic]()
 	var recovered_parts = List[String]()
@@ -642,13 +687,13 @@ export fn parse_partial(
 	var line_offset = 0
 	var i = 0
 
-	while i + 1 < split.starts.length() {
+	while i + 1 < split.starts.length().to_int_wrapping() {
 		start := split.starts[i]
 		end := split.starts[i + 1]
 		line_offset += count_newlines(bytes, previous, start)
 		previous = start
 
-		chunk := source.slice(start, end)
+		chunk := source.slice(start.to_uint64_wrapping(), end.to_uint64_wrapping())
 		var failed = false
 		var err = first.clone()
 		probe_idx := find_probe_index(split.probes, start)

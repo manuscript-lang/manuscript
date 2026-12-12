@@ -60,7 +60,10 @@ export fn unwind_facts(module &MirModule) Unwind {
 
 // Whether position `k` of `insts` holds an `unwinding` test.
 fn is_test_at(f &MirFunc, insts &List[UInt32], k Int) Bool {
-	return k < insts.length() and f.ops[insts[k].to_int()] == MOP_UNWINDING
+	return (
+		k < insts.length().to_int_wrapping()
+		and f.ops[insts[k].to_int()] == MOP_UNWINDING
+	)
 }
 
 // Whether running instruction `id` can leave the byte set for the instructions after
@@ -76,14 +79,17 @@ fn may_set_unwinding(
 	// A read the range analysis proved in range posts no fault. One with no test right
 	// after it is emitted to leave the function at once, so it never leaves the byte
 	// set.
-	if op == MOP_LIST_GET and (not tested or (id < safe.length() and safe[id])) {
+	if (
+		op == MOP_LIST_GET
+		and (not tested or (id < safe.length().to_int_wrapping() and safe[id]))
+	) {
 		return false
 	}
 	if op == MOP_DROP and uw.quiet.contains(f.tys[id]) { return false }
 
 	if op == MOP_CALL {
 		callee := f.a[id].to_int()
-		return callee >= parks.length() or parks[callee]
+		return callee >= parks.length().to_int_wrapping() or parks[callee]
 	}
 
 	return (
@@ -114,12 +120,12 @@ fn set_at_end(f &MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) Bool 
 	var pending = entry
 	insts := f.blocks[b].insts
 
-	for k in 0..insts.length() {
+	for k in 0..insts.length().to_int_wrapping() {
 		i := insts[k].to_int()
 
 		if f.ops[i] == MOP_UNWINDING {
 			pending = false
-		} else if may_set_unwinding(f, i, uw, safe, is_test_at(f, insts, k + 1)) {
+		} else if may_set_unwinding(f, i, uw, safe, is_test_at(f, insts, (k + 1))) {
 			pending = true
 		}
 	}
@@ -134,19 +140,19 @@ fn clear_tests(var f &MirFunc, b Int, entry Bool, uw &Unwind, safe &List[Bool]) 
 	var changed = false
 	insts := f.blocks[b].insts.clone()
 
-	for k in 0..insts.length() {
+	for k in 0..insts.length().to_int_wrapping() {
 		i := insts[k].to_int()
 
 		if f.ops[i] == MOP_UNWINDING {
 			if not pending {
-				f.ops[i] = MOP_BCONST
-				f.a[i] = 0
-				f.b[i] = 0
+				f.ops[i.to_uint64_wrapping()] = MOP_BCONST
+				f.a[i.to_uint64_wrapping()] = 0
+				f.b[i.to_uint64_wrapping()] = 0
 				changed = true
 			}
 
 			pending = false
-		} else if may_set_unwinding(f, i, uw, safe, is_test_at(f, insts, k + 1)) {
+		} else if may_set_unwinding(f, i, uw, safe, is_test_at(f, insts, (k + 1))) {
 			pending = true
 		}
 	}
@@ -169,19 +175,19 @@ export fn prune_unwind_tests_with(var f &MirFunc, uw &Unwind, safe &List[Bool]) 
 
 	while not work.is_empty() {
 		b := work.pop() or 0
-		if not set_at_end(f, b, entry[b], uw, safe) { continue }
+		if not set_at_end(f, b.to_int_wrapping(), entry[b], uw, safe) { continue }
 
-		for s in successors(f, b) {
+		for s in successors(f, b.to_int_wrapping()) {
 			if entry[s] { continue }
 
-			entry[s] = true
-			work.append(s)
+			entry[s.to_uint64_wrapping()] = true
+			work.append(s.to_uint64_wrapping())
 		}
 	}
 
 	var changed = false
 	for b in 0..n {
-		if clear_tests(f, b, entry[b], uw, safe) { changed = true }
+		if clear_tests(f, b.to_int_wrapping(), entry[b], uw, safe) { changed = true }
 	}
 	return changed
 }

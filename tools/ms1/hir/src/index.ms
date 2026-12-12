@@ -63,7 +63,11 @@ fn collect_module_symbols(mod &Module, var pool &TypePool) ModuleSymbols {
 			flags := ast.extra[ex + 1]
 			pc := ast.extra[ex + 2].to_int()
 			recv_idx := ex + 3 + pc * 2 + 1
-			recv_id := if recv_idx < ast.extra.length() { ast.extra[recv_idx] } else { 0 }
+			recv_id := if recv_idx < ast.extra.length().to_int_wrapping() {
+				ast.extra[recv_idx]
+			} else {
+				0
+			}
 
 			if recv_id != 0 {
 				recv := ast.strings.get(recv_id).clone()
@@ -113,7 +117,7 @@ fn collect_module_symbols(mod &Module, var pool &TypePool) ModuleSymbols {
 			var cursor = ex + 2
 
 			for _i in 0..cc {
-				if cursor + 1 >= ast.extra.length() { break }
+				if cursor + 1 >= ast.extra.length().to_int_wrapping() { break }
 
 				cnames.append(ast.strings.get(ast.extra[cursor]).clone())
 
@@ -201,7 +205,7 @@ export fn build_workspace_index(graph &ProjectGraph) WorkspaceIndex {
 	}
 
 	// Resolve and validate every import against the target module's exports.
-	for i in 0..graph.modules.length() {
+	for i in 0..graph.modules.length().to_int_wrapping() {
 		m := graph.modules[i]
 		var imps = Map[String, ImportedRef]()
 

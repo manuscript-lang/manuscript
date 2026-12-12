@@ -71,22 +71,22 @@ fn push_i64(var b &BytesBuilder, v Int) Void {
 
 fn push_str(var b &BytesBuilder, s &String) Void {
 	raw := s.view_bytes()
-	push_u32(b, raw.length())
+	push_u32(b, raw.length().to_int_wrapping())
 	b.append_bytes(raw)
 }
 
 fn push_u32_list(var b &BytesBuilder, xs &List[UInt32]) Void {
-	push_u32(b, xs.length())
+	push_u32(b, xs.length().to_int_wrapping())
 	for x in xs { b.append_uint32_le(x) }
 }
 
 fn push_bool_list(var b &BytesBuilder, xs &List[Bool]) Void {
-	push_u32(b, xs.length())
+	push_u32(b, xs.length().to_int_wrapping())
 	for x in xs { push_bool(b, x) }
 }
 
 fn push_str_list(var b &BytesBuilder, xs &List[String]) Void {
-	push_u32(b, xs.length())
+	push_u32(b, xs.length().to_int_wrapping())
 	for x in xs { push_str(b, x) }
 }
 
@@ -205,40 +205,40 @@ fn push_func(
 	b.append_uint32_le(f.param_count)
 	push_u32_list(b, f.local_types)
 	b.append_uint32_le(f.ret_type)
-	push_u32(b, f.ops.length())
+	push_u32(b, f.ops.length().to_int_wrapping())
 	b.extend(f.ops)
 	push_u32_list(b, f.tys)
 	push_u32_list(b, f.a)
 	push_u32_list(b, f.b)
 	push_u32_list(b, f.extra)
-	push_u32(b, f.spans.length())
+	push_u32(b, f.spans.length().to_int_wrapping())
 	for sp in f.spans { push_span_lines(b, idx, mir, sp, file_map) }
-	push_u32(b, f.ints.length())
+	push_u32(b, f.ints.length().to_int_wrapping())
 	for n in f.ints { push_i64(b, n) }
 	push_str_list(b, f.strings)
-	push_u32(b, f.blocks.length())
+	push_u32(b, f.blocks.length().to_int_wrapping())
 	for blk in f.blocks { push_block(b, blk) }
 	push_bool(b, f.is_stub)
 	push_bool_list(b, f.param_is_var)
 	push_bool(b, f.recv_move)
-	push_u32(b, f.list_consts.length())
+	push_u32(b, f.list_consts.length().to_int_wrapping())
 
 	for lc in f.list_consts {
-		push_u32(b, lc.length())
+		push_u32(b, lc.length().to_int_wrapping())
 		for v in lc { push_i64(b, v) }
 	}
 
 	push_i64(b, f.tail_callee)
 	push_str(b, f.display)
 	push_bool_list(b, f.local_is_ptr)
-	push_u32(b, f.scopes.length())
+	push_u32(b, f.scopes.length().to_int_wrapping())
 	for sc in f.scopes { push_scope(b, idx, mir, file_map, sc) }
 	push_u32_list(b, f.inst_scopes)
 	push_span_lines(b, idx, mir, f.span, file_map)
 
 	var keys = f.edge_args.entries().map(e => e.key)
 	keys.sort()
-	push_u32(b, keys.length())
+	push_u32(b, keys.length().to_int_wrapping())
 
 	for key in keys {
 		push_u32(b, key.to_int())
@@ -257,9 +257,12 @@ export fn cranelift_object_key(
 
 	// The emitter reads a line table per file: the source's own when given, else the
 	// module's.
-	for fi in 0..mir.source_files.length() {
+	for fi in 0..mir.source_files.length().to_int_wrapping() {
 		file_map[fi] = fi
-		if fi < file_sources.length() and not file_sources[fi].is_empty() {
+		if (
+			fi < file_sources.length().to_int_wrapping()
+			and not file_sources[fi].is_empty()
+		) {
 			note_emit_starts(idx, fi, file_sources[fi])
 		}
 	}
@@ -272,9 +275,9 @@ export fn cranelift_object_key(
 	push_str_list(b, file_paths)
 	push_bool(b, mir.uses_runtime)
 	push_i64(b, mir.c_abi)
-	push_u32(b, mir.structs.length())
+	push_u32(b, mir.structs.length().to_int_wrapping())
 	for st in mir.structs { push_struct(b, st) }
-	push_u32(b, mir.enums.length())
+	push_u32(b, mir.enums.length().to_int_wrapping())
 	for en in mir.enums { push_enum(b, en) }
 	push_u32_list(b, mir.list_elems)
 	push_u32_list(b, mir.map_keys)
@@ -288,19 +291,19 @@ export fn cranelift_object_key(
 	// Sort map keys so hash is independent of hash-map iteration order.
 	var dn_keys = mir.described_natives.keys().map(k => k.clone())
 	dn_keys.sort((x, y) => x.compare(y))
-	push_u32(b, dn_keys.length())
+	push_u32(b, dn_keys.length().to_int_wrapping())
 
 	for k in dn_keys {
 		push_str(b, k)
 
 		vals := mir.described_natives.get(k) or []
-		push_u32(b, vals.length())
+		push_u32(b, vals.length().to_int_wrapping())
 		for v in vals { push_i64(b, v) }
 	}
 
 	var vt_keys = mir.vtable_thunks.keys().map(k => k.clone())
 	vt_keys.sort((x, y) => x.compare(y))
-	push_u32(b, vt_keys.length())
+	push_u32(b, vt_keys.length().to_int_wrapping())
 
 	for k in vt_keys {
 		push_str(b, k)
@@ -313,9 +316,9 @@ export fn cranelift_object_key(
 	push_bool_list(b, mir.owns_structs)
 	push_bool_list(b, mir.owns_enums)
 	push_bool_list(b, mir.fn_arg_is_word)
-	push_u32(b, mir.fn_param_counts.length())
+	push_u32(b, mir.fn_param_counts.length().to_int_wrapping())
 	for n in mir.fn_param_counts { push_i64(b, n) }
-	push_u32(b, mir.funcs.length())
+	push_u32(b, mir.funcs.length().to_int_wrapping())
 	for f in mir.funcs { push_func(b, idx, mir, file_map, f) }
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
@@ -334,9 +337,9 @@ export fn cranelift_common_key_indexed(
 	push_str(b, triple)
 	push_bool(b, mir.uses_runtime)
 	push_i64(b, plan.main_idx)
-	push_u32(b, mir.structs.length())
+	push_u32(b, mir.structs.length().to_int_wrapping())
 	for st in mir.structs { push_struct(b, st) }
-	push_u32(b, mir.enums.length())
+	push_u32(b, mir.enums.length().to_int_wrapping())
 	for en in mir.enums { push_enum(b, en) }
 	push_u32_list(b, mir.list_elems)
 	push_u32_list(b, mir.map_keys)
@@ -350,27 +353,27 @@ export fn cranelift_common_key_indexed(
 	push_bool_list(b, mir.owns_structs)
 	push_bool_list(b, mir.owns_enums)
 	push_bool_list(b, mir.fn_arg_is_word)
-	push_u32(b, mir.fn_param_counts.length())
+	push_u32(b, mir.fn_param_counts.length().to_int_wrapping())
 	for n in mir.fn_param_counts { push_i64(b, n) }
 
 	var dn_keys = mir.described_natives.keys().map(k => k.clone())
 	dn_keys.sort((x, y) => x.compare(y))
-	push_u32(b, dn_keys.length())
+	push_u32(b, dn_keys.length().to_int_wrapping())
 
 	for k in dn_keys {
 		push_str(b, k)
 
 		vals := mir.described_natives.get(k) or []
-		push_u32(b, vals.length())
+		push_u32(b, vals.length().to_int_wrapping())
 		for v in vals { push_i64(b, v) }
 	}
 
 	push_vtable_thunks(b, mir, plan)
 
 	// Hash every function's signature, canonical symbol, and non-body presence.
-	push_u32(b, mir.funcs.length())
+	push_u32(b, mir.funcs.length().to_int_wrapping())
 
-	for i in 0..mir.funcs.length() {
+	for i in 0..mir.funcs.length().to_int_wrapping() {
 		f := mir.funcs[i]
 		push_str(b, f.name)
 		push_str(b, plan.fn_symbols[i])
@@ -409,7 +412,7 @@ export fn cranelift_common_key_indexed(
 			}
 		}
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if (
@@ -504,7 +507,7 @@ export fn build_cgu_key_index(
 	for mf in mir.funcs {
 		if mf.is_extern or mf.blocks.is_empty() { continue }
 
-		for mi in 0..mf.ops.length() {
+		for mi in 0..mf.ops.length().to_int_wrapping() {
 			if mf.ops[mi] == MOP_IFACE_BOX {
 				cty := mf.tys[mf.a[mi].to_int()]
 				isid := mf.b[mi]
@@ -530,7 +533,7 @@ fn push_ty_key_indexed(
 	s := cgu_type_key(mir, plan, ty)
 	raw := s.view_bytes()
 	var entry = BytesBuilder()
-	push_u32(entry, raw.length())
+	push_u32(entry, raw.length().to_int_wrapping())
 	entry.append_bytes(raw)
 
 	built := entry.build()
@@ -562,7 +565,7 @@ fn push_ty_interned(
 fn push_vtable_thunks(var b &BytesBuilder, mir &MirModule, plan &MirCguPlan) Void {
 	var vt_keys = mir.vtable_thunks.keys().map(k => k.clone())
 	vt_keys.sort((x, y) => x.compare(y))
-	push_u32(b, vt_keys.length())
+	push_u32(b, vt_keys.length().to_int_wrapping())
 
 	for k in vt_keys {
 		push_str(b, k)
@@ -573,7 +576,7 @@ fn push_vtable_thunks(var b &BytesBuilder, mir &MirModule, plan &MirCguPlan) Voi
 		vi := v.to_int()
 		push_str(
 			b,
-			if vi >= 0 and vi < plan.fn_symbols.length() {
+			if vi >= 0 and vi < plan.fn_symbols.length().to_int_wrapping() {
 				plan.fn_symbols[vi].clone()
 			} else {
 				""
@@ -592,7 +595,7 @@ fn push_fn_sig_indexed(
 	push_bool_list(b, f.param_is_var)
 	push_ty_key_indexed(b, idx, mir, plan, f.ret_type)
 	for p in 0..f.param_count.to_int() {
-		if p < f.local_types.length() {
+		if p < f.local_types.length().to_int_wrapping() {
 			push_ty_key_indexed(b, idx, mir, plan, f.local_types[p])
 		}
 	}
@@ -608,7 +611,7 @@ fn push_fn_sig_interned(
 	push_bool_list(b, f.param_is_var)
 	push_ty_interned(b, idx, local_tys, mir, plan, f.ret_type)
 	for p in 0..f.param_count.to_int() {
-		if p < f.local_types.length() {
+		if p < f.local_types.length().to_int_wrapping() {
 			push_ty_interned(b, idx, local_tys, mir, plan, f.local_types[p])
 		}
 	}
@@ -628,7 +631,7 @@ fn line_in(starts &List[UInt32], offset UInt32) Int {
 	if starts.is_empty() { return 0 }
 
 	var lo = 0
-	var hi = starts.length() - 1
+	var hi = starts.length().to_int_wrapping() - 1
 
 	while lo < hi {
 		mid := (lo + hi + 1) / 2
@@ -640,7 +643,7 @@ fn line_in(starts &List[UInt32], offset UInt32) Int {
 }
 
 fn mir_line(mir &MirModule, fi Int, offset UInt32) Int {
-	if fi < 0 or fi >= mir.source_line_starts.length() { return 0 }
+	if fi < 0 or fi >= mir.source_line_starts.length().to_int_wrapping() { return 0 }
 	return line_in(mir.source_line_starts[fi], offset)
 }
 
@@ -689,7 +692,7 @@ fn push_unmapped_file(
 
 	seen.add(fi)
 
-	if fi >= 0 and fi < mir.source_files.length() {
+	if fi >= 0 and fi < mir.source_files.length().to_int_wrapping() {
 		push_str(b, display_source_file(mir.source_files[fi]))
 	} else {
 		push_str(b, "")
@@ -710,7 +713,7 @@ fn push_cgu_func_bodies_interned(
 	mir &MirModule, plan &MirCguPlan, cgu &MirCgu, hash_unmapped_dbg Bool
 ) Void {
 	// Owned functions (canonicalized bodies, zero global IDs).
-	push_u32(b, cgu.func_indices.length())
+	push_u32(b, cgu.func_indices.length().to_int_wrapping())
 
 	var seen_unmapped = Set[Int]()
 
@@ -728,26 +731,26 @@ fn push_cgu_func_bodies_interned(
 		push_bool(b, f.exported)
 		push_bool(b, f.is_stub)
 		push_bool(b, f.tail_callee >= 0)
-		push_bool(b, f_idx < mir.parks.length() and mir.parks[f_idx])
+		push_bool(b, f_idx < mir.parks.length().to_int_wrapping() and mir.parks[f_idx])
 		push_fn_sig_interned(b, idx, local_tys, mir, plan, f)
 		push_bool_list(b, f.local_is_ptr)
-		push_u32(b, f.local_types.length())
+		push_u32(b, f.local_types.length().to_int_wrapping())
 		for lt in f.local_types {
 			push_ty_interned(b, idx, local_tys, mir, plan, lt)
 		}
-		push_u32(b, f.ops.length())
+		push_u32(b, f.ops.length().to_int_wrapping())
 		b.extend(f.ops)
 		for ty in f.tys { push_ty_interned(b, idx, local_tys, mir, plan, ty) }
 
 		var skip_extra = Set[Int]()
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if op == MOP_CALL or op == MOP_CLOSURE {
 				cid := f.a[i].to_int()
 
-				if cid >= 0 and cid < mir.funcs.length() {
+				if cid >= 0 and cid < mir.funcs.length().to_int_wrapping() {
 					cf := mir.funcs[cid]
 					push_str(
 						b,
@@ -767,7 +770,7 @@ fn push_cgu_func_bodies_interned(
 							and is_json_tree(mir, mir_result_ok(mir, f.tys[i]))
 						) {
 							pt_kinds := described_kinds(mir, "msstd_json_parse_tree")
-							push_u32(b, pt_kinds.length())
+							push_u32(b, pt_kinds.length().to_int_wrapping())
 							for pk in pt_kinds { push_i64(b, pk) }
 						}
 					}
@@ -780,7 +783,7 @@ fn push_cgu_func_bodies_interned(
 
 				if (
 					op == MOP_CLOSURE and f.b[i] != 0
-					and f.b[i].to_int() < f.tys.length()
+					and f.b[i].to_int() < f.tys.length().to_int_wrapping()
 				) {
 					ety := f.tys[f.b[i].to_int()]
 					push_str(b, cgu_fn_symbol_by_name(plan, f"__env_clone_{ety}") or "")
@@ -818,8 +821,10 @@ fn push_cgu_func_bodies_interned(
 				push_ty_interned(
 					b, idx, local_tys, mir, plan, MIR_TY_STRUCT_BASE + f.b[i]
 				)
-				if isid >= 0 and isid < mir.structs.length() {
-					push_u32(b, mir.structs[isid].iface_methods.length())
+				if isid >= 0 and isid < mir.structs.length().to_int_wrapping() {
+					push_u32(
+						b, mir.structs[isid].iface_methods.length().to_int_wrapping()
+					)
 				}
 			} else if op == MOP_IFACE_SLOT_DROP {
 				b.append_uint32_le(f.a[i])
@@ -832,11 +837,11 @@ fn push_cgu_func_bodies_interned(
 
 				ex := f.b[i].to_int()
 
-				if ex + 1 < f.extra.length() {
+				if ex + 1 < f.extra.length().to_int_wrapping() {
 					skip_extra.add(ex + 1)
 
 					mid := f.extra[ex + 1].to_int()
-					if mid >= 0 and mid < mir.funcs.length() {
+					if mid >= 0 and mid < mir.funcs.length().to_int_wrapping() {
 						push_fn_sig_interned(
 							b, idx, local_tys, mir, plan, mir.funcs[mid]
 						)
@@ -854,12 +859,12 @@ fn push_cgu_func_bodies_interned(
 			}
 		}
 
-		push_u32(b, f.extra.length())
+		push_u32(b, f.extra.length().to_int_wrapping())
 
 		if skip_extra.is_empty() {
 			for ev in f.extra { b.append_uint32_le(ev) }
 		} else {
-			for ei in 0..f.extra.length() {
+			for ei in 0..f.extra.length().to_int_wrapping() {
 				b.append_uint32_le(
 					if skip_extra.contains(ei) {
 						0
@@ -870,7 +875,7 @@ fn push_cgu_func_bodies_interned(
 			}
 		}
 
-		push_u32(b, f.spans.length())
+		push_u32(b, f.spans.length().to_int_wrapping())
 
 		for sp in f.spans {
 			push_span_lines(b, idx, mir, sp, cgu.file_map)
@@ -885,19 +890,19 @@ fn push_cgu_func_bodies_interned(
 				b, mir, seen_unmapped, f.span.file.to_int(), cgu.file_map
 			)
 		}
-		push_u32(b, f.ints.length())
+		push_u32(b, f.ints.length().to_int_wrapping())
 		for n in f.ints { push_i64(b, n) }
 		push_str_list(b, f.strings)
-		push_u32(b, f.blocks.length())
+		push_u32(b, f.blocks.length().to_int_wrapping())
 		for blk in f.blocks { push_block(b, blk) }
-		push_u32(b, f.list_consts.length())
+		push_u32(b, f.list_consts.length().to_int_wrapping())
 
 		for lc in f.list_consts {
-			push_u32(b, lc.length())
+			push_u32(b, lc.length().to_int_wrapping())
 			for v in lc { push_i64(b, v) }
 		}
 
-		push_u32(b, f.scopes.length())
+		push_u32(b, f.scopes.length().to_int_wrapping())
 
 		for sc in f.scopes {
 			push_str(b, display_fn_name(sc.name))
@@ -941,12 +946,12 @@ export fn cranelift_cgu_key_indexed(
 
 	// Local files only (in canonical local order), hashing each file source once via
 	// its SHA-256 digest.
-	push_u32(b, cgu.local_files.length())
+	push_u32(b, cgu.local_files.length().to_int_wrapping())
 
 	for gfi in cgu.local_files {
-		path := if gfi < file_paths.length() and not file_paths[gfi].is_empty() {
+		path := if gfi < file_paths.length().to_int_wrapping() and not file_paths[gfi].is_empty() {
 			file_paths[gfi].clone()
-		} else if gfi < mir.source_files.length() {
+		} else if gfi < mir.source_files.length().to_int_wrapping() {
 			mir.source_files[gfi].clone()
 		} else {
 			""
@@ -954,7 +959,7 @@ export fn cranelift_cgu_key_indexed(
 		push_str(b, path)
 		push_str(
 			b,
-			if gfi < mir.source_files.length() {
+			if gfi < mir.source_files.length().to_int_wrapping() {
 				display_source_file(mir.source_files[gfi])
 			} else {
 				""
@@ -963,7 +968,10 @@ export fn cranelift_cgu_key_indexed(
 
 		// The lines themselves are hashed with each span (`push_span_lines`); here only
 		// which table the emitter reads.
-		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
+		if (
+			gfi < file_sources.length().to_int_wrapping()
+			and not file_sources[gfi].is_empty()
+		) {
 			push_bool(b, true)
 			note_emit_starts(idx, gfi, file_sources[gfi])
 		} else {
@@ -972,16 +980,18 @@ export fn cranelift_cgu_key_indexed(
 	}
 
 	// Used structs and enums (canonical keys + ownership flags).
-	push_u32(b, cgu.used_structs.length())
+	push_u32(b, cgu.used_structs.length().to_int_wrapping())
 
 	for si in cgu.used_structs {
 		push_str(b, plan.struct_keys[si])
-		push_bool(b, si < mir.owns_structs.length() and mir.owns_structs[si])
+		push_bool(
+			b, si < mir.owns_structs.length().to_int_wrapping() and mir.owns_structs[si]
+		)
 
 		st := mir.structs[si]
 
 		if st.is_iface {
-			push_u32(b, st.iface_methods.length())
+			push_u32(b, st.iface_methods.length().to_int_wrapping())
 			for mi in st.iface_methods {
 				push_fn_sig_interned(
 					b, idx, local_tys, mir, plan, mir.funcs[mi.to_int()]
@@ -990,15 +1000,17 @@ export fn cranelift_cgu_key_indexed(
 		}
 	}
 
-	push_u32(b, cgu.used_enums.length())
+	push_u32(b, cgu.used_enums.length().to_int_wrapping())
 
 	for ei in cgu.used_enums {
 		push_str(b, plan.enum_keys[ei])
-		push_bool(b, ei < mir.owns_enums.length() and mir.owns_enums[ei])
+		push_bool(
+			b, ei < mir.owns_enums.length().to_int_wrapping() and mir.owns_enums[ei]
+		)
 	}
 
 	// Referenced external & cross-CGU callees (canonical symbols & signatures only).
-	push_u32(b, cgu.ref_funcs.length())
+	push_u32(b, cgu.ref_funcs.length().to_int_wrapping())
 
 	for cid in cgu.ref_funcs {
 		cf := mir.funcs[cid]
@@ -1007,7 +1019,7 @@ export fn cranelift_cgu_key_indexed(
 			push_str(b, cf.name)
 
 			kinds := described_kinds(mir, cf.name)
-			push_u32(b, kinds.length())
+			push_u32(b, kinds.length().to_int_wrapping())
 			for k in kinds { push_i64(b, k) }
 		} else {
 			push_str(b, plan.fn_symbols[cid])
@@ -1063,9 +1075,9 @@ export fn llvm_common_key_indexed(
 	)
 	push_str_list(b, plan.struct_ir_names)
 	push_str_list(b, plan.enum_ir_names)
-	push_u32(b, mir.structs.length())
+	push_u32(b, mir.structs.length().to_int_wrapping())
 	for st in mir.structs { push_struct(b, st) }
-	push_u32(b, mir.enums.length())
+	push_u32(b, mir.enums.length().to_int_wrapping())
 	for en in mir.enums { push_enum(b, en) }
 	push_u32_list(b, mir.list_elems)
 	push_u32_list(b, mir.map_keys)
@@ -1079,27 +1091,27 @@ export fn llvm_common_key_indexed(
 	push_bool_list(b, mir.owns_structs)
 	push_bool_list(b, mir.owns_enums)
 	push_bool_list(b, mir.fn_arg_is_word)
-	push_u32(b, mir.fn_param_counts.length())
+	push_u32(b, mir.fn_param_counts.length().to_int_wrapping())
 	for n in mir.fn_param_counts { push_i64(b, n) }
 
 	var dn_keys = mir.described_natives.keys().map(k => k.clone())
 	dn_keys.sort((x, y) => x.compare(y))
-	push_u32(b, dn_keys.length())
+	push_u32(b, dn_keys.length().to_int_wrapping())
 
 	for k in dn_keys {
 		push_str(b, k)
 
 		vals := mir.described_natives.get(k) or []
-		push_u32(b, vals.length())
+		push_u32(b, vals.length().to_int_wrapping())
 		for v in vals { push_i64(b, v) }
 	}
 
 	push_vtable_thunks(b, mir, plan)
 
 	// Hash every function's name, canonical symbol, body presence, and signature.
-	push_u32(b, mir.funcs.length())
+	push_u32(b, mir.funcs.length().to_int_wrapping())
 
-	for i in 0..mir.funcs.length() {
+	for i in 0..mir.funcs.length().to_int_wrapping() {
 		f := mir.funcs[i]
 		push_str(b, f.name)
 		push_str(b, plan.fn_symbols[i])
@@ -1110,7 +1122,7 @@ export fn llvm_common_key_indexed(
 	// Hash the exact set of worker-referenced type descriptors (shared collector with
 	// `emit_common_cgu_ir`), plus vtables, shapes, and JSON tree constructors.
 	worker_tds := collect_worker_td_types(mir, plan)
-	push_u32(b, worker_tds.length())
+	push_u32(b, worker_tds.length().to_int_wrapping())
 
 	for wt in worker_tds {
 		push_str(b, cgu_type_desc_sym(mir, plan, wt))
@@ -1127,7 +1139,7 @@ export fn llvm_common_key_indexed(
 	for f in mir.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if op == MOP_IFACE_BOX {
@@ -1222,10 +1234,10 @@ export fn llvm_cgu_key_indexed(
 	push_str(b, cgu_fn_symbol_by_name(plan, "__fn_slot_drop") or "")
 
 	if dbg_on {
-		push_u32(b, cgu.local_files.length())
+		push_u32(b, cgu.local_files.length().to_int_wrapping())
 
 		for gfi in cgu.local_files {
-			if gfi < mir.source_files.length() {
+			if gfi < mir.source_files.length().to_int_wrapping() {
 				push_str(b, mir.source_files[gfi])
 				push_str(b, display_source_file(mir.source_files[gfi]))
 			} else {
@@ -1235,20 +1247,21 @@ export fn llvm_cgu_key_indexed(
 
 			push_bool(
 				b,
-				gfi < mir.source_line_starts.length() and not mir.source_line_starts[
-					gfi
-				].is_empty(),
+				gfi < mir.source_line_starts.length().to_int_wrapping()
+				and not mir.source_line_starts[gfi].is_empty(),
 			)
 		}
 	}
 
 	// Used structs and enums (canonical keys, IR names, ownership & drop flags).
-	push_u32(b, cgu.used_structs.length())
+	push_u32(b, cgu.used_structs.length().to_int_wrapping())
 
 	for si in cgu.used_structs {
 		push_str(b, plan.struct_keys[si])
 		push_str(b, plan.struct_ir_names[si])
-		push_bool(b, si < mir.owns_structs.length() and mir.owns_structs[si])
+		push_bool(
+			b, si < mir.owns_structs.length().to_int_wrapping() and mir.owns_structs[si]
+		)
 		push_bool(b, struct_needs_drop(mir, si))
 
 		st := mir.structs[si]
@@ -1256,7 +1269,7 @@ export fn llvm_cgu_key_indexed(
 		if st.is_iface {
 			push_str(b, cgu_fn_symbol_by_name(plan, f"__iface_drop_{si}") or "")
 			push_str(b, cgu_fn_symbol_by_name(plan, f"__iface_copy_{si}") or "")
-			push_u32(b, st.iface_methods.length())
+			push_u32(b, st.iface_methods.length().to_int_wrapping())
 			for mi in st.iface_methods {
 				push_fn_sig_interned(
 					b, idx, local_tys, mir, plan, mir.funcs[mi.to_int()]
@@ -1265,17 +1278,19 @@ export fn llvm_cgu_key_indexed(
 		}
 	}
 
-	push_u32(b, cgu.used_enums.length())
+	push_u32(b, cgu.used_enums.length().to_int_wrapping())
 
 	for ei in cgu.used_enums {
 		push_str(b, plan.enum_keys[ei])
 		push_str(b, plan.enum_ir_names[ei])
-		push_bool(b, ei < mir.owns_enums.length() and mir.owns_enums[ei])
+		push_bool(
+			b, ei < mir.owns_enums.length().to_int_wrapping() and mir.owns_enums[ei]
+		)
 		push_bool(b, enum_needs_drop(mir, ei))
 	}
 
 	// Referenced external & cross-CGU callees (canonical symbols & signatures only).
-	push_u32(b, cgu.ref_funcs.length())
+	push_u32(b, cgu.ref_funcs.length().to_int_wrapping())
 
 	for cid in cgu.ref_funcs {
 		cf := mir.funcs[cid]
@@ -1284,7 +1299,7 @@ export fn llvm_cgu_key_indexed(
 			push_str(b, cf.name)
 
 			kinds := described_kinds(mir, cf.name)
-			push_u32(b, kinds.length())
+			push_u32(b, kinds.length().to_int_wrapping())
 			for k in kinds { push_i64(b, k) }
 		} else {
 			push_str(b, plan.fn_symbols[cid])
@@ -1352,11 +1367,13 @@ export fn decode_link_manifest(data &Bytes) LinkManifest? {
 	if parts[1] != "0" and parts[1] != "1" { return null }
 
 	count := parts[2].parse_int()
-	if count == null or count <= 0 or count != lines.length() - 1 { return null }
+	if count == null or count <= 0 or count != (lines.length() - 1).to_int_wrapping() {
+		return null
+	}
 
-	var keys = List[String](reserve: count)
+	var keys = List[String](reserve: count.to_uint64_wrapping())
 
-	for i in 1..lines.length() {
+	for i in 1..lines.length().to_int_wrapping() {
 		k := strip_cr(lines[i].clone())
 		if not is_hex_name(k, CACHE_KEY_LEN) { return null }
 
@@ -1387,7 +1404,7 @@ export fn link_manifest_key(
 
 	var ss_keys = graph.stdlib_sources.keys().map(k => k.clone())
 	ss_keys.sort((x, y) => x.compare(y))
-	push_u32(b, ss_keys.length())
+	push_u32(b, ss_keys.length().to_int_wrapping())
 
 	for k in ss_keys {
 		push_str(b, k)
@@ -1396,7 +1413,7 @@ export fn link_manifest_key(
 
 	// Hash `graph.modules` in `0..len` index order (preserving `m.id`, entry
 	// `modules[0]`, and `dwarf_dir = dirname(modules[0].path)`).
-	push_u32(b, graph.modules.length())
+	push_u32(b, graph.modules.length().to_int_wrapping())
 
 	for m in graph.modules {
 		b.append_uint32_le(m.id)
@@ -1407,7 +1424,7 @@ export fn link_manifest_key(
 
 		var sp_keys = m.spec_to_dep.keys().map(k => k.clone())
 		sp_keys.sort((x, y) => x.compare(y))
-		push_u32(b, sp_keys.length())
+		push_u32(b, sp_keys.length().to_int_wrapping())
 
 		for sk in sp_keys {
 			push_str(b, sk)

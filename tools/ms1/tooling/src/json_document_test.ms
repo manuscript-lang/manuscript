@@ -22,11 +22,11 @@ test "render lists the members of a diagnostic in the order of the C commands" {
 	entry.subcode = "MS3001.1"
 
 	text := render(FindingsDocument(1, [entry]))
-	code := text.index_of("\"code\"") or -1
-	subcode := text.index_of("\"subcode\"") or -1
-	phase := text.index_of("\"phase\"") or -1
-	message := text.index_of("\"message\"") or -1
-	position := text.index_of("\"position\"") or -1
+	code := (text.index_of("\"code\"") or 18446744073709551615).to_int_wrapping()
+	subcode := (text.index_of("\"subcode\"") or 18446744073709551615).to_int_wrapping()
+	phase := (text.index_of("\"phase\"") or 18446744073709551615).to_int_wrapping()
+	message := (text.index_of("\"message\"") or 18446744073709551615).to_int_wrapping()
+	position := (text.index_of("\"position\"") or 18446744073709551615).to_int_wrapping()
 	expect_equal(
 		code >= 0
 		and code < subcode

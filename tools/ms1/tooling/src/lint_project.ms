@@ -26,7 +26,7 @@ export fn lint_project(
 	reached := lint_project_effects(graph, hir, packages)
 	var all = List[ModuleFindings]()
 
-	for i in 0..graph.modules.length() {
+	for i in 0..graph.modules.length().to_int_wrapping() {
 		module := graph.modules[i]
 		if module.is_stdlib { continue }
 

@@ -11,7 +11,7 @@ import (
 )
 
 fn has_str_lit_prefix(hir &HirModule, prefix &String) Bool {
-	for i in 0..hir.tags.length() {
+	for i in 0..hir.tags.length().to_int_wrapping() {
 		if hir.tags[i] == HK_STR_LIT {
 			if hir.strings.get(hir.lhs(i.to_uint32() or 0)).starts_with(prefix) {
 				return true
@@ -22,11 +22,14 @@ fn has_str_lit_prefix(hir &HirModule, prefix &String) Bool {
 }
 
 fn has_call_to(hir &HirModule, suffix &String) Bool {
-	for i in 0..hir.tags.length() {
+	for i in 0..hir.tags.length().to_int_wrapping() {
 		if hir.tags[i] != HK_CALL { continue }
 
 		fid := hir.lhs(i.to_uint32() or 0).to_int()
-		if fid < hir.funcs.length() and hir.funcs[fid].name.ends_with(suffix) {
+		if (
+			fid < hir.funcs.length().to_int_wrapping()
+			and hir.funcs[fid].name.ends_with(suffix)
+		) {
 			return true
 		}
 	}
@@ -111,12 +114,15 @@ test "user-defined caller_site function is not hijacked" {
 
 	var caller_site_calls = 0
 
-	for i in 0..hir.tags.length() {
+	for i in 0..hir.tags.length().to_int_wrapping() {
 		if hir.tags[i] != HK_CALL { continue }
 
 		fid := hir.lhs(i.to_uint32() or 0).to_int()
 
-		if fid < hir.funcs.length() and hir.funcs[fid].name.ends_with("caller_site") {
+		if (
+			fid < hir.funcs.length().to_int_wrapping()
+			and hir.funcs[fid].name.ends_with("caller_site")
+		) {
 			expect_equal(hir.tys[i], TY_INT)?
 			caller_site_calls += 1
 		}
@@ -168,12 +174,12 @@ test "msstd_test_repr lowers as generic extern call even on resource types" {
 
 	var extern_repr_calls = 0
 
-	for i in 0..hir.tags.length() {
+	for i in 0..hir.tags.length().to_int_wrapping() {
 		if hir.tags[i] != HK_CALL { continue }
 
 		fid := hir.lhs(i.to_uint32() or 0).to_int()
 
-		if fid < hir.funcs.length() {
+		if fid < hir.funcs.length().to_int_wrapping() {
 			f := hir.funcs[fid]
 
 			if f.is_extern and f.name.starts_with("msstd_test_repr") {

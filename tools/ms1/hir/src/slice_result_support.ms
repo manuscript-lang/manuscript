@@ -47,7 +47,7 @@ fn is_neg_norm_if(hir &HirModule, node, idx_local, len_local UInt32) Bool {
 }
 
 export fn has_normalized_slice_block(hir &HirModule) Bool {
-	for i in 0..hir.tags.length() {
+	for i in 0..hir.tags.length().to_int_wrapping() {
 		if hir.tags[i] != HK_BLOCK {
 			continue
 		}

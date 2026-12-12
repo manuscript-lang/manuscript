@@ -39,7 +39,7 @@ import (
 
 // The extra-pool entries `[from, from + count)` of `ast`.
 export fn extras(ast &Ast, from, count Int) List[UInt32] {
-	end := min(from + count, ast.extra.length())
+	end := min(from + count, ast.extra.length().to_int_wrapping())
 	return (from..end).map(i => ast.extra[i].clone())
 }
 
@@ -119,7 +119,7 @@ export fn interpolation_words(text &String) List[String] {
 	var depth = 0
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		b := bs[i]
 
 		if b == 92 {
@@ -132,10 +132,14 @@ export fn interpolation_words(text &String) List[String] {
 
 		if depth > 0 and is_name_char(b) {
 			var j = i
-			while j < bs.length() and is_name_char(bs[j]) {
+			while j < bs.length().to_int_wrapping() and is_name_char(bs[j]) {
 				j += 1
 			}
-			words.append(bs.view(i, j).decode_utf8() or "")
+			words.append(
+				bs.view(
+					i.to_uint64_wrapping(), j.to_uint64_wrapping()
+				).decode_utf8() or ""
+			)
 			i = j
 			continue
 		}
@@ -155,21 +159,25 @@ export fn exact_end(
 	var low = 0
 	var high = ends.length()
 
-	while low < high {
-		middle := low + (high - low) / 2
+	while low < high.to_int_wrapping() {
+		middle := low + (high.to_int_wrapping() - low) / 2
 
 		if ends[middle] < span_end {
 			low = middle + 1
 		} else {
-			high = middle
+			high = middle.to_uint64_wrapping()
 		}
 	}
 
-	if low >= ends.length() or ends[low] != span_end { return span_end }
+	if low >= ends.length().to_int_wrapping() or ends[low] != span_end {
+		return span_end
+	}
 
 	// A zero-width token (a newline) ends where the token before it does; the node's
 	// span ends at the last of them.
-	while low + 1 < ends.length() and ends[low + 1] == span_end { low += 1 }
+	while low + 1 < ends.length().to_int_wrapping() and ends[low + 1] == span_end {
+		low += 1
+	}
 
 	// The node is the single token it ends at.
 	if starts[low] >= start and (low == 0 or starts[low - 1] < start) {

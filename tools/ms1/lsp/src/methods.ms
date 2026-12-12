@@ -67,7 +67,7 @@ fn unify(pattern, shown &String, params &List[String]) Bool {
 	b := split_type(s)
 	if a.length() != b.length() or a[0] != b[0] { return false }
 
-	for i in 1..a.length() {
+	for i in 1..a.length().to_int_wrapping() {
 		if not unify(a[i], b[i], params) { return false }
 	}
 	return true
@@ -76,7 +76,9 @@ fn unify(pattern, shown &String, params &List[String]) Bool {
 // The receiver written before the name of the method declared at `at`: `List[T]`.
 fn receiver_text(source &String, ast &Ast, decl UInt32, at Int) String {
 	start := ast.span(decl).start.to_int()
-	var head = source.slice(start, at).trim().clone()
+	var head = source.slice(
+		start.to_uint64_wrapping(), at.to_uint64_wrapping()
+	).trim().clone()
 	for word in ["export ", "fn ", "var ", "hold "] {
 		if head.starts_with(word) {
 			head = head.slice(word.length(), head.length()).trim().clone()
@@ -112,7 +114,14 @@ fn item_of(source &String, ast &Ast, decl UInt32, at Int, name &String) MethodIt
 	}
 
 	var start = ast.span(decl).start.to_int()
-	if start >= 7 and source.slice(start - 7, start) == "export " { start -= 7 }
+	if (
+		start >= 7
+		and source.slice(
+			(start - 7).to_uint64_wrapping(), start.to_uint64_wrapping()
+		) == "export "
+	) {
+		start -= 7
+	}
 
 	line := position_at(source, line_starts(source), start).line + 1
 	return MethodItem(

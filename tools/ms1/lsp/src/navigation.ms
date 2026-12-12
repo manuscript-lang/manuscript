@@ -141,7 +141,7 @@ fn is_identifier(name &String) Bool {
 	return (
 		not tokens.kinds.is_empty() and tokens.kinds[0] == TK_IDENT
 		and tokens.starts[0] == 0
-		and tokens.ends[0].to_int() == name.view_bytes().length()
+		and tokens.ends[0].to_int() == name.view_bytes().length().to_int_wrapping()
 	)
 }
 
@@ -221,8 +221,17 @@ export fn spec_path(from, spec &String) String? {
 // Whether the declaration written at `start` is exported.
 export fn is_exported(source &String, start Int) Bool {
 	var from = start
-	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
-	return source.slice(from, start).starts_with("export ")
+	while (
+		from > 0
+		and source.slice(
+			(from - 1).to_uint64_wrapping(), from.to_uint64_wrapping()
+		) != "\n"
+	) {
+		from -= 1
+	}
+	return source.slice(
+		from.to_uint64_wrapping(), start.to_uint64_wrapping()
+	).starts_with("export ")
 }
 
 // The declaration in another file the name `hit` stands for: an exported declaration
@@ -339,15 +348,18 @@ fn member_uses(
 	needle := "." + target.name
 	var from = 0
 
-	while from < text.length() {
-		found := text.slice(from, text.length()).index_of(needle)
+	while from < text.length().to_int_wrapping() {
+		found := text.slice(from.to_uint64_wrapping(), text.length()).index_of(needle)
 		if found == null { break }
 
-		at := from + found + 1
+		at := from + found.to_int_wrapping() + 1
 		from = at
 
-		stop := at + target.name.length()
-		if stop < text.length() and is_word_byte(text.view_bytes().get(stop)) {
+		stop := at + target.name.length().to_int_wrapping()
+		if (
+			stop < text.length().to_int_wrapping()
+			and is_word_byte(text.view_bytes().get(stop.to_uint64_wrapping()))
+		) {
 			continue
 		}
 
@@ -363,7 +375,8 @@ fn member_uses(
 			text,
 			Occurrence(
 				start: at, end: stop, name: target.name.clone(),
-				def_start: target.start, def_end: target.start + target.name.length(),
+				def_start: target.start,
+				def_end: target.start + target.name.length().to_int_wrapping(),
 				kind: OCC_METHOD
 			),
 		))
@@ -422,9 +435,11 @@ export fn cross_definition(
 		target.path,
 		text,
 		Occurrence(
-			start: target.start, end: target.start + target.name.length(),
+			start: target.start,
+			end: target.start + target.name.length().to_int_wrapping(),
 			name: target.name.clone(), def_start: target.start,
-			def_end: target.start + target.name.length(), kind: OCC_TOP
+			def_end: target.start + target.name.length().to_int_wrapping(),
+			kind: OCC_TOP
 		),
 	)
 	return encode([site_json(docs, site)])
@@ -449,7 +464,7 @@ fn rename_everywhere(
 	var entries = List[DocumentEdit]()
 	var at = 0
 
-	while at < sites.length() {
+	while at < sites.length().to_int_wrapping() {
 		file := sites[at].path.clone()
 		text := text_of_file(docs, file) or ""
 		if find_name(text, 0, new_name) >= 0 {
@@ -460,7 +475,7 @@ fn rename_everywhere(
 
 		var edits = List[TextEdit]()
 
-		while at < sites.length() and sites[at].path == file {
+		while at < sites.length().to_int_wrapping() and sites[at].path == file {
 			item := sites[at]
 			edits.append(TextEdit(
 				Range(
@@ -511,11 +526,18 @@ export fn std_definition(std &StdIndex, source &String, position &Position) Stri
 	bytes := source.view_bytes()
 	var start = offset
 	var end = offset
-	while start > 0 and is_word_byte(bytes.get(start - 1)) { start -= 1 }
-	while end < bytes.length() and is_word_byte(bytes.get(end)) { end += 1 }
+	while start > 0 and is_word_byte(bytes.get((start - 1).to_uint64_wrapping())) {
+		start -= 1
+	}
+	while (
+		end < bytes.length().to_int_wrapping()
+		and is_word_byte(bytes.get(end.to_uint64_wrapping()))
+	) {
+		end += 1
+	}
 	if start == end { return null }
 
-	name := source.slice(start, end).clone()
+	name := source.slice(start.to_uint64_wrapping(), end.to_uint64_wrapping()).clone()
 	site := std_site(std, name)
 	if site == null { return null }
 
@@ -523,7 +545,9 @@ export fn std_definition(std &StdIndex, source &String, position &Position) Stri
 	uri := standard_uri(site.path)
 	if text == null or uri == null { return null }
 
-	return site_array(uri, text, site.name_start, site.name_start + name.length())
+	return site_array(
+		uri, text, site.name_start, site.name_start + name.length().to_int_wrapping()
+	)
 }
 
 // The place at bytes `start` to `end` of `text`, which is the document `uri`.

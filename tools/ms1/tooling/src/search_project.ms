@@ -52,7 +52,7 @@ fn place_of(source &String, offset Int) Place {
 	var column = 1
 
 	for i in 0..offset {
-		b := bytes.get(i)
+		b := bytes.get(i.to_uint64_wrapping())
 
 		if b == 10 {
 			line += 1
@@ -135,14 +135,18 @@ fn header_end(source &String, from Int) Int {
 	var depth = 0
 	var i = from
 
-	while i < bytes.length() {
-		c := bytes.get(i)
+	while i < bytes.length().to_int_wrapping() {
+		c := bytes.get(i.to_uint64_wrapping())
 
 		if c == 34 {
 			i += 1
 
-			while i < bytes.length() and bytes.get(i) != 34 and bytes.get(i) != 10 {
-				if bytes.get(i) == 92 { i += 1 }
+			while (
+				i < bytes.length().to_int_wrapping()
+				and bytes.get(i.to_uint64_wrapping()) != 34
+				and bytes.get(i.to_uint64_wrapping()) != 10
+			) {
+				if bytes.get(i.to_uint64_wrapping()) == 92 { i += 1 }
 				i += 1
 			}
 		} else if c == 40 or c == 91 {
@@ -152,8 +156,9 @@ fn header_end(source &String, from Int) Int {
 		} else if depth == 0 and (c == 123 or c == 10) {
 			return i
 		} else if (
-			depth == 0 and c == 46 and i + 2 < bytes.length() and bytes.get(i + 1) == 46
-			and bytes.get(i + 2) == 46
+			depth == 0 and c == 46 and i + 2 < bytes.length().to_int_wrapping()
+			and bytes.get((i + 1).to_uint64_wrapping()) == 46
+			and bytes.get((i + 2).to_uint64_wrapping()) == 46
 		) {
 			return i
 		}
@@ -161,7 +166,7 @@ fn header_end(source &String, from Int) Int {
 		i += 1
 	}
 
-	return bytes.length()
+	return bytes.length().to_int_wrapping()
 }
 
 // The written header of the function declared on the line holding `offset`, laid out as
@@ -170,14 +175,22 @@ fn header_end(source &String, from Int) Int {
 fn declaration_header(source &String, offset Int) String {
 	bytes := source.view_bytes()
 	var start = offset
-	while start > 0 and bytes.get(start - 1) != 10 {
+	while start > 0 and bytes.get((start - 1).to_uint64_wrapping()) != 10 {
 		start -= 1
 	}
-	while start < offset and (bytes.get(start) == 32 or bytes.get(start) == 9) {
+	while (
+		start < offset
+		and (
+			bytes.get(start.to_uint64_wrapping()) == 32
+			or bytes.get(start.to_uint64_wrapping()) == 9
+		)
+	) {
 		start += 1
 	}
 
-	raw := source.slice(start, header_end(source, offset)).trim()
+	raw := source.slice(
+		start.to_uint64_wrapping(), header_end(source, offset).to_uint64_wrapping()
+	).trim()
 	if raw.is_empty() { return "" }
 
 	formatted := format_source(raw + " {\n}\n")
@@ -257,7 +270,7 @@ fn uses_of(uses &Uses, d &Declared) List[String] {
 		}
 	}
 
-	for m in 0..uses.graph.modules.length() {
+	for m in 0..uses.graph.modules.length().to_int_wrapping() {
 		if m == d.module or uses.shown[m].is_empty() { continue }
 
 		other := uses.graph.modules[m]
@@ -285,7 +298,7 @@ fn uses_of(uses &Uses, d &Declared) List[String] {
 		}
 	}
 
-	for n in 1..uses.hir.tags.length() {
+	for n in 1..uses.hir.tags.length().to_int_wrapping() {
 		if uses.hir.tags[n] != HK_CALL { continue }
 
 		callee := uses.hir.funcs[uses.hir.a[n].to_int()]
@@ -298,7 +311,9 @@ fn uses_of(uses &Uses, d &Declared) List[String] {
 
 		site := uses.hir.spans[n]
 		file := site.file.to_int()
-		if file >= uses.shown.length() or uses.shown[file].is_empty() { continue }
+		if file >= uses.shown.length().to_int_wrapping() or uses.shown[file].is_empty() {
+			continue
+		}
 
 		source := uses.graph.modules[file].source
 		at := find_name(source, site.start.to_int(), d.name)
@@ -343,7 +358,7 @@ export fn project_matches(
 	uses := Uses(found, shown.clone(), graph.clone(), hir.clone())
 	var matches = List[ProjectMatch]()
 
-	for m in 0..graph.modules.length() {
+	for m in 0..graph.modules.length().to_int_wrapping() {
 		if shown[m].is_empty() { continue }
 
 		source := graph.modules[m].source

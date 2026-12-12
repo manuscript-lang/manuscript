@@ -44,7 +44,7 @@ fn var Places.field_of(parent, field UInt32) UInt32 {
 	return id
 }
 
-fn Places.count() Int => self.parent.length()
+fn Places.count() Int => self.parent.length().to_int_wrapping()
 
 // The local a place lives in.
 fn Places.root(place UInt32) UInt32 {

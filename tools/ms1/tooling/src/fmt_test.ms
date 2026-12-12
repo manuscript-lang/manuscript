@@ -38,7 +38,7 @@ test "format_source preserves multiline strings, block comments, and reflows wid
 	out_lines := fmt_split_lines(res.text)
 	var ci = 0
 
-	while ci < out_lines.length() {
+	while ci < out_lines.length().to_int_wrapping() {
 		if out_lines[ci].starts_with("// ") {
 			expect_true(out_lines[ci].length() <= 88)?
 		}
@@ -96,8 +96,8 @@ fn unescape_fixture_line(s &String) String {
 	var i = 0
 	n := bs.length()
 
-	while i < n {
-		if bs[i] == 92 and i + 1 < n {
+	while i < n.to_int_wrapping() {
+		if bs[i] == 92 and i + 1 < n.to_int_wrapping() {
 			nxt := bs[i + 1]
 
 			if nxt == 116 or nxt == 92 {
@@ -120,8 +120,8 @@ fn unescape_fixture_line(s &String) String {
 		i += 1
 	}
 
-	if seg < n {
-		parts.append(fmt_slice(s, seg, n))
+	if seg < n.to_int_wrapping() {
+		parts.append(fmt_slice(s, seg, n.to_int_wrapping()))
 	}
 	return parts.join("")
 }
@@ -133,7 +133,7 @@ test "format_source matches tests/format fixtures" {
 	var mismatches = List[String]()
 	var i = 0
 
-	while i < entries.length() {
+	while i < entries.length().to_int_wrapping() {
 		name := entries[i].name
 
 		if not name.ends_with(".ms") {
@@ -149,7 +149,7 @@ test "format_source matches tests/format fixtures" {
 		var has_error = false
 		var li = 0
 
-		while li < lines.length() {
+		while li < lines.length().to_int_wrapping() {
 			ln := lines[li]
 
 			if (
@@ -167,7 +167,9 @@ test "format_source matches tests/format fixtures" {
 			}
 
 			if ln.starts_with("// expect-format:") {
-				expect_mode = fmt_slice(ln, 17, ln.to_bytes().length()).trim().clone()
+				expect_mode = fmt_slice(
+					ln, 17, ln.to_bytes().length().to_int_wrapping()
+				).trim().clone()
 				li += 1
 				continue
 			}
@@ -179,7 +181,7 @@ test "format_source matches tests/format fixtures" {
 			}
 
 			if ln.starts_with("// expect-formatted: ") {
-				body := fmt_slice(ln, 21, ln.to_bytes().length())
+				body := fmt_slice(ln, 21, ln.to_bytes().length().to_int_wrapping())
 				exp_lines.append(unescape_fixture_line(body))
 				li += 1
 				continue
@@ -212,7 +214,7 @@ test "format_source matches tests/format fixtures" {
 		var stripped_before = List[String]()
 		var bi = 0
 
-		while bi < raw_src_lines.length() {
+		while bi < raw_src_lines.length().to_int_wrapping() {
 			if not raw_src_lines[bi].starts_with("// conform:") {
 				stripped_before.append(raw_src_lines[bi].clone())
 			}
@@ -234,7 +236,7 @@ test "format_source matches tests/format fixtures" {
 			var stripped_after = List[String]()
 			var ai = 0
 
-			while ai < res_lines.length() {
+			while ai < res_lines.length().to_int_wrapping() {
 				if not res_lines[ai].starts_with("// conform:") {
 					stripped_after.append(res_lines[ai].clone())
 				}
@@ -247,12 +249,15 @@ test "format_source matches tests/format fixtures" {
 				al := fmt_split_lines(got)
 				el := fmt_split_lines(expected)
 				var d = 0
-				while d < al.length() and d < el.length() and al[d] == el[d] {
+				while (
+					d < al.length().to_int_wrapping()
+					and d < el.length().to_int_wrapping() and al[d] == el[d]
+				) {
 					d += 1
 				}
 
-				got_ln := if d < al.length() { al[d].clone() } else { "<EOF>" }
-				exp_ln := if d < el.length() { el[d].clone() } else { "<EOF>" }
+				got_ln := if d < al.length().to_int_wrapping() { al[d].clone() } else { "<EOF>" }
+				exp_ln := if d < el.length().to_int_wrapping() { el[d].clone() } else { "<EOF>" }
 				mismatches.append(f"{name} L{d + 1}: got [{got_ln}] exp [{exp_ln}]")
 			} else {
 				res2 := format_source(res.text)
@@ -274,7 +279,7 @@ test "format_source matches tests/format fixtures" {
 		var msg = f"Matched {matched}/{checked}. Mismatches:\n"
 		var m = 0
 
-		while m < mismatches.length() and m < 40 {
+		while m < mismatches.length().to_int_wrapping() and m < 40 {
 			msg += "  " + mismatches[m] + "\n"
 			m += 1
 		}
@@ -376,7 +381,7 @@ fn collect_ms_files(dir &String, var out &List[String]) Void! {
 	entries := list(dir)?
 	var i = 0
 
-	while i < entries.length() {
+	while i < entries.length().to_int_wrapping() {
 		e := entries[i]
 		path := f"{dir}/{e.name}"
 
@@ -394,12 +399,12 @@ fn collect_ms_files(dir &String, var out &List[String]) Void! {
 fn verify_corpus_dir(dir &String, min_files Int) Void! {
 	var files = List[String]()
 	collect_ms_files(dir, files)?
-	expect_true(files.length() >= min_files)?
+	expect_true(files.length().to_int_wrapping() >= min_files)?
 
 	var failures = List[String]()
 	var i = 0
 
-	while i < files.length() {
+	while i < files.length().to_int_wrapping() {
 		path := files[i]
 		src := read_file(path).wait()?.decode_utf8() or ""
 		r1 := format_source(src)
@@ -423,7 +428,7 @@ fn verify_corpus_dir(dir &String, min_files Int) Void! {
 		var msg = f"{failures.length()} failures:\n"
 		var f = 0
 
-		while f < failures.length() and f < 30 {
+		while f < failures.length().to_int_wrapping() and f < 30 {
 			msg += "  " + failures[f] + "\n"
 			f += 1
 		}

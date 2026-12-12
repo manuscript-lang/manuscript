@@ -84,12 +84,12 @@ export fn entry_version(entry &LockEntry) Version? {
 
 // Whether `text` is `len` lowercase hexadecimal digits.
 export fn is_hex(text &String, len Int) Bool {
-	if text.length() != len { return false }
+	if text.length().to_int_wrapping() != len { return false }
 
 	bytes := text.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i).to_int()
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 		if not ((b >= 48 and b <= 57) or (b >= 97 and b <= 102)) { return false }
 	}
 
@@ -101,9 +101,13 @@ fn quote(text &String) String => f"\"{text}\""
 fn has_byte(text, set &String) Bool {
 	bytes := text.view_bytes()
 	members := set.view_bytes()
-	for i in 0..bytes.length() {
-		for j in 0..members.length() {
-			if bytes.get(i) == members.get(j) { return true }
+	for i in 0..bytes.length().to_int_wrapping() {
+		for j in 0..members.length().to_int_wrapping() {
+			if bytes.get(i.to_uint64_wrapping()) == members.get(
+				j.to_uint64_wrapping()
+			) {
+				return true
+			}
 		}
 	}
 	return false
@@ -112,8 +116,8 @@ fn has_byte(text, set &String) Bool {
 fn has_space_or_control(text &String) Bool {
 	bytes := text.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i).to_int()
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 		if b <= 32 or b == 127 { return true }
 	}
 
@@ -153,8 +157,8 @@ fn clean_key(key &String) Bool {
 
 	bytes := key.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i).to_int()
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 		if b <= 32 or b == 127 { return false }
 	}
 
@@ -273,7 +277,7 @@ export fn cache_dir() String {
 	}
 
 	if base.is_empty() {
-		base = temporary_root().get_or("/tmp")
+		base = temporary_root()
 	}
 	return lexical_path(base).join(["ms", "packages"]).text
 }
@@ -326,7 +330,7 @@ export fn index_tree(directory &String) String! {
 		raw := read_file(lexical_path(directory.clone()).join([file.clone()]).text).wait().map_error(
 			cause => Error(f"read {file}: cannot read it")
 		)?
-		total += raw.length()
+		total += raw.length().to_int_wrapping()
 		lines.append(
 			f"{file}\u{0}{hex_encode(HashAlgorithm.Sha256.digest(raw.clone()))}\n"
 		)

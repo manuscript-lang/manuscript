@@ -51,7 +51,7 @@ test "completion replays every result" {
 	result := replay(base + "/completion", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not line.contains("\"result\":[") { continue }
 
@@ -72,7 +72,7 @@ test "signature help replays every result but the known gaps" {
 		result := replay(base + "/" + name, "$VERSION")
 		expect_true(result.failed == "")?
 
-		for i in 0..result.expected.length() {
+		for i in 0..result.expected.length().to_int_wrapping() {
 			line := result.expected[i]
 			if not line.contains("\"result\":") or not line.contains("\"id\":") {
 				continue
@@ -97,7 +97,7 @@ test "inlay hints and type definitions replay every result" {
 	result := replay(cases_root() + "/hints", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not line.contains("\"result\":[") { continue }
 
@@ -109,7 +109,7 @@ test "workspace replay" {
 	result := replay(cases_root() + "/workspace", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not [2, 3, 4, 5, 7, 8, 9].any(n => line.contains(f"\"id\":{n},")) {
 			continue
@@ -123,7 +123,7 @@ test "code actions replay every result" {
 	result := replay(cases_root() + "/actions", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not line.contains("\"result\":[") { continue }
 
@@ -138,7 +138,7 @@ test "bundled standard library replays every result" {
 		result := replay(base + "/" + name, "$VERSION")
 		expect_true(result.failed == "")?
 
-		for i in 0..result.expected.length() {
+		for i in 0..result.expected.length().to_int_wrapping() {
 			line := result.expected[i]
 			if not line.contains("\"id\":") { continue }
 
@@ -151,7 +151,7 @@ test "definitions of members replay across files" {
 	result := replay(cases_root() + "/multi_file_navigation", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not [2, 3, 4, 5, 6, 7, 8, 10].any(n => line.contains(f"\"id\":{n},")) {
 			continue
@@ -165,7 +165,7 @@ test "import paths and names replay" {
 	result := replay(cases_root() + "/imports", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not [2, 3, 4, 5, 6, 7, 8, 9, 10].any(n => line.contains(f"\"id\":{n},")) {
 			continue
@@ -179,7 +179,7 @@ test "import paths and names replay" {
 	result := replay(cases_root() + "/imports", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not [2, 3, 4, 5, 6, 7].any(n => line.contains(f"\"id\":{n},")) { continue }
 
@@ -191,7 +191,7 @@ test "expression hover replays literals and operators" {
 	result := replay(cases_root() + "/expression_hover", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not [2, 3, 4, 5].any(n => line.contains(f"\"id\":{n},")) { continue }
 
@@ -203,7 +203,7 @@ test "hover forms replay members and labels" {
 	result := replay(cases_root() + "/hover_forms", "$VERSION")
 	expect_true(result.failed == "")?
 
-	for i in 0..result.expected.length() {
+	for i in 0..result.expected.length().to_int_wrapping() {
 		line := result.expected[i]
 		if not [2, 3, 4, 5, 6, 7, 8, 9, 18, 19, 20, 21, 22, 23].any(
 			n => line.contains(f"\"id\":{n},")

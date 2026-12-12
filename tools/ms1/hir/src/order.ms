@@ -59,7 +59,7 @@ fn place(diag &Diagnostic, order Int, bodies &List[UInt32]) Placed {
 	var at = 0
 	var decl = 0
 
-	while at + 2 < bodies.length() {
+	while at + 2 < bodies.length().to_int_wrapping() {
 		if (
 			bodies[at] == diag.span.file and diag.span.start <= bodies[at + 2]
 			and (diag.span.start >= bodies[at + 1] or ends)
@@ -85,7 +85,7 @@ export fn order_diagnostics(
 	n := diags.length()
 	if n <= 1 { return }
 
-	var placed = (0..n).map(k => place(diags[k], k, bodies))
+	var placed = (0..n).map(k => place(diags[k], k.to_int_wrapping(), bodies))
 	placed.sort(placed_compare)
 
 	var kept = List[Diagnostic]()

@@ -195,7 +195,7 @@ fn var Solver.collect() Void {
 		add_asks(asks, root.name, root.manifest, false)
 	}
 
-	for i in 0..self.chosen.length() {
+	for i in 0..self.chosen.length().to_int_wrapping() {
 		choice := self.chosen[i]
 		var seen = false
 		for j in 0..i {
@@ -226,7 +226,7 @@ fn var Solver.collect() Void {
 fn choices_equal(a, b &List[Choice]) Bool {
 	if a.length() != b.length() { return false }
 
-	for i in 0..a.length() {
+	for i in 0..a.length().to_int_wrapping() {
 		if (
 			not group_equal(a[i].group.clone(), b[i].group.clone())
 			or a[i].url != b[i].url or a[i].reference != b[i].reference

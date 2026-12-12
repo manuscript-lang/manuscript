@@ -28,15 +28,15 @@ export fn verify_mir(module &MirModule) List[String] {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
 		blk_count := f.blocks.length()
-		for k in 0..f.scopes.length() {
+		for k in 0..f.scopes.length().to_int_wrapping() {
 			if f.scopes[k].parent.to_int() > k {
 				errors.append(
 					f"{f.name}: scope {k + 1} has parent {f.scopes[k].parent} that is not before it"
 				)
 			}
 		}
-		for k in 0..f.inst_scopes.length() {
-			if f.inst_scopes[k].to_int() > f.scopes.length() {
+		for k in 0..f.inst_scopes.length().to_int_wrapping() {
+			if f.inst_scopes[k].to_int() > f.scopes.length().to_int_wrapping() {
 				errors.append(
 					f"{f.name}: inst {k} has scope {f.inst_scopes[k]} out of range"
 				)
@@ -52,10 +52,13 @@ export fn verify_mir(module &MirModule) List[String] {
 				lid := f.a[inst.to_int()].to_int()
 
 				// An assignment to a `var` parameter drops the value it overwrites.
-				is_var_param := lid < f.param_is_var.length() and f.param_is_var[lid]
+				is_var_param := (
+					lid < f.param_is_var.length().to_int_wrapping()
+					and f.param_is_var[lid]
+				)
 				if (
-					lid < f.owner_locals.length() and not f.owner_locals[lid]
-					and not is_var_param
+					lid < f.owner_locals.length().to_int_wrapping()
+					and not f.owner_locals[lid] and not is_var_param
 				) {
 					errors.append(
 						f"{f.name}: bb{b_idx} drops local {lid}, which is a view or a copy and owns nothing"
@@ -69,7 +72,10 @@ export fn verify_mir(module &MirModule) List[String] {
 
 			for inst in blk.insts {
 				op := f.ops[inst.to_int()]
-				if op == MOP_CALL and f.a[inst.to_int()].to_int() >= fn_count {
+				if (
+					op == MOP_CALL
+					and f.a[inst.to_int()].to_int() >= fn_count.to_int_wrapping()
+				) {
 					errors.append(f"{f.name}: bb{b_idx} calls out-of-range function id")
 				}
 				if (
@@ -77,7 +83,9 @@ export fn verify_mir(module &MirModule) List[String] {
 						op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE
 						or op == MOP_LOCAL_ADDR
 					)
-					and f.a[inst.to_int()].to_int() >= loc_count
+					and f.a[
+						inst.to_int()
+					].to_int() >= loc_count.to_int_wrapping()
 				) {
 					errors.append(
 						f"{f.name}: bb{b_idx} inst {inst} op {op} local {f.a[inst.to_int()]} >= {loc_count}"
@@ -93,14 +101,14 @@ export fn verify_mir(module &MirModule) List[String] {
 			top := f.ops[blk.term.to_int()]
 
 			if top == MOP_JMP {
-				if f.a[blk.term.to_int()].to_int() >= blk_count {
+				if f.a[blk.term.to_int()].to_int() >= blk_count.to_int_wrapping() {
 					errors.append(f"{f.name}: bb{b_idx} jmp target out of range")
 				}
 			} else if top == MOP_BRIF {
 				ex := f.b[blk.term.to_int()].to_int()
 				if (
-					f.extra[ex].to_int() >= blk_count
-					or f.extra[ex + 1].to_int() >= blk_count
+					f.extra[ex].to_int() >= blk_count.to_int_wrapping()
+					or f.extra[ex + 1].to_int() >= blk_count.to_int_wrapping()
 				) {
 					errors.append(f"{f.name}: bb{b_idx} brif target out of range")
 				}
@@ -141,10 +149,10 @@ fn verify_ssa(f &MirFunc, var errors &List[String]) Void {
 	for b in 0..n {
 		var in_params = true
 
-		for k in 0..f.blocks[b].insts.length() {
+		for k in 0..f.blocks[b].insts.length().to_int_wrapping() {
 			id := f.blocks[b].insts[k].to_int()
-			def_blk[id] = b
-			def_pos[id] = k
+			def_blk[id.to_uint64_wrapping()] = b.to_int_wrapping()
+			def_pos[id.to_uint64_wrapping()] = k
 
 			if f.ops[id] != MOP_BLOCK_PARAM {
 				in_params = false
@@ -161,10 +169,12 @@ fn verify_ssa(f &MirFunc, var errors &List[String]) Void {
 
 		blk := f.blocks[b]
 
-		for k in 0..blk.insts.length() {
+		for k in 0..blk.insts.length().to_int_wrapping() {
 			id := blk.insts[k]
 			for v in operands_of(f, id) {
-				check_def(f, idom, def_blk, def_pos, b, k, id, v, errors)
+				check_def(
+					f, idom, def_blk, def_pos, b.to_int_wrapping(), k, id, v, errors
+				)
 			}
 		}
 
@@ -172,7 +182,8 @@ fn verify_ssa(f &MirFunc, var errors &List[String]) Void {
 
 		for v in operands_of(f, blk.term) {
 			check_def(
-				f, idom, def_blk, def_pos, b, blk.insts.length(), blk.term, v, errors
+				f, idom, def_blk, def_pos, b.to_int_wrapping(),
+				blk.insts.length().to_int_wrapping(), blk.term, v, errors
 			)
 		}
 
@@ -190,9 +201,13 @@ fn verify_ssa(f &MirFunc, var errors &List[String]) Void {
 
 		for e in 0..2 {
 			args := edge_args_of(f, blk.term, e)
-			want := if e < targets.length() { block_param_count(f, targets[e]) } else { 0 }
+			want := if e < targets.length().to_int_wrapping() {
+				block_param_count(f, targets[e])
+			} else {
+				0
+			}
 
-			if args.length() != want {
+			if args.length().to_int_wrapping() != want {
 				errors.append(
 					f"{f.name}: bb{b} edge {e} passes {args.length()} values to {want} parameters"
 				)
@@ -220,7 +235,7 @@ fn check_def(
 	f &MirFunc, idom, def_blk, def_pos &List[Int], b, pos Int, user, v UInt32,
 	var errors &List[String]
 ) Void {
-	if v == MIR_NONE or v.to_int() >= def_blk.length() { return }
+	if v == MIR_NONE or v.to_int() >= def_blk.length().to_int_wrapping() { return }
 
 	d := v.to_int()
 	if def_blk[d] < 0 { return }

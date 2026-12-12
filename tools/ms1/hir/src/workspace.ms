@@ -71,12 +71,12 @@ fn var BodyChecker.pop_scope() Void {
 }
 
 fn var BodyChecker.define(name String, is_mut Bool) Void {
-	top := self.scopes.length() - 1
+	top := self.scopes.length().to_int_wrapping() - 1
 	self.scopes[top].add(name, is_mut)
 }
 
 fn BodyChecker.lookup_mut(name &String) Bool? {
-	var i = self.scopes.length() - 1
+	var i = self.scopes.length().to_int_wrapping() - 1
 
 	while i >= 0 {
 		found := self.scopes[i].get(name)
@@ -331,7 +331,7 @@ export fn check_workspace(graph &ProjectGraph) WorkspaceReport! {
 
 	var tasks = List[Promise[ModuleCheckOut]]()
 
-	for i in 0..graph.modules.length() {
+	for i in 0..graph.modules.length().to_int_wrapping() {
 		mod := graph.modules[i].clone()
 		syms := index.modules[i].clone()
 		tasks.append(promise(() => check_module_worker(mod.clone(), syms.clone())))
@@ -348,7 +348,7 @@ export fn check_workspace(graph &ProjectGraph) WorkspaceReport! {
 	}
 
 	return ok(WorkspaceReport(
-		module_count: graph.modules.length(), fn_count: fn_count,
+		module_count: graph.modules.length().to_int_wrapping(), fn_count: fn_count,
 		type_count: type_count, index: index, diags: diags
 	))
 }

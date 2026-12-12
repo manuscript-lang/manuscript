@@ -30,17 +30,17 @@ fn outside_text(tokens &TokenList, at Int) Bool {
 	var low = 0
 	var high = tokens.kinds.length()
 
-	while low < high {
-		middle := low + (high - low) / 2
+	while low < high.to_int_wrapping() {
+		middle := low + (high.to_int_wrapping() - low) / 2
 
 		if tokens.ends[middle].to_int() <= at {
 			low = middle + 1
 		} else {
-			high = middle
+			high = middle.to_uint64_wrapping()
 		}
 	}
 
-	if low == tokens.kinds.length() { return true }
+	if low == tokens.kinds.length().to_int_wrapping() { return true }
 
 	kind := tokens.kinds[low]
 	is_text := kind == TK_STRING or kind == TK_FSTRING or kind == TK_RSTRING
@@ -110,13 +110,13 @@ export fn lint_text(source &String) List[LintFinding] {
 	tokens := lex(0, source).tokens
 	var offset = 0
 
-	while offset < n {
+	while offset < n.to_int_wrapping() {
 		var end = offset
-		while end < n and bs[end] != 10 {
+		while end < n.to_int_wrapping() and bs[end] != 10 {
 			end += 1
 		}
 
-		next := if end < n { end + 1 } else { end }
+		next := if end < n.to_int_wrapping() { end + 1 } else { end }
 		var body_end = end
 		if body_end > offset and bs[body_end - 1] == 13 { body_end -= 1 }
 

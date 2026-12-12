@@ -37,7 +37,7 @@ fn splittable_type(m &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
 
 	si := (ty - MIR_TY_STRUCT_BASE).to_int()
-	if si >= m.structs.length() { return false }
+	if si >= m.structs.length().to_int_wrapping() { return false }
 
 	st := m.structs[si]
 	if st.field_types.is_empty() { return false }
@@ -45,10 +45,14 @@ fn splittable_type(m &MirModule, ty UInt32) Bool {
 		return false
 	}
 
-	for k in 0..st.field_types.length() {
+	for k in 0..st.field_types.length().to_int_wrapping() {
 		if not is_register_ty(st.field_types[k]) { return false }
-		if k < st.field_is_ptr.length() and st.field_is_ptr[k] { return false }
-		if k < st.field_looks.length() and st.field_looks[k] { return false }
+		if k < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[k] {
+			return false
+		}
+		if k < st.field_looks.length().to_int_wrapping() and st.field_looks[k] {
+			return false
+		}
 	}
 
 	return not type_needs_drop(m, ty)
@@ -72,7 +76,13 @@ type Plan {
 }
 
 fn field_count(m &MirModule, ty UInt32) Int {
-	return m.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types.length()
+	return (
+		m
+		.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
+		.field_types
+		.length()
+		.to_int_wrapping()
+	)
 }
 
 fn field_type(m &MirModule, ty UInt32, k Int) UInt32 {
@@ -84,7 +94,7 @@ fn find_candidates(f &MirFunc, m &MirModule) List[Bool] {
 	var cache = Map[UInt32, Bool]()
 	return (0..n).map(
 		l => (
-			l >= f.param_count.to_int()
+			l.to_int_wrapping() >= f.param_count.to_int()
 			and not (l < f.param_is_var.length() and f.param_is_var[l])
 			and not (l < f.local_is_ptr.length() and f.local_is_ptr[l])
 			and splittable_cached(m, f.local_types[l], cache)
@@ -116,18 +126,21 @@ fn analyze(f &MirFunc, m &MirModule) Plan {
 			op := f.ops[i]
 			a := f.a[i].to_int()
 
-			if op == MOP_LOCAL_STORE and a < n and ok[a] {
+			if op == MOP_LOCAL_STORE and a < n.to_int_wrapping() and ok[a] {
 				if f.b[i] == MIR_NONE or f.tys[f.b[i].to_int()] != f.local_types[a] {
-					ok[a] = false
+					ok[a.to_uint64_wrapping()] = false
 				}
-			} else if op == MOP_LOCAL_LOAD and a < n and ok[a] {
-				if f.tys[i] != f.local_types[a] { ok[a] = false }
-			} else if op == MOP_LOCAL_ADDR and a < n and ok[a] {
-				addr_of[i] = a
+			} else if op == MOP_LOCAL_LOAD and a < n.to_int_wrapping() and ok[a] {
+				if f.tys[i] != f.local_types[a] { ok[a.to_uint64_wrapping()] = false }
+			} else if op == MOP_LOCAL_ADDR and a < n.to_int_wrapping() and ok[a] {
+				addr_of[i.to_uint64_wrapping()] = a
 			} else if is_other_local_op(op) {
-				if a < n { ok[a] = false }
-				if op == MOP_DROP and f.b[i] != MIR_NONE and f.b[i].to_int() < n {
-					ok[f.b[i].to_int()] = false
+				if a < n.to_int_wrapping() { ok[a.to_uint64_wrapping()] = false }
+				if (
+					op == MOP_DROP and f.b[i] != MIR_NONE
+					and f.b[i].to_int() < n.to_int_wrapping()
+				) {
+					ok[f.b[i].to_int().to_uint64_wrapping()] = false
 				}
 			}
 		}
@@ -143,11 +156,11 @@ fn analyze(f &MirFunc, m &MirModule) Plan {
 			k := f.b[i].to_int()
 
 			if k >= field_count(m, f.local_types[l]) {
-				ok[l] = false
+				ok[l.to_uint64_wrapping()] = false
 			} else if f.tys[i] != field_type(m, f.local_types[l], k) {
-				ok[l] = false
+				ok[l.to_uint64_wrapping()] = false
 			} else {
-				field_of[i] = k
+				field_of[i.to_uint64_wrapping()] = k
 			}
 		}
 	}
@@ -163,10 +176,10 @@ fn analyze(f &MirFunc, m &MirModule) Plan {
 			op := f.ops[i]
 			operands := operands_of(f, id)
 
-			for k in 0..operands.length() {
+			for k in 0..operands.length().to_int_wrapping() {
 				v := operands[k].to_int()
 				if addr_of[v] >= 0 and not (op == MOP_FIELD_ADDR and k == 0) {
-					ok[addr_of[v]] = false
+					ok[addr_of[v].to_uint64_wrapping()] = false
 				}
 				if field_of[v] < 0 { continue }
 
@@ -174,9 +187,11 @@ fn analyze(f &MirFunc, m &MirModule) Plan {
 				is_load := op == MOP_PTR_LOAD and k == 0
 				is_store := op == MOP_PTR_STORE and k == 0
 				want := field_type(m, f.local_types[l], field_of[v])
-				if is_load and f.tys[i] != want { ok[l] = false }
-				if is_store and f.tys[f.b[i].to_int()] != want { ok[l] = false }
-				if not is_load and not is_store { ok[l] = false }
+				if is_load and f.tys[i] != want { ok[l.to_uint64_wrapping()] = false }
+				if is_store and f.tys[f.b[i].to_int()] != want {
+					ok[l.to_uint64_wrapping()] = false
+				}
+				if not is_load and not is_store { ok[l.to_uint64_wrapping()] = false }
 			}
 		}
 	}
@@ -227,9 +242,11 @@ fn rewrite(var f &MirFunc, m &MirModule, plan &Plan) Void {
 		for id in insts {
 			ops := operands_of(f, id)
 
-			for k in 0..ops.length() {
+			for k in 0..ops.length().to_int_wrapping() {
 				v := ops[k].to_int()
-				if f.ops[v] != MOP_LOCAL_LOAD or f.a[v].to_int() >= n { continue }
+				if f.ops[v] != MOP_LOCAL_LOAD or f.a[v].to_int() >= n.to_int_wrapping() {
+					continue
+				}
 				if not plan.ok[f.a[v].to_int()] { continue }
 
 				if f.ops[id.to_int()] == MOP_FIELD_GET and k == 0 {
@@ -237,7 +254,8 @@ fn rewrite(var f &MirFunc, m &MirModule, plan &Plan) Void {
 					rs.append(id)
 					readers[v] = rs
 				} else {
-					other[v] += 1
+					v_at := v.to_uint64_wrapping()
+					other[v_at] += 1
 				}
 			}
 		}
@@ -246,7 +264,7 @@ fn rewrite(var f &MirFunc, m &MirModule, plan &Plan) Void {
 	var subst = f.ops.map(_o => MIR_NONE)
 	var dead = Set[Int]()
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		var out = List[UInt32]()
 
 		for id in f.blocks[b].insts.clone() {
@@ -258,27 +276,27 @@ fn rewrite(var f &MirFunc, m &MirModule, plan &Plan) Void {
 
 			if op == MOP_PTR_LOAD and plan.field_of[a] >= 0 {
 				l := plan.addr_of[f.a[a].to_int()]
-				f.ops[i] = MOP_LOCAL_LOAD
-				f.a[i] = field_local[l][plan.field_of[a]]
-				f.b[i] = 0
+				f.ops[i.to_uint64_wrapping()] = MOP_LOCAL_LOAD
+				f.a[i.to_uint64_wrapping()] = field_local[l][plan.field_of[a]]
+				f.b[i.to_uint64_wrapping()] = 0
 				out.append(id)
 				continue
 			}
 
 			if op == MOP_PTR_STORE and plan.field_of[a] >= 0 {
 				l := plan.addr_of[f.a[a].to_int()]
-				f.ops[i] = MOP_LOCAL_STORE
-				f.a[i] = field_local[l][plan.field_of[a]]
+				f.ops[i.to_uint64_wrapping()] = MOP_LOCAL_STORE
+				f.a[i.to_uint64_wrapping()] = field_local[l][plan.field_of[a]]
 				out.append(id)
 				continue
 			}
 
-			if op == MOP_LOCAL_STORE and a < n and plan.ok[a] {
+			if op == MOP_LOCAL_STORE and a < n.to_int_wrapping() and plan.ok[a] {
 				store_fields(f, out, field_local[a], f.b[i], i.to_uint32() or 0)
 				continue
 			}
 
-			if op == MOP_LOCAL_LOAD and a < n and plan.ok[a] {
+			if op == MOP_LOCAL_LOAD and a < n.to_int_wrapping() and plan.ok[a] {
 				if other[i] > 0 {
 					load_whole(f, out, field_local[a], i)
 					out.append(id)
@@ -298,7 +316,7 @@ fn rewrite(var f &MirFunc, m &MirModule, plan &Plan) Void {
 		f.blocks[b].insts = out
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		f.blocks[b].insts = f.blocks[b].insts.filter(
 			id => not dead.contains(id.to_int())
 		)
@@ -328,7 +346,7 @@ fn read_fields(
 			made[field] = value
 		}
 
-		subst[r.to_int()] = value
+		subst[r.to_int().to_uint64_wrapping()] = value
 		dead.add(r.to_int())
 	}
 }
@@ -342,14 +360,14 @@ fn store_fields(
 
 	if f.ops[vi] == MOP_STRUCT_INIT {
 		ex := f.b[vi].to_int()
-		if f.extra[ex].to_int() == fields.length() {
-			for k in 0..fields.length() {
+		if f.extra[ex].to_int() == fields.length().to_int_wrapping() {
+			for k in 0..fields.length().to_int_wrapping() {
 				parts.append(f.extra[ex + 1 + k])
 			}
 		}
 	}
 
-	for k in 0..fields.length() {
+	for k in 0..fields.length().to_int_wrapping() {
 		v := if parts.is_empty() {
 			make(
 				f, out, MOP_FIELD_GET, f.local_types[fields[k].to_int()], value,
@@ -373,9 +391,9 @@ fn load_whole(var f &MirFunc, var out &List[UInt32], fields &List[UInt32], i Int
 
 	ex := f.push_extra(fields.length().to_uint32() or 0)
 	for v in values { void f.push_extra(v) }
-	f.ops[i] = MOP_STRUCT_INIT
-	f.a[i] = f.tys[i] - MIR_TY_STRUCT_BASE
-	f.b[i] = ex
+	f.ops[i.to_uint64_wrapping()] = MOP_STRUCT_INIT
+	f.a[i.to_uint64_wrapping()] = f.tys[i] - MIR_TY_STRUCT_BASE
+	f.b[i.to_uint64_wrapping()] = ex
 }
 
 // Splits the record locals of `f` that qualify.

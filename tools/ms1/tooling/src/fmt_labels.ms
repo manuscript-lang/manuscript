@@ -66,7 +66,7 @@ fn build_hir_call_index(hir &HirModule) Map[String, UInt32] {
 	n := hir.tags.length()
 	var i = 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		nid := i.to_uint32() or 0
 		tag := hir.tag(nid)
 
@@ -100,7 +100,7 @@ fn LabelWalker.is_shadowed(name &String) Bool {
 		scope := self.scopes[si]
 		var bi = 0
 
-		while bi < scope.length() {
+		while bi < scope.length().to_int_wrapping() {
 			if scope[bi] == name {
 				return true
 			}
@@ -192,7 +192,7 @@ fn LabelWalker.resolve_callee_params(hir &HirModule, call_id UInt32) List[String
 
 	if htag == HK_STRUCT_INIT {
 		sid := hir.lhs(nid).to_int()
-		if sid < 0 or sid >= hir.structs.length() {
+		if sid < 0 or sid >= hir.structs.length().to_int_wrapping() {
 			return null
 		}
 
@@ -200,7 +200,7 @@ fn LabelWalker.resolve_callee_params(hir &HirModule, call_id UInt32) List[String
 		var params = List[String]()
 		var fi = 0
 
-		while fi < st.field_names.length() {
+		while fi < st.field_names.length().to_int_wrapping() {
 			params.append(st.field_names[fi].clone())
 			fi += 1
 		}
@@ -218,7 +218,7 @@ fn LabelWalker.resolve_callee_params(hir &HirModule, call_id UInt32) List[String
 		fn_id = hir.lhs(nid).to_int()
 	} else if htag == HK_IFACE_CALL {
 		ex := hir.rhs(nid).to_int()
-		if ex + 1 >= hir.extra.length() {
+		if ex + 1 >= hir.extra.length().to_int_wrapping() {
 			return null
 		}
 
@@ -227,7 +227,7 @@ fn LabelWalker.resolve_callee_params(hir &HirModule, call_id UInt32) List[String
 		return null
 	}
 
-	if fn_id < 0 or fn_id >= hir.funcs.length() {
+	if fn_id < 0 or fn_id >= hir.funcs.length().to_int_wrapping() {
 		return null
 	}
 
@@ -245,7 +245,7 @@ fn LabelWalker.resolve_callee_params(hir &HirModule, call_id UInt32) List[String
 
 	var pi = start_p
 
-	while pi < fn_def.param_names.length() {
+	while pi < fn_def.param_names.length().to_int_wrapping() {
 		params.append(fn_def.param_names[pi].clone())
 		pi += 1
 	}
@@ -267,7 +267,7 @@ fn LabelWalker.resolve_generic_method_params(
 		var best_len = 0
 		var fi = 0
 
-		while fi < hir.funcs.length() {
+		while fi < hir.funcs.length().to_int_wrapping() {
 			fsp := hir.funcs[fi].span
 
 			if (fsp.file == 0 and fsp.start <= call_sp.start and call_sp.end <= fsp.end) {
@@ -307,12 +307,12 @@ fn LabelWalker.resolve_generic_method_params(
 
 	if is_struct_ty(rty) {
 		sid := struct_idx(rty)
-		if sid >= 0 and sid < hir.structs.length() {
+		if sid >= 0 and sid < hir.structs.length().to_int_wrapping() {
 			type_name = hir.structs[sid].name.clone()
 		}
 	} else if is_enum_ty(rty) {
 		eid := enum_idx(rty)
-		if eid >= 0 and eid < hir.enums.length() {
+		if eid >= 0 and eid < hir.enums.length().to_int_wrapping() {
 			type_name = hir.enums[eid].name.clone()
 		}
 	}
@@ -321,7 +321,7 @@ fn LabelWalker.resolve_generic_method_params(
 		return null
 	}
 
-	mono := type_name.index_of("__M") or -1
+	mono := (type_name.index_of("__M") or 18446744073709551615).to_int_wrapping()
 	base_name := if mono >= 0 {
 		fmt_slice(type_name, 0, mono)
 	} else {
@@ -331,7 +331,7 @@ fn LabelWalker.resolve_generic_method_params(
 	base_key := f"{base_name}__{mname}"
 	var fi = 0
 
-	while fi < hir.funcs.length() {
+	while fi < hir.funcs.length().to_int_wrapping() {
 		fn_def := hir.funcs[fi]
 
 		if fn_def.name == exact or fn_def.name == base_key {
@@ -344,7 +344,7 @@ fn LabelWalker.resolve_generic_method_params(
 				0
 			}
 
-			while pi < fn_def.param_names.length() {
+			while pi < fn_def.param_names.length().to_int_wrapping() {
 				params.append(fn_def.param_names[pi].clone())
 				pi += 1
 			}
@@ -370,25 +370,34 @@ fn drop_label_cuts(src &String, from, to, name_len Int, var edits &List[FmtEdit]
 	glen := gbs.length()
 	var colon = name_len
 
-	while colon < glen {
+	while colon < glen.to_int_wrapping() {
 		if gbs[colon] == 58 {
 			break
 		}
 
-		if gbs[colon] == 47 and colon + 1 < glen and gbs[colon + 1] == 47 {
+		if (
+			gbs[colon] == 47 and colon + 1 < glen.to_int_wrapping()
+			and gbs[colon + 1] == 47
+		) {
 			colon += 2
-			while colon < glen and gbs[colon] != 10 {
+			while colon < glen.to_int_wrapping() and gbs[colon] != 10 {
 				colon += 1
 			}
 			continue
 		}
 
-		if gbs[colon] == 47 and colon + 1 < glen and gbs[colon + 1] == 42 {
+		if (
+			gbs[colon] == 47 and colon + 1 < glen.to_int_wrapping()
+			and gbs[colon + 1] == 42
+		) {
 			colon += 2
-			while colon + 1 < glen and not (gbs[colon] == 42 and gbs[colon + 1] == 47) {
+			while (
+				colon + 1 < glen.to_int_wrapping()
+				and not (gbs[colon] == 42 and gbs[colon + 1] == 47)
+			) {
 				colon += 1
 			}
-			if colon + 1 < glen {
+			if colon + 1 < glen.to_int_wrapping() {
 				colon += 2
 			}
 			continue
@@ -397,12 +406,12 @@ fn drop_label_cuts(src &String, from, to, name_len Int, var edits &List[FmtEdit]
 		colon += 1
 	}
 
-	if colon >= glen {
+	if colon >= glen.to_int_wrapping() {
 		return
 	}
 
 	var spaces = colon + 1
-	while spaces < glen and (gbs[spaces] == 32 or gbs[spaces] == 9) {
+	while spaces < glen.to_int_wrapping() and (gbs[spaces] == 32 or gbs[spaces] == 9) {
 		spaces += 1
 	}
 	edits.append(FmtEdit(from, from + name_len, ""))
@@ -411,7 +420,7 @@ fn drop_label_cuts(src &String, from, to, name_len Int, var edits &List[FmtEdit]
 
 fn var LabelWalker.check_call(hir &HirModule, call_id UInt32) Void {
 	params := self.resolve_callee_params(hir, call_id)
-	if params == null or params.length() > MAX_PARAMS {
+	if params == null or params.length().to_int_wrapping() > MAX_PARAMS {
 		return
 	}
 
@@ -419,7 +428,7 @@ fn var LabelWalker.check_call(hir &HirModule, call_id UInt32) Void {
 	var supplied = List[Bool]()
 	var s = 0
 
-	while s < pcount {
+	while s < pcount.to_int_wrapping() {
 		supplied.append(false)
 		s += 1
 	}
@@ -431,7 +440,7 @@ fn var LabelWalker.check_call(hir &HirModule, call_id UInt32) Void {
 	while a < argc {
 		arg := self.trees[self.tree].extra[ex + 1 + a]
 		var first = 0
-		while first < pcount and supplied[first] {
+		while first < pcount.to_int_wrapping() and supplied[first] {
 			first += 1
 		}
 
@@ -442,7 +451,7 @@ fn var LabelWalker.check_call(hir &HirModule, call_id UInt32) Void {
 
 			if p != null {
 				if (
-					first == p and val != AST_NONE
+					first == p.to_int_wrapping() and val != AST_NONE
 					and self.trees[self.tree].tag(val) == NK_IDENT
 				) {
 					vname := self.trees[self.tree].strings.get(
@@ -451,14 +460,17 @@ fn var LabelWalker.check_call(hir &HirModule, call_id UInt32) Void {
 					from := self.trees[self.tree].span(arg).start.to_int()
 					to := self.trees[self.tree].span(val).start.to_int()
 					if vname == lbl and from < to and to <= self.src_len {
-						drop_label_cuts(self.src, from, to, lbl.length(), self.edits)
+						drop_label_cuts(
+							self.src, from, to, lbl.length().to_int_wrapping(),
+							self.edits
+						)
 					}
 				}
 
 				supplied[p] = true
 			}
-		} else if first < pcount {
-			supplied[first] = true
+		} else if first < pcount.to_int_wrapping() {
+			supplied[first.to_uint64_wrapping()] = true
 		}
 
 		a += 1
@@ -639,12 +651,14 @@ fn var LabelWalker.walk_expr(hir &HirModule, id UInt32) Void {
 // text as the checker reads it.
 fn var LabelWalker.walk_interpolations(hir &HirModule, id UInt32) Void {
 	at := self.trees[self.tree].span(id).clone()
-	body := fstr_body(self.src.slice(at.start.to_int(), at.end.to_int()))
+	body := fstr_body(self.src.slice(
+		at.start.to_int().to_uint64_wrapping(), at.end.to_int().to_uint64_wrapping()
+	))
 	outer := self.tree
 
 	for found in fstr_interpolations(body) {
 		self.trees.append(fstr_expression(body, found, at.file, at.start))
-		self.tree = self.trees.length() - 1
+		self.tree = (self.trees.length() - 1).to_int_wrapping()
 		if not self.trees[self.tree].decls.is_empty() {
 			self.walk_expr(hir, self.trees[self.tree].decls[0])
 		}
@@ -685,13 +699,13 @@ export fn drop_redundant_labels(hir &HirModule, src &String) String {
 	}
 
 	var walker = LabelWalker(
-		trees: [ast], tree: 0, src: src.clone(), src_len: src.length(),
-		hir_calls: build_hir_call_index(hir), scopes: List[List[String]](),
-		edits: List[FmtEdit]()
+		trees: [ast], tree: 0, src: src.clone(),
+		src_len: src.length().to_int_wrapping(), hir_calls: build_hir_call_index(hir),
+		scopes: List[List[String]](), edits: List[FmtEdit]()
 	)
 	var di = 0
 
-	while di < walker.trees[walker.tree].decls.length() {
+	while di < walker.trees[walker.tree].decls.length().to_int_wrapping() {
 		decl := walker.trees[walker.tree].decls[di]
 		tag := walker.trees[walker.tree].tag(decl)
 

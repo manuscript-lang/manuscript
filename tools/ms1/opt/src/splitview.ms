@@ -67,7 +67,9 @@ fn count_uses(f &MirFunc) SplitUses {
 
 			if op == MOP_DROP {
 				l := f.a[i].to_int()
-				if l < u.dropped.length() { u.dropped[l] = true }
+				if l < u.dropped.length().to_int_wrapping() {
+					u.dropped[l.to_uint64_wrapping()] = true
+				}
 				continue
 			}
 
@@ -78,16 +80,21 @@ fn count_uses(f &MirFunc) SplitUses {
 
 			if op == MOP_LOCAL_STORE {
 				l := f.a[i].to_int()
-				u.stores[l] += 1
+				l_at := l.to_uint64_wrapping()
+				u.stores[l_at] += 1
 
 				// A load of a local stored on is an alias of it: the list escapes.
 				if f.b[i] != MIR_NONE and f.ops[f.b[i].to_int()] == MOP_LOCAL_LOAD {
-					u.others[f.b[i].to_int()] = u.others[f.b[i].to_int()] + 1
+					u.others[f.b[i].to_int().to_uint64_wrapping()] = (
+						u.others[f.b[i].to_int()] + 1
+					)
 				}
 
 				if f.b[i] != MIR_NONE {
-					u.stored[f.b[i].to_int()] = u.stored[f.b[i].to_int()] + 1
-					u.stored_to[f.b[i].to_int()] = l
+					u.stored[f.b[i].to_int().to_uint64_wrapping()] = (
+						u.stored[f.b[i].to_int()] + 1
+					)
+					u.stored_to[f.b[i].to_int().to_uint64_wrapping()] = l
 				}
 
 				continue
@@ -95,8 +102,11 @@ fn count_uses(f &MirFunc) SplitUses {
 
 			// `a` names a local here, or a value that points at one: either way the index is
 			// only a guess at the local, which makes pinning it the safe reading.
-			if names_local_unsafely(op) and f.a[i].to_int() < u.pinned.length() {
-				u.pinned[f.a[i].to_int()] = true
+			if (
+				names_local_unsafely(op)
+				and f.a[i].to_int() < u.pinned.length().to_int_wrapping()
+			) {
+				u.pinned[f.a[i].to_int().to_uint64_wrapping()] = true
 			}
 
 			is_read := op == MOP_LIST_LEN or op == MOP_LIST_GET
@@ -106,12 +116,14 @@ fn count_uses(f &MirFunc) SplitUses {
 				if x == MIR_NONE { continue }
 
 				xi := x.to_int()
-				if xi >= u.reads.length() { continue }
+				if xi >= u.reads.length().to_int_wrapping() { continue }
 
 				if is_read and at == 0 {
-					u.reads[xi] += 1
+					xi_at := xi.to_uint64_wrapping()
+					u.reads[xi_at] += 1
 				} else {
-					u.others[xi] += 1
+					xi_at := xi.to_uint64_wrapping()
+					u.others[xi_at] += 1
 				}
 
 				at += 1
@@ -119,7 +131,9 @@ fn count_uses(f &MirFunc) SplitUses {
 		}
 
 		for x in operands_of(f, blk.term) {
-			if x != MIR_NONE { u.others[x.to_int()] = u.others[x.to_int()] + 1 }
+			if x != MIR_NONE {
+				u.others[x.to_int().to_uint64_wrapping()] = u.others[x.to_int()] + 1
+			}
 		}
 	}
 
@@ -130,7 +144,9 @@ fn count_uses(f &MirFunc) SplitUses {
 // it.
 fn local_only_read(f &MirFunc, u &SplitUses, l Int, v UInt32) Bool {
 	if u.pinned[l] or u.stores[l] != 1 or u.stored[v.to_int()] != 1 { return false }
-	if l < f.local_is_ptr.length() and f.local_is_ptr[l] { return false }
+	if l < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[l] {
+		return false
+	}
 
 	return u.loads[l].all(ld => u.others[ld.to_int()] == 0)
 }
@@ -141,14 +157,14 @@ fn source_outlives_split(f &MirFunc, u &SplitUses, src UInt32) Bool {
 	if src == MIR_NONE { return false }
 
 	si := src.to_int()
-	if si >= f.ops.length() { return false }
+	if si >= f.ops.length().to_int_wrapping() { return false }
 
 	op := f.ops[si]
 	if op == MOP_SCONST { return true }
 	if op != MOP_LOCAL_LOAD { return false }
 
 	l := f.a[si].to_int()
-	if l >= u.pinned.length() { return false }
+	if l >= u.pinned.length().to_int_wrapping() { return false }
 
 	return not u.pinned[l] and u.stores[l] == 0 and not u.dropped[l]
 }
@@ -180,7 +196,7 @@ export fn view_splits(var f &MirFunc) Bool {
 			// The list itself is only read: the first piece alone, or the frame buffer.
 			if u.stored[i] == 0 {
 				if u.reads[i] > 0 {
-					f.ops[i] = MOP_STR_SPLIT_FRAME
+					f.ops[i.to_uint64_wrapping()] = MOP_STR_SPLIT_FRAME
 					changed = true
 				}
 
@@ -189,7 +205,7 @@ export fn view_splits(var f &MirFunc) Bool {
 
 			// Stored once, to a local that is only read.
 			if u.stored[i] == 1 and local_only_read(f, u, u.stored_to[i], id) {
-				f.ops[i] = MOP_STR_SPLIT_FRAME
+				f.ops[i.to_uint64_wrapping()] = MOP_STR_SPLIT_FRAME
 				changed = true
 			}
 		}

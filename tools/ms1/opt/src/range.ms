@@ -81,7 +81,9 @@ fn collect_branch_locals(f &MirFunc) List[Bool] {
 		for opnd in [f.a[ci], f.b[ci]] {
 			if opnd != MIR_NONE and f.ops[opnd.to_int()] == MOP_LOCAL_LOAD {
 				loc := f.a[opnd.to_int()].to_int()
-				if loc < nlocs { in_cmp[loc] = true }
+				if loc < nlocs.to_int_wrapping() {
+					in_cmp[loc.to_uint64_wrapping()] = true
+				}
 			}
 		}
 	}
@@ -101,28 +103,30 @@ fn build_frame(f &MirFunc) Frame {
 			or (li < f.param_is_var.length() and f.param_is_var[li])
 		)
 	)
-	var blk_of = (0..f.ops.length()).map(_i => -1)
+	var blk_of = (0..f.ops.length().to_int_wrapping()).map(_i => -1)
 	var cross_blk = [false].repeated(nlocs)
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		var stored_here = Map[Int, Bool]()
 
 		for id in f.blocks[b].insts {
 			ii := id.to_int()
-			blk_of[ii] = b
+			blk_of[ii.to_uint64_wrapping()] = b
 
 			op := f.ops[ii]
 
 			if op == MOP_LOCAL_ADDR {
 				loc := f.a[ii].to_int()
-				if loc < nlocs { addr_taken[loc] = true }
+				if loc < nlocs.to_int_wrapping() {
+					addr_taken[loc.to_uint64_wrapping()] = true
+				}
 			} else if op == MOP_LOCAL_STORE {
 				loc := f.a[ii].to_int()
-				if loc < nlocs { stored_here[loc] = true }
+				if loc < nlocs.to_int_wrapping() { stored_here[loc] = true }
 			} else if op == MOP_LOCAL_LOAD {
 				loc := f.a[ii].to_int()
-				if loc < nlocs and not stored_here.contains(loc) {
-					cross_blk[loc] = true
+				if loc < nlocs.to_int_wrapping() and not stored_here.contains(loc) {
+					cross_blk[loc.to_uint64_wrapping()] = true
 				}
 			}
 		}
@@ -134,15 +138,15 @@ fn build_frame(f &MirFunc) Frame {
 	for li in 0..nlocs {
 		if f.local_types[li] == MIR_TY_INT and not addr_taken[li] {
 			if cross_blk[li] {
-				tix[li] = locs.length()
-				locs.append(li)
+				tix[li] = locs.length().to_int_wrapping()
+				locs.append(li.to_int_wrapping())
 			} else {
 				tix[li] = -2
 			}
 		}
 	}
 
-	if f.blocks.length() * locs.length() > RANGE_STATE_BUDGET {
+	if (f.blocks.length() * locs.length()).to_int_wrapping() > RANGE_STATE_BUDGET {
 		in_cmp := collect_branch_locals(f)
 		tix = (0..nlocs).map(_i => -1)
 		locs = List[Int]()
@@ -150,8 +154,8 @@ fn build_frame(f &MirFunc) Frame {
 		for li in 0..nlocs {
 			if f.local_types[li] == MIR_TY_INT and not addr_taken[li] {
 				if cross_blk[li] and in_cmp[li] {
-					tix[li] = locs.length()
-					locs.append(li)
+					tix[li] = locs.length().to_int_wrapping()
+					locs.append(li.to_int_wrapping())
 				} else if not cross_blk[li] {
 					tix[li] = -2
 				}
@@ -159,7 +163,7 @@ fn build_frame(f &MirFunc) Frame {
 		}
 	}
 
-	var stores_of = (0..locs.length()).map(_i => List[Int]())
+	var stores_of = (0..locs.length().to_int_wrapping()).map(_i => List[Int]())
 
 	for blk in f.blocks {
 		for id in blk.insts {
@@ -175,7 +179,7 @@ fn build_frame(f &MirFunc) Frame {
 	)
 	lf := scan_list_facts(f, tix, list_ok, blk_of)
 	nreal := locs.length()
-	return Frame(tix, locs, blk_of, stores_of, nreal, lf)
+	return Frame(tix, locs, blk_of, stores_of, nreal.to_int_wrapping(), lf)
 }
 
 // Runs block `b` on state `st`, recording each instruction's interval in `vals`.
@@ -187,25 +191,31 @@ fn run_block(
 	for id in f.blocks[b].insts {
 		ii := id.to_int()
 		op := f.ops[ii]
-		if op == MOP_LIST_GET and in_range(f, b, ii, fr, st, vals) { proven[ii] = true }
+		if op == MOP_LIST_GET and in_range(f, b, ii, fr, st, vals) {
+			proven[ii.to_uint64_wrapping()] = true
+		}
 		if op == MOP_LOCAL_STORE or op == MOP_DROP { apply_writes(f, ii, fr, st) }
 		if f.tys[ii] != MIR_TY_INT and op != MOP_LOCAL_STORE { continue }
 
 		if op == MOP_ICONST {
 			c := f.ints[f.a[ii].to_int()]
-			vals[ii] = Interval(c, c)
+			vals[ii.to_uint64_wrapping()] = Interval(c, c)
 		} else if op == MOP_LIST_LEN or op == MOP_STR_LEN or op == MOP_MAP_LEN {
-			vals[ii] = Interval(0, INT64_MAX)
+			vals[ii.to_uint64_wrapping()] = Interval(0, INT64_MAX)
 		} else if op == MOP_LOCAL_LOAD {
 			loc := f.a[ii].to_int()
 			t := fr.tix[loc]
 
 			if t >= 0 {
-				vals[ii] = if not iv_is_bot(st[t]) { st[t].clone() } else { iv_top() }
+				vals[ii.to_uint64_wrapping()] = if not iv_is_bot(st[t]) {
+					st[t].clone()
+				} else {
+					iv_top()
+				}
 			} else if t == -2 {
-				vals[ii] = (local_st.get(loc) or iv_top()).clone()
+				vals[ii.to_uint64_wrapping()] = (local_st.get(loc) or iv_top()).clone()
 			} else {
-				vals[ii] = iv_top()
+				vals[ii.to_uint64_wrapping()] = iv_top()
 			}
 		} else if op == MOP_LOCAL_STORE {
 			loc := f.a[ii].to_int()
@@ -214,27 +224,27 @@ fn run_block(
 
 			if v != MIR_NONE {
 				if t >= 0 {
-					st[t] = vals[v.to_int()].clone()
+					st[t.to_uint64_wrapping()] = vals[v.to_int()].clone()
 				} else if t == -2 {
 					local_st[loc] = vals[v.to_int()].clone()
 				}
 			}
 		} else if op == MOP_ADD_CHK or op == MOP_ADD {
-			vals[ii] = (
+			vals[ii.to_uint64_wrapping()] = (
 				iv_add(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) or iv_top()
 			)
 		} else if op == MOP_SUB_CHK or op == MOP_SUB {
-			vals[ii] = (
+			vals[ii.to_uint64_wrapping()] = (
 				iv_sub(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) or iv_top()
 			)
 		} else if op == MOP_MUL_CHK or op == MOP_MUL {
-			vals[ii] = (
+			vals[ii.to_uint64_wrapping()] = (
 				iv_mul(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) or iv_top()
 			)
 		} else if op == MOP_MOD_CHK {
 			a := vals[f.a[ii].to_int()]
 			m := vals[f.b[ii].to_int()]
-			vals[ii] = if a.lo >= 0 and m.lo >= 1 {
+			vals[ii.to_uint64_wrapping()] = if a.lo >= 0 and m.lo >= 1 {
 				Interval(0, if a.hi < m.hi - 1 { a.hi } else { m.hi - 1 })
 			} else {
 				iv_top()
@@ -275,7 +285,7 @@ fn refine_load(
 	met := iv_meet(out[t], ref)
 	if iv_is_bot(met) { return false }
 
-	out[t] = met
+	out[t.to_uint64_wrapping()] = met
 	return true
 }
 
@@ -321,13 +331,13 @@ fn join_states(a, b &List[Interval]) List[Interval] {
 	if a.is_empty() { return b.clone() }
 	if b.is_empty() { return a.clone() }
 
-	return (0..a.length()).map(t => iv_join(a[t], b[t]))
+	return (0..a.length().to_int_wrapping()).map(t => iv_join(a[t], b[t]))
 }
 
 // `joined` against `old`: a bound that moved goes to infinity, so a loop that keeps
 // growing a value reaches a fixed state in two steps.
 fn widen_state(old, joined &List[Interval]) List[Interval] {
-	return (0..old.length()).map(
+	return (0..old.length().to_int_wrapping()).map(
 		t => Interval(
 			if joined[t].lo < old[t].lo { INT64_MIN } else { joined[t].lo },
 			if joined[t].hi > old[t].hi { INT64_MAX } else { joined[t].hi }
@@ -348,21 +358,25 @@ fn merge_into(
 		// the loop while an outer loop's bound grows is not widened.
 		held := join_states(sol.fwd[s], sol.back[s])
 		joined := join_states(held, edge)
-		sol.back[s] = if held.is_empty() { joined } else { widen_state(held, joined) }
+		sol.back[s.to_uint64_wrapping()] = if held.is_empty() {
+			joined
+		} else {
+			widen_state(held, joined)
+		}
 	} else {
-		sol.fwd[s] = join_states(sol.fwd[s], edge)
+		sol.fwd[s.to_uint64_wrapping()] = join_states(sol.fwd[s], edge)
 	}
 
 	var next = join_states(sol.fwd[s], sol.back[s])
 
 	for cap in caps {
 		met := iv_meet(next[cap.t], cap.iv)
-		if not iv_is_bot(met) { next[cap.t] = met }
+		if not iv_is_bot(met) { next[cap.t.to_uint64_wrapping()] = met }
 	}
 
 	if sol.reached[s] {
 		var same = true
-		for t in 0..next.length() {
+		for t in 0..next.length().to_int_wrapping() {
 			if next[t].lo != sol.entry[s][t].lo or next[t].hi != sol.entry[s][t].hi {
 				same = false
 			}
@@ -370,8 +384,8 @@ fn merge_into(
 		if same { return false }
 	}
 
-	sol.entry[s] = next
-	sol.reached[s] = true
+	sol.entry[s.to_uint64_wrapping()] = next
+	sol.reached[s.to_uint64_wrapping()] = true
 	return true
 }
 
@@ -383,10 +397,12 @@ fn solve(f &MirFunc, cfg &Cfg, fr &Frame, caps &List[List[Cap]]) Solved {
 		out: (0..nb).map(_i => List[Interval]()),
 		fwd: (0..nb).map(_i => List[Interval]()),
 		back: (0..nb).map(_i => List[Interval]()), reached: (0..nb).map(_i => false),
-		vals: (0..f.ops.length()).map(_i => iv_top())
+		vals: (0..f.ops.length().to_int_wrapping()).map(_i => iv_top())
 	)
 	var dirty = (0..nb).map(_i => false)
-	sol.fwd[0] = (0..fr.nreal + fr.lf.facts.length()).map(_i => iv_top())
+	sol.fwd[0] = (0..fr.nreal + fr.lf.facts.length().to_int_wrapping()).map(
+		_i => iv_top()
+	)
 	sol.entry[0] = sol.fwd[0].clone()
 	sol.reached[0] = true
 	dirty[0] = true
@@ -400,18 +416,18 @@ fn solve(f &MirFunc, cfg &Cfg, fr &Frame, caps &List[List[Cap]]) Solved {
 		for b in cfg.rpo {
 			if not dirty[b] { continue }
 
-			dirty[b] = false
+			dirty[b.to_uint64_wrapping()] = false
 
 			var st = sol.entry[b].clone()
 			run_block(f, b, fr, st, sol.vals, scratch)
-			sol.out[b] = st.clone()
+			sol.out[b.to_uint64_wrapping()] = st.clone()
 
 			for s in cfg.succ[b] {
 				edge := edge_state(f, b, s, fr, st, sol.vals)
 				if edge == null { continue }
 
 				if merge_into(sol, s, edge, retreats(cfg, b, s), caps[s]) {
-					dirty[s] = true
+					dirty[s.to_uint64_wrapping()] = true
 					again = true
 				}
 			}
@@ -432,15 +448,15 @@ fn rewrite(var f &MirFunc, vals &List[Interval]) Void {
 
 			if op == MOP_ADD_CHK {
 				if iv_add(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) != null {
-					f.ops[ii] = MOP_ADD
+					f.ops[ii.to_uint64_wrapping()] = MOP_ADD
 				}
 			} else if op == MOP_SUB_CHK {
 				if iv_sub(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) != null {
-					f.ops[ii] = MOP_SUB
+					f.ops[ii.to_uint64_wrapping()] = MOP_SUB
 				}
 			} else if op == MOP_MUL_CHK {
 				if iv_mul(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()]) != null {
-					f.ops[ii] = MOP_MUL
+					f.ops[ii.to_uint64_wrapping()] = MOP_MUL
 				}
 			}
 		}
@@ -477,8 +493,10 @@ export fn range_elide_func(var f &MirFunc, uw &Unwind) Void {
 	if not has_checked_int_arith(f) and fr.lf.facts.is_empty() { return }
 
 	if f.blocks.length() == 1 {
-		var st = (0..fr.nreal + fr.lf.facts.length()).map(_i => iv_top())
-		var vals = (0..f.ops.length()).map(_i => iv_top())
+		var st = (0..fr.nreal + fr.lf.facts.length().to_int_wrapping()).map(
+			_i => iv_top()
+		)
+		var vals = (0..f.ops.length().to_int_wrapping()).map(_i => iv_top())
 		var proven = [false].repeated(f.ops.length())
 		run_block(f, 0, fr, st, vals, proven)
 		rewrite(f, vals)
@@ -487,7 +505,7 @@ export fn range_elide_func(var f &MirFunc, uw &Unwind) Void {
 	}
 
 	cfg := build_cfg(f)
-	none := (0..f.blocks.length()).map(_i => List[Cap]())
+	none := (0..f.blocks.length().to_int_wrapping()).map(_i => List[Cap]())
 	first := solve(f, cfg, fr, none)
 	caps := loop_caps(f, cfg, fr, first)
 	var has_cap = false

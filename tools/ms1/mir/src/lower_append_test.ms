@@ -65,11 +65,11 @@ fn count_op(f &MirFunc, op UInt8) Int {
 }
 
 fn append_feeds_from(f &MirFunc, op UInt8) Bool {
-	for i in 0..f.ops.length() {
+	for i in 0..f.ops.length().to_int_wrapping() {
 		if f.ops[i] != MOP_LIST_APPEND { continue }
 
 		val := f.b[i].to_int()
-		if val > 0 and val < f.ops.length() and f.ops[val] == op {
+		if val > 0 and val < f.ops.length().to_int_wrapping() and f.ops[val] == op {
 			return true
 		}
 	}

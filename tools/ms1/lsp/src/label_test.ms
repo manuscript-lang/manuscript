@@ -82,7 +82,7 @@ test "a local of a generic method of the collections shows its type" {
 	source := read_file(path).wait()?.decode_utf8() or ""
 	files := {path.clone(): source.clone()}
 	at := source.index_of("var acc = initial") or 0
-	line := source.slice(0, at).split("\n").length() - 1
+	line := source.slice(0, at).split("\n").length().to_int_wrapping() - 1
 	found := hover(path, source, files, std_index_build(), Position(line, 5))
 	expect_true(found.contains("acc A"))?
 }
@@ -99,10 +99,11 @@ test "a label of a call in a module that imports names finds its field" {
 	path := "/home/user/manuscript/src/stdlib/collections/collections.ms"
 	source := read_file(path).wait()?.decode_utf8() or ""
 	at := source.index_of("kind: \"EINVAL\"") or 0
-	line := source.slice(0, at).split("\n").length() - 1
+	line := source.slice(0, at).split("\n").length().to_int_wrapping() - 1
 	column := source.slice(0, at).split("\n").last() or ""
 	found := label_hover(
-		[], std_index_build(), path, source, Position(line, column.length() + 1)
+		[], std_index_build(), path, source,
+		Position(line, (column.length() + 1).to_int_wrapping())
 	)
 	expect_true(found != null)?
 }

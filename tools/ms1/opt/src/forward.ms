@@ -115,33 +115,33 @@ fn fold_cmp(op UInt8, x, y Int) Bool {
 fn rewrite_int(var f &MirFunc, id UInt32, val Int, var ints &Map[UInt32, Int]) Void {
 	idx := f.add_int(val)
 	i := id.to_int()
-	f.ops[i] = MOP_ICONST
-	f.a[i] = idx
-	f.b[i] = 0
+	f.ops[i.to_uint64_wrapping()] = MOP_ICONST
+	f.a[i.to_uint64_wrapping()] = idx
+	f.b[i.to_uint64_wrapping()] = 0
 	if f.tys[i] == MIR_TY_INT { ints.add(id, val) }
 }
 
 fn rewrite_bool(var f &MirFunc, id UInt32, val Bool, var bools &Map[UInt32, Int]) Void {
 	i := id.to_int()
 	v := if val { 1 } else { 0 }
-	f.ops[i] = MOP_BCONST
-	f.a[i] = v.to_uint32() or 0
-	f.b[i] = 0
+	f.ops[i.to_uint64_wrapping()] = MOP_BCONST
+	f.a[i.to_uint64_wrapping()] = v.to_uint32() or 0
+	f.b[i.to_uint64_wrapping()] = 0
 	bools.add(id, v)
 }
 
 fn set_subst(var subst &List[UInt32], id, target UInt32) Void {
 	resolved := resolve_subst(subst, target)
 	if resolved != MIR_NONE and resolved != id {
-		subst[id.to_int()] = resolved
+		subst[id.to_int().to_uint64_wrapping()] = resolved
 	}
 }
 
 fn neutralize_to_pure(var f &MirFunc, id UInt32) Void {
 	i := id.to_int()
-	f.ops[i] = MOP_BCONST
-	f.a[i] = 0
-	f.b[i] = 0
+	f.ops[i.to_uint64_wrapping()] = MOP_BCONST
+	f.a[i.to_uint64_wrapping()] = 0
+	f.b[i.to_uint64_wrapping()] = 0
 }
 
 fn fold_int_op(
@@ -363,13 +363,13 @@ fn fold_wrapper_and_agg(
 
 	if op == MOP_ENUM_FIELD and a_op == MOP_ENUM_INIT {
 		enum_idx := f.a[la.to_int()].to_int()
-		if enum_idx >= enums.length() { return }
+		if enum_idx >= enums.length().to_int_wrapping() { return }
 
 		ex := f.b[la.to_int()].to_int()
 		tag := f.extra[ex].to_int()
 		argc := f.extra[ex + 1].to_int()
 		en := enums[enum_idx]
-		if tag >= en.case_flat_offsets.length() { return }
+		if tag >= en.case_flat_offsets.length().to_int_wrapping() { return }
 
 		base_off := en.case_flat_offsets[tag].to_int()
 		flat_idx := rb.to_int()
@@ -399,14 +399,14 @@ fn fold_inst(
 		loc := la.to_int()
 
 		if (
-			loc < addr_taken.length() and not addr_taken[loc] and rb != MIR_NONE
-			and f.tys[rb.to_int()] != MIR_TY_VOID
+			loc < addr_taken.length().to_int_wrapping() and not addr_taken[loc]
+			and rb != MIR_NONE and f.tys[rb.to_int()] != MIR_TY_VOID
 			and f.tys[rb.to_int()] == f.local_types[loc]
 		) {
-			last_store[loc] = rb
-			last_store_blk[loc] = cur_blk
-		} else if loc < last_store.length() {
-			last_store_blk[loc] = -1
+			last_store[loc.to_uint64_wrapping()] = rb
+			last_store_blk[loc.to_uint64_wrapping()] = cur_blk
+		} else if loc < last_store.length().to_int_wrapping() {
+			last_store_blk[loc.to_uint64_wrapping()] = -1
 		}
 
 		return
@@ -414,21 +414,23 @@ fn fold_inst(
 
 	if op == MOP_FIELD_SET {
 		loc := la.to_int()
-		if loc < last_store.length() { last_store_blk[loc] = -1 }
+		if loc < last_store.length().to_int_wrapping() {
+			last_store_blk[loc.to_uint64_wrapping()] = -1
+		}
 		return
 	}
 
 	if op == MOP_LOCAL_LOAD {
 		loc := la.to_int()
 
-		if loc < addr_taken.length() and not addr_taken[loc] {
+		if loc < addr_taken.length().to_int_wrapping() and not addr_taken[loc] {
 			sv := if last_store_blk[loc] == cur_blk { last_store[loc] } else { MIR_NONE }
 
 			if sv != MIR_NONE and f.tys[sv.to_int()] == f.tys[i] {
 				set_subst(subst, id, sv)
 			} else if f.tys[i] == f.local_types[loc] {
-				last_store[loc] = id
-				last_store_blk[loc] = cur_blk
+				last_store[loc.to_uint64_wrapping()] = id
+				last_store_blk[loc.to_uint64_wrapping()] = cur_blk
 			}
 		}
 
@@ -499,18 +501,24 @@ fn fold_inst(
 export fn collect_addr_taken(f &MirFunc) List[Bool] {
 	n := f.local_types.length()
 	var addr_taken = f.local_types.map(t => false)
-	for p in 0..f.param_is_var.length() {
-		if f.param_is_var[p] and p < n { addr_taken[p] = true }
+	for p in 0..f.param_is_var.length().to_int_wrapping() {
+		if f.param_is_var[p] and p < n.to_int_wrapping() {
+			addr_taken[p.to_uint64_wrapping()] = true
+		}
 	}
-	for p in 0..f.local_is_ptr.length() {
-		if f.local_is_ptr[p] and p < n { addr_taken[p] = true }
+	for p in 0..f.local_is_ptr.length().to_int_wrapping() {
+		if f.local_is_ptr[p] and p < n.to_int_wrapping() {
+			addr_taken[p.to_uint64_wrapping()] = true
+		}
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		for id in f.blocks[b].insts {
 			if f.ops[id.to_int()] == MOP_LOCAL_ADDR {
 				loc := f.a[id.to_int()].to_int()
-				if loc < n { addr_taken[loc] = true }
+				if loc < n.to_int_wrapping() {
+					addr_taken[loc.to_uint64_wrapping()] = true
+				}
 			}
 		}
 	}
@@ -528,8 +536,8 @@ export fn forward_fold(var f &MirFunc, enums &List[MirEnum]) Void {
 	var last_store = f.local_types.map(t => MIR_NONE)
 	var last_store_blk = f.local_types.map(t => -1)
 
-	for b in 0..f.blocks.length() {
-		for k in 0..f.blocks[b].insts.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
+		for k in 0..f.blocks[b].insts.length().to_int_wrapping() {
 			fold_inst(
 				f, enums, f.blocks[b].insts[k], b, addr_taken, last_store,
 				last_store_blk, ints, bools, subst
@@ -557,9 +565,9 @@ export fn forward_fold(var f &MirFunc, enums &List[MirEnum]) Void {
 				taken := edge_args_of(f, term, edge)
 				f.set_edge_args(term, 0, taken)
 				f.set_edge_args(term, 1, [])
-				f.ops[term.to_int()] = MOP_JMP
-				f.a[term.to_int()] = target
-				f.b[term.to_int()] = 0
+				f.ops[term.to_int().to_uint64_wrapping()] = MOP_JMP
+				f.a[term.to_int().to_uint64_wrapping()] = target
+				f.b[term.to_int().to_uint64_wrapping()] = 0
 			}
 		}
 	}
@@ -575,8 +583,8 @@ export fn forward_fold(var f &MirFunc, enums &List[MirEnum]) Void {
 	}
 
 	if any_subst {
-		for b in 0..f.blocks.length() {
-			for k in 0..f.blocks[b].insts.length() {
+		for b in 0..f.blocks.length().to_int_wrapping() {
+			for k in 0..f.blocks[b].insts.length().to_int_wrapping() {
 				rewrite_inst_operands(f, f.blocks[b].insts[k], subst)
 			}
 			if f.blocks[b].term != MIR_NONE {

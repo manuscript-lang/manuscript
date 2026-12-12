@@ -44,7 +44,12 @@ fn top_text() String {
 
 // The edit distance between two names; names past DISTANCE_MAX bytes are far.
 fn edit_distance(a, b &String) Int {
-	if a.length() > DISTANCE_MAX or b.length() > DISTANCE_MAX { return DISTANCE_MAX }
+	if (
+		a.length().to_int_wrapping() > DISTANCE_MAX
+		or b.length().to_int_wrapping() > DISTANCE_MAX
+	) {
+		return DISTANCE_MAX
+	}
 
 	left := a.view_bytes()
 	right := b.view_bytes()
@@ -55,19 +60,20 @@ fn edit_distance(a, b &String) Int {
 
 		for column in 1..right.length() + 1 {
 			substitution := (
-				previous[column - 1]
+				previous[column - 1].to_int_wrapping()
 				+ (if left.get(row - 1) == right.get(column - 1) { 0 } else { 1 })
 			)
-			best := [previous[column] + 1, current[column - 1] + 1, substitution].sorted(
-				(x, y) => x - y
-			)[0]
+			best := [
+				previous[column] + 1, current[column - 1] + 1,
+				substitution.to_uint64_wrapping()
+			].sorted((x, y) => (x - y).to_int_wrapping())[0]
 			current.append(best)
 		}
 
 		previous = current
 	}
 
-	return previous[right.length()]
+	return previous[right.length()].to_int_wrapping()
 }
 
 fn looks_like_path(name &String) Bool {

@@ -118,15 +118,19 @@ export fn type_has_close(
 
 	if is_struct_ty(ty) {
 		si := struct_idx(ty)
-		if si >= hir.structs.length() { return false }
+		if si >= hir.structs.length().to_int_wrapping() { return false }
 
 		st := hir.structs[si]
 		if st.is_iface { return false }
 		if close_st.contains(st.id) { return true }
 
-		for fi in 0..st.field_types.length() {
-			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
-			if fi < st.field_borrows.length() and st.field_borrows[fi] { continue }
+		for fi in 0..st.field_types.length().to_int_wrapping() {
+			if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[fi] {
+				continue
+			}
+			if fi < st.field_borrows.length().to_int_wrapping() and st.field_borrows[fi] {
+				continue
+			}
 			if type_has_close(hir, close_st, st.field_types[fi], depth + 1) {
 				return true
 			}
@@ -137,7 +141,7 @@ export fn type_has_close(
 
 	if is_enum_ty(ty) {
 		ei := enum_idx(ty)
-		if ei >= hir.enums.length() { return false }
+		if ei >= hir.enums.length().to_int_wrapping() { return false }
 
 		for ft in hir.enums[ei].flat_field_types {
 			if type_has_close(hir, close_st, ft, depth + 1) { return true }
@@ -148,7 +152,7 @@ export fn type_has_close(
 	if is_list_ty(ty) {
 		li := list_idx(ty)
 		return (
-			li < hir.list_elems.length()
+			li < hir.list_elems.length().to_int_wrapping()
 			and type_has_close(hir, close_st, hir.list_elems[li], depth + 1)
 		)
 	}
@@ -156,7 +160,7 @@ export fn type_has_close(
 	if is_map_ty(ty) {
 		mi := map_idx(ty)
 		return (
-			mi < hir.map_vals.length()
+			mi < hir.map_vals.length().to_int_wrapping()
 			and type_has_close(hir, close_st, hir.map_vals[mi], depth + 1)
 		)
 	}
@@ -167,7 +171,7 @@ export fn type_has_close(
 
 	if is_result_ty(ty) {
 		ri := result_idx(ty)
-		if ri >= hir.result_oks.length() { return false }
+		if ri >= hir.result_oks.length().to_int_wrapping() { return false }
 
 		return (
 			type_has_close(hir, close_st, hir.result_oks[ri], depth + 1)

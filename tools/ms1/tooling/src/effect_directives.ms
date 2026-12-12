@@ -33,7 +33,7 @@ export fn source_lines(source &String) SourceLines {
 
 	for line in source.split("\n") {
 		starts.append(at)
-		at += line.length() + 1
+		at += (line.length() + 1).to_int_wrapping()
 		texts.append(
 			if line.ends_with("\r") {
 				line.slice(0, line.length() - 1).clone()
@@ -43,7 +43,7 @@ export fn source_lines(source &String) SourceLines {
 		)
 	}
 
-	return SourceLines(texts, starts, source.length())
+	return SourceLines(texts, starts, source.length().to_int_wrapping())
 }
 
 // The 1-based line of `offset`.
@@ -51,13 +51,13 @@ export fn line_of_offset(lines &SourceLines, offset Int) Int {
 	var low = 0
 	var high = lines.starts.length()
 
-	while low < high {
-		middle := low + (high - low) / 2
+	while low < high.to_int_wrapping() {
+		middle := low + (high.to_int_wrapping() - low) / 2
 
 		if lines.starts[middle] <= offset {
 			low = middle + 1
 		} else {
-			high = middle
+			high = middle.to_uint64_wrapping()
 		}
 	}
 
@@ -114,10 +114,10 @@ fn is_comment(line &String) Bool => line.trim().starts_with("//")
 export fn directives_header(lines &SourceLines) Directives {
 	var found = Directives()
 	var end = 0
-	while end < lines.texts.length() and is_comment(lines.texts[end]) {
+	while end < lines.texts.length().to_int_wrapping() and is_comment(lines.texts[end]) {
 		end += 1
 	}
-	if end == 0 or end >= lines.texts.length() { return found }
+	if end == 0 or end >= lines.texts.length().to_int_wrapping() { return found }
 	if not lines.texts[end].trim().is_empty() { return found }
 
 	for i in 0..end {
@@ -132,7 +132,10 @@ export fn directives_above(lines &SourceLines, line Int) Directives {
 	var found = Directives()
 	var i = line - 2
 
-	while i >= 0 and i < lines.texts.length() and is_comment(lines.texts[i]) {
+	while (
+		i >= 0 and i < lines.texts.length().to_int_wrapping()
+		and is_comment(lines.texts[i])
+	) {
 		read_line(found, lines.texts[i], lines.starts[i])
 		i -= 1
 	}

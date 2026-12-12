@@ -312,8 +312,8 @@ export fn build_line_table(src &String) LineTable {
 	starts.append(0)
 
 	raw := src.view_bytes()
-	for i in 0..raw.length() {
-		if raw.get(i) == 10 {
+	for i in 0..raw.length().to_int_wrapping() {
+		if raw.get(i.to_uint64_wrapping()) == 10 {
 			starts.append((i + 1).to_uint32() or 0)
 		}
 	}
@@ -331,7 +331,7 @@ export fn emit_srcloc_span(
 
 	fi := file.to_int()
 
-	if fi >= tables.length() or tables[fi].starts.is_empty() {
+	if fi >= tables.length().to_int_wrapping() or tables[fi].starts.is_empty() {
 		ms_cl_srcloc(b, 4294967295, 0, 0)
 		return
 	}
@@ -353,13 +353,13 @@ export fn emit_srcloc_span(
 	var lo = 0
 	var hi = starts.length()
 
-	while lo + 1 < hi {
-		mid := lo + (hi - lo) / 2
+	while lo + 1 < hi.to_int_wrapping() {
+		mid := lo + (hi.to_int_wrapping() - lo) / 2
 
 		if starts[mid] <= start {
 			lo = mid
 		} else {
-			hi = mid
+			hi = mid.to_uint64_wrapping()
 		}
 	}
 

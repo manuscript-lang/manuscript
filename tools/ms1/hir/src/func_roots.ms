@@ -20,7 +20,7 @@ fn contains(outer, inner Int, hir &HirModule) Bool {
 // The outermost functions of each file of `hir`.
 export fn roots_by_file(hir &HirModule, files Int) List[Roots] {
 	var roots = (0..files).map(_f => Roots([], [], []))
-	var order = (0..hir.funcs.length()).map(i => i)
+	var order = (0..hir.funcs.length().to_int_wrapping()).map(i => i)
 	order.sort(
 		(
 			a, b
@@ -32,7 +32,7 @@ export fn roots_by_file(hir &HirModule, files Int) List[Roots] {
 		file := span.file.to_int()
 		if file >= files { continue }
 
-		last := roots[file].funcs.length() - 1
+		last := roots[file].funcs.length().to_int_wrapping() - 1
 		if last >= 0 and contains(roots[file].funcs[last], i, hir) { continue }
 
 		roots[file].starts.append(span.start.to_int())
@@ -45,16 +45,16 @@ export fn roots_by_file(hir &HirModule, files Int) List[Roots] {
 
 // The outermost function of `file` that holds `offset`, or -1.
 export fn root_at(roots &List[Roots], file, offset Int) Int {
-	if file >= roots.length() { return -1 }
+	if file >= roots.length().to_int_wrapping() { return -1 }
 
 	r := roots[file]
 	var lo = 0
 	var hi = r.funcs.length()
 
-	while lo < hi {
-		mid := (lo + hi) / 2
+	while lo < hi.to_int_wrapping() {
+		mid := (lo + hi.to_int_wrapping()) / 2
 
-		if r.starts[mid] <= offset { lo = mid + 1 } else { hi = mid }
+		if r.starts[mid] <= offset { lo = mid + 1 } else { hi = mid.to_uint64_wrapping() }
 	}
 
 	if lo == 0 or offset >= r.ends[lo - 1] { return -1 }

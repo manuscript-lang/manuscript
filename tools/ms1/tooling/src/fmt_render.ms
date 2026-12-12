@@ -49,7 +49,7 @@ fn lay_flat(l &Layout, nodes &List[LayNode]) String {
 	var has_output = false
 	var i = 0
 
-	while i < nodes.length() {
+	while i < nodes.length().to_int_wrapping() {
 		node := nodes[i]
 
 		if lay_is_trivia(node) {
@@ -94,7 +94,7 @@ fn slice_nodes(nodes &List[LayNode], lo, hi Int) List[LayNode] {
 	var out = List[LayNode]()
 	var i = lo
 
-	while i < hi and i < nodes.length() {
+	while i < hi and i < nodes.length().to_int_wrapping() {
 		out.append(nodes[i].clone())
 		i += 1
 	}
@@ -108,7 +108,7 @@ fn lay_split(nodes &List[LayNode], sep UInt8) List[List[LayNode]] {
 	var i = 0
 	n := nodes.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		node := nodes[i]
 
 		if (
@@ -124,7 +124,7 @@ fn lay_split(nodes &List[LayNode], sep UInt8) List[List[LayNode]] {
 		if sep == TK_COMMA {
 			end += 1
 			while (
-				end < n and nodes[end].tok.kind == FTK_COMMENT
+				end < n.to_int_wrapping() and nodes[end].tok.kind == FTK_COMMENT
 				and nodes[end].tok.line == node.tok.line
 			) {
 				end += 1
@@ -138,8 +138,8 @@ fn lay_split(nodes &List[LayNode], sep UInt8) List[List[LayNode]] {
 		i += 1
 	}
 
-	if start < n {
-		parts.append(slice_nodes(nodes, start, n))
+	if start < n.to_int_wrapping() {
+		parts.append(slice_nodes(nodes, start, n.to_int_wrapping()))
 	}
 	return parts
 }
@@ -151,11 +151,11 @@ fn lay_simple_items(parts &List[List[LayNode]]) Bool {
 
 	var p = 0
 
-	while p < parts.length() {
+	while p < parts.length().to_int_wrapping() {
 		var values = 0
 		var i = 0
 
-		while i < parts[p].length() {
+		while i < parts[p].length().to_int_wrapping() {
 			node := parts[p][i]
 
 			if is_layout_token(node.tok.kind) or node.tok.kind == TK_COMMA {
@@ -186,7 +186,7 @@ fn lay_signature_tail(tail &String) String {
 	var depth = 0
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		b := bs[i]
 
 		if b == 40 or b == 91 or b == 123 {
@@ -208,7 +208,7 @@ fn lay_signature_tail(tail &String) String {
 }
 
 fn lay_trim_trailing_comma(nodes &List[LayNode]) List[LayNode] {
-	var last = nodes.length() - 1
+	var last = nodes.length().to_int_wrapping() - 1
 	while last >= 0 and is_layout_token(nodes[last].tok.kind) {
 		last -= 1
 	}
@@ -218,7 +218,7 @@ fn lay_trim_trailing_comma(nodes &List[LayNode]) List[LayNode] {
 
 	var i = 0
 
-	while i < nodes.length() {
+	while i < nodes.length().to_int_wrapping() {
 		if nodes[i].tok.kind == FTK_COMMENT {
 			return nodes.clone()
 		}
@@ -258,7 +258,7 @@ fn lay_layout_operators(nodes &List[LayNode]) OpPick {
 	var count = 0
 	var i = 0
 
-	while i < nodes.length() {
+	while i < nodes.length().to_int_wrapping() {
 		node := nodes[i]
 		if node.tok.kind == TK_NEWLINE or node.tok.kind == TK_FN {
 			return OpPick(0, null)
@@ -290,7 +290,7 @@ fn lay_layout_operators(nodes &List[LayNode]) OpPick {
 fn lay_has_comment(nodes &List[LayNode]) Bool {
 	var i = 0
 
-	while i < nodes.length() {
+	while i < nodes.length().to_int_wrapping() {
 		if nodes[i].tok.kind == FTK_COMMENT {
 			return true
 		}
@@ -305,7 +305,7 @@ fn lay_following_width(l &Layout, nodes &List[LayNode], from Int, clause Bool) I
 	var tail = List[LayNode]()
 	var i = from
 
-	while i < nodes.length() {
+	while i < nodes.length().to_int_wrapping() {
 		next := nodes[i]
 		if (
 			next.tok.kind == TK_NEWLINE or next.tok.kind == FTK_COMMENT
@@ -342,18 +342,18 @@ fn lay_suffix_width(l &Layout, g &LayGroup, following Int) Int {
 	}
 
 	idx := g.close.line.to_int() - 1
-	if idx < 0 or idx >= l.lines.length() {
+	if idx < 0 or idx >= l.lines.length().to_int_wrapping() {
 		return 0
 	}
 
 	line := l.lines[idx]
 	from := g.close.col.to_int() - 1 + (g.close.hi.to_int() - g.close.lo.to_int())
 	llen := line.length()
-	if from > llen {
+	if from > llen.to_int_wrapping() {
 		return 0
 	}
 
-	return fmt_chars(lay_signature_tail(fmt_slice(line, from, llen)))
+	return fmt_chars(lay_signature_tail(fmt_slice(line, from, llen.to_int_wrapping())))
 }
 
 fn lay_packed(l &Layout, g &LayGroup, parts &List[List[LayNode]], indent Int) String {
@@ -363,7 +363,7 @@ fn lay_packed(l &Layout, g &LayGroup, parts &List[List[LayNode]], indent Int) St
 	var column = 0
 	var i = 0
 
-	while i < parts.length() {
+	while i < parts.length().to_int_wrapping() {
 		text := lay_flat(l, parts[i])
 		width := fmt_chars(text)
 
@@ -398,7 +398,7 @@ fn lay_item(l &Layout, nodes &List[LayNode], indent Int) String {
 	var long_line = false
 	var i = 0
 
-	while i < lines.length() {
+	while i < lines.length().to_int_wrapping() {
 		if fmt_chars(lines[i]) > FMT_WIDTH {
 			long_line = true
 			break
@@ -419,7 +419,7 @@ fn lay_item(l &Layout, nodes &List[LayNode], indent Int) String {
 	var out = List[String]()
 	var p = 0
 
-	while p < parts.length() {
+	while p < parts.length().to_int_wrapping() {
 		if p > 0 {
 			out.append("\n")
 		}
@@ -437,7 +437,7 @@ fn lay_group_items(
 	var trailing = trailing_in
 	var ni = 0
 
-	while ni < nodes.length() {
+	while ni < nodes.length().to_int_wrapping() {
 		if nodes[ni].tok.kind == FTK_COMMENT or nodes[ni].tok.kind == TK_FN {
 			trailing = false
 		}
@@ -448,18 +448,18 @@ fn lay_group_items(
 	var i = 0
 	nparts := parts.length()
 
-	while i < nparts {
+	while i < nparts.to_int_wrapping() {
 		item_str := lay_item(l, parts[i], indent + 4)
 
 		if not item_str.is_empty() {
 			out.append("\n")
 			out.append(item_str)
 
-			if trailing and i + 1 == nparts {
+			if trailing and i + 1 == nparts.to_int_wrapping() {
 				var has_layout = false
 				var k = 0
 
-				while k < parts[i].length() {
+				while k < parts[i].length().to_int_wrapping() {
 					if is_layout_token(parts[i][k].tok.kind) {
 						has_layout = true
 					}
@@ -539,7 +539,7 @@ export fn lay_group(l &Layout, gid, indent, column, following Int) String {
 		out.append("  ")
 		out.append(lay_tok_text(l, nodes[0].tok))
 
-		remaining := slice_nodes(nodes, 1, nodes.length())
+		remaining := slice_nodes(nodes, 1, nodes.length().to_int_wrapping())
 		parts = lay_split(remaining, TK_COMMA)
 		if parts.length() == 1 and split_kind != null {
 			parts = lay_split(remaining, split_kind)
@@ -557,7 +557,11 @@ export fn lay_group(l &Layout, gid, indent, column, following Int) String {
 fn measure_tail_col(text &String, cur_col Int) Int {
 	nl := text.last_index_of("\n")
 	if nl != null {
-		return fmt_chars(fmt_slice(text, nl + 1, text.length()))
+		return fmt_chars(
+			fmt_slice(
+				text, (nl + 1).to_int_wrapping(), text.length().to_int_wrapping()
+			)
+		)
 	}
 
 	return cur_col + fmt_chars(text)
@@ -566,7 +570,11 @@ fn measure_tail_col(text &String, cur_col Int) Int {
 fn measure_tail_indent(text &String, cur_indent Int) Int {
 	nl := text.last_index_of("\n")
 	if nl != null {
-		return fmt_indent_of(fmt_slice(text, nl + 1, text.length()))
+		return fmt_indent_of(
+			fmt_slice(
+				text, (nl + 1).to_int_wrapping(), text.length().to_int_wrapping()
+			)
+		)
 	}
 
 	return cur_indent
@@ -582,7 +590,7 @@ fn lay_sequence(
 	var first_indent = 0
 	var fi = 0
 
-	while fi < nodes.length() {
+	while fi < nodes.length().to_int_wrapping() {
 		if not lay_is_trivia(nodes[fi]) {
 			first_indent = lay_line_indent(l, nodes[fi].tok.line)
 			break
@@ -596,7 +604,7 @@ fn lay_sequence(
 	var last_line UInt32 = 0
 	var idx = 0
 
-	while idx < nodes.length() {
+	while idx < nodes.length().to_int_wrapping() {
 		node := nodes[idx]
 
 		if is_layout_token(node.tok.kind) {
@@ -630,7 +638,7 @@ fn lay_sequence(
 
 				while ln < node.tok.line.to_int() {
 					if (
-						ln >= 1 and ln <= l.lines.length()
+						ln >= 1 and ln <= l.lines.length().to_int_wrapping()
 						and fmt_is_blank(l.lines[ln - 1])
 					) {
 						out.append("\n")
@@ -695,7 +703,7 @@ export fn lay_is_import_clauses(
 
 	var k = 0
 
-	while k < g.nodes.length() {
+	while k < g.nodes.length().to_int_wrapping() {
 		if g.nodes[k].tok.kind == TK_IDENT and lay_tok_text(l, g.nodes[k].tok) == "from" {
 			return true
 		}
@@ -720,13 +728,13 @@ export fn lay_group_following(
 	}
 
 	if index >= 1 and nodes[index - 1].tok.kind == TK_IMPORT {
-		rest := fmt_slice(text, g.close.hi.to_int(), text.length())
+		rest := fmt_slice(text, g.close.hi.to_int(), text.length().to_int_wrapping())
 		nl := rest.index_of("\n")
 		if nl == null {
 			return fmt_chars(rest)
 		}
 
-		return fmt_chars(fmt_slice(rest, 0, nl))
+		return fmt_chars(fmt_slice(rest, 0, nl.to_int_wrapping()))
 	}
 
 	return 0

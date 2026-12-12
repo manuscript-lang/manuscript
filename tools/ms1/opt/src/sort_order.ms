@@ -60,12 +60,12 @@ fn is_cmp(op UInt8) Bool => op >= MOP_CMP_EQ and op <= MOP_CMP_GE
 // What `f` answers when called with `args` and its two `Int` arguments ordered as
 // `first`, or nothing when it does something this evaluation does not follow.
 fn answer(module &MirModule, f &MirFunc, args &List[Sym], first, depth Int) Sym? {
-	var locals = (0..f.local_types.length()).map(k => sym_none())
-	for k in 0..args.length() {
-		locals[k] = args[k].clone()
+	var locals = (0..f.local_types.length().to_int_wrapping()).map(k => sym_none())
+	for k in 0..args.length().to_int_wrapping() {
+		locals[k.to_uint64_wrapping()] = args[k].clone()
 	}
 
-	var vals = (0..f.ops.length()).map(k => sym_none())
+	var vals = (0..f.ops.length().to_int_wrapping()).map(k => sym_none())
 	var blk = 0
 	var steps = 0
 
@@ -80,26 +80,28 @@ fn answer(module &MirModule, f &MirFunc, args &List[Sym], first, depth Int) Sym?
 			if op == 0 { continue }
 
 			if op == MOP_ICONST {
-				vals[i] = sym_num(f.ints[f.a[i].to_int()])
+				vals[i.to_uint64_wrapping()] = sym_num(f.ints[f.a[i].to_int()])
 			} else if op == MOP_BCONST {
-				vals[i] = sym_num(f.a[i].to_int())
+				vals[i.to_uint64_wrapping()] = sym_num(f.a[i].to_int())
 			} else if op == MOP_LOCAL_LOAD {
-				vals[i] = locals[f.a[i].to_int()].clone()
+				vals[i.to_uint64_wrapping()] = locals[f.a[i].to_int()].clone()
 				if vals[i].kind == 0 { return null }
 			} else if op == MOP_LOCAL_STORE {
 				if f.b[i] == MIR_NONE { return null }
 
-				locals[f.a[i].to_int()] = vals[f.b[i].to_int()].clone()
+				locals[f.a[i].to_int().to_uint64_wrapping()] = vals[f.b[i].to_int()].clone()
 			} else if is_cmp(op) {
 				order := sym_order(vals[f.a[i].to_int()], vals[f.b[i].to_int()], first)
 				if order == null { return null }
 
-				vals[i] = sym_num(if cmp_holds(op, order) { 1 } else { 0 })
+				vals[i.to_uint64_wrapping()] = sym_num(
+					if cmp_holds(op, order) { 1 } else { 0 }
+				)
 			} else if op == MOP_NOT {
 				v := vals[f.a[i].to_int()]
 				if v.kind != 2 { return null }
 
-				vals[i] = sym_num(if v.n == 0 { 1 } else { 0 })
+				vals[i.to_uint64_wrapping()] = sym_num(if v.n == 0 { 1 } else { 0 })
 			} else if op == MOP_AND or op == MOP_OR {
 				l := vals[f.a[i].to_int()]
 				r := vals[f.b[i].to_int()]
@@ -110,9 +112,12 @@ fn answer(module &MirModule, f &MirFunc, args &List[Sym], first, depth Int) Sym?
 				} else {
 					l.n != 0 or r.n != 0
 				}
-				vals[i] = sym_num(if both { 1 } else { 0 })
+				vals[i.to_uint64_wrapping()] = sym_num(if both { 1 } else { 0 })
 			} else if op == MOP_CALL {
-				if depth >= EVAL_DEPTH or f.a[i].to_int() >= module.funcs.length() {
+				if (
+					depth >= EVAL_DEPTH
+					or f.a[i].to_int() >= module.funcs.length().to_int_wrapping()
+				) {
 					return null
 				}
 
@@ -124,7 +129,7 @@ fn answer(module &MirModule, f &MirFunc, args &List[Sym], first, depth Int) Sym?
 				)
 				if got == null { return null }
 
-				vals[i] = got
+				vals[i.to_uint64_wrapping()] = got
 			} else {
 				return null
 			}
@@ -176,7 +181,7 @@ fn int_order(module &MirModule, g &MirFunc) Int {
 // Turns each sort of an `Int` list by a closure of the plain order into the integer
 // sort (`b` is 1 for the descending order).
 export fn specialize_int_sorts(var module &MirModule) Void {
-	for fi in 0..module.funcs.length() {
+	for fi in 0..module.funcs.length().to_int_wrapping() {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
 
 		n := module.funcs[fi].ops.length()
@@ -188,7 +193,9 @@ export fn specialize_int_sorts(var module &MirModule) Void {
 			lty := f.tys[f.a[i].to_int()]
 			if (
 				lty < MIR_TY_LIST_BASE
-				or (lty - MIR_TY_LIST_BASE).to_int() >= module.list_elems.length()
+				or (
+					lty - MIR_TY_LIST_BASE
+				).to_int() >= module.list_elems.length().to_int_wrapping()
 			) {
 				continue
 			}
@@ -200,7 +207,7 @@ export fn specialize_int_sorts(var module &MirModule) Void {
 			if f.ops[cv] != MOP_CLOSURE or f.b[cv] != MIR_NONE { continue }
 
 			lifted := f.a[cv].to_int()
-			if lifted >= module.funcs.length() { continue }
+			if lifted >= module.funcs.length().to_int_wrapping() { continue }
 
 			order := int_order(module, module.funcs[lifted])
 			if order == 0 { continue }

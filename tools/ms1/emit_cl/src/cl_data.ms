@@ -289,22 +289,24 @@ export fn type_desc_data_id(dt &ClDataTable, ty UInt32) UInt32 {
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if idx < dt.desc_structs.length() { return dt.desc_structs[idx] }
+		if idx < dt.desc_structs.length().to_int_wrapping() {
+			return dt.desc_structs[idx]
+		}
 	}
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
-		if idx < dt.desc_enums.length() { return dt.desc_enums[idx] }
+		if idx < dt.desc_enums.length().to_int_wrapping() { return dt.desc_enums[idx] }
 	}
 
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		if idx < dt.desc_lists.length() { return dt.desc_lists[idx] }
+		if idx < dt.desc_lists.length().to_int_wrapping() { return dt.desc_lists[idx] }
 	}
 
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		idx := map_or_set_idx(ty)
-		if idx < dt.desc_maps.length() { return dt.desc_maps[idx] }
+		if idx < dt.desc_maps.length().to_int_wrapping() { return dt.desc_maps[idx] }
 	}
 
 	if ty >= MIR_TY_PROMISE_BASE {
@@ -322,7 +324,7 @@ export fn shape_table_data_id(dt &ClDataTable, ty UInt32) UInt32 {
 fn build_fn_name_to_idx(module &MirModule) Map[String, Int] {
 	var out = Map[String, Int]()
 
-	for fi in 0..module.funcs.length() {
+	for fi in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -545,7 +547,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 		dt.desc_i32 = ms_cl_declare_data(c, ".desc_i32", CL_LOCAL, false, false)
 		define_type_desc(c, dt.desc_i32, 4, 4, 6, false, 0, false, 0)
 
-		for si in 0..module.structs.length() {
+		for si in 0..module.structs.length().to_int_wrapping() {
 			st := module.structs[si]
 			did := ms_cl_declare_data(c, f".desc_struct.{si}", CL_LOCAL, false, false)
 			dt.desc_structs.append(did)
@@ -631,7 +633,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 			}
 		}
 
-		for ei in 0..module.enums.length() {
+		for ei in 0..module.enums.length().to_int_wrapping() {
 			did := ms_cl_declare_data(c, f".desc_enum.{ei}", CL_LOCAL, false, false)
 			dt.desc_enums.append(did)
 
@@ -694,14 +696,14 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 				ensure_extra_desc(c, module, dt, ft)
 			}
 		}
-		for pi in 0..module.promise_inners.length() {
+		for pi in 0..module.promise_inners.length().to_int_wrapping() {
 			ensure_extra_desc(
 				c, module, dt, MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0)
 			)
 		}
 
 		for f in module.funcs {
-			for i in 0..f.ops.length() {
+			for i in 0..f.ops.length().to_int_wrapping() {
 				if f.ops[i] == MOP_DROP or f.ops[i] == MOP_VALUE_COPY {
 					ensure_extra_desc(c, module, dt, f.tys[i])
 				} else if (f.ops[i] == MOP_ENV_CLONE or f.ops[i] == MOP_BOX_COPY_DEEP) {
@@ -712,14 +714,14 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 
 		// Declare list/map descriptors first so nested lists/maps can reference each
 		// other
-		for li in 0..module.list_elems.length() {
+		for li in 0..module.list_elems.length().to_int_wrapping() {
 			dt.desc_lists.append(
 				ms_cl_declare_data(
 					c, f".desc_list.{li}", CL_LOCAL, false, false
 				)
 			)
 		}
-		for mi in 0..module.map_keys.length() {
+		for mi in 0..module.map_keys.length().to_int_wrapping() {
 			dt.desc_maps.append(
 				ms_cl_declare_data(
 					c, f".desc_map.{mi}", CL_LOCAL, false, false
@@ -727,22 +729,22 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 			)
 		}
 
-		for li in 0..module.list_elems.length() {
+		for li in 0..module.list_elems.length().to_int_wrapping() {
 			ed := type_desc_data_id(dt, module.list_elems[li])
 			define_type_desc(c, dt.desc_lists[li], 24, 8, 7, true, ed, false, 0)
 		}
 
-		for mi in 0..module.map_keys.length() {
+		for mi in 0..module.map_keys.length().to_int_wrapping() {
 			kd := type_desc_data_id(dt, module.map_keys[mi])
 			vd := type_desc_data_id(dt, module.map_vals[mi])
 			define_type_desc(c, dt.desc_maps[mi], 56, 8, 8, true, kd, true, vd)
 		}
 
 		// String literal byte blobs
-		for f_idx in 0..module.funcs.length() {
+		for f_idx in 0..module.funcs.length().to_int_wrapping() {
 			f := module.funcs[f_idx]
 
-			for s_idx in 0..f.strings.length() {
+			for s_idx in 0..f.strings.length().to_int_wrapping() {
 				s := f.strings[s_idx]
 				raw := s.view_bytes()
 				n := raw.length().to_uint32() or 0
@@ -764,7 +766,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 				dt.str_data[f"{f_idx}_{s_idx}"] = did
 			}
 
-			for k in 0..f.list_consts.length() {
+			for k in 0..f.list_consts.length().to_int_wrapping() {
 				var raw = List[UInt8]()
 				for v in f.list_consts[k] {
 					push_i64_le(raw, v)
@@ -785,7 +787,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_IFACE_BOX { continue }
 
 			cty := f.tys[f.a[i].to_int()]
@@ -800,7 +802,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 			var rtargets = List[UInt32]()
 			var raddends = List[Int]()
 
-			for mi in 0..iface.iface_methods.length() {
+			for mi in 0..iface.iface_methods.length().to_int_wrapping() {
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
 				tsig := declare_thunk_sig(c, module, mf)
 				tfn := ms_cl_declare_func(
@@ -871,7 +873,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_CALL { continue }
 
 			callee := module.funcs[f.a[i].to_int()]
@@ -911,7 +913,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 		var h_rtargets = List[UInt32]()
 		var h_raddends = List[Int]()
 
-		for at in 0..sb.shapes.length() {
+		for at in 0..sb.shapes.length().to_int_wrapping() {
 			t := sb.types[at]
 
 			if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
@@ -990,7 +992,7 @@ export fn emit_static_data(c UInt64, module &MirModule) ClDataTable {
 		var d_raddends = List[Int]()
 		var has_defaults = false
 
-		for mi in 0..sb.members.length() {
+		for mi in 0..sb.members.length().to_int_wrapping() {
 			thunk := sb.members[mi].thunk
 			if thunk == 0 { continue }
 
@@ -1097,7 +1099,7 @@ fn has_boxed_vtable(module &MirModule, cty, isid UInt32) Bool {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if (
 				f.ops[i] == MOP_IFACE_BOX and f.tys[f.a[i].to_int()] == cty
 				and f.b[i] == isid
@@ -1253,7 +1255,7 @@ export fn emit_static_data_common(
 		define_type_desc(c, dt.desc_i32, 4, 4, 6, false, 0, false, 0)
 		defined_tds["ms_td_i32"] = dt.desc_i32
 
-		for si in 0..module.structs.length() {
+		for si in 0..module.structs.length().to_int_wrapping() {
 			st := module.structs[si]
 			sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
 			sym := cgu_type_desc_sym(module, plan, sty)
@@ -1346,7 +1348,7 @@ export fn emit_static_data_common(
 			}
 		}
 
-		for ei in 0..module.enums.length() {
+		for ei in 0..module.enums.length().to_int_wrapping() {
 			en := module.enums[ei]
 			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 			sym := cgu_type_desc_sym(module, plan, ety)
@@ -1416,7 +1418,7 @@ export fn emit_static_data_common(
 				ensure_extra_desc_common(c, module, plan, dt, defined_tds, ft)
 			}
 		}
-		for pi in 0..module.promise_inners.length() {
+		for pi in 0..module.promise_inners.length().to_int_wrapping() {
 			ensure_extra_desc_common(
 				c, module, plan, dt, defined_tds,
 				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0)
@@ -1431,7 +1433,7 @@ export fn emit_static_data_common(
 			for ty in f.tys {
 				ensure_extra_desc_common(c, module, plan, dt, defined_tds, ty)
 			}
-			for i in 0..f.ops.length() {
+			for i in 0..f.ops.length().to_int_wrapping() {
 				if f.ops[i] == MOP_ENV_CLONE or f.ops[i] == MOP_BOX_COPY_DEEP {
 					ensure_extra_desc_common(c, module, plan, dt, defined_tds, f.b[i])
 				}
@@ -1440,7 +1442,7 @@ export fn emit_static_data_common(
 
 		var list_first = List[Bool]()
 
-		for li in 0..module.list_elems.length() {
+		for li in 0..module.list_elems.length().to_int_wrapping() {
 			sym := cgu_type_desc_sym(
 				module, plan, MIR_TY_LIST_BASE + (li.to_uint32() or 0)
 			)
@@ -1459,7 +1461,7 @@ export fn emit_static_data_common(
 
 		var map_first = List[Bool]()
 
-		for mi in 0..module.map_keys.length() {
+		for mi in 0..module.map_keys.length().to_int_wrapping() {
 			sym := cgu_type_desc_sym(
 				module, plan, MIR_TY_MAP_BASE + (mi.to_uint32() or 0)
 			)
@@ -1476,14 +1478,14 @@ export fn emit_static_data_common(
 			}
 		}
 
-		for li in 0..module.list_elems.length() {
+		for li in 0..module.list_elems.length().to_int_wrapping() {
 			if not list_first[li] { continue }
 
 			ed := type_desc_data_id(dt, module.list_elems[li])
 			define_type_desc(c, dt.desc_lists[li], 24, 8, 7, true, ed, false, 0)
 		}
 
-		for mi in 0..module.map_keys.length() {
+		for mi in 0..module.map_keys.length().to_int_wrapping() {
 			if not map_first[mi] { continue }
 
 			kd := type_desc_data_id(dt, module.map_keys[mi])
@@ -1497,7 +1499,7 @@ export fn emit_static_data_common(
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_IFACE_BOX { continue }
 
 			cty := f.tys[f.a[i].to_int()]
@@ -1514,7 +1516,7 @@ export fn emit_static_data_common(
 			var rtargets = List[UInt32]()
 			var raddends = List[Int]()
 
-			for mi in 0..iface.iface_methods.length() {
+			for mi in 0..iface.iface_methods.length().to_int_wrapping() {
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
 				tsig := declare_thunk_sig(c, module, mf)
 				tfn := ms_cl_declare_func(
@@ -1582,7 +1584,7 @@ export fn emit_static_data_common(
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_CALL { continue }
 
 			callee := module.funcs[f.a[i].to_int()]
@@ -1628,7 +1630,7 @@ export fn emit_static_data_common(
 		var h_rtargets = List[UInt32]()
 		var h_raddends = List[Int]()
 
-		for at in 0..sb.shapes.length() {
+		for at in 0..sb.shapes.length().to_int_wrapping() {
 			t := sb.types[at]
 
 			if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
@@ -1710,7 +1712,7 @@ export fn emit_static_data_common(
 		var d_raddends = List[Int]()
 		var has_defaults = false
 
-		for mi in 0..sb.members.length() {
+		for mi in 0..sb.members.length().to_int_wrapping() {
 			thunk := sb.members[mi].thunk
 			if thunk == 0 { continue }
 
@@ -1766,7 +1768,7 @@ export fn emit_static_data_common(
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_CALL { continue }
 
 			callee := module.funcs[f.a[i].to_int()]
@@ -1825,16 +1827,24 @@ fn import_cgu_desc_ty(
 
 		if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 			idx := (ty - MIR_TY_STRUCT_BASE).to_int()
-			if idx < dt.desc_structs.length() { dt.desc_structs[idx] = did }
+			if idx < dt.desc_structs.length().to_int_wrapping() {
+				dt.desc_structs[idx.to_uint64_wrapping()] = did
+			}
 		} else if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 			idx := (ty - MIR_TY_ENUM_BASE).to_int()
-			if idx < dt.desc_enums.length() { dt.desc_enums[idx] = did }
+			if idx < dt.desc_enums.length().to_int_wrapping() {
+				dt.desc_enums[idx.to_uint64_wrapping()] = did
+			}
 		} else if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 			idx := (ty - MIR_TY_LIST_BASE).to_int()
-			if idx < dt.desc_lists.length() { dt.desc_lists[idx] = did }
+			if idx < dt.desc_lists.length().to_int_wrapping() {
+				dt.desc_lists[idx.to_uint64_wrapping()] = did
+			}
 		} else if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 			idx := map_or_set_idx(ty)
-			if idx < dt.desc_maps.length() { dt.desc_maps[idx] = did }
+			if idx < dt.desc_maps.length().to_int_wrapping() {
+				dt.desc_maps[idx.to_uint64_wrapping()] = did
+			}
 		} else if ty >= MIR_TY_PROMISE_BASE {
 			dt.desc_extra[ty] = did
 		}
@@ -1861,7 +1871,7 @@ fn import_cgu_desc_ty(
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		if idx < module.promise_inners.length() {
+		if idx < module.promise_inners.length().to_int_wrapping() {
 			import_cgu_desc_ty(
 				c, module, plan, dt, imported, visited, module.promise_inners[idx]
 			)
@@ -1876,12 +1886,12 @@ fn import_cgu_desc_ty(
 
 	if ty >= MIR_TY_SET_BASE {
 		idx := (ty - MIR_TY_SET_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			import_cgu_desc_ty(
 				c, module, plan, dt, imported, visited, module.map_keys[idx]
 			)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			import_cgu_desc_ty(
 				c, module, plan, dt, imported, visited, module.map_vals[idx]
 			)
@@ -1891,12 +1901,12 @@ fn import_cgu_desc_ty(
 
 	if ty >= MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			import_cgu_desc_ty(
 				c, module, plan, dt, imported, visited, module.map_keys[idx]
 			)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			import_cgu_desc_ty(
 				c, module, plan, dt, imported, visited, module.map_vals[idx]
 			)
@@ -1906,7 +1916,7 @@ fn import_cgu_desc_ty(
 
 	if ty >= MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		if idx < module.list_elems.length() {
+		if idx < module.list_elems.length().to_int_wrapping() {
 			import_cgu_desc_ty(
 				c, module, plan, dt, imported, visited, module.list_elems[idx]
 			)
@@ -1968,7 +1978,7 @@ export fn emit_static_data_cgu(
 		var imported_tds = Map[String, UInt32]()
 		var visited = Set[UInt32]()
 
-		for local_i in 0..cgu.func_indices.length() {
+		for local_i in 0..cgu.func_indices.length().to_int_wrapping() {
 			f_idx := cgu.func_indices[local_i]
 			f := module.funcs[f_idx]
 			import_cgu_desc_ty(c, module, plan, dt, imported_tds, visited, f.ret_type)
@@ -1979,7 +1989,7 @@ export fn emit_static_data_cgu(
 				import_cgu_desc_ty(c, module, plan, dt, imported_tds, visited, ty)
 			}
 
-			for i in 0..f.ops.length() {
+			for i in 0..f.ops.length().to_int_wrapping() {
 				op := f.ops[i]
 
 				if op == MOP_ENV_CLONE or op == MOP_BOX_COPY_DEEP {
@@ -2003,7 +2013,7 @@ export fn emit_static_data_cgu(
 				}
 			}
 
-			for s_idx in 0..f.strings.length() {
+			for s_idx in 0..f.strings.length().to_int_wrapping() {
 				s := f.strings[s_idx]
 				raw := s.view_bytes()
 				n := raw.length().to_uint32() or 0
@@ -2025,7 +2035,7 @@ export fn emit_static_data_cgu(
 				dt.str_data[f"{f_idx}_{s_idx}"] = did
 			}
 
-			for k in 0..f.list_consts.length() {
+			for k in 0..f.list_consts.length().to_int_wrapping() {
 				var raw = List[UInt8]()
 				for v in f.list_consts[k] {
 					push_i64_le(raw, v)
@@ -2051,7 +2061,7 @@ export fn emit_static_data_cgu(
 	for f_idx in cgu.func_indices {
 		f := module.funcs[f_idx]
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if op == MOP_IFACE_BOX {

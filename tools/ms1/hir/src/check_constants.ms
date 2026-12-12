@@ -231,19 +231,19 @@ export fn check_constants(var cx &Checker, ast &Ast) Void {
 
 		if tag == NK_IMPORT_DECL {
 			ex := ast.lhs(decl).to_int()
-			if ex >= ast.extra.length() { continue }
+			if ex >= ast.extra.length().to_int_wrapping() { continue }
 
 			groups := ast.extra[ex].to_int()
 			var cursor = ex + 1
 
 			for _g in 0..groups {
-				if cursor + 1 >= ast.extra.length() { break }
+				if cursor + 1 >= ast.extra.length().to_int_wrapping() { break }
 
 				name_count := ast.extra[cursor + 1].to_int()
 				cursor += 2
 
 				for _k in 0..name_count {
-					if cursor + 1 >= ast.extra.length() { break }
+					if cursor + 1 >= ast.extra.length().to_int_wrapping() { break }
 
 					orig := ast.strings.get(ast.extra[cursor])
 					alias := ast.strings.get(ast.extra[cursor + 1])

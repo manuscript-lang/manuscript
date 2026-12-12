@@ -59,7 +59,7 @@ type WindowSlice {
 
 fn utf8_decode(bs &Bytes, at Int) Utf8Rune {
 	n := bs.length()
-	if at >= n {
+	if at >= n.to_int_wrapping() {
 		return Utf8Rune(RUNE_ERROR, 1)
 	}
 
@@ -68,7 +68,7 @@ fn utf8_decode(bs &Bytes, at Int) Utf8Rune {
 		return Utf8Rune(b0.to_uint32() or 0, 1)
 	}
 
-	if b0 >= 0xC2 and b0 <= 0xDF and at + 1 < n {
+	if b0 >= 0xC2 and b0 <= 0xDF and at + 1 < n.to_int_wrapping() {
 		b1 := bs[at + 1].to_int()
 
 		if b1 >= 0x80 and b1 <= 0xBF {
@@ -77,7 +77,7 @@ fn utf8_decode(bs &Bytes, at Int) Utf8Rune {
 		}
 	}
 
-	if b0 >= 0xE0 and b0 <= 0xEF and at + 2 < n {
+	if b0 >= 0xE0 and b0 <= 0xEF and at + 2 < n.to_int_wrapping() {
 		b1 := bs[at + 1].to_int()
 		b2 := bs[at + 2].to_int()
 
@@ -89,7 +89,7 @@ fn utf8_decode(bs &Bytes, at Int) Utf8Rune {
 		}
 	}
 
-	if b0 >= 0xF0 and b0 <= 0xF4 and at + 3 < n {
+	if b0 >= 0xF0 and b0 <= 0xF4 and at + 3 < n.to_int_wrapping() {
 		b1 := bs[at + 1].to_int()
 		b2 := bs[at + 2].to_int()
 		b3 := bs[at + 3].to_int()
@@ -138,7 +138,7 @@ fn repeat_char(ch &String, count Int) String {
 export fn plain_pos(src &String, offset UInt32) SourcePos {
 	bs := src.view_bytes()
 	var target = offset.to_int()
-	if target > bs.length() { target = bs.length() }
+	if target > bs.length().to_int_wrapping() { target = bs.length().to_int_wrapping() }
 
 	var line UInt32 = 1
 	var col UInt32 = 1
@@ -169,8 +169,8 @@ export fn offset_to_pos(src &String, offset UInt32) SourcePos {
 	bs := src.view_bytes()
 	n := bs.length()
 	var target = offset.to_int()
-	if target > n {
-		target = n
+	if target > n.to_int_wrapping() {
+		target = n.to_int_wrapping()
 	}
 
 	var line UInt32 = 1
@@ -210,7 +210,7 @@ fn byte_index_of_col(line &Bytes, column UInt32) Int {
 	var leading = true
 	var at = 0
 
-	while at < line.length() {
+	while at < line.length().to_int_wrapping() {
 		r := utf8_decode(line, at)
 		leading = leading and (r.rune == 9 or r.rune == 32)
 
@@ -223,7 +223,7 @@ fn byte_index_of_col(line &Bytes, column UInt32) Int {
 		at += r.width
 	}
 
-	return line.length()
+	return line.length().to_int_wrapping()
 }
 
 fn cell_width(c UInt32) Int {
@@ -268,7 +268,7 @@ fn expand_line(line &Bytes) String {
 	var parts = List[String]()
 	var at = 0
 
-	while at < line.length() {
+	while at < line.length().to_int_wrapping() {
 		r := utf8_decode(line, at)
 		c := r.rune
 
@@ -281,7 +281,11 @@ fn expand_line(line &Bytes) String {
 		} else if (c >= 0x80 and c <= 0x9F) or c == RUNE_ERROR {
 			parts.append(utf8_encode_scalar(RUNE_ERROR))
 		} else {
-			parts.append(line.view(at, at + r.width).decode_utf8() or "")
+			parts.append(
+				line.view(
+					at.to_uint64_wrapping(), (at + r.width).to_uint64_wrapping()
+				).decode_utf8() or ""
+			)
 		}
 
 		at += r.width
@@ -295,7 +299,7 @@ fn slice_cells(text &String, first, limit Int) WindowSlice {
 	var cells = 0
 	var at = 0
 
-	while at < bs.length() and cells < first {
+	while at < bs.length().to_int_wrapping() and cells < first {
 		r := utf8_decode(bs, at)
 		cells += cell_width(r.rune)
 		at += r.width
@@ -304,19 +308,23 @@ fn slice_cells(text &String, first, limit Int) WindowSlice {
 	from := cells
 	var parts = List[String]()
 
-	while at < bs.length() {
+	while at < bs.length().to_int_wrapping() {
 		r := utf8_decode(bs, at)
 		w := cell_width(r.rune)
 		if cells - from + w > limit {
 			break
 		}
 
-		parts.append(bs.view(at, at + r.width).decode_utf8() or "")
+		parts.append(
+			bs.view(
+				at.to_uint64_wrapping(), (at + r.width).to_uint64_wrapping()
+			).decode_utf8() or ""
+		)
 		cells += w
 		at += r.width
 	}
 
-	return WindowSlice(parts.join(""), from, at >= bs.length())
+	return WindowSlice(parts.join(""), from, at >= bs.length().to_int_wrapping())
 }
 
 fn line_bytes_of(src &Bytes, line_num UInt32) Bytes? {
@@ -328,24 +336,24 @@ fn line_bytes_of(src &Bytes, line_num UInt32) Bytes? {
 	var num UInt32 = 1
 
 	while num < line_num {
-		nl := src.index_of_byte(10, start)
+		nl := src.index_of_byte(10, start.to_uint64_wrapping())
 		if nl == null {
 			return null
 		}
 
-		start = nl + 1
+		start = (nl + 1).to_int_wrapping()
 		num += 1
 	}
 
 	var stop = src.length()
-	nl := src.index_of_byte(10, start)
+	nl := src.index_of_byte(10, start.to_uint64_wrapping())
 	if nl != null {
 		stop = nl
 	}
-	if stop > start and src[stop - 1] == 13 {
+	if stop.to_int_wrapping() > start and src[stop - 1] == 13 {
 		stop -= 1
 	}
-	return src.view(start, stop).clone()
+	return src.view(start.to_uint64_wrapping(), stop).clone()
 }
 
 export fn render_snippet(
@@ -362,7 +370,7 @@ export fn render_snippet(
 	if has_end and end_pos.line == pos.line {
 		stop = byte_index_of_col(line, end_pos.column)
 	} else if has_end and end_pos.line > pos.line {
-		stop = line.length()
+		stop = line.length().to_int_wrapping()
 	}
 
 	indent := text_width(line, 0, start)
@@ -374,7 +382,7 @@ export fn render_snippet(
 
 	line_str := f"{pos.line}"
 	digits := line_str.length()
-	pad := repeat_char(" ", digits)
+	pad := repeat_char(" ", digits.to_int_wrapping())
 	var out = List[String]()
 	out.append("\n ")
 	out.append(pad.clone())
@@ -384,7 +392,10 @@ export fn render_snippet(
 
 	var caret_indent = indent
 
-	if indent + marks <= LINE_LIMIT and text_width(line, 0, line.length()) <= LINE_LIMIT {
+	if (
+		indent + marks <= LINE_LIMIT
+		and text_width(line, 0, line.length().to_int_wrapping()) <= LINE_LIMIT
+	) {
 		out.append(expand_line(line))
 	} else {
 		expanded := expand_line(line)
@@ -430,7 +441,7 @@ export fn render_diag_with_notes(
 
 	var i = 0
 
-	while i < notes.length() {
+	while i < notes.length().to_int_wrapping() {
 		note := notes[i]
 
 		if note.span.start > 0 or note.span.end > 0 {
@@ -485,7 +496,7 @@ export fn render_findings_terminal(
 	var warnings = 0
 	var i = 0
 
-	while i < diags.length() {
+	while i < diags.length().to_int_wrapping() {
 		d := diags[i]
 		src := sources.get(d.file) or ""
 		pos := pos_for(d, src, d.span.start)
@@ -518,7 +529,7 @@ export fn render_findings_terminal(
 
 		var j = 0
 
-		while j < d.notes.length() {
+		while j < d.notes.length().to_int_wrapping() {
 			note := d.notes[j]
 			out.append(f"note: {note.message}\n")
 			j += 1

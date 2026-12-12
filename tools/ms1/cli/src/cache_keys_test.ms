@@ -190,7 +190,7 @@ test "indexed and pre-resolved cache keys match baseline keys exactly" {
 	lib_id := resolve_lib_identity(lib_path)
 	var idx = build_cgu_key_index(m1, p1, lib_id)
 
-	for ci in 1..p1.cgus.length() {
+	for ci in 1..p1.cgus.length().to_int_wrapping() {
 		direct := cranelift_cgu_key(
 			"cid", lib_path, "x86_64-unknown-linux-gnu", m1, p1, p1.cgus[ci], "/work",
 			m1.source_files, []

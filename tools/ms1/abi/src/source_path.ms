@@ -44,11 +44,11 @@ export fn display_source_file(path &String) String {
 
 	var last = -1
 	bytes := norm.view_bytes()
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 47 { last = i }
+	for i in 0..bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 47 { last = i }
 	}
-	if last >= 0 and last + 1 < norm.length() {
-		return norm.slice(last + 1, norm.length())
+	if last >= 0 and last + 1 < norm.length().to_int_wrapping() {
+		return norm.slice((last + 1).to_uint64_wrapping(), norm.length())
 	}
 
 	return norm

@@ -39,7 +39,7 @@ fn list_source(f &MirFunc, b, w, here Int, ok &List[Bool], pos, blk_of &List[Int
 	if f.ops[wi] == MOP_LOCAL_LOAD and blk_of[wi] == b {
 		loc := f.a[wi].to_int()
 		if (
-			loc < ok.length() and ok[loc]
+			loc < ok.length().to_int_wrapping() and ok[loc]
 			and not writes_between(f, insts, loc, pos[wi], here)
 		) {
 			return loc
@@ -54,7 +54,7 @@ fn list_source(f &MirFunc, b, w, here Int, ok &List[Bool], pos, blk_of &List[Int
 		if f.ops[id] == MOP_LOCAL_STORE and f.b[id].to_int() == wi {
 			loc := f.a[id].to_int()
 			if (
-				loc < ok.length() and ok[loc]
+				loc < ok.length().to_int_wrapping() and ok[loc]
 				and not writes_between(f, insts, loc, j, here)
 			) {
 				return loc
@@ -77,7 +77,7 @@ fn len_source(f &MirFunc, b, n, here Int, ok &List[Bool], pos, blk_of &List[Int]
 }
 
 fn find_fact(facts &List[Fact], is_len Bool, var_loc, list_loc Int) Int {
-	for k in 0..facts.length() {
+	for k in 0..facts.length().to_int_wrapping() {
 		fact := facts[k]
 		if (
 			fact.is_len == is_len and fact.var_loc == var_loc
@@ -105,13 +105,15 @@ export fn scan_list_facts(
 
 	var pos = [-1].repeated(f.ops.length())
 	for blk in f.blocks {
-		for k in 0..blk.insts.length() { pos[blk.insts[k].to_int()] = k }
+		for k in 0..blk.insts.length().to_int_wrapping() {
+			pos[blk.insts[k].to_int().to_uint64_wrapping()] = k
+		}
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		insts := f.blocks[b].insts
 
-		for k in 0..insts.length() {
+		for k in 0..insts.length().to_int_wrapping() {
 			id := insts[k].to_int()
 			if f.ops[id] != MOP_LOCAL_STORE or f.b[id] == MIR_NONE { continue }
 
@@ -124,15 +126,15 @@ export fn scan_list_facts(
 			var e = find_fact(lf.facts, true, ll, list)
 
 			if e < 0 {
-				e = lf.facts.length()
+				e = lf.facts.length().to_int_wrapping()
 				lf.facts.append(Fact(true, ll, list))
 			}
 
-			lf.gen_at[id] = e
+			lf.gen_at[id.to_uint64_wrapping()] = e
 		}
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		term := f.blocks[b].term
 		if term == MIR_NONE or f.ops[term.to_int()] != MOP_BRIF { continue }
 		if f.a[term.to_int()] == MIR_NONE { continue }
@@ -148,20 +150,30 @@ export fn scan_list_facts(
 		if f.ops[small] != MOP_LOCAL_LOAD or blk_of[small] != b { continue }
 
 		c := f.a[small].to_int()
-		if tix[c] < 0 or writes_between(f, f.blocks[b].insts, c, pos[small], end) {
+		if (
+			tix[c] < 0
+			or writes_between(
+				f, f.blocks[b].insts, c, pos[small], end.to_int_wrapping()
+			)
+		) {
 			continue
 		}
 
 		var need = -1
-		var list = len_source(f, b, big, end, ok, pos, blk_of)
+		var list = len_source(f, b, big, end.to_int_wrapping(), ok, pos, blk_of)
 
 		if list < 0 and f.ops[big] == MOP_LOCAL_LOAD and blk_of[big] == b {
 			ll := f.a[big].to_int()
-			if tix[ll] < 0 or writes_between(f, f.blocks[b].insts, ll, pos[big], end) {
+			if (
+				tix[ll] < 0
+				or writes_between(
+					f, f.blocks[b].insts, ll, pos[big], end.to_int_wrapping()
+				)
+			) {
 				continue
 			}
 
-			for k in 0..lf.facts.length() {
+			for k in 0..lf.facts.length().to_int_wrapping() {
 				if lf.facts[k].is_len and lf.facts[k].var_loc == ll {
 					need = k
 					list = lf.facts[k].list_loc
@@ -175,12 +187,12 @@ export fn scan_list_facts(
 		var fact = find_fact(lf.facts, false, c, list)
 
 		if fact < 0 {
-			fact = lf.facts.length()
+			fact = lf.facts.length().to_int_wrapping()
 			lf.facts.append(Fact(false, c, list))
 		}
 
-		lf.edge_of[b] = fact
-		lf.need_of[b] = need
+		lf.edge_of[b.to_uint64_wrapping()] = fact
+		lf.need_of[b.to_uint64_wrapping()] = need
 	}
 
 	return lf
@@ -194,18 +206,18 @@ export fn apply_writes(f &MirFunc, ii Int, fr &Frame, var st &List[Interval]) Vo
 	loc := f.a[ii].to_int()
 	facts := fr.lf.facts
 
-	for k in 0..facts.length() {
+	for k in 0..facts.length().to_int_wrapping() {
 		fact := facts[k]
 		if (
 			fact.list_loc == loc
 			or (f.ops[ii] == MOP_LOCAL_STORE and fact.var_loc == loc)
 		) {
-			st[fr.nreal + k] = iv_top()
+			st[(fr.nreal + k).to_uint64_wrapping()] = iv_top()
 		}
 	}
 
 	if f.ops[ii] == MOP_LOCAL_STORE and fr.lf.gen_at[ii] >= 0 {
-		st[fr.nreal + fr.lf.gen_at[ii]] = Interval(1, 1)
+		st[(fr.nreal + fr.lf.gen_at[ii]).to_uint64_wrapping()] = Interval(1, 1)
 	}
 }
 
@@ -218,7 +230,7 @@ export fn set_edge_fact(b Int, fr &Frame, var out &List[Interval]) Void {
 	need := fr.lf.need_of[b]
 	if need >= 0 and not holds(out, fr.nreal + need) { return }
 
-	out[fr.nreal + k] = Interval(1, 1)
+	out[(fr.nreal + k).to_uint64_wrapping()] = Interval(1, 1)
 }
 
 // Whether the `LIST_GET` `ii` in block `b` reads a list at a counter the facts prove
@@ -234,7 +246,7 @@ export fn in_range(f &MirFunc, b, ii Int, fr &Frame, st, vals &List[Interval]) B
 	l := f.a[list].to_int()
 	c := f.a[idx].to_int()
 
-	for k in 0..fr.lf.facts.length() {
+	for k in 0..fr.lf.facts.length().to_int_wrapping() {
 		fact := fr.lf.facts[k]
 		is_below := not fact.is_len and fact.var_loc == c and fact.list_loc == l
 		if is_below and holds(st, fr.nreal + k) { return true }

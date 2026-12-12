@@ -106,4 +106,4 @@ fn var TokenList.push(kind UInt8, start, end UInt32) Void {
 	self.ends.append(end)
 }
 
-fn TokenList.length() Int => self.kinds.length()
+fn TokenList.length() Int => self.kinds.length().to_int_wrapping()

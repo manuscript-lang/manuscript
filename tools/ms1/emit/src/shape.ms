@@ -114,21 +114,27 @@ export fn emit_ctx_multi_indexed(
 )
 
 export fn ctx_struct_name(ctx &EmitCtx, module &MirModule, si Int) String {
-	if ctx.multi and si >= 0 and si < ctx.plan.struct_ir_names.length() {
+	if (
+		ctx.multi and si >= 0
+		and si < ctx.plan.struct_ir_names.length().to_int_wrapping()
+	) {
 		return ctx.plan.struct_ir_names[si].clone()
 	}
 	return module.structs[si].name.clone()
 }
 
 export fn ctx_enum_name(ctx &EmitCtx, module &MirModule, ei Int) String {
-	if ctx.multi and ei >= 0 and ei < ctx.plan.enum_ir_names.length() {
+	if ctx.multi and ei >= 0 and ei < ctx.plan.enum_ir_names.length().to_int_wrapping() {
 		return ctx.plan.enum_ir_names[ei].clone()
 	}
 	return module.enums[ei].name.clone()
 }
 
 export fn ctx_fn_sym(ctx &EmitCtx, module &MirModule, f_idx Int) String {
-	if ctx.multi and f_idx >= 0 and f_idx < ctx.plan.fn_symbols.length() {
+	if (
+		ctx.multi and f_idx >= 0
+		and f_idx < ctx.plan.fn_symbols.length().to_int_wrapping()
+	) {
 		sym := ctx.plan.fn_symbols[f_idx]
 		if not sym.is_empty() { return f"@{sym}" }
 	}
@@ -173,7 +179,7 @@ export fn ctx_sort_key(ctx &EmitCtx, module &MirModule, et UInt32, g_idx Int) St
 		} else {
 			f"{et}"
 		}
-		gsym := if g_idx >= 0 and g_idx < ctx.plan.fn_symbols.length() {
+		gsym := if g_idx >= 0 and g_idx < ctx.plan.fn_symbols.length().to_int_wrapping() {
 			ctx.plan.fn_symbols[g_idx].clone()
 		} else {
 			f"{g_idx}"
@@ -360,7 +366,7 @@ export fn llvm_ty(module &MirModule, ty UInt32) String => llvm_ty_ctx(
 fn bytes_literal(bytes &List[Int]) String {
 	digits := "0123456789ABCDEF"
 	parts := bytes.map(
-		v => f"\\{digits.slice(v / 16, v / 16 + 1)}{digits.slice(v % 16, v % 16 + 1)}"
+		v => f"\\{digits.slice((v / 16).to_uint64_wrapping(), (v / 16 + 1).to_uint64_wrapping())}{digits.slice((v % 16).to_uint64_wrapping(), (v % 16 + 1).to_uint64_wrapping())}"
 	)
 	return parts.join("")
 }
@@ -387,7 +393,7 @@ export fn shape_table_ir_ctx(
 
 	var entries = List[String]()
 
-	for at in 0..b.shapes.length() {
+	for at in 0..b.shapes.length().to_int_wrapping() {
 		var sym = "null"
 
 		if wants_descriptor(b, at) and not is_scalar_kind(b.shapes[at].kind) {
@@ -444,7 +450,7 @@ export fn shape_table_ir_ctx(
 	var defaults = "null"
 	var slots = List[String]()
 
-	for mi in 0..b.members.length() {
+	for mi in 0..b.members.length().to_int_wrapping() {
 		thunk := b.members[mi].thunk
 
 		if thunk == 0 {

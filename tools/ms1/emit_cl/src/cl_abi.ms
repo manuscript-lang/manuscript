@@ -102,7 +102,7 @@ export fn is_unit_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
-	if idx >= module.enums.length() { return false }
+	if idx >= module.enums.length().to_int_wrapping() { return false }
 
 	return (
 		not module.enums[idx].boxed and module.enums[idx].flat_field_types.is_empty()
@@ -147,7 +147,9 @@ export fn result_ok_type(module &MirModule, ty UInt32) UInt32 {
 
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		if idx < module.promise_inners.length() { return module.promise_inners[idx] }
+		if idx < module.promise_inners.length().to_int_wrapping() {
+			return module.promise_inners[idx]
+		}
 	}
 
 	return MIR_TY_VOID
@@ -246,11 +248,11 @@ fn boxed_block_layout(module &MirModule, en &MirEnum) TypeLayout {
 
 	var size UInt32 = 8
 
-	for ci in 0..en.case_names.length() {
-		stop := if ci + 1 < en.case_flat_offsets.length() {
+	for ci in 0..en.case_names.length().to_int_wrapping() {
+		stop := if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 			en.case_flat_offsets[ci + 1].to_int()
 		} else {
-			en.flat_field_types.length()
+			en.flat_field_types.length().to_int_wrapping()
 		}
 		var off UInt32 = 8
 
@@ -273,7 +275,7 @@ export fn is_boxed_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
-	return idx < module.enums.length() and module.enums[idx].boxed
+	return idx < module.enums.length().to_int_wrapping() and module.enums[idx].boxed
 }
 
 export fn type_layout(module &MirModule, ty UInt32) TypeLayout {
@@ -348,7 +350,9 @@ export fn type_layout(module &MirModule, ty UInt32) TypeLayout {
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if idx >= module.structs.length() { return TypeLayout(0, 1, empty) }
+		if idx >= module.structs.length().to_int_wrapping() {
+			return TypeLayout(0, 1, empty)
+		}
 
 		st := module.structs[idx]
 		if st.is_iface {
@@ -359,8 +363,10 @@ export fn type_layout(module &MirModule, ty UInt32) TypeLayout {
 		var max_al UInt32 = 1
 		var offs = List[UInt32]()
 
-		for fi in 0..st.field_types.length() {
-			ft := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
+			ft := if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[
+				fi
+			] {
 				MIR_TY_INT
 			} else {
 				st.field_types[fi]
@@ -378,7 +384,7 @@ export fn type_layout(module &MirModule, ty UInt32) TypeLayout {
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
 
-		if idx >= module.enums.length() {
+		if idx >= module.enums.length().to_int_wrapping() {
 			var offs = List[UInt32]()
 			offs.append(0)
 			return TypeLayout(8, 8, offs)
@@ -419,7 +425,7 @@ export fn declare_internal_sig(c UInt64, module &MirModule, f &MirFunc) UInt32 {
 
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 
 		if is_var or not is_scalar_ty(pty) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -447,7 +453,7 @@ export fn declare_thunk_sig(c UInt64, module &MirModule, mf &MirFunc) UInt32 {
 
 	for p in 1..mf.param_count.to_int() {
 		pty := mf.local_types[p]
-		is_var := p < mf.param_is_var.length() and mf.param_is_var[p]
+		is_var := p < mf.param_is_var.length().to_int_wrapping() and mf.param_is_var[p]
 
 		if is_var or not is_scalar_ty(pty) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -491,7 +497,7 @@ export fn declare_extern_sig(c UInt64, module &MirModule, f &MirFunc) UInt32 {
 
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 
 		// A generic native's type descriptors come before the operand they describe.
 		while ki < limit and is_desc_kind(kinds[ki]) {

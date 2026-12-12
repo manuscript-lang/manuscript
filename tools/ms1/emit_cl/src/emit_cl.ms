@@ -187,7 +187,7 @@ fn emit_iface_thunks(
 	for vt in dt.vtables {
 		iface := module.structs[vt.isid.to_int()]
 
-		for mi in 0..vt.thunk_ids.length() {
+		for mi in 0..vt.thunk_ids.length().to_int_wrapping() {
 			mf := module.funcs[iface.iface_methods[mi].to_int()]
 			ms_cl_fn_begin(b, vt.thunk_ids[mi])
 
@@ -196,9 +196,9 @@ fn emit_iface_thunks(
 			sret_p UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
 			p_off UInt32 := if ret_sret { 1 } else { 0 }
 			self_ptr := ms_cl_block_param(b, ent, p_off)
-			sep := mf.name.last_index_of("__") or -1
+			sep := (mf.name.last_index_of("__") or 18446744073709551615).to_int_wrapping()
 			mname := if sep >= 0 {
-				mf.name.slice(sep + 2, mf.name.length())
+				mf.name.slice((sep + 2).to_uint64_wrapping(), mf.name.length())
 			} else {
 				mf.name.clone()
 			}
@@ -356,7 +356,8 @@ fn emit_iface_thunks(
 								b, CL_I64, CL_NOTRAP_ALIGNED, iface_p, 0
 							)
 							p_is_var := (
-								pi < cf.param_is_var.length() and cf.param_is_var[pi]
+								pi < cf.param_is_var.length().to_int_wrapping()
+								and cf.param_is_var[pi]
 							)
 
 							if not p_is_var and is_scalar_ty(cpty) {
@@ -461,18 +462,30 @@ fn compute_borrow_loads(f &MirFunc) List[Bool] {
 			and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
 		) {
 			av := f.a[j].to_int()
-			if av < n { uses[av] += 1 }
+
+			if av < n.to_int_wrapping() {
+				av_at := av.to_uint64_wrapping()
+				uses[av_at] += 1
+			}
 		}
 
 		if op != MOP_FIELD_GET {
 			bv := f.b[j].to_int()
-			if bv < n { uses[bv] += 1 }
+
+			if bv < n.to_int_wrapping() {
+				bv_at := bv.to_uint64_wrapping()
+				uses[bv_at] += 1
+			}
 		}
 	}
 
 	for ev in f.extra {
 		ei := ev.to_int()
-		if ei < n { uses[ei] += 1 }
+
+		if ei < n.to_int_wrapping() {
+			ei_at := ei.to_uint64_wrapping()
+			uses[ei_at] += 1
+		}
 	}
 
 	for blk in f.blocks {
@@ -501,18 +514,18 @@ fn compute_borrow_loads(f &MirFunc) List[Bool] {
 				if consumes_a or consumes_store {
 					lid := f.a[i].to_int()
 					if (
-						lid < f.local_types.length()
+						lid < f.local_types.length().to_int_wrapping()
 						and f.local_types[lid] != MIR_TY_VOID
 						and not is_scalar_ty(f.local_types[lid])
 					) {
-						out[i] = true
+						out[i.to_uint64_wrapping()] = true
 					}
 				}
 			}
 		}
 
 		if (
-			not blk.insts.is_empty() and blk.term.to_int() < n
+			not blk.insts.is_empty() and blk.term.to_int() < n.to_int_wrapping()
 			and f.ops[blk.term.to_int()] == MOP_RET
 		) {
 			last_i := blk.insts[blk.insts.length() - 1].to_int()
@@ -523,10 +536,11 @@ fn compute_borrow_loads(f &MirFunc) List[Bool] {
 			) {
 				lid := f.a[last_i].to_int()
 				if (
-					lid < f.local_types.length() and f.local_types[lid] != MIR_TY_VOID
+					lid < f.local_types.length().to_int_wrapping()
+					and f.local_types[lid] != MIR_TY_VOID
 					and not is_scalar_ty(f.local_types[lid])
 				) {
-					out[last_i] = true
+					out[last_i.to_uint64_wrapping()] = true
 				}
 			}
 		}
@@ -553,18 +567,30 @@ fn compute_sret_elision(
 			and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
 		) {
 			av := f.a[j].to_int()
-			if av < n { uses[av] += 1 }
+
+			if av < n.to_int_wrapping() {
+				av_at := av.to_uint64_wrapping()
+				uses[av_at] += 1
+			}
 		}
 
 		if op != MOP_FIELD_GET {
 			bv := f.b[j].to_int()
-			if bv < n { uses[bv] += 1 }
+
+			if bv < n.to_int_wrapping() {
+				bv_at := bv.to_uint64_wrapping()
+				uses[bv_at] += 1
+			}
 		}
 	}
 
 	for ev in f.extra {
 		ei := ev.to_int()
-		if ei < n { uses[ei] += 1 }
+
+		if ei < n.to_int_wrapping() {
+			ei_at := ei.to_uint64_wrapping()
+			uses[ei_at] += 1
+		}
 	}
 
 	for blk in f.blocks {
@@ -579,20 +605,29 @@ fn compute_sret_elision(
 
 				op := f.ops[i]
 				dst_lid := f.a[next_i].to_int()
-				if dst_lid >= f.local_types.length() { continue }
-				if dst_lid < f.local_is_ptr.length() and f.local_is_ptr[dst_lid] {
+				if dst_lid >= f.local_types.length().to_int_wrapping() { continue }
+				if (
+					dst_lid < f.local_is_ptr.length().to_int_wrapping()
+					and f.local_is_ptr[dst_lid]
+				) {
 					continue
 				}
-				if dst_lid < f.param_is_var.length() and f.param_is_var[dst_lid] {
+				if (
+					dst_lid < f.param_is_var.length().to_int_wrapping()
+					and f.param_is_var[dst_lid]
+				) {
 					continue
 				}
-				if dst_lid < readonly_params.length() and readonly_params[dst_lid] {
+				if (
+					dst_lid < readonly_params.length().to_int_wrapping()
+					and readonly_params[dst_lid]
+				) {
 					continue
 				}
 
 				if op == MOP_CALL {
 					callee_i := f.a[i].to_int()
-					if callee_i >= module.funcs.length() { continue }
+					if callee_i >= module.funcs.length().to_int_wrapping() { continue }
 					if module.funcs[callee_i].is_extern { continue }
 					if not has_sret(module.funcs[callee_i].ret_type) { continue }
 					if not same_abi_ty(
@@ -609,7 +644,7 @@ fn compute_sret_elision(
 						arg_id := f.extra[ex + 1 + ai].to_int()
 
 						if (
-							arg_id < n
+							arg_id < n.to_int_wrapping()
 							and (
 								f.ops[arg_id] == MOP_LOCAL_ADDR
 								or f.ops[arg_id] == MOP_LOCAL_LOAD
@@ -665,7 +700,8 @@ fn compute_sret_elision(
 		}
 
 		if (
-			has_sret(f.ret_type) and not blk.insts.is_empty() and blk.term.to_int() < n
+			has_sret(f.ret_type) and not blk.insts.is_empty()
+			and blk.term.to_int() < n.to_int_wrapping()
 			and f.ops[blk.term.to_int()] == MOP_RET
 		) {
 			last_i := blk.insts[blk.insts.length() - 1].to_int()
@@ -675,7 +711,9 @@ fn compute_sret_elision(
 
 				if (
 					lop == MOP_CALL
-					and f.a[last_i].to_int() < module.funcs.length()
+					and f.a[
+						last_i
+					].to_int() < module.funcs.length().to_int_wrapping()
 					and not module.funcs[
 						f.a[last_i].to_int()
 					].is_extern
@@ -711,7 +749,7 @@ fn mark_ssa_use(
 	var use_blks &List[List[Int]], var use_max &Map[Int, Int],
 	var cross_block &List[Bool]
 ) Void {
-	if v < 0 or v >= cand_idx.length() { return }
+	if v < 0 or v >= cand_idx.length().to_int_wrapping() { return }
 
 	ci := cand_idx[v]
 	if ci < 0 { return }
@@ -725,7 +763,7 @@ fn mark_ssa_use(
 		use_max[key] = pos
 	}
 	if bi != cand_blk[ci] or pos < cand_pos[ci] {
-		cross_block[ci] = true
+		cross_block[ci.to_uint64_wrapping()] = true
 	}
 }
 
@@ -747,7 +785,7 @@ fn compute_ssa_slots(
 	for bi in 0..nb {
 		blk := f.blocks[bi]
 
-		for k in 0..blk.insts.length() {
+		for k in 0..blk.insts.length().to_int_wrapping() {
 			i := blk.insts[k].to_int()
 			if sret_dst.contains(i) { continue }
 
@@ -757,7 +795,7 @@ fn compute_ssa_slots(
 			if op == MOP_CALL {
 				callee_i := f.a[i].to_int()
 
-				if callee_i < module.funcs.length() {
+				if callee_i < module.funcs.length().to_int_wrapping() {
 					rt := module.funcs[callee_i].ret_type
 					if has_sret(rt) { ty = rt }
 				}
@@ -772,16 +810,16 @@ fn compute_ssa_slots(
 			if type_layout(module, ty).size < 24 { continue }
 
 			ci := cand_inst.length()
-			cand_idx[i] = ci
+			cand_idx[i.to_uint64_wrapping()] = ci.to_int_wrapping()
 			cand_inst.append(i)
-			cand_blk.append(bi)
+			cand_blk.append(bi.to_int_wrapping())
 			cand_pos.append(k)
 			cand_ty.append(ty)
 
 			if by_ty.contains(ty) {
-				by_ty[ty].append(ci)
+				by_ty[ty].append(ci.to_int_wrapping())
 			} else {
-				by_ty[ty] = [ci]
+				by_ty[ty] = [ci.to_int_wrapping()]
 			}
 		}
 	}
@@ -793,21 +831,21 @@ fn compute_ssa_slots(
 
 	for bi in 0..nb {
 		t := f.blocks[bi].term.to_int()
-		if t >= n { continue }
+		if t >= n.to_int_wrapping() { continue }
 
 		top := f.ops[t]
 
 		if top == MOP_JMP {
 			dst := f.a[t].to_int()
-			if dst < nb { preds[dst].append(bi) }
+			if dst < nb.to_int_wrapping() { preds[dst].append(bi.to_int_wrapping()) }
 		} else if top == MOP_BRIF {
 			ex := f.b[t].to_int()
 			t1 := f.extra[ex].to_int()
 			t2 := f.extra[ex + 1].to_int()
-			if t1 < nb {
-				preds[t1].append(bi)
+			if t1 < nb.to_int_wrapping() {
+				preds[t1].append(bi.to_int_wrapping())
 			}
-			if t2 < nb { preds[t2].append(bi) }
+			if t2 < nb.to_int_wrapping() { preds[t2].append(bi.to_int_wrapping()) }
 		}
 	}
 
@@ -818,7 +856,7 @@ fn compute_ssa_slots(
 	for bi in 0..nb {
 		blk := f.blocks[bi]
 
-		for k in 0..blk.insts.length() {
+		for k in 0..blk.insts.length().to_int_wrapping() {
 			j := blk.insts[k].to_int()
 			op := f.ops[j]
 			if (
@@ -828,8 +866,8 @@ fn compute_ssa_slots(
 				and op != MOP_CALL and op != MOP_STRUCT_INIT and op != MOP_ENUM_INIT
 			) {
 				mark_ssa_use(
-					f.a[j].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos, use_blks,
-					use_max, cross_block
+					f.a[j].to_int(), bi.to_int_wrapping(), k, nb.to_int_wrapping(),
+					cand_idx, cand_blk, cand_pos, use_blks, use_max, cross_block
 				)
 			}
 
@@ -841,8 +879,9 @@ fn compute_ssa_slots(
 				cnt := f.extra[ex].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 1 + ai].to_int(), bi, k, nb, cand_idx, cand_blk,
-						cand_pos, use_blks, use_max, cross_block
+						f.extra[ex + 1 + ai].to_int(), bi.to_int_wrapping(), k,
+						nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+						use_max, cross_block
 					)
 				}
 			} else if op == MOP_ENUM_INIT {
@@ -850,8 +889,9 @@ fn compute_ssa_slots(
 				cnt := f.extra[ex + 1].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 2 + ai].to_int(), bi, k, nb, cand_idx, cand_blk,
-						cand_pos, use_blks, use_max, cross_block
+						f.extra[ex + 2 + ai].to_int(), bi.to_int_wrapping(), k,
+						nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+						use_max, cross_block
 					)
 				}
 			} else if op == MOP_IFACE_CALL {
@@ -859,15 +899,17 @@ fn compute_ssa_slots(
 				cnt := f.extra[ex + 2].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 3 + ai].to_int(), bi, k, nb, cand_idx, cand_blk,
-						cand_pos, use_blks, use_max, cross_block
+						f.extra[ex + 3 + ai].to_int(), bi.to_int_wrapping(), k,
+						nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+						use_max, cross_block
 					)
 				}
 			} else if op == MOP_FIELD_SET {
 				ex := f.b[j].to_int()
 				mark_ssa_use(
-					f.extra[ex + 1].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
-					use_blks, use_max, cross_block
+					f.extra[ex + 1].to_int(), bi.to_int_wrapping(), k,
+					nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+					use_max, cross_block
 				)
 			} else if (
 				op == MOP_MAP_SET or op == MOP_LIST_SET or op == MOP_LIST_INSERT
@@ -876,44 +918,48 @@ fn compute_ssa_slots(
 			) {
 				ex := f.b[j].to_int()
 				mark_ssa_use(
-					f.extra[ex].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
-					use_blks, use_max, cross_block
+					f.extra[ex].to_int(), bi.to_int_wrapping(), k, nb.to_int_wrapping(),
+					cand_idx, cand_blk, cand_pos, use_blks, use_max, cross_block
 				)
 				mark_ssa_use(
-					f.extra[ex + 1].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
-					use_blks, use_max, cross_block
+					f.extra[ex + 1].to_int(), bi.to_int_wrapping(), k,
+					nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+					use_max, cross_block
 				)
 			} else if op == MOP_MAP_UPDATE or op == MOP_LIST_SPLICE {
 				ex := f.b[j].to_int()
 				mark_ssa_use(
-					f.extra[ex].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
-					use_blks, use_max, cross_block
+					f.extra[ex].to_int(), bi.to_int_wrapping(), k, nb.to_int_wrapping(),
+					cand_idx, cand_blk, cand_pos, use_blks, use_max, cross_block
 				)
 				mark_ssa_use(
-					f.extra[ex + 1].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
-					use_blks, use_max, cross_block
+					f.extra[ex + 1].to_int(), bi.to_int_wrapping(), k,
+					nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+					use_max, cross_block
 				)
 				mark_ssa_use(
-					f.extra[ex + 2].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos,
-					use_blks, use_max, cross_block
+					f.extra[ex + 2].to_int(), bi.to_int_wrapping(), k,
+					nb.to_int_wrapping(), cand_idx, cand_blk, cand_pos, use_blks,
+					use_max, cross_block
 				)
 			} else if (
 				op != MOP_FIELD_GET and op != MOP_ENUM_FIELD and op != MOP_ICONST
 				and op != MOP_FCONST and op != MOP_SCONST and op != MOP_BCONST
 			) {
 				mark_ssa_use(
-					f.b[j].to_int(), bi, k, nb, cand_idx, cand_blk, cand_pos, use_blks,
-					use_max, cross_block
+					f.b[j].to_int(), bi.to_int_wrapping(), k, nb.to_int_wrapping(),
+					cand_idx, cand_blk, cand_pos, use_blks, use_max, cross_block
 				)
 			}
 		}
 
 		t := blk.term.to_int()
-		if t < n and (f.ops[t] == MOP_RET or f.ops[t] == MOP_BRIF) {
+		if t < n.to_int_wrapping() and (f.ops[t] == MOP_RET or f.ops[t] == MOP_BRIF) {
 			if f.a[t] != MIR_NONE {
 				mark_ssa_use(
-					f.a[t].to_int(), bi, blk.insts.length(), nb, cand_idx, cand_blk,
-					cand_pos, use_blks, use_max, cross_block
+					f.a[t].to_int(), bi.to_int_wrapping(),
+					blk.insts.length().to_int_wrapping(), nb.to_int_wrapping(),
+					cand_idx, cand_blk, cand_pos, use_blks, use_max, cross_block
 				)
 			}
 		}
@@ -950,23 +996,23 @@ fn compute_ssa_slots(
 
 				for ub in use_blks[ci] {
 					if ub != db and not live_in[gi][ub] {
-						live_in[gi][ub] = true
+						live_in[gi][ub.to_uint64_wrapping()] = true
 						work.append(ub)
 					}
 				}
 
 				var wi = 0
 
-				while wi < work.length() {
+				while wi < work.length().to_int_wrapping() {
 					cur := work[wi]
 					wi += 1
 
 					for p in preds[cur] {
 						if not live_out[gi][p] {
-							live_out[gi][p] = true
+							live_out[gi][p.to_uint64_wrapping()] = true
 
 							if p != db and not live_in[gi][p] {
-								live_in[gi][p] = true
+								live_in[gi][p.to_uint64_wrapping()] = true
 								work.append(p)
 							}
 						}
@@ -986,7 +1032,7 @@ fn compute_ssa_slots(
 					cj := cross_grp[gj]
 					db_j := cand_blk[cj]
 					dp_j := cand_pos[cj]
-					um_j_at_i := use_max.get(cj * nb + db_i) or -1
+					um_j_at_i := use_max.get(cj * nb.to_int_wrapping() + db_i) or -1
 					j_live_at_i := (
 						live_out[gj][db_i]
 						or (
@@ -997,7 +1043,7 @@ fn compute_ssa_slots(
 							and (live_out[gj][db_i] or um_j_at_i >= dp_i)
 						)
 					)
-					um_i_at_j := use_max.get(ci * nb + db_j) or -1
+					um_i_at_j := use_max.get(ci * nb.to_int_wrapping() + db_j) or -1
 					i_live_at_j := (
 						live_out[gi][db_j]
 						or (
@@ -1016,17 +1062,20 @@ fn compute_ssa_slots(
 				var col = 0
 				while used_colors.contains(col) { col += 1 }
 				colors[gi] = col
-				if col >= slot_addrs.length() {
+				if col >= slot_addrs.length().to_int_wrapping() {
 					slot_addrs.append(alloc_slot_addr(b, module, ty))
 				}
 				out[cand_inst[ci]] = slot_addrs[col]
 
 				for bi in 0..nb {
-					if bi == db_i or live_in[gi][bi] or live_out[gi][bi] {
-						if not blocked_in_blk.contains(bi) {
-							blocked_in_blk[bi] = Set[Int]()
+					if (
+						bi.to_int_wrapping() == db_i or live_in[gi][bi]
+						or live_out[gi][bi]
+					) {
+						if not blocked_in_blk.contains(bi.to_int_wrapping()) {
+							blocked_in_blk[bi.to_int_wrapping()] = Set[Int]()
 						}
-						blocked_in_blk[bi].add(col)
+						blocked_in_blk[bi.to_int_wrapping()].add(col)
 					}
 				}
 			}
@@ -1050,18 +1099,18 @@ fn compute_ssa_slots(
 
 			var keep = 0
 
-			for ai in 0..active_end.length() {
+			for ai in 0..active_end.length().to_int_wrapping() {
 				if active_end[ai] >= dp {
 					if keep != ai {
-						active_end[keep] = active_end[ai]
-						active_col[keep] = active_col[ai]
+						active_end[keep.to_uint64_wrapping()] = active_end[ai]
+						active_col[keep.to_uint64_wrapping()] = active_col[ai]
 					}
 
 					keep += 1
 				}
 			}
 
-			while active_end.length() > keep {
+			while active_end.length().to_int_wrapping() > keep {
 				void active_end.pop()
 				void active_col.pop()
 			}
@@ -1086,12 +1135,12 @@ fn compute_ssa_slots(
 				col += 1
 			}
 
-			if col >= slot_addrs.length() {
+			if col >= slot_addrs.length().to_int_wrapping() {
 				slot_addrs.append(alloc_slot_addr(b, module, ty))
 			}
 			out[cand_inst[ci]] = slot_addrs[col]
 
-			end_pos := use_max.get(ci * nb + bi) or -1
+			end_pos := use_max.get(ci * nb.to_int_wrapping() + bi) or -1
 
 			if end_pos >= dp {
 				active_end.append(end_pos)
@@ -1115,16 +1164,21 @@ fn emit_cl_func(
 	ret_sret := has_sret(f.ret_type)
 	sret_ptr UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
 	p_off UInt32 := if ret_sret { 1 } else { 0 }
-	var readonly_params = (0..f.local_types.length()).map(
+	var readonly_params = (0..f.local_types.length().to_int_wrapping()).map(
 		l => (
 			l < f.param_count.to_int()
-			and not (l < f.param_is_var.length() and f.param_is_var[l])
-			and not (l < f.local_is_ptr.length() and f.local_is_ptr[l])
-			and f.local_types[l] != MIR_TY_VOID and not is_scalar_ty(f.local_types[l])
+			and not (
+				l < f.param_is_var.length().to_int_wrapping() and f.param_is_var[l]
+			)
+			and not (
+				l < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[l]
+			)
+			and f.local_types[l] != MIR_TY_VOID
+			and not is_scalar_ty(f.local_types[l])
 		)
 	)
 
-	for ii in 0..f.ops.length() {
+	for ii in 0..f.ops.length().to_int_wrapping() {
 		op := f.ops[ii]
 
 		if (
@@ -1132,31 +1186,35 @@ fn emit_cl_func(
 			or op == MOP_DROP
 		) {
 			lid := f.a[ii].to_int()
-			if lid < readonly_params.length() { readonly_params[lid] = false }
+			if lid < readonly_params.length().to_int_wrapping() {
+				readonly_params[lid.to_uint64_wrapping()] = false
+			}
 		}
 	}
 
 	var block_of = [-1].repeated(f.local_types.length())
 
-	for bi in 0..f.blocks.length() {
+	for bi in 0..f.blocks.length().to_int_wrapping() {
 		for ii_u in f.blocks[bi].insts {
 			ii := ii_u.to_int()
 			op := f.ops[ii]
 
 			if op == MOP_LOCAL_ADDR {
 				lid := f.a[ii].to_int()
-				if lid < block_of.length() { block_of[lid] = -2 }
+				if lid < block_of.length().to_int_wrapping() {
+					block_of[lid.to_uint64_wrapping()] = -2
+				}
 			} else if (
 				op == MOP_LOCAL_LOAD or op == MOP_LOCAL_STORE or op == MOP_FIELD_SET
 				or op == MOP_DROP
 			) {
 				lid := f.a[ii].to_int()
 
-				if lid < block_of.length() {
+				if lid < block_of.length().to_int_wrapping() {
 					if block_of[lid] == -1 {
-						block_of[lid] = bi
+						block_of[lid.to_uint64_wrapping()] = bi
 					} else if block_of[lid] != bi {
-						block_of[lid] = -2
+						block_of[lid.to_uint64_wrapping()] = -2
 					}
 				}
 			}
@@ -1167,9 +1225,9 @@ fn emit_cl_func(
 	var block_ty_used = Map[String, Int]()
 	var local_ptrs = List[UInt32]()
 
-	for l in 0..f.local_types.length() {
-		is_var := l < f.param_is_var.length() and f.param_is_var[l]
-		is_ptr := l < f.local_is_ptr.length() and f.local_is_ptr[l]
+	for l in 0..f.local_types.length().to_int_wrapping() {
+		is_var := l < f.param_is_var.length().to_int_wrapping() and f.param_is_var[l]
+		is_ptr := l < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[l]
 
 		if is_var or readonly_params[l] {
 			local_ptrs.append(ms_cl_block_param(b, ent, p_off + (l.to_uint32() or 0)))
@@ -1207,15 +1265,15 @@ fn emit_cl_func(
 	}
 
 	for p in 0..f.param_count.to_int() {
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 		if is_var or readonly_params[p] or f.local_types[p] == MIR_TY_VOID { continue }
 
 		pv := ms_cl_block_param(b, ent, p_off + (p.to_uint32() or 0))
 		store_val(b, module, f.local_types[p], pv, local_ptrs[p], 0)
 	}
 
-	blks := (0..f.blocks.length()).map(_i => ms_cl_block_new(b))
-	for bi in 0..f.blocks.length() {
+	blks := (0..f.blocks.length().to_int_wrapping()).map(_i => ms_cl_block_new(b))
+	for bi in 0..f.blocks.length().to_int_wrapping() {
 		if f.blocks[bi].cold { ms_cl_cold(b, blks[bi]) }
 	}
 
@@ -1248,11 +1306,11 @@ fn emit_cl_func(
 	)
 
 	// A block parameter is a Cranelift block parameter, defined before any block runs.
-	for bi in 0..f.blocks.length() {
+	for bi in 0..f.blocks.length().to_int_wrapping() {
 		for id in f.blocks[bi].insts {
 			if f.ops[id.to_int()] != MOP_BLOCK_PARAM { break }
 
-			cx.vals[id.to_int()] = ms_cl_block_param_add(
+			cx.vals[id.to_int().to_uint64_wrapping()] = ms_cl_block_param_add(
 				b, cx.blks[bi], cl_scalar_ty(f.tys[id.to_int()])
 			)
 		}
@@ -1263,14 +1321,14 @@ fn emit_cl_func(
 
 		blk := f.blocks[b_idx]
 
-		for at in 0..blk.insts.length() {
+		for at in 0..blk.insts.length().to_int_wrapping() {
 			id := blk.insts[at]
 			idx := id.to_int()
 			if f.ops[idx] == MOP_BLOCK_PARAM { continue }
 
 			release_copies(cx, at)
 
-			if idx < f.spans.length() {
+			if idx < f.spans.length().to_int_wrapping() {
 				sp := f.spans[idx]
 				emit_srcloc_span(
 					b, tables, sp.file, sp.start, sp.end, mir_scope_of(f, id),
@@ -1285,7 +1343,7 @@ fn emit_cl_func(
 
 		t_idx := blk.term.to_int()
 
-		if t_idx < f.spans.length() {
+		if t_idx < f.spans.length().to_int_wrapping() {
 			sp := f.spans[t_idx]
 			emit_srcloc_span(
 				b, tables, sp.file, sp.start, sp.end, mir_scope_of(f, blk.term),
@@ -1326,7 +1384,7 @@ export fn emit_cranelift_object_with_debug(
 	if not dwarf_dir.is_empty() {
 		ms_cl_dwarf_dir(c, dwarf_dir)
 	}
-	for fi in 0..file_paths.length() {
+	for fi in 0..file_paths.length().to_int_wrapping() {
 		if not file_paths[fi].is_empty() {
 			ms_cl_dwarf_file(c, fi.to_uint32() or 0, file_paths[fi])
 		}
@@ -1368,7 +1426,7 @@ export fn emit_cranelift_object_with_debug(
 	// still needs a symbol of its own.
 	var symbols = Set[String]()
 
-	for i in 0..module.funcs.length() {
+	for i in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[i]
 
 		// A native is declared where it is first called, with the signature of that
@@ -1420,7 +1478,7 @@ export fn emit_cranelift_object_with_debug(
 		return error(Error(closure_err))
 	}
 
-	for i in 0..module.funcs.length() {
+	for i in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[i]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -1540,7 +1598,7 @@ export fn emit_cl_common_cgu(
 	var rt = cl_rt_new(c, module.uses_runtime, false)
 	var fn_ids = List[UInt32]()
 
-	for i in 0..module.funcs.length() {
+	for i in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[i]
 
 		if f.is_extern or f.blocks.is_empty() {
@@ -1652,13 +1710,15 @@ export fn emit_cl_cgu(
 		ms_cl_dwarf_dir(c, dwarf_dir)
 	}
 
-	var tables = (0..module.source_files.length()).map(_i => LineTable(starts: [0]))
+	var tables = (0..module.source_files.length().to_int_wrapping()).map(
+		_i => LineTable(starts: [0])
+	)
 
-	for li in 0..cgu.local_files.length() {
+	for li in 0..cgu.local_files.length().to_int_wrapping() {
 		gfi := cgu.local_files[li]
-		path := if gfi < file_paths.length() and not file_paths[gfi].is_empty() {
+		path := if gfi < file_paths.length().to_int_wrapping() and not file_paths[gfi].is_empty() {
 			file_paths[gfi].clone()
-		} else if gfi < module.source_files.length() {
+		} else if gfi < module.source_files.length().to_int_wrapping() {
 			module.source_files[gfi].clone()
 		} else {
 			""
@@ -1667,13 +1727,18 @@ export fn emit_cl_cgu(
 			ms_cl_dwarf_file(c, li.to_uint32() or 0, path)
 		}
 
-		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
-			tables[gfi] = build_line_table(file_sources[gfi])
+		if (
+			gfi < file_sources.length().to_int_wrapping()
+			and not file_sources[gfi].is_empty()
+		) {
+			tables[gfi.to_uint64_wrapping()] = build_line_table(file_sources[gfi])
 		} else if (
-			gfi < module.source_line_starts.length()
+			gfi < module.source_line_starts.length().to_int_wrapping()
 			and not module.source_line_starts[gfi].is_empty()
 		) {
-			tables[gfi] = LineTable(starts: module.source_line_starts[gfi].clone())
+			tables[gfi.to_uint64_wrapping()] = LineTable(
+				starts: module.source_line_starts[gfi].clone()
+			)
 		}
 	}
 
@@ -1683,7 +1748,7 @@ export fn emit_cl_cgu(
 	for f_idx in cgu.func_indices {
 		f := module.funcs[f_idx]
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] != MOP_LIST_SORT_CMP { continue }
 
 			lty := f.tys[f.a[i].to_int()]
@@ -1692,7 +1757,7 @@ export fn emit_cl_cgu(
 				li := (lty - MIR_TY_LIST_BASE).to_int()
 
 				if (
-					li < module.list_elems.length()
+					li < module.list_elems.length().to_int_wrapping()
 					and module.list_elems[li] != MIR_TY_VOID
 				) {
 					et := module.list_elems[li]
@@ -1714,7 +1779,7 @@ export fn emit_cl_cgu(
 			f.display.clone()
 		}
 		ms_cl_func_name(c, fid, dname)
-		fn_ids[f_idx] = fid
+		fn_ids[f_idx.to_uint64_wrapping()] = fid
 	}
 
 	for cid in cgu.ref_funcs {
@@ -1723,7 +1788,9 @@ export fn emit_cl_cgu(
 		if fn_ids[cid] != 0 { continue }
 
 		sig := declare_internal_sig(c, module, cf)
-		fn_ids[cid] = ms_cl_declare_func(c, plan.fn_symbols[cid], sig, CL_IMPORT)
+		fn_ids[cid.to_uint64_wrapping()] = ms_cl_declare_func(
+			c, plan.fn_symbols[cid], sig, CL_IMPORT
+		)
 	}
 
 	b := ms_cl_fn_new(c)

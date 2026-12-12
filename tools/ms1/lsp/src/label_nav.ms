@@ -74,7 +74,7 @@ fn callee_of(ast &Ast, call UInt32) LabelUse? {
 
 // The label under `offset` of a call and where its call goes.
 fn label_use(ast &Ast, source &String, offset Int) LabelUse? {
-	for id in 1..ast.tags.length() {
+	for id in 1..ast.tags.length().to_int_wrapping() {
 		call := id.to_uint32() or 0
 		tag := ast.tag(call)
 		if tag != NK_CALL and tag != NK_CALL_EXPR { continue }
@@ -87,7 +87,9 @@ fn label_use(ast &Ast, source &String, offset Int) LabelUse? {
 
 			name := ast.strings.get(ast.lhs(arg)).clone()
 			at := find_name(source, ast.span(arg).start.to_int(), name)
-			if at < 0 or offset < at or offset > at + name.length() { continue }
+			if at < 0 or offset < at or offset > at + name.length().to_int_wrapping() {
+				continue
+			}
 
 			found := callee_of(ast, call)
 			if found == null { return null }
@@ -209,7 +211,7 @@ export fn label_definition(
 
 	return site_array(
 		uri_of_file(docs, site.path), site.text, site.start,
-		site.start + use.name.length()
+		site.start + use.name.length().to_int_wrapping()
 	)
 }
 
@@ -240,8 +242,8 @@ export fn label_hover(
 	text := label_text(site, use.name)
 	if text == null { return null }
 
-	at := find_name(source, offset - use.name.length() - 1, use.name)
-	return hover_result(source, at, at + use.name.length(), text)
+	at := find_name(source, offset - use.name.length().to_int_wrapping() - 1, use.name)
+	return hover_result(source, at, at + use.name.length().to_int_wrapping(), text)
 }
 
 // A case of an enum of this document written without its enum, as in a `match` pattern.
@@ -253,13 +255,22 @@ type CaseUse {
 fn case_use(ast &Ast, source &String, offset Int) CaseUse? {
 	bytes := source.view_bytes()
 	var start = offset
-	while start > 0 and is_word(bytes.get(start - 1)) { start -= 1 }
+	while start > 0 and is_word(bytes.get((start - 1).to_uint64_wrapping())) {
+		start -= 1
+	}
 
 	var end = offset
-	while end < bytes.length() and is_word(bytes.get(end)) { end += 1 }
-	if start == end or (start > 0 and bytes.get(start - 1) == 46) { return null }
+	while (
+		end < bytes.length().to_int_wrapping()
+		and is_word(bytes.get(end.to_uint64_wrapping()))
+	) {
+		end += 1
+	}
+	if start == end or (start > 0 and bytes.get((start - 1).to_uint64_wrapping()) == 46) {
+		return null
+	}
 
-	name := source.slice(start, end)
+	name := source.slice(start.to_uint64_wrapping(), end.to_uint64_wrapping())
 
 	for decl in ast.decls {
 		if ast.tag(decl) != NK_ENUM_DECL { continue }
@@ -290,7 +301,7 @@ export fn case_definition(uri, source &String, position &Position) String? {
 	use := case_use(parse(0, source), source, offset)
 	if use == null { return null }
 
-	return site_array(uri, source, use.at, use.at + use.name.length())
+	return site_array(uri, source, use.at, use.at + use.name.length().to_int_wrapping())
 }
 
 // The `textDocument/hover` result for a case written in a pattern.
@@ -323,10 +334,13 @@ export fn interface_member_hover(source &String, position &Position) String? {
 			member := ast.extra[ex + 2 + k]
 			name := ast.strings.get(ast.lhs(member)).clone()
 			at := find_name(source, ast.span(member).start.to_int(), name)
-			if at < 0 or offset < at or offset > at + name.length() { continue }
+			if at < 0 or offset < at or offset > at + name.length().to_int_wrapping() {
+				continue
+			}
 
 			return hover_result(
-				source, at, at + name.length(), operation_text(source, at, "")
+				source, at, at + name.length().to_int_wrapping(),
+				operation_text(source, at, "")
 			)
 		}
 	}

@@ -41,18 +41,21 @@ fn instance_cut(name &String) Int? {
 
 	bytes := name.view_bytes()
 	after := cut + 3
-	if after >= bytes.length() or not is_key_byte(bytes, after) { return null }
+	if after >= bytes.length() or not is_key_byte(bytes, after.to_int_wrapping()) {
+		return null
+	}
 
-	return cut
+	return cut.to_int_wrapping()
 }
 
 fn is_key_byte(bytes &Bytes, at Int) Bool {
-	c := bytes.get(at).to_int()
+	c := bytes.get(at.to_uint64_wrapping()).to_int()
 	if c >= 48 and c <= 57 { return true }
 
 	return (
-		c == 95 and at + 1 < bytes.length() and bytes.get(at + 1).to_int() >= 48
-		and bytes.get(at + 1).to_int() <= 57
+		c == 95 and at + 1 < bytes.length().to_int_wrapping()
+		and bytes.get((at + 1).to_uint64_wrapping()).to_int() >= 48
+		and bytes.get((at + 1).to_uint64_wrapping()).to_int() <= 57
 	)
 }
 
@@ -78,10 +81,13 @@ export fn written_name(name &String) String {
 		// the method of a generic type's instance (`List__M3__push`), if any.
 		bytes := shown.view_bytes()
 		var end = cut + 3
-		while end < bytes.length() and is_key_byte(bytes, end) {
+		while end < bytes.length().to_int_wrapping() and is_key_byte(bytes, end) {
 			end += 1
 		}
-		shown = shown.slice(0, cut) + shown.slice(end, shown.length())
+		shown = (
+			shown.slice(0, cut.to_uint64_wrapping())
+			+ shown.slice(end.to_uint64_wrapping(), shown.length())
+		)
 	}
 
 	return shown.replace("__", ".")
@@ -129,13 +135,13 @@ fn owner_of(
 	var low = 0
 	var high = bodies.length()
 
-	while low < high {
-		mid := (low + high) / 2
+	while low < high.to_int_wrapping() {
+		mid := (low + high.to_int_wrapping()) / 2
 
 		if bodies[mid].nodes_from.to_int() <= n {
 			low = mid + 1
 		} else {
-			high = mid
+			high = mid.to_uint64_wrapping()
 		}
 	}
 
@@ -161,7 +167,7 @@ fn target_of(
 	}
 
 	if print_node < 0 {
-		print_node = nodes.length()
+		print_node = nodes.length().to_int_wrapping()
 		nodes.append(ReachNode(
 			label: "print", file: "", pos: 0, project: false, entry: false,
 			declared: ["std.console.write"]
@@ -207,7 +213,7 @@ fn add_call_edges(
 fn splice_instances(var nodes &List[ReachNode], instances &Set[Int]) Void {
 	if instances.is_empty() { return }
 
-	for i in 0..nodes.length() {
+	for i in 0..nodes.length().to_int_wrapping() {
 		if instances.contains(i) { continue }
 
 		var edges = List[ReachEdge]()
@@ -273,7 +279,7 @@ export fn lint_project_effects(
 
 	for f in hir.funcs {
 		file := f.span.file.to_int()
-		if file >= graph.modules.length() or f.synthetic { continue }
+		if file >= graph.modules.length().to_int_wrapping() or f.synthetic { continue }
 
 		module := graph.modules[file]
 		label := written_name(f.name)
@@ -283,7 +289,7 @@ export fn lint_project_effects(
 
 		if module.is_stdlib {
 			declared := declared_effects_in(lines[file], f.span.start.to_int())
-			by_func.add(f.id, nodes.length())
+			by_func.add(f.id, nodes.length().to_int_wrapping())
 			nodes.append(ReachNode(
 				label: label.clone(), file: module.path.clone(), pos: f.span.start,
 				project: false, entry: false, declared: declared
@@ -300,11 +306,15 @@ export fn lint_project_effects(
 		)
 		var declared = above.declared.clone()
 		if f.is_extern and declared.is_empty() { declared.append("ffi") }
-		by_func.add(f.id, nodes.length())
+		by_func.add(f.id, nodes.length().to_int_wrapping())
 		if is_instance {
-			instances.add(nodes.length())
+			instances.add(nodes.length().to_int_wrapping())
 		}
-		sites.append(Site(nodes.length(), file, f.span.start, f.span.end))
+		sites.append(
+			Site(
+				nodes.length().to_int_wrapping(), file, f.span.start, f.span.end
+			)
+		)
 		nodes.append(ReachNode(
 			label: label.clone(), file: module.path.clone(), pos: f.span.start,
 			project: not is_instance, entry: label == "main" and not cap.present,
@@ -327,7 +337,7 @@ export fn lint_project_effects(
 
 	var print_node = -1
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		tag := hir.tags[n]
 		if (
 			tag != HK_CALL and tag != HK_PRINT and tag != HK_IFACE_CALL

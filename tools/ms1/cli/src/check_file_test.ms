@@ -110,7 +110,7 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 	expect_equal(cold_log.hits, 0)?
 	expect_true(cold_log.miss_keys.length() >= 2)?
 
-	for i in 0..cold_log.miss_keys.length() {
+	for i in 0..cold_log.miss_keys.length().to_int_wrapping() {
 		mi := cold_log.miss_mod_indices[i]
 		expect_true(cache_mod_store(
 			cache, cold_log.miss_keys[i], encode_ast(cold_graph.modules[mi].ast)
@@ -120,7 +120,7 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 	// Warm load: 100% hits, 0 misses.
 	var warm_log = ModCacheLog()
 	warm_graph := load_project_cached(manifest.clone(), false, cfg.clone(), warm_log)?
-	expect_equal(warm_log.hits, cold_log.miss_keys.length())?
+	expect_equal(warm_log.hits, cold_log.miss_keys.length().to_int_wrapping())?
 	expect_equal(warm_log.miss_keys.length(), 0)?
 	expect_equal(warm_graph.modules.length(), cold_graph.modules.length())?
 
@@ -218,7 +218,7 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	expect_equal(cold_log.hits, 0)?
 	expect_true(cold_log.deferred_raw.is_empty())?
 
-	for i in 0..cold_log.miss_keys.length() {
+	for i in 0..cold_log.miss_keys.length().to_int_wrapping() {
 		mi := cold_log.miss_mod_indices[i]
 		expect_true(cache_mod_store(
 			cache, cold_log.miss_keys[i].clone(),
@@ -230,7 +230,7 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	// hydrated.
 	var warm_log = ModCacheLog()
 	var warm_graph = load_project_cached(manifest.clone(), false, cfg, warm_log)?
-	expect_equal(warm_log.hits, cold_log.miss_keys.length())?
+	expect_equal(warm_log.hits, cold_log.miss_keys.length().to_int_wrapping())?
 	expect_equal(warm_log.miss_keys.length(), 0)?
 	expect_equal(warm_log.deferred_raw.length(), warm_graph.modules.length())?
 	expect_equal(warm_graph.modules[0].ast.decls.length(), 0)?

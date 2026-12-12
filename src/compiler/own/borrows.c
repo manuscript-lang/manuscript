@@ -364,6 +364,11 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
     tie_stored(pass, binding, pattern->u.name, pattern->pos, value);
     return;
   }
+  /* A field read of a plain value (a number, a Bool) copies it: the name holds no reference into the place it came from. */
+  if (pattern != NULL && value != NULL && pattern->kind == MS_P_NAME && value->kind == MS_E_MEMBER &&
+      ms_own_is_copy_expr(pass->classes, pass->facts, value)) {
+    return;
+  }
   if (pattern == NULL || value == NULL || !origin_of_arg(pass, value, &source)) return;
   if (pattern->kind == MS_P_NAME && ms_bind_of(pass->facts, pattern->id, &binding)) {
     if (stmt->u.bind.is_mutable && declared_view_call(pass, value, true) && !declares_view(pass, value)) note_keep(pass, value);

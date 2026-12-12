@@ -27,7 +27,7 @@ fn describes(name, receiver &String) Bool {
 export fn fn_receiver(ast &Ast, decl UInt32) String {
 	ex := ast.rhs(decl).to_int()
 	idx := ex + 4 + ast.extra[ex + 2].to_int() * 2
-	if idx >= ast.extra.length() or ast.extra[idx] == 0 { return "" }
+	if idx >= ast.extra.length().to_int_wrapping() or ast.extra[idx] == 0 { return "" }
 
 	return ast.strings.get(ast.extra[idx]).clone()
 }
@@ -146,11 +146,11 @@ export fn receiver_bounds(stdlib_sources &Map[String, String]) Map[String, Strin
 fn without_stray_close(text &String) String {
 	var depth = 0
 
-	for i in 0..text.length() {
-		c := text.slice(i, i + 1)
+	for i in 0..text.length().to_int_wrapping() {
+		c := text.slice(i.to_uint64_wrapping(), (i + 1).to_uint64_wrapping())
 		if c == "(" { depth += 1 }
 		if c == ")" and depth == 0 {
-			return text.slice(0, i).clone()
+			return text.slice(0, i.to_uint64_wrapping()).clone()
 		}
 
 		if c == ")" { depth -= 1 }
@@ -185,7 +185,9 @@ export fn receiver_first_params(
 		name := ast.strings.get(ast.extra[ex + 3]).clone()
 		node := read_fn_param_type_node(ast, ex, arity.to_int(), 0)
 		at := ast.spans[node.to_int()]
-		written := without_stray_close(text.slice(at.start.to_int(), at.end.to_int()))
+		written := without_stray_close(text.slice(
+			at.start.to_int().to_uint64_wrapping(), at.end.to_int().to_uint64_wrapping()
+		))
 		params := ast.type_params(decl)
 		if params.is_empty() { continue }
 

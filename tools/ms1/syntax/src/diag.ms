@@ -327,8 +327,8 @@ export fn build_line_table(source &String) LineTable {
 	starts.append(0)
 
 	bytes := source.view_bytes()
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 10 {
+	for i in 0..bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 10 {
 			starts.append((i + 1).to_uint32() or 0)
 		}
 	}
@@ -339,7 +339,7 @@ fn LineTable.line_col(offset UInt32) LineCol {
 	if self.starts.is_empty() { return LineCol(1, 1) }
 
 	var lo = 0
-	var hi = self.starts.length() - 1
+	var hi = self.starts.length().to_int_wrapping() - 1
 
 	while lo < hi {
 		mid := (lo + hi + 1) / 2
@@ -347,19 +347,19 @@ fn LineTable.line_col(offset UInt32) LineCol {
 		if self.starts[mid] <= offset {
 			lo = mid
 		} else {
-			hi = mid - 1
+			hi = (mid - 1)
 		}
 	}
 
 	bytes := self.source.view_bytes()
 	start := self.starts[lo].to_int()
 	raw_limit := offset.to_int()
-	limit := if raw_limit < bytes.length() { raw_limit } else { bytes.length() }
+	limit := if raw_limit < bytes.length().to_int_wrapping() { raw_limit } else { bytes.length().to_int_wrapping() }
 	var col = 1
 	var leading = true
 
 	for i in start..limit {
-		b := bytes.get(i)
+		b := bytes.get(i.to_uint64_wrapping())
 
 		if leading and b == 9 {
 			col += TAB_WIDTH
@@ -373,43 +373,43 @@ fn LineTable.line_col(offset UInt32) LineCol {
 }
 
 fn LineTable.line_text(line Int) String {
-	if line < 1 or line > self.starts.length() { return "" }
+	if line < 1 or line > self.starts.length().to_int_wrapping() { return "" }
 
 	start := self.starts[line - 1].to_int()
 	bytes := self.source.view_bytes()
 	var stop = bytes.length()
 
-	if line < self.starts.length() {
-		stop = self.starts[line].to_int() - 1
-	} else if stop > start and bytes.get(stop - 1) == 10 {
+	if line < self.starts.length().to_int_wrapping() {
+		stop = (self.starts[line].to_int() - 1).to_uint64_wrapping()
+	} else if stop.to_int_wrapping() > start and bytes.get(stop - 1) == 10 {
 		stop -= 1
 	}
 
-	if stop > start and bytes.get(stop - 1) == 13 {
+	if stop.to_int_wrapping() > start and bytes.get(stop - 1) == 13 {
 		stop -= 1
 	}
-	if stop <= start { return "" }
+	if stop.to_int_wrapping() <= start { return "" }
 
-	return self.source.slice(start, stop)
+	return self.source.slice(start.to_uint64_wrapping(), stop)
 }
 
 fn decode_utf8(bytes &Bytes, at Int) Utf8Rune {
 	n := bytes.length()
-	if at >= n { return Utf8Rune(0xFFFD, 1) }
+	if at >= n.to_int_wrapping() { return Utf8Rune(0xFFFD, 1) }
 
-	b0 := bytes.get(at).to_int()
+	b0 := bytes.get(at.to_uint64_wrapping()).to_int()
 	if b0 < 0x80 { return Utf8Rune(b0, 1) }
 
-	if b0 >= 0xC2 and b0 <= 0xDF and at + 1 < n {
-		b1 := bytes.get(at + 1).to_int()
+	if b0 >= 0xC2 and b0 <= 0xDF and at + 1 < n.to_int_wrapping() {
+		b1 := bytes.get((at + 1).to_uint64_wrapping()).to_int()
 		if b1 >= 0x80 and b1 <= 0xBF {
 			return Utf8Rune((b0 - 0xC0) * 64 + (b1 - 0x80), 2)
 		}
 	}
 
-	if b0 >= 0xE0 and b0 <= 0xEF and at + 2 < n {
-		b1 := bytes.get(at + 1).to_int()
-		b2 := bytes.get(at + 2).to_int()
+	if b0 >= 0xE0 and b0 <= 0xEF and at + 2 < n.to_int_wrapping() {
+		b1 := bytes.get((at + 1).to_uint64_wrapping()).to_int()
+		b2 := bytes.get((at + 2).to_uint64_wrapping()).to_int()
 
 		if b1 >= 0x80 and b1 <= 0xBF and b2 >= 0x80 and b2 <= 0xBF {
 			cp := (b0 - 0xE0) * 4096 + (b1 - 0x80) * 64 + (b2 - 0x80)
@@ -419,10 +419,10 @@ fn decode_utf8(bytes &Bytes, at Int) Utf8Rune {
 		}
 	}
 
-	if b0 >= 0xF0 and b0 <= 0xF4 and at + 3 < n {
-		b1 := bytes.get(at + 1).to_int()
-		b2 := bytes.get(at + 2).to_int()
-		b3 := bytes.get(at + 3).to_int()
+	if b0 >= 0xF0 and b0 <= 0xF4 and at + 3 < n.to_int_wrapping() {
+		b1 := bytes.get((at + 1).to_uint64_wrapping()).to_int()
+		b2 := bytes.get((at + 2).to_uint64_wrapping()).to_int()
+		b3 := bytes.get((at + 3).to_uint64_wrapping()).to_int()
 
 		if (
 			b1 >= 0x80 and b1 <= 0xBF and b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80
@@ -448,7 +448,7 @@ fn byte_index(line &String, column Int) Int {
 	var leading = true
 	var at = 0
 
-	while at < bytes.length() {
+	while at < bytes.length().to_int_wrapping() {
 		r := decode_utf8(bytes, at)
 		leading = leading and (r.scalar == 9 or r.scalar == 32)
 
@@ -459,7 +459,7 @@ fn byte_index(line &String, column Int) Int {
 		at += r.width
 	}
 
-	return bytes.length()
+	return bytes.length().to_int_wrapping()
 }
 
 fn cell_width(c Int) Int {
@@ -486,7 +486,7 @@ fn text_width(text &String) Int {
 	var width = 0
 	var at = 0
 
-	while at < bytes.length() {
+	while at < bytes.length().to_int_wrapping() {
 		r := decode_utf8(bytes, at)
 		width += cell_width(r.scalar)
 		at += r.width
@@ -500,7 +500,7 @@ fn control_picture(c Int) String {
 		"␀", "␁", "␂", "␃", "␄", "␅", "␆", "␇", "␈", "␉", "␊", "␋", "␌", "␍", "␎", "␏",
 		"␐", "␑", "␒", "␓", "␔", "␕", "␖", "␗", "␘", "␙", "␚", "␛", "␜", "␝", "␞", "␟"
 	]
-	if c >= 0 and c < pics.length() { return pics[c].clone() }
+	if c >= 0 and c < pics.length().to_int_wrapping() { return pics[c].clone() }
 
 	return "\u{FFFD}"
 }
@@ -510,7 +510,7 @@ fn expand_line(line &String) String {
 	var out = List[String]()
 	var at = 0
 
-	while at < bytes.length() {
+	while at < bytes.length().to_int_wrapping() {
 		r := decode_utf8(bytes, at)
 		c := r.scalar
 
@@ -523,7 +523,11 @@ fn expand_line(line &String) String {
 		} else if (c >= 0x80 and c <= 0x9F) or c == 0xFFFD {
 			out.append("\u{FFFD}")
 		} else {
-			out.append(line.slice(at, at + r.width))
+			out.append(
+				line.slice(
+					at.to_uint64_wrapping(), (at + r.width).to_uint64_wrapping()
+				)
+			)
 		}
 
 		at += r.width
@@ -548,7 +552,7 @@ fn slice_cells(text &String, first, limit Int) CellWindow {
 	var cells = 0
 	var at = 0
 
-	while at < bytes.length() and cells < first {
+	while at < bytes.length().to_int_wrapping() and cells < first {
 		r := decode_utf8(bytes, at)
 		cells += cell_width(r.scalar)
 		at += r.width
@@ -557,21 +561,30 @@ fn slice_cells(text &String, first, limit Int) CellWindow {
 	from := cells
 	var out = List[String]()
 
-	while at < bytes.length() {
+	while at < bytes.length().to_int_wrapping() {
 		r := decode_utf8(bytes, at)
 		w := cell_width(r.scalar)
 		if cells - from + w > limit { break }
 
-		out.append(text.slice(at, at + r.width))
+		out.append(
+			text.slice(
+				at.to_uint64_wrapping(), (at + r.width).to_uint64_wrapping()
+			)
+		)
 		cells += w
 		at += r.width
 	}
 
-	return CellWindow(text: out.join(""), from: from, reached_end: at >= bytes.length())
+	return CellWindow(
+		text: out.join(""), from: from,
+		reached_end: at >= bytes.length().to_int_wrapping()
+	)
 }
 
 export fn render_snippet(table &LineTable, start, end &LineCol, has_end Bool) String {
-	if start.line < 1 or start.line > table.starts.length() { return "" }
+	if start.line < 1 or start.line > table.starts.length().to_int_wrapping() {
+		return ""
+	}
 
 	line := table.line_text(start.line)
 	start_b := byte_index(line, start.column)
@@ -580,15 +593,17 @@ export fn render_snippet(table &LineTable, start, end &LineCol, has_end Bool) St
 	if has_end and end.line == start.line {
 		stop_b = byte_index(line, end.column)
 	} else if has_end and end.line > start.line {
-		stop_b = line.length()
+		stop_b = line.length().to_int_wrapping()
 	}
 
-	indent := text_width(line.slice(0, start_b))
+	indent := text_width(line.slice(0, start_b.to_uint64_wrapping()))
 	span_end := if stop_b > start_b { stop_b } else { start_b }
-	raw_marks := text_width(line.slice(start_b, span_end))
+	raw_marks := text_width(
+		line.slice(start_b.to_uint64_wrapping(), span_end.to_uint64_wrapping())
+	)
 	var marks = if raw_marks == 0 { 1 } else { raw_marks }
 	num_str := f"{start.line}"
-	pad := repeat_char(" ", num_str.length())
+	pad := repeat_char(" ", num_str.length().to_int_wrapping())
 	var body = ""
 	var caret_indent = indent
 

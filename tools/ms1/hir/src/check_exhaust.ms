@@ -53,7 +53,9 @@ fn arm_text(en &HirEnum, i Int) String {
 	if count == 0 { return f"'{en.case_names[i]} => ...'" }
 
 	first := en.case_flat_offsets[i].to_int()
-	fields := (first..first + count).map(k => en.flat_field_names[k].clone()).join(", ")
+	fields := (first..first + count.to_int_wrapping()).map(
+		k => (en.flat_field_names[k].clone())
+	).join(", ")
 	return f"'{en.case_names[i]}({fields}) => ...'"
 }
 
@@ -92,15 +94,17 @@ export fn check_match_exhaustiveness(
 			// A name that is no case binds the whole value: nothing is missing.
 			if at < 0 and ast.tag(pattern) == NK_IDENT { return }
 
-			if at >= 0 { seen[at] = true }
+			if at >= 0 { seen[at.to_uint64_wrapping()] = true }
 		}
 
-		missing := (0..seen.length()).filter(i => not seen[i]).map(
+		missing := (0..seen.length().to_int_wrapping()).filter(i => not seen[i]).map(
 			i => (en.case_names[i].clone())
 		)
 		if missing.is_empty() { return }
 
-		arms := (0..seen.length()).filter(i => not seen[i]).map(i => arm_text(en, i))
+		arms := (0..seen.length().to_int_wrapping()).filter(i => not seen[i]).map(
+			i => arm_text(en, i)
+		)
 		report_missing_arms(cx, span, missing, arms)
 		return
 	}

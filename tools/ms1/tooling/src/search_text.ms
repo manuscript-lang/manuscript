@@ -15,9 +15,9 @@ export fn is_subsequence(needle, haystack &String) Bool {
 	h := haystack.view_bytes()
 	var i = 0
 	for byte in h.values() {
-		if i < n.length() and n[i] == byte { i += 1 }
+		if i < n.length().to_int_wrapping() and n[i] == byte { i += 1 }
 	}
-	return i == n.length()
+	return i == n.length().to_int_wrapping()
 }
 
 // The edit distance of `a` and `b` (insert, delete, replace, swap of neighbors);
@@ -26,7 +26,7 @@ export fn edit_distance(a, b &String, limit Int) Int {
 	x := a.view_bytes()
 	y := b.view_bytes()
 	diff := if x.length() > y.length() { x.length() - y.length() } else { y.length() - x.length() }
-	if diff > limit { return limit + 1 }
+	if diff.to_int_wrapping() > limit { return limit + 1 }
 
 	cols := y.length() + 1
 	var d = (0..(x.length() + 1) * cols).map(cell => cell * 0)
@@ -41,7 +41,12 @@ export fn edit_distance(a, b &String, limit Int) Int {
 		for j in 1..cols {
 			cost := if x[i - 1] != y[j - 1] { 1 } else { 0 }
 			var best = min(d[(i - 1) * cols + j] + 1, d[i * cols + j - 1] + 1)
-			best = min(best, d[(i - 1) * cols + j - 1] + cost)
+			best = min(
+				best,
+				(
+					d[(i - 1) * cols + j - 1].to_int_wrapping() + cost
+				).to_uint64_wrapping(),
+			)
 			if i > 1 and j > 1 and x[i - 1] == y[j - 2] and x[i - 2] == y[j - 1] {
 				best = min(best, d[(i - 2) * cols + j - 2] + 1)
 			}
@@ -49,7 +54,7 @@ export fn edit_distance(a, b &String, limit Int) Int {
 		}
 	}
 
-	return d[x.length() * cols + y.length()]
+	return d[x.length() * cols + y.length()].to_int_wrapping()
 }
 
 // `text` lowercased without `_`, `.` and spaces.
@@ -58,7 +63,7 @@ fn fold(text &String) String {
 }
 
 fn prefix_bytes(text &String, n Int) String {
-	return text.view_bytes().view(0, n).decode_utf8() or ""
+	return text.view_bytes().view(0, n.to_uint64_wrapping()).decode_utf8() or ""
 }
 
 fn loose_rank(name, query &String) Int {
@@ -80,7 +85,9 @@ fn loose_rank(name, query &String) Int {
 		near := edit_distance(name, query, 2) <= 2
 		prefix_near := (
 			nb.length() > qb.length()
-			and edit_distance(prefix_bytes(name, qb.length()), query, 2) <= 2
+			and edit_distance(
+				prefix_bytes(name, qb.length().to_int_wrapping()), query, 2
+			) <= 2
 		)
 		if near or prefix_near { return 4 }
 	}

@@ -474,7 +474,9 @@ fn format_reply(id &String, doc &Doc) String {
 	}
 
 	starts := line_starts(doc.text)
-	end := position_at(doc.text, starts, doc.text.view_bytes().length())
+	end := position_at(
+		doc.text, starts, doc.text.view_bytes().length().to_int_wrapping()
+	)
 	return reply_result(
 		id, encode([TextEdit(Range(Position(0, 0), end), formatted.text.clone())])
 	)

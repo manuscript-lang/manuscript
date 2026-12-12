@@ -43,7 +43,7 @@ export fn module_scope(
 		scope.structs["Error"] = error_ty - TY_STRUCT_BASE
 	}
 
-	for j in 0..graph.modules.length() {
+	for j in 0..graph.modules.length().to_int_wrapping() {
 		if not graph.modules[j].is_stdlib { continue }
 
 		if graph.modules[j].path.ends_with("core/core.ms") {

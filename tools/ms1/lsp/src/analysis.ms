@@ -57,7 +57,7 @@ fn finding_end(source &String, offset Int) Int {
 	tokens := lex(0, source).tokens
 	bytes := source.view_bytes()
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		start := tokens.starts[i].to_int()
 		end := tokens.ends[i].to_int()
 		if offset < start or offset >= end { continue }
@@ -67,7 +67,10 @@ fn finding_end(source &String, offset Int) Int {
 		if not is_text or offset == start { return end }
 
 		var name = 0
-		while offset + name < end and is_identifier(bytes.get(offset + name)) {
+		while (
+			offset + name < end
+			and is_identifier(bytes.get((offset + name).to_uint64_wrapping()))
+		) {
 			name += 1
 		}
 		return if name == 0 { end } else { offset + name }
@@ -75,7 +78,12 @@ fn finding_end(source &String, offset Int) Int {
 
 	// The end of a line has no token of its own: the range covers its newline, as the C
 	// server's does.
-	if offset < bytes.length() and bytes.get(offset) == 10 { return offset + 1 }
+	if (
+		offset < bytes.length().to_int_wrapping()
+		and bytes.get(offset.to_uint64_wrapping()) == 10
+	) {
+		return offset + 1
+	}
 
 	return offset
 }
