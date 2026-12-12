@@ -343,6 +343,7 @@ MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirValue fn_array_fill(LowerFn *fn, const MsExpr *expr);
 /* `Simd[T, N]` (lower_simd.c): the lane-wise methods, list loads and stores, and `Simd[T, N](fill: x)`. */
 bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
+bool fn_simd_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
 MirValue fn_simd_load(LowerFn *fn, MirValue list, MirValue index, MirTy vec);
 void fn_simd_store(LowerFn *fn, MirValue list, MirValue index, MirValue vec);
 MirValue fn_simd_fill(LowerFn *fn, MirValue lane, MirTy vec);

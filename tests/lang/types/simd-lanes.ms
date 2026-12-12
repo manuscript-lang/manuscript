@@ -71,3 +71,19 @@ test "a vector copies and Bool masks reduce" {
 	expect_equal(flags.any(), true)?
 	expect_equal(flags.all(), true)?
 }
+
+test "operators work lane by lane" {
+	a := Simd[Int16, 8](fill: 3)
+	b := Simd[Int16, 8](fill: 4)
+	expect_equal(((a + b) * b - a).lane(1), 25)?
+	expect_equal((a < b).all(), true)?
+	expect_equal((a == b).any(), false)?
+	expect_equal((a != b).all(), true)?
+
+	wrapped := Simd[UInt8, 4](fill: 200) + Simd[UInt8, 4](fill: 100)
+	expect_equal(wrapped.lane(0), 44)?
+	expect_equal(
+		(wrapped & Simd[UInt8, 4](fill: 15) | Simd[UInt8, 4](fill: 64)).lane(3), 76
+	)?
+	expect_equal((Simd[Float, 4](fill: 1.5) / Simd[Float, 4](fill: 0.5)).lane(0), 3.0)?
+}

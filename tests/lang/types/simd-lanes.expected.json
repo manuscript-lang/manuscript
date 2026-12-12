@@ -38,19 +38,24 @@
           "index": 5,
           "name": "simd-lanes.ms::a vector copies and Bool masks reduce",
           "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "simd-lanes.ms::operators work lane by lane",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 6,
-        "selected": 6,
-        "passed": 6,
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "6 tests, 0 failed\n",
+      "stdout": "7 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

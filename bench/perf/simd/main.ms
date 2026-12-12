@@ -52,8 +52,8 @@ fn batch(query, cand &List[Int16], len UInt, var row &List[Int16]) Simd[Int16, 1
 			column Simd[Int16, 16] := cand.load(j * width)
 			up Simd[Int16, 16] := row.load((j + 1) * width)
 			left Simd[Int16, 16] := row.load(j * width)
-			sub := diag.add(zero.select(q.equal_lanes(column), one))
-			next := sub.min(up.add(one)).min(left.add(one))
+			sub := diag + zero.select(q == column, one)
+			next := sub.min(up + one).min(left + one)
 			diag = up
 			row.store((j + 1) * width, next)
 		}

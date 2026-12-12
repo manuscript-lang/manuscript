@@ -26,7 +26,7 @@ v Simd[Int16, 16] := scores.load(32)   // 16 elements from index 32
 scores.store(0, best)
 ```
 
-A `Simd` is plain data, like a number: it copies and passes by value. Methods, not operators, so a mask never hides behind `==`.
+A `Simd` is plain data, like a number: it copies and passes by value. `a + b` and `a < b` are the same operations as `a.add(b)` and `a.less_lanes(b)`; a comparison gives the mask, so `if a == b` is a type error and `(a == b).all()` says what it means.
 
 ## Detailed design
 
@@ -36,7 +36,8 @@ A `Simd` is plain data, like a number: it copies and passes by value. Methods, n
 - **MIR.** One type `MK_VEC` and eight ops: `VecSplat VecBin VecCmp VecSelect VecLoad VecStore VecLane VecReduce`. `lower/lower_simd.c` chooses the signed or unsigned min, max and compare, and emits the bounds checks, so the backends only translate.
 - **LLVM.** One vector leaf `<N x T>`. Vector loads and stores are `align 1` (a list element is only element-aligned). `Bool` lanes are `<N x i1>` in registers and `<N x i8>` in memory. `any` and `all` bitcast the mask to `iN` and compare.
 - **Cranelift.** The C API has no vector types, so a Debug module sets `scalar_vectors` and a vector is N scalar leaves (`vec_shape`); `emit_cl/cl_vec.c` applies each op per lane. Debug and Release print the same results (`tests/lang/types/simd-lanes.ms` runs in both).
-- **Not in this change.** Operators `+ - *`, shifts, horizontal sums, explicit method type arguments (`xs.load[16](i)` parses as indexing, so `N` comes from the type), a target-CPU option (layer 1, other thread), and FFI vector ABI.
+- **Operators.** `+ - * /`, `& | ^` and `== != < <= > >=` on two vectors of one type (`simd_operator`, `check/exprs_ops.c`); lowering reuses the method lowering (`fn_simd_operator`). Comparisons type as `Simd[Bool, N]`. Mixed shapes and `/` on integer lanes are diagnostics.
+- **Not in this change.** Shifts, horizontal sums, explicit method type arguments (`xs.load[16](i)` parses as indexing, so `N` comes from the type), a target-CPU option (layer 1, other thread), and FFI vector ABI.
 
 ## Fit with the language
 
@@ -52,11 +53,11 @@ A `Simd` is plain data, like a number: it copies and passes by value. Methods, n
 ## Alternatives considered
 
 - **Named types (`Int16x16`).** One type per width and lane count multiplies the stdlib; one generic type does not.
-- **Operators on vectors.** Allowed later in `check/exprs_ops.c`; methods first keep `==` unambiguous.
+- **`==` as whole-vector equality.** Would hide the mask; lane-wise `==` that gives a mask is loud when misused as a `Bool`.
 - **Fall back to scalar loops on LLVM too.** Loses the point: LLVM must see `<N x T>`.
 - **`extern fn` intrinsics.** Needs C-ABI vectors and does not work on Cranelift.
 
 ## Open questions
 
-- Operators, shifts and horizontal reductions (`vector.reduce.*`) are follow-ups.
+- Shifts and horizontal reductions (`vector.reduce.*`) are follow-ups.
 - AVX2/NEON-width code needs the target-CPU option from layer 1.

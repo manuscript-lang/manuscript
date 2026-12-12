@@ -25,7 +25,7 @@ fn main() Void {
 
 ## Operations
 
-Every operation works lane by lane. Integer lanes wrap at their width and never fault.
+Every operation works lane by lane, and `+ - * / & | ^` and the six comparisons work on two vectors of one type as operators, so `a + b` is `a.add(b)` and `a < b` is `a.less_lanes(b)`. Integer lanes wrap at their width and never fault.
 
 | Method | Result |
 | --- | --- |
@@ -38,7 +38,7 @@ Every operation works lane by lane. Integer lanes wrap at their width and never 
 | `any()`, `all()` | whether some or every mask lane is true |
 | `lane(i)` | one lane; `i` outside 0 to `N - 1` faults |
 
-A `Simd` has no `==` or `<`: they would have to answer for the whole vector. Use `equal_lanes` or `less_lanes` for a mask, then `all()` or `any()`.
+`a == b` and `a < b` give a `Simd[Bool, N]` mask, not a `Bool`, so `if a == b` is a type error; write `if (a == b).all()`. `/` is for float lanes, and the bit operators for integer and `Bool` lanes. A single value must be filled first: `a + Simd[Int16, 8](fill: 1)`. Shifts are not defined on vectors.
 
 ## Lists
 

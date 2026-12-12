@@ -38,6 +38,7 @@ make perf-check                             # the index is complete and every re
 | [`pure-utilities`](pure-utilities) | POSIX path and URL codecs against the recorded C and Rust controls, many runs, median | see the [protocol](pure-utilities/README.md) | [`pure-utilities/README.md`](pure-utilities/README.md) |
 | [`strappend`](strappend) | `StringBuilder.append` and `List.append` growth against Rust | `make perf GROUP=strappend` | [`strappend/README.md`](strappend/README.md) |
 | [`listloops`](listloops) | plain list loops must keep vectorizing, against C | `make perf GROUP=listloops` (also a release job) | [`listloops/README.md`](listloops/README.md) |
+| [`h2`](h2) | one keep-alive HTTP/2 connection: small POSTs, then one-megabyte responses, requests per second | `ms run bench/perf/h2/h2_requests.ms --build-type release` | [`h2/README.md`](h2/README.md) |
 | [`simd`](simd) | a 16-lane `Simd[Int16, 16]` Levenshtein kernel against its scalar twins in Manuscript and C | `ms run bench/perf/simd/main.ms --build-type release` | [`simd/README.md`](simd/README.md) |
 | [`platform-io`](tools/platform_io.ms) | file, spawn and pipe timings per platform against Rust | `make perf GROUP=platform-io`; the `Platform benchmarks` workflow runs it on all three platforms | the workflow artifact |
 | [`compile-time`](compile-time) | generated-project build time against Go and Rust | `make perf GROUP=compile-time` | [`compile-time/results.md`](compile-time/results.md) |

@@ -82,6 +82,21 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
   return false;
 }
 
+/* `a + b`, `a == b` and the other operators on vectors are the lane-wise methods of the same meaning. */
+bool fn_simd_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out) {
+  static const struct { MsBinaryOp op; const char *method; } METHODS[] = {
+      {MS_B_ADD, "add"}, {MS_B_SUB, "subtract"}, {MS_B_MUL, "multiply"}, {MS_B_DIV, "divide"},
+      {MS_B_BITAND, "bit_and"}, {MS_B_BITOR, "bit_or"}, {MS_B_BITXOR, "bit_xor"},
+      {MS_B_EQ, "equal_lanes"}, {MS_B_NE, "not_equal_lanes"}, {MS_B_LT, "less_lanes"},
+      {MS_B_LE, "less_equal_lanes"}, {MS_B_GT, "greater_lanes"}, {MS_B_GE, "greater_equal_lanes"},
+  };
+  const MirValue args[2] = {left, right};
+  for (size_t i = 0; i < MS_COUNT_OF(METHODS); i++) {
+    if (METHODS[i].op == op) return fn_simd_method(fn, ms_span_of_text(METHODS[i].method), args, 2, MIR_NONE, out);
+  }
+  return false;
+}
+
 /* The address of lane 0 of the vector `list[index ..< index + N]`, after both ends are checked against the list. */
 static MirValue fn_simd_list_address(LowerFn *fn, MirValue list, MirValue index, MirTy vec) {
   if (fn_val_ty(fn, index) == MIR_UINT64) index = mir_b_emit1(&fn->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
