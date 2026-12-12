@@ -130,10 +130,10 @@ export fn jr_write_int(slot Ptr[Void], sz UInt, v Int) Void {
 		var n = v.to_uint8_wrapping()
 		void memcpy(slot, const_pointer_to(n), 1)
 	} else if sz == 2 {
-		var n = (v & 65535).to_uint16() or 0
+		var n = (v & 65535).to_uint16_wrapping()
 		void memcpy(slot, const_pointer_to(n), 2)
 	} else if sz == 4 {
-		var n = (v & 4294967295).to_uint32() or 0
+		var n = (v & 4294967295).to_uint32_wrapping()
 		void memcpy(slot, const_pointer_to(n), 4)
 	} else {
 		jr_write_i64(slot, v)

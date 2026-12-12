@@ -4,7 +4,7 @@ import (
 	log, parse_int, sqrt from "@std/math/math.ms",
 
 	ascii_digit from "@std/internal/text/ascii.ms",
-	is_leap from "@std/internal/time/time.ms",
+	days_in_month from "@std/internal/time/time.ms",
 	Lexer, invalid_at from "@std/internal/toml/lex.ms",
 )
 
@@ -53,17 +53,6 @@ fn date_number(text &String, minimum, maximum Int) Bool {
 	if value := parse_int(text, 10) { return value >= minimum and value <= maximum }
 
 	return false
-}
-
-fn days_in_month(year, month Int) Int {
-	if month == 2 {
-		if is_leap(year) { return 29 }
-		return 28
-	}
-
-	if month == 4 or month == 6 or month == 9 or month == 11 { return 30 }
-
-	return 31
 }
 
 fn date_shape(text &String) Bool {

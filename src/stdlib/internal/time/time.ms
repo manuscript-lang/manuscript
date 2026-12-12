@@ -235,7 +235,7 @@ fn append_padded(var out &BytesBuilder, number Int, width UInt) Void {
 	// The remainder of a negative number is negative, so take its magnitude.
 	while n != 0 {
 		d := n % 10
-		rev.append((48 + (if d < 0 { -d } else { d })).to_uint8() or 0)
+		rev.append((48 + (if d < 0 { -d } else { d })).to_uint8_wrapping())
 		n /= 10
 	}
 

@@ -119,22 +119,22 @@ fn BitSet.values() List[UInt] {
 
 // Returns a new set of the members of either set.
 fn BitSet.union(other &BitSet) BitSet {
-	return combine(self, other, 0)
+	return combine(self, other, Merge.Union)
 }
 
 // Returns a new set of the members of both sets.
 fn BitSet.intersection(other &BitSet) BitSet {
-	return combine(self, other, 1)
+	return combine(self, other, Merge.Intersection)
 }
 
 // Returns a new set of the members of this set that are not in `other`.
 fn BitSet.difference(other &BitSet) BitSet {
-	return combine(self, other, 2)
+	return combine(self, other, Merge.Difference)
 }
 
 // Returns a new set of the members of exactly one of the sets.
 fn BitSet.symmetric_difference(other &BitSet) BitSet {
-	return combine(self, other, 3)
+	return combine(self, other, Merge.SymmetricDifference)
 }
 
 // Reports whether every member of this set is in `other`.
@@ -189,33 +189,41 @@ fn trim(var set &BitSet) Void {
 	}
 }
 
-// Merges words pairwise. `mode` 0 is union, 1 intersection, 2 difference and 3
-// symmetric difference.
-fn combine(first, second &BitSet, mode Int) BitSet {
-	// Words past the shorter operand are zero in an intersection; past the first set's
-	// end, zero in a difference.
-	var count = first.words.length().max(second.words.length())
-	if mode == 1 {
-		count = first.words.length().min(second.words.length())
-	}
-	if mode == 2 { count = first.words.length() }
+enum Merge {
+	Union
+	Intersection
+	Difference
+	SymmetricDifference
+}
 
+// Words past the shorter operand are zero in an intersection; past the first set's
+// end, zero in a difference.
+fn merged_length(first, second &BitSet, mode Merge) UInt {
+	return match mode {
+		Intersection => first.words.length().min(second.words.length())
+		Difference => first.words.length()
+		_ => first.words.length().max(second.words.length())
+	}
+}
+
+fn merge_word(mode Merge, left, right Int) Int {
+	return match mode {
+		Union => left | right
+		Intersection => left & right
+		Difference => left & (~right)
+		SymmetricDifference => left ^ right
+	}
+}
+
+// Merges words pairwise.
+fn combine(first, second &BitSet, mode Merge) BitSet {
+	count := merged_length(first, second, mode)
 	var out = List[Int](reserve: count)
 
 	for word in 0..count {
 		left := if word < first.words.length() { first.words[word] } else { 0 }
 		right := if word < second.words.length() { second.words[word] } else { 0 }
-		var merged = left | right
-		if mode == 1 {
-			merged = left & right
-		}
-		if mode == 2 {
-			merged = left & (~right)
-		}
-		if mode == 3 {
-			merged = left ^ right
-		}
-		out.append(merged)
+		out.append(merge_word(mode, left, right))
 	}
 
 	var result = BitSet(words: out)

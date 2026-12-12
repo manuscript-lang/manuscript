@@ -212,7 +212,7 @@ fn clean_header_value(value &Bytes) Bytes {
 	while i < n {
 		b := value.get(i).to_int()
 		c := if b == 13 or b == 10 { 32 } else { b }
-		out.append(c.to_uint8() or 0)
+		out.append(c.to_uint8_wrapping())
 		i += 1
 	}
 

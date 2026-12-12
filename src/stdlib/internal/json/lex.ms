@@ -151,7 +151,7 @@ fn apply_escape(raw &Bytes, var sc &Scanner, var out &BytesBuilder) Bool {
 	if b < 0 { return false }
 
 	sc.pos += 1
-	out.append(b.to_uint8() or 0)
+	out.append(b.to_uint8_wrapping())
 	return true
 }
 

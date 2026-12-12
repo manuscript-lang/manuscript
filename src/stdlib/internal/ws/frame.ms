@@ -66,7 +66,7 @@ export fn ws_format_close(code Int, reason &Bytes) Bytes {
 	if code == WS_CLOSE_NO_STATUS { return Bytes([]) }
 
 	var out = BytesBuilder()
-	out.append_uint16_be(code.to_uint16() or 0)
+	out.append_uint16_be(code.to_uint16_wrapping())
 	out.append_bytes(reason)
 	return out.build()
 }
@@ -97,12 +97,12 @@ fn append_length(var out &BytesBuilder, mask_bit Int, plen UInt) Void {
 	plen_int := plen.to_int() or 0
 
 	if plen < 126 {
-		out.append((mask_bit + plen_int).to_uint8() or 0)
+		out.append((mask_bit + plen_int).to_uint8_wrapping())
 	} else if plen <= 65535 {
-		out.append((mask_bit + 126).to_uint8() or 0)
-		out.append_uint16_be(plen_int.to_uint16() or 0)
+		out.append((mask_bit + 126).to_uint8_wrapping())
+		out.append_uint16_be(plen_int.to_uint16_wrapping())
 	} else {
-		out.append((mask_bit + 127).to_uint8() or 0)
+		out.append((mask_bit + 127).to_uint8_wrapping())
 		out.append_int64_be(plen_int)
 	}
 }
@@ -111,7 +111,7 @@ fn append_length(var out &BytesBuilder, mask_bit Int, plen UInt) Void {
 fn append_frame(
 	var out &BytesBuilder, opcode Int, rsv1 Bool, hold payload &Bytes, key &MaskKey?
 ) Void {
-	out.append((opcode % 16 + 128 + (if rsv1 { 64 } else { 0 })).to_uint8() or 0)
+	out.append((opcode % 16 + 128 + (if rsv1 { 64 } else { 0 })).to_uint8_wrapping())
 	append_length(out, if key == null { 0 } else { 128 }, payload.length())
 
 	if key == null {
@@ -125,7 +125,7 @@ fn append_frame(
 
 	while i < payload.length() {
 		kb := key.raw.get(i % 4).to_int()
-		out.append((payload.get(i).to_int() ^ kb).to_uint8() or 0)
+		out.append((payload.get(i).to_int() ^ kb).to_uint8_wrapping())
 		i += 1
 	}
 }

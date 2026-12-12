@@ -64,7 +64,7 @@ export fn uuid_v7() String! {
 	for place in 0..6 {
 		raw.append(((time >>> (8 * (5 - place))) & 255).to_uint8_wrapping())
 	}
-	raw.append((sequence >>> 8).to_uint8() or 0)
+	raw.append((sequence >>> 8).to_uint8_wrapping())
 	raw.append(sequence.to_uint8_wrapping())
 
 	var place UInt = 2

@@ -26,7 +26,7 @@ export fn starts_with_ci(s, prefix &Bytes) Bool {
 
 fn is_authority_byte(b Int) Bool {
 	if ascii_alnum(b) { return true }
-	return AUTHORITY_PUNCT.view_bytes().index_of_byte(b.to_uint8() or 0) != null
+	return AUTHORITY_PUNCT.view_bytes().index_of_byte(b.to_uint8_wrapping()) != null
 }
 
 fn valid_authority(value &Bytes) Bool {

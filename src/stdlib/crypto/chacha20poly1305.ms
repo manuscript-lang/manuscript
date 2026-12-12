@@ -358,7 +358,7 @@ fn xor_words(var out &BytesBuilder, data &Bytes, words &List[Int], position UInt
 
 		for offset in 0..(if room < 4 { room } else { 4 }) {
 			pad := (word >>> (8 * signed(offset))) & 255
-			out.append((data.get(at).to_int() ^ pad).to_uint8() or 0)
+			out.append((data.get(at).to_int() ^ pad).to_uint8_wrapping())
 			at += 1
 		}
 	}

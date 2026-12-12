@@ -104,7 +104,7 @@ fn lower_bytes(data &Bytes) Bytes {
 		}
 
 		if c < 128 {
-			out.append(ascii_lower(c).to_uint8() or 0)
+			out.append(ascii_lower(c).to_uint8_wrapping())
 		} else if scalar != null {
 			out.append_bytes(scalar.lower().chars()[0].to_bytes())
 		} else {

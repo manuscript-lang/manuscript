@@ -38,20 +38,15 @@ fn move SlotOwner.close() Void! {
 
 // The values a matched pattern captured, by name.
 export type RouteParams {
-	// Names in pattern order.
-	names List[String]
-	// The captured text for each name; a wildcard holds the remaining segments joined
-	// by `/`.
-	values List[String]
+	// The captured text by name, in pattern order; a wildcard holds the remaining
+	// segments joined by `/`.
+	values Map[String, String]
 }
 
 // Returns the text captured for `name` as a view, or null when the pattern has no such
 // parameter.
 fn hold RouteParams.get(name &String) &String? {
-	index := self.names.index_of(name)
-	if index != null { return self.values[index] }
-
-	return null
+	return self.values.get(name)
 }
 
 // Returns the text captured for `name`, or `fallback` when the pattern has no such
@@ -413,13 +408,13 @@ type Lookup {
 // The lookup for a path that is not absolute (such as `*` or an empty path): no route
 // matches it.
 fn unrouted() Lookup {
-	return Lookup(params: RouteParams(names: [], values: []), allow: [], found: null)
+	return Lookup(params: RouteParams(values: {}), allow: [], found: null)
 }
 
 fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 	var found UInt? = null
 	var fallback = false
-	var params = RouteParams(names: [], values: [])
+	var params = RouteParams(values: {})
 	var allow List[String] = []
 	var index UInt = 0
 
@@ -436,7 +431,7 @@ fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 			) {
 				found = index
 				fallback = route.method != method
-				params = RouteParams(names: names_of(route.segments), values: captured)
+				params = RouteParams(values: captured)
 			}
 		}
 
@@ -451,26 +446,24 @@ fn serves(registered, requested &String) Bool {
 	return registered == requested or (registered == "GET" and requested == "HEAD")
 }
 
-fn names_of(segments &List[Segment]) List[String] {
-	return segments.flat_map(segment => name_list(segment))
-}
-
-fn name_list(segment &Segment) List[String] {
-	name := segment_name(segment)
-	if name != null { return [name] }
-
-	return []
+// The name a `Rest` segment captures under; null for any other segment.
+fn rest_name(segment &Segment) String? {
+	return match segment {
+		Rest(name) => name.clone()
+		_ => null
+	}
 }
 
 // The captured values when `parts` match `segments`.
-fn capture(segments &List[Segment], parts &List[String]) List[String]? {
-	var values List[String] = []
+fn capture(segments &List[Segment], parts &List[String]) Map[String, String]? {
+	var values Map[String, String] = {}
 
 	for index in 0..segments.length() {
 		segment := segments[index]
+		rest := rest_name(segment)
 
-		if take_rest(segment) {
-			values.append(parts.drop(index).join("/"))
+		if rest != null {
+			values[rest] = parts.drop(index).join("/")
 			return values
 		}
 
@@ -483,21 +476,14 @@ fn capture(segments &List[Segment], parts &List[String]) List[String]? {
 	return values
 }
 
-fn take_rest(segment &Segment) Bool {
-	return match segment {
-		Rest(_) => true
-		_ => false
-	}
-}
-
 // Whether `segment` matches `part`; a parameter adds the text to `values`.
-fn accepts(segment &Segment, part &String, var values &List[String]) Bool {
+fn accepts(segment &Segment, part &String, var values &Map[String, String]) Bool {
 	match segment {
 		Literal(text) => return text == part
-		Param(_) => {
+		Param(name) => {
 			if part.is_empty() { return false }
 
-			values.append(part.clone())
+			values[name.clone()] = part.clone()
 			return true
 		}
 		Rest(_) => return true

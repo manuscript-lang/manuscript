@@ -108,7 +108,7 @@ fn msstd_big_is_pow2(hold a &BigInt) UInt8 {
 	if b < 2 { return 0 }
 
 	t := bn_dup_ptr(p)
-	msstd_bn_must(BN_clear_bit(t, (b - 1).to_int32() or 0))
+	msstd_bn_must(BN_clear_bit(t, (b - 1).to_int32_wrapping()))
 
 	yes := BN_is_zero(t.as_const()).to_int() != 0
 	BN_free(t)
@@ -120,7 +120,7 @@ fn msstd_big_lshift(a &BigInt, count Int) BigInt {
 	if p == null { return msstd_big_wrap(null) }
 
 	r := bn_new()
-	msstd_bn_must(BN_lshift(r, p, count.to_int32() or 0))
+	msstd_bn_must(BN_lshift(r, p, count.to_int32_wrapping()))
 	return msstd_big_wrap(r)
 }
 
@@ -129,7 +129,7 @@ fn msstd_big_rshift_mag(a &BigInt, count Int) BigInt {
 	if p == null or count >= BN_num_bits(p).to_int() { return msstd_big_wrap(null) }
 
 	r := bn_new()
-	msstd_bn_must(BN_rshift(r, p, count.to_int32() or 0))
+	msstd_bn_must(BN_rshift(r, p, count.to_int32_wrapping()))
 	BN_set_negative(r, 0)
 	return msstd_big_wrap(r)
 }
@@ -140,7 +140,7 @@ export fn msstd_big_to_le(hold a &BigInt, var dst &List[UInt8], len UInt) Int {
 	p := msstd_big_bn(a)
 
 	if p != null {
-		res := BN_bn2lebinpad(p, list_ptr(dst), (len.to_int() or 0).to_int32() or 0).to_int()
+		res := BN_bn2lebinpad(p, list_ptr(dst), (len.to_int() or 0).to_int32_wrapping()).to_int()
 		bn_ok(res >= 0)
 		return (BN_num_bits(p).to_int() + 7) / 8
 	}
@@ -152,7 +152,7 @@ export fn msstd_big_to_le(hold a &BigInt, var dst &List[UInt8], len UInt) Int {
 export fn msstd_big_from_le(neg UInt8, src &Bytes, len UInt) BigInt {
 	if len == 0 { return msstd_big_wrap(null) }
 
-	bn := BN_lebin2bn(bytes_ptr(src), (len.to_int() or 0).to_int32() or 0, null)
+	bn := BN_lebin2bn(bytes_ptr(src), (len.to_int() or 0).to_int32_wrapping(), null)
 	bn_ok(bn != null)
 	if bn == null { return msstd_big_wrap(null) }
 
@@ -457,7 +457,7 @@ export fn msstd_bigint_to_float(hold a &BigInt) Float {
 		word = word | w1
 	}
 
-	mag := ldexp(word.to_float(), shift.to_int32() or 0)
+	mag := ldexp(word.to_float(), shift.to_int32_wrapping())
 	return if s < 0 { -mag } else { mag }
 }
 
@@ -595,7 +595,7 @@ fn bitwise_op(hold a, b &BigInt, op Int) BigInt {
 		va := la[i].to_int()
 		vb := lb[i].to_int()
 		res := if op == 0 { va & vb } else if op == 1 { va | vb } else { va ^ vb }
-		out[i] = res.to_uint8() or 0
+		out[i] = res.to_uint8_wrapping()
 	}
 
 	neg := (out[len - 1].to_int() & 128) != 0

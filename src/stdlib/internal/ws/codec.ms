@@ -259,7 +259,7 @@ fn var WsDecoder.append_masked(take UInt, to_control Bool) Void {
 	var phase = self.mask_pos % 4
 
 	for i in 0..take {
-		x := (self.byte_at(i) ^ self.key_at(phase)).to_uint8() or 0
+		x := (self.byte_at(i) ^ self.key_at(phase)).to_uint8_wrapping()
 		self.append_to(to_control, x)
 		phase = (phase + 1) % 4
 	}

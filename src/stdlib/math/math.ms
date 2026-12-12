@@ -205,7 +205,7 @@ export fn ldexp(fraction Float, exponent Int) Float {
 
 	if clamped > 4096 { clamped = 4096 } else if clamped < -4096 { clamped = -4096 }
 
-	return libm_ldexp(fraction, clamped.to_int32() or 0)
+	return libm_ldexp(fraction, clamped.to_int32_wrapping())
 }
 
 // Splits `value` into an integer truncated toward zero and its fractional remainder,

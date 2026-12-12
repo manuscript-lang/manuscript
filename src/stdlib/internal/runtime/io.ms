@@ -10,8 +10,7 @@ import (
 	ms_terminal_read_bytes from "@std/internal/abi/runtime.ms",
 	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
 	msstd_process_environment_is_set from "@std/internal/process/env.ms",
-	msstd_system_os from "@std/internal/process/system.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
+	msstd_system_is_windows from "@std/internal/process/system.ms",
 )
 
 // The runtime handle behind a `RawTerminal`.
@@ -29,13 +28,9 @@ export type NativeTerminalSize {
 }
 
 export fn msstd_io_redirect_null(which Int) Void! {
-	if which < 0 or which >= 3 {
-		return error(invalid_input())
-	}
-
 	ms_stdout_flush()
 
-	code := ms_sys_fs_redirect_null(which.to_int32() or 0)
+	code := ms_sys_fs_redirect_null(which.to_int32_wrapping())
 	if code != 0 {
 		ms_host_fail(code.to_int(), "redirect", "standard stream")?
 	}
@@ -47,22 +42,20 @@ fn env_text(name &String, win Bool) String? {
 	env := msstd_process_environment_map()
 	if env.is_error() { return null }
 
-	var found String? = null
-
 	for entry in env.get() {
 		key := if win { entry.key.upper() } else { entry.key.clone() }
-		if key == name { found = entry.value.clone() }
+		if key == name { return entry.value.clone() }
 	}
 
-	return found
+	return null
 }
 
 // The number of colors a terminal named `term` shows, given `COLORTERM`
 // (`has_colorterm` says whether it was set at all).
-fn color_depth(win Bool, term, colorterm &String, has_colorterm Bool) Int {
+fn color_depth(win Bool, term &String, colorterm &String?) Int {
 	if term == "dumb" { return 0 }
 	if win {
-		return if not has_colorterm and term.contains(
+		return if colorterm == null and term.contains(
 			"256color"
 		) { 256 } else { 16777216 }
 	}
@@ -80,12 +73,9 @@ export fn msstd_terminal_capabilities() NativeTerminalCapabilities {
 	var colors = 0
 
 	if out_tty and not msstd_process_environment_is_set("NO_COLOR") {
-		win := msstd_system_os() == 2
+		win := msstd_system_is_windows()
 		colorterm := env_text("COLORTERM", win)
-		has_colorterm := colorterm != null
-		colors = color_depth(
-			win, env_text("TERM", win) or "", colorterm or "", has_colorterm
-		)
+		colors = color_depth(win, env_text("TERM", win) or "", colorterm)
 	}
 
 	return NativeTerminalCapabilities(

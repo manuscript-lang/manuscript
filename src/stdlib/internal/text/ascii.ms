@@ -51,12 +51,12 @@ export fn hex_value(c Int) Int {
 
 // The lowercase hex digit for `v` in 0..16.
 export fn hex_lower_char(v Int) UInt8 {
-	return (if v < 10 { 48 + v } else { 87 + v }).to_uint8() or 0
+	return (if v < 10 { 48 + v } else { 87 + v }).to_uint8_wrapping()
 }
 
 // The uppercase hex digit for `v` in 0..16.
 export fn hex_upper_char(v Int) UInt8 {
-	return (if v < 10 { 48 + v } else { 55 + v }).to_uint8() or 0
+	return (if v < 10 { 48 + v } else { 55 + v }).to_uint8_wrapping()
 }
 
 // `c` with `A`-`Z` lowered.
