@@ -25,8 +25,8 @@ export fn too_big(message &String) Error {
 
 // Clamps `value` to 0 through 255 as a byte.
 export fn byte(value Int) UInt8 {
-	if value <= 0 { return 0.to_uint8() or 0 }
-	if value >= 255 { return 255.to_uint8() or 0 }
+	if value <= 0 { return 0 }
+	if value >= 255 { return 255 }
 
 	return value.to_uint8() or 0
 }
@@ -51,7 +51,7 @@ export fn pixel_count(width, height UInt, max_pixels UInt?) UInt! {
 
 // Clamps an unsigned value to a byte, 255 at most.
 export fn byte_up(value UInt) UInt8 {
-	if value >= 255 { return 255.to_uint8() or 0 }
+	if value >= 255 { return 255 }
 	return value.to_uint8() or 0
 }
 

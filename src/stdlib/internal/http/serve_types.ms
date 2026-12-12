@@ -17,7 +17,7 @@ import (
 	ms_token_post,
 	msrt_serve_slot_swap from "@std/internal/abi/net.ms",
 	H2Session from "@std/internal/abi/types.ms",
-	count_of, to_csize from "@std/internal/c/int.ms",
+	count_of from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
@@ -289,7 +289,7 @@ export fn write_out(rc Ptr[ServeConn]?, hold out &BytesBuilder, deadline Int) In
 export fn new_serve_ex(
 	rt_conn Ptr[ServeConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
 ) Ptr[ServeEx]? {
-	raw := ms_alloc_zeroed(to_csize(c_size[ServeEx]()))
+	raw := ms_alloc_zeroed(c_size[ServeEx]())
 	slots_opt := ms_serve_slots_new()
 
 	if slots_opt == null {
