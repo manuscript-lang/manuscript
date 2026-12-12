@@ -148,7 +148,7 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
                                         .source_path = ms_pipeline_source_path(&checked->graph, ms_pipeline_graph_entry_index(&checked->graph)),
                                         .build_type = invocation->build_type, .output = executable,
                                         .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                        .static_libc = invocation->static_libc, .temporary = true};
+                                        .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true};
   int status = 0;
   if (ms_pipeline_try_link_cached(&cache_req, &error)) {
     status = execute(&context, executable, folder);
@@ -162,7 +162,7 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
                                    .graph = &checked->graph,
                                    .build_type = invocation->build_type, .output = executable,
                                    .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                   .static_libc = invocation->static_libc, .temporary = true,
+                                   .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true,
                                    .mod_keep_keys = ms_strbuild_span(&checked->mod_keep_keys),
                                    .mod_any_stored = checked->mod_any_stored};
     status = ms_pipeline_link(&request, &error) ? execute(&context, executable, folder)

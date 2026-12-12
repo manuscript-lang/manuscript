@@ -1,0 +1,4 @@
+run
+main.ms
+--build-type
+ReleaseFast

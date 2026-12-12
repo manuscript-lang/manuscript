@@ -9,6 +9,7 @@ Options:
   --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive)
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
+  --cpu <name>          Optimized builds: compile for this CPU (native, haswell, ...); the program may not run on older CPUs
   Default build type: Debug (light LLVM optimization, builds faster); use --build-type Release for full optimization
   -h, --help  Show this help without executing the command
 

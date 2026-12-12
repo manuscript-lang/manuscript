@@ -485,6 +485,31 @@ static void expand_func(Expander *e) {
   e->func->blocks = e->out;
 }
 
+/* ReleaseFast: a checked add, subtract or multiply becomes the plain 64-bit op. A sized result then wraps at its own
+ * width (the low bits are right in two's complement): a mask for an unsigned type, a shift pair for a signed one.
+ * LLVM and Cranelift read both as a truncation, so a sized loop is one vector op per lane with no early exit. */
+static void wrap_sized_result(MirModule *module, MirFunc *func, MirBlockData *block, uint32_t at, int64_t lo, int64_t hi) {
+  MirInst *inst = &block->insts.ptr[at];
+  const MirValue res = inst->res;
+  const MirTy ty = func->values.ptr[res];
+  const MirLoc loc = inst->loc;
+  const MirValue wide = mir_new_value(func, ty), operand = mir_new_value(func, ty);
+  inst->res = wide;
+  MirInst steps[3];
+  uint32_t n = 0;
+  if (lo == 0) {
+    steps[n++] = mir_inst(MOP_Const, mir_imm_int(hi), operand, loc, mir_args_copy(module, NULL, 0), 0);
+    steps[n++] = mir_inst(MOP_And, mir_imm_none(), res, loc, mir_args_copy(module, (MirValue[2]){wide, operand}, 2), 2);
+  } else {
+    const int64_t bits = hi == INT8_MAX ? 8 : hi == INT16_MAX ? 16 : 32;
+    const MirValue up = mir_new_value(func, ty);
+    steps[n++] = mir_inst(MOP_Const, mir_imm_int(64 - bits), operand, loc, mir_args_copy(module, NULL, 0), 0);
+    steps[n++] = mir_inst(MOP_Shift, mir_imm_kind(MSH_SHL), up, loc, mir_args_copy(module, (MirValue[2]){wide, operand}, 2), 2);
+    steps[n++] = mir_inst(MOP_Shift, mir_imm_kind(MSH_SSHR), res, loc, mir_args_copy(module, (MirValue[2]){up, operand}, 2), 2);
+  }
+  for (uint32_t k = 0; k < n; k++) mir_block_insert(block, at + 1 + k, &steps[k]);
+}
+
 bool mir_expand(MirModule *module, bool checks) {
   bool changed = false;
   if (!checks) {
@@ -495,15 +520,16 @@ bool mir_expand(MirModule *module, bool checks) {
     for (size_t fi = 0; fi < module->funcs.len; fi++) {
       MirFunc *func = &module->funcs.ptr[fi];
       for (size_t bi = 0; bi < func->blocks.len; bi++) {
-        MirInstList *insts = &func->blocks.ptr[bi].insts;
-        for (size_t ii = 0; ii < insts->len; ii++) {
-          MirInst *inst = &insts->ptr[ii];
-          int64_t lo = 0, hi = 0;
+        MirBlockData *block = &func->blocks.ptr[bi];
+        for (size_t ii = 0; ii < block->insts.len; ii++) {
           for (size_t k = 0; k < MS_COUNT_OF(chk_to_wrap); k++) {
-            if (mir_key(inst) == chk_to_wrap[k][0] && !mir_sized_result_range(module, func, inst, &lo, &hi)) {
-              mir_set_op(inst, chk_to_wrap[k][1], inst->imm);
-              break;
-            }
+            MirInst *inst = &block->insts.ptr[ii];
+            if (mir_key(inst) != chk_to_wrap[k][0]) continue;
+            int64_t lo = 0, hi = 0;
+            const bool sized = mir_sized_result_range(module, func, inst, &lo, &hi);
+            mir_set_op(inst, chk_to_wrap[k][1], inst->imm);
+            if (sized) wrap_sized_result(module, func, block, (uint32_t)ii, lo, hi);
+            break;
           }
         }
       }
