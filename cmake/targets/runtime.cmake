@@ -22,7 +22,7 @@ ms_library(ms_core runtime/core
   SOURCES
     alloc.c context.c queue.c frames.c isolate.c unwind.c fault.c
     park.c task.c promise.c promise_end.c
-    promise_wait.c group.c pipe.c
+    promise_wait.c group.c pipe.c shared.c
   LINK ms_sys ms_io ms_base uv)
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
 # inline. The other core files stay separate, so a file-local name there never meets one here.
@@ -133,6 +133,8 @@ ms_executable(core_alloc_unit runtime/core SOURCES alloc_unit.c LINK ms_core)
 add_test(NAME core_alloc COMMAND core_alloc_unit)
 ms_executable(core_unit runtime/core SOURCES core_unit.c LINK ms_core)
 add_test(NAME core_unit COMMAND core_unit)
+ms_executable(shared_unit runtime/core SOURCES shared_unit.c LINK ms_core)
+add_test(NAME shared_unit COMMAND shared_unit)
 
 # ld64 resolves archive members in any order, and CMake has no RESCAN link group for it.
 if(APPLE)

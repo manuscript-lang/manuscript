@@ -18,6 +18,7 @@ typedef enum MsMailKind {
   MS_MAIL_STOP, /* a = signal */
   MS_MAIL_IDLE, /* idle connections (src/runtime/net): a = op, p = row */
   MS_MAIL_WAKE_FD, /* a = task handle, b = fd */
+  MS_MAIL_SHARED, /* p = a shared block whose owner must merge its count (shared.c) */
   MS_MAIL_KIND_COUNT,
 } MsMailKind;
 
@@ -43,6 +44,9 @@ const MsMailKindOps *ms_isolate_mail_kind(uint32_t kind);
 uint32_t ms_isolate_register(MsWakeFn wake, void *argument);
 void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail));
 uint32_t ms_isolate_self(void);
+/* This thread's hold on its isolate slot: unique across every registration (slot in the low 6 bits), 0 when it holds
+ * none. It turns 0 before the slot stops taking mail, so work keyed to it never outlives the registration. */
+uint64_t ms_isolate_token(void);
 bool ms_isolate_live(uint32_t index);
 uint32_t ms_isolate_bound(void);
 uint32_t ms_isolate_count(void);

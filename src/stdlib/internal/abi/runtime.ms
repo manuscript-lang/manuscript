@@ -556,3 +556,16 @@ export extern fn msrt_bytesbuilder_append_bytes(
 
 // The appended bytes of `builder`, which is left empty.
 export extern fn msrt_bytesbuilder_build(var builder &BytesBuilder) Bytes
+
+// The counted block behind `Shared[T]` (src/runtime/core/shared.c). `msrt_shared_new`
+// moves `value` into a new block with one reference and returns the address of the
+// value inside it.
+export extern fn msrt_shared_new[T](move value T) Ptr[UInt8]
+
+export extern fn msrt_shared_retain(value Ptr[UInt8]) Void
+
+// Drops one reference; the last one drops the value and frees the block.
+export extern fn msrt_shared_release(value Ptr[UInt8]) Void
+
+// 1 when the caller holds the only reference.
+export extern fn msrt_shared_unique(value Ptr[UInt8]) UInt8
