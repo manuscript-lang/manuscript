@@ -82,6 +82,10 @@ add_test(NAME std_full COMMAND ms check --only types ${CMAKE_BINARY_DIR}/src/cli
 file(GLOB_RECURSE MS_STD_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stdlib/*.ms)
 add_test(NAME std_checkout COMMAND ms check --only types ${MS_STD_FILES})
 
+# The library's own tests (`*_test.ms`) may import `@std/internal/`, which programs cannot: they need runtime hooks no public API offers.
+file(GLOB_RECURSE MS_STD_TESTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stdlib/*_test.ms)
+add_test(NAME std_selftest COMMAND ms test ${MS_STD_TESTS})
+
 # `ms add`, `ms install` and `ms remove` against a local git repository.
 add_test(NAME package_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/package
   -P ${CMAKE_SOURCE_DIR}/cmake/PackageRun.cmake)
