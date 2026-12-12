@@ -48,9 +48,9 @@ fn late(log &String) Int {
 }
 
 fn hand_on(log &String) Door? {
-	match open(3, log.clone()) {
-		d => return d
-		null => return null
+	return match open(3, log.clone()) {
+		d => d
+		null => null
 	}
 }
 

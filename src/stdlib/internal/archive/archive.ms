@@ -3,7 +3,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
-	ArchiveEntry from "@std/io/archive.ms",
+	ArchiveEntry, ArchiveFormat from "@std/io/archive.ms",
 
 	TAR_TYPE_DIR,
 	TAR_TYPE_REG,
@@ -26,9 +26,6 @@ import (
 	limit_exceeded,
 	unsupported from "@std/internal/runtime/errors.ms",
 )
-
-ARCHIVE_TAR := 0
-ARCHIVE_ZIP := 1
 
 fn has_bad_path_bytes(raw &Bytes) Bool {
 	for i in 0..raw.length() {
@@ -154,10 +151,6 @@ fn member_name(entry &ArchiveEntry) Bytes {
 	return arch.build()
 }
 
-fn known_format(format Int) Bool {
-	return format == ARCHIVE_TAR or format == ARCHIVE_ZIP
-}
-
 // Checks every entry's path and rejects duplicates and files used as directories.
 fn pack_check(entries &List[ArchiveEntry]) Void! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
@@ -208,14 +201,13 @@ fn pack_tar(var out &BytesBuilder, entries &List[ArchiveEntry], max_bytes UInt?)
 }
 
 export fn archive_pack(
-	entries &List[ArchiveEntry], format Int, max_bytes UInt?
+	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt?
 ) Bytes! {
 	pack_check(entries)?
-	if not known_format(format) { return error(unsupported()) }
 
 	var out = BytesBuilder()
 
-	if format == ARCHIVE_ZIP {
+	if format == ArchiveFormat.Zip {
 		pack_zip(out, entries)?
 	} else {
 		pack_tar(out, entries, max_bytes)?
@@ -377,18 +369,21 @@ fn move Unpacked.finish() List[ArchiveEntry]! {
 }
 
 export fn archive_unpack(
-	data &Bytes, format Int, max_entries, max_entry_bytes, max_total_bytes UInt?
+	data &Bytes, format ArchiveFormat, max_entries, max_entry_bytes,
+	max_total_bytes UInt?
 ) List[ArchiveEntry]! {
 	limits := ArchiveLimits(
 		max_entries: max_entries, max_entry: max_entry_bytes, remaining: max_total_bytes
 	)
-	if not known_format(format) { return error(unsupported()) }
-
 	var state = Unpacked(
 		names: ArchiveNames(kinds: Map[String, Bool]()), entries: [], limits: limits
 	)
 
-	if format == ARCHIVE_TAR { state.read_tar(data)? } else { state.read_zip(data)? }
+	if format == ArchiveFormat.Tar {
+		state.read_tar(data)?
+	} else {
+		state.read_zip(data)?
+	}
 
 	return state.finish()
 }

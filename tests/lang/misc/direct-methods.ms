@@ -24,9 +24,9 @@ fn Counter.bump(by Int) Int => self.n + by
 fn Counter.scale(factor Int, offset Int?) Int => (self.n * factor + (offset or 0))
 
 fn Shape.bump(by Int) Int {
-	match self {
-		Circle(r) => return r + by
-		Square(side) => return side * by
+	return match self {
+		Circle(r) => r + by
+		Square(side) => side * by
 	}
 }
 

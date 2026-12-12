@@ -369,15 +369,15 @@ fn after_word(body &String) String {
 }
 
 fn trailing_filter(expr &Expr) String {
-	match expr {
-		Call(name, _) => return name.clone()
-		_ => return ""
+	return match expr {
+		Call(name, _) => name.clone()
+		_ => ""
 	}
 }
 
 fn strip_filter(expr Expr) Expr {
-	match expr {
-		Call(_, args) => return args[0].clone()
-		_ => return expr
+	return match expr {
+		Call(_, args) => args[0].clone()
+		_ => expr
 	}
 }

@@ -132,36 +132,36 @@ fn is_scope_stop(atom Int) Bool {
 
 // MathML default-scope boundaries.
 export fn is_math_stop(atom Int) Bool {
-	match atom {
-		15 => return true
-		165 => return true
-		168 => return true
-		169 => return true
-		170 => return true
-		171 => return true
-		_ => return false
+	return match atom {
+		15 => true
+		165 => true
+		168 => true
+		169 => true
+		170 => true
+		171 => true
+		_ => false
 	}
 }
 
 // SVG default-scope boundaries.
 export fn is_svg_stop(atom Int) Bool {
-	match atom {
-		66 => return true
-		89 => return true
-		351 => return true
-		_ => return false
+	return match atom {
+		66 => true
+		89 => true
+		351 => true
+		_ => false
 	}
 }
 
 // Table, section and row elements.
 export fn is_table_context(atom Int) Bool {
-	match atom {
-		341 => return true
-		343 => return true
-		347 => return true
-		349 => return true
-		352 => return true
-		_ => return false
+	return match atom {
+		341 => true
+		343 => true
+		347 => true
+		349 => true
+		352 => true
+		_ => false
 	}
 }
 
@@ -172,13 +172,13 @@ export fn is_breakout_atom(atom Int) Bool {
 
 // MathML text integration points.
 export fn is_math_text_atom(atom Int) Bool {
-	match atom {
-		165 => return true
-		169 => return true
-		168 => return true
-		170 => return true
-		171 => return true
-		_ => return false
+	return match atom {
+		165 => true
+		169 => true
+		168 => true
+		170 => true
+		171 => true
+		_ => false
 	}
 }
 

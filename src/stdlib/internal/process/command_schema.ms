@@ -13,11 +13,11 @@ export fn persistent_flags(flags &List[Flag]) List[Flag] {
 export fn expected_text(kind FlagKind, choices &List[String]) String {
 	if not choices.is_empty() { return "one of " + choices.join(", ") }
 
-	match kind {
-		Bool => return "true or false"
-		Int => return "an integer"
-		Float => return "a number"
-		_ => return "text"
+	return match kind {
+		Bool => "true or false"
+		Int => "an integer"
+		Float => "a number"
+		_ => "text"
 	}
 }
 
@@ -25,26 +25,10 @@ export fn expected_text(kind FlagKind, choices &List[String]) String {
 export fn value_hint(flag &Flag) String {
 	if not flag.choices.is_empty() { return flag.choices.join("|") }
 
-	match flag.kind {
-		Int => return "int"
-		Float => return "float"
-		_ => return "text"
-	}
-}
-
-// Returns whether the kind is Bool.
-export fn is_bool(kind FlagKind) Bool {
-	match kind {
-		Bool => return true
-		_ => return false
-	}
-}
-
-// Returns whether the kind is List.
-export fn is_list(kind FlagKind) Bool {
-	match kind {
-		List => return true
-		_ => return false
+	return match flag.kind {
+		Int => "int"
+		Float => "float"
+		_ => "text"
 	}
 }
 
@@ -133,7 +117,7 @@ fn check_arg(
 			f"required argument {arg.name} follows an optional one in {where}"
 		))
 	}
-	if is_bool(arg.kind) or is_list(arg.kind) {
+	if arg.kind == FlagKind.Bool or arg.kind == FlagKind.List {
 		return error(cli_invalid_schema(
 			f"argument {arg.name} in {where} must be String, Int or Float"
 		))

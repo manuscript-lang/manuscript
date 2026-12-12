@@ -17,9 +17,9 @@ enum NullaryKeyword {
 fn case(value Int) Int => value + 1
 
 fn present(value Int?) Int {
-	match value {
-		case => return case
-		null => return 0
+	return match value {
+		case => case
+		null => 0
 	}
 }
 

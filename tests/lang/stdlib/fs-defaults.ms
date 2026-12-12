@@ -44,9 +44,9 @@ fn generic_remove(path &String) Void! {
 }
 
 fn rejected(result &Void!) Void! {
-	match result {
-		error(_) => return ok()
-		ok(_) => return error(Error("exclusive or nonrecursive operation succeeded"))
+	return match result {
+		error(_) => ok()
+		ok(_) => error(Error("exclusive or nonrecursive operation succeeded"))
 	}
 }
 

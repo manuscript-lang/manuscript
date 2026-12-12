@@ -5,13 +5,13 @@ import panic from "@std/core.ms"
 
 enum Expr {
 	Num(value Int)
-	Add(left Expr, right Expr)
+	Add(left, right Expr)
 }
 
 fn evaluate(expr &Expr) Int {
-	match expr {
-		Num(value) => return value
-		Add(left, right) => return evaluate(left) + evaluate(right)
+	return match expr {
+		Num(value) => value
+		Add(left, right) => evaluate(left) + evaluate(right)
 	}
 }
 

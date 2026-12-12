@@ -10,37 +10,37 @@ enum Failure[T] {
 
 // An advisory preserves the semantics of this fresh, capitalized binding.
 fn captured[T](result &Failure[T]!) Int {
-	match result {
-		error(_) => return 1
-		ok(_) => return 7
+	return match result {
+		error(_) => 1
+		ok(_) => 7
 	}
 }
 
 fn failure_code[T](cause &Failure[T]) Int {
-	match cause {
-		NotFound => return 1
-		Denied(_) => return 2
+	return match cause {
+		NotFound => 1
+		Denied(_) => 2
 	}
 }
 
 fn precise[T](result &Failure[T]!) Int {
-	match result {
-		error(_) => return 0
-		ok(cause) => return failure_code(cause)
+	return match result {
+		error(_) => 0
+		ok(cause) => failure_code(cause)
 	}
 }
 
 fn failure_reason(cause &Failure[String]) String {
-	match cause {
-		NotFound => return "not found"
-		Denied(reason) => return reason.clone()
+	return match cause {
+		NotFound => "not found"
+		Denied(reason) => reason.clone()
 	}
 }
 
 fn deliberate(result &Failure[String]!) String {
-	match result {
-		error(cause) => return cause.message.clone()
-		ok(found) => return failure_reason(found)
+	return match result {
+		error(cause) => cause.message.clone()
+		ok(found) => failure_reason(found)
 	}
 }
 

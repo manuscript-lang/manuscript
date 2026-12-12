@@ -12,10 +12,10 @@ enum Expr {
 }
 
 fn evaluate(expr &Expr) Int {
-	match expr {
-		Num(value) => return value
-		Add(left, right) => return evaluate(left) + evaluate(right)
-		Neg(inner) => return -evaluate(inner)
+	return match expr {
+		Num(value) => value
+		Add(left, right) => evaluate(left) + evaluate(right)
+		Neg(inner) => -evaluate(inner)
 	}
 }
 
@@ -62,11 +62,7 @@ test "recursive alternatives construct match compare and clone" {
 	tree := Tree[Int].Branch(left: Tree[Int].Leaf(1), right: Tree[Int].Leaf(2))
 	(
 		expect_equal(
-			tree,
-			Tree[Int].Branch(
-				left: Tree[Int].Leaf(1),
-				right: Tree[Int].Leaf(2),
-			),
+			tree, Tree[Int].Branch(left: Tree[Int].Leaf(1), right: Tree[Int].Leaf(2))
 		)?
 	)
 
@@ -93,8 +89,7 @@ test "recursive records clone into independent storage" {
 	(
 		expect_false(
 			root.value != 1 or alias.value != 3 or (
-				copy.next
-				or panic("called get() on null")
+				copy.next or panic("called get() on null")
 			).value != 4 or child.value != 2
 		)?
 	)
@@ -135,8 +130,7 @@ test "recursive domain hashing uses explicit implementations" {
 	(
 		expect_false(
 			(
-				values.get(right.clone())
-				or panic("called get() on null")
+				values.get(right.clone()) or panic("called get() on null")
 			) != 9 or not members.contains(right.clone())
 		)?
 	)
@@ -145,8 +139,7 @@ test "recursive domain hashing uses explicit implementations" {
 	(
 		expect_false(
 			values.length() != 1 or members.length() != 1 or (
-				values.get(left.clone())
-				or panic("called get() on null")
+				values.get(left.clone()) or panic("called get() on null")
 			) != 10
 		)?
 	)
@@ -159,8 +152,7 @@ test "recursive defaults construct independent complete objects" {
 	(
 		expect_false(
 			(second.next != null) or (
-				first.next
-				or panic("called get() on null")
+				first.next or panic("called get() on null")
 			).value != 1
 		)?
 	)
@@ -197,8 +189,7 @@ test "finite nested generic composition constructs and extracts values" {
 	(
 		expect_equal(
 			(
-				person.primary
-				or panic("called get() on null")
+				person.primary or panic("called get() on null")
 			).nickname or panic("called get() on null"),
 			"A",
 		)?
@@ -236,8 +227,7 @@ test "finite nested generic composition constructs and extracts values" {
 	(
 		expect_false(
 			(pair.first or panic("called get() on null")) != 7 or (
-				pair.second
-				or panic("called get() on null")
+				pair.second or panic("called get() on null")
 			) != "nested"
 		)?
 	)

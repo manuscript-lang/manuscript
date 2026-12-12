@@ -12,10 +12,10 @@ import (
 )
 
 fn children(node &HtmlNode) List[HtmlNode] {
-	match node {
-		Document(items) => return items.clone()
-		Element(_, _, _, items) => return items.clone()
-		_ => return []
+	return match node {
+		Document(items) => items.clone()
+		Element(_, _, _, items) => items.clone()
+		_ => []
 	}
 }
 

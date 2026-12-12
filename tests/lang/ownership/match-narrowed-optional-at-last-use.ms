@@ -9,16 +9,16 @@ enum Js {
 }
 
 fn member(j &Js) Js? {
-	match j {
-		Js.Arr(items) => return Js.Arr(items: items.clone())
-		_ => return null
+	return match j {
+		Js.Arr(items) => Js.Arr(items: items.clone())
+		_ => null
 	}
 }
 
 fn value(j &Js) Int {
-	match j {
-		Js.Num(n) => return n
-		_ => return 0
+	return match j {
+		Js.Num(n) => n
+		_ => 0
 	}
 }
 

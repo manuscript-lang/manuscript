@@ -121,9 +121,9 @@ fn Table.render() String {
 
 // Spaces placed before a cell: all spare for Right, half for Center, null for Left.
 fn Table.before(col, spare UInt) UInt {
-	match self.columns[col] {
-		Left => return 0
-		Right => return spare
-		Center => return spare / 2
+	return match self.columns[col] {
+		Left => 0
+		Right => spare
+		Center => spare / 2
 	}
 }

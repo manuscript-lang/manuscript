@@ -90,11 +90,11 @@ type JpegWriter {
 }
 
 fn var JpegWriter.put(code, size UInt) Void {
-	self.acc = (self.acc << (size.to_int() or 0)) | code
+	self.acc = (self.acc << (size.to_int_wrapping())) | code
 	self.count += size
 
 	while self.count >= 8 {
-		b := (self.acc >>> ((self.count - 8).to_int() or 0)) & 255
+		b := (self.acc >>> ((self.count - 8).to_int_wrapping())) & 255
 		self.out.append(byte_up(b))
 		if b == 255 { self.out.append(byte(0)) }
 		self.count -= 8
@@ -183,7 +183,7 @@ fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[I
 			sum += jpeg_dct_matrix[k * 8 + v] * folded[off + k * 8 + u]
 		}
 
-		q := quant[zi].to_int() or 0
+		q := quant[zi].to_int_wrapping()
 		half := q * 8388608
 		scale := q * 16777216
 		levels[zi] = (
@@ -233,7 +233,7 @@ fn jpeg_emit(
 // The `size` low bits that carry `value`: negative values store their one's complement.
 fn coded_bits(value Int, size UInt) UInt {
 	if value >= 0 { return value.to_uint64() or 0 }
-	return (value + (1 << (size.to_int() or 0)) - 1).to_uint64() or 0
+	return (value + (1 << (size.to_int_wrapping())) - 1).to_uint64() or 0
 }
 
 fn put16_be(var out &BytesBuilder, value UInt) Void {
