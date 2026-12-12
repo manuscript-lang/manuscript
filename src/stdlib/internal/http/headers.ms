@@ -207,3 +207,34 @@ export fn head_line(hold head &Bytes, pos UInt) HeadLine? {
 export fn head_first_line(hold head &Bytes) UInt {
 	return (head.index_of_byte(10, 0) or head.length()) + 1
 }
+
+// The index of the first `\r\n` at or after `start`, or null.
+export fn find_crlf(buf &Bytes, start UInt) UInt? {
+	var at = start
+
+	while true {
+		cr := buf.index_of_byte(13, at)
+		if cr == null or cr + 1 >= buf.length() { return null }
+		if buf[cr + 1] == 10 { return cr }
+
+		at = cr + 1
+	}
+}
+
+// Parses a 3-digit HTTP status code at `line[from..from + 3]`, followed by a space or
+// the end of the line.
+export fn parse_status_code(line &Bytes, from UInt) Int? {
+	if from + 3 > line.length() { return null }
+	if from + 3 < line.length() and line[from + 3] != 32 { return null }
+
+	var value = 0
+
+	for i in from..(from + 3) {
+		b := line[i].to_int()
+		if b < 48 or b > 57 { return null }
+
+		value = value * 10 + (b - 48)
+	}
+
+	return value
+}

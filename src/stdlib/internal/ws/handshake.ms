@@ -14,7 +14,8 @@ import (
 	header_fields_valid from "@std/internal/http/client_headers.ms",
 	HeadParse from "@std/internal/http/h1_parse.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
-	header_canonical_name, header_eq_ci, header_valid_name, header_valid_text,
+	find_crlf, header_canonical_name, header_eq_ci, header_valid_name,
+	header_valid_text, parse_status_code,
 	trim_blanks from "@std/internal/http/headers.ms",
 	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, http_url_host, http_url_parse,
 	http_url_part from "@std/internal/http/url.ms",
@@ -325,19 +326,6 @@ fn bad_head() ParsedHead {
 	return ParsedHead(kind: HeadParse.Bad, status: 0, fields: headers(), used: 0)
 }
 
-fn find_crlf(buf &Bytes, start UInt) UInt? {
-	n := buf.length()
-	var i UInt = start
-
-	while i + 1 < n {
-		if buf.get(i).to_int() == 13 and buf.get(i + 1).to_int() == 10 { return i }
-
-		i += 1
-	}
-
-	return null
-}
-
 fn parse_status_line(line &Bytes) Int? {
 	if (
 		line.length() < 12 or line.view(0, 7) != "HTTP/1.".view_bytes()
@@ -345,21 +333,7 @@ fn parse_status_line(line &Bytes) Int? {
 	) {
 		return null
 	}
-
-	var value = 0
-	var i UInt = 9
-
-	while i < 12 {
-		b := line.get(i).to_int()
-		if b < 48 or b > 57 { return null }
-
-		value = value * 10 + (b - 48)
-		i += 1
-	}
-
-	if line.length() > 12 and line.get(12).to_int() != 32 { return null }
-
-	return value
+	return parse_status_code(line, 9)
 }
 
 // Adds one header line to `parsed`; false when the line is malformed.
