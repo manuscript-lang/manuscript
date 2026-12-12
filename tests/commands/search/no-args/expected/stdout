@@ -52,7 +52,7 @@ jpeg_encode  JpegSettings +1
 jpeg_tables  jpeg_dct_matrix +1
 png          decode_png, encode_png
 ppm          decode_ppm, encode_ppm
-intrinsics   SimdBits, SimdFloat +2
+intrinsics   SimdBits, SimdFloat +3
 archive      ArchiveEntry +11
 forward      forward
 io           DescriptorSink +16

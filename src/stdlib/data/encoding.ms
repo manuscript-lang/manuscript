@@ -1,8 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_builder_with_capacity,
-	msrt_bytes_read_word from "@std/internal/abi/runtime.ms",
+	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	ASCII85_VALUES,
 	BASE32_HEX_SYMBOLS,
@@ -17,6 +16,7 @@ import (
 	HEX_VALUES from "@std/internal/encoding/tables.ms",
 	NO_POS, signed from "@std/internal/runtime/count.ms",
 	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
+	first_non_ascii from "@std/internal/text/scan.ms",
 	append_utf8, utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -663,25 +663,9 @@ fn utf16_scalar(data &Bytes, little_endian Bool, index, unit_count UInt) Int! {
 	return ok(65536 + (code - 55296) * 1024 + (next - 56320))
 }
 
-// Checks eight bytes at a time for any high bit (0x80..0xFF).
+// Whether every byte is ASCII (below 0x80).
 fn is_ascii_bytes(data &Bytes) Bool {
-	n := data.length()
-	var i UInt = 0
-
-	while i + 8 <= n {
-		word := msrt_bytes_read_word(data, i, 8, true).get_or(0)
-		if (word & (-9187201950435737472)) != 0 { return false }
-
-		i += 8
-	}
-
-	while i < n {
-		if data.get(i) >= 128 { return false }
-
-		i += 1
-	}
-
-	return true
+	return first_non_ascii(data, data.length(), 0) == data.length()
 }
 
 // Encodes text as ISO-8859-1, one byte per scalar. A scalar above U+00FF returns

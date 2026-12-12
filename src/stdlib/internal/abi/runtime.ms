@@ -53,6 +53,10 @@ export extern fn msrt_list_set[T](var list &List[T], index UInt, move value T) V
 // checks the range first.
 export extern fn msrt_list_load[T, N](list List[T], index UInt) Simd[T, N]
 
+// Reads the lanes of a vector from the bytes at `index`; the compiler checks the range
+// first.
+export extern fn msrt_bytes_load[N](bytes Bytes, index UInt) Simd[UInt8, N]
+
 // Writes the lanes of a vector over the elements of `list` at `index`; the compiler
 // checks the range first.
 export extern fn msrt_list_store[T, N](

@@ -305,7 +305,8 @@ static const char *mvt_vector(const MvtCx *c) {
   case MOP_VecReduce: MVT_TRY(mvt_arity(c, 1));
     if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecReduce, im->a)) { return "bad operation kind"; }
     if (!mvt_is_vec(c, mvt_t(c, 0))) { return "vec.reduce takes a vector"; }
-    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_res_is(c, MIR_BOOL), "vec.reduce takes a bool vector and yields a bool");
+    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_res_is(c, im->a == MVR_MASK ? MIR_INT : MIR_BOOL),
+                    "vec.reduce takes a bool vector and yields a bool, or for mask an Int");
   default: return "missing vector rule";
   }
 }

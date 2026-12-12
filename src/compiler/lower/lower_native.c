@@ -376,8 +376,11 @@ static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName 
   if (argc == 0 || argc > 3) return false;
   const MirTy list_ty = fn_val_ty(fn, args[0]);
   const MirTyData *list = fn_ty_data(fn, list_ty);
-  if (list->kind != MK_LIST) return false;
   const MsSpan op = ms_names_span(&fn->cx->module->names, name);
+  if (list->kind == MK_BYTES && ms_span_is_text(op, "msrt_bytes_load") && argc == 2 && fn_ty_data(fn, ret)->kind == MK_VEC && fn_ty_data(fn, ret)->elem == MIR_UINT8) {
+    return *out = fn_simd_load(fn, args[0], args[1], ret), true;
+  }
+  if (list->kind != MK_LIST) return false;
   ListEdit ed;
   if (ms_span_is_text(op, "msrt_list_append") && argc == 2 && fn_val_ty(fn, args[1]) == list->elem) {
     if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;

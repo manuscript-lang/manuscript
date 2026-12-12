@@ -4,6 +4,9 @@ import (
 	signed from "@std/internal/runtime/count.ms",
 )
 
+// Words handled per vector step.
+WIDE UInt := 4
+
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.
 Indexes must be 0 through 1073741823 (a 128 MiB bitmap); other indexes are rejected by `add` with `EINVAL`, so the set never grows without bound by accident.
@@ -55,7 +58,22 @@ fn BitSet.length() UInt {
 
 // Reports whether the set has no members.
 fn BitSet.is_empty() Bool {
-	return not self.words.any(word => word != 0)
+	var word UInt = 0
+
+	while word + WIDE <= self.words.length() {
+		lanes Simd[Int, 4] := self.words.load(word)
+		if lanes.any() { return false }
+
+		word += WIDE
+	}
+
+	while word < self.words.length() {
+		if self.words[word] != 0 { return false }
+
+		word += 1
+	}
+
+	return true
 }
 
 // Removes every member and releases the bitmap.
@@ -121,9 +139,22 @@ fn BitSet.symmetric_difference(other &BitSet) BitSet {
 
 // Reports whether every member of this set is in `other`.
 fn BitSet.is_subset_of(other &BitSet) Bool {
-	for word in 0..self.words.length() {
+	shared := self.words.length().min(other.words.length())
+	var word UInt = 0
+
+	while word + WIDE <= shared {
+		left Simd[Int, 4] := self.words.load(word)
+		right Simd[Int, 4] := other.words.load(word)
+		if (left & ~right).any() { return false }
+
+		word += WIDE
+	}
+
+	while word < self.words.length() {
 		right := other.words.get_or(word, 0)
 		if (self.words[word] & (~right)) != 0 { return false }
+
+		word += 1
 	}
 
 	return true
@@ -132,9 +163,22 @@ fn BitSet.is_subset_of(other &BitSet) Bool {
 // Reports whether the sets share no member.
 fn BitSet.is_disjoint_from(other &BitSet) Bool {
 	count := self.words.length().min(other.words.length())
-	for word in 0..count {
-		if (self.words[word] & other.words[word]) != 0 { return false }
+	var word UInt = 0
+
+	while word + WIDE <= count {
+		left Simd[Int, 4] := self.words.load(word)
+		right Simd[Int, 4] := other.words.load(word)
+		if (left & right).any() { return false }
+
+		word += WIDE
 	}
+
+	while word < count {
+		if (self.words[word] & other.words[word]) != 0 { return false }
+
+		word += 1
+	}
+
 	return true
 }
 

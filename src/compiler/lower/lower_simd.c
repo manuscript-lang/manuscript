@@ -38,11 +38,41 @@ static MirValue vec_cmp(LowerFn *fn, MirCc cc, MirValue a, MirValue b) {
   return mir_b_emit2(&fn->b, MOP_VecCmp, a, b, mir_imm_cc(cc), mask_type(fn, fn_val_ty(fn, a)));
 }
 
-/* `any` and `all` over integer lanes read each lane as true when it is not zero. */
+/* `any`, `all` and `bitmask` over integer lanes read each lane as true when it is not zero. */
 static MirValue vec_truth(LowerFn *fn, MirValue v, MirVRed kind) {
   const MirTy ty = fn_val_ty(fn, v);
   const MirValue mask = lane_kind(fn, ty) == MK_BOOL ? v : vec_cmp(fn, MCC_NE, v, splat_const(fn, ty, 0));
-  return mir_b_emit1(&fn->b, MOP_VecReduce, mask, mir_imm_kind((uint32_t)kind), MIR_BOOL);
+  return mir_b_emit1(&fn->b, MOP_VecReduce, mask, mir_imm_kind((uint32_t)kind), kind == MVR_MASK ? MIR_INT : MIR_BOOL);
+}
+
+static uint32_t lane_bits(MirTyKind kind) {
+  switch (kind) {
+  case MK_INT8: case MK_UINT8: return 8;
+  case MK_INT16: case MK_UINT16: return 16;
+  case MK_INT32: case MK_UINT32: return 32;
+  default: return 64;
+  }
+}
+
+/* `v.shift_left(count)` and `v.shift_right(count)` shift every lane by one count, as the scalar `<<` and `>>` do: a negative
+ * count faults and a count of the lane width or more shifts every bit out (a signed right shift keeps the sign). Unsigned lanes
+ * shift right logically and signed lanes arithmetically. */
+static MirValue vec_shift(LowerFn *fn, MirValue v, MirValue count, bool left) {
+  const MirTy vec = fn_val_ty(fn, v);
+  const MirTyKind kind = lane_kind(fn, vec);
+  const int64_t last = (int64_t)lane_bits(kind) - 1;
+  const MirBlock ok = lower_branch_fail(&fn->b, mir_b_icmp(&fn->b, MCC_LT, count, mir_b_iconst(&fn->b, 0)), true, true);
+  if (!fn_panic_with_repr(fn, "shift count must not be negative, found ", count, MIR_INT)) return MIR_NONE;
+  mir_b_switch_to(&fn->b, ok);
+  const MirValue past = mir_b_icmp(&fn->b, MCC_GT, count, mir_b_iconst(&fn->b, last));
+  const MirTy elem = fn_ty_data(fn, vec)->elem;
+  MirValue amount = mir_b_select(&fn->b, past, mir_b_iconst(&fn->b, last), count);
+  if (elem != MIR_INT) amount = mir_b_emit1(&fn->b, MOP_Conv, amount, mir_imm_none(), elem);
+  const MirVBin op = left ? MVB_SHL : lane_is_unsigned(kind) ? MVB_LSHR : MVB_ASHR;
+  const MirValue shifted = vec_bin(fn, op, v, mir_b_emit1(&fn->b, MOP_VecSplat, amount, mir_imm_none(), vec));
+  if (op == MVB_ASHR) return shifted;
+  const MirValue cleared = mir_b_emit1(&fn->b, MOP_VecSplat, past, mir_imm_none(), mask_type(fn, vec));
+  return mir_b_emit3(&fn->b, MOP_VecSelect, cleared, splat_const(fn, vec, 0), shifted, mir_imm_none(), vec);
 }
 
 bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
@@ -86,6 +116,12 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
   if (ms_span_is_text(op, "lane") && argc == 2) {
     const MirValue at = fn_checked_emit2(fn, MOP_BoundsChk, args[1], mir_b_iconst(&fn->b, (int64_t)fn_ty_data(fn, vec)->id), mir_imm_none(), MIR_INT);
     return *out = mir_b_emit2(&fn->b, MOP_VecLane, args[0], at, mir_imm_none(), fn_ty_data(fn, vec)->elem), true;
+  }
+  if ((ms_span_is_text(op, "shift_left") || ms_span_is_text(op, "shift_right")) && argc == 2) {
+    return (*out = vec_shift(fn, args[0], args[1], ms_span_is_text(op, "shift_left"))) != MIR_NONE;
+  }
+  if (ms_span_is_text(op, "bitmask") && argc == 1) {
+    return *out = vec_truth(fn, args[0], MVR_MASK), true;
   }
   if ((ms_span_is_text(op, "any") || ms_span_is_text(op, "all")) && argc == 1) {
     return *out = vec_truth(fn, args[0], ms_span_is_text(op, "any") ? MVR_ANY : MVR_ALL), true;

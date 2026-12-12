@@ -32,6 +32,9 @@ static cl_val lane_bin(ClCx *cx, MirVBin kind, MirTyKind lane, cl_val a, cl_val 
   case MVB_AND: return cl_band(f, a, b);
   case MVB_OR: return cl_bor(f, a, b);
   case MVB_XOR: return cl_bxor(f, a, b);
+  case MVB_SHL: return wrap_lane(cx, lane, cl_ishl(f, a, b));
+  case MVB_LSHR: return cl_ushr(f, a, b);
+  case MVB_ASHR: return cl_sshr(f, a, b);
   case MVB_SMIN: return cl_select(f, cl_icmp(f, CL_SLT, a, b), a, b);
   case MVB_SMAX: return cl_select(f, cl_icmp(f, CL_SGT, a, b), a, b);
   case MVB_UMIN: return cl_select(f, cl_icmp(f, CL_ULT, a, b), a, b);
@@ -103,9 +106,13 @@ bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_VecLane: clx_set(cx, inst->res, 0, lane_at(cx, inst->args[0], clx_arg(cx, inst, 1))); return true;
   case MOP_VecReduce: {
     const uint32_t lanes = (uint32_t)clx_value_leaves(cx, inst->args[0]).len;
+    const bool mask = inst->imm.a == MVR_MASK;
     cl_val folded = clx_get(cx, inst->args[0], 0);
+    if (mask) folded = cl_cast(f, CL_UEXTEND, CL_I64, folded);
     for (uint32_t i = 1; i < lanes; i++) {
-      folded = inst->imm.a == MVR_ANY ? cl_bor(f, folded, clx_get(cx, inst->args[0], i)) : cl_band(f, folded, clx_get(cx, inst->args[0], i));
+      const cl_val lane = clx_get(cx, inst->args[0], i);
+      if (mask) folded = cl_bor(f, folded, cl_ishl(f, cl_cast(f, CL_UEXTEND, CL_I64, lane), clx_const(cx, i))); /* lane `i` is bit `i` */
+      else folded = inst->imm.a == MVR_ANY ? cl_bor(f, folded, lane) : cl_band(f, folded, lane);
     }
     clx_set(cx, inst->res, 0, folded);
     return true;

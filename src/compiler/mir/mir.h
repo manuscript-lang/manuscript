@@ -215,12 +215,13 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
   X(IADD, "iadd") X(ISUB, "isub") X(IMUL, "imul") X(UADD, "uadd") X(USUB, "usub") X(UMUL, "umul") X(SDIV, "sdiv") X(SREM, "srem") \
   X(UDIV, "udiv") X(UREM, "urem")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
-/* Lane-wise arithmetic on two vectors of one type. Wrapping, never faulting; min and max name their signedness. */
+/* Lane-wise arithmetic on two vectors of one type. Wrapping, never faulting; min and max name their signedness. A shift takes
+ * counts in 0 to the lane width - 1 in every lane of its second operand, which lowering has already checked. */
 #define MIR_VBIN_LIST(X) \
   X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SMIN, "smin") X(SMAX, "smax") \
-  X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax")
-/* A bool vector folded to one bool: some lane, or every lane, holds. */
-#define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all")
+  X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr")
+/* A bool vector folded to one bool (some lane, or every lane, holds) or to one Int (bit `i` is lane `i`). */
+#define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all") X(MASK, "mask")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
   MIR_FBIN_LIST(X)

@@ -413,6 +413,8 @@ export type SimdSigned = Int | Int8 | Int16 | Int32 | Float32 | Float
 export type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
 // The lane types of a `Simd` that divides: the float types.
 export type SimdFloat = Float32 | Float
+// The lane types of a `Simd` that shifts: the integers.
+export type SimdInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64
 
 // Adds lane by lane. Integer lanes wrap around instead of faulting, so a vector add
 // never stops the program.
@@ -478,6 +480,20 @@ fn Simd[T SimdBits, N].any() Bool { ... }
 
 // Whether every lane is true, or for integer lanes every lane is not zero.
 fn Simd[T SimdBits, N].all() Bool { ... }
+
+// Bit `i` of the result is set where lane `i` is true, or for integer lanes not zero;
+// with 64 lanes the last lane is the sign bit. With `trailing_zeros` it finds the first
+// matching lane of a comparison.
+fn Simd[T SimdBits, N].bitmask() Int { ... }
+
+// Shifts every lane left by `count` bits and drops the bits shifted out. A `count` of
+// the lane width or more gives zero and a negative `count` faults, as `<<` does.
+fn Simd[T SimdInteger, N].shift_left(count Int) Simd[T, N] { ... }
+
+// Shifts every lane right by `count` bits: logically for unsigned lanes, and for signed
+// lanes copying the sign bit. A `count` of the lane width or more gives zero (or the
+// sign bit for a negative signed lane) and a negative `count` faults, as `>>` does.
+fn Simd[T SimdInteger, N].shift_right(count Int) Simd[T, N] { ... }
 
 // The lane at `index`; an index outside 0 to N - 1 faults.
 fn Simd[T, N].lane(index Int) T { ... }

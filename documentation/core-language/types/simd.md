@@ -37,9 +37,11 @@ Every operation works lane by lane, and `+ - * / & | ^` and the six comparisons 
 | `equal_lanes`, `not_equal_lanes`, `less_lanes`, `less_equal_lanes`, `greater_lanes`, `greater_equal_lanes` | a `Simd[Bool, N]` mask |
 | `v.select(mask, other)` | lane `i` of `v` where the mask is true, else lane `i` of `other` |
 | `any()`, `all()` | whether some or every mask lane is true |
+| `bitmask()` | an `Int` whose bit `i` is set where mask lane `i` is true (integer lanes: not zero); with 64 lanes lane 63 is the sign bit |
+| `shift_left(n)`, `shift_right(n)` | every lane shifted by `n` bits, for integer lanes: a right shift of unsigned lanes fills with zeros and of signed lanes with the sign; `n` at or past the lane width shifts every bit out and a negative `n` faults, as `<<` and `>>` do |
 | `lane(i)` | one lane; `i` outside 0 to `N - 1` faults |
 
-`a == b` and `a < b` give a `Simd[Bool, N]` mask, not a `Bool`, so `if a == b` is a type error; write `if (a == b).all()`. `/` is for float lanes, and the bit operators for integer and `Bool` lanes. A single value must be filled first: `a + Simd[Int16, 8](fill: 1)`. Unary `-` (signed and float lanes), `~` and `not` (integer and `Bool` lanes) work too: `-a` is `a.negate()`, and `~a` and `not m` are `bit_not()`. Remainder and shifts are not defined on vectors. Each operator takes exactly the lane types of its method, so `Simd[UInt8, 4]` has `+` but no `-a`.
+`a == b` and `a < b` give a `Simd[Bool, N]` mask, not a `Bool`, so `if a == b` is a type error; write `if (a == b).all()`. `/` is for float lanes, and the bit operators for integer and `Bool` lanes. A single value must be filled first: `a + Simd[Int16, 8](fill: 1)`. Unary `-` (signed and float lanes), `~` and `not` (integer and `Bool` lanes) work too: `-a` is `a.negate()`, and `~a` and `not m` are `bit_not()`. Remainder is not defined on vectors, and shifts are the methods `shift_left` and `shift_right`, not operators. Each operator takes exactly the lane types of its method, so `Simd[UInt8, 4]` has `+` but no `-a`.
 
 ## Lists
 
@@ -55,7 +57,9 @@ fn main() Void {
 }
 ```
 
-Code generic over the lane type bounds it with the type set the method takes (`SimdNumber`, `SimdSigned`, `SimdBits` or `SimdFloat`, imported from `@std/intrinsics.ms`): `fn twice[T SimdNumber, N](v Simd[T, N]) Simd[T, N] { return v + v }`.
+`data.load(i)` reads `N` bytes of a `Bytes` as a `Simd[UInt8, N]` the same way, so a scan can test 16 or 32 bytes at a time: `(lanes == quote).bitmask()` has a bit set for each byte that is a quote, and `trailing_zeros` of it is the offset of the first. A scan keeps a scalar loop for the last bytes, because a load past the end faults.
+
+Code generic over the lane type bounds it with the type set the method takes (`SimdNumber`, `SimdSigned`, `SimdBits`, `SimdInteger` or `SimdFloat`, imported from `@std/intrinsics.ms`): `fn twice[T SimdNumber, N](v Simd[T, N]) Simd[T, N] { return v + v }`.
 
 A `Simd` cannot cross the native boundary: an `extern fn` rejects it.
 

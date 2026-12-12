@@ -71,7 +71,8 @@ static void emit_vec_bin(EmitCx *cx, const MirInst *inst) {
   default: break;
   }
   static const char *const INT_OPS[MVB_COUNT] = {[MVB_ADD] = "add", [MVB_SUB] = "sub", [MVB_MUL] = "mul", [MVB_DIV] = "sdiv",
-                                                 [MVB_AND] = "and", [MVB_OR] = "or", [MVB_XOR] = "xor"};
+                                                 [MVB_AND] = "and", [MVB_OR] = "or", [MVB_XOR] = "xor",
+                                                 [MVB_SHL] = "shl", [MVB_LSHR] = "lshr", [MVB_ASHR] = "ashr"};
   static const char *const FLOAT_OPS[MVB_COUNT] = {[MVB_ADD] = "fadd", [MVB_SUB] = "fsub", [MVB_MUL] = "fmul", [MVB_DIV] = "fdiv"};
   const char *op = fp ? FLOAT_OPS[inst->imm.a] : INT_OPS[inst->imm.a];
   ms_strbuild_printf(cx->out, "  %%v%u = %s %s ", inst->res, op != NULL ? op : "add", shape.vec);
@@ -171,14 +172,21 @@ static void emit_lane(EmitCx *cx, const MirInst *inst) {
   ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%e%u to %s\n", inst->res, widen, shape.lane, n, shape.kind == MK_FLOAT32 ? "double" : "i64");
 }
 
-/* Any lane: some bit of the mask is set. Every lane: all of them are. A mask of up to 64 lanes is one integer. */
+/* Any lane: some bit of the mask is set. Every lane: all of them are. The mask: bit `i` is lane `i`. A mask of up to 64 lanes is
+ * one integer. */
 static void emit_reduce(EmitCx *cx, const MirInst *inst) {
   const VecShape shape = vec_shape(cx, emit_value_type(cx, inst->args[0]));
   const uint32_t n = cx->next++;
   ms_strbuild_printf(cx->out, "  %%mask%u = bitcast %s ", n, shape.vec);
   operand(cx, cx->out, inst->args[0]);
-  ms_strbuild_printf(cx->out, " to i%u\n  %%v%u = icmp %s i%u %%mask%u, %s\n", shape.lanes, inst->res, inst->imm.a == MVR_ANY ? "ne" : "eq",
-                     shape.lanes, n, inst->imm.a == MVR_ANY ? "0" : "-1");
+  ms_strbuild_printf(cx->out, " to i%u\n", shape.lanes);
+  if (inst->imm.a == MVR_MASK) {
+    if (shape.lanes == 64) ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%mask%u, 0\n", inst->res, n);
+    else ms_strbuild_printf(cx->out, "  %%v%u = zext i%u %%mask%u to i64\n", inst->res, shape.lanes, n);
+    return;
+  }
+  ms_strbuild_printf(cx->out, "  %%v%u = icmp %s i%u %%mask%u, %s\n", inst->res, inst->imm.a == MVR_ANY ? "ne" : "eq", shape.lanes, n,
+                     inst->imm.a == MVR_ANY ? "0" : "-1");
 }
 
 bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
