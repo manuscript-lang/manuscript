@@ -28,14 +28,10 @@ import (
 	h2_session_new,
 	h2_submit_goaway,
 	h2_submit_rst from "@std/internal/http/h2.ms",
-	H2_EV_DATA,
-	H2_EV_END_STREAM,
-	H2_EV_GOAWAY,
-	H2_EV_HEAD,
-	H2_EV_RST_STREAM,
-	H2_EV_WINDOW,
+	H2EventKind,
 	H2_INTERNAL_ERROR,
-	H2_NO_ERROR from "@std/internal/http/h2_ffi.ms",
+	H2_NO_ERROR,
+	h2_event_kind from "@std/internal/http/h2_ffi.ms",
 	ServeConn, conn_idle_list, conn_idle_unlist from "@std/internal/http/http.ms",
 	h2_flush_writer,
 	h2_writer_loop,
@@ -120,14 +116,26 @@ fn send_goaway(cptr Ptr[H2Conn], ng Ptr[H2Session]) Void {
 fn handle_h2_event(
 	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, var cache &H2DateCache
 ) Void {
-	kind := ev.kind
+	kind := h2_event_kind(ev.kind)
+	if kind != null {
+		dispatch_h2_event(cptr, ng, ev, kind, cache)
+	}
+}
+
+fn dispatch_h2_event(
+	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, kind H2EventKind,
+	var cache &H2DateCache
+) Void {
 	sid := ev.stream_id
-	if kind == H2_EV_HEAD { on_h2_head(cptr, ev, cache) }
-	if kind == H2_EV_DATA { deliver_h2_data(cptr, sid) }
-	if kind == H2_EV_END_STREAM { end_h2_input(cptr, sid) }
-	if kind == H2_EV_RST_STREAM { reset_h2_stream(cptr, sid) }
-	if kind == H2_EV_GOAWAY { send_goaway(cptr, ng) }
-	if kind == H2_EV_WINDOW { wake_h2_window(cptr, sid) }
+
+	match kind {
+		Head => on_h2_head(cptr, ev, cache)
+		Data => deliver_h2_data(cptr, sid)
+		EndStream => end_h2_input(cptr, sid)
+		RstStream => reset_h2_stream(cptr, sid)
+		Goaway => send_goaway(cptr, ng)
+		Window => wake_h2_window(cptr, sid)
+	}
 }
 
 // Feeds the buffered input to the session and handles the events it produced. Returns

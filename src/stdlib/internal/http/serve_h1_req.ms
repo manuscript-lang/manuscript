@@ -20,8 +20,7 @@ import (
 	h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_request_framing_raw from "@std/internal/http/h1_frame.ms",
 	H1ParseRawResult,
-	H1_PARSE_BAD,
-	H1_PARSE_PARTIAL,
+	HeadParse,
 	h1_parse_request_raw from "@std/internal/http/h1_parse.ms",
 	ServeConn, ServeSlots, conn_unadmit from "@std/internal/http/http.ms",
 	headers_from_head from "@std/internal/http/serve_ex.ms",
@@ -315,10 +314,10 @@ export fn try_h1_unread(
 
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	pres := h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
-	if pres.state == H1_PARSE_PARTIAL { return try_result(0, true) }
+	if pres.state == HeadParse.Partial { return try_result(0, true) }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
-	if pres.state == H1_PARSE_BAD {
+	if pres.state == HeadParse.Bad {
 		return reject_h1_unread(ex_ptr, 0, pres.bad_status, pres.bad_reason)
 	}
 
