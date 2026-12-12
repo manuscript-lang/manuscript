@@ -87,7 +87,8 @@ static bool ms_invocation_takes_value(MsSpan flag) {
   const Selection *selection = selection_named(flag);
   return selection != NULL ? selection->kind != K_FLAG
                            : ms_span_is_text(flag, "-o") || ms_span_is_text(flag, "--output") ||
-                                 ms_span_is_text(flag, "--build-type") || ms_span_is_text(flag, "--link");
+                                 ms_span_is_text(flag, "--build-type") || ms_span_is_text(flag, "--link") ||
+                                 ms_span_is_text(flag, "--cpu");
 }
 
 bool ms_invocation_skips_value(MsSpan flag) {
@@ -235,6 +236,10 @@ static int flag_option(Parser *p, MsSpan flag, bool inline_value, MsSpan value) 
     out->json = true;
   } else if (ms_span_is_text(flag, "--build-type")) {
     return build_type_option(p, inline_value, value);
+  } else if (ms_span_is_text(flag, "--cpu")) {
+    if (!required_value(p, inline_value, value, &out->cpu) || out->cpu.len == 0) {
+      return usage(p, "--cpu requires a CPU name, e.g. --cpu native or --cpu haswell", (MsSpan){0}, (MsSpan){0});
+    }
   } else if (ms_span_is_text(flag, "--link")) {
     MsSpan path = {0};
     if (!required_value(p, inline_value, value, &path)) {

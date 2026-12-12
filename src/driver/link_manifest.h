@@ -21,6 +21,7 @@ typedef struct MsLinkKeyOptions {
   bool poison_slots;
   uint32_t units;
   uint64_t unit_bytes;
+  MsSpan cpu, features; /* the resolved target CPU of an LLVM build; empty for the baseline */
 } MsLinkKeyOptions;
 
 /* Computes the 32-hex program link manifest key over the loaded project graph, build flags, optimizer config, and

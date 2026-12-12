@@ -20,6 +20,7 @@ typedef struct MsLinkRequest {
   const MsSpan *link;      /* extra files to link after the runtime */
   size_t link_count;
   bool static_libc;        /* static musl instead of the glibc 2.28 stand-ins */
+  MsSpan cpu;              /* `--cpu`: the target CPU name, or `native`; empty for the portable baseline */
   bool tests;              /* the entry is the test runner over the program's `test` blocks, not `main` */
   bool bench;              /* with `tests`: the runner over the `bench` blocks instead */
   bool temporary;          /* the executable is run once and discarded (`run`, `test`, `bench`), so nothing debugs it */
@@ -38,6 +39,7 @@ typedef struct MsLinkCacheRequest {
   const MsSpan *link;
   size_t link_count;
   bool static_libc;
+  MsSpan cpu;
   bool tests;
   bool bench;
   bool temporary;

@@ -134,7 +134,8 @@ static void plan_key(void *ctx, size_t worker, uint32_t u, uint8_t out_key[MS_CA
                           out_key);
   } else if (b->llvm) {
     ms_cli_llvm_mir_cgu_key(b->compiler_id, b->backend_id, b->triple, b->module, b->data, &b->plan->cgus[u],
-                            b->plan->multi, &b->emit, b->options->llvm_vectorize, b->purity,
+                            b->plan->multi, &b->emit, b->options->llvm_vectorize, b->options->cpu,
+                            b->options->features, b->purity,
                             b->module_src, &b->scratch[worker], out_key);
   } else {
     ms_cli_cl_cgu_key(b->compiler_id, b->backend_id, b->triple, b->module, b->data, &b->plan->cgus[u],
@@ -196,7 +197,7 @@ static bool llvm_ir(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *why) {
 static ObjectOptions llvm_object_options(const PlanBuild *b, uint32_t u) {
   const MirCgu *cgu = &b->plan->cgus[u];
   return (ObjectOptions){.llvm = b->options->llvm, .speed = true, .vectorize = b->options->llvm_vectorize,
-                         .module = b->module, .cgu = cgu, .tables = &cgu->tables};
+                         .cpu = b->options->cpu, .features = b->options->features, .module = b->module, .cgu = cgu, .tables = &cgu->tables};
 }
 
 /* Steps two and three are link_generate and link_finish, which emit.h asks to run as two rounds over all CGUs. */

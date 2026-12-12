@@ -22,6 +22,7 @@ typedef struct BackendOptions {
   MsSpan cranelift;     /* the Cranelift library to write objects with (Debug), empty when LLVM writes them (Release) */
   MsSpan llvm;          /* the shared LLVM library that keys and compiles the CGUs (Release/MinSizeRel) */
   bool llvm_vectorize;  /* ObjectOptions.vectorize */
+  MsSpan cpu, features; /* ObjectOptions.cpu and .features, already resolved (`native` is a name and a feature list) */
   MsCache *cache;       /* optional .o cache handle (NULL to bypass) */
   MsSpan output;        /* the executable being built: object files not in the cache go in a scratch directory beside it */
 } BackendOptions;

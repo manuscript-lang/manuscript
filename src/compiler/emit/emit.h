@@ -57,6 +57,8 @@ typedef struct ObjectOptions {
   bool speed;       /* optimize: -O3; otherwise the IR goes straight to the code generator at -O0 */
   bool vectorize;   /* with `speed`: allow LLVM's loop and SLP vectorizers */
   bool verify;      /* check the IR after every pass */
+  MsSpan cpu;       /* LlvmSettings.cpu and .features: the machine the object is for; empty for the baseline */
+  MsSpan features;
   const MirModule *module;        /* with `tables`: the renamed module (mir_name_symbols) */
   const MirCgu *cgu;              /* self-contained per-file CGU */
   const MirTableInfo *tables;     /* NULL for no fault tables; the program then needs emit_entry_main(tables=true) */

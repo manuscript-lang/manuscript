@@ -21,6 +21,8 @@ typedef void *Ref;
   X(unsigned, LLVMGetNamedMetadataNumOperands, (Ref, const char *))                                                  \
   X(void, LLVMDisposeModule, (Ref))                                                                                  \
   X(void, LLVMDisposeMessage, (char *))                                                                              \
+  X(char *, LLVMGetHostCPUName, (void))                                                                              \
+  X(char *, LLVMGetHostCPUFeatures, (void))                                                                          \
   X(int, LLVMGetTargetFromTriple, (const char *, Ref *, char **))                                                    \
   X(Ref, LLVMCreateTargetMachine, (Ref, const char *, const char *, const char *, int, int, int))                   \
   X(void, LLVMDisposeTargetMachine, (Ref))                                                                           \
@@ -68,10 +70,10 @@ static Api api;
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define TARGET_NAME "X86"
-#define TARGET_CPU "x86-64"
+#define BASELINE_CPU "x86-64"
 #else
 #define TARGET_NAME "AArch64"
-#define TARGET_CPU ""
+#define BASELINE_CPU ""
 #endif
 
 /* LLVM reports an internal error (an assertion, an out-of-memory, a bad option) by calling this and then aborting.
@@ -337,8 +339,11 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
     ok = parse_module(context, ir, &module, why);
   }
   if (ok) {
-    machine = api.LLVMCreateTargetMachine(target, triple_text, TARGET_CPU, "", settings->codegen_level,
-                                          2 /* PIC */, 0);
+    MsOsText cpu = ms_os_text_new(settings->cpu), features = ms_os_text_new(settings->features);
+    machine = api.LLVMCreateTargetMachine(target, triple_text, settings->cpu.len > 0 ? cpu.ptr : BASELINE_CPU,
+                                          features.ptr, settings->codegen_level, 2 /* PIC */, 0);
+    ms_os_text_free(&cpu);
+    ms_os_text_free(&features);
     Ref layout = api.LLVMCreateTargetDataLayout(machine);
     api.LLVMSetModuleDataLayout(module, layout);
     api.LLVMDisposeTargetData(layout);
@@ -386,6 +391,18 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
   ms_os_text_free(&triple);
   release_options();
   return ok;
+}
+
+bool llvm_host_cpu(MsSpan library, MsStrBuild *cpu, MsStrBuild *features, MsStrBuild *why) {
+  if (!load(library, why)) {
+    return false;
+  }
+  char *name = api.LLVMGetHostCPUName(), *list = api.LLVMGetHostCPUFeatures();
+  ms_strbuild_append_text(cpu, name);
+  ms_strbuild_append_text(features, list);
+  api.LLVMDisposeMessage(name);
+  api.LLVMDisposeMessage(list);
+  return true;
 }
 
 void llvm_buffer_free(LlvmBuffer *buffer) {
