@@ -692,21 +692,33 @@ export fn parse_timestamp(text &String) Timestamp! {
 	return time_parse_timestamp(text)
 }
 
+// A time of day; the fields default to midnight.
+export type TimeOfDay {
+	// The hour, 0 through 23.
+	hour Int = 0
+	// The minute, 0 through 59.
+	minute Int = 0
+	// The second, 0 through 59.
+	second Int = 0
+	// The nanosecond within the second, 0 through 999999999.
+	nanosecond Int = 0
+}
+
 /*
 Builds a timestamp from a calendar date and a time of day (midnight by default) interpreted in a time zone (see `Timestamp.calendar` for zone names).
 Fields outside their calendar range, such as month 13, February 30, or hour 24, return `ERANGE`; an unknown zone returns `EINVAL`.
 A local time skipped or repeated by a daylight-saving change resolves to the earlier valid offset.
-`from_calendar(CalendarDate(year: 2024, month: 3, day: 10), "UTC", hour: 8, minute: 30)`
+`from_calendar(CalendarDate(year: 2024, month: 3, day: 10), "UTC", TimeOfDay(hour: 8, minute: 30))`
 */
 export fn from_calendar(
-	date &CalendarDate, zone &String, hour, minute, second, nanosecond Int = 0
+	date &CalendarDate, zone &String, time &TimeOfDay = TimeOfDay()
 ) Timestamp! {
 	resolved := load(zone)?
 	local := time_local_from_calendar(LocalFields(
-		year: date.year, month: date.month, day: date.day, hour: hour, minute: minute,
-		second: second, nanosecond: nanosecond
+		year: date.year, month: date.month, day: date.day, hour: time.hour,
+		minute: time.minute, second: time.second, nanosecond: time.nanosecond
 	))?
-	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
+	return time_from_local(local, time.nanosecond, resolved.offset_for_local(local))
 }
 
 // Returns the host's local time zone name, or `UTC` when it cannot be determined.

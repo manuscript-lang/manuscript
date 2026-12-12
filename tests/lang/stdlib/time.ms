@@ -3,6 +3,7 @@
 import (
 	expect_equal, expect_false, expect_true, fail from "@std/test/test.ms",
 	CalendarDate,
+	TimeOfDay,
 	Timestamp,
 	from_calendar,
 	local_zone,
@@ -108,8 +109,8 @@ test "format renders tokens and from_calendar round trips" {
 	)?
 
 	back := from_calendar(
-		CalendarDate(year: 2024, month: 3, day: 10), "America/New_York", hour: 8,
-		minute: 30, second: 15, nanosecond: 250000000
+		CalendarDate(year: 2024, month: 3, day: 10), "America/New_York",
+		TimeOfDay(hour: 8, minute: 30, second: 15, nanosecond: 250000000)
 	)?
 	expect_equal(back, moment)?
 }
