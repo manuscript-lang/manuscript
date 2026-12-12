@@ -44,18 +44,23 @@ fn split_fields(line &String) List[String] {
 	n := raw.length()
 	var i = 0
 
-	while i < n and out.length() < 6 {
-		while i < n and (raw[i] == 32 or raw[i] == 9 or raw[i] == 13) {
+	while i < n.to_int_wrapping() and out.length() < 6 {
+		while i < n.to_int_wrapping() and (raw[i] == 32 or raw[i] == 9 or raw[i] == 13) {
 			i += 1
 		}
 
 		start := i
-		while i < n and raw[i] != 32 and raw[i] != 9 and raw[i] != 13 {
+		while i < n.to_int_wrapping() and raw[i] != 32 and raw[i] != 9 and raw[i] != 13 {
 			i += 1
 		}
 
 		if i > start {
-			part := raw.view(start, i).decode_utf8() or ""
+			part := (
+				raw.view(
+					start.to_uint64_wrapping(), i.to_uint64_wrapping()
+				).decode_utf8()
+				or ""
+			)
 			out.append(part)
 		}
 	}
@@ -81,7 +86,7 @@ fn parse_hex(digits &String) Int {
 
 	var value = 0
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		digit := hex_digit_value(raw[i])
 		if digit < 0 { break }
 
@@ -240,10 +245,10 @@ export fn build_glibc_stub_elf64(
 			}
 
 			// STB_GLOBAL (1 << 4) | STT_OBJECT (1) = 17, shndx = 2 (.bss)
-			push_sym64(symtab, name_off, 17, 2, sym_val, sym_sz)
+			push_sym64(symtab, name_off.to_int_wrapping(), 17, 2, sym_val, sym_sz)
 		} else {
 			// STB_GLOBAL (1 << 4) | STT_FUNC (2) = 18, shndx = 1 (.text)
-			push_sym64(symtab, name_off, 18, 1, 0, text_size)
+			push_sym64(symtab, name_off.to_int_wrapping(), 18, 1, 0, text_size)
 		}
 	}
 
@@ -256,9 +261,9 @@ export fn build_glibc_stub_elf64(
 	// Compute section offsets (ELF header is 64 bytes).
 	text_off := 64
 	strtab_off := text_off + text_size
-	symtab_off := align8(strtab_off + strtab_bytes.length())
-	shstrtab_off := symtab_off + symtab_bytes.length()
-	shoff := align8(shstrtab_off + shstrtab.length())
+	symtab_off := align8(strtab_off + strtab_bytes.length().to_int_wrapping())
+	shstrtab_off := symtab_off + symtab_bytes.length().to_int_wrapping()
+	shoff := align8(shstrtab_off + shstrtab.length().to_int_wrapping())
 	var out = BytesBuilder()
 
 	// ELF64 header (64 bytes)
@@ -319,13 +324,19 @@ export fn build_glibc_stub_elf64(
 	push_shdr64(out, 7, 8, 3, text_off + text_size, bss_size, 0, 0, 8, 0)
 
 	// 3: .strtab (SHT_STRTAB=3)
-	push_shdr64(out, 12, 3, 0, strtab_off, strtab_bytes.length(), 0, 0, 1, 0)
+	push_shdr64(
+		out, 12, 3, 0, strtab_off, strtab_bytes.length().to_int_wrapping(), 0, 0, 1, 0
+	)
 
 	// 4: .symtab (SHT_SYMTAB=2, sh_link=3, sh_info=1, entsize=24)
-	push_shdr64(out, 20, 2, 0, symtab_off, symtab_bytes.length(), 3, 1, 8, 24)
+	push_shdr64(
+		out, 20, 2, 0, symtab_off, symtab_bytes.length().to_int_wrapping(), 3, 1, 8, 24
+	)
 
 	// 5: .shstrtab (SHT_STRTAB=3)
-	push_shdr64(out, 28, 3, 0, shstrtab_off, shstrtab.length(), 0, 0, 1, 0)
+	push_shdr64(
+		out, 28, 3, 0, shstrtab_off, shstrtab.length().to_int_wrapping(), 0, 0, 1, 0
+	)
 	return out.build()
 }
 

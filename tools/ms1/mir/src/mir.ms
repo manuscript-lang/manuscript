@@ -402,7 +402,7 @@ export fn is_boxed_opt(m &MirModule, ty UInt32) Bool {
 export fn mir_result_ok(m &MirModule, ty UInt32) UInt32 {
 	if mir_is_result(ty) {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
-		if idx < m.result_oks.length() { return m.result_oks[idx] }
+		if idx < m.result_oks.length().to_int_wrapping() { return m.result_oks[idx] }
 	}
 
 	return MIR_TY_VOID
@@ -411,7 +411,7 @@ export fn mir_result_ok(m &MirModule, ty UInt32) UInt32 {
 export fn mir_result_err(m &MirModule, ty UInt32) UInt32 {
 	if mir_is_result(ty) {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
-		if idx < m.result_errs.length() { return m.result_errs[idx] }
+		if idx < m.result_errs.length().to_int_wrapping() { return m.result_errs[idx] }
 	}
 
 	return m.error_struct_ty
@@ -518,17 +518,17 @@ fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, span Span) Void {
 
 export fn mir_scope_of(f &MirFunc, id UInt32) UInt32 {
 	i := id.to_int()
-	if i < f.inst_scopes.length() { return f.inst_scopes[i] }
+	if i < f.inst_scopes.length().to_int_wrapping() { return f.inst_scopes[i] }
 
 	return 0
 }
 
 fn var MirFunc.set_scope(id, scope UInt32) Void {
 	i := id.to_int()
-	while self.inst_scopes.length() <= i {
+	while self.inst_scopes.length().to_int_wrapping() <= i {
 		self.inst_scopes.append(0)
 	}
-	self.inst_scopes[i] = scope
+	self.inst_scopes[i.to_uint64_wrapping()] = scope
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE
@@ -538,16 +538,18 @@ export THUNK_MARK String := "__iface"
 // Whether a function is a vtable thunk: its name is its method's and `__iface` and the
 // interface's number.
 export fn is_iface_thunk(name &String) Bool {
-	at := name.last_index_of(THUNK_MARK) or -1
+	at := (name.last_index_of(THUNK_MARK) or 18446744073709551615).to_int_wrapping()
 	if at < 0 { return false }
 
-	digits := name.slice(at + THUNK_MARK.length(), name.length())
+	digits := name.slice(
+		(at + THUNK_MARK.length().to_int_wrapping()).to_uint64_wrapping(), name.length()
+	)
 	if digits.is_empty() { return false }
 
 	bytes := digits.view_bytes()
 
-	for k in 0..bytes.length() {
-		b := bytes.get(k)
+	for k in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(k.to_uint64_wrapping())
 		if b < 48 or b > 57 { return false }
 	}
 
@@ -560,12 +562,14 @@ export fn is_iface_thunk(name &String) Bool {
 export fn kill_inst(var f &MirFunc, i Int) Void {
 	if f.ops[i] == MOP_IFACE_CALL {
 		slot := f.b[i].to_int() + 1
-		if slot < f.extra.length() { f.extra[slot] = 0 }
+		if slot < f.extra.length().to_int_wrapping() {
+			f.extra[slot.to_uint64_wrapping()] = 0
+		}
 	}
 
-	f.ops[i] = 0
-	f.a[i] = 0
-	f.b[i] = 0
+	f.ops[i.to_uint64_wrapping()] = 0
+	f.a[i.to_uint64_wrapping()] = 0
+	f.b[i.to_uint64_wrapping()] = 0
 }
 
 // The values the edge of terminator `term` passes (`edge` 0 for a jump or the then

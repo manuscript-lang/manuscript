@@ -351,7 +351,7 @@ export fn report_unknown_type(var cx &Checker, span Span, name &String) Void {
 	std_mod := cx.std_exports.type_map.get(name)
 
 	if std_mod != null {
-		source := if file.to_int() < cx.sources.length() {
+		source := if file.to_int() < cx.sources.length().to_int_wrapping() {
 			cx.sources[file.to_int()].clone()
 		} else {
 			""
@@ -476,17 +476,22 @@ export fn check_type_node_unknowns(var cx &Checker, ast &Ast, ty_node UInt32) Vo
 	ex := ast.rhs(ty_node).to_int()
 
 	if name_id == 0 {
-		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
+		if (
+			ex + 1 < ast.extra.length().to_int_wrapping()
+			and (ast.extra[ex] == 2 or ast.extra[ex] == 3)
+		) {
 			check_type_node_unknowns(cx, ast, ast.extra[ex + 1])
 
 			// `T!E` names the error type too.
-			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length().to_int_wrapping() {
 				check_type_node_unknowns(cx, ast, ast.extra[ex + 2])
 			}
 			return
 		}
 
-		if ast.is_union_type(ty_node) and ex + 1 < ast.extra.length() {
+		if ast.is_union_type(
+			ty_node
+		) and ex + 1 < ast.extra.length().to_int_wrapping() {
 			check_type_node_unknowns(cx, ast, ast.extra[ex])
 			check_type_node_unknowns(cx, ast, ast.extra[ex + 1])
 		}
@@ -499,7 +504,7 @@ export fn check_type_node_unknowns(var cx &Checker, ast &Ast, ty_node UInt32) Vo
 		report_unknown_type(cx, ast.span(ty_node).clone(), name)
 	}
 
-	if ex + 1 < ast.extra.length() {
+	if ex + 1 < ast.extra.length().to_int_wrapping() {
 		argc := ast.extra[ex + 1].to_int()
 		for i in 0..argc {
 			check_type_node_unknowns(cx, ast, ast.extra[ex + 2 + i])
@@ -514,20 +519,20 @@ export fn type_param_span_at(source &String, after_end, file UInt32, idx Int) Sp
 	n := bytes.length()
 	var i = after_end.to_int()
 	if i < 0 { i = 0 }
-	while i < n and bytes.get(i) != 91 {
+	while i < n.to_int_wrapping() and bytes.get(i.to_uint64_wrapping()) != 91 {
 		i += 1
 	}
-	if i >= n { return Span(file, after_end, after_end) }
+	if i >= n.to_int_wrapping() { return Span(file, after_end, after_end) }
 
 	i += 1
 
 	var depth = 0
 	var cur = 0
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		if depth == 0 and cur == idx {
-			while i < n {
-				b := bytes.get(i).to_int()
+			while i < n.to_int_wrapping() {
+				b := bytes.get(i.to_uint64_wrapping()).to_int()
 				if b != 32 and b != 9 and b != 10 and b != 13 { break }
 
 				i += 1
@@ -537,7 +542,7 @@ export fn type_param_span_at(source &String, after_end, file UInt32, idx Int) Sp
 			return Span(file, pos, pos)
 		}
 
-		b := bytes.get(i).to_int()
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 
 		if b == 91 or b == 40 or b == 123 {
 			depth += 1
@@ -566,7 +571,7 @@ export fn check_default_type_param_order(
 	after_end := ast.name_span(decl).end
 	file := ast.span(decl).file
 
-	for idx in 0..infos.length() {
+	for idx in 0..infos.length().to_int_wrapping() {
 		info := infos[idx]
 
 		if info.default != AST_NONE {
@@ -603,9 +608,12 @@ export fn check_type_node_value_types(var cx &Checker, ast &Ast, ty_node UInt32)
 	ex := ast.rhs(ty_node).to_int()
 
 	if name_id == 0 {
-		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
+		if (
+			ex + 1 < ast.extra.length().to_int_wrapping()
+			and (ast.extra[ex] == 2 or ast.extra[ex] == 3)
+		) {
 			check_type_node_value_types(cx, ast, ast.extra[ex + 1])
-			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length().to_int_wrapping() {
 				check_type_node_value_types(cx, ast, ast.extra[ex + 2])
 			}
 		}
@@ -619,7 +627,7 @@ export fn check_type_node_value_types(var cx &Checker, ast &Ast, ty_node UInt32)
 	if aid != null and not cx.type_subst.contains(name) {
 		alias := cx.aliases[aid.to_int()]
 
-		if alias.mod_id >= 0 and alias.mod_id < cx.mod_asts.length() {
+		if alias.mod_id >= 0 and alias.mod_id < cx.mod_asts.length().to_int_wrapping() {
 			alias_ast := cx.mod_asts[alias.mod_id]
 			target := alias_ast.rhs(alias.decl)
 
@@ -635,7 +643,7 @@ export fn check_type_node_value_types(var cx &Checker, ast &Ast, ty_node UInt32)
 		}
 	}
 
-	if ex + 1 < ast.extra.length() {
+	if ex + 1 < ast.extra.length().to_int_wrapping() {
 		argc := ast.extra[ex + 1].to_int()
 		for i in 0..argc {
 			check_type_node_value_types(cx, ast, ast.extra[ex + 2 + i])
@@ -659,11 +667,28 @@ fn find_word_in_range(source &String, start, end Int, word &String) Int {
 	wlen := word.length()
 	var i = start
 
-	while i + wlen <= end and i + wlen <= bytes.length() {
-		if source.view(i, i + wlen) == word {
-			before_ok := i == 0 or not is_word_ch(bytes.get(i - 1))
+	while (
+		i + wlen.to_int_wrapping() <= end
+		and i + wlen.to_int_wrapping() <= bytes.length().to_int_wrapping()
+	) {
+		if (
+			source.view(
+				i.to_uint64_wrapping(),
+				(i + wlen.to_int_wrapping()).to_uint64_wrapping()
+			) == word
+		) {
+			before_ok := (
+				i == 0 or not is_word_ch(bytes.get((i - 1).to_uint64_wrapping()))
+			)
 			after_ok := (
-				i + wlen >= bytes.length() or not is_word_ch(bytes.get(i + wlen))
+				i + wlen.to_int_wrapping() >= bytes.length().to_int_wrapping()
+				or not is_word_ch(
+					bytes.get(
+						(
+							i + wlen.to_int_wrapping()
+						).to_uint64_wrapping()
+					)
+				)
 			)
 			if before_ok and after_ok { return i }
 		}
@@ -691,7 +716,10 @@ fn collect_module_exports(ast &Ast) List[String] {
 			ex := ast.rhs(decl).to_int()
 			pcount := ast.extra[ex + 2].to_int()
 			recv_idx := ex + 3 + pcount * 2 + 1
-			has_recv := recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0
+			has_recv := (
+				recv_idx < ast.extra.length().to_int_wrapping()
+				and ast.extra[recv_idx] != 0
+			)
 			if not has_recv and (ast.extra[ex + 1] % 2) == 1 {
 				out.append(ast.strings.get(ast.lhs(decl)).clone())
 			}
@@ -730,7 +758,10 @@ fn collect_module_private_decls(ast &Ast) Map[String, Bool] {
 			ex := ast.rhs(decl).to_int()
 			pcount := ast.extra[ex + 2].to_int()
 			recv_idx := ex + 3 + pcount * 2 + 1
-			has_recv := recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0
+			has_recv := (
+				recv_idx < ast.extra.length().to_int_wrapping()
+				and ast.extra[recv_idx] != 0
+			)
 			if not has_recv and (ast.extra[ex + 1] % 2) == 0 {
 				out[ast.strings.get(ast.lhs(decl)).clone()] = true
 			}
@@ -751,11 +782,11 @@ fn collect_module_private_decls(ast &Ast) Map[String, Bool] {
 fn path_stem(path &String) String {
 	bytes := path.view_bytes()
 	var start = 0
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 47 { start = i + 1 }
+	for i in 0..bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 47 { start = (i + 1) }
 	}
 
-	base := path.view(start, bytes.length()).clone()
+	base := path.view(start.to_uint64_wrapping(), bytes.length()).clone()
 	if base.ends_with(".ms") { return base.slice(0, base.length() - 3) }
 
 	return base
@@ -774,7 +805,7 @@ export fn check_module_imports(var cx &Checker, graph &ProjectGraph, mi Int) Voi
 		decl_s := dsp.start.to_int()
 		decl_e := dsp.end.to_int()
 		ex := mod.ast.lhs(decl).to_int()
-		if ex >= mod.ast.extra.length() { continue }
+		if ex >= mod.ast.extra.length().to_int_wrapping() { continue }
 
 		groups := mod.ast.extra[ex].to_int()
 		var cursor = ex + 1
@@ -782,7 +813,7 @@ export fn check_module_imports(var cx &Checker, graph &ProjectGraph, mi Int) Voi
 		var clause_off = decl_s
 
 		for _g in 0..groups {
-			if cursor + 1 >= mod.ast.extra.length() { break }
+			if cursor + 1 >= mod.ast.extra.length().to_int_wrapping() { break }
 
 			path_id := mod.ast.extra[cursor]
 			nc := mod.ast.extra[cursor + 1].to_int()
@@ -802,7 +833,9 @@ export fn check_module_imports(var cx &Checker, graph &ProjectGraph, mi Int) Voi
 
 				found_at := find_word_in_range(mod.source, search_from, decl_e, orig)
 				name_off := if found_at >= 0 { found_at } else { decl_s }
-				if found_at >= 0 { search_from = found_at + orig.length() }
+				if found_at >= 0 {
+					search_from = found_at + orig.length().to_int_wrapping()
+				}
 				if k == 0 { clause_off = name_off }
 
 				var local_off = name_off
@@ -814,13 +847,13 @@ export fn check_module_imports(var cx &Checker, graph &ProjectGraph, mi Int) Voi
 
 					if alias_at >= 0 {
 						local_off = alias_at
-						search_from = alias_at + alias.length()
+						search_from = alias_at + alias.length().to_int_wrapping()
 					}
 				}
 
 				name_sp := Span(
 					mod.id, name_off.to_uint32() or 0,
-					(name_off + orig.length()).to_uint32() or 0
+					(name_off + orig.length().to_int_wrapping()).to_uint32() or 0
 				)
 
 				// MS2002/MS2001: second import binding the same local name in this
@@ -898,15 +931,23 @@ export fn check_module_imports(var cx &Checker, graph &ProjectGraph, mi Int) Voi
 					if spec == "@std/concurrency/flow.ms" {
 						new_spec := "@std/concurrency/resilience.ms"
 						old_q := f"\"{spec}\""
-						q_at := mod.source.slice(decl_s, decl_e).index_of(old_q)
+						q_at := mod.source.slice(
+							decl_s.to_uint64_wrapping(), decl_e.to_uint64_wrapping()
+						).index_of(old_q)
 						var has_qfix = false
 						var qfix_sp = Span(0, 0, 0)
 
 						if q_at != null {
 							has_qfix = true
 							qfix_sp = Span(
-								mod.id, (decl_s + q_at).to_uint32() or 0,
-								(decl_s + q_at + old_q.length()).to_uint32() or 0
+								mod.id,
+								(
+									decl_s + q_at.to_int_wrapping()
+								).to_uint32() or 0,
+								(
+									decl_s + q_at.to_int_wrapping()
+									+ old_q.length().to_int_wrapping()
+								).to_uint32() or 0,
 							)
 						}
 
@@ -1081,12 +1122,15 @@ fn walk_public_type(
 	ex := ast.rhs(ty_node).to_int()
 
 	if name_id == 0 {
-		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
+		if (
+			ex + 1 < ast.extra.length().to_int_wrapping()
+			and (ast.extra[ex] == 2 or ast.extra[ex] == 3)
+		) {
 			walk_public_type(
 				cx, ast, ast.extra[ex + 1], decl_pos, private_types, private_aliases,
 				tparams, reported, visited_aliases
 			)
-			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length().to_int_wrapping() {
 				walk_public_type(
 					cx, ast, ast.extra[ex + 2], decl_pos, private_types,
 					private_aliases, tparams, reported, visited_aliases
@@ -1095,7 +1139,9 @@ fn walk_public_type(
 			return
 		}
 
-		if ast.is_union_type(ty_node) and ex + 1 < ast.extra.length() {
+		if ast.is_union_type(
+			ty_node
+		) and ex + 1 < ast.extra.length().to_int_wrapping() {
 			walk_public_type(
 				cx, ast, ast.extra[ex], decl_pos, private_types, private_aliases,
 				tparams, reported, visited_aliases
@@ -1115,7 +1161,7 @@ fn walk_public_type(
 		visited_aliases
 	)
 
-	if ex + 1 < ast.extra.length() {
+	if ex + 1 < ast.extra.length().to_int_wrapping() {
 		argc := ast.extra[ex + 1].to_int()
 		for i in 0..argc {
 			walk_public_type(
@@ -1144,7 +1190,7 @@ fn check_public_fn_sig(
 	var reported = Set[String]()
 	var visited_aliases = Set[String]()
 
-	if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
+	if recv_idx < ast.extra.length().to_int_wrapping() and ast.extra[recv_idx] != 0 {
 		recv_name := ast.strings.get(ast.extra[recv_idx]).clone()
 		check_private_type_name(
 			cx, ast, recv_name, decl_pos, private_types, private_aliases, tparams,
@@ -1153,14 +1199,14 @@ fn check_public_fn_sig(
 	}
 
 	for i in 0..pcount {
-		if ptype_base + i < ast.extra.length() {
+		if ptype_base + i < ast.extra.length().to_int_wrapping() {
 			walk_public_type(
 				cx, ast, ast.extra[ptype_base + i], decl_pos, private_types,
 				private_aliases, tparams, reported, visited_aliases
 			)
 		}
 	}
-	if ret_node_idx < ast.extra.length() {
+	if ret_node_idx < ast.extra.length().to_int_wrapping() {
 		walk_public_type(
 			cx, ast, ast.extra[ret_node_idx], decl_pos, private_types, private_aliases,
 			tparams, reported, visited_aliases
@@ -1238,7 +1284,10 @@ fn check_module_public_exports(var cx &Checker, mod &Module) Void {
 			}
 		} else if tag == NK_CONST_DECL {
 			ex := ast.rhs(decl).to_int()
-			if (ast.extra[ex] % 2) == 1 and ex + 1 < ast.extra.length() {
+			if (
+				(ast.extra[ex] % 2) == 1
+				and ex + 1 < ast.extra.length().to_int_wrapping()
+			) {
 				check_public_site(
 					cx, ast, ast.extra[ex + 1], decl_pos, private_types,
 					private_aliases, tparams
@@ -1252,7 +1301,7 @@ fn check_module_public_exports(var cx &Checker, mod &Module) Void {
 
 				for i in 0..fcount {
 					ft_idx := ex + 2 + i * 3 + 1
-					if ft_idx < ast.extra.length() {
+					if ft_idx < ast.extra.length().to_int_wrapping() {
 						check_public_site(
 							cx, ast, ast.extra[ft_idx], decl_pos, private_types,
 							private_aliases, tparams
@@ -1268,13 +1317,13 @@ fn check_module_public_exports(var cx &Checker, mod &Module) Void {
 				var cursor = ex + 2
 
 				for _c in 0..ccount {
-					if cursor + 1 >= ast.extra.length() { break }
+					if cursor + 1 >= ast.extra.length().to_int_wrapping() { break }
 
 					fc := ast.extra[cursor + 1].to_int()
 					cursor += 2
 
 					for _f in 0..fc {
-						if cursor + 1 >= ast.extra.length() { break }
+						if cursor + 1 >= ast.extra.length().to_int_wrapping() { break }
 
 						check_public_site(
 							cx, ast, ast.extra[cursor + 1], decl_pos, private_types,
@@ -1290,7 +1339,7 @@ fn check_module_public_exports(var cx &Checker, mod &Module) Void {
 			if (ast.extra[ex] % 2) == 1 {
 				mcount := ast.extra[ex + 1].to_int()
 				for i in 0..mcount {
-					if ex + 2 + i < ast.extra.length() {
+					if ex + 2 + i < ast.extra.length().to_int_wrapping() {
 						check_public_fn_sig(
 							cx, ast, ast.extra[ex + 2 + i], decl_pos, private_types,
 							private_aliases, tparams

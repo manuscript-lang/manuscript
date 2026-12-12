@@ -30,7 +30,7 @@ fn Replay.matches_places() Bool {
 		return false
 	}
 
-	for i in 0..self.actual.length() {
+	for i in 0..self.actual.length().to_int_wrapping() {
 		if blanked(self.actual[i]) != blanked(self.expected[i]) { return false }
 	}
 	return true
@@ -94,7 +94,7 @@ fn stdlib_line(name, needle &String, extra Int) Int? {
 	at := source.text.index_of(needle)
 	if at == null { return null }
 
-	return source.text.slice(0, at).split("\n").length() - 1 + extra
+	return (source.text.slice(0, at).split("\n").length() - 1).to_int_wrapping() + extra
 }
 
 // `text` with every `@LINE:<module>|<text>@` (optionally `|<n>` before the last `@`)
@@ -134,10 +134,10 @@ export fn replay(root, version &String) Replay {
 	var server = server_new(version)
 	var actual = List[String]()
 
-	for i in 0..requests.length() {
+	for i in 0..requests.length().to_int_wrapping() {
 		body := requests[i].replace("$ROOT_URI", root_uri(root)).replace("$ROOT", root)
 		var next String? = null
-		if i + 1 < requests.length() {
+		if i + 1 < requests.length().to_int_wrapping() {
 			next = requests[i + 1].replace("$ROOT_URI", root_uri(root)).replace(
 				"$ROOT", root
 			)

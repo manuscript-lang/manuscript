@@ -119,7 +119,7 @@ export fn enum_block_layout(module &MirModule, en &MirEnum) Layout {
 
 	var size = 8
 
-	for ci in 0..en.case_names.length() {
+	for ci in 0..en.case_names.length().to_int_wrapping() {
 		cs := boxed_case_size(module, en, ci)
 		if cs > size { size = cs }
 	}
@@ -128,10 +128,10 @@ export fn enum_block_layout(module &MirModule, en &MirEnum) Layout {
 }
 
 fn case_stop(en &MirEnum, ci Int) Int {
-	if ci + 1 < en.case_flat_offsets.length() {
+	if ci + 1 < en.case_flat_offsets.length().to_int_wrapping() {
 		return en.case_flat_offsets[ci + 1].to_int()
 	}
-	return en.flat_field_types.length()
+	return en.flat_field_types.length().to_int_wrapping()
 }
 
 fn case_field_types(en &MirEnum, ci Int) List[UInt32] {
@@ -145,7 +145,7 @@ fn case_field_types(en &MirEnum, ci Int) List[UInt32] {
 // are the byte offsets of every flat field, in the case that owns it.
 export fn boxed_field_offsets(module &MirModule, en &MirEnum) List[Int] {
 	var out = List[Int]()
-	for ci in 0..en.case_names.length() {
+	for ci in 0..en.case_names.length().to_int_wrapping() {
 		out.extend(offsets_of(module, case_field_types(en, ci), 8))
 	}
 	return out
@@ -161,7 +161,7 @@ export fn is_boxed_enum(module &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
 
 	idx := (ty - MIR_TY_ENUM_BASE).to_int()
-	return idx < module.enums.length() and module.enums[idx].boxed
+	return idx < module.enums.length().to_int_wrapping() and module.enums[idx].boxed
 }
 
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.
@@ -245,12 +245,12 @@ fn add_name(var b &ShapeBuild, text &String) Int {
 
 	at := b.strings.length()
 	raw := text.view_bytes()
-	for i in 0..raw.length() {
-		b.strings.append(raw.get(i).to_int())
+	for i in 0..raw.length().to_int_wrapping() {
+		b.strings.append(raw.get(i.to_uint64_wrapping()).to_int())
 	}
 	b.strings.append(0)
-	b.names[text.clone()] = at
-	return at
+	b.names[text.clone()] = at.to_int_wrapping()
+	return at.to_int_wrapping()
 }
 
 fn plain(kind, size, align Int) Shape {
@@ -284,13 +284,13 @@ export fn shape_of(module &MirModule, var b &ShapeBuild, ty UInt32) Int {
 	if known != null { return known }
 
 	at := b.shapes.length()
-	b.index[ty.to_int()] = at
+	b.index[ty.to_int()] = at.to_int_wrapping()
 	b.types.append(ty)
 	b.shapes.append(plain(SK_OPAQUE, 8, 8))
 
 	built := build_shape(module, b, ty)
 	b.shapes[at] = built
-	return at
+	return at.to_int_wrapping()
 }
 
 fn build_shape(module &MirModule, var b &ShapeBuild, ty UInt32) Shape {
@@ -373,19 +373,25 @@ fn record_shape(module &MirModule, var b &ShapeBuild, ty UInt32, base &Shape) Sh
 	var kids = List[Int]()
 	var names = List[Int]()
 
-	for i in 0..st.field_types.length() {
+	for i in 0..st.field_types.length().to_int_wrapping() {
 		kids.append(shape_of(module, b, st.field_types[i]))
 
-		fname := if i < st.field_names.length() { st.field_names[i].clone() } else { f"_{i}" }
+		fname := if i < st.field_names.length().to_int_wrapping() {
+			st.field_names[i].clone()
+		} else {
+			f"_{i}"
+		}
 		names.append(add_name(b, fname))
 	}
 
-	s.first = b.members.length()
-	s.count = st.field_types.length()
+	s.first = b.members.length().to_int_wrapping()
+	s.count = st.field_types.length().to_int_wrapping()
 
-	for i in 0..st.field_types.length() {
+	for i in 0..st.field_types.length().to_int_wrapping() {
 		// A `Void` field holds nothing, so a decoder has no value to default.
-		thunk := if i < st.field_default_funcs.length() and st.field_types[i] != MIR_TY_VOID {
+		thunk := if i < st.field_default_funcs.length().to_int_wrapping() and st.field_types[
+			i
+		] != MIR_TY_VOID {
 			st.field_default_funcs[i].to_int()
 		} else {
 			0
@@ -417,7 +423,7 @@ fn result_shape(module &MirModule, var b &ShapeBuild, ty UInt32, base &Shape) Sh
 	err_cname := add_name(b, "error")
 	val_fname := if has_ok { add_name(b, "value") } else { SHAPE_NONE }
 	err_fname := if has_err { add_name(b, "cause") } else { SHAPE_NONE }
-	s.first = b.members.length()
+	s.first = b.members.length().to_int_wrapping()
 	s.count = 2
 
 	ok_payload_at := s.first + 2
@@ -468,21 +474,25 @@ fn alternative_shape(
 	var kids = List[Int]()
 	var fnames = List[Int]()
 
-	for i in 0..en.flat_field_types.length() {
+	for i in 0..en.flat_field_types.length().to_int_wrapping() {
 		kids.append(shape_of(module, b, en.flat_field_types[i]))
 
-		fname := if i < en.flat_field_names.length() { en.flat_field_names[i].clone() } else { f"_{i}" }
+		fname := if i < en.flat_field_names.length().to_int_wrapping() {
+			en.flat_field_names[i].clone()
+		} else {
+			f"_{i}"
+		}
 		fnames.append(add_name(b, fname))
 	}
 
 	var cnames = en.case_names.map(c => 0)
-	for c in 0..en.case_names.length() {
-		cnames[c] = add_name(b, en.case_names[c])
+	for c in 0..en.case_names.length().to_int_wrapping() {
+		cnames[c.to_uint64_wrapping()] = add_name(b, en.case_names[c])
 	}
-	s.first = b.members.length()
-	s.count = ncases
+	s.first = b.members.length().to_int_wrapping()
+	s.count = ncases.to_int_wrapping()
 
-	var payload_at = s.first + ncases
+	var payload_at = s.first + ncases.to_int_wrapping()
 	var cases = List[Member]()
 	var payload = List[Member]()
 
@@ -491,9 +501,11 @@ fn alternative_shape(
 		stop := if c + 1 < ncases {
 			en.case_flat_offsets[c + 1].to_int()
 		} else {
-			en.flat_field_types.length()
+			en.flat_field_types.length().to_int_wrapping()
 		}
-		cases.append(Member(cnames[c], SHAPE_NONE, 0, c, payload_at, stop - start))
+		cases.append(Member(
+			cnames[c], SHAPE_NONE, 0, c.to_int_wrapping(), payload_at, stop - start
+		))
 		for i in start..stop {
 			payload.append(Member(fnames[i], kids[i], offs[i], 0, 0, 0))
 		}
@@ -516,16 +528,16 @@ fn put32(var out &List[Int], v Int) Void {
 
 export fn image_bytes(b &ShapeBuild, root Int) List[Int] {
 	shapes_at := 32
-	members_at := shapes_at + b.shapes.length() * 32
-	strings_at := members_at + b.members.length() * 32
+	members_at := shapes_at + (b.shapes.length() * 32).to_int_wrapping()
+	strings_at := members_at + (b.members.length() * 32).to_int_wrapping()
 	var out = List[Int]()
 	put32(out, SHAPE_MAGIC)
 	put32(out, shapes_at)
-	put32(out, b.shapes.length())
+	put32(out, b.shapes.length().to_int_wrapping())
 	put32(out, members_at)
-	put32(out, b.members.length())
+	put32(out, b.members.length().to_int_wrapping())
 	put32(out, strings_at)
-	put32(out, b.strings.length())
+	put32(out, b.strings.length().to_int_wrapping())
 	put32(out, root)
 
 	for s in b.shapes {
@@ -582,10 +594,14 @@ export fn wants_descriptor(b &ShapeBuild, at Int) Bool {
 export fn shape_text_hook(module &MirModule, ty UInt32) UInt32 {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si < module.structs.length() { return module.structs[si].text_hook_fn }
+		if si < module.structs.length().to_int_wrapping() {
+			return module.structs[si].text_hook_fn
+		}
 	} else if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei < module.enums.length() { return module.enums[ei].text_hook_fn }
+		if ei < module.enums.length().to_int_wrapping() {
+			return module.enums[ei].text_hook_fn
+		}
 	}
 
 	return 0
@@ -596,10 +612,14 @@ export fn shape_text_hook(module &MirModule, ty UInt32) UInt32 {
 export fn shape_json_hook(module &MirModule, ty UInt32) UInt32 {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si < module.structs.length() { return module.structs[si].json_hook_fn }
+		if si < module.structs.length().to_int_wrapping() {
+			return module.structs[si].json_hook_fn
+		}
 	} else if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei < module.enums.length() { return module.enums[ei].json_hook_fn }
+		if ei < module.enums.length().to_int_wrapping() {
+			return module.enums[ei].json_hook_fn
+		}
 	}
 
 	return 0

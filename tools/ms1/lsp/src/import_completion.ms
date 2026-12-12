@@ -129,13 +129,15 @@ fn bundled_modules() List[Bundled] {
 	return out
 }
 
-fn text_between(source &String, a, b Int) String => source.slice(a, b).clone()
+fn text_between(
+	source &String, a, b Int
+) String => source.slice(a.to_uint64_wrapping(), b.to_uint64_wrapping()).clone()
 
 // The offset where the line holding `at` starts.
 fn line_start(source &String, at Int) Int {
 	bytes := source.view_bytes()
 	var i = at
-	while i > 0 and bytes.get(i - 1) != 10 { i -= 1 }
+	while i > 0 and bytes.get((i - 1).to_uint64_wrapping()) != 10 { i -= 1 }
 	return i
 }
 
@@ -143,7 +145,11 @@ fn line_start(source &String, at Int) Int {
 fn line_end(source &String, at Int) Int {
 	bytes := source.view_bytes()
 	var i = at
-	while i < bytes.length() and bytes.get(i) != 10 { i += 1 }
+	while (
+		i < bytes.length().to_int_wrapping() and bytes.get(i.to_uint64_wrapping()) != 10
+	) {
+		i += 1
+	}
 	return i
 }
 
@@ -173,10 +179,12 @@ fn leaves_group(line &String) Bool {
 // The import declaration holding `offset`, or `null`.
 fn import_site(source &String, offset Int) Site? {
 	here := line_start(source, offset)
-	line := source.slice(here, line_end(source, offset))
+	line := source.slice(
+		here.to_uint64_wrapping(), line_end(source, offset).to_uint64_wrapping()
+	)
 
 	if starts_import(line) {
-		before := source.slice(here, offset)
+		before := source.slice(here.to_uint64_wrapping(), offset.to_uint64_wrapping())
 		grouped := starts_import(before) and opens_group(before)
 		return Site(grouped: grouped)
 	}
@@ -185,7 +193,9 @@ fn import_site(source &String, offset Int) Site? {
 
 	while at > 0 {
 		before := line_start(source, at - 1)
-		above := source.slice(before, at - 1)
+		above := source.slice(
+			before.to_uint64_wrapping(), (at - 1).to_uint64_wrapping()
+		)
 
 		if starts_import(above) {
 			if opens_group(above) { return Site(grouped: true) }
@@ -207,7 +217,7 @@ fn path_start(source &String, offset Int) Int? {
 	bytes := source.view_bytes()
 	var open Int? = null
 	for i in here..offset {
-		if bytes.get(i) == 34 {
+		if bytes.get(i.to_uint64_wrapping()) == 34 {
 			open = if open == null { i + 1 } else { null }
 		}
 	}
@@ -263,11 +273,11 @@ fn directory_items(dir, root, shown, prefix &String) List[Item] {
 fn path_items(path, prefix &String) List[Item] {
 	var out = bundled_paths(prefix)
 	dir := lexical_path(path).dirname().text
-	slash := prefix.last_index_of("/") or -1
+	slash := (prefix.last_index_of("/") or 18446744073709551615).to_int_wrapping()
 	shown := if slash < 0 {
 		""
 	} else {
-		prefix.slice(0, slash + 1).clone()
+		prefix.slice(0, (slash + 1).to_uint64_wrapping()).clone()
 	}
 	relative := prefix.starts_with("./") or prefix.starts_with("../")
 	manifest := find_enclosing_manifest(dir)
@@ -295,7 +305,9 @@ fn path_items(path, prefix &String) List[Item] {
 
 // The module path of the `from "..."` after `from` on the same line, or `null`.
 fn following_path(source &String, at Int) String? {
-	rest := source.slice(at, line_end(source, at))
+	rest := source.slice(
+		at.to_uint64_wrapping(), line_end(source, at).to_uint64_wrapping()
+	)
 	parts := rest.split_once("from \"")
 	if parts == null { return null }
 
@@ -316,7 +328,11 @@ fn imported_names(source &String, offset, start, end Int, grouped Bool) Set[Stri
 		while at > 0 {
 			before := line_start(source, at - 1)
 
-			if starts_import(source.slice(before, at - 1)) {
+			if starts_import(
+				source.slice(
+					before.to_uint64_wrapping(), (at - 1).to_uint64_wrapping()
+				)
+			) {
 				from = before
 				break
 			}
@@ -328,8 +344,10 @@ fn imported_names(source &String, offset, start, end Int, grouped Bool) Set[Stri
 	var to = line_end(source, offset)
 
 	if grouped {
-		close := source.slice(offset, source.length()).index_of(")")
-		if close != null { to = offset + close }
+		close := source.slice(
+			offset.to_uint64_wrapping(), source.length()
+		).index_of(")")
+		if close != null { to = offset + close.to_int_wrapping() }
 	}
 
 	bytes := source.view_bytes()
@@ -337,7 +355,7 @@ fn imported_names(source &String, offset, start, end Int, grouped Bool) Set[Stri
 	var in_string = false
 
 	while i < to {
-		b := bytes.get(i)
+		b := bytes.get(i.to_uint64_wrapping())
 		if b == 34 { in_string = not in_string }
 
 		if in_string or not is_word(b) {
@@ -346,9 +364,9 @@ fn imported_names(source &String, offset, start, end Int, grouped Bool) Set[Stri
 		}
 
 		var j = i
-		while j < to and is_word(bytes.get(j)) { j += 1 }
+		while j < to and is_word(bytes.get(j.to_uint64_wrapping())) { j += 1 }
 
-		word := source.slice(i, j)
+		word := source.slice(i.to_uint64_wrapping(), j.to_uint64_wrapping())
 		if word != "import" and word != "from" and (j <= start or i >= end) {
 			out.add(word.clone())
 		}
@@ -405,11 +423,11 @@ fn module_text(path, spec &String, overlay &Map[String, String]) String? {
 		loaded := load_manifest(manifest)
 		if loaded.is_error() { return null }
 
-		slash := spec.index_of("/") or -1
+		slash := (spec.index_of("/") or 18446744073709551615).to_int_wrapping()
 		name := if slash < 0 {
 			spec.clone()
 		} else {
-			spec.slice(0, slash).clone()
+			spec.slice(0, slash.to_uint64_wrapping()).clone()
 		}
 		root := loaded.get().deps.get(name)
 		if root == null { return null }
@@ -417,7 +435,7 @@ fn module_text(path, spec &String, overlay &Map[String, String]) String? {
 		rest := if slash < 0 {
 			""
 		} else {
-			spec.slice(slash + 1, spec.length()).clone()
+			spec.slice((slash + 1).to_uint64_wrapping(), spec.length()).clone()
 		}
 		file = lexical_path(lexical_path(root.clone()).join([rest]).text).normalize().text
 	}
@@ -470,24 +488,35 @@ export fn import_completion(
 		var close = offset
 		bytes := source.view_bytes()
 		while (
-			close < bytes.length() and bytes.get(close) != 34 and bytes.get(close) != 10
+			close < bytes.length().to_int_wrapping()
+			and bytes.get(close.to_uint64_wrapping()) != 34
+			and bytes.get(close.to_uint64_wrapping()) != 10
 		) {
 			close += 1
 		}
 
-		items := path_items(path, source.slice(opened, offset))
+		items := path_items(
+			path, source.slice(opened.to_uint64_wrapping(), offset.to_uint64_wrapping())
+		)
 		range := range_between(source, line_starts(source), opened, close)
 		return encode(items.map(i => completion_item(i, range.clone())))
 	}
 
 	bytes := source.view_bytes()
 	var start = offset
-	while start > 0 and is_word(bytes.get(start - 1)) { start -= 1 }
+	while start > 0 and is_word(bytes.get((start - 1).to_uint64_wrapping())) {
+		start -= 1
+	}
 
 	var end = offset
-	while end < bytes.length() and is_word(bytes.get(end)) { end += 1 }
+	while (
+		end < bytes.length().to_int_wrapping()
+		and is_word(bytes.get(end.to_uint64_wrapping()))
+	) {
+		end += 1
+	}
 
-	prefix := source.slice(start, offset)
+	prefix := source.slice(start.to_uint64_wrapping(), offset.to_uint64_wrapping())
 	imported := imported_names(source, offset, start, end, site.grouped)
 	spec := following_path(source, end)
 	var items = List[Item]()

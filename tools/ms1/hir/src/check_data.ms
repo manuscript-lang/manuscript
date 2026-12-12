@@ -38,7 +38,7 @@ fn blocked_field(
 	var cx &Checker, types &List[UInt32], names &List[String], path &String,
 	seen &List[UInt32]
 ) DataBlocker? {
-	for i in 0..types.length() {
+	for i in 0..types.length().to_int_wrapping() {
 		below := if path.is_empty() { names[i].clone() } else { f"{path}.{names[i]}" }
 		found := data_walk(cx, types[i], below, seen)
 		if found != null { return found }
@@ -76,14 +76,14 @@ fn data_walk(
 
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
-		if sid < 0 or sid >= cx.hir.structs.length() { return null }
+		if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return null }
 
 		st := cx.hir.structs[sid].clone()
 
 		if st.is_iface {
 			if st.is_data or declared_name(st.name) == "Data" { return null }
 			if (
-				sid < cx.struct_decl_nodes.length()
+				sid < cx.struct_decl_nodes.length().to_int_wrapping()
 				and cx.struct_decl_nodes[sid] == AST_NONE
 			) {
 				return blocker(ty, "a type parameter with no Data bound", "", path)
@@ -120,7 +120,7 @@ fn data_walk(
 
 	if is_enum_ty(ty) {
 		eid := enum_idx(ty)
-		if eid < 0 or eid >= cx.hir.enums.length() { return null }
+		if eid < 0 or eid >= cx.hir.enums.length().to_int_wrapping() { return null }
 
 		en := cx.hir.enums[eid].clone()
 		if en.is_opaque {

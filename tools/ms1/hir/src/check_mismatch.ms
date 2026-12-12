@@ -47,7 +47,7 @@ fn is_error_struct(cx &Checker, ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0 and sid < cx.hir.structs.length()
+		sid >= 0 and sid < cx.hir.structs.length().to_int_wrapping()
 		and declared_name(cx.hir.structs[sid].name) == "Error"
 	)
 }
@@ -86,15 +86,19 @@ fn has_generic_operation(cx &Checker, contract UInt32) Bool {
 	if not is_struct_ty(contract) { return false }
 
 	sid := struct_idx(contract)
-	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return false }
 
 	base := cx.hir.structs[sid].generic_base
 	base_sid := if base == null { sid } else { (base or 0).to_int() }
-	if base_sid < 0 or base_sid >= cx.struct_decl_nodes.length() { return false }
+	if base_sid < 0 or base_sid >= cx.struct_decl_nodes.length().to_int_wrapping() {
+		return false
+	}
 
 	decl := cx.struct_decl_nodes[base_sid]
 	mi := cx.struct_mod_ids[base_sid]
-	if decl == AST_NONE or mi < 0 or mi >= cx.mod_asts.length() { return false }
+	if decl == AST_NONE or mi < 0 or mi >= cx.mod_asts.length().to_int_wrapping() {
+		return false
+	}
 
 	ast := cx.mod_asts[mi]
 	if ast.tag(decl) != NK_INTERFACE_DECL { return false }
@@ -117,19 +121,21 @@ fn is_source_concrete(cx &Checker, ty UInt32) Bool {
 		if cx.iface_types.contains(ty) or cx.is_free_type_variable(ty) { return false }
 
 		sid := struct_idx(ty)
-		if sid < 0 or sid >= cx.struct_decl_nodes.length() { return false }
+		if sid < 0 or sid >= cx.struct_decl_nodes.length().to_int_wrapping() {
+			return false
+		}
 
 		base := cx.hir.structs[sid].generic_base
 		base_sid := if base == null { sid } else { (base or 0).to_int() }
 		return (
-			base_sid >= 0 and base_sid < cx.struct_decl_nodes.length()
+			base_sid >= 0 and base_sid < cx.struct_decl_nodes.length().to_int_wrapping()
 			and cx.struct_decl_nodes[base_sid] != AST_NONE
 		)
 	}
 
 	if is_enum_ty(ty) {
 		eid := enum_idx(ty)
-		return eid >= 0 and eid < cx.hir.enums.length()
+		return eid >= 0 and eid < cx.hir.enums.length().to_int_wrapping()
 	}
 
 	return false
@@ -146,19 +152,19 @@ export fn shape_gap(cx &Checker, receiver, contract UInt32) String? {
 	if not is_struct_ty(contract) { return null }
 
 	sid := struct_idx(contract)
-	if sid < 0 or sid >= cx.hir.structs.length() { return null }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return null }
 
 	ops := cx.hir.structs[sid].iface_methods
 	if ops.is_empty() { return null }
 
 	for fid in ops {
-		if fid.to_int() >= cx.hir.funcs.length() { continue }
+		if fid.to_int() >= cx.hir.funcs.length().to_int_wrapping() { continue }
 
 		op := cx.hir.funcs[fid.to_int()]
 		at := op.name.last_index_of("__") or 0
 		mname := op.name.slice(at + 2, op.name.length())
 		found := cx.lookup_method_fn(receiver, mname)
-		if found == null or found.to_int() >= cx.hir.funcs.length() {
+		if found == null or found.to_int() >= cx.hir.funcs.length().to_int_wrapping() {
 			return f"{mname} is missing"
 		}
 
@@ -173,7 +179,7 @@ export fn shape_gap(cx &Checker, receiver, contract UInt32) String? {
 			and have.ret_type == want_ret
 		)
 
-		for pi in 1..op.param_types.length() {
+		for pi in 1..op.param_types.length().to_int_wrapping() {
 			if not matches { break }
 
 			if (
@@ -295,13 +301,15 @@ export fn report_mismatch(
 	)
 
 	if uncalled_function(cx, actual, expected) {
-		if is_atomic(ast, expr) { mark_fix(cx, ast, expr, at, FIX_CALL) }
+		if is_atomic(ast, expr) {
+			mark_fix(cx, ast, expr, at.to_int_wrapping(), FIX_CALL)
+		}
 	} else if actual == TY_INT and expected == TY_FLOAT64 {
-		mark_fix(cx, ast, expr, at, FIX_FLOAT_VALUE)
+		mark_fix(cx, ast, expr, at.to_int_wrapping(), FIX_FLOAT_VALUE)
 	} else if (
 		(actual == TY_INT or actual == TY_FLOAT64 or actual == TY_BOOL)
 		and expected == TY_STRING
 	) {
-		mark_fix(cx, ast, expr, at, FIX_TEXT)
+		mark_fix(cx, ast, expr, at.to_int_wrapping(), FIX_TEXT)
 	}
 }

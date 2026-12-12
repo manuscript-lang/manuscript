@@ -22,7 +22,7 @@ test "synthetic Decimal uses inline24 3-word non-word layout and runtime methods
 
 	var found_idx = -1
 
-	for i in 0..hir.structs.length() {
+	for i in 0..hir.structs.length().to_int_wrapping() {
 		if hir.structs[i].name == "Decimal" {
 			found_idx = i
 			break

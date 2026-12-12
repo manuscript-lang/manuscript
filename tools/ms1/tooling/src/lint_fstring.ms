@@ -17,12 +17,15 @@ fn quantifiers(raw &String, start UInt32, var findings &List[LintFinding]) Void 
 	bytes := raw.view_bytes()
 	var i = 0
 
-	while i < bytes.length() {
+	while i < bytes.length().to_int_wrapping() {
 		if bytes[i] == 92 {
 			// `\u{2026}` is a code point escape, not an interpolation.
-			if i + 2 < bytes.length() and bytes[i + 1] == 117 and bytes[i + 2] == 123 {
+			if (
+				i + 2 < bytes.length().to_int_wrapping() and bytes[i + 1] == 117
+				and bytes[i + 2] == 123
+			) {
 				i += 3
-				while i < bytes.length() and bytes[i] != 125 {
+				while i < bytes.length().to_int_wrapping() and bytes[i] != 125 {
 					i += 1
 				}
 				i += 1
@@ -39,12 +42,17 @@ fn quantifiers(raw &String, start UInt32, var findings &List[LintFinding]) Void 
 		}
 
 		var j = i + 1
-		while j < bytes.length() and is_digit(bytes[j]) {
+		while j < bytes.length().to_int_wrapping() and is_digit(bytes[j]) {
 			j += 1
 		}
 
-		if j > i + 1 and j < bytes.length() and bytes[j] == 125 {
-			digits := bytes.view(i + 1, j).decode_utf8() or ""
+		if j > i + 1 and j < bytes.length().to_int_wrapping() and bytes[j] == 125 {
+			digits := (
+				bytes.view(
+					(i + 1).to_uint64_wrapping(), j.to_uint64_wrapping()
+				).decode_utf8()
+				or ""
+			)
 			findings.append(lint_finding(
 				"MSL117", start + ((i + 1).to_uint32() or 0), message(digits)
 			))
@@ -62,7 +70,7 @@ export fn lint_fstrings(source &String) List[LintFinding] {
 
 	ast := loaded.ast
 
-	for i in 1..ast.tags.length() {
+	for i in 1..ast.tags.length().to_int_wrapping() {
 		if ast.tags[i] == NK_FSTR_LIT {
 			raw := ast.strings.get(ast.a[i]).clone()
 			quantifiers(raw, ast.spans[i].start, findings)

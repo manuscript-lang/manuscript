@@ -161,7 +161,9 @@ export fn check_ast_impl(ast &Ast) HirModule {
 		ex := ast.rhs(decl).to_int()
 		pcount := ast.extra[ex + 2].to_int()
 		recv_idx := ex + 3 + pcount * 2 + 1
-		if recv_idx >= ast.extra.length() or ast.extra[recv_idx] == 0 { continue }
+		if recv_idx >= ast.extra.length().to_int_wrapping() or ast.extra[recv_idx] == 0 {
+			continue
+		}
 
 		rname := ast.strings.get(ast.extra[recv_idx]).clone()
 		rsid := cx.struct_id(rname)
@@ -310,7 +312,11 @@ export fn check_ast_impl(ast &Ast) HirModule {
 		pcount := ast.extra[ex + 2].to_int()
 		body_node := ast.extra[ex + 3 + pcount * 2]
 		recv_idx := ex + 3 + pcount * 2 + 1
-		recv_id := if recv_idx < ast.extra.length() { ast.extra[recv_idx] } else { 0 }
+		recv_id := if recv_idx < ast.extra.length().to_int_wrapping() {
+			ast.extra[recv_idx]
+		} else {
+			0
+		}
 		var pnames = List[String]()
 		var ptypes = List[UInt32]()
 		var pvars = List[Bool]()
@@ -402,7 +408,7 @@ export fn check_ast_impl(ast &Ast) HirModule {
 				}
 			}
 
-			if not lazy and val.to_int() >= start_n {
+			if not lazy and val.to_int() >= start_n.to_int_wrapping() {
 				cx.hir.default_first[val] = start_n.to_uint32() or 0
 			}
 			pdefs.append(if lazy { HIR_NONE } else { val })
@@ -431,7 +437,7 @@ export fn check_ast_impl(ast &Ast) HirModule {
 	// Pass 2: type-check each function body and populate ModuleSummary.
 	var i = 0
 
-	while i < cx.hir.funcs.length() {
+	while i < cx.hir.funcs.length().to_int_wrapping() {
 		decl_i := cx.fn_decl_nodes[i]
 
 		// A closure body lifted while checking another function is already complete.

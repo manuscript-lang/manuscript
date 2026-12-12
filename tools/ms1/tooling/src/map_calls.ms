@@ -59,7 +59,7 @@ fn callee_label(hir &HirModule, callee &HirFunc, stem &String) String {
 
 // The fact of `file` whose declaration holds `offset`, or -1.
 export fn owner_of(model &MapModel, file &String, offset Int) Int {
-	for i in 0..model.facts.length() {
+	for i in 0..model.facts.length().to_int_wrapping() {
 		f := model.facts[i]
 		if f.file == file and f.from <= offset and offset < f.to and is_callable(f) {
 			return i
@@ -74,7 +74,7 @@ fn is_callable(
 ) Bool => (f.kind == "fn" or f.kind == "method" or f.kind == "test")
 
 export fn declared_at(model &MapModel, file &String, offset Int) Int {
-	for i in 0..model.facts.length() {
+	for i in 0..model.facts.length().to_int_wrapping() {
 		f := model.facts[i]
 		if f.file == file and f.from == offset and is_callable(f) { return i }
 	}
@@ -92,17 +92,22 @@ fn attach_calls(
 	var model &MapModel, graph &ProjectGraph, hir &HirModule, paths &List[String]
 ) Void {
 	var by_id = Map[UInt32, Int]()
-	for i in 0..hir.funcs.length() {
+	for i in 0..hir.funcs.length().to_int_wrapping() {
 		by_id.add(hir.funcs[i].id, i)
 	}
 
 	reached := std_effects(graph, hir)
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] == HK_PRINT {
 			print_site := hir.spans[n]
 			print_file := print_site.file.to_int()
-			if print_file >= paths.length() or paths[print_file].is_empty() { continue }
+			if (
+				print_file >= paths.length().to_int_wrapping()
+				or paths[print_file].is_empty()
+			) {
+				continue
+			}
 
 			print_owner := owner_of(model, paths[print_file], print_site.start.to_int())
 			if print_owner < 0 { continue }
@@ -118,7 +123,9 @@ fn attach_calls(
 
 		site := hir.spans[n]
 		file := site.file.to_int()
-		if file >= paths.length() or paths[file].is_empty() { continue }
+		if file >= paths.length().to_int_wrapping() or paths[file].is_empty() {
+			continue
+		}
 
 		owner := owner_of(model, paths[file], site.start.to_int())
 		if owner < 0 { continue }
@@ -130,7 +137,7 @@ fn attach_calls(
 		callee := hir.funcs[target_fn]
 		cfile := callee.span.file.to_int()
 
-		if cfile < paths.length() and not paths[cfile].is_empty() {
+		if cfile < paths.length().to_int_wrapping() and not paths[cfile].is_empty() {
 			target := declared_at(model, paths[cfile], callee.span.start.to_int())
 
 			if target >= 0 {
@@ -146,7 +153,7 @@ fn attach_calls(
 
 		if is_ref { continue }
 
-		stem := if cfile < graph.modules.length() {
+		stem := if cfile < graph.modules.length().to_int_wrapping() {
 			module_stem(graph.modules[cfile].path)
 		} else {
 			""
@@ -154,14 +161,14 @@ fn attach_calls(
 		label := callee_label(hir, callee, stem)
 		add_unique(model.facts[owner].external, label)
 
-		if cfile < graph.modules.length() {
+		if cfile < graph.modules.length().to_int_wrapping() {
 			shown := graph.modules[cfile].path.replace(f"{graph.stdlib_root}/", "")
 			model.library_refs.add(
 				label.clone(), f"@std/{shown}#fn#{written_name(callee.name)}"
 			)
 		}
 
-		if cfile < graph.modules.length() {
+		if cfile < graph.modules.length().to_int_wrapping() {
 			effects := reached[target_fn]
 
 			// A method's effects reach its caller but are not listed on a line of
@@ -179,7 +186,7 @@ fn attach_calls(
 	attach_operations(model, hir, paths)
 	spread_effects(model)
 
-	for i in 0..model.facts.length() {
+	for i in 0..model.facts.length().to_int_wrapping() {
 		model.facts[i].calls = model.facts[i].calls.sorted()
 		model.facts[i].external = model.facts[i].external.sorted()
 	}
@@ -198,7 +205,7 @@ export fn interface_label(hir &HirModule, node Int) String {
 // the node's type for a value built by a constructor (`Shape(1, 1)`, `Failure.Bad(..)`,
 // `ok(..)`). A method the project declares is a call edge instead.
 fn attach_operations(var model &MapModel, hir &HirModule, paths &List[String]) Void {
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		tag := hir.tags[n]
 		built := (
 			tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT or tag == HK_RES_OK
@@ -215,7 +222,9 @@ fn attach_operations(var model &MapModel, hir &HirModule, paths &List[String]) V
 
 		site := hir.spans[n]
 		file := site.file.to_int()
-		if file >= paths.length() or paths[file].is_empty() { continue }
+		if file >= paths.length().to_int_wrapping() or paths[file].is_empty() {
+			continue
+		}
 
 		owner := owner_of(model, paths[file], site.start.to_int())
 		if owner >= 0 { add_unique(model.facts[owner].external, label) }
@@ -230,7 +239,7 @@ fn is_check_fact(f &MapFact) Bool => f.kind == "test" or f.kind == "bench"
 // the program does when it runs, and they are not part of it (the C facts follow the
 // same rule).
 fn spread_effects(var model &MapModel) Void {
-	for i in 0..model.facts.length() {
+	for i in 0..model.facts.length().to_int_wrapping() {
 		var own = model.facts[i].effects.clone()
 		if is_check_fact(model.facts[i]) { continue }
 
@@ -245,7 +254,7 @@ fn spread_effects(var model &MapModel) Void {
 	while changed {
 		changed = false
 
-		for i in 0..model.facts.length() {
+		for i in 0..model.facts.length().to_int_wrapping() {
 			if is_check_fact(model.facts[i]) { continue }
 
 			var keys = model.facts[i].calls.clone()
@@ -265,7 +274,7 @@ fn spread_effects(var model &MapModel) Void {
 		}
 	}
 
-	for i in 0..model.facts.length() {
+	for i in 0..model.facts.length().to_int_wrapping() {
 		model.facts[i].effects = model.facts[i].effects.sorted()
 	}
 }

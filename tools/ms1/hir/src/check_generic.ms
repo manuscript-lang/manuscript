@@ -109,7 +109,7 @@ fn argument_with_extra(
 		if found != TY_ERROR and found < TY_STRUCT_BASE { return found }
 	}
 
-	if extra_mi >= 0 and extra_mi < cx.mod_asts.length() {
+	if extra_mi >= 0 and extra_mi < cx.mod_asts.length().to_int_wrapping() {
 		east := cx.mod_asts[extra_mi].clone()
 
 		for bound in extra_bounds {
@@ -140,7 +140,7 @@ fn argument_with_extra(
 		if found != TY_ERROR and cx.iface_types.contains(found) { return found }
 	}
 
-	if extra_mi >= 0 and extra_mi < cx.mod_asts.length() {
+	if extra_mi >= 0 and extra_mi < cx.mod_asts.length().to_int_wrapping() {
 		east := cx.mod_asts[extra_mi].clone()
 
 		for bound in extra_bounds {
@@ -176,15 +176,18 @@ export fn arguments(var cx &Checker, ast &Ast, decl UInt32, mi Int) List[UInt32]
 		pcount := ast.extra[ex + 2].to_int()
 		recv_idx := ex + 3 + pcount * 2 + 1
 
-		if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
+		if recv_idx < ast.extra.length().to_int_wrapping() and ast.extra[recv_idx] != 0 {
 			rname := ast.strings.get(ast.extra[recv_idx])
 			rbase := rname.slice(0, rname.index_of("[") or rname.length())
 			sid := cx.struct_id(rbase)
 
 			if (
-				sid != null and sid.to_int() < cx.struct_decl_nodes.length()
+				sid != null
+				and sid.to_int() < cx.struct_decl_nodes.length().to_int_wrapping()
 				and cx.struct_decl_nodes[sid.to_int()] != AST_NONE
-				and cx.struct_mod_ids[sid.to_int()] < cx.mod_asts.length()
+				and cx.struct_mod_ids[
+					sid.to_int()
+				] < cx.mod_asts.length().to_int_wrapping()
 			) {
 				rmi := cx.struct_mod_ids[sid.to_int()]
 				recv_infos = cx.mod_asts[rmi].type_param_info(
@@ -197,8 +200,8 @@ export fn arguments(var cx &Checker, ast &Ast, decl UInt32, mi Int) List[UInt32]
 
 	var out = List[UInt32]()
 
-	for k in 0..infos.length() {
-		eb := if k < recv_infos.length() {
+	for k in 0..infos.length().to_int_wrapping() {
+		eb := if k < recv_infos.length().to_int_wrapping() {
 			recv_infos[k].bounds.clone()
 		} else {
 			List[UInt32]()
@@ -230,7 +233,7 @@ fn builtin_receiver(
 ) UInt32? {
 	ex := ast.rhs(decl).to_int()
 	at := ex + 3 + ast.extra[ex + 2].to_int() * 2 + 1
-	if at >= ast.extra.length() or args.is_empty() { return null }
+	if at >= ast.extra.length().to_int_wrapping() or args.is_empty() { return null }
 
 	name := ast.strings.get(ast.extra[at])
 	if name == "List" {
@@ -252,7 +255,7 @@ export fn specialise_unused_generics(var cx &Checker, mi Int) List[UInt32] {
 	first := cx.hir.funcs.length()
 	structs := cx.mono_structs.keys().clone()
 
-	for sid in 0..cx.struct_decl_nodes.length() {
+	for sid in 0..cx.struct_decl_nodes.length().to_int_wrapping() {
 		decl := cx.struct_decl_nodes[sid]
 		if decl == AST_NONE or cx.struct_mod_ids[sid] != mi { continue }
 		if cx.hir.structs[sid].is_iface or has_instance(structs, sid) { continue }
@@ -261,7 +264,7 @@ export fn specialise_unused_generics(var cx &Checker, mi Int) List[UInt32] {
 		void instantiate_struct(cx, sid.to_uint32() or 0, arguments(cx, ast, decl, mi))
 	}
 
-	for fid in 0..cx.fn_decl_nodes.length() {
+	for fid in 0..cx.fn_decl_nodes.length().to_int_wrapping() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
 		if ast.tag(decl) != NK_FN_DECL or ast.type_params(decl).is_empty() {
@@ -287,7 +290,10 @@ export fn specialise_unused_generics(var cx &Checker, mi Int) List[UInt32] {
 			pcount := ast.extra[ex + 2].to_int()
 			recv_idx := ex + 3 + pcount * 2 + 1
 
-			if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
+			if (
+				recv_idx < ast.extra.length().to_int_wrapping()
+				and ast.extra[recv_idx] != 0
+			) {
 				rname := ast.strings.get(ast.extra[recv_idx])
 				rbase := rname.slice(0, rname.index_of("[") or rname.length())
 				sid := cx.struct_id(rbase)
@@ -302,7 +308,7 @@ export fn specialise_unused_generics(var cx &Checker, mi Int) List[UInt32] {
 
 	// Also check type-set methods (`fn Length.size()`) once against their abstract
 	// `Self` receiver so diagnostics name `Self` rather than a concrete member.
-	for fid in 0..cx.fn_decl_nodes.length() {
+	for fid in 0..cx.fn_decl_nodes.length().to_int_wrapping() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
 		if cx.body_nodes[fid] != AST_NONE { continue }

@@ -306,7 +306,7 @@ fn var OwnChecker.move_err(node UInt32, msg String) Void {
 fn where(hir &HirModule, tables &List[LineTable], node UInt32) String {
 	span := hir.span(node)
 	file := span.file.to_int()
-	if file >= tables.length() { return "" }
+	if file >= tables.length().to_int_wrapping() { return "" }
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
@@ -314,7 +314,7 @@ fn where(hir &HirModule, tables &List[LineTable], node UInt32) String {
 
 fn where_span(tables &List[LineTable], span &Span) String {
 	file := span.file.to_int()
-	if file >= tables.length() { return "" }
+	if file >= tables.length().to_int_wrapping() { return "" }
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
@@ -323,7 +323,7 @@ fn where_span(tables &List[LineTable], span &Span) String {
 // The views of `owner` (other than `except`) cannot be read after `node` moved or
 // changed it.
 fn var OwnChecker.break_views(owner, except Int, node UInt32, by_move Bool) Void {
-	for i in 0..self.root.length() {
+	for i in 0..self.root.length().to_int_wrapping() {
 		if i == owner or i == except { continue }
 
 		if self.root[i] != owner {
@@ -333,14 +333,14 @@ fn var OwnChecker.break_views(owner, except Int, node UInt32, by_move Bool) Void
 
 		if self.broken[i] != HIR_NONE { continue }
 
-		self.broken[i] = node
-		self.broke_by_move[i] = by_move
+		self.broken[i.to_uint64_wrapping()] = node
+		self.broke_by_move[i.to_uint64_wrapping()] = by_move
 	}
 }
 
 // Whether the first pass saw `owner` used after the current point.
 fn OwnChecker.used_later(owner Int) Bool => (
-	not self.returning and owner < self.last_use.length()
+	not self.returning and owner < self.last_use.length().to_int_wrapping()
 	and self.last_use[owner] > self.clock
 )
 
@@ -348,16 +348,18 @@ fn OwnChecker.used_later(owner Int) Bool => (
 // is only ever a view.
 fn OwnChecker.borrowed_param(local Int) Bool {
 	return (
-		local < self.func.param_names.length()
-		and local < self.func.param_modes.length() and self.func.param_modes[local] != 1
+		local < self.func.param_names.length().to_int_wrapping()
+		and local < self.func.param_modes.length().to_int_wrapping()
+		and self.func.param_modes[local] != 1
 	)
 }
 
 // Whether `local` is, or looks at, a `hold` parameter, which outlives the call.
 fn OwnChecker.holds_param(local Int) Bool {
 	return (
-		local < self.func.param_modes.length()
-		and local < self.func.param_names.length() and self.func.param_modes[local] == 2
+		local < self.func.param_modes.length().to_int_wrapping()
+		and local < self.func.param_names.length().to_int_wrapping()
+		and self.func.param_modes[local] == 2
 	)
 }
 
@@ -376,7 +378,7 @@ fn OwnChecker.copies(ty UInt32) Bool {
 fn OwnChecker.used_later_other(owner, except Int) Bool {
 	if self.returning or self.last_by.is_empty() { return false }
 
-	for l in 0..self.last_by.length() {
+	for l in 0..self.last_by.length().to_int_wrapping() {
 		if l == except { continue }
 		if l != owner and self.root[l] != owner { continue }
 		if self.last_by[l] > self.clock { return true }
@@ -386,18 +388,18 @@ fn OwnChecker.used_later_other(owner, except Int) Bool {
 }
 
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
-	if local_id.to_int() >= self.state.length() { return }
+	if local_id.to_int() >= self.state.length().to_int_wrapping() { return }
 
 	idx := self.root[local_id.to_int()]
 	lo := local_id.to_int()
 
 	if not self.closing {
-		self.seen[idx] = self.clock
-		self.seen_by[lo] = self.clock
+		self.seen[idx.to_uint64_wrapping()] = self.clock
+		self.seen_by[lo.to_uint64_wrapping()] = self.clock
 	}
 
 	if not self.in_field and not self.closing {
-		self.whole_seen[idx] = self.clock
+		self.whole_seen[idx.to_uint64_wrapping()] = self.clock
 
 		var uses = self.whole_uses.get(idx) or List[Int]()
 		uses.append(self.clock)
@@ -405,7 +407,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	}
 
 	if self.broken[lo] != HIR_NONE {
-		self.broken[lo] = HIR_NONE
+		self.broken[lo.to_uint64_wrapping()] = HIR_NONE
 		return
 	}
 
@@ -415,14 +417,14 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	st := self.state[idx]
 
 	if st == OWN_MOVED or st == OWN_MAYBE_MOVED {
-		self.state[idx] = OWN_LIVE
+		self.state[idx.to_uint64_wrapping()] = OWN_LIVE
 		return
 	}
 
 	if is_move {
 		self.break_views(idx, lo, node, true)
-		self.state[idx] = OWN_MOVED
-		self.moved_at[idx] = node
+		self.state[idx.to_uint64_wrapping()] = OWN_MOVED
+		self.moved_at[idx.to_uint64_wrapping()] = node
 	}
 }
 
@@ -445,8 +447,8 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 			arg := self.hir.extra[ex + 1 + i]
 
 			if (
-				i < looks.length() and looks[i] and self.hir.tag(arg) == HK_LOCAL_GET
-				and source < 0
+				i < looks.length().to_int_wrapping() and looks[i]
+				and self.hir.tag(arg) == HK_LOCAL_GET and source < 0
 			) {
 				source = self.hir.lhs(arg).to_int()
 				at = i
@@ -454,7 +456,7 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 		}
 	} else {
 		callee := self.hir.lhs(rhs).to_int()
-		if callee >= self.hir.funcs.length() { return false }
+		if callee >= self.hir.funcs.length().to_int_wrapping() { return false }
 
 		borrows := self.hir.funcs[callee].ret_borrow
 		if not borrows and not self.holds_look(self.hir.funcs[callee].ret_type) {
@@ -467,13 +469,16 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 		for i in 0..argc {
 			arg := self.hir.extra[ex + 1 + i]
 			pr := self.path_root(arg)
-			held := borrows or (i < held_modes.length() and held_modes[i] == 2)
+			held := (
+				borrows
+				or (i < held_modes.length().to_int_wrapping() and held_modes[i] == 2)
+			)
 
 			if pr >= 0 and held and not self.copies(self.hir.ty(arg)) {
 				if source < 0 {
 					source = pr
 					at = i
-				} else if pr < self.root.length() {
+				} else if pr < self.root.length().to_int_wrapping() {
 					er := self.root[pr]
 					if er != self.root[source] and not extra.contains(er) {
 						extra.append(er)
@@ -490,7 +495,7 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 		}
 	}
 
-	if source < 0 or source >= self.root.length() { return false }
+	if source < 0 or source >= self.root.length().to_int_wrapping() { return false }
 
 	var modes = List[UInt32]()
 	if self.hir.tag(rhs) == HK_CALL {
@@ -510,9 +515,9 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 
 	for i in 0..argc {
 		takes := if self.hir.tag(rhs) == HK_STRUCT_INIT {
-			i >= struct_looks.length() or not struct_looks[i]
+			i >= struct_looks.length().to_int_wrapping() or not struct_looks[i]
 		} else {
-			i < modes.length() and modes[i] == 1
+			i < modes.length().to_int_wrapping() and modes[i] == 1
 		}
 		if i != at {
 			self.check_expr(self.hir.extra[ex + 1 + i], takes)
@@ -520,10 +525,10 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 	}
 
 	self.use_local(rhs, source.to_uint32() or 0, false)
-	self.root[lid.to_int()] = self.root[source]
-	self.bound_at[lid.to_int()] = stmt
-	self.broken[lid.to_int()] = HIR_NONE
-	self.state[lid.to_int()] = OWN_LIVE
+	self.root[lid.to_int().to_uint64_wrapping()] = self.root[source]
+	self.bound_at[lid.to_int().to_uint64_wrapping()] = stmt
+	self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+	self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 	return true
 }
 
@@ -545,12 +550,15 @@ fn OwnChecker.looked_owner(value UInt32) Int {
 		for i in 0..self.hir.extra[ex].to_int() {
 			arg := self.hir.extra[ex + 1 + i]
 
-			if i < looks.length() and looks[i] {
+			if i < looks.length().to_int_wrapping() and looks[i] {
 				pr := self.path_root(arg)
 
-				if pr >= 0 and pr < self.root.length() {
+				if pr >= 0 and pr < self.root.length().to_int_wrapping() {
 					var r = self.root[pr]
-					if r < self.item_src.length() and self.item_src[r] >= 0 {
+					if (
+						r < self.item_src.length().to_int_wrapping()
+						and self.item_src[r] >= 0
+					) {
 						r = self.item_src[r]
 					}
 					if self.synthetic(r) and not self.synthetic(pr) {
@@ -631,10 +639,15 @@ fn OwnChecker.looked_owner(value UInt32) Int {
 // `value` stored into `place` looks at a local of an inner block; the place is used
 // after that block ends.
 fn var OwnChecker.stores_look(place, value, node UInt32) Void {
-	if place.to_int() >= self.root.length() { return }
+	if place.to_int() >= self.root.length().to_int_wrapping() { return }
 
 	owner := self.looked_owner(value)
-	if owner < 0 or owner >= self.scope.length() or self.item_of_local[owner] { return }
+	if (
+		owner < 0 or owner >= self.scope.length().to_int_wrapping()
+		or self.item_of_local[owner]
+	) {
+		return
+	}
 
 	target := place.to_int()
 	held := self.root[target]
@@ -665,9 +678,9 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 	if self.scope[owner] < self.scope[held] { return }
 
 	kept := (
-		held < self.func.param_names.length()
+		held < self.func.param_names.length().to_int_wrapping()
 		or (
-			held < self.last_use.length()
+			held < self.last_use.length().to_int_wrapping()
 			and (
 				self.last_use[held] > self.clock
 				or self.last_use[place.to_int()] > self.clock
@@ -693,12 +706,14 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 		tag := self.hir.tag(rhs)
 		if tag != HK_MAP_GET and tag != HK_LIST_GET_OPT { return false }
 
-		self.probe_of[lid.to_int()] = self.path_root(self.hir.lhs(rhs))
+		self.probe_of[lid.to_int().to_uint64_wrapping()] = self.path_root(
+			self.hir.lhs(rhs)
+		)
 		return false
 	}
 
 	if (
-		lid.to_int() < self.func.local_is_ptr.length()
+		lid.to_int() < self.func.local_is_ptr.length().to_int_wrapping()
 		and self.func.local_is_ptr[lid.to_int()]
 	) {
 		var cur = rhs
@@ -739,14 +754,14 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 
 			place := self.path_root(container)
 
-			if place >= 0 and place < self.root.length() {
+			if place >= 0 and place < self.root.length().to_int_wrapping() {
 				self.use_local(rhs, place.to_uint32() or 0, false)
-				self.root[lid.to_int()] = self.root[place]
-				self.mutable[lid.to_int()] = true
-				self.views[lid.to_int()] = true
-				self.bound_at[lid.to_int()] = stmt
-				self.broken[lid.to_int()] = HIR_NONE
-				self.state[lid.to_int()] = OWN_LIVE
+				self.root[lid.to_int().to_uint64_wrapping()] = self.root[place]
+				self.mutable[lid.to_int().to_uint64_wrapping()] = true
+				self.views[lid.to_int().to_uint64_wrapping()] = true
+				self.bound_at[lid.to_int().to_uint64_wrapping()] = stmt
+				self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+				self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 				return true
 			}
 		}
@@ -761,12 +776,12 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 	if place < 0 { return false }
 
 	self.use_local(rhs, place.to_uint32() or 0, false)
-	self.root[lid.to_int()] = self.root[place]
-	self.mutable[lid.to_int()] = true
-	self.views[lid.to_int()] = true
-	self.bound_at[lid.to_int()] = stmt
-	self.broken[lid.to_int()] = HIR_NONE
-	self.state[lid.to_int()] = OWN_LIVE
+	self.root[lid.to_int().to_uint64_wrapping()] = self.root[place]
+	self.mutable[lid.to_int().to_uint64_wrapping()] = true
+	self.views[lid.to_int().to_uint64_wrapping()] = true
+	self.bound_at[lid.to_int().to_uint64_wrapping()] = stmt
+	self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+	self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 	return true
 }
 
@@ -791,7 +806,7 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 		if self.cloned[inner.to_int()] { return false }
 
 		if self.bind_view(lid, inner, stmt, true) {
-			self.views[lid.to_int()] = true
+			self.views[lid.to_int().to_uint64_wrapping()] = true
 			return true
 		}
 
@@ -805,7 +820,7 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 			return false
 		}
 
-		self.views[lid.to_int()] = true
+		self.views[lid.to_int().to_uint64_wrapping()] = true
 		return self.bind_view(lid, inner, stmt, false)
 	}
 
@@ -827,10 +842,10 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 					void self.check_view_kept(roe_recv)
 				}
 				self.use_local(rhs, source.to_uint32() or 0, false)
-				self.root[lid.to_int()] = self.root[source]
-				self.bound_at[lid.to_int()] = stmt
-				self.broken[lid.to_int()] = HIR_NONE
-				self.state[lid.to_int()] = OWN_LIVE
+				self.root[lid.to_int().to_uint64_wrapping()] = self.root[source]
+				self.bound_at[lid.to_int().to_uint64_wrapping()] = stmt
+				self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+				self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 				return true
 			}
 		}
@@ -840,10 +855,10 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 
 			if source >= 0 {
 				self.use_local(rhs, source.to_uint32() or 0, false)
-				self.root[lid.to_int()] = self.root[source]
-				self.bound_at[lid.to_int()] = stmt
-				self.broken[lid.to_int()] = HIR_NONE
-				self.state[lid.to_int()] = OWN_LIVE
+				self.root[lid.to_int().to_uint64_wrapping()] = self.root[source]
+				self.bound_at[lid.to_int().to_uint64_wrapping()] = stmt
+				self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+				self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 				return true
 			}
 		}
@@ -873,7 +888,8 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 		and self.root[source] == source
 		and not self.views[source]
 		and not (
-			source < self.last_use.length() and self.last_use[source] > self.clock + 1
+			source < self.last_use.length().to_int_wrapping()
+			and self.last_use[source] > self.clock + 1
 		)
 		and not self.borrowed_param(source)
 	) {
@@ -881,15 +897,15 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	}
 
 	self.use_local(rhs, source.to_uint32() or 0, false)
-	self.root[lid.to_int()] = self.root[source]
+	self.root[lid.to_int().to_uint64_wrapping()] = self.root[source]
 
 	// A `var` of an entry is a mutable view of it in place.
 	if self.func.local_mut[lid.to_int()] and tag == HK_LIST_GET {
-		self.views[lid.to_int()] = true
+		self.views[lid.to_int().to_uint64_wrapping()] = true
 	}
-	self.bound_at[lid.to_int()] = stmt
-	self.broken[lid.to_int()] = HIR_NONE
-	self.state[lid.to_int()] = OWN_LIVE
+	self.bound_at[lid.to_int().to_uint64_wrapping()] = stmt
+	self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+	self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 	return true
 }
 
@@ -900,7 +916,7 @@ fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
 	env := self.hir.lhs(rhs)
 	if self.hir.tag(env) != HK_LOCAL_GET or self.hir.lhs(env) != 0 { return }
 
-	self.env_field[lid.to_int()] = self.hir.rhs(rhs).to_int()
+	self.env_field[lid.to_int().to_uint64_wrapping()] = self.hir.rhs(rhs).to_int()
 }
 
 fn OwnChecker.first_field_of(node UInt32) Int {
@@ -934,7 +950,7 @@ fn var OwnChecker.check_loop_mutate(
 	idx Int, at_node UInt32, is_assign Bool, mut_field Int = -1,
 	entry_value Bool = false
 ) Bool {
-	if idx < 0 or idx >= self.root.length() { return false }
+	if idx < 0 or idx >= self.root.length().to_int_wrapping() { return false }
 	if self.stmt_exits_return or self.returning { return false }
 
 	owner := self.root[idx]
@@ -961,13 +977,21 @@ fn var OwnChecker.check_loop_mutate(
 		}
 
 		if (
-			self.stmt_exits_break and i < self.active_loop_depths.length()
-			and self.active_loop_depths[i] == self.loop_depths.length()
+			self.stmt_exits_break
+			and i < self.active_loop_depths.length()
+			and self.active_loop_depths[
+				i
+			] == self.loop_depths.length().to_int_wrapping()
 		) {
 			item_dead := (
-				i >= self.active_loop_items.length() or self.active_loop_items[i] < 0
-				or self.active_loop_items[i] >= self.last_use.length()
-				or self.last_use[self.active_loop_items[i]] <= self.clock
+				i >= self.active_loop_items.length()
+				or self.active_loop_items[i] < 0
+				or self.active_loop_items[
+					i
+				] >= self.last_use.length().to_int_wrapping()
+				or self.last_use[
+					self.active_loop_items[i]
+				] <= self.clock
 			)
 			if item_dead { continue }
 		}
@@ -1005,7 +1029,7 @@ fn var OwnChecker.change(target, node UInt32) Void {
 	if self.hir.tag(target) != HK_LOCAL_ADDR { return }
 
 	idx := self.hir.lhs(target).to_int()
-	if idx >= self.root.length() { return }
+	if idx >= self.root.length().to_int_wrapping() { return }
 
 	rep := if self.stmt == HIR_NONE { node } else { self.stmt }
 	if self.check_loop_mutate(idx, rep, false) { return }
@@ -1037,7 +1061,7 @@ fn OwnChecker.synthetic_index(id UInt32) Bool {
 // Whether `local` is a temporary made by desugaring.
 fn OwnChecker.synthetic(local Int) Bool => (
 	(
-		local >= 0 and local < self.func.local_temp.length()
+		local >= 0 and local < self.func.local_temp.length().to_int_wrapping()
 		and self.func.local_temp[local]
 	)
 	or self.func.local_names[local].starts_with("__")
@@ -1068,12 +1092,12 @@ fn OwnChecker.path_text(id UInt32) String {
 		sp := self.hir.span(id)
 		file := sp.file.to_int()
 
-		if file < self.sources.length() {
+		if file < self.sources.length().to_int_wrapping() {
 			src := self.sources[file]
 			s := sp.start.to_int()
 			e := sp.end.to_int()
-			if s >= 0 and e > s and e <= src.length() {
-				return src.slice(s, e).clone()
+			if s >= 0 and e > s and e <= src.length().to_int_wrapping() {
+				return src.slice(s.to_uint64_wrapping(), e.to_uint64_wrapping()).clone()
 			}
 		}
 
@@ -1089,7 +1113,7 @@ fn OwnChecker.path_text(id UInt32) String {
 
 	fields := self.hir.structs[struct_idx(ty)].field_names
 	field := self.hir.rhs(id).to_int()
-	if field >= fields.length() { return "" }
+	if field >= fields.length().to_int_wrapping() { return "" }
 
 	return f"{base}.{fields[field]}"
 }
@@ -1119,14 +1143,17 @@ fn OwnChecker.looks_at(id UInt32) Bool {
 
 	looks := self.hir.structs[struct_idx(ty)].field_borrows
 	field := self.hir.rhs(id).to_int()
-	return field < looks.length() and looks[field]
+	return field < looks.length().to_int_wrapping() and looks[field]
 }
 
 // Whether the local `owner` is used whole after the current visit, on a path the
 // current statement can still reach (see `field_read_after`).
 fn OwnChecker.whole_used_after(owner Int) Bool {
 	if self.exit_clock < 0 {
-		return owner < self.whole_last.length() and self.whole_last[owner] > self.clock
+		return (
+			owner < self.whole_last.length().to_int_wrapping()
+			and self.whole_last[owner] > self.clock
+		)
 	}
 
 	uses := self.whole_uses_prev.get(owner) or List[Int]()
@@ -1215,12 +1242,12 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		is_move_param := (
 			(owner == 0 and self.func.recv_move)
 			or (
-				owner < self.func.param_modes.length()
+				owner < self.func.param_modes.length().to_int_wrapping()
 				and self.func.param_modes[owner] == 1
 			)
 		)
 		is_var_owner := (
-			not is_move_param and owner < self.func.local_mut.length()
+			not is_move_param and owner < self.func.local_mut.length().to_int_wrapping()
 			and self.func.local_mut[owner]
 		)
 		same_field_later := (
@@ -1291,7 +1318,7 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	if parts == 0 or self.hir.tag(base) != HK_LOCAL_GET { return }
 
 	root := self.hir.lhs(base).to_int()
-	if root >= self.captured.length() { return }
+	if root >= self.captured.length().to_int_wrapping() { return }
 
 	if self.captured[root] {
 		self.err(
@@ -1302,7 +1329,7 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	}
 
 	named := if item == HIR_NONE {
-		root > 0 and root < self.func.param_names.length()
+		root > 0 and root < self.func.param_names.length().to_int_wrapping()
 	} else {
 		root == item.to_int()
 	}
@@ -1318,7 +1345,10 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 		return
 	}
 
-	if (root < self.func.param_modes.length() and self.func.param_modes[root] == 1) {
+	if (
+		root < self.func.param_modes.length().to_int_wrapping()
+		and self.func.param_modes[root] == 1
+	) {
 		return
 	}
 
@@ -1367,7 +1397,7 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 
 	if tag == HK_LOCAL_GET {
 		lo := self.hir.lhs(operand).to_int()
-		if lo >= self.root.length() { return }
+		if lo >= self.root.length().to_int_wrapping() { return }
 		if not (self.views[self.root[lo]] or self.views[lo]) { return }
 
 		name := self.func.local_names[lo]
@@ -1382,7 +1412,10 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 	if tag != HK_CALL { return }
 
 	callee := self.hir.lhs(operand).to_int()
-	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
+	if (
+		callee >= self.hir.funcs.length().to_int_wrapping()
+		or not self.hir.funcs[callee].ret_borrow
+	) {
 		return
 	}
 
@@ -1412,7 +1445,7 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 	var borrows_place = false
 
 	for i in 0..argc {
-		held := not has_hold or (i < modes.length() and modes[i] == 2)
+		held := not has_hold or (i < modes.length().to_int_wrapping() and modes[i] == 2)
 
 		if held and self.is_named_place(self.hir.extra[ex + 1 + i]) {
 			borrows_place = true
@@ -1471,7 +1504,7 @@ fn OwnChecker.call_short_text(id UInt32) String {
 	if tag == HK_STRUCT_INIT {
 		si := struct_idx(self.hir.ty(id))
 
-		if si < self.hir.structs.length() {
+		if si < self.hir.structs.length().to_int_wrapping() {
 			sname := self.hir.structs[si].name
 			sep := sname.last_index_of("__")
 			var short = sname.clone()
@@ -1485,7 +1518,7 @@ fn OwnChecker.call_short_text(id UInt32) String {
 	if tag == HK_CALL {
 		callee := self.hir.lhs(id).to_int()
 
-		if callee < self.hir.funcs.length() {
+		if callee < self.hir.funcs.length().to_int_wrapping() {
 			fname := self.hir.funcs[callee].name
 			sep := fname.last_index_of("__")
 			ex := self.hir.rhs(id).to_int()
@@ -1514,7 +1547,9 @@ fn var OwnChecker.note_part_of_closing_temporary(
 	if part_ty == owner_ty or not is_struct_ty(owner_ty) { return }
 
 	osi := struct_idx(owner_ty)
-	if osi >= self.resources.length() or not self.resources[osi] { return }
+	if osi >= self.resources.length().to_int_wrapping() or not self.resources[osi] {
+		return
+	}
 	if not self.holds_resource(part_ty) { return }
 
 	text := self.call_short_text(call)
@@ -1543,9 +1578,13 @@ fn OwnChecker.holds_resource_depth(ty UInt32, depth Int) Bool {
 		st := self.hir.structs[si]
 		if st.is_iface or st.is_word { return false }
 
-		for fi in 0..st.field_types.length() {
-			if fi < st.field_borrows.length() and st.field_borrows[fi] { continue }
-			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+		for fi in 0..st.field_types.length().to_int_wrapping() {
+			if fi < st.field_borrows.length().to_int_wrapping() and st.field_borrows[fi] {
+				continue
+			}
+			if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[fi] {
+				continue
+			}
 			if self.holds_resource_depth(st.field_types[fi], depth + 1) {
 				return true
 			}
@@ -1569,12 +1608,12 @@ fn OwnChecker.expr_text(id UInt32) String {
 	sp := self.hir.span(id)
 	file := sp.file.to_int()
 
-	if file < self.sources.length() {
+	if file < self.sources.length().to_int_wrapping() {
 		src := self.sources[file]
 		s := sp.start.to_int()
 		e := sp.end.to_int()
-		if s >= 0 and e > s and e <= src.length() {
-			return src.slice(s, e).clone()
+		if s >= 0 and e > s and e <= src.length().to_int_wrapping() {
+			return src.slice(s.to_uint64_wrapping(), e.to_uint64_wrapping()).clone()
 		}
 	}
 
@@ -1584,7 +1623,7 @@ fn OwnChecker.expr_text(id UInt32) String {
 // Builds a `local -> closure_node` map from `self.closure_of`.
 fn OwnChecker.closure_map() Map[Int, UInt32] {
 	var m = Map[Int, UInt32]()
-	for i in 0..self.closure_of.length() {
+	for i in 0..self.closure_of.length().to_int_wrapping() {
 		if self.closure_of[i] != HIR_NONE { m[i] = self.closure_of[i] }
 	}
 	return m
@@ -1619,7 +1658,7 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 		if self.hir.tag(arg0) == HK_LOCAL_GET {
 			lo := self.hir.lhs(arg0).to_int()
 			if (
-				lo >= 0 and lo < self.closure_of.length()
+				lo >= 0 and lo < self.closure_of.length().to_int_wrapping()
 				and self.closure_of[lo] != HIR_NONE
 			) {
 				arg0 = self.closure_of[lo]
@@ -1640,12 +1679,15 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 
 		if ch.env_field == ENV_SELF {
 			if not caps.is_empty() { cap = caps[0] }
-		} else if ch.env_field.to_int() < caps.length() {
+		} else if ch.env_field.to_int() < caps.length().to_int_wrapping() {
 			cap = caps[ch.env_field.to_int()]
 		}
 
 		lo := unwrap_local(self.hir, cap)
-		if lo < 0 or lo >= self.func.local_names.length() or reported.contains(lo) {
+		if (
+			lo < 0 or lo >= self.func.local_names.length().to_int_wrapping()
+			or reported.contains(lo)
+		) {
 			continue
 		}
 		if self.holds_resource(self.func.local_types[lo]) { continue }
@@ -1665,7 +1707,9 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 	callee := self.hir.lhs(id)
 	callee_lo := unwrap_local(self.hir, callee)
-	if callee_lo < 0 or callee_lo >= self.closure_of.length() { return }
+	if callee_lo < 0 or callee_lo >= self.closure_of.length().to_int_wrapping() {
+		return
+	}
 
 	bm := self.closure_of[callee_lo]
 	if not is_bound_method(self.hir, bm) { return }
@@ -1674,7 +1718,7 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 	if bm_caps.is_empty() { return }
 
 	recv_lo := unwrap_local(self.hir, bm_caps[0])
-	if recv_lo < 0 or recv_lo >= self.root.length() { return }
+	if recv_lo < 0 or recv_lo >= self.root.length().to_int_wrapping() { return }
 
 	recv_root := self.root[recv_lo]
 	recv_name := self.func.local_names[recv_lo].clone()
@@ -1684,7 +1728,7 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 	dot_idx := bm_txt.last_index_of(".")
 	var at = where(self.hir, self.tables, bm)
 
-	if dot_idx != null and bm_sp.file.to_int() < self.tables.length() {
+	if dot_idx != null and bm_sp.file.to_int() < self.tables.length().to_int_wrapping() {
 		off32 := (dot_idx + 1).to_uint32() or 0
 		lc := self.tables[bm_sp.file.to_int()].line_col(bm_sp.start + off32)
 		at = f"{lc.line}:{lc.column}"
@@ -1707,12 +1751,12 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 
 			if ch.env_field == ENV_SELF {
 				if not caps.is_empty() { cap = caps[0] }
-			} else if ch.env_field.to_int() < caps.length() {
+			} else if ch.env_field.to_int() < caps.length().to_int_wrapping() {
 				cap = caps[ch.env_field.to_int()]
 			}
 
 			lo := unwrap_local(self.hir, cap)
-			if lo < 0 or lo >= self.root.length() { continue }
+			if lo < 0 or lo >= self.root.length().to_int_wrapping() { continue }
 			if self.root[lo] != recv_root { continue }
 
 			msg := f"cannot change `{recv_name}` while `{callee_name}` borrows it (method value, at {at}); finish using `{callee_name}` before this, or build `{callee_name}` from a clone: bind `.clone()` of the captured value first and capture that binding"
@@ -1845,7 +1889,7 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 	} else {
 		callee := self.hir.lhs(id).to_int()
 
-		if callee < self.hir.funcs.length() {
+		if callee < self.hir.funcs.length().to_int_wrapping() {
 			cf := self.hir.funcs[callee]
 			raw_fn := cf.name
 			callee_name = declared_name(raw_fn)
@@ -1920,7 +1964,7 @@ fn var OwnChecker.check_ops_overlaps(
 		is_copy := self.copies(self.hir.ty(op))
 		ar := if self.hir.tag(op) == HK_LOCAL_ADDR { -1 } else { self.path_root(op) }
 		all_reads.append(
-			if ar >= 0 and ar < self.root.length() {
+			if ar >= 0 and ar < self.root.length().to_int_wrapping() {
 				self.root[ar]
 			} else {
 				-1
@@ -1928,19 +1972,29 @@ fn var OwnChecker.check_ops_overlaps(
 		)
 
 		r := if is_copy { -1 } else { ar }
-		reads.append(if r >= 0 and r < self.root.length() { self.root[r] } else { -1 })
+		reads.append(
+			if r >= 0 and r < self.root.length().to_int_wrapping() {
+				self.root[r]
+			} else {
+				-1
+			}
+		)
 	}
 
-	for i in 0..ops.length() {
+	for i in 0..ops.length().to_int_wrapping() {
 		if held_writes[i].is_empty() and passing_writes[i].is_empty() { continue }
 
-		for j in 0..ops.length() {
+		for j in 0..ops.length().to_int_wrapping() {
 			if i == j { continue }
 
 			var overlap = false
 
 			for w in held_writes[i] {
-				wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
+				wr := if w >= 0 and w < self.root.length().to_int_wrapping() {
+					self.root[w]
+				} else {
+					w
+				}
 
 				if reads[j] == wr and wr >= 0 {
 					overlap = true
@@ -1948,7 +2002,11 @@ fn var OwnChecker.check_ops_overlaps(
 				}
 
 				for wj in held_writes[j] {
-					wjr := if wj >= 0 and wj < self.root.length() { self.root[wj] } else { wj }
+					wjr := if wj >= 0 and wj < self.root.length().to_int_wrapping() {
+						self.root[wj]
+					} else {
+						wj
+					}
 
 					if wr == wjr and wr >= 0 {
 						overlap = true
@@ -1961,7 +2019,11 @@ fn var OwnChecker.check_ops_overlaps(
 
 			if not overlap {
 				for w in passing_writes[i] {
-					wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
+					wr := if w >= 0 and w < self.root.length().to_int_wrapping() {
+						self.root[w]
+					} else {
+						w
+					}
 
 					// An argument that is a copy keeps the value it had when its
 					// operand ran; the receiver of a method is read in place, copy or
@@ -1981,7 +2043,9 @@ fn var OwnChecker.check_ops_overlaps(
 
 			raw_i := if (
 				self.hir.tag(ops[i]) == HK_CALL
-				and self.hir.lhs(ops[i]).to_int() < self.hir.funcs.length()
+				and self.hir.lhs(
+					ops[i]
+				).to_int() < self.hir.funcs.length().to_int_wrapping()
 			) {
 				f"{declared_name(self.hir.funcs[self.hir.lhs(ops[i]).to_int()].name)}(..)"
 			} else {
@@ -1989,7 +2053,9 @@ fn var OwnChecker.check_ops_overlaps(
 			}
 			raw_j := if (
 				self.hir.tag(ops[j]) == HK_CALL
-				and self.hir.lhs(ops[j]).to_int() < self.hir.funcs.length()
+				and self.hir.lhs(
+					ops[j]
+				).to_int() < self.hir.funcs.length().to_int_wrapping()
 			) {
 				f"{declared_name(self.hir.funcs[self.hir.lhs(ops[j]).to_int()].name)}(..)"
 			} else {
@@ -2110,7 +2176,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			callee := self.hir.lhs(base).to_int()
 
 			if (
-				callee < self.hir.funcs.length()
+				callee < self.hir.funcs.length().to_int_wrapping()
 				and (
 					self.hir.funcs[callee].ret_borrow
 					or self.holds_look(self.hir.funcs[callee].ret_type)
@@ -2123,7 +2189,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 				var held_arg = HIR_NONE
 
 				for i in 0..argc {
-					if i < modes.length() and modes[i] == 2 {
+					if i < modes.length().to_int_wrapping() and modes[i] == 2 {
 						held_arg = self.hir.extra[ex + 1 + i]
 						break
 					}
@@ -2157,8 +2223,8 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 		local := self.hir.lhs(base).to_int()
 
 		if (
-			local < self.list_has_held.length() and self.list_has_held[local]
-			and self.list_has_owned[local]
+			local < self.list_has_held.length().to_int_wrapping()
+			and self.list_has_held[local] and self.list_has_owned[local]
 		) {
 			self.reported_result = true
 			self.diags.append(Diagnostic(
@@ -2171,23 +2237,30 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 		}
 
 		if (
-			local < self.list_has_owned.length() and self.list_has_owned[local]
-			and not self.list_has_held[local]
+			local < self.list_has_owned.length().to_int_wrapping()
+			and self.list_has_owned[local] and not self.list_has_held[local]
 		) {
 			bad = true
 		} else {
-			var root = if local < self.root.length() { self.root[local] } else { local }
-			if root < self.item_src.length() and self.item_src[root] >= 0 {
+			var root = if local < self.root.length().to_int_wrapping() {
+				self.root[local]
+			} else {
+				local
+			}
+			if (
+				root < self.item_src.length().to_int_wrapping()
+				and self.item_src[root] >= 0
+			) {
 				root = self.item_src[root]
 			}
 
 			held := (
-				root < self.func.param_modes.length()
-				and root < self.func.param_names.length()
+				root < self.func.param_modes.length().to_int_wrapping()
+				and root < self.func.param_names.length().to_int_wrapping()
 				and (
 					self.func.param_modes[root] == 2
 					or (
-						root < self.func.param_is_var.length()
+						root < self.func.param_is_var.length().to_int_wrapping()
 						and self.func.param_is_var[root]
 					)
 				)
@@ -2196,11 +2269,12 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			// Only a local the body made itself is certainly a new value: others may be
 			// parts of a held argument (a matched payload, a destructured name).
 			made := (
-				root < self.def_at.length() and self.def_at[root] != HIR_NONE
+				root < self.def_at.length().to_int_wrapping()
+				and self.def_at[root] != HIR_NONE
 				and self.made_here(self.hir.rhs(self.def_at[root]))
 			)
 			non_held_param := (
-				root < self.func.param_names.length() and not held
+				root < self.func.param_names.length().to_int_wrapping() and not held
 				and not self.copies(self.func.param_types[root])
 			)
 
@@ -2233,7 +2307,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 		// operand; other non-borrowing extern calls (e.g. `Set.values()`) build a
 		// fresh temporary value.
 		bad = (
-			callee < self.hir.funcs.length()
+			callee < self.hir.funcs.length().to_int_wrapping()
 			and not self.hir.funcs[callee].ret_borrow
 			and not (
 				self.hir.funcs[callee].is_extern and self.hir.ty(base) == TY_STRING
@@ -2259,13 +2333,13 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 	) {
 		fidx := ref_sp.file.to_int()
 
-		if fidx < self.sources.length() {
+		if fidx < self.sources.length().to_int_wrapping() {
 			src := self.sources[fidx]
 			var p = ref_sp.start.to_int()
-			lim := if ref_sp.end.to_int() < src.length() {
+			lim := if ref_sp.end.to_int() < src.length().to_int_wrapping() {
 				ref_sp.end.to_int()
 			} else {
-				src.length()
+				src.length().to_int_wrapping()
 			}
 			while (p < lim and src.view_bytes()[p] != 46 and src.view_bytes()[p] != 40) {
 				p += 1
@@ -2315,7 +2389,7 @@ fn OwnChecker.block_first_temp_init(node UInt32, prefix &String) UInt32 {
 
 	lid := self.hir.lhs(first).to_int()
 	if (
-		lid >= self.func.local_names.length()
+		lid >= self.func.local_names.length().to_int_wrapping()
 		or not self.func.local_names[lid].starts_with(prefix)
 	) {
 		return HIR_NONE
@@ -2347,7 +2421,7 @@ fn OwnChecker.native_view_op(node UInt32) String {
 	if tag == HK_CALL {
 		callee := self.hir.lhs(node).to_int()
 
-		if callee < self.hir.funcs.length() {
+		if callee < self.hir.funcs.length().to_int_wrapping() {
 			name := declared_name(self.hir.funcs[callee].name)
 			ex := self.hir.rhs(node).to_int()
 			argc := self.hir.extra[ex].to_int()
@@ -2414,7 +2488,7 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 		if tag == HK_CALL {
 			callee := self.hir.lhs(cur).to_int()
 
-			if callee < self.hir.funcs.length() {
+			if callee < self.hir.funcs.length().to_int_wrapping() {
 				if self.hir.funcs[callee].ret_borrow { return cur }
 
 				cname := declared_name(self.hir.funcs[callee].name)
@@ -2525,8 +2599,12 @@ fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bo
 				idx_node := self.hir.rhs(cur)
 				shown := if (
 					self.hir.tag(idx_node) == HK_INT_LIT
-					and self.hir.lhs(idx_node).to_int() < self.hir.ints.length()
-					and self.hir.ints[self.hir.lhs(idx_node).to_int()] == 0
+					and self.hir.lhs(
+						idx_node
+					).to_int() < self.hir.ints.length().to_int_wrapping()
+					and self.hir.ints[
+						self.hir.lhs(idx_node).to_int()
+					] == 0
 				) {
 					"first"
 				} else if self.hir.tag(idx_node) == HK_SUB_CHECKED {
@@ -2550,7 +2628,10 @@ fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bo
 		) {
 			callee := self.hir.lhs(cur).to_int()
 
-			if callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow {
+			if (
+				callee < self.hir.funcs.length().to_int_wrapping()
+				and self.hir.funcs[callee].ret_borrow
+			) {
 				cf := self.hir.funcs[callee]
 				ex := self.hir.rhs(cur).to_int()
 
@@ -2641,7 +2722,7 @@ fn var OwnChecker.result_part(value UInt32) Void {
 		if vtag == HK_STR_VIEW or vtag == HK_BYTES_VIEW {
 			rroot := self.path_root(recv)
 
-			if rroot >= 0 and rroot < self.func.local_names.length() {
+			if rroot >= 0 and rroot < self.func.local_names.length().to_int_wrapping() {
 				name := self.func.local_names[rroot]
 				kind := if self.hir.ty(vbase) == TY_BYTES { "Bytes" } else { "String" }
 				self.reported_result = true
@@ -2712,16 +2793,16 @@ fn var OwnChecker.result_part(value UInt32) Void {
 	}
 
 	local := self.hir.lhs(base).to_int()
-	if local >= self.root.length() { return }
+	if local >= self.root.length().to_int_wrapping() { return }
 
 	var root = self.root[local]
 
-	while root < self.item_src.length() and self.item_src[root] >= 0 {
+	while root < self.item_src.length().to_int_wrapping() and self.item_src[root] >= 0 {
 		root = self.item_src[root]
 		parts += 1
 	}
 
-	if top == HK_STR_TRIM and root >= self.func.param_names.length() {
+	if top == HK_STR_TRIM and root >= self.func.param_names.length().to_int_wrapping() {
 		name := self.func.local_names[root]
 		self.reported_result = true
 		self.err(
@@ -2731,7 +2812,10 @@ fn var OwnChecker.result_part(value UInt32) Void {
 		return
 	}
 
-	if root >= self.func.param_names.length() or root >= self.func.param_modes.length() {
+	if (
+		root >= self.func.param_names.length().to_int_wrapping()
+		or root >= self.func.param_modes.length().to_int_wrapping()
+	) {
 		if self.owned_return_node == HIR_NONE {
 			self.owned_return_node = value
 		}
@@ -2756,7 +2840,10 @@ fn var OwnChecker.result_part(value UInt32) Void {
 	// Plain field and element paths are reported where they are handed on.
 	if mode != 0 or parts == 0 or top == HK_FIELD_GET or top == HK_LIST_GET { return }
 	if (
-		(root < self.func.param_is_var.length() and self.func.param_is_var[root])
+		(
+			root < self.func.param_is_var.length().to_int_wrapping()
+			and self.func.param_is_var[root]
+		)
 		or is_fn_ty(self.func.param_types[root])
 	) {
 		return
@@ -2804,18 +2891,24 @@ fn OwnChecker.is_ref_result() Bool => (
 
 // Whether the current function has any parameter that can back a `&` result.
 fn OwnChecker.has_held_param() Bool {
-	for i in 0..self.func.param_types.length() {
-		if i < self.func.param_modes.length() and self.func.param_modes[i] == 2 {
+	for i in 0..self.func.param_types.length().to_int_wrapping() {
+		if (
+			i < self.func.param_modes.length().to_int_wrapping()
+			and self.func.param_modes[i] == 2
+		) {
 			return true
 		}
-		if i < self.func.param_is_var.length() and self.func.param_is_var[i] {
+		if (
+			i < self.func.param_is_var.length().to_int_wrapping()
+			and self.func.param_is_var[i]
+		) {
 			return true
 		}
 		if self.holds_look(self.func.param_types[i]) {
 			return true
 		}
 		if (
-			i == 0 and i < self.func.param_modes.length()
+			i == 0 and i < self.func.param_modes.length().to_int_wrapping()
 			and self.func.param_modes[0] == 1 and not self.func.ret_borrow
 			and self.holds_look(self.func.ret_type)
 		) {
@@ -2848,7 +2941,7 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 	if tag == HK_LOCAL_GET and not self.cloned[check_rhs.to_int()] {
 		src := self.hir.lhs(check_rhs).to_int()
 
-		if src >= 0 and src < self.root.length() {
+		if src >= 0 and src < self.root.length().to_int_wrapping() {
 			vname := self.func.local_names[lid.to_int()]
 			sname := self.func.local_names[src]
 			no_clone := (
@@ -2857,13 +2950,13 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 			)
 
 			if (
-				src < self.func.param_names.length()
+				src < self.func.param_names.length().to_int_wrapping()
 				and not (
-					src < self.func.param_is_var.length()
+					src < self.func.param_is_var.length().to_int_wrapping()
 					and self.func.param_is_var[src]
 				)
 				and not (
-					src < self.func.param_modes.length()
+					src < self.func.param_modes.length().to_int_wrapping()
 					and self.func.param_modes[src] == 1
 				)
 				and not is_fn_ty(self.func.param_types[src])
@@ -2931,7 +3024,10 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 
 	if tag == HK_CALL and not self.cloned[check_rhs.to_int()] {
 		callee := self.hir.lhs(check_rhs).to_int()
-		if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
+		if (
+			callee >= self.hir.funcs.length().to_int_wrapping()
+			or not self.hir.funcs[callee].ret_borrow
+		) {
 			return false
 		}
 
@@ -2974,8 +3070,8 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 	if root < 0 or path.is_empty() { return false }
 
 	if (
-		root >= self.func.param_names.length() and self.func.local_mut[root]
-		and self.holds_resource(self.hir.ty(rhs))
+		root >= self.func.param_names.length().to_int_wrapping()
+		and self.func.local_mut[root] and self.holds_resource(self.hir.ty(rhs))
 	) {
 		self.move_err(
 			rhs,
@@ -2984,8 +3080,13 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 		return true
 	}
 
-	if tag != HK_FIELD_GET or root >= self.func.param_names.length() { return false }
-	if root < self.func.param_modes.length() and self.func.param_modes[root] == 1 {
+	if tag != HK_FIELD_GET or root >= self.func.param_names.length().to_int_wrapping() {
+		return false
+	}
+	if (
+		root < self.func.param_modes.length().to_int_wrapping()
+		and self.func.param_modes[root] == 1
+	) {
 		return false
 	}
 
@@ -3070,7 +3171,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		looks := self.hir.structs[self.hir.lhs(id).to_int()].field_borrows.clone()
 
 		for i in 0..self.hir.extra[ex].to_int() {
-			takes := i >= looks.length() or not looks[i]
+			takes := i >= looks.length().to_int_wrapping() or not looks[i]
 			arg := self.hir.extra[ex + 1 + i]
 			if takes { void self.check_view_kept(arg) }
 			self.check_expr(arg, takes)
@@ -3095,7 +3196,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 		if cur != HIR_NONE { self.check_expr(cur, false) }
 
-		var si = spine.length() - 1
+		var si = spine.length().to_int_wrapping() - 1
 
 		while si >= 0 {
 			self.check_expr(self.hir.rhs(spine[si]), false)
@@ -3201,13 +3302,13 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		ac := self.hir.extra[ex].to_int()
 		callee := self.hir.lhs(id).to_int()
-		modes := if callee < self.hir.funcs.length() {
+		modes := if callee < self.hir.funcs.length().to_int_wrapping() {
 			self.hir.funcs[callee].param_modes.clone()
 		} else {
 			List[UInt32]()
 		}
 
-		if callee < self.hir.funcs.length() {
+		if callee < self.hir.funcs.length().to_int_wrapping() {
 			cname := declared_name(self.hir.funcs[callee].name)
 			if cname == "or_else" and ac > 0 {
 				void self.check_view_kept(self.hir.extra[ex + 1])
@@ -3218,8 +3319,8 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			arg := self.hir.extra[ex + 1 + i]
 
 			if (
-				callee < self.hir.funcs.length()
-				and i < self.hir.funcs[callee].param_is_var.length()
+				callee < self.hir.funcs.length().to_int_wrapping()
+				and i < self.hir.funcs[callee].param_is_var.length().to_int_wrapping()
 				and self.hir.funcs[callee].param_is_var[i]
 			) {
 				var cur = arg
@@ -3266,11 +3367,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			}
 
 			// An argument is borrowed unless its parameter is declared `move`.
-			var takes = i < modes.length() and modes[i] == 1
+			var takes = i < modes.length().to_int_wrapping() and modes[i] == 1
 
 			if (
 				i == 0
-				and callee < self.hir.funcs.length()
+				and callee < self.hir.funcs.length().to_int_wrapping()
 				and self.hir.funcs[callee].recv_move
 				and (
 					self.hir.tag(arg) == HK_FIELD_GET
@@ -3299,7 +3400,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 						if is_struct_ty(sty) {
 							sdef := self.hir.structs[struct_idx(sty)]
-							if fidx < sdef.field_names.length() {
+							if fidx < sdef.field_names.length().to_int_wrapping() {
 								psteps.append(f".{sdef.field_names[fidx]}")
 							}
 						}
@@ -3314,13 +3415,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 				is_move_root := (
 					(mroot == 0 and self.func.recv_move)
 					or (
-						mroot >= 0 and mroot < self.func.param_modes.length()
+						mroot >= 0
+						and mroot < self.func.param_modes.length().to_int_wrapping()
 						and self.func.param_modes[mroot] == 1
 					)
 				)
 				is_var_root := (
 					not is_move_root and mroot >= 0
-					and mroot < self.func.local_mut.length()
+					and mroot < self.func.local_mut.length().to_int_wrapping()
 					and self.func.local_mut[mroot]
 				)
 
@@ -3330,7 +3432,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 				) {
 					rname := self.func.local_names[mroot]
 					var place = rname.clone()
-					var pi = psteps.length() - 1
+					var pi = psteps.length().to_int_wrapping() - 1
 
 					while pi >= 0 {
 						place += psteps[pi]
@@ -3369,11 +3471,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 				owner := self.looked_owner(self.hir.rhs(id))
 				li := list_id.to_int()
 
-				if owner >= 0 and li < self.list_has_held.length() {
+				if owner >= 0 and li < self.list_has_held.length().to_int_wrapping() {
 					if self.holds_param(owner) {
-						self.list_has_held[li] = true
+						self.list_has_held[li.to_uint64_wrapping()] = true
 					} else {
-						self.list_has_owned[li] = true
+						self.list_has_owned[li.to_uint64_wrapping()] = true
 					}
 				}
 			}
@@ -3483,18 +3585,22 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 				// values.
 				self.unreachable = false
 			} else {
-				for i in 0..self.broken.length() {
+				for i in 0..self.broken.length().to_int_wrapping() {
 					if broken_before[i] != HIR_NONE {
-						self.broken[i] = broken_before[i]
+						self.broken[i.to_uint64_wrapping()] = broken_before[i]
 					}
 
 					// A local that names different values on the two paths owns its
 					// own.
-					if self.root[i] != root_before[i] { self.root[i] = i }
+					if self.root[i] != root_before[i] {
+						self.root[i.to_uint64_wrapping()] = i
+					}
 				}
 
-				for i in 0..self.state.length() {
-					self.state[i] = join_state(self.state[i], before[i])
+				for i in 0..self.state.length().to_int_wrapping() {
+					self.state[i.to_uint64_wrapping()] = join_state(
+						self.state[i], before[i]
+					)
 				}
 			}
 
@@ -3526,15 +3632,21 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			self.root = root_then
 			self.unreachable = false
 		} else {
-			for i in 0..self.broken.length() {
-				if self.broken[i] == HIR_NONE { self.broken[i] = broken_then[i] }
+			for i in 0..self.broken.length().to_int_wrapping() {
+				if self.broken[i] == HIR_NONE {
+					self.broken[i.to_uint64_wrapping()] = broken_then[i]
+				}
 
 				// A local that names different values on the two paths owns its own.
-				if self.root[i] != root_then[i] { self.root[i] = i }
+				if self.root[i] != root_then[i] {
+					self.root[i.to_uint64_wrapping()] = i
+				}
 			}
 
-			for i in 0..self.state.length() {
-				self.state[i] = join_state(after_then[i], self.state[i])
+			for i in 0..self.state.length().to_int_wrapping() {
+				self.state[i.to_uint64_wrapping()] = join_state(
+					after_then[i], self.state[i]
+				)
 			}
 		}
 
@@ -3564,21 +3676,24 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			for b in 0..bc {
 				lid := self.hir.extra[at + 3 + b * 2].to_int()
 
-				if lid >= 0 and lid < self.state.length() {
-					self.state[lid] = OWN_LIVE
-					self.scope[lid] = self.depth + 1
-					self.def_at[lid] = id
+				if lid >= 0 and lid < self.state.length().to_int_wrapping() {
+					self.state[lid.to_uint64_wrapping()] = OWN_LIVE
+					self.scope[lid.to_uint64_wrapping()] = self.depth + 1
+					self.def_at[lid.to_uint64_wrapping()] = id
 
-					if scrut_root >= 0 and scrut_root < self.root.length() {
+					if (
+						scrut_root >= 0
+						and scrut_root < self.root.length().to_int_wrapping()
+					) {
 						sr := self.root[scrut_root]
 						scrut_later := (
-							sr < self.last_use.length()
+							sr < self.last_use.length().to_int_wrapping()
 							and self.last_use[sr] > self.clock
 						)
 						if self.views[sr] or (scrut_later and not self.synthetic(sr)) {
-							self.views[lid] = true
+							self.views[lid.to_uint64_wrapping()] = true
 						}
-						self.root[lid] = sr
+						self.root[lid.to_uint64_wrapping()] = sr
 					}
 				}
 			}
@@ -3614,8 +3729,10 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					joined_state = self.state.clone()
 					any_reachable = true
 				} else {
-					for i in 0..joined_state.length() {
-						joined_state[i] = join_state(joined_state[i], self.state[i])
+					for i in 0..joined_state.length().to_int_wrapping() {
+						joined_state[i.to_uint64_wrapping()] = join_state(
+							joined_state[i], self.state[i]
+						)
 					}
 				}
 			}
@@ -3657,9 +3774,9 @@ fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 	self.stmt_exits_return = prev_ret
 
 	// The loop variable is a fresh value on every iteration.
-	if item >= 0 { self.state[item] = OWN_LIVE }
-	for i in 0..self.root.length() {
-		if self.root[i] != root_before[i] { self.root[i] = i }
+	if item >= 0 { self.state[item.to_uint64_wrapping()] = OWN_LIVE }
+	for i in 0..self.root.length().to_int_wrapping() {
+		if self.root[i] != root_before[i] { self.root[i.to_uint64_wrapping()] = i }
 	}
 
 	if self.unreachable {
@@ -3669,10 +3786,10 @@ fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 		return
 	}
 
-	for i in 0..self.state.length() {
+	for i in 0..self.state.length().to_int_wrapping() {
 		if self.copies(self.func.local_types[i]) { continue }
 
-		self.state[i] = join_state(before[i], self.state[i])
+		self.state[i.to_uint64_wrapping()] = join_state(before[i], self.state[i])
 	}
 }
 
@@ -3687,8 +3804,8 @@ fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
 			l1 := self.hir.lhs(s1).to_int()
 
 			if (
-				l0 < self.func.local_names.length()
-				and l1 < self.func.local_names.length()
+				l0 < self.func.local_names.length().to_int_wrapping()
+				and l1 < self.func.local_names.length().to_int_wrapping()
 				and self.func.local_names[l0].starts_with("__lho_s_")
 				and self.func.local_names[l1].starts_with("__lho_f_")
 			) {
@@ -3696,9 +3813,9 @@ fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
 				fn_h := self.hir.rhs(s1)
 				recv_root := self.path_root(recv_val)
 
-				if recv_root >= 0 and recv_root < self.root.length() {
+				if recv_root >= 0 and recv_root < self.root.length().to_int_wrapping() {
 					var cmap = Map[Int, UInt32]()
-					for ci in 0..self.closure_of.length() {
+					for ci in 0..self.closure_of.length().to_int_wrapping() {
 						if self.closure_of[ci] != HIR_NONE {
 							cmap[ci] = self.closure_of[ci]
 						}
@@ -3805,7 +3922,7 @@ fn OwnChecker.scope_close_root(stmt UInt32) Int {
 	}
 
 	lo := self.hir.lhs(recv).to_int()
-	if lo >= self.state.length() { return -1 }
+	if lo >= self.state.length().to_int_wrapping() { return -1 }
 
 	return self.root[lo]
 }
@@ -3824,14 +3941,14 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		lid := self.hir.lhs(id)
-		self.scope[lid.to_int()] = self.depth
-		self.def_at[lid.to_int()] = id
+		self.scope[lid.to_int().to_uint64_wrapping()] = self.depth
+		self.def_at[lid.to_int().to_uint64_wrapping()] = id
 		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
-			self.captured[lid.to_int()] = true
+			self.captured[lid.to_int().to_uint64_wrapping()] = true
 		}
 		self.note_env_field(lid, self.hir.rhs(id))
 		if self.hir.tag(self.hir.rhs(id)) == HK_CLOSURE {
-			self.closure_of[lid.to_int()] = self.hir.rhs(id)
+			self.closure_of[lid.to_int().to_uint64_wrapping()] = self.hir.rhs(id)
 		}
 		if self.bind_entry(lid, self.hir.rhs(id), id) { return }
 
@@ -3839,7 +3956,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.reported_held.add(id)
 			self.reported_held.add(self.hir.rhs(id))
 			self.check_expr(self.hir.rhs(id), false)
-			self.state[lid.to_int()] = OWN_LIVE
+			self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 			return
 		}
 
@@ -3907,9 +4024,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		self.check_expr(rhs, not looks)
 		if is_ret { self.returning = false }
-		self.root[lid.to_int()] = lid.to_int()
-		self.broken[lid.to_int()] = HIR_NONE
-		self.state[lid.to_int()] = OWN_LIVE
+		self.root[lid.to_int().to_uint64_wrapping()] = lid.to_int()
+		self.broken[lid.to_int().to_uint64_wrapping()] = HIR_NONE
+		self.state[lid.to_int().to_uint64_wrapping()] = OWN_LIVE
 		return
 	}
 
@@ -3918,7 +4035,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		idx := lid.to_int()
 
 		// Assigning to an entry binding writes through to the place it borrows.
-		if idx < self.mutable.length() and self.mutable[idx] {
+		if idx < self.mutable.length().to_int_wrapping() and self.mutable[idx] {
 			self.check_expr(self.hir.rhs(id), true)
 			self.use_local(id, lid, false)
 			return
@@ -3952,9 +4069,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		self.stores_look(lid, self.hir.rhs(id), id)
 		if viewed and self.bind_view(lid, self.hir.rhs(id), id, false) { return }
 
-		self.root[idx] = idx
-		self.broken[idx] = HIR_NONE
-		self.state[idx] = OWN_LIVE
+		self.root[idx.to_uint64_wrapping()] = idx
+		self.broken[idx.to_uint64_wrapping()] = HIR_NONE
+		self.state[idx.to_uint64_wrapping()] = OWN_LIVE
 		return
 	}
 
@@ -4053,7 +4170,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		self.check_expr(iter_expr, false)
 
 		item := self.hir.lhs(id).to_int()
-		self.state[item] = OWN_LIVE
+		self.state[item.to_uint64_wrapping()] = OWN_LIVE
 
 		// The items of a list (or lent view like `m.keys()` / `m.values()`) someone
 		// else owns are theirs.
@@ -4080,24 +4197,26 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 				self.loop_depths.length() - 1
 			]
 		)
-		self.views[item] = (
+		self.views[item.to_uint64_wrapping()] = (
 			listed >= 0
 			and (
 				self.views[self.root[listed]] or later or outer_loop
 				or self.hir.tag(iter_expr) == HK_MAP_ENTRIES
 			)
 		)
-		self.scope[item] = self.depth + 1
-		self.def_at[item] = id
-		self.item_of_local[item] = listed >= 0
-		if listed >= 0 { self.item_src[item] = self.root[listed] }
+		self.scope[item.to_uint64_wrapping()] = self.depth + 1
+		self.def_at[item.to_uint64_wrapping()] = id
+		self.item_of_local[item.to_uint64_wrapping()] = listed >= 0
+		if listed >= 0 { self.item_src[item.to_uint64_wrapping()] = self.root[listed] }
 
 		pushed_loop := listed >= 0 and not self.cloned[iter_expr.to_int()]
 
 		if pushed_loop {
 			self.active_loops.append(self.root[listed])
 			self.active_loop_nodes.append(id)
-			self.active_loop_depths.append(self.loop_depths.length() + 1)
+			self.active_loop_depths.append(
+				(self.loop_depths.length() + 1).to_int_wrapping()
+			)
 			self.active_loop_fields.append(self.first_field_of(iter_target))
 			self.active_loop_items.append(item)
 			self.active_loop_keys.append(
@@ -4165,16 +4284,22 @@ fn own_checker_new(
 ) OwnChecker {
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var views = func.local_types.map(t => false)
-	var root = (0..func.local_types.length()).map(i => i)
+	var root = (0..func.local_types.length().to_int_wrapping()).map(i => i)
 
-	for i in 0..func.param_names.length() {
-		is_var := i < func.param_is_var.length() and func.param_is_var[i]
-		mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
-		views[i] = (
+	for i in 0..func.param_names.length().to_int_wrapping() {
+		is_var := (
+			i < func.param_is_var.length().to_int_wrapping() and func.param_is_var[i]
+		)
+		mode := if i < func.param_modes.length().to_int_wrapping() {
+			func.param_modes[i]
+		} else {
+			0
+		}
+		views[i.to_uint64_wrapping()] = (
 			not func.param_modes.is_empty() and not is_var and mode != 1
 			and not is_fn_ty(func.param_types[i])
 		)
-		state[i] = OWN_LIVE
+		state[i.to_uint64_wrapping()] = OWN_LIVE
 	}
 
 	return OwnChecker(
@@ -4228,13 +4353,13 @@ fn check_func_ownership(
 			) {
 				fidx := ref_sp.file.to_int()
 
-				if fidx < sources.length() {
+				if fidx < sources.length().to_int_wrapping() {
 					src := sources[fidx]
 					var p = ref_sp.start.to_int()
-					lim := if ref_sp.end.to_int() < src.length() {
+					lim := if ref_sp.end.to_int() < src.length().to_int_wrapping() {
 						ref_sp.end.to_int()
 					} else {
-						src.length()
+						src.length().to_int_wrapping()
 					}
 					while (
 						p < lim and src.view_bytes()[p] != 46
@@ -4303,13 +4428,13 @@ fn check_func_ownership(
 			) {
 				fidx := ref_sp.file.to_int()
 
-				if fidx < sources.length() {
+				if fidx < sources.length().to_int_wrapping() {
 					src := sources[fidx]
 					var p = ref_sp.start.to_int()
-					lim := if ref_sp.end.to_int() < src.length() {
+					lim := if ref_sp.end.to_int() < src.length().to_int_wrapping() {
 						ref_sp.end.to_int()
 					} else {
-						src.length()
+						src.length().to_int_wrapping()
 					}
 					while (
 						p < lim and src.view_bytes()[p] != 46
@@ -4338,9 +4463,9 @@ fn check_func_ownership(
 			and not checker.func.name.starts_with("__")
 			and not checker.func.name.contains("__M")
 		) {
-			for pi in 0..checker.func.param_names.length() {
+			for pi in 0..checker.func.param_names.length().to_int_wrapping() {
 				if (
-					pi < checker.func.param_modes.length()
+					pi < checker.func.param_modes.length().to_int_wrapping()
 					and checker.func.param_modes[pi] == 2
 					and is_fn_ty(checker.func.param_types[pi])
 				) {
@@ -4433,9 +4558,9 @@ fn collect_captured_vars(hir &HirModule) Map[UInt32, Set[UInt32]] {
 			}
 			caps := closure_captures(hir, cl_id)
 
-			for idx in 0..caps.length() {
+			for idx in 0..caps.length().to_int_wrapping() {
 				lo := unwrap_local(hir, caps[idx])
-				if lo < 0 or lo >= pf.local_mut.length() { continue }
+				if lo < 0 or lo >= pf.local_mut.length().to_int_wrapping() { continue }
 
 				var is_var = pf.local_mut[lo]
 
@@ -4571,7 +4696,7 @@ OWN_MIN_PARALLEL Int := 32
 fn u32_list_eq(a, b &List[UInt32]) Bool {
 	if a.length() != b.length() { return false }
 
-	for i in 0..a.length() {
+	for i in 0..a.length().to_int_wrapping() {
 		if a[i] != b[i] { return false }
 	}
 	return true
@@ -4592,7 +4717,7 @@ type OwnBatchResult {
 }
 
 fn append_indexed_diags(fi Int, src List[Diagnostic], var dst &List[IndexedDiag]) Void {
-	for i in 0..src.length() {
+	for i in 0..src.length().to_int_wrapping() {
 		dst.append(IndexedDiag(idx: fi, ord: i, diag: src[i].clone()))
 	}
 }
@@ -4620,16 +4745,16 @@ fn check_own_batch(
 	flow_ctx &FlowContext, start, stride Int
 ) OwnBatchResult {
 	n := hir.funcs.length()
-	cap := (n - start + stride - 1) / stride
-	var indices = List[Int](reserve: cap)
-	var funcs = List[FnOwnFacts](reserve: cap)
+	cap := (n.to_int_wrapping() - start + stride - 1) / stride
+	var indices = List[Int](reserve: cap.to_uint64_wrapping())
+	var funcs = List[FnOwnFacts](reserve: cap.to_uint64_wrapping())
 	var borrow_diags = List[IndexedDiag]()
 	var move_diags = List[IndexedDiag]()
 	var abs_borrow_diags = List[IndexedDiag]()
 	var abs_move_diags = List[IndexedDiag]()
 	var fi = start
 
-	while fi < n {
+	while fi < n.to_int_wrapping() {
 		f := hir.funcs[fi]
 		var fn_borrow = List[Diagnostic]()
 		var fn_move = List[Diagnostic]()
@@ -4680,9 +4805,11 @@ fn merge_own_batch(
 	var batch &OwnBatchResult, var funcs &List[FnOwnFacts], var borrow_diags,
 	move_diags, abs_borrow_diags, abs_move_diags &List[IndexedDiag]
 ) Void {
-	for k in 0..batch.indices.length() {
+	for k in 0..batch.indices.length().to_int_wrapping() {
 		fi := batch.indices[k]
-		funcs[fi] = batch.funcs.replace(k, FnOwnFacts(0, [], [], []))
+		funcs[fi.to_uint64_wrapping()] = batch.funcs.replace(
+			k.to_uint64_wrapping(), FnOwnFacts(0, [], [], [])
+		)
 	}
 
 	if not batch.borrow_diags.is_empty() {
@@ -4707,7 +4834,7 @@ export fn check_ownership(
 	var diags = List[Diagnostic]()
 	var cloned = hir.tags.map(t => false)
 	for node in hir.cloned_nodes {
-		cloned[node.to_int()] = true
+		cloned[node.to_int().to_uint64_wrapping()] = true
 	}
 
 	var fn_names = Set[String]()
@@ -4717,7 +4844,7 @@ export fn check_ownership(
 
 	var resources = hir.structs.map(st => fn_names.contains(f"{st.name}__close"))
 	var closures = Map[UInt32, UInt32]()
-	for i in 0..hir.tags.length() {
+	for i in 0..hir.tags.length().to_int_wrapping() {
 		if hir.tags[i] == HK_CLOSURE {
 			closures[hir.a[i]] = i.to_uint32() or 0
 		}
@@ -4731,7 +4858,7 @@ export fn check_ownership(
 	var closure_indices = List[Int]()
 
 	if not closures.is_empty() {
-		for fi in 0..hir.funcs.length() {
+		for fi in 0..hir.funcs.length().to_int_wrapping() {
 			f := hir.funcs[fi]
 			if not closures.contains(f.id) { continue }
 			if (
@@ -4775,7 +4902,7 @@ export fn check_ownership(
 	if workers > OWN_MAX_WORKERS { workers = OWN_MAX_WORKERS }
 
 	worker_cap := n_funcs / 16
-	if workers > worker_cap { workers = worker_cap }
+	if workers > worker_cap.to_int_wrapping() { workers = worker_cap.to_int_wrapping() }
 
 	var funcs = List[FnOwnFacts]()
 	var all_borrow_diags = List[Diagnostic]()
@@ -4783,7 +4910,7 @@ export fn check_ownership(
 	var abs_borrow_diags = List[Diagnostic]()
 	var abs_move_diags = List[Diagnostic]()
 
-	if workers <= 1 or n_funcs < OWN_MIN_PARALLEL {
+	if workers <= 1 or n_funcs.to_int_wrapping() < OWN_MIN_PARALLEL {
 		for f in hir.funcs {
 			var fn_borrow = List[Diagnostic]()
 			var fn_move = List[Diagnostic]()
@@ -4849,7 +4976,7 @@ export fn check_ownership(
 			local_done, funcs, idx_borrow, idx_move, idx_abs_borrow, idx_abs_move
 		)
 
-		for wi in 0..tasks.length() {
+		for wi in 0..tasks.length().to_int_wrapping() {
 			waited := tasks[wi].wait()
 			var batch_done = if waited.is_ok() {
 				waited.get()

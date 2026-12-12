@@ -22,7 +22,7 @@ fn change_file(path &String, locked Bool) Void {
 	} else {
 		if locked { 0x124 } else { 0x1A4 }
 	}
-	void chmod(path.clone(), mode)
+	void chmod(path.clone(), mode.to_uint64_wrapping())
 }
 
 fn change_tree(directory &String, locked Bool) Void {

@@ -787,10 +787,12 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
     addr = mir_b_ptr_alt(&fn->b, addr, held->id, MIR_OPT_SOME, 0);
   } else if (!fn->failed && !fn_borrow_address(fn, expr, &addr)) {
     if (fn->failed) return MIR_NONE;
-    /* A name for a part of another value has to give that part's address: a copy made here would not outlive
-     * this statement's turn of a loop. */
+    /* A name for a part of another local has to give that part's address: a copy made here would not outlive
+     * this statement's turn of a loop. A borrowed parameter cannot change during the call, so a copy of it reads
+     * the same as the value the caller keeps (a parameter that the callee's result or a `var` keeps is held by
+     * address instead, `lower_held_by_address`). */
     const MsRef *named = fn_name_fact(fn, fn_place_root(expr, true, false));
-    if (named != NULL && (named->kind == MS_REF_LOCAL || named->kind == MS_REF_PARAM)) {
+    if (named != NULL && named->kind == MS_REF_LOCAL) {
       (void)fn_fail(fn, "the borrow stored at %u:%u is of a value with no address here; bind the value it is a part of to a name and borrow from that", expr->pos.line, expr->pos.column);
       return MIR_NONE;
     }

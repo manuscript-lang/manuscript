@@ -81,11 +81,11 @@ test "parallel check_ownership matches sequential facts, parks, and diagnostic o
 	par := check_ownership(hir, tables, [src.clone()], 4)
 	expect_equal(par.funcs.length(), seq.funcs.length())?
 	expect_equal(par.parks.length(), seq.parks.length())?
-	for i in 0..seq.parks.length() {
+	for i in 0..seq.parks.length().to_int_wrapping() {
 		expect_equal(par.parks[i], seq.parks[i])?
 	}
 
-	for i in 0..seq.funcs.length() {
+	for i in 0..seq.funcs.length().to_int_wrapping() {
 		sf := seq.funcs[i]
 		pf := par.funcs[i]
 		expect_equal(pf.fn_id, sf.fn_id)?
@@ -97,13 +97,13 @@ test "parallel check_ownership matches sequential facts, parks, and diagnostic o
 		expect_equal(pf.unwind_drops.length(), sf.unwind_drops.length())?
 		expect_equal(pf.temp_nodes.length(), sf.temp_nodes.length())?
 		expect_equal(pf.owner_locals.length(), sf.owner_locals.length())?
-		for j in 0..sf.exit_drops.length() {
+		for j in 0..sf.exit_drops.length().to_int_wrapping() {
 			expect_equal(pf.exit_drops[j], sf.exit_drops[j])?
 		}
-		for j in 0..sf.needs_drop_flag.length() {
+		for j in 0..sf.needs_drop_flag.length().to_int_wrapping() {
 			expect_equal(pf.needs_drop_flag[j], sf.needs_drop_flag[j])?
 		}
-		for j in 0..sf.owner_locals.length() {
+		for j in 0..sf.owner_locals.length().to_int_wrapping() {
 			expect_equal(pf.owner_locals[j], sf.owner_locals[j])?
 		}
 	}
@@ -111,7 +111,7 @@ test "parallel check_ownership matches sequential facts, parks, and diagnostic o
 	expect_true(seq.diags.length() >= 18)?
 	expect_equal(par.diags.length(), seq.diags.length())?
 
-	for i in 0..seq.diags.length() {
+	for i in 0..seq.diags.length().to_int_wrapping() {
 		expect_equal(par.diags[i].span.file, seq.diags[i].span.file)?
 		expect_equal(par.diags[i].span.start, seq.diags[i].span.start)?
 		expect_equal(par.diags[i].message, seq.diags[i].message)?

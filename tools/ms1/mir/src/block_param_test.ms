@@ -50,7 +50,7 @@ test "edge arguments follow the terminator through a copy of the function" {
 test "the verifier rejects a drop of a local ownership says is only a view" {
 	var m = sum_loop_module()
 	view := m.funcs[0].add_local(MIR_TY_STRING)
-	m.funcs[0].owner_locals = (0..m.funcs[0].local_types.length()).map(
+	m.funcs[0].owner_locals = (0..m.funcs[0].local_types.length().to_int_wrapping()).map(
 		i => i != view.to_int()
 	)
 	void m.funcs[0].emit(0, MOP_DROP, MIR_TY_STRING, view, MIR_NONE, span_none())

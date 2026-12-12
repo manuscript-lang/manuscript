@@ -53,7 +53,7 @@ fn all_space(source &String, from, to Int) Bool {
 	var i = from
 
 	while i < to {
-		b := bytes.get(i)
+		b := bytes.get(i.to_uint64_wrapping())
 		if b != 32 and b != 9 and b != 10 and b != 13 { return false }
 
 		i += 1
@@ -65,13 +65,13 @@ fn all_space(source &String, from, to Int) Bool {
 fn has_comment(source &String, from, to Int) Bool {
 	if from > to { return false }
 
-	trivia := source.slice(from, to)
+	trivia := source.slice(from.to_uint64_wrapping(), to.to_uint64_wrapping())
 	return trivia.contains("//") or trivia.contains("/*")
 }
 
 fn kept_comments(source &String, from, to Int) String {
 	return if has_comment(source, from, to) {
-		source.slice(from, to).clone()
+		source.slice(from.to_uint64_wrapping(), to.to_uint64_wrapping()).clone()
 	} else {
 		""
 	}
@@ -79,7 +79,9 @@ fn kept_comments(source &String, from, to Int) String {
 
 fn has_newline(source &String, from, to Int) Bool {
 	if from > to { return false }
-	return source.slice(from, to).contains("\n")
+	return source.slice(
+		from.to_uint64_wrapping(), to.to_uint64_wrapping()
+	).contains("\n")
 }
 
 fn Statement.tok_start(i Int) Int => self.tokens.starts[i].to_int()
@@ -90,11 +92,13 @@ fn Statement.tok_end(i Int) Int => self.tokens.ends[i].to_int()
 fn Statement.is_from(i Int) Bool {
 	return (
 		self.tokens.kinds[i] == TK_IDENT
-		and self.source.slice(self.tok_start(i), self.tok_end(i)) == "from"
+		and self.source.slice(
+			self.tok_start(i).to_uint64_wrapping(), self.tok_end(i).to_uint64_wrapping()
+		) == "from"
 	)
 }
 
-fn Statement.count() Int => self.tokens.kinds.length()
+fn Statement.count() Int => self.tokens.kinds.length().to_int_wrapping()
 
 // The first token at or after the statement's `import` keyword.
 fn Statement.first() Int {
@@ -167,10 +171,22 @@ fn Statement.clause_end() Int? {
 
 	bytes := self.source.view_bytes()
 	var at = self.tok_end(i)
-	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+	while (
+		at < bytes.length().to_int_wrapping()
+		and (
+			bytes.get(at.to_uint64_wrapping()) == 32
+			or bytes.get(at.to_uint64_wrapping()) == 9
+		)
+	) {
 		at += 1
 	}
-	return if at < bytes.length() and bytes.get(at) == 44 { at + 1 } else { at }
+	return if at < bytes.length().to_int_wrapping() and bytes.get(
+		at.to_uint64_wrapping()
+	) == 44 {
+		at + 1
+	} else {
+		at
+	}
 }
 
 // The range that deletes the binding's clause from a grouped import, or the whole
@@ -183,12 +199,18 @@ fn Statement.group_removal(whole Bool) Span? {
 	end := found
 	n := self.source.length()
 	var line_start = start
-	while line_start > 0 and self.source.view_bytes().get(line_start - 1) != 10 {
+	while (
+		line_start > 0
+		and self.source.view_bytes().get((line_start - 1).to_uint64_wrapping()) != 10
+	) {
 		line_start -= 1
 	}
 
 	var line_end = end
-	while line_end < n and self.source.view_bytes().get(line_end) != 10 {
+	while (
+		line_end < n.to_int_wrapping()
+		and self.source.view_bytes().get(line_end.to_uint64_wrapping()) != 10
+	) {
 		line_end += 1
 	}
 
@@ -198,7 +220,7 @@ fn Statement.group_removal(whole Bool) Span? {
 	)
 	from := if alone { line_start } else { start }
 	to := if alone {
-		if line_end < n { line_end + 1 } else { line_end }
+		if line_end < n.to_int_wrapping() { line_end + 1 } else { line_end }
 	} else {
 		end
 	}
@@ -270,7 +292,9 @@ fn Statement.whole() ImportFix {
 		}
 
 		if has_comment(self.source, previous, self.tok_start(i)) {
-			comments += self.source.slice(previous, self.tok_start(i))
+			comments += self.source.slice(
+				previous.to_uint64_wrapping(), self.tok_start(i).to_uint64_wrapping()
+			)
 		}
 		previous = self.tok_end(i)
 
@@ -294,9 +318,13 @@ fn Statement.take_line(end Int) Int {
 	n := self.source.length()
 	bytes := self.source.view_bytes()
 	var first = end
-	while first < n and bytes.get(first) != 10 { first += 1 }
-	if first < n and all_space(self.source, end, first) { return first + 1 }
-	if all_space(self.source, end, n) { return n }
+	while first < n.to_int_wrapping() and bytes.get(first.to_uint64_wrapping()) != 10 {
+		first += 1
+	}
+	if first < n.to_int_wrapping() and all_space(self.source, end, first) {
+		return first + 1
+	}
+	if all_space(self.source, end, n.to_int_wrapping()) { return n.to_int_wrapping() }
 
 	return end
 }
@@ -308,7 +336,7 @@ export fn import_fix(source &String, item &ImportItem) ImportFix {
 	var tokens = TokenList([], [], [])
 
 	// Line breaks are tokens here, and not where the comma rules were written.
-	for i in 0..lexed.tokens.kinds.length() {
+	for i in 0..lexed.tokens.kinds.length().to_int_wrapping() {
 		if lexed.tokens.kinds[i] == TK_NEWLINE { continue }
 
 		tokens.kinds.append(lexed.tokens.kinds[i])

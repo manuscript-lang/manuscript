@@ -49,8 +49,8 @@ type Seen {
 
 // `@std/core.ms` read as `core`.
 fn module_stem(path &String) String {
-	cut := path.last_index_of("/") or -1
-	stem := path.slice(cut + 1, path.length())
+	cut := (path.last_index_of("/") or 18446744073709551615).to_int_wrapping()
+	stem := path.slice((cut + 1).to_uint64_wrapping(), path.length())
 	return if stem.ends_with(".ms") {
 		stem.slice(0, stem.length() - 3).clone()
 	} else {
@@ -77,11 +77,13 @@ fn source_line(flow &Flow, offset UInt32) String {
 	while from > 0 and bytes[from - 1] != 10 {
 		from -= 1
 	}
-	while to < bytes.length() and bytes[to] != 10 {
+	while to < bytes.length().to_int_wrapping() and bytes[to] != 10 {
 		to += 1
 	}
 
-	text := flow.source.slice(from, to).trim().clone()
+	text := flow.source.slice(
+		from.to_uint64_wrapping(), to.to_uint64_wrapping()
+	).trim().clone()
 	return if text.ends_with(":") {
 		text.slice(0, text.length() - 1).trim().clone()
 	} else {
@@ -116,7 +118,9 @@ fn receiver_type(flow &Flow, id UInt32) String {
 
 	func := flow.hir.funcs[target.to_int()]
 	cfile := func.span.file.to_int()
-	if cfile >= flow.paths.length() or flow.paths[cfile].is_empty() { return shown }
+	if cfile >= flow.paths.length().to_int_wrapping() or flow.paths[cfile].is_empty() {
+		return shown
+	}
 
 	key := flow.keys.get(f"{flow.paths[cfile]}:{func.span.start}") or ""
 	return (flow.results.get(key) or shown).clone()
@@ -135,12 +139,22 @@ fn call_step(flow &Flow, id UInt32) ViewNode? {
 		func := flow.hir.funcs[target.to_int()]
 		cfile := func.span.file.to_int()
 
-		if cfile < flow.paths.length() and not flow.paths[cfile].is_empty() {
+		if (
+			cfile < flow.paths.length().to_int_wrapping()
+			and not flow.paths[cfile].is_empty()
+		) {
 			key := flow.keys.get(f"{flow.paths[cfile]}:{func.span.start}")
 
 			if key != null {
-				cut := (key.last_index_of("#") or -1) + 1
-				label := key.slice(cut, key.length())
+				cut := (
+					(
+						(
+							key.last_index_of("#") or 18446744073709551615
+						).to_int_wrapping()
+					)
+					+ 1
+				)
+				label := key.slice(cut.to_uint64_wrapping(), key.length())
 				return ViewNode(
 					label: f"call {label}", kind: "call", reference: key.clone()
 				)
@@ -416,7 +430,7 @@ fn is_scoped(flow &Flow, id UInt32) Bool {
 fn body_steps(
 	flow &Flow, var seen &Seen, list &List[UInt32], var out &List[ViewNode]
 ) Void {
-	for i in 0..list.length() {
+	for i in 0..list.length().to_int_wrapping() {
 		if not is_scoped(flow, list[i]) {
 			statement(flow, seen, list[i], out)
 			continue
@@ -426,7 +440,10 @@ fn body_steps(
 		var node = step(flow, "scope", f"{source_line(flow, at)}  [closed on exit]", at)
 		var inside = List[ViewNode]()
 		statement(flow, seen, list[i], inside)
-		body_steps(flow, seen, (i + 1..list.length()).map(k => list[k]), inside)
+		body_steps(
+			flow, seen, (i + 1..list.length().to_int_wrapping()).map(k => list[k]),
+			inside
+		)
 		push_kids(node, inside)
 		out.append(node)
 		return
@@ -454,7 +471,7 @@ export fn attach_flow(
 		closers.clone(), keys.clone(), results.clone()
 	)
 
-	for m in 0..graph.modules.length() {
+	for m in 0..graph.modules.length().to_int_wrapping() {
 		if paths[m].is_empty() { continue }
 
 		module := graph.modules[m]
@@ -463,7 +480,7 @@ export fn attach_flow(
 		flow.file = paths[m].clone()
 		flow.file_id = module.id
 
-		for i in 0..model.facts.length() {
+		for i in 0..model.facts.length().to_int_wrapping() {
 			if (
 				model.facts[i].file != paths[m]
 				or (

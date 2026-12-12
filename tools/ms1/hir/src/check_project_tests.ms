@@ -47,8 +47,8 @@ export fn compute_line_starts(src &String) List[UInt32] {
 	starts.append(0)
 
 	bytes := src.view_bytes()
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 10 {
+	for i in 0..bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 10 {
 			starts.append((i + 1).to_uint32() or 0)
 		}
 	}
@@ -71,13 +71,13 @@ fn test_file_label(path, root &String) String {
 	var last = -1
 	bytes := path.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 		if b == 47 or b == 92 { last = i }
 	}
 
-	if last >= 0 and last + 1 < path.length() {
-		return path.slice(last + 1, path.length())
+	if last >= 0 and last + 1 < path.length().to_int_wrapping() {
+		return path.slice((last + 1).to_uint64_wrapping(), path.length())
 	}
 
 	return path.clone()
@@ -417,13 +417,13 @@ export fn synthesize_test_main(
 	var k = 0
 	var file = 0
 
-	while k < test_fids.length() {
+	while k < test_fids.length().to_int_wrapping() {
 		module := test_mods[k]
 		var tests = List[UInt32]()
 		var indices = List[UInt32]()
 		fx := mod_fixtures.get(module)
 
-		while k < test_fids.length() and test_mods[k] == module {
+		while k < test_fids.length().to_int_wrapping() and test_mods[k] == module {
 			tests.append(test_closure(cx, k, test_fids[k], test_per[k], fx, run_bench))
 
 			index_id := cx.hir.add_int(k)

@@ -14,7 +14,7 @@ export fn reachable_stubs(module &MirModule) List[String] {
 
 		if f.exported or f.name == "main" {
 			seen[fi] = true
-			queue.append(fi)
+			queue.append(fi.to_int_wrapping())
 		}
 	}
 
@@ -22,8 +22,8 @@ export fn reachable_stubs(module &MirModule) List[String] {
 		for mf_id in st.iface_methods {
 			mfi := mf_id.to_int()
 
-			if mfi < n and not seen[mfi] {
-				seen[mfi] = true
+			if mfi < n.to_int_wrapping() and not seen[mfi] {
+				seen[mfi.to_uint64_wrapping()] = true
 				queue.append(mfi)
 			}
 		}
@@ -31,8 +31,8 @@ export fn reachable_stubs(module &MirModule) List[String] {
 		for df in st.field_default_funcs {
 			dfi := df.to_int() - 1
 
-			if dfi >= 0 and dfi < n and not seen[dfi] {
-				seen[dfi] = true
+			if dfi >= 0 and dfi < n.to_int_wrapping() and not seen[dfi] {
+				seen[dfi.to_uint64_wrapping()] = true
 				queue.append(dfi)
 			}
 		}
@@ -40,8 +40,8 @@ export fn reachable_stubs(module &MirModule) List[String] {
 		for hf in [st.text_hook_fn, st.json_hook_fn, st.eq_hook_fn, st.hash_hook_fn] {
 			hfi := hf.to_int() - 1
 
-			if hfi >= 0 and hfi < n and not seen[hfi] {
-				seen[hfi] = true
+			if hfi >= 0 and hfi < n.to_int_wrapping() and not seen[hfi] {
+				seen[hfi.to_uint64_wrapping()] = true
 				queue.append(hfi)
 			}
 		}
@@ -51,8 +51,8 @@ export fn reachable_stubs(module &MirModule) List[String] {
 		for hf in [en.text_hook_fn, en.json_hook_fn, en.eq_hook_fn, en.hash_hook_fn] {
 			hfi := hf.to_int() - 1
 
-			if hfi >= 0 and hfi < n and not seen[hfi] {
-				seen[hfi] = true
+			if hfi >= 0 and hfi < n.to_int_wrapping() and not seen[hfi] {
+				seen[hfi.to_uint64_wrapping()] = true
 				queue.append(hfi)
 			}
 		}
@@ -61,7 +61,7 @@ export fn reachable_stubs(module &MirModule) List[String] {
 	var found = List[String]()
 	var head = 0
 
-	while head < queue.length() {
+	while head < queue.length().to_int_wrapping() {
 		f := module.funcs[queue[head]]
 		head += 1
 
@@ -78,8 +78,8 @@ export fn reachable_stubs(module &MirModule) List[String] {
 
 				target := f.a[i].to_int()
 
-				if target < n and not seen[target] {
-					seen[target] = true
+				if target < n.to_int_wrapping() and not seen[target] {
+					seen[target.to_uint64_wrapping()] = true
 					queue.append(target)
 				}
 			}

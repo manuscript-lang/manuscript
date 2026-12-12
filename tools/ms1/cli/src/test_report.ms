@@ -95,7 +95,7 @@ export fn select_names(
 		}
 	}
 
-	for k in 0..names.length() {
+	for k in 0..names.length().to_int_wrapping() {
 		name := names[k].clone()
 		if not filter.is_empty() and not name.contains(filter) { continue }
 		if not only.is_empty() and not only.contains(name) { continue }
@@ -184,8 +184,8 @@ export fn report_tests(
 	names &List[String], selected &List[Int], run_text, printed &String, verbose,
 	fail_fast Bool
 ) TestReport {
-	outcomes := parse_test_records(run_text, names.length())
-	started_file := parse_test_starts(run_text, names.length())
+	outcomes := parse_test_records(run_text, names.length().to_int_wrapping())
+	started_file := parse_test_starts(run_text, names.length().to_int_wrapping())
 	file_faults := parse_file_faults(run_text)
 	var consumed_faults = Set[Int]()
 	var passed = 0
@@ -264,7 +264,7 @@ export fn report_tests(
 		lines.append(f"FAIL {entry.value}")
 	}
 
-	var summary_line = f"{selected.length() - not_run} tests, {failed} failed"
+	var summary_line = f"{selected.length().to_int_wrapping() - not_run} tests, {failed} failed"
 	if skipped > 0 { summary_line = f"{summary_line}, {skipped} skipped" }
 	if not_run > 0 { summary_line = f"{summary_line}, {not_run} not run" }
 	summary_line = f"{summary_line}\n"
@@ -272,8 +272,8 @@ export fn report_tests(
 	shown := if lines.is_empty() { summary_line.clone() } else { f"{lines.join("\n")}\n{summary_line}" }
 	return TestReport(
 		text: f"{printed}{shown}", summary: shown, reason: "", entries: entries,
-		failed: failed, total: selected.length(), passed: passed, skipped: skipped,
-		not_run: not_run, available: names.length()
+		failed: failed, total: selected.length().to_int_wrapping(), passed: passed,
+		skipped: skipped, not_run: not_run, available: names.length().to_int_wrapping()
 	)
 }
 
@@ -282,7 +282,7 @@ export fn report_tests(
 export fn shuffle_plan(plan &List[Int], seed Int) List[Int] {
 	var order = plan.clone()
 	var state = seed ^ (-7046029254386353131)
-	var i = order.length() - 1
+	var i = order.length().to_int_wrapping() - 1
 
 	while i >= 1 {
 		state = wrapping_add(state, -7046029254386353131)
@@ -297,8 +297,8 @@ export fn shuffle_plan(plan &List[Int], seed Int) List[Int] {
 		// z as an unsigned number, modulo bound.
 		at := ((z >>> 1) % bound * 2 + (z & 1)) % bound
 		held := order[i]
-		order[i] = order[at]
-		order[at] = held
+		order[i.to_uint64_wrapping()] = order[at]
+		order[at.to_uint64_wrapping()] = held
 		i -= 1
 	}
 
@@ -314,16 +314,16 @@ fn parse_test_records(text &String, count Int) List[TestOutcome] {
 	pieces := text.split("\u{1}")
 	var at = 0
 
-	while at < pieces.length() {
+	while at < pieces.length().to_int_wrapping() {
 		head := pieces[at].split(" ")
 		at += 1
 		if head.length() < 4 or head[0] != "MSTEST" { continue }
-		if at + 1 >= pieces.length() { break }
+		if at + 1 >= pieces.length().to_int_wrapping() { break }
 
 		index := head[1].parse_int() or (-1)
 		if index < 0 or index >= count { continue }
 
-		outcomes[index] = TestOutcome(
+		outcomes[index.to_uint64_wrapping()] = TestOutcome(
 			status: head[2].clone(), message: pieces[at].replace("\u{2}", "\n"),
 			site: pieces[at + 1].trim_end().clone(), nanos: head[3].parse_int() or 0
 		)
@@ -347,7 +347,7 @@ fn parse_test_starts(text &String, count Int) List[Int] {
 		index := head[1].parse_int() or (-1)
 		file := head[2].parse_int() or (-1)
 		if index >= 0 and index < count and file >= 0 {
-			started[index] = file
+			started[index.to_uint64_wrapping()] = file
 		}
 	}
 
@@ -359,8 +359,11 @@ fn parse_file_faults(text &String) Map[Int, String] {
 	var faults = Map[Int, String]()
 	pieces := text.split("\u{1}")
 
-	for at in 0..pieces.length() {
-		if not pieces[at].starts_with("MSFAULT ") or at + 1 >= pieces.length() {
+	for at in 0..pieces.length().to_int_wrapping() {
+		if (
+			not pieces[at].starts_with("MSFAULT ")
+			or at + 1 >= pieces.length().to_int_wrapping()
+		) {
 			continue
 		}
 
@@ -408,13 +411,14 @@ export fn no_match_report(available Int) TestReport {
 // The result of `--list`: the selected tests, none run.
 export fn listing_report(names &List[String], selected &List[Int]) TestReport {
 	listing := selected.map(k => f"{names[k]}\n").join("")
-	entries := (0..selected.length()).map(
+	entries := (0..selected.length().to_int_wrapping()).map(
 		i => test_json(i, names[selected[i]], 0, "not_run", "")
 	)
 	return TestReport(
 		text: listing.clone(), summary: listing.clone(), reason: "listed", listed: true,
-		entries: entries, failed: 0, total: selected.length(), passed: 0, skipped: 0,
-		not_run: selected.length(), available: names.length()
+		entries: entries, failed: 0, total: selected.length().to_int_wrapping(),
+		passed: 0, skipped: 0, not_run: selected.length().to_int_wrapping(),
+		available: names.length().to_int_wrapping()
 	)
 }
 
@@ -445,20 +449,22 @@ export fn decode_test_records(raw &Bytes) String {
 	n := raw.length()
 	var pos = 0
 
-	while pos < n {
+	while pos < n.to_int_wrapping() {
 		var end = pos
-		while end < n and raw[end] != 10 { end += 1 }
+		while end < n.to_int_wrapping() and raw[end] != 10 { end += 1 }
 
-		chunk := raw.slice(pos, end)
+		chunk := raw.slice(pos.to_uint64_wrapping(), end.to_uint64_wrapping())
 		line := if chunk.is_ok() { chunk.get().decode_utf8() or "" } else { "" }
-		pos = if end < n { end + 1 } else { n }
+		pos = if end < n.to_int_wrapping() { end + 1 } else { n.to_int_wrapping() }
 
 		if line.starts_with("\u{0001}MSOUT ") {
 			parts := line.split(" ")
 
 			if parts.length() >= 3 {
 				sz := parts[2].parse_int() or 0
-				if sz > 0 { pos = if pos + sz + 1 <= n { pos + sz + 1 } else { n } }
+				if sz > 0 {
+					pos = if pos + sz + 1 <= n.to_int_wrapping() { pos + sz + 1 } else { n.to_int_wrapping() }
+				}
 			}
 
 			continue

@@ -33,8 +33,8 @@ fn hex_nibble(n Int) UInt8 {
 export fn bytes_to_hex(data &Bytes) String {
 	var out = BytesBuilder()
 
-	for i in 0..data.length() {
-		b := data.get(i).to_int()
+	for i in 0..data.length().to_int_wrapping() {
+		b := data.get(i.to_uint64_wrapping()).to_int()
 		out.append(hex_nibble(b >> 4))
 		out.append(hex_nibble(b & 15))
 	}
@@ -50,42 +50,42 @@ export fn sha256_hex(data &Bytes) String {
 // Returns the first `len` hex characters of the SHA-256 digest of `data`.
 export fn sha256_hex_prefix(data &Bytes, len Int) String {
 	full := sha256_hex(data)
-	if full.length() <= len { return full }
+	if full.length().to_int_wrapping() <= len { return full }
 
-	return full.view(0, len).clone()
+	return full.view(0, len.to_uint64_wrapping()).clone()
 }
 
 fn u16_le(data &Bytes, off Int) Int {
-	if off < 0 or off > data.length() - 2 { return -1 }
+	if off < 0 or off > (data.length() - 2).to_int_wrapping() { return -1 }
 
-	v := data.uint16_le(off)
+	v := data.uint16_le(off.to_uint64_wrapping())
 	if v.is_error() { return -1 }
 
 	return v.get().to_int()
 }
 
 fn u32_le(data &Bytes, off Int) Int {
-	if off < 0 or off > data.length() - 4 { return -1 }
+	if off < 0 or off > (data.length() - 4).to_int_wrapping() { return -1 }
 
-	v := data.uint32_le(off)
+	v := data.uint32_le(off.to_uint64_wrapping())
 	if v.is_error() { return -1 }
 
 	return v.get().to_int()
 }
 
 fn u32_be(data &Bytes, off Int) Int {
-	if off < 0 or off > data.length() - 4 { return -1 }
+	if off < 0 or off > (data.length() - 4).to_int_wrapping() { return -1 }
 
-	v := data.uint32_be(off)
+	v := data.uint32_be(off.to_uint64_wrapping())
 	if v.is_error() { return -1 }
 
 	return v.get().to_int()
 }
 
 fn u64_le(data &Bytes, off Int) Int {
-	if off < 0 or off > data.length() - 8 { return -1 }
+	if off < 0 or off > (data.length() - 8).to_int_wrapping() { return -1 }
 
-	v := data.int64_le(off)
+	v := data.int64_le(off.to_uint64_wrapping())
 	if v.is_error() { return -1 }
 
 	return v.get()
@@ -101,7 +101,7 @@ fn align4(n Int) Int {
 fn read_chunk(h &FileHandle, off, size Int) Bytes? {
 	if off < 0 or size <= 0 { return null }
 
-	res := h.read_at(off, size)
+	res := h.read_at(off.to_uint64_wrapping(), size.to_uint64_wrapping())
 	if res.is_error() { return null }
 
 	return res.get()
@@ -109,7 +109,9 @@ fn read_chunk(h &FileHandle, off, size Int) Bytes? {
 
 // Scans an ELF64 note region for NT_GNU_BUILD_ID (type 3, name "GNU\0").
 fn scan_elf_notes(data &Bytes, off, size Int) Bytes? {
-	if off < 0 or size <= 0 or size > data.length() - off { return null }
+	if off < 0 or size <= 0 or size > data.length().to_int_wrapping() - off {
+		return null
+	}
 
 	end := off + size
 	var pos = off
@@ -134,11 +136,15 @@ fn scan_elf_notes(data &Bytes, off, size Int) Bytes? {
 		if next_pos <= pos { return null }
 
 		if (
-			ntype == 3 and namesz == 4 and descsz > 0 and data.get(name_off) == 71
-			and data.get(name_off + 1) == 78 and data.get(name_off + 2) == 85
-			and data.get(name_off + 3) == 0
+			ntype == 3 and namesz == 4 and descsz > 0
+			and data.get(name_off.to_uint64_wrapping()) == 71
+			and data.get((name_off + 1).to_uint64_wrapping()) == 78
+			and data.get((name_off + 2).to_uint64_wrapping()) == 85
+			and data.get((name_off + 3).to_uint64_wrapping()) == 0
 		) {
-			slice := data.slice(desc_off, desc_off + descsz)
+			slice := data.slice(
+				desc_off.to_uint64_wrapping(), (desc_off + descsz).to_uint64_wrapping()
+			)
 			if slice.is_ok() { return slice.get() }
 		}
 
@@ -170,10 +176,15 @@ fn parse_elf_build_id(data &Bytes) Bytes? {
 	) {
 		for i in 0..phnum {
 			off_in_tbl := i * phentsize
-			if phoff > data.length() or off_in_tbl > data.length() - phoff { break }
+			if (
+				phoff > data.length().to_int_wrapping()
+				or off_in_tbl > data.length().to_int_wrapping() - phoff
+			) {
+				break
+			}
 
 			p := phoff + off_in_tbl
-			if 56 > data.length() - p { break }
+			if 56 > data.length().to_int_wrapping() - p { break }
 
 			if u32_le(data, p) == 4 {
 				seg_off := u64_le(data, p + 8)
@@ -197,10 +208,15 @@ fn parse_elf_build_id(data &Bytes) Bytes? {
 	) {
 		for i in 0..shnum {
 			off_in_tbl := i * shentsize
-			if shoff > data.length() or off_in_tbl > data.length() - shoff { break }
+			if (
+				shoff > data.length().to_int_wrapping()
+				or off_in_tbl > data.length().to_int_wrapping() - shoff
+			) {
+				break
+			}
 
 			s := shoff + off_in_tbl
-			if 64 > data.length() - s { break }
+			if 64 > data.length().to_int_wrapping() - s { break }
 
 			if u32_le(data, s + 4) == 7 {
 				sec_off := u64_le(data, s + 24)
@@ -232,7 +248,7 @@ fn elf_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 		ph_bytes := phentsize * phnum
 		pht := read_chunk(h, phoff, ph_bytes)
 
-		if pht != null and pht.length() == ph_bytes {
+		if pht != null and pht.length().to_int_wrapping() == ph_bytes {
 			for i in 0..phnum {
 				p := i * phentsize
 				if u32_le(pht, p) != 4 { continue }
@@ -244,7 +260,7 @@ fn elf_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 				note := read_chunk(h, seg_off, seg_sz)
 
 				if note != null {
-					found := scan_elf_notes(note, 0, note.length())
+					found := scan_elf_notes(note, 0, note.length().to_int_wrapping())
 					if found != null { return found }
 				}
 			}
@@ -262,7 +278,7 @@ fn elf_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 		sh_bytes := shentsize * shnum
 		sht := read_chunk(h, shoff, sh_bytes)
 
-		if sht != null and sht.length() == sh_bytes {
+		if sht != null and sht.length().to_int_wrapping() == sh_bytes {
 			for i in 0..shnum {
 				s := i * shentsize
 				if u32_le(sht, s + 4) != 7 { continue }
@@ -274,7 +290,7 @@ fn elf_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 				note := read_chunk(h, sec_off, sec_sz)
 
 				if note != null {
-					found := scan_elf_notes(note, 0, note.length())
+					found := scan_elf_notes(note, 0, note.length().to_int_wrapping())
 					if found != null { return found }
 				}
 			}
@@ -286,7 +302,7 @@ fn elf_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 
 // Reads Mach-O 64-bit LC_UUID (0x1b) starting at `base`.
 fn parse_macho64_uuid(data &Bytes, base Int) Bytes? {
-	if base < 0 or base > data.length() - 32 { return null }
+	if base < 0 or base > (data.length() - 32).to_int_wrapping() { return null }
 
 	// MH_MAGIC_64 = 0xfeedfacf
 	if u32_le(data, base) != 4277009103 { return null }
@@ -296,7 +312,7 @@ fn parse_macho64_uuid(data &Bytes, base Int) Bytes? {
 	if ncmds <= 0 or sizeofcmds <= 0 { return null }
 
 	cmds_start := base + 32
-	avail := data.length() - cmds_start
+	avail := data.length().to_int_wrapping() - cmds_start
 	scan_len := if sizeofcmds < avail { sizeofcmds } else { avail }
 	limit := cmds_start + scan_len
 	var pos = cmds_start
@@ -310,7 +326,9 @@ fn parse_macho64_uuid(data &Bytes, base Int) Bytes? {
 
 		if cmd == 27 and cmdsize >= 24 {
 			// LC_UUID = 0x1b (27)
-			slice := data.slice(pos + 8, pos + 24)
+			slice := data.slice(
+				(pos + 8).to_uint64_wrapping(), (pos + 24).to_uint64_wrapping()
+			)
 			if slice.is_ok() { return slice.get() }
 		}
 
@@ -332,7 +350,10 @@ fn parse_macho_build_id(data &Bytes) Bytes? {
 	if u32_be(data, 0) != 3405691582 { return null }
 
 	nfat := u32_be(data, 4)
-	if nfat <= 0 or nfat > MAX_FAT_SLICES or 8 + nfat * 20 > data.length() {
+	if (
+		nfat <= 0 or nfat > MAX_FAT_SLICES
+		or 8 + nfat * 20 > data.length().to_int_wrapping()
+	) {
 		return null
 	}
 
@@ -368,12 +389,12 @@ fn macho_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 	if nfat <= 0 or nfat > MAX_FAT_SLICES { return null }
 
 	fat_bytes := 8 + nfat * 20
-	fat := if hdr.length() >= fat_bytes {
+	fat := if hdr.length().to_int_wrapping() >= fat_bytes {
 		hdr.clone()
 	} else {
 		read_chunk(h, 0, fat_bytes) or "".to_bytes()
 	}
-	if fat.length() < fat_bytes { return null }
+	if fat.length().to_int_wrapping() < fat_bytes { return null }
 
 	var combined = BytesBuilder()
 
@@ -394,12 +415,14 @@ fn parse_pe_build_id(data &Bytes) Bytes? {
 	if data.get(0) != 77 or data.get(1) != 90 { return null }
 
 	pe_off := u32_le(data, 60)
-	if pe_off < 0 or pe_off > data.length() - 24 { return null }
+	if pe_off < 0 or pe_off > (data.length() - 24).to_int_wrapping() { return null }
 
 	// "PE\0\0"
 	if (
-		data.get(pe_off) != 80 or data.get(pe_off + 1) != 69
-		or data.get(pe_off + 2) != 0 or data.get(pe_off + 3) != 0
+		data.get(pe_off.to_uint64_wrapping()) != 80
+		or data.get((pe_off + 1).to_uint64_wrapping()) != 69
+		or data.get((pe_off + 2).to_uint64_wrapping()) != 0
+		or data.get((pe_off + 3).to_uint64_wrapping()) != 0
 	) {
 		return null
 	}
@@ -409,7 +432,7 @@ fn parse_pe_build_id(data &Bytes) Bytes? {
 	opt_off := pe_off + 24
 	if (
 		nsections <= 0 or nsections > MAX_PE_SECTIONS or opt_size < 168
-		or opt_size > data.length() - opt_off
+		or opt_size > data.length().to_int_wrapping() - opt_off
 	) {
 		return null
 	}
@@ -429,10 +452,10 @@ fn parse_pe_build_id(data &Bytes) Bytes? {
 	sec_table := opt_off + opt_size
 
 	for i in 0..nsections {
-		if i * 40 > data.length() - sec_table { break }
+		if i * 40 > data.length().to_int_wrapping() - sec_table { break }
 
 		s := sec_table + i * 40
-		if 40 > data.length() - s { break }
+		if 40 > data.length().to_int_wrapping() - s { break }
 
 		vaddr := u32_le(data, s + 12)
 		raw_size := u32_le(data, s + 16)
@@ -443,10 +466,15 @@ fn parse_pe_build_id(data &Bytes) Bytes? {
 		rel := dbg_rva - vaddr
 		avail := raw_size - rel
 		limit := if dbg_size < avail { dbg_size } else { avail }
-		if raw_ptr > data.length() or rel > data.length() - raw_ptr { continue }
+		if (
+			raw_ptr > data.length().to_int_wrapping()
+			or rel > data.length().to_int_wrapping() - raw_ptr
+		) {
+			continue
+		}
 
 		dbg_off := raw_ptr + rel
-		file_avail := data.length() - dbg_off
+		file_avail := data.length().to_int_wrapping() - dbg_off
 		clamped := if limit < file_avail { limit } else { file_avail }
 		var entries = clamped / 28
 		if entries > MAX_PE_DEBUG_ENTRIES { entries = MAX_PE_DEBUG_ENTRIES }
@@ -459,14 +487,24 @@ fn parse_pe_build_id(data &Bytes) Bytes? {
 
 			cv_size := u32_le(data, e + 16)
 			cv_off := u32_le(data, e + 24)
-			if cv_size < 24 or cv_off <= 0 or cv_off > data.length() - 24 { continue }
+			if (
+				cv_size < 24 or cv_off <= 0
+				or cv_off > (data.length() - 24).to_int_wrapping()
+			) {
+				continue
+			}
 
 			// "RSDS"
 			if (
-				data.get(cv_off) == 82 and data.get(cv_off + 1) == 83
-				and data.get(cv_off + 2) == 68 and data.get(cv_off + 3) == 83
+				data.get(cv_off.to_uint64_wrapping()) == 82
+				and data.get((cv_off + 1).to_uint64_wrapping()) == 83
+				and data.get((cv_off + 2).to_uint64_wrapping()) == 68
+				and data.get((cv_off + 3).to_uint64_wrapping()) == 83
 			) {
-				slice := data.slice(cv_off + 4, cv_off + 24)
+				slice := data.slice(
+					(cv_off + 4).to_uint64_wrapping(),
+					(cv_off + 24).to_uint64_wrapping()
+				)
 				if slice.is_ok() { return slice.get() }
 			}
 		}
@@ -507,7 +545,7 @@ fn pe_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 
 	sec_bytes := nsections * 40
 	secs := read_chunk(h, pe_off + 24 + opt_size, sec_bytes)
-	if secs == null or secs.length() != sec_bytes { return null }
+	if secs == null or secs.length().to_int_wrapping() != sec_bytes { return null }
 
 	for i in 0..nsections {
 		s := i * 40
@@ -528,7 +566,7 @@ fn pe_build_id_from_handle(h &FileHandle, hdr &Bytes) Bytes? {
 
 		for j in 0..entries {
 			e := j * 28
-			if 28 > dir_buf.length() - e { break }
+			if 28 > dir_buf.length().to_int_wrapping() - e { break }
 			if u32_le(dir_buf, e + 12) != 2 { continue }
 
 			cv_size := u32_le(dir_buf, e + 16)

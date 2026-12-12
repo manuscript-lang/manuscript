@@ -35,7 +35,7 @@ fn package_problem(command &Command, args &List[String]) UsageProblem? {
 	var count = 0
 	var at = 0
 
-	while at < args.length() {
+	while at < args.length().to_int_wrapping() {
 		arg := args[at]
 		if arg == "--" { break }
 
@@ -48,7 +48,7 @@ fn package_problem(command &Command, args &List[String]) UsageProblem? {
 			}
 
 			if takes_value(command, arg) {
-				if at + 1 >= args.length() {
+				if at + 1 >= args.length().to_int_wrapping() {
 					return problem(
 						f"ms {name}: {arg} needs {value_hint(arg.cut_prefix("--") or arg.clone())}",
 						1,

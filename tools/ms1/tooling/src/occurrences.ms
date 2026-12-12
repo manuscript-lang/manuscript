@@ -73,7 +73,7 @@ export fn import_names(ast &Ast, source &String) List[ImportName] {
 				orig_start := find_name(source, from, orig)
 				if orig_start < 0 { continue }
 
-				from = orig_start + orig.view_bytes().length()
+				from = orig_start + orig.view_bytes().length().to_int_wrapping()
 
 				var local = orig.clone()
 				var local_start = orig_start
@@ -83,7 +83,7 @@ export fn import_names(ast &Ast, source &String) List[ImportName] {
 					local_start = find_name(source, from, local)
 					if local_start < 0 { continue }
 
-					from = local_start + local.view_bytes().length()
+					from = local_start + local.view_bytes().length().to_int_wrapping()
 				}
 
 				out.append(
@@ -94,8 +94,10 @@ export fn import_names(ast &Ast, source &String) List[ImportName] {
 			}
 
 			// Skip the path, which may spell a name.
-			quoted := source.slice(from, source.length()).index_of(f"\"{spec}\"")
-			if quoted != null { from += quoted + spec.length() + 2 }
+			quoted := source.slice(
+				from.to_uint64_wrapping(), source.length()
+			).index_of(f"\"{spec}\"")
+			if quoted != null { from += (quoted + spec.length() + 2).to_int_wrapping() }
 		}
 	}
 
@@ -131,10 +133,16 @@ export fn find_identifier(source &String, from Int, name &String) Int {
 }
 
 fn identifier_in(tokens &TokenList, source &String, from Int, name &String) Int {
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		a := tokens.starts[i].to_int()
 		if a < from or tokens.kinds[i] != TK_IDENT { continue }
-		if source.slice(a, tokens.ends[i].to_int()) == name { return a }
+		if (
+			source.slice(
+				a.to_uint64_wrapping(), tokens.ends[i].to_int().to_uint64_wrapping()
+			) == name
+		) {
+			return a
+		}
 	}
 
 	return -1
@@ -148,20 +156,30 @@ export fn find_name(source &String, from Int, name &String) Int {
 
 	var i = from
 
-	while i + want.length() <= bytes.length() {
+	while i + want.length().to_int_wrapping() <= bytes.length().to_int_wrapping() {
 		var same = true
 
-		for k in 0..want.length() {
-			if bytes.get(i + k) != want.get(k) {
+		for k in 0..want.length().to_int_wrapping() {
+			if (
+				bytes.get((i + k).to_uint64_wrapping()) != want.get(
+					k.to_uint64_wrapping()
+				)
+			) {
 				same = false
 				break
 			}
 		}
 
-		after := i + want.length()
+		after := i + want.length().to_int_wrapping()
 		if (
-			same and (i == 0 or not is_word(bytes.get(i - 1)))
-			and (after >= bytes.length() or not is_word(bytes.get(after)))
+			same
+			and (
+				i == 0 or not is_word(bytes.get((i - 1).to_uint64_wrapping()))
+			)
+			and (
+				after >= bytes.length().to_int_wrapping()
+				or not is_word(bytes.get(after.to_uint64_wrapping()))
+			)
 		) {
 			return i
 		}
@@ -192,14 +210,14 @@ fn var Resolver.declare(name &String, start, end Int, kind UInt8) Void {
 		kind: kind
 	))
 
-	top := self.scopes.length() - 1
+	top := self.scopes.length().to_int_wrapping() - 1
 	self.scopes[top].add(name.clone(), Binding(start: start, end: end, kind: kind))
 }
 
 // Keeps the bindings visible now.
 fn var Resolver.see() Void {
 	var seen = Set[String]()
-	var i = self.scopes.length() - 1
+	var i = self.scopes.length().to_int_wrapping() - 1
 
 	while i >= 0 {
 		for e in self.scopes[i].entries() {
@@ -219,7 +237,7 @@ fn var Resolver.see() Void {
 fn var Resolver.use(name &String, start, end Int) Void {
 	if not self.probe.is_empty() and name == self.probe { self.see() }
 
-	var i = self.scopes.length() - 1
+	var i = self.scopes.length().to_int_wrapping() - 1
 
 	while i >= 0 {
 		found := self.scopes[i].get(name)
@@ -243,7 +261,7 @@ fn var Resolver.declare_local(node, name_id UInt32, kind UInt8) Void {
 	at := find_name(self.source, self.ast.span(node).start.to_int(), name)
 	if at < 0 { return }
 
-	self.declare(name, at, at + name.view_bytes().length(), kind)
+	self.declare(name, at, at + name.view_bytes().length().to_int_wrapping(), kind)
 }
 
 fn var Resolver.walk(node UInt32) Void {
@@ -276,7 +294,7 @@ fn var Resolver.walk(node UInt32) Void {
 			self.tokens, self.source, self.ast.span(node).start.to_int(), name
 		)
 		if start >= 0 {
-			self.use(name, start, start + name.view_bytes().length())
+			self.use(name, start, start + name.view_bytes().length().to_int_wrapping())
 		}
 	}
 
@@ -304,7 +322,7 @@ fn var Resolver.walk(node UInt32) Void {
 	if tag == NK_CALL {
 		name := self.ast.strings.get(self.ast.lhs(node)).clone()
 		start := self.ast.span(node).start.to_int()
-		self.use(name, start, start + name.view_bytes().length())
+		self.use(name, start, start + name.view_bytes().length().to_int_wrapping())
 	}
 
 	for child in children(self.ast, node) { self.walk(child) }
@@ -353,7 +371,7 @@ fn var Resolver.walk_match(node UInt32) Void {
 				span.start.to_int(),
 				span.start.to_int() + self.ast.strings.get(
 					self.ast.lhs(id)
-				).view_bytes().length(),
+				).view_bytes().length().to_int_wrapping(),
 				OCC_LOCAL,
 			)
 		}
@@ -383,8 +401,10 @@ fn var Resolver.walk_lambda(node UInt32) Void {
 		at := find_name(self.source, from, name)
 		if at < 0 { continue }
 
-		self.declare(name, at, at + name.view_bytes().length(), OCC_PARAM)
-		from = at + name.view_bytes().length()
+		self.declare(
+			name, at, at + name.view_bytes().length().to_int_wrapping(), OCC_PARAM
+		)
+		from = at + name.view_bytes().length().to_int_wrapping()
 	}
 
 	self.walk(self.ast.rhs(node))
@@ -395,7 +415,7 @@ fn var Resolver.walk_lambda(node UInt32) Void {
 // it, a top-level or imported name, or a name nothing declares here (a built-in type;
 // its `def_start` is -1).
 fn var Resolver.walk_types() Void {
-	for id in 1..self.ast.tags.length() {
+	for id in 1..self.ast.tags.length().to_int_wrapping() {
 		node := id.to_uint32() or 0
 		if self.ast.tag(node) != NK_TYPE_REF or self.ast.lhs(node) == 0 { continue }
 
@@ -414,7 +434,7 @@ fn var Resolver.walk_types() Void {
 fn var Resolver.type_use(name &String, at Int, decl UInt32) Void {
 	if not self.probe.is_empty() and name == self.probe { self.see() }
 
-	end := at + name.view_bytes().length()
+	end := at + name.view_bytes().length().to_int_wrapping()
 	var def = Binding(start: -1, end: -1, kind: OCC_TOP)
 	found := self.scopes[0].get(name)
 	if found != null { def = found.clone() }
@@ -430,7 +450,7 @@ fn var Resolver.type_use(name &String, at Int, decl UInt32) Void {
 			if first < 0 { return }
 
 			fresh := Binding(
-				start: first, end: first + name.view_bytes().length(),
+				start: first, end: first + name.view_bytes().length().to_int_wrapping(),
 				kind: OCC_TYPE_PARAM
 			)
 			self.type_params[key] = fresh.clone()
@@ -459,7 +479,9 @@ fn Resolver.receiver_param(decl UInt32, name &String) Int {
 
 	ex := self.ast.rhs(decl).to_int()
 	idx := ex + 4 + self.ast.extra[ex + 2].to_int() * 2
-	if idx >= self.ast.extra.length() or self.ast.extra[idx] == 0 { return -1 }
+	if idx >= self.ast.extra.length().to_int_wrapping() or self.ast.extra[idx] == 0 {
+		return -1
+	}
 
 	recv := self.ast.strings.get(self.ast.extra[idx]).clone()
 	position := self.ast.type_params(decl).index_of(name)
@@ -477,7 +499,8 @@ fn Resolver.receiver_param(decl UInt32, name &String) Int {
 		if named < 0 { return -1 }
 
 		return find_name(
-			self.source, named + recv.view_bytes().length(), given[position]
+			self.source, named + recv.view_bytes().length().to_int_wrapping(),
+			given[position]
 		)
 	}
 
@@ -491,7 +514,9 @@ fn var Resolver.walk_methods() Void {
 
 		ex := self.ast.rhs(decl).to_int()
 		idx := ex + 4 + self.ast.extra[ex + 2].to_int() * 2
-		if idx >= self.ast.extra.length() or self.ast.extra[idx] == 0 { continue }
+		if idx >= self.ast.extra.length().to_int_wrapping() or self.ast.extra[idx] == 0 {
+			continue
+		}
 
 		recv := self.ast.strings.get(self.ast.extra[idx]).clone()
 		name := self.ast.strings.get(self.ast.lhs(decl)).clone()
@@ -501,10 +526,12 @@ fn var Resolver.walk_methods() Void {
 
 		self.type_use(recv, recv_at, decl)
 
-		name_at := find_name(self.source, recv_at + recv.view_bytes().length(), name)
+		name_at := find_name(
+			self.source, recv_at + recv.view_bytes().length().to_int_wrapping(), name
+		)
 		if name_at < 0 { continue }
 
-		end := name_at + name.view_bytes().length()
+		end := name_at + name.view_bytes().length().to_int_wrapping()
 		self.out.append(Occurrence(
 			start: name_at, end: end, name: name, def_start: name_at, def_end: end,
 			kind: OCC_METHOD
@@ -535,7 +562,7 @@ fn var Resolver.walk_members() Void {
 			first := identifier_in(tokens, self.source, from, name)
 			if first < 0 { break }
 
-			from = first + name.view_bytes().length()
+			from = first + name.view_bytes().length().to_int_wrapping()
 			self.out.append(Occurrence(
 				start: first, end: from, name: name, def_start: first, def_end: from,
 				kind: if tag == NK_TYPE_DECL { OCC_FIELD } else { OCC_CASE }
@@ -554,7 +581,7 @@ fn var Resolver.walk_members() Void {
 					written := identifier_in(tokens, self.source, from, field)
 					if written < 0 { break }
 
-					from = written + field.view_bytes().length()
+					from = written + field.view_bytes().length().to_int_wrapping()
 					self.out.append(Occurrence(
 						start: written, end: from, name: field, def_start: written,
 						def_end: from, kind: OCC_FIELD
@@ -593,8 +620,10 @@ fn var Resolver.walk_fn(decl UInt32) Void {
 		at := find_name(self.source, from, name)
 		if at < 0 { continue }
 
-		self.declare(name, at, at + name.view_bytes().length(), OCC_PARAM)
-		from = at + name.view_bytes().length()
+		self.declare(
+			name, at, at + name.view_bytes().length().to_int_wrapping(), OCC_PARAM
+		)
+		from = at + name.view_bytes().length().to_int_wrapping()
 	}
 
 	self.walk(self.ast.extra[ex + 3 + count * 2])
@@ -620,7 +649,7 @@ fn resolve(ast &Ast, source, probe &String) Resolver {
 	)
 
 	for item in import_names(ast, source) {
-		end := item.local_start + item.local.view_bytes().length()
+		end := item.local_start + item.local.view_bytes().length().to_int_wrapping()
 		r.declare(item.local, item.local_start, end, OCC_IMPORT)
 	}
 
@@ -636,7 +665,7 @@ fn resolve(ast &Ast, source, probe &String) Resolver {
 				ex := ast.rhs(decl).to_int()
 				pc := ast.extra[ex + 2].to_int()
 				if (
-					ex + 3 + pc * 2 + 1 < ast.extra.length()
+					ex + 3 + pc * 2 + 1 < ast.extra.length().to_int_wrapping()
 					and ast.extra[ex + 3 + pc * 2 + 1] != 0
 				) {
 					continue

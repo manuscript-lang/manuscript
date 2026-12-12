@@ -102,17 +102,19 @@ fn is_ident_byte(b UInt8) Bool => (
 // back to `fn_span` when source text is unavailable.
 export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 	file_idx := fn_span.file.to_int()
-	if file_idx >= sources.length() or pname.is_empty() { return fn_span.clone() }
+	if file_idx >= sources.length().to_int_wrapping() or pname.is_empty() {
+		return fn_span.clone()
+	}
 
 	src := sources[file_idx]
 	bytes := src.view_bytes()
 	n := bytes.length()
 	var i = fn_span.start.to_int()
-	if i < 0 or i >= n { return fn_span.clone() }
+	if i < 0 or i >= n.to_int_wrapping() { return fn_span.clone() }
 
 	// Advance to the opening '(' of the parameter list.
-	while i < n and bytes[i] != 40 and bytes[i] != 123 { i += 1 }
-	if i >= n or bytes[i] != 40 { return fn_span.clone() }
+	while i < n.to_int_wrapping() and bytes[i] != 40 and bytes[i] != 123 { i += 1 }
+	if i >= n.to_int_wrapping() or bytes[i] != 40 { return fn_span.clone() }
 
 	i += 1
 
@@ -120,7 +122,7 @@ export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 	plen := pbytes.length()
 	var depth = 1
 
-	while i < n and depth > 0 {
+	while i < n.to_int_wrapping() and depth > 0 {
 		ch := bytes[i]
 
 		if ch == 40 {
@@ -135,15 +137,18 @@ export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 			continue
 		}
 
-		if depth == 1 and i + plen <= n {
+		if depth == 1 and i + plen.to_int_wrapping() <= n.to_int_wrapping() {
 			prev_ok := i == 0 or not is_ident_byte(bytes[i - 1])
-			next_ok := i + plen == n or not is_ident_byte(bytes[i + plen])
+			next_ok := (
+				i + plen.to_int_wrapping() == n.to_int_wrapping()
+				or not is_ident_byte(bytes[i + plen.to_int_wrapping()])
+			)
 
 			if prev_ok and next_ok {
 				var matched = true
 
 				for k in 0..plen {
-					if bytes[i + k] != pbytes[k] {
+					if bytes[i + k.to_int_wrapping()] != pbytes[k] {
 						matched = false
 						break
 					}
@@ -152,7 +157,7 @@ export fn param_span(sources &List[String], fn_span &Span, pname &String) Span {
 				if matched {
 					return Span(
 						file: fn_span.file, start: i.to_uint32() or fn_span.start,
-						end: (i + plen).to_uint32() or fn_span.end
+						end: (i + plen.to_int_wrapping()).to_uint32() or fn_span.end
 					)
 				}
 			}

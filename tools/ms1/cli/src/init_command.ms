@@ -48,20 +48,29 @@ fn project_name(absolute &String) String {
 	var start = 0
 	var end = name.length()
 	while (
-		start < end
+		start < end.to_int_wrapping()
 		and (
-			name.slice(start, start + 1) == "-" or name.slice(start, start + 1) == "_"
+			name.slice(
+				start.to_uint64_wrapping(), (start + 1).to_uint64_wrapping()
+			) == "-"
+			or name.slice(
+				start.to_uint64_wrapping(), (start + 1).to_uint64_wrapping()
+			) == "_"
 		)
 	) {
 		start += 1
 	}
 	while (
-		end > start
+		end.to_int_wrapping() > start
 		and (name.slice(end - 1, end) == "-" or name.slice(end - 1, end) == "_")
 	) {
 		end -= 1
 	}
-	return if start == end { "app" } else { name.slice(start, end) }
+	return if start == end.to_int_wrapping() {
+		"app"
+	} else {
+		name.slice(start.to_uint64_wrapping(), end)
+	}
 }
 
 fn manifest(name, entry, extra &String) String {

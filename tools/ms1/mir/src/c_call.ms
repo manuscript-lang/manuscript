@@ -88,9 +88,9 @@ export type CSig {
 // parameter order; so every operand that is not `memory` goes first, then the
 // fillers, then the `memory` ones in order.
 export fn c_operand_order(sig &CSig) List[Int] {
-	count := sig.params.length()
+	count := sig.params.length().to_int_wrapping()
 	var order = (0..count).filter(p => not sig.params[p].memory)
-	if order.length() == count { return order }
+	if order.length().to_int_wrapping() == count { return order }
 
 	order.append(-1)
 	order.extend((0..count).filter(p => sig.params[p].memory))
@@ -107,7 +107,7 @@ export fn is_c_struct(m &MirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_NULLABLE_BASE { return false }
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
-	return at < m.structs.length() and m.structs[at].c_struct
+	return at < m.structs.length().to_int_wrapping() and m.structs[at].c_struct
 }
 
 // Whether `ty` is a nullable one-word C pointer (`Ptr[T]?`/`ConstPtr[T]?`): crosses C
@@ -119,7 +119,7 @@ export fn is_nullable_word_struct(m &MirModule, ty UInt32) Bool {
 	if inner < MIR_TY_STRUCT_BASE or is_c_struct(m, inner) { return false }
 
 	at := (inner - MIR_TY_STRUCT_BASE).to_int()
-	return at < m.structs.length() and m.structs[at].is_word
+	return at < m.structs.length().to_int_wrapping() and m.structs[at].is_word
 }
 
 // The part kind of a C scalar field: sized numbers, Bool (`_Bool`) and C pointers
@@ -230,7 +230,7 @@ fn sysv(s &CLayout, var arg &CArg, var regs &Regs, result Bool) Void {
 		var end = 0
 		var nfloat = 0
 
-		for at in 0..s.leaves.length() {
+		for at in 0..s.leaves.length().to_int_wrapping() {
 			if s.offsets[at] / 8 != eight { continue }
 
 			kind := s.leaves[at]
@@ -280,7 +280,7 @@ fn aapcs64(s &CLayout, var arg &CArg, var regs &Regs, result, apple Bool) Void {
 		for at in 0..count { add_part(arg, s.leaves[at], s.offsets[at]) }
 		if result { return }
 
-		if count > regs.floats {
+		if count.to_int_wrapping() > regs.floats {
 			regs.floats = 0
 
 			// Apple packs the members at their own size, as the float parts place them.
@@ -289,7 +289,7 @@ fn aapcs64(s &CLayout, var arg &CArg, var regs &Regs, result, apple Bool) Void {
 			return
 		}
 
-		take(regs, 0, count)
+		take(regs, 0, count.to_int_wrapping())
 		return
 	}
 

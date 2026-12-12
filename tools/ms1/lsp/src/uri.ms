@@ -14,8 +14,8 @@ fn unescape(text &String) String? {
 	var out = BytesBuilder()
 	var at = 0
 
-	while at < bytes.length() {
-		b := bytes.get(at)
+	while at < bytes.length().to_int_wrapping() {
+		b := bytes.get(at.to_uint64_wrapping())
 
 		if b != 37 {
 			out.append(b)
@@ -23,10 +23,10 @@ fn unescape(text &String) String? {
 			continue
 		}
 
-		if at + 3 > bytes.length() { return null }
+		if at + 3 > bytes.length().to_int_wrapping() { return null }
 
-		high := hex_value(bytes.get(at + 1))
-		low := hex_value(bytes.get(at + 2))
+		high := hex_value(bytes.get((at + 1).to_uint64_wrapping()))
+		low := hex_value(bytes.get((at + 2).to_uint64_wrapping()))
 		if high < 0 or low < 0 { return null }
 
 		out.append((high * 16 + low).to_uint8() or 0)
@@ -88,7 +88,10 @@ fn hex_byte(b UInt8) String {
 	digits := "0123456789ABCDEF"
 	high := (b / 16).to_int()
 	low := (b % 16).to_int()
-	return digits.slice(high, high + 1) + digits.slice(low, low + 1)
+	return (
+		digits.slice(high.to_uint64_wrapping(), (high + 1).to_uint64_wrapping())
+		+ digits.slice(low.to_uint64_wrapping(), (low + 1).to_uint64_wrapping())
+	)
 }
 
 // The `file:` URI of `path`.
@@ -100,8 +103,8 @@ export fn path_to_uri(path &String) String {
 		out.append(47)
 	}
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 
 		if keeps(b) {
 			out.append(b)

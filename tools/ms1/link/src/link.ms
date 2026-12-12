@@ -88,15 +88,15 @@ export fn format_link_advice(detail &String, is_linux, musl Bool) String {
 	var foreign = ""
 	detail_len := detail.length()
 
-	while pos < detail_len {
-		rest := detail.view(pos, detail_len)
+	while pos < detail_len.to_int_wrapping() {
+		rest := detail.view(pos.to_uint64_wrapping(), detail_len)
 		found := rest.index_of(marker)
 		if found == null { break }
 
-		start := pos + found + marker_len
+		start := pos + found.to_int_wrapping() + marker_len.to_int_wrapping()
 		var end = start
 		raw := detail.to_bytes()
-		while end < detail_len and raw[end] != 10 and raw[end] != 13 {
+		while end < detail_len.to_int_wrapping() and raw[end] != 10 and raw[end] != 13 {
 			end += 1
 		}
 
@@ -105,7 +105,9 @@ export fn format_link_advice(detail &String, is_linux, musl Bool) String {
 			trimmed_end -= 1
 		}
 
-		name := detail.view(start, trimmed_end).clone()
+		name := detail.view(
+			start.to_uint64_wrapping(), trimmed_end.to_uint64_wrapping()
+		).clone()
 		pos = end
 
 		if not name.is_empty() and not is_runtime_symbol(name) {
@@ -272,8 +274,8 @@ export fn quote_rsp_arg(arg &String, windows Bool) String {
 	if windows {
 		var slashes = 0
 
-		for i in 0..raw.length() {
-			b := raw.get(i)
+		for i in 0..raw.length().to_int_wrapping() {
+			b := raw.get(i.to_uint64_wrapping())
 
 			if b == 92 {
 				slashes += 1
@@ -290,8 +292,8 @@ export fn quote_rsp_arg(arg &String, windows Bool) String {
 
 		for _s in 0..(slashes * 2) { out.append(92) }
 	} else {
-		for i in 0..raw.length() {
-			b := raw.get(i)
+		for i in 0..raw.length().to_int_wrapping() {
+			b := raw.get(i.to_uint64_wrapping())
 			if b == 34 or b == 92 {
 				out.append(92)
 			}
@@ -313,11 +315,11 @@ fn run_lld(lld &String, args &List[String], output &String, is_linux, musl Bool)
 		// expanding.
 		prefix := if args.length() >= 2 and args[0] == "-flavor" { 2 } else { 0 }
 		windows := os() == Os.Windows
-		rest := args.slice(prefix, args.length())?
+		rest := args.slice(prefix.to_uint64_wrapping(), args.length())?
 		lines := rest.map(a => quote_rsp_arg(a, windows))
 		rsp_path = f"{output}.link.rsp"
 		write_file(rsp_path, f"{lines.join("\n")}\n", replace: true).wait()?
-		run_args = args.slice(0, prefix)?.clone()
+		run_args = args.slice(0, prefix.to_uint64_wrapping())?.clone()
 		run_args.append(f"@{rsp_path}")
 	}
 
@@ -450,7 +452,7 @@ fn link_macos(options &LinkOptions, req &LinkRequest, arch &String) Void! {
 		}
 		dsym := run(
 			"dsymutil", [abs_out.clone(), "-o", companion],
-			options: RunOptions(cwd: dsym_cwd)
+			options: RunOptions(cwd: dsym_cwd.clone())
 		).wait()
 
 		if dsym.is_ok() and dsym.get().exit_code != 0 {

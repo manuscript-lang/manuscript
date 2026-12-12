@@ -18,7 +18,7 @@ fn var Walk.reaches_enum(module &MirModule, idx Int) Bool {
 	if idx == self.target { return true }
 	if self.boxed[idx] or self.seen_enums[idx] { return false }
 
-	self.seen_enums[idx] = true
+	self.seen_enums[idx.to_uint64_wrapping()] = true
 	return self.reaches_all(module, module.enums[idx].flat_field_types)
 }
 
@@ -46,20 +46,27 @@ fn var Walk.reaches(module &MirModule, ty UInt32) Bool {
 
 	if ty >= MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
-		return idx < module.enums.length() and self.reaches_enum(module, idx)
+		return (
+			idx < module.enums.length().to_int_wrapping()
+			and self.reaches_enum(module, idx)
+		)
 	}
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if idx >= module.structs.length() or self.seen_structs[idx] { return false }
+		if idx >= module.structs.length().to_int_wrapping() or self.seen_structs[idx] {
+			return false
+		}
 
-		self.seen_structs[idx] = true
+		self.seen_structs[idx.to_uint64_wrapping()] = true
 
 		st := module.structs[idx]
 		if st.is_iface { return false }
 
-		for fi in 0..st.field_types.length() {
-			is_ptr := fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
+		for fi in 0..st.field_types.length().to_int_wrapping() {
+			is_ptr := (
+				fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[fi]
+			)
 			if not is_ptr and self.reaches(module, st.field_types[fi]) { return true }
 		}
 	}
@@ -76,7 +83,10 @@ fn canonical_type_sort_key(module &MirModule, name &String) String {
 		if sep != null and sep > 1 {
 			mi := name.slice(1, sep).parse_int()
 
-			if mi != null and mi >= 0 and mi < module.source_files.length() {
+			if (
+				mi != null and mi >= 0
+				and mi < module.source_files.length().to_int_wrapping()
+			) {
 				rest := name.slice(sep + 2, name.length())
 				return f"{module.source_files[mi]}::{rest}"
 			}
@@ -91,13 +101,13 @@ fn canonical_type_sort_key(module &MirModule, name &String) String {
 // declaration or module order.
 export fn boxed_enums(module &MirModule) List[Bool] {
 	var boxed = module.enums.map(_e => false)
-	var order = (0..module.enums.length()).map(i => i)
+	var order = (0..module.enums.length().to_int_wrapping()).map(i => i)
 	keys := module.enums.map(e => canonical_type_sort_key(module, e.name))
 
 	order.sort(
 		(a, b) => {
 			cmp := keys[a].compare(keys[b])
-			if cmp != 0 { return cmp } return a - b
+			if cmp != 0 { return cmp } return (a - b)
 		}
 	)
 
@@ -107,8 +117,10 @@ export fn boxed_enums(module &MirModule) List[Bool] {
 			seen_structs: module.structs.map(_s => false),
 			seen_enums: module.enums.map(_e => false)
 		)
-		walk.seen_enums[idx] = true
-		boxed[idx] = walk.reaches_all(module, module.enums[idx].flat_field_types)
+		walk.seen_enums[idx.to_uint64_wrapping()] = true
+		boxed[idx.to_uint64_wrapping()] = walk.reaches_all(
+			module, module.enums[idx].flat_field_types
+		)
 	}
 
 	return boxed
@@ -138,13 +150,13 @@ fn var OptWalk.reaches(module &MirModule, ty UInt32) Bool {
 	if ty >= MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
 		if (
-			idx >= module.enums.length() or module.enums[idx].boxed
+			idx >= module.enums.length().to_int_wrapping() or module.enums[idx].boxed
 			or self.seen_enums[idx]
 		) {
 			return false
 		}
 
-		self.seen_enums[idx] = true
+		self.seen_enums[idx.to_uint64_wrapping()] = true
 		for field in module.enums[idx].flat_field_types {
 			if self.reaches(module, field) { return true }
 		}
@@ -153,15 +165,19 @@ fn var OptWalk.reaches(module &MirModule, ty UInt32) Bool {
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if idx >= module.structs.length() or self.seen_structs[idx] { return false }
+		if idx >= module.structs.length().to_int_wrapping() or self.seen_structs[idx] {
+			return false
+		}
 
-		self.seen_structs[idx] = true
+		self.seen_structs[idx.to_uint64_wrapping()] = true
 
 		st := module.structs[idx]
 		if st.is_iface { return false }
 
-		for fi in 0..st.field_types.length() {
-			is_ptr := fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
+		for fi in 0..st.field_types.length().to_int_wrapping() {
+			is_ptr := (
+				fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[fi]
+			)
 			if not is_ptr and self.reaches(module, st.field_types[fi]) { return true }
 		}
 	}
@@ -185,13 +201,13 @@ fn opt_contains_itself(module &MirModule, inner UInt32, decided &List[UInt32]) B
 // first in canonical order is boxed regardless of declaration or module order.
 export fn boxed_opts(module &MirModule) List[UInt32] {
 	var decided = List[UInt32]()
-	var sorder = (0..module.structs.length()).map(i => i)
+	var sorder = (0..module.structs.length().to_int_wrapping()).map(i => i)
 	skeys := module.structs.map(s => canonical_type_sort_key(module, s.name))
 
 	sorder.sort(
 		(a, b) => {
 			cmp := skeys[a].compare(skeys[b])
-			if cmp != 0 { return cmp } return a - b
+			if cmp != 0 { return cmp } return (a - b)
 		}
 	)
 
@@ -202,13 +218,13 @@ export fn boxed_opts(module &MirModule) List[UInt32] {
 		}
 	}
 
-	var eorder = (0..module.enums.length()).map(i => i)
+	var eorder = (0..module.enums.length().to_int_wrapping()).map(i => i)
 	ekeys := module.enums.map(e => canonical_type_sort_key(module, e.name))
 
 	eorder.sort(
 		(a, b) => {
 			cmp := ekeys[a].compare(ekeys[b])
-			if cmp != 0 { return cmp } return a - b
+			if cmp != 0 { return cmp } return (a - b)
 		}
 	)
 

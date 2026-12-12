@@ -28,7 +28,7 @@ export fn ensure_std_exports(var idx &StdExportIndex) Void {
 		spec := parts[0]
 		idx.modules.append(spec.clone())
 
-		for i in 1..parts.length() {
+		for i in 1..parts.length().to_int_wrapping() {
 			entry := parts[i]
 			if entry.length() <= 2 { continue }
 

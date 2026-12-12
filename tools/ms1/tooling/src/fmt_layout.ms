@@ -80,7 +80,7 @@ fn match_delimiter_pairs(tokens &List[FmtTok]) List[Int?] {
 	var pairs = List[Int?]()
 	var z = 0
 
-	while z < n {
+	while z < n.to_int_wrapping() {
 		pairs.append(null)
 		z += 1
 	}
@@ -88,7 +88,7 @@ fn match_delimiter_pairs(tokens &List[FmtTok]) List[Int?] {
 	var stack = List[Int]()
 	var i = 0
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		k := tokens[i].kind
 
 		if fmt_is_open(k) {
@@ -96,7 +96,7 @@ fn match_delimiter_pairs(tokens &List[FmtTok]) List[Int?] {
 		} else if fmt_is_close(k) and not stack.is_empty() {
 			top := stack[stack.length() - 1]
 			stack.pop()
-			pairs[top] = i
+			pairs[top.to_uint64_wrapping()] = i
 		}
 
 		i += 1
@@ -109,13 +109,13 @@ fn group_start_of(tokens &List[FmtTok], offset Int) Int? {
 	var lo = 0
 	var hi = tokens.length()
 
-	while lo < hi {
-		mid := (lo + hi) / 2
+	while lo < hi.to_int_wrapping() {
+		mid := (lo + hi.to_int_wrapping()) / 2
 
 		if tokens[mid].lo.to_int() <= offset {
 			lo = mid + 1
 		} else {
-			hi = mid
+			hi = mid.to_uint64_wrapping()
 		}
 	}
 
@@ -142,7 +142,7 @@ fn group_flat_text(src &String, tokens &List[FmtTok], from, to Int) String {
 		code.append(t.clone())
 
 		n := code.length()
-		if n > 1 and fmt_token_space(code, n - 1) {
+		if n > 1 and fmt_token_space(code, (n - 1).to_int_wrapping()) {
 			parts.append(" ")
 		}
 		parts.append(fmt_slice(src, t.lo.to_int(), t.hi.to_int()))
@@ -172,7 +172,7 @@ fn group_unwrap_chain(
 		}
 	}
 
-	if close + 1 < tokens.length() {
+	if close + 1 < tokens.length().to_int_wrapping() {
 		nk := tokens[close + 1].kind
 		ok_next := (
 			nk == TK_NEWLINE or nk == FTK_BLOCK_CLOSE or nk == TK_COLON or nk == TK_EOF
@@ -230,7 +230,7 @@ fn group_scan(tokens &List[FmtTok], pairs &List[Int?], start, limit Int) WrapSca
 	var calls = List[CallSpan]()
 	ntok := tokens.length()
 
-	while end < ntok and tokens[end].lo.to_int() < limit {
+	while end < ntok.to_int_wrapping() and tokens[end].lo.to_int() < limit {
 		at := end
 		close := pairs[at]
 
@@ -264,7 +264,7 @@ fn group_scan(tokens &List[FmtTok], pairs &List[Int?], start, limit Int) WrapSca
 fn group_hugs(tokens &List[FmtTok], start, column Int, calls &List[CallSpan]) Bool {
 	var c = 0
 
-	while c < calls.length() {
+	while c < calls.length().to_int_wrapping() {
 		var head = column
 		var code = List[FmtTok]()
 		var i = start
@@ -278,7 +278,7 @@ fn group_hugs(tokens &List[FmtTok], start, column Int, calls &List[CallSpan]) Bo
 			code.append(tokens[i].clone())
 
 			n := code.length()
-			if n > 1 and fmt_token_space(code, n - 1) {
+			if n > 1 and fmt_token_space(code, (n - 1).to_int_wrapping()) {
 				head += 1
 			}
 			head += tokens[i].hi.to_int() - tokens[i].lo.to_int()
@@ -299,7 +299,7 @@ fn group_wrap(
 	src &String, tokens &List[FmtTok], pairs &List[Int?], start, limit Int,
 	var inserts &List[InsertOp]
 ) Void {
-	if start < 0 or start >= tokens.length() {
+	if start < 0 or start >= tokens.length().to_int_wrapping() {
 		return
 	}
 
@@ -313,7 +313,7 @@ fn group_wrap(
 	flat := group_flat_text(src, tokens, start, end)
 	column := tokens[start].col.to_int() - 1
 	var width = column + fmt_chars(flat)
-	if end < tokens.length() and tokens[end].kind == TK_COLON {
+	if end < tokens.length().to_int_wrapping() and tokens[end].kind == TK_COLON {
 		width += 1
 	}
 
@@ -321,16 +321,12 @@ fn group_wrap(
 	should_wrap := (width > FMT_WIDTH and not hugs and (ops > 0 or scan.dots >= 2))
 
 	if should_wrap {
-		inserts.append(
-			InsertOp(
-				tokens[start].lo.to_int(), inserts.length(), false, "("
-			)
-		)
-		inserts.append(
-			InsertOp(
-				tokens[end - 1].hi.to_int(), inserts.length(), true, ")"
-			)
-		)
+		inserts.append(InsertOp(
+			tokens[start].lo.to_int(), inserts.length().to_int_wrapping(), false, "("
+		))
+		inserts.append(InsertOp(
+			tokens[end - 1].hi.to_int(), inserts.length().to_int_wrapping(), true, ")"
+		))
 	}
 }
 
@@ -350,14 +346,14 @@ fn group_value_start(
 	}
 
 	if tag == NK_RETURN {
-		if at < ntok and tokens[at].kind == TK_RETURN {
+		if at < ntok.to_int_wrapping() and tokens[at].kind == TK_RETURN {
 			return at + 1
 		}
 		return at
 	}
 
 	if tag == NK_VOID_STMT {
-		if at < ntok and tokens[at].kind == TK_VOID {
+		if at < ntok.to_int_wrapping() and tokens[at].kind == TK_VOID {
 			return at + 1
 		}
 		return at
@@ -368,7 +364,7 @@ fn group_value_start(
 		or tag == NK_ASSIGN_TARGET
 	) {
 		while (
-			at < ntok and tokens[at].lo.to_int() < end_offset
+			at < ntok.to_int_wrapping() and tokens[at].lo.to_int() < end_offset
 			and tokens[at].kind != TK_EQ and tokens[at].kind != TK_COLON_EQ
 		) {
 			p := pairs[at]
@@ -378,7 +374,10 @@ fn group_value_start(
 			at += 1
 		}
 
-		if at < ntok and (tokens[at].kind == TK_EQ or tokens[at].kind == TK_COLON_EQ) {
+		if (
+			at < ntok.to_int_wrapping()
+			and (tokens[at].kind == TK_EQ or tokens[at].kind == TK_COLON_EQ)
+		) {
 			return at + 1
 		}
 
@@ -387,7 +386,7 @@ fn group_value_start(
 
 	if tag == NK_FOR {
 		while (
-			at < ntok and tokens[at].lo.to_int() < end_offset
+			at < ntok.to_int_wrapping() and tokens[at].lo.to_int() < end_offset
 			and tokens[at].kind != TK_IN
 		) {
 			p := pairs[at]
@@ -397,7 +396,7 @@ fn group_value_start(
 			at += 1
 		}
 
-		if at < ntok and tokens[at].kind == TK_IN {
+		if at < ntok.to_int_wrapping() and tokens[at].kind == TK_IN {
 			return at + 1
 		}
 
@@ -436,7 +435,7 @@ fn apply_group_inserts(src &String, inserts &List[InsertOp]) String {
 	var ops = List[InsertOp]()
 	var i = 0
 
-	while i < inserts.length() {
+	while i < inserts.length().to_int_wrapping() {
 		op := inserts[i]
 		ops.append(InsertOp(op.offset, op.order, op.is_close, op.text.clone()))
 		i += 1
@@ -444,7 +443,7 @@ fn apply_group_inserts(src &String, inserts &List[InsertOp]) String {
 
 	var k = 1
 
-	while k < ops.length() {
+	while k < ops.length().to_int_wrapping() {
 		cur := InsertOp(
 			ops[k].offset, ops[k].order, ops[k].is_close, ops[k].text.clone()
 		)
@@ -457,14 +456,14 @@ fn apply_group_inserts(src &String, inserts &List[InsertOp]) String {
 				or (ops[j - 1].offset == cur.offset and ops[j - 1].order > cur.order)
 			)
 		) {
-			ops[j] = InsertOp(
+			ops[j.to_uint64_wrapping()] = InsertOp(
 				ops[j - 1].offset, ops[j - 1].order, ops[j - 1].is_close,
 				ops[j - 1].text.clone()
 			)
 			j -= 1
 		}
 
-		ops[j] = cur
+		ops[j.to_uint64_wrapping()] = cur
 		k += 1
 	}
 
@@ -472,11 +471,11 @@ fn apply_group_inserts(src &String, inserts &List[InsertOp]) String {
 	var idx = 0
 	n := ops.length()
 
-	while idx < n {
+	while idx < n.to_int_wrapping() {
 		var end = idx
 		var parts = List[String]()
 
-		while end < n and ops[end].offset == ops[idx].offset {
+		while end < n.to_int_wrapping() and ops[end].offset == ops[idx].offset {
 			if ops[end].is_close {
 				parts.append(ops[end].text.clone())
 			}
@@ -518,7 +517,7 @@ export fn fmt_group_statement_expressions(src &String, strip Bool) String? {
 	if strip {
 		var s = 0
 
-		while s < tokens.length() {
+		while s < tokens.length().to_int_wrapping() {
 			group_unwrap_chain(src, tokens, pairs, s, remove)
 			s += 1
 		}
@@ -530,7 +529,7 @@ export fn fmt_group_statement_expressions(src &String, strip Bool) String? {
 	n := ast.tags.length()
 	var i = 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		id := i.to_uint32() or 0
 		tag := ast.tag(id)
 
@@ -617,7 +616,7 @@ export fn fmt_expression_layout(source &String) String? {
 	var offset = 0
 	var idx = 0
 
-	while idx < nodes.length() {
+	while idx < nodes.length().to_int_wrapping() {
 		gid := nodes[idx].group
 
 		if gid == null {
@@ -642,7 +641,9 @@ export fn fmt_expression_layout(source &String) String? {
 		nl := acc.last_index_of("\n")
 		var line = acc.clone()
 		if nl != null {
-			line = fmt_slice(acc, nl + 1, acc.length())
+			line = fmt_slice(
+				acc, (nl + 1).to_int_wrapping(), acc.length().to_int_wrapping()
+			)
 		}
 
 		fol := lay_group_following(l, grouped, nodes, idx, g)
@@ -651,6 +652,6 @@ export fn fmt_expression_layout(source &String) String? {
 		idx += 1
 	}
 
-	acc += fmt_slice(grouped, offset, grouped.length())
+	acc += fmt_slice(grouped, offset, grouped.length().to_int_wrapping())
 	return acc
 }

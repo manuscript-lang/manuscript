@@ -36,7 +36,10 @@ export fn resolve_subst(subst &List[UInt32], id UInt32) UInt32 {
 	var steps = 0
 
 	// A chain that does not repeat a value is shorter than the table.
-	while cur != MIR_NONE and cur.to_int() < subst.length() and steps < subst.length() {
+	while (
+		cur != MIR_NONE and cur.to_int() < subst.length().to_int_wrapping()
+		and steps < subst.length().to_int_wrapping()
+	) {
 		next := subst[cur.to_int()]
 		if next == MIR_NONE or next == cur { break }
 
@@ -49,7 +52,7 @@ export fn resolve_subst(subst &List[UInt32], id UInt32) UInt32 {
 
 export fn mark_live(id UInt32, var live &List[Bool], var work &List[UInt32]) Void {
 	if id != MIR_NONE and not live[id.to_int()] {
-		live[id.to_int()] = true
+		live[id.to_int().to_uint64_wrapping()] = true
 		work.append(id)
 	}
 }
@@ -153,7 +156,7 @@ export fn mark_inst_operands(
 }
 
 fn bump_use(id UInt32, var uses &List[Int]) Void {
-	if id != MIR_NONE { uses[id.to_int()] = uses[id.to_int()] + 1 }
+	if id != MIR_NONE { uses[id.to_int().to_uint64_wrapping()] = uses[id.to_int()] + 1 }
 }
 
 // Increments `uses[op]` for every value operand of `id` without allocating.
@@ -268,30 +271,34 @@ export fn rewrite_inst_operands(var f &MirFunc, id UInt32, subst &List[UInt32]) 
 	}
 
 	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
-		f.b[i] = resolve_subst(subst, f.b[i])
+		f.b[i.to_uint64_wrapping()] = resolve_subst(subst, f.b[i])
 		return
 	}
 
 	if op == MOP_FIELD_SET {
 		ex := f.b[i].to_int()
-		f.extra[ex + 1] = resolve_subst(subst, f.extra[ex + 1])
+		f.extra[(ex + 1).to_uint64_wrapping()] = resolve_subst(subst, f.extra[ex + 1])
 		return
 	}
 
 	if is_extra_triple_val_op(op) {
-		f.a[i] = resolve_subst(subst, f.a[i])
+		f.a[i.to_uint64_wrapping()] = resolve_subst(subst, f.a[i])
 
 		ex := f.b[i].to_int()
-		for k in 0..3 { f.extra[ex + k] = resolve_subst(subst, f.extra[ex + k]) }
+		for k in 0..3 {
+			f.extra[(ex + k).to_uint64_wrapping()] = resolve_subst(
+				subst, f.extra[ex + k]
+			)
+		}
 		return
 	}
 
 	if is_extra_pair_val_op(op) {
-		f.a[i] = resolve_subst(subst, f.a[i])
+		f.a[i.to_uint64_wrapping()] = resolve_subst(subst, f.a[i])
 
 		ex := f.b[i].to_int()
-		f.extra[ex] = resolve_subst(subst, f.extra[ex])
-		f.extra[ex + 1] = resolve_subst(subst, f.extra[ex + 1])
+		f.extra[ex.to_uint64_wrapping()] = resolve_subst(subst, f.extra[ex])
+		f.extra[(ex + 1).to_uint64_wrapping()] = resolve_subst(subst, f.extra[ex + 1])
 		return
 	}
 
@@ -302,29 +309,35 @@ export fn rewrite_inst_operands(var f &MirFunc, id UInt32, subst &List[UInt32]) 
 		ex := f.b[i].to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
-			f.extra[ex + 1 + k] = resolve_subst(subst, f.extra[ex + 1 + k])
+			f.extra[(ex + 1 + k).to_uint64_wrapping()] = resolve_subst(
+				subst, f.extra[ex + 1 + k]
+			)
 		}
 		return
 	}
 
 	if op == MOP_INDIRECT_CALL {
-		f.a[i] = resolve_subst(subst, f.a[i])
+		f.a[i.to_uint64_wrapping()] = resolve_subst(subst, f.a[i])
 
 		ex := f.b[i].to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
-			f.extra[ex + 1 + k] = resolve_subst(subst, f.extra[ex + 1 + k])
+			f.extra[(ex + 1 + k).to_uint64_wrapping()] = resolve_subst(
+				subst, f.extra[ex + 1 + k]
+			)
 		}
 		return
 	}
 
 	if op == MOP_IFACE_CALL {
-		f.a[i] = resolve_subst(subst, f.a[i])
+		f.a[i.to_uint64_wrapping()] = resolve_subst(subst, f.a[i])
 
 		ex := f.b[i].to_int()
 		argc := f.extra[ex + 2].to_int()
 		for k in 0..argc {
-			f.extra[ex + 3 + k] = resolve_subst(subst, f.extra[ex + 3 + k])
+			f.extra[(ex + 3 + k).to_uint64_wrapping()] = resolve_subst(
+				subst, f.extra[ex + 3 + k]
+			)
 		}
 		return
 	}
@@ -333,26 +346,30 @@ export fn rewrite_inst_operands(var f &MirFunc, id UInt32, subst &List[UInt32]) 
 		ex := f.b[i].to_int()
 		argc := f.extra[ex + 1].to_int()
 		for k in 0..argc {
-			f.extra[ex + 2 + k] = resolve_subst(subst, f.extra[ex + 2 + k])
+			f.extra[(ex + 2 + k).to_uint64_wrapping()] = resolve_subst(
+				subst, f.extra[ex + 2 + k]
+			)
 		}
 		return
 	}
 
 	if is_unary_val_op(op) {
-		f.a[i] = resolve_subst(subst, f.a[i])
-		if op == MOP_PRINT_STR and f.b[i] != 0 { f.b[i] = resolve_subst(subst, f.b[i]) }
+		f.a[i.to_uint64_wrapping()] = resolve_subst(subst, f.a[i])
+		if op == MOP_PRINT_STR and f.b[i] != 0 {
+			f.b[i.to_uint64_wrapping()] = resolve_subst(subst, f.b[i])
+		}
 		return
 	}
 
 	if is_binary_val_op(op) {
-		f.a[i] = resolve_subst(subst, f.a[i])
-		f.b[i] = resolve_subst(subst, f.b[i])
+		f.a[i.to_uint64_wrapping()] = resolve_subst(subst, f.a[i])
+		f.b[i.to_uint64_wrapping()] = resolve_subst(subst, f.b[i])
 	}
 }
 
 // Rewrites every operand in the function through `subst`.
 export fn substitute_operands(var f &MirFunc, subst &List[UInt32]) Void {
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		for id in f.blocks[b].insts.clone() {
 			rewrite_inst_operands(f, id, subst)
 		}
@@ -374,46 +391,48 @@ export fn clone_inst_into(
 	op := src.ops[si]
 	la := src.a[si]
 	rb := src.b[si]
-	dst.ops[di] = op
-	dst.tys[di] = src.tys[si]
-	dst.spans[di] = src.spans[si].clone()
+	dst.ops[di.to_uint64_wrapping()] = op
+	dst.tys[di.to_uint64_wrapping()] = src.tys[si]
+	dst.spans[di.to_uint64_wrapping()] = src.spans[si].clone()
 
 	if op == MOP_ICONST {
 		idx := dst.add_int(src.ints[la.to_int()])
-		dst.a[di] = idx
-		dst.b[di] = 0
+		dst.a[di.to_uint64_wrapping()] = idx
+		dst.b[di.to_uint64_wrapping()] = 0
 		return
 	}
 
 	if op == MOP_LIST_CONST_VIEW {
 		idx := dst.add_list_const(src.list_consts[la.to_int()].clone())
-		dst.a[di] = idx
-		dst.b[di] = 0
+		dst.a[di.to_uint64_wrapping()] = idx
+		dst.b[di.to_uint64_wrapping()] = 0
 		return
 	}
 
 	if op == MOP_SCONST or op == MOP_FCONST {
 		idx := dst.add_string(src.strings[la.to_int()].clone())
-		dst.a[di] = idx
-		dst.b[di] = 0
+		dst.a[di.to_uint64_wrapping()] = idx
+		dst.b[di.to_uint64_wrapping()] = 0
 		return
 	}
 
 	if op == MOP_LOCAL_LOAD or op == MOP_LOCAL_ADDR {
-		dst.a[di] = local_map[la.to_int()]
-		dst.b[di] = 0
+		dst.a[di.to_uint64_wrapping()] = local_map[la.to_int()]
+		dst.b[di.to_uint64_wrapping()] = 0
 		return
 	}
 
 	if op == MOP_DROP {
-		dst.a[di] = local_map[la.to_int()]
-		dst.b[di] = if rb == MIR_NONE { MIR_NONE } else { local_map[rb.to_int()] }
+		dst.a[di.to_uint64_wrapping()] = local_map[la.to_int()]
+		dst.b[di.to_uint64_wrapping()] = (
+			if rb == MIR_NONE { MIR_NONE } else { local_map[rb.to_int()] }
+		)
 		return
 	}
 
 	if op == MOP_LOCAL_STORE {
-		dst.a[di] = local_map[la.to_int()]
-		dst.b[di] = remap_val(inst_map, rb)
+		dst.a[di.to_uint64_wrapping()] = local_map[la.to_int()]
+		dst.b[di.to_uint64_wrapping()] = remap_val(inst_map, rb)
 		return
 	}
 
@@ -421,14 +440,14 @@ export fn clone_inst_into(
 		ex := rb.to_int()
 		nex := dst.push_extra(src.extra[ex])
 		dst.push_extra(remap_val(inst_map, src.extra[ex + 1]))
-		dst.a[di] = local_map[la.to_int()]
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = local_map[la.to_int()]
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
 	if op == MOP_CLOSURE {
-		dst.a[di] = la
-		dst.b[di] = remap_val(inst_map, rb)
+		dst.a[di.to_uint64_wrapping()] = la
+		dst.b[di.to_uint64_wrapping()] = remap_val(inst_map, rb)
 		return
 	}
 
@@ -437,8 +456,8 @@ export fn clone_inst_into(
 		nex := dst.push_extra(remap_val(inst_map, src.extra[ex]))
 		dst.push_extra(remap_val(inst_map, src.extra[ex + 1]))
 		dst.push_extra(remap_val(inst_map, src.extra[ex + 2]))
-		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = remap_val(inst_map, la)
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
@@ -446,8 +465,8 @@ export fn clone_inst_into(
 		ex := rb.to_int()
 		nex := dst.push_extra(remap_val(inst_map, src.extra[ex]))
 		dst.push_extra(remap_val(inst_map, src.extra[ex + 1]))
-		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = remap_val(inst_map, la)
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
@@ -461,8 +480,8 @@ export fn clone_inst_into(
 		for k in 0..argc.to_int() {
 			dst.push_extra(remap_val(inst_map, src.extra[ex + 1 + k]))
 		}
-		dst.a[di] = la
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = la
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
@@ -473,8 +492,8 @@ export fn clone_inst_into(
 		for k in 0..argc.to_int() {
 			dst.push_extra(remap_val(inst_map, src.extra[ex + 1 + k]))
 		}
-		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = remap_val(inst_map, la)
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
@@ -487,8 +506,8 @@ export fn clone_inst_into(
 		for k in 0..argc.to_int() {
 			dst.push_extra(remap_val(inst_map, src.extra[ex + 3 + k]))
 		}
-		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = remap_val(inst_map, la)
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
@@ -500,27 +519,27 @@ export fn clone_inst_into(
 		for k in 0..argc.to_int() {
 			dst.push_extra(remap_val(inst_map, src.extra[ex + 2 + k]))
 		}
-		dst.a[di] = la
-		dst.b[di] = nex
+		dst.a[di.to_uint64_wrapping()] = la
+		dst.b[di.to_uint64_wrapping()] = nex
 		return
 	}
 
 	if is_unary_val_op(op) {
-		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = (
+		dst.a[di.to_uint64_wrapping()] = remap_val(inst_map, la)
+		dst.b[di.to_uint64_wrapping()] = (
 			if op == MOP_PRINT_STR and rb != 0 { remap_val(inst_map, rb) } else { rb }
 		)
 		return
 	}
 
 	if is_binary_val_op(op) {
-		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = remap_val(inst_map, rb)
+		dst.a[di.to_uint64_wrapping()] = remap_val(inst_map, la)
+		dst.b[di.to_uint64_wrapping()] = remap_val(inst_map, rb)
 		return
 	}
 
 	// Remaining zero-operand ops (MOP_BCONST, MOP_NULL, MOP_LIST_NEW, MOP_MAP_NEW,
 	// MOP_JMP).
-	dst.a[di] = la
-	dst.b[di] = rb
+	dst.a[di.to_uint64_wrapping()] = la
+	dst.b[di.to_uint64_wrapping()] = rb
 }

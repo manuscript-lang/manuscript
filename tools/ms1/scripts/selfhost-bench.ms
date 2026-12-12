@@ -68,7 +68,10 @@ fn absolutize(path &String) String {
 	cwd := working_directory()
 	if cwd.is_error() { return path.clone() }
 
-	return lexical_path(cwd.get()).resolve([path.clone()]).get_or(path.clone())
+	resolved := lexical_path(cwd.get()).resolve([path.clone()])
+	if resolved.is_error() { return path.clone() }
+
+	return resolved.get().text.clone()
 }
 
 fn first_existing(candidates &List[String]) String? {
@@ -176,8 +179,11 @@ fn tail_text(text &String, max_lines Int) String {
 	if trimmed.is_empty() { return "" }
 
 	lines := trimmed.split("\n")
-	if lines.length() <= max_lines { return trimmed.clone() }
-	if tail := lines.slice(lines.length() - max_lines, lines.length()) {
+	if lines.length().to_int_wrapping() <= max_lines { return trimmed.clone() }
+	if tail := lines.slice(
+		(lines.length().to_int_wrapping() - max_lines).to_uint64_wrapping(),
+		lines.length()
+	) {
 		return tail.join("\n")
 	}
 
@@ -213,8 +219,8 @@ fn measure_here(payload &Payload) Measured {
 
 	completed := out.get()
 	return Measured(
-		completed.exit_code, wall_ms, completed.max_resident_bytes, "",
-		completed.stderr.decode_utf8() or ""
+		completed.exit_code, wall_ms, completed.max_resident_bytes.to_int_wrapping(),
+		"", completed.stderr.decode_utf8() or ""
 	)
 }
 
@@ -283,14 +289,14 @@ fn median_int(values &List[Int]) Int {
 
 	for i in 1..n {
 		key := sorted[i]
-		var j = i - 1
+		var j = i
 
-		while j >= 0 and sorted[j] > key {
-			sorted[j + 1] = sorted[j]
+		while j > 0 and sorted[j - 1] > key {
+			sorted[j] = sorted[j - 1]
 			j -= 1
 		}
 
-		sorted[j + 1] = key
+		sorted[j] = key
 	}
 
 	mid := n / 2

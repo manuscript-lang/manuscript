@@ -29,7 +29,7 @@ test "ast_codec round-trips complex Ast with new file_id and deterministic bytes
 		expect_equal(decoded.b.length(), ast.b.length())?
 		expect_equal(decoded.extra.length(), ast.extra.length())?
 		expect_equal(decoded.ints.length(), ast.ints.length())?
-		for i in 0..ast.ints.length() {
+		for i in 0..ast.ints.length().to_int_wrapping() {
 			expect_equal(decoded.ints[i], ast.ints[i])?
 		}
 		expect_equal(decoded.strings.items.length(), ast.strings.items.length())?
@@ -111,8 +111,15 @@ test "ast_codec rejects corrupt, bit-flipped, truncated, and oversized payloads 
 	good := encode_ast(ast)
 
 	// Truncation at every prefix fails cleanly.
-	for cut in [4, 8, 12, good.length() / 2, good.length() - 1] {
-		expect_true(decode_ast(good.view(0, cut).clone(), 1) == null)?
+	for cut in [
+		4, 8, 12, (good.length() / 2).to_int_wrapping(),
+		(good.length() - 1).to_int_wrapping()
+	] {
+		expect_true(
+			decode_ast(
+				good.view(0, cut.to_uint64_wrapping()).clone(), 1
+			) == null
+		)?
 	}
 
 	// Single-byte payload bit-flip is caught by the SHA-256 trailer.
@@ -259,7 +266,7 @@ test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and
 		expect_true(decode_ast_verified(encoded, 5, wrong_flag) == null)?
 
 		var bad_off = hdr.clone()
-		bad_off.body_offset = encoded.length()
+		bad_off.body_offset = encoded.length().to_int_wrapping()
 		expect_true(decode_ast_verified(encoded, 5, bad_off) == null)?
 	}
 }

@@ -103,25 +103,31 @@ fn gather(f &MirFunc) Facts {
 	var loads = f.local_types.map(t => List[UInt32]())
 	var preds = f.blocks.map(b => List[Int]())
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		for id in f.blocks[b].insts {
 			i := id.to_int()
 			for v in operands_of(f, id) {
-				if v != MIR_NONE and v.to_int() < users.length() {
+				if v != MIR_NONE and v.to_int() < users.length().to_int_wrapping() {
 					users[v.to_int()].append(id)
 				}
 			}
-			if f.ops[i] == MOP_LOCAL_STORE and f.a[i].to_int() < stores.length() {
+			if (
+				f.ops[i] == MOP_LOCAL_STORE
+				and f.a[i].to_int() < stores.length().to_int_wrapping()
+			) {
 				stores[f.a[i].to_int()].append(id)
 			}
-			if f.ops[i] == MOP_LOCAL_LOAD and f.a[i].to_int() < loads.length() {
+			if (
+				f.ops[i] == MOP_LOCAL_LOAD
+				and f.a[i].to_int() < loads.length().to_int_wrapping()
+			) {
 				loads[f.a[i].to_int()].append(id)
 			}
 		}
 
 		term := f.blocks[b].term
 		for v in term_operands(f, term) {
-			if v.to_int() < users.length() {
+			if v.to_int() < users.length().to_int_wrapping() {
 				users[v.to_int()].append(term)
 			}
 		}
@@ -140,7 +146,7 @@ fn region(f &MirFunc, start, stop Int) List[Int]? {
 	var seen = f.blocks.map(b => false)
 	var order = List[Int]()
 	var work = [start]
-	seen[start] = true
+	seen[start.to_uint64_wrapping()] = true
 
 	while not work.is_empty() {
 		b := work.pop() or start
@@ -152,7 +158,7 @@ fn region(f &MirFunc, start, stop Int) List[Int]? {
 		for s in successors(f, b) {
 			if s == stop or seen[s] { continue }
 
-			seen[s] = true
+			seen[s.to_uint64_wrapping()] = true
 			work.append(s)
 		}
 	}
@@ -165,7 +171,7 @@ fn contains_block(blocks &List[Int], b Int) Bool => blocks.contains(b)
 // The instruction among `of` that is in block `blk` (by position scan), or -1.
 fn pos_in(f &MirFunc, blk Int, id UInt32) Int {
 	insts := f.blocks[blk].insts
-	for k in 0..insts.length() {
+	for k in 0..insts.length().to_int_wrapping() {
 		if insts[k] == id { return k }
 	}
 	return -1
@@ -173,7 +179,7 @@ fn pos_in(f &MirFunc, blk Int, id UInt32) Int {
 
 // The block that holds instruction `id`, or -1.
 fn block_of(f &MirFunc, id UInt32) Int {
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		if pos_in(f, b, id) >= 0 { return b }
 	}
 	return -1
@@ -193,30 +199,34 @@ fn touched(f &MirFunc, facts &Facts, blocks, skip &List[Int]) Touch {
 			i := id.to_int()
 			op := f.ops[i]
 			loc := f.a[i].to_int()
-			if op == MOP_LOCAL_LOAD and loc < reads.length() { reads[loc] = true }
-			if op == MOP_LOCAL_STORE and loc < writes.length() { writes[loc] = true }
+			if op == MOP_LOCAL_LOAD and loc < reads.length().to_int_wrapping() {
+				reads[loc.to_uint64_wrapping()] = true
+			}
+			if op == MOP_LOCAL_STORE and loc < writes.length().to_int_wrapping() {
+				writes[loc.to_uint64_wrapping()] = true
+			}
 
 			if op == MOP_LIST_APPEND {
 				target := f.a[f.a[i].to_int()].to_int()
 
-				if target < writes.length() {
-					writes[target] = true
-					reads[target] = true
+				if target < writes.length().to_int_wrapping() {
+					writes[target.to_uint64_wrapping()] = true
+					reads[target.to_uint64_wrapping()] = true
 				}
 			}
 		}
 	}
 
 	for loc in skip {
-		reads[loc] = false
-		writes[loc] = false
+		reads[loc.to_uint64_wrapping()] = false
+		writes[loc.to_uint64_wrapping()] = false
 	}
 
 	return Touch(reads, writes)
 }
 
 fn overlap(a, b &List[Bool]) Bool {
-	for k in 0..a.length() {
+	for k in 0..a.length().to_int_wrapping() {
 		if a[k] and b[k] { return true }
 	}
 	return false
@@ -353,7 +363,7 @@ fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) B
 	// the exit. The counter is the parameter the compare reads.
 	np := block_param_count(f, hr.to_uint32() or 0)
 	hrins := f.blocks[hr].insts.clone()
-	if hrins.length() != np + 1 or np == 0 { return false }
+	if hrins.length().to_int_wrapping() != np + 1 or np == 0 { return false }
 
 	compare := hrins[np]
 	if f.ops[compare.to_int()] != MOP_CMP_LT or f.b[compare.to_int()] != measure {
@@ -386,7 +396,7 @@ fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) B
 	if facts.preds[hr].length() != 2 { return false }
 
 	xargs := edge_args_of(f, xterm, 0)
-	if xargs.length() != np { return false }
+	if xargs.length().to_int_wrapping() != np { return false }
 
 	start := xargs[kc]
 	if f.ops[start.to_int()] != MOP_ICONST or f.ints[f.a[start.to_int()].to_int()] != 0 {
@@ -408,7 +418,7 @@ fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) B
 	}
 
 	largs := edge_args_of(f, lterm, 0)
-	if largs.length() != np { return false }
+	if largs.length().to_int_wrapping() != np { return false }
 
 	bumped := largs[kc]
 	bi := bumped.to_int()
@@ -532,7 +542,7 @@ fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) B
 	var in_builder = f.ops.map(o => false)
 	for b in builder_all {
 		for id in f.blocks[b].insts {
-			in_builder[id.to_int()] = true
+			in_builder[id.to_int().to_uint64_wrapping()] = true
 		}
 	}
 
@@ -617,12 +627,12 @@ fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) B
 	for k in 0..np {
 		if k == kc { continue }
 
-		in_body[hrins[k].to_int()] = body_loads[q]
-		after_body[hrins[k].to_int()] = exit_loads[q]
+		in_body[hrins[k].to_int().to_uint64_wrapping()] = body_loads[q]
+		after_body[hrins[k].to_int().to_uint64_wrapping()] = exit_loads[q]
 		q += 1
 	}
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		if b == hr { continue }
 
 		if contains_block(body, b) {
@@ -648,43 +658,45 @@ fn fuse_pair(var f &MirFunc, facts &Facts, addr_taken &List[Bool], app UInt32) B
 	// runs, and its latch goes on with what followed the append.
 	sblk := f.blocks[s].clone()
 	at := pos_in(f, s, app)
-	rest := sblk.insts.slice(at + 1, sblk.insts.length()).get().clone()
+	rest := sblk.insts.slice(
+		(at + 1).to_uint64_wrapping(), sblk.insts.length()
+	).get().clone()
 	after := f.new_block()
 	f.blocks[after.to_int()].insts = rest
 	f.blocks[after.to_int()].term = f.blocks[s].term
 	f.blocks[after.to_int()].cold = f.blocks[s].cold
 	f.blocks[after.to_int()].leaves = f.blocks[s].leaves
 
-	var kept = sblk.insts.take(at).clone()
+	var kept = sblk.insts.take(at.to_uint64_wrapping()).clone()
 	kept.append(app)
 	f.blocks[s].insts = kept
 	f.blocks[s].term = MIR_NONE
 
 	value := f.b[ai]
-	f.ops[ai] = MOP_LOCAL_STORE
-	f.tys[ai] = MIR_TY_VOID
-	f.a[ai] = elem
-	f.b[ai] = value
+	f.ops[ai.to_uint64_wrapping()] = MOP_LOCAL_STORE
+	f.tys[ai.to_uint64_wrapping()] = MIR_TY_VOID
+	f.a[ai.to_uint64_wrapping()] = elem
+	f.b[ai.to_uint64_wrapping()] = value
 	f.terminate(s.to_uint32() or 0, MOP_JMP, body0.to_uint32() or 0, 0, span_none())
-	f.a[lterm.to_int()] = after
+	f.a[lterm.to_int().to_uint64_wrapping()] = after
 	f.set_edge_args(lterm, 0, [])
 
 	// An element read of the reader is the element stored.
 	for ld in rloads {
 		for u in facts.users[ld.to_int()] {
 			ui := u.to_int()
-			f.ops[ui] = MOP_LOCAL_LOAD
-			f.a[ui] = elem
-			f.b[ui] = 0
+			f.ops[ui.to_uint64_wrapping()] = MOP_LOCAL_LOAD
+			f.a[ui.to_uint64_wrapping()] = elem
+			f.b[ui.to_uint64_wrapping()] = 0
 		}
 	}
 
 	// The builder's exit goes straight to the reader's exit; the header is unreachable.
-	f.a[xterm.to_int()] = exit.to_uint32() or 0
+	f.a[xterm.to_int().to_uint64_wrapping()] = exit.to_uint32() or 0
 	f.set_edge_args(xterm, 0, [])
 
 	// The reader's list no longer exists: the drops of its names go with it.
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		var left = List[UInt32]()
 
 		for id in f.blocks[b].insts {
@@ -739,7 +751,9 @@ fn fuse_once(var f &MirFunc) Bool {
 		for id in b.insts {
 			if f.ops[id.to_int()] == MOP_LOCAL_ADDR {
 				loc := f.a[id.to_int()].to_int()
-				if loc < addr_taken.length() { addr_taken[loc] = true }
+				if loc < addr_taken.length().to_int_wrapping() {
+					addr_taken[loc.to_uint64_wrapping()] = true
+				}
 			}
 		}
 	}

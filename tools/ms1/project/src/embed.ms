@@ -82,7 +82,7 @@ fn escape_embed_path(text &String) String! {
 	var out = List[String]()
 	bs := text.view_bytes()
 
-	for i in 0..bs.length() {
+	for i in 0..bs.length().to_int_wrapping() {
 		c := bs[i]
 		if c < 32 or c == 127 {
 			return error(
@@ -95,7 +95,7 @@ fn escape_embed_path(text &String) String! {
 		if c == 34 or c == 92 {
 			out.append("\\")
 		}
-		out.append(text.slice(i, i + 1))
+		out.append(text.slice(i.to_uint64_wrapping(), (i + 1).to_uint64_wrapping()))
 	}
 
 	return ok(out.join(""))
@@ -158,8 +158,8 @@ export fn generate_embed_module(name, directory &String) String! {
 			dir_count += 1
 		} else {
 			data := read_file(item.source).wait()?
-			too_big := data.length() > MAX_FILE_BYTES
-			total_bytes += data.length()
+			too_big := data.length().to_int_wrapping() > MAX_FILE_BYTES
+			total_bytes += data.length().to_int_wrapping()
 			if too_big {
 				return error(Error(
 					f"embedded {item.path} is larger than 16 MiB; keep large data outside the program"

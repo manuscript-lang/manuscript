@@ -62,8 +62,8 @@ fn key_of(line &String) String? {
 	if trimmed.starts_with("\"") {
 		var i = 1
 
-		while i < trimmed.length() {
-			c := trimmed.slice(i, i + 1)
+		while i < trimmed.length().to_int_wrapping() {
+			c := trimmed.slice(i.to_uint64_wrapping(), (i + 1).to_uint64_wrapping())
 
 			if c == "\\" {
 				i += 2
@@ -75,12 +75,16 @@ fn key_of(line &String) String? {
 			i += 1
 		}
 
-		if i >= trimmed.length() { return null }
+		if i >= trimmed.length().to_int_wrapping() { return null }
 
-		rest := trimmed.slice(i + 1, trimmed.length()).trim_chars(" \t")
+		rest := trimmed.slice(
+			(i + 1).to_uint64_wrapping(), trimmed.length()
+		).trim_chars(" \t")
 		if not rest.starts_with("=") { return null }
 
-		return trimmed.slice(1, i).replace("\\\"", "\"").replace("\\\\", "\\")
+		return trimmed.slice(1, i.to_uint64_wrapping()).replace("\\\"", "\"").replace(
+			"\\\\", "\\"
+		)
 	}
 
 	eq := trimmed.index_of("=")
@@ -93,7 +97,7 @@ fn key_of(line &String) String? {
 }
 
 fn find_header(lines &List[String], name &String) Int? {
-	for i in 0..lines.length() {
+	for i in 0..lines.length().to_int_wrapping() {
 		if header_name(lines[i]) == name { return i }
 	}
 	return null
@@ -106,12 +110,16 @@ fn table_items(lines &List[String], name &String) Items? {
 
 	var end = lines.length()
 	var next = header + 1
-	while next < lines.length() and header_name(lines[next]) == null { next += 1 }
+	while next < lines.length().to_int_wrapping() and header_name(lines[next]) == null {
+		next += 1
+	}
 
-	if next < lines.length() {
-		end = prefix_start(lines, next, header + 1)
+	if next < lines.length().to_int_wrapping() {
+		end = prefix_start(lines, next, header + 1).to_uint64_wrapping()
 	} else {
-		while end > header + 1 and blank_or_comment(lines[end - 1]) { end -= 1 }
+		while end.to_int_wrapping() > header + 1 and blank_or_comment(lines[end - 1]) {
+			end -= 1
+		}
 	}
 
 	var keys = List[String]()
@@ -127,12 +135,12 @@ fn table_items(lines &List[String], name &String) Items? {
 		bound.append(prefix_start(lines, line, bound[bound.length() - 1] + 1))
 	}
 
-	bound.append(end)
+	bound.append(end.to_int_wrapping())
 	return Items(header, keys, bound, starts)
 }
 
 fn key_index(items &Items, key &String) Int? {
-	for k in 0..items.keys.length() {
+	for k in 0..items.keys.length().to_int_wrapping() {
 		if items.keys[k] == key { return k + 1 }
 	}
 	return null
@@ -152,12 +160,12 @@ fn joined(lines &List[String], from, to Int) String {
 
 // The text with `with` inserted before line `at`.
 fn insert_lines(lines &List[String], at Int, with &String) String {
-	return f"{joined(lines, 0, at)}{with}{joined(lines, at, lines.length())}"
+	return f"{joined(lines, 0, at)}{with}{joined(lines, at, lines.length().to_int_wrapping())}"
 }
 
 // The text with lines [from, to) replaced by `with`.
 fn replace_lines(lines &List[String], from, to Int, with &String) String {
-	return f"{joined(lines, 0, from)}{with}{joined(lines, to, lines.length())}"
+	return f"{joined(lines, 0, from)}{with}{joined(lines, to, lines.length().to_int_wrapping())}"
 }
 
 // The text with `entry` added to table `name`, creating the table when it is missing.
@@ -167,7 +175,7 @@ fn add_entry(lines &List[String], name, entry &String) String {
 		return insert_lines(lines, items.bound[items.bound.length() - 1], entry)
 	}
 
-	body := joined(lines, 0, lines.length())
+	body := joined(lines, 0, lines.length().to_int_wrapping())
 	gap := if body.is_empty() { "" } else { "\n" }
 	return f"{body}{gap}[{name}]\n{entry}"
 }
@@ -180,8 +188,8 @@ fn valid_alias(key &String) Bool {
 
 	bytes := key.view_bytes()
 
-	for i in 1..bytes.length() {
-		c := bytes.get(i).to_int()
+	for i in 1..bytes.length().to_int_wrapping() {
+		c := bytes.get(i.to_uint64_wrapping()).to_int()
 		letter := (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
 		digit := c >= 48 and c <= 57
 		if not letter and not (i > 1 and digit) { return false }
@@ -220,7 +228,7 @@ export fn default_name(url &String) String? {
 	return if valid_alias(name) { name } else { null }
 }
 
-fn kind_key(kind &SourceKind) String {
+fn kind_key(kind SourceKind) String {
 	if kind == SourceKind.Tag { return "tag" }
 	if kind == SourceKind.Sha { return "sha" }
 
@@ -317,7 +325,7 @@ fn mark_removal(
 	from := if items.keys.length() == 1 { items.bound[0] } else { items.bound[key] }
 	to := if items.keys.length() == 1 { items.bound[2] } else { items.bound[key + 1] }
 	for line in from..to {
-		drop[line] = true
+		drop[line.to_uint64_wrapping()] = true
 	}
 	return true
 }
@@ -334,7 +342,7 @@ export fn remove_dependency(text, name &String) String! {
 	void mark_removal(document.lines.clone(), "effects", name, drop)
 
 	var kept = ""
-	for i in 0..document.lines.length() {
+	for i in 0..document.lines.length().to_int_wrapping() {
 		if not drop[i] { kept = f"{kept}{document.lines[i]}\n" }
 	}
 	return ok(restored(kept, document.crlf))

@@ -100,7 +100,7 @@ fn build_synthetic_macho(with_debug Bool) Bytes {
 	push_u32_le(b, 208)
 	push_u32_le(b, 3)
 	push_u32_le(b, 256)
-	push_u32_le(b, strtab.length())
+	push_u32_le(b, strtab.length().to_int_wrapping())
 
 	// Symbol 0: "_main" (strx=1), type=0x0f (N_SECT | N_EXT), value=0x10 -> defined
 	push_u32_le(b, 1)
@@ -131,7 +131,7 @@ fn build_synthetic_macho(with_debug Bool) Bytes {
 
 fn pad_right(text &String, width Int) String {
 	var out = text.clone()
-	while out.length() < width {
+	while out.length().to_int_wrapping() < width {
 		out = f"{out} "
 	}
 	return out

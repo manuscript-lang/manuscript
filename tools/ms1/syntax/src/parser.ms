@@ -274,7 +274,7 @@ fn Parser.span_from(start UInt32) Span => Span(self.file, start, self.prev_end(s
 fn Parser.tok_text(idx Int) String {
 	s := self.tokens.starts[idx].to_int()
 	e := self.tokens.ends[idx].to_int()
-	return self.source.slice(s, e)
+	return self.source.slice(s.to_uint64_wrapping(), e.to_uint64_wrapping())
 }
 
 fn Parser.peek_word() String {
@@ -365,7 +365,7 @@ fn var Parser.error_word_op(first_idx, last_idx Int, message, word &String) Void
 	var rep = word.clone()
 
 	if lo > 0 {
-		pb := bytes.get(lo - 1)
+		pb := bytes.get((lo - 1).to_uint64_wrapping())
 		if (
 			(pb >= 65 and pb <= 90) or (pb >= 97 and pb <= 122)
 			or (pb >= 48 and pb <= 57) or pb == 95
@@ -374,8 +374,8 @@ fn var Parser.error_word_op(first_idx, last_idx Int, message, word &String) Void
 		}
 	}
 
-	if hi < bytes.length() {
-		nb := bytes.get(hi)
+	if hi < bytes.length().to_int_wrapping() {
+		nb := bytes.get(hi.to_uint64_wrapping())
 		if (
 			(nb >= 65 and nb <= 90) or (nb >= 97 and nb <= 122)
 			or (nb >= 48 and nb <= 57) or nb == 95
@@ -447,7 +447,7 @@ fn Parser.starts_line_at_margin(i Int) Bool {
 	if i >= self.tokens.length() { return false }
 
 	at := self.tokens.starts[i].to_int()
-	return at == 0 or self.source.view_bytes().get(at - 1) == 10
+	return at == 0 or self.source.view_bytes().get((at - 1).to_uint64_wrapping()) == 10
 }
 
 // The newline ending a broken statement's last continuation line: lines indented deeper
@@ -683,8 +683,8 @@ fn var Parser.parse_type_atom() UInt32 {
 		len_bytes := len_text.to_bytes()
 		var all_digits = len_bytes.length() > 0
 
-		for i in 0..len_bytes.length() {
-			b := len_bytes.get(i)
+		for i in 0..len_bytes.length().to_int_wrapping() {
+			b := len_bytes.get(i.to_uint64_wrapping())
 			if b < 48 or b > 57 { all_digits = false }
 		}
 
@@ -978,9 +978,9 @@ fn var Parser.parse_import() UInt32 {
 
 			var gi = 0
 
-			while gi < group_paths.length() {
+			while gi < group_paths.length().to_int_wrapping() {
 				if group_paths[gi] == 0 {
-					group_paths[gi] = trailing_path
+					group_paths[gi.to_uint64_wrapping()] = trailing_path
 				}
 				gi += 1
 			}
@@ -992,7 +992,7 @@ fn var Parser.parse_import() UInt32 {
 	ex := self.ast.push_extra(group_paths.length().to_uint32() or 0)
 	var pair_cursor = 0
 
-	for g in 0..group_paths.length() {
+	for g in 0..group_paths.length().to_int_wrapping() {
 		void self.ast.push_extra(group_paths[g])
 
 		nc := group_name_counts[g]
@@ -1511,7 +1511,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	void self.ast.push_extra(flags)
 	void self.ast.push_extra(pnames.length().to_uint32() or 0)
 
-	for i in 0..pnames.length() {
+	for i in 0..pnames.length().to_int_wrapping() {
 		void self.ast.push_extra(pnames[i])
 		void self.ast.push_extra(ptypes[i])
 	}
@@ -1684,7 +1684,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 	ex := self.ast.push_extra(flags)
 	void self.ast.push_extra(fnames.length().to_uint32() or 0)
 
-	for i in 0..fnames.length() {
+	for i in 0..fnames.length().to_int_wrapping() {
 		void self.ast.push_extra(fnames[i])
 		void self.ast.push_extra(ftypes[i])
 		void self.ast.push_extra(fdefs[i])
@@ -1777,7 +1777,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 				cnames.append(cname)
 				ccounts.append(pn.length().to_uint32() or 0)
 
-				for i in 0..pn.length() {
+				for i in 0..pn.length().to_int_wrapping() {
 					cfields.append(pn[i])
 					cfields.append(ptn[i])
 					cfield_starts.append(ps[i])
@@ -1799,7 +1799,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 
 	var cursor = 0
 
-	for i in 0..cnames.length() {
+	for i in 0..cnames.length().to_int_wrapping() {
 		void self.ast.push_extra(cnames[i])
 
 		cnt := ccounts[i]
@@ -1815,7 +1815,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 	// Source offsets: per case its own, then those of its fields.
 	var scursor = 0
 
-	for i in 0..cnames.length() {
+	for i in 0..cnames.length().to_int_wrapping() {
 		void self.ast.push_extra(cstarts[i])
 
 		for _j in 0..ccounts[i].to_int() {
@@ -2818,7 +2818,9 @@ fn var Parser.parse_unary() UInt32 {
 				) {
 					lo := self.tokens.starts[op_start_idx].to_int()
 					hi := self.tokens.ends[last_idx].to_int()
-					expr_txt := self.source.slice(lo, hi)
+					expr_txt := self.source.slice(
+						lo.to_uint64_wrapping(), hi.to_uint64_wrapping()
+					)
 					full_sp := Span(self.file, try_sp.start, self.tokens.ends[last_idx])
 					self.error_fix(full_sp, TRY_REMOVED, f"{expr_txt}?")
 					return AST_NONE
@@ -3302,8 +3304,8 @@ fn parse_radix(digits &String, base Int) Int {
 	var hi = 0
 	var lo = 0
 
-	for i in 0..bytes.length() {
-		c := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		c := bytes.get(i.to_uint64_wrapping())
 		d := if c >= 48 and c <= 57 {
 			(c - 48).to_int()
 		} else if c >= 65 and c <= 70 {
@@ -3554,7 +3556,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	}
 	if (
 		ret_node == AST_NONE and ptypes.is_empty()
-		and self.untyped_closure_error(pnames.length())
+		and self.untyped_closure_error(pnames.length().to_int_wrapping())
 	) {
 		return AST_NONE
 	}
@@ -3604,8 +3606,8 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	}
 	void self.ast.push_extra(ret_node)
 
-	for k in 0..pv.length() {
-		mode := if k < pm.length() { pm[k] } else { 0 }
+	for k in 0..pv.length().to_int_wrapping() {
+		mode := if k < pm.length().to_int_wrapping() { pm[k] } else { 0 }
 		void self.ast.push_extra(pv[k] + mode * 2)
 	}
 
@@ -4096,7 +4098,7 @@ fn var Parser.try_report_constant_fix(message &String) Bool {
 			var hi = eq_span.start.to_int()
 
 			while hi > name_start {
-				c := bytes.get(hi - 1)
+				c := bytes.get((hi - 1).to_uint64_wrapping())
 
 				if c == 32 or c == 9 or c == 10 or c == 13 {
 					hi -= 1
@@ -4105,7 +4107,9 @@ fn var Parser.try_report_constant_fix(message &String) Bool {
 				}
 			}
 
-			head := self.source.slice(name_start, hi)
+			head := self.source.slice(
+				name_start.to_uint64_wrapping(), hi.to_uint64_wrapping()
+			)
 			self.error_fix(
 				Span(self.file, word_span.start, eq_span.end), message, f"{head} :="
 			)
@@ -4269,8 +4273,8 @@ fn Parser.line_starts() List[Int] {
 	var starts = [0]
 	var i = 0
 
-	while i < bytes.length() {
-		if bytes.get(i) == 10 { starts.append(i + 1) }
+	while i < bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 10 { starts.append(i + 1) }
 		i += 1
 	}
 
@@ -4279,20 +4283,26 @@ fn Parser.line_starts() List[Int] {
 
 fn line_number(lines &List[Int], offset Int) Int {
 	var n = 0
-	while n < lines.length() and lines[n] <= offset {
+	while n < lines.length().to_int_wrapping() and lines[n] <= offset {
 		n += 1
 	}
 	return if n == 0 { 1 } else { n }
 }
 
 fn Parser.indent_of(lines &List[Int], line Int) Int {
-	if line < 1 or line > lines.length() { return 0 }
+	if line < 1 or line > lines.length().to_int_wrapping() { return 0 }
 
 	bytes := self.source.view_bytes()
 	var i = lines[line - 1]
 	var width = 0
 
-	while i < bytes.length() and (bytes.get(i) == 32 or bytes.get(i) == 9) {
+	while (
+		i < bytes.length().to_int_wrapping()
+		and (
+			bytes.get(i.to_uint64_wrapping()) == 32
+			or bytes.get(i.to_uint64_wrapping()) == 9
+		)
+	) {
 		width += 1
 		i += 1
 	}

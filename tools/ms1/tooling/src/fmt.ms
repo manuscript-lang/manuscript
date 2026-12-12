@@ -81,7 +81,7 @@ fn fmt_code_line(src, line &String, parts &List[FmtTok]) String {
 	var i = 0
 	n := parts.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		if i > 0 {
 			if has_inline_block {
 				gap := fmt_slice(src, parts[i - 1].hi.to_int(), parts[i].lo.to_int())
@@ -125,20 +125,22 @@ fn fmt_code_line(src, line &String, parts &List[FmtTok]) String {
 	}
 	llen := line.length()
 
-	if tail < llen {
-		rest := fmt_slice(line, tail, llen)
+	if tail < llen.to_int_wrapping() {
+		rest := fmt_slice(line, tail, llen.to_int_wrapping())
 		line_cmt := rest.index_of("//")
 		blk_cmt := rest.index_of("/*")
 		var comment = -1
 		if line_cmt != null {
-			comment = line_cmt
+			comment = line_cmt.to_int_wrapping()
 		}
-		if blk_cmt != null and (comment < 0 or blk_cmt < comment) {
-			comment = blk_cmt
+		if blk_cmt != null and (comment < 0 or blk_cmt.to_int_wrapping() < comment) {
+			comment = blk_cmt.to_int_wrapping()
 		}
 
 		if comment >= 0 {
-			ctext := fmt_trim_end_ws(fmt_slice(line, tail + comment, llen))
+			ctext := fmt_trim_end_ws(
+				fmt_slice(line, tail + comment, llen.to_int_wrapping())
+			)
 			formatted = formatted + "  " + ctext
 		}
 	}
@@ -211,19 +213,19 @@ fn format_lines_step(source &String) LineStepResult {
 	var line_toks = List[List[FmtTok]]()
 	var li = 0
 
-	while li <= nlines + 2 {
+	while li <= (nlines + 2).to_int_wrapping() {
 		line_toks.append(List[FmtTok]())
 		li += 1
 	}
 
 	var ti = 0
 
-	while ti < lexed.tokens.length() {
+	while ti < lexed.tokens.length().to_int_wrapping() {
 		t := lexed.tokens[ti]
 
 		if t.kind != TK_NEWLINE and t.kind != TK_EOF {
 			ln := t.line.to_int()
-			if ln >= 1 and ln <= nlines {
+			if ln >= 1 and ln <= nlines.to_int_wrapping() {
 				line_toks[ln].append(t.clone())
 			}
 		}
@@ -236,10 +238,10 @@ fn format_lines_step(source &String) LineStepResult {
 	var realigned = false
 	var at = 0
 
-	while at < nlines {
+	while at < nlines.to_int_wrapping() {
 		line := lines[at]
 
-		if at + 1 < breaks.length() and breaks[at + 1] and not blank {
+		if at + 1 < breaks.length().to_int_wrapping() and breaks[at + 1] and not blank {
 			output.append("")
 			blank = true
 		}
@@ -278,7 +280,7 @@ fn format_lines_step(source &String) LineStepResult {
 	var trimmed_out = List[String]()
 	var oi = 0
 
-	while oi < nout {
+	while oi < nout.to_int_wrapping() {
 		trimmed_out.append(output[oi].clone())
 		oi += 1
 	}

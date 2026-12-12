@@ -57,7 +57,7 @@ fn optimize_batch(
 // The one rewrite that also runs without the optimizer, so a string built in a loop is
 // linear in every build.
 export fn grow_module_strings(var mir &MirModule) Void {
-	for idx in 0..mir.funcs.length() {
+	for idx in 0..mir.funcs.length().to_int_wrapping() {
 		if mir.funcs[idx].is_extern or mir.funcs[idx].blocks.is_empty() { continue }
 
 		grow_strings(mir.funcs[idx])
@@ -74,15 +74,17 @@ export fn optimize_mir_in_place(
 	prune_dead_funcs(mir)
 
 	uw := unwind_facts(mir)
-	work_indices := (0..mir.funcs.length()).filter(
+	work_indices := (0..mir.funcs.length().to_int_wrapping()).filter(
 		i => not mir.funcs[i].is_extern and not mir.funcs[i].blocks.is_empty()
 	)
 	var workers = max_workers
 	if workers < 1 { workers = 1 }
 	if workers > OPT_MAX_WORKERS { workers = OPT_MAX_WORKERS }
-	if workers > work_indices.length() { workers = work_indices.length() }
+	if workers > work_indices.length().to_int_wrapping() {
+		workers = work_indices.length().to_int_wrapping()
+	}
 
-	if workers <= 1 or work_indices.length() < OPT_MIN_PARALLEL {
+	if workers <= 1 or work_indices.length().to_int_wrapping() < OPT_MIN_PARALLEL {
 		for idx in work_indices {
 			optimize_func_in_place(mir.funcs[idx], mir.enums, uw)
 		}
@@ -96,9 +98,11 @@ export fn optimize_mir_in_place(
 			var batch = List[IndexedFunc]()
 			var k = w
 
-			while k < work_indices.length() {
+			while k < work_indices.length().to_int_wrapping() {
 				fi := work_indices[k]
-				moved := mir.funcs.replace(fi, mir_func_new("", false, 0, [], 0))
+				moved := mir.funcs.replace(
+					fi.to_uint64_wrapping(), mir_func_new("", false, 0, [], 0)
+				)
 				batch.append(IndexedFunc(fi, moved))
 				k += workers
 			}
@@ -112,7 +116,7 @@ export fn optimize_mir_in_place(
 
 		var local_k = 0
 
-		while local_k < work_indices.length() {
+		while local_k < work_indices.length().to_int_wrapping() {
 			fi := work_indices[local_k]
 			optimize_func_in_place(mir.funcs[fi], mir.enums, uw)
 			local_k += workers
@@ -123,7 +127,7 @@ export fn optimize_mir_in_place(
 
 			for item in done {
 				idx := item.idx
-				mir.funcs[idx] = item.func
+				mir.funcs[idx.to_uint64_wrapping()] = item.func
 			}
 		}
 	}
@@ -139,7 +143,7 @@ export fn optimize_mir_in_place(
 	// above this line once it reads values.
 	promote_module_locals(mir)
 
-	for idx in 0..mir.funcs.length() {
+	for idx in 0..mir.funcs.length().to_int_wrapping() {
 		if mir.funcs[idx].is_extern or mir.funcs[idx].blocks.is_empty() { continue }
 
 		forward_fold(mir.funcs[idx], mir.enums)

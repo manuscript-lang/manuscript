@@ -290,7 +290,7 @@ export fn checker_new() Checker => Checker(
 )
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
-	for i in 0..self.hir.list_elems.length() {
+	for i in 0..self.hir.list_elems.length().to_int_wrapping() {
 		if self.hir.list_elems[i] == elem {
 			return TY_LIST_BASE + (i.to_uint32() or 0)
 		}
@@ -304,7 +304,7 @@ fn var Checker.intern_list_ty(elem UInt32) UInt32 {
 fn Checker.list_elem(lty UInt32) UInt32 => self.hir.list_elems[list_idx(lty)]
 
 fn var Checker.intern_map_ty(key, val UInt32) UInt32 {
-	for i in 0..self.hir.map_keys.length() {
+	for i in 0..self.hir.map_keys.length().to_int_wrapping() {
 		if self.hir.map_keys[i] == key and self.hir.map_vals[i] == val {
 			return TY_MAP_BASE + (i.to_uint32() or 0)
 		}
@@ -327,12 +327,13 @@ fn Checker.is_free_type_variable(ty UInt32) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0 and sid < self.hir.structs.length() and self.hir.structs[sid].unbounded
+		sid >= 0 and sid < self.hir.structs.length().to_int_wrapping()
+		and self.hir.structs[sid].unbounded
 	)
 }
 
 fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
-	for i in 0..self.hir.promise_inners.length() {
+	for i in 0..self.hir.promise_inners.length().to_int_wrapping() {
 		if self.hir.promise_inners[i] == inner {
 			return TY_PROMISE_BASE + (i.to_uint32() or 0)
 		}
@@ -349,11 +350,12 @@ fn var Checker.intern_fn_ty_full(
 	params &List[UInt32], pvars &List[Bool], pmodes &List[UInt32], ret UInt32,
 	ret_borrow Bool = false
 ) UInt32 {
-	for i in 0..self.hir.fn_sig_rets.length() {
+	for i in 0..self.hir.fn_sig_rets.length().to_int_wrapping() {
 		if self.hir.fn_sig_rets[i] != ret { continue }
 
 		rb_old := (
-			i < self.hir.fn_sig_ret_borrows.length() and self.hir.fn_sig_ret_borrows[i]
+			i < self.hir.fn_sig_ret_borrows.length().to_int_wrapping()
+			and self.hir.fn_sig_ret_borrows[i]
 		)
 		if rb_old != ret_borrow { continue }
 
@@ -364,11 +366,11 @@ fn var Checker.intern_fn_ty_full(
 
 		var same = true
 
-		for k in 0..ps.length() {
-			pv_old := k < pvs.length() and pvs[k]
-			pv_new := k < pvars.length() and pvars[k]
-			pm_old := if k < pms.length() { pms[k] } else { 0 }
-			pm_new := if k < pmodes.length() { pmodes[k] } else { 0 }
+		for k in 0..ps.length().to_int_wrapping() {
+			pv_old := k < pvs.length().to_int_wrapping() and pvs[k]
+			pv_new := k < pvars.length().to_int_wrapping() and pvars[k]
+			pm_old := if k < pms.length().to_int_wrapping() { pms[k] } else { 0 }
+			pm_new := if k < pmodes.length().to_int_wrapping() { pmodes[k] } else { 0 }
 			if ps[k] != params[k] or pv_old != pv_new or pm_old != pm_new {
 				same = false
 			}
@@ -423,7 +425,7 @@ fn var Checker.note_status_call(fid UInt32) Void {
 
 	if self.status_error_fid == -2 {
 		self.status_error_fid = -1
-		for i in 0..self.hir.funcs.length() {
+		for i in 0..self.hir.funcs.length().to_int_wrapping() {
 			if self.hir.funcs[i].name.ends_with("__msstd_status_error") {
 				self.status_error_fid = i
 			}
@@ -487,7 +489,7 @@ fn var Checker.runtime_fn(
 	}
 
 	fid := self.hir.funcs.length().to_uint32() or 0
-	pnames := (0..ptypes.length()).map(k => f"p{k}")
+	pnames := (0..ptypes.length().to_int_wrapping()).map(k => f"p{k}")
 	pvars := ptypes.map(_t => false)
 	pdefs := ptypes.map(_t => HIR_NONE)
 	borrows := self.is_native_borrows(sym)
@@ -529,7 +531,7 @@ fn var Checker.panic_call(message UInt32, span Span) UInt32 {
 // Returns the file index for a stdlib display path (e.g. `@std/core.ms`),
 // interning it into `hir.source_files` if not already loaded.
 fn var Checker.stdlib_file_id(display_path &String) UInt32 {
-	for i in 0..self.hir.source_files.length() {
+	for i in 0..self.hir.source_files.length().to_int_wrapping() {
 		if self.hir.source_files[i] == display_path {
 			return i.to_uint32() or 0
 		}
@@ -711,11 +713,11 @@ fn var Checker.emit_close_for_val(
 		}
 
 		sid := struct_idx(ty)
-		var fi = self.hir.structs[sid].field_types.length() - 1
+		var fi = self.hir.structs[sid].field_types.length().to_int_wrapping() - 1
 
 		while fi >= 0 {
 			if (
-				fi < self.hir.structs[sid].field_is_ptr.length()
+				fi < self.hir.structs[sid].field_is_ptr.length().to_int_wrapping()
 				and self.hir.structs[sid].field_is_ptr[fi]
 			) {
 				fi -= 1
@@ -723,7 +725,7 @@ fn var Checker.emit_close_for_val(
 			}
 
 			if (
-				fi < self.hir.structs[sid].field_borrows.length()
+				fi < self.hir.structs[sid].field_borrows.length().to_int_wrapping()
 				and self.hir.structs[sid].field_borrows[fi]
 			) {
 				fi -= 1
@@ -923,10 +925,10 @@ fn var Checker.emit_close_for_val(
 	if is_enum_ty(ty) {
 		en := self.hir.enums[enum_idx(ty)].clone()
 
-		for cidx in 0..en.case_field_types.length() {
+		for cidx in 0..en.case_field_types.length().to_int_wrapping() {
 			cfts := en.case_field_types[cidx]
 			var c_stmts = List[UInt32]()
-			var fi = cfts.length() - 1
+			var fi = cfts.length().to_int_wrapping() - 1
 
 			while fi >= 0 {
 				fty := cfts[fi]
@@ -984,8 +986,10 @@ fn var Checker.emit_close_for_local(lid UInt32, span Span) UInt32 {
 // Makes, for each resource local of function `fid` that is so far declared, the
 // statement that closes it, for the exit a cancelled task takes (see `UnwindClose`).
 fn var Checker.record_unwind_closes(fid UInt32, span &Span) Void {
-	for lid in 0..self.local_types.length() {
-		if lid < self.local_temp.length() and self.local_temp[lid] { continue }
+	for lid in 0..self.local_types.length().to_int_wrapping() {
+		if lid < self.local_temp.length().to_int_wrapping() and self.local_temp[lid] {
+			continue
+		}
 
 		lu := lid.to_uint32() or 0
 		if not self.needs_close(self.local_types[lid]) { continue }
@@ -1010,7 +1014,8 @@ fn var Checker.emit_discard_close(expr UInt32, span Span) UInt32 {
 	ety := self.hir.ty(expr)
 	etag := self.hir.tag(expr)
 	is_borrow_call := (
-		etag == HK_CALL and self.hir.lhs(expr).to_int() < self.hir.funcs.length()
+		etag == HK_CALL
+		and self.hir.lhs(expr).to_int() < self.hir.funcs.length().to_int_wrapping()
 		and self.hir.funcs[self.hir.lhs(expr).to_int()].ret_borrow
 	)
 
@@ -1097,7 +1102,7 @@ fn Checker.enum_id(name &String) UInt32? => self.scopes[self.scope_mod].enums.ge
 fn Checker.fn_names() List[String] {
 	var out = self.method_fns.keys().clone()
 	for k in self.scopes[self.scope_mod].fns.keys() {
-		if not self.method_fns.contains(k) { out.append(k) }
+		if not self.method_fns.contains(k) { out.append(k.clone()) }
 	}
 	return out
 }
@@ -1195,14 +1200,18 @@ fn var Checker.make_result_ty(ok_ty UInt32) UInt32 {
 
 fn Checker.result_ok(ty UInt32) UInt32 {
 	idx := result_idx(ty)
-	if idx < self.hir.result_oks.length() { return self.hir.result_oks[idx] }
+	if idx < self.hir.result_oks.length().to_int_wrapping() {
+		return self.hir.result_oks[idx]
+	}
 
 	return TY_ERROR
 }
 
 fn Checker.result_err(ty UInt32) UInt32 {
 	idx := result_idx(ty)
-	if idx < self.hir.result_errs.length() { return self.hir.result_errs[idx] }
+	if idx < self.hir.result_errs.length().to_int_wrapping() {
+		return self.hir.result_errs[idx]
+	}
 
 	return TY_ERROR
 }
@@ -1215,7 +1224,7 @@ fn Checker.find_field(sty UInt32, field_name &String) Int {
 	// A C pointer's one word is its address, not a field the program names.
 	if st.is_foreign { return -1 }
 
-	for i in 0..st.field_names.length() {
+	for i in 0..st.field_names.length().to_int_wrapping() {
 		if st.field_names[i] == field_name { return i }
 	}
 	return -1
@@ -1297,14 +1306,19 @@ fn var Checker.declare_temp(name &String, ty UInt32, mutable Bool) UInt32 {
 fn var Checker.declare(name &String, ty UInt32, mutable, temp, scoped Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
-	while self.local_sites.length() <= id.to_int() {
+	while self.local_sites.length().to_int_wrapping() <= id.to_int() {
 		self.local_sites.append("")
 	}
-	while self.local_depths.length() <= id.to_int() {
+	while self.local_depths.length().to_int_wrapping() <= id.to_int() {
 		self.local_depths.append(0)
 	}
-	self.local_sites[id.to_int()] = ""
-	self.local_depths[id.to_int()] = self.scope_locals.length()
+	self.local_sites[id.to_int().to_uint64_wrapping()] = ""
+	self.local_depths[id.to_int().to_uint64_wrapping()] = (
+		self
+		.scope_locals
+		.length()
+		.to_int_wrapping()
+	)
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
 	self.local_temp.append(temp)
@@ -1318,15 +1332,15 @@ fn var Checker.declare(name &String, ty UInt32, mutable, temp, scoped Bool) UInt
 
 fn var Checker.mark_local_ptr(id UInt32) Void {
 	idx := id.to_int()
-	while self.local_is_ptr.length() <= idx {
+	while self.local_is_ptr.length().to_int_wrapping() <= idx {
 		self.local_is_ptr.append(false)
 	}
-	self.local_is_ptr[idx] = true
+	self.local_is_ptr[idx.to_uint64_wrapping()] = true
 }
 
 fn Checker.block_depth() Int {
 	if self.scope_locals.is_empty() { return 1 }
-	return self.scope_locals.length()
+	return self.scope_locals.length().to_int_wrapping()
 }
 
 // The written name of a binding whose statement starts at `stmt_span`, after its `var`
@@ -1334,14 +1348,18 @@ fn Checker.block_depth() Int {
 fn Checker.name_span(stmt_span &Span, name &String, keyword Bool) Span {
 	var at = stmt_span.start
 
-	if keyword and stmt_span.file.to_int() < self.sources.length() {
+	if keyword and stmt_span.file.to_int() < self.sources.length().to_int_wrapping() {
 		bytes := self.sources[stmt_span.file.to_int()].view_bytes()
 		while (
-			bytes.get_or(at.to_int(), 32) != 32 and bytes.get_or(at.to_int(), 32) != 9
+			bytes.get_or(at.to_int().to_uint64_wrapping(), 32) != 32
+			and bytes.get_or(at.to_int().to_uint64_wrapping(), 32) != 9
 		) {
 			at += 1
 		}
-		while bytes.get_or(at.to_int(), 0) == 32 or bytes.get_or(at.to_int(), 0) == 9 {
+		while (
+			bytes.get_or(at.to_int().to_uint64_wrapping(), 0) == 32
+			or bytes.get_or(at.to_int().to_uint64_wrapping(), 0) == 9
+		) {
 			at += 1
 		}
 	}
@@ -1357,10 +1375,14 @@ fn var Checker.check_shadow(
 
 	// The library's own sources are not kept, and are not held to this.
 	file := stmt_span.file.to_int()
-	if file >= self.sources.length() or self.sources[file].is_empty() { return }
+	if file >= self.sources.length().to_int_wrapping() or self.sources[file].is_empty() {
+		return
+	}
 
 	prev := self.locals.get(name)
-	if prev == null or self.local_depths.length() <= prev.to_int() { return }
+	if prev == null or self.local_depths.length().to_int_wrapping() <= prev.to_int() {
+		return
+	}
 
 	// A block's names stay in `locals` after it closes: only a parameter or a name in
 	// an open block counts.
@@ -1381,7 +1403,7 @@ fn var Checker.declare_loop_var(name &String, ty UInt32, stmt_span Span) UInt32 
 	self.check_shadow(name, depth, stmt_span, false)
 
 	id := self.declare_local(name, ty, false)
-	self.local_depths[id.to_int()] = depth
+	self.local_depths[id.to_int().to_uint64_wrapping()] = depth
 	return id
 }
 
@@ -1391,7 +1413,7 @@ fn var Checker.track_binding(lid UInt32, stmt_span Span) Void {
 
 	span := self.name_span(stmt_span, name, self.local_mut[lid.to_int()])
 	key := f"{span.file}:{span.start}"
-	self.local_sites[lid.to_int()] = key.clone()
+	self.local_sites[lid.to_int().to_uint64_wrapping()] = key.clone()
 	if self.site_reads.contains(key) { return }
 
 	self.site_reads[key] = 0
@@ -1419,7 +1441,9 @@ fn var Checker.local_read(name &String) UInt32? {
 }
 
 fn Checker.line_of_offset(file Int, offset UInt32) Int {
-	if file < 0 or file >= self.hir.source_line_starts.length() { return 1 }
+	if file < 0 or file >= self.hir.source_line_starts.length().to_int_wrapping() {
+		return 1
+	}
 
 	starts := self.hir.source_line_starts[file]
 	var line = 1
@@ -1434,7 +1458,10 @@ fn Checker.line_of_offset(file Int, offset UInt32) Int {
 }
 
 fn Checker.plain_string_mention_line(file Int, after_start UInt32, name &String) Int? {
-	if (file < 0 or file >= self.mod_asts.length() or file >= self.sources.length()) {
+	if (
+		file < 0 or file >= self.mod_asts.length().to_int_wrapping()
+		or file >= self.sources.length().to_int_wrapping()
+	) {
 		return null
 	}
 
@@ -1445,14 +1472,19 @@ fn Checker.plain_string_mention_line(file Int, after_start UInt32, name &String)
 	ast := self.mod_asts[file]
 	needle := f"\{{name}\}"
 
-	for ni in 1..ast.tags.length() {
+	for ni in 1..ast.tags.length().to_int_wrapping() {
 		if ast.tags[ni] != NK_STR_LIT { continue }
 
 		sp := ast.spans[ni]
 		if sp.start <= after_start { continue }
 
 		off := sp.start.to_int()
-		if off < 0 or off >= bytes.length() or bytes.get(off) != 34 { continue }
+		if (
+			off < 0 or off >= bytes.length().to_int_wrapping()
+			or bytes.get(off.to_uint64_wrapping()) != 34
+		) {
+			continue
+		}
 		if ast.strings.get(ast.a[ni]).contains(needle) {
 			return self.line_of_offset(file, sp.start)
 		}
@@ -1464,10 +1496,10 @@ fn Checker.plain_string_mention_line(file Int, after_start UInt32, name &String)
 fn var Checker.report_unread_bindings(is_stdlib &List[Bool]) Void {
 	if not self.hir.diags.is_empty() { return }
 
-	for k in 0..self.binding_sites.length() {
+	for k in 0..self.binding_sites.length().to_int_wrapping() {
 		span := self.binding_sites[k].clone()
 		file := span.file.to_int()
-		if file < is_stdlib.length() and is_stdlib[file] { continue }
+		if file < is_stdlib.length().to_int_wrapping() and is_stdlib[file] { continue }
 
 		state := self.site_reads.get(f"{span.file}:{span.start}") or 2
 		if state == 2 { continue }
@@ -1491,18 +1523,18 @@ fn var Checker.emit_return_with_closes(
 	expr, skip_lid UInt32, has_skip Bool, span Span
 ) UInt32 {
 	var closes = List[UInt32]()
-	var wi = self.writebacks.length() - 1
+	var wi = self.writebacks.length().to_int_wrapping() - 1
 
 	while wi >= 0 {
 		closes.append(self.writebacks[wi])
 		wi -= 1
 	}
 
-	var si = self.scope_locals.length() - 1
+	var si = self.scope_locals.length().to_int_wrapping() - 1
 
 	while si >= 0 {
 		frame := self.scope_locals[si].clone()
-		var fi = frame.length() - 1
+		var fi = frame.length().to_int_wrapping() - 1
 
 		while fi >= 0 {
 			lid := frame[fi]
@@ -1518,7 +1550,7 @@ fn var Checker.emit_return_with_closes(
 		si -= 1
 	}
 
-	var mi = self.move_params.length() - 1
+	var mi = self.move_params.length().to_int_wrapping() - 1
 
 	while mi >= 0 {
 		lid := self.move_params[mi]
@@ -1566,7 +1598,7 @@ fn var Checker.emit_return_with_closes(
 // entries opened inside that body first.
 fn var Checker.exit_with_writebacks(exit_h UInt32, span Span) UInt32 {
 	var stmts = List[UInt32]()
-	var wi = self.writebacks.length() - 1
+	var wi = self.writebacks.length().to_int_wrapping() - 1
 
 	while wi >= 0 {
 		if self.writeback_loops[wi] == self.loop_depth {
@@ -1620,7 +1652,7 @@ fn Checker.type_home_file(ty UInt32) String {
 
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
-		if sid >= 0 and sid < self.struct_mod_ids.length() {
+		if sid >= 0 and sid < self.struct_mod_ids.length().to_int_wrapping() {
 			home = self.struct_mod_ids[sid]
 		}
 	} else if is_enum_ty(ty) {
@@ -1630,7 +1662,9 @@ fn Checker.type_home_file(ty UInt32) String {
 		}
 	}
 
-	if home < 0 or home >= self.hir.source_files.length() { return "" }
+	if home < 0 or home >= self.hir.source_files.length().to_int_wrapping() {
+		return ""
+	}
 
 	return short_mod_file(self.hir.source_files[home])
 }
@@ -1644,13 +1678,13 @@ fn var Checker.opaque_denied(span &Span, ty UInt32, what &String) Bool {
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
 
-		if sid >= 0 and sid < self.hir.structs.length() {
+		if sid >= 0 and sid < self.hir.structs.length().to_int_wrapping() {
 			base := self.hir.structs[sid].generic_base
 			bi := if base != null { (base or 0).to_int() } else { sid }
 
 			if (
-				bi >= 0 and bi < self.hir.structs.length()
-				and bi < self.struct_mod_ids.length()
+				bi >= 0 and bi < self.hir.structs.length().to_int_wrapping()
+				and bi < self.struct_mod_ids.length().to_int_wrapping()
 			) {
 				opaque = self.hir.structs[bi].is_opaque
 				home = self.struct_mod_ids[bi]
@@ -1659,11 +1693,14 @@ fn var Checker.opaque_denied(span &Span, ty UInt32, what &String) Bool {
 	} else if is_enum_ty(ty) {
 		eid := enum_idx(ty)
 
-		if eid >= 0 and eid < self.hir.enums.length() {
+		if eid >= 0 and eid < self.hir.enums.length().to_int_wrapping() {
 			base := self.hir.enums[eid].generic_base
 			bi := base or (eid.to_uint32() or 0)
 
-			if bi.to_int() >= 0 and bi.to_int() < self.hir.enums.length() {
+			if (
+				bi.to_int() >= 0
+				and bi.to_int() < self.hir.enums.length().to_int_wrapping()
+			) {
 				opaque = self.hir.enums[bi.to_int()].is_opaque
 				home = self.enum_mod_ids.get(bi) or -1
 			}
@@ -1672,7 +1709,7 @@ fn var Checker.opaque_denied(span &Span, ty UInt32, what &String) Bool {
 
 	if not opaque or home < 0 or home == self.scope_mod { return false }
 
-	file := if home < self.hir.source_files.length() {
+	file := if home < self.hir.source_files.length().to_int_wrapping() {
 		short_mod_file(self.hir.source_files[home])
 	} else {
 		"its module"
@@ -1690,7 +1727,7 @@ fn var Checker.opaque_denied(span &Span, ty UInt32, what &String) Bool {
 // (`close_moves_self`); structs containing nested resources get a synthesized
 // `__struct_close_{sid}` helper.
 fn var Checker.ensure_struct_close_fn(sid Int, span Span) Void {
-	if sid < 0 or sid >= self.hir.structs.length() { return }
+	if sid < 0 or sid >= self.hir.structs.length().to_int_wrapping() { return }
 	if self.hir.structs[sid].is_iface { return }
 
 	cname := f"__struct_close_{sid}"
@@ -1788,10 +1825,13 @@ fn mark_fn_param_if_local(
 	if tag == HK_LOCAL_GET {
 		lid := hir.lhs(node).to_int()
 
-		if lid >= 0 and lid < param_types.length() and is_fn_ty(param_types[lid]) {
+		if (
+			lid >= 0 and lid < param_types.length().to_int_wrapping()
+			and is_fn_ty(param_types[lid])
+		) {
 			if taken[lid] { return false }
 
-			taken[lid] = true
+			taken[lid.to_uint64_wrapping()] = true
 			return true
 		}
 
@@ -1947,7 +1987,7 @@ fn scan_taken_fn_params(
 			ex := b.to_int()
 			argc := hir.extra[ex].to_int()
 			is_wait := (
-				cid < hir.funcs.length()
+				cid < hir.funcs.length().to_int_wrapping()
 				and (
 					hir.funcs[cid].name.ends_with("__wait")
 					or hir.funcs[cid].name.ends_with(".wait")
@@ -1983,7 +2023,8 @@ fn scan_taken_fn_params(
 				}
 
 				if (
-					cid < all_taken.length() and k < all_taken[cid].length()
+					cid < all_taken.length().to_int_wrapping()
+					and k < all_taken[cid].length().to_int_wrapping()
 					and all_taken[cid][k]
 				) {
 					if mark_fn_param_if_local(
@@ -2006,7 +2047,7 @@ fn scan_taken_fn_params(
 export fn taken_fn_params(hir &HirModule) List[List[Bool]] {
 	var all = List[List[Bool]]()
 
-	for i in 0..hir.funcs.length() {
+	for i in 0..hir.funcs.length().to_int_wrapping() {
 		f := hir.funcs[i]
 		pcount := f.param_types.length()
 		var row = (0..pcount).map(
@@ -2026,7 +2067,7 @@ export fn taken_fn_params(hir &HirModule) List[List[Bool]] {
 	while changed {
 		changed = false
 
-		for i in 0..hir.funcs.length() {
+		for i in 0..hir.funcs.length().to_int_wrapping() {
 			if hir.funcs[i].is_extern or hir.funcs[i].body == HIR_NONE { continue }
 			if not hir.funcs[i].param_types.any(pt => is_fn_ty(pt)) { continue }
 
@@ -2035,7 +2076,7 @@ export fn taken_fn_params(hir &HirModule) List[List[Bool]] {
 			if scan_taken_fn_params(
 				hir, hir.funcs[i].body, hir.funcs[i].param_types, all, row
 			) {
-				all[i] = row
+				all[i.to_uint64_wrapping()] = row
 				changed = true
 			}
 		}

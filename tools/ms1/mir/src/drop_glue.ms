@@ -60,7 +60,7 @@ import (
 )
 
 fn find_func_id(module &MirModule, name &String) Int {
-	for i in 0..module.funcs.length() {
+	for i in 0..module.funcs.length().to_int_wrapping() {
 		if module.funcs[i].name == name and not module.funcs[i].is_extern { return i }
 	}
 	return -1
@@ -159,7 +159,10 @@ fn make_iface_box_drop(module &MirModule, cty UInt32) MirFunc {
 fn type_fully_moved_by_close(module &MirModule, ty UInt32) Bool {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		return si < module.structs.length() and module.structs[si].close_moves_self
+		return (
+			si < module.structs.length().to_int_wrapping()
+			and module.structs[si].close_moves_self
+		)
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -178,13 +181,13 @@ fn type_has_move_close(module &MirModule, ty UInt32, depth Int) Bool {
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= module.structs.length() { return false }
+		if si >= module.structs.length().to_int_wrapping() { return false }
 
 		st := module.structs[si]
 		if st.close_moves_self { return true }
 		if st.is_iface { return false }
 
-		for fi in 0..st.field_types.length() {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
 			if struct_field_unowned(st, fi) { continue }
 			if type_has_move_close(module, st.field_types[fi], depth + 1) {
 				return true
@@ -196,7 +199,7 @@ fn type_has_move_close(module &MirModule, ty UInt32, depth Int) Bool {
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= module.enums.length() { return false }
+		if ei >= module.enums.length().to_int_wrapping() { return false }
 
 		for ft in module.enums[ei].flat_field_types {
 			if type_has_move_close(module, ft, depth + 1) { return true }
@@ -207,7 +210,7 @@ fn type_has_move_close(module &MirModule, ty UInt32, depth Int) Bool {
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
 		return (
-			li < module.list_elems.length()
+			li < module.list_elems.length().to_int_wrapping()
 			and type_has_move_close(module, module.list_elems[li], depth + 1)
 		)
 	}
@@ -215,7 +218,7 @@ fn type_has_move_close(module &MirModule, ty UInt32, depth Int) Bool {
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
 		return (
-			mi < module.map_vals.length()
+			mi < module.map_vals.length().to_int_wrapping()
 			and type_has_move_close(module, module.map_vals[mi], depth + 1)
 		)
 	}
@@ -249,7 +252,7 @@ fn emit_drop_unclosed(
 		has_closed := not st.close_fn.is_empty() or st.field_closed.any(c => c)
 
 		if has_closed {
-			for fi in 0..st.field_types.length() {
+			for fi in 0..st.field_types.length().to_int_wrapping() {
 				if struct_field_unowned(st, fi) { continue }
 
 				ft := st.field_types[fi]
@@ -259,7 +262,10 @@ fn emit_drop_unclosed(
 					bb, MOP_FIELD_GET, ft, val, fi.to_uint32() or 0, sp.clone()
 				)
 
-				if fi < st.field_closed.length() and st.field_closed[fi] {
+				if (
+					fi < st.field_closed.length().to_int_wrapping()
+					and st.field_closed[fi]
+				) {
 					bb = emit_drop_unclosed(module, f, bb, ft, fv, sp.clone())
 					continue
 				}
@@ -297,7 +303,7 @@ fn emit_drop_unclosed(
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
 
-		if li < module.list_elems.length() {
+		if li < module.list_elems.length().to_int_wrapping() {
 			ety := module.list_elems[li]
 
 			if type_has_move_close(module, ety, 0) {
@@ -362,13 +368,13 @@ fn emit_drop_unclosed(
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_RESULT_BASE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
 
-		if mi < module.map_vals.length() {
+		if mi < module.map_vals.length().to_int_wrapping() {
 			vt := module.map_vals[mi]
 
 			if type_has_move_close(module, vt, 0) {
 				var vlty UInt32 = MIR_TY_VOID
 
-				for li in 0..module.list_elems.length() {
+				for li in 0..module.list_elems.length().to_int_wrapping() {
 					if module.list_elems[li] == vt {
 						vlty = MIR_TY_LIST_BASE + (li.to_uint32() or 0)
 						break
@@ -440,13 +446,13 @@ fn type_has_close_hook(module &MirModule, ty UInt32, depth Int) Bool {
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= module.structs.length() { return false }
+		if si >= module.structs.length().to_int_wrapping() { return false }
 
 		st := module.structs[si]
 		if not st.close_fn.is_empty() { return true }
 		if st.is_iface { return false }
 
-		for fi in 0..st.field_types.length() {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
 			if struct_field_unowned(st, fi) { continue }
 			if type_has_close_hook(module, st.field_types[fi], depth + 1) {
 				return true
@@ -458,7 +464,7 @@ fn type_has_close_hook(module &MirModule, ty UInt32, depth Int) Bool {
 
 	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
-		if ri >= module.result_oks.length() { return false }
+		if ri >= module.result_oks.length().to_int_wrapping() { return false }
 
 		return (
 			type_has_close_hook(module, module.result_oks[ri], depth + 1)
@@ -603,7 +609,7 @@ fn emit_close_and_drop_val(
 		}
 
 		if not st.is_iface and type_has_close_hook(module, ty, 0) {
-			for fi in 0..st.field_types.length() {
+			for fi in 0..st.field_types.length().to_int_wrapping() {
 				if struct_field_unowned(st, fi) { continue }
 
 				ft := st.field_types[fi]
@@ -659,7 +665,7 @@ fn make_closure_env_clone(env_ty UInt32) MirFunc {
 export fn synthesize_drop_glue(var module &MirModule) Void {
 	var extra = List[MirFunc]()
 
-	for si in 0..module.structs.length() {
+	for si in 0..module.structs.length().to_int_wrapping() {
 		if not module.structs[si].is_iface { continue }
 
 		extra.append(make_iface_slot_drop(si))
@@ -673,7 +679,7 @@ export fn synthesize_drop_glue(var module &MirModule) Void {
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if op == MOP_IFACE_BOX {

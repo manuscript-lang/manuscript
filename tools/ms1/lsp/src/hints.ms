@@ -24,19 +24,25 @@ type Hint {
 fn binds_inferred(source &String, end Int) Bool {
 	bytes := source.view_bytes()
 	var at = end
-	while at < bytes.length() and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+	while (
+		at < bytes.length().to_int_wrapping()
+		and (
+			bytes.get(at.to_uint64_wrapping()) == 32
+			or bytes.get(at.to_uint64_wrapping()) == 9
+		)
+	) {
 		at += 1
 	}
-	if at >= bytes.length() { return false }
+	if at >= bytes.length().to_int_wrapping() { return false }
 
-	next := if at + 1 < bytes.length() {
-		bytes.get(at + 1)
+	next := if at + 1 < bytes.length().to_int_wrapping() {
+		bytes.get((at + 1).to_uint64_wrapping())
 	} else {
 		0
 	}
-	if bytes.get(at) == 58 { return next == 61 }
+	if bytes.get(at.to_uint64_wrapping()) == 58 { return next == 61 }
 
-	return bytes.get(at) == 61 and next != 61
+	return bytes.get(at.to_uint64_wrapping()) == 61 and next != 61
 }
 
 fn after(line, character Int, than &Position) Bool {
@@ -121,7 +127,10 @@ export fn type_definition(
 		return encode(
 			[Location(
 				uri.clone(),
-				range_between(source, line_starts(source), at, at + name.length())
+				range_between(
+					source, line_starts(source), at,
+					at + name.length().to_int_wrapping()
+				),
 			)]
 		)
 	}

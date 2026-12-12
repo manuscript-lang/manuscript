@@ -20,8 +20,8 @@ fn line_opens_suite(line &String) Bool {
 	var last = 0
 	var i = 0
 
-	while i < bytes.length() {
-		b := bytes.get(i)
+	while i < bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 
 		if in_text {
 			if b == 92 {
@@ -32,7 +32,10 @@ fn line_opens_suite(line &String) Bool {
 		} else if b == 34 {
 			in_text = true
 			last = 34
-		} else if b == 47 and i + 1 < bytes.length() and bytes.get(i + 1) == 47 {
+		} else if (
+			b == 47 and i + 1 < bytes.length().to_int_wrapping()
+			and bytes.get((i + 1).to_uint64_wrapping()) == 47
+		) {
 			break
 		} else if b != 32 and b != 9 and b != 13 {
 			last = b.to_int()
@@ -48,8 +51,8 @@ fn indent_columns(line &String) Int {
 	bytes := line.view_bytes()
 	var columns = 0
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping())
 
 		if b == 32 {
 			columns += 1
@@ -70,14 +73,14 @@ fn fold_by_indentation(source &String) List[Fold] {
 	lines := source.split("\n")
 	var folds = List[Fold]()
 
-	for start in 0..lines.length() {
+	for start in 0..lines.length().to_int_wrapping() {
 		if not line_opens_suite(lines[start]) { continue }
 
 		level := indent_columns(lines[start])
 		var end = start
 		var next = start + 1
 
-		while next < lines.length() {
+		while next < lines.length().to_int_wrapping() {
 			if not is_blank(lines[next]) {
 				if indent_columns(lines[next]) <= level { break }
 

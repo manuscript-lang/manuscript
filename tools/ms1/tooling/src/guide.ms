@@ -219,7 +219,7 @@ fn var Guide.load(sources &List[StdSource]) Void {
 // ---- symbols ----
 
 fn find_symbol(guide &Guide, file Int, name &String, types_only Bool) Int? {
-	for i in 0..guide.symbols.length() {
+	for i in 0..guide.symbols.length().to_int_wrapping() {
 		s := guide.symbols[i]
 		if s.file != file or s.name != name { continue }
 		if not types_only or s.file < 0 or is_type_decl(guide.files[s.file].ast, s.decl) {
@@ -231,7 +231,7 @@ fn find_symbol(guide &Guide, file Int, name &String, types_only Bool) Int? {
 }
 
 fn find_file(guide &Guide, path &String) Int? {
-	for i in 0..guide.files.length() {
+	for i in 0..guide.files.length().to_int_wrapping() {
 		if guide.files[i].path == path { return i }
 	}
 	return null
@@ -257,7 +257,7 @@ fn resolve_receiver(guide &Guide, file Int, name &String) Int? {
 	if primitive != null { return primitive }
 	if not prelude_types().contains(name) { return null }
 
-	for f in 0..guide.files.length() {
+	for f in 0..guide.files.length().to_int_wrapping() {
 		found := find_symbol(guide, f, name, true)
 		if found != null and is_exported(guide.files[f].ast, guide.symbols[found].decl) {
 			return found
@@ -272,7 +272,7 @@ fn var Guide.collect_symbols() Void {
 		self.symbols.append(Symbol(-1, AST_NONE, name))
 	}
 
-	for f in 0..self.files.length() {
+	for f in 0..self.files.length().to_int_wrapping() {
 		ast := self.files[f].ast
 
 		for decl in ast.decls {
@@ -286,7 +286,7 @@ fn var Guide.collect_symbols() Void {
 // Files the methods: a bodiless inherent method is part of its type's declaration, any
 // other is an implementation of the type it names.
 fn var Guide.collect_methods() Void {
-	for f in 0..self.files.length() {
+	for f in 0..self.files.length().to_int_wrapping() {
 		file := self.files[f]
 
 		for decl in file.ast.decls {
@@ -585,7 +585,7 @@ fn receiver_type(file &GuideFile, decl UInt32) String {
 	infos := ast.type_param_info(decl)
 	if count == 0 { return name }
 
-	names := infos.map(i => i.name.clone()).take(count)
+	names := infos.map(i => i.name.clone()).take(count.to_uint64_wrapping())
 	if name == "Nullable" and count == 1 { return f"{names[0]}?" }
 
 	return f"{name}[{names.join(", ")}]"
@@ -600,7 +600,7 @@ fn receiver_is_declaration(guide &Guide, s &Symbol, file &GuideFile, decl UInt32
 		guide.files[s.file].ast.type_param_info(s.decl).map(i => i.name.clone())
 	}
 	count := file.ast.receiver_type_param_count(decl)
-	if count != declared.length() { return false }
+	if count != declared.length().to_int_wrapping() { return false }
 
 	args := file.ast.type_param_info(decl)
 	for i in 0..count {
@@ -791,7 +791,7 @@ fn var Guide.document_symbol(index Int) Void {
 	members.extend(implementation_members(self, s))
 
 	if s.file < 0 {
-		for i in 0..self.symbols.length() {
+		for i in 0..self.symbols.length().to_int_wrapping() {
 			iface := self.symbols[i]
 			if not operations_of(self, iface, s.name) { continue }
 
@@ -835,10 +835,10 @@ export fn guide_build(sources &List[StdSource]) List[ApiModule] {
 
 	var modules = List[ApiModule]()
 
-	for f in 0..guide.files.length() {
+	for f in 0..guide.files.length().to_int_wrapping() {
 		var module = ApiModule(guide.files[f].path.clone())
 
-		for i in 0..guide.symbols.length() {
+		for i in 0..guide.symbols.length().to_int_wrapping() {
 			s := guide.symbols[i]
 			if s.file != f or not is_exported(guide.files[f].ast, s.decl) { continue }
 
@@ -863,7 +863,7 @@ export fn guide_build(sources &List[StdSource]) List[ApiModule] {
 	}
 
 	for name in prelude_types() {
-		for f in 0..guide.files.length() {
+		for f in 0..guide.files.length().to_int_wrapping() {
 			i := find_symbol(guide, f, name, true)
 			if i == null or not is_exported(guide.files[f].ast, guide.symbols[i].decl) {
 				continue

@@ -155,10 +155,15 @@ fn var Completer.add_function(
 fn blank_before(source &String, start Int) Bool {
 	var at = start
 
-	while at > 0 and source.slice(at - 1, at) != "\n" {
+	while (
+		at > 0
+		and source.slice(
+			(at - 1).to_uint64_wrapping(), at.to_uint64_wrapping()
+		) != "\n"
+	) {
 		at -= 1
 
-		c := source.slice(at, at + 1)
+		c := source.slice(at.to_uint64_wrapping(), (at + 1).to_uint64_wrapping())
 		if c != " " and c != "\t" and c != "\r" { return false }
 	}
 
@@ -182,7 +187,12 @@ fn keyword_template(word &String) String? {
 
 fn var Completer.add_keywords(source &String, start Int, bound &List[String]) Void {
 	if blank_before(source, start) {
-		top := start == 0 or source.slice(start - 1, start) == "\n"
+		top := (
+			start == 0
+			or source.slice(
+				(start - 1).to_uint64_wrapping(), start.to_uint64_wrapping()
+			) == "\n"
+		)
 		words := if top { TOP_WORDS.clone() } else { STATEMENT_WORDS.clone() }
 
 		for word in words {
@@ -260,7 +270,7 @@ fn var Completer.add_type(ast &Ast, decl UInt32, docs &String) Void {
 	if self.type_context and self.snippets and not params.is_empty() {
 		insert += "["
 
-		for i in 0..params.length() {
+		for i in 0..params.length().to_int_wrapping() {
 			if i > 0 { insert += ", " }
 			insert += "${" + f"{i + 1}:" + params[i] + "}"
 		}
@@ -343,27 +353,43 @@ fn var Completer.add_scope(
 fn in_type_position(source &String, start Int) Bool {
 	var at = start
 	while (
-		at > 0 and (source.slice(at - 1, at) == " " or source.slice(at - 1, at) == "\t")
+		at > 0
+		and (
+			source.slice(
+				(at - 1).to_uint64_wrapping(), at.to_uint64_wrapping()
+			) == " "
+			or source.slice(
+				(at - 1).to_uint64_wrapping(), at.to_uint64_wrapping()
+			) == "\t"
+		)
 	) {
 		at -= 1
 	}
 	if at == 0 { return false }
 
 	var from = at
-	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
+	while (
+		from > 0
+		and source.slice(
+			(from - 1).to_uint64_wrapping(), from.to_uint64_wrapping()
+		) != "\n"
+	) {
+		from -= 1
+	}
 
-	line := source.slice(from, at)
+	line := source.slice(from.to_uint64_wrapping(), at.to_uint64_wrapping())
 	tokens := lex(0, line).tokens
 	var words = List[String]()
 	var last = 0
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		kind := tokens.kinds[i]
 		if kind == TK_NEWLINE or kind == TK_EOF { continue }
 
 		words.append(
 			line.slice(
-				tokens.starts[i].to_int(), tokens.ends[i].to_int()
+				tokens.starts[i].to_int().to_uint64_wrapping(),
+				tokens.ends[i].to_int().to_uint64_wrapping()
 			).clone()
 		)
 		last = i
@@ -413,7 +439,7 @@ fn var Completer.add_members(
 	if is_struct_ty(ty) {
 		item := done.hir.structs[struct_idx(ty)]
 
-		for i in 0..item.field_names.length() {
+		for i in 0..item.field_names.length().to_int_wrapping() {
 			name := item.field_names[i].clone()
 			self.add(
 				name, KIND_FIELD, type_show(done.hir, item.field_types[i]), 0, name, ""
@@ -451,7 +477,7 @@ fn var Completer.add_derived(shown &String) Void {
 
 // The marked member name of `ast`: the value written before it.
 fn marked_target(ast &Ast) UInt32 {
-	for id in 1..ast.tags.length() {
+	for id in 1..ast.tags.length().to_int_wrapping() {
 		node := id.to_uint32() or 0
 		if ast.tag(node) != NK_MEMBER { continue }
 		if ast.strings.get(ast.rhs(node)) == MARKER { return ast.lhs(node) }
@@ -464,15 +490,22 @@ fn marked_target(ast &Ast) UInt32 {
 // comment, 2 for a string, else 0.
 fn literal_at(source &String, offset Int) Int {
 	var from = offset
-	while from > 0 and source.slice(from - 1, from) != "\n" { from -= 1 }
+	while (
+		from > 0
+		and source.slice(
+			(from - 1).to_uint64_wrapping(), from.to_uint64_wrapping()
+		) != "\n"
+	) {
+		from -= 1
+	}
 
-	line := source.slice(from, offset)
+	line := source.slice(from.to_uint64_wrapping(), offset.to_uint64_wrapping())
 	bytes := line.view_bytes()
 	var in_string = false
 	var i = 0
 
-	while i < bytes.length() {
-		b := bytes.get(i).to_int()
+	while i < bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 
 		if in_string and b == 92 {
 			i += 2
@@ -481,8 +514,8 @@ fn literal_at(source &String, offset Int) Int {
 
 		if b == 34 { in_string = not in_string }
 		if (
-			not in_string and b == 47 and i + 1 < bytes.length()
-			and bytes.get(i + 1) == 47
+			not in_string and b == 47 and i + 1 < bytes.length().to_int_wrapping()
+			and bytes.get((i + 1).to_uint64_wrapping()) == 47
 		) {
 			return 1
 		}
@@ -503,21 +536,34 @@ export fn completion(
 
 	bytes := source.view_bytes()
 	var start = offset
-	while start > 0 and is_word(bytes.get(start - 1)) { start -= 1 }
+	while start > 0 and is_word(bytes.get((start - 1).to_uint64_wrapping())) {
+		start -= 1
+	}
 
 	var end = offset
-	while end < bytes.length() and is_word(bytes.get(end)) { end += 1 }
+	while (
+		end < bytes.length().to_int_wrapping()
+		and is_word(bytes.get(end.to_uint64_wrapping()))
+	) {
+		end += 1
+	}
 
-	member := start > 0 and bytes.get(start - 1) == 46
-	call_written := end < bytes.length() and bytes.get(end) == 40
+	member := start > 0 and bytes.get((start - 1).to_uint64_wrapping()) == 46
+	call_written := (
+		end < bytes.length().to_int_wrapping()
+		and bytes.get(end.to_uint64_wrapping()) == 40
+	)
 	var c = Completer(
 		snippets: snippets and not call_written,
-		prefix: source.slice(start, offset).clone(),
-		type_context: not member and in_type_position(source, start)
+		prefix: source.slice(
+			start.to_uint64_wrapping(), offset.to_uint64_wrapping()
+		).clone(),
+		type_context: not member and in_type_position(source, start),
 	)
 	suffix := if not c.type_context and not call_written { "()" } else { "" }
 	marked := (
-		source.slice(0, start) + MARKER + suffix + source.slice(end, source.length())
+		source.slice(0, start.to_uint64_wrapping()) + MARKER + suffix
+		+ source.slice(end.to_uint64_wrapping(), source.length())
 	)
 	var changed = overlay.clone()
 	changed[path.clone()] = marked.clone()

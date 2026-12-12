@@ -97,7 +97,7 @@ export fn lint_resources(
 	ast := scan.ast
 	statements := children(ast, id)
 
-	for i in 0..statements.length() {
+	for i in 0..statements.length().to_int_wrapping() {
 		stmt := statements[i]
 		name := binding(scan, stmt)
 		if name == "" or name == "_" { continue }
@@ -110,7 +110,7 @@ export fn lint_resources(
 		if method == null { continue }
 
 		var satisfied = false
-		for j in (i + 1)..statements.length() {
+		for j in (i + 1)..statements.length().to_int_wrapping() {
 			if uses(scan, statements[j], name) { satisfied = true }
 		}
 		if satisfied { continue }

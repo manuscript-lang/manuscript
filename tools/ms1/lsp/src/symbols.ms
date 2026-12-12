@@ -49,19 +49,29 @@ fn Outline.name_at(from Int, name &String) Int? {
 
 	var i = from
 
-	while i + want.length() <= bytes.length() and bytes.get(i) != 10 {
+	while (
+		i + want.length().to_int_wrapping() <= bytes.length().to_int_wrapping()
+		and bytes.get(i.to_uint64_wrapping()) != 10
+	) {
 		var same = true
 
-		for k in 0..want.length() {
-			if bytes.get(i + k) != want.get(k) {
+		for k in 0..want.length().to_int_wrapping() {
+			if (
+				bytes.get((i + k).to_uint64_wrapping()) != want.get(
+					k.to_uint64_wrapping()
+				)
+			) {
 				same = false
 				break
 			}
 		}
 
-		before_ok := i == 0 or not is_word(bytes.get(i - 1))
-		after := i + want.length()
-		after_ok := after >= bytes.length() or not is_word(bytes.get(after))
+		before_ok := i == 0 or not is_word(bytes.get((i - 1).to_uint64_wrapping()))
+		after := i + want.length().to_int_wrapping()
+		after_ok := (
+			after >= bytes.length().to_int_wrapping()
+			or not is_word(bytes.get(after.to_uint64_wrapping()))
+		)
 		if same and before_ok and after_ok { return i }
 
 		i += 1
@@ -79,13 +89,13 @@ fn Outline.selection(offset Int, name &String) Range {
 	at := self.name_at(offset, name)
 	if at == null { return self.range(offset, offset) }
 
-	return self.range(at, at + name.view_bytes().length())
+	return self.range(at, at + name.view_bytes().length().to_int_wrapping())
 }
 
 // The end of the block that precedes `next`, without trailing blank space.
 fn Outline.block_end(next Int) Int {
 	bytes := self.source.view_bytes()
-	var at = if next > bytes.length() { bytes.length() } else { next }
+	var at = if next > bytes.length().to_int_wrapping() { bytes.length() } else { next.to_uint64_wrapping() }
 	if at < bytes.length() {
 		while at > 0 and bytes.get(at - 1) != 10 { at -= 1 }
 	}
@@ -97,14 +107,19 @@ fn Outline.block_end(next Int) Int {
 		at -= 1
 	}
 
-	return at
+	return at.to_int_wrapping()
 }
 
 fn Outline.line_end(offset Int) Int {
 	bytes := self.source.view_bytes()
 	var at = offset
-	while at < bytes.length() and bytes.get(at) != 10 { at += 1 }
-	if at > offset and bytes.get(at - 1) == 13 { at -= 1 }
+	while (
+		at < bytes.length().to_int_wrapping()
+		and bytes.get(at.to_uint64_wrapping()) != 10
+	) {
+		at += 1
+	}
+	if at > offset and bytes.get((at - 1).to_uint64_wrapping()) == 13 { at -= 1 }
 	return at
 }
 
@@ -115,19 +130,24 @@ fn Outline.fn_detail(offset Int, name &String) String {
 	if at == null { return "" }
 
 	bytes := self.source.view_bytes()
-	var i = at + name.view_bytes().length()
+	var i = at + name.view_bytes().length().to_int_wrapping()
 	var depth = 0
 	var start = i
 
-	while i < bytes.length() and bytes.get(i) != 10 {
-		b := bytes.get(i)
+	while (
+		i < bytes.length().to_int_wrapping() and bytes.get(i.to_uint64_wrapping()) != 10
+	) {
+		b := bytes.get(i.to_uint64_wrapping())
 		if b == 40 or b == 91 { depth += 1 }
 		if b == 41 or b == 93 { depth -= 1 }
 		if (
 			depth == 0
 			and (
 				b == 123
-				or (b == 61 and i + 1 < bytes.length() and bytes.get(i + 1) == 62)
+				or (
+					b == 61 and i + 1 < bytes.length().to_int_wrapping()
+					and bytes.get((i + 1).to_uint64_wrapping()) == 62
+				)
 			)
 		) {
 			break
@@ -138,7 +158,9 @@ fn Outline.fn_detail(offset Int, name &String) String {
 
 	if start >= i { return "" }
 
-	return self.source.slice(start, i).trim().clone()
+	return self.source.slice(
+		start.to_uint64_wrapping(), i.to_uint64_wrapping()
+	).trim().clone()
 }
 
 // The type of a constant written as a literal; others have none until the checker names
@@ -179,7 +201,7 @@ fn receiver_of(ast &Ast, decl UInt32) String {
 	ex := ast.rhs(decl).to_int()
 	pc := ast.extra[ex + 2].to_int()
 	at := ex + 3 + pc * 2 + 1
-	if at >= ast.extra.length() { return "" }
+	if at >= ast.extra.length().to_int_wrapping() { return "" }
 
 	id := ast.extra[at]
 	return if id == 0 { "" } else { ast.strings.get(id).clone() }
@@ -226,9 +248,9 @@ fn declaration(o &Outline, ast &Ast, decl UInt32, end Int) DocumentSymbol {
 
 			fields.append(child(
 				field, KIND_FIELD, o.range(at, o.line_end(at)),
-				o.range(at, at + field.view_bytes().length())
+				o.range(at, at + field.view_bytes().length().to_int_wrapping())
 			))
-			from = at + field.view_bytes().length()
+			from = at + field.view_bytes().length().to_int_wrapping()
 		}
 
 		return symbol(name, "", KIND_CLASS, whole, o.selection(start, name), fields)
@@ -247,9 +269,9 @@ fn declaration(o &Outline, ast &Ast, decl UInt32, end Int) DocumentSymbol {
 			at := o.find_after(from + 1, case_name)
 			if at == null { continue }
 
-			span := o.range(at, at + case_name.view_bytes().length())
+			span := o.range(at, at + case_name.view_bytes().length().to_int_wrapping())
 			cases.append(child(case_name, KIND_ENUM_MEMBER, span, span))
-			from = at + case_name.view_bytes().length()
+			from = at + case_name.view_bytes().length().to_int_wrapping()
 		}
 
 		return symbol(name, "", KIND_ENUM, whole, o.selection(start, name), cases)
@@ -288,12 +310,17 @@ fn Outline.find_after(from Int, name &String) Int? {
 	bytes := self.source.view_bytes()
 	var line = from
 
-	while line < bytes.length() {
+	while line < bytes.length().to_int_wrapping() {
 		at := self.name_at(line, name)
 		if at != null { return at }
 
 		var i = line
-		while i < bytes.length() and bytes.get(i) != 10 { i += 1 }
+		while (
+			i < bytes.length().to_int_wrapping()
+			and bytes.get(i.to_uint64_wrapping()) != 10
+		) {
+			i += 1
+		}
 		line = i + 1
 	}
 
@@ -306,17 +333,17 @@ export fn document_symbols(source &String) String {
 	o := Outline(source: source.clone(), starts: line_starts(source))
 	var out = List[DocumentSymbol]()
 
-	for i in 0..ast.decls.length() {
+	for i in 0..ast.decls.length().to_int_wrapping() {
 		decl := ast.decls[i]
 		tag := ast.tag(decl)
 
 		if tag == NK_TEST_DECL {
 			name := ast.strings.get(ast.lhs(decl)).trim_chars("\"").clone()
 			start := ast.span(decl).start.to_int()
-			next := if i + 1 < ast.decls.length() {
+			next := if i + 1 < ast.decls.length().to_int_wrapping() {
 				ast.span(ast.decls[i + 1]).start.to_int()
 			} else {
-				source.view_bytes().length()
+				source.view_bytes().length().to_int_wrapping()
 			}
 			end := o.block_end(next)
 			stop := if end < start { start } else { end }
@@ -330,10 +357,10 @@ export fn document_symbols(source &String) String {
 		if tag == 2 { continue }
 
 		start := ast.span(decl).start.to_int()
-		next := if i + 1 < ast.decls.length() {
+		next := if i + 1 < ast.decls.length().to_int_wrapping() {
 			ast.span(ast.decls[i + 1]).start.to_int()
 		} else {
-			source.view_bytes().length()
+			source.view_bytes().length().to_int_wrapping()
 		}
 		end := o.block_end(next)
 		out.append(declaration(o, ast, decl, if end < start { start } else { end }))

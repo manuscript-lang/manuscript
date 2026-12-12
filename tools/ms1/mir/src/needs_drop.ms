@@ -11,8 +11,10 @@ import (
 
 // Whether field `fi` is stored by address or only looks at a value another owner drops.
 export fn struct_field_unowned(st &MirStruct, fi Int) Bool {
-	if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { return true }
-	return fi < st.field_looks.length() and st.field_looks[fi]
+	if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[fi] {
+		return true
+	}
+	return fi < st.field_looks.length().to_int_wrapping() and st.field_looks[fi]
 }
 
 // `ty` owns under the answers so far for records and enums.
@@ -23,12 +25,12 @@ fn owns_under(module &MirModule, structs, enums &List[Bool], ty UInt32) Bool {
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		return si < structs.length() and structs[si]
+		return si < structs.length().to_int_wrapping() and structs[si]
 	}
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		return ei < enums.length() and enums[ei]
+		return ei < enums.length().to_int_wrapping() and enums[ei]
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -53,7 +55,7 @@ fn struct_owns(module &MirModule, structs, enums &List[Bool], si Int) Bool {
 	if st.is_iface { return true }
 	if st.is_word { return not st.is_foreign }
 
-	for fi in 0..st.field_types.length() {
+	for fi in 0..st.field_types.length().to_int_wrapping() {
 		if struct_field_unowned(st, fi) { continue }
 		if owns_under(module, structs, enums, st.field_types[fi]) { return true }
 	}
@@ -74,24 +76,24 @@ fn enum_owns(module &MirModule, structs, enums &List[Bool], ei Int) Bool {
 // Fills `owns_structs` and `owns_enums`. Answers only turn from false to true, so the
 // loop stops after at most one round per type and usually after two.
 export fn mark_owners(var module &MirModule) Void {
-	var structs = (0..module.structs.length()).map(i => false)
-	var enums = (0..module.enums.length()).map(i => false)
+	var structs = (0..module.structs.length().to_int_wrapping()).map(i => false)
+	var enums = (0..module.enums.length().to_int_wrapping()).map(i => false)
 	var changed = true
 
 	while changed {
 		changed = false
 
-		for si in 0..structs.length() {
+		for si in 0..structs.length().to_int_wrapping() {
 			if structs[si] or not struct_owns(module, structs, enums, si) { continue }
 
-			structs[si] = true
+			structs[si.to_uint64_wrapping()] = true
 			changed = true
 		}
 
-		for ei in 0..enums.length() {
+		for ei in 0..enums.length().to_int_wrapping() {
 			if enums[ei] or not enum_owns(module, structs, enums, ei) { continue }
 
-			enums[ei] = true
+			enums[ei.to_uint64_wrapping()] = true
 			changed = true
 		}
 	}
@@ -126,13 +128,13 @@ export fn type_needs_drop(module &MirModule, ty UInt32) Bool {
 
 // Whether a record owns heap data.
 export fn struct_needs_drop(module &MirModule, si Int) Bool {
-	if si < 0 or si >= module.structs.length() { return false }
+	if si < 0 or si >= module.structs.length().to_int_wrapping() { return false }
 	return type_needs_drop(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0))
 }
 
 // Whether an enum owns heap data.
 export fn enum_needs_drop(module &MirModule, ei Int) Bool {
-	if ei < 0 or ei >= module.enums.length() { return false }
+	if ei < 0 or ei >= module.enums.length().to_int_wrapping() { return false }
 	return type_needs_drop(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
 }
 
@@ -140,10 +142,10 @@ fn push_type_children(module &MirModule, ty UInt32, var work &List[UInt32]) Void
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 
-		if si >= 0 and si < module.structs.length() {
+		if si >= 0 and si < module.structs.length().to_int_wrapping() {
 			st := module.structs[si]
 
-			for fi in 0..st.field_types.length() {
+			for fi in 0..st.field_types.length().to_int_wrapping() {
 				if struct_field_unowned(st, fi) { continue }
 
 				work.append(st.field_types[fi])
@@ -155,7 +157,7 @@ fn push_type_children(module &MirModule, ty UInt32, var work &List[UInt32]) Void
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= 0 and ei < module.enums.length() {
+		if ei >= 0 and ei < module.enums.length().to_int_wrapping() {
 			work.extend(module.enums[ei].flat_field_types)
 		}
 		return
@@ -163,7 +165,7 @@ fn push_type_children(module &MirModule, ty UInt32, var work &List[UInt32]) Void
 
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		li := (ty - MIR_TY_LIST_BASE).to_int()
-		if li >= 0 and li < module.list_elems.length() {
+		if li >= 0 and li < module.list_elems.length().to_int_wrapping() {
 			work.append(module.list_elems[li])
 		}
 		return
@@ -171,10 +173,10 @@ fn push_type_children(module &MirModule, ty UInt32, var work &List[UInt32]) Void
 
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
-		if mi >= 0 and mi < module.map_keys.length() {
+		if mi >= 0 and mi < module.map_keys.length().to_int_wrapping() {
 			work.append(module.map_keys[mi])
 		}
-		if mi >= 0 and mi < module.map_vals.length() {
+		if mi >= 0 and mi < module.map_vals.length().to_int_wrapping() {
 			work.append(module.map_vals[mi])
 		}
 		return
@@ -231,7 +233,10 @@ export fn drop_runs_user_code(module &MirModule, ty UInt32) Bool {
 
 		if cur >= MIR_TY_STRUCT_BASE and cur < MIR_TY_ENUM_BASE {
 			si := (cur - MIR_TY_STRUCT_BASE).to_int()
-			if si >= module.structs.length() or module.structs[si].is_iface {
+			if (
+				si >= module.structs.length().to_int_wrapping()
+				or module.structs[si].is_iface
+			) {
 				return true
 			}
 		}

@@ -88,8 +88,8 @@ fn main() Int {
 	var groups = List[List[String]]()
 	var at = 0
 
-	while at < files.length() {
-		end := if at + group < files.length() { at + group } else { files.length() }
+	while at < files.length().to_int_wrapping() {
+		end := if at + group < files.length().to_int_wrapping() { at + group } else { files.length().to_int_wrapping() }
 		groups.append((at..end).map(i => files[i].clone()))
 		at = end
 	}
@@ -98,11 +98,11 @@ fn main() Int {
 	var failures = List[String]()
 	var next = 0
 
-	while next < groups.length() {
+	while next < groups.length().to_int_wrapping() {
 		var tasks = List[Promise[List[String]]]()
 
 		for _k in 0..jobs {
-			if next >= groups.length() { break }
+			if next >= groups.length().to_int_wrapping() { break }
 
 			ms1_copy := ms1.clone()
 			chunk := groups[next].clone()

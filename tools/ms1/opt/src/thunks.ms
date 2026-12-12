@@ -9,8 +9,8 @@ import (
 ) from "@mir/mir.ms"
 
 fn short_name(full &String) String {
-	sep := full.last_index_of("__") or -1
-	if sep >= 0 { return full.slice(sep + 2, full.length()) }
+	sep := (full.last_index_of("__") or 18446744073709551615).to_int_wrapping()
+	if sep >= 0 { return full.slice((sep + 2).to_uint64_wrapping(), full.length()) }
 
 	return full.clone()
 }
@@ -25,10 +25,14 @@ fn build_thunk(
 	n := m.param_count.to_int()
 	if m.is_extern or m.blocks.is_empty() { return null }
 	if n != slot.param_count.to_int() or m.ret_type != slot.ret_type { return null }
-	if m.local_types.length() < n or m.local_types[0] != cty { return null }
+	if m.local_types.length().to_int_wrapping() < n or m.local_types[0] != cty {
+		return null
+	}
 
 	for k in 0..n {
-		if k < m.param_is_var.length() and m.param_is_var[k] { return null }
+		if k < m.param_is_var.length().to_int_wrapping() and m.param_is_var[k] {
+			return null
+		}
 		if k > 0 and m.local_types[k] != slot.local_types[k] { return null }
 	}
 
@@ -66,7 +70,7 @@ fn build_thunk(
 export fn add_iface_thunks(var module &MirModule) Void {
 	var by_name = Map[String, Int]()
 
-	for fi in 0..module.funcs.length() {
+	for fi in 0..module.funcs.length().to_int_wrapping() {
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -96,7 +100,7 @@ export fn add_iface_thunks(var module &MirModule) Void {
 
 				seen.add(key, true)
 				if cty < MIR_TY_STRUCT_BASE or cty >= MIR_TY_LIST_BASE { continue }
-				if isid >= module.structs.length() { continue }
+				if isid >= module.structs.length().to_int_wrapping() { continue }
 
 				// A struct or an enum that implements the interface.
 				is_enum := cty >= MIR_TY_ENUM_BASE
@@ -105,8 +109,12 @@ export fn add_iface_thunks(var module &MirModule) Void {
 				} else {
 					(cty - MIR_TY_STRUCT_BASE).to_int()
 				}
-				if is_enum and cs_idx >= module.enums.length() { continue }
-				if not is_enum and cs_idx >= module.structs.length() { continue }
+				if is_enum and cs_idx >= module.enums.length().to_int_wrapping() {
+					continue
+				}
+				if not is_enum and cs_idx >= module.structs.length().to_int_wrapping() {
+					continue
+				}
 
 				cs_name := if is_enum {
 					module.enums[cs_idx].name
@@ -115,9 +123,9 @@ export fn add_iface_thunks(var module &MirModule) Void {
 				}
 				methods := module.structs[isid].iface_methods.clone()
 
-				for mi in 0..methods.length() {
+				for mi in 0..methods.length().to_int_wrapping() {
 					slot_id := methods[mi].to_int()
-					if slot_id >= n { continue }
+					if slot_id >= n.to_int_wrapping() { continue }
 
 					target := by_name.get(
 						f"{cs_name}__{short_name(module.funcs[slot_id].name)}"
@@ -136,8 +144,10 @@ export fn add_iface_thunks(var module &MirModule) Void {
 		}
 	}
 
-	for k in 0..built.length() {
-		module.vtable_thunks.add(slots[k].clone(), (n + k).to_uint32() or 0)
+	for k in 0..built.length().to_int_wrapping() {
+		module.vtable_thunks.add(
+			slots[k].clone(), (n.to_int_wrapping() + k).to_uint32() or 0
+		)
 	}
 	module.funcs.extend(built)
 }

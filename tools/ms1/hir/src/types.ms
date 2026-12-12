@@ -222,21 +222,21 @@ fn var TypePool.nominal(mod_id UInt32, name &String) UInt32 => self.intern_compo
 
 fn TypePool.kind(id UInt32) UInt8 {
 	idx := id.to_int()
-	if idx >= self.kinds.length() { return TYK_PRIM }
+	if idx >= self.kinds.length().to_int_wrapping() { return TYK_PRIM }
 
 	return self.kinds[idx]
 }
 
 fn TypePool.inner(id UInt32) UInt32 {
 	idx := id.to_int()
-	if idx >= self.a.length() { return TY_ERROR }
+	if idx >= self.a.length().to_int_wrapping() { return TY_ERROR }
 
 	return self.a[idx]
 }
 
 fn TypePool.display(id UInt32) String {
 	idx := id.to_int()
-	if idx < self.names.length() { return self.names[idx].clone() }
+	if idx < self.names.length().to_int_wrapping() { return self.names[idx].clone() }
 
 	return "<error>"
 }

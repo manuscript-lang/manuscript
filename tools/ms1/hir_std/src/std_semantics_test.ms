@@ -80,13 +80,16 @@ test "lazy default preserves var local and var field pointer semantics" {
 	expect_true(field_fn != null)?
 
 	if field_fn != null {
-		tmp_idx := field_fn.local_names.find_index(n => n == "__values") or -1
+		tmp_idx := (
+			field_fn.local_names.find_index(n => n == "__values")
+			or 18446744073709551615
+		).to_int_wrapping()
 		expect_true(tmp_idx >= 0)?
 		expect_true(field_fn.local_is_ptr[tmp_idx])?
 		expect_true(field_fn.local_mut[tmp_idx])?
 
 		var saw_addr = false
-		for n in 1..hir.tags.length() {
+		for n in 1..hir.tags.length().to_int_wrapping() {
 			if (
 				hir.tags[n] == HK_LOCAL_ADDR
 				and hir.lhs(n.to_uint32() or 0).to_int() == tmp_idx

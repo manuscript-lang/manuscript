@@ -57,7 +57,7 @@ fn build_line_starts(src &String) List[Int] {
 
 	var i = 0
 
-	while i < bs.length() {
+	while i < bs.length().to_int_wrapping() {
 		if bs[i] == 10 {
 			starts.append(i + 1)
 		}
@@ -71,13 +71,13 @@ fn line_of_offset(starts &List[Int], offset Int) Int {
 	var lo = 0
 	var hi = starts.length()
 
-	while lo + 1 < hi {
-		mid := (lo + hi) / 2
+	while lo + 1 < hi.to_int_wrapping() {
+		mid := (lo + hi.to_int_wrapping()) / 2
 
 		if starts[mid] <= offset {
 			lo = mid
 		} else {
-			hi = mid
+			hi = mid.to_uint64_wrapping()
 		}
 	}
 
@@ -85,7 +85,7 @@ fn line_of_offset(starts &List[Int], offset Int) Int {
 }
 
 fn para_before(lines &List[String], line_in Int, var breaks &List[Bool]) Void {
-	if line_in < 1 or line_in > lines.length() {
+	if line_in < 1 or line_in > lines.length().to_int_wrapping() {
 		return
 	}
 
@@ -108,13 +108,13 @@ fn para_before(lines &List[String], line_in Int, var breaks &List[Bool]) Void {
 		line -= 1
 	}
 
-	if line >= 1 and line < breaks.length() {
-		breaks[line] = true
+	if line >= 1 and line < breaks.length().to_int_wrapping() {
+		breaks[line.to_uint64_wrapping()] = true
 	}
 }
 
 fn para_leading_comment(lines &List[String], line Int) Bool {
-	if line < 2 or line > lines.length() {
+	if line < 2 or line > lines.length().to_int_wrapping() {
 		return false
 	}
 
@@ -353,7 +353,7 @@ fn find_var_group_lines(tokens &List[FmtTok]) Map[Int, Int] {
 	var i = 0
 	ntok := tokens.length()
 
-	while i + 1 < ntok {
+	while i + 1 < ntok.to_int_wrapping() {
 		if tokens[i].kind == TK_VAR and tokens[i + 1].kind == TK_LPAREN {
 			var_line := tokens[i].line.to_int()
 			mapping[var_line] = var_line
@@ -361,7 +361,7 @@ fn find_var_group_lines(tokens &List[FmtTok]) Map[Int, Int] {
 			var depth = 1
 			var j = i + 2
 
-			while j < ntok and depth > 0 {
+			while j < ntok.to_int_wrapping() and depth > 0 {
 				k := tokens[j].kind
 
 				if k == TK_LPAREN {
@@ -409,14 +409,14 @@ fn para_import_clauses(
 	var i = 0
 	ntok := tokens.length()
 
-	while i + 1 < ntok {
+	while i + 1 < ntok.to_int_wrapping() {
 		if tokens[i].kind == TK_IMPORT and tokens[i + 1].kind == TK_LPAREN {
 			var depth = 1
 			var j = i + 2
 			var prev_section = -1
 			var clause_first_line = 0
 
-			while j < ntok and depth > 0 {
+			while j < ntok.to_int_wrapping() and depth > 0 {
 				k := tokens[j].kind
 
 				if k == TK_LPAREN {
@@ -433,7 +433,7 @@ fn para_import_clauses(
 						and fmt_slice(
 							src, tokens[j].lo.to_int(), tokens[j].hi.to_int()
 						) == "from"
-						and j + 1 < ntok
+						and j + 1 < ntok.to_int_wrapping()
 						and fmt_is_string_kind(
 							tokens[j + 1].kind
 						)
@@ -472,7 +472,7 @@ export fn fmt_paragraph_breaks(
 	var breaks = List[Bool]()
 	var z = 0
 
-	while z < nlines + 3 {
+	while z < (nlines + 3).to_int_wrapping() {
 		breaks.append(false)
 		z += 1
 	}
@@ -483,7 +483,7 @@ export fn fmt_paragraph_breaks(
 	var group_of = List[UInt8]()
 	var g = 0
 
-	while g < nlines + 3 {
+	while g < (nlines + 3).to_int_wrapping() {
 		group_of.append(GROUP_NONE)
 		g += 1
 	}
@@ -491,26 +491,29 @@ export fn fmt_paragraph_breaks(
 	var top_lines = List[Int]()
 	var di = 0
 
-	while di < ast.decls.length() {
+	while di < ast.decls.length().to_int_wrapping() {
 		did := ast.decls[di]
 		ln := line_of_offset(starts, ast.span(did).start.to_int())
 		tag := ast.tag(did)
 
 		if tag == NK_IMPORT_DECL {
-			if ln >= 1 and ln < group_of.length() and group_of[ln] == GROUP_NONE {
+			if (
+				ln >= 1 and ln < group_of.length().to_int_wrapping()
+				and group_of[ln] == GROUP_NONE
+			) {
 				top_lines.append(ln)
 			}
-			if ln >= 1 and ln < group_of.length() {
-				group_of[ln] = GROUP_IMPORT
+			if ln >= 1 and ln < group_of.length().to_int_wrapping() {
+				group_of[ln.to_uint64_wrapping()] = GROUP_IMPORT
 			}
 		} else {
 			top_lines.append(ln)
 
-			if ln >= 1 and ln < group_of.length() {
+			if ln >= 1 and ln < group_of.length().to_int_wrapping() {
 				if tag == NK_CONST_DECL {
-					group_of[ln] = GROUP_CONSTANT
+					group_of[ln.to_uint64_wrapping()] = GROUP_CONSTANT
 				} else if tag == NK_TYPE_ALIAS {
-					group_of[ln] = GROUP_ALIAS
+					group_of[ln.to_uint64_wrapping()] = GROUP_ALIAS
 				}
 			}
 		}
@@ -522,13 +525,13 @@ export fn fmt_paragraph_breaks(
 
 	var ti = 1
 
-	while ti < top_lines.length() {
+	while ti < top_lines.length().to_int_wrapping() {
 		la := top_lines[ti - 1]
 		lb := top_lines[ti]
 
 		if (
-			la != lb and la >= 1 and la < group_of.length() and lb >= 1
-			and lb < group_of.length()
+			la != lb and la >= 1 and la < group_of.length().to_int_wrapping()
+			and lb >= 1 and lb < group_of.length().to_int_wrapping()
 		) {
 			ga := group_of[la]
 			gb := group_of[lb]
@@ -548,7 +551,7 @@ export fn fmt_paragraph_breaks(
 	n := ast.tags.length()
 	var nid = 1
 
-	while nid < n {
+	while nid < n.to_int_wrapping() {
 		id := nid.to_uint32() or 0
 
 		if ast.tag(id) == NK_BLOCK and not is_var_group_block(ast, id) {

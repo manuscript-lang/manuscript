@@ -55,7 +55,7 @@ fn is_word_struct(module &MirModule, ty UInt32) Bool {
 	}
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
-	return at < module.structs.length() and module.structs[at].is_word
+	return at < module.structs.length().to_int_wrapping() and module.structs[at].is_word
 }
 
 // The LLVM type of a scalar C operand: Bool crosses as `i8`, a C pointer (or `?`) as
@@ -99,7 +99,7 @@ type Leaf {
 fn leaves_of(module &MirModule, ty UInt32, prefix &String, var out &List[Leaf]) Void {
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
 
-	for fi in 0..st.field_types.length() {
+	for fi in 0..st.field_types.length().to_int_wrapping() {
 		fty := st.field_types[fi]
 		path := if prefix == "" { f"{fi}" } else { f"{prefix}, {fi}" }
 
@@ -133,7 +133,7 @@ fn store_c(
 	var leaves List[Leaf] = []
 	leaves_of(module, ty, "", leaves)
 
-	for at in 0..leaves.length() {
+	for at in 0..leaves.length().to_int_wrapping() {
 		leaf := leaves[at]
 		mty := mem_ty(ctx, module, leaf.ty)
 		lines.append(f"  %cs{tag}_{at} = extractvalue {sty} {value}, {leaf.path}")
@@ -169,7 +169,7 @@ fn load_c(
 
 	var acc = "zeroinitializer"
 
-	for at in 0..leaves.length() {
+	for at in 0..leaves.length().to_int_wrapping() {
 		leaf := leaves[at]
 		mty := mem_ty(ctx, module, leaf.ty)
 		lines.append(
@@ -190,7 +190,7 @@ fn load_c(
 			emit_i64_to_opt_ptr(lty, f"%cl{id}_{at}", loaded, f"_{id}_{at}", lines)
 		}
 
-		name := if at + 1 == leaves.length() { f"%v{id}" } else { f"%ci{id}_{at}" }
+		name := if at + 1 == leaves.length().to_int_wrapping() { f"%v{id}" } else { f"%ci{id}_{at}" }
 		lines.append(f"  {name} = insertvalue {sty} {acc}, {lty} {loaded}, {leaf.path}")
 		acc = name
 	}
@@ -328,7 +328,7 @@ fn struct_args(
 
 	var out List[String] = []
 
-	for k in 0..arg.parts.length() {
+	for k in 0..arg.parts.length().to_int_wrapping() {
 		pt := part_ty(arg.parts[k])
 		lines.append(
 			f"  %cpp{tag}_{k} = getelementptr i8, ptr {area}, i64 {arg.part_offsets[k]}"
@@ -447,7 +447,7 @@ export fn emit_c_call(
 		lines.append(f"  {area} = alloca [{c_area_bytes(sig.ret)} x i8], align 16")
 		lines.append(f"  %crv{id} = call {rty} {call}")
 
-		for k in 0..sig.ret.parts.length() {
+		for k in 0..sig.ret.parts.length().to_int_wrapping() {
 			pt := part_ty(sig.ret.parts[k])
 			var value = f"%crv{id}"
 

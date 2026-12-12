@@ -26,7 +26,7 @@ export type MemberHit {
 
 // The member name written at `offset`.
 export fn member_at(ast &Ast, source &String, offset Int) MemberHit? {
-	for id in 1..ast.tags.length() {
+	for id in 1..ast.tags.length().to_int_wrapping() {
 		node := id.to_uint32() or 0
 		if ast.tag(node) != NK_MEMBER { continue }
 
@@ -44,10 +44,13 @@ export fn member_at(ast &Ast, source &String, offset Int) MemberHit? {
 			from = found + 1
 		}
 
-		if at < 0 or offset < at or offset > at + name.length() { continue }
+		if at < 0 or offset < at or offset > at + name.length().to_int_wrapping() {
+			continue
+		}
 
 		return MemberHit(
-			node: node, name: name.clone(), start: at, end: at + name.length()
+			node: node, name: name.clone(), start: at,
+			end: at + name.length().to_int_wrapping()
 		)
 	}
 
@@ -79,7 +82,7 @@ export fn receiver_type_at(hir &HirModule, file UInt32, a, b Int) UInt32? {
 
 // The first checked expression written exactly over `start..end`, its type.
 export fn type_over(hir &HirModule, file, start, end UInt32) UInt32? {
-	for id in 1..hir.tags.length() {
+	for id in 1..hir.tags.length().to_int_wrapping() {
 		span := hir.spans[id]
 		if span.file == file and span.start == start and span.end == end {
 			return hir.tys[id]
@@ -175,7 +178,7 @@ export fn member_text(
 
 	if is_struct_ty(ty) {
 		item := hir.structs[struct_idx(ty)]
-		for i in 0..item.field_names.length() {
+		for i in 0..item.field_names.length().to_int_wrapping() {
 			if item.field_names[i] == hit.name {
 				return f"```manuscript\n{hit.name} {type_show(hir, item.field_types[i])}\n```"
 			}

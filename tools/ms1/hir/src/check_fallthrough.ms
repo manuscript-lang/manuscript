@@ -145,11 +145,11 @@ fn hir_flow_of(hir &HirModule, node UInt32) Flow {
 
 		ex := hir.rhs(node).to_int()
 
-		if ex < hir.extra.length() {
+		if ex < hir.extra.length().to_int_wrapping() {
 			argc := hir.extra[ex].to_int()
 			for k in 0..argc {
 				if (
-					ex + 1 + k < hir.extra.length()
+					ex + 1 + k < hir.extra.length().to_int_wrapping()
 					and hir_flow_of(hir, hir.extra[ex + 1 + k]).reach == REACH_NO
 				) {
 					return stops()
@@ -163,11 +163,11 @@ fn hir_flow_of(hir &HirModule, node UInt32) Flow {
 
 		ex := hir.rhs(node).to_int()
 
-		if ex + 2 < hir.extra.length() {
+		if ex + 2 < hir.extra.length().to_int_wrapping() {
 			argc := hir.extra[ex + 2].to_int()
 			for k in 0..argc {
 				if (
-					ex + 3 + k < hir.extra.length()
+					ex + 3 + k < hir.extra.length().to_int_wrapping()
 					and hir_flow_of(hir, hir.extra[ex + 3 + k]).reach == REACH_NO
 				) {
 					return stops()
@@ -190,17 +190,17 @@ fn hir_flow_of(hir &HirModule, node UInt32) Flow {
 // dot.
 fn fallthrough_at(cx &Checker, at &Span) Span {
 	file := at.file.to_int()
-	if file >= cx.sources.length() { return at.clone() }
+	if file >= cx.sources.length().to_int_wrapping() { return at.clone() }
 
 	bytes := cx.sources[file].view_bytes()
 	var pos = at.start.to_int()
 	while (
-		pos < at.end.to_int() and bytes.get_or(pos, 0) != 46
-		and bytes.get_or(pos, 0) != 40
+		pos < at.end.to_int() and bytes.get_or(pos.to_uint64_wrapping(), 0) != 46
+		and bytes.get_or(pos.to_uint64_wrapping(), 0) != 40
 	) {
 		pos += 1
 	}
-	if bytes.get_or(pos, 0) != 46 { return at.clone() }
+	if bytes.get_or(pos.to_uint64_wrapping(), 0) != 46 { return at.clone() }
 
 	return Span(at.file, (pos + 1).to_uint32() or 0, at.end)
 }
@@ -208,7 +208,7 @@ fn fallthrough_at(cx &Checker, at &Span) Span {
 export fn check_hir_fallthrough(
 	var cx &Checker, fn_idx Int, ast &Ast, body_ast UInt32
 ) Void {
-	if fn_idx < 0 or fn_idx >= cx.hir.funcs.length() { return }
+	if fn_idx < 0 or fn_idx >= cx.hir.funcs.length().to_int_wrapping() { return }
 	if body_ast == AST_NONE or ast.tag(body_ast) != NK_BLOCK { return }
 
 	f := cx.hir.funcs[fn_idx].clone()

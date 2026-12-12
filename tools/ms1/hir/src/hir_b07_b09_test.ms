@@ -47,8 +47,8 @@ fn line_starts(src &String) List[UInt32] {
 	starts.append(0)
 
 	bytes := src.view_bytes()
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 10 {
+	for i in 0..bytes.length().to_int_wrapping() {
+		if bytes.get(i.to_uint64_wrapping()) == 10 {
 			starts.append((i + 1).to_uint32() or 0)
 		}
 	}

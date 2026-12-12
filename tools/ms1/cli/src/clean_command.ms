@@ -22,7 +22,7 @@ type CleanOptions {
 }
 
 fn fallback_user_cache() String {
-	return lexical_path(temporary_root().get_or(".")).join(["manuscript-cache"]).text
+	return lexical_path(temporary_root()).join(["manuscript-cache"]).text
 }
 
 // Standalone user cache directory (`MANUSCRIPT_CACHE_DIR`, else host cache dir).
