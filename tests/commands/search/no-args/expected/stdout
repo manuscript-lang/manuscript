@@ -78,7 +78,7 @@ websocket    RawWebSocketMessage +5
 env          arguments +7
 fs           CloneMode, CopyOptions +44
 path         Glob, Path, PathParts +3
-process      CommandOutput +27
+process      CommandOutput +25
 system       CpuInfo, Endianness +26
 tree         EmbeddedTree, FileTree +7
 random       SeededRandom, choice +9

@@ -12,7 +12,6 @@ import (
 	write_file from "@std/os/fs.ms",
 	host from "@std/os/path.ms",
 	IdentityKind,
-	cpu_usage,
 	groups,
 	process_info,
 	replace,
@@ -49,8 +48,6 @@ fn expect_fs_error[T](outcome &T!, expected &Error) Void! {
 }
 
 test "process usage records report this process" {
-	void cpu_usage()?
-
 	resources := resource_usage()?
 	expect_false(resources.max_resident_bytes == 0)?
 

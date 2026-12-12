@@ -3,7 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CInt, CSize, Ptr, c_str, pointer_to from "@std/c.ms",
-	CommandOutput, CpuUsage, ProcessInfo, Stdio, Subprocess from "@std/os/process.ms",
+	CommandOutput, ProcessInfo, Stdio, Subprocess from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
@@ -21,7 +21,6 @@ import (
 	msstd_process_command_spawn_raw,
 	msstd_process_environment_map,
 	msstd_process_replace_raw,
-	msstd_process_resource_usage,
 	msstd_process_subprocess_get from "@std/internal/abi/process.ms",
 	ms_free from "@std/internal/c/memory.ms",
 	msrt_argv from "@std/internal/process/env.ms",
@@ -201,14 +200,6 @@ export fn msstd_process_subprocess_max_resident(handle &NativeSubprocess) UInt {
 
 export fn msstd_process_subprocess_pid(handle &NativeSubprocess) Int {
 	return msstd_process_subprocess_get(handle, SUBPROCESS_PID)
-}
-
-export fn msstd_process_cpu_usage() CpuUsage! {
-	usage := msstd_process_resource_usage()?
-	return ok(CpuUsage(
-		user_microseconds: usage.user_microseconds,
-		system_microseconds: usage.system_microseconds
-	))
 }
 
 fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op &String) List[UInt]! {

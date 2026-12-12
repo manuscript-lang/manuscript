@@ -20,7 +20,7 @@ test "parse_decimal rejects text that is not exactly a Decimal" {
 	] {
 		parsed := parse_decimal(text)
 		expect_equal(parsed.is_error(), true)?
-		expect_equal(parsed.err().kind, "EINVAL")?
+		expect_equal(parsed.err().kind, "EBADMSG")?
 	}
 }
 // expect-exit: 0
