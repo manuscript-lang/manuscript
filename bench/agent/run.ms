@@ -6,7 +6,6 @@ import (
 	panic from "@std/core.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
 	CopyOptions,
 	append_file,
 	copy,
@@ -14,6 +13,7 @@ import (
 	remove,
 	stat,
 	temporary_directory from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 	now from "@std/time.ms",
 
 	Challenge, Lang, load_challenges, load_languages, root from "./core/model.ms",
@@ -343,5 +343,5 @@ fn main() Int {
 			),
 		],
 	)
-	return root.execute(arguments())
+	return root.execute(args())
 }

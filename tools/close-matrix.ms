@@ -16,9 +16,8 @@
 import (
 	map_concurrent from "@std/concurrency/resilience.ms",
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	args, run, working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 
 	tool_ms from "./lib.ms",
@@ -341,7 +340,7 @@ fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
 	scratch := temporary("ms-close-matrix-").get()
-	words := arguments().map(word => word.clone())
+	words := args().map(word => word.clone())
 	show := words.contains("rejects")
 	filter := (words.filter(word => word != "rejects").last() or "").clone()
 

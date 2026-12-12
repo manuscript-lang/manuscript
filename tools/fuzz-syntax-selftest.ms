@@ -5,9 +5,8 @@
 // type-check, and `type_error` has to fail in checking rather than in parsing.
 import (
 	Bytes from "@std/bytes.ms",
-	working_directory from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	run, working_directory from "@std/os/process.ms",
 
 	program, type_error from "./conform/fuzz.ms",
 	tool_ms from "./lib.ms",

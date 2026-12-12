@@ -11,8 +11,8 @@
 // 10, about 122k lines). MS picks the compiler; SKIP_LLVM=1 skips the Release column.
 // Each scenario edits the generated project, builds, and restores the file.
 import (
-	arguments from "@std/os/env.ms",
 	remove, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	generate from "./compile_time_project.ms",
 	env,
@@ -104,7 +104,7 @@ fn measure(dir, profile, output &String) Void! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	var dims = [40, 25, 10]
 	i_end UInt := 3
 

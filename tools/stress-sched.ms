@@ -17,9 +17,8 @@
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	capture, cpu_jobs, env, tool_ms from "./lib.ms",
@@ -91,7 +90,7 @@ fn changed(since &String) List[String] {
 // The test files to stress: the arguments, else those changed since `STRESS_CHANGED`,
 // else every e2e stdlib file.
 fn files_to_stress() List[String] {
-	var files = arguments().map(f => f.clone())
+	var files = args().map(f => f.clone())
 	since := env("STRESS_CHANGED", "")
 	if not files.is_empty() { return files }
 	if since != "" { return changed(since) }

@@ -30,17 +30,17 @@ Hello, Manuscript!
 
 ## Read command-line arguments
 
-Save as `args.ms`. `arguments()` excludes the executable; values after `--` reach your program.
+Save as `args.ms`. `args()` excludes the executable; values after `--` reach your program.
 
 <!-- manuscript-example: {"mode":"run","args":["Sam","Ada"],"stdout":"Hello, Sam!\nHello, Ada!\n","cases":[{"stdout":""}]} -->
 ```manuscript
 import (
     stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-    for name in arguments() {
+    for name in args() {
         stdout().write(f"Hello, {name}!\n")?
     }
     return stdout().flush()
@@ -69,7 +69,7 @@ Save as `tool.ms`. `@std/cli/command.ms` resolves nested commands, typed flags a
 import (
     Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
     stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
 )
 
 type Greeting {
@@ -94,7 +94,7 @@ fn main() Int {
         run: options => greet(options),
     )
     return Command(name: "tool", about: "Example tool", children: [hello]).execute(
-        arguments()
+        args()
     )
 }
 ```

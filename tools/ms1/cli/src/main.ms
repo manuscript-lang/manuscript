@@ -20,7 +20,7 @@ import (
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments, environment, working_directory from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	exists,
 	read_file,
 	remove,
@@ -28,7 +28,13 @@ import (
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
-	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
+	RunOptions,
+	SpawnOptions,
+	Stdio,
+	args,
+	run,
+	spawn,
+	working_directory from "@std/os/process.ms",
 	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 	Duration, Instant, monotonic, nanoseconds, parse_duration from "@std/time.ms",
@@ -161,7 +167,7 @@ import (
 )
 
 fn drops_enabled() Bool => (
-	environment().get_or(Map[String, String]()).get("MS_DROPS") != "0"
+	env_vars().get_or(Map[String, String]()).get("MS_DROPS") != "0"
 )
 
 fn note(msg &String) Void {
@@ -352,7 +358,7 @@ type JsonBuildResult {
 }
 
 fn force_split_enabled() Bool => (
-	(environment().get_or(Map[String, String]()).get("MS_CGU_SPLIT") or "") == "1"
+	(env_vars().get_or(Map[String, String]()).get("MS_CGU_SPLIT") or "") == "1"
 )
 
 fn backend_lib_path(files &Layout, level &String) String {
@@ -387,7 +393,7 @@ fn resolve_extra_libs(
 	extra_libs.extend(link_libs)
 
 	if uses_runtime {
-		rt_env := environment().get_or(Map[String, String]()).get("MS_RUNTIME") or ""
+		rt_env := env_vars().get_or(Map[String, String]()).get("MS_RUNTIME") or ""
 
 		if not rt_env.is_empty() {
 			sep := if os() == Os.Windows { ";" } else { ":" }
@@ -2242,7 +2248,7 @@ fn commands() Command {
 fn main() Int {
 	use_installed_stdlib()
 
-	args := arguments()
+	args := args()
 
 	if args.length() == 1 and (args[0] == "--version" or args[0] == "-V") {
 		print(f"Manuscript {MS_VERSION}")
@@ -2297,7 +2303,7 @@ fn load_test_graph(file &String, more_files &List[String]) ProjectGraph! {
 }
 
 fn cmd_test(given &TestOptions) Int {
-	parts := split_test_words(given.args, arguments())
+	parts := split_test_words(given.args, args())
 	var options = given.clone()
 	options.args = parts[1].clone()
 

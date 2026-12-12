@@ -1,9 +1,16 @@
 // ms: allow_effect ffi
+// ms: allow_effect std.env.read
+// ms: allow_effect std.env.write
+// ms: allow_effect std.fs.read
 
 import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
+	env_vars from "@std/os/env.ms",
+	access, stat from "@std/os/fs.ms",
+	join from "@std/os/path.ms",
+	Os, os from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
 	ms_host_title,
@@ -16,6 +23,9 @@ import (
 	msstd_process_subprocess_signal,
 	msstd_process_subprocess_wait,
 	msstd_process_watch_signals from "@std/internal/abi/process.ms",
+	arguments_from,
+	msstd_process_change_directory,
+	msstd_process_working_directory from "@std/internal/process/env.ms",
 	CommandSpec,
 	NativeSignals,
 	NativeSubprocess,
@@ -225,8 +235,8 @@ export type ProcessInfo {
 	parent_pid Int
 	// Absolute path of the running program file.
 	executable String
-	// The native argv including argv[0]. `arguments()` from `@std/os/env.ms` returns
-	// the startup arguments without it.
+	// The native argv including argv[0]. `args()` returns the startup arguments without
+	// it.
 	arguments List[String]
 	// Operating system name, such as `linux`, `darwin`, or `windows`.
 	os String
@@ -291,24 +301,13 @@ fn move SignalSource.close() Void! {
 	msstd_process_signal_close(self.signals)
 }
 
-// The names of an environment map, in the order of its values.
-fn environment_names(environment &Map[String, String]) List[String] {
-	return environment.keys().clone()
-}
-
-// The values of an environment map, in the order of its names.
-fn environment_values(environment &Map[String, String]) List[String] {
-	return environment.values().clone()
-}
-
 // The work of `run`.
 fn run_command(
 	program &String, arguments &List[String], options &RunOptions
 ) CommandOutput! {
 	spec := CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
-		cwd: options.cwd.clone(), env_names: environment_names(options.env),
-		env_values: environment_values(options.env)
+		cwd: options.cwd.clone(), env: options.env.clone()
 	)
 	return msstd_process_command_run(
 		spec, options.input, options.max_output_bytes, options.timeout
@@ -357,8 +356,7 @@ export fn spawn(
 ) Subprocess! {
 	spec := CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
-		cwd: options.cwd.clone(), env_names: environment_names(options.env),
-		env_values: environment_values(options.env)
+		cwd: options.cwd.clone(), env: options.env.clone()
 	)
 	return msstd_process_command_spawn(
 		spec, options.stdin, options.stdout, options.stderr
@@ -413,15 +411,7 @@ export fn initialize_groups(username &String, gid UInt) Void! {
 export fn replace(
 	program &String, arguments &List[String], environment &Map[String, String]
 ) Void! {
-	var names List[String] = []
-	var values List[String] = []
-
-	for entry in environment {
-		names.append(entry.key.clone())
-		values.append(entry.value.clone())
-	}
-
-	return msstd_process_replace(program, arguments, names, values)
+	return msstd_process_replace(program, arguments, environment)
 }
 
 // Returns the process id, parent id, executable path, arguments, platform, and real and
@@ -515,4 +505,122 @@ fn signal_code(signal Signal) Int {
 	if signal == Signal.User1 { return 7 }
 
 	return 8
+}
+
+// Returns the startup arguments the host supplied, excluding the executable path.
+// Each call returns a new list, so changing it affects neither later calls nor the
+// native argv.
+// ms: effect std.env.read
+export fn args() List[String] {
+	return arguments_from(1)
+}
+
+// Returns the process's current working directory. An OS failure is returned as an
+// `Error`.
+// ms: effect std.env.read
+export fn working_directory() String! {
+	return msstd_process_working_directory()
+}
+
+// Changes the working directory of the whole process, affecting relative paths
+// everywhere. A missing path returns ENOENT, a path containing NUL returns EINVAL, and
+// a denied path returns EACCES.
+// ms: effect std.env.write
+export fn change_directory(path &String) Void! {
+	return msstd_process_change_directory(path)
+}
+
+/*
+Finds the executable that running `name` would start, or null.
+A name containing a path separator is checked without searching PATH. Otherwise each directory of `PATH` is searched in order, skipping empty entries.
+Candidates are tried as given, then on Windows with each `PATHEXT` extension (`.COM;.EXE;.BAT;.CMD` when unset); environment variable names are case-insensitive there.
+The result is a regular file the process may execute (any regular file on Windows). It is not made absolute or canonical.
+Example: `if path := which("git"): print(path)` prints the executable found on this host.
+
+<!-- manuscript-example: {"mode":"fragment","given":[]} -->
+```manuscript
+import which from "@std/os/process.ms"
+
+path := which("sh")
+if path != null {
+    print(path)
+}
+```
+*/
+// ms: effect std.env.read
+// ms: effect std.fs.read
+export fn which(name &String) String? {
+	if name == "" { return null }
+
+	windows := os() == Os.Windows
+	has_path := name.contains("/") or (windows and name.contains("\\"))
+	directories := if has_path { [""] } else { env_list("PATH", windows) }
+	extensions := path_extensions(windows)
+
+	for directory in directories {
+		if directory == "" and not has_path { continue }
+
+		candidate := if directory == "" {
+			name.clone()
+		} else {
+			join([directory, name.clone()])
+		}
+		found := runnable_candidate(candidate, extensions, windows)
+		if found != null { return found }
+	}
+
+	return null
+}
+
+// The entries of the path-list variable `key` (`:`-separated, `;` on Windows), looked
+// up case-insensitively on Windows; empty when it is unset.
+fn env_list(key &String, windows Bool) List[String] {
+	env := env_vars()
+	if env.is_error() { return [] }
+
+	var found = List[String]()
+
+	for entry in env.get() {
+		name := if windows { entry.key.upper() } else { entry.key.clone() }
+		if name == key {
+			found = entry.value.split(if windows { ";" } else { ":" }).clone()
+		}
+	}
+
+	return found
+}
+
+// The extensions tried after the bare name: none off Windows, else `PATHEXT` or its
+// default.
+fn path_extensions(windows Bool) List[String] {
+	if not windows { return [] }
+
+	listed := env_list("PATHEXT", true)
+	if listed.is_empty() { return [".COM", ".EXE", ".BAT", ".CMD"] }
+
+	return listed
+}
+
+// `candidate` itself, or with an extension, whichever is runnable; null when none is.
+fn runnable_candidate(
+	candidate &String, extensions &List[String], windows Bool
+) String? {
+	if runnable(candidate, windows) { return candidate.clone() }
+
+	for extension in extensions {
+		if extension == "" { continue }
+		if runnable(f"{candidate}{extension}", windows) {
+			return f"{candidate}{extension}"
+		}
+	}
+
+	return null
+}
+
+fn runnable(path &String, windows Bool) Bool {
+	info := stat(path)
+	if info.is_error() or not info.get().is_file() { return false }
+	if windows { return true }
+
+	return access(path, 1).is_ok()
 }

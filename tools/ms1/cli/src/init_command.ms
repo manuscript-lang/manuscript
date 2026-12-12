@@ -8,12 +8,12 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	working_directory from "@std/os/env.ms",
 	create_directory, exists, read_file, write_file from "@std/os/fs.ms",
 	basename, dirname, is_absolute, join, normalize from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 )
 
-MAIN String := "import arguments from \"@std/os/env.ms\"\n\nfn main() Void {\n\tprint(f\"Arguments: {arguments().length()}\")\n}\n"
+MAIN String := "import arguments from \"@std/os/env.ms\"\n\nfn main() Void {\n\tprint(f\"Arguments: {args().length()}\")\n}\n"
 TEST String := "import expect_equal from \"@std/test/test.ms\"\n\ntest \"arithmetic\" {\n\texpect_equal(2 + 3, 5)?\n}\n"
 LIB String := "export fn greeting(name String) String => f\"Hello, {name}\"\n"
 LIB_TEST String := "import (\n\texpect_equal from \"@std/test/test.ms\",\n\n\tgreeting from \"./src/lib.ms\",\n)\n\ntest \"greeting\" {\n\texpect_equal(greeting(\"ms\"), \"Hello, ms\")?\n}\n"

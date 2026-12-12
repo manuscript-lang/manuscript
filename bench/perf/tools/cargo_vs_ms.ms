@@ -2,13 +2,13 @@
 // runs the Manuscript program and then the Rust one, each printing its own timing.
 // Usage: ms run bench/perf/tools/cargo_vs_ms.ms -- <toml|csv> (MS picks the compiler)
 import (
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	ms_binary, run_inherit, usage from "./lib.ms",
 )
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.length() != 1 or (args[0] != "toml" and args[0] != "csv") {
 		return usage("usage: cargo_vs_ms.ms -- <toml|csv>")
 	}

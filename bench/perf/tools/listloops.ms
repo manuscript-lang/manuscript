@@ -10,8 +10,8 @@
 // -O3 with strict IEEE semantics (no -ffast-math, no FMA contraction), so neither side may reorder floating-point reductions.
 // Usage: ms run bench/perf/tools/listloops.ms [-- repeats]; MS and CC pick the tools.
 import (
-	arguments from "@std/os/env.ms",
 	CopyOptions, copy, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	build_ms, capture, env, finish, must, repeats, sample, usage from "./lib.ms",
 )
@@ -63,7 +63,7 @@ fn run(work &String, n Int) String! {
 
 fn main() Int {
 	var n = 5
-	args := arguments()
+	args := args()
 
 	if not args.is_empty() {
 		if parsed := repeats(args[0]) {

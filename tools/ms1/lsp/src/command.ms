@@ -11,7 +11,7 @@
 // exits, supervised by a parent process that restarts the worker on crash.
 import (
 	Command from "@std/cli/command.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 
 	serve from "./serve.ms",
 	supervise from "./supervisor.ms",
@@ -25,7 +25,7 @@ export fn lsp_command(version &String) Command {
 		name: "lsp",
 		about: "Run the language server on standard input and output",
 		exec: m => {
-			env := environment().get_or(Map[String, String]())
+			env := env_vars().get_or(Map[String, String]())
 			if env.contains("MS_LSP_WORKER") {
 				return ok(serve(own.clone()))
 

@@ -609,13 +609,13 @@ fn main() Void! {
 
 ## 10. A command-line tool: arguments, a file, typed JSON
 
-`arguments()` returns the program arguments; `first()` borrows from the list, so `ok_or(arguments().first().clone(), Error("usage: ..."))?` takes a copy and turns a missing one into a usage error. `read_file(path, max_bytes: n).wait()?` reads bytes; `.decode_utf8()` returns a nullable, so `ok_or(bytes.decode_utf8(), Error(...))?` turns it into an error. `parse[Config](text)` reads typed JSON (missing fields take their defaults); `stringify(config)?` writes it back. `main` returns `Void!`, so a failure prints the error and exits nonzero.
+`args()` returns the program arguments; `first()` borrows from the list, so `ok_or(args().first().clone(), Error("usage: ..."))?` takes a copy and turns a missing one into a usage error. `read_file(path, max_bytes: n).wait()?` reads bytes; `.decode_utf8()` returns a nullable, so `ok_or(bytes.decode_utf8(), Error(...))?` turns it into an error. `parse[Config](text)` reads typed JSON (missing fields take their defaults); `stringify(config)?` writes it back. `main` returns `Void!`, so a failure prints the error and exits nonzero.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     parse, stringify from "@std/data/json.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     read_file from "@std/os/fs.ms",
 )
 
@@ -634,7 +634,7 @@ fn load(path &String) Config! {
 
 fn main() Void! {
     path := ok_or(
-        arguments().first().clone(),
+        args().first().clone(),
         Error("usage: config <file.json>", kind: "EINVAL"),
     )?
     config := load(path)?

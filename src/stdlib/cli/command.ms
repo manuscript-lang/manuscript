@@ -8,12 +8,12 @@ A `Command` holds a schema (`flags`, `args`), `children`, and a handler. `comman
 receives your own options record `T`: every flag and argument is stored under its name (dashes become underscores),
 and the record is decoded from those values like `json.parse[T]`, so each field needs a flag or argument with its name
 and a matching type. Flags and arguments without a field, such as inherited persistent flags, are ignored.
-Parsing reads only the `List[String]` you give it; pass `arguments()` from `@std/os/env.ms` in `main`.
+Parsing reads only the `List[String]` you give it; pass `args()` from `@std/os/env.ms` in `main`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms"
-import arguments from "@std/os/env.ms"
+import args from "@std/os/process.ms"
 
 type Greeting {
     name String
@@ -32,7 +32,7 @@ fn main() Int {
         args: [Arg("name", help: "Who to greet")],
         run: options => greet(options)
     )
-    return Command(name: "tool", children: [greeting]).execute(arguments())
+    return Command(name: "tool", children: [greeting]).execute(args())
 }
 ```
 */
@@ -196,7 +196,7 @@ export type UsageStyle {
 /*
 A command or command group: its schema, subcommands and handler.
 
-A group is a Command with `children`. Build a leaf with `command[T]`, then call `execute(arguments())` from `main`. Start with the [complete CLI recipe](../../../cookbook/command-line.md#parse-subcommands-and-flags); use `exec` directly when you need `Matches`.
+A group is a Command with `children`. Build a leaf with `command[T]`, then call `execute(args())` from `main`. Start with the [complete CLI recipe](../../../cookbook/command-line.md#parse-subcommands-and-flags); use `exec` directly when you need `Matches`.
 */
 export type Command {
 	// The word that selects this node; the program name for the root.

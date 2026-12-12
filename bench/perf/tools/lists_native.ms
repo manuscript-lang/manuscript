@@ -11,7 +11,7 @@
 // --cpu pins executions with `taskset` (Linux).
 import (
 	JsonValue from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	capture,
@@ -129,7 +129,7 @@ fn run(opts &Map[String, String], runs Int) String! {
 }
 
 fn main() Int {
-	parsed := options(arguments(), ["cli", "output", "runs", "cpu"], ["cli", "output"])
+	parsed := options(args(), ["cli", "output", "runs", "cpu"], ["cli", "output"])
 	if parsed.is_error() { return fail(parsed.err().message) }
 
 	opts := parsed.get_or(Map[String, String]())

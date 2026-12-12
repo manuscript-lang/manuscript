@@ -1,7 +1,7 @@
 import (
 	HttpRequest, HttpResponse, buffered, text from "@std/net/http.ms",
 	serve from "@std/net/net.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 
 	Config, open from "@pg/conn.ms",
 	Value from "@pg/value.ms",
@@ -9,7 +9,7 @@ import (
 
 // Connection settings come from PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE.
 fn config() Config! {
-	env := environment()?
+	env := env_vars()?
 	return ok(Config(
 		host: env.get_or("PGHOST", "127.0.0.1").clone(),
 		port: env.get_or("PGPORT", "5432").parse_int() or 5432,

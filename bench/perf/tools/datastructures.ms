@@ -9,8 +9,8 @@
 // N) (bench/perf/datastructures). Usage: ms run bench/perf/tools/datastructures.ms [--
 // repeats]; MS picks the Manuscript compiler.
 import (
-	arguments from "@std/os/env.ms",
 	CopyOptions, copy, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	summarize from "./datastructures_table.ms",
 	build_go, build_ms, build_rust, finish, repeats, usage from "./lib.ms",
@@ -38,7 +38,7 @@ fn run(work &String, n Int) String! {
 
 fn main() Int {
 	var n = 5
-	args := arguments()
+	args := args()
 
 	if not args.is_empty() {
 		if parsed := repeats(args[0]) {

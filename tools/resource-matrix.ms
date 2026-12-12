@@ -17,9 +17,8 @@
 import (
 	JsonValue, parse from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	args, run, working_directory from "@std/os/process.ms",
 
 	tool_ms from "./lib.ms",
 )
@@ -445,7 +444,7 @@ fn main() Int {
 	ms := tool_ms(root)
 	scratch := temporary("ms-matrix-").get()
 	var filter = ""
-	for a in arguments() { filter = a.clone() }
+	for a in args() { filter = a.clone() }
 
 	var tally = Tally(
 		checked: 0, rejected: 0, failures: uncovered(ms.clone(), operations())

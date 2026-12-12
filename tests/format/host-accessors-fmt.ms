@@ -3,7 +3,8 @@
 // conform: origin=tests/e2e/testdata/accept/host-accessors.ms
 import (
 	stderr, stdin, stdout from "@std/io/io.ms",
-	arguments, environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 	random_bytes from "@std/random.ms",
 	expect_equal, expect_false, fail from "@std/test/test.ms",
@@ -11,7 +12,7 @@ import (
 )
 
 fn check_services() Void! {
-	expect_equal(arguments().length(), 0)?
+	expect_equal(args().length(), 0)?
 
 	before := monotonic()
 	after := monotonic()
@@ -19,7 +20,7 @@ fn check_services() Void! {
 	expect_false(now().seconds <= 0)?
 	expect_false(system_info().cpu_count <= 0)?
 
-	_variables := environment()?
+	_variables := env_vars()?
 
 	match random_bytes(0) {
 		ok(data) => {

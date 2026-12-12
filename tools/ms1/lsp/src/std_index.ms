@@ -6,8 +6,8 @@
 // go-to-definition can show the declaration of a method the checker implements as an
 // intrinsic.
 import (
-	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
+	working_directory from "@std/os/process.ms",
 
 	function_snippet from "./completion_item.ms",
 	declaration_text, operation_text from "./declaration_text.ms",

@@ -20,9 +20,8 @@
 // `src/stdlib/` it is itself an error. Usage: ms run tools/example-check.ms [-- files]
 import (
 	parse from "@std/data/json.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	read_file, temporary, write_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	capture, env, tool_ms from "./lib.ms",
@@ -368,7 +367,7 @@ fn first_line(text &String) String {
 
 // The files to scan: the arguments, else the tracked files that hold examples.
 fn files_to_scan() List[String] {
-	var files = arguments().map(f => f.clone())
+	var files = args().map(f => f.clone())
 	if not files.is_empty() { return files }
 
 	listing := capture(env("GIT", "git"), ["ls-files"])

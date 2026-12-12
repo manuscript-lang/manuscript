@@ -5,7 +5,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Writable from "@std/core.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 	caller_site, fail from "@std/test/test.ms",
@@ -18,7 +18,7 @@ review the changes in version control, then run again without it.
 A missing golden file fails with a hint to update; it is created only when updating.
 */
 fn updating() Bool {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	value := env.get("MS_UPDATE_GOLDEN")
 	if value != null { return value != "" and value != "0" }
 

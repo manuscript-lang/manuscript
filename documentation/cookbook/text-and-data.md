@@ -15,7 +15,7 @@ Save as `number.ms`. `parse_int()` returns an `Int?`.
 ```manuscript
 import (
     stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
 )
 
 fn show(number Int) Void! {
@@ -24,7 +24,7 @@ fn show(number Int) Void! {
 }
 
 fn main() Int {
-    number := arguments().get_or(0, "42").parse_int()
+    number := args().get_or(0, "42").parse_int()
     if number != null and show(number).is_ok() { return 0 }
     return 1
 }
@@ -49,11 +49,11 @@ Save as `json.ms`. `parse[String]` errors on malformed JSON or another type.
 import (
     parse from "@std/data/json.ms",
     stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-    text := parse[String](arguments().get_or(0, "\"hello\""))?
+    text := parse[String](args().get_or(0, "\"hello\""))?
     stdout().write(f"{text}\n")?
     return stdout().flush()
 }
@@ -84,7 +84,7 @@ Save as `config.ms`. Parse into a type directly and serialize it back. Use stric
 import (
     StringifyOptions, parse, stringify from "@std/data/json.ms",
     stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
 )
 
 type Config {
@@ -93,7 +93,7 @@ type Config {
 }
 
 fn run() Void! {
-    text := arguments().get_or(0, "{\"name\":\"Sam\"}")
+    text := args().get_or(0, "{\"name\":\"Sam\"}")
     config := parse[Config](text)?
     encoded := stringify(config, StringifyOptions(strict: true))?
     stdout().write(f"{encoded}\n")?

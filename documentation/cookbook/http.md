@@ -16,11 +16,11 @@ Save as `get.ms`. `fetch` buffers the body, `check_status()` rejects statuses ou
 import (
     stdout from "@std/io/io.ms",
     FetchOptions, fetch from "@std/net/fetch.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-    url := ok_or(arguments().first(), Error("missing URL", kind: "EINVAL"))?
+    url := ok_or(args().first(), Error("missing URL", kind: "EINVAL"))?
     response := fetch(url, FetchOptions(max_response_bytes: 1048576)).wait()?
     response.check_status()?
 

@@ -2,7 +2,7 @@ import (
 	JsonValue from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
 	Logger, LoggerOptions, create, file_transport, stdout_transport from "@std/log.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	emit from "./records.ms",
 )
@@ -47,7 +47,7 @@ fn exercise(mode, path &String) Void! {
 }
 
 export fn main() Int {
-	args := arguments()
+	args := args()
 	mode := args.get_or(0, "stdout")
 	path := args.get_or(1, "events.ndjson")
 	result := exercise(mode, path)

@@ -44,12 +44,12 @@ Pass `recursive: true` to watch a whole tree. Pass `WatchOptions(interval: ...)`
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     read_file, watch from "@std/os/fs.ms",
 )
 
 fn main() Void! {
-    path := arguments().get_or(0, "config.json")
+    path := args().get_or(0, "config.json")
     var events = watch(path)?
 
     for event in events {

@@ -1,14 +1,14 @@
 import (
 	panic from "@std/core.ms",
 	parse from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	monotonic from "@std/time.ms",
 )
 
 extern fn codec_bench_cpu_ns() Int
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	size := args[0].parse_int() or panic("called Optional.get() on null")
 	rounds := args[1].parse_int() or panic("called Optional.get() on null")
 	shape := args[2]

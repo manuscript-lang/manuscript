@@ -2,11 +2,11 @@
 // conform: phase=check
 import (
 	stderr, stdout from "@std/io/io.ms",
-	arguments from "@std/os/process.ms",
+	args from "@std/os/env.ms",
 )
 
 export fn main() Int {
-	args := arguments()
+	args := args()
 
 	if args.length() > 0 and args[0] == "binary" {
 		_raw := stdout().write_bytes(
@@ -30,9 +30,9 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2002 5:5-5:14 module does not export arguments; another standard module exports it, so replace this import with: import arguments from "@std/os/env.ms"
-// expect-error: MS2001 9:13 unknown binding arguments; add: import arguments from "@std/os/env.ms"
-// expect-fix: 1:1-1:1 "import arguments from \"@std/os/env.ms\"\n"
+// expect-error: MS2002 5:5-5:9 module does not export args; another standard module exports it, so replace this import with: import args from "@std/os/process.ms"
+// expect-error: MS2001 9:13 unknown binding args; add: import args from "@std/os/process.ms"
+// expect-fix: 1:1-1:1 "import args from \"@std/os/process.ms\"\n"
 // expect-error: MS2001 12:26 unknown or ambiguous member write_bytes on WriteStream[String]; available: close, end, flush, sink, write
 // expect-error: MS3004 18:28 unknown argument data; parameters of write: value
 // expect-error: MS3003 18:22 missing argument value: String in call to write; add 'value: <String>'

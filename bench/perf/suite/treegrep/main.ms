@@ -1,8 +1,8 @@
 // ms: allow_effect std.fs.read
 
 import (
-	arguments from "@std/os/env.ms",
 	list, read_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 )
 
 type Found {
@@ -36,7 +36,7 @@ fn scan(dir &String) Found {
 }
 
 fn main() Void {
-	found := scan(arguments()[0])
+	found := scan(args()[0])
 	print(f"files: {found.files}")
 	print(f"matches: {found.matches}")
 }

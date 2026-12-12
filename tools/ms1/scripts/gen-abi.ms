@@ -12,8 +12,8 @@
 //   ms run tools/ms1/scripts/gen-abi.ms -- --check <dir>
 import (
 	parse from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
 	note from "./lib.ms",
@@ -610,7 +610,7 @@ fn check_or_write(mode, dir, name, content &String) Void! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 
 	if args.length() != 2 or (args[0] != "--out" and args[0] != "--check") {
 		note("usage: ms run tools/ms1/scripts/gen-abi.ms -- (--out|--check) <dir>")

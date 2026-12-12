@@ -1,5 +1,5 @@
-import arguments from "@std/os/env.ms"
+import args from "@std/os/process.ms"
 
 fn main() Void {
-	print(f"Arguments: {arguments().length()}")
+	print(f"Arguments: {args().length()}")
 }

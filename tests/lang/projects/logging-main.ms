@@ -10,12 +10,12 @@ import (
 	file_transport,
 	record,
 	stdout_transport from "@std/log.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	emit from "./records.ms",
 )
 
-fn exercise(mode &String, path &String) Void! {
+fn exercise(mode, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
 		var root = create(file_transport(path)?, timestamp: false)
 		logger := root.child_json("{\"service\":\"api\"}")?
@@ -39,10 +39,8 @@ fn exercise(mode &String, path &String) Void! {
 
 		if mode == "invalid" {
 			record(
-				logger,
-				level: LogLevel.Info,
-				message: "invalid",
-				fields: JsonValue.NumberValue("NaN"),
+				logger, level: LogLevel.Info, message: "invalid",
+				fields: JsonValue.NumberValue("NaN")
 			)?
 		} else {
 			emit(logger)?
@@ -56,7 +54,7 @@ fn exercise(mode &String, path &String) Void! {
 }
 
 export fn main() Int {
-	args := arguments()
+	args := args()
 	mode := args.get(0, default: "stdout")
 	path := args.get(1, default: "events.ndjson")
 	result := exercise(mode, path)

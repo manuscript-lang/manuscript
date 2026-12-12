@@ -13,10 +13,9 @@ import (
 	Align, Table from "@std/cli/table.ms",
 	StringifyOptions, parse, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	exists, temporary from "@std/os/fs.ms",
 	is_absolute, resolve from "@std/os/path.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
 	env, exe, host, note from "./lib.ms",
@@ -591,5 +590,5 @@ export fn main() Int {
 		],
 		run: options => run_bench(options),
 	)
-	return cmd.execute(arguments())
+	return cmd.execute(args())
 }

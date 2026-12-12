@@ -4,8 +4,8 @@
 // Usage: ms run bench/perf/suite/gen.ms -- <output-directory> [scale]
 // scale 1 makes about 25 MB per file; every file is a pure function of the scale.
 import (
-	arguments from "@std/os/env.ms",
 	create_directory, write_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 )
 
 type Rng {
@@ -111,7 +111,7 @@ fn tree(dir &String, scale Int) Void {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.length() < 1 { return 2 }
 
 	scale := if args.length() > 1 { (args[1].parse_int() or 1) } else { 1 }

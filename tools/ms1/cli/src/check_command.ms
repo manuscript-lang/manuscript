@@ -16,8 +16,7 @@ import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	JsonValue from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
-	working_directory from "@std/os/env.ms",
-	process_info, run from "@std/os/process.ms",
+	process_info, run, working_directory from "@std/os/process.ms",
 
 	CheckedInput,
 	check_file_report,

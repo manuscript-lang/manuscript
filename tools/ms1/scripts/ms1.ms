@@ -12,7 +12,7 @@
 // are. MS names the C ms (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/ms1/scripts/ms1.ms -- ms1|ms2
 import (
-	arguments, working_directory from "@std/os/env.ms",
+	args, working_directory from "@std/os/process.ms",
 
 	note from "./lib.ms",
 	build_ms1, build_ms2 from "./selfhost.ms",
@@ -20,7 +20,7 @@ import (
 
 fn main() Int {
 	root := working_directory().get()
-	which := arguments().get_or(0, "ms1")
+	which := args().get_or(0, "ms1")
 	built := if which == "ms2" { build_ms2(root) } else { build_ms1(root) }
 	if built.is_empty() { return 1 }
 
