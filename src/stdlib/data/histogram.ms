@@ -131,13 +131,7 @@ fn var Histogram.reset() Void {
 
 // Creates an empty histogram.
 export fn histogram() Histogram {
-	return Histogram(zeros(), 0, 0, 0, 0, 0)
-}
-
-fn zeros() List[Int] {
-	var counts = List[Int](reserve: BUCKETS)
-	for _index in 0..BUCKETS { counts.append(0) }
-	return counts
+	return Histogram([0].repeated(BUCKETS), 0, 0, 0, 0, 0)
 }
 
 fn bucket_of(value Int) UInt {

@@ -16,8 +16,3 @@ export jpeg_dct_matrix := [
 	1448, -1138, -784, 2008, -1448, -400, 1892, -1702, 1448, -1702, 784, 400, -1448,
 	2008, -1892, 1138, 1448, -2008, 1892, -1702, 1448, -1138, 784, -400
 ]
-
-// Returns `count` zero integers.
-export fn jpeg_zeros(count UInt) List[Int] {
-	return [0].repeated(count)
-}

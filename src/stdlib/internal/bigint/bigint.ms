@@ -416,8 +416,7 @@ export fn msstd_bigint_to_int(hold a &BigInt) Int? {
 	bits := msstd_big_bits(a)
 	if bits > 64 { return null }
 
-	zero UInt8 := 0
-	var buf = [zero].repeated(8)
+	var buf List[UInt8] = [0].repeated(8)
 	void msstd_big_to_le(a, buf, 8)
 
 	mag := u64_word_from_le(buf, 8)
@@ -449,8 +448,7 @@ fn low_bits_set(raw &List[UInt8], count Int) Bool {
 
 // The 64 bits of `a` from bit `shift` up, as an unsigned word.
 fn word_at(hold a &BigInt, shift Int) UInt64 {
-	zero UInt8 := 0
-	var buf = [zero].repeated(8)
+	var buf List[UInt8] = [0].repeated(8)
 	void msstd_big_to_le(msstd_big_rshift_mag(a, shift), buf, 8)
 	return u64_word_from_le(buf, 8)
 }
@@ -470,9 +468,8 @@ export fn msstd_bigint_to_float(hold a &BigInt) Float {
 	// in.
 	shift := bits - 64
 	var word = word_at(a, shift)
-	zero UInt8 := 0
 	nbytes := count_of((bits + 7) / 8)
-	var raw = [zero].repeated(nbytes)
+	var raw List[UInt8] = [0].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
 
 	if low_bits_set(raw, shift) {
@@ -575,9 +572,8 @@ export fn msstd_bigint_shift_right(hold a &BigInt, count Int) BigInt! {
 	mag := msstd_big_rshift_mag(a, count)
 	if s > 0 { return ok(mag) }
 
-	zero UInt8 := 0
 	nbytes := count_of((bits + 7) / 8)
-	var raw = [zero].repeated(nbytes)
+	var raw List[UInt8] = [0].repeated(nbytes)
 	void msstd_big_to_le(a, raw, nbytes)
 	if low_bits_set(raw, count) { return ok(-mag - msstd_bigint_from_int(1)) }
 
@@ -585,8 +581,7 @@ export fn msstd_bigint_shift_right(hold a &BigInt, count Int) BigInt! {
 }
 
 fn to_twos_le(hold a &BigInt, len UInt) List[UInt8] {
-	zero UInt8 := 0
-	var out = [zero].repeated(len)
+	var out List[UInt8] = [0].repeated(len)
 	if msstd_big_sign(a) == 0 { return out }
 
 	void msstd_big_to_le(a, out, len)
@@ -614,14 +609,13 @@ fn bitwise_op(hold a, b &BigInt, op Int) BigInt {
 	len := count_of(mb / 8 + 1)
 	la := to_twos_le(a, len)
 	lb := to_twos_le(b, len)
-	zero UInt8 := 0
-	var out = [zero].repeated(len)
+	var out List[UInt8] = [0].repeated(len)
 
 	for i in 0..len {
 		va := la[i].to_int()
 		vb := lb[i].to_int()
 		res := if op == 0 { va & vb } else if op == 1 { va | vb } else { va ^ vb }
-		out[i] = res.to_uint8() or zero
+		out[i] = res.to_uint8() or 0
 	}
 
 	neg := (out[len - 1].to_int() & 128) != 0

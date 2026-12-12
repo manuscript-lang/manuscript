@@ -36,10 +36,6 @@ export fn dns_type_of_kind(kind DnsKind) UInt {
 	return DNS_SRV
 }
 
-export fn get_u16(b &Bytes, at UInt) UInt {
-	return b.uint16_be(at).get_or(0).to_uint64()
-}
-
 export fn append_u16(var out &BytesBuilder, v UInt) Void {
 	out.append_uint16_be((v.to_int() or 0).to_uint16() or 0)
 }
@@ -287,8 +283,8 @@ fn read_answer(
 	if named == null or named.next + 10 > n { return null }
 
 	next := named.next
-	record_type := get_u16(msg, next)
-	length := get_u16(msg, next + 8)
+	record_type := msg.uint16_be(next).to_optional()?.to_uint64()
+	length := msg.uint16_be(next + 8).to_optional()?.to_uint64()
 	data := next + 10
 	if data + length > n { return null }
 	if record_type != qtype { return data + length }
@@ -303,16 +299,18 @@ fn read_answer(
 export fn parse_response(msg &Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 	if msg.length() < DNS_HEADER { return null }
 
-	flags := get_u16(msg, 2)
+	flags := msg.uint16_be(2).to_optional()?.to_uint64()
 	if (flags / 32768) % 2 == 0 { return null }
 
-	skipped := skip_questions(msg, get_u16(msg, 4), DNS_HEADER)
+	skipped := skip_questions(
+		msg, msg.uint16_be(4).to_optional()?.to_uint64(), DNS_HEADER
+	)
 	if skipped == null { return null }
 
 	var at UInt = skipped
 	var records List[DnsRecord] = []
 
-	for _a in 0..get_u16(msg, 6) {
+	for _a in 0..msg.uint16_be(6).to_optional()?.to_uint64() {
 		after := read_answer(msg, qtype, kind, at, records)
 		if after == null { return null }
 
@@ -320,8 +318,8 @@ export fn parse_response(msg &Bytes, qtype UInt, kind DnsKind) DnsAnswer? {
 	}
 
 	return DnsAnswer(
-		id: get_u16(msg, 0), truncated: (flags / 512) % 2 == 1, rcode: flags % 16,
-		records: records
+		id: msg.uint16_be(0).to_optional()?.to_uint64(),
+		truncated: (flags / 512) % 2 == 1, rcode: flags % 16, records: records
 	)
 }
 

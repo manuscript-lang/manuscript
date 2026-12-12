@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	decode_bmp, encode_bmp from "@std/image/bmp.ms",
-	Raster, byte, byte_up, pixel_count, unsupported, zeroed from "@std/image/codec.ms",
+	Raster, byte, byte_up, pixel_count, unsupported from "@std/image/codec.ms",
 	decode_jpeg from "@std/image/jpeg.ms",
 	JpegSettings, jpeg_encode from "@std/image/jpeg_encode.ms",
 	decode_png, encode_png from "@std/image/png.ms",
@@ -471,7 +471,7 @@ export fn new_image(
 
 	count := pixel_count(width, height, max_pixels)?
 	n := mode.channels()
-	var pixels = zeroed(count * n)
+	var pixels List[UInt8] = [0].repeated(count * n)
 	if mode == ColorMode.GrayAlpha or mode == ColorMode.Rgba {
 		for i in 0..count {
 			pixels[i * n + n - 1] = byte(255)

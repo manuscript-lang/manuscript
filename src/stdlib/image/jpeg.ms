@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Raster, bad, pixel_count, unsupported from "@std/image/codec.ms",
-	jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
+	jpeg_zigzag from "@std/image/jpeg_tables.ms",
 
 	BLOCK_COEFS,
 	HUFFMAN_LENGTHS,
@@ -14,10 +14,6 @@ import (
 	empty_huffman from "@std/internal/jpeg/entropy.ms",
 	jpeg_raster from "@std/internal/jpeg/raster.ms",
 )
-
-fn be16(data &Bytes, at UInt) UInt {
-	return data.get(at).to_uint64() * 256 + data.get(at + 1).to_uint64()
-}
 
 // A scan header: the scan and the Huffman table selectors of each member component.
 type JpegScanHeader {
@@ -53,11 +49,11 @@ fn jpeg_decoder() JpegDecoder {
 // The quantization table of 64 entries (bytes or, with `precision` 1, 16-bit values) at
 // `at`, in natural order.
 fn jpeg_quant_table(data &Bytes, at, precision UInt) List[Int]! {
-	var table = jpeg_zeros(BLOCK_COEFS)
+	var table = [0].repeated(BLOCK_COEFS)
 
 	for zi in 0..BLOCK_COEFS {
 		v := if precision == 1 {
-			be16(data, at + zi * 2)
+			data.uint16_be(at + zi * 2)?.to_uint64()
 		} else {
 			data.get(at + zi).to_uint64()
 		}
@@ -78,7 +74,7 @@ fn is_standalone_marker(marker UInt) Bool {
 fn segment_length(data &Bytes, at UInt) UInt! {
 	if at + 2 > data.length() { return error(bad("truncated JPEG segment")) }
 
-	length := be16(data, at)
+	length := data.uint16_be(at)?.to_uint64()
 	if length < 2 or at + length > data.length() {
 		return error(bad("truncated JPEG segment"))
 	}
@@ -153,8 +149,8 @@ fn var JpegDecoder.frame_header(data &Bytes, body, length UInt) UInt! {
 		return error(unsupported(f"JPEG sample precision {data.get(body)}"))
 	}
 
-	self.height = be16(data, body + 1)
-	self.width = be16(data, body + 3)
+	self.height = data.uint16_be(body + 1).get_or(0).to_uint64()
+	self.width = data.uint16_be(body + 3).get_or(0).to_uint64()
 
 	count := data.get(body + 5).to_uint64()
 	if self.height == 0 {
@@ -221,7 +217,7 @@ fn var JpegDecoder.read_misc(data &Bytes, marker, body, length UInt) Void! {
 fn var JpegDecoder.read_restart_interval(data &Bytes, body, length UInt) Void! {
 	if length != 4 { return error(bad("bad JPEG restart interval")) }
 
-	self.restart = be16(data, body)
+	self.restart = data.uint16_be(body)?.to_uint64()
 }
 
 // Reads the colour transform of an Adobe APP14 segment; other APP14 segments are
@@ -343,7 +339,7 @@ fn var JpegDecoder.allocate_member(head &JpegScanHeader, c UInt) Void! {
 	}
 
 	self.comps[c].quant = self.quants[self.comps[c].tq].clone()
-	self.comps[c].coef = jpeg_zeros(
+	self.comps[c].coef = [0].repeated(
 		self.comps[c].blocks_wide * self.comps[c].blocks_high * 64
 	)
 }

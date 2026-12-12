@@ -7,9 +7,7 @@ import (
 	byte_up,
 	pixel_count,
 	too_big,
-	unsupported,
-	zero_words,
-	zeroed from "@std/image/codec.ms",
+	unsupported from "@std/image/codec.ms",
 	CompressionFormat, compress, decompress from "@std/io/archive.ms",
 )
 
@@ -22,13 +20,6 @@ CHUNK_PLTE UInt := 1347179589
 CHUNK_TRNS UInt := 1951551059
 CHUNK_IDAT UInt := 1229209940
 CHUNK_IEND UInt := 1229278788
-
-fn be32(data &Bytes, at UInt) UInt {
-	return (
-		data.get(at).to_uint64() * 16777216 + data.get(at + 1).to_uint64() * 65536
-		+ data.get(at + 2).to_uint64() * 256 + data.get(at + 3).to_uint64()
-	)
-}
 
 // The seven Adam7 passes as [x start, y start, x step, y step]; non-interlaced is one
 // pass.
@@ -129,8 +120,8 @@ fn png_header_chunk(
 		return error(bad("bad PNG header chunk"))
 	}
 
-	info.width = be32(data, body)
-	info.height = be32(data, body + 4)
+	info.width = data.uint32_be(body)?.to_uint64()
+	info.height = data.uint32_be(body + 4)?.to_uint64()
 	info.depth = data.get(body + 8).to_uint64()
 	info.color = data.get(body + 9).to_int()
 	if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
@@ -199,14 +190,17 @@ fn png_apply(var info &PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?) Voi
 fn png_chunk_step(var info &PngInfo, data &Bytes, at UInt, max_pixels UInt?) UInt! {
 	if data.length() - at < 12 { return error(bad("truncated PNG chunk")) }
 
-	length := be32(data, at)
+	length := data.uint32_be(at).get_or(0).to_uint64()
 	if length > data.length() - at - 12 {
 		return error(bad("PNG chunk longer than the file"))
 	}
 
-	chunk := Chunk(at: at, body: at + 8, length: length, kind: be32(data, at + 4))
+	chunk := Chunk(
+		at: at, body: at + 8, length: length,
+		kind: data.uint32_be(at + 4).get_or(0).to_uint64()
+	)
 	crc := crc32(data.view(at + 4, chunk.body + length)).to_uint64()
-	if be32(data, chunk.body + length) != crc {
+	if data.uint32_be(chunk.body + length).get_or(0).to_uint64() != crc {
 		return error(bad("PNG chunk checksum mismatch"))
 	}
 	if not info.have_header and chunk.kind != CHUNK_IHDR {
@@ -274,7 +268,7 @@ fn png_unfilter(raw &Bytes, pos UInt, prev &List[UInt], step UInt) List[UInt]! {
 	filter := raw.get(pos).to_uint64()
 	if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
 
-	var cur = zero_words(prev.length())
+	var cur List[UInt] = [0].repeated(prev.length())
 
 	for i in 0..prev.length() {
 		x := raw.get(pos + 1 + i).to_uint64()
@@ -412,7 +406,7 @@ fn var PngOutput.pass(info &PngInfo, pass &List[UInt]) Void! {
 	var step UInt = 1
 	if bits_per_pixel >= 8 { step = bits_per_pixel / 8 }
 
-	var prev = zero_words(row_bytes)
+	var prev List[UInt] = [0].repeated(row_bytes)
 
 	for row in 0..ph {
 		cur := png_unfilter(self.raw, self.pos, prev, step)?
@@ -457,7 +451,7 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Raster! {
 	}
 
 	m := png_out_channels(info.color, not info.transparency.is_empty())
-	var out = PngOutput(raw: raw, pos: 0, channels: m, pixels: zeroed(count * m))
+	var out = PngOutput(raw: raw, pos: 0, channels: m, pixels: [0].repeated(count * m))
 	for pass in png_passes(info.interlaced) {
 		out.pass(info, pass)?
 	}
@@ -544,7 +538,7 @@ export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 
 	var raw = BytesBuilder()
 	row_bytes := width * n
-	var prev = zero_words(row_bytes)
+	var prev List[UInt] = [0].repeated(row_bytes)
 
 	for y in 0..height {
 		var row = List[UInt](reserve: row_bytes)

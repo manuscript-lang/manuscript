@@ -1,7 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	byte, byte_up, too_big, zero_words from "@std/image/codec.ms",
-	jpeg_dct_matrix, jpeg_zeros, jpeg_zigzag from "@std/image/jpeg_tables.ms",
+	byte, byte_up, too_big from "@std/image/codec.ms",
+	jpeg_dct_matrix, jpeg_zigzag from "@std/image/jpeg_tables.ms",
 )
 
 // ---- JPEG encoder ----
@@ -60,8 +60,8 @@ type JpegCodes {
 }
 
 fn jpeg_codes(counts, values &List[UInt]) JpegCodes {
-	var code = zero_words(256)
-	var size = zero_words(256)
+	var code List[UInt] = [0].repeated(256)
+	var size List[UInt] = [0].repeated(256)
 	var next UInt = 0
 	var index UInt = 0
 
@@ -128,8 +128,8 @@ fn bit_length(value Int) UInt {
 // So a column's sum over eight inputs is a sum over four sums (even columns) or
 // four differences (odd columns) of mirrored inputs, half the multiplications.
 fn jpeg_rows(plane &List[Int], stride, x0, y0 UInt) List[Int] {
-	var tmp = jpeg_zeros(64)
-	var mirror = jpeg_zeros(8)
+	var tmp = [0].repeated(64)
+	var mirror = [0].repeated(8)
 
 	for y in 0..BLOCK {
 		row := (y0 + y) * stride + x0
@@ -160,7 +160,7 @@ fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[I
 	tmp := jpeg_rows(plane, stride, x0, y0)
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
-	var folded = jpeg_zeros(BLOCK_AREA)
+	var folded = [0].repeated(BLOCK_AREA)
 
 	for k in 0..HALF_BLOCK {
 		for u in 0..BLOCK {
@@ -171,7 +171,7 @@ fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[I
 		}
 	}
 
-	var levels = jpeg_zeros(BLOCK_AREA)
+	var levels = [0].repeated(BLOCK_AREA)
 
 	for zi in 0..BLOCK_AREA {
 		at := jpeg_zigzag[zi]
@@ -330,7 +330,7 @@ fn jpeg_check(width, height, channels UInt, settings &JpegSettings) Void! {
 // Averages each 2x2 block of the full-resolution chroma `plane` (`pw` wide, `ph` tall).
 fn jpeg_halved(plane &List[Int], pw, ph UInt) List[Int] {
 	cw := pw / 2
-	var small = jpeg_zeros(cw * (ph / 2))
+	var small = [0].repeated(cw * (ph / 2))
 
 	for y in 0..ph / 2 {
 		for x in 0..cw {
@@ -364,8 +364,8 @@ fn jpeg_planes(
 	var planes = JpegPlanes(
 		width: width, height: height, pw: pw, ph: ph, cw: pw, unit_size: unit_size,
 		mcus_x: mcus_x, mcus_y: mcus_y, color: color, sub: sub,
-		luma: jpeg_zeros(pw * ph), cb: jpeg_zeros(chroma_area),
-		cr: jpeg_zeros(chroma_area)
+		luma: [0].repeated(pw * ph), cb: [0].repeated(chroma_area),
+		cr: [0].repeated(chroma_area)
 	)
 
 	for y in 0..ph {

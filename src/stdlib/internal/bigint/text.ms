@@ -114,8 +114,7 @@ fn parse_pow2(raw &Bytes, start UInt, radix Int, neg Bool) BigInt {
 	len := total - start
 	bpd := bits_per_digit(radix).to_uint64() or 0
 	nbytes := (len * bpd + 7) / 8 + 1
-	zero UInt8 := 0
-	var mag = [zero].repeated(nbytes)
+	var mag List[UInt8] = [0].repeated(nbytes)
 
 	for i in 0..len {
 		v := radix_digit(raw.get(total - 1 - i).to_int())
@@ -126,7 +125,7 @@ fn parse_pow2(raw &Bytes, start UInt, radix Int, neg Bool) BigInt {
 			bit := i * bpd + k
 			byte_idx := bit / 8
 			bit_idx := (bit % 8).to_int() or 0
-			mag[byte_idx] = (mag[byte_idx].to_int() | (1 << bit_idx)).to_uint8() or zero
+			mag[byte_idx] = (mag[byte_idx].to_int() | (1 << bit_idx)).to_uint8() or 0
 		}
 	}
 
@@ -207,8 +206,7 @@ fn format_pow2(hold a &BigInt, radix Int, neg Bool) String {
 	if bits != 0 { count = (bits + bpd - 1) / bpd }
 
 	nbytes := (count * bpd) / 8 + 1
-	zero UInt8 := 0
-	var mag = [zero].repeated(nbytes)
+	var mag List[UInt8] = [0].repeated(nbytes)
 	void msstd_big_to_le(a, mag, nbytes)
 
 	dbytes := DIGITS.view_bytes()

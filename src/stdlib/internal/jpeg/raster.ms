@@ -1,5 +1,5 @@
 import (
-	Raster, byte, zeroed from "@std/image/codec.ms",
+	Raster, byte from "@std/image/codec.ms",
 	jpeg_dct_matrix from "@std/image/jpeg_tables.ms",
 
 	BLOCK_COEFS, JpegComponent, NO_CODE from "@std/internal/jpeg/entropy.ms",
@@ -59,7 +59,7 @@ fn jpeg_idct_columns(tmp &List[Int], var plane &List[UInt8], stride, ox, oy UInt
 // Dequantizes and inverse-transforms every block of `comp` into a padded sample plane.
 fn jpeg_plane(comp &JpegComponent) List[UInt8] {
 	stride := comp.blocks_wide * DCT_SIZE
-	var plane = zeroed(stride * comp.blocks_high * DCT_SIZE)
+	var plane List[UInt8] = [0].repeated(stride * comp.blocks_high * DCT_SIZE)
 	var tmp = [0].repeated(BLOCK_COEFS)
 	var c = [0].repeated(DCT_SIZE)
 
@@ -305,7 +305,7 @@ export fn jpeg_raster(
 	var m UInt = 3
 	if count == 1 { m = 1 }
 
-	var pixels = zeroed(width * height * m)
+	var pixels List[UInt8] = [0].repeated(width * height * m)
 	var s = [0, 0, 0, 0]
 	var rows = comps.map(c => [0].repeated(width))
 

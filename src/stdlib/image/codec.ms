@@ -61,17 +61,6 @@ export fn pixel_count(width, height UInt, max_pixels UInt?) UInt! {
 	return ok(count)
 }
 
-// Returns `count` zero words.
-export fn zero_words(count UInt) List[UInt] {
-	var one List[UInt] = [0]
-	return one.repeated(count)
-}
-
-// Returns `count` zero bytes.
-export fn zeroed(count UInt) List[UInt8] {
-	return [(0.to_uint8() or 0)].repeated(count)
-}
-
 // Clamps an unsigned value to a byte, 255 at most.
 export fn byte_up(value UInt) UInt8 {
 	if value >= 255 { return 255.to_uint8() or 0 }
