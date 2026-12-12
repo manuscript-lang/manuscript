@@ -184,16 +184,16 @@ fn move StdoutTransport.close() Void! {
 // same destination), so loggers can write from several threads and closing one leaves
 // the others open.
 export opaque type Logger {
-	// Internal state: the lowest level number that is written.
+	// The lowest level number that is written.
 	threshold Int
-	// Internal state: whether records carry a `time` field.
+	// Whether records carry a `time` field.
 	timestamp Bool
-	// Internal state: the transport this logger writes to; each child owns a duplicate.
+	// The transport this logger writes to; each child owns a duplicate.
 	transport Transport
-	// Internal state: the largest record in bytes including the newline; null is
+	// The largest record in bytes including the newline; null is
 	// unlimited.
 	max_bytes UInt?
-	// Internal state: JSON text of the fields bound by `child`, written as `context`;
+	// JSON text of the fields bound by `child`, written as `context`;
 	// null if unbound.
 	context String?
 }

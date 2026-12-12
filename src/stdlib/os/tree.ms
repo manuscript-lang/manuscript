@@ -147,7 +147,7 @@ export type MemoryTree {
 	files Map[String, Bytes]
 	// Clean paths of directories; the root is the empty string and always present.
 	directories Set[String]
-	// Internal state: clean paths of the entries directly under each directory, so
+	// Clean paths of the entries directly under each directory, so
 	// listing is not a scan of the tree.
 	kids Map[String, Set[String]] = Map[String, Set[String]]()
 }
@@ -323,7 +323,7 @@ export type EmbeddedTree {
 	indexes Map[String, Int]
 	// Clean paths of every directory, including the root (the empty string).
 	directories Set[String]
-	// Internal state: clean paths directly under each directory, so listing is not a
+	// Clean paths directly under each directory, so listing is not a
 	// scan of the tree.
 	kids Map[String, List[String]]
 	// Returns the bytes of the file with that number.

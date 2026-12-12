@@ -5,8 +5,8 @@ import (
 	Attr, Parser, alloc, append_child from "@std/internal/html/parser.ms",
 	QUIRKY_IDS,
 	ascii_equal_fold,
-	go_lower,
 	is_html_whitespace,
+	lower_scalars,
 	valid_boundary from "@std/internal/html/text.ms",
 )
 
@@ -67,7 +67,7 @@ fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 // keyword.
 fn read_identifiers(b &Bytes, size, pos UInt) DoctypeIds {
 	var ids = DoctypeIds()
-	ids.key = go_lower(b.view(pos, pos + 6).decode_utf8() or "")
+	ids.key = lower_scalars(b.view(pos, pos + 6).decode_utf8() or "")
 	ids.pos = pos + 6
 	if not valid_boundary(b, ids.pos) { ids.pos = size }
 	if ids.key == "" { ids.key = "?" }
@@ -96,7 +96,7 @@ fn public_id_quirky(public_id &String, count UInt) Bool {
 // Whether the identifiers put the document in quirks mode.
 fn identifiers_quirky(keys, values &List[String]) Bool {
 	if keys.is_empty() { return false }
-	if keys[0] == "public" and public_id_quirky(go_lower(values[0]), keys.length()) {
+	if keys[0] == "public" and public_id_quirky(lower_scalars(values[0]), keys.length()) {
 		return true
 	}
 
@@ -124,7 +124,7 @@ export fn add_doctype(var p &Parser, text &String) Bool {
 	}
 
 	name := b.view(0, space).decode_utf8() or ""
-	node := alloc(p, K_DOCTYPE, 0, go_lower(name))
+	node := alloc(p, K_DOCTYPE, 0, lower_scalars(name))
 	append_child(p, 1, node)
 
 	pos := skip_whitespace(b, size, space)

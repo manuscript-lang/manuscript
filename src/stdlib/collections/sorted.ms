@@ -267,12 +267,11 @@ fn SortedMap[K Comparable, V].for_each(operation fn(&K, &V) Void) Void {
 	}
 }
 
-// Internal: where one entry sits: its chunk, and its index in that chunk.
+// Where one entry sits: its chunk, and its index in that chunk.
 type Spot {
 	chunk, at UInt
 }
 
-// Internal: the spot of the smallest key that is at least `key`, or `null`.
 fn ceiling_spot[K Comparable, V](map &SortedMap[K, V], key &K) Spot? {
 	if map.size == 0 { return null }
 
@@ -283,7 +282,6 @@ fn ceiling_spot[K Comparable, V](map &SortedMap[K, V], key &K) Spot? {
 	return Spot(c, at)
 }
 
-// Internal: the spot of the largest key that is at most `key`, or `null`.
 fn floor_spot[K Comparable, V](map &SortedMap[K, V], key &K) Spot? {
 	if map.size == 0 { return null }
 
@@ -502,7 +500,7 @@ fn hold SortedSet[T].values() List[SortedItem[T]] {
 	return self.members.keys()
 }
 
-// Internal: orders two keys: negative when `left` sorts first, zero when equal,
+// Orders two keys: negative when `left` sorts first, zero when equal,
 // positive when
 // `right` sorts first.
 fn order[T Comparable](left, right &T) Int {

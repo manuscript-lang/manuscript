@@ -34,8 +34,6 @@ export fn caller_site() String {
 	panic("caller_site() is only valid as a parameter default")
 }
 
-// Internal: builds a failed expectation: an `Error` with `message`, kind `EIO`, and
-// the failing call's position in `details["site"]`.
 fn failure(message, site &String) Error {
 	var details = Map[String, String]()
 	details.add("site", site.clone())

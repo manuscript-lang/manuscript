@@ -14,7 +14,7 @@ import (
 // Steps between them are in `@std/io/steps.ms`; handing a stream to another thread is
 // `@std/io/forward.ms`.
 
-// Internal: the items of a list, in order. The list belongs to the stream and is held
+// The items of a list, in order. The list belongs to the stream and is held
 // last item first, so `pop` moves the next one out.
 type ListSource[T] {
 	items List[T]
@@ -35,7 +35,7 @@ export fn from_list[T](items List[T]) ReadStream[T] {
 	return ReadStream[T](ListSource[T](reversed))
 }
 
-// Internal: chunks of at most `chunk` bytes of `data`.
+// Chunks of at most `chunk` bytes of `data`.
 type BytesSource {
 	data Bytes
 	at, chunk UInt
@@ -157,7 +157,7 @@ export fn copy[T](input ReadStream[T], output WriteStream[T]) Int! {
 	return ok(count)
 }
 
-// Internal: batches small byte writes into a `BytesBuilder` before forwarding them.
+// Batches small byte writes into a `BytesBuilder` before forwarding them.
 type BufferedSink {
 	output WriteStream[Bytes]
 	buffer BytesBuilder
@@ -244,7 +244,7 @@ export fn buffered_writer(
 	))
 }
 
-// Internal: coalesces small incoming byte chunks up to `chunk` bytes.
+// Coalesces small incoming byte chunks up to `chunk` bytes.
 type BufferedSource {
 	input ReadStream[Bytes]
 	buffer BytesBuilder

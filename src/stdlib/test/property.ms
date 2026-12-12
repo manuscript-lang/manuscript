@@ -368,7 +368,7 @@ export fn settings(runs Int = 100) Settings {
 	return found
 }
 
-// Internal: the result of running one case: the replayed source, and the failure when
+// The result of running one case: the replayed source, and the failure when
 // the property did not hold.
 type Outcome {
 	source Source
@@ -410,8 +410,6 @@ fn run_property[T](property fn(&T) Void!, value &T) Void {
 	}
 }
 
-// Internal: the order that guarantees shrinking terminates: fewer draws first, then
-// lexicographically smaller.
 fn simpler(candidate, current &List[Int]) Bool {
 	if candidate.length() != current.length() {
 		return candidate.length() < current.length()

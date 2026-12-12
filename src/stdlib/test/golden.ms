@@ -25,8 +25,6 @@ fn updating() Bool {
 	return false
 }
 
-// Internal: names the first line where two texts differ, with both sides, so a
-// mismatch is readable without a diff tool.
 fn first_difference(expected, actual &String) String {
 	want := expected.split("\n")
 	got := actual.split("\n")

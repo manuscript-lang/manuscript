@@ -6,11 +6,10 @@ import (
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
-// Character-reference decoding and text escaping for `@std/data/html.ms`, from Go's
-// html/escape.go.
+// Character-reference decoding and text escaping for `@std/data/html.ms`.
 
 // The HTML5 named character references as fixed-width rows, sorted bytewise (generated
-// from golang.org/x/net/html/entity.go plus `nGt;` and `nLt;`, which that table omits).
+// from the HTML5 entity table plus `nGt;` and `nLt;`, which that table omits).
 // A row is the name padded with `.` to 32 bytes, then the first and the second code
 // point as five hex digits each (the second is 00000 for a single code point). The
 // source holds twelve rows to a line and the line breaks are dropped.

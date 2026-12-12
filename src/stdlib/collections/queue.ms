@@ -68,8 +68,6 @@ fn hold Queue[T].get(index UInt) &T? {
 	return self.items[self.head + index]
 }
 
-// Internal: orders two values: negative when `left` dequeues first, zero when equal
-// and positive when `right` dequeues first.
 fn order[T Comparable](left, right &T) Int {
 	return left.compare(right)
 }
