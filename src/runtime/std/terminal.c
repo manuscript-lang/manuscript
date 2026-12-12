@@ -6,12 +6,12 @@
 #include <signal.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <uv.h>
 #ifdef _WIN32
-#include <windows.h>
+#include <io.h>
 #else
 #include <sys/ioctl.h>
 #endif
-#include <uv.h>
 #include "abi/abi.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
