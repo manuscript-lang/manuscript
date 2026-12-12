@@ -79,7 +79,6 @@ import (
 	fs_hard_link,
 	fs_list,
 	fs_open_directory_entries,
-	fs_open_flags,
 	fs_open_raw,
 	fs_remove,
 	fs_rename,
@@ -406,10 +405,10 @@ fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 }
 
 fn seek_origin(origin Seek) Int {
-	match origin {
-		Start => return 0
-		Current => return 1
-		End => return 2
+	return match origin {
+		Start => 0
+		Current => 1
+		End => 2
 	}
 }
 
@@ -914,8 +913,7 @@ export fn open(
 	path &PathLike, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()
 ) FileHandle! {
 	native := fs_open_raw(
-		path.path_text().view_bytes(), fs_open_flags(mode, options.exclusive),
-		options.permissions
+		path.path_text().view_bytes(), mode, options.exclusive, options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }

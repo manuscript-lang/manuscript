@@ -177,20 +177,20 @@ fn check_header(header &JsonValue, check &JwtCheck) Void! {
 }
 
 fn header_algorithm_matches(value &JsonValue, algorithm JwtAlgorithm) Bool {
-	match value {
-		StringValue(name) => return name == algorithm_name(algorithm)
-		_ => return false
+	return match value {
+		StringValue(name) => name == algorithm_name(algorithm)
+		_ => false
 	}
 }
 
 fn algorithm_name(algorithm JwtAlgorithm) String {
-	match algorithm {
-		Hs256 => return "HS256"
-		Hs384 => return "HS384"
-		Hs512 => return "HS512"
-		Rs256 => return "RS256"
-		Es256 => return "ES256"
-		EdDsa => return "EdDSA"
+	return match algorithm {
+		Hs256 => "HS256"
+		Hs384 => "HS384"
+		Hs512 => "HS512"
+		Rs256 => "RS256"
+		Es256 => "ES256"
+		EdDsa => "EdDSA"
 	}
 }
 
@@ -208,11 +208,11 @@ fn decode_json[T Data](part &String, limit UInt?) T! {
 }
 
 fn hmac_hash(algorithm JwtAlgorithm) HashAlgorithm? {
-	match algorithm {
-		Hs256 => return HashAlgorithm.Sha256
-		Hs384 => return HashAlgorithm.Sha384
-		Hs512 => return HashAlgorithm.Sha512
-		_ => return null
+	return match algorithm {
+		Hs256 => HashAlgorithm.Sha256
+		Hs384 => HashAlgorithm.Sha384
+		Hs512 => HashAlgorithm.Sha512
+		_ => null
 	}
 }
 

@@ -5,17 +5,17 @@ import (
 	Regex from "@std/regex.ms",
 
 	ms_regex_copy_slots,
+	ms_regex_group_name,
 	ms_regex_scratch,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	RegexScratch from "@std/internal/abi/types.ms",
 	budget_of,
 	engine_error,
-	limit_exceeded,
 	ms_re_has_match,
-	msstd_re_group_name,
 	new_scan,
 	zero_budget from "@std/internal/regex/engine.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // Matching, captures, spans, and split over a compiled `Regex`. Compilation lives in
@@ -51,7 +51,7 @@ export fn re_find_all(re &Regex, text &String, max_matches UInt?) List[String]! 
 		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
-		if out.length() == limit { return limit_exceeded() }
+		if out.length() == limit { return error(limit_exceeded()) }
 
 		out.append(text.slice(sc.s, sc.e))
 	}
@@ -77,7 +77,7 @@ export fn re_find_all_spans(re &Regex, text &String, max_matches UInt?) List[UIn
 		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
-		if matches == limit { return limit_exceeded() }
+		if matches == limit { return error(limit_exceeded()) }
 
 		matches += 1
 		out.append(sc.s)
@@ -90,7 +90,7 @@ export fn re_find_all_spans(re &Regex, text &String, max_matches UInt?) List[UIn
 export fn re_split(re &Regex, text &String, max_pieces UInt?) List[String]! {
 	has_max := max_pieces != null
 	raw_limit := budget_of(max_pieces)
-	if has_max and raw_limit == 0 { return limit_exceeded() }
+	if has_max and raw_limit == 0 { return error(limit_exceeded()) }
 
 	match_limit := if has_max { raw_limit - 1 } else { I64_MAX }
 	raw := text.view_bytes()
@@ -103,7 +103,7 @@ export fn re_split(re &Regex, text &String, max_pieces UInt?) List[String]! {
 		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
-		if out.length() == match_limit { return limit_exceeded() }
+		if out.length() == match_limit { return error(limit_exceeded()) }
 
 		out.append(text.slice(piece_start, sc.s))
 		piece_start = sc.e
@@ -166,7 +166,7 @@ export fn re_captures_all(
 		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
-		if out.length() == limit { return limit_exceeded() }
+		if out.length() == limit { return error(limit_exceeded()) }
 
 		ms_regex_copy_slots(data, slots)
 		out.append(group_texts(text, slots, 0, pair_count))
@@ -192,7 +192,7 @@ export fn re_named_capture_pairs(re &Regex, text &String) List[String] {
 		ge := slots[g * 2 + 1]
 		if gs == NO_POS { continue }
 
-		name := msstd_re_group_name(re, g)
+		name := ms_regex_group_name(re, g)
 		if name.is_empty() { continue }
 
 		out.append(name)
@@ -273,7 +273,7 @@ fn collect_spans(
 		rc := sc.step(re, data, raw)
 		if rc == 0 { break }
 		if rc < 0 { return engine_error(rc) }
-		if not budget.charge(pair_count) { return limit_exceeded() }
+		if not budget.charge(pair_count) { return error(limit_exceeded()) }
 
 		ms_regex_copy_slots(data, slots)
 		if out.is_empty() { out.append(pair_count) }

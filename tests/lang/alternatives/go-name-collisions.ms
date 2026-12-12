@@ -4,10 +4,7 @@
 import expect_equal, expect_false from "@std/test/test.ms"
 
 type Spelled {
-	x_ Int
-	x Int
-	a_b Int
-	aB Int
+	x_, x, a_b, aB Int
 }
 
 interface Methods {
@@ -78,9 +75,9 @@ type Shape_Circle {
 }
 
 fn side(shape Shape) Int {
-	match shape {
-		Circle(radius) => return radius
-		Square(side) => return side
+	return match shape {
+		Circle(radius) => radius
+		Square(side) => side
 	}
 }
 
@@ -137,8 +134,7 @@ test "operations named like generated view methods stay callable" {
 	reporter Reporter := Tally(3)
 	expect_false(
 		(
-			reporter.describe() != "describe 3"
-			or reporter.receiver() != "receiver 3"
+			reporter.describe() != "describe 3" or reporter.receiver() != "receiver 3"
 		)
 	)?
 }

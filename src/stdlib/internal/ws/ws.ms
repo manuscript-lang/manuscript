@@ -9,6 +9,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	is_valid from "@std/data/utf8.ms",
+	WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
 	ms_serve_int_to_ptr,
@@ -73,14 +74,6 @@ import (
 	ws_shared_release,
 	ws_shield_enter from "@std/internal/ws/shared.ms",
 )
-
-// A message as the native layer reports it.
-export type RawWebSocketMessage {
-	// The payload bytes; for a text frame they are the UTF-8 encoding of the text.
-	data Bytes
-	// True for a text frame, false for a binary frame.
-	text Bool
-}
 
 WS_CONTROL_WRITE_NS := 1000000000
 WS_CLOSE_WRITE_NS := 100000000
@@ -417,7 +410,7 @@ fn reject_invalid_text(native &NativeWebSocket) Error {
 // clean close) or read on.
 type ReceiveStep {
 	done Bool
-	message RawWebSocketMessage?
+	message WebSocketMessage?
 }
 
 fn read_on() ReceiveStep {
@@ -449,7 +442,10 @@ fn handle_event(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep!
 			return error(reject_invalid_text(native))
 		}
 
-		message := RawWebSocketMessage(data: ev.data.clone(), text: ev.text)
+		message := WebSocketMessage(
+			ev.data.clone(),
+			if ev.text { WebSocketKind.Text } else { WebSocketKind.Binary }
+		)
 		return ok(ReceiveStep(done: true, message: message))
 	}
 
@@ -479,7 +475,7 @@ fn handle_polled(
 	return handle_event(native, ev, in_body)
 }
 
-fn receive_loop(native &NativeWebSocket, var decoder &WsDecoder) RawWebSocketMessage?! {
+fn receive_loop(native &NativeWebSocket, var decoder &WsDecoder) WebSocketMessage?! {
 	while true {
 		polled := decoder.poll()
 
@@ -495,7 +491,7 @@ fn receive_loop(native &NativeWebSocket, var decoder &WsDecoder) RawWebSocketMes
 
 export fn ws_session_receive(
 	native &NativeWebSocket, var decoder &WsDecoder
-) RawWebSocketMessage?! {
+) WebSocketMessage?! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())

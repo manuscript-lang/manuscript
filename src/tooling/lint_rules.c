@@ -91,6 +91,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "drop the `export` and the label so the helper is unexported, and describe what it does"},
     {"MSL149", "Redundant `= null` default", MS_LINT_WARNING,
      "delete `= null`: a `T?` parameter or field is null when no value is given"},
+    {"MSL161", "Match whose every arm returns", MS_LINT_WARNING,
+     "write `return match x { A => value }` so the match yields the returned value"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

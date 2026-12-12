@@ -9,10 +9,10 @@ enum Shape {
 }
 
 fn area(shape Shape) Int {
-	match shape {
-		Circle(r) => return 3 * r * r
-		Rect(w, h) => return w * h
-		Dot => return 0
+	return match shape {
+		Circle(r) => 3 * r * r
+		Rect(w, h) => w * h
+		Dot => 0
 	}
 
 	return -1

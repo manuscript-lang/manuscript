@@ -315,14 +315,20 @@ static bool hands_whole_value(const Uses *pass, const MsStmt *stmt) {
           ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)));
 }
 
+/* A returned value, or each arm value of a returned `match`: `return value` moves what it names. */
+static void mark_returned(void *ctx, const MsExpr *value) {
+  Uses *pass = ctx;
+  const bool part = pass->ref_result && (value->kind == MS_E_NAME || value->kind == MS_E_MEMBER);
+  if (!part) mark_move(pass, value);
+  (void)payload_of_owner(pass, value);
+}
+
 static bool borrows_var_field(const Uses *pass, const MsStmt *stmt);
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   if (stmt->kind == MS_S_RETURN) {
-    const bool part = pass->ref_result && stmt->u.expr != NULL && (stmt->u.expr->kind == MS_E_NAME || stmt->u.expr->kind == MS_E_MEMBER);
-    if (!part) mark_move(pass, stmt->u.expr);
-    (void)(stmt->u.expr != NULL && payload_of_owner(pass, stmt->u.expr));
+    ms_each_returned(stmt->u.expr, mark_returned, pass);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && borrows_var_field(pass, stmt)) {
     set_use(pass, stmt->u.bind.value->id, MS_USE_BORROW);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&

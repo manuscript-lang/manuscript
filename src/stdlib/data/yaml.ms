@@ -79,12 +79,12 @@ fn Maker.null_value() YamlValue {
 }
 
 fn Maker.scalar(kind ScalarKind, text String) YamlValue {
-	match kind {
-		Null => return YamlValue.Null
-		True => return YamlValue.BoolValue(true)
-		False => return YamlValue.BoolValue(false)
-		Number => return YamlValue.NumberValue(text)
-		Text => return YamlValue.StringValue(text)
+	return match kind {
+		Null => YamlValue.Null
+		True => YamlValue.BoolValue(true)
+		False => YamlValue.BoolValue(false)
+		Number => YamlValue.NumberValue(text)
+		Text => YamlValue.StringValue(text)
 	}
 }
 
@@ -338,10 +338,10 @@ fn valid_number(text &String) Bool {
 
 // "[]" or "{}" for an empty collection, and no text for anything else.
 fn empty_collection(value &YamlValue) String {
-	match value {
-		ArrayValue(values) => return if values.is_empty() { "[]" } else { "" }
-		ObjectValue(values) => return if values.is_empty() { "{}" } else { "" }
-		_ => return ""
+	return match value {
+		ArrayValue(values) => if values.is_empty() { "[]" } else { "" }
+		ObjectValue(values) => if values.is_empty() { "{}" } else { "" }
+		_ => ""
 	}
 }
 
@@ -362,10 +362,10 @@ fn emit_scalar(var out &String, value &YamlValue) Void! {
 }
 
 fn is_block(value &YamlValue) Bool {
-	match value {
-		ArrayValue(values) => return not values.is_empty()
-		ObjectValue(values) => return not values.is_empty()
-		_ => return false
+	return match value {
+		ArrayValue(values) => not values.is_empty()
+		ObjectValue(values) => not values.is_empty()
+		_ => false
 	}
 }
 
@@ -417,10 +417,10 @@ fn emit_object(var out &String, value &YamlValue, indent &String) Void! {
 }
 
 fn emit_block(var out &String, value &YamlValue, indent &String) Void! {
-	match value {
-		ArrayValue(_) => return emit_array(out, value, indent)
-		ObjectValue(_) => return emit_object(out, value, indent)
-		_ => return ok()
+	return match value {
+		ArrayValue(_) => emit_array(out, value, indent)
+		ObjectValue(_) => emit_object(out, value, indent)
+		_ => ok()
 	}
 }
 

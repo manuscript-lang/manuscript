@@ -2,7 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CloneMode, CopyOptions, FileInfo from "@std/os/fs.ms",
+	CloneMode, CopyOptions, FileInfo, OpenMode from "@std/os/fs.ms",
 
 	msstd_fs_file_clone_into,
 	msstd_fs_set_times,
@@ -144,7 +144,7 @@ type CopyStat {
 }
 
 fn open_source(source &Bytes, info &FileInfo) NativeFile! {
-	input := fs_open_raw(source, "r", 0)?
+	input := fs_open_raw(source, OpenMode.Read, false, 0)?
 	acquired := fs_file_stat(input)?
 
 	if not same_file(info, acquired) {
@@ -242,7 +242,7 @@ fn var Copier.fill_output(
 		return ok(output)
 	}
 
-	reopened := fs_open_raw(destination, "wx", info.permissions)?
+	reopened := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	self.copy_stream(reopened, input)?
 	fs_file_chmod(reopened, info.permissions)?
 	return ok(reopened)
@@ -254,7 +254,7 @@ fn var Copier.copy_file_bytes(
 	input := open_source(source, info)?
 	if exists { remove_ignoring_missing(destination)? }
 
-	output := fs_open_raw(destination, "wx", info.permissions)?
+	output := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	finished := self.fill_output(output, input, destination, info, options.clone)?
 	msstd_io_close(finished)?
 	void msstd_io_close(input)

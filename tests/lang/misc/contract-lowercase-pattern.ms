@@ -13,9 +13,9 @@ interface Get {
 fn item.get() Int => self.n
 
 fn read(value &Get) Int {
-	match value {
-		item(receiver) => return receiver.n
-		_ => return 0
+	return match value {
+		item(receiver) => receiver.n
+		_ => 0
 	}
 }
 

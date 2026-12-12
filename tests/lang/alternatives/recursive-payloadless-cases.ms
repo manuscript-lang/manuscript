@@ -26,17 +26,17 @@ fn build(depth Int) Tree {
 }
 
 fn count(tree &Tree) Int {
-	match tree {
-		Leaf => return 1
-		Gap => return 0
-		Node(left, right) => return count(left) + count(right)
+	return match tree {
+		Leaf => 1
+		Gap => 0
+		Node(left, right) => count(left) + count(right)
 	}
 }
 
 fn sum(chain Chain) Int {
-	match chain {
-		End => return 0
-		Link(value, rest) => return value + sum(rest)
+	return match chain {
+		End => 0
+		Link(value, rest) => value + sum(rest)
 	}
 }
 

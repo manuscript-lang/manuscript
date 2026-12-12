@@ -303,9 +303,9 @@ enum Event {
 }
 
 fn Event.to_json() JsonValue {
-	match self {
-		Created(id) => return tagged("created", id)
-		Deleted(id) => return tagged("deleted", id)
+	return match self {
+		Created(id) => tagged("created", id)
+		Deleted(id) => tagged("deleted", id)
 	}
 }
 

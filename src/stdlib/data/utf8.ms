@@ -63,9 +63,9 @@ export enum Utf8Decode {
 
 // Returns the decoded scalar, or `null` when the bytes were invalid or incomplete.
 fn Utf8Decode.scalar() Utf8Scalar? {
-	match self {
-		Scalar(value) => return value
-		_ => return null
+	return match self {
+		Scalar(value) => value
+		_ => null
 	}
 }
 

@@ -74,15 +74,18 @@ static void note_payload_match(void *ctx, const MsExpr *expr) {
   }
 }
 
-static void count_whole_returns(void *ctx, const MsStmt *stmt) {
+static void count_whole_return(void *ctx, const MsExpr *value) {
   WholeReturn *c = ctx;
-  if (stmt->kind != MS_S_RETURN || stmt->u.expr == NULL) return;
   c->returns++;
-  const MsRef *ref = stmt->u.expr->kind == MS_E_NAME ? ms_facts_ref(c->facts, stmt->u.expr->id) : NULL;
+  const MsRef *ref = value->kind == MS_E_NAME ? ms_facts_ref(c->facts, value->id) : NULL;
   if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-    for (uint32_t at = 0; at < c->npayloads; at++) c->payload_returns += c->payloads[at] == stmt->u.expr->u.sym ? 1u : 0u;
+    for (uint32_t at = 0; at < c->npayloads; at++) c->payload_returns += c->payloads[at] == value->u.sym ? 1u : 0u;
   }
   if (ref != NULL && ref->kind == MS_REF_PARAM) { c->same = c->params == 0 || c->local == ref->local; c->local = ref->local; c->params++; }
+}
+
+static void count_whole_returns(void *ctx, const MsStmt *stmt) {
+  if (stmt->kind == MS_S_RETURN) ms_each_returned(stmt->u.expr, count_whole_return, ctx);
 }
 
 /* What a call's callee hands back, read from its `return`s: `whole` when each returns the same parameter (`local`),

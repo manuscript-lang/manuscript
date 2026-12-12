@@ -148,9 +148,9 @@ export enum Crc64Polynomial {
 
 // The reflected polynomial as an Int bit pattern.
 fn Crc64Polynomial.reflected() Int {
-	match self {
-		Ecma => return -3932672073523589310
-		Iso => return -2882303761517117440
+	return match self {
+		Ecma => -3932672073523589310
+		Iso => -2882303761517117440
 	}
 }
 

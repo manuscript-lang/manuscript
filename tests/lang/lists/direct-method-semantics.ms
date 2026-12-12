@@ -42,9 +42,9 @@ fn Rect.grow(depth Int) Int {
 }
 
 fn Sign.area() Int {
-	match self {
-		Plus(n) => return n
-		Minus(n) => return 0 - n
+	return match self {
+		Plus(n) => n
+		Minus(n) => 0 - n
 	}
 }
 

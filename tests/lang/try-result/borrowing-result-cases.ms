@@ -14,18 +14,18 @@ fn heap(label &String, n Int) String {
 }
 
 fn by_match(value &String!) UInt {
-	match grow(value) {
-		ok(text) => return text.length()
-		error(cause) => return cause.message.length()
+	return match grow(value) {
+		ok(text) => text.length()
+		error(cause) => cause.message.length()
 	}
 }
 
 fn by_binding(value &String!) UInt {
 	result := grow(value)
 
-	match result {
-		ok(text) => return text.length()
-		error(cause) => return cause.message.length()
+	return match result {
+		ok(text) => text.length()
+		error(cause) => cause.message.length()
 	}
 }
 

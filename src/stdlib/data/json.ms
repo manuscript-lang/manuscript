@@ -105,9 +105,9 @@ export enum JsonValue {
 // Returns the object member for `key`, or `null` for an absent key or a value that
 // is not an object. The result borrows from the receiver.
 fn hold JsonValue.get(key &String) &JsonValue? {
-	match self {
-		ObjectValue(values) => return values.get(key)
-		_ => return null
+	return match self {
+		ObjectValue(values) => values.get(key)
+		_ => null
 	}
 }
 
@@ -135,59 +135,59 @@ fn hold JsonValue.get_index(index UInt) &JsonValue? {
 
 // Returns the text of a string value as a view, or `null` for any other value.
 fn hold JsonValue.as_string() &String? {
-	match self {
-		StringValue(value) => return value
-		_ => return null
+	return match self {
+		StringValue(value) => value
+		_ => null
 	}
 }
 
 // Returns a number value as an Int, or `null` when the value is not a number or its
 // text has a fraction, an exponent, or digits that do not fit in Int.
 fn JsonValue.as_int() Int? {
-	match self {
-		NumberValue(text) => return text.parse_int()
-		_ => return null
+	return match self {
+		NumberValue(text) => text.parse_int()
+		_ => null
 	}
 }
 
 // Returns a number value as a Float, or `null` when the value is not a number or
 // its text does not parse to a finite number.
 fn JsonValue.as_float() Float? {
-	match self {
-		NumberValue(text) => return text.parse_float()
-		_ => return null
+	return match self {
+		NumberValue(text) => text.parse_float()
+		_ => null
 	}
 }
 
 // Returns a boolean value, or `null` for any other value.
 fn JsonValue.as_bool() Bool? {
-	match self {
-		BoolValue(value) => return value
-		_ => return null
+	return match self {
+		BoolValue(value) => value
+		_ => null
 	}
 }
 
 // Returns the elements of an array value as a view, or `null` for any other value.
 fn hold JsonValue.as_list() &List[JsonValue]? {
-	match self {
-		ArrayValue(values) => return values
-		_ => return null
+	return match self {
+		ArrayValue(values) => values
+		_ => null
 	}
 }
 
 // Returns the members of an object value as a view, or `null` for any other value.
 fn hold JsonValue.as_map() &Map[String, JsonValue]? {
-	match self {
-		ObjectValue(values) => return values
-		_ => return null
+	return match self {
+		ObjectValue(values) => values
+		_ => null
 	}
 }
 
 // Returns true only for the Null case; any other value returns false.
 fn JsonValue.is_null() Bool {
-	match self {
-		Null => return true
-		_ => return false
+	return match self {
+		Null => true
+		_ => false
 	}
 }
 
