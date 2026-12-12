@@ -554,11 +554,12 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     if (!program->lazy_std || i < program->user_modules) {
       ms_check_names(program, i);
     } else {
-      // Functions and methods are walked when reached; constants, tests and interface bodies are checked in place.
+      // Functions and methods are walked when reached; constants, tests, interface bodies, field defaults and external signatures are checked in place.
       const MsModule *tree = program->modules.ptr[i].tree;
       for (uint32_t at = 0; at < tree->ndecls; at++) {
         const MsDeclKind kind = (MsDeclKind)tree->decls[at]->kind;
-        if (kind == MS_D_CONST || kind == MS_D_TEST || kind == MS_D_INTERFACE) ms_check_names_body(program, i, tree->decls[at], NULL);
+        const bool bodiless = kind == MS_D_FN && tree->decls[at]->u.fn.external; // only parameter defaults to walk
+        if (kind == MS_D_CONST || kind == MS_D_TEST || kind == MS_D_INTERFACE || kind == MS_D_TYPE || bodiless) ms_check_names_body(program, i, tree->decls[at], NULL);
       }
     }
     ms_check_defer(program, before_names);
