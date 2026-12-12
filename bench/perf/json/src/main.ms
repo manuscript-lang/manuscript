@@ -1,8 +1,8 @@
 import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 	monotonic from "@std/time.ms",
 )
 
@@ -141,7 +141,7 @@ fn main() Void {
 	var budget = 1000000000
 	var runs = 5
 
-	for arg in arguments() {
+	for arg in args() {
 		if arg == "quick" {
 			budget = 0
 		} else {

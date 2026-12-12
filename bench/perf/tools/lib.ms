@@ -18,10 +18,15 @@ import (
 	JsonValue, StringifyOptions, stringify from "@std/data/json.ms",
 	stderr, stdin from "@std/io/io.ms",
 	read_all from "@std/io/streams.ms",
-	environment, set_environment, working_directory from "@std/os/env.ms",
+	env_vars, set_env from "@std/os/env.ms",
 	access, create_directory, read_file, remove, write_file from "@std/os/fs.ms",
 	host from "@std/os/path.ms",
-	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
+	RunOptions,
+	SpawnOptions,
+	Stdio,
+	run,
+	spawn,
+	working_directory from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	monotonic from "@std/time.ms",
 )
@@ -49,7 +54,7 @@ export fn host() String {
 
 // The value of environment variable `name`, or `fallback`.
 export fn env(name, fallback &String) String {
-	all := environment().get_or(Map[String, String]())
+	all := env_vars().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
 
@@ -226,7 +231,7 @@ export fn build_ms(dir, out &String) Void! {
 
 // Builds the Go module in `dir` as a static binary.
 export fn build_go(dir, out &String) Void! {
-	set_environment("CGO_ENABLED", "0").get()
+	set_env("CGO_ENABLED", "0").get()
 
 	go := env("GO", "go")
 	ran := run_in(

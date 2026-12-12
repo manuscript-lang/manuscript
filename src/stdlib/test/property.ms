@@ -9,7 +9,7 @@ import (
 	stderr from "@std/io/io.ms",
 	wrapping_add from "@std/math/bits.ms",
 	max_int from "@std/math/math.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	SeededRandom, secure_int, seeded from "@std/random.ms",
 	expect_fault, fail from "@std/test/test.ms",
 	milliseconds, monotonic from "@std/time.ms",
@@ -350,7 +350,7 @@ export type Settings {
 // `ms test` flag overrides (`MS_TEST_RUNS`, `MS_TEST_SEED`, `MS_TEST_FUZZ_MS`).
 export fn settings(runs Int = 100) Settings {
 	var found = Settings(runs, 0, null)
-	environment := environment().get_or(Map[String, String]())
+	environment := env_vars().get_or(Map[String, String]())
 	text := environment.get("MS_TEST_RUNS")
 	if text != null {
 		found.runs = text.parse_int() or runs

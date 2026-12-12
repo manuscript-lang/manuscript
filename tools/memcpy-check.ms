@@ -10,9 +10,8 @@
 // so a change that adds copies must say why and raise the budget. Usage: ms run
 // tools/memcpy-check.ms
 import (
-	working_directory from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	tool_ms from "./lib.ms",

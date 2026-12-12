@@ -10,7 +10,7 @@ import (
 	file_transport,
 	record,
 	stdout_transport from "@std/log.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	emit from "./records.ms",
 )
@@ -56,7 +56,7 @@ fn exercise(mode &String, path &String) Void! {
 }
 
 export fn main() Int {
-	args := arguments()
+	args := args()
 	mode := args.get(0, default: "stdout")
 	path := args.get(1, default: "events.ndjson")
 	result := exercise(mode, path)
@@ -78,7 +78,7 @@ export fn main() Int {
 // expect-formatted: \tfile_transport,
 // expect-formatted: \trecord,
 // expect-formatted: \tstdout_transport from "@std/log.ms",
-// expect-formatted: \targuments from "@std/os/env.ms",
+// expect-formatted: \targs from "@std/os/process.ms",
 // expect-formatted:
 // expect-formatted: \temit from "./records.ms",
 // expect-formatted: )
@@ -122,7 +122,7 @@ export fn main() Int {
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: export fn main() Int {
-// expect-formatted: \targs := arguments()
+// expect-formatted: \targs := args()
 // expect-formatted: \tmode := args.get(0, default: "stdout")
 // expect-formatted: \tpath := args.get(1, default: "events.ndjson")
 // expect-formatted: \tresult := exercise(mode, path)

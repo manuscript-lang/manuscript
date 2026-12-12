@@ -1,4 +1,5 @@
 // ms: allow_effect ffi
+// ms: allow_effect std.env.read
 
 import (
 	IpFamily from "@std/net/ip.ms",
@@ -14,6 +15,7 @@ import (
 	msstd_system_dev_null,
 	msstd_system_end_of_line,
 	msstd_system_endianness,
+	msstd_system_home_directory,
 	msstd_system_hostname,
 	msstd_system_info,
 	msstd_system_machine,
@@ -303,4 +305,11 @@ export fn os_version() String! {
 // ms: effect std.system.read
 export fn machine() String! {
 	return msstd_system_machine()
+}
+
+// Returns the current user's home directory path, from the host's environment or
+// account database. A path that is not valid UTF-8 returns ENOTSUP.
+// ms: effect std.env.read
+export fn home_directory() String! {
+	return msstd_system_home_directory()
 }

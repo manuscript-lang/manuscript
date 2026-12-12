@@ -13,8 +13,9 @@
 // cargo). Generated Manuscript and Go source contains many braces; `q` writes them as ‹
 // and › so the generator reads as source.
 import (
-	arguments, set_environment from "@std/os/env.ms",
+	set_env, unset_env from "@std/os/env.ms",
 	remove, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	generate from "./compile_time_project.ms",
 	absolute,
@@ -58,9 +59,9 @@ fn run(out &String, p, f, k Int) Void! {
 		["build", "ms.toml", "-o", "../msbin_d", "--build-type", "Debug"]
 	)?
 	drop_cache(f"{out}/ms")
-	set_environment("MS_BACKEND", "cranelift").get()
+	set_env("MS_BACKEND", "cranelift").get()
 	timed("ms clif:  ", f"{out}/ms", ms, ["build", "ms.toml", "-o", "../msbin_c"])?
-	set_environment("MS_BACKEND", null).get()
+	unset_env("MS_BACKEND").get()
 
 	if env("SKIP_LLVM", "") == "" {
 		drop_cache(f"{out}/ms")
@@ -82,7 +83,7 @@ fn rust_timed(label, out, cargo &String, args &List[String]) Void! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	var dims = [40, 25, 10]
 	i_end UInt := 3
 

@@ -7,7 +7,7 @@
 // run bench/perf/tools/programs_compare.ms -- --before B --after A --go G --input I
 // --output DIR [--repeats 30]
 import (
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	ensure_directory,
@@ -73,7 +73,7 @@ fn run(opts &Map[String, String], n Int) String! {
 
 fn main() Int {
 	parsed := options(
-		arguments(), ["before", "after", "go", "input", "output", "repeats"],
+		args(), ["before", "after", "go", "input", "output", "repeats"],
 		["before", "after", "go", "input", "output"]
 	)
 	if parsed.is_error() { return fail(parsed.err().message) }

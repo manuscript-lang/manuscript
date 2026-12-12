@@ -2,13 +2,10 @@
 // conform: phase=test
 import (
 	Closeable from "@std/core.ms",
-	change_directory,
-	environment,
-	set_environment,
-	which,
-	working_directory from "@std/os/env.ms",
+	env_vars, set_env, unset_env from "@std/os/env.ms",
 	chmod, create_directory, temporary, write_file from "@std/os/fs.ms",
 	host from "@std/os/path.ms",
+	change_directory, which, working_directory from "@std/os/process.ms",
 	Os, os from "@std/os/system.ms",
 	expect_equal from "@std/test/test.ms",
 )
@@ -18,9 +15,14 @@ type SearchEnvironment {
 	path, extensions String?
 }
 
+fn restore_variable(name &String, value &String?) Void! {
+	if value == null { return unset_env(name) }
+	return set_env(name, value.clone())
+}
+
 fn move SearchEnvironment.close() Void! {
-	set_environment("PATH", self.path.clone())?
-	set_environment("PATHEXT", self.extensions.clone())?
+	restore_variable("PATH", self.path)?
+	restore_variable("PATHEXT", self.extensions)?
 	change_directory(self.directory)?
 }
 
@@ -36,7 +38,7 @@ fn saved_variable(values &Map[String, String], name &String) String? {
 }
 
 fn save_search_environment() SearchEnvironment! {
-	values := environment()?
+	values := env_vars()?
 	return ok(SearchEnvironment(
 		path: saved_variable(values, "PATH"),
 		extensions: saved_variable(values, "PATHEXT"), directory: working_directory()?
@@ -66,10 +68,10 @@ test "which preserves PATH order and rejects directories and nonexecutable files
 	expected := host().join([first.clone(), f"probe{suffix}"])
 	make_program(expected)?
 	make_program(host().join([second.clone(), f"probe{suffix}"]))?
-	set_environment(
+	set_env(
 		"PATH", f"{separator}{blocked}{separator}{first}{separator}{second}{separator}"
 	)?
-	set_environment("PATHEXT", ".EXE;.CMD")?
+	set_env("PATHEXT", ".EXE;.CMD")?
 	expect_equal(which("probe"), expected)?
 	expect_equal(which("missing-manuscript-program"), null)?
 	expect_equal(which(""), null)?
@@ -89,10 +91,10 @@ test "which accepts suffixed names and explicit paths without searching PATH" {
 	name := if windows { "program.EXE" } else { "program.bin" }
 	path := host().join([directory.path(), name.clone()])
 	make_program(path)?
-	set_environment("PATH", directory.path())?
-	set_environment("PATHEXT", ".EXE;.CMD")?
+	set_env("PATH", directory.path())?
+	set_env("PATHEXT", ".EXE;.CMD")?
 	expect_equal(which(name), path)?
-	set_environment("PATH", "")?
+	set_env("PATH", "")?
 
 	forward := path.replace("\\", "/")
 	native := if windows { path.replace("/", "\\") } else { path.clone() }
@@ -115,8 +117,8 @@ test "which honors PATHEXT defaults and skips empty PATH entries" {
 	make_program(selected)?
 	make_program(host().join([root.clone(), "selected.CMD"]))?
 	make_program(host().join([root.clone(), "ignored.EXE"]))?
-	set_environment(path_key, root)?
-	set_environment(extension_key, ".RUN;.CMD")?
+	set_env(path_key, root)?
+	set_env(extension_key, ".RUN;.CMD")?
 	expect_equal(which("selected"), selected)?
 	expect_equal(which(host().join([root.clone(), "selected"])), selected)?
 	expect_equal(which("ignored"), null)?
@@ -124,10 +126,10 @@ test "which honors PATHEXT defaults and skips empty PATH entries" {
 	default_suffix := if windows { ".CMD" } else { "" }
 	default_path := host().join([root.clone(), f"default{default_suffix}"])
 	make_program(default_path)?
-	set_environment(extension_key, null)?
+	unset_env(extension_key)?
 	expect_equal(which("default"), default_path)?
 	change_directory(root)?
-	set_environment(path_key, "")?
+	set_env(path_key, "")?
 	expect_equal(which("default"), null)?
 
 	relative := if windows { ".\\default.CMD" } else { "./default" }

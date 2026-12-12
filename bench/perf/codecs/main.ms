@@ -3,12 +3,12 @@ import (
 	panic from "@std/core.ms",
 	base64_encode from "@std/data/encoding.ms",
 	parse from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	monotonic from "@std/time.ms",
 )
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	length := args[0].parse_int() or panic("called Optional.get() on null")
 	count := args[1].parse_int() or panic("called Optional.get() on null")
 	rounds := args[2].parse_int() or panic("called Optional.get() on null")

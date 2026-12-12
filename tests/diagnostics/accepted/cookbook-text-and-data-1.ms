@@ -4,11 +4,11 @@
 import (
 	parse from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-	text := parse[String](arguments().get_or(0, "\"hello\""))?
+	text := parse[String](args().get_or(0, "\"hello\""))?
 	stdout().write(f"{text}\n")?
 	return stdout().flush()
 }

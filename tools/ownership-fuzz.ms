@@ -15,9 +15,8 @@
 // programs (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/ownership-fuzz.ms [-- seed count]
 import (
-	arguments, working_directory from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	CommandOutput, run from "@std/os/process.ms",
+	CommandOutput, args, run, working_directory from "@std/os/process.ms",
 	SeededRandom, seeded from "@std/random.ms",
 
 	tool_ms, use_stats_runtime from "./lib.ms",
@@ -657,7 +656,7 @@ fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
 	scratch := temporary("ms-ownership-fuzz-").get()
-	args := arguments()
+	args := args()
 	seed := if args.is_empty() { 1 } else { args[0].parse_int() or 1 }
 	count := if args.length() > 1 { args[1].parse_int() or 200 } else { 200 }
 	var tally = Tally(ran: 0, rejected: 0, failures: 0)

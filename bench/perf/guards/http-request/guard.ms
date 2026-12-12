@@ -13,8 +13,7 @@ import (
 	buffered,
 	headers from "@std/net/http.ms",
 	connect, serve from "@std/net/net.ms",
-	arguments from "@std/os/env.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 )
 
@@ -56,7 +55,7 @@ fn drive(own_path, request &String) Int! {
 // The guard's exit status: 0 when every request was answered. `request` is the whole
 // request text, sent on each pass.
 export fn guard(request &String) Int {
-	args := arguments()
+	args := args()
 
 	if args.length() == 3 and args[0] == "client" {
 		print(client(args[1].clone(), args[2].clone()).get_or(0))

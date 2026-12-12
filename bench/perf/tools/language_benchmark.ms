@@ -13,7 +13,7 @@
 import (
 	JsonValue from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	capture,
@@ -154,7 +154,7 @@ fn run(opts &Map[String, String], runs Int) String! {
 
 fn main() Int {
 	parsed := options(
-		arguments(), ["before", "after", "output", "runs", "cpu"],
+		args(), ["before", "after", "output", "runs", "cpu"],
 		["before", "after", "output"]
 	)
 	if parsed.is_error() { return fail(parsed.err().message) }

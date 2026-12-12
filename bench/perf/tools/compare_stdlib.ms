@@ -10,7 +10,7 @@
 // --after MS --output DIR [--repeats 5] [--samples 5] [--filter TEXT]
 import (
 	JsonValue from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	dump,
@@ -188,7 +188,7 @@ fn run(opts &Map[String, String], repeats, samples Int) String! {
 
 fn main() Int {
 	parsed := options(
-		arguments(), ["before", "after", "output", "repeats", "samples", "filter"],
+		args(), ["before", "after", "output", "repeats", "samples", "filter"],
 		["before", "after", "output"]
 	)
 	if parsed.is_error() { return fail(parsed.err().message) }

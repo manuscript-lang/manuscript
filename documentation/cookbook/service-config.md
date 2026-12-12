@@ -15,7 +15,7 @@ Save as `settings.ms`. The file supplies the defaults, `PORT` and `LOG_LEVEL` ov
 ```manuscript
 import (
     parse from "@std/data/json.ms",
-    environment from "@std/os/env.ms",
+    env_vars from "@std/os/env.ms",
     read_file from "@std/os/fs.ms",
 )
 
@@ -36,7 +36,7 @@ fn from_file(path &String) Settings! {
 }
 
 fn apply_environment(var settings &Settings) Void! {
-    env := environment()?
+    env := env_vars()?
     port := env.get("PORT")
     if port != null {
         settings.port = ok_or(

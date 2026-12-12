@@ -2,7 +2,7 @@
 // fixed number of instructions; with the argument `small` the request has only a Host
 // header (`guard-http-request-small`). The shared body is in guard.ms.
 import (
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	guard from "./guard.ms",
 )
@@ -12,5 +12,5 @@ SMALL := "GET /x?c=1 HTTP/1.1\r\nHost: b\r\n\r\n"
 
 // `main <own path> [small]`: the request with one header when `small` is given.
 fn main() Int {
-	return guard(if arguments().contains("small") { SMALL } else { REQUEST })
+	return guard(if args().contains("small") { SMALL } else { REQUEST })
 }

@@ -15,9 +15,8 @@
 // `--check` validates without writing; `--downloads` writes only the two downloads.
 import (
 	parse, stringify from "@std/data/json.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	create_directory, exists, remove, write_file from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	args, run, working_directory from "@std/os/process.ms",
 
 	note, tool_ms from "./lib.ms",
 )
@@ -615,7 +614,7 @@ fn generate(ms &String, o &Options) Void! {
 
 fn main() Int {
 	root := working_directory().get()
-	parsed := options_of(arguments())
+	parsed := options_of(args())
 
 	if parsed.is_error() {
 		note(parsed.err().message)

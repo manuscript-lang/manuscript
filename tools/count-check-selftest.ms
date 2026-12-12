@@ -7,8 +7,7 @@
 // (default .artifacts/build/ci/src/cli/ms). Usage: ms run tools/count-check-selftest.ms
 import (
 	stdout from "@std/io/io.ms",
-	working_directory from "@std/os/env.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, run, working_directory from "@std/os/process.ms",
 
 	note, tool_ms from "./lib.ms",
 )

@@ -3,7 +3,7 @@
 // optimized MIR).
 import (
 	Bytes from "@std/bytes.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 // Counting up against the length.
@@ -53,7 +53,7 @@ fn sum_down(xs &List[UInt]) UInt {
 }
 
 fn main() Void {
-	xs := arguments().length()
+	xs := args().length()
 	one UInt := 1
 	data List[UInt] := [one, 2, 3, 4, 5, 6, 7, 8].repeated(xs + 1)
 	print(

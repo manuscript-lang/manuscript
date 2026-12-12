@@ -28,9 +28,9 @@
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
 	JsonValue, StringifyOptions, stringify from "@std/data/json.ms",
-	arguments, environment, working_directory from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	access, remove, write_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 	seconds from "@std/time.ms",
 
@@ -362,9 +362,7 @@ fn main() Int {
 	// One fixture per processor, at most 8: every fixture builds with clang-sized
 	// tools, so more jobs than processors stretch each one's wall time past its timeout
 	// on a loaded 4-core runner.
-	request := parse_request(
-		arguments().map(word => word.clone()), system_info().cpu_count
-	)
+	request := parse_request(args().map(word => word.clone()), system_info().cpu_count)
 	phase := request.phase.clone()
 
 	if not ["parse", "check", "run", "test"].contains(phase) {
@@ -373,7 +371,7 @@ fn main() Int {
 	}
 
 	ms := tool_ms(root.clone())
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	build_type := (env.get("CONFORM_BUILD_TYPE") or "Release").clone()
 	chosen := fixtures(f"{root}/tests", phase, request.filters.clone()).filter(
 		fx => phase == "parse" or request.recording or not fx.tags.contains(

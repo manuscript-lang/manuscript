@@ -8,8 +8,9 @@
 // compiler)
 import (
 	panic from "@std/core.ms",
-	arguments, set_environment from "@std/os/env.ms",
+	set_env from "@std/os/env.ms",
 	temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	capture, env, finish, ms_binary, must, read_text, right, usage from "./lib.ms",
 )
@@ -79,14 +80,14 @@ type Row {
 }
 
 fn main() Int {
-	targets := arguments()
+	targets := args()
 	if targets.is_empty() {
 		return usage("usage: copy_report.ms -- <ms.toml|file.ms>...")
 	}
 
 	tmp := temporary("copy-report-").get()
 	out := f"{tmp.path()}/out.mir"
-	if env("RAW", "0") != "1" { set_environment("MS_EMIT_OPT", "1").get() }
+	if env("RAW", "0") != "1" { set_env("MS_EMIT_OPT", "1").get() }
 
 	for target in targets {
 		ran := capture(

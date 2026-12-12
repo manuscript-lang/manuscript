@@ -1,7 +1,6 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
-	which from "@std/os/env.ms",
 	OpenMode,
 	chmod,
 	create_directory,
@@ -15,6 +14,7 @@ import (
 	temporary,
 	write_atomic,
 	write_file from "@std/os/fs.ms",
+	which from "@std/os/process.ms",
 	Os, os from "@std/os/system.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 	milliseconds from "@std/time.ms",

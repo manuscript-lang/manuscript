@@ -75,11 +75,12 @@ sse          SseEvent, SseLimits +1
 tls          CertificateInfo +4
 url          QueryEntry, Url +5
 websocket    WebSocket +3
-env          arguments +7
+dotenv       load_dotenv
+env          env, env_vars, set_env +1
 fs           CloneMode, CopyOptions +45
 path         Glob, Path, PathParts +3
-process      CommandOutput +25
-system       CpuInfo, Endianness +26
+process      CommandOutput +29
+system       CpuInfo, Endianness +27
 tree         EmbeddedTree, FileTree +7
 random       SeededRandom, choice +9
 regex        Regex, RegexSpan +1

@@ -54,43 +54,42 @@ fn any_nul(items &List[String]) Bool {
 	return false
 }
 
-// Whether the environment names and values pair up and are usable: a name is nonempty,
-// has no `=`, and neither names nor values hold a NUL byte.
-fn env_valid(names, values &List[String]) Bool {
-	if names.length() != values.length() { return false }
-
-	for name in names {
-		if name.is_empty() or name.contains("=") { return false }
+// Whether the environment is usable: a name is nonempty, has no `=`, and neither names
+// nor values hold a NUL byte.
+fn env_valid(env &Map[String, String]) Bool {
+	for entry in env {
+		if entry.key.is_empty() or entry.key.contains("=") { return false }
+		if has_nul(entry.key) or has_nul(entry.value) { return false }
 	}
-	return not any_nul(names) and not any_nul(values)
+
+	return true
 }
 
 fn command_inputs_valid(
-	program &String, arguments &List[String], cwd &String?, env_names,
-	env_values &List[String]
+	program &String, arguments &List[String], cwd &String?, env &Map[String, String]
 ) Bool {
 	if program.is_empty() or has_nul(program) or any_nul(arguments) { return false }
-	if not env_valid(env_names, env_values) { return false }
+	if not env_valid(env) { return false }
 
 	dir := cwd
 	return dir == null or not (dir.is_empty() or has_nul(dir))
 }
 
 // The `NAME=value` pairs of the inherited environment that `names` do not override.
-fn inherited_pairs(names &List[String]) List[String] {
+fn inherited_pairs(env &Map[String, String]) List[String] {
 	var pairs List[String] = []
 	win := msstd_system_os() == 2
 	var overridden = Map[String, Bool]()
 
-	for name in names {
-		key := if win { name.upper() } else { name.clone() }
+	for entry in env {
+		key := if win { entry.key.upper() } else { entry.key.clone() }
 		overridden[key] = true
 	}
 
-	env := msstd_process_environment_map()
-	if env.is_error() { return pairs }
+	inherited := msstd_process_environment_map()
+	if inherited.is_error() { return pairs }
 
-	for entry in env.get() {
+	for entry in inherited.get() {
 		k := if win { entry.key.upper() } else { entry.key.clone() }
 		if not overridden.contains(k) { pairs.append(f"{entry.key}={entry.value}") }
 	}
@@ -98,10 +97,10 @@ fn inherited_pairs(names &List[String]) List[String] {
 	return pairs
 }
 
-fn build_command_env(names, values &List[String], inherit Bool) List[String] {
-	var pairs List[String] = if inherit { inherited_pairs(names) } else { [] }
-	for i in 0..names.length() {
-		pairs.append(f"{names[i]}={values[i]}")
+fn build_command_env(env &Map[String, String], inherit Bool) List[String] {
+	var pairs List[String] = if inherit { inherited_pairs(env) } else { [] }
+	for entry in env {
+		pairs.append(f"{entry.key}={entry.value}")
 	}
 	return pairs
 }
@@ -127,22 +126,19 @@ fn enrich_start_error[T](res T!, program &String, cwd &String?) T! {
 export type CommandSpec {
 	program String
 	arguments List[String]
-	env_names List[String]
-	env_values List[String]
+	env Map[String, String]
 	cwd String?
 }
 
 // The environment of `spec` as `NAME=value` pairs on top of the inherited one, or an
 // empty list when `spec` sets none.
 fn spec_env(spec &CommandSpec) List[String] {
-	if spec.env_names.is_empty() { return List[String]() }
-	return build_command_env(spec.env_names, spec.env_values, true)
+	if spec.env.is_empty() { return List[String]() }
+	return build_command_env(spec.env, true)
 }
 
 fn spec_valid(spec &CommandSpec) Bool {
-	return command_inputs_valid(
-		spec.program, spec.arguments, spec.cwd, spec.env_names, spec.env_values
-	)
+	return command_inputs_valid(spec.program, spec.arguments, spec.cwd, spec.env)
 }
 
 export fn msstd_process_command_run(
@@ -162,7 +158,7 @@ export fn msstd_process_command_run(
 	return enrich_start_error(
 		msstd_process_command_run_raw(
 			spec.program, spec.arguments, input, limit, timeout_ns, spec.cwd,
-			not spec.env_names.is_empty(), spec_env(spec)
+			not spec.env.is_empty(), spec_env(spec)
 		),
 		spec.program,
 		spec.cwd,
@@ -176,7 +172,7 @@ export fn msstd_process_command_spawn(
 	return enrich_start_error(
 		msstd_process_command_spawn_raw(
 			spec.program, spec.arguments, stdin, stdout, stderr, spec.cwd,
-			not spec.env_names.is_empty(), spec_env(spec)
+			not spec.env.is_empty(), spec_env(spec)
 		),
 		spec.program,
 		spec.cwd,
@@ -296,16 +292,16 @@ export fn msstd_system_set_priority(pid, priority Int) Void! {
 }
 
 export fn msstd_process_replace(
-	program &String, arguments, env_names, env_values &List[String]
+	program &String, arguments &List[String], env &Map[String, String]
 ) Void! {
 	if msstd_system_os() == 2 {
 		return msstd_process_replace_raw(program, arguments, List[String]())
 	}
-	if not command_inputs_valid(program, arguments, null, env_names, env_values) {
+	if not command_inputs_valid(program, arguments, null, env) {
 		return einval()
 	}
 
-	env_pairs := build_command_env(env_names, env_values, false)
+	env_pairs := build_command_env(env, false)
 	return enrich_start_error(
 		msstd_process_replace_raw(program, arguments, env_pairs), program, null
 	)

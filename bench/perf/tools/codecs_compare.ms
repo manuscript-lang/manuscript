@@ -14,7 +14,7 @@
 import (
 	JsonValue from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	fail,
@@ -267,7 +267,7 @@ fn json_failure(before, after, out &String, pairs Int) Void! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.length() < 4 or not ["decode", "json-failure"].contains(args[0]) {
 		return fail(
 			"usage: codecs_compare.ms -- <decode|json-failure> BEFORE AFTER OUTPUT_DIR [--pairs N]"

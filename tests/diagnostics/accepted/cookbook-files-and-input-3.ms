@@ -3,7 +3,7 @@
 // conform: origin=documentation/learn/common-tasks.md:150
 import (
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 fn show(number Int) Void! {
@@ -12,7 +12,7 @@ fn show(number Int) Void! {
 }
 
 export fn main() Int {
-	number := arguments().get_or(0, "42").parse_int()
+	number := args().get_or(0, "42").parse_int()
 	value := number
 	if value != null {
 		if show(value).is_ok() { return 0 }

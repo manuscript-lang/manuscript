@@ -3,11 +3,11 @@
 // conform: origin=documentation/_index.md:10
 import (
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 fn main() Void! {
-	name := arguments().get_or(0, "world")
+	name := args().get_or(0, "world")
 	message := f"Hello, {name}!\n"
 	stdout().write(message)?
 }
