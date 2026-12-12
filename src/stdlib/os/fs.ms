@@ -79,7 +79,6 @@ import (
 	fs_hard_link,
 	fs_list,
 	fs_open_directory_entries,
-	fs_open_flags,
 	fs_open_raw,
 	fs_remove,
 	fs_rename,
@@ -914,8 +913,7 @@ export fn open(
 	path &PathLike, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()
 ) FileHandle! {
 	native := fs_open_raw(
-		path.path_text().view_bytes(), fs_open_flags(mode, options.exclusive),
-		options.permissions
+		path.path_text().view_bytes(), mode, options.exclusive, options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }

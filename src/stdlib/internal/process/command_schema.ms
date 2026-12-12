@@ -32,22 +32,6 @@ export fn value_hint(flag &Flag) String {
 	}
 }
 
-// Returns whether the kind is Bool.
-export fn is_bool(kind FlagKind) Bool {
-	match kind {
-		Bool => return true
-		_ => return false
-	}
-}
-
-// Returns whether the kind is List.
-export fn is_list(kind FlagKind) Bool {
-	match kind {
-		List => return true
-		_ => return false
-	}
-}
-
 // Returns whether `value` fits the flag's kind and choices.
 export fn fits(kind FlagKind, choices &List[String], value &String) Bool {
 	if not choices.is_empty() and not choices.contains(value) { return false }
@@ -133,7 +117,7 @@ fn check_arg(
 			f"required argument {arg.name} follows an optional one in {where}"
 		))
 	}
-	if is_bool(arg.kind) or is_list(arg.kind) {
+	if arg.kind == FlagKind.Bool or arg.kind == FlagKind.List {
 		return error(cli_invalid_schema(
 			f"argument {arg.name} in {where} must be String, Int or Float"
 		))
