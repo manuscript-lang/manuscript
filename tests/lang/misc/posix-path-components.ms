@@ -20,21 +20,20 @@ test "POSIX extensions preserve basename and dotfile rules" {
 	expect_equal(paths.extension("目录/日付.文///"), ".文")?
 }
 
-test "POSIX parse retains original directory spelling" {
+test "POSIX components retain the original directory spelling" {
 	paths := posix()
-	parts := paths.parse("/a//日付.tar.gz///")
-	expect_equal(parts.root, "/")?
-	expect_equal(parts.directory, "/a/")?
-	expect_equal(parts.base, "日付.tar.gz")?
-	expect_equal(parts.extension, ".gz")?
-	expect_equal(parts.name, "日付.tar")?
+	spelling := "/a//日付.tar.gz///"
+	expect_equal(paths.root(spelling), "/")?
+	expect_equal(paths.basename(spelling), "日付.tar.gz")?
+	expect_equal(paths.extension(spelling), ".gz")?
+	expect_equal(paths.stem(spelling), "日付.tar")?
+	expect_equal(paths.with_extension(spelling, ".zip"), "/a//日付.tar.zip")?
 
-	root := paths.parse("////")
-	expect_equal(root.root, "/")?
-	expect_equal(root.directory, "/")?
-	expect_equal(root.base, "")?
-	expect_equal(root.extension, "")?
-	expect_equal(root.name, "")?
+	slashes := "////"
+	expect_equal(paths.root(slashes), "/")?
+	expect_equal(paths.basename(slashes), "")?
+	expect_equal(paths.extension(slashes), "")?
+	expect_equal(paths.stem(slashes), "")?
 }
 
 test "POSIX normalization preserves parents and trailing separators" {

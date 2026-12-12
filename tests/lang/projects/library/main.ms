@@ -94,7 +94,7 @@ fn exercise(path &String) Void! {
 	)?
 
 	windows := windows()
-	expect_equal(windows.parse("C:/work/file.txt").extension, ".txt")?
+	expect_equal(windows.extension("C:/work/file.txt"), ".txt")?
 
 	process_info := common_result(result: process_info())?
 	expect_true(process_info.pid > 0)?
