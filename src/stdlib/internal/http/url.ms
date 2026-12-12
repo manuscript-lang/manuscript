@@ -15,7 +15,7 @@ export URL_QUERY := 5
 export type HttpUrl {
 	url Url
 	raw_path, raw_full String
-	raw_query String? = null
+	raw_query String?
 }
 
 fn is_http_scheme(scheme &String) Bool {
@@ -31,37 +31,22 @@ fn valid_http_raw_part(raw &Bytes) Bool {
 	return true
 }
 
-fn parse_raw_http(text &String) HttpUrl? {
-	sep := text.index_of("://")
-	if sep == null { return null }
-
-	auth_start := sep + 3
-	raw := text.view_bytes()
-	var path_start = raw.length()
-	var i = auth_start
+fn authority_end(raw &Bytes, from UInt) UInt {
+	var i = from
 
 	while i < raw.length() {
 		b := raw[i]
-
-		if b == 47 or b == 63 or b == 35 {
-			path_start = i
-			break
-		}
+		if b == 47 or b == 63 or b == 35 { return i }
 
 		i += 1
 	}
 
-	head := parse_url(text.view(0, path_start).clone())
-	if not head.is_ok() { return null }
+	return raw.length()
+}
 
-	u := head.get()
-	if not is_http_scheme(u.scheme) or u.host.is_empty() { return null }
-
-	frag := raw.index_of_byte(35, path_start) or raw.length()
-	if not valid_http_raw_part(raw.view(path_start, frag)) { return null }
-
+fn split_raw_tail(text &String, raw &Bytes, path_start, frag UInt, u Url) HttpUrl {
 	qmark := raw.index_of_byte(63, path_start) or frag
-	path_end := if qmark < frag { qmark } else { frag }
+	path_end := qmark.min(frag)
 	path := text.view(path_start, path_end).clone()
 	query String? := if path_end < frag {
 		text.view(path_end + 1, frag).clone()
@@ -72,6 +57,24 @@ fn parse_raw_http(text &String) HttpUrl? {
 		url: u, raw_path: if path.is_empty() { "/" } else { path },
 		raw_full: text.view(0, frag).clone(), raw_query: query
 	)
+}
+
+fn parse_raw_http(text &String) HttpUrl? {
+	sep := text.index_of("://")
+	if sep == null { return null }
+
+	raw := text.view_bytes()
+	path_start := authority_end(raw, sep + 3)
+	head := parse_url(text.view(0, path_start).clone())
+	if not head.is_ok() { return null }
+
+	u := head.get()
+	if not is_http_scheme(u.scheme) or u.host.is_empty() { return null }
+
+	frag := raw.index_of_byte(35, path_start) or raw.length()
+	if not valid_http_raw_part(raw.view(path_start, frag)) { return null }
+
+	return split_raw_tail(text, raw, path_start, frag, u)
 }
 
 fn from_url(u Url) HttpUrl? {
