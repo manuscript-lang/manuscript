@@ -550,14 +550,12 @@ static MsSpan logical_name(Loader *loader, MsSpan canonical) {
 
 static MsSpan checkout_std_name(MsArena *arena, MsSpan canonical) {
   static const char DIR[] = "src/stdlib/";
-  MsStdSource source = {0};
   for (size_t at = 0; at + sizeof DIR - 1 < canonical.len; at++) {
     const MsSpan rest = ms_span_of(canonical.ptr + at, canonical.len - at);
     if ((at != 0 && !ms_path_is_separator(canonical.ptr[at - 1])) || !ms_span_starts_with_text(rest, DIR)) continue;
     MsSpan name = ms_span_of(rest.ptr + sizeof DIR - 1, rest.len - (sizeof DIR - 1));
     if (ms_span_starts_with_text(name, "core/")) name = ms_span_of(name.ptr + 5, name.len - 5);
-    if (ms_std_source_find(name, &source) &&
-        ms_path_kind(ms_message_format(arena, "%Ssrc/layers.txt", ms_span_of(canonical.ptr, at))) == MS_PATH_FILE) {
+    if (ms_path_kind(ms_message_format(arena, "%Ssrc/layers.txt", ms_span_of(canonical.ptr, at))) == MS_PATH_FILE) {
       return name;
     }
   }

@@ -250,8 +250,12 @@ fn modules(root &String) List[String] {
 	named := arguments().map(argument => argument.clone())
 	if not named.is_empty() { return named }
 
+	// The `*_test.ms` self-tests are not bundled, so no `manuscript-stdlib:` URI names
+	// them.
 	files := glob(f"{root}/src/stdlib", GlobOptions(patterns: ["**/*.ms"])).get_or([])
-	return files.map(file => file.path.clone())
+	return files.filter(file => not file.path.ends_with("_test.ms")).map(
+		file => (file.path.clone())
+	)
 }
 
 // The number at `path` below `node`, when there is one.
