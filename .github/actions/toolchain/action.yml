@@ -16,9 +16,14 @@ runs:
       with:
         path: .artifacts/apt
         key: apt-${{ runner.arch }}-${{ hashFiles('.github/actions/toolchain/action.yml') }}
+    # Homebrew no longer builds bottles for Intel macOS, so `ccache` and `lld` there pull in 25 formulae (cmake, llvm, ...)
+    # that build from source and outlast the job timeout. ms links with the pinned lld it downloads (cmake/toolchain/
+    # lld.lock) and ccache only speeds the build up, so Intel installs just ninja; Apple silicon has bottles for all three.
     - if: runner.os == 'macOS'
       shell: bash
-      run: brew install ninja ccache lld
+      run: |
+        brew install ninja
+        if [ "$(uname -m)" = arm64 ]; then brew install ccache lld; fi
     - if: runner.os == 'Linux'
       shell: bash
       run: |
