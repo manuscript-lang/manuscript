@@ -41,12 +41,8 @@ static void on_other_thread(MsSysThreadFn step, uint8_t *value) {
   ms_sys_thread_join(thread);
 }
 
-static void release_there(void *value) {
-  msrt_shared_release(value);
-}
-static void retain_there(void *value) {
-  msrt_shared_retain(value);
-}
+static void release_there(void *value) { msrt_shared_release(value); }
+static void retain_there(void *value) { msrt_shared_retain(value); }
 static void make_and_drop_there(void *unused) {
   (void)unused;
   uint8_t *const value = make();

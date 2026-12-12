@@ -90,7 +90,9 @@ static void merge_mail(MsMail *mail) {
 static const MsMailKindOps merge_ops = {.handle = merge_mail, .discard = merge_discard};
 
 /* Registers the merge mail before any block can need it. */
-__attribute__((constructor)) static void register_merge_mail(void) { ms_isolate_set_mail_kind(MS_MAIL_SHARED, &merge_ops); }
+__attribute__((constructor)) static void register_merge_mail(void) {
+  ms_isolate_set_mail_kind(MS_MAIL_SHARED, &merge_ops);
+}
 
 uint8_t *msrt_shared_new(uint8_t *value, const MsTypeDesc *desc) {
   ShHead *const head = ms_alloc(sizeof(ShHead) + desc->size);
@@ -119,8 +121,7 @@ static void release_shared(ShHead *head) {
   do {
     next = old - SH_ONE;
     if ((old & SH_MERGED) == 0 && next < 0) next |= SH_QUEUED;
-  } while (!atomic_compare_exchange_weak_explicit(&head->word, &old, next, memory_order_acq_rel,
-                                                  memory_order_relaxed));
+  } while (!atomic_compare_exchange_weak_explicit(&head->word, &old, next, memory_order_acq_rel, memory_order_relaxed));
   if ((old & SH_MERGED) != 0) {
     if ((old >> 2) == 1) destroy(head);
     return;
