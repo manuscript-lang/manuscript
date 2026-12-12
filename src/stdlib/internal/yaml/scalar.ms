@@ -314,7 +314,7 @@ export fn string_tag(tag &String) Bool {
 
 // Folds a plain scalar that continues across lines: a single line break becomes one
 // space, and each blank line becomes a newline.
-export fn fold_plain(text String) String {
+fn fold_plain(text String) String {
 	if not text.contains("\n") { return text }
 
 	var result = ""

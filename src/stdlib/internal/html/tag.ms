@@ -23,7 +23,7 @@ RAW_ATOMS := [
 ]
 
 // The raw-text element with the tag name's atom, or `RAW_NONE`.
-export fn raw_text_tag(atom Int) Int {
+fn raw_text_tag(atom Int) Int {
 	if atom == 0 { return RAW_NONE }
 
 	for id in 1..RAW_ATOMS.length() {
@@ -51,7 +51,7 @@ export fn read_start_tag(var p &Parser) Int {
 }
 
 // Records the pending attribute spans as the next attribute of the tag.
-export fn push_attr(var p &Parser) Void {
+fn push_attr(var p &Parser) Void {
 	n := p.attr_n
 	span := AttrSpan(
 		key_start: p.pk_s, key_end: p.pk_e, value_start: p.pv_s, value_end: p.pv_e
@@ -85,7 +85,7 @@ export fn read_tag(var p &Parser, save_attr Bool) Void {
 	}
 }
 
-export fn read_tag_name(var p &Parser) Void {
+fn read_tag_name(var p &Parser) Void {
 	p.data_start = p.raw_end - 1
 
 	while true {
@@ -109,7 +109,7 @@ export fn read_tag_name(var p &Parser) Void {
 	}
 }
 
-export fn read_tag_attr_key(var p &Parser) Void {
+fn read_tag_attr_key(var p &Parser) Void {
 	p.pk_s = p.raw_end
 
 	while true {
@@ -190,7 +190,7 @@ fn read_unquoted_attr_val(var p &Parser) Void {
 	}
 }
 
-export fn read_tag_attr_val(var p &Parser) Void {
+fn read_tag_attr_val(var p &Parser) Void {
 	p.pv_s = p.raw_end
 	p.pv_e = p.raw_end
 	if not attr_has_value(p) { return }

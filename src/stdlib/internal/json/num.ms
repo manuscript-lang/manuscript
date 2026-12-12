@@ -7,12 +7,12 @@ import (
 	NO_POS from "@std/internal/runtime/count.ms",
 )
 
-export type U64Res {
+type U64Res {
 	ok, neg Bool
 	mag UInt64
 }
 
-export type I64Res {
+type I64Res {
 	ok Bool
 	val Int
 }

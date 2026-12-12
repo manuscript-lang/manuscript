@@ -8,7 +8,7 @@ import (
 // a small decimal-order offset. Only exponent-bearing comparisons need arbitrary signed
 // decimal-order arithmetic.
 
-export type ExactNumber {
+type ExactNumber {
 	negative Bool
 	coefficient Bytes
 	first, end UInt

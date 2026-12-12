@@ -60,7 +60,7 @@ export fn parse_generic_raw_text_element(var p &Parser) Void {
 	p.im = IM_TEXT
 }
 
-export fn add_child(var p &Parser, n UInt) Void {
+fn add_child(var p &Parser, n UInt) Void {
 	if should_foster_parent(p) {
 		foster_parent(p, n)
 	} else {
@@ -72,11 +72,11 @@ export fn add_child(var p &Parser, n UInt) Void {
 	}
 }
 
-export fn should_foster_parent(p &Parser) Bool {
+fn should_foster_parent(p &Parser) Bool {
 	return p.foster_parenting and is_table_context(top_atom(p))
 }
 
-export fn oe_last_atom(p &Parser, atom Int) UInt {
+fn oe_last_atom(p &Parser, atom Int) UInt {
 	var i UInt = p.oe.length()
 
 	while i > 0 {
@@ -163,7 +163,7 @@ export fn append_doc_comment(var p &Parser) Void {
 }
 
 // Copies the current token's attributes onto node `id`, which has none yet.
-export fn set_token_attributes(var p &Parser, id UInt) Void {
+fn set_token_attributes(var p &Parser, id UInt) Void {
 	p.nodes[id].attrs = p.tok_attrs.take(p.tok_n)
 }
 
@@ -176,7 +176,7 @@ export fn add_element(var p &Parser) Void {
 
 // Whether node `n` and the current token have the same attributes (name, namespace and
 // value), in any order.
-export fn same_attributes(p &Parser, n UInt) Bool {
+fn same_attributes(p &Parser, n UInt) Bool {
 	count := p.nodes[n].attrs.length()
 	if count != p.tok_n { return false }
 

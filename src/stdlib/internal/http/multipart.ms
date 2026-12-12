@@ -14,7 +14,7 @@ fn blank_line_at(inner &Bytes) UInt? {
 
 // Returns the byte offset where a part's body begins once the blank line after its
 // headers has arrived, or null if more bytes are needed.
-export fn find_part_data_start(section &Bytes) UInt? {
+fn find_part_data_start(section &Bytes) UInt? {
 	padding := skip_blanks(section, 0, section.length())
 	framed := section.view(padding, section.length())
 	if framed.length() < 2 or not framed.starts_with("\r\n".view_bytes()) {
@@ -93,7 +93,7 @@ fn var ParamScan.read_quoted() String {
 // `;` or the end of the header. Browsers escape a quote in a name as `%22`, so no quote
 // inside a value precedes a `;`. Names are lower-cased and the first of a repeated name
 // wins.
-export fn disposition_params(text &String) Map[String, String] {
+fn disposition_params(text &String) Map[String, String] {
 	var scan = ParamScan(cs: text.chars().clone(), at: 0)
 	var params = Map[String, String]()
 	void scan.read_until(";", ";")
@@ -134,7 +134,7 @@ fn named_part(headers Headers, data Bytes) Part {
 // Builds one part from the bytes after a delimiter line's boundary: optional SP/HT, a
 // CRLF, headers, a blank line and the body. When `body` is non-null, `section` holds
 // only the header block and `body` is moved directly into `Part.data`.
-export fn make_part_with_body(section &Bytes, body Bytes?) Part! {
+fn make_part_with_body(section &Bytes, body Bytes?) Part! {
 	padding := skip_blanks(section, 0, section.length())
 	framed := section.view(padding, section.length())
 

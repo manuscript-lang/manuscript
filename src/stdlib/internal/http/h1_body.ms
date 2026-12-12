@@ -24,7 +24,7 @@ export H1_DEC_DONE := 4
 MAX_CHUNK_LINE UInt := 4096
 MAX_TRAILER_BYTES UInt := 8192
 
-export type H1BodyFeedResult {
+type H1BodyFeedResult {
 	ok, progress Bool
 	used UInt
 }

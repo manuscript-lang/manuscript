@@ -14,7 +14,7 @@ import (
 
 SPACES := "                                                                "
 
-export type JsonLevel {
+type JsonLevel {
 	count, undo_length, undo_count UInt
 }
 
@@ -30,7 +30,7 @@ export fn w_fail(var w &JsonWriter, code Int) Void {
 	if w.status == MS_STATUS_OK { w.status = code }
 }
 
-export fn w_put_bytes(var w &JsonWriter, data &Bytes) Void {
+fn w_put_bytes(var w &JsonWriter, data &Bytes) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	n := data.length()
@@ -47,7 +47,7 @@ export fn w_put(var w &JsonWriter, text &String) Void {
 	w_put_bytes(w, text.view_bytes())
 }
 
-export fn w_byte(var w &JsonWriter, b Int) Void {
+fn w_byte(var w &JsonWriter, b Int) Void {
 	if w.status != MS_STATUS_OK { return }
 
 	if 1 > w.limit - w.out.length() {
@@ -58,7 +58,7 @@ export fn w_byte(var w &JsonWriter, b Int) Void {
 	w.out.append(b.to_uint8() or 0)
 }
 
-export fn w_newline(var w &JsonWriter, level UInt) Void {
+fn w_newline(var w &JsonWriter, level UInt) Void {
 	if w.width == 0 or w.status != MS_STATUS_OK { return }
 
 	w_byte(w, 10)

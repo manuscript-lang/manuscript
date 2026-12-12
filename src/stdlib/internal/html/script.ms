@@ -58,7 +58,7 @@ export fn read_raw_or_rcdata(var p &Parser) Void {
 SC_STOP := -1
 
 // Runs the script-data tokenizer states until an end tag or end of input.
-export fn read_script(var p &Parser) Void {
+fn read_script(var p &Parser) Void {
 	var st = SC_DATA
 	while st != SC_STOP {
 		st = script_step(p, st)

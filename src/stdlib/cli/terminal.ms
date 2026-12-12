@@ -106,10 +106,18 @@ export enum EraseRegion {
 	Scrollback  // The scrollback buffer above the screen.
 }
 
+// How far the input got in reading one escape sequence.
+enum Scan {
+	Incomplete  // More input is needed.
+	Decoded  // A known event.
+	Dropped  // Complete but unknown: skipped.
+	Overlong  // Too long to be real: skip the rest of it.
+	PasteStart  // The start of a bracketed paste.
+}
+
 // What one escape sequence in the input turned out to be.
 type Parsed {
-	// 0 incomplete, 1 decoded, 2 dropped, 3 overlong, 4 paste start.
-	kind Int
+	kind Scan
 	// Scalars consumed.
 	used UInt
 	event TerminalEvent?
@@ -239,12 +247,12 @@ fn csi_key(params &String, last Int) TerminalEvent? {
 	return null
 }
 
-fn parsed(kind Int, used UInt) Parsed {
+fn parsed(kind Scan, used UInt) Parsed {
 	return Parsed(kind: kind, event: null, used: used)
 }
 
 fn decoded(event TerminalEvent, used UInt) Parsed {
-	return Parsed(kind: 1, event: event, used: used)
+	return Parsed(kind: Scan.Decoded, event: event, used: used)
 }
 
 // The scalar value of a one-scalar string.
@@ -279,12 +287,12 @@ fn concat_all(parts &List[String]) String {
 // unknown sequence to skip.
 fn csi_final(buf &List[String], at, j UInt, c Int) Parsed {
 	params := concat_all(buf.slice(at + 2, j).clone().get_or(List[String]()))
-	if c == 126 and params == "200" { return parsed(4, j + 1 - at) }
+	if c == 126 and params == "200" { return parsed(Scan.PasteStart, j + 1 - at) }
 
 	event := csi_key(params, c)
 	if event != null { return decoded(event, j + 1 - at) }
 
-	return parsed(2, j + 1 - at)
+	return parsed(Scan.Dropped, j + 1 - at)
 }
 
 // Reads the CSI sequence starting at `at` (`ESC [`).
@@ -295,28 +303,28 @@ fn csi_at(buf &List[String], at UInt) Parsed {
 	while j < buf.length() {
 		c := code_of(buf[j])
 		is_param := c >= 32 and c <= 63
-		if j - start >= 128 and is_param { return parsed(3, j - at) }
+		if j - start >= 128 and is_param { return parsed(Scan.Overlong, j - at) }
 		if c >= 64 and c <= 126 { return csi_final(buf, at, j, c) }
-		if not is_param { return parsed(2, j - at) }
+		if not is_param { return parsed(Scan.Dropped, j - at) }
 
 		j += 1
 	}
 
-	return parsed(0, 0)
+	return parsed(Scan.Incomplete, 0)
 }
 
 // Reads the escape sequence starting at `at`, which holds ESC.
 fn escape_at(buf &List[String], at UInt) Parsed {
-	if at + 1 >= buf.length() { return parsed(0, 0) }
+	if at + 1 >= buf.length() { return parsed(Scan.Incomplete, 0) }
 
 	c := code_of(buf[at + 1])
 	if c == 91 { return csi_at(buf, at) }
 
 	if c == 79 {
-		if at + 2 >= buf.length() { return parsed(0, 0) }
+		if at + 2 >= buf.length() { return parsed(Scan.Incomplete, 0) }
 
 		name := letter_key(code_of(buf[at + 2]))
-		if name.is_empty() { return parsed(2, 3) }
+		if name.is_empty() { return parsed(Scan.Dropped, 3) }
 
 		return decoded(plain(name), 3)
 	}
@@ -452,14 +460,14 @@ fn var TerminalDecoder.take_escape(
 ) UInt? {
 	r := escape_at(buf, i)
 
-	if r.kind == 0 {
+	if r.kind == Scan.Incomplete {
 		self.pending = buf.drop(i)
 		return null
 	}
 
-	if r.kind == 3 { self.discarding = true }
+	if r.kind == Scan.Overlong { self.discarding = true }
 
-	if r.kind == 4 {
+	if r.kind == Scan.PasteStart {
 		self.pasting = true
 		self.paste = List[String]()
 	}

@@ -93,7 +93,7 @@ export type WsExchangeRef {
 	exchange_addr Int
 }
 
-export type WsExchangeGuard {
+type WsExchangeGuard {
 	exchange_addr Int
 }
 
@@ -167,7 +167,7 @@ export fn ws_guard_attach(ws_ref &WsExchangeRef, sh Ptr[WsShared]) Void {
 
 // Writes `wire` to the connection, or queues it behind the task that is already
 // writing. A write that fails is remembered and fails every later write.
-export fn ws_session_write(
+fn ws_session_write(
 	sh Ptr[WsShared], conn &NativeHandle, wire &Bytes, timeout_ns Int,
 	on_timeout &String
 ) Void! {

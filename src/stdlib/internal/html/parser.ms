@@ -217,7 +217,7 @@ export fn mark(var p &Parser, i UInt) Void {
 	}
 }
 
-export fn oe_remark(var p &Parser, start UInt) Void {
+fn oe_remark(var p &Parser, start UInt) Void {
 	while p.oe_p.length() > start {
 		p.oe_p.pop()
 		p.oe_stop.pop()

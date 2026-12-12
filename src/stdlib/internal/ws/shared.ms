@@ -50,7 +50,7 @@ export extern type WsShared {
 	head, tail Ptr[WsQueueNode]?
 }
 
-export type ShieldGuard {
+type ShieldGuard {
 	active Bool
 }
 
@@ -119,7 +119,7 @@ export fn lock_of(shared Ptr[WsShared]) Ptr[WsMutex]? {
 	return shared.read().lock
 }
 
-export fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
+fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
 	n := data.length()
 	sz := if n > 0 { n } else { 1 }
 	raw := ms_alloc(sz)
@@ -129,7 +129,7 @@ export fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
 	return u8
 }
 
-export fn free_u8(ptr Ptr[UInt8]?) Void {
+fn free_u8(ptr Ptr[UInt8]?) Void {
 	if ptr == null { return }
 
 	p Ptr[UInt8] := ptr
@@ -142,7 +142,7 @@ fn free_node(node Ptr[WsQueueNode]) Void {
 	ms_free(node)
 }
 
-export fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
+fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
 	var cur = head
 
 	while cur != null {

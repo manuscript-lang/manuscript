@@ -87,7 +87,7 @@ fn is_name_start_high(code Int) Bool {
 }
 
 // XML 1.0 (Fifth Edition), production [4] NameStartChar.
-export fn is_name_start(code Int) Bool {
+fn is_name_start(code Int) Bool {
 	if code < 0x80 { return is_ascii_name_start(code) }
 	return is_name_start_low(code) or is_name_start_high(code)
 }

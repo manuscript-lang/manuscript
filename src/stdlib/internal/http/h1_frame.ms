@@ -13,7 +13,7 @@ import (
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
-export type H1Framing {
+type H1Framing {
 	ok, has_te Bool
 	kind, bad_status Int
 	length UInt

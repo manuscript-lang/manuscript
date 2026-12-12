@@ -325,7 +325,7 @@ export fn free_serve_ex(ex_ptr Ptr[ServeEx]) Void {
 }
 
 // The error response for a request whose handler failed or timed out.
-export type ErrorPlan {
+type ErrorPlan {
 	status Int
 	reason String
 	force_close Bool

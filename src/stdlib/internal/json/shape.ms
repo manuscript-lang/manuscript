@@ -49,7 +49,7 @@ export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_i32(p ConstPtr[Void], off UInt) Int {
+fn sh_i32(p ConstPtr[Void], off UInt) Int {
 	q ConstPtr[Int32] := sh_at(p, off)
 	return q.read().to_int()
 }
@@ -79,13 +79,13 @@ export fn sh_root(table ConstPtr[Void]) UInt {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_shape_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
+fn sh_shape_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	img := sh_img(table)
 	return sh_at(img, sh_u32(img, 4) + idx * 32)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_member_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
+fn sh_member_ptr(table ConstPtr[Void], idx UInt) ConstPtr[Void] {
 	img := sh_img(table)
 	return sh_at(img, sh_u32(img, 12) + idx * 32)
 }
@@ -262,7 +262,7 @@ export fn sh_map_live(entry ConstPtr[Void]) Bool {
 	return q.read() < 0
 }
 
-export fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
+fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
 	var x = v
 	void memcpy(dst, const_pointer_to(x), 1)
 }

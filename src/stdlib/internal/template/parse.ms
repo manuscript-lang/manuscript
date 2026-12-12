@@ -206,7 +206,7 @@ fn parse_expr(text &String, line UInt) Expr! {
 	return ok(expr)
 }
 
-export type BlockEnd {
+type BlockEnd {
 	nodes List[Node]
 	// "" at end of input, otherwise "end", "else" or "else if".
 	end, cond String

@@ -526,17 +526,14 @@ fn var Normalizer.consume(tb &Bytes, at UInt) UInt! {
 }
 
 // The `ucd_norm` info bits that mark a scalar as not already normalized in a form.
-fn quick_check_mask(kind Int) Int {
-	if kind == 0 { return 1024 }
-	if kind == 1 { return 256 }
-	if kind == 2 { return 2048 }
-
-	return 512
+fn quick_check_mask(compose, compat Bool) Int {
+	if compose { return if compat { 2048 } else { 1024 } }
+	return if compat { 512 } else { 256 }
 }
 
 // True when `tb` from `start` on (after an ASCII prefix) is already in the form.
-fn is_normalized(ucd, tb &Bytes, start UInt, kind Int) Bool {
-	not_yes := quick_check_mask(kind)
+fn is_normalized(ucd, tb &Bytes, start UInt, compose, compat Bool) Bool {
+	not_yes := quick_check_mask(compose, compat)
 	n := tb.length()
 	var prev = 0
 	var at = start
@@ -577,25 +574,27 @@ fn within_limit(text &String, max_bytes UInt?) String! {
 	return ok(text.clone())
 }
 
-// A normalizer for the form code `kind`, whose output may not pass `max_bytes`.
-fn new_normalizer(ucd Bytes, kind Int, max_bytes UInt?) Normalizer {
+// A normalizer that composes (NFC, NFKC) and maps compatibility characters (NFKC, NFKD)
+// as asked, whose output may not pass `max_bytes`.
+fn new_normalizer(ucd Bytes, compose, compat Bool, max_bytes UInt?) Normalizer {
 	return Normalizer(
-		ucd: ucd, compose: kind == 0 or kind == 2, compat: kind == 2 or kind == 3,
+		ucd: ucd, compose: compose, compat: compat,
 		limit: (max_bytes or 1073741824).min(1073741824), out: BytesBuilder(),
 		scalars: [], infos: []
 	)
 }
 
-// Normalizes `text` using a form code (0 NFC, 1 NFD, 2 NFKC, 3 NFKD).
-export fn msrt_string_normalize_kind(text &String, kind Int, max_bytes UInt?) String! {
+// Normalizes `text`: NFC composes, NFD does not, and the K forms (`compat`) also map
+// compatibility characters.
+export fn normalize_text(text &String, compose, compat Bool, max_bytes UInt?) String! {
 	tb := text.view_bytes()
 	ascii_end := ascii_prefix(tb)
 	ucd := msrt_ucd_bytes()
-	if ascii_end == tb.length() or is_normalized(ucd, tb, ascii_end, kind) {
+	if ascii_end == tb.length() or is_normalized(ucd, tb, ascii_end, compose, compat) {
 		return within_limit(text, max_bytes)
 	}
 
-	var nz = new_normalizer(ucd, kind, max_bytes)
+	var nz = new_normalizer(ucd, compose, compat, max_bytes)
 	var at UInt = 0
 	while at < tb.length() {
 		at += nz.consume(tb, at)?

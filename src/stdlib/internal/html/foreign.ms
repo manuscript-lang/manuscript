@@ -68,7 +68,7 @@ export fn adjust_foreign_attributes(var p &Parser) Void {
 	}
 }
 
-export fn html_integration_point(p &Parser, n UInt) Bool {
+fn html_integration_point(p &Parser, n UInt) Bool {
 	if p.nodes[n].kind != K_ELEMENT { return false }
 
 	if p.nodes[n].ns == NS_MATH {
@@ -94,11 +94,11 @@ export fn html_integration_point(p &Parser, n UInt) Bool {
 	return false
 }
 
-export fn math_text_integration_point(p &Parser, n UInt) Bool {
+fn math_text_integration_point(p &Parser, n UInt) Bool {
 	return p.nodes[n].ns == NS_MATH and is_math_text_atom(p.nodes[n].atom)
 }
 
-export fn tok_font_has_style_attribute(p &Parser) Bool {
+fn tok_font_has_style_attribute(p &Parser) Bool {
 	for i in 0..p.tok_n {
 		key := p.tok_attrs[i].key
 		if key == "color" or key == "face" or key == "size" { return true }

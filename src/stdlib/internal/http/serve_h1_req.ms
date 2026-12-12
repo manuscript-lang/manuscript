@@ -42,7 +42,7 @@ import (
 	http_valid_authority from "@std/internal/http/wire.ms",
 )
 
-export type H1TryResult {
+type H1TryResult {
 	state Int
 	stay Bool
 }

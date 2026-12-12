@@ -57,7 +57,7 @@ export fn ws_generate_key() String! {
 	return ok(base64_encode(buf, url_safe: false, padded: true))
 }
 
-export type WsAcceptOutcome {
+type WsAcceptOutcome {
 	ok Bool
 	status Int
 	message, subprotocol String
@@ -424,7 +424,7 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 	return unfinished_head(buf, limit)
 }
 
-export type WsCheckOutcome {
+type WsCheckOutcome {
 	code Int
 	subprotocol, message String
 	compress Bool

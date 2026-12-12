@@ -5,7 +5,7 @@ import (
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
-export type ClassRange {
+type ClassRange {
 	low, high Int
 }
 

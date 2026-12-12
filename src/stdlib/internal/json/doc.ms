@@ -31,7 +31,7 @@ export type JsonNode {
 	text String
 }
 
-export type JsonMember {
+type JsonMember {
 	key String
 	val UInt
 }

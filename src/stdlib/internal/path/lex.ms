@@ -185,7 +185,7 @@ export fn namespaced_in(windows Bool, text &String) String {
 	return f"\\\\?\\{value}"
 }
 
-export fn root_in(windows Bool, text &String) String {
+fn root_in(windows Bool, text &String) String {
 	if not windows { return root_of(false, text) }
 	return root_of(true, slash(true, text))
 }
@@ -510,7 +510,7 @@ fn has_nul(parts &List[String]) Bool {
 
 // Resolves `parts` against the absolute `base`; null when `base` is not absolute or any
 // text holds NUL.
-export fn resolve_inner(windows Bool, base &String, parts &List[String]) String? {
+fn resolve_inner(windows Bool, base &String, parts &List[String]) String? {
 	if not is_absolute_in(windows, base) or base.contains("\u{0}") { return null }
 	if has_nul(parts) { return null }
 

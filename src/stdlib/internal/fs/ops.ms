@@ -77,7 +77,7 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 	return scaled + big_int_of_int(nanoseconds)
 }
 
-export fn fs_open_mode_code(flags &String) Int {
+fn fs_open_mode_code(flags &String) Int {
 	for i in 0..FS_OPEN_FLAGS.length() {
 		if FS_OPEN_FLAGS[i] == flags { return i.to_int() or -1 }
 	}
@@ -112,7 +112,7 @@ fn kind_of_mode(mode UInt) FileKind {
 	return FileKind.File
 }
 
-export fn fs_build_file_info(name String, raw &MsFsStatRaw) FileInfo {
+fn fs_build_file_info(name String, raw &MsFsStatRaw) FileInfo {
 	modified := split_time(raw.m_sec, raw.m_ns)
 	accessed := split_time(raw.a_sec, raw.a_ns)
 	changed := split_time(raw.c_sec, raw.c_ns)

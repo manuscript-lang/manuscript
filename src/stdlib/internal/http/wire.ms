@@ -65,7 +65,7 @@ SNIFF_PREFIX List[UInt8] := [
 	0, 0, 1, 1
 ]
 
-export type HttpTargetResult {
+type HttpTargetResult {
 	ok, has_host Bool
 	path, query, host, reason String
 }
@@ -269,7 +269,7 @@ export fn http_content_type_append(code Int, var out &BytesBuilder) Void {
 	out.append_bytes(CONTENT_TYPES[content_type_index(code)].view_bytes())
 }
 
-export fn http_content_type_str(code Int) String {
+fn http_content_type_str(code Int) String {
 	return CONTENT_TYPES[content_type_index(code)].clone()
 }
 
@@ -571,7 +571,7 @@ fn parse_path_query(hold data &Bytes, from, end UInt, has_host Bool, host String
 	return pr
 }
 
-export type HttpTargetScan {
+type HttpTargetScan {
 	clean Bool
 	path_off, path_len, query_off, query_len UInt
 }

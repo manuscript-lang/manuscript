@@ -36,7 +36,7 @@ export type TarItem {
 	truncated Bool
 }
 
-export type TarReader {
+type TarReader {
 	pos, pad UInt
 }
 

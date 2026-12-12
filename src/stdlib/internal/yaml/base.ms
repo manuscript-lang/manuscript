@@ -44,7 +44,7 @@ export type Context {
 	shift_column Int = 0
 }
 
-export type SourcePosition {
+type SourcePosition {
 	line UInt
 	column Int
 }

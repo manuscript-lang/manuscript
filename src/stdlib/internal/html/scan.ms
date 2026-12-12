@@ -104,7 +104,7 @@ fn comment_bang(var p &Parser) Int {
 	return 0
 }
 
-export fn read_comment(var p &Parser) Void {
+fn read_comment(var p &Parser) Void {
 	p.data_start = p.raw_end
 
 	var dash_count = 0
@@ -156,7 +156,7 @@ fn abrupt_trailer_len(p &Parser, body UInt) UInt {
 	return 0
 }
 
-export fn abrupt_comment_data_end(p &Parser) UInt {
+fn abrupt_comment_data_end(p &Parser) UInt {
 	length := p.raw_end - p.raw_start
 
 	// A comment cut off by the end of input drops a trailing `-`, `--` or `--!`
@@ -224,7 +224,7 @@ export fn read_markup_declaration(var p &Parser) Int {
 	return T_COMMENT
 }
 
-export fn read_doctype(var p &Parser) Bool {
+fn read_doctype(var p &Parser) Bool {
 	word := "DOCTYPE".view_bytes()
 
 	for i in 0..word.length() {
@@ -255,7 +255,7 @@ export fn read_doctype(var p &Parser) Bool {
 	return true
 }
 
-export fn read_cdata(var p &Parser) Bool {
+fn read_cdata(var p &Parser) Bool {
 	word := "[CDATA[".view_bytes()
 
 	for i in 0..word.length() {

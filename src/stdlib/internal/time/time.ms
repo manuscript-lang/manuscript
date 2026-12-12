@@ -170,7 +170,7 @@ type Civil {
 }
 
 // A proleptic Gregorian date.
-export type YearMonthDay {
+type YearMonthDay {
 	year, month, day Int
 }
 

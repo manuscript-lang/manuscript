@@ -40,7 +40,7 @@ import (
 )
 
 // Writes each header in insertion order, one line per value.
-export fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void {
+fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void {
 	for name in fields.names() {
 		for value in fields.get_all_bytes(name) or [] {
 			h1_write_header_line(out, name.view_bytes(), value)
@@ -48,7 +48,7 @@ export fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void
 	}
 }
 
-export fn send_100_continue(box_ptr Ptr[ServeEx]) Void! {
+fn send_100_continue(box_ptr Ptr[ServeEx]) Void! {
 	var box = box_ptr.read()
 	if (box.expect_continue == 0 or box.continue_sent != 0 or box.response_started != 0) {
 		return ok()
@@ -67,7 +67,7 @@ export fn send_100_continue(box_ptr Ptr[ServeEx]) Void! {
 	}
 }
 
-export fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
+fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 	var box = box_ptr.read()
 	rc := box.rt_conn
 	slots := box.slots
@@ -103,7 +103,7 @@ export fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 	return true
 }
 
-export fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
+fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 	var box = box_ptr.read()
 	slots := box.slots
 	if slots == null { return Bytes() }

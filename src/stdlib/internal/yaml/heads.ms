@@ -40,7 +40,7 @@ export fn pad(width Int) String {
 }
 
 // The facts about one `- ` entry of a block sequence line.
-export type SeqHead {
+type SeqHead {
 	found, fast, compact Bool = false
 	line, item String = ""
 	column Int = 0
@@ -190,7 +190,7 @@ export fn compact_open(var context &Context, head &SeqHead, base Int) Int {
 }
 
 // How a block collection or scalar starts, from its first line.
-export type BlockLead {
+type BlockLead {
 	first String = ""
 	sequence, colon Bool = false
 }
@@ -318,7 +318,7 @@ fn key_props(text &String) KeyProps {
 }
 
 // A block mapping key: its text, the anchor it names and how to resolve it.
-export type KeyHead {
+type KeyHead {
 	name, anchor String
 	// The name is an alias, not yet resolved to the scalar it stands for.
 	alias, quoted Bool

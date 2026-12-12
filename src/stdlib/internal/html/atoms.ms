@@ -191,11 +191,11 @@ fn lookup(keys, ids &List[Int], key Int) Int {
 
 // The atom of a lower-case name of at most six bytes, packed as length then bytes, or
 // 0.
-export fn atom_short(key Int) Int {
+fn atom_short(key Int) Int {
 	return lookup(SHORT_SLOT_KEYS, SHORT_SLOT_IDS, key)
 }
 
 // The atom whose name hashes to `hash`, or 0; the caller verifies the name.
-export fn atom_long(hash Int) Int {
+fn atom_long(hash Int) Int {
 	return lookup(LONG_SLOT_KEYS, LONG_SLOT_IDS, hash)
 }

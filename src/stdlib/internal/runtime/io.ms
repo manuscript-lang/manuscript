@@ -18,7 +18,7 @@ import (
 export extern type NativeRawTerminal
 
 // Terminal availability and color support returned by the runtime.
-export type NativeTerminalCapabilities {
+type NativeTerminalCapabilities {
 	input_is_terminal, output_is_terminal, error_is_terminal, raw_mode, resize_events Bool
 	colors Int
 }

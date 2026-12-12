@@ -13,7 +13,7 @@ import (
 )
 
 // A header field of a response head, as sent.
-export type RawField {
+type RawField {
 	name, value Bytes
 }
 

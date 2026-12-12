@@ -241,7 +241,7 @@ fn scan_run(var scan &Scanner, target &String) UInt? {
 	return null
 }
 
-export fn scan_structure(text, target &String) StructureScan {
+fn scan_structure(text, target &String) StructureScan {
 	var state = StructureState()
 	return scan_structure_part(text, target, state)
 }
@@ -264,7 +264,7 @@ export fn scan_structure_part(
 	return StructureScan(closed: scan.quote == 0 and scan.depth == 0)
 }
 
-export fn quoted_or_nested(text &String) Bool {
+fn quoted_or_nested(text &String) Bool {
 	return (
 		text.contains("\"") or text.contains("'") or text.contains("[")
 		or text.contains("{")
