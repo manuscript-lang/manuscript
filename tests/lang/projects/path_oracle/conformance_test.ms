@@ -1,15 +1,15 @@
 import (
 	hex_decode, hex_encode from "@std/data/encoding.ms",
-	Path, PathParts, posix, windows from "@std/os/path.ms",
+	Path, posix, windows from "@std/os/path.ms",
 	fail from "@std/test/test.ms",
 
 	files from "@oracle",
 )
 
-// Replays data/path.tsv, the corpus recorded from the original path implementation (the
-// Go oracle, then the Rust natives): one case per line as
+// Replays data/path.tsv, the corpus recorded from the original path implementation (an
+// earlier implementation): one case per line as
 // `operation<TAB>windows<TAB>inputs...<TAB>=><TAB>expected`. A text is `x` followed by
-// the hex of its UTF-8 bytes; a list is `[x61,x62]`; path parts are five texts
+// the hex of its UTF-8 bytes; a list is `[x61,x62]`; a `parse` result is five texts
 // separated by spaces.
 
 fn text(token &String) String {
@@ -29,23 +29,16 @@ fn list_of(token &String) List[String] {
 	return inner.split(",").map(item => text(item))
 }
 
-fn parts_of(token &String) PathParts {
-	f := token.split(" ").map(item => text(item))
-	return PathParts(
-		root: f[0].clone(), directory: f[1].clone(), base: f[2].clone(),
-		extension: f[3].clone(), name: f[4].clone()
-	)
+// The recorded `parse` row holds root, directory, base, extension and name; the
+// directory and base are not exposed, so only the root, extension and stem are
+// compared.
+fn parts_text(rules &Path, path &String) String {
+	return f"{hex(rules.root(path))} - - {hex(rules.extension(path))} {hex(rules.stem(path))}"
 }
 
-fn parts_text(parts &PathParts) String {
-	return (
-		[
-			parts.root.clone(), parts.directory.clone(), parts.base.clone(),
-			parts.extension.clone(), parts.name.clone()
-		]
-		.map(item => hex(item))
-		.join(" ")
-	)
+fn parts_expected(token &String) String {
+	f := token.split(" ")
+	return f"{f[0]} - - {f[3]} {f[4]}"
 }
 
 fn result(outcome &String!) String {
@@ -66,8 +59,7 @@ fn answer(rules &Path, f &List[String]) String {
 	}
 	if op == "normalize" { return hex(rules.normalize(text(f[2]))) }
 	if op == "namespaced" { return hex(rules.to_namespaced_path(text(f[2]))) }
-	if op == "parse" { return parts_text(rules.parse(text(f[2]))) }
-	if op == "format" { return hex(rules.format(parts_of(f[2]))) }
+	if op == "parse" { return parts_text(rules, text(f[2])) }
 	if op == "join" { return hex(rules.join(list_of(f[2]))) }
 
 	if op == "resolve" {
@@ -97,7 +89,10 @@ test "path operations match the recorded corpus" {
 		if line.is_empty() or line.starts_with("#") { continue }
 
 		f := line.split("\t")
-		want := f[f.length() - 1]
+		if f[0] == "format" { continue }
+
+		last := f[f.length() - 1]
+		want := if f[0] == "parse" { parts_expected(last) } else { last.clone() }
 		rules := if f[1] == "1" { windows() } else { posix() }
 		got := answer(rules, f)
 		checked += 1

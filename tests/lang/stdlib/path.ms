@@ -2,20 +2,19 @@
 // conform: phase=test
 // conform: origin=tests/e2e/testdata/stdlib/path.ms
 import (
-	host, posix, windows from "@std/os/path.ms",
+	basename_without, dirname, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
-test "POSIX paths normalize resolve parse and match without host access" {
+test "POSIX paths normalize resolve stem, extension and match without host access" {
 	paths := posix()
 	expect_equal(paths.normalize("/a/./b/../c"), "/a/c")?
 	expect_equal(paths.join(["/a", "b", "c.txt"]), "/a/b/c.txt")?
 	expect_equal((paths.relative("/a/b", "/a/c")?), "../c")?
 	expect_equal((paths.resolve("/a", ["b", "../c"])?), "/a/c")?
-
-	parsed := paths.parse("/a/file.tar.gz")
-	expect_false(parsed.name != "file.tar" or parsed.extension != ".gz")?
-	expect_equal(paths.format(parsed), "/a/file.tar.gz")?
+	expect_equal(paths.stem("/a/file.tar.gz"), "file.tar")?
+	expect_equal(paths.extension("/a/file.tar.gz"), ".gz")?
+	expect_equal(paths.with_extension("/a/file.tar.gz", ".gz"), "/a/file.tar.gz")?
 	expect_false(not (paths.matches_glob("src/main.ms", "src/*.ms")?))?
 	expect_false((paths.matches_glob("src/main.go", "src/*.ms")?))?
 }
@@ -30,9 +29,9 @@ test "Windows paths use explicit dialect on every platform" {
 }
 
 test "module dirname and basename_without follow the host dialect" {
-	expect_equal(host().dirname(""), ".")?
-	expect_equal(host().basename_without("dir/file.txt", ".txt"), "file")?
-	expect_equal(host().basename_without("dir/file.txt", ".md"), "file.txt")?
+	expect_equal(dirname(""), ".")?
+	expect_equal(basename_without("dir/file.txt", ".txt"), "file")?
+	expect_equal(basename_without("dir/file.txt", ".md"), "file.txt")?
 }
 
 test "glob matching rejects NUL in the path as it does in the pattern" {
@@ -95,7 +94,7 @@ test "windows UNC roots collapse repeated separators and need exactly two leadin
 
 	// Three leading separators are a rooted path, not a UNC server.
 	expect_equal(paths.normalize("\\\\\\srv\\share"), "\\srv\\share")?
-	expect_equal(paths.parse("\\\\\\srv\\share\\a.txt").root, "\\")?
+	expect_equal(paths.root("\\\\\\srv\\share\\a.txt"), "\\")?
 }
 // expect-exit: 0
 // expect-tests: passed=8 failed=0
