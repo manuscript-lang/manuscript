@@ -4,15 +4,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
-	ms_crypto_digest,
-	ms_crypto_hasher_finish,
-	ms_crypto_hasher_new,
-	ms_crypto_hasher_update from "@std/internal/abi/crypto.ms",
+	ms_crypto_digest from "@std/internal/abi/crypto.ms",
 	CURVE_P256,
 	CURVE_P384,
 	CURVE_P521,
 	CURVE_X25519,
-	CryptoHasher as NativeHasher,
 	HASH_MD5,
 	HASH_SHA1,
 	HASH_SHA224,
@@ -53,29 +49,4 @@ export fn crypto_digest(alg HashAlgorithm, data &Bytes) Bytes {
 
 export fn sha1_digest(data &Bytes) Bytes {
 	return crypto_digest(HashAlgorithm.Sha1, data)
-}
-
-// A streaming digest or HMAC; `finish` returns the digest so far and starts over.
-export type CryptoHasher {
-	raw NativeHasher
-}
-
-fn move CryptoHasher.close() Void! {
-	return ok()
-}
-
-fn var CryptoHasher.update(data &Bytes) Void {
-	ms_crypto_hasher_update(self.raw, data)
-}
-
-fn var CryptoHasher.finish() Bytes {
-	return ms_crypto_hasher_finish(self.raw)
-}
-
-export fn crypto_hasher_new(alg HashAlgorithm) CryptoHasher {
-	return CryptoHasher(raw: ms_crypto_hasher_new(alg_index(alg), Bytes([]), false))
-}
-
-export fn crypto_hmac_hasher_new(alg HashAlgorithm, key &Bytes) CryptoHasher {
-	return CryptoHasher(raw: ms_crypto_hasher_new(alg_index(alg), key, true))
 }
