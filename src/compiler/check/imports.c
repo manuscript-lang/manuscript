@@ -727,10 +727,24 @@ static void report_unresolved(const ImportView *view, uint32_t index, MsSpan sou
   }
 }
 
+/* `@std/internal/` holds the library's own glue and natives: only the library (and modules the compiler generates) import it. */
+static bool internal_import_forbidden(const MsCheckProgram *program, uint32_t module, MsSpan path) {
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  return ms_span_starts_with_text(path, "@std/internal/") && !info->generated &&
+         !ms_span_starts_with_text(ms_names_span(program->names, info->id), "@std/");
+}
+
 void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan source) {
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t i = 0; i < tree->nimports; i++) {
     const MsImport *import = &tree->imports[i];
+    if (internal_import_forbidden(program, module, import->path)) {
+      ms_check_reportf(program, module, import->name_pos, MS_CODE(2002, 2),
+                       "%S is internal to the standard library and cannot be imported from outside it; import the public "
+                       "module that exports what you need (find it with `ms search`)",
+                       import->path);
+      continue;
+    }
     const ImportView view = {.program = program, .module = module, .import = import,
                              .name = ms_names_span(program->names, import->name), .path = import->path};
     const MsSymbolId *found = ms_scope_get(&program->modules.ptr[module].imports, import->local);

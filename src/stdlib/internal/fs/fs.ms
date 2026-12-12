@@ -25,6 +25,12 @@ export extern type NativeFile
 // The runtime handle behind a `RawWatcher`.
 export extern type NativeWatcher
 
+// The native watcher a watch operation returns; `watch` wraps it into a stream.
+export type RawWatcher {
+	// The runtime handle for the watch; the stream releases it when it closes.
+	native NativeWatcher
+}
+
 // The next chunk of at most `max_bytes` (and never more than 64 KiB), or null at the
 // end.
 // ms: allow_effect ffi

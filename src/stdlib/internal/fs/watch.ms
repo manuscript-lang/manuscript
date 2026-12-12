@@ -3,7 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
-	FileEvent, FileEventKind, RawWatcher, WatchOverflow from "@std/os/fs.ms",
+	FileEvent, FileEventKind, WatchOverflow from "@std/os/fs.ms",
 	host from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
@@ -12,6 +12,7 @@ import (
 	msstd_fs_wait_tick,
 	msstd_fs_watch_native from "@std/internal/abi/fs.ms",
 	MsFsStatRaw from "@std/internal/abi/types.ms",
+	RawWatcher from "@std/internal/fs/fs.ms",
 	FS_OPS_MAX_DEPTH from "@std/internal/fs/ops.ms",
 	LIMIT_UNBOUNDED,
 	bytes_join,

@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Raster, bad, byte_up, pixel_count, too_big from "@std/image/codec.ms",
+	bad, byte_up, color_mode, pixel_count, too_big from "@std/image/codec.ms",
+	Image from "@std/image/image.ms",
 
 	ascii_space from "@std/internal/text/ascii.ms",
 )
@@ -108,7 +109,7 @@ fn ppm_header(data &Bytes) PpmHeader! {
 // is accepted, and samples are scaled to 8 bits. Malformed data returns EBADMSG, and
 // dimensions past `max_pixels` or the hard ceiling return EOVERFLOW. Data that does not
 // start with `P5` or `P6` returns EBADMSG.
-export fn decode_ppm(data &Bytes, max_pixels UInt?) Raster! {
+export fn decode_ppm(data &Bytes, max_pixels UInt?) Image! {
 	head := ppm_header(data)?
 	count := pixel_count(head.width, head.height, max_pixels)?
 	var sample UInt = 1
@@ -124,7 +125,7 @@ export fn decode_ppm(data &Bytes, max_pixels UInt?) Raster! {
 	for i in 0..total {
 		pixels.append(ppm_sample(data, head.start + i * sample, sample, head.maxval))
 	}
-	return ok(Raster(head.width, head.height, head.channels, pixels))
+	return ok(Image(head.width, head.height, color_mode(head.channels), pixels))
 }
 
 // Encodes gray or RGB pixels as 8-bit binary P5 or P6. Pixels with alpha (an even

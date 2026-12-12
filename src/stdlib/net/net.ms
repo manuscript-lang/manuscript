@@ -17,7 +17,7 @@ import (
 	native_handler from "@std/net/http.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
-	WebSocket, WebSocketOptions, web_socket_from from "@std/net/websocket.ms",
+	WebSocket, WebSocketOptions from "@std/net/websocket.ms",
 	Duration, nanoseconds, sleep from "@std/time.ms",
 
 	msrt_runtime_limit,
@@ -72,6 +72,7 @@ import (
 	tls_start from "@std/internal/net/tls.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, ws_dial from "@std/internal/ws/open.ms",
+	web_socket_from from "@std/internal/ws/stream.ms",
 )
 
 type ConnectionSource {

@@ -11,7 +11,7 @@
       "tests": [
         {
           "index": 0,
-          "name": "c-bytes-from-ptr.ms::msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently",
+          "name": "c-bytes-from-ptr.ms::CMemory.to_bytes copies zero, small, and multi-KB buffers independently",
           "status": "passed"
         }
       ],

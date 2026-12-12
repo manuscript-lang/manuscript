@@ -9,7 +9,7 @@ import (
 	ReadStream from "@std/io/io.ms",
 	read_all from "@std/io/streams.ms",
 	TlsOptions from "@std/net/tls.ms",
-	WebSocket, web_socket_from from "@std/net/websocket.ms",
+	WebSocket from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
 	msstd_http_client_close from "@std/internal/abi/net.ms",
@@ -30,6 +30,7 @@ import (
 	within from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws/open.ms",
+	web_socket_from from "@std/internal/ws/stream.ms",
 	WsExchangeRef,
 	ws_guard_close_now,
 	ws_guard_new,

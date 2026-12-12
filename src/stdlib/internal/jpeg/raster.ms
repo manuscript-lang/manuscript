@@ -1,5 +1,6 @@
 import (
-	Raster, byte from "@std/image/codec.ms",
+	byte, color_mode from "@std/image/codec.ms",
+	Image from "@std/image/image.ms",
 	jpeg_dct_matrix from "@std/image/jpeg_tables.ms",
 
 	BLOCK_COEFS, JpegComponent, NO_CODE from "@std/internal/jpeg/entropy.ms",
@@ -290,7 +291,7 @@ was present.
 */
 export fn jpeg_raster(
 	comps &List[JpegComponent], width, height, adobe UInt, jfif Bool
-) Raster {
+) Image {
 	var hmax UInt = 1
 	var vmax UInt = 1
 
@@ -322,5 +323,5 @@ export fn jpeg_raster(
 		}
 	}
 
-	return Raster(width, height, m, pixels)
+	return Image(width, height, color_mode(m), pixels)
 }

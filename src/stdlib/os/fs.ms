@@ -49,7 +49,7 @@ import (
 	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/atomic.ms",
 	fs_copy from "@std/internal/fs/copy.ms",
 	NativeFile,
-	NativeWatcher,
+	RawWatcher,
 	file_read_whole,
 	fs_canonicalize,
 	fs_file_seek,
@@ -444,12 +444,6 @@ fn var Directory.next() DirectoryEntry?! {
 	entry := self.entries[self.index]
 	self.index += 1
 	return ok(entry.clone())
-}
-
-// The native watcher a watch operation returns; `watch` wraps it into a stream.
-export opaque type RawWatcher {
-	// The runtime handle for the watch; the stream releases it when it closes.
-	native NativeWatcher
 }
 
 type WatchSource {

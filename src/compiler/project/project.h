@@ -98,6 +98,7 @@ typedef struct MsSourceFile {
   MsArena *keep; /* the table's arena when the table holds this file, where its tree goes; else NULL */
   MsModule tree; /* set when `parsed` */
   bool parsed, hashed;
+  bool generated; /* the compiler wrote this text (an [embed] module), so it may import what user code may not */
   uint8_t digest[MS_SHA256_HEX_LEN]; /* set when `hashed`: ms_source_file_digest */
 } MsSourceFile;
 

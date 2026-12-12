@@ -1,20 +1,8 @@
 /*
-Shared pieces of the image codecs: the decoded raster the codecs exchange with `@std/image/image.ms`,
-error constructors, and size checks. Use `@std/image/image.ms`; this module is its implementation detail.
+Shared pieces of the image codecs: error constructors, size checks, and the color mode of a channel count. Use `@std/image/image.ms`; this module is its implementation detail.
 */
 
-// A decoded or to-be-encoded raster: `channels` is 1 (gray), 2 (gray, alpha), 3 (RGB)
-// or 4 (RGBA) and `pixels` holds `width * height * channels` bytes, row-major.
-export type Raster {
-	// Columns, at least 1.
-	width UInt
-	// Rows, at least 1.
-	height UInt
-	// Bytes per pixel, 1 to 4; even counts carry alpha.
-	channels UInt
-	// Row-major interleaved bytes.
-	pixels List[UInt8]
-}
+import ColorMode from "@std/image/image.ms"
 
 // The largest pixel count any decoder or constructor accepts; keeps index arithmetic
 // far from overflow.
@@ -65,4 +53,14 @@ export fn pixel_count(width, height UInt, max_pixels UInt?) UInt! {
 export fn byte_up(value UInt) UInt8 {
 	if value >= 255 { return 255.to_uint8() or 0 }
 	return value.to_uint8() or 0
+}
+
+// The color mode that stores `channels` bytes per pixel: 1 gray, 2 gray with alpha, 3
+// RGB, anything else RGBA.
+export fn color_mode(channels UInt) ColorMode {
+	if channels == 1 { return ColorMode.Gray }
+	if channels == 2 { return ColorMode.GrayAlpha }
+	if channels == 3 { return ColorMode.Rgb }
+
+	return ColorMode.Rgba
 }

@@ -138,7 +138,7 @@ the native bodies of `collections.ms`). Counts are by reading; earlier estimates
 | --- | --- | --- |
 | `src/stdlib/internal/runtime/raw.ms`, `core/list.ms` | primitives, `List[T]` | conform, count-check, parity harness |
 | `src/compiler/check` | interfaces for index, literal, `for`, `Drop` | accept and reject fixtures per interface |
-| `src/compiler/lower` | primitive lowering (stage 1); index places through `slot` | `tests/lang/lists/std-list-raw.ms` |
+| `src/compiler/lower` | primitive lowering (stage 1); index places through `slot` | fixture dropped when `@std/internal/` imports were banned |
 | `src/compiler/check/call_target.c` | a written type argument is the instance (found by `raw_take[T]` in a `T?` result) | `tests/lang/generics/explicit-type-argument-wins.ms` |
 | `src/compiler/opt` | inliner; later deletions | Debug perf-counts within +0.5% |
 | `src/compiler/emit`, `emit_cl` | delete list cases only | conform-release |

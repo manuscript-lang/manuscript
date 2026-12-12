@@ -26,6 +26,8 @@ import (
 
 A group means the same as the separate imports it replaces. Inside the parentheses, `from` after the names starts a clause; `)` after the names is the single-module form above. `ms fmt` merges consecutive imports into one group with one clause per module, names sorted. Clauses are ordered by path within three sections separated by a blank line: public `@std/` modules, `@std/internal/` modules, then everything else. A clause wider than 88 columns puts one name on each line, and a single clause that fits stays a bare import. An import with a comment is left as written.
 
+Modules under `@std/internal/` belong to the standard library. Code outside it cannot import them; `import x from "@std/internal/..."` in a program is error MS2002. Import the public module that exports what you need; `ms search` finds it.
+
 Types, interfaces, functions, and imports share one module namespace. Duplicates, collisions between an import and a declaration, and overloads are rejected.
 
 Two modules that export the same name (for example `parse` in `@std/data/csv.ms` and `@std/data/toml.ms`) cannot both be imported under that name into one module. Rename an import with `as`; the new name is the only name this module sees for it:

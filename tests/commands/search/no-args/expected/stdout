@@ -45,7 +45,7 @@ uuid         namespace_dns +7
 xml          XmlAttribute, XmlNode +4
 yaml         YamlOptions, YamlValue +3
 bmp          decode_bmp, encode_bmp
-codec        Raster, bad, byte +4
+codec        bad, byte, byte_up +4
 image        Chroma, ColorMode +9
 jpeg         decode_jpeg
 jpeg_encode  JpegSettings +1
@@ -74,9 +74,9 @@ router       Route, RouteParams +5
 sse          SseEvent, SseLimits +1
 tls          CertificateInfo +4
 url          QueryEntry, Url +5
-websocket    RawWebSocketMessage +5
+websocket    WebSocket +3
 env          arguments +7
-fs           CloneMode, CopyOptions +46
+fs           CloneMode, CopyOptions +45
 path         Glob, Path, PathParts +3
 process      CommandOutput +25
 system       CpuInfo, Endianness +26

@@ -9,7 +9,6 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	is_valid from "@std/data/utf8.ms",
-	RawWebSocketMessage from "@std/net/websocket.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
 	ms_serve_int_to_ptr,
@@ -74,6 +73,14 @@ import (
 	ws_shared_release,
 	ws_shield_enter from "@std/internal/ws/shared.ms",
 )
+
+// A message as the native layer reports it.
+export type RawWebSocketMessage {
+	// The payload bytes; for a text frame they are the UTF-8 encoding of the text.
+	data Bytes
+	// True for a text frame, false for a binary frame.
+	text Bool
+}
 
 WS_CONTROL_WRITE_NS := 1000000000
 WS_CLOSE_WRITE_NS := 100000000

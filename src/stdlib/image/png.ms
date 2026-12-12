@@ -1,13 +1,14 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	crc32 from "@std/data/checksum.ms",
-	Raster,
 	bad,
 	byte,
 	byte_up,
+	color_mode,
 	pixel_count,
 	too_big,
 	unsupported from "@std/image/codec.ms",
+	Image from "@std/image/image.ms",
 	CompressionFormat, compress, decompress from "@std/io/archive.ms",
 )
 
@@ -434,7 +435,7 @@ fn move PngOutput.take_pixels() List[UInt8] {
 // checksum, returns EBADMSG. An unsupported feature, such as an unknown critical chunk,
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_png(data &Bytes, max_pixels UInt?) Raster! {
+export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 	var info = png_read(data, max_pixels)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bits_per_pixel := png_channels(info.color) * info.depth
@@ -455,7 +456,7 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Raster! {
 	for pass in png_passes(info.interlaced) {
 		out.pass(info, pass)?
 	}
-	return ok(Raster(info.width, info.height, m, out.take_pixels()))
+	return ok(Image(info.width, info.height, color_mode(m), out.take_pixels()))
 }
 
 fn put_be32(var out &BytesBuilder, value UInt) Void {
