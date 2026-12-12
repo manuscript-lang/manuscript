@@ -163,7 +163,7 @@ fn settings() Settings {
 
 	text := env("MS_BENCH_SAMPLES")
 	if text != null {
-		found.samples = max((text.parse_int() or 10).to_uint64_wrapping(), 1)
+		found.samples = max(text.parse_int() or 10, 1).to_uint64_wrapping()
 	}
 
 	text := env("MS_BENCH_ITERATIONS")
