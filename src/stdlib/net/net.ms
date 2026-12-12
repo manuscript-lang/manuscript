@@ -458,10 +458,11 @@ fn Network.request(
 	)
 }
 
-// Looks up DNS records of one `kind` for `name`; each record carries that kind.
+// Looks up DNS records of one `kind` (default `A`) for `name`; each record carries that
+// kind.
 // `options.max_records` and `options.timeout` apply as for `lookup`.
 fn Network.resolve_dns(
-	name &String, kind DnsKind, options &DnsOptions = DnsOptions()
+	name &String, kind DnsKind = DnsKind.A, options &DnsOptions = DnsOptions()
 ) List[DnsRecord]! {
 	return net_resolve_dns(
 		self.native, name, kind, options.max_records, options.timeout
@@ -583,7 +584,7 @@ export fn request(
 // `Network.resolve_dns` on the host network.
 // ms: effect std.net.connect
 export fn resolve_dns(
-	name &String, kind DnsKind, options &DnsOptions = DnsOptions()
+	name &String, kind DnsKind = DnsKind.A, options &DnsOptions = DnsOptions()
 ) List[DnsRecord]! {
 	return host_network().resolve_dns(name, kind, options)
 }
