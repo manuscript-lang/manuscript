@@ -1,4 +1,4 @@
-// Percent-escaping and byte-level URL rules, by the rules of Go's net/url.
+// Percent-escaping and byte-level URL rules, by the RFC 3986 rules.
 //
 // The escaping modes are ints: 0 path, 1 path segment, 2 host, 3 IPv6 zone, 4 user
 // information, 5 query component, 6 fragment. Text is held as bytes because it may be
@@ -141,7 +141,7 @@ fn decode_units(text &Bytes, mode Int) Bytes {
 	return out.build()
 }
 
-// Go's unescape: null for a malformed escape or a byte the mode forbids.
+// Unescapes `text`: null for a malformed escape or a byte the mode forbids.
 export fn unescape(text &Bytes, mode Int) Bytes? {
 	rewrite := (
 		text.index_of_byte(37, 0) != null

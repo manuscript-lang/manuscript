@@ -271,8 +271,6 @@ export fn decompressed(
 SIZE_FIELD_START UInt := 124
 SIZE_FIELD_END UInt := 136
 
-// Internal: reads the octal (or base-256) size field of a tar header block; -1 when
-// the size is beyond any real member.
 fn tar_size(block &Bytes) UInt {
 	first := block.get_or(124, 0).to_uint64()
 	var size UInt = 0
@@ -329,8 +327,6 @@ fn pax_record_size(data &Bytes, space, end UInt) UInt {
 	return pax_digits(data, eq + 1, end, 14)
 }
 
-// Internal: the decimal `size` among the `length key=value\n` records of a PAX
-// extended header, or `NO_POS`.
 fn pax_size(data &Bytes) UInt {
 	var found UInt = NO_POS
 	var pos UInt = 0
@@ -371,7 +367,7 @@ type TarHeader {
 	extension Bool
 }
 
-// Internal: frames a tar byte stream into members (extension headers, the header and
+// Frames a tar byte stream into members (extension headers, the header and
 // its data) and unpacks each one with `unpack`, so only one entry is in memory at a
 // time.
 type TarEntries {
@@ -387,31 +383,45 @@ type TarEntries {
 	parents Set[String]
 }
 
-// Internal: fails with `EOVERFLOW` when a member of `size` data bytes exceeds
-// `max_entry_bytes` or would take the archive past `max_bytes`.
-fn TarEntries.check_size(size UInt) Void! {
-	if not within(size, self.options.max_entry_bytes) {
+fn var TarEntries.step(value Bytes, var out &List[ArchiveEntry]) Void! {
+	if self.done { return ok() }
+
+	self.buffer = self.buffer.concat(value)
+	return drain_tar(self, out, false)
+}
+
+fn var TarEntries.finish(var out &List[ArchiveEntry]) Void! {
+	if self.done { return ok() }
+
+	drain_tar(self, out, true)?
+	if self.done or self.buffer.is_empty() { return ok() }
+
+	return error(Error("truncated tar", kind: "EBADMSG"))
+}
+
+fn check_member_size(tar &TarEntries, size UInt) Void! {
+	if not within(size, tar.options.max_entry_bytes) {
 		return error(limit_exceeded())
 	}
-	if not within(self.total + size, self.options.max_bytes) {
+	if not within(tar.total + size, tar.options.max_bytes) {
 		return error(limit_exceeded())
 	}
 }
 
 // Fails when the members unpacked so far are over `max_entries` or `max_bytes`.
-fn TarEntries.check_totals() Void! {
-	if not within(self.count, self.options.max_entries) {
+fn check_tar_totals(tar &TarEntries) Void! {
+	if not within(tar.count, tar.options.max_entries) {
 		return error(limit_exceeded())
 	}
-	if not within(self.total, self.options.max_bytes) {
+	if not within(tar.total, tar.options.max_bytes) {
 		return error(limit_exceeded())
 	}
 }
 
 // The header block at `at`, with `override` (a PAX size, or `NO_POS`) applied to a
 // real member.
-fn TarEntries.header(at, override UInt) TarHeader! {
-	block := self.buffer.slice(at, at + 512)?
+fn read_tar_header(tar &TarEntries, at, override UInt) TarHeader! {
+	block := tar.buffer.slice(at, at + 512)?
 	flag := block.get_or(156, 0).to_int()
 	var size = tar_size(block)
 	if size == NO_POS { return error(Error("invalid archive", kind: "EBADMSG")) }
@@ -423,7 +433,7 @@ fn TarEntries.header(at, override UInt) TarHeader! {
 
 	// Refuse a member that is over a limit from its header, before any of its data is
 	// buffered.
-	if not extension and padded > 0 { self.check_size(size)? }
+	if not extension and padded > 0 { check_member_size(tar, size)? }
 
 	// Links, directories and devices carry no data blocks.
 	if flag >= 49 and flag <= 55 { padded = 0 }
@@ -432,47 +442,47 @@ fn TarEntries.header(at, override UInt) TarHeader! {
 
 // The length of a final member the input ended inside: whole when its data is complete
 // but its padding is short, as `unpack` accepts it; otherwise 0.
-fn TarEntries.short_member(head &TarHeader, at UInt, ended Bool) UInt {
+fn short_tar_member(tar &TarEntries, head &TarHeader, at UInt, ended Bool) UInt {
 	var slack UInt = 0
 	if head.padded > 0 { slack = head.padded - head.size }
-	if ended and not head.extension and self.buffer.length() >= at - slack {
-		return self.buffer.length()
+	if ended and not head.extension and tar.buffer.length() >= at - slack {
+		return tar.buffer.length()
 	}
 
 	return 0
 }
 
-// Internal: the byte length of the member at the start of the buffer, or 0 while its
+// The byte length of the member at the start of the buffer, or 0 while its
 // end has not arrived. Once the input has ended (`ended`), a final member whose data is
 // complete but whose padding is short counts as whole, as `unpack` accepts it.
-fn TarEntries.member_length(ended Bool) UInt! {
+fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 	var at UInt = 0
 
 	// A PAX `size` record replaces the size field of the header that follows it.
 	var override UInt = NO_POS
 
 	while true {
-		if self.buffer.length() < at + 512 { return ok(0) }
+		if tar.buffer.length() < at + 512 { return ok(0) }
 
-		head := self.header(at, override)?
+		head := read_tar_header(tar, at, override)?
 		at += 512 + head.padded
-		if self.buffer.length() < at { return ok(self.short_member(head, at, ended)) }
+		if tar.buffer.length() < at {
+			return ok(short_tar_member(tar, head, at, ended))
+		}
 		if not head.extension { return ok(at) }
 
 		if head.flag == 120 {
 			start := at - head.padded
-			found := pax_size(self.buffer.slice(start, start + head.size)?)
+			found := pax_size(tar.buffer.slice(start, start + head.size)?)
 			if found != NO_POS { override = found }
 		}
 	}
 }
 
-// Internal: applies `unpack`'s whole-archive path rules across members: no duplicate
-// path, no file that is also a directory, and no entry below a file.
-fn var TarEntries.admit(path &String, directory Bool) Void! {
+fn admit_tar_entry(var tar &TarEntries, path &String, directory Bool) Void! {
 	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
-	if self.names.contains(path) { return invalid }
-	if not directory and self.parents.contains(path) { return invalid }
+	if tar.names.contains(path) { return invalid }
+	if not directory and tar.parents.contains(path) { return invalid }
 
 	var dir = path.clone()
 
@@ -481,67 +491,51 @@ fn var TarEntries.admit(path &String, directory Bool) Void! {
 		if slash == null { break }
 
 		dir = dir.view(0, slash).clone()
-		if self.files.contains(dir) { return invalid }
+		if tar.files.contains(dir) { return invalid }
 
-		self.parents.add(dir.clone())
+		tar.parents.add(dir.clone())
 	}
 
-	if not directory { self.files.add(path.clone()) }
-	self.names.add(path.clone())
+	if not directory { tar.files.add(path.clone()) }
+	tar.names.add(path.clone())
 }
 
 // Splits the first `length` bytes off the buffer and unpacks them as one member into
 // `out`.
-fn var TarEntries.take(length UInt, var out &List[ArchiveEntry]) Void! {
-	var member = self.buffer.slice(0, length)?
-	self.buffer = self.buffer.slice(length, self.buffer.length())?
+fn take_tar_member(
+	var tar &TarEntries, length UInt, var out &List[ArchiveEntry]
+) Void! {
+	var member = tar.buffer.slice(0, length)?
+	tar.buffer = tar.buffer.slice(length, tar.buffer.length())?
 
 	// Padding the archive ended inside is restored so the end blocks stay
 	// block-aligned.
 	short := length % 512
-	if short != 0 { member = member.concat(self.end.slice(0, 512 - short)?) }
+	if short != 0 { member = member.concat(tar.end.slice(0, 512 - short)?) }
 
-	for entry in unpack(member.concat(self.end), ArchiveFormat.Tar, self.options)? {
-		self.admit(entry.path, entry.directory)?
-		self.count += 1
-		self.total += entry.data.length()
+	for entry in unpack(member.concat(tar.end), ArchiveFormat.Tar, tar.options)? {
+		admit_tar_entry(tar, entry.path, entry.directory)?
+		tar.count += 1
+		tar.total += entry.data.length()
 		out.append(entry)
 	}
 
-	self.check_totals()?
+	check_tar_totals(tar)?
 }
 
-// Internal: emits the members the buffer holds completely. `ended` means no more
-// input will come.
-fn var TarEntries.drain(var out &List[ArchiveEntry], ended Bool) Void! {
+fn drain_tar(var tar &TarEntries, var out &List[ArchiveEntry], ended Bool) Void! {
 	while true {
-		if self.buffer.length() >= 512 and tar_is_zero(self.buffer.view(0, 512)) {
-			self.done = true
-			self.buffer = join([])
+		if tar.buffer.length() >= 512 and tar_is_zero(tar.buffer.view(0, 512)) {
+			tar.done = true
+			tar.buffer = join([])
 			return ok(void)
 		}
 
-		length := self.member_length(ended)?
+		length := tar_member_length(tar, ended)?
 		if length == 0 { return ok(void) }
 
-		self.take(length, out)?
+		take_tar_member(tar, length, out)?
 	}
-}
-
-fn var TarEntries.step(value Bytes, var out &List[ArchiveEntry]) Void! {
-	if self.done { return ok() }
-
-	self.buffer = self.buffer.concat(value)
-	return self.drain(out, false)
-}
-
-fn var TarEntries.finish(var out &List[ArchiveEntry]) Void! {
-	if self.done { return ok() }
-
-	self.drain(out, true)?
-	if self.done or self.buffer.is_empty() { return ok() }
-
-	return error(Error("truncated tar", kind: "EBADMSG"))
 }
 
 // Reads the entries of a tar byte stream one at a time, for archives too big to hold

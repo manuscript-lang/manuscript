@@ -50,11 +50,11 @@ export type Table {
 	padding UInt = 2
 	// Spaces before each non-blank line.
 	indent UInt = 0
-	// Internal state: the added rows.
+	// The rows added so far, in order; `add` appends to it.
 	rows List[List[String]] = []
-	// Internal state: the display width of every cell in `rows`.
+	// The display width of every cell in `rows`, in the same shape.
 	cell_widths List[List[UInt]] = []
-	// Internal state: the widest cell of each column.
+	// The widest cell of each column, in display width.
 	widths List[UInt] = []
 }
 

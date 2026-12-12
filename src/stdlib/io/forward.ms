@@ -7,7 +7,7 @@ import (
 
 // Bridges a stream that only one thread may touch to the other threads.
 
-// Internal: the writer `forward` returns. Writes go to a pipe; a task on the thread
+// The writer `forward` returns. Writes go to a pipe; a task on the thread
 // that made it copies the pipe to the real stream, and closing waits for that copy.
 type Forwarder[T] {
 	inbox WriteStream[T]
@@ -29,7 +29,6 @@ fn move Forwarder[T].close() Void! {
 	void self.task.wait()
 }
 
-// Internal: moves every item of `mail` to `out`, then flushes it.
 fn pump[T](var mail &ReadStream[T], var out &WriteStream[T]) Int! {
 	var count = 0
 

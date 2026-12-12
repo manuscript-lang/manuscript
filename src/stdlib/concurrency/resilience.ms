@@ -34,8 +34,7 @@ export type RetryPolicy {
 	jitter Bool = true
 }
 
-// Internal: the wait after failed attempt number `attempt` (1 for the first), before
-// jitter.
+// The wait after failed attempt number `attempt` (1 for the first), before jitter.
 fn RetryPolicy.wait_after(attempt Int) Duration {
 	if self.delay.nanos <= 0 or self.max_delay.nanos <= 0 {
 		return Duration(nanos: 0)
@@ -115,32 +114,15 @@ export type RateLimiter {
 	burst Int
 	// Time to gain one token.
 	interval Duration
-	// Internal state: tokens available as of `stamp`.
+	// Tokens available as of `stamp`.
 	tokens Int
-	// Internal state: the reading up to which refills are counted.
+	// The reading up to which refills are counted.
 	stamp Instant
-}
-
-// Internal: adds the tokens earned since the last refill.
-fn var RateLimiter.refill() Void {
-	now := monotonic()
-	earned := now.difference(self.stamp).nanos / self.interval.nanos.max(1)
-	if earned <= 0 { return }
-
-	// Compare with remaining room before adding: a valid large burst can overflow
-	// the sum.
-	if earned >= self.burst - self.tokens {
-		self.tokens = self.burst
-		self.stamp = now
-	} else {
-		self.tokens += earned
-		self.stamp = self.stamp.shift(self.interval.multiply(earned))
-	}
 }
 
 // Takes a token if one is available and reports whether it did. It never waits.
 fn var RateLimiter.try_acquire() Bool {
-	self.refill()
+	refill_tokens(self)
 	if self.tokens < 1 { return false }
 
 	self.tokens -= 1
@@ -153,6 +135,22 @@ fn var RateLimiter.acquire() Void {
 	while not self.try_acquire() {
 		ready := self.stamp.shift(self.interval)
 		void sleep(ready.difference(monotonic()).max(Duration(nanos: 1))).wait()
+	}
+}
+
+fn refill_tokens(var limiter &RateLimiter) Void {
+	now := monotonic()
+	earned := now.difference(limiter.stamp).nanos / limiter.interval.nanos.max(1)
+	if earned <= 0 { return }
+
+	// Compare with remaining room before adding: a valid large burst can overflow
+	// the sum.
+	if earned >= limiter.burst - limiter.tokens {
+		limiter.tokens = limiter.burst
+		limiter.stamp = now
+	} else {
+		limiter.tokens += earned
+		limiter.stamp = limiter.stamp.shift(limiter.interval.multiply(earned))
 	}
 }
 
@@ -194,9 +192,9 @@ export type CircuitBreaker {
 	threshold Int
 	// How long the circuit stays open before a trial call.
 	cooldown Duration
-	// Internal state: the current run of failures.
+	// The current run of failures.
 	failures Int = 0
-	// Internal state: when the circuit opened, or `null` while closed.
+	// When the circuit opened, or `null` while closed.
 	opened Instant? = null
 }
 
@@ -289,7 +287,6 @@ export fn map_concurrent[T, U](
 	return ok(results)
 }
 
-// Internal: the results of `work` for a single worker's items.
 fn stripe_results[T, U](items &List[T], work fn(&T) U) List[U]! {
 	var out = List[U](reserve: items.length())
 	for item in items {
@@ -315,7 +312,7 @@ for event in events {
 export type Throttle {
 	// The least time between two allowed actions.
 	interval Duration
-	// Internal state: when the last action was allowed, or `null` before the first.
+	// When the last action was allowed, or `null` before the first.
 	last Instant? = null
 }
 

@@ -226,7 +226,7 @@ It is not secure; use `secure_int`, `float`, `shuffle` and `choice` when the val
 After `var rng = seeded(1)`, `rng.int(0, 10)` returns the same value on every run.
 */
 export opaque type SeededRandom {
-	// Internal state: the SplitMix64 counter, advanced on every draw.
+	// The SplitMix64 counter, advanced on every draw.
 	state Int
 }
 

@@ -143,9 +143,8 @@ export QUIRKY_IDS := [
 	"-//webtechs//dtd mozilla html//"
 ]
 
-// Lower-cases each scalar with its single-scalar mapping, as Go's `strings.ToLower`
-// does.
-export fn go_lower(text &String) String {
+// Lower-cases each scalar with its single-scalar mapping.
+export fn lower_scalars(text &String) String {
 	var out = ""
 
 	for c in text.chars() {

@@ -1,4 +1,4 @@
-// The parsed form of a URL, Go's url.URL over bytes, with parsing, rendering and
+// The parsed form of a URL over bytes, with parsing, rendering and
 // reference resolution.
 
 import (
@@ -39,7 +39,7 @@ fn is_scheme_tail(c Int) Bool {
 	return ascii_digit(c) or c == 43 or c == 45 or c == 46
 }
 
-// Go's getScheme: the length of the scheme (0 for none), or null for an empty scheme
+// The length of the scheme (0 for none), or null for an empty scheme
 // before `:`.
 fn scheme_length(raw &Bytes) UInt? {
 	if raw.is_empty() { return 0 }
@@ -228,7 +228,7 @@ fn parse_inner(raw &Bytes, var url &Parts) Bool {
 	return parse_hierarchy(rest, url)
 }
 
-// Go's url.Parse; null when the text is malformed.
+// Parses `text`; null when the text is malformed.
 export fn parse_parts(raw &Bytes, var url &Parts) Bool {
 	hash := raw.index_of_byte(35, 0) or raw.length()
 	if not parse_inner(raw.view(0, hash), url) { return false }
@@ -272,7 +272,7 @@ fn escaped_fragment(url &Parts) Bytes {
 	return escape(url.fragment, 6)
 }
 
-// Go's URL.String.
+// The URL text of `parts`.
 export fn render(url &Parts) Bytes {
 	var out = BytesBuilder()
 
@@ -391,7 +391,7 @@ fn dot_segments(full &Bytes) Segments {
 	return result
 }
 
-// Go's resolvePath: `base` and `reference` are escaped paths.
+// Joins paths: `base` and `reference` are escaped paths.
 fn resolve_path(base, reference &Bytes) Bytes {
 	full := joined_path(base, reference)
 	if full.is_empty() { return empty() }
@@ -434,7 +434,7 @@ fn copy_parts(p &Parts) Parts {
 	)
 }
 
-// Go's ResolveReference.
+// Resolves a reference against a base.
 export fn resolve_reference(base, r &Parts) Parts {
 	var url = copy_parts(r)
 	reference_path := escaped_path(r)

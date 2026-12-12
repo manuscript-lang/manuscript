@@ -96,7 +96,7 @@ export type FetcherOptions {
 // A reusable client with connection pooling. Bind it to a local and its scope closes
 // it, or call `close` yourself.
 export opaque type Fetcher {
-	// Internal state: the pooled HTTP client every request goes through.
+	// The pooled HTTP client every request goes through.
 	client HttpClient
 }
 

@@ -33,7 +33,7 @@ import (
 // only core may add methods to `String`, so the entry point is a function named for the
 // type, like `parse_ip`.
 //
-// URLs follow RFC 3986 as Go's `net/url` reads it, not the WHATWG URL Standard that
+// URLs follow RFC 3986, not the WHATWG URL Standard that
 // browsers implement: there is no IDNA, IPv4 canonicalization or default-port removal.
 // A parsed `Url` is an absolute hierarchical URL with a scheme. User information and
 // opaque URLs (`mailto:x`) are rejected. A semicolon in a query is ordinary text, never
@@ -97,7 +97,7 @@ fn Url.to_json() JsonValue {
 // and hostless relative paths return EINVAL, as do other invalid components.
 fn Url.format() String! {
 	var parts = new_parts()
-	text := go_url(self, parts)
+	text := url_text(self, parts)
 	if text == null { return invalid_input() }
 
 	// A bare scheme would read as an opaque URL, so an empty hierarchical part keeps
@@ -117,7 +117,7 @@ fn Url.format() String! {
 // Resolves a relative reference against this base URL.
 fn Url.resolve(reference &String) Url! {
 	var built = new_parts()
-	if go_url(self, built) == null { return invalid_input() }
+	if url_text(self, built) == null { return invalid_input() }
 
 	var parsed = new_parts()
 	if not parse_parts(reference.view_bytes(), parsed) or parsed.has_user {
@@ -187,9 +187,9 @@ fn split_host_port(host_port &Bytes) HostPort {
 	return HostPort(at, stop, port_at)
 }
 
-// Go's strings.ToLower for text that may hold invalid UTF-8: each bad byte becomes
+// Lowercases text that may hold invalid UTF-8: each bad byte becomes
 // U+FFFD, and each scalar takes its first lowercase scalar.
-fn go_lower(data &Bytes) Bytes {
+fn lower_bytes(data &Bytes) Bytes {
 	var out = BytesBuilder()
 	var i UInt = 0
 
@@ -219,9 +219,9 @@ fn go_lower(data &Bytes) Bytes {
 
 // Lowercases a hostname but keeps an IPv6 zone identifier (after the first `%`), which
 // is case-sensitive.
-fn go_lower_host(host &Bytes) Bytes {
+fn lower_host(host &Bytes) Bytes {
 	percent UInt := host.index_of_byte(37, 0) or host.length()
-	return go_lower(sub(host, 0, percent)).concat(sub(host, percent, host.length()))
+	return lower_bytes(sub(host, 0, percent)).concat(sub(host, percent, host.length()))
 }
 
 // The record for `parts`, or EBADMSG for user information, an opaque URL, no scheme, a
@@ -232,7 +232,7 @@ fn components(parts &Parts) Url! {
 	name := parts.host.view(split.name_at, split.name_stop)
 	path := text_of(escaped_path(parts))?
 	fragment := text_of(parts.fragment)?
-	host := text_of(go_lower_host(name))?
+	host := text_of(lower_host(name))?
 	scheme := text_of(lower_ascii(parts.scheme))?
 	var query String? = null
 	if parts.force_query or not parts.raw_query.is_empty() {
@@ -280,8 +280,8 @@ fn port_number(host &Bytes, from UInt) UInt16! {
 	return ok((port.to_int() or 0).to_uint16() or 0)
 }
 
-// The `Parts` of a record once its cheap checks pass (Go's JoinHostPort, path unescape,
-// query and host validity); null rejects it.
+// The `Parts` of a record once its cheap checks pass (host and port joining, path
+// unescape, query and host validity); null rejects it.
 fn build_parts(v &Url, var url &Parts) Bool {
 	joined := join_host_port(v)
 	raw := v.path.to_bytes()
@@ -310,8 +310,8 @@ fn rooted_or_hosted(host, path &Bytes) Bool {
 	return not host.is_empty() or path.is_empty() or path.get(0).to_int() == 47
 }
 
-// Go's JoinHostPort for a record: the host in brackets when it holds a colon, then the
-// port.
+// The host and port of a record joined: the host in brackets when it holds a colon,
+// then the port.
 fn join_host_port(v &Url) Bytes {
 	host := v.host.to_bytes()
 	var joined = if host.index_of_byte(58, 0) != null {
@@ -394,7 +394,7 @@ fn reparses(u &Parts, rendered &Bytes) Bool {
 
 // Rebuilds a URL from `v` into `parts` and returns its text, rejecting anything that
 // would not parse back.
-fn go_url(v &Url, var parts &Parts) Bytes? {
+fn url_text(v &Url, var parts &Parts) Bytes? {
 	if not build_parts(v, parts) { return null }
 
 	text := render(parts)

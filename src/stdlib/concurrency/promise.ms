@@ -187,8 +187,6 @@ fn Signal.cancelled() Bool {
 	return msrt_cancel_fired(self.id)
 }
 
-// Internal: a limit in nanoseconds, or -1 for none. A negative duration means no time
-// at all, not "none".
 fn nanos(limit &Duration?) Int {
 	own := limit
 
@@ -202,8 +200,6 @@ fn nanos(limit &Duration?) Int {
 	return -1
 }
 
-// Internal: the error that a `wait` reports when it produced no result, from the
-// runtime outcome code of the promise `id`.
 fn outcome(id, code Int) Error {
 	if code == 2 { return Error("timed out", kind: "ETIMEDOUT") }
 	if code == 3 { return Error("cancelled", kind: "ECANCELED") }
@@ -213,7 +209,6 @@ fn outcome(id, code Int) Error {
 	return Error("fault: " + report, kind: "EIO", details: {"report": report})
 }
 
-// Internal: applies `options` to the promise `id`.
 fn limit(id Int, options &PromiseOptions) Void {
 	if options.timeout != null {
 		msrt_promise_limit(id, nanos(options.timeout))
@@ -234,7 +229,6 @@ export fn set_options[T](
 	limit(target.id, options)
 }
 
-// Internal: the error in the slot of `id`, moved out.
 fn taken_error(id Int) Error {
 	cause := msrt_promise_take[Error](id)
 	if cause != null { return cause }
@@ -242,7 +236,7 @@ fn taken_error(id Int) Error {
 	return outcome(id, 4)
 }
 
-// Internal: the error of a `wait` whose runtime outcome `code` is not success: the
+// The error of a `wait` whose runtime outcome `code` is not success: the
 // operation's own error for code 1, otherwise the outcome's. One function for every
 // failure keeps the error construction out of `wait`, whose frame stays on the stack
 // while a task parks.
@@ -251,7 +245,6 @@ fn failure(id, code Int) Error {
 	return outcome(id, code)
 }
 
-// Internal: why a finished wait on `id` had no value to take.
 fn no_result(id Int) Error {
 	code := msrt_promise_wait(id, -1)
 	if code == 0 { return outcome(id, 4) }
@@ -314,7 +307,7 @@ export fn promise[U](
 	return Promise[U](id: id)
 }
 
-// Internal: promises of this thread watched together; `next` reports which finished,
+// Promises of this thread watched together; `next` reports which finished,
 // each once.
 opaque type WaitSet {
 	// The runtime group.
@@ -325,8 +318,6 @@ fn move WaitSet.close() Void! {
 	msrt_group_free(self.id)
 }
 
-// Internal: the error `wait_all` reports when the run of the promise at `head` ended
-// in a failure: the error of the first promise of the set to fail.
 fn first_failure[T](
 	set Int, pending &List[Promise[T]], taken &List[Bool], head UInt
 ) Error {
@@ -343,17 +334,13 @@ fn first_failure[T](
 	return Error("cancelled")
 }
 
-// Internal: the results of `msrt_promise_run_watched`: nothing ran, a promise ran, or
-// a failure ended the run.
 fn ran_nothing(result Int) Bool => result == 0
 
 fn run_interrupted(result Int) Bool => result == 2
 
-// Internal: the result of `msrt_group_join` when some promises belong to another
-// thread and are polled.
 fn joined_partly(result Int) Bool => result == 2
 
-// Internal: the progress of `wait_all`: the promises, each one's result once taken, and
+// The progress of `wait_all`: the promises, each one's result once taken, and
 // where the in-order walk has reached.
 type WaitAll[T] {
 	pending List[Promise[T]]

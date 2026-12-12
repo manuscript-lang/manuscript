@@ -38,35 +38,35 @@ fn next_at(chunk &Bytes, byte UInt8, known, from UInt) UInt {
 	return chunk.index_of_byte(byte, from) or chunk.length()
 }
 
-// Internal transform state behind `sse_events`.
+// The transform state behind `sse_events`.
 type Decoder {
 	// Limits fixed when the decoder was created.
 	limits SseLimits
-	// Internal: bytes of the line being assembled.
+	// Bytes of the line being assembled.
 	line BytesBuilder
-	// Internal: length of the line being assembled.
+	// Length of the line being assembled.
 	line_bytes UInt
-	// Internal: bytes counted against the event budget.
+	// Bytes counted against the event budget.
 	event_bytes UInt
-	// Internal: True when the previous byte was CR, so an immediately following LF is
+	// True when the previous byte was CR, so an immediately following LF is
 	// part of the same ending.
 	carriage Bool
-	// Internal: True once the first line has been assembled and the byte order mark has
+	// True once the first line has been assembled and the byte order mark has
 	// been considered.
 	started Bool
-	// Internal: True while field lines have arrived since the last blank line.
+	// True while field lines have arrived since the last blank line.
 	open_block Bool
-	// Internal: the pending `event:` value, empty when unset.
+	// The pending `event:` value, empty when unset.
 	event_type String
-	// Internal: the pending `data:` lines.
+	// The pending `data:` lines.
 	data List[String]
-	// Internal: True after `finish`.
+	// True after `finish`.
 	closed Bool
 	// The latest valid `retry:` value in milliseconds, or null if the stream sent none.
 	retry_ms Int?
-	// Internal: the last event ID, which persists across events.
+	// The last event ID, which persists across events.
 	last_id String?
-	// Internal: the first failure, repeated by later calls.
+	// The first failure, repeated by later calls.
 	failure Error?
 }
 

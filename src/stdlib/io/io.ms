@@ -106,7 +106,6 @@ fn var ReadStream[T].end() Void! {
 	return source.close()
 }
 
-// Internal: one read of `source` that waits at most `bound` in total.
 fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
 	var nanos = bound.nanos
 	if nanos < 0 { nanos = 0 }
@@ -503,8 +502,6 @@ export fn stderr_bytes() WriteStream[Bytes] {
 
 // ---- Pipes ---------------------------------------------------------------------------------------------------------
 
-// Internal: the next value of pipe `id`, waiting when needed; `null` once every writer
-// has closed.
 fn pipe_next[T](id Int) T?! {
 	// Fast path: a queued value or the end needs no promise.
 	queued := msrt_pipe_try[T](id)

@@ -11,7 +11,7 @@ import (
 // the `|` operator. A step pulls from its input only inside its own `next`, so a slow
 // consumer slows every step and the source. Closing a step closes its input.
 
-// Internal: lines of text, without their `\n` or `\r\n`, cut only at line ends. An
+// Lines of text, without their `\n` or `\r\n`, cut only at line ends. An
 // unterminated last line comes at the end. `data` is the current chunk, `start` is
 // the first unread byte in it, and `pending` buffers earlier unfinished fragments.
 type Lines {
@@ -25,59 +25,74 @@ type Lines {
 	max_bytes UInt?
 }
 
-// Internal: fails with `EOVERFLOW` when a line of `size` bytes is longer than the
-// limit.
-fn Lines.check(size UInt) Void! {
-	limit := self.max_bytes
+fn var Lines.next() String?! {
+	while true {
+		end := self.data.index_of_byte(10, self.start)
+
+		if end != null {
+			if self.pending_size > 0 { return ok(take_line(self, end, true)?) }
+			return ok(take_held_line(self, end, end + 1, true)?)
+		}
+
+		if self.ended { return last_line(self) }
+
+		refill_lines(self)?
+	}
+}
+
+fn move Lines.close() Void! {
+	return self.input.close()
+}
+
+fn check_line_size(lines &Lines, size UInt) Void! {
+	limit := lines.max_bytes
 	if limit != null {
 		if size > limit { return error(limit_exceeded()) }
 	}
 }
 
-// Internal: decodes the held bytes in `[start, stop)` as one line. Bytes that are not
+// Decodes the held bytes in `[start, stop)` as one line. Bytes that are not
 // UTF-8 fail with `EBADMSG` rather than becoming an empty line. The range is decoded
 // in place, without first copying the line into a `Bytes`.
-fn Lines.decode(start, stop UInt) String! {
-	text := self.data.view(start, stop).decode_utf8()
+fn decode_line(lines &Lines, start, stop UInt) String! {
+	text := lines.data.view(start, stop).decode_utf8()
 	if text != null { return ok(text) }
 
 	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
 }
 
-// Internal: the line held in `[start, stop)` of the current chunk, with a trailing CR
-// dropped when `trim`; the next line starts at `resume`.
-fn var Lines.take_held(stop, resume UInt, trim Bool) String! {
+fn take_held_line(var lines &Lines, stop, resume UInt, trim Bool) String! {
 	var end = stop
-	if trim and end > self.start and self.data.get_or(end - 1, 0) == 13 { end -= 1 }
-	self.check(end - self.start)?
+	if trim and end > lines.start and lines.data.get_or(end - 1, 0) == 13 { end -= 1 }
+	check_line_size(lines, end - lines.start)?
 
-	from := self.start
-	self.start = resume
-	return self.decode(from, end)
+	from := lines.start
+	lines.start = resume
+	return decode_line(lines, from, end)
 }
 
-// Internal: joins only a completed line. Incomplete chunks are appended directly into
-// `pending` without intermediate slice/clone copies.
-fn var Lines.take(stop UInt, terminated Bool) String! {
+fn take_line(var lines &Lines, stop UInt, terminated Bool) String! {
 	resume := if terminated { stop + 1 } else { stop }
-	if self.pending_size == 0 { return self.take_held(stop, resume, terminated) }
+	if lines.pending_size == 0 {
+		return take_held_line(lines, stop, resume, terminated)
+	}
 
-	size := self.pending_size + stop - self.start
-	cr := if stop > self.start {
-		self.data.get_or(stop - 1, 0) == 13
+	size := lines.pending_size + stop - lines.start
+	cr := if stop > lines.start {
+		lines.data.get_or(stop - 1, 0) == 13
 	} else {
-		self.pending_cr
+		lines.pending_cr
 	}
 	trimmed := if terminated and cr { size - 1 } else { size }
-	self.check(trimmed)?
-	if stop > self.start {
-		self.pending.append_bytes(self.data.view(self.start, stop))
+	check_line_size(lines, trimmed)?
+	if stop > lines.start {
+		lines.pending.append_bytes(lines.data.view(lines.start, stop))
 	}
 
-	all := self.pending.drain()
-	self.pending_size = 0
-	self.pending_cr = false
-	self.start = resume
+	all := lines.pending.drain()
+	lines.pending_size = 0
+	lines.pending_cr = false
+	lines.start = resume
 
 	text := all.view(0, trimmed).decode_utf8()
 	if text != null { return ok(text) }
@@ -85,61 +100,41 @@ fn var Lines.take(stop UInt, terminated Bool) String! {
 	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
 }
 
-// Internal: reads the next chunk, moving what is left of the current one into
-// `pending`, or marks the input ended.
-fn var Lines.refill() Void! {
+fn refill_lines(var lines &Lines) Void! {
 	// A trailing CR may belong to a split CRLF, so defer counting it until the
 	// next chunk or EOF.
-	rest := self.data.length() - self.start
+	rest := lines.data.length() - lines.start
 	cr := if rest > 0 {
-		self.data.get_or(self.data.length() - 1, 0) == 13
+		lines.data.get_or(lines.data.length() - 1, 0) == 13
 	} else {
-		self.pending_cr
+		lines.pending_cr
 	}
-	var size = self.pending_size + rest
+	var size = lines.pending_size + rest
 	if cr { size -= 1 }
-	self.check(size)?
+	check_line_size(lines, size)?
 
-	more := self.input.next()?
+	more := lines.input.next()?
 
 	if more == null {
-		self.ended = true
+		lines.ended = true
 		return ok(void)
 	}
 
 	if rest > 0 {
-		self.pending.append_bytes(self.data.view(self.start, self.data.length()))
-		self.pending_size += rest
-		self.pending_cr = cr
+		lines.pending.append_bytes(lines.data.view(lines.start, lines.data.length()))
+		lines.pending_size += rest
+		lines.pending_cr = cr
 	}
 
-	self.data = more
-	self.start = 0
+	lines.data = more
+	lines.start = 0
 }
 
-// Internal: the final unterminated line at the end of input, or null when none is left.
-fn var Lines.last_line() String?! {
-	if self.pending_size == 0 and self.start >= self.data.length() { return ok(null) }
-	return ok(self.take(self.data.length(), false)?)
-}
-
-fn var Lines.next() String?! {
-	while true {
-		end := self.data.index_of_byte(10, self.start)
-
-		if end != null {
-			if self.pending_size > 0 { return ok(self.take(end, true)?) }
-			return ok(self.take_held(end, end + 1, true)?)
-		}
-
-		if self.ended { return self.last_line() }
-
-		self.refill()?
+fn last_line(var lines &Lines) String?! {
+	if lines.pending_size == 0 and lines.start >= lines.data.length() {
+		return ok(null)
 	}
-}
-
-fn move Lines.close() Void! {
-	return self.input.close()
+	return ok(take_line(lines, lines.data.length(), false)?)
 }
 
 // Reads lines of text from a byte stream such as `stdin()`. It splits `input` at
@@ -204,7 +199,7 @@ export fn filter[T](input ReadStream[T], move keep fn(&T) Bool) ReadStream[T] {
 	return ReadStream[T](Filtered[T](input, keep))
 }
 
-// Internal: the first `left` items of another stream; it never pulls past them.
+// The first `left` items of another stream; it never pulls past them.
 type Taker[T] {
 	input ReadStream[T]
 	left UInt

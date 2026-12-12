@@ -12,8 +12,6 @@ import (
 )
 
 // The operating system's entropy: exactly `count` bytes, `count` from 0 through 16 MiB.
-// Internal callers (DNS ids, WebSocket keys, temporary names) that are not a program's
-// random draw use this one, which carries no capability.
 export fn entropy_bytes(count UInt) Bytes! {
 	return ms_random_bytes(count.to_int() or -1)
 }
