@@ -2,4 +2,5 @@
 // conform: phase=check
 // conform: entry=src/stdlib/math/mini.ms
 // expect-error: MS2001 2:12 unknown binding min; add: import min from "@std/math/math.ms"
+// expect-fix: 1:1-1:1 "import min from \"@std/math/math.ms\"\n"
 // expect-error: MS2001 6:12 unknown binding name_byte; declare it with 'name_byte := ...' before use, define 'fn name_byte(...) T { ... }', or import it from a module

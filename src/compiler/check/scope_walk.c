@@ -253,6 +253,22 @@ static void walk_decl(Walk *pass, const MsDecl *decl) {
   }
 }
 
+/* One reached declaration, or one method of it: bundled bodies are parsed when the checker reaches them. */
+void ms_scope_walk_body(MsCheckProgram *program, const MsDecl *decl, const MsMethod *method, const MsScopeVisitor *visitor) {
+  Walk pass = {.visitor = visitor, .self = ms_names_intern(program->names, ms_span_of_text("self")),
+               .scope.latest = ms_name_index_take(program)};
+  if (method == NULL) {
+    walk_decl(&pass, decl);
+  } else {
+    pass.site.decl = decl;
+    pass.site.impl = decl->kind == MS_D_IMPL ? decl : NULL;
+    walk_callable(&pass, &method->func, method);
+  }
+  ms_binding_list_truncate(&pass.scope, 0);
+  ms_name_index_give(program, &pass.scope.latest);
+  ms_binding_list_free(&pass.scope);
+}
+
 void ms_scope_walk_module(MsCheckProgram *program, uint32_t module, const MsScopeVisitor *visitor) {
   const MsModule *tree = program->modules.ptr[module].tree;
   Walk pass = {.visitor = visitor, .self = ms_names_intern(program->names, ms_span_of_text("self")),
@@ -461,6 +477,14 @@ static bool has_broken_type(void *context, const MsParam *param) {
     if (d->module == pass->module && ms_check_is_resolution(d->phase) && d->pos.offset == param->ty->pos.offset) return true;
   }
   return false;
+}
+
+static Names names_pass(MsCheckProgram *program, uint32_t module) { return (Names){.program = program, .module = module}; }
+
+void ms_check_names_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method) {
+  Names pass = names_pass(program, module);
+  const MsScopeVisitor visitor = {.context = &pass, .name = read_name, .assign = assign_name, .invalid_param = has_broken_type, .unknown = was_reported};
+  ms_scope_walk_body(program, decl, method, &visitor);
 }
 
 void ms_check_names(MsCheckProgram *program, uint32_t module) {

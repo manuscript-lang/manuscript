@@ -176,22 +176,13 @@ static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
 }
 
 static void report_unknown(Body *body, MsPos pos, MsName name) {
-  MsStrBuild module_path = ms_strbuild_new();
-  const MsSpan text = ms_names_span(body->program->names, name);
-  if (ms_std_exporter(body->program, text, false, &module_path)) {
-    ms_check_reportf(body->program, body->module, pos, MS_CODE(2001, 1), "unknown binding %S; add: import %S from \"%S\"", text, text,
-                     ms_strbuild_span(&module_path));
-  } else {
-    ms_check_reportf(body->program, body->module, pos, MS_CODE(2001, 1),
-                     "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
-                     name, name, name);
-  }
-  ms_strbuild_free(&module_path);
+  ms_check_reportf(body->program, body->module, pos, MS_CODE(2001, 1),
+                   "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
+                   name, name, name);
 }
 
 void body_report_unknown_binding(Body *body, MsPos pos, MsName name) {
-  // The scope walk reports unknown names in user modules; a bundled module has none, so the name stays unresolved to lowering.
-  if (body->quiet || (ms_check_is_user_module(body->program, body->module) && !ms_check_is_case_name(body->program, name))) return;
+  if (body->quiet || !ms_check_is_case_name(body->program, name)) return;
   const MsCheckDiagList *lists[2] = {&body->program->diagnostics, &body->program->deferred};
   for (size_t at = 0; at < 2; at++) {
     for (size_t i = 0; i < lists[at]->len; i++) {
