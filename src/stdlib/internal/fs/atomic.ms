@@ -76,9 +76,7 @@ export fn fs_replace_atomically(link &String, data &Bytes) Void! {
 	var attempt UInt = 0
 
 	while attempt < 16 {
-		temporary := temporary_name(
-			path, f"{stamp.unix_seconds()}.{stamp.nanoseconds()}.{attempt}"
-		)
+		temporary := temporary_name(path, f"{stamp.seconds}.{stamp.nanos}.{attempt}")
 		attempt += 1
 
 		opened := open(

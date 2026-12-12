@@ -108,7 +108,7 @@ fn var ReadStream[T].end() Void! {
 
 // Internal: one read of `source` that waits at most `bound` in total.
 fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
-	var nanos = bound.to_nanoseconds()
+	var nanos = bound.nanos
 	if nanos < 0 { nanos = 0 }
 
 	started := monotonic()

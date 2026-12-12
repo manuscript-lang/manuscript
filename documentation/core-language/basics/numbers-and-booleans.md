@@ -120,7 +120,7 @@ fn sized() Void {
 | `Float` | `to_float32() Float32?` (null when a finite value exceeds the `Float32` range; rounding is silent), `truncate_to_int() Int?` |
 | `Float32` | `to_float64()`, `to_float()`, `truncate_to_int() Int?` |
 | `Decimal`, `BigInt` | `to_float() Float?` (null beyond the `Float` range); `truncate_to_int() Int?` |
-| `String` to `Decimal` | `parse_decimal(text) Decimal!` from `@std/math/decimal.ms`: sign, digits, optional fraction and exponent, exact or an `EINVAL` error (`String.parse_int()` and `parse_float` cover `Int` and `Float`) |
+| `String` to `Decimal` | `parse_decimal(text) Decimal!` from `@std/math/decimal.ms`: sign, digits, optional fraction and exponent, exact or an `EBADMSG` error (`String.parse_int()` and `parse_float` cover `Int` and `Float`) |
 
 `to_intN()` returns the wider or equal type directly when every value fits (`Int8.to_int32()`) and a nullable of it otherwise (`Int32.to_int8()` is `null` for 70000).
 

@@ -426,11 +426,9 @@ fn Network.listen(address &String) Listener! {
 }
 
 // Listens for TCP connections on `address` and completes a TLS handshake for each
-// accepted connection, within `timeout` when supplied.
+// accepted connection.
 // `options` must hold a certificate and key, otherwise EINVAL is returned.
-fn Network.listen_tls(
-	address &String, options &TlsOptions, timeout &Duration? = null
-) Listener! {
+fn Network.listen_tls(address &String, options &TlsOptions) Listener! {
 	return ok(Listener(native: tls_listen(self.native, address, options)?))
 }
 
@@ -498,7 +496,7 @@ fn Network.web_socket(
 	to := options.timeout
 	var timeout_ns Int? = null
 	if to != null {
-		timeout_ns = to.to_nanoseconds()
+		timeout_ns = to.nanos
 	}
 
 	dial := WsDialOptions(
@@ -576,10 +574,8 @@ export fn listen(address &String) Listener! {
 
 // `Network.listen_tls` on the host network.
 // ms: effect std.net.listen
-export fn listen_tls(
-	address &String, options &TlsOptions, timeout &Duration? = null
-) Listener! {
-	return host_network().listen_tls(address, options, timeout)
+export fn listen_tls(address &String, options &TlsOptions) Listener! {
+	return host_network().listen_tls(address, options)
 }
 
 // `Network.listen_unix` on the host network.

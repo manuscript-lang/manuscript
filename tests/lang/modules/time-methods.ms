@@ -10,8 +10,7 @@ test "duration arithmetic and conversion" {
 	interval := nanoseconds(1500000000)
 	expect_false(
 		(
-			interval.to_nanoseconds() != 1500000000
-			or interval.to_microseconds() != 1500000
+			interval.nanos != 1500000000 or interval.to_microseconds() != 1500000
 			or interval.to_milliseconds() != 1500
 		)
 	)?
@@ -74,7 +73,7 @@ test "timestamp methods and expected range failures" {
 	value := timestamp(-1, 500000000)?
 	expect_false(
 		(
-			value.unix_seconds() != -1 or value.nanoseconds() != 500000000
+			value.seconds != -1 or value.nanos != 500000000
 			or value.to_string() != "1969-12-31T23:59:59.5Z"
 		)
 	)?
@@ -82,8 +81,8 @@ test "timestamp methods and expected range failures" {
 	later := value.shift(1500.milliseconds())?
 	expect_false(
 		(
-			later.unix_seconds() != 1 or later.nanoseconds() != 0
-			or later.compare(value) != 1 or value.compare(later) != -1
+			later.seconds != 1 or later.nanos != 0 or later.compare(value) != 1
+			or value.compare(later) != -1
 		)
 	)?
 

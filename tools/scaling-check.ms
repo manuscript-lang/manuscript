@@ -177,7 +177,7 @@ fn measure(ms, command, file &String, extra &List[String], limit Int) Float {
 	options := RunOptions(timeout: seconds(limit))
 	started := monotonic()
 	ran := run(ms.clone(), args, options).wait()
-	took := (monotonic().difference(started).to_nanoseconds().to_float() / 1000000000.0)
+	took := (monotonic().difference(started).nanos.to_float() / 1000000000.0)
 	if ran.is_error() { return -1.0 }
 	if ran.get().exit_code != 0 { return -1.0 }
 

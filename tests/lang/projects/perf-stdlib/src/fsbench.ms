@@ -70,9 +70,8 @@ fn log_run(path &String) Void {
 }
 
 fn log_with(transport &Transport) Void {
-	if logger := create(transport, timestamp: false) {
-		log_many(logger)
-	}
+	logger := create(transport, timestamp: false)
+	log_many(logger)
 }
 
 fn log_many(logger &Logger) Void {

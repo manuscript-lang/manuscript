@@ -135,7 +135,7 @@ export fn tls_connect(
 	var rem_timeout Duration? = null
 
 	if timeout != null {
-		limit := timeout.to_nanoseconds()
+		limit := timeout.nanos
 		if limit >= 0 {
 			rem_timeout = nanoseconds(
 				clamp_int(nanos_left(started, limit.to_uint64() or 0))

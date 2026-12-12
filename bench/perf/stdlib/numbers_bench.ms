@@ -65,7 +65,7 @@ bench "time.parse_timestamp" per 20000 {
 	var n = 0
 	for i in 0..20000 {
 		if t := parse_timestamp("2026-03-01T12:30:45.123Z") {
-			n += t.unix_seconds() % 7
+			n += t.seconds % 7
 		}
 	}
 	n
@@ -76,7 +76,7 @@ bench "time.parse_timestamp_maximum_width" per 20000 {
 
 	for i in 0..20000 {
 		t := parse_timestamp("2026-03-01T12:30:45.123456789+05:30")?
-		n += t.nanoseconds()
+		n += t.nanos
 	}
 
 	n

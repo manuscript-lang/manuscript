@@ -322,7 +322,7 @@ fn String.ends_with(suffix &String) Bool { ... }
 // length can change.
 fn String.lower() String { ... }
 
-// Repeats the text `count` times. A count of zero or below, or empty text, gives
+// Repeats the text `count` times. A count of zero, or empty text, gives
 // empty text. Output beyond the string limit faults, as `concat` does.
 fn String.repeat(count UInt) String { ... }
 

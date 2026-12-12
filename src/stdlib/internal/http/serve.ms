@@ -60,7 +60,7 @@ fn is_zero(v UInt?) Bool {
 fn duration_ns(d &Duration?, floor Int) Int {
 	if d == null { return -1 }
 
-	ns := d.to_nanoseconds()
+	ns := d.nanos
 	if ns < floor { return -2 }
 
 	return ns

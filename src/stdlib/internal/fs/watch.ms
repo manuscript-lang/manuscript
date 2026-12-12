@@ -195,7 +195,7 @@ fn move PollWatchSource.close() Void! {
 export fn fs_watch_poll(
 	path &String, recursive Bool, interval &Duration, max_entries UInt?
 ) ReadStream[FileEvent]! {
-	ns := interval.to_nanoseconds()
+	ns := interval.nanos
 	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
 		return error(invalid_input())
 	}

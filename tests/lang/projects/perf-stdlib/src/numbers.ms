@@ -60,7 +60,7 @@ export fn bench_numbers() Void {
 			var n = 0
 			for i in 0..20000 {
 				if t := parse_timestamp("2026-03-01T12:30:45.123Z") {
-					n += t.unix_seconds() % 7
+					n += t.seconds % 7
 				} } return n
 		}
 	)

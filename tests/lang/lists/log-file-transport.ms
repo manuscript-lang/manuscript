@@ -25,7 +25,7 @@ test "levels filter, fields nest under data, and bound fields merge" {
 	path := f"{directory.path()}/events.ndjson"
 	var logger = create(
 		file_transport(path)?, LoggerOptions(level: LogLevel.Warn, timestamp: false)
-	)?
+	)
 	expect_equal(logger.is_enabled(LogLevel.Info), false)?
 	logger.info("filtered")?
 	logger.warn("warn")?
@@ -52,7 +52,7 @@ test "limits, invalid levels, and closed transports are errors" {
 	var logger = create(
 		file_transport(path)?,
 		LoggerOptions(timestamp: false, max_bytes: line.to_bytes().length())
-	)?
+	)
 	logger.info("x")?
 
 	limited Void! := error(Error("logging: limit exceeded", kind: "EOVERFLOW"))

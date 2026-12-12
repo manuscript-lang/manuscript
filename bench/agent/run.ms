@@ -148,7 +148,7 @@ fn run_one(
 	rec := RunRecord(
 		toolchain: toolchain.clone(),
 		skill: if skill == "e3b0c44298fc" { "" } else { skill.clone() },
-		run_id: run_id.clone(), ts: now().unix_seconds(), tag: tag.clone(),
+		run_id: run_id.clone(), ts: now().seconds, tag: tag.clone(),
 		challenge: ch.id.clone(), category: ch.category.clone(), tier: ch.tier,
 		language: lang.id.clone(), harness: h.name(), model: model.clone(),
 		usage: agent.usage.clone(), wall_s: agent.wall_s, exit_code: agent.exit_code,

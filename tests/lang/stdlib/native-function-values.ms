@@ -46,11 +46,11 @@ test "handle natives bound to a name are usable" {
 	mono := monotonic
 	out().flush()?
 	err().flush()?
-	expect_true(wall().unix_seconds() > 0)?
+	expect_true(wall().seconds > 0)?
 
 	first := mono()
 	second := mono()
-	expect_true(second.difference(first).to_nanoseconds() >= 0)?
+	expect_true(second.difference(first).nanos >= 0)?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

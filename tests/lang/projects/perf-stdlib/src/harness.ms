@@ -18,7 +18,7 @@ export fn say(text &String) Void {
 export fn bench(name &String, ops Int, body fn() Int) Void {
 	started := monotonic()
 	checksum := body()
-	elapsed := monotonic().difference(started).to_nanoseconds()
+	elapsed := monotonic().difference(started).nanos
 	say(f"{name}\t{ops}\t{elapsed / ops}\n")
 	say(f"# checksum {name} {checksum}\n")
 	say(f"# elapsed {name} {elapsed}\n")

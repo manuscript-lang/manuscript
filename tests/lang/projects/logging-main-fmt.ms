@@ -17,7 +17,7 @@ import (
 
 fn exercise(mode &String, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
-		var root = create(file_transport(path)?, timestamp: false)?
+		var root = create(file_transport(path)?, timestamp: false)
 		logger := root.child_json("{\"service\":\"api\"}")?
 		emit(logger)?
 		logger.flush()?
@@ -26,15 +26,15 @@ fn exercise(mode &String, path &String) Void! {
 	}
 
 	if mode == "limit" {
-		logger := create(stdout_transport(), max_bytes: 1)?
+		logger := create(stdout_transport(), max_bytes: 1)
 		logger.info("too large")?
 	} else if mode == "closed" {
-		var root = create(stdout_transport())?
+		var root = create(stdout_transport())
 		logger := root.child_json("{\"service\":\"api\"}")?
 		root.close()?
 		logger.info("closed")?
 	} else {
-		root := create(stdout_transport())?
+		root := create(stdout_transport())
 		logger := root.child_json("{\"service\":\"api\"}")?
 
 		if mode == "invalid" {
@@ -50,7 +50,7 @@ fn exercise(mode &String, path &String) Void! {
 		}
 	}
 
-	var logger = create(stdout_transport(), timestamp: false)?
+	var logger = create(stdout_transport(), timestamp: false)
 	logger.info("still open")?
 	logger.close()?
 }
@@ -85,7 +85,7 @@ export fn main() Int {
 // expect-formatted:
 // expect-formatted: fn exercise(mode, path &String) Void! {
 // expect-formatted: \tif (mode == "file" or mode == "missing") {
-// expect-formatted: \t\tvar root = create(file_transport(path)?, timestamp: false)?
+// expect-formatted: \t\tvar root = create(file_transport(path)?, timestamp: false)
 // expect-formatted: \t\tlogger := root.child_json("{\\"service\\":\\"api\\"}")?
 // expect-formatted: \t\temit(logger)?
 // expect-formatted: \t\tlogger.flush()?
@@ -94,15 +94,15 @@ export fn main() Int {
 // expect-formatted: \t}
 // expect-formatted:
 // expect-formatted: \tif mode == "limit" {
-// expect-formatted: \t\tlogger := create(stdout_transport(), max_bytes: 1)?
+// expect-formatted: \t\tlogger := create(stdout_transport(), max_bytes: 1)
 // expect-formatted: \t\tlogger.info("too large")?
 // expect-formatted: \t} else if mode == "closed" {
-// expect-formatted: \t\tvar root = create(stdout_transport())?
+// expect-formatted: \t\tvar root = create(stdout_transport())
 // expect-formatted: \t\tlogger := root.child_json("{\\"service\\":\\"api\\"}")?
 // expect-formatted: \t\troot.close()?
 // expect-formatted: \t\tlogger.info("closed")?
 // expect-formatted: \t} else {
-// expect-formatted: \t\troot := create(stdout_transport())?
+// expect-formatted: \t\troot := create(stdout_transport())
 // expect-formatted: \t\tlogger := root.child_json("{\\"service\\":\\"api\\"}")?
 // expect-formatted:
 // expect-formatted: \t\tif mode == "invalid" {
@@ -116,7 +116,7 @@ export fn main() Int {
 // expect-formatted: \t\t}
 // expect-formatted: \t}
 // expect-formatted:
-// expect-formatted: \tvar logger = create(stdout_transport(), timestamp: false)?
+// expect-formatted: \tvar logger = create(stdout_transport(), timestamp: false)
 // expect-formatted: \tlogger.info("still open")?
 // expect-formatted: \tlogger.close()?
 // expect-formatted: }

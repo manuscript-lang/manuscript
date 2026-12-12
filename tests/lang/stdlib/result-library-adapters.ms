@@ -38,7 +38,7 @@ test "library errors gain context with map_error and keep their kind" {
 	expect_equal(binary.kind, "EBADMSG")?
 
 	duration := expect_ok(read_duration("1.5us"))?
-	expect_equal(duration.to_nanoseconds(), 1500)?
+	expect_equal(duration.nanos, 1500)?
 
 	time := expect_error(read_duration("invalid"))?
 	expect_equal(time.message, "read duration: invalid data")?

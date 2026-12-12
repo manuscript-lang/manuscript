@@ -28,7 +28,7 @@ type Request {
 }
 
 fn main() Void! {
-    log := create(stdout_transport(), LoggerOptions(timestamp: false))?
+    log := create(stdout_transport(), LoggerOptions(timestamp: false))
     log.info("started", Started(port: 8080))?
     log.debug("not shown at the default level")?
 
@@ -58,7 +58,7 @@ fn main() Void! {
     var log = create(
         rotating_file_transport("app.log", 200, 2)?,
         LoggerOptions(timestamp: false),
-    )?
+    )
     for i in 0..20 {
         log.info(f"record {i}")?
     }

@@ -17,7 +17,7 @@ import (
 
 fn exercise(mode &String, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
-		var root = create(file_transport(path)?, timestamp: false)?
+		var root = create(file_transport(path)?, timestamp: false)
 		logger := root.child_json("{\"service\":\"api\"}")?
 		emit(logger)?
 		logger.flush()?
@@ -26,15 +26,15 @@ fn exercise(mode &String, path &String) Void! {
 	}
 
 	if mode == "limit" {
-		logger := create(stdout_transport(), max_bytes: 1)?
+		logger := create(stdout_transport(), max_bytes: 1)
 		logger.info("too large")?
 	} else if mode == "closed" {
-		var root = create(stdout_transport())?
+		var root = create(stdout_transport())
 		logger := root.child_json("{\"service\":\"api\"}")?
 		root.close()?
 		logger.info("closed")?
 	} else {
-		root := create(stdout_transport())?
+		root := create(stdout_transport())
 		logger := root.child_json("{\"service\":\"api\"}")?
 
 		if mode == "invalid" {
@@ -50,7 +50,7 @@ fn exercise(mode &String, path &String) Void! {
 		}
 	}
 
-	var logger = create(stdout_transport(), timestamp: false)?
+	var logger = create(stdout_transport(), timestamp: false)
 	logger.info("still open")?
 	logger.close()?
 }

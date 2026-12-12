@@ -54,6 +54,7 @@ test "TLS certificate parsing verification hostname and expiration" {
 			server_name: "stdlib.test", now: now
 		))?
 	)
+
 	failed Void! := error(Error("authentication failed", kind: "EAUTH"))
 	expect_false(
 		(
@@ -202,7 +203,7 @@ test "raw TLS listeners and clients handshake and report negotiated details" {
 		server_name: "stdlib.test", roots_pem: certificate(), certificate_pem: "",
 		private_key_pem: "", alpn: ["http/1.1"], require_client_certificate: false
 	)
-	listener := listen_tls("127.0.0.1:0", server_tls, 3.seconds())?
+	listener := listen_tls("127.0.0.1:0", server_tls)?
 	address := listener.address()
 	served := promise(() => ok(serve_one_tls(listener)))
 	var client = connect(address.clone(), tls: client_tls, timeout: 3.seconds()).wait()?
@@ -231,7 +232,7 @@ test "connect_tls trusts only the system roots and tls_info rejects plain TCP" {
 		server_name: "", roots_pem: "", certificate_pem: certificate(),
 		private_key_pem: private_key(), alpn: [], require_client_certificate: false
 	)
-	listener := listen_tls("127.0.0.1:0", server_tls, 3.seconds())?
+	listener := listen_tls("127.0.0.1:0", server_tls)?
 	address := listener.address()
 	served := promise(() => ok(serve_one_tls(listener)))
 	void expect_error(
@@ -241,6 +242,7 @@ test "connect_tls trusts only the system roots and tls_info rejects plain TCP" {
 		).wait()
 	)?
 	void wait_all([served])?
+
 	plain := listen("127.0.0.1:0")?
 	var client = connect(plain.address(), timeout: 2.seconds()).wait()?
 	expect_false(client.info.tls_info().is_ok())?
@@ -277,7 +279,7 @@ test "raw TLS client that writes a large payload and closes at once loses no byt
 		server_name: "stdlib.test", roots_pem: certificate(), certificate_pem: "",
 		private_key_pem: "", alpn: [], require_client_certificate: false
 	)
-	listener := listen_tls("127.0.0.1:0", server_tls, 5.seconds())?
+	listener := listen_tls("127.0.0.1:0", server_tls)?
 	address := listener.address()
 	served := promise(() => ok(count_until_eof(listener)))
 	var client = connect(address.clone(), tls: client_tls, timeout: 5.seconds()).wait()?
@@ -350,7 +352,6 @@ test "start_tls rejects an untrusted server and an empty server name" {
 	expect_equal(
 		(recv(plain, 3.seconds())?) or panic("called get() on null"), "OK".to_bytes()
 	)?
-
 	void expect_error(
 		start_tls(plain, TlsOptions(server_name: "stdlib.test"), 3.seconds())
 	)?

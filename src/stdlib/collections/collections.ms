@@ -4,7 +4,7 @@ import panic from "@std/core.ms"
 // with a literal such as `["docs", "release"]`; use `var` when you want to append,
 // remove or replace items. A list has one owner; `clone()` makes a deep copy, and
 // `xs[i]` and accessors such as `first` borrow elements.
-// `List[T]()` creates an empty list. `List[T](reserve: n)` also preallocates room for `n` items without changing the length; a negative `n` reserves nothing.
+// `List[T]()` creates an empty list. `List[T](reserve: n)` also preallocates room for `n` items without changing the length.
 //
 // <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 // ```manuscript
@@ -18,7 +18,7 @@ import panic from "@std/core.ms"
 // ```
 export type List[T] {
 	// Constructor-only capacity hint in items: room for this many elements is allocated
-	// up front. The list starts empty. `null` or a negative value reserves nothing.
+	// up front. The list starts empty. `null` reserves nothing.
 	reserve UInt?
 }
 
@@ -217,8 +217,7 @@ fn var List[T].clear() Void {
 }
 
 // Keeps the first `length` elements and drops the rest in place; the capacity stays.
-// A `length` at or above the current length changes nothing; a negative `length`
-// faults.
+// A `length` at or above the current length changes nothing.
 fn var List[T].truncate(length UInt) Void { ... }
 
 // Returns a new list of the zero-based indexes 0 through length() - 1.

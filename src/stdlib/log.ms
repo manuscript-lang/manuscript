@@ -76,7 +76,7 @@ fn level_at(value Int) LogLevel {
 // Milliseconds since the Unix epoch, the unit of the `time` field.
 fn now_ms() Int {
 	now := now()
-	return now.unix_seconds() * 1000 + now.nanoseconds() / 1000000
+	return now.seconds * 1000 + now.nanos / 1000000
 }
 
 // Encodes `fields` as JSON text. Anything `stringify` rejects is `EBADMSG`.
@@ -211,7 +211,7 @@ record level, and returns `EINVAL`.
 ```manuscript
 import LoggerOptions, create, stdout_transport from "@std/log.ms"
 
-var logger = create(stdout_transport(), LoggerOptions(timestamp: false))?
+var logger = create(stdout_transport(), LoggerOptions(timestamp: false))
 logger.info("started")?
 ```
 */
@@ -345,13 +345,11 @@ export type LoggerOptions {
 
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
 // settings in `options`.
-export fn create(
-	transport Transport, options &LoggerOptions = LoggerOptions()
-) Logger! {
-	return ok(Logger(
+export fn create(transport Transport, options &LoggerOptions = LoggerOptions()) Logger {
+	return Logger(
 		level_value(options.level), options.timestamp, transport, options.max_bytes,
 		null
-	))
+	)
 }
 
 // Writes log records to the process standard-output stream.

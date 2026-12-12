@@ -11,18 +11,18 @@ import (
 )
 
 test "unit constructors build exact nanosecond counts" {
-	expect_equal(nanoseconds(7).to_nanoseconds(), 7)?
-	expect_equal(microseconds(3).to_nanoseconds(), 3000)?
-	expect_equal(milliseconds(250).to_nanoseconds(), 250000000)?
-	expect_equal(seconds(2).to_nanoseconds(), 2000000000)?
-	expect_equal(minutes(2).to_nanoseconds(), 120000000000)?
-	expect_equal(hours(1).to_nanoseconds(), 3600000000000)?
+	expect_equal(nanoseconds(7).nanos, 7)?
+	expect_equal(microseconds(3).nanos, 3000)?
+	expect_equal(milliseconds(250).nanos, 250000000)?
+	expect_equal(seconds(2).nanos, 2000000000)?
+	expect_equal(minutes(2).nanos, 120000000000)?
+	expect_equal(hours(1).nanos, 3600000000000)?
 	expect_equal(seconds(2), nanoseconds(2000000000))?
 }
 
 test "unit constructors accept negative values" {
-	expect_equal(seconds(-1).to_nanoseconds(), -1000000000)?
-	expect_equal(milliseconds(-5).to_nanoseconds(), -5000000)?
+	expect_equal(seconds(-1).nanos, -1000000000)?
+	expect_equal(milliseconds(-5).nanos, -5000000)?
 	expect_equal(hours(-2), hours(2).negate())?
 }
 

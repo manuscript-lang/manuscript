@@ -9,7 +9,7 @@ import (
 	stdout from "@std/io/io.ms",
 	max, min, sqrt from "@std/math/math.ms",
 	environment from "@std/os/env.ms",
-	CpuUsage, cpu_usage from "@std/os/process.ms",
+	ResourceUsage, resource_usage from "@std/os/process.ms",
 	RuntimeCounts, runtime_counts from "@std/os/system.ms",
 	fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
@@ -71,7 +71,7 @@ fn calibrate[F](body fn(var &F) Void!, var state &F, config &Settings) Int! {
 }
 
 // The per-operation CPU time, in nanoseconds, between two usage readings.
-fn cpu_per_operation(before, after &CpuUsage, runs Int) Float {
+fn cpu_per_operation(before, after &ResourceUsage, runs Int) Float {
 	micros := (
 		after.user_microseconds + after.system_microseconds - before.user_microseconds
 		- before.system_microseconds
@@ -118,7 +118,7 @@ fn measure[F](operations Int, work fn(var &F) Void!, var state &F) Void! {
 	config := settings()
 	count := calibrate(body, state, config)?
 	var times = List[Float](reserve: config.samples)
-	cpu_before := cpu_usage()?
+	cpu_before := resource_usage()?
 
 	for unused in 0..config.samples {
 		elapsed := time_batch(body, state, count)?
@@ -126,7 +126,7 @@ fn measure[F](operations Int, work fn(var &F) Void!, var state &F) Void! {
 	}
 
 	cpu_ns := cpu_per_operation(
-		cpu_before, cpu_usage()?, count * signed(config.samples) * operations
+		cpu_before, resource_usage()?, count * signed(config.samples) * operations
 	)
 	stats := stat_fields(times)
 
@@ -187,7 +187,7 @@ fn time_batch[F](body fn(var &F) Void!, var state &F, count Int) Int! {
 	for unused in 0..count {
 		body(state)?
 	}
-	return ok(monotonic().difference(started).to_nanoseconds())
+	return ok(monotonic().difference(started).nanos)
 }
 
 // Internal: returns the iteration count whose sample should take about `target`

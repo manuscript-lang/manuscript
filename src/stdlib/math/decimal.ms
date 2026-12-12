@@ -13,7 +13,7 @@ import (
 	msstd_decimal_to_float,
 	msstd_decimal_to_string,
 	msstd_decimal_truncate_to_int from "@std/internal/bigint/decimal.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
+	invalid_data from "@std/internal/runtime/errors.ms",
 	clamped, greater, lesser from "@std/internal/runtime/order.ms",
 )
 
@@ -129,13 +129,13 @@ fn Decimal.to_fixed(digits UInt, mode RoundingMode?) String! {
 /*
 Parses decimal text exactly: an optional sign, digits with an optional fraction (digits on both sides of the point), and
 an optional exponent, as in `19.99`, `-0.5` or `1e3` (the `d` literal without its suffix).
-Text that is empty, malformed, has more than 34 significant digits, or has an exponent out of range returns EINVAL.
+Text that is empty, malformed, has more than 34 significant digits, or has an exponent out of range returns EBADMSG, as `parse_big_int` does.
 Nothing is rounded.
 */
 export fn parse_decimal(text &String) Decimal! {
 	var value = msstd_decimal_from_int(0)
 	if msstd_decimal_parse(text, value) != 0 {
-		return error(invalid_input())
+		return error(invalid_data())
 	}
 
 	return ok(value)

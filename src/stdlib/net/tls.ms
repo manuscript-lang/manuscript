@@ -71,8 +71,9 @@ export type TlsOptions {
 }
 
 // Parses PEM certificates. When `max_certificates` is given and the text holds more,
-// the call returns `EOVERFLOW` rather than a truncated list; a negative limit returns
-// `EINVAL`, and text that is not a PEM certificate returns `EBADMSG`.
+// the call returns `EOVERFLOW` rather than a truncated list, and text that is not a PEM
+// certificate returns
+// `EBADMSG`.
 export fn parse_certificates(
 	pem &String, max_certificates UInt?
 ) List[CertificateInfo]! {

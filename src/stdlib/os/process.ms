@@ -20,7 +20,6 @@ import (
 	NativeSubprocess,
 	msstd_process_command_run,
 	msstd_process_command_spawn,
-	msstd_process_cpu_usage,
 	msstd_process_groups,
 	msstd_process_info,
 	msstd_process_initialize_groups,
@@ -251,14 +250,6 @@ export enum IdentityKind {
 	Egid  // The effective group id.
 }
 
-// Cumulative CPU time consumed by the current process, in integer microseconds.
-export type CpuUsage {
-	// User CPU time in microseconds.
-	user_microseconds UInt
-	// Kernel CPU time in microseconds.
-	system_microseconds UInt
-}
-
 /*
 Kernel resource counters for the current process. CPU times are integer microseconds;
 max_resident_bytes is bytes; other fields are counts, not durations or byte totals.
@@ -438,13 +429,6 @@ export fn replace(
 // ms: effect std.process.read
 export fn process_info() ProcessInfo! {
 	return msstd_process_info()
-}
-
-// Returns cumulative user and kernel CPU time consumed by this process in microseconds.
-// Platforms without resource accounting return ENOTSUP.
-// ms: effect std.process.read
-export fn cpu_usage() CpuUsage! {
-	return msstd_process_cpu_usage()
 }
 
 // Sends `signal`, from 0 through 64, to process `pid`, a signed 32-bit id; other values

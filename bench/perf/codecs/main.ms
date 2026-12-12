@@ -47,7 +47,7 @@ fn main() Int {
 		}
 	}
 
-	elapsed := monotonic().difference(start).to_nanoseconds()
+	elapsed := monotonic().difference(start).nanos
 	print(f"{length} {count} {rounds} {checksum} {elapsed}")
 	return 0
 }
