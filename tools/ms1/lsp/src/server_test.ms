@@ -5,7 +5,7 @@
 
 import (
 	canonicalize, remove, temporary_directory, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	FrameReader, frame from "./rpc.ms",
@@ -82,9 +82,9 @@ test "exit before shutdown ends with 1; unknown methods and bad JSON get errors"
 
 test "didChange re-analyzes dependents and skips unrelated open documents" {
 	root := temporary_directory("ms-lsp-deps-")?
-	lib_path := join([root.clone(), "lib.ms"])
-	app_path := join([root.clone(), "app.ms"])
-	other_path := join([root.clone(), "other.ms"])
+	lib_path := lexical_path(root.clone()).join(["lib.ms"]).text
+	app_path := lexical_path(root.clone()).join(["app.ms"]).text
+	other_path := lexical_path(root.clone()).join(["other.ms"]).text
 	write_file(lib_path.clone(), "export fn val() Int => 1\n").wait()?
 	write_file(
 		app_path.clone(), "import val from \"./lib.ms\"\nfn main() Int => val()\n"

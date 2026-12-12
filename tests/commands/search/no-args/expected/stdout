@@ -22,7 +22,7 @@ set          Set
 sorted       SortedEntry +4
 promise      Cancel, Placement +13
 resilience   CIRCUIT_OPEN +7
-core         Callable, Clonable +16
+core         Callable, Clonable +17
 blake2       blake2b, blake2s
 chacha20poly1305 chacha20 +3
 crypto       Curve, HashAlgorithm +26
@@ -78,7 +78,7 @@ websocket    WebSocket +3
 dotenv       load_dotenv
 env          env, env_vars, set_env +1
 fs           CloneMode, CopyOptions +45
-path         Glob, Path, basename +18
+path         Glob, Path, path +2
 process      CommandOutput +29
 system       CpuInfo, Endianness +27
 tree         EmbeddedTree, FileTree +7

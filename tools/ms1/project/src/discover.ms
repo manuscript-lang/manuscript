@@ -6,7 +6,7 @@
 // back as absolute paths in byte order, each once.
 import (
 	exists, list from "@std/os/fs.ms",
-	join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 )
 
 fn is_test_name(name &String) Bool {
@@ -21,7 +21,7 @@ fn skips_name(name &String) Bool {
 }
 
 fn is_nested_project(dir &String) Bool {
-	return exists(join([dir.clone(), "ms.toml"])).get_or(false)
+	return exists(lexical_path(dir.clone()).join(["ms.toml"]).text).get_or(false)
 }
 
 // The directories below `dir` that hold their own ms.toml, as paths relative to the
@@ -39,7 +39,7 @@ fn collect_nested(dir, prefix &String, var found &List[String]) Void {
 	) {
 		if not entry.directory or entry.symlink or skips_name(entry.name) { continue }
 
-		path := join([dir.clone(), entry.name.clone()])
+		path := lexical_path(dir.clone()).join([entry.name.clone()]).text
 		shown := if prefix.is_empty() { entry.name.clone() } else { f"{prefix}/{entry.name}" }
 
 		if is_nested_project(path) {
@@ -71,7 +71,7 @@ fn scan(
 	entries := list(dir)?
 
 	for entry in entries.sorted((a, b) => a.name.compare(b.name)) {
-		path := join([dir.clone(), entry.name.clone()])
+		path := lexical_path(dir.clone()).join([entry.name.clone()]).text
 
 		if entry.directory {
 			if entry.symlink { continue }
@@ -92,8 +92,8 @@ fn scan(
 // files below `root` by the same rule as a directory scan.
 export fn discover_files(root, source &String, include_source Bool) List[String]! {
 	var found = List[String]()
-	start := normalize(root)
-	src := normalize(source)
+	start := lexical_path(root).normalize().text
+	src := lexical_path(source).normalize().text
 	if include_source { scan(src, start, src, include_source, true, true, found)? }
 
 	// A project whose sources are its root has nothing more for the test scan to find.

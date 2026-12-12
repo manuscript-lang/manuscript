@@ -9,7 +9,7 @@
 
 import (
 	create_directory, remove, temporary_directory, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
 
 	check_file_report,
@@ -27,9 +27,9 @@ import (
 
 test "a manifest error is reported at its line and column with that line shown" {
 	root := temporary_directory("ms-check-")?
-	create_directory(join([root.clone(), "src"]))?
+	create_directory(lexical_path(root.clone()).join(["src"]).text)?
 
-	manifest := join([root.clone(), "ms.toml"])
+	manifest := lexical_path(root.clone()).join(["ms.toml"]).text
 	write_file(
 		manifest.clone(),
 		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n"
@@ -44,7 +44,7 @@ test "a manifest error is reported at its line and column with that line shown" 
 
 test "entry main signature validation rejects parameters and disallowed return types" {
 	root := temporary_directory("ms-main-sig-")?
-	p_args := join([root.clone(), "args.ms"])
+	p_args := lexical_path(root.clone()).join(["args.ms"]).text
 	write_file(p_args.clone(), "export fn main(value Int) Int {\n\treturn value\n}\n").wait()?
 
 	r_args := render_input(check_input_entry(p_args), false, false)
@@ -54,7 +54,7 @@ test "entry main signature validation rejects parameters and disallowed return t
 		"entry must declare fn main; main takes no parameters, so remove them (read program arguments through the standard cli module)",
 	)?
 
-	p_ret := join([root.clone(), "ret.ms"])
+	p_ret := lexical_path(root.clone()).join(["ret.ms"]).text
 	write_file(p_ret.clone(), "export fn main() Float {\n\treturn 0.0\n}\n").wait()?
 
 	r_ret := render_input(check_input_entry(p_ret), false, false)
@@ -64,7 +64,7 @@ test "entry main signature validation rejects parameters and disallowed return t
 		"entry must declare fn main; main returns Float, so return Void, Void! (an error prints and exits 1), Int?!, or an Int exit status",
 	)?
 
-	p_missing := join([root.clone(), "missing.ms"])
+	p_missing := lexical_path(root.clone()).join(["missing.ms"]).text
 	write_file(p_missing.clone(), "fn helper() Int => 1\n").wait()?
 
 	r_missing := render_input(check_input_entry(p_missing), false, false)
@@ -79,25 +79,25 @@ test "entry main signature validation rejects parameters and disallowed return t
 
 test "load_project_cached hits on warm load, invalidates edited files, and recovers from corrupt .msmod" {
 	root := temporary_directory("ms-modcache-")?
-	src_dir := join([root.clone(), "src"])
+	src_dir := lexical_path(root.clone()).join(["src"]).text
 	create_directory(src_dir.clone())?
 
-	manifest := join([root.clone(), "ms.toml"])
+	manifest := lexical_path(root.clone()).join(["ms.toml"]).text
 	write_file(
 		manifest.clone(),
 		"[project]\nname = \"app\"\nsource = \"src\"\nentry = \"src/main.ms\"\n"
 	).wait()?
 
-	lib_path := join([src_dir.clone(), "lib.ms"])
+	lib_path := lexical_path(src_dir.clone()).join(["lib.ms"]).text
 	write_file(lib_path.clone(), "export fn helper(x Int) Int => x + 1\n").wait()?
 
-	main_path := join([src_dir.clone(), "main.ms"])
+	main_path := lexical_path(src_dir.clone()).join(["main.ms"]).text
 	write_file(
 		main_path.clone(),
 		"import (helper from \"./lib.ms\")\nexport fn main() Void {\n\tvoid helper(41)\n}\n",
 	).wait()?
 
-	cache_root := join([root.clone(), ".ms-cache"])
+	cache_root := lexical_path(root.clone()).join([".ms-cache"]).text
 	var cache = open_cache(cache_root, "0123456789abcdef", CacheMode.On, 67108864)
 	cfg := ModCacheConfig(
 		mod_dir: cache.mod_dir.clone(), compiler_id: cache.compiler_id.clone(),
@@ -154,7 +154,7 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 
 test "load_graph_for_build separates clean graph load from type checking and surfaces graph errors early" {
 	root := temporary_directory("ms-load-split-")?
-	good := join([root.clone(), "good.ms"])
+	good := lexical_path(root.clone()).join(["good.ms"]).text
 	write_file(good.clone(), "export fn main() Void {\n\treturn\n}\n").wait()?
 
 	loaded_good := load_graph_for_build(good, false, false)
@@ -164,7 +164,7 @@ test "load_graph_for_build separates clean graph load from type checking and sur
 	checked_good := check_loaded_graph(loaded_good, false, false, true)
 	expect_true(not checked_good.failed())?
 
-	bad_import := join([root.clone(), "bad_import.ms"])
+	bad_import := lexical_path(root.clone()).join(["bad_import.ms"]).text
 	write_file(
 		bad_import.clone(),
 		"import (missing from \"./nope.ms\")\nexport fn main() Void {\n\treturn\n}\n"
@@ -178,10 +178,10 @@ test "load_graph_for_build separates clean graph load from type checking and sur
 
 test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in parallel or on cycle" {
 	root := temporary_directory("ms-defer-ast-")?
-	src_dir := join([root.clone(), "src"])
+	src_dir := lexical_path(root.clone()).join(["src"]).text
 	create_directory(src_dir.clone(), recursive: true)?
 
-	manifest := join([root.clone(), "ms.toml"])
+	manifest := lexical_path(root.clone()).join(["ms.toml"]).text
 	write_file(
 		manifest.clone(),
 		"[project]\nname = \"defer_demo\"\nsource = \"src\"\nentry = \"src/main.ms\"\n"
@@ -191,20 +191,21 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 	var calls = List[String]()
 
 	for i in 0..9 {
-		mod_path := join([src_dir.clone(), f"m{i}.ms"])
+		mod_path := lexical_path(src_dir.clone()).join([f"m{i}.ms"]).text
 		write_file(mod_path, f"export fn f{i}() Int => {i}\n").wait()?
 		imports.append(f"import f{i} from \"./m{i}.ms\"")
 		calls.append(f"f{i}()")
 	}
 
-	main_path := join([src_dir.clone(), "main.ms"])
+	main_path := lexical_path(src_dir.clone()).join(["main.ms"]).text
 	write_file(
 		main_path.clone(),
 		f"{imports.join("\n")}\nexport fn main() Void \{\n\t_sum := {calls.join(" + ")}\n\}\n",
 	).wait()?
 
 	var cache = open_cache(
-		join([root.clone(), ".ms-cache"]), "testcid000000002", CacheMode.On, 0
+		lexical_path(root.clone()).join([".ms-cache"]).text, "testcid000000002",
+		CacheMode.On, 0
 	)
 	cfg := ModCacheConfig(
 		mod_dir: cache.mod_dir.clone(), compiler_id: cache.compiler_id.clone(),
@@ -263,7 +264,7 @@ test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in p
 
 	// Introduce an import cycle and verify warm load hydrates and reports exact cycle
 	// text.
-	m0_path := join([src_dir.clone(), "m0.ms"])
+	m0_path := lexical_path(src_dir.clone()).join(["m0.ms"]).text
 	write_file(
 		m0_path, "import main from \"./main.ms\"\nexport fn f0() Int => 0\n",
 		replace: true

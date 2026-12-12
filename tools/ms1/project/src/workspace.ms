@@ -12,7 +12,7 @@ import (
 	remove,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	PackageManifest, read_manifest from "./package_manifest.ms",
@@ -63,7 +63,9 @@ fn member_error(pattern, why &String) Error {
 }
 
 fn escapes(path &String) Bool {
-	return normalize(path).starts_with("..") or path.starts_with("/")
+	return (
+		lexical_path(path).normalize().text.starts_with("..") or path.starts_with("/")
+	)
 }
 
 // The child directories of `parent` holding an ms.toml, canonical, sorted; hidden ones
@@ -77,8 +79,10 @@ fn wildcard_members(root, parent &String) List[String]! {
 	for entry in entries.sorted((a, b) => a.name.compare(b.name)) {
 		if entry.name.is_empty() or entry.name.starts_with(".") { continue }
 
-		path := join([parent.clone(), entry.name.clone()])
-		if not exists(join([path.clone(), "ms.toml"])).get_or(false) { continue }
+		path := lexical_path(parent.clone()).join([entry.name.clone()]).text
+		if not exists(lexical_path(path.clone()).join(["ms.toml"]).text).get_or(false) {
+			continue
+		}
 
 		real := canonicalize(path.clone()).map_error(
 			cause => Error(f"lstat {path}: {cause.message}")
@@ -105,7 +109,7 @@ fn expand_member(root, pattern &String) List[String]! {
 		)
 	}
 
-	parent := canonicalize(join([root.clone(), base])).map_error(
+	parent := canonicalize(lexical_path(root.clone()).join([base]).text).map_error(
 		cause => member_error(pattern, "does not exist")
 	)?
 	if not within(root, parent) {
@@ -119,10 +123,13 @@ fn expand_member(root, pattern &String) List[String]! {
 // Reads one member's manifest and checks what a member must be.
 fn read_member(root, dir &String, seen &List[Member]) PackageManifest! {
 	shown := relative_or(root, dir)
-	project := read_manifest(join([dir.clone(), "ms.toml"])).map_error(
+	project := read_manifest(lexical_path(dir.clone()).join(["ms.toml"]).text).map_error(
 		cause => Error(f"workspace member {shown}: {cause.message}")
 	)?
-	if dir != root and exists(join([dir.clone(), "ms.lock"])).get_or(false) {
+	if (
+		dir != root
+		and exists(lexical_path(dir.clone()).join(["ms.lock"]).text).get_or(false)
+	) {
 		return error(Error(
 			f"workspace member {shown} has its own ms.lock, which is never read; the workspace keeps one ms.lock at {root}, so delete the member's"
 		))
@@ -184,19 +191,21 @@ export fn member_at(workspace &Workspace, dir &String) Member? {
 // The manifest file of `member`.
 export fn member_manifest(
 	member &Member
-) String => join([member.root.clone(), "ms.toml"])
+) String => lexical_path(member.root.clone()).join(["ms.toml"]).text
 
 // The workspace that contains the project whose `ms.toml` is `manifest`: the manifest
 // itself when it has [workspace], else the nearest ancestor manifest that lists this
 // directory. Null for a project outside any workspace.
 export fn find_workspace(manifest &String) Workspace?! {
-	here := canonicalize(dirname(manifest.clone())).map_error(
-		cause => Error(f"lstat {dirname(manifest.clone())}: {cause.message}")
+	here := canonicalize(lexical_path(manifest.clone()).dirname().text).map_error(
+		cause => Error(
+			f"lstat {lexical_path(manifest.clone()).dirname().text}: {cause.message}"
+		)
 	)?
 	var dir = here.clone()
 
 	for _step in 0..64 {
-		candidate := join([dir.clone(), "ms.toml"])
+		candidate := lexical_path(dir.clone()).join(["ms.toml"]).text
 
 		// A broken or unrelated ancestor manifest is not a workspace; its own errors
 		// surface when it is the project.
@@ -212,7 +221,7 @@ export fn find_workspace(manifest &String) Workspace?! {
 			return ok(if mine { workspace } else { null })
 		}
 
-		parent := dirname(dir.clone())
+		parent := lexical_path(dir.clone()).dirname().text
 		if parent.is_empty() or parent == dir { return ok(null) }
 
 		dir = parent
@@ -222,25 +231,27 @@ export fn find_workspace(manifest &String) Workspace?! {
 }
 
 fn write_project(directory, name, extra &String) Void! {
-	create_directory(join([directory.clone(), "src"]), true)?
+	create_directory(lexical_path(directory.clone()).join(["src"]).text, true)?
 	write_file(
-		join([directory.clone(), "ms.toml"]),
+		lexical_path(directory.clone()).join(["ms.toml"]).text,
 		f"[project]\nname = \"{name}\"\nsource = \"src\"\n{extra}"
 	).wait()?
 }
 
 test "a member finds the workspace that lists it" {
 	root := temporary_directory("workspace-")?
-	create_directory(join([root.clone(), "libs"]))?
+	create_directory(lexical_path(root.clone()).join(["libs"]).text)?
 	write_file(
-		join([root.clone(), "ms.toml"]),
+		lexical_path(root.clone()).join(["ms.toml"]).text,
 		"[workspace]\nmembers = [\"app\", \"libs/*\"]\n"
 	).wait()?
-	write_project(join([root.clone(), "app"]), "app", "")?
-	write_project(join([root.clone(), "libs", "util"]), "util", "")?
-	write_project(join([root.clone(), "libs", "wire"]), "wire", "")?
+	write_project(lexical_path(root.clone()).join(["app"]).text, "app", "")?
+	write_project(lexical_path(root.clone()).join(["libs", "util"]).text, "util", "")?
+	write_project(lexical_path(root.clone()).join(["libs", "wire"]).text, "wire", "")?
 
-	found := find_workspace(join([root.clone(), "libs", "wire", "ms.toml"]))?
+	found := find_workspace(
+		lexical_path(root.clone()).join(["libs", "wire", "ms.toml"]).text
+	)?
 	if found == null { return error(Error("no workspace")) }
 
 	expect_equal(found.members.length(), 3)?
@@ -249,7 +260,11 @@ test "a member finds the workspace that lists it" {
 
 	alone := temporary_directory("alone-")?
 	write_project(alone.clone(), "alone", "")?
-	expect_true(find_workspace(join([alone.clone(), "ms.toml"]))? == null)?
+	expect_true(
+		find_workspace(
+			lexical_path(alone.clone()).join(["ms.toml"]).text
+		)? == null
+	)?
 	remove(root, true)?
 	remove(alone, true)?
 }
@@ -257,12 +272,13 @@ test "a member finds the workspace that lists it" {
 test "two members with one name are rejected" {
 	root := temporary_directory("workspace-")?
 	write_file(
-		join([root.clone(), "ms.toml"]), "[workspace]\nmembers = [\"a\", \"b\"]\n"
+		lexical_path(root.clone()).join(["ms.toml"]).text,
+		"[workspace]\nmembers = [\"a\", \"b\"]\n"
 	).wait()?
-	write_project(join([root.clone(), "a"]), "same", "")?
-	write_project(join([root.clone(), "b"]), "same", "")?
+	write_project(lexical_path(root.clone()).join(["a"]).text, "same", "")?
+	write_project(lexical_path(root.clone()).join(["b"]).text, "same", "")?
 
-	failure := find_workspace(join([root.clone(), "a", "ms.toml"]))
+	failure := find_workspace(lexical_path(root.clone()).join(["a", "ms.toml"]).text)
 	expect_true(failure.is_error())?
 	expect_true(failure.err().message.contains("are both named \"same\""))?
 	remove(root, true)?

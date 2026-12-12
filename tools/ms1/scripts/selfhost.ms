@@ -19,7 +19,7 @@ import (
 	decompress,
 	unpack from "@std/io/archive.ms",
 	chmod, create_directory, exists, list, read_file, write_file from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	exe, file_sha256, note, run_program from "./lib.ms",
 )
@@ -40,7 +40,7 @@ fn archive_in(dir &String) String? {
 		name := entry.name
 		if not name.starts_with("manuscript-") { continue }
 		if name.ends_with(".tar.gz") or name.ends_with(".zip") {
-			return join([dir.clone(), name.clone()])
+			return lexical_path(dir.clone()).join([name.clone()]).text
 		}
 	}
 
@@ -65,14 +65,14 @@ fn unpack_dist(archive, dist &String) Void! {
 		rel := entry.path.slice(slash + 1, entry.path.length())
 		if rel.is_empty() { continue }
 
-		target := join([dist.clone(), rel.clone()])
+		target := lexical_path(dist.clone()).join([rel.clone()]).text
 
 		if entry.directory {
 			create_directory(target.clone(), recursive: true)?
 			continue
 		}
 
-		create_directory(dirname(target.clone()), recursive: true)?
+		create_directory(lexical_path(target.clone()).dirname().text, recursive: true)?
 		write_file(target.clone(), entry.data, replace: true).wait()?
 		if rel.starts_with("bin/") or rel.starts_with("lib/ms/bin/") {
 			chmod(target.clone(), 0x1ED)?

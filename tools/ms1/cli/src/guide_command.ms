@@ -10,7 +10,7 @@ import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
 	list, read_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	working_directory from "@std/os/process.ms",
 
 	SearchDocument, SearchMatch from "./report_json.ms",
@@ -42,7 +42,11 @@ type SearchOptions {
 }
 
 fn collect_sources(root, prefix &String, var out &List[StdSource]) Void! {
-	entries := list(join([root.clone(), prefix.clone()]).trim_end_chars("/"))?
+	entries := list(
+		lexical_path(root.clone()).join([prefix.clone()]).text.trim_end_chars(
+			"/"
+		)
+	)?
 
 	for entry in entries.sorted((a, b) => a.name.compare(b.name)) {
 		relative := if prefix.is_empty() { entry.name.clone() } else { f"{prefix}{entry.name}" }
@@ -50,7 +54,7 @@ fn collect_sources(root, prefix &String, var out &List[StdSource]) Void! {
 		if entry.directory {
 			collect_sources(root, f"{relative}/", out)?
 		} else if entry.name.ends_with(".ms") {
-			raw := read_file(join([root.clone(), relative.clone()])).wait()?
+			raw := read_file(lexical_path(root.clone()).join([relative.clone()]).text).wait()?
 			out.append(StdSource(relative.clone(), raw.decode_utf8() or ""))
 		}
 	}

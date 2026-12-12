@@ -27,7 +27,7 @@ import (
 	stat,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	RunOptions,
 	SpawnOptions,
 	Stdio,
@@ -593,7 +593,9 @@ fn build_hir(
 // The runtime archives for the chosen libc: `runtime-static` sits beside `runtime`.
 fn runtime_directory(runtime &String, static Bool) String {
 	if not static or runtime.is_empty() { return runtime.clone() }
-	return join([dirname(runtime), "runtime-static"])
+	return lexical_path(lexical_path(runtime).dirname().text).join(
+		["runtime-static"]
+	).text
 }
 
 fn open_build_cache(path &String) Cache {
@@ -1506,7 +1508,7 @@ fn write_temp_obj(var tmp_dir &String, idx Int, data &Bytes) String! {
 		tmp_dir = d.get()
 	}
 
-	p := join([tmp_dir.clone(), f"cgu-{idx}.o"])
+	p := lexical_path(tmp_dir.clone()).join([f"cgu-{idx}.o"]).text
 	w := write_file(p, data).wait()
 	if w.is_error() { return error(Error(f"failed to write {p}: {w.err().message}")) }
 
@@ -1761,15 +1763,15 @@ fn build_problems(file, message &String) List[JsonDiag] {
 }
 
 // The directory of the file or manifest a test run was asked for.
-fn source_root(file &String) String => dirname(absolute_path(file))
+fn source_root(file &String) String => lexical_path(absolute_path(file)).dirname().text
 
 // The project directory of a file, else the directory of the file.
 fn project_root(file &String) String {
 	absolute := absolute_path(file)
-	manifest := find_enclosing_manifest(dirname(absolute))
-	if manifest == null { return dirname(absolute) }
+	manifest := find_enclosing_manifest(lexical_path(absolute).dirname().text)
+	if manifest == null { return lexical_path(absolute).dirname().text }
 
-	return dirname(manifest)
+	return lexical_path(manifest).dirname().text
 }
 
 // The path made absolute against the working directory.
@@ -1777,7 +1779,7 @@ fn absolute_path(path &String) String {
 	if path.starts_with("/") or path.contains(":") { return path.clone() }
 
 	here := working_directory().get_or(".")
-	return normalize(join([here, path.clone()]))
+	return lexical_path(lexical_path(here).join([path.clone()]).text).normalize().text
 }
 
 // The build type as the C `ms` names it.
@@ -1950,7 +1952,7 @@ fn cmd_run_inner(options &RunFlags) Int {
 	}
 
 	// A program that faults leaves its record in the file this names.
-	record := join([folder.path.clone(), "fault"])
+	record := lexical_path(folder.path.clone()).join(["fault"]).text
 	run_res := run(
 		bin, options.args.clone(), RunOptions(env: {"MS_FAULT_RECORD": record.clone()})
 	).wait()
@@ -2524,12 +2526,12 @@ fn cmd_test(given &TestOptions) Int {
 // The directory a bench runs in: the project directory, or the file's.
 fn working_directory_of(file &String) String {
 	absolute := absolute_path(file)
-	if absolute.ends_with("ms.toml") { return dirname(absolute) }
+	if absolute.ends_with("ms.toml") { return lexical_path(absolute).dirname().text }
 
 	info := stat(absolute)
 	if info.is_ok() and info.get().is_directory() { return absolute }
 
-	return dirname(absolute)
+	return lexical_path(absolute).dirname().text
 }
 
 // `ms1 bench`: builds the bench entry once, then runs each selected bench in its own

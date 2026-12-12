@@ -9,7 +9,7 @@ import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
 	create_directory, exists, read_file, write_file from "@std/os/fs.ms",
-	basename, dirname, is_absolute, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	working_directory from "@std/os/process.ms",
 )
 
@@ -35,7 +35,7 @@ type InitFile {
 fn project_name(absolute &String) String {
 	var name = ""
 
-	for c in basename(absolute).lower().chars() {
+	for c in lexical_path(absolute).basename().lower().chars() {
 		if c == " " or c == "." {
 			name += "-"
 		} else if (
@@ -130,14 +130,20 @@ fn pins_sources(line &String) Bool {
 
 fn write_project(absolute &String, files &List[InitFile]) Void! {
 	for file in files {
-		path := normalize(join([absolute.clone(), file.name.clone()]))
-		create_directory(dirname(path), recursive: true)?
+		path := lexical_path(
+			lexical_path(absolute.clone()).join([file.name.clone()]).text
+		).normalize().text
+		create_directory(lexical_path(path).dirname().text, recursive: true)?
 		write_file(path, file.content).wait()?
 	}
 
-	append_rule(join([absolute.clone(), ".gitignore"]), IGNORE.clone(), ignores_cache)?
 	append_rule(
-		join([absolute.clone(), ".gitattributes"]), ATTRIBUTES.clone(), pins_sources
+		lexical_path(absolute.clone()).join([".gitignore"]).text, IGNORE.clone(),
+		ignores_cache
+	)?
+	append_rule(
+		lexical_path(absolute.clone()).join([".gitattributes"]).text,
+		ATTRIBUTES.clone(), pins_sources
 	)?
 }
 
@@ -155,10 +161,20 @@ fn shell_path(path &String) String {
 }
 
 fn next_step(options &InitOptions, directory &String) String {
-	manifest_path := shell_path(normalize(join([directory.clone(), "ms.toml"])))
+	manifest_path := shell_path(
+		lexical_path(
+			lexical_path(directory.clone()).join(["ms.toml"]).text
+		).normalize().text
+	)
 
 	if options.workspace {
-		app := shell_path(normalize(join([directory.clone(), "app/ms.toml"])))
+		app := shell_path(
+			lexical_path(
+				lexical_path(directory.clone()).join(
+					["app/ms.toml"]
+				).text
+			).normalize().text
+		)
 		return f"ms run {app}; ms test runs every member from {directory}"
 	}
 
@@ -198,18 +214,26 @@ fn run_init(options &InitOptions) Int! {
 		)
 	}
 
-	absolute := if is_absolute(directory) {
-		normalize(directory)
+	absolute := if lexical_path(directory).is_absolute() {
+		lexical_path(directory).normalize().text
 	} else {
-		normalize(join([working_directory()?, directory.clone()]))
+		lexical_path(lexical_path(working_directory()?).join([directory.clone()]).text).normalize().text
 	}
 	files := plan(options, absolute)
 
 	for file in files {
-		if exists(normalize(join([absolute.clone(), file.name.clone()]))).get_or(
-			false
-		) {
-			shown := normalize(join([directory.clone(), file.name.clone()]))
+		if exists(
+			lexical_path(
+				lexical_path(absolute.clone()).join(
+					[file.name.clone()]
+				).text
+			).normalize().text
+		).get_or(false) {
+			shown := lexical_path(
+				lexical_path(directory.clone()).join(
+					[file.name.clone()]
+				).text
+			).normalize().text
 			return fail(
 				f"ms init: {shown} already exists; run it in an empty directory or remove the file first",
 				1,

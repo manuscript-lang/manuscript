@@ -6,10 +6,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
+	PathLike from "@std/core.ms",
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
 	env_vars from "@std/os/env.ms",
 	access, stat from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
@@ -526,8 +527,8 @@ export fn working_directory() String! {
 // everywhere. A missing path returns ENOENT, a path containing NUL returns EINVAL, and
 // a denied path returns EACCES.
 // ms: effect std.env.write
-export fn change_directory(path &String) Void! {
-	return msstd_process_change_directory(path)
+export fn change_directory(path &PathLike) Void! {
+	return msstd_process_change_directory(path.path_text())
 }
 
 /*
@@ -563,7 +564,7 @@ export fn which(name &String) String? {
 		candidate := if directory == "" {
 			name.clone()
 		} else {
-			join([directory, name.clone()])
+			lexical_path(directory).join([name.clone()]).text.clone()
 		}
 		found := runnable_candidate(candidate, extensions, windows)
 		if found != null { return found }

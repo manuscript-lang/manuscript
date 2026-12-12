@@ -1,15 +1,15 @@
 /*
 Lexical path text: no function here touches the filesystem.
 
-The module functions (`join`, `basename`, `normalize`, ...) follow the running host: backslash and drive roots on Windows, slash elsewhere. `posix()` and `windows()` return a `Path` with the same operations as methods for one fixed dialect, so a program can handle either spelling on any host.
+`path(text)` reads text under the running host's rules: backslash and drive roots on Windows, slash elsewhere. `posix(text)` and `windows(text)` fix one dialect, so a program can handle either spelling on any host. A `Path` carries its text and rules; methods return paths, so calls chain.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import basename, join from "@std/os/path.ms"
+import path from "@std/os/path.ms"
 
-config := join(["/etc", "app", "main.toml"])
-name := basename(config)
-print(name)
+config := path("/etc").join(["app", "main.toml"])
+print(config.basename())
+print(config.dirname().text)
 ```
 */
 import (
@@ -35,87 +35,96 @@ import (
 	trim_slash_end from "@std/internal/path/lex.ms",
 )
 
-// The path rules of one platform, POSIX or Windows. Get one from `posix()` or
-// `windows()` and call its methods; they are lexical and never touch the filesystem. The
-// functions of this module (`join`, `basename`, ...) are the same operations under the
-// running host's rules.
+// A lexical path: its text and the rules that read it, POSIX or Windows. Build one with
+// `path`, `posix` or `windows`; every method is lexical and never touches the filesystem.
+// Methods that name a path return a `Path`, so calls chain; read `.text` to hand it to
+// the filesystem.
 export type Path {
-	// Whether these rules are the Windows ones (`true`) or the POSIX ones (`false`).
+	// The path as written.
+	text String
+	// Whether the Windows rules read this path (`true`) or the POSIX rules (`false`).
 	windows Bool
 }
 
-// Returns the last component after ignoring trailing separators under this view's
-// path rules.
-fn Path.basename(path &String) String {
-	return basename_in(self.windows, path)
+// Returns the path text, so a `Path` is accepted where a `PathLike` is, such as
+// `read_file(config)`.
+fn hold Path.path_text() &String {
+	return self.text
 }
 
-// Returns the root prefix under this dialect's rules: `/` for POSIX, and a drive, UNC
-// or slash root for Windows; empty text for a relative path.
-fn Path.root(path &String) String {
-	return split_path(self.windows, path).root()
+// Returns the last component after ignoring trailing separators.
+fn Path.basename() String {
+	return basename_in(self.windows, self.text)
 }
 
-// Returns the final component without its extension under this dialect's rules.
-fn Path.stem(path &String) String {
-	return split_path(self.windows, path).stem()
+// Returns the root prefix: `/` for POSIX, and a drive, UNC or slash root for Windows;
+// empty text for a relative path.
+fn Path.root() String {
+	return split_path(self.windows, self.text).root()
 }
 
-// Replaces the final extension, or adds one when absent, under this dialect's
-// rules.
-fn Path.with_extension(path, extension &String) String {
-	split := split_path(self.windows, path)
-	if split.stem().is_empty() { return path.clone() }
+// Returns the final component without its extension.
+fn Path.stem() String {
+	return split_path(self.windows, self.text).stem()
+}
+
+// Replaces the final extension, or adds one when absent.
+fn Path.with_extension(extension &String) Path {
+	split := split_path(self.windows, self.text)
+	if split.stem().is_empty() { return Path(self.text.clone(), self.windows) }
 
 	dot := if extension.is_empty() or extension.starts_with(".") { "" } else { "." }
-	return f"{split.directory_with_separator(self.windows)}{split.stem()}{dot}{extension}"
+	text := f"{split.directory_with_separator(self.windows)}{split.stem()}{dot}{extension}"
+	return Path(text, self.windows)
 }
 
 // Returns the basename with `suffix` removed when it matches exactly. It is not an
 // extension stripper: a suffix equal to the whole basename is not removed.
-fn Path.basename_without(path, suffix &String) String {
-	return basename_without_in(self.windows, path, suffix)
+fn Path.basename_without(suffix &String) String {
+	return basename_without_in(self.windows, self.text, suffix)
 }
 
-// Returns the directory component using the selected POSIX or Windows convention.
-fn Path.dirname(path &String) String {
-	return dirname_in(self.windows, path)
+// Returns the directory component.
+fn Path.dirname() Path {
+	return Path(dirname_in(self.windows, self.text), self.windows)
 }
 
 // Returns the final dot extension, or empty text for extensionless names and simple
 // dotfiles.
-fn Path.extension(path &String) String {
-	return extension_in(self.windows, path)
+fn Path.extension() String {
+	return extension_in(self.windows, self.text)
 }
 
 // Tests absolute-root syntax; a Windows drive-relative spelling is not absolute.
-fn Path.is_absolute(path &String) Bool {
-	return is_absolute_in(self.windows, path)
+fn Path.is_absolute() Bool {
+	return is_absolute_in(self.windows, self.text)
 }
 
-// Joins nonempty parts and normalizes separators/dot segments without filesystem
-// access.
-fn Path.join(parts &List[String]) String {
-	return join_in(self.windows, parts)
+// Appends `parts` and normalizes separators and dot segments; empty parts are skipped.
+fn Path.join(parts &List[String]) Path {
+	var all = [self.text.clone()]
+	all.extend(parts.clone())
+	return Path(join_in(self.windows, all), self.windows)
 }
 
-// Cleans repeated separators and dot segments lexically; it does not resolve
-// symlinks.
-fn Path.normalize(path &String) String {
-	return normalize_in(self.windows, path)
+// Cleans repeated separators and dot segments lexically; it does not resolve symlinks.
+fn Path.normalize() Path {
+	return Path(normalize_in(self.windows, self.text), self.windows)
 }
 
-// Computes the lexical relative path from `base` to `target`, both absolute. Paths
-// with different roots, such as Windows drives, return `target` normalized. A
-// relative argument or a NUL byte returns EINVAL.
-fn Path.relative(base, target &String) String! {
-	return relative_in(self.windows, base, target)
+// Computes the lexical relative path from this path to `target`, both absolute. Paths
+// with different roots, such as Windows drives, return `target` normalized. A relative
+// path or a NUL byte returns EINVAL.
+fn Path.relative(target &Path) Path! {
+	text := relative_in(self.windows, self.text, target.text)?
+	return ok(Path(text, self.windows))
 }
 
-// Resolves `parts` against the absolute `base`, without consulting the process
-// working directory. A relative `base` or a NUL byte returns EINVAL.
-fn Path.resolve(base &String, parts &List[String]) String! {
-	return resolve_in(self.windows, base, parts)
+// Resolves `parts` against this absolute path, without consulting the process working
+// directory. A relative path or a NUL byte returns EINVAL.
+fn Path.resolve(parts &List[String]) Path! {
+	text := resolve_in(self.windows, self.text, parts)?
+	return ok(Path(text, self.windows))
 }
 
 // Returns slash for POSIX or backslash for Windows path components.
@@ -130,18 +139,18 @@ fn Path.delimiter() String {
 
 // Returns a Windows namespaced absolute path when applicable; POSIX paths are
 // unchanged.
-fn Path.to_namespaced_path(path &String) String {
-	return namespaced_in(self.windows, path)
+fn Path.to_namespaced_path() Path {
+	return Path(namespaced_in(self.windows, self.text), self.windows)
 }
 
-// Tests one lexical path against the supported glob syntax; malformed patterns
-// return EINVAL.
-fn Path.matches_glob(path, pattern &String) Bool! {
-	return glob_in(self.windows, path, pattern)
+// Tests this lexical path against the supported glob syntax; malformed patterns return
+// EINVAL.
+fn Path.matches_glob(pattern &String) Bool! {
+	return glob_in(self.windows, self.text, pattern)
 }
 
-// Compiles a glob pattern once for matching many paths under this dialect's rules;
-// malformed patterns return EINVAL.
+// Compiles a glob pattern once for matching many paths under these rules; malformed
+// patterns return EINVAL.
 fn Path.compile_glob(pattern &String) Glob! {
 	return ok(Glob(compiled: compile_glob_raw(self.windows, pattern)?))
 }
@@ -249,125 +258,20 @@ fn glob_in(windows Bool, path, pattern &String) Bool! {
 	return match_glob_raw(compiled, path)
 }
 
-// The rules of the running host: POSIX, or Windows on Windows. The functions below use
-// them; `posix()` and `windows()` choose a dialect explicitly.
-fn host_rules() Path {
-	return Path(windows: path_host_windows())
+// Returns `text` as a path under the running host's rules: backslash and drive roots on
+// Windows, slash elsewhere.
+export fn path(text &String) Path {
+	return Path(text.clone(), path_host_windows())
 }
 
-// Returns the last component after ignoring trailing separators. Same as
-// `Path.basename` under the running host's rules.
-export fn basename(path &String) String {
-	return host_rules().basename(path)
+// Returns `text` as a path under POSIX rules, on any host.
+export fn posix(text &String) Path {
+	return Path(text.clone(), false)
 }
 
-// Returns the final component without its extension. Same as `Path.stem` under the
-// running host's rules.
-export fn stem(path &String) String {
-	return host_rules().stem(path)
-}
-
-// Returns the root prefix: `/` on POSIX, a drive, UNC or slash root on Windows; empty
-// text for a relative path. Same as `Path.root` under the running host's rules.
-export fn root(path &String) String {
-	return host_rules().root(path)
-}
-
-// Replaces the final extension, or adds one when absent. Same as `Path.with_extension`
-// under the running host's rules.
-export fn with_extension(path, extension &String) String {
-	return host_rules().with_extension(path, extension)
-}
-
-// Returns the basename with `suffix` removed when it matches exactly; a suffix equal to
-// the whole basename is not removed. Same as `Path.basename_without` under the running
-// host's rules.
-export fn basename_without(path, suffix &String) String {
-	return host_rules().basename_without(path, suffix)
-}
-
-// Returns the directory component. Same as `Path.dirname` under the running host's
-// rules.
-export fn dirname(path &String) String {
-	return host_rules().dirname(path)
-}
-
-// Returns the final dot extension, or empty text for extensionless names and simple
-// dotfiles. Same as `Path.extension` under the running host's rules.
-export fn extension(path &String) String {
-	return host_rules().extension(path)
-}
-
-// Tests absolute-root syntax; a Windows drive-relative spelling is not absolute. Same
-// as `Path.is_absolute` under the running host's rules.
-export fn is_absolute(path &String) Bool {
-	return host_rules().is_absolute(path)
-}
-
-// Joins nonempty parts and normalizes separators and dot segments without filesystem
-// access. Same as `Path.join` under the running host's rules.
-export fn join(parts &List[String]) String {
-	return host_rules().join(parts)
-}
-
-// Cleans repeated separators and dot segments lexically; it does not resolve symlinks.
-// Same as `Path.normalize` under the running host's rules.
-export fn normalize(path &String) String {
-	return host_rules().normalize(path)
-}
-
-// Computes the lexical relative path from `base` to `target`, both absolute. Paths with
-// different roots return `target` normalized. A relative argument or a NUL byte returns
-// EINVAL. Same as `Path.relative` under the running host's rules.
-export fn relative(base, target &String) String! {
-	return host_rules().relative(base, target)
-}
-
-// Resolves `parts` against the absolute `base`, without consulting the process working
-// directory. A relative `base` or a NUL byte returns EINVAL. Same as `Path.resolve`
-// under the running host's rules.
-export fn resolve(base &String, parts &List[String]) String! {
-	return host_rules().resolve(base, parts)
-}
-
-// Returns slash on POSIX or backslash on Windows. Same as `Path.separator` under the
-// running host's rules.
-export fn separator() String {
-	return host_rules().separator()
-}
-
-// Returns colon on POSIX or semicolon on Windows, for path-list entries. Same as
-// `Path.delimiter` under the running host's rules.
-export fn delimiter() String {
-	return host_rules().delimiter()
-}
-
-// Returns a Windows namespaced absolute path on Windows; POSIX paths are unchanged.
-// Same as `Path.to_namespaced_path` under the running host's rules.
-export fn to_namespaced_path(path &String) String {
-	return host_rules().to_namespaced_path(path)
-}
-
-// Tests one lexical path against the supported glob syntax; malformed patterns return
-// EINVAL. Same as `Path.matches_glob` under the running host's rules.
-export fn matches_glob(path, pattern &String) Bool! {
-	return host_rules().matches_glob(path, pattern)
-}
-
-// Compiles a glob pattern once for matching many paths; malformed patterns return
-// EINVAL. Same as `Path.compile_glob` under the running host's rules.
-export fn compile_glob(pattern &String) Glob! {
-	return host_rules().compile_glob(pattern)
-}
-
-// Returns path operations using POSIX separators and parsing rules.
-export fn posix() Path {
-	return Path(windows: false)
-}
-
-// Returns path operations using Windows separators and parsing rules.
-export fn windows() Path {
-	return Path(windows: true)
+// Returns `text` as a path under Windows rules, on any host.
+export fn windows(text &String) Path {
+	return Path(text.clone(), true)
 }
 
 // A compiled glob pattern that can be reused across paths. It matches `*`, `?`, `[...]`

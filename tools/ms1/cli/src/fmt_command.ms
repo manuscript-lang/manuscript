@@ -10,7 +10,7 @@ import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr from "@std/io/io.ms",
 	canonicalize, exists, read_file, stat, write_file from "@std/os/fs.ms",
-	join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	working_directory from "@std/os/process.ms",
 
 	check_project_hir from "@hir/check_project.ms",
@@ -49,7 +49,11 @@ fn not_found(target &String) Error {
 // `[workspace]` and no `[project]` name), else the target's own manifest; null when the
 // target is not a manifest or a project directory.
 export fn manifests_of(target &String, directory Bool) List[Manifest]! {
-	manifest := if directory { join([target.clone(), "ms.toml"]) } else { target.clone() }
+	manifest := if directory {
+		lexical_path(target.clone()).join(["ms.toml"]).text
+	} else {
+		target.clone()
+	}
 	var found = List[Manifest]()
 	if not manifest.ends_with("ms.toml") or not exists(manifest).get_or(false) {
 		return ok(found)
@@ -86,10 +90,18 @@ fn target_files(target &String) List[String]! {
 	}
 
 	for manifest in manifests {
-		source := normalize(join([manifest.root_dir.clone(), manifest.source.clone()]))
+		source := lexical_path(
+			lexical_path(manifest.root_dir.clone()).join(
+				[manifest.source.clone()]
+			).text
+		).normalize().text
 		found.extend(discover_files(manifest.root_dir, source, true)?)
 
-		entry := normalize(join([manifest.root_dir.clone(), manifest.entry.clone()]))
+		entry := lexical_path(
+			lexical_path(manifest.root_dir.clone()).join(
+				[manifest.entry.clone()]
+			).text
+		).normalize().text
 		if exists(entry).get_or(false) {
 			found.append(canonicalize(entry).get_or(entry))
 		}

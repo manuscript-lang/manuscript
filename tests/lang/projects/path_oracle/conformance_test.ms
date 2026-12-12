@@ -29,11 +29,18 @@ fn list_of(token &String) List[String] {
 	return inner.split(",").map(item => text(item))
 }
 
-// The recorded `parse` row holds root, directory, base, extension and name; the
-// directory and base are not exposed, so only the root, extension and stem are
-// compared.
-fn parts_text(rules &Path, path &String) String {
-	return f"{hex(rules.root(path))} - - {hex(rules.extension(path))} {hex(rules.stem(path))}"
+// `value` as a path under the rules of case `f`: Windows when its second column is `1`.
+fn make(f &List[String], value &String) Path {
+	return if f[1] == "1" { windows(value) } else { posix(value) }
+}
+
+// The recorded `parse` row holds root, directory, base, extension and name. Path
+// exposes the root, extension and stem, which are compared directly; the base is the
+// basename (checked by the `basename` rows) and the directory spelling is checked
+// through
+// `with_extension` by the `format` rows that rebuild a parsed path.
+fn parts_text(path &Path) String {
+	return f"{hex(path.root())} - - {hex(path.extension())} {hex(path.stem())}"
 }
 
 fn parts_expected(token &String) String {
@@ -41,36 +48,36 @@ fn parts_expected(token &String) String {
 	return f"{f[0]} - - {f[3]} {f[4]}"
 }
 
-fn result(outcome &String!) String {
-	if value := outcome { return f"ok {hex(value)}" }
+fn result(outcome &Path!) String {
+	if value := outcome { return f"ok {hex(value.text)}" }
 	return "err InvalidInput"
 }
 
-fn answer(rules &Path, f &List[String]) String {
+fn answer(f &List[String]) String {
 	op := f[0]
-	if op == "basename" { return hex(rules.basename(text(f[2]))) }
-	if op == "basename_without" {
-		return hex(rules.basename_without(text(f[2]), text(f[3])))
-	}
-	if op == "dirname" { return hex(rules.dirname(text(f[2]))) }
-	if op == "extension" { return hex(rules.extension(text(f[2]))) }
-	if op == "is_absolute" {
-		return if rules.is_absolute(text(f[2])) { "1" } else { "0" }
-	}
-	if op == "normalize" { return hex(rules.normalize(text(f[2]))) }
-	if op == "namespaced" { return hex(rules.to_namespaced_path(text(f[2]))) }
-	if op == "parse" { return parts_text(rules, text(f[2])) }
-	if op == "join" { return hex(rules.join(list_of(f[2]))) }
+	if op == "join" { return hex(make(f, "").join(list_of(f[2])).text) }
+
+	path := make(f, text(f[2]))
+	if op == "basename" { return hex(path.basename()) }
+	if op == "basename_without" { return hex(path.basename_without(text(f[3]))) }
+	if op == "dirname" { return hex(path.dirname().text) }
+	if op == "extension" { return hex(path.extension()) }
+	if op == "is_absolute" { return if path.is_absolute() { "1" } else { "0" } }
+	if op == "normalize" { return hex(path.normalize().text) }
+	if op == "namespaced" { return hex(path.to_namespaced_path().text) }
+	if op == "parse" { return parts_text(path) }
 
 	if op == "resolve" {
 		parts := if f[3] == "[]" { List[String]() } else { list_of(f[3]) }
-		return result(rules.resolve(text(f[2]), parts))
+		return result(path.resolve(parts))
 	}
 
-	if op == "relative" { return result(rules.relative(text(f[2]), text(f[3]))) }
+	if op == "relative" {
+		return result(path.relative(make(f, text(f[3]))))
+	}
 
 	if op == "glob" {
-		if matched := rules.matches_glob(text(f[2]), text(f[3])) {
+		if matched := path.matches_glob(text(f[3])) {
 			return f"ok {if matched { 1 } else { 0 }}"
 		}
 		return "err InvalidInput"
@@ -79,9 +86,29 @@ fn answer(rules &Path, f &List[String]) String {
 	return f"unknown case {op}"
 }
 
+// A `format` row rebuilds a parsed path from its fields, so for a path that has a name
+// it equals the path with its own extension set again. This maps a `parse` row's rules
+// and fields to the path they were parsed from, so a `format` row can find its path.
+fn parsed_paths(data &String) Map[String, String] {
+	var found = Map[String, String]()
+
+	for line in data.split("\n") {
+		f := line.split("\t")
+		if f[0] == "parse" { found.add(f"{f[1]} {f[f.length() - 1]}", text(f[2])) }
+	}
+
+	return found
+}
+
+fn rebuilt(f &List[String], source &String) String {
+	extension := text(f[2].split(" ")[3])
+	return hex(make(f, source).with_extension(extension).text)
+}
+
 test "path operations match the recorded corpus" {
 	raw := files().read("path.tsv", null).get_or("".to_bytes())
 	data := raw.decode_utf8() or ""
+	parsed := parsed_paths(data)
 	var checked = 0
 	var failures = List[String]()
 
@@ -89,12 +116,22 @@ test "path operations match the recorded corpus" {
 		if line.is_empty() or line.starts_with("#") { continue }
 
 		f := line.split("\t")
-		if f[0] == "format" { continue }
-
 		last := f[f.length() - 1]
+
+		if f[0] == "format" {
+			source := parsed.get(f"{f[1]} {f[2]}")
+			if source == null or f[2].split(" ")[4] == "x" { continue }
+
+			got := rebuilt(f, source)
+			checked += 1
+			if got != last and failures.length() < 10 {
+				failures.append(f"{line} -> {got}")
+			}
+			continue
+		}
+
 		want := if f[0] == "parse" { parts_expected(last) } else { last.clone() }
-		rules := if f[1] == "1" { windows() } else { posix() }
-		got := answer(rules, f)
+		got := answer(f)
 		checked += 1
 		if got != want and failures.length() < 10 {
 			failures.append(f"{line} -> {got}")

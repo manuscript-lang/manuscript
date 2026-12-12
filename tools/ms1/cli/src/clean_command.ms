@@ -9,7 +9,7 @@ import (
 	stderr from "@std/io/io.ms",
 	env_vars from "@std/os/env.ms",
 	canonicalize, exists, remove, stat, temporary_root from "@std/os/fs.ms",
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	working_directory from "@std/os/process.ms",
 	Os, os from "@std/os/system.ms",
 
@@ -22,7 +22,7 @@ type CleanOptions {
 }
 
 fn fallback_user_cache() String {
-	return join([temporary_root().get_or("."), "manuscript-cache"])
+	return lexical_path(temporary_root().get_or(".")).join(["manuscript-cache"]).text
 }
 
 // Standalone user cache directory (`MANUSCRIPT_CACHE_DIR`, else host cache dir).
@@ -36,7 +36,7 @@ export fn user_cache_dir() String {
 	if fam == Os.Windows {
 		local_app := env.get("LOCALAPPDATA") or ""
 		if not local_app.is_empty() {
-			return join([local_app.clone(), "manuscript", "cache"])
+			return lexical_path(local_app.clone()).join(["manuscript", "cache"]).text
 		}
 
 		return fallback_user_cache()
@@ -45,7 +45,9 @@ export fn user_cache_dir() String {
 	if fam == Os.Macos {
 		home := env.get("HOME") or ""
 		if not home.is_empty() {
-			return join([home.clone(), "Library", "Caches", "manuscript", "cache"])
+			return lexical_path(home.clone()).join(
+				["Library", "Caches", "manuscript", "cache"]
+			).text
 		}
 
 		return fallback_user_cache()
@@ -53,26 +55,28 @@ export fn user_cache_dir() String {
 
 	xdg := env.get("XDG_CACHE_HOME") or ""
 	if not xdg.is_empty() {
-		return join([xdg.clone(), "manuscript", "cache"])
+		return lexical_path(xdg.clone()).join(["manuscript", "cache"]).text
 	}
 
 	home := env.get("HOME") or ""
 	if not home.is_empty() {
-		return join([home.clone(), ".cache", "manuscript", "cache"])
+		return lexical_path(home.clone()).join([".cache", "manuscript", "cache"]).text
 	}
 
 	return fallback_user_cache()
 }
 
 fn find_workspace_root(manifest_path &String) String {
-	canon := canonicalize(manifest_path).get_or(normalize(manifest_path))
-	proj_dir := dirname(canon)
-	var cur = dirname(proj_dir)
+	canon := canonicalize(manifest_path).get_or(
+		lexical_path(manifest_path).normalize().text
+	)
+	proj_dir := lexical_path(canon).dirname().text
+	var cur = lexical_path(proj_dir).dirname().text
 
 	for _step in 0..32 {
 		if cur.is_empty() or cur == proj_dir { break }
 
-		candidate := join([cur.clone(), "ms.toml"])
+		candidate := lexical_path(cur.clone()).join(["ms.toml"]).text
 
 		if exists(candidate).get_or(false) {
 			loaded := load_manifest(candidate)
@@ -84,7 +88,9 @@ fn find_workspace_root(manifest_path &String) String {
 					and m.workspace_members.any(
 						member => (
 							canonicalize(member).get_or(
-								normalize(member)
+								lexical_path(
+									member
+								).normalize().text
 							) == canon
 						)
 					)
@@ -94,7 +100,7 @@ fn find_workspace_root(manifest_path &String) String {
 			}
 		}
 
-		parent := dirname(cur)
+		parent := lexical_path(cur).dirname().text
 		if parent == cur or parent.is_empty() { break }
 
 		cur = parent
@@ -108,7 +114,7 @@ fn find_workspace_root(manifest_path &String) String {
 export fn resolve_cache_root(target_path &String) String {
 	env := env_vars().get_or(Map[String, String]())
 	override := env.get("MANUSCRIPT_CACHE_DIR") or ""
-	if not override.is_empty() { return normalize(override) }
+	if not override.is_empty() { return lexical_path(override).normalize().text }
 
 	cwd := working_directory().get_or(".")
 	var start = if target_path.is_empty() {
@@ -119,7 +125,7 @@ export fn resolve_cache_root(target_path &String) String {
 	info := stat(start)
 
 	if info.is_error() or not info.get().is_directory() {
-		parent := dirname(start)
+		parent := lexical_path(start).dirname().text
 		start = if parent.is_empty() { cwd.clone() } else { parent }
 	}
 
@@ -127,7 +133,7 @@ export fn resolve_cache_root(target_path &String) String {
 	if manifest == null { return user_cache_dir() }
 
 	root := find_workspace_root(manifest)
-	return join([root, ".ms-cache"])
+	return lexical_path(root).join([".ms-cache"]).text
 }
 
 fn run_clean(options &CleanOptions) Int {

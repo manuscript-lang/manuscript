@@ -4,7 +4,7 @@
 // The files of a project and `workspace/symbol`.
 import (
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	Location, SymbolInformation, encode from "./protocol.ms",
 	receiver_of from "./std_index.ms",
@@ -62,7 +62,7 @@ export fn project_root(dir &String) String {
 	manifest := find_enclosing_manifest(dir)
 	if manifest == null { return dir.clone() }
 
-	return dirname(manifest)
+	return lexical_path(manifest).dirname().text
 }
 
 // Whether any part of the relative path is hidden or a dependency folder.
@@ -85,7 +85,7 @@ fn files_below(root &String) List[String] {
 	for entry in found.get() {
 		if entry.entry.directory or skipped(entry.path) { continue }
 
-		out.append(join([root.clone(), entry.path.clone()]))
+		out.append(lexical_path(root.clone()).join([entry.path.clone()]).text)
 	}
 
 	out.sort()
@@ -97,7 +97,7 @@ fn files_below(root &String) List[String] {
 export fn workspace_files(docs &List[Open], roots &List[String]) List[String] {
 	var unique = Set[String]()
 	var out = List[String]()
-	var projects = docs.map(d => project_root(dirname(d.path)))
+	var projects = docs.map(d => project_root(lexical_path(d.path).dirname().text))
 	projects.extend(roots.map(r => project_root(r)))
 
 	for project in projects {

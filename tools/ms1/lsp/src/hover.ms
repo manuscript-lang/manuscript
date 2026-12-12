@@ -6,7 +6,7 @@
 // local as the type the checker gave its initializer.
 import (
 	read_file from "@std/os/fs.ms",
-	dirname from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	constant_declaration, declaration_text, replace_word from "./declaration_text.ms",
 	bundled_effects, effects_block, with_effects from "./effects.ms",
@@ -315,8 +315,8 @@ fn import_text(
 	if done == null { return text }
 
 	block := effects_block(
-		done.graph, done.hir, dirname(path), target.path, target.source, target.ast,
-		target.at
+		done.graph, done.hir, lexical_path(path).dirname().text, target.path,
+		target.source, target.ast, target.at
 	)
 	return with_effects(text, block)
 }
@@ -663,7 +663,11 @@ fn own_text(
 	if done == null { return text }
 
 	return with_effects(
-		text, effects_block(done.graph, done.hir, dirname(path), path, source, ast, at)
+		text,
+		effects_block(
+			done.graph, done.hir, lexical_path(path).dirname().text, path, source, ast,
+			at
+		),
 	)
 }
 

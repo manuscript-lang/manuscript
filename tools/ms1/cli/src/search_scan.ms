@@ -8,7 +8,7 @@
 // that cannot be loaded yields nothing.
 import (
 	list from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	load_checked from "./check_file.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
@@ -29,7 +29,7 @@ fn source_files(dir &String, var out &List[String]) Void {
 	for entry in listed.get().sorted((a, b) => a.name.compare(b.name)) {
 		if entry.name.starts_with(".") { continue }
 
-		path := join([dir.clone(), entry.name.clone()])
+		path := lexical_path(dir.clone()).join([entry.name.clone()]).text
 
 		if entry.directory {
 			if is_searched(entry.name) { source_files(path, out) }
@@ -86,7 +86,7 @@ export fn scan_project(cwd, query &String) List[ProjectMatch] {
 	var covered = Set[String]()
 
 	if manifest != null {
-		root = dirname(manifest.clone())
+		root = lexical_path(manifest.clone()).dirname().text
 
 		found := search_input(manifest.clone(), cwd, query, true)
 		all.extend(found.matches.clone())

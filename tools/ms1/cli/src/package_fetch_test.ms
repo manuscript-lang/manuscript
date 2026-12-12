@@ -7,7 +7,7 @@
 import (
 	set_env, unset_env from "@std/os/env.ms",
 	create_directory, remove, temporary_directory, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	git_remote from "./package_fetch.ms",
@@ -23,14 +23,15 @@ fn commit(repository &String, args &List[String]) Void! {
 
 // A repository with one library at the tag v1.0.0.
 fn make_repository(root &String) String! {
-	repository := join([root.clone(), "pg"])
-	create_directory(join([repository.clone(), "src"]), true)?
+	repository := lexical_path(root.clone()).join(["pg"]).text
+	create_directory(lexical_path(repository.clone()).join(["src"]).text, true)?
 	write_file(
-		join([repository.clone(), "ms.toml"]),
+		lexical_path(repository.clone()).join(["ms.toml"]).text,
 		"[project]\nname = \"pg\"\nsource = \"src\"\nversion = \"1.0.0\"\n"
 	).wait()?
 	write_file(
-		join([repository.clone(), "src", "lib.ms"]), "export fn one() Int => 1\n"
+		lexical_path(repository.clone()).join(["src", "lib.ms"]).text,
+		"export fn one() Int => 1\n"
 	).wait()?
 	commit(repository, ["init", "--quiet"])?
 	commit(repository, ["add", "-A"])?
@@ -41,7 +42,7 @@ fn make_repository(root &String) String! {
 
 test "a tag is listed, fetched, hashed and stored in the cache" {
 	root := temporary_directory("ms-fetch-")?
-	set_env("MS_PACKAGE_CACHE", join([root.clone(), "cache"]))?
+	set_env("MS_PACKAGE_CACHE", lexical_path(root.clone()).join(["cache"]).text)?
 
 	url := f"file://{make_repository(root.clone())?}"
 	remote := git_remote()

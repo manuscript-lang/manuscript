@@ -4,6 +4,7 @@
 // ms: allow_effect std.fs.read
 
 import (
+	PathLike from "@std/core.ms",
 	parse_dotenv from "@std/data/config.ms",
 	set_env from "@std/os/env.ms",
 
@@ -23,8 +24,8 @@ import (
 // `@std/data/config.ms`.
 // ms: effect std.env.write
 // ms: effect std.fs.read
-export fn load_dotenv(path &String, max_bytes UInt? = null) Void! {
-	data := fs_read_whole(path, max_bytes)?
+export fn load_dotenv(path &PathLike, max_bytes UInt? = null) Void! {
+	data := fs_read_whole(path.path_text(), max_bytes)?
 	text := data.decode_utf8()
 	if text == null {
 		return error(Error("dotenv: invalid data", kind: "EBADMSG"))

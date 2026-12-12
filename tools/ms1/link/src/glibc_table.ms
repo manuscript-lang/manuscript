@@ -15,7 +15,7 @@ import (
 	remove,
 	rename,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	process_info, run from "@std/os/process.ms",
 )
 
@@ -360,9 +360,9 @@ export fn build_glibc_version_script(
 }
 
 fn build_one_stub(lld, stage, arch, soname &String, exports &List[GlibcExport]) Void! {
-	obj_path := join([stage.clone(), f"{soname}.o"])
-	script_path := join([stage.clone(), f"{soname}.map"])
-	lib_path := join([stage.clone(), soname.clone()])
+	obj_path := lexical_path(stage.clone()).join([f"{soname}.o"]).text
+	script_path := lexical_path(stage.clone()).join([f"{soname}.map"]).text
+	lib_path := lexical_path(stage.clone()).join([soname.clone()]).text
 	obj := build_glibc_stub_elf64(exports, soname, arch)
 	script := build_glibc_version_script(exports, soname)
 	write_file(obj_path, obj, replace: true).wait()?
@@ -390,7 +390,9 @@ fn create_stage_dir(files_dir &String) String! {
 	if info.is_ok() { pid = info.get().pid }
 
 	for attempt in 0..64 {
-		candidate := join([files_dir.clone(), f".glibc-{pid}-{attempt}"])
+		candidate := lexical_path(files_dir.clone()).join(
+			[f".glibc-{pid}-{attempt}"]
+		).text
 		if create_directory(candidate).is_ok() {
 			return ok(candidate)
 		}
@@ -402,11 +404,11 @@ fn create_stage_dir(files_dir &String) String! {
 // Ensures `<files_dir>/glibc` contains the 6 glibc 2.28 stub libraries.
 // Fast path: returns immediately when `<files_dir>/glibc/.ok` already exists.
 export fn ensure_glibc_stubs(lld, files_dir, arch &String) String! {
-	target := join([files_dir.clone(), "glibc"])
-	done := join([target.clone(), ".ok"])
+	target := lexical_path(files_dir.clone()).join(["glibc"]).text
+	done := lexical_path(target.clone()).join([".ok"]).text
 	if exists(done).get_or(false) { return ok(target) }
 
-	table_path := join([files_dir.clone(), "glibc.symbols"])
+	table_path := lexical_path(files_dir.clone()).join(["glibc.symbols"]).text
 	raw := read_file(table_path).wait()?
 	text := ok_or(
 		raw.decode_utf8(),
@@ -424,7 +426,7 @@ export fn ensure_glibc_stubs(lld, files_dir, arch &String) String! {
 		}
 	}
 
-	stage_done := join([stage.clone(), ".ok"])
+	stage_done := lexical_path(stage.clone()).join([".ok"]).text
 	marked := write_file(stage_done, "", replace: true).wait()
 
 	if marked.is_error() {

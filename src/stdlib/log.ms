@@ -5,7 +5,7 @@
 // ms: allow_effect std.fs.write
 
 import (
-	Data, Writable from "@std/core.ms",
+	Data, PathLike, Writable from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	stdout, stdout_bytes from "@std/io/io.ms",
 	FileHandle, OpenMode, OpenOptions, open, remove, rename, stat from "@std/os/fs.ms",
@@ -366,7 +366,7 @@ export fn handle_transport(file FileHandle) Transport {
 
 // Appends log records to a file at `path`.
 // ms: effect std.fs.write
-export fn file_transport(path &String) Transport! {
+export fn file_transport(path &PathLike) Transport! {
 	file := open(path, OpenMode.Append, OpenOptions(permissions: 420))?
 	return ok(handle_transport(file))
 }
@@ -440,7 +440,7 @@ An existing file is appended to, and its current size counts toward `max_bytes`.
 Example: `create(rotating_file_transport("app.log", max_bytes: 1048576, keep: 5))`.
 */
 // ms: effect std.fs.write
-export fn rotating_file_transport(path &String, max_bytes, keep UInt) Transport! {
+export fn rotating_file_transport(path &PathLike, max_bytes, keep UInt) Transport! {
 	if max_bytes == 0 {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
@@ -448,7 +448,7 @@ export fn rotating_file_transport(path &String, max_bytes, keep UInt) Transport!
 	var probe = open(path, OpenMode.Append, OpenOptions(permissions: 420))?
 	void probe.close()
 	return ok(RotatingTransport(
-		path: path.clone(), max_bytes: max_bytes, keep: keep, closed: false
+		path: path.path_text().clone(), max_bytes: max_bytes, keep: keep, closed: false
 	))
 }
 

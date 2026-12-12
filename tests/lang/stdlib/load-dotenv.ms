@@ -4,13 +4,13 @@ import (
 	load_dotenv from "@std/os/dotenv.ms",
 	env_vars, set_env, unset_env from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
 test "load_dotenv keeps existing values and takes the last duplicate" {
 	dir := temporary("ms-env-")?
-	path := join([dir.path(), "a.env"])
+	path := path(dir.path()).join(["a.env"]).text
 	write_file(path, "MS_LOAD_A=1\nMS_LOAD_B='two'\nMS_LOAD_D=1\nMS_LOAD_D='2'\n").wait()?
 	set_env("MS_LOAD_A", "kept")?
 	unset_env("MS_LOAD_B")?
@@ -25,7 +25,7 @@ test "load_dotenv keeps existing values and takes the last duplicate" {
 
 test "load_dotenv errors change nothing" {
 	dir := temporary("ms-env-")?
-	path := join([dir.path(), "b.env"])
+	path := path(dir.path()).join(["b.env"]).text
 	write_file(path, "MS_LOAD_C=1\nexport  =bad\n").wait()?
 	unset_env("MS_LOAD_C")?
 	expect_equal(load_dotenv(path).err().kind.clone() or "", "EBADMSG")?

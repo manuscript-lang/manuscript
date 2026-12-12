@@ -80,20 +80,14 @@ fn exercise(path &String) Void! {
 	events := watcher.next()?
 	expect_true(events != null)?
 	watcher.close()?
-
-	paths := posix()
 	expect_false(
 		not (
 			common_result(
-				result: paths.resolve(
-					base: "/work", parts: ["a", "../b"]
-				)
-			)? == "/work/b"
+				result: posix("/work").resolve(parts: ["a", "../b"])
+			)?.text == "/work/b"
 		)
 	)?
-
-	windows := windows()
-	expect_equal(windows.extension("C:/work/file.txt"), ".txt")?
+	expect_equal(windows("C:/work/file.txt").extension(), ".txt")?
 
 	process_info := common_result(result: process_info())?
 	expect_true(process_info.pid > 0)?

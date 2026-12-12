@@ -11,7 +11,7 @@
 //   ms run tools/ms1/scripts/gen-std-exports.ms -- --check
 import (
 	DirectoryEntry, list, read_file, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	args from "@std/os/process.ms",
 )
 
@@ -27,7 +27,7 @@ fn collect_std_files(root, rel_dir &String, var out &List[String]) Void {
 	full_dir := if rel_dir.is_empty() {
 		root.clone()
 	} else {
-		join([root.clone(), rel_dir.clone()])
+		lexical_path(root.clone()).join([rel_dir.clone()]).text
 	}
 	entries := list(full_dir).get_or(List[DirectoryEntry]())
 
@@ -160,7 +160,7 @@ fn generated() String! {
 			rel.clone()
 		}
 		spec := f"@std/{written}"
-		full := join([STDLIB.clone(), rel.clone()])
+		full := lexical_path(STDLIB.clone()).join([rel.clone()]).text
 		src := read_text(full)?
 		rows.append(scan_row(spec, src))
 	}
