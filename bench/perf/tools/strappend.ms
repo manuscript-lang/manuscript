@@ -11,8 +11,8 @@
 // the linker when PATH has the wrong one (Git's `link` shadows MSVC's on Windows
 // runners).
 import (
-	arguments from "@std/os/env.ms",
 	CopyOptions, copy, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	build_ms, build_rust, env, exe, finish, repeats, sample, usage from "./lib.ms",
 	summarize from "./strappend_table.ms",
@@ -46,7 +46,7 @@ fn run(work &String, n UInt) String! {
 
 fn main() Int {
 	var n UInt = 5
-	args := arguments()
+	args := args()
 
 	if not args.is_empty() {
 		if parsed := repeats(args[0]) {

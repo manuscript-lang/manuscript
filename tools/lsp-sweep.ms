@@ -12,9 +12,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 	JsonValue from "@std/data/json.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	json_frames, lsp_frame, tool_ms from "./lib.ms",
@@ -247,7 +246,7 @@ fn line_of(root, uri &String, at UInt, var sources &Map[String, List[String]]) S
 }
 
 fn modules(root &String) List[String] {
-	named := arguments().map(argument => argument.clone())
+	named := args().map(argument => argument.clone())
 	if not named.is_empty() { return named }
 
 	// The `*_test.ms` self-tests are not bundled, so no `manuscript-stdlib:` URI names

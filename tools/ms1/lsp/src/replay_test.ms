@@ -2,8 +2,8 @@
 // ms: allow_effect std.fs.read
 
 import (
-	working_directory from "@std/os/env.ms",
 	canonicalize from "@std/os/fs.ms",
+	working_directory from "@std/os/process.ms",
 	expect_true from "@std/test/test.ms",
 
 	replay, replays_places from "./replay.ms",

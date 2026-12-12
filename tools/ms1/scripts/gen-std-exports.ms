@@ -10,9 +10,9 @@
 //   ms run tools/ms1/scripts/gen-std-exports.ms
 //   ms run tools/ms1/scripts/gen-std-exports.ms -- --check
 import (
-	arguments from "@std/os/env.ms",
 	DirectoryEntry, list, read_file, write_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
+	args from "@std/os/process.ms",
 )
 
 STDLIB := "src/stdlib"
@@ -183,7 +183,7 @@ fn generated() String! {
 fn run() Void! {
 	text := generated()?
 
-	if arguments().contains("--check") {
+	if args().contains("--check") {
 		if read_text(OUT).get_or("") != text {
 			return error(Error(
 				f"{OUT} is stale; run ms run tools/ms1/scripts/gen-std-exports.ms"

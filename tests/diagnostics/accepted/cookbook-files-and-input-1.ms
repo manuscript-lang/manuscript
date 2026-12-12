@@ -2,12 +2,12 @@
 // conform: phase=check,parse
 // conform: origin=documentation/learn/common-tasks.md:94
 import (
-	arguments from "@std/os/env.ms",
 	write_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-	path := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
+	path := ok_or(args().first(), Error("invalid input", kind: "EINVAL"))?
 	return write_file(path, "saved notes\n", replace: false).wait()
 }
 

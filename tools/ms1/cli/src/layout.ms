@@ -12,7 +12,7 @@
 // The environment variables MS_LLVM, MS_CRANELIFT, MS_LLD and MS_RUNTIME_DIR override
 // each file.
 import (
-	environment, set_environment from "@std/os/env.ms",
+	env_vars, set_env from "@std/os/env.ms",
 	canonicalize, exists from "@std/os/fs.ms",
 	dirname, join from "@std/os/path.ms",
 	process_info from "@std/os/process.ms",
@@ -58,7 +58,7 @@ fn installed_under(prefix &String) String? {
 
 // The `lib/ms` of the install prefix of the first `ms` on PATH.
 fn on_path() String? {
-	vars := environment().get_or(Map[String, String]())
+	vars := env_vars().get_or(Map[String, String]())
 	path := vars.get("PATH")
 	if path == null { return null }
 
@@ -89,7 +89,7 @@ fn install_root() String? {
 		if found != null { return found }
 	}
 
-	home := environment().get_or(Map[String, String]()).get("MS_HOME")
+	home := env_vars().get_or(Map[String, String]()).get("MS_HOME")
 
 	if home != null {
 		named := installed_under(home)
@@ -107,7 +107,7 @@ fn shared_library(root, stem &String) String {
 }
 
 fn choose(variable, fallback &String) String {
-	found := environment().get_or(Map[String, String]()).get(variable)
+	found := env_vars().get_or(Map[String, String]()).get(variable)
 	if found != null { return found.clone() }
 
 	return fallback.clone()
@@ -143,8 +143,8 @@ export fn use_installed_stdlib() Void {
 	if root.is_empty() { return }
 
 	stdlib := join([root.clone(), "stdlib"])
-	named := environment().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
+	named := env_vars().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
 	if named != null or not present(join([stdlib.clone(), "bytes.ms"])) { return }
 
-	void set_environment("MS_STDLIB_DIR", stdlib)
+	void set_env("MS_STDLIB_DIR", stdlib)
 }

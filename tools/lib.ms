@@ -13,9 +13,9 @@ import (
 	hex_encode from "@std/data/encoding.ms",
 	JsonValue, parse from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
-	environment, set_environment, working_directory from "@std/os/env.ms",
+	env_vars, set_env from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
-	SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
+	SpawnOptions, Stdio, run, spawn, working_directory from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 )
 
@@ -55,7 +55,7 @@ export fn note(message &String) Void {
 
 // The value of environment variable `name`, or `fallback`.
 export fn env(name, fallback &String) String {
-	all := environment().get_or(Map[String, String]())
+	all := env_vars().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
 
@@ -127,7 +127,7 @@ export fn use_stats_runtime() Int {
 	stats := f"{root}/.artifacts/build/stats"
 	separator := if host() == "windows" { ";" } else { ":" }
 	archives := stats_archives(root, stats, separator)
-	void set_environment("MS_RUNTIME", archives.join(separator)).get()
+	void set_env("MS_RUNTIME", archives.join(separator)).get()
 	return 0
 }
 

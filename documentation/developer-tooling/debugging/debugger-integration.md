@@ -13,14 +13,14 @@ Save this as `words.ms`. It splits a short line repeatedly and prints the number
 
 <!-- manuscript-example: {"mode":"run","args":["2"],"stdout":"12\n"} -->
 ```manuscript
-import arguments from "@std/os/env.ms"
+import args from "@std/os/process.ms"
 
 fn count_words(text &String) UInt {
     return text.split(" ").length()
 }
 
 fn main() Void {
-    repeats := arguments().get_or(0, "1000000").parse_int() or 1000000
+    repeats := args().get_or(0, "1000000").parse_int() or 1000000
     var total UInt = 0
     for index in 0..repeats {
         total += count_words("small programs are easy to review")

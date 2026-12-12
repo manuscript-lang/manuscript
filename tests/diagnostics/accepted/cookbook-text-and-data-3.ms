@@ -5,11 +5,11 @@ import (
 	stdout from "@std/io/io.ms",
 	HttpMethod, RequestOptions, headers from "@std/net/http.ms",
 	request from "@std/net/net.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-	url := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
+	url := ok_or(args().first(), Error("invalid input", kind: "EINVAL"))?
 	response := request(
 		HttpMethod.Get, url,
 		options: RequestOptions(headers: headers(), max_bytes: 1048576)

@@ -4,7 +4,7 @@
 import (
 	parse, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 type Config {
@@ -13,7 +13,7 @@ type Config {
 }
 
 fn run() Void! {
-	text := arguments().get_or(0, "{\"name\":\"Sam\"}")
+	text := args().get_or(0, "{\"name\":\"Sam\"}")
 	encoded := stringify(parse[Config](text)?)?
 	stdout().write(f"{encoded}\n")?
 	return stdout().flush()

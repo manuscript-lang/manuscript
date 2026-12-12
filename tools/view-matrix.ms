@@ -17,9 +17,9 @@
 // tools/view-matrix.ms [-- name-filter]
 import (
 	stdout from "@std/io/io.ms",
-	arguments, set_environment, working_directory from "@std/os/env.ms",
+	set_env from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	args, run, working_directory from "@std/os/process.ms",
 
 	tool_ms from "./lib.ms",
 )
@@ -235,10 +235,10 @@ fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
 	scratch := temporary("ms-view-matrix-").get()
-	void set_environment("MS_POISON_SLOTS", "1").get()
+	void set_env("MS_POISON_SLOTS", "1").get()
 
 	var filter = ""
-	for a in arguments() { filter = a.clone() }
+	for a in args() { filter = a.clone() }
 
 	setup := Setup(ms: ms.clone(), directory: scratch.path(), filter: filter.clone())
 	var tally = Tally(checked: 0, rejected: 0, failures: 0)

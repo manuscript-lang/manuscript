@@ -6,7 +6,7 @@
 
 // Small helpers shared by the benchmark tools: environment, files, shell commands.
 import (
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
@@ -16,7 +16,7 @@ import (
 
 // The value of environment variable `name`, or `fallback`.
 export fn env(name, fallback &String) String {
-	all := environment().get_or(Map[String, String]())
+	all := env_vars().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
 

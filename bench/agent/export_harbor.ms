@@ -20,8 +20,8 @@ import (
 	Flag, FlagKind, command from "@std/cli/command.ms",
 	JsonValue from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
 	CopyOptions, chmod, copy, create_directory, remove, stat from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	Challenge, Lang, load_challenges, load_languages, root from "./core/model.ms",
 	make_workspace from "./core/workspace.ms",
@@ -155,5 +155,5 @@ fn main() Int {
 		],
 		run: o => run_export(o),
 	)
-	return root.execute(arguments())
+	return root.execute(args())
 }

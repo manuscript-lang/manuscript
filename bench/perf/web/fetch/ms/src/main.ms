@@ -3,7 +3,7 @@ import (
 	panic from "@std/core.ms",
 	stdout from "@std/io/io.ms",
 	FetcherOptions, fetcher from "@std/net/fetch.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	monotonic, nanoseconds from "@std/time.ms",
 )
 
@@ -28,7 +28,7 @@ fn worker(url &String, nanos Int) Int {
 
 // Runs `conns` fetching promises; the runtime spreads them over its threads.
 fn main() Void {
-	args := arguments()
+	args := args()
 	url := args[0]
 	conns := args[1].parse_int() or panic("called Optional.get() on null")
 	secs := args[2].parse_int() or panic("called Optional.get() on null")

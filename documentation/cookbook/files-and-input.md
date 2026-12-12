@@ -15,12 +15,12 @@ Save as `read.ms`. `decode_utf8()` returns `null` for invalid UTF-8.
 ```manuscript
 import (
     stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     read_file from "@std/os/fs.ms",
 )
 
 fn run() Void! {
-    path := ok_or(arguments().first(), Error("missing path", kind: "EINVAL"))?
+    path := ok_or(args().first(), Error("missing path", kind: "EINVAL"))?
     text := (
         ok_or(read_file(path, max_bytes: 1048576).wait()?.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?
     )
@@ -51,12 +51,12 @@ Save as `write.ms`. `replace: false` fails if the file exists.
 <!-- manuscript-example: {"mode":"run","args":["saved.txt"],"want_files":{"saved.txt":"saved notes\n"},"cases":[{"args":["saved.txt"],"files":{"saved.txt":"keep me"},"want_files":{"saved.txt":"keep me"},"exit_code":1},{"exit_code":1}]} -->
 ```manuscript
 import (
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     write_file from "@std/os/fs.ms",
 )
 
 fn run() Void! {
-    path := ok_or(arguments().first(), Error("missing path", kind: "EINVAL"))?
+    path := ok_or(args().first(), Error("missing path", kind: "EINVAL"))?
     return write_file(path, "saved notes\n", replace: false).wait()
 }
 

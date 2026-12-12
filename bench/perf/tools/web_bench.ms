@@ -16,9 +16,8 @@
 // Environment: MS, GO, SERVER_CPUS (0,1), LOAD_CPUS (2,3), MS_THREADS (2). Without
 // taskset or with fewer than 4 CPUs nothing is pinned.
 import (
-	arguments from "@std/os/env.ms",
 	CopyOptions, copy, create_directory, list, temporary from "@std/os/fs.ms",
-	SpawnOptions, Stdio, Subprocess, spawn from "@std/os/process.ms",
+	SpawnOptions, Stdio, Subprocess, args, spawn from "@std/os/process.ms",
 	milliseconds, sleep from "@std/time.ms",
 
 	Ran,
@@ -391,7 +390,7 @@ fn fetch_all(here &String, seconds Int) Void! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if (
 		args.length() < 1 or args.length() > 2
 		or (args[0] != "run" and args[0] != "fetch")

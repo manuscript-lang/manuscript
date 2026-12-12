@@ -13,8 +13,9 @@
 // `make perf-list`, `make perf GROUP=<name> SAMPLES=<n>` and `make perf-check` call these.
 // A `probe` group has no single command: its page holds the protocol.
 import (
-	arguments, set_environment from "@std/os/env.ms",
+	set_env from "@std/os/env.ms",
 	list from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	exists,
 	fail,
@@ -82,7 +83,7 @@ fn run_groups(groups &List[Group], names &List[String], samples Int) Int {
 	}
 
 	binary := ms_binary()
-	void set_environment("MS", binary.clone())
+	void set_env("MS", binary.clone())
 
 	var status = 0
 
@@ -123,7 +124,7 @@ fn check(groups &List[Group]) Int {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.is_empty() { return usage("usage: perf.ms -- <list|run|check> ...") }
 
 	var groups = List[Group]()

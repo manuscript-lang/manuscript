@@ -4,7 +4,7 @@
 // outputs come from the Go oracle in oracle/*.ref.
 import (
 	stderr from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	gen_c03 from "./challenges/c03-csv-group-sum/gen.ms",
 	gen_c05 from "./challenges/c05-calculator/gen.ms",
@@ -35,7 +35,7 @@ import (
 )
 
 fn main() Int {
-	args := arguments()
+	args := args()
 
 	if args.length() != 1 {
 		stderr().write("usage: gen.ms <challenge id prefix such as c03 | all>\n").get()

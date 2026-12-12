@@ -12,9 +12,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	json_frames, lsp_frame, tool_ms from "./lib.ms",
@@ -22,7 +21,7 @@ import (
 
 // One in this many fixtures is compared.
 fn every() UInt {
-	named := arguments()
+	named := args()
 	if named.is_empty() { return 40 }
 
 	return (named[0].parse_int() or 40).to_uint64() or 40

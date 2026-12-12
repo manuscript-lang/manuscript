@@ -18,9 +18,8 @@
 // tools/scaling-check.ms [-- shape...]
 import (
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
 	env, tool_ms from "./lib.ms",
@@ -375,7 +374,7 @@ fn main() Int {
 	ms := tool_ms(root.clone())
 	bound := env("SCALING_BOUND", "30").parse_float() or 30.0
 	limit := env("SCALING_TIMEOUT", "300").parse_int() or 300
-	var shapes = arguments().map(a => a.clone())
+	var shapes = args().map(a => a.clone())
 	compile_only := shapes.length() > 0
 	if shapes.is_empty() { shapes = SHAPES.clone() }
 

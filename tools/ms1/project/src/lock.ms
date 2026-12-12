@@ -8,7 +8,7 @@ import (
 	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	Version from "@std/data/semver.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	exists, list, read_file, temporary_root from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
@@ -260,7 +260,7 @@ fn env_text(variables &Map[String, String], name &String) String? {
 
 // The directory holding fetched packages, one subdirectory per content hash.
 export fn cache_dir() String {
-	variables := environment().get_or(Map[String, String]())
+	variables := env_vars().get_or(Map[String, String]())
 	explicit := env_text(variables, "MS_PACKAGE_CACHE")
 	if explicit != null { return explicit }
 

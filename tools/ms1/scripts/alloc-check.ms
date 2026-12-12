@@ -15,9 +15,8 @@
 // business. Usage: ms run tools/ms1/scripts/alloc-check.ms
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
-	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, run, working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 	seconds from "@std/time.ms",
 

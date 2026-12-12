@@ -13,9 +13,8 @@
 // ms that builds the programs (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/copy-check.ms [-- files]
 import (
-	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	tool_ms from "./lib.ms",
@@ -31,7 +30,7 @@ fn copies(text &String) List[String] {
 
 // The files to sweep: the arguments, else the corpus the sweep covers.
 fn files_to_sweep() List[String] {
-	var files = arguments().map(f => f.clone())
+	var files = args().map(f => f.clone())
 	if not files.is_empty() { return files }
 
 	for dir in ["tests/lang", "tests/checks/ownership-counts"] {

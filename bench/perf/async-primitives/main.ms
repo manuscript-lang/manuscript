@@ -17,7 +17,7 @@ import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	Pipe, pipe from "@std/io/io.ms",
 	Listener, connect, listen from "@std/net/net.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	monotonic, nanoseconds, sleep from "@std/time.ms",
 )
 
@@ -192,7 +192,7 @@ fn run_echo(n Int) Int {
 }
 
 fn main() Void {
-	args := arguments()
+	args := args()
 	mode := args[0].clone()
 	n := args[1].parse_int() or 0
 	before := monotonic()

@@ -52,10 +52,10 @@ Open `src/main.ms`:
 
 <!-- manuscript-example: {"mode":"run","args":["first","second"],"stdout":"Arguments: 2\n"} -->
 ```manuscript {filename="src/main.ms"}
-import arguments from "@std/os/env.ms"
+import args from "@std/os/process.ms"
 
 fn main() Void {
-    print(f"Arguments: {arguments().length()}")
+    print(f"Arguments: {args().length()}")
 }
 ```
 
@@ -70,9 +70,9 @@ fn main() Void {
 
 Replace the `print` line with:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import arguments from \"@std/os/env.ms\"","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import args from \"@std/os/process.ms\"","given":[]} -->
 ```manuscript
-print(f"Hello! You passed {arguments().length()} arguments.")
+print(f"Hello! You passed {args().length()} arguments.")
 ```
 
 Save the file and run the same command again:

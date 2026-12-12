@@ -3,9 +3,10 @@
 import (
 	Bytes from "@std/bytes.ms",
 	stderr from "@std/io/io.ms",
-	environment, working_directory from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	exists, read_file from "@std/os/fs.ms",
 	dirname, is_absolute, join from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 	metrics from "@std/os/system.ms",
 	Instant, monotonic from "@std/time.ms",
 
@@ -572,7 +573,7 @@ fn require_entry_main(
 // `MS_BUILD_TIMES` set to anything other than `0` prints per-phase durations to stderr.
 // ms: allow_effect std.env.read
 export fn build_times_enabled() Bool {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	raw := (env.get("MS_BUILD_TIMES") or "").trim()
 	return not raw.is_empty() and raw != "0"
 }

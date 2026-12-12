@@ -11,8 +11,8 @@
 // kernels: c-ms is the C a no-GC Manuscript backend would emit; ABLATE=1 adds c-ms builds with one runtime check removed each.
 // MS, GO, RUSTC and CC pick the tools.
 import (
-	arguments from "@std/os/env.ms",
 	CopyOptions, copy, create_directory, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	ablations, base_versions, c_versions, summarize from "./kernels_table.ms",
 	build_go,
@@ -83,7 +83,7 @@ fn run(suite &String, n Int, work &String) String! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.is_empty() or (args[0] != "kernels" and args[0] != "competence") {
 		return fail("usage: kernels.ms -- <kernels|competence> [repeats]")
 	}

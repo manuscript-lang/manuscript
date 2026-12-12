@@ -12,7 +12,6 @@
 // line per measurement, nanoseconds per operation, min of three rounds.
 import (
 	min from "@std/math/math.ms",
-	arguments from "@std/os/env.ms",
 	create_directory,
 	list,
 	read_file,
@@ -20,7 +19,7 @@ import (
 	rename,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	SpawnOptions, run, spawn from "@std/os/process.ms",
+	SpawnOptions, args, run, spawn from "@std/os/process.ms",
 
 	capture, exe, fail, host, ms_binary, note, now_ns, usage from "./lib.ms",
 )
@@ -170,7 +169,7 @@ fn run_all(n Int) Void! {
 
 fn main() Int {
 	var n = 2000
-	args := arguments()
+	args := args()
 
 	if args.length() > 1 {
 		parsed := args[1].parse_int()

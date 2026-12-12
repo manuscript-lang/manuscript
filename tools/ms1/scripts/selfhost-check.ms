@@ -24,9 +24,9 @@
 // .artifacts/build/ci/src/cli/ms). Usage: ms run tools/ms1/scripts/selfhost-check.ms
 // [-- --update]
 import (
-	arguments, set_environment, working_directory from "@std/os/env.ms",
+	set_env from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
-	run from "@std/os/process.ms",
+	args, run, working_directory from "@std/os/process.ms",
 
 	env, note, run_program, tool_ms from "./lib.ms",
 	build_ms1 from "./selfhost.ms",
@@ -60,8 +60,8 @@ fn Pass.label() String {
 
 // The ids of the fixtures `phase` fails with `ms1`, and the line that counts them.
 fn failures(ms, ms1 &String, pass &Pass) List[String] {
-	void set_environment("MS", ms1.clone())
-	void set_environment("CONFORM_BUILD_TYPE", pass.build_type.clone())
+	void set_env("MS", ms1.clone())
+	void set_env("CONFORM_BUILD_TYPE", pass.build_type.clone())
 
 	phase := pass.phase
 	label := pass.label()
@@ -81,7 +81,7 @@ fn failures(ms, ms1 &String, pass &Pass) List[String] {
 // The ids of the command fixtures (tests/commands) ms1 fails, as
 // `commands <command>/<name>`.
 fn command_failures(ms, ms1 &String) List[String] {
-	void set_environment("MS", ms1.clone())
+	void set_env("MS", ms1.clone())
 
 	out := run(ms, ["run", "tools/command-fixtures.ms", "--", "check"]).wait()
 	if out.is_error() { return [] }
@@ -130,7 +130,7 @@ fn main() Int {
 	failing.extend(command_failures(ms, ms1))
 	failing = failing.sorted()
 
-	if arguments().contains("--update") {
+	if args().contains("--update") {
 		void write_file(BASELINE, f"{failing.join("\n")}\n", replace: true).wait().get()
 		print(f"wrote {failing.length()} fixtures to {BASELINE}")
 		return 0

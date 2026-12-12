@@ -19,7 +19,7 @@ import (
     HttpExchange, HttpServerOptions, reply, text from "@std/net/http.ms",
     serve from "@std/net/net.ms",
     TlsOptions from "@std/net/tls.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     read_file from "@std/os/fs.ms",
 )
 
@@ -33,7 +33,7 @@ fn hello(var exchange &HttpExchange) Void! {
 }
 
 fn main() Void! {
-    args := arguments()
+    args := args()
     certificate := read_text(args.get_or(0, "server.pem"))?
     key := read_text(args.get_or(1, "server.key"))?
     tls := TlsOptions(certificate_pem: certificate, private_key_pem: key)
@@ -53,7 +53,7 @@ import (
     HttpClientOptions, HttpMethod, headers from "@std/net/http.ms",
     http_client from "@std/net/net.ms",
     TlsOptions from "@std/net/tls.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     read_file from "@std/os/fs.ms",
 )
 
@@ -63,7 +63,7 @@ fn read_text(path &String) String! {
 }
 
 fn main() Void! {
-    ca := read_text(arguments().get_or(0, "ca.pem"))?
+    ca := read_text(args().get_or(0, "ca.pem"))?
     client := http_client(HttpClientOptions(tls: TlsOptions(roots_pem: ca)))?
     response := client.request(HttpMethod.Get, "https://localhost:8443/")?
     print(response.metadata.status)
@@ -78,7 +78,7 @@ Save as `expiry.ms`. `parse_certificates` reads every certificate in a PEM file;
 ```manuscript
 import (
     parse_certificates from "@std/net/tls.ms",
-    arguments from "@std/os/env.ms",
+    args from "@std/os/process.ms",
     read_file from "@std/os/fs.ms",
     now from "@std/time.ms",
 )
@@ -89,7 +89,7 @@ fn read_text(path &String) String! {
 }
 
 fn main() Void! {
-    pem := read_text(arguments().get_or(0, "server.pem"))?
+    pem := read_text(args().get_or(0, "server.pem"))?
 
     for certificate in parse_certificates(pem, null)? {
         left := certificate.not_after.difference(now())?

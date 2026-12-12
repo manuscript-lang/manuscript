@@ -3,12 +3,12 @@
 // conform: origin=documentation/learn/common-tasks.md:63
 import (
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-	path := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
+	path := ok_or(args().first(), Error("invalid input", kind: "EINVAL"))?
 	text := ok_or(
 		read_file(path, max_bytes: 1048576).wait()?.decode_utf8(),
 		Error("invalid data", kind: "EBADMSG")

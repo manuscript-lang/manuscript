@@ -5,7 +5,7 @@
 // first argument it reads an `ms bench --json` document from standard input instead of
 // running it.
 import (
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 
 	finish,
 	left,
@@ -55,7 +55,7 @@ export fn stdlib_table(output &String) String! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if not args.is_empty() and args[0] == "--table" {
 		return finish(stdlib_table(read_stdin()))
 	}

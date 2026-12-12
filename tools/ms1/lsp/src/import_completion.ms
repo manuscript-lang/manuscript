@@ -4,9 +4,9 @@
 // Completion inside an `import` declaration: module paths in the string, and the
 // exported names of the module elsewhere.
 import (
-	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, list, read_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	Item,
 	completion_item,
