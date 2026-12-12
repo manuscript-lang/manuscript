@@ -1,4 +1,4 @@
-/* Owns the redundant default of lint.h (MSL144): `= null` on a `T?` parameter or field, which has that default
+/* Owns the redundant default of lint.h (MSL149): `= null` on a `T?` parameter or field, which has that default
  * without it. */
 #include "base/message.h"
 #include "compiler/syntax/parse.h"
@@ -45,7 +45,7 @@ static void check_params(const Scan *scan, const MsParams *params) {
     if (start == def->pos.offset) {
       continue;
     }
-    MsLintFinding *found = ms_lint_add(scan->findings, "MSL144", scan->file, def->pos,
+    MsLintFinding *found = ms_lint_add(scan->findings, "MSL149", scan->file, def->pos,
                                        ms_span_of_text("an optional parameter or field is null without a default"));
     found->has_fix = true;
     found->fix_pos = ms_lint_pos_at(scan->source, start);
