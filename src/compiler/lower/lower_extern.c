@@ -210,6 +210,16 @@ static bool marshal_has_raw(LowerFn *fn, MirValue operand, MirValue *wanted, uin
   return true;
 }
 
+/* The payload a succeeded native left in `slot`, read before the unwinding check after the call so an unwinding exit
+ * drops it. */
+static MirValue checked_payload(LowerFn *fn, bool has_out, MirValue slot, MirTy ty, bool takes) {
+  const MirValue val = has_out ? mir_b_load_or_take(&fn->b, slot, ty, takes) : mir_b_unit(&fn->b);
+  fn_own_if_drop(fn, val);
+  fn_unwind_site(fn, val);
+  fn_disown_if_drop(fn, val);
+  return val;
+}
+
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     const StatusGeneric *generic, MirValue *out) {
   uint32_t alt = 0;
@@ -262,19 +272,24 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   if (ends) failed = mir_b_emit2(&fn->b, MOP_And, failed, mir_b_icmp(&fn->b, MCC_NE, status, fn_emit0(fn, MOP_Const, mir_imm_int(MS_STATUS_NONE), MIR_UINT8)), mir_imm_none(), MIR_BOOL);
   const LowerPick outer = lower_pick_begin(&fn->b, failed, ret, MM_MOVE);
   const MirValue err_args[2] = {status, err_slot};
-  lower_pick_else(&fn->b, &outer, build_result(fn, alt, 1, mir_b_call(&fn->b, error_fn, err_args, 2), ret));
+  /* Each branch checks for unwinding before its `Result` is built, so an unwinding exit drops at most the payload,
+   * never a whole `Result`: that keeps a small reader such as `Bytes.uint32_le` small enough to inline. */
+  const MirValue error = mir_b_call(&fn->b, error_fn, err_args, 2);
+  fn_unwind_site(fn, error);
+  lower_pick_else(&fn->b, &outer, build_result(fn, alt, 1, error, ret));
   const bool takes = fn_drops(fn, payload_ty);
   MirValue success;
   if (ends) {
     const LowerPick inner = lower_pick_begin(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, status, zero), ret, MM_MOVE);
-    const MirValue val = has_out ? mir_b_load_or_take(&fn->b, out_slot, payload_ty, takes) : mir_b_unit(&fn->b);
+    const MirValue val = checked_payload(fn, has_out, out_slot, payload_ty, takes);
     lower_pick_else(&fn->b, &inner, build_result(fn, alt, 0, mir_b_opt_some(&fn->b, val, ok_ty), ret));
+    fn_unwind_site(fn, MIR_NONE);
     success = lower_pick_end(&fn->b, &inner, build_result(fn, alt, 0, mir_b_opt_none(&fn->b, ok_ty), ret));
   } else {
-    const MirValue val = has_out ? mir_b_load_or_take(&fn->b, out_slot, payload_ty, takes) : mir_b_unit(&fn->b);
-    success = build_result(fn, alt, 0, val, ret);
+    success = build_result(fn, alt, 0, checked_payload(fn, has_out, out_slot, payload_ty, takes), ret);
   }
   const MirValue result = lower_pick_end(&fn->b, &outer, success);
+  fn->sited = result + 1;
   fn_own_if_drop(fn, result);
   if (fn->native_view_of != 0 && name == fn->native_view_of) FN_PUSH(fn, fn->native_views, fn->nnative_views, fn->cnative_views, result);
   *out = result;

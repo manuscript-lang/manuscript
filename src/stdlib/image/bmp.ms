@@ -224,15 +224,11 @@ fn bmp_masks(var info &BmpInfo, data &Bytes) Void! {
 	info.alpha = info.bits == 32 and (not info.bitfields or info.masks[3] != 0)
 }
 
-// The [r, g, b, a] of the 24- or 32-bit pixel at `at`. Reads bytes one by one: the
-// pixel loop is hot and `Bytes.uint32_le` is not yet inlined into it (#8847).
+// The [r, g, b, a] of the 24- or 32-bit pixel at `at`; callers pass offsets inside
+// the pixel rows.
 fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
-	b0 := data.get(at).to_uint64()
-	b1 := data.get(at + 1).to_uint64()
-	b2 := data.get(at + 2).to_uint64()
-
 	if info.bitfields {
-		v := b0 | (b1 << 8) | (b2 << 16) | (data.get(at + 3).to_uint64() << 24)
+		v := data.uint32_le(at).get_or(0).to_uint64()
 		a := if info.alpha { mask_channel(v, info.shifts[3], info.peaks[3]) } else { 255 }
 		return [
 			mask_channel(v, info.shifts[0], info.peaks[0]),
@@ -242,7 +238,10 @@ fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
 	}
 
 	a := if info.alpha { data.get(at + 3).to_uint64() } else { 255 }
-	return [b2, b1, b0, a]
+	return [
+		data.get(at + 2).to_uint64(), data.get(at + 1).to_uint64(),
+		data.get(at).to_uint64(), a
+	]
 }
 
 // The [r, g, b, a] of the palette pixel `x` of the row starting at `base`.
