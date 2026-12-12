@@ -18,7 +18,6 @@ import (
 	compare_bytes,
 	fs_absolute_bytes,
 	fs_relative_bytes,
-	has_nul_text,
 	lossy_utf8,
 	parse_prefix,
 	wrap_fs_error from "@std/internal/fs/path.ms",
@@ -26,6 +25,7 @@ import (
 	path_host_windows from "@std/internal/path/host.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 GLOB_CHARACTERS := "*?[]{}()!"
@@ -50,7 +50,7 @@ fn without_dot_segments(pattern &String) String {
 }
 
 fn compile_pattern_one(pattern &String) GlobPatternSpec! {
-	if has_nul_text(pattern) or pattern.view_bytes().decode_utf8() == null {
+	if has_nul(pattern) or pattern.view_bytes().decode_utf8() == null {
 		return error(invalid_input())
 	}
 

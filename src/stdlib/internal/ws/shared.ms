@@ -13,6 +13,13 @@ import (
 	ms_ws_unlock,
 	msrt_shield_enter,
 	msrt_shield_exit from "@std/internal/abi/net.ms",
+	MS_STATUS_CLOSED,
+	MS_STATUS_FAILED,
+	MS_STATUS_INVALID_DATA,
+	MS_STATUS_INVALID_INPUT,
+	MS_STATUS_LIMIT_EXCEEDED,
+	MS_STATUS_OK,
+	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	invalid_data,
@@ -21,14 +28,6 @@ import (
 	resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
 )
-
-export STATUS_OK := 0
-export STATUS_EINVAL := 1
-export STATUS_EOVERFLOW := 3
-export STATUS_EBADMSG := 4
-export STATUS_EBADF := 10
-export STATUS_EIO := 11
-export STATUS_ETIMEDOUT := 13
 
 // A mutex the websocket runtime owns.
 export extern type WsMutex
@@ -111,7 +110,7 @@ fn move FlushGuard.close() Void! {
 	s.head = null
 	s.tail = null
 	s.flushing = 0
-	if s.write_kind == STATUS_OK { s.write_kind = STATUS_EBADF }
+	if s.write_kind == MS_STATUS_OK { s.write_kind = MS_STATUS_CLOSED }
 	ms_ws_unlock(lock)
 }
 
@@ -176,11 +175,11 @@ fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
 
 // The error a recorded write failure of `kind` reports.
 fn error_from_kind(kind Int, msg String) Error {
-	if kind == STATUS_EBADF { return resource_closed() }
-	if kind == STATUS_EINVAL { return invalid_input() }
-	if kind == STATUS_EOVERFLOW { return limit_exceeded() }
-	if kind == STATUS_EBADMSG { return invalid_data() }
-	if kind == STATUS_ETIMEDOUT { return timed_out() }
+	if kind == MS_STATUS_CLOSED { return resource_closed() }
+	if kind == MS_STATUS_INVALID_INPUT { return invalid_input() }
+	if kind == MS_STATUS_LIMIT_EXCEEDED { return limit_exceeded() }
+	if kind == MS_STATUS_INVALID_DATA { return invalid_data() }
+	if kind == MS_STATUS_TIMED_OUT { return timed_out() }
 
 	return Error(if msg.is_empty() { "failed" } else { msg }, kind: "EIO")
 }
@@ -188,13 +187,13 @@ fn error_from_kind(kind Int, msg String) Error {
 // The recorded failure code of an error.
 export fn kind_code_of(err &Error) Int {
 	kind := err.kind.clone() or ""
-	if kind == "EBADF" { return STATUS_EBADF }
-	if kind == "EINVAL" { return STATUS_EINVAL }
-	if kind == "ETIMEDOUT" { return STATUS_ETIMEDOUT }
-	if kind == "EOVERFLOW" { return STATUS_EOVERFLOW }
-	if kind == "EBADMSG" { return STATUS_EBADMSG }
+	if kind == "EBADF" { return MS_STATUS_CLOSED }
+	if kind == "EINVAL" { return MS_STATUS_INVALID_INPUT }
+	if kind == "ETIMEDOUT" { return MS_STATUS_TIMED_OUT }
+	if kind == "EOVERFLOW" { return MS_STATUS_LIMIT_EXCEEDED }
+	if kind == "EBADMSG" { return MS_STATUS_INVALID_DATA }
 
-	return STATUS_EIO
+	return MS_STATUS_FAILED
 }
 
 // The error a write reports for a failed connection write; `on_timeout` replaces the
@@ -224,7 +223,7 @@ export fn ws_shared_new(client Bool) Ptr[WsShared]? {
 	sh Ptr[WsShared] := raw
 	sh.write(WsShared(
 		lock: lock, refs: 1, handles: 1, client: client, closed: 0, failed: 0,
-		reading: 0, flushing: 0, write_kind: STATUS_OK, write_err_ptr: null,
+		reading: 0, flushing: 0, write_kind: MS_STATUS_OK, write_err_ptr: null,
 		write_err_len: 0, head: null, tail: null
 	))
 	return sh
@@ -326,7 +325,7 @@ export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg &String) Void {
 	lock := lock_of(sh)
 	if lock == null { return }
 
-	msg_ptr := if kind == STATUS_EIO { alloc_c_bytes(msg.to_bytes()) } else { null }
+	msg_ptr := if kind == MS_STATUS_FAILED { alloc_c_bytes(msg.to_bytes()) } else { null }
 	ms_ws_lock(lock)
 
 	var s = sh.read()
@@ -351,7 +350,7 @@ export fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
 
 	var s = sh.read()
 	free_u8(s.write_err_ptr)
-	s.write_kind = STATUS_EIO
+	s.write_kind = MS_STATUS_FAILED
 	s.write_err_ptr = msg_ptr
 	s.write_err_len = if msg_ptr != null { sent.to_bytes().length() } else { 0 }
 	ms_ws_unlock(lock)
@@ -407,7 +406,7 @@ export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
 
 	var s = sh.read()
 
-	if s.write_kind != STATUS_OK {
+	if s.write_kind != MS_STATUS_OK {
 		sticky := error_from_kind(
 			s.write_kind, err_str_from_c(s.write_err_ptr, s.write_err_len)
 		)

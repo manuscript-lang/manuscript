@@ -1,6 +1,6 @@
 import (
 	msrt_bits_trailing_zeros from "@std/internal/abi/runtime.ms",
-	AtomKind, GlobAtom, GlobSeq from "@std/internal/path/glob_syntax.ms",
+	AtomKind, GlobAtom, GlobSeq, GroupKind from "@std/internal/path/glob_syntax.ms",
 )
 
 export fn positions_new(n UInt) Positions {
@@ -232,7 +232,7 @@ fn apply_group(
 	chars &List[Int], frame &Frame, atom &GlobAtom, scratch &GroupScratch,
 	var next &Positions
 ) Void {
-	if atom.group_kind == 33 {
+	if atom.group_kind == GroupKind.Not {
 		for e in scratch.at..(frame.len + 1) {
 			if not scratch.accepted.has(e) { next.insert(e) }
 		}
@@ -240,10 +240,10 @@ fn apply_group(
 	}
 
 	next.merge(scratch.accepted)
-	if atom.group_kind == 63 or atom.group_kind == 42 {
+	if atom.group_kind == GroupKind.Optional or atom.group_kind == GroupKind.ZeroOrMore {
 		next.insert(scratch.at)
 	}
-	if atom.group_kind == 43 or atom.group_kind == 42 {
+	if atom.group_kind == GroupKind.OneOrMore or atom.group_kind == GroupKind.ZeroOrMore {
 		repeat_group(chars, frame, atom, scratch, next)
 	}
 }

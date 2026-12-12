@@ -191,18 +191,20 @@ fn inline_table(values &Map[String, TomlValue]) String {
 	return out
 }
 
+fn inline_array(values &List[TomlValue]) String {
+	parts := values.map(item => inline_value(item))
+	return "[".concat(parts.join(", ")).concat("]")
+}
+
 fn inline_value(value &TomlValue) String {
-	match value {
-		StringValue(text) => return quote_text(text, escape_c1: false)
-		IntValue(number) => return number.to_string()
-		FloatValue(number) => return format_float(number)
-		BoolValue(flag) => return flag.to_string()
-		DateTimeValue(text) => return text.clone()
-		ArrayValue(values) => {
-			parts := values.map(item => inline_value(item))
-			return "[".concat(parts.join(", ")).concat("]")
-		}
-		TableValue(values) => return inline_table(values)
+	return match value {
+		StringValue(text) => quote_text(text, escape_c1: false)
+		IntValue(number) => number.to_string()
+		FloatValue(number) => format_float(number)
+		BoolValue(flag) => flag.to_string()
+		DateTimeValue(text) => text.clone()
+		ArrayValue(values) => inline_array(values)
+		TableValue(values) => inline_table(values)
 	}
 }
 

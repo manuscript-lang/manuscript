@@ -478,16 +478,18 @@ fn capture(segments &List[Segment], parts &List[String]) Map[String, String]? {
 
 // Whether `segment` matches `part`; a parameter adds the text to `values`.
 fn accepts(segment &Segment, part &String, var values &Map[String, String]) Bool {
-	match segment {
-		Literal(text) => return text == part
-		Param(name) => {
-			if part.is_empty() { return false }
-
-			values[name.clone()] = part.clone()
-			return true
-		}
-		Rest(_) => return true
+	return match segment {
+		Literal(text) => text == part
+		Param(name) => capture_param(name, part, values)
+		Rest(_) => true
 	}
+}
+
+fn capture_param(name, part &String, var values &Map[String, String]) Bool {
+	if part.is_empty() { return false }
+
+	values[name.clone()] = part.clone()
+	return true
 }
 
 // What `finish` needs from the routes: the method, the lookup, and, for `OPTIONS *`,

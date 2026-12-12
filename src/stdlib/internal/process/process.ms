@@ -26,6 +26,7 @@ import (
 	sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process/sys.ms",
 	msstd_system_info, msstd_system_is_windows from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 // The runtime handle behind a `Subprocess`.
@@ -36,18 +37,6 @@ export extern type NativeSignals
 
 fn einval[T]() T! {
 	return error(invalid_input())
-}
-
-fn has_nul(s &String) Bool {
-	return s.contains("\u{0}")
-}
-
-// Whether any of `items` holds a NUL byte.
-fn any_nul(items &List[String]) Bool {
-	for item in items {
-		if has_nul(item) { return true }
-	}
-	return false
 }
 
 // Whether the environment is usable: a name is nonempty, has no `=`, and neither names
@@ -64,7 +53,12 @@ fn env_valid(env &Map[String, String]) Bool {
 fn command_inputs_valid(
 	program &String, arguments &List[String], cwd &String?, env &Map[String, String]
 ) Bool {
-	if program.is_empty() or has_nul(program) or any_nul(arguments) { return false }
+	if (
+		program.is_empty() or has_nul(program)
+		or arguments.any(argument => has_nul(argument))
+	) {
+		return false
+	}
 	if not env_valid(env) { return false }
 
 	dir := cwd

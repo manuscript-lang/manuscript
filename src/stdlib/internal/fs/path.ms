@@ -11,9 +11,13 @@ import (
 )
 
 export FS_MAX_DEPTH UInt := 1024
-PREFIX_NONE := 0
-PREFIX_DISK := 1
-PREFIX_OTHER := 2
+
+enum PrefixKind {
+	Plain
+	Disk
+	Other
+}
+
 // The words that lead a filesystem error's message, by error kind.
 FS_ERROR_WORDS Map[String, String] := {
 	"EINVAL": "invalid input", "ERANGE": "value out of range",
@@ -68,10 +72,6 @@ export fn valid_fs_bytes(raw &Bytes) Bool {
 	return not raw.is_empty() and raw.index_of_byte(0) == null
 }
 
-export fn has_nul_text(text &String) Bool {
-	return text.view_bytes().index_of_byte(0) != null
-}
-
 fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
 	if verbatim { return b == 92 }
 	return b == 47 or (windows and b == 92)
@@ -87,7 +87,7 @@ fn element_end(path &Bytes, start UInt, verbatim Bool) UInt {
 }
 
 type ParsedPrefix {
-	kind Int
+	kind PrefixKind
 	length UInt
 	verbatim, physical_root, implicit_root Bool
 	body UInt
@@ -101,7 +101,9 @@ fn after_element(end, n UInt) UInt {
 	return if end < n { end + 1 } else { end }
 }
 
-fn prefix_span(kind Int, length UInt, verbatim, implicit_root Bool) ParsedPrefix {
+fn prefix_span(
+	kind PrefixKind, length UInt, verbatim, implicit_root Bool
+) ParsedPrefix {
 	return ParsedPrefix(
 		kind: kind, length: length, verbatim: verbatim, physical_root: false,
 		implicit_root: implicit_root, body: 0
@@ -148,35 +150,35 @@ fn verbatim_prefix(path &Bytes) ParsedPrefix {
 
 	if is_verbatim_unc(path, 4, first_end) {
 		at := unc_end(path, after_element(first_end, path.length()), true)
-		return prefix_span(PREFIX_OTHER, at, true, true)
+		return prefix_span(PrefixKind.Other, at, true, true)
 	}
 
 	if is_verbatim_disk(path, 4, first_end) {
-		return prefix_span(PREFIX_DISK, first_end, true, false)
+		return prefix_span(PrefixKind.Disk, first_end, true, false)
 	}
 
-	return prefix_span(PREFIX_OTHER, first_end, true, true)
+	return prefix_span(PrefixKind.Other, first_end, true, true)
 }
 
 fn windows_prefix(path &Bytes) ParsedPrefix {
 	two_seps := (path.length() >= 2 and is_any_sep(path[0]) and is_any_sep(path[1]))
 	if two_seps and starts_verbatim(path) { return verbatim_prefix(path) }
 	if two_seps and starts_device(path) {
-		return prefix_span(PREFIX_OTHER, element_end(path, 4, false), false, true)
+		return prefix_span(PrefixKind.Other, element_end(path, 4, false), false, true)
 	}
 	if two_seps {
-		return prefix_span(PREFIX_OTHER, unc_end(path, 2, false), false, true)
+		return prefix_span(PrefixKind.Other, unc_end(path, 2, false), false, true)
 	}
-	if starts_disk(path) { return prefix_span(PREFIX_DISK, 2, false, false) }
+	if starts_disk(path) { return prefix_span(PrefixKind.Disk, 2, false, false) }
 
-	return prefix_span(PREFIX_NONE, 0, false, false)
+	return prefix_span(PrefixKind.Plain, 0, false, false)
 }
 
 export fn parse_prefix(path &Bytes, windows Bool) ParsedPrefix {
 	span := if windows {
 		windows_prefix(path)
 	} else {
-		prefix_span(PREFIX_NONE, 0, false, false)
+		prefix_span(PrefixKind.Plain, 0, false, false)
 	}
 	at := span.length
 	physical_root := (
@@ -191,7 +193,7 @@ export fn parse_prefix(path &Bytes, windows Bool) ParsedPrefix {
 
 fn prefix_is_absolute(p &ParsedPrefix, windows Bool) Bool {
 	if not windows { return p.physical_root }
-	return p.kind != PREFIX_NONE and (p.physical_root or p.implicit_root)
+	return p.kind != PrefixKind.Plain and (p.physical_root or p.implicit_root)
 }
 
 export fn bytes_is_absolute(path &Bytes) Bool {
@@ -275,7 +277,7 @@ fn append_kept(
 ) Void {
 	for elem in kept {
 		cur_len := out.length()
-		bare_disk := p.kind == PREFIX_DISK and cur_len == p.length
+		bare_disk := p.kind == PrefixKind.Disk and cur_len == p.length
 		if cur_len > 0 and out.get(cur_len - 1) != sep and not bare_disk {
 			out.append(sep)
 		}
@@ -341,8 +343,8 @@ export fn bytes_to_slashes(path &Bytes) Bytes {
 
 fn is_same_disk(first, second &Bytes, head, tail &ParsedPrefix) Bool {
 	return (
-		head.kind == PREFIX_DISK and tail.kind == PREFIX_DISK and head.length == 2
-		and tail.length == 2
+		head.kind == PrefixKind.Disk and tail.kind == PrefixKind.Disk
+		and head.length == 2 and tail.length == 2
 		and ascii_lower(first[0].to_int()) == ascii_lower(second[0].to_int())
 	)
 }
@@ -350,14 +352,16 @@ fn is_same_disk(first, second &Bytes, head, tail &ParsedPrefix) Bool {
 // Whether `second` stands on its own instead of extending `first`.
 fn replaces_head(tail &ParsedPrefix, same_disk, windows Bool) Bool {
 	if prefix_is_absolute(tail, windows) { return true }
-	return tail.kind != PREFIX_NONE and not tail.physical_root and not same_disk
+	return tail.kind != PrefixKind.Plain and not tail.physical_root and not same_disk
 }
 
 fn append_first_with_separator(
 	var joined &BytesBuilder, first &Bytes, head &ParsedPrefix, windows Bool
 ) Void {
 	last := first[first.length() - 1]
-	bare_disk := windows and head.kind == PREFIX_DISK and first.length() == head.length
+	bare_disk := (
+		windows and head.kind == PrefixKind.Disk and first.length() == head.length
+	)
 	joined.append_bytes(first)
 	if not bare_disk and not fs_is_sep_byte(last, windows, head.verbatim) {
 		joined.append(if head.verbatim { 92 } else { 47 })
@@ -380,7 +384,7 @@ export fn bytes_join(first, second &Bytes) Bytes {
 
 	var joined = BytesBuilder()
 
-	if tail.physical_root and tail.kind == PREFIX_NONE and windows {
+	if tail.physical_root and tail.kind == PrefixKind.Plain and windows {
 		joined.append_bytes(first.view(0, head.length))
 		joined.append_bytes(second)
 	} else {
