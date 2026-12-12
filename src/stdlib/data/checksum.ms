@@ -103,7 +103,7 @@ export fn fnv1a32(data &Bytes) UInt32 {
 			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619) &4294967295
 		)
 	}
-	return hash.to_uint32() or 0
+	return hash.to_uint32_wrapping()
 }
 
 // Hashes `data` with 32-bit FNV-1, which multiplies before it XORs in each byte.
@@ -115,7 +115,7 @@ export fn fnv1_32(data &Bytes) UInt32 {
 			(wrapping_multiply(hash, 16777619) & 4294967295) ^ data.get(index).to_int()
 		)
 	}
-	return hash.to_uint32() or 0
+	return hash.to_uint32_wrapping()
 }
 
 // Hashes `data` with 64-bit FNV-1a (offset 14695981039346656037, prime 1099511628211).
@@ -125,7 +125,7 @@ export fn fnv1a64(data &Bytes) UInt64 {
 	for index in 0..data.length() {
 		hash = wrapping_multiply(hash ^ data.get(index).to_int(), 1099511628211)
 	}
-	return unsigned(hash)
+	return hash.to_uint64_wrapping()
 }
 
 // Hashes `data` with 64-bit FNV-1, which multiplies before it XORs in each byte.
@@ -135,7 +135,7 @@ export fn fnv1_64(data &Bytes) UInt64 {
 	for index in 0..data.length() {
 		hash = wrapping_multiply(hash, 1099511628211) ^ data.get(index).to_int()
 	}
-	return unsigned(hash)
+	return hash.to_uint64_wrapping()
 }
 
 // Selects the polynomial of a 64-bit cyclic redundancy check.
@@ -269,7 +269,7 @@ fn var Crc64.update(data &Bytes) Void {
 
 // Returns the current checksum without resetting or otherwise changing it.
 fn Crc64.value() UInt64 {
-	return unsigned(self.state)
+	return self.state.to_uint64_wrapping()
 }
 
 // Computes the CRC-64 of `data` for `polynomial`.
@@ -306,17 +306,10 @@ fn MapHash.hash[T Writable](value &T) UInt64 {
 
 	state = wrapping_multiply(state ^ (state >>> 33), -49064778989728563)
 	state = wrapping_multiply(state ^ (state >>> 33), -4265267296055464877)
-	return unsigned(state ^ (state >>> 33))
+	return (state ^ (state >>> 33)).to_uint64_wrapping()
 }
 
 // Returns an unpredictable seed from the operating system.
 export fn random_seed() Int {
 	return secure_int(-9223372036854775807).get_or(0)
-}
-
-// 64-bit state is held in an Int; this reads its bit pattern as an unsigned word.
-fn unsigned(raw Int) UInt64 {
-	high := (raw >>> 32).to_uint64() or 0
-	low := (raw & 4294967295).to_uint64() or 0
-	return high * 4294967296 + low
 }

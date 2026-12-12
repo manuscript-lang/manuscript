@@ -2,7 +2,8 @@
 // conform: phase=test
 import (
 	expect_equal, expect_false, expect_true, fail from "@std/test/test.ms",
-	CalendarFields,
+	CalendarDate,
+	TimeOfDay,
 	Timestamp,
 	from_calendar,
 	local_zone,
@@ -108,11 +109,8 @@ test "format renders tokens and from_calendar round trips" {
 	)?
 
 	back := from_calendar(
-		CalendarFields(
-			year: 2024, month: 3, day: 10, hour: 8, minute: 30, second: 15,
-			nanosecond: 250000000
-		),
-		"America/New_York",
+		CalendarDate(year: 2024, month: 3, day: 10), "America/New_York",
+		TimeOfDay(hour: 8, minute: 30, second: 15, nanosecond: 250000000)
 	)?
 	expect_equal(back, moment)?
 }
@@ -143,13 +141,13 @@ test "format preserves Unicode literals and empty patterns across calendar edges
 test "calendar rejects unknown zones and impossible dates" {
 	bad_zone Timestamp! := error(Error("unknown zone", kind: "EINVAL"))
 	expect_equal(
-		from_calendar(CalendarFields(year: 2024, month: 1, day: 1), "Nowhere/Land"),
+		from_calendar(CalendarDate(year: 2024, month: 1, day: 1), "Nowhere/Land"),
 		bad_zone
 	)?
 
 	bad_date Timestamp! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(
-		from_calendar(CalendarFields(year: 2023, month: 2, day: 29), "UTC"), bad_date
+		from_calendar(CalendarDate(year: 2023, month: 2, day: 29), "UTC"), bad_date
 	)?
 	expect_false(local_zone() == "")?
 }

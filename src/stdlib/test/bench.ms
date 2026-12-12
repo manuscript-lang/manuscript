@@ -8,7 +8,7 @@
 import (
 	stdout from "@std/io/io.ms",
 	max, min, sqrt from "@std/math/math.ms",
-	env_vars from "@std/os/env.ms",
+	env from "@std/os/env.ms",
 	ResourceUsage, resource_usage from "@std/os/process.ms",
 	RuntimeCounts, runtime_counts from "@std/os/system.ms",
 	fail from "@std/test/test.ms",
@@ -155,19 +155,18 @@ export fn run_bench_fixture[F](
 }
 
 fn settings() Settings {
-	environment := env_vars().get_or(Map[String, String]())
 	var found = Settings(100 * 1000000, 10, 0)
-	text := environment.get("MS_BENCH_TIME_MS")
+	text := env("MS_BENCH_TIME_MS")
 	if text != null {
 		found.target_nanoseconds = max(text.parse_int() or 100, 1) * 1000000
 	}
 
-	text := environment.get("MS_BENCH_SAMPLES")
+	text := env("MS_BENCH_SAMPLES")
 	if text != null {
-		found.samples = max((text.parse_int() or 10).to_uint64() or 10, 1)
+		found.samples = max(text.parse_int() or 10, 1).to_uint64_wrapping()
 	}
 
-	text := environment.get("MS_BENCH_ITERATIONS")
+	text := env("MS_BENCH_ITERATIONS")
 	if text != null {
 		found.iterations = max(text.parse_int() or 0, 0)
 	}

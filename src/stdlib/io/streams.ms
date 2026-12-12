@@ -104,7 +104,7 @@ export fn read_all(input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
 	return result
 }
 
-fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
+fn read_chunks(input ReadStream[Bytes], max_bytes UInt? = null) Bytes! {
 	var source = input
 	var all = BytesBuilder()
 	var first Bytes? = null

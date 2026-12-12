@@ -5,6 +5,7 @@ import (
 	frexp,
 	ldexp,
 	max,
+	min,
 	parse_big_int,
 	parse_int from "@std/math/math.ms",
 
@@ -227,9 +228,7 @@ export fn rat_of_binary(mantissa &BigInt, exponent Int) BigRat {
 }
 
 fn parse_digits(text &String) BigInt! {
-	value := parse_big(text)
-	if value != null { return ok(value) }
-
+	if value := parse_big_int(text, 10) { return ok(value) }
 	return error(Error("bigrat: invalid data", kind: "EBADMSG"))
 }
 
@@ -357,7 +356,7 @@ fn BigFloat.abs() BigFloat {
 
 // Returns the sum, rounded once at the larger operand precision.
 fn BigFloat.add(other &BigFloat) BigFloat {
-	bits := larger(self.prec, other.prec)
+	bits := max(self.prec, other.prec)
 	if self.mant.sign() == 0 {
 		return make(round_to(other.mant, other.exp, false, bits), bits)
 	}
@@ -365,8 +364,8 @@ fn BigFloat.add(other &BigFloat) BigFloat {
 		return make(round_to(self.mant, self.exp, false, bits), bits)
 	}
 
-	top_self := self.exp + bit_length(self.mant)
-	top_other := other.exp + bit_length(other.mant)
+	top_self := self.exp + self.mant.bit_length()
+	top_other := other.exp + other.mant.bit_length()
 	if top_self - top_other > bits + 2 {
 		return make(absorb(self.mant, self.exp, other.mant.sign(), bits), bits)
 	}
@@ -374,7 +373,7 @@ fn BigFloat.add(other &BigFloat) BigFloat {
 		return make(absorb(other.mant, other.exp, self.mant.sign(), bits), bits)
 	}
 
-	low := smaller(self.exp, other.exp)
+	low := min(self.exp, other.exp)
 	total := shl(self.mant, self.exp - low) + shl(other.mant, other.exp - low)
 	return make(round_to(total, low, false, bits), bits)
 }
@@ -386,7 +385,7 @@ fn BigFloat.subtract(other &BigFloat) BigFloat {
 
 // Returns the product, rounded once at the larger operand precision.
 fn BigFloat.multiply(other &BigFloat) BigFloat {
-	bits := larger(self.prec, other.prec)
+	bits := max(self.prec, other.prec)
 	return make(
 		round_to(self.mant * other.mant, self.exp + other.exp, false, bits), bits
 	)
@@ -399,7 +398,7 @@ fn BigFloat.divide(other &BigFloat) BigFloat! {
 		return error(Error("bigfloat: invalid input", kind: "EINVAL"))
 	}
 
-	bits := larger(self.prec, other.prec)
+	bits := max(self.prec, other.prec)
 	var top = self.mant.clone()
 	if other.mant.sign() < 0 {
 		top = -top
@@ -421,8 +420,8 @@ fn BigFloat.sqrt() BigFloat! {
 
 	var padding = 0
 	wanted := 2 * (self.prec + 2)
-	if bit_length(self.mant) < wanted {
-		padding = wanted - bit_length(self.mant)
+	if self.mant.bit_length() < wanted {
+		padding = wanted - self.mant.bit_length()
 	}
 	if (self.exp - padding) % 2 != 0 {
 		padding += 1
@@ -448,13 +447,13 @@ fn BigFloat.compare(other &BigFloat) Int {
 
 	// The leading bit's position orders the magnitudes without aligning them across
 	// the exponent gap.
-	own_top := self.exp + bit_length(self.mant)
-	other_top := other.exp + bit_length(other.mant)
+	own_top := self.exp + self.mant.bit_length()
+	other_top := other.exp + other.mant.bit_length()
 	if own_top != other_top {
 		return own_top.compare(other_top) * self.mant.sign()
 	}
 
-	low := smaller(self.exp, other.exp)
+	low := min(self.exp, other.exp)
 	return shl(self.mant, self.exp - low).compare(shl(other.mant, other.exp - low))
 }
 
@@ -562,20 +561,10 @@ export fn parse_big_float(text &String, precision Int) BigFloat! {
 	return error(Error("bigfloat: invalid data", kind: "EBADMSG"))
 }
 
-fn larger(left, right Int) Int {
-	if left >= right { return left }
-	return right
-}
-
-fn smaller(left, right Int) Int {
-	if left <= right { return left }
-	return right
-}
-
 // Adds a nonzero value too small to reach `prec` bits of `leading`: nudges `leading` by
 // a quarter unit toward the small value's sign.
 fn absorb(leading &BigInt, exp, nudge, prec Int) Binary {
-	padding := prec + 4 - bit_length(leading)
+	padding := prec + 4 - leading.bit_length()
 	var widened = leading.clone()
 	var low = exp
 
@@ -592,11 +581,6 @@ fn absorb(leading &BigInt, exp, nudge, prec Int) Binary {
 type Binary {
 	mant BigInt
 	exp Int
-}
-
-fn parse_big(text &String) BigInt? {
-	if value := parse_big_int(text, 10) { return value }
-	return null
 }
 
 fn shl(value &BigInt, count Int) BigInt {
@@ -617,11 +601,6 @@ fn pow10(count Int) BigInt {
 	panic("pow10: negative or oversized exponent")
 }
 
-// Returns the number of bits in the magnitude, 0 for zero.
-fn bit_length(value &BigInt) Int {
-	return value.bit_length()
-}
-
 // Returns the floor of `numerator / denominator` for a positive denominator.
 fn floor_div(numerator, denominator &BigInt) BigInt {
 	quotient := numerator / denominator
@@ -635,7 +614,7 @@ fn floor_div(numerator, denominator &BigInt) BigInt {
 // discarded tail can only break a tie upward.
 fn round_to(mant &BigInt, exp Int, sticky Bool, prec Int) Binary {
 	magnitude := mant.abs()
-	bits := bit_length(magnitude)
+	bits := magnitude.bit_length()
 	if bits <= prec { return Binary(mant: mant.clone(), exp: exp) }
 
 	var shift = bits - prec
@@ -647,7 +626,7 @@ fn round_to(mant &BigInt, exp Int, sticky Bool, prec Int) Binary {
 	if order > 0 or order == 0 and (sticky or odd) {
 		kept += big_int_of_int(1)
 
-		if bit_length(kept) > prec {
+		if kept.bit_length() > prec {
 			kept = shr(kept, 1)
 			shift += 1
 		}
@@ -672,7 +651,7 @@ fn div_parts(numerator, denominator &BigInt, prec Int) Quotient {
 	}
 
 	magnitude := numerator.abs()
-	shift := max(prec + 2 + bit_length(denominator) - bit_length(magnitude), 0)
+	shift := max(prec + 2 + denominator.bit_length() - magnitude.bit_length(), 0)
 	scaled := shl(magnitude, shift)
 	var quotient = scaled / denominator
 	sticky := (scaled % denominator).sign() != 0
@@ -696,7 +675,7 @@ fn binary_to_float(value &Binary, sticky Bool) Float? {
 	if value.mant.sign() == 0 { return 0.0 }
 
 	magnitude := value.mant.abs()
-	bits := bit_length(magnitude)
+	bits := magnitude.bit_length()
 	grid := max(value.exp + bits - 1 - 52, -1074)
 	exponent := max(value.exp, grid)
 	kept := if value.exp < grid {
@@ -716,7 +695,7 @@ fn binary_to_float(value &Binary, sticky Bool) Float? {
 // `magnitude` shifted right by `shift` bits, rounded to nearest with ties to even; `sticky`
 // says nonzero bits lie below it.
 fn shifted_mantissa(magnitude &BigInt, shift Int, sticky Bool) BigInt {
-	if shift > bit_length(magnitude) { return big_int_of_int(0) }
+	if shift > magnitude.bit_length() { return big_int_of_int(0) }
 
 	kept := shr(magnitude, shift)
 	rest := magnitude - shl(kept, shift)

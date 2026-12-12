@@ -126,7 +126,7 @@ export enum NormalizationForm {
 
 // Normalizes the text to `form`. `max_bytes` optionally bounds the UTF-8 output;
 // exceeding it returns `EOVERFLOW`.
-fn String.normalize(form NormalizationForm, max_bytes UInt?) String! {
+fn String.normalize(form NormalizationForm, max_bytes UInt? = null) String! {
 	compose := form == NormalizationForm.Nfc or form == NormalizationForm.Nfkc
 	compat := form == NormalizationForm.Nfkc or form == NormalizationForm.Nfkd
 	return normalize_text(self, compose, compat, max_bytes)

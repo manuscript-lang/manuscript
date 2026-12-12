@@ -20,6 +20,7 @@ import (
 	msrt_promise_drop,
 	msrt_promise_take,
 	msrt_promise_wait from "@std/internal/abi/runtime.ms",
+	body_allowed from "@std/internal/http/serve_types.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
 	pipe_close_reader, pipe_close_writer from "@std/internal/runtime/promises.ms",
 )
@@ -177,7 +178,9 @@ fn var TestExchange.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
 
 	var guard = hold[TestState](self.state)
 	guard.items[0].complete = true
-	if self.request.method.to_string() == "HEAD" or not has_body(status) { return ok() }
+	if self.request.method.to_string() == "HEAD" or not body_allowed(status) {
+		return ok()
+	}
 
 	guard.items[0].body.append_bytes(body)
 }
@@ -196,7 +199,7 @@ fn var TestExchange.write(data &Writable) Void! {
 	if not guard.items[0].sent or guard.items[0].complete {
 		return error(invalid_input())
 	}
-	if not has_body(guard.items[0].status) {
+	if not body_allowed(guard.items[0].status) {
 		return error(invalid_input())
 	}
 	if self.request.method.to_string() == "HEAD" { return ok() }
@@ -218,11 +221,6 @@ export fn finished(state Int) HttpResponse! {
 	))
 }
 
-// Whether a response with this status may carry a body.
-fn has_body(status Int) Bool {
-	return status >= 200 and status != 204 and status != 304
-}
-
 // What a wrapped exchange has sent so far.
 export type TapState {
 	// The status the response went out with; zero before it is sent.
@@ -242,7 +240,7 @@ type Tap {
 // The body bytes the exchange transmits: null for HEAD or a status that forbids a
 // body.
 fn Tap.sent_length(status Int, length UInt) UInt {
-	if self.inner.method() == HttpMethod.Head or not has_body(status) { return 0 }
+	if self.inner.method() == HttpMethod.Head or not body_allowed(status) { return 0 }
 	return length
 }
 

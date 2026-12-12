@@ -25,9 +25,25 @@ import (
 	tag_token from "@std/internal/yaml/scalar.ms",
 )
 
+// What a flow frame stands for: the request itself, or an open container.
+enum FrameKind {
+	Root
+	Sequence
+	Mapping
+}
+
+// Where a flow read stands: `Begin` starts a value inside the innermost container,
+// `Hand` hands it a finished value, and `Open` reads what follows the opening bracket
+// or a comma.
+enum FlowPhase {
+	Begin
+	Hand
+	Open
+}
+
 // A flow container suspended while its child is read.
 type FlowFrame[V] {
-	kind Int = 0
+	kind FrameKind = FrameKind.Root
 	level UInt = 0
 	anchors List[String] = []
 	items List[V] = []
@@ -38,17 +54,14 @@ type FlowFrame[V] {
 }
 
 // The state of a flow value read without recursion. `frames` holds the open containers,
-// innermost last, under a root frame of kind 0 that stands for the request itself; the
-// other kinds are 1 for a sequence and 2 for a mapping. A mapping opened by
-// `key: value` inside a sequence is `single` and holds that one entry. Phase 0 begins a
-// value inside the innermost container, phase 1 hands it a finished value, and phase 2
-// reads what follows the opening bracket or a comma.
+// innermost last, under a root frame. A mapping opened by `key: value` inside a
+// sequence is `single` and holds that one entry.
 type FlowRun[V] {
 	frames List[FlowFrame[V]]
 	child_key Bool
 	empty_key, explicit_pair Bool = false
 	leaf_start UInt = 0
-	phase Int = 0
+	phase FlowPhase = FlowPhase.Begin
 }
 
 // What reading past a finished value leaves: the value to hand on, and whether the
@@ -142,7 +155,7 @@ fn flow_property[V Clonable, B Build[V]](
 
 	// `? key` inside a sequence opens a one-entry mapping with that key.
 	if (
-		run.frames[innermost(run)].kind == 1 and not props.is_key
+		run.frames[innermost(run)].kind == FrameKind.Sequence and not props.is_key
 		and not run.explicit_pair and explicit_start(flow)
 	) {
 		advance(flow)
@@ -190,11 +203,11 @@ fn flow_open[V](var flow &Flow, var run &FlowRun[V], c Int, props FlowProps) Voi
 	flow_space(flow)
 	run.frames.append(
 		FlowFrame[V](
-			kind: if c == 91 { 1 } else { 2 }, level: props.depth,
-			anchors: props.written
+			kind: if c == 91 { FrameKind.Sequence } else { FrameKind.Mapping },
+			level: props.depth, anchors: props.written
 		)
 	)
-	run.phase = 2
+	run.phase = FlowPhase.Open
 }
 
 // Reads a scalar, alias or quoted string after its properties.
@@ -204,12 +217,12 @@ fn flow_scalar[V Clonable, B Build[V]](
 	flow.force_string = props.as_string
 	run.leaf_start = flow.pos
 
-	pair := run.frames[innermost(run)].kind == 1
+	pair := run.frames[innermost(run)].kind == FrameKind.Sequence
 	leaf := flow_leaf(p, flow, c, props.is_key, pair)?
 	run.empty_key = c == 58 or (run.explicit_pair and (c == 44 or c == 93))
 	flow.force_string = false
 	for anchor in props.written.reversed() { define_anchor(p, anchor, leaf.clone()) }
-	run.phase = 1
+	run.phase = FlowPhase.Hand
 	return ok(leaf)
 }
 
@@ -220,7 +233,7 @@ fn flow_begin[V Clonable, B Build[V]](
 ) V! {
 	t := innermost(run)
 	level := run.frames[t].level
-	depth := if run.frames[t].kind == 0 { level } else { level + 1 }
+	depth := if run.frames[t].kind == FrameKind.Root { level } else { level + 1 }
 	props := flow_props(p, flow, run, depth)?
 	c := cur(flow)
 	if c == 42 and not props.written.is_empty() {
@@ -273,7 +286,7 @@ fn separator[V](var flow &Flow, var run &FlowRun[V], closer Int, reason &String)
 	if step(flow) != 44 { return error(flow_invalid(flow, reason)) }
 
 	flow_space(flow)
-	run.phase = 2
+	run.phase = FlowPhase.Open
 	return ok(false)
 }
 
@@ -298,14 +311,18 @@ fn flow_pair[V Clonable, B Build[V]](
 		if cur(flow) != 93 {
 			void separator(flow, run, 93, "expected sequence comma")?
 		}
-		run.phase = 2
+		run.phase = FlowPhase.Open
 		return ok()
 	}
 
 	advance(flow)
 	flow_space(flow)
-	run.frames.append(FlowFrame[V](kind: 2, level: level + 1, name: name, single: true))
-	run.phase = 0
+	run.frames.append(
+		FlowFrame[V](
+			kind: FrameKind.Mapping, level: level + 1, name: name, single: true
+		)
+	)
+	run.phase = FlowPhase.Begin
 }
 
 // Hands a finished value to the sequence at the top of the stack.
@@ -352,7 +369,7 @@ fn sequence_next[V](flow &Flow, var run &FlowRun[V]) Bool! {
 		return error(flow_invalid(flow, "expected flow sequence value"))
 	}
 
-	run.phase = 0
+	run.phase = FlowPhase.Begin
 	return ok(false)
 }
 
@@ -370,7 +387,7 @@ fn flow_empty_key[V Clonable, B Build[V]](
 	run.frames[t].name = ""
 	run.frames[t].quoted_key = false
 	count(p.ctx, run.frames[t].level + 1)?
-	run.phase = 1
+	run.phase = FlowPhase.Hand
 	return ok(true)
 }
 
@@ -399,13 +416,13 @@ fn mapping_key[V Clonable, B Build[V]](
 
 	if cur(flow) == 44 or cur(flow) == 125 {
 		count(p.ctx, level + 1)?
-		run.phase = 1
+		run.phase = FlowPhase.Hand
 		return ok()
 	}
 
 	if step(flow) != 58 { return error(flow_invalid(flow, "expected mapping colon")) }
 
-	run.phase = 0
+	run.phase = FlowPhase.Begin
 }
 
 // Reads what follows the opening bracket or a comma of a mapping: a key and its colon.
@@ -424,7 +441,7 @@ fn mapping_next[V Clonable, B Build[V]](
 
 // The sequence or mapping a closed frame holds.
 fn frame_value[V Clonable, B Build[V]](p &Parser[V, B], frame FlowFrame[V]) V {
-	if frame.kind == 1 { return p.build.array(frame.items) }
+	if frame.kind == FrameKind.Sequence { return p.build.array(frame.items) }
 	return p.build.object(frame.entries)
 }
 
@@ -440,7 +457,7 @@ fn flow_close[V Clonable, B Build[V]](
 	done := frame_value(p, frame)
 	for anchor in anchors.reversed() { define_anchor(p, anchor, done.clone()) }
 	run.empty_key = false
-	run.phase = 1
+	run.phase = FlowPhase.Hand
 	return done
 }
 
@@ -449,7 +466,9 @@ fn flow_close[V Clonable, B Build[V]](
 fn flow_next[V Clonable, B Build[V]](
 	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
 ) Bool! {
-	if run.frames[innermost(run)].kind == 1 { return sequence_next(flow, run) }
+	if run.frames[innermost(run)].kind == FrameKind.Sequence {
+		return sequence_next(flow, run)
+	}
 	return mapping_next(p, flow, run)
 }
 
@@ -457,7 +476,7 @@ fn flow_next[V Clonable, B Build[V]](
 fn flow_after[V Clonable, B Build[V]](
 	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
 ) FlowNext[V]! {
-	if run.frames[innermost(run)].kind == 1 {
+	if run.frames[innermost(run)].kind == FrameKind.Sequence {
 		return sequence_after(p, flow, run, done)
 	}
 	return mapping_after(p, flow, run, done)
@@ -472,14 +491,14 @@ export fn flow_value[V Clonable, B Build[V]](
 	var done = p.build.null_value()
 
 	while true {
-		if run.phase == 0 {
+		if run.phase == FlowPhase.Begin {
 			done = flow_begin(p, flow, run)?
 			continue
 		}
 
 		var closing = false
 
-		if run.phase == 2 {
+		if run.phase == FlowPhase.Open {
 			closing = flow_next(p, flow, run)?
 		} else {
 			if run.frames.length() == 1 { return ok(done) }

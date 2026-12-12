@@ -105,7 +105,7 @@ Decodes only the scalar ending at exclusive absolute byte offset end, or at the 
 Earlier malformed bytes do not invalidate a valid final scalar. An empty prefix returns Incomplete.
 Requires end <= data.length(); an offset past the end faults. A trailing proper prefix of a scalar returns Incomplete.
 */
-export fn decode_last(data &Bytes, end UInt?) Utf8Decode {
+export fn decode_last(data &Bytes, end UInt? = null) Utf8Decode {
 	stop := end or data.length()
 	if stop > data.length() {
 		panic("utf8.decode_last: end must be between zero and the byte length")

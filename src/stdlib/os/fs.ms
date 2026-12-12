@@ -266,7 +266,7 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
-fn FileHandle.read(max_bytes UInt?) Bytes?! {
+fn FileHandle.read(max_bytes UInt? = null) Bytes?! {
 	return io_read(self.native, max_bytes)
 }
 
@@ -279,7 +279,7 @@ fn FileHandle.write(data &Writable) Void! {
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
 // A short or empty result means the end of the file was reached.
-fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
+fn FileHandle.read_at(offset UInt, max_bytes UInt? = null) Bytes! {
 	return fs_file_read_at(self.native, offset, max_bytes)
 }
 
@@ -292,7 +292,7 @@ fn FileHandle.write_at(offset UInt, data &Writable) Void! {
 
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
-fn FileHandle.read_file(max_bytes UInt?) Bytes! {
+fn FileHandle.read_file(max_bytes UInt? = null) Bytes! {
 	return file_read_whole(self.native, max_bytes)
 }
 
