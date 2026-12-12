@@ -31,6 +31,7 @@ bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData
   const MirPipelineOptions pipeline = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
                                        .count_ops = options->count_ops};
   module->inline_leaves = options->cranelift.len != 0;
+  module->scalar_vectors = options->cranelift.len != 0;
   return mir_pipeline_prepare(module, &pipeline, why) &&
          (!options->optimize || mir_optimize(module, options->verify, why)) &&
          mir_pipeline_finish(module, &pipeline, data, why);

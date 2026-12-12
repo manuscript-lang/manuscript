@@ -11,6 +11,8 @@
 
 static inline const char *tbaa_text(const EmitCx *cx) { return cx->tbaa != NULL ? cx->tbaa : ""; }
 static inline const char *align_text(const EmitCx *cx) { return cx->unaligned ? ", align 1" : ""; }
+/* A vector is as wide as its lanes in a list or record that placed it at a lane's alignment, not its own: always say so. */
+static inline const char *leaf_align_text(const EmitCx *cx, MirLeaf leaf) { return mir_leaf_is_vec(leaf) ? ", align 1" : align_text(cx); }
 
 EmitAddr emit_address(EmitCx *cx, const char *base, uint32_t offset) {
   EmitAddr address;
@@ -33,16 +35,17 @@ void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, Emit
   if (kind->widen == EMIT_SAME) {
     ms_strbuild_append_text(out, "  ");
     emit_name(cx, out, dst, index);
-    ms_strbuild_printf(out, " = load %s, ptr %s%s%s\n", kind->mem, address.text, align_text(cx), tbaa_text(cx));
+    ms_strbuild_printf(out, " = load %s, ptr %s%s%s\n", kind->mem, address.text, leaf_align_text(cx, leaf), tbaa_text(cx));
     return;
   }
   uint32_t n = cx->next++;
-  ms_strbuild_printf(out, "  %%l%u = load %s, ptr %s%s%s\n  ", n, kind->mem, address.text, align_text(cx), tbaa_text(cx));
+  ms_strbuild_printf(out, "  %%l%u = load %s, ptr %s%s%s\n  ", n, kind->mem, address.text, leaf_align_text(cx, leaf), tbaa_text(cx));
   emit_name(cx, out, dst, index);
   switch (kind->widen) {
   case EMIT_SEXT: ms_strbuild_printf(out, " = sext %s %%l%u to i64\n", kind->mem, n); break;
   case EMIT_ZEXT: ms_strbuild_printf(out, " = zext %s %%l%u to i64\n", kind->mem, n); break;
   case EMIT_BOOL: ms_strbuild_printf(out, " = trunc i8 %%l%u to i1\n", n); break;
+  case EMIT_VBOOL: ms_strbuild_printf(out, " = trunc %s %%l%u to %s\n", kind->mem, n, kind->reg); break;
   default: ms_strbuild_printf(out, " = fpext float %%l%u to double\n", n); break;
   }
 }
@@ -53,11 +56,17 @@ void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, Emi
   if (kind->widen == EMIT_SAME) {
     ms_strbuild_printf(out, "  store %s ", kind->mem);
     emit_name(cx, out, src, index);
-    ms_strbuild_printf(out, ", ptr %s%s%s\n", address.text, align_text(cx), tbaa_text(cx));
+    ms_strbuild_printf(out, ", ptr %s%s%s\n", address.text, leaf_align_text(cx, leaf), tbaa_text(cx));
     return;
   }
   const char *op = kind->widen == EMIT_BOOL ? "zext i1 " : (kind->widen == EMIT_FPEXT ? "fptrunc double " : "trunc i64 ");
   uint32_t n = cx->next++;
+  if (kind->widen == EMIT_VBOOL) {
+    ms_strbuild_printf(out, "  %%t%u = zext %s ", n, kind->reg);
+    emit_name(cx, out, src, index);
+    ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s, align 1%s\n", kind->mem, kind->mem, n, address.text, tbaa_text(cx));
+    return;
+  }
   ms_strbuild_printf(out, "  %%t%u = %s", n, op);
   emit_name(cx, out, src, index);
   ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s%s\n", kind->mem, kind->mem, n, address.text,
@@ -153,6 +162,14 @@ void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, 
   MsStrBuild *out = cx->out;
   const MirLeaf have = emit_value_leaves(cx, src).ptr[src_index];
   const char *type = emit_leaf_type(emit_value_leaves(cx, dst).ptr[out_index]), *from = emit_leaf_type(have);
+  if (mir_leaf_is_vec(have)) { /* a vector register copies as itself */
+    ms_strbuild_append_text(out, "  ");
+    emit_name(cx, out, dst, out_index);
+    ms_strbuild_printf(out, " = bitcast %s ", type);
+    emit_name(cx, out, src, src_index);
+    ms_strbuild_printf(out, " to %s\n", type);
+    return;
+  }
   if (type[0] == 'p' || from[0] == 'p') {
     char name[40];
     emit_leaf_as(cx, have, src, src_index, name, sizeof name);
@@ -179,6 +196,10 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
   const char *type = emit_leaf_type(leaf);
   ms_strbuild_append_text(cx->out, "  ");
   emit_name(cx, cx->out, dst, index);
+  if (mir_leaf_is_vec(leaf)) {
+    ms_strbuild_printf(cx->out, " = bitcast %s zeroinitializer to %s\n", type, type);
+    return;
+  }
   ms_strbuild_append_text(cx->out, type[0] == 'd'   ? " = fadd double 0.0, 0.0\n"
                                    : type[0] == 'p' ? " = getelementptr i8, ptr null, i64 0\n"
                                    : type[1] == '1' ? " = or i1 false, false\n"

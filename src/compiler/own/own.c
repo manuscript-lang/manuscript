@@ -116,6 +116,7 @@ static MsClass slot_class(MsClassifier *classifier, const MsDef *def, MsTy ty, M
 
 static MsClass compute_class(MsClassifier *classifier, MsTy ty) {
   const MsTyTable *table = &classifier->program->types;
+  if (ms_ty_is(table, ty, MS_BUILTIN_Simd)) return MS_CLASS_COPY; /* a register of numbers */
   switch (ms_ty_kind(table, ty)) {
   case MS_TY_PRIMITIVE:
   case MS_TY_NATIVE:

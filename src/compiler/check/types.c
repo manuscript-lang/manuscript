@@ -267,6 +267,7 @@ bool ms_ty_is_plain_scalar(const MsTyTable *table, MsTy ty) {
     return ms_ty_is_plain_scalar(table, ms_ty_args(table, ty)[0]);
   const MsTyKind kind = ms_ty_kind(table, ty);
   if (kind == MS_TY_PRIMITIVE) return !ms_ty_is(table, ty, MS_BUILTIN_String);
+  if (ms_ty_is(table, ty, MS_BUILTIN_Simd)) return true; /* a register of numbers: it copies like one */
   return kind == MS_TY_NATIVE && (ms_ty_is(table, ty, MS_BUILTIN_Decimal) || ms_ty_is(table, ty, MS_BUILTIN_Ptr) ||
                                   ms_ty_is(table, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(table, ty, MS_BUILTIN_CFn));
 }
@@ -723,6 +724,7 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty prop) {
   const MsBuiltin b = ms_ty_builtin(types, ty);
   if (b == MS_BUILTIN_Decimal || b == MS_BUILTIN_Bytes) return true;
   if (b == MS_BUILTIN_Array) return args_have(program, ty, prop);
+  if (b == MS_BUILTIN_Simd) return prop == MS_PROPERTY_CLONABLE || prop == MS_PROPERTY_DATA; /* compare lanes with equal_lanes */
   if (b == MS_BUILTIN_List || b == MS_BUILTIN_Map || b == MS_BUILTIN_Set) return prop != MS_PROPERTY_HASHABLE && args_have(program, ty, prop);
   if (b == MS_BUILTIN_BigInt || b == MS_BUILTIN_Regex || b == MS_BUILTIN_Timestamp) return prop == MS_PROPERTY_EQUAL && b != MS_BUILTIN_Regex;
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return false;

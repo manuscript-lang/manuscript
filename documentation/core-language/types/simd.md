@@ -1,0 +1,61 @@
++++
+title = "SIMD vectors"
+weight = 4
++++
+
+# SIMD vectors
+
+`Simd[T, N]` holds `N` numbers of type `T` and works on all of them at once. Use it when the same step runs over many values, such as a distance table or a pixel row. The compiler turns each method into one vector instruction where the machine has one.
+
+`T` is a number type or `Bool`. `N` is a power of two from 2 to 64, and the vector is at most 512 bits, so `Simd[Int16, 32]` is valid and `Simd[Int16, 3]` or `Simd[Float, 16]` is not. A `Simd` is a plain value: it copies, passes by value and has no owner to drop.
+
+<!-- manuscript-example: {"mode":"check"} -->
+```manuscript
+fn main() Void {
+    a := Simd[Int16, 8](fill: 3)
+    b := Simd[Int16, 8](fill: 4)
+    c := a.add(b).multiply(b)
+    print(c.lane(2))
+
+    mask := a.less_lanes(b)
+    print(a.select(mask, b).lane(0))
+    print(mask.all())
+}
+```
+
+## Operations
+
+Every operation works lane by lane. Integer lanes wrap at their width and never fault.
+
+| Method | Result |
+| --- | --- |
+| `Simd[T, N](fill: x)` | every lane is `x` |
+| `add`, `subtract`, `multiply`, `min`, `max` | lane arithmetic; `min` and `max` follow the lane type's signedness |
+| `divide` | lane division, for `Float32` and `Float` lanes |
+| `bit_and`, `bit_or`, `bit_xor`, `bit_not` | lane bit operations, for integer and `Bool` lanes |
+| `equal_lanes`, `not_equal_lanes`, `less_lanes`, `less_equal_lanes`, `greater_lanes`, `greater_equal_lanes` | a `Simd[Bool, N]` mask |
+| `v.select(mask, other)` | lane `i` of `v` where the mask is true, else lane `i` of `other` |
+| `any()`, `all()` | whether some or every mask lane is true |
+| `lane(i)` | one lane; `i` outside 0 to `N - 1` faults |
+
+A `Simd` has no `==` or `<`: they would have to answer for the whole vector. Use `equal_lanes` or `less_lanes` for a mask, then `all()` or `any()`.
+
+## Lists
+
+`xs.load(i)` reads `N` elements from `xs` starting at `i`, and `xs.store(i, v)` writes them back. Both fault unless all `N` elements are in the list. `N` comes from the type the result is given:
+
+<!-- manuscript-example: {"mode":"check"} -->
+```manuscript
+fn main() Void {
+    var xs = [1, 2, 3, 4, 5, 6, 7, 8]
+    v Simd[Int, 4] := xs.load(2)
+    xs.store(0, v.add(Simd[Int, 4](fill: 10)))
+    print(xs)
+}
+```
+
+A `Simd` cannot cross the native boundary: an `extern fn` rejects it.
+
+## A whole kernel
+
+`bench/perf/simd/main.ms` computes 16 Levenshtein distances in one pass: lane `k` of each row vector is candidate `k`. It is about 16 times faster than the same recurrence one pair at a time. The default target is x86-64 with SSE2, so a 16-lane `Int16` vector is two 128-bit registers.

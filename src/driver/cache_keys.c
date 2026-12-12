@@ -259,7 +259,7 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
   case MK_LIST: case MK_REF:
     hash_ty_canon(h, td->elem);
     break;
-  case MK_ARRAY:
+  case MK_ARRAY: case MK_VEC:
     hash_ty_canon(h, td->elem);
     hash_u32(h->ctx, td->id);
     break;
