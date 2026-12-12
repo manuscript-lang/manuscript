@@ -176,7 +176,7 @@ static MsLinkCacheRequest cache_request(const TestInput *in, MsSpan output) {
       .source_path = ms_pipeline_source_path(&in->checked.graph, ms_pipeline_graph_entry_index(&in->checked.graph)),
       .build_type = invocation->build_type, .output = output,
       .link = invocation->link.ptr, .link_count = invocation->link.len,
-      .static_libc = invocation->static_libc, .tests = true, .temporary = true, .bench = in->bench,
+      .static_libc = invocation->static_libc, .cpu = invocation->cpu, .tests = true, .temporary = true, .bench = in->bench,
       .count_ops = in->bench && in->options->ops};
 }
 
@@ -252,7 +252,7 @@ bool test_input_build(TestInput *in, int *status) {
                                    .graph = &in->checked.graph,
                                    .build_type = invocation->build_type, .output = in->executable,
                                    .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                   .static_libc = invocation->static_libc, .temporary = true, .tests = true,
+                                   .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true, .tests = true,
                                    .bench = in->bench, .count_ops = in->bench && in->options->ops,
                                    .test_names = in->names.ptr, .test_name_count = in->names.len,
                                    .mod_keep_keys = ms_strbuild_span(&in->checked.mod_keep_keys),

@@ -6,9 +6,9 @@
 
 // Small helpers shared by the benchmark tools: environment, files, shell commands.
 import (
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
-	host from "@std/os/path.ms",
+	dirname from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
 	compile from "@std/regex.ms",
 	monotonic, seconds from "@std/time.ms",
@@ -16,7 +16,7 @@ import (
 
 // The value of environment variable `name`, or `fallback`.
 export fn env(name, fallback &String) String {
-	all := environment().get_or(Map[String, String]())
+	all := env_vars().get_or(Map[String, String]())
 	value := all.get(name)
 	if value != null { return value.clone() }
 
@@ -38,7 +38,7 @@ export fn must_read(path &String) String {
 
 // Replaces the file at `path`, creating its directory first.
 export fn write_text(path, text &String) Void {
-	create_directory(host().dirname(path), recursive: true).get()
+	create_directory(dirname(path), recursive: true).get()
 	write_file(path, text, replace: true).wait().get()
 }
 

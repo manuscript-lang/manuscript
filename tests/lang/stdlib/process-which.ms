@@ -4,7 +4,7 @@ import (
 	Closeable from "@std/core.ms",
 	env_vars, set_env, unset_env from "@std/os/env.ms",
 	chmod, create_directory, temporary, write_file from "@std/os/fs.ms",
-	host from "@std/os/path.ms",
+	join from "@std/os/path.ms",
 	change_directory, which, working_directory from "@std/os/process.ms",
 	Os, os from "@std/os/system.ms",
 	expect_equal from "@std/test/test.ms",
@@ -57,17 +57,17 @@ test "which preserves PATH order and rejects directories and nonexecutable files
 	separator := if windows { ";" } else { ":" }
 	suffix := if windows { ".EXE" } else { "" }
 	root := directory.path()
-	blocked := host().join([root.clone(), "blocked"])
-	first := host().join([root.clone(), "first"])
-	second := host().join([root.clone(), "second"])
+	blocked := join([root.clone(), "blocked"])
+	first := join([root.clone(), "first"])
+	second := join([root.clone(), "second"])
 	create_directory(blocked, false)?
 	create_directory(first, false)?
 	create_directory(second, false)?
-	create_directory(host().join([blocked.clone(), f"probe{suffix}"]), false)?
+	create_directory(join([blocked.clone(), f"probe{suffix}"]), false)?
 
-	expected := host().join([first.clone(), f"probe{suffix}"])
+	expected := join([first.clone(), f"probe{suffix}"])
 	make_program(expected)?
-	make_program(host().join([second.clone(), f"probe{suffix}"]))?
+	make_program(join([second.clone(), f"probe{suffix}"]))?
 	set_env(
 		"PATH", f"{separator}{blocked}{separator}{first}{separator}{second}{separator}"
 	)?
@@ -76,7 +76,7 @@ test "which preserves PATH order and rejects directories and nonexecutable files
 	expect_equal(which("missing-manuscript-program"), null)?
 	expect_equal(which(""), null)?
 
-	mode_path := host().join([first, f"mode{suffix}"])
+	mode_path := join([first, f"mode{suffix}"])
 	write_file(mode_path, "fixture", false).wait()?
 	chmod(mode_path, 384)?
 	expect_equal(which("mode") != null, windows)?
@@ -89,7 +89,7 @@ test "which accepts suffixed names and explicit paths without searching PATH" {
 	_restore := save_search_environment()?
 	windows := os() == Os.Windows
 	name := if windows { "program.EXE" } else { "program.bin" }
-	path := host().join([directory.path(), name.clone()])
+	path := join([directory.path(), name.clone()])
 	make_program(path)?
 	set_env("PATH", directory.path())?
 	set_env("PATHEXT", ".EXE;.CMD")?
@@ -101,7 +101,7 @@ test "which accepts suffixed names and explicit paths without searching PATH" {
 	expect_equal(which(forward), forward)?
 	expect_equal(which(native), native)?
 
-	missing := host().join([directory.path(), "missing.EXE"])
+	missing := join([directory.path(), "missing.EXE"])
 	expect_equal(which(missing), null)?
 }
 
@@ -113,18 +113,18 @@ test "which honors PATHEXT defaults and skips empty PATH entries" {
 	path_key := if windows { "pAtH" } else { "PATH" }
 	extension_key := if windows { "pAtHeXt" } else { "PATHEXT" }
 	selected_suffix := if windows { ".RUN" } else { "" }
-	selected := host().join([root.clone(), f"selected{selected_suffix}"])
+	selected := join([root.clone(), f"selected{selected_suffix}"])
 	make_program(selected)?
-	make_program(host().join([root.clone(), "selected.CMD"]))?
-	make_program(host().join([root.clone(), "ignored.EXE"]))?
+	make_program(join([root.clone(), "selected.CMD"]))?
+	make_program(join([root.clone(), "ignored.EXE"]))?
 	set_env(path_key, root)?
 	set_env(extension_key, ".RUN;.CMD")?
 	expect_equal(which("selected"), selected)?
-	expect_equal(which(host().join([root.clone(), "selected"])), selected)?
+	expect_equal(which(join([root.clone(), "selected"])), selected)?
 	expect_equal(which("ignored"), null)?
 
 	default_suffix := if windows { ".CMD" } else { "" }
-	default_path := host().join([root.clone(), f"default{default_suffix}"])
+	default_path := join([root.clone(), f"default{default_suffix}"])
 	make_program(default_path)?
 	unset_env(extension_key)?
 	expect_equal(which("default"), default_path)?

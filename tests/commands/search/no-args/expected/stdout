@@ -69,7 +69,7 @@ http         ClientResponse +21
 ip           Cidr, DnsKind +5
 mail         Address, Message +4
 mime         HeaderField, Headers +11
-net          Connection +22
+net          Connection +20
 router       Route, RouteParams +5
 sse          SseEvent, SseLimits +1
 tls          CertificateInfo +4
@@ -78,7 +78,7 @@ websocket    WebSocket +3
 dotenv       load_dotenv
 env          env, env_vars, set_env +1
 fs           CloneMode, CopyOptions +45
-path         Glob, Path, PathParts +3
+path         Glob, Path, basename +18
 process      CommandOutput +29
 system       CpuInfo, Endianness +27
 tree         EmbeddedTree, FileTree +7

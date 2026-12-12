@@ -9,7 +9,7 @@
 import (
 	parse from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	compile from "@std/regex.ms",
 
 	root from "./core/model.ms",
@@ -176,7 +176,7 @@ fn errors_table(runs &List[Run], lang &String) String {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	paths := if args.is_empty() { [f"{root()}/results/runs.jsonl"] } else { args }
 	var runs = List[Run]()
 	for path in paths {

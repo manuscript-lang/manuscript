@@ -17,8 +17,8 @@ import (
 	JsonValue, parse from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
 	round from "@std/math/math.ms",
-	arguments from "@std/os/env.ms",
 	GlobOptions, access, glob, stat from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 	now, parse_timestamp from "@std/time.ms",
 
 	root from "./core/model.ms",
@@ -465,7 +465,7 @@ fn render(src_arg &String?) Int {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.length() >= 2 and args[0] == "collect" {
 		return collect(args.slice(1, args.length()).clone().get_or([]))
 	}

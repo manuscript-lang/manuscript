@@ -9,7 +9,7 @@ import (
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
 	env_vars from "@std/os/env.ms",
 	access, stat from "@std/os/fs.ms",
-	host from "@std/os/path.ms",
+	join from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
@@ -563,7 +563,7 @@ export fn which(name &String) String? {
 		candidate := if directory == "" {
 			name.clone()
 		} else {
-			host().join([directory, name.clone()])
+			join([directory, name.clone()])
 		}
 		found := runnable_candidate(candidate, extensions, windows)
 		if found != null { return found }

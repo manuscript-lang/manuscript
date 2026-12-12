@@ -11,7 +11,7 @@ import (
 	Listener,
 	bind_datagram,
 	listen,
-	with_resolver from "@std/net/net.ms",
+	resolve_dns from "@std/net/net.ms",
 	parse_certificates, verify_certificates from "@std/net/tls.ms",
 	expect_equal, expect_error from "@std/test/test.ms",
 	milliseconds, timestamp from "@std/time.ms",
@@ -323,76 +323,100 @@ test "TLS certificate parsing and verification edge cases" {
 // ms: allow_effect std.net.connect
 // ms: allow_effect std.clock.read
 fn run_dns_queries_inner(server_addr &String) Void! {
-	var net = with_resolver(server_addr)?
-
 	// A, AAAA, CNAME, NS, MX, TXT, PTR (v4 + v6), SRV
-	a_recs := net.resolve_dns("a.edge.test", DnsKind.A)?
+	a_recs := resolve_dns(
+		"a.edge.test", DnsKind.A, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(a_recs.length(), 2)?
 	expect_equal(a_recs[0].value, "192.0.2.1")?
 	expect_equal(a_recs[1].value, "198.51.100.1")?
 
-	a_max := net.resolve_dns("a.edge.test", DnsKind.A, DnsOptions(max_records: 1))?
+	a_max := resolve_dns(
+		"a.edge.test", DnsKind.A,
+		DnsOptions(max_records: 1, resolver: server_addr.clone())
+	)?
 	expect_equal(a_max.length(), 1)?
 	expect_equal(a_max[0].value, "192.0.2.1")?
 
-	v6_recs := net.resolve_dns("v6.edge.test", DnsKind.AAAA)?
+	v6_recs := resolve_dns(
+		"v6.edge.test", DnsKind.AAAA, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(v6_recs.length(), 1)?
 	expect_equal(v6_recs[0].value, "2001:db8::1")?
 
-	cn_recs := net.resolve_dns("cname.edge.test", DnsKind.CNAME)?
+	cn_recs := resolve_dns(
+		"cname.edge.test", DnsKind.CNAME, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(cn_recs[0].value, "target.edge.test.")?
 
-	ns_recs := net.resolve_dns("ns.edge.test", DnsKind.NS)?
+	ns_recs := resolve_dns(
+		"ns.edge.test", DnsKind.NS, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(ns_recs[0].value, "ns1.edge.test.")?
 
-	mx_recs := net.resolve_dns("mx.edge.test", DnsKind.MX)?
+	mx_recs := resolve_dns(
+		"mx.edge.test", DnsKind.MX, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(mx_recs[0].priority, 10)?
 	expect_equal(mx_recs[0].value, "mail.edge.test.")?
 
-	txt_recs := net.resolve_dns("txt.edge.test", DnsKind.TXT)?
+	txt_recs := resolve_dns(
+		"txt.edge.test", DnsKind.TXT, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(txt_recs[0].value, "hi world\u{fffd}3")?
 
-	ptr_v4 := net.resolve_dns("192.0.2.5", DnsKind.PTR)?
+	ptr_v4 := resolve_dns(
+		"192.0.2.5", DnsKind.PTR, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(ptr_v4[0].value, "ptr.edge.test.")?
 
-	ptr_v6 := net.resolve_dns("::1", DnsKind.PTR)?
+	ptr_v6 := resolve_dns("::1", DnsKind.PTR, DnsOptions(resolver: server_addr.clone()))?
 	expect_equal(ptr_v6[0].value, "v6ptr.edge.test.")?
 
-	srv_recs := net.resolve_dns("_svc._tcp.edge.test", DnsKind.SRV)?
+	srv_recs := resolve_dns(
+		"_svc._tcp.edge.test", DnsKind.SRV, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(srv_recs[0].priority, 5)?
 	expect_equal(srv_recs[0].weight, 10)?
 	expect_equal(srv_recs[0].port, 8443)?
 	expect_equal(srv_recs[0].value, "srv.edge.test.")?
 
 	// UDP TC=1 truncation -> TCP fallback
-	trunc_recs := net.resolve_dns("trunc.edge.test", DnsKind.A)?
+	trunc_recs := resolve_dns(
+		"trunc.edge.test", DnsKind.A, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(trunc_recs.length(), 1)?
 	expect_equal(trunc_recs[0].value, "203.0.113.7")?
 
 	// NXDOMAIN, NOERROR empty, SERVFAIL
-	nxd := expect_error(net.resolve_dns("missing.edge.test", DnsKind.A))?
+	nxd := expect_error(resolve_dns(
+		"missing.edge.test", DnsKind.A, DnsOptions(resolver: server_addr.clone())
+	))?
 	expect_equal(nxd.kind, "EIO")?
 	expect_equal(nxd.message, "cannot resolve host")?
 
-	emp := net.resolve_dns("empty.edge.test", DnsKind.A)?
+	emp := resolve_dns(
+		"empty.edge.test", DnsKind.A, DnsOptions(resolver: server_addr.clone())
+	)?
 	expect_equal(emp.length(), 0)?
 
-	srv_fail := expect_error(net.resolve_dns(
-		"fail.edge.test", DnsKind.A, DnsOptions(timeout: milliseconds(500))
+	srv_fail := expect_error(resolve_dns(
+		"fail.edge.test", DnsKind.A,
+		DnsOptions(timeout: milliseconds(500), resolver: server_addr.clone())
 	))?
 	expect_equal(srv_fail.kind, "EIO")?
 	expect_equal(srv_fail.message, "DNS server refused the query")?
 
-	// Invalid names: EINVAL, then closing the network: EBADF
-	e_empty := expect_error(net.resolve_dns("", DnsKind.A))?
+	// Invalid names: EINVAL
+	e_empty := expect_error(
+		resolve_dns("", DnsKind.A, DnsOptions(resolver: server_addr.clone()))
+	)?
 	expect_equal(e_empty.kind, "EINVAL")?
 
-	e_nul := expect_error(net.resolve_dns("bad\u{0000}name", DnsKind.A))?
+	e_nul := expect_error(resolve_dns(
+		"bad\u{0000}name", DnsKind.A, DnsOptions(resolver: server_addr.clone())
+	))?
 	expect_equal(e_nul.kind, "EINVAL")?
-	void net.close()
-
-	e_closed := expect_error(net.resolve_dns("a.edge.test", DnsKind.A))?
-	expect_equal(e_closed.kind, "EBADF")?
 }
 
 // ms: allow_effect std.net.resolve
@@ -400,19 +424,14 @@ fn run_dns_queries_inner(server_addr &String) Void! {
 // ms: allow_effect std.clock.read
 fn run_dns_queries(server_addr &String) Void! {
 	res := run_dns_queries_inner(server_addr)
-	stopper := with_resolver(server_addr)
-
-	if stopper.is_ok() {
-		s := stopper.get()
-		void s.resolve_dns(
-			"quit.edge.test", DnsKind.TXT, DnsOptions(timeout: milliseconds(500))
-		)
-	}
-
+	void resolve_dns(
+		"quit.edge.test", DnsKind.TXT,
+		DnsOptions(timeout: milliseconds(500), resolver: server_addr.clone())
+	)
 	return res
 }
 
-test "DNS client record types, TCP fallback, rcodes, and network filter" {
+test "DNS client record types, TCP fallback, and rcodes" {
 	tcp := listen("127.0.0.1:0")?
 	server_addr := tcp.address()
 	var udp = bind_datagram(server_addr)?

@@ -1,0 +1,8 @@
+build
+main.ms
+--build-type
+Release
+--cpu
+native
+-o
+out

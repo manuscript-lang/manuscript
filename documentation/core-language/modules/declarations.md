@@ -20,7 +20,7 @@ One statement can import from several modules: parenthesize comma-separated `nam
 import (
     Deque from "@std/collections/deque.ms",
     Queue from "@std/collections/queue.ms",
-    PathParts from "@std/os/path.ms",
+    Glob from "@std/os/path.ms",
 )
 ```
 
