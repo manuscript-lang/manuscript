@@ -45,7 +45,7 @@ uuid         namespace_dns +7
 xml          XmlAttribute, XmlNode +4
 yaml         YamlOptions, YamlValue +3
 bmp          decode_bmp, encode_bmp
-codec        Raster, bad, byte +4
+codec        bad, byte, byte_up +4
 image        Chroma, ColorMode +9
 jpeg         decode_jpeg
 jpeg_encode  JpegSettings +1

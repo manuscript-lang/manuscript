@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	decode_bmp, encode_bmp from "@std/image/bmp.ms",
-	Raster, byte, byte_up, pixel_count, unsupported from "@std/image/codec.ms",
+	byte, byte_up, pixel_count, unsupported from "@std/image/codec.ms",
 	decode_jpeg from "@std/image/jpeg.ms",
 	JpegSettings, jpeg_encode from "@std/image/jpeg_encode.ms",
 	decode_png, encode_png from "@std/image/png.ms",
@@ -499,20 +499,6 @@ fn format_of_magic(a, b Int) ImageFormat? {
 	return null
 }
 
-fn color_mode(channels UInt) ColorMode {
-	if channels == 1 { return ColorMode.Gray }
-	if channels == 2 { return ColorMode.GrayAlpha }
-	if channels == 3 { return ColorMode.Rgb }
-
-	return ColorMode.Rgba
-}
-
-fn image_of(raster Raster) Image {
-	return Image(
-		raster.width, raster.height, color_mode(raster.channels), raster.pixels
-	)
-}
-
 // Decodes any supported format, detected from the leading bytes with
 // `detect_image_format`; an unrecognized format returns ENOTSUP. `max_pixels` rejects
 // larger images with EOVERFLOW before any allocation.
@@ -522,10 +508,10 @@ export fn decode_image(data &Bytes, max_pixels UInt? = null) Image! {
 
 	if f != null {
 		match f {
-			Jpeg => return decode_jpeg(data, max_pixels).map(image_of)
-			Png => return decode_png(data, max_pixels).map(image_of)
-			Ppm => return decode_ppm(data, max_pixels).map(image_of)
-			Bmp => return decode_bmp(data, max_pixels).map(image_of)
+			Jpeg => return decode_jpeg(data, max_pixels)
+			Png => return decode_png(data, max_pixels)
+			Ppm => return decode_ppm(data, max_pixels)
+			Bmp => return decode_bmp(data, max_pixels)
 		}
 	}
 

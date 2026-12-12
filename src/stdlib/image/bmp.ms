@@ -1,12 +1,13 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Raster,
 	bad,
 	byte,
 	byte_up,
+	color_mode,
 	pixel_count,
 	too_big,
 	unsupported from "@std/image/codec.ms",
+	Image from "@std/image/image.ms",
 
 	signed from "@std/internal/runtime/count.ms",
 )
@@ -279,7 +280,7 @@ fn bmp_pixel(info &BmpInfo, data &Bytes, x, y UInt) List[UInt]! {
 // RGB. Malformed data returns EBADMSG, an unsupported feature such as RLE compression
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_bmp(data &Bytes, max_pixels UInt?) Raster! {
+export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
 	var info = bmp_header(data)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bmp_layout(info, data)?
@@ -301,7 +302,7 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Raster! {
 	}
 
 	bmp_opaque_legacy(info, pixels, count)
-	return ok(Raster(info.width, info.height, m, pixels))
+	return ok(Image(info.width, info.height, color_mode(m), pixels))
 }
 
 // Legacy 32-bit BI_RGB alpha is often unused zero; treat an all-zero channel as opaque.

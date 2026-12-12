@@ -1,6 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
-	Raster, bad, pixel_count, unsupported from "@std/image/codec.ms",
+	bad, pixel_count, unsupported from "@std/image/codec.ms",
+	Image from "@std/image/image.ms",
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
 
 	BLOCK_COEFS,
@@ -491,7 +492,7 @@ fn jpeg_next_marker(data &Bytes, from UInt) List[UInt]! {
 // data returns EBADMSG. An unsupported feature, such as arithmetic coding or another
 // sample precision, returns ENOTSUP, and dimensions past `max_pixels` or the hard
 // ceiling return EOVERFLOW.
-export fn decode_jpeg(data &Bytes, max_pixels UInt?) Raster! {
+export fn decode_jpeg(data &Bytes, max_pixels UInt?) Image! {
 	if (
 		data.length() < 4 or data.get(0).to_uint64() != 255
 		or data.get(1).to_uint64() != 216
