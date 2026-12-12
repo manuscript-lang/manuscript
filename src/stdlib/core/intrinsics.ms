@@ -406,11 +406,13 @@ extern type Array
 extern type Simd
 
 // The lane types of a `Simd` that do arithmetic and ordering: every number type.
-type SimdNumber = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float32 | Float
-// The lane types of a `Simd` with bit operations: the integer types and `Bool`.
-type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
+export type SimdNumber = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float32 | Float
+// The lane types of a `Simd` that negates: the signed integers and the floats.
+export type SimdSigned = Int | Int8 | Int16 | Int32 | Float32 | Float
+// The lane types of a `Simd` with bit operations: the integers and `Bool`.
+export type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
 // The lane types of a `Simd` that divides: the float types.
-type SimdFloat = Float32 | Float
+export type SimdFloat = Float32 | Float
 
 // Adds lane by lane. Integer lanes wrap around instead of faulting, so a vector add
 // never stops the program.
@@ -440,6 +442,9 @@ fn Simd[T SimdBits, N].bit_or(other Simd[T, N]) Simd[T, N] { ... }
 
 // Keeps the bits exactly one lane has set. On `Bool` lanes: exactly one is true.
 fn Simd[T SimdBits, N].bit_xor(other Simd[T, N]) Simd[T, N] { ... }
+
+// Negates every lane, wrapping at the lane width. Unsigned lanes have no negation.
+fn Simd[T SimdSigned, N].negate() Simd[T, N] { ... }
 
 // Flips every bit. On `Bool` lanes: true becomes false and false becomes true.
 fn Simd[T SimdBits, N].bit_not() Simd[T, N] { ... }

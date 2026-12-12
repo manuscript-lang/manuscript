@@ -68,6 +68,18 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
   if (ms_span_is_text(op, "bit_not") && argc == 1) {
     return *out = vec_bin(fn, MVB_XOR, args[0], splat_const(fn, vec, lane == MK_BOOL ? 1 : all_ones(lane))), true;
   }
+  if (ms_span_is_text(op, "negate") && argc == 1) { /* 0 - x; for floats -0.0 - x, which also flips the sign of zero */
+    MirValue zero;
+    if (lane_is_float(lane)) {
+      const double minus_zero = -0.0;
+      MirImm imm = {.tag = MI_FLOAT};
+      __builtin_memcpy(&imm.i, &minus_zero, sizeof minus_zero);
+      zero = mir_b_emit1(&fn->b, MOP_VecSplat, fn_emit0(fn, MOP_Const, imm, fn_ty_data(fn, vec)->elem), mir_imm_none(), vec);
+    } else {
+      zero = splat_const(fn, vec, 0);
+    }
+    return *out = vec_bin(fn, MVB_SUB, zero, args[0]), true;
+  }
   if (ms_span_is_text(op, "select") && argc == 3) {
     return *out = mir_b_emit3(&fn->b, MOP_VecSelect, args[1], args[0], args[2], mir_imm_none(), vec), true;
   }
@@ -84,17 +96,15 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
 
 /* `a + b`, `a == b` and the other operators on vectors are the lane-wise methods of the same meaning. */
 bool fn_simd_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out) {
-  static const struct { MsBinaryOp op; const char *method; } METHODS[] = {
-      {MS_B_ADD, "add"}, {MS_B_SUB, "subtract"}, {MS_B_MUL, "multiply"}, {MS_B_DIV, "divide"},
-      {MS_B_BITAND, "bit_and"}, {MS_B_BITOR, "bit_or"}, {MS_B_BITXOR, "bit_xor"},
-      {MS_B_EQ, "equal_lanes"}, {MS_B_NE, "not_equal_lanes"}, {MS_B_LT, "less_lanes"},
-      {MS_B_LE, "less_equal_lanes"}, {MS_B_GT, "greater_lanes"}, {MS_B_GE, "greater_equal_lanes"},
-  };
+  const char *method = ms_simd_binary_method(op);
   const MirValue args[2] = {left, right};
-  for (size_t i = 0; i < MS_COUNT_OF(METHODS); i++) {
-    if (METHODS[i].op == op) return fn_simd_method(fn, ms_span_of_text(METHODS[i].method), args, 2, MIR_NONE, out);
-  }
-  return false;
+  return method != NULL && fn_simd_method(fn, ms_span_of_text(method), args, 2, MIR_NONE, out);
+}
+
+/* `-v`, `~v` and `not mask` are the methods `negate` and `bit_not`. */
+bool fn_simd_unary(LowerFn *fn, MsUnaryOp op, MirValue operand, MirValue *out) {
+  const char *method = ms_simd_unary_method(op);
+  return method != NULL && fn_simd_method(fn, ms_span_of_text(method), &operand, 1, MIR_NONE, out);
 }
 
 /* The address of lane 0 of the vector `list[index ..< index + N]`, after both ends are checked against the list. */

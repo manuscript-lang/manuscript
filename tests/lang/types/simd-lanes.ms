@@ -1,7 +1,14 @@
 // conform: tags=types,numbers,tier-core
 // conform: phase=test
 // conform: origin=Simd[T, N]: lane-wise arithmetic, masks, select, list load and store
-import expect_equal from "@std/test/test.ms"
+import (
+	SimdNumber from "@std/intrinsics.ms",
+	expect_equal from "@std/test/test.ms",
+)
+
+fn doubled[T SimdNumber, N](v Simd[T, N]) Simd[T, N] {
+	return v + v
+}
 
 test "lanes add, subtract and multiply and wrap at the lane width" {
 	a := Simd[Int8, 4](fill: 100)
@@ -86,4 +93,17 @@ test "operators work lane by lane" {
 		(wrapped & Simd[UInt8, 4](fill: 15) | Simd[UInt8, 4](fill: 64)).lane(3), 76
 	)?
 	expect_equal((Simd[Float, 4](fill: 1.5) / Simd[Float, 4](fill: 0.5)).lane(0), 3.0)?
+}
+
+test "unary operators negate and flip every lane" {
+	a := Simd[Int16, 4](fill: 5)
+	expect_equal((-a).lane(0), -5)?
+	expect_equal((-Simd[Float32, 4](fill: 1.5)).lane(2), -1.5)?
+	expect_equal((~Simd[UInt8, 4](fill: 15)).lane(0), 240)?
+	expect_equal((not Simd[Bool, 4](fill: false)).all(), true)?
+}
+
+test "generic code over the lane type bounds it with a type set" {
+	expect_equal(doubled(Simd[Int16, 4](fill: 21)).lane(0), 42)?
+	expect_equal(doubled(Simd[Float, 2](fill: 1.25)).lane(1), 2.5)?
 }
