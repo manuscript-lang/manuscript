@@ -6,7 +6,7 @@ description = "Design rationale and tradeoffs behind Manuscript: single ownershi
 
 # Why Manuscript
 
-**Simple like Go. Safe and fast like Rust.** A compiled language for code written by agents.
+**Simple, Safe, Fast programming language for agents.** A compiled language for code written by agents.
 
 This page covers the design choices behind Manuscript and the tradeoffs they make. If you want to run code first, jump to [Run your first program](getting-started.md).
 

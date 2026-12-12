@@ -2,7 +2,7 @@
 
 **Simple, Safe, Fast programming language for agents**
 
-A compiled language for code written by agents. No GC, no lifetimes, no `async`, one tool.
+A compiled language for code written by agents. Effects show what every function can reach. No GC, no lifetimes, no `async`, one tool.
 
 [Docs](https://manuscript-lang.github.io/manuscript/) · [Get started](documentation/learn/getting-started.md) · [Why Manuscript](documentation/learn/why-manuscript.md) · [Benchmarks](bench/perf/results.md) · [Vision](VISION.md)
 
