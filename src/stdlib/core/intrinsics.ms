@@ -227,6 +227,12 @@ fn UInt64.to_uint8() UInt8? { ... }
 // Converts to UInt8, keeping the low bits: a value outside its range wraps.
 fn UInt64.to_uint8_wrapping() UInt8 { ... }
 
+// Converts to UInt16, or returns null when the value is outside UInt16's range.
+fn UInt64.to_uint16() UInt16? { ... }
+
+// Converts to UInt16, keeping the low bits: a value outside its range wraps.
+fn UInt64.to_uint16_wrapping() UInt16 { ... }
+
 // Converts to UInt32, or returns null when the value is outside UInt32's range.
 fn UInt64.to_uint32() UInt32? { ... }
 

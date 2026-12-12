@@ -237,8 +237,7 @@ fn coded_bits(value Int, size UInt) UInt {
 }
 
 fn put16_be(var out &BytesBuilder, value UInt) Void {
-	out.append(byte_up((value >>> 8) & 255))
-	out.append(byte_up(value & 255))
+	out.append_uint16_be(value.to_uint16_wrapping())
 }
 
 fn jpeg_marker(var out &BytesBuilder, marker UInt, body &Bytes) Void {

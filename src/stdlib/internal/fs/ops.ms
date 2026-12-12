@@ -17,7 +17,6 @@ import (
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
-	LIMIT_UNBOUNDED,
 	bytes_basename,
 	bytes_clean,
 	bytes_dirname,
@@ -28,6 +27,7 @@ import (
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded, unsupported from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
@@ -563,7 +563,7 @@ fn vectors_invalid(sizes &List[UInt]) Bool {
 	var total UInt = 0
 
 	for sz in sizes {
-		if sz > LIMIT_UNBOUNDED - total { return true }
+		if sz > NO_POS - total { return true }
 
 		total += sz
 	}

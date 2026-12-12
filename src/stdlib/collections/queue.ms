@@ -68,10 +68,6 @@ fn hold Queue[T].get(index UInt) &T? {
 	return self.items[self.head + index]
 }
 
-fn order[T Comparable](left, right &T) Int {
-	return left.compare(right)
-}
-
 // A waiting value and its enqueue sequence number.
 export type HeapEntry[T] {
 	// The waiting value. Internal state of `PriorityQueue`.
@@ -144,7 +140,7 @@ fn PriorityQueue[T].length() UInt {
 fn before[T Comparable](queue &PriorityQueue[T], a, b UInt) Bool {
 	first := queue.heap[a]
 	second := queue.heap[b]
-	order := order(first.value, second.value)
+	order := first.value.compare(second.value)
 	return order < 0 or (order == 0 and first.order < second.order)
 }
 

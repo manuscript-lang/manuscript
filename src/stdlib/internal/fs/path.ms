@@ -11,37 +11,29 @@ import (
 )
 
 export FS_MAX_DEPTH UInt := 1024
-export LIMIT_UNBOUNDED UInt := 18446744073709551615
 PREFIX_NONE := 0
 PREFIX_DISK := 1
 PREFIX_OTHER := 2
-FS_ERROR_KINDS := [
-	"EINVAL", "ERANGE", "EOVERFLOW", "EBADMSG", "ENOENT", "EEXIST", "ENOTEMPTY",
-	"EACCES", "ENOTSUP", "EBADF", "EAGAIN", "ETIMEDOUT", "ENOTTY", "EBUSY",
-	"ENAMETOOLONG", "ELOOP", "ENOSPC", "EROFS", "EXDEV", "EMFILE", "EAUTH"
-]
-FS_ERROR_WORDS := [
-	"invalid input", "value out of range", "limit exceeded", "invalid data",
-	"file or directory not found", "already exists", "directory not empty",
-	"permission denied", "operation not supported", "resource is closed",
-	"service unavailable", "operation timed out", "not a terminal", "resource is busy",
-	"file name too long", "too many symbolic links", "no space left on device",
-	"read-only file system", "cross-device link", "too many open files",
-	"authentication failed"
-]
-
-fn fs_words(kind &String) String? {
-	for i in 0..FS_ERROR_KINDS.length() {
-		if FS_ERROR_KINDS[i] == kind { return FS_ERROR_WORDS[i].clone() }
-	}
-	return null
+// The words that lead a filesystem error's message, by error kind.
+FS_ERROR_WORDS Map[String, String] := {
+	"EINVAL": "invalid input", "ERANGE": "value out of range",
+	"EOVERFLOW": "limit exceeded", "EBADMSG": "invalid data",
+	"ENOENT": "file or directory not found", "EEXIST": "already exists",
+	"ENOTEMPTY": "directory not empty", "EACCES": "permission denied",
+	"ENOTSUP": "operation not supported", "EBADF": "resource is closed",
+	"EAGAIN": "service unavailable", "ETIMEDOUT": "operation timed out",
+	"ENOTTY": "not a terminal", "EBUSY": "resource is busy",
+	"ENAMETOOLONG": "file name too long", "ELOOP": "too many symbolic links",
+	"ENOSPC": "no space left on device", "EROFS": "read-only file system",
+	"EXDEV": "cross-device link", "EMFILE": "too many open files",
+	"EAUTH": "authentication failed"
 }
 
 export fn wrap_fs_error(cause &Error, detail &String) Error {
 	kind := cause.kind.clone() or ""
 	if kind == "EIO" or kind.is_empty() or detail.is_empty() { return cause.clone() }
 
-	words := fs_words(kind)
+	words := FS_ERROR_WORDS.get(kind)
 	if words == null { return cause.clone() }
 
 	return Error(f"{words}: {detail}", kind: kind)

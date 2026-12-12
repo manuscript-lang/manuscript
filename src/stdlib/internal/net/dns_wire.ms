@@ -37,7 +37,7 @@ export fn dns_type_of_kind(kind DnsKind) UInt {
 }
 
 export fn append_u16(var out &BytesBuilder, v UInt) Void {
-	out.append_uint16_be((v.to_int() or 0).to_uint16() or 0)
+	out.append_uint16_be(v.to_uint16_wrapping())
 }
 
 fn query_name_length(raw &Bytes) UInt {

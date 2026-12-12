@@ -3,10 +3,6 @@
 
 import Bytes from "@std/bytes.ms"
 
-export fn closed_error() Error {
-	return Error("closed", kind: "EBADF")
-}
-
 export fn slice_bytes(data &Bytes, start, end UInt) Bytes {
 	if sliced := data.slice(start, end) { return sliced }
 	return Bytes([])

@@ -14,11 +14,11 @@ import (
 	MsFsStatRaw from "@std/internal/abi/types.ms",
 	RawWatcher from "@std/internal/fs/fs.ms",
 	FS_OPS_MAX_DEPTH from "@std/internal/fs/ops.ms",
-	LIMIT_UNBOUNDED,
 	bytes_join,
 	compare_bytes,
 	lossy_utf8,
 	wrap_fs_error from "@std/internal/fs/path.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input,
 	limit_exceeded,
 	resource_closed,
@@ -201,7 +201,7 @@ export fn fs_watch_poll(
 		return error(invalid_input())
 	}
 
-	limit := max_entries or LIMIT_UNBOUNDED
+	limit := max_entries or NO_POS
 	snap_res := snapshot_take(path, recursive, limit)
 	if snap_res.is_error() {
 		return error(wrap_fs_error(snap_res.err(), path))
@@ -231,7 +231,7 @@ export fn fs_watch_native_checked(
 	if not watch_limits_valid(max_entries, max_events) { return error(invalid_input()) }
 	if not watch_target_valid(path) { return error(invalid_input()) }
 
-	limit := max_entries or LIMIT_UNBOUNDED
+	limit := max_entries or NO_POS
 	snap_res := snapshot_take(path, recursive, limit)
 	if snap_res.is_error() {
 		return error(wrap_fs_error(snap_res.err(), path))

@@ -11,11 +11,13 @@ import (
 	ZlibDecoder,
 	zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
-	closed_error, slice_bytes from "@std/internal/http/client_util.ms",
+	slice_bytes from "@std/internal/http/client_util.ms",
 	NativeCurlTransfer,
 	curl_transfer_close,
 	curl_transfer_read from "@std/internal/http/http.ms",
-	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
+	invalid_data,
+	limit_exceeded,
+	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 BODY_CHUNK UInt := 65536
@@ -37,7 +39,7 @@ fn CurlBody.metadata() HttpResponseMetadata {
 }
 
 fn CurlBody.read_all() Bytes! {
-	if self.closed { return error(closed_error()) }
+	if self.closed { return error(resource_closed()) }
 	if self.gzip { return self.read_all_decoded() }
 
 	return self.read_all_plain()
@@ -140,7 +142,7 @@ fn var CurlBodyReader.ensure_decoder() Void! {
 }
 
 fn var CurlBodyReader.next_chunk() Bytes?! {
-	if self.closed { return error(closed_error()) }
+	if self.closed { return error(resource_closed()) }
 	if self.pending_pos < self.pending.length() {
 		return ok(self.emit_pending_slice())
 	}

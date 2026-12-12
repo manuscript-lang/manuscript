@@ -106,27 +106,8 @@ fn Set[T].all(predicate fn(&T) Bool) Bool {
 fn Set[T].union(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	out.reserve(self.length() + other.length())
-
-	var left = self.values()
-	left.reverse()
-
-	while true {
-		item := left.pop()
-		if item == null { break }
-
-		out.add(item)
-	}
-
-	var right = other.values()
-	right.reverse()
-
-	while true {
-		item := right.pop()
-		if item == null { break }
-
-		out.add(item)
-	}
-
+	for item in self.values() { out.add(item) }
+	for item in other.values() { out.add(item) }
 	return out
 }
 
@@ -136,16 +117,9 @@ fn Set[T].intersection(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	if other.is_empty() { return out }
 
-	var left = self.values()
-	left.reverse()
-
-	while true {
-		item := left.pop()
-		if item == null { break }
-
+	for item in self.values() {
 		if other.contains(item) { out.add(item) }
 	}
-
 	return out
 }
 
@@ -153,16 +127,9 @@ fn Set[T].intersection(other &Set[T]) Set[T] {
 // insertion order.
 fn Set[T].difference(other &Set[T]) Set[T] {
 	var out = Set[T]()
-	var left = self.values()
-	left.reverse()
-
-	while true {
-		item := left.pop()
-		if item == null { break }
-
+	for item in self.values() {
 		if not other.contains(item) { out.add(item) }
 	}
-
 	return out
 }
 
@@ -170,16 +137,9 @@ fn Set[T].difference(other &Set[T]) Set[T] {
 // set changes.
 fn Set[T].symmetric_difference(other &Set[T]) Set[T] {
 	var out = self.difference(other)
-	var right = other.values()
-	right.reverse()
-
-	while true {
-		item := right.pop()
-		if item == null { break }
-
+	for item in other.values() {
 		if not self.contains(item) { out.add(item) }
 	}
-
 	return out
 }
 

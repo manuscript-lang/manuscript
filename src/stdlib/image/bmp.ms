@@ -324,13 +324,11 @@ fn bmp_has_alpha(pixels &List[UInt8], count UInt) Bool {
 }
 
 fn put16(var out &BytesBuilder, value UInt) Void {
-	out.append(byte_up(value & 255))
-	out.append(byte_up((value >>> 8) & 255))
+	out.append_uint16_le(value.to_uint16_wrapping())
 }
 
 fn put32(var out &BytesBuilder, value UInt) Void {
-	put16(out, value & 65535)
-	put16(out, (value >>> 16) & 65535)
+	out.append_uint32_le(value.to_uint32_wrapping())
 }
 
 // The 14-byte file header: signature, file size, and where the pixels start.

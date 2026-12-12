@@ -23,9 +23,7 @@ fn main() Void! {
 }
 ```
 */
-import RawTerminal, terminal_size from "@std/cli/terminal.ms"
-
-esc := "\u{1b}"
+import RawTerminal, esc, terminal_size from "@std/cli/terminal.ms"
 
 // Each row from `from` on, its line cleared first, joined by line breaks; the cursor
 // ends on the last row.

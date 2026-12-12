@@ -630,7 +630,8 @@ fn move TerminalEvents.close() Void! {
 	return ok()
 }
 
-esc := "\u{1b}"
+// The escape character that starts every control sequence.
+export esc := "\u{1b}"
 // Cursor positions beyond this are refused: older terminals cannot take larger numbers.
 max_position := 65534
 

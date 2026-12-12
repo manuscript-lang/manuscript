@@ -164,39 +164,18 @@ fn weight_total(count UInt, weights &List[Float]) Float {
 }
 
 // Selects a positive-weight position from a unit draw, keeping ordinary sums on their
-// original scale.
+// original scale. An overflowing or subnormal total is brought into a safe range by
+// dividing every weight by the largest one.
 fn weighted_position(weights &List[Float], unit_draw, total Float) UInt {
+	var scale = 1.0
+	var sum = total
+
 	if not total.is_finite() or total < 2.2250738585072014e-308 {
-		return scaled_weighted_position(weights, unit_draw)
+		scale = weights.max() or 1.0
+		sum = weights.map(weight => weight / scale).sum()
 	}
 
-	point := unit_draw * total
-	var running = 0.0
-	var last UInt = 0
-
-	for i in 0..weights.length() {
-		if weights[i] > 0.0 {
-			running += weights[i]
-			last = i
-			if point < running { return i }
-		}
-	}
-
-	return last
-}
-
-// A largest-weight scale keeps an overflowing or subnormal total in a safe range,
-// without allocation.
-fn scaled_weighted_position(weights &List[Float], unit_draw Float) UInt {
-	var scale = 0.0
-	for weight in weights {
-		if weight > scale {
-			scale = weight
-		}
-	}
-
-	total := weights.map(weight => weight / scale).sum()
-	point := unit_draw * total
+	point := unit_draw * sum
 	var running = 0.0
 	var last UInt = 0
 

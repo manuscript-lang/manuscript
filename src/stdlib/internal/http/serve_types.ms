@@ -25,7 +25,7 @@ import (
 	ServeSlots,
 	conn_admit,
 	conn_shutdown_write from "@std/internal/http/http.ms",
-	timed_out from "@std/internal/runtime/errors.ms",
+	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
 )
 
@@ -245,7 +245,7 @@ export fn status_to_error(st Int) Error {
 		return timed_out()
 	}
 	if st == MS_STATUS_CANCELLED { return Error("cancelled", kind: "ECANCELED") }
-	if st == MS_STATUS_CLOSED { return Error("closed", kind: "EBADF") }
+	if st == MS_STATUS_CLOSED { return resource_closed() }
 
 	return Error("I/O failed", kind: "EIO")
 }

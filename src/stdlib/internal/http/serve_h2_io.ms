@@ -35,7 +35,7 @@ import (
 	serve_token_post,
 	swap_staged from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
-	timed_out from "@std/internal/runtime/errors.ms",
+	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 )
 
 export fn h2_flush_writer(cptr Ptr[H2Conn]) Void {
@@ -149,7 +149,7 @@ fn stream_session(s &H2Stream) Ptr[H2Session]? {
 export fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 	box := box_ptr.read()
 	sp := box.h2_stream
-	if sp == null { return error(Error("closed", kind: "EBADF")) }
+	if sp == null { return error(resource_closed()) }
 
 	while true {
 		s := sp.read()
@@ -199,7 +199,7 @@ fn send_h2_window(
 export fn write_h2_body(box_ptr Ptr[ServeEx], hold data &Bytes, end_now Bool) Void! {
 	box := box_ptr.read()
 	out := h2_out_of(box)
-	if out == null { return error(Error("closed", kind: "EBADF")) }
+	if out == null { return error(resource_closed()) }
 
 	if box.is_head != 0 or data.is_empty() {
 		if end_now {
@@ -248,7 +248,7 @@ export fn flush_h2_first(
 ) Void! {
 	var box = box_ptr.read()
 	out := h2_out_of(box)
-	if out == null { return error(Error("closed", kind: "EBADF")) }
+	if out == null { return error(resource_closed()) }
 	if out.sp.read().reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
 	var staged = headers()

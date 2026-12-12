@@ -24,7 +24,6 @@ import (
 	build_curl_header_lines,
 	outgoing_headers_valid,
 	redirect_hop_headers from "@std/internal/http/client_headers.ms",
-	closed_error from "@std/internal/http/client_util.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
 	NativeCurlTransfer,
 	NativeHttpClient,
@@ -41,7 +40,7 @@ import (
 	http_url_resolve,
 	http_url_text from "@std/internal/http/url.ms",
 	NativeNetwork from "@std/internal/net/net.ms",
-	invalid_input, timed_out from "@std/internal/runtime/errors.ms",
+	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
 
@@ -78,7 +77,7 @@ export fn http_client_send(
 	client &NativeHttpClient, url &String, request &CurlRequest, fields &HttpHeaders,
 	body &Bytes
 ) CurlBody! {
-	if client_is_closed(client) { return error(closed_error()) }
+	if client_is_closed(client) { return error(resource_closed()) }
 	if not request_valid(request, fields) { return error(invalid_input()) }
 
 	first_url := http_url_parse(url)

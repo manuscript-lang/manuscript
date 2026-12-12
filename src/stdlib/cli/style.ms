@@ -19,7 +19,11 @@ fn main() Void! {
 }
 ```
 */
-import terminal_capabilities from "@std/cli/terminal.ms"
+import (
+	esc, terminal_capabilities from "@std/cli/terminal.ms",
+
+	NO_POS from "@std/internal/runtime/count.ms",
+)
 
 // A terminal color: the terminal default, a 16-color index, a 256-color palette index,
 // or a 24-bit RGB value. `paint` downgrades richer colors to what the terminal
@@ -70,7 +74,6 @@ export type Style {
 	strikethrough Bool = false
 }
 
-esc := "\u{1b}"
 csi_final := "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 
 fn clamp(value, low, high Int) Int {
@@ -324,8 +327,6 @@ fn track_style(active, sequence &String) String {
 	return active.clone()
 }
 
-NO_LIMIT UInt := 18446744073709551615
-
 // Wraps one line into rows of at most `room` columns, appending them to `out`, and
 // stops once `out` holds `limit` rows.
 fn wrap_line(line &String, room, limit UInt, var out &List[String]) Void {
@@ -378,7 +379,7 @@ export fn wrap_text(text &String, width UInt) List[String] {
 
 	var out = List[String]()
 	for line in text.split("\n") {
-		wrap_line(line, room, NO_LIMIT, out)
+		wrap_line(line, room, NO_POS, out)
 	}
 	return out
 }

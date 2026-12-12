@@ -93,24 +93,24 @@ export fn uuid_version(text &String) Int? {
 // Parses the 16 bytes of a UUID text of any version.
 fn uuid_to_bytes(text &String) Bytes! {
 	if text.length() != 36 {
-		return error(Error("uuid: invalid data", kind: "EBADMSG"))
+		return error(uuid_invalid())
 	}
 
 	groups := text.split("-")
 	if groups.length() != 5 {
-		return error(Error("uuid: invalid data", kind: "EBADMSG"))
+		return error(uuid_invalid())
 	}
 	if groups[0].length() != 8 or groups[1].length() != 4 or groups[2].length() != 4 {
-		return error(Error("uuid: invalid data", kind: "EBADMSG"))
+		return error(uuid_invalid())
 	}
 	if groups[3].length() != 4 or groups[4].length() != 12 {
-		return error(Error("uuid: invalid data", kind: "EBADMSG"))
+		return error(uuid_invalid())
 	}
 
 	decoded := hex_decode(text.replace("-", ""), 16)
 	if bytes := decoded { return ok(bytes) }
 
-	return error(Error("uuid: invalid data", kind: "EBADMSG"))
+	return error(uuid_invalid())
 }
 
 // Stamps the version and RFC 9562 variant onto the first 16 bytes and renders them as
@@ -129,4 +129,8 @@ fn format_uuid(source &Bytes, version Int) String {
 
 	hex := hex_encode(raw.build())
 	return f"{hex.view(0, 8)}-{hex.view(8, 12)}-{hex.view(12, 16)}-{hex.view(16, 20)}-{hex.view(20, 32)}"
+}
+
+fn uuid_invalid() Error {
+	return Error("uuid: invalid data", kind: "EBADMSG")
 }

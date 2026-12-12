@@ -460,10 +460,7 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 }
 
 fn put_be32(var out &BytesBuilder, value UInt) Void {
-	out.append(byte_up((value >>> 24) & 255))
-	out.append(byte_up((value >>> 16) & 255))
-	out.append(byte_up((value >>> 8) & 255))
-	out.append(byte_up(value & 255))
+	out.append_uint32_be(value.to_uint32_wrapping())
 }
 
 fn png_chunk(var out &BytesBuilder, kind &String, body &Bytes) Void {
