@@ -20,7 +20,7 @@ import (
 // slots. `cap` 0 means no buffer is owned; this type builds no views yet, so that is
 // the empty list.
 export type StdList[T] {
-	ptr Ptr[T]? = null
+	ptr Ptr[T]?
 	len, cap UInt = 0
 }
 

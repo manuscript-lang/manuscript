@@ -43,7 +43,7 @@ export type Error {
 	// - `EAUTH`: authentication failed
 	//
 	// Your own code uses its own prefix, such as `"EQUOTA"`.
-	kind String? = null
+	kind String?
 	// Extra facts about the failure, such as the path or operation, keyed by name.
 	details Map[String, String] = Map[String, String]()
 }

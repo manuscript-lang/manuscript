@@ -204,7 +204,7 @@ var logger = create(stdout_transport(), LoggerOptions(timestamp: false))
 logger.info("started")?
 ```
 */
-fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F? = null) Void! {
+fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F?) Void! {
 	if level == LogLevel.Silent {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
@@ -223,37 +223,37 @@ fn Logger.log[F Data = Void](level LogLevel, message &String, fields &F? = null)
 // Logs at Trace, the most detailed level, when enabled. A filtered call returns ok
 // without encoding the fields or touching the transport. Fields are encoded as in
 // `log`.
-fn Logger.trace[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.trace[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Trace, message, fields)
 }
 
 // Logs at Debug when enabled, for development diagnostics. Fields are encoded as in
 // `log`.
-fn Logger.debug[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.debug[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Debug, message, fields)
 }
 
 // Logs at Info when enabled. Ordinary operational records. Fields are encoded as in
 // `log`.
-fn Logger.info[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.info[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Info, message, fields)
 }
 
 // Logs at Warn when enabled. Returns encoding, size-limit and transport errors
 // unchanged. Fields are encoded as in `log`.
-fn Logger.warn[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.warn[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Warn, message, fields)
 }
 
 // Logs at Error when enabled. This records a failure for diagnosis; it does not
 // raise a fault. Fields are encoded as in `log`.
-fn Logger.error[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.error[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Error, message, fields)
 }
 
 // Logs at Fatal when enabled. Logging does not stop the process; the caller must
 // do that. Fields are encoded as in `log`.
-fn Logger.fatal[F Data = Void](message &String, fields &F? = null) Void! {
+fn Logger.fatal[F Data = Void](message &String, fields &F?) Void! {
 	return self.log(LogLevel.Fatal, message, fields)
 }
 
@@ -330,7 +330,7 @@ export type LoggerOptions {
 	// True adds a timestamp to every record.
 	timestamp Bool = true
 	// Maximum encoded bytes of one record; null adds no limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 }
 
 // Creates a logger that owns `transport`, with the level, timestamp and record-size

@@ -19,7 +19,7 @@ fn move Resource.close() Void! {
 }
 
 interface Observer {
-	fn observe(first &Resource?, second &Resource?, tail Int? = null) Bool
+	fn observe(first, second &Resource?, tail Int?) Bool
 	fn reject(value &Resource?) Void!
 	fn broken(value &Resource?) Void
 	fn create(path &String, value &Resource?) Resource
@@ -32,7 +32,7 @@ type Reader {
 	tag Int
 }
 
-fn Reader.observe(first &Resource?, second &Resource?, tail Int? = null) Bool {
+fn Reader.observe(first, second &Resource?, tail Int?) Bool {
 	return (first != null) or (second != null) or (tail or 0) > 0
 }
 
@@ -104,8 +104,7 @@ test "interface borrows intact temporary wrappers in written order" {
 	expect_equal(reader.observe(Resource(1, path.clone()), present(path, 2)), true)?
 	expect_equal(log_text(path)?, "2,1,")?
 	expect_equal(
-		reader.observe(second: present(path, 3), first: present(path, 4)),
-		true,
+		reader.observe(second: present(path, 3), first: present(path, 4)), true
 	)?
 	expect_equal(log_text(path)?, "2,1,4,3,")?
 
@@ -123,7 +122,6 @@ test "interface arguments retain cleanup through later try and faults" {
 	reader Observer := Reader(1)
 	expect_equal(later_error(reader, path).is_error(), true)?
 	later_success(reader, path)?
-
 	void expect_fault(() => later_fault(reader, path))?
 	expect_equal(log_text(path)?, "11,10,13,12,15,14,")?
 }
@@ -135,7 +133,6 @@ test "interface callee errors faults and new owners preserve cleanup" {
 
 	reader Observer := Reader(1)
 	expect_equal(reader.reject(present(path, 20)).is_error(), true)?
-
 	void expect_fault(() => reader.broken(present(path, 21)))?
 	void expect_fault(() => new_owner_fault(reader, path))?
 	expect_equal(log_text(path)?, "20,21,49,50,")?

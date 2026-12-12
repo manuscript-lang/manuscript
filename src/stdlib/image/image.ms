@@ -338,7 +338,7 @@ fn Image.resample_bilinear(x, y, width, height UInt, var out &List[UInt8]) Void 
 // size returns EINVAL, as `new_image` does, and a pixel count past `max_pixels` or the
 // 2^30 hard ceiling returns EOVERFLOW.
 fn Image.resize(
-	width, height UInt, method Resampling = Resampling.Bilinear, max_pixels UInt? = null
+	width, height UInt, method Resampling = Resampling.Bilinear, max_pixels UInt?
 ) Image! {
 	if width == 0 or height == 0 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
@@ -457,9 +457,7 @@ export enum Resampling {
 // Creates an opaque black image: alpha modes are fully opaque. A non-positive size
 // returns EINVAL, and a pixel count past `max_pixels` or the 2^30 hard ceiling returns
 // EOVERFLOW.
-export fn new_image(
-	width, height UInt, mode ColorMode, max_pixels UInt? = null
-) Image! {
+export fn new_image(width, height UInt, mode ColorMode, max_pixels UInt?) Image! {
 	if width == 0 or height == 0 {
 		return error(Error("image: dimensions must be positive", kind: "EINVAL"))
 	}
@@ -497,7 +495,7 @@ fn format_of_magic(a, b Int) ImageFormat? {
 // Decodes any supported format, detected from the leading bytes with
 // `detect_image_format`; an unrecognized format returns ENOTSUP. `max_pixels` rejects
 // larger images with EOVERFLOW before any allocation.
-export fn decode_image(data &Bytes, max_pixels UInt? = null) Image! {
+export fn decode_image(data &Bytes, max_pixels UInt?) Image! {
 	format := detect_image_format(data)
 	f := format
 

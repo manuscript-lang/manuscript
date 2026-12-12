@@ -79,6 +79,8 @@ const MsLintRule MS_LINT_RULES[] = {
     {"MSL143", "Pointer to Void", MS_LINT_WARNING,
      "declare `extern type Name` for the C type and write `Ptr[Name]` or `ConstPtr[Name]`; keep `Ptr[Void]` only for "
      "memory with no C type, and then allow it with `// ms: allow MSL143 <reason>`"},
+    {"MSL144", "Redundant `= null` default", MS_LINT_WARNING,
+     "delete `= null`: a `T?` parameter or field is null when no value is given"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

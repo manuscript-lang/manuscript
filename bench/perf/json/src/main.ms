@@ -111,7 +111,7 @@ fn bench_text(name, op, text &String, size, budget, runs Int) Void {
 // Decodes to a record with no fields, so only the document build and its release are
 // timed.
 type Nothing {
-	placeholder Int? = null
+	placeholder Int?
 }
 
 fn doc_body(text String) fn() Int {

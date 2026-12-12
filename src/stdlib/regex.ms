@@ -35,7 +35,7 @@ fn Regex.find_all(text &String, max_matches UInt?) List[String]! {
 // Replaces every nonoverlapping match with `replacement`, used literally: `$` and
 // capture names are not expanded. `max_bytes` optionally bounds the UTF-8 output;
 // exceeding it returns `EOVERFLOW`.
-fn Regex.replace_all(text, replacement &String, max_bytes UInt? = null) String! {
+fn Regex.replace_all(text, replacement &String, max_bytes UInt?) String! {
 	return re_replace(self, text, replacement, false, max_bytes)
 }
 
@@ -82,7 +82,7 @@ fn Regex.split(text &String, max_pieces UInt?) List[String]! {
 
 // Like `replace_all`, but expands `$1`, `${name}` and `$$` in `template` from each
 // match. The syntax is Rust's: write `${1}x`, not `$1x`.
-fn Regex.replace_template(text, template &String, max_bytes UInt? = null) String! {
+fn Regex.replace_template(text, template &String, max_bytes UInt?) String! {
 	return re_replace(self, text, template, true, max_bytes)
 }
 

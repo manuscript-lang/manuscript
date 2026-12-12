@@ -12,7 +12,7 @@ fn site(value Int = caller_site()) Int {
 	return value
 }
 
-fn absent(value Int? = null) Bool {
+fn absent(value Int?) Bool {
 	return value == null
 }
 

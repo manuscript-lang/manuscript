@@ -33,7 +33,7 @@ GLOB_CHARACTERS := "*?[]{}()!"
 type GlobPatternSpec {
 	glob CompiledGlob
 	directories_only, absolute Bool
-	beyond CompiledGlob? = null
+	beyond CompiledGlob?
 }
 
 fn without_dot_segments(pattern &String) String {
@@ -182,9 +182,20 @@ fn select_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 	)
 
 	var selected = List[Bytes]()
+
 	for s in all {
-		if not selected.any(prev => bytes_within_path(prev, s)) { selected.append(s) }
+		var inside = false
+
+		for prev in selected {
+			if bytes_within_path(prev, s) {
+				inside = true
+				break
+			}
+		}
+
+		if not inside { selected.append(s) }
 	}
+
 	return selected
 }
 

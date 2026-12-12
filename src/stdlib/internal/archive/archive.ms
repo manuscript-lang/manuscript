@@ -262,7 +262,7 @@ fn tar_regular(typeflag Int) Bool {
 }
 
 // Whether `file` is a regular file or a directory with a UTF-8 name.
-fn zip_supported(file &ZipFile, kind &ZipKind) Bool {
+fn zip_supported(file &ZipFile, kind ZipKind) Bool {
 	return is_valid(file.name) and kind != ZipKind.Irregular
 }
 

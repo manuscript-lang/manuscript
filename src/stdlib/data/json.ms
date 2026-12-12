@@ -19,13 +19,13 @@ import (
 // Set the bounds when the input is untrusted.
 export type JsonOptions {
 	// Maximum UTF-8 input bytes before parsing; null adds no input-size budget.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Maximum container nesting; a root scalar has depth zero, and a root container
 	// depth one.
-	max_depth UInt? = null
+	max_depth UInt?
 	// Maximum parsed containers and scalar values, excluding object keys; null adds no
 	// count budget.
-	max_values UInt? = null
+	max_values UInt?
 	// True ignores object members that are not fields of `T`; false makes them return
 	// `EBADMSG`.
 	ignore_unknown_fields Bool = true
@@ -35,9 +35,9 @@ export type JsonOptions {
 // rejection of values without a JSON form.
 export type StringifyOptions {
 	// Maximum encoded UTF-8 bytes; null adds no output budget.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Spaces per indentation level; null writes compact JSON.
-	indent UInt? = null
+	indent UInt?
 	// True makes any value without a JSON form, anywhere in the document, return
 	// `EBADMSG`.
 	strict Bool = false
@@ -592,7 +592,7 @@ single line, and ends with a line feed. `max_bytes` bounds one encoded value and
 `EOVERFLOW`. Writes delegate to `output`'s sink, which may wait. `flush().wait()` uses its completion condition; a pipe may retain up to capacity unread values. Closing closes `output`.
 */
 export fn json_writer[T Data](
-	output WriteStream[Bytes], max_bytes UInt? = null
+	output WriteStream[Bytes], max_bytes UInt?
 ) WriteStream[T] {
 	return WriteStream[T](JsonLines[T](output: output, max_bytes: max_bytes))
 }

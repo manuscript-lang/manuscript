@@ -266,7 +266,7 @@ fn FileHandle.writer() WriteStream[Bytes]! {
 
 // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
 // at the end of the file. A supplied size must be positive.
-fn FileHandle.read(max_bytes UInt? = null) Bytes?! {
+fn FileHandle.read(max_bytes UInt?) Bytes?! {
 	return io_read(self.native, max_bytes)
 }
 
@@ -279,7 +279,7 @@ fn FileHandle.write(data &Writable) Void! {
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
 // A short or empty result means the end of the file was reached.
-fn FileHandle.read_at(offset UInt, max_bytes UInt? = null) Bytes! {
+fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 	return fs_file_read_at(self.native, offset, max_bytes)
 }
 
@@ -292,20 +292,20 @@ fn FileHandle.write_at(offset UInt, data &Writable) Void! {
 
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
-fn FileHandle.read_file(max_bytes UInt? = null) Bytes! {
+fn FileHandle.read_file(max_bytes UInt?) Bytes! {
 	return file_read_whole(self.native, max_bytes)
 }
 
 // Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
 // obtained for each. A null `offset` reads from the current position; other offsets
 // read without moving it. A buffer is shorter than requested at end of file.
-fn FileHandle.read_vectors(sizes &List[UInt], offset UInt? = null) List[Bytes]! {
+fn FileHandle.read_vectors(sizes &List[UInt], offset UInt?) List[Bytes]! {
 	return fs_file_read_vectors(self.native, sizes, offset)
 }
 
 // Writes every buffer; a null offset uses the current position. An offset on
 // a handle opened for append returns EINVAL.
-fn FileHandle.write_vectors(buffers &List[Bytes], offset UInt? = null) Void! {
+fn FileHandle.write_vectors(buffers &List[Bytes], offset UInt?) Void! {
 	return fs_file_write_vectors(self.native, buffers, offset)
 }
 
@@ -352,7 +352,7 @@ fn FileHandle.try_lock(exclusive Bool) Bool! {
 // Takes an advisory lock like `try_lock`, retrying every few milliseconds for up to
 // `timeout`; null waits until it is granted. Returns False when the timeout passes
 // first. The wait is a cancellable sleep, so task cancellation ends it.
-fn FileHandle.lock(exclusive Bool, timeout &Duration? = null) Bool! {
+fn FileHandle.lock(exclusive Bool, timeout &Duration?) Bool! {
 	started := monotonic()
 
 	while true {
@@ -379,7 +379,7 @@ fn FileHandle.chmod(mode UInt) Void! {
 
 // Sets the owner and group of the open file by numeric id; null leaves that id
 // unchanged. Usually needs privilege.
-fn FileHandle.chown(uid, gid UInt? = null) Void! {
+fn FileHandle.chown(uid, gid UInt?) Void! {
 	return fs_file_chown(self.native, id_arg(uid), id_arg(gid))
 }
 
@@ -392,7 +392,7 @@ fn FileHandle.set_times(accessed, modified &Timestamp) Void! {
 // Reads from the current position to the end and returns the lines with their `\n`
 // or `\r\n` terminators removed. Invalid UTF-8 returns EBADMSG, and more bytes than
 // `max_bytes` or lines than `max_lines` returns EOVERFLOW.
-fn FileHandle.read_lines(max_bytes, max_lines UInt? = null) List[String]! {
+fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 	data := self.read_file(max_bytes)?
 	text := data.decode_utf8()
 	if text == null { return error(invalid_data()) }
@@ -574,13 +574,13 @@ export type CopyOptions {
 	clone CloneMode = CloneMode.Off
 	// Most files, directories, and links visited, counting the root. Exceeding it
 	// returns EOVERFLOW. null sets no limit.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Most file bytes copied in total. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Called with each source and destination path; the entry is skipped when it
 	// returns False. null copies everything.
-	filter (fn(&String, &String) Bool)? = null
+	filter (fn(&String, &String) Bool)?
 }
 
 /*
@@ -590,15 +590,15 @@ Every field has a default, so `WatchOptions()` watches natively with no limits a
 */
 export type WatchOptions {
 	// Polling period, which must be positive. null watches with native OS events.
-	interval Duration? = null
+	interval Duration?
 	// Most paths under the root, counted when the watcher starts. Exceeding it returns
 	// EOVERFLOW. null sets no limit.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Most queued native events. Native watchers only. null sets no limit.
-	max_events UInt? = null
+	max_events UInt?
 	// What a native watcher does when its queue overflows; null means `Rescan`.
 	// Native watchers only.
-	overflow WatchOverflow? = null
+	overflow WatchOverflow?
 }
 
 // A matched path together with its filesystem entry metadata.
@@ -621,10 +621,10 @@ export type GlobOptions {
 	follow_links Bool = false
 	// Most filesystem entries visited while searching. Exceeding it returns EOVERFLOW.
 	// null sets no limit.
-	max_entries UInt? = null
+	max_entries UInt?
 	// Most distinct matches returned. Exceeding it returns EOVERFLOW. null sets no
 	// limit.
-	max_results UInt? = null
+	max_results UInt?
 }
 
 /*
@@ -644,7 +644,7 @@ print(sources.length())
 export fn glob(
 	path &PathLike,
 	options &GlobOptions,
-	exclude (fn(&PathEntry) Bool)? = null,
+	exclude (fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
 	return fs_glob_entries(path.path_text(), options, exclude)
 }
@@ -705,7 +705,7 @@ export fn create_symlink(path &PathLike, target &String) Void! {
 // addresses the entry. The same holds for
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
-export fn list(path &PathLike, max_entries UInt? = null) List[DirectoryEntry]! {
+export fn list(path &PathLike, max_entries UInt?) List[DirectoryEntry]! {
 	return fs_list(path.path_text(), max_entries)
 }
 
@@ -726,7 +726,7 @@ fn move WritePermit.close() Void! {
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
-export fn read_file(path &PathLike, max_bytes UInt? = null) Promise[Bytes] {
+export fn read_file(path &PathLike, max_bytes UInt?) Promise[Bytes] {
 	owned := path.path_text().clone()
 	return promise_when_idle(() => fs_read_whole(owned, max_bytes))
 }
@@ -866,7 +866,7 @@ export fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! {
 // itself, with ENOTSUP on hosts lacking this operation.
 // Usually needs privilege, and Windows returns ENOTSUP.
 // ms: effect std.fs.write
-export fn chown(path &PathLike, uid, gid UInt? = null, follow_links Bool = true) Void! {
+export fn chown(path &PathLike, uid, gid UInt?, follow_links Bool = true) Void! {
 	return fs_chown(path.path_text(), id_arg(uid), id_arg(gid), follow: follow_links)
 }
 
