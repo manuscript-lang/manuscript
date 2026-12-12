@@ -17,10 +17,6 @@ export fn unsupported() Error {
 	return Error("operation not supported", kind: "ENOTSUP")
 }
 
-export fn permission_denied() Error {
-	return Error("permission denied", kind: "EACCES")
-}
-
 export fn out_of_range() Error {
 	return Error("value out of range", kind: "ERANGE")
 }
