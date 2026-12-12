@@ -1,4 +1,4 @@
-/* runtime/std/net_rt.c: IP/CIDR codecs, the network loop (DNS and the HTTP client), socket handles, mutex, filters,
+/* runtime/std/net_rt.c: IP/CIDR codecs, the network loop (DNS and the HTTP client), socket handles, mutex,
  * and TLS sessions. */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
@@ -363,94 +363,6 @@ void ms_http_mutex_free(MsHttpMutex *m) {
 void ms_ws_lock(MsHttpMutex *m) { uv_mutex_lock(&m->mutex); }
 void ms_ws_unlock(MsHttpMutex *m) { uv_mutex_unlock(&m->mutex); }
 
-struct MsNetFilter {
-  atomic_uint references;
-  struct MsNetFilter *parent;
-  MsString *hosts;
-  size_t host_count;
-  MsCidr *ranges;
-  size_t range_count;
-};
-static bool cidr_contains(const MsCidr *c, uint8_t v6, const uint8_t b[16]) {
-  if (c->v6 != v6) return false;
-  const unsigned size = v6 != 0 ? 16u : 4u;
-  for (unsigned i = 0; i < size; i++) {
-    const unsigned keep = c->bits >= 8u * (i + 1u) ? 8u : (c->bits > 8u * i ? c->bits - 8u * i : 0u);
-    if ((b[i] & (uint8_t)(0xff00u >> keep)) != c->b[i]) return false;
-  }
-  return true;
-}
-MsNetFilter *ms_net_filter_retain(MsNetFilter *f) {
-  if (f != NULL) atomic_fetch_add(&f->references, 1);
-  return f;
-}
-void ms_net_filter_release(MsNetFilter *f) {
-  while (f != NULL && atomic_fetch_sub(&f->references, 1) == 1) {
-    MsNetFilter *p = f->parent;
-    for (size_t j = 0; j < f->host_count; j++) ms_string_release(&f->hosts[j]);
-    ms_free(f->hosts);
-    ms_free(f->ranges);
-    ms_free(f);
-    f = p;
-  }
-}
-MsNetFilter *ms_net_filter_narrow(MsNetFilter *base, const MsList *folded_hosts, const MsBytes *packed_cidrs) {
-  const MsString *hi = (const MsString *)(const void *)folded_hosts->ptr;
-  const size_t rc = packed_cidrs->len / 18;
-  MsNetFilter *f = ms_alloc_zeroed(sizeof *f);
-  atomic_init(&f->references, 1);
-  f->parent = ms_net_filter_retain(base);
-  f->hosts = ms_alloc(folded_hosts->len * sizeof *f->hosts + 1);
-  f->host_count = folded_hosts->len;
-  f->ranges = ms_alloc(rc * sizeof *f->ranges + 1);
-  f->range_count = rc;
-  for (size_t i = 0; i < folded_hosts->len; i++) f->hosts[i] = ms_string_clone(&hi[i]);
-  for (size_t i = 0; i < rc; i++) {
-    const uint8_t *p = packed_cidrs->ptr + i * 18;
-    f->ranges[i] = (MsCidr){.v6 = p[0], .bits = p[1]};
-    memcpy(f->ranges[i].b, p + 2, 16);
-  }
-  return f;
-}
-bool ms_net_filter_host_allowed(const MsNetFilter *f, MsSpan folded_host, bool is_ip, uint8_t v6,
-                                const uint8_t ip_b[16]) {
-  for (; f != NULL; f = f->parent) {
-    bool ok = false;
-    for (size_t j = 0; j < f->host_count && !ok; j++) ok = ms_span_equal(ms_string_span(&f->hosts[j]), folded_host);
-    if (!ok && is_ip)
-      for (size_t r = 0; r < f->range_count && !ok; r++) ok = cidr_contains(&f->ranges[r], v6, ip_b);
-    if (!ok) return false;
-  }
-  return true;
-}
-bool ms_net_filter_ip_allowed(const MsNetFilter *f, uint8_t v6, const uint8_t b[16]) {
-  for (; f != NULL; f = f->parent) {
-    bool ok = f->range_count == 0 && f->host_count > 0;
-    for (size_t r = 0; r < f->range_count && !ok; r++) ok = cidr_contains(&f->ranges[r], v6, b);
-    if (!ok) return false;
-  }
-  return true;
-}
-bool ms_net_filter_address_allowed(const MsNetFilter *f, const struct sockaddr *addr) {
-  if (f == NULL) return true;
-  uint8_t b[16] = {0}, v6 = 0;
-  if (addr->sa_family == AF_INET)
-    memcpy(b, &((const struct sockaddr_in *)(const void *)addr)->sin_addr, 4);
-  else if (addr->sa_family == AF_INET6) {
-    v6 = 1;
-    memcpy(b, &((const struct sockaddr_in6 *)(const void *)addr)->sin6_addr, 16);
-    bool mapped = true;
-    for (size_t i = 0; i < 10 && mapped; i++) mapped = b[i] == 0;
-    if (mapped && b[10] == 0xff && b[11] == 0xff) {
-      v6 = 0;
-      uint8_t v4[4] = {b[12], b[13], b[14], b[15]};
-      memset(b, 0, sizeof b);
-      memcpy(b, v4, 4);
-    }
-  } else
-    return false;
-  return ms_net_filter_ip_allowed(f, v6, b);
-}
 
 enum { TLS_NAME_BYTES = 256, TLS_ERROR_BYTES = 160, TLS_MAX_IO = 0x7fffffff };
 struct MsNetTlsCtx {

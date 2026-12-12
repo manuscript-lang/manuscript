@@ -206,7 +206,7 @@ fn outgoing(options &FetchOptions) Outgoing {
 	return Outgoing(headers: fields, body: data)
 }
 
-// Creates a reusable fetcher on `net`, whose restrictions apply to every request and
+// Creates a reusable fetcher on `net`, whose resolver applies to every request and
 // redirect; null uses the host network.
 // ms: effect std.net.connect
 export fn fetcher(

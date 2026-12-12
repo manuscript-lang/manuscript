@@ -63,7 +63,6 @@ import (
 	net_listen,
 	net_listen_unix,
 	net_lookup,
-	net_restrict,
 	net_with_resolver from "@std/internal/net/rt.ms",
 	tls_accept,
 	tls_connect,
@@ -352,9 +351,9 @@ fn var PendingConnection.adopt() Connection! {
 	return ok(connection(msstd_net_connection_adopt(raw)?))
 }
 
-// A set of network permissions and a resolver for the connections, listeners, sockets,
+// A resolver for the connections, listeners, sockets,
 // and HTTP clients opened through it. The host network that the module-level functions
-// use is unrestricted; `restrict` derives a narrower one.
+// use has the system resolver; `with_resolver` derives one with its own.
 export opaque type Network {
 	// The runtime handle; it is released when the last reference to this network ends.
 	native NativeNetwork
@@ -365,9 +364,7 @@ fn Network.clone() Network {
 	return Network(native: msstd_net_network_share(self.native))
 }
 
-// Binds a UDP socket to `address` (`host:port`; port 0 picks a free port). A
-// restricted network without listening permission, or an address outside its CIDRs,
-// returns EACCES.
+// Binds a UDP socket to `address` (`host:port`; port 0 picks a free port).
 fn Network.bind_datagram(address &String) DatagramSocket! {
 	return ok(datagram_socket(net_bind_datagram(self.native, address)?))
 }
@@ -380,12 +377,11 @@ fn Network.close() Void {
 	msstd_net_network_close(self.native)
 }
 
-// Resolves `address` (`host:port`) and opens a TCP connection to the first
-// reachable permitted address, completing a TLS handshake with `tls` when given.
-// The wait happens in the calling task; the module-level `connect` starts the same
-// work as a promise. Returns EACCES for names or addresses a restricted network
-// disallows, ETIMEDOUT when `timeout` elapses, and EIO when every address refuses
-// or the handshake or verification fails.
+// Resolves `address` (`host:port`) and opens a TCP connection to the first reachable
+// address, completing a TLS handshake with `tls` when given. The wait happens in the
+// calling task; the module-level `connect` starts the same work as a promise. Returns
+// ETIMEDOUT when `timeout` elapses, and EIO when every address refuses or the handshake
+// or verification fails.
 // `tls` verifies the server certificate against `tls.roots_pem` (the system roots when
 // empty) for `tls.server_name`, with at least TLS 1.2; an empty `server_name` or
 // invalid options return EINVAL. `timeout` bounds the whole attempt.
@@ -404,24 +400,21 @@ fn Network.connect(
 	return ok(connection(net_connect(self.native, address, timeout)?))
 }
 
-// Connects to the Unix domain socket at `path`. Any restricted network returns
-// EACCES because Unix sockets bypass host and CIDR checks, and an empty path
-// returns EINVAL. `timeout` bounds the attempt.
+// Connects to the Unix domain socket at `path`. An empty path returns EINVAL. `timeout`
+// bounds the attempt.
 fn Network.connect_unix(path &String, timeout &Duration? = null) Connection! {
 	return ok(connection(net_connect_unix(self.native, path, timeout)?))
 }
 
 // Creates a reusable HTTP client with connection pooling that dials through this
-// network, so its restrictions and resolver apply to every request and redirect.
+// network, so its resolver applies to every request and redirect.
 // Invalid or negative options return EINVAL. Closing the network closes the client.
 fn Network.http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
 	return ok(HttpClient(native: http_client_open(self.native, options)?))
 }
 
 // Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).
-// A restricted network needs `allow_listen` and an IP-literal address inside its
-// CIDRs, otherwise EACCES is returned. An address that is not an IP literal with a
-// port returns EINVAL.
+// An address that is not `host:port` returns EINVAL.
 fn Network.listen(address &String) Listener! {
 	return ok(Listener(native: net_listen(self.native, address)?))
 }
@@ -434,7 +427,7 @@ fn Network.listen_tls(address &String, options &TlsOptions) Listener! {
 }
 
 // Listens on a Unix domain socket at `path`.
-// Any restricted network returns EACCES, and an empty path returns EINVAL.
+// An empty path returns EINVAL.
 fn Network.listen_unix(path &String) Listener! {
 	return ok(Listener(native: net_listen_unix(self.native, path)?))
 }
@@ -475,18 +468,6 @@ fn Network.resolve_dns(
 	)
 }
 
-// Returns a derived network limited to the given host names and CIDR ranges. Names
-// match case-insensitively without a trailing dot, and IP-literal hosts also match
-// through `cidrs`. With `cidrs`, every resolved address must be inside one of them.
-// `allow_listen` permits listening within the CIDRs. Unix sockets are refused. A
-// derived restriction can only narrow its parent, and closing the parent closes the
-// child. Invalid host or CIDR text returns EINVAL.
-fn Network.restrict(
-	hosts &List[String], cidrs &List[String] = [], allow_listen Bool = false
-) Network! {
-	return ok(Network(native: net_restrict(self.native, hosts, cidrs, allow_listen)?))
-}
-
 // Opens a WebSocket client connection to a `ws` or `wss` URL with the headers and
 // subprotocols in `options`. Handshake headers such as `Upgrade`, `Connection`,
 // `Host`, and `Sec-WebSocket-*` cannot be set. A server that selects a subprotocol
@@ -510,8 +491,7 @@ fn Network.web_socket(
 }
 
 // Returns a derived network that resolves names through the DNS server at
-// `address`, an IP literal with port, instead of the system resolver. The address
-// must be allowed by this network's restrictions, otherwise EACCES is returned. An
+// `address`, an IP literal with port, instead of the system resolver. An
 // address that is not an IP literal with a port returns EINVAL.
 fn Network.with_resolver(address &String) Network! {
 	return ok(Network(native: net_with_resolver(self.native, address)?))
@@ -606,13 +586,6 @@ export fn resolve_dns(
 	name &String, kind DnsKind, options &DnsOptions = DnsOptions()
 ) List[DnsRecord]! {
 	return host_network().resolve_dns(name, kind, options)
-}
-
-// `Network.restrict` on the host network.
-export fn restrict(
-	hosts &List[String], cidrs &List[String] = [], allow_listen Bool = false
-) Network! {
-	return host_network().restrict(hosts, cidrs, allow_listen)
 }
 
 // Starts an HTTP server on `address` whose handler receives each request as an

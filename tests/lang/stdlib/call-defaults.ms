@@ -2,14 +2,14 @@
 // conform: phase=test
 import (
 	parse_int from "@std/math/math.ms",
-	restrict from "@std/net/net.ms",
+	http_client from "@std/net/net.ms",
 	run from "@std/os/process.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 
-test "restrict, parse_int and run take their defaults" {
-	network := restrict(["example.com"])?
-	network.close()
+test "http_client, parse_int and run take their defaults" {
+	client := http_client()?
+	client.close()?
 	expect_equal(parse_int("42")?, 42)?
 
 	output := run("true").wait()?

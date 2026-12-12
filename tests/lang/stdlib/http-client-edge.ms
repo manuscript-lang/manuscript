@@ -13,7 +13,7 @@ import (
 	StreamingResponse,
 	headers,
 	read_body from "@std/net/http.ms",
-	Listener, http_client, listen, restrict, serve from "@std/net/net.ms",
+	Listener, http_client, listen, serve, with_resolver from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	expect_equal, expect_error, expect_ok, expect_true from "@std/test/test.ms",
 
@@ -157,7 +157,7 @@ test "redirect policies handle 301/302 HEAD/308, limits, bad Location, and Refer
 	expect_equal(bad_loc_err.kind, "EIO")?
 }
 
-test "cross-origin redirect drops credentials and restricted network denies target" {
+test "cross-origin redirect drops credentials" {
 	target_srv := expect_ok(serve("127.0.0.1:0", redirect_handler))?
 	target_base := f"http://{target_srv.address()}"
 
@@ -182,15 +182,6 @@ test "cross-origin redirect drops credentials and restricted network denies targ
 	body := (expect_ok(read_to_end(res.body))?).decode_utf8() or ""
 	expect_equal(body, "GET|||||||")?
 	res.close()?
-
-	host_port := origin_srv.address().split(":")[1]
-	net := expect_ok(restrict(["localhost"], [], allow_listen: false))?
-	rclient := expect_ok(net.http_client(HttpClientOptions()))?
-	denied := expect_error(rclient.request(
-		HttpMethod.Get, f"http://localhost:{host_port}/go",
-		options: RequestOptions(timeout: 5.seconds())
-	))?
-	expect_equal(denied.kind, "EIO")?
 }
 
 // ms: allow_effect std.clock.read
@@ -310,7 +301,7 @@ test "client rejects closed client/network, invalid options, forbidden headers, 
 	expect_equal(hdr_err.kind, "EBADMSG")?
 	client.close()?
 
-	net := expect_ok(restrict(["127.0.0.1"], ["127.0.0.0/8"], allow_listen: false))?
+	net := expect_ok(with_resolver("127.0.0.1:53"))?
 	net_client := expect_ok(net.http_client(HttpClientOptions()))?
 	net.close()
 
