@@ -1,8 +1,9 @@
-# Generates a C file that carries the bundled standard library: every src/stdlib/*.ms and src/stdlib/<dir>/**/*.ms, the
+# Generates a C file that carries the bundled standard library: every src/stdlib/*.ms and src/stdlib/<dir>/**/*.ms except the `*_test.ms` self-tests, the
 # files of src/stdlib/core/ under their flat names (they are the implicit prelude), in name order.
 # Run as: cmake -DSTDLIB_DIR=<dir> -DOUTPUT=<file> -P EmbedStdlib.cmake
 file(GLOB top RELATIVE "${STDLIB_DIR}" "${STDLIB_DIR}/*.ms")
 file(GLOB_RECURSE nested RELATIVE "${STDLIB_DIR}" "${STDLIB_DIR}/*/*.ms")
+list(FILTER nested EXCLUDE REGEX "_test\\.ms$")
 set(entries "")
 foreach(path IN LISTS top nested)
   get_filename_component(dir "${path}" DIRECTORY)
