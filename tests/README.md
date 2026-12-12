@@ -52,7 +52,7 @@ Tier: `tier-core` imports nothing, `tier-stdlib` imports only pure modules, `tie
 
 ## Adding and refreshing fixtures
 
-A new behavior test goes in `lang/<feature>/` (or `lang/stdlib/`) as an in-source `test` with `expect_equal` and `phase=test`; a rejected program goes in `diagnostics/<family>/` (`phase=check`, then `--record --inline`), and a multi-file program in `lang/projects/<name>/` with `conform.meta`. Modules that single-file fixtures import live in a `support/` directory beside them (not fixtures). This corpus is the one test runner for `.ms` behavior.
+A new behavior test goes in `lang/<feature>/` (or `lang/stdlib/`) as an in-source `test` with `expect_equal` and `phase=test`; a rejected program goes in `diagnostics/<family>/` (`phase=check`, then `--record --inline`), and a multi-file program in `lang/projects/<name>/` with `conform.meta`. Modules that single-file fixtures import live in a `support/` directory beside them (not fixtures). This corpus is the one test runner for `.ms` behavior. A test that needs `@std/internal/` (a runtime hook no public API offers) lives in the library's tree as `src/stdlib/**/*_test.ms`, where internal imports are allowed; the `std_selftest` ctest runs them with `ms test`.
 
 1. Write the `.ms` file with a `// conform:` header, choose tags and phase.
 2. `ms run tools/conform-run.ms -- --record --only-missing <slug>` writes the expectation (`--inline` writes the `// expect-` lines); each fixture is observed twice and refused if the answers differ (`deterministic=true` skips this for time- or random-dependent output you have normalized; `--no-stable-check` skips the second run). `--prune` deletes fixtures that cannot be recorded.
