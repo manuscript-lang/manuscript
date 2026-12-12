@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "base/alloc.h"
+#include "base/bytes.h"
 
 void ms_err_set(MsErr *err, MsString text) {
   const MsSpan span = ms_string_span(&text);
@@ -29,3 +30,11 @@ void ms_err_take(MsErr *err, uint8_t *dst) {
 /* tools/ms1 still reads the text through a string slot: a `MsErr` with the allocation first and the length second is
  * an owned string whose bytes are not known to be ASCII, so the two stay the same size. */
 _Static_assert(sizeof(MsErr) == sizeof(MsString), "MsErr fills the slot a string used to");
+
+extern const uint8_t ms_html_entities[];
+extern const size_t ms_html_entities_size;
+extern const uint8_t ms_ucd_props[];
+extern const size_t ms_ucd_props_size;
+
+void msrt_html_entities_bytes(MsList *out) { *out = ms_bytes_view(ms_span_of(ms_html_entities, ms_html_entities_size)); }
+void msrt_ucd_props_bytes(MsList *out) { *out = ms_bytes_view(ms_span_of(ms_ucd_props, ms_ucd_props_size)); }

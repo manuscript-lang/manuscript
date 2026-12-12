@@ -1,14 +1,10 @@
-// ms: allow_effect ffi
-
 // Packed 3-level Unicode 17/16 property & width tables (0 mismatches vs PCRE2 +
-// unicode-width), stored in `src/runtime/std/ucd_props.bin` (`ms_ucd_props`).
+// unicode-width), stored in `src/runtime/std/ucd_props.bin` (`msrt_ucd_props_bytes`).
 
 import (
 	Bytes from "@std/bytes.ms",
-	pointer_to from "@std/c.ms",
 
-	ms_ucd_props_at from "@std/internal/abi/data.ms",
-	memcpy from "@std/internal/c/memory.ms",
+	msrt_ucd_props_bytes from "@std/internal/abi/runtime.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 	ascii_alnum, ascii_digit from "@std/internal/text/ascii.ms",
 	decode_rune from "@std/internal/text/utf8.ms",
@@ -18,16 +14,8 @@ UCD_MID_OFF UInt := 2176
 UCD_LEAF_OFF UInt := 8896
 UCD_PAL_OFF UInt := 21952
 
-fn ucd_u8(off UInt) UInt {
-	var b UInt8 = 0
-	void memcpy(pointer_to(b), ms_ucd_props_at(off), 1)
-	return b.to_uint64()
-}
-
-fn ucd_u16(off UInt) UInt {
-	var w UInt16 = 0
-	void memcpy(pointer_to(w), ms_ucd_props_at(off), 2)
-	return w.to_uint64()
+fn ucd_u16(ucd &Bytes, off UInt) UInt {
+	return ucd[off].to_uint64() | (ucd[off + 1].to_uint64() << 8)
 }
 
 // The flags of `unicode_props`; the columns a scalar takes sit above them, in units of
@@ -57,11 +45,12 @@ export fn has_prop(props, flag UInt) Bool {
 export fn unicode_props(scalar Int) UInt {
 	if scalar < 0 or scalar > 0x10FFFF { return 0 }
 
+	ucd := msrt_ucd_props_bytes()
 	code := scalar.to_uint64() or 0
-	ti := ucd_u8(code / 512)
-	mi := ucd_u16(UCD_MID_OFF + (ti * 32 + (code / 16) % 32) * 2)
-	li := ucd_u8(UCD_LEAF_OFF + mi * 16 + code % 16)
-	return ucd_u16(UCD_PAL_OFF + li * 2)
+	ti := ucd[code / 512].to_uint64()
+	mi := ucd_u16(ucd, UCD_MID_OFF + (ti * 32 + (code / 16) % 32) * 2)
+	li := ucd[UCD_LEAF_OFF + mi * 16 + code % 16].to_uint64()
+	return ucd_u16(ucd, UCD_PAL_OFF + li * 2)
 }
 
 export fn unicode_is_alphanumeric(scalar Int) Bool {

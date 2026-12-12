@@ -1,11 +1,7 @@
-// ms: allow_effect ffi
-
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	bytes_ptr, pointer_to from "@std/c.ms",
 
-	ms_html_entities_at from "@std/internal/abi/data.ms",
-	memcmp, memcpy from "@std/internal/c/memory.ms",
+	msrt_html_entities_bytes from "@std/internal/abi/runtime.ms",
 	ascii_alnum, hex_value from "@std/internal/text/ascii.ms",
 	first_html_special from "@std/internal/text/scan.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
@@ -13,7 +9,7 @@ import (
 
 // Character-reference decoding and text escaping for `@std/data/html.ms`.
 // The 2,231 sorted HTML5 entity entries live in `src/runtime/std/html_entities.bin`
-// (embedded as `ms_html_entities`):
+// (exposed as a zero-copy rodata view via `msrt_html_entities_bytes()`):
 //   [0..17848):     2231 little-endian u64 keys (first 8 bytes of name, `.`-padded, BE order)
 //   [17848..44620): 2231 12-byte rows (code1: u32, code2: u32, tail_off: u16, tail_len: u8, pad: u8)
 //   [44620..end):   packed name bytes past the 8th byte
@@ -43,28 +39,16 @@ NO_ROW UInt := 18446744073709551615
 NO_DIGIT UInt := 18446744073709551615
 SATURATED := 0x110000
 
-fn blob_i64(off UInt) Int {
-	var v Int = 0
-	void memcpy(pointer_to(v), ms_html_entities_at(off), 8)
-	return v
+fn blob_i64(blob &Bytes, off UInt) Int {
+	return blob.int64_le(off).get_or(0)
 }
 
-fn blob_u32(off UInt) Int {
-	var v UInt32 = 0
-	void memcpy(pointer_to(v), ms_html_entities_at(off), 4)
-	return v.to_int()
+fn blob_u32(blob &Bytes, off UInt) Int {
+	return blob.uint32_le(off).get_or(0).to_int()
 }
 
-fn blob_u16(off UInt) UInt {
-	var v UInt16 = 0
-	void memcpy(pointer_to(v), ms_html_entities_at(off), 2)
-	return v.to_uint64()
-}
-
-fn blob_u8(off UInt) UInt {
-	var v UInt8 = 0
-	void memcpy(pointer_to(v), ms_html_entities_at(off), 1)
-	return v.to_uint64()
+fn blob_u16(blob &Bytes, off UInt) UInt {
+	return blob[off].to_uint64() | (blob[off + 1].to_uint64() << 8)
 }
 
 fn append_scalar(var out &BytesBuilder, rune Int) Void {
@@ -95,17 +79,17 @@ fn name_key(data &Bytes, at, stop UInt) Int {
 
 // Orders the bytes of `data[at..at + size]` after the 8th against table row `row`,
 // whose first 8 bytes equal the name's key.
-fn compare_tail(row UInt, data &Bytes, at, size UInt) Int {
+fn compare_tail(blob &Bytes, row UInt, data &Bytes, at, size UInt) Int {
 	meta := ENTITY_META_OFF + row * 12
-	tail_off := ENTITY_TAIL_OFF + blob_u16(meta + 8)
-	tail_len := blob_u8(meta + 10)
+	tail_off := ENTITY_TAIL_OFF + blob_u16(blob, meta + 8)
+	tail_len := blob[meta + 10].to_uint64()
 	want_len := if size > NAME_KEY_BYTES { size - NAME_KEY_BYTES } else { 0 }
 	n := want_len.min(tail_len)
 
-	if n > 0 {
-		want := data.view(at + NAME_KEY_BYTES, at + NAME_KEY_BYTES + n)
-		cmp := memcmp(bytes_ptr(want), ms_html_entities_at(tail_off), n).to_int()
-		if cmp != 0 { return cmp }
+	for j in 0..n {
+		left := data[at + NAME_KEY_BYTES + j]
+		right := blob[tail_off + j]
+		if left != right { return if left < right { -1 } else { 1 } }
 	}
 
 	return if want_len < tail_len { -1 } else if want_len > tail_len { 1 } else { 0 }
@@ -113,8 +97,8 @@ fn compare_tail(row UInt, data &Bytes, at, size UInt) Int {
 
 // How the 8-byte `key` of a name orders against that of table row `row`: -1, 1, or 0
 // when they are equal and the rest of the name decides.
-fn key_order(row UInt, key Int) Int {
-	row_key := blob_i64(row * 8)
+fn key_order(blob &Bytes, row UInt, key Int) Int {
+	row_key := blob_i64(blob, row * 8)
 	if key < row_key { return -1 }
 
 	return if key > row_key { 1 } else { 0 }
@@ -137,14 +121,19 @@ fn find_entity(data &Bytes, at, stop UInt) UInt {
 	letter := letter_index(data.get(at).to_int())
 	if letter == NO_ROW { return NO_ROW }
 
+	blob := msrt_html_entities_bytes()
 	key := name_key(data, at, stop)
 	var low = ENTITY_BOUNDS[letter]
 	var high = ENTITY_BOUNDS[letter + 1]
 
 	while low < high {
 		middle := low + (high - low) / 2
-		first := key_order(middle, key)
-		order := if first != 0 { first } else { compare_tail(middle, data, at, size) }
+		first := key_order(blob, middle, key)
+		order := if first != 0 {
+			first
+		} else {
+			compare_tail(blob, middle, data, at, size)
+		}
 		if order == 0 { return middle }
 
 		if order < 0 { high = middle } else { low = middle + 1 }
@@ -156,9 +145,10 @@ fn find_entity(data &Bytes, at, stop UInt) UInt {
 // The code point of table row `row`: the first, or the second when `second` is set (0
 // when absent).
 fn entity_code(row UInt, second Bool) Int {
+	blob := msrt_html_entities_bytes()
 	var off = ENTITY_META_OFF + row * 12
 	if second { off += 4 }
-	return blob_u32(off)
+	return blob_u32(blob, off)
 }
 
 fn append_entity(var out &BytesBuilder, row UInt) Void {

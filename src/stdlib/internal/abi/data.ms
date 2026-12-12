@@ -5,16 +5,12 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
+	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
 	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
 	JsonLimits from "@std/internal/json/json.ms",
 )
-
-export extern fn ms_html_entities_at(off CSize) ConstPtr[UInt8]
-
-export extern fn ms_ucd_props_at(off CSize) ConstPtr[UInt8]
 
 // ms: allow MSL143 the BIGNUM is stored through a slot of the decoded value's own type
 export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8

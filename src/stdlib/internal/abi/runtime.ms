@@ -534,6 +534,10 @@ export extern fn msrt_io_write_bytes_stderr(data Bytes) Void
 
 export extern fn msrt_ucd_bytes() Bytes
 
+export extern fn msrt_html_entities_bytes() Bytes
+
+export extern fn msrt_ucd_props_bytes() Bytes
+
 // `text` without leading (`at_start`) and trailing (`at_end`) white space, borrowed from `text`.
 export extern fn msrt_string_trim_by(hold text String, at_start, at_end Bool) &String
 
