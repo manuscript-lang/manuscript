@@ -37,7 +37,7 @@ fn chunked(data &Bytes, size UInt) ReadStream[Bytes] {
 	return ReadStream[Bytes](Chunks(data.clone(), size, 0))
 }
 
-fn read_parts(body &Bytes, size UInt, max_part_bytes UInt? = null) List[Part]! {
+fn read_parts(body &Bytes, size UInt, max_part_bytes UInt?) List[Part]! {
 	var parts = multipart_parts(chunked(body, size), "XyZ", max_part_bytes)
 	var out List[Part] = []
 

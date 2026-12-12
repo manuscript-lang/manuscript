@@ -293,8 +293,7 @@ fn png_predict(filter, a, b, c UInt) UInt {
 
 // The largest sample value of `depth` bits.
 fn depth_top(depth UInt) UInt {
-	shift := depth.to_int() or 0
-	return ((1 << shift).to_uint64() or 0) - 1
+	return ((1 << depth.to_int_wrapping()).to_uint64_wrapping()) - 1
 }
 
 // The palette or gray sample at pixel `px` of a row of packed samples.
@@ -435,7 +434,7 @@ fn move PngOutput.take_pixels() List[UInt8] {
 // checksum, returns EBADMSG. An unsupported feature, such as an unknown critical chunk,
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_png(data &Bytes, max_pixels UInt? = null) Image! {
+export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 	var info = png_read(data, max_pixels)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bits_per_pixel := png_channels(info.color) * info.depth

@@ -11,7 +11,7 @@ import (
 	closed_reader, memory from "./support/streams.ms",
 )
 
-fn gather(input ReadStream[Bytes], max_bytes UInt? = null) List[String]! {
+fn gather(input ReadStream[Bytes], max_bytes UInt?) List[String]! {
 	return collect(lines(input, max_bytes), null)
 }
 

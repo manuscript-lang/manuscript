@@ -81,7 +81,7 @@ fn jpeg_codes(counts, values &List[UInt]) JpegCodes {
 
 // A mask of the low `n` bits.
 fn low_bits(n UInt) UInt {
-	return ((1 << (n.to_int() or 0)) - 1).to_uint64() or 0
+	return ((1 << n.to_int_wrapping()) - 1).to_uint64_wrapping()
 }
 
 type JpegWriter {

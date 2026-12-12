@@ -356,7 +356,7 @@ fn String.upper() String { ... }
 
 // Returns the Unicode scalar value that starts at byte `offset`. An offset outside
 // the text or inside a scalar returns `default`, and without one raises a fault.
-fn String.scalar_at(offset UInt, default Int? = null) Int { ... }
+fn String.scalar_at(offset UInt, default Int?) Int { ... }
 
 // Copies the bytes [start, end). Bounds outside the text clamp to it, and a start
 // at or past the end gives `""`. A bound inside a scalar moves inward (start

@@ -17,9 +17,9 @@ export type CsvOptions {
 	// both.
 	line_ending String = "\n"
 	// Maximum rows `parse` returns; null adds no row budget.
-	max_rows UInt? = null
+	max_rows UInt?
 	// Maximum cells `parse` returns across all rows; null adds no cell budget.
-	max_cells UInt? = null
+	max_cells UInt?
 }
 
 // A reader over `text`, or the error of invalid options.
@@ -268,8 +268,7 @@ record; exceeding it fails the read with `EOVERFLOW`. A malformed record fails t
 `EBADMSG`, and invalid `options` with `EINVAL`. Closing the result closes `input`.
 */
 export fn csv_rows(
-	input ReadStream[Bytes], options &CsvOptions = CsvOptions(),
-	max_record_bytes UInt? = null
+	input ReadStream[Bytes], options &CsvOptions = CsvOptions(), max_record_bytes UInt?
 ) ReadStream[List[String]] {
 	return through[Bytes, List[String]](
 		input,
@@ -292,7 +291,7 @@ export fn csv_rows(
 // line break. Every row, including the last, ends with the line ending. `max_bytes`
 // bounds the output and returns `EOVERFLOW` when exceeded.
 export fn stringify(
-	rows &List[List[String]], options &CsvOptions = CsvOptions(), max_bytes UInt? = null
+	rows &List[List[String]], options &CsvOptions = CsvOptions(), max_bytes UInt?
 ) String! {
 	limit := (max_bytes or NO_POS)
 	check_options(options)?

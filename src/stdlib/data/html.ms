@@ -71,7 +71,7 @@ character references back.
 // returns `EOVERFLOW`.
 export type HtmlOptions {
 	// Maximum UTF-8 input bytes before parsing; null adds no input-size budget.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Maximum normalized node depth; the document is depth zero and direct children
 	// depth one.
 	max_depth UInt? = 10000

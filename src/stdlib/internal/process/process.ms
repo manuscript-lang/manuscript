@@ -233,20 +233,9 @@ export fn msstd_process_initialize_groups(username &String, gid UInt) Void! {
 
 	found := msstd_process_user_groups(username)?
 	var groups = [gid]
-
 	for g in found {
-		var seen = false
-
-		for existing in groups {
-			if existing == g {
-				seen = true
-				break
-			}
-		}
-
-		if not seen { groups.append(g) }
+		if not groups.contains(g) { groups.append(g) }
 	}
-
 	return msstd_process_set_groups(groups)
 }
 

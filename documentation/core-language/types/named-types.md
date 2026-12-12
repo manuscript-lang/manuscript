@@ -44,7 +44,7 @@ name := customer.name
 
 Positional arguments follow declaration order, and labels are optional under the [call rules](../functions/declarations-and-calls.md#argument-names): `Customer("Ada", null)` equals `Customer(name: "Ada", email: null)`. To handle an optional field such as `email`, see [optional values](optionals.md).
 
-<!-- manuscript-example: {"mode":"error","contains":"","context":"type Customer {\n    name String\n    email String? = null\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"error","contains":"","context":"type Customer {\n    name String\n    email String?\n}","given":[]} -->
 ```manuscript
 // An omitted optional field is null.
 without_email := Customer(name: "Ada")

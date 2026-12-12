@@ -63,7 +63,7 @@ export enum YamlValue {
 // and a document that exceeds one returns `EOVERFLOW`.
 export type YamlOptions {
 	// Maximum UTF-8 input bytes before line-ending normalization; null adds no budget.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Maximum value depth, including scalar leaves, with the root at one.
 	max_depth UInt? = 10000
 	// Maximum containers and leaves, excluding keys; aliases count at each checked
@@ -426,7 +426,7 @@ fn emit_block(var out &String, value &YamlValue, indent &String) Void! {
 
 // Writes a YAML value in block style with double-quoted strings. Output longer than
 // `max_bytes` returns `EOVERFLOW`.
-export fn stringify(value &YamlValue, max_bytes UInt? = null) String! {
+export fn stringify(value &YamlValue, max_bytes UInt?) String! {
 	var out = ""
 
 	if is_block(value) {

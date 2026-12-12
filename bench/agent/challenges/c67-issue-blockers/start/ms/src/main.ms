@@ -11,11 +11,11 @@ type Comment {
 type Fields {
 	title String
 	priority Int = 1
-	assignee String? = null
-	points Int? = null
-	due String? = null
+	assignee String?
+	points Int?
+	due String?
 	labels List[String] = []
-	reporter String? = null
+	reporter String?
 }
 
 type Issue {
@@ -79,8 +79,8 @@ type Parser {
 
 type QSpec {
 	filter String
-	sort String? = null
-	limit Int? = null
+	sort String?
+	limit Int?
 }
 
 type SortKey {
