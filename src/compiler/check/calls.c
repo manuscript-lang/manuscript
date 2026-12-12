@@ -463,7 +463,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   MsTy result = MS_TY_NONE;
   const size_t diags_before = body->program->diagnostics.len;
   const MsExpr *callee = expr->u.call.callee;
-  if (body_present_get(body, expr, &result) || body_c_array_call(body, expr, &result) || body_array_fill(body, expr, &result)) return result;
+  if (body_c_array_call(body, expr, &result) || body_array_fill(body, expr, &result)) return result;
   target.name_text = ms_strbuild_new();
   append_callee_name(body, &target.name_text, callee);
   target.name = ms_strbuild_span(&target.name_text);
@@ -472,7 +472,6 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     if (body_report_optional_some(body, expr, &target)) { body_target_free(&target); return MS_TY_NONE; }
     body_extend_variadic(body, expr, &target);
     body_deny_opaque_build(body, expr, &target);
-    body_reject_nullable_method(body, expr, &target);
     const size_t count = ms_ty_param_count(&body->program->types, target.sig);
     /* One zeroed block holds the call's five working arrays: per parameter the argument slot and type, per type
      * variable the bound and shown type, and per written argument its state. */
@@ -506,7 +505,6 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
       if (ms_ty_is(types, plain, MS_BUILTIN_Result)) result = plain;
     }
   } else if (!body_report_call_fallback(body, expr, &target)) {
-    body_fix_removed_nullable_call(body, expr);
     const bool quiet = body->quiet, reported = body->program->diagnostics.len != diags_before;
     for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
       const MsExpr *value = expr->u.call.args.ptr[i].value;

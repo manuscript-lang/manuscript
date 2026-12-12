@@ -291,7 +291,6 @@ static const ForeignKeyword FOREIGN_KEYWORDS[] = {
      "'switch' is not a keyword; write 'match value { ... }' with one arm per case of your own type, or 'if x == "
      "a { ... }' with 'else if' for plain values",
      NULL, false},
-    {{"try"}, PARSE_TRY_REMOVED, NULL, false},
     {{"except", "finally"}, FAILURES_ADVICE, NULL, true},
     {{"loop"}, "'loop' is not a keyword; write 'while true { ... }' and leave it with 'break'", NULL, false},
     {{"foreach"}, "'foreach' is not a keyword; write 'for item in items { ... }'", NULL, false},
@@ -326,13 +325,6 @@ static bool report_foreign_keyword(Parser *p, MsToken t, MsSpan n) {
 
 static bool starts_binding_target(MsTok k) {
   return k == MS_T_Name || k == MS_T_Underscore || k == MS_T_LBracket || k == MS_T_LBrace;
-}
-
-static bool report_removed_let(Parser *p, MsToken first, MsSpan message) {
-  MsToken name = parse_ahead(p, 1), eq = parse_ahead(p, 2);
-  if (name.kind == MS_T_Name && eq.kind == MS_T_Assign)
-    return parse_fail_fix_range(p, first, eq, message, parse_fmt(p, "%S :=", parse_text(p, name)));
-  return parse_fail(p, first, message);
 }
 
 MS_NODISCARD static bool expression_statement(Parser *p, MsToken t, bool allow_value, MsStmt *st) {
@@ -436,11 +428,6 @@ MS_NODISCARD static bool if_statement(Parser *p, MsToken t, MsStmt *st, MsStmt *
   p->at++;
   MsPattern *bind = NULL;
   bool is_mutable = false;
-  if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "let") &&
-      starts_binding_target((MsTok)parse_ahead(p, 1).kind)) {
-    return report_removed_let(p, parse_peek(p),
-                              ms_span_of_text("'if let' was removed; test a nullable with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"));
-  }
   bool names_binding =
       (parse_kind(p) == MS_T_Name || parse_kind(p) == MS_T_Underscore) && parse_ahead(p, 1).kind == MS_T_ColonAssign;
   if (parse_kind(p) == MS_T_Var || names_binding) {
@@ -561,16 +548,6 @@ MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out) {
   MsToken t = parse_peek(p);
   MsStmt st = {.pos = t.pos};
   *out = NULL;
-  if (t.kind == MS_T_Underscore && parse_ahead(p, 1).kind == MS_T_ColonAssign)
-    return parse_fail_fix_range(p, t, parse_ahead(p, 1),
-                                ms_span_of_text("'_ := value' was removed; write 'void value' to run an expression "
-                                                "and drop its result on purpose"),
-                                ms_span_of_text("void"));
-  if (t.kind == MS_T_Name && parse_text_is(p, t, "let") && starts_binding_target((MsTok)parse_ahead(p, 1).kind))
-    return report_removed_let(
-        p, t,
-        ms_span_of_text("'let' was removed; bind with 'x := value' (or 'x Type := value'), destructure with "
-                        "'[a, b] := value', and use 'var x = value' for a mutable binding"));
   if (starts_binding_target((MsTok)t.kind) && parse_binding_ahead(p)) {
     MsStmt *s = NULL;
     if (!parse_binding(p, false, NULL, t.pos, &s) || !parse_end(p))
@@ -691,11 +668,6 @@ MS_NODISCARD static bool statement_suite_inner(Parser *p, bool is_expression, bo
     *out = body;
     return true;
   }
-  if (value_body && parse_kind(p) == MS_T_Colon && parse_ahead(p, 1).kind != MS_T_Newline)
-    return parse_fail_fix(p, parse_peek(p),
-                          ms_span_of_text("a one-line function body is written with '=>', as in fn f() Int => 1; a "
-                                          "longer body goes in braces"),
-                          ms_span_of_text(" =>"));
   if (!parse_need(p, MS_T_BlockOpen))
     return false;
   parse_newlines(p);

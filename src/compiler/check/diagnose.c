@@ -585,7 +585,7 @@ static bool habit_before_payload(Body *body, MsTy receiver, MsName id, MsSpan na
 }
 
 static const char *const MEMBER_SYNONYMS[][4] = {
-    {"byte_length", "length"}, {"len", "length", "scalar_length"}, {"size", "length", "scalar_length"},
+    {"len", "length", "scalar_length"}, {"size", "length", "scalar_length"},
     {"count", "length", "scalar_length"}, {"length", "scalar_length"}, {"push", "append", "add"}, {"add", "append"},
     {"insert", "append", "add"}, {"delete", "remove"}, {"decode", "to_string"}, {"toString", "to_string"},
     {"to_text", "to_string"}, {"includes", "contains"}, {"has", "contains"}, {"indexOf", "index_of"},
@@ -712,10 +712,6 @@ static bool payload_or_collection_hint(Body *body, MsTy receiver, MsSpan name, b
     ms_check_appendf(body->program, out, "; %S(predicate) is now %s(predicate)", name, ms_span_is_text(name, "some") ? "any" : "all");
     return true;
   }
-  if (ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_span_is_text(name, "get")) {
-    ms_strbuild_append_text(out, "; a List has no `get`, write xs[i] (an index out of range faults), or xs.get_or(i, default) for a fallback");
-    return true;
-  }
   if (ms_ty_is(types, receiver, MS_BUILTIN_Map) && ms_span_is_text(name, "set")) {
     ms_strbuild_append_text(out, "; write m[key] = value or m.add(key, value) to insert or replace a Map entry; available: ");
     ms_suggest_list(out, names, names->len);
@@ -751,12 +747,6 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
   const bool unmet = unmet_member_bound(body, receiver, member->u.member.name, &unmet_msg);
   if ((name.len != 0 && name.ptr[0] == '[') ||
       (!unmet && ms_ty_kind(types, receiver) != MS_TY_PRIMITIVE && ms_check_standard_operation(body->program, member->u.member.name, receiver))) {
-    ms_strbuild_free(&unmet_msg);
-    return;
-  }
-  const char *removed = ms_ty_is(types, receiver, MS_BUILTIN_Nullable) ? body_removed_nullable_method(name) : NULL;
-  if (removed != NULL) {
-    ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE, "a nullable has no method `%S`; write `%s`", name, removed);
     ms_strbuild_free(&unmet_msg);
     return;
   }

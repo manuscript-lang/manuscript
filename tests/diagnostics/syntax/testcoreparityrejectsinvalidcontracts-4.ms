@@ -8,5 +8,4 @@ enum T! {
 
 fn wrong(value: Int!) Int => value.get()
 // expect-error: MS1000 4:7-4:8 expected '{', found '!'; block headers (fn, if, else, for, while, match, type, enum, interface, test) end with '{' on the same line, and the block closes with '}'
-// expect-error: MS1000 9:15-9:16 remove the ':' between 'value' and its type; write value Type
-// expect-fix: 9:15-9:16 ""
+// expect-error: MS1000 9:15-9:16 expected the type of 'value' after its name, e.g. value Int

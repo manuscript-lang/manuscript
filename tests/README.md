@@ -21,7 +21,7 @@ A fixture id is its path under `tests/` without extension. A `check` fixture sta
 | `diagnostics/accepted/` | Programs the checker must accept without a diagnostic. |
 | `format/` | Programs `ms fmt` must rewrite or reject. |
 | `commands/` | Recorded `ms` command runs (`tools/command-fixtures.ms`). |
-| `checks/` | Programs with their own gate: ownership counts, scaling, removed spellings, glibc floor, MIR verify. |
+| `checks/` | Programs with their own gate: ownership counts, scaling, glibc floor, MIR verify. |
 | `lsp/`, `docs/` | Language-server tests and documentation-site tests. |
 | `unit/` | C unit tests of compiler internals, built and run by `ctest` (`cmake/targets/compiler.cmake`). |
 

@@ -282,7 +282,6 @@ static const Habit HABITS[] = {
     {{"Math", "math"}, "the math functions (floor, sqrt, pow, ...) are in \"@std/math/math.ms\": import floor from \"@std/math/math.ms\"", NULL},
     {{"console", "System", "fmt", "os", "println", "printf", "puts", "echo"}, "there is no {}: use print(value), which writes any value and a newline; for write errors or bytes import stdout from \"@std/io/io.ms\" and call stdout().write(\"text\\n\")", NULL},
     {{"spawn", "Promise", "Future", "Thread", "thread", "setTimeout", "setInterval"}, "there is no free {}: start concurrent work with promise(() => ...) from \"@std/concurrency/promise.ms\" and call wait() on the returned Promise", NULL},
-    {{"filesystem", "network", "commands", "control", "system", "clock", "wall_clock", "entropy", "terminal", "files"}, "host handle getters were removed: import the operation itself, e.g. read_file from \"@std/os/fs.ms\", connect from \"@std/net/net.ms\", run from \"@std/os/process.ms\", now from \"@std/time.ms\"", NULL},
 };
 
 static void append_template(MsStrBuild *out, const char *text, MsSpan name) {

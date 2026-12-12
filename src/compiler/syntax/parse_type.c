@@ -83,37 +83,6 @@ MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
   return true;
 }
 
-/* `Result[...]` in a type, with the parser at its `[`. The old `Result[T, Error]` and a one-argument `Result[T]`
- * carry the rewrite to `T!`; any other shape names a failure type that no longer exists, so it has no fix. */
-static bool long_result(Parser *p, MsToken name) {
-  MsSpan message = ms_span_of_text("there is no Result[...] spelling; write T! instead, e.g. Int! or (fn(Int) Int)! "
-                                   "(the failure is always Error)");
-  size_t depth = 0, comma = 0, close = 0;
-  for (size_t i = p->at; i < p->ntokens && close == 0; i++) {
-    MsTok kind = (MsTok)p->tokens[i].kind;
-    if (kind == MS_T_LBracket || kind == MS_T_LParen)
-      depth++;
-    else if (kind == MS_T_RBracket || kind == MS_T_RParen)
-      close = --depth == 0 ? i : 0;
-    else if (kind == MS_T_Comma && depth == 1 && comma == 0)
-      comma = i;
-    else if (kind == MS_T_Eof || (kind == MS_T_Comma && depth == 1))
-      break;
-  }
-  size_t last = comma != 0 ? comma : close; /* one past the success type's last token */
-  bool error_only = comma == 0 || (close == comma + 2 && ms_span_is_text(parse_text(p, p->tokens[comma + 1]), "Error"));
-  /* A comment inside the brackets would be lost by the rewrite, so such a spelling is fixed by hand. */
-  for (size_t i = p->at; close != 0 && i < close; i++)
-    if (p->tokens[i + 1].lo > p->tokens[i].hi + 1 && __builtin_memchr(p->source.ptr + p->tokens[i].hi, '/', p->tokens[i + 1].lo - p->tokens[i].hi))
-      close = 0;
-  if (close == 0 || last < p->at + 2 || !error_only)
-    return parse_fail(p, name, message);
-  MsToken lo = p->tokens[p->at + 1], hi = p->tokens[last - 1];
-  MsSpan success = ms_span_of(p->source.ptr + lo.lo, hi.hi - lo.lo);
-  MsSpan fixed = parse_fmt(p, lo.kind == MS_T_Fn ? "(%S)!" : "%S!", success);
-  return parse_fail_fix_range(p, name, p->tokens[close], message, fixed);
-}
-
 MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
   MsToken name = {0};
   if (!parse_need_token(p, MS_T_Name, &name))
@@ -140,12 +109,14 @@ MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
                                 "there is no %S[...] type; a function type is written fn(Int) Int: parameter types "
                                 "in parentheses, then the result type",
                                 full_s));
+  if (parse_kind(p) == MS_T_LBracket && p->speculative == 0 && ms_span_is_text(full_s, "Result"))
+    return parse_fail(p, name,
+                      ms_span_of_text("there is no Result[...] spelling; write T! instead, e.g. Int! or (fn(Int) Int)! "
+                                      "(the failure is always Error)"));
   if (parse_kind(p) == MS_T_LBracket && p->speculative == 0 && ms_span_is_text(full_s, "Nullable"))
     return parse_fail(
         p, parse_peek(p),
         ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
-  if (parse_kind(p) == MS_T_LBracket && p->speculative == 0 && ms_span_is_text(full_s, "Result"))
-    return long_result(p, name);
   if (parse_kind(p) == MS_T_LBracket && ms_span_is_text(full_s, "Array"))
     return parse_array_type(p, name, out);
   if (parse_take(p, MS_T_LBracket) &&
@@ -407,11 +378,6 @@ MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out) {
       return false;
     MsTypeRefs bounds = {NULL, 0};
     MsTypeRef *def = NULL;
-    if (parse_kind(p) == MS_T_Colon && p->speculative == 0)
-      return parse_fail_fix(p, parse_peek(p),
-                            parse_fmt(p, "a type parameter's bound follows its name without ':'; write %S Comparable",
-                                      parse_text(p, name)),
-                            ms_span_of_text(""));
     if (parse_kind(p) == MS_T_Name) {
       size_t bm = parse_mark(p);
       do {
@@ -457,9 +423,6 @@ MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out) {
   MsToken t = parse_peek(p);
   if (p->speculative == 0) {
     MsSpan n = parse_text(p, name);
-    if (t.kind == MS_T_Colon)
-      return parse_fail_fix(p, t, parse_fmt(p, "remove the ':' between '%S' and its type; write %S Type", n, n),
-                            ms_span_of_text(""));
     if (t.kind == MS_T_Var)
       return parse_fail(p, t, parse_fmt(p, "'var' goes before the parameter name, not its type; write var %S Type", n));
     if ((t.kind == MS_T_Comma || t.kind == MS_T_RParen) && n.len != 0 && n.ptr[0] >= 'A' && n.ptr[0] <= 'Z')
@@ -497,14 +460,6 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
   const MsToken at = parse_peek(p);
   if (!parse_param_modes(p, false, false, &moving, &is_mutable, &holding) || !parse_member_name(p, &name))
     return false;
-  if (parse_text_is(p, name, "ref") && parse_kind(p) == MS_T_Name && parse_starts_type((MsTok)parse_ahead(p, 1).kind) &&
-      p->speculative == 0) {
-    MsToken next = parse_peek(p);
-    return parse_fail_fix_range(p, name, next,
-                                ms_span_of_text("'ref' is not a parameter marker; a parameter is written name Type, so "
-                                                "remove 'ref'"),
-                                parse_text(p, next));
-  }
   MsToken names[MS_GROUP_MAX];
   names[0] = name;
   size_t nnames = 1;

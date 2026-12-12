@@ -6,5 +6,5 @@ fn f() Void {
         g()
     }
 }
-// expect-error: MS1000 5:5-5:8 'try' was replaced by a postfix '?': write f(x)? instead of try f(x)
+// expect-error: MS1000 5:5-5:8 only a call, a call followed by '?', or match can be a standalone expression statement; use 'name := ...' to keep the value, 'return' to return it, or call a function
 // expect-format-exit: 1

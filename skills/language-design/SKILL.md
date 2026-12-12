@@ -27,7 +27,7 @@ Chinmay's design preferences for Manuscript:
 
 - Optimize for AI writing code and humans understanding it: readable source, visible dependencies, clear boundaries, explainable execution flows, and low token cost.
 - Prefer a few consistent, composable concepts; earn every addition over existing functions, types, matching, and scoped cleanup, and fix inconsistent names, mutators, or error policies before adding features.
-- Use familiar names and syntax: `fn`, `type`, `enum`, `String`, `import A, B from "p"`, positional calls with optional labels (preserving written evaluation order), and one obvious spelling (`xs[i]` over `List.get`, with diagnostics naming replacements in [removed spellings](../../documentation/core-language/removed-spellings.md)).
+- Use familiar names and syntax: `fn`, `type`, `enum`, `String`, `import A, B from "p"`, positional calls with optional labels (preserving written evaluation order), and one obvious spelling (`xs[i]` over `List.get`).
 - Optional arguments come last in `type` fields, functions, and methods: order required values first, then optional settings (`HttpResponse(status, body, headers)`).
 - Make public contracts explicit and infer local details; require exact-signature matching for interfaces and reject compile-time ambiguities (unhashable keys, empty `[]`/`{}` with no inferred type) rather than guessing or falling back slowly.
 - Keep intrinsics, compiler bounds, and ambient names small (`Result`, `Error`, `List`, `Map`, `Set`, `ListEntry`, `MapEntry`, and `T?` nullables—`Nullable[T]` is rejected; reject redundant prelude imports or shadowing declarations).

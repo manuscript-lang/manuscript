@@ -50,7 +50,6 @@ typedef struct Parser {
   MsDiag *diag;
 } Parser;
 
-extern const char PARSE_TRY_REMOVED[];
 
 typedef struct TextParts {
   MsTextPart *ptr;
@@ -119,7 +118,6 @@ bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan mes
 bool parse_doubled_operator(Parser *p, MsToken first);
 MS_NODISCARD bool parse_need_token(Parser *p, MsTok k, MsToken *out);
 MS_NODISCARD bool parse_need(Parser *p, MsTok k);
-bool parse_legacy_case_prefix(const Parser *p, MsToken *out);
 void parse_newlines(Parser *p);
 MS_NODISCARD bool parse_link(Parser *p, size_t *links);
 MS_NODISCARD bool parse_enter(Parser *p);

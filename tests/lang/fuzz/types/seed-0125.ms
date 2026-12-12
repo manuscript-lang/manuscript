@@ -31,5 +31,5 @@ export fn main() Int {
 	bad := Map[Int, Int]().get(1, 2, 3)
 	return 0
 }
-// expect-error: MS3000 31:28-31:31 too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?
-// expect-fix: 31:28-31:31 "get_or"
+// expect-error: MS3000 31:35 too many positional arguments; every parameter is already supplied, so remove this argument
+// expect-error: MS3000 31:38 too many positional arguments; every parameter is already supplied, so remove this argument

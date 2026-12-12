@@ -20,7 +20,7 @@ test "source" {
 // expect-error: MS2002 5:5-5:15 module does not export filesystem; @std/os/fs.ms exports: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileEventKind, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/fs.ms"'
 // expect-error: MS2001 11:30 unknown binding panic; add: import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"
-// expect-error: MS2001 13:16 unknown binding filesystem; host handle getters were removed: import the operation itself, e.g. read_file from "@std/os/fs.ms", connect from "@std/net/net.ms", run from "@std/os/process.ms", now from "@std/time.ms"
+// expect-error: MS2001 13:16 unknown binding filesystem; declare it with 'filesystem := ...' before use, define 'fn filesystem(...) T { ... }', or import it from a module
 // expect-error: MS2001 14:40 unknown binding panic; add: import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"
 // expect-error: MS2001 16:16 unknown binding panic; add: import panic from "@std/core.ms"

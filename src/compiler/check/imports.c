@@ -544,20 +544,6 @@ static void append_statement(MsStrBuild *text, MsSpan name, MsSpan module_path) 
   ms_strbuild_append_text(text, "\"");
 }
 
-static bool renamed_module(MsSpan path, MsSpan *replacement) {
-  static const char *const renames[][2] = {
-      {"@std/concurrency/flow.ms", "@std/concurrency/resilience.ms"},
-      {"@std/crypto/hash.ms", "@std/data/checksum.ms"},
-  };
-  for (size_t i = 0; i < sizeof renames / sizeof renames[0]; i++) {
-    if (ms_span_is_text(path, renames[i][0])) {
-      *replacement = ms_span_of_text(renames[i][1]);
-      return true;
-    }
-  }
-  return false;
-}
-
 typedef struct ImportView { MsCheckProgram *program; uint32_t module; const MsImport *import; MsSpan name, path; } ImportView;
 
 static bool suggest_module(const ImportView *view, const MsSpanList *modules, MsSpan *chosen) {
@@ -590,7 +576,7 @@ static bool std_has_module_with_extension(const MsSpanList *modules, MsSpan path
 static MsString unknown_module_message(const ImportView *view) {
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(view->program, &text, "unknown standard module %S", view->path);
-  MsSpan replacement = {0}, written = {0}, chosen = {0};
+  MsSpan written = {0}, chosen = {0};
   (void)ms_check_std_path(view->path, &written);
   MsSpanList modules = {0};
   size_t count = 0;
@@ -599,9 +585,7 @@ static MsString unknown_module_message(const ImportView *view) {
     if (!ms_span_starts_with_text(sources[i].name, "internal/")) ms_span_list_push(&modules, sources[i].name);
   }
   MsStrBuild elsewhere = ms_strbuild_new();
-  if (renamed_module(view->path, &replacement)) {
-    ms_check_appendf(view->program, &text, "; it was renamed: import '%S'", replacement);
-  } else if (std_has_module_with_extension(&modules, written)) {
+  if (std_has_module_with_extension(&modules, written)) {
     ms_check_appendf(view->program, &text, "; did you mean '%S.ms'? Import paths end in .ms", view->path);
   } else {
     const bool suggested = suggest_module(view, &modules, &chosen);
@@ -680,17 +664,7 @@ bool ms_check_imported_from_missing(const MsCheckProgram *program, uint32_t modu
   return false;
 }
 
-static MsSpan text_from(MsSpan source, uint32_t offset) {
-  return offset <= source.len ? ms_span_of(source.ptr + offset, source.len - offset) : (MsSpan){0};
-}
-
-static MsSpan line_of(MsSpan text) {
-  size_t end = 0;
-  while (end < text.len && text.ptr[end] != '\n') end++;
-  return ms_span_of(text.ptr, end);
-}
-
-static void report_unresolved(const ImportView *view, uint32_t index, MsSpan source) {
+static void report_unresolved(const ImportView *view, uint32_t index) {
   uint32_t target = 0;
   MsString message = {0};
   MsCode code = MS_CODE(2002, 0);
@@ -705,26 +679,6 @@ static void report_unresolved(const ImportView *view, uint32_t index, MsSpan sou
   } else return;
   ms_check_report(view->program, view->module, view->import->name_pos, code, message);
   ms_check_attach_end(view->program, name_end(view->import, view->name));
-  MsSpan replacement = {0};
-  if (renamed_module(view->path, &replacement)) {
-    size_t at = 0;
-    const MsSpan from = text_from(source, view->import->clause.offset);
-    MsStrBuild old = ms_strbuild_new();
-    ms_strbuild_append_byte(&old, '"');
-    ms_strbuild_append(&old, view->path);
-    ms_strbuild_append_byte(&old, '"');
-    if (ms_span_find(line_of(from), ms_strbuild_span(&old), &at)) {
-      MsPos start = view->import->clause;
-      start.offset += (uint32_t)at;
-      start.column += (uint32_t)at;
-      MsPos end = {.offset = start.offset + (uint32_t)old.bytes.len, .line = start.line,
-                   .column = start.column + (uint32_t)old.bytes.len};
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_printf(&text, "\"%.*s\"", (int)replacement.len, (const char *)replacement.ptr);
-      ms_check_attach_fix(view->program, start, end, ms_strbuild_finish(&text));
-    }
-    ms_strbuild_free(&old);
-  }
 }
 
 /* `@std/internal/` holds the library's own glue and natives: only the library (and modules the compiler generates) import it. */
@@ -749,7 +703,7 @@ void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan so
                              .name = ms_names_span(program->names, import->name), .path = import->path};
     const MsSymbolId *found = ms_scope_get(&program->modules.ptr[module].imports, import->local);
     if (found == NULL) continue;
-    if (*found == 0) report_unresolved(&view, i, source);
+    if (*found == 0) report_unresolved(&view, i);
     else if (import->local == import->name && ms_check_is_prelude_symbol(program, &program->symbols.ptr[*found])) {
       ms_check_reportf(program, module, import->name_pos, MS_CODE(2003, 0),
                        "redundant prelude import %S; remove %S from this import and use its prelude declaration directly",

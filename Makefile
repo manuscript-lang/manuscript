@@ -19,7 +19,7 @@ licenses: build
 licenses-check: repo-check
 
 # Each of these runs tools/<name>.ms with the built ms; the tool's header comment says what it checks.
-TOOLS := doctor view-matrix scaling-check leak-check cancel-sweep perf-counts resource-matrix close-matrix copy-check memcpy-check removed-check stress-sched
+TOOLS := doctor view-matrix scaling-check leak-check cancel-sweep perf-counts resource-matrix close-matrix copy-check memcpy-check stress-sched
 
 .PHONY: build conform conform-release verify verify-full repo-check licenses licenses-check docs docs-check docs-coverage book book-check dist dist-check bench-check perf perf-list perf-check stdlib-bench poison-check ownership-fuzz bench-gate malloc-stress count-check vscode-package vscode-install $(TOOLS)
 
@@ -40,10 +40,10 @@ conform-release: build
 	CONFORM_BUILD_TYPE=Release $(MS) run tools/conform-run.ms -- --phase run
 	CONFORM_BUILD_TYPE=Release $(MS) run tools/conform-run.ms -- --phase test
 
-# Routine feedback; the merge gate adds the conformance corpus, removed spellings, the book and the package.
+# Routine feedback; the merge gate adds the conformance corpus, the book and the package.
 verify: repo-check bench-check docs-check licenses-check
 
-verify-full: verify conform removed-check book-check dist-check
+verify-full: verify conform book-check dist-check
 
 $(TOOLS): build
 	HUGO="$(HUGO)" $(MS) run tools/$@.ms

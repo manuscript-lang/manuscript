@@ -32,7 +32,7 @@ For a focused edit, first run the test that exercises the changed behavior. Use 
 make verify-full
 ```
 
-It adds `make conform` (the conformance corpus in `tests/`), `make removed-check`, `make book-check`, and `make dist-check` (package the binary and run the archive on the hello example). Set `HUGO=/path/to/hugo` if it is not on PATH.
+It adds `make conform` (the conformance corpus in `tests/`), `make book-check`, and `make dist-check` (package the binary and run the archive on the hello example). Set `HUGO=/path/to/hugo` if it is not on PATH.
 
 ## Conformance
 
